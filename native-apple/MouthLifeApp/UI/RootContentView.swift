@@ -231,7 +231,12 @@ public struct RootContentView: View {
                     onDismissTutorialOffer: { coordinator.dismissTutorialOffer() },
                     molarFinishes: coordinator.molarFinishes,
                     onTapGoldenMolar: { coordinator.tapGoldenMolar() },
-                    split: split
+                    split: split,
+                    brushResult: coordinator.brushResult,
+                    brushResultSerial: coordinator.brushResultSerial,
+                    onDismissBrushResult: { coordinator.dismissBrushResult() },
+                    reducedMotion: coordinator.reducedMotion,
+                    includeRinse: coordinator.includeRinse
                 )
                 .transition(.opacity)
 
@@ -493,7 +498,10 @@ struct BrushIntroCard: View {
                     .font(.system(size: 22, weight: .heavy, design: .rounded))
                     .foregroundStyle(MLTheme.textPrimary)
                     .multilineTextAlignment(.center)
-                Text(L10n.t("Brush your real teeth at the sink for 2 minutes. Follow the glow, then floss and rinse."))
+                // The rinse is named only when its step is on (off until a grown-up turns it on).
+                Text(L10n.t(includeRinse
+                    ? "Brush your real teeth at the sink for 2 minutes. Follow the glow, then floss and rinse."
+                    : "Brush your real teeth at the sink for 2 minutes. Follow the glow, then floss."))
                     .font(.system(size: 15, weight: .medium, design: .rounded))
                     .foregroundStyle(MLTheme.textSecondary)
                     .multilineTextAlignment(.center)

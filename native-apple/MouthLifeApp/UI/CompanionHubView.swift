@@ -44,6 +44,14 @@ public struct CompanionHubView: View {
     /// The iPhone Duo's two pages (nil on every other screen): the companion and the sky on the first,
     /// the control deck on the second, so a city or a treat picked on one page shows on the other.
     public let split: DuoSplit?
+    /// A finished brush's card (nil when none is up) and its count, so a new one replaces it.
+    public let brushResult: BrushResultCard?
+    public let brushResultSerial: Int
+    public let onDismissBrushResult: () -> Void
+    /// Reduce Motion: the brush card only fades, it does not rise.
+    public let reducedMotion: Bool
+    /// The rinse step is on: the brush button names it (it is off until a grown-up turns it on).
+    public let includeRinse: Bool
 
     @State private var showHint = true
 
@@ -71,9 +79,19 @@ public struct CompanionHubView: View {
         onDismissTutorialOffer: @escaping () -> Void = {},
         molarFinishes: [MolarFinish] = [],
         onTapGoldenMolar: @escaping () -> Void = {},
-        split: DuoSplit? = nil
+        split: DuoSplit? = nil,
+        brushResult: BrushResultCard? = nil,
+        brushResultSerial: Int = 0,
+        onDismissBrushResult: @escaping () -> Void = {},
+        reducedMotion: Bool = false,
+        includeRinse: Bool = true
     ) {
         self.split = split
+        self.brushResult = brushResult
+        self.brushResultSerial = brushResultSerial
+        self.onDismissBrushResult = onDismissBrushResult
+        self.reducedMotion = reducedMotion
+        self.includeRinse = includeRinse
         self.molarFinishes = molarFinishes
         self.onTapGoldenMolar = onTapGoldenMolar
         self.save = save
@@ -175,6 +193,9 @@ public struct CompanionHubView: View {
             callout(crownHere: false)
                 .padding(.top, 10)
             Spacer(minLength: 0)
+            // The brush card sits low on the companion's page, clear of the deck page's buttons.
+            brushResultLayer
+                .padding(.bottom, 16)
         }
         .placed(in: split.firstRect)
         switch split.axis {
@@ -272,7 +293,31 @@ public struct CompanionHubView: View {
         Spacer(minLength: 0)
 
         tutorialRow
+            // The brush card floats just above How to Play and the deck, so it never covers the
+            // 2 min Brush and Dive buttons, and takes no room from the layout.
+            .overlay(alignment: .top) {
+                brushResultLayer
+                    .alignmentGuide(.top) { $0[.bottom] + 10 }
+            }
         thumbDeck(comp: comp, needsPulpRescue: needsPulpRescue)
+    }
+
+    /// A finished brush's card: rises a few points and fades in (Reduce Motion: only fades), stays
+    /// `BrushResultCard.holdSec` (the coordinator's timer) or until tapped, then fades out.
+    private var brushResultLayer: some View {
+        ZStack {
+            if let brushResult {
+                BrushResultCardView(card: brushResult, onDismiss: onDismissBrushResult)
+                    .id(brushResultSerial)
+                    .transition(
+                        reducedMotion
+                            ? .opacity
+                            : .asymmetric(insertion: .opacity.combined(with: .offset(y: 10)), removal: .opacity)
+                    )
+            }
+        }
+        .padding(.horizontal, 16)
+        .animation(.easeOut(duration: 0.35), value: brushResult == nil ? 0 : brushResultSerial)
     }
 
     /// The Duo deck page's journey so far: the five cities of the campaign, each with its check and
@@ -548,7 +593,7 @@ public struct CompanionHubView: View {
                     } label: {
                         // One line whenever it fits (SwiftUI would otherwise wrap before it shrinks);
                         // only long languages fall back to two lines.
-                        let brushLabel = L10n.t(BrushCoachCopy.hubStartBrushLabel(for: coachLanguage))
+                        let brushLabel = L10n.t(BrushCoachCopy.hubStartBrushLabel(for: coachLanguage, rinse: includeRinse))
                         ViewThatFits(in: .horizontal) {
                             Label(brushLabel, systemImage: "timer")
                                 .lineLimit(1)
@@ -677,6 +722,61 @@ public struct CompanionHubView: View {
             onOpenSheet(sheet)
         } else {
             onReplayIntro()
+        }
+    }
+}
+
+/// A finished brush's result on Home: its emoji large in front, the headline, and the second line
+/// smaller (split at " • ", which every translation keeps), in the glass-card style. A tap anywhere
+/// on it only puts it away. Web twin: the `.brush-result-card` in CompanionHubOverlay.ts.
+private struct BrushResultCardView: View {
+    let card: BrushResultCard
+    let onDismiss: () -> Void
+
+    /// What VoiceOver says: the headline and the second line, no emoji, no bullet.
+    private var spokenText: String {
+        [card.headline, card.detail].compactMap { $0 }.joined(separator: ". ")
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            if let icon = card.icon {
+                Text(verbatim: icon)
+                    .font(.system(size: 36))
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: card.headline)
+                    .font(.system(.title3, design: .rounded, weight: .heavy))
+                    .foregroundStyle(MLTheme.textPrimary)
+                if let detail = card.detail {
+                    Text(verbatim: detail)
+                        .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                        .foregroundStyle(MLTheme.textSecondary)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: 440)
+        .mlGlassCard(cornerRadius: 22, borderColor: MLTheme.mintClean.opacity(0.55), padding: 16)
+        .fixedSize(horizontal: false, vertical: true)
+        // At the largest accessibility text sizes the card would grow up over Home's top row (the
+        // Menu, the stats, the Golden Molar) and keep its taps for 8 s: it stops growing here.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .onTapGesture(perform: onDismiss)
+        // VoiceOver reads the message as one, without the emoji or the "•", says it can be
+        // tapped, and a double tap puts the card away.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: spokenText))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(.default, onDismiss)
+        .task {
+            // Said a moment after Home appears, so the change of screen does not cut it off.
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled else { return }
+            AccessibilityNotification.Announcement(spokenText).post()
         }
     }
 }

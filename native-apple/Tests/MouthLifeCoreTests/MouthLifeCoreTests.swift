@@ -595,6 +595,15 @@ final class MouthLifeCoreTests: XCTestCase {
             XCTAssertFalse(sides.left.isEmpty)
             XCTAssertFalse(sides.right.isEmpty)
             XCTAssertFalse(BrushCoachCopy.hubStartBrushLabel(for: lang).isEmpty)
+            // With the rinse step off, Home's button leaves the rinse out: the same label, shortened.
+            let withRinse = BrushCoachCopy.hubStartBrushLabel(for: lang, rinse: true)
+            let noRinse = BrushCoachCopy.hubStartBrushLabel(for: lang, rinse: false)
+            XCTAssertEqual(withRinse, BrushCoachCopy.hubStartBrushLabel(for: lang))
+            XCTAssertFalse(noRinse.isEmpty)
+            XCTAssertNotEqual(noRinse, withRinse)
+            XCTAssertTrue(withRinse.hasPrefix(noRinse), "\(lang): \(noRinse) / \(withRinse)")
+            let firstSegment = withRinse.components(separatedBy: CharacterSet(charactersIn: "•・·")).first ?? ""
+            XCTAssertTrue(noRinse.contains(firstSegment.trimmingCharacters(in: .whitespaces)), "\(lang)")
 
             // Minimal spoken script: a number per quadrant and one word per stage, all distinct single words.
             var spoken: [String] = []
@@ -772,6 +781,14 @@ final class MouthLifeCoreTests: XCTestCase {
         XCTAssertEqual(m.translate("Dive (W1): Plaque City"), "Inmersión (W1): Ciudad Placa")
         XCTAssertEqual(m.translate("🎯 Restore 10 colonies — scrub glowing rings!"), "🎯 ¡Recupera 10 colonias: frota los anillos!")
         XCTAssertEqual(m.translate("Something new"), "Something new")
+
+        // Known text in a slot that carries the spaces round it (web twin in tests/i18n.test.ts).
+        let stamp = L10nMatcher(catalog: [
+            "🦷 Fresh Mint Smooth Bask! +{0} F⁻{1}": "🦷 Frische-Minze-Glattglanz! +{0} F⁻{1}",
+            "& +1 Habit Stamp!": "& +1 Routine-Stempel!"
+        ])
+        XCTAssertEqual(stamp.translate("🦷 Fresh Mint Smooth Bask! +5 F⁻ & +1 Habit Stamp!"), "🦷 Frische-Minze-Glattglanz! +5 F⁻ & +1 Routine-Stempel!")
+        XCTAssertEqual(stamp.translate("🦷 Fresh Mint Smooth Bask! +5 F⁻"), "🦷 Frische-Minze-Glattglanz! +5 F⁻")
     }
 
     func testL10nLoadsEveryBundledLanguageAndFallsBackToEnglish() {

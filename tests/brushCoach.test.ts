@@ -266,6 +266,14 @@ describe('8-language coach copy', () => {
         expect(floss.actionBadge.length).toBeGreaterThan(0);
       }
       expect(BrushCoachCopy.hubStartBrushLabel(lang).length).toBeGreaterThan(0);
+      // With the rinse step off, Home's button leaves the rinse out: the same label, shortened.
+      const withRinse = BrushCoachCopy.hubStartBrushLabel(lang, true);
+      const noRinse = BrushCoachCopy.hubStartBrushLabel(lang, false);
+      expect(withRinse).toBe(BrushCoachCopy.hubStartBrushLabel(lang));
+      expect(noRinse.length).toBeGreaterThan(0);
+      expect(noRinse).not.toBe(withRinse);
+      expect(withRinse.startsWith(noRinse), `${lang}: ${noRinse} / ${withRinse}`).toBe(true);
+      expect(noRinse).toContain(withRinse.split(/[•・·]/)[0].trim());
       expect(BrushCoachCopy.gyroSwishStatusLabel(true, lang)).not.toBe(BrushCoachCopy.gyroSwishStatusLabel(false, lang));
     }
   });
@@ -452,5 +460,15 @@ describe('rinse tilt slosh', () => {
 
     sim.resetMouthwashSession();
     expect(sim.step(still).swishCount).toBe(0);
+  });
+});
+
+describe("Home's brush button on the web says what brushCoach says", () => {
+  it('both labels, rinse on and off, are brushCoach\'s English words with the toothbrush', async () => {
+    const { readFileSync } = await import('node:fs');
+    const overlay = readFileSync('src/ui/CompanionHubOverlay.ts', 'utf8');
+    // The overlay keeps the two labels as plain text so the page translator's list has them.
+    expect(overlay).toContain(`'🪥 ${BrushCoachCopy.hubStartBrushLabel('en', true)}'`);
+    expect(overlay).toContain(`'🪥 ${BrushCoachCopy.hubStartBrushLabel('en', false)}'`);
   });
 });

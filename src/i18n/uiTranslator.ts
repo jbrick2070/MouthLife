@@ -95,7 +95,15 @@ export class CatalogMatcher {
       if (m) {
         return p.out.replace(/\$(\d+)/g, (_, n) => {
           const part = m[Number(n)] ?? '';
-          return this.exact.get(part) ?? part;
+          // A slot that is itself known text is translated too. It may carry the spaces round it
+          // (" & +1 Habit Stamp!"): looked up without them, put back with them (native twin:
+          // `L10nMatcher.matchPatterns`).
+          const core = part.trim();
+          const hit = core ? this.exact.get(core) : undefined;
+          if (hit === undefined) return part;
+          const lead = part.slice(0, part.length - part.trimStart().length);
+          const trail = part.slice(part.trimEnd().length);
+          return lead + hit + trail;
         });
       }
     }

@@ -87,7 +87,7 @@ export const TUTORIAL_PAGES: readonly TutorialPage[] = [
   {
     id: 'brush',
     title: '2-Min Brush',
-    body: 'Brush your real teeth where the glow shows. A chime means move on. Floss and rinse come next.',
+    body: 'Brush your real teeth where the glow shows. A chime means move on. Floss comes next, and a rinse if a grown-up turns it on.',
     controls: all(HANDS_FREE),
     frames: ['brush-1', 'brush-2'],
   },

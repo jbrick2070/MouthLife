@@ -182,6 +182,11 @@ public final class AppCoordinator {
     public var activeSheet: HubSheetKind?
     public var tappedCrownSummary: CompanionCrownSummary?
     public var hubToast: String?
+    /// A finished brush's result on Home: a card bigger than the toast, up for
+    /// `BrushResultCard.holdSec` or until tapped, gone when Home is left. nil when none is up.
+    public private(set) var brushResult: BrushResultCard?
+    /// Counts the cards shown, so a new result replaces the one up, even with the same words.
+    public private(set) var brushResultSerial = 0
     public var arcadeToast: String?
     /// The first-city coach (a new player's city 1 only); nil when it does not apply or has finished.
     public private(set) var coach: FirstCityCoach.State?
@@ -211,6 +216,7 @@ public final class AppCoordinator {
     }
 
     private var toastClearTask: Task<Void, Never>?
+    private var brushResultClearTask: Task<Void, Never>?
     private var unsubscribeToken: (() -> Void)?
     private var lastHudPublishUptime: TimeInterval = 0
 
@@ -639,6 +645,7 @@ public final class AppCoordinator {
                 UserDefaults.standard.set(data, forKey: Self.watchLedgerDefaultsKey)
             }
         }
+        crumb(#"watch brush paid: \#(Int(record.brushedSec)) s, \#(record.rewardInputs.fullBrush ? "full" : "good try")"#)
         noteBrushEnded(at: record.completedAt, full: record.rewardInputs.fullBrush)
         if healthLogOn {
             HealthBrushLog.save(brushedSec: record.brushedSec, endedAt: record.completedAt, sessionId: record.sessionId)
@@ -649,10 +656,18 @@ public final class AppCoordinator {
         sceneController.companionSmoothness = save.companion.smoothnessIndex
         refreshReminders()
         if mode == .hub {
-            if ack.ionsAwarded > 0 {
-                showHubToast("⌚ Brushed on Apple Watch! +\(ack.ionsAwarded) F⁻")
+            // Home's brush card, as for a brush here. A short one gets the phone's own kind words
+            // (already translated), with the watch in front so it is clear where it came from.
+            if !record.rewardInputs.fullBrush {
+                if ack.ionsAwarded > 0 {
+                    showBrushResult("🌱 Good try! +\(ack.ionsAwarded) F⁻ • Brush the whole 2 minutes to earn a Habit Stamp.", icon: "⌚")
+                } else {
+                    showBrushResult("🌱 Good try! Brush the whole 2 minutes to earn a Habit Stamp.", icon: "⌚")
+                }
+            } else if ack.ionsAwarded > 0 {
+                showBrushResult("⌚ Brushed on Apple Watch! +\(ack.ionsAwarded) F⁻")
             } else {
-                showHubToast("⌚ Brushed on Apple Watch!")
+                showBrushResult("⌚ Brushed on Apple Watch!")
             }
         }
         return ack
@@ -1286,6 +1301,8 @@ public final class AppCoordinator {
             dismissTutorialOffer()
             isTutorialVisible = false
             pendingDiveAfterTutorial = nil
+            // The brush's card belongs to Home: leaving Home takes it away.
+            dismissBrushResult()
         }
         eventBus.emit(.modeChanged(from: prev, to: next))
     }
@@ -1794,17 +1811,19 @@ public final class AppCoordinator {
         if !healthLogOn, let b = healthBrush {
             offerHealthAfterBrush(sec: b.sec, endedAt: b.endedAt, sessionId: b.sessionId)
         }
+        // The result shows as Home's brush card, not the small toast (no haptic of its own: the
+        // pacerComplete event above already gave one).
         if !fullBrush {
             // Tapped ahead before the 2 minutes were up: a kind word and a small tip, never a scolding.
             if outcome.ionsAwarded > 0 {
-                showHubToast("🌱 Good try! +\(outcome.ionsAwarded) F⁻ • Brush the whole 2 minutes to earn a Habit Stamp.")
+                showBrushResult("🌱 Good try! +\(outcome.ionsAwarded) F⁻ • Brush the whole 2 minutes to earn a Habit Stamp.")
             } else {
-                showHubToast("🌱 Good try! Brush the whole 2 minutes to earn a Habit Stamp.")
+                showBrushResult("🌱 Good try! Brush the whole 2 minutes to earn a Habit Stamp.")
             }
         } else if withMouthwashBonus {
-            showHubToast("💜 Fluoride Rinse Seal! +\(outcome.ionsAwarded) F⁻ • Spit out, no water for 30 min!")
+            showBrushResult("💜 Fluoride Rinse Seal! +\(outcome.ionsAwarded) F⁻ • Spit out, no water for 30 min!")
         } else {
-            showHubToast("🦷 Fresh Mint Smooth Bask! +\(outcome.ionsAwarded) F⁻\(outcome.stampAwarded ? " & +1 Habit Stamp!" : "")")
+            showBrushResult("🦷 Fresh Mint Smooth Bask! +\(outcome.ionsAwarded) F⁻\(outcome.stampAwarded ? " & +1 Habit Stamp!" : "")")
         }
     }
 
@@ -2212,6 +2231,27 @@ public final class AppCoordinator {
             try? await Task.sleep(nanoseconds: 3_200_000_000)
             if !Task.isCancelled { self.hubToast = nil }
         }
+    }
+
+    /// A finished brush's words, as Home's brush card (bigger and longer than the toast: the
+    /// owner, 28 November). A new result replaces the card that is up. `icon` swaps the emoji in
+    /// front after translating (the watch's ⌚ on the phone's "Good try" words).
+    private func showBrushResult(_ text: String, icon: String? = nil) {
+        let card = BrushResultCard(text: L10n.t(text))
+        brushResult = icon.map { card.withIcon($0) } ?? card
+        brushResultSerial += 1
+        brushResultClearTask?.cancel()
+        brushResultClearTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(BrushResultCard.holdSec))
+            if !Task.isCancelled { self.brushResult = nil }
+        }
+    }
+
+    /// A tap on the brush card, or leaving Home, puts it away.
+    public func dismissBrushResult() {
+        brushResultClearTask?.cancel()
+        brushResultClearTask = nil
+        brushResult = nil
     }
 
     /// The stage's toast keeps its own timer: a Home toast must never leave a stage toast stuck.

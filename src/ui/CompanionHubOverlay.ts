@@ -1,4 +1,5 @@
 import { COACH_LANGUAGES, COACH_LANGUAGE_INFO, isCoachLanguage, type CoachLanguage } from '../config/brushCoach';
+import { BRUSH_RESULT_HOLD_SEC, brushResultParts } from '../config/brushResultCard';
 import { MORE_CHARITIES_NOTE, MORE_DENTAL_CHARITIES, NOT_ENDORSED_NOTE, SMILE_ON_U_CHARITY } from '../config/charityInfo';
 import {
   formatToothBadge,
@@ -24,6 +25,7 @@ import {
   REALISTIC_SKIN_TONES,
 } from '../config/hostsAndHistory';
 import { UPGRADE_CATALOG } from '../config/upgrades';
+import { uiTranslator } from '../i18n/uiTranslator';
 import { CompanionArchSim } from '../engine/companion/CompanionArchSim';
 import * as diary from '../engine/diagnostics/testDiary';
 import { DisposerBag, type EventBus } from '../engine/EventBus';
@@ -86,6 +88,11 @@ export class CompanionHubOverlay implements OverlayView {
   private selectedCityId = 'toronto';
   private activeModal: ActiveModal = 'none';
   private statusBanner = '';
+  /** A finished brush's card (`showBrushResult`): kept across re-renders, gone with Home. */
+  private brushResultEl: HTMLElement | null = null;
+  /** The card before it, still fading out (see `hideBrushResult`). */
+  private fadingBrushResultEl: HTMLElement | null = null;
+  private brushResultTimers: number[] = [];
   /** The brush reminder showing on the Home screen (web: only while the page is open). */
   private shownReminder: ReminderSlot | null = null;
   private modalOpenerSelector: string | null = null;
@@ -374,6 +381,99 @@ export class CompanionHubOverlay implements OverlayView {
     if (this.activeModal === 'none') this.render();
   }
 
+  /**
+   * A finished brush's words as a card above the deck, bigger than the status pill and up for
+   * BRUSH_RESULT_HOLD_SEC or until tapped (the owner, 28 November; native twin:
+   * `BrushResultCardView`). Translated whole, then split, so it needs no new text. A new result
+   * replaces the card that is up.
+   */
+  showBrushResult(text: string): void {
+    this.hideBrushResult(true);
+    const parts = brushResultParts(uiTranslator.t(text));
+    const card = document.createElement('div');
+    card.className = 'brush-result-card glass-card';
+    card.setAttribute('role', 'status');
+    card.setAttribute('aria-live', 'polite');
+    card.setAttribute('aria-atomic', 'true');
+    card.setAttribute('data-no-translate', '');
+    // Reachable from the keyboard too: Enter, Space or Escape put it away, as a tap does.
+    card.tabIndex = 0;
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {
+        e.preventDefault();
+        this.hideBrushResult();
+      }
+    });
+    // A tap anywhere on it only puts it away: nothing under it hears the touch.
+    card.addEventListener('pointerdown', (e) => e.stopPropagation());
+    card.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.hideBrushResult();
+    });
+    this.brushResultEl = card;
+    this.placeBrushResult();
+    // Filled a moment after it is on the page, so a screen reader hears the words arrive; then it
+    // rises a few points and fades in (Reduce Motion: only fades, see main.css).
+    const fill = (): void => {
+      if (parts.icon) {
+        const icon = document.createElement('span');
+        icon.className = 'brush-result-icon';
+        icon.textContent = parts.icon;
+        card.append(icon);
+      }
+      const words = document.createElement('span');
+      words.className = 'brush-result-words';
+      const headline = document.createElement('strong');
+      headline.className = 'brush-result-headline';
+      headline.textContent = parts.headline;
+      words.append(headline);
+      if (parts.detail) {
+        const detail = document.createElement('span');
+        detail.className = 'brush-result-detail';
+        detail.textContent = parts.detail;
+        words.append(detail);
+      }
+      card.append(words);
+      void card.offsetWidth;
+      card.classList.add('shown');
+    };
+    this.brushResultTimers.push(
+      window.setTimeout(fill, 40),
+      window.setTimeout(() => this.hideBrushResult(), 40 + BRUSH_RESULT_HOLD_SEC * 1000)
+    );
+  }
+
+  /** Fades the brush card out (tapped, or its time is up); `now` drops it at once. */
+  private hideBrushResult(now = false): void {
+    this.brushResultTimers.forEach((t) => window.clearTimeout(t));
+    this.brushResultTimers = [];
+    // A card still fading from before goes at once (a new result came within its fade).
+    if (now && this.fadingBrushResultEl) {
+      this.fadingBrushResultEl.remove();
+      this.fadingBrushResultEl = null;
+    }
+    const card = this.brushResultEl;
+    if (!card) return;
+    this.brushResultEl = null;
+    if (now) {
+      card.remove();
+      return;
+    }
+    // While it fades it takes no taps: they belong to the scene under it again.
+    card.style.pointerEvents = 'none';
+    card.classList.remove('shown');
+    this.fadingBrushResultEl = card;
+    window.setTimeout(() => {
+      card.remove();
+      if (this.fadingBrushResultEl === card) this.fadingBrushResultEl = null;
+    }, 400);
+  }
+
+  /** The hub redraws its whole screen: put the brush card back in this drawing's slot. */
+  private placeBrushResult(): void {
+    if (this.brushResultEl) this.container?.querySelector('.brush-result-slot')?.append(this.brushResultEl);
+  }
+
   /** Each campaign city's piece of the Golden Molar. */
   private molarFinishes(): MolarFinish[] {
     const worlds = this.saveSys.getSave().worlds;
@@ -638,6 +738,8 @@ export class CompanionHubOverlay implements OverlayView {
         }
       </div>
 
+      <div class="brush-result-slot"></div>
+
       <div class="hub-fab-row">
         ${this.buildMolarFabHtml()}
         <button
@@ -656,6 +758,7 @@ export class CompanionHubOverlay implements OverlayView {
       ${this.activeModal !== 'none' ? this.buildModalHtml() : ''}
     `;
 
+    this.placeBrushResult();
     this.bindEvents();
   }
 
@@ -679,6 +782,9 @@ export class CompanionHubOverlay implements OverlayView {
       save.unlockedUpgrades,
       UPGRADE_CATALOG
     );
+    // The rinse step is off until a grown-up turns it on; the button names it only when it is on
+    // (native: BrushCoachCopy.hubStartBrushLabel(for:rinse:)).
+    const brushLabel = readIncludeRinse() ? '🪥 2 min Brush • Pick • Rinse' : '🪥 2 min Brush • Pick';
 
     const meters = [
       {
@@ -716,7 +822,7 @@ export class CompanionHubOverlay implements OverlayView {
 
       <div class="hub-actions-primary hub-dock-row">
         <button type="button" id="btn-start-brush-along" class="btn btn-primary">
-          <span class="mob-hide">🪥 2 min Brush • Pick • Rinse</span><span class="mob-only">🪥 2m Brush</span>
+          <span class="mob-hide">${brushLabel}</span><span class="mob-only">🪥 2m Brush</span>
         </button>
         ${
           needsPulpRescue
@@ -2071,6 +2177,8 @@ export class CompanionHubOverlay implements OverlayView {
   }
 
   dispose(): void {
+    // Leaving Home takes the brush card with it.
+    this.hideBrushResult(true);
     this.tutorial?.dispose();
     this.tutorial = null;
     this.root = null;

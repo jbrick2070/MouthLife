@@ -918,8 +918,9 @@ function bootstrapMouthLife(): void {
         onPlaySwish: (pan, intensity) => sound.playMouthwashSwish(pan, intensity),
         onExitToHub: (hubNote) => {
           switchMode('HUB');
-          // A brush saved on the way out (Exit from a card between stages) says what it earned.
-          if (hubNote) activeHub?.setStatusBanner(hubNote);
+          // A brush saved on the way out (Exit from a card between stages) says what it earned, on
+          // Home's brush card (bigger and longer than the status pill).
+          if (hubNote) activeHub?.showBrushResult(hubNote);
         },
         isMuted: () => sound.isMuted(),
         onToggleMute: () => sound.toggleMute(),

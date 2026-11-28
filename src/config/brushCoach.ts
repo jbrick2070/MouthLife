@@ -353,6 +353,18 @@ const HUB_START_LABEL: PerLang<string> = {
   de: '2 min Putzen • Stick • Spülung',
 };
 
+/** The same with the rinse step off (the default until a grown-up turns it on): no rinse named. */
+const HUB_START_LABEL_NO_RINSE: PerLang<string> = {
+  en: '2 min Brush • Pick',
+  es: '2 min Cepillo • Hilo',
+  fr: '2 min Brosse • Fil',
+  ja: '2分 歯みがき・ピック',
+  zh: '2分钟 刷牙·牙线',
+  ko: '2분 양치·치실픽',
+  pt: '2 min Escova • Fio',
+  de: '2 min Putzen • Stick',
+};
+
 /** [flossJump, done, skip, rinseJump] verbs; ion amounts are appended by the accessors. */
 const BUTTON_WORDS: PerLang<{ flossJump: string; done: string; skip: string; rinseJump: string }> = {
   en: { flossJump: 'Floss Pick', done: 'Done', skip: 'Skip', rinseJump: 'Fluoride Rinse' },
@@ -533,8 +545,9 @@ export const BrushCoachCopy = {
     };
   },
 
-  hubStartBrushLabel(lang: CoachLanguage): string {
-    return HUB_START_LABEL[lang];
+  /** Home's brush button; with the rinse step off it leaves the rinse out (native twin: the same). */
+  hubStartBrushLabel(lang: CoachLanguage, rinse = true): string {
+    return (rinse ? HUB_START_LABEL : HUB_START_LABEL_NO_RINSE)[lang];
   },
 
   /** With the rinse step off, finishing the floss pays what floss and rinse would (+100). */

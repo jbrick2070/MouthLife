@@ -350,6 +350,37 @@ checks, and where each edition keeps its test diary. The round itself waits for 
 6. **After the sprints:** one more short test round before any store release. Android needs its
    12 testers for 14 days in any case. The browser edition publishes itself on every push.
 
+## The owner's own test of build 5 (28 November, iPhone 16 Pro and Apple Watch Series 9)
+
+A development copy of build 5 put on over the cable, so the test diary can be read straight off
+the phone.
+
+- An interrupted brush is kept: swiped away 39 seconds in, paid as a "good try" at the next launch.
+- Home after 20 seconds is a "good try" with kind words: works, but the owner found the message
+  "kind of small" and too quick (3.2 seconds); it should be "longer and bigger". Being changed: a
+  bigger card for a brush's result, up for 8 seconds or until tapped, in both editions.
+- The Health question did not ask again: it asks once, and the earlier answer was kept.
+- **Found: Home's button says "2 min Brush • Pick • Rinse" when the rinse is off** (its default),
+  so the owner expected a rinse after floss and got "Done", as the first tester did. Being fixed:
+  the label follows the setting, in both editions and all 8 languages.
+- The widgets work: "Today" showed the last brush and the next reminder, "This week" the marks.
+- A brush on the Watch reached the phone. **Found:** ended early (about 90 seconds), it was still
+  announced only as "Brushed on Apple Watch!" in the small pill. Being fixed: the big result card
+  with ⌚, and the phone's own "Good try" words when it was not a full brush.
+
+Checked by Claude on the Pixel 8a the same day (Android test build 5): the floss card shows the
+rinse hint while the rinse is off; Hub on the "Ready to floss?" card keeps the brush as a full one
+(+50 F⁻ and a Habit Stamp); "Share test diary" opens Android's share sheet. **Found:** the one-time
+"Time Your Real Brush" card also says "then floss and rinse" while the rinse is off; being fixed
+with the Home button.
+
+**Fixed the same day** (committed after the owner's test; reviewed by Sonnet, its findings fixed):
+a brush's result now shows in a bigger card for 8 seconds or until tapped, in both editions and
+for Watch brushes (⌚, with the phone's "Good try" words when it was short); Home's brush button,
+the one-time "Time Your Real Brush" card and the How to Play card no longer promise a rinse while
+it is off, in all 8 languages; and a translation bug that left "& +1 Habit Stamp!" in English in
+every language (now in the card's headline) is fixed in both editions' translators.
+
 ## What is left (the owner's steps, 28 November)
 
 1. **TestFlight:** iPhone build 5 is with "Friends and Family" (done 28 November). Decide whether

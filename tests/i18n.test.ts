@@ -39,6 +39,20 @@ describe('screen translator matching', () => {
     expect(matcher.translate('Dive (W1): Unknown Place')).toBe('Inmersión (W1): Unknown Place');
   });
 
+  it('translates known text in a slot that carries the spaces round it, and keeps them', () => {
+    // A brush with a Habit Stamp: slot 1 is " & +1 Habit Stamp!" (found in German on 28 November,
+    // where the English fragment stayed in the result card's headline). Native twin in
+    // MouthLifeCoreTests.testL10nMatcherTranslatesExactPatternsNamesAndIconPrefixes.
+    const stamp = new CatalogMatcher({
+      '🦷 Fresh Mint Smooth Bask! +{0} F⁻{1}': '🦷 Frische-Minze-Glattglanz! +{0} F⁻{1}',
+      '& +1 Habit Stamp!': '& +1 Routine-Stempel!',
+    });
+    expect(stamp.translate('🦷 Fresh Mint Smooth Bask! +5 F⁻ & +1 Habit Stamp!')).toBe(
+      '🦷 Frische-Minze-Glattglanz! +5 F⁻ & +1 Routine-Stempel!'
+    );
+    expect(stamp.translate('🦷 Fresh Mint Smooth Bask! +5 F⁻')).toBe('🦷 Frische-Minze-Glattglanz! +5 F⁻');
+  });
+
   it('translates a known line that the screen prefixed with an icon', () => {
     expect(matcher.translate('🎯 Restore 10 colonies — scrub glowing rings!')).toBe('🎯 ¡Recupera 10 colonias: frota los anillos!');
     expect(matcher.translate('✓ Save Player')).toBe('✓ Guardar jugador');

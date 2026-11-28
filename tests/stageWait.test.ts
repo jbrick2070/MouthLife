@@ -551,9 +551,9 @@ describe('Exit to Hub', () => {
     expect(s.hubNote()).toBe('🦷 Fresh Mint Smooth Bask! +5 F⁻');
   });
 
-  it('main.ts shows that note in the hub’s banner', () => {
+  it('main.ts shows that note on Home’s brush card', () => {
     const main = readFileSync(join(__dirname, '..', 'src/main.ts'), 'utf8').replace(/\r\n/g, '\n');
-    expect(main).toMatch(/onExitToHub: \(hubNote\) => \{\n\s*switchMode\('HUB'\);[\s\S]*?if \(hubNote\) activeHub\?\.setStatusBanner\(hubNote\);/);
+    expect(main).toMatch(/onExitToHub: \(hubNote\) => \{\n\s*switchMode\('HUB'\);[\s\S]*?if \(hubNote\) activeHub\?\.showBrushResult\(hubNote\);/);
   });
 
   it('Escape on a card does the same', () => {

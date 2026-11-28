@@ -832,7 +832,7 @@ export class BrushAlongOverlay implements OverlayView {
   }
 
   /**
-   * The hub's banner after Exit to Hub saved the brush, as the native app words its toast. Leaving
+   * Home's brush card after Exit to Hub saved the brush, as the native app words its card. Leaving
    * saves once brushing is over (its 2 minutes, or skipped ahead to floss: a good try) or after
    * 20 s of brushing (a good try), and never counts the rinse.
    */

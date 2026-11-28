@@ -413,7 +413,22 @@ public enum BrushCoachCopy {
         }
     }
 
-    public static func hubStartBrushLabel(for lang: CoachLanguage) -> String {
+    /// Home's brush button. With the rinse step off (the default until a grown-up turns it on) it
+    /// leaves the rinse out, so nobody waits for a rinse that will not come (web twin: the same
+    /// strings in `HUB_START_LABEL_NO_RINSE`, src/config/brushCoach.ts).
+    public static func hubStartBrushLabel(for lang: CoachLanguage, rinse: Bool = true) -> String {
+        if !rinse {
+            switch lang {
+            case .english: return "2 min Brush • Pick"
+            case .spanish: return "2 min Cepillo • Hilo"
+            case .french: return "2 min Brosse • Fil"
+            case .japanese: return "2分 歯みがき・ピック"
+            case .chinese: return "2分钟 刷牙·牙线"
+            case .korean: return "2분 양치·치실픽"
+            case .portuguese: return "2 min Escova • Fio"
+            case .german: return "2 min Putzen • Stick"
+            }
+        }
         switch lang {
         case .english: return "2 min Brush • Pick • Rinse"
         case .spanish: return "2 min Cepillo • Hilo • Enjuague"

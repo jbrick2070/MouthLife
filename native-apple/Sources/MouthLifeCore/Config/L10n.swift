@@ -138,8 +138,17 @@ public final class L10nMatcher {
                 case let .slot(group):
                     guard group < m.numberOfRanges, m.range(at: group).location != NSNotFound else { continue }
                     let part = ns.substring(with: m.range(at: group))
-                    // A slot that is itself known text (a world or city name) is translated too.
-                    out += exact[part] ?? part
+                    // A slot that is itself known text (a world or city name, " & +1 Habit Stamp!")
+                    // is translated too: looked up without the spaces round it, which are put back
+                    // (web twin: `uiTranslator.matchPatterns`).
+                    let core = part.trimmingCharacters(in: .whitespaces)
+                    if !core.isEmpty, let hit = exact[core] {
+                        let lead = String(part.prefix(while: { $0 == " " }))
+                        let trail = String(part.reversed().prefix(while: { $0 == " " }).reversed())
+                        out += lead + hit + trail
+                    } else {
+                        out += part
+                    }
                 }
             }
             return out

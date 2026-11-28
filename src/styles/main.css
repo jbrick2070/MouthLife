@@ -916,6 +916,83 @@ textarea:focus-visible {
   display: inline-block;
 }
 
+/* A finished brush's card (CompanionHubOverlay.showBrushResult): bigger than the status pill,
+   floating just above the ? and the deck so it never covers 2 min Brush or Dive. The slot takes
+   no room; the card rises a few points and fades in, and only fades under Reduce Motion. */
+.brush-result-slot {
+  position: relative;
+  align-self: stretch;
+  height: 0;
+  z-index: 6;
+}
+.brush-result-card {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 8px;
+  margin: 0 auto;
+  width: fit-content;
+  max-width: min(460px, 100%);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border-color: rgba(94, 234, 212, 0.55);
+  text-align: left;
+  pointer-events: auto;
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 0.35s ease-out, transform 0.35s ease-out;
+}
+.brush-result-card.shown {
+  opacity: 1;
+  transform: none;
+}
+.brush-result-icon {
+  font-size: 2.1rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.brush-result-words {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.brush-result-headline {
+  font-size: 1.05rem;
+  font-weight: 800;
+  line-height: 1.25;
+  color: #f0fdfa;
+}
+.brush-result-detail {
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: #bae6fd;
+}
+.reduced-motion .brush-result-card {
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .brush-result-card {
+    transform: none;
+  }
+}
+/* A phone on its side: over the open side of the scene, above the ? and the Golden Molar. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .companion-hub .brush-result-slot {
+    grid-column: 1;
+    grid-row: 2;
+    align-self: end;
+  }
+  .companion-hub .brush-result-card {
+    bottom: 54px;
+  }
+}
+
 .welcome-tip-copy {
   font-size: 0.76rem;
   color: #e0f2fe;

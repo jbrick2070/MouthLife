@@ -69,5 +69,9 @@ describe('the one-time "Time Your Real Brush" card', () => {
     expect(brushIntroCardHtml(false)).toContain('Any toothbrush works, electric too.');
     expect(brushIntroCardHtml(false)).not.toContain('>Rinse<');
     expect(brushIntroCardHtml(true)).toContain('>Rinse<');
+    // and names the rinse only when its step is on (it is off by default)
+    expect(brushIntroCardHtml(false)).toContain('Follow the glow, then floss.');
+    expect(brushIntroCardHtml(false)).not.toContain('rinse.');
+    expect(brushIntroCardHtml(true)).toContain('Follow the glow, then floss and rinse.');
   });
 });
