@@ -21,7 +21,7 @@ import { HOST_CITIES } from './config/hostsAndHistory';
 import { getUpgradeById } from './config/upgrades';
 import { TutorialGate, type TutorialPageId } from './config/tutorial';
 import type { AppMode, OverlayView } from './engine/types';
-import { BrushAlongOverlay } from './ui/BrushAlongOverlay';
+import { BrushAlongOverlay, type BrushAlongOptions } from './ui/BrushAlongOverlay';
 import { VoiceCoach } from './engine/audio/VoiceCoach';
 import { uiTranslator, warmAllLanguagePacks } from './i18n/uiTranslator';
 import { allTutorialImageUrls } from './ui/TutorialOverlay';
@@ -113,8 +113,11 @@ function bootstrapMouthLife(): void {
   };
   // One language for the whole game: screens, and the spoken brushing coach.
   uiTranslator.attach(document.body);
-  void uiTranslator.setLanguage(voiceCoach.getLanguage());
-  voiceCoach.onLanguageChanged = (language) => void uiTranslator.setLanguage(language);
+  // Home's brush button lays out its translated label itself (two lines), so it is redrawn once
+  // the language's words are loaded.
+  void uiTranslator.setLanguage(voiceCoach.getLanguage()).then(() => activeHub?.refreshLanguage());
+  voiceCoach.onLanguageChanged = (language) =>
+    void uiTranslator.setLanguage(language).then(() => activeHub?.refreshLanguage());
   sound.onPrefsChanged = (prefs) => bus.emit('audio:changed', prefs);
   sound.bindGlobalUnlockListeners();
   window.addEventListener('keydown', (ev) => {
@@ -741,7 +744,8 @@ function bootstrapMouthLife(): void {
     });
   }
 
-  function switchMode(next: AppMode): void {
+  /** `brushOptions`: how the brush screen opens (`BrushAlongOptions`; a floss on its own only from Home's brush card). */
+  function switchMode(next: AppMode, brushOptions: BrushAlongOptions = {}): void {
     const prev = currentMode;
     currentMode = next;
     diary.screen(prev, next, lastPlayedWorldId);
@@ -856,6 +860,13 @@ function bootstrapMouthLife(): void {
             onBack: () => sound.playUiTap(),
           });
         },
+        // "Start Flossing" on a good try's card (its only way in: you brush first): a floss on its
+        // own, which pays nothing. No brush intro: a brush has just been done.
+        onStartFlossOnly: () => {
+          sound.playUiTap();
+          if (readIncludeRinse() && !sceneMgr.isReducedMotion()) requestMotionPermissionIfNeeded();
+          switchMode('BRUSH_ALONG', { flossOnly: true });
+        },
         onReplayCosmicIntro: () => {
           switchMode('COSMIC_INTRO');
         },
@@ -916,16 +927,17 @@ function bootstrapMouthLife(): void {
         onPlayCue: (kind) => sound.playPacerCue(kind),
         onPlayPip: (secondsLeft, isUpper) => sound.playPacerAnticipationPip(secondsLeft, isUpper),
         onPlaySwish: (pan, intensity) => sound.playMouthwashSwish(pan, intensity),
-        onExitToHub: (hubNote) => {
+        onExitToHub: (hubNote, invitesFloss) => {
           switchMode('HUB');
           // A brush saved on the way out (Exit from a card between stages) says what it earned, on
-          // Home's brush card (bigger and longer than the status pill).
-          if (hubNote) activeHub?.showBrushResult(hubNote);
+          // Home's brush card (bigger and longer than the status pill); a good try left before floss
+          // came up also offers "Start Flossing" there.
+          if (hubNote) activeHub?.showBrushResult(hubNote, invitesFloss === true);
         },
         isMuted: () => sound.isMuted(),
         onToggleMute: () => sound.toggleMute(),
         onPauseChanged: (p) => sound.setPaused(p),
-      });
+      }, brushOptions);
       activeBrushAlong = brush;
       activeOverlay = brush;
     } else if (next === 'REPORT' && lastReport) {

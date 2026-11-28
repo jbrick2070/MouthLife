@@ -1,5 +1,11 @@
-import { COACH_LANGUAGES, COACH_LANGUAGE_INFO, isCoachLanguage, type CoachLanguage } from '../config/brushCoach';
-import { BRUSH_RESULT_HOLD_SEC, brushResultParts } from '../config/brushResultCard';
+import { BrushCoachCopy, COACH_LANGUAGES, COACH_LANGUAGE_INFO, isCoachLanguage, type CoachLanguage } from '../config/brushCoach';
+import {
+  BRUSH_RESULT_FLOSS_OFFER_SEC,
+  BRUSH_RESULT_HOLD_SEC,
+  brushResultFlossOfferOpen,
+  brushResultParts,
+} from '../config/brushResultCard';
+import { homeBrushLabelLines } from '../config/homeDeck';
 import { MORE_CHARITIES_NOTE, MORE_DENTAL_CHARITIES, NOT_ENDORSED_NOTE, SMILE_ON_U_CHARITY } from '../config/charityInfo';
 import {
   formatToothBadge,
@@ -93,6 +99,8 @@ export class CompanionHubOverlay implements OverlayView {
   /** The card before it, still fading out (see `hideBrushResult`). */
   private fadingBrushResultEl: HTMLElement | null = null;
   private brushResultTimers: number[] = [];
+  /** When the brush behind a card that offers floss ended (ms), or null: the offer runs out after `BRUSH_RESULT_FLOSS_OFFER_SEC`. */
+  private flossOfferSince: number | null = null;
   /** The brush reminder showing on the Home screen (web: only while the page is open). */
   private shownReminder: ReminderSlot | null = null;
   private modalOpenerSelector: string | null = null;
@@ -146,6 +154,11 @@ export class CompanionHubOverlay implements OverlayView {
       onLaunchArcadeWorld: (worldId: string) => void;
       onLaunchPulpRescue: () => void;
       onLaunchBrushAlong: () => void;
+      /**
+       * "Start Flossing" on a good try's brush card (`showBrushResult` with `offersFloss`): the
+       * only way into a floss on its own. You brush first: nothing else on Home starts one.
+       */
+      onStartFlossOnly?: () => void;
       onReplayCosmicIntro: () => void;
       onPlaySparkleSfx: () => void;
       onPlayToothChime?: (step: number) => void;
@@ -202,6 +215,13 @@ export class CompanionHubOverlay implements OverlayView {
     this.disposers.add(() => window.clearInterval(reminderTimer));
     this.disposers.add(this.bus.on('motion:changed', () => this.syncReducedMotionUi()));
     window.addEventListener('keydown', this.keyHandler);
+    // Back from the background: a card whose floss offer has run out goes (timers may not have
+    // run while the page or the Android app was hidden).
+    const onVisible = (): void => {
+      if (document.visibilityState === 'visible') this.dropStaleFlossOffer();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    this.disposers.add(() => document.removeEventListener('visibilitychange', onVisible));
 
     this.actions.onTabChanged(this.tab, this.selectedCityId);
     this.render();
@@ -386,31 +406,48 @@ export class CompanionHubOverlay implements OverlayView {
    * BRUSH_RESULT_HOLD_SEC or until tapped (the owner, 28 November; native twin:
    * `BrushResultCardView`). Translated whole, then split, so it needs no new text. A new result
    * replaces the card that is up.
+   *
+   * `offersFloss` (`brushResultInvitesFloss`: a good try that never reached floss): "Start Flossing"
+   * under the words, the floss Start card's own translated words, and the card stays up until it is
+   * tapped or its button is used. This card is the only place it ever appears, and it belongs to
+   * that one brush: it goes with the card, with Home, and is never stored.
    */
-  showBrushResult(text: string): void {
+  showBrushResult(text: string, offersFloss = false): void {
     this.hideBrushResult(true);
     const parts = brushResultParts(uiTranslator.t(text));
     const card = document.createElement('div');
     card.className = 'brush-result-card glass-card';
-    card.setAttribute('role', 'status');
-    card.setAttribute('aria-live', 'polite');
-    card.setAttribute('aria-atomic', 'true');
     card.setAttribute('data-no-translate', '');
-    // Reachable from the keyboard too: Enter, Space or Escape put it away, as a tap does.
+    // Reachable from the keyboard too: Enter, Space or Escape put it away, as a tap does. Its Start
+    // Flossing button keeps Enter and Space; Escape from there puts the card away too.
     card.tabIndex = 0;
     card.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') {
+      const onCard = e.target === card;
+      if (e.key === 'Escape' || (onCard && (e.key === 'Enter' || e.key === ' '))) {
         e.preventDefault();
         this.hideBrushResult();
       }
     });
-    // A tap anywhere on it only puts it away: nothing under it hears the touch.
+    // A tap anywhere on it but its button only puts it away: nothing under it hears the touch.
     card.addEventListener('pointerdown', (e) => e.stopPropagation());
     card.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (e.target instanceof Element && e.target.closest('.brush-result-floss')) return;
       this.hideBrushResult();
     });
+    // Only the words are announced, not the button under them: the live region is on the page
+    // (empty) before the words go in.
+    const words = document.createElement('span');
+    words.className = 'brush-result-words';
+    const said = document.createElement('span');
+    said.className = 'brush-result-said';
+    said.setAttribute('role', 'status');
+    said.setAttribute('aria-live', 'polite');
+    said.setAttribute('aria-atomic', 'true');
+    words.append(said);
+    card.append(words);
     this.brushResultEl = card;
+    this.flossOfferSince = offersFloss ? Date.now() : null;
     this.placeBrushResult();
     // Filled a moment after it is on the page, so a screen reader hears the words arrive; then it
     // rises a few points and fades in (Reduce Motion: only fades, see main.css).
@@ -419,28 +456,106 @@ export class CompanionHubOverlay implements OverlayView {
         const icon = document.createElement('span');
         icon.className = 'brush-result-icon';
         icon.textContent = parts.icon;
-        card.append(icon);
+        card.prepend(icon);
       }
-      const words = document.createElement('span');
-      words.className = 'brush-result-words';
       const headline = document.createElement('strong');
       headline.className = 'brush-result-headline';
       headline.textContent = parts.headline;
-      words.append(headline);
+      said.append(headline);
       if (parts.detail) {
         const detail = document.createElement('span');
         detail.className = 'brush-result-detail';
         detail.textContent = parts.detail;
-        words.append(detail);
+        said.append(detail);
       }
-      card.append(words);
+      if (offersFloss) {
+        const floss = document.createElement('button');
+        floss.type = 'button';
+        floss.className = 'btn btn-sm brush-result-floss';
+        floss.innerHTML = '<span aria-hidden="true">&#9654;&#xFE0E;</span> <span class="brush-result-floss-label"></span>';
+        const label = floss.querySelector<HTMLElement>('.brush-result-floss-label');
+        if (label) label.textContent = this.startFlossLabel();
+        floss.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.startFlossFromBrushCard(card);
+        });
+        words.append(floss);
+      }
       void card.offsetWidth;
       card.classList.add('shown');
     };
+    this.brushResultTimers.push(window.setTimeout(fill, 40));
+    // Up for its time, unless it invites flossing: then until it is tapped, its button is used or
+    // the offer runs out (`BRUSH_RESULT_FLOSS_OFFER_SEC`, also checked on coming back to the page).
     this.brushResultTimers.push(
-      window.setTimeout(fill, 40),
-      window.setTimeout(() => this.hideBrushResult(), 40 + BRUSH_RESULT_HOLD_SEC * 1000)
+      window.setTimeout(
+        () => this.hideBrushResult(),
+        offersFloss ? BRUSH_RESULT_FLOSS_OFFER_SEC * 1000 : 40 + BRUSH_RESULT_HOLD_SEC * 1000,
+      ),
     );
+  }
+
+  /** A card whose floss offer has run out is put away (back from the background, or a late check). */
+  private dropStaleFlossOffer(): void {
+    if (this.flossOfferSince === null || !this.brushResultEl) return;
+    if (!brushResultFlossOfferOpen(this.flossOfferSince, Date.now())) this.hideBrushResult(true);
+  }
+
+  /** "Start Flossing" in the player's language: the floss Start card's own words (no new text). */
+  private startFlossLabel(): string {
+    return BrushCoachCopy.stageStartLabels(this.actions.getLanguage?.() ?? 'en').startFloss;
+  }
+
+  /** The card's "Start Flossing": only while that very card is up; the card goes, the floss starts. */
+  private startFlossFromBrushCard(card: HTMLElement): void {
+    if (this.brushResultEl !== card) return;
+    if (this.flossOfferSince === null || !brushResultFlossOfferOpen(this.flossOfferSince, Date.now())) {
+      this.hideBrushResult(true);
+      return;
+    }
+    this.hideBrushResult(true);
+    this.dismissTutorialOffer();
+    this.actions.onStartFlossOnly?.();
+  }
+
+  /**
+   * The language's words have loaded (or changed): the brush button and a card's "Start Flossing"
+   * lay out their translated words themselves, so they are written again here, in place.
+   */
+  refreshLanguage(): void {
+    const brush = this.container?.querySelector<HTMLButtonElement>('#btn-start-brush-along');
+    if (brush) {
+      const fresh = document.createElement('div');
+      fresh.innerHTML = this.brushButtonHtml();
+      const next = fresh.firstElementChild as HTMLButtonElement | null;
+      if (next) {
+        brush.setAttribute('aria-label', next.getAttribute('aria-label') ?? '');
+        brush.innerHTML = next.innerHTML;
+      }
+    }
+    const floss = this.brushResultEl?.querySelector<HTMLElement>('.brush-result-floss-label');
+    if (floss) floss.textContent = this.startFlossLabel();
+  }
+
+  /**
+   * The 2-Minute Brush button: its translated label laid out as two lines ("2 min Brush" over
+   * "Pick", `homeBrushLabelLines`), the toothbrush in front. The page translator leaves it alone
+   * (it would not know the two halves): the label is translated whole here, from the English the
+   * translator's list holds.
+   */
+  private brushButtonHtml(): string {
+    // The rinse step is off until a grown-up turns it on; the button names it only when it is on
+    // (native: BrushCoachCopy.hubStartBrushLabel(for:rinse:)).
+    const english = readIncludeRinse() ? '🪥 2 min Brush • Pick • Rinse' : '🪥 2 min Brush • Pick';
+    const whole = uiTranslator.t(english);
+    const lines = homeBrushLabelLines(whole);
+    const head = brushResultParts(lines.headline);
+    const spoken = lines.detail ? `${head.headline}, ${lines.detail}` : head.headline;
+    return `<button type="button" id="btn-start-brush-along" class="btn brush-cta" data-no-translate aria-label="${escapeHtml(spoken)}">${
+      head.icon ? `<span class="brush-cta-icon" aria-hidden="true">${escapeHtml(head.icon)}</span>` : ''
+    }<span class="brush-cta-words"><span class="brush-cta-head">${escapeHtml(head.headline)}</span>${
+      lines.detail ? `<span class="brush-cta-sub">${escapeHtml(lines.detail)}</span>` : ''
+    }</span></button>`;
   }
 
   /** Fades the brush card out (tapped, or its time is up); `now` drops it at once. */
@@ -455,6 +570,7 @@ export class CompanionHubOverlay implements OverlayView {
     const card = this.brushResultEl;
     if (!card) return;
     this.brushResultEl = null;
+    this.flossOfferSince = null;
     if (now) {
       card.remove();
       return;
@@ -782,10 +898,6 @@ export class CompanionHubOverlay implements OverlayView {
       save.unlockedUpgrades,
       UPGRADE_CATALOG
     );
-    // The rinse step is off until a grown-up turns it on; the button names it only when it is on
-    // (native: BrushCoachCopy.hubStartBrushLabel(for:rinse:)).
-    const brushLabel = readIncludeRinse() ? '🪥 2 min Brush • Pick • Rinse' : '🪥 2 min Brush • Pick';
-
     const meters = [
       {
         label: 'Smooth',
@@ -820,26 +932,26 @@ export class CompanionHubOverlay implements OverlayView {
           .join('')}
       </div>
 
-      <div class="hub-actions-primary hub-dock-row">
-        <button type="button" id="btn-start-brush-along" class="btn btn-primary">
-          <span class="mob-hide">${brushLabel}</span><span class="mob-only">🪥 2m Brush</span>
-        </button>
-        ${
-          needsPulpRescue
-            ? `<button type="button" id="btn-launch-rescue" class="btn btn-danger">
-                <span class="mob-hide">🚨 90s Pulp Rescue!</span><span class="mob-only">🚨 Rescue!</span>
-              </button>`
-            : `<button type="button" id="btn-launch-arcade" class="btn btn-primary" data-world-id="${diveWorldId}" title="${escapeHtml(diveWorldTitle)}">
-                <span class="mob-hide"><span>${diveStage !== null ? `🚀 Dive ${diveStage} of 5` : '🚀 Dive'}</span> · <span>${escapeHtml(diveCityShort)}</span></span><span class="mob-only"><span>🚀</span> <span>${escapeHtml(diveCityShort)}</span>${diveStage !== null ? ` <span class="dive-stage">${diveStage}/5</span>` : ''}</span>
-              </button>`
-        }
-        <button
-          type="button"
-          id="btn-toggle-hub-drawer"
-          class="btn btn-sm hub-drawer-toggle${affordableLabCount > 0 && !this.mobileDrawerOpen ? ' has-badge' : ''}"
-          aria-expanded="${this.mobileDrawerOpen ? 'true' : 'false'}"
-          aria-label="Toggle Treats, Lab, Chart, and Sync Menu"
-        >${this.mobileDrawerOpen ? '▾ Less' : affordableLabCount > 0 ? `▴ More • ${affordableLabCount}` : '▴ More'}</button>
+      <div class="hub-dock-row">
+        <div class="hub-dock-actions">
+          ${this.brushButtonHtml()}
+          ${
+            needsPulpRescue
+              ? `<button type="button" id="btn-launch-rescue" class="btn btn-danger city-cta">
+                  <span class="mob-hide">🚨 90s Pulp Rescue!</span><span class="mob-only">🚨 Rescue!</span>
+                </button>`
+              : `<button type="button" id="btn-launch-arcade" class="btn city-cta" data-world-id="${diveWorldId}" title="${escapeHtml(diveWorldTitle)}">
+                  <span class="city-cta-play" aria-hidden="true">&#9654;&#xFE0E;</span><span class="city-cta-words"><span class="mob-hide"><span>${diveStage !== null ? `Dive ${diveStage} of 5` : 'Dive'}</span> · <span>${escapeHtml(diveCityShort)}</span></span><span class="mob-only"><span class="city-cta-name">${escapeHtml(diveCityShort)}</span>${diveStage !== null ? `<span class="dive-stage">${diveStage}/5</span>` : ''}</span></span>
+                </button>`
+          }
+          <button
+            type="button"
+            id="btn-toggle-hub-drawer"
+            class="btn btn-sm hub-drawer-toggle${affordableLabCount > 0 && !this.mobileDrawerOpen ? ' has-badge' : ''}"
+            aria-expanded="${this.mobileDrawerOpen ? 'true' : 'false'}"
+            aria-label="Toggle Treats, Lab, Chart, and Sync Menu"
+          >${this.mobileDrawerOpen ? '▾ Less' : affordableLabCount > 0 ? `▴ More • ${affordableLabCount}` : '▴ More'}</button>
+        </div>
       </div>
 
       <div class="hub-drawer-collapsible">

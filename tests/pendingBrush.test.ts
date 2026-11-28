@@ -14,7 +14,7 @@ import {
 } from '../src/engine/persistence/pendingBrush';
 import { SaveSystem } from '../src/engine/persistence/SaveSystem';
 import type { AppEventMap } from '../src/engine/types';
-import { BrushAlongOverlay } from '../src/ui/BrushAlongOverlay';
+import { BrushAlongOverlay, type BrushAlongOptions } from '../src/ui/BrushAlongOverlay';
 
 /**
  * Sprint 2 of docs/beta-feedback-sprint-plan.md: a brush the browser (or the Android app) never got
@@ -162,21 +162,25 @@ function device(options: { start?: Date; rinse?: boolean; locks?: FakeLocks } = 
   let screen: BrushAlongOverlay | null = null;
   let exits = 0;
   let hubNote: string | undefined;
-  const startBrush = (): void => {
+  let invitesFloss: boolean | undefined;
+  const startBrush = (options: BrushAlongOptions = {}): void => {
     screen?.dispose();
     screen = new BrushAlongOverlay(bus, clock, saveSys, quietVoice as never, {
       onActiveQuadrantChanged: () => {},
       onPlayCue: () => {},
-      onExitToHub: (note?: string) => {
+      onExitToHub: (note?: string, invites?: boolean) => {
         exits++;
         hubNote = note;
+        invitesFloss = invites;
       },
-    });
+    }, options);
     screens.push(screen);
     screen.mount(blankElement() as unknown as HTMLElement);
   };
   /** Calls what one of the brush screen's buttons calls. */
-  const press = (method: 'exitToHub' | 'tapSkipToFloss' | 'startFloss' | 'startRinse' | 'skipStageWait' | 'togglePause'): void => {
+  const press = (
+    method: 'exitToHub' | 'tapSkipToFloss' | 'startFloss' | 'startRinse' | 'skipStageWait' | 'togglePause' | 'skipFloss'
+  ): void => {
     (screen as unknown as Record<string, () => void>)[method]();
   };
 
@@ -205,6 +209,7 @@ function device(options: { start?: Date; rinse?: boolean; locks?: FakeLocks } = 
     html: () => box.innerHTML,
     exits: () => exits,
     hubNote: () => hubNote,
+    invitesFloss: () => invitesFloss,
   };
 }
 
@@ -378,6 +383,124 @@ describe('Home in the middle of brushing (the owner’s decision 1)', () => {
     d.press('exitToHub');
     expect(d.paid).toEqual([{ withFlossBonus: false, withMouthwashBonus: false, ionsAwarded: 50, stampAwarded: true }]);
     expect(d.hubNote()).toBe('🦷 Fresh Mint Smooth Bask! +50 F⁻ & +1 Habit Stamp!');
+  });
+});
+
+describe('a floss on its own: "Start Flossing" on a good try’s card (the owner, 28 November)', () => {
+  it('Home in the middle of brushing invites flossing; a full brush, or one that reached floss, does not', () => {
+    const d = device();
+    d.startBrush();
+    d.frames(25);
+    d.press('exitToHub');
+    expect(d.hubNote()).toContain('Good try!');
+    expect(d.invitesFloss()).toBe(true);
+
+    // the early "Floss ›", then Home during floss: floss was started, so no second invitation
+    d.startBrush();
+    d.frames(10);
+    d.tapFloss();
+    d.frames(5);
+    d.press('exitToHub');
+    expect(d.hubNote()).toContain('Good try!');
+    expect(d.invitesFloss()).toBe(false);
+
+    // a full brush left on its floss card, or within the grace of the 2 minutes
+    d.startBrush();
+    d.frames(121);
+    d.press('exitToHub');
+    expect(d.hubNote()).toContain('Fresh Mint Smooth Bask!');
+    expect(d.invitesFloss()).toBe(false);
+    d.startBrush();
+    d.frames(118.5);
+    d.press('exitToHub');
+    expect(d.invitesFloss()).toBe(false);
+
+    // under 20 s nothing is kept, so there is no card at all
+    d.startBrush();
+    d.frames(15);
+    d.press('exitToHub');
+    expect(d.hubNote()).toBeUndefined();
+    expect(d.invitesFloss()).toBeUndefined();
+  });
+
+  it('starts straight in floss, pays nothing and leaves no note; Home when floss ends (rinse off)', () => {
+    const d = device();
+    const before = d.saveSys.getSave();
+    const ions = before.fluorideIons;
+    const stamps = before.totalBrushStamps;
+    const slots = JSON.stringify(before.dailySlotsByDate);
+    d.startBrush({ flossOnly: true });
+    expect(d.clock.getPacerStage()).toBe('flossBonus');
+    expect(d.clock.getPacerElapsedSec()).toBeCloseTo(120, 0);
+    d.frames(25);
+    // the page hidden, the app in the background or Pause mid-floss: still no note
+    d.screen().checkpointNow();
+    d.press('togglePause');
+    d.press('togglePause');
+    expect(d.note()).toBeNull();
+    d.frames(21);
+    expect(d.exits()).toBe(1);
+    expect(d.hubNote()).toBeUndefined();
+    expect(d.invitesFloss()).toBeUndefined();
+    expect(d.paid).toEqual([]);
+    expect(d.note()).toBeNull();
+    expect(d.paidList()).toEqual([]);
+    expect(d.clock.isPacerActive()).toBe(false);
+    const after = d.saveSys.getSave();
+    expect(after.fluorideIons).toBe(ions);
+    expect(after.totalBrushStamps).toBe(stamps);
+    expect(JSON.stringify(after.dailySlotsByDate)).toBe(slots);
+  });
+
+  it('with the rinse on: the rinse’s Start card follows floss, then the rinse; still nothing paid, no note', () => {
+    const d = device({ rinse: true });
+    d.startBrush({ flossOnly: true });
+    d.frames(46);
+    expect(d.exits()).toBe(0);
+    expect(d.clock.isPacerWaiting()).toBe(true);
+    expect(d.note()).toBeNull();
+    d.press('startRinse');
+    expect(d.clock.getPacerStage()).toBe('mouthwashBonus');
+    d.frames(61);
+    expect(d.exits()).toBe(1);
+    expect(d.hubNote()).toBeUndefined();
+    expect(d.paid).toEqual([]);
+    expect(d.note()).toBeNull();
+  });
+
+  it('Skip and Home go Home paying nothing, and so does a rinse card left up 10 minutes', () => {
+    const d = device({ rinse: true });
+    d.startBrush({ flossOnly: true });
+    d.frames(10);
+    d.press('skipFloss'); // Home, not the rinse card
+    expect(d.exits()).toBe(1);
+    expect(d.clock.isPacerActive()).toBe(false);
+
+    d.startBrush({ flossOnly: true });
+    d.frames(10);
+    d.press('exitToHub');
+    expect(d.exits()).toBe(2);
+
+    d.startBrush({ flossOnly: true });
+    d.frames(46);
+    expect(d.clock.isPacerWaiting()).toBe(true);
+    vi.advanceTimersByTime(601_000);
+    expect(d.exits()).toBe(3);
+    expect(d.paid).toEqual([]);
+    expect(d.note()).toBeNull();
+    expect(d.paidList()).toEqual([]);
+  });
+
+  it('takes no brush lock and leaves another tab’s note alone', () => {
+    const locks = new FakeLocks();
+    const d = device({ locks });
+    d.stored.set(PENDING_BRUSH_KEY, JSON.stringify(note('another-tab')));
+    d.startBrush({ flossOnly: true });
+    expect(locks.requests).toEqual([]);
+    d.frames(46);
+    expect(d.exits()).toBe(1);
+    expect(d.paid).toEqual([]);
+    expect(d.note()!.sessionId).toBe('another-tab');
   });
 });
 

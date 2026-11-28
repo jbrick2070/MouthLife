@@ -3,6 +3,7 @@ import { getWorldDentalLesson } from '../config/dentalChart';
 import { getHistoryNoteById } from '../config/hostsAndHistory';
 import { DisposerBag, type EventBus } from '../engine/EventBus';
 import type { OverlayView, ScoreBreakdown } from '../engine/types';
+import { uiTranslator } from '../i18n/uiTranslator';
 import { formatClock } from './hudHelpers';
 
 export interface MissionReportData {
@@ -39,6 +40,15 @@ export function buildReportHeadline(r: MissionReportData): string {
   if (!r.won) return '🌱 Dive Done — Keep Healing!';
   const place = r.hostCityLabel ? ` • ${r.hostCityLabel}` : '';
   return `✨ ${r.worldTitle ?? 'Plaque City'} is clean${place}! Smooth Bask is back!`;
+}
+
+/**
+ * The badge under a finished city's big name: the first part of "ARCH RESTORED • {0}", already
+ * translated whole (so it needs no new text; every language keeps the " • "). Native twin:
+ * `MissionReportView.cityHero`.
+ */
+export function reportRestoredWords(translatedWhole: string): string {
+  return translatedWhole.split(' • ')[0] ?? translatedWhole;
 }
 
 /** Which report button should receive keyboard focus first (pure, unit-testable). */
@@ -151,6 +161,26 @@ export class MissionReportOverlay implements OverlayView {
     const dentalLesson = getWorldDentalLesson(this.report.worldId, mode);
 
     const headline = esc(buildReportHeadline(this.report));
+    // A city finished: its name, big and gold, with "✓ Arch restored" and the host city under it
+    // ("it should be like hey wow you did it": the owner, 28 November).
+    const worldTitle = this.report.worldTitle;
+    const restored =
+      won && mode === 'ARCADE' && worldTitle
+        ? reportRestoredWords(uiTranslator.t(`ARCH RESTORED • ${uiTranslator.t(worldTitle).toUpperCase()}`))
+        : '';
+    const cityHero =
+      won && mode === 'ARCADE' && worldTitle
+        ? `<div id="report-city" class="report-city-hero${this.isReducedMotionActive() ? '' : ' report-city-pop'}" role="heading" aria-level="1">
+            <div class="report-city-name" data-no-translate>${esc(uiTranslator.t(worldTitle))}</div>
+            <div class="report-city-under">
+              <span class="report-city-badge" data-no-translate><span aria-hidden="true">✓</span> ${esc(restored)}</span>${
+                this.report.hostCityLabel
+                  ? `<span class="report-city-place" data-no-translate>${esc(uiTranslator.t(this.report.hostCityLabel))}</span>`
+                  : ''
+              }
+            </div>
+          </div>`
+        : '';
     const upgrades = this.report.unlockedUpgradeNames ?? [];
     const nextDive =
       won && mode === 'ARCADE' && this.report.nextWorldId && this.report.nextWorldTitle
@@ -181,6 +211,7 @@ export class MissionReportOverlay implements OverlayView {
 
       <div class="cosmic-card glass-card ui-interactive report-flex-card">
         <div class="report-scroll-body">
+          ${cityHero}
           <h2 id="report-headline" tabindex="-1" style="margin:0 0 6px 0;font-size:1.1rem;color:#fff;">${headline}</h2>
           ${
             this.report.newBest

@@ -111,6 +111,80 @@ final class BrushResultCardTests: XCTestCase {
         XCTAssertEqual(words.headline, "Brushed!")
     }
 
+    // MARK: - The floss offer (the owner, 28 November: you brush first; floss comes after)
+
+    /// Only a brush that ended before floss was offered invites flossing: a good try that never
+    /// reached floss. Twin of `brushResultInvitesFloss` in tests/brushResultCard.test.ts.
+    func testOnlyAGoodTryThatNeverReachedFlossInvitesFlossing() {
+        XCTAssertTrue(BrushResultCard.invitesFloss(fullBrush: false, flossDone: false, flossStarted: false))
+        // a full brush was offered floss on the brush screen
+        XCTAssertFalse(BrushResultCard.invitesFloss(fullBrush: true, flossDone: false, flossStarted: false))
+        XCTAssertFalse(BrushResultCard.invitesFloss(fullBrush: true, flossDone: true, flossStarted: true))
+        // floss done, or started (the early "Floss ›") and then left or skipped
+        XCTAssertFalse(BrushResultCard.invitesFloss(fullBrush: false, flossDone: true, flossStarted: true))
+        XCTAssertFalse(BrushResultCard.invitesFloss(fullBrush: false, flossDone: false, flossStarted: true))
+        XCTAssertFalse(BrushResultCard.invitesFloss(fullBrush: false, flossDone: true, flossStarted: false))
+    }
+
+    /// The offer lives only on a brush's own card: any other words make a card without it, and a
+    /// toast is only words.
+    func testTheOfferExistsOnlyOnABrushCard() {
+        let goodTry = "🌱 Good try! +12 F⁻ • Brush the whole 2 minutes to earn a Habit Stamp."
+        XCTAssertFalse(BrushResultCard(text: goodTry).offersFloss)
+        XCTAssertFalse(BrushResultCard(text: "Code imported! Your save is updated.").offersFloss)
+
+        let invited = BrushResultCard.afterBrush(text: goodTry, fullBrush: false, flossDone: false, flossStarted: false, endedAt: Date())
+        XCTAssertTrue(invited.offersFloss)
+        XCTAssertTrue(invited.holdsUntilTapped)
+        // the words are the same card's
+        XCTAssertEqual(invited.headline, BrushResultCard(text: goodTry).headline)
+        XCTAssertEqual(invited.detail, BrushResultCard(text: goodTry).detail)
+
+        let full = BrushResultCard.afterBrush(text: "🦷 Fresh Mint Smooth Bask! +50 F⁻ & +1 Habit Stamp!", fullBrush: true, flossDone: false, flossStarted: false, endedAt: Date())
+        XCTAssertFalse(full.offersFloss)
+        XCTAssertFalse(full.holdsUntilTapped)
+        let flossed = BrushResultCard.afterBrush(text: goodTry, fullBrush: false, flossDone: false, flossStarted: true, endedAt: Date())
+        XCTAssertFalse(flossed.offersFloss)
+    }
+
+    /// The offer is open as long as the floss Start card waits, and no longer. Twin of
+    /// `brushResultFlossOfferOpen` in tests/brushResultCard.test.ts.
+    func testTheOfferRunsOutWithTheStartCardsWait() {
+        XCTAssertEqual(BrushResultCard.flossOfferSec, GameConfig.brushAlongStageWaitSec)
+        XCTAssertEqual(BrushResultCard.flossOfferSec, 600)
+        let ended = Date(timeIntervalSince1970: 1_000)
+        XCTAssertTrue(BrushResultCard.flossOfferOpen(endedAt: ended, now: ended))
+        XCTAssertTrue(BrushResultCard.flossOfferOpen(endedAt: ended, now: ended.addingTimeInterval(599)))
+        XCTAssertFalse(BrushResultCard.flossOfferOpen(endedAt: ended, now: ended.addingTimeInterval(600)))
+        XCTAssertFalse(BrushResultCard.flossOfferOpen(endedAt: ended, now: ended.addingTimeInterval(3_600)))
+        // a clock that went backwards opens nothing
+        XCTAssertFalse(BrushResultCard.flossOfferOpen(endedAt: ended, now: ended.addingTimeInterval(-1)))
+
+        let goodTry = "🌱 Good try! Brush the whole 2 minutes to earn a Habit Stamp."
+        let card = BrushResultCard.afterBrush(text: goodTry, fullBrush: false, flossDone: false, flossStarted: false, endedAt: ended, now: ended.addingTimeInterval(5))
+        XCTAssertTrue(card.offersFloss)
+        XCTAssertEqual(card.brushEndedAt, ended)
+        XCTAssertTrue(card.flossOfferStillOpen(now: ended.addingTimeInterval(599)))
+        XCTAssertFalse(card.flossOfferStillOpen(now: ended.addingTimeInterval(600)))
+        XCTAssertEqual(card.withIcon("⌚").brushEndedAt, ended)
+        // a watch brush that reaches the phone after the offer ran out gets a card without it
+        let late = BrushResultCard.afterBrush(text: goodTry, fullBrush: false, flossDone: false, flossStarted: false, endedAt: ended, now: ended.addingTimeInterval(700))
+        XCTAssertFalse(late.offersFloss)
+        XCTAssertNil(late.brushEndedAt)
+        XCTAssertFalse(late.holdsUntilTapped)
+        // a card that never offered floss has nothing to keep open
+        XCTAssertFalse(BrushResultCard(text: goodTry).flossOfferStillOpen(now: ended))
+    }
+
+    /// A short watch brush shown on the phone keeps its offer behind the watch's icon.
+    func testAShortWatchBrushKeepsItsOffer() {
+        let goodTry = "🌱 Good try! Brush the whole 2 minutes to earn a Habit Stamp."
+        let invited = BrushResultCard.afterBrush(text: goodTry, fullBrush: false, flossDone: false, flossStarted: false, endedAt: Date()).withIcon("⌚")
+        XCTAssertEqual(invited.icon, "⌚")
+        XCTAssertTrue(invited.offersFloss)
+        XCTAssertFalse(BrushResultCard(text: goodTry).withIcon("⌚").offersFloss)
+    }
+
     /// Every language keeps the emoji in front and the " • ", so the card needs no new text.
     func testEveryLanguageKeepsTheEmojiAndTheBreak() {
         defer { L10n.setLanguage("en") }

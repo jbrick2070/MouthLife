@@ -52,6 +52,7 @@ final class AppDiagnostics: NSObject, @unchecked Sendable {
     private var started = false
     private var lastFpsBucket = -1
     private var lastFpsNoteUptime: Double = -100
+    private var lastFramesNoteUptime: Double = -100
     private var latestFps = 0
     private var fpsRecheckPending = false
 
@@ -236,6 +237,24 @@ final class AppDiagnostics: NSObject, @unchecked Sendable {
         lastFpsBucket = bucket
         lastFpsNoteUptime = Self.uptime()
         diary.note("frame rate \(fps)", rememberAsLast: false)
+    }
+
+    /// A `FrameMeter` window (every 10 s while drawing): how many frames came late and the longest
+    /// gap, beside the haptic patterns played then, so a stutter can be matched to a screen and to
+    /// haptics. Not remembered as what the app was last doing. Main thread.
+    func noteFrames(_ s: FrameMeter.Summary, screen: String, haptics: Int) {
+        guard Self.isTestBuild else { return }
+        // At most one line every 30 s (a smooth stretch once a minute), so frame lines never crowd
+        // out what the diary is for: it keeps its last few hundred lines.
+        let now = Self.uptime()
+        let smooth = s.stalls == 0 && s.late < 12
+        if now - lastFramesNoteUptime < (smooth ? 60 : 30) { return }
+        lastFramesNoteUptime = now
+        let longestMs = Int((s.longestGapSec * 1000).rounded())
+        diary.note(
+            "frames on \(screen): \(s.fps) fps (usual \(s.usualFps)), \(s.late) late, \(s.stalls) over 50 ms, longest \(longestMs) ms; own update longest \(Self.oneDecimal(s.longestWorkSec * 1000)) ms, \(s.slowWork) over 8 ms; music wait longest \(Self.oneDecimal(s.longestAudioSec * 1000)) ms; haptics \(haptics)",
+            rememberAsLast: false
+        )
     }
 
     private static let fpsNoteGapSec: Double = 3

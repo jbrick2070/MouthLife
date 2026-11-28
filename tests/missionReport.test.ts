@@ -1,6 +1,9 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   pickReportPrimaryButtonId,
+  reportRestoredWords,
   sampleScoreReveal,
 } from '../src/ui/MissionReportOverlay';
 
@@ -24,4 +27,38 @@ describe('Mission report keyboard start & score celebration', () => {
     expect(sampleScoreReveal(2450, 0.3, true)).toBe(2450);
   });
 
+});
+
+describe('A finished city on the report: its name big, with a badge under it', () => {
+  const ROOT = join(__dirname, '..');
+  const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
+
+  it('the badge is the first part of the translated "ARCH RESTORED • {0}", in every language', () => {
+    expect(reportRestoredWords('ARCH RESTORED • PLAQUE CITY')).toBe('ARCH RESTORED');
+    expect(reportRestoredWords('NO BREAK')).toBe('NO BREAK');
+    const dir = join(ROOT, 'src/i18n/locales');
+    const languages = readdirSync(dir).filter((f) => /^[a-z]{2}\.json$/.test(f));
+    expect(languages.length).toBe(7); // English is the key itself
+    for (const file of languages) {
+      const table = JSON.parse(readFileSync(join(dir, file), 'utf8')) as Record<string, string>;
+      const whole = table['ARCH RESTORED • {0}'];
+      expect(whole, file).toBeTruthy();
+      expect(whole, file).toContain(' • {0}');
+      const words = reportRestoredWords(whole.replace('{0}', 'X'));
+      expect(words.length, file).toBeGreaterThan(0);
+      expect(words, file).not.toContain('•');
+    }
+  });
+
+  it('shows only for a city won, in both editions, and pops in only without Reduce Motion', () => {
+    const web = read('src/ui/MissionReportOverlay.ts');
+    expect(web).toContain("won && mode === 'ARCADE' && worldTitle");
+    expect(web).toContain("this.isReducedMotionActive() ? '' : ' report-city-pop'");
+    const css = read('src/styles/main.css');
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\n\s*\.report-city-pop \{\n\s*animation: none;/);
+    const native = read('native-apple/MouthLifeApp/UI/MissionReportView.swift');
+    expect(native).toContain('if won && mode != .pulpRescue {');
+    expect(native).toContain('.components(separatedBy: " • ").first');
+    expect(native).toContain('guard !reduceMotion else { return }');
+  });
 });

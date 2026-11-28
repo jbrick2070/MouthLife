@@ -25,6 +25,9 @@ public final class HapticsEngine: @unchecked Sendable {
     private let hapticQueue = DispatchQueue(label: "com.mouthlife.haptics.engine", qos: .userInteractive)
 
     private var _isEnabled: Bool
+    /// Haptic patterns started since `takePlayCount()` last read it (for the test diary's frame
+    /// lines, so a late frame can be set beside the haptics playing then).
+    private var _playCount = 0
     private var lastEnamelRubTimestamp: TimeInterval = 0
     private var lastScrubTickTimestamp: TimeInterval = 0
     private var lastWarningTimestamp: TimeInterval = 0
@@ -41,6 +44,12 @@ public final class HapticsEngine: @unchecked Sendable {
 
     private var lifecycleObservers: [NSObjectProtocol] = []
 
+    /// Turns haptics on or off for this launch only, without saving it (the `--haptics=` launch
+    /// argument); `isEnabled` saves the choice.
+    public func setEnabledForThisLaunch(_ on: Bool) {
+        applyEnabled(on)
+    }
+
     public var isEnabled: Bool {
         get {
             stateLock.lock()
@@ -48,24 +57,36 @@ public final class HapticsEngine: @unchecked Sendable {
             return _isEnabled
         }
         set {
-            stateLock.lock()
-            let changed = (_isEnabled != newValue)
-            _isEnabled = newValue
-            stateLock.unlock()
-
             UserDefaults.standard.set(newValue, forKey: Self.enabledDefaultsKey)
-            guard changed, supportsHaptics else { return }
-
-            #if canImport(CoreHaptics)
-            hapticQueue.async { [weak self] in
-                guard let self else { return }
-                self.engine?.isMutedForHaptics = !newValue
-                if newValue {
-                    self.prepareEngineOnQueue()
-                }
-            }
-            #endif
+            applyEnabled(newValue)
         }
+    }
+
+    private func applyEnabled(_ newValue: Bool) {
+        stateLock.lock()
+        let changed = (_isEnabled != newValue)
+        _isEnabled = newValue
+        stateLock.unlock()
+        guard changed, supportsHaptics else { return }
+
+        #if canImport(CoreHaptics)
+        hapticQueue.async { [weak self] in
+            guard let self else { return }
+            self.engine?.isMutedForHaptics = !newValue
+            if newValue {
+                self.prepareEngineOnQueue()
+            }
+        }
+        #endif
+    }
+
+    /// How many haptic patterns started since the last call (and starts counting again).
+    public func takePlayCount() -> Int {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        let count = _playCount
+        _playCount = 0
+        return count
     }
 
     public init() {
@@ -949,6 +970,9 @@ public final class HapticsEngine: @unchecked Sendable {
             let pattern = try CHHapticPattern(events: events, parameterCurves: parameterCurves)
             let player = try engine.makePlayer(with: pattern)
             try player.start(atTime: CHHapticTimeImmediate)
+            stateLock.lock()
+            _playCount += 1
+            stateLock.unlock()
         } catch {
             // Recover transparently if the server stopped mid-flight (e.g. idle shutdown race).
             engineNeedsStart = true
@@ -958,6 +982,9 @@ public final class HapticsEngine: @unchecked Sendable {
                 let pattern = try CHHapticPattern(events: events, parameterCurves: parameterCurves)
                 let player = try engine.makePlayer(with: pattern)
                 try player.start(atTime: CHHapticTimeImmediate)
+                stateLock.lock()
+                _playCount += 1
+                stateLock.unlock()
             } catch {
                 engineNeedsStart = true
             }

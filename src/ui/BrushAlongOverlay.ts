@@ -21,6 +21,7 @@ import {
   type PacerStage,
 } from '../config/brushCoach';
 import { BrushCheckpoint } from '../config/brushCheckpoint';
+import { brushResultInvitesFloss } from '../config/brushResultCard';
 import { SMILE_ON_U_CHARITY } from '../config/charityInfo';
 import {
   BRUSH_ALONG_FLOSS_BONUS_SEC,
@@ -118,18 +119,33 @@ export interface BrushAlongCallbacks {
   /**
    * Back to the hub. `hubNote`: what a brush saved on the way out (Exit after the 2 minutes of
    * brushing: from a card, or during floss or the rinse) earned, for the hub's status banner; the
-   * summary is skipped then, so this says it was kept.
+   * summary is skipped then, so this says it was kept. `invitesFloss`: that brush was a good try
+   * that never reached floss, so its card offers "Start Flossing" (`brushResultInvitesFloss`).
    */
-  onExitToHub: (hubNote?: string) => void;
+  onExitToHub: (hubNote?: string, invitesFloss?: boolean) => void;
   isMuted?: () => boolean;
   onToggleMute?: () => void;
   onPauseChanged?: (paused: boolean) => void;
+}
+
+/** How the brush screen opens. */
+export interface BrushAlongOptions {
+  /**
+   * A floss on its own: "Start Flossing" on the card a good try put up on Home (its only way in; you
+   * brush first). The same 45-second guided floss, then the rinse's Start card if a grown-up turned
+   * the rinse on. That brush was already paid, and floss adds nothing to a good try, so this run pays
+   * nothing, leaves no note of an unpaid brush, takes no brush lock and ends on Home with no card
+   * (native `BrushRun.flossOnly`).
+   */
+  flossOnly?: boolean;
 }
 
 export class BrushAlongOverlay implements OverlayView {
   private disposers = new DisposerBag();
   private container: HTMLElement | null = null;
   private view: 'running' | 'summary' = 'running';
+  /** This run is a floss on its own (`BrushAlongOptions.flossOnly`). */
+  private flossOnly = false;
   private renderedStage: PacerStage | null = null;
   private completedFloss = false;
   /** Whether the brushing stage ran its full 2 minutes (not tapped ahead to floss early). */
@@ -251,7 +267,8 @@ export class BrushAlongOverlay implements OverlayView {
     private readonly clock: ClockController,
     private readonly saveSys: SaveSystem,
     private readonly voice: VoiceCoach,
-    private readonly callbacks: BrushAlongCallbacks
+    private readonly callbacks: BrushAlongCallbacks,
+    private readonly options: BrushAlongOptions = {}
   ) {}
 
   private get lang(): CoachLanguage {
@@ -290,6 +307,7 @@ export class BrushAlongOverlay implements OverlayView {
 
   mount(root: HTMLElement): void {
     this.view = 'running';
+    this.flossOnly = this.options.flossOnly === true;
     this.renderedStage = null;
     this.completedFloss = false;
     this.fullBrush = false;
@@ -308,7 +326,8 @@ export class BrushAlongOverlay implements OverlayView {
     this.brushedSec = 0;
     this.brushingEndedAtMs = 0;
     this.letGoOfBrushLock();
-    this.releaseBrushLock = holdBrushLock();
+    // A floss on its own has no brush to pay, so it holds no lock either.
+    if (!this.flossOnly) this.releaseBrushLock = holdBrushLock();
     this.lastAnnouncedQuadrant = -1;
     this.lastAnnouncedSurface = -1;
     this.announcedFlossLowerHalf = false;
@@ -327,8 +346,12 @@ export class BrushAlongOverlay implements OverlayView {
 
     this.clock.setPacerMouthwashDurationSec(mouthwashDurationSec(this.mouthwashStyle));
     this.clock.startPacer();
-    diary.brushStarted();
-    this.callbacks.onActiveQuadrantChanged(0);
+    if (this.flossOnly) {
+      diary.flossOnlyStarted();
+    } else {
+      diary.brushStarted();
+      this.callbacks.onActiveQuadrantChanged(0);
+    }
 
     this.disposers.add(this.bus.on('audio:changed', () => this.syncMuteUi()));
     this.disposers.add(
@@ -348,6 +371,11 @@ export class BrushAlongOverlay implements OverlayView {
       document.addEventListener('visibilitychange', this.visibilityHandler);
     }
 
+    if (this.flossOnly) {
+      // Straight into floss at its 0:00, with its chime and spoken word, as from "Start Flossing".
+      this.enterFlossBonus();
+      return;
+    }
     this.render();
     this.lastAnnouncedQuadrant = 0;
     this.lastAnnouncedSurface = 0;
@@ -381,6 +409,11 @@ export class BrushAlongOverlay implements OverlayView {
     // BrushCheckpoint.minBrushedSec (20 s) were brushed, keeps a "good try" with the kind words the
     // early "Floss ›" earns (the owner's decision, 28 November; native `returnToHub`). Under that,
     // leaving saves nothing.
+    if (this.view === 'running' && this.flossOnly) {
+      // A floss on its own: Home, paying nothing.
+      this.finishFlossOnly('home', false);
+      return;
+    }
     if (this.view === 'running') {
       const brushingDone = this.brushingIsOver();
       const brushedSec = this.clock.getPacerElapsedSec();
@@ -391,7 +424,12 @@ export class BrushAlongOverlay implements OverlayView {
         diary.brushLeftForHome(brushedSec);
         this.completeSession(this.completedFloss, false, true);
         this.voice.stop();
-        this.callbacks.onExitToHub(this.hubNoteForSavedBrush());
+        const hubNote = this.hubNoteForSavedBrush();
+        // Left while brushing, before floss came up: a good try's card also offers "Start Flossing".
+        const invitesFloss =
+          hubNote !== undefined &&
+          brushResultInvitesFloss({ fullBrush: this.fullBrush, flossDone: this.completedFloss, flossStarted: brushingDone });
+        this.callbacks.onExitToHub(hubNote, invitesFloss);
         return;
       }
       // Nothing worth keeping, and this brush leaves no note behind (native `returnToHub`); a note
@@ -598,6 +636,21 @@ export class BrushAlongOverlay implements OverlayView {
     return true;
   }
 
+  /**
+   * Skip while flossing. In the ritual, on to the rinse card when the rinse step is on (asked again
+   * now: a grown-up may have turned rinse off in another tab meanwhile, M06), otherwise finish
+   * without floss. A floss on its own goes Home (native `BrushRun.afterFlossSkipped`).
+   */
+  private skipFloss(): void {
+    this.includeRinse = readIncludeRinse();
+    if (this.includeRinse && !this.flossOnly) {
+      this.completedFloss = false;
+      this.holdAfterStage('rinse', false);
+    } else {
+      this.completeSession(false, false);
+    }
+  }
+
   /** "Start Flossing": floss from 0:00, with the same chime and spoken word as always. */
   private startFloss(): void {
     if (this.stageWait !== 'floss') return;
@@ -717,6 +770,11 @@ export class BrushAlongOverlay implements OverlayView {
   private completeSession(withFlossBonus: boolean, withMouthwashBonus: boolean, exiting = false): void {
     // Paid once: a Done or Skip let go as the timer ends the brush does not pay it again.
     if (this.view !== 'running') return;
+    // A floss on its own pays nothing and goes Home with no summary and no card.
+    if (this.flossOnly) {
+      this.finishFlossOnly(withMouthwashBonus ? 'rinse' : withFlossBonus ? 'floss' : 'skip', !exiting);
+      return;
+    }
     diary.brushFinished(this.fullBrush, withFlossBonus, withMouthwashBonus);
     const nowMs = Date.now();
     // When the last stage that ran really ended. Normally just now, but the session clock keeps
@@ -764,6 +822,27 @@ export class BrushAlongOverlay implements OverlayView {
     if (!exiting) this.render();
   }
 
+  /**
+   * The end of a floss on its own: nothing is paid (no `settleBrush`, no 'pacer:complete', so no
+   * fanfare), no note is left, and Home opens with no card. `announce`: the spoken "Done", said once
+   * Home is up (this screen's voice stops as it closes), unless the page is hidden.
+   */
+  private finishFlossOnly(how: 'home' | 'floss' | 'rinse' | 'skip', announce: boolean): void {
+    if (this.view !== 'running') return;
+    diary.flossOnlyEnded(how);
+    this.view = 'summary';
+    this.stopStageWait();
+    this.disarmSkipToFloss();
+    this.unbindMotion();
+    this.clock.stopPacer();
+    this.voice.stop();
+    this.callbacks.onPauseChanged?.(false);
+    this.callbacks.onActiveQuadrantChanged(-1);
+    this.callbacks.onExitToHub();
+    const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    if (announce && !hidden) this.voice.speak(BrushCoachCopy.spokenStageWord('done', this.lang));
+  }
+
   // ------------------------------------------------------------- the note of an unpaid brush
 
   /** Brushing is over (time ran out, or "Floss ›"): a Start card, floss or the rinse. */
@@ -783,7 +862,7 @@ export class BrushAlongOverlay implements OverlayView {
    * next start (`recoverPendingBrush`). Mid-brush only after BrushCheckpoint.minBrushedSec.
    */
   checkpointNow(): void {
-    if (this.view !== 'running') return;
+    if (this.view !== 'running' || this.flossOnly) return;
     if (this.brushingIsOver()) this.storePendingBrush();
     else this.checkpointBrushing(true);
   }
@@ -795,7 +874,7 @@ export class BrushAlongOverlay implements OverlayView {
    * written: the brush's own end stays open, so the stage's end replaces it.
    */
   private checkpointBrushing(force = false): void {
-    if (this.view !== 'running' || this.brushingIsOver()) return;
+    if (this.view !== 'running' || this.flossOnly || this.brushingIsOver()) return;
     const brushedSec = Math.min(this.clock.getPacerElapsedSec(), BRUSH_ALONG_TOTAL_SEC);
     if (!BrushCheckpoint.isWorthKeeping(brushedSec)) return;
     const nowMs = Date.now();
@@ -814,6 +893,8 @@ export class BrushAlongOverlay implements OverlayView {
 
   /** The brush with its brushing done, as it would be paid now (native `storePendingBrush`). */
   private storePendingBrush(): void {
+    // A floss on its own has no brush to pay.
+    if (this.flossOnly) return;
     writePendingBrush({
       sessionId: this.sessionId,
       brushedSec: this.brushedSec,
@@ -1299,17 +1380,8 @@ export class BrushAlongOverlay implements OverlayView {
 
     this.$('#btn-pacer-to-rinse')?.addEventListener('click', () => this.enterMouthwashBonus(true));
     this.$('#btn-pacer-done-floss')?.addEventListener('click', () => this.completeSession(true, false));
-    this.$('#btn-pacer-skip-floss')?.addEventListener('click', () => {
-      // With the rinse step on, the rinse still waits for its own tap ("Start Rinse"). Asked again
-      // now: a grown-up may have turned rinse off in another tab meanwhile (M06).
-      this.includeRinse = readIncludeRinse();
-      if (this.includeRinse) {
-        this.completedFloss = false;
-        this.holdAfterStage('rinse', false);
-      } else {
-        this.completeSession(false, false);
-      }
-    });
+    // With the rinse step on, the rinse still waits for its own tap ("Start Rinse").
+    this.$('#btn-pacer-skip-floss')?.addEventListener('click', () => this.skipFloss());
     this.$('#btn-pacer-skip-to-floss')?.addEventListener('click', () => this.tapSkipToFloss());
     this.$('#btn-pacer-start-floss')?.addEventListener('click', () => this.startFloss());
     this.$('#btn-pacer-start-rinse')?.addEventListener('click', () => this.startRinse());

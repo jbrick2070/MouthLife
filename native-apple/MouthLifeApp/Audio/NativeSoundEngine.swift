@@ -613,12 +613,17 @@ private final class RealtimeSynthKernel {
         lockPtr.deallocate()
     }
 
+    /// Read by the renderer every frame: it never waits for the audio thread, and reuses the last
+    /// reading while that thread is publishing.
     func readReactiveBands() -> AudioReactiveBands {
-        os_unfair_lock_lock(meterLockPtr)
+        guard os_unfair_lock_trylock(meterLockPtr) else { return lastReadBands }
         let bands = AudioReactiveBands(bass: pubBass, mid: pubMid, high: pubHigh, beatPulse: pubBeat)
         os_unfair_lock_unlock(meterLockPtr)
+        lastReadBands = bands
         return bands
     }
+    /// Touched only by `readReactiveBands` (the renderer, one frame at a time).
+    private var lastReadBands = AudioReactiveBands(bass: 0, mid: 0, high: 0, beatPulse: 0)
 
     // MARK: Producer API (Control / Main Thread)
 
@@ -1282,6 +1287,76 @@ private final class SunoStreamDeck {
     /// Songs being opened outside the lock by `sync` (guarded by `lock`).
     private var songsOpening = 0
 
+    /// Where the active song is and how loud, for the renderer, which follows the song's beat every
+    /// frame without touching the player: an `AVAudioPlayer`'s own getters (`currentTime`,
+    /// `volume`, `isPlaying`) can wait on its decoding, and the test diary measured stalls of about
+    /// 50 ms, eight times every 10 s, in the cities and on the score screen (iPhone 16 Pro,
+    /// 28 November). Kept by this deck wherever it plays, pauses, re-times or changes the active
+    /// song (guarded by `lock`), and re-read from the player there, off the render thread.
+    private struct SongClock {
+        var anchorUptime: Double
+        var anchorTime: TimeInterval
+        var playing: Bool
+        var fromGain: Float
+        var toGain: Float
+        var fadeStartUptime: Double
+        var fadeSec: Double
+
+        func time(at now: Double) -> TimeInterval {
+            playing ? anchorTime + (now - anchorUptime) : anchorTime
+        }
+
+        func gain(at now: Double) -> Float {
+            guard fadeSec > 0 else { return toGain }
+            let t = Float(min(1, max(0, (now - fadeStartUptime) / fadeSec)))
+            return fromGain + (toGain - fromGain) * t
+        }
+
+        mutating func fade(to gain: Float, over sec: Double, at now: Double) {
+            fromGain = self.gain(at: now)
+            toGain = gain
+            fadeStartUptime = now
+            fadeSec = sec
+        }
+    }
+    private var songClock: SongClock?
+
+    private static func uptime() -> Double { ProcessInfo.processInfo.systemUptime }
+
+    /// The active song started or resumed: the clock reads its position now (not on the render
+    /// thread) and fades in with it.
+    private func startSongClockLocked(_ player: AVAudioPlayer, gain: Float, fadeSec: Double) {
+        // The position first, then the time: the getter may take a while, and the clock must not
+        // start behind by however long it took.
+        let position = player.currentTime
+        let now = Self.uptime()
+        // Already sounding (resumed after an interruption at its old volume): the beat starts there.
+        let fromGain = songClock?.gain(at: now) ?? (player.volume > 0.001 ? player.volume : 0)
+        songClock = SongClock(
+            anchorUptime: now,
+            anchorTime: position,
+            playing: true,
+            fromGain: fromGain,
+            toGain: gain,
+            fadeStartUptime: now,
+            fadeSec: fadeSec
+        )
+    }
+
+    /// Re-reads the playing song's position, so the clock never drifts far from the player; a song
+    /// the system paused without telling the deck stops the clock too.
+    private func resyncSongClockLocked(_ player: AVAudioPlayer) {
+        guard songClock != nil else { return }
+        guard player.isPlaying else {
+            songClock = nil
+            return
+        }
+        let position = player.currentTime
+        songClock?.anchorUptime = Self.uptime()
+        songClock?.anchorTime = position
+        songClock?.playing = true
+    }
+
     /// A player that would not resume and has to be opened again: done outside the lock.
     private struct ReopenRequest {
         let stalled: AVAudioPlayer
@@ -1301,9 +1376,11 @@ private final class SunoStreamDeck {
     /// reaper or the envelope analysis may hold it) and reuses the previous sample instead.
     func sampleReactiveBands() -> AudioReactiveBands {
         guard lock.try() else { return lastSampledBands }
-        guard let player = activePlayer,
-              player.isPlaying,
-              player.volume > 0.001,
+        let now = Self.uptime()
+        // The deck's own clock (`SongClock`), never the player's getters: they can make the frame wait.
+        guard let clock = songClock,
+              clock.playing,
+              clock.gain(at: now) > 0.001,
               let url = activeURL,
               let env = envelopeCache[url],
               !env.frames.isEmpty
@@ -1312,9 +1389,9 @@ private final class SunoStreamDeck {
             lastSampledBands = .zero
             return .zero
         }
-        let curTime = player.currentTime
-        let gainScale = min(1.0, player.volume / 0.48)
         lock.unlock()
+        let curTime = clock.time(at: now)
+        let gainScale = min(1.0, clock.gain(at: now) / 0.48)
 
         let dur = max(0.02, env.durationSec)
         var wrapped = curTime.truncatingRemainder(dividingBy: dur)
@@ -1362,6 +1439,7 @@ private final class SunoStreamDeck {
             scheduleCleanup()
         }
         activePlayer = nil
+        songClock = nil
         activeURL = nextURL
         lastAppliedGain = -1
         guard let url = nextURL else {
@@ -1395,6 +1473,7 @@ private final class SunoStreamDeck {
                 if incoming.play() {
                     incoming.setVolume(latestGain, fadeDuration: 0.85)
                     lastAppliedGain = latestGain
+                    startSongClockLocked(incoming, gain: latestGain, fadeSec: 0.85)
                 } else {
                     // Cold-launch iOS audio session race: retry opening once outside the lock.
                     lastAppliedGain = -1
@@ -1432,6 +1511,7 @@ private final class SunoStreamDeck {
         let current = activePlayer
         let fading = fadingOutPlayers
         activePlayer = nil
+        songClock = nil
         activeURL = nil
         lastAppliedGain = -1
         fadingOutPlayers.removeAll()
@@ -1454,19 +1534,23 @@ private final class SunoStreamDeck {
         if interrupted {
             if player.isPlaying { player.pause() }
             lastAppliedGain = -1
+            songClock = nil
             return nil
         }
         if muted || gain <= 0.0005 {
             if lastAppliedGain != 0 {
                 player.setVolume(0, fadeDuration: min(0.18, fadeSec))
                 lastAppliedGain = 0
+                songClock?.fade(to: 0, over: min(0.18, fadeSec), at: Self.uptime())
             }
+            resyncSongClockLocked(player)
             return nil
         }
         if !player.isPlaying {
             player.prepareToPlay()
             if !player.play(), let url = activeURL {
                 lastAppliedGain = -1
+                songClock = nil
                 return ReopenRequest(
                     stalled: player,
                     url: url,
@@ -1477,11 +1561,19 @@ private final class SunoStreamDeck {
             }
             player.setVolume(gain, fadeDuration: fadeSec)
             lastAppliedGain = gain
+            startSongClockLocked(player, gain: gain, fadeSec: fadeSec)
             return nil
         }
         if abs(lastAppliedGain - gain) >= 0.001 {
             player.setVolume(gain, fadeDuration: fadeSec)
             lastAppliedGain = gain
+            songClock?.fade(to: gain, over: fadeSec, at: Self.uptime())
+        }
+        if songClock == nil {
+            // Playing, but the deck had no clock for it yet (it was paused by the system meanwhile).
+            startSongClockLocked(player, gain: gain, fadeSec: 0)
+        } else {
+            resyncSongClockLocked(player)
         }
         return nil
     }
@@ -1502,8 +1594,10 @@ private final class SunoStreamDeck {
         if !latestMuted && !latestInterrupted && latestGain > 0.0005 && fresh.play() {
             fresh.setVolume(latestGain, fadeDuration: request.fadeSec)
             lastAppliedGain = latestGain
+            startSongClockLocked(fresh, gain: latestGain, fadeSec: request.fadeSec)
         } else {
             lastAppliedGain = -1
+            songClock = nil
         }
     }
 

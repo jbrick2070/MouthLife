@@ -334,7 +334,7 @@ describe('everything that holds a finger is told to let go', () => {
 
   it('a change of screen and the Android app leaving the screen let go (source text)', () => {
     const main = read('src/main.ts');
-    expect(between(main, '  function switchMode(next: AppMode): void {', 'sound.stopScrub();')).toContain('input.releaseAllPointers();');
+    expect(between(main, '  function switchMode(next: AppMode', 'sound.stopScrub();')).toContain('input.releaseAllPointers();');
     const background = between(main, 'onNativeLifecycleChanged((active) => {', '} else {');
     expect(background).toContain('input.releaseAllPointers();');
     expect(background).toContain('activeTelemetryHud?.releaseHeldControls();');

@@ -185,6 +185,25 @@ export function brushFinished(fullBrush: boolean, withFloss: boolean, withRinse:
   append(`brush finished: ${fullBrush ? 'full' : 'good try'}${withFloss ? ', floss' : ''}${withRinse ? ', rinse' : ''}`);
 }
 
+/** "Start Flossing" on Home's brush card: a floss on its own, which pays nothing (native twin's crumb). */
+export function flossOnlyStarted(): void {
+  if (!TEST_BUILD) return;
+  append('floss-only run started (Start Flossing on the brush card)');
+}
+
+const FLOSS_ONLY_ENDS = {
+  home: 'Home',
+  floss: 'floss finished',
+  rinse: 'rinse finished',
+  skip: 'floss skipped',
+} as const;
+
+/** The floss on its own is over: Home, floss or the rinse finished, or floss skipped. */
+export function flossOnlyEnded(how: keyof typeof FLOSS_ONLY_ENDS): void {
+  if (!TEST_BUILD) return;
+  append(`floss-only run ended (${FLOSS_ONLY_ENDS[how]}): nothing paid`);
+}
+
 /** A brush the last visit never finished, paid quietly at this start (`recoverPendingBrush`). */
 export function unfinishedBrushPaid(brushedSec: number, fullBrush: boolean): void {
   if (!TEST_BUILD) return;

@@ -48,12 +48,16 @@ public struct CompanionHubView: View {
     public let brushResult: BrushResultCard?
     public let brushResultSerial: Int
     public let onDismissBrushResult: () -> Void
+    /// "Start Flossing" on a good try's card (`BrushResultCard.offersFloss`): the only way into a
+    /// floss on its own.
+    public let onStartFlossing: () -> Void
     /// Reduce Motion: the brush card only fades, it does not rise.
     public let reducedMotion: Bool
     /// The rinse step is on: the brush button names it (it is off until a grown-up turns it on).
     public let includeRinse: Bool
 
     @State private var showHint = true
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     public init(
         save: MouthLifeSaveV2,
@@ -83,6 +87,7 @@ public struct CompanionHubView: View {
         brushResult: BrushResultCard? = nil,
         brushResultSerial: Int = 0,
         onDismissBrushResult: @escaping () -> Void = {},
+        onStartFlossing: @escaping () -> Void = {},
         reducedMotion: Bool = false,
         includeRinse: Bool = true
     ) {
@@ -90,6 +95,7 @@ public struct CompanionHubView: View {
         self.brushResult = brushResult
         self.brushResultSerial = brushResultSerial
         self.onDismissBrushResult = onDismissBrushResult
+        self.onStartFlossing = onStartFlossing
         self.reducedMotion = reducedMotion
         self.includeRinse = includeRinse
         self.molarFinishes = molarFinishes
@@ -303,11 +309,17 @@ public struct CompanionHubView: View {
     }
 
     /// A finished brush's card: rises a few points and fades in (Reduce Motion: only fades), stays
-    /// `BrushResultCard.holdSec` (the coordinator's timer) or until tapped, then fades out.
+    /// `BrushResultCard.holdSec` (the coordinator's timer) or until tapped, then fades out. One that
+    /// offers "Start Flossing" stays until tapped or used.
     private var brushResultLayer: some View {
         ZStack {
             if let brushResult {
-                BrushResultCardView(card: brushResult, onDismiss: onDismissBrushResult)
+                BrushResultCardView(
+                    card: brushResult,
+                    startFlossLabel: L10n.t(BrushCoachCopy.stageStartLabels(lang: coachLanguage).startFloss),
+                    onDismiss: onDismissBrushResult,
+                    onStartFlossing: onStartFlossing
+                )
                     .id(brushResultSerial)
                     .transition(
                         reducedMotion
@@ -587,66 +599,26 @@ public struct CompanionHubView: View {
                     .buttonStyle(MLGlassPillButtonStyle(tint: MLTheme.fluorapatiteGold))
                 }
 
-                HStack(spacing: 10) {
+                // Brushing first (the owner, 28 November: "I want to emphasize brushing"): the big
+                // mint 2-Minute Brush, then the city's Dive under it, outlined; side by side at 2:1
+                // where there is room (`HomeDeck`). Web twin: the `.hub-dock-row` in CompanionHubOverlay.ts.
+                let brushLabel = L10n.t(BrushCoachCopy.hubStartBrushLabel(for: coachLanguage, rinse: includeRinse))
+                let brushLines = HomeDeck.brushLabelLines(brushLabel)
+                HomeActionsLayout(spacing: 10, allowSideBySide: !dynamicTypeSize.isAccessibilitySize) {
                     Button {
                         onStartBrushAlong()
                     } label: {
-                        // One line whenever it fits (SwiftUI would otherwise wrap before it shrinks);
-                        // only long languages fall back to two lines.
-                        let brushLabel = L10n.t(BrushCoachCopy.hubStartBrushLabel(for: coachLanguage, rinse: includeRinse))
-                        ViewThatFits(in: .horizontal) {
-                            Label(brushLabel, systemImage: "timer")
-                                .lineLimit(1)
-                                .fixedSize()
-                            Label(brushLabel, systemImage: "timer")
-                                .font(.system(size: 12.5, weight: .bold, design: .rounded))
-                                .lineLimit(1)
-                                .fixedSize()
-                            Label(brushLabel, systemImage: "timer")
-                                .lineLimit(2)
-                                .minimumScaleFactor(0.8)
-                                .multilineTextAlignment(.leading)
-                        }
-                            .frame(maxWidth: .infinity)
+                        HomeBrushButtonFace(headline: brushLines.headline, detail: brushLines.detail)
                     }
-                    .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.mintClean, darkText: true))
+                    .buttonStyle(HomeBrushButtonStyle())
+                    .accessibilityLabel(Text(verbatim: brushLines.detail.map { "\(brushLines.headline), \($0)" } ?? brushLines.headline))
 
                     Button {
                         onLaunchWorld(activeHost.worldId)
                     } label: {
-                        if activeUnlocked {
-                            // "Dive 4 of 5 · Accra"; on a narrow phone "Accra" over "4/5"; then the city alone.
-                            ViewThatFits(in: .horizontal) {
-                                Label("\(diveWords) · \(diveCity)", systemImage: "play.fill")
-                                    .lineLimit(1)
-                                    .fixedSize()
-                                Label {
-                                    VStack(alignment: .leading, spacing: 0) {
-                                        Text(diveCity).lineLimit(1)
-                                        if let diveStage {
-                                            Text("\(diveStage)/5")
-                                                .font(.system(size: 10, weight: .heavy, design: .rounded))
-                                                .monospacedDigit()
-                                                .opacity(0.8)
-                                        }
-                                    }
-                                } icon: {
-                                    Image(systemName: "play.fill")
-                                }
-                                .fixedSize()
-                                Label(diveCity, systemImage: "play.fill")
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.75)
-                            }
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("\(diveWords) · \(diveCity)")
-                        } else {
-                            Label(L10n.t("Locked"), systemImage: "lock.fill")
-                                .lineLimit(1)
-                                .fixedSize()
-                        }
+                        HomeCityButtonFace(unlocked: activeUnlocked, city: diveCity, stage: diveStage, diveWords: diveWords)
                     }
-                    .buttonStyle(MLPrimaryButtonStyle(accent: activeUnlocked ? MLTheme.cyanAccent : MLTheme.textMuted, darkText: true))
+                    .buttonStyle(HomeCityButtonStyle(unlocked: activeUnlocked))
                     .disabled(!activeUnlocked)
                 }
             }
@@ -727,11 +699,17 @@ public struct CompanionHubView: View {
 }
 
 /// A finished brush's result on Home: its emoji large in front, the headline, and the second line
-/// smaller (split at " • ", which every translation keeps), in the glass-card style. A tap anywhere
-/// on it only puts it away. Web twin: the `.brush-result-card` in CompanionHubOverlay.ts.
+/// smaller (split at " • ", which every translation keeps), in the glass-card style. A tap on it
+/// only puts it away. A good try that never reached floss also has "Start Flossing" under its words
+/// (`BrushResultCard.offersFloss`), in a quieter style than the deck's buttons; that card stays up
+/// until it is tapped or its button is used. Web twin: the `.brush-result-card` in
+/// CompanionHubOverlay.ts.
 private struct BrushResultCardView: View {
     let card: BrushResultCard
+    /// "Start Flossing", the same translated words as the floss Start card's.
+    let startFlossLabel: String
     let onDismiss: () -> Void
+    let onStartFlossing: () -> Void
 
     /// What VoiceOver says: the headline and the second line, no emoji, no bullet.
     private var spokenText: String {
@@ -743,15 +721,32 @@ private struct BrushResultCardView: View {
             if let icon = card.icon {
                 Text(verbatim: icon)
                     .font(.system(size: 36))
+                    .accessibilityHidden(true)
             }
-            VStack(alignment: .leading, spacing: 3) {
-                Text(verbatim: card.headline)
-                    .font(.system(.title3, design: .rounded, weight: .heavy))
-                    .foregroundStyle(MLTheme.textPrimary)
-                if let detail = card.detail {
-                    Text(verbatim: detail)
-                        .font(.system(.subheadline, design: .rounded, weight: .semibold))
-                        .foregroundStyle(MLTheme.textSecondary)
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: card.headline)
+                        .font(.system(.title3, design: .rounded, weight: .heavy))
+                        .foregroundStyle(MLTheme.textPrimary)
+                    if let detail = card.detail {
+                        Text(verbatim: detail)
+                            .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                            .foregroundStyle(MLTheme.textSecondary)
+                    }
+                }
+                // VoiceOver reads the message as one, without the emoji or the "•", says it can be
+                // tapped, and a double tap puts the card away.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: spokenText))
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction(.default, onDismiss)
+
+                if card.offersFloss {
+                    Button(action: onStartFlossing) {
+                        Label(startFlossLabel, systemImage: "play.fill")
+                            .lineLimit(2)
+                    }
+                    .buttonStyle(MLGlassPillButtonStyle(tint: MLTheme.fluorapatiteGold))
                 }
             }
             .multilineTextAlignment(.leading)
@@ -762,22 +757,206 @@ private struct BrushResultCardView: View {
         .mlGlassCard(cornerRadius: 22, borderColor: MLTheme.mintClean.opacity(0.55), padding: 16)
         .fixedSize(horizontal: false, vertical: true)
         // At the largest accessibility text sizes the card would grow up over Home's top row (the
-        // Menu, the stats, the Golden Molar) and keep its taps for 8 s: it stops growing here.
+        // Menu, the stats, the Golden Molar) while it keeps its taps: it stops growing here.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        // Anywhere but its button puts it away.
         .onTapGesture(perform: onDismiss)
-        // VoiceOver reads the message as one, without the emoji or the "•", says it can be
-        // tapped, and a double tap puts the card away.
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: spokenText))
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction(.default, onDismiss)
+        .accessibilityElement(children: .contain)
         .task {
             // Said a moment after Home appears, so the change of screen does not cut it off.
             try? await Task.sleep(for: .milliseconds(700))
             guard !Task.isCancelled else { return }
             AccessibilityNotification.Announcement(spokenText).post()
         }
+    }
+}
+
+/// Home's two actions: the brush over the city, or side by side at 2:1 once the two have
+/// `HomeDeck.sideBySideMinWidth` between them (a phone on its side, iPad, a Mac window). It measures
+/// the width it is given, so on the iPhone Duo it measures the deck page alone, which already keeps
+/// clear of the fold. The largest text sizes always stack.
+private struct HomeActionsLayout: Layout {
+    var spacing: CGFloat
+    var allowSideBySide: Bool
+
+    private func sideBySide(_ width: CGFloat) -> Bool {
+        allowSideBySide && HomeDeck.isSideBySide(buttonsWidth: Double(width - spacing))
+    }
+
+    private func widths(_ width: CGFloat) -> (brush: CGFloat, city: CGFloat) {
+        let w = HomeDeck.sideBySideWidths(buttonsWidth: Double(width - spacing))
+        return (CGFloat(w.brush), CGFloat(w.city))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 2 else { return .zero }
+        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        if sideBySide(width) {
+            let w = widths(width)
+            let height = max(
+                subviews[0].sizeThatFits(ProposedViewSize(width: w.brush, height: nil)).height,
+                subviews[1].sizeThatFits(ProposedViewSize(width: w.city, height: nil)).height
+            )
+            return CGSize(width: width, height: height)
+        }
+        let brush = subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        let city = subviews[1].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        return CGSize(width: width, height: brush + spacing + city)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        if sideBySide(bounds.width) {
+            let w = widths(bounds.width)
+            subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: w.brush, height: bounds.height))
+            subviews[1].place(
+                at: CGPoint(x: bounds.minX + w.brush + spacing, y: bounds.minY),
+                proposal: ProposedViewSize(width: w.city, height: bounds.height)
+            )
+            return
+        }
+        let brush = subviews[0].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: brush))
+        let city = subviews[1].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
+        subviews[1].place(
+            at: CGPoint(x: bounds.minX, y: bounds.minY + brush + spacing),
+            proposal: ProposedViewSize(width: bounds.width, height: city)
+        )
+    }
+}
+
+/// The 2-Minute Brush button's face: the timer, then the label's two lines ("2 min Brush" over
+/// "Pick"). The headline is never shrunk: long words wrap and the button grows.
+private struct HomeBrushButtonFace: View {
+    let headline: String
+    let detail: String?
+    @ScaledMetric(relativeTo: .title3) private var iconSize = CGFloat(HomeDeck.brushIconSize)
+    @ScaledMetric(relativeTo: .title3) private var headlineSize = CGFloat(HomeDeck.brushHeadlineSize)
+    @ScaledMetric(relativeTo: .footnote) private var detailSize = CGFloat(HomeDeck.brushDetailSize)
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "timer")
+                .font(.system(size: iconSize, weight: .bold))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(verbatim: headline)
+                    .font(.system(size: headlineSize, weight: .bold, design: .rounded))
+                if let detail {
+                    Text(verbatim: detail)
+                        .font(.system(size: detailSize, weight: .semibold, design: .rounded))
+                        .opacity(0.82)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// The brush button: solid mint, at least `HomeDeck.brushMinHeight` tall, the width it is given.
+/// The corners stay a capsule's at its usual height and stop rounding further when large text makes
+/// it taller.
+private struct HomeBrushButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: CGFloat(HomeDeck.brushMinHeight / 2), style: .continuous)
+        configuration.label
+            .foregroundStyle(MLTheme.deepOcean)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: CGFloat(HomeDeck.brushMinHeight), maxHeight: .infinity)
+            .background(
+                shape.fill(
+                    LinearGradient(
+                        colors: [MLTheme.mintClean, MLTheme.mintClean.opacity(0.80)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+            )
+            .overlay(shape.strokeBorder(Color.white.opacity(0.35), lineWidth: 1))
+            .contentShape(shape)
+            .shadow(color: MLTheme.mintClean.opacity(configuration.isPressed ? 0.18 : 0.42), radius: 12, x: 0, y: 4)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
+            .animation(.spring(response: 0.22, dampingFraction: 0.72), value: configuration.isPressed)
+    }
+}
+
+/// The city button's face, worded as before: "Dive 4 of 5 · Accra" when it fits on one line, then
+/// "Accra" over "4/5", then the city alone; "Locked" with a lock while the city is locked.
+private struct HomeCityButtonFace: View {
+    let unlocked: Bool
+    let city: String
+    let stage: Int?
+    let diveWords: String
+    @ScaledMetric(relativeTo: .callout) private var nameSize = CGFloat(HomeDeck.cityNameSize)
+    @ScaledMetric(relativeTo: .caption) private var countSize = CGFloat(HomeDeck.cityCountSize)
+
+    private var nameFont: Font { .system(size: nameSize, weight: .semibold, design: .rounded) }
+
+    private var play: some View {
+        Image(systemName: "play.fill")
+            .font(.system(size: nameSize * 0.8, weight: .bold))
+            .foregroundStyle(MLTheme.cyanAccent)
+    }
+
+    var body: some View {
+        if unlocked {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 7) {
+                    play
+                    Text(verbatim: "\(diveWords) · \(city)").font(nameFont).lineLimit(1)
+                }
+                .fixedSize()
+                HStack(spacing: 7) {
+                    play
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(verbatim: city).font(nameFont).lineLimit(1)
+                        if let stage {
+                            Text(verbatim: "\(stage)/5")
+                                .font(.system(size: countSize, weight: .medium, design: .rounded))
+                                .monospacedDigit()
+                                .opacity(0.8)
+                        }
+                    }
+                }
+                .fixedSize()
+                HStack(spacing: 7) {
+                    play
+                    Text(verbatim: city).font(nameFont).lineLimit(1).minimumScaleFactor(0.75)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: "\(diveWords) · \(city)"))
+        } else {
+            HStack(spacing: 7) {
+                Image(systemName: "lock.fill")
+                Text(L10n.t("Locked"))
+            }
+            .font(nameFont)
+            .lineLimit(1)
+            .fixedSize()
+        }
+    }
+}
+
+/// The city button: secondary, a dark fill with a cyan outline, at least `HomeDeck.cityMinHeight`
+/// tall (muted while the city is locked).
+private struct HomeCityButtonStyle: ButtonStyle {
+    let unlocked: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: CGFloat(HomeDeck.cityMinHeight / 2), style: .continuous)
+        configuration.label
+            .foregroundStyle(unlocked ? MLTheme.textPrimary : MLTheme.textMuted)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: CGFloat(HomeDeck.cityMinHeight), maxHeight: .infinity)
+            .background(shape.fill(MLTheme.deepOcean.opacity(configuration.isPressed ? 0.9 : 0.72)))
+            .overlay(shape.strokeBorder(unlocked ? MLTheme.cyanAccent.opacity(0.85) : MLTheme.textMuted.opacity(0.45), lineWidth: 1.5))
+            .contentShape(shape)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
+            .animation(.spring(response: 0.22, dampingFraction: 0.72), value: configuration.isPressed)
     }
 }
 

@@ -235,6 +235,7 @@ public struct RootContentView: View {
                     brushResult: coordinator.brushResult,
                     brushResultSerial: coordinator.brushResultSerial,
                     onDismissBrushResult: { coordinator.dismissBrushResult() },
+                    onStartFlossing: { coordinator.startFlossFromBrushCard() },
                     reducedMotion: coordinator.reducedMotion,
                     includeRinse: coordinator.includeRinse
                 )

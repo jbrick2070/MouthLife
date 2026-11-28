@@ -1,7 +1,9 @@
 # MouthLife: after the first outside beta test, for every edition (plan, 2026-11-28)
 
 **Status (28 November):** Sprints 1 to 4 and 6 are done; Sprint 5 is done except the steps only
-the owner can take (see "What is left" at the end). Written on top of `master` at `ff5c540` (build 4: the
+the owner can take (see "What is left" at the end). After the owner's own test of build 5:
+Sprint 7 (brushing comes first on Home) is done, and the stutter the owner felt in the cities is
+fixed; Sprints 8, 9 and 10 (a white shining tooth instead of the Golden Molar) are next. Written on top of `master` at `ff5c540` (build 4: the
 iPhone, iPad, Watch, widgets and Mac apps, 166 native tests, 701 web tests, CI green). The owner
 asked for one plan that carries what the first outside tester found to the Mac app, the browser
 edition and the Android (Google Play) app, and that checks the camera moves and angles are alike
@@ -380,6 +382,88 @@ for Watch brushes (⌚, with the phone's "Good try" words when it was short); Ho
 the one-time "Time Your Real Brush" card and the How to Play card no longer promise a rinse while
 it is off, in all 8 languages; and a translation bug that left "& +1 Habit Stamp!" in English in
 every language (now in the card's headline) is fixed in both editions' translators.
+
+## The owner's second look (28 November): brushing comes first
+
+On the iPhone again, with the bigger result card:
+
+- "I want to emphasize brushing": Home's brush button should be bigger than the city button.
+- "After you brush it asks you to floss, even if it's a partial brush": a brush ended early should
+  still offer floss. But "Home should always take you to brush first; it's your choice to end
+  early", and "you can't just initiate a floss: you need to start with brushing first".
+- After a full brush, floss waits for a tap ("so you can get ready"): already so, from the
+  owner's decision of 24 November (`AGENTS.md`, section 1).
+
+## The next sprints (after build 5)
+
+### Sprint 7: brushing comes first on Home (every edition)
+
+1. Home's brush button is the hero: full width on a portrait phone, 64 tall, the label's first
+   part as a big headline over the rest; the city button below it, smaller (48), dark with a cyan
+   outline; side by side 2:1 where the deck is wide. Design by Codex.
+2. A brush that ended without floss (Home after 20 seconds; a short Watch brush) puts "Start
+   Flossing" on its result card, which then stays until tapped. That floss pays nothing more (the
+   brush was already paid), leaves no note and cannot be started any other way. Gone when the card
+   closes, Home is left or another brush starts, and not kept when the app closes.
+
+*Done when:* Sonnet's review is fixed, the tests and both Release builds pass, and the owner has
+seen it on the iPhone. Claude checks the Android edition on the Pixel.
+
+*Built (28 November):* both, in both editions; seen on the owner's iPhone. From Sonnet's review: the
+floss offer also runs out after 10 minutes (as long as the floss Start card waits), so a Watch
+brush that reaches the phone late, or a card left while the app was away, cannot start a floss;
+the web card announces only its words to screen readers, and Escape closes it from its button.
+Left for Sprint 8: the Pixel check.
+
+### Sprint 8: what Claude can check without testers
+
+1. On the Pixel 8a: the hero button and the floss offer in the Android test build.
+2. In the simulator: the new Home on an iPad, a small iPhone, the three iPhone Duo postures, and
+   with the largest text sizes; the Mac window narrow and wide.
+3. On the Apple Watch: what the watch itself shows when a brush ends early.
+4. Fix what turns up, in both editions.
+
+### Sprint 9: build 6 for the testers
+
+1. Apple build 6 (iPhone and Mac), Android `versionCode 3` test build; the browser edition is
+   already live from the push.
+2. `docs/tester-brief.md`: new checks for the big Brush button, the result card, and Start
+   Flossing on the Good-try card.
+3. Upload to TestFlight; adding it to "Friends and Family" waits for the owner's yes.
+
+*Done when:* build 6 is with the testers on every edition the owner chooses.
+
+### Sprint 10: a white, shining tooth instead of the Golden Molar (every edition)
+
+The owner (28 November): a gold tooth makes people think of dental work ("you don't brush, you get
+a gold tooth"; "the association with fake teeth"), so the reward at the end should be a super-white
+tooth with a halo, not gold.
+
+1. The prize tooth and its five city pieces: white finishes that get brighter (ivory, white, white
+   with a glowing halo) instead of pearl, silver and gold, in the city finales, the ending, Home's
+   header counter, How to Play and the widget; both editions' 3D scenes.
+2. Its name in all 8 languages, replacing "Golden Molar" (proposed: "Halo Tooth").
+3. Decide with the owner whether the "Fluoride Gold" grade and the gold district seals stay (a gold
+   medal, not a gold tooth) or turn white too.
+4. `AGENTS.md` rules that name the Golden Molar follow the new name.
+
+## Found on the owner's iPhone (28 November): the micro stutters
+
+The owner felt small stutters while playing a city. Instruments could not record the phone (Xcode
+27.2, phone on iOS 27.3), so test builds now keep a frame meter in the test diary (`FrameMeter`):
+every 10 s, the late frames, the longest gap, how long the app's own frame update took, how long it
+waited on the music, and the haptics played. The first run in Toronto: about 114 fps, but **eight
+pauses of about 50 ms every 10 s**, in the city and on the score screen alike, haptics or not.
+Likely cause: the renderer asked the music player (`AVAudioPlayer`) for its position every frame,
+and its getters can wait on its decoding. Fixed: the music deck keeps its own song clock for the
+renderer (`SongClock`), and the synth meter is read without waiting. Checked on the phone the
+same day: 120 fps in Toronto, no late frames and no pauses over 50 ms in most windows (the only one
+left is the stage loading), with about 160 haptic patterns every 10 s; the frame's own update takes
+at most about 4 ms and the music wait under 1 ms. The owner: "it felt kind of normal".
+
+The same session, the owner asked for the score screen after a city to feel like "hey, wow, you did
+it": the city's name is now big and gold, with a "✓ Arch restored" badge and the host city under
+it (both editions, words already translated, a pop-in skipped under Reduce Motion).
 
 ## What is left (the owner's steps, 28 November)
 

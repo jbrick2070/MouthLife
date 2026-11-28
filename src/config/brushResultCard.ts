@@ -9,8 +9,22 @@
  * `tests/brushResultCard.test.ts` has the same cases as `BrushResultCardTests`.
  */
 
+import { BRUSH_ALONG_STAGE_WAIT_SEC } from './gameConfig';
+
 /** Seconds the card stays up unless tapped away (native's toast stayed 3.2 s). */
 export const BRUSH_RESULT_HOLD_SEC = 8;
+/**
+ * Seconds a card's "Start Flossing" stays on offer after its brush ended: as long as the floss
+ * Start card waits (`BRUSH_ALONG_STAGE_WAIT_SEC`). Past that the card is put away, so a brush long
+ * over (the page left in the background, a Watch brush arriving late) cannot start a floss.
+ */
+export const BRUSH_RESULT_FLOSS_OFFER_SEC = BRUSH_ALONG_STAGE_WAIT_SEC;
+
+/** Whether a brush that ended at `endedAtMs` may still offer floss at `nowMs` (Swift twin: `BrushResultCard.flossOfferOpen`). */
+export function brushResultFlossOfferOpen(endedAtMs: number, nowMs: number): boolean {
+  const age = nowMs - endedAtMs;
+  return age >= 0 && age < BRUSH_RESULT_FLOSS_OFFER_SEC * 1000;
+}
 /** Where a message splits into its headline and its second line. */
 export const BRUSH_RESULT_SEPARATOR = ' • ';
 
@@ -22,6 +36,17 @@ export interface BrushResultParts {
   headline: string;
   /** What follows the first " • "; null when there is no break. */
   detail: string | null;
+}
+
+/**
+ * Whether a finished brush's card offers "Start Flossing" under its words (Swift twin:
+ * `BrushResultCard.invitesFloss`): a "good try" (stopped before its 2 minutes) that never reached
+ * floss. Not after a full brush (floss was already offered on the brush screen), nor after floss
+ * done, started or skipped there. Only a brush's own card can carry it (`showBrushResult`), it
+ * belongs to that one brush and is never stored. Such a card stays up until tapped or used.
+ */
+export function brushResultInvitesFloss(brush: { fullBrush: boolean; flossDone: boolean; flossStarted: boolean }): boolean {
+  return !brush.fullBrush && !brush.flossDone && !brush.flossStarted;
 }
 
 /** Letters and digits by Unicode category, as the Swift twin checks them. */

@@ -126,6 +126,9 @@ describe('the diary in a test build', () => {
     diary.stagePause(true);
     diary.finaleStarts('city', 2);
     diary.unfinishedBrushPaid(45.2, false);
+    diary.flossOnlyStarted();
+    diary.flossOnlyEnded('home');
+    diary.flossOnlyEnded('rinse');
     expect(lines(diary.diaryText()).map(textOf)).toEqual([
       'screen HUB -> ARCADE world_2',
       'screen ARCADE -> HUB',
@@ -135,6 +138,10 @@ describe('the diary in a test build', () => {
       'stage pause on',
       'finale starts (city, city 2)',
       'a brush the last run left unfinished is paid now: 45 s brushed, good try',
+      // the same words as the native app's crumbs
+      'floss-only run started (Start Flossing on the brush card)',
+      'floss-only run ended (Home): nothing paid',
+      'floss-only run ended (rinse finished): nothing paid',
     ]);
   });
 

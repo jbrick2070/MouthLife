@@ -14,6 +14,9 @@ public struct MissionReportView: View {
     public let onReplay: () -> Void
     public let onReturnToHub: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var cityShown = false
+
     public init(
         mode: ActivePlayMode,
         cartridge: WorldCartridge,
@@ -38,6 +41,52 @@ public struct MissionReportView: View {
         self.onReturnToHub = onReturnToHub
     }
 
+    /// A city finished: its name, big and gold, with a "✓ Arch restored" badge and the host city
+    /// under it ("it should be like hey wow you did it": the owner, 28 November). Words already
+    /// translated: the badge is the first part of "ARCH RESTORED • {0}". Web twin: `report-city-hero`.
+    private var cityHero: some View {
+        let restored = L10n.t("ARCH RESTORED • \(L10n.t(cartridge.title).uppercased())")
+            .components(separatedBy: " • ").first ?? ""
+        let place = HostsAndHistory.host(forWorldId: cartridge.id)?.city
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(L10n.t(cartridge.title))
+                .font(.system(.largeTitle, design: .rounded, weight: .black))
+                .foregroundStyle(MLTheme.fluorapatiteGold)
+                .shadow(color: MLTheme.fluorapatiteGold.opacity(0.35), radius: 10)
+                .fixedSize(horizontal: false, vertical: true)
+            let badge = HStack(spacing: 5) {
+                Image(systemName: "checkmark.seal.fill")
+                    .accessibilityHidden(true)
+                Text(restored)
+            }
+            .font(.system(.subheadline, design: .rounded, weight: .heavy))
+            .foregroundStyle(MLTheme.deepOcean)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(Capsule().fill(MLTheme.mintClean))
+            let placeText = place.map {
+                Text(L10n.t($0))
+                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                    .foregroundStyle(MLTheme.textMuted)
+            }
+            // Side by side when they fit, the city under the badge when they do not (large text,
+            // long translations), as the web's wrapping row.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { badge; placeText }
+                VStack(alignment: .leading, spacing: 6) { badge; placeText }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        // It pops in once (Reduce Motion: it is simply there).
+        .scaleEffect(cityShown || reduceMotion ? 1 : 0.8, anchor: .leading)
+        .opacity(cityShown || reduceMotion ? 1 : 0)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.62)) { cityShown = true }
+        }
+    }
+
     public var body: some View {
         let lesson = DentalChart.worldLesson(forWorldId: cartridge.id, mode: mode)
 
@@ -45,13 +94,17 @@ public struct MissionReportView: View {
             VStack(alignment: .leading, spacing: 14) {
                 // Grade & Total Score Hero
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text(L10n.t(mode == .pulpRescue
-                             ? (won ? "PULP RESCUED!" : "SAFE PATCH APPLIED")
-                             : (won ? "ARCH RESTORED • \(L10n.t(cartridge.title).uppercased())" : "MISSION REPORT")))
-                            .font(.system(.caption, design: .rounded, weight: .heavy))
-                            .foregroundStyle(won ? MLTheme.mintClean : MLTheme.amberWarn)
-                        Spacer()
+                    HStack(alignment: .top) {
+                        if won && mode != .pulpRescue {
+                            cityHero
+                        } else {
+                            Text(L10n.t(mode == .pulpRescue
+                                 ? (won ? "PULP RESCUED!" : "SAFE PATCH APPLIED")
+                                 : (won ? "ARCH RESTORED • \(L10n.t(cartridge.title).uppercased())" : "MISSION REPORT")))
+                                .font(.system(.caption, design: .rounded, weight: .heavy))
+                                .foregroundStyle(won ? MLTheme.mintClean : MLTheme.amberWarn)
+                        }
+                        Spacer(minLength: 8)
                         Text(L10n.t(breakdown.grade.displayLabel))
                             .font(.system(.caption, design: .rounded, weight: .heavy))
                             .foregroundStyle(MLTheme.deepOcean)

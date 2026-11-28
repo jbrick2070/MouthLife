@@ -577,6 +577,112 @@ textarea:focus-visible {
   align-items: center;
 }
 
+/* Home's actions, brushing first (the owner, 28 November; sizes in src/config/homeDeck.ts, native
+   twin CompanionHubView): the 2-Minute Brush is the big mint button across the deck; the city's
+   Dive sits under it, outlined, with More at the end of its row. The row is a container: once
+   Brush and the city have 480 px between them (after More and the gaps), they stand side by side
+   at 2:1. IDs keep these sizes above the deck's compact .btn rules. */
+.hub-dock-row {
+  container-type: inline-size;
+}
+.hub-dock-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'brush brush'
+    'city more';
+  gap: 8px;
+  align-items: stretch;
+}
+@container (min-width: 600px) {
+  .hub-dock-actions {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
+    grid-template-areas: 'brush city more';
+  }
+}
+.hub-dock-actions #btn-start-brush-along {
+  grid-area: brush;
+  min-height: 64px;
+  padding: 8px 20px;
+  gap: 10px;
+  border-radius: 32px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: linear-gradient(135deg, #3dedb8 0%, #2dd4bf 100%);
+  color: #04101c;
+  box-shadow: 0 4px 16px rgba(45, 212, 191, 0.4);
+  white-space: normal;
+  text-align: left;
+}
+.hub-dock-actions #btn-start-brush-along:hover {
+  background: linear-gradient(135deg, #5ef2c6 0%, #3ee0cb 100%);
+}
+.brush-cta-icon {
+  font-size: 20px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.brush-cta-words {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  line-height: 1.15;
+}
+/* the headline never shrinks: long words wrap and the button grows */
+.brush-cta-head {
+  font-size: 1.25rem;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.brush-cta-sub {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  opacity: 0.85;
+}
+.hub-dock-actions #btn-launch-arcade,
+.hub-dock-actions #btn-launch-rescue {
+  grid-area: city;
+  min-height: 48px;
+  padding: 6px 14px;
+  gap: 8px;
+  border-radius: 24px;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.15;
+  white-space: normal;
+}
+.hub-dock-actions #btn-launch-arcade {
+  background: rgba(4, 16, 28, 0.78);
+  border: 1.5px solid rgba(56, 227, 240, 0.85);
+  color: #f0f9ff;
+}
+.hub-dock-actions #btn-launch-arcade:hover {
+  background: rgba(8, 36, 54, 0.9);
+}
+.city-cta-play {
+  color: #38e3f0;
+  font-size: 0.8rem;
+  flex-shrink: 0;
+}
+.city-cta-words {
+  min-width: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.hub-dock-actions #btn-launch-arcade .dive-stage {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 500;
+  opacity: 0.8;
+  font-variant-numeric: tabular-nums;
+}
+.hub-dock-actions #btn-toggle-hub-drawer {
+  grid-area: more;
+  align-self: center;
+  min-height: 48px;
+  white-space: nowrap;
+}
+
 .city-strip {
   display: flex;
   gap: 6px;
@@ -955,7 +1061,8 @@ textarea:focus-visible {
   line-height: 1;
   flex-shrink: 0;
 }
-.brush-result-words {
+.brush-result-words,
+.brush-result-said {
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -972,6 +1079,23 @@ textarea:focus-visible {
   font-weight: 600;
   line-height: 1.3;
   color: #bae6fd;
+}
+/* A good try's "Start Flossing": clear, but quieter than the deck's buttons (native: the glass
+   pill with a gold edge, floss's colour). */
+.brush-result-card .brush-result-floss {
+  align-self: flex-start;
+  margin-top: 8px;
+  min-height: 40px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border-color: rgba(251, 191, 36, 0.7);
+  background: rgba(6, 24, 38, 0.88);
+  color: #fde68a;
+  font-weight: 700;
+  gap: 6px;
+}
+.brush-result-card .brush-result-floss:hover {
+  background: rgba(40, 32, 8, 0.9);
 }
 .reduced-motion .brush-result-card {
   transform: none;
@@ -1929,29 +2053,14 @@ textarea:focus-visible {
   .hub-bottom-deck .mini-meter-bar {
     height: 4px;
   }
-  .hub-dock-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  /* Phones: Brush across the deck, the city and More under it (the Dive button names a city: a long
+     one, Japanese "Station Aurora", wraps inside it, with the campaign count on its own small line). */
+  .hub-dock-actions {
     gap: 6px;
-    align-items: center;
   }
-  .hub-dock-row .btn {
-    min-height: 42px;
-    padding: 6px 8px;
+  .hub-dock-actions #btn-toggle-hub-drawer {
+    padding: 6px 10px;
     font-size: 0.75rem;
-    white-space: nowrap;
-  }
-  /* The Dive button names a city: a long one (Japanese "Station Aurora") wraps inside the button
-     and the campaign count sits on its own small line, instead of spilling over its neighbours. */
-  .hub-dock-row #btn-launch-arcade {
-    white-space: normal;
-    line-height: 1.15;
-    overflow-wrap: anywhere;
-  }
-  .hub-dock-row #btn-launch-arcade .dive-stage {
-    display: block;
-    font-size: 0.66rem;
-    opacity: 0.85;
   }
   .city-strip {
     gap: 5px;
@@ -2281,6 +2390,56 @@ textarea:focus-visible {
 }
 
 .reduced-motion .report-grade-reveal {
+  animation: none;
+}
+
+/* A finished city's name on the report: big and gold, with a badge under it (native twin:
+   MissionReportView.cityHero). */
+.report-city-hero {
+  margin: 2px 0 10px;
+  transform-origin: left center;
+}
+.report-city-name {
+  font-size: clamp(1.9rem, 8vw, 2.7rem);
+  font-weight: 900;
+  line-height: 1.05;
+  color: #fbbf24;
+  text-shadow: 0 0 18px rgba(251, 191, 36, 0.35);
+  overflow-wrap: anywhere;
+}
+.report-city-under {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.report-city-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #34d399;
+  color: #04101c;
+  font-weight: 900;
+  font-size: 0.85rem;
+  letter-spacing: 0.04em;
+}
+.report-city-place {
+  color: #94a3b8;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+.report-city-pop {
+  animation: reportGradeReveal 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .report-city-pop {
+    animation: none;
+  }
+}
+.reduced-motion .report-city-pop {
   animation: none;
 }
 

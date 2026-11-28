@@ -184,6 +184,11 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     private var fpsFrameCount: Int = 0
     private var fpsWindowStart: TimeInterval = 0
     public private(set) var measuredFps: Int = 120
+    /// Late frames, for the test diary (test builds only; render thread only).
+    private let frameMeterOn = AppDiagnostics.isTestBuild
+    private var frameMeter = FrameMeter()
+    /// Every `FrameMeter.windowSec`: the summary and the screen it was measured on (main thread).
+    public var onFrameMeterSummary: ((FrameMeter.Summary, AppMode) -> Void)?
     private var smoothedAudioBands = SIMD4<Float>.zero
     private var gyroSim = GyroSloshSim()
     private var latestGyroSnapshot: GyroSloshSnapshot = .idle
@@ -758,9 +763,19 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     // MARK: - 120Hz Metal Render Delegate Loop
 
     public func renderer(_ renderer: any SCNSceneRenderer, updateAtTime time: TimeInterval) {
+        // Test builds: how long this frame's own update takes (`FrameMeter`).
+        let workStart = frameMeterOn ? ProcessInfo.processInfo.systemUptime : 0
+        defer {
+            if frameMeterOn { frameMeter.addWork(sec: ProcessInfo.processInfo.systemUptime - workStart) }
+        }
         let rawDt: Double
         if let prev = lastRenderTime {
             rawDt = max(0.0, min(0.1, time - prev))
+            if frameMeterOn, let summary = frameMeter.add(gapSec: time - prev, at: time) {
+                let cb = onFrameMeterSummary
+                let mode = appMode
+                DispatchQueue.main.async { cb?(summary, mode) }
+            }
         } else {
             rawDt = 1.0 / 120.0
             fpsWindowStart = time
@@ -781,7 +796,9 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         if reducedMotion {
             smoothedAudioBands = .zero
         } else {
+            let audioStart = frameMeterOn ? ProcessInfo.processInfo.systemUptime : 0
             let target = NativeSoundEngine.shared.sampleAudioReactiveBands().simd
+            if frameMeterOn { frameMeter.addAudio(sec: ProcessInfo.processInfo.systemUptime - audioStart) }
             let atk = 1.0 - exp(-28.0 * max(0.001, dtFloat))
             let rel = 1.0 - exp(-8.5 * max(0.001, dtFloat))
             for c in 0..<4 {

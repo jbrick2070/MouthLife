@@ -139,6 +139,10 @@ public final class AppCoordinator {
     }
     private static let pendingBrushDefaultsKey = "mouthlife.pacer.pendingBrush"
     @ObservationIgnored private var pacerSessionId = UUID().uuidString
+    /// The brush screen's run: the ritual, or a floss on its own (`BrushRun.flossOnly`: only from
+    /// "Start Flossing" on a good try's card, `startFlossFromBrushCard`), which pays nothing and
+    /// keeps no note.
+    @ObservationIgnored private var brushRun: BrushRun = .ritual
     public var flossToolStyle: FlossToolStyle = .flossPick
     public var mouthwashDurationStyle: MouthwashDurationStyle = .totalCare60s
     public var mouthwashGyro: GyroSloshSnapshot = .idle
@@ -341,7 +345,8 @@ public final class AppCoordinator {
     }
 
     private func storePendingBrush() {
-        guard let brushing = pacerBrushing, let stageEnd = pacerStageEndedAt else { return }
+        // A floss on its own has no brush to pay (`BrushRun.keepsPendingNote`).
+        guard brushRun.keepsPendingNote, let brushing = pacerBrushing, let stageEnd = pacerStageEndedAt else { return }
         let pending = PendingBrush(
             sessionId: pacerSessionId,
             brushedSec: brushing.sec,
@@ -369,7 +374,7 @@ public final class AppCoordinator {
     /// stage's end overwrites the note (Home mid-brush ends brushing itself: `returnToHub`).
     /// Web twin: `BrushAlongOverlay.checkpointBrushing`.
     private func checkpointBrushing(force: Bool = false) {
-        guard mode == .brushAlong, pacerStage == .brushing, pacerAwaitingStage == nil, pacerBrushing == nil else { return }
+        guard brushRun.keepsPendingNote, mode == .brushAlong, pacerStage == .brushing, pacerAwaitingStage == nil, pacerBrushing == nil else { return }
         guard BrushCheckpoint.isWorthKeeping(brushedSec: pacerElapsedSec) else { return }
         let clockNow = Self.pacerClockSec()
         guard force || BrushCheckpoint.isDue(lastWriteClockSec: lastBrushCheckpointClockSec, nowClockSec: clockNow) else { return }
@@ -657,12 +662,16 @@ public final class AppCoordinator {
         refreshReminders()
         if mode == .hub {
             // Home's brush card, as for a brush here. A short one gets the phone's own kind words
-            // (already translated), with the watch in front so it is clear where it came from.
+            // (already translated), with the watch in front so it is clear where it came from, and
+            // invites flossing here when it ended without floss (the record cannot tell an End from
+            // a floss started and then skipped, so only floss done counts), unless it reached the
+            // phone after the offer would have run out (`BrushResultCard.flossOfferSec`).
             if !record.rewardInputs.fullBrush {
+                let flossOffer = (fullBrush: false, flossDone: record.rewardInputs.withFloss, flossStarted: false, endedAt: record.completedAt)
                 if ack.ionsAwarded > 0 {
-                    showBrushResult("🌱 Good try! +\(ack.ionsAwarded) F⁻ • Brush the whole 2 minutes to earn a Habit Stamp.", icon: "⌚")
+                    showBrushResult("🌱 Good try! +\(ack.ionsAwarded) F⁻ • Brush the whole 2 minutes to earn a Habit Stamp.", icon: "⌚", afterBrush: flossOffer)
                 } else {
-                    showBrushResult("🌱 Good try! Brush the whole 2 minutes to earn a Habit Stamp.", icon: "⌚")
+                    showBrushResult("🌱 Good try! Brush the whole 2 minutes to earn a Habit Stamp.", icon: "⌚", afterBrush: flossOffer)
                 }
             } else if ack.ionsAwarded > 0 {
                 showBrushResult("⌚ Brushed on Apple Watch! +\(ack.ionsAwarded) F⁻")
@@ -795,6 +804,11 @@ public final class AppCoordinator {
             guard let self else { return }
             self.liveFps = fps
             AppDiagnostics.shared.noteFps(fps)
+        }
+
+        // Test builds: a line every 10 s with the frames that came late, beside the haptics then.
+        sceneController.onFrameMeterSummary = { summary, mode in
+            AppDiagnostics.shared.noteFrames(summary, screen: mode.rawValue, haptics: HapticsEngine.shared.takePlayCount())
         }
 
         sceneController.onSessionStepped = { [weak self] snap in
@@ -937,6 +951,10 @@ public final class AppCoordinator {
                 if let language = CoachLanguage(rawValue: String(arg.dropFirst("--lang=".count))) {
                     setCoachLanguage(language)
                 }
+            } else if arg == "--haptics=off" || arg == "--haptics=on" {
+                // For comparing smoothness with and without haptics (the owner, 28 November); this
+                // launch only, the saved setting is left alone.
+                HapticsEngine.shared.setEnabledForThisLaunch(arg == "--haptics=on")
             } else if arg == "--rinse=off" || arg == "--rinse=on" {
                 // For screenshots and testing: brush with or without the rinse step (not saved).
                 includeRinse = arg == "--rinse=on"
@@ -1243,6 +1261,11 @@ public final class AppCoordinator {
     }
 
     public func returnToHub() {
+        // Home from a floss on its own: nothing to pay, nothing kept.
+        if mode == .brushAlong, !brushRun.paysOnFinish {
+            finishUnpaidRun(#"Home"#, announce: false)
+            return
+        }
         // Home once the 2 minutes of brushing are done (from a Start card, or during floss or the
         // rinse): the brush is saved with what was finished rather than thrown away (completing goes
         // Home itself, without the spoken "Done").
@@ -1463,6 +1486,7 @@ public final class AppCoordinator {
     // MARK: - 2-Minute Sink Brush-Along Pacer + iPhone Wake-Lock
 
     public func startBrushAlong() {
+        brushRun = .ritual
         pacerElapsedSec = 0
         pacerClock = PacerSessionClock()
         pacerIsPaused = false
@@ -1502,6 +1526,69 @@ public final class AppCoordinator {
             BrushCoachCopy.spokenQuadrantNumber(.upperRight, lang: coachLanguage)
         )
         startPacerTimer()
+    }
+
+    /// "Start Flossing" on Home's brush card: the brush screen opens straight into the 45-second
+    /// guided floss, as a floss on its own (`BrushRun.flossOnly`). This run has one way in: the
+    /// card a brush that ended before floss put up, while it is on Home and its offer is open (it
+    /// goes when tapped, when Home is left, when another brush starts or after
+    /// `BrushResultCard.flossOfferSec`, and is never stored). You brush first. The brush was
+    /// already paid as a good try, so this run pays nothing and keeps no note.
+    public func startFlossFromBrushCard() {
+        guard mode == .hub, let card = brushResult, card.offersFloss else { return }
+        dismissBrushResult()
+        guard card.flossOfferStillOpen(now: Date()) else { return }
+        brushRun = .flossOnly
+        crumb(#"floss-only run started (Start Flossing on the brush card)"#)
+        pacerElapsedSec = 0
+        pacerClock = PacerSessionClock()
+        pacerIsPaused = false
+        pacerPausedByUser = false
+        pacerSuspendedBySystem = false
+        // From brushing's end (nothing brushed in this run): the floss clock starts at its own 0:00.
+        pacerStage = .brushing
+        pacerAwaitingStage = nil
+        pacerStageEndedAt = nil
+        pacerAwaitingSince = nil
+        lastBrushCheckpointClockSec = nil
+        pacerCompletedFlossStage = false
+        pacerBrushedFullTime = false
+        pacerBrushing = nil
+        announcedFlossLowerHalf = false
+        lastAnnouncedMouthwashStep = 0
+        brushRadioStation = .livingClock
+        lastCountdownPipKey = ""
+        tappedCrownSummary = nil
+        sceneController.highlightedCrownIndex = nil
+        sceneController.pacerMouthwashDurationSec = mouthwashDurationStyle.durationSec
+        sceneController.pacerCameraHeld = false
+        NativeSoundEngine.shared.setPaused(false)
+        transition(to: .brushAlong)
+        enterFlossBonusNow()
+        startPacerTimer()
+    }
+
+    /// The end of a run that pays nothing (a floss on its own): Home, with no card. `how` is for the
+    /// test diary; `announce`, the spoken "Done" (left out when the player chose Home).
+    private func finishUnpaidRun(_ how: String, announce: Bool) {
+        guard mode == .brushAlong, !brushRun.paysOnFinish else { return }
+        crumb(#"floss-only run ended (\#(how)): nothing paid"#)
+        brushRun = .ritual
+        stopPacerTimer()
+        pacerAwaitingStage = nil
+        pacerAwaitingSince = nil
+        pacerIsPaused = false
+        pacerPausedByUser = false
+        pacerSuspendedBySystem = false
+        NativeSoundEngine.shared.stopVoiceCoach()
+        NativeSoundEngine.shared.setPaused(false)
+        sceneController.touchSystem.clearAll()
+        transition(to: .hub)
+        if announce {
+            NativeSoundEngine.shared.speakCoachingPhrase(
+                BrushCoachCopy.spokenStageWord(.done, lang: coachLanguage)
+            )
+        }
     }
 
     public func toggleVoiceCoach() {
@@ -1599,7 +1686,8 @@ public final class AppCoordinator {
 
     /// Notes how long brushing lasted, once, as the session leaves the brushing stage.
     private func noteBrushingStageEnded() {
-        guard pacerStage == .brushing, pacerBrushing == nil else { return }
+        // A floss on its own brushed nothing.
+        guard brushRun == .ritual, pacerStage == .brushing, pacerBrushing == nil else { return }
         // A phone locked as the 2 minutes ran out moves on only once it wakes: brushing ended
         // that overrun ago, not now. The overrun is read from the session clock: the clock shown
         // (`pacerElapsedSec`) is held at 2:00 and would always say none.
@@ -1676,9 +1764,11 @@ public final class AppCoordinator {
         guard mode == .brushAlong else { return }
         guard pacerAwaitingStage == .flossBonus || (pacerAwaitingStage == nil && pacerStage == .flossBonus) else { return }
         pacerCompletedFlossStage = false
-        if includeRinse {
+        // A floss on its own goes Home (`BrushRun.afterFlossSkipped`).
+        switch brushRun.afterFlossSkipped(includeRinse: includeRinse) {
+        case .rinseStartCard:
             holdForStart(.mouthwashBonus, chime: false)
-        } else {
+        case .finish:
             completeBrushAlongSession(withFlossBonus: false, withMouthwashBonus: false)
         }
     }
@@ -1762,6 +1852,14 @@ public final class AppCoordinator {
         // Done or Skip held down while the timer ends the session, and let go during the fade to
         // Home, must not complete it a second time (two rewards, two Health entries).
         guard mode == .brushAlong else { return }
+        // A floss on its own pays nothing, records nothing and puts up no card (`BrushRun`).
+        if !brushRun.paysOnFinish {
+            finishUnpaidRun(withMouthwashBonus ? #"rinse finished"# : withFlossBonus ? #"floss finished"# : #"floss skipped"#, announce: announce)
+            return
+        }
+        // Whether this brush ever reached floss (offered on its Start card, or started), read before
+        // the session lets go of its stage: a good try that never did invites flossing on Home.
+        let flossReached = pacerStage != .brushing || pacerAwaitingStage != nil
         noteBrushingStageEnded()
         // The timer may have run out while the app was away (H04): the brush ended then, not now.
         // It is paid for the day it ended, by the rule for a late Apple Watch brush.
@@ -1815,10 +1913,12 @@ public final class AppCoordinator {
         // pacerComplete event above already gave one).
         if !fullBrush {
             // Tapped ahead before the 2 minutes were up: a kind word and a small tip, never a scolding.
+            // Left for Home before floss came up, it also offers "Start Flossing".
+            let flossOffer = (fullBrush: false, flossDone: withFlossBonus, flossStarted: flossReached, endedAt: endedAt)
             if outcome.ionsAwarded > 0 {
-                showBrushResult("🌱 Good try! +\(outcome.ionsAwarded) F⁻ • Brush the whole 2 minutes to earn a Habit Stamp.")
+                showBrushResult("🌱 Good try! +\(outcome.ionsAwarded) F⁻ • Brush the whole 2 minutes to earn a Habit Stamp.", afterBrush: flossOffer)
             } else {
-                showBrushResult("🌱 Good try! Brush the whole 2 minutes to earn a Habit Stamp.")
+                showBrushResult("🌱 Good try! Brush the whole 2 minutes to earn a Habit Stamp.", afterBrush: flossOffer)
             }
         } else if withMouthwashBonus {
             showBrushResult("💜 Fluoride Rinse Seal! +\(outcome.ionsAwarded) F⁻ • Spit out, no water for 30 min!")
@@ -1927,11 +2027,13 @@ public final class AppCoordinator {
                 NativeSoundEngine.shared.playPacerSurfaceMotif(quadrant: .lowerRight, surface: .outerCheek, isNewQuadrant: true)
             }
             if pacerElapsedSec >= flossEnd - 0.05 {
-                // Floss done: the rinse waits for its Start tap, or finish when a grown-up left it out.
-                if includeRinse {
+                // Floss done: the rinse waits for its Start tap, or finish when a grown-up left it out
+                // (a floss on its own too, paying nothing: `BrushRun.afterFlossTimeUp`).
+                switch brushRun.afterFlossTimeUp(includeRinse: includeRinse) {
+                case .rinseStartCard:
                     pacerCompletedFlossStage = true
                     holdForStart(.mouthwashBonus)
-                } else {
+                case .finish:
                     completeBrushAlongSession(withFlossBonus: true, withMouthwashBonus: false)
                 }
             }
@@ -1964,6 +2066,10 @@ public final class AppCoordinator {
             // Health access taken away in Settings meanwhile: show it as off (the heart comes back).
             if healthLogOn && !HealthBrushLog.isAllowed { healthLogOn = false }
             healthAskMayShow()
+            // A brush card whose floss offer ran out while away goes now.
+            if let card = brushResult, card.offersFloss, !card.flossOfferStillOpen(now: Date()) {
+                dismissBrushResult()
+            }
             #if os(iOS)
             // the 14 days kept move on with the date; also rewrites a file removed while away
             let dayKey = HabitBank.localDateKey()
@@ -2235,14 +2341,23 @@ public final class AppCoordinator {
 
     /// A finished brush's words, as Home's brush card (bigger and longer than the toast: the
     /// owner, 28 November). A new result replaces the card that is up. `icon` swaps the emoji in
-    /// front after translating (the watch's ⌚ on the phone's "Good try" words).
-    private func showBrushResult(_ text: String, icon: String? = nil) {
-        let card = BrushResultCard(text: L10n.t(text))
-        brushResult = icon.map { card.withIcon($0) } ?? card
+    /// front after translating (the watch's ⌚ on the phone's "Good try" words). `afterBrush`: how
+    /// a good try ended, for its "Start Flossing" (`BrushResultCard.afterBrush`); a card that
+    /// offers it stays up until tapped or used, so the invitation is not lost.
+    private func showBrushResult(_ text: String, icon: String? = nil, afterBrush: (fullBrush: Bool, flossDone: Bool, flossStarted: Bool, endedAt: Date)? = nil) {
+        let card = afterBrush.map {
+            BrushResultCard.afterBrush(text: L10n.t(text), fullBrush: $0.fullBrush, flossDone: $0.flossDone, flossStarted: $0.flossStarted, endedAt: $0.endedAt)
+        } ?? BrushResultCard(text: L10n.t(text))
+        let shown = icon.map { card.withIcon($0) } ?? card
+        brushResult = shown
         brushResultSerial += 1
         brushResultClearTask?.cancel()
+        // Up for its time; a card that offers floss until its offer runs out (also checked when the
+        // app comes back, since this timer may not run while it is away).
+        let holdSec = shown.brushEndedAt.map { BrushResultCard.flossOfferSec - Date().timeIntervalSince($0) }
+            ?? BrushResultCard.holdSec
         brushResultClearTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(BrushResultCard.holdSec))
+            try? await Task.sleep(for: .seconds(max(0, holdSec)))
             if !Task.isCancelled { self.brushResult = nil }
         }
     }
