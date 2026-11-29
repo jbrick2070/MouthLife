@@ -451,9 +451,11 @@ on one page, the deck stacked on the other), both with the big Brush button.
 Android `versionCode 3` test build in `android/` (`npm run build:test && npm run
 android:sync:test`), waiting for the owner to sign it in Android Studio; `docs/tester-brief.md`
 has a "New in build 6" section (the Brush button, floss after a short brush, Starlight Sparkle and
-its stardust, smoother cities, the bigger "well done"). Left for the owner: whether build 6 goes to
-"Friends and Family" (and Mac build 6 to Mac testers), the signed Android bundle and the Play closed
-test.
+its stardust, smoother cities, the bigger "well done"). The owner said "add build 6 for everyone" the
+same evening: iPhone build 6 went to "Friends and Family" with its What to Test note and was in
+Testing at once; Mac build 6 went to "Friends and Family" too and waits for Apple's beta review (the
+first Mac build for outside testers). Left for the owner: the signed Android bundle and the Play
+closed test.
 
 ### Sprint 10: a white, shining tooth instead of the Golden Molar (every edition)
 
