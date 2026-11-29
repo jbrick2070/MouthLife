@@ -1,12 +1,11 @@
 # MouthLife: fixing the verified review findings (plan, 2026-11-29)
 
-**Status (29 November):** Sprints 1 to 4 done (Mac clicks; the finale on both editions; idle ions
-and treat times; web save caps and upgrade slots; smart floss at bridges on the web; the web
-chemistry's rest shortcut; the Spit Buffer's 1.25x rinse wave; Health times for watch brushes, the
-watch's voice switch, reward and "Done"; the widget's early-morning time; the score screen's Home
-button; the seal sweep under Reduce Motion; leftover test diaries; hardening), plus the tooth-root
-and cusp words. Sprint 5 under way. Songs: the ten loops re-encoded at 128 kbps in a scratch folder
-(71 MB to 39 MB, frame counts identical), waiting for the owner's ears.
+**Status (29 November):** Sprints 1 to 6 done. Sprint 7 (the songs) is prepared and waits for the
+owner's ears: the ten loops re-encoded at 128 kbps in a scratch folder, 71 MB to 39 MB, every frame
+count identical. Owner checks still open: the web game offline in a real browser and in Safari from
+the Home Screen before the next web deploy; the Android release build (R8) on a phone with the voice
+coach, Back, the share sheet, haptics, an outside link and a brush; the Mac clicks in Mac build 7.
+The unfinished-fixes folder is gone: its two patches are finished and the third was already in.
 
 Written by Fable (Claude Fable 5.2) from `docs/reviews/agy-review-2026-11-29-verified.md`, read
 against the code at `28e4d4a`; kept here as the plan of record and updated as sprints land. Scope:
