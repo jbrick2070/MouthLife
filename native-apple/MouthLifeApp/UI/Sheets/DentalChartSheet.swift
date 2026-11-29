@@ -202,8 +202,10 @@ public struct DentalChartSheet: View {
                 }
 
                 HStack(spacing: 14) {
-                    Label(L10n.t("\(tooth.roots) root\(tooth.roots == 1 ? "" : "s")"), systemImage: "arrow.down.to.line")
-                    Label(L10n.t(tooth.cusps == 0 ? "Incisal ridge" : "\(tooth.cusps) cusps"), systemImage: "mountain.2.fill")
+                    // Singular and plural are separate strings: an "s" glued on is not how other languages count
+                    // ("3 Wurzels", "3本の根s" before; agy review BUG-17).
+                    Label(L10n.t(tooth.roots == 1 ? "1 root" : "\(tooth.roots) roots"), systemImage: "arrow.down.to.line")
+                    Label(L10n.t(tooth.cusps == 0 ? "Incisal ridge" : tooth.cusps == 1 ? "1 cusp" : "\(tooth.cusps) cusps"), systemImage: "mountain.2.fill")
                     Label(L10n.t(tooth.category.rawValue.capitalized), systemImage: "sparkles")
                 }
                 .font(.system(.caption, design: .rounded, weight: .semibold))

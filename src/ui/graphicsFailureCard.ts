@@ -15,7 +15,7 @@ export function graphicsCardHtml(kind: GraphicsCardKind): string {
       <div class="modal-sheet" style="text-align:center;">
         <h2 id="graphics-card-title">3D Graphics Unavailable</h2>
         <p style="color:#cbd5e1;font-size:0.88rem;">${body}</p>
-        ${kind === 'failed' ? '<button type="button" class="btn-primary graphics-card-reload">Reload</button>' : ''}
+        ${kind === 'failed' ? '<button type="button" class="btn btn-primary graphics-card-reload">Reload</button>' : ''}
       </div>
     </div>
   `;

@@ -865,7 +865,7 @@ public final class AppCoordinator {
             )
             if feedback.splatsCleared > 0 {
                 var next = self.saveSystem.getSave()
-                CompanionArchSim.applyMiniPolish(&next.companion, splatsCleared: feedback.splatsCleared)
+                CompanionArchSim.applyMiniPolish(&next.companion, splatsCleared: feedback.splatsCleared, nowEpochMs: CompanionArchSim.currentEpochMs())
                 self.save = self.saveSystem.save(next)
                 self.sceneController.companionSmoothness = self.save.companion.smoothnessIndex
                 self.showHubToast("✨ Sugar spots polished! Smoothness \(Int(self.save.companion.smoothnessIndex.rounded()))%")
@@ -2125,6 +2125,10 @@ public final class AppCoordinator {
 
         case .background:
             crumb(#"app in background"#)
+            #if os(macOS)
+            // A hidden or minimised Mac app goes quiet (iOS suspends the app instead).
+            NativeSoundEngine.shared.setAppHidden(true)
+            #endif
             if mode == .brushAlong && !pacerIsPaused {
                 // Locked or in the background, the ritual keeps its time (H04); only the sound and
                 // the stay-awake stop. Brushing goes on at the sink.

@@ -93,7 +93,7 @@ public enum CompanionArchSim {
         }
 
         state.recentTreatTimestampsMs = state.recentTreatTimestampsMs.filter { ts in
-            nowEpochMs - ts < oneHourMs
+            treatInLastHour(ts, nowEpochMs: nowEpochMs)
         }
         state.lastEvaluatedEpochMs = evaluatedTo
         return ionsAdded
@@ -118,13 +118,23 @@ public enum CompanionArchSim {
 
     /// Restores the Companion Arch to 100% Glassy-Smooth Fresh-Mint Bask!
     public static func restoreFullSmoothBask(_ state: inout CompanionState, nowEpochMs: Int64? = nil) {
+        // Bank the idle ions earned since the last check before the curve starts again from 100;
+        // setting the clock to now without this dropped them (up to the reservoir's 72) whenever
+        // the app had stayed open since the last check. The clock stays where the check put it.
+        if let nowEpochMs {
+            reconcileOfflineElapsed(&state, nowEpochMs: nowEpochMs)
+        }
         state.smoothnessIndex = 100.0
         state.enamelShield = 100.0
         state.dentinShield = 100.0
         state.pulpIntegrity = 100.0
-        if let nowEpochMs {
-            state.lastEvaluatedEpochMs = nowEpochMs
-        }
+    }
+
+    /// A treat counts toward the hourly reward cap only if it was fed within the last hour. A time
+    /// ahead of now (a clock set forward, then corrected) never counts: before, it blocked the
+    /// treat bonus until the real clock caught up with it. Twin of `treatInLastHour` on the web.
+    public static func treatInLastHour(_ ts: Int64, nowEpochMs: Int64) -> Bool {
+        ts <= nowEpochMs && nowEpochMs - ts < oneHourMs
     }
 
     /// Feeds the Host a Regional Treat.
@@ -138,7 +148,7 @@ public enum CompanionArchSim {
         reconcileOfflineElapsed(&state, nowEpochMs: nowEpochMs)
 
         var activeWindow = state.recentTreatTimestampsMs.filter { ts in
-            nowEpochMs - ts < oneHourMs
+            treatInLastHour(ts, nowEpochMs: nowEpochMs)
         }
         let canReward = activeWindow.count < GameConfig.treatMaxRewardedPerHour
         let ionsGranted = canReward ? GameConfig.treatIonReward : 0
@@ -202,11 +212,11 @@ public enum CompanionArchSim {
         nowEpochMs: Int64? = nil
     ) -> Double {
         guard splatsCleared > 0 else { return 0.0 }
+        if let nowEpochMs {
+            reconcileOfflineElapsed(&state, nowEpochMs: nowEpochMs)
+        }
         let before = state.smoothnessIndex
         state.smoothnessIndex = min(100.0, before + miniPolishSmoothnessPerSplat * Double(splatsCleared))
-        if let nowEpochMs {
-            state.lastEvaluatedEpochMs = max(state.lastEvaluatedEpochMs, nowEpochMs)
-        }
         return state.smoothnessIndex - before
     }
 
@@ -223,13 +233,13 @@ public enum CompanionArchSim {
             return GameConfig.pulpRescueWinIons
         }
         // Non-punitive Emergency Calcium-Hydroxide Ca(OH)₂ Stabilization
+        if let nowEpochMs {
+            reconcileOfflineElapsed(&state, nowEpochMs: nowEpochMs)
+        }
         state.smoothnessIndex = max(state.smoothnessIndex, pulpRescueStabilizeSmoothnessFloor)
         state.enamelShield = max(state.enamelShield, GameConfig.pulpRescueStabilizeValue)
         state.dentinShield = max(state.dentinShield, GameConfig.pulpRescueStabilizeValue)
         state.pulpIntegrity = GameConfig.pulpRescueStabilizeValue
-        if let nowEpochMs {
-            state.lastEvaluatedEpochMs = nowEpochMs
-        }
         return 0
     }
 }

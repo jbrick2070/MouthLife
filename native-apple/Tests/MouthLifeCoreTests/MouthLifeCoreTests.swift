@@ -303,6 +303,41 @@ final class MouthLifeCoreTests: XCTestCase {
         XCTAssertEqual(state.pulpIntegrity, 100.0)
     }
 
+    /// Twin of "CompanionArchSim keeps idle ions across a polish" in tests/companionArch.test.ts
+    /// (agy review BUG-14, 29 November).
+    func testAPolishBanksTheIdleIonsEarnedSinceTheLastCheck() {
+        let t0: Int64 = 1_700_000_000_000
+        let hour: Int64 = 3_600_000
+
+        var brushed = createInitialCompanionState(nowEpochMs: t0)
+        CompanionArchSim.restoreFullSmoothBask(&brushed, nowEpochMs: t0)
+        brushed.unclaimedIdleIons = 0
+        CompanionArchSim.restoreFullSmoothBask(&brushed, nowEpochMs: t0 + 6 * hour)
+        XCTAssertEqual(brushed.unclaimedIdleIons, 36)
+        XCTAssertEqual(brushed.smoothnessIndex, 100.0)
+
+        var rubbed = createInitialCompanionState(nowEpochMs: t0)
+        CompanionArchSim.restoreFullSmoothBask(&rubbed, nowEpochMs: t0)
+        rubbed.unclaimedIdleIons = 0
+        CompanionArchSim.applyMiniPolish(&rubbed, splatsCleared: 1, nowEpochMs: t0 + 6 * hour)
+        XCTAssertEqual(rubbed.unclaimedIdleIons, 36)
+
+        var rescued = createInitialCompanionState(nowEpochMs: t0)
+        CompanionArchSim.restoreFullSmoothBask(&rescued, nowEpochMs: t0)
+        rescued.unclaimedIdleIons = 0
+        CompanionArchSim.resolvePulpRescue(&rescued, won: false, nowEpochMs: t0 + 2 * hour)
+        XCTAssertEqual(rescued.unclaimedIdleIons, 12)
+    }
+
+    func testATreatTimeAheadOfNowNeverBlocksTheTreatBonus() {
+        let t0: Int64 = 1_700_000_000_000
+        let day: Int64 = 24 * 3_600_000
+        var state = createInitialCompanionState(nowEpochMs: t0)
+        state.recentTreatTimestampsMs = [t0 + day, t0 + day + 1, t0 + day + 2]
+        let out = CompanionArchSim.feedRegionalTreat(&state, nowEpochMs: t0)
+        XCTAssertEqual(out.ionsGranted, GameConfig.treatIonReward)
+    }
+
     func testTreatCascadeAndZeroPermadeathPulpRescue() {
         var state = createInitialCompanionState(nowEpochMs: 10_000)
         var rescueTriggered = false

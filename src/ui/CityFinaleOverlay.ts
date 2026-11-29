@@ -357,6 +357,15 @@ export class CityFinaleOverlay implements OverlayView {
   private canvas3d: HTMLCanvasElement | null = null;
   private raf = 0;
   private startMs = 0;
+  /**
+   * When the show was paused because the page was hidden or the app went to the background, or
+   * null while it runs. The sound engine suspends the AudioContext at the same moments, which holds
+   * the recorded song where it is, so pausing the clock too keeps picture and song in step. The
+   * owner's choice (29 November): an interrupted show carries on from the same moment.
+   */
+  private pausedAtMs: number | null = null;
+  private pageHidden = false;
+  private appAway = false;
   private lastT = -1;
   private covered = false;
   private finished = false;
@@ -489,8 +498,28 @@ export class CityFinaleOverlay implements OverlayView {
   };
 
   private readonly onVisibility = (): void => {
+    this.pageHidden = document.visibilityState === 'hidden';
     if (document.visibilityState !== 'visible') this.releaseStardust();
+    this.syncAway();
   };
+
+  /** The Android app left the screen (true) or came back (false); main.ts tells the show. */
+  setAppAway(away: boolean): void {
+    this.appAway = away;
+    if (away) this.releaseStardust();
+    this.syncAway();
+  }
+
+  private syncAway(): void {
+    const away = this.pageHidden || this.appAway;
+    if (away) {
+      if (this.pausedAtMs === null && !this.finished) this.pausedAtMs = performance.now();
+      return;
+    }
+    if (this.pausedAtMs === null) return;
+    this.startMs += performance.now() - this.pausedAtMs;
+    this.pausedAtMs = null;
+  }
 
   private readonly onKey = (e: KeyboardEvent): void => {
     if (e.key === 'Escape' || e.key === ' ') {
@@ -595,7 +624,8 @@ export class CityFinaleOverlay implements OverlayView {
           Math.max(0, Math.min(CAMPAIGN_PIECES - 1, this.opts.worldIndex)),
           this.opts.finishes,
           this.opts.reducedMotion,
-          { tier: stardustDebug.forceClosedForm ? null : tier, parts }
+          { tier: stardustDebug.forceClosedForm ? null : tier, parts },
+          { quality: this.opts.quality, withEnding: parts.includes('ending') }
         );
         if (stage.ok) {
           this.stage3d = stage;
@@ -623,7 +653,21 @@ export class CityFinaleOverlay implements OverlayView {
     window.addEventListener('blur', this.releaseStardust);
     document.addEventListener('visibilitychange', this.onVisibility);
     window.addEventListener('keydown', this.onKey, true);
+    // One hidden frame first, so the GPU sets up its buffers (the glow's among them) before the show's
+    // clock starts, not on its first visible frame.
+    if (this.stage3d && this.canvas3d) {
+      this.resize();
+      this.canvas3d.style.opacity = '0';
+      try {
+        if (this.city) this.stage3d.renderCity(0, this.w, this.h);
+        else this.stage3d.renderEnding(0, this.w, this.h, this.allGold);
+      } catch {
+        // the first visible frame will do it instead
+      }
+    }
     this.startMs = performance.now();
+    this.pageHidden = document.visibilityState === 'hidden';
+    this.syncAway();
     this.soundtrack.begin();
     // A real modal: everything else on the page (Home under the ending replay) is inert until the
     // show ends, so Tab and Shift+Tab cannot reach a button behind it; focus goes back where it was.
@@ -669,7 +713,7 @@ export class CityFinaleOverlay implements OverlayView {
   }
 
   private elapsed(): number {
-    return (performance.now() - this.startMs) / 1000;
+    return ((this.pausedAtMs ?? performance.now()) - this.startMs) / 1000;
   }
 
   private skipAfter(): number {
@@ -679,6 +723,7 @@ export class CityFinaleOverlay implements OverlayView {
 
   /** Skip jumps over the city's show to the ending, if there is one; otherwise ends. */
   private skip(): void {
+    if (this.pausedAtMs !== null) return;
     const t = this.elapsed();
     // Skip works only once it shows (a focused, still-hidden button must not end the show), and a
     // skip anywhere in the city part goes on to the grand finale rather than past it.
@@ -1788,7 +1833,8 @@ export class CityFinaleOverlay implements OverlayView {
           ctx.fillRect(bx - r * 0.3, by + r * 1.45, r * 0.6, r * 0.38);
         }
       }
-      if (plan.show === 'meteors') {
+      // no shooting stars under Reduce Motion, as in the 3D show and the app
+      if (plan.show === 'meteors' && !this.opts.reducedMotion) {
         for (const m of finaleMeteors(showT)) {
           const g = ctx.createLinearGradient(toX(m.tailX), toY(m.tailY), toX(m.x), toY(m.y));
           g.addColorStop(0, 'rgba(255,255,255,0)');

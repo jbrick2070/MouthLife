@@ -89,3 +89,42 @@ describe('CompanionArchSim', () => {
     expect(state.pulpIntegrity).toBe(100);
   });
 });
+
+describe('CompanionArchSim keeps idle ions across a polish (agy review BUG-14, 29 November)', () => {
+  const t0 = 1_700_000_000_000;
+  const hour = 3_600_000;
+
+  it('a brush or a city clear banks the idle ions earned since the last check', () => {
+    const state = createInitialCompanionState(t0);
+    CompanionArchSim.restoreFullSmoothBask(state, t0);
+    state.unclaimedIdleIons = 0;
+    // The app stayed open for 6 hours with no check (no launch, no Home): then a brush.
+    CompanionArchSim.restoreFullSmoothBask(state, t0 + 6 * hour);
+    expect(state.unclaimedIdleIons).toBe(36);
+    expect(state.smoothnessIndex).toBe(100);
+  });
+
+  it('rubbing a sugar splat banks them too, and the polish lands on today\'s smoothness', () => {
+    const state = createInitialCompanionState(t0);
+    CompanionArchSim.restoreFullSmoothBask(state, t0);
+    state.unclaimedIdleIons = 0;
+    CompanionArchSim.applyMiniPolish(state, 1, t0 + 6 * hour);
+    expect(state.unclaimedIdleIons).toBe(36);
+  });
+
+  it('a lost Pulp Rescue banks them as well', () => {
+    const state = createInitialCompanionState(t0);
+    CompanionArchSim.restoreFullSmoothBask(state, t0);
+    state.unclaimedIdleIons = 0;
+    CompanionArchSim.resolvePulpRescue(state, false, t0 + 2 * hour);
+    expect(state.unclaimedIdleIons).toBe(12);
+  });
+
+  it('a treat time ahead of now never blocks the hourly treat bonus', () => {
+    const state = createInitialCompanionState(t0);
+    // Three treats fed while the clock was set a day ahead, then the clock was corrected.
+    state.recentTreatTimestampsMs = [t0 + 24 * hour, t0 + 24 * hour + 1, t0 + 24 * hour + 2];
+    const out = CompanionArchSim.feedRegionalTreat(state, t0);
+    expect(out.ionsGranted).toBe(TREAT_ION_REWARD);
+  });
+});

@@ -28,18 +28,30 @@ import AppKit
 /// The show's clock and the screen size, shared with SceneKit's render thread.
 final class FinaleSceneClock: @unchecked Sendable {
     private let lock = NSLock()
-    private var start = Date()
+    /// When the show began, or nil until it does: the scene holds at time 0 while SceneKit warms up.
+    private var start: Date?
     private var size = CGSize(width: 16, height: 9)
 
     /// Ending time of the last tap on the finished tooth (its stardust scatters, then swims back).
     private var scatter = -Double.infinity
 
-    func setStart(_ date: Date) { lock.withLock { start = date } }
+    /// The show's time while it is paused (the app went away), or nil while it runs.
+    private var frozen: Double?
+
+    /// The show runs from `date` (clears a pause).
+    func setStart(_ date: Date) { lock.withLock { start = date; frozen = nil } }
+    /// The show holds still at time `t` until the next `setStart`.
+    func freeze(at t: Double) { lock.withLock { frozen = t } }
     func setSize(_ s: CGSize) { lock.withLock { size = s } }
     func setScatter(_ at: Double) { lock.withLock { scatter = at } }
     /// The show's time, the screen size and the last tap's ending time, in one go (the render thread
     /// takes this lock once a frame).
-    func now() -> (t: Double, size: CGSize, scatter: Double) { lock.withLock { (Date().timeIntervalSince(start), size, scatter) } }
+    func now() -> (t: Double, size: CGSize, scatter: Double, running: Bool) {
+        lock.withLock {
+            guard let start else { return (0, size, scatter, false) }
+            return (frozen ?? Date().timeIntervalSince(start), size, scatter, frozen == nil)
+        }
+    }
 }
 
 /// The finale camera as a lens: where it is, which way it looks, and how it maps world points to
@@ -1112,6 +1124,18 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     var stardustPreparables: [Any] {
         gpuParts.flatMap { $0.geoms as [Any] } + stillParts.map { $0.root as Any }
     }
+
+    /// Has SceneKit prepare the whole show in the background: the scene (every finale shader, the
+    /// lighting cube, the reliefs and coins built in init) and the stardust. Preparing only the
+    /// stardust left the rest to the first frame, a ~150 ms pause at the start of every finale
+    /// (agy review BUG-19). `then` runs on the main thread when it is done.
+    func prepare(in view: SCNView, then: @escaping () -> Void) {
+        // the scene as it stands, the materials the frame update swaps in later, and the stardust
+        let swappedIn: [Any] = [ledgeLit, ledgeDim, cleanBody, pristineBody]
+        view.prepare([scene as Any] + swappedIn + stardustPreparables) { _ in
+            DispatchQueue.main.async { then() }
+        }
+    }
     private var beadNodes: [SCNNode] = []
     private var balloonNodes: [SCNNode] = []
     private let glowContents: CGImage?
@@ -1267,7 +1291,13 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             orbitNodes.append(node)
             scene.rootNode.addChildNode(node)
         }
-        _ = relief(worldIndex)
+        // Every relief the show will need, built now (this runs off the main thread, before the show
+        // starts) rather than on the render thread at each credit of the ending.
+        if request.kind == .city {
+            _ = relief(worldIndex)
+        } else {
+            for i in 0..<CityFinale.campaignPieces { _ = relief(i) }
+        }
         prebuild()
     }
 
@@ -1305,6 +1335,22 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             cuspCoins[i] = c
             cuspFinish[i] = finish(i)
             molar.addChildNode(c)
+        }
+        // The climb's ledge coins and the ending's flying coins, built hidden up front too (the
+        // frame update only shows them), so no geometry is made on the render thread mid-show.
+        for i in 0..<CityFinale.campaignPieces where i == worldIndex || finish(i) != .empty {
+            let c = coinNode(i, finish: finish(i) == .empty ? .clean : finish(i))
+            c.isHidden = true
+            ledgeCoins[i] = c
+            mountain.addChildNode(c)
+        }
+        if request.kind != .city {
+            for i in 0..<CityFinale.campaignPieces {
+                let c = coinNode(i, finish: finish(i) == .empty ? .clean : finish(i))
+                c.isHidden = true
+                flyingCoins[i] = c
+                flyingRoot.addChildNode(c)
+            }
         }
     }
 
@@ -1937,8 +1983,10 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         let h = Double(max(1, now.size.height))
         let inCity = request.kind != .ending && now.t < cityLength
         let segment: StardustSim.Segment = inCity ? .city : .ending
-        // the kill switch first: a latch shows the closed-form swarm this same frame
-        watchFrames(time)
+        // the kill switch first: a latch shows the closed-form swarm this same frame. Frames before
+        // the show begins (SceneKit warming up) or while it is paused are not watched, so the warm-up
+        // and a return from the background never count as stalls.
+        if now.running { watchFrames(time) } else { lastFrameTime = -1 }
         gpuOn = !stardustLatched && (gpuParts.contains { $0.segment == segment } || stillParts.contains { $0.segment == segment })
         if inCity {
             renderCity(now.t, w: w, h: h)
@@ -2587,6 +2635,9 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
 #if canImport(UIKit)
 struct FinaleSceneView: UIViewRepresentable {
     let stage: FinaleScene3D
+    /// Called on the main thread once SceneKit has prepared the scene (shaders, buffers, textures),
+    /// so the show's clock and song start with a smooth first frame.
+    var onReady: () -> Void = {}
 
     func makeUIView(context: Context) -> SCNView {
         let view = SCNView(frame: .zero, options: [SCNView.Option.preferredRenderingAPI.rawValue: SCNRenderingAPI.metal.rawValue])
@@ -2605,8 +2656,7 @@ struct FinaleSceneView: UIViewRepresentable {
     private func configure(_ view: SCNView) {
         view.scene = stage.scene
         view.pointOfView = stage.cameraNode
-        // the GPU stardust's shaders, compiled now in the background rather than at its first sight
-        view.prepare(stage.stardustPreparables, completionHandler: nil)
+        stage.prepare(in: view, then: onReady)
         view.delegate = stage
         view.preferredFramesPerSecond = 60
         view.rendersContinuously = true
@@ -2619,12 +2669,14 @@ struct FinaleSceneView: UIViewRepresentable {
 #elseif canImport(AppKit)
 struct FinaleSceneView: NSViewRepresentable {
     let stage: FinaleScene3D
+    /// Called on the main thread once SceneKit has prepared the scene (see the iOS twin above).
+    var onReady: () -> Void = {}
 
     func makeNSView(context: Context) -> SCNView {
         let view = SCNView(frame: .zero, options: [SCNView.Option.preferredRenderingAPI.rawValue: SCNRenderingAPI.metal.rawValue])
         view.scene = stage.scene
         view.pointOfView = stage.cameraNode
-        view.prepare(stage.stardustPreparables, completionHandler: nil)
+        stage.prepare(in: view, then: onReady)
         view.delegate = stage
         view.preferredFramesPerSecond = 60
         view.rendersContinuously = true

@@ -92,6 +92,8 @@ import {
   type SkylinePiece,
 } from '../../config/citySkylineGeometry';
 import { GlowPass } from './GlowPass';
+import { QUALITY_TIER_SPECS } from '../../config/gameConfig';
+import type { QualityTier } from '../types';
 import { FinaleStardustGpu, probeStardustGpu, type StardustTouch } from './FinaleStardustGpu';
 import {
   STARDUST_TOUCH_WINDOW,
@@ -108,6 +110,12 @@ import { buildHydraHullGeometry, buildSonicRingGeometry } from './EntityBatchRen
 export interface FinaleCity3D {
   art: CityArt;
   plan: CityFinalePlan;
+}
+
+/** How the show is drawn: the game's quality tier (default Ultra), and whether the ending plays. */
+export interface FinaleLookOptions {
+  quality?: QualityTier;
+  withEnding?: boolean;
 }
 
 /** The GPU stardust a show asks for: its tier (null: the closed-form swarm) and the parts it plays. */
@@ -1558,16 +1566,21 @@ export class FinaleStage3D {
   private readonly mixed = new THREE.Color();
   private readonly tmpV2 = new THREE.Vector2();
 
+  private readonly quality: QualityTier;
+
   constructor(
     canvas: HTMLCanvasElement,
     private readonly cities: (FinaleCity3D | null)[],
     private readonly worldIndex: number,
     private readonly finishes: readonly MolarFinish[],
     private reducedMotion: boolean,
-    stardust: FinaleStardustOptions = { tier: null, parts: [] }
+    stardust: FinaleStardustOptions = { tier: null, parts: [] },
+    look: FinaleLookOptions = {}
   ) {
+    this.quality = look.quality ?? 'ultra';
     try {
-      this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+      // the game's quality tier: no multisampling on Low (agy review OPT-08)
+      this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.quality !== 'low', alpha: false, powerPreference: 'high-performance' });
     } catch {
       this.renderer = null;
     }
@@ -2152,14 +2165,23 @@ export class FinaleStage3D {
       this.scene.add(orbit);
     });
 
-    // Compile the shaders now, not on the first frame of the show.
+    // Compile the shaders now, not on the first frame of the show. Every relief the show needs is
+    // built now too (the ending shows all five), and the materials swapped in later are compiled
+    // on a hidden stand-in, so nothing is built or compiled mid-show (agy review BUG-19).
     if (this.renderer) {
-      this.relief(worldIndex);
+      if (look.withEnding) for (let i = 0; i < this.cities.length; i++) this.relief(i);
+      else this.relief(worldIndex);
+      const standIns = new THREE.Group();
+      const quad = new THREE.PlaneGeometry(0.01, 0.01);
+      for (const m of [this.molarBodyPristine, this.ledgeLit]) standIns.add(new THREE.Mesh(quad, m));
+      this.scene.add(standIns);
       try {
         this.renderer.compile(this.scene, this.camera);
       } catch {
         // drawing will compile them instead
       }
+      this.scene.remove(standIns);
+      quad.dispose();
     }
   }
 
@@ -2619,7 +2641,10 @@ export class FinaleStage3D {
   private resize(w: number, h: number): void {
     const r = this.renderer;
     if (!r) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    // the game's own rule for the tier (SceneManager), not 2x on every device: a Low phone drew
+    // about 4.9 times the pixels it draws in the game
+    const spec = QUALITY_TIER_SPECS[this.quality];
+    const dpr = Math.max(0.75, Math.min(window.devicePixelRatio || 1, spec.maxDpr) * spec.renderScale);
     const size = r.getSize(this.tmpV2);
     if (size.x !== w || size.y !== h || r.getPixelRatio() !== dpr) {
       r.setPixelRatio(dpr);
@@ -3276,6 +3301,9 @@ export class FinaleStage3D {
     this.wormholeAccent.dispose();
     this.envTarget?.dispose();
     this.env?.dispose();
+    // give the WebGL context back now, not whenever the garbage collector runs: two live contexts
+    // can push the game's own canvas out on a phone
+    this.renderer?.forceContextLoss();
     this.renderer?.dispose();
     this.renderer = null;
   }

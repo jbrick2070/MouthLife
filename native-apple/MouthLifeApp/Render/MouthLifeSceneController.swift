@@ -646,7 +646,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         } else if appMode == .hub {
             _ = tryRubCompanionCrown(at: point, in: scnView, phase: .down)
         } else if appMode == .cosmicIntro && cosmicBeatIndex == 1 {
-            let hits = scnView.hitTest(point, options: [.boundingBoxOnly: false])
+            let hits = scnView.hitTest(sceneKitPoint(point, in: scnView), options: [.boundingBoxOnly: false])
             for hit in hits {
                 var cur: SCNNode? = hit.node
                 while let n = cur {
@@ -710,9 +710,30 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         stageInput.withLock { $0.directTouchWorldPos = target }
     }
 
+    /// Pointer points arrive measured from the view's top-left on every platform (UIKit's way, and
+    /// what the Mac view sends so drags orbit the same way as on iPhone). SceneKit's `hitTest` and
+    /// `unprojectPoint` on the Mac count from the bottom-left (an unflipped `NSView`), so the point
+    /// is turned back before either call. Without this, Mac clicks landed mirrored top to bottom:
+    /// a click above HYDRA-1 steered it down (agy review BUG-07, 29 November).
+    static func sceneKitPoint(_ point: CGPoint, viewHeight: CGFloat) -> CGPoint {
+        #if os(macOS)
+        return CGPoint(x: point.x, y: viewHeight - point.y)
+        #else
+        return point
+        #endif
+    }
+
+    private func sceneKitPoint(_ point: CGPoint, in scnView: SCNView) -> CGPoint {
+        #if os(macOS)
+        if scnView.isFlipped { return point }
+        #endif
+        return Self.sceneKitPoint(point, viewHeight: scnView.bounds.height)
+    }
+
     /// Where a screen point lands on the stage's tooth surface (kept inside the stage), or nil.
     private func arcadeGroundPoint(at point: CGPoint, in scnView: SCNView) -> Vec2? {
         guard let cart = activeSession?.cartridge else { return nil }
+        let point = sceneKitPoint(point, in: scnView)
         let nearPt = scnView.unprojectPoint(SCNVector3(Float(point.x), Float(point.y), 0.0))
         let farPt = scnView.unprojectPoint(SCNVector3(Float(point.x), Float(point.y), 1.0))
         let rayOrigin = SIMD3<Float>(Float(nearPt.x), Float(nearPt.y), Float(nearPt.z))
@@ -730,7 +751,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
 
     @discardableResult
     private func tryRubCompanionCrown(at point: CGPoint, in scnView: SCNView, phase: TouchPhase) -> Bool {
-        let hits = scnView.hitTest(point, options: [.boundingBoxOnly: false])
+        let hits = scnView.hitTest(sceneKitPoint(point, in: scnView), options: [.boundingBoxOnly: false])
         guard let hit = hits.first(where: { ($0.node.name ?? "").hasPrefix("crown_") }),
               let name = hit.node.name,
               let idx = Int(name.replacingOccurrences(of: "crown_", with: ""))

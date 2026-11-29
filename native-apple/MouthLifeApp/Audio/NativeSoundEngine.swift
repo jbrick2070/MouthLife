@@ -3,6 +3,9 @@ import Foundation
 import MouthLifeCore
 import os
 import simd
+#if os(macOS)
+import AppKit
+#endif
 
 // MARK: - Public Audio Types
 
@@ -2132,7 +2135,7 @@ public final class NativeSoundEngine {
     /// - Parameter urgent: a moment that deserves a try whatever the wait: launch, back on
     ///   screen, an interruption over, a new audio route, sound switched back on.
     public func startEngineIfNeeded(urgent: Bool = false) {
-        guard !isInterrupted, !engine.isRunning else { return }
+        guard !isInterrupted, !appHidden, !engine.isRunning else { return }
         let began = ProcessInfo.processInfo.systemUptime
         guard urgent || began >= engineRetryNotBefore else { return }
         // Noted before the try, not only after it: if starting the engine is what holds the main
@@ -2158,11 +2161,20 @@ public final class NativeSoundEngine {
     /// Suno `.m4a` soundtrack that iOS paused during screen lock / background suspension.
     public func resumeFromForeground() {
         isInterrupted = false
+        appHidden = false
         configureAudioSessionIfNeeded()
         if !isMuted {
             startEngineIfNeeded(urgent: true)
         }
         pushMixStateToKernel()
+    }
+
+    /// Tells a playing finale that a call or Siri began or ended (on the main thread, after the
+    /// engine's own state changed), so the show pauses and resumes with its song in step.
+    private static func postInterruption(began: Bool) {
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .mouthLifeAudioInterruption, object: nil, userInfo: ["began": began])
+        }
     }
 
     private func registerLifecycleObservers() {
@@ -2172,6 +2184,16 @@ public final class NativeSoundEngine {
             name: .AVAudioEngineConfigurationChange,
             object: engine
         )
+
+        #if os(macOS)
+        // Cmd-H and the yellow button: SwiftUI's scene phase is not a dependable signal for these.
+        for name in [NSApplication.didHideNotification, NSWindow.didMiniaturizeNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(macAppWentAway(_:)), name: name, object: nil)
+        }
+        for name in [NSApplication.didUnhideNotification, NSWindow.didDeminiaturizeNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(macAppCameBack(_:)), name: name, object: nil)
+        }
+        #endif
 
         #if os(iOS)
         NotificationCenter.default.addObserver(
@@ -2206,6 +2228,7 @@ public final class NativeSoundEngine {
             stopScrub()
             stopVoiceCoach()
             pushMixStateToKernel()
+            Self.postInterruption(began: true)
         case .ended:
             crumb("sound: interruption over")
             isInterrupted = false
@@ -2215,6 +2238,7 @@ public final class NativeSoundEngine {
                 pushMixStateToKernel()
                 resumeFinaleTrackInStep()
             }
+            Self.postInterruption(began: false)
         @unknown default:
             break
         }
@@ -2280,6 +2304,29 @@ public final class NativeSoundEngine {
         speechCoach.stop()
     }
 
+    /// The Mac app was hidden or minimised (its scene went to the background): nothing plays until
+    /// it is back on screen (`resumeFromForeground`). iOS suspends a backgrounded app, which silences
+    /// it by itself; a hidden Mac app kept its music and finale songs going (agy review BUG-10).
+    private var appHidden = false
+
+    public func setAppHidden(_ hidden: Bool) {
+        guard hidden != appHidden else { return }
+        appHidden = hidden
+        if hidden {
+            stopScrub()
+            stopVoiceCoach()
+            if engine.isRunning { engine.pause() }
+        } else {
+            startEngineIfNeeded(urgent: true)
+        }
+        pushMixStateToKernel()
+    }
+
+    #if os(macOS)
+    @objc private func macAppWentAway(_ note: Notification) { setAppHidden(true) }
+    @objc private func macAppCameBack(_ note: Notification) { setAppHidden(false) }
+    #endif
+
     public func setPaused(_ paused: Bool) {
         isPaused = paused
         if paused {
@@ -2343,6 +2390,9 @@ public final class NativeSoundEngine {
     private var finalePlayer: AVAudioPlayer?
     private var fadingFinalePlayer: AVAudioPlayer?
     private var finaleTrackStart: Date?
+    /// The finale is paused (the app went away): its song waits where it is, and an interruption
+    /// ending does not pick it up again; the finale's own clock starts it when the show resumes.
+    private var finaleTrackHeld = false
 
     private var finaleTrackVolume: Float {
         isMuted || musicVolume <= 0.001 ? 0 : min(1.0, musicVolume * 0.72)
@@ -2367,26 +2417,32 @@ public final class NativeSoundEngine {
     }
 
     /// Plays a finale's song from `offset` seconds (where the show already is), in step with it.
-    public func playFinaleTrack(_ index: Int, offset: Double) {
+    /// Returns false when it could not start yet (sound off, interrupted or hidden: worth trying
+    /// again), true when it plays or never will (no song, or the offset is past its end).
+    @discardableResult
+    public func playFinaleTrack(_ index: Int, offset: Double) -> Bool {
         stopFinaleTrack(fade: 0.25)
-        guard !isMuted, !isInterrupted, let url = finaleTrackURL(index),
+        guard !isMuted, !isInterrupted, !appHidden else { return false }
+        guard let url = finaleTrackURL(index),
               let player = try? AVAudioPlayer(contentsOf: url)
-        else { return }
-        guard offset < player.duration else { return }
+        else { return true }
+        guard offset < player.duration else { return true }
         player.numberOfLoops = 0
         player.volume = finaleTrackVolume
         player.currentTime = max(0, offset)
         player.prepareToPlay()
         player.play()
         finalePlayer = player
+        finaleTrackHeld = false
         // where the show's clock says the song should be, for picking it up after an interruption
         finaleTrackStart = Date().addingTimeInterval(-max(0, offset))
         pushMixStateToKernel()
+        return true
     }
 
     /// After an interruption (a call, Siri) the finale's song picks up where the show now is.
     private func resumeFinaleTrackInStep() {
-        guard let player = finalePlayer, let start = finaleTrackStart, !isMuted else { return }
+        guard !finaleTrackHeld, let player = finalePlayer, let start = finaleTrackStart, !isMuted else { return }
         let at = Date().timeIntervalSince(start)
         guard at < player.duration else { return }
         player.currentTime = max(0, at)
@@ -2394,8 +2450,16 @@ public final class NativeSoundEngine {
         player.play()
     }
 
+    /// The finale paused (the app went away): its song stops where it is. `playFinaleTrack` starts
+    /// it again from the show's time when the show resumes.
+    public func holdFinaleTrack() {
+        finaleTrackHeld = true
+        finalePlayer?.pause()
+    }
+
     /// Fades out whatever finale song is playing.
     public func stopFinaleTrack(fade: Double = 0.6) {
+        finaleTrackHeld = false
         fadingFinalePlayer?.stop()
         fadingFinalePlayer = nil
         guard let player = finalePlayer else { return }
@@ -2456,7 +2520,7 @@ public final class NativeSoundEngine {
             themeId: activeTheme.id,
             targetVolume: effectiveSuno,
             muted: isMuted,
-            interrupted: isInterrupted,
+            interrupted: isInterrupted || appHidden,
             preferredStems: brushStageStems
         )
     }
@@ -3687,4 +3751,9 @@ public final class NativeSoundEngine {
             break
         }
     }
+}
+
+public extension Notification.Name {
+    /// Posted by NativeSoundEngine when a call or Siri interrupts the sound (`userInfo["began"]`).
+    static let mouthLifeAudioInterruption = Notification.Name("MouthLifeAudioInterruption")
 }

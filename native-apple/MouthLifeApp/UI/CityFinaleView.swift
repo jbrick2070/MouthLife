@@ -1,5 +1,8 @@
 import MouthLifeCore
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 /// What to play: one city's finale, the ending alone, or the last city followed by the ending.
 public struct CityFinaleRequest: Equatable, Identifiable, Sendable {
@@ -208,8 +211,54 @@ final class FinaleClock {
     /// Whether the show has begun (its clock runs, its notes and song play).
     private(set) var started = false
 
+    /// When the show was paused (the app went away), or nil while it runs.
+    private var pausedAt: Date?
+    /// The app is away (in the background, hidden or minimised): a show that has not begun waits
+    /// for it to come back. Kept here, on the class, so a closure never reads a stale copy.
+    var appAway = false
+    /// The finale's screen has gone: nothing may start after this (a late prepare or timeout).
+    var closed = false
+    /// The show's time at the last try to start a song that would not start (muted, or the sound
+    /// still interrupted); tried again a second later.
+    private var lastTrackTryT = -Double.infinity
+
     func time(at date: Date) -> Double {
-        started ? date.timeIntervalSince(start) : 0
+        started ? (pausedAt ?? date).timeIntervalSince(start) : 0
+    }
+
+    /// The app went away (to the background, or a call or Siri took the sound): the show, its song
+    /// and its notes hold still until `resume`. The owner's choice (29 November): a show interrupted
+    /// carries on from the same moment, fully in step, rather than skipping ahead.
+    func pause(at date: Date) {
+        guard started, !finished, pausedAt == nil else { return }
+        pausedAt = date
+        sceneClock.freeze(at: date.timeIntervalSince(start))
+        NativeSoundEngine.shared.holdFinaleTrack()
+    }
+
+    /// Back on screen: the show carries on from where it paused, with its song from the same moment.
+    func resume(at date: Date) {
+        guard let paused = pausedAt else { return }
+        pausedAt = nil
+        start = start.addingTimeInterval(max(0, date.timeIntervalSince(paused)))
+        sceneClock.setStart(start)
+        if trackPart != nil {
+            trackPart = nil
+            startDueTrack(at: time(at: date))
+        }
+    }
+
+    /// The song the show's clock says should be playing at `t` (the city's, then the ending's), and
+    /// how far into it.
+    private func dueTrack(at t: Double) -> (part: Int, offset: Double)? {
+        if cityLength > 0 && t < cityLength { return (worldIndex, t) }
+        guard total > cityLength else { return nil }
+        return (-1, t - cityLength)
+    }
+
+    private func startDueTrack(at t: Double) {
+        guard let due = dueTrack(at: t) else { return }
+        startTrack(due.part, offset: due.offset, at: t)
     }
 
     /// The show starts now: its clock, and its song (the city's, or the ending's).
@@ -218,13 +267,15 @@ final class FinaleClock {
         start = Date()
         sceneClock.setStart(start)
         lastT = -1
-        startTrack(cityLength > 0 ? worldIndex : -1, offset: 0)
+        startTrack(cityLength > 0 ? worldIndex : -1, offset: 0, at: 0)
     }
 
-    private func startTrack(_ part: Int, offset: Double) {
+    /// Starts a part's song. A song that could not start yet (muted, or the sound still interrupted
+    /// after a call) is tried again from `advance` a second later, so a show never carries on silent.
+    private func startTrack(_ part: Int, offset: Double, at t: Double) {
         guard trackPart != part else { return }
-        trackPart = part
-        NativeSoundEngine.shared.playFinaleTrack(part, offset: offset)
+        lastTrackTryT = t
+        if NativeSoundEngine.shared.playFinaleTrack(part, offset: offset) { trackPart = part }
     }
 
     func stopTrack() {
@@ -237,7 +288,7 @@ final class FinaleClock {
     }
 
     func advance(to date: Date) {
-        guard started, !finished else { return }
+        guard started, !finished, pausedAt == nil else { return }
         let t = time(at: date)
         if t >= total {
             finish()
@@ -259,13 +310,19 @@ final class FinaleClock {
         }
         // the last city's song hands over to the ending's
         if trackPart == worldIndex, cityLength > 0, total > cityLength, t >= cityLength {
-            startTrack(-1, offset: t - cityLength)
+            startTrack(-1, offset: t - cityLength, at: t)
+        }
+        // a song that would not start yet: try again once a second
+        if trackPart == nil, t - lastTrackTryT >= 1, let due = dueTrack(at: t),
+           NativeSoundEngine.shared.hasFinaleTrack(due.part) {
+            startTrack(due.part, offset: due.offset, at: t)
         }
         lastT = t
     }
 
     /// Skip jumps over the city's show to the ending, if there is one; otherwise ends.
     func skip(at date: Date) {
+        guard pausedAt == nil else { return }
         let t = time(at: date)
         // only once Skip shows; a skip anywhere in the city part goes on to the grand finale
         guard t >= skipAfter(at: t) else { return }
@@ -274,7 +331,7 @@ final class FinaleClock {
             sceneClock.setStart(start)
             lastT = cityLength
             while noteIdx < notes.count && notes[noteIdx].t < cityLength { noteIdx += 1 }
-            startTrack(-1, offset: 0)
+            startTrack(-1, offset: 0, at: cityLength)
             return
         }
         finish()
@@ -323,7 +380,7 @@ public struct CityFinaleView: View {
                     let painter = FinalePainter(request: request, size: geo.size, clock: clock)
                     ZStack {
                         if let stage {
-                            FinaleSceneView(stage: stage)
+                            FinaleSceneView(stage: stage, onReady: { beginWhenReady() })
                                 .opacity(painter.coverAlpha(t))
                                 .allowsHitTesting(false)
                         }
@@ -379,7 +436,12 @@ public struct CityFinaleView: View {
                     await MainActor.run {
                         stage = built
                         crumb(built.stardustDiary)
-                        clock.begin()
+                        // The clock and song start once SceneKit has prepared the scene
+                        // (FinaleSceneView's onReady), so the first frame is smooth; if that takes
+                        // too long, they start anyway.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + Self.prepareTimeoutSec) {
+                            beginWhenReady()
+                        }
                     }
                 }
             } else {
@@ -387,18 +449,67 @@ public struct CityFinaleView: View {
             }
         }
         .onDisappear {
+            clock.closed = true
             releaseTouch()
             clock.stopTrack()
         }
         .onChange(of: fingerOn) { _, on in
             if !on { releaseTouch() }
         }
-        // a brief inactive spell (a banner, Control Centre) keeps the finger; going away lets go
+        // A brief inactive spell (a banner, Control Centre) keeps the finger and the show; going
+        // away lets go and pauses the show, which resumes from the same moment on return.
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { releaseTouch() }
+            if phase == .background {
+                releaseTouch()
+                clock.appAway = true
+                clock.pause(at: Date())
+            } else if phase == .active {
+                clock.appAway = false
+                if clock.started { clock.resume(at: Date()) } else { beginWhenReady() }
+            }
         }
+        // A call or Siri: the same pause, and the show resumes when the sound comes back (if the
+        // app is on screen; otherwise when it returns).
+        .onReceive(NotificationCenter.default.publisher(for: .mouthLifeAudioInterruption)) { note in
+            if note.userInfo?["began"] as? Bool == true {
+                clock.pause(at: Date())
+            } else if !clock.appAway {
+                clock.resume(at: Date())
+            }
+        }
+        #if os(macOS)
+        // Hidden (Cmd-H) or minimised: the show pauses and carries on when the window is back.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didHideNotification)) { _ in macAway(true) }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didMiniaturizeNotification)) { _ in macAway(true) }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didUnhideNotification)) { _ in macAway(false) }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didDeminiaturizeNotification)) { _ in macAway(false) }
+        #endif
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(L10n.t(request.kind == .ending ? "Starlight Sparkle" : (FinaleModels.city(request.worldIndex)?.cityName ?? ""))))
+    }
+
+    #if os(macOS)
+    private func macAway(_ away: Bool) {
+        clock.appAway = away
+        if away {
+            releaseTouch()
+            clock.pause(at: Date())
+        } else if clock.started {
+            clock.resume(at: Date())
+        } else {
+            beginWhenReady()
+        }
+    }
+    #endif
+
+    /// How long the show waits for SceneKit to prepare the scene before starting anyway.
+    private static let prepareTimeoutSec = 1.5
+
+    /// Starts the show's clock and song, once: when the scene is prepared, or at the timeout.
+    private func beginWhenReady() {
+        // Not while the app is away: it starts when the app comes back.
+        guard !clock.started, !clock.closed, stage != nil, !clock.appAway else { return }
+        clock.begin()
     }
 
     /// A finger lands on the show. On the GPU stardust (the ending, once the tooth's swarm has

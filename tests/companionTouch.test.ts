@@ -90,7 +90,7 @@ describe('CompanionTouchSystem — touch-the-teeth Smooth Bask toy', () => {
     expect(CompanionArchSim.applyMiniPolish(state, 0)).toBe(0);
 
     state.smoothnessIndex = 99;
-    CompanionArchSim.applyMiniPolish(state, 4);
+    CompanionArchSim.applyMiniPolish(state, 4, 1000); // the test's own clock (it starts at 0)
     expect(state.smoothnessIndex).toBe(100);
   });
 

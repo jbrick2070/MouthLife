@@ -1159,9 +1159,11 @@ function bootstrapMouthLife(): void {
         flushSaveOnLifecycleExit();
         voiceCoach.stop();
         sound.setAppBackgrounded(true);
+        finaleOverlay?.setAppAway(true);
       } else {
         saveSys.refreshFromStorage(Date.now());
         sound.setAppBackgrounded(false);
+        finaleOverlay?.setAppAway(false);
         sound.startOnNativeLaunch();
         syncBackIntercept();
       }

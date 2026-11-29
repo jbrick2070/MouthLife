@@ -287,6 +287,8 @@ public final class InteractiveMetalSCNView: SCNView {
         mouseHeld = true
         mouseEpoch = controller?.pointerEpoch ?? 0
         let loc = convert(event.locationInWindow, from: nil)
+        // Measured from the top-left, as on iPhone, so drags orbit the same way; the controller
+        // turns it back to SceneKit's bottom-left before any hit test (`sceneKitPoint`).
         let pt = CGPoint(x: loc.x, y: bounds.height - loc.y)
         lastMousePt = pt
         controller?.handlePointerDown(at: pt, in: self)

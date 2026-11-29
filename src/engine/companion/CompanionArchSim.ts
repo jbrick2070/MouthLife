@@ -34,6 +34,15 @@ export const TREAT_SMOOTHNESS_FLOOR = 10;
 /** A timed-out Pulp Rescue leaves smoothness at least this high. */
 export const PULP_RESCUE_STABILIZE_SMOOTHNESS_FLOOR = 65;
 
+/**
+ * A treat counts toward the hourly reward cap only if it was fed within the last hour. A time
+ * ahead of now (a clock that was set forward, then corrected) never counts: before, it blocked the
+ * treat bonus until the real clock caught up with it. Twin of `CompanionArchSim.treatInLastHour`.
+ */
+export function treatInLastHour(ts: number, nowEpochMs: number): boolean {
+  return ts <= nowEpochMs && nowEpochMs - ts < 3_600_000;
+}
+
 export class CompanionArchSim {
   /**
    * Reconciles offline/elapsed wall-clock time using the deterministic two-slope Smooth Bask curve.
@@ -91,8 +100,8 @@ export class CompanionArchSim {
     }
 
     // Prune rolling 1-hour treat timestamps
-    state.recentTreatTimestampsMs = state.recentTreatTimestampsMs.filter(
-      (ts) => nowEpochMs - ts < 3_600_000
+    state.recentTreatTimestampsMs = state.recentTreatTimestampsMs.filter((ts) =>
+      treatInLastHour(ts, nowEpochMs)
     );
     state.lastEvaluatedEpochMs = evaluatedTo;
     return ionsAdded;
@@ -108,11 +117,14 @@ export class CompanionArchSim {
    * Restores the Companion Arch to 100% Glassy-Smooth Fresh-Mint Bask!
    */
   static restoreFullSmoothBask(state: CompanionState, nowEpochMs = Date.now()): void {
+    // Bank the idle ions earned since the last check before the curve starts again from 100;
+    // setting the clock to now without this dropped them (up to the reservoir's 72) whenever the
+    // app had stayed open since the last check. The clock is left where the check put it.
+    CompanionArchSim.reconcileOfflineElapsed(state, nowEpochMs);
     state.smoothnessIndex = 100;
     state.enamelShield = 100;
     state.dentinShield = 100;
     state.pulpIntegrity = 100;
-    state.lastEvaluatedEpochMs = nowEpochMs;
   }
 
   /**
@@ -128,8 +140,8 @@ export class CompanionArchSim {
   } {
     CompanionArchSim.reconcileOfflineElapsed(state, nowEpochMs);
 
-    const activeWindow = state.recentTreatTimestampsMs.filter(
-      (ts) => nowEpochMs - ts < 3_600_000
+    const activeWindow = state.recentTreatTimestampsMs.filter((ts) =>
+      treatInLastHour(ts, nowEpochMs)
     );
     const canReward = activeWindow.length < TREAT_MAX_REWARDED_PER_HOUR;
     const ionsGranted = canReward ? TREAT_ION_REWARD : 0;
@@ -172,9 +184,9 @@ export class CompanionArchSim {
    */
   static applyMiniPolish(state: CompanionState, splatsCleared: number, nowEpochMs = Date.now()): number {
     if (splatsCleared <= 0) return 0;
+    CompanionArchSim.reconcileOfflineElapsed(state, nowEpochMs);
     const before = state.smoothnessIndex;
     state.smoothnessIndex = Math.min(100, before + MINI_POLISH_SMOOTHNESS_PER_SPLAT * splatsCleared);
-    state.lastEvaluatedEpochMs = Math.max(state.lastEvaluatedEpochMs, nowEpochMs);
     return state.smoothnessIndex - before;
   }
 
@@ -192,11 +204,11 @@ export class CompanionArchSim {
     }
     // Non-punitive Emergency Calcium-Hydroxide Stabilization
     // Never lowers anything the player still had: only lifts values up to the safe floor.
+    CompanionArchSim.reconcileOfflineElapsed(state, nowEpochMs);
     state.smoothnessIndex = Math.max(state.smoothnessIndex, PULP_RESCUE_STABILIZE_SMOOTHNESS_FLOOR);
     state.enamelShield = Math.max(state.enamelShield, PULP_RESCUE_STABILIZE_VALUE);
     state.dentinShield = Math.max(state.dentinShield, PULP_RESCUE_STABILIZE_VALUE);
     state.pulpIntegrity = PULP_RESCUE_STABILIZE_VALUE;
-    state.lastEvaluatedEpochMs = nowEpochMs;
     return { ionsAwarded: 0 };
   }
 }
