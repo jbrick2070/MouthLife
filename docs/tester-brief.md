@@ -20,18 +20,35 @@ the Home Screen), and as an Android app. This round covers all of them.
 | Android phone | Google Play test, with an invitation we send you (Google asks for a Google account) |
 
 Please tell us exactly which devices, system versions and browsers you used, and the build
-number (in TestFlight it shows beside the version, for example "1.0.0 (6)").
+number (in TestFlight it shows beside the version, for example "1.0.0 (7)").
 
 ## If you have 1 hour
 
 1. **Your main phone (25 min):** the first screens, then Home, then one whole 2-Minute Brush
-   with floss. Then the checks under "New in build 6".
+   with floss. Then the checks under "New in build 7".
 2. **A city stage (15 min):** thumbstick, touching the teeth to steer, Floss, Scan, pause, and
    finishing the city if you can.
 3. **A second device (15 min):** the same 2-Minute Brush and a few minutes of a city.
 4. **Write-up (5 min):** the results table below, filled in, and your top bugs.
 
-## New in build 6 (please try each)
+## New in build 7 (please try each)
+
+1. **Mac: clicks land where you click.** Steering HYDRA-1, right-click floss and tapping teeth on
+   Home all follow the pointer (they were mirrored top to bottom before).
+2. **Leaving during a city's big finale** (Home button, the app switcher, a phone call, hiding the
+   Mac app): when you come back, the show carries on from the same moment with its song in step.
+   The first second of every finale should also be smooth now.
+3. **Other languages:** the tooth chart counts roots properly (German "3 Wurzeln"), tooth names read
+   naturally ("1. Backenzahn oben rechts"), and choosing String Floss in Settings gives String Floss
+   instructions, not Floss Pick ones.
+4. **Erase Save in the browser and on Android** (in ☁️ Sync) now asks the grown-up question first,
+   then needs a second tap, and puts everything back as on a first launch.
+5. **Apple Watch:** a brush on the watch shows in Apple Health at the time you brushed (not when
+   floss and rinse ended), and the watch stays quiet when the phone's voice coach is off.
+6. **The Lab's Spit Buffer upgrade (600 ions)** now makes the rinse wave visibly bigger.
+7. **A smaller download** (the Android app is about 44 MB, the iPhone app about 34 MB smaller).
+
+## From build 6 (still worth trying)
 
 1. **Brushing comes first on Home.** The big green "2 min Brush" button is the main one; the city
    button sits under it (side by side on a wide screen). Is it clear and easy to tap?

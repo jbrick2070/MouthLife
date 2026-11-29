@@ -1,11 +1,11 @@
 # MouthLife: fixing the verified review findings (plan, 2026-11-29)
 
-**Status (29 November):** all seven sprints done. Songs: the ten loops at 128 kbps (owner approved
-by ear), 71 MB to 39 MB with every frame count unchanged; the Android bundle went from 83.8 MB to
-44.3 MB (with R8), the iPhone app from about 110 MB to 76 MB. Owner checks still open: the web game
-offline in a real browser and in Safari from the Home Screen before the next web deploy; the Android
-release build (R8) on a phone with the voice coach, Back, the share sheet, haptics, an outside link
-and a brush; the Mac clicks in Mac build 7.
+**Status (29 November):** all seven sprints done, and Apple build 7 (iPhone and Mac) with all of them
+is uploaded to App Store Connect. Songs: the ten loops at 128 kbps (owner approved by ear), 71 MB to
+39 MB; the Android bundle 83.8 MB to 44.3 MB (with R8), the iPhone app about 110 MB to 76 MB. Owner
+checks still open: the web game offline in a real browser and in Safari from the Home Screen before
+the next web deploy; the Android release build (R8) on a phone with the voice coach, Back, the share
+sheet, haptics, an outside link and a brush; the Mac clicks in Mac build 7.
 
 Written by Fable (Claude Fable 5.2) from `docs/reviews/agy-review-2026-11-29-verified.md`, read
 against the code at `28e4d4a`; kept here as the plan of record and updated as sprints land. Scope:
