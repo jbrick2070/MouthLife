@@ -24,7 +24,7 @@ struct BrushLogEntry: TimelineEntry {
 }
 
 struct BrushLogProvider: TimelineProvider {
-    /// The gallery's example: both brushes done, so the gallery shows the happy gold tooth.
+    /// The gallery's example: both brushes done, so the gallery shows the happy tooth.
     private func sample(_ now: Date) -> WidgetSnapshot {
         let evening = Calendar.current.date(bySettingHour: 19, minute: 51, second: 0, of: now).map { min($0, now) } ?? now
         return WidgetSnapshot(

@@ -150,7 +150,7 @@ describe('M17: the ending replay holds keyboard focus until it ends', () => {
   }
   const asEl = (e: FakeEl) => e as unknown as HTMLElement;
 
-  it('makes Home inert, focuses the show, and gives focus back to the Golden Molar button after', () => {
+  it('makes Home inert, focuses the show, and gives focus back to the Starlight Sparkle button after', () => {
     const p = page();
     const release = holdModalFocus(asEl(p.shell), asEl(p.molarBtn));
     expect(p.app.inert).toBe(true); // Home, its brush button and the 3D canvas are out of reach
@@ -193,12 +193,12 @@ describe('M17: the ending replay holds keyboard focus until it ends', () => {
 });
 
 describe('L08: the wormhole meshes are disposed with the 3D finale', () => {
-  it('disposes the porcelain and gold teeth exactly once', () => {
+  it('disposes the Clean and Polished accent teeth exactly once', () => {
     const porcelain = new THREE.InstancedMesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), 4);
-    const gold = new THREE.InstancedMesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), 4);
-    const disposed = { porcelain: 0, gold: 0 };
+    const accent = new THREE.InstancedMesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), 4);
+    const disposed = { porcelain: 0, accent: 0 };
     porcelain.addEventListener('dispose', () => disposed.porcelain++);
-    gold.addEventListener('dispose', () => disposed.gold++);
+    accent.addEventListener('dispose', () => disposed.accent++);
     const noop = { dispose() {} };
     const stage = Object.assign(Object.create(FinaleStage3D.prototype), {
       disposed: false,
@@ -211,14 +211,14 @@ describe('L08: the wormhole meshes are disposed with the 3D finale', () => {
       fractals: new Map(),
       mountain: new THREE.Group(),
       wormholePorcelain: porcelain,
-      wormholeGold: gold,
+      wormholeAccent: accent,
       envTarget: null,
       env: null,
       renderer: null,
     }) as FinaleStage3D;
     stage.dispose();
     stage.dispose();
-    expect(disposed).toEqual({ porcelain: 1, gold: 1 });
+    expect(disposed).toEqual({ porcelain: 1, accent: 1 });
   });
 });
 

@@ -18,24 +18,40 @@ import {
   CAMPAIGN_PIECES,
   ENDING_BURSTS,
   ENDING_BURST_SCALE,
+  ENDING_CREDIT_TOP,
   ENDING_HEARTS,
   ENDING_TIMES,
   FINALE_EFFECT_VOICES,
   FINALE_EMBLEM,
   FINALE_TEXT,
   FINALE_TIMES,
-  GOLDEN_MOLAR,
+  PRIZE_MOLAR,
   MOUNTAIN,
   MOLAR_FINISH_COLORS,
+  MOLAR_FINISH_GLOW,
+  PRIZE_LOOK,
+  STARDUST,
+  SUMMIT_MOTES,
   PIECE_RADIUS,
   PORTAL_STAGE,
+  SUMMIT_STARS,
+  stardustJoin,
+  stardustMotes,
+  stardustOffset,
+  stardustPuff,
+  stardustRibbon,
+  stardustScatter,
+  stardustTwinkle,
+  summitMote,
+  summitStarTwinkle,
+  type StardustMote,
   endingCityBubbles,
   endingCredit,
   endingHeart,
   endingHug,
   endingEmblemOrbit,
   endingFace,
-  endingGoldRain,
+  endingSparkleRain,
   endingMolarPlace,
   endingNotePlaysOverSong,
   endingNotes,
@@ -123,6 +139,11 @@ function rgb(hex: number): Rgb {
 function css(c: Rgb, level = 1, flash = 0, alpha = 1): string {
   const f = (v: number): number => Math.round(255 * Math.min(1, v * level + (1 - Math.min(1, v * level)) * flash));
   return alpha >= 1 ? `rgb(${f(c.r)},${f(c.g)},${f(c.b)})` : `rgba(${f(c.r)},${f(c.g)},${f(c.b)},${alpha.toFixed(3)})`;
+}
+
+/** A hex colour as CSS, at an opacity. */
+function hexCss(hex: number, alpha = 1): string {
+  return css(rgb(hex), 1, 0, alpha);
 }
 
 function mixRgb(a: Rgb, b: Rgb, t: number): Rgb {
@@ -316,9 +337,9 @@ export class FinaleSoundtrack {
 
 const FINISH_LABEL: Record<MolarFinish, string> = {
   empty: '',
-  pearl: 'Pearl piece',
-  silver: 'Silver piece',
-  gold: 'Gold piece',
+  clean: 'Clean piece',
+  polished: 'Polished piece',
+  pristine: 'Pristine piece',
 };
 
 export class CityFinaleOverlay implements OverlayView {
@@ -354,6 +375,23 @@ export class CityFinaleOverlay implements OverlayView {
   private w = 0;
   private h = 0;
   private dpr = 1;
+  /** The stardust for the flat show (the 3D stage swims its own on the GPU): every mote built once. */
+  private readonly schoolMotes: Record<'pristine' | 'polished', StardustMote[]> = {
+    pristine: stardustMotes(STARDUST.pristine),
+    polished: stardustMotes(STARDUST.polished),
+  };
+  private readonly toothMotes: StardustMote[];
+  private readonly toothAlpha: number;
+  private readonly tintCss = STARDUST.colors.map((c) => hexCss(c));
+  /** When each cusp's piece seats in the city's show and in the ending (null: already there). */
+  private readonly citySeats: (number | null)[] = [];
+  private readonly endingSeats: number[] = [];
+  private readonly moteAt = [0, 0, 0];
+  private readonly puffNow = { spread: 1, alpha: 1 };
+  private readonly joinNow = { cusps: 1, tooth: 0, spread: 1 };
+  private readonly summitNow = { x: 0, y: 0, alpha: 0, size: 0 };
+  /** Ending time of the last tap on the finished tooth (its swarm scatters and swims back). */
+  private scatterAt = -Infinity;
 
   /** Android Back button: skips the finale once Skip is available; otherwise consumes Back. */
   handleBackPress(): boolean {
@@ -361,6 +399,32 @@ export class CityFinaleOverlay implements OverlayView {
       this.skip();
     }
     return true;
+  }
+
+  /**
+   * A tap on the finished tooth in the ending's last scene scatters its swarm, which swims back
+   * over 1.5 s (nothing happens with Reduce Motion, where the motes hold still).
+   */
+  private readonly onTap = (e: PointerEvent): void => {
+    if ((e.target as HTMLElement | null)?.closest?.('.finale-skip')) return;
+    const at = this.elapsed() - this.cityLength;
+    if (!this.toothMotes.length || this.opts.reducedMotion || at < ENDING_TIMES.finaleStart || at >= ENDING_TIMES.end) return;
+    const rect = this.shell?.getBoundingClientRect();
+    if (!rect) return;
+    const spot = this.toothOnScreen(at);
+    if (!spot) return;
+    if (Math.hypot(e.clientX - rect.left - spot.x, e.clientY - rect.top - spot.y) > spot.r) return;
+    this.scatterAt = at;
+  };
+
+  /** Where the finished tooth is on screen in the ending (CSS pixels), and how near a tap must be. */
+  private toothOnScreen(at: number): { x: number; y: number; r: number } | null {
+    const face = this.stage3d?.molarFaceOnScreen(this.w, this.h);
+    if (face) return { x: face.x, y: face.y, r: Math.max(60, face.u * 2.4) };
+    if (this.stage3d) return null;
+    const place = endingMolarPlace(at, this.opts.reducedMotion);
+    const u = this.unit * place.scale;
+    return { x: this.stageX(place.x + PRIZE_MOLAR.bodyCenter.x * place.scale), y: this.stageY(place.y + PRIZE_MOLAR.bodyCenter.y * place.scale), r: Math.max(60, u * 2.2) };
   }
 
   private readonly onKey = (e: KeyboardEvent): void => {
@@ -378,7 +442,8 @@ export class CityFinaleOverlay implements OverlayView {
     this.cityLength = this.city ? FINALE_TIMES.end : 0;
     const hasEnding = opts.kind !== 'city';
     this.total = this.cityLength + (hasEnding ? ENDING_TIMES.end : 0);
-    this.allGold = opts.finishes.length === CAMPAIGN_PIECES && opts.finishes.every((f) => f === 'gold');
+    // gold in every city: every piece Pristine, which earns the surprise
+    this.allGold = opts.finishes.length === CAMPAIGN_PIECES && opts.finishes.every((f) => f === 'pristine');
     // Whether each part's song is ready to play now (loaded), decided once: a part with a song plays
     // only the score's effects; a part without one (say, offline) keeps the whole synth score.
     const songReady = {
@@ -394,6 +459,14 @@ export class CityFinaleOverlay implements OverlayView {
       opts.reducedMotion,
       songReady
     );
+    const complete = opts.finishes.length === CAMPAIGN_PIECES && opts.finishes.every((f) => f !== 'empty');
+    const toothKind = this.allGold ? STARDUST.tooth : STARDUST.toothMixed;
+    this.toothMotes = complete ? stardustMotes(toothKind) : [];
+    this.toothAlpha = toothKind.alpha;
+    for (let i = 0; i < CAMPAIGN_PIECES; i++) {
+      this.citySeats.push(hasCity && i === opts.worldIndex ? FINALE_TIMES.slot : null);
+      this.endingSeats.push(ENDING_TIMES.firstPiece + i * ENDING_TIMES.pieceGap + ENDING_TIMES.pieceFlight);
+    }
     const status = finaleClimbStatus(opts.finishes);
     this.atTop = status.left === 0;
     this.climbLeft = status.left;
@@ -412,8 +485,8 @@ export class CityFinaleOverlay implements OverlayView {
     shell.tabIndex = -1;
     shell.setAttribute('role', 'dialog');
     shell.setAttribute('aria-modal', 'true');
-    shell.setAttribute('aria-label', this.city ? this.city.cityName : 'The Golden Molar');
-    const finish = this.city ? this.opts.finishes[this.opts.worldIndex] ?? 'pearl' : 'pearl';
+    shell.setAttribute('aria-label', this.city ? this.city.cityName : 'Starlight Sparkle');
+    const finish = this.city ? this.opts.finishes[this.opts.worldIndex] ?? 'clean' : 'clean';
     const pieces = this.opts.finishes.filter((f) => f !== 'empty').length;
     const city = this.city;
     const nextName = !this.atTop && this.nextCity >= 0 ? this.cities[this.nextCity]?.cityName ?? '' : '';
@@ -422,9 +495,9 @@ export class CityFinaleOverlay implements OverlayView {
       <canvas class="finale-canvas finale-canvas2d" aria-hidden="true"></canvas>
       <div class="finale-text finale-top">
         <div class="finale-line finale-city" data-text="city">${city ? escapeHtml(city.cityName) : ''}</div>
-        <div class="finale-line finale-sub" data-text="molar">Golden Molar: ${pieces} of 5</div>
-        <div class="finale-line finale-badge finale-badge-${finish}" data-text="badge">${finish === 'gold' ? '★ ' : ''}${FINISH_LABEL[finish]}</div>
-        <div class="finale-line finale-ending-title" data-text="endingTitle">The Golden Molar</div>
+        <div class="finale-line finale-sub" data-text="molar">Starlight Sparkle: ${pieces} of 5</div>
+        <div class="finale-line finale-badge finale-badge-${finish}" data-text="badge">${FINISH_LABEL[finish]}</div>
+        <div class="finale-line finale-ending-title" data-text="endingTitle">Starlight Sparkle</div>
       </div>
       <div class="finale-line finale-bubble" data-text="bubble">Thank you!</div>
       <div class="finale-text finale-credit" data-text="credit">
@@ -467,6 +540,7 @@ export class CityFinaleOverlay implements OverlayView {
     }
     shell.querySelectorAll<HTMLElement>('[data-text]').forEach((el) => this.textEls.set(el.dataset.text as string, el));
     shell.querySelector<HTMLButtonElement>('.finale-skip')?.addEventListener('click', () => this.skip());
+    shell.addEventListener('pointerdown', this.onTap);
     window.addEventListener('keydown', this.onKey, true);
     this.startMs = performance.now();
     this.soundtrack.begin();
@@ -582,7 +656,7 @@ export class CityFinaleOverlay implements OverlayView {
     const inCity = this.city && t < this.cityLength;
     if (stage) {
       if (inCity) stage.renderCity(t, this.w, this.h);
-      else stage.renderEnding(t - this.cityLength, this.w, this.h, this.allGold);
+      else stage.renderEnding(t - this.cityLength, this.w, this.h, this.allGold, t - this.cityLength - this.scatterAt);
     }
     // A shader that failed on this very draw (three reports it on first use): carry on with the
     // 2D show from this same moment, so no black 3D frame is ever shown.
@@ -759,8 +833,13 @@ export class CityFinaleOverlay implements OverlayView {
     ctx.beginPath();
     ctx.arc(0, 0, radius, 0, Math.PI * 2);
     ctx.fill();
-    ctx.lineWidth = Math.max(1, radius * 0.08);
-    ctx.strokeStyle = finish === 'gold' ? '#fbbf24' : finish === 'silver' ? '#cbd5e1' : '#e7e5e4';
+    // the enamel's edge; Pristine: a thin white edge just inside
+    ctx.lineWidth = Math.max(1, radius * (finish === 'pristine' ? 0.05 : 0.08));
+    ctx.strokeStyle = hexCss(light);
+    if (finish === 'pristine') {
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * 0.93, 0, Math.PI * 2);
+    }
     ctx.stroke();
     if (shine > 0.01) {
       ctx.fillStyle = `rgba(255,255,255,${(0.75 * shine).toFixed(3)})`;
@@ -769,6 +848,68 @@ export class CityFinaleOverlay implements OverlayView {
     ctx.restore();
     if (front && city) this.paintEmblem(ctx, city, sx, sy, radius * 0.62, wx, alpha);
     ctx.globalAlpha = 1;
+  }
+
+  /**
+   * The flat show's stardust: one mote as a soft dot with a bright core, added onto what is under it.
+   * The caller sets the transform and 'lighter' compositing once for a whole swarm.
+   */
+  private paintMote(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, tint: number, alpha: number): void {
+    if (alpha <= 0.004 || radius <= 0) return;
+    // as the 3D sprite: a faint glow out to the mote's radius and a bright core a third of it
+    ctx.fillStyle = this.tintCss[tint] ?? '#ffffff';
+    ctx.globalAlpha = alpha * 0.3;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = alpha;
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(0.7, radius * 0.32), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  /**
+   * A piece's school seen face on (as the flat drawing shows the pieces): its orbits in the picture,
+   * `px` pixels per molar unit round (sx, sy). Pristine a full school, Polished a few faint motes.
+   */
+  private paintSchool(ctx: CanvasRenderingContext2D, finish: MolarFinish, sx: number, sy: number, px: number, t: number, spread: number, alpha: number): void {
+    if (alpha <= 0.004 || (finish !== 'pristine' && finish !== 'polished')) return;
+    const kind = STARDUST[finish];
+    const swim = this.opts.reducedMotion ? STARDUST.stillTime : t;
+    const o = this.moteAt;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.globalCompositeOperation = 'lighter';
+    for (const m of this.schoolMotes[finish]) {
+      stardustOffset(m, swim, o);
+      this.paintMote(ctx, sx + o[0] * spread * px, sy - o[2] * spread * px, m.size * STARDUST.moteSize * px, m.tint, alpha * kind.alpha * stardustTwinkle(m, swim));
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+  }
+
+  /**
+   * The finished tooth's swarm round the crown's middle (sx, sy), face on like the flat tooth: the
+   * motes behind it (`front` false) before the tooth is drawn, the ones in front after.
+   */
+  private paintToothSwarm(ctx: CanvasRenderingContext2D, sx: number, sy: number, px: number, t: number, spread: number, alpha: number, front: boolean): void {
+    if (alpha <= 0.004) return;
+    const swim = this.opts.reducedMotion ? STARDUST.stillTime : t;
+    const o = this.moteAt;
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.globalCompositeOperation = 'lighter';
+    for (const m of this.toothMotes) {
+      stardustOffset(m, swim, o);
+      if (o[1] >= 0 !== front) continue;
+      this.paintMote(ctx, sx + o[0] * spread * px, sy - o[2] * spread * px, m.size * STARDUST.moteSize * px, m.tint, alpha * this.toothAlpha * stardustTwinkle(m, swim));
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+  }
+
+  /** A piece's glow in its finish's light colour, at the finish's own brightness. */
+  private paintFinishGlow(ctx: CanvasRenderingContext2D, finish: MolarFinish, sx: number, sy: number, radius: number, alpha: number): void {
+    const glow = MOLAR_FINISH_GLOW[finish];
+    this.paintGlow(ctx, sx, sy, radius, hexCss(glow.color, glow.peak), alpha);
   }
 
   private paintGlow(ctx: CanvasRenderingContext2D, sx: number, sy: number, radius: number, color: string, alpha: number): void {
@@ -784,7 +925,7 @@ export class CityFinaleOverlay implements OverlayView {
     ctx.globalAlpha = 1;
   }
 
-  /** The golden molar at a stage position; `placed` says which cusps are filled right now. */
+  /** The prize molar at a stage position; `placed` says which cusps are filled right now. */
   private paintMolar(
     ctx: CanvasRenderingContext2D,
     cx: number,
@@ -794,7 +935,11 @@ export class CityFinaleOverlay implements OverlayView {
     placed: (i: number) => MolarFinish,
     shineIndex = -1,
     shine = 0,
-    bodyFinish: MolarFinish = 'empty'
+    bodyFinish: MolarFinish = 'empty',
+    t = 0,
+    seats: readonly (number | null)[] = [],
+    schools = 1,
+    scatter = 1
   ): void {
     if (alpha <= 0.01) return;
     const d = this.dpr;
@@ -803,25 +948,25 @@ export class CityFinaleOverlay implements OverlayView {
     const py = (y: number): number => this.stageY(cy + y * scale);
     ctx.setTransform(d, 0, 0, d, 0, 0);
     ctx.globalAlpha = alpha;
-    // crown: a rounded block with a lobe under each cusp, outlined in gold
+    // crown: a rounded block with a lobe under each cusp, with a cool grey edge
     const k = scale * u;
     const crownPath = (grow: number): void => {
-      const c = GOLDEN_MOLAR.core;
+      const c = PRIZE_MOLAR.core;
       ctx.beginPath();
       ctx.roundRect(px(c.x) - grow * k, py(c.y + c.h) - grow * k, (c.w + grow * 2) * k, (c.h + grow * 2) * k, (c.r + grow) * k);
-      for (const cusp of GOLDEN_MOLAR.cusps) {
-        ctx.moveTo(px(cusp.x) + (GOLDEN_MOLAR.lobeRadius + grow) * k, py(cusp.y));
-        ctx.arc(px(cusp.x), py(cusp.y), (GOLDEN_MOLAR.lobeRadius + grow) * k, 0, Math.PI * 2);
+      for (const cusp of PRIZE_MOLAR.cusps) {
+        ctx.moveTo(px(cusp.x) + (PRIZE_MOLAR.lobeRadius + grow) * k, py(cusp.y));
+        ctx.arc(px(cusp.x), py(cusp.y), (PRIZE_MOLAR.lobeRadius + grow) * k, 0, Math.PI * 2);
       }
     };
     crownPath(0.05);
-    ctx.fillStyle = '#fbbf24';
+    ctx.fillStyle = hexCss(PRIZE_LOOK.crownEdge);
     ctx.fill();
     crownPath(0);
-    const bx = px(GOLDEN_MOLAR.bodyCenter.x);
-    const by = py(GOLDEN_MOLAR.bodyCenter.y);
+    const bx = px(PRIZE_MOLAR.bodyCenter.x);
+    const by = py(PRIZE_MOLAR.bodyCenter.y);
     if (bodyFinish === 'empty') {
-      ctx.fillStyle = '#0f172a';
+      ctx.fillStyle = hexCss(PRIZE_LOOK.recess);
     } else {
       const [light, dark] = MOLAR_FINISH_COLORS[bodyFinish];
       const g = ctx.createRadialGradient(bx - k * 0.35, by - k * 0.35, k * 0.1, bx, by, k * 1.2);
@@ -832,13 +977,13 @@ export class CityFinaleOverlay implements OverlayView {
     ctx.fill();
     // groove
     ctx.beginPath();
-    GOLDEN_MOLAR.groove.forEach((p, i) => (i === 0 ? ctx.moveTo(px(p.x), py(p.y)) : ctx.lineTo(px(p.x), py(p.y))));
+    PRIZE_MOLAR.groove.forEach((p, i) => (i === 0 ? ctx.moveTo(px(p.x), py(p.y)) : ctx.lineTo(px(p.x), py(p.y))));
     ctx.lineWidth = Math.max(1, u * scale * 0.025);
     ctx.strokeStyle = 'rgba(148,163,184,0.55)';
     ctx.stroke();
     // cusps
-    const r = GOLDEN_MOLAR.cuspRadius * scale * u;
-    GOLDEN_MOLAR.cusps.forEach((c, i) => {
+    const r = PRIZE_MOLAR.cuspRadius * scale * u;
+    PRIZE_MOLAR.cusps.forEach((c, i) => {
       const finish = placed(i);
       const sx = px(c.x);
       const sy = py(c.y);
@@ -855,6 +1000,10 @@ export class CityFinaleOverlay implements OverlayView {
         ctx.globalAlpha = alpha;
       } else {
         this.paintPiece(ctx, this.cities[i], finish, sx, sy, r, 0, alpha, i === shineIndex ? shine : 0);
+        // its school of stardust, puffing out as the piece seats
+        const seat = seats[i] ?? null;
+        const puff = seat === null ? null : stardustPuff(t - seat, this.opts.reducedMotion, this.puffNow);
+        this.paintSchool(ctx, finish, sx, sy, scale * u, t, (puff ? puff.spread : 1) * scatter, alpha * schools * (puff ? puff.alpha : 1));
       }
     });
     ctx.globalAlpha = 1;
@@ -1106,18 +1255,21 @@ export class CityFinaleOverlay implements OverlayView {
 
     // the molar
     const molar = finaleMolar(t, rm);
-    const finish = this.opts.finishes[this.opts.worldIndex] ?? 'pearl';
+    const finish = this.opts.finishes[this.opts.worldIndex] ?? 'clean';
     if (molar.alpha > 0) {
-      this.paintGlow(ctx, this.stageX(molar.x), this.stageY(molar.y), 1.1 * molar.scale * this.unit, 'rgba(253,230,138,0.22)', molar.alpha);
+      this.paintGlow(ctx, this.stageX(molar.x), this.stageY(molar.y), 1.1 * molar.scale * this.unit, hexCss(PRIZE_LOOK.rim, 0.22), molar.alpha);
       this.paintMolar(
         ctx,
         molar.x,
         molar.y,
-        GOLDEN_MOLAR.scale * molar.scale,
+        PRIZE_MOLAR.scale * molar.scale,
         molar.alpha,
         (i) => (i === this.opts.worldIndex ? (t >= T.slot ? finish : 'empty') : this.opts.finishes[i] ?? 'empty'),
         this.opts.worldIndex,
-        finaleSlotShine(t)
+        finaleSlotShine(t),
+        'empty',
+        t,
+        this.citySeats
       );
     }
 
@@ -1129,8 +1281,11 @@ export class CityFinaleOverlay implements OverlayView {
       const r = PIECE_RADIUS * piece.scale * this.unit;
       const held = t >= T.meet && t < T.prizeEnd;
       if (held && !rm) this.paintRays(ctx, sx, sy, r * 3.2, t);
-      this.paintGlow(ctx, sx, sy, r * 2.6 * piece.glow, finish === 'gold' ? 'rgba(253,224,71,0.7)' : 'rgba(226,232,240,0.6)', piece.alpha);
+      this.paintFinishGlow(ctx, finish, sx, sy, r * 2.6 * piece.glow, piece.alpha);
       this.paintPiece(ctx, city, finish, sx, sy, r, piece.spin, piece.alpha);
+      // its school puffs out as the probe takes it, in the piece's own units
+      const puff = stardustPuff(t - T.meet, rm, this.puffNow);
+      this.paintSchool(ctx, finish, sx, sy, r / (PRIZE_MOLAR.cuspRadius * 0.88), t, puff.spread, puff.alpha * piece.alpha);
     }
 
     if (t >= T.climbEnd) drawProbe();
@@ -1181,7 +1336,7 @@ export class CityFinaleOverlay implements OverlayView {
   }
 
   /**
-   * A round window onto city `cityIndex` (-1: the way to the Golden Molar), lit up under its own
+   * A round window onto city `cityIndex` (-1: the way to the Starlight Sparkle), lit up under its own
    * sky. In that sky floats a little ring of teeth holding the city after it, which holds the next,
    * `depth` rings down: the wormhole goes on and on.
    */
@@ -1208,7 +1363,7 @@ export class CityFinaleOverlay implements OverlayView {
     ctx.clip();
     // once the window is bigger than the screen the picture inside stops growing: we have arrived
     const rc = Math.min(r, Math.max(this.w, this.h) * 0.6);
-    const glow = city ? city.accent : { r: 0.99, g: 0.88, b: 0.28 };
+    const glow = city ? city.accent : rgb(PRIZE_LOOK.starlight);
     const sky = ctx.createLinearGradient(0, cy - rc, 0, cy + rc);
     sky.addColorStop(0, '#020617');
     sky.addColorStop(0.5, '#0b1a3a');
@@ -1232,10 +1387,10 @@ export class CityFinaleOverlay implements OverlayView {
         this.paintCity(ctx, city, view, () => ({ level: 1, flash: 0 }), () => (this.opts.reducedMotion ? null : t));
       }
     } else {
-      // the last city leads to the Golden Molar: a warm golden light at the end
+      // the last city leads to the Starlight Sparkle: a cool starlight glow, white at its heart
       ctx.setTransform(d, 0, 0, d, 0, 0);
-      this.paintGlow(ctx, cx, cy, rc * 0.9, 'rgba(253,224,71,0.85)', alpha);
-      this.paintGlow(ctx, cx, cy, rc * 0.35, 'rgba(255,251,235,0.95)', alpha);
+      this.paintGlow(ctx, cx, cy, rc * 0.9, hexCss(PRIZE_LOOK.starlight, 0.85), alpha);
+      this.paintGlow(ctx, cx, cy, rc * 0.35, 'rgba(255,255,255,0.95)', alpha);
     }
     if (depth > 0 && city) {
       // little wormholes in this city's sky: to the next city, and (at the top) the ones after it
@@ -1262,7 +1417,7 @@ export class CityFinaleOverlay implements OverlayView {
     ctx.restore();
   }
 
-  /** The glassy edge of a city bubble: a gold-and-pearl rim and a little shine at the top left. */
+  /** The glassy edge of a city bubble: a white-to-ice rim and a little shine at the top left. */
   private paintBubbleRim(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, alpha: number): void {
     if (r < 2 || alpha <= 0.01) return;
     const d = this.dpr;
@@ -1270,9 +1425,9 @@ export class CityFinaleOverlay implements OverlayView {
     ctx.globalAlpha = alpha;
     ctx.lineWidth = Math.max(1, r * 0.09);
     const rim = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
-    rim.addColorStop(0, '#fff7d6');
-    rim.addColorStop(0.5, '#f3c04f');
-    rim.addColorStop(1, '#fde68a');
+    rim.addColorStop(0, '#ffffff');
+    rim.addColorStop(0.5, hexCss(PRIZE_LOOK.link));
+    rim.addColorStop(1, hexCss(PRIZE_LOOK.rain));
     ctx.strokeStyle = rim;
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -1287,7 +1442,7 @@ export class CityFinaleOverlay implements OverlayView {
     ctx.globalAlpha = 1;
   }
 
-  /** A ring of little teeth, crowns pointing in, every third one gold. */
+  /** A ring of little teeth, crowns pointing in: Clean, every third one Polished. */
   private paintToothRing(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, spin: number, alpha: number): void {
     if (r < 2 || alpha <= 0.01) return;
     const d = this.dpr;
@@ -1311,14 +1466,14 @@ export class CityFinaleOverlay implements OverlayView {
       ctx.quadraticCurveTo(-0.12, 0.36, -0.26, 0.68);
       ctx.quadraticCurveTo(-0.46, 0.55, -0.5, 0.05);
       ctx.closePath();
-      const gold = j % 3 === 0;
+      const [light, dark] = MOLAR_FINISH_COLORS[j % 3 === 0 ? 'polished' : 'clean'];
       const g = ctx.createLinearGradient(0, -0.6, 0, 0.7);
-      g.addColorStop(0, gold ? '#fde68a' : '#ffffff');
-      g.addColorStop(1, gold ? '#b7791f' : '#cbd5e1');
+      g.addColorStop(0, hexCss(light));
+      g.addColorStop(1, hexCss(dark));
       ctx.fillStyle = g;
       ctx.fill();
       ctx.lineWidth = 0.06;
-      ctx.strokeStyle = gold ? 'rgba(120,80,10,0.7)' : 'rgba(100,116,139,0.6)';
+      ctx.strokeStyle = 'rgba(100,116,139,0.6)';
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
@@ -1345,7 +1500,7 @@ export class CityFinaleOverlay implements OverlayView {
     ctx.setTransform(d, 0, 0, d, 0, 0);
     if (flash > 0.01) {
       ctx.globalAlpha = flash;
-      ctx.fillStyle = '#fffbeb';
+      ctx.fillStyle = hexCss(PRIZE_LOOK.flash);
       ctx.fillRect(0, 0, this.w, this.h);
     }
     if (toLight > 0.01) {
@@ -1363,7 +1518,7 @@ export class CityFinaleOverlay implements OverlayView {
 
   /**
    * The mountain the campaign climbs: a ledge per city with its coin once cleaned, a path that
-   * turns gold as far as the player has climbed, and the Golden Molar waiting on the peak.
+   * lights up as far as the player has climbed, and the Starlight Sparkle waiting on the peak.
    */
   private paintMountain(ctx: CanvasRenderingContext2D, t: number): void {
     const rm = this.opts.reducedMotion;
@@ -1377,7 +1532,21 @@ export class CityFinaleOverlay implements OverlayView {
     ctx.globalAlpha = m.alpha;
     // the goal glows on the peak; at the top it blazes
     const blaze = this.atTop && t >= T.summitHop ? Math.min(1, 0.6 + Math.exp(-(t - T.summitHop) / 0.5)) : 0.35 + (rm ? 0 : 0.1 * Math.sin(t * 3));
-    this.paintGlow(ctx, X(MOUNTAIN.summit.x), Y(MOUNTAIN.summit.y), (this.atTop && t >= T.summitHop ? 0.9 : 0.5) * this.unit, 'rgba(253,230,138,0.55)', m.alpha * blaze);
+    this.paintGlow(ctx, X(MOUNTAIN.summit.x), Y(MOUNTAIN.summit.y), (this.atTop && t >= T.summitHop ? 0.9 : 0.5) * this.unit, hexCss(PRIZE_LOOK.starlight, 0.55), m.alpha * blaze);
+    // the climb ends at the stars: a few twinkling round the summit (still under Reduce Motion)
+    SUMMIT_STARS.forEach((star, k) => {
+      const tw = summitStarTwinkle(k, t, rm);
+      this.paintGlow(ctx, X(star.x), Y(star.y), 0.045 * star.size * this.unit, hexCss(k % 2 === 0 ? PRIZE_LOOK.starlight : 0xffffff, 0.95), m.alpha * tw);
+    });
+    // and specks of stardust drift down from the stars beside the tooth (held still under Reduce Motion)
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+    ctx.globalCompositeOperation = 'lighter';
+    for (let j = 0; j < SUMMIT_MOTES; j++) {
+      const mote = summitMote(j, t, rm, this.summitNow);
+      this.paintMote(ctx, X(mote.x), Y(mote.y), 0.012 * mote.size * this.unit, j % 2 === 0 ? 1 : 0, m.alpha * mote.alpha);
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
     ctx.setTransform(d, 0, 0, d, 0, 0);
     ctx.globalAlpha = m.alpha;
     ctx.beginPath();
@@ -1398,7 +1567,7 @@ export class CityFinaleOverlay implements OverlayView {
     ctx.fillStyle = '#e2e8f0';
     ctx.fill();
 
-    // the path: gold as far as the player has climbed
+    // the path: lit as far as the player has climbed
     const here = this.opts.worldIndex;
     const earned = (i: number): boolean =>
       i === here ? t >= T.climbHop : (this.opts.finishes[i] ?? 'empty') !== 'empty';
@@ -1408,7 +1577,7 @@ export class CityFinaleOverlay implements OverlayView {
       const done = k < CAMPAIGN_PIECES ? earned(k) : this.atTop && t >= T.summitHop;
       ctx.setLineDash(done ? [] : [Math.max(2, this.unit * 0.012), Math.max(3, this.unit * 0.02)]);
       ctx.lineWidth = Math.max(2, this.unit * (done ? 0.014 : 0.009));
-      ctx.strokeStyle = done ? '#fbbf24' : 'rgba(226,232,240,0.45)';
+      ctx.strokeStyle = done ? hexCss(PRIZE_LOOK.link) : 'rgba(226,232,240,0.45)';
       ctx.beginPath();
       ctx.moveTo(X(stops[k].x), Y(stops[k].y));
       ctx.lineTo(X(stops[k + 1].x), Y(stops[k + 1].y));
@@ -1421,7 +1590,7 @@ export class CityFinaleOverlay implements OverlayView {
     MOUNTAIN.ledges.forEach((p, i) => {
       ctx.setTransform(d, 0, 0, d, 0, 0);
       ctx.globalAlpha = m.alpha;
-      ctx.fillStyle = earned(i) ? '#fde68a' : '#475569';
+      ctx.fillStyle = earned(i) ? hexCss(PRIZE_LOOK.ledge) : '#475569';
       ctx.beginPath();
       ctx.ellipse(X(p.x), Y(p.y) + this.unit * 0.075, this.unit * 0.1, this.unit * 0.025, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -1430,7 +1599,7 @@ export class CityFinaleOverlay implements OverlayView {
       const cy = Y(p.y + 0.02);
       if (earned(i)) {
         const pop = i === here ? (rm ? 1 : backOutPop((t - T.climbHop) / 0.35)) : 1;
-        this.paintPiece(ctx, this.cities[i], this.opts.finishes[i] ?? 'pearl', cx, cy, coinR * pop, 0, m.alpha);
+        this.paintPiece(ctx, this.cities[i], this.opts.finishes[i] ?? 'clean', cx, cy, coinR * pop, 0, m.alpha);
       } else {
         ctx.setLineDash([Math.max(2, coinR * 0.25), Math.max(2, coinR * 0.2)]);
         ctx.lineWidth = Math.max(1, coinR * 0.12);
@@ -1532,8 +1701,8 @@ export class CityFinaleOverlay implements OverlayView {
     ctx.save();
     ctx.translate(sx, sy);
     ctx.rotate(t * 0.6);
-    ctx.globalAlpha = 0.28;
-    ctx.fillStyle = '#fde68a';
+    ctx.globalAlpha = Math.min(0.28, PRIZE_LOOK.raysPeak);
+    ctx.fillStyle = hexCss(PRIZE_LOOK.rays);
     for (let k = 0; k < 12; k++) {
       ctx.rotate((Math.PI * 2) / 12);
       ctx.beginPath();
@@ -1570,28 +1739,57 @@ export class CityFinaleOverlay implements OverlayView {
 
     const place = endingMolarPlace(t, rm);
     const snapped = t >= E.snap;
-    const bodyFinish: MolarFinish = snapped ? (this.allGold ? 'gold' : 'pearl') : 'empty';
+    const bodyFinish: MolarFinish = snapped ? (this.allGold ? 'pristine' : 'clean') : 'empty';
+    // the stardust: each school puffs out as its piece clicks in; once the tooth snaps together they
+    // join into one swarm round the whole tooth (a tap scatters it for a moment)
+    const join = stardustJoin(t, rm, this.joinNow);
+    const scatter = stardustScatter(t - this.scatterAt, rm);
+    const swarmX = this.stageX(place.x + PRIZE_MOLAR.bodyCenter.x * place.scale);
+    const swarmY = this.stageY(place.y + PRIZE_MOLAR.bodyCenter.y * place.scale);
+    const swarmPx = this.unit * place.scale;
+    const swarmAlpha = this.toothMotes.length ? join.tooth * place.alpha : 0;
+    this.paintToothSwarm(ctx, swarmX, swarmY, swarmPx, t, join.spread * scatter, swarmAlpha, false);
     if (place.alpha > 0) {
-      this.paintGlow(ctx, this.stageX(place.x), this.stageY(place.y), place.scale * 2.2 * this.unit, 'rgba(253,230,138,0.25)', place.alpha * (snapped ? 1 : 0.5));
+      // the whole tooth's glow: starlight blue once all Pristine, else Clean's light
+      const bodyGlow = bodyFinish === 'pristine' ? hexCss(PRIZE_LOOK.starlight, 0.25) : hexCss(MOLAR_FINISH_GLOW.clean.color, MOLAR_FINISH_GLOW.clean.peak);
+      this.paintGlow(ctx, this.stageX(place.x), this.stageY(place.y), place.scale * 2.2 * this.unit, bodyGlow, place.alpha * (snapped ? 1 : 0.5));
       this.paintMolar(
         ctx,
         place.x,
         place.y,
         place.scale,
         place.alpha,
-        (i) => (endingPiece(i, t, rm).arrived ? this.opts.finishes[i] ?? 'pearl' : 'empty'),
+        (i) => (endingPiece(i, t, rm).arrived ? this.opts.finishes[i] ?? 'clean' : 'empty'),
         -1,
         0,
-        bodyFinish
+        bodyFinish,
+        t,
+        this.endingSeats,
+        this.toothMotes.length ? join.cusps : 1,
+        scatter
       );
+    }
+    this.paintToothSwarm(ctx, swarmX, swarmY, swarmPx, t, join.spread * scatter, swarmAlpha, true);
+    // every few seconds a ribbon of motes spirals up toward the stars and fades back into space
+    if (swarmAlpha > 0.01) {
+      const o = this.moteAt;
+      ctx.setTransform(d, 0, 0, d, 0, 0);
+      ctx.globalCompositeOperation = 'lighter';
+      for (let j = 0; j < STARDUST.ribbon.count; j++) {
+        const a = stardustRibbon(j, t, rm, o);
+        if (a > 0.004) this.paintMote(ctx, swarmX + o[0] * swarmPx, swarmY - o[1] * swarmPx, STARDUST.moteSize * 1.1 * swarmPx, j % 2 === 0 ? 1 : 0, a * swarmAlpha);
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
     }
     // pieces in flight
     for (let i = 0; i < CAMPAIGN_PIECES; i++) {
       const p = endingPiece(i, t, rm);
       if (p.arrived || p.alpha <= 0) continue;
-      const r = GOLDEN_MOLAR.cuspRadius * place.scale * p.scale * this.unit;
-      this.paintGlow(ctx, this.stageX(p.x), this.stageY(p.y), r * 2.4, 'rgba(253,230,138,0.6)', p.alpha);
-      this.paintPiece(ctx, this.cities[i], this.opts.finishes[i] ?? 'pearl', this.stageX(p.x), this.stageY(p.y), r, p.spin, p.alpha);
+      const r = PRIZE_MOLAR.cuspRadius * place.scale * p.scale * this.unit;
+      const f = this.opts.finishes[i] ?? 'clean';
+      this.paintFinishGlow(ctx, f, this.stageX(p.x), this.stageY(p.y), r * 2.4, p.alpha);
+      this.paintPiece(ctx, this.cities[i], f, this.stageX(p.x), this.stageY(p.y), r, p.spin, p.alpha);
     }
 
     // the last scene: signs circling, fireworks, and the surprise
@@ -1615,14 +1813,14 @@ export class CityFinaleOverlay implements OverlayView {
         const o = endingEmblemOrbit(i, t, rm);
         const city = this.cities[i];
         if (!city || o.alpha <= 0) continue;
-        this.paintGlow(ctx, this.stageX(o.x), this.stageY(o.y), 0.2 * this.unit, 'rgba(253,230,138,0.45)', o.alpha);
+        this.paintGlow(ctx, this.stageX(o.x), this.stageY(o.y), 0.2 * this.unit, hexCss(PRIZE_LOOK.starlight, 0.45), o.alpha);
         this.paintEmblem(ctx, city, this.stageX(o.x), this.stageY(o.y), 0.11 * this.unit, 1, o.alpha);
       }
       // the happy tooth: its face (for everyone who finishes; the wink only for all gold), then "a hug for you"
       const face = endingFace(t, this.allGold);
       if (face.alpha > 0) {
-        const fx = this.stageX(place.x + GOLDEN_MOLAR.bodyCenter.x * place.scale);
-        const fy = this.stageY(place.y + GOLDEN_MOLAR.bodyCenter.y * place.scale);
+        const fx = this.stageX(place.x + PRIZE_MOLAR.bodyCenter.x * place.scale);
+        const fy = this.stageY(place.y + PRIZE_MOLAR.bodyCenter.y * place.scale);
         const fu = this.unit * place.scale;
         const hug = endingHug(t, rm);
         this.paintFaceAt(ctx, fx, fy, fu, face.alpha, face.wink, hug.happyEyes);
@@ -1632,11 +1830,11 @@ export class CityFinaleOverlay implements OverlayView {
       if (this.allGold) {
         if (!rm) {
           ctx.setTransform(d, 0, 0, d, 0, 0);
-          for (const drop of endingGoldRain(t, this.w / 2 / this.unit)) {
+          endingSparkleRain(t, this.w / 2 / this.unit).forEach((drop, k) => {
             ctx.globalAlpha = drop.alpha;
-            ctx.fillStyle = '#fde047';
+            ctx.fillStyle = hexCss(k % 6 === 0 ? PRIZE_LOOK.starlight : PRIZE_LOOK.rain);
             ctx.fillRect(this.stageX(drop.x), this.stageY(drop.y), 3, 3);
-          }
+          });
           ctx.globalAlpha = 1;
         }
       }
@@ -1691,7 +1889,7 @@ export class CityFinaleOverlay implements OverlayView {
     ctx.setTransform(d, 0, 0, d, 0, 0);
     if (snapFlash > 0.01) {
       ctx.globalAlpha = snapFlash;
-      ctx.fillStyle = '#fffbeb';
+      ctx.fillStyle = hexCss(PRIZE_LOOK.flash);
       ctx.fillRect(0, 0, this.w, this.h);
     }
     if (fadeOut > 0.01) {
@@ -1705,7 +1903,7 @@ export class CityFinaleOverlay implements OverlayView {
 
   /** The molar's face round screen point (x, y); `u` is one molar unit in CSS pixels. */
   /**
-   * The Golden Molar's arms for "a hug for you": from its sides they open wide toward the child,
+   * The Starlight Sparkle's arms for "a hug for you": from its sides they open wide toward the child,
    * then fold round its middle, little peach mittens landing just below its cheeks, and squeeze.
    * `u` is the face's size, so the arms grow with the tooth.
    */
@@ -1736,9 +1934,11 @@ export class CityFinaleOverlay implements OverlayView {
       ctx.setTransform(d, 0, 0, d, 0, 0);
       ctx.globalAlpha = a;
       ctx.lineCap = 'round';
+      // shaded like the body: Pristine once every piece is, Clean otherwise
+      const [light, dark] = MOLAR_FINISH_COLORS[this.allGold ? 'pristine' : 'clean'];
       const arm = ctx.createLinearGradient(sx, sy, hx, hy);
-      arm.addColorStop(0, this.allGold ? '#c99a2e' : '#cfc6b4');
-      arm.addColorStop(1, this.allGold ? '#f3c04f' : '#ede6d6');
+      arm.addColorStop(0, hexCss(dark));
+      arm.addColorStop(1, hexCss(light));
       ctx.strokeStyle = arm;
       ctx.lineWidth = u * (0.2 + 0.02 * hug.squeeze);
       ctx.beginPath();
@@ -1765,7 +1965,7 @@ export class CityFinaleOverlay implements OverlayView {
     if (amount <= 0.01 || u < 4) return;
     const d = this.dpr;
     const rm = this.opts.reducedMotion;
-    const colors = ['#fb7185', '#f472b6', '#fde047', '#fda4af'];
+    const colors = ['#fb7185', '#f472b6', hexCss(PRIZE_LOOK.starlight), '#fda4af'];
     for (let k = 0; k < ENDING_HEARTS; k++) {
       const heart = endingHeart(k, t, rm);
       if (heart.fade <= 0.01) continue;
@@ -1866,8 +2066,8 @@ export class CityFinaleOverlay implements OverlayView {
         creditEl.querySelector('.finale-credit-name')!.textContent = city.hostName;
         creditEl.querySelector('.finale-credit-role')!.textContent = city.hostRole;
       }
-      // just under the small molar at the top (on a tall phone that is lower than 30% down)
-      creditEl.style.top = `${Math.max(this.h * 0.3, this.stageY(0.44) + 8)}px`;
+      // just under the molar and its swarm (on a tall phone that is lower than 30% down)
+      creditEl.style.top = `${Math.max(this.h * 0.3, this.stageY(ENDING_CREDIT_TOP) + 8)}px`;
     }
     show('thanks', e >= E.finaleStart + 0.8 && e < E.end - 0.5);
     show('perfect', this.allGold && e >= E.face + 0.3 && e < E.end - 0.5);
@@ -1922,31 +2122,50 @@ export function holdModalFocus(dialog: HTMLElement, trigger: HTMLElement | null)
   };
 }
 
-/** The small Golden Molar on the main menu, as inline SVG: each cusp in its finish. */
-export function goldenMolarIconSvg(finishes: readonly MolarFinish[], size = 22): string {
+/** Where the menu icon's sparkle stars sit (SVG units in its 28 x 24 box: x, y, radius), clear of the crown. */
+export const PRIZE_ICON_SPARKLES: readonly (readonly [number, number, number])[] = [
+  [25.4, 3.2, 2.2],
+  [2.4, 3.6, 1.6],
+  [26.2, 20.6, 1.5],
+  [2.0, 20.4, 1.8],
+];
+
+/**
+ * The small Starlight Sparkle on the main menu, as inline SVG: a navy well with a cool grey crown
+ * edge, each earned cusp a solid fill in its finish. With any Pristine piece, tiny still sparkle
+ * stars sit round the crown (three; four once every piece is Pristine), edged in the keyline so they
+ * hold on a light surface too.
+ */
+export function prizeMolarIconSvg(finishes: readonly MolarFinish[], size = 22): string {
   const s = 10; // molar units → SVG units
   const cx = 13.4;
   const cy = 12;
   const color = (hex: number): string => `#${hex.toString(16).padStart(6, '0')}`;
-  const cusps = GOLDEN_MOLAR.cusps
+  const cusps = PRIZE_MOLAR.cusps
     .map((c, i) => {
       const f = finishes[i] ?? 'empty';
       const x = (cx + c.x * s).toFixed(2);
       const y = (cy - c.y * s).toFixed(2);
-      const r = (GOLDEN_MOLAR.cuspRadius * s).toFixed(2);
-      return f === 'empty'
-        ? `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="rgba(226,232,240,0.55)" stroke-width="0.9" stroke-dasharray="1.6 1.2"/>`
-        : `<circle cx="${x}" cy="${y}" r="${r}" fill="${color(MOLAR_FINISH_COLORS[f][0])}" stroke="${color(MOLAR_FINISH_COLORS[f][1])}" stroke-width="0.9"/>`;
+      const r = (PRIZE_MOLAR.cuspRadius * s).toFixed(2);
+      if (f === 'empty') return `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="rgba(226,232,240,0.55)" stroke-width="0.9" stroke-dasharray="1.6 1.2"/>`;
+      return `<circle cx="${x}" cy="${y}" r="${r}" fill="${color(MOLAR_FINISH_COLORS[f][0])}" stroke="${color(MOLAR_FINISH_COLORS[f][1])}" stroke-width="0.9"/>`;
     })
     .join('');
-  const core = GOLDEN_MOLAR.core;
+  const pristine = PRIZE_MOLAR.cusps.filter((_, i) => finishes[i] === 'pristine').length;
+  const stars = pristine === 0 ? 0 : pristine === PRIZE_MOLAR.cusps.length ? 4 : 3;
+  const sparkle = (x: number, y: number, r: number): string =>
+    `<path d="M${x} ${y - r}Q${x} ${y} ${x + r} ${y}Q${x} ${y} ${x} ${y + r}Q${x} ${y} ${x - r} ${y}Q${x} ${y} ${x} ${y - r}Z" fill="#ffffff" stroke="${color(PRIZE_LOOK.keyline)}" stroke-width="0.35" stroke-linejoin="round"/>`;
+  const sparkles = PRIZE_ICON_SPARKLES.slice(0, stars)
+    .map(([x, y, r]) => sparkle(x, y, r))
+    .join('');
+  const core = PRIZE_MOLAR.core;
   const crown = (grow: number, fill: string): string =>
     `<rect x="${(cx + (core.x - grow) * s).toFixed(2)}" y="${(cy - (core.y + core.h + grow) * s).toFixed(2)}" width="${((core.w + grow * 2) * s).toFixed(2)}" height="${((core.h + grow * 2) * s).toFixed(2)}" rx="${((core.r + grow) * s).toFixed(2)}" fill="${fill}"/>` +
-    GOLDEN_MOLAR.cusps
-      .map((c) => `<circle cx="${(cx + c.x * s).toFixed(2)}" cy="${(cy - c.y * s).toFixed(2)}" r="${((GOLDEN_MOLAR.lobeRadius + grow) * s).toFixed(2)}" fill="${fill}"/>`)
+    PRIZE_MOLAR.cusps
+      .map((c) => `<circle cx="${(cx + c.x * s).toFixed(2)}" cy="${(cy - c.y * s).toFixed(2)}" r="${((PRIZE_MOLAR.lobeRadius + grow) * s).toFixed(2)}" fill="${fill}"/>`)
       .join('');
   return `<svg class="molar-ico" viewBox="0 0 28 24" width="${Math.round((size * 28) / 24)}" height="${size}" aria-hidden="true" focusable="false">
-    ${crown(0.09, '#fbbf24')}${crown(0, '#0f172a')}
-    ${cusps}
+    ${crown(0.09, color(PRIZE_LOOK.crownEdge))}${crown(0, color(PRIZE_LOOK.recess))}
+    ${cusps}${sparkles}
   </svg>`;
 }

@@ -97,7 +97,7 @@ the watch and the web edition are unchanged.
   - Second page: the readouts and Menu, the tapped crown's card, the journey so far (the five
     cities with their check and grade, their number, or a lock; a tap picks one), How to Play and
     the deck. In Tabletop the deck page scrolls and leaves the journey out.
-- **Finales: one big screen.** A city's finale and the ending (the Golden Molar and the credits) play
+- **Finales: one big screen.** A city's finale and the ending (the Starlight Sparkle and the credits) play
   across both pages, the owner's call: the split is off while they run, and the pages come back
   after them.
 - **Also:** the left/right labels of the compass and the rinse level are pinned left-to-right, and
@@ -180,7 +180,7 @@ other device nothing changes. Release 1 is items 1-4; the rest follow.
    and Dive buttons each on their own side of the fold, in the lower thumb corners; the shield bars
    and city row split the same way. Then check, and fix only what crosses the fold: the Prologue card
    (`CosmicIntroView`), the How to Play card (`TutorialView`), the stage pause card, the score
-   (`MissionReportView`), the city finale (`CityFinaleView`: keep the Golden Molar and credits off
+   (`MissionReportView`), the city finale (`CityFinaleView`: keep the Starlight Sparkle and credits off
    the crease) and the sheets with their nested pages (grown-up gate, privacy policy).
 5. **Stage on the inner screen (P1; the first prototype if the owner picks the two-screen idea).**
    `ArcadeHudView.swift`: the top bar's groups split at the fold (house and pause on one side, timer

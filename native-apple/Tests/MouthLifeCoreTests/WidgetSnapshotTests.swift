@@ -167,7 +167,7 @@ final class WidgetSnapshotTests: XCTestCase {
         // a short brush moves "Last brush" but not the face
         let short = WidgetSnapshot(days: [:], language: "en", lastBrushAt: at(17, 42), lastFullBrushAt: lastNight)
         XCTAssertEqual(short.toothMood(at: at(18), calendar: calendar), .meh)
-        // a first brush after noon (a late morning): smiling until the evening time, never gold
+        // a first brush after noon (a late morning): smiling until the evening time, never happy
         // while the bedtime brush is still to come
         XCTAssertEqual(mood(last: at(12, 5), now: at(12, 30), full: 1), .smiling)
         XCTAssertEqual(mood(last: at(12, 5), now: at(19), full: 1), .smiling)
@@ -182,8 +182,8 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(restored.toothMood(at: at(6, day: 19), calendar: calendar), .neutral)
     }
 
-    /// The tooth is never gold while a brush is due, so its sparkles and the toothbrush never meet.
-    func testTheGoldToothAndADueBrushNeverMeet() {
+    /// The tooth is never happy while a brush is due, so its sparkles and the toothbrush never meet.
+    func testTheHappyToothAndADueBrushNeverMeet() {
         var c = calendar
         c.locale = Locale(identifier: "en_US")
         let start = c.date(from: DateComponents(year: 2026, month: 11, day: 19, hour: 0))!

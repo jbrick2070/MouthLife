@@ -182,7 +182,7 @@ function bootstrapMouthLife(): void {
   // A Reduce Motion change (the system setting or the in-app switch) reaches a finale already playing.
   bus.on('motion:changed', ({ reduced }) => finaleOverlay?.setReducedMotion(reduced));
 
-  /** Each campaign city's piece of the Golden Molar, from the save. */
+  /** Each campaign city's piece of the Starlight Sparkle, from the save. */
   function molarFinishes(): MolarFinish[] {
     const worlds = saveSys.getSave().worlds;
     return CAMPAIGN_WORLD_IDS.map((id) => molarFinishForGrade(worlds[id]?.bestGrade, Boolean(worlds[id]?.completed)));
@@ -822,7 +822,7 @@ function bootstrapMouthLife(): void {
       activeCosmicIntro = intro;
       activeOverlay = intro;
     } else if (next === 'HUB') {
-      // a finished Golden Molar can be replayed from here: have the ending's recording on the way
+      // a finished Starlight Sparkle can be replayed from here: have the ending's recording on the way
       if (molarFinishes().every((f) => f !== 'empty')) sound.preloadFinaleTrack(-1);
       sound.setHubFocus('companion');
       sound.setPulpReadiness(saveSys.getSave().companion.pulpIntegrity);

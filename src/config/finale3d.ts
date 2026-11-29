@@ -1,6 +1,6 @@
 /**
  * The city finale in 3D: where everything stands in the world, how the camera moves, and the
- * shapes that both editions build (the Golden Molar's crown, the mountain), all as pure functions.
+ * shapes that both editions build (the Starlight Sparkle's crown, the mountain), all as pure functions.
  *
  * The show's timing and its 2D layout live in cityFinale.ts and stay the source of truth: this file
  * lifts them into a world with depth. Three layers give the parallax as the camera moves:
@@ -9,7 +9,7 @@
  *   middle the city's skyline as a cut-paper relief, bent gently round the viewer
  *   near   the stage in front of the city, where the coin, the molar and the mountain appear
  *
- * The Golden Molar is a real tooth (a crown with five cusps and two roots) and the mountain a spire
+ * The Starlight Sparkle is a real tooth (a crown with five cusps and two roots) and the mountain a spire
  * of hexagonal crystal columns, like the rods enamel is made of.
  *
  * Fireworks are 3D, and each spark splits once into a smaller burst. Each city's sign blooms into
@@ -24,7 +24,7 @@ import {
   CAMPAIGN_PIECES,
   ENDING_TIMES,
   FINALE_TIMES,
-  GOLDEN_MOLAR,
+  PRIZE_MOLAR,
   MOUNTAIN,
   PORTAL_STAGE,
   finaleHash,
@@ -148,8 +148,8 @@ export interface WormholeTooth {
   tangent: Vec3;
   /** Includes the pop-in (renderers scale the tooth mesh by it; 0 hides the tooth). */
   scale: number;
-  /** Every third tooth is gold, the rest porcelain. */
-  gold: boolean;
+  /** Every third tooth is an accent (Polished enamel), the rest Clean. */
+  accent: boolean;
   /** 0 at the mouth of the tunnel, 1 at its far end: renderers tint toward the next city by it. */
   depth: number;
   /** Which ring: 0 the mouth, then the tunnel's rings, and the last one round the window. */
@@ -198,7 +198,7 @@ export function wormholeTeeth(t: number, reducedMotion: boolean): WormholeTooth[
         inward: [-radial[0], -radial[1], -radial[2]],
         tangent: [-sn * e1[0] + cs * e2[0], -sn * e1[1] + cs * e2[1], -sn * e1[2] + cs * e2[2]],
         scale: W.toothScale * grow * (1 - W.ringShrink * Math.min(k, W.rings)),
-        gold: (j + k) % 3 === 0,
+        accent: (j + k) % 3 === 0,
         depth: Math.min(1, k / Math.max(1, W.rings)),
         ring: k,
       });
@@ -225,12 +225,12 @@ export function wormholeWindow(t: number, reducedMotion: boolean): { center: Vec
 }
 
 /**
- * The tooth the wormhole is built from: the Golden Molar's crown and roots at low detail, centred on
+ * The tooth the wormhole is built from: the Starlight Sparkle's crown and roots at low detail, centred on
  * its middle (molar units, crown toward +z, roots spreading along x).
  */
 export function wormholeToothMesh(): MeshData {
-  const parts = [goldenMolarMesh(24, 6), molarRootMesh(-1, 8, 5), molarRootMesh(1, 8, 5)];
-  const o = GOLDEN_MOLAR.bodyCenter;
+  const parts = [prizeMolarMesh(24, 6), molarRootMesh(-1, 8, 5), molarRootMesh(1, 8, 5)];
+  const o = PRIZE_MOLAR.bodyCenter;
   const mesh: MeshData = { positions: [], normals: [], indices: [] };
   for (const part of parts) {
     const base = mesh.positions.length / 3;
@@ -629,7 +629,7 @@ export function emblemFractal(cityIndex: number, t: number, reducedMotion: boole
   return out;
 }
 
-// ------------------------------------------------------------------ the Golden Molar's crown, as a mesh
+// ------------------------------------------------------------------ the Starlight Sparkle's crown, as a mesh
 
 export interface MeshData {
   positions: number[];
@@ -645,25 +645,25 @@ function smoothMin(a: number, b: number, k: number): number {
 
 /** Signed distance (molar units) to the crown's outline: negative inside. */
 export function molarOutlineDistance(x: number, y: number): number {
-  const c = GOLDEN_MOLAR.core;
+  const c = PRIZE_MOLAR.core;
   const cx = c.x + c.w / 2;
   const cy = c.y + c.h / 2;
   const qx = Math.abs(x - cx) - (c.w / 2 - c.r);
   const qy = Math.abs(y - cy) - (c.h / 2 - c.r);
   let d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - c.r;
-  for (const p of GOLDEN_MOLAR.cusps) d = smoothMin(d, Math.hypot(x - p.x, y - p.y) - GOLDEN_MOLAR.lobeRadius, 0.16);
+  for (const p of PRIZE_MOLAR.cusps) d = smoothMin(d, Math.hypot(x - p.x, y - p.y) - PRIZE_MOLAR.lobeRadius, 0.16);
   return d;
 }
 
 /** The crown's height above its rim at a point inside the outline: five low cusps with grooves between. */
 export function molarHeight(x: number, y: number): number {
   let h = 0;
-  for (const p of GOLDEN_MOLAR.cusps) {
+  for (const p of PRIZE_MOLAR.cusps) {
     const d = Math.hypot(x - p.x, y - p.y) / 0.5;
     if (d < 1) h = Math.max(h, 0.17 * (1 - d * d));
   }
   let groove = Infinity;
-  const g = GOLDEN_MOLAR.groove;
+  const g = PRIZE_MOLAR.groove;
   for (let i = 0; i + 1 < g.length; i++) {
     const ax = g[i].x;
     const ay = g[i].y;
@@ -677,7 +677,7 @@ export function molarHeight(x: number, y: number): number {
 
 /** How far the outline is from the crown's middle in direction `a` (molar units). */
 export function molarOutlineRadius(a: number): number {
-  const o = GOLDEN_MOLAR.bodyCenter;
+  const o = PRIZE_MOLAR.bodyCenter;
   let lo = 0;
   let hi = 2.5;
   for (let k = 0; k < 28; k++) {
@@ -721,13 +721,13 @@ function pushNormals(mesh: MeshData): void {
 }
 
 /**
- * The Golden Molar's crown as a closed mesh in molar units: x, y across the chewing surface (as in
- * GOLDEN_MOLAR), z up out of it. The top follows the cusps and grooves; the sides bulge a little
+ * The Starlight Sparkle's crown as a closed mesh in molar units: x, y across the chewing surface (as in
+ * PRIZE_MOLAR), z up out of it. The top follows the cusps and grooves; the sides bulge a little
  * and narrow toward the root, like a real crown.
  */
-export function goldenMolarMesh(segments = 72, rings = 14): MeshData {
+export function prizeMolarMesh(segments = 72, rings = 14): MeshData {
   const mesh: MeshData = { positions: [], normals: [], indices: [] };
-  const o = GOLDEN_MOLAR.bodyCenter;
+  const o = PRIZE_MOLAR.bodyCenter;
   const radii: number[] = [];
   for (let s = 0; s < segments; s++) radii.push(molarOutlineRadius((Math.PI * 2 * s) / segments));
   // top: one middle vertex, then rings out to the rim
@@ -784,7 +784,7 @@ export function goldenMolarMesh(segments = 72, rings = 14): MeshData {
 
 /**
  * In the grand finale's last scene each city floats in a little bubble over its own piece, so the
- * Golden Molar holds every place the child cleaned. The bubbles fan out from the crown's middle like
+ * Starlight Sparkle holds every place the child cleaned. The bubbles fan out from the crown's middle like
  * a crown of their own: how far out (times the cusp's distance), how high (molar units, up out of
  * the crown) and how big (in cusp radii).
  */
@@ -792,23 +792,23 @@ export const CUSP_BUBBLE = { spread: 1.6, lift: 0.45, radius: 0.62 } as const;
 
 export function cuspBubbleLocal(index: number): Vec3 {
   const top = molarCuspTop(index);
-  const o = GOLDEN_MOLAR.bodyCenter;
+  const o = PRIZE_MOLAR.bodyCenter;
   return [o.x + (top[0] - o.x) * CUSP_BUBBLE.spread, o.y + (top[1] - o.y) * CUSP_BUBBLE.spread, top[2] + CUSP_BUBBLE.lift];
 }
 
 /** Where a cusp's top is on the crown (molar units), for setting a coin into it. */
 export function molarCuspTop(index: number): Vec3 {
-  const p = GOLDEN_MOLAR.cusps[clamp(index, 0, CAMPAIGN_PIECES - 1)];
+  const p = PRIZE_MOLAR.cusps[clamp(index, 0, CAMPAIGN_PIECES - 1)];
   return [p.x, p.y, molarHeight(p.x, p.y)];
 }
 
 /**
  * One of the molar's two roots (side -1 or 1) in molar units: a tube that leaves the underside of
- * the crown, bows outward and tapers to a rounded tip, so the Golden Molar reads as a real tooth.
+ * the crown, bows outward and tapers to a rounded tip, so the Starlight Sparkle reads as a real tooth.
  */
 export function molarRootMesh(side: number, segments = 18, rings = 12): MeshData {
   const mesh: MeshData = { positions: [], normals: [], indices: [] };
-  const o = GOLDEN_MOLAR.bodyCenter;
+  const o = PRIZE_MOLAR.bodyCenter;
   const s = side < 0 ? -1 : 1;
   const p0: Vec3 = [o.x + s * 0.32, o.y, -0.5];
   const p1: Vec3 = [o.x + s * 0.62, o.y, -1.05];
@@ -968,7 +968,7 @@ export function finale3DChecksum(bursts: readonly FinaleBurst[], show: FinaleSho
       sum += cam.pos[0] * 0.1 + cam.pos[1] * 0.2 + cam.pos[2] * 0.03 + cam.target[0] * 0.05 + cam.target[1] * 0.07 + cam.fov * 0.01;
       for (const e of emblemFractal(cityIndex, t, rm)) sum += e.x * 0.01 + e.y * 0.02 + e.z * 0.03 + e.roll * 0.001 + e.scale + e.alpha + e.glint * 0.1;
       for (const w of wormholeTeeth(t, rm)) {
-        sum += w.pos[0] * 0.01 + w.pos[1] * 0.02 + w.pos[2] * 0.03 + w.inward[1] * 0.04 + w.tangent[2] * 0.05 + w.scale + (w.gold ? 0.1 : 0) + w.depth * 0.2;
+        sum += w.pos[0] * 0.01 + w.pos[1] * 0.02 + w.pos[2] * 0.03 + w.inward[1] * 0.04 + w.tangent[2] * 0.05 + w.scale + (w.accent ? 0.1 : 0) + w.depth * 0.2;
       }
       const win = wormholeWindow(t, rm);
       if (win) sum += win.center[0] * 0.1 + win.center[1] * 0.2 + win.center[2] * 0.3 + win.radius + win.alpha + win.fill * 2;
@@ -990,7 +990,7 @@ export function finale3DChecksum(bursts: readonly FinaleBurst[], show: FinaleSho
     const p = skylineWorld(x, 3, 12);
     sum += p[0] + p[1] + p[2];
   }
-  sum += sumMesh(goldenMolarMesh());
+  sum += sumMesh(prizeMolarMesh());
   sum += sumMesh(molarRootMesh(-1)) + sumMesh(molarRootMesh(1)) * 2;
   sum += sumMesh(wormholeToothMesh()) * 3;
   for (const c of mountainColumns()) sum += c.x * 0.01 + c.z * 0.02 + c.top * 0.03 + c.radius + c.height * 0.001;

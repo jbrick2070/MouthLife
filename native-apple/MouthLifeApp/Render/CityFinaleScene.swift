@@ -17,10 +17,11 @@ import AppKit
 //
 // The look: a glowing cut-paper diorama at night. The skyline drawing becomes a relief, each piece
 // cut out and set a little in front of the one behind, bent round the viewer and reflected in dark
-// water; a sky dome with an aurora; in front, a stage where the coin, the Golden Molar (a porcelain
-// tooth with jewel settings) and a spire of hexagonal crystal columns stand as solid shapes. The
-// sparks of the fireworks are drawn over the 3D view by the 2D layer (CityFinaleView), projected
-// through the same camera (FinaleLens), so they glow like the web edition's.
+// water; a sky dome with an aurora; in front, a stage where the piece, the Starlight Sparkle (a white
+// enamel tooth with a socket for each piece, its stardust swimming round it) and a spire of
+// hexagonal crystal columns stand as solid shapes. The sparks of the fireworks are drawn over the 3D
+// view by the 2D layer (CityFinaleView), projected through the same camera (FinaleLens), so they
+// glow like the web edition's.
 
 /// The show's clock and the screen size, shared with SceneKit's render thread.
 final class FinaleSceneClock: @unchecked Sendable {
@@ -28,9 +29,15 @@ final class FinaleSceneClock: @unchecked Sendable {
     private var start = Date()
     private var size = CGSize(width: 16, height: 9)
 
+    /// Ending time of the last tap on the finished tooth (its stardust scatters, then swims back).
+    private var scatter = -Double.infinity
+
     func setStart(_ date: Date) { lock.withLock { start = date } }
     func setSize(_ s: CGSize) { lock.withLock { size = s } }
-    func now() -> (t: Double, size: CGSize) { lock.withLock { (Date().timeIntervalSince(start), size) } }
+    func setScatter(_ at: Double) { lock.withLock { scatter = at } }
+    /// The show's time, the screen size and the last tap's ending time, in one go (the render thread
+    /// takes this lock once a frame).
+    func now() -> (t: Double, size: CGSize, scatter: Double) { lock.withLock { (Date().timeIntervalSince(start), size, scatter) } }
 }
 
 /// The finale camera as a lens: where it is, which way it looks, and how it maps world points to
@@ -168,7 +175,7 @@ enum FinaleLook {
         return (colors, heights)
     }
 
-    /// How far the molar has stood up for the ending's face (0..1), with every piece gold.
+    /// How far the molar has stood up for the ending's face (0..1), with every piece Pristine.
     static func faceTilt(_ t: Double, allGold: Bool) -> Double {
         allGold ? CityFinale.smooth01((t - (CityFinale.Ending.face - 1.4)) / 1.2) : 0
     }
@@ -303,6 +310,122 @@ private func glowImage() -> CGImage? {
     let c = CGPoint(x: size / 2, y: size / 2)
     ctx.drawRadialGradient(gradient, startCenter: c, startRadius: 0, endCenter: c, endRadius: CGFloat(size / 2), options: [])
     return ctx.makeImage()
+}
+
+/// The stardust swarm's geometry (the web's StardustSwarm): one camera-facing quad per mote, each
+/// mote's fixed parameters (`CityFinale.stardustMote`) in its vertices, built once; the geometry
+/// shader modifier swims and faces it. Packing: texcoords 0-6 (r, w), (bob, f), (p1, p2), (p3, p4),
+/// (tiltX, tiltY), (size, 0), (corner x, corner y); colour the tint; every position at the origin.
+/// The per-frame numbers arrive through three morph targets, pure deltas added by an additive
+/// morpher: (0, 0, 1) for the swim's clock (position z), (1, 0, 0) for the spread (x) and
+/// (0, 1, 0) for the brightness (y). A weight is a plain number, exact and unclamped, so a frame
+/// boxes nothing (scn_frame.time is the system uptime as a 32-bit float, too coarse to swim by).
+private func stardustGeometry(_ kind: CityFinale.StardustKind) -> (geometry: SCNGeometry, clock: [SCNGeometry])? {
+    let motes = CityFinale.stardustMotes(kind)
+    guard !motes.isEmpty else { return nil }
+    var col: [Float] = []
+    var tex: [[Float]] = Array(repeating: [], count: 7)
+    var idx: [UInt32] = []
+    let corners: [(Double, Double)] = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+    for (k, m) in motes.enumerated() {
+        let tint = FinaleLook.linear(CityFinale.Stardust.colors[m.tint])
+        for c in corners {
+            let pairs: [(Double, Double)] = [(m.r, m.w), (m.bob, m.f), (m.p1, m.p2), (m.p3, m.p4), (m.tiltX, m.tiltY), (m.size, 0), c]
+            col += [tint.x, tint.y, tint.z, 1]
+            for (ch, pair) in pairs.enumerated() { tex[ch] += [Float(pair.0), Float(pair.1)] }
+        }
+        let b = UInt32(k * 4)
+        idx += [b, b + 1, b + 2, b, b + 2, b + 3]
+    }
+    let n = motes.count * 4
+    func positions(_ v: SIMD3<Float>) -> SCNGeometrySource {
+        let data = (0..<n).flatMap { _ in [v.x, v.y, v.z] }
+        return SCNGeometrySource(
+            data: data.withUnsafeBufferPointer { Data(buffer: $0) }, semantic: .vertex, vectorCount: n,
+            usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4, dataOffset: 0, dataStride: 12
+        )
+    }
+    var sources = [positions(.zero)]
+    sources.append(SCNGeometrySource(
+        data: col.withUnsafeBufferPointer { Data(buffer: $0) }, semantic: .color, vectorCount: n,
+        usesFloatComponents: true, componentsPerVector: 4, bytesPerComponent: 4, dataOffset: 0, dataStride: 16
+    ))
+    for channel in tex {
+        sources.append(SCNGeometrySource(
+            data: channel.withUnsafeBufferPointer { Data(buffer: $0) }, semantic: .texcoord, vectorCount: n,
+            usesFloatComponents: true, componentsPerVector: 2, bytesPerComponent: 4, dataOffset: 0, dataStride: 8
+        ))
+    }
+    let element = SCNGeometryElement(
+        data: idx.withUnsafeBufferPointer { Data(buffer: $0) }, primitiveType: .triangles,
+        primitiveCount: idx.count / 3, bytesPerIndex: 4
+    )
+    let g = SCNGeometry(sources: sources, elements: [element])
+    // the motes swim far from their quads' resting place: keep the whole swarm inside the bounds
+    let reach = Float(kind.rMax * 1.8 * 2.0 + kind.bobMax * 3 + 0.2)
+    g.boundingBox = (min: SCNVector3(-reach, -reach, -reach), max: SCNVector3(reach, reach, reach))
+    let clock = [SIMD3<Float>(0, 0, 1), SIMD3<Float>(1, 0, 0), SIMD3<Float>(0, 1, 0)].map {
+        SCNGeometry(sources: [positions($0)], elements: [element])
+    }
+    return (g, clock)
+}
+
+/// One swarm of stardust in the scene: its node, its material, and its morpher, whose three weights
+/// are the swim's clock, the spread and the brightness (see stardustGeometry): plain numbers set
+/// each frame, nothing boxed.
+private final class StardustSwarm {
+    let node: SCNNode
+    private let material = SCNMaterial()
+    private let morpher = SCNMorpher()
+    private let kindAlpha: Double
+    private let reducedMotion: Bool
+
+    init(kind: CityFinale.StardustKind, axis: Float, reducedMotion: Bool) {
+        kindAlpha = kind.alpha
+        self.reducedMotion = reducedMotion
+        node = SCNNode()
+        material.lightingModel = .constant
+        material.blendMode = .add
+        material.writesToDepthBuffer = false
+        material.readsFromDepthBuffer = true
+        material.isDoubleSided = true
+        material.shaderModifiers = [.geometry: FinaleShaders.stardustGeometry, .fragment: FinaleShaders.stardustFragment]
+        // the swarm's fixed shape, set once: its frame (1: a cusp's school) and its motes' radius
+        material.setValue(NSValue(scnVector4: SCNVector4(axis, Float(CityFinale.Stardust.moteSize), 0, 0)), forKey: "stardustShape")
+        if let built = stardustGeometry(kind) {
+            built.geometry.materials = [material]
+            node.geometry = built.geometry
+            morpher.targets = built.clock
+            morpher.calculationMode = .additive
+            node.morpher = morpher
+        }
+        // Reduce Motion: held still at one moment, set once
+        morpher.setWeight(CGFloat(CityFinale.Stardust.stillTime), forTargetAt: 0)
+        morpher.setWeight(1, forTargetAt: 1)
+        node.renderingOrder = 9
+        node.categoryBitMask = 2
+        node.isHidden = true
+    }
+
+    /// One frame: where the swim is (time), how far out the swarm is (spread) and how bright (0 hides
+    /// it). Additive light ignores a parent's opacity, so the caller includes its fade here.
+    func set(time: Double, spread: Double, opacity: Double) {
+        let a = opacity * kindAlpha
+        node.isHidden = a <= 0.004
+        if node.isHidden { return }
+        if !reducedMotion { morpher.setWeight(CGFloat(time), forTargetAt: 0) }
+        morpher.setWeight(CGFloat(spread), forTargetAt: 1)
+        morpher.setWeight(CGFloat(a), forTargetAt: 2)
+    }
+}
+
+/// A finish's school round its piece: Pristine a full one, Polished a few faint motes, Clean none.
+private func schoolKind(_ finish: MolarFinish) -> CityFinale.StardustKind? {
+    switch finish {
+    case .pristine: return CityFinale.Stardust.pristine
+    case .polished: return CityFinale.Stardust.polished
+    default: return nil
+    }
 }
 
 // MARK: - Shaders
@@ -522,7 +645,8 @@ private enum FinaleShaders {
     _output.color = float4(col, 1.0);
     """
 
-    /// The golden fractal: a Mandelbulb marched inside a sphere, on a plane that faces the camera.
+    /// The fractal backdrop: a Mandelbulb in pale starlight blues and whites (#526C91 → #B5D8E8 →
+    /// #F2FAFF, rays #DCEFFF) marched inside a sphere, on a plane that faces the camera.
     static let bulb = """
     #pragma transparent
     #pragma arguments
@@ -560,7 +684,7 @@ private enum FinaleShaders {
     float3 camPos = scn_frame.inverseViewTransform[3].xyz;
     float3 rd = normalize(worldPos - camPos);
     float3 ro = camPos - center;
-    // tangent-plane coordinates round the fractal sun, for soft golden light rays behind the tooth
+    // tangent-plane coordinates round the fractal sun, for soft light rays behind the tooth
     float3 toCenter = -ro;
     float centerDist = length(toCenter);
     float3 centerDir = toCenter / max(centerDist, 0.001);
@@ -574,7 +698,7 @@ private enum FinaleShaders {
     float rad = length(float2(rx, ry));
     if (rad > 2.35) { discard_fragment(); }
     float ang = atan2(ry, rx);
-    // slow colour breathing across copper-amber, 24k gold and warm champagne light
+    // slow colour breathing across slate blue, pale ice and starlight white
     float breath = 0.5 + 0.5 * sin(spinT * 0.65);
     float breath2 = 0.5 + 0.5 * cos(spinT * 0.42 + 1.1);
     float raysA = pow(max(0.5 + 0.5 * sin(ang * 10.0 + spinT * 0.22), 0.0), 3.0);
@@ -583,7 +707,7 @@ private enum FinaleShaders {
     float beams = (0.55 * raysA + 0.45 * raysB) * (0.65 + 0.35 * raysC);
     float rayReach = smoothstep(0.32, 0.85, rad) * (1.0 - smoothstep(0.95, 2.25, rad));
     float halo = exp(-rad * rad * 1.55) * (1.0 - smoothstep(1.5, 2.25, rad));
-    float3 rayTint = mix(float3(1.0, 0.70, 0.24), float3(1.0, 0.86, 0.48), breath);
+    float3 rayTint = mix(float3(0.863, 0.937, 1.0), float3(0.949, 0.98, 1.0), breath);
     float3 rayCol = rayTint * (halo * 0.30 + beams * rayReach * 0.52);
     float rayAlpha = clamp(halo * 0.34 + beams * rayReach * 0.42, 0.0, 0.75);
     float b = dot(ro, rd);
@@ -627,22 +751,25 @@ private enum FinaleShaders {
             float rim = pow(max(1.0 - max(dot(n, v), 0.0), 0.0), 3.0);
             float spec = pow(max(dot(reflect(-l, n), v), 0.0), 24.0);
             float ao = 1.0 - glow;
-            float3 deepTone = mix(float3(0.56, 0.30, 0.06), float3(0.76, 0.34, 0.14), breath);
-            float3 brightTone = mix(float3(1.0, 0.74, 0.24), float3(1.0, 0.84, 0.42), breath);
-            float3 base = mix(deepTone, brightTone, clamp(trap * 0.85, 0.0, 1.0));
-            float3 rimTint = mix(float3(1.0, 0.86, 0.50), float3(0.92, 0.96, 1.0), breath2 * 0.24);
-            float3 innerWarmth = float3(0.95, 0.56, 0.14) * glow * (0.14 + 0.16 * breath);
-            col = base * (0.32 + 0.68 * diff) * (0.45 + 0.55 * ao) + rimTint * (0.34 * rim + 0.48 * spec) + innerWarmth;
+            float3 deepTone = mix(float3(0.322, 0.424, 0.569), float3(0.37, 0.47, 0.62), breath);
+            float3 midTone = float3(0.71, 0.847, 0.91);
+            float3 brightTone = float3(0.949, 0.98, 1.0);
+            float k = clamp(trap * 0.6, 0.0, 1.0);
+            float3 base = k < 0.5 ? mix(deepTone, midTone, k * 2.0) : mix(midTone, brightTone, k * 2.0 - 1.0);
+            float3 rimTint = mix(float3(0.863, 0.937, 1.0), float3(1.0, 1.0, 1.0), breath2 * 0.24);
+            float3 innerLight = float3(0.71, 0.847, 0.91) * glow * (0.12 + 0.14 * breath);
+            col = base * (0.32 + 0.68 * diff) * (0.45 + 0.55 * ao) + rimTint * (0.34 * rim + 0.48 * spec) + innerLight;
             a = 1.0;
         } else {
-            float3 coronaTint = mix(float3(1.0, 0.64, 0.20), float3(1.0, 0.82, 0.38), breath);
+            float3 coronaTint = mix(float3(0.71, 0.847, 0.91), float3(0.863, 0.937, 1.0), breath);
             col = coronaTint * glow * glow * 0.48;
             a = glow;
         }
     }
-    // premultiplied, over the sky: solid where it hits, soft breathing corona and sunbeams around it
-    float3 outRgb = hit ? col : (col * a + rayCol);
-    float outA = hit ? 1.0 : clamp(a + rayAlpha * 0.35, 0.0, 1.0);
+    // premultiplied, over the starry sky of the opening: mostly solid where it hits (the night still
+    // shows through a little), a soft breathing corona and sunbeams around it
+    float3 outRgb = hit ? col * 0.8 : (col * a + rayCol);
+    float outA = hit ? 0.8 : clamp(a + rayAlpha * 0.35, 0.0, 1.0);
     _output.color = float4(outRgb * alpha, outA * alpha);
     """
 
@@ -667,7 +794,8 @@ private enum FinaleShaders {
     _output.color = float4(refl * fade + float3(0.003, 0.006, 0.02) * (1.0 - fade), 1.0);
     """
 
-    /// Bright enough to bloom: fractal signs grow warmer/brighter with depth and glint as they appear.
+    /// Bright enough to bloom: fractal signs grow paler and brighter with depth, catching a cool light
+    /// (#DCEFFF) while keeping the city's colours, and glint as they appear (and in the ending's circle).
     static let neon = """
     #pragma arguments
     float4 emblemFx;
@@ -676,11 +804,11 @@ private enum FinaleShaders {
     float depth = emblemFx.x;
     float glint = emblemFx.y;
     float3 base = _output.color.rgb;
-    float3 warm = float3(1.0, 0.72, 0.24);
+    float3 cool = float3(0.86, 0.94, 1.0);
     float lum = dot(base, float3(0.2126, 0.7152, 0.0722));
-    float3 tinted = mix(base, max(base, float3(0.18, 0.14, 0.06)) * warm * 1.45 + warm * (0.18 + 0.25 * lum), depth * 0.58);
+    float3 tinted = mix(base, max(base, float3(0.08, 0.1, 0.12)) * cool * 1.3 + cool * (0.12 + 0.2 * lum), depth * 0.45);
     float boost = mix(1.42, 2.05, depth);
-    _output.color.rgb = tinted * boost + float3(1.0, 0.94, 0.76) * glint * 1.35;
+    _output.color.rgb = tinted * boost + cool * glint * 1.35;
     """
 
     /// Passes local vertex position to surface modifiers (avoids inverseModelTransform per fragment).
@@ -692,8 +820,10 @@ private enum FinaleShaders {
     out.localPos = _geometry.position.xyz;
     """
 
-    /// Warm inner subsurface glow inside the porcelain molar, pulsing gently when a cusp piece clicks in.
-    static let porcelainWarmth = """
+    /// The Clean enamel body: a little warmth on its shaded side, a cool pulse (#DCEFFF) as a piece
+    /// clicks in, and the snap's light sweeping across it (#F3FAFF, at most 0.12). The web's
+    /// molarBodyClean.
+    static let cleanEnamel = """
     #pragma arguments
     float4 molarFx;
 
@@ -706,23 +836,18 @@ private enum FinaleShaders {
     float3 keyDir = normalize(float3(-8.0, 20.0, 30.0));
     float NdotV = clamp(dot(wn, V), 0.0, 1.0);
     float rim = pow(max(1.0 - NdotV, 0.0), 2.2);
-    float wrap = clamp((dot(wn, keyDir) + 0.55) / 1.55, 0.0, 1.0);
-    float backWarm = pow(clamp(1.0 - max(dot(wn, keyDir), 0.0), 0.0, 1.0), 1.6) * (0.35 + 0.65 * rim);
-    float bodyDepth = 1.0 - smoothstep(0.0, 1.4, max(0.0, -lp.z - 0.25));
-    float3 honey = float3(0.55, 0.28, 0.09);
-    float3 cream = float3(0.75, 0.50, 0.24);
-    // a hint of warmth inside, kept low so the porcelain keeps its shading
-    float3 innerGlow = (honey * (0.14 + 0.22 * backWarm) + cream * (0.08 * wrap + 0.16 * rim)) * (0.45 + 0.55 * bodyDepth) * 0.4;
-    innerGlow += float3(0.85, 0.62, 0.22) * molarFx.x * (0.18 + 0.35 * rim);
+    float shaded = pow(clamp(1.0 - max(dot(wn, keyDir), 0.0), 0.0, 1.0), 1.6);
+    float3 glow = float3(0.30, 0.20, 0.12) * shaded * 0.06;
+    glow += float3(0.716, 0.863, 1.0) * molarFx.x * (0.04 + 0.12 * rim);
     float sweepCoord = lp.x * 0.78 + lp.y * 0.52 + lp.z * 0.25;
     float sd = sweepCoord - molarFx.y;
-    float sweepBand = exp(-sd * sd * 14.0) * molarFx.z;
-    innerGlow += float3(1.0, 0.92, 0.68) * sweepBand * 0.75;
-    _surface.emission.rgb += innerGlow;
+    glow += float3(0.896, 0.955, 1.0) * exp(-sd * sd * 14.0) * molarFx.z * 0.12;
+    _surface.emission.rgb += glow;
     """
 
-    /// Warm gold rim sheen and diagonal light sweep across the Golden Molar when it snaps together.
-    static let goldSweep = """
+    /// The Pristine enamel body: a faint cool edge light (#DCEFFF x 0.06) and the snap's sweep
+    /// (#F3FAFF x 0.12). The web's molarBodyPristine.
+    static let pristineSweep = """
     #pragma arguments
     float4 molarFx;
 
@@ -736,14 +861,12 @@ private enum FinaleShaders {
     float rim = pow(max(1.0 - NdotV, 0.0), 2.6);
     float sweepCoord = lp.x * 0.78 + lp.y * 0.52 + lp.z * 0.25;
     float sd = sweepCoord - molarFx.y;
-    float sharp = exp(-sd * sd * 24.0);
-    float broad = exp(-sd * sd * 4.5);
-    float3 sweepCol = (float3(1.0, 0.94, 0.68) * sharp * 1.45 + float3(0.95, 0.68, 0.16) * broad * 0.55) * molarFx.z;
-    float3 warmRim = float3(0.92, 0.64, 0.18) * rim * (0.22 + 0.15 * molarFx.x);
-    _surface.emission.rgb += sweepCol + warmRim;
+    float3 sweep = float3(0.896, 0.955, 1.0) * exp(-sd * sd * 24.0) * molarFx.z * 0.12;
+    float3 edge = float3(0.716, 0.863, 1.0) * rim * 0.06;
+    _surface.emission.rgb += sweep + edge;
     """
 
-    /// Translucent turquoise-to-gold inner glow in the crystal mountain columns + probe facet catch.
+    /// Translucent turquoise-to-ice inner glow in the crystal mountain columns + probe facet catch.
     static let crystalMountain = """
     #pragma arguments
     float4 mountainFx;
@@ -762,7 +885,7 @@ private enum FinaleShaders {
     float breathe = mountainFx.y > 0.5 ? 0.5 : 0.5 + 0.5 * sin(mountainFx.x * 1.6 - lp.y * 5.0 + lp.x * 2.5);
     float3 deepGlow = float3(0.05, 0.36, 0.52);
     float3 midGlow = float3(0.14, 0.62, 0.72);
-    float3 topGlow = float3(0.95, 0.78, 0.38);
+    float3 topGlow = float3(0.725, 0.855, 0.918);
     float3 cCol = hFrac < 0.55
         ? mix(deepGlow, midGlow, hFrac / 0.55)
         : mix(midGlow, topGlow, smoothstep(0.55, 0.95, hFrac));
@@ -770,14 +893,14 @@ private enum FinaleShaders {
     inner += cCol * topFace * (0.07 + 0.14 * hFrac);
     float3 dp = lp - float3(0.0, 0.5, 0.0);
     float peakGlow = exp(-dot(dp, dp) * 3.8);
-    inner += float3(1.0, 0.80, 0.32) * peakGlow * (0.24 + 0.45 * mountainFx.z);
+    inner += float3(0.863, 0.937, 1.0) * peakGlow * (0.24 + 0.45 * mountainFx.z);
     float3 pp = lp - probeLocal.xyz;
     float probeCatch = exp(-dot(pp, pp) * 14.0) * probeLocal.w;
     inner += float3(0.25, 0.92, 0.82) * probeCatch * 0.42;
     _surface.emission.rgb += inner;
     """
 
-    /// Path segment coordinates (0 at lower ledge -> 1 at upper ledge) for the climbing golden shimmer.
+    /// Path segment coordinates (0 at lower ledge -> 1 at upper ledge) for the climbing shimmer.
     static let pathGeometry = """
     #pragma varyings
     float pathU;
@@ -790,7 +913,8 @@ private enum FinaleShaders {
     out.pathRim = clamp(abs(dot(vn, normalize(-vp))), 0.0, 1.0);
     """
 
-    /// Path segment fragment: turns glass to luminous gold with a bright shimmer riding up beside the probe.
+    /// Path segment fragment: turns glass to a lit pale blue (#A7D8EC) with a white crest (#F3FAFF)
+    /// riding up beside the probe.
     static let pathFragment = """
     #pragma transparent
     #pragma arguments
@@ -805,13 +929,67 @@ private enum FinaleShaders {
     float alpha = pathFx.w;
     float lit = fill <= 0.001 ? 0.0 : (fill >= 0.999 ? 1.0 : 1.0 - smoothstep(fill - 0.08, fill + 0.02, vU));
     float3 glass = float3(0.75, 0.91, 1.0);
-    float3 gold = float3(0.98, 0.76, 0.24) * (0.7 + 0.45 * vRim);
+    float3 link = float3(0.655, 0.847, 0.925) * (0.75 + 0.45 * vRim);
     float d = (vU - shimmer) * 6.5;
     float crest = exp(-d * d) * headGlow * (lit > 0.02 || abs(vU - fill) < 0.18 ? 1.0 : 0.0);
-    float3 col = mix(glass, gold, lit) + float3(1.0, 0.95, 0.74) * crest * 1.45;
+    float3 col = mix(glass, link, lit) + float3(0.953, 0.98, 1.0) * crest * 1.45;
     float a = mix(0.30, 1.0, clamp(lit + crest * 0.85, 0.0, 1.0)) * alpha;
     if (a < 0.004) { discard_fragment(); }
     _output.color = float4(col * a, a);
+    """
+
+    /// The stardust: swims each mote (the same maths as CityFinale.stardustOffset and
+    /// stardustTwinkle, and the web's SWARM_VERT) and turns its quad to face the camera. The morph
+    /// weights arrive as the position: x the spread, y the brightness, z the clock (see
+    /// stardustGeometry). stardustShape: axis (1: a cusp's school, x z y), mote radius (model units).
+    static let stardustGeometry = """
+    #pragma arguments
+    float4 stardustShape;
+
+    #pragma varyings
+    float2 moteCorner;
+    float3 moteColor;
+    float moteAlpha;
+
+    #pragma body
+    float spread = _geometry.position.x;
+    float opacity = _geometry.position.y;
+    float t = _geometry.position.z;
+    float2 corner = _geometry.texcoords[6];
+    float size = _geometry.texcoords[5].x;
+    float2 rw = _geometry.texcoords[0];
+    float2 bf = _geometry.texcoords[1];
+    float2 p12 = _geometry.texcoords[2];
+    float2 p34 = _geometry.texcoords[3];
+    float2 tilt = _geometry.texcoords[4];
+    float phi = p12.x + rw.y * t + \(CityFinale.Stardust.surge) * sin(\(CityFinale.Stardust.surgeRate) * t + p12.y);
+    float3 p = float3(rw.x * cos(phi), bf.x * sin(bf.y * t + p34.x), rw.x * sin(phi));
+    float cx = cos(tilt.x);
+    float sx = sin(tilt.x);
+    p = float3(p.x, p.y * cx - p.z * sx, p.y * sx + p.z * cx);
+    float cy = cos(tilt.y);
+    float sy = sin(tilt.y);
+    p = float3(p.x * cy + p.z * sy, p.y, -p.x * sy + p.z * cy) * spread;
+    float3 local = stardustShape.x > 0.5 ? float3(p.x, p.z, p.y) : p;
+    float3 right = normalize((scn_node.inverseModelViewTransform * float4(1.0, 0.0, 0.0, 0.0)).xyz);
+    float3 up = normalize((scn_node.inverseModelViewTransform * float4(0.0, 1.0, 0.0, 0.0)).xyz);
+    float r = size * stardustShape.y;
+    _geometry.position = float4(local + (right * corner.x + up * corner.y) * r, 1.0);
+    float s = sin(\(CityFinale.Stardust.twinkleRate) * t + p34.y);
+    out.moteCorner = corner;
+    out.moteColor = _geometry.color.rgb;
+    out.moteAlpha = opacity * (0.55 + 0.45 * s * s);
+    """
+
+    /// A mote: a soft round dot with a bright core, added onto what is behind it.
+    static let stardustFragment = """
+    #pragma transparent
+    #pragma body
+    float r = length(in.moteCorner);
+    if (r > 1.0 || in.moteAlpha < 0.004) { discard_fragment(); }
+    float glow = 1.0 - smoothstep(0.0, 1.0, r);
+    float core = 1.0 - smoothstep(0.0, 0.3, r);
+    _output.color = float4(in.moteColor * (0.45 * glow * glow + 0.9 * core) * in.moteAlpha, 1.0);
     """
 }
 
@@ -843,14 +1021,16 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private var fractalMaterials: [SCNMaterial] = []
     private var fractalLastFx: [SIMD2<Float>] = []
     private var fractalFor = -1
-    /// The wormhole to the next city: one node per tooth, one porcelain tint per ring, and gold.
+    /// The wormhole to the next city: one node per tooth, one Clean tint per ring, and the Polished accents.
     private var wormholeNodes: [SCNNode] = []
     private var wormholeRingGeos: [SCNGeometry] = []
-    private var wormholeGoldGeo: SCNGeometry?
-    /// Each city's colour down the wormhole that leads to it (gold for the way to the Golden Molar),
-    /// as on the web.
+    private var wormholeAccentGeo: SCNGeometry?
+    /// Each city's colour down the wormhole that leads to it (starlight for the way to the Starlight
+    /// Sparkle), as on the web.
     private static let wormholeTints: [UInt32] = [0xF87171, 0xC084FC, 0xF472B6, 0xFBBF24, 0x67E8F9]
     private var emblemGeometries: [Int: SCNGeometry] = [:]
+    /// The same signs with groove-coloured sides, as stamped on the pieces.
+    private var coinEmblemGeometries: [Int: SCNGeometry] = [:]
     private var orbitNodes: [SCNNode] = []
 
     private let probe = SCNNode()
@@ -858,6 +1038,14 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private let coinRoot = SCNNode()
     private var coinBuilt = false
     private let coinGlow: SCNNode
+    private var coinGlowTinted = false
+    /// The stardust, made once: a school round each Pristine or Polished cusp (under the molar, so
+    /// they move with it; their fade is given with their brightness, as additive light ignores a
+    /// parent's opacity), one round the prize the probe holds up, and the finished tooth's big swarm
+    /// (upright, following the molar). A frame sets only their three morph weights.
+    private var cuspSchools: [StardustSwarm?] = []
+    private let prizeSchool: StardustSwarm?
+    private let toothSwarm: StardustSwarm?
     private let rays: SCNNode
     private var flyingCoins: [SCNNode?] = Array(repeating: nil, count: CityFinale.campaignPieces)
     private let flyingRoot = SCNNode()
@@ -865,8 +1053,9 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private let molar = SCNNode()
     private let molarBody: SCNNode
     private var rootNodes: [SCNNode] = []
-    private let porcelain = SCNMaterial()
-    private let goldBody = SCNMaterial()
+    /// The molar's body: Clean enamel, or Pristine once every piece is Pristine and it has snapped.
+    private let cleanBody = SCNMaterial()
+    private let pristineBody = SCNMaterial()
     private var cuspCoins: [SCNNode?] = Array(repeating: nil, count: CityFinale.campaignPieces)
     private var cuspFinish: [MolarFinish] = Array(repeating: .empty, count: CityFinale.campaignPieces)
 
@@ -875,7 +1064,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private var ledgeNodes: [SCNNode] = []
     private var ledgeCoins: [SCNNode?] = Array(repeating: nil, count: CityFinale.campaignPieces)
     private var pathMaterials: [SCNMaterial] = []
-    private let ledgeGold = SCNMaterial()
+    private let ledgeLit = SCNMaterial()
     private let ledgeDim = SCNMaterial()
     private let summitGlow: SCNNode
 
@@ -898,12 +1087,19 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         self.clock = clock
         cityLength = request.kind == .ending ? 0 : CityFinale.end
         reducedMotion = request.reducedMotion
-        allGold = request.finishes.count == CityFinale.campaignPieces && request.finishes.allSatisfy { $0 == .gold }
+        // gold in every city: every piece Pristine, which earns the surprise and the Pristine body
+        allGold = request.finishes.count == CityFinale.campaignPieces && request.finishes.allSatisfy { $0 == .pristine }
         atTop = CityFinale.climbStatus(request.finishes).left == 0
         worldIndex = max(0, min(CityFinale.campaignPieces - 1, request.worldIndex))
         arts = CityFinale.hostIds.map { CitySkyline.art(forHost: $0) }
         glowContents = glowImage()
         coinGlow = SCNNode()
+        prizeSchool = (request.kind == .ending ? nil : schoolKind(request.finishes.indices.contains(request.worldIndex) ? request.finishes[request.worldIndex] : .empty))
+            .map { StardustSwarm(kind: $0, axis: 1, reducedMotion: request.reducedMotion) }
+        let complete = request.finishes.count == CityFinale.campaignPieces && request.finishes.allSatisfy { $0 != .empty }
+        toothSwarm = complete
+            ? StardustSwarm(kind: request.finishes.allSatisfy { $0 == .pristine } ? CityFinale.Stardust.tooth : CityFinale.Stardust.toothMixed, axis: 0, reducedMotion: request.reducedMotion)
+            : nil
         rays = SCNNode()
         molarBody = SCNNode()
         summitGlow = SCNNode()
@@ -920,8 +1116,8 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
 
     private func build() {
         scene.background.contents = PlatformColor.black
-        // a soft studio for the metals to reflect: warm softboxes over a dark floor (as the web's
-        // RoomEnvironment), so gold reads as gold
+        // a soft studio for the enamel and the probe to reflect: warm softboxes over a dark floor (as
+        // the web's RoomEnvironment)
         scene.lightingEnvironment.contents = studioImage()
         scene.lightingEnvironment.intensity = 1.1
 
@@ -983,9 +1179,13 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         buildMountain()
         buildBulb()
         buildShowProps()
+        // the ending's circling signs: their own colours with a still, cool glint, set once (they only
+        // show in the ending's last scene; the web's orbit material does the same)
+        let orbitGlint = NSValue(scnVector4: SCNVector4(0, 0.2, 0, 0))
         for i in 0..<CityFinale.campaignPieces {
             let node = SCNNode()
             node.geometry = emblemGeometry(i)
+            node.geometry?.firstMaterial?.setValue(orbitGlint, forKey: "emblemFx")
             node.isHidden = true
             orbitNodes.append(node)
             scene.rootNode.addChildNode(node)
@@ -1014,7 +1214,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     /// Everything the show would otherwise create on a beat (the coins, the fractal's copies).
     private func prebuild() {
         if request.kind != .ending {
-            coinRoot.addChildNode(coinNode(worldIndex, finish: finish(worldIndex) == .empty ? .pearl : finish(worldIndex)))
+            coinRoot.addChildNode(coinNode(worldIndex, finish: finish(worldIndex) == .empty ? .clean : finish(worldIndex)))
             coinBuilt = true
             let count = Finale3D.emblemFractalNodes(worldIndex).count
             fractalFor = worldIndex
@@ -1068,10 +1268,12 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         m.roughness.contents = rough
     }
 
-    /// A city's sign as a thin solid with its own colours, round 0,0, about one unit each way.
-    private func emblemGeometry(_ index: Int) -> SCNGeometry? {
-        if let g = emblemGeometries[index] { return g }
+    /// A city's sign as a thin solid with its own colours, round 0,0, about one unit each way. Its
+    /// sides are a darker shade of each colour, or (`stamped`, for the pieces) the groove colour.
+    private func emblemGeometry(_ index: Int, stamped: Bool = false) -> SCNGeometry? {
+        if let g = stamped ? coinEmblemGeometries[index] : emblemGeometries[index] { return g }
         guard index >= 0, index < arts.count, let art = arts[index] else { return nil }
+        let groove = FinaleLook.linear(CityFinale.Look.groove)
         var pos: [Float] = []
         var nor: [Float] = []
         var col: [Float] = []
@@ -1097,7 +1299,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
                 for (x, y, zz) in [(x1, y1, z), (x2, y2, z), (x2, y2, back), (x1, y1, z), (x2, y2, back), (x1, y1, back)] {
                     pos += [Float(x), Float(y), zz]
                     nor += [nx, ny, 0]
-                    col += [c.x * 0.6, c.y * 0.6, c.z * 0.6, 1]
+                    col += stamped ? [groove.x, groove.y, groove.z, 1] : [c.x * 0.6, c.y * 0.6, c.z * 0.6, 1]
                 }
             }
         }
@@ -1108,27 +1310,32 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         m.shaderModifiers = [.fragment: FinaleShaders.neon]
         m.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "emblemFx")
         g.materials = [m]
-        emblemGeometries[index] = g
+        if stamped { coinEmblemGeometries[index] = g } else { emblemGeometries[index] = g }
         return g
     }
 
-    /// A coin: a short metal cylinder in its finish with the city's sign raised on both faces.
+    /// A finish as enamel (never metal): `CityFinale.finishEnamel`, with black emission.
+    private func enamel(_ m: SCNMaterial, _ finish: MolarFinish) {
+        let e = CityFinale.finishEnamel(finish)
+        pbr(m, hex: e.base, metal: 0, rough: CGFloat(e.roughness))
+        m.clearCoat.contents = e.clearCoat
+        m.clearCoatRoughness.contents = e.clearCoatRoughness
+        m.emission.contents = PlatformColor.black
+    }
+
+    /// A piece: a short enamel disc in its finish with the city's sign stamped on both faces
+    /// (standing just proud of the enamel, its sides the groove colour).
     private func coinNode(_ index: Int, finish: MolarFinish) -> SCNNode {
         let node = SCNNode()
         let body = SCNCylinder(radius: 1, height: 0.16)
         body.radialSegmentCount = 48
         let m = SCNMaterial()
-        let look: (hex: UInt32, rough: CGFloat) = switch finish {
-        case .gold: (0xF3C04F, 0.2)
-        case .silver: (0xD9DEE6, 0.2)
-        default: (0xF5EFE6, 0.28)
-        }
-        pbr(m, hex: look.hex, metal: 1, rough: look.rough)
+        enamel(m, finish)
         body.materials = [m]
         let bodyNode = SCNNode(geometry: body)
         bodyNode.simdEulerAngles = SIMD3<Float>(Float.pi / 2, 0, 0)
         node.addChildNode(bodyNode)
-        if let emblem = emblemGeometry(index)?.copy() as? SCNGeometry {
+        if let emblem = emblemGeometry(index, stamped: true)?.copy() as? SCNGeometry {
             let plain = SCNMaterial()
             plain.lightingModel = .constant
             plain.isDoubleSided = true
@@ -1136,7 +1343,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             for side: Float in [1, -1] {
                 let face = SCNNode(geometry: emblem)
                 face.simdScale = SIMD3<Float>(repeating: 0.62)
-                face.simdPosition = SIMD3<Float>(0, 0, 0.1 * side)
+                face.simdPosition = SIMD3<Float>(0, 0, 0.07 * side)
                 if side < 0 { face.simdEulerAngles = SIMD3<Float>(0, Float.pi, 0) }
                 node.addChildNode(face)
             }
@@ -1147,10 +1354,13 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private func buildCoinAndRays() {
         scene.rootNode.addChildNode(coinRoot)
         scene.rootNode.addChildNode(flyingRoot)
-        let glow = glowNode(0xFDE68A, size: 1)
+        let glow = glowNode(CityFinale.finishGlow(.clean).color, size: 1)
         coinGlow.addChildNode(glow)
         coinGlow.isHidden = true
         scene.rootNode.addChildNode(coinGlow)
+        // the held prize's school and the finished tooth's swarm (the cusps' are made with the molar)
+        if let school = prizeSchool { scene.rootNode.addChildNode(school.node) }
+        if let swarm = toothSwarm { scene.rootNode.addChildNode(swarm.node) }
         // rays that fade out along their length
         var pos: [Float] = []
         var col: [Float] = []
@@ -1158,14 +1368,15 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             let a = Float.pi * 2 * Float(k) / 12
             let w: Float = 0.07
             pos += [0, 0, 0, cos(a - w), sin(a - w), 0, cos(a + w), sin(a + w), 0]
-            col += [1, 0.9, 0.55, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+            col += [1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]
         }
         let nor = [Float](repeating: 0, count: pos.count)
         if let g = makeGeometry(positions: pos, normals: nor, colors: col) {
             let m = SCNMaterial()
             m.lightingModel = .constant
+            m.multiply.contents = RenderBridge.color(hex: CityFinale.Look.rays)
             m.blendMode = .add
-            m.transparency = 0.4
+            m.transparency = CGFloat(CityFinale.Look.raysPeak)
             m.writesToDepthBuffer = false
             m.isDoubleSided = true
             g.materials = [m]
@@ -1177,34 +1388,32 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     }
 
     private func buildMolar() {
-        pbr(porcelain, hex: 0xC9C0B0, metal: 0, rough: 0.42)
-        porcelain.clearCoat.contents = 0.7
-        porcelain.clearCoatRoughness.contents = 0.2
-        porcelain.emission.contents = PlatformColor.black
-        porcelain.shaderModifiers = [.geometry: FinaleShaders.localPositionGeometry, .surface: FinaleShaders.porcelainWarmth]
-        porcelain.setValue(NSValue(scnVector4: SCNVector4(0, -3, 0, 0)), forKey: "molarFx")
-        pbr(goldBody, hex: 0xE8B23E, metal: 1, rough: 0.26)
-        goldBody.clearCoat.contents = 0.5
-        goldBody.emission.contents = PlatformColor.black
-        goldBody.shaderModifiers = [.geometry: FinaleShaders.localPositionGeometry, .surface: FinaleShaders.goldSweep]
-        goldBody.setValue(NSValue(scnVector4: SCNVector4(0, -3, 0, 0)), forKey: "molarFx")
-        if let g = meshGeometry(Finale3D.goldenMolarMesh()) {
-            g.materials = [porcelain]
+        // Clean enamel while it assembles (and for a tooth of mixed pieces); Pristine enamel after an
+        // all-Pristine snap
+        enamel(cleanBody, .clean)
+        cleanBody.shaderModifiers = [.geometry: FinaleShaders.localPositionGeometry, .surface: FinaleShaders.cleanEnamel]
+        cleanBody.setValue(NSValue(scnVector4: SCNVector4(0, -3, 0, 0)), forKey: "molarFx")
+        enamel(pristineBody, .pristine)
+        pristineBody.shaderModifiers = [.geometry: FinaleShaders.localPositionGeometry, .surface: FinaleShaders.pristineSweep]
+        pristineBody.setValue(NSValue(scnVector4: SCNVector4(0, -3, 0, 0)), forKey: "molarFx")
+        if let g = meshGeometry(Finale3D.prizeMolarMesh()) {
+            g.materials = [cleanBody]
             molarBody.geometry = g
         }
         molar.addChildNode(molarBody)
         for side in [-1.0, 1.0] {
             guard let g = meshGeometry(Finale3D.molarRootMesh(side: side)) else { continue }
-            g.materials = [porcelain]
+            g.materials = [cleanBody]
             let n = SCNNode(geometry: g)
             rootNodes.append(n)
             molar.addChildNode(n)
         }
+        // each socket: a dark recess with a matte lip
         let socketMat = SCNMaterial()
-        pbr(socketMat, hex: 0x0B1530, metal: 0, rough: 0.18)
+        pbr(socketMat, hex: CityFinale.Look.recess, metal: 0, rough: 0.18)
         socketMat.clearCoat.contents = 1.0
         let bezelMat = SCNMaterial()
-        pbr(bezelMat, hex: 0xF3C04F, metal: 1, rough: 0.25)
+        pbr(bezelMat, hex: CityFinale.Look.crownEdge, metal: 0, rough: 0.7)
         for i in 0..<CityFinale.campaignPieces {
             let top = Finale3D.molarCuspTop(i)
             let r = CGFloat(CityFinale.Molar.cuspRadius * 0.98)
@@ -1221,37 +1430,44 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             bNode.simdPosition = SIMD3<Float>(Float(top.x), Float(top.y), Float(top.z + 0.012))
             molar.addChildNode(sNode)
             molar.addChildNode(bNode)
+            // a Pristine or Polished piece's school swims just above it
+            let school = schoolKind(finish(i)).map { StardustSwarm(kind: $0, axis: 1, reducedMotion: reducedMotion) }
+            if let school {
+                school.node.simdPosition = SIMD3<Float>(Float(top.x), Float(top.y), Float(top.z + CityFinale.Stardust.cuspLift))
+                molar.addChildNode(school.node)
+            }
+            cuspSchools.append(school)
         }
         molar.isHidden = true
         scene.rootNode.addChildNode(molar)
     }
 
-    /// The wormhole to the next city: rings of little porcelain and gold teeth, crowns pointing in
-    /// (Finale3D places every tooth; the window at the far end is drawn by the 2D layer).
+    /// The wormhole to the next city: rings of little Clean teeth, every third one Polished, crowns
+    /// pointing in (Finale3D places every tooth; the window at the far end is drawn by the 2D layer).
+    /// A faint light of their own keeps them readable in the dark tunnel.
     private func buildWormhole() {
         guard request.kind != .ending, let base = meshGeometry(Finale3D.wormholeToothMesh()) else { return }
         let next = (0..<CityFinale.campaignPieces).first { finish($0) == .empty } ?? -1
-        let tint: UInt32 = next >= 0 && next < Self.wormholeTints.count ? Self.wormholeTints[next] : 0xFDE047
+        let tint: UInt32 = next >= 0 && next < Self.wormholeTints.count ? Self.wormholeTints[next] : CityFinale.Look.starlight
         func mix(_ a: UInt32, _ b: UInt32, _ k: Double) -> UInt32 {
             func ch(_ v: UInt32, _ s: UInt32) -> Double { Double((v >> s) & 255) }
             func m(_ s: UInt32) -> UInt32 { UInt32((ch(a, s) + (ch(b, s) - ch(a, s)) * k).rounded()) << s }
             return m(16) | m(8) | m(0)
         }
-        let gold = SCNMaterial()
-        pbr(gold, hex: 0xE8B23E, metal: 1, rough: 0.22)
-        gold.clearCoat.contents = 0.5
-        gold.emission.contents = RenderBridge.color(hex: 0x2A1D06)
+        let accent = SCNMaterial()
+        enamel(accent, .polished)
+        accent.emission.contents = RenderBridge.color(hex: mix(0x000000, CityFinale.finishEnamel(.polished).base, 0.16))
         if let g = base.copy() as? SCNGeometry {
-            g.materials = [gold]
-            wormholeGoldGeo = g
+            g.materials = [accent]
+            wormholeAccentGeo = g
         }
+        let clean = CityFinale.finishEnamel(.clean)
         for k in 0...(Finale3D.Wormhole.rings + 1) {
             let depth = min(1, Double(k) / Double(Finale3D.Wormhole.rings))
-            let shade = mix(0xF4EEE0, tint, 0.6 * depth)
+            let shade = mix(clean.base, tint, 0.6 * depth)
             let mat = SCNMaterial()
-            pbr(mat, hex: shade, metal: 0, rough: 0.32)
-            mat.clearCoat.contents = 0.85
-            mat.clearCoatRoughness.contents = 0.15
+            enamel(mat, .clean)
+            mat.diffuse.contents = RenderBridge.color(hex: shade)
             mat.emission.contents = RenderBridge.color(hex: mix(0x000000, shade, 0.16))
             if let g = base.copy() as? SCNGeometry {
                 g.materials = [mat]
@@ -1275,7 +1491,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
                 continue
             }
             let w = teeth[i]
-            let geo = w.gold ? wormholeGoldGeo : wormholeRingGeos[min(w.ring, wormholeRingGeos.count - 1)]
+            let geo = w.accent ? wormholeAccentGeo : wormholeRingGeos[min(w.ring, wormholeRingGeos.count - 1)]
             if node.geometry !== geo { node.geometry = geo }
             // y = z x x keeps the frame right-handed (crown along z, roots spreading along x)
             let x = SIMD3<Float>(w.tangent) * Float(w.scale)
@@ -1292,13 +1508,13 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     }
 
     private func buildMountain() {
-        // a spire of hexagonal crystal columns, ivory at the peak like enamel, baked into one mesh
+        // a spire of hexagonal crystal columns, deep teal below and pale ice-blue at the peak, baked into one mesh
         var pos: [Float] = []
         var nor: [Float] = []
         var col: [Float] = []
         let deep = FinaleLook.linear(0x1E1B4B)
         let sea = FinaleLook.linear(0x0E7490)
-        let ivory = FinaleLook.linear(0xF5F0E6)
+        let ivory = FinaleLook.linear(CityFinale.Look.summitCrystal)
         let bottom = Finale3D.mountainFootY - 0.3
         for (i, c) in Finale3D.mountainColumns().enumerated() {
             let f = Float(c.height)
@@ -1345,8 +1561,10 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             g.materials = [mountainMaterial]
             mountain.addChildNode(SCNNode(geometry: g))
         }
-        pbr(ledgeGold, hex: 0xFDE68A, metal: 0.6, rough: 0.3)
-        ledgeGold.emission.contents = RenderBridge.color(hex: 0xB45309)
+        // climbed: pale enamel with a faint cool light of its own (#9DDBF4 x 0.14)
+        pbr(ledgeLit, hex: CityFinale.Look.ledge, metal: 0, rough: 0.4)
+        ledgeLit.emission.contents = RenderBridge.color(hex: CityFinale.Look.ledgeGlow)
+        ledgeLit.emission.intensity = 0.14
         ledgeDim.lightingModel = .constant
         ledgeDim.diffuse.contents = RenderBridge.color(hex: 0xE0F2FE)
         ledgeDim.transparency = 0.32
@@ -1382,7 +1600,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         }
         mountain.isHidden = true
         scene.rootNode.addChildNode(mountain)
-        summitGlow.addChildNode(glowNode(0xFDE68A, size: 1))
+        summitGlow.addChildNode(glowNode(CityFinale.Look.starlight, size: 1))
         summitGlow.isHidden = true
         scene.rootNode.addChildNode(summitGlow)
     }
@@ -1643,7 +1861,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         if request.kind != .ending && now.t < cityLength {
             renderCity(now.t, w: w, h: h)
         } else {
-            renderEnding(now.t - cityLength, w: w, h: h)
+            renderEnding(now.t - cityLength, w: w, h: h, scatterAt: now.scatter)
         }
     }
 
@@ -1756,6 +1974,8 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         coinRoot.isHidden = true
         flyingRoot.isHidden = true
         coinGlow.isHidden = true
+        prizeSchool?.set(time: 0, spread: 1, opacity: 0)
+        toothSwarm?.set(time: 0, spread: 1, opacity: 0)
         rays.isHidden = true
         probe.isHidden = true
         bulb.isHidden = true
@@ -1764,20 +1984,31 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         for n in wormholeNodes { n.isHidden = true }
     }
 
-    private func placeMolar(_ pose: FinaleMolarPose, alpha: Double, placed: (Int) -> MolarFinish, shineIndex: Int, shine: Double, gold: Bool) {
+    /// The molar and its seated pieces with their schools of stardust (children of the molar, so they
+    /// move with it, fading with `alpha` given explicitly). `pristine`: the snapped tooth of all-Pristine pieces (Pristine enamel).
+    /// `endingSeats`: the pieces seat as in the ending (each school puffs out as its piece clicks in),
+    /// else as in a city's show (this city's at `slot`, the rest already there). `schools` dims every
+    /// school as they join the tooth's swarm; `scatter` spreads them after a tap.
+    private func placeMolar(_ pose: FinaleMolarPose, alpha: Double, t: Double, placed: (Int) -> MolarFinish, shineIndex: Int, shine: Double, pristine: Bool, endingSeats: Bool, schools: Double, scatter: Double) {
         molar.isHidden = alpha <= 0.01
         if molar.isHidden { return }
         molar.simdPosition = SIMD3<Float>(Float(pose.position.x), Float(pose.position.y), Float(pose.position.z))
         molar.simdScale = SIMD3<Float>(repeating: Float(pose.scale))
         molar.simdEulerAngles = SIMD3<Float>(Float(pose.pitch), Float(pose.yaw), 0)
         molar.opacity = CGFloat(alpha)
-        let body = gold ? goldBody : porcelain
+        let body = pristine ? pristineBody : cleanBody
         if molarBody.geometry?.firstMaterial !== body {
             molarBody.geometry?.materials = [body]
             for r in rootNodes { r.geometry?.materials = [body] }
         }
+        typealias E = CityFinale.Ending
         for i in 0..<CityFinale.campaignPieces {
             let f = placed(i)
+            if let school = cuspSchools[i] {
+                let seat: Double? = endingSeats ? E.firstPiece + Double(i) * E.pieceGap + E.pieceFlight : (i == worldIndex ? CityFinale.slot : nil)
+                let puff = seat.map { CityFinale.stardustPuff(t - $0, reducedMotion: reducedMotion) } ?? (spread: 1, alpha: 1)
+                school.set(time: t, spread: puff.spread * scatter, opacity: f == .empty ? 0 : puff.alpha * schools * alpha)
+            }
             if f == .empty {
                 cuspCoins[i]?.isHidden = true
                 continue
@@ -1821,9 +2052,10 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         func earned(_ i: Int) -> Bool { i == worldIndex ? t >= CityFinale.climbHop : finish(i) != .empty }
         for (i, node) in ledgeNodes.enumerated() {
             let on = earned(i)
-            node.geometry?.materials = [on ? ledgeGold : ledgeDim]
+            let ledgeMat = on ? ledgeLit : ledgeDim
+            if node.geometry?.firstMaterial !== ledgeMat { node.geometry?.materials = [ledgeMat] }
             if on && ledgeCoins[i] == nil {
-                let c = coinNode(i, finish: finish(i) == .empty ? .pearl : finish(i))
+                let c = coinNode(i, finish: finish(i) == .empty ? .clean : finish(i))
                 ledgeCoins[i] = c
                 mountain.addChildNode(c)
             }
@@ -1999,7 +2231,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         placeShowProps(art, showT: t - CityFinale.blazeEnd)
         placeFractal(worldIndex, t: t)
 
-        let finishHere = finish(worldIndex) == .empty ? .pearl : finish(worldIndex)
+        let finishHere = finish(worldIndex) == .empty ? .clean : finish(worldIndex)
         let piece = CityFinale.piece(t, slotIndex: worldIndex, reducedMotion: reducedMotion)
         if piece.visible {
             if !coinBuilt {
@@ -2015,8 +2247,20 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             coinGlow.isHidden = false
             coinGlow.simdPosition = SIMD3<Float>(Float(p.x), Float(p.y), Float(p.z - 0.3))
             coinGlow.simdScale = SIMD3<Float>(repeating: Float(CityFinale.pieceRadius * Finale3D.stageUnit * 5 * piece.glow))
-            coinGlow.opacity = CGFloat(piece.alpha * 0.8)
-            (coinGlow.childNodes.first?.geometry?.firstMaterial)?.multiply.contents = RenderBridge.color(hex: finishHere == .gold ? 0xFDE047 : 0xE2E8F0)
+            let glow = CityFinale.finishGlow(finishHere)
+            coinGlow.opacity = CGFloat(piece.alpha * glow.peak)
+            if !coinGlowTinted {
+                // the finish is fixed for the whole show: tint the glow once
+                (coinGlow.childNodes.first?.geometry?.firstMaterial)?.multiply.contents = RenderBridge.color(hex: glow.color)
+                coinGlowTinted = true
+            }
+            if let school = prizeSchool {
+                // its school puffs out as the probe takes it, and swims round it in the piece's own units
+                let puff = CityFinale.stardustPuff(t - CityFinale.meet, reducedMotion: reducedMotion)
+                school.node.simdPosition = SIMD3<Float>(Float(p.x), Float(p.y), Float(p.z))
+                school.node.simdScale = SIMD3<Float>(repeating: Float(CityFinale.pieceRadius * piece.scale * Finale3D.stageUnit / (CityFinale.Molar.cuspRadius * 0.88)))
+                school.set(time: t, spread: puff.spread, opacity: puff.alpha * piece.alpha)
+            }
             if t >= CityFinale.meet && t < CityFinale.prizeEnd && !reducedMotion {
                 rays.isHidden = false
                 rays.simdPosition = SIMD3<Float>(Float(p.x), Float(p.y), Float(p.z - 0.5))
@@ -2028,18 +2272,21 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         let dy = placeMountain(t)
         let m = CityFinale.molar(t, reducedMotion: reducedMotion)
         let slotShine = CityFinale.slotShine(t)
-        porcelain.setValue(NSValue(scnVector4: SCNVector4(Float(slotShine), -3, 0, 0)), forKey: "molarFx")
+        cleanBody.setValue(NSValue(scnVector4: SCNVector4(Float(slotShine), -3, 0, 0)), forKey: "molarFx")
         let pose = FinaleLook.molarPose(cx: m.x, cy: m.y, scale: CityFinale.Molar.scale * m.scale, t: t, faceTilt: 0, turn: t < CityFinale.molarEnd, reducedMotion: reducedMotion)
         placeMolar(
             pose, alpha: m.alpha,
+            t: t,
             placed: { i in i == self.worldIndex ? (t >= CityFinale.slot ? finishHere : .empty) : self.finish(i) },
-            shineIndex: worldIndex, shine: slotShine, gold: false
+            shineIndex: worldIndex, shine: slotShine, pristine: false,
+            endingSeats: false, schools: 1, scatter: 1
         )
         placeProbe(t, mountainDy: dy)
         placeWormhole(t)
     }
 
-    private func renderEnding(_ t: Double, w: Double, h: Double) {
+    /// One frame of the grand finale; `scatterAt`: ending time of the last tap on the finished tooth.
+    private func renderEnding(_ t: Double, w: Double, h: Double, scatterAt: Double) {
         typealias E = CityFinale.Ending
         hideStage()
         let credit = CityFinale.endingCredit(t)
@@ -2061,37 +2308,49 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
 
         let place = CityFinale.endingMolarPlace(t, reducedMotion: reducedMotion)
         let snapped = t >= E.snap
-        let isGold = snapped && allGold
+        let isPristine = snapped && allGold
         var sweepPos = -3.0
         var sweepStr = 0.0
         if snapped {
             let snapAge = t - E.snap
             if reducedMotion {
                 sweepPos = 0
-                sweepStr = exp(-snapAge / 0.85) * (isGold ? 0.5 : 0.35)
+                sweepStr = exp(-snapAge / 0.85) * (isPristine ? 0.5 : 0.35)
             } else if snapAge < 1.35 {
                 let s = snapAge / 1.35
                 sweepPos = -1.7 + 3.5 * CityFinale.smooth01(s)
-                sweepStr = sin(s * Double.pi) * (isGold ? 1.0 : 0.65)
-            } else if isGold && t >= E.face && t - E.face < 1.2 {
+                sweepStr = sin(s * Double.pi) * (isPristine ? 1.0 : 0.65)
+            } else if isPristine && t >= E.face && t - E.face < 1.2 {
                 let s = (t - E.face) / 1.2
                 sweepPos = -1.5 + 3.1 * CityFinale.smooth01(s)
                 sweepStr = sin(s * Double.pi) * 0.55
             }
         }
-        let fxVal = NSValue(scnVector4: SCNVector4(Float(isGold ? (t >= E.finaleStart ? 1.0 : 0.45) : 0.0), Float(sweepPos), Float(sweepStr), 0))
-        (isGold ? goldBody : porcelain).setValue(fxVal, forKey: "molarFx")
+        let fxVal = NSValue(scnVector4: SCNVector4(Float(isPristine ? (t >= E.finaleStart ? 1.0 : 0.45) : 0.0), Float(sweepPos), Float(sweepStr), 0))
+        (isPristine ? pristineBody : cleanBody).setValue(fxVal, forKey: "molarFx")
         var pose = FinaleLook.molarPose(cx: place.x, cy: place.y, scale: place.scale, t: t, faceTilt: FinaleLook.faceTilt(t, allGold: true), turn: true, reducedMotion: reducedMotion)
         if credit.index >= 0 {
             let pinned = FinaleLook.pinnedToView(lens, x: place.x, y: place.y, scale: place.scale)
             pose.position = pinned.position
             pose.scale = pinned.scale
         }
+        // the stardust: each school puffs out as its piece clicks in; once the tooth snaps together
+        // they join into one swarm round the whole tooth, which a tap scatters for a moment
+        let join = CityFinale.stardustJoin(t, reducedMotion: reducedMotion)
+        let scatter = CityFinale.stardustScatter(t - scatterAt, reducedMotion: reducedMotion)
         placeMolar(
-            pose, alpha: place.alpha,
+            pose, alpha: place.alpha, t: t,
             placed: { i in CityFinale.endingPiece(i, t: t, reducedMotion: self.reducedMotion).arrived ? self.finish(i) : .empty },
-            shineIndex: -1, shine: 0, gold: isGold
+            shineIndex: -1, shine: 0, pristine: isPristine,
+            endingSeats: true, schools: toothSwarm == nil ? 1 : join.cusps, scatter: scatter
         )
+        if let swarm = toothSwarm, !molar.isHidden {
+            // upright round the crown's middle, following the molar
+            let middle = pose.world(SIMD3<Double>(CityFinale.Molar.bodyCenter.x, CityFinale.Molar.bodyCenter.y, -0.3))
+            swarm.node.simdPosition = SIMD3<Float>(Float(middle.x), Float(middle.y), Float(middle.z))
+            swarm.node.simdScale = SIMD3<Float>(repeating: Float(pose.scale))
+            swarm.set(time: t, spread: join.spread * scatter, opacity: join.tooth * place.alpha)
+        }
         // the pieces in flight
         flyingRoot.isHidden = false
         for i in 0..<CityFinale.campaignPieces {
@@ -2101,7 +2360,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
                 continue
             }
             if flyingCoins[i] == nil {
-                let c = coinNode(i, finish: finish(i) == .empty ? .pearl : finish(i))
+                let c = coinNode(i, finish: finish(i) == .empty ? .clean : finish(i))
                 flyingCoins[i] = c
                 flyingRoot.addChildNode(c)
             }
@@ -2124,7 +2383,8 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             coin.opacity = CGFloat(p.alpha)
         }
 
-        // the last scene: the golden fractal rising behind the molar, the signs circling
+        // the last scene: the fractal of starlight rising behind the molar, the signs circling (with
+        // the ending's still, cool glint, set once when they are built)
         if t >= E.finaleStart {
             let local = t - E.finaleStart
             let grow = reducedMotion ? CityFinale.smooth01(local / 1.0) : CityFinale.smooth01(local / 1.6)
@@ -2366,11 +2626,31 @@ extension FinalePainter {
                     let a = (Double.pi * 2 * Double(j)) / 10 + age * 1.4
                     let wp = SIMD3(w0.x + cos(a) * r, w0.y + sin(a) * r * 0.45 + age * 0.6, w0.z + 0.15)
                     guard let s = lens.project(wp) else { continue }
-                    paintGlow(&glow, x: s.x, y: s.y, radius: lens.pixels(0.22, depth: s.depth), color: Color(red: 0.99, green: 0.9, blue: 0.54), alpha: fade)
+                    paintGlow(&glow, x: s.x, y: s.y, radius: lens.pixels(0.22, depth: s.depth), color: finaleHex(CityFinale.Look.starlight), alpha: fade)
                 }
             }
             paintTouchdown(at: CityFinale.climbHop, ledgeIdx: request.worldIndex)
             if atTop { paintTouchdown(at: CityFinale.summitHop, ledgeIdx: CityFinale.campaignPieces) }
+        }
+        // the climb ends at the stars: a few twinkling round the summit, just behind the peak (still
+        // under Reduce Motion), as the web's placeMountain draws them
+        let mountainNow = CityFinale.mountain(t, reducedMotion: rm)
+        if mountainNow.alpha > 0.01 {
+            for (k, star) in CityFinale.summitStars.enumerated() {
+                let wp = Finale3D.stageWorld(star.x, star.y + mountainNow.dy, 0)
+                guard let s = lens.project(SIMD3(wp.x, wp.y, wp.z - 0.6)) else { continue }
+                let twinkle = CityFinale.summitStarTwinkle(k, t: t, reducedMotion: rm)
+                let hex: UInt32 = k % 2 == 0 ? CityFinale.Look.starlight : 0xFFFFFF
+                paintGlow(&glow, x: s.x, y: s.y, radius: lens.pixels(0.32 * star.size, depth: s.depth), color: finaleHex(hex), alpha: mountainNow.alpha * twinkle * 0.9)
+            }
+            // and specks of stardust drift down from the stars beside the tooth (held still under Reduce Motion)
+            for j in 0..<CityFinale.summitMotes {
+                let mote = CityFinale.summitMote(j, t: t, reducedMotion: rm)
+                let wp = Finale3D.stageWorld(mote.x, mote.y + mountainNow.dy, 0)
+                guard let s = lens.project(SIMD3(wp.x, wp.y, wp.z - 0.6)) else { continue }
+                let hex: UInt32 = j % 2 == 0 ? CityFinale.Look.starlight : 0xFFFFFF
+                paintGlow(&glow, x: s.x, y: s.y, radius: lens.pixels(0.2 * mote.size, depth: s.depth), color: finaleHex(hex), alpha: mountainNow.alpha * mote.alpha)
+            }
         }
         // the window at the end of the wormhole: the next city, with little wormholes in its sky
         if let win = Finale3D.wormholeWindow(t, reducedMotion: rm) {
@@ -2394,7 +2674,7 @@ extension FinalePainter {
         // only the last moment fades, so the next city at the end of the wormhole stays in sight
         let toLight = endingFollows ? 0 : CityFinale.smooth01((t - (CityFinale.end - 0.3)) / 0.3)
         let toDark = endingFollows ? CityFinale.smooth01((t - (CityFinale.end - 0.3)) / 0.3) : 0
-        fillScreen(&ctx, color: Color(red: 1, green: 0.98, blue: 0.92), alpha: flash)
+        fillScreen(&ctx, color: finaleHex(CityFinale.Look.flash), alpha: flash)
         fillScreen(&ctx, color: Color(red: 0.9, green: 1, blue: 0.98), alpha: toLight)
         fillScreen(&ctx, color: Color(red: 0.004, green: 0.012, blue: 0.047), alpha: toDark)
     }
@@ -2452,6 +2732,28 @@ extension FinalePainter {
                 paintBubbleRim(&ctx, x: x, y: b.y, r: b.r, alpha: homes)
             }
         }
+        // every few seconds a ribbon of stardust spirals up from the finished tooth toward the stars and
+        // fades back into space (the web's renderEnding; none with Reduce Motion)
+        let join = CityFinale.stardustJoin(t, reducedMotion: rm)
+        let complete = request.finishes.count == CityFinale.campaignPieces && request.finishes.allSatisfy { $0 != .empty }
+        if complete && !rm && join.tooth > 0.01 {
+            let place = CityFinale.endingMolarPlace(t, reducedMotion: rm)
+            var pose = FinaleLook.molarPose(cx: place.x, cy: place.y, scale: place.scale, t: t, faceTilt: FinaleLook.faceTilt(t, allGold: true), turn: true, reducedMotion: rm)
+            if CityFinale.endingCredit(t).index >= 0 {
+                let pinned = FinaleLook.pinnedToView(lens, x: place.x, y: place.y, scale: place.scale)
+                pose.position = pinned.position
+                pose.scale = pinned.scale
+            }
+            let middle = pose.world(SIMD3<Double>(CityFinale.Molar.bodyCenter.x, CityFinale.Molar.bodyCenter.y, -0.3))
+            let starlight = finaleHex(CityFinale.Look.starlight)
+            for j in 0..<CityFinale.Stardust.ribbonCount {
+                let r = CityFinale.stardustRibbon(j, t: t, reducedMotion: rm)
+                // drawn over the 3D view: skip the few still low behind the tooth, which it would hide
+                if r.alpha <= 0.004 || (r.z < 0 && abs(r.x) < 1.1 && r.y < 1.0) { continue }
+                guard let s = lens.project(middle + SIMD3(r.x, r.y, r.z) * pose.scale) else { continue }
+                paintGlow(&glow, x: s.x, y: s.y, radius: lens.pixels(2 * CityFinale.Stardust.moteSize * 1.1 * pose.scale, depth: s.depth), color: j % 2 == 0 ? starlight : .white, alpha: r.alpha * join.tooth * place.alpha)
+            }
+        }
         if t >= E.finaleStart {
             let local = t - E.finaleStart
             if !rm {
@@ -2470,15 +2772,16 @@ extension FinalePainter {
                     let u = hypot(b.x - a.x, b.y - a.y) * 0.78
                     let hug = CityFinale.endingHug(t, reducedMotion: rm)
                     paintFaceAt(&ctx, x: a.x, y: a.y, u: u, alpha: face.alpha, wink: face.wink, happy: hug.happyEyes)
-                    paintHugArms(&ctx, x: a.x, y: a.y, u: u, hug: hug, alpha: face.alpha, gold: allGold)
+                    paintHugArms(&ctx, x: a.x, y: a.y, u: u, hug: hug, alpha: face.alpha, pristine: allGold)
                     paintHearts(&ctx, x: a.x, y: a.y, u: u, t: t, amount: hug.hearts)
                 }
             }
             if allGold {
                 if face.alpha > 0 {
                     if !rm {
-                        // golden rain over everything as delicate falling streaks
-                        let rainCol = Color(red: 0.99, green: 0.88, blue: 0.28)
+                        // starlight rain over everything as delicate falling streaks, a few of them starlight blue
+                        let rainCol = finaleHex(CityFinale.Look.rain)
+                        let starCol = finaleHex(CityFinale.Look.starlight)
                         for k in 0..<120 {
                             let age = t - E.face - 0.03 * Double(k)
                             if age < 0 { continue }
@@ -2486,14 +2789,14 @@ extension FinalePainter {
                             let x = (Double((k * 53) % 97) / 97 - 0.5) * 30
                             let y = 22 - fall * 4.4
                             let z = Double((k * 29) % 41) / 41 * 12
-                            sparkStroke(&glow, lens: lens, head: SIMD3(x, y, z), tail: SIMD3(x, y + 0.65, z), color: rainCol, size: 0.055, alpha: 0.8)
+                            sparkStroke(&glow, lens: lens, head: SIMD3(x, y, z), tail: SIMD3(x, y + 0.65, z), color: k % 6 == 0 ? starCol : rainCol, size: 0.055, alpha: 0.8)
                         }
                     }
                 }
             }
         }
         let snapFlash = t >= E.snap && !rm ? exp(-(t - E.snap) / 0.15) * 0.22 : 0
-        fillScreen(&ctx, color: Color(red: 1, green: 0.98, blue: 0.92), alpha: snapFlash)
+        fillScreen(&ctx, color: finaleHex(CityFinale.Look.flash), alpha: snapFlash)
         fillScreen(&ctx, color: Color(red: 0.004, green: 0.012, blue: 0.047), alpha: CityFinale.smooth01((t - (E.end - 0.6)) / 0.6))
     }
 }

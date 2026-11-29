@@ -230,7 +230,7 @@ public struct RootContentView: View {
                     onOpenTutorial: { coordinator.openTutorial() },
                     onDismissTutorialOffer: { coordinator.dismissTutorialOffer() },
                     molarFinishes: coordinator.molarFinishes,
-                    onTapGoldenMolar: { coordinator.tapGoldenMolar() },
+                    onTapPrizeMolar: { coordinator.tapPrizeMolar() },
                     split: split,
                     brushResult: coordinator.brushResult,
                     brushResultSerial: coordinator.brushResultSerial,

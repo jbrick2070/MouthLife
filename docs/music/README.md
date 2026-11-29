@@ -69,9 +69,9 @@ jumps straight to the grand finale's song (or ends).
 | 8.4 – 9.2 | 15.5 – 16.5 | The sparks gather into a coin | Suspense, thinning out |
 | 9.3 – 9.4 | 17.0 – 17.9 | The probe rises to meet it | Sixteenth-note drum roll |
 | **10.1** | **18.0** | **The probe holds the coin up** | **The fanfare: the biggest hit** |
-| 10.4 | 19.5 | The Golden Molar appears | Glow |
+| 10.4 | 19.5 | The Starlight Sparkle (the big white tooth) appears | Glow |
 | 11.3 | 21.0 | The piece clicks into place | Small accent |
-| 12.1 | 22.0 | A mountain rises: a ledge per city, the molar on top | Awe, a new colour |
+| 12.1 | 22.0 | A mountain rises: a ledge per city, the Starlight Sparkle on top among the stars | Awe, a new colour |
 | **13.1** | **24.0** | **The probe hops up to its ledge** | **Accent** |
 | (14.1) | (26.0) | (The city that completes the set reaches the summit) | (Only matters for the grand finale's hand-over) |
 | **15.1 – 15.4** | **28.0 – 30.0** | **Lift off** | **Last chord on the downbeat of bar 15, and it must not resolve** (for example the V or a sus chord): there is more mountain to climb |
@@ -85,8 +85,8 @@ where the music finally comes home.
 | :--- | :--- | :--- | :--- |
 | 1.1 | 0.0 | Night sky | Hush |
 | 2.2, 2.4, 3.2, 3.4, 4.2 | 2.5, 3.5, 4.5, 5.5, 6.5 | The five pieces land, one per city | Five rising accents, every two beats |
-| **5.1** | **8.0** | **The Golden Molar snaps together** | **The biggest hit of the game** |
-| 5.1 – 6.4 | 8.0 – 11.9 | "The Golden Molar" | The triumphant theme, full |
+| **5.1** | **8.0** | **The Starlight Sparkle snaps together** | **The biggest hit of the game** |
+| 5.1 – 6.4 | 8.0 – 11.9 | "Starlight Sparkle" | The triumphant theme, full |
 | 7.1 – 26.4 | 12.0 – 51.9 | Credits, **4 bars per city**: Toronto 7–10, New Orleans 11–14, Tokyo & Chicago 15–18, Accra & Colorado 19–22, Station Aurora 23–26 | A medley: each city's groove and instruments for its 4 bars |
 | **27.1** | **52.0** | Final scene: fireworks, the five signs circling the molar | Full reprise, a key change up |
 | 28.1 / 28.4 | 54.0 / 55.5 | The molar smiles and opens its arms; on 28.4 it folds them into a hug (and, with gold in every city, winks) | A wink of a sound on 28.4 |
@@ -152,7 +152,7 @@ block into the lyrics box; then trim to the exact length in an editor.
 - **Style:** `cinematic orchestral space awe, E Lydian, 120 BPM half-time feel, divisi string orchestra, celesta and harp, glass harmonica, soft choir ahs, French horn and trumpet fanfare, timpani, heartbeat bass drum, weightless sunrise over Earth, triumphant and tender, instrumental`
 - **Structure:** `[Intro: glass harmonica and strings, held Emaj9, 2 bars] [Build: harp climbs one note per beat, 2 bars] [Timpani hit] [Theme: strings and choir soar, 3 bars] [Riser] [Hit] [Breakdown: celesta alone, 2 bars] [Timpani roll] [Horn and trumpet fanfare, 2 bars] [Bridge: C#m9 to Amaj7#11 to F#, 3 bars] [Ending: F# over E, floating, unresolved]`
 
-**6. `finale_ending.m4a` — "The Golden Molar" (C → D → E major, 120 BPM, 60.0 s)**
+**6. `finale_ending.m4a` — "Starlight Sparkle" (C → D → E major, 120 BPM, 60.0 s)**
 - Harmony and key plan: bars 1–4 hush in C major as the pieces land (five rising accents on
   2.2, 2.4, 3.2, 3.4, 4.2); **bar 5, the snap: lift to D major**, full orchestra on the main
   theme (D – A/C# – Bm7 – G – A sus – A). Credits, bars 7–26, stay in D major but each 4 bars

@@ -85,10 +85,10 @@ public enum CitySkylineArt {
 
     /// The ending's checksum for every combination of (all gold, Reduce Motion), and two hash values.
     public static let expectedEnding: [String: Double] = [
-        "gold": 10364.013,
-        "gold-reduced": 10781.16,
-        "mixed": 10358.199,
-        "mixed-reduced": 10775.346,
+        "gold": 10052.65,
+        "gold-reduced": 10476.163,
+        "mixed": 10046.835,
+        "mixed-reduced": 10470.349,
     ]
     public static let expectedHash: [Double] = [0.10232719359919429, 0.7369172223843634, 0.5687719557899982]
 

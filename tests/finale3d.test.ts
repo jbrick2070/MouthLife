@@ -10,7 +10,7 @@ import {
   endingCamera3D,
   finale3DChecksum,
   finaleCamera3D,
-  goldenMolarMesh,
+  prizeMolarMesh,
   ledge3D,
   molarRootMesh,
   mountainColumns,
@@ -55,7 +55,7 @@ describe('3D finale maths', () => {
     // (the mouth, the tunnel's rings and one more framing the window)
     const full = wormholeTeeth(T.dive, false);
     expect(full).toHaveLength(WORMHOLE.teeth * (WORMHOLE.rings + 2));
-    expect(full.filter((w) => w.gold).length).toBe((WORMHOLE.teeth * (WORMHOLE.rings + 2)) / 3);
+    expect(full.filter((w) => w.accent).length).toBe((WORMHOLE.teeth * (WORMHOLE.rings + 2)) / 3);
     for (const w of full) {
       // each crown points at the tunnel's middle, square to its ring
       expect(Math.hypot(...w.inward)).toBeCloseTo(1, 6);
@@ -99,7 +99,7 @@ describe('3D finale maths', () => {
   });
 
   it('builds a closed molar crown, two roots, and a crystal mountain the ledges sit on', () => {
-    for (const mesh of [goldenMolarMesh(), molarRootMesh(-1), molarRootMesh(1)]) {
+    for (const mesh of [prizeMolarMesh(), molarRootMesh(-1), molarRootMesh(1)]) {
       const vertices = mesh.positions.length / 3;
       expect(mesh.indices.length % 3).toBe(0);
       expect(Math.max(...mesh.indices)).toBeLessThan(vertices);

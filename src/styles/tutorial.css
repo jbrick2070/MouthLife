@@ -560,7 +560,7 @@
   }
 }
 
-/* ---- The Golden Molar's place on narrow phones ----
+/* ---- The Starlight Sparkle's place on narrow phones ----
    The row is invisible to layout (display: contents) unless a narrow phone needs it, so the ?
    button keeps its usual place everywhere else. */
 .hub-fab-row {
@@ -573,13 +573,13 @@
   margin: 0 0 6px 2px;
   border-radius: 50%;
   background: rgba(6, 28, 42, 0.88);
-  border-color: rgba(251, 191, 36, 0.55);
+  border-color: #8197a5;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
   align-items: center;
   justify-content: center;
 }
 .molar-fab.complete {
-  border-color: #fbbf24;
+  border-color: #dceff7;
 }
 @media (max-width: 520px) and (orientation: portrait) {
   .hub-fab-row {
@@ -595,11 +595,11 @@
   .molar-fab {
     display: inline-flex;
   }
-  .companion-hub #btn-golden-molar {
+  .companion-hub #btn-prize-molar {
     display: none;
   }
 }
-/* A phone on its side: the header column is narrow too, so the Golden Molar sits beside the ?
+/* A phone on its side: the header column is narrow too, so the Starlight Sparkle sits beside the ?
    at the bottom of the open side, over the scene. */
 @media (orientation: landscape) and (max-height: 520px) {
   .companion-hub .hub-fab-row {
@@ -615,7 +615,7 @@
     display: inline-flex;
     margin: 0 0 2px 2px;
   }
-  .companion-hub #btn-golden-molar {
+  .companion-hub #btn-prize-molar {
     display: none;
   }
 }

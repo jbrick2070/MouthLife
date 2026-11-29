@@ -70,7 +70,7 @@ import { TutorialOverlay } from './TutorialOverlay';
 import { askGrownUp } from './parentGate';
 import { privacyNoticeButtonHtml } from './privacyNotice';
 import { hasSeenTouch } from './touchSeen';
-import { FINALE_WORLD_IDS, goldenMolarIconSvg } from './CityFinaleOverlay';
+import { FINALE_WORLD_IDS, prizeMolarIconSvg } from './CityFinaleOverlay';
 import { molarFinishForGrade, type MolarFinish } from '../config/cityFinale';
 
 type ActiveModal = 'none' | 'profile' | 'lab' | 'history' | 'sync' | 'charity' | 'chart';
@@ -183,7 +183,7 @@ export class CompanionHubOverlay implements OverlayView {
       tutorialGate?: TutorialGate;
       isGamepadConnected?: () => boolean;
       onPlayTutorialDemo?: (pageId: TutorialPageId) => void;
-      /** Plays the ending again (offered once all five pieces of the Golden Molar are in). */
+      /** Plays the ending again (offered once all five pieces of the Starlight Sparkle are in). */
       onWatchEnding?: () => void;
     }
   ) {}
@@ -590,31 +590,31 @@ export class CompanionHubOverlay implements OverlayView {
     if (this.brushResultEl) this.container?.querySelector('.brush-result-slot')?.append(this.brushResultEl);
   }
 
-  /** Each campaign city's piece of the Golden Molar. */
+  /** Each campaign city's piece of the Starlight Sparkle. */
   private molarFinishes(): MolarFinish[] {
     const worlds = this.saveSys.getSave().worlds;
     return FINALE_WORLD_IDS.map((id) => molarFinishForGrade(worlds[id]?.bestGrade, Boolean(worlds[id]?.completed)));
   }
 
-  /** The Golden Molar on the top bar: a piece for every city cleaned. Complete, it replays the ending. */
+  /** The Starlight Sparkle on the top bar: a piece for every city cleaned. Complete, it replays the ending. */
   private buildMolarPillHtml(): string {
     const finishes = this.molarFinishes();
     const count = finishes.filter((f) => f !== 'empty').length;
     const complete = count === finishes.length;
-    const label = complete ? 'Watch the ending' : `Golden Molar: ${count} of 5`;
-    return `<button type="button" id="btn-golden-molar" class="pill-badge molar-pill${complete ? ' complete' : ''}" aria-label="${label}" title="${label}">
-      ${goldenMolarIconSvg(finishes)}<strong>${count}</strong><span class="currency-lbl">/5</span>
+    const label = complete ? 'Watch the ending' : `Starlight Sparkle: ${count} of 5`;
+    return `<button type="button" id="btn-prize-molar" class="pill-badge molar-pill${complete ? ' complete' : ''}" aria-label="${label}" title="${label}">
+      ${prizeMolarIconSvg(finishes)}<strong>${count}</strong><span class="currency-lbl">/5</span>
     </button>`;
   }
 
-  /** Narrow phones have no room in the header, so there the Golden Molar floats opposite the ? button. */
+  /** Narrow phones have no room in the header, so there the Starlight Sparkle floats opposite the ? button. */
   private buildMolarFabHtml(): string {
     const finishes = this.molarFinishes();
     const count = finishes.filter((f) => f !== 'empty').length;
     const complete = count === finishes.length;
-    const label = complete ? 'Watch the ending' : `Golden Molar: ${count} of 5`;
-    return `<button type="button" id="btn-golden-molar-fab" class="btn btn-icon molar-fab ui-interactive${complete ? ' complete' : ''}" aria-label="${label}" title="${label}">
-      ${goldenMolarIconSvg(finishes, 24)}
+    const label = complete ? 'Watch the ending' : `Starlight Sparkle: ${count} of 5`;
+    return `<button type="button" id="btn-prize-molar-fab" class="btn btn-icon molar-fab ui-interactive${complete ? ' complete' : ''}" aria-label="${label}" title="${label}">
+      ${prizeMolarIconSvg(finishes, 24)}
     </button>`;
   }
 
@@ -1825,13 +1825,13 @@ export class CompanionHubOverlay implements OverlayView {
       this.syncMuteUi();
     });
 
-    this.container.querySelectorAll('#btn-golden-molar, #btn-golden-molar-fab').forEach((btn) =>
+    this.container.querySelectorAll('#btn-prize-molar, #btn-prize-molar-fab').forEach((btn) =>
       btn.addEventListener('click', () => {
         this.actions.onPlayUiTap();
         if (this.molarFinishes().every((f) => f !== 'empty') && this.actions.onWatchEnding) {
           this.actions.onWatchEnding();
         } else {
-          this.setStatusBanner('Clean every city to finish the Golden Molar.');
+          this.setStatusBanner('Clean every city to finish the Starlight Sparkle.');
         }
       })
     );

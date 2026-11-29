@@ -4,8 +4,9 @@ import WidgetKit
 
 // The Home Screen and Lock Screen widgets, as plain SwiftUI so they also render on a Mac in tests.
 // The widget extension (`MouthLifeWidgets`) wraps them with the timeline and the removable
-// background. Same purple and gold as the watch. Round, calm shapes only: under StandBy's and
-// HomeView's red night tint nothing may look like an alarm.
+// background. Same purple and gold as the watch (gold marks brushing progress; the happy tooth is
+// the game's white Starlight Sparkle). Round, calm shapes only: under StandBy's and HomeView's red
+// night tint nothing may look like an alarm.
 
 /// The widgets' colours (the watch's palette: `WatchLook` in MouthLifeWatchUI).
 public enum WidgetLook {
@@ -14,6 +15,13 @@ public enum WidgetLook {
     public static let gold = Color(red: 0.992, green: 0.725, blue: 0.153)
     public static let lavender = Color(red: 0.91, green: 0.85, blue: 1.0)
     public static let soft = lavender.opacity(0.6)
+    /// The happy tooth (the game's Starlight Sparkle): brilliant white shading to ice (`#FFFFFF` to
+    /// `#DCEAF1`), a solid `#456581` outline, and still sparkle stars in starlight blue `#C9EEFF`.
+    /// Mirrors CityFinale's Pristine finish and Look.keyline / Look.starlight in MouthLifeCore.
+    public static let pristineLight = Color(red: 1, green: 1, blue: 1)
+    public static let pristineShadow = Color(red: 0.863, green: 0.918, blue: 0.945)
+    public static let keyline = Color(red: 0.271, green: 0.396, blue: 0.506)
+    public static let starlight = Color(red: 0.788, green: 0.933, blue: 1.0)
 
     /// The removable background (the extension puts it in `containerBackground(for: .widget)`).
     public static var background: LinearGradient {
@@ -148,10 +156,11 @@ public struct DayTooth: View {
     }
 }
 
-/// Today's big tooth: its face follows the day (`ToothMood`) and is drawn like the smiling Golden
-/// Molar at the end of the game (`CityFinaleView.paintFaceAt`): big eyes with a shine, a wide smile,
-/// pink cheeks. Happy at the end of the day = the gold molar itself. It holds a toothbrush while a
-/// brush is due.
+/// Today's big tooth: its face follows the day (`ToothMood`) and is drawn like the smiling tooth at
+/// the end of the game, the Starlight Sparkle (`CityFinaleView.paintFaceAt`): big eyes with a shine,
+/// a wide smile, pink cheeks. Happy at the end of the day = the Starlight Sparkle itself: brilliant
+/// white with a cool rim and a solid outline (so it holds on a light surface too). It holds a
+/// toothbrush while a brush is due.
 public struct MoodTooth: View {
     @Environment(\.widgetRenderingMode) private var renderingMode
     let mood: ToothMood
@@ -164,40 +173,48 @@ public struct MoodTooth: View {
         self.size = size
     }
 
-    private var gold: Bool { mood == .happy }
+    /// Happy at the end of the day: the game's Starlight Sparkle, the Pristine white tooth.
+    private var pristine: Bool { mood == .happy }
 
     public var body: some View {
         ZStack {
             if renderingMode == .accented {
                 // a tinted or clear Home Screen paints each layer in one colour: an outline with a
-                // see-through body keeps the face readable
-                ToothShape().fill(Color.white.opacity(gold ? 0.3 : 0.14)).widgetAccentable(gold)
-                ToothShape().stroke(Color.white, lineWidth: size * 0.045).widgetAccentable(gold)
+                // see-through body keeps the face readable (and happy keeps its fuller fill)
+                ToothShape().fill(Color.white.opacity(pristine ? 0.3 : 0.14)).widgetAccentable(pristine)
+                ToothShape().stroke(Color.white, lineWidth: size * 0.045).widgetAccentable(pristine)
                 MolarFace(mood: mood, mono: true)
                     .frame(width: size * 0.62, height: size * 0.4)
                     .offset(y: -size * 0.06)
+            } else if pristine {
+                // brilliant white inside a solid outline (it holds on a light surface too)
+                ToothShape().fill(LinearGradient(colors: [WidgetLook.pristineLight, WidgetLook.pristineShadow], startPoint: .topLeading, endPoint: .bottomTrailing))
+                ToothShape().stroke(WidgetLook.keyline, lineWidth: size * 0.035)
+                // enamel shine
+                Capsule()
+                    .fill(Color.white.opacity(0.9))
+                    .frame(width: size * 0.07, height: size * 0.18)
+                    .rotationEffect(.degrees(-25))
+                    .offset(x: -size * 0.27, y: -size * 0.22)
+                MolarFace(mood: mood)
+                    .frame(width: size * 0.62, height: size * 0.4)
+                    .offset(y: -size * 0.06)
             } else {
-                ToothShape().fill(gold ? WidgetLook.gold : Color.white)
-                ToothShape().stroke(gold ? MolarFace.brown.opacity(0.35) : WidgetLook.lavender, lineWidth: size * 0.035)
-                if gold {
-                    // enamel shine
-                    Capsule()
-                        .fill(Color.white.opacity(0.6))
-                        .frame(width: size * 0.07, height: size * 0.18)
-                        .rotationEffect(.degrees(-25))
-                        .offset(x: -size * 0.27, y: -size * 0.22)
-                }
+                ToothShape().fill(Color.white)
+                ToothShape().stroke(WidgetLook.lavender, lineWidth: size * 0.035)
                 MolarFace(mood: mood)
                     .frame(width: size * 0.62, height: size * 0.4)
                     .offset(y: -size * 0.06)
             }
-            if gold && !due {
+            if pristine && !due {
+                // still stardust sparkles in starlight blue, edged in the outline colour so they hold on a light surface
                 ZStack {
                     Image(systemName: "sparkle").font(.system(size: size * 0.22, weight: .bold)).offset(x: size * 0.42, y: -size * 0.42)
                     Image(systemName: "sparkle").font(.system(size: size * 0.15, weight: .bold)).offset(x: -size * 0.46, y: -size * 0.36)
                     Image(systemName: "sparkle").font(.system(size: size * 0.12, weight: .bold)).offset(x: size * 0.47, y: size * 0.02)
                 }
-                .foregroundStyle(WidgetLook.gold)
+                .foregroundStyle(WidgetLook.starlight)
+                .shadow(color: renderingMode == .fullColor ? WidgetLook.keyline : .clear, radius: 0.6)
                 .widgetAccentable()
             }
             if due {
@@ -210,7 +227,7 @@ public struct MoodTooth: View {
     }
 }
 
-/// The Golden Molar's face from the game's ending, in four moods. Drawn in a unit box whose width is
+/// The Starlight Sparkle's face from the game's ending, in four moods. Drawn in a unit box whose width is
 /// about two face units (the eyes sit at ±0.3 units, as in `CityFinaleView.paintFaceAt`).
 public struct MolarFace: View {
     static let brown = Color(red: 0.26, green: 0.13, blue: 0.02)

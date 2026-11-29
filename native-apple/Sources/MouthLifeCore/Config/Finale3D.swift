@@ -1,7 +1,7 @@
 import Foundation
 
 // The city finale in 3D: where everything stands in the world, how the camera moves, and the shapes
-// both editions build (the Golden Molar's crown and roots, the crystal mountain), as pure functions.
+// both editions build (the Starlight Sparkle's crown and roots, the crystal mountain), as pure functions.
 //
 // This is the Swift half of src/config/finale3d.ts, which explains each part. The show's timing and
 // its 2D layout stay in CityFinale.swift; this lifts them into a world with depth. CitySkylineArt
@@ -108,8 +108,8 @@ public enum Finale3D {
         public let tangent: Vec3
         /// Includes the pop-in (renderers scale the tooth mesh by it; 0 hides the tooth).
         public let scale: Double
-        /// Every third tooth is gold, the rest porcelain.
-        public let gold: Bool
+        /// Every third tooth is an accent (Polished enamel), the rest Clean.
+        public let accent: Bool
         /// 0 at the mouth of the tunnel, 1 at its far end: renderers tint toward the next city by it.
         public let depth: Double
         /// Which ring: 0 the mouth, then the tunnel's rings, and the last one round the window.
@@ -151,7 +151,7 @@ public enum Finale3D {
                     inward: -radial,
                     tangent: e1 * -sn + e2 * cs,
                     scale: W.toothScale * grow * (1 - W.ringShrink * Double(min(k, W.rings))),
-                    gold: (j + k) % 3 == 0,
+                    accent: (j + k) % 3 == 0,
                     depth: min(1, Double(k) / Double(max(1, W.rings))),
                     ring: k
                 ))
@@ -180,10 +180,10 @@ public enum Finale3D {
         return WormholeWindow(center: alongWormhole(wormholeCenter(), wormholeWindowDistance()), radius: Wormhole.windowRadius, alpha: alpha, fill: 0)
     }
 
-    /// The tooth the wormhole is built from: the Golden Molar's crown and roots at low detail, centred
+    /// The tooth the wormhole is built from: the Starlight Sparkle's crown and roots at low detail, centred
     /// on its middle (molar units, crown toward +z, roots spreading along x).
     public static func wormholeToothMesh() -> MeshData {
-        let parts = [goldenMolarMesh(segments: 24, rings: 6), molarRootMesh(side: -1, segments: 8, rings: 5), molarRootMesh(side: 1, segments: 8, rings: 5)]
+        let parts = [prizeMolarMesh(segments: 24, rings: 6), molarRootMesh(side: -1, segments: 8, rings: 5), molarRootMesh(side: 1, segments: 8, rings: 5)]
         let o = CityFinale.Molar.bodyCenter
         var positions: [Double] = []
         var normals: [Double] = []
@@ -569,7 +569,7 @@ public enum Finale3D {
         return out
     }
 
-    // MARK: - The Golden Molar's crown, as a mesh
+    // MARK: - The Starlight Sparkle's crown, as a mesh
 
     public struct MeshData: Sendable {
         public var positions: [Double] = []
@@ -663,9 +663,9 @@ public enum Finale3D {
         mesh.normals = n
     }
 
-    /// The Golden Molar's crown as a closed mesh in molar units: x, y across the chewing surface, z up
+    /// The Starlight Sparkle's crown as a closed mesh in molar units: x, y across the chewing surface, z up
     /// out of it. The top follows the cusps and grooves; the sides narrow toward the roots.
-    public static func goldenMolarMesh(segments: Int = 72, rings: Int = 14) -> MeshData {
+    public static func prizeMolarMesh(segments: Int = 72, rings: Int = 14) -> MeshData {
         var mesh = MeshData()
         let o = CityFinale.Molar.bodyCenter
         var radii: [Double] = []
@@ -901,7 +901,7 @@ public enum Finale3D {
                     sum += e.x * 0.01 + e.y * 0.02 + e.z * 0.03 + e.roll * 0.001 + e.scale + e.alpha + e.glint * 0.1
                 }
                 for w in wormholeTeeth(t, reducedMotion: rm) {
-                    sum += w.pos.x * 0.01 + w.pos.y * 0.02 + w.pos.z * 0.03 + w.inward.y * 0.04 + w.tangent.z * 0.05 + w.scale + (w.gold ? 0.1 : 0) + w.depth * 0.2
+                    sum += w.pos.x * 0.01 + w.pos.y * 0.02 + w.pos.z * 0.03 + w.inward.y * 0.04 + w.tangent.z * 0.05 + w.scale + (w.accent ? 0.1 : 0) + w.depth * 0.2
                 }
                 if let win = wormholeWindow(t, reducedMotion: rm) {
                     sum += win.center.x * 0.1 + win.center.y * 0.2 + win.center.z * 0.3 + win.radius + win.alpha + win.fill * 2
@@ -927,7 +927,7 @@ public enum Finale3D {
             let p = skylineWorld(x, 3, 12)
             sum += p.x + p.y + p.z
         }
-        sum += sumMesh(goldenMolarMesh())
+        sum += sumMesh(prizeMolarMesh())
         sum += sumMesh(molarRootMesh(side: -1)) + sumMesh(molarRootMesh(side: 1)) * 2
         sum += sumMesh(wormholeToothMesh()) * 3
         for c in mountainColumns() { sum += c.x * 0.01 + c.z * 0.02 + c.top * 0.03 + c.radius + c.height * 0.001 }

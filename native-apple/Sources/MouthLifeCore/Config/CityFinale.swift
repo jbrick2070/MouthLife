@@ -1,6 +1,6 @@
 import Foundation
 
-// City finales: the show a city puts on when the player seals its last zone, and the Golden Molar
+// City finales: the show a city puts on when the player seals its last zone, and the Starlight Sparkle
 // its pieces build. Every city ends the same way (hush, rise, wave of light, blaze, show, the city's
 // sign in sparks, the prize, the molar, liftoff), and sealing all five plays the ending.
 //
@@ -75,8 +75,11 @@ public struct FinaleNote: Equatable, Sendable {
     }
 }
 
+/// A piece's finish, good to best: a healthy white tooth that gets brighter, never metal (a gold
+/// tooth made people think of dental work). Derived from the city's best grade in the save, so
+/// nothing new is stored and Sync Codes are unchanged.
 public enum MolarFinish: String, CaseIterable, Sendable {
-    case empty, pearl, silver, gold
+    case empty, clean, polished, pristine
 }
 
 public enum FinaleSpace: Sendable {
@@ -136,7 +139,7 @@ public enum CityFinale {
     public static let showSeconds = 5.5
 
     /// The ending: exactly 72 s. A recorded ending song is written to 60 s (`songEnd`); the last
-    /// 12 s are the Golden Molar's long hug, under the score's own music-box lullaby.
+    /// 12 s are the Starlight Sparkle's long hug, under the score's own music-box lullaby.
     public enum Ending {
         public static let fadeEnd = 1.0
         public static let firstPiece = 1.5
@@ -150,7 +153,7 @@ public enum CityFinale {
         public static let wink = 55.5
         /// A recorded ending song is written to end here; the score's own lullaby carries the rest.
         public static let songEnd = 60.0
-        /// All gold: the molar winks once more, to say goodbye.
+        /// Gold in every city (every piece Pristine): the molar winks once more, to say goodbye.
         public static let goodbyeWink = 69.0
         /// The hug runs from the face to here: 18 s.
         public static let end = 72.0
@@ -372,7 +375,7 @@ public enum CityFinale {
         return s <= 0 || s >= 1 ? 0 : sin(Double.pi * s)
     }
 
-    /// "A hug for you" at the very end: once its face is on, the Golden Molar opens its arms wide to
+    /// "A hug for you" at the very end: once its face is on, the Starlight Sparkle opens its arms wide to
     /// the child and folds them into a hug on the wink. Then it holds the hug for the rest of the
     /// ending (18 s from the face): a gentle squeeze with happy eyes and a puff of hearts at each of
     /// `Ending.squeezes`, breathing softly in between. With Reduce Motion the arms fade in already
@@ -427,7 +430,7 @@ public enum CityFinale {
         return (age, min(1, age / 0.25) * max(0, 1 - age / Ending.heartLife))
     }
 
-    /// How far the five city bubbles over the Golden Molar's pieces have faded in (grand finale, 0..1).
+    /// How far the five city bubbles over the Starlight Sparkle's pieces have faded in (grand finale, 0..1).
     public static func endingCityBubbles(_ t: Double) -> Double {
         smooth01((t - (Ending.finaleStart + 0.6)) / 0.8)
     }
@@ -571,6 +574,27 @@ public enum CityFinale {
     /// The molar's size on the summit, relative to Molar.scale.
     public static let molarOnSummit = 0.34
 
+    /// The climb ends at the stars, in the starry space where the story began: a few small stars
+    /// twinkle round the summit where the Starlight Sparkle waits (stage units, before the mountain's
+    /// rise; `size` relative, `phase` in radians). Every other one is starlight blue, the rest white.
+    /// The web's SUMMIT_STARS.
+    public static let summitStars: [(x: Double, y: Double, size: Double, phase: Double)] = [
+        (-0.36, 0.78, 1.0, 0.0),
+        (0.33, 0.84, 0.8, 1.7),
+        (-0.15, 0.93, 0.65, 3.1),
+        (0.46, 0.66, 0.7, 4.4),
+        (-0.5, 0.6, 0.6, 2.3),
+        (0.12, 0.97, 0.85, 5.2),
+        (0.25, 0.92, 0.55, 0.9),
+    ]
+
+    /// How bright summit star `k` is at time t (0..1): a slow twinkle, still under Reduce Motion.
+    public static func summitStarTwinkle(_ k: Int, t: Double, reducedMotion: Bool) -> Double {
+        if reducedMotion { return 0.75 }
+        guard k >= 0, k < summitStars.count else { return 0 }
+        return 0.55 + 0.45 * sin(t * (1.9 + 0.31 * Double(k)) + summitStars[k].phase)
+    }
+
     public static func mountain(_ t: Double, reducedMotion: Bool) -> (alpha: Double, dy: Double) {
         if t < molarEnd { return (0, Mountain.riseFrom) }
         let s = (t - molarEnd) / 0.8
@@ -597,9 +621,9 @@ public enum CityFinale {
         return (left, next)
     }
 
-    /// The finishes the checksum uses: every city up to `slotIndex` cleaned (gold, silver, pearl in turn).
+    /// The finishes the checksum uses: every city up to `slotIndex` cleaned (Pristine, Polished, Clean in turn).
     public static func checksumFinishes(_ slotIndex: Int) -> [MolarFinish] {
-        let cycle: [MolarFinish] = [.gold, .silver, .pearl]
+        let cycle: [MolarFinish] = [.pristine, .polished, .clean]
         return (0..<campaignPieces).map { $0 <= slotIndex ? cycle[$0 % 3] : .empty }
     }
 
@@ -670,7 +694,7 @@ public enum CityFinale {
         )
     }
 
-    // MARK: - The Golden Molar
+    // MARK: - The Starlight Sparkle
 
     /// A lower first molar seen from above: five cusps, one per city, in campaign order.
     public enum Molar {
@@ -696,22 +720,267 @@ public enum CityFinale {
         ]
     }
 
-    /// Light and dark colours of each finish.
+    /// Highlight and shadow of each finish (sRGB), for the soft shine across a flat piece.
     public static func finishColors(_ finish: MolarFinish) -> (light: UInt32, dark: UInt32) {
         switch finish {
         case .empty: return (0x1e293b, 0x0f172a)
-        case .pearl: return (0xfff7ed, 0xd6d3d1)
-        case .silver: return (0xf8fafc, 0x94a3b8)
-        case .gold: return (0xfef3c7, 0xd97706)
+        case .clean: return (0xdfdbd1, 0xaea79a)
+        case .polished: return (0xf2f5f3, 0xbfced6)
+        case .pristine: return (0xffffff, 0xdceaf1)
         }
     }
 
+    /// A finish as enamel in 3D: its base colour (sRGB) and how it takes the light. Never metal.
+    public struct Enamel: Equatable, Sendable {
+        public let base: UInt32
+        public let roughness: Double
+        public let clearCoat: Double
+        public let clearCoatRoughness: Double
+    }
+
+    /// Warm, softly shaded Clean; a brighter, tighter Polished; brilliant white Pristine (an empty
+    /// slot has no piece, so it is drawn as Clean wherever a piece must show).
+    public static func finishEnamel(_ finish: MolarFinish) -> Enamel {
+        switch finish {
+        case .empty, .clean: return Enamel(base: 0xd5cfc1, roughness: 0.56, clearCoat: 0.1, clearCoatRoughness: 0.42)
+        case .polished: return Enamel(base: 0xe8eeeb, roughness: 0.43, clearCoat: 0.19, clearCoatRoughness: 0.33)
+        case .pristine: return Enamel(base: 0xf7fafc, roughness: 0.36, clearCoat: 0.25, clearCoatRoughness: 0.28)
+        }
+    }
+
+    /// The glow behind a piece: its finish's light colour, at this opacity at its brightest.
+    public static func finishGlow(_ finish: MolarFinish) -> (color: UInt32, peak: Double) {
+        switch finish {
+        case .empty: return (0x1e293b, 0)
+        case .clean: return (0xdfdbd1, 0.2)
+        case .polished: return (0xf2f5f3, 0.35)
+        case .pristine: return (0xffffff, 0.55)
+        }
+    }
+
+    /// The other colours of the Starlight Sparkle and its show (sRGB): the web's PRIZE_LOOK.
+    public enum Look {
+        /// Starlight blue: the stardust's main tint, the summit's glow, the way into the ending.
+        public static let starlight: UInt32 = 0xc9eeff
+        /// The crown's edge, and the matte lip round each socket.
+        public static let crownEdge: UInt32 = 0x8197a5
+        /// An empty socket.
+        public static let recess: UInt32 = 0x0f172a
+        /// A city's sign stamped into a piece.
+        public static let groove: UInt32 = 0x526578
+        /// The reveal's rays, at most `raysPeak` opaque.
+        public static let rays: UInt32 = 0xeef7ff
+        public static let raysPeak = 0.3
+        /// The light that sweeps across the molar as it snaps together.
+        public static let sweep: UInt32 = 0xf3faff
+        /// The all-Pristine tooth's edge light, the mountain's peak, the backdrop's rays.
+        public static let rim: UInt32 = 0xdcefff
+        /// The brief flash as the probe takes a piece and the molar snaps together.
+        public static let flash: UInt32 = 0xf6faff
+        /// An earned ledge and dot on the climb; the finished molar chip's border and count.
+        public static let ledge: UInt32 = 0xdceff7
+        /// An earned ledge's faint light.
+        public static let ledgeGlow: UInt32 = 0x9ddbf4
+        /// The lit route up the mountain.
+        public static let link: UInt32 = 0xa7d8ec
+        /// The crystals at the top of the mountain.
+        public static let summitCrystal: UInt32 = 0xb9daea
+        /// The surprise's falling sparkles (a few in `starlight`).
+        public static let rain: UInt32 = 0xeaf7ff
+        /// The solid outline wherever the white tooth may sit on a light surface.
+        public static let keyline: UInt32 = 0x456581
+        /// Words on an earned finish pill; the count on a light surface.
+        public static let ink: UInt32 = 0x17263a
+        /// The finale's title and the surprise line.
+        public static let title: UInt32 = 0xf6faff
+        /// The piece count and the hint.
+        public static let caption: UInt32 = 0xdcebf4
+        /// "2 more to the top".
+        public static let climbText: UInt32 = 0xf2faff
+    }
+
+    // MARK: - The stardust
+
+    /// A swarm kind (the web's StardustKind): how many motes, their orbit radius and angular speed
+    /// ranges (molar units round the piece's middle, or round the crown's middle for the tooth), how
+    /// far they bob, their size and brightness, and the seed of their parameters (`hash`).
+    public struct StardustKind: Equatable, Sendable {
+        public let count: Int
+        public let rMin, rMax, wMin, wMax, bobMin, bobMax, size, alpha: Double
+        public let seed: Int
+    }
+
+    /// The stardust of the opening ("Your Smile Is Made of Stardust") comes back and swims round the
+    /// prize like a school of fish or fireflies: round each Pristine piece a school of motes, some
+    /// close and quick, some wide and slow, rising and dipping, each twinkling (a Polished piece has a
+    /// few faint slow ones, a Clean piece none). When the tooth is finished the schools join into one
+    /// swarm round the whole tooth, and every few seconds a ribbon of motes spirals up to the stars.
+    /// The web's STARDUST, number for number.
+    public enum Stardust {
+        public static let pristine = StardustKind(count: 24, rMin: 0.32, rMax: 0.72, wMin: 0.9, wMax: 2.6, bobMin: 0.03, bobMax: 0.13, size: 1, alpha: 1, seed: 500)
+        public static let polished = StardustKind(count: 6, rMin: 0.32, rMax: 0.52, wMin: 0.35, wMax: 0.8, bobMin: 0.02, bobMax: 0.06, size: 0.75, alpha: 0.45, seed: 540)
+        public static let tooth = StardustKind(count: 160, rMin: 1.15, rMax: 1.9, wMin: 0.45, wMax: 1.4, bobMin: 0.08, bobMax: 0.42, size: 1.15, alpha: 1, seed: 580)
+        public static let toothMixed = StardustKind(count: 90, rMin: 1.15, rMax: 1.9, wMin: 0.45, wMax: 1.4, bobMin: 0.08, bobMax: 0.42, size: 1, alpha: 0.6, seed: 580)
+        /// A mote's radius in molar units at size 1.
+        public static let moteSize = 0.06
+        /// A cusp's school swims this far above its piece (molar units, out of the chewing surface).
+        public static let cuspLift = 0.16
+        /// About one mote in five swims the other way.
+        public static let counterShare = 0.2
+        /// The swim's surge: phi = p1 + w t + surge sin(surgeRate t + p2).
+        public static let surge = 0.35
+        public static let surgeRate = 0.7
+        /// Twinkle: 0.55 + 0.45 sin(twinkleRate t + p4)^2.
+        public static let twinkleRate = 3.1
+        /// White, starlight blue, and a few faint lilac and peach motes: starlight, not snow.
+        public static let colors: [UInt32] = [0xffffff, 0xc9eeff, 0xe9d5ff, 0xffe4d6]
+        /// Where each tint's share ends (white, blue, lilac; peach the rest).
+        public static let tintCuts: [Double] = [0.46, 0.86, 0.94]
+        /// Reduce Motion: every mote is held still where it is at this moment (no twinkle).
+        public static let stillTime = 1.3
+        /// Ribbons rising from the finished tooth: motes, every few seconds, each lasting, first after the snap.
+        public static let ribbonCount = 20
+        public static let ribbonEvery = 4.0
+        public static let ribbonLife = 2.6
+        public static let ribbonStart = 2.0
+    }
+
+    /// One mote's fixed parameters (built once): orbit radius, angular speed (negative: the other
+    /// way), bob height and rate, four phases, tilt about x then y, size, tint index.
+    public struct StardustMote: Equatable, Sendable {
+        public let r, w, bob, f, p1, p2, p3, p4, tiltX, tiltY, size: Double
+        public let tint: Int
+    }
+
+    /// Mote k of a swarm kind: close motes swim quickly, wide ones slowly.
+    public static func stardustMote(_ kind: StardustKind, _ k: Int) -> StardustMote {
+        func h(_ n: Int) -> Double { hash(k, kind.seed + n) }
+        let u = h(1)
+        let speed = (kind.wMax - (kind.wMax - kind.wMin) * u) * (0.85 + 0.3 * h(2))
+        let tau = Double.pi * 2
+        let pick = h(13)
+        let cuts = Stardust.tintCuts
+        return StardustMote(
+            r: kind.rMin + (kind.rMax - kind.rMin) * u,
+            w: h(3) < Stardust.counterShare ? -speed : speed,
+            bob: kind.bobMin + (kind.bobMax - kind.bobMin) * h(4),
+            f: 0.6 + 0.9 * h(5),
+            p1: tau * h(6),
+            p2: tau * h(7),
+            p3: tau * h(8),
+            p4: tau * h(9),
+            tiltX: (h(10) - 0.5) * 0.9,
+            tiltY: (h(11) - 0.5) * 0.9,
+            size: kind.size * (0.6 + 0.8 * h(12)),
+            tint: pick < cuts[0] ? 0 : (pick < cuts[1] ? 1 : (pick < cuts[2] ? 2 : 3))
+        )
+    }
+
+    /// Every mote of a swarm kind, in order.
+    public static func stardustMotes(_ kind: StardustKind) -> [StardustMote] {
+        (0..<kind.count).map { stardustMote(kind, $0) }
+    }
+
+    /// Where a mote is at time t, relative to its swarm's middle: an orbit of radius r in the x-z
+    /// plane, bobbing along y, tilted about x then y. A cusp's school uses (x, z, y): its orbit lies
+    /// on the chewing surface, bobbing out of it.
+    public static func stardustOffset(_ m: StardustMote, _ t: Double) -> (x: Double, y: Double, z: Double) {
+        let phi = m.p1 + m.w * t + Stardust.surge * sin(Stardust.surgeRate * t + m.p2)
+        let x0 = m.r * cos(phi)
+        let y0 = m.bob * sin(m.f * t + m.p3)
+        let z0 = m.r * sin(phi)
+        let cx = cos(m.tiltX), sx = sin(m.tiltX)
+        let y1 = y0 * cx - z0 * sx
+        let z1 = y0 * sx + z0 * cx
+        let cy = cos(m.tiltY), sy = sin(m.tiltY)
+        return (x0 * cy + z1 * sy, y1, -x0 * sy + z1 * cy)
+    }
+
+    /// How bright a mote is at time t (0.55..1).
+    public static func stardustTwinkle(_ m: StardustMote, _ t: Double) -> Double {
+        let s = sin(Stardust.twinkleRate * t + m.p4)
+        return 0.55 + 0.45 * s * s
+    }
+
+    /// A school appearing as its piece seats, `age` seconds ago: the motes burst outward (to 1.8
+    /// times their orbits in 0.4 s), then settle back in. With Reduce Motion they only fade in.
+    public static func stardustPuff(_ age: Double, reducedMotion: Bool) -> (spread: Double, alpha: Double) {
+        if age < 0 { return (reducedMotion ? 1 : 0.3, 0) }
+        if reducedMotion { return (1, smooth01(age / 0.5)) }
+        let alpha = smooth01(age / 0.12)
+        if age < 0.4 {
+            let x = age / 0.4
+            return (0.3 + 1.5 * (1 - (1 - x) * (1 - x)), alpha)
+        }
+        return (1 + 0.8 * (1 - smooth01((age - 0.4) / 0.8)), alpha)
+    }
+
+    /// A tap on the finished tooth `age` seconds ago: the swarm scatters outward (to twice its orbits)
+    /// and swims back over 1.5 s (none with Reduce Motion).
+    public static func stardustScatter(_ age: Double, reducedMotion: Bool) -> Double {
+        if reducedMotion || age < 0 || age >= 1.5 { return 1 }
+        if age < 0.18 {
+            let x = age / 0.18
+            return 1 + (1 - (1 - x) * (1 - x))
+        }
+        return 1 + (1 - smooth01((age - 0.18) / 1.32))
+    }
+
+    /// The ending (time t): as the tooth snaps together the cusps' schools fade into one swarm round
+    /// the whole tooth, which gathers out from the crown. With Reduce Motion it only fades.
+    public static func stardustJoin(_ t: Double, reducedMotion: Bool) -> (cusps: Double, tooth: Double, spread: Double) {
+        let snap = Ending.snap
+        return (
+            1 - smooth01((t - snap) / 1.0),
+            smooth01((t - snap - 0.2) / 1.0),
+            reducedMotion ? 1 : 0.35 + 0.65 * smooth01((t - snap) / 1.4)
+        )
+    }
+
+    /// Mote j of the ribbon rising from the finished tooth at ending time t (every
+    /// `Stardust.ribbonEvery` seconds from the snap): it spirals up toward the stars and fades as it
+    /// goes back to space. Its place round the crown's middle in molar units (y up) and brightness
+    /// (0: not shown; always 0 with Reduce Motion).
+    public static func stardustRibbon(_ j: Int, t: Double, reducedMotion: Bool) -> (x: Double, y: Double, z: Double, alpha: Double) {
+        let start = Ending.snap + Stardust.ribbonStart
+        if reducedMotion || t < start || j < 0 || j >= Stardust.ribbonCount { return (0, 0, 0, 0) }
+        let n = floor((t - start) / Stardust.ribbonEvery)
+        let a = t - start - n * Stardust.ribbonEvery - Double(j) * 0.045
+        if a < 0 || a > Stardust.ribbonLife { return (0, 0, 0, 0) }
+        let angle = n * 2.399963 + 2.8 * a + Double(j) * 0.21
+        let radius = 1.25 * (1 - 0.4 * a / Stardust.ribbonLife)
+        let alpha = sin(Double.pi * a / Stardust.ribbonLife) * (1 - Double(j) / Double(Stardust.ribbonCount + 6))
+        return (radius * cos(angle), -0.2 + 1.6 * a, radius * sin(angle), alpha)
+    }
+
+    /// The summit stars that motes drift down from: the ones beside the tooth, never over it.
+    public static let summitMoteStars = [0, 1, 3, 4]
+    /// How many summit motes there are.
+    public static var summitMotes: Int { summitMoteStars.count * 2 }
+
+    /// Summit mote j (two per star in `summitMoteStars`) at time t: a speck of stardust drifting
+    /// slowly down from its star and twinkling (stage units, before the mountain's rise). Reduce
+    /// Motion holds it still, half way down.
+    public static func summitMote(_ j: Int, t: Double, reducedMotion: Bool) -> (x: Double, y: Double, alpha: Double, size: Double) {
+        let star = summitStars[summitMoteStars[j % summitMoteStars.count]]
+        let raw = t * 0.18 + hash(j, 701)
+        let c = reducedMotion ? 0.5 : raw - floor(raw)
+        let s = sin(Stardust.twinkleRate * t + Double(j))
+        return (
+            star.x + 0.025 * sin(c * Double.pi * 2 + Double(j)),
+            star.y - 0.04 - 0.22 * c,
+            reducedMotion ? 0.5 : 0.85 * sin(Double.pi * c) * (0.55 + 0.45 * s * s),
+            0.5 + 0.3 * hash(j, 702)
+        )
+    }
+
+    /// Completed below A: Clean; A or S: Polished; Fluoride Gold: Pristine.
     public static func finish(for grade: MasteryGrade?, completed: Bool) -> MolarFinish {
         guard completed else { return .empty }
         switch grade {
-        case .fluorapatiteGold: return .gold
-        case .a, .s: return .silver
-        default: return .pearl
+        case .fluorapatiteGold: return .pristine
+        case .a, .s: return .polished
+        default: return .clean
         }
     }
 
@@ -965,7 +1234,7 @@ public enum CityFinale {
     public static func notes(_ plan: CityFinalePlan, finishes: [MolarFinish], slotIndex: Int, reducedMotion: Bool) -> [FinaleNote] {
         let tonic = plan.tonic
         let v = FinaleVoice(plan.voice)
-        let finish: MolarFinish = slotIndex >= 0 && slotIndex < finishes.count ? finishes[slotIndex] : .pearl
+        let finish: MolarFinish = slotIndex >= 0 && slotIndex < finishes.count ? finishes[slotIndex] : .clean
         let atTop = climbStatus(finishes).left == 0
         var notes: [FinaleNote] = []
         func add(_ t: Double, _ voice: FinaleVoice, _ midi: Int, _ dur: Double, _ vel: Double, _ pan: Double = 0) {
@@ -1039,10 +1308,10 @@ public enum CityFinale {
         add(slot, .marimba, tonic + 12, 0.2, 0.7)
         add(slot + 0.05, .bell, tonic + 19, 0.6, 0.5)
         switch finish {
-        case .gold:
+        case .pristine:
             for k in 0..<8 { add(slot + 0.4 + 0.05 * Double(k), .celesta, tonic + 12 + penta(k), 0.4, 0.45) }
             add(slot + 0.45, .sparkle, tonic, 0.9, 0.45)
-        case .silver:
+        case .polished:
             add(slot + 0.4, .bell, tonic + 24, 0.6, 0.4)
             add(slot + 0.55, .bell, tonic + 28, 0.6, 0.4)
         default:
@@ -1086,13 +1355,25 @@ public enum CityFinale {
     /// How long the molar takes to fade out before, and back in after, each move with Reduce Motion.
     public static let endingMolarSwap = 0.6
 
+    /// The molar during the credits' flyovers (stage units): big enough to fill a good part of the
+    /// frame with its stardust (three quarters of its usual size), and low enough that it fits a phone
+    /// held sideways, where the stage reaches only one unit above the middle. The web's
+    /// ENDING_FLYOVER_MOLAR.
+    public static let endingFlyoverMolar = (x: 0.0, y: 0.324, scale: Molar.scale * 0.75)
+
+    /// Where each city's credit (its name, then its host) begins during the flyovers, in stage units:
+    /// just under the molar's roots and its swarm, so the words never overlap them. The web's
+    /// ENDING_CREDIT_TOP.
+    public static let endingCreditTop = -0.07
+
     /// Where the molar sits during each part of the ending (stage units) and how big it is. It glides
-    /// and shrinks up out of the way of the credits, then comes back for the last scene; with Reduce
+    /// and shrinks up out of the way of the credits (`endingFlyoverMolar`), then comes back for the
+    /// last scene; with Reduce
     /// Motion it never moves or grows: it fades out where it is just before each cut and fades back in
     /// at its next spot just after. (The web's endingMolarPlace.)
     public static func endingMolarPlace(_ t: Double, reducedMotion: Bool = false) -> (x: Double, y: Double, scale: Double, alpha: Double) {
         let big = (x: 0.0, y: 0.02, scale: Molar.scale * 1.3)
-        let small = (x: 0.0, y: 0.66, scale: Molar.scale * 0.5)
+        let small = endingFlyoverMolar
         let alpha = smooth01((t - 0.4) / 0.6)
         if reducedMotion {
             func fadeOut(_ cut: Double) -> Double { 1 - smooth01((t - (cut - endingMolarSwap)) / endingMolarSwap) }
@@ -1164,21 +1445,24 @@ public enum CityFinale {
         return (smooth01((t - Ending.face) / 0.5), allGold && (winking(Ending.wink) || winking(Ending.goodbyeWink)))
     }
 
+    /// The ending's own fireworks round the finished molar: icy whites and pale blues round the white
+    /// tooth, with orange, pink, green and purple of their own (the web's ENDING_BURSTS).
     public static let endingBursts: [FinaleBurst] = [
-        FinaleBurst(t: 0.3, x: -1.1, y: 0.55, kind: .peony, colorHex: 0xfde047, color2Hex: 0xf97316),
+        FinaleBurst(t: 0.3, x: -1.1, y: 0.55, kind: .peony, colorHex: 0xeaf7ff, color2Hex: 0xf97316),
         FinaleBurst(t: 0.9, x: 1.15, y: 0.7, kind: .ring, colorHex: 0x67e8f9, color2Hex: 0xf8fafc),
-        FinaleBurst(t: 1.6, x: -0.7, y: 0.95, kind: .willow, colorHex: 0xfef3c7, color2Hex: 0xf59e0b),
-        FinaleBurst(t: 2.3, x: 0.8, y: 1.0, kind: .peony, colorHex: 0xf472b6, color2Hex: 0xfde047),
-        FinaleBurst(t: 3.0, x: -1.25, y: 0.9, kind: .ring, colorHex: 0x4ade80, color2Hex: 0xfde047),
+        FinaleBurst(t: 1.6, x: -0.7, y: 0.95, kind: .willow, colorHex: 0xdcefff, color2Hex: 0xa7d8ec),
+        FinaleBurst(t: 2.3, x: 0.8, y: 1.0, kind: .peony, colorHex: 0xf472b6, color2Hex: 0xeaf7ff),
+        FinaleBurst(t: 3.0, x: -1.25, y: 0.9, kind: .ring, colorHex: 0x4ade80, color2Hex: 0xeaf7ff),
         FinaleBurst(t: 3.7, x: 1.2, y: 0.4, kind: .peony, colorHex: 0xa78bfa, color2Hex: 0xf8fafc),
-        FinaleBurst(t: 4.4, x: -0.4, y: 1.1, kind: .ring, colorHex: 0xfde047, color2Hex: 0xf8fafc),
-        FinaleBurst(t: 5.0, x: 0.45, y: 1.15, kind: .willow, colorHex: 0xfef3c7, color2Hex: 0xfbbf24),
-        FinaleBurst(t: 5.6, x: -1.2, y: 0.35, kind: .peony, colorHex: 0xf87171, color2Hex: 0xfde047),
-        FinaleBurst(t: 6.2, x: 1.25, y: 0.9, kind: .ring, colorHex: 0x5eead4, color2Hex: 0xfde047),
+        FinaleBurst(t: 4.4, x: -0.4, y: 1.1, kind: .ring, colorHex: 0xeaf7ff, color2Hex: 0xf8fafc),
+        FinaleBurst(t: 5.0, x: 0.45, y: 1.15, kind: .willow, colorHex: 0xdcefff, color2Hex: 0xa7d8ec),
+        FinaleBurst(t: 5.6, x: -1.2, y: 0.35, kind: .peony, colorHex: 0xf87171, color2Hex: 0xeaf7ff),
+        FinaleBurst(t: 6.2, x: 1.25, y: 0.9, kind: .ring, colorHex: 0x5eead4, color2Hex: 0xeaf7ff),
     ]
     public static let endingBurstScale = 0.12
 
-    public static func endingGoldRain(_ t: Double, halfWidth: Double) -> [(x: Double, y: Double, alpha: Double)] {
+    /// Sparkles falling over the screen when every city is gold (stage space; x spread by `halfWidth`).
+    public static func endingSparkleRain(_ t: Double, halfWidth: Double) -> [(x: Double, y: Double, alpha: Double)] {
         let start = Ending.face
         if t < start { return [] }
         var out: [(x: Double, y: Double, alpha: Double)] = []
@@ -1321,7 +1605,7 @@ public enum CityFinale {
             t += 0.37
         }
         for target in targets { sum += target.x * 0.5 + target.y * 0.25 + Double(target.colorHex % 997) * 0.001 }
-        for finish in [MolarFinish.empty, .pearl, .silver, .gold] {
+        for finish in [MolarFinish.empty, .clean, .polished, .pristine] {
             let withFinish = finishes.enumerated().map { $0.offset == slotIndex ? finish : $0.element }
             sum += sumNotes(notes(plan, finishes: withFinish, slotIndex: slotIndex, reducedMotion: reducedMotion)) * 0.001
         }
@@ -1351,7 +1635,7 @@ public enum CityFinale {
             for (b, burst) in endingBursts.enumerated() {
                 for s in burstSparks(burst, index: b, showT: showT, show: .fireworks, scale: endingBurstScale) { sum += s.x + s.y * 2 + s.alpha }
             }
-            for d in endingGoldRain(t, halfWidth: 1.6) { sum += d.x + d.y * 1.3 + d.alpha }
+            for d in endingSparkleRain(t, halfWidth: 1.6) { sum += d.x + d.y * 1.3 + d.alpha }
             t += 0.41
         }
         // the hug, finely, so every beat counts: arms out, the fold on the wink, the squeezes, the eyes, the hearts

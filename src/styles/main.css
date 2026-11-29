@@ -1105,7 +1105,7 @@ textarea:focus-visible {
     transform: none;
   }
 }
-/* A phone on its side: over the open side of the scene, above the ? and the Golden Molar. */
+/* A phone on its side: over the open side of the scene, above the ? and the Starlight Sparkle. */
 @media (orientation: landscape) and (max-height: 520px) {
   .companion-hub .brush-result-slot {
     grid-column: 1;
@@ -3202,14 +3202,20 @@ textarea:focus-visible {
   color: #fff;
 }
 .finale-ending-title {
-  color: #fde68a;
+  color: #f6faff;
   position: absolute;
   top: 0;
+  /* a long name in a long language wraps inside the screen instead of running off it */
+  left: 16px;
+  right: 16px;
+  overflow-wrap: break-word;
 }
 .finale-sub {
   font-size: clamp(0.95rem, 2.6vmin, 1.25rem);
   font-weight: 700;
-  color: #fde68a;
+  color: #dcebf4;
+  max-width: 100%;
+  overflow-wrap: break-word;
 }
 .finale-badge {
   font-size: 0.82rem;
@@ -3220,18 +3226,21 @@ textarea:focus-visible {
   background: rgba(2, 6, 23, 0.55);
   color: #f8fafc;
 }
-.finale-badge-gold {
-  color: #422006;
-  background: linear-gradient(180deg, #fef3c7, #f59e0b);
-  border-color: #fbbf24;
+/* Earned pieces: each finish's own highlight-to-shadow, with dark ink. Pristine has a solid keyline
+   and a pale glow instead of a star. */
+.finale-badge-pristine {
+  color: #17263a;
+  background: linear-gradient(180deg, #ffffff, #dceaf1);
+  border-color: #456581;
+  box-shadow: 0 0 0 2px rgba(201, 238, 255, 0.35), 0 0 14px rgba(201, 238, 255, 0.55);
 }
-.finale-badge-silver {
-  color: #0f172a;
-  background: linear-gradient(180deg, #f8fafc, #94a3b8);
+.finale-badge-polished {
+  color: #17263a;
+  background: linear-gradient(180deg, #f2f5f3, #bfced6);
 }
-.finale-badge-pearl {
-  color: #292524;
-  background: linear-gradient(180deg, #fff7ed, #d6d3d1);
+.finale-badge-clean {
+  color: #17263a;
+  background: linear-gradient(180deg, #dfdbd1, #aea79a);
 }
 .finale-bubble {
   position: absolute;
@@ -3287,12 +3296,12 @@ textarea:focus-visible {
 .finale-perfect {
   font-size: clamp(1.1rem, 3.6vmin, 1.9rem);
   font-weight: 900;
-  color: #fde047;
+  color: #f6faff;
 }
 .finale-hint {
   font-size: clamp(0.85rem, 2.4vmin, 1.1rem);
   font-weight: 600;
-  color: #fde68a;
+  color: #dcebf4;
 }
 .finale-skip {
   position: absolute;
@@ -3319,8 +3328,8 @@ textarea:focus-visible {
   display: block;
 }
 .molar-pill.complete {
-  border-color: #fbbf24;
-  color: #fde68a;
+  border-color: #dceff7;
+  color: #dceff7;
 }
 @media (prefers-reduced-motion: reduce) {
   .finale-line,
@@ -3332,7 +3341,7 @@ textarea:focus-visible {
 .finale-climb {
   font-size: clamp(1.2rem, 4vmin, 2rem);
   font-weight: 900;
-  color: #fde68a;
+  color: #f2faff;
   padding: 4px 16px;
   border-radius: 999px;
   background: rgba(2, 6, 23, 0.62);

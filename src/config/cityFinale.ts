@@ -1,5 +1,5 @@
 /**
- * City finales: the show a city puts on when the player seals its last zone, and the Golden Molar
+ * City finales: the show a city puts on when the player seals its last zone, and the Starlight Sparkle
  * its pieces build.
  *
  * Every city ends the same way, so players learn the rhythm and look forward to it:
@@ -11,10 +11,11 @@
  *   show      the city celebrates (fireworks, beads, neon, balloons or shooting stars) and its host
  *             pops up to say thank you
  *   emblem    one last rocket bursts into the city's sign, drawn in sparks
- *   gather    the sparks pull together into the city's piece of the Golden Molar
+ *   gather    the sparks pull together into the city's piece of the Starlight Sparkle
  *   prize     the probe rises to meet it and holds it up, to a fanfare
- *   molar     the piece clicks into its place in the Golden Molar, in pearl, silver or gold
- *   climb     a mountain rises with a ledge per city and the Golden Molar on its summit; the probe
+ *   molar     the piece clicks into its place in the Starlight Sparkle: Clean, Polished or Pristine
+ *   climb     a mountain rises with a ledge per city and the Starlight Sparkle on its summit, up among
+ *             the stars where the story began (SUMMIT_STARS); the probe
  *             hops up to its new ledge ("2 more to the top") and the music stops on a chord that
  *             is not finished yet. The city that completes the set climbs all the way to the top.
  *   liftoff   the probe flies off, and the score follows
@@ -24,12 +25,12 @@
  * A song dropped into the music folder (FINALE_TRACK_CANDIDATES) plays in place of the score's
  * instruments, starting the moment the last zone seals; the score's effects (booms, whistles,
  * sparkles) still play over it. The ending's song is written to 60 s (ENDING_TIMES.songEnd): the
- * last 12 s are the Golden Molar's long hug, under the game's own music-box lullaby.
+ * last 12 s are the Starlight Sparkle's long hug, under the game's own music-box lullaby.
  *
  * A lower first molar has five cusps: one per city. The finish of each piece follows the city's best
- * grade, so a replay can turn a pearl piece silver or gold. Sealing all five plays the ending (see
- * ENDING_TIMES): the Golden Molar assembles, the cities roll by as credits, and gold in every city
- * earns a surprise.
+ * grade, so a replay can turn a Clean piece Polished or Pristine. Sealing all five plays the ending
+ * (see ENDING_TIMES): the Starlight Sparkle assembles, the cities roll by as credits, and gold in every
+ * city (the Fluoride Gold grade, which earns a Pristine piece) earns a surprise.
  *
  * Everything here is a pure function of time, so both editions draw and play the same show. This
  * file is the web half of a pair: native-apple/Sources/MouthLifeCore/Config/CityFinale.swift must
@@ -97,7 +98,7 @@ export const ENDING_TIMES = {
   wink: 55.5,
   /** A recorded ending song is written to end here; the score's own lullaby carries the rest. */
   songEnd: 60.0,
-  /** All gold: the molar winks once more, to say goodbye. */
+  /** Gold in every city (every piece Pristine): the molar winks once more, to say goodbye. */
   goodbyeWink: 69.0,
   /** The hug runs from the face to here: 18 s. */
   end: 72.0,
@@ -306,8 +307,8 @@ export function finaleNod(t: number, at: number, reducedMotion: boolean): number
 }
 
 /**
- * "A hug for you" at the very end (an idea from Codex Astra 6.2): once its face is on, the Golden
- * Molar opens its arms wide to the child and folds them into a hug on the wink. Then it holds the hug
+ * "A hug for you" at the very end (an idea from Codex Astra 6.2): once its face is on, the Starlight
+ * Sparkle opens its arms wide to the child and folds them into a hug on the wink. Then it holds the hug
  * for the rest of the ending (18 s from the face): a gentle squeeze with happy eyes and a puff of
  * hearts at each of ENDING_SQUEEZES, breathing softly in between. With Reduce Motion the arms fade in
  * already hugging and nothing moves.
@@ -362,7 +363,7 @@ export function endingHeart(k: number, t: number, reducedMotion: boolean): { age
   return { age, fade: Math.min(1, age / 0.25) * Math.max(0, 1 - age / ENDING_HEART_LIFE) };
 }
 
-/** How far the five city bubbles over the Golden Molar's pieces have faded in (grand finale, 0..1). */
+/** How far the five city bubbles over the Starlight Sparkle's pieces have faded in (grand finale, 0..1). */
 export function endingCityBubbles(t: number): number {
   return smooth01((t - (ENDING_TIMES.finaleStart + 0.6)) / 0.8);
 }
@@ -467,7 +468,7 @@ export function finaleProbe(t: number, reducedMotion: boolean, climbTo = 0, summ
 
 /**
  * The mountain the cities climb, in stage units (before it rises into place): a ledge per city,
- * Toronto at the foot, and the Golden Molar on the peak.
+ * Toronto at the foot, and the Starlight Sparkle on the peak.
  */
 export const MOUNTAIN = {
   outline: [
@@ -507,8 +508,31 @@ export const MOUNTAIN = {
   riseFrom: -1.9,
 } as const;
 
-/** The molar's size on the summit, relative to GOLDEN_MOLAR.scale. */
+/** The molar's size on the summit, relative to PRIZE_MOLAR.scale. */
 export const MOLAR_ON_SUMMIT = 0.34;
+
+/**
+ * The climb ends at the stars, in the starry space where the story began: a few small stars twinkle
+ * round the summit where the Starlight Sparkle waits (stage units, before the mountain's rise;
+ * `size` relative, `phase` in radians). Every other one is starlight blue, the rest white.
+ */
+export const SUMMIT_STARS: readonly { x: number; y: number; size: number; phase: number }[] = [
+  { x: -0.36, y: 0.78, size: 1.0, phase: 0.0 },
+  { x: 0.33, y: 0.84, size: 0.8, phase: 1.7 },
+  { x: -0.15, y: 0.93, size: 0.65, phase: 3.1 },
+  { x: 0.46, y: 0.66, size: 0.7, phase: 4.4 },
+  { x: -0.5, y: 0.6, size: 0.6, phase: 2.3 },
+  { x: 0.12, y: 0.97, size: 0.85, phase: 5.2 },
+  { x: 0.25, y: 0.92, size: 0.55, phase: 0.9 },
+];
+
+/** How bright summit star `k` is at time t (0..1): a slow twinkle, still under Reduce Motion. */
+export function summitStarTwinkle(k: number, t: number, reducedMotion: boolean): number {
+  if (reducedMotion) return 0.75;
+  const s = SUMMIT_STARS[k];
+  if (!s) return 0;
+  return 0.55 + 0.45 * Math.sin(t * (1.9 + 0.31 * k) + s.phase);
+}
 
 export function finaleMountain(t: number, reducedMotion: boolean): { alpha: number; dy: number } {
   const T = FINALE_TIMES;
@@ -549,7 +573,7 @@ export function finalePiece(t: number, slotIndex: number, reducedMotion: boolean
   const T = FINALE_TIMES;
   if (t < T.emblemEnd || t >= T.slot) return NO_PIECE;
   const slot = finaleSlotPosition(slotIndex);
-  const slotScale = (GOLDEN_MOLAR.cuspRadius * GOLDEN_MOLAR.scale) / PIECE_RADIUS;
+  const slotScale = (PRIZE_MOLAR.cuspRadius * PRIZE_MOLAR.scale) / PIECE_RADIUS;
   if (reducedMotion) {
     if (t < T.prizeEnd) {
       const a = smooth01((t - T.emblemEnd) / 0.8);
@@ -596,13 +620,13 @@ export function finalePiece(t: number, slotIndex: number, reducedMotion: boolean
   };
 }
 
-// ------------------------------------------------------------------ the Golden Molar
+// ------------------------------------------------------------------ the Starlight Sparkle
 
 /**
  * A lower first molar seen from above: five cusps, one per city, in campaign order. Molar units run
  * about -1..1; `scale` turns them into stage units.
  */
-export const GOLDEN_MOLAR = {
+export const PRIZE_MOLAR = {
   center: { x: 0, y: -0.02 },
   scale: 0.5,
   cuspRadius: 0.29,
@@ -631,36 +655,332 @@ export const GOLDEN_MOLAR = {
   ],
 } as const;
 
-export type MolarFinish = 'empty' | 'pearl' | 'silver' | 'gold';
+/**
+ * A piece's finish, good to best: a healthy white tooth that gets brighter, never metal (a gold
+ * tooth made people think of dental work). Derived from the city's best grade in the save, so
+ * nothing new is stored and Sync Codes are unchanged.
+ */
+export type MolarFinish = 'empty' | 'clean' | 'polished' | 'pristine';
 
-/** Light and dark colours of each finish, for a soft shine across a piece. */
+/** Highlight and shadow of each finish (sRGB), for the soft shine across a flat piece. */
 export const MOLAR_FINISH_COLORS: Readonly<Record<MolarFinish, readonly [number, number]>> = {
   empty: [0x1e293b, 0x0f172a],
-  pearl: [0xfff7ed, 0xd6d3d1],
-  silver: [0xf8fafc, 0x94a3b8],
-  gold: [0xfef3c7, 0xd97706],
+  clean: [0xdfdbd1, 0xaea79a],
+  polished: [0xf2f5f3, 0xbfced6],
+  pristine: [0xffffff, 0xdceaf1],
 };
 
+/** A finish as enamel in 3D: its base colour (sRGB) and how it takes the light. Never metal. */
+export interface MolarEnamel {
+  base: number;
+  roughness: number;
+  clearcoat: number;
+  clearcoatRoughness: number;
+}
+
+/** Warm, softly shaded Clean; a brighter, tighter Polished; brilliant white Pristine. */
+export const MOLAR_FINISH_ENAMEL: Readonly<Record<Exclude<MolarFinish, 'empty'>, MolarEnamel>> = {
+  clean: { base: 0xd5cfc1, roughness: 0.56, clearcoat: 0.1, clearcoatRoughness: 0.42 },
+  polished: { base: 0xe8eeeb, roughness: 0.43, clearcoat: 0.19, clearcoatRoughness: 0.33 },
+  pristine: { base: 0xf7fafc, roughness: 0.36, clearcoat: 0.25, clearcoatRoughness: 0.28 },
+};
+
+/** The glow behind a piece: its finish's light colour, at this opacity at its brightest. */
+export const MOLAR_FINISH_GLOW: Readonly<Record<MolarFinish, { color: number; peak: number }>> = {
+  empty: { color: 0x1e293b, peak: 0 },
+  clean: { color: 0xdfdbd1, peak: 0.2 },
+  polished: { color: 0xf2f5f3, peak: 0.35 },
+  pristine: { color: 0xffffff, peak: 0.55 },
+};
+
+/** The other colours of the Starlight Sparkle and its show (sRGB), the same in both editions. */
+export const PRIZE_LOOK = {
+  /** Starlight blue: the stardust's main tint, the summit's glow, the way into the ending. */
+  starlight: 0xc9eeff,
+  /** The crown's edge, and the matte lip round each socket. */
+  crownEdge: 0x8197a5,
+  /** An empty socket. */
+  recess: 0x0f172a,
+  /** A city's sign stamped into a piece. */
+  groove: 0x526578,
+  /** The reveal's rays, at most `raysPeak` opaque. */
+  rays: 0xeef7ff,
+  raysPeak: 0.3,
+  /** The light that sweeps across the molar as it snaps together. */
+  sweep: 0xf3faff,
+  /** The all-Pristine tooth's edge light, the mountain's peak, the backdrop's rays. */
+  rim: 0xdcefff,
+  /** The brief flash as the probe takes a piece and the molar snaps together. */
+  flash: 0xf6faff,
+  /** An earned ledge and dot on the climb; the finished molar chip's border and count. */
+  ledge: 0xdceff7,
+  /** An earned ledge's faint light. */
+  ledgeGlow: 0x9ddbf4,
+  /** The lit route up the mountain. */
+  link: 0xa7d8ec,
+  /** The crystals at the top of the mountain. */
+  summitCrystal: 0xb9daea,
+  /** The surprise's falling sparkles (a few in `starlight`). */
+  rain: 0xeaf7ff,
+  /** The solid outline wherever the white tooth may sit on a light surface. */
+  keyline: 0x456581,
+  /** Words on an earned finish pill; the count on a light surface. */
+  ink: 0x17263a,
+  /** The finale's title and the surprise line. */
+  title: 0xf6faff,
+  /** The piece count and the hint. */
+  caption: 0xdcebf4,
+  /** "2 more to the top". */
+  climbText: 0xf2faff,
+} as const;
+
+// ------------------------------------------------------------------ the stardust
+
+/**
+ * The stardust of the opening ("Your Smile Is Made of Stardust") comes back and swims round the
+ * prize like a school of fish or fireflies: round each Pristine piece a school of motes, some close
+ * and quick, some wide and slow, rising and dipping, each twinkling (a Polished piece has a few faint
+ * slow ones, a Clean piece none). When the tooth is finished the schools join into one swarm round
+ * the whole tooth, and every few seconds a ribbon of motes spirals up to the stars. A swarm kind:
+ * how many motes, their orbit radius and angular speed ranges (radii in molar units round the
+ * piece's middle, or round the crown's middle for the tooth), how far they bob, their size and
+ * brightness, and the seed of their parameters (finaleHash).
+ */
+export interface StardustKind {
+  count: number;
+  rMin: number;
+  rMax: number;
+  wMin: number;
+  wMax: number;
+  bobMin: number;
+  bobMax: number;
+  size: number;
+  alpha: number;
+  seed: number;
+}
+
+/** The stardust, the same in both editions (Swift twin: CityFinale.Stardust). */
+export const STARDUST = {
+  /** A Pristine piece's school, round its cusp. */
+  pristine: { count: 24, rMin: 0.32, rMax: 0.72, wMin: 0.9, wMax: 2.6, bobMin: 0.03, bobMax: 0.13, size: 1, alpha: 1, seed: 500 },
+  /** A Polished piece: a few faint, slow motes. */
+  polished: { count: 6, rMin: 0.32, rMax: 0.52, wMin: 0.35, wMax: 0.8, bobMin: 0.02, bobMax: 0.06, size: 0.75, alpha: 0.45, seed: 540 },
+  /** The finished tooth, every piece Pristine: one big swarm round the whole tooth. */
+  tooth: { count: 160, rMin: 1.15, rMax: 1.9, wMin: 0.45, wMax: 1.4, bobMin: 0.08, bobMax: 0.42, size: 1.15, alpha: 1, seed: 580 },
+  /** The finished tooth of mixed finishes: a smaller, fainter swarm. */
+  toothMixed: { count: 90, rMin: 1.15, rMax: 1.9, wMin: 0.45, wMax: 1.4, bobMin: 0.08, bobMax: 0.42, size: 1, alpha: 0.6, seed: 580 },
+  /** A mote's radius in molar units at size 1. */
+  moteSize: 0.06,
+  /** A cusp's school swims this far above its piece (molar units, out of the chewing surface). */
+  cuspLift: 0.16,
+  /** About one mote in five swims the other way. */
+  counterShare: 0.2,
+  /** The swim's surge: phi = p1 + w t + surge sin(surgeRate t + p2). */
+  surge: 0.35,
+  surgeRate: 0.7,
+  /** Twinkle: 0.55 + 0.45 sin(twinkleRate t + p4)^2. */
+  twinkleRate: 3.1,
+  /** White, starlight blue, and a few faint lilac and peach motes: starlight, not snow. */
+  colors: [0xffffff, 0xc9eeff, 0xe9d5ff, 0xffe4d6],
+  /** Where each tint's share ends (white, blue, lilac; peach the rest). */
+  tintCuts: [0.46, 0.86, 0.94],
+  /** Reduce Motion: every mote is held still where it is at this moment (no twinkle). */
+  stillTime: 1.3,
+  /** Ribbons rising from the finished tooth: motes, every few seconds, each lasting, first after the snap. */
+  ribbon: { count: 20, every: 4, life: 2.6, start: 2 },
+} as const;
+
+/** One mote's fixed parameters (built once): orbit radius, angular speed (negative: the other way), bob height and rate, four phases, tilt about x then y, size, tint index. */
+export interface StardustMote {
+  r: number;
+  w: number;
+  bob: number;
+  f: number;
+  p1: number;
+  p2: number;
+  p3: number;
+  p4: number;
+  tiltX: number;
+  tiltY: number;
+  size: number;
+  tint: number;
+}
+
+/** Mote k of a swarm kind: close motes swim quickly, wide ones slowly. */
+export function stardustMote(kind: StardustKind, k: number): StardustMote {
+  const h = (n: number): number => finaleHash(k, kind.seed + n);
+  const u = h(1);
+  const speed = (kind.wMax - (kind.wMax - kind.wMin) * u) * (0.85 + 0.3 * h(2));
+  const tau = Math.PI * 2;
+  const pick = h(13);
+  const cuts = STARDUST.tintCuts;
+  return {
+    r: kind.rMin + (kind.rMax - kind.rMin) * u,
+    w: h(3) < STARDUST.counterShare ? -speed : speed,
+    bob: kind.bobMin + (kind.bobMax - kind.bobMin) * h(4),
+    f: 0.6 + 0.9 * h(5),
+    p1: tau * h(6),
+    p2: tau * h(7),
+    p3: tau * h(8),
+    p4: tau * h(9),
+    tiltX: (h(10) - 0.5) * 0.9,
+    tiltY: (h(11) - 0.5) * 0.9,
+    size: kind.size * (0.6 + 0.8 * h(12)),
+    tint: pick < cuts[0] ? 0 : pick < cuts[1] ? 1 : pick < cuts[2] ? 2 : 3,
+  };
+}
+
+/** Every mote of a swarm kind, in order. */
+export function stardustMotes(kind: StardustKind): StardustMote[] {
+  return Array.from({ length: kind.count }, (_, k) => stardustMote(kind, k));
+}
+
+/**
+ * Where a mote is at time t, relative to its swarm's middle: an orbit of radius r in the x-z plane,
+ * bobbing along y, tilted about x then y. Written into `out` (x, y, z), so a drawing loop allocates
+ * nothing. A cusp's school uses (x, z, y): its orbit lies on the chewing surface, bobbing out of it.
+ */
+export function stardustOffset(m: StardustMote, t: number, out: number[] | Float32Array): number[] | Float32Array {
+  const phi = m.p1 + m.w * t + STARDUST.surge * Math.sin(STARDUST.surgeRate * t + m.p2);
+  const x0 = m.r * Math.cos(phi);
+  const y0 = m.bob * Math.sin(m.f * t + m.p3);
+  const z0 = m.r * Math.sin(phi);
+  const cx = Math.cos(m.tiltX);
+  const sx = Math.sin(m.tiltX);
+  const y1 = y0 * cx - z0 * sx;
+  const z1 = y0 * sx + z0 * cx;
+  const cy = Math.cos(m.tiltY);
+  const sy = Math.sin(m.tiltY);
+  out[0] = x0 * cy + z1 * sy;
+  out[1] = y1;
+  out[2] = -x0 * sy + z1 * cy;
+  return out;
+}
+
+/** How bright a mote is at time t (0.55..1). */
+export function stardustTwinkle(m: StardustMote, t: number): number {
+  const s = Math.sin(STARDUST.twinkleRate * t + m.p4);
+  return 0.55 + 0.45 * s * s;
+}
+
+/**
+ * A school appearing as its piece seats, `age` seconds ago: the motes burst outward (to 1.8 times
+ * their orbits in 0.4 s), then settle back in. With Reduce Motion they only fade in.
+ */
+export function stardustPuff(
+  age: number,
+  reducedMotion: boolean,
+  out: { spread: number; alpha: number } = { spread: 0, alpha: 0 }
+): { spread: number; alpha: number } {
+  if (age < 0) {
+    out.spread = reducedMotion ? 1 : 0.3;
+    out.alpha = 0;
+  } else if (reducedMotion) {
+    out.spread = 1;
+    out.alpha = smooth01(age / 0.5);
+  } else {
+    out.alpha = smooth01(age / 0.12);
+    const x = age / 0.4;
+    out.spread = age < 0.4 ? 0.3 + 1.5 * (1 - (1 - x) * (1 - x)) : 1 + 0.8 * (1 - smooth01((age - 0.4) / 0.8));
+  }
+  return out;
+}
+
+/** A tap on the finished tooth `age` seconds ago: the swarm scatters outward (to twice its orbits) and swims back over 1.5 s (none with Reduce Motion). */
+export function stardustScatter(age: number, reducedMotion: boolean): number {
+  if (reducedMotion || age < 0 || age >= 1.5) return 1;
+  if (age < 0.18) {
+    const x = age / 0.18;
+    return 1 + (1 - (1 - x) * (1 - x));
+  }
+  return 1 + (1 - smooth01((age - 0.18) / 1.32));
+}
+
+/**
+ * The ending (time t): as the tooth snaps together the cusps' schools fade into one swarm round the
+ * whole tooth, which gathers out from the crown. With Reduce Motion it only fades.
+ */
+export function stardustJoin(
+  t: number,
+  reducedMotion: boolean,
+  out: { cusps: number; tooth: number; spread: number } = { cusps: 0, tooth: 0, spread: 0 }
+): { cusps: number; tooth: number; spread: number } {
+  const snap = ENDING_TIMES.snap;
+  out.cusps = 1 - smooth01((t - snap) / 1.0);
+  out.tooth = smooth01((t - snap - 0.2) / 1.0);
+  out.spread = reducedMotion ? 1 : 0.35 + 0.65 * smooth01((t - snap) / 1.4);
+  return out;
+}
+
+/**
+ * Mote j of the ribbon rising from the finished tooth at ending time t (every STARDUST.ribbon.every
+ * seconds from the snap): it spirals up toward the stars and fades as it goes back to space. Writes
+ * x, y (up), z round the crown's middle in molar units into `out`, and returns its brightness (0:
+ * not shown; always 0 with Reduce Motion).
+ */
+export function stardustRibbon(j: number, t: number, reducedMotion: boolean, out: number[] | Float32Array): number {
+  const R = STARDUST.ribbon;
+  const start = ENDING_TIMES.snap + R.start;
+  if (reducedMotion || t < start || j < 0 || j >= R.count) return 0;
+  const n = Math.floor((t - start) / R.every);
+  const a = t - start - n * R.every - j * 0.045;
+  if (a < 0 || a > R.life) return 0;
+  const angle = n * 2.399963 + 2.8 * a + j * 0.21;
+  const radius = 1.25 * (1 - (0.4 * a) / R.life);
+  out[0] = radius * Math.cos(angle);
+  out[1] = -0.2 + 1.6 * a;
+  out[2] = radius * Math.sin(angle);
+  return Math.sin((Math.PI * a) / R.life) * (1 - j / (R.count + 6));
+}
+
+/** The summit stars that motes drift down from: the ones beside the tooth, never over it. */
+export const SUMMIT_MOTE_STARS = [0, 1, 3, 4] as const;
+
+/**
+ * Summit mote j (two per star in SUMMIT_MOTE_STARS) at time t: a speck of stardust drifting slowly
+ * down from its star and twinkling (stage units, before the mountain's rise). Reduce Motion holds
+ * it still, half way down.
+ */
+export function summitMote(
+  j: number,
+  t: number,
+  reducedMotion: boolean,
+  out: { x: number; y: number; alpha: number; size: number } = { x: 0, y: 0, alpha: 0, size: 0 }
+): { x: number; y: number; alpha: number; size: number } {
+  const star = SUMMIT_STARS[SUMMIT_MOTE_STARS[j % SUMMIT_MOTE_STARS.length]];
+  const c = reducedMotion ? 0.5 : (((t * 0.18 + finaleHash(j, 701)) % 1) + 1) % 1;
+  const s = Math.sin(STARDUST.twinkleRate * t + j);
+  out.x = star.x + 0.025 * Math.sin(c * Math.PI * 2 + j);
+  out.y = star.y - 0.04 - 0.22 * c;
+  out.alpha = reducedMotion ? 0.5 : 0.85 * Math.sin(Math.PI * c) * (0.55 + 0.45 * s * s);
+  out.size = 0.5 + 0.3 * finaleHash(j, 702);
+  return out;
+}
+
+/** How many summit motes there are. */
+export const SUMMIT_MOTES = SUMMIT_MOTE_STARS.length * 2;
+
+/** Completed below A: Clean; A or S: Polished; Fluoride Gold: Pristine. */
 export function molarFinishForGrade(grade: FinaleGrade | null | undefined, completed: boolean): MolarFinish {
   if (!completed) return 'empty';
-  if (grade === 'FLUORAPATITE_GOLD') return 'gold';
-  if (grade === 'A' || grade === 'S') return 'silver';
-  return 'pearl';
+  if (grade === 'FLUORAPATITE_GOLD') return 'pristine';
+  if (grade === 'A' || grade === 'S') return 'polished';
+  return 'clean';
 }
 
 /** Where a cusp sits on the stage (for the molar at its usual place and size). */
 export function finaleSlotPosition(
   index: number,
-  center: { x: number; y: number } = GOLDEN_MOLAR.center,
-  scale: number = GOLDEN_MOLAR.scale
+  center: { x: number; y: number } = PRIZE_MOLAR.center,
+  scale: number = PRIZE_MOLAR.scale
 ): { x: number; y: number } {
-  const c = GOLDEN_MOLAR.cusps[clamp(Math.round(index), 0, CAMPAIGN_PIECES - 1)];
+  const c = PRIZE_MOLAR.cusps[clamp(Math.round(index), 0, CAMPAIGN_PIECES - 1)];
   return { x: center.x + c.x * scale, y: center.y + c.y * scale };
 }
 
 export interface FinaleMolar {
   alpha: number;
-  /** Multiplier on GOLDEN_MOLAR.scale (it pops in a little small, then shrinks onto the summit). */
+  /** Multiplier on PRIZE_MOLAR.scale (it pops in a little small, then shrinks onto the summit). */
   scale: number;
   /** Where its centre is (stage units). */
   x: number;
@@ -669,7 +989,7 @@ export interface FinaleMolar {
 
 export function finaleMolar(t: number, reducedMotion: boolean): FinaleMolar {
   const T = FINALE_TIMES;
-  const c = GOLDEN_MOLAR.center;
+  const c = PRIZE_MOLAR.center;
   if (t < T.prizeEnd) return { alpha: 0, scale: 1, x: c.x, y: c.y };
   const s = (t - T.prizeEnd) / 0.5;
   const alpha = smooth01(s);
@@ -998,7 +1318,7 @@ export function finaleNotes(
   const T = FINALE_TIMES;
   const tonic = plan.tonic;
   const v = plan.voice;
-  const finish = finishes[slotIndex] ?? 'pearl';
+  const finish = finishes[slotIndex] ?? 'clean';
   const atTop = finaleClimbStatus(finishes).left === 0;
   const notes: FinaleNote[] = [];
   const add = (t: number, voice: FinaleVoice, midi: number, dur: number, vel: number, pan = 0): void => {
@@ -1081,10 +1401,10 @@ export function finaleNotes(
   // the piece clicks into the molar
   add(T.slot, 'marimba', tonic + 12, 0.2, 0.7);
   add(T.slot + 0.05, 'bell', tonic + 19, 0.6, 0.5);
-  if (finish === 'gold') {
+  if (finish === 'pristine') {
     for (let k = 0; k < 8; k++) add(T.slot + 0.4 + 0.05 * k, 'celesta', tonic + 12 + penta(k), 0.4, 0.45);
     add(T.slot + 0.45, 'sparkle', tonic, 0.9, 0.45);
-  } else if (finish === 'silver') {
+  } else if (finish === 'polished') {
     add(T.slot + 0.4, 'bell', tonic + 24, 0.6, 0.4);
     add(T.slot + 0.55, 'bell', tonic + 28, 0.6, 0.4);
   } else {
@@ -1141,15 +1461,29 @@ export interface EndingPiece {
 export const ENDING_MOLAR_SWAP = 0.6;
 
 /**
+ * The molar during the credits' flyovers (stage units): big enough to fill a good part of the frame
+ * with its stardust (three quarters of its usual size), and low enough that it fits a phone held
+ * sideways, where the stage reaches only one unit above the middle.
+ */
+export const ENDING_FLYOVER_MOLAR = { x: 0, y: 0.324, scale: PRIZE_MOLAR.scale * 0.75 } as const;
+
+/**
+ * Where each city's credit (its name, then its host) begins during the flyovers, in stage units:
+ * just under the molar's roots and its swarm, so the words never overlap them.
+ */
+export const ENDING_CREDIT_TOP = -0.07;
+
+/**
  * Where the molar sits during each part of the ending (stage units) and how big it is. It glides
- * and shrinks up out of the way of the credits, then comes back for the last scene; with Reduce
+ * and shrinks up out of the way of the credits (ENDING_FLYOVER_MOLAR), then comes back for the last
+ * scene; with Reduce
  * Motion it never moves or grows: it fades out where it is just before each cut and fades back in
  * at its next spot just after.
  */
 export function endingMolarPlace(t: number, reducedMotion = false): { x: number; y: number; scale: number; alpha: number } {
   const E = ENDING_TIMES;
-  const big = { x: 0, y: 0.02, scale: GOLDEN_MOLAR.scale * 1.3 };
-  const small = { x: 0, y: 0.66, scale: GOLDEN_MOLAR.scale * 0.5 };
+  const big = { x: 0, y: 0.02, scale: PRIZE_MOLAR.scale * 1.3 };
+  const small = ENDING_FLYOVER_MOLAR;
   const alpha = smooth01((t - 0.4) / 0.6);
   if (reducedMotion) {
     const fadeOut = (cut: number): number => 1 - smooth01((t - (cut - ENDING_MOLAR_SWAP)) / ENDING_MOLAR_SWAP);
@@ -1217,33 +1551,36 @@ export function endingFace(t: number, allGold: boolean): { alpha: number; wink: 
   return { alpha: smooth01((t - E.face) / 0.5), wink: allGold && (winking(E.wink) || winking(E.goodbyeWink)) };
 }
 
-/** The ending's own fireworks, in stage space, round the finished molar. */
+/**
+ * The ending's own fireworks, in stage space, round the finished molar: icy whites and pale blues
+ * round the white tooth, with orange, pink, green and purple of their own.
+ */
 export const ENDING_BURSTS: readonly FinaleBurst[] = [
-  { t: 0.3, x: -1.1, y: 0.55, kind: 'peony', color: 0xfde047, color2: 0xf97316 },
+  { t: 0.3, x: -1.1, y: 0.55, kind: 'peony', color: 0xeaf7ff, color2: 0xf97316 },
   { t: 0.9, x: 1.15, y: 0.7, kind: 'ring', color: 0x67e8f9, color2: 0xf8fafc },
-  { t: 1.6, x: -0.7, y: 0.95, kind: 'willow', color: 0xfef3c7, color2: 0xf59e0b },
-  { t: 2.3, x: 0.8, y: 1.0, kind: 'peony', color: 0xf472b6, color2: 0xfde047 },
-  { t: 3.0, x: -1.25, y: 0.9, kind: 'ring', color: 0x4ade80, color2: 0xfde047 },
+  { t: 1.6, x: -0.7, y: 0.95, kind: 'willow', color: 0xdcefff, color2: 0xa7d8ec },
+  { t: 2.3, x: 0.8, y: 1.0, kind: 'peony', color: 0xf472b6, color2: 0xeaf7ff },
+  { t: 3.0, x: -1.25, y: 0.9, kind: 'ring', color: 0x4ade80, color2: 0xeaf7ff },
   { t: 3.7, x: 1.2, y: 0.4, kind: 'peony', color: 0xa78bfa, color2: 0xf8fafc },
-  { t: 4.4, x: -0.4, y: 1.1, kind: 'ring', color: 0xfde047, color2: 0xf8fafc },
-  { t: 5.0, x: 0.45, y: 1.15, kind: 'willow', color: 0xfef3c7, color2: 0xfbbf24 },
-  { t: 5.6, x: -1.2, y: 0.35, kind: 'peony', color: 0xf87171, color2: 0xfde047 },
-  { t: 6.2, x: 1.25, y: 0.9, kind: 'ring', color: 0x5eead4, color2: 0xfde047 },
+  { t: 4.4, x: -0.4, y: 1.1, kind: 'ring', color: 0xeaf7ff, color2: 0xf8fafc },
+  { t: 5.0, x: 0.45, y: 1.15, kind: 'willow', color: 0xdcefff, color2: 0xa7d8ec },
+  { t: 5.6, x: -1.2, y: 0.35, kind: 'peony', color: 0xf87171, color2: 0xeaf7ff },
+  { t: 6.2, x: 1.25, y: 0.9, kind: 'ring', color: 0x5eead4, color2: 0xeaf7ff },
 ];
 /** Stage-space bursts are drawn this much smaller than city ones. */
 export const ENDING_BURST_SCALE = 0.12;
 
-export interface GoldDrop {
+export interface SparkleDrop {
   x: number;
   y: number;
   alpha: number;
 }
 
-/** Glitter falling over the screen when every city is gold (stage space; x spread by `halfWidth`). */
-export function endingGoldRain(t: number, halfWidth: number): GoldDrop[] {
+/** Sparkles falling over the screen when every city is gold (stage space; x spread by `halfWidth`). */
+export function endingSparkleRain(t: number, halfWidth: number): SparkleDrop[] {
   const start = ENDING_TIMES.face;
   if (t < start) return [];
-  const out: GoldDrop[] = [];
+  const out: SparkleDrop[] = [];
   for (let k = 0; k < 60; k++) {
     const a = t - start - 0.05 * k;
     if (a < 0) continue;
@@ -1344,9 +1681,9 @@ function sumNotes(notes: readonly FinaleNote[]): number {
   return s;
 }
 
-/** The finishes the checksum uses: every city up to `slotIndex` cleaned (gold, silver, pearl in turn). */
+/** The finishes the checksum uses: every city up to `slotIndex` cleaned (Pristine, Polished, Clean in turn). */
 export function checksumFinishes(slotIndex: number): MolarFinish[] {
-  const cycle: MolarFinish[] = ['gold', 'silver', 'pearl'];
+  const cycle: MolarFinish[] = ['pristine', 'polished', 'clean'];
   return Array.from({ length: CAMPAIGN_PIECES }, (_, i) => (i <= slotIndex ? cycle[i % 3] : 'empty'));
 }
 
@@ -1404,7 +1741,7 @@ export function finaleChecksum(plan: CityFinalePlan, emblem: readonly SkylinePie
     sum += finaleSlotShine(t) + finaleBackdropDim(t);
   }
   for (const target of targets) sum += target.x * 0.5 + target.y * 0.25 + (target.color % 997) * 0.001;
-  for (const finish of ['empty', 'pearl', 'silver', 'gold'] as const) {
+  for (const finish of ['empty', 'clean', 'polished', 'pristine'] as const) {
     const withFinish = finishes.map((f, i) => (i === slotIndex ? finish : f));
     sum += sumNotes(finaleNotes(plan, withFinish, slotIndex, reducedMotion)) * 0.001;
   }
@@ -1433,7 +1770,7 @@ export function endingChecksum(plans: readonly CityFinalePlan[], allGold: boolea
     ENDING_BURSTS.forEach((burst, b) => {
       for (const s of finaleBurstSparks(burst, b, showT, 'fireworks', ENDING_BURST_SCALE)) sum += s.x + s.y * 2 + s.alpha;
     });
-    for (const d of endingGoldRain(t, 1.6)) sum += d.x + d.y * 1.3 + d.alpha;
+    for (const d of endingSparkleRain(t, 1.6)) sum += d.x + d.y * 1.3 + d.alpha;
   }
   // the hug, finely, so every beat counts: arms out, the fold on the wink, the squeezes, the eyes, the hearts
   for (let t = ENDING_TIMES.face; t <= ENDING_TIMES.end; t += 0.1) {

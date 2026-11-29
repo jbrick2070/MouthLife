@@ -1272,9 +1272,9 @@ final class MouthLifeCoreTests: XCTestCase {
         for (i, host) in CityFinale.hostIds.enumerated() {
             XCTAssertEqual(WorldRegistry.cartridgeOrDefault(forId: CityFinale.worldIds[i]).hostId, host)
         }
-        XCTAssertEqual(CityFinale.finish(for: .fluorapatiteGold, completed: true), .gold)
-        XCTAssertEqual(CityFinale.finish(for: .s, completed: true), .silver)
-        XCTAssertEqual(CityFinale.finish(for: .b, completed: true), .pearl)
+        XCTAssertEqual(CityFinale.finish(for: .fluorapatiteGold, completed: true), .pristine)
+        XCTAssertEqual(CityFinale.finish(for: .s, completed: true), .polished)
+        XCTAssertEqual(CityFinale.finish(for: .b, completed: true), .clean)
         XCTAssertEqual(CityFinale.finish(for: .fluorapatiteGold, completed: false), .empty)
 
         // Exact lengths for recorded songs, and the climb: each city to its own ledge, the last to the top.
@@ -1302,8 +1302,8 @@ final class MouthLifeCoreTests: XCTestCase {
         } else {
             XCTFail("the window onto the next city should be there at the end")
         }
-        XCTAssertEqual(CityFinale.climbStatus([.gold, .pearl, .empty, .silver, .empty]).left, 2)
-        XCTAssertEqual(CityFinale.climbStatus([.gold, .pearl, .empty, .silver, .empty]).next, 2)
+        XCTAssertEqual(CityFinale.climbStatus([.pristine, .clean, .empty, .polished, .empty]).left, 2)
+        XCTAssertEqual(CityFinale.climbStatus([.pristine, .clean, .empty, .polished, .empty]).next, 2)
         XCTAssertEqual(CityFinale.trackCandidates(0).first, "finale_toronto")
         XCTAssertEqual(CityFinale.trackCandidates(-1).first, "finale_ending")
 

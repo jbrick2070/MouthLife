@@ -59,6 +59,11 @@ func finaleRGB(_ hex: String) -> SIMD3<Double> {
     finaleRGB(UInt32(hex.dropFirst(), radix: 16) ?? 0xffffff)
 }
 
+/// A hex colour (sRGB) at an opacity.
+func finaleHex(_ hex: UInt32, _ alpha: Double = 1) -> Color {
+    finaleColor(finaleRGB(hex), alpha: alpha)
+}
+
 func finaleColor(_ c: SIMD3<Double>, level: Double = 1, flash: Double = 0, alpha: Double = 1) -> Color {
     func f(_ v: Double) -> Double {
         let lit = min(1, v * level)
@@ -70,6 +75,16 @@ func finaleColor(_ c: SIMD3<Double>, level: Double = 1, flash: Double = 0, alpha
 @MainActor
 enum FinaleModels {
     private static var cache: [Int: FinaleCityModel] = [:]
+    private static var moteCache: [Int: [CityFinale.StardustMote]] = [:]
+
+    /// A swarm kind's motes for the flat drawing, built once.
+    static func motes(_ kind: CityFinale.StardustKind) -> [CityFinale.StardustMote] {
+        let key = kind.seed * 1000 + kind.count
+        if let hit = moteCache[key] { return hit }
+        let built = CityFinale.stardustMotes(kind)
+        moteCache[key] = built
+        return built
+    }
 
     static func city(_ index: Int) -> FinaleCityModel? {
         if let hit = cache[index] { return hit }
@@ -180,7 +195,8 @@ final class FinaleClock {
                 .filter { !cityHasTrack || CityFinale.effectVoices.contains($0.voice) }
         }
         if hasEnding {
-            let allGold = request.finishes.count == CityFinale.campaignPieces && request.finishes.allSatisfy { $0 == .gold }
+            // gold in every city: every piece Pristine, which earns the surprise
+            let allGold = request.finishes.count == CityFinale.campaignPieces && request.finishes.allSatisfy { $0 == .pristine }
             let offset = cityLength
             all += CityFinale.endingNotes(CityFinale.campaignPlans(), allGold: allGold)
                 .filter { !endingHasTrack || CityFinale.endingNotePlaysOverSong($0) }
@@ -320,6 +336,12 @@ public struct CityFinaleView: View {
                 }
             }
             .ignoresSafeArea()
+            // on the full-screen view, in the same space as the canvas and its lens (the safe area
+            // is ignored, so the strip under the home indicator takes taps too)
+            .contentShape(Rectangle())
+            .onTapGesture(coordinateSpace: .local) { location in
+                tapTooth(at: location)
+            }
         }
         .contentShape(Rectangle())
         .onAppear {
@@ -344,7 +366,26 @@ public struct CityFinaleView: View {
             clock.stopTrack()
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(L10n.t(request.kind == .ending ? "The Golden Molar" : (FinaleModels.city(request.worldIndex)?.cityName ?? ""))))
+        .accessibilityLabel(Text(L10n.t(request.kind == .ending ? "Starlight Sparkle" : (FinaleModels.city(request.worldIndex)?.cityName ?? ""))))
+    }
+
+    /// A tap on the finished tooth in the ending's last scene scatters its stardust, which swims back
+    /// over 1.5 s, with a light tick (nothing with Reduce Motion, where the motes hold still). The
+    /// web's CityFinaleOverlay.onTap.
+    private func tapTooth(at location: CGPoint) {
+        let e = clock.time(at: Date()) - clock.cityLength
+        let complete = request.finishes.count == CityFinale.campaignPieces && request.finishes.allSatisfy { $0 != .empty }
+        guard request.kind != .city, complete, !request.reducedMotion, e >= CityFinale.Ending.finaleStart, e < CityFinale.Ending.end else { return }
+        let size = clock.sceneClock.now().size
+        let lens = FinaleLens(Finale3D.endingCamera(e, reducedMotion: false), width: Double(size.width), height: Double(size.height))
+        let place = CityFinale.endingMolarPlace(e, reducedMotion: false)
+        let pose = FinaleLook.molarPose(cx: place.x, cy: place.y, scale: place.scale, t: e, faceTilt: FinaleLook.faceTilt(e, allGold: true), turn: true, reducedMotion: false)
+        let anchor = pose.faceAnchor()
+        guard let a = lens.project(anchor.center), let b = lens.project(anchor.side) else { return }
+        let reach = max(60, hypot(b.x - a.x, b.y - a.y) * 2.4)
+        guard hypot(Double(location.x) - a.x, Double(location.y) - a.y) <= reach else { return }
+        clock.sceneClock.setScatter(e)
+        HapticsEngine.shared.playFinaleTap(intensity: 0.35, sharpness: 0.55)
     }
 
     // MARK: Words on screen
@@ -358,7 +399,7 @@ public struct CityFinaleView: View {
     private func words(painter: FinalePainter, t: Double, size: CGSize, insets: EdgeInsets) -> some View {
         let inCity = request.kind != .ending && t < clock.cityLength
         let e = t - clock.cityLength
-        let finish = request.worldIndex < request.finishes.count ? request.finishes[request.worldIndex] : .pearl
+        let finish = request.worldIndex < request.finishes.count ? request.finishes[request.worldIndex] : .clean
         let pieces = request.finishes.filter { $0 != .empty }.count
         let allGold = painter.allGold
         let city = FinaleModels.city(request.worldIndex)
@@ -380,16 +421,23 @@ public struct CityFinaleView: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 16)
                         .opacity(fade(true, from: CityFinale.cityText.from, to: CityFinale.cityText.to, t: t))
-                    Text(L10n.t("Golden Molar: \(pieces) of 5"))
+                    Text(L10n.t("Starlight Sparkle: \(pieces) of 5"))
                         .font(.system(size: 17, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color(red: 0.99, green: 0.9, blue: 0.54))
+                        .foregroundStyle(finaleHex(CityFinale.Look.caption))
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.7)
+                        .multilineTextAlignment(.center)
                         .opacity(fade(true, from: CityFinale.molarText.from, to: CityFinale.molarText.to, t: t))
                     badge(finish)
                         .opacity(fade(true, from: CityFinale.molarText.from + 0.3, to: CityFinale.molarText.to, t: t))
                 } else if !inCity {
-                    Text(L10n.t("The Golden Molar").uppercased())
+                    Text(L10n.t("Starlight Sparkle").uppercased())
                         .font(.system(size: min(54, max(28, size.width * 0.05)), weight: .black, design: .rounded))
-                        .foregroundStyle(Color(red: 0.99, green: 0.9, blue: 0.54))
+                        .foregroundStyle(finaleHex(CityFinale.Look.title))
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.5)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 16)
                         .opacity(fade(true, from: CityFinale.Ending.snap, to: CityFinale.Ending.creditsStart - 0.3, t: e))
                 }
             }
@@ -430,8 +478,8 @@ public struct CityFinaleView: View {
                     }
                     .frame(width: lineWidth)
                     .shadow(color: .black.opacity(0.7), radius: 10, y: 2)
-                    // just under the small molar at the top (on a tall phone that is lower than 30% down)
-                    .padding(.top, max(size.height * 0.3, painter.sy(0.44) + 8))
+                    // just under the molar and its swarm (on a tall phone that is lower than 30% down)
+                    .padding(.top, max(size.height * 0.3, painter.sy(CityFinale.endingCreditTop) + 8))
                     .opacity(credit.alpha)
                     .allowsHitTesting(false)
                 }
@@ -447,12 +495,12 @@ public struct CityFinaleView: View {
                     if allGold {
                         Text(L10n.t("Perfect smile!"))
                             .font(.system(size: 26, weight: .black, design: .rounded))
-                            .foregroundStyle(Color(red: 0.99, green: 0.88, blue: 0.28))
+                            .foregroundStyle(finaleHex(CityFinale.Look.title))
                             .opacity(fade(true, from: CityFinale.Ending.face + 0.3, to: CityFinale.Ending.end - 0.5, t: e))
                     } else {
                         Text(L10n.t("Get gold in every city for a surprise."))
                             .font(.system(size: 16, weight: .semibold, design: .rounded))
-                            .foregroundStyle(Color(red: 0.99, green: 0.9, blue: 0.54))
+                            .foregroundStyle(finaleHex(CityFinale.Look.caption))
                             .opacity(fade(true, from: CityFinale.Ending.face + 0.5, to: CityFinale.Ending.end - 0.5, t: e))
                     }
                 }
@@ -472,7 +520,7 @@ public struct CityFinaleView: View {
                 VStack(spacing: 6) {
                     Text(line)
                         .font(.system(size: 26, weight: .black, design: .rounded))
-                        .foregroundStyle(Color(red: 0.99, green: 0.9, blue: 0.54))
+                        .foregroundStyle(finaleHex(CityFinale.Look.climbText))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 4)
@@ -515,26 +563,31 @@ public struct CityFinaleView: View {
             }
     }
 
+    /// The piece's pill: its finish's own highlight-to-shadow with dark ink; Pristine has a solid
+    /// keyline and a pale glow (that glow, not a star, marks the top piece).
     private func badge(_ finish: MolarFinish) -> some View {
         let label: String
         switch finish {
-        case .gold: label = "★ " + L10n.t("Gold piece")
-        case .silver: label = L10n.t("Silver piece")
-        default: label = L10n.t("Pearl piece")
+        case .pristine: label = L10n.t("Pristine piece")
+        case .polished: label = L10n.t("Polished piece")
+        default: label = L10n.t("Clean piece")
         }
-        let colors = CityFinale.finishColors(finish)
+        let colors = CityFinale.finishColors(finish == .empty ? .clean : finish)
+        let pristine = finish == .pristine
         return Text(label)
             .font(.system(size: 13, weight: .heavy, design: .rounded))
-            .foregroundStyle(finish == .gold ? Color(red: 0.26, green: 0.13, blue: 0.02) : Color(red: 0.06, green: 0.09, blue: 0.16))
+            .foregroundStyle(finaleHex(CityFinale.Look.ink))
             .padding(.horizontal, 12)
             .padding(.vertical, 4)
             .background(
                 Capsule().fill(LinearGradient(
-                    colors: [finaleColor(finaleRGB(colors.light)), finaleColor(finaleRGB(colors.dark))],
+                    colors: [finaleHex(colors.light), finaleHex(colors.dark)],
                     startPoint: .top,
                     endPoint: .bottom
                 ))
             )
+            .overlay(Capsule().strokeBorder(finaleHex(CityFinale.Look.keyline), lineWidth: pristine ? 1 : 0))
+            .shadow(color: finaleHex(CityFinale.Look.starlight, pristine ? 0.6 : 0), radius: 7)
     }
 }
 
@@ -552,7 +605,8 @@ struct FinalePainter {
     var unit: Double { min(w, h) / 2 }
     var rm: Bool { request.reducedMotion }
     var city: FinaleCityModel? { request.kind == .ending ? nil : FinaleModels.city(request.worldIndex) }
-    var allGold: Bool { request.finishes.count == CityFinale.campaignPieces && request.finishes.allSatisfy { $0 == .gold } }
+    /// Gold in every city: every piece Pristine (the surprise, and the Pristine body).
+    var allGold: Bool { request.finishes.count == CityFinale.campaignPieces && request.finishes.allSatisfy { $0 == .pristine } }
     /// Every city is clean once this one is: the probe climbs to the top.
     var atTop: Bool { CityFinale.climbStatus(request.finishes).left == 0 }
     var hostOnLeft: Bool { city?.plan.hostOnLeft ?? true }
@@ -667,7 +721,7 @@ struct FinalePainter {
         }
     }
 
-    /// A round window onto city `cityIndex` (-1: the way to the Golden Molar), lit up under its own
+    /// A round window onto city `cityIndex` (-1: the way to the Starlight Sparkle), lit up under its own
     /// sky. In that sky float little rings of teeth, each holding another city with its own ring:
     /// wormholes to every city, `depth` rings down. The web's paintWormholeWindow draws the same.
     func paintWormholeWindow(_ ctx: inout GraphicsContext, x cx: Double, y cy: Double, r: Double, cityIndex: Int, depth: Int, t: Double, alpha: Double, branches: Int = 3, withProbe: Bool = false) {
@@ -678,7 +732,7 @@ struct FinalePainter {
         c.clip(to: Path(ellipseIn: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)))
         // once the window is bigger than the screen the picture inside stops growing: we have arrived
         let rc = min(r, max(w, h) * 0.6)
-        let glowRGB = model?.accent ?? SIMD3(0.99, 0.88, 0.28)
+        let glowRGB = model?.accent ?? finaleRGB(CityFinale.Look.starlight)
         c.fill(Path(CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)), with: .linearGradient(
             Gradient(stops: [
                 .init(color: Color(red: 0.008, green: 0.024, blue: 0.09), location: 0),
@@ -703,9 +757,9 @@ struct FinalePainter {
                 paintCity(&c, model, view: CityView(s: s, ox: cx - 32 * s, oy: cy + rc * 0.52), tint: { _ in (level: 1, flash: 0) }, motionTime: { _ in rm ? nil : t })
             }
         } else {
-            // the last city leads to the Golden Molar: a warm golden light at the end
-            paintGlow(&c, x: cx, y: cy, radius: rc * 0.9, color: Color(red: 0.99, green: 0.88, blue: 0.28), alpha: 0.85)
-            paintGlow(&c, x: cx, y: cy, radius: rc * 0.35, color: Color(red: 1, green: 0.98, blue: 0.92), alpha: 0.95)
+            // the last city leads to the Starlight Sparkle: a cool starlight glow, white at its heart
+            paintGlow(&c, x: cx, y: cy, radius: rc * 0.9, color: finaleHex(CityFinale.Look.starlight), alpha: 0.85)
+            paintGlow(&c, x: cx, y: cy, radius: rc * 0.35, color: .white, alpha: 0.95)
         }
         if depth > 0, cityIndex >= 0 {
             // little wormholes in this city's sky: to the next city, and (at the top) the ones after it
@@ -727,14 +781,14 @@ struct FinalePainter {
         }
     }
 
-    /// The glassy edge of a city bubble: a gold-and-pearl rim and a little shine at the top left.
+    /// The glassy edge of a city bubble: a white-to-ice rim and a little shine at the top left.
     func paintBubbleRim(_ ctx: inout GraphicsContext, x: Double, y: Double, r: Double, alpha: Double) {
         guard r >= 2, alpha > 0.01 else { return }
         var c = ctx
         c.opacity = alpha
         let circle = Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2))
         c.stroke(circle, with: .linearGradient(
-            Gradient(colors: [Color(red: 1, green: 0.97, blue: 0.84), Color(red: 0.95, green: 0.75, blue: 0.31), Color(red: 0.99, green: 0.9, blue: 0.54)]),
+            Gradient(colors: [.white, finaleHex(CityFinale.Look.link), finaleHex(CityFinale.Look.rain)]),
             startPoint: CGPoint(x: x - r, y: y - r),
             endPoint: CGPoint(x: x + r, y: y + r)
         ), lineWidth: max(1, r * 0.09))
@@ -744,7 +798,7 @@ struct FinalePainter {
         c.stroke(shine, with: .color(.white), style: StrokeStyle(lineWidth: max(1, r * 0.07), lineCap: .round))
     }
 
-    /// A ring of little teeth, crowns pointing in, every third one gold.
+    /// A ring of little teeth, crowns pointing in: Clean, every third one Polished.
     func paintToothRing(_ ctx: inout GraphicsContext, x cx: Double, y cy: Double, r: Double, spin: Double, alpha: Double) {
         guard r >= 2, alpha > 0.01 else { return }
         var tooth = Path()
@@ -765,15 +819,13 @@ struct FinalePainter {
             var c = ctx
             c.opacity = alpha
             c.concatenate(CGAffineTransform(translationX: cx + cos(a) * r, y: cy + sin(a) * r).rotated(by: a - Double.pi / 2).scaledBy(x: u, y: u))
-            let gold = j % 3 == 0
+            let enamel = CityFinale.finishColors(j % 3 == 0 ? .polished : .clean)
             c.fill(tooth, with: .linearGradient(
-                Gradient(colors: gold
-                    ? [Color(red: 0.99, green: 0.9, blue: 0.54), Color(red: 0.72, green: 0.47, blue: 0.12)]
-                    : [Color.white, Color(red: 0.8, green: 0.84, blue: 0.88)]),
+                Gradient(colors: [finaleHex(enamel.light), finaleHex(enamel.dark)]),
                 startPoint: CGPoint(x: 0, y: -0.6),
                 endPoint: CGPoint(x: 0, y: 0.7)
             ))
-            c.stroke(tooth, with: .color(gold ? Color(red: 0.47, green: 0.31, blue: 0.04).opacity(0.7) : Color(red: 0.39, green: 0.45, blue: 0.55).opacity(0.6)), lineWidth: 0.06)
+            c.stroke(tooth, with: .color(Color(red: 0.39, green: 0.45, blue: 0.55).opacity(0.6)), lineWidth: 0.06)
         }
     }
 
@@ -797,6 +849,51 @@ struct FinalePainter {
         )
     }
 
+    /// The flat show's stardust (the 3D scene swims its own on the GPU): one mote as a soft dot with a
+    /// bright core, added onto what is under it. The web's paintMote.
+    func paintMote(_ ctx: inout GraphicsContext, x: Double, y: Double, radius: Double, tint: Int, alpha: Double) {
+        guard alpha > 0.004, radius > 0 else { return }
+        let color = finaleHex(CityFinale.Stardust.colors[max(0, min(3, tint))])
+        var c = ctx
+        c.blendMode = .plusLighter
+        // as the 3D sprite: a faint glow out to the mote's radius and a bright core a third of it
+        c.opacity = alpha * 0.3
+        c.fill(Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)), with: .color(color))
+        c.opacity = alpha
+        let core = max(0.7, radius * 0.32)
+        c.fill(Path(ellipseIn: CGRect(x: x - core, y: y - core, width: core * 2, height: core * 2)), with: .color(color))
+    }
+
+    /// A piece's school seen face on (as the flat drawing shows the pieces): `px` points per molar
+    /// unit round (x, y). Pristine a full school, Polished a few faint motes. The web's paintSchool.
+    func paintSchool(_ ctx: inout GraphicsContext, finish: MolarFinish, x: Double, y: Double, px: Double, t: Double, spread: Double, alpha: Double) {
+        guard alpha > 0.004, let kind = finish == .pristine ? CityFinale.Stardust.pristine : (finish == .polished ? CityFinale.Stardust.polished : nil) else { return }
+        let swim = rm ? CityFinale.Stardust.stillTime : t
+        for m in FinaleModels.motes(kind) {
+            let o = CityFinale.stardustOffset(m, swim)
+            paintMote(&ctx, x: x + o.x * spread * px, y: y - o.z * spread * px, radius: m.size * CityFinale.Stardust.moteSize * px, tint: m.tint, alpha: alpha * kind.alpha * CityFinale.stardustTwinkle(m, swim))
+        }
+    }
+
+    /// The finished tooth's swarm round the crown's middle, face on like the flat tooth: the motes
+    /// behind it (`front` false) before the tooth is drawn, the ones in front after.
+    func paintToothSwarm(_ ctx: inout GraphicsContext, x: Double, y: Double, px: Double, t: Double, spread: Double, alpha: Double, front: Bool) {
+        guard alpha > 0.004 else { return }
+        let kind = allGold ? CityFinale.Stardust.tooth : CityFinale.Stardust.toothMixed
+        let swim = rm ? CityFinale.Stardust.stillTime : t
+        for m in FinaleModels.motes(kind) {
+            let o = CityFinale.stardustOffset(m, swim)
+            if (o.y >= 0) != front { continue }
+            paintMote(&ctx, x: x + o.x * spread * px, y: y - o.z * spread * px, radius: m.size * CityFinale.Stardust.moteSize * px, tint: m.tint, alpha: alpha * kind.alpha * CityFinale.stardustTwinkle(m, swim))
+        }
+    }
+
+    /// A piece's glow in its finish's light colour, at the finish's own brightness.
+    func paintFinishGlow(_ ctx: inout GraphicsContext, finish: MolarFinish, x: Double, y: Double, radius: Double, alpha: Double) {
+        let glow = CityFinale.finishGlow(finish)
+        paintGlow(&ctx, x: x, y: y, radius: radius, color: finaleHex(glow.color, glow.peak), alpha: alpha)
+    }
+
     func paintPiece(_ ctx: inout GraphicsContext, _ city: FinaleCityModel?, finish: MolarFinish, x: Double, y: Double, radius: Double, spin: Double = 0, alpha: Double = 1, shine: Double = 0) {
         let width = cos(spin)
         let wx = max(0.04, abs(width))
@@ -811,8 +908,13 @@ struct FinalePainter {
             startRadius: radius * 0.1,
             endRadius: radius
         ))
-        let rim: Color = finish == .gold ? Color(red: 0.98, green: 0.75, blue: 0.14) : (finish == .silver ? Color(red: 0.8, green: 0.84, blue: 0.88) : Color(red: 0.91, green: 0.9, blue: 0.89))
-        c.stroke(disc, with: .color(rim), lineWidth: max(1, radius * 0.08))
+        // the enamel's edge; Pristine: a thin white edge just inside
+        if finish == .pristine {
+            let inner = CGRect(x: x - radius * 0.93 * wx, y: y - radius * 0.93, width: radius * 1.86 * wx, height: radius * 1.86)
+            c.stroke(Path(ellipseIn: inner), with: .color(finaleHex(colors.light)), lineWidth: max(1, radius * 0.05))
+        } else {
+            c.stroke(disc, with: .color(finaleHex(colors.light)), lineWidth: max(1, radius * 0.08))
+        }
         if shine > 0.01 { c.fill(disc, with: .color(.white.opacity(0.75 * shine))) }
         if width >= 0, let city { paintEmblem(&ctx, city, x: x, y: y, radius: radius * 0.62, widthScale: wx, alpha: alpha) }
     }
@@ -826,7 +928,11 @@ struct FinalePainter {
         placed: (Int) -> MolarFinish,
         shineIndex: Int = -1,
         shine: Double = 0,
-        bodyFinish: MolarFinish = .empty
+        bodyFinish: MolarFinish = .empty,
+        t: Double = 0,
+        endingSeats: Bool = false,
+        schools: Double = 1,
+        scatter: Double = 1
     ) {
         guard alpha > 0.01 else { return }
         let k = scale * unit
@@ -847,11 +953,11 @@ struct FinalePainter {
         }
         var c = ctx
         c.opacity = alpha
-        c.fill(crown(0.05), with: .color(Color(red: 0.98, green: 0.75, blue: 0.14)))
+        c.fill(crown(0.05), with: .color(finaleHex(CityFinale.Look.crownEdge)))
         let bx = px(CityFinale.Molar.bodyCenter.x)
         let by = py(CityFinale.Molar.bodyCenter.y)
         if bodyFinish == .empty {
-            c.fill(crown(0), with: .color(Color(red: 0.06, green: 0.09, blue: 0.16)))
+            c.fill(crown(0), with: .color(finaleHex(CityFinale.Look.recess)))
         } else {
             let colors = CityFinale.finishColors(bodyFinish)
             c.fill(crown(0), with: .radialGradient(
@@ -879,6 +985,11 @@ struct FinalePainter {
                 )
             } else {
                 paintPiece(&ctx, FinaleModels.city(i), finish: f, x: x, y: y, radius: r, alpha: alpha, shine: i == shineIndex ? shine : 0)
+                // its school of stardust, puffing out as the piece seats
+                typealias E = CityFinale.Ending
+                let seat: Double? = endingSeats ? E.firstPiece + Double(i) * E.pieceGap + E.pieceFlight : (request.kind != .ending && i == request.worldIndex ? CityFinale.slot : nil)
+                let puff = seat.map { CityFinale.stardustPuff(t - $0, reducedMotion: rm) } ?? (spread: 1, alpha: 1)
+                paintSchool(&ctx, finish: f, x: x, y: y, px: k, t: t, spread: puff.spread * scatter, alpha: alpha * schools * puff.alpha)
             }
         }
     }
@@ -999,7 +1110,7 @@ struct FinalePainter {
     }
 
     /// The mountain the campaign climbs: a ledge per city with its coin once cleaned, a path that
-    /// turns gold as far as the player has climbed, and the Golden Molar waiting on the peak.
+    /// lights up as far as the player has climbed, and the Starlight Sparkle waiting on the peak.
     func paintMountain(_ ctx: inout GraphicsContext, t: Double) {
         let m = CityFinale.mountain(t, reducedMotion: rm)
         guard m.alpha > 0.01 else { return }
@@ -1012,9 +1123,20 @@ struct FinalePainter {
             x: X(CityFinale.Mountain.summit.x),
             y: Y(CityFinale.Mountain.summit.y),
             radius: (topReached ? 0.9 : 0.5) * unit,
-            color: Color(red: 0.99, green: 0.9, blue: 0.54).opacity(0.55),
+            color: finaleHex(CityFinale.Look.starlight, 0.55),
             alpha: m.alpha * blaze
         )
+        // the climb ends at the stars: a few twinkling round the summit (still under Reduce Motion)
+        for (k, star) in CityFinale.summitStars.enumerated() {
+            let twinkle = CityFinale.summitStarTwinkle(k, t: t, reducedMotion: rm)
+            let hex: UInt32 = k % 2 == 0 ? CityFinale.Look.starlight : 0xFFFFFF
+            paintGlow(&ctx, x: X(star.x), y: Y(star.y), radius: 0.045 * star.size * unit, color: finaleHex(hex, 0.95), alpha: m.alpha * twinkle)
+        }
+        // and specks of stardust drift down from the stars beside the tooth (held still under Reduce Motion)
+        for j in 0..<CityFinale.summitMotes {
+            let mote = CityFinale.summitMote(j, t: t, reducedMotion: rm)
+            paintMote(&ctx, x: X(mote.x), y: Y(mote.y), radius: 0.012 * mote.size * unit, tint: j % 2 == 0 ? 1 : 0, alpha: m.alpha * mote.alpha)
+        }
         var c = ctx
         c.opacity = m.alpha
         var body = Path()
@@ -1049,7 +1171,7 @@ struct FinalePainter {
             seg.addLine(to: CGPoint(x: X(stops[k + 1].x), y: Y(stops[k + 1].y)))
             c.stroke(
                 seg,
-                with: .color(done ? Color(red: 0.98, green: 0.75, blue: 0.14) : Color(red: 0.89, green: 0.91, blue: 0.94).opacity(0.45)),
+                with: .color(done ? finaleHex(CityFinale.Look.link) : Color(red: 0.89, green: 0.91, blue: 0.94).opacity(0.45)),
                 style: StrokeStyle(
                     lineWidth: max(2, unit * (done ? 0.014 : 0.009)),
                     lineCap: .round,
@@ -1062,7 +1184,7 @@ struct FinalePainter {
         for (i, p) in CityFinale.Mountain.ledges.enumerated() {
             c.fill(
                 Path(ellipseIn: CGRect(x: X(p.x) - unit * 0.1, y: Y(p.y) + unit * 0.075 - unit * 0.025, width: unit * 0.2, height: unit * 0.05)),
-                with: .color(earned(i) ? Color(red: 0.99, green: 0.9, blue: 0.54) : Color(red: 0.28, green: 0.33, blue: 0.41))
+                with: .color(earned(i) ? finaleHex(CityFinale.Look.ledge) : Color(red: 0.28, green: 0.33, blue: 0.41))
             )
             let side: Double = p.x < 0 ? -1 : 1
             let cx = X(p.x + side * 0.17)
@@ -1075,7 +1197,7 @@ struct FinalePainter {
                 } else {
                     pop = 1
                 }
-                paintPiece(&ctx, FinaleModels.city(i), finish: finish(i) == .empty ? .pearl : finish(i), x: cx, y: cy, radius: coinR * pop, alpha: m.alpha)
+                paintPiece(&ctx, FinaleModels.city(i), finish: finish(i) == .empty ? .clean : finish(i), x: cx, y: cy, radius: coinR * pop, alpha: m.alpha)
             } else {
                 c.stroke(
                     Path(ellipseIn: CGRect(x: cx - coinR * 0.9, y: cy - coinR * 0.9, width: coinR * 1.8, height: coinR * 1.8)),
@@ -1147,7 +1269,7 @@ struct FinalePainter {
 
     func paintRays(_ ctx: inout GraphicsContext, x: Double, y: Double, radius: Double, t: Double) {
         var c = ctx
-        c.opacity = 0.28
+        c.opacity = min(0.28, CityFinale.Look.raysPeak)
         c.concatenate(CGAffineTransform(translationX: x, y: y).rotated(by: t * 0.6))
         for k in 0..<12 {
             var ray = Path()
@@ -1155,7 +1277,7 @@ struct FinalePainter {
             ray.addLine(to: CGPoint(x: radius, y: -radius * 0.09))
             ray.addLine(to: CGPoint(x: radius, y: radius * 0.09))
             ray.closeSubpath()
-            c.fill(ray.applying(CGAffineTransform(rotationAngle: Double(k + 1) * Double.pi * 2 / 12)), with: .color(Color(red: 0.99, green: 0.9, blue: 0.54)))
+            c.fill(ray.applying(CGAffineTransform(rotationAngle: Double(k + 1) * Double.pi * 2 / 12)), with: .color(finaleHex(CityFinale.Look.rays)))
         }
     }
 
@@ -1247,7 +1369,7 @@ struct FinalePainter {
         let finishHere = finish(request.worldIndex)
         if molar.alpha > 0 {
             let center = FinalePoint(x: molar.x, y: molar.y)
-            paintGlow(&ctx, x: sx(center.x), y: sy(center.y), radius: 1.1 * molar.scale * unit, color: Color(red: 0.99, green: 0.9, blue: 0.54).opacity(0.22), alpha: molar.alpha)
+            paintGlow(&ctx, x: sx(center.x), y: sy(center.y), radius: 1.1 * molar.scale * unit, color: finaleHex(CityFinale.Look.rim, 0.22), alpha: molar.alpha)
             paintMolar(
                 &ctx,
                 cx: center.x,
@@ -1256,7 +1378,8 @@ struct FinalePainter {
                 alpha: molar.alpha,
                 placed: { i in i == request.worldIndex ? (t >= CityFinale.slot ? finishHere : .empty) : finish(i) },
                 shineIndex: request.worldIndex,
-                shine: CityFinale.slotShine(t)
+                shine: CityFinale.slotShine(t),
+                t: t
             )
         }
 
@@ -1266,9 +1389,11 @@ struct FinalePainter {
             let py = sy(piece.y)
             let r = CityFinale.pieceRadius * piece.scale * unit
             if t >= CityFinale.meet && t < CityFinale.prizeEnd && !rm { paintRays(&ctx, x: px, y: py, radius: r * 3.2, t: t) }
-            let glowColor = finishHere == .gold ? Color(red: 0.99, green: 0.88, blue: 0.28).opacity(0.7) : Color(red: 0.89, green: 0.91, blue: 0.94).opacity(0.6)
-            paintGlow(&ctx, x: px, y: py, radius: r * 2.6 * piece.glow, color: glowColor, alpha: piece.alpha)
+            paintFinishGlow(&ctx, finish: finishHere, x: px, y: py, radius: r * 2.6 * piece.glow, alpha: piece.alpha)
             paintPiece(&ctx, city, finish: finishHere, x: px, y: py, radius: r, spin: piece.spin, alpha: piece.alpha)
+            // its school puffs out as the probe takes it, in the piece's own units
+            let puff = CityFinale.stardustPuff(t - CityFinale.meet, reducedMotion: rm)
+            paintSchool(&ctx, finish: finishHere, x: px, y: py, px: r / (CityFinale.Molar.cuspRadius * 0.88), t: t, spread: puff.spread, alpha: puff.alpha * piece.alpha)
         }
 
         if t >= CityFinale.climbEnd { drawProbe(&ctx) }
@@ -1277,7 +1402,7 @@ struct FinalePainter {
         let endingFollows = clock.total > clock.cityLength
         let toLight = endingFollows ? 0 : CityFinale.smooth01((t - (CityFinale.end - 0.8)) / 0.8)
         let toDark = endingFollows ? CityFinale.smooth01((t - (CityFinale.end - 0.8)) / 0.8) : 0
-        fillScreen(&ctx, color: Color(red: 1, green: 0.98, blue: 0.92), alpha: flash)
+        fillScreen(&ctx, color: finaleHex(CityFinale.Look.flash), alpha: flash)
         fillScreen(&ctx, color: Color(red: 0.9, green: 1, blue: 0.98), alpha: toLight)
         fillScreen(&ctx, color: Color(red: 0.004, green: 0.012, blue: 0.047), alpha: toDark)
     }
@@ -1299,9 +1424,22 @@ struct FinalePainter {
 
         let place = CityFinale.endingMolarPlace(t, reducedMotion: rm)
         let snapped = t >= E.snap
-        let bodyFinish: MolarFinish = snapped ? (allGold ? .gold : .pearl) : .empty
+        let bodyFinish: MolarFinish = snapped ? (allGold ? .pristine : .clean) : .empty
+        // the stardust: each school puffs out as its piece clicks in; once the tooth snaps together
+        // they join into one swarm round the whole tooth (a tap scatters it for a moment)
+        let join = CityFinale.stardustJoin(t, reducedMotion: rm)
+        let scatter = CityFinale.stardustScatter(t - clock.sceneClock.now().scatter, reducedMotion: rm)
+        let complete = request.finishes.count == CityFinale.campaignPieces && request.finishes.allSatisfy { $0 != .empty }
+        let swarmX = sx(place.x + CityFinale.Molar.bodyCenter.x * place.scale)
+        let swarmY = sy(place.y + CityFinale.Molar.bodyCenter.y * place.scale)
+        let swarmPx = unit * place.scale
+        let swarmAlpha = complete ? join.tooth * place.alpha : 0
+        paintToothSwarm(&ctx, x: swarmX, y: swarmY, px: swarmPx, t: t, spread: join.spread * scatter, alpha: swarmAlpha, front: false)
         if place.alpha > 0 {
-            paintGlow(&ctx, x: sx(place.x), y: sy(place.y), radius: place.scale * 2.2 * unit, color: Color(red: 0.99, green: 0.9, blue: 0.54).opacity(0.25), alpha: place.alpha * (snapped ? 1 : 0.5))
+            // the whole tooth's glow: starlight blue once all Pristine, else Clean's light
+            let clean = CityFinale.finishGlow(.clean)
+            let bodyGlow = bodyFinish == .pristine ? finaleHex(CityFinale.Look.starlight, 0.25) : finaleHex(clean.color, clean.peak)
+            paintGlow(&ctx, x: sx(place.x), y: sy(place.y), radius: place.scale * 2.2 * unit, color: bodyGlow, alpha: place.alpha * (snapped ? 1 : 0.5))
             paintMolar(
                 &ctx,
                 cx: place.x,
@@ -1309,14 +1447,28 @@ struct FinalePainter {
                 scale: place.scale,
                 alpha: place.alpha,
                 placed: { i in CityFinale.endingPiece(i, t: t, reducedMotion: rm).arrived ? finish(i) : .empty },
-                bodyFinish: bodyFinish
+                bodyFinish: bodyFinish,
+                t: t,
+                endingSeats: true,
+                schools: complete ? join.cusps : 1,
+                scatter: scatter
             )
+        }
+        paintToothSwarm(&ctx, x: swarmX, y: swarmY, px: swarmPx, t: t, spread: join.spread * scatter, alpha: swarmAlpha, front: true)
+        // every few seconds a ribbon of motes spirals up toward the stars and fades back into space
+        if swarmAlpha > 0.01 {
+            for j in 0..<CityFinale.Stardust.ribbonCount {
+                let r = CityFinale.stardustRibbon(j, t: t, reducedMotion: rm)
+                if r.alpha > 0.004 {
+                    paintMote(&ctx, x: swarmX + r.x * swarmPx, y: swarmY - r.y * swarmPx, radius: CityFinale.Stardust.moteSize * 1.1 * swarmPx, tint: j % 2 == 0 ? 1 : 0, alpha: r.alpha * swarmAlpha)
+                }
+            }
         }
         for i in 0..<CityFinale.campaignPieces {
             let p = CityFinale.endingPiece(i, t: t, reducedMotion: rm)
             if p.arrived || p.alpha <= 0 { continue }
             let r = CityFinale.Molar.cuspRadius * place.scale * p.scale * unit
-            paintGlow(&ctx, x: sx(p.x), y: sy(p.y), radius: r * 2.4, color: Color(red: 0.99, green: 0.9, blue: 0.54).opacity(0.6), alpha: p.alpha)
+            paintFinishGlow(&ctx, finish: finish(i), x: sx(p.x), y: sy(p.y), radius: r * 2.4, alpha: p.alpha)
             paintPiece(&ctx, FinaleModels.city(i), finish: finish(i), x: sx(p.x), y: sy(p.y), radius: r, spin: p.spin, alpha: p.alpha)
         }
 
@@ -1334,22 +1486,23 @@ struct FinalePainter {
             for i in 0..<CityFinale.campaignPieces {
                 let o = CityFinale.endingEmblemOrbit(i, t: t, reducedMotion: rm)
                 guard let c = FinaleModels.city(i), o.alpha > 0 else { continue }
-                paintGlow(&ctx, x: sx(o.x), y: sy(o.y), radius: 0.2 * unit, color: Color(red: 0.99, green: 0.9, blue: 0.54).opacity(0.45), alpha: o.alpha)
+                paintGlow(&ctx, x: sx(o.x), y: sy(o.y), radius: 0.2 * unit, color: finaleHex(CityFinale.Look.starlight, 0.45), alpha: o.alpha)
                 paintEmblem(&ctx, c, x: sx(o.x), y: sy(o.y), radius: 0.11 * unit, alpha: o.alpha)
             }
             if allGold {
                 let face = CityFinale.endingFace(t, allGold: allGold)
                 if face.alpha > 0 { paintFace(&ctx, cx: place.x, cy: place.y, scale: place.scale, alpha: face.alpha, wink: face.wink) }
                 if !rm {
-                    for drop in CityFinale.endingGoldRain(t, halfWidth: w / 2 / unit) {
-                        ctx.fill(Path(CGRect(x: sx(drop.x), y: sy(drop.y), width: 3, height: 3)), with: .color(Color(red: 0.99, green: 0.88, blue: 0.28).opacity(drop.alpha)))
+                    for (k, drop) in CityFinale.endingSparkleRain(t, halfWidth: w / 2 / unit).enumerated() {
+                        let hex = k % 6 == 0 ? CityFinale.Look.starlight : CityFinale.Look.rain
+                        ctx.fill(Path(CGRect(x: sx(drop.x), y: sy(drop.y), width: 3, height: 3)), with: .color(finaleHex(hex, drop.alpha)))
                     }
                 }
             }
         }
 
         let snapFlash = t >= E.snap && !rm ? exp(-(t - E.snap) / 0.15) * 0.75 : 0
-        fillScreen(&ctx, color: Color(red: 1, green: 0.98, blue: 0.92), alpha: snapFlash)
+        fillScreen(&ctx, color: finaleHex(CityFinale.Look.flash), alpha: snapFlash)
         fillScreen(&ctx, color: Color(red: 0.004, green: 0.012, blue: 0.047), alpha: CityFinale.smooth01((t - (E.end - 0.6)) / 0.6))
     }
 
@@ -1358,10 +1511,10 @@ struct FinalePainter {
     }
 
     /// The molar's face round screen point (x, y); `u` is one molar unit in points.
-    /// The Golden Molar's arms for "a hug for you" (as the web's paintHugArms): from its sides they
+    /// The Starlight Sparkle's arms for "a hug for you" (as the web's paintHugArms): from its sides they
     /// open wide toward the child, then fold round its middle, peach mittens landing just below its
     /// cheeks, and squeeze. `u` is the face's size.
-    func paintHugArms(_ ctx: inout GraphicsContext, x: Double, y: Double, u: Double, hug: CityFinale.EndingHug, alpha: Double, gold: Bool) {
+    func paintHugArms(_ ctx: inout GraphicsContext, x: Double, y: Double, u: Double, hug: CityFinale.EndingHug, alpha: Double, pristine: Bool) {
         let a = hug.arms * alpha
         guard a > 0.01, u >= 4 else { return }
         func mix(_ p: Double, _ q: Double, _ k: Double) -> Double { p + (q - p) * k }
@@ -1378,10 +1531,10 @@ struct FinalePainter {
             var arm = Path()
             arm.move(to: CGPoint(x: sx, y: sy))
             arm.addQuadCurve(to: CGPoint(x: hx, y: hy), control: CGPoint(x: ex, y: ey))
+            // shaded like the body: Pristine once every piece is, Clean otherwise
+            let enamel = CityFinale.finishColors(pristine ? .pristine : .clean)
             c.stroke(arm, with: .linearGradient(
-                Gradient(colors: gold
-                    ? [Color(red: 0.79, green: 0.6, blue: 0.18), Color(red: 0.95, green: 0.75, blue: 0.31)]
-                    : [Color(red: 0.81, green: 0.78, blue: 0.71), Color(red: 0.93, green: 0.9, blue: 0.84)]),
+                Gradient(colors: [finaleHex(enamel.dark), finaleHex(enamel.light)]),
                 startPoint: CGPoint(x: sx, y: sy), endPoint: CGPoint(x: hx, y: hy)
             ), style: StrokeStyle(lineWidth: u * (0.2 + 0.02 * hug.squeeze), lineCap: .round))
             // a little peach mitten with a thumb
@@ -1400,7 +1553,7 @@ struct FinalePainter {
         guard amount > 0.01, u >= 4 else { return }
         let colors: [Color] = [
             Color(red: 0.98, green: 0.44, blue: 0.52), Color(red: 0.96, green: 0.45, blue: 0.71),
-            Color(red: 0.99, green: 0.88, blue: 0.28), Color(red: 0.99, green: 0.64, blue: 0.69),
+            finaleHex(CityFinale.Look.starlight), Color(red: 0.99, green: 0.64, blue: 0.69),
         ]
         var heart = Path()
         heart.move(to: CGPoint(x: 0, y: 0.35))
@@ -1450,10 +1603,16 @@ struct FinalePainter {
     }
 }
 
-// MARK: - The Golden Molar badge on the main menu
+// MARK: - The Starlight Sparkle badge on the main menu
 
-/// The small Golden Molar: each cusp in its city's finish.
-public struct GoldenMolarBadge: View {
+/// The small Starlight Sparkle: a navy well with a cool grey crown edge, each earned cusp a solid
+/// fill in its city's finish. With any Pristine piece, tiny still sparkle stars sit round the crown
+/// (three; four once every piece is Pristine), edged in the keyline so they hold on a light surface
+/// too. Drawn exactly as the web's prizeMolarIconSvg: its 28 x 24 box fitted into the badge.
+public struct PrizeMolarBadge: View {
+    /// x, y, radius in the web icon's 28 x 24 box (PRIZE_ICON_SPARKLES).
+    static let sparkles: [(Double, Double, Double)] = [(25.4, 3.2, 2.2), (2.4, 3.6, 1.6), (26.2, 20.6, 1.5), (2.0, 20.4, 1.8)]
+
     public let finishes: [MolarFinish]
 
     public init(finishes: [MolarFinish]) {
@@ -1462,11 +1621,14 @@ public struct GoldenMolarBadge: View {
 
     public var body: some View {
         Canvas { ctx, size in
-            let k = min(size.width / 2.4, size.height / 2.0)
-            let cx = size.width / 2 - CityFinale.Molar.bodyCenter.x * k
-            let cy = size.height / 2
-            func px(_ x: Double) -> Double { cx + x * k }
-            func py(_ y: Double) -> Double { cy - y * k }
+            // the web icon's 28 x 24 box (10 units a molar unit, the crown's middle at 13.4, 12),
+            // fitted into the badge, so crown and sparkles keep the web's proportions
+            let u = min(size.width / 28, size.height / 24)
+            let ox = (size.width - 28 * u) / 2
+            let oy = (size.height - 24 * u) / 2
+            let k = 10 * u
+            func px(_ x: Double) -> Double { ox + (13.4 + x * 10) * u }
+            func py(_ y: Double) -> Double { oy + (12 - y * 10) * u }
             func crown(_ grow: Double) -> Path {
                 var p = Path()
                 let core = CityFinale.Molar.core
@@ -1480,19 +1642,35 @@ public struct GoldenMolarBadge: View {
                 }
                 return p
             }
-            ctx.fill(crown(0.09), with: .color(Color(red: 0.98, green: 0.75, blue: 0.14)))
-            ctx.fill(crown(0), with: .color(Color(red: 0.06, green: 0.09, blue: 0.16)))
+            ctx.fill(crown(0.09), with: .color(finaleHex(CityFinale.Look.crownEdge)))
+            ctx.fill(crown(0), with: .color(finaleHex(CityFinale.Look.recess)))
             let r = CityFinale.Molar.cuspRadius * k
             for (i, cusp) in CityFinale.Molar.cusps.enumerated() {
                 let f = i < finishes.count ? finishes[i] : .empty
                 let rect = CGRect(x: px(cusp.x) - r, y: py(cusp.y) - r, width: r * 2, height: r * 2)
                 if f == .empty {
-                    ctx.stroke(Path(ellipseIn: rect.insetBy(dx: r * 0.1, dy: r * 0.1)), with: .color(Color.white.opacity(0.5)), style: StrokeStyle(lineWidth: 0.9, dash: [1.6, 1.2]))
+                    ctx.stroke(Path(ellipseIn: rect), with: .color(Color(red: 0.886, green: 0.91, blue: 0.941).opacity(0.55)), style: StrokeStyle(lineWidth: 0.9 * u, dash: [1.6 * u, 1.2 * u]))
                 } else {
                     let colors = CityFinale.finishColors(f)
-                    ctx.fill(Path(ellipseIn: rect), with: .color(finaleColor(finaleRGB(colors.light))))
-                    ctx.stroke(Path(ellipseIn: rect), with: .color(finaleColor(finaleRGB(colors.dark))), lineWidth: 0.9)
+                    ctx.fill(Path(ellipseIn: rect), with: .color(finaleHex(colors.light)))
+                    ctx.stroke(Path(ellipseIn: rect), with: .color(finaleHex(colors.dark)), lineWidth: 0.9 * u)
                 }
+            }
+            let pristine = (0..<CityFinale.campaignPieces).filter { $0 < finishes.count && finishes[$0] == .pristine }.count
+            let stars = pristine == 0 ? 0 : (pristine == CityFinale.campaignPieces ? 4 : 3)
+            for (x, y, sr) in Self.sparkles.prefix(stars) {
+                let cxs = ox + x * u
+                let cys = oy + y * u
+                let rs = sr * u
+                var star = Path()
+                star.move(to: CGPoint(x: cxs, y: cys - rs))
+                star.addQuadCurve(to: CGPoint(x: cxs + rs, y: cys), control: CGPoint(x: cxs, y: cys))
+                star.addQuadCurve(to: CGPoint(x: cxs, y: cys + rs), control: CGPoint(x: cxs, y: cys))
+                star.addQuadCurve(to: CGPoint(x: cxs - rs, y: cys), control: CGPoint(x: cxs, y: cys))
+                star.addQuadCurve(to: CGPoint(x: cxs, y: cys - rs), control: CGPoint(x: cxs, y: cys))
+                star.closeSubpath()
+                ctx.fill(star, with: .color(.white))
+                ctx.stroke(star, with: .color(finaleHex(CityFinale.Look.keyline)), style: StrokeStyle(lineWidth: 0.35 * u, lineJoin: .round))
             }
         }
         .frame(width: 26, height: 22)

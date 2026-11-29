@@ -5,7 +5,7 @@
  *
  * The look: a glowing cut-paper diorama at night. The skyline drawing becomes a relief, each
  * piece cut out and set a little in front of the one behind, bent round the viewer and reflected
- * in dark water; a sky dome with a slow aurora; in front, a stage where the coin, the Golden Molar
+ * in dark water; a sky dome with a slow aurora; in front, a stage where the coin, the Starlight Sparkle
  * and the mountain stand as real solid shapes. Lights, sparks and signs glow.
  */
 import * as THREE from 'three';
@@ -16,8 +16,22 @@ import {
   ENDING_BURST_SCALE,
   ENDING_TIMES,
   FINALE_TIMES,
-  GOLDEN_MOLAR,
+  MOLAR_FINISH_ENAMEL,
+  MOLAR_FINISH_GLOW,
+  PRIZE_LOOK,
+  PRIZE_MOLAR,
   PIECE_RADIUS,
+  STARDUST,
+  SUMMIT_MOTES,
+  SUMMIT_STARS,
+  stardustJoin,
+  stardustMotes,
+  stardustPuff,
+  stardustRibbon,
+  stardustScatter,
+  summitMote,
+  summitStarTwinkle,
+  type StardustKind,
   endingCredit,
   endingEmblemOrbit,
   endingFace,
@@ -55,7 +69,7 @@ import {
   emblemFractalNodes,
   endingCamera3D,
   finaleCamera3D,
-  goldenMolarMesh,
+  prizeMolarMesh,
   ledge3D,
   molarCuspTop,
   molarOutlineRadius,
@@ -947,12 +961,32 @@ const FRACTAL_FRAG = /* glsl */ `
   void main() {
     float depth = vFx.x;
     float glint = vFx.y;
-    vec3 warm = vec3(1.0, 0.72, 0.24);
+    // deeper copies catch a cool, pale light (#DCEFFF), keeping the city's own colours
+    vec3 cool = vec3(0.86, 0.94, 1.0);
     float lum = dot(vColor, vec3(0.2126, 0.7152, 0.0722));
-    vec3 tinted = mix(vColor, max(vColor, vec3(0.18, 0.14, 0.06)) * warm * 1.45 + warm * (0.18 + 0.25 * lum), depth * 0.58);
+    vec3 tinted = mix(vColor, max(vColor, vec3(0.08, 0.1, 0.12)) * cool * 1.3 + cool * (0.12 + 0.2 * lum), depth * 0.45);
     float boost = mix(1.42, 2.05, depth);
-    vec3 col = tinted * boost + vec3(1.0, 0.94, 0.76) * glint * 1.35;
+    vec3 col = tinted * boost + cool * glint * 1.35;
     gl_FragColor = vec4(col, 1.0);
+    #include <colorspace_fragment>
+  }
+`;
+
+/** A circling sign in the ending: its own colours, bright enough to bloom, and a cool glint. */
+const ORBIT_VERT = /* glsl */ `
+  attribute vec3 color;
+  varying vec3 vColor;
+  void main() {
+    vColor = color;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const ORBIT_FRAG = /* glsl */ `
+  uniform float uGlint;
+  varying vec3 vColor;
+  void main() {
+    gl_FragColor = vec4(vColor * 1.42 + vec3(0.86, 0.94, 1.0) * uGlint * 1.35, 1.0);
     #include <colorspace_fragment>
   }
 `;
@@ -980,10 +1014,11 @@ const PATH_FRAG = /* glsl */ `
     float alpha = uPathFx.w;
     float lit = fill <= 0.001 ? 0.0 : (fill >= 0.999 ? 1.0 : 1.0 - smoothstep(fill - 0.08, fill + 0.02, vU));
     vec3 glass = vec3(0.75, 0.91, 1.0);
-    vec3 gold = vec3(0.98, 0.76, 0.24) * (0.7 + 0.45 * vRim);
+    // earned: #A7D8EC, brighter where it faces you; its crest #F3FAFF
+    vec3 link = vec3(0.655, 0.847, 0.925) * (0.75 + 0.45 * vRim);
     float d = (vU - shimmer) * 6.5;
     float crest = exp(-d * d) * headGlow * (lit > 0.02 || abs(vU - fill) < 0.18 ? 1.0 : 0.0);
-    vec3 col = mix(glass, gold, lit) + vec3(1.0, 0.95, 0.74) * crest * 1.45;
+    vec3 col = mix(glass, link, lit) + vec3(0.953, 0.98, 1.0) * crest * 1.45;
     float a = mix(0.30, 1.0, clamp(lit + crest * 0.85, 0.0, 1.0)) * alpha;
     if (a < 0.004) discard;
     gl_FragColor = vec4(col, a);
@@ -992,10 +1027,10 @@ const PATH_FRAG = /* glsl */ `
   }
 `;
 
-// ---------------------------------------------------------------------------------- the golden fractal
+// ---------------------------------------------------------------------------------- the fractal backdrop
 
-// A Mandelbulb (power 8) in gold, marched against the sky behind the finished molar: the grand
-// finale's surprise. Distance estimate: 0.5 * log(r) * r / dr. Six iterations, 72 steps.
+// A Mandelbulb (power 8) in pale starlight blues and whites (#526C91 → #B5D8E8 → #F2FAFF, rays
+// #DCEFFF), marched against the sky behind the finished molar: the grand finale's surprise. Distance estimate: 0.5 * log(r) * r / dr. Six iterations, 72 steps.
 const BULB_VERT = /* glsl */ `
   varying vec2 vUv;
   void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
@@ -1034,7 +1069,7 @@ const BULB_FRAG = /* glsl */ `
     vec2 ndc = vUv * 2.0 - 1.0;
     vec3 rd = normalize(uCamRot * vec3(ndc.x * uTanHalf * uAspect, ndc.y * uTanHalf, -1.0));
     vec3 ro = uCamPos - uCenter;
-    // Tangent-plane coordinates round the fractal sun, for soft golden light rays behind the tooth
+    // Tangent-plane coordinates round the fractal sun, for soft light rays behind the tooth
     vec3 toCenter = -ro;
     float centerDist = length(toCenter);
     vec3 centerDir = toCenter / max(centerDist, 0.001);
@@ -1048,7 +1083,7 @@ const BULB_FRAG = /* glsl */ `
     float rad = length(vec2(rx, ry));
     if (rad > 2.35) discard;
     float ang = atan(ry, rx);
-    // Slow colour breathing across copper-amber, 24k gold and warm champagne light
+    // Slow colour breathing across slate blue, pale ice and starlight white
     float breath = 0.5 + 0.5 * sin(uTime * 0.65);
     float breath2 = 0.5 + 0.5 * cos(uTime * 0.42 + 1.1);
     float raysA = pow(max(0.0, 0.5 + 0.5 * sin(ang * 10.0 + uTime * 0.22)), 3.0);
@@ -1057,7 +1092,7 @@ const BULB_FRAG = /* glsl */ `
     float beams = (0.55 * raysA + 0.45 * raysB) * (0.65 + 0.35 * raysC);
     float rayReach = smoothstep(0.32, 0.85, rad) * (1.0 - smoothstep(0.95, 2.25, rad));
     float halo = exp(-rad * rad * 1.55) * (1.0 - smoothstep(1.5, 2.25, rad));
-    vec3 rayTint = mix(vec3(1.0, 0.70, 0.24), vec3(1.0, 0.86, 0.48), breath);
+    vec3 rayTint = mix(vec3(0.863, 0.937, 1.0), vec3(0.949, 0.98, 1.0), breath);
     vec3 rayCol = rayTint * (halo * 0.30 + beams * rayReach * 0.52);
     float rayAlpha = clamp(halo * 0.34 + beams * rayReach * 0.42, 0.0, 0.75);
     // Bounding sphere for the Mandelbulb (rays outside skip raymarching entirely)
@@ -1084,7 +1119,7 @@ const BULB_FRAG = /* glsl */ `
       }
       float glow = steps / 72.0;
       if (hit) {
-        // lit gold: a surface normal from the distance estimate, a key light, a rim, and the
+        // lit: a surface normal from the distance estimate, a key light, a rim, and the
         // marching steps as ambient occlusion (deep folds take more steps)
         vec3 p = spin * ((ro + rd * t) / uRadius * 1.2);
         float e = 0.0012 * t / uRadius;
@@ -1099,22 +1134,25 @@ const BULB_FRAG = /* glsl */ `
         float rim = pow(max(1.0 - max(dot(n, v), 0.0), 0.0), 3.0);
         float spec = pow(max(dot(reflect(-l, n), v), 0.0), 24.0);
         float ao = 1.0 - glow;
-        vec3 deepTone = mix(vec3(0.56, 0.30, 0.06), vec3(0.76, 0.34, 0.14), breath);
-        vec3 brightTone = mix(vec3(1.0, 0.74, 0.24), vec3(1.0, 0.84, 0.42), breath);
-        vec3 base = mix(deepTone, brightTone, clamp(trap * 0.85, 0.0, 1.0));
-        vec3 rimTint = mix(vec3(1.0, 0.86, 0.50), vec3(0.92, 0.96, 1.0), breath2 * 0.24);
-        vec3 innerWarmth = vec3(0.95, 0.56, 0.14) * glow * (0.14 + 0.16 * breath);
-        col = base * (0.32 + 0.68 * diff) * (0.45 + 0.55 * ao) + rimTint * (0.34 * rim + 0.48 * spec) + innerWarmth;
+        vec3 deepTone = mix(vec3(0.322, 0.424, 0.569), vec3(0.37, 0.47, 0.62), breath);
+        vec3 midTone = vec3(0.71, 0.847, 0.91);
+        vec3 brightTone = vec3(0.949, 0.98, 1.0);
+        float k = clamp(trap * 0.6, 0.0, 1.0);
+        vec3 base = k < 0.5 ? mix(deepTone, midTone, k * 2.0) : mix(midTone, brightTone, k * 2.0 - 1.0);
+        vec3 rimTint = mix(vec3(0.863, 0.937, 1.0), vec3(1.0, 1.0, 1.0), breath2 * 0.24);
+        vec3 innerLight = vec3(0.71, 0.847, 0.91) * glow * (0.12 + 0.14 * breath);
+        col = base * (0.32 + 0.68 * diff) * (0.45 + 0.55 * ao) + rimTint * (0.34 * rim + 0.48 * spec) + innerLight;
         a = 1.0;
       } else {
-        vec3 coronaTint = mix(vec3(1.0, 0.64, 0.20), vec3(1.0, 0.82, 0.38), breath);
+        vec3 coronaTint = mix(vec3(0.71, 0.847, 0.91), vec3(0.863, 0.937, 1.0), breath);
         col = coronaTint * glow * glow * 0.48;
         a = glow;
       }
     }
-    // premultiplied, over the sky: solid where it hits, soft breathing corona and sunbeams around it
-    vec3 outRgb = hit ? col : (col * a + rayCol);
-    float outA = hit ? 1.0 : clamp(a + rayAlpha * 0.35, 0.0, 1.0);
+    // premultiplied, over the starry sky of the opening: mostly solid where it hits (the night still
+    // shows through a little), a soft breathing corona and sunbeams around it
+    vec3 outRgb = hit ? col * 0.8 : (col * a + rayCol);
+    float outA = hit ? 0.8 : clamp(a + rayAlpha * 0.35, 0.0, 1.0);
     gl_FragColor = vec4(outRgb * uAlpha, outA * uAlpha);
     #include <colorspace_fragment>
   }
@@ -1122,9 +1160,122 @@ const BULB_FRAG = /* glsl */ `
 
 // ---------------------------------------------------------------------------------- the stage
 
-/** Each city's colour down the wormhole that leads to it (and gold for the way to the Golden Molar). */
+/** Each city's colour down the wormhole that leads to it (and starlight for the way to the Starlight Sparkle). */
 const WORMHOLE_TINTS = [0xf87171, 0xc084fc, 0xf472b6, 0xfbbf24, 0x67e8f9] as const;
-const WORMHOLE_TINT_ENDING = 0xfde047;
+const WORMHOLE_TINT_ENDING = PRIZE_LOOK.starlight;
+
+/**
+ * The stardust swarm on the GPU: each mote's fixed parameters (STARDUST, stardustMote) sit in buffer
+ * attributes built once; the vertex shader swims it (the same maths as stardustOffset and
+ * stardustTwinkle), so a frame only sets its time, spread and opacity. Axis 1 is a cusp's school
+ * (orbit on the chewing surface, bobbing out of it: x, z, y), axis 0 the tooth's upright swarm.
+ */
+const SWARM_VERT = /* glsl */ `
+  attribute vec3 color;
+  attribute vec4 aOrbit;
+  attribute vec4 aPhase;
+  attribute vec3 aShape;
+  uniform float uTime;
+  uniform float uSpread;
+  uniform float uOpacity;
+  uniform float uAxis;
+  uniform float uScale;
+  varying vec3 vColor;
+  varying float vAlpha;
+  void main() {
+    float t = uTime;
+    float phi = aPhase.x + aOrbit.y * t + ${STARDUST.surge.toFixed(4)} * sin(${STARDUST.surgeRate.toFixed(4)} * t + aPhase.y);
+    vec3 p = vec3(aOrbit.x * cos(phi), aOrbit.z * sin(aOrbit.w * t + aPhase.z), aOrbit.x * sin(phi));
+    float cx = cos(aShape.x);
+    float sx = sin(aShape.x);
+    p = vec3(p.x, p.y * cx - p.z * sx, p.y * sx + p.z * cx);
+    float cy = cos(aShape.y);
+    float sy = sin(aShape.y);
+    p = vec3(p.x * cy + p.z * sy, p.y, -p.x * sy + p.z * cy) * uSpread;
+    vec3 local = uAxis > 0.5 ? vec3(p.x, p.z, p.y) : p;
+    vec4 mv = modelViewMatrix * vec4(local, 1.0);
+    float s = sin(${STARDUST.twinkleRate.toFixed(4)} * t + aPhase.w);
+    vAlpha = uOpacity * (0.55 + 0.45 * s * s);
+    vColor = color;
+    float objScale = length(modelMatrix[0].xyz);
+    gl_PointSize = max(1.0, aShape.z * ${(2 * STARDUST.moteSize).toFixed(4)} * objScale * uScale / max(0.3, -mv.z));
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+const SWARM_FRAG = /* glsl */ `
+  varying vec3 vColor;
+  varying float vAlpha;
+  void main() {
+    float r = length(gl_PointCoord - 0.5) * 2.0;
+    if (r > 1.0 || vAlpha < 0.004) discard;
+    float glow = 1.0 - smoothstep(0.0, 1.0, r);
+    float core = 1.0 - smoothstep(0.0, 0.3, r);
+    gl_FragColor = vec4(vColor * (0.45 * glow * glow + 0.9 * core) * vAlpha, 1.0);
+    #include <colorspace_fragment>
+  }
+`;
+
+class StardustSwarm {
+  readonly points: THREE.Points;
+  private readonly uniforms: { uTime: { value: number }; uSpread: { value: number }; uOpacity: { value: number } };
+
+  constructor(
+    private readonly kind: StardustKind,
+    axis: 0 | 1,
+    scale: { value: number },
+    track: (d: { dispose(): void }) => void
+  ) {
+    const n = kind.count;
+    const orbit = new Float32Array(n * 4);
+    const phase = new Float32Array(n * 4);
+    const shape = new Float32Array(n * 3);
+    const col = new Float32Array(n * 3);
+    const c = new THREE.Color();
+    stardustMotes(kind).forEach((m, k) => {
+      orbit.set([m.r, m.w, m.bob, m.f], k * 4);
+      phase.set([m.p1, m.p2, m.p3, m.p4], k * 4);
+      shape.set([m.tiltX, m.tiltY, m.size], k * 3);
+      c.setHex(STARDUST.colors[m.tint]);
+      col.set([c.r, c.g, c.b], k * 3);
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setAttribute('aOrbit', new THREE.BufferAttribute(orbit, 4));
+    geo.setAttribute('aPhase', new THREE.BufferAttribute(phase, 4));
+    geo.setAttribute('aShape', new THREE.BufferAttribute(shape, 3));
+    this.uniforms = { uTime: { value: 0 }, uSpread: { value: 1 }, uOpacity: { value: 0 } };
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: SWARM_VERT,
+      fragmentShader: SWARM_FRAG,
+      uniforms: { ...this.uniforms, uAxis: { value: axis }, uScale: scale },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    track(geo);
+    track(mat);
+    this.points = new THREE.Points(geo, mat);
+    this.points.frustumCulled = false;
+    this.points.renderOrder = 9;
+    this.points.visible = false;
+  }
+
+  /** One frame: where the swim is (time), how far out it is (spread) and how bright (0 hides it). */
+  set(time: number, spread: number, opacity: number): void {
+    const a = opacity * this.kind.alpha;
+    this.points.visible = a > 0.004;
+    this.uniforms.uTime.value = time;
+    this.uniforms.uSpread.value = spread;
+    this.uniforms.uOpacity.value = a;
+  }
+}
+
+/** A finish's school round its piece: Pristine a full one, Polished a few faint motes, Clean none. */
+function schoolKind(finish: MolarFinish | undefined): StardustKind | null {
+  return finish === 'pristine' ? STARDUST.pristine : finish === 'polished' ? STARDUST.polished : null;
+}
 
 function meshGeometry(m: MeshData): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
@@ -1134,11 +1285,15 @@ function meshGeometry(m: MeshData): THREE.BufferGeometry {
   return g;
 }
 
-/** A city's sign as a thin solid with its own colours, round 0,0, about one unit each way. */
-function emblemGeometry(emblem: readonly SkylinePiece[], depth: number): THREE.BufferGeometry {
+/**
+ * A city's sign as a thin solid with its own colours, round 0,0, about one unit each way. Its sides
+ * are a darker shade of each colour, or `wallColor` (a sign stamped into a piece: the groove).
+ */
+function emblemGeometry(emblem: readonly SkylinePiece[], depth: number, wallColor?: number): THREE.BufferGeometry {
   const pos: number[] = [];
   const col: number[] = [];
   const nor: number[] = [];
+  const wall = wallColor === undefined ? null : hexColor(wallColor);
   emblem.forEach((piece, k) => {
     const c = hexColor(piece.color);
     const z = depth / 2 + k * 0.004;
@@ -1163,7 +1318,8 @@ function emblemGeometry(emblem: readonly SkylinePiece[], depth: number): THREE.B
         [x1, y1, -depth / 2],
       ]) {
         pos.push(x, y, zz);
-        col.push(c.r * 0.6, c.g * 0.6, c.b * 0.6);
+        if (wall) col.push(wall.r, wall.g, wall.b);
+        else col.push(c.r * 0.6, c.g * 0.6, c.b * 0.6);
         nor.push(nx, ny, 0);
       }
     }
@@ -1175,31 +1331,42 @@ function emblemGeometry(emblem: readonly SkylinePiece[], depth: number): THREE.B
   return g;
 }
 
-const FINISH_METAL: Record<MolarFinish, { color: number; rough: number }> = {
-  empty: { color: 0x1e293b, rough: 0.5 },
-  pearl: { color: 0xf5efe6, rough: 0.28 },
-  silver: { color: 0xd9dee6, rough: 0.2 },
-  gold: { color: 0xf3c04f, rough: 0.2 },
-};
+/** A finish as enamel (never metal): MOLAR_FINISH_ENAMEL, with an empty slot shown as Clean. */
+function enamelMaterial(finish: MolarFinish, env: THREE.Texture | null, transparent = false): THREE.MeshPhysicalMaterial {
+  const e = MOLAR_FINISH_ENAMEL[finish === 'empty' ? 'clean' : finish];
+  return new THREE.MeshPhysicalMaterial({
+    color: e.base,
+    roughness: e.roughness,
+    metalness: 0,
+    clearcoat: e.clearcoat,
+    clearcoatRoughness: e.clearcoatRoughness,
+    emissiveIntensity: 0,
+    envMap: env,
+    envMapIntensity: 0.3,
+    transparent,
+  });
+}
 
-/** A coin: a short cylinder in its finish with the city's sign raised on both faces. */
+/**
+ * A piece: a short enamel disc in its finish with the city's sign stamped on both faces (standing
+ * just proud of the enamel, its sides the groove colour).
+ */
 function buildCoin(emblem: THREE.BufferGeometry, finish: MolarFinish, env: THREE.Texture | null, track: (d: { dispose(): void }) => void): THREE.Group {
   const g = new THREE.Group();
   const body = new THREE.CylinderGeometry(1, 1, 0.16, 48);
   body.rotateX(Math.PI / 2);
-  const metal = FINISH_METAL[finish === 'empty' ? 'pearl' : finish];
-  const mat = new THREE.MeshStandardMaterial({ color: metal.color, metalness: 1, roughness: metal.rough, envMap: env, envMapIntensity: 1.3 });
+  const mat = enamelMaterial(finish, env);
   track(body);
   track(mat);
   g.add(new THREE.Mesh(body, mat));
-  const reliefMat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.25, roughness: 0.45, envMap: env, emissive: 0x111111, side: THREE.DoubleSide });
+  const reliefMat = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0, roughness: 0.5, envMap: env, emissive: 0x111111, side: THREE.DoubleSide });
   track(reliefMat);
   const front = new THREE.Mesh(emblem, reliefMat);
   front.scale.setScalar(0.62);
-  front.position.z = 0.1;
+  front.position.z = 0.07;
   const back = new THREE.Mesh(emblem, reliefMat);
   back.scale.setScalar(0.62);
-  back.position.z = -0.1;
+  back.position.z = -0.07;
   back.rotation.y = Math.PI;
   g.add(front, back);
   return g;
@@ -1256,6 +1423,8 @@ export class FinaleStage3D {
   private readonly meteorLines: THREE.LineSegments;
   private readonly meteorPos = new Float32Array(12 * 6);
   private readonly emblemGeos = new Map<number, THREE.BufferGeometry>();
+  /** The same signs with groove-coloured sides, as stamped on the pieces. */
+  private readonly coinEmblemGeos = new Map<number, THREE.BufferGeometry>();
   private readonly fractals = new Map<number, { inst: THREE.InstancedMesh; fxBuf: Float32Array; fxAttr: THREE.InstancedBufferAttribute }>();
   private readonly orbitEmblems: THREE.Mesh[] = [];
   private readonly probe = new THREE.Group();
@@ -1267,12 +1436,13 @@ export class FinaleStage3D {
   private faceTilt = 0;
   private readonly molar = new THREE.Group();
   private readonly molarFx = { value: new THREE.Vector4(0, -3, 0, 0) };
-  /** The wormhole to the next city: its rings of porcelain and gold teeth. */
+  /** The wormhole to the next city: its rings of Clean teeth with Polished accents. */
   private readonly wormholePorcelain: THREE.InstancedMesh;
-  private readonly wormholeGold: THREE.InstancedMesh;
+  private readonly wormholeAccent: THREE.InstancedMesh;
   private disposed = false;
-  private readonly molarBodyGlass: THREE.MeshPhysicalMaterial;
-  private readonly molarBodyGold: THREE.MeshPhysicalMaterial;
+  /** The molar's body: Clean enamel, or Pristine once every piece is Pristine and it has snapped. */
+  private readonly molarBodyClean: THREE.MeshPhysicalMaterial;
+  private readonly molarBodyPristine: THREE.MeshPhysicalMaterial;
   private readonly molarBody: THREE.Mesh;
   private readonly socketMat: THREE.MeshPhysicalMaterial;
   private readonly bezelMat: THREE.MeshStandardMaterial;
@@ -1284,13 +1454,28 @@ export class FinaleStage3D {
   private readonly ledgeMeshes: THREE.Mesh[] = [];
   private readonly ledgeCoins: (THREE.Group | null)[] = [];
   private readonly pathMaterials: THREE.ShaderMaterial[] = [];
-  private readonly ledgeGold: THREE.MeshStandardMaterial;
+  private readonly ledgeLit: THREE.MeshStandardMaterial;
   private readonly ledgeDim: THREE.MeshStandardMaterial;
   private readonly bulb: THREE.Mesh;
   private readonly bulbMat: THREE.ShaderMaterial;
   private readonly glowSprite: THREE.Texture;
   private readonly coinGlow: THREE.Sprite;
   private readonly summitGlow: THREE.Sprite;
+  /**
+   * The stardust, made once: a school round each Pristine or Polished cusp (under the molar, so they
+   * move and fade with it), one round the prize the probe holds up, and the finished tooth's big
+   * swarm (upright, following the molar). Each frame only sets their time, spread and opacity.
+   */
+  private readonly cuspSchools: (StardustSwarm | null)[] = [];
+  private readonly prizeSchool: StardustSwarm | null;
+  private readonly toothSwarm: StardustSwarm | null;
+  /** When each cusp's piece seats in the city's show and in the ending (null: already there). */
+  private readonly citySeats: (number | null)[] = [];
+  private readonly endingSeats: number[] = [];
+  private readonly puffNow = { spread: 1, alpha: 1 };
+  private readonly joinNow = { cusps: 1, tooth: 0, spread: 1 };
+  private readonly moteNow = { x: 0, y: 0, alpha: 0, size: 0 };
+  private readonly ribbonAt = [0, 0, 0];
   private readonly rays: THREE.Mesh;
   private readonly burstA = new THREE.Vector4();
   private readonly burstB = new THREE.Vector4();
@@ -1473,10 +1658,25 @@ export class FinaleStage3D {
     this.probe.visible = false;
     this.scene.add(this.probe);
 
-    // the coin's glow and the turning rays behind it while the probe holds it up
-    this.coinGlow = sprite(0xfde68a);
+    // the piece's glow (in its finish's light colour) and the turning rays behind it while the
+    // probe holds it up
+    this.coinGlow = sprite(MOLAR_FINISH_GLOW.clean.color);
     this.coinGlow.visible = false;
     this.scene.add(this.coinGlow);
+    // the stardust (see StardustSwarm): the held prize's school, the cusps' (with the molar below)
+    // and the finished tooth's swarm, all built now
+    const pointScale = this.sparks.material.uniforms.uScale as { value: number };
+    const prizeKind = schoolKind(finishes[worldIndex]);
+    this.prizeSchool = prizeKind ? new StardustSwarm(prizeKind, 1, pointScale, this.track) : null;
+    if (this.prizeSchool) this.scene.add(this.prizeSchool.points);
+    const complete = finishes.length === CAMPAIGN_PIECES && finishes.every((f) => f !== 'empty');
+    const allPristine = complete && finishes.every((f) => f === 'pristine');
+    this.toothSwarm = complete ? new StardustSwarm(allPristine ? STARDUST.tooth : STARDUST.toothMixed, 0, pointScale, this.track) : null;
+    if (this.toothSwarm) this.scene.add(this.toothSwarm.points);
+    for (let i = 0; i < CAMPAIGN_PIECES; i++) {
+      this.citySeats.push(i === worldIndex ? FINALE_TIMES.slot : null);
+      this.endingSeats.push(ENDING_TIMES.firstPiece + i * ENDING_TIMES.pieceGap + ENDING_TIMES.pieceFlight);
+    }
     this.scene.add(this.coinRoot);
     this.scene.add(this.flyingRoot);
     // rays that fade out along their length
@@ -1491,7 +1691,7 @@ export class FinaleStage3D {
     }
     rayGeo.setAttribute('position', new THREE.Float32BufferAttribute(rayPos, 3));
     rayGeo.setAttribute('color', new THREE.Float32BufferAttribute(rayCol, 4));
-    const rayMat = new THREE.MeshBasicMaterial({ color: 0xfde68a, vertexColors: true, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const rayMat = new THREE.MeshBasicMaterial({ color: PRIZE_LOOK.rays, vertexColors: true, transparent: true, opacity: PRIZE_LOOK.raysPeak, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
     this.track(rayGeo);
     this.track(rayMat);
     this.rays = new THREE.Mesh(rayGeo, rayMat);
@@ -1499,25 +1699,16 @@ export class FinaleStage3D {
     this.rays.renderOrder = 8;
     this.scene.add(this.rays);
 
-    // the Golden Molar: a porcelain crown on two roots, a jewel setting on each cusp for its piece
-    const molarGeo = meshGeometry(goldenMolarMesh());
+    // the Starlight Sparkle: an enamel crown on two roots, a socket in each cusp for its piece
+    const molarGeo = meshGeometry(prizeMolarMesh());
     const rootGeos = [meshGeometry(molarRootMesh(-1)), meshGeometry(molarRootMesh(1))];
     this.track(molarGeo);
     for (const g of rootGeos) this.track(g);
-    this.molarBodyGlass = new THREE.MeshPhysicalMaterial({
-      color: 0xc9c0b0,
-      roughness: 0.42,
-      metalness: 0,
-      clearcoat: 0.7,
-      clearcoatRoughness: 0.2,
-      sheen: 0.25,
-      sheenColor: new THREE.Color(0xffe7c2),
-      envMap: this.env,
-      envMapIntensity: 0.55,
-      transparent: true,
-    });
-    this.molarBodyGlass.customProgramCacheKey = () => 'molar-porcelain-v1';
-    this.molarBodyGlass.onBeforeCompile = (shader) => {
+    // Clean enamel while it assembles (and for a tooth of mixed pieces): a little warmth on its
+    // shaded side, a cool pulse as a piece clicks in, and the light sweeping across it on snap.
+    this.molarBodyClean = enamelMaterial('clean', this.env, true);
+    this.molarBodyClean.customProgramCacheKey = () => 'molar-clean-v1';
+    this.molarBodyClean.onBeforeCompile = (shader) => {
       shader.uniforms.uMolarFx = this.molarFx;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vMolarLocal;\nvarying vec3 vMolarWorld;\nvarying vec3 vMolarNormal;')
@@ -1536,25 +1727,24 @@ export class FinaleStage3D {
             vec3 keyDir = normalize(vec3(-8.0, 20.0, 30.0));
             float NdotV = clamp(dot(wn, V), 0.0, 1.0);
             float rim = pow(max(0.0, 1.0 - NdotV), 2.2);
-            float wrap = clamp((dot(wn, keyDir) + 0.55) / 1.55, 0.0, 1.0);
-            float backWarm = pow(clamp(1.0 - max(dot(wn, keyDir), 0.0), 0.0, 1.0), 1.6) * (0.35 + 0.65 * rim);
-            float bodyDepth = 1.0 - smoothstep(0.0, 1.4, max(0.0, -vMolarLocal.z - 0.25));
-            vec3 honey = vec3(0.55, 0.28, 0.09);
-            vec3 cream = vec3(0.75, 0.50, 0.24);
-            // a hint of warmth inside, kept low so the porcelain keeps its shading
-            vec3 innerGlow = (honey * (0.14 + 0.22 * backWarm) + cream * (0.08 * wrap + 0.16 * rim)) * (0.45 + 0.55 * bodyDepth) * 0.4;
-            innerGlow += vec3(0.85, 0.62, 0.22) * uMolarFx.x * (0.18 + 0.35 * rim);
+            float shaded = pow(clamp(1.0 - max(dot(wn, keyDir), 0.0), 0.0, 1.0), 1.6);
+            // a little warmth on the shaded side, kept low so the enamel keeps its shading
+            vec3 glow = vec3(0.30, 0.20, 0.12) * shaded * 0.06;
+            // a cool pulse (#DCEFFF) as a piece clicks in
+            glow += vec3(0.716, 0.863, 1.0) * uMolarFx.x * (0.04 + 0.12 * rim);
+            // the snap's light sweeping across (#F3FAFF, at most 0.12)
             float sweepCoord = vMolarLocal.x * 0.78 + vMolarLocal.y * 0.52 + vMolarLocal.z * 0.25;
             float sd = sweepCoord - uMolarFx.y;
-            float sweepBand = exp(-sd * sd * 14.0) * uMolarFx.z;
-            innerGlow += vec3(1.0, 0.92, 0.68) * sweepBand * 0.75;
-            totalEmissiveRadiance += innerGlow;
+            glow += vec3(0.896, 0.955, 1.0) * exp(-sd * sd * 14.0) * uMolarFx.z * 0.12;
+            totalEmissiveRadiance += glow;
           }`
         );
     };
-    this.molarBodyGold = new THREE.MeshPhysicalMaterial({ color: 0xe8b23e, metalness: 1, roughness: 0.26, clearcoat: 0.5, envMap: this.env, envMapIntensity: 1.0, transparent: true });
-    this.molarBodyGold.customProgramCacheKey = () => 'molar-gold-v1';
-    this.molarBodyGold.onBeforeCompile = (shader) => {
+    // Pristine enamel after an all-Pristine snap: a faint cool edge light (#DCEFFF x 0.06) and the
+    // same sweep (#F3FAFF x 0.12).
+    this.molarBodyPristine = enamelMaterial('pristine', this.env, true);
+    this.molarBodyPristine.customProgramCacheKey = () => 'molar-pristine-v1';
+    this.molarBodyPristine.onBeforeCompile = (shader) => {
       shader.uniforms.uMolarFx = this.molarFx;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vMolarLocal;\nvarying vec3 vMolarWorld;\nvarying vec3 vMolarNormal;')
@@ -1574,32 +1764,31 @@ export class FinaleStage3D {
             float rim = pow(max(0.0, 1.0 - NdotV), 2.6);
             float sweepCoord = vMolarLocal.x * 0.78 + vMolarLocal.y * 0.52 + vMolarLocal.z * 0.25;
             float sd = sweepCoord - uMolarFx.y;
-            float sharp = exp(-sd * sd * 24.0);
-            float broad = exp(-sd * sd * 4.5);
-            vec3 sweepCol = (vec3(1.0, 0.94, 0.68) * sharp * 1.45 + vec3(0.95, 0.68, 0.16) * broad * 0.55) * uMolarFx.z;
-            vec3 warmRim = vec3(0.92, 0.64, 0.18) * rim * (0.22 + 0.15 * uMolarFx.x);
-            totalEmissiveRadiance += sweepCol + warmRim;
+            vec3 sweep = vec3(0.896, 0.955, 1.0) * exp(-sd * sd * 24.0) * uMolarFx.z * 0.12;
+            vec3 edge = vec3(0.716, 0.863, 1.0) * rim * 0.06;
+            totalEmissiveRadiance += sweep + edge;
           }`
         );
     };
-    this.track(this.molarBodyGlass);
-    this.track(this.molarBodyGold);
-    this.molarBody = new THREE.Mesh(molarGeo, this.molarBodyGlass);
+    this.track(this.molarBodyClean);
+    this.track(this.molarBodyPristine);
+    this.molarBody = new THREE.Mesh(molarGeo, this.molarBodyClean);
     this.molar.add(this.molarBody);
     for (const g of rootGeos) {
-      const root = new THREE.Mesh(g, this.molarBodyGlass);
+      const root = new THREE.Mesh(g, this.molarBodyClean);
       root.name = 'root';
       this.molar.add(root);
     }
+    // each socket: a dark recess with a matte lip
     const socketGeo = new THREE.CylinderGeometry(1, 1, 0.12, 40);
     socketGeo.rotateX(Math.PI / 2);
     const bezelGeo = new THREE.TorusGeometry(1, 0.09, 10, 48);
-    this.socketMat = new THREE.MeshPhysicalMaterial({ color: 0x0b1530, roughness: 0.18, clearcoat: 1, envMap: this.env, transparent: true });
-    this.bezelMat = new THREE.MeshStandardMaterial({ color: 0xf3c04f, metalness: 1, roughness: 0.25, envMap: this.env, envMapIntensity: 1.4, transparent: true });
+    this.socketMat = new THREE.MeshPhysicalMaterial({ color: PRIZE_LOOK.recess, roughness: 0.18, clearcoat: 1, envMap: this.env, transparent: true });
+    this.bezelMat = new THREE.MeshStandardMaterial({ color: PRIZE_LOOK.crownEdge, metalness: 0, roughness: 0.7, envMap: this.env, envMapIntensity: 0.5, transparent: true });
     for (const d of [socketGeo, bezelGeo, this.socketMat, this.bezelMat]) this.track(d);
     for (let i = 0; i < CAMPAIGN_PIECES; i++) {
       const top = molarCuspTop(i);
-      const r = GOLDEN_MOLAR.cuspRadius * 0.98;
+      const r = PRIZE_MOLAR.cuspRadius * 0.98;
       const socket = new THREE.Mesh(socketGeo, this.socketMat);
       socket.position.set(top[0], top[1], top[2] - 0.02);
       socket.scale.setScalar(r);
@@ -1607,33 +1796,35 @@ export class FinaleStage3D {
       bezel.position.set(top[0], top[1], top[2] + 0.012);
       bezel.scale.setScalar(r * 1.04);
       this.molar.add(socket, bezel);
+      // a Pristine or Polished piece's school swims just above it
+      const kind = schoolKind(finishes[i]);
+      const school = kind ? new StardustSwarm(kind, 1, pointScale, this.track) : null;
+      if (school) {
+        school.points.position.set(top[0], top[1], top[2] + STARDUST.cuspLift);
+        this.molar.add(school.points);
+      }
+      this.cuspSchools.push(school);
       this.cuspCoins.push(null);
     }
     this.molar.visible = false;
     this.scene.add(this.molar);
 
-    // the wormhole to the next city: rings of little porcelain and gold teeth, crowns pointing in
-    // (finale3d.ts places every tooth; the window at the far end is drawn by the 2D layer)
+    // the wormhole to the next city: rings of little Clean teeth, every third one Polished, crowns
+    // pointing in (finale3d.ts places every tooth; the window at the far end is drawn by the 2D layer).
+    // A faint light of their own keeps them readable in the dark tunnel.
     const toothGeo = meshGeometry(wormholeToothMesh());
-    const toothPorcelain = new THREE.MeshPhysicalMaterial({
-      color: 0xf4eee0,
-      roughness: 0.32,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.15,
-      sheen: 0.3,
-      sheenColor: new THREE.Color(0xffe7c2),
-      emissive: 0xffffff,
-      emissiveIntensity: 0.16,
-      envMap: this.env,
-      envMapIntensity: 0.8,
-    });
-    const toothGold = new THREE.MeshPhysicalMaterial({ color: 0xe8b23e, metalness: 1, roughness: 0.22, clearcoat: 0.5, emissive: 0x7a5410, emissiveIntensity: 0.35, envMap: this.env, envMapIntensity: 1.2 });
-    for (const d of [toothGeo, toothPorcelain, toothGold]) this.track(d);
+    const toothPorcelain = enamelMaterial('clean', this.env);
+    toothPorcelain.emissive.setHex(0xffffff);
+    toothPorcelain.emissiveIntensity = 0.16;
+    const toothAccent = enamelMaterial('polished', this.env);
+    toothAccent.emissive.setHex(0xffffff);
+    toothAccent.emissiveIntensity = 0.16;
+    for (const d of [toothGeo, toothPorcelain, toothAccent]) this.track(d);
     // the mouth, the tunnel's rings and the ring round the window
     const maxTeeth = WORMHOLE.teeth * (WORMHOLE.rings + 2);
     this.wormholePorcelain = new THREE.InstancedMesh(toothGeo, toothPorcelain, maxTeeth);
-    this.wormholeGold = new THREE.InstancedMesh(toothGeo, toothGold, maxTeeth);
-    for (const m of [this.wormholePorcelain, this.wormholeGold]) {
+    this.wormholeAccent = new THREE.InstancedMesh(toothGeo, toothAccent, maxTeeth);
+    for (const m of [this.wormholePorcelain, this.wormholeAccent]) {
       m.count = 0;
       m.frustumCulled = false;
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -1643,7 +1834,7 @@ export class FinaleStage3D {
     this.wormholePorcelain.setColorAt(0, new THREE.Color(1, 1, 1));
     this.wormholePorcelain.instanceColor?.setUsage(THREE.DynamicDrawUsage);
 
-    // the mountain: a spire of hexagonal crystal columns, ivory at the peak like enamel
+    // the mountain: a spire of hexagonal crystal columns, deep teal below and pale ice-blue at the peak
     const columns = mountainColumns();
     const prism = new THREE.CylinderGeometry(1, 1, 1, 6, 1);
     const pn = prism.getAttribute('normal');
@@ -1689,7 +1880,7 @@ export class FinaleStage3D {
             float breathe = uMountainFx.y > 0.5 ? 0.5 : 0.5 + 0.5 * sin(uMountainFx.x * 1.6 - lp.y * 5.0 + lp.x * 2.5);
             vec3 deepGlow = vec3(0.05, 0.36, 0.52);
             vec3 midGlow = vec3(0.14, 0.62, 0.72);
-            vec3 topGlow = vec3(0.95, 0.78, 0.38);
+            vec3 topGlow = vec3(0.725, 0.855, 0.918);
             vec3 cCol = hFrac < 0.55
               ? mix(deepGlow, midGlow, hFrac / 0.55)
               : mix(midGlow, topGlow, smoothstep(0.55, 0.95, hFrac));
@@ -1697,7 +1888,7 @@ export class FinaleStage3D {
             inner += cCol * topFace * (0.07 + 0.14 * hFrac);
             vec3 dp = lp - vec3(0.0, 0.5, 0.0);
             float peakGlow = exp(-dot(dp, dp) * 3.8);
-            inner += vec3(1.0, 0.80, 0.32) * peakGlow * (0.24 + 0.45 * uMountainFx.z);
+            inner += vec3(0.863, 0.937, 1.0) * peakGlow * (0.24 + 0.45 * uMountainFx.z);
             vec3 pp = lp - uProbeLocal.xyz;
             float probeCatch = exp(-dot(pp, pp) * 14.0) * uProbeLocal.w;
             inner += vec3(0.25, 0.92, 0.82) * probeCatch * 0.42;
@@ -1710,7 +1901,7 @@ export class FinaleStage3D {
     const spire = new THREE.InstancedMesh(prism, this.mountainMat, columns.length);
     const deep = new THREE.Color(0x1e1b4b);
     const sea = new THREE.Color(0x0e7490);
-    const ivory = new THREE.Color(0xf5f0e6);
+    const ivory = new THREE.Color(PRIZE_LOOK.summitCrystal);
     const bottom = MOUNTAIN_3D.footY - 0.3;
     columns.forEach((c, i) => {
       const height = c.top - bottom;
@@ -1728,10 +1919,11 @@ export class FinaleStage3D {
     spire.instanceMatrix.needsUpdate = true;
     if (spire.instanceColor) spire.instanceColor.needsUpdate = true;
     this.mountain.add(spire);
-    this.ledgeGold = new THREE.MeshStandardMaterial({ color: 0xfde68a, emissive: 0xb45309, emissiveIntensity: 0.8, metalness: 0.6, roughness: 0.3, envMap: this.env });
+    // climbed: pale enamel with a faint cool light of its own
+    this.ledgeLit = new THREE.MeshStandardMaterial({ color: PRIZE_LOOK.ledge, emissive: PRIZE_LOOK.ledgeGlow, emissiveIntensity: 0.14, metalness: 0, roughness: 0.4, envMap: this.env });
     // not yet climbed: faint glass, so the way up shows without looking like pipes
     this.ledgeDim = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.2, metalness: 0, transparent: true, opacity: 0.32, depthWrite: false });
-    this.track(this.ledgeGold);
+    this.track(this.ledgeLit);
     this.track(this.ledgeDim);
     const ledgeGeo = new THREE.CylinderGeometry(0.13, 0.13, 0.05, 6);
     this.track(ledgeGeo);
@@ -1765,13 +1957,13 @@ export class FinaleStage3D {
       m.renderOrder = 6;
       this.mountain.add(m);
     }
-    this.summitGlow = sprite(0xfde68a);
+    this.summitGlow = sprite(PRIZE_LOOK.starlight);
     this.summitGlow.visible = false;
     this.scene.add(this.summitGlow);
     this.mountain.visible = false;
     this.scene.add(this.mountain);
 
-    // the golden fractal behind the finished molar (grand finale)
+    // the fractal behind the finished molar (grand finale)
     const bulbGeo = new THREE.PlaneGeometry(2, 2);
     this.bulbMat = new THREE.ShaderMaterial({
       vertexShader: BULB_VERT,
@@ -1810,7 +2002,14 @@ export class FinaleStage3D {
       fragmentShader: FRACTAL_FRAG,
       side: THREE.DoubleSide,
     });
-    const orbitMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, color: new THREE.Color(1.42, 1.42, 1.42), side: THREE.DoubleSide });
+    // the ending's circling signs keep their own colours, with a cool glint (#DCEFFF) of the ending's own
+    const orbitMat = new THREE.ShaderMaterial({
+      vertexShader: ORBIT_VERT,
+      fragmentShader: ORBIT_FRAG,
+      // a still glint, set once (the circling signs only show in the ending's last scene)
+      uniforms: { uGlint: { value: 0.2 } },
+      side: THREE.DoubleSide,
+    });
     this.track(fractalMat);
     this.track(orbitMat);
     cities.forEach((city, i) => {
@@ -1818,6 +2017,9 @@ export class FinaleStage3D {
       const geo = emblemGeometry(city.art.emblem, 0.14);
       this.track(geo);
       this.emblemGeos.set(i, geo);
+      const stamped = emblemGeometry(city.art.emblem, 0.14, PRIZE_LOOK.groove);
+      this.track(stamped);
+      this.coinEmblemGeos.set(i, stamped);
       const count = emblemFractalNodes(i).length;
       const instGeo = new THREE.BufferGeometry();
       instGeo.setAttribute('position', geo.getAttribute('position'));
@@ -1933,7 +2135,7 @@ export class FinaleStage3D {
   }
 
   private coinGroup(index: number, finish: MolarFinish): THREE.Group {
-    const geo = this.emblemGeos.get(index);
+    const geo = this.coinEmblemGeos.get(index);
     return buildCoin(geo ?? new THREE.BufferGeometry(), finish, this.env, this.track);
   }
 
@@ -2112,7 +2314,28 @@ export class FinaleStage3D {
     if (ringB) ringB.rotation.x = -spin * 1.35;
   }
 
-  private placeMolar(cx: number, cy: number, scale: number, alpha: number, t: number, placed: (i: number) => MolarFinish, shineIndex: number, shine: number, gold: boolean, turn: boolean): void {
+  /**
+   * The molar and its seated pieces with their schools of stardust. `pristine`: the snapped tooth of
+   * all-Pristine pieces (Pristine enamel). `seats[i]`: when cusp i's piece seats (its school puffs
+   * out then), null if it was already there; `schools` dims every school (as they join the tooth's
+   * swarm); `scatter` spreads them after a tap.
+   */
+  private placeMolar(
+    cx: number,
+    cy: number,
+    scale: number,
+    alpha: number,
+    t: number,
+    placed: (i: number) => MolarFinish,
+    shineIndex: number,
+    shine: number,
+    pristine: boolean,
+    turn: boolean,
+    seats: readonly (number | null)[],
+    schools: number,
+    scatter: number
+  ): void {
+    if (alpha <= 0.01) for (const school of this.cuspSchools) school?.set(0, 1, 0);
     this.molar.visible = alpha > 0.01;
     if (!this.molar.visible) return;
     this.molar.position.set(...stageWorld(cx, cy, 0.3));
@@ -2121,16 +2344,23 @@ export class FinaleStage3D {
     // ending's face it stands up straighter, its smooth side to the front.
     const yaw = turn && !this.reducedMotion ? Math.sin(t * 0.6) * 0.38 : 0;
     this.molar.rotation.set(-1.08 - 0.25 * this.faceTilt, yaw * (1 - this.faceTilt), 0);
-    const body = gold ? this.molarBodyGold : this.molarBodyGlass;
+    const body = pristine ? this.molarBodyPristine : this.molarBodyClean;
     this.molarBody.material = body;
     for (const child of this.molar.children) if (child.name === 'root') (child as THREE.Mesh).material = body;
-    for (const m of [this.molarBodyGlass, this.molarBodyGold, this.socketMat, this.bezelMat]) {
+    for (const m of [this.molarBodyClean, this.molarBodyPristine, this.socketMat, this.bezelMat]) {
       m.opacity = alpha;
       m.transparent = alpha < 0.999;
     }
+    const swim = this.reducedMotion ? STARDUST.stillTime : t;
     for (let i = 0; i < CAMPAIGN_PIECES; i++) {
       const finish = placed(i);
       let coin = this.cuspCoins[i];
+      const school = this.cuspSchools[i];
+      if (school) {
+        const seat = seats[i];
+        const puff = seat === null ? null : stardustPuff(t - seat, this.reducedMotion, this.puffNow);
+        school.set(swim, (puff ? puff.spread : 1) * scatter, finish === 'empty' ? 0 : (puff ? puff.alpha : 1) * alpha * schools);
+      }
       if (finish === 'empty') {
         if (coin) coin.visible = false;
         continue;
@@ -2145,7 +2375,7 @@ export class FinaleStage3D {
       coin.visible = true;
       const top = molarCuspTop(i);
       coin.position.set(top[0], top[1], top[2] + 0.03);
-      const s = GOLDEN_MOLAR.cuspRadius * 0.88 * (i === shineIndex ? 1 + 0.25 * shine : 1);
+      const s = PRIZE_MOLAR.cuspRadius * 0.88 * (i === shineIndex ? 1 + 0.25 * shine : 1);
       coin.scale.setScalar(s);
       // the pieces fade with the tooth they sit in (as SceneKit's node opacity does natively), so a
       // Reduce Motion cross-fade never leaves them hanging in the air
@@ -2177,11 +2407,11 @@ export class FinaleStage3D {
     const earned = (i: number): boolean =>
       i === this.worldIndex ? t >= T.climbHop : (this.finishes[i] ?? 'empty') !== 'empty';
     this.ledgeMeshes.forEach((l, i) => {
-      l.material = earned(i) ? this.ledgeGold : this.ledgeDim;
+      l.material = earned(i) ? this.ledgeLit : this.ledgeDim;
       const show = earned(i);
       let coin = this.ledgeCoins[i];
       if (show && !coin) {
-        coin = this.coinGroup(i, this.finishes[i] === 'empty' ? 'pearl' : this.finishes[i]);
+        coin = this.coinGroup(i, this.finishes[i] === 'empty' ? 'clean' : this.finishes[i]);
         this.ledgeCoins[i] = coin;
         this.mountain.add(coin);
       }
@@ -2233,7 +2463,7 @@ export class FinaleStage3D {
       }
       (pm.uniforms.uPathFx.value as THREE.Vector4).set(fill, shimmer, headGlow, m.alpha);
     });
-    // Brief golden sparkle ring on the ledge when the probe touches down
+    // Brief cool sparkle ring on the ledge when the probe touches down
     if (!this.reducedMotion) {
       const addTouchdown = (at: number, ledgeIdx: number): void => {
         const age = t - at;
@@ -2242,7 +2472,7 @@ export class FinaleStage3D {
         const w0 = stageWorld(l[0], l[1] + m.dy, l[2] * STAGE.unit);
         const r = 0.25 + 1.3 * smooth01(age / 0.45);
         const fade = (1 - age / 0.5) * m.alpha;
-        this.colA.setHex(0xfde68a);
+        this.colA.setHex(PRIZE_LOOK.starlight);
         for (let j = 0; j < 10; j++) {
           const a = (Math.PI * 2 * j) / 10 + age * 1.4;
           this.sparks.add(w0[0] + Math.cos(a) * r, w0[1] + Math.sin(a) * r * 0.45 + age * 0.6, w0[2] + 0.15, this.colA, fade * 0.85, 0.22);
@@ -2250,6 +2480,21 @@ export class FinaleStage3D {
       };
       addTouchdown(T.climbHop, this.worldIndex);
       if (atTop) addTouchdown(T.summitHop, CAMPAIGN_PIECES);
+    }
+    // the climb ends at the stars: a few twinkling round the summit, just behind the peak (still
+    // under Reduce Motion; the native layer draws the same through its lens)
+    for (let k = 0; k < SUMMIT_STARS.length; k++) {
+      const star = SUMMIT_STARS[k];
+      const w0 = stageWorld(star.x, star.y + m.dy, 0);
+      this.colA.setHex(k % 2 === 0 ? PRIZE_LOOK.starlight : 0xffffff);
+      this.sparks.add(w0[0], w0[1], w0[2] - 0.6, this.colA, m.alpha * summitStarTwinkle(k, t, this.reducedMotion) * 0.9, 0.32 * star.size);
+    }
+    // and specks of stardust drift down from the stars beside the tooth (held still under Reduce Motion)
+    for (let j = 0; j < SUMMIT_MOTES; j++) {
+      const mote = summitMote(j, t, this.reducedMotion, this.moteNow);
+      const w0 = stageWorld(mote.x, mote.y + m.dy, 0);
+      this.colA.setHex(j % 2 === 0 ? PRIZE_LOOK.starlight : 0xffffff);
+      this.sparks.add(w0[0], w0[1], w0[2] - 0.6, this.colA, m.alpha * mote.alpha, 0.2 * mote.size);
     }
     const top = stageWorld(0, 0.66 + m.dy, 0);
     this.summitGlow.visible = true;
@@ -2298,24 +2543,26 @@ export class FinaleStage3D {
     this.coinRoot.visible = false;
     this.flyingRoot.visible = false;
     this.coinGlow.visible = false;
+    this.prizeSchool?.set(0, 1, 0);
+    this.toothSwarm?.set(0, 1, 0);
     this.rays.visible = false;
     this.probe.visible = false;
     this.bulb.visible = false;
     for (const o of this.orbitEmblems) o.visible = false;
     for (const { inst } of this.fractals.values()) inst.count = 0;
     this.wormholePorcelain.count = 0;
-    this.wormholeGold.count = 0;
+    this.wormholeAccent.count = 0;
   }
 
   /** The wormhole's teeth, each crown turned toward the tunnel's middle. */
   private placeWormhole(t: number): void {
     const teeth = wormholeTeeth(t, this.reducedMotion);
     const next = finaleClimbStatus(this.finishes).next;
-    const tint = WORMHOLE_TINTS[next] ?? WORMHOLE_TINT_ENDING;
-    const m = new THREE.Matrix4();
-    const col = new THREE.Color();
+    const tint = this.colB.setHex(WORMHOLE_TINTS[next] ?? WORMHOLE_TINT_ENDING);
+    const m = this.tmpM;
+    const col = this.mixed;
     let porcelain = 0;
-    let gold = 0;
+    let accent = 0;
     for (const w of teeth) {
       const s = w.scale;
       if (s <= 1e-4) continue;
@@ -2324,19 +2571,19 @@ export class FinaleStage3D {
       // y = z x x keeps the frame right-handed (crown along z, roots spreading along x)
       const y: Vec3 = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
       m.set(x[0] * s, y[0] * s, z[0] * s, w.pos[0], x[1] * s, y[1] * s, z[1] * s, w.pos[1], x[2] * s, y[2] * s, z[2] * s, w.pos[2], 0, 0, 0, 1);
-      if (w.gold) {
-        this.wormholeGold.setMatrixAt(gold++, m);
+      if (w.accent) {
+        this.wormholeAccent.setMatrixAt(accent++, m);
       } else {
         this.wormholePorcelain.setMatrixAt(porcelain, m);
-        col.setRGB(1, 1, 1).lerp(col.clone().setHex(tint), 0.6 * w.depth);
+        col.setRGB(1, 1, 1).lerp(tint, 0.6 * w.depth);
         this.wormholePorcelain.setColorAt(porcelain, col);
         porcelain++;
       }
     }
     this.wormholePorcelain.count = porcelain;
-    this.wormholeGold.count = gold;
+    this.wormholeAccent.count = accent;
     this.wormholePorcelain.instanceMatrix.needsUpdate = true;
-    this.wormholeGold.instanceMatrix.needsUpdate = true;
+    this.wormholeAccent.instanceMatrix.needsUpdate = true;
     if (this.wormholePorcelain.instanceColor) this.wormholePorcelain.instanceColor.needsUpdate = true;
   }
 
@@ -2392,8 +2639,8 @@ export class FinaleStage3D {
     }
     this.placeFractal(this.worldIndex, t);
 
-    // the coin
-    const finish = this.finishes[this.worldIndex] ?? 'pearl';
+    // the piece
+    const finish = this.finishes[this.worldIndex] ?? 'clean';
     const piece = finalePiece(t, this.worldIndex, this.reducedMotion);
     if (piece.visible) {
       if (this.coinFor !== this.worldIndex) {
@@ -2407,11 +2654,20 @@ export class FinaleStage3D {
       this.coinRoot.scale.setScalar(PIECE_RADIUS * piece.scale * STAGE.unit);
       setOpacity(this.coinRoot, piece.alpha);
       this.coinRoot.rotation.set(0, piece.spin, 0);
+      const glow = MOLAR_FINISH_GLOW[finish];
       this.coinGlow.visible = true;
       this.coinGlow.position.set(p[0], p[1], p[2] - 0.3);
       this.coinGlow.scale.setScalar(PIECE_RADIUS * STAGE.unit * 5 * piece.glow);
-      (this.coinGlow.material as THREE.SpriteMaterial).color.setHex(finish === 'gold' ? 0xfde047 : 0xe2e8f0);
-      (this.coinGlow.material as THREE.SpriteMaterial).opacity = piece.alpha * 0.8;
+      (this.coinGlow.material as THREE.SpriteMaterial).color.setHex(glow.color);
+      (this.coinGlow.material as THREE.SpriteMaterial).opacity = piece.alpha * glow.peak;
+      if (this.prizeSchool) {
+        // its school puffs out as the probe takes it, and swims round it in the piece's own units
+        const puff = stardustPuff(t - T.meet, this.reducedMotion, this.puffNow);
+        const pts = this.prizeSchool.points;
+        pts.position.set(p[0], p[1], p[2]);
+        pts.scale.setScalar((PIECE_RADIUS * piece.scale * STAGE.unit) / (PRIZE_MOLAR.cuspRadius * 0.88));
+        this.prizeSchool.set(this.reducedMotion ? STARDUST.stillTime : t, puff.spread, puff.alpha * piece.alpha);
+      }
       if (t >= T.meet && t < T.prizeEnd && !this.reducedMotion) {
         this.rays.visible = true;
         this.rays.position.set(p[0], p[1], p[2] - 0.5);
@@ -2428,14 +2684,18 @@ export class FinaleStage3D {
     this.placeMolar(
       molar.x,
       molar.y,
-      GOLDEN_MOLAR.scale * molar.scale,
+      PRIZE_MOLAR.scale * molar.scale,
       molar.alpha,
       t,
       (i) => (i === this.worldIndex ? (t >= T.slot ? finish : 'empty') : this.finishes[i] ?? 'empty'),
       this.worldIndex,
       slotShine,
       false,
-      t < T.molarEnd
+      t < T.molarEnd,
+      // this city's school puffs out as its piece clicks in; the others are already there
+      this.citySeats,
+      1,
+      1
     );
     this.placeProbe(t, dy);
     this.placeWormhole(t);
@@ -2459,8 +2719,12 @@ export class FinaleStage3D {
     this.draw();
   }
 
-  /** One frame of the grand finale, `t` seconds in. */
-  renderEnding(t: number, w: number, h: number, allGold: boolean): void {
+  /**
+   * One frame of the grand finale, `t` seconds in. `allGold`: gold in every city, so every piece is
+   * Pristine. `scatterAge`: seconds since a tap on the finished tooth scattered its swarm (Infinity
+   * if none).
+   */
+  renderEnding(t: number, w: number, h: number, allGold: boolean, scatterAge = Infinity): void {
     if (!this.renderer) return;
     this.resize(w, h);
     this.hideStage();
@@ -2489,43 +2753,51 @@ export class FinaleStage3D {
       (this.meteorLines.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
     }
 
-    // the molar, its pieces flying in, then gold with a light sweep across it on snap
+    // the molar, its pieces flying in, then a light sweep across it on snap (all Pristine: it turns
+    // Pristine white)
     const place = endingMolarPlace(t, this.reducedMotion);
     const snapped = t >= E.snap;
-    const isGold = snapped && allGold;
+    const isPristine = snapped && allGold;
     let sweepPos = -3;
     let sweepStr = 0;
     if (snapped) {
       const snapAge = t - E.snap;
       if (this.reducedMotion) {
         sweepPos = 0;
-        sweepStr = Math.exp(-snapAge / 0.85) * (isGold ? 0.5 : 0.35);
+        sweepStr = Math.exp(-snapAge / 0.85) * (isPristine ? 0.5 : 0.35);
       } else if (snapAge < 1.35) {
         const s = snapAge / 1.35;
         sweepPos = lerpN(-1.7, 1.8, smooth01(s));
-        sweepStr = Math.sin(s * Math.PI) * (isGold ? 1.0 : 0.65);
-      } else if (isGold && t >= E.face && t - E.face < 1.2) {
+        sweepStr = Math.sin(s * Math.PI) * (isPristine ? 1.0 : 0.65);
+      } else if (isPristine && t >= E.face && t - E.face < 1.2) {
         const s = (t - E.face) / 1.2;
         sweepPos = lerpN(-1.5, 1.6, smooth01(s));
         sweepStr = Math.sin(s * Math.PI) * 0.55;
       }
     }
-    this.molarFx.value.set(isGold ? (t >= E.finaleStart ? 1 : 0.45) : 0, sweepPos, sweepStr, 0);
-    // With every piece gold the molar stands up to face you before its face appears, so the face
+    this.molarFx.value.set(isPristine ? (t >= E.finaleStart ? 1 : 0.45) : 0, sweepPos, sweepStr, 0);
+    // With every piece Pristine the molar stands up to face you before its face appears, so the face
     // sits on its smooth side rather than between the cusps.
     // every finished game gets the happy face, so the tooth turns a little toward the child for all
     this.faceTilt = smooth01((t - (E.face - 1.4)) / 1.2);
+    // the stardust: each school puffs out as its piece clicks in; once the tooth snaps together
+    // they join into one swarm round the whole tooth, which a tap scatters for a moment
+    const join = stardustJoin(t, this.reducedMotion, this.joinNow);
+    const scatter = stardustScatter(scatterAge, this.reducedMotion);
     this.placeMolar(
       place.x,
       place.y,
       place.scale,
       place.alpha,
       t,
-      (i) => (endingPiece(i, t, this.reducedMotion).arrived ? this.finishes[i] ?? 'pearl' : 'empty'),
+      (i) => (endingPiece(i, t, this.reducedMotion).arrived ? this.finishes[i] ?? 'clean' : 'empty'),
       -1,
       0,
-      isGold,
-      true
+      isPristine,
+      true,
+      this.endingSeats,
+      this.toothSwarm ? join.cusps : 1,
+      scatter
     );
     if (credit.index >= 0 && this.molar.visible) {
       // During the credits the camera is out over each city; the molar rides along at the top of
@@ -2548,7 +2820,7 @@ export class FinaleStage3D {
         continue;
       }
       if (!coin) {
-        coin = this.coinGroup(i, this.finishes[i] === 'empty' ? 'pearl' : this.finishes[i] ?? 'pearl');
+        coin = this.coinGroup(i, this.finishes[i] === 'empty' ? 'clean' : this.finishes[i] ?? 'clean');
         this.flyingCoins[i] = coin;
         this.flyingRoot.add(coin);
       }
@@ -2562,16 +2834,38 @@ export class FinaleStage3D {
       this.tmpP.set(top[0], top[1], top[2] + 0.03);
       this.molar.localToWorld(this.tmpP);
       this.molar.getWorldQuaternion(this.tmpQ);
-      const socketScale = GOLDEN_MOLAR.cuspRadius * 0.88 * this.molar.scale.x;
+      const socketScale = PRIZE_MOLAR.cuspRadius * 0.88 * this.molar.scale.x;
       const fly = stageWorld(p.x, p.y, 1);
       coin.position.set(fly[0], fly[1], fly[2]).lerp(this.tmpP, k);
       coin.quaternion.setFromEuler(this.tmpE.set(0, p.spin, 0)).slerp(this.tmpQ, k);
-      coin.scale.setScalar(lerpN(GOLDEN_MOLAR.cuspRadius * place.scale * p.scale * STAGE.unit, socketScale, k));
+      coin.scale.setScalar(lerpN(PRIZE_MOLAR.cuspRadius * place.scale * p.scale * STAGE.unit, socketScale, k));
       setOpacity(coin, p.alpha);
     }
     this.flyingRoot.visible = true;
+    // the finished tooth's swarm: upright round the crown's middle, following the molar
+    if (this.toothSwarm && this.molar.visible) {
+      const pts = this.toothSwarm.points;
+      this.molar.updateMatrixWorld(true);
+      this.tmpP.set(PRIZE_MOLAR.bodyCenter.x, PRIZE_MOLAR.bodyCenter.y, -0.3);
+      this.molar.localToWorld(this.tmpP);
+      pts.position.copy(this.tmpP);
+      const s = this.molar.scale.x;
+      pts.scale.setScalar(s);
+      this.toothSwarm.set(this.reducedMotion ? STARDUST.stillTime : t, join.spread * scatter, join.tooth * place.alpha);
+      // every few seconds a ribbon of motes spirals up toward the stars and fades back into space
+      if (join.tooth > 0.01) {
+        const out = this.ribbonAt;
+        this.colA.setHex(PRIZE_LOOK.starlight);
+        this.colB.setHex(0xffffff);
+        for (let j = 0; j < STARDUST.ribbon.count; j++) {
+          const a = stardustRibbon(j, t, this.reducedMotion, out);
+          if (a <= 0.004) continue;
+          this.sparks.add(this.tmpP.x + out[0] * s, this.tmpP.y + out[1] * s, this.tmpP.z + out[2] * s, j % 2 === 0 ? this.colA : this.colB, a * join.tooth * place.alpha, 2 * STARDUST.moteSize * s * 1.1);
+        }
+      }
+    }
 
-    // the last scene: the golden fractal, the signs circling, fireworks
+    // the last scene: the fractal, the signs circling, fireworks
     if (t >= E.finaleStart) {
       const local = t - E.finaleStart;
       const grow = this.reducedMotion ? smooth01(local / 1.0) : smooth01(local / 1.6);
@@ -2582,7 +2876,7 @@ export class FinaleStage3D {
       u.uCamRot.value.setFromMatrix4(this.camera.matrixWorld);
       u.uTanHalf.value = Math.tan(((this.camera.fov * Math.PI) / 180) / 2);
       u.uAspect.value = this.camera.aspect;
-      // a golden fractal sun rising behind the molar
+      // a fractal sun of starlight rising behind the molar
       const c = stageWorld(place.x, place.y + 0.15, -10);
       u.uCenter.value.set(c[0], c[1], c[2]);
       u.uRadius.value = this.reducedMotion ? 5.2 : 5.2 * (0.2 + 0.8 * grow);
@@ -2616,8 +2910,9 @@ export class FinaleStage3D {
         });
       }
       if (allGold && !this.reducedMotion && endingFace(t, allGold).alpha > 0) {
-        // golden rain over everything as delicate shimmering streaks
-        this.colA.setHex(0xfde047);
+        // starlight rain over everything as delicate shimmering streaks, a few of them starlight blue
+        this.colA.setHex(PRIZE_LOOK.rain);
+        this.colB.setHex(PRIZE_LOOK.starlight);
         for (let k = 0; k < 120; k++) {
           const a = t - E.face - 0.03 * k;
           if (a < 0) continue;
@@ -2625,7 +2920,7 @@ export class FinaleStage3D {
           const x = (((k * 53) % 97) / 97 - 0.5) * 30;
           const y = 22 - fall * 4.4;
           const z = (((k * 29) % 41) / 41) * 12;
-          this.streaks.add(x, y, z, x, y + 0.65, z, this.colA, 0.8, 0.06);
+          this.streaks.add(x, y, z, x, y + 0.65, z, k % 6 === 0 ? this.colB : this.colA, 0.8, 0.06);
         }
       }
     }
@@ -2644,7 +2939,7 @@ export class FinaleStage3D {
     this.molar.updateMatrixWorld(true);
     const out: { index: number; x: number; y: number; r: number }[] = [];
     const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
-    const radiusLocal = GOLDEN_MOLAR.cuspRadius * CUSP_BUBBLE.radius;
+    const radiusLocal = PRIZE_MOLAR.cuspRadius * CUSP_BUBBLE.radius;
     for (let i = 0; i < CAMPAIGN_PIECES; i++) {
       const c = this.molar.localToWorld(new THREE.Vector3(...cuspBubbleLocal(i)));
       // a bubble is round from every side: its screen radius is its world radius at that distance
@@ -2662,7 +2957,7 @@ export class FinaleStage3D {
   molarFaceOnScreen(w: number, h: number): { x: number; y: number; u: number } | null {
     if (!this.molar.visible) return null;
     this.molar.updateMatrixWorld(true);
-    const o = GOLDEN_MOLAR.bodyCenter;
+    const o = PRIZE_MOLAR.bodyCenter;
     const front = molarOutlineRadius(-Math.PI / 2) * 1.05;
     const local = new THREE.Vector3(o.x, o.y - front, -0.16);
     const c = this.molar.localToWorld(local.clone()).project(this.camera);
@@ -2695,7 +2990,7 @@ export class FinaleStage3D {
     });
     // the wormhole's two rings of teeth hang straight off the scene, not under the mountain
     this.wormholePorcelain.dispose();
-    this.wormholeGold.dispose();
+    this.wormholeAccent.dispose();
     this.envTarget?.dispose();
     this.env?.dispose();
     this.renderer?.dispose();

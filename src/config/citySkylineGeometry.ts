@@ -32,7 +32,7 @@
  * lights stay on.
  *
  * `@emblem` draws the city's sign (Toronto's maple leaf, Ghana's black star) round 0,0, about one unit
- * each way. It is stamped on the city's piece of the Golden Molar and burst into the sky in sparks.
+ * each way. It is stamped on the city's piece of the Starlight Sparkle and burst into the sky in sparks.
  *
  * `@finale` sets up the show the city puts on when it is cleaned (see config/cityFinale.ts), one
  * setting a line:

@@ -13,7 +13,7 @@ import {
   FINALE_EFFECT_VOICES,
   FINALE_HOST_IDS,
   FINALE_TIMES,
-  GOLDEN_MOLAR,
+  PRIZE_MOLAR,
   MOUNTAIN,
   PORTAL_STAGE,
   checksumFinishes,
@@ -42,6 +42,24 @@ import {
   finaleProbe,
   finaleSlotPosition,
   molarFinishForGrade,
+  MOLAR_FINISH_COLORS,
+  MOLAR_FINISH_ENAMEL,
+  MOLAR_FINISH_GLOW,
+  PRIZE_LOOK,
+  STARDUST,
+  SUMMIT_MOTES,
+  SUMMIT_STARS,
+  ENDING_CREDIT_TOP,
+  ENDING_FLYOVER_MOLAR,
+  stardustJoin,
+  stardustMote,
+  stardustOffset,
+  stardustPuff,
+  stardustRibbon,
+  stardustScatter,
+  stardustTwinkle,
+  summitMote,
+  summitStarTwinkle,
 } from '../src/config/cityFinale';
 import { getCartridgeById } from '../src/worlds/worldRegistry';
 
@@ -132,20 +150,20 @@ describe('city finale timeline', () => {
   });
 
   it('keeps the molar cusps apart', () => {
-    const c = GOLDEN_MOLAR.cusps;
+    const c = PRIZE_MOLAR.cusps;
     for (let i = 0; i < c.length; i++) {
       for (let j = i + 1; j < c.length; j++) {
-        expect(Math.hypot(c[i].x - c[j].x, c[i].y - c[j].y)).toBeGreaterThanOrEqual(GOLDEN_MOLAR.cuspRadius * 2 - 0.01);
+        expect(Math.hypot(c[i].x - c[j].x, c[i].y - c[j].y)).toBeGreaterThanOrEqual(PRIZE_MOLAR.cuspRadius * 2 - 0.01);
       }
     }
   });
 
   it('gives each grade a finish, and nothing for a city not yet cleaned', () => {
-    expect(molarFinishForGrade('FLUORAPATITE_GOLD', true)).toBe('gold');
-    expect(molarFinishForGrade('S', true)).toBe('silver');
-    expect(molarFinishForGrade('A', true)).toBe('silver');
-    expect(molarFinishForGrade('B', true)).toBe('pearl');
-    expect(molarFinishForGrade('NONE', true)).toBe('pearl');
+    expect(molarFinishForGrade('FLUORAPATITE_GOLD', true)).toBe('pristine');
+    expect(molarFinishForGrade('S', true)).toBe('polished');
+    expect(molarFinishForGrade('A', true)).toBe('polished');
+    expect(molarFinishForGrade('B', true)).toBe('clean');
+    expect(molarFinishForGrade('NONE', true)).toBe('clean');
     expect(molarFinishForGrade('FLUORAPATITE_GOLD', false)).toBe('empty');
   });
 
@@ -173,7 +191,7 @@ describe('city finale music', () => {
 
   it.each(FINALE_HOST_IDS.map((h, i) => [h, i] as const))('%s plays a sorted score inside the show', (_host, i) => {
     const withFinish = (finish: MolarFinish): MolarFinish[] => checksumFinishes(i).map((f, k) => (k === i ? finish : f));
-    for (const finish of ['pearl', 'silver', 'gold'] as const) {
+    for (const finish of ['clean', 'polished', 'pristine'] as const) {
       const notes = finaleNotes(plans[i], withFinish(finish), i, false);
       for (let k = 1; k < notes.length; k++) expect(notes[k].t).toBeGreaterThanOrEqual(notes[k - 1].t);
       for (const n of notes) {
@@ -185,8 +203,8 @@ describe('city finale music', () => {
         expect(n.midi).toBeLessThan(110);
       }
     }
-    // gold earns a few more notes than pearl
-    expect(finaleNotes(plans[i], withFinish('gold'), i, false).length).toBeGreaterThan(finaleNotes(plans[i], withFinish('pearl'), i, false).length);
+    // a Pristine piece earns a few more notes than a Clean one
+    expect(finaleNotes(plans[i], withFinish('pristine'), i, false).length).toBeGreaterThan(finaleNotes(plans[i], withFinish('clean'), i, false).length);
   });
 
   it('plays the ending inside its length, with the surprise only for all gold', () => {
@@ -270,7 +288,7 @@ describe('the ending', () => {
     expect(endingFace(ENDING_TIMES.goodbyeWink + 0.1, true).wink).toBe(true);
     expect(endingFace(ENDING_TIMES.goodbyeWink + 0.1, false).wink).toBe(false);
     expect(endingFace(ENDING_TIMES.goodbyeWink + 0.5, true).wink).toBe(false);
-    // four gold and one pearl: still the hug, no wink
+    // four gold grades and one below (four Pristine pieces, one Clean): still the hug, no wink
     expect(endingHug(at + 0.6, false).fold).toBe(1);
   });
 
@@ -376,8 +394,8 @@ describe('the climb', () => {
   });
 
   it('counts the cities still to clean and names the next one', () => {
-    expect(finaleClimbStatus(['gold', 'pearl', 'empty', 'silver', 'empty'])).toEqual({ left: 2, next: 2 });
-    expect(finaleClimbStatus(['gold', 'gold', 'gold', 'gold', 'gold'])).toEqual({ left: 0, next: -1 });
+    expect(finaleClimbStatus(['pristine', 'clean', 'empty', 'polished', 'empty'])).toEqual({ left: 2, next: 2 });
+    expect(finaleClimbStatus(['pristine', 'pristine', 'pristine', 'pristine', 'pristine'])).toEqual({ left: 0, next: -1 });
   });
 
   it('ends on the home chord only at the top; until then the music hangs', () => {
@@ -396,5 +414,180 @@ describe('the climb', () => {
     expect(resolveFinaleTrack(1, files)).toBeNull();
     expect(resolveFinaleTrack(-1, files)).toBe('grand_finale.mp3');
     expect(resolveFinaleTrack(-1, ['finale_ending.wav', 'grand_finale.m4a'])).toBe('finale_ending.wav');
+  });
+});
+
+// The same cases as native-apple/Tests/MouthLifeCoreTests/PrizeFinishTests.swift.
+describe("the prize's piece finishes (twin of the Swift test)", () => {
+  it('turns each grade into a finish, and a city not yet cleaned into none', () => {
+    const cases: [Parameters<typeof molarFinishForGrade>[0], boolean, MolarFinish][] = [
+      ['FLUORAPATITE_GOLD', true, 'pristine'],
+      ['S', true, 'polished'],
+      ['A', true, 'polished'],
+      ['B', true, 'clean'],
+      ['C', true, 'clean'],
+      ['NONE', true, 'clean'],
+      [null, true, 'clean'],
+      ['FLUORAPATITE_GOLD', false, 'empty'],
+      ['S', false, 'empty'],
+      ['C', false, 'empty'],
+      [null, false, 'empty'],
+    ];
+    for (const [grade, completed, finish] of cases) expect(molarFinishForGrade(grade, completed), `${grade} ${completed}`).toBe(finish);
+  });
+
+  it('paints white finishes that brighten toward Pristine, never gold', () => {
+    expect(MOLAR_FINISH_COLORS).toEqual({
+      empty: [0x1e293b, 0x0f172a],
+      clean: [0xdfdbd1, 0xaea79a],
+      polished: [0xf2f5f3, 0xbfced6],
+      pristine: [0xffffff, 0xdceaf1],
+    });
+    expect(MOLAR_FINISH_ENAMEL).toEqual({
+      clean: { base: 0xd5cfc1, roughness: 0.56, clearcoat: 0.1, clearcoatRoughness: 0.42 },
+      polished: { base: 0xe8eeeb, roughness: 0.43, clearcoat: 0.19, clearcoatRoughness: 0.33 },
+      pristine: { base: 0xf7fafc, roughness: 0.36, clearcoat: 0.25, clearcoatRoughness: 0.28 },
+    });
+    expect(MOLAR_FINISH_GLOW).toEqual({
+      empty: { color: 0x1e293b, peak: 0 },
+      clean: { color: 0xdfdbd1, peak: 0.2 },
+      polished: { color: 0xf2f5f3, peak: 0.35 },
+      pristine: { color: 0xffffff, peak: 0.55 },
+    });
+    expect([PRIZE_LOOK.starlight, PRIZE_LOOK.crownEdge, PRIZE_LOOK.groove, PRIZE_LOOK.rays, PRIZE_LOOK.raysPeak, PRIZE_LOOK.sweep, PRIZE_LOOK.rim]).toEqual([0xc9eeff, 0x8197a5, 0x526578, 0xeef7ff, 0.3, 0xf3faff, 0xdcefff]);
+    expect([PRIZE_LOOK.ledge, PRIZE_LOOK.ledgeGlow, PRIZE_LOOK.link, PRIZE_LOOK.summitCrystal, PRIZE_LOOK.keyline, PRIZE_LOOK.ink]).toEqual([0xdceff7, 0x9ddbf4, 0xa7d8ec, 0xb9daea, 0x456581, 0x17263a]);
+    // each step up is lighter, a little shinier and smoother; no finish is yellow (blue never far below red)
+    const luma = (hex: number): number => 0.2126 * ((hex >> 16) & 255) + 0.7152 * ((hex >> 8) & 255) + 0.0722 * (hex & 255);
+    const order = ['clean', 'polished', 'pristine'] as const;
+    for (let k = 1; k < order.length; k++) {
+      expect(luma(MOLAR_FINISH_COLORS[order[k]][0])).toBeGreaterThan(luma(MOLAR_FINISH_COLORS[order[k - 1]][0]));
+      expect(MOLAR_FINISH_ENAMEL[order[k]].roughness).toBeLessThan(MOLAR_FINISH_ENAMEL[order[k - 1]].roughness);
+      expect(MOLAR_FINISH_ENAMEL[order[k]].clearcoat).toBeGreaterThan(MOLAR_FINISH_ENAMEL[order[k - 1]].clearcoat);
+      expect(MOLAR_FINISH_GLOW[order[k]].peak).toBeGreaterThan(MOLAR_FINISH_GLOW[order[k - 1]].peak);
+    }
+    for (const f of order) {
+      for (const hex of [...MOLAR_FINISH_COLORS[f], MOLAR_FINISH_ENAMEL[f].base]) expect((hex & 255) - ((hex >> 16) & 255), f).toBeGreaterThanOrEqual(-50);
+    }
+  });
+
+  it('ends the climb at the stars: seven twinkling round the summit, still under Reduce Motion', () => {
+    expect(SUMMIT_STARS).toHaveLength(7);
+    for (const st of SUMMIT_STARS) {
+      // between 0.2 and 0.55 stage units from the summit, and below the top of the stage
+      expect(Math.hypot(st.x - MOUNTAIN.summit.x, st.y - MOUNTAIN.summit.y)).toBeGreaterThan(0.2);
+      expect(Math.hypot(st.x - MOUNTAIN.summit.x, st.y - MOUNTAIN.summit.y)).toBeLessThan(0.55);
+      expect(st.y).toBeLessThan(1);
+    }
+    const cases: [number, number, boolean, number][] = [
+      [0, 0, false, 0.55],
+      [1, 2, false, 0.55 + 0.45 * Math.sin(2 * 2.21 + 1.7)],
+      [6, 10, false, 0.55 + 0.45 * Math.sin(10 * (1.9 + 0.31 * 6) + 0.9)],
+      [3, 7.5, true, 0.75],
+      [9, 1, false, 0],
+    ];
+    for (const [k, t, rm, want] of cases) expect(summitStarTwinkle(k, t, rm)).toBeCloseTo(want, 9);
+  });
+});
+
+// The same numbers as the stardust tests in native-apple/Tests/MouthLifeCoreTests/PrizeFinishTests.swift.
+describe('the stardust round the prize (twin of the Swift test)', () => {
+  const close = (got: number, want: number): void => expect(got).toBeCloseTo(want, 8);
+
+  it('gives Pristine a full school, Polished a few faint motes, the finished tooth one big swarm', () => {
+    expect([STARDUST.pristine.count, STARDUST.polished.count, STARDUST.tooth.count, STARDUST.toothMixed.count, STARDUST.ribbon.count]).toEqual([24, 6, 160, 90, 20]);
+    expect(STARDUST.polished.alpha).toBeLessThan(STARDUST.pristine.alpha);
+    expect(STARDUST.polished.wMax).toBeLessThan(STARDUST.pristine.wMin);
+    expect(STARDUST.toothMixed.alpha).toBeLessThan(STARDUST.tooth.alpha);
+    expect(STARDUST.colors).toEqual([0xffffff, 0xc9eeff, 0xe9d5ff, 0xffe4d6]);
+    // the most motes ever on screen at once: as the finished tooth snaps together, five Pristine
+    // schools fading into its swarm, with a ribbon (a city's show has at most five schools and the
+    // held prize's, 144)
+    expect(5 * STARDUST.pristine.count + STARDUST.tooth.count + STARDUST.ribbon.count).toBe(300);
+  });
+
+  it('builds the same motes', () => {
+    const m0 = stardustMote(STARDUST.pristine, 0);
+    for (const [got, want] of [
+      [m0.r, 0.596395879], [m0.w, -1.600872135], [m0.bob, 0.096693833], [m0.f, 0.944130628], [m0.p1, 0.797601292], [m0.p2, 4.559948755],
+      [m0.p3, 4.315233795], [m0.p4, 6.139438444], [m0.tiltX, -0.25133499], [m0.tiltY, -0.298735541], [m0.size, 1.363013643],
+    ]) close(got, want);
+    expect(m0.tint).toBe(2);
+    const m1 = stardustMote(STARDUST.pristine, 1);
+    for (const [got, want] of [[m1.r, 0.515305101], [m1.w, 1.599744518], [m1.p1, 2.631021499], [m1.size, 0.714933773]]) close(got, want);
+    expect(m1.tint).toBe(0);
+    const t7 = stardustMote(STARDUST.tooth, 7);
+    for (const [got, want] of [[t7.r, 1.661419346], [t7.w, -0.774612272], [t7.bob, 0.353907976], [t7.size, 1.503406671]]) close(got, want);
+    // mostly white and starlight blue, a few lilac and peach; about one in five swims the other way
+    const tints = [0, 0, 0, 0];
+    let counter = 0;
+    for (let k = 0; k < STARDUST.tooth.count; k++) {
+      const m = stardustMote(STARDUST.tooth, k);
+      tints[m.tint]++;
+      if (m.w < 0) counter++;
+    }
+    expect(tints).toEqual([73, 64, 12, 11]);
+    expect(counter).toBe(31);
+  });
+
+  it('swims them along the same loops, twinkling', () => {
+    const cases: [number, number, [number, number, number], number][] = [
+      [0, 0, [0.432095768, -0.02162956, 0.420076575], 0.559234554],
+      [0, 2.5, [-0.575567355, 0.043761759, -0.15447415], 0.972944095],
+      [1, 2.5, [0.346425812, 0.012323239, 0.386853539], 0.988720945],
+      [2, 7.25, [-0.233905122, 0.088221145, -0.387899751], 0.853417772],
+    ];
+    const out = [0, 0, 0];
+    for (const [k, t, want, twinkle] of cases) {
+      const m = stardustMote(STARDUST.pristine, k);
+      stardustOffset(m, t, out);
+      want.forEach((v, i) => close(out[i], v));
+      close(stardustTwinkle(m, t), twinkle);
+    }
+  });
+
+  it('puffs, scatters, joins and sends ribbons up the same way, and holds still under Reduce Motion', () => {
+    const puffs: [number, boolean, number, number][] = [
+      [0.1, false, 0.95625, 0.925925926],
+      [0.4, false, 1.8, 1],
+      [0.9, false, 1.253125, 1],
+      [0.25, true, 1, 0.5],
+      [-0.1, false, 0.3, 0],
+    ];
+    for (const [age, rm, spread, alpha] of puffs) {
+      close(stardustPuff(age, rm).spread, spread);
+      close(stardustPuff(age, rm).alpha, alpha);
+    }
+    for (const [age, rm, want] of [[0.1, false, 1.802469136], [0.5, false, 1.85218577], [1.6, false, 1], [0.1, true, 1]] as const) close(stardustScatter(age, rm), want);
+    for (const [t, cusps, tooth, spread] of [[8.5, 0.5, 0.216, 0.539504373], [9.0, 0, 0.896, 0.871137026]]) {
+      const j = stardustJoin(t, false);
+      close(j.cusps, cusps);
+      close(j.tooth, tooth);
+      close(j.spread, spread);
+    }
+    expect(stardustJoin(8.5, true).spread).toBe(1);
+    const out = [0, 0, 0];
+    close(stardustRibbon(3, 11.0, false, out), 0.765207105);
+    [-1.079307595, 1.184, 0.096957592].forEach((v, i) => close(out[i], v));
+    expect(stardustRibbon(3, 11.0, true, out)).toBe(0);
+    // the next ribbon, 4 s later, turned on by the golden angle
+    close(stardustRibbon(3, 15.0, false, out), 0.765207105);
+    [0.730353734, 1.184, -0.800555483].forEach((v, i) => close(out[i], v));
+    close(stardustRibbon(0, 15.5, false, out), 0.970941817);
+    [0.913696268, 2.2, 0.299525197].forEach((v, i) => close(out[i], v));
+    expect(SUMMIT_MOTES).toBe(8);
+    const sm = summitMote(5, 7, false);
+    for (const [got, want] of [[sm.x, 0.337444465], [sm.y, 0.744483408], [sm.alpha, 0.60545479], [sm.size, 0.786346347]]) close(got, want);
+    expect(summitMote(5, 7, true)).toEqual(summitMote(5, 99, true));
+  });
+
+  it('flies the finished tooth over the cities at three quarters of its size, its credit under its crown', () => {
+    expect(ENDING_FLYOVER_MOLAR).toEqual({ x: 0, y: 0.324, scale: 0.375 });
+    for (const rm of [false, true]) {
+      const p = endingMolarPlace(30, rm);
+      expect([p.x, p.y, p.scale]).toEqual([0, 0.324, 0.375]);
+    }
+    expect(ENDING_CREDIT_TOP).toBe(-0.07);
+    // the flat crown's lowest edge (a cusp's lobe, 0.81 molar units below its middle) stays above the words
+    expect(ENDING_CREDIT_TOP).toBeLessThan(ENDING_FLYOVER_MOLAR.y - 0.81 * ENDING_FLYOVER_MOLAR.scale - 0.05);
   });
 });

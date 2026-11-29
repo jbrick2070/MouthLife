@@ -3,7 +3,7 @@
 **Status (28 November):** Sprints 1 to 4 and 6 are done; Sprint 5 is done except the steps only
 the owner can take (see "What is left" at the end). After the owner's own test of build 5:
 Sprint 7 (brushing comes first on Home) is done, and the stutter the owner felt in the cities is
-fixed; Sprints 8, 9 and 10 (a white shining tooth instead of the Golden Molar) are next. Written on top of `master` at `ff5c540` (build 4: the
+fixed. Sprint 10 (Starlight Sparkle, a white shining tooth instead of the Golden Molar) is done; Sprint 11 (stardust simulated on the GPU) is planned; Sprints 8 and 9 are still to do. Written on top of `master` at `ff5c540` (build 4: the
 iPhone, iPad, Watch, widgets and Mac apps, 166 native tests, 701 web tests, CI green). The owner
 asked for one plan that carries what the first outside tester found to the Mac app, the browser
 edition and the Android (Google Play) app, and that checks the camera moves and angles are alike
@@ -442,10 +442,94 @@ tooth with a halo, not gold.
 1. The prize tooth and its five city pieces: white finishes that get brighter (ivory, white, white
    with a glowing halo) instead of pearl, silver and gold, in the city finales, the ending, Home's
    header counter, How to Play and the widget; both editions' 3D scenes.
-2. Its name in all 8 languages, replacing "Golden Molar" (proposed: "Halo Tooth").
-3. Decide with the owner whether the "Fluoride Gold" grade and the gold district seals stay (a gold
-   medal, not a gold tooth) or turn white too.
-4. `AGENTS.md` rules that name the Golden Molar follow the new name.
+2. Its name in all 8 languages, replacing "Golden Molar": **Starlight Sparkle** (the owner's
+   choice, 28 November, "don't add molar"; it echoes the first story card, "Your Smile Is Made of Stardust").
+   Its pieces, good to best: **Clean, Polished, Pristine**, replacing pearl, silver and gold, from
+   real dental terms Codex proposed ("pristine" is what a dentist calls enamel kept untouched by
+   decay or dental work; polishing is the last step of a dental cleaning; the owner wanted "the
+   feeling that it's kept clean and perfect").
+3. For now the "Fluoride Gold" grade and the gold district seals stay (a gold medal, not a gold
+   tooth); the owner can still ask for them to turn white too.
+4. The story it tells (the owner): "you are going up the mountain and the starlight is at the top,
+   by the stars and space where we began". The crystal-mountain climb, one ledge per city, ends at
+   the summit among the stars, the starry space of the opening "Your Smile Is Made of Stardust";
+   the ending, where the finished tooth appears, feels like arriving back there.
+5. A stardust swarm instead of a plain halo (the owner, after seeing the first version on the
+   iPhone: "be creative ... maybe like a swimming swarm of stardust particles, not just a halo"):
+   motes of starlight swim around each Pristine piece (a few around Polished), burst out as a piece
+   seats, join into one big swirl around the finished tooth with ribbons spiralling up to the
+   stars, and scatter and swim back when the finished tooth is tapped; still under Reduce Motion.
+   Computed on the GPU from one shared, seeded spec, so both editions match and no frame allocates.
+6. `AGENTS.md` rules that name the Golden Molar follow the new name.
+
+*Built (28 November):* in both editions and 8 languages, from Codex's design
+(`docs/starlight-sparkle-design.md`): white enamel finishes (no metal), the stardust swarm with
+twin tests on both sides, the summit stars, the ending against the starry sky, the Home badge's
+still sparkles and the widget's white tooth. After the owner watched it on the iPhone: the tooth
+during the ending's city flyovers is half again as big, with each city's name clear underneath.
+Sonnet reviewed it twice; its findings are fixed (among them a native swarm whose invisible quads
+grew with the show's length, taps read 59 pt off, and a second lock on the render thread). Seen
+on the owner's iPhone; the Android edition is not yet checked on the Pixel (Sprint 8).
+
+### Sprint 11: stardust that lives on the GPU (every edition)
+
+The owner: "think about what cool GPU functions are available, think PhysX on iOS", then "plan the
+next sprint, ask agy and codex for ideas". PhysX's GPU path needs NVIDIA's CUDA, which Apple devices
+do not have, so the stardust becomes a GPU particle simulation: Metal compute in the app, WebGL2
+"ping-pong" textures in the browser and Android edition. Sprint 10's closed-form swarm stays as the
+fallback everywhere this cannot run. Both opinions in full: `docs/stardust-gpu-notes.md`.
+
+What the player gets (Antigravity's three ideas with the most wonder per unit of work):
+1. **Cosmic currents:** the stardust drifts in slow, swirling currents around the tooth (an
+   analytic curl-noise field), held in a loose shell around the enamel, never clipping through it.
+2. **Touch:** a finger parts the stardust like glowing water, a slow drag pulls a ribbon of motes
+   behind it, a tap scatters it and it swims back; a light haptic tick on iPhone.
+3. **Stardust takes shape:** at a city finale's peak the motes gather into that city's emblem,
+   hold long enough to read, and dissolve back; at the ending they briefly form a smile and a
+   constellation joining the five cities' stars.
+4. If there is room: a stream rising from the summit and from each newly Pristine piece into the
+   stars, and a gentle breathing with the finale music from a baked envelope on the song clock
+   (never a live audio query: see the stutter fix below). Left out on purpose: true fish-like
+   flocking (heavy and hard to keep alike on Android's WebGL2), light trails and large bokeh
+   (fill-rate heavy on mid-range Android).
+
+How (Codex's plan):
+1. **Go/no-go spikes first.** Native: keep `SCNView`; build the particle buffers and point geometry
+   up front (`SCNGeometrySource(buffer:...)`), dispatch the compute kernel from
+   `renderer(_:willRenderScene:atTime:)` on SceneKit's queue, and prove in a GPU capture that the
+   compute finishes before SceneKit draws and that a buffer is never reused while drawn (three
+   rotating slots). Web: `GPUComputationRenderer` on the finale's own renderer; probe
+   `EXT_color_buffer_float` / `_half_float`, framebuffer completeness and vertex texture reads on a
+   real Android WebView. Wherever either cannot be proven, that device keeps the closed-form swarm.
+2. **One shared spec** in the twin config files: emitters, a few ellipsoids standing in for the
+   tooth's surface, force constants (shell spring, orbit, curl field, damping, touch, seat burst,
+   emblem spring), a 32-bit seed hash per show, city, emitter and mote, a fixed 1/60 s step (at most
+   two per frame, interpolated for 120 Hz), and a CPU reference step used only by tests on both
+   sides. Parity means the same counts, seeds, constants, cues and step order; exact long-run
+   positions may drift, so long runs are compared by distributions and cue-aligned footage.
+3. **Quality tiers** (starting caps, raised only after device measurements): per Polished /
+   Pristine piece and around the finished tooth, Ultra 8 / 48 and 320 (iPhone 16 Pro), Medium 4 /
+   24 and 160 (mid-range Android), Low 2 / 12 and 80 (older iPhones); closed-form when unsupported,
+   overheated (serious heat) or over budget; Low Power Mode caps at Medium. Emblems are simplified
+   to bold shapes of about 48 to 96 points so they read even on Low.
+4. **A kill switch:** the finale gets its own `FrameMeter` sampling; two pauses over 50 ms in one
+   visible stretch, or 2% late frames in a 10 s window, switch that show to the closed-form swarm.
+   Test builds write the chosen backend, tier, count and any switch to the diary.
+5. **Touch routing:** native, a `DragGesture(minimumDistance: 0)` on the scene below the Skip button
+   (the decorative canvas passes touches through), handed to the render thread through a mailbox
+   it only reads without waiting; web, pointer handlers on `.finale-shell` (already `touch-action:
+   none`), Skip and Android Back untouched. Both turn the touch into tooth-local coordinates with
+   the same rule.
+6. **Reduce Motion:** a seeded still pose, no compute at all, no scatter, twinkle or morph flight
+   (emblems cross-fade in place).
+7. **Rules kept:** no allocation, wait, lock or media query on the render thread; shaders warmed
+   before the show; one batched particle draw per pass; the finale's 30 s and 72 s timings, music,
+   camera and Skip unchanged.
+
+*Done when:* the spikes pass (or a device is cleanly left on the closed-form swarm), the twin
+tests for every force and the CPU reference step pass in both editions, and the owner has seen it
+on the iPhone 16 Pro, with the test diary showing no new late frames against the closed-form swarm;
+Claude checks the Android edition on the Pixel 8a.
 
 ## Found on the owner's iPhone (28 November): the micro stutters
 

@@ -155,10 +155,16 @@ describe('city finales in both editions', () => {
   const coordinator = readFileSync('native-apple/MouthLifeApp/AppCoordinator.swift', 'utf8');
 
   it('show the same words', () => {
-    for (const words of ['Thank you!', 'Golden Molar: ', ' of 5', 'Gold piece', 'Silver piece', 'Pearl piece', 'The Golden Molar', 'Thanks for playing!', 'Perfect smile!', 'Get gold in every city for a surprise.', 'Skip ›']) {
+    for (const words of ['Thank you!', 'Pristine piece', 'Polished piece', 'Clean piece', 'Thanks for playing!', 'Perfect smile!', 'Get gold in every city for a surprise.', 'Skip ›']) {
       expect(web, `web says "${words}"`).toContain(words);
       expect(native, `native says "${words}"`).toContain(words);
     }
+    // the prize's name and its count, in the form each edition's text extraction turns into the
+    // same key ("Starlight Sparkle: {0} of 5")
+    expect(web).toContain('data-text="endingTitle">Starlight Sparkle</div>');
+    expect(native).toContain('Text(L10n.t("Starlight Sparkle").uppercased())');
+    expect(web).toMatch(/Starlight Sparkle: \$\{pieces\} of 5/);
+    expect(native).toContain('L10n.t("Starlight Sparkle: \\(pieces) of 5")');
   });
 
   it('play the shared score and both parts of the show', () => {

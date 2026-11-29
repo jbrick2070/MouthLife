@@ -933,12 +933,24 @@ public final class AppCoordinator {
                 }
             } else if arg.hasPrefix("--finale=") || arg == "--ending" {
                 // For screenshots and testing: play a city's finale (--finale=0 ... 4) or the ending
-                // straight away, optionally with --finishes=gold,silver,pearl,empty,gold
+                // straight away, optionally with --finishes=pristine,polished,clean,empty,pristine
                 saveSystem.markCosmicIntroSeen()
                 save = saveSystem.getSave()
                 mode = .hub
+                // the old names (pearl, silver, gold) still work; anything else is noted and left empty
                 let finishes = args.first { $0.hasPrefix("--finishes=") }.map { list in
-                    list.dropFirst("--finishes=".count).split(separator: ",").map { MolarFinish(rawValue: String($0)) ?? .empty }
+                    list.dropFirst("--finishes=".count).split(separator: ",").map { word -> MolarFinish in
+                        let name = String(word).lowercased()
+                        if let finish = MolarFinish(rawValue: name) { return finish }
+                        switch name {
+                        case "pearl": return .clean
+                        case "silver": return .polished
+                        case "gold": return .pristine
+                        default:
+                            crumb(#"--finishes: unknown finish "\#(name)" (use empty, clean, polished, pristine); left empty"#)
+                            return .empty
+                        }
+                    }
                 }
                 if arg == "--ending" {
                     playFinale(.ending, worldIndex: 0, thenReport: false, finishes: finishes)
@@ -1102,7 +1114,7 @@ public final class AppCoordinator {
 
     // MARK: - City Finales
 
-    /// Each campaign city's piece of the Golden Molar, from the save.
+    /// Each campaign city's piece of the Starlight Sparkle, from the save.
     public var molarFinishes: [MolarFinish] {
         CityFinale.worldIds.map { id in
             let rec = save.worlds[id]
@@ -1125,7 +1137,7 @@ public final class AppCoordinator {
         updateIdleTimerPolicy()
     }
 
-    /// The main menu's Golden Molar: once complete, it plays the ending again.
+    /// The main menu's Starlight Sparkle: once complete, it plays the ending again.
     public func watchEnding() {
         playFinale(.ending, worldIndex: 0, thenReport: false)
     }
@@ -1145,12 +1157,12 @@ public final class AppCoordinator {
         updateIdleTimerPolicy()
     }
 
-    public func tapGoldenMolar() {
+    public func tapPrizeMolar() {
         NativeSoundEngine.shared.playUiTap()
         if molarFinishes.allSatisfy({ $0 != .empty }) {
             watchEnding()
         } else {
-            showHubToast("Clean every city to finish the Golden Molar.")
+            showHubToast("Clean every city to finish the Starlight Sparkle.")
         }
     }
 

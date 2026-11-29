@@ -38,9 +38,9 @@ public struct CompanionHubView: View {
     public let showTutorialOffer: Bool
     public let onOpenTutorial: () -> Void
     public let onDismissTutorialOffer: () -> Void
-    /// Each campaign city's piece of the Golden Molar.
+    /// Each campaign city's piece of the Starlight Sparkle.
     public let molarFinishes: [MolarFinish]
-    public let onTapGoldenMolar: () -> Void
+    public let onTapPrizeMolar: () -> Void
     /// The iPhone Duo's two pages (nil on every other screen): the companion and the sky on the first,
     /// the control deck on the second, so a city or a treat picked on one page shows on the other.
     public let split: DuoSplit?
@@ -82,7 +82,7 @@ public struct CompanionHubView: View {
         onOpenTutorial: @escaping () -> Void = {},
         onDismissTutorialOffer: @escaping () -> Void = {},
         molarFinishes: [MolarFinish] = [],
-        onTapGoldenMolar: @escaping () -> Void = {},
+        onTapPrizeMolar: @escaping () -> Void = {},
         split: DuoSplit? = nil,
         brushResult: BrushResultCard? = nil,
         brushResultSerial: Int = 0,
@@ -99,7 +99,7 @@ public struct CompanionHubView: View {
         self.reducedMotion = reducedMotion
         self.includeRinse = includeRinse
         self.molarFinishes = molarFinishes
-        self.onTapGoldenMolar = onTapGoldenMolar
+        self.onTapPrizeMolar = onTapPrizeMolar
         self.save = save
         self.selectedWorldId = selectedWorldId
         self.hubRadioStation = hubRadioStation
@@ -634,7 +634,7 @@ public struct CompanionHubView: View {
     }
 
     /// The top strip's readouts. `keep` drops the least important ones on narrow phones (3 = all);
-    /// the Golden Molar always stays.
+    /// the Starlight Sparkle always stays.
     @ViewBuilder
     private func statChips(isBasking: Bool, keep: Int = 3) -> some View {
         MLStatChip(
@@ -662,29 +662,30 @@ public struct CompanionHubView: View {
                 compact: true
             )
         }
-        goldenMolarChip
+        prizeMolarChip
     }
 
-    /// The Golden Molar: a piece for every city cleaned. Complete, it replays the ending.
-    private var goldenMolarChip: some View {
+    /// The Starlight Sparkle: a piece for every city cleaned. Complete, it replays the ending.
+    private var prizeMolarChip: some View {
         let count = molarFinishes.filter { $0 != .empty }.count
         let complete = count == CityFinale.campaignPieces
-        return Button(action: onTapGoldenMolar) {
+        return Button(action: onTapPrizeMolar) {
             HStack(spacing: 4) {
-                GoldenMolarBadge(finishes: molarFinishes)
+                PrizeMolarBadge(finishes: molarFinishes)
                 Text(verbatim: "\(count)/5")
                     .font(.system(size: 13, weight: .bold, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(complete ? MLTheme.fluorapatiteGold : MLTheme.textPrimary)
+                    .foregroundStyle(complete ? finaleHex(CityFinale.Look.ledge) : MLTheme.textPrimary)
                     .fixedSize()
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 4)
             .background(Capsule(style: .continuous).fill(MLTheme.cardBg))
-            .overlay(Capsule(style: .continuous).strokeBorder(complete ? MLTheme.fluorapatiteGold : Color.white.opacity(0.12), lineWidth: 1))
+            // finished: a pale ice border and count on the dark chip
+            .overlay(Capsule(style: .continuous).strokeBorder(complete ? finaleHex(CityFinale.Look.ledge) : Color.white.opacity(0.12), lineWidth: 1))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(L10n.t(complete ? "Watch the ending" : "Golden Molar: \(count) of 5")))
+        .accessibilityLabel(Text(L10n.t(complete ? "Watch the ending" : "Starlight Sparkle: \(count) of 5")))
     }
 
     private func open(_ shortcut: HubShortcut) {
@@ -757,7 +758,7 @@ private struct BrushResultCardView: View {
         .mlGlassCard(cornerRadius: 22, borderColor: MLTheme.mintClean.opacity(0.55), padding: 16)
         .fixedSize(horizontal: false, vertical: true)
         // At the largest accessibility text sizes the card would grow up over Home's top row (the
-        // Menu, the stats, the Golden Molar) while it keeps its taps: it stops growing here.
+        // Menu, the stats, the Starlight Sparkle) while it keeps its taps: it stops growing here.
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         // Anywhere but its button puts it away.
