@@ -454,8 +454,11 @@ has a "New in build 6" section (the Brush button, floss after a short brush, Sta
 its stardust, smoother cities, the bigger "well done"). The owner said "add build 6 for everyone" the
 same evening: iPhone build 6 went to "Friends and Family" with its What to Test note and was in
 Testing at once; Mac build 6 went to "Friends and Family" too and waits for Apple's beta review (the
-first Mac build for outside testers). Left for the owner: the signed Android bundle and the Play
-closed test.
+first Mac build for outside testers). The Android bundle is signed too: an upload key was
+made for the app that evening (kept outside the repo, its password typed only by the owner), and
+`android/app/build/outputs/bundle/release/app-release-signed.aab` (versionCode 3) verifies. Left
+for the owner: the Play closed test (create the app in Play Console, upload that bundle to a closed
+testing track, 12 testers for 14 days).
 
 ### Sprint 10: a white, shining tooth instead of the Golden Molar (every edition)
 
