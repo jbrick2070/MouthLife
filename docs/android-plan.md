@@ -25,7 +25,9 @@ below and marked *agy*).
 
 ## 2. What the owner does (accounts and forms)
 
-**Status (2026-11-25):** the owner's personal Play Console account is created and the one-time
+**Status (2026-11-28):** the Play app is created, every form and the store listing are done, and the closed test's first release (versionCode 3) is with Google for review; the 12-tester, 14-day test starts once it is approved (`docs/beta-feedback-sprint-plan.md`, Sprint 9).
+
+**Earlier status (2026-11-25):** the owner's personal Play Console account is created and the one-time
 real-phone check is verified on the Pixel 8a. Phase 1 is built and running on the Pixel 8a; next
 store steps are the listing forms, upload key (backed up off this Mac), and the 12-tester, 14-day
 closed test.

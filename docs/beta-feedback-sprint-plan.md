@@ -456,9 +456,17 @@ same evening: iPhone build 6 went to "Friends and Family" with its What to Test 
 Testing at once; Mac build 6 went to "Friends and Family" too and waits for Apple's beta review (the
 first Mac build for outside testers). The Android bundle is signed too: an upload key was
 made for the app that evening (kept outside the repo, its password typed only by the owner), and
-`android/app/build/outputs/bundle/release/app-release-signed.aab` (versionCode 3) verifies. Left
-for the owner: the Play closed test (create the app in Play Console, upload that bundle to a closed
-testing track, 12 testers for 14 days).
+`android/app/build/outputs/bundle/release/app-release-signed.aab` (versionCode 3) verifies. The Play
+closed test was set up with the owner the same evening: the app `org.mouthlife.plaque` created in
+Play Console (App, Free, Health & Fitness); every App content form done (privacy policy, no ads,
+no sign-in, not a government or financial app, health features described plainly, no advertising
+ID, content rating ESRB Everyone / PEGI 3, target audience 6 and up under the Families policy,
+Data safety: nothing collected or shared); the store listing (descriptions, icon, the sunrise
+banner with HYDRA-1, labelled as AI-made, and phone and tablet screenshots, all in
+`store/google-play/`); the closed track "Alpha" in 178 countries with the owner as the first
+tester; release `3 (1.0)` uploaded. All 15 changes were sent to Google for review. Left for the
+owner: once approved, buy the 12-tester package, give them the opt-in link, and add their testers;
+14 days later, apply for production access.
 
 ### Sprint 10: a white, shining tooth instead of the Golden Molar (every edition)
 

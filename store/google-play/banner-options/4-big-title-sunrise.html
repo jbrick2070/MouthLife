@@ -1,0 +1,39 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:1024px;height:500px;overflow:hidden}
+body{background:linear-gradient(100deg,#ff4f4a 0%,#ff7a59 38%,#ffb27a 70%,#ffd59a 100%);font-family:-apple-system,"SF Pro Rounded","Helvetica Neue",Arial,sans-serif;position:relative}
+.sun{position:absolute;left:-220px;top:120px;width:1460px;height:1100px;border-radius:50%;background:radial-gradient(ellipse at 50% 28%,rgba(255,238,196,.6) 0%,rgba(255,216,160,.38) 42%,rgba(255,200,150,0) 70%)}
+.blue{position:absolute;right:-150px;top:-200px;width:440px;height:440px;border-radius:50%;background:radial-gradient(circle at 30% 70%,#62e4ff 0%,#2f8cff 40%,#1f5cff 78%)}
+.title{position:absolute;left:0;right:0;top:112px;text-align:center;font-size:196px;font-weight:900;letter-spacing:-6px;line-height:1;color:#fff;white-space:nowrap;text-shadow:0 5px 0 rgba(170,45,25,.35),0 10px 26px rgba(110,20,5,.5),0 0 60px rgba(110,20,5,.25)}
+.stem{display:inline-block;position:relative;width:40px;height:104px;margin:0 12px 0 10px;background:#fff;border-radius:6px 6px 3px 3px;vertical-align:baseline;box-shadow:0 5px 0 rgba(170,45,25,.35),0 10px 26px rgba(110,20,5,.5)}
+.stem::before,.stem::after{content:"";position:absolute;width:5px;height:18px;border-radius:3px;background:rgba(255,255,255,.8)}
+.stem::before{left:0px;top:-22px}.stem::after{left:34px;top:-18px}
+.hydra{position:absolute;width:205px;filter:drop-shadow(0 10px 12px rgba(120,30,10,.35))}
+.arc{position:absolute;width:200px;height:100px;border:5px dashed rgba(255,255,255,.8);border-color:rgba(255,255,255,.8) transparent transparent transparent;border-radius:50%}
+.row{position:absolute;left:18px;right:18px;top:326px;display:flex;justify-content:space-between;gap:14px}
+.chip{flex:1;display:flex;align-items:center;gap:16px;background:rgba(255,255,255,.9);border-radius:58px;padding:12px 18px 12px 12px;box-shadow:0 8px 22px rgba(150,40,20,.22)}
+.chip img{width:96px;height:118px;object-fit:cover;object-position:top;border-radius:28px;border:5px solid #1c1c22}
+.chip b{display:block;font-size:54px;letter-spacing:-1px;font-weight:900;color:#0d2f6b;line-height:1}
+.chip span{display:block;font-size:42px;font-weight:900;color:#ff5a4e;margin-top:6px}
+</style></head><body>
+<div class="sun"></div><div class="blue"></div>
+<div class="title">MouthL<span class="stem" id="stem"></span>fe</div>
+<img class="hydra" id="hydra" src="hydra.png"><div class="arc" id="arc"></div>
+<div class="row">
+ <div class="chip"><img src="w-brush.png"><div><b>Brush</b><span>2:00</span></div></div>
+ <div class="chip"><img src="w-floss.png"><div><b>Floss</b><span>0:45</span></div></div>
+ <div class="chip"><img src="w-rinse.png"><div><b>Rinse</b><span>1:00</span></div></div>
+</div>
+<script>
+const img=document.getElementById('hydra'), stem=document.getElementById('stem'), arc=document.getElementById('arc');
+function place(){
+  const c=document.createElement('canvas'); c.width=img.naturalWidth; c.height=img.naturalHeight;
+  const x=c.getContext('2d'); x.drawImage(img,0,0); const d=x.getImageData(0,0,c.width,c.height).data;
+  let bottom=0; for(let y=c.height-1;y>=0&&!bottom;y--){for(let i=0;i<c.width;i++){if(d[(y*c.width+i)*4+3]>40){bottom=y;break}}}
+  let minX=c.width,maxX=0; for(let y=bottom-12;y<=bottom;y++){for(let i=0;i<c.width;i++){if(d[(y*c.width+i)*4+3]>40){minX=Math.min(minX,i);maxX=Math.max(maxX,i)}}}
+  const k=img.width/img.naturalWidth, footX=(minX+maxX)/2*k, footY=bottom*k;
+  const r=stem.getBoundingClientRect();
+  img.style.left=(r.left+r.width/2-footX-24)+'px'; img.style.top=(r.top-footY-24)+'px';
+  arc.style.left=(r.left-250)+'px'; arc.style.top=(r.top-150)+'px';
+}
+if(img.complete) place(); else img.onload=place;
+</script></body></html>
