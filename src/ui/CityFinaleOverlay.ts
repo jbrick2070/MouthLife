@@ -88,8 +88,12 @@ import {
 } from '../config/cityFinale';
 import { HOST_CITIES } from '../config/hostsAndHistory';
 import { getCartridgeById } from '../worlds/worldRegistry';
-import type { OverlayView } from '../engine/types';
+import type { OverlayView, QualityTier } from '../engine/types';
 import { FinaleStage3D } from '../engine/render/FinaleStage3D';
+import { stardustDebug } from '../engine/render/FinaleStardustGpu';
+import { createStardustKillSwitch, stardustKillSwitchFrame, stardustTier, STARDUST_KILL_SWITCH, type StardustSegment } from '../config/stardustSim';
+import { isNativeAndroid } from '../engine/nativePlatform';
+import * as diary from '../engine/diagnostics/testDiary';
 
 /** The five campaign cities, in order. */
 export const FINALE_WORLD_IDS = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5'] as const;
@@ -112,6 +116,8 @@ export interface CityFinaleOptions {
   /** Each campaign piece's finish once this clear is counted. */
   finishes: readonly MolarFinish[];
   reducedMotion: boolean;
+  /** The game's quality tier as the show starts: the GPU stardust's tier is chosen from it, once. */
+  quality?: QualityTier;
   /** Notes whose time has come; play them now. */
   onNotes: (notes: readonly FinaleNote[]) => void;
   /** True once the show fully covers the game (the 3D scene can stop drawing), false as it uncovers. */
@@ -392,6 +398,18 @@ export class CityFinaleOverlay implements OverlayView {
   private readonly summitNow = { x: 0, y: 0, alpha: 0, size: 0 };
   /** Ending time of the last tap on the finished tooth (its swarm scatters and swims back). */
   private scatterAt = -Infinity;
+  /** The finger that drives the GPU stardust (the one that landed on it), or null. */
+  private stardustPointer: number | null = null;
+  /** The finale's own kill switch and frame counts (RAF gaps; a hidden tab's gap is a break). */
+  private readonly killSwitch = createStardustKillSwitch();
+  private lastFrameMs = -1;
+  private frameCount = 0;
+  private framesFrom = -1;
+  private lateFrames = 0;
+  private stallFrames = 0;
+  private longestGapMs = 0;
+  private usualGapMs = 1000 / 60;
+  private stardustMs = 0;
 
   /** Android Back button: skips the finale once Skip is available; otherwise consumes Back. */
   handleBackPress(): boolean {
@@ -426,6 +444,53 @@ export class CityFinaleOverlay implements OverlayView {
     const u = this.unit * place.scale;
     return { x: this.stageX(place.x + PRIZE_MOLAR.bodyCenter.x * place.scale), y: this.stageY(place.y + PRIZE_MOLAR.bodyCenter.y * place.scale), r: Math.max(60, u * 2.2) };
   }
+
+  /**
+   * A finger on the GPU stardust round the finished tooth (the ending, once its swarm has gathered):
+   * it parts the motes, a slow drag pulls a ribbon, the touch itself taps a burst. Only a finger that
+   * lands on the stardust is kept (pointer capture); Skip, the keyboard and Back are never touched.
+   */
+  private readonly onStardustDown = (e: PointerEvent): void => {
+    if ((e.target as HTMLElement | null)?.closest?.('.finale-skip')) return;
+    if (this.stardustPointer !== null || !this.stage3d || !this.shell) return;
+    const at = this.elapsed() - this.cityLength;
+    const rect = this.shell.getBoundingClientRect();
+    if (!this.stage3d.stardustTouchStart(e.clientX - rect.left, e.clientY - rect.top, at)) return;
+    this.stardustPointer = e.pointerId;
+    try {
+      this.shell.setPointerCapture(e.pointerId);
+    } catch {
+      // a pointer that is already gone: the end handlers let go
+    }
+  };
+
+  private readonly onStardustMove = (e: PointerEvent): void => {
+    if (e.pointerId !== this.stardustPointer || !this.shell) return;
+    const rect = this.shell.getBoundingClientRect();
+    this.stage3d?.stardustTouchMove(e.clientX - rect.left, e.clientY - rect.top);
+  };
+
+  private readonly onStardustUp = (e: PointerEvent): void => {
+    if (e.pointerId === this.stardustPointer) this.releaseStardust();
+  };
+
+  /** Lets go of the stardust: on up, cancel, lost capture, blur, a hidden page, Skip and teardown. */
+  private readonly releaseStardust = (): void => {
+    const id = this.stardustPointer;
+    this.stardustPointer = null;
+    this.stage3d?.stardustTouchEnd();
+    if (id !== null && this.shell?.hasPointerCapture?.(id)) {
+      try {
+        this.shell.releasePointerCapture(id);
+      } catch {
+        // already released
+      }
+    }
+  };
+
+  private readonly onVisibility = (): void => {
+    if (document.visibilityState !== 'visible') this.releaseStardust();
+  };
 
   private readonly onKey = (e: KeyboardEvent): void => {
     if (e.key === 'Escape' || e.key === ' ') {
@@ -520,15 +585,24 @@ export class CityFinaleOverlay implements OverlayView {
     this.canvas3d = shell.querySelector('.finale-canvas3d');
     if (this.canvas3d) {
       try {
+        // the GPU stardust's tier, chosen once from the game's tier (at most Medium on Android)
+        const android = isNativeAndroid() || /Android/i.test(navigator.userAgent);
+        const tier = stardustTier(this.opts.quality ?? 'medium', 0, false, android ? 'medium' : 'ultra');
+        const parts: StardustSegment[] = this.opts.kind === 'city' ? ['city'] : this.opts.kind === 'ending' ? ['ending'] : ['city', 'ending'];
         const stage = new FinaleStage3D(
           this.canvas3d,
           this.cities.map((c) => (c ? { art: c.art, plan: c.plan } : null)),
           Math.max(0, Math.min(CAMPAIGN_PIECES - 1, this.opts.worldIndex)),
           this.opts.finishes,
-          this.opts.reducedMotion
+          this.opts.reducedMotion,
+          { tier: stardustDebug.forceClosedForm ? null : tier, parts }
         );
-        if (stage.ok) this.stage3d = stage;
-        else stage.dispose();
+        if (stage.ok) {
+          this.stage3d = stage;
+          const st = stage.stardustStatus();
+          stardustDebug.status = st;
+          diary.stardustChosen(st.backend, st.tier, st.motes, st.reason);
+        } else stage.dispose();
       } catch (err) {
         console.warn('[finale] 3D stage unavailable, drawing the 2D show', err);
         this.stage3d = null;
@@ -541,6 +615,13 @@ export class CityFinaleOverlay implements OverlayView {
     shell.querySelectorAll<HTMLElement>('[data-text]').forEach((el) => this.textEls.set(el.dataset.text as string, el));
     shell.querySelector<HTMLButtonElement>('.finale-skip')?.addEventListener('click', () => this.skip());
     shell.addEventListener('pointerdown', this.onTap);
+    shell.addEventListener('pointerdown', this.onStardustDown);
+    shell.addEventListener('pointermove', this.onStardustMove);
+    shell.addEventListener('pointerup', this.onStardustUp);
+    shell.addEventListener('pointercancel', this.onStardustUp);
+    shell.addEventListener('lostpointercapture', this.onStardustUp);
+    window.addEventListener('blur', this.releaseStardust);
+    document.addEventListener('visibilitychange', this.onVisibility);
     window.addEventListener('keydown', this.onKey, true);
     this.startMs = performance.now();
     this.soundtrack.begin();
@@ -555,6 +636,7 @@ export class CityFinaleOverlay implements OverlayView {
   }
 
   private drop3DStage(): void {
+    this.releaseStardust();
     this.stage3d?.dispose();
     this.stage3d = null;
     this.canvas3d?.remove();
@@ -564,7 +646,11 @@ export class CityFinaleOverlay implements OverlayView {
   dispose(): void {
     this.soundtrack.stop();
     cancelAnimationFrame(this.raf);
+    this.releaseStardust();
+    this.noteFrames();
     window.removeEventListener('keydown', this.onKey, true);
+    window.removeEventListener('blur', this.releaseStardust);
+    document.removeEventListener('visibilitychange', this.onVisibility);
     if (this.covered) this.opts.onCovered?.(false);
     this.covered = false;
     this.stage3d?.dispose();
@@ -597,6 +683,7 @@ export class CityFinaleOverlay implements OverlayView {
     // Skip works only once it shows (a focused, still-hidden button must not end the show), and a
     // skip anywhere in the city part goes on to the grand finale rather than past it.
     if (t < this.skipAfter()) return;
+    this.releaseStardust();
     if (this.city && t < this.cityLength && this.total > this.cityLength) {
       this.startMs = performance.now() - this.cityLength * 1000;
       this.soundtrack.beginEnding(0);
@@ -657,6 +744,7 @@ export class CityFinaleOverlay implements OverlayView {
     if (stage) {
       if (inCity) stage.renderCity(t, this.w, this.h);
       else stage.renderEnding(t - this.cityLength, this.w, this.h, this.allGold, t - this.cityLength - this.scatterAt);
+      this.watchFrames(stage, t);
     }
     // A shader that failed on this very draw (three reports it on first use): carry on with the
     // 2D show from this same moment, so no black 3D frame is ever shown.
@@ -667,6 +755,45 @@ export class CityFinaleOverlay implements OverlayView {
     } else if (inCity) this.drawCityFinale(ctx, t);
     else this.drawEnding(ctx, t - this.cityLength);
     this.updateText(t);
+  }
+
+  /**
+   * The finale's own frame meter and kill switch: the gap since the last frame (a hidden page's gap
+   * is a break, never a pause), counted while the GPU stardust is on screen. Two pauses over 50 ms
+   * in one stretch, or 2% late frames in 10 s, put the rest of the show on the closed-form swarm.
+   * Plain numbers, nothing made per frame.
+   */
+  private watchFrames(stage: FinaleStage3D, t: number): void {
+    const now = performance.now();
+    const gapMs = this.lastFrameMs < 0 ? 0 : now - this.lastFrameMs;
+    this.lastFrameMs = now;
+    const visible = document.visibilityState === 'visible';
+    if (gapMs > 0 && gapMs < STARDUST_KILL_SWITCH.breakSec * 1000 && visible) {
+      if (this.framesFrom < 0) this.framesFrom = now;
+      this.frameCount++;
+      if (gapMs > this.usualGapMs * STARDUST_KILL_SWITCH.lateFactor) this.lateFrames++;
+      if (gapMs > STARDUST_KILL_SWITCH.stallSec * 1000) this.stallFrames++;
+      this.longestGapMs = Math.max(this.longestGapMs, gapMs);
+      this.usualGapMs += (Math.min(gapMs, this.usualGapMs * 2) - this.usualGapMs) * 0.02;
+    }
+    this.stardustMs = Math.max(this.stardustMs, stage.stardustWorkMs());
+    const onScreen = stage.stardustOnScreen && visible;
+    const forced = stardustDebug.latchAfterSec >= 0 && t >= stardustDebug.latchAfterSec && onScreen;
+    if (stardustKillSwitchFrame(this.killSwitch, gapMs / 1000, now / 1000, onScreen) || forced) {
+      if (forced) this.killSwitch.latched = true;
+      stage.latchStardust();
+      stardustDebug.status = stage.stardustStatus();
+      this.releaseStardust();
+      diary.stardustLatched(forced ? 'forced' : this.killSwitch.reason, t);
+    }
+  }
+
+  /** The finale's frame summary for the test diary, once, as it ends. */
+  private noteFrames(): void {
+    if (this.framesFrom < 0 || this.frameCount < 2) return;
+    const seconds = (this.lastFrameMs - this.framesFrom) / 1000;
+    diary.finaleFrames(seconds > 0 ? Math.round(this.frameCount / seconds) : 0, this.lateFrames, this.stallFrames, Math.round(this.longestGapMs), this.stardustMs);
+    this.framesFrom = -1;
   }
 
   /** How much the show covers the game: fades in at the start, out at the very end. */

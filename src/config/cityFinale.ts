@@ -551,7 +551,8 @@ export function finaleLedge(index: number, t: number, reducedMotion: boolean): {
 /** Radius of the city's piece while the probe holds it (stage units). */
 export const PIECE_RADIUS = 0.2;
 const PIECE_FORM = { x: 0, y: 0.42 };
-const PIECE_HELD = { x: 0, y: 0.22 };
+/** Where the probe holds the city's piece up (stage units). */
+export const PIECE_HELD = { x: 0, y: 0.22 };
 
 export interface FinalePiece {
   visible: boolean;

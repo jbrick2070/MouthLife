@@ -92,11 +92,36 @@ import {
   type SkylinePiece,
 } from '../../config/citySkylineGeometry';
 import { GlowPass } from './GlowPass';
+import { FinaleStardustGpu, probeStardustGpu, type StardustTouch } from './FinaleStardustGpu';
+import {
+  STARDUST_TOUCH_WINDOW,
+  stardustMolarPose,
+  stardustTouchRay,
+  stardustTouchVelocity,
+  type StardustCamera,
+  type StardustPose,
+  type StardustSegment,
+  type StardustTier,
+} from '../../config/stardustSim';
 import { buildHydraHullGeometry, buildSonicRingGeometry } from './EntityBatchRenderer';
 
 export interface FinaleCity3D {
   art: CityArt;
   plan: CityFinalePlan;
+}
+
+/** The GPU stardust a show asks for: its tier (null: the closed-form swarm) and the parts it plays. */
+export interface FinaleStardustOptions {
+  tier: StardustTier | null;
+  parts: readonly StardustSegment[];
+}
+
+/** Which stardust a show is drawing, for the test diary. */
+export interface FinaleStardustStatus {
+  backend: 'gpu' | 'closed-form';
+  tier: StardustTier | null;
+  motes: number;
+  reason: string;
 }
 
 const T = FINALE_TIMES;
@@ -1384,8 +1409,51 @@ export class FinaleStage3D {
    * credit city built late in the ending.
    */
   get ok(): boolean {
-    return this.renderer !== null && !this.shaderFailed;
+    return this.renderer !== null && !this.shaderFailed && !this.contextLost;
   }
+
+  /** The WebGL context was lost: the caller drops to the flat show (and may try 3D again next show). */
+  private contextLost = false;
+  private readonly onContextLost = (): void => {
+    this.contextLost = true;
+  };
+
+  /**
+   * The GPU stardust (FinaleStardustGpu), one simulation per part of the show, made and warmed up
+   * here; empty when the device cannot run it, and given up for the rest of the show when the kill
+   * switch latches. While it runs, the closed-form swarms stay hidden.
+   */
+  /** A plain list (not a Map), so a frame walks it without making an iterator. */
+  private readonly gpuParts: FinaleStardustGpu[] = [];
+  private gpuOn = false;
+  private gpuLatched = false;
+  private gpuVisible = false;
+  private gpuTier: StardustTier | null = null;
+  private gpuReason = '';
+  /** Set while the stardust's shaders compile, so a failure there keeps the closed form, not the flat show. */
+  private stardustCompiling = false;
+  private stardustShaderFailed = false;
+  /** The finger, handed in by the overlay: where it is on the canvas (CSS px), down or not, a tap waiting. */
+  private touchDown = false;
+  private touchX = 0;
+  private touchY = 0;
+  private tapPending = false;
+  private touchFirst = true;
+  private touchLastT = 0;
+  private readonly touchRec: StardustTouch = new Float64Array([0, 0, 0, 0, 0, 0, 1, -100, 0, 0, 0, 0]);
+  private readonly touchVel = [0, 0, 0];
+  private readonly touchHit = [0, 0, 0];
+  private readonly touchLastHit = [0, 0, 0];
+  private readonly rayOut = new Float64Array(10);
+  private readonly stardustPose: StardustPose = { position: [0, 0, 0], scale: 1, pitch: 0, yaw: 0 };
+  private readonly stardustCam: StardustCamera = { pos: [0, 0, 0], right: [1, 0, 0], up: [0, 1, 0], forward: [0, 0, -1], tanHalf: 0.4, width: 1, height: 1 };
+  private readonly poseMatrix = new THREE.Matrix4();
+  private readonly poseEuler = new THREE.Euler();
+  private readonly poseQuat = new THREE.Quaternion();
+  private readonly posePos = new THREE.Vector3();
+  private readonly poseScale = new THREE.Vector3();
+  private lastW = 1;
+  private lastH = 1;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(46, 16 / 9, 0.1, 900);
   private readonly glow = new GlowPass();
@@ -1440,6 +1508,7 @@ export class FinaleStage3D {
   private readonly wormholePorcelain: THREE.InstancedMesh;
   private readonly wormholeAccent: THREE.InstancedMesh;
   private disposed = false;
+  private readonly canvasEl: HTMLCanvasElement;
   /** The molar's body: Clean enamel, or Pristine once every piece is Pristine and it has snapped. */
   private readonly molarBodyClean: THREE.MeshPhysicalMaterial;
   private readonly molarBodyPristine: THREE.MeshPhysicalMaterial;
@@ -1494,18 +1563,27 @@ export class FinaleStage3D {
     private readonly cities: (FinaleCity3D | null)[],
     private readonly worldIndex: number,
     private readonly finishes: readonly MolarFinish[],
-    private reducedMotion: boolean
+    private reducedMotion: boolean,
+    stardust: FinaleStardustOptions = { tier: null, parts: [] }
   ) {
     try {
       this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
     } catch {
       this.renderer = null;
     }
+    canvas.addEventListener('webglcontextlost', this.onContextLost);
+    this.canvasEl = canvas;
     // Everything below is built even without WebGL, so the fields are always set; `ok` says
     // whether the show can be drawn this way.
     const r = this.renderer;
     if (r) {
-      r.debug.onShaderError = (gl, program) => {
+      r.debug.onShaderError = (gl, program, vertexShader, fragmentShader) => {
+        if (this.stardustCompiling) {
+          // the GPU stardust's own shaders: keep the closed-form swarm, not the flat show
+          console.warn('[finale] GPU stardust shader failed, keeping the closed-form swarm', gl.getProgramInfoLog(program), gl.getShaderInfoLog(vertexShader), gl.getShaderInfoLog(fragmentShader));
+          this.stardustShaderFailed = true;
+          return;
+        }
         console.error('[finale] shader failed, drawing the 2D show', gl.getProgramInfoLog(program));
         this.shaderFailed = true;
       };
@@ -1808,6 +1886,39 @@ export class FinaleStage3D {
     }
     this.molar.visible = false;
     this.scene.add(this.molar);
+
+    // the GPU stardust, made and warmed up now, before the show: all of its parts or none
+    if (r && stardust.tier && stardust.parts.length) {
+      const probe = probeStardustGpu(r);
+      if (probe.type === null) this.gpuReason = probe.reason;
+      else {
+        for (const part of stardust.parts) {
+          this.stardustCompiling = true;
+          try {
+            const gpu = new FinaleStardustGpu(r, part, worldIndex, finishes, reducedMotion, stardust.tier, probe.type, pointScale, this.camera);
+            if (gpu.ok && !this.stardustShaderFailed) this.gpuParts.push(gpu);
+            else {
+              gpu.dispose();
+              this.gpuReason = 'warm-up failed';
+            }
+          } catch (err) {
+            this.gpuReason = `failed (${String(err).slice(0, 60)})`;
+          } finally {
+            this.stardustCompiling = false;
+          }
+        }
+        if (this.gpuParts.length !== stardust.parts.length) {
+          for (const g of this.gpuParts) g.dispose();
+          this.gpuParts.length = 0;
+        } else {
+          for (const g of this.gpuParts) this.scene.add(g.points);
+          this.gpuTier = stardust.tier;
+          this.gpuReason = probe.reason;
+        }
+      }
+    } else if (!stardust.tier) {
+      this.gpuReason = 'tier: closed form';
+    }
 
     // the wormhole to the next city: rings of little Clean teeth, every third one Polished, crowns
     // pointing in (finale3d.ts places every tooth; the window at the far end is drawn by the 2D layer).
@@ -2359,7 +2470,7 @@ export class FinaleStage3D {
       if (school) {
         const seat = seats[i];
         const puff = seat === null ? null : stardustPuff(t - seat, this.reducedMotion, this.puffNow);
-        school.set(swim, (puff ? puff.spread : 1) * scatter, finish === 'empty' ? 0 : (puff ? puff.alpha : 1) * alpha * schools);
+        school.set(swim, (puff ? puff.spread : 1) * scatter, finish === 'empty' || this.gpuOn ? 0 : (puff ? puff.alpha : 1) * alpha * schools);
       }
       if (finish === 'empty') {
         if (coin) coin.visible = false;
@@ -2615,6 +2726,7 @@ export class FinaleStage3D {
     const relief = this.showOnly(this.worldIndex);
     if (!city || !relief) return;
     this.hideStage();
+    this.gpuOn = this.gpuPart('city') !== null && !this.gpuLatched;
     this.faceTilt = 0;
     this.setCamera(finaleCamera3D(t, this.reducedMotion), w, h);
     const dim = 1 - 0.35 * smooth01((t - 14.0) / 1.0);
@@ -2666,7 +2778,7 @@ export class FinaleStage3D {
         const pts = this.prizeSchool.points;
         pts.position.set(p[0], p[1], p[2]);
         pts.scale.setScalar((PIECE_RADIUS * piece.scale * STAGE.unit) / (PRIZE_MOLAR.cuspRadius * 0.88));
-        this.prizeSchool.set(this.reducedMotion ? STARDUST.stillTime : t, puff.spread, puff.alpha * piece.alpha);
+        this.prizeSchool.set(this.reducedMotion ? STARDUST.stillTime : t, puff.spread, this.gpuOn ? 0 : puff.alpha * piece.alpha);
       }
       if (t >= T.meet && t < T.prizeEnd && !this.reducedMotion) {
         this.rays.visible = true;
@@ -2714,6 +2826,7 @@ export class FinaleStage3D {
         this.sparks.add(w[0], w[1], w[2], this.colA.setHex(0x5eead4), 0.6 * (1 - k / 8), past.space === 'city' ? 0.8 : 0.22);
       }
     }
+    this.updateStardust('city', t, w, h);
     this.sparks.end();
     this.streaks.end();
     this.draw();
@@ -2728,6 +2841,7 @@ export class FinaleStage3D {
     if (!this.renderer) return;
     this.resize(w, h);
     this.hideStage();
+    this.gpuOn = this.gpuPart('ending') !== null && !this.gpuLatched;
     const credit = endingCredit(t);
     this.setCamera(endingCamera3D(t, this.reducedMotion), w, h);
     this.sparks.begin();
@@ -2851,7 +2965,7 @@ export class FinaleStage3D {
       pts.position.copy(this.tmpP);
       const s = this.molar.scale.x;
       pts.scale.setScalar(s);
-      this.toothSwarm.set(this.reducedMotion ? STARDUST.stillTime : t, join.spread * scatter, join.tooth * place.alpha);
+      this.toothSwarm.set(this.reducedMotion ? STARDUST.stillTime : t, join.spread * scatter, this.gpuOn ? 0 : join.tooth * place.alpha);
       // every few seconds a ribbon of motes spirals up toward the stars and fades back into space
       if (join.tooth > 0.01) {
         const out = this.ribbonAt;
@@ -2924,9 +3038,171 @@ export class FinaleStage3D {
         }
       }
     }
+    this.updateStardust('ending', t, w, h);
     this.sparks.end();
     this.streaks.end();
     this.draw();
+  }
+
+  // ---------------------------------------------------------------------------------- the GPU stardust
+
+  /**
+   * The GPU stardust's frame: the molar's pose (its own transform while it shows, else where the
+   * shared timeline puts it), the finger as a ray in the molar's units, then the part's steps.
+   */
+  /** This part of the show's GPU stardust, or null. */
+  private gpuPart(segment: StardustSegment): FinaleStardustGpu | null {
+    for (let i = 0; i < this.gpuParts.length; i++) if (this.gpuParts[i].segment === segment) return this.gpuParts[i];
+    return null;
+  }
+
+  private updateStardust(segment: StardustSegment, t: number, w: number, h: number): void {
+    for (let i = 0; i < this.gpuParts.length; i++) {
+      const g = this.gpuParts[i];
+      if (g.segment !== segment || this.gpuLatched) g.hide();
+    }
+    this.gpuVisible = false;
+    const gpu = this.gpuLatched ? null : this.gpuPart(segment);
+    if (!gpu) return;
+    this.lastW = w;
+    this.lastH = h;
+    const pose = this.stardustPose;
+    if (this.molar.visible) {
+      // its own place, turn and size (during the ending's credits it rides with the camera)
+      pose.position[0] = this.molar.position.x;
+      pose.position[1] = this.molar.position.y;
+      pose.position[2] = this.molar.position.z;
+      pose.scale = this.molar.scale.x;
+      pose.pitch = this.molar.rotation.x;
+      pose.yaw = this.molar.rotation.y;
+    } else {
+      stardustMolarPose(segment, t, this.reducedMotion, pose);
+    }
+    this.posePos.set(pose.position[0], pose.position[1], pose.position[2]);
+    this.poseQuat.setFromEuler(this.poseEuler.set(pose.pitch, pose.yaw, 0));
+    this.poseScale.setScalar(pose.scale);
+    this.poseMatrix.compose(this.posePos, this.poseQuat, this.poseScale);
+    const touch = this.updateTouch(segment, t);
+    gpu.frame(t, this.poseMatrix, touch);
+    this.gpuVisible = gpu.points.visible;
+  }
+
+  /** The camera as the shared touch rule wants it (after setCamera). */
+  private fillStardustCamera(w: number, h: number): StardustCamera {
+    const cam = this.stardustCam;
+    this.camera.updateMatrixWorld();
+    const e = this.camera.matrixWorld.elements;
+    cam.pos[0] = this.camera.position.x;
+    cam.pos[1] = this.camera.position.y;
+    cam.pos[2] = this.camera.position.z;
+    cam.right[0] = e[0];
+    cam.right[1] = e[1];
+    cam.right[2] = e[2];
+    cam.up[0] = e[4];
+    cam.up[1] = e[5];
+    cam.up[2] = e[6];
+    cam.forward[0] = -e[8];
+    cam.forward[1] = -e[9];
+    cam.forward[2] = -e[10];
+    cam.tanHalf = Math.tan(((this.camera.fov * Math.PI) / 180) / 2);
+    cam.width = w;
+    cam.height = h;
+    return cam;
+  }
+
+  private updateTouch(segment: StardustSegment, t: number): StardustTouch | null {
+    const rec = this.touchRec;
+    const inWindow = segment === 'ending' && t >= STARDUST_TOUCH_WINDOW.from && t < STARDUST_TOUCH_WINDOW.to && !this.reducedMotion;
+    if (!inWindow) {
+      rec[3] = 0;
+      this.touchFirst = true;
+      this.tapPending = false;
+      return rec[7] > t - 1 ? rec : null;
+    }
+    if (this.touchDown) {
+      stardustTouchRay(this.touchX, this.touchY, this.fillStardustCamera(this.lastW, this.lastH), this.stardustPose, this.rayOut);
+      for (let i = 0; i < 3; i++) {
+        rec[i] = this.rayOut[i];
+        rec[4 + i] = this.rayOut[3 + i];
+        this.touchHit[i] = this.rayOut[6 + i];
+      }
+      stardustTouchVelocity(this.touchVel, this.touchLastHit, this.touchHit, t - this.touchLastT, this.touchFirst, this.touchVel);
+      for (let i = 0; i < 3; i++) {
+        rec[8 + i] = this.touchVel[i];
+        this.touchLastHit[i] = this.touchHit[i];
+      }
+      rec[3] = 1;
+      this.touchFirst = false;
+      this.touchLastT = t;
+    } else {
+      rec[3] = 0;
+      this.touchFirst = true;
+    }
+    if (this.tapPending) {
+      rec[7] = t;
+      this.tapPending = false;
+    }
+    return rec;
+  }
+
+  /**
+   * A finger goes down at (x, y) on the canvas (CSS px): true if it landed on the tooth's stardust
+   * while it can be touched (the caller then keeps the pointer), which also taps (a burst).
+   */
+  stardustTouchStart(x: number, y: number, endingT: number): boolean {
+    if (!this.gpuOn || this.gpuLatched || this.reducedMotion || !this.gpuPart('ending')) return false;
+    if (endingT < STARDUST_TOUCH_WINDOW.from || endingT >= STARDUST_TOUCH_WINDOW.to) return false;
+    stardustTouchRay(x, y, this.fillStardustCamera(this.lastW, this.lastH), this.stardustPose, this.rayOut);
+    if (this.rayOut[9] < 0.5) return false;
+    // the ray where it landed, now: a tap that lifts before the next frame still bursts here
+    for (let i = 0; i < 3; i++) {
+      this.touchRec[i] = this.rayOut[i];
+      this.touchRec[4 + i] = this.rayOut[3 + i];
+    }
+    this.touchDown = true;
+    this.touchX = x;
+    this.touchY = y;
+    this.tapPending = true;
+    this.touchFirst = true;
+    return true;
+  }
+
+  stardustTouchMove(x: number, y: number): void {
+    this.touchX = x;
+    this.touchY = y;
+  }
+
+  /** The finger lifted, was cancelled, or the page lost focus: nothing stays held. */
+  stardustTouchEnd(): void {
+    this.touchDown = false;
+    this.touchFirst = true;
+    this.touchRec[3] = 0;
+  }
+
+  /** Whether the GPU stardust was drawn this frame (the kill switch only counts those frames). */
+  get stardustOnScreen(): boolean {
+    return this.gpuVisible;
+  }
+
+  /** The kill switch latched: the closed-form swarm for the rest of this show. */
+  latchStardust(): void {
+    this.gpuLatched = true;
+    this.stardustTouchEnd();
+    for (const g of this.gpuParts) g.hide();
+  }
+
+  stardustStatus(): FinaleStardustStatus {
+    const running = this.gpuParts.length > 0 && !this.gpuLatched;
+    let motes = 0;
+    for (const g of this.gpuParts) motes = Math.max(motes, g.count);
+    return { backend: running ? 'gpu' : 'closed-form', tier: running ? this.gpuTier : null, motes: running ? motes : 0, reason: this.gpuLatched ? 'latched' : this.gpuReason };
+  }
+
+  /** The GPU stardust's own update on the last frame (ms), for the test diary. */
+  stardustWorkMs(): number {
+    let ms = 0;
+    for (let i = 0; i < this.gpuParts.length; i++) ms = Math.max(ms, this.gpuParts[i].lastWorkMs);
+    return ms;
   }
 
   /**
@@ -2973,11 +3249,18 @@ export class FinaleStage3D {
   /** Follows a Reduce Motion change mid-show: every frame reads it, so the next one fades instead. */
   setReducedMotion(reduced: boolean): void {
     this.reducedMotion = reduced;
+    for (const g of this.gpuParts) g.setReducedMotion(reduced);
+    if (reduced) this.stardustTouchEnd();
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.canvasEl?.removeEventListener('webglcontextlost', this.onContextLost);
+    if (this.gpuParts) {
+      for (const g of this.gpuParts) g.dispose();
+      this.gpuParts.length = 0;
+    }
     for (const r of this.reliefs.values()) r.dispose();
     for (const d of this.disposables) d.dispose();
     this.sparks.dispose();

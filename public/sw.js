@@ -1,6 +1,6 @@
 // MouthLife Offline PWA Service Worker
 // Network-first for HTML/shell (instant updates when online) + cache-first for immutable hashed Vite bundles.
-const CACHE_NAME = 'mouthlife-shell-v7';
+const CACHE_NAME = 'mouthlife-shell-v8';
 const SHELL_URLS = [
   './',
   './index.html',

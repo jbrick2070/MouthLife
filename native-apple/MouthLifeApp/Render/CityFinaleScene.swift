@@ -1,6 +1,8 @@
 import Foundation
+import Metal
 import ModelIO
 import MouthLifeCore
+import os
 import SceneKit
 import SceneKit.ModelIO
 import SwiftUI
@@ -1070,6 +1072,46 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
 
     private let bulb: SCNNode
     private let bulbMaterial = SCNMaterial()
+
+    /// The GPU stardust (Sprint 11): a Metal part per part of the show, or Reduce Motion's still pose,
+    /// under one node that takes the molar's pose. While either draws, the closed-form swarms stay
+    /// hidden; the kill switch puts the rest of the show back on them.
+    private let stardustRoot = SCNNode()
+    private var gpuParts: [StardustMetalPart] = []
+    private var stillParts: [StardustStillParts] = []
+    /// Render thread only; the main thread reads `latchedForMain`, which the render thread only tries.
+    private var stardustLatched = false
+    private let latchedForMain = OSAllocatedUnfairLock(initialState: false)
+    private var latchUnpublished = false
+    private var gpuOn = false
+    private var activePart: StardustMetalPart?
+    /// What the test diary says about this show's stardust (made once, as the scene is built).
+    private(set) var stardustDiary = ""
+    /// The finger on the finale, handed in by CityFinaleView (only ever tried, never waited on).
+    let touchMailbox = FinaleTouchMailbox()
+    private var touchSeen = FinaleTouchMailbox.State()
+    private var touchTaps = 0
+    private var touchFirst = true
+    private var touchLastHit = SIMD3<Double>.zero
+    private var touchVel = SIMD3<Double>.zero
+    private var touchLastT = 0.0
+    private var lastLens: FinaleLens?
+    private var lastPose = FinaleMolarPose(position: .zero, scale: 1, pitch: 0, yaw: 0)
+    private var killSwitch = StardustSim.KillSwitchState()
+    private var lastFrameTime: TimeInterval = -1
+    /// Test builds: the finale's own frame meter, for the diary.
+    private let frameMeterOn = AppDiagnostics.isTestBuild
+    private var frameMeter = FrameMeter()
+
+    /// Whether a finger can touch the GPU stardust in this show (not under Reduce Motion, not latched).
+    /// Main thread; gpuParts never changes after init.
+    var stardustTouchable: Bool { !latchedForMain.withLock { $0 } && gpuParts.contains { $0.segment == .ending } }
+
+    /// Everything SceneKit should prepare before the show (shaders compiled off the render thread):
+    /// FinaleSceneView hands it to SCNView.prepare.
+    var stardustPreparables: [Any] {
+        gpuParts.flatMap { $0.geoms as [Any] } + stillParts.map { $0.root as Any }
+    }
     private var beadNodes: [SCNNode] = []
     private var balloonNodes: [SCNNode] = []
     private let glowContents: CGImage?
@@ -1106,6 +1148,41 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         bulb = SCNNode()
         super.init()
         build()
+        buildStardust()
+    }
+
+    /// The GPU stardust, made before the show (pipelines compiled now, every buffer and slot made):
+    /// for every part of the show or for none of them.
+    private func buildStardust() {
+        let segments: [StardustSim.Segment] = request.kind == .city ? [.city] : (request.kind == .ending ? [.ending] : [.city, .ending])
+        let device = MTLCreateSystemDefaultDevice()
+        let tier = FinaleStardustTier.choose(device: device)
+        // the test diary's line: what was chosen, and the heat and Low Power Mode it was chosen from
+        func note(_ what: String) {
+            guard AppDiagnostics.isTestBuild else { return }
+            let info = ProcessInfo.processInfo
+            let forced = FinaleStardustTier.forcedChoice.map { $0 == .gpu ? "; forced by --stardust=gpu" : "; forced by --stardust=closed" } ?? ""
+            stardustDiary = "stardust \(what) (tier \(tier?.rawValue ?? "none"); heat \(AppDiagnostics.name(info.thermalState)), low power \(info.isLowPowerModeEnabled ? "on" : "off")\(forced))"
+        }
+        guard let tier, let device else {
+            note(device == nil ? "closed form: no Metal" : "closed form: hot, forced or unsupported")
+            return
+        }
+        if reducedMotion {
+            stillParts = segments.map { StardustStillParts(segment: $0, worldIndex: worldIndex, finishes: request.finishes, tier: tier) }
+            for p in stillParts { stardustRoot.addChildNode(p.root) }
+            note("still pose (Reduce Motion)")
+        } else {
+            let parts = segments.compactMap { StardustMetalPart(device: device, segment: $0, worldIndex: worldIndex, finishes: request.finishes, tier: tier) }
+            guard parts.count == segments.count else {
+                note("closed form: Metal setup failed")
+                return
+            }
+            gpuParts = parts
+            for p in parts { stardustRoot.addChildNode(p.node) }
+            note("gpu, \(parts.map { $0.layout.count }.max() ?? 0) motes on \(device.name)")
+        }
+        scene.rootNode.addChildNode(stardustRoot)
     }
 
     private func finish(_ i: Int) -> MolarFinish {
@@ -1858,11 +1935,103 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         let now = clock.now()
         let w = Double(max(1, now.size.width))
         let h = Double(max(1, now.size.height))
-        if request.kind != .ending && now.t < cityLength {
+        let inCity = request.kind != .ending && now.t < cityLength
+        let segment: StardustSim.Segment = inCity ? .city : .ending
+        // the kill switch first: a latch shows the closed-form swarm this same frame
+        watchFrames(time)
+        gpuOn = !stardustLatched && (gpuParts.contains { $0.segment == segment } || stillParts.contains { $0.segment == segment })
+        if inCity {
             renderCity(now.t, w: w, h: h)
         } else {
             renderEnding(now.t - cityLength, w: w, h: h, scatterAt: now.scatter)
         }
+        updateStardust(segment, inCity ? now.t : now.t - cityLength)
+    }
+
+    /// The GPU stardust's frame (render thread): the root takes the molar's pose, the finger becomes a
+    /// ray in the molar's units, and the part for this part of the show works out its steps.
+    private func updateStardust(_ segment: StardustSim.Segment, _ t: Double) {
+        activePart = nil
+        if gpuParts.isEmpty && stillParts.isEmpty { return }
+        for part in stillParts {
+            if part.segment == segment && !stardustLatched { _ = part.update(t) } else { part.root.isHidden = true }
+        }
+        for part in gpuParts where part.segment != segment || stardustLatched { part.node.isHidden = true }
+        let part = stardustLatched ? nil : gpuParts.first { $0.segment == segment }
+        // the finger: the latest the main thread left, if its lock is free this moment
+        var ray: (origin: SIMD3<Double>, dir: SIMD3<Double>, velocity: SIMD3<Double>)?
+        var tapRay: (origin: SIMD3<Double>, dir: SIMD3<Double>)?
+        var tap = false
+        if let part, let lens = lastLens {
+            if let seen = touchMailbox.peek() { touchSeen = seen }
+            let inWindow = segment == .ending && t >= StardustSim.touchWindow.from && t < StardustSim.touchWindow.to
+            tap = inWindow && touchSeen.taps != touchTaps
+            touchTaps = touchSeen.taps
+            // the ray, under this frame's pose: the slot these steps write is drawn under it
+            let camera = StardustSim.Camera(lens)
+            let pose = StardustSim.Pose(lastPose)
+            if tap {
+                let r = StardustSim.touchRay(touchSeen.beganX, touchSeen.beganY, camera: camera, pose: pose)
+                tapRay = (r.origin, r.dir)
+            }
+            if inWindow, touchSeen.down {
+                let r = StardustSim.touchRay(touchSeen.x, touchSeen.y, camera: camera, pose: pose)
+                touchVel = StardustSim.touchVelocity(prev: touchVel, lastHit: touchLastHit, hit: r.hit, dt: t - touchLastT, first: touchFirst)
+                touchLastHit = r.hit
+                touchLastT = t
+                touchFirst = false
+                ray = (r.origin, r.dir, touchVel)
+            } else {
+                touchFirst = true
+            }
+            part.update(t, pose: lastPose, ray: ray, tap: tap, tapRay: tapRay)
+            activePart = part
+        }
+        // the root takes the pose the drawn slot was worked out under (Reduce Motion: this frame's)
+        let p = part?.drawPose ?? lastPose
+        stardustRoot.simdPosition = SIMD3<Float>(Float(p.position.x), Float(p.position.y), Float(p.position.z))
+        stardustRoot.simdScale = SIMD3<Float>(repeating: Float(p.scale))
+        stardustRoot.simdEulerAngles = SIMD3<Float>(Float(p.pitch), Float(p.yaw), 0)
+    }
+
+    /// The finale's own frame meter and kill switch (render thread, plain numbers), run before the
+    /// frame is drawn: two pauses over 50 ms within one 10 s window while the GPU stardust was on
+    /// screen, or 2% late frames in 10 s, and the closed-form swarm draws from this very frame on.
+    /// Test builds note it, and every 10 s's frames.
+    private func watchFrames(_ time: TimeInterval) {
+        let gap = lastFrameTime < 0 ? 0 : time - lastFrameTime
+        lastFrameTime = time
+        if frameMeterOn, gap > 0, let summary = frameMeter.add(gapSec: gap, at: time) {
+            DispatchQueue.main.async { AppDiagnostics.shared.noteFrames(summary, screen: "finale", haptics: 0) }
+        }
+        if latchUnpublished { publishLatch() }
+        let onScreen = activePart?.visible ?? false
+        if killSwitch.frame(gap: gap, now: time, visible: onScreen) {
+            latchStardust(killSwitch.reason == 1 ? "two pauses over 50 ms" : "2% late frames")
+        }
+    }
+
+    private func latchStardust(_ why: String) {
+        stardustLatched = true
+        activePart = nil
+        for part in gpuParts { part.node.isHidden = true }
+        publishLatch()
+        if AppDiagnostics.isTestBuild { DispatchQueue.main.async { crumb("stardust latched to closed form (\(why))") } }
+    }
+
+    /// Tells the main thread (stardustTouchable) without ever waiting: tried now, or next frame.
+    private func publishLatch() {
+        latchUnpublished = latchedForMain.withLockIfAvailable { $0 = true } == nil
+    }
+
+    /// willRenderScene: this frame's stardust compute, on SceneKit's own device and queue.
+    func renderer(_ renderer: any SCNSceneRenderer, willRenderScene scene: SCNScene, atTime time: TimeInterval) {
+        guard let part = activePart, !stardustLatched else { return }
+        guard let queue = renderer.commandQueue, let device = renderer.device, device === part.device else {
+            latchStardust("not SceneKit's device")
+            return
+        }
+        part.encode(queue)
     }
 
     private func setCamera(_ shot: Finale3D.CameraShot, w: Double, h: Double) -> FinaleLens {
@@ -2007,7 +2176,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             if let school = cuspSchools[i] {
                 let seat: Double? = endingSeats ? E.firstPiece + Double(i) * E.pieceGap + E.pieceFlight : (i == worldIndex ? CityFinale.slot : nil)
                 let puff = seat.map { CityFinale.stardustPuff(t - $0, reducedMotion: reducedMotion) } ?? (spread: 1, alpha: 1)
-                school.set(time: t, spread: puff.spread * scatter, opacity: f == .empty ? 0 : puff.alpha * schools * alpha)
+                school.set(time: t, spread: puff.spread * scatter, opacity: f == .empty || gpuOn ? 0 : puff.alpha * schools * alpha)
             }
             if f == .empty {
                 cuspCoins[i]?.isHidden = true
@@ -2222,7 +2391,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private func renderCity(_ t: Double, w: Double, h: Double) {
         guard let relief = showOnly(worldIndex), let art = arts[worldIndex] else { return }
         hideStage()
-        _ = setCamera(Finale3D.finaleCamera(t, reducedMotion: reducedMotion), w: w, h: h)
+        lastLens = setCamera(Finale3D.finaleCamera(t, reducedMotion: reducedMotion), w: w, h: h)
         let dim = 1 - 0.35 * CityFinale.smooth01((t - 14.0) / 1.0)
         let flash = computeBurstFlash(art.finale, showT: t - CityFinale.blazeEnd, dim: dim)
         updateRelief(relief, t: t, override: -1, motionAll: nil, burstA: flash.0, burstB: flash.1)
@@ -2259,7 +2428,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
                 let puff = CityFinale.stardustPuff(t - CityFinale.meet, reducedMotion: reducedMotion)
                 school.node.simdPosition = SIMD3<Float>(Float(p.x), Float(p.y), Float(p.z))
                 school.node.simdScale = SIMD3<Float>(repeating: Float(CityFinale.pieceRadius * piece.scale * Finale3D.stageUnit / (CityFinale.Molar.cuspRadius * 0.88)))
-                school.set(time: t, spread: puff.spread, opacity: puff.alpha * piece.alpha)
+                school.set(time: t, spread: puff.spread, opacity: gpuOn ? 0 : puff.alpha * piece.alpha)
             }
             if t >= CityFinale.meet && t < CityFinale.prizeEnd && !reducedMotion {
                 rays.isHidden = false
@@ -2274,6 +2443,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         let slotShine = CityFinale.slotShine(t)
         cleanBody.setValue(NSValue(scnVector4: SCNVector4(Float(slotShine), -3, 0, 0)), forKey: "molarFx")
         let pose = FinaleLook.molarPose(cx: m.x, cy: m.y, scale: CityFinale.Molar.scale * m.scale, t: t, faceTilt: 0, turn: t < CityFinale.molarEnd, reducedMotion: reducedMotion)
+        lastPose = pose
         placeMolar(
             pose, alpha: m.alpha,
             t: t,
@@ -2291,6 +2461,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         hideStage()
         let credit = CityFinale.endingCredit(t)
         let lens = setCamera(Finale3D.endingCamera(t, reducedMotion: reducedMotion), w: w, h: h)
+        lastLens = lens
         if credit.index >= 0 {
             let within = t - E.creditsStart - Double(credit.index) * E.creditSeconds
             let art = credit.index < arts.count ? arts[credit.index] : nil
@@ -2334,6 +2505,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             pose.position = pinned.position
             pose.scale = pinned.scale
         }
+        lastPose = pose
         // the stardust: each school puffs out as its piece clicks in; once the tooth snaps together
         // they join into one swarm round the whole tooth, which a tap scatters for a moment
         let join = CityFinale.stardustJoin(t, reducedMotion: reducedMotion)
@@ -2349,7 +2521,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             let middle = pose.world(SIMD3<Double>(CityFinale.Molar.bodyCenter.x, CityFinale.Molar.bodyCenter.y, -0.3))
             swarm.node.simdPosition = SIMD3<Float>(Float(middle.x), Float(middle.y), Float(middle.z))
             swarm.node.simdScale = SIMD3<Float>(repeating: Float(pose.scale))
-            swarm.set(time: t, spread: join.spread * scatter, opacity: join.tooth * place.alpha)
+            swarm.set(time: t, spread: join.spread * scatter, opacity: gpuOn ? 0 : join.tooth * place.alpha)
         }
         // the pieces in flight
         flyingRoot.isHidden = false
@@ -2433,6 +2605,8 @@ struct FinaleSceneView: UIViewRepresentable {
     private func configure(_ view: SCNView) {
         view.scene = stage.scene
         view.pointOfView = stage.cameraNode
+        // the GPU stardust's shaders, compiled now in the background rather than at its first sight
+        view.prepare(stage.stardustPreparables, completionHandler: nil)
         view.delegate = stage
         view.preferredFramesPerSecond = 60
         view.rendersContinuously = true
@@ -2450,6 +2624,7 @@ struct FinaleSceneView: NSViewRepresentable {
         let view = SCNView(frame: .zero, options: [SCNView.Option.preferredRenderingAPI.rawValue: SCNRenderingAPI.metal.rawValue])
         view.scene = stage.scene
         view.pointOfView = stage.cameraNode
+        view.prepare(stage.stardustPreparables, completionHandler: nil)
         view.delegate = stage
         view.preferredFramesPerSecond = 60
         view.rendersContinuously = true
@@ -2798,5 +2973,510 @@ extension FinalePainter {
         let snapFlash = t >= E.snap && !rm ? exp(-(t - E.snap) / 0.15) * 0.22 : 0
         fillScreen(&ctx, color: finaleHex(CityFinale.Look.flash), alpha: snapFlash)
         fillScreen(&ctx, color: Color(red: 0.004, green: 0.012, blue: 0.047), alpha: CityFinale.smooth01((t - (E.end - 0.6)) / 0.6))
+    }
+}
+
+// MARK: - The GPU stardust (Sprint 11)
+//
+// The stardust as a Metal particle simulation beside SceneKit (StardustSim, StardustMetal; the web's
+// twin is FinaleStardustGpu.ts). The spike that cleared it: a probe draw encoded inside SceneKit's own
+// frame command buffer read the slot SceneKit drew on every one of 598 frames (SCNView and
+// SCNRenderer, 4x MSAA, compute slowed to 2 ms), so:
+//  - everything is built before the show: pipelines (compiled once per app run), state buffers,
+//    three output slots, each with its own buffer-backed geometry; FinaleSceneView asks SceneKit to
+//    prepare their shaders, and each part draws invisibly for its first half second;
+//  - renderer(_:updateAtTime:) works out the frame (steps, uniforms, the finger) and points the
+//    swarm at the slot the GPU wrote last frame, under the molar's pose of that frame;
+//  - renderer(_:willRenderScene:atTime:) commits one command buffer on SceneKit's own queue (the
+//    fixed steps, then the quads into the next slot), only on frames that step while the stardust
+//    shows or is about to, and in the warm-up: a frame with no step draws the last slot again (the
+//    finale runs at 60 fps, so that is only clock jitter).
+// So frame n draws slot (n - 1) % 3, written by a command buffer committed during frame n - 1, before
+// frame n's command buffer exists: same queue, tracked buffers, so the write lands before the read;
+// and the slot written now was last drawn two frames ago, which Metal finishes first. Nothing on the
+// render thread allocates, waits or locks (the finger's mailbox is only ever tried).
+
+/// A finger on the finale, from the main thread to the render thread: where it is (points, in the
+/// full-screen view's space), whether it is down, how many touches have begun (each one a tap) and
+/// where the last one began, so a tap that lands and lifts between two frames still bursts there.
+final class FinaleTouchMailbox: @unchecked Sendable {
+    struct State: Sendable {
+        var down = false
+        var x = 0.0
+        var y = 0.0
+        var taps = 0
+        var beganX = 0.0
+        var beganY = 0.0
+    }
+
+    private let lock = OSAllocatedUnfairLock(initialState: State())
+
+    func begin(_ p: CGPoint) {
+        lock.withLock {
+            $0.down = true
+            $0.x = Double(p.x)
+            $0.y = Double(p.y)
+            $0.beganX = Double(p.x)
+            $0.beganY = Double(p.y)
+            $0.taps &+= 1
+        }
+    }
+
+    func move(_ p: CGPoint) { lock.withLock { $0.x = Double(p.x); $0.y = Double(p.y) } }
+    func end() { lock.withLock { $0.down = false } }
+    /// The render thread: the latest state if the lock is free right now, else nil (it keeps its last).
+    func peek() -> State? { lock.withLockIfAvailable { $0 } }
+}
+
+/// The GPU stardust's tier for a show, chosen once as it starts: QualityGovernor's from heat and
+/// Low Power Mode, capped by the GPU family (Apple 9, the iPhone 15 Pro and 16 Pro: Ultra; Apple 7
+/// and 8: Medium; older: Low); nil (the closed-form swarm) when hot or without Metal. Test builds
+/// can force either way with a launch argument (`--stardust=gpu`: Ultra whatever the heat or Low
+/// Power Mode; `--stardust=closed`), set by AppCoordinator before any show.
+enum FinaleStardustTier {
+    enum Force: Sendable {
+        case gpu, closed
+    }
+
+    private static let forced = OSAllocatedUnfairLock<Force?>(initialState: nil)
+
+    /// Test builds only (AppCoordinator checks): the launch argument's choice.
+    static func force(_ f: Force?) { forced.withLock { $0 = f } }
+    static var forcedChoice: Force? { forced.withLock { $0 } }
+
+    static func heat() -> QualityGovernor.Heat {
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: return .nominal
+        case .fair: return .fair
+        case .serious: return .serious
+        case .critical: return .critical
+        @unknown default: return .fair
+        }
+    }
+
+    static func choose(device: MTLDevice?) -> StardustSim.Tier? {
+        guard let device else { return nil }
+        switch forcedChoice {
+        case .gpu: return .ultra
+        case .closed: return nil
+        case nil: break
+        }
+        let heat = heat()
+        let lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        let base = QualityGovernor.tier(heat: heat, lowPowerMode: lowPower)
+        let cap: StardustSim.Tier? = device.supportsFamily(.apple9) ? .ultra : (device.supportsFamily(.apple7) ? .medium : .low)
+        return StardustSim.tier(base: base, heat: heat, lowPower: lowPower, deviceCap: cap)
+    }
+}
+
+/// The stardust kernels' pipelines, compiled once per app run (per device) and kept: a show's
+/// parts share them, and a second show compiles nothing.
+private final class StardustPipelines: @unchecked Sendable {
+    let step: MTLComputePipelineState
+    let output: MTLComputePipelineState
+
+    private init(step: MTLComputePipelineState, output: MTLComputePipelineState) {
+        self.step = step
+        self.output = output
+    }
+
+    private static let cache = OSAllocatedUnfairLock<[UInt64: StardustPipelines]>(uncheckedState: [:])
+
+    static func shared(_ device: MTLDevice) -> StardustPipelines? {
+        if let hit = cache.withLock({ $0[device.registryID] }) { return hit }
+        guard let lib = try? device.makeLibrary(source: StardustMetal.source, options: nil),
+              let stepFn = lib.makeFunction(name: "stardust_step"), let outFn = lib.makeFunction(name: "stardust_output"),
+              let step = try? device.makeComputePipelineState(function: stepFn),
+              let output = try? device.makeComputePipelineState(function: outFn)
+        else { return nil }
+        let made = StardustPipelines(step: step, output: output)
+        cache.withLock { $0[device.registryID] = made }
+        return made
+    }
+}
+
+private enum StardustDraw {
+    /// The quads: each mote's place, brightness, size and colour come from its slot (GPU path) or its
+    /// texture coordinates (Reduce Motion's still pose); the quad turns to face the camera.
+    static let gpuGeometry = """
+    #pragma varyings
+    float2 moteCorner;
+    float4 moteLook;
+    #pragma body
+    float2 corner = _geometry.texcoords[0];
+    float2 lookAS = _geometry.texcoords[1];
+    float3 right = normalize((scn_node.inverseModelViewTransform * float4(1.0, 0.0, 0.0, 0.0)).xyz);
+    float3 up = normalize((scn_node.inverseModelViewTransform * float4(0.0, 1.0, 0.0, 0.0)).xyz);
+    float r = lookAS.y * \(CityFinale.Stardust.moteSize);
+    _geometry.position = float4(_geometry.position.xyz + (right * corner.x + up * corner.y) * r, 1.0);
+    out.moteCorner = corner;
+    out.moteLook = float4(_geometry.color.rgb, lookAS.x);
+    """
+
+    /// Reduce Motion: a still pose; the node's one morph weight is its brightness (a plain number
+    /// set per frame, nothing boxed), arriving as the position's y (every base position is zero).
+    static let stillGeometry = """
+    #pragma varyings
+    float2 moteCorner;
+    float4 moteLook;
+    #pragma body
+    float bright = _geometry.position.y;
+    float3 p = float3(_geometry.texcoords[0].xy, _geometry.texcoords[1].x);
+    float size = _geometry.texcoords[1].y;
+    float2 corner = _geometry.texcoords[2];
+    float own = _geometry.texcoords[3].x;
+    float3 right = normalize((scn_node.inverseModelViewTransform * float4(1.0, 0.0, 0.0, 0.0)).xyz);
+    float3 up = normalize((scn_node.inverseModelViewTransform * float4(0.0, 1.0, 0.0, 0.0)).xyz);
+    _geometry.position = float4(p + (right * corner.x + up * corner.y) * size * \(CityFinale.Stardust.moteSize), 1.0);
+    out.moteCorner = corner;
+    out.moteLook = float4(_geometry.color.rgb, bright * own);
+    """
+
+    static let fragment = """
+    #pragma transparent
+    #pragma body
+    float r = length(in.moteCorner);
+    if (r > 1.0 || in.moteLook.a < 0.004) { discard_fragment(); }
+    float glow = 1.0 - smoothstep(0.0, 1.0, r);
+    float core = 1.0 - smoothstep(0.0, 0.3, r);
+    _output.color = float4(in.moteLook.rgb * (0.45 * glow * glow + 0.9 * core) * in.moteLook.a, 1.0);
+    """
+
+    static func material(_ geometry: String) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.lightingModel = .constant
+        m.blendMode = .add
+        m.writesToDepthBuffer = false
+        m.readsFromDepthBuffer = true
+        m.isDoubleSided = true
+        m.shaderModifiers = [.geometry: geometry, .fragment: fragment]
+        return m
+    }
+
+    static func source(_ values: [Float], semantic: SCNGeometrySource.Semantic, components: Int) -> SCNGeometrySource {
+        SCNGeometrySource(
+            data: values.withUnsafeBufferPointer { Data(buffer: $0) }, semantic: semantic, vectorCount: values.count / components,
+            usesFloatComponents: true, componentsPerVector: components, bytesPerComponent: 4, dataOffset: 0, dataStride: components * 4
+        )
+    }
+
+    static func quads(_ n: Int) -> (corners: [Float], element: SCNGeometryElement) {
+        var corners: [Float] = []
+        var idx: [UInt32] = []
+        corners.reserveCapacity(n * 8)
+        idx.reserveCapacity(n * 6)
+        for k in 0..<n {
+            corners += [-1, -1, 1, -1, 1, 1, -1, 1]
+            let b = UInt32(k * 4)
+            idx += [b, b + 1, b + 2, b, b + 2, b + 3]
+        }
+        let element = SCNGeometryElement(data: idx.withUnsafeBufferPointer { Data(buffer: $0) }, primitiveType: .triangles, primitiveCount: idx.count / 3, bytesPerIndex: 4)
+        return (corners, element)
+    }
+}
+
+/// One part of a show's stardust on the GPU (a city's, or the ending's): its buffers, three output
+/// slots and their geometry, all made in init (the pipelines are shared). `update` runs in
+/// updateAtTime, `encode` in willRenderScene; neither allocates.
+final class StardustMetalPart {
+    let node = SCNNode()
+    let layout: StardustSim.Layout
+    let segment: StardustSim.Segment
+    let device: MTLDevice
+    private let worldIndex: Int
+    private let finishes: [MolarFinish]
+    private let pipelines: StardustPipelines
+    private let pos: MTLBuffer
+    private let vel: MTLBuffer
+    private let motes: MTLBuffer
+    private var slots: [MTLBuffer] = []
+    private(set) var geoms: [SCNGeometry] = []
+    /// The molar's pose each slot was written for: the swarm is drawn under it, so a slot's motes and
+    /// its world-anchored shapes sit exactly where they were worked out.
+    private var slotPose = [FinaleMolarPose](repeating: FinaleMolarPose(position: .zero, scale: 1, pitch: 0, yaw: 0), count: 3)
+    private var framePose = FinaleMolarPose(position: .zero, scale: 1, pitch: 0, yaw: 0)
+    private var u: StardustMetal.Uniforms
+    private var simT = 0.0
+    private var steps = 0
+    private var stepFrom = 0.0
+    private var written = -1
+    private var frame = 0
+    private var wantsEncode = false
+    private let activeFrom: Double
+    private var tapAt = -100.0
+    /// Shows its motes this frame (the kill switch counts only those frames).
+    private(set) var visible = false
+
+    init?(device: MTLDevice, segment: StardustSim.Segment, worldIndex: Int, finishes: [MolarFinish], tier: StardustSim.Tier) {
+        let L = StardustSim.layout(segment, worldIndex: worldIndex, finishes: finishes, tier: tier)
+        guard L.count > 0, let pipelines = StardustPipelines.shared(device) else { return nil }
+        self.device = device
+        self.layout = L
+        self.segment = segment
+        self.worldIndex = worldIndex
+        self.finishes = finishes
+        self.pipelines = pipelines
+        activeFrom = segment == .city ? CityFinale.meet - 1 : 0
+        let st = StardustMetal.state(StardustSim.initial(L, 0))
+        let m = StardustMetal.motes(L) { FinaleLook.linear($0) }
+        guard let pos = device.makeBuffer(bytes: st.pos, length: L.count * 16, options: .storageModeShared),
+              let vel = device.makeBuffer(bytes: st.vel, length: L.count * 16, options: .storageModeShared),
+              let motes = device.makeBuffer(bytes: m, length: L.count * MemoryLayout<StardustMetal.Mote>.stride, options: .storageModeShared)
+        else { return nil }
+        self.pos = pos
+        self.vel = vel
+        self.motes = motes
+        u = StardustMetal.uniforms(L)
+        let (corners, element) = StardustDraw.quads(L.count)
+        let cornerSrc = StardustDraw.source(corners, semantic: .texcoord, components: 2)
+        let material = StardustDraw.material(StardustDraw.gpuGeometry)
+        let n = L.count * StardustMetal.verticesPerMote
+        for _ in 0..<3 {
+            guard let buf = device.makeBuffer(length: n * StardustMetal.vertexStride, options: .storageModeShared) else { return nil }
+            let place = SCNGeometrySource(buffer: buf, vertexFormat: .float3, semantic: .vertex, vertexCount: n, dataOffset: 0, dataStride: StardustMetal.vertexStride)
+            let brightSize = SCNGeometrySource(buffer: buf, vertexFormat: .float2, semantic: .texcoord, vertexCount: n, dataOffset: 12, dataStride: StardustMetal.vertexStride)
+            let color = SCNGeometrySource(buffer: buf, vertexFormat: .float3, semantic: .color, vertexCount: n, dataOffset: 20, dataStride: StardustMetal.vertexStride)
+            let g = SCNGeometry(sources: [place, cornerSrc, brightSize, color], elements: [element])
+            g.materials = [material]
+            // the motes swim round the tooth and gather into shapes: keep the whole reach in bounds
+            let reach = SCNFloat(StardustSim.maxRadius * 2.5 + 3)
+            g.boundingBox = (min: SCNVector3(-reach, -reach, -reach), max: SCNVector3(reach, reach, reach))
+            slots.append(buf)
+            geoms.append(g)
+        }
+        node.renderingOrder = 9
+        node.categoryBitMask = 2
+        node.isHidden = true
+    }
+
+    /// The pose to draw this frame's slot under (the one it was written for).
+    var drawPose: FinaleMolarPose? { written >= 0 ? slotPose[written] : nil }
+
+    /// The frame's work in updateAtTime, under the molar's pose `pose`: the steps it will run, the
+    /// frame's numbers, the finger (a ray in the molar's units under the same pose, or nil; `tap`
+    /// when a touch has begun since the last frame, its burst along `tapRay`), and whether
+    /// willRenderScene needs to encode anything.
+    func update(
+        _ t: Double, pose: FinaleMolarPose,
+        ray: (origin: SIMD3<Double>, dir: SIMD3<Double>, velocity: SIMD3<Double>)?,
+        tap: Bool, tapRay: (origin: SIMD3<Double>, dir: SIMD3<Double>)?
+    ) {
+        typealias S = StardustSim
+        framePose = pose
+        if t < activeFrom { simT = t }
+        let adv = S.advance(simT: simT, now: t, reducedMotion: false)
+        steps = adv.steps
+        stepFrom = adv.simT
+        simT = adv.simT + Double(adv.steps) * S.dt
+        var any = 0.0
+        var soon = 0.0
+        for e in 0..<S.Emitter.count {
+            let f = S.emitterFrame(e, segment, t, worldIndex: worldIndex, reducedMotion: false)
+            u.setEmitter(e, SIMD4(Float(f.x), Float(f.y), Float(f.z), Float(f.w)))
+            let a = S.emitterAlpha(e, segment, t, worldIndex: worldIndex, finishes: finishes, reducedMotion: false)
+            u.setAlpha(e, Float(a))
+            any = max(any, a)
+            // a fade about to rise: keep the slots fresh a moment ahead of it
+            if any <= 0.004 { soon = max(soon, S.emitterAlpha(e, segment, t + 0.25, worldIndex: worldIndex, finishes: finishes, reducedMotion: false)) }
+        }
+        let m = S.morph(segment, t)
+        u.time = SIMD4(Float(stepFrom), Float(S.dt), Float(m.amount), Float(m.shape))
+        if m.amount > 0 {
+            // the shape's place matters only while one forms
+            let sf = S.shapeFrame(segment, t, reducedMotion: false)
+            u.shapeC = SIMD4(Float(sf.c.x), Float(sf.c.y), Float(sf.c.z), 0)
+            u.shapeR = SIMD4(Float(sf.r.x), Float(sf.r.y), Float(sf.r.z), 0)
+            u.shapeU = SIMD4(Float(sf.u.x), Float(sf.u.y), Float(sf.u.z), 0)
+            if steps > 0 {
+                let fv = S.shapeFrameVelocity(segment, t, reducedMotion: false)
+                u.shapeCv = SIMD4(Float(fv.c.x), Float(fv.c.y), Float(fv.c.z), 0)
+                u.shapeRv = SIMD4(Float(fv.r.x), Float(fv.r.y), Float(fv.r.z), 0)
+                u.shapeUv = SIMD4(Float(fv.u.x), Float(fv.u.y), Float(fv.u.z), 0)
+            }
+        }
+        u.frame = SIMD4(Float(simT), Float(adv.alpha), Float(t), 0)
+        if tap { tapAt = t }
+        if let r = ray {
+            u.touch0 = SIMD4(Float(r.origin.x), Float(r.origin.y), Float(r.origin.z), 1)
+            u.touch1 = SIMD4(Float(r.dir.x), Float(r.dir.y), Float(r.dir.z), 0)
+            u.touch2 = SIMD4(Float(r.velocity.x), Float(r.velocity.y), Float(r.velocity.z), 0)
+        } else {
+            u.touch0.w = 0
+            if tap, let r = tapRay {
+                // landed and lifted between two frames: the burst still goes where it landed
+                u.touch0 = SIMD4(Float(r.origin.x), Float(r.origin.y), Float(r.origin.z), 0)
+                u.touch1 = SIMD4(Float(r.dir.x), Float(r.dir.y), Float(r.dir.z), 0)
+            }
+        }
+        // the first half second draws invisibly, so SceneKit has set the swarm up long before it shows
+        let warming = t < 0.5
+        visible = any > 0.004 && written >= 0
+        wantsEncode = warming || (steps > 0 && (any > 0.004 || soon > 0.004))
+        if written >= 0, node.geometry !== geoms[written] { node.geometry = geoms[written] }
+        node.isHidden = !(visible || (warming && written >= 0))
+        if warming && any <= 0.004 { for e in 0..<S.Emitter.count { u.setAlpha(e, 0) } }
+    }
+
+    /// willRenderScene: one command buffer on SceneKit's own queue, the steps then this frame's quads
+    /// (only when update asked for it).
+    func encode(_ queue: MTLCommandQueue) {
+        guard wantsEncode, let cb = queue.makeCommandBuffer(), let enc = cb.makeComputeCommandEncoder() else { return }
+        enc.setBuffer(pos, offset: 0, index: 0)
+        enc.setBuffer(vel, offset: 0, index: 1)
+        enc.setBuffer(motes, offset: 0, index: 2)
+        let grid = MTLSize(width: layout.count, height: 1, depth: 1)
+        let group = MTLSize(width: min(64, pipelines.step.maxTotalThreadsPerThreadgroup), height: 1, depth: 1)
+        let size = MemoryLayout<StardustMetal.Uniforms>.stride
+        enc.setComputePipelineState(pipelines.step)
+        for s in 0..<steps {
+            let t0 = stepFrom + Double(s) * StardustSim.dt
+            u.setStep(layout, t0: t0)
+            u.touch1.w = Float(StardustSim.tapBurst(t0, tapAt: tapAt))
+            enc.setBytes(&u, length: size, index: 3)
+            enc.dispatchThreads(grid, threadsPerThreadgroup: group)
+        }
+        let slot = frame % 3
+        enc.setComputePipelineState(pipelines.output)
+        enc.setBytes(&u, length: size, index: 3)
+        enc.setBuffer(slots[slot], offset: 0, index: 4)
+        enc.dispatchThreads(grid, threadsPerThreadgroup: group)
+        enc.endEncoding()
+        cb.commit()
+        slotPose[slot] = framePose
+        written = slot
+        frame &+= 1
+    }
+}
+
+/// Reduce Motion's stardust: the seeded still pose, no compute at all. A node per emitter (its
+/// motes resting in its own units, moved with it) and one per shape (its motes at their places in
+/// that shape, placed once as at the middle of its hold); each node's brightness is its one morph
+/// weight. A shape cross-fades in place: the resting motes fade out, then the shape fades in.
+final class StardustStillParts {
+    let root = SCNNode()
+    let segment: StardustSim.Segment
+    private let layout: StardustSim.Layout
+    private let worldIndex: Int
+    private let finishes: [MolarFinish]
+    private var rest: [(emitter: Int, node: SCNNode, morpher: SCNMorpher, shaped: Bool)] = []
+    private var shapes: [(node: SCNNode, morpher: SCNMorpher)] = []
+
+    init(segment: StardustSim.Segment, worldIndex: Int, finishes: [MolarFinish], tier: StardustSim.Tier) {
+        typealias S = StardustSim
+        self.segment = segment
+        self.worldIndex = worldIndex
+        self.finishes = finishes
+        let L = S.layout(segment, worldIndex: worldIndex, finishes: finishes, tier: tier)
+        layout = L
+        let still = S.initial(L, 0)
+        let twinkle = CityFinale.Stardust.twinkleRate * CityFinale.Stardust.stillTime
+        func own(_ k: Int) -> Float {
+            let s = sin(twinkle + L.twinkle[k])
+            return Float(L.alpha[k] * (0.55 + 0.45 * s * s))
+        }
+        func build(_ ks: [Int], place: (Int) -> SIMD3<Double>, tint: (Int) -> SIMD3<Float>) -> (SCNNode, SCNMorpher)? {
+            guard !ks.isEmpty else { return nil }
+            var t0: [Float] = [], t1: [Float] = [], t3: [Float] = [], col: [Float] = []
+            for k in ks {
+                let p = place(k)
+                let c = tint(k)
+                for _ in 0..<4 {
+                    t0 += [Float(p.x), Float(p.y)]
+                    t1 += [Float(p.z), Float(L.size[k])]
+                    t3 += [own(k), 0]
+                    col += [c.x, c.y, c.z, 1]
+                }
+            }
+            let (corners, element) = StardustDraw.quads(ks.count)
+            let zero = StardustDraw.source([Float](repeating: 0, count: ks.count * 12), semantic: .vertex, components: 3)
+            let g = SCNGeometry(sources: [
+                zero,
+                StardustDraw.source(t0, semantic: .texcoord, components: 2),
+                StardustDraw.source(t1, semantic: .texcoord, components: 2),
+                StardustDraw.source(corners, semantic: .texcoord, components: 2),
+                StardustDraw.source(t3, semantic: .texcoord, components: 2),
+                StardustDraw.source(col, semantic: .color, components: 4),
+            ], elements: [element])
+            g.materials = [StardustDraw.material(StardustDraw.stillGeometry)]
+            let reach = SCNFloat(StardustSim.maxRadius * 2.5 + 3)
+            g.boundingBox = (min: SCNVector3(-reach, -reach, -reach), max: SCNVector3(reach, reach, reach))
+            let morpher = SCNMorpher()
+            morpher.targets = [SCNGeometry(sources: [StardustDraw.source((0..<(ks.count * 4)).flatMap { _ in [Float(0), 1, 0] }, semantic: .vertex, components: 3)], elements: [element])]
+            morpher.calculationMode = .additive
+            let node = SCNNode(geometry: g)
+            node.morpher = morpher
+            morpher.setWeight(0, forTargetAt: 0)
+            node.renderingOrder = 9
+            node.categoryBitMask = 2
+            node.isHidden = true
+            return (node, morpher)
+        }
+        let tintOf = { (k: Int) -> SIMD3<Float> in FinaleLook.linear(CityFinale.Stardust.colors[L.tint[k]]) }
+        for e in 0..<S.Emitter.count {
+            let ks = (0..<L.count).filter { still[$0].emitter == e }
+            let shaped = ks.first.map { (L.join[$0] >= 0 ? L.join[$0] : L.home[$0]) == L.morphEmitter } ?? false
+            if let built = build(ks, place: { still[$0].p }, tint: tintOf) {
+                root.addChildNode(built.0)
+                rest.append((e, built.0, built.1, shaped))
+            }
+        }
+        let participants = (0..<L.count).filter { (L.join[$0] >= 0 ? L.join[$0] : L.home[$0]) == L.morphEmitter }
+        let cueTimes: [Double] = segment == .city ? [S.ShapeCues.emblem.start] : [S.ShapeCues.smile.start, S.ShapeCues.constellation.start + 0.01]
+        for (which, at) in cueTimes.enumerated() {
+            let f = S.shapeFrame(segment, at, reducedMotion: true)
+            let built = build(participants, place: { k in
+                let sh = which == 0 ? L.shape0[k] : L.shape1[k]
+                return f.c + f.r * sh.x + f.u * sh.y
+            }, tint: { k in
+                let c = FinaleLook.linear(which == 0 ? L.shapeColor0[k] : L.shapeColor1[k])
+                return tintOf(k) + (c - tintOf(k)) * Float(S.shapeTint)
+            })
+            if let built {
+                root.addChildNode(built.0)
+                shapes.append(built)
+            }
+        }
+        root.isHidden = true
+    }
+
+    /// One frame: each emitter's node where its emitter is, each node's brightness.
+    func update(_ t: Double) -> Bool {
+        typealias S = StardustSim
+        let m = S.morph(segment, t)
+        var any = false
+        for r in rest {
+            let f = S.emitterFrame(r.emitter, segment, t, worldIndex: worldIndex, reducedMotion: true)
+            r.node.simdPosition = SIMD3<Float>(Float(f.x), Float(f.y), Float(f.z))
+            r.node.simdScale = SIMD3<Float>(repeating: Float(f.w))
+            let blend = r.shaped ? S.stillBlend(m.amount, homeIsShape: r.emitter == S.Emitter.shape).rest : 1
+            let a = S.emitterAlpha(r.emitter, segment, t, worldIndex: worldIndex, finishes: finishes, reducedMotion: true) * blend
+            r.node.isHidden = a <= 0.004
+            if !r.node.isHidden { r.morpher.setWeight(CGFloat(a), forTargetAt: 0) }
+            any = any || !r.node.isHidden
+        }
+        let shapeAlpha = segment == .city
+            ? S.shapeAlpha(t)
+            : S.emitterAlpha(S.Emitter.tooth, segment, t, worldIndex: worldIndex, finishes: finishes, reducedMotion: true)
+        for (i, s) in shapes.enumerated() {
+            let a = i == m.shape ? shapeAlpha * S.stillBlend(m.amount, homeIsShape: false).shape : 0
+            s.node.isHidden = a <= 0.004
+            if !s.node.isHidden { s.morpher.setWeight(CGFloat(a), forTargetAt: 0) }
+            any = any || !s.node.isHidden
+        }
+        root.isHidden = !any
+        return any
+    }
+}
+
+extension StardustSim.Camera {
+    /// The finale lens as the shared touch rule wants it.
+    init(_ lens: FinaleLens) {
+        self.init(pos: lens.pos, right: lens.right, up: lens.up, forward: lens.forward, tanHalf: lens.tanHalf, width: lens.w, height: lens.h)
+    }
+}
+
+extension StardustSim.Pose {
+    init(_ pose: FinaleMolarPose) {
+        self.init(position: pose.position, scale: pose.scale, pitch: pose.pitch, yaw: pose.yaw)
     }
 }

@@ -900,6 +900,21 @@ public final class AppCoordinator {
 
     private func applyLaunchArgumentsIfPresent() {
         let args = ProcessInfo.processInfo.arguments
+        // Test builds only: force the finale's GPU stardust on (Ultra, whatever the heat or Low Power
+        // Mode; Reduce Motion and the kill switch still count) or off, to check it on a device that
+        // runs warm. Read before any finale below starts.
+        if AppDiagnostics.isTestBuild, let arg = args.first(where: { $0.hasPrefix("--stardust=") }) {
+            switch arg.dropFirst("--stardust=".count) {
+            case "gpu":
+                FinaleStardustTier.force(.gpu)
+                crumb(#"--stardust=gpu: the finale's stardust forced onto the GPU (Ultra)"#)
+            case "closed":
+                FinaleStardustTier.force(.closed)
+                crumb(#"--stardust=closed: the finale's stardust forced onto the closed-form swarm"#)
+            default:
+                crumb(#"--stardust: unknown choice "\#(arg)" (use gpu or closed); left automatic"#)
+            }
+        }
         for arg in args {
             if arg.hasPrefix("--world=") {
                 let wid = String(arg.dropFirst("--world=".count))

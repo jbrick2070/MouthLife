@@ -228,6 +228,31 @@ export function finaleOver(): void {
   append('finale over');
 }
 
+/**
+ * Which stardust a show draws (Sprint 11): the GPU simulation (its tier and how many motes) or the
+ * closed-form swarm, and why. Noted once as the show starts.
+ */
+export function stardustChosen(backend: string, tier: string | null, motes: number, reason: string): void {
+  if (!TEST_BUILD) return;
+  append(`stardust ${backend}${tier ? ` (${tier}, ${motes} motes)` : ''}${reason ? `: ${reason}` : ''}`, false);
+}
+
+/** The finale's kill switch put the rest of the show on the closed-form swarm, `atSec` into it. */
+export function stardustLatched(reason: string, atSec: number): void {
+  if (!TEST_BUILD) return;
+  append(`stardust latched to closed form (${reason}) at ${atSec.toFixed(1)} s`, false);
+}
+
+/**
+ * The finale's own frame summary, as it ends: frames a second, frames that missed a refresh (late),
+ * pauses over 50 ms, the longest gap (hidden-tab gaps left out) and the longest the GPU stardust's
+ * own update took.
+ */
+export function finaleFrames(fps: number, late: number, stalls: number, longestMs: number, stardustMs: number): void {
+  if (!TEST_BUILD) return;
+  append(`finale frames: ${fps} fps, ${late} late, ${stalls} over 50 ms, longest ${longestMs} ms; stardust update longest ${stardustMs.toFixed(1)} ms`, false);
+}
+
 // --------------------------------------------------------------- script errors
 
 const errorLastAt = new Map<string, number>();

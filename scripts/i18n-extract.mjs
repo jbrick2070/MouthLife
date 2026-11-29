@@ -28,6 +28,9 @@ const SKIP_FILES = new Set([
   'src/config/citySkylineGeometry.ts',
   'src/config/citySkylines.ts',
   'src/config/cityFinale.ts',
+  // the GPU stardust's spec and shape table: numbers and shader code, no words on screen
+  'src/config/stardustSim.ts',
+  'src/config/stardustShapes.ts',
 ]);
 
 function listFiles(rel) {
@@ -257,6 +260,9 @@ const SWIFT_SKIP = new Set([
   'native-apple/Sources/MouthLifeCore/Config/CitySkylines.swift',
   'native-apple/Sources/MouthLifeCore/Config/CitySkylineArt.swift',
   'native-apple/Sources/MouthLifeCore/Config/CityFinale.swift',
+  'native-apple/Sources/MouthLifeCore/Config/StardustSim.swift',
+  'native-apple/Sources/MouthLifeCore/Config/StardustMetal.swift',
+  'native-apple/Sources/MouthLifeCore/Config/StardustShapes.swift',
 ]);
 
 /** Yields the text of every "…" literal in Swift source, with \(…) and printf codes as slots. */

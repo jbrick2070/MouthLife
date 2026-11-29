@@ -3,7 +3,8 @@
 **Status (28 November):** Sprints 1 to 4 and 6 are done; Sprint 5 is done except the steps only
 the owner can take (see "What is left" at the end). After the owner's own test of build 5:
 Sprint 7 (brushing comes first on Home) is done, and the stutter the owner felt in the cities is
-fixed. Sprint 10 (Starlight Sparkle, a white shining tooth instead of the Golden Molar) is done; Sprint 11 (stardust simulated on the GPU) is planned; Sprints 8 and 9 are still to do. Written on top of `master` at `ff5c540` (build 4: the
+fixed. Sprint 10 (Starlight Sparkle, a white shining tooth instead of the Golden Molar) is done; Sprint 11 (stardust simulated on the GPU) and Sprint 8 (checks without testers) are done;
+Sprint 9 (build 6 for the testers) is next. Written on top of `master` at `ff5c540` (build 4: the
 iPhone, iPad, Watch, widgets and Mac apps, 166 native tests, 701 web tests, CI green). The owner
 asked for one plan that carries what the first outside tester found to the Mac app, the browser
 edition and the Android (Google Play) app, and that checks the camera moves and angles are alike
@@ -423,6 +424,19 @@ Left for Sprint 8: the Pixel check.
 3. On the Apple Watch: what the watch itself shows when a brush ends early.
 4. Fix what turns up, in both editions.
 
+*Done (28 November), on commit `c765197`:* the Pixel 8a (Android test build): the new Home with
+the big Brush button; Home after 24 s gives "Good try! +5 F⁻" with Start Flossing; that floss
+runs 45 s with no reward on its buttons, and Skip goes Home with nothing more paid and no card left;
+the Home badge says "Clean every city to finish the Starlight Sparkle." Simulators: an iPhone 17e
+(stacked deck), an iPad Pro 11-inch (side by side, 2:1), the iPhone Duo's inner screen (stacked),
+and the largest text size, where the stage name was cut to "Plaqu…" (fixed: it wraps to two
+lines). The Watch, from its code: a brush ended early shows "Good try" in the coach's language with
+what the phone paid. Not looked at: the Mac window (a screenshot would need macOS screen-recording
+permission; it uses the same layout as the iPad and the iPhone). After the owner ran
+`sudo xcode-select -s /Applications/Xcode.app/Contents/Developer` the same day, the Duo's other
+postures were checked too: folded (Cover, the deck stacked under the scene) and half open (the scene
+on one page, the deck stacked on the other), both with the big Brush button.
+
 ### Sprint 9: build 6 for the testers
 
 1. Apple build 6 (iPhone and Mac), Android `versionCode 3` test build; the browser edition is
@@ -530,6 +544,29 @@ How (Codex's plan):
 tests for every force and the CPU reference step pass in both editions, and the owner has seen it
 on the iPhone 16 Pro, with the test diary showing no new late frames against the closed-form swarm;
 Claude checks the Android edition on the Pixel 8a.
+
+*Built (28 November):* both spikes passed on this Mac (Apple M6). Native:
+a probe draw inside SceneKit's own frame command buffer read the slot SceneKit drew on all 600
+frames (SCNView and SCNRenderer, 4x MSAA, compute slowed to 2 ms), so the app keeps one frame of
+latency over three slots. Web: float targets, a complete framebuffer and a read-back smoke test in
+Chrome (ANGLE Metal); a failed probe or shader keeps the closed-form swarm, a lost context drops to
+the flat show. The shared spec, the shape table and the twin fixture are as AGENTS.md describes;
+the city's sign forms round the held prize (18.0 to 20.0 s), the smile as the ending's last scene
+opens, the constellation of the five cities before the goodbye. Left for later: the stream from the
+summit and the music's breath. Sonnet reviewed it (no bugs, thirteen risks and nits, all fixed: the
+stardust drawn under the pose its frame was simulated with, no compute while nothing shows,
+shaders warmed before the show, the web's per-frame allocations, a cancelled touch letting go, a
+quick tap bursting where it landed, the kill switch counting two pauses only within one 10 s
+window, and a GPU-against-CPU test of the ending's swarm).
+
+*On the owner's iPhone 16 Pro (the same evening):* the phone reported serious heat at every launch
+after hours on the cable, so the app rightly chose the closed-form swarm. A test-builds-only launch
+argument, `--stardust=gpu` (and `--stardust=closed`), forces the choice; with it the diary read
+"stardust gpu, 320 motes on Apple A18 Pro GPU (tier ultra; heat serious ...)", the whole 72 s
+ending ran without the kill switch tripping, and after the first window every 10 s window was 60
+fps (the finale's own rate) with no late frames. **Found, not caused by the stardust:** the first
+10 s of a show has a short stall (about 150 ms, 15 late frames) with the closed-form swarm too,
+most likely building the finale's scene as it opens; worth warming before the show.
 
 ## Found on the owner's iPhone (28 November): the micro stutters
 

@@ -298,6 +298,13 @@ public struct CityFinaleView: View {
     @State private var clock: FinaleClock
     /// The show in 3D (SceneKit), built as the finale opens; the 2D layer draws over it.
     @State private var stage: FinaleScene3D?
+    /// A finger is down on the show, and whether it landed on the GPU stardust (then it drives it).
+    @State private var dragging = false
+    @State private var touchHeld = false
+    /// True while the show's drag gesture lives; SwiftUI resets it when the gesture ends *or is
+    /// cancelled* (onEnded never runs then), and that reset lets go of the stardust.
+    @GestureState private var fingerOn = false
+    @Environment(\.scenePhase) private var scenePhase
 
     public init(request: CityFinaleRequest, onDone: @escaping () -> Void) {
         self.request = request
@@ -318,6 +325,7 @@ public struct CityFinaleView: View {
                         if let stage {
                             FinaleSceneView(stage: stage)
                                 .opacity(painter.coverAlpha(t))
+                                .allowsHitTesting(false)
                         }
                         Canvas(opaque: false, colorMode: .nonLinear) { ctx, size in
                             clock.sceneClock.setSize(size)
@@ -326,6 +334,8 @@ public struct CityFinaleView: View {
                             FinalePainter(request: request, size: size, clock: clock).draw3DOverlay(&ctx, t: t)
                         }
                         .opacity(painter.coverAlpha(t))
+                        // decoration only: touches go through to the show's own gesture
+                        .allowsHitTesting(false)
                         words(painter: painter, t: t, size: geo.size, insets: insets)
                             .frame(width: geo.size.width, height: geo.size.height)
                             .clipped()
@@ -339,9 +349,22 @@ public struct CityFinaleView: View {
             // on the full-screen view, in the same space as the canvas and its lens (the safe area
             // is ignored, so the strip under the home indicator takes taps too)
             .contentShape(Rectangle())
-            .onTapGesture(coordinateSpace: .local) { location in
-                tapTooth(at: location)
-            }
+            // A finger on the show (the Skip button above takes its own taps first): on the GPU
+            // stardust round the finished tooth it parts the motes, a slow drag pulls a ribbon and the
+            // touch itself taps a burst; the closed-form swarm keeps its tap-to-scatter.
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .local)
+                    .updating($fingerOn) { _, on, _ in on = true }
+                    .onChanged { value in
+                        if !dragging {
+                            dragging = true
+                            touchBegan(at: value.location)
+                        } else if touchHeld {
+                            stage?.touchMailbox.move(value.location)
+                        }
+                    }
+                    .onEnded { _ in releaseTouch() }
+            )
         }
         .contentShape(Rectangle())
         .onAppear {
@@ -355,6 +378,7 @@ public struct CityFinaleView: View {
                     let built = FinaleScene3D(request: request, clock: sceneClock)
                     await MainActor.run {
                         stage = built
+                        crumb(built.stardustDiary)
                         clock.begin()
                     }
                 }
@@ -363,29 +387,64 @@ public struct CityFinaleView: View {
             }
         }
         .onDisappear {
+            releaseTouch()
             clock.stopTrack()
+        }
+        .onChange(of: fingerOn) { _, on in
+            if !on { releaseTouch() }
+        }
+        // a brief inactive spell (a banner, Control Centre) keeps the finger; going away lets go
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { releaseTouch() }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(L10n.t(request.kind == .ending ? "Starlight Sparkle" : (FinaleModels.city(request.worldIndex)?.cityName ?? ""))))
     }
 
-    /// A tap on the finished tooth in the ending's last scene scatters its stardust, which swims back
-    /// over 1.5 s, with a light tick (nothing with Reduce Motion, where the motes hold still). The
-    /// web's CityFinaleOverlay.onTap.
-    private func tapTooth(at location: CGPoint) {
+    /// A finger lands on the show. On the GPU stardust (the ending, once the tooth's swarm has
+    /// gathered, within the touch gate of the tooth: StardustSim.touchRay, the web's rule) it is
+    /// handed to the render thread through the scene's mailbox until it lifts. In the last scene a
+    /// tap on the finished tooth also scatters the closed-form swarm (shown if the GPU one latched),
+    /// which swims back over 1.5 s. Either way one light tick; nothing with Reduce Motion, where the
+    /// motes hold still. The web's CityFinaleOverlay.onTap and onStardustDown.
+    private func touchBegan(at location: CGPoint) {
         let e = clock.time(at: Date()) - clock.cityLength
-        let complete = request.finishes.count == CityFinale.campaignPieces && request.finishes.allSatisfy { $0 != .empty }
-        guard request.kind != .city, complete, !request.reducedMotion, e >= CityFinale.Ending.finaleStart, e < CityFinale.Ending.end else { return }
+        guard request.kind != .city, !request.reducedMotion else { return }
         let size = clock.sceneClock.now().size
         let lens = FinaleLens(Finale3D.endingCamera(e, reducedMotion: false), width: Double(size.width), height: Double(size.height))
         let place = CityFinale.endingMolarPlace(e, reducedMotion: false)
-        let pose = FinaleLook.molarPose(cx: place.x, cy: place.y, scale: place.scale, t: e, faceTilt: FinaleLook.faceTilt(e, allGold: true), turn: true, reducedMotion: false)
-        let anchor = pose.faceAnchor()
-        guard let a = lens.project(anchor.center), let b = lens.project(anchor.side) else { return }
-        let reach = max(60, hypot(b.x - a.x, b.y - a.y) * 2.4)
-        guard hypot(Double(location.x) - a.x, Double(location.y) - a.y) <= reach else { return }
-        clock.sceneClock.setScatter(e)
-        HapticsEngine.shared.playFinaleTap(intensity: 0.35, sharpness: 0.55)
+        var pose = FinaleLook.molarPose(cx: place.x, cy: place.y, scale: place.scale, t: e, faceTilt: FinaleLook.faceTilt(e, allGold: true), turn: true, reducedMotion: false)
+        var tick = false
+        if let stage, stage.stardustTouchable, e >= StardustSim.touchWindow.from, e < StardustSim.touchWindow.to {
+            if CityFinale.endingCredit(e).index >= 0 {
+                let pinned = FinaleLook.pinnedToView(lens, x: place.x, y: place.y, scale: place.scale)
+                pose.position = pinned.position
+                pose.scale = pinned.scale
+            }
+            if StardustSim.touchRay(Double(location.x), Double(location.y), camera: StardustSim.Camera(lens), pose: StardustSim.Pose(pose)).inside {
+                stage.touchMailbox.begin(location)
+                touchHeld = true
+                tick = true
+            }
+        }
+        let complete = request.finishes.count == CityFinale.campaignPieces && request.finishes.allSatisfy { $0 != .empty }
+        if complete, e >= CityFinale.Ending.finaleStart, e < CityFinale.Ending.end {
+            let anchor = pose.faceAnchor()
+            if let a = lens.project(anchor.center), let b = lens.project(anchor.side),
+               hypot(Double(location.x) - a.x, Double(location.y) - a.y) <= max(60, hypot(b.x - a.x, b.y - a.y) * 2.4) {
+                clock.sceneClock.setScatter(e)
+                tick = true
+            }
+        }
+        if tick { HapticsEngine.shared.playFinaleTap(intensity: 0.35, sharpness: 0.55) }
+    }
+
+    /// The finger lifted, was cancelled, the show was skipped or left, or the app went inactive:
+    /// nothing stays held.
+    private func releaseTouch() {
+        dragging = false
+        touchHeld = false
+        stage?.touchMailbox.end()
     }
 
     // MARK: Words on screen
@@ -545,6 +604,7 @@ public struct CityFinaleView: View {
             .overlay(alignment: .topTrailing) {
             if skipShown {
                 Button {
+                    releaseTouch()
                     clock.skip(at: Date())
                 } label: {
                     Text(L10n.t("Skip ›"))

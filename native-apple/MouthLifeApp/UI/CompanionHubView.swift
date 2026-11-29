@@ -578,7 +578,9 @@ public struct CompanionHubView: View {
                         Text(activeUnlocked ? L10n.t(activeCart.title) : "\(L10n.t(activeCart.title)) • \(L10n.t(activeHost.city))")
                             .font(.system(.subheadline, design: .rounded, weight: .heavy))
                             .foregroundStyle(MLTheme.textPrimary)
-                            .lineLimit(1)
+                            // Two lines rather than "Plaqu…" at the largest text sizes (Sprint 8).
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.85)
                         // The story line lives in the Almanac; here it only shows when it tells you
                         // something you need (how to unlock this world).
                         if !activeUnlocked {

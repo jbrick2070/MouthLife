@@ -295,15 +295,31 @@ function glide(p0: number, p1: number, p2: number, p3: number, t0: number, t1: n
   return (2 * s3 - 3 * s2 + 1) * p1 + (s3 - 2 * s2 + s) * m1 + (3 * s2 - 2 * s3) * p2 + (s3 - s2) * m2;
 }
 
-export function finaleCamera3D(t: number, reducedMotion: boolean): CameraShot {
+/** Copies a shot into `out` (no new arrays), for callers that ask every frame. */
+function setShot(out: CameraShot, pos: Readonly<Vec3>, target: Readonly<Vec3>, fov: number): CameraShot {
+  out.pos[0] = pos[0];
+  out.pos[1] = pos[1];
+  out.pos[2] = pos[2];
+  out.target[0] = target[0];
+  out.target[1] = target[1];
+  out.target[2] = target[2];
+  out.fov = fov;
+  return out;
+}
+
+/**
+ * The city finale's camera at time t. `out`, if given, is filled and returned (the same numbers;
+ * the GPU stardust asks every frame and makes nothing new up to the wormhole).
+ */
+export function finaleCamera3D(t: number, reducedMotion: boolean, out?: CameraShot): CameraShot {
   if (reducedMotion) {
     let shot = STILL_SHOTS[0][1];
     for (const [at, s] of STILL_SHOTS) if (t >= at) shot = s;
-    return { pos: [...shot.pos] as Vec3, target: [...shot.target] as Vec3, fov: shot.fov };
+    return setShot(out ?? { pos: [0, 0, 0], target: [0, 0, 0], fov: 0 }, shot.pos, shot.target, shot.fov);
   }
-  const keyed = keyedCamera(t);
   const T = FINALE_TIMES;
-  if (t < T.portalOpen) return keyed;
+  if (t < T.portalOpen) return keyedCamera(t, out ?? { pos: [0, 0, 0], target: [0, 0, 0], fov: 0 });
+  const keyed = keyedCamera(t, { pos: [0, 0, 0], target: [0, 0, 0], fov: 0 });
   const frame = wormholeFrame();
   if (t < T.dive) {
     // lift from the mountain up to the ring of teeth opening in the sky
@@ -324,11 +340,11 @@ export function finaleCamera3D(t: number, reducedMotion: boolean): CameraShot {
   return { pos, target: alongWormhole(pos, WORMHOLE.approach), fov: frame.fov + 12 * Math.sin(Math.PI * s) };
 }
 
-function keyedCamera(t: number): CameraShot {
+function keyedCamera(t: number, out: CameraShot): CameraShot {
   const keys = CAMERA_KEYS;
   const last = keys.length - 1;
-  if (t <= keys[0][0]) return { pos: [...keys[0][1]] as Vec3, target: [...keys[0][2]] as Vec3, fov: keys[0][3] };
-  if (t >= keys[last][0]) return { pos: [...keys[last][1]] as Vec3, target: [...keys[last][2]] as Vec3, fov: keys[last][3] };
+  if (t <= keys[0][0]) return setShot(out, keys[0][1], keys[0][2], keys[0][3]);
+  if (t >= keys[last][0]) return setShot(out, keys[last][1], keys[last][2], keys[last][3]);
   let i = 0;
   while (i < last - 1 && t >= keys[i + 1][0]) i++;
   const k0 = keys[Math.max(0, i - 1)];
@@ -338,20 +354,19 @@ function keyedCamera(t: number): CameraShot {
   const s = (t - k1[0]) / (k2[0] - k1[0]);
   const first = i === 0;
   const end = i + 1 === last;
-  const pos: Vec3 = [0, 0, 0];
-  const target: Vec3 = [0, 0, 0];
   for (let c = 0; c < 3; c++) {
-    pos[c] = glide(k0[1][c], k1[1][c], k2[1][c], k3[1][c], k0[0], k1[0], k2[0], k3[0], first, end, s);
-    target[c] = glide(k0[2][c], k1[2][c], k2[2][c], k3[2][c], k0[0], k1[0], k2[0], k3[0], first, end, s);
+    out.pos[c] = glide(k0[1][c], k1[1][c], k2[1][c], k3[1][c], k0[0], k1[0], k2[0], k3[0], first, end, s);
+    out.target[c] = glide(k0[2][c], k1[2][c], k2[2][c], k3[2][c], k0[0], k1[0], k2[0], k3[0], first, end, s);
   }
-  return { pos, target, fov: lerp(k1[3], k2[3], smooth01(s)) };
+  out.fov = lerp(k1[3], k2[3], smooth01(s));
+  return out;
 }
 
 /**
  * The grand finale's camera: in close on the molar as it assembles, round it as it snaps, a slow
  * orbit of each city during its credit, then back to the finished molar.
  */
-export function endingCamera3D(t: number, reducedMotion: boolean): CameraShot {
+export function endingCamera3D(t: number, reducedMotion: boolean, out: CameraShot = { pos: [0, 0, 0], target: [0, 0, 0], fov: 0 }): CameraShot {
   const E = ENDING_TIMES_3D;
   const m = STAGE.origin;
   if (t < E.creditsStart || t >= E.finaleStart) {
@@ -360,16 +375,26 @@ export function endingCamera3D(t: number, reducedMotion: boolean): CameraShot {
     // with Reduce Motion the camera holds its distance too
     const r = reducedMotion ? 13 : t < E.creditsStart ? lerp(15, 13, smooth01(local / E.snap)) : 15;
     // looking a little below the molar's middle, so it sits above the words at the bottom
-    return {
-      pos: [m[0] + Math.sin(a) * r, m[1] + 0.2, m[2] + Math.cos(a) * r],
-      target: [m[0], m[1] - 1.2, m[2]],
-      fov: 46,
-    };
+    out.pos[0] = m[0] + Math.sin(a) * r;
+    out.pos[1] = m[1] + 0.2;
+    out.pos[2] = m[2] + Math.cos(a) * r;
+    out.target[0] = m[0];
+    out.target[1] = m[1] - 1.2;
+    out.target[2] = m[2];
+    out.fov = 46;
+    return out;
   }
   const local = t - E.creditsStart;
   const within = clamp(local - Math.floor(local / E.creditSeconds) * E.creditSeconds, 0, E.creditSeconds);
   const a = reducedMotion ? 0 : -0.35 + (0.7 * within) / E.creditSeconds;
-  return { pos: [Math.sin(a) * 40, 8, Math.cos(a) * 40], target: [0, 9.5, 0], fov: 48 };
+  out.pos[0] = Math.sin(a) * 40;
+  out.pos[1] = 8;
+  out.pos[2] = Math.cos(a) * 40;
+  out.target[0] = 0;
+  out.target[1] = 9.5;
+  out.target[2] = 0;
+  out.fov = 48;
+  return out;
 }
 
 const ENDING_TIMES_3D = ENDING_TIMES;

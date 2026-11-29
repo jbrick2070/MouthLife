@@ -43,6 +43,7 @@ import {
 } from './ui/MissionReportOverlay';
 import { TelemetryHudOverlay } from './ui/TelemetryHudOverlay';
 import { CityFinaleOverlay } from './ui/CityFinaleOverlay';
+import { stardustDebug } from './engine/render/FinaleStardustGpu';
 import { graphicsCardHtml, mountGraphicsFailureCard } from './ui/graphicsFailureCard';
 import { molarFinishForGrade, type MolarFinish } from './config/cityFinale';
 import { shouldHandleGlobalMuteKey } from './ui/hudHelpers';
@@ -72,6 +73,8 @@ declare global {
       launchStage: (worldId: string, mode?: 'ARCADE' | 'PULP_RESCUE') => void;
       /** Plays a city's finale (or the ending) straight away, for checking it. */
       playFinale: (kind: 'city' | 'ending' | 'city+ending', worldIndex?: number, finishes?: MolarFinish[]) => void;
+      /** The GPU stardust's switches, for checking the fallback: never the GPU, or latch at a show time. */
+      stardust: typeof stardustDebug;
     };
   }
 }
@@ -221,6 +224,7 @@ function bootstrapMouthLife(): void {
       worldIndex,
       finishes,
       reducedMotion: sceneMgr.isReducedMotion(),
+      quality: sceneMgr.getActiveQualityTier(),
       onNotes: (notes) => sound.playFinaleNotes(notes),
       onCovered: (covered) => {
         sceneHidden = covered;
@@ -1201,6 +1205,7 @@ function bootstrapMouthLife(): void {
     switchMode,
     launchStage: (worldId, mode = worldId === 'pulp_rescue' ? 'PULP_RESCUE' : 'ARCADE') =>
       launchPlayableStage(worldId, mode),
+    stardust: stardustDebug,
     playFinale: (kind, worldIndex = 0, finishes) => {
       const back = currentMode;
       playFinale(kind, worldIndex, finishes ?? molarFinishes(), () => {
