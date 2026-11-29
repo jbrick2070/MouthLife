@@ -14,11 +14,17 @@ struct BrushOverviewPanel: View {
     let mouthwashDurationSec: Double
     let isPaused: Bool
     let language: CoachLanguage
+    /// Floss or rinse waiting on its Start card: the panel shows that stage at its first step, with
+    /// no pacer moving, instead of the finished stage parked at its end (agy review BUG-22).
+    var awaiting: PacerStage? = nil
     let onHide: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// The stage the panel shows: the one waiting to start, else the one running.
+    private var shownStage: PacerStage { awaiting ?? pacerStage }
+
     var body: some View {
-        let phase = BrushPhaseState.evaluate(elapsedSec: elapsedSec, stage: pacerStage, mouthwashDurationSec: mouthwashDurationSec)
+        let phase = BrushPhaseState.evaluate(elapsedSec: awaiting == nil ? elapsedSec : 0, stage: shownStage, mouthwashDurationSec: mouthwashDurationSec)
         let glide: Animation? = reduceMotion ? nil : .easeInOut(duration: 0.3)
         VStack(spacing: 18) {
             HStack {
@@ -41,7 +47,9 @@ struct BrushOverviewPanel: View {
             Spacer(minLength: 0)
             MouthMap(mode: mode(phase), focus: .whole, zoom: 0)
                 .overlay {
-                    if pacerStage == .brushing {
+                    if awaiting != nil {
+                        EmptyView()
+                    } else if pacerStage == .brushing {
                         MouthPacer(quadrant: phase.quadrant, surface: phase.surface,
                                    position: Double(MouthPacer.tooth(atSurfaceSecond: phase.phaseElapsedSec)))
                             .animation(isPaused ? nil : glide, value: MouthPacer.tooth(atSurfaceSecond: phase.phaseElapsedSec))
@@ -57,7 +65,7 @@ struct BrushOverviewPanel: View {
                 .aspectRatio(1.25, contentMode: .fit)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(accessibility(phase))
-            if pacerStage == .brushing {
+            if shownStage == .brushing {
                 quarterRow(phase)
             }
             Spacer(minLength: 0)
@@ -74,7 +82,7 @@ struct BrushOverviewPanel: View {
     }
 
     private var stageWord: WatchWord {
-        switch pacerStage {
+        switch shownStage {
         case .brushing: return .brush
         case .flossBonus: return .floss
         case .mouthwashBonus: return .rinse
@@ -84,7 +92,7 @@ struct BrushOverviewPanel: View {
     /// What the chart shows: the quarter and side being brushed (and, in the quarter's last three
     /// seconds, the next one), the arch and gap being flossed, or the rinse.
     private func mode(_ p: BrushPhaseState) -> MouthMap.Mode {
-        switch pacerStage {
+        switch shownStage {
         case .brushing:
             let quarter = GameConfig.brushAlongTotalSec / 4
             let inQuarter = elapsedSec.truncatingRemainder(dividingBy: quarter)
@@ -115,7 +123,7 @@ struct BrushOverviewPanel: View {
     }
 
     private func accessibility(_ p: BrushPhaseState) -> String {
-        switch pacerStage {
+        switch shownStage {
         case .brushing: return WatchCopy.brushingAccessibility(p.quadrant, p.surface, language)
         case .flossBonus: return WatchCopy.word(.floss, language) + ", " + WatchCopy.word(p.flossIsUpper ? .top : .bottom, language)
         case .mouthwashBonus: return WatchCopy.word(.rinse, language) + ", " + WatchCopy.rinseStep(p.mouthwashStepIndex, language)

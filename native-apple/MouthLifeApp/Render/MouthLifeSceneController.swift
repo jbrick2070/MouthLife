@@ -144,6 +144,9 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     private var brushCameraHandheld01: Float = 0
     private var latestPacerCoachState: PacerCoachVisualState?
     private var hasRenderedFirstFrame: Bool = false
+    /// A change of screen asked for the camera to snap (not glide) to its new place; the render
+    /// thread does it at its next frame, trying this lock, never waiting on it.
+    private let snapCameraPending = OSAllocatedUnfairLock(initialState: false)
     /// The stick, the finger on the tooth and the queued floss, Surge and Scan (see `StageInput`).
     /// Created once; taking it never allocates.
     private let stageInput = OSAllocatedUnfairLock(initialState: StageInput())
@@ -470,8 +473,12 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             }
         }
 
-        if !hasRenderedFirstFrame || prevMode != mode {
+        if !hasRenderedFirstFrame {
             snapCameraToTarget()
+        } else if prevMode != mode {
+            // Once frames run the camera is the render thread's: it snaps at its next frame rather
+            // than being moved from here mid-frame (agy review BUG-02).
+            snapCameraPending.withLock { $0 = true }
         }
     }
 
@@ -1224,13 +1231,15 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         arcadeEnamelController.setFoamSamples(foamTrail)
 
         if districtSealBirthSec.contains(where: { $0 >= 0 }) {
-            let sealAges = districtSealBirthSec.map { birth in
-                birth >= 0 ? max(0, sceneNowSec - birth) : Float(-1)
+            // A fixed-size value, no array each frame; an age is held at 2 s once its sweep is over
+            // (the shader draws anything past 1.5 s the same), so the material is written only while
+            // a seal sweeps. Under Reduce Motion a seal turns gold with no sweep, as on the web
+            // (agy review BUG-18 and BUG-20, 29 November).
+            var ages = SIMD4<Float>(repeating: -1)
+            for i in 0..<min(4, districtSealBirthSec.count) where districtSealBirthSec[i] >= 0 {
+                ages[i] = reducedMotion ? 99 : min(2, max(0, sceneNowSec - districtSealBirthSec[i]))
             }
-            arcadeEnamelController.setDistrictSeals(
-                boxes: cachedDistrictBoxes,
-                sealAges: sealAges
-            )
+            arcadeEnamelController.setDistrictSealAges(ages)
         }
 
         syncStageEntities(snap: snap, cart: cart, alpha: alpha)
@@ -1447,19 +1456,27 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     }
 
     private func updateCameraRig(dt: Float) {
-        let targets = computeCameraTargets()
-        // Brush-Along follows a little softer (and slowly under Reduce Motion); a change of screen
-        // never glides (`setMode` snaps).
-        let rate = BrushCamera.followRate(brushAlong: appMode == .brushAlong, reducedMotion: reducedMotion)
-        let k = Float(BrushCamera.followFactor(rate: rate, dt: Double(dt)))
-        camCurrentPos += (targets.pos - camCurrentPos) * k
-        camCurrentLookAt += (targets.look - camCurrentLookAt) * k
-        cameraNode.simdPosition = camCurrentPos
-        cameraNode.look(
-            at: RenderBridge.scnVec3(camCurrentLookAt),
-            up: RenderBridge.scnVec3(0, 1, 0),
-            localFront: RenderBridge.scnVec3(0, 0, -1)
-        )
+        let snapNow = snapCameraPending.withLockIfAvailable { pending -> Bool in
+            defer { pending = false }
+            return pending
+        }
+        if snapNow == true {
+            // a change of screen never glides; the Earth below is placed in the same frame
+            snapCameraToTarget()
+        } else {
+            let targets = computeCameraTargets()
+            // Brush-Along follows a little softer (and slowly under Reduce Motion)
+            let rate = BrushCamera.followRate(brushAlong: appMode == .brushAlong, reducedMotion: reducedMotion)
+            let k = Float(BrushCamera.followFactor(rate: rate, dt: Double(dt)))
+            camCurrentPos += (targets.pos - camCurrentPos) * k
+            camCurrentLookAt += (targets.look - camCurrentLookAt) * k
+            cameraNode.simdPosition = camCurrentPos
+            cameraNode.look(
+                at: RenderBridge.scnVec3(camCurrentLookAt),
+                up: RenderBridge.scnVec3(0, 1, 0),
+                localFront: RenderBridge.scnVec3(0, 0, -1)
+            )
+        }
 
         // Keep 3D Orbital Earth & starfield gracefully framed behind the arch with cosmic parallax as user orbits
         if appMode == .hub || appMode == .brushAlong {

@@ -12,6 +12,9 @@ final class WatchMusic {
     /// Players fading out after a stage change, kept until their fade ends.
     private var fading: [AVAudioPlayer] = []
     private var sessionActive = false
+    /// Whether the coach is speaking: the audio is not let go mid-word ("Done" was cut off on slow
+    /// Bluetooth when the session closed 1.3 s into the fade; agy review BUG-16).
+    var speechActive: () -> Bool = { false }
     private var duckTask: Task<Void, Never>?
     /// A call, Siri or an alarm has the audio: no song tries to start until it is given back.
     private var interrupted = false
@@ -148,8 +151,11 @@ final class WatchMusic {
         return true
     }
 
+    /// Lets the audio go if nothing is playing or being said (called when the coach's word ends).
+    func releaseIfIdle() { release() }
+
     private func release() {
-        guard sessionActive, !(player?.isPlaying ?? false), fading.isEmpty else { return }
+        guard sessionActive, !(player?.isPlaying ?? false), fading.isEmpty, !speechActive() else { return }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         sessionActive = false
     }

@@ -6,8 +6,26 @@ import MouthLifeCore
 /// "Done" (the phone's own words, in the coach's eight languages). The screen and the taps carry
 /// everything else.
 @MainActor
-final class WatchVoice {
+final class WatchVoice: NSObject, AVSpeechSynthesizerDelegate {
     private let synth = AVSpeechSynthesizer()
+    /// Called when a word has been spoken (or cut off): the song's audio may be let go then.
+    var onQuiet: () -> Void = {}
+
+    /// A word is being spoken: the watch's audio session must stay on until it ends.
+    var isSpeaking: Bool { synth.isSpeaking }
+
+    override init() {
+        super.init()
+        synth.delegate = self
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        Task { @MainActor in self.onQuiet() }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        Task { @MainActor in self.onQuiet() }
+    }
 
     func say(_ text: String, _ lang: CoachLanguage) {
         let utterance = AVSpeechUtterance(string: text)

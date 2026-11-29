@@ -72,6 +72,10 @@ public struct WatchRitual: Codable, Equatable, Sendable {
     public private(set) var waitingSince: Date?
     /// When the last stage that ran ended: a ritual finished from a Start card ended then.
     public private(set) var stageEndedAt: Date?
+    /// When the brushing itself ended (the 2:00 ran out, "Floss" was tapped twice, or End): Apple
+    /// Health's entry ends here, not when floss and rinse finished (agy review BUG-03, 29 November).
+    /// Optional, so a checkpoint saved before this existed still reads.
+    public private(set) var brushingEndedAt: Date?
 
     /// Whether floss or rinse is waiting for its Start tap (nothing runs meanwhile).
     public var awaitingStart: Bool { waitingSince != nil }
@@ -230,7 +234,7 @@ public struct WatchRitual: Codable, Equatable, Sendable {
     /// `AppCoordinator.skipToFlossNow`.
     public mutating func skipToFloss(now: Date = Date()) -> WatchCue? {
         guard stage == .brushing else { return nil }
-        latchBrush()
+        latchBrush(now: now)
         stageEndedAt = now
         stage = .floss
         stageElapsed = 0
@@ -265,7 +269,7 @@ public struct WatchRitual: Codable, Equatable, Sendable {
     /// "End": stop here; whatever is finished counts, the rest is skipped.
     public mutating func end(now: Date = Date()) -> WatchCue? {
         guard stage != .done else { return nil }
-        if stage == .brushing { latchBrush() }
+        if stage == .brushing { latchBrush(now: now) }
         if flossOutcome == .pending { flossOutcome = .skipped }
         if rinseOutcome == .pending { rinseOutcome = .skipped }
         return complete(now: now)
@@ -278,8 +282,9 @@ public struct WatchRitual: Codable, Equatable, Sendable {
         return on ? .pause : .resume
     }
 
-    private mutating func latchBrush() {
+    private mutating func latchBrush(now: Date) {
         fullBrush = brushedSec >= Self.brushSec - GameConfig.brushAlongFullBrushGraceSec
+        if brushingEndedAt == nil { brushingEndedAt = now }
     }
 
     /// Moves on: floss and rinse wait for their Start tap ("Done" or "Skip" tapped while paused
@@ -287,7 +292,7 @@ public struct WatchRitual: Codable, Equatable, Sendable {
     private mutating func finishStage(_ how: WatchStageOutcome, now: Date) -> WatchCue? {
         switch stage {
         case .brushing:
-            latchBrush()
+            latchBrush(now: now)
             return awaitStart(.floss, now: now)
         case .floss:
             flossOutcome = how
@@ -334,7 +339,8 @@ public struct WatchRitual: Codable, Equatable, Sendable {
             floss: flossOutcome,
             rinse: rinseOutcome,
             rinseOffered: includeRinse,
-            completedAt: completedAt
+            completedAt: completedAt,
+            brushingEndedAt: brushingEndedAt
         )
     }
 }
@@ -351,8 +357,11 @@ public struct WatchBrushRecord: Codable, Equatable, Sendable {
     public var rinse: WatchStageOutcome
     public var rinseOffered: Bool
     public var completedAt: Date
+    /// When the brushing itself ended (for Apple Health); nil from a watch made before this existed,
+    /// where the phone falls back to `completedAt`. Sent as an optional key, so `version` stays 1.
+    public var brushingEndedAt: Date?
 
-    public init(sessionId: String, brushedSec: Double, floss: WatchStageOutcome, rinse: WatchStageOutcome, rinseOffered: Bool, completedAt: Date) {
+    public init(sessionId: String, brushedSec: Double, floss: WatchStageOutcome, rinse: WatchStageOutcome, rinseOffered: Bool, completedAt: Date, brushingEndedAt: Date? = nil) {
         self.version = Self.currentVersion
         self.sessionId = sessionId
         self.brushedSec = brushedSec
@@ -360,6 +369,7 @@ public struct WatchBrushRecord: Codable, Equatable, Sendable {
         self.rinse = rinse
         self.rinseOffered = rinseOffered
         self.completedAt = completedAt
+        self.brushingEndedAt = brushingEndedAt
     }
 
     /// The same inputs a phone brush gives HabitBank.
@@ -370,11 +380,13 @@ public struct WatchBrushRecord: Codable, Equatable, Sendable {
 
     /// As a WatchConnectivity user-info dictionary (property-list types only) and back.
     public var dictionary: [String: Any] {
-        [
+        var d: [String: Any] = [
             "kind": "brush", "v": version, "id": sessionId, "brushed": brushedSec,
             "floss": floss.rawValue, "rinse": rinse.rawValue, "rinseOffered": rinseOffered,
             "at": completedAt.timeIntervalSince1970,
         ]
+        if let brushingEndedAt { d["brushAt"] = brushingEndedAt.timeIntervalSince1970 }
+        return d
     }
 
     public init?(dictionary d: [String: Any]) {
@@ -394,6 +406,12 @@ public struct WatchBrushRecord: Codable, Equatable, Sendable {
         self.rinse = rinse
         self.rinseOffered = offered
         self.completedAt = Date(timeIntervalSince1970: at)
+        // a time after the ritual ended, or not a number, is ignored (Health then uses `completedAt`)
+        if let brushAt = (d["brushAt"] as? NSNumber)?.doubleValue, brushAt.isFinite, brushAt <= at {
+            self.brushingEndedAt = Date(timeIntervalSince1970: brushAt)
+        } else {
+            self.brushingEndedAt = nil
+        }
     }
 }
 
@@ -429,17 +447,21 @@ public struct WatchPhoneSettings: Codable, Equatable, Sendable {
     public var rinseSec: Double
     public var language: CoachLanguage?
     public var revision: Double
+    /// The phone's voice-coach switch (nil from a phone made before this existed: on).
+    public var voiceCoach: Bool?
 
-    public init(includeRinse: Bool = false, rinseSec: Double = GameConfig.brushAlongMouthwashBonusSec, language: CoachLanguage? = nil, revision: Double = 0) {
+    public init(includeRinse: Bool = false, rinseSec: Double = GameConfig.brushAlongMouthwashBonusSec, language: CoachLanguage? = nil, revision: Double = 0, voiceCoach: Bool? = nil) {
         self.includeRinse = includeRinse
         self.rinseSec = rinseSec
         self.language = language
         self.revision = revision
+        self.voiceCoach = voiceCoach
     }
 
     public var dictionary: [String: Any] {
         var d: [String: Any] = ["kind": "settings", "rinse": includeRinse, "rinseSec": rinseSec, "rev": revision]
         if let language { d["lang"] = language.rawValue }
+        if let voiceCoach { d["voice"] = voiceCoach }
         return d
     }
 
@@ -457,6 +479,7 @@ public struct WatchPhoneSettings: Codable, Equatable, Sendable {
         self.rinseSec = (d["rinseSec"] as? NSNumber)?.doubleValue ?? GameConfig.brushAlongMouthwashBonusSec
         self.language = (d["lang"] as? String).flatMap(CoachLanguage.init(rawValue:))
         self.revision = (d["rev"] as? NSNumber)?.doubleValue ?? 0
+        self.voiceCoach = d["voice"] as? Bool
     }
 }
 

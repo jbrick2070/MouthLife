@@ -630,7 +630,8 @@ public final class AppCoordinator {
             includeRinse: includeRinse,
             rinseSec: mouthwashDurationStyle.durationSec,
             language: coachLanguage,
-            revision: revision
+            revision: revision,
+            voiceCoach: voiceCoachEnabled
         ))
         #endif
     }
@@ -652,10 +653,12 @@ public final class AppCoordinator {
         }
         crumb(#"watch brush paid: \#(Int(record.brushedSec)) s, \#(record.rewardInputs.fullBrush ? "full" : "good try")"#)
         noteBrushEnded(at: record.completedAt, full: record.rewardInputs.fullBrush)
+        // Health's entry ends when the brushing ended, not when floss and rinse were done
+        let brushEnd = record.brushingEndedAt ?? record.completedAt
         if healthLogOn {
-            HealthBrushLog.save(brushedSec: record.brushedSec, endedAt: record.completedAt, sessionId: record.sessionId)
+            HealthBrushLog.save(brushedSec: record.brushedSec, endedAt: brushEnd, sessionId: record.sessionId)
         } else {
-            offerHealthAfterBrush(sec: record.brushedSec, endedAt: record.completedAt, sessionId: record.sessionId)
+            offerHealthAfterBrush(sec: record.brushedSec, endedAt: brushEnd, sessionId: record.sessionId)
         }
         save = saveSystem.getSave()
         sceneController.companionSmoothness = save.companion.smoothnessIndex
@@ -1626,6 +1629,7 @@ public final class AppCoordinator {
         voiceCoachEnabled = enabled
         NativeSoundEngine.shared.setVoiceCoachEnabled(enabled)
         NativeSoundEngine.shared.playUiTap()
+        pushWatchSettings()
         if enabled && mode == .brushAlong && !pacerIsPaused {
             speakCurrentPacerPhaseCue()
         }

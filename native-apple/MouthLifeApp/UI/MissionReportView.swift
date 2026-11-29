@@ -191,35 +191,55 @@ public struct MissionReportView: View {
                 }
                 .mlGlassCard()
 
-                // Action Row
-                HStack(spacing: 10) {
-                    Button {
-                        onReturnToHub()
-                    } label: {
-                        Label(L10n.t("Arch Hub"), systemImage: "house.fill")
+                // Action Row: one line when it fits, else Home and Replay over the next city (French
+                // and the larger text sizes did not fit three buttons in a row)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        homeButton
+                        replayButton
+                        Spacer()
+                        nextWorldButton
                     }
-                    .buttonStyle(MLGlassPillButtonStyle())
-
-                    Button {
-                        onReplay()
-                    } label: {
-                        Label(L10n.t("Replay"), systemImage: "arrow.counterclockwise")
-                    }
-                    .buttonStyle(MLGlassPillButtonStyle(tint: MLTheme.cyanAccent))
-
-                    Spacer()
-
-                    if won, let nextWorldId {
-                        Button {
-                            onPlayNextWorld(nextWorldId)
-                        } label: {
-                            Label(L10n.t("Next World"), systemImage: "arrow.right")
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 10) {
+                            homeButton
+                            replayButton
                         }
-                        .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.mintClean, darkText: true))
+                        nextWorldButton
                     }
                 }
             }
             .padding(16)
+        }
+    }
+
+    /// Back to Home: the one sign for the main menu, the white pill with the house (AGENTS.md rule 6).
+    private var homeButton: some View {
+        Button {
+            onReturnToHub()
+        } label: {
+            Label(L10n.t("Arch Hub"), systemImage: "house.fill")
+        }
+        .buttonStyle(MLHomeButtonStyle())
+    }
+
+    private var replayButton: some View {
+        Button {
+            onReplay()
+        } label: {
+            Label(L10n.t("Replay"), systemImage: "arrow.counterclockwise")
+        }
+        .buttonStyle(MLGlassPillButtonStyle(tint: MLTheme.cyanAccent))
+    }
+
+    @ViewBuilder private var nextWorldButton: some View {
+        if won, let nextWorldId {
+            Button {
+                onPlayNextWorld(nextWorldId)
+            } label: {
+                Label(L10n.t("Next World"), systemImage: "arrow.right")
+            }
+            .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.mintClean, darkText: true))
         }
     }
 

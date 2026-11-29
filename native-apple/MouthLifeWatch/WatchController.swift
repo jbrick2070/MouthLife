@@ -57,6 +57,9 @@ final class WatchController: NSObject {
 
     override init() {
         super.init()
+        let voice = voice
+        music.speechActive = { voice.isSpeaking }
+        voice.onQuiet = { [weak self] in self?.music.releaseIfIdle() }
         load()
         activateSession()
     }
@@ -100,6 +103,9 @@ final class WatchController: NSObject {
             // is finished and sent if the card has been up too long
             if r.expireWaitIfStale() != nil, let record = r.record {
                 keep(record)
+                // the engine too, so the iPhone's answer (the reward) is shown when it comes,
+                // not "Saved on watch" (agy review BUG-16); a finished ritual starts no clock
+                engine = r
                 ritual = r
                 return
             }
@@ -365,6 +371,8 @@ final class WatchController: NSObject {
         case .done: text = BrushCoachCopy.spokenStageWord(.done, lang: lang)
         default: return
         }
+        // the phone's voice-coach switch reaches the watch too (agy review BUG-17)
+        guard settings.voiceCoach != false else { return }
         music.duck()
         voice.say(text, lang)
     }

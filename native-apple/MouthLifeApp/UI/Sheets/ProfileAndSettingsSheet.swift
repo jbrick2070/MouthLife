@@ -265,7 +265,7 @@ public struct ProfileAndSettingsSheet: View {
                                         remindersBlocked = !allowed
                                     }
                                 }
-                                .presentationDetents([.medium])
+                                .presentationDetents([.medium, .large])
                             }
 
                         if remindersOn {
@@ -315,7 +315,7 @@ public struct ProfileAndSettingsSheet: View {
                             includeRinse = true
                             onChangeIncludeRinse(true)
                         }
-                        .presentationDetents([.medium])
+                        .presentationDetents([.medium, .large])
                     }
 
                     // Hands-Free Multilingual Voice Coach Card
@@ -528,7 +528,7 @@ extension ProfileAndSettingsSheet {
             ParentGateView(note: L10n.t("🔄 Erase Save")) {
                 eraseArmed = true
             }
-            .presentationDetents([.medium])
+            .presentationDetents([.medium, .large])
         }
         .task(id: eraseArmed) {
             // Armed for a few seconds only, counted in real time (also while the phone is locked).

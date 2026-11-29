@@ -77,6 +77,21 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(custom.nextBrush(after: at(12), calendar: calendar), at(20))
     }
 
+    /// A morning time before 5 AM, the bedtime brush done last night: once that morning time has
+    /// passed the brush is due, never a "next" time in the past (agy review BUG-22, 29 November).
+    func testAnEarlyMorningTimeThatHasPassedMakesTheBrushDue() {
+        func at(_ h: Int, _ m: Int) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 11, day: 20, hour: h, minute: m))!
+        }
+        let snap = WidgetSnapshot(
+            days: ["2026-11-19": .init(full: 1, tries: 0)], language: "en",
+            lastBrushAt: date(2026, 11, 19, 21), lastFullBrushAt: date(2026, 11, 19, 21),
+            morning: 4 * 60 + 30, evening: 20 * 60
+        )
+        XCTAssertEqual(snap.todayStatus(at: at(4, 20), calendar: calendar), .next(at(4, 30), bedtime: false))
+        XCTAssertEqual(snap.todayStatus(at: at(4, 35), calendar: calendar), .due(bedtime: false))
+    }
+
     func testTimelineIsNowThenMidnightsAndBrushTimes() {
         let now = date(2026, 11, 19, 15)
         let dates = WidgetTimeline.entryDates(from: now, calendar: calendar)

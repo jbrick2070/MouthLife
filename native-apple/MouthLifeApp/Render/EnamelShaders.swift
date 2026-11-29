@@ -1827,6 +1827,14 @@ public final class EnamelMaterialController {
         }
     }
 
+    /// The seal ages alone, each frame (the boxes are set when the stage mounts); written to the
+    /// material only when they change.
+    public func setDistrictSealAges(_ ages: SIMD4<Float>) {
+        guard lastDistrictAges != ages else { return }
+        lastDistrictAges = ages
+        material.setValue(NSValue(scnVector4: RenderBridge.scnVec4(ages)), forKey: "districtSealAges")
+    }
+
     public func setFoamSamples(_ samples: [FoamTrailSample]) {
         guard lastFoamSamples != samples else { return }
         lastFoamSamples = samples

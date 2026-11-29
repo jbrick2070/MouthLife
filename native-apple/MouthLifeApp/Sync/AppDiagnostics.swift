@@ -67,7 +67,12 @@ final class AppDiagnostics: NSObject, @unchecked Sendable {
         directory = dir
         diary = TestDiary(fileURL: dir?.appendingPathComponent("diary.txt"))
         super.init()
-        guard Self.isTestBuild else { return }
+        guard Self.isTestBuild else {
+            // The App Store build keeps nothing; a TestFlight build installed before it may have
+            // left its diary and reports behind: they go now (agy review BUG-21).
+            removeLeftoverDiagnostics()
+            return
+        }
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         let info = ProcessInfo.processInfo
         diary.note(
@@ -327,11 +332,25 @@ final class AppDiagnostics: NSObject, @unchecked Sendable {
         diary.clear()
         // A copy made for the share sheet may still lie in the temporary folder.
         try? FileManager.default.removeItem(at: Self.exportFileURL)
-        guard let directory else { return }
+        guard let directory else {
+            removeLeftoverDiagnostics()
+            return
+        }
         watchQueue.async {
             for name in Self.reportNames(in: directory) {
                 try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
             }
+        }
+    }
+
+    /// The folder a test build writes its diary and reports to, removed whole in a build that keeps
+    /// no diary (found without creating it).
+    private func removeLeftoverDiagnostics() {
+        guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
+        let folder = base.appendingPathComponent("MouthLifeDiagnostics", isDirectory: true)
+        watchQueue.async {
+            guard FileManager.default.fileExists(atPath: folder.path) else { return }
+            try? FileManager.default.removeItem(at: folder)
         }
     }
 

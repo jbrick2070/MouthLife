@@ -38,6 +38,7 @@ public struct RootContentView: View {
                             mouthwashDurationSec: coordinator.mouthwashDurationStyle.durationSec,
                             isPaused: coordinator.pacerIsPaused,
                             language: coordinator.coachLanguage,
+                            awaiting: coordinator.pacerAwaitingStage,
                             onHide: { showBrushOverview = false }
                         )
                         .frame(width: panel - 24)
@@ -83,6 +84,7 @@ public struct RootContentView: View {
             mouthwashDurationSec: coordinator.mouthwashDurationStyle.durationSec,
             isPaused: coordinator.pacerIsPaused,
             language: coordinator.coachLanguage,
+            awaiting: coordinator.pacerAwaitingStage,
             onHide: nil
         )
         if split.axis == .stacked {

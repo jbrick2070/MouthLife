@@ -1989,8 +1989,18 @@ public final class NativeSoundEngine {
     private var pacerInRinse: Bool = false
     private var cosmicBeatIndex: Int = 0
 
-    private var activeTheme: MusicThemeDef = MusicCatalog.themes[.cosmic]!
-    private var currentChord: ChordDef = MusicCatalog.themes[.cosmic]!.progressionA[0]
+    /// The theme and chord playing: written by the sequencer's queue, read by the main thread for
+    /// every sound effect's pitch, so they are copied in and out under one lock (never taken on the
+    /// audio render thread; agy review BUG-01, 29 November).
+    private let harmony = OSAllocatedUnfairLock(initialState: (theme: MusicCatalog.themes[.cosmic]!, chord: MusicCatalog.themes[.cosmic]!.progressionA[0]))
+    private var activeTheme: MusicThemeDef {
+        get { harmony.withLock { $0.theme } }
+        set { harmony.withLock { $0.theme = newValue } }
+    }
+    private var currentChord: ChordDef {
+        get { harmony.withLock { $0.chord } }
+        set { harmony.withLock { $0.chord = newValue } }
+    }
     private var globalStep: Int = 0
     private var nextStepHostTimeSec: Double = 0
 
@@ -2206,13 +2216,16 @@ public final class NativeSoundEngine {
     }
 
     @objc private func handleEngineConfigurationChange(_ notification: Notification) {
-        // AirPods / Bluetooth route switch: cleanly reconnect if sample rate changed & resume
-        guard !isInterrupted, !isMuted else { return }
-        crumb("sound: audio route or format changed (engine \(engine.isRunning ? "running" : "stopped"))")
-        if !engine.isRunning {
-            startEngineIfNeeded(urgent: true)
+        // AirPods / Bluetooth route switch. Posted on Core Audio's own thread: the engine's state is
+        // the main thread's, so the restart happens there (agy review BUG-01).
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.isInterrupted, !self.isMuted else { return }
+            crumb("sound: audio route or format changed (engine \(self.engine.isRunning ? "running" : "stopped"))")
+            if !self.engine.isRunning {
+                self.startEngineIfNeeded(urgent: true)
+            }
+            self.pushMixStateToKernel()
         }
-        pushMixStateToKernel()
     }
 
     #if os(iOS)

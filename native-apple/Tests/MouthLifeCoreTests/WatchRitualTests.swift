@@ -16,6 +16,55 @@ final class WatchRitualTests: XCTestCase {
         return cues
     }
 
+    /// Apple Health gets the brushing's own end, not the end of floss and rinse after a wait on the
+    /// Start card (agy review BUG-03, 29 November).
+    func testTheRecordKnowsWhenTheBrushingItselfEnded() {
+        var r = WatchRitual(startedAt: t0, includeRinse: false)
+        var now = t0
+        func tick(_ seconds: Double) {
+            var left = seconds
+            while left > 1e-9 {
+                let step = min(0.1, left)
+                now = now.addingTimeInterval(step)
+                _ = r.advance(by: step, now: now)
+                left -= step
+            }
+        }
+        tick(120)
+        XCTAssertTrue(r.awaitingStart)
+        now = now.addingTimeInterval(480) // eight minutes on the Start card
+        _ = r.start()
+        tick(45)
+        let rec = r.record!
+        XCTAssertEqual(rec.brushingEndedAt!.timeIntervalSince(t0), 120, accuracy: 0.2)
+        XCTAssertEqual(rec.completedAt.timeIntervalSince(t0), 645, accuracy: 0.2)
+
+        // sent to the phone and read back, with and without the new key
+        let back = WatchBrushRecord(dictionary: rec.dictionary)!
+        XCTAssertEqual(back.brushingEndedAt!.timeIntervalSince1970, rec.brushingEndedAt!.timeIntervalSince1970, accuracy: 1e-6)
+        var old = rec.dictionary
+        old["brushAt"] = nil
+        XCTAssertNil(WatchBrushRecord(dictionary: old)!.brushingEndedAt)
+        var late = rec.dictionary
+        late["brushAt"] = rec.completedAt.timeIntervalSince1970 + 60
+        XCTAssertNil(WatchBrushRecord(dictionary: late)!.brushingEndedAt)
+
+        // "Floss" tapped twice mid-brush: brushing ends at that tap
+        var early = WatchRitual(startedAt: t0, includeRinse: false)
+        _ = early.advance(by: 30, now: t0.addingTimeInterval(30))
+        _ = early.skipToFloss(now: t0.addingTimeInterval(30))
+        XCTAssertEqual(early.brushingEndedAt!.timeIntervalSince(t0), 30, accuracy: 1e-6)
+    }
+
+    /// The phone's voice-coach switch travels with the settings; an older phone's settings mean "on".
+    func testThePhonesVoiceSwitchReachesTheWatch() {
+        let off = WatchPhoneSettings(includeRinse: true, revision: 3, voiceCoach: false)
+        XCTAssertEqual(WatchPhoneSettings(dictionary: off.dictionary)?.voiceCoach, false)
+        var older = off.dictionary
+        older["voice"] = nil
+        XCTAssertNil(WatchPhoneSettings(dictionary: older)?.voiceCoach)
+    }
+
     func testAFullRitualTapsAtEveryChangeAndEndsWithAFullBrush() {
         var r = WatchRitual(startedAt: t0, includeRinse: false)
         let brush = run(&r, seconds: 120)

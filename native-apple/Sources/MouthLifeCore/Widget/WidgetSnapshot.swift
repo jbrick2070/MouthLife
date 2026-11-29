@@ -224,7 +224,10 @@ extension WidgetSnapshot {
         let toothDay = toothDayStart(at: now, calendar: calendar)
         if let last = lastFullBrushAt, last <= now, last >= at(evening, on: toothDay) {
             let morningDay = toothDay == start ? (calendar.date(byAdding: .day, value: 1, to: start) ?? start) : start
-            return .next(at(morning, on: morningDay), bedtime: false)
+            let nextMorning = at(morning, on: morningDay)
+            // a morning time set before 5 AM may already have passed: then the day's own rules
+            // apply (the brush is due), never a "next" time in the past (agy review BUG-22)
+            if nextMorning > now { return .next(nextMorning, bedtime: false) }
         }
         if now >= at(evening) { return .due(bedtime: true) }
         if full == 0 && now >= at(morning) { return .due(bedtime: false) }

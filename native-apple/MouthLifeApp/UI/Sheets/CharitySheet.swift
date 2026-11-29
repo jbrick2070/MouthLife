@@ -215,7 +215,7 @@ public struct CharitySheet: View {
             ParentGateView {
                 systemOpenURL(target.url)
             }
-            .presentationDetents([.medium])
+            .presentationDetents([.medium, .large])
         }
         .preferredColorScheme(.dark)
     }
@@ -251,6 +251,28 @@ struct ParentGateView: View {
     }
 
     var body: some View {
+        // Centred in the half sheet when it fits; at the largest text sizes the card is taller
+        // than that, so it scrolls (and the sheet can be pulled up) instead of clipping its title
+        // and "Not now" (agy review BUG-18).
+        ViewThatFits(in: .vertical) {
+            card.frame(maxWidth: .infinity, maxHeight: .infinity)
+            ScrollView { card.frame(maxWidth: .infinity) }
+        }
+        .background(MLTheme.deepOcean.ignoresSafeArea())
+        .task {
+            // Count the lock down. The clock is read four times a second, so the number shown is
+            // never more than a moment behind and none is skipped. At 0 a new sum is drawn and can
+            // be answered.
+            while secondsLeft > 0 {
+                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                let left = Self.lockSecondsLeft()
+                if left == 0 { question = ParentGate.question() }
+                if left != secondsLeft { secondsLeft = left }
+            }
+        }
+    }
+
+    private var card: some View {
         VStack(spacing: 14) {
             Text(L10n.t("For grown-ups"))
                 .font(.system(.title3, design: .rounded, weight: .heavy))
@@ -309,19 +331,6 @@ struct ParentGateView: View {
         }
         .padding(22)
         .frame(maxWidth: 360)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(MLTheme.deepOcean.ignoresSafeArea())
-        .task {
-            // Count the lock down. The clock is read four times a second, so the number shown is
-            // never more than a moment behind and none is skipped. At 0 a new sum is drawn and can
-            // be answered.
-            while secondsLeft > 0 {
-                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-                let left = Self.lockSecondsLeft()
-                if left == 0 { question = ParentGate.question() }
-                if left != secondsLeft { secondsLeft = left }
-            }
-        }
     }
 }
 
