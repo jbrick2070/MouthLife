@@ -48,3 +48,29 @@ describe('OralChemistrySim', () => {
     expect(chem.gumIrritation[centerIdx]).toBeLessThan(0.4);
   });
 });
+
+describe('OralChemistrySim at rest (agy review OPT-05: the app twin\'s hasActiveDeviation)', () => {
+  it('a sim at rest does no per-cell work and reports nothing to redraw', () => {
+    const sim = new OralChemistrySim(64, 32);
+    sim.consumeDirtyFlag();
+    for (let i = 0; i < 10; i++) sim.step(1 / 60);
+    expect(sim.consumeDirtyFlag()).toBe(false);
+  });
+
+  it('an acid zone and sore gums still recover step by step, then go quiet', () => {
+    const sim = new OralChemistrySim(64, 32);
+    sim.applyAcidZone(20, 16, 3, 5.0);
+    sim.addGumIrritation(20, 16, 3, 0.5);
+    const idx = Math.floor(16 / CELL_SIZE) * sim.gridW + Math.floor(20 / CELL_SIZE);
+    const startPh = sim.getCellPh(idx);
+    sim.consumeDirtyFlag();
+    sim.step(1);
+    expect(sim.consumeDirtyFlag()).toBe(true);
+    expect(sim.getCellPh(idx)).toBeGreaterThan(startPh);
+    for (let i = 0; i < 60; i++) sim.step(1);
+    sim.consumeDirtyFlag();
+    sim.step(1);
+    expect(sim.consumeDirtyFlag()).toBe(false);
+    expect(sim.getGumIrritationCell(idx)).toBe(0);
+  });
+});

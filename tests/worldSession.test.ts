@@ -3,6 +3,7 @@ import { EventBus } from '../src/engine/EventBus';
 import { SaveSystem } from '../src/engine/persistence/SaveSystem';
 import { WorldSession } from '../src/engine/sim/WorldSession';
 import { plaqueCityCartridge } from '../src/worlds/plaqueCityCartridge';
+import { SURGE_MAX } from '../src/config/gameConfig';
 
 describe('WorldSession — Plaque City Integration', () => {
   it('bakes Plaque City, charges Surge, zaps bridges via Floss Zip, restores Commensal Sites, and seals all 3 districts', () => {
@@ -311,5 +312,57 @@ describe('WorldSession — Plaque City Integration', () => {
       hydroSession.step(1 / 60, { ...idle, moveX: 1, scrubHeld: true });
     }
     expect(hydroSession.grid.getWorldCleanRatio()).toBeGreaterThan(baseSession.grid.getWorldCleanRatio());
+  });
+});
+
+describe('smart-aim floss (twin of testSmartFlossAimsAtAnIntactBridge in QAFixTests.swift)', () => {
+  it('aims through the middle of the nearest intact biofilm bridge, as the app does (agy review BUG-13)', () => {
+    const bus = new EventBus();
+    const saveSys = new SaveSystem(bus);
+    saveSys.load(1_700_000_000_000);
+    const session = new WorldSession(bus);
+    session.loadCartridge({ ...plaqueCityCartridge, interdentalAlleys: [], epsDomes: undefined }, saveSys.getSave(), 'ARCADE');
+    session.sucroseCrystals = [];
+    session.bridges = [{ id: 'twin', a: { x: 20, z: 16 }, b: { x: 20, z: 18 }, intact: true }];
+    session.probePos = { x: 17, z: 17 };
+    session.probeFacingRad = Math.PI; // facing west, away from the bridge
+    session.flossCooldown = 0;
+    session.step(1 / 60, {
+      moveX: 0,
+      moveZ: 0,
+      scrubHeld: false,
+      aimWorldPos: null,
+      fireFlossRequested: true,
+      fireRinseRequested: false,
+      fireDiscloseRequested: false,
+    });
+    expect(session.probeFacingRad).toBeCloseTo(0, 6);
+  });
+});
+
+describe('the Spit Buffer upgrade (twin of testSpitBufferWidensTheRinseWave in QAFixTests.swift)', () => {
+  it('widens the rinse wave by a quarter and clears an acid pool the plain wave misses', () => {
+    const run = (equipped: boolean) => {
+      const bus = new EventBus();
+      const saveSys = new SaveSystem(bus);
+      const save = saveSys.load(1_700_000_000_000);
+      if (equipped) {
+        save.unlockedUpgrades = [...save.unlockedUpgrades, 'bicarb_buffer_jet'];
+        save.equippedUpgrades = { ...save.equippedUpgrades, rinse: 'bicarb_buffer_jet' };
+      }
+      const session = new WorldSession(bus);
+      session.loadCartridge(plaqueCityCartridge, save, 'ARCADE');
+      session.probePos = { x: 20, z: 16 };
+      session.acidPools = [{ id: 1, pos: { x: 30.5, z: 16 }, radius: 1, remainingSec: 30 }];
+      session.surgeMeter = SURGE_MAX;
+      session.step(1 / 60, {
+        moveX: 0, moveZ: 0, scrubHeld: false, aimWorldPos: null,
+        fireFlossRequested: false, fireRinseRequested: true, fireDiscloseRequested: false,
+      });
+      return { radius: session.rinseWaveRadius, pools: session.acidPools.length };
+    };
+    expect(run(false)).toEqual({ radius: 9.2, pools: 1 });
+    expect(run(true).radius).toBeCloseTo(11.5, 6);
+    expect(run(true).pools).toBe(0);
   });
 });

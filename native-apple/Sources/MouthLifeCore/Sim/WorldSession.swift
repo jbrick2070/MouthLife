@@ -129,6 +129,9 @@ public struct SessionSnapshot: Equatable, Sendable {
     public var discloseOrigin: Vec2
     public var rinseWaveRemaining: Double
     public var rinseWaveOrigin: Vec2
+    /// The rinse wave's full reach and whether it is the Spit Buffer's (wider, tinted, its own sound).
+    public var rinseWaveRadius: Double = GameConfig.rinseWaveRadius
+    public var bufferedRinse: Bool = false
     public var flossBeamRemaining: Double
     public var flossBeamSegment: FlossBeamSegment?
     public var worldCleanRatio: Double
@@ -196,6 +199,11 @@ public final class WorldSession {
     public private(set) var hasHydroSonicUpgrade: Bool = false
     public private(set) var hasPtfeFlossUpgrade: Bool = false
     public private(set) var hasBicarbRinseUpgrade: Bool = false
+
+    /// How far a rinse wave reaches: wider with the Spit Buffer upgrade (twin of `rinseWaveRadius` on the web).
+    public var rinseWaveRadius: Double {
+        GameConfig.rinseWaveRadius * (hasBicarbRinseUpgrade ? GameConfig.rinseWaveBicarbScale : 1)
+    }
     public private(set) var overdriveActive: Bool = false
 
     // World entities
@@ -747,6 +755,8 @@ public final class WorldSession {
             discloseOrigin: discloseOrigin,
             rinseWaveRemaining: rinseWaveRemaining,
             rinseWaveOrigin: rinseWaveOrigin,
+            rinseWaveRadius: rinseWaveRadius,
+            bufferedRinse: hasBicarbRinseUpgrade,
             flossBeamRemaining: flossBeamRemaining,
             flossBeamSegment: flossBeamSegment,
             worldCleanRatio: grid.worldCleanRatio,
@@ -1113,7 +1123,7 @@ public final class WorldSession {
 
         let res = grid.applyIonRinse(
             origin: probePos,
-            radius: GameConfig.rinseWaveRadius,
+            radius: rinseWaveRadius,
             chemistry: chemistry,
             hasBicarbUpgrade: hasBicarbRinseUpgrade
         )
@@ -1123,7 +1133,7 @@ public final class WorldSession {
             extraConverted = grid.convertCircleToFluorapatite(
                 cx: probePos.x,
                 cz: probePos.z,
-                radius: GameConfig.rinseWaveRadius * 0.85
+                radius: rinseWaveRadius * 0.85
             )
             fluorapatiteInfusionSec = GameConfig.miswakInfusionDurationSec
             events.emit(
@@ -1147,18 +1157,18 @@ public final class WorldSession {
 
         // Clear Acid Pools & Stun S. mutans inside Rinse Wave
         acidPools.removeAll { p in
-            hypot(p.pos.x - probePos.x, p.pos.z - probePos.z) <= GameConfig.rinseWaveRadius
+            hypot(p.pos.x - probePos.x, p.pos.z - probePos.z) <= rinseWaveRadius
         }
 
         for mi in mutans.indices {
-            if hypot(mutans[mi].pos.x - probePos.x, mutans[mi].pos.z - probePos.z) <= GameConfig.rinseWaveRadius {
+            if hypot(mutans[mi].pos.x - probePos.x, mutans[mi].pos.z - probePos.z) <= rinseWaveRadius {
                 mutans[mi].stunRemaining = GameConfig.mutansStunSec
             }
         }
 
         let sealed = res.cellsSealed + extraConverted
         scoring.recordIonRinseSeal(sealed)
-        events.emit(.rinseSurged(origin: rinseWaveOrigin, cellsSealed: sealed))
+        events.emit(.rinseSurged(origin: rinseWaveOrigin, cellsSealed: sealed, buffered: hasBicarbRinseUpgrade))
     }
 
     private func stepEcology(dt: Double) {

@@ -67,6 +67,16 @@ export function reconcileWorldUnlocks(save: MouthLifeSaveV2): void {
   }
 }
 
+/**
+ * The largest count a save or Sync Code may carry (revision, ions, stamps), as in the app
+ * (`maxImportedCounter`). Above 2^53 a JavaScript number stops counting up by one, so a hand-made
+ * code at Number.MAX_SAFE_INTEGER froze the revision and let an old code refund spent ions forever.
+ */
+const MAX_IMPORTED_COUNTER = 1_000_000_000;
+
+/** Which slot each upgrade belongs in: an upgrade is equipped only in its own slot (as in the app). */
+const UPGRADE_SLOT = new Map(UPGRADE_CATALOG.map((u) => [u.id, u.slot] as const));
+
 function clampInt(val: unknown, min: number, max = Number.MAX_SAFE_INTEGER, fallback = min): number {
   if (typeof val !== 'number' || !Number.isFinite(val)) return fallback;
   return Math.max(min, Math.min(max, Math.floor(val)));
@@ -143,7 +153,7 @@ export function migrateSave(raw: unknown, nowEpochMs = Date.now()): MouthLifeSav
     return base;
   }
 
-  base.saveRevision = clampInt(obj.saveRevision, 1, Number.MAX_SAFE_INTEGER, 1);
+  base.saveRevision = clampInt(obj.saveRevision, 1, MAX_IMPORTED_COUNTER, 1);
   base.lastSavedEpochMs = clampInt(
     obj.lastSavedEpochMs,
     0,
@@ -154,9 +164,9 @@ export function migrateSave(raw: unknown, nowEpochMs = Date.now()): MouthLifeSav
     typeof obj.hasSeenCosmicIntro === 'boolean' ? obj.hasSeenCosmicIntro : version === 1;
 
   // Monotonic stamps & currency (map V1 fluorideCrystals -> fluorideIons)
-  base.totalBrushStamps = clampInt(obj.totalBrushStamps, 0);
+  base.totalBrushStamps = clampInt(obj.totalBrushStamps, 0, MAX_IMPORTED_COUNTER);
   const rawIons = version === 1 ? obj.fluorideCrystals : obj.fluorideIons;
-  base.fluorideIons = clampInt(rawIons, 0);
+  base.fluorideIons = clampInt(rawIons, 0, MAX_IMPORTED_COUNTER);
 
   // Beacons & Overdrive (map V1 remineralizedBuffRunsRemaining -> remineralizedOverdriveRuns)
   base.pendingSupplyBeacons = clampInt(obj.pendingSupplyBeacons, 0, MAX_SUPPLY_BEACONS, 0);
@@ -263,7 +273,7 @@ export function migrateSave(raw: unknown, nowEpochMs = Date.now()): MouthLifeSav
       obj.equippedBrushUpgrade === 'angled_bass_bristles'
         ? 'angled_bass_array'
         : obj.equippedBrushUpgrade;
-    if (UPGRADE_IDS.has(mapped) && base.unlockedUpgrades.includes(mapped)) {
+    if (UPGRADE_IDS.has(mapped) && base.unlockedUpgrades.includes(mapped) && UPGRADE_SLOT.get(mapped) === 'brush') {
       base.equippedUpgrades.brush = mapped;
     }
   } else if (obj.equippedUpgrades && typeof obj.equippedUpgrades === 'object') {
@@ -273,7 +283,8 @@ export function migrateSave(raw: unknown, nowEpochMs = Date.now()): MouthLifeSav
       if (
         typeof val === 'string' &&
         UPGRADE_IDS.has(val) &&
-        base.unlockedUpgrades.includes(val)
+        base.unlockedUpgrades.includes(val) &&
+        UPGRADE_SLOT.get(val) === slot
       ) {
         base.equippedUpgrades[slot] = val;
       }
@@ -927,7 +938,7 @@ export function mergeSaves(
   const unlockedUpgrades = union(current.unlockedUpgrades, imported.unlockedUpgrades);
   const pick = (slot: 'brush' | 'floss' | 'rinse'): string | null => {
     const want = newer.equippedUpgrades[slot] ?? current.equippedUpgrades[slot] ?? imported.equippedUpgrades[slot];
-    return want && unlockedUpgrades.includes(want) ? want : null;
+    return want && unlockedUpgrades.includes(want) && UPGRADE_SLOT.get(want) === slot ? want : null;
   };
   // A code that brings nothing new is an older copy of this save (M03): spent ions, beacons and
   // Overdrive charges stay spent instead of coming back with it.
@@ -1097,7 +1108,7 @@ export function mergeConcurrentSaves(
   const unlockedUpgrades = union(theirs.unlockedUpgrades, ours.unlockedUpgrades);
   const equip = (slot: 'brush' | 'floss' | 'rinse'): string | null => {
     const want = pick(base.equippedUpgrades[slot], ours.equippedUpgrades[slot], theirs.equippedUpgrades[slot]);
-    return want && unlockedUpgrades.includes(want) ? want : null;
+    return want && unlockedUpgrades.includes(want) && UPGRADE_SLOT.get(want) === slot ? want : null;
   };
 
   let companion = theirs.companion;

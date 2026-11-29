@@ -35,6 +35,7 @@ import {
   PTFE_SURGE_MULTIPLIER,
   PULP_RESCUE_DURATION_SEC,
   PULP_RESCUE_WIN_CLEAN_RATIO,
+  RINSE_WAVE_BICARB_SCALE,
   RINSE_WAVE_DURATION_SEC,
   RINSE_WAVE_RADIUS,
   SALIVA_SPRING_GUM_SOOTHE,
@@ -138,6 +139,11 @@ export class WorldSession {
   hasHydroSonicUpgrade = false;
   hasPtfeFlossUpgrade = false;
   hasBicarbRinseUpgrade = false;
+
+  /** How far a rinse wave reaches: wider with the Spit Buffer upgrade (twin of `rinseWaveRadius` in the app). */
+  get rinseWaveRadius(): number {
+    return RINSE_WAVE_RADIUS * (this.hasBicarbRinseUpgrade ? RINSE_WAVE_BICARB_SCALE : 1);
+  }
   overdriveActive = false;
 
   // World entities
@@ -931,6 +937,19 @@ export class WorldSession {
       }
     }
 
+    // An intact biofilm bridge is aimed at too, through its middle, as in the app
+    // (WorldSession.swift; it was missing here: agy review BUG-13).
+    for (const b of this.bridges) {
+      if (!b.intact) continue;
+      const mx = (b.a.x + b.b.x) * 0.5;
+      const mz = (b.a.z + b.b.z) * 0.5;
+      const d = Math.hypot(mx - this.probePos.x, mz - this.probePos.z);
+      if (d < bestDist && d > 0.1) {
+        bestDist = d;
+        bestDir = { x: (mx - this.probePos.x) / d, z: (mz - this.probePos.z) / d };
+      }
+    }
+
     if (!bestDir && this.cartridge.epsDomes) {
       let bestDomeDist = 5.2;
       for (const dome of this.cartridge.epsDomes) {
@@ -1017,7 +1036,7 @@ export class WorldSession {
     const res = this.grid.applyIonRinse(
       this.probePos.x,
       this.probePos.z,
-      RINSE_WAVE_RADIUS,
+      this.rinseWaveRadius,
       this.chemistry,
       this.hasBicarbRinseUpgrade
     );
@@ -1027,7 +1046,7 @@ export class WorldSession {
       extraConverted = this.grid.convertCircleToFluorapatite(
         this.probePos.x,
         this.probePos.z,
-        RINSE_WAVE_RADIUS * 0.85
+        this.rinseWaveRadius * 0.85
       );
       this.fluorapatiteInfusionSec = MISWAK_INFUSION_DURATION_SEC;
       this.bus.emit('fluorapatite:infused', {
@@ -1051,7 +1070,7 @@ export class WorldSession {
       const p = this.acidPools[i];
       if (
         Math.hypot(p.pos.x - this.probePos.x, p.pos.z - this.probePos.z) <=
-        RINSE_WAVE_RADIUS
+        this.rinseWaveRadius
       ) {
         this.acidPools.splice(i, 1);
       }
@@ -1060,7 +1079,7 @@ export class WorldSession {
     for (const m of this.mutans) {
       if (
         Math.hypot(m.pos.x - this.probePos.x, m.pos.z - this.probePos.z) <=
-        RINSE_WAVE_RADIUS
+        this.rinseWaveRadius
       ) {
         m.stunRemaining = MUTANS_STUN_SEC;
       }

@@ -68,6 +68,8 @@ export const ZIP_PROMPT_RADIUS = 2.9; // contextual "Press E / Right-Click / Tap
 
 // Fluoride-Bicarb Ion Rinse & Disclosing Scan
 export const RINSE_WAVE_RADIUS = 9.2;
+/** The 600-ion Spit Buffer + Fluoride Boost upgrade widens the rinse wave this much (owner's pick, 29 November). */
+export const RINSE_WAVE_BICARB_SCALE = 1.25;
 export const RINSE_WAVE_DURATION_SEC = 1.0;
 export const RINSE_THICK_BIOFILM_CHIP = 0.04;
 export const DISCLOSE_WAVE_RADIUS = 19.0;

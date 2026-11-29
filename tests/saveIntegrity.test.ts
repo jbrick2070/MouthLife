@@ -13,10 +13,12 @@ import {
   createDefaultSave,
   decodeSaveFromText,
   encodeSaveToSyncCode,
+  mergeSaves,
   migrateSave,
   truncateDisplayName,
   type StorageLike,
 } from '../src/engine/persistence/SaveSystem';
+import { UPGRADE_CATALOG } from '../src/config/upgrades';
 import type { ScoreBreakdown } from '../src/engine/types';
 
 /** One localStorage shared by every "tab" (SaveSystem) in a test, as in a real browser. */
@@ -614,5 +616,26 @@ describe('W8: days that have not happened yet cannot push out the real ones', ()
     expect(next.dailySlotsByDate[day(0)]).toEqual({ fullRewards: 2, tips: 1 });
     expect(next.dailySlotsByDate[day(1)]).toEqual({ fullRewards: 1, tips: 0 });
     expect(next.totalBrushStamps).toBe(21);
+  });
+});
+
+describe('Sync Code counters and upgrade slots (agy review BUG-15, 29 November)', () => {
+  it('caps an imported revision and wallet at 1,000,000,000, as the app does', () => {
+    const raw = { ...createDefaultSave(T0), saveRevision: Number.MAX_SAFE_INTEGER, fluorideIons: 1e15, totalBrushStamps: 1e15 };
+    const save = migrateSave(raw, T0);
+    expect(save.saveRevision).toBe(1_000_000_000);
+    expect(save.fluorideIons).toBe(1_000_000_000);
+    expect(save.totalBrushStamps).toBe(1_000_000_000);
+  });
+
+  it('drops an upgrade written into another tool\'s slot, on load and on merge', () => {
+    const floss = UPGRADE_CATALOG.find((u) => u.slot === 'floss')!;
+    const raw = createDefaultSave(T0);
+    raw.unlockedUpgrades = [...raw.unlockedUpgrades, floss.id];
+    raw.equippedUpgrades = { ...raw.equippedUpgrades, brush: floss.id };
+    const loaded = migrateSave(raw, T0);
+    expect(loaded.equippedUpgrades.brush).toBeNull();
+    const merged = mergeSaves(createDefaultSave(T0), { ...loaded, equippedUpgrades: { ...loaded.equippedUpgrades, brush: floss.id } });
+    expect(merged.equippedUpgrades.brush).toBeNull();
   });
 });

@@ -91,6 +91,8 @@ public enum GameConfig {
 
     // Fluoride-Bicarb Ion Rinse & Disclosing Scan
     public static let rinseWaveRadius: Double = 9.2
+    /// The 600-ion Spit Buffer + Fluoride Boost upgrade widens the rinse wave this much (owner's pick, 29 November).
+    public static let rinseWaveBicarbScale: Double = 1.25
     public static let rinseWaveDurationSec: Double = 1.0
     public static let rinseThickBiofilmChip: Float = 0.04
     public static let discloseWaveRadius: Double = 19.0

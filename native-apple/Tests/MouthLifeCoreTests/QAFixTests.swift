@@ -57,6 +57,45 @@ final class QAFixTests: XCTestCase {
         XCTAssertEqual(ToothSeams.seamsX(cart), [])
     }
 
+    /// Twin of "smart-aim floss" in tests/worldSession.test.ts (agy review BUG-13: the web lacked it).
+    func testSmartFlossAimsAtAnIntactBridge() {
+        let save = SaveSystem.createDefaultSave(nowEpochMs: 1_700_000_000_000)
+        var cart = WorldRegistry.world1
+        cart.interdentalAlleys = []
+        cart.epsDomes = nil
+        let session = WorldSession(cartridge: cart, save: save, mode: .arcade, events: EventBus())
+        session.sucroseCrystals = []
+        session.bridges = [BridgeDef(id: "twin", a: Vec2(x: 20, z: 16), b: Vec2(x: 20, z: 18))]
+        session.probePos = Vec2(x: 17, z: 17)
+        session.probeFacingRad = Double.pi
+        session.flossCooldown = 0
+        session.step(dt: 1.0 / 60.0, input: SessionInputCommand(fireFlossRequested: true))
+        XCTAssertEqual(session.probeFacingRad, 0, accuracy: 1e-6)
+    }
+
+    /// Twin of "the Spit Buffer upgrade" in tests/worldSession.test.ts (owner's pick, 29 November).
+    func testSpitBufferWidensTheRinseWave() {
+        func run(_ equipped: Bool) -> (radius: Double, pools: Int) {
+            var save = SaveSystem.createDefaultSave(nowEpochMs: 1_700_000_000_000)
+            if equipped {
+                save.unlockedUpgrades.append("bicarb_buffer_jet")
+                save.equippedUpgrades.rinse = "bicarb_buffer_jet"
+            }
+            let session = WorldSession(cartridge: WorldRegistry.world1, save: save, mode: .arcade, events: EventBus())
+            session.probePos = Vec2(x: 20, z: 16)
+            session.acidPools = [AcidPoolEntity(id: 1, pos: Vec2(x: 30.5, z: 16), radius: 1, remainingSec: 30)]
+            session.surgeMeter = GameConfig.surgeMax
+            session.step(dt: 1.0 / 60.0, input: SessionInputCommand(fireRinseRequested: true))
+            return (session.rinseWaveRadius, session.acidPools.count)
+        }
+        let plain = run(false)
+        XCTAssertEqual(plain.radius, 9.2, accuracy: 1e-9)
+        XCTAssertEqual(plain.pools, 1)
+        let boosted = run(true)
+        XCTAssertEqual(boosted.radius, 11.5, accuracy: 1e-9)
+        XCTAssertEqual(boosted.pools, 0)
+    }
+
     func testHydraFacesEastUnlessTheStageSaysOtherwise() {
         let save = SaveSystem.createDefaultSave(nowEpochMs: 1_700_000_000_000)
         let east = WorldSession(cartridge: WorldRegistry.world1, save: save, mode: .arcade, events: EventBus())

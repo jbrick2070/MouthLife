@@ -36,7 +36,7 @@ public enum UpgradeCatalog {
             id: "bicarb_buffer_jet",
             slot: .rinse,
             name: "Spit Buffer + Fluoride Boost",
-            tagline: "Rinse washes acid off nearby enamel.",
+            tagline: "Bigger rinse wave. Washes acid off more enamel.",
             scientificNote: "A buffer from your spit cancels germ acid. Then minerals and fluoride can rebuild the enamel.",
             stampUnlockThreshold: 15,
             worldClearUnlockId: "world_4",

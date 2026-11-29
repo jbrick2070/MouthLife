@@ -1195,9 +1195,9 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 discloseRadius: discloseProg * Float(GameConfig.discloseWaveRadius),
                 discloseStrength: snap.discloseActiveRemaining > 0 ? 1.0 : 0.0,
                 rinseOrigin: snap.rinseWaveOrigin,
-                rinseRadius: rinseProg * Float(GameConfig.rinseWaveRadius),
+                rinseRadius: rinseProg * Float(snap.rinseWaveRadius),
                 rinseStrength: snap.rinseWaveRemaining > 0 ? Float(snap.rinseWaveRemaining / GameConfig.rinseWaveDurationSec) : 0.0,
-                bufferedRinse: true,
+                bufferedRinse: snap.bufferedRinse,
                 probePosition: Vec2(x: interpX, z: interpZ),
                 probeFoamRadius: Float(snap.effectiveBrushRadius),
                 // No brushing glow behind the pause card (the last snapshot may still say scrubbing).

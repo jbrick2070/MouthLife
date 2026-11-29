@@ -15,6 +15,12 @@ export class OralChemistrySim {
 
   private stephanTimerSec = 0;
   private chemistryDirty = true;
+  /**
+   * Some cell's pH or gum irritation is off its resting value. While false, `step` skips the
+   * per-cell loop (32,768 cells in a stage), as the app's twin does (`hasActiveDeviation` in
+   * OralChemistrySim.swift). Set at every write below; cleared when a step leaves every cell at rest.
+   */
+  private hasActiveDeviation = false;
 
   constructor(worldWidth: number, worldDepth: number, baselinePh = NEUTRAL_SALIVA_PH) {
     this.gridW = Math.round(worldWidth / CELL_SIZE);
@@ -31,6 +37,7 @@ export class OralChemistrySim {
     this.gumIrritation.fill(0);
     this.stephanTimerSec = 0;
     this.chemistryDirty = true;
+    this.hasActiveDeviation = false;
   }
 
   /**
@@ -87,6 +94,7 @@ export class OralChemistrySim {
           if (targetPh < this.spatialPh[idx]) {
             this.spatialPh[idx] = Math.max(4.0, targetPh);
             this.chemistryDirty = true;
+            this.hasActiveDeviation = true;
           }
         }
       }
@@ -116,6 +124,7 @@ export class OralChemistrySim {
           if (this.spatialPh[idx] < targetPh) {
             this.spatialPh[idx] = Math.min(7.5, targetPh);
             this.chemistryDirty = true;
+            this.hasActiveDeviation = true;
           }
         }
       }
@@ -139,6 +148,7 @@ export class OralChemistrySim {
           const idx = gz * this.gridW + gx;
           this.gumIrritation[idx] = Math.max(0, Math.min(1, this.gumIrritation[idx] + amount));
           this.chemistryDirty = true;
+          this.hasActiveDeviation = true;
         }
       }
     }
@@ -149,6 +159,7 @@ export class OralChemistrySim {
     if (idx < 0 || idx >= this.gumIrritation.length || amount === 0) return;
     this.gumIrritation[idx] = Math.max(0, Math.min(1, this.gumIrritation[idx] + amount));
     this.chemistryDirty = true;
+    this.hasActiveDeviation = true;
   }
 
   getGumIrritationCell(idx: number): number {
@@ -182,26 +193,32 @@ export class OralChemistrySim {
       this.chemistryDirty = true;
     }
 
+    if (!this.hasActiveDeviation) return;
+
     const phRecoveryStep = 0.08 * dt;
     const gumCoolStep = 0.12 * dt;
     const len = this.spatialPh.length;
+    let stillDeviated = false;
 
     for (let i = 0; i < len; i++) {
       const ph = this.spatialPh[i];
       if (Math.abs(ph - this.baselinePh) > 0.001) {
-        if (ph < this.baselinePh) {
-          this.spatialPh[i] = Math.min(this.baselinePh, ph + phRecoveryStep);
-        } else {
-          this.spatialPh[i] = Math.max(this.baselinePh, ph - phRecoveryStep * 0.5);
-        }
+        const next = ph < this.baselinePh
+          ? Math.min(this.baselinePh, ph + phRecoveryStep)
+          : Math.max(this.baselinePh, ph - phRecoveryStep * 0.5);
+        this.spatialPh[i] = next;
         this.chemistryDirty = true;
+        // read back: the Float32Array rounds the stored value
+        if (Math.abs(this.spatialPh[i] - this.baselinePh) > 0.001) stillDeviated = true;
       }
       const gum = this.gumIrritation[i];
       if (gum > 0) {
         this.gumIrritation[i] = Math.max(0, gum - gumCoolStep);
         this.chemistryDirty = true;
+        if (this.gumIrritation[i] > 0) stillDeviated = true;
       }
     }
+    this.hasActiveDeviation = stillDeviated;
   }
 
   consumeDirtyFlag(): boolean {

@@ -1,13 +1,10 @@
 # MouthLife: fixing the verified review findings (plan, 2026-11-29)
 
-**Status (29 November):** Sprints 1 and 2 done (Mac clicks; the finale on both editions), with
-3.1 (idle ions, treat times) and the tooth-root and cusp words from 5.1. Sprint 3's other items next.
-Owner decisions: the finale pauses and resumes when the app goes away (calls included); Fable
-proposes the bicarb upgrade's new effect (recommended A, a bigger rinse wave); the songs may be
-re-encoded anywhere from 90 to 128 kbps, the owner listening first.
-both editions). Owner decisions: the finale pauses and resumes when the app goes away (calls
-included); Fable proposes the bicarb upgrade's new effect (recommended A, a bigger rinse wave); the
-songs may be re-encoded anywhere from 90 to 128 kbps, the owner listening first.
+**Status (29 November):** Sprints 1 to 3 done (Mac clicks; the finale on both editions; idle ions
+and treat times; web save caps and upgrade slots; smart floss at bridges on the web; the web
+chemistry's rest shortcut; the Spit Buffer upgrade's 1.25x rinse wave, owner's pick A), plus the
+tooth-root and cusp words from 5.1. Sprint 4 next. Songs: re-encode at 90 to 128 kbps, the owner
+listening first.
 
 Written by Fable (Claude Fable 5.2) from `docs/reviews/agy-review-2026-11-29-verified.md`, read
 against the code at `28e4d4a`; kept here as the plan of record and updated as sprints land. Scope:

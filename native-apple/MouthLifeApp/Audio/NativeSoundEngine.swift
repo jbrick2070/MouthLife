@@ -3704,8 +3704,8 @@ public final class NativeSoundEngine {
             if acidWarn { playAcidWarning() }
         case let .flossSliced(_, _, targetsHit, _, zipped, _):
             playFlossSnap(targetsHit: targetsHit, zipped: zipped)
-        case .rinseSurged:
-            playFluorideSurge(buffered: false)
+        case let .rinseSurged(_, _, buffered):
+            playFluorideSurge(buffered: buffered)
         case .disclosePulsed:
             playDisclosingScan()
         case .siteRestored:

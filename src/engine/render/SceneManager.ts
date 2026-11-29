@@ -12,7 +12,6 @@ import {
   EARTH_BACKDROP_RADIUS,
   QUALITY_TIER_SPECS,
   RINSE_WAVE_DURATION_SEC,
-  RINSE_WAVE_RADIUS,
   ZOOM_TRANSITION_SEC,
 } from '../../config/gameConfig';
 import { HOST_CITIES } from '../../config/hostsAndHistory';
@@ -799,7 +798,7 @@ export class SceneManager {
         discloseStrength: discStrength,
         rinseOriginX: session.rinseWaveOrigin.x,
         rinseOriginZ: session.rinseWaveOrigin.z,
-        rinseRadius: rinseProg * RINSE_WAVE_RADIUS,
+        rinseRadius: rinseProg * session.rinseWaveRadius,
         rinseStrength,
         bufferedRinse: session.hasBicarbRinseUpgrade,
       });
