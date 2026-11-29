@@ -4,7 +4,7 @@
 the owner can take (see "What is left" at the end). After the owner's own test of build 5:
 Sprint 7 (brushing comes first on Home) is done, and the stutter the owner felt in the cities is
 fixed. Sprint 10 (Starlight Sparkle, a white shining tooth instead of the Golden Molar) is done; Sprint 11 (stardust simulated on the GPU) and Sprint 8 (checks without testers) are done;
-Sprint 9 (build 6 for the testers) is next. Written on top of `master` at `ff5c540` (build 4: the
+Sprint 9: build 6 is uploaded and waits for the owner's steps (see Sprint 9). Written on top of `master` at `ff5c540` (build 4: the
 iPhone, iPad, Watch, widgets and Mac apps, 166 native tests, 701 web tests, CI green). The owner
 asked for one plan that carries what the first outside tester found to the Mac app, the browser
 edition and the Android (Google Play) app, and that checks the camera moves and angles are alike
@@ -446,6 +446,14 @@ on one page, the deck stacked on the other), both with the big Brush button.
 3. Upload to TestFlight; adding it to "Friends and Family" waits for the owner's yes.
 
 *Done when:* build 6 is with the testers on every edition the owner chooses.
+
+*Built (28 November):* Apple build 6 (iPhone and Mac) archived and uploaded to App Store Connect;
+Android `versionCode 3` test build in `android/` (`npm run build:test && npm run
+android:sync:test`), waiting for the owner to sign it in Android Studio; `docs/tester-brief.md`
+has a "New in build 6" section (the Brush button, floss after a short brush, Starlight Sparkle and
+its stardust, smoother cities, the bigger "well done"). Left for the owner: whether build 6 goes to
+"Friends and Family" (and Mac build 6 to Mac testers), the signed Android bundle and the Play closed
+test.
 
 ### Sprint 10: a white, shining tooth instead of the Golden Molar (every edition)
 

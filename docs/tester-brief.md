@@ -20,29 +20,45 @@ the Home Screen), and as an Android app. This round covers all of them.
 | Android phone | Google Play test, with an invitation we send you (Google asks for a Google account) |
 
 Please tell us exactly which devices, system versions and browsers you used, and the build
-number (in TestFlight it shows beside the version, for example "1.0.0 (5)").
+number (in TestFlight it shows beside the version, for example "1.0.0 (6)").
 
 ## If you have 1 hour
 
 1. **Your main phone (25 min):** the first screens, then Home, then one whole 2-Minute Brush
-   with floss. Then the three new checks under "New in this build".
+   with floss. Then the checks under "New in build 6".
 2. **A city stage (15 min):** thumbstick, touching the teeth to steer, Floss, Scan, pause, and
    finishing the city if you can.
 3. **A second device (15 min):** the same 2-Minute Brush and a few minutes of a city.
 4. **Write-up (5 min):** the results table below, filled in, and your top bugs.
 
-## New in this build (please try each)
+## New in build 6 (please try each)
+
+1. **Brushing comes first on Home.** The big green "2 min Brush" button is the main one; the city
+   button sits under it (side by side on a wide screen). Is it clear and easy to tap?
+2. **Floss after a short brush.** Start the 2-Minute Brush, wait at least 20 seconds, then tap the
+   white Home button. The "Good try" card should offer "Start Flossing" and stay until you tap it.
+   Tap it: a 45-second floss runs on its own (it gives no extra reward, the brush was already
+   counted). The offer is only ever on that card, and it goes after 10 minutes.
+3. **The prize tooth is now "Starlight Sparkle".** Each city you clean adds a white piece (Clean,
+   Polished or Pristine, by how well you did) instead of the old gold ones. Finish a city to see
+   its piece arrive with a swirl of stardust; at the city's big moment the stardust forms the
+   city's sign (on most devices; a hot or older phone shows a simpler swirl). If you finish all five cities, the ending shows the whole tooth among the stars:
+   touch and drag across it to stir the stardust. Tell us if any of it is too busy or hard to see.
+4. **Smoother cities.** Small stutters while driving through a city were fixed. Tell us if you
+   still feel any, and on which device.
+5. **A bigger "well done".** After you finish a city, the score screen shows the city's name big,
+   with an "Arch restored" badge.
+
+## Still worth checking from build 5
 
 1. **A brush that was interrupted is kept.** Note the ✦ number at the top of Home. Start the
    2-Minute Brush, wait at least 30 seconds, then close the app completely (from the app
    switcher, or close the browser tab). Open it again: it is counted quietly as a "good try",
    so the ✦ number has gone up a little (there is no message). On iPhone, iPad and Mac, the
    seconds also appear in Health, Browse, Other Data, Toothbrushing.
-2. **Leaving early is a "good try".** Start the 2-Minute Brush, wait at least 20 seconds, then tap
-   the white Home button: you should see a few kind words, not nothing.
-3. **The rinse hint.** With the rinse turned off (it starts off), finish brushing: the floss card
+2. **The rinse hint.** With the rinse turned off (it starts off), finish brushing: the floss card
    should say the rinse can be turned on in Settings.
-4. **If the app ever stops answering:** wait a moment, then close it and open it again, and send
+3. **If the app ever stops answering:** wait a moment, then close it and open it again, and send
    us its test diary. On iPhone, iPad and Mac: Settings, "Share test diary" near the bottom (under
    Erase Save). In the Android test app: More, Sync, "Share test diary" (beside Erase Save, marked
    TEST BUILD). It says which screen the app was on and holds no personal details. The public
