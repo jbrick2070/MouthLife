@@ -2,7 +2,7 @@
 
 These notes are about the music folder, `native-apple/MouthLifeApp/Music/`. They live here and not in that folder because the app ships everything that folder holds.
 
-Drop any `.m4a` (recommended AAC `160–256 kbps` for hardware-decoded zero-CPU playback on iPhone), `.mp3`, `.caf`, or `.wav` tracks directly into `MouthLifeApp/Music/` and rebuild `MouthLife`.
+Drop any `.m4a` (recommended AAC around `128 kbps`, 48 kHz stereo, for hardware-decoded zero-CPU playback on iPhone; the ten background loops were re-encoded to 128 kbps on 29 November, 71 MB to 39 MB, with every frame count unchanged and the owner's ear approval), `.mp3`, `.caf`, or `.wav` tracks directly into `MouthLifeApp/Music/` and rebuild `MouthLife`.
 
 The web edition plays this same folder: `vite.config.ts` serves it as `music/` in dev and copies it into `dist/music/` on build, and `src/engine/audio/musicTracks.ts` resolves the same stems in the same order (browsers skip `.caf`). A theme with no file falls back to the procedural synth in both editions.
 
@@ -191,7 +191,7 @@ Toggle **Instrumental** ON in Suno so brushing cues and tactile tooth chimes sta
 ## One-Line `.mp3` -> `.m4a` Hardware AAC Conversion (macOS)
 Converting Suno `.mp3` downloads to `.m4a` halves app bundle size and uses Apple Silicon's dedicated hardware AAC decoder (`0%` CPU):
 ```bash
-afconvert -f m4af -d aac -b 192000 ~/Downloads/suno_toronto.mp3 MouthLifeApp/Music/toronto.m4a
+afconvert -f m4af -d aac -b 128000 -s 2 -q 127 ~/Downloads/suno_toronto.wav MouthLifeApp/Music/toronto.m4a
 ```
 
 ## Apple Watch copies

@@ -21,7 +21,7 @@ android {
         targetCompatibility JavaVersion.VERSION_21
     }
     androidResources {
-        // Keep ~76 MB of bundled audio uncompressed so AssetManager.openFd() can seek/stream cleanly.
+        // Keep ~42 MB of bundled audio uncompressed so AssetManager.openFd() can seek/stream cleanly.
         noCompress += ['m4a', 'mp3', 'ogg', 'wav', 'aac']
     }
     buildTypes {

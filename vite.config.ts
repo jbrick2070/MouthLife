@@ -7,7 +7,7 @@ import { configDefaults } from 'vitest/config';
 
 /**
  * The web edition plays the same recordings the native app bundles, straight from the native
- * Music folder, so nobody has to keep two copies of 70 MB of audio in sync. In dev the folder is
+ * Music folder, so nobody has to keep two copies of about 40 MB of audio in sync. In dev the folder is
  * served as `music/` (with Range support, which <audio> needs to seek and loop); in a build the
  * files are copied to `dist/music/`. The file list reaches the app as `virtual:bundled-music`.
  */
