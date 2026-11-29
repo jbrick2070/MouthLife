@@ -26,8 +26,10 @@ android {
     }
     buildTypes {
         release {
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            // R8 shrinks the Java side of the bundle (about 1.5 to 2 MB); the optimize defaults are
+            // also what AGP 9 will ask for (agy review OPT-02, 29 November). Keep rules below.
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 }

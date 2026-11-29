@@ -19,3 +19,12 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# MouthLife: the app's own classes (MainActivity, MouthLifePlugin and its WebView client) are reached
+# by name from the manifest and from Capacitor's bridge; Capacitor's plugin methods by annotation.
+-keep class org.mouthlife.plaque.** { *; }
+-keep @com.getcapacitor.annotation.CapacitorPlugin class * { *; }
+-keepclassmembers class * {
+    @com.getcapacitor.PluginMethod public *;
+}
+-keepattributes *Annotation*,SourceFile,LineNumberTable

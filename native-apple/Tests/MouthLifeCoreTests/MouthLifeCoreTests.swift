@@ -303,6 +303,29 @@ final class MouthLifeCoreTests: XCTestCase {
         XCTAssertEqual(state.pulpIntegrity, 100.0)
     }
 
+    /// String Floss had only English coaching lines (agy review BUG-17). Twin: "String Floss lines
+    /// match the app word for word" in tests/brushCoach.test.ts.
+    func testStringFlossHasItsOwnLinesInEveryLanguage() {
+        let rows: [(CoachLanguage, String, String, String)] = [
+            (.spanish, "HILO DENTAL • DIENTES ARRIBA", "HILO DENTAL • DIENTES ABAJO", "ABRAZA CADA LADO EN FORMA DE C"),
+            (.french, "FIL DENTAIRE • DENTS DU HAUT", "FIL DENTAIRE • DENTS DU BAS", "ENTOUREZ CHAQUE DENT EN C"),
+            (.japanese, "デンタルフロス • 上の歯", "デンタルフロス • 下の歯", "Cの形で両側の歯をつつむ"),
+            (.chinese, "牙线 • 上排牙齿", "牙线 • 下排牙齿", "绕成C形贴紧两侧牙面"),
+            (.korean, "치실 • 윗니", "치실 • 아랫니", "C자 모양으로 양쪽 치아 감싸기"),
+            (.portuguese, "FIO DENTAL • DENTES DE CIMA", "FIO DENTAL • DENTES DE BAIXO", "ABRACE OS DOIS LADOS EM C"),
+            (.german, "ZAHNSEIDE • OBEN", "ZAHNSEIDE • UNTEN", "C-FÖRMIG UM JEDEN ZAHN LEGEN")
+        ]
+        for (lang, up, low, hug) in rows {
+            for step in 0...2 {
+                let top = BrushCoachCopy.flossHeadline(isUpper: true, style: .stringFloss, stepIndex: step, lang: lang)
+                XCTAssertEqual(top.archTitle, up)
+                XCTAssertEqual(top.actionBadge, hug)
+            }
+            XCTAssertEqual(BrushCoachCopy.flossHeadline(isUpper: false, style: .stringFloss, stepIndex: 0, lang: lang).archTitle, low)
+            XCTAssertNotEqual(BrushCoachCopy.flossHeadline(isUpper: true, style: .flossPick, stepIndex: 0, lang: lang).actionBadge, hug)
+        }
+    }
+
     /// Twin of "CompanionArchSim keeps idle ions across a polish" in tests/companionArch.test.ts
     /// (agy review BUG-14, 29 November).
     func testAPolishBanksTheIdleIonsEarnedSinceTheLastCheck() {
@@ -794,6 +817,14 @@ final class MouthLifeCoreTests: XCTestCase {
     }
 
     // MARK: - Translations (same rules as the web edition's uiTranslator)
+
+    /// Twin of "tooth names in other languages" in tests/dentalChart.test.ts (agy review BUG-17).
+    func testToothNamesTranslateInTheLanguagesOwnOrder() {
+        XCTAssertEqual(DentalChart.tooth(byUniversal: 3).clinicalName, "Upper Right 1st Molar")
+        XCTAssertEqual(DentalChart.clinicalName(arch: .lower, side: .left, role: "Canine"), "Lower Left Canine")
+        let es = L10nMatcher(catalog: ["Upper Right {0}": "{0} superior derecho", "1st Molar": "1.er molar"])
+        XCTAssertEqual(es.translate("Upper Right 1st Molar"), "1.er molar superior derecho")
+    }
 
     func testL10nMatcherTranslatesExactPatternsNamesAndIconPrefixes() {
         let m = L10nMatcher(catalog: [

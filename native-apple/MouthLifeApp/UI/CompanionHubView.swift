@@ -412,7 +412,7 @@ public struct CompanionHubView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "sparkle.magnifyingglass")
                         .foregroundStyle(MLTheme.cyanAccent)
-                    Text(L10n.t("\(crown.toothTypeLabel) • Upper #\(crown.upperTooth.universal) (FDI \(crown.upperTooth.fdi))"))
+                    Text(L10n.t("\(L10n.t(crown.toothTypeLabel)) • Upper #\(crown.upperTooth.universal) (FDI \(crown.upperTooth.fdi))"))
                         .font(.system(.caption2, design: .rounded, weight: .bold))
                         .foregroundStyle(MLTheme.textPrimary)
                 }

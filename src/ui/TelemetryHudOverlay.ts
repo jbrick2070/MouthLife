@@ -369,10 +369,12 @@ export class TelemetryHudOverlay implements OverlayView {
     this.container.className = 'hub-shell';
     root.appendChild(this.container);
 
+    // The city's name is translated first and put in capitals after: the language files hold the
+    // name as it is written ("Plaque City"), so the page would find no match for the capitals.
     const titleLabel =
       this.mode === 'PULP_RESCUE'
         ? '🚨 PULP RESCUE SCRAMBLE'
-        : `🦷 ${this.session.cartridge.title.toUpperCase()}`;
+        : `🦷 ${uiTranslator.t(this.session.cartridge.title).toUpperCase()}`;
 
     // A city stage shows one bar segment per zone, as wide as its zone, left to right.
     const zones = this.mode === 'PULP_RESCUE' ? [] : this.session.cartridge.districts;
@@ -569,7 +571,9 @@ export class TelemetryHudOverlay implements OverlayView {
     const blurb = this.session.cartridge.challengeBlurb;
     const world1Done = Boolean(this.saveSys.getSave().worlds.world_1?.completed);
     if (blurb && shouldShowDiveIntroToast(this.mode, this.session.cartridge.id, world1Done)) {
-      this.showToast(`🎯 ${blurb}`, 4.2);
+      // Translated before the icon is put in front: a line that starts with a number
+      // ("90 seconds: ...") is not recognised behind an icon.
+      this.showToast(`🎯 ${uiTranslator.t(blurb)}`, 4.2);
     }
   }
 
@@ -1441,7 +1445,9 @@ export class TelemetryHudOverlay implements OverlayView {
       this.surgeDeskBtnEl.className = surgeReady ? 'btn btn-primary btn-sm surge-meter-btn surge-ready' : 'btn btn-sm surge-meter-btn';
     }
 
-    const pauseSummary = this.pauseSheetEl?.querySelector<HTMLElement>('#pause-telemetry-summary');
+    // Only while the pause card shows: rewriting the hidden card ten times a second kept the page
+    // watchers busy for nothing (agy review BUG-20). `setPaused(true)` refreshes it as it opens.
+    const pauseSummary = this.paused ? this.pauseSheetEl?.querySelector<HTMLElement>('#pause-telemetry-summary') : null;
     if (pauseSummary) {
       const acidic = avgPh < 5.6;
       const distBadges =
@@ -1473,6 +1479,8 @@ export class TelemetryHudOverlay implements OverlayView {
         ? 'Clean the pulp room to 85% before time runs out. If time runs out, the tooth gets a safe patch. You never lose it.'
         : this.session.cartridge.challengeBlurb ??
           'Scrub the enamel to 100%, bring back all the helper germs, and seal each zone with fluoride.';
+    // The lesson's heading and its teeth are translated one by one in the summary line below:
+    // joined into one line first, they would match nothing in the language files.
     const dentalLesson = getWorldDentalLesson(this.session.cartridge.id, this.mode);
     const escTxt = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const muted = a.isMuted();
@@ -1513,7 +1521,7 @@ export class TelemetryHudOverlay implements OverlayView {
           <button type="button" id="btn-pause-quality" class="btn btn-sm" hidden style="display:none" aria-label="Change Graphics Quality">${this.formatQualityLabel()}</button>
         </div>
         <details id="pause-dental-lesson" class="report-lesson"${openLessonAttr}>
-          <summary>🦷 ${escTxt(dentalLesson.headline)} • ${escTxt(dentalLesson.focusTeethBadge)}</summary>
+          <summary>🦷 ${escTxt(uiTranslator.t(dentalLesson.headline))} • ${escTxt(uiTranslator.t(dentalLesson.focusTeethBadge))}</summary>
           <div class="report-lesson-body">
             <div id="pause-tip" style="font-size:0.73rem;color:#99f6e4;margin-bottom:4px;">🎯 ${escTxt(tip)}</div>
             <div style="font-size:0.73rem;color:#cbd5e1;line-height:1.36;">${escTxt(dentalLesson.lesson)}</div>

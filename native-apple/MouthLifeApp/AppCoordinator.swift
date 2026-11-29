@@ -2258,8 +2258,9 @@ public final class AppCoordinator {
     ]
 
     /// Settings' "Erase Save", after a grown-up's question and a second tap: the app is as it was
-    /// on first launch. The privacy notice promises it ("You can erase all saved data at any time
-    /// in Settings"). Web twin: `#btn-reset-save` in CompanionHubOverlay.ts.
+    /// on first launch. The privacy notice promises it ("A grown-up can erase all saved data at any
+    /// time with Erase Save"). Web twin: `#btn-reset-save` / `eraseBackToFirstLaunch` in
+    /// CompanionHubOverlay.ts.
     ///
     /// Kept are only the comfort settings (sound, language and voice, Less Camera Motion, the
     /// whole-mouth panel) and the Apple Watch's pay-once ledger with its settings counter, so a

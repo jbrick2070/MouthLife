@@ -40,7 +40,7 @@ import {
   brushRewardDay,
   formatLocalDateKey,
 } from '../engine/persistence/HabitBank';
-import { readIncludeRinse } from '../engine/persistence/pacerPrefs';
+import { readIncludeRinse, FLOSS_STYLE_KEY, MOUTHWASH_STYLE_KEY } from '../engine/persistence/pacerPrefs';
 import {
   clearPendingBrush,
   holdBrushLock,
@@ -54,8 +54,6 @@ import { uiTranslator } from '../i18n/uiTranslator';
 import { HOME_ICON_SVG } from './homeIcon';
 
 // Same preference names as the native app (it keeps these outside the save too).
-const FLOSS_STYLE_KEY = 'mouthlife.pacer.flossToolStyle';
-const MOUTHWASH_STYLE_KEY = 'mouthlife.pacer.mouthwashDurationStyle';
 
 function readPref(key: string): string | null {
   try {

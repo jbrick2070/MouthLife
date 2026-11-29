@@ -46,3 +46,7 @@ over, and that the set stays under 1 MB.
 
 If a card gains or loses a picture, update `src/config/tutorial.ts` and
 `native-apple/Sources/MouthLifeCore/Config/TutorialGuide.swift` together.
+
+Note (29 November): the scripts drive the game through `window.__MOUTHLIFE_DEBUG__`, which exists
+only in the development server and test builds (`npm run build:test`), so run them against one of
+those, not a published build.

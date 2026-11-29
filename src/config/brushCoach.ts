@@ -296,49 +296,71 @@ const SURFACE_BADGES: PerLang<readonly [Badge, Badge, Badge]> = {
 
 const FLOSS_HEADLINES: Record<
   Exclude<CoachLanguage, 'en'>,
-  { upper: string; lower: string; glide: string; lean: string }
+  /** Floss Pick's lines, then String Floss's (every step shows its one action, as in English). */
+  { upper: string; lower: string; glide: string; lean: string; stringUpper: string; stringLower: string; hug: string }
 > = {
   es: {
     upper: 'HILO DENTAL • DIENTES ARRIBA',
     lower: 'HILO DENTAL • DIENTES ABAJO',
     glide: 'DESLIZA SUAVE SIN GOLPEAR',
     lean: 'INCLINA A CADA LADO DEL DIENTE',
+    stringUpper: 'HILO DENTAL • DIENTES ARRIBA',
+    stringLower: 'HILO DENTAL • DIENTES ABAJO',
+    hug: 'ABRAZA CADA LADO EN FORMA DE C',
   },
   fr: {
     upper: 'PORTE-FIL • DENTS DU HAUT',
     lower: 'PORTE-FIL • DENTS DU BAS',
     glide: 'GLISSEZ DOUCEMENT',
     lean: 'INCLINEZ SUR CHAQUE PAROI',
+    stringUpper: 'FIL DENTAIRE • DENTS DU HAUT',
+    stringLower: 'FIL DENTAIRE • DENTS DU BAS',
+    hug: 'ENTOUREZ CHAQUE DENT EN C',
   },
   ja: {
     upper: 'フロスピック • 上の歯',
     lower: 'フロスピック • 下の歯',
     glide: 'やさしく前後にスライド',
     lean: '左右の歯の面に沿わせる',
+    stringUpper: 'デンタルフロス • 上の歯',
+    stringLower: 'デンタルフロス • 下の歯',
+    hug: 'Cの形で両側の歯をつつむ',
   },
   zh: {
     upper: '牙线棒 • 上排牙齿',
     lower: '牙线棒 • 下排牙齿',
     glide: '轻轻锯动滑入牙缝',
     lean: '左右倾斜贴紧两侧牙面',
+    stringUpper: '牙线 • 上排牙齿',
+    stringLower: '牙线 • 下排牙齿',
+    hug: '绕成C形贴紧两侧牙面',
   },
   ko: {
     upper: '치실 픽 • 윗니',
     lower: '치실 픽 • 아랫니',
     glide: '살살 앞뒤로 미끄러지듯 넣기',
     lean: '양쪽 치아 벽에 기대어 쓸기',
+    stringUpper: '치실 • 윗니',
+    stringLower: '치실 • 아랫니',
+    hug: 'C자 모양으로 양쪽 치아 감싸기',
   },
   pt: {
     upper: 'FIO COM HASTE • DENTES DE CIMA',
     lower: 'FIO COM HASTE • DENTES DE BAIXO',
     glide: 'DESLIZE SUAVE SEM FORÇAR',
     lean: 'INCLINE NOS DOIS LADOS',
+    stringUpper: 'FIO DENTAL • DENTES DE CIMA',
+    stringLower: 'FIO DENTAL • DENTES DE BAIXO',
+    hug: 'ABRACE OS DOIS LADOS EM C',
   },
   de: {
     upper: 'ZAHNSEIDESTICK • OBEN',
     lower: 'ZAHNSEIDESTICK • UNTEN',
     glide: 'SANFT HINEINGLEITEN',
     lean: 'LINKS & RECHTS ANLEHNEN',
+    stringUpper: 'ZAHNSEIDE • OBEN',
+    stringLower: 'ZAHNSEIDE • UNTEN',
+    hug: 'C-FÖRMIG UM JEDEN ZAHN LEGEN',
   },
 };
 
@@ -539,6 +561,10 @@ export const BrushCoachCopy = {
       return { archTitle, actionBadge };
     }
     const row = FLOSS_HEADLINES[lang];
+    // String Floss had only English lines: the other seven showed Floss Pick's (agy review BUG-17)
+    if (style !== 'flossPick') {
+      return { archTitle: isUpper ? row.stringUpper : row.stringLower, actionBadge: row.hug };
+    }
     return {
       archTitle: isUpper ? row.upper : row.lower,
       actionBadge: stepIndex === 0 ? row.glide : row.lean,

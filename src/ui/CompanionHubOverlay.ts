@@ -32,6 +32,9 @@ import {
 } from '../config/hostsAndHistory';
 import { UPGRADE_CATALOG } from '../config/upgrades';
 import { uiTranslator } from '../i18n/uiTranslator';
+
+/** A tooth's name in the player's language, for quiz lines that carry it inside a longer sentence. */
+const toothName = (t: { clinicalName: string }): string => uiTranslator.t(t.clinicalName);
 import { CompanionArchSim } from '../engine/companion/CompanionArchSim';
 import * as diary from '../engine/diagnostics/testDiary';
 import { DisposerBag, type EventBus } from '../engine/EventBus';
@@ -42,6 +45,9 @@ import {
   readReminders,
   writeIncludeRinse,
   writeReminders,
+  DEFAULT_REMINDERS,
+  FLOSS_STYLE_KEY,
+  MOUTHWASH_STYLE_KEY,
 } from '../engine/persistence/pacerPrefs';
 import {
   brushCount,
@@ -55,7 +61,7 @@ import {
 } from '../config/brushDays';
 import { truncateDisplayName, type SaveSystem } from '../engine/persistence/SaveSystem';
 import type { HubCameraFocus } from '../engine/render/SceneManager';
-import type { OverlayView } from '../engine/types';
+import type { ActuatorKind, OverlayView } from '../engine/types';
 import { getCartridgeById, isPlayableWorld } from '../worlds/worldRegistry';
 import {
   bindBottomSheetSwipeClose,
@@ -64,6 +70,7 @@ import {
   isCompactViewport,
   pickRecommendedDiveWorld,
   campaignStageNumber,
+  saveSeenHints,
   shortCityName,
 } from './hudHelpers';
 import { TutorialOverlay } from './TutorialOverlay';
@@ -85,6 +92,125 @@ function escapeHtml(raw: string): string {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+/**
+ * What to say when a Sync Code or backup is refused: why, then that nothing was changed. The two
+ * sentences are translated one by one; joined first, they would match nothing in the language files.
+ */
+export function importRefusedText(err: unknown): string {
+  const why = err instanceof Error && err.message ? err.message : 'That Sync Code could not be read.';
+  return `${uiTranslator.t(why)} ${uiTranslator.t('Your current progress was not changed.')}`;
+}
+
+/** The Lab's word for each upgrade slot, spelled the way the language files hold it. */
+const SLOT_LABEL: Record<ActuatorKind, string> = { brush: 'BRUSH', floss: 'FLOSS', rinse: 'RINSE' };
+
+export const ERASE_SAVE_LABEL = '🔄 Erase Save';
+export const ERASE_CONFIRM_LABEL = '⚠️ Tap Again to Erase';
+/** "Tap Again to Erase" waits this long for the second tap, then the button goes back. */
+export const ERASE_CONFIRM_MS = 6000;
+/**
+ * A tap this soon after the grown-up's answer is not a second tap: it is the same double tap, or
+ * the same key still held down, that answered the question and now lands on the button.
+ */
+export const ERASE_SETTLE_MS = 600;
+
+/**
+ * The steps of the Erase Save button, kept apart from the page so tests can walk through them:
+ *   tap → the grown-up question → (right answer) "Tap Again to Erase" → tap → erase.
+ * A wrong answer or "Not now" changes nothing. A few seconds without the second tap, or closing
+ * the sheet, puts the button back, and the next tap starts again from the grown-up question.
+ * Native twin: Settings' Erase Save (`AppCoordinator.eraseSave`).
+ */
+export class EraseSaveSteps {
+  private armed = false;
+  private settleUntilMs = 0;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(
+    private readonly hooks: {
+      /** Shows the grown-up question; calls `onPass` only after the right answer. */
+      askGrownUp: (onPass: () => void) => void;
+      /** Erases everything. Runs on the second tap and never before. */
+      erase: () => void;
+      /** The words on the button changed. */
+      onLabelChanged: () => void;
+    }
+  ) {}
+
+  /** True while the button reads "Tap Again to Erase". */
+  isArmed(): boolean {
+    return this.armed;
+  }
+
+  /** The words on the button right now. */
+  label(): string {
+    return this.armed ? ERASE_CONFIRM_LABEL : ERASE_SAVE_LABEL;
+  }
+
+  /** A tap on the button. */
+  tap(): void {
+    if (!this.armed) {
+      this.hooks.askGrownUp(() => this.arm());
+      return;
+    }
+    const now = Date.now();
+    if (now < this.settleUntilMs) {
+      // Too soon to be a separate tap. Wait again, so a key held down never gets through.
+      this.settleUntilMs = now + ERASE_SETTLE_MS;
+      return;
+    }
+    this.putBack();
+    this.hooks.erase();
+  }
+
+  /** Back to "Erase Save": the wait ran out, the sheet closed, or the erase is starting. */
+  putBack(): void {
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+    if (!this.armed) return;
+    this.armed = false;
+    this.hooks.onLabelChanged();
+  }
+
+  private arm(): void {
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.armed = true;
+    this.settleUntilMs = Date.now() + ERASE_SETTLE_MS;
+    this.timer = setTimeout(() => this.putBack(), ERASE_CONFIRM_MS);
+    this.hooks.onLabelChanged();
+  }
+}
+
+/**
+ * What Erase Save erases: everything that shows this device has been played on, so the game is
+ * back to how a first launch finds it. Comfort settings stay as they are (sound, language and
+ * voice, Less Camera Shake). The save goes last: when the rest of the game hears that a fresh
+ * save has arrived, nothing of the old player is left.
+ */
+export function eraseBackToFirstLaunch(
+  saveSys: Pick<SaveSystem, 'eraseSaveAndKeptCopies'>,
+  tutorialGate?: Pick<TutorialGate, 'reset'>
+): void {
+  // What the game remembers, outside the save, about having been played before.
+  clearHasSeenBrushIntro(); // the "Time Your Real Brush" card shows again
+  saveSeenHints(new Set()); // the one-time hints and the first city's coach come back
+  tutorialGate?.reset(); // How to Play is offered again, and opens before the first Dive
+  // A grown-up's choices are not handed on to the next player: rinse and reminders off, the
+  // reminder times, the floss tool and the rinse length back to their first-launch values, as the
+  // app's Erase Save does (AppCoordinator.eraseSave).
+  writeIncludeRinse(false);
+  writeReminders({ ...DEFAULT_REMINDERS, on: false });
+  try {
+    window.localStorage.removeItem(FLOSS_STYLE_KEY);
+    window.localStorage.removeItem(MOUTHWASH_STYLE_KEY);
+  } catch {
+    // storage blocked: nothing was kept to begin with
+  }
+  // The save itself, with the copies kept of an unreadable or version-1 save, an unfinished
+  // brush's note, the list of paid brushes and a test build's diary.
+  saveSys.eraseSaveAndKeptCopies();
 }
 
 export class CompanionHubOverlay implements OverlayView {
@@ -114,7 +240,16 @@ export class CompanionHubOverlay implements OverlayView {
   private selectedLayer: ToothLayerInfo['id'] = 'enamel';
   private selectedUniversalTooth = 3;
   private lastTouchedCrownIdx: number | null = null;
-  private confirmResetPending = false;
+  /** The Erase Save button in the Sync sheet: the grown-up question first, then a second tap. */
+  private readonly eraseSteps = new EraseSaveSteps({
+    askGrownUp: (onPass) =>
+      askGrownUp(() => {
+        // An answer that comes after the sheet has closed arms nothing.
+        if (this.activeModal === 'sync') onPass();
+      }, ERASE_SAVE_LABEL),
+    erase: () => this.eraseEverything(),
+    onLabelChanged: () => this.syncEraseButton(),
+  });
   private mobileDrawerOpen = false;
   private root: HTMLElement | null = null;
   private tutorial: TutorialOverlay | null = null;
@@ -185,6 +320,8 @@ export class CompanionHubOverlay implements OverlayView {
       onPlayTutorialDemo?: (pageId: TutorialPageId) => void;
       /** Plays the ending again (offered once all five pieces of the Starlight Sparkle are in). */
       onWatchEnding?: () => void;
+      /** Erase Save just ran: drop what is held outside this screen (sugar splats on the 3D teeth). */
+      onSaveErased?: () => void;
     }
   ) {}
 
@@ -357,7 +494,7 @@ export class CompanionHubOverlay implements OverlayView {
     const opener = this.modalOpenerSelector;
     this.modalOpenerSelector = null;
     this.activeModal = 'none';
-    this.confirmResetPending = false;
+    this.eraseSteps.putBack();
     if (closingModal === 'chart') {
       const sel = getToothByUniversal(this.selectedUniversalTooth);
       if (sel.companionArchIndex !== null) {
@@ -367,6 +504,38 @@ export class CompanionHubOverlay implements OverlayView {
     }
     this.render();
     if (opener) this.container?.querySelector<HTMLElement>(opener)?.focus();
+  }
+
+  /**
+   * Writes the Erase Save button's words and colour in place. The sheet is not redrawn for this:
+   * a redraw would move the button under the finger and wipe a code being pasted beside it.
+   */
+  private syncEraseButton(): void {
+    const btn = this.container?.querySelector<HTMLButtonElement>('#btn-reset-save');
+    if (!btn) return;
+    const armed = this.eraseSteps.isArmed();
+    btn.textContent = this.eraseSteps.label();
+    btn.style.borderColor = armed ? '#fb7185' : '';
+    btn.style.color = armed ? '#fecdd3' : '';
+  }
+
+  /** The second tap on Erase Save: erase, then show Home as a first launch would, with no reload. */
+  private eraseEverything(): void {
+    eraseBackToFirstLaunch(this.saveSys, this.actions.tutorialGate);
+    // What this screen still holds in memory from the old player.
+    this.selectedCityId = 'toronto';
+    this.lastTouchedCrownIdx = null;
+    this.selectedUniversalTooth = 3;
+    this.quizTarget = null;
+    this.quizStreak = 0;
+    this.quizBest = 0;
+    this.quizFeedback = null;
+    this.actions.onSaveErased?.();
+    this.bus.emit('companion:updated', { state: this.saveSys.getSave().companion });
+    // A first launch offers How to Play on Home, so a fresh start does too.
+    this.actions.tutorialGate?.enterHome();
+    this.statusBanner = 'Save erased. You are starting fresh!';
+    this.closeActiveModal();
   }
 
   private refreshLabUpgrade(upgradeId: string): void {
@@ -1040,7 +1209,7 @@ export class CompanionHubOverlay implements OverlayView {
         ${
           hist
             ? `<div style="font-size:0.72rem;color:#5eead4;">
-                📜 <strong>${escapeHtml(hist.yearLabel)}:</strong> ${escapeHtml(hist.title)}
+                📜 <strong><span>${escapeHtml(hist.yearLabel)}</span>:</strong> ${escapeHtml(hist.title)}
               </div>`
             : ''
         }
@@ -1257,17 +1426,23 @@ export class CompanionHubOverlay implements OverlayView {
                 const otherEquippedInSlot = Boolean(save.equippedUpgrades[u.slot]) && !equipped;
                 const sharedSlot = UPGRADE_CATALOG.filter((x) => x.slot === u.slot).length > 1;
                 const canAfford = save.fluorideIons >= u.ionCost;
+                // The word for the slot sits in its own <span>, and the city to clear goes by its
+                // name: the page translates text piece by piece, and "BRUSH • 1 ACTIVE" or
+                // "WORLD 1" joined into one piece would match nothing in the language files.
+                // (No apostrophes in comments here: the text extractor reads them as quotes.)
+                const slotWord = SLOT_LABEL[u.slot];
+                const clearCityTitle = u.worldClearUnlockId ? getCartridgeById(u.worldClearUnlockId).title : '';
                 return `
                   <div style="background:rgba(4,16,28,0.8);border:1px solid ${equipped ? '#2dd4bf' : 'rgba(148,184,204,0.22)'};border-radius:12px;padding:10px;">
                     <div class="row-between">
                       <div>
                         <strong style="font-size:0.88rem;color:#fff;">${escapeHtml(u.name)}</strong>
-                        <span class="pill-badge" style="margin-left:5px;">${u.slot.toUpperCase()}${sharedSlot ? ' • 1 ACTIVE' : ''}</span>
+                        <span class="pill-badge" style="margin-left:5px;"><span>${slotWord}</span>${sharedSlot ? ' • 1 ACTIVE' : ''}</span>
                       </div>
                       ${
                         unlocked
                           ? `<button type="button" class="btn btn-sm ${equipped ? 'btn-primary' : ''}" aria-pressed="${equipped ? 'true' : 'false'}" data-equip-id="${u.id}">
-                              ${equipped ? '✓ Equipped' : otherEquippedInSlot ? `⇄ Swap ${u.slot[0].toUpperCase()}${u.slot.slice(1)}` : 'Equip'}
+                              ${equipped ? '✓ Equipped' : otherEquippedInSlot ? `⇄ Swap ${slotWord}` : 'Equip'}
                             </button>`
                           : `<button type="button" class="btn btn-sm ${canAfford ? 'btn-gold' : ''}" data-buy-id="${u.id}" ${!canAfford ? 'disabled style="opacity:0.45;"' : ''}>
                               ${otherEquippedInSlot ? `Unlock & Equip (${u.ionCost} Ions)` : `Unlock (${u.ionCost} Ions)`}
@@ -1277,7 +1452,7 @@ export class CompanionHubOverlay implements OverlayView {
                     <div style="font-size:0.78rem;color:#bae6fd;margin-top:4px;">${escapeHtml(u.tagline)}</div>
                     <div style="font-size:0.72rem;color:var(--text-muted);margin-top:3px;">${escapeHtml(u.scientificNote)}</div>
                     <div style="font-size:0.69rem;color:#5eead4;margin-top:4px;">
-                      Free Auto-Unlock: ${u.stampUnlockThreshold} Habit Stamps or Clear ${u.worldClearUnlockId?.replace('_', ' ').toUpperCase()}
+                      Free Auto-Unlock: ${u.stampUnlockThreshold} Habit Stamps or Clear ${escapeHtml(clearCityTitle)}
                     </div>
                   </div>
                 `;
@@ -1299,10 +1474,12 @@ export class CompanionHubOverlay implements OverlayView {
             <div style="display:flex;flex-direction:column;gap:10px;">
               ${HISTORICAL_FIELD_NOTES.map((n) => {
                 const unlocked = save.unlockedHistoryNotes.includes(n.id);
+                // When and where each sit in their own <span>: the page translates text piece by
+                // piece, and the two joined by a dot are in none of the language files.
                 return `
                   <div style="background:rgba(4,16,28,0.82);border:1px solid ${unlocked ? 'rgba(45,212,191,0.4)' : 'rgba(148,184,204,0.18)'};border-radius:12px;padding:10px;">
                     <div class="row-between">
-                      <span style="font-size:0.72rem;font-weight:700;color:#38bdf8;">${escapeHtml(n.yearLabel)} • ${escapeHtml(n.locationLabel)}</span>
+                      <span style="font-size:0.72rem;font-weight:700;color:#38bdf8;"><span>${escapeHtml(n.yearLabel)}</span> • <span>${escapeHtml(n.locationLabel)}</span></span>
                       <span class="pill-badge">${unlocked ? '✓ Discovered' : 'Preview Archive'}</span>
                     </div>
                     <div style="font-weight:700;font-size:0.88rem;margin:4px 0;color:#fff;">${escapeHtml(n.title)}</div>
@@ -1498,7 +1675,9 @@ export class CompanionHubOverlay implements OverlayView {
             <button type="button" id="btn-close-modal" class="btn btn-sm" aria-label="Close Dialog">✕ Close</button>
           </div>
           <p style="font-size:0.78rem;color:var(--text-muted);margin-top:0;">
-            Copy your portable <code>ML2:</code> Sync Code or download a <code>.mouthlife.json</code> snapshot to carry Habit Stamps & Upgrades between phone and desktop.
+            ${isNativeApp()
+              ? 'Copy your portable <code>ML2:</code> Sync Code, or open a backup file, to carry Habit Stamps & Upgrades between devices.'
+              : 'Copy your portable <code>ML2:</code> Sync Code or download a <code>.mouthlife.json</code> snapshot to carry Habit Stamps & Upgrades between phone and desktop.'}
           </p>
           <textarea
             id="txt-sync-export"
@@ -1511,7 +1690,7 @@ export class CompanionHubOverlay implements OverlayView {
             <button type="button" id="btn-copy-sync" class="btn btn-primary btn-sm">📋 Copy ML2 Code</button>
             ${isNativeApp() ? '' : '<button type="button" id="btn-download-json" class="btn btn-sm">💾 Download .mouthlife.json</button>'}
             <button type="button" id="btn-open-backup" class="btn btn-sm">📂 Open Backup File</button>
-            <input type="file" id="file-open-backup" accept=".json,application/json" hidden />
+            <input type="file" id="file-open-backup" ${isNativeApp() ? '' : 'accept=".json,application/json"'} hidden />
           </div>
           <label for="txt-sync-import" style="font-size:0.78rem;color:var(--text-muted);display:block;margin-bottom:4px;">Import ML2 Sync Code</label>
           <textarea
@@ -1524,9 +1703,7 @@ export class CompanionHubOverlay implements OverlayView {
           <div class="row-between" style="margin-top:10px;flex-wrap:wrap;gap:8px;border-top:1px solid rgba(94,234,212,0.16);padding-top:10px;">
             <div class="row-wrap" style="gap:6px;">
               ${privacyNoticeButtonHtml()}
-              <button type="button" id="btn-reset-save" class="btn btn-sm" style="${this.confirmResetPending ? 'border-color:#fb7185;color:#fecdd3;' : ''}">
-                ${this.confirmResetPending ? '⚠️ Tap Again to Erase' : '🔄 Erase Save'}
-              </button>
+              <button type="button" id="btn-reset-save" class="btn btn-sm" style="${this.eraseSteps.isArmed() ? 'border-color:#fb7185;color:#fecdd3;' : ''}">${this.eraseSteps.label()}</button>
               ${diary.shareButtonHtml()}
             </div>
             <div class="row-wrap" style="gap:6px;">
@@ -1540,7 +1717,7 @@ export class CompanionHubOverlay implements OverlayView {
   }
 
   private buildQuizCardHtml(): string {
-    if (!this.quizTarget) this.quizTarget = buildSpotQuizQuestion();
+    if (!this.quizTarget) this.quizTarget = buildSpotQuizQuestion(Math.random, undefined, toothName);
     const fb = this.quizFeedback;
     return `
       <div id="chart-quiz-card" style="background:rgba(4,16,28,0.88);border:1px solid rgba(251,191,36,0.5);border-radius:12px;padding:10px 12px;margin-bottom:10px;">
@@ -1638,8 +1815,8 @@ export class CompanionHubOverlay implements OverlayView {
                     class="tooth-cell cat-${t.category} ${t.isWisdomTooth ? 'is-wisdom' : ''} ${isSel ? 'selected' : ''}"
                     data-tooth-num="${t.universal}"
                     aria-pressed="${isSel ? 'true' : 'false'}"
-                    aria-label="${escapeHtml(t.clinicalName)} — US #${t.universal}, FDI ${t.fdi}, Palmer ${t.palmer}"
-                    title="${escapeHtml(t.clinicalName)} (${escapeHtml(t.commonNickname)})"
+                    aria-label="${escapeHtml(uiTranslator.t(t.clinicalName))} — US #${t.universal}, FDI ${t.fdi}, Palmer ${t.palmer}"
+                    title="${escapeHtml(uiTranslator.t(t.clinicalName))} (${escapeHtml(t.commonNickname)})"
                   >
                     <span class="tooth-cell-code">${escapeHtml(badge)}</span>
                     <span class="tooth-cell-role">${shortPosTag[t.positionFromMidline]}</span>
@@ -1973,7 +2150,7 @@ export class CompanionHubOverlay implements OverlayView {
       });
     });
     this.container.querySelector('#btn-quiz-next')?.addEventListener('click', () => {
-      this.quizTarget = buildSpotQuizQuestion(Math.random, this.quizTarget?.targetUniversal);
+      this.quizTarget = buildSpotQuizQuestion(Math.random, this.quizTarget?.targetUniversal, toothName);
       this.quizFeedback = null;
       this.actions.onPlayUiTap();
       this.rerenderModalKeepingScroll('#btn-quiz-next');
@@ -1985,7 +2162,7 @@ export class CompanionHubOverlay implements OverlayView {
         const t = getToothByUniversal(num);
         const step = (8 - t.positionFromMidline) + (t.arch === 'upper' ? 4 : 0);
         if (this.chartTab === 'quiz' && this.quizTarget) {
-          const res = judgeSpotQuizAnswer(this.quizTarget.targetUniversal, num, this.quizStreak, this.quizBest);
+          const res = judgeSpotQuizAnswer(this.quizTarget.targetUniversal, num, this.quizStreak, this.quizBest, toothName);
           this.quizStreak = res.nextStreak;
           this.quizBest = res.bestStreak;
           this.quizFeedback = { ok: res.correct, text: res.message };
@@ -1993,7 +2170,7 @@ export class CompanionHubOverlay implements OverlayView {
             this.actions.onPlayToothChime?.(step);
             this.actions.onPlayToothChime?.(step + 2);
             if (t.companionArchIndex !== null) this.actions.onHighlightCrown?.(t.companionArchIndex);
-            this.quizTarget = buildSpotQuizQuestion(Math.random, num);
+            this.quizTarget = buildSpotQuizQuestion(Math.random, num, toothName);
           } else {
             this.actions.onPlayUiTap();
           }
@@ -2106,6 +2283,9 @@ export class CompanionHubOverlay implements OverlayView {
       if (isCoachLanguage(value)) {
         this.actions.setLanguage?.(value);
         this.actions.onPlayUiTap();
+        // the quiz's lines carry a tooth name translated when they were made: a new question then
+        this.quizTarget = null;
+        this.quizFeedback = null;
         // the weekday letters in "This week" come in the new language
         this.rerenderModalKeepingScroll('#sel-app-language');
       }
@@ -2233,11 +2413,7 @@ export class CompanionHubOverlay implements OverlayView {
       const file = backupInput.files?.[0];
       if (!file) return;
       const fail = (err: unknown) => {
-        showSyncInlineFeedback(
-          (err instanceof Error && err.message ? err.message : 'That Sync Code could not be read.') +
-            ' Your current progress was not changed.',
-          false
-        );
+        showSyncInlineFeedback(importRefusedText(err), false);
       };
       if (file.size > 262144) {
         fail(new Error('This code is damaged and can’t be read.'));
@@ -2253,19 +2429,11 @@ export class CompanionHubOverlay implements OverlayView {
         .catch(fail);
     });
 
+    // Erasing is for grown-ups: the first tap asks the grown-up question, the right answer turns
+    // the button into "Tap Again to Erase", and only that second tap erases (see EraseSaveSteps).
     this.container.querySelector('#btn-reset-save')?.addEventListener('click', () => {
-      if (!this.confirmResetPending) {
-        this.confirmResetPending = true;
-        this.actions.onPlayUiTap();
-        this.render();
-        return;
-      }
-      this.confirmResetPending = false;
-      this.saveSys.resetToFreshSave();
-      clearHasSeenBrushIntro(); // a fresh start sees the "Time Your Real Brush" card again
-      this.selectedCityId = 'toronto';
-      this.statusBanner = 'Save erased. You are starting fresh!';
-      this.closeActiveModal();
+      if (!this.eraseSteps.isArmed()) this.actions.onPlayUiTap();
+      this.eraseSteps.tap();
     });
 
     this.container.querySelector('#btn-apply-sync')?.addEventListener('click', () => {
@@ -2278,17 +2446,14 @@ export class CompanionHubOverlay implements OverlayView {
       } catch (err) {
         // Keep the sheet open with the pasted text so the player can fix the code; progress is untouched.
         const status = this.container?.querySelector<HTMLElement>('#sync-import-status');
-        if (status) {
-          status.textContent =
-            (err instanceof Error && err.message ? err.message : 'That Sync Code could not be read.') +
-            ' Your current progress was not changed.';
-        }
+        if (status) status.textContent = importRefusedText(err);
         txt?.focus();
       }
     });
   }
 
   dispose(): void {
+    this.eraseSteps.putBack();
     // Leaving Home takes the brush card with it.
     this.hideBrushResult(true);
     this.tutorial?.dispose();

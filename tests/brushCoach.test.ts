@@ -472,3 +472,32 @@ describe("Home's brush button on the web says what brushCoach says", () => {
     expect(overlay).toContain(`'🪥 ${BrushCoachCopy.hubStartBrushLabel('en', false)}'`);
   });
 });
+
+describe('String Floss in every language (agy review BUG-17; twin: testStringFlossHasItsOwnLinesInEveryLanguage)', () => {
+  const langs = ['es', 'fr', 'ja', 'zh', 'ko', 'pt', 'de'] as const;
+  it.each(langs)('%s: String Floss has its own title and one action at every step; Floss Pick is unchanged', (lang) => {
+    const pick = [0, 1, 2].map((i) => BrushCoachCopy.flossHeadline(true, 'flossPick', i, lang));
+    const string = [0, 1, 2].map((i) => BrushCoachCopy.flossHeadline(true, 'stringFloss', i, lang));
+    expect(new Set(string.map((h) => h.actionBadge)).size).toBe(1);
+    expect(string[0].actionBadge).not.toBe(pick[0].actionBadge);
+    expect(string[1].actionBadge).not.toBe(pick[1].actionBadge);
+    if (lang !== 'es') expect(string[0].archTitle).not.toBe(pick[0].archTitle); // es says HILO DENTAL for both
+    expect(BrushCoachCopy.flossHeadline(false, 'stringFloss', 0, lang).archTitle).not.toBe(string[0].archTitle);
+  });
+});
+
+// The same strings as testStringFlossHasItsOwnLinesInEveryLanguage in MouthLifeCoreTests.swift.
+const STRING_FLOSS_LINES = {
+    es: ['HILO DENTAL • DIENTES ARRIBA', 'HILO DENTAL • DIENTES ABAJO', 'ABRAZA CADA LADO EN FORMA DE C'],
+    fr: ['FIL DENTAIRE • DENTS DU HAUT', 'FIL DENTAIRE • DENTS DU BAS', 'ENTOUREZ CHAQUE DENT EN C'],
+    ja: ['デンタルフロス • 上の歯', 'デンタルフロス • 下の歯', 'Cの形で両側の歯をつつむ'],
+    zh: ['牙线 • 上排牙齿', '牙线 • 下排牙齿', '绕成C形贴紧两侧牙面'],
+    ko: ['치실 • 윗니', '치실 • 아랫니', 'C자 모양으로 양쪽 치아 감싸기'],
+    pt: ['FIO DENTAL • DENTES DE CIMA', 'FIO DENTAL • DENTES DE BAIXO', 'ABRACE OS DOIS LADOS EM C'],
+    de: ['ZAHNSEIDE • OBEN', 'ZAHNSEIDE • UNTEN', 'C-FÖRMIG UM JEDEN ZAHN LEGEN'],
+} as const;
+it.each(Object.entries(STRING_FLOSS_LINES))('%s String Floss lines match the app word for word', (lang, [up, low, hug]) => {
+  const l = lang as keyof typeof STRING_FLOSS_LINES;
+  expect(BrushCoachCopy.flossHeadline(true, 'stringFloss', 2, l)).toEqual({ archTitle: up, actionBadge: hug });
+  expect(BrushCoachCopy.flossHeadline(false, 'stringFloss', 0, l)).toEqual({ archTitle: low, actionBadge: hug });
+});

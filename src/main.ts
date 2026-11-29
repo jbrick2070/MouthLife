@@ -897,6 +897,8 @@ function bootstrapMouthLife(): void {
         isGamepadConnected: () => input.isGamepadConnected(),
         onPlayTutorialDemo: (pageId) => playTutorialDemoSound(pageId),
         onWatchEnding: () => replayEnding(),
+        // Erase Save: the sugar splats on the 3D teeth belong to the old player too.
+        onSaveErased: () => touch.clearAll(),
       });
       activeOverlay = activeHub;
     } else if (next === 'ARCADE' || next === 'PULP_RESCUE') {
@@ -1160,6 +1162,12 @@ function bootstrapMouthLife(): void {
         voiceCoach.stop();
         sound.setAppBackgrounded(true);
         finaleOverlay?.setAppAway(true);
+        // A stage pauses too (a call or an overlay can take the screen without hiding the page,
+        // and the 90 s Pulp Rescue clock must not run on behind it).
+        if ((currentMode === 'ARCADE' || currentMode === 'PULP_RESCUE') && activeTelemetryHud && !activeTelemetryHud.isPaused()) {
+          activeTelemetryHud.setPaused(true);
+          syncBackIntercept();
+        }
       } else {
         saveSys.refreshFromStorage(Date.now());
         sound.setAppBackgrounded(false);
@@ -1189,7 +1197,10 @@ function bootstrapMouthLife(): void {
     }
   });
 
-  window.__MOUTHLIFE_DEBUG__ = {
+  // The debugging hook exists only in the development server and test builds (`npm run build:test`),
+  // never in the published page or the Play Store app (agy review BUG-21). The guide-shot scripts and
+  // the stardust switch in AGENTS.md use it there.
+  if (import.meta.env.DEV || diary.TEST_BUILD) window.__MOUTHLIFE_DEBUG__ = {
     getMode: () => currentMode,
     clock,
     getDrawCalls: () => sceneMgr.getLastDrawCalls(),
@@ -1239,13 +1250,22 @@ if (
     });
     // Tell the worker which script and style files this visit loaded, so the game works offline
     // after the very first visit (their hashed names are not known to the worker ahead of time).
-    navigator.serviceWorker.ready
-      .then((reg) => {
+    // Sent again whenever a new worker takes over: until it hears from the page it cannot store
+    // the page itself (it waits for the page's bundles), so an update that arrives mid-visit would
+    // otherwise leave it with no page to start offline from.
+    const reportBundles = (): void => {
+      void navigator.serviceWorker.ready.then((reg) => {
         const urls = performance
           .getEntriesByType('resource')
           .map((entry) => entry.name)
           .filter((name) => name.startsWith(window.location.origin) && name.includes('/assets/'));
         if (urls.length > 0) reg.active?.postMessage({ type: 'precache', urls });
+      }).catch(() => {});
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', reportBundles);
+    navigator.serviceWorker.ready
+      .then(() => {
+        reportBundles();
         // Fetch what a first visit never asks for (guide pictures, other languages) once the worker
         // controls the page, so they are cached for play without a connection.
         const warm = (): void => {

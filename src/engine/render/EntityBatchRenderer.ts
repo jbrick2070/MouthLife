@@ -28,6 +28,8 @@ import { SUN_DEPTH_MATERIAL, SUN_DEPTH_MATERIAL_OPTIONS } from './SunShadowPass'
 interface ParticleSlot {
   active: boolean;
   ambient: boolean;
+  /** A Reduce Motion burst: a soft glow that fades where it is, no flight and no fall. */
+  still: boolean;
   x: number;
   y: number;
   z: number;
@@ -537,6 +539,8 @@ export class EntityBatchRenderer {
   // Hitch-free pre-allocated particle pool
   private particleInst: THREE.InstancedMesh;
   private particles: ParticleSlot[] = [];
+  /** The last Reduce Motion setting `update` was given (bursts are spawned between updates). */
+  private reducedMotion = false;
   private particleCursor = 0;
   private activeParticleCap = QUALITY_TIER_SPECS.medium.particleCap;
   private breezeEmitTimer = 0;
@@ -774,7 +778,7 @@ export class EntityBatchRenderer {
     this.particleInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.particleInst.frustumCulled = false;
     for (let i = 0; i < MAX_PARTICLES_ULTRA; i++) {
-      this.particles.push({ active: false, ambient: false, x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0, age: 0, life: 1, size: 1, r: 1, g: 1, b: 1 });
+      this.particles.push({ active: false, ambient: false, still: false, x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0, age: 0, life: 1, size: 1, r: 1, g: 1, b: 1 });
       this.dummy.position.set(0, -999, 0);
       this.dummy.scale.setScalar(0.001);
       this.dummy.updateMatrix();
@@ -818,7 +822,11 @@ export class EntityBatchRenderer {
   }): void {
     this.tmpColor.setHex(params.colorHex);
     const cap = Math.max(1, this.activeParticleCap);
-    for (let i = 0; i < params.count; i++) {
+    // Reduce Motion keeps the beat but nothing flies: a few motes glow and fade in place
+    // (agy review BUG-18; the app's bursts already honour it).
+    const still = this.reducedMotion;
+    const count = still ? Math.min(3, params.count) : params.count;
+    for (let i = 0; i < count; i++) {
       const idx = this.particleCursor % cap;
       this.particleCursor = (this.particleCursor + 1) % cap;
       const slot = this.particles[idx];
@@ -826,12 +834,13 @@ export class EntityBatchRenderer {
       const spd = params.speed * (0.55 + ((idx * 17) % 10) * 0.08);
       slot.active = true;
       slot.ambient = false;
+      slot.still = still;
       slot.x = params.x;
       slot.y = params.y;
       slot.z = params.z;
-      slot.vx = Math.cos(ang) * spd;
-      slot.vy = spd * 0.55 + (params.upward ?? 1.2);
-      slot.vz = Math.sin(ang) * spd;
+      slot.vx = still ? 0 : Math.cos(ang) * spd;
+      slot.vy = still ? 0 : spd * 0.55 + (params.upward ?? 1.2);
+      slot.vz = still ? 0 : Math.sin(ang) * spd;
       slot.age = 0;
       slot.life = params.life ?? 0.65;
       slot.size = params.size ?? 1.0;
@@ -843,7 +852,8 @@ export class EntityBatchRenderer {
 
   /** Sucrose Crystal shatter: faceted refractive shards burst outward, bounce and fade. */
   spawnShatter(x: number, y: number, z: number, count = 12): void {
-    for (let i = 0; i < count; i++) {
+    // under Reduce Motion no shards fly: the burst below is a glow in place
+    for (let i = 0; i < (this.reducedMotion ? 0 : count); i++) {
       const s = this.shards[this.shardCursor];
       this.shardCursor = (this.shardCursor + 1) % MAX_SHARDS;
       const a = (i / count) * Math.PI * 2 + Math.random() * 0.4;
@@ -886,6 +896,7 @@ export class EntityBatchRenderer {
     companionVisible: boolean;
   }): void {
     const { dt, nowSec, mode, session } = params;
+    this.reducedMotion = params.reducedMotion;
     for (const m of this.timedMaterials) m.uniforms.uTime.value = params.reducedMotion ? 0 : nowSec;
     const inArcade = (mode === 'ARCADE' || mode === 'PULP_RESCUE') && Boolean(session.cartridge);
 
@@ -917,6 +928,7 @@ export class EntityBatchRenderer {
         const p = this.particles[slotIdx];
         p.active = true;
         p.ambient = true;
+        p.still = false;
         p.x = rx;
         p.y = (inArcade ? session.probeY : 1.4) + 0.65 + Math.sin(ang) * 0.6;
         p.z = rz;
@@ -1335,7 +1347,7 @@ export class EntityBatchRenderer {
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.z += p.vz * dt;
-      if (!p.ambient) p.vy -= 1.8 * dt;
+      if (!p.ambient && !p.still) p.vy -= 1.8 * dt;
       const u = p.age / p.life;
       const fade = p.ambient ? Math.min(1, u * 6, (1 - u) * 4) : 1 - u * 0.85;
       const s = Math.max(0.01, p.size * fade);

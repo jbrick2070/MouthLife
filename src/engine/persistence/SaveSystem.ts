@@ -507,6 +507,8 @@ export type SaveLoadOutcome = 'new' | 'loaded' | 'unreadable' | 'newer-version';
 export interface StorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  /** Optional: Erase Save uses it to take the kept copies of an old save out of storage. */
+  removeItem?(key: string): void;
 }
 
 /**
@@ -568,9 +570,12 @@ export class SaveSystem {
     }
   }
 
-  /** Keeps the first copy only, so a later problem never overwrites the bytes worth recovering. */
+  /**
+   * Keeps the first copy only, so a later problem never overwrites the bytes worth recovering.
+   * An empty value is no copy: it is what Erase Save leaves in a store that cannot remove a key.
+   */
   private keepCopy(key: string, rawText: string): void {
-    if (this.readKey(key) === null) this.writeKey(key, rawText);
+    if (!this.readKey(key)) this.writeKey(key, rawText);
   }
 
   private markSeen(rawText: string, save: MouthLifeSaveV2): void {
@@ -723,6 +728,27 @@ export class SaveSystem {
     this.persistInternal(nowEpochMs);
     this.bus.emit('save:updated', { save: this.currentSave });
     return this.currentSave;
+  }
+
+  /**
+   * Erase Save: a brand-new save, and nothing of the old one left on this device. On top of
+   * `resetToFreshSave` it takes away the two copies kept of a save this version could not read
+   * and of a version-1 save (H02): an erase that leaves a copy of the old progress behind is not
+   * an erase. The copies go first, so the fresh save is announced with nothing old still stored.
+   */
+  eraseSaveAndKeptCopies(nowEpochMs = Date.now()): MouthLifeSaveV2 {
+    for (const key of [SAVE_UNREADABLE_COPY_KEY, SAVE_V1_COPY_KEY]) {
+      this.memoryStore.delete(key);
+      try {
+        const storage = this.getStorage();
+        if (storage.removeItem) storage.removeItem(key);
+        // A store that cannot remove a key at least gives up the old save's bytes.
+        else if (storage.getItem(key) !== null) storage.setItem(key, '');
+      } catch {
+        // Storage refused (private browsing, blocked site data): nothing more can be done here.
+      }
+    }
+    return this.resetToFreshSave(nowEpochMs);
   }
 
   private persistInternal(nowEpochMs: number): void {

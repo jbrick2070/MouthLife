@@ -433,7 +433,7 @@ public struct ProfileAndSettingsSheet: View {
                         .buttonStyle(MLGlassPillButtonStyle(tint: MLTheme.cyanAccent))
                         .sheet(isPresented: $showPrivacyPolicy) { PrivacyPolicyView() }
 
-                        // The erase the privacy policy promises ("at any time in Settings")
+                        // The erase the privacy policy promises ("at any time with Erase Save")
                         eraseSaveButton
 
                         // Test builds only (TestFlight, development): a tester sends the diary of
@@ -578,7 +578,7 @@ struct PrivacyPolicyView: View {
 
     private let sections: [(String, String)] = [
         ("No personal data", "MouthLife does not collect, send, rent or sell any personal data, analytics, device identifiers, location or usage data. There are no accounts, no tracking and no advertising."),
-        ("Everything stays on this device", "Progress, Habit Stamps and settings are saved only on this device. A Sync Code or backup file is made on the device, and only you can copy it to your other devices. You can erase all saved data at any time in Settings. On iPhone, a grown-up can choose to save each brush to Apple Health; MouthLife never reads health data."),
+        ("Everything stays on this device", "Progress, Habit Stamps and settings are saved only on this device. A Sync Code or backup file is made on the device, and only you can copy it to your other devices. A grown-up can erase all saved data at any time with Erase Save. On iPhone, a grown-up can choose to save each brush to Apple Health; MouthLife never reads health data."),
         ("Not medical advice", "MouthLife is an educational game and a 2-minute brushing timer. It is not a substitute for advice, diagnosis or treatment from a dentist. Ask a dentist or dental hygienist about your oral health."),
         ("Charity links", "The charity pages are optional and open only after a grown-up answers a question. MouthLife is not affiliated with these charities, takes no fee and never handles donations; each website has its own policies."),
     ]

@@ -8,6 +8,9 @@
  * off until a grown-up turns it on (behind the grown-up question).
  */
 export const INCLUDE_RINSE_KEY = 'mouthlife.pacer.includeRinse';
+/** The floss tool and rinse length chosen in the 2-Minute Brush (BrushAlongOverlay reads them). */
+export const FLOSS_STYLE_KEY = 'mouthlife.pacer.flossToolStyle';
+export const MOUTHWASH_STYLE_KEY = 'mouthlife.pacer.mouthwashDurationStyle';
 
 /**
  * A choice made on this page that storage refused to keep. It wins over whatever storage still
@@ -87,7 +90,7 @@ export interface ReminderPrefs {
   evening: number;
 }
 
-const DEFAULT_REMINDERS: ReminderPrefs = { on: false, morning: 7 * 60 + 30, evening: 19 * 60 + 30 };
+export const DEFAULT_REMINDERS: ReminderPrefs = { on: false, morning: 7 * 60 + 30, evening: 19 * 60 + 30 };
 let remindersThisVisit: ReminderPrefs | null = null;
 
 function readMinutes(key: string, fallback: number): number {

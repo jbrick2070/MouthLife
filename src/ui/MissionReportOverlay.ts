@@ -160,6 +160,9 @@ export class MissionReportOverlay implements OverlayView {
       : undefined;
     const dentalLesson = getWorldDentalLesson(this.report.worldId, mode);
 
+    // In the card below, a word that sits beside numbers or beside another line gets its own
+    // <span> ("Par", "95% Clean", the field note's date). The page is translated piece by piece,
+    // and a piece such as "Par 1:23/3:00" or "(95% Clean)" matches nothing in the language files.
     const headline = esc(buildReportHeadline(this.report));
     // A city finished: its name, big and gold, with "✓ Arch restored" and the host city under it
     // ("it should be like hey wow you did it": the owner, 28 November).
@@ -245,7 +248,7 @@ export class MissionReportOverlay implements OverlayView {
             <div class="mini-meter">
               <div class="mini-meter-label"><span>${
                 this.report.parTimeSec && this.report.parTimeSec > 0
-                  ? `${mode === 'PULP_RESCUE' ? 'Time' : 'Par'} ${formatClock(breakdown.elapsedSec)}/${formatClock(this.report.parTimeSec)}`
+                  ? `<span>${mode === 'PULP_RESCUE' ? 'Time' : 'Par'}</span> ${formatClock(breakdown.elapsedSec)}/${formatClock(this.report.parTimeSec)}`
                   : 'Par Time'
               }</span></div>
               <strong id="report-pts-partime" class="report-num" style="font-size:0.84rem;color:#fbbf24;">${sampleScoreReveal(breakdown.parTimePts, 0, reduced)}</strong>
@@ -253,7 +256,7 @@ export class MissionReportOverlay implements OverlayView {
           </div>
 
           <div class="row-between" style="font-size:0.8rem;margin-bottom:8px;">
-            <span>Total Score: <strong id="report-total-score" class="report-num">${sampleScoreReveal(breakdown.totalScore, 0, reduced)}</strong> (${breakdown.cleanlinessPct}% Clean)</span>
+            <span>Total Score: <strong id="report-total-score" class="report-num">${sampleScoreReveal(breakdown.totalScore, 0, reduced)}</strong> (<span>${breakdown.cleanlinessPct}% Clean</span>)</span>
             <span style="color:#99f6e4;font-weight:700;">
               ✦ +${mode === 'PULP_RESCUE' ? this.report.bonusRescueIons : breakdown.ionsEarned} Fluoride Ions
             </span>
@@ -264,7 +267,7 @@ export class MissionReportOverlay implements OverlayView {
               ? `<details id="report-field-note" class="report-lesson">
                   <summary>📜 Field note unlocked: ${esc(note.title)}</summary>
                   <div class="report-lesson-body">
-                    <div style="font-size:0.7rem;color:#38bdf8;font-weight:700;">${esc(note.yearLabel)} • ${esc(dentalLesson.focusTeethBadge)}</div>
+                    <div style="font-size:0.7rem;color:#38bdf8;font-weight:700;"><span>${esc(note.yearLabel)}</span> • <span>${esc(dentalLesson.focusTeethBadge)}</span></div>
                     <div style="font-size:0.76rem;color:#cbd5e1;margin-top:3px;">${esc(note.enamelLesson)}</div>
                   </div>
                 </details>`

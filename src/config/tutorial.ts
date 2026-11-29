@@ -396,4 +396,16 @@ export class TutorialGate {
   getProgress(): TutorialProgress {
     return { ...this.progress };
   }
+
+  /**
+   * Erase Save: back to how a first launch finds it. The stored progress goes, and so does what
+   * this object holds in memory, so the next time Home appears the guide is offered again and
+   * the first Dive opens it, without a reload.
+   */
+  reset(): void {
+    this.progress = { ...TUTORIAL_PROGRESS_START };
+    this.countedThisLaunch = false;
+    this.offerVisible = false;
+    saveTutorialProgress(this.progress, this.storage);
+  }
 }

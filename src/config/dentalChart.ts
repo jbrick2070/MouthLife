@@ -238,8 +238,6 @@ function buildToothRecord(
     companionArchIndex = side === 'left' ? 7 - pos : 6 + pos;
   }
 
-  const archWord = arch === 'upper' ? 'Upper' : 'Lower';
-  const sideWord = side === 'right' ? 'Right' : 'Left';
 
   return {
     universal,
@@ -252,7 +250,7 @@ function buildToothRecord(
     side,
     category: tmpl.category,
     isWisdomTooth: pos === 8,
-    clinicalName: `${archWord} ${sideWord} ${tmpl.shortRole}`,
+    clinicalName: clinicalNameOf(arch, side, tmpl.shortRole),
     commonNickname: arch === 'upper' ? tmpl.nicknameUpper : tmpl.nicknameLower,
     anatomyFact: arch === 'upper' ? tmpl.anatomyUpper : tmpl.anatomyLower,
     careTip: tmpl.careTip,
@@ -301,7 +299,7 @@ export function getCompanionCrownSummary(toothIndex: number): CompanionCrownSumm
   return {
     toothIndex: idx,
     sideLabel,
-    toothTypeLabel: `${sideLabel} ${tmpl.shortRole}`,
+    toothTypeLabel: upperTooth.side === 'right' ? `Right ${tmpl.shortRole}` : `Left ${tmpl.shortRole}`,
     upperTooth,
     lowerTooth,
   };
@@ -466,10 +464,25 @@ export interface SpotQuizResult {
   message: string;
 }
 
+/**
+ * A tooth's full name as one of four whole phrases ("Upper Right {0}" and its siblings), so each
+ * language puts the words in its own order and the role inside is translated too; words joined at
+ * run time stayed English (agy review BUG-17). Twin: `DentalChart.clinicalName` in the app.
+ */
+export function clinicalNameOf(arch: 'upper' | 'lower', side: 'right' | 'left', role: string): string {
+  if (arch === 'upper') return side === 'right' ? `Upper Right ${role}` : `Upper Left ${role}`;
+  return side === 'right' ? `Lower Right ${role}` : `Lower Left ${role}`;
+}
+
+/** How a tooth is named in a quiz line: English by default; the screen passes its translation. */
+type NameOf = (t: AdultToothInfo) => string;
+const englishName: NameOf = (t) => t.clinicalName;
+
 /** Builds one friendly prompt. `rand` is injectable (0..1) so tests are deterministic. */
 export function buildSpotQuizQuestion(
   rand: () => number = Math.random,
-  avoidUniversal?: number
+  avoidUniversal?: number,
+  nameOf: NameOf = englishName
 ): SpotQuizQuestion {
   let n = 1 + Math.floor(rand() * 32);
   if (n > 32) n = 32;
@@ -480,14 +493,14 @@ export function buildSpotQuizQuestion(
     return {
       targetUniversal: n,
       difficulty: 'full',
-      prompt: `Can you tap the ${t.clinicalName} (${t.commonNickname}) — #${t.universal} / FDI ${t.fdi}?`,
+      prompt: `Can you tap the ${nameOf(t)} (${t.commonNickname}) — #${t.universal} / FDI ${t.fdi}?`,
     };
   }
   if (style === 1) {
     return {
       targetUniversal: n,
       difficulty: 'name',
-      prompt: `Find the ${t.clinicalName}!`,
+      prompt: `Find the ${nameOf(t)}!`,
     };
   }
   if (style === 2) {
@@ -509,7 +522,8 @@ export function judgeSpotQuizAnswer(
   targetUniversal: number,
   tappedUniversal: number,
   streak: number,
-  bestStreak: number
+  bestStreak: number,
+  nameOf: NameOf = englishName
 ): SpotQuizResult {
   const target = getToothByUniversal(targetUniversal);
   if (targetUniversal === tappedUniversal) {
@@ -518,7 +532,7 @@ export function judgeSpotQuizAnswer(
       correct: true,
       nextStreak,
       bestStreak: Math.max(bestStreak, nextStreak),
-      message: `Yes! ${target.clinicalName} = #${target.universal} • FDI ${target.fdi} • Palmer ${target.palmer}`,
+      message: `Yes! ${nameOf(target)} = #${target.universal} • FDI ${target.fdi} • Palmer ${target.palmer}`,
     };
   }
   const tapped = getToothByUniversal(tappedUniversal);
@@ -526,7 +540,7 @@ export function judgeSpotQuizAnswer(
     correct: false,
     nextStreak: 0,
     bestStreak,
-    message: `Close! That one is ${tapped.clinicalName} (#${tapped.universal}). Try again — you’ve got this!`,
+    message: `Close! That one is ${nameOf(tapped)} (#${tapped.universal}). Try again — you’ve got this!`,
   };
 }
 

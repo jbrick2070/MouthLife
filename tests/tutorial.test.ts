@@ -300,6 +300,60 @@ describe('How to Play guide: when the Home screen offers it', () => {
     gate.enterHome();
     expect(gate.isOfferVisible()).toBe(true);
   });
+
+  it('Erase Save puts the guide back to a first launch, in memory and in storage, with no reload', () => {
+    const storage = memoryStorage();
+    const gate = new TutorialGate(storage);
+    gate.enterHome(); // counted for this launch
+    gate.markOpened(); // the first Dive opened it
+    expect(gate.getProgress()).toEqual({ offers: 1, opened: true });
+
+    gate.reset();
+
+    // nothing is offered until Home appears again, and nothing of the old progress is stored
+    expect(gate.isOfferVisible()).toBe(false);
+    expect(gate.getProgress()).toEqual({ offers: 0, opened: false });
+    expect(loadTutorialProgress(storage)).toEqual({ offers: 0, opened: false });
+    // Home appears: the offer shows again in this same launch, and counts as the first one
+    gate.enterHome();
+    expect(gate.isOfferVisible()).toBe(true);
+    expect(gate.getProgress()).toEqual({ offers: 1, opened: false });
+    // the next real launch offers it too
+    const next = new TutorialGate(storage);
+    next.enterHome();
+    expect(next.isOfferVisible()).toBe(true);
+    expect(next.getProgress().offers).toBe(2);
+  });
+
+  it('Erase Save also starts the three offers over for a player who had used them up', () => {
+    const storage = memoryStorage({ [TUTORIAL_STORAGE_KEY]: `{"offers":3,"opened":false,"edition":${TUTORIAL_EDITION}}` });
+    const gate = new TutorialGate(storage);
+    gate.enterHome();
+    expect(gate.isOfferVisible()).toBe(false);
+
+    gate.reset();
+    gate.enterHome();
+
+    expect(gate.isOfferVisible()).toBe(true);
+  });
+
+  it('resets what it holds in memory even where storage is refused', () => {
+    const broken = {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('blocked');
+      },
+    };
+    const gate = new TutorialGate(broken);
+    gate.enterHome();
+    gate.markOpened();
+    expect(() => gate.reset()).not.toThrow();
+    expect(gate.getProgress()).toEqual({ offers: 0, opened: false });
+    gate.enterHome();
+    expect(gate.isOfferVisible()).toBe(true);
+  });
 });
 
 describe('How to Play guide: same words and pictures in the native app', () => {

@@ -482,6 +482,7 @@ private struct InteractiveHorseshoeArchView: View {
                 .shadow(color: isSelected ? MLTheme.cyanAccent.opacity(0.6) : .clear, radius: 6)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(L10n.t("\(tooth.clinicalName), Universal \(tooth.universal), FDI \(tooth.fdi)"))
+        // the name translated first: a slot holding a phrase is not translated by the outer one
+        .accessibilityLabel(L10n.t("\(L10n.t(tooth.clinicalName)), Universal \(tooth.universal), FDI \(tooth.fdi)"))
     }
 }

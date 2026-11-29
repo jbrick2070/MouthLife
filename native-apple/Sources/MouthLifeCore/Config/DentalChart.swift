@@ -510,9 +510,6 @@ public enum DentalChart {
             companionArchIndex = nil
         }
 
-        let archWord = (arch == .upper) ? "Upper" : "Lower"
-        let sideWord = (side == .right) ? "Right" : "Left"
-
         return AdultToothEntry(
             universal: universal,
             fdi: fdi,
@@ -524,7 +521,7 @@ public enum DentalChart {
             side: side,
             category: tmpl.category,
             isWisdomTooth: pos == 8,
-            clinicalName: "\(archWord) \(sideWord) \(tmpl.shortRole)",
+            clinicalName: clinicalName(arch: arch, side: side, role: tmpl.shortRole),
             commonNickname: arch == .upper ? tmpl.nicknameUpper : tmpl.nicknameLower,
             eruptionAge: arch == .upper ? tmpl.eruptionUpper : tmpl.eruptionLower,
             roots: arch == .upper ? tmpl.rootsUpper : tmpl.rootsLower,
@@ -574,6 +571,18 @@ public enum DentalChart {
         }
     }
 
+    /// A tooth's full name as one of four whole phrases ("Upper Right {0}" and its siblings), so each
+    /// language puts the words in its own order and the role inside is translated too; words joined
+    /// at run time stayed English (agy review BUG-17). Twin: `clinicalNameOf` on the web.
+    public static func clinicalName(arch: ToothArch, side: PatientSide, role: String) -> String {
+        switch (arch, side) {
+        case (.upper, .right): return "Upper Right \(role)"
+        case (.upper, .left): return "Upper Left \(role)"
+        case (.lower, .right): return "Lower Right \(role)"
+        case (.lower, .left): return "Lower Left \(role)"
+        }
+    }
+
     public static func companionCrownSummary(forToothIndex toothIndex: Int) -> CompanionCrownSummary {
         let idx = max(0, min(13, toothIndex))
         let upperTooth = adultTeeth.first { $0.arch == .upper && $0.companionArchIndex == idx } ?? adultTeeth[7]
@@ -583,7 +592,7 @@ public enum DentalChart {
         return CompanionCrownSummary(
             toothIndex: idx,
             sideLabel: sideLabel,
-            toothTypeLabel: "\(sideLabel) \(tmpl.shortRole)",
+            toothTypeLabel: upperTooth.side == .right ? "Right \(tmpl.shortRole)" : "Left \(tmpl.shortRole)",
             upperTooth: upperTooth,
             lowerTooth: lowerTooth
         )

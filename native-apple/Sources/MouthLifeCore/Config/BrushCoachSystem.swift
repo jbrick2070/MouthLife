@@ -379,36 +379,43 @@ public enum BrushCoachCopy {
         case .spanish:
             let arch = isUpper ? "HILO DENTAL • DIENTES ARRIBA" : "HILO DENTAL • DIENTES ABAJO"
             let step = stepIndex == 0 ? "DESLIZA SUAVE SIN GOLPEAR" : "INCLINA A CADA LADO DEL DIENTE"
+            if !usePick { return (isUpper ? "HILO DENTAL • DIENTES ARRIBA" : "HILO DENTAL • DIENTES ABAJO", "ABRAZA CADA LADO EN FORMA DE C") }
             return (arch, step)
 
         case .french:
             let arch = isUpper ? "PORTE-FIL • DENTS DU HAUT" : "PORTE-FIL • DENTS DU BAS"
             let step = stepIndex == 0 ? "GLISSEZ DOUCEMENT" : "INCLINEZ SUR CHAQUE PAROI"
+            if !usePick { return (isUpper ? "FIL DENTAIRE • DENTS DU HAUT" : "FIL DENTAIRE • DENTS DU BAS", "ENTOUREZ CHAQUE DENT EN C") }
             return (arch, step)
 
         case .japanese:
             let arch = isUpper ? "フロスピック • 上の歯" : "フロスピック • 下の歯"
             let step = stepIndex == 0 ? "やさしく前後にスライド" : "左右の歯の面に沿わせる"
+            if !usePick { return (isUpper ? "デンタルフロス • 上の歯" : "デンタルフロス • 下の歯", "Cの形で両側の歯をつつむ") }
             return (arch, step)
 
         case .chinese:
             let arch = isUpper ? "牙线棒 • 上排牙齿" : "牙线棒 • 下排牙齿"
             let step = stepIndex == 0 ? "轻轻锯动滑入牙缝" : "左右倾斜贴紧两侧牙面"
+            if !usePick { return (isUpper ? "牙线 • 上排牙齿" : "牙线 • 下排牙齿", "绕成C形贴紧两侧牙面") }
             return (arch, step)
 
         case .korean:
             let arch = isUpper ? "치실 픽 • 윗니" : "치실 픽 • 아랫니"
             let step = stepIndex == 0 ? "살살 앞뒤로 미끄러지듯 넣기" : "양쪽 치아 벽에 기대어 쓸기"
+            if !usePick { return (isUpper ? "치실 • 윗니" : "치실 • 아랫니", "C자 모양으로 양쪽 치아 감싸기") }
             return (arch, step)
 
         case .portuguese:
             let arch = isUpper ? "FIO COM HASTE • DENTES DE CIMA" : "FIO COM HASTE • DENTES DE BAIXO"
             let step = stepIndex == 0 ? "DESLIZE SUAVE SEM FORÇAR" : "INCLINE NOS DOIS LADOS"
+            if !usePick { return (isUpper ? "FIO DENTAL • DENTES DE CIMA" : "FIO DENTAL • DENTES DE BAIXO", "ABRACE OS DOIS LADOS EM C") }
             return (arch, step)
 
         case .german:
             let arch = isUpper ? "ZAHNSEIDESTICK • OBEN" : "ZAHNSEIDESTICK • UNTEN"
             let step = stepIndex == 0 ? "SANFT HINEINGLEITEN" : "LINKS & RECHTS ANLEHNEN"
+            if !usePick { return (isUpper ? "ZAHNSEIDE • OBEN" : "ZAHNSEIDE • UNTEN", "C-FÖRMIG UM JEDEN ZAHN LEGEN") }
             return (arch, step)
         }
     }

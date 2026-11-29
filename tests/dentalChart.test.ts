@@ -164,3 +164,20 @@ describe('Spot That Tooth! quiz & cross-section', () => {
     expect(getToothLayer('dentin').mineralPercent).toBe(70);
   });
 });
+
+describe('tooth names in other languages (agy review BUG-17; twin: testToothNamesTranslateInTheLanguagesOwnOrder)', () => {
+  it('keeps the English names and builds them from four whole phrases each language can reorder', async () => {
+    const { CatalogMatcher } = await import('../src/i18n/uiTranslator');
+    const { getToothByUniversal, clinicalNameOf, judgeSpotQuizAnswer } = await import('../src/config/dentalChart');
+    expect(getToothByUniversal(3).clinicalName).toBe('Upper Right 1st Molar');
+    expect(clinicalNameOf('lower', 'left', 'Canine')).toBe('Lower Left Canine');
+    const es = new CatalogMatcher({
+      'Upper Right {0}': '{0} superior derecho',
+      '1st Molar': '1.er molar',
+      'Find the {0}!': '¡Busca el {0}!',
+    });
+    expect(es.translate('Upper Right 1st Molar')).toBe('1.er molar superior derecho');
+    const res = judgeSpotQuizAnswer(3, 3, 0, 0, (t) => es.translate(t.clinicalName));
+    expect(res.message).toContain('1.er molar superior derecho');
+  });
+});
