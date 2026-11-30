@@ -76,6 +76,9 @@ public struct WatchRitual: Codable, Equatable, Sendable {
     /// Health's entry ends here, not when floss and rinse finished (agy review BUG-03, 29 November).
     /// Optional, so a checkpoint saved before this existed still reads.
     public private(set) var brushingEndedAt: Date?
+    /// When brushing was paused, while it is: a brush ended (or sent to floss) from a pause ended
+    /// at the pause, not at the later tap. Optional, so an older checkpoint still reads.
+    public private(set) var brushPausedAt: Date?
 
     /// Whether floss or rinse is waiting for its Start tap (nothing runs meanwhile).
     public var awaitingStart: Bool { waitingSince != nil }
@@ -275,16 +278,18 @@ public struct WatchRitual: Codable, Equatable, Sendable {
         return complete(now: now)
     }
 
-    public mutating func setPaused(_ on: Bool) -> WatchCue? {
+    public mutating func setPaused(_ on: Bool, now: Date = Date()) -> WatchCue? {
         // nothing runs on a Start card, so there is nothing to pause
         guard stage != .done, paused != on, !awaitingStart else { return nil }
         paused = on
+        brushPausedAt = on && stage == .brushing ? now : nil
         return on ? .pause : .resume
     }
 
     private mutating func latchBrush(now: Date) {
         fullBrush = brushedSec >= Self.brushSec - GameConfig.brushAlongFullBrushGraceSec
-        if brushingEndedAt == nil { brushingEndedAt = now }
+        // paused mid-brush: the brushing ended at the pause (Codex and Antigravity, 29 November)
+        if brushingEndedAt == nil { brushingEndedAt = (paused ? brushPausedAt : nil) ?? now }
     }
 
     /// Moves on: floss and rinse wait for their Start tap ("Done" or "Skip" tapped while paused

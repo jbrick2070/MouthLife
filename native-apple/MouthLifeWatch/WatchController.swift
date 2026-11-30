@@ -480,7 +480,8 @@ final class WatchController: NSObject {
                 return
             }
             if r.stage != .done && since < Self.resumeWindow && !alreadyFinished {
-                _ = r.setPaused(true)
+                // paused when the app last saved it (it was stopped then), not now
+                _ = r.setPaused(true, now: savedAt.map { Date(timeIntervalSince1970: $0) } ?? Date())
                 resumable = r
             } else {
                 clearCheckpoint()

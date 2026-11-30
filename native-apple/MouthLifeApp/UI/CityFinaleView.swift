@@ -168,7 +168,8 @@ enum FinaleModels {
 
 @MainActor
 final class FinaleClock {
-    private var start = Date()
+    /// The show's time: begun, paused, jumped (pure and tested: MouthLifeCore.FinaleShowTime).
+    private var show: FinaleShowTime
     private var lastT = -1.0
     private var noteIdx = 0
     private var finished = false
@@ -188,6 +189,7 @@ final class FinaleClock {
         worldIndex = request.worldIndex
         cityLength = hasCity ? CityFinale.end : 0
         total = cityLength + (hasEnding ? CityFinale.Ending.end : 0)
+        show = FinaleShowTime(cityLength: cityLength, total: total)
         // With a recorded song for a part, only the score's sound effects play over it (and, in the
         // ending, the lullaby that starts where the song ends).
         let cityHasTrack = hasCity && NativeSoundEngine.shared.hasFinaleTrack(request.worldIndex)
@@ -209,10 +211,7 @@ final class FinaleClock {
     }
 
     /// Whether the show has begun (its clock runs, its notes and song play).
-    private(set) var started = false
-
-    /// When the show was paused (the app went away), or nil while it runs.
-    private var pausedAt: Date?
+    var started: Bool { show.started }
     /// The app is away (in the background, hidden or minimised): a show that has not begun waits
     /// for it to come back. Kept here, on the class, so a closure never reads a stale copy.
     var appAway = false
@@ -223,24 +222,21 @@ final class FinaleClock {
     private var lastTrackTryT = -Double.infinity
 
     func time(at date: Date) -> Double {
-        started ? (pausedAt ?? date).timeIntervalSince(start) : 0
+        show.time(at: date)
     }
 
     /// The app went away (to the background, or a call or Siri took the sound): the show, its song
     /// and its notes hold still until `resume`. The owner's choice (29 November): a show interrupted
     /// carries on from the same moment, fully in step, rather than skipping ahead.
     func pause(at date: Date) {
-        guard started, !finished, pausedAt == nil else { return }
-        pausedAt = date
-        sceneClock.freeze(at: date.timeIntervalSince(start))
+        guard !finished, show.pause(at: date) else { return }
+        sceneClock.freeze(at: show.time(at: date))
         NativeSoundEngine.shared.holdFinaleTrack()
     }
 
     /// Back on screen: the show carries on from where it paused, with its song from the same moment.
     func resume(at date: Date) {
-        guard let paused = pausedAt else { return }
-        pausedAt = nil
-        start = start.addingTimeInterval(max(0, date.timeIntervalSince(paused)))
+        guard show.resume(at: date), let start = show.start else { return }
         sceneClock.setStart(start)
         if trackPart != nil {
             trackPart = nil
@@ -248,24 +244,16 @@ final class FinaleClock {
         }
     }
 
-    /// The song the show's clock says should be playing at `t` (the city's, then the ending's), and
-    /// how far into it.
-    private func dueTrack(at t: Double) -> (part: Int, offset: Double)? {
-        if cityLength > 0 && t < cityLength { return (worldIndex, t) }
-        guard total > cityLength else { return nil }
-        return (-1, t - cityLength)
-    }
-
     private func startDueTrack(at t: Double) {
-        guard let due = dueTrack(at: t) else { return }
+        guard let due = show.dueTrack(at: t, worldIndex: worldIndex) else { return }
         startTrack(due.part, offset: due.offset, at: t)
     }
 
     /// The show starts now: its clock, and its song (the city's, or the ending's).
     func begin() {
-        started = true
-        start = Date()
-        sceneClock.setStart(start)
+        let now = Date()
+        show.begin(at: now)
+        sceneClock.setStart(now)
         lastT = -1
         startTrack(cityLength > 0 ? worldIndex : -1, offset: 0, at: 0)
     }
@@ -288,7 +276,7 @@ final class FinaleClock {
     }
 
     func advance(to date: Date) {
-        guard started, !finished, pausedAt == nil else { return }
+        guard started, !finished, !show.paused else { return }
         let t = time(at: date)
         if t >= total {
             finish()
@@ -309,11 +297,15 @@ final class FinaleClock {
             }
         }
         // the last city's song hands over to the ending's
+        // (the city's song is done: cleared first, so an ending song that cannot start yet falls to
+        // the once-a-second retry below, not a new try every frame; Antigravity, 29 November)
         if trackPart == worldIndex, cityLength > 0, total > cityLength, t >= cityLength {
+            trackPart = nil
             startTrack(-1, offset: t - cityLength, at: t)
         }
         // a song that would not start yet: try again once a second
-        if trackPart == nil, t - lastTrackTryT >= 1, let due = dueTrack(at: t),
+        if FinaleShowTime.shouldRetry(playingPart: trackPart, at: t, lastTryAt: lastTrackTryT),
+           let due = show.dueTrack(at: t, worldIndex: worldIndex),
            NativeSoundEngine.shared.hasFinaleTrack(due.part) {
             startTrack(due.part, offset: due.offset, at: t)
         }
@@ -322,15 +314,16 @@ final class FinaleClock {
 
     /// Skip jumps over the city's show to the ending, if there is one; otherwise ends.
     func skip(at date: Date) {
-        guard pausedAt == nil else { return }
+        guard !show.paused else { return }
         let t = time(at: date)
         // only once Skip shows; a skip anywhere in the city part goes on to the grand finale
         guard t >= skipAfter(at: t) else { return }
         if cityLength > 0 && t < cityLength && total > cityLength {
-            start = date.addingTimeInterval(-cityLength)
-            sceneClock.setStart(start)
+            show.jump(toTime: cityLength, at: date)
+            if let start = show.start { sceneClock.setStart(start) }
             lastT = cityLength
             while noteIdx < notes.count && notes[noteIdx].t < cityLength { noteIdx += 1 }
+            trackPart = nil
             startTrack(-1, offset: 0, at: cityLength)
             return
         }

@@ -2171,9 +2171,12 @@ export class FinaleStage3D {
     if (this.renderer) {
       if (look.withEnding) for (let i = 0; i < this.cities.length; i++) this.relief(i);
       else this.relief(worldIndex);
+      // The stand-ins use the molar's and the ledges' own shapes: three.js picks a shader variant
+      // partly from the geometry, so a plain quad could warm a different program than the one the
+      // show later needs (Codex and Antigravity, 29 November). They are never drawn.
       const standIns = new THREE.Group();
-      const quad = new THREE.PlaneGeometry(0.01, 0.01);
-      for (const m of [this.molarBodyPristine, this.ledgeLit]) standIns.add(new THREE.Mesh(quad, m));
+      standIns.add(new THREE.Mesh(molarGeo, this.molarBodyPristine));
+      standIns.add(new THREE.Mesh(ledgeGeo, this.ledgeLit));
       this.scene.add(standIns);
       try {
         this.renderer.compile(this.scene, this.camera);
@@ -2181,7 +2184,6 @@ export class FinaleStage3D {
         // drawing will compile them instead
       }
       this.scene.remove(standIns);
-      quad.dispose();
     }
   }
 

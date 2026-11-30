@@ -722,19 +722,15 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     /// `unprojectPoint` on the Mac count from the bottom-left (an unflipped `NSView`), so the point
     /// is turned back before either call. Without this, Mac clicks landed mirrored top to bottom:
     /// a click above HYDRA-1 steered it down (agy review BUG-07, 29 November).
-    static func sceneKitPoint(_ point: CGPoint, viewHeight: CGFloat) -> CGPoint {
+    /// The arithmetic lives in MouthLifeCore (`ScenePoint`, tested); iOS views count from the top-left
+    /// like the pointer, so only the Mac's unflipped view turns the point.
+    private func sceneKitPoint(_ point: CGPoint, in scnView: SCNView) -> CGPoint {
         #if os(macOS)
-        return CGPoint(x: point.x, y: viewHeight - point.y)
+        let p = ScenePoint.forSceneKit(x: Double(point.x), y: Double(point.y), viewHeight: Double(scnView.bounds.height), viewIsFlipped: scnView.isFlipped)
+        return CGPoint(x: p.x, y: p.y)
         #else
         return point
         #endif
-    }
-
-    private func sceneKitPoint(_ point: CGPoint, in scnView: SCNView) -> CGPoint {
-        #if os(macOS)
-        if scnView.isFlipped { return point }
-        #endif
-        return Self.sceneKitPoint(point, viewHeight: scnView.bounds.height)
     }
 
     /// Where a screen point lands on the stage's tooth surface (kept inside the stage), or nil.

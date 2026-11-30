@@ -115,3 +115,16 @@ describe('string list and translation files', () => {
     expect(covered / EN.length).toBeGreaterThan(0.95);
   });
 });
+
+describe('text translated in code follows a language change (review, 29 November)', () => {
+  it('tells the screens that wrote such text to write it again, until they stop listening', async () => {
+    const { uiTranslator } = await import('../src/i18n/uiTranslator');
+    let redraws = 0;
+    const stop = uiTranslator.onLanguageChange(() => redraws++);
+    await uiTranslator.setLanguage('en');
+    expect(redraws).toBe(1);
+    stop();
+    await uiTranslator.setLanguage('en');
+    expect(redraws).toBe(1);
+  });
+});

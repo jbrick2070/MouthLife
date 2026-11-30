@@ -111,6 +111,9 @@ public final class AppCoordinator {
     public private(set) var pacerBrushedFullTime: Bool = false
     /// How long this session brushed and when brushing (not floss or rinse) ended, for Health.
     @ObservationIgnored private var pacerBrushing: (sec: Double, endedAt: Date)?
+    /// When the player paused brushing, while it stays paused: brushing ended then, if the next tap
+    /// ends the brush or goes to floss (the watch twin: `WatchRitual.brushPausedAt`).
+    @ObservationIgnored private var pacerBrushPausedAt: Date?
     public var pacerElapsedSec: Double = 0.0
     public var pacerIsPaused: Bool = false
     public var pacerInFlossBonus: Bool = false
@@ -1704,6 +1707,7 @@ public final class AppCoordinator {
         guard pacerAwaitingStage == nil else { return }
         pacerIsPaused.toggle()
         pacerPausedByUser = pacerIsPaused
+        pacerBrushPausedAt = pacerIsPaused && pacerStage == .brushing ? Date() : nil
         syncPacerCameraHold()
         pacerSuspendedBySystem = false
         // Paused, then the app closed from the switcher: the note has the seconds up to the pause.
@@ -1723,7 +1727,9 @@ public final class AppCoordinator {
         // that overrun ago, not now. The overrun is read from the session clock: the clock shown
         // (`pacerElapsedSec`) is held at 2:00 and would always say none.
         let overrun = pacerClock.overflowSec(in: .brushing, mouthwashDurationSec: mouthwashDurationStyle.durationSec)
-        pacerBrushing = (min(pacerElapsedSec, GameConfig.brushAlongTotalSec), BrushEndTime.endedAt(now: Date(), overflowSec: overrun))
+        // paused by the player: brushing ended at the pause, not at the tap that ends it now
+        let endedAt = (pacerIsPaused ? pacerBrushPausedAt : nil) ?? BrushEndTime.endedAt(now: Date(), overflowSec: overrun)
+        pacerBrushing = (min(pacerElapsedSec, GameConfig.brushAlongTotalSec), endedAt)
     }
 
     /// A stage has ended (by time, or floss skipped): the next one waits for its Start tap. Time the

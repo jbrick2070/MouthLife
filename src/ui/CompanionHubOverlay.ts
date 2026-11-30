@@ -251,6 +251,8 @@ export class CompanionHubOverlay implements OverlayView {
     onLabelChanged: () => this.syncEraseButton(),
   });
   private mobileDrawerOpen = false;
+  /** Why the last Sync Code or backup was refused, while that message shows (null otherwise). */
+  private syncRefusal: unknown = null;
   private root: HTMLElement | null = null;
   private tutorial: TutorialOverlay | null = null;
 
@@ -345,6 +347,13 @@ export class CompanionHubOverlay implements OverlayView {
       })
     );
     this.disposers.add(this.bus.on('audio:changed', () => this.syncMuteUi()));
+    // A refused Sync Code's message was translated in code: written again after a language change.
+    this.disposers.add(
+      uiTranslator.onLanguageChange(() => {
+        const status = this.container?.querySelector<HTMLElement>('#sync-import-status');
+        if (status && this.syncRefusal !== null) status.textContent = importRefusedText(this.syncRefusal);
+      })
+    );
     // A brush reminder appears on the Home screen when its time comes (checked twice a minute).
     const reminderTimer = window.setInterval(() => {
       if (this.activeModal === 'none' && !this.tutorial && this.dueReminderSlot() !== this.shownReminder) this.render();
@@ -878,6 +887,8 @@ export class CompanionHubOverlay implements OverlayView {
   }
 
   private render(): void {
+    // a redraw empties the Sync sheet's message: a refusal shown before it is gone
+    this.syncRefusal = null;
     if (!this.container) return;
     const save = this.saveSys.getSave();
     const comp = save.companion;
@@ -2331,6 +2342,7 @@ export class CompanionHubOverlay implements OverlayView {
 
     // Sync Code handlers
     const showSyncInlineFeedback = (msg: string, ok = true) => {
+      this.syncRefusal = null;
       const status = this.container?.querySelector<HTMLElement>('#sync-import-status');
       if (status) {
         status.style.color = ok ? '#86efac' : '#fca5a5';
@@ -2414,6 +2426,7 @@ export class CompanionHubOverlay implements OverlayView {
       if (!file) return;
       const fail = (err: unknown) => {
         showSyncInlineFeedback(importRefusedText(err), false);
+        this.syncRefusal = err;
       };
       if (file.size > 262144) {
         fail(new Error('This code is damaged and can’t be read.'));
@@ -2447,6 +2460,7 @@ export class CompanionHubOverlay implements OverlayView {
         // Keep the sheet open with the pasted text so the player can fix the code; progress is untouched.
         const status = this.container?.querySelector<HTMLElement>('#sync-import-status');
         if (status) status.textContent = importRefusedText(err);
+        this.syncRefusal = err;
         txt?.focus();
       }
     });

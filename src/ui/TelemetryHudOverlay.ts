@@ -369,12 +369,7 @@ export class TelemetryHudOverlay implements OverlayView {
     this.container.className = 'hub-shell';
     root.appendChild(this.container);
 
-    // The city's name is translated first and put in capitals after: the language files hold the
-    // name as it is written ("Plaque City"), so the page would find no match for the capitals.
-    const titleLabel =
-      this.mode === 'PULP_RESCUE'
-        ? '🚨 PULP RESCUE SCRAMBLE'
-        : `🦷 ${uiTranslator.t(this.session.cartridge.title).toUpperCase()}`;
+    const titleLabel = this.worldTitleLabel();
 
     // A city stage shows one bar segment per zone, as wide as its zone, left to right.
     const zones = this.mode === 'PULP_RESCUE' ? [] : this.session.cartridge.districts;
@@ -897,6 +892,7 @@ export class TelemetryHudOverlay implements OverlayView {
 
   private bindBusEvents(): void {
     this.disposers.add(this.bus.on('audio:changed', () => this.syncMuteLabels()));
+    this.disposers.add(uiTranslator.onLanguageChange(() => this.redrawCodeTranslatedText()));
     this.disposers.add(this.bus.on('motion:changed', () => this.syncMotionLabels()));
     this.disposers.add(this.bus.on('disclose:pulsed', () => this.coachSaw({ type: 'scanPulsed' })));
     this.disposers.add(this.bus.on('mission:complete', () => this.retireCoach()));
@@ -1649,6 +1645,27 @@ export class TelemetryHudOverlay implements OverlayView {
       slot.el.style.opacity = '1';
     }
     this.frameOccupiedBoxes = occupied;
+  }
+
+  /**
+   * The city's name for the top bar, translated first and put in capitals after: the language files
+   * hold the name as it is written ("Plaque City"), so the page would find no match for the capitals.
+   */
+  private worldTitleLabel(): string {
+    return this.mode === 'PULP_RESCUE'
+      ? '🚨 PULP RESCUE SCRAMBLE'
+      : `🦷 ${uiTranslator.t(this.session.cartridge.title).toUpperCase()}`;
+  }
+
+  /** After a language change: the lines translated in code are written again in the new language. */
+  private redrawCodeTranslatedText(): void {
+    const title = this.container?.querySelector<HTMLElement>('.hud-world-title');
+    if (title) title.textContent = this.worldTitleLabel();
+    const summary = this.pauseSheetEl?.querySelector<HTMLElement>('#pause-dental-lesson > summary');
+    if (summary) {
+      const lesson = getWorldDentalLesson(this.session.cartridge.id, this.mode);
+      summary.textContent = `🦷 ${uiTranslator.t(lesson.headline)} • ${uiTranslator.t(lesson.focusTeethBadge)}`;
+    }
   }
 
   dispose(): void {

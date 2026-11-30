@@ -143,6 +143,8 @@ export class UiTranslator {
   private readonly attrOrig = new WeakMap<Element, Map<string, string>>();
   private readonly attrWritten = new WeakMap<Element, Map<string, string>>();
   private loadToken = 0;
+  /** Screens that put text on the page already translated in code (see `onLanguageChange`). */
+  private languageListeners = new Set<() => void>();
 
   getLanguage(): string {
     return this.lang;
@@ -185,6 +187,19 @@ export class UiTranslator {
     // the page's language is the one actually on screen (English when a pack failed to load)
     if (typeof document !== 'undefined') document.documentElement.lang = matcher || lang === 'en' ? lang : 'en';
     if (this.root) this.translateTree(this.root);
+    for (const redraw of [...this.languageListeners]) redraw();
+  }
+
+  /**
+   * Text translated in code (with `t`) reaches the page already in one language, so the page's
+   * own pass cannot switch it later; a screen that shows such text redraws it here after a
+   * language change. Returns the function that stops listening.
+   */
+  onLanguageChange(redraw: () => void): () => void {
+    this.languageListeners.add(redraw);
+    return () => {
+      this.languageListeners.delete(redraw);
+    };
   }
 
   /** Translate one string from code (for things that never reach the page as text). */
