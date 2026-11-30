@@ -3,7 +3,8 @@
 **Status (29 November):** all seven sprints done, and Apple build 7 (iPhone and Mac) with all of them
 is uploaded to App Store Connect; iPhone build 7 went to Friends and Family. A code review then found
 two small display bugs (the widget's early-morning case, the Duo page's cue rows), fixed with three
-nits in build 8, which replaces build 7 for testers. Songs: the ten loops at 128 kbps (owner approved by ear), 71 MB to
+nits in build 8, which replaces build 7 for testers: iPhone build 8 is in Testing with Friends and
+Family, Mac build 8 waits for Apple's beta review (Mac build 7 was never sent). Songs: the ten loops at 128 kbps (owner approved by ear), 71 MB to
 39 MB; the Android bundle 83.8 MB to 44.3 MB (with R8), the iPhone app about 110 MB to 76 MB. Owner
 checks still open: the web game offline in a real browser and in Safari from the Home Screen before
 the next web deploy; the Android release build (R8) on a phone with the voice coach, Back, the share
