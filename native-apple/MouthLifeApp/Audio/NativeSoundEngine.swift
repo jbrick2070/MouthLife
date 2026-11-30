@@ -2336,8 +2336,14 @@ public final class NativeSoundEngine {
     }
 
     #if os(macOS)
-    @objc private func macAppWentAway(_ note: Notification) { setAppHidden(true) }
-    @objc private func macAppCameBack(_ note: Notification) { setAppHidden(false) }
+    /// The Mac app is out of sight: hidden (Cmd-H) or its window minimised. Read from the app's own
+    /// state at each notice, so hiding a minimised window and then unhiding it still counts as away.
+    @MainActor public static var macAppIsAway: Bool {
+        NSApp.isHidden || NSApp.windows.contains { $0.isMiniaturized }
+    }
+    // AppKit posts these on the main thread
+    @objc private func macAppWentAway(_ note: Notification) { setAppHidden(MainActor.assumeIsolated { Self.macAppIsAway }) }
+    @objc private func macAppCameBack(_ note: Notification) { setAppHidden(MainActor.assumeIsolated { Self.macAppIsAway }) }
     #endif
 
     public func setPaused(_ paused: Bool) {

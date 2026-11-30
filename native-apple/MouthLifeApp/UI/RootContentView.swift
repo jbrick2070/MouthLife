@@ -90,16 +90,20 @@ public struct RootContentView: View {
         if split.axis == .stacked {
             HStack(alignment: .center, spacing: 14) {
                 panel
+                // On a Start card the rows show the stage waiting to start, at its first step, as the
+                // map beside them does (not the finished stage parked at its end).
+                let rowStage = coordinator.pacerAwaitingStage ?? coordinator.pacerStage
+                let rowElapsed = coordinator.pacerAwaitingStage == nil ? coordinator.pacerElapsedSec : 0
                 BrushCueRows(
                     phase: BrushPhaseState.evaluate(
-                        elapsedSec: coordinator.pacerElapsedSec,
-                        stage: coordinator.pacerStage,
+                        elapsedSec: rowElapsed,
+                        stage: rowStage,
                         mouthwashDurationSec: coordinator.mouthwashDurationStyle.durationSec
                     ),
-                    stage: coordinator.pacerStage,
+                    stage: rowStage,
                     flossToolStyle: coordinator.flossToolStyle,
                     gyro: coordinator.mouthwashGyro,
-                    elapsedSec: coordinator.pacerElapsedSec,
+                    elapsedSec: rowElapsed,
                     language: coordinator.coachLanguage,
                     showsTitle: true,
                     reducedMotion: coordinator.reducedMotion

@@ -225,9 +225,10 @@ extension WidgetSnapshot {
         if let last = lastFullBrushAt, last <= now, last >= at(evening, on: toothDay) {
             let morningDay = toothDay == start ? (calendar.date(byAdding: .day, value: 1, to: start) ?? start) : start
             let nextMorning = at(morning, on: morningDay)
-            // a morning time set before 5 AM may already have passed: then the day's own rules
-            // apply (the brush is due), never a "next" time in the past (agy review BUG-22)
-            if nextMorning > now { return .next(nextMorning, bedtime: false) }
+            // A morning time set before 5 AM may already have passed: the morning brush is due then,
+            // never a "next" time in the past (agy review BUG-22). Said here, not by the rules below:
+            // those count brushes by calendar day, so a bedtime brush at 00:20 would pass for today's.
+            return nextMorning > now ? .next(nextMorning, bedtime: false) : .due(bedtime: false)
         }
         if now >= at(evening) { return .due(bedtime: true) }
         if full == 0 && now >= at(morning) { return .due(bedtime: false) }

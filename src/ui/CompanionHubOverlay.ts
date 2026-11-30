@@ -32,9 +32,6 @@ import {
 } from '../config/hostsAndHistory';
 import { UPGRADE_CATALOG } from '../config/upgrades';
 import { uiTranslator } from '../i18n/uiTranslator';
-
-/** A tooth's name in the player's language, for quiz lines that carry it inside a longer sentence. */
-const toothName = (t: { clinicalName: string }): string => uiTranslator.t(t.clinicalName);
 import { CompanionArchSim } from '../engine/companion/CompanionArchSim';
 import * as diary from '../engine/diagnostics/testDiary';
 import { DisposerBag, type EventBus } from '../engine/EventBus';
@@ -84,6 +81,9 @@ type ActiveModal = 'none' | 'profile' | 'lab' | 'history' | 'sync' | 'charity' |
 
 const FOCUSABLE_SEL =
   'a[href], button:not([disabled]), summary, input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** A tooth's name in the player's language, for quiz lines that carry it inside a longer sentence. */
+const toothName = (t: { clinicalName: string }): string => uiTranslator.t(t.clinicalName);
 
 function escapeHtml(raw: string): string {
   return raw

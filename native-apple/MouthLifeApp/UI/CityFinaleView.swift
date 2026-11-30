@@ -479,17 +479,20 @@ public struct CityFinaleView: View {
         }
         #if os(macOS)
         // Hidden (Cmd-H) or minimised: the show pauses and carries on when the window is back.
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didHideNotification)) { _ in macAway(true) }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didMiniaturizeNotification)) { _ in macAway(true) }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didUnhideNotification)) { _ in macAway(false) }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didDeminiaturizeNotification)) { _ in macAway(false) }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didHideNotification)) { _ in macAwayChanged() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didMiniaturizeNotification)) { _ in macAwayChanged() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didUnhideNotification)) { _ in macAwayChanged() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didDeminiaturizeNotification)) { _ in macAwayChanged() }
         #endif
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(L10n.t(request.kind == .ending ? "Starlight Sparkle" : (FinaleModels.city(request.worldIndex)?.cityName ?? ""))))
     }
 
     #if os(macOS)
-    private func macAway(_ away: Bool) {
+    /// Hidden or minimised, read from the app's state (so hide-then-unhide while minimised still
+    /// counts as away): the show pauses, and carries on once the window is really back.
+    private func macAwayChanged() {
+        let away = NativeSoundEngine.macAppIsAway
         clock.appAway = away
         if away {
             releaseTouch()

@@ -90,6 +90,14 @@ final class WidgetSnapshotTests: XCTestCase {
         )
         XCTAssertEqual(snap.todayStatus(at: at(4, 20), calendar: calendar), .next(at(4, 30), bedtime: false))
         XCTAssertEqual(snap.todayStatus(at: at(4, 35), calendar: calendar), .due(bedtime: false))
+
+        // the bedtime brush just after midnight (on today's calendar date): still the morning's due
+        let lateNight = WidgetSnapshot(
+            days: ["2026-11-20": .init(full: 1, tries: 0)], language: "en",
+            lastBrushAt: at(0, 20), lastFullBrushAt: at(0, 20),
+            morning: 4 * 60 + 30, evening: 20 * 60
+        )
+        XCTAssertEqual(lateNight.todayStatus(at: at(4, 35), calendar: calendar), .due(bedtime: false))
     }
 
     func testTimelineIsNowThenMidnightsAndBrushTimes() {

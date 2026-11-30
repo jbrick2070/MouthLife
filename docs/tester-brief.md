@@ -20,18 +20,18 @@ the Home Screen), and as an Android app. This round covers all of them.
 | Android phone | Google Play test, with an invitation we send you (Google asks for a Google account) |
 
 Please tell us exactly which devices, system versions and browsers you used, and the build
-number (in TestFlight it shows beside the version, for example "1.0.0 (7)").
+number (in TestFlight it shows beside the version, for example "1.0.0 (8)").
 
 ## If you have 1 hour
 
 1. **Your main phone (25 min):** the first screens, then Home, then one whole 2-Minute Brush
-   with floss. Then the checks under "New in build 7".
+   with floss. Then the checks under "New in build 8".
 2. **A city stage (15 min):** thumbstick, touching the teeth to steer, Floss, Scan, pause, and
    finishing the city if you can.
 3. **A second device (15 min):** the same 2-Minute Brush and a few minutes of a city.
 4. **Write-up (5 min):** the results table below, filled in, and your top bugs.
 
-## New in build 7 (please try each)
+## New in build 8 (please try each)
 
 1. **Mac: clicks land where you click.** Steering HYDRA-1, right-click floss and tapping teeth on
    Home all follow the pointer (they were mirrored top to bottom before).
