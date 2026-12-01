@@ -1,6 +1,6 @@
 # MouthLife: fixing the verified review findings (plan, 2026-11-29)
 
-**Status (30 November, late):** all seven sprints done. Build 10 (iPhone and Mac) is in Testing
+**Status (1 December):** all seven sprints done. Build 10 (iPhone and Mac) is in Testing
 with Friends and Family; build 11 (the starry-sky icon) processed and went to Team only. Build 12
 was built from a pre-release review: Gemini 4 Carbon and GPT-6.1 Terra reviewed the code
 (`docs/reviews/pre-release-2026-11-30-checked.md` lists what was real); the fixes in build 12 are the
@@ -10,7 +10,7 @@ before reading a backup, the widget's privacy manifest, OpenGL ES 3.0 on Android
 screen's Home pill. Wording: Gemini 4 Neon proposed every change against Apple's own words and Claude
 Opus had to agree (owner's rule: two frontier models), about 500 strings in eight languages, the App
 Store and Google Play text and the privacy page; no adult/child wording beyond the standard (owner,
-30 November; Apple guideline 2.3.8). Version 1.0 (build 12) was submitted to App Review for iPhone/iPad (with the Apple Watch app) and for Mac on 30 November at about 11:05 PM; both were Waiting for Review, set to release automatically on approval. Age rating 9+ (Health or Wellness Topics: Yes); the owner may move to 4+ in 1.0.1. Google Play: on 1 December version code 4 (all fixes through build 12, OpenGL ES 3.0 required) went to the closed test with the new icon and listing, and the tester list became the Testers Community group; all sent to Google for review. MouthLife was submitted to Testers Community (Pro plan, 25 testers, 16 days: Day 0 on 1 December), so production access can be requested about 17 December. Owner
+30 November; Apple guideline 2.3.8). Version 1.0 (build 12) was submitted to App Review for iPhone/iPad (with the Apple Watch app) and for Mac on 30 November at about 11:05 PM; both were Waiting for Review, set to release automatically on approval. Apple approved iPhone/iPad (with the Apple Watch app) on 1 December at 12:15 PM Pacific, and it is live in the App Store (https://apps.apple.com/app/mouthlife/id6838858686); the Mac version was still in review then. Age rating 9+ (Health or Wellness Topics: Yes); the owner may move to 4+ in 1.0.1. Google Play: on 1 December version code 4 (all fixes through build 12, OpenGL ES 3.0 required) went to the closed test with the new icon and listing, and the tester list became the Testers Community group; all sent to Google for review, and Google approved and published it on 1 December. MouthLife was submitted to Testers Community (Pro plan, 25 testers, 16 days: Day 0 on 1 December), so production access can be requested about 17 December. Owner
 checks still open: the web game offline in a real browser and in Safari from the Home Screen; the
 Mac clicks.
 
