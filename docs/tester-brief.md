@@ -20,18 +20,47 @@ the Home Screen), and as an Android app. This round covers all of them.
 | Android phone | Google Play test, with an invitation we send you (Google asks for a Google account) |
 
 Please tell us exactly which devices, system versions and browsers you used, and the build
-number (in TestFlight it shows beside the version, for example "1.0.0 (9)").
+number (in TestFlight it shows beside the version, for example "1.0.0 (12)").
 
 ## If you have 1 hour
 
 1. **Your main phone (25 min):** the first screens, then Home, then one whole 2-Minute Brush
-   with floss. Then the checks under "New in build 9".
+   with floss. Then the checks under "New in build 10".
 2. **A city stage (15 min):** thumbstick, touching the teeth to steer, Floss, Scan, pause, and
    finishing the city if you can.
 3. **A second device (15 min):** the same 2-Minute Brush and a few minutes of a city.
 4. **Write-up (5 min):** the results table below, filled in, and your top bugs.
 
-## New in build 9 (please try each)
+## New in build 12 (iPhone, iPad, Mac and Apple Watch)
+
+1. **Clearer words in every language.** Buttons and messages were reworded (for example "Next",
+   "Get Started", "Resume", "Sound Effects"), and the translations were checked against Apple's own
+   words. If you read another of the eight languages, switch to it and tell us anything that reads
+   oddly.
+2. **The tooth quiz, history book and Upgrade Lab** now show their names in the chosen language.
+3. **With VoiceOver on,** the Floss button in a city can be double-tapped.
+4. **The Today widget** starts the first brush even when the app was closed.
+
+## New in build 11 (iPhone, iPad, Mac and Apple Watch)
+
+1. **A new app icon:** a rounded tooth with its ring, a gold star and a starry sky. Check that it
+   looks sharp on the Home Screen, in the Mac's Dock and on the watch.
+
+## New in build 10 (iPhone, iPad and Mac; please try each)
+
+1. **A brush after midnight does not use up the new day.** With Brush Reminders on, do a full brush
+   between midnight and 5 AM. The morning and bedtime reminders should still arrive, and the Today
+   widget should still ask for both. The brush still earns its reward and shows in the log under
+   that date.
+2. **A paused brush counts from when you paused.** Pause a brush after 30 seconds, wait a few
+   minutes, then leave with the Home button. In Apple Health the brush should end at the time you
+   paused, not the time you left.
+3. **Mac:** while the app is hidden or minimised it should stay silent (no music, no voice coach)
+   until you bring its window back.
+4. **A phone call or Siri just as a city's finale begins:** the show waits, then carries on when the
+   call ends (a tap also starts it again).
+
+## From build 9 (still worth trying)
 
 1. **Mac: clicks land where you click.** Steering HYDRA-1, right-click floss and tapping teeth on
    Home all follow the pointer (they were mirrored top to bottom before).
@@ -92,7 +121,7 @@ experience.
    Play (the round ? button).
 3. **The 2-Minute Brush,** at least once on a phone, all the way through:
    - the first time, the question about Apple Health before the timer starts (iPhone, iPad, Mac);
-     try "Not now" once, then the small red heart on the brush screen to bring it back;
+     try "Not Now" once, then the small red heart on the brush screen to bring it back;
    - pause and resume; lock the phone halfway and come back (the time keeps going);
    - the small "Floss ›" button: tap it, then tap again within 3 seconds;
    - on the "Ready to floss?" card try each of Start Flossing, Skip and Hub;
@@ -105,7 +134,7 @@ experience.
    city (the show should play, then the score). Try more than one city.
 5. **iPhone and iPad only:**
    - **Home Screen widgets:** touch and hold an empty spot on the Home Screen until the icons
-     jiggle, tap Edit (or +) at the top, search for MouthLife, and add "Today" and "This week".
+     jiggle, tap Edit (or +) at the top, search for MouthLife, and add "Today" and "This Week".
      After a brush, check they update. Also try adding "MouthLife" to the Lock Screen.
    - **Reminders:** in Settings, "⏰ Brush Reminders": turn them on and check one arrives.
    - **Apple Watch,** if you have one: the watch app should appear; try a brush there.

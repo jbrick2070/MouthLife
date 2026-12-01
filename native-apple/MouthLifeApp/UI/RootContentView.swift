@@ -164,7 +164,7 @@ public struct RootContentView: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
-        // "Save brushes to Apple Health?": a plain Yes / Not now; Yes brings up Apple's Health sheet.
+        // "Save brushes to Apple Health?": a plain Yes / Not Now; Yes brings up Apple's Health sheet.
         .alert(
             L10n.t("Save brushes to Apple Health?"),
             isPresented: Binding(
@@ -176,14 +176,14 @@ public struct RootContentView: View {
             switch prompt {
             case .ask:
                 Button(L10n.t("Yes, Save to Health")) { coordinator.answerHealthPrompt(true) }
-                Button(L10n.t("Not now"), role: .cancel) { coordinator.answerHealthPrompt(false) }
+                Button(L10n.t("Not Now"), role: .cancel) { coordinator.answerHealthPrompt(false) }
             case .denied:
                 Button(L10n.t("Done"), role: .cancel) { coordinator.answerHealthPrompt(false) }
             }
         } message: { prompt in
             Text(L10n.t(prompt == .ask
                 ? "MouthLife can save each brush to Apple Health as Toothbrushing. It only adds brushes and never reads anything from Health."
-                : "Health access is off. A grown-up can turn it on in Settings → Privacy & Security → Health → MouthLife."))
+                : "Health access is off. Turn it on in Settings → Privacy & Security → Health → MouthLife."))
         }
         // Follow the system's Reduce Motion: on at launch if it is on, and live when it changes.
         // Neither is stored, and the system switching off leaves a "Less Camera Motion" chosen in

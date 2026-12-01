@@ -44,13 +44,13 @@ describe('screen translator matching', () => {
     // where the English fragment stayed in the result card's headline). Native twin in
     // MouthLifeCoreTests.testL10nMatcherTranslatesExactPatternsNamesAndIconPrefixes.
     const stamp = new CatalogMatcher({
-      '🦷 Fresh Mint Smooth Bask! +{0} F⁻{1}': '🦷 Frische-Minze-Glattglanz! +{0} F⁻{1}',
+      '🦷 Great job! +{0} Fluoride Ions{1}': '🦷 Frische-Minze-Glattglanz! +{0} F⁻{1}',
       '& +1 Habit Stamp!': '& +1 Routine-Stempel!',
     });
-    expect(stamp.translate('🦷 Fresh Mint Smooth Bask! +5 F⁻ & +1 Habit Stamp!')).toBe(
+    expect(stamp.translate('🦷 Great job! +5 Fluoride Ions & +1 Habit Stamp!')).toBe(
       '🦷 Frische-Minze-Glattglanz! +5 F⁻ & +1 Routine-Stempel!'
     );
-    expect(stamp.translate('🦷 Fresh Mint Smooth Bask! +5 F⁻')).toBe('🦷 Frische-Minze-Glattglanz! +5 F⁻');
+    expect(stamp.translate('🦷 Great job! +5 Fluoride Ions')).toBe('🦷 Frische-Minze-Glattglanz! +5 F⁻');
   });
 
   it('translates a known line that the screen prefixed with an icon', () => {

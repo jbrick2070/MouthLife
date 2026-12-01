@@ -40,7 +40,7 @@ final class HomeDeckTests: XCTestCase {
     /// eight languages and both rinse settings: nothing new to translate.
     func testTheBrushLabelSplitsInEveryLanguage() {
         let expected: [CoachLanguage: (head: String, noRinse: String, rinse: String)] = [
-            .english: ("2 min Brush", "Pick", "Pick • Rinse"),
+            .english: ("2-Min Brush", "Floss", "Floss • Rinse"),
             .spanish: ("2 min Cepillo", "Hilo", "Hilo • Enjuague"),
             .french: ("2 min Brosse", "Fil", "Fil • Rinçage"),
             .japanese: ("2分 歯みがき", "ピック", "ピック・洗口液"),

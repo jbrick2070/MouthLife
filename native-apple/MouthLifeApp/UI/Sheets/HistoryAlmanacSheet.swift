@@ -53,7 +53,8 @@ public struct HistoryAlmanacSheet: View {
                                 .font(.system(.headline, design: .rounded, weight: .bold))
                                 .foregroundStyle(isUnlocked ? MLTheme.textPrimary : MLTheme.textSecondary)
 
-                            Text(L10n.t(note.locationLabel + " • " + note.scientistOrCulture))
+                            // Each part is its own line in the language files; the two joined are in none.
+                            Text(L10n.t(note.locationLabel) + " • " + L10n.t(note.scientistOrCulture))
                                 .font(.system(.caption, design: .rounded, weight: .semibold))
                                 .foregroundStyle(MLTheme.cyanAccent.opacity(isUnlocked ? 0.95 : 0.55))
 

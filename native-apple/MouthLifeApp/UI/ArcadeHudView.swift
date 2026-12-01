@@ -791,7 +791,12 @@ public struct ArcadeHudView: View {
                         }
                     }
             )
+            // VoiceOver, Switch Control and Full Keyboard Access get the tap (the smart floss): the
+            // drag-to-aim gesture alone gave them no way to fire it (review, 30 November).
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel(L10n.t("Floss & Floss Zip"))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { onFireFlossSmart() }
         }
     }
 

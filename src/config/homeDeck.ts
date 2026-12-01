@@ -51,7 +51,7 @@ export interface HomeBrushLabelLines {
 
 /**
  * The brush button's two lines, from its existing translated label split at its first separator:
- * "2 min Brush" over "Pick" (or "Pick • Rinse" with the rinse on). Nothing new to translate. A label
+ * "2-Min Brush" over "Floss" (or "Floss • Rinse" with the rinse on). Nothing new to translate. A label
  * without a separator is all headline.
  */
 export function homeBrushLabelLines(label: string): HomeBrushLabelLines {

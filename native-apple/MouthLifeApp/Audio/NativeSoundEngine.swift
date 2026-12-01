@@ -2171,6 +2171,14 @@ public final class NativeSoundEngine {
     /// Suno `.m4a` soundtrack that iOS paused during screen lock / background suspension.
     public func resumeFromForeground() {
         isInterrupted = false
+        #if os(macOS)
+        // A scene can turn active while the app is still hidden or its window minimised: the sound
+        // then waits for the window (`macAppCameBack`). Called on the main thread.
+        if MainActor.assumeIsolated({ Self.macAppIsAway }) {
+            setAppHidden(true)
+            return
+        }
+        #endif
         appHidden = false
         configureAudioSessionIfNeeded()
         if !isMuted {
@@ -2308,7 +2316,7 @@ public final class NativeSoundEngine {
 
     /// Speaks a concise hands-free coaching cue in the selected language while smoothly ducking background music.
     public func speakCoachingPhrase(_ text: String, language: CoachLanguage? = nil) {
-        guard !isMuted, !isPaused, !isInterrupted, isVoiceCoachEnabled, !text.isEmpty else { return }
+        guard !isMuted, !isPaused, !isInterrupted, !appHidden, isVoiceCoachEnabled, !text.isEmpty else { return }
         configureAudioSessionIfNeeded()
         speechCoach.speak(text: text, language: language ?? coachLanguage, volume: sfxVolume)
     }

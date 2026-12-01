@@ -1,5 +1,6 @@
 import { SMILE_ON_U_CHARITY } from '../config/charityInfo';
 import { getWorldDentalLesson } from '../config/dentalChart';
+import { HOME_ICON_SVG } from './homeIcon';
 import { getHistoryNoteById } from '../config/hostsAndHistory';
 import { DisposerBag, type EventBus } from '../engine/EventBus';
 import type { OverlayView, ScoreBreakdown } from '../engine/types';
@@ -306,7 +307,7 @@ export class MissionReportOverlay implements OverlayView {
         <div class="hub-actions-primary report-sticky-actions">
           ${nextDive}
           <button type="button" id="btn-report-replay" class="btn">↻ Replay Stage</button>
-          <button type="button" id="btn-report-hub" class="btn ${nextDive ? '' : 'btn-primary'}">Smooth Bask Hub →</button>
+          <button type="button" id="btn-report-hub" class="btn btn-home" aria-label="Home">${HOME_ICON_SVG}<span>Home</span></button>
         </div>
       </div>
     `;

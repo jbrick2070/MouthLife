@@ -55,7 +55,7 @@ describe("Home's deck", () => {
 
   it('splits the brush label in every language, rinse on and off: nothing new to translate', () => {
     const expected: Record<CoachLanguage, [head: string, noRinse: string, rinse: string]> = {
-      en: ['2 min Brush', 'Pick', 'Pick • Rinse'],
+      en: ['2-Min Brush', 'Floss', 'Floss • Rinse'],
       es: ['2 min Cepillo', 'Hilo', 'Hilo • Enjuague'],
       fr: ['2 min Brosse', 'Fil', 'Fil • Rinçage'],
       ja: ['2分 歯みがき', 'ピック', 'ピック・洗口液'],
@@ -88,9 +88,9 @@ describe("Home's deck", () => {
     const dir = join(ROOT, 'src/i18n/locales');
     const files = readdirSync(dir).filter((f) => /^[a-z]{2}\.json$/.test(f));
     expect(files.length).toBeGreaterThanOrEqual(7);
-    for (const english of ['🪥 2 min Brush • Pick', '🪥 2 min Brush • Pick • Rinse']) {
+    for (const english of ['🪥 2-Min Brush • Floss', '🪥 2-Min Brush • Floss • Rinse']) {
       const lines = homeBrushLabelLines(english);
-      expect(lines.headline).toBe('🪥 2 min Brush');
+      expect(lines.headline).toBe('🪥 2-Min Brush');
       for (const file of [null, ...files]) {
         const label = file ? new CatalogMatcher(JSON.parse(readFileSync(join(dir, file), 'utf8'))).translate(english) : english;
         const split = homeBrushLabelLines(label);

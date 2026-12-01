@@ -144,7 +144,7 @@ public enum TutorialGuide {
         public static let offerTitle = "How to play"
         public static let offerBody = "A one-minute guide to the games and controls."
         public static let offerAccept = "Show me"
-        public static let offerDecline = "Not now"
+        public static let offerDecline = "Not Now"
     }
 
     private static func all(_ hints: [TutorialControlHint]) -> [TutorialInputScheme: [TutorialControlHint]] {
@@ -183,7 +183,7 @@ public enum TutorialGuide {
         TutorialPage(
             id: .brush,
             title: "2-Min Brush",
-            body: "Brush your real teeth where the glow shows. A chime means move on. Floss comes next, and a rinse if a grown-up turns it on.",
+            body: "Brush your real teeth where the glow shows. A chime means move on. Floss comes next, and a rinse if it is on in Settings.",
             controls: all(handsFree),
             frames: ["brush-1", "brush-2"]
         ),

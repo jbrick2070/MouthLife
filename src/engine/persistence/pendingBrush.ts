@@ -14,6 +14,7 @@
  * when a tab closes or crashes, which is what lets a crashed brush be paid. Without Web Locks (old
  * browsers) the note is paid without asking.
  */
+import { addingBrushTime, reminderTimeMs } from '../../config/brushDays';
 import * as diary from '../diagnostics/testDiary';
 import type { EventBus } from '../EventBus';
 import { HabitBank, brushRewardDay } from './HabitBank';
@@ -25,6 +26,11 @@ export const PENDING_BRUSH_KEY = 'mouthlife.pacer.pendingBrush';
 export const PAID_BRUSH_SESSIONS_KEY = 'mouthlife.pacer.paidBrushSessions';
 /** How many paid brushes are remembered. */
 export const PAID_BRUSH_SESSIONS_KEPT = 20;
+/**
+ * When this device's recent full brushes ended, as wall times (`brushesCountedToday`): not in the
+ * save or the Sync Code.
+ */
+export const FULL_BRUSH_TIMES_KEY = 'mouthlife.pacer.fullBrushTimes';
 /** The Web Lock held by the brush running in a tab. */
 export const BRUSH_LOCK_NAME = 'mouthlife-brush';
 
@@ -133,14 +139,24 @@ function markBrushSessionPaid(sessionId: string): void {
   writeKey(PAID_BRUSH_SESSIONS_KEY, JSON.stringify(list.slice(-PAID_BRUSH_SESSIONS_KEPT)));
 }
 
+export function readFullBrushTimes(): number[] {
+  try {
+    const list: unknown = JSON.parse(readKey(FULL_BRUSH_TIMES_KEY) ?? '[]');
+    return Array.isArray(list) ? list.filter((t): t is number => typeof t === 'number' && Number.isFinite(t)) : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
- * Erase Save: the note and the list of paid brushes go with the save, at the reset itself, before
- * the fresh save is written (`SaveSystem.resetToFreshSave`).
+ * Erase Save: the note, the list of paid brushes and the full-brush times go with the save, at the
+ * reset itself, before the fresh save is written (`SaveSystem.resetToFreshSave`).
  */
 export function clearBrushNotes(): void {
   paidThisVisit.clear();
   removeKey(PENDING_BRUSH_KEY);
   removeKey(PAID_BRUSH_SESSIONS_KEY);
+  removeKey(FULL_BRUSH_TIMES_KEY);
 }
 
 /** A new id for a brush (the native app's `pacerSessionId`). */
@@ -167,6 +183,8 @@ export interface SettleBrushInput {
   rinseStepOff: boolean;
   /** When the last stage that ran ended: the reward day (`brushRewardDay`). */
   stageEndedAtMs: number;
+  /** When the brushing itself ended, if known: for the reminders' day count (`reminderTimeMs`). */
+  brushingEndedAtMs?: number;
 }
 
 let settling = false;
@@ -202,6 +220,12 @@ export function settleBrush(
       // today's two full rewards.
       rewardDay: brushRewardDay(new Date(brush.stageEndedAtMs), now),
     });
+    // Before the save is written: Home reads it as soon as it hears of the new save.
+    if (brush.fullBrush) {
+      const paidDay = brushRewardDay(new Date(brush.stageEndedAtMs), now);
+      const time = reminderTimeMs(brush.brushingEndedAtMs ?? brush.stageEndedAtMs, paidDay.getTime());
+      writeKey(FULL_BRUSH_TIMES_KEY, JSON.stringify(addingBrushTime(time, readFullBrushTimes())));
+    }
     saveSys.save(save, nowMs);
     // This page may be an older copy in front of a newer save, which writes nothing: the reward
     // then lives only in memory and is gone at the next start. So the note stays and the brush is
@@ -278,6 +302,7 @@ function payNote(saveSys: SaveSystem, bus: EventBus, nowMs = Date.now()): BrushS
       fullBrush: note.fullBrush,
       rinseStepOff: note.rinseStepOff,
       stageEndedAtMs: note.stageEndedAtMs,
+      brushingEndedAtMs: note.brushingEndedAtMs,
     },
     nowMs
   );

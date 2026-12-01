@@ -76,9 +76,17 @@ public struct WatchRitual: Codable, Equatable, Sendable {
     /// Health's entry ends here, not when floss and rinse finished (agy review BUG-03, 29 November).
     /// Optional, so a checkpoint saved before this existed still reads.
     public private(set) var brushingEndedAt: Date?
-    /// When brushing was paused, while it is: a brush ended (or sent to floss) from a pause ended
-    /// at the pause, not at the later tap. Optional, so an older checkpoint still reads.
-    public private(set) var brushPausedAt: Date?
+    /// When the ritual was paused, while it is: a stage ended from a pause (End, Done, Skip or
+    /// "Floss") ended at the pause, not at the later tap. Optional, so an older checkpoint still reads.
+    public private(set) var pausedAt: Date?
+    private var pausedStageEnd: Date? { paused ? pausedAt : nil }
+
+    // `pausedAt` keeps the saved name it had at first, so a checkpoint from build 9 still reads
+    private enum CodingKeys: String, CodingKey {
+        case sessionId, startedAt, stage, stageElapsed, brushedSec, fullBrush, flossOutcome, rinseOutcome
+        case includeRinse, rinseSec, paused, completedAt, waitingSince, stageEndedAt, brushingEndedAt
+        case pausedAt = "brushPausedAt"
+    }
 
     /// Whether floss or rinse is waiting for its Start tap (nothing runs meanwhile).
     public var awaitingStart: Bool { waitingSince != nil }
@@ -282,14 +290,14 @@ public struct WatchRitual: Codable, Equatable, Sendable {
         // nothing runs on a Start card, so there is nothing to pause
         guard stage != .done, paused != on, !awaitingStart else { return nil }
         paused = on
-        brushPausedAt = on && stage == .brushing ? now : nil
+        pausedAt = on ? now : nil
         return on ? .pause : .resume
     }
 
     private mutating func latchBrush(now: Date) {
         fullBrush = brushedSec >= Self.brushSec - GameConfig.brushAlongFullBrushGraceSec
         // paused mid-brush: the brushing ended at the pause (Codex and Antigravity, 29 November)
-        if brushingEndedAt == nil { brushingEndedAt = (paused ? brushPausedAt : nil) ?? now }
+        if brushingEndedAt == nil { brushingEndedAt = pausedStageEnd ?? now }
     }
 
     /// Moves on: floss and rinse wait for their Start tap ("Done" or "Skip" tapped while paused
@@ -316,7 +324,7 @@ public struct WatchRitual: Codable, Equatable, Sendable {
     /// The next stage's Start card. The stage that just ended is remembered (a brush finished from
     /// the card ended then); skipping floss from its card keeps that time for the rinse's card.
     private mutating func awaitStart(_ next: WatchRitualStage, now: Date) -> WatchCue {
-        if !awaitingStart { stageEndedAt = now }
+        if !awaitingStart { stageEndedAt = pausedStageEnd ?? now }
         stage = next
         stageElapsed = 0
         paused = false
@@ -325,8 +333,16 @@ public struct WatchRitual: Codable, Equatable, Sendable {
     }
 
     private mutating func complete(now: Date) -> WatchCue {
-        // finished from a Start card: the brush ended when the last stage stopped, not at the tap
-        let endedAt = awaitingStart ? (stageEndedAt ?? now) : now
+        // finished from a Start card: the brush ended when the last stage stopped, not at the tap;
+        // ended from a pause (End or Done, perhaps long after): at the pause
+        let endedAt: Date
+        if awaitingStart {
+            endedAt = stageEndedAt ?? now
+        } else if stage == .brushing {
+            endedAt = brushingEndedAt ?? now
+        } else {
+            endedAt = pausedStageEnd ?? now
+        }
         stage = .done
         stageElapsed = 0
         paused = false

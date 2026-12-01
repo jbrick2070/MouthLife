@@ -326,7 +326,7 @@ public enum BrushCoachCopy {
         switch (lang, s) {
         case (.english, .outerCheek): return ("OUTSIDE • GUMLINE", "45° ANGLE")
         case (.english, .chewingGrooves): return ("CHEWING GROOVES", "SHORT STROKES")
-        case (.english, .innerTongue): return ("INSIDE • TILT FRONT", "VERTICAL TIP")
+        case (.english, .innerTongue): return ("INSIDE • TILT FRONT", "UP & DOWN")
 
         case (.spanish, .outerCheek): return ("AFUERA • ENCÍA", "ÁNGULO 45°")
         case (.spanish, .chewingGrooves): return ("CARAS DE MASTICAR", "PLANO")
@@ -426,7 +426,7 @@ public enum BrushCoachCopy {
     public static func hubStartBrushLabel(for lang: CoachLanguage, rinse: Bool = true) -> String {
         if !rinse {
             switch lang {
-            case .english: return "2 min Brush • Pick"
+            case .english: return "2-Min Brush • Floss"
             case .spanish: return "2 min Cepillo • Hilo"
             case .french: return "2 min Brosse • Fil"
             case .japanese: return "2分 歯みがき・ピック"
@@ -437,7 +437,7 @@ public enum BrushCoachCopy {
             }
         }
         switch lang {
-        case .english: return "2 min Brush • Pick • Rinse"
+        case .english: return "2-Min Brush • Floss • Rinse"
         case .spanish: return "2 min Cepillo • Hilo • Enjuague"
         case .french: return "2 min Brosse • Fil • Rinçage"
         case .japanese: return "2分 歯みがき・ピック・洗口液"
@@ -506,7 +506,7 @@ public enum BrushCoachCopy {
             if stepIndex == 0 {
                 return (title, "SWISH CHEEK TO CHEEK • 10 mL", "OPTIONAL • AGE 6+")
             } else if stepIndex == 1 {
-                return (title, "PUMP VIGOROUSLY BETWEEN TEETH", "ALL 26 GAPS")
+                return (title, "SWISH BETWEEN YOUR TEETH", "EVERY GAP")
             } else {
                 return (title, "FINAL SWISH • DO NOT SWALLOW", "NO WATER 30 min")
             }
@@ -649,7 +649,7 @@ public enum BrushCoachCopy {
     public static func gyroSwishStatusLabel(isHandheld: Bool, lang: CoachLanguage) -> String {
         if isHandheld {
             switch lang {
-            case .english: return "LIVE TILT SLOSH"
+            case .english: return "TILT TO SWISH"
             case .spanish: return "INCLINA PARA ENJUAGAR"
             case .french: return "INCLINEZ POUR RINCER"
             case .japanese: return "傾けてブクブク連動"

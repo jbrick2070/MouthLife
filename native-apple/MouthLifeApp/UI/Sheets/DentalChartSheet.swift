@@ -11,7 +11,7 @@ public struct DentalChartSheet: View {
 
     // Spot Quiz State
     @State private var quizActive: Bool = false
-    @State private var currentQuestion: DentalSpotQuestion = DentalChart.generateSpotQuizQuestion()
+    @State private var currentQuestion: DentalSpotQuestion = DentalChart.generateSpotQuizQuestion(localize: L10n.t)
     @State private var quizFeedback: DentalSpotAnswerGrade?
     @State private var currentStreak: Int = 0
     @State private var bestStreak: Int = 0
@@ -94,7 +94,7 @@ public struct DentalChartSheet: View {
                     quizActive.toggle()
                     if quizActive {
                         quizFeedback = nil
-                        currentQuestion = DentalChart.generateSpotQuizQuestion()
+                        currentQuestion = DentalChart.generateSpotQuizQuestion(localize: L10n.t)
                     }
                 } label: {
                     Label(L10n.t(quizActive ? "Exit Quiz" : "Spot Quiz"), systemImage: "target")
@@ -131,7 +131,8 @@ public struct DentalChartSheet: View {
                                 Button(L10n.t("Next")) {
                                     quizFeedback = nil
                                     currentQuestion = DentalChart.generateSpotQuizQuestion(
-                                        excludingUniversalNumbers: [currentQuestion.targetUniversal]
+                                        excludingUniversalNumbers: [currentQuestion.targetUniversal],
+                                        localize: L10n.t
                                     )
                                 }
                                 .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.mintClean, darkText: true))
@@ -162,7 +163,8 @@ public struct DentalChartSheet: View {
                         question: currentQuestion,
                         tappedUniversal: tappedUniversal,
                         currentStreak: currentStreak,
-                        bestStreak: bestStreak
+                        bestStreak: bestStreak,
+                        localize: L10n.t
                     )
                     currentStreak = grade.nextStreak
                     bestStreak = grade.bestStreak
@@ -300,7 +302,7 @@ public struct DentalChartSheet: View {
                     Button {
                         selectedLayer = layer.layerKind
                     } label: {
-                        Text(L10n.t("\(layer.emoji) \(layer.layerKind.rawValue.capitalized)"))
+                        Text(layer.emoji + " " + L10n.t(Self.layerPillName(layer.layerKind)))
                             .font(.system(.caption, design: .rounded, weight: .bold))
                             .foregroundStyle(active ? MLTheme.deepOcean : MLTheme.textPrimary)
                             .padding(.horizontal, 10)
@@ -340,6 +342,17 @@ public struct DentalChartSheet: View {
                     .foregroundStyle(MLTheme.mintClean)
             }
             .mlGlassCard()
+        }
+    }
+
+    /// Short pill names, the same words the web uses (`shortName` in CompanionHubOverlay.ts), so each
+    /// one is in the language files; "Ligament" is not, the web calls that layer "Sling".
+    private static func layerPillName(_ kind: ToothLayerId) -> String {
+        switch kind {
+        case .enamel: return "Enamel"
+        case .dentin: return "Dentin"
+        case .pulp: return "Pulp"
+        case .ligament: return "Sling"
         }
     }
 

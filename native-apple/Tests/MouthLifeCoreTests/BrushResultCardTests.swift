@@ -10,11 +10,11 @@ final class BrushResultCardTests: XCTestCase {
     }
 
     func testAGoodTryWithIonsSplitsAtTheBullet() {
-        let card = BrushResultCard(text: "🌱 Good try! +12 F⁻ • Brush the whole 2 minutes to earn a Habit Stamp.")
+        let card = BrushResultCard(text: "🌱 Good try! +12 Fluoride Ions • Brush the whole 2 minutes to earn a Habit Stamp.")
         XCTAssertEqual(card.icon, "🌱")
-        XCTAssertEqual(card.headline, "Good try! +12 F⁻")
+        XCTAssertEqual(card.headline, "Good try! +12 Fluoride Ions")
         XCTAssertEqual(card.detail, "Brush the whole 2 minutes to earn a Habit Stamp.")
-        XCTAssertEqual(card.text, "🌱 Good try! +12 F⁻ • Brush the whole 2 minutes to earn a Habit Stamp.")
+        XCTAssertEqual(card.text, "🌱 Good try! +12 Fluoride Ions • Brush the whole 2 minutes to earn a Habit Stamp.")
     }
 
     func testAMessageWithoutABulletIsAllHeadline() {
@@ -23,17 +23,17 @@ final class BrushResultCardTests: XCTestCase {
         XCTAssertEqual(goodTry.headline, "Good try! Brush the whole 2 minutes to earn a Habit Stamp.")
         XCTAssertNil(goodTry.detail)
 
-        let full = BrushResultCard(text: "🦷 Fresh Mint Smooth Bask! +100 F⁻ & +1 Habit Stamp!")
+        let full = BrushResultCard(text: "🦷 Great job! +100 Fluoride Ions & +1 Habit Stamp!")
         XCTAssertEqual(full.icon, "🦷")
-        XCTAssertEqual(full.headline, "Fresh Mint Smooth Bask! +100 F⁻ & +1 Habit Stamp!")
+        XCTAssertEqual(full.headline, "Great job! +100 Fluoride Ions & +1 Habit Stamp!")
         XCTAssertNil(full.detail)
     }
 
     func testTheRinseSeal() {
-        let card = BrushResultCard(text: "💜 Fluoride Rinse Seal! +100 F⁻ • Spit out, no water for 30 min!")
+        let card = BrushResultCard(text: "💜 Rinse done! +100 Fluoride Ions • Spit out and skip water for 30 minutes.")
         XCTAssertEqual(card.icon, "💜")
-        XCTAssertEqual(card.headline, "Fluoride Rinse Seal! +100 F⁻")
-        XCTAssertEqual(card.detail, "Spit out, no water for 30 min!")
+        XCTAssertEqual(card.headline, "Rinse done! +100 Fluoride Ions")
+        XCTAssertEqual(card.detail, "Spit out and skip water for 30 minutes.")
     }
 
     func testTranslationsSplitTheSameWay() {
@@ -94,11 +94,11 @@ final class BrushResultCardTests: XCTestCase {
 
     /// A short watch brush: the phone's "Good try" words with the watch in front (native only).
     func testAShortWatchBrushKeepsThePhoneWordsBehindTheWatch() {
-        let card = BrushResultCard(text: "🌱 Good try! +12 F⁻ • Brush the whole 2 minutes to earn a Habit Stamp.").withIcon("⌚")
+        let card = BrushResultCard(text: "🌱 Good try! +12 Fluoride Ions • Brush the whole 2 minutes to earn a Habit Stamp.").withIcon("⌚")
         XCTAssertEqual(card.icon, "⌚")
-        XCTAssertEqual(card.headline, "Good try! +12 F⁻")
+        XCTAssertEqual(card.headline, "Good try! +12 Fluoride Ions")
         XCTAssertEqual(card.detail, "Brush the whole 2 minutes to earn a Habit Stamp.")
-        XCTAssertEqual(card.text, "⌚ Good try! +12 F⁻ • Brush the whole 2 minutes to earn a Habit Stamp.")
+        XCTAssertEqual(card.text, "⌚ Good try! +12 Fluoride Ions • Brush the whole 2 minutes to earn a Habit Stamp.")
 
         let plain = BrushResultCard(text: "🌱 Good try! Brush the whole 2 minutes to earn a Habit Stamp.").withIcon("⌚")
         XCTAssertEqual(plain.icon, "⌚")
@@ -129,7 +129,7 @@ final class BrushResultCardTests: XCTestCase {
     /// The offer lives only on a brush's own card: any other words make a card without it, and a
     /// toast is only words.
     func testTheOfferExistsOnlyOnABrushCard() {
-        let goodTry = "🌱 Good try! +12 F⁻ • Brush the whole 2 minutes to earn a Habit Stamp."
+        let goodTry = "🌱 Good try! +12 Fluoride Ions • Brush the whole 2 minutes to earn a Habit Stamp."
         XCTAssertFalse(BrushResultCard(text: goodTry).offersFloss)
         XCTAssertFalse(BrushResultCard(text: "Code imported! Your save is updated.").offersFloss)
 
@@ -140,7 +140,7 @@ final class BrushResultCardTests: XCTestCase {
         XCTAssertEqual(invited.headline, BrushResultCard(text: goodTry).headline)
         XCTAssertEqual(invited.detail, BrushResultCard(text: goodTry).detail)
 
-        let full = BrushResultCard.afterBrush(text: "🦷 Fresh Mint Smooth Bask! +50 F⁻ & +1 Habit Stamp!", fullBrush: true, flossDone: false, flossStarted: false, endedAt: Date())
+        let full = BrushResultCard.afterBrush(text: "🦷 Great job! +50 Fluoride Ions & +1 Habit Stamp!", fullBrush: true, flossDone: false, flossStarted: false, endedAt: Date())
         XCTAssertFalse(full.offersFloss)
         XCTAssertFalse(full.holdsUntilTapped)
         let flossed = BrushResultCard.afterBrush(text: goodTry, fullBrush: false, flossDone: false, flossStarted: true, endedAt: Date())
@@ -191,8 +191,8 @@ final class BrushResultCardTests: XCTestCase {
         for code in ["en"] + L10nCatalogs.languageCodes {
             L10n.setLanguage(code)
             let split = [
-                ("🌱", L10n.t("🌱 Good try! +12 F⁻ • Brush the whole 2 minutes to earn a Habit Stamp.")),
-                ("💜", L10n.t("💜 Fluoride Rinse Seal! +100 F⁻ • Spit out, no water for 30 min!")),
+                ("🌱", L10n.t("🌱 Good try! +12 Fluoride Ions • Brush the whole 2 minutes to earn a Habit Stamp.")),
+                ("💜", L10n.t("💜 Rinse done! +100 Fluoride Ions • Spit out and skip water for 30 minutes.")),
             ]
             for (icon, text) in split {
                 let card = BrushResultCard(text: text)
@@ -202,7 +202,7 @@ final class BrushResultCardTests: XCTestCase {
             }
             let whole = [
                 ("🌱", L10n.t("🌱 Good try! Brush the whole 2 minutes to earn a Habit Stamp.")),
-                ("🦷", L10n.t("🦷 Fresh Mint Smooth Bask! +100 F⁻ & +1 Habit Stamp!")),
+                ("🦷", L10n.t("🦷 Great job! +100 Fluoride Ions & +1 Habit Stamp!")),
             ]
             for (icon, text) in whole {
                 let card = BrushResultCard(text: text)

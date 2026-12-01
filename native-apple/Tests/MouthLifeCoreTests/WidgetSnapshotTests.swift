@@ -100,6 +100,68 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(lateNight.todayStatus(at: at(4, 35), calendar: calendar), .due(bedtime: false))
     }
 
+    /// A brush at 00:20 belongs to the night before (the owner, 29 November): the morning is still
+    /// asked for, and after the morning brush so is the bedtime one. The marks count by date.
+    func testABrushJustPastMidnightLeavesTheDaysBrushesAskedFor() throws {
+        func at(_ h: Int, _ m: Int = 0) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 11, day: 20, hour: h, minute: m))!
+        }
+        var snap = WidgetSnapshot(
+            days: ["2026-11-20": .init(full: 1, tries: 0)], language: "en",
+            lastBrushAt: at(0, 20), lastFullBrushAt: at(0, 20), fullBrushTimes: [BrushDays.wallTime(at(0, 20), calendar: calendar)]
+        )
+        XCTAssertEqual(snap.todayStatus(at: at(6), calendar: calendar), .next(at(7, 30), bedtime: false))
+        XCTAssertEqual(snap.todayStatus(at: at(8), calendar: calendar), .due(bedtime: false))
+        XCTAssertEqual(snap.toothMood(at: at(8), calendar: calendar), .neutral)
+        XCTAssertEqual(snap.today(at: at(8), calendar: calendar), .one(withTry: false))
+
+        snap.days["2026-11-20"] = .init(full: 2, tries: 0)
+        snap.lastFullBrushAt = at(7, 40)
+        snap.fullBrushTimes = [at(0, 20), at(7, 40)].map { BrushDays.wallTime($0, calendar: calendar) }
+        XCTAssertEqual(snap.todayStatus(at: at(9), calendar: calendar), .next(at(19, 30), bedtime: true))
+        XCTAssertEqual(snap.todayStatus(at: at(20), calendar: calendar), .due(bedtime: true))
+        XCTAssertEqual(snap.toothMood(at: at(9), calendar: calendar), .smiling)
+
+        // after midnight, a day with a night and a morning brush but no bedtime one stays "meh"
+        func nextDay(_ h: Int, _ m: Int) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 11, day: 21, hour: h, minute: m))!
+        }
+        XCTAssertEqual(snap.toothMood(at: at(23, 59), calendar: calendar), .meh)
+        XCTAssertEqual(snap.toothMood(at: nextDay(2, 0), calendar: calendar), .meh)
+
+        // a snapshot written before the times were kept still reads, and counts by date
+        let old = Data(#"{"version":1,"days":{},"language":"en","morning":450,"evening":1170}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(WidgetSnapshot.self, from: old).fullBrushTimes)
+    }
+
+    /// A morning time of 4:30 ends the night at 3:30: a 4:00 brush is this morning's, before 5 AM too.
+    func testAnEarlyMorningBrushIsTodaysEvenBeforeFive() {
+        func at(_ h: Int, _ m: Int) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 11, day: 20, hour: h, minute: m))!
+        }
+        let snap = WidgetSnapshot(
+            days: ["2026-11-20": .init(full: 1, tries: 0)], language: "en",
+            lastBrushAt: at(4, 0), lastFullBrushAt: at(4, 0), morning: 4 * 60 + 30, evening: 20 * 60,
+            fullBrushTimes: [BrushDays.wallTime(at(4, 0), calendar: calendar)]
+        )
+        XCTAssertEqual(snap.todayStatus(at: at(4, 35), calendar: calendar), .next(at(20, 0), bedtime: true))
+        XCTAssertEqual(snap.todayStatus(at: at(5, 30), calendar: calendar), .next(at(20, 0), bedtime: true))
+    }
+
+    /// Floss ran on past 5 AM after a night brush: the tooth does not smile over "Time to brush".
+    func testTheToothDoesNotSmileForANightBrushWhoseFlossRanPastFive() {
+        func at(_ h: Int, _ m: Int) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 11, day: 20, hour: h, minute: m))!
+        }
+        let snap = WidgetSnapshot(
+            days: ["2026-11-20": .init(full: 1, tries: 0)], language: "en",
+            lastBrushAt: at(5, 1), lastFullBrushAt: at(5, 1),
+            fullBrushTimes: [BrushDays.wallTime(at(4, 58), calendar: calendar)]
+        )
+        XCTAssertEqual(snap.todayStatus(at: at(8, 0), calendar: calendar), .due(bedtime: false))
+        XCTAssertEqual(snap.toothMood(at: at(8, 0), calendar: calendar), .neutral)
+    }
+
     func testTimelineIsNowThenMidnightsAndBrushTimes() {
         let now = date(2026, 11, 19, 15)
         let dates = WidgetTimeline.entryDates(from: now, calendar: calendar)

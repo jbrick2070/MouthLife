@@ -158,7 +158,7 @@ public struct CompanionHubView: View {
                             Button {
                                 onClaimIdleIons()
                             } label: {
-                                Label(L10n.t("Claim +\(comp.unclaimedIdleIons) F⁻ Bask"), systemImage: "sparkles")
+                                Label(L10n.t("Claim +\(comp.unclaimedIdleIons) Ions"), systemImage: "sparkles")
                             }
                             .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.fluorapatiteGold, darkText: true))
                         }
@@ -256,7 +256,7 @@ public struct CompanionHubView: View {
                                 .background(Capsule().fill(MLTheme.fluorapatiteGold))
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(Text(L10n.t("Claim +\(comp.unclaimedIdleIons) F⁻ Bask")))
+                        .accessibilityLabel(Text(L10n.t("Claim +\(comp.unclaimedIdleIons) Ions")))
                     }
                     Menu {
                         ForEach(HubShortcut.allCases) { shortcut in
@@ -584,7 +584,7 @@ public struct CompanionHubView: View {
                         // The story line lives in the Almanac; here it only shows when it tells you
                         // something you need (how to unlock this world).
                         if !activeUnlocked {
-                            Text(L10n.t("Needs \(activeHost.unlockStampsRequired) Brush Stamps, or clear the world before it"))
+                            Text(L10n.t("Needs \(activeHost.unlockStampsRequired) Habit Stamps, or finish the city before it"))
                                 .font(.system(.caption2, design: .rounded))
                                 .foregroundStyle(MLTheme.amberWarn)
                                 .lineLimit(1)

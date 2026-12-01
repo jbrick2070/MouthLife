@@ -524,7 +524,7 @@ describe('Exit to Hub', () => {
     expect(s.clock.isPacerActive()).toBe(false);
     expect(s.exits()).toBe(1);
     // the hub says it was kept, in the native app's words; no summary is drawn, no "Done" spoken
-    expect(s.hubNote()).toBe('🦷 Fresh Mint Smooth Bask! +50 F⁻ & +1 Habit Stamp!');
+    expect(s.hubNote()).toBe('🦷 Great job! +50 Fluoride Ions & +1 Habit Stamp!');
     expect(s.el('btn-done-pacer')).toBeNull();
     expect(s.spoken).toEqual([]);
     expect(s.sounds).toEqual(['complete']);
@@ -539,7 +539,7 @@ describe('Exit to Hub', () => {
     s.tap('btn-pacer-exit');
     expect(s.paid).toEqual([{ withFlossBonus: true, withMouthwashBonus: false, ionsAwarded: 75, stampAwarded: true }]);
     expect(s.exits()).toBe(1);
-    expect(s.hubNote()).toBe('🦷 Fresh Mint Smooth Bask! +75 F⁻ & +1 Habit Stamp!');
+    expect(s.hubNote()).toBe('🦷 Great job! +75 Fluoride Ions & +1 Habit Stamp!');
   });
 
   it('when the day’s two full rewards are used, the hub says what the small tip was', () => {
@@ -548,13 +548,13 @@ describe('Exit to Hub', () => {
     s.frames(121);
     s.tap('btn-pacer-exit');
     expect(s.paid).toEqual([{ withFlossBonus: false, withMouthwashBonus: false, ionsAwarded: 5, stampAwarded: false }]);
-    expect(s.hubNote()).toBe('🦷 Fresh Mint Smooth Bask! +5 F⁻');
+    expect(s.hubNote()).toBe('🦷 Great job! +5 Fluoride Ions');
   });
 
   it('main.ts shows that note on Home’s brush card', () => {
     const main = readFileSync(join(__dirname, '..', 'src/main.ts'), 'utf8').replace(/\r\n/g, '\n');
     expect(main).toMatch(
-      /onExitToHub: \(hubNote, invitesFloss\) => \{\n\s*switchMode\('HUB'\);[\s\S]*?if \(hubNote\) activeHub\?\.showBrushResult\(hubNote, invitesFloss === true\);/
+      /onExitToHub: \(hubNote, invitesFloss, brushEndedAtMs\) => \{\n\s*switchMode\('HUB'\);[\s\S]*?if \(hubNote\) activeHub\?\.showBrushResult\(hubNote, invitesFloss === true, brushEndedAtMs\);/
     );
   });
 
@@ -587,7 +587,7 @@ describe('Exit to Hub', () => {
     expect(s.paid).toEqual([{ withFlossBonus: false, withMouthwashBonus: false, ionsAwarded: 5, stampAwarded: false }]);
     expect(s.clock.isPacerActive()).toBe(false);
     expect(s.exits()).toBe(1);
-    expect(s.hubNote()).toBe('🌱 Good try! +5 F⁻ • Brush the whole 2 minutes to earn a Habit Stamp.');
+    expect(s.hubNote()).toBe('🌱 Good try! +5 Fluoride Ions • Brush the whole 2 minutes to earn a Habit Stamp.');
     expect(s.el('btn-done-pacer')).toBeNull();
     expect(s.spoken).toEqual([]);
   });
@@ -602,7 +602,7 @@ describe('Exit to Hub', () => {
     expect(s.paid).toEqual([{ withFlossBonus: false, withMouthwashBonus: false, ionsAwarded: 50, stampAwarded: true }]);
     expect(s.clock.isPacerActive()).toBe(false);
     expect(s.exits()).toBe(1);
-    expect(s.hubNote()).toBe('🦷 Fresh Mint Smooth Bask! +50 F⁻ & +1 Habit Stamp!');
+    expect(s.hubNote()).toBe('🦷 Great job! +50 Fluoride Ions & +1 Habit Stamp!');
     expect(s.el('btn-done-pacer')).toBeNull();
     expect(s.spoken).toEqual([]);
     expect(s.sounds).toEqual(['complete']);
@@ -629,7 +629,7 @@ describe('Exit to Hub', () => {
     s.tap('btn-pacer-exit');
     expect(s.paid).toEqual([{ withFlossBonus: true, withMouthwashBonus: false, ionsAwarded: 75, stampAwarded: true }]);
     expect(s.exits()).toBe(1);
-    expect(s.hubNote()).toBe('🦷 Fresh Mint Smooth Bask! +75 F⁻ & +1 Habit Stamp!');
+    expect(s.hubNote()).toBe('🦷 Great job! +75 Fluoride Ions & +1 Habit Stamp!');
     expect(s.spoken).toEqual([]);
   });
 
@@ -670,7 +670,7 @@ describe('review fixes', () => {
     expect(s.clock.isPacerWaiting()).toBe(true);
     expect(s.clock.isPacerPaused()).toBe(false);
     expect(s.pauseChanges.at(-1)).toBe(false); // the music comes back up
-    expect(s.el('btn-pacer-resume')?.hidden).toBe(true); // no dead "TAP TO RESUME"
+    expect(s.el('btn-pacer-resume')?.hidden).toBe(true); // no dead "Resume"
     s.tap('btn-pacer-start-rinse');
     s.frames(5);
     expect(s.clock.getPacerElapsedSec()).toBeCloseTo(170, 1);
@@ -893,7 +893,7 @@ describe('skip to floss: the small two-tap button while brushing', () => {
     s.frames(10);
     s.tap('btn-pacer-exit');
     expect(s.paid).toEqual([{ withFlossBonus: false, withMouthwashBonus: false, ionsAwarded: 5, stampAwarded: false }]);
-    expect(s.hubNote()).toBe('🌱 Good try! +5 F⁻ • Brush the whole 2 minutes to earn a Habit Stamp.');
+    expect(s.hubNote()).toBe('🌱 Good try! +5 Fluoride Ions • Brush the whole 2 minutes to earn a Habit Stamp.');
   });
 });
 

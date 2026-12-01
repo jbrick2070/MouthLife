@@ -592,7 +592,7 @@ public struct BrushAlongView: View {
                         Button {
                             onTogglePause()
                         } label: {
-                            Label(L10n.t("TAP TO RESUME"), systemImage: "play.circle.fill")
+                            Label(L10n.t("Resume"), systemImage: "play.circle.fill")
                                 .font(.system(.caption2, design: .rounded, weight: .heavy))
                         }
                         .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.fluorapatiteGold, darkText: true))
@@ -800,7 +800,7 @@ public struct BrushAlongView: View {
         if isFloss && !includeRinse {
             // Skip goes Home while the rinse is off; this says where it is turned on (the owner's
             // decision, 28 November). The same words as the web card.
-            Text(L10n.t("A grown-up can turn on the rinse in Settings."))
+            Text(L10n.t("You can turn on the rinse in Settings."))
                 .font(.system(.caption2, design: .rounded, weight: .semibold))
                 .foregroundStyle(MLTheme.textMuted)
                 .multilineTextAlignment(.trailing)

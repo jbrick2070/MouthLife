@@ -50,7 +50,7 @@ public enum WatchCopy {
             .done: "Done!", .goodTry: "Good try!",
             .savedOnWatch: "Saved on watch", .sending: "Sending to iPhone",
             .pause: "Pause", .resume: "Resume", .next: "Next", .skip: "Skip", .end: "End",
-            .tapAgain: "Tap again", .keepGoing: "Keep going", .more: "More",
+            .tapAgain: "Tap again", .keepGoing: "Resume", .more: "More",
         ],
         .spanish: [
             .brush: "Cepillar", .floss: "Hilo", .rinse: "Enjuague", .start: "Empezar",

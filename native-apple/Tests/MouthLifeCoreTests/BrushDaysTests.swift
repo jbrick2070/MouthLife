@@ -75,4 +75,64 @@ final class BrushDaysTests: XCTestCase {
         XCTAssertEqual(afterOne[0].slot, .evening)
         XCTAssertEqual(afterOne[0].at, at(2026, 11, 19, 20))
     }
+
+    // The owner, 29 November: a full brush before 5 AM belongs to the night before, so it does not
+    // cancel today's reminders (web twin: tests/brushDays.test.ts).
+    func testABrushBeforeFiveDoesNotCancelTodaysReminders() {
+        func counted(_ full: Int, _ times: [Date], at hour: Int) -> Int {
+            BrushDays.countedToday(fullToday: full, fullBrushTimes: times.map { BrushDays.wallTime($0, calendar: cal) }, now: at(2026, 11, 20, hour), calendar: cal)
+        }
+        let night = at(2026, 11, 20, 0, 20), morning = at(2026, 11, 20, 7, 40)
+        XCTAssertEqual(counted(1, [night], at: 8), 0)
+        XCTAssertEqual(counted(2, [night, morning], at: 20), 1, "the bedtime one is still asked for")
+        XCTAssertEqual(counted(2, [night, at(2026, 11, 20, 0, 50)], at: 8), 0)
+        XCTAssertEqual(counted(1, [at(2026, 11, 20, 5, 0)], at: 8), 1, "5:00 is the day")
+        XCTAssertEqual(counted(2, [night, morning, at(2026, 11, 20, 20)], at: 21), 2, "a third the save no longer counts")
+        XCTAssertEqual(counted(1, [], at: 8), 1, "no times: the save's count")
+        XCTAssertEqual(counted(1, [at(2026, 11, 19, 0, 20)], at: 8), 1, "yesterday's night brush says nothing about today")
+    }
+
+    func testAnEarlyMorningTimeEndsTheNightEarlier() {
+        XCTAssertEqual(BrushDays.nightEndMinutes(morning: BrushDays.defaultMorning), 5 * 60)
+        XCTAssertEqual(BrushDays.nightEndMinutes(morning: 4 * 60 + 30), 3 * 60 + 30)
+        XCTAssertEqual(BrushDays.nightEndMinutes(morning: 30), 0)
+        let early = 4 * 60 + 30
+        func counted(_ times: [Date]) -> Int {
+            BrushDays.countedToday(fullToday: times.count, fullBrushTimes: times.map { BrushDays.wallTime($0, calendar: cal) }, now: at(2026, 11, 20, 12), morning: early, calendar: cal)
+        }
+        XCTAssertEqual(counted([at(2026, 11, 20, 4, 35)]), 1, "the morning brush at its early time")
+        XCTAssertEqual(counted([at(2026, 11, 20, 0, 20)]), 0)
+    }
+
+    func testTheTimeKeptIsWhenTheBrushingEnded() {
+        let brushed = at(2026, 11, 20, 4, 58), paid = at(2026, 11, 20, 5, 1)
+        XCTAssertEqual(BrushDays.reminderTime(brushedAt: brushed, paidAt: paid, calendar: cal), BrushDays.wallTime(brushed, calendar: cal))
+        // floss ran over midnight, or a payment days late: a night brush of the day it is paid
+        let night = BrushDays.wallTime(at(2026, 11, 20, 0, 0), calendar: cal)
+        XCTAssertEqual(BrushDays.reminderTime(brushedAt: at(2026, 11, 19, 23, 58), paidAt: at(2026, 11, 20, 0, 1), calendar: cal), night)
+        XCTAssertEqual(BrushDays.reminderTime(brushedAt: at(2026, 11, 17, 20), paidAt: at(2026, 11, 20, 10), calendar: cal), night)
+        // two brushes paid late on one day stay two, both in the night
+        var kept: [Date] = []
+        for late in [at(2026, 11, 16, 20) + 7, at(2026, 11, 17, 8) + 31] {
+            kept = BrushDays.addingBrushTime(BrushDays.reminderTime(brushedAt: late, paidAt: at(2026, 11, 20, 6), calendar: cal), to: kept)
+        }
+        XCTAssertEqual(kept.count, 2)
+        XCTAssertEqual(BrushDays.countedToday(fullToday: 2, fullBrushTimes: kept, now: at(2026, 11, 20, 7), calendar: cal), 0)
+    }
+
+    func testAMorningBrushStaysAMorningBrushAfterFlyingWest() {
+        var newYork = Calendar(identifier: .gregorian), losAngeles = Calendar(identifier: .gregorian)
+        newYork.timeZone = TimeZone(identifier: "America/New_York")!
+        losAngeles.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        // 07:00 in New York is 04:00 in Los Angeles
+        let brushed = newYork.date(from: DateComponents(year: 2026, month: 11, day: 20, hour: 7))!
+        let kept = BrushDays.wallTime(brushed, calendar: newYork)
+        XCTAssertEqual(BrushDays.countedToday(fullToday: 1, fullBrushTimes: [kept], now: brushed + 3600, calendar: losAngeles), 1)
+    }
+
+    func testTheNewestSixBrushTimesAreKeptEachOnce() {
+        var kept: [Date] = []
+        for h in [5, 1, 3, 3, 2, 4, 7, 6] { kept = BrushDays.addingBrushTime(at(2026, 11, 20, h), to: kept) }
+        XCTAssertEqual(kept, [2, 3, 4, 5, 6, 7].map { at(2026, 11, 20, $0) })
+    }
 }

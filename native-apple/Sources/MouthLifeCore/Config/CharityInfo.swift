@@ -154,7 +154,7 @@ public enum CharityInfo {
     public static let involvementLinks: [CharityLinkItem] = [
         CharityLinkItem(
             id: "volunteer",
-            label: "🤝 Volunteer on a Clinic",
+            label: "🤝 Volunteer at a Clinic",
             url: URL(string: "https://smileonu.org/volunteer-application/")!
         ),
         CharityLinkItem(

@@ -48,7 +48,7 @@ public struct UpgradeLabSheet: View {
                         Spacer()
                     }
 
-                    Text(L10n.t("Upgrades unlock when you earn Brush-Along Habit Stamps or clear worlds. You can also buy them with Fluoride Ions."))
+                    Text(L10n.t("Upgrades unlock when you earn Habit Stamps from 2-Min Brush or finish cities. You can also unlock them with Fluoride Ions."))
                         .font(.system(.caption, design: .rounded))
                         .foregroundStyle(MLTheme.textSecondary)
 
@@ -105,7 +105,10 @@ public struct UpgradeLabSheet: View {
                                                 .foregroundStyle(MLTheme.textMuted)
                                         }
                                         if let worldId = upg.worldClearUnlockId {
-                                            Text(L10n.t("• or Clear \(worldId.replacingOccurrences(of: "_", with: " ").capitalized)"))
+                                            // The city goes by its name, as on the web: "World 1" is in no language file.
+                                            let cityTitle = WorldRegistry.cartridge(forId: worldId)?.title
+                                                ?? worldId.replacingOccurrences(of: "_", with: " ").capitalized
+                                            Text(L10n.t("• or Clear \(L10n.t(cityTitle))"))
                                                 .font(.system(.caption2, design: .rounded, weight: .semibold))
                                                 .foregroundStyle(MLTheme.textMuted)
                                         }

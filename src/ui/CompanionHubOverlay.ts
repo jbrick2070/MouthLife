@@ -46,12 +46,15 @@ import {
   FLOSS_STYLE_KEY,
   MOUTHWASH_STYLE_KEY,
 } from '../engine/persistence/pacerPrefs';
+import { readFullBrushTimes } from '../engine/persistence/pendingBrush';
 import {
   brushCount,
   brushWeek,
   clockToMinutes,
   dateKeyOf,
+  brushesCountedToday,
   dueReminder,
+  orderedReminderTimes,
   minutesToClock,
   REMINDER_TEXT,
   type ReminderSlot,
@@ -455,7 +458,9 @@ export class CompanionHubOverlay implements OverlayView {
     if (!prefs.on) return null;
     const now = new Date();
     const today = this.saveSys.getSave().dailySlotsByDate[dateKeyOf(now)];
-    return dueReminder(now, prefs, today?.fullRewards ?? 0);
+    // a brush made in the night does not cancel today's reminders
+    const morning = orderedReminderTimes(prefs).morning;
+    return dueReminder(now, prefs, brushesCountedToday(today?.fullRewards ?? 0, readFullBrushTimes(), now, morning));
   }
 
   /** True when pressing Back on Home has a guide, sheet or drawer to close before leaving the app. */
@@ -588,9 +593,10 @@ export class CompanionHubOverlay implements OverlayView {
    * `offersFloss` (`brushResultInvitesFloss`: a good try that never reached floss): "Start Flossing"
    * under the words, the floss Start card's own translated words, and the card stays up until it is
    * tapped or its button is used. This card is the only place it ever appears, and it belongs to
-   * that one brush: it goes with the card, with Home, and is never stored.
+   * that one brush: it goes with the card, with Home, and is never stored. The offer runs from
+   * `brushEndedAtMs`, when that brush ended (a pause, perhaps minutes ago), as natively.
    */
-  showBrushResult(text: string, offersFloss = false): void {
+  showBrushResult(text: string, offersFloss = false, brushEndedAtMs = Date.now()): void {
     this.hideBrushResult(true);
     const parts = brushResultParts(uiTranslator.t(text));
     const card = document.createElement('div');
@@ -625,7 +631,7 @@ export class CompanionHubOverlay implements OverlayView {
     words.append(said);
     card.append(words);
     this.brushResultEl = card;
-    this.flossOfferSince = offersFloss ? Date.now() : null;
+    this.flossOfferSince = offersFloss ? brushEndedAtMs : null;
     this.placeBrushResult();
     // Filled a moment after it is on the page, so a screen reader hears the words arrive; then it
     // rises a few points and fades in (Reduce Motion: only fades, see main.css).
@@ -668,7 +674,9 @@ export class CompanionHubOverlay implements OverlayView {
     this.brushResultTimers.push(
       window.setTimeout(
         () => this.hideBrushResult(),
-        offersFloss ? BRUSH_RESULT_FLOSS_OFFER_SEC * 1000 : 40 + BRUSH_RESULT_HOLD_SEC * 1000,
+        offersFloss
+          ? Math.max(0, brushEndedAtMs + BRUSH_RESULT_FLOSS_OFFER_SEC * 1000 - Date.now())
+          : 40 + BRUSH_RESULT_HOLD_SEC * 1000,
       ),
     );
   }
@@ -724,7 +732,7 @@ export class CompanionHubOverlay implements OverlayView {
   private brushButtonHtml(): string {
     // The rinse step is off until a grown-up turns it on; the button names it only when it is on
     // (native: BrushCoachCopy.hubStartBrushLabel(for:rinse:)).
-    const english = readIncludeRinse() ? '🪥 2 min Brush • Pick • Rinse' : '🪥 2 min Brush • Pick';
+    const english = readIncludeRinse() ? '🪥 2-Min Brush • Floss • Rinse' : '🪥 2-Min Brush • Floss';
     const whole = uiTranslator.t(english);
     const lines = homeBrushLabelLines(whole);
     const head = brushResultParts(lines.headline);
@@ -905,13 +913,13 @@ export class CompanionHubOverlay implements OverlayView {
       : inSmoothBask
         ? '✨ Smooth Bask is on • Earning +6 Fluoride Ions each hour'
         : comp.enamelShield < 100
-          ? '⚠️ Sticky treat acid! • Brush-Along or Dive to heal'
+          ? '⚠️ Acid from treats! • 2-Min Brush or Dive to clean'
           : '💧 Teeth are safe • Rub or tap the teeth • Drag the gums to turn';
 
     const splatCount = this.actions.getSplatCount?.() ?? 0;
     const splatHint =
       this.tab === 'companion' && splatCount > 0
-        ? `<div class="splat-hint-pill">🫧 Rub ${splatCount} sugar splat${splatCount > 1 ? 's' : ''} off the 3D teeth — or Brush-Along / Dive to clear!</div>`
+        ? `<div class="splat-hint-pill">🫧 Rub ${splatCount} sugar splat${splatCount > 1 ? 's' : ''} off the teeth, or do a 2-Min Brush or Dive!</div>`
         : '';
     const globeHint =
       this.tab === 'globe'
@@ -1358,7 +1366,7 @@ export class CompanionHubOverlay implements OverlayView {
                   ${rinseOn ? '✓ On' : 'Off'}
                 </button>
               </div>
-              <div id="note-rinse-step" style="font-size:0.72rem;color:var(--text-muted);margin-top:4px;">For grown-ups: ages 6 and up. Follow the label.</div>
+              <div id="note-rinse-step" style="font-size:0.72rem;color:var(--text-muted);margin-top:4px;">Ages 6 and up. Follow the label.</div>
               <div style="font-size:0.72rem;color:var(--text-muted);margin-top:10px;">This week</div>
               <div class="brush-week" role="img" aria-label="${brushes === 1 ? '1 brush this week' : `${brushes} brushes this week`}">
                 ${week
@@ -1392,7 +1400,7 @@ export class CompanionHubOverlay implements OverlayView {
                     </div>`
                   : ''
               }
-              <div id="note-reminders" style="font-size:0.72rem;color:var(--text-muted);margin-top:4px;">For grown-ups. Shows while MouthLife is open.</div>
+              <div id="note-reminders" style="font-size:0.72rem;color:var(--text-muted);margin-top:4px;">Shows while MouthLife is open.</div>
             </div>
             <div style="font-size:0.78rem;color:var(--text-muted);margin-top:10px;">Audio</div>
             <div style="margin-top:6px;background:rgba(4,16,28,0.68);border:1px solid rgba(148,184,204,0.2);border-radius:10px;padding:8px 10px;">
@@ -2260,7 +2268,7 @@ export class CompanionHubOverlay implements OverlayView {
       askGrownUp(() => {
         writeIncludeRinse(true);
         if (this.activeModal === 'profile') this.rerenderModalKeepingScroll('#btn-toggle-rinse');
-      }, 'Only for brushers aged 6 and up.');
+      }, 'Fluoride rinse is for ages 6 and up.');
     });
 
     this.container.querySelector('#btn-toggle-reminders')?.addEventListener('click', () => {
@@ -2458,8 +2466,8 @@ export class CompanionHubOverlay implements OverlayView {
         this.closeActiveModal();
       } catch (err) {
         // Keep the sheet open with the pasted text so the player can fix the code; progress is untouched.
-        const status = this.container?.querySelector<HTMLElement>('#sync-import-status');
-        if (status) status.textContent = importRefusedText(err);
+        // In the refusal's own colour: the line may still be green from "Code pasted".
+        showSyncInlineFeedback(importRefusedText(err), false);
         this.syncRefusal = err;
         txt?.focus();
       }

@@ -253,7 +253,7 @@ struct ParentGateView: View {
     var body: some View {
         // Centred in the half sheet when it fits; at the largest text sizes the card is taller
         // than that, so it scrolls (and the sheet can be pulled up) instead of clipping its title
-        // and "Not now" (agy review BUG-18).
+        // and "Not Now" (agy review BUG-18).
         ViewThatFits(in: .vertical) {
             card.frame(maxWidth: .infinity, maxHeight: .infinity)
             ScrollView { card.frame(maxWidth: .infinity) }
@@ -326,7 +326,7 @@ struct ParentGateView: View {
             .opacity(secondsLeft > 0 ? 0 : 1)
             .disabled(secondsLeft > 0)
             .accessibilityHidden(secondsLeft > 0)
-            Button(L10n.t("Not now")) { dismiss() }
+            Button(L10n.t("Not Now")) { dismiss() }
                 .foregroundStyle(MLTheme.cyanAccent)
         }
         .padding(22)

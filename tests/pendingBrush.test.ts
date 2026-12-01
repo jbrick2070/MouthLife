@@ -4,10 +4,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ClockController } from '../src/engine/ClockController';
 import { EventBus } from '../src/engine/EventBus';
 import { INCLUDE_RINSE_KEY } from '../src/engine/persistence/pacerPrefs';
+import { wallClockMs } from '../src/config/brushDays';
 import {
   BRUSH_LOCK_NAME,
   PAID_BRUSH_SESSIONS_KEY,
   PENDING_BRUSH_KEY,
+  readFullBrushTimes,
   type PendingBrush,
   recoverPendingBrush,
   settleBrush,
@@ -28,8 +30,8 @@ import { BrushAlongOverlay, type BrushAlongOptions } from '../src/ui/BrushAlongO
 
 const ROOT = join(__dirname, '..');
 const read = (path: string) => readFileSync(join(ROOT, path), 'utf8').replace(/\r\n/g, '\n');
-const GOOD_TRY_WORDS = '🌱 Good try! +5 F⁻ • Brush the whole 2 minutes to earn a Habit Stamp.';
-const RINSE_HINT = 'A grown-up can turn on the rinse in Settings.';
+const GOOD_TRY_WORDS = '🌱 Good try! +5 Fluoride Ions • Brush the whole 2 minutes to earn a Habit Stamp.';
+const RINSE_HINT = 'You can turn on the rinse in Settings.';
 
 const screens: BrushAlongOverlay[] = [];
 
@@ -163,15 +165,17 @@ function device(options: { start?: Date; rinse?: boolean; locks?: FakeLocks } = 
   let exits = 0;
   let hubNote: string | undefined;
   let invitesFloss: boolean | undefined;
+  let brushEndedAt: number | undefined;
   const startBrush = (options: BrushAlongOptions = {}): void => {
     screen?.dispose();
     screen = new BrushAlongOverlay(bus, clock, saveSys, quietVoice as never, {
       onActiveQuadrantChanged: () => {},
       onPlayCue: () => {},
-      onExitToHub: (note?: string, invites?: boolean) => {
+      onExitToHub: (note?: string, invites?: boolean, endedAtMs?: number) => {
         exits++;
         hubNote = note;
         invitesFloss = invites;
+        brushEndedAt = endedAtMs;
       },
     }, options);
     screens.push(screen);
@@ -210,6 +214,7 @@ function device(options: { start?: Date; rinse?: boolean; locks?: FakeLocks } = 
     exits: () => exits,
     hubNote: () => hubNote,
     invitesFloss: () => invitesFloss,
+    brushEndedAt: () => brushEndedAt,
   };
 }
 
@@ -382,7 +387,7 @@ describe('Home in the middle of brushing (the owner’s decision 1)', () => {
     d.frames(118.5);
     d.press('exitToHub');
     expect(d.paid).toEqual([{ withFlossBonus: false, withMouthwashBonus: false, ionsAwarded: 50, stampAwarded: true }]);
-    expect(d.hubNote()).toBe('🦷 Fresh Mint Smooth Bask! +50 F⁻ & +1 Habit Stamp!');
+    expect(d.hubNote()).toBe('🦷 Great job! +50 Fluoride Ions & +1 Habit Stamp!');
   });
 });
 
@@ -408,7 +413,7 @@ describe('a floss on its own: "Start Flossing" on a good try’s card (the owner
     d.startBrush();
     d.frames(121);
     d.press('exitToHub');
-    expect(d.hubNote()).toContain('Fresh Mint Smooth Bask!');
+    expect(d.hubNote()).toContain('Great job!');
     expect(d.invitesFloss()).toBe(false);
     d.startBrush();
     d.frames(118.5);
@@ -737,5 +742,78 @@ describe('the rinse hint on the floss card (the owner’s decision 4)', () => {
       // the app's catalog carries the same translation
       expect(nativeCatalogs, lang).toContain(JSON.stringify(catalog[RINSE_HINT]).slice(1, -1));
     }
+  });
+});
+
+describe('a brush paused and ended much later ended at the pause (review, 29 November)', () => {
+  it('the note and the reward are dated at the pause, not when the page was hidden or Home was tapped', () => {
+    const start = new Date(2026, 10, 20, 23, 57, 0);
+    const d = device({ start });
+    d.startBrush();
+    d.frames(118.5);
+    d.press('togglePause');
+    const pausedAt = Date.now();
+    vi.setSystemTime(new Date(2026, 10, 21, 7, 0, 0));
+    d.screen().checkpointNow(); // the page hidden or closed, hours later
+    expect(d.note()!.brushingEndedAtMs).toBe(pausedAt);
+    expect(d.note()!.stageEndedAtMs).toBe(pausedAt);
+    d.press('exitToHub');
+    const days = d.saveSys.getSave().dailySlotsByDate;
+    expect(days['2026-11-20']?.fullRewards).toBe(1);
+    expect(days['2026-11-21']?.fullRewards ?? 0).toBe(0);
+    // the reminders' list of full-brush times has it, at the pause too
+    expect(readFullBrushTimes()).toEqual([wallClockMs(pausedAt)]);
+  });
+
+  it('floss paused and left much later ended at the pause; the reminders keep when the brushing ended', () => {
+    const start = new Date(2026, 10, 21, 0, 18, 0);
+    const d = device({ start, rinse: true });
+    d.startBrush();
+    d.frames(121);
+    const brushedAt = d.note()!.brushingEndedAtMs;
+    d.press('startFloss');
+    d.frames(10);
+    d.press('togglePause');
+    const pausedAt = Date.now();
+    vi.setSystemTime(new Date(2026, 10, 21, 7, 0, 0));
+    // Skip from the pause: the floss ended then, and the rinse card waits from this tap
+    d.press('skipFloss');
+    expect(d.note()!.stageEndedAtMs).toBe(pausedAt);
+    expect(d.paid).toEqual([]);
+    d.press('exitToHub');
+    expect(d.paid).toHaveLength(1);
+    expect(readFullBrushTimes()).toEqual([wallClockMs(brushedAt)]);
+  });
+
+  it('a brush paid days late counts as now, and as a night brush it cancels no reminder', () => {
+    const d = device({ start: new Date(2026, 10, 23, 10, 0, 0) });
+    const old = new Date(2026, 10, 19, 20, 0, 0).getTime();
+    settleBrush(d.saveSys, d.bus, {
+      sessionId: 'b-very-late', withFlossBonus: false, withMouthwashBonus: false, fullBrush: true, rinseStepOff: true,
+      stageEndedAtMs: old,
+    });
+    expect(d.saveSys.getSave().dailySlotsByDate['2026-11-23']?.fullRewards).toBe(1);
+    expect(readFullBrushTimes()).toEqual([wallClockMs(new Date(2026, 10, 23).getTime())]);
+  });
+
+  it('a good try paused past the floss offer’s time gets no "Start Flossing"; a short pause keeps it', () => {
+    const d = device();
+    d.startBrush();
+    d.frames(25);
+    d.press('togglePause');
+    vi.setSystemTime(Date.now() + 15 * 60_000);
+    d.press('exitToHub');
+    expect(d.hubNote()).toContain('Good try!');
+    expect(d.invitesFloss()).toBe(false);
+
+    d.startBrush();
+    d.frames(25);
+    d.press('togglePause');
+    const pausedAt = Date.now();
+    vi.setSystemTime(pausedAt + 60_000);
+    d.press('exitToHub');
+    expect(d.invitesFloss()).toBe(true);
+    // Home's card counts the offer from the pause, not from this tap
+    expect(d.brushEndedAt()).toBe(pausedAt);
   });
 });

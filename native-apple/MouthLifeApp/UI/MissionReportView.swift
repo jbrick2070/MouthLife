@@ -218,7 +218,7 @@ public struct MissionReportView: View {
         Button {
             onReturnToHub()
         } label: {
-            Label(L10n.t("Arch Hub"), systemImage: "house.fill")
+            Label(L10n.t("Home"), systemImage: "house.fill")
         }
         .buttonStyle(MLHomeButtonStyle())
     }

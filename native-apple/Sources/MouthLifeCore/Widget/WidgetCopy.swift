@@ -119,7 +119,7 @@ public enum WidgetCopy {
 
     private static let table: [CoachLanguage: [WidgetWord: String]] = [
         .english: [
-            .todayName: "Today", .weekName: "This week", .lockName: "MouthLife",
+            .todayName: "Today", .weekName: "This Week", .lockName: "2-Min Brush",
             .todayAbout: "Your last brush and the next one.", .weekAbout: "Your brushes this week.", .lockAbout: "Starts the 2-minute brush.",
             .ready: "Ready?", .openApp: "Open MouthLife",
             .lastBrush: "Last brush", .timeToBrush: "Time to brush!", .beforeBed: "Brush before bed", .bedtime: "Before bed", .startsBrush: "Starts the 2-minute brush.", .next: "Next", .allDone: "All done today!", .yesterday: "Yesterday", .tomorrow: "Tomorrow",

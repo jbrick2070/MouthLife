@@ -850,11 +850,11 @@ final class MouthLifeCoreTests: XCTestCase {
 
         // Known text in a slot that carries the spaces round it (web twin in tests/i18n.test.ts).
         let stamp = L10nMatcher(catalog: [
-            "🦷 Fresh Mint Smooth Bask! +{0} F⁻{1}": "🦷 Frische-Minze-Glattglanz! +{0} F⁻{1}",
+            "🦷 Great job! +{0} Fluoride Ions{1}": "🦷 Frische-Minze-Glattglanz! +{0} F⁻{1}",
             "& +1 Habit Stamp!": "& +1 Routine-Stempel!"
         ])
-        XCTAssertEqual(stamp.translate("🦷 Fresh Mint Smooth Bask! +5 F⁻ & +1 Habit Stamp!"), "🦷 Frische-Minze-Glattglanz! +5 F⁻ & +1 Routine-Stempel!")
-        XCTAssertEqual(stamp.translate("🦷 Fresh Mint Smooth Bask! +5 F⁻"), "🦷 Frische-Minze-Glattglanz! +5 F⁻")
+        XCTAssertEqual(stamp.translate("🦷 Great job! +5 Fluoride Ions & +1 Habit Stamp!"), "🦷 Frische-Minze-Glattglanz! +5 F⁻ & +1 Routine-Stempel!")
+        XCTAssertEqual(stamp.translate("🦷 Great job! +5 Fluoride Ions"), "🦷 Frische-Minze-Glattglanz! +5 F⁻")
     }
 
     func testL10nLoadsEveryBundledLanguageAndFallsBackToEnglish() {

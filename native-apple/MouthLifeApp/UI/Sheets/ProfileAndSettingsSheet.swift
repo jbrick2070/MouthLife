@@ -120,7 +120,7 @@ public struct ProfileAndSettingsSheet: View {
                 VStack(alignment: .leading, spacing: 16) {
                     // Host Profile Card
                     VStack(alignment: .leading, spacing: 12) {
-                        Text(L10n.t("HOST PROFILE"))
+                        Text(L10n.t("PROFILE"))
                             .font(.system(.caption, design: .rounded, weight: .bold))
                             .foregroundStyle(MLTheme.cyanAccent)
 
@@ -134,7 +134,7 @@ public struct ProfileAndSettingsSheet: View {
                                 saveProfile(newValue, skinToneIndex, homeCityId)
                             }
 
-                        Text(L10n.t("Skin Tone Swatch"))
+                        Text(L10n.t("Skin Tone"))
                             .font(.system(.caption, design: .rounded, weight: .semibold))
                             .foregroundStyle(MLTheme.textSecondary)
 
@@ -221,9 +221,9 @@ public struct ProfileAndSettingsSheet: View {
                         ))
                             .font(.system(.subheadline, design: .rounded, weight: .medium))
                             .tint(MLTheme.mintClean)
-                            .accessibilityHint(L10n.t("For grown-ups: ages 6 and up. Follow the label."))
+                            .accessibilityHint(L10n.t("Ages 6 and up. Follow the label."))
 
-                        Text(L10n.t("For grown-ups: ages 6 and up. Follow the label."))
+                        Text(L10n.t("Ages 6 and up. Follow the label."))
                             .font(.system(.caption, design: .rounded))
                             .foregroundStyle(MLTheme.textSecondary)
                             .accessibilityHidden(true)
@@ -276,8 +276,8 @@ public struct ProfileAndSettingsSheet: View {
                         }
 
                         Text(remindersBlocked
-                            ? L10n.t("Notifications are off for MouthLife. A grown-up can allow them in Settings.")
-                            : L10n.t("For grown-ups: a gentle nudge at these times."))
+                            ? L10n.t("Notifications are off. Turn them on in Settings.")
+                            : L10n.t("Sends a gentle reminder each morning and evening."))
                             .font(.system(.caption, design: .rounded))
                             .foregroundStyle(MLTheme.textSecondary)
 
@@ -303,15 +303,15 @@ public struct ProfileAndSettingsSheet: View {
                                 .padding(.top, 6)
 
                             Text(healthBlocked
-                                ? L10n.t("Health access is off. A grown-up can allow it in the Health app.")
-                                : L10n.t("For grown-ups: each brush is saved to Health."))
+                                ? L10n.t("Health access is off. Allow it in the Health app.")
+                                : L10n.t("Saves each brush to Apple Health."))
                                 .font(.system(.caption, design: .rounded))
                                 .foregroundStyle(MLTheme.textSecondary)
                         }
                     }
                     .mlGlassCard()
                     .sheet(isPresented: $showRinseGate) {
-                        ParentGateView(note: L10n.t("Only for brushers aged 6 and up.")) {
+                        ParentGateView(note: L10n.t("Fluoride rinse is for ages 6 and up.")) {
                             includeRinse = true
                             onChangeIncludeRinse(true)
                         }
@@ -362,7 +362,7 @@ public struct ProfileAndSettingsSheet: View {
 
                     // Procedural Audio Synthesizer Card
                     VStack(alignment: .leading, spacing: 12) {
-                        Text(L10n.t("PROCEDURAL AVAUDIOENGINE SYNTH"))
+                        Text(L10n.t("SOUND"))
                             .font(.system(.caption, design: .rounded, weight: .bold))
                             .foregroundStyle(MLTheme.cyanAccent)
 
@@ -392,7 +392,7 @@ public struct ProfileAndSettingsSheet: View {
 
                         VStack(alignment: .leading, spacing: 4) {
                             HStack {
-                                Text(L10n.t("ASMR Scrub & Glass-Harp SFX"))
+                                Text(L10n.t("Sound Effects"))
                                 Spacer()
                                 Text(L10n.t("\(Int((sfxVolume * 100).rounded()))%"))
                                     .monospacedDigit()
@@ -578,7 +578,7 @@ struct PrivacyPolicyView: View {
 
     private let sections: [(String, String)] = [
         ("No personal data", "MouthLife does not collect, send, rent or sell any personal data, analytics, device identifiers, location or usage data. There are no accounts, no tracking and no advertising."),
-        ("Everything stays on this device", "Progress, Habit Stamps and settings are saved only on this device. A Sync Code or backup file is made on the device, and only you can copy it to your other devices. A grown-up can erase all saved data at any time with Erase Save. On iPhone, a grown-up can choose to save each brush to Apple Health; MouthLife never reads health data."),
+        ("Everything stays on this device", "Progress, Habit Stamps and settings are saved only on this device. A Sync Code or backup file is made on the device, and only you can copy it to your other devices. All saved data can be erased at any time with Erase Save. On iPhone and iPad, you can choose to save each brush to Apple Health; MouthLife never reads health data."),
         ("Not medical advice", "MouthLife is an educational game and a 2-minute brushing timer. It is not a substitute for advice, diagnosis or treatment from a dentist. Ask a dentist or dental hygienist about your oral health."),
         ("Charity links", "The charity pages are optional and open only after a grown-up answers a question. MouthLife is not affiliated with these charities, takes no fee and never handles donations; each website has its own policies."),
     ]

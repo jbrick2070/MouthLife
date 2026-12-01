@@ -933,12 +933,12 @@ function bootstrapMouthLife(): void {
         onPlayCue: (kind) => sound.playPacerCue(kind),
         onPlayPip: (secondsLeft, isUpper) => sound.playPacerAnticipationPip(secondsLeft, isUpper),
         onPlaySwish: (pan, intensity) => sound.playMouthwashSwish(pan, intensity),
-        onExitToHub: (hubNote, invitesFloss) => {
+        onExitToHub: (hubNote, invitesFloss, brushEndedAtMs) => {
           switchMode('HUB');
           // A brush saved on the way out (Exit from a card between stages) says what it earned, on
           // Home's brush card (bigger and longer than the status pill); a good try left before floss
           // came up also offers "Start Flossing" there.
-          if (hubNote) activeHub?.showBrushResult(hubNote, invitesFloss === true);
+          if (hubNote) activeHub?.showBrushResult(hubNote, invitesFloss === true, brushEndedAtMs);
         },
         isMuted: () => sound.isMuted(),
         onToggleMute: () => sound.toggleMute(),

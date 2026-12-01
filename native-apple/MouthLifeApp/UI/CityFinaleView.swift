@@ -215,6 +215,8 @@ final class FinaleClock {
     /// The app is away (in the background, hidden or minimised): a show that has not begun waits
     /// for it to come back. Kept here, on the class, so a closure never reads a stale copy.
     var appAway = false
+    /// A call or Siri has the sound: a show that has not begun waits for it to end, too.
+    var interrupted = false
     /// The finale's screen has gone: nothing may start after this (a late prepare or timeout).
     var closed = false
     /// The show's time at the last try to start a song that would not start (muted, or the sound
@@ -408,6 +410,12 @@ public struct CityFinaleView: View {
                     .onChanged { value in
                         if !dragging {
                             dragging = true
+                            // A finger means the player is back: iOS does not promise to say that
+                            // an interruption ended, so it must not hold the show for good.
+                            if clock.interrupted {
+                                clock.interrupted = false
+                                carryOn()
+                            }
                             touchBegan(at: value.location)
                         } else if touchHeld {
                             stage?.touchMailbox.move(value.location)
@@ -457,17 +465,27 @@ public struct CityFinaleView: View {
                 clock.appAway = true
                 clock.pause(at: Date())
             } else if phase == .active {
+                #if os(macOS)
+                // a scene can turn active while the app is still hidden or minimised
+                macAwayChanged()
+                #else
+                // back on screen: a call or Siri that held the show is over for it (the sound
+                // engine forgets its interruption here too, `resumeFromForeground`)
                 clock.appAway = false
-                if clock.started { clock.resume(at: Date()) } else { beginWhenReady() }
+                clock.interrupted = false
+                carryOn()
+                #endif
             }
         }
         // A call or Siri: the same pause, and the show resumes when the sound comes back (if the
         // app is on screen; otherwise when it returns).
         .onReceive(NotificationCenter.default.publisher(for: .mouthLifeAudioInterruption)) { note in
             if note.userInfo?["began"] as? Bool == true {
+                clock.interrupted = true
                 clock.pause(at: Date())
-            } else if !clock.appAway {
-                clock.resume(at: Date())
+            } else {
+                clock.interrupted = false
+                if !clock.appAway { carryOn() }
             }
         }
         #if os(macOS)
@@ -490,21 +508,24 @@ public struct CityFinaleView: View {
         if away {
             releaseTouch()
             clock.pause(at: Date())
-        } else if clock.started {
-            clock.resume(at: Date())
         } else {
-            beginWhenReady()
+            carryOn()
         }
     }
     #endif
+
+    /// Nothing holds the show any more: it carries on from where it paused, or starts if it had not.
+    private func carryOn() {
+        if clock.started { clock.resume(at: Date()) } else { beginWhenReady() }
+    }
 
     /// How long the show waits for SceneKit to prepare the scene before starting anyway.
     private static let prepareTimeoutSec = 1.5
 
     /// Starts the show's clock and song, once: when the scene is prepared, or at the timeout.
     private func beginWhenReady() {
-        // Not while the app is away: it starts when the app comes back.
-        guard !clock.started, !clock.closed, stage != nil, !clock.appAway else { return }
+        // Not while the app is away or a call has the sound: it starts when that is over.
+        guard !clock.started, !clock.closed, stage != nil, !clock.appAway, !clock.interrupted else { return }
         clock.begin()
     }
 

@@ -78,6 +78,80 @@ export const REMINDER_TEXT: Record<ReminderSlot, string> = {
 };
 
 /**
+ * A full brush before this hour belongs to the night before (native `BrushDays.dayStartHour`); an
+ * early morning time ends the night sooner (`nightEndMinutes`).
+ */
+export const BRUSH_DAY_START_HOUR = 5;
+/** How many full-brush times the device keeps for `brushesCountedToday` (native `brushTimesKept`). */
+export const FULL_BRUSH_TIMES_KEPT = 6;
+
+/**
+ * Where the night ends, in minutes after midnight: 5 AM, or an hour before a morning time set early
+ * enough that its own brush would otherwise count as the night's.
+ */
+export function nightEndMinutes(morning: number): number {
+  return Math.max(0, Math.min(BRUSH_DAY_START_HOUR * 60, morning - 60));
+}
+
+/**
+ * `ms` as this device's clock showed it, kept as if it were UTC. Brush times are stored so: a brush
+ * made in the morning stays a morning brush of that date after the time zone changes. Native twin:
+ * `BrushDays.wallTime`.
+ */
+export function wallClockMs(ms: number): number {
+  return ms - new Date(ms).getTimezoneOffset() * 60_000;
+}
+
+/** The date key (`dateKeyOf`) a wall time shows. */
+function wallDateKey(wallMs: number): string {
+  const d = new Date(wallMs);
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${m}-${day}`;
+}
+
+/**
+ * Today's full brushes as the reminders count them: a brush made in the night (`nightEndMinutes`)
+ * counts for its date in the log and the rewards, but not here, so a brush just past midnight does
+ * not cancel the morning's reminder (the owner's decision, 29 November). `fullToday` is the save's
+ * count for today; `fullBrushTimes` are when this device's recent full brushes ended, as wall times
+ * (`wallClockMs`). A brush this device never timed (a Sync Code carries counts only) counts only as
+ * far as the save's count goes, so after a night brush here it may still be asked for. Native twin:
+ * `BrushDays.countedToday`.
+ */
+export function brushesCountedToday(
+  fullToday: number,
+  fullBrushTimes: readonly number[],
+  now: Date,
+  morning = DEFAULT_REMINDER_TIMES.morning
+): number {
+  const key = dateKeyOf(now);
+  const today = fullBrushTimes.filter((t) => wallDateKey(t) === key);
+  const nightEnd = nightEndMinutes(morning);
+  const night = today.filter((t) => new Date(t).getUTCHours() * 60 + new Date(t).getUTCMinutes() < nightEnd).length;
+  // the save counts at most the goal, so a third brush shows only in the times
+  return Math.min(BRUSH_GOAL_PER_DAY, Math.max(0, fullToday - night, today.length - night));
+}
+
+/**
+ * The wall time kept for `brushesCountedToday`: when the brushing ended. `paidAtMs` is the day the
+ * brush is paid for; one brushed on an earlier day (floss ran over midnight, or a very late payment,
+ * which counts as now) is a night brush of the paid day. Native twin: `BrushDays.reminderTime`.
+ */
+export function reminderTimeMs(brushedAtMs: number, paidAtMs: number): number {
+  const paid = new Date(paidAtMs);
+  if (dateKeyOf(new Date(brushedAtMs)) === dateKeyOf(paid)) return wallClockMs(brushedAtMs);
+  // in the paid day's first minute, each brush at its own second, so that two stay two
+  const dayStart = new Date(paid.getFullYear(), paid.getMonth(), paid.getDate()).getTime();
+  return wallClockMs(dayStart + Math.max(0, brushedAtMs % 60_000));
+}
+
+/** `times` with `ms` added: the newest FULL_BRUSH_TIMES_KEPT, each once, oldest first. */
+export function addingBrushTime(ms: number, times: readonly number[]): number[] {
+  return [...new Set([...times, ms])].sort((a, b) => a - b).slice(-FULL_BRUSH_TIMES_KEPT);
+}
+
+/**
  * Whether a reminder at this slot is still wanted today: the morning one only if nothing is brushed
  * yet today, the evening one only while today's brushes are not all done.
  */

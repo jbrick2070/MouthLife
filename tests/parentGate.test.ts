@@ -582,7 +582,7 @@ describe('the grown-up question: the card', () => {
     const words = [c.shade, ...c.shade.querySelectorAll('div'), ...c.shade.querySelectorAll('button')]
       .map((el) => el.textContent)
       .filter((text) => /[A-Za-z]/.test(text));
-    expect(words.sort()).toEqual(['For grown-ups', 'Not now']);
+    expect(words.sort()).toEqual(['For grown-ups', 'Not Now']);
     // Without a note the note line stays hidden.
     expect(c.note.hidden).toBe(true);
   });
@@ -607,7 +607,7 @@ describe('the grown-up question: the card', () => {
     expect(second.sum.textContent).toMatch(/^\d+ × \d+ = \?$/);
   });
 
-  it('"Not now", a tap outside the card and Escape close it without a pass or a lock', async () => {
+  it('"Not Now", a tap outside the card and Escape close it without a pass or a lock', async () => {
     const { askGrownUp } = await gate();
     let passed = 0;
     const ask = () => {
@@ -657,10 +657,10 @@ describe('the grown-up question: the card', () => {
 
     // Asked again at once, for something else: the same card, with an hourglass where the sum was.
     let rinse = 0;
-    askGrownUp(() => void (rinse += 1), 'Only for brushers aged 6 and up.');
+    askGrownUp(() => void (rinse += 1), 'Fluoride rinse is for ages 6 and up.');
     const locked = card();
     expect(locked.shade.attrs.get('aria-label')).toBe('For grown-ups');
-    expect(locked.note.textContent).toBe('Only for brushers aged 6 and up.');
+    expect(locked.note.textContent).toBe('Fluoride rinse is for ages 6 and up.');
     expect(locked.note.hidden).toBe(false);
     expect(locked.wait.hidden).toBe(false);
     expect(locked.wait.textContent).toBe('⏳ 30');
@@ -671,14 +671,14 @@ describe('the grown-up question: the card', () => {
     expect(locked.answers.map((button) => button.dataset.answer)).toEqual(['', '', '', '']);
     expect(locked.labels).toEqual(['', '', '', '']);
     expect([locked.shade, ...locked.shade.querySelectorAll('div'), ...locked.shade.querySelectorAll('span')].some((el) => /\d+ × \d+/.test(el.textContent))).toBe(false);
-    // "Not now" is where the keyboard starts, and a tap where an answer was does nothing.
+    // "Not Now" is where the keyboard starts, and a tap where an answer was does nothing.
     expect(page.activeElement).toBe(locked.notNow);
     locked.answers[0].click();
     (locked.answers[1].querySelector('span') ?? locked.answers[1]).click();
     expect(locked.shade.removed).toBe(false);
     expect(rinse).toBe(0);
 
-    // "Not now" always works, and the lock stays for the next use.
+    // "Not Now" always works, and the lock stays for the next use.
     vi.advanceTimersByTime(10_000);
     expect(locked.wait.textContent).toBe('⏳ 20');
     locked.notNow.click();
@@ -869,7 +869,7 @@ describe('the grown-up question: keys stay inside it', () => {
     expect(behind.heard).toEqual(['Escape']);
   });
 
-  it('Tab walks the four answers and "Not now", round and round, and never leaves', async () => {
+  it('Tab walks the four answers and "Not Now", round and round, and never leaves', async () => {
     const { askGrownUp } = await import('../src/ui/parentGate');
     const behind = sheetBehind();
     askGrownUp(() => {});
@@ -903,7 +903,7 @@ describe('the grown-up question: keys stay inside it', () => {
     expect(c.shade.removed).toBe(false);
   });
 
-  it('while locked, Tab stays on "Not now": the hidden answers cannot be reached', async () => {
+  it('while locked, Tab stays on "Not Now": the hidden answers cannot be reached', async () => {
     const { askGrownUp } = await import('../src/ui/parentGate');
     const behind = sheetBehind();
     askGrownUp(() => {});
@@ -938,11 +938,11 @@ describe('the grown-up question: keys stay inside it', () => {
     const { askGrownUp } = await import('../src/ui/parentGate');
     const ways: Record<string, () => void> = {
       'the right answer': () => card().tap('right'),
-      '"Not now"': () => card().notNow.click(),
+      '"Not Now"': () => card().notNow.click(),
       'a tap outside': () => card().shade.click(),
       Escape: () => void press('Escape'),
       'a wrong answer': () => card().tap('wrong'),
-      '"Not now" while locked': () => card().notNow.click(),
+      '"Not Now" while locked': () => card().notNow.click(),
       'Escape while locked': () => void press('Escape'),
     };
     for (const [name, closeIt] of Object.entries(ways)) {

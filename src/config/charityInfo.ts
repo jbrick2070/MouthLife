@@ -110,7 +110,7 @@ export const SMILE_ON_U_CHARITY: SmileOnUCharityInfo = {
   involvementLinks: [
     {
       id: 'volunteer',
-      label: '🤝 Volunteer on a Clinic',
+      label: '🤝 Volunteer at a Clinic',
       url: 'https://smileonu.org/volunteer-application/',
     },
     {

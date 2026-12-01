@@ -139,7 +139,7 @@ function showGate(href: string): void {
 
 /**
  * Ask the grown-up question, then run `onPass` only after the right answer. A wrong answer closes
- * it and locks it for half a minute; "Not now" just closes it. `note` is an optional line saying
+ * it and locks it for half a minute; "Not Now" just closes it. `note` is an optional line saying
  * what the grown-up agrees to.
  *
  * Opened while it is locked, the card shows an hourglass and the seconds left where the sum would
@@ -175,7 +175,7 @@ export function askGrownUp(onPass: () => void, note?: string): void {
       <div data-gate-answers style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
         ${answerButton.repeat(4)}
       </div>
-      <button type="button" class="btn btn-sm" data-close>Not now</button>
+      <button type="button" class="btn btn-sm" data-close>Not Now</button>
     </div>`;
   const noteEl = shade.querySelector<HTMLElement>('[data-gate-note]');
   if (note && noteEl) {
@@ -287,7 +287,7 @@ export function askGrownUp(onPass: () => void, note?: string): void {
     }
     if (e.key !== 'Tab') return;
     e.stopPropagation();
-    // The buttons that can be chosen now: the four answers (not while locked) and "Not now".
+    // The buttons that can be chosen now: the four answers (not while locked) and "Not Now".
     const items = Array.from(shade.querySelectorAll<HTMLElement>('button:not([disabled])'));
     if (items.length === 0) {
       e.preventDefault();
@@ -331,7 +331,7 @@ export function askGrownUp(onPass: () => void, note?: string): void {
   document.body.appendChild(shade);
   window.addEventListener('keydown', onKey, true);
   shade.addEventListener('click', onClick);
-  // While locked, "Not now" is the one button that works, so that is where the keyboard starts.
+  // While locked, "Not Now" is the one button that works, so that is where the keyboard starts.
   (secondsLeft > 0 ? closeButton : answerButtons[0])?.focus();
 }
 

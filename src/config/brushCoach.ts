@@ -255,7 +255,7 @@ const SURFACE_BADGES: PerLang<readonly [Badge, Badge, Badge]> = {
   en: [
     { headline: 'OUTSIDE • GUMLINE', angleTag: '45° ANGLE' },
     { headline: 'CHEWING GROOVES', angleTag: 'SHORT STROKES' },
-    { headline: 'INSIDE • TILT FRONT', angleTag: 'VERTICAL TIP' },
+    { headline: 'INSIDE • TILT FRONT', angleTag: 'UP & DOWN' },
   ],
   es: [
     { headline: 'AFUERA • ENCÍA', angleTag: 'ÁNGULO 45°' },
@@ -365,7 +365,7 @@ const FLOSS_HEADLINES: Record<
 };
 
 const HUB_START_LABEL: PerLang<string> = {
-  en: '2 min Brush • Pick • Rinse',
+  en: '2-Min Brush • Floss • Rinse',
   es: '2 min Cepillo • Hilo • Enjuague',
   fr: '2 min Brosse • Fil • Rinçage',
   ja: '2分 歯みがき・ピック・洗口液',
@@ -377,7 +377,7 @@ const HUB_START_LABEL: PerLang<string> = {
 
 /** The same with the rinse step off (the default until a grown-up turns it on): no rinse named. */
 const HUB_START_LABEL_NO_RINSE: PerLang<string> = {
-  en: '2 min Brush • Pick',
+  en: '2-Min Brush • Floss',
   es: '2 min Cepillo • Hilo',
   fr: '2 min Brosse • Fil',
   ja: '2分 歯みがき・ピック',
@@ -429,7 +429,7 @@ const MOUTHWASH_HEADLINES: PerLang<{ title: string; steps: readonly [RinseStep, 
     title: 'FLUORIDE RINSE',
     steps: [
       { actionBadge: 'SWISH CHEEK TO CHEEK • 10 mL', ruleTag: 'OPTIONAL • AGE 6+' },
-      { actionBadge: 'PUMP VIGOROUSLY BETWEEN TEETH', ruleTag: 'ALL 26 GAPS' },
+      { actionBadge: 'SWISH BETWEEN YOUR TEETH', ruleTag: 'EVERY GAP' },
       { actionBadge: 'FINAL SWISH • DO NOT SWALLOW', ruleTag: 'NO WATER 30 min' },
     ],
   },
@@ -518,7 +518,7 @@ const SPOKEN_STAGE_WORDS: PerLang<Record<SpokenStageWord, string>> = {
 };
 
 const GYRO_STATUS: PerLang<{ handheld: string; auto: string }> = {
-  en: { handheld: 'LIVE TILT SLOSH', auto: 'AUTO • PICK UP TO TILT' },
+  en: { handheld: 'TILT TO SWISH', auto: 'AUTO • PICK UP TO TILT' },
   es: { handheld: 'INCLINA PARA ENJUAGAR', auto: 'AUTO • TOMA PARA INCLINAR' },
   fr: { handheld: 'INCLINEZ POUR RINCER', auto: 'AUTO • PRENEZ POUR INCLINER' },
   ja: { handheld: '傾けてブクブク連動', auto: '自動 • 手に持つと傾き連動' },

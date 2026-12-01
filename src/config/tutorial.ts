@@ -87,7 +87,7 @@ export const TUTORIAL_PAGES: readonly TutorialPage[] = [
   {
     id: 'brush',
     title: '2-Min Brush',
-    body: 'Brush your real teeth where the glow shows. A chime means move on. Floss comes next, and a rinse if a grown-up turns it on.',
+    body: 'Brush your real teeth where the glow shows. A chime means move on. Floss comes next, and a rinse if it is on in Settings.',
     controls: all(HANDS_FREE),
     frames: ['brush-1', 'brush-2'],
   },
@@ -242,7 +242,7 @@ export const TUTORIAL_COPY = {
   offerTitle: 'How to play',
   offerBody: 'A one-minute guide to the games and controls.',
   offerAccept: 'Show me',
-  offerDecline: 'Not now',
+  offerDecline: 'Not Now',
 } as const;
 
 /** Every picture the guide uses, so a test can check each one is really in the project. */

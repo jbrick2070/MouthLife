@@ -39,7 +39,7 @@ public struct SyncSaveSheet: View {
                             .font(.system(.footnote, design: .rounded))
                             .foregroundStyle(MLTheme.textSecondary)
 
-                        Text(L10n.t(exportedCode))
+                        Text(verbatim: exportedCode)
                             .font(.system(size: 11, weight: .medium, design: .monospaced))
                             .foregroundStyle(MLTheme.textPrimary)
                             .lineLimit(4)
@@ -73,7 +73,7 @@ public struct SyncSaveSheet: View {
                             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06)))
 
                         HStack(spacing: 10) {
-                            Button(L10n.t("Paste Clipboard")) {
+                            Button(L10n.t("Paste")) {
                                 if let str = readClipboard() {
                                     importInput = str
                                 }
@@ -108,7 +108,7 @@ public struct SyncSaveSheet: View {
                 .padding(16)
             }
             .background(MLTheme.deepOcean.ignoresSafeArea())
-            .navigationTitle(L10n.t("Save & ML2: Sync"))
+            .navigationTitle(L10n.t("Sync Code"))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -146,7 +146,16 @@ public struct SyncSaveSheet: View {
         guard case .success(let urls) = result, let url = urls.first else { return }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url), data.count <= 262_144,
+        // A backup is a few KB: a huge file is refused before it is read (review T6, 30 November).
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        guard size <= 262_144, let handle = try? FileHandle(forReadingFrom: url) else {
+            statusIsError = true
+            statusMessage = SyncCodeError.invalidJson.localizedDescription
+            return
+        }
+        defer { try? handle.close() }
+        // read one byte past the limit, so a file whose size was not reported is still caught
+        guard let data = try? handle.read(upToCount: 262_145), data.count <= 262_144,
               let text = String(data: data, encoding: .utf8)
         else {
             statusIsError = true
@@ -207,7 +216,7 @@ public struct SyncRestoreSheet: View {
                     .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06)))
 
                 HStack(spacing: 10) {
-                    Button(L10n.t("Paste Clipboard")) {
+                    Button(L10n.t("Paste")) {
                         if let str = readClipboard() { importInput = str }
                     }
                     .buttonStyle(MLGlassPillButtonStyle(tint: MLTheme.cyanAccent))
@@ -240,7 +249,7 @@ public struct SyncRestoreSheet: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.t("Not now")) { dismiss() }
+                    Button(L10n.t("Not Now")) { dismiss() }
                         .foregroundStyle(MLTheme.cyanAccent)
                 }
             }

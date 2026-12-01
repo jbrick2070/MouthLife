@@ -30,6 +30,11 @@ public final class AppCoordinator {
     /// of the save or the Sync Code.
     private static let lastBrushDefaultsKey = "mouthlife.widget.lastBrushAt"
     private static let lastFullBrushDefaultsKey = "mouthlife.widget.lastFullBrushAt"
+    /// When the recent full brushes ended, as wall times (`BrushDays.countedToday`); on the device only.
+    private static let fullBrushTimesDefaultsKey = "mouthlife.fullBrushTimes"
+    private var fullBrushTimes: [Date] {
+        UserDefaults.standard.array(forKey: Self.fullBrushTimesDefaultsKey) as? [Date] ?? []
+    }
     public var earthRadioEnabled: Bool = NativeSoundEngine.shared.isEarthRadioEnabled
     public var hubRadioStation: RadioStation = NativeSoundEngine.shared.isEarthRadioEnabled ? .city("world_1") : .sanctuary
     public var brushRadioStation: RadioStation = .livingClock
@@ -111,9 +116,11 @@ public final class AppCoordinator {
     public private(set) var pacerBrushedFullTime: Bool = false
     /// How long this session brushed and when brushing (not floss or rinse) ended, for Health.
     @ObservationIgnored private var pacerBrushing: (sec: Double, endedAt: Date)?
-    /// When the player paused brushing, while it stays paused: brushing ended then, if the next tap
-    /// ends the brush or goes to floss (the watch twin: `WatchRitual.brushPausedAt`).
-    @ObservationIgnored private var pacerBrushPausedAt: Date?
+    /// When the player paused, while it stays paused (the watch twin: `WatchRitual.pausedAt`).
+    @ObservationIgnored private var pacerPausedAt: Date?
+    /// That moment while paused, else nil: a stage ended, skipped, left or noted from a pause ended
+    /// then, not at the later tap or when the phone was locked.
+    private var pausedStageEnd: Date? { pacerIsPaused ? pacerPausedAt : nil }
     public var pacerElapsedSec: Double = 0.0
     public var pacerIsPaused: Bool = false
     public var pacerInFlossBonus: Bool = false
@@ -324,7 +331,8 @@ public final class AppCoordinator {
             lastBrushAt: lastBrush,
             lastFullBrushAt: lastFull,
             morning: reminderMorning,
-            evening: reminderEvening
+            evening: reminderEvening,
+            fullBrushTimes: fullBrushTimes
         )
         guard snapshot != lastWidgetSnapshot else { return }
         if snapshot.save() {
@@ -337,14 +345,19 @@ public final class AppCoordinator {
     /// Remembers when a brush ended, for the Today widget: "Last brush" (any brush) and the tooth's
     /// face (full 2-minute brushes only). Each time only ever moves forward. Call it just before
     /// `save` takes the new brush, whose `didSet` then publishes both together (one reload).
-    private func noteBrushEnded(at date: Date, full: Bool) {
+    /// `brushedAt`: when the brushing itself ended, if known, for the reminders' day count.
+    private func noteBrushEnded(at date: Date, full: Bool, brushedAt: Date? = nil) {
         let now = Date()
         func advance(_ key: String) {
             if let known = UserDefaults.standard.object(forKey: key) as? Date, known >= date, known <= now { return }
             UserDefaults.standard.set(min(date, now), forKey: key)
         }
         advance(Self.lastBrushDefaultsKey)
-        if full { advance(Self.lastFullBrushDefaultsKey) }
+        if full {
+            advance(Self.lastFullBrushDefaultsKey)
+            let time = BrushDays.reminderTime(brushedAt: brushedAt ?? date, paidAt: BrushEndTime.rewardDay(endedAt: date, now: now))
+            UserDefaults.standard.set(BrushDays.addingBrushTime(time, to: fullBrushTimes), forKey: Self.fullBrushTimesDefaultsKey)
+        }
     }
 
     private func storePendingBrush() {
@@ -369,7 +382,8 @@ public final class AppCoordinator {
     }
 
     /// Notes a brush still inside its 2 minutes, so one the app never finishes (closed, crashed or
-    /// frozen mid-brush) is paid at the next launch with the seconds really brushed: a "good try",
+    /// frozen mid-brush) is paid at the next launch with the seconds really brushed, dated now (or
+    /// at the pause, while paused): a "good try",
     /// or a full brush if it was within the grace of the 2 minutes, as for a finished stage
     /// (`BrushCheckpoint`). Every few seconds from the pacer's tick; `force` writes at once (the
     /// app going away, Pause). It only writes the note: the session's own record of when brushing
@@ -382,13 +396,13 @@ public final class AppCoordinator {
         let clockNow = Self.pacerClockSec()
         guard force || BrushCheckpoint.isDue(lastWriteClockSec: lastBrushCheckpointClockSec, nowClockSec: clockNow) else { return }
         lastBrushCheckpointClockSec = clockNow
-        let now = Date()
+        let endedAt = pausedStageEnd ?? Date()
         let brushedSec = min(pacerElapsedSec, GameConfig.brushAlongTotalSec)
         let pending = PendingBrush(
             sessionId: pacerSessionId,
             brushedSec: brushedSec,
-            brushingEndedAt: now,
-            stageEndedAt: now,
+            brushingEndedAt: endedAt,
+            stageEndedAt: endedAt,
             fullBrush: BrushCheckpoint.countsAsFull(brushedSec: brushedSec),
             flossDone: false,
             rinseStepOff: !includeRinse
@@ -415,7 +429,7 @@ public final class AppCoordinator {
             date: now,
             rewardDay: BrushEndTime.rewardDay(endedAt: p.stageEndedAt, now: now)
         )
-        noteBrushEnded(at: p.stageEndedAt, full: p.fullBrush)
+        noteBrushEnded(at: p.stageEndedAt, full: p.fullBrush, brushedAt: p.brushingEndedAt)
         if healthLogOn {
             HealthBrushLog.save(brushedSec: p.brushedSec, endedAt: p.brushingEndedAt, sessionId: p.sessionId)
         }
@@ -557,16 +571,22 @@ public final class AppCoordinator {
         let thenBrush = brushAfterHealthAnswer
         brushAfterHealthAnswer = false
         guard yes else {
-            if thenBrush, mode == .hub { startBrushAlong() }
+            if thenBrush, brushMayStartAfterHealthAnswer { startBrushAlong() }
             return
         }
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(450))
             self?.setHealthLog(true) { [weak self] _ in
-                guard let self, thenBrush, self.mode == .hub else { return }
+                guard let self, thenBrush, self.brushMayStartAfterHealthAnswer else { return }
                 self.startBrushAlong()
             }
         }
+    }
+
+    /// Where a brush waiting on the Health question may still start: Home, or the Prologue a
+    /// widget tap started it from (a returning player's cold launch; review T4, 30 November).
+    private var brushMayStartAfterHealthAnswer: Bool {
+        mode == .hub || mode == .cosmicIntro
     }
 
     /// The brush screen's small heart, shown whenever Health is off (iPhone and iPad): it only
@@ -597,7 +617,12 @@ public final class AppCoordinator {
     /// (called on launch, on return to the app, after each brush and when a setting or the language
     /// changes).
     private func refreshReminders() {
-        let fullToday = save.dailySlotsByDate[HabitBank.localDateKey()]?.fullRewards ?? 0
+        // a brush made in the night does not cancel today's reminders
+        let fullToday = BrushDays.countedToday(
+            fullToday: save.dailySlotsByDate[HabitBank.localDateKey()]?.fullRewards ?? 0,
+            fullBrushTimes: fullBrushTimes,
+            morning: BrushDays.orderedTimes(morning: reminderMorning, evening: reminderEvening).morning
+        )
         BrushReminderScheduler.refresh(on: remindersOn, morning: reminderMorning, evening: reminderEvening, fullToday: fullToday) { slot in
             L10n.t(slot.text)
         }
@@ -655,7 +680,7 @@ public final class AppCoordinator {
             }
         }
         crumb(#"watch brush paid: \#(Int(record.brushedSec)) s, \#(record.rewardInputs.fullBrush ? "full" : "good try")"#)
-        noteBrushEnded(at: record.completedAt, full: record.rewardInputs.fullBrush)
+        noteBrushEnded(at: record.completedAt, full: record.rewardInputs.fullBrush, brushedAt: record.brushingEndedAt)
         // Health's entry ends when the brushing ended, not when floss and rinse were done
         let brushEnd = record.brushingEndedAt ?? record.completedAt
         if healthLogOn {
@@ -675,7 +700,7 @@ public final class AppCoordinator {
             if !record.rewardInputs.fullBrush {
                 let flossOffer = (fullBrush: false, flossDone: record.rewardInputs.withFloss, flossStarted: false, endedAt: record.completedAt)
                 if ack.ionsAwarded > 0 {
-                    showBrushResult("🌱 Good try! +\(ack.ionsAwarded) F⁻ • Brush the whole 2 minutes to earn a Habit Stamp.", icon: "⌚", afterBrush: flossOffer)
+                    showBrushResult("🌱 Good try! +\(ack.ionsAwarded) Fluoride Ions • Brush the whole 2 minutes to earn a Habit Stamp.", icon: "⌚", afterBrush: flossOffer)
                 } else {
                     showBrushResult("🌱 Good try! Brush the whole 2 minutes to earn a Habit Stamp.", icon: "⌚", afterBrush: flossOffer)
                 }
@@ -1707,7 +1732,7 @@ public final class AppCoordinator {
         guard pacerAwaitingStage == nil else { return }
         pacerIsPaused.toggle()
         pacerPausedByUser = pacerIsPaused
-        pacerBrushPausedAt = pacerIsPaused && pacerStage == .brushing ? Date() : nil
+        pacerPausedAt = pacerIsPaused ? Date() : nil
         syncPacerCameraHold()
         pacerSuspendedBySystem = false
         // Paused, then the app closed from the switcher: the note has the seconds up to the pause.
@@ -1728,7 +1753,7 @@ public final class AppCoordinator {
         // (`pacerElapsedSec`) is held at 2:00 and would always say none.
         let overrun = pacerClock.overflowSec(in: .brushing, mouthwashDurationSec: mouthwashDurationStyle.durationSec)
         // paused by the player: brushing ended at the pause, not at the tap that ends it now
-        let endedAt = (pacerIsPaused ? pacerBrushPausedAt : nil) ?? BrushEndTime.endedAt(now: Date(), overflowSec: overrun)
+        let endedAt = pausedStageEnd ?? BrushEndTime.endedAt(now: Date(), overflowSec: overrun)
         pacerBrushing = (min(pacerElapsedSec, GameConfig.brushAlongTotalSec), endedAt)
     }
 
@@ -1745,7 +1770,8 @@ public final class AppCoordinator {
                 pacerBrushedFullTime = pacerElapsedSec >= GameConfig.brushAlongTotalSec - GameConfig.brushAlongFullBrushGraceSec
             }
             let endedAt = BrushEndTime.endedAt(now: Date(), overflowSec: overrun)
-            pacerStageEndedAt = endedAt
+            // floss skipped from a pause stopped at the pause; the card's wait counts from this tap
+            pacerStageEndedAt = pausedStageEnd ?? endedAt
             pacerAwaitingSince = endedAt
             // Hold at the stage's end (the clock reads 0:00); nothing carries into the next one.
             pacerClock = PacerSessionClock(rawSec: PacerSessionClock.stageEndSec(pacerStage, mouthwashDurationSec: mwDur))
@@ -1902,9 +1928,10 @@ public final class AppCoordinator {
         // It is paid for the day it ended, by the rule for a late Apple Watch brush.
         let now = Date()
         // Finished from a Start card: the brush ended when the last stage stopped, not at the tap.
+        // Left from a pause: it ended at the pause (read while still paused).
         let endedAt = pacerAwaitingStage != nil
             ? (pacerStageEndedAt ?? now)
-            : BrushEndTime.endedAt(
+            : pausedStageEnd ?? BrushEndTime.endedAt(
                 now: now,
                 overflowSec: pacerClock.overflowSec(in: pacerStage, mouthwashDurationSec: mouthwashDurationStyle.durationSec)
             )
@@ -1926,7 +1953,7 @@ public final class AppCoordinator {
             date: now,
             rewardDay: BrushEndTime.rewardDay(endedAt: endedAt, now: now)
         )
-        noteBrushEnded(at: endedAt, full: fullBrush)
+        noteBrushEnded(at: endedAt, full: fullBrush, brushedAt: pacerBrushing?.endedAt)
         let healthBrush = pacerBrushing.map { (sec: $0.sec, endedAt: $0.endedAt, sessionId: pacerSessionId) }
         if healthLogOn, let b = healthBrush {
             HealthBrushLog.save(brushedSec: b.sec, endedAt: b.endedAt, sessionId: b.sessionId)
@@ -1953,14 +1980,14 @@ public final class AppCoordinator {
             // Left for Home before floss came up, it also offers "Start Flossing".
             let flossOffer = (fullBrush: false, flossDone: withFlossBonus, flossStarted: flossReached, endedAt: endedAt)
             if outcome.ionsAwarded > 0 {
-                showBrushResult("🌱 Good try! +\(outcome.ionsAwarded) F⁻ • Brush the whole 2 minutes to earn a Habit Stamp.", afterBrush: flossOffer)
+                showBrushResult("🌱 Good try! +\(outcome.ionsAwarded) Fluoride Ions • Brush the whole 2 minutes to earn a Habit Stamp.", afterBrush: flossOffer)
             } else {
                 showBrushResult("🌱 Good try! Brush the whole 2 minutes to earn a Habit Stamp.", afterBrush: flossOffer)
             }
         } else if withMouthwashBonus {
-            showBrushResult("💜 Fluoride Rinse Seal! +\(outcome.ionsAwarded) F⁻ • Spit out, no water for 30 min!")
+            showBrushResult("💜 Rinse done! +\(outcome.ionsAwarded) Fluoride Ions • Spit out and skip water for 30 minutes.")
         } else {
-            showBrushResult("🦷 Fresh Mint Smooth Bask! +\(outcome.ionsAwarded) F⁻\(outcome.stampAwarded ? " & +1 Habit Stamp!" : "")")
+            showBrushResult("🦷 Great job! +\(outcome.ionsAwarded) Fluoride Ions\(outcome.stampAwarded ? " & +1 Habit Stamp!" : "")")
         }
     }
 
@@ -2254,7 +2281,7 @@ public final class AppCoordinator {
     /// first-city coach) and the grown-up choices (the rinse step and its length, the floss tool,
     /// reminders and their times, Apple Health).
     private static let erasedDefaultsKeys: [String] = [
-        lastBrushDefaultsKey, lastFullBrushDefaultsKey,
+        lastBrushDefaultsKey, lastFullBrushDefaultsKey, fullBrushTimesDefaultsKey,
         brushIntroSeenDefaultsKey,
         tutorialOffersDefaultsKey, tutorialOpenedDefaultsKey, tutorialEditionDefaultsKey,
         hintsStorageKey,

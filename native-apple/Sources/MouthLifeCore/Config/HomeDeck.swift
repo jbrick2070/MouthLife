@@ -42,7 +42,7 @@ public enum HomeDeck {
     public static let labelSeparators: Set<Character> = ["•", "・", "·"]
 
     /// The brush button's two lines, from its existing translated label split at its first
-    /// separator: "2 min Brush" over "Pick" (or "Pick • Rinse" with the rinse on). Nothing new to
+    /// separator: "2-Min Brush" over "Floss" (or "Floss • Rinse" with the rinse on). Nothing new to
     /// translate. A label without a separator is all headline.
     public static func brushLabelLines(_ label: String) -> (headline: String, detail: String?) {
         let whole = label.trimmingCharacters(in: .whitespacesAndNewlines)

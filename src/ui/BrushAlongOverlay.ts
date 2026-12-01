@@ -21,7 +21,7 @@ import {
   type PacerStage,
 } from '../config/brushCoach';
 import { BrushCheckpoint } from '../config/brushCheckpoint';
-import { brushResultInvitesFloss } from '../config/brushResultCard';
+import { brushResultFlossOfferOpen, brushResultInvitesFloss } from '../config/brushResultCard';
 import { SMILE_ON_U_CHARITY } from '../config/charityInfo';
 import {
   BRUSH_ALONG_FLOSS_BONUS_SEC,
@@ -120,7 +120,7 @@ export interface BrushAlongCallbacks {
    * summary is skipped then, so this says it was kept. `invitesFloss`: that brush was a good try
    * that never reached floss, so its card offers "Start Flossing" (`brushResultInvitesFloss`).
    */
-  onExitToHub: (hubNote?: string, invitesFloss?: boolean) => void;
+  onExitToHub: (hubNote?: string, invitesFloss?: boolean, brushEndedAtMs?: number) => void;
   isMuted?: () => boolean;
   onToggleMute?: () => void;
   onPauseChanged?: (paused: boolean) => void;
@@ -174,6 +174,8 @@ export class BrushAlongOverlay implements OverlayView {
   /** Seconds brushed and when brushing ended, kept once brushing is over (time ran out, or "Floss ›"). */
   private brushedSec = 0;
   private brushingEndedAtMs = 0;
+  /** Wall-clock ms the player paused, while it stays paused (native `pacerPausedAt`). */
+  private pausedAtMs: number | null = null;
   /** Lets go of the `mouthlife-brush` lock this tab holds while its brush is unpaid. */
   private releaseBrushLock: (() => void) | null = null;
 
@@ -323,6 +325,7 @@ export class BrushAlongOverlay implements OverlayView {
     this.lastCheckpointWallSec = null;
     this.brushedSec = 0;
     this.brushingEndedAtMs = 0;
+    this.pausedAtMs = null;
     this.letGoOfBrushLock();
     // A floss on its own has no brush to pay, so it holds no lock either.
     if (!this.flossOnly) this.releaseBrushLock = holdBrushLock();
@@ -358,6 +361,7 @@ export class BrushAlongOverlay implements OverlayView {
         this.callbacks.onPauseChanged?.(paused);
         if (paused) this.voice.pause();
         else this.voice.resume();
+        this.pausedAtMs = paused ? Date.now() : null;
         // Paused, then the tab closed: the note has the seconds up to the pause.
         if (paused) this.checkpointNow();
         this.syncPauseUi();
@@ -420,14 +424,18 @@ export class BrushAlongOverlay implements OverlayView {
       if (stoppedBrushing) this.fullBrush = brushedSec >= BRUSH_ALONG_TOTAL_SEC - BRUSH_ALONG_FULL_BRUSH_GRACE_SEC;
       if (brushingDone || stoppedBrushing) {
         diary.brushLeftForHome(brushedSec);
+        // read before the brush completes (which stops the clock and so the pause)
+        const brushEndedAtMs = this.pausedStageEndMs() ?? Date.now();
         this.completeSession(this.completedFloss, false, true);
         this.voice.stop();
         const hubNote = this.hubNoteForSavedBrush();
-        // Left while brushing, before floss came up: a good try's card also offers "Start Flossing".
+        // Left while brushing, before floss came up: a good try's card also offers "Start Flossing"
+        // (not for a brush paused so long ago that the offer would already have run out).
         const invitesFloss =
           hubNote !== undefined &&
-          brushResultInvitesFloss({ fullBrush: this.fullBrush, flossDone: this.completedFloss, flossStarted: brushingDone });
-        this.callbacks.onExitToHub(hubNote, invitesFloss);
+          brushResultInvitesFloss({ fullBrush: this.fullBrush, flossDone: this.completedFloss, flossStarted: brushingDone }) &&
+          brushResultFlossOfferOpen(brushEndedAtMs, Date.now());
+        this.callbacks.onExitToHub(hubNote, invitesFloss, brushEndedAtMs);
         return;
       }
       // Nothing worth keeping, and this brush leaves no note behind (native `returnToHub`); a note
@@ -578,9 +586,11 @@ export class BrushAlongOverlay implements OverlayView {
     if (this.clock.getPacerStage() === 'brushing') {
       this.fullBrush = this.clock.getPacerElapsedSec() >= BRUSH_ALONG_TOTAL_SEC - BRUSH_ALONG_FULL_BRUSH_GRACE_SEC;
     }
-    // When the stage really ended: now, or earlier if the page was hidden past its end (H04). The
-    // time past it is dropped by the hold, so the next stage always starts at its own 0:00.
-    this.lastStageEndedAtMs = Date.now() - this.clock.getPacerOverflowSec() * 1000;
+    // When the stage really ended: now, or earlier if the page was hidden past its end (H04) or
+    // floss is skipped from a pause (it stopped at the pause). The time past it is dropped by the
+    // hold, so the next stage always starts at its own 0:00.
+    const pausedEndMs = this.pausedStageEndMs();
+    this.lastStageEndedAtMs = pausedEndMs ?? Date.now() - this.clock.getPacerOverflowSec() * 1000;
     if (this.clock.getPacerStage() === 'brushing') this.latchBrushingEnd();
     // Kept on the device from the first Start card until the brush is paid (the screen may sleep on
     // a card, and the system may end the app meanwhile); written before the card's own wait is
@@ -593,7 +603,8 @@ export class BrushAlongOverlay implements OverlayView {
     this.clock.holdPacerForNextStage();
     this.callbacks.onPauseChanged?.(false);
     if (wasPaused) this.voice.stop();
-    this.showStageWait(next, this.lastStageEndedAtMs, chime);
+    // The card's own wait counts from this tap after a pause, not from the pause.
+    this.showStageWait(next, pausedEndMs === null ? this.lastStageEndedAtMs : Date.now(), chime);
   }
 
   /** Puts up the waiting card for `next`, whose wait counts from `sinceMs` (wall clock). */
@@ -777,10 +788,13 @@ export class BrushAlongOverlay implements OverlayView {
     const nowMs = Date.now();
     // When the last stage that ran really ended. Normally just now, but the session clock keeps
     // going behind a hidden page or a locked phone (H04), so a brush left overnight ended hours ago;
-    // and one finished from a waiting card (Skip, or the safety finish) ended when that stage did,
-    // not at the tap. Read before stopPacer(), which forgets the step this is measured from.
+    // one finished from a waiting card (Skip, or the safety finish) ended when that stage did, not
+    // at the tap; and a stage left from a pause ended at the pause. Read before stopPacer(), which
+    // forgets the step this is measured from.
     const endedAtMs =
-      this.stageWait !== null ? this.lastStageEndedAtMs : nowMs - this.clock.getPacerOverflowSec() * 1000;
+      this.stageWait !== null
+        ? this.lastStageEndedAtMs
+        : (this.pausedStageEndMs() ?? nowMs - this.clock.getPacerOverflowSec() * 1000);
     this.stopStageWait();
     this.unbindMotion();
     this.clock.stopPacer();
@@ -799,7 +813,8 @@ export class BrushAlongOverlay implements OverlayView {
     const outcome = settleBrush(
       this.saveSys,
       this.bus,
-      { sessionId: this.sessionId, ...rewardOptions, stageEndedAtMs: endedAtMs },
+      // brushing that ended earlier keeps its own end; left mid-brush, it ends with the brush
+      { sessionId: this.sessionId, ...rewardOptions, stageEndedAtMs: endedAtMs, brushingEndedAtMs: this.brushingEndedAtMs || endedAtMs },
       nowMs
     );
     this.letGoOfBrushLock();
@@ -848,6 +863,11 @@ export class BrushAlongOverlay implements OverlayView {
     return this.stageWait !== null || this.clock.getPacerStage() !== 'brushing';
   }
 
+  /** When the running stage stopped, while the player has it paused; null otherwise. */
+  private pausedStageEndMs(): number | null {
+    return this.stageWait === null && this.clock.isPacerPaused() ? this.pausedAtMs : null;
+  }
+
   /** How long brushing lasted and when it ended, as brushing ends (before the clock moves on). */
   private latchBrushingEnd(): void {
     this.brushedSec = Math.min(this.clock.getPacerElapsedSec(), BRUSH_ALONG_TOTAL_SEC);
@@ -867,9 +887,10 @@ export class BrushAlongOverlay implements OverlayView {
 
   /**
    * A brush still inside its 2 minutes, noted every BrushCheckpoint.intervalSec on the wall clock
-   * once worth keeping; `force` writes at once. Its brushing counts as ending now, as a "good try",
-   * or full when within the grace of the 2 minutes (native `checkpointBrushing`). Only the note is
-   * written: the brush's own end stays open, so the stage's end replaces it.
+   * once worth keeping; `force` writes at once. Its brushing counts as ending now (at the pause,
+   * while paused), as a "good try", or full when within the grace of the 2 minutes (native
+   * `checkpointBrushing`). Only the note is written: the brush's own end stays open, so the stage's
+   * end replaces it.
    */
   private checkpointBrushing(force = false): void {
     if (this.view !== 'running' || this.flossOnly || this.brushingIsOver()) return;
@@ -878,11 +899,12 @@ export class BrushAlongOverlay implements OverlayView {
     const nowMs = Date.now();
     if (!force && !BrushCheckpoint.isDue(this.lastCheckpointWallSec, nowMs / 1000)) return;
     this.lastCheckpointWallSec = nowMs / 1000;
+    const endedAtMs = this.pausedStageEndMs() ?? nowMs;
     writePendingBrush({
       sessionId: this.sessionId,
       brushedSec,
-      brushingEndedAtMs: nowMs,
-      stageEndedAtMs: nowMs,
+      brushingEndedAtMs: endedAtMs,
+      stageEndedAtMs: endedAtMs,
       fullBrush: BrushCheckpoint.countsAsFull(brushedSec),
       flossDone: false,
       rinseStepOff: !this.includeRinse,
@@ -920,10 +942,10 @@ export class BrushAlongOverlay implements OverlayView {
     if (!r) return undefined;
     if (!r.fullBrush) {
       return r.ionsAwarded > 0
-        ? `🌱 Good try! +${r.ionsAwarded} F⁻ • Brush the whole 2 minutes to earn a Habit Stamp.`
+        ? `🌱 Good try! +${r.ionsAwarded} Fluoride Ions • Brush the whole 2 minutes to earn a Habit Stamp.`
         : '🌱 Good try! Brush the whole 2 minutes to earn a Habit Stamp.';
     }
-    return `🦷 Fresh Mint Smooth Bask! +${r.ionsAwarded} F⁻${r.stampAwarded ? ' & +1 Habit Stamp!' : ''}`;
+    return `🦷 Great job! +${r.ionsAwarded} Fluoride Ions${r.stampAwarded ? ' & +1 Habit Stamp!' : ''}`;
   }
 
   /** Re-speak the cue for wherever the timeline is now (after a language or voice change). */
@@ -1231,7 +1253,7 @@ export class BrushAlongOverlay implements OverlayView {
           <button type="button" id="${floss ? 'btn-pacer-start-floss' : 'btn-pacer-start-rinse'}" class="btn btn-primary"></button>
           <button type="button" id="btn-pacer-skip-wait" class="btn"></button>
         </div>
-        ${floss && !readIncludeRinse() ? '<p id="pacer-rinse-hint" class="pacer-hint">A grown-up can turn on the rinse in Settings.</p>' : ''}
+        ${floss && !readIncludeRinse() ? '<p id="pacer-rinse-hint" class="pacer-hint">You can turn on the rinse in Settings.</p>' : ''}
         <template id="tpl-labels" data-start="${encodeURIComponent(floss ? start.startFloss : start.startRinse)}" data-skip="${encodeURIComponent(amount(skip))}"></template>`;
     }
     if (stage === 'mouthwashBonus') {
@@ -1328,7 +1350,7 @@ export class BrushAlongOverlay implements OverlayView {
             <div id="pacer-subbar" class="clean-progress-outer pacer-subbar" aria-hidden="true">
               <div id="pacer-progress-bar" class="clean-progress-inner" style="width:0%;"></div>
             </div>
-            <button type="button" id="btn-pacer-resume" class="btn btn-sm pacer-resume" hidden>▶ TAP TO RESUME</button>
+            <button type="button" id="btn-pacer-resume" class="btn btn-sm pacer-resume" hidden>▶ Resume</button>
           </div>
         </div>
         <div class="pacer-banner">${this.bannerHtml(stage)}</div>

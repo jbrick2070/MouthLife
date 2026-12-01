@@ -6,7 +6,7 @@ import { TutorialGate, loadTutorialProgress } from '../src/config/tutorial';
 import { AUDIO_PREFS_KEY } from '../src/engine/audio/musicTheory';
 import { EventBus } from '../src/engine/EventBus';
 import { DIARY_KEY, FOREGROUND_KEY } from '../src/engine/diagnostics/testDiary';
-import { PAID_BRUSH_SESSIONS_KEY, PENDING_BRUSH_KEY } from '../src/engine/persistence/pendingBrush';
+import { FULL_BRUSH_TIMES_KEY, PAID_BRUSH_SESSIONS_KEY, PENDING_BRUSH_KEY } from '../src/engine/persistence/pendingBrush';
 import {
   markHasSeenBrushIntro,
   readHasSeenBrushIntro,
@@ -218,6 +218,7 @@ const ERASED: Record<string, string> = {
   'mouthlife.pacer.mouthwashDurationStyle': 'removed: the full 60 s rinse again',
   'mouthlife.pacer.pendingBrush': 'removed: the note of a brush still being paid for',
   'mouthlife.pacer.paidBrushSessions': 'removed: the list of brushes already paid into the old save',
+  'mouthlife.pacer.fullBrushTimes': 'removed: when the recent full brushes ended',
   'mouthlife.diag.diary': 'removed: a test build\'s diary of what the game was doing',
   'mouthlife.diag.foregroundBuild': 'removed: a test build\'s mark of the run on screen',
 };
@@ -244,6 +245,7 @@ function playedDevice(storage: Storage): { saveSys: SaveSystem; gate: TutorialGa
   // an unfinished brush's note, the brushes already paid, and a test build's diary
   storage.setItem(PENDING_BRUSH_KEY, JSON.stringify({ sessionId: 'b-old', startedAtEpochMs: T0 - 60_000 }));
   storage.setItem(PAID_BRUSH_SESSIONS_KEY, JSON.stringify(['b-older']));
+  storage.setItem(FULL_BRUSH_TIMES_KEY, JSON.stringify([T0 - 3_600_000]));
   storage.setItem(DIARY_KEY, 'an old diary line');
   storage.setItem(FOREGROUND_KEY, 'an-old-run');
   // the save, the mark of an earlier erase, and copies the save system kept of older saves
@@ -527,7 +529,7 @@ describe('Erase Save: the steps of the button', () => {
 describe('Erase Save: what the privacy page says about it', () => {
   it('says where the erase is in each edition, and that comfort settings stay', () => {
     const page = readFileSync(join(ROOT, 'public/privacy.html'), 'utf8').replace(/\s+/g, ' ');
-    expect(page).toContain('A grown-up can erase the saved game at any time.');
+    expect(page).toContain('The saved game can be erased at any time.');
     expect(page).toContain(
       'In the web game it is under <strong>☁️ Sync</strong> (Erase Save); in the app it is in <strong>Settings</strong>.'
     );
@@ -540,7 +542,7 @@ describe('Erase Save: what the privacy page says about it', () => {
 
   it('the in-app notice says it in words true on every edition', () => {
     const notice = PRIVACY_NOTICE_SECTIONS.map(([, body]) => body).join(' ');
-    expect(notice).toContain('A grown-up can erase all saved data at any time with Erase Save.');
+    expect(notice).toContain('All saved data can be erased at any time with Erase Save.');
     // the old sentence put it in Settings, which is not where the web game has it
     expect(notice).not.toContain('in Settings.');
   });

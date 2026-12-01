@@ -150,7 +150,7 @@ public struct CosmicIntroView: View {
                         }
                     } label: {
                         HStack(spacing: 6) {
-                            Text(L10n.t(idx + 1 < beats.count ? "Next Scale" : "Dive Into Your Arch"))
+                            Text(L10n.t(idx + 1 < beats.count ? "Next" : "Get Started"))
                             Image(systemName: idx + 1 < beats.count ? "arrow.right" : "sparkles")
                         }
                     }

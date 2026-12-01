@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  addingBrushTime,
+  brushesCountedToday,
+  nightEndMinutes,
+  reminderTimeMs,
+  wallClockMs,
   brushCount,
   brushWeek,
   clockToMinutes,
@@ -94,5 +99,68 @@ describe('brush reminders', () => {
     expect(plan[1]).toEqual({ at: at(2026, 11, 19, 20, 0), slot: 'evening' });
     expect(dueReminder(at(2026, 11, 19, 9, 0), reversed, 0)).toBe('morning');
     expect(dueReminder(at(2026, 11, 19, 21, 0), reversed, 1)).toBe('evening');
+  });
+});
+
+describe('a full brush before 5 AM belongs to the night before (the owner, 29 November)', () => {
+  const day = (h: number, mi = 0): Date => new Date(2026, 10, 20, h, mi);
+  const ms = (h: number, mi = 0): number => day(h, mi).getTime();
+  /** A brush time as it is kept: the clock's own reading. */
+  const kept = (h: number, mi = 0): number => wallClockMs(ms(h, mi));
+  const times = { morning: 7 * 60 + 30, evening: 19 * 60 + 30 };
+
+  it('does not cancel the morning or the bedtime reminder', () => {
+    expect(brushesCountedToday(1, [kept(0, 20)], day(8))).toBe(0);
+    expect(dueReminder(day(8), times, brushesCountedToday(1, [kept(0, 20)], day(8)))).toBe('morning');
+    // after the morning brush too: the bedtime one is still asked for
+    expect(brushesCountedToday(2, [kept(0, 20), kept(7, 40)], day(20))).toBe(1);
+    expect(dueReminder(day(20), times, 1)).toBe('evening');
+    // two night brushes
+    expect(brushesCountedToday(2, [kept(0, 20), kept(0, 50)], day(8))).toBe(0);
+  });
+
+  it('counts the day’s brushes as before', () => {
+    // 5:00 is the day
+    expect(brushesCountedToday(1, [kept(5, 0)], day(8))).toBe(1);
+    // a third brush the save no longer counts: morning and evening after a night one are both done
+    expect(brushesCountedToday(2, [kept(0, 20), kept(7, 40), kept(20)], day(21))).toBe(2);
+    // no times (a Sync Code, a brush from before this): the save's count
+    expect(brushesCountedToday(1, [], day(8))).toBe(1);
+    expect(brushesCountedToday(2, [], day(8))).toBe(2);
+    // yesterday's night brush says nothing about today
+    expect(brushesCountedToday(1, [wallClockMs(new Date(2026, 10, 19, 0, 20).getTime())], day(8))).toBe(1);
+  });
+
+  it('ends the night an hour before an early morning time', () => {
+    expect(nightEndMinutes(times.morning)).toBe(5 * 60);
+    expect(nightEndMinutes(4 * 60 + 30)).toBe(3 * 60 + 30);
+    expect(nightEndMinutes(30)).toBe(0);
+    expect(brushesCountedToday(1, [kept(4, 35)], day(12), 4 * 60 + 30)).toBe(1);
+    expect(brushesCountedToday(1, [kept(0, 20)], day(12), 4 * 60 + 30)).toBe(0);
+  });
+
+  it('keeps when the brushing ended; one brushed before the paid day is its night brush', () => {
+    expect(reminderTimeMs(ms(4, 58), ms(5, 1))).toBe(kept(4, 58));
+    // floss ran over midnight, or a payment days late (it counts as now)
+    expect(reminderTimeMs(new Date(2026, 10, 19, 23, 58).getTime(), ms(0, 1))).toBe(kept(0));
+    expect(reminderTimeMs(new Date(2026, 10, 17, 20, 0).getTime(), ms(10))).toBe(kept(0));
+    // two brushes paid late on one day stay two, both in the night
+    let late: number[] = [];
+    for (const t of [new Date(2026, 10, 16, 20, 0, 7), new Date(2026, 10, 17, 8, 0, 31)]) {
+      late = addingBrushTime(reminderTimeMs(t.getTime(), ms(6)), late);
+    }
+    expect(late).toHaveLength(2);
+    expect(brushesCountedToday(2, late, day(7))).toBe(0);
+  });
+
+  it('keeps the clock’s own reading, so a time-zone change does not move a brush into the night', () => {
+    // the reading is stored as if it were UTC
+    expect(new Date(kept(7, 0)).toISOString()).toBe('2026-11-20T07:00:00.000Z');
+  });
+
+  it('keeps the newest six times, each once', () => {
+    let kept: number[] = [];
+    for (const t of [5, 1, 3, 3, 2, 4, 7, 6]) kept = addingBrushTime(t, kept);
+    expect(kept).toEqual([2, 3, 4, 5, 6, 7]);
   });
 });

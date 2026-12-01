@@ -1,14 +1,18 @@
 # MouthLife: fixing the verified review findings (plan, 2026-11-29)
 
-**Status (29 November):** all seven sprints done, and Apple build 7 (iPhone and Mac) with all of them
-is uploaded to App Store Connect; iPhone build 7 went to Friends and Family. A code review then found
-two small display bugs (the widget's early-morning case, the Duo page's cue rows), fixed with three
-nits in build 8, which replaces build 7 for testers: iPhone build 8 is in Testing with Friends and
-Family, Mac build 8 waits for Apple's beta review (Mac build 7 was never sent). Songs: the ten loops at 128 kbps (owner approved by ear), 71 MB to
-39 MB; the Android bundle 83.8 MB to 44.3 MB (with R8), the iPhone app about 110 MB to 76 MB. Owner
-checks still open: the web game offline in a real browser and in Safari from the Home Screen before
-the next web deploy; the Android release build (R8) on a phone with the voice coach, Back, the share
-sheet, haptics, an outside link and a brush; the Mac clicks in Mac build 7.
+**Status (30 November, late):** all seven sprints done. Build 10 (iPhone and Mac) is in Testing
+with Friends and Family; build 11 (the starry-sky icon) processed and went to Team only. Build 12
+was built from a pre-release review: Gemini 4 Carbon and GPT-6.1 Terra reviewed the code
+(`docs/reviews/pre-release-2026-11-30-checked.md` lists what was real); the fixes in build 12 are the
+widget's first brush after the Health question, VoiceOver on Floss, the native tooth quiz, history
+book, layer names and Upgrade Lab in the chosen language, the Sync Code shown verbatim, a size check
+before reading a backup, the widget's privacy manifest, OpenGL ES 3.0 on Android and the web score
+screen's Home pill. Wording: Gemini 4 Neon proposed every change against Apple's own words and Claude
+Opus had to agree (owner's rule: two frontier models), about 500 strings in eight languages, the App
+Store and Google Play text and the privacy page; no adult/child wording beyond the standard (owner,
+30 November; Apple guideline 2.3.8). The Google Play closed test still had 0 of 12 testers. Owner
+checks still open: the web game offline in a real browser and in Safari from the Home Screen; the
+Mac clicks.
 
 Written by Fable (Claude Fable 5.2) from `docs/reviews/agy-review-2026-11-29-verified.md`, read
 against the code at `28e4d4a`; kept here as the plan of record and updated as sprints land. Scope:

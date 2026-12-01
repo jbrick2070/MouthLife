@@ -24,11 +24,11 @@ describe('brush result card', () => {
   });
 
   it('splits a good try with ions at the bullet', () => {
-    const card = brushResultParts('🌱 Good try! +12 F⁻ • Brush the whole 2 minutes to earn a Habit Stamp.');
+    const card = brushResultParts('🌱 Good try! +12 Fluoride Ions • Brush the whole 2 minutes to earn a Habit Stamp.');
     expect(card.icon).toBe('🌱');
-    expect(card.headline).toBe('Good try! +12 F⁻');
+    expect(card.headline).toBe('Good try! +12 Fluoride Ions');
     expect(card.detail).toBe('Brush the whole 2 minutes to earn a Habit Stamp.');
-    expect(card.text).toBe('🌱 Good try! +12 F⁻ • Brush the whole 2 minutes to earn a Habit Stamp.');
+    expect(card.text).toBe('🌱 Good try! +12 Fluoride Ions • Brush the whole 2 minutes to earn a Habit Stamp.');
   });
 
   it('keeps a message without a bullet as all headline', () => {
@@ -37,17 +37,17 @@ describe('brush result card', () => {
     expect(goodTry.headline).toBe('Good try! Brush the whole 2 minutes to earn a Habit Stamp.');
     expect(goodTry.detail).toBeNull();
 
-    const full = brushResultParts('🦷 Fresh Mint Smooth Bask! +100 F⁻ & +1 Habit Stamp!');
+    const full = brushResultParts('🦷 Great job! +100 Fluoride Ions & +1 Habit Stamp!');
     expect(full.icon).toBe('🦷');
-    expect(full.headline).toBe('Fresh Mint Smooth Bask! +100 F⁻ & +1 Habit Stamp!');
+    expect(full.headline).toBe('Great job! +100 Fluoride Ions & +1 Habit Stamp!');
     expect(full.detail).toBeNull();
   });
 
   it('splits the rinse seal', () => {
-    const card = brushResultParts('💜 Fluoride Rinse Seal! +100 F⁻ • Spit out, no water for 30 min!');
+    const card = brushResultParts('💜 Rinse done! +100 Fluoride Ions • Spit out and skip water for 30 minutes.');
     expect(card.icon).toBe('💜');
-    expect(card.headline).toBe('Fluoride Rinse Seal! +100 F⁻');
-    expect(card.detail).toBe('Spit out, no water for 30 min!');
+    expect(card.headline).toBe('Rinse done! +100 Fluoride Ions');
+    expect(card.detail).toBe('Spit out and skip water for 30 minutes.');
   });
 
   it('splits translations the same way', () => {
@@ -114,8 +114,8 @@ describe('brush result card', () => {
     const english = { translate: (s: string) => s };
     for (const [code, matcher] of [['en', english] as const, ...catalogs]) {
       const split: [string, string][] = [
-        ['🌱', matcher.translate('🌱 Good try! +12 F⁻ • Brush the whole 2 minutes to earn a Habit Stamp.')],
-        ['💜', matcher.translate('💜 Fluoride Rinse Seal! +100 F⁻ • Spit out, no water for 30 min!')],
+        ['🌱', matcher.translate('🌱 Good try! +12 Fluoride Ions • Brush the whole 2 minutes to earn a Habit Stamp.')],
+        ['💜', matcher.translate('💜 Rinse done! +100 Fluoride Ions • Spit out and skip water for 30 minutes.')],
       ];
       for (const [icon, text] of split) {
         const card = brushResultParts(text);
@@ -125,7 +125,7 @@ describe('brush result card', () => {
       }
       const whole: [string, string][] = [
         ['🌱', matcher.translate('🌱 Good try! Brush the whole 2 minutes to earn a Habit Stamp.')],
-        ['🦷', matcher.translate('🦷 Fresh Mint Smooth Bask! +100 F⁻ & +1 Habit Stamp!')],
+        ['🦷', matcher.translate('🦷 Great job! +100 Fluoride Ions & +1 Habit Stamp!')],
       ];
       for (const [icon, text] of whole) {
         const card = brushResultParts(text);
@@ -178,13 +178,15 @@ describe('Start Flossing on a brush card', () => {
   it('exists only on the brush card on the web, never on another Home card, the status pill or a menu', () => {
     const hub = read('src/ui/CompanionHubOverlay.ts');
     // the button is built in one place: inside showBrushResult, and only when the card offers floss
-    const show = method(hub, '  showBrushResult(text: string, offersFloss = false): void {');
+    const show = method(hub, '  showBrushResult(text: string, offersFloss = false, brushEndedAtMs = Date.now()): void {');
     expect(show).toContain('if (offersFloss) {');
     expect(show).toContain("floss.className = 'btn btn-sm brush-result-floss';");
     expect(hub.split("'btn btn-sm brush-result-floss'").length).toBe(2);
     // its card stays up while it offers floss, until the offer runs out (also checked on coming back)
-    expect(show).toContain('offersFloss ? BRUSH_RESULT_FLOSS_OFFER_SEC * 1000 : 40 + BRUSH_RESULT_HOLD_SEC * 1000');
-    expect(show).toContain('this.flossOfferSince = offersFloss ? Date.now() : null;');
+    expect(show).toMatch(
+      /offersFloss\s*\? Math\.max\(0, brushEndedAtMs \+ BRUSH_RESULT_FLOSS_OFFER_SEC \* 1000 - Date\.now\(\)\)\s*: 40 \+ BRUSH_RESULT_HOLD_SEC \* 1000/
+    );
+    expect(show).toContain('this.flossOfferSince = offersFloss ? brushEndedAtMs : null;');
     expect(method(hub, '  private dropStaleFlossOffer(): void {')).toContain('brushResultFlossOfferOpen(this.flossOfferSince, Date.now())');
     expect(hub).toContain("document.addEventListener('visibilitychange', onVisible);");
     // the one way to a floss on its own, and only while that very card is up
@@ -201,11 +203,11 @@ describe('Start Flossing on a brush card', () => {
     expect(main.split('flossOnly: true').length).toBe(2);
     expect(main).toMatch(/onStartFlossOnly: \(\) => \{\n(?:\s*\/\/.*\n)*?[\s\S]*?switchMode\('BRUSH_ALONG', \{ flossOnly: true \}\);/);
     expect(main.split('showBrushResult(').length).toBe(2);
-    expect(main).toContain('if (hubNote) activeHub?.showBrushResult(hubNote, invitesFloss === true);');
+    expect(main).toContain('if (hubNote) activeHub?.showBrushResult(hubNote, invitesFloss === true, brushEndedAtMs);');
 
     const brush = read('src/ui/BrushAlongOverlay.ts');
     // the brush screen says so only for a brush left for Home while brushing
-    expect(brush.split('this.callbacks.onExitToHub(hubNote, invitesFloss)').length).toBe(2);
+    expect(brush.split('this.callbacks.onExitToHub(hubNote, invitesFloss, brushEndedAtMs)').length).toBe(2);
     expect(brush).toContain(
       'brushResultInvitesFloss({ fullBrush: this.fullBrush, flossDone: this.completedFloss, flossStarted: brushingDone })'
     );

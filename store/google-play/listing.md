@@ -9,14 +9,14 @@ under the status bar and padded at the sides in the app's background colour.
 
 **Short description** (80 max):
 
-A 3D game and a 2-minute brushing timer for kids and grown-ups. No ads.
+A 3D game and a 2-minute brushing timer. No ads.
 
 **Full description** (4000 max):
 
-MouthLife turns brushing your teeth into something to look forward to, for kids and grown-ups alike.
+MouthLife turns brushing your teeth into something to look forward to.
 
 BRUSH ALONG
-The 2-Minute Brush guides you around your mouth one quarter at a time, with chimes and a calm voice, so you can follow along with the phone on the counter. Then floss with a guided pick or string, and a fluoride rinse if a grown-up turns it on. Stopped early? It still counts as a good try.
+The 2-Minute Brush guides you around your mouth one quarter at a time, with chimes and a calm voice, so you can follow along with the phone on the counter. Then floss with a guided pick or string, and a fluoride rinse if it is on in Settings. Stopped early? It still counts as a good try.
 
 PLAY
 Dive into five cities, from Toronto to a space station, and scrub them clean with HYDRA-1. Every city you clean adds a white piece to Starlight Sparkle, a prize tooth waiting at the top of a crystal mountain among the stars.

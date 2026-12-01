@@ -56,6 +56,58 @@ public enum BrushDays {
     /// Full brushes in those days (each day counts up to the goal).
     public static func count(_ week: [Day]) -> Int { week.reduce(0) { $0 + $1.full } }
 
+    /// A full brush before this hour belongs to the night before (the tooth's day starts then too);
+    /// an early morning time ends the night sooner (`nightEndMinutes`).
+    public static let dayStartHour = ToothMood.dayStartHour
+    /// How many full-brush times the device keeps for `countedToday`.
+    public static let brushTimesKept = 6
+
+    /// Where the night ends, in minutes after midnight: 5 AM, or an hour before a morning time set
+    /// early enough that its own brush would otherwise count as the night's.
+    public static func nightEndMinutes(morning: Int) -> Int {
+        max(0, min(dayStartHour * 60, morning - 60))
+    }
+
+    /// `date` as this device's clock showed it, kept as if it were UTC. Brush times are stored so:
+    /// a brush made in the morning stays a morning brush of that date after the time zone changes.
+    /// Web twin: `wallClockMs`.
+    public static func wallTime(_ date: Date, calendar: Calendar = .current) -> Date {
+        date.addingTimeInterval(TimeInterval(calendar.timeZone.secondsFromGMT(for: date)))
+    }
+
+    /// Today's full brushes as the reminders and the Today widget's line count them: a brush made
+    /// in the night (`nightEndMinutes`) counts for its date in the log and the rewards, but not
+    /// here, so a brush just past midnight does not cancel the morning's reminder (the owner's
+    /// decision, 29 November). `fullToday` is the save's count for today; `fullBrushTimes` are when
+    /// this device's recent full brushes ended, as wall times (`wallTime`). A brush this device
+    /// never timed (a Sync Code carries counts only) counts only as far as the save's count goes,
+    /// so after a night brush here it may still be asked for. Web twin: `brushesCountedToday`.
+    public static func countedToday(fullToday: Int, fullBrushTimes: [Date], now: Date = Date(), morning: Int = defaultMorning, calendar: Calendar = .current) -> Int {
+        var wall = calendar
+        wall.timeZone = TimeZone(secondsFromGMT: 0) ?? calendar.timeZone
+        let todayKey = HabitBank.localDateKey(for: now, calendar: calendar)
+        let today = fullBrushTimes.filter { HabitBank.localDateKey(for: $0, calendar: wall) == todayKey }
+        let nightEnd = nightEndMinutes(morning: morning)
+        let night = today.filter { wall.component(.hour, from: $0) * 60 + wall.component(.minute, from: $0) < nightEnd }.count
+        // the save counts at most the goal, so a third brush shows only in the times
+        return min(goalPerDay, max(0, fullToday - night, today.count - night))
+    }
+
+    /// The wall time kept for `countedToday`: when the brushing ended. `paidAt` is the day the brush
+    /// is paid for; one brushed on an earlier day (floss ran over midnight, or a very late payment,
+    /// which counts as now) is a night brush of the paid day. Web twin: `reminderTimeMs`.
+    public static func reminderTime(brushedAt: Date, paidAt: Date, calendar: Calendar = .current) -> Date {
+        if calendar.isDate(brushedAt, inSameDayAs: paidAt) { return wallTime(brushedAt, calendar: calendar) }
+        // in the paid day's first minute, each brush at its own second, so that two stay two
+        let own = max(0, brushedAt.timeIntervalSince1970.truncatingRemainder(dividingBy: 60))
+        return wallTime(calendar.startOfDay(for: paidAt).addingTimeInterval(own), calendar: calendar)
+    }
+
+    /// `times` with `date` added: the newest `brushTimesKept`, each once, oldest first.
+    public static func addingBrushTime(_ date: Date, to times: [Date]) -> [Date] {
+        Array(Set(times + [date]).sorted().suffix(brushTimesKept))
+    }
+
     /// Whether today's reminder at this slot is still wanted: the morning one only if nothing is
     /// brushed yet today, the evening one only while today's brushes are not all done.
     public static func wanted(_ slot: Slot, fullToday: Int) -> Bool {

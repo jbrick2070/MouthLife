@@ -767,18 +767,27 @@ public enum DentalChart {
         return worldLessons[worldId] ?? worldLessons["world_1"]!
     }
 
-    private static func makePrompt(for tooth: AdultToothEntry, styleIndex: Int) -> DentalSpotQuestion {
+    /// How a quiz line words a tooth's name and nickname: English by default; the screen passes
+    /// `L10n.t`. A name is a pattern ("Upper Right {0}"), so translating the whole line afterwards
+    /// left it English inside the sentence. Twin: the `nameOf` argument on the web.
+    public typealias SpotQuizWording = (String) -> String
+
+    private static func makePrompt(
+        for tooth: AdultToothEntry,
+        styleIndex: Int,
+        localize: SpotQuizWording
+    ) -> DentalSpotQuestion {
         switch styleIndex {
         case 0:
             return DentalSpotQuestion(
                 targetUniversal: tooth.universal,
-                prompt: "Can you tap the \(tooth.clinicalName) (\(tooth.commonNickname)) — #\(tooth.universal) / FDI \(tooth.fdi)?",
+                prompt: "Can you tap the \(localize(tooth.clinicalName)) (\(localize(tooth.commonNickname))) — #\(tooth.universal) / FDI \(tooth.fdi)?",
                 difficulty: .full
             )
         case 1:
             return DentalSpotQuestion(
                 targetUniversal: tooth.universal,
-                prompt: "Find the \(tooth.clinicalName)!",
+                prompt: "Find the \(localize(tooth.clinicalName))!",
                 difficulty: .name
             )
         case 2:
@@ -798,7 +807,8 @@ public enum DentalChart {
 
     public static func buildSpotQuizQuestion(
         avoidUniversal: Int? = nil,
-        rand: () -> Double = { Double.random(in: 0..<1) }
+        rand: () -> Double = { Double.random(in: 0..<1) },
+        localize: SpotQuizWording = { $0 }
     ) -> DentalSpotQuestion {
         var n = 1 + Int(floor(max(0.0, min(0.999999, rand())) * 32.0))
         if n > 32 { n = 32 }
@@ -807,12 +817,13 @@ public enum DentalChart {
         }
         let target = tooth(byUniversal: n)
         let style = max(0, min(3, Int(floor(max(0.0, min(0.999999, rand())) * 4.0))))
-        return makePrompt(for: target, styleIndex: style)
+        return makePrompt(for: target, styleIndex: style, localize: localize)
     }
 
     public static func generateSpotQuizQuestion(
         excludingUniversalNumbers excluded: Set<Int> = [],
-        seed: UInt64? = nil
+        seed: UInt64? = nil,
+        localize: SpotQuizWording = { $0 }
     ) -> DentalSpotQuestion {
         let filtered = (1...32).filter { !excluded.contains($0) }
         let candidates = filtered.isEmpty ? Array(1...32) : filtered
@@ -830,14 +841,15 @@ public enum DentalChart {
         let pickIdx = min(candidates.count - 1, Int(floor(nextUnit() * Double(candidates.count))))
         let target = tooth(byUniversal: candidates[pickIdx])
         let style = min(3, Int(floor(nextUnit() * 4.0)))
-        return makePrompt(for: target, styleIndex: style)
+        return makePrompt(for: target, styleIndex: style, localize: localize)
     }
 
     public static func gradeSpotAnswer(
         targetUniversal: Int,
         tappedUniversal: Int,
         currentStreak: Int = 0,
-        bestStreak: Int = 0
+        bestStreak: Int = 0,
+        localize: SpotQuizWording = { $0 }
     ) -> DentalSpotAnswerGrade {
         let target = tooth(byUniversal: targetUniversal)
         let tapped = tooth(byUniversal: tappedUniversal)
@@ -849,7 +861,7 @@ public enum DentalChart {
                 correct: true,
                 nextStreak: nextStreak,
                 bestStreak: max(bestStreak, nextStreak),
-                message: "Yes! \(target.clinicalName) = #\(target.universal) • FDI \(target.fdi) • Palmer \(target.palmer)"
+                message: "Yes! \(localize(target.clinicalName)) = #\(target.universal) • FDI \(target.fdi) • Palmer \(target.palmer)"
             )
         }
         return DentalSpotAnswerGrade(
@@ -858,7 +870,7 @@ public enum DentalChart {
             correct: false,
             nextStreak: 0,
             bestStreak: bestStreak,
-            message: "Close! That one is \(tapped.clinicalName) (#\(tapped.universal)). Try again — you’ve got this!"
+            message: "Close! That one is \(localize(tapped.clinicalName)) (#\(tapped.universal)). Try again — you’ve got this!"
         )
     }
 
@@ -866,13 +878,15 @@ public enum DentalChart {
         question: DentalSpotQuestion,
         tappedUniversal: Int,
         currentStreak: Int = 0,
-        bestStreak: Int = 0
+        bestStreak: Int = 0,
+        localize: SpotQuizWording = { $0 }
     ) -> DentalSpotAnswerGrade {
         gradeSpotAnswer(
             targetUniversal: question.targetUniversal,
             tappedUniversal: tappedUniversal,
             currentStreak: currentStreak,
-            bestStreak: bestStreak
+            bestStreak: bestStreak,
+            localize: localize
         )
     }
 }

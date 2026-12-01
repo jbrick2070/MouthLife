@@ -56,14 +56,14 @@ final class WatchRitualTests: XCTestCase {
         XCTAssertEqual(early.brushingEndedAt!.timeIntervalSince(t0), 30, accuracy: 1e-6)
     }
 
-    /// The phone's voice-coach switch travels with the settings; an older phone's settings mean "on".
-    /// Paused mid-brush, then End (or "Floss") much later: Health's entry ends at the pause.
+    /// Paused mid-brush, then End (or "Floss") much later: the brush ended at the pause.
     func testABrushEndedFromAPauseEndedAtThePause() {
         var r = WatchRitual(startedAt: t0, includeRinse: false)
         _ = r.advance(by: 30, now: t0.addingTimeInterval(30))
         _ = r.setPaused(true, now: t0.addingTimeInterval(30))
         _ = r.end(now: t0.addingTimeInterval(630))
         XCTAssertEqual(r.record!.brushingEndedAt!.timeIntervalSince(t0), 30, accuracy: 1e-6)
+        XCTAssertEqual(r.record!.completedAt.timeIntervalSince(t0), 30, accuracy: 1e-6, "paid for the day it was brushed")
 
         var resumed = WatchRitual(startedAt: t0, includeRinse: false)
         _ = resumed.advance(by: 20, now: t0.addingTimeInterval(20))
@@ -73,15 +73,44 @@ final class WatchRitualTests: XCTestCase {
         _ = resumed.skipToFloss(now: t0.addingTimeInterval(90))
         XCTAssertEqual(resumed.brushingEndedAt!.timeIntervalSince(t0), 90, accuracy: 1e-6, "resumed: ends at the tap")
 
-        // an older checkpoint (no pause time) still reads, and ends at the tap
+        // an older checkpoint, saved paused with no pause time, still reads and ends at the tap
         var old = WatchRitual(startedAt: t0, includeRinse: false)
         _ = old.advance(by: 30, now: t0.addingTimeInterval(30))
-        let data = try! JSONEncoder().encode(old)
-        var json = try! JSONSerialization.jsonObject(with: data) as! [String: Any]
-        json["brushPausedAt"] = nil
-        XCTAssertNotNil(try? JSONDecoder().decode(WatchRitual.self, from: JSONSerialization.data(withJSONObject: json)))
+        _ = old.setPaused(true, now: t0.addingTimeInterval(30))
+        var json = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as! [String: Any]
+        XCTAssertNotNil(json.removeValue(forKey: "brushPausedAt"), "the checkpoint had a pause time to drop")
+        var read = try! JSONDecoder().decode(WatchRitual.self, from: JSONSerialization.data(withJSONObject: json))
+        _ = read.end(now: t0.addingTimeInterval(630))
+        XCTAssertEqual(read.record!.brushingEndedAt!.timeIntervalSince(t0), 630, accuracy: 1e-6)
+        XCTAssertEqual(read.record!.completedAt.timeIntervalSince(t0), 630, accuracy: 1e-6)
     }
 
+    /// Floss paused and ended, or marked done, much later: the ritual ended at the pause.
+    func testAStageEndedFromAPauseEndedAtThePause() {
+        func flossPaused(includeRinse: Bool) -> WatchRitual {
+            var r = WatchRitual(startedAt: t0, includeRinse: includeRinse)
+            _ = r.skipToFloss(now: t0.addingTimeInterval(40))
+            _ = r.advance(by: 20, now: t0.addingTimeInterval(60))
+            _ = r.setPaused(true, now: t0.addingTimeInterval(60))
+            return r
+        }
+        var ended = flossPaused(includeRinse: false)
+        _ = ended.end(now: t0.addingTimeInterval(900))
+        XCTAssertEqual(ended.record!.completedAt.timeIntervalSince(t0), 60, accuracy: 1e-6)
+        XCTAssertEqual(ended.record!.brushingEndedAt!.timeIntervalSince(t0), 40, accuracy: 1e-6)
+
+        var done = flossPaused(includeRinse: false)
+        _ = done.next(now: t0.addingTimeInterval(900))
+        XCTAssertEqual(done.record!.completedAt.timeIntervalSince(t0), 60, accuracy: 1e-6)
+
+        // on to the rinse's card: the floss ended at the pause, the card waits from the tap
+        var card = flossPaused(includeRinse: true)
+        _ = card.skip(now: t0.addingTimeInterval(900))
+        XCTAssertEqual(card.stageEndedAt!.timeIntervalSince(t0), 60, accuracy: 1e-6)
+        XCTAssertEqual(card.waitingSince!.timeIntervalSince(t0), 900, accuracy: 1e-6)
+    }
+
+    /// The phone's voice-coach switch travels with the settings; an older phone's settings mean "on".
     func testThePhonesVoiceSwitchReachesTheWatch() {
         let off = WatchPhoneSettings(includeRinse: true, revision: 3, voiceCoach: false)
         XCTAssertEqual(WatchPhoneSettings(dictionary: off.dictionary)?.voiceCoach, false)

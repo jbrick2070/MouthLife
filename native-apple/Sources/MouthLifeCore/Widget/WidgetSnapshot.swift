@@ -32,6 +32,9 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public var lastBrushAt: Date?
     /// When the last full 2-minute brush ended (the tooth's face follows full brushes only).
     public var lastFullBrushAt: Date?
+    /// When this device's recent full brushes ended, as its clock showed it (`BrushDays.wallTime`),
+    /// for the day's count (`BrushDays.countedToday`); nil in a snapshot written before this existed.
+    public var fullBrushTimes: [Date]?
     /// The grown-up's two brush times, in minutes after midnight (`BrushDays.defaultMorning` /
     /// `defaultEvening` unless changed in Settings).
     public var morning: Int
@@ -44,13 +47,15 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         lastBrushAt: Date? = nil,
         lastFullBrushAt: Date? = nil,
         morning: Int = BrushDays.defaultMorning,
-        evening: Int = BrushDays.defaultEvening
+        evening: Int = BrushDays.defaultEvening,
+        fullBrushTimes: [Date]? = nil
     ) {
         self.version = version
         self.days = days
         self.language = language
         self.lastBrushAt = lastBrushAt
         self.lastFullBrushAt = lastFullBrushAt
+        self.fullBrushTimes = fullBrushTimes
         // the grown-up's two times in order, exactly as the reminders use them (M19)
         let ordered = BrushDays.orderedTimes(morning: morning, evening: evening)
         self.morning = ordered.morning
@@ -67,13 +72,21 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         morning: Int = BrushDays.defaultMorning,
         evening: Int = BrushDays.defaultEvening,
         now: Date = Date(),
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        fullBrushTimes: [Date]? = nil
     ) -> WidgetSnapshot {
         var days: [String: DayCount] = [:]
         for day in BrushDays.week(slots, today: now, days: daysKept, calendar: calendar) where day.full > 0 || day.tries > 0 {
             days[day.dateKey] = DayCount(full: day.full, tries: day.tries)
         }
-        return WidgetSnapshot(days: days, language: language.rawValue, lastBrushAt: lastBrushAt, lastFullBrushAt: lastFullBrushAt, morning: morning, evening: evening)
+        return WidgetSnapshot(days: days, language: language.rawValue, lastBrushAt: lastBrushAt, lastFullBrushAt: lastFullBrushAt, morning: morning, evening: evening, fullBrushTimes: fullBrushTimes)
+    }
+
+    /// Today's full brushes as the line and the reminders count them: one made in the night
+    /// (`BrushDays.nightEndMinutes`) belongs to the night before. The marks still show the date's
+    /// count.
+    func countedFull(at now: Date, calendar: Calendar) -> Int {
+        BrushDays.countedToday(fullToday: count(on: now, calendar: calendar).full, fullBrushTimes: fullBrushTimes ?? [], now: now, morning: morning, calendar: calendar)
     }
 
     /// When the next brush is due: today's morning time while no full brush is done yet, today's
@@ -81,7 +94,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     /// reminders, `BrushDays.wanted`). A time already past is skipped, never shown as late.
     public func nextBrush(after now: Date, calendar: Calendar = .current) -> Date {
         let start = calendar.startOfDay(for: now)
-        let fullToday = count(on: now, calendar: calendar).full
+        let fullToday = countedFull(at: now, calendar: calendar)
         func at(_ minutes: Int, dayOffset: Int) -> Date? {
             guard let day = calendar.date(byAdding: .day, value: dayOffset, to: start) else { return nil }
             return calendar.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: day)
@@ -211,7 +224,7 @@ extension WidgetSnapshot {
     /// Today's full brushes (0-2) and the line under the teeth. Never "late": a passed time simply
     /// makes the brush due.
     public func todayStatus(at now: Date, calendar: Calendar = .current) -> WidgetTodayStatus {
-        let full = min(BrushDays.goalPerDay, count(on: now, calendar: calendar).full)
+        let full = countedFull(at: now, calendar: calendar)
         if full >= BrushDays.goalPerDay { return .allDone }
         let start = calendar.startOfDay(for: now)
         func at(_ minutes: Int, on day: Date) -> Date {
@@ -222,12 +235,16 @@ extension WidgetSnapshot {
         // so a brush at 00:20 still counts for last night): the day's brushing is over, and the next
         // one is the coming morning, never "brush again"
         let toothDay = toothDayStart(at: now, calendar: calendar)
-        if let last = lastFullBrushAt, last <= now, last >= at(evening, on: toothDay) {
+        // (before 5 AM, a brush made this morning after an early night's end is today's, not last night's)
+        let nightEndToday = at(BrushDays.nightEndMinutes(morning: morning), on: start)
+        if let last = lastFullBrushAt, last <= now, last >= at(evening, on: toothDay),
+           toothDay == start || last < nightEndToday {
             let morningDay = toothDay == start ? (calendar.date(byAdding: .day, value: 1, to: start) ?? start) : start
             let nextMorning = at(morning, on: morningDay)
             // A morning time set before 5 AM may already have passed: the morning brush is due then,
             // never a "next" time in the past (agy review BUG-22). Said here, not by the rules below:
-            // those count brushes by calendar day, so a bedtime brush at 00:20 would pass for today's.
+            // without the brush's time in `fullBrushTimes`, a bedtime brush at 00:20 would pass for
+            // today's there.
             return nextMorning > now ? .next(nextMorning, bedtime: false) : .due(bedtime: false)
         }
         if now >= at(evening) { return .due(bedtime: true) }
@@ -267,10 +284,17 @@ extension WidgetSnapshot {
         let eveningTime = at(minutes: evening)
         // a morning smile lasts until noon (or the evening time, if a grown-up set it earlier)
         let noon = min(at(minutes: ToothMood.noonHour * 60), eveningTime)
-        // the day's full brushes: the tooth's day may have started on yesterday's date
-        let full = max(count(on: dayStart, calendar: calendar).full, count(on: now, calendar: calendar).full)
+        // the day's full brushes, a date's night ones left to the day before; before 5 AM the
+        // tooth's day started on yesterday's date, and tonight's brushes are part of it
+        let today = calendar.startOfDay(for: now)
+        let full = calendar.isDate(dayStart, inSameDayAs: now)
+            ? countedFull(at: now, calendar: calendar)
+            : max(countedFull(at: today.addingTimeInterval(-1), calendar: calendar), count(on: now, calendar: calendar).full)
         if full >= BrushDays.goalPerDay { return .happy }
-        if let last = lastFullBrushAt, last <= now, last >= dayStart {
+        // a date whose only brushes were in the night says nothing about today's face (floss may have
+        // run on past 5 AM, so the last brush's time alone would not tell)
+        let onlyTheNight = calendar.isDate(dayStart, inSameDayAs: now) && full == 0 && count(on: now, calendar: calendar).full > 0
+        if !onlyTheNight, let last = lastFullBrushAt, last <= now, last >= dayStart {
             if last >= eveningTime { return .happy }
             return now < (last < noon ? noon : eveningTime) ? .smiling : .meh
         }
