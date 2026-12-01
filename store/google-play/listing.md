@@ -1,6 +1,6 @@
 # MouthLife: Google Play store listing (English, United States)
 
-Made 28 November 2026 for the closed test. Graphics in this folder: `icon-512.png` (512×512),
+Made 28 November 2026 for the closed test; updated in Play Console on 1 December (new icon, no audience wording, and "No ads" dropped from the short description because Play flags it as promotional). Graphics in this folder: `icon-512.png` (512×512),
 `feature-1024x500.png` (the banner), and `phone/` (four Pixel 8a screenshots at 1145×2290, Play's
 2:1 limit). The banner is rendered from HTML with headless Chrome; the screenshots are cropped
 under the status bar and padded at the sides in the app's background colour.
@@ -9,7 +9,7 @@ under the status bar and padded at the sides in the app's background colour.
 
 **Short description** (80 max):
 
-A 3D game and a 2-minute brushing timer. No ads.
+A 3D game and a 2-minute brushing timer.
 
 **Full description** (4000 max):
 
