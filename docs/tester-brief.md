@@ -20,7 +20,7 @@ the Home Screen), and as an Android app. This round covers all of them.
 | Android phone | Google Play test, with an invitation we send you (Google asks for a Google account) |
 
 Please tell us exactly which devices, system versions and browsers you used, and the build
-number (in TestFlight it shows beside the version, for example "1.0.0 (12)").
+number (in TestFlight it shows beside the version, for example "1.0.1 (13)").
 
 ## If you have 1 hour
 
@@ -30,6 +30,15 @@ number (in TestFlight it shows beside the version, for example "1.0.0 (12)").
    finishing the city if you can.
 3. **A second device (15 min):** the same 2-Minute Brush and a few minutes of a city.
 4. **Write-up (5 min):** the results table below, filled in, and your top bugs.
+
+## New in 1.0.1 (build 13): iPhone Duo
+
+1. **Tabletop (half open, standing on its own):** in a city, the map stands on the upright half and
+   the city lies on the flat half with the stick and the buttons, so your thumbs steer it where it
+   lies. Try touching the teeth to steer there too.
+2. **Open flat like a book:** a city now plays on the right page, with the stick at the right edge
+   and Floss at the left edge. In Settings, under Less Camera Motion, **Left-Handed** puts the city
+   on the left page instead (the switch only appears on iPhone Duo). Tell us which feels better.
 
 ## New in build 12 (iPhone, iPad, Mac and Apple Watch)
 
