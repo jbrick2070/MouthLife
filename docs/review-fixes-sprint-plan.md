@@ -10,7 +10,7 @@ before reading a backup, the widget's privacy manifest, OpenGL ES 3.0 on Android
 screen's Home pill. Wording: Gemini 4 Neon proposed every change against Apple's own words and Claude
 Opus had to agree (owner's rule: two frontier models), about 500 strings in eight languages, the App
 Store and Google Play text and the privacy page; no adult/child wording beyond the standard (owner,
-30 November; Apple guideline 2.3.8). Version 1.0 (build 12) was submitted to App Review for iPhone/iPad (with the Apple Watch app) and for Mac on 30 November at about 11:05 PM; both were Waiting for Review, set to release automatically on approval. Age rating 9+ (Health or Wellness Topics: Yes); the owner may move to 4+ in 1.0.1. The Google Play closed test still had 0 of 12 testers. Owner
+30 November; Apple guideline 2.3.8). Version 1.0 (build 12) was submitted to App Review for iPhone/iPad (with the Apple Watch app) and for Mac on 30 November at about 11:05 PM; both were Waiting for Review, set to release automatically on approval. Age rating 9+ (Health or Wellness Topics: Yes); the owner may move to 4+ in 1.0.1. Google Play: on 1 December version code 4 (all fixes through build 12, OpenGL ES 3.0 required) went to the closed test with the new icon and listing, and the tester list became the Testers Community group; all sent to Google for review. MouthLife was submitted to Testers Community (Pro plan, 25 testers, 16 days: Day 0 on 1 December), so production access can be requested about 17 December. Owner
 checks still open: the web game offline in a real browser and in Safari from the Home Screen; the
 Mac clicks.
 
