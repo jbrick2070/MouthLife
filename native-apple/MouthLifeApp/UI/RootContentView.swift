@@ -19,7 +19,7 @@ public struct RootContentView: View {
             let split = Self.duoSplit(geo, mode: coordinator.mode, finale: coordinator.finale != nil)
             let wide = split == nil && coordinator.mode == .brushAlong && geo.size.width >= 900 && geo.size.width > geo.size.height * 1.15
             let panel: CGFloat = wide && showBrushOverview ? min(460, geo.size.width * 0.36) : 0
-            let viewport = split.map { EdgeInsets(top: 0, leading: 0, bottom: $0.viewportBottom, trailing: $0.viewportTrailing) }
+            let viewport = split.map { EdgeInsets(top: $0.viewportTop, leading: 0, bottom: $0.viewportBottom, trailing: $0.viewportTrailing) }
                 ?? EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: panel)
             ZStack(alignment: .trailing) {
                 modes(viewport: viewport, split: split)
@@ -120,7 +120,7 @@ public struct RootContentView: View {
     /// The Duo's two pages for the modes that use them (Home, the 2-Minute Brush, a city stage). A
     /// city's finale and the ending play on one big screen across both pages (the split is off while
     /// they run, so the scene behind them is whole too); the Prologue, the score and the sheets keep
-    /// the whole screen as well.
+    /// the whole screen as well. A stage in Tabletop plays on the flat page (`playingOnFlatPage()`).
     private static func duoSplit(_ geo: GeometryProxy, mode: AppMode, finale: Bool) -> DuoSplit? {
         if finale { return nil }
         switch mode {
@@ -132,7 +132,11 @@ public struct RootContentView: View {
         #if os(iOS) && compiler(>=6.4)
         if #available(iOS 27.1, *) {
             let folds = geo.reservedRegions(kind: .division, options: .includeInactive, layoutDirectionBehavior: .fixed).map(\.frame)
-            return DuoSplit.make(folds: folds, size: geo.size, safeTrailing: geo.safeAreaInsets.trailing, safeBottom: geo.safeAreaInsets.bottom)
+            let split = DuoSplit.make(
+                folds: folds, size: geo.size,
+                safeTrailing: geo.safeAreaInsets.trailing, safeBottom: geo.safeAreaInsets.bottom, safeTop: geo.safeAreaInsets.top
+            )
+            return mode == .arcade || mode == .pulpRescue ? split?.playingOnFlatPage() : split
         }
         #endif
         return nil

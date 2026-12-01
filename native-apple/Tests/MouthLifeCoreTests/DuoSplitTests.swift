@@ -25,6 +25,32 @@ final class DuoSplitTests: XCTestCase {
         XCTAssertEqual(split.viewportTrailing, 0)
     }
 
+    func testAStageInTabletopPlaysOnTheFlatPage() throws {
+        // Tabletop: the 3D city lies on the flat page (under the thumbs), the map stands upright
+        let size = CGSize(width: 640, height: 860)
+        let split = try XCTUnwrap(DuoSplit.make(folds: [CGRect(x: 0, y: 420, width: 640, height: 20)], size: size, safeBottom: 20, safeTop: 44))
+        XCTAssertEqual(split.scenePage, .first)
+        XCTAssertEqual(split.sceneRect, split.firstRect)
+        XCTAssertEqual(split.viewportTop, 0)
+
+        let stage = split.playingOnFlatPage()
+        XCTAssertEqual(stage.scenePage, .second)
+        XCTAssertEqual(stage.sceneRect, split.secondRect)
+        XCTAssertEqual(stage.panelRect, split.firstRect)
+        // the 3D view, which ignores the safe area, is padded down from the screen's top edge
+        XCTAssertEqual(stage.viewportTop, 430 + 24 + 44)
+        XCTAssertEqual(stage.viewportBottom, 0)
+        XCTAssertEqual(stage.viewportTrailing, 0)
+    }
+
+    func testABookIsUnchangedForAStage() throws {
+        let size = CGSize(width: 880, height: 620)
+        let split = try XCTUnwrap(DuoSplit.make(folds: [CGRect(x: 470, y: 0, width: 0, height: 620)], size: size))
+        XCTAssertEqual(split.playingOnFlatPage(), split)
+        XCTAssertEqual(split.sceneRect, split.firstRect)
+        XCTAssertEqual(split.panelRect, split.secondRect)
+    }
+
     func testNoSplitWithoutAUsableFold() {
         let size = CGSize(width: 880, height: 620)
         XCTAssertNil(DuoSplit.make(folds: [], size: size))

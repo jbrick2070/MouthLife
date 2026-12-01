@@ -222,7 +222,7 @@ public struct ArcadeHudView: View {
                 .mlGlassCard(cornerRadius: 24, padding: 20)
                 .padding(split == nil ? 28 : 16)
                 // on the Duo the card sits on the 3D page; the dimming covers both pages
-                .placed(inOptional: split?.firstRect)
+                .placed(inOptional: split?.sceneRect)
             }
         }
         // The game hears of the pause from the one value that puts the card on screen. It used to
@@ -258,8 +258,10 @@ public struct ArcadeHudView: View {
     }
 
     /// The Duo's two pages. Open like a book: the left thumb steers on the 3D page, the right thumb
-    /// acts beside the map. Tabletop: the 3D city stands upright; the map lies on the flat page with
-    /// the stick and the buttons under it, like a handheld console.
+    /// acts beside the map. Tabletop: the map and the readouts stand upright, where the eyes are; the
+    /// 3D city lies on the flat page with the stick and the buttons on it, so the thumbs steer it
+    /// where it lies (the owner, 1 December: reaching over the flat page to touch the upright one is
+    /// awkward).
     @ViewBuilder
     private func duoLayout(_ split: DuoSplit) -> some View {
         switch split.axis {
@@ -290,29 +292,27 @@ public struct ArcadeHudView: View {
             .padding(.horizontal, 14)
             .placed(in: split.secondRect)
         case .stacked:
-            VStack(spacing: 8) {
-                topStrip
-                goalLine
-                subPills
-                Spacer()
-                // at the foot of the short upright page, clear of the ship in its middle
-                toastPill
-                    .padding(.bottom, 10)
-            }
-            .placed(in: split.firstRect)
             VStack(spacing: 10) {
                 StageMapView(cartridge: cartridge, snapshot: snapshot)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                missionPanel
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .placed(in: split.panelRect)
+            VStack(spacing: 8) {
+                compactTopStrip
+                toastPill
+                Spacer()
                 HStack(alignment: .bottom) {
                     stick
                     Spacer()
                     actionCluster
                 }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 10)
-            .padding(.bottom, 12)
-            .placed(in: split.secondRect)
+            .placed(in: split.sceneRect)
         }
     }
 
