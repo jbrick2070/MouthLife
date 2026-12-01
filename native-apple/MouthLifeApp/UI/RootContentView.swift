@@ -8,6 +8,11 @@ public struct RootContentView: View {
     /// On a wide screen the 2-minute brush shows the whole mouth beside the 3D close-up (the "duo");
     /// one tap folds it away for a full-screen close-up, and the choice is remembered.
     @AppStorage("mouthlife.brushOverview") private var showBrushOverview = true
+    /// Settings' Left-Handed switch: open like a book, the iPhone Duo plays a stage on the left page
+    /// instead of the right (this device only).
+    @AppStorage(DuoSplit.leftHandedKey) private var leftHanded = false
+    /// Set the first time the screen reports a fold, so Settings only offers Left-Handed on a Duo.
+    @AppStorage(DuoSplit.foldSeenKey) private var duoFoldSeen = false
 
     public init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
@@ -16,10 +21,10 @@ public struct RootContentView: View {
     public var body: some View {
         GeometryReader { geo in
             // The iPhone Duo's inner screen: two pages, each doing its own job (nil everywhere else).
-            let split = Self.duoSplit(geo, mode: coordinator.mode, finale: coordinator.finale != nil)
+            let split = Self.duoSplit(geo, mode: coordinator.mode, finale: coordinator.finale != nil, leftHanded: leftHanded)
             let wide = split == nil && coordinator.mode == .brushAlong && geo.size.width >= 900 && geo.size.width > geo.size.height * 1.15
             let panel: CGFloat = wide && showBrushOverview ? min(460, geo.size.width * 0.36) : 0
-            let viewport = split.map { EdgeInsets(top: $0.viewportTop, leading: 0, bottom: $0.viewportBottom, trailing: $0.viewportTrailing) }
+            let viewport = split.map { EdgeInsets(top: $0.viewportTop, leading: $0.viewportLeading, bottom: $0.viewportBottom, trailing: $0.viewportTrailing) }
                 ?? EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: panel)
             ZStack(alignment: .trailing) {
                 modes(viewport: viewport, split: split)
@@ -63,6 +68,9 @@ public struct RootContentView: View {
             }
             .animation(systemReduceMotion ? nil : .easeInOut(duration: 0.3), value: panel)
             .background(MLTheme.deepOcean.ignoresSafeArea())
+            .onChange(of: split != nil, initial: true) { _, hasFold in
+                if hasFold && !duoFoldSeen { duoFoldSeen = true }
+            }
         }
         .ignoresSafeArea(.keyboard)
         // a Home Screen or Lock Screen widget was tapped
@@ -120,8 +128,8 @@ public struct RootContentView: View {
     /// The Duo's two pages for the modes that use them (Home, the 2-Minute Brush, a city stage). A
     /// city's finale and the ending play on one big screen across both pages (the split is off while
     /// they run, so the scene behind them is whole too); the Prologue, the score and the sheets keep
-    /// the whole screen as well. A stage in Tabletop plays on the flat page (`playingOnFlatPage()`).
-    private static func duoSplit(_ geo: GeometryProxy, mode: AppMode, finale: Bool) -> DuoSplit? {
+    /// the whole screen as well. A stage plays under the steering hand (`forStage(leftHanded:)`).
+    private static func duoSplit(_ geo: GeometryProxy, mode: AppMode, finale: Bool, leftHanded: Bool) -> DuoSplit? {
         if finale { return nil }
         switch mode {
         case .hub, .brushAlong, .arcade, .pulpRescue: break
@@ -134,9 +142,10 @@ public struct RootContentView: View {
             let folds = geo.reservedRegions(kind: .division, options: .includeInactive, layoutDirectionBehavior: .fixed).map(\.frame)
             let split = DuoSplit.make(
                 folds: folds, size: geo.size,
-                safeTrailing: geo.safeAreaInsets.trailing, safeBottom: geo.safeAreaInsets.bottom, safeTop: geo.safeAreaInsets.top
+                safeTrailing: geo.safeAreaInsets.trailing, safeBottom: geo.safeAreaInsets.bottom,
+                safeTop: geo.safeAreaInsets.top, safeLeading: geo.safeAreaInsets.leading
             )
-            return mode == .arcade || mode == .pulpRescue ? split?.playingOnFlatPage() : split
+            return mode == .arcade || mode == .pulpRescue ? split?.forStage(leftHanded: leftHanded) : split
         }
         #endif
         return nil

@@ -1148,7 +1148,9 @@ enum L10nCatalogs {
 "Zig-Zag Gaps & Floss Zips":"Zickzack-Lücken & Seiden-Flitze",
 "Zip floss through the gap between teeth":"Flitze mit Zahnseide durch die Lücke zwischen den Zähnen",
 "Zipped! +{0} Surge":"Geflitzt! +{0} Schub",
-"Zipped! Surge Full":"Geflitzt! Schub voll"
+"Zipped! Surge Full":"Geflitzt! Schub voll",
+"Left-Handed":"Linkshändig",
+"With iPhone Duo open flat, cities play on the left page.":"Wenn das iPhone Duo flach aufgeklappt ist, werden die Städte auf der linken Seite gespielt."
 }
 """###
 
@@ -2282,7 +2284,9 @@ enum L10nCatalogs {
 "Zig-Zag Gaps & Floss Zips":"Huecos en zigzag y Lanzahilos",
 "Zip floss through the gap between teeth":"Pasa el hilo dental por el hueco entre los dientes",
 "Zipped! +{0} Surge":"¡Lanzado! +{0} de Impulso",
-"Zipped! Surge Full":"¡Lanzado! Impulso lleno"
+"Zipped! Surge Full":"¡Lanzado! Impulso lleno",
+"Left-Handed":"Para zurdos",
+"With iPhone Duo open flat, cities play on the left page.":"Con el iPhone Duo abierto por completo, las ciudades se juegan en la página izquierda."
 }
 """###
 
@@ -3416,7 +3420,9 @@ enum L10nCatalogs {
 "Zig-Zag Gaps & Floss Zips":"Espaces en zigzag et Glisse-fils",
 "Zip floss through the gap between teeth":"Glisse le fil dentaire dans l'espace entre les dents",
 "Zipped! +{0} Surge":"Glissé ! +{0} Vague",
-"Zipped! Surge Full":"Glissé ! Vague pleine"
+"Zipped! Surge Full":"Glissé ! Vague pleine",
+"Left-Handed":"Mode gaucher",
+"With iPhone Duo open flat, cities play on the left page.":"Quand l’iPhone Duo est ouvert à plat, les villes se jouent sur la page de gauche."
 }
 """###
 
@@ -4550,7 +4556,9 @@ enum L10nCatalogs {
 "Zig-Zag Gaps & Floss Zips":"ジグザグのすき間とフロスジップ",
 "Zip floss through the gap between teeth":"歯と歯のすき間にフロスをシュッと通しましょう",
 "Zipped! +{0} Surge":"ジップ成功！ +{0} サージ",
-"Zipped! Surge Full":"ジップ成功！ サージまんたん"
+"Zipped! Surge Full":"ジップ成功！ サージまんたん",
+"Left-Handed":"左利き用",
+"With iPhone Duo open flat, cities play on the left page.":"iPhone Duoを平らに開くと、まちは左のページで遊べます。"
 }
 """###
 
@@ -5684,7 +5692,9 @@ enum L10nCatalogs {
 "Zig-Zag Gaps & Floss Zips":"지그재그 틈새와 치실 집라인",
 "Zip floss through the gap between teeth":"치아 사이 틈으로 치실을 슉 통과시키세요",
 "Zipped! +{0} Surge":"통과! +{0} 파동",
-"Zipped! Surge Full":"통과! 파동 가득 참"
+"Zipped! Surge Full":"통과! 파동 가득 참",
+"Left-Handed":"왼손잡이 모드",
+"With iPhone Duo open flat, cities play on the left page.":"iPhone Duo를 평평하게 펼치면 왼쪽 페이지에서 도시를 플레이해요."
 }
 """###
 
@@ -6818,7 +6828,9 @@ enum L10nCatalogs {
 "Zig-Zag Gaps & Floss Zips":"Vãos em Zigue-Zague e Tirolesas de Fio",
 "Zip floss through the gap between teeth":"Deslize o fio dental pelo vão entre os dentes",
 "Zipped! +{0} Surge":"Passou! +{0} Pulso",
-"Zipped! Surge Full":"Passou! Pulso Cheio"
+"Zipped! Surge Full":"Passou! Pulso Cheio",
+"Left-Handed":"Modo Canhoto",
+"With iPhone Duo open flat, cities play on the left page.":"Com o iPhone Duo totalmente aberto, você joga as cidades na página esquerda."
 }
 """###
 
@@ -7952,7 +7964,9 @@ enum L10nCatalogs {
 "Zig-Zag Gaps & Floss Zips":"曲折牙缝与牙线滑索",
 "Zip floss through the gap between teeth":"让牙线滑过牙齿之间的缝隙",
 "Zipped! +{0} Surge":"滑过啦！+{0} 爆发",
-"Zipped! Surge Full":"滑过啦！爆发已满"
+"Zipped! Surge Full":"滑过啦！爆发已满",
+"Left-Handed":"左手模式",
+"With iPhone Duo open flat, cities play on the left page.":"iPhone Duo 完全展开时，在左页游玩城市关卡。"
 }
 """###
 }

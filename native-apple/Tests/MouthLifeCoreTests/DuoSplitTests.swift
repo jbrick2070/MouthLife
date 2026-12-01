@@ -33,7 +33,7 @@ final class DuoSplitTests: XCTestCase {
         XCTAssertEqual(split.sceneRect, split.firstRect)
         XCTAssertEqual(split.viewportTop, 0)
 
-        let stage = split.playingOnFlatPage()
+        let stage = split.forStage(leftHanded: false)
         XCTAssertEqual(stage.scenePage, .second)
         XCTAssertEqual(stage.sceneRect, split.secondRect)
         XCTAssertEqual(stage.panelRect, split.firstRect)
@@ -41,14 +41,29 @@ final class DuoSplitTests: XCTestCase {
         XCTAssertEqual(stage.viewportTop, 430 + 24 + 44)
         XCTAssertEqual(stage.viewportBottom, 0)
         XCTAssertEqual(stage.viewportTrailing, 0)
+        XCTAssertEqual(stage.viewportLeading, 0)
+        // Tabletop has no left or right page: left-handed play is the same
+        XCTAssertEqual(split.forStage(leftHanded: true), stage)
     }
 
-    func testABookIsUnchangedForAStage() throws {
+    func testAStageInABookPlaysOnTheRightPageOrTheLeftForALeftHandedPlayer() throws {
         let size = CGSize(width: 880, height: 620)
-        let split = try XCTUnwrap(DuoSplit.make(folds: [CGRect(x: 470, y: 0, width: 0, height: 620)], size: size))
-        XCTAssertEqual(split.playingOnFlatPage(), split)
-        XCTAssertEqual(split.sceneRect, split.firstRect)
-        XCTAssertEqual(split.panelRect, split.secondRect)
+        let split = try XCTUnwrap(DuoSplit.make(folds: [CGRect(x: 470, y: 0, width: 0, height: 620)], size: size, safeTrailing: 60, safeLeading: 0))
+        let right = split.forStage(leftHanded: false)
+        XCTAssertEqual(right.scenePage, .second)
+        XCTAssertEqual(right.sceneRect, CGRect(x: 494, y: 0, width: 386, height: 620))
+        XCTAssertEqual(right.panelRect, split.firstRect)
+        // padded in from the screen's left edge to the right page; it runs to the right edge
+        XCTAssertEqual(right.viewportLeading, 494)
+        XCTAssertEqual(right.viewportTrailing, 0)
+        XCTAssertEqual(right.viewportTop, 0)
+        XCTAssertEqual(right.viewportBottom, 0)
+
+        let left = split.forStage(leftHanded: true)
+        XCTAssertEqual(left, split)
+        XCTAssertEqual(left.sceneRect, split.firstRect)
+        XCTAssertEqual(left.viewportTrailing, 880 - 446 + 60)
+        XCTAssertEqual(left.viewportLeading, 0)
     }
 
     func testNoSplitWithoutAUsableFold() {

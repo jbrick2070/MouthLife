@@ -14,6 +14,10 @@ public struct ProfileAndSettingsSheet: View {
     @State private var voiceCoachEnabled: Bool
     @State private var coachLanguage: CoachLanguage
     @State private var reducedMotion: Bool
+    /// iPhone Duo open flat: a city on the left page instead of the right (this device only; offered
+    /// once the screen has shown a fold).
+    @AppStorage(DuoSplit.leftHandedKey) private var leftHanded = false
+    @AppStorage(DuoSplit.foldSeenKey) private var duoFoldSeen = false
     @State private var includeRinse: Bool
     @State private var remindersOn: Bool
     @State private var reminderMorning: Int
@@ -193,6 +197,15 @@ public struct ProfileAndSettingsSheet: View {
                             .onChange(of: reducedMotion) { _, next in
                                 onChangeReducedMotion(next)
                             }
+                        if duoFoldSeen {
+                            Toggle(L10n.t("Left-Handed"), isOn: $leftHanded)
+                                .font(.system(.subheadline, design: .rounded, weight: .medium))
+                                .tint(MLTheme.cyanAccent)
+                            Text(L10n.t("With iPhone Duo open flat, cities play on the left page."))
+                                .font(.system(.caption, design: .rounded))
+                                .foregroundStyle(MLTheme.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     .mlGlassCard()
 

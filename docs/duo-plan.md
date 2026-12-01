@@ -75,15 +75,19 @@ the watch and the web edition are unchanged.
 - **Fold:** `DuoSplit` (`MouthLifeCore/Config/DuoSplit.swift`, tested) turns the fold that
   `reservedRegions(kind: .division, options: .includeInactive, layoutDirectionBehavior: .fixed)`
   reports into two pages with a 24-point clear band each side (none unless both pages are at least
-  300 points). The 3D page is the left page, or the upright one in Tabletop, except a stage in
-  Tabletop, which plays on the flat page (`playingOnFlatPage()`).
+  300 points). The 3D page is the left page, or the upright one in Tabletop, except a stage, which
+  plays under the steering hand (`forStage(leftHanded:)`): on the flat page in Tabletop, on the right
+  page in a book (the left one with Settings' Left-Handed switch).
 - **One 3D view:** `MouthLife3DViewport` keeps its place in `RootContentView`; only its padding
   changes, so folding, turning or a language change never rebuilds it (the language `.id` now sits
   on the overlays only).
 - **Stage:**
-  - Book: the 3D city with the stick, the house and pause on the left page. The right page has the
-    city map, a stage panel (how clean the city is, a card per district with its name, share and
-    gold seal, the timer, the multiplier and the city's own readout), and Scan, Surge and Floss.
+  - Book (changed 1 December, owner): the 3D city with the stick, the house and pause on the right
+    page, the stick at its outer edge. The left page has the city map, a stage panel (how clean the
+    city is, a card per district with its name, share and gold seal, the timer, the multiplier and
+    the city's own readout), and Floss, Surge and Scan, Floss at the outer edge. Settings'
+    Left-Handed switch (offered once the screen has shown a fold; this device only) mirrors it: the
+    city on the left page, as before.
   - Tabletop (changed 1 December, owner): the map and the stage panel stand upright; the 3D city
     lies on the flat page with the house, pause, stick and buttons, so the thumbs steer it where it
     lies (reaching over the flat page to touch the upright one was awkward).

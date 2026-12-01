@@ -9,8 +9,9 @@ import Foundation
 ///
 /// The first page (left when the Duo is open like a book, the upright half in Tabletop) holds the 3D
 /// view; the second page holds the other half of each two-screen layout (the city map, the whole
-/// mouth, Home's deck). One exception: a stage in Tabletop plays on the flat page, under the thumbs,
-/// with the map standing upright (`playingOnFlatPage()`). Nothing is drawn or tapped within `gutter`
+/// mouth, Home's deck). A stage is the exception (`forStage(leftHanded:)`): in Tabletop it plays on
+/// the flat page, under the thumbs, with the map standing upright; open like a book it plays on the
+/// right page, or the left one for a left-handed player. Nothing is drawn or tapped within `gutter`
 /// of the fold.
 public struct DuoSplit: Equatable, Sendable {
     public enum Axis: Equatable, Sendable {
@@ -22,9 +23,10 @@ public struct DuoSplit: Equatable, Sendable {
 
     /// The page the 3D view takes.
     public enum ScenePage: Equatable, Sendable {
-        /// The left page (book) or the upright page (Tabletop): everywhere but a stage in Tabletop.
+        /// The left page (book) or the upright page (Tabletop).
         case first
-        /// The flat page in Tabletop: a stage, so the thumbs steer the 3D city where it lies.
+        /// The right page (book) or the flat page (Tabletop): where a stage plays, under the steering
+        /// hand.
         case second
     }
 
@@ -35,13 +37,19 @@ public struct DuoSplit: Equatable, Sendable {
     public let gutter: CGFloat
     /// The root view's size (inside the safe area).
     public let size: CGSize
-    /// The root's safe-area insets on the screen's edges (right, bottom, top), for the 3D view, which
-    /// ignores the safe area.
+    /// The root's safe-area insets on the screen's edges (right, bottom, top, left), for the 3D view,
+    /// which ignores the safe area.
     public let safeTrailing: CGFloat
     public let safeBottom: CGFloat
     public let safeTop: CGFloat
-    /// The page the 3D view takes (`first` unless `playingOnFlatPage()` moved it).
+    public let safeLeading: CGFloat
+    /// The page the 3D view takes (`first` unless `forStage(leftHanded:)` moved it).
     public let scenePage: ScenePage
+
+    /// This device's settings (`UserDefaults`): Settings' Left-Handed switch, and whether a fold has
+    /// ever been seen (Settings offers the switch only then).
+    public static let leftHandedKey = "mouthlife.leftHanded"
+    public static let foldSeenKey = "mouthlife.duoFoldSeen"
 
     public static let minimumGutter: CGFloat = 24
     /// Each page must be at least this long along the split, or there is no split.
@@ -49,7 +57,8 @@ public struct DuoSplit: Equatable, Sendable {
 
     public init(
         axis: Axis, fold: CGFloat, gutter: CGFloat, size: CGSize,
-        safeTrailing: CGFloat = 0, safeBottom: CGFloat = 0, safeTop: CGFloat = 0, scenePage: ScenePage = .first
+        safeTrailing: CGFloat = 0, safeBottom: CGFloat = 0, safeTop: CGFloat = 0, safeLeading: CGFloat = 0,
+        scenePage: ScenePage = .first
     ) {
         self.axis = axis
         self.fold = fold
@@ -58,16 +67,20 @@ public struct DuoSplit: Equatable, Sendable {
         self.safeTrailing = safeTrailing
         self.safeBottom = safeBottom
         self.safeTop = safeTop
+        self.safeLeading = safeLeading
         self.scenePage = scenePage
     }
 
-    /// The same split for a stage: in Tabletop the 3D city lies on the flat page, where the thumbs
-    /// steer it, and the map and readouts stand upright, where the eyes are (the owner, 1 December:
-    /// reaching over the flat page to touch the upright one is awkward). A book is unchanged.
-    public func playingOnFlatPage() -> DuoSplit {
-        guard axis == .stacked else { return self }
+    /// The same split for a stage, where the 3D city goes under the steering hand (the owner,
+    /// 1 December). In Tabletop it lies on the flat page, where the thumbs steer it, and the map and
+    /// readouts stand upright, where the eyes are (reaching over the flat page to touch the upright
+    /// one is awkward). Open like a book it takes the right page, or the left one for a left-handed
+    /// player.
+    public func forStage(leftHanded: Bool) -> DuoSplit {
+        let page: ScenePage = axis == .sideBySide && leftHanded ? .first : .second
         return DuoSplit(axis: axis, fold: fold, gutter: gutter, size: size,
-                        safeTrailing: safeTrailing, safeBottom: safeBottom, safeTop: safeTop, scenePage: .second)
+                        safeTrailing: safeTrailing, safeBottom: safeBottom, safeTop: safeTop, safeLeading: safeLeading,
+                        scenePage: page)
     }
 
     /// The left page (book) or the upright page (Tabletop).
@@ -90,8 +103,8 @@ public struct DuoSplit: Equatable, Sendable {
     public var sceneRect: CGRect { scenePage == .first ? firstRect : secondRect }
     public var panelRect: CGRect { scenePage == .first ? secondRect : firstRect }
 
-    /// Padding (trailing, bottom, top) that shrinks a full-screen view which ignores the safe area
-    /// (the 3D view) to its page. The safe area on that side is added, because that padding is
+    /// Padding (trailing, bottom, top, leading) that shrinks a full-screen view which ignores the safe
+    /// area (the 3D view) to its page. The safe area on that side is added, because that padding is
     /// measured from the screen's edge.
     public var viewportTrailing: CGFloat {
         axis == .sideBySide && scenePage == .first ? size.width - firstRect.maxX + safeTrailing : 0
@@ -105,9 +118,16 @@ public struct DuoSplit: Equatable, Sendable {
         axis == .stacked && scenePage == .second ? secondRect.minY + safeTop : 0
     }
 
+    public var viewportLeading: CGFloat {
+        axis == .sideBySide && scenePage == .second ? secondRect.minX + safeLeading : 0
+    }
+
     /// The split for a fold reported as `folds` (frames in the root's space), or nil. A fold that runs
     /// the full height is a book; one that runs the full width is Tabletop.
-    public static func make(folds: [CGRect], size: CGSize, safeTrailing: CGFloat = 0, safeBottom: CGFloat = 0, safeTop: CGFloat = 0) -> DuoSplit? {
+    public static func make(
+        folds: [CGRect], size: CGSize,
+        safeTrailing: CGFloat = 0, safeBottom: CGFloat = 0, safeTop: CGFloat = 0, safeLeading: CGFloat = 0
+    ) -> DuoSplit? {
         guard size.width > 0, size.height > 0 else { return nil }
         for frame in folds where frame.width.isFinite && frame.height.isFinite {
             let tall = frame.height >= size.height * 0.9 && frame.width < size.width * 0.25
@@ -118,7 +138,7 @@ public struct DuoSplit: Equatable, Sendable {
             let length = tall ? size.width : size.height
             guard fold - gutter >= minimumPage, length - fold - gutter >= minimumPage else { continue }
             return DuoSplit(axis: tall ? .sideBySide : .stacked, fold: fold, gutter: gutter, size: size,
-                            safeTrailing: safeTrailing, safeBottom: safeBottom, safeTop: safeTop)
+                            safeTrailing: safeTrailing, safeBottom: safeBottom, safeTop: safeTop, safeLeading: safeLeading)
         }
         return nil
     }

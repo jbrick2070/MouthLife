@@ -257,8 +257,9 @@ public struct ArcadeHudView: View {
         .onDisappear { onVirtualStickMove(0, 0, false) }
     }
 
-    /// The Duo's two pages. Open like a book: the left thumb steers on the 3D page, the right thumb
-    /// acts beside the map. Tabletop: the map and the readouts stand upright, where the eyes are; the
+    /// The Duo's two pages. Open like a book: the 3D city takes the right page (the left one for a
+    /// left-handed player, Settings), with the stick at its outer edge, and the other thumb acts
+    /// beside the map on the other page. Tabletop: the map and the readouts stand upright, where the eyes are; the
     /// 3D city lies on the flat page with the stick and the buttons on it, so the thumbs steer it
     /// where it lies (the owner, 1 December: reaching over the flat page to touch the upright one is
     /// awkward).
@@ -266,31 +267,35 @@ public struct ArcadeHudView: View {
     private func duoLayout(_ split: DuoSplit) -> some View {
         switch split.axis {
         case .sideBySide:
+            // each control at the outer edge of its page, under the thumb holding that side
+            let playsOnRight = split.scenePage == .second
             VStack(spacing: 8) {
                 compactTopStrip
                 toastPill
                 Spacer()
                 HStack {
+                    if playsOnRight { Spacer() }
                     stick
-                    Spacer()
+                    if !playsOnRight { Spacer() }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 12)
             }
-            .placed(in: split.firstRect)
+            .placed(in: split.sceneRect)
             VStack(spacing: 12) {
                 StageMapView(cartridge: cartridge, snapshot: snapshot)
                     .padding(.top, 14)
                 missionPanel
                 Spacer(minLength: 0)
                 HStack {
-                    Spacer()
-                    actionCluster
+                    if !playsOnRight { Spacer() }
+                    actionCluster(flossFirst: playsOnRight)
+                    if playsOnRight { Spacer() }
                 }
                 .padding(.bottom, 12)
             }
             .padding(.horizontal, 14)
-            .placed(in: split.secondRect)
+            .placed(in: split.panelRect)
         case .stacked:
             VStack(spacing: 10) {
                 StageMapView(cartridge: cartridge, snapshot: snapshot)
@@ -694,110 +699,129 @@ public struct ArcadeHudView: View {
         .accessibilityLabel(L10n.t("Brush Thumbstick"))
     }
 
-    private var actionCluster: some View {
-        // Right Action Cluster: Disclose Scan, Floss / Vector Ring, Ion Rinse Surge
+    /// Scan, Surge and Floss, with Floss (the one used most) at the outer edge under the thumb:
+    /// the right by default, the left when the cluster sits on the Duo's left page.
+    private var actionCluster: some View { actionCluster(flossFirst: false) }
+
+    private func actionCluster(flossFirst: Bool) -> some View {
         HStack(alignment: .bottom, spacing: 12) {
-            // Disclosing Dye Sonar Scan (#ff2ea8)
-            Button {
-                onFireDisclose()
-            } label: {
-                VStack(spacing: 2) {
-                    Image(systemName: "waveform.path.ecg")
-                        .font(.system(size: 18, weight: .bold))
-                    Text(L10n.t(snapshot.discloseCooldown > 0.05 ? String(format: "%.1fs", snapshot.discloseCooldown) : "SCAN"))
-                        .font(.system(size: 9, weight: .heavy, design: .rounded))
-                        .monospacedDigit()
-                }
-                .foregroundStyle(snapshot.discloseCooldown > 0.05 ? MLTheme.textMuted : MLTheme.discloseMagenta)
-                .frame(width: 54, height: 54)
-                .background(Circle().fill(MLTheme.cardElevated))
-                .overlay(Circle().strokeBorder(MLTheme.discloseMagenta.opacity(0.55), lineWidth: 1.4))
-                // the coach names Scan: a gold ring until it is tried (web twin: `.coach-pulse`)
-                .overlay(Circle().strokeBorder(MLTheme.fluorapatiteGold, lineWidth: 3).opacity(coachStep == .scan ? 1 : 0))
-                .shadow(color: coachStep == .scan ? MLTheme.fluorapatiteGold.opacity(0.7) : .clear, radius: 10)
+            if flossFirst {
+                flossRing
+                surgeButton
+                scanButton
+            } else {
+                scanButton
+                surgeButton
+                flossRing
             }
-            .buttonStyle(.plain)
-            .disabled(snapshot.discloseCooldown > 0.05)
-
-            // Ion Rinse Surge Wave
-            Button {
-                onFireRinse()
-            } label: {
-                VStack(spacing: 2) {
-                    Image(systemName: "drop.triangle.fill")
-                        .font(.system(size: 20, weight: .bold))
-                    Text(L10n.t(surgeReady ? "SURGE!" : "\(min(99, Int(snapshot.surgeMeter.rounded())))%"))
-                        .font(.system(size: 9, weight: .heavy, design: .rounded))
-                        .monospacedDigit()
-                }
-                .foregroundStyle(surgeReady ? MLTheme.deepOcean : MLTheme.cyanAccent)
-                .frame(width: 62, height: 62)
-                .background(
-                    Circle().fill(
-                        surgeReady ? MLTheme.mintClean : MLTheme.cardElevated
-                    )
-                )
-                .overlay(
-                    Circle().strokeBorder(
-                        surgeReady ? Color.white : MLTheme.cyanAccent.opacity(0.45),
-                        lineWidth: surgeReady ? 2.2 : 1.3
-                    )
-                )
-                .shadow(color: surgeReady ? MLTheme.mintClean.opacity(0.75) : .clear, radius: 12)
-            }
-            .buttonStyle(.plain)
-            .disabled(!surgeReady)
-
-            // Smart Tap + Drag-Aim Polymer Floss Ring
-            ZStack {
-                Circle()
-                    .fill(
-                        LinearGradient(
-                            colors: [MLTheme.fluorapatiteGold, MLTheme.cyanAccent],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 72, height: 72)
-                    .shadow(color: MLTheme.cyanAccent.opacity(0.45), radius: 10)
-
-                VStack(spacing: 2) {
-                    Image(systemName: "line.diagonal.arrow")
-                        .font(.system(size: 22, weight: .heavy))
-                    Text(L10n.t("FLOSS"))
-                        .font(.system(size: 10, weight: .heavy, design: .rounded))
-                }
-                .foregroundStyle(MLTheme.deepOcean)
-                .offset(flossDragOffset)
-            }
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .updating($flossDragOffset) { val, state, _ in
-                        let maxR: CGFloat = 24
-                        let dx = val.translation.width
-                        let dy = val.translation.height
-                        let dist = hypot(dx, dy)
-                        let scale = dist > maxR ? maxR / dist : 1.0
-                        state = CGSize(width: dx * scale, height: dy * scale)
-                    }
-                    .onEnded { val in
-                        let dx = Double(val.translation.width)
-                        let dz = Double(val.translation.height)
-                        let dist = hypot(dx, dz)
-                        if dist < 12.0 {
-                            onFireFlossSmart()
-                        } else {
-                            onFireFlossDirection(Vec2(x: dx / dist, z: dz / dist))
-                        }
-                    }
-            )
-            // VoiceOver, Switch Control and Full Keyboard Access get the tap (the smart floss): the
-            // drag-to-aim gesture alone gave them no way to fire it (review, 30 November).
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(L10n.t("Floss & Floss Zip"))
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { onFireFlossSmart() }
         }
+    }
+
+    private var scanButton: some View {
+        // Disclosing Dye Sonar Scan (#ff2ea8)
+        Button {
+            onFireDisclose()
+        } label: {
+            VStack(spacing: 2) {
+                Image(systemName: "waveform.path.ecg")
+                    .font(.system(size: 18, weight: .bold))
+                Text(L10n.t(snapshot.discloseCooldown > 0.05 ? String(format: "%.1fs", snapshot.discloseCooldown) : "SCAN"))
+                    .font(.system(size: 9, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+            }
+            .foregroundStyle(snapshot.discloseCooldown > 0.05 ? MLTheme.textMuted : MLTheme.discloseMagenta)
+            .frame(width: 54, height: 54)
+            .background(Circle().fill(MLTheme.cardElevated))
+            .overlay(Circle().strokeBorder(MLTheme.discloseMagenta.opacity(0.55), lineWidth: 1.4))
+            // the coach names Scan: a gold ring until it is tried (web twin: `.coach-pulse`)
+            .overlay(Circle().strokeBorder(MLTheme.fluorapatiteGold, lineWidth: 3).opacity(coachStep == .scan ? 1 : 0))
+            .shadow(color: coachStep == .scan ? MLTheme.fluorapatiteGold.opacity(0.7) : .clear, radius: 10)
+        }
+        .buttonStyle(.plain)
+        .disabled(snapshot.discloseCooldown > 0.05)
+    }
+
+    private var surgeButton: some View {
+        // Ion Rinse Surge Wave
+        Button {
+            onFireRinse()
+        } label: {
+            VStack(spacing: 2) {
+                Image(systemName: "drop.triangle.fill")
+                    .font(.system(size: 20, weight: .bold))
+                Text(L10n.t(surgeReady ? "SURGE!" : "\(min(99, Int(snapshot.surgeMeter.rounded())))%"))
+                    .font(.system(size: 9, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+            }
+            .foregroundStyle(surgeReady ? MLTheme.deepOcean : MLTheme.cyanAccent)
+            .frame(width: 62, height: 62)
+            .background(
+                Circle().fill(
+                    surgeReady ? MLTheme.mintClean : MLTheme.cardElevated
+                )
+            )
+            .overlay(
+                Circle().strokeBorder(
+                    surgeReady ? Color.white : MLTheme.cyanAccent.opacity(0.45),
+                    lineWidth: surgeReady ? 2.2 : 1.3
+                )
+            )
+            .shadow(color: surgeReady ? MLTheme.mintClean.opacity(0.75) : .clear, radius: 12)
+        }
+        .buttonStyle(.plain)
+        .disabled(!surgeReady)
+    }
+
+    private var flossRing: some View {
+        // Smart Tap + Drag-Aim Polymer Floss Ring
+        ZStack {
+            Circle()
+                .fill(
+                    LinearGradient(
+                        colors: [MLTheme.fluorapatiteGold, MLTheme.cyanAccent],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .frame(width: 72, height: 72)
+                .shadow(color: MLTheme.cyanAccent.opacity(0.45), radius: 10)
+
+            VStack(spacing: 2) {
+                Image(systemName: "line.diagonal.arrow")
+                    .font(.system(size: 22, weight: .heavy))
+                Text(L10n.t("FLOSS"))
+                    .font(.system(size: 10, weight: .heavy, design: .rounded))
+            }
+            .foregroundStyle(MLTheme.deepOcean)
+            .offset(flossDragOffset)
+        }
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .updating($flossDragOffset) { val, state, _ in
+                    let maxR: CGFloat = 24
+                    let dx = val.translation.width
+                    let dy = val.translation.height
+                    let dist = hypot(dx, dy)
+                    let scale = dist > maxR ? maxR / dist : 1.0
+                    state = CGSize(width: dx * scale, height: dy * scale)
+                }
+                .onEnded { val in
+                    let dx = Double(val.translation.width)
+                    let dz = Double(val.translation.height)
+                    let dist = hypot(dx, dz)
+                    if dist < 12.0 {
+                        onFireFlossSmart()
+                    } else {
+                        onFireFlossDirection(Vec2(x: dx / dist, z: dz / dist))
+                    }
+                }
+        )
+        // VoiceOver, Switch Control and Full Keyboard Access get the tap (the smart floss): the
+        // drag-to-aim gesture alone gave them no way to fire it (review, 30 November).
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L10n.t("Floss & Floss Zip"))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { onFireFlossSmart() }
     }
 
     /// The Zip pill: only for a gap too narrow to drive through, and not mid-zip. Three pills do
