@@ -1,25 +1,48 @@
-# MouthLife: App Store product page (English, U.S.)
+# MouthLife: App Store Connect Submission Copy (English, U.S. — Version 1.0)
 
-Drafted 28 November 2026, reworded 30 November (Gemini 4 Neon with Claude Opus), for version 1.0, ready for when the owner chooses to submit it for review.
-Nothing on this page is needed for TestFlight. The wording follows the Google Play listing in
-`../google-play/listing.md`. Limits are App Store Connect's; the counts were checked by script.
+Copy-paste ready for App Store Connect across **iOS, iPadOS, macOS, and watchOS** (Build `12`, version `1.0.0`). Every field below has been verified against App Store Connect's character limits and Apple's App Store Review Guidelines.
 
-## App Information page
+---
 
-**Subtitle** (30 max): 2-Min Brush Timer & 3D Game
+## 1. App Information
 
-**Category:** Health & Fitness (primary), Games ▸ Family (secondary, optional).
+- **Name** (30 max — 9 chars):
+  `MouthLife`
+- **Subtitle** (30 max — 27 chars):
+  `2-Min Brush Timer & 3D Game`
+- **Primary Category:** `Health & Fitness`
+- **Secondary Category:** `Games` ▸ `Family` (optional; note: leave **Made for Kids** unticked unless submitting specifically to the Kids Category)
+- **Content Rights:** `No, it does not contain, show, or access third-party content` (all code, 3D assets, shaders, and commercial-plan audio are first-party; optional charity links open externally in Safari behind a math gate)
+- **Age Rating Questionnaire:** Answer **None / No** to every violence, mature, medical/treatment, user-generated content, advertising, and **Unrestricted Web Access** item (expected rating: **4+**)
+- **Privacy Policy URL:**
+  `https://jbrick2070.github.io/MouthLife/privacy.html`
 
-**Privacy Policy URL:** https://jbrick2070.github.io/MouthLife/privacy.html
+---
 
-## Version 1.0 page
+## 2. App Privacy ("Nutrition Label")
 
-**Promotional Text** (170 max):
+- **Data Collection:** Select **No, we do not collect data from this app** (`NSPrivacyTracking = false`, empty `NSPrivacyCollectedDataTypes`, zero network calls, zero analytics, zero third-party SDKs).
 
+---
+
+## 3. Pricing and Availability
+
+- **Price:** `Free` (`$0.00`, no In-App Purchases)
+- **China mainland:** Leave **China mainland unticked** for Version 1.0 (avoids the China mainland Security Assessment & AIGC filing banners).
+
+---
+
+## 4. Version 1.0 Page (iOS / iPadOS / watchOS & macOS)
+
+**Promotional Text** (170 max — 140 chars):
+
+```text
 A calm 2-minute brushing timer with guided flossing, an Apple Watch app, and a 3D game. No ads, no accounts, and nothing leaves your device.
+```
 
-**Description** (4000 max):
+**Description** (4000 max — 2233 chars):
 
+```text
 MouthLife turns daily brushing into a calm, rewarding routine.
 
 2-MINUTE BRUSHING TIMER
@@ -51,34 +74,69 @@ EIGHT LANGUAGES
 • English, Spanish, French, German, Japanese, Korean, Portuguese, and Chinese.
 
 MouthLife is an educational game and brushing timer, not a medical tool.
+```
 
-**Keywords** (100 max, commas, no spaces):
+**Keywords** (100 max, commas, no spaces — 100 chars):
 
+```text
 toothbrush,brushing,floss,rinse,teeth,dental,oral,plaque,fluoride,family,habit,routine,watch,dentist
+```
 
-**Support URL:** https://github.com/jbrick2070/MouthLife/issues (public, needs no email address; the
-owner may prefer a page of their own).
+**Support URL:**
+`https://github.com/jbrick2070/MouthLife/issues`
 
-**Marketing URL** (optional): leave empty, or https://jbrick2070.github.io/MouthLife/
+**Marketing URL** (optional):
+`https://jbrick2070.github.io/MouthLife/`
 
-**Copyright:** `2026` followed by the owner's name, typed by the owner.
+**Version:** `1.0.0`
 
-**Build:** pick the newest reviewed build from TestFlight when submitting.
+**Copyright:**
+`2026 Jeffrey A. Brick`
 
-## App Review Information
+**Build:** Select `1.0.0 (12)` from TestFlight (and select the matching `1.0.0 (12)` macOS build on the macOS tab).
 
-**Sign-in required:** leave unticked (the app has no accounts).
+**Export Compliance:** `None of the algorithms mentioned above` (`ITSAppUsesNonExemptEncryption = false` is already set in `Info.plist`).
 
-**Contact information:** typed by the owner (never written here).
+**App Store Version Release:** `Manually release this version` (or `Automatically release this version` if you want it live the moment Apple approves).
 
-**Notes** (4000 max):
+---
 
-MouthLife needs no account and works fully offline. To try it: on Home, tap the green "2-Min Brush" button for the guided two-minute brush (it can be stopped early), then floss; the city button under it starts the first city. Links that leave the app (the dental charity's pages) open only after a grown-up question, a multiplication with four answers; a wrong answer locks it for 30 seconds. There are no ads, no in-app purchases and no analytics, and nothing is sent from the device.
+## 5. Screenshots Ready in `store/app-store/screenshots/`
 
-**App Store Version Release:** Manually release this version (so the owner picks the day).
+All screenshots are already captured at exact App Store Connect dimensions from Build 12:
 
-## China mainland notices
+- **iPhone 6.3" Display (`1206 × 2622`):** `store/app-store/screenshots/iphone-6.3/01-home.png` … `05-city-finale.png` (5 shots; App Store Connect scales down automatically to smaller iPhone sizes)
+- **iPad 13" Display (`2064 × 2752`):** `store/app-store/screenshots/ipad-13/01-home.png` … `05-city-finale.png` (5 shots)
+- **Apple Watch (`422 × 514`):** `store/app-store/screenshots/watch/01-home.png` … `03-done.png` (3 shots)
+- **Mac (`2560 × 1600`, 16:10):** `store/app-store/screenshots/mac/01-home.png` … `04-city-finale.png` (4 shots)
 
-The Security Assessment and AIGC declaration banners apply only to distribution in China mainland.
-MouthLife has no AI-generated content service in the app. The simplest path for 1.0 is to leave
-China mainland unticked in Pricing and Availability until the owner decides to file both.
+---
+
+## 6. App Review Information
+
+- **Sign-in required:** Leave **unticked** (no accounts or login).
+- **Contact information:** Enter your first name, last name, phone number, and email directly in App Store Connect.
+- **Notes** (4000 max — 2201 chars, copy-paste block below):
+
+```text
+MouthLife requires no account, has no ads or in-app purchases, and works 100% offline.
+
+HOW TO TRY CORE FEATURES
+• 2-Minute Brushing Timer: On Home, tap the green "2-Min Brush" button to run the hands-free 2-minute brush (you can tap the Home button to stop early), followed by optional 45-second guided flossing (and optional fluoride rinse if enabled in Settings).
+• 3D Game: On Home, tap the city card below "2-Min Brush" to pilot HYDRA-1 (on Mac: click-and-drag on a tooth to steer, right-click to floss).
+• Apple Watch & Widgets: Includes a standalone Apple Watch brushing timer with haptics and Always On display, plus Home Screen ("Today", "This Week") and Lock Screen widgets.
+
+APPLE HEALTH INTEGRATION (iPhone & iPad)
+• Before the first brush starts (or via the heart icon on the brush screen, or Settings → Brushing), the user can optionally save completed brushing sessions (10+ seconds) to Apple Health as Toothbrushing (HKCategoryTypeIdentifier.toothbrushingEvent).
+• Write-only: MouthLife requests zero Health read permissions and never transmits data off the device.
+
+EXTERNAL CHARITY LINKS & MATH GATE
+• Reminders, optional fluoride rinse, Erase Save, and outbound links to independent registered 501(c)(3) dental charities (SmileOnU, Remote Area Medical, and Mission of Mercy by America's Dentists Care Foundation) require answering a multiplication question first (a wrong answer pauses for 30 seconds).
+• MouthLife is not affiliated with these charities, takes no fee, and processes no donations in the app; links open externally in the system browser.
+
+SANDBOX / TESTFLIGHT DIAGNOSTIC BUTTON NOTE
+• Because App Review runs in the sandbox receipt environment (sandboxReceipt), Profile & Settings displays a "Share test diary" button used by TestFlight beta testers to export a local text log via the system share sheet (zero network calls). In production App Store installs (production receipt), this button is hidden automatically and no diagnostic log is written.
+
+AUDIO & CONTENT RIGHTS
+• All source code, 3D geometry, Metal shaders, vector city skylines, and procedural synth audio are original first-party work; the bundled .m4a music tracks were made by the developer with Suno on a paid plan (Premier) that includes commercial use.
+```

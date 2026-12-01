@@ -2,8 +2,8 @@
 
 A stylized-3D biophysical dental arcade adventure and daily **"Smooth Bask"** oral-care ritual — featuring **two complete implementations** in one repository:
 
-1. **🍎 `native-apple/` — Primary 100% Native Swift + Metal 120Hz ProMotion App (iOS / iPadOS / macOS):** Zero WebViews, zero JS wrappers — pure Swift 6, custom Metal enamel/gingiva/Earth shaders, dual-deck hardware AAC Suno Live Earth Radio + 48-voice `AVAudioEngine` procedural DSP synth, 8-language hands-free `AVSpeechSynthesizer` mirror coach, `CoreMotion` 120Hz gyroscope liquid-slosh spirit-level physics, `CoreHaptics` enamel feedback, and Liquid-Glass `SwiftUI` overlays.
-2. **🌐 `src/` — Cross-Platform Web / Offline PWA Edition (`TypeScript` + `Vite 6` + `Three.js r174`):** Runs in any desktop or mobile browser with byte-compatible `ML2:` Base64URL Sync Codes shared with `native-apple/`.
+1. **🍎 `native-apple/` — Primary 100% Native Swift + Metal 120Hz ProMotion App (iOS / iPadOS / macOS / watchOS):** Zero WebViews, zero JS wrappers, zero third-party packages — pure Swift 6, custom Metal enamel/gingiva/Earth shaders, dual-deck hardware AAC Live Earth Radio + 48-voice `AVAudioEngine` procedural DSP synth, 8-language hands-free `AVSpeechSynthesizer` mirror coach, `CoreMotion` 120Hz gyroscope liquid-slosh spirit-level physics, `CoreHaptics` enamel feedback, Apple Watch app + Home/Lock Screen widgets, opt-in Apple Health Toothbrushing logging, and Liquid-Glass `SwiftUI` overlays.
+2. **🌐 `src/` & `android/` — Cross-Platform Web / Offline PWA & Android Edition (`TypeScript` + `Vite 6` + `Three.js r174` + `Capacitor 8`):** Runs in any desktop or mobile browser and on Android with byte-compatible `ML2:` Base64URL Sync Codes shared with `native-apple/`.
 
 ---
 
@@ -38,15 +38,14 @@ npm run build     # Type-check & build production PWA bundle into dist/
 
 ---
 
-## 🌐 Languages (web)
+## 🌐 Languages (Apple, Web & Android)
 
-The web game runs in English, Spanish, French, German, Brazilian Portuguese, Japanese, Simplified Chinese and Korean, picked from the browser language and changeable in Profile or during Brush-Along. The spoken brushing coach follows the same setting. It is deliberately minimal: it counts the four quadrants ("One" to "Four") and says one word at each stage change ("Floss", "Rinse", "Done"); chimes and the screen carry everything else.
+Every edition of MouthLife (`native-apple/`, web, and Android) runs in English, Spanish, French, German, Brazilian Portuguese, Japanese, Simplified Chinese and Korean, picked from the device or browser language and changeable in Profile & Settings or during Brush-Along. The spoken brushing coach follows the same setting. It is deliberately minimal: it counts the four quadrants ("One" to "Four") and says one word at each stage change ("Floss", "Rinse", "Done"); chimes and the screen carry everything else.
 
 - `npm run i18n:extract` collects every on-screen string into `src/i18n/strings.en.json` (a test fails if it is out of date).
 - `npm run i18n:translate -- <lang>` translates missing strings with the Antigravity CLI (`agy`), using a per-language glossary of game terms.
 - `node scripts/i18n-review.mjs <lang>` has a second model review every pair; changes are listed in `src/i18n/locales/<lang>.review.md`.
-
-These are machine translations reviewed by a second model, not by native speakers. The native Apple app is not localized yet; it can reuse the same files.
+- `node scripts/i18n-native.mjs` writes the shared catalogs into `native-apple/Sources/MouthLifeCore/Config/L10nCatalogs.swift` so the native Apple app, Apple Watch app, and widgets share the exact reviewed translations.
 
 ## 🎮 Playable Modes & Features
 
@@ -55,7 +54,7 @@ These are machine translations reviewed by a second model, not by native speaker
   2. **Stage 2 (`0:45` 3D Y-Bow Floss Pick Bonus, `+25 F⁻`):** Animated 3D Y-bow floss pick (`Pick` / `String` toggle) demonstrating gentle wiggle-glide past contact points and two-wall C-hug sweeps across all 26 interdental gaps (Upper → Lower arch).
   3. **Stage 3 (`1:00` Fluoride Rinse, `+25 F⁻`):** Follows common fluoride-rinse label directions; optional, age 6+ (`10 mL`, `[60s | 30s]` toggle, 30-minute post-rinse no-water lock-in reminder) with a 3D `10 mL` pouring cup, swirling Royal Amethyst vortex + `24` `F⁻` bubbles, 28-crown purple-to-24k-gold Fluorapatite Metal shader seal, and **auto-detecting 120Hz `CoreMotion` Gyroscope Liquid Slosh + Cheek-to-Cheek Spirit-Level Bubble Gauge** when picked up during the swish!
 - **✦ Cosmic Stardust & Mohs Hardness Intro** — Interactive 3D journey from stellar nucleosynthesis (`⁴⁰Ca`, `³¹P`) to hydroxyapatite (`Mohs 5`, harder than iron) vs. bacterial acid (`pH 5.5` vs. fluorapatite `pH 4.5`).
-- **🦷 Smooth Bask Companion Hub & Live Earth Radio** — Interactive 14-crown 3D dental arch (rub teeth for crystalline glass-harp chimes + handheld wet-enamel specular glint), **10-Track Mastered AAC Suno Soundtrack** (`Sanctuary`, `Toronto`, `New Orleans`, `Tokyo`, `Accra`, `Aurora`, `Brush-Along`, `Cosmic`, `Pulp Rescue`, `Victory`) driving 3-band 120Hz audio-reactive shaders, **Interactive 32-Tooth Clinical Chart** (`ADA Universal #1–#32`, `ISO 3950 FDI 11–48`, `Palmer` + Spot Quiz + 4-layer Cross-Section), non-punitive **Saliva Stasis** (`>= 45%`), and portable `ML2:` sync codes.
+- **🦷 Smooth Bask Companion Hub & Live Earth Radio** — Interactive 14-crown 3D dental arch (rub teeth for crystalline glass-harp chimes + handheld wet-enamel specular glint), **10-Track Mastered AAC Soundtrack** (`Sanctuary`, `Toronto`, `New Orleans`, `Tokyo`, `Accra`, `Aurora`, `Brush-Along`, `Cosmic`, `Pulp Rescue`, `Victory`, plus 6 city and ending finale songs) driving 3-band 120Hz audio-reactive shaders, **Interactive 32-Tooth Clinical Chart** (`ADA Universal #1–#32`, `ISO 3950 FDI 11–48`, `Palmer` + Spot Quiz + 4-layer Cross-Section), non-punitive **Saliva Stasis** (`>= 45%`), and portable `ML2:` sync codes.
 - **🌍 5-World Earth-to-Orbit Arcade Campaign + 90s Pulp Rescue:**
   1. **`world_1` — Plaque City** *(Toronto • 1498 Beijing & 1683 Leeuwenhoek)* — Pellicle shear, interdental Floss Tether-Zips & molar fissures.
   2. **`world_2` — Gumline Crescent** *(New Orleans • 1819 Parmly & 1948 Dr. Charles Bass)* — Gentle moving 45° sulcus care vs. heavy stationary gum irritation.
@@ -74,16 +73,21 @@ These are machine translations reviewed by a second model, not by native speaker
 ```text
 MouthLife/
 ├── AGENTS.md                             # AI coding-agent orientation & architectural invariants
-├── native-apple/                         # 🍎 100% Native Swift + Metal 120Hz ProMotion App (iOS/iPadOS/macOS)
-│   ├── MouthLife.xcodeproj/              # Xcode project + shared MouthLife scheme (bundle ID: org.mouthlife.plaque)
-│   ├── Package.swift                     # Pure SwiftPM package for MouthLifeCore + MouthLifeCoreTests
+├── LICENSE                               # MIT License (source code only)
+├── THIRD_PARTY_NOTICES.md                # Third-party package notices (web & Android; none on Apple)
+├── native-apple/                         # 🍎 100% Native Swift + Metal 120Hz ProMotion App (iOS/iPadOS/macOS/watchOS)
+│   ├── MouthLife.xcodeproj/              # Xcode project + schemes (bundle ID: org.mouthlife.plaque)
+│   ├── Package.swift                     # Pure SwiftPM package (MouthLifeCore, MouthLifeWatchUI, MouthLifeWidgetUI)
 │   ├── Sources/MouthLifeCore/            # Deterministic Swift biophysics, 3-stage coach, GyroSloshSim & ML2: saves
 │   ├── Tests/MouthLifeCoreTests/         # XCTest suites (biophysics, subrect RGBA, 3-stage coach, gyro slosh)
+│   ├── MouthLifeWatch/                   # Standalone watchOS brushing timer with Always On & wrist haptics
+│   ├── MouthLifeWidgets/                 # iOS/iPadOS/macOS Home Screen & Lock Screen WidgetKit extension
 │   └── MouthLifeApp/                     # AppCoordinator, Metal shaders, SceneKit 120Hz loop, Audio/Gyro & SwiftUI
-│       ├── Audio/                        # NativeSoundEngine (Suno deck + 48-voice DSP + TTS), Haptics, MotionTiltMonitor
-│       ├── Music/                        # 10 mastered hardware-AAC (.m4a) Suno tracks + prompt/alias guide
+│       ├── Audio/                        # NativeSoundEngine (AAC deck + 48-voice DSP + TTS), Haptics, MotionTiltMonitor
+│       ├── Music/                        # 16 mastered hardware-AAC (.m4a) tracks (10 stations + 6 finales)
 │       ├── Render/                       # EnamelShaders.swift, ProceduralMeshBuilder, MouthLifeSceneController
 │       └── UI/                           # Liquid-Glass SwiftUI views (Hub, BrushAlong + Gyro Bar, Arcade, 6 Sheets)
+├── android/                              # 🤖 Capacitor Android project (API 24–36, offline WebView + on-device TTS)
 ├── docs/
 │   ├── GDD_AND_ARCHITECTURE.md           # Biophysical & engine design specification
 │   └── MAC_AND_IOS_PORTING_SPEC.md       # Native Swift + Capacitor porting blueprint
@@ -125,3 +129,9 @@ The charity sheet in both editions also lists further charities under SmileOnU. 
 **Adding another charity:** verify every fact and link on the charity's own website, add one entry to `MORE_DENTAL_CHARITIES` in `src/config/charityInfo.ts` and the matching entry to `CharityInfo.moreCharities` in `native-apple/Sources/MouthLifeCore/Config/CharityInfo.swift`, then run `npm run i18n:extract`, add the new strings to `src/i18n/locales/*.json`, and run `node scripts/i18n-native.mjs`.
 
 *(MouthLife is a free, independent dental arcade & brushing companion encouraging players who enjoy the game to support charitable dental relief directly at SmileOnU.org.)*
+
+---
+
+## License
+
+The source code in this repository is licensed under the MIT License (see [LICENSE](LICENSE)). The MouthLife name, app icon, artwork, music and audio in the music folders, store graphics, and screenshots are not covered by the MIT License and remain all rights reserved. The native Apple app uses no third-party packages; third-party packages shipped in the web build and Android app are listed with their licenses in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

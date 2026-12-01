@@ -1,6 +1,6 @@
 # MouthLife — Ground-Up Native 120Hz ProMotion Edition (`native-apple/`)
 
-100% native Swift 6 + Metal + SceneKit + `AVAudioEngine` + `AVSpeechSynthesizer` + `CoreMotion` + `CoreHaptics` + `SwiftUI` for **iOS, iPadOS, and macOS** (`bundleID: org.mouthlife.plaque`). **Zero WebViews, zero JS wrappers.**
+100% native Swift 6 + Metal + SceneKit + `AVAudioEngine` + `AVSpeechSynthesizer` + `CoreMotion` + `CoreHaptics` + `SwiftUI` for **iOS, iPadOS, macOS, and watchOS**, including Home Screen and Lock Screen widgets (`bundleID: org.mouthlife.plaque`). **Zero WebViews, zero JS wrappers, zero third-party packages.**
 
 ---
 

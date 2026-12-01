@@ -85,7 +85,7 @@
       <span class="badge">Zero Sign-Up • Zero Tracking • 100% On-Device</span>
       <h1>🦷 MouthLife: The Plaque Dimension — Privacy & Educational Notice</h1>
       <p style="color: var(--muted); font-size: 0.82rem; margin-top: 0;">
-        Effective Date: November 2026 • Applies to Web, iOS & Android builds
+        Effective Date: November 2026 • Applies to Web, iOS & Android builds (including iPadOS, macOS & watchOS)
       </p>
 
       <h2>1. Zero Personal Data Collection</h2>
@@ -99,7 +99,7 @@
       <ul>
         <li>
           All gameplay progress, Habit Stamps, audio preferences, and optional display profile settings
-          are stored locally on your device using standard browser/WebView local storage
+          are stored locally on your device using standard on-device storage
           (<code>mouthlife_save_v2</code> and <code>mouthlife.audioPrefs</code>).
         </li>
         <li>
@@ -110,12 +110,18 @@
         <li>
           On iPhone and iPad, you can choose to save each brush to <strong>Apple Health</strong> as a
           Toothbrushing entry (Settings → Brushing). MouthLife only writes toothbrushing there and never
-          reads health data. It can be turned off in the app or in the Health app at any time.
+          reads health data. It can be turned off in the app or in the Health app at any time. Entries
+          already saved in Apple Health are managed directly in the Health app.
+        </li>
+        <li>
+          On <strong>Apple Watch</strong>, brushing progress stays on the watch and completed brushes go
+          to your paired iPhone through Apple's own watch connection; MouthLife sends them nowhere else.
         </li>
         <li>
           The saved game can be erased at any time. In the web game it is under
-          <strong>☁️ Sync</strong> (Erase Save); in the app it is in <strong>Settings</strong>.
-          Erasing starts the game over. Comfort settings such as sound and language are kept.
+          <strong>☁️ Sync</strong> (Erase Save); in the app it is in <strong>Settings</strong>. On
+          Android it is under <strong>☁️ Sync</strong> (Erase Save). Erasing starts the game over.
+          Comfort settings such as sound and language are kept.
         </li>
       </ul>
 

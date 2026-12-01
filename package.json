@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "MouthLife: The Plaque Dimension — Mobile-first 3D biophysical dental arcade & Smooth Bask companion",
+  "license": "MIT",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
