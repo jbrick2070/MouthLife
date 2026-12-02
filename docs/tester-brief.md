@@ -20,7 +20,7 @@ the Home Screen), and as an Android app. This round covers all of them.
 | Android phone | Google Play test, with an invitation we send you (Google asks for a Google account) |
 
 Please tell us exactly which devices, system versions and browsers you used, and the build
-number (in TestFlight it shows beside the version, for example "1.0.1 (13)").
+number (in TestFlight it shows beside the version, for example "1.0.1 (14)").
 
 ## If you have 1 hour
 
@@ -31,7 +31,7 @@ number (in TestFlight it shows beside the version, for example "1.0.1 (13)").
 3. **A second device (15 min):** the same 2-Minute Brush and a few minutes of a city.
 4. **Write-up (5 min):** the results table below, filled in, and your top bugs.
 
-## New in 1.0.1 (build 13): iPhone Duo
+## New in 1.0.1 (builds 13 and 14): iPhone Duo
 
 1. **Tabletop (half open, standing on its own):** in a city, the map stands on the upright half and
    the city lies on the flat half with the stick and the buttons, so your thumbs steer it where it
@@ -39,6 +39,11 @@ number (in TestFlight it shows beside the version, for example "1.0.1 (13)").
 2. **Open flat like a book:** a city now plays on the right page, with the stick at the right edge
    and Floss at the left edge. In Settings, under Less Camera Motion, **Left-Handed** puts the city
    on the left page instead (the switch only appears on iPhone Duo). Tell us which feels better.
+3. **Build 14: open it slowly on Home.** As you open the phone past about a right angle, the 3D mouth
+   opens with it, then goes away as the phone lies flat. (Off with Reduce Motion.)
+4. **Build 14: the Apple Health question** now appears on the page you tapped (beside 2-Min Brush on
+   Home, or on the brush page). Open flat, Apple's own Health screen then opens on the left page,
+   and the card says so.
 
 ## New in build 12 (iPhone, iPad, Mac and Apple Watch)
 
