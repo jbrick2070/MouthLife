@@ -150,6 +150,15 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     /// The stick, the finger on the tooth and the queued floss, Surge and Scan (see `StageInput`).
     /// Created once; taking it never allocates.
     private let stageInput = OSAllocatedUnfairLock(initialState: StageInput())
+    /// iPhone Duo: the hinge's latest pose for Home's mouth, set by the main thread
+    /// (`setHingeMouth`) and only ever tried by the render thread, which eases toward it.
+    private let hingeMouthTarget = OSAllocatedUnfairLock(initialState: DuoHingeMouth.Pose.away)
+    /// Render thread only: the last target read, and what Home's jaws show now.
+    private var hingeMouthTargetSeen = DuoHingeMouth.Pose.away
+    private var hingeMouthShown = DuoHingeMouth.Pose.away
+    /// Render thread only: whether the last frame was Home, so coming back to Home starts the jaw
+    /// from nothing (not the pose it had when Home was left).
+    private var hingeMouthOnHub = false
     /// Held by the main thread for the whole of `mountStage`, and only ever *tried* by the render
     /// thread around a stage's frame. Mounting swaps what that frame reads and writes (the
     /// session, the stage's nodes, the germ and acid-pool tables, the foam trail), and it can
@@ -578,6 +587,11 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         stageInput.withLock { $0.pendingDiscloseFire = true }
     }
 
+    /// iPhone Duo: how Home's mouth should look for the hinge (`.away` everywhere else).
+    public func setHingeMouth(_ pose: DuoHingeMouth.Pose) {
+        hingeMouthTarget.withLock { $0 = pose }
+    }
+
     public func setVirtualStick(moveX: Double, moveZ: Double, held: Bool) {
         stageInput.withLock {
             $0.stickMoveX = moveX
@@ -867,6 +881,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             )
         }
 
+        if appMode != .hub { hingeMouthOnHub = false }
         if appMode == .arcade || appMode == .pulpRescue || appMode == .report {
             // Tried, never waited for: while the main thread mounts a new stage, this frame is
             // drawn as it stands (the stage's camera too: it reads the same state).
@@ -886,6 +901,14 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
 
     private func updateCompanionFrame(dt: Float, motionTime: Float) {
         touchSystem.step(dt: Double(dt), nowSec: Double(sceneNowSec))
+        if appMode == .hub {
+            if !hingeMouthOnHub {
+                hingeMouthShown = .away
+                hingeMouthTargetSeen = .away
+                hingeMouthOnHub = true
+            }
+            updateHingeMouth(dt: Double(dt))
+        }
 
         // Subtle 120Hz wet-enamel specular glint as the user naturally tilts the iPhone in hand
         let gyro = latestGyroSnapshot
@@ -1486,6 +1509,24 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 15.6 + dir.z * earthDist
             )
         }
+    }
+
+    /// iPhone Duo, Home: eases the mouth toward the hinge's pose and shows it. The target is tried,
+    /// never waited on. Reduce Motion puts Home back as it always was at once, with no easing.
+    private func updateHingeMouth(dt: Double) {
+        if let target = hingeMouthTarget.withLockIfAvailable({ $0 }) { hingeMouthTargetSeen = target }
+        let next = reducedMotion
+            ? DuoHingeMouth.Pose.away
+            : DuoHingeMouth.eased(hingeMouthShown, toward: hingeMouthTargetSeen, dt: dt)
+        hingeMouthShown = next
+        // Leaving Home places the jaws from the main thread (`setMode`); a frame that began on Home
+        // must not write over them, so look again right before touching the node.
+        guard appMode == .hub else { return }
+        companionNodes.setHubUpperJaw(
+            lift: Float(DuoHingeMouth.upperLift(next)),
+            pitchDegrees: Float(DuoHingeMouth.upperPitchDegrees(next)),
+            opacity: Float(next.upperOpacity)
+        )
     }
 
     private func interpolateAngle(from a: Double, to b: Double, t: Double) -> Double {

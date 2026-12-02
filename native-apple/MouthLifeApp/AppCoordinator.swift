@@ -567,6 +567,8 @@ public final class AppCoordinator {
     /// has gone, so the two never overlap.
     /// A first brush waiting on the question starts once it is answered (after Apple's sheet, if yes).
     public func answerHealthPrompt(_ yes: Bool) {
+        // one answer per question, however fast the taps (the card fades out under a second one)
+        guard healthPrompt != nil else { return }
         healthPrompt = nil
         let thenBrush = brushAfterHealthAnswer
         brushAfterHealthAnswer = false
@@ -601,6 +603,10 @@ public final class AppCoordinator {
         if mode == .brushAlong, pacerAwaitingStage == nil, !pacerIsPaused {
             togglePacerPause()
         }
+        // answered here, the one-time question is not asked again later
+        healthAsked = true
+        healthAskDue = false
+        UserDefaults.standard.set(true, forKey: Self.healthAskedDefaultsKey)
         healthPrompt = HealthBrushLog.isDenied ? .denied : .ask
     }
 
@@ -1539,6 +1545,8 @@ public final class AppCoordinator {
 
     public func dismissBrushIntro() {
         isBrushIntroVisible = false
+        // a Health question waiting on the card (a watch brush) may show now
+        healthAskMayShow()
     }
 
     // MARK: - 2-Minute Sink Brush-Along Pacer + iPhone Wake-Lock

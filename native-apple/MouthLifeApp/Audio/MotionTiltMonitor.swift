@@ -145,15 +145,26 @@ public final class MotionTiltMonitor: @unchecked Sendable {
         #endif
     }
 
+    /// Reads the screen's orientation again. The app calls this when its window changes size:
+    /// unfolding or folding an iPhone Duo moves the app to the other display, and turning it can
+    /// change the screen's orientation, without the device posting an orientation change.
+    public func screenGeometryChanged() {
+        #if os(iOS) && canImport(CoreMotion)
+        refreshInterfaceOrientation()
+        #endif
+    }
+
     #if os(iOS) && canImport(CoreMotion)
     private func refreshInterfaceOrientation() {
         let work: @Sendable () -> Void = { [weak self] in
             guard let self else { return }
             MainActor.assumeIsolated {
-                let scene = UIApplication.shared.connectedScenes
+                // the app's own window, not a scene accessory on another display (iPhone Duo's
+                // outer display, an external screen)
+                let windows = UIApplication.shared.connectedScenes
                     .compactMap { $0 as? UIWindowScene }
-                    .first { $0.activationState == .foregroundActive }
-                    ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first
+                    .filter { $0.session.role == .windowApplication }
+                let scene = windows.first { $0.activationState == .foregroundActive } ?? windows.first
                 if let orient = scene?.interfaceOrientation {
                     self.lock.lock()
                     self.cachedOrientationRaw = orient.rawValue

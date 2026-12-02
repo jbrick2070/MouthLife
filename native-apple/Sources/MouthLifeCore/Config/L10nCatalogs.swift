@@ -1150,7 +1150,8 @@ enum L10nCatalogs {
 "Zipped! +{0} Surge":"Geflitzt! +{0} Schub",
 "Zipped! Surge Full":"Geflitzt! Schub voll",
 "Left-Handed":"Linkshändig",
-"With iPhone Duo open flat, cities play on the left page.":"Wenn das iPhone Duo flach aufgeklappt ist, werden die Städte auf der linken Seite gespielt."
+"With iPhone Duo open flat, cities play on the left page.":"Wenn das iPhone Duo flach aufgeklappt ist, werden die Städte auf der linken Seite gespielt.",
+"Apple Health opens on the left page.":"Apple Health öffnet sich auf der linken Seite."
 }
 """###
 
@@ -2286,7 +2287,8 @@ enum L10nCatalogs {
 "Zipped! +{0} Surge":"¡Lanzado! +{0} de Impulso",
 "Zipped! Surge Full":"¡Lanzado! Impulso lleno",
 "Left-Handed":"Para zurdos",
-"With iPhone Duo open flat, cities play on the left page.":"Con el iPhone Duo abierto por completo, las ciudades se juegan en la página izquierda."
+"With iPhone Duo open flat, cities play on the left page.":"Con el iPhone Duo abierto por completo, las ciudades se juegan en la página izquierda.",
+"Apple Health opens on the left page.":"Apple Salud se abre en la página izquierda."
 }
 """###
 
@@ -3422,7 +3424,8 @@ enum L10nCatalogs {
 "Zipped! +{0} Surge":"Glissé ! +{0} Vague",
 "Zipped! Surge Full":"Glissé ! Vague pleine",
 "Left-Handed":"Mode gaucher",
-"With iPhone Duo open flat, cities play on the left page.":"Quand l’iPhone Duo est ouvert à plat, les villes se jouent sur la page de gauche."
+"With iPhone Duo open flat, cities play on the left page.":"Quand l’iPhone Duo est ouvert à plat, les villes se jouent sur la page de gauche.",
+"Apple Health opens on the left page.":"Apple Santé s’ouvre sur la page de gauche."
 }
 """###
 
@@ -4558,7 +4561,8 @@ enum L10nCatalogs {
 "Zipped! +{0} Surge":"ジップ成功！ +{0} サージ",
 "Zipped! Surge Full":"ジップ成功！ サージまんたん",
 "Left-Handed":"左利き用",
-"With iPhone Duo open flat, cities play on the left page.":"iPhone Duoを平らに開くと、まちは左のページで遊べます。"
+"With iPhone Duo open flat, cities play on the left page.":"iPhone Duoを平らに開くと、まちは左のページで遊べます。",
+"Apple Health opens on the left page.":"Appleヘルスケアは左のページで開きます。"
 }
 """###
 
@@ -5694,7 +5698,8 @@ enum L10nCatalogs {
 "Zipped! +{0} Surge":"통과! +{0} 파동",
 "Zipped! Surge Full":"통과! 파동 가득 참",
 "Left-Handed":"왼손잡이 모드",
-"With iPhone Duo open flat, cities play on the left page.":"iPhone Duo를 평평하게 펼치면 왼쪽 페이지에서 도시를 플레이해요."
+"With iPhone Duo open flat, cities play on the left page.":"iPhone Duo를 평평하게 펼치면 왼쪽 페이지에서 도시를 플레이해요.",
+"Apple Health opens on the left page.":"Apple 건강 앱은 왼쪽 페이지에서 열려요."
 }
 """###
 
@@ -6830,7 +6835,8 @@ enum L10nCatalogs {
 "Zipped! +{0} Surge":"Passou! +{0} Pulso",
 "Zipped! Surge Full":"Passou! Pulso Cheio",
 "Left-Handed":"Modo Canhoto",
-"With iPhone Duo open flat, cities play on the left page.":"Com o iPhone Duo totalmente aberto, você joga as cidades na página esquerda."
+"With iPhone Duo open flat, cities play on the left page.":"Com o iPhone Duo totalmente aberto, você joga as cidades na página esquerda.",
+"Apple Health opens on the left page.":"O app Saúde da Apple abre na página esquerda."
 }
 """###
 
@@ -7966,7 +7972,8 @@ enum L10nCatalogs {
 "Zipped! +{0} Surge":"滑过啦！+{0} 爆发",
 "Zipped! Surge Full":"滑过啦！爆发已满",
 "Left-Handed":"左手模式",
-"With iPhone Duo open flat, cities play on the left page.":"iPhone Duo 完全展开时，在左页游玩城市关卡。"
+"With iPhone Duo open flat, cities play on the left page.":"iPhone Duo 完全展开时，在左页游玩城市关卡。",
+"Apple Health opens on the left page.":"Apple“健康”会在左页打开。"
 }
 """###
 }

@@ -239,8 +239,9 @@ public struct ArcadeHudView: View {
             if now == nil { stickLatched = false }
             pushStick()
         }
-        // Folding, unfolding or turning the Duo rebuilds the controls: let go of everything held.
-        .onChange(of: split?.axis) { _, _ in
+        // Folding, unfolding, turning the Duo or the Left-Handed switch moves the controls: let go
+        // of everything held (any change of the pages, not only of the fold's direction).
+        .onChange(of: split) { _, _ in
             releaseStick()
             onLayoutChanged()
         }
@@ -556,9 +557,12 @@ public struct ArcadeHudView: View {
                 synergyPill
                 timerPill
             }
-            HStack(alignment: .top, spacing: 6) {
-                ForEach(cartridge.districts.indices, id: \.self) { i in
-                    districtChip(i)
+            // the rescue stage has one goal and no zones, as on a single screen (`showsZoneBar`)
+            if showsZoneBar {
+                HStack(alignment: .top, spacing: 6) {
+                    ForEach(cartridge.districts.indices, id: \.self) { i in
+                        districtChip(i)
+                    }
                 }
             }
             subPills

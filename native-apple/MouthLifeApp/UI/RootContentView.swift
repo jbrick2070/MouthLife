@@ -13,6 +13,10 @@ public struct RootContentView: View {
     @AppStorage(DuoSplit.leftHandedKey) private var leftHanded = false
     /// Set the first time the screen reports a fold, so Settings only offers Left-Handed on a Duo.
     @AppStorage(DuoSplit.foldSeenKey) private var duoFoldSeen = false
+    #if os(iOS)
+    /// The iPhone Duo's hinge (nil on every other device), for Home's mouth.
+    @State private var hinge: DuoHingeReading?
+    #endif
 
     public init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
@@ -71,8 +75,16 @@ public struct RootContentView: View {
             .onChange(of: split != nil, initial: true) { _, hasFold in
                 if hasFold && !duoFoldSeen { duoFoldSeen = true }
             }
+            // Fold, unfold or turn: the tilt reading (the rinse's swish, the wet-enamel glint)
+            // follows the screen the app is now on.
+            .onChange(of: geo.size) { _, _ in MotionTiltMonitor.shared.screenGeometryChanged() }
         }
         .ignoresSafeArea(.keyboard)
+        #if os(iOS)
+        // iPhone Duo: Home's mouth opens with the phone.
+        .modifier(DuoHingeReader(reading: $hinge))
+        .onChange(of: hingeMouthPose, initial: true) { _, pose in coordinator.sceneController.setHingeMouth(pose) }
+        #endif
         // a Home Screen or Lock Screen widget was tapped
         .onOpenURL { coordinator.openFromWidget($0) }
         #if os(iOS)
@@ -81,6 +93,14 @@ public struct RootContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in coordinator.clockChangedForWidgets() }
         #endif
     }
+
+    #if os(iOS)
+    /// Home's mouth for the hinge: only on Home, only partly open, never with less motion.
+    private var hingeMouthPose: DuoHingeMouth.Pose {
+        guard coordinator.mode == .hub, coordinator.finale == nil, let hinge else { return .away }
+        return DuoHingeMouth.pose(status: hinge.status, angleDegrees: hinge.angleDegrees, reducedMotion: coordinator.reducedMotion)
+    }
+    #endif
 
     /// The 2-Minute Brush's second page on the Duo: the whole mouth; in Tabletop also the words of the
     /// step (which leave the upright page there).
@@ -178,11 +198,15 @@ public struct RootContentView: View {
                 .presentationDragIndicator(.visible)
         }
         // "Save brushes to Apple Health?": a plain Yes / Not Now; Yes brings up Apple's Health sheet.
+        // On the iPhone Duo the same question is a card on the page that asked (`HealthAskCard`):
+        // the system's alert would sit on whichever page iOS picks.
         .alert(
             L10n.t("Save brushes to Apple Health?"),
             isPresented: Binding(
-                get: { coordinator.healthPrompt != nil },
-                set: { shown in if !shown { coordinator.healthPrompt = nil } }
+                get: { coordinator.healthPrompt != nil && split == nil },
+                // Only the buttons answer (`answerHealthPrompt`): a Duo folding or unfolding hides
+                // the alert to show the card (or back) and must not drop the question.
+                set: { _ in }
             ),
             presenting: coordinator.healthPrompt
         ) { prompt in
@@ -373,9 +397,11 @@ public struct RootContentView: View {
                 .zIndex(10)
             }
 
-            // The one-time "Time Your Real Brush" card before a device's first 2-Min Brush.
+            // The one-time "Time Your Real Brush" card before a device's first 2-Min Brush (on the
+            // Duo, on Home's deck page, where 2-Min Brush was tapped, never across the fold).
             if coordinator.isBrushIntroVisible {
                 BrushIntroCard(
+                    cardRect: split?.panelRect,
                     includeRinse: coordinator.includeRinse,
                     onStart: {
                         NativeSoundEngine.shared.playUiTap()
@@ -388,6 +414,21 @@ public struct RootContentView: View {
                 )
                 .transition(.opacity)
                 .zIndex(11)
+            }
+
+            // iPhone Duo: the Health question on the page that asked: Home's deck page (2-Min Brush)
+            // or the brush's own page (its heart, the floss Start card).
+            if split != nil, let prompt = coordinator.healthPrompt {
+                HealthAskCard(
+                    prompt: prompt,
+                    cardRect: coordinator.mode == .brushAlong ? split?.sceneRect : split?.panelRect,
+                    // Open flat, iOS puts Apple's Health sheet on the left page: from Home's deck
+                    // page on the right, the card says where to look after a yes.
+                    appleSheetOnOtherPage: coordinator.mode != .brushAlong && split?.axis == .sideBySide,
+                    onAnswer: { coordinator.answerHealthPrompt($0) }
+                )
+                .transition(.opacity)
+                .zIndex(12)
             }
         }
     }
@@ -501,10 +542,80 @@ extension View {
     }
 }
 
+/// iPhone Duo: "Save brushes to Apple Health?" as a card on the page that asked, with the same
+/// words and buttons as the alert every other device shows (Yes brings up Apple's Health sheet).
+struct HealthAskCard: View {
+    let prompt: AppCoordinator.HealthPrompt
+    let cardRect: CGRect?
+    /// Apple's Health sheet will open on the other page (Home, open flat): say so under the buttons.
+    var appleSheetOnOtherPage: Bool = false
+    let onAnswer: (Bool) -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.55).ignoresSafeArea()
+            VStack(spacing: 12) {
+                Text(L10n.t("Save brushes to Apple Health?"))
+                    .font(.system(size: 20, weight: .heavy, design: .rounded))
+                    .foregroundStyle(MLTheme.textPrimary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Text(L10n.t(prompt == .ask
+                    ? "MouthLife can save each brush to Apple Health as Toothbrushing. It only adds brushes and never reads anything from Health."
+                    : "Health access is off. Turn it on in Settings → Privacy & Security → Health → MouthLife."))
+                    .font(.system(size: 15, weight: .medium, design: .rounded))
+                    .foregroundStyle(MLTheme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                VStack(spacing: 8) {
+                    if prompt == .ask {
+                        Button(L10n.t("Yes, Save to Health")) { onAnswer(true) }
+                            .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.cyanAccent))
+                        Button(L10n.t("Not Now")) { onAnswer(false) }
+                            .buttonStyle(.bordered)
+                        if appleSheetOnOtherPage {
+                            // an open iPhone Duo with an arrow curling back to its left page (the
+                            // symbol is iOS 27.1's, which every iPhone Duo runs)
+                            Label {
+                                Text(L10n.t("Apple Health opens on the left page."))
+                            } icon: {
+                                HStack(spacing: 2) {
+                                    Image(systemName: "arrow.uturn.left")
+                                        .font(.system(size: 12, weight: .bold))
+                                    Image(systemName: "apps.iphone.duo.open.landscape")
+                                        .font(.system(size: 20, weight: .regular))
+                                }
+                                .foregroundStyle(MLTheme.cyanAccent)
+                            }
+                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                            .foregroundStyle(MLTheme.textSecondary)
+                            .padding(.top, 4)
+                        }
+                    } else {
+                        Button(L10n.t("Done")) { onAnswer(false) }
+                            .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.cyanAccent))
+                    }
+                }
+                .padding(.top, 4)
+            }
+            .padding(20)
+            .frame(maxWidth: 400)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(MLTheme.cardElevated))
+            .padding(.horizontal, 20)
+            .placed(inOptional: cardRect)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+    }
+}
+
 /// The one-time card before a device's first 2-Min Brush: it says plainly that the timer is for
 /// brushing your real teeth, and pictures the tools the ritual will use. Web twin:
 /// `src/ui/brushIntroCard.ts` (same words, so both editions share one translation).
 struct BrushIntroCard: View {
+    /// The iPhone Duo page the card sits on (nil: the middle of the screen); the dimming covers both.
+    var cardRect: CGRect? = nil
     let includeRinse: Bool
     let onStart: () -> Void
     let onBack: () -> Void
@@ -553,6 +664,7 @@ struct BrushIntroCard: View {
             .frame(maxWidth: 420)
             .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(MLTheme.cardElevated))
             .padding(.horizontal, 20)
+            .placed(inOptional: cardRect)
         }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)

@@ -60,6 +60,7 @@
 		F31AC7583D7185570DBCBAB2 /* NativeSoundEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D5A2245810530D69820F600 /* NativeSoundEngine.swift */; };
 		F6149BBFDAF55354A865C00B /* BrushAlongView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9396B3C7425C92956AD99A31 /* BrushAlongView.swift */; };
 		7C0A14000000000000000011 /* BrushOverviewPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C0A14000000000000000001 /* BrushOverviewPanel.swift */; };
+		7E0D0C000000000000000011 /* DuoHingeReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E0D0C000000000000000001 /* DuoHingeReader.swift */; };
 		7C0A14000000000000000021 /* MouthLifeWatchUI in Frameworks */ = {isa = PBXBuildFile; productRef = 7C0A14000000000000000031 /* MouthLifeWatchUI */; };
 		FA422C8939196D341AB49DF7 /* ProfileAndSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FCB3D2C8E1B5ABFA1741026 /* ProfileAndSettingsSheet.swift */; };
 /* End PBXBuildFile section */
@@ -150,6 +151,7 @@
 		8738225AC4938AA2222183FA /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Assets.xcassets; path = MouthLifeApp/Assets.xcassets; sourceTree = "<group>"; };
 		8FCB3D2C8E1B5ABFA1741026 /* ProfileAndSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ProfileAndSettingsSheet.swift; path = MouthLifeApp/UI/Sheets/ProfileAndSettingsSheet.swift; sourceTree = "<group>"; };
 		7C0A14000000000000000001 /* BrushOverviewPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = BrushOverviewPanel.swift; path = MouthLifeApp/UI/BrushOverviewPanel.swift; sourceTree = "<group>"; };
+		7E0D0C000000000000000001 /* DuoHingeReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DuoHingeReader.swift; path = MouthLifeApp/UI/DuoHingeReader.swift; sourceTree = "<group>"; };
 		9396B3C7425C92956AD99A31 /* BrushAlongView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = BrushAlongView.swift; path = MouthLifeApp/UI/BrushAlongView.swift; sourceTree = "<group>"; };
 		9B233D855B398BD62F8D4023 /* HapticsEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = HapticsEngine.swift; path = MouthLifeApp/Audio/HapticsEngine.swift; sourceTree = "<group>"; };
 		5E9C1D4287A34F60B1E28802 /* MotionTiltMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MotionTiltMonitor.swift; path = MouthLifeApp/Audio/MotionTiltMonitor.swift; sourceTree = "<group>"; };
@@ -226,6 +228,7 @@
 				7A11C0DE5EED4B1DA5E2F001 /* TutorialView.swift */,
 				9396B3C7425C92956AD99A31 /* BrushAlongView.swift */,
 				7C0A14000000000000000001 /* BrushOverviewPanel.swift */,
+				7E0D0C000000000000000001 /* DuoHingeReader.swift */,
 				4547A05E5D031164D834E42E /* ArcadeHudView.swift */,
 				6D893AF0797D7CF7E367F84B /* MissionReportView.swift */,
 				5F1A11E0C1D2E3F405A6B7C2 /* CityFinaleView.swift */,
@@ -459,6 +462,7 @@
 				7A11C0DE5EED4B1DA5E2F002 /* TutorialView.swift in Sources */,
 				F6149BBFDAF55354A865C00B /* BrushAlongView.swift in Sources */,
 				7C0A14000000000000000011 /* BrushOverviewPanel.swift in Sources */,
+				7E0D0C000000000000000011 /* DuoHingeReader.swift in Sources */,
 				7BF6C1251C43077C582AE14A /* ArcadeHudView.swift in Sources */,
 				9B4C63EB690FDDAB5A71A19C /* MissionReportView.swift in Sources */,
 				5F1A11E0C1D2E3F405A6B7C1 /* CityFinaleView.swift in Sources */,

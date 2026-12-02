@@ -226,9 +226,12 @@ the cover.
 
 - **Folding** (cover ↔ inner): verified fine for a brush and a stage. Nothing to build beyond layouts.
 - **Locking** (the side button in our test; iOS 27.3's Close to Lock behaves the same way in
-  principle but is unverified, the simulator runs 27.2): the brush pauses and resumes by itself on
-  unlock (`AppCoordinator.handleScenePhase`), losing no time or progress; a tick never counts more
-  than half a second, so the timer cannot jump after unlock. A stage shows its pause card, as on the
+  principle but is unverified, the simulator runs 27.2): the brush keeps real time while the phone
+  is locked, as a brushing timer should (review fix H04, `AppCoordinator` counts the whole time
+  since the last tick), so on unlock it shows the time actually brushed; a floss or rinse Start
+  card waits, and one left up for `brushAlongStageWaitSec` finishes the brush with what was done.
+  (Corrected 1 December: this used to say the brush paused and a tick counted at most half a
+  second, which was the behaviour before H04.) A stage shows its pause card, as on the
   web. While locked there is no voice and no music, and the Lock Screen shows nothing from MouthLife.
 - Keeping the voice going while locked would need background audio, a background timer and probably
   a Live Activity. Both reviewers advise against it for now (section 8).
@@ -306,3 +309,36 @@ for the cover, which runs the full app. The web files named in the notes are out
 - Right-to-left pseudo-language: Q1/Q4 still on screen-right, labels unswapped.
 - Instruments on hardware (Allocations, frame pacing, energy) through a full ritual in Tabletop:
   no per-frame allocations from the new code.
+
+## 10. Hinge, outer display and questions on the right page (added 1 December, owner: "all Duo features")
+
+Design reviewed by GPT-6.1 Terra (Codex) before building; code reviewed twice by Terra, QA by Claude Sonnet 5.5 twice, and every pose / screen / entry combination checked by Gemini 4 Carbon; the real findings are fixed. The note "Apple Health opens on the left page." was translated by Gemini 4 Neon and agreed by Claude Opus.
+
+- **Home's mouth opens with the phone** (`onHingeChange`, iOS 27.1; `DuoHingeMouth`, tested).
+  While the hinge is partly open the upper jaw shows above the lower one and lifts with the angle:
+  teeth together just opened (the hinge reports "partly open" from about 86°, with the inner display lit), wide open from about 125°, fading out between 150° and 174° so a flat
+  phone shows Home as it always was. Only on Home (not a stage, the brush, a finale or the
+  Prologue), passive (no prompt, no reward), off with Reduce Motion. The render thread eases toward
+  the latest pose, which it tries and never waits for. Touches still rub the lower crowns (the
+  upper ones are named `upper_crown_*`, so the hit test passes through them).
+- **The outer display: not possible for MouthLife.** Tried a brush timer there with
+  `sceneAccessory` + `ExternalNonInteractiveAccessory` (iOS 27.0): in the iPhone Duo simulator the
+  outer display stayed dark while the Duo was open, with or without multiple scenes. Apple's headers
+  describe that accessory as content "on an external display" (a TV or monitor), and the only
+  accessory that can use the outer display while the Duo is open is `CameraCaptureAccessory`, which
+  needs an active camera session. MouthLife never uses the camera, so it was taken out again.
+- **Questions on the page that asked** (owner, 1 December): on the Duo, "Save brushes to Apple
+  Health?" is a card on the page where it was asked (Home's deck page after 2-Min Brush; the
+  brush's own page for its heart and the floss Start card) instead of the system alert, which iOS
+  put on the left page; every other device keeps the alert. The first-brush "Time Your Real Brush"
+  card sits on Home's deck page instead of across the fold. Apple's own Health sheet that follows a
+  yes is placed by iOS (the left page open flat, the whole screen in Tabletop); apps cannot move it.
+- **The tilt reading follows the screen:** it is read again whenever the window changes size, from
+  the app's own window scene (not a scene accessory's).
+- **Held controls:** any change of the two pages (fold, unfold, turn, Left-Handed) lets go of a held
+  stick or touch, not only a change of the fold's direction.
+- **Not adopted:** `UIArrangementViewController` (DuoSplit already splits the SwiftUI views; a UIKit
+  rewrite would rebuild the 3D view) and `CameraCaptureAccessory` (MouthLife never uses the camera).
+- **Still to do:** outer-display App Store screenshots (1398 × 2034) with the next version; on a
+  real Duo, check the rinse's tilt on the inner display and the mouth's swing as the hinge opens.
+

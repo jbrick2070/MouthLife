@@ -103,10 +103,28 @@ public final class CompanionArchNodes {
         lowerJawNode.simdPosition = .zero
         lowerJawNode.opacity = 1.0
         upperJawNode.isHidden = true
+        upperJawNode.simdPosition = .zero
+        upperJawNode.simdOrientation = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+        upperJawNode.opacity = 1.0
         coachBrushNode.isHidden = true
         coachFlossNode.isHidden = true
         coachFlossPickNode.isHidden = true
         coachMouthwashNode.isHidden = true
+    }
+
+    /// iPhone Duo, Home: the upper jaw above the lower one as the hinge opens (`DuoHingeMouth`):
+    /// swung up `pitchDegrees` about the jaw's hinge behind the back teeth, lifted `lift`, at
+    /// `opacity`; nearly 0 opacity hides it (Home as it always was).
+    public func setHubUpperJaw(lift: Float, pitchDegrees: Float, opacity: Float) {
+        let show = opacity > 0.01
+        if upperJawNode.isHidden == show { upperJawNode.isHidden = !show }
+        guard show else { return }
+        // a turn about the hinge: orientation R, position (hinge - R * hinge) plus the lift
+        let rotation = simd_quatf(angle: -pitchDegrees * .pi / 180, axis: SIMD3<Float>(1, 0, 0))
+        let hinge = SIMD3<Float>(0, Float(DuoHingeMouth.hingeY), Float(DuoHingeMouth.hingeZ))
+        upperJawNode.simdOrientation = rotation
+        upperJawNode.simdPosition = hinge - rotation.act(hinge) + SIMD3<Float>(0, lift, 0)
+        upperJawNode.opacity = CGFloat(opacity)
     }
 
     /// Drives Upper/Lower jaw visibility, smooth tooth-by-tooth 3D Sonic Toothbrush / Y-Bow Floss Pick / Purple Total Care Swish choreography,
@@ -518,6 +536,10 @@ public final class CompanionArchNodes {
     }
 
     private static func apply(_ jaw: BrushCameraJaw, to node: SCNNode) {
+        // Home may have left the upper jaw swung open on an iPhone Duo (`setHubUpperJaw`)
+        if node.simdOrientation != simd_quatf(ix: 0, iy: 0, iz: 0, r: 1) {
+            node.simdOrientation = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+        }
         node.isHidden = !jaw.visible
         node.simdPosition = SIMD3<Float>(jaw.offset)
         node.opacity = CGFloat(jaw.opacity)
