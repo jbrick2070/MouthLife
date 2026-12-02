@@ -72,6 +72,16 @@ verify.
 7. **Languages and wording.** All eight languages from day one. The owner's rule: a wording change
    ships only when two frontier models agree (Gemini Neon leads on translation).
 
+## Stage 1: think big (owner, 1 December)
+
+This is stage 1, so the sky is the limit. The limits above (the smallest version, reuse of today's
+stacks, one developer, the listed experiences and platforms) are defaults, not walls. Where a bolder
+idea is clearly better, put it in the plan with the proof of its worth: who it serves, what it costs
+in weeks and money, the risks, and how the prototype spike would test it. Keep an "ambitious" track
+beside the safe one. An idea that departs from one of the owner's promises (free, offline, no
+accounts, no ads or tracking, all ages, eight languages, `ML2:` Sync Codes) is shown openly as an
+option with its case and its cost, and goes under "Questions for the owner"; it is never assumed.
+
 ## Deliverable: `docs/xr-plan.md`
 
 - **Recommendation first:** platform order, stack, and why. Then the options table.
