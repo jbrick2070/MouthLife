@@ -119,6 +119,9 @@ export class InputManager {
   // Edge-triggered one-shot requests
   private pendingFloss = false;
   private readonly gamepad = new GamepadInput();
+  private windowFocused = true;
+  private pageVisible = true;
+  private nativeAppActive = true;
   private rawPadState: GamepadSnapshot = GAMEPAD_IDLE;
   private padState: Pick<GamepadSnapshot, 'moveX' | 'moveZ' | 'aimX' | 'aimZ' | 'scrubHeld'> = GAMEPAD_IDLE;
   private padStickLatched = false;
@@ -172,6 +175,10 @@ export class InputManager {
   private lastTap: { t: number; x: number; y: number } | null = null;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
+    if (typeof document !== 'undefined') {
+      this.windowFocused = typeof document.hasFocus !== 'function' || document.hasFocus();
+      this.pageVisible = document.visibilityState !== 'hidden';
+    }
     try {
       const stored = window.localStorage.getItem(STEER_PREF_KEY);
       if (stored === '1') this.steerPref = 'on';
@@ -292,17 +299,20 @@ export class InputManager {
 
     // The window lost focus, or the page was hidden (which may come with no loss of focus and no
     // "finger lifted"): a key-up or a pointer-up from now on may never arrive.
-    const leavePage = (): void => this.releaseAllInput();
-    window.addEventListener('blur', leavePage);
+    window.addEventListener('blur', () => {
+      this.windowFocused = false;
+      this.suspendInput();
+    });
+    window.addEventListener('focus', () => { this.windowFocused = true; });
     window.addEventListener('gamepaddisconnected', ({ gamepad }) => {
       if (!this.gamepad.disconnect(gamepad.index, gamepad.id)) return;
       // Fixed steps run before the next render poll. Drop the old controller levels here.
-      this.rawPadState = GAMEPAD_IDLE;
-      this.padState = GAMEPAD_IDLE;
+      this.clearGamepadSnapshot();
     });
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'hidden') leavePage();
+        this.pageVisible = document.visibilityState !== 'hidden';
+        if (!this.pageVisible) this.suspendInput();
       });
     }
 
@@ -544,10 +554,33 @@ export class InputManager {
     this.pendingDisclose = true;
   }
 
+  /** The Android activity can go inactive while the WebView is still visible and focused. */
+  setNativeAppActive(active: boolean): void {
+    this.nativeAppActive = active;
+    if (!active) this.suspendInput();
+  }
+
+  private clearGamepadSnapshot(): void {
+    this.rawPadState = GAMEPAD_IDLE;
+    this.padState = GAMEPAD_IDLE;
+  }
+
+  private suspendInput(): void {
+    // The next fixed step can run before there is another opportunity to poll the controller.
+    this.clearGamepadSnapshot();
+    this.gamepad.suspend();
+    this.releaseAllInput();
+  }
+
+  private gamepadInForeground(): boolean {
+    return this.windowFocused && this.pageVisible && this.nativeAppActive;
+  }
+
   /**
    * Read the game controller. Call once per rendered frame (also while paused, so Start can unpause).
    */
   pollGamepad(): void {
+    if (!this.gamepadInForeground()) return;
     this.applyGamepadSnapshot(this.gamepad.poll(readGamepads()));
   }
 
@@ -566,6 +599,7 @@ export class InputManager {
 
   /** Split out so tests can feed a snapshot without a real controller. */
   applyGamepadSnapshot(snap: GamepadSnapshot): void {
+    if (!this.gamepadInForeground()) return;
     this.rawPadState = snap;
     // An input rearms on a sampled release. A disconnected controller supplies an idle sample.
     this.padStickLatched &&= snap.stickX !== 0 || snap.stickZ !== 0;
@@ -577,8 +611,8 @@ export class InputManager {
     // instead of firing on the first frame after Resume (M12). The pad still tracks its buttons, so
     // a button held across Resume needs a fresh press.
     const paused = this.gameplayPausedGetter();
-    // A held control on discovery may be the gesture that exposed the controller.
-    if (paused || snap.acquired) this.latchHeldGamepadControls(snap);
+    // A held control may have exposed the controller or been pressed while the app was away.
+    if (paused || snap.baseline) this.latchHeldGamepadControls(snap);
     if (paused) {
       this.padState = GAMEPAD_IDLE;
       this.pendingFloss = false;

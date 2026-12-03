@@ -1154,9 +1154,8 @@ function bootstrapMouthLife(): void {
 
     onNativeBackPressed(handleNativeBack);
     onNativeLifecycleChanged((active) => {
+      input.setNativeAppActive(active);
       if (!active) {
-        // The app may miss a key or pointer release while it is away.
-        input.releaseAllInput();
         activeTelemetryHud?.releaseHeldControls();
         flushSaveOnLifecycleExit();
         voiceCoach.stop();

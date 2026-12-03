@@ -273,7 +273,7 @@ describe('the note of a brush not yet paid', () => {
     expect(main).toMatch(/const flushSaveOnLifecycleExit = \(\) => \{\n\s*activeBrushAlong\?\.checkpointNow\(\);/);
     expect(main).toContain("window.addEventListener('pagehide', flushSaveOnLifecycleExit);");
     expect(main).toMatch(/if \(document\.visibilityState === 'hidden'\) \{\n\s*flushSaveOnLifecycleExit\(\);/);
-    expect(main).toMatch(/onNativeLifecycleChanged\(\(active\) => \{\n\s*if \(!active\) \{[\s\S]*?flushSaveOnLifecycleExit\(\);/);
+    expect(main).toMatch(/onNativeLifecycleChanged\(\(active\) => \{\n\s*input\.setNativeAppActive\(active\);\n\s*if \(!active\) \{[\s\S]*?flushSaveOnLifecycleExit\(\);/);
   });
 
   it('a Start card notes the brush as it stands, dated when brushing ended', () => {

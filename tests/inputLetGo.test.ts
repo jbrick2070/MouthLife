@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ClockController } from '../src/engine/ClockController';
+import { EventBus } from '../src/engine/EventBus';
+import type { GamepadLike } from '../src/engine/GamepadInput';
 import { InputManager, type CanvasPointerPhase } from '../src/engine/InputManager';
 import type { AppMode } from '../src/engine/types';
 import { bindFlossRing } from '../src/ui/hudHelpers';
@@ -31,10 +34,10 @@ function target() {
 }
 
 /** A page with a canvas, just enough of one for the input to listen to, driven by hand. */
-function page(mode: AppMode = 'ARCADE') {
+function page(mode: AppMode = 'ARCADE', focused = true, visibilityState = 'visible') {
   vi.useFakeTimers({ toFake: ['performance'] });
   const win = target();
-  const doc = { ...target(), visibilityState: 'visible', querySelectorAll: () => [] };
+  const doc = { ...target(), hasFocus: () => focused, visibilityState, querySelectorAll: () => [] };
   const canvas = { ...target(), setPointerCapture: () => {} };
   vi.stubGlobal('window', {
     addEventListener: win.addEventListener,
@@ -48,10 +51,11 @@ function page(mode: AppMode = 'ARCADE') {
   const input = new InputManager(canvas as unknown as HTMLCanvasElement);
   const orbitDrags: Array<[number, number]> = [];
   const canvasPhases: CanvasPointerPhase[] = [];
+  const onUserGesture = vi.fn();
   let rubTheTooth = false;
   let paused = false;
   input.setHooks({
-    onUserGesture: () => {},
+    onUserGesture,
     onOrbitDrag: (dYaw, dPitch) => orbitDrags.push([dYaw, dPitch]),
     getMode: () => mode,
     isGameplayPaused: () => paused,
@@ -73,6 +77,7 @@ function page(mode: AppMode = 'ARCADE') {
   const camera = new THREE.PerspectiveCamera();
   return {
     input,
+    onUserGesture,
     orbitDrags,
     canvasPhases,
     setRubTheTooth: (on: boolean) => {
@@ -126,9 +131,215 @@ function page(mode: AppMode = 'ARCADE') {
       doc.fire('visibilitychange');
     },
     blur: () => win.fire('blur'),
+    focus: () => win.fire('focus'),
+    disconnect: (index: number, id: string) => win.fire('gamepaddisconnected', { gamepad: { index, id } }),
     sample: () => input.sampleSessionCommand(camera, { x: 0, z: 0 }, 0, false, 1 / 60),
   };
 }
+
+function controller(index: number, axes = [0, 0, 0, 0], pressed: number[] = [], trigger = 0): GamepadLike {
+  return {
+    index,
+    id: `Controller ${index}`,
+    axes,
+    buttons: Array.from({ length: 17 }, (_, i) => ({
+      pressed: pressed.includes(i),
+      value: pressed.includes(i) ? 1 : i === 7 ? trigger : 0,
+    })),
+  };
+}
+
+function controllerPage(focused = true, visibilityState = 'visible') {
+  const p = page('ARCADE', focused, visibilityState);
+  const getGamepads = vi.fn<() => Array<GamepadLike | null>>(() => []);
+  vi.stubGlobal('navigator', { getGamepads });
+  const pause = vi.fn();
+  p.input.onPauseRequested = pause;
+  return {
+    ...p,
+    getGamepads,
+    pause,
+    poll: (...pads: Array<GamepadLike | null>) => {
+      getGamepads.mockReturnValue(pads);
+      p.input.pollGamepad();
+    },
+  };
+}
+
+describe('controller input after a foreground interruption', () => {
+  const rest = [0, 0, 0, 0];
+  const held = [0, 1, 2, 3, 9, 14, 15];
+  const neutral = {
+    moveX: 0, moveZ: 0, scrubHeld: false, aimWorldPos: null,
+    fireFlossRequested: false, fireDiscloseRequested: false, fireRinseRequested: false,
+  };
+
+  it.each(['initial blur', 'initial hidden page', 'blur before the first poll'])(
+    'waits for foreground after %s', (state) => {
+      const p = controllerPage(state !== 'initial blur', state === 'initial hidden page' ? 'hidden' : 'visible');
+      if (state === 'blur before the first poll') p.blur();
+      p.poll(controller(0, [1, 0, 0, -1], held));
+      expect(p.getGamepads).not.toHaveBeenCalled();
+      expect(p.sample()).toMatchObject(neutral);
+      if (state === 'initial hidden page') p.show();
+      else p.focus();
+      p.poll(controller(0, [1, 0, 0, -1], held));
+      expect(p.input.isGamepadConnected()).toBe(true);
+      expect(p.sample()).toMatchObject(neutral);
+      expect(p.pause).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(['window blur', 'document hidden', 'native background'])(
+    'clears input immediately and suppresses polls on %s', (source) => {
+      const p = controllerPage();
+      p.poll(controller(0));
+      p.poll(controller(0, [1, 0, 0, -1], [0]));
+      expect(p.sample()).toMatchObject({ moveX: 1, scrubHeld: true });
+      p.poll(controller(0, [1, 0, 0, -1], [0, 1, 2, 3]));
+      p.keyDown('KeyW');
+      p.input.setVirtualStick(0, 1, true);
+      if (source === 'window blur') p.blur();
+      else if (source === 'document hidden') p.hide();
+      else p.input.setNativeAppActive(false);
+      expect(p.sample()).toMatchObject(neutral);
+      expect(p.input.isGamepadConnected()).toBe(false);
+      expect(p.input.isScrubInputActive()).toBe(false);
+      p.onUserGesture.mockClear();
+      p.getGamepads.mockClear();
+      p.poll(controller(0, rest, [9]));
+      expect(p.getGamepads).not.toHaveBeenCalled();
+      expect(p.onUserGesture).not.toHaveBeenCalled();
+      expect(p.pause).not.toHaveBeenCalled();
+      if (source === 'window blur') p.focus();
+      else if (source === 'document hidden') p.show();
+      else p.input.setNativeAppActive(true);
+      p.poll(controller(0, rest, [9]));
+      expect(p.pause).not.toHaveBeenCalled();
+      p.poll(controller(0));
+      p.poll(controller(0, rest, [9]));
+      expect(p.pause).toHaveBeenCalledOnce();
+    }
+  );
+
+  it('keeps each interruption in effect until its own foreground signal', () => {
+    const p = controllerPage();
+    p.poll(controller(0));
+    p.blur();
+    p.hide();
+    p.input.setNativeAppActive(false);
+    p.input.setNativeAppActive(false);
+    p.getGamepads.mockClear();
+    p.show();
+    p.poll(controller(0, rest, [9]));
+    p.input.setNativeAppActive(true);
+    p.poll(controller(0, rest, [9]));
+    expect(p.getGamepads).not.toHaveBeenCalled();
+    p.focus();
+    p.poll(controller(0, rest, [9]));
+    expect(p.getGamepads).toHaveBeenCalledOnce();
+    expect(p.pause).not.toHaveBeenCalled();
+  });
+
+  it('gives the clock a neutral command before the first return poll and rearms groups independently', () => {
+    const p = controllerPage();
+    p.poll(controller(0));
+    p.poll(controller(0, [1, 0, 0, -1], [0, 1, 2, 3, 14, 15]));
+    p.blur();
+    p.focus();
+
+    const steps: Array<ReturnType<typeof p.sample>> = [];
+    const clock = new ClockController(new EventBus());
+    clock.setCallbacks(() => steps.push(p.sample()), () => p.input.pollGamepad());
+    p.getGamepads.mockReturnValue([controller(0, [1, 0, 0, -1], held)]);
+    clock.tickFrame(20);
+    clock.tickFrame(40);
+    expect(steps).not.toHaveLength(0);
+    for (const command of steps) expect(command).toMatchObject(neutral);
+    expect(p.sample()).toMatchObject(neutral);
+    expect(p.pause).not.toHaveBeenCalled();
+
+    // A may hand off to RT, and X/Y may hand off to their bumpers, without releasing the group.
+    p.poll(controller(0, [0, 0, 0, -1], [1, 4, 5, 9, 15], .8));
+    expect(p.sample()).toMatchObject(neutral);
+    p.poll(controller(0, [-1, 0, 0, -1], [1, 4, 5, 9, 15], .8));
+    expect(p.sample()).toMatchObject({ ...neutral, moveX: -1 });
+    p.poll(controller(0, rest, [1, 4, 5, 9]));
+    p.poll(controller(0, [0, 0, 1, 0], [0, 1, 4, 5, 9, 12]));
+    expect(p.sample()).toMatchObject({ ...neutral, moveZ: -1, scrubHeld: true, aimWorldPos: { x: 4.5, z: 0 } });
+    p.poll(controller(0));
+    p.poll(controller(0, [0, 0, 1, 0], [1, 2, 3]));
+    expect(p.sample()).toMatchObject({
+      fireFlossRequested: true, fireDiscloseRequested: true, fireRinseRequested: true,
+      aimWorldPos: { x: 4.5, z: 0 },
+    });
+    expect(p.sample()).toMatchObject({ ...neutral, aimWorldPos: { x: 4.5, z: 0 } });
+  });
+
+  it.each(['missing', 'throwing', 'rejecting', 'working'])('clears the actuator with %s reset', async (kind) => {
+    const p = controllerPage();
+    const playEffect = vi.fn(async () => {});
+    const reset = vi.fn(() => {
+      if (kind === 'throwing') throw new Error('reset failed');
+      if (kind === 'rejecting') return Promise.reject(new Error('reset refused'));
+      return Promise.resolve();
+    });
+    const active = { ...controller(2), vibrationActuator: { playEffect, reset: kind === 'missing' ? undefined : reset } };
+    p.poll(null, null, active);
+    p.input.rumble(1, 100);
+    expect(playEffect).toHaveBeenCalledOnce();
+    p.blur();
+    p.hide();
+    p.input.rumble(1, 100);
+    p.poll(null, null, active);
+    p.input.rumble(1, 100);
+    expect(playEffect).toHaveBeenCalledOnce();
+    expect(reset).toHaveBeenCalledTimes(kind === 'missing' ? 0 : 1);
+    p.focus();
+    p.show();
+    p.input.rumble(1, 100);
+    expect(playEffect).toHaveBeenCalledOnce();
+    p.poll(null, null, active);
+    p.input.rumble(1, 100);
+    expect(playEffect).toHaveBeenCalledTimes(2);
+    await Promise.resolve();
+  });
+
+  it('keeps the owner across blur and honors matching disconnects while away', () => {
+    const p = controllerPage();
+    const a = controller(0);
+    const b = controller(2);
+    p.poll(null, null, b);
+    p.blur();
+    p.disconnect(0, a.id!);
+    p.focus();
+    p.poll(a, null, b);
+    p.poll(controller(0, [0, -1, 0, 0]), null, controller(2, [1, 0, 0, 0]));
+    expect(p.sample()).toMatchObject({ moveX: 1, moveZ: 0 });
+    p.blur();
+    p.disconnect(2, b.id!);
+    p.focus();
+    p.poll(controller(0, [0, -1, 0, 0], [1]), null, b);
+    expect(p.sample()).toMatchObject(neutral);
+    p.poll(a, null, b);
+    p.poll(controller(0, [0, -1, 0, 0], [1]), null, b);
+    expect(p.sample()).toMatchObject({ moveX: 0, moveZ: -1, fireDiscloseRequested: true });
+  });
+
+  it('treats denied Gamepad API access as an empty sample and baselines reacquisition', () => {
+    const p = controllerPage();
+    p.poll(controller(0));
+    p.poll(controller(0, [1, 0, 0, 0]));
+    expect(p.sample().moveX).toBe(1);
+    p.getGamepads.mockImplementationOnce(() => { throw new DOMException('Denied', 'SecurityError'); });
+    p.input.pollGamepad();
+    expect(p.input.isGamepadConnected()).toBe(false);
+    expect(p.sample()).toMatchObject(neutral);
+    p.poll(controller(0, [1, 0, 0, 0], [9]));
+    expect(p.sample()).toMatchObject(neutral);
+    expect(p.pause).not.toHaveBeenCalled();
+  });
+});
 
 describe('keyboard abilities require a fresh press in active play', () => {
   const bindings = [
@@ -676,7 +887,7 @@ describe('everything that holds a finger is told to let go', () => {
     const main = read('src/main.ts');
     expect(between(main, '  function switchMode(next: AppMode', 'sound.stopScrub();')).toContain('input.releaseAllInput();');
     const background = between(main, 'onNativeLifecycleChanged((active) => {', '} else {');
-    expect(background).toContain('input.releaseAllInput();');
+    expect(background).toContain('input.setNativeAppActive(active);');
     expect(background).toContain('activeTelemetryHud?.releaseHeldControls();');
   });
 

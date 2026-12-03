@@ -25,13 +25,14 @@ export interface GamepadLike {
     // Typed loosely so both the browser's Gamepad type and test doubles fit.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     playEffect?: (type: any, params?: any) => Promise<unknown>;
+    reset?: () => Promise<unknown>;
   } | null;
 }
 
 export interface GamepadSnapshot {
   connected: boolean;
-  /** The first sample from a newly selected controller. */
-  acquired: boolean;
+  /** The first sample after selecting a controller or returning to the foreground. */
+  baseline: boolean;
   moveX: number;
   moveZ: number;
   stickX: number;
@@ -55,7 +56,7 @@ export interface GamepadSnapshot {
 
 export const GAMEPAD_IDLE: Readonly<GamepadSnapshot> = Object.freeze({
   connected: false,
-  acquired: false,
+  baseline: false,
   moveX: 0,
   moveZ: 0,
   stickX: 0,
@@ -103,6 +104,7 @@ export class GamepadInput {
   private prevPause = false;
   private owner: { index: number; id: string | undefined } | null = null;
   private vibrationActuator: GamepadLike['vibrationActuator'] = null;
+  private needsBaseline = true;
 
   /** Keep the selected controller while it is available. Call once per rendered frame. */
   poll(pads: ReadonlyArray<GamepadLike | null | undefined>): GamepadSnapshot {
@@ -125,6 +127,8 @@ export class GamepadInput {
     }
     const acquired = this.owner?.index !== padIndex || this.owner.id !== pad.id;
     if (acquired) this.owner = { index: padIndex, id: pad.id };
+    const baseline = acquired || this.needsBaseline;
+    this.needsBaseline = false;
     this.vibrationActuator = pad.vibrationActuator;
 
     const stick = applyStickDeadzone(pad.axes[0] ?? 0, pad.axes[1] ?? 0);
@@ -146,7 +150,7 @@ export class GamepadInput {
 
     const snap: GamepadSnapshot = {
       connected: true,
-      acquired,
+      baseline,
       moveX,
       moveZ,
       stickX: stick.x,
@@ -157,10 +161,10 @@ export class GamepadInput {
       aimX: aim.x,
       aimZ: aim.y,
       scrubHeld,
-      flossPressed: !acquired && floss && !this.prevFloss,
-      rinsePressed: !acquired && rinse && !this.prevRinse,
-      scanPressed: !acquired && scan && !this.prevScan,
-      pausePressed: !acquired && pause && !this.prevPause,
+      flossPressed: !baseline && floss && !this.prevFloss,
+      rinsePressed: !baseline && rinse && !this.prevRinse,
+      scanPressed: !baseline && scan && !this.prevScan,
+      pausePressed: !baseline && pause && !this.prevPause,
       anyInput: moveX !== 0 || moveZ !== 0 || aim.x !== 0 || aim.y !== 0 || scrubHeld || floss || rinse || scan || pause,
     };
     this.prevFloss = floss;
@@ -176,6 +180,18 @@ export class GamepadInput {
     this.owner = null;
     this.vibrationActuator = null;
     return true;
+  }
+
+  /** Stop feedback and require a fresh sample while retaining the selected controller. */
+  suspend(): void {
+    this.needsBaseline = true;
+    const actuator = this.vibrationActuator;
+    this.vibrationActuator = null;
+    try {
+      void actuator?.reset?.().catch(() => {});
+    } catch {
+      // An actuator may refuse reset after the page loses focus or visibility.
+    }
   }
 
   /** Short rumble on the active controller. Silently does nothing where rumble is unsupported. */
