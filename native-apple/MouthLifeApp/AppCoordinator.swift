@@ -98,7 +98,9 @@ public final class AppCoordinator {
     /// Set once the "Save brushes to Apple Health?" card has been answered. From then on,
     /// while Health is off, a small heart on the brush screen offers it again, only when tapped.
     private static let healthAskedDefaultsKey = "mouthlife.health.asked"
+    private static let healthPermissionPendingDefaultsKey = "mouthlife.health.permissionPending"
     public private(set) var healthAsked = false
+    public private(set) var healthPermissionInFlight = false
     /// The last brush, so the one saying yes to Health right after it gets it saved too.
     @ObservationIgnored private var lastBrushForHealth: (sec: Double, endedAt: Date, sessionId: String)?
     /// The one-time question is due but something else was up: it shows once that is closed.
@@ -447,10 +449,15 @@ public final class AppCoordinator {
         if url.host == "brush" {
             // close whatever is open on Home first (a sheet, How to Play)
             activeSheet = nil
+            pendingDiveAfterTutorial = nil
             if isTutorialVisible { closeTutorial() }
             requestBrushAlong()
-        } else if mode == .cosmicIntro {
-            transition(to: .hub)
+        } else if url.host == "home" {
+            if brushAfterHealthAnswer {
+                brushAfterHealthAnswer = false
+                healthPrompt = nil
+            }
+            if mode == .cosmicIntro { transition(to: .hub) }
         }
         #endif
     }
@@ -505,6 +512,7 @@ public final class AppCoordinator {
             UserDefaults.standard.set(true, forKey: Self.healthAskedDefaultsKey)
         }
         guard on else {
+            UserDefaults.standard.removeObject(forKey: Self.healthPermissionPendingDefaultsKey)
             healthLogOn = false
             UserDefaults.standard.set(false, forKey: Self.healthLogDefaultsKey)
             done(false)
@@ -512,6 +520,7 @@ public final class AppCoordinator {
         }
         Task { @MainActor in
             let allowed = await HealthBrushLog.requestPermission()
+            UserDefaults.standard.removeObject(forKey: Self.healthPermissionPendingDefaultsKey)
             self.healthLogOn = allowed
             UserDefaults.standard.set(allowed, forKey: Self.healthLogDefaultsKey)
             // The brush that prompted the yes goes to Health too (its sync id keeps it single).
@@ -566,31 +575,42 @@ public final class AppCoordinator {
     public func answerHealthPrompt(_ yes: Bool) {
         // one answer per question, however fast the taps (the card fades out under a second one)
         guard healthPrompt != nil else { return }
-        healthPrompt = nil
+        if yes {
+            UserDefaults.standard.set(true, forKey: Self.healthPermissionPendingDefaultsKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.healthPermissionPendingDefaultsKey)
+        }
         healthAsked = true
         healthAskDue = false
         UserDefaults.standard.set(true, forKey: Self.healthAskedDefaultsKey)
-        guard yes else {
-            let thenBrush = brushAfterHealthAnswer
-            brushAfterHealthAnswer = false
-            if thenBrush, brushMayStartAfterHealthAnswer { startBrushAlong() }
-            return
-        }
+        healthPrompt = nil
+        if yes { continueHealthPermission() } else { finishBrushAfterHealthAnswer() }
+    }
+
+    private func continueHealthPermission() {
+        healthPermissionInFlight = true
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(450))
-            self?.setHealthLog(true) { [weak self] _ in
+            guard let self, self.healthPermissionInFlight else { return }
+            self.setHealthLog(true) { [weak self] _ in
                 guard let self else { return }
-                let thenBrush = self.brushAfterHealthAnswer
-                self.brushAfterHealthAnswer = false
-                if thenBrush, self.brushMayStartAfterHealthAnswer { self.startBrushAlong() }
+                self.healthPermissionInFlight = false
+                self.finishBrushAfterHealthAnswer()
             }
         }
+    }
+
+    private func finishBrushAfterHealthAnswer() {
+        let thenBrush = brushAfterHealthAnswer
+        brushAfterHealthAnswer = false
+        if thenBrush, brushMayStartAfterHealthAnswer { startBrushAlong() }
     }
 
     /// Where a brush waiting on the Health question may still start: Home, or the Prologue a
     /// widget tap started it from (a returning player's cold launch; review T4, 30 November).
     private var brushMayStartAfterHealthAnswer: Bool {
-        mode == .hub || mode == .cosmicIntro
+        (mode == .hub || mode == .cosmicIntro) && activeSheet == nil && finale == nil &&
+            !isTutorialVisible && !isBrushIntroVisible
     }
 
     /// The brush screen's small heart, shown whenever Health is off (iPhone and iPad): it only
@@ -679,6 +699,11 @@ public final class AppCoordinator {
             ledger = stored
         }
         if let known = ledger.ack(for: record.sessionId) { return known }
+        // Retire a delayed record from the old save without updating Health, widgets, or rewards.
+        if let erasedAt = UserDefaults.standard.object(forKey: Self.watchEraseCutoffDefaultsKey) as? Date,
+           (record.brushingEndedAt ?? record.completedAt) <= erasedAt {
+            return WatchBrushAck(sessionId: record.sessionId, ionsAwarded: 0, stampAwarded: false, fullReward: false)
+        }
         let ack = ledger.apply(record, to: saveSystem, rinseAllowed: includeRinse) { ledger in
             if let data = try? JSONEncoder().encode(ledger) {
                 UserDefaults.standard.set(data, forKey: Self.watchLedgerDefaultsKey)
@@ -1513,7 +1538,7 @@ public final class AppCoordinator {
     /// Home and the widget start the brush through here: the first time on a device, the card
     /// says plainly that it times real brushing. The `--mode=brushAlong` test argument skips it.
     public func requestBrushAlong() {
-        guard healthPrompt == nil, !brushAfterHealthAnswer else { return }
+        guard healthPrompt == nil, !brushAfterHealthAnswer, !healthPermissionInFlight else { return }
         if UserDefaults.standard.bool(forKey: Self.brushIntroSeenDefaultsKey) {
             startBrushAskingHealthFirst()
         } else {
@@ -1524,7 +1549,13 @@ public final class AppCoordinator {
     /// The first 2-Minute Brush asks about Apple Health before its timer starts (eyes on the screen,
     /// hands still free); the brush begins as soon as it is answered, and a yes covers that brush.
     private func startBrushAskingHealthFirst() {
-        guard healthPrompt == nil, !brushAfterHealthAnswer else { return }
+        guard healthPrompt == nil, !brushAfterHealthAnswer, !healthPermissionInFlight else { return }
+        // An earlier Yes still counts as the answer if the app closed before Apple's sheet finished.
+        if HealthBrushLog.isAvailable, UserDefaults.standard.bool(forKey: Self.healthPermissionPendingDefaultsKey) {
+            brushAfterHealthAnswer = true
+            continueHealthPermission()
+            return
+        }
         guard HealthBrushLog.isAvailable, !healthAsked, !healthLogOn else {
             startBrushAlong()
             return
@@ -2287,6 +2318,7 @@ public final class AppCoordinator {
     /// times, every "seen" flag (the brush intro card, How to Play, the one-time hints with the
     /// first-city coach) and the brush settings (the rinse step and its length, the floss tool,
     /// reminders and their times, Apple Health).
+    private static let watchEraseCutoffDefaultsKey = "mouthlife.watch.eraseCutoff"
     private static let erasedDefaultsKeys: [String] = [
         lastBrushDefaultsKey, lastFullBrushDefaultsKey, fullBrushTimesDefaultsKey,
         brushIntroSeenDefaultsKey,
@@ -2294,7 +2326,7 @@ public final class AppCoordinator {
         hintsStorageKey,
         includeRinseDefaultsKey, mouthwashDurationDefaultsKey, flossToolDefaultsKey,
         remindersOnDefaultsKey, reminderMorningDefaultsKey, reminderEveningDefaultsKey,
-        healthLogDefaultsKey, healthAskedDefaultsKey, pendingBrushDefaultsKey,
+        healthLogDefaultsKey, healthAskedDefaultsKey, healthPermissionPendingDefaultsKey, pendingBrushDefaultsKey,
     ]
 
     /// Settings' "Erase Save", after a grown-up's question and a second tap: the app is as it was
@@ -2308,6 +2340,7 @@ public final class AppCoordinator {
     /// the reset settings. Brushes already written to Apple Health stay there: the app cannot read them.
     public func eraseSave() {
         NativeSoundEngine.shared.playUiTap()
+        UserDefaults.standard.set(Date(), forKey: Self.watchEraseCutoffDefaultsKey)
         // The sheet goes first: its fields still hold the old name.
         activeSheet = nil
 
@@ -2332,6 +2365,9 @@ public final class AppCoordinator {
         healthLogOn = false
         healthAsked = false
         healthAskDue = false
+        healthPrompt = nil
+        brushAfterHealthAnswer = false
+        healthPermissionInFlight = false
         lastBrushForHealth = nil
 
         // The save and every copy of it. Taking the fresh save rewrites the widgets' snapshot from

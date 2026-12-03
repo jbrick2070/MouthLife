@@ -1,6 +1,6 @@
 # MouthLife: App Store Connect Submission Copy (English, U.S. — Version 1.0)
 
-Copy-paste ready for App Store Connect across **iOS, iPadOS, macOS, and watchOS** (Build `12`, version `1.0.0`). Every field below has been verified against App Store Connect's character limits and Apple's App Store Review Guidelines.
+Copy-paste ready for App Store Connect across **iOS, iPadOS, macOS, and watchOS** (Build `15`, version `1.0.2`). Every field below has been verified against App Store Connect's character limits and Apple's App Store Review Guidelines.
 
 ---
 
@@ -40,7 +40,7 @@ Copy-paste ready for App Store Connect across **iOS, iPadOS, macOS, and watchOS*
 A calm 2-minute brushing timer with guided flossing, an Apple Watch app, and a 3D game. No ads, no accounts, and nothing leaves your device.
 ```
 
-**Description** (4000 max — 2233 chars):
+**Description** (4000 max):
 
 ```text
 MouthLife turns daily brushing into a calm, rewarding routine.
@@ -48,7 +48,7 @@ MouthLife turns daily brushing into a calm, rewarding routine.
 2-MINUTE BRUSHING TIMER
 • Follow a guided 2-minute brush across all four quarters of your mouth — outside, chewing, and inside surfaces — with a 3D mouth that matches what you see in the mirror.
 • Works hands-free on the bathroom counter with any manual or electric toothbrush, guided by gentle chimes and minimal one-word voice cues.
-• Continue with a guided 45-second floss (pick or string) and an optional fluoride rinse (ages 6 and up) you can turn on in Settings. Both wait for a tap so nobody is rushed.
+• Continue with a guided 45-second floss (pick or string) and an optional fluoride rinse for ages 6 and up. The rinse step is enabled by default and can be turned off in Settings. Both steps wait for a tap.
 • Stopped early? It still counts as a good try — with no scolding and no streaks to lose.
 
 3D TOOTH-CLEANING GAME
@@ -68,7 +68,7 @@ BUILT FOR YOUR APPLE DEVICES
 
 PRIVATE AND KIND BY DESIGN
 • Free with no ads, no accounts, no tracking, and no in-app purchases. Everything stays on your device.
-• Reminders, the fluoride rinse, erasing progress, and links to dental charities wait behind a quick math question.
+• Reminders, erasing progress, and links to dental charities wait behind a quick math question.
 
 EIGHT LANGUAGES
 • English, Spanish, French, German, Japanese, Korean, Portuguese, and Chinese.
@@ -88,12 +88,12 @@ toothbrush,brushing,floss,rinse,teeth,dental,oral,plaque,fluoride,family,habit,r
 **Marketing URL** (optional):
 `https://jbrick2070.github.io/MouthLife/`
 
-**Version:** `1.0.0`
+**Version:** `1.0.2`
 
 **Copyright:**
 `2026 Jeffrey A. Brick`
 
-**Build:** Select `1.0.0 (12)` from TestFlight (and select the matching `1.0.0 (12)` macOS build on the macOS tab).
+**Build:** Select `1.0.2 (15)` after it has processed for the platform.
 
 **Export Compliance:** `None of the algorithms mentioned above` (`ITSAppUsesNonExemptEncryption = false` is already set in `Info.plist`).
 
@@ -122,7 +122,7 @@ All screenshots are already captured at exact App Store Connect dimensions from 
 MouthLife requires no account, has no ads or in-app purchases, and works 100% offline.
 
 HOW TO TRY CORE FEATURES
-• 2-Minute Brushing Timer: On Home, tap the green "2-Min Brush" button to run the hands-free 2-minute brush (you can tap the Home button to stop early), followed by optional 45-second guided flossing (and optional fluoride rinse if enabled in Settings).
+• 2-Minute Brushing Timer: On Home, tap the green "2-Min Brush" button to run the hands-free 2-minute brush (you can tap the Home button to stop early), followed by optional 45-second guided flossing and an optional fluoride rinse for ages 6 and up. The rinse step is enabled by default and can be turned off in Settings.
 • 3D Game: On Home, tap the city card below "2-Min Brush" to pilot HYDRA-1 (on Mac: click-and-drag on a tooth to steer, right-click to floss).
 • Apple Watch & Widgets: Includes a standalone Apple Watch brushing timer with haptics and Always On display, plus Home Screen ("Today", "This Week") and Lock Screen widgets.
 
@@ -131,7 +131,7 @@ APPLE HEALTH INTEGRATION (iPhone & iPad)
 • Write-only: MouthLife requests zero Health read permissions and never transmits data off the device.
 
 EXTERNAL CHARITY LINKS & MATH GATE
-• Reminders, optional fluoride rinse, Erase Save, and outbound links to independent registered 501(c)(3) dental charities (SmileOnU, Remote Area Medical, and Mission of Mercy by America's Dentists Care Foundation) require answering a multiplication question first (a wrong answer pauses for 30 seconds).
+• Reminders, Erase Save, and outbound links to independent registered 501(c)(3) dental charities (SmileOnU, Remote Area Medical, and Mission of Mercy by America's Dentists Care Foundation) require answering a multiplication question first (a wrong answer pauses for 30 seconds).
 • MouthLife is not affiliated with these charities, takes no fee, and processes no donations in the app; links open externally in the system browser.
 
 SANDBOX / TESTFLIGHT DIAGNOSTIC BUTTON NOTE

@@ -191,6 +191,8 @@ public struct RootContentView: View {
                 // (the overlays only: the 3D view stays as it is).
                 .id(coordinator.coachLanguage)
         }
+        .allowsHitTesting(!coordinator.healthPermissionInFlight)
+        .accessibilityHidden(coordinator.healthPermissionInFlight)
         .preferredColorScheme(.dark)
         .sheet(item: $coordinator.activeSheet, onDismiss: { coordinator.healthAskMayShow() }) { sheet in
             sheetContent(sheet)

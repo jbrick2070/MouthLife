@@ -16,7 +16,7 @@ A 3D game and a 2-minute brushing timer.
 MouthLife turns brushing your teeth into something to look forward to.
 
 BRUSH ALONG
-The 2-Minute Brush guides you around your mouth one quarter at a time, with chimes and a calm voice, so you can follow along with the phone on the counter. Then floss with a guided pick or string, and a fluoride rinse if it is on in Settings. Stopped early? It still counts as a good try.
+The 2-Minute Brush guides you around your mouth one quarter at a time, with chimes and a calm voice, so you can follow along with the phone on the counter. Then floss with a guided pick or string, and an optional fluoride rinse for ages 6 and up. The rinse step is enabled by default and can be turned off in Settings. Stopped early? It still counts as a good try.
 
 PLAY
 Dive into five cities, from Toronto to a space station, and scrub them clean with HYDRA-1. Every city you clean adds a white piece to Starlight Sparkle, a prize tooth waiting at the top of a crystal mountain among the stars.
