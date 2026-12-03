@@ -2259,16 +2259,8 @@ export class CompanionHubOverlay implements OverlayView {
     this.container.querySelector('#btn-toggle-rinse')?.addEventListener('click', () => {
       syncPendingName();
       this.actions.onPlayUiTap();
-      if (readIncludeRinse()) {
-        writeIncludeRinse(false);
-        this.rerenderModalKeepingScroll('#btn-toggle-rinse');
-        return;
-      }
-      // The rinse is for ages 6 and up: only a grown-up can turn it on.
-      askGrownUp(() => {
-        writeIncludeRinse(true);
-        if (this.activeModal === 'profile') this.rerenderModalKeepingScroll('#btn-toggle-rinse');
-      }, 'Fluoride rinse is for ages 6 and up.');
+      writeIncludeRinse(!readIncludeRinse());
+      this.rerenderModalKeepingScroll('#btn-toggle-rinse');
     });
 
     this.container.querySelector('#btn-toggle-reminders')?.addEventListener('click', () => {
