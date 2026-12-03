@@ -1889,7 +1889,7 @@ textarea:focus-visible {
   .floss-ring {
     width: 70px;
     min-width: 70px;
-    height: 70px;
+    height: auto;
     min-height: 70px;
     background: radial-gradient(circle, rgba(16, 78, 98, 0.86), rgba(6, 24, 38, 0.9));
   }
@@ -1899,6 +1899,12 @@ textarea:focus-visible {
   }
   .act-label {
     max-width: 88%;
+  }
+  .floss-ring .act-label {
+    max-width: 100%;
+    min-width: 0;
+    hyphens: auto;
+    overflow-wrap: anywhere;
   }
   .floss-ring .floss-sub {
     display: none;
