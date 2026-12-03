@@ -16,7 +16,7 @@ Local checks passed: 987 web tests, the production web build, and Capacitor Andr
 ## Starting point and build identity
 
 - Work from the current GitHub `master`, not an old checkout. At planning time its head is `edfa1de0c64b345bc921acac60c834725e7ac64e`; re-check the remote head at sprint start and before release. Integrate the rinse fix from this branch without overwriting newer work.
-- GitHub records version 1.0 build 12 as submitted and later approved for iPhone/iPad, and 1.0.1 build 14 as submitted for review. These are project records, not verification of the binary installed on any particular device. Confirm versions, build numbers, App Store Connect state, and the exact archive/source commit; do not infer binary contents from Git alone.
+- GitHub records version 1.0 build 12 as approved for iPhone/iPad and 1.0.1 build 14 as submitted. On December 2, Apple's public US listing returned version 1.0.1. The public listing does not expose its build number. Confirm the installed build and the corresponding App Store Connect archive before comparing behavior.
 - Compare the actual live build's source/archived provenance with the proposed release commit, including changes already in 1.0.1. Enumerate user-requested features and review fixes from commit messages, sprint plans, tester briefs and release notes. For each: request, source commit, shipped version/build if verified, expected behavior, actual result, and pass/fail/unknown. Trace any reversals and get owner decisions for genuine conflicts. A diff alone does not prove the binary contains or executes a change.
 
 ## Required device checks
@@ -29,7 +29,7 @@ Local checks passed: 987 web tests, the production web build, and Capacitor Andr
 
 ## Release gate
 
-Record the exact Git commit and archive/build uploaded, the result of each required check, unresolved issues and owner decisions. Do not mark the audit complete or upload a replacement build based solely on a code diff. Determine whether the fixes belong in a replacement 1.0.1 build or the next App Store version based on actual App Store Connect status; use 1.0.2 only if that is the intended next version.
+The Apple candidate is 1.0.2 build 15. The app, watch and widget bundle versions come from the same Xcode build settings. Record the exact Git commit, archive and build number submitted, along with the test results and any open issues. Confirm that build 15 is available in App Store Connect before uploading the candidate.
 
 ## Cross-platform parity and unfinished work
 
