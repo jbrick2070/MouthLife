@@ -16,6 +16,8 @@ export interface GamepadButtonLike {
 }
 
 export interface GamepadLike {
+  index?: number;
+  id?: string;
   axes: readonly number[];
   buttons: readonly GamepadButtonLike[];
   connected?: boolean;
@@ -28,6 +30,8 @@ export interface GamepadLike {
 
 export interface GamepadSnapshot {
   connected: boolean;
+  /** The first sample from a newly selected controller. */
+  acquired: boolean;
   moveX: number;
   moveZ: number;
   stickX: number;
@@ -51,6 +55,7 @@ export interface GamepadSnapshot {
 
 export const GAMEPAD_IDLE: Readonly<GamepadSnapshot> = Object.freeze({
   connected: false,
+  acquired: false,
   moveX: 0,
   moveZ: 0,
   stickX: 0,
@@ -96,22 +101,31 @@ export class GamepadInput {
   private prevRinse = false;
   private prevScan = false;
   private prevPause = false;
-  private activePad: GamepadLike | null = null;
+  private owner: { index: number; id: string | undefined } | null = null;
+  private vibrationActuator: GamepadLike['vibrationActuator'] = null;
 
-  /** Read the first connected controller. Call once per rendered frame. */
+  /** Keep the selected controller while it is available. Call once per rendered frame. */
   poll(pads: ReadonlyArray<GamepadLike | null | undefined>): GamepadSnapshot {
     let pad: GamepadLike | null = null;
-    for (const p of pads) {
-      if (p && p.connected !== false && p.buttons.length > 0) {
-        pad = p;
-        break;
-      }
+    let padIndex = 0;
+    for (let slot = 0; slot < pads.length; slot++) {
+      const candidate = pads[slot];
+      if (!candidate || candidate.connected === false || candidate.buttons.length === 0) continue;
+      const index = candidate.index ?? slot;
+      const isOwner = this.owner?.index === index && this.owner.id === candidate.id;
+      if (pad && !isOwner) continue;
+      pad = candidate;
+      padIndex = index;
+      if (isOwner) break;
     }
-    this.activePad = pad;
     if (!pad) {
-      this.prevFloss = this.prevRinse = this.prevScan = this.prevPause = false;
+      this.owner = null;
+      this.vibrationActuator = null;
       return GAMEPAD_IDLE;
     }
+    const acquired = this.owner?.index !== padIndex || this.owner.id !== pad.id;
+    if (acquired) this.owner = { index: padIndex, id: pad.id };
+    this.vibrationActuator = pad.vibrationActuator;
 
     const stick = applyStickDeadzone(pad.axes[0] ?? 0, pad.axes[1] ?? 0);
     const leftPressed = down(pad, 14);
@@ -132,6 +146,7 @@ export class GamepadInput {
 
     const snap: GamepadSnapshot = {
       connected: true,
+      acquired,
       moveX,
       moveZ,
       stickX: stick.x,
@@ -142,10 +157,10 @@ export class GamepadInput {
       aimX: aim.x,
       aimZ: aim.y,
       scrubHeld,
-      flossPressed: floss && !this.prevFloss,
-      rinsePressed: rinse && !this.prevRinse,
-      scanPressed: scan && !this.prevScan,
-      pausePressed: pause && !this.prevPause,
+      flossPressed: !acquired && floss && !this.prevFloss,
+      rinsePressed: !acquired && rinse && !this.prevRinse,
+      scanPressed: !acquired && scan && !this.prevScan,
+      pausePressed: !acquired && pause && !this.prevPause,
       anyInput: moveX !== 0 || moveZ !== 0 || aim.x !== 0 || aim.y !== 0 || scrubHeld || floss || rinse || scan || pause,
     };
     this.prevFloss = floss;
@@ -155,9 +170,17 @@ export class GamepadInput {
     return snap;
   }
 
+  /** Invalidate the owner even if its index and id are reused before the next poll. */
+  disconnect(index: number, id: string): boolean {
+    if (this.owner?.index !== index || this.owner.id !== id) return false;
+    this.owner = null;
+    this.vibrationActuator = null;
+    return true;
+  }
+
   /** Short rumble on the active controller. Silently does nothing where rumble is unsupported. */
   rumble(strength01: number, durationMs: number): void {
-    const actuator = this.activePad?.vibrationActuator;
+    const actuator = this.vibrationActuator;
     if (!actuator?.playEffect) return;
     const k = Math.max(0, Math.min(1, strength01));
     try {

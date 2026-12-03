@@ -178,13 +178,12 @@ function pad(pressed: number[] = [], axes = [0, 0, 0, 0], rightTrigger = 0): Gam
   return { axes, buttons, connected: true };
 }
 
-function inputWithoutDom(): InputManager {
-  vi.stubGlobal('window', {
-    addEventListener: () => {},
+function inputWithoutDom(events = new EventTarget()): InputManager {
+  vi.stubGlobal('window', Object.assign(events, {
     localStorage: { getItem: () => null, setItem: () => {} },
     innerWidth: 390,
     innerHeight: 844,
-  });
+  }));
   return new InputManager({ addEventListener: () => {} } as unknown as HTMLCanvasElement);
 }
 
@@ -479,6 +478,7 @@ describe('M12: presses on the Pause card do not fire after Resume', () => {
     let paused = false;
     input.setHooks({ onUserGesture: () => {}, onOrbitDrag: () => {}, getMode: () => 'ARCADE', isGameplayPaused: () => paused });
     const pad0 = new GamepadInput();
+    input.applyGamepadSnapshot(pad0.poll([pad()]));
     paused = true;
     input.applyGamepadSnapshot(pad0.poll([pad([3])])); // Y (surge) pressed on Pause
     input.applyGamepadSnapshot(pad0.poll([pad()]));
@@ -492,6 +492,7 @@ describe('M12: presses on the Pause card do not fire after Resume', () => {
     let paused = true;
     input.setHooks({ onUserGesture: () => {}, onOrbitDrag: () => {}, getMode: () => 'ARCADE', isGameplayPaused: () => paused });
     const pad0 = new GamepadInput();
+    input.applyGamepadSnapshot(pad0.poll([pad()]));
     input.applyGamepadSnapshot(pad0.poll([pad([3])]));
     paused = false;
     input.applyGamepadSnapshot(pad0.poll([pad([3])]));
@@ -506,6 +507,7 @@ describe('M12: presses on the Pause card do not fire after Resume', () => {
     let paused = true;
     input.setHooks({ onUserGesture: () => {}, onOrbitDrag: () => {}, getMode: () => 'ARCADE', isGameplayPaused: () => paused });
     const pad0 = new GamepadInput();
+    input.applyGamepadSnapshot(pad0.poll([pad()]));
     input.applyGamepadSnapshot(pad0.poll([pad([2, 1])]));
     input.applyGamepadSnapshot(pad0.poll([pad()]));
     paused = false;
@@ -516,12 +518,13 @@ describe('M12: presses on the Pause card do not fire after Resume', () => {
   });
 });
 
-describe('the stage HUD releases continuous controller input on Pause', () => {
+describe('continuous controller input at Pause and controller handoff', () => {
   const neutral = { moveX: 0, moveZ: 0, aimWorldPos: null, scrubHeld: false };
   const noActions = { fireFlossRequested: false, fireRinseRequested: false, fireDiscloseRequested: false };
 
   function stage(mode: 'ARCADE' | 'PULP_RESCUE' = 'ARCADE') {
-    const input = inputWithoutDom();
+    const events = new EventTarget();
+    const input = inputWithoutDom(events);
     vi.stubGlobal('document', { activeElement: null });
     vi.stubGlobal('HTMLElement', class {});
     let currentPad: GamepadLike | null = null;
@@ -532,8 +535,9 @@ describe('the stage HUD releases continuous controller input on Pause', () => {
     session.loadCartridge(getCartridgeById('world_1'), save.getSave(), mode);
     const scene = { isReducedMotion: () => false } as ConstructorParameters<typeof TelemetryHudOverlay>[4];
     const hud = new TelemetryHudOverlay(mode, bus, session, input, scene, save, () => {});
+    const onUserGesture = vi.fn();
     input.setHooks({
-      onUserGesture: () => {},
+      onUserGesture,
       onOrbitDrag: () => {},
       getMode: () => mode,
       isGameplayPaused: () => hud.isPaused(),
@@ -543,9 +547,15 @@ describe('the stage HUD releases continuous controller input on Pause', () => {
     return {
       input,
       hud,
+      onUserGesture,
       poll(next: GamepadLike | null = pad()) {
         currentPad = next;
         input.pollGamepad();
+      },
+      disconnect(index: number, id: string) {
+        const event = new Event('gamepaddisconnected');
+        Object.assign(event, { gamepad: { index, id, connected: false } });
+        events.dispatchEvent(event);
       },
       sample: () => input.sampleSessionCommand(camera, { x: 0, z: 0 }, 0, false, 1 / 60),
     };
@@ -554,6 +564,7 @@ describe('the stage HUD releases continuous controller input on Pause', () => {
   it('clears input synchronously and leaves fresh virtual controls available', () => {
     const { input, hud, poll, sample } = stage();
     const held = pad([0], [1, 0, 1, 0]);
+    poll();
     poll(held);
     expect(sample()).toMatchObject({ moveX: 1, scrubHeld: true, aimWorldPos: { x: 4.5, z: 0 } });
 
@@ -577,6 +588,7 @@ describe('the stage HUD releases continuous controller input on Pause', () => {
   it.each(['ARCADE', 'PULP_RESCUE'] as const)('discards gameplay on the Start edges in %s', (mode) => {
     const { hud, poll, sample } = stage(mode);
     const opening = pad([0, 1, 2, 3, 9], [1, 0, 0, 0]);
+    poll();
     poll(opening);
     expect(hud.isPaused()).toBe(true);
     hud.setPaused(false); // A Resume click before the next gamepad poll.
@@ -607,6 +619,7 @@ describe('the stage HUD releases continuous controller input on Pause', () => {
 
   it('rearms the stick and D-pad independently without mistaking opposed buttons for a release', () => {
     const { hud, poll, sample } = stage();
+    poll();
     poll(pad([], [0.2, 0, 0, 0]));
     hud.setPaused(true);
     hud.setPaused(false);
@@ -627,6 +640,7 @@ describe('the stage HUD releases continuous controller input on Pause', () => {
 
   it('rearms scrub only when both A and the right trigger have been released', () => {
     const { hud, poll, sample } = stage();
+    poll();
     hud.setPaused(true);
     poll(pad([0], undefined, 0.7));
     hud.setPaused(false);
@@ -640,20 +654,109 @@ describe('the stage HUD releases continuous controller input on Pause', () => {
     expect(sample().scrubHeld).toBe(true);
   });
 
-  it('clears the Pause latches when disconnected and samples a reconnect during Pause', () => {
+  it('requires a fresh Start to Resume and neutral continuous controls after reconnect', () => {
     const { input, hud, poll, sample } = stage();
     const held = pad([0], [1, 0, 1, 0]);
+    poll();
     poll(held);
     hud.setPaused(true);
     poll(null);
     expect(input.isGamepadConnected()).toBe(false);
-    poll(held);
+    const withStart = pad([0, 1, 9], [1, 0, 1, 0]);
+    poll(withStart);
     expect(input.isGamepadConnected()).toBe(true);
-    hud.setPaused(false);
+    expect(hud.isPaused()).toBe(true);
+    poll(withStart);
+    expect(hud.isPaused()).toBe(true);
     poll(held);
-    expect(sample()).toMatchObject(neutral);
+    poll(withStart);
+    expect(hud.isPaused()).toBe(false);
+    expect(sample()).toMatchObject({ ...neutral, ...noActions });
     poll(null);
     poll(held);
+    expect(sample()).toMatchObject({ ...neutral, ...noActions });
+    poll();
+    poll(held);
     expect(sample()).toMatchObject({ moveX: 1, scrubHeld: true, aimWorldPos: { x: 4.5, z: 0 } });
+  });
+
+  it('arms continuous inputs independently after discovery without losing touch input', () => {
+    const { input, onUserGesture, poll, sample } = stage();
+    poll(pad([0, 14, 15], [1, 0, 0, -1], 0.7));
+    expect(input.isGamepadConnected()).toBe(true);
+    expect(onUserGesture).toHaveBeenCalledOnce();
+    expect(sample()).toMatchObject(neutral);
+
+    input.setVirtualStick(0, -0.5, true);
+    expect(sample()).toMatchObject({ ...neutral, moveZ: -0.5, scrubHeld: true });
+    input.setVirtualStick(0, 0, false);
+
+    poll(pad([0, 14, 15], [0.18, 0, 0, -1], 0.7));
+    expect(sample()).toMatchObject(neutral);
+    poll(pad([15], [1, 0, 0, -1], 0.7));
+    expect(sample()).toMatchObject({ ...neutral, moveX: 1 });
+    poll(pad([], [1, 0, 0, 0.3], 0.35));
+    expect(sample()).toMatchObject({ ...neutral, moveX: 1 });
+    poll(pad([12], [1, 0, 0, -1], 0.36));
+    const diagonal = sample();
+    expect(diagonal.moveX).toBeCloseTo(Math.SQRT1_2);
+    expect(diagonal.moveZ).toBeCloseTo(-Math.SQRT1_2);
+    expect(diagonal).toMatchObject({ aimWorldPos: { x: 0, z: -4.5 }, scrubHeld: true });
+  });
+
+  it('clears only the disconnected controller before another poll and reseeds the same identity', () => {
+    const { input, poll, disconnect, sample } = stage();
+    const playEffect = vi.fn(async () => {});
+    const device = { index: 0, id: 'Xbox', vibrationActuator: { playEffect } };
+    poll({ ...pad(), ...device });
+    const active = { ...pad([0, 2], [1, 0, 0, -1]), ...device };
+    poll(active);
+    disconnect(1, 'Xbox');
+    disconnect(0, 'previous controller');
+    expect(input.isGamepadConnected()).toBe(true);
+    expect(sample()).toMatchObject({ moveX: 1, scrubHeld: true, aimWorldPos: { x: 0, z: -4.5 } });
+    input.rumble(0.5, 50);
+    expect(playEffect).toHaveBeenCalledOnce();
+
+    poll({ ...pad([0], [1, 0, 0, -1]), ...device });
+    poll(active); // Deliberate Floss edge waiting for the next fixed step.
+    input.triggerVirtualDisclose();
+    input.setVirtualStick(0, -0.5, false);
+    disconnect(0, 'Xbox');
+    expect(input.isGamepadConnected()).toBe(false);
+    input.rumble(0.5, 50);
+    expect(playEffect).toHaveBeenCalledOnce();
+    expect(sample()).toMatchObject({
+      ...neutral, moveZ: -0.5, fireFlossRequested: true, fireRinseRequested: false, fireDiscloseRequested: true,
+    });
+    expect(sample()).toMatchObject(noActions);
+    input.setVirtualStick(0, 0, false);
+
+    const reconnected = { ...pad([0, 1, 3], [1, 0, 0, -1]), ...device };
+    poll(reconnected);
+    expect(input.isGamepadConnected()).toBe(true);
+    expect(sample()).toMatchObject({ ...neutral, ...noActions });
+    poll(reconnected);
+    expect(sample()).toMatchObject({ ...neutral, ...noActions });
+    poll({ ...pad(), ...device });
+    poll(reconnected);
+    expect(sample()).toMatchObject({ moveX: 1, scrubHeld: true, fireRinseRequested: true, fireDiscloseRequested: true });
+  });
+
+  it('rearms a different id in the same browser slot after release', () => {
+    const { input, poll, disconnect, sample } = stage();
+    const oldDevice = { index: 0, id: 'old' };
+    const replacement = { index: 0, id: 'new' };
+    poll({ ...pad(), ...oldDevice });
+    poll({ ...pad([0, 1], [1, 0, 0, -1]), ...oldDevice });
+    expect(sample()).toMatchObject({ moveX: 1, scrubHeld: true, fireDiscloseRequested: true });
+    const held = { ...pad([0, 2], [0, -1, 1, 0]), ...replacement };
+    poll(held);
+    expect(sample()).toMatchObject({ ...neutral, ...noActions });
+    disconnect(0, 'old');
+    expect(input.isGamepadConnected()).toBe(true);
+    poll({ ...pad(), ...replacement });
+    poll(held);
+    expect(sample()).toMatchObject({ moveZ: -1, scrubHeld: true, fireFlossRequested: true });
   });
 });

@@ -294,6 +294,12 @@ export class InputManager {
     // "finger lifted"): a key-up or a pointer-up from now on may never arrive.
     const leavePage = (): void => this.releaseAllInput();
     window.addEventListener('blur', leavePage);
+    window.addEventListener('gamepaddisconnected', ({ gamepad }) => {
+      if (!this.gamepad.disconnect(gamepad.index, gamepad.id)) return;
+      // Fixed steps run before the next render poll. Drop the old controller levels here.
+      this.rawPadState = GAMEPAD_IDLE;
+      this.padState = GAMEPAD_IDLE;
+    });
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') leavePage();
@@ -547,12 +553,15 @@ export class InputManager {
 
   /** Clear published controller input before any fixed step can run after a quick Resume. */
   pauseGamepadGameplay(): void {
-    const snap = this.rawPadState;
+    this.latchHeldGamepadControls(this.rawPadState);
+    this.padState = GAMEPAD_IDLE;
+  }
+
+  private latchHeldGamepadControls(snap: GamepadSnapshot): void {
     this.padStickLatched ||= snap.stickX !== 0 || snap.stickZ !== 0;
     this.padDpadLatched ||= snap.dpadHeld;
     this.padAimLatched ||= snap.aimX !== 0 || snap.aimZ !== 0;
     this.padScrubLatched ||= snap.scrubHeld;
-    this.padState = GAMEPAD_IDLE;
   }
 
   /** Split out so tests can feed a snapshot without a real controller. */
@@ -568,8 +577,10 @@ export class InputManager {
     // instead of firing on the first frame after Resume (M12). The pad still tracks its buttons, so
     // a button held across Resume needs a fresh press.
     const paused = this.gameplayPausedGetter();
+    // A held control on discovery may be the gesture that exposed the controller.
+    if (paused || snap.acquired) this.latchHeldGamepadControls(snap);
     if (paused) {
-      this.pauseGamepadGameplay();
+      this.padState = GAMEPAD_IDLE;
       this.pendingFloss = false;
       this.pendingRinse = false;
       this.pendingDisclose = false;

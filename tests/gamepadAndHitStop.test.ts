@@ -51,12 +51,62 @@ describe('game controller input', () => {
 
   it('fires floss, surge, scan and pause once per press, not every frame', () => {
     const input = new GamepadInput();
+    input.poll([pad()]);
     const first = input.poll([pad([0, 0, 0, 0], [2, 3, 1, 9])]);
     expect([first.flossPressed, first.rinsePressed, first.scanPressed, first.pausePressed]).toEqual([true, true, true, true]);
     const held = input.poll([pad([0, 0, 0, 0], [2, 3, 1, 9])]);
     expect([held.flossPressed, held.rinsePressed, held.scanPressed, held.pausePressed]).toEqual([false, false, false, false]);
     input.poll([pad()]);
     expect(input.poll([pad([0, 0, 0, 0], [5])]).flossPressed).toBe(true); // right bumper also flosses
+  });
+
+  it('uses the first held sample for discovery and waits for each action group to release', () => {
+    const input = new GamepadInput();
+    const noEdges = { flossPressed: false, rinsePressed: false, scanPressed: false, pausePressed: false };
+    const axes = [0, 0, 0, 0];
+    expect(input.poll([pad(axes, [1, 2, 3, 9])])).toMatchObject({ connected: true, anyInput: true, ...noEdges });
+    expect(input.poll([pad(axes, [1, 4, 5, 9])])).toMatchObject(noEdges); // switch aliases without a sampled release
+    expect(input.poll([pad(axes, [4, 9])])).toMatchObject(noEdges);
+    expect(input.poll([pad(axes, [1, 2, 4, 9])])).toMatchObject({
+      ...noEdges,
+      flossPressed: true,
+      scanPressed: true,
+    });
+    expect(input.poll([pad(axes, [4, 9])])).toMatchObject(noEdges);
+    input.poll([pad()]);
+    expect(input.poll([pad(axes, [3, 9])])).toMatchObject({
+      ...noEdges,
+      rinsePressed: true,
+      pausePressed: true,
+    });
+  });
+
+  it('keeps the selected controller through lower-slot insertion and uses its latest rumble snapshot', () => {
+    const input = new GamepadInput();
+    const calls: string[] = [];
+    input.poll([null, { ...pad(), index: 1, id: 'Xbox' }]);
+    for (let frame = 0; frame < 100; frame++) {
+      const newcomer = {
+        ...pad([0, -1, 0, 0], [1]),
+        index: 0,
+        id: 'Xbox',
+        vibrationActuator: { playEffect: async () => { calls.push('newcomer'); } },
+      };
+      const owner = {
+        ...pad([1, 0, 0, 0], [2]),
+        index: 1,
+        id: 'Xbox',
+        vibrationActuator: { playEffect: async () => { calls.push(`owner ${frame}`); } },
+      };
+      expect(input.poll([newcomer, owner])).toMatchObject({
+        moveX: 1,
+        moveZ: 0,
+        flossPressed: frame === 0,
+        scanPressed: false,
+      });
+    }
+    input.rumble(0.5, 50);
+    expect(calls).toEqual(['owner 99']);
   });
 
   it('aims with the right stick only when it is pushed', () => {
