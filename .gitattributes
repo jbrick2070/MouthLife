@@ -1,0 +1,5 @@
+# Generated-file checks and source assertions use LF on every platform.
+*.css text eol=lf
+*.json text eol=lf
+*.swift text eol=lf
+*.ts text eol=lf

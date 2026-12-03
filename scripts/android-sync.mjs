@@ -39,5 +39,7 @@ if (!isTestBuild && wantTest) {
 }
 
 console.log(`dist/ holds a ${isTestBuild ? 'TEST' : 'release'} build: copying it into the Android app.`);
-const result = spawnSync('npx', ['cap', 'sync', 'android'], { cwd: ROOT, stdio: 'inherit' });
+const cli = join(ROOT, 'node_modules', '@capacitor', 'cli', 'bin', 'capacitor');
+const result = spawnSync(process.execPath, [cli, 'sync', 'android'], { cwd: ROOT, stdio: 'inherit' });
+if (result.error) console.error(result.error.message);
 process.exit(result.status ?? 1);

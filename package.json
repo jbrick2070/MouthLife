@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "build:test": "tsc --noEmit && VITE_TEST_BUILD=1 vite build",
+    "build:test": "tsc --noEmit && vite build --mode test-build",
     "android:sync": "node scripts/android-sync.mjs",
     "android:sync:test": "node scripts/android-sync.mjs --test",
     "preview": "vite preview",

@@ -100,10 +100,10 @@ describe('city finale drawings', () => {
   });
 
   it('generated Swift matches the drawings and finales (run npx vite-node scripts/skyline-native.ts --write)', () => {
-    const res = spawnSync('npx', ['vite-node', 'scripts/skyline-native.ts', '--check'], {
+    const cli = join(ROOT, 'node_modules', 'vite-node', 'vite-node.mjs');
+    const res = spawnSync(process.execPath, [cli, 'scripts/skyline-native.ts', '--check'], {
       cwd: ROOT,
       encoding: 'utf8',
-      shell: process.platform === 'win32',
     });
     expect(res.status, res.stderr || res.stdout).toBe(0);
   });

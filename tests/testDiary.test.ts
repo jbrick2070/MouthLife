@@ -297,7 +297,7 @@ describe('a release build keeps nothing', () => {
     }
     const pkg = JSON.parse(read('package.json'));
     expect(pkg.scripts.build).toBe('tsc --noEmit && vite build');
-    expect(pkg.scripts['build:test']).toContain('VITE_TEST_BUILD=1 vite build');
+    expect(pkg.scripts['build:test']).toContain('vite build --mode test-build');
   });
 });
 

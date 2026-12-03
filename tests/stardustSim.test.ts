@@ -122,7 +122,8 @@ describe('GPU stardust: the shared spec (the Swift twin pins the same numbers: S
     expect(shapeTableChecksum(STARDUST_SHAPES)).toBe(STARDUST_SHAPES_CHECKSUM);
     expect(shapeTableChecksum(stardustShapeTable())).toBe(STARDUST_SHAPES_CHECKSUM);
     expect(STARDUST_SHAPES_CHECKSUM).toBe(2549578006);
-    const res = spawnSync('npx', ['vite-node', 'scripts/stardust-shapes.ts', '--check'], { cwd: ROOT, encoding: 'utf8' });
+    const cli = join(ROOT, 'node_modules', 'vite-node', 'vite-node.mjs');
+    const res = spawnSync(process.execPath, [cli, 'scripts/stardust-shapes.ts', '--check'], { cwd: ROOT, encoding: 'utf8' });
     expect(res.status, res.stderr).toBe(0);
   });
 

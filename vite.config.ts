@@ -100,10 +100,11 @@ function sourceRevision(): string {
   }
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   base: './',
   plugins: [bundledMusic()],
   define: {
+    ...(mode === 'test-build' ? { 'import.meta.env.VITE_TEST_BUILD': JSON.stringify('1') } : {}),
     'import.meta.env.VITE_APP_VERSION': JSON.stringify(APP_VERSION),
     'import.meta.env.VITE_APP_REVISION': JSON.stringify(sourceRevision()),
   },
@@ -127,4 +128,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));
