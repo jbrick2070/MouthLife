@@ -80,7 +80,7 @@ export function isModalDialogOpen(
 const STEER_PREF_KEY = 'mouthlife.pointerSteer';
 /**
  * The canvas pointers' input epoch (see `ScenePointerOwner`). It never moves here: the page lets
- * go by dropping its owners (`releaseAllPointers`), where the native view is left behind by
+ * go by dropping its owners (`releaseAllInput`), where the native view is left behind by
  * its controller's `pointerEpoch`.
  */
 const POINTER_EPOCH = 0;
@@ -156,7 +156,7 @@ export class InputManager {
   private readonly steerOwner = new ScenePointerOwner();
   /**
    * The pointers that went down and have not lifted: the touches on the screen, as far as a page
-   * is told. A hidden page may never be told of a lift, so `releaseAllPointers` empties it.
+   * is told. A hidden page may never be told of a lift, so `releaseAllInput` empties it.
    */
   private readonly livePointers = new Set<number>();
   private steerNdc = new THREE.Vector2(0, 0);
@@ -254,13 +254,13 @@ export class InputManager {
 
       const code = e.code;
       if (code === 'Space' && target?.closest('button, a, [role="button"]')) return;
-      this.keysDown.add(code);
 
       const mode = this.currentModeGetter();
       if (mode !== 'ARCADE' && mode !== 'PULP_RESCUE') return;
       if (code === 'KeyR') e.preventDefault();
-      // Only a fresh press queues an ability. Movement and scrub use the held-key state above.
+      // After an interruption, a key that is still down must be released and pressed again.
       if (e.repeat || this.gameplayPausedGetter()) return;
+      this.keysDown.add(code);
       if (code === 'KeyE') {
         this.pendingFloss = true;
       } else if (code === 'KeyQ' || code === 'ShiftLeft' || code === 'ShiftRight') {
@@ -287,10 +287,7 @@ export class InputManager {
 
     // The window lost focus, or the page was hidden (which may come with no loss of focus and no
     // "finger lifted"): a key-up or a pointer-up from now on may never arrive.
-    const leavePage = (): void => {
-      this.keysDown.clear();
-      this.releaseAllPointers();
-    };
+    const leavePage = (): void => this.releaseAllInput();
     window.addEventListener('blur', leavePage);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', () => {
@@ -449,15 +446,13 @@ export class InputManager {
   }
 
   /**
-   * Lets go of everything a finger or the mouse was holding: steering, the touch on the tooth, the
-   * finger that turns the view, the mouse buttons, the stick, and a floss, Surge or Scan still
-   * waiting for the next step. Called when the page is hidden, the window loses focus, a stage is
-   * paused, the screen changes and the Android app goes to the background: after none of those is
-   * the page sure to be told that a finger lifted, and a finger it still believes is down would
-   * keep scrubbing and keep every new touch out. A finger really still down does nothing more
-   * until it lifts and lands again, as in the native app (`resetStageInput`, the 3D view's `letGo`).
+   * Releases held keys, pointers and virtual controls, and drops any Floss, Surge or Scan waiting
+   * for the next step. A hidden page, lost focus, pause, screen change or Android background
+   * transition may interrupt a keyup or pointerup. A fresh press after the interruption starts
+   * input again, just as touch does in the native app (`resetStageInput`, the 3D view's `letGo`).
    */
-  releaseAllPointers(): void {
+  releaseAllInput(): void {
+    this.keysDown.clear();
     this.mouseLeftHeld = false;
     this.mouseButtons = 0;
     this.steerOwner.releaseAll();

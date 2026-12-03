@@ -80,11 +80,15 @@ function page(mode: AppMode = 'ARCADE') {
     },
     setPaused: (value: boolean) => {
       paused = value;
-      if (value) input.releaseAllPointers();
+      if (value) input.releaseAllInput();
     },
-    keyDown(code: string, repeat = false, modifiers: KeyModifiers = {}): Event {
+    switchMode: (next: AppMode) => {
+      mode = next;
+      input.releaseAllInput();
+    },
+    keyDown(code: string, repeat = false, modifiers: KeyModifiers = {}, target?: Element): Event {
       const event = new Event('keydown', { cancelable: true });
-      win.fire('keydown', { code, repeat, ...modifiers, preventDefault: () => event.preventDefault() });
+      win.fire('keydown', { code, repeat, ...modifiers, target, preventDefault: () => event.preventDefault() });
       return event;
     },
     keyUp(code: string, modifiers: KeyModifiers = {}): void {
@@ -189,6 +193,84 @@ describe('keyboard abilities require a fresh press in active play', () => {
     p.keyUp('KeyW');
     p.keyUp('Space');
     expect(p.sample()).toMatchObject({ moveZ: 0, scrubHeld: false });
+  });
+});
+
+describe('held keyboard controls require a fresh press after an interruption', () => {
+  const interruptions: Record<string, (p: ReturnType<typeof page>) => void> = {
+    'Pause and Resume': (p) => {
+      p.setPaused(true);
+      p.setPaused(false);
+    },
+    'a stage remount': (p) => p.switchMode('ARCADE'),
+    'window blur': (p) => p.blur(),
+    'document hide and show': (p) => {
+      p.hide();
+      p.show();
+    },
+  };
+
+  it.each(Object.entries(interruptions))('drops holds and pending abilities through %s', (_, interrupt) => {
+    const p = page();
+    p.keyDown('KeyW');
+    p.keyDown('ArrowLeft');
+    p.keyDown('Space');
+    expect(p.sample()).toMatchObject({ moveX: -1, moveZ: -1, scrubHeld: true });
+    p.keyDown('KeyE');
+    p.keyDown('KeyQ');
+    p.keyDown('KeyR');
+
+    interrupt(p);
+    expect(p.sample()).toMatchObject({
+      moveX: 0,
+      moveZ: 0,
+      scrubHeld: false,
+      fireFlossRequested: false,
+      fireRinseRequested: false,
+      fireDiscloseRequested: false,
+    });
+    p.keyDown('KeyW', true);
+    p.keyDown('ArrowLeft', true);
+    p.keyDown('Space', true);
+    expect(p.sample()).toMatchObject({ moveX: 0, moveZ: 0, scrubHeld: false });
+
+    p.keyUp('KeyW');
+    p.keyUp('ArrowLeft');
+    p.keyUp('Space');
+    p.keyDown('ArrowLeft');
+    p.keyDown('Space');
+    expect(p.sample()).toMatchObject({ moveX: -1, moveZ: 0, scrubHeld: true });
+  });
+
+  it('does not acquire held controls while paused', () => {
+    const p = page();
+    p.setPaused(true);
+    p.keyDown('ArrowLeft');
+    p.keyDown('Space');
+    expect(p.keyDown('KeyR').defaultPrevented).toBe(true);
+    expect(p.keyDown('KeyR', true).defaultPrevented).toBe(true);
+    p.setPaused(false);
+    expect(p.sample()).toMatchObject({ moveX: 0, scrubHeld: false, fireDiscloseRequested: false });
+  });
+
+  it('leaves keys available to Home and ignores their repeats on entering a stage', () => {
+    const p = page('HUB');
+    expect(p.keyDown('KeyW').defaultPrevented).toBe(false);
+    expect(p.keyDown('Space').defaultPrevented).toBe(false);
+    expect(p.keyDown('KeyR').defaultPrevented).toBe(false);
+    expect(p.sample()).toMatchObject({ moveZ: 0, scrubHeld: false, fireDiscloseRequested: false });
+    p.switchMode('ARCADE');
+    p.keyDown('KeyW', true);
+    p.keyDown('Space', true);
+    expect(p.sample()).toMatchObject({ moveZ: 0, scrubHeld: false });
+  });
+
+  it('leaves Space available to a focused control during play', () => {
+    const p = page();
+    const button = new Element();
+    Object.assign(button, { tagName: 'BUTTON', closest: () => button });
+    expect(p.keyDown('Space', false, {}, button).defaultPrevented).toBe(false);
+    expect(p.sample().scrubHeld).toBe(false);
   });
 });
 
@@ -299,7 +381,7 @@ describe('a finger on the tooth lets go when the page stops hearing of it', () =
     p.input.triggerVirtualRinse();
     p.input.triggerVirtualDisclose();
 
-    p.input.releaseAllPointers(); // what the stage HUD does on pause
+    p.input.releaseAllInput(); // what the stage HUD does on pause
 
     const cmd = p.sample();
     expect(cmd.moveX).toBe(0);
@@ -553,7 +635,7 @@ describe('everything that holds a finger is told to let go', () => {
     const hud = read('src/ui/TelemetryHudOverlay.ts');
     const pause = between(hud, '  setPaused(p: boolean): void {', '\n  }\n');
     expect(pause).toContain('this.releaseHeldControls();');
-    expect(pause).toContain('this.input.releaseAllPointers();');
+    expect(pause).toContain('this.input.releaseAllInput();');
     expect(between(hud, 'private visibilityHandler = ', '\n  };')).toContain('this.releaseHeldControls();');
     expect(between(hud, 'private blurHandler = ', '\n  };')).toContain('this.releaseHeldControls();');
     const held = between(hud, '  releaseHeldControls(): void {', '\n  }\n');
@@ -573,9 +655,9 @@ describe('everything that holds a finger is told to let go', () => {
 
   it('a change of screen and the Android app leaving the screen let go (source text)', () => {
     const main = read('src/main.ts');
-    expect(between(main, '  function switchMode(next: AppMode', 'sound.stopScrub();')).toContain('input.releaseAllPointers();');
+    expect(between(main, '  function switchMode(next: AppMode', 'sound.stopScrub();')).toContain('input.releaseAllInput();');
     const background = between(main, 'onNativeLifecycleChanged((active) => {', '} else {');
-    expect(background).toContain('input.releaseAllPointers();');
+    expect(background).toContain('input.releaseAllInput();');
     expect(background).toContain('activeTelemetryHud?.releaseHeldControls();');
   });
 

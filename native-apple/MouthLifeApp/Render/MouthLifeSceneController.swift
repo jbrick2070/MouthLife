@@ -607,7 +607,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
 
     /// Lets go of everything a stage was being told: the stick, a finger on the tooth and any floss,
     /// Surge or Scan still waiting for the next step. Called on pause, on leaving a stage, when a
-    /// finale starts and when a new stage mounts (web twin: `InputManager.releaseAllPointers`, with
+    /// finale starts and when a new stage mounts (web twin: `InputManager.releaseAllInput`, with
     /// `releaseHeldControls` in `TelemetryHudOverlay.setPaused`).
     public func resetStageInput() {
         stageInput.withLock { $0 = StageInput() }

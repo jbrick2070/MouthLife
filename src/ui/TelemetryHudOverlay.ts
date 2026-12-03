@@ -295,8 +295,8 @@ export class TelemetryHudOverlay implements OverlayView {
     if (this.pauseSheetEl) this.pauseSheetEl.style.display = p ? '' : 'none';
     if (p) {
       this.releaseHeldControls();
-      // A finger on the tooth lets go too: after Resume it takes a new touch, as in the native app.
-      this.input.releaseAllPointers();
+      // Resume requires a fresh key press or touch on the tooth.
+      this.input.releaseAllInput();
       this.input.setVirtualMove(0, 0, false);
       this.input.setVirtualScrubHeld(false);
       if (this.audio && this.pauseSheetEl) {

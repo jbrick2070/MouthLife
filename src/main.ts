@@ -769,8 +769,8 @@ function bootstrapMouthLife(): void {
     activeCosmicIntro = null;
     activeMissionReport = null;
     activeHub = null;
-    // A finger or button held on the way out of a screen never carries into the next one.
-    input.releaseAllPointers();
+    // Clear held keys and pointers as the screen changes.
+    input.releaseAllInput();
     touch.endTouch();
     uiRoot!.innerHTML = '';
 
@@ -1155,8 +1155,8 @@ function bootstrapMouthLife(): void {
     onNativeBackPressed(handleNativeBack);
     onNativeLifecycleChanged((active) => {
       if (!active) {
-        // The app left the screen: a finger that was down will not be reported as lifted.
-        input.releaseAllPointers();
+        // The app may miss a key or pointer release while it is away.
+        input.releaseAllInput();
         activeTelemetryHud?.releaseHeldControls();
         flushSaveOnLifecycleExit();
         voiceCoach.stop();
