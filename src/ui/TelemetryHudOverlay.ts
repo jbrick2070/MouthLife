@@ -104,8 +104,11 @@ export class TelemetryHudOverlay implements OverlayView {
   private scoreBadgeEl: HTMLElement | null = null;
   private districtRowEl: HTMLElement | null = null;
   private scanBtnEl: HTMLButtonElement | null = null;
+  private scanNameEl: HTMLElement | null = null;
+  private scanDescriptionEl: HTMLElement | null = null;
   private scanDeskBtnEl: HTMLButtonElement | null = null;
   private surgeBtnEl: HTMLButtonElement | null = null;
+  private surgeDescriptionEl: HTMLElement | null = null;
   private surgeDeskBtnEl: HTMLButtonElement | null = null;
   private toastEl: HTMLElement | null = null;
   private qualityBtnEl: HTMLButtonElement | null = null;
@@ -205,6 +208,12 @@ export class TelemetryHudOverlay implements OverlayView {
   };
   private resizeHandler = (): void => {
     this.syncThumbPadVisibility();
+    const label = this.touchScanLabel();
+    if (this.scanNameEl && this.scanNameShown !== label) {
+      this.scanNameShown = label;
+      // Replace the text node so the translator tracks the new layout's source text.
+      this.scanNameEl.textContent = label;
+    }
   };
 
   /** The full goal line (with its how-to); a phone's HUD may show a short one, the pause card never. */
@@ -213,6 +222,10 @@ export class TelemetryHudOverlay implements OverlayView {
   private isCompactScreen(): boolean {
     if (typeof window === 'undefined') return false;
     return isCompactViewport(window.innerWidth, window.innerHeight);
+  }
+
+  private touchScanLabel(): string {
+    return window.matchMedia(COMPACT_HUD_QUERY).matches ? 'SCAN' : 'Dye Scan';
   }
 
   /** A phone-sized screen or a touch screen: tips talk about buttons, never keys. */
@@ -226,6 +239,9 @@ export class TelemetryHudOverlay implements OverlayView {
   /** What the round Scan / Surge buttons last showed (the page translator rewrites their text). */
   private scanHtmlShown = '';
   private surgeLabelShown = '';
+  private scanNameShown = '';
+  private scanDescriptionSec = -1;
+  private surgeDescriptionPct = -1;
 
   private syncThumbPadVisibility(): void {
     if (!this.thumbDeckEl) return;
@@ -370,6 +386,9 @@ export class TelemetryHudOverlay implements OverlayView {
     root.appendChild(this.container);
 
     const titleLabel = this.worldTitleLabel();
+    this.scanNameShown = this.touchScanLabel();
+    this.scanDescriptionSec = -1;
+    this.surgeDescriptionPct = -1;
 
     // A city stage shows one bar segment per zone, as wide as its zone, left to right.
     const zones = this.mode === 'PULP_RESCUE' ? [] : this.session.cartridge.districts;
@@ -463,8 +482,11 @@ export class TelemetryHudOverlay implements OverlayView {
 
           <div class="actuator-cluster ui-interactive">
             <div class="row-wrap actuator-secondary-row">
-              <button type="button" id="btn-mob-scan" class="btn btn-sm"><span class="act-icon">🔍</span> <span class="act-label mob-hide">Dye Scan</span><span class="act-label mob-only">SCAN</span></button>
-              <button type="button" id="btn-mob-surge" class="btn btn-sm">🌊 Surge 0%</button>
+              <button type="button" id="btn-mob-scan" class="btn btn-sm" aria-labelledby="hud-scan-name" aria-describedby="hud-scan-description"><span class="act-icon">🔍</span> <span class="act-label mob-hide">Dye Scan</span><span class="act-label mob-only">SCAN</span></button>
+              <button type="button" id="btn-mob-surge" class="btn btn-sm" aria-label="Surge" aria-describedby="hud-surge-description">🌊 Surge 0%</button>
+              <span id="hud-scan-name" hidden>${this.scanNameShown}</span>
+              <span id="hud-scan-description" hidden data-no-translate></span>
+              <span id="hud-surge-description" hidden data-no-translate></span>
             </div>
             <button
               type="button"
@@ -495,8 +517,11 @@ export class TelemetryHudOverlay implements OverlayView {
     this.scoreBadgeEl = this.container.querySelector('#hud-score');
     this.districtRowEl = this.container.querySelector('#hud-districts');
     this.scanBtnEl = this.container.querySelector('#btn-mob-scan');
+    this.scanNameEl = this.container.querySelector('#hud-scan-name');
+    this.scanDescriptionEl = this.container.querySelector('#hud-scan-description');
     this.scanDeskBtnEl = this.container.querySelector('#btn-desk-scan');
     this.surgeBtnEl = this.container.querySelector('#btn-mob-surge');
+    this.surgeDescriptionEl = this.container.querySelector('#hud-surge-description');
     this.surgeDeskBtnEl = this.container.querySelector('#btn-desk-surge');
     this.toastEl = this.container.querySelector('#hud-toast');
     this.qualityBtnEl = this.container.querySelector('#btn-hud-quality');
@@ -1388,6 +1413,7 @@ export class TelemetryHudOverlay implements OverlayView {
     }
     const scanSec = Math.ceil(Math.max(0, this.session.discloseActiveRemaining));
     const scanOn = scanSec > 0;
+    this.syncTouchAbilityDescriptions(scanSec, surgePct);
     if (this.scanBtnEl) {
       const scanHtml = scanOn
         ? `<span class="act-icon">🔍</span> <span class="act-label">${scanSec}s</span>`
@@ -1665,12 +1691,28 @@ export class TelemetryHudOverlay implements OverlayView {
 
   /** After a language change: the lines translated in code are written again in the new language. */
   private redrawCodeTranslatedText(): void {
+    this.syncTouchAbilityDescriptions(this.scanDescriptionSec, this.surgeDescriptionPct, true);
     const title = this.container?.querySelector<HTMLElement>('.hud-world-title');
     if (title) title.textContent = this.worldTitleLabel();
     const summary = this.pauseSheetEl?.querySelector<HTMLElement>('#pause-dental-lesson > summary');
     if (summary) {
       const lesson = getWorldDentalLesson(this.session.cartridge.id, this.mode);
       summary.textContent = `🦷 ${uiTranslator.t(lesson.headline)} • ${uiTranslator.t(lesson.focusTeethBadge)}`;
+    }
+  }
+
+  /** Keep the action names steady while the secondary status values change. */
+  private syncTouchAbilityDescriptions(scanSec: number, surgePct: number, languageChanged = false): void {
+    if (this.scanDescriptionEl && (this.scanDescriptionSec !== scanSec || languageChanged)) {
+      this.scanDescriptionSec = scanSec;
+      const remaining = scanSec > 1 ? `${scanSec} seconds remaining` : '1 second remaining';
+      const description = scanSec > 0 ? uiTranslator.t(remaining) : '';
+      if (this.scanDescriptionEl.textContent !== description) this.scanDescriptionEl.textContent = description;
+    }
+    if (this.surgeDescriptionEl && (this.surgeDescriptionPct !== surgePct || languageChanged)) {
+      this.surgeDescriptionPct = surgePct;
+      const description = surgePct === 100 ? uiTranslator.t('Ready') : uiTranslator.t(`Charging, ${surgePct}%`);
+      if (this.surgeDescriptionEl.textContent !== description) this.surgeDescriptionEl.textContent = description;
     }
   }
 
