@@ -5,6 +5,8 @@ interface ImportMetaEnv {
   readonly VITE_TEST_BUILD?: string;
   /** package.json's version, set in vite.config.ts. */
   readonly VITE_APP_VERSION?: string;
+  /** Source commit embedded by Vite, if this bundle was built from a Git checkout. */
+  readonly VITE_APP_REVISION?: string;
 }
 
 declare module 'virtual:bundled-music' {

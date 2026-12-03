@@ -3,6 +3,8 @@ package org.mouthlife.plaque;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -16,6 +18,7 @@ import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.WindowManager;
 import androidx.activity.OnBackPressedCallback;
+import androidx.core.content.pm.PackageInfoCompat;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -185,6 +188,20 @@ public class MouthLifePlugin extends Plugin {
                     // Best-effort silence on stop/pause.
                 }
             }
+        }
+    }
+
+    @PluginMethod
+    public void getAppVersion(PluginCall call) {
+        Context context = getContext();
+        try {
+            PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
+            JSObject version = new JSObject();
+            version.put("version", info.versionName != null ? info.versionName : "");
+            version.put("build", Long.toString(PackageInfoCompat.getLongVersionCode(info)));
+            call.resolve(version);
+        } catch (PackageManager.NameNotFoundException ex) {
+            call.reject("MouthLife package version is unavailable.", ex);
         }
     }
 

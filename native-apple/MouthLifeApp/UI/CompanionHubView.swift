@@ -53,7 +53,7 @@ public struct CompanionHubView: View {
     public let onStartFlossing: () -> Void
     /// Reduce Motion: the brush card only fades, it does not rise.
     public let reducedMotion: Bool
-    /// The rinse step is on: the brush button names it (it is off until a grown-up turns it on).
+    /// The brush button names the rinse when its step is enabled.
     public let includeRinse: Bool
 
     @State private var showHint = true

@@ -170,7 +170,7 @@ function brushScreen(options: { rinse?: boolean; lang?: CoachLanguage; start?: D
     },
     removeEventListener: () => {},
     localStorage: {
-      getItem: (key: string) => (rinseOn && key === INCLUDE_RINSE_KEY ? '1' : null),
+      getItem: (key: string) => (key === INCLUDE_RINSE_KEY ? (rinseOn ? '1' : '0') : null),
       setItem: () => {},
     },
   });

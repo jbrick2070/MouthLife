@@ -95,7 +95,7 @@ public final class AppCoordinator {
     // Apple Health (a grown-up's choice): each brush saved as a Toothbrushing entry.
     private static let healthLogDefaultsKey = "mouthlife.health.brushLog"
     public private(set) var healthLogOn = false
-    /// Set once the "Save brushes to Apple Health?" card has been shown after a brush. From then on,
+    /// Set once the "Save brushes to Apple Health?" card has been answered. From then on,
     /// while Health is off, a small heart on the brush screen offers it again, only when tapped.
     private static let healthAskedDefaultsKey = "mouthlife.health.asked"
     public private(set) var healthAsked = false
@@ -499,7 +499,7 @@ public final class AppCoordinator {
     /// shows the first time) or off. `done` gets whether it is on.
     public func setHealthLog(_ on: Bool, done: @escaping (Bool) -> Void) {
         NativeSoundEngine.shared.playUiTap()
-        // A grown-up has chosen: the one-time card after a brush is not needed any more.
+        // A choice in Settings also answers the one-time question.
         if !healthAsked {
             healthAsked = true
             UserDefaults.standard.set(true, forKey: Self.healthAskedDefaultsKey)
@@ -556,9 +556,7 @@ public final class AppCoordinator {
         #if os(iOS)
         guard UIApplication.shared.applicationState == .active else { return }
         #endif
-        healthAsked = true
         healthAskDue = false
-        UserDefaults.standard.set(true, forKey: Self.healthAskedDefaultsKey)
         healthPrompt = HealthBrushLog.isDenied ? .denied : .ask
     }
 
@@ -569,17 +567,22 @@ public final class AppCoordinator {
         // one answer per question, however fast the taps (the card fades out under a second one)
         guard healthPrompt != nil else { return }
         healthPrompt = nil
-        let thenBrush = brushAfterHealthAnswer
-        brushAfterHealthAnswer = false
+        healthAsked = true
+        healthAskDue = false
+        UserDefaults.standard.set(true, forKey: Self.healthAskedDefaultsKey)
         guard yes else {
+            let thenBrush = brushAfterHealthAnswer
+            brushAfterHealthAnswer = false
             if thenBrush, brushMayStartAfterHealthAnswer { startBrushAlong() }
             return
         }
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(450))
             self?.setHealthLog(true) { [weak self] _ in
-                guard let self, thenBrush, self.brushMayStartAfterHealthAnswer else { return }
-                self.startBrushAlong()
+                guard let self else { return }
+                let thenBrush = self.brushAfterHealthAnswer
+                self.brushAfterHealthAnswer = false
+                if thenBrush, self.brushMayStartAfterHealthAnswer { self.startBrushAlong() }
             }
         }
     }
@@ -602,10 +605,7 @@ public final class AppCoordinator {
         if mode == .brushAlong, pacerAwaitingStage == nil, !pacerIsPaused {
             togglePacerPause()
         }
-        // answered here, the one-time question is not asked again later
-        healthAsked = true
         healthAskDue = false
-        UserDefaults.standard.set(true, forKey: Self.healthAskedDefaultsKey)
         healthPrompt = HealthBrushLog.isDenied ? .denied : .ask
     }
 
@@ -650,11 +650,11 @@ public final class AppCoordinator {
         #endif
     }
 
-    /// The watch's settings: the rinse step only if a grown-up turned it on here, its length, the language.
+    /// The watch follows this device's rinse setting, rinse length and coach preferences.
     private func pushWatchSettings() {
         #if os(iOS) && canImport(WatchConnectivity)
         // An ever-rising revision, not the clock: a clock set back must not make the watch ignore
-        // a grown-up turning rinse off (M05).
+        // a change to the rinse setting (M05).
         let revision = WatchPhoneSettings.nextRevision(
             after: UserDefaults.standard.double(forKey: Self.watchSettingsRevisionDefaultsKey)
         )
@@ -1513,6 +1513,7 @@ public final class AppCoordinator {
     /// Home and the widget start the brush through here: the first time on a device, the card
     /// says plainly that it times real brushing. The `--mode=brushAlong` test argument skips it.
     public func requestBrushAlong() {
+        guard healthPrompt == nil, !brushAfterHealthAnswer else { return }
         if UserDefaults.standard.bool(forKey: Self.brushIntroSeenDefaultsKey) {
             startBrushAskingHealthFirst()
         } else {
@@ -1523,13 +1524,12 @@ public final class AppCoordinator {
     /// The first 2-Minute Brush asks about Apple Health before its timer starts (eyes on the screen,
     /// hands still free); the brush begins as soon as it is answered, and a yes covers that brush.
     private func startBrushAskingHealthFirst() {
-        guard HealthBrushLog.isAvailable, !healthAsked, !healthLogOn, healthPrompt == nil else {
+        guard healthPrompt == nil, !brushAfterHealthAnswer else { return }
+        guard HealthBrushLog.isAvailable, !healthAsked, !healthLogOn else {
             startBrushAlong()
             return
         }
-        healthAsked = true
         healthAskDue = false
-        UserDefaults.standard.set(true, forKey: Self.healthAskedDefaultsKey)
         brushAfterHealthAnswer = true
         healthPrompt = HealthBrushLog.isDenied ? .denied : .ask
     }
@@ -2285,7 +2285,7 @@ public final class AppCoordinator {
 
     /// What Erase Save removes from this device besides the save itself: the widget's last-brush
     /// times, every "seen" flag (the brush intro card, How to Play, the one-time hints with the
-    /// first-city coach) and the grown-up choices (the rinse step and its length, the floss tool,
+    /// first-city coach) and the brush settings (the rinse step and its length, the floss tool,
     /// reminders and their times, Apple Health).
     private static let erasedDefaultsKeys: [String] = [
         lastBrushDefaultsKey, lastFullBrushDefaultsKey, fullBrushTimesDefaultsKey,
@@ -2304,8 +2304,8 @@ public final class AppCoordinator {
     ///
     /// Kept are only the comfort settings (sound, language and voice, Less Camera Motion, the
     /// whole-mouth panel) and the Apple Watch's pay-once ledger with its settings counter, so a
-    /// watch brush already paid is not paid again into the fresh save and the watch still obeys
-    /// "rinse off". Brushes already written to Apple Health stay there: the app cannot read them.
+    /// watch brush already paid is not paid again into the fresh save and the watch can accept
+    /// the reset settings. Brushes already written to Apple Health stay there: the app cannot read them.
     public func eraseSave() {
         NativeSoundEngine.shared.playUiTap()
         // The sheet goes first: its fields still hold the old name.
@@ -2344,7 +2344,7 @@ public final class AppCoordinator {
         sceneController.touchSystem.clearAll()
         selectedWorldId = "world_1"
 
-        // No reminder is left waiting, and the watch hears that the rinse step is off again.
+        // Clear pending reminders and send the first-launch brush settings to the watch.
         refreshReminders()
         pushWatchSettings()
 

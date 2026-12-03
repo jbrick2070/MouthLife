@@ -471,7 +471,7 @@ public struct WatchPhoneSettings: Codable, Equatable, Sendable {
     /// The phone's voice-coach switch (nil from a phone made before this existed: on).
     public var voiceCoach: Bool?
 
-    public init(includeRinse: Bool = false, rinseSec: Double = GameConfig.brushAlongMouthwashBonusSec, language: CoachLanguage? = nil, revision: Double = 0, voiceCoach: Bool? = nil) {
+    public init(includeRinse: Bool = true, rinseSec: Double = GameConfig.brushAlongMouthwashBonusSec, language: CoachLanguage? = nil, revision: Double = 0, voiceCoach: Bool? = nil) {
         self.includeRinse = includeRinse
         self.rinseSec = rinseSec
         self.language = language

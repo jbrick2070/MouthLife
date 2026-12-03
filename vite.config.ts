@@ -1,4 +1,5 @@
 /// <reference types="vitest/config" />
+import { execFileSync } from 'node:child_process';
 import { createReadStream, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,14 +84,28 @@ function bundledMusic(): Plugin {
   };
 }
 
-/** The version in package.json, for the test diary's launch line (src/engine/diagnostics/testDiary.ts). */
+/** Version and source revision of the web bundle, available offline from Settings. */
 const APP_VERSION: string = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
+
+function sourceRevision(): string {
+  try {
+    return execFileSync('git', ['rev-parse', '--short=12', 'HEAD'], {
+      cwd: fileURLToPath(new URL('./', import.meta.url)),
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {
+    // Source archives may be built without Git metadata.
+    return '';
+  }
+}
 
 export default defineConfig({
   base: './',
   plugins: [bundledMusic()],
   define: {
     'import.meta.env.VITE_APP_VERSION': JSON.stringify(APP_VERSION),
+    'import.meta.env.VITE_APP_REVISION': JSON.stringify(sourceRevision()),
   },
   server: {
     port: 5173,

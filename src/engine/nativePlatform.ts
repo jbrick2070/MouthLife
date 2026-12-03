@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 
 interface MouthLifeAndroidPlugin {
+  getAppVersion(): Promise<{ version: string; build: string }>;
   ttsGetLocalLanguages(): Promise<{ ready: boolean; languages: string[] }>;
   ttsSpeak(options: {
     text: string;
@@ -61,6 +62,15 @@ export function isNativeAndroid(): boolean {
   } catch {
     return false;
   }
+}
+
+let androidVersion: Promise<{ version: string; build: string } | null> | undefined;
+
+/** Settings uses the installed Android package version, independent of the bundled web app. */
+export function readAndroidAppVersion(): Promise<{ version: string; build: string } | null> {
+  const bridge = isNativeAndroid() ? getNativeBridge() : null;
+  if (!bridge) return Promise.resolve(null);
+  return (androidVersion ??= bridge.getAppVersion().catch(() => null));
 }
 
 /**

@@ -109,7 +109,7 @@ function device(options: { start?: Date; rinse?: boolean; locks?: FakeLocks } = 
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
   vi.setSystemTime(options.start ?? new Date(2026, 10, 20, 20, 0, 0));
   const stored = new Map<string, string>();
-  if (options.rinse) stored.set(INCLUDE_RINSE_KEY, '1');
+  stored.set(INCLUDE_RINSE_KEY, options.rinse ? '1' : '0');
   let box = blankElement();
   vi.stubGlobal('document', {
     visibilityState: 'visible',

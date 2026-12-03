@@ -112,7 +112,7 @@ function bathroom(start: Date, options: { rinse?: boolean } = {}) {
     addEventListener: () => {},
     removeEventListener: () => {},
     localStorage: {
-      getItem: (key: string) => (options.rinse && key === INCLUDE_RINSE_KEY ? '1' : null),
+      getItem: (key: string) => (key === INCLUDE_RINSE_KEY ? (options.rinse ? '1' : '0') : null),
       setItem: () => {},
     },
   });

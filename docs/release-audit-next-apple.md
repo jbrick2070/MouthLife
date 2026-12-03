@@ -1,6 +1,17 @@
 # Release audit and next Apple sprint
 
-Status: planned; none of these checks are recorded as passed.
+Status: source audit and web regression suite completed for this draft. Device and Apple Release build checks are pending.
+
+Local checks passed: 987 web tests, the production web build, and Capacitor Android asset sync. A browser check confirmed the web version label, fresh rinse default, both saved choices after reload, and the Android version label with a simulated bridge. The native Android compile stopped before compilation because Gradle could not download its distribution.
+
+## Findings from the source audit
+
+| Item | GitHub evidence | Remaining check |
+| --- | --- | --- |
+| Three previously parked fixes | Stage mounting and input lock `ff5c540`, web/Android erase and localization `bfa6501`, offline web updates `bca11b1`. Retirement of the parked patches is recorded in `e91c9e6`. | Retest these paths in the installed builds. Check for Mac-local stashes separately. |
+| Later language and bug fixes | `db5e4b5` records the build 12 wording review across eight languages, the native chart/lab/history localization, the widget Health flow and VoiceOver fixes, and the Android OpenGL declaration. `6fd3338` records Android closed-test build 4 with those fixes. | Verify the actual Apple archive, web deployment and Play closed-test build, including the translated screens. |
+| Apple Health offer disappears after an interrupted setup | The old flow saved the one-time flag when it displayed the question. The draft saves it when the user answers, so quitting before an answer leaves the question due on the next launch. | Reproduce on the test iPhone. The cause on the owner's phone is still unconfirmed. |
+| Two open Apple review findings | T2 and T3 in [the checked pre-release review](reviews/pre-release-2026-11-30-checked.md) are still visible in source: a delayed Watch brush can arrive after Erase Save, and failed Health writes are silently dropped. | Reproduce and track both separately from the first-brush permission fix. |
 
 ## Starting point and build identity
 
@@ -10,7 +21,7 @@ Status: planned; none of these checks are recorded as passed.
 
 ## Required device checks
 
-- On a clean installation of the candidate build on a physical iPhone: start the first brush; confirm the Apple Health offer appears before the timer. Test yes, no, interruption and returning; verify the timer starts after the answer and a permitted completed brush appears in Health. Check denial and previously authorized paths without claiming existing system permissions have reset.
+- On a clean installation of the candidate build on a physical iPhone, start the first brush and confirm the Apple Health offer appears before the timer. Force quit before answering, then reopen and confirm the same question still appears. Check Yes, Not Now and denial, and verify that a permitted completed brush appears in Health. Start a second brush to confirm an answered question stays answered.
 - Reproduce the reported missing prompt on the existing App Store installation before resetting anything. Record app version/build, whether TestFlight or an earlier app was installed, previous Health decisions and observed screens; review the one-time flag and permissions. Preserve the user's health data and app progress.
 - Fluoride rinse: a new installation defaults on, can turn it off and back on without a grown-up question, retains age and label guidance, and performs the expected rinse step. Check a previously saved on and a previously saved off choice across upgrade, app restart, and paired Watch settings; document that existing explicit choices remain intact.
 - Audit the remaining owner requests and material fixes across onboarding, brushing/floss/rinse, voice and accessibility, Health, watch sync, saves, widgets, game and settings. Prioritize paths affected by changes since the live build. Test normal and interrupted flows, not just source presence.
@@ -24,5 +35,5 @@ Record the exact Git commit and archive/build uploaded, the result of each requi
 
 - Inventory local Git stashes, uncommitted changes, unmerged branches and other active development machines or worktrees without applying or discarding them. The older Windows checkout inspected on December 2 has no local Git stashes, but that does not establish whether any exist on the Mac or elsewhere. Compare candidates with the latest source and released builds; catalog language and bug fixes as included, missing, superseded or needing review.
 - Retest the rinse default and saved choices on web and Android as well as Apple, including storage unavailable and erase/reset. Verify translations for all supported languages and keep user-facing wording in sync.
-- Display the actual installed version and build in Android settings using Android package metadata, and identify the deployed web build separately. Do not substitute the web package version for Android's native versionCode/versionName. Apple settings reads its actual bundle version and build.
-- Investigate Android health integration independently: verify current platform APIs and actual support for toothbrushing before proposing any mapping. Do not assume feature parity or collect health data without consent.
+- Verify the Settings label against the actual Apple bundle, the Android package's version name and version code, and the web bundle's version and commit. Capture the label from the installed build or deployment when reporting a bug.
+- Google's [Health Connect data type list](https://developer.android.com/health-and-fitness/health-connect/data-types) has no toothbrushing record. Apple Health is the only system integration in this release.

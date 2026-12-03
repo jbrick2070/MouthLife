@@ -629,7 +629,7 @@ struct BrushIntroCard: View {
                     .font(.system(size: 22, weight: .heavy, design: .rounded))
                     .foregroundStyle(MLTheme.textPrimary)
                     .multilineTextAlignment(.center)
-                // The rinse is named only when its step is on (off until a grown-up turns it on).
+                // The rinse is named only when its step is on.
                 Text(L10n.t(includeRinse
                     ? "Brush your real teeth at the sink for 2 minutes. Follow the glow, then floss and rinse."
                     : "Brush your real teeth at the sink for 2 minutes. Follow the glow, then floss."))

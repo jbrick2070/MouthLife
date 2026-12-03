@@ -208,7 +208,7 @@ const ERASED: Record<string, string> = {
   'mouthlife.pacer.hasSeenIntro': 'removed: the "Time Your Real Brush" card shows again',
   'mouthlife.hintsSeen': 'emptied: the one-time hints and the first city coach come back',
   'mouthlife.tutorial': 'back to the start: How to Play is offered again',
-  'mouthlife.pacer.includeRinse': 'off: a grown-up has to agree to the rinse step again',
+  'mouthlife.pacer.includeRinse': 'removed: the rinse step goes back to on',
   'mouthlife.reminders.on': 'off',
   // as the app's Erase Save does (AppCoordinator.eraseSave): a grown-up's choices go back to their
   // first-launch values
@@ -339,14 +339,15 @@ describe('Erase Save: back to how a first launch finds the game', () => {
     expect(gate.isOfferVisible()).toBe(true);
   });
 
-  it('turns the rinse step and the reminders off, and puts the reminder times back, as the app does', () => {
+  it('restores the rinse step, reminder switch and reminder times to first-launch values', () => {
     const { saveSys, gate } = playedDevice(storage);
-    expect(readIncludeRinse()).toBe(true);
+    writeIncludeRinse(false);
+    expect(readIncludeRinse()).toBe(false);
     expect(readReminders().on).toBe(true);
 
     eraseBackToFirstLaunch(saveSys, gate);
 
-    expect(readIncludeRinse()).toBe(false);
+    expect(readIncludeRinse()).toBe(true);
     expect(readReminders()).toEqual({ on: false, morning: 7 * 60 + 30, evening: 19 * 60 + 30 });
   });
 
@@ -369,7 +370,7 @@ describe('Erase Save: back to how a first launch finds the game', () => {
     eraseBackToFirstLaunch(saveSys, gate);
 
     expect(seenWhenTheSaveGoes).toEqual([
-      { intro: false, hints: 0, guide: { offers: 0, opened: false }, rinse: false, reminders: false },
+      { intro: false, hints: 0, guide: { offers: 0, opened: false }, rinse: true, reminders: false },
     ]);
   });
 
@@ -377,7 +378,7 @@ describe('Erase Save: back to how a first launch finds the game', () => {
     const refusing = browserStorage(true);
     vi.stubGlobal('localStorage', refusing);
     vi.stubGlobal('window', { localStorage: refusing });
-    writeIncludeRinse(true);
+    writeIncludeRinse(false);
     writeReminders({ on: true, morning: 400, evening: 1200 });
     markHasSeenBrushIntro();
     const gate = new TutorialGate();
@@ -389,7 +390,7 @@ describe('Erase Save: back to how a first launch finds the game', () => {
     expect(() => eraseBackToFirstLaunch(saveSys, gate)).not.toThrow();
 
     expect(saveSys.getSave().fluorideIons).toBe(0);
-    expect(readIncludeRinse()).toBe(false);
+    expect(readIncludeRinse()).toBe(true);
     expect(readReminders().on).toBe(false);
     expect(readHasSeenBrushIntro()).toBe(false);
     expect(gate.getProgress()).toEqual({ offers: 0, opened: false });
@@ -631,7 +632,7 @@ describe('Erase Save: the button in the Sync sheet', () => {
     expect(onSaveErased).toHaveBeenCalledTimes(1);
     expect(companionUpdates).toEqual([saveSys.getSave().companion.pulpIntegrity]);
     expect(gate.isOfferVisible()).toBe(true);
-    expect(readIncludeRinse()).toBe(false);
+    expect(readIncludeRinse()).toBe(true);
     expect(readReminders().on).toBe(false);
   });
 

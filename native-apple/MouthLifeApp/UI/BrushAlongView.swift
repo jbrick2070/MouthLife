@@ -331,7 +331,7 @@ public struct BrushAlongView: View {
     public let isPaused: Bool
     public let pacerStage: PacerStage
     public let didCompleteFloss: Bool
-    /// Whether the fluoride rinse follows flossing (off until a grown-up turns it on in Settings).
+    /// Whether the fluoride rinse follows flossing.
     public let includeRinse: Bool
     /// Whether brushing ran its full 2 minutes; the Ion amounts on Done / Skip are only shown then.
     public let fullBrush: Bool

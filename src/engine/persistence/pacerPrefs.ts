@@ -1,5 +1,5 @@
 /**
- * Grown-up choices for the brushing timer. They live outside the save (like the floss tool and
+ * Settings for the brushing timer. They live outside the save (like the floss tool and
  * rinse length), under the same names the native app uses.
  */
 
@@ -38,6 +38,16 @@ export function writeIncludeRinse(on: boolean): boolean {
   } catch {
     unsavedThisVisit = on;
     return false;
+  }
+}
+
+/** Restore the first-launch preference, including when storage is read-only. */
+export function clearIncludeRinse(): void {
+  try {
+    window.localStorage.removeItem(INCLUDE_RINSE_KEY);
+    unsavedThisVisit = null;
+  } catch {
+    unsavedThisVisit = true;
   }
 }
 

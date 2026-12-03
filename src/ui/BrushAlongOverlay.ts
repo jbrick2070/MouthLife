@@ -148,7 +148,7 @@ export class BrushAlongOverlay implements OverlayView {
   private completedFloss = false;
   /** Whether the brushing stage ran its full 2 minutes (not tapped ahead to floss early). */
   private fullBrush = false;
-  /** The fluoride rinse step (ages 6 and up): off until a grown-up turns it on in Settings. */
+  /** Whether this player has the fluoride rinse step enabled. */
   private includeRinse = false;
   private flossToolStyle: FlossToolStyle = 'flossPick';
   private mouthwashStyle: MouthwashDurationStyle = 'totalCare60s';

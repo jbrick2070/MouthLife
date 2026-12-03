@@ -375,7 +375,7 @@ const HUB_START_LABEL: PerLang<string> = {
   de: '2 min Putzen • Stick • Spülung',
 };
 
-/** The same with the rinse step off (the default until a grown-up turns it on): no rinse named. */
+/** The same with the rinse step off: no rinse named. */
 const HUB_START_LABEL_NO_RINSE: PerLang<string> = {
   en: '2-Min Brush • Floss',
   es: '2 min Cepillo • Hilo',

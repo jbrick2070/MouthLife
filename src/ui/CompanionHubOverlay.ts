@@ -35,9 +35,10 @@ import { uiTranslator } from '../i18n/uiTranslator';
 import { CompanionArchSim } from '../engine/companion/CompanionArchSim';
 import * as diary from '../engine/diagnostics/testDiary';
 import { DisposerBag, type EventBus } from '../engine/EventBus';
-import { isNativeApp } from '../engine/nativePlatform';
+import { isNativeAndroid, isNativeApp, readAndroidAppVersion } from '../engine/nativePlatform';
 import {
   clearHasSeenBrushIntro,
+  clearIncludeRinse,
   readIncludeRinse,
   readReminders,
   writeIncludeRinse,
@@ -200,10 +201,8 @@ export function eraseBackToFirstLaunch(
   clearHasSeenBrushIntro(); // the "Time Your Real Brush" card shows again
   saveSeenHints(new Set()); // the one-time hints and the first city's coach come back
   tutorialGate?.reset(); // How to Play is offered again, and opens before the first Dive
-  // A grown-up's choices are not handed on to the next player: rinse and reminders off, the
-  // reminder times, the floss tool and the rinse length back to their first-launch values, as the
-  // app's Erase Save does (AppCoordinator.eraseSave).
-  writeIncludeRinse(false);
+  // Restore the rinse, reminders, floss tool and rinse length to their first-launch values.
+  clearIncludeRinse();
   writeReminders({ ...DEFAULT_REMINDERS, on: false });
   try {
     window.localStorage.removeItem(FLOSS_STYLE_KEY);
@@ -730,7 +729,7 @@ export class CompanionHubOverlay implements OverlayView {
    * translator's list holds.
    */
   private brushButtonHtml(): string {
-    // The rinse step is off until a grown-up turns it on; the button names it only when it is on
+    // The brush button names the rinse only when it is enabled.
     // (native: BrushCoachCopy.hubStartBrushLabel(for:rinse:)).
     const english = readIncludeRinse() ? '🪥 2-Min Brush • Floss • Rinse' : '🪥 2-Min Brush • Floss';
     const whole = uiTranslator.t(english);
@@ -1291,6 +1290,7 @@ export class CompanionHubOverlay implements OverlayView {
               <h3 id="hub-modal-title" style="margin:0;font-size:1rem;">🧑🏽‍🚀 Your Player & Skin Tone</h3>
               <button type="button" id="btn-close-modal" class="btn btn-sm" aria-label="Close Dialog">✕ Close</button>
             </div>
+            <p id="settings-app-version" dir="ltr" data-no-translate hidden style="margin:0 0 10px;font-size:0.75rem;color:var(--text-muted);user-select:text;"></p>
             <label for="inp-host-name" style="font-size:0.78rem;color:var(--text-muted);display:block;margin-bottom:4px;">Display Name</label>
             <input
               id="inp-host-name"
@@ -2219,6 +2219,24 @@ export class CompanionHubOverlay implements OverlayView {
     );
 
     // Profile modal handlers
+    const versionLabel = this.container.querySelector<HTMLElement>('#settings-app-version');
+    if (versionLabel) {
+      const showVersion = (version: string, build?: string) => {
+        if (!versionLabel.isConnected || !version) return;
+        const parts = ['MouthLife', version];
+        if (build) parts.push('(' + build + ')');
+        versionLabel.textContent = parts.join(' ');
+        versionLabel.hidden = false;
+      };
+      if (isNativeAndroid()) {
+        void readAndroidAppVersion().then((info) => {
+          if (info) showVersion(info.version, info.build);
+        });
+      } else {
+        showVersion(import.meta.env.VITE_APP_VERSION ?? '', import.meta.env.VITE_APP_REVISION);
+      }
+    }
+
     const syncPendingName = () => {
       const inp = this.container?.querySelector<HTMLInputElement>('#inp-host-name');
       if (inp) {

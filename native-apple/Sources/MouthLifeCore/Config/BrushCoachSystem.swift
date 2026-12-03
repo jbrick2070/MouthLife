@@ -420,7 +420,7 @@ public enum BrushCoachCopy {
         }
     }
 
-    /// Home's brush button. With the rinse step off (the default until a grown-up turns it on) it
+    /// Home's brush button. With the rinse step off it
     /// leaves the rinse out, so nobody waits for a rinse that will not come (web twin: the same
     /// strings in `HUB_START_LABEL_NO_RINSE`, src/config/brushCoach.ts).
     public static func hubStartBrushLabel(for lang: CoachLanguage, rinse: Bool = true) -> String {
