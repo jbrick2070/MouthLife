@@ -1866,6 +1866,7 @@ textarea:focus-visible {
     justify-content: center;
     gap: 1px;
     padding: 0 3px;
+    height: auto;
     border-radius: 50%;
     white-space: normal;
     text-align: center;
@@ -1874,22 +1875,23 @@ textarea:focus-visible {
     font-weight: 800;
     letter-spacing: 0;
   }
+  #btn-mob-scan,
+  #btn-mob-surge {
+    padding-block: 0.1875rem;
+  }
   #btn-mob-scan {
     width: 58px;
-    height: 58px;
     min-height: 58px;
     background: rgba(8, 30, 46, 0.82);
   }
   #btn-mob-surge {
     width: 62px;
-    height: 62px;
     min-height: 62px;
     background: rgba(8, 30, 46, 0.82);
   }
   .floss-ring {
     width: 70px;
     min-width: 70px;
-    height: auto;
     min-height: 70px;
     background: radial-gradient(circle, rgba(16, 78, 98, 0.86), rgba(6, 24, 38, 0.9));
   }
@@ -1900,6 +1902,8 @@ textarea:focus-visible {
   .act-label {
     max-width: 88%;
   }
+  #btn-mob-scan .act-label,
+  #btn-mob-surge .act-label,
   .floss-ring .act-label {
     max-width: 100%;
     min-width: 0;
