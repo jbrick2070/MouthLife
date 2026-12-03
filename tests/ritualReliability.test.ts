@@ -6,6 +6,10 @@ import { ClockController } from '../src/engine/ClockController';
 import { EventBus } from '../src/engine/EventBus';
 import { GamepadInput, type GamepadLike } from '../src/engine/GamepadInput';
 import { InputManager, readGamepads } from '../src/engine/InputManager';
+import { SaveSystem } from '../src/engine/persistence/SaveSystem';
+import { WorldSession } from '../src/engine/sim/WorldSession';
+import { TelemetryHudOverlay } from '../src/ui/TelemetryHudOverlay';
+import { getCartridgeById } from '../src/worlds/worldRegistry';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -166,9 +170,12 @@ describe('H04: the ritual follows the clock on the wall through a locked phone',
   });
 });
 
-function pad(pressed: number[] = []): GamepadLike {
-  const buttons = Array.from({ length: 17 }, (_, i) => ({ pressed: pressed.includes(i), value: pressed.includes(i) ? 1 : 0 }));
-  return { axes: [0, 0, 0, 0], buttons, connected: true };
+function pad(pressed: number[] = [], axes = [0, 0, 0, 0], rightTrigger = 0): GamepadLike {
+  const buttons = Array.from({ length: 17 }, (_, i) => ({
+    pressed: pressed.includes(i),
+    value: pressed.includes(i) ? 1 : i === 7 ? rightTrigger : 0,
+  }));
+  return { axes, buttons, connected: true };
 }
 
 function inputWithoutDom(): InputManager {
@@ -506,5 +513,147 @@ describe('M12: presses on the Pause card do not fire after Resume', () => {
     const cmd = sample(input);
     expect(cmd.fireFlossRequested).toBe(false);
     expect(cmd.fireDiscloseRequested).toBe(false);
+  });
+});
+
+describe('the stage HUD releases continuous controller input on Pause', () => {
+  const neutral = { moveX: 0, moveZ: 0, aimWorldPos: null, scrubHeld: false };
+  const noActions = { fireFlossRequested: false, fireRinseRequested: false, fireDiscloseRequested: false };
+
+  function stage(mode: 'ARCADE' | 'PULP_RESCUE' = 'ARCADE') {
+    const input = inputWithoutDom();
+    vi.stubGlobal('document', { activeElement: null });
+    vi.stubGlobal('HTMLElement', class {});
+    let currentPad: GamepadLike | null = null;
+    vi.stubGlobal('navigator', { getGamepads: () => [currentPad] });
+    const bus = new EventBus();
+    const save = new SaveSystem(bus);
+    const session = new WorldSession(bus);
+    session.loadCartridge(getCartridgeById('world_1'), save.getSave(), mode);
+    const scene = { isReducedMotion: () => false } as ConstructorParameters<typeof TelemetryHudOverlay>[4];
+    const hud = new TelemetryHudOverlay(mode, bus, session, input, scene, save, () => {});
+    input.setHooks({
+      onUserGesture: () => {},
+      onOrbitDrag: () => {},
+      getMode: () => mode,
+      isGameplayPaused: () => hud.isPaused(),
+    });
+    input.onPauseRequested = () => hud.setPaused(!hud.isPaused());
+    const camera = new THREE.PerspectiveCamera();
+    return {
+      input,
+      hud,
+      poll(next: GamepadLike | null = pad()) {
+        currentPad = next;
+        input.pollGamepad();
+      },
+      sample: () => input.sampleSessionCommand(camera, { x: 0, z: 0 }, 0, false, 1 / 60),
+    };
+  }
+
+  it('clears input synchronously and leaves fresh virtual controls available', () => {
+    const { input, hud, poll, sample } = stage();
+    const held = pad([0], [1, 0, 1, 0]);
+    poll(held);
+    expect(sample()).toMatchObject({ moveX: 1, scrubHeld: true, aimWorldPos: { x: 4.5, z: 0 } });
+
+    hud.setPaused(true);
+    hud.setPaused(true);
+    hud.setPaused(false);
+    expect(input.isGamepadConnected()).toBe(true);
+    expect(sample()).toMatchObject(neutral);
+    poll(held);
+    expect(sample()).toMatchObject(neutral);
+
+    input.setVirtualStick(0, -0.5, true);
+    input.triggerVirtualFloss({ x: 0, z: 1 });
+    expect(sample()).toMatchObject({ moveX: 0, moveZ: -0.5, scrubHeld: true, aimWorldPos: { x: 0, z: 4.5 } });
+    input.setVirtualStick(0, 0, false);
+    poll();
+    poll(held);
+    expect(sample()).toMatchObject({ moveX: 1, scrubHeld: true, aimWorldPos: { x: 4.5, z: 0 } });
+  });
+
+  it.each(['ARCADE', 'PULP_RESCUE'] as const)('discards gameplay on the Start edges in %s', (mode) => {
+    const { hud, poll, sample } = stage(mode);
+    const opening = pad([0, 1, 2, 3, 9], [1, 0, 0, 0]);
+    poll(opening);
+    expect(hud.isPaused()).toBe(true);
+    hud.setPaused(false); // A Resume click before the next gamepad poll.
+    expect(sample()).toMatchObject({ ...neutral, ...noActions });
+    poll(opening);
+    expect(hud.isPaused()).toBe(false);
+    expect(sample()).toMatchObject({ ...neutral, ...noActions });
+
+    poll();
+    hud.setPaused(true);
+    const resuming = pad([1, 4, 5, 9, 12], [0, 0, 0, -1], 0.7);
+    poll(resuming);
+    expect(hud.isPaused()).toBe(false);
+    expect(sample()).toMatchObject({ ...neutral, ...noActions });
+    poll(resuming);
+    expect(hud.isPaused()).toBe(false);
+    expect(sample()).toMatchObject({ ...neutral, ...noActions });
+    poll();
+    poll(pad([1, 4, 5]));
+    expect(sample()).toMatchObject({
+      fireFlossRequested: true,
+      fireRinseRequested: true,
+      fireDiscloseRequested: true,
+    });
+    poll(pad([1, 4, 5]));
+    expect(sample()).toMatchObject(noActions);
+  });
+
+  it('rearms the stick and D-pad independently without mistaking opposed buttons for a release', () => {
+    const { hud, poll, sample } = stage();
+    poll(pad([], [0.2, 0, 0, 0]));
+    hud.setPaused(true);
+    hud.setPaused(false);
+    poll(pad([12, 15], [0.2, 0, 0, 0]));
+    const diagonal = sample();
+    expect(diagonal.moveX).toBeCloseTo(Math.SQRT1_2);
+    expect(diagonal.moveZ).toBeCloseTo(-Math.SQRT1_2);
+
+    hud.setPaused(true);
+    poll(pad([14, 15]));
+    hud.setPaused(false);
+    poll(pad([15], [0, -1, 0, 0]));
+    expect(sample()).toMatchObject({ moveX: 0, moveZ: -1 });
+    poll();
+    poll(pad([15]));
+    expect(sample()).toMatchObject({ moveX: 1, moveZ: 0 });
+  });
+
+  it('rearms scrub only when both A and the right trigger have been released', () => {
+    const { hud, poll, sample } = stage();
+    hud.setPaused(true);
+    poll(pad([0], undefined, 0.7));
+    hud.setPaused(false);
+    poll(pad([], undefined, 0.7));
+    expect(sample().scrubHeld).toBe(false);
+    poll(pad([0], undefined, 0.35));
+    expect(sample().scrubHeld).toBe(false);
+    poll(pad([], undefined, 0.35));
+    expect(sample().scrubHeld).toBe(false);
+    poll(pad([], undefined, 0.36));
+    expect(sample().scrubHeld).toBe(true);
+  });
+
+  it('clears the Pause latches when disconnected and samples a reconnect during Pause', () => {
+    const { input, hud, poll, sample } = stage();
+    const held = pad([0], [1, 0, 1, 0]);
+    poll(held);
+    hud.setPaused(true);
+    poll(null);
+    expect(input.isGamepadConnected()).toBe(false);
+    poll(held);
+    expect(input.isGamepadConnected()).toBe(true);
+    hud.setPaused(false);
+    poll(held);
+    expect(sample()).toMatchObject(neutral);
+    poll(null);
+    poll(held);
+    expect(sample()).toMatchObject({ moveX: 1, scrubHeld: true, aimWorldPos: { x: 4.5, z: 0 } });
   });
 });

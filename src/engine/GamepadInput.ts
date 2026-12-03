@@ -30,6 +30,12 @@ export interface GamepadSnapshot {
   connected: boolean;
   moveX: number;
   moveZ: number;
+  stickX: number;
+  stickZ: number;
+  dpadX: number;
+  dpadZ: number;
+  /** Opposing directions can cancel the vector without releasing the D-pad. */
+  dpadHeld: boolean;
   /** Right-stick aim, zero when the stick is at rest. */
   aimX: number;
   aimZ: number;
@@ -47,6 +53,11 @@ export const GAMEPAD_IDLE: Readonly<GamepadSnapshot> = Object.freeze({
   connected: false,
   moveX: 0,
   moveZ: 0,
+  stickX: 0,
+  stickZ: 0,
+  dpadX: 0,
+  dpadZ: 0,
+  dpadHeld: false,
   aimX: 0,
   aimZ: 0,
   scrubHeld: false,
@@ -74,6 +85,12 @@ function down(pad: GamepadLike, index: number, threshold = 0.5): boolean {
   return !!b && (b.pressed || b.value > threshold);
 }
 
+export function capGamepadMovement(moveX: number, moveZ: number): { moveX: number; moveZ: number } {
+  const magnitude = Math.hypot(moveX, moveZ);
+  if (magnitude > 1) return { moveX: moveX / magnitude, moveZ: moveZ / magnitude };
+  return { moveX, moveZ };
+}
+
 export class GamepadInput {
   private prevFloss = false;
   private prevRinse = false;
@@ -97,17 +114,13 @@ export class GamepadInput {
     }
 
     const stick = applyStickDeadzone(pad.axes[0] ?? 0, pad.axes[1] ?? 0);
-    let moveX = stick.x;
-    let moveZ = stick.y;
-    if (down(pad, 14)) moveX -= 1;
-    if (down(pad, 15)) moveX += 1;
-    if (down(pad, 12)) moveZ -= 1;
-    if (down(pad, 13)) moveZ += 1;
-    const moveMag = Math.hypot(moveX, moveZ);
-    if (moveMag > 1) {
-      moveX /= moveMag;
-      moveZ /= moveMag;
-    }
+    const leftPressed = down(pad, 14);
+    const rightPressed = down(pad, 15);
+    const upPressed = down(pad, 12);
+    const downPressed = down(pad, 13);
+    const dpadX = Number(rightPressed) - Number(leftPressed);
+    const dpadZ = Number(downPressed) - Number(upPressed);
+    const { moveX, moveZ } = capGamepadMovement(stick.x + dpadX, stick.y + dpadZ);
 
     const aim = applyStickDeadzone(pad.axes[2] ?? 0, pad.axes[3] ?? 0, AIM_DEADZONE);
 
@@ -121,6 +134,11 @@ export class GamepadInput {
       connected: true,
       moveX,
       moveZ,
+      stickX: stick.x,
+      stickZ: stick.y,
+      dpadX,
+      dpadZ,
+      dpadHeld: leftPressed || rightPressed || upPressed || downPressed,
       aimX: aim.x,
       aimZ: aim.y,
       scrubHeld,
@@ -128,7 +146,7 @@ export class GamepadInput {
       rinsePressed: rinse && !this.prevRinse,
       scanPressed: scan && !this.prevScan,
       pausePressed: pause && !this.prevPause,
-      anyInput: moveMag > 0 || aim.x !== 0 || aim.y !== 0 || scrubHeld || floss || rinse || scan || pause,
+      anyInput: moveX !== 0 || moveZ !== 0 || aim.x !== 0 || aim.y !== 0 || scrubHeld || floss || rinse || scan || pause,
     };
     this.prevFloss = floss;
     this.prevRinse = rinse;

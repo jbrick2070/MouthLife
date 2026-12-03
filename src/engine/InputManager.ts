@@ -4,7 +4,7 @@ import { ScenePointerOwner } from './pointerOwner';
 import type { SessionInputCommand } from './sim/WorldSession';
 import type { AppMode, Vec2 } from './types';
 
-import { GAMEPAD_IDLE, GamepadInput, type GamepadSnapshot } from './GamepadInput';
+import { capGamepadMovement, GAMEPAD_IDLE, GamepadInput, type GamepadSnapshot } from './GamepadInput';
 export type CanvasPointerPhase = 'down' | 'move' | 'up';
 export type PointerSteerPref = 'auto' | 'on' | 'off';
 
@@ -119,7 +119,12 @@ export class InputManager {
   // Edge-triggered one-shot requests
   private pendingFloss = false;
   private readonly gamepad = new GamepadInput();
-  private padState: GamepadSnapshot = GAMEPAD_IDLE;
+  private rawPadState: GamepadSnapshot = GAMEPAD_IDLE;
+  private padState: Pick<GamepadSnapshot, 'moveX' | 'moveZ' | 'aimX' | 'aimZ' | 'scrubHeld'> = GAMEPAD_IDLE;
+  private padStickLatched = false;
+  private padDpadLatched = false;
+  private padAimLatched = false;
+  private padScrubLatched = false;
   /** Called when the controller's Start button is pressed. */
   onPauseRequested: (() => void) | null = null;
   private pendingRinse = false;
@@ -540,31 +545,63 @@ export class InputManager {
     this.applyGamepadSnapshot(this.gamepad.poll(readGamepads()));
   }
 
+  /** Clear published controller input before any fixed step can run after a quick Resume. */
+  pauseGamepadGameplay(): void {
+    const snap = this.rawPadState;
+    this.padStickLatched ||= snap.stickX !== 0 || snap.stickZ !== 0;
+    this.padDpadLatched ||= snap.dpadHeld;
+    this.padAimLatched ||= snap.aimX !== 0 || snap.aimZ !== 0;
+    this.padScrubLatched ||= snap.scrubHeld;
+    this.padState = GAMEPAD_IDLE;
+  }
+
   /** Split out so tests can feed a snapshot without a real controller. */
   applyGamepadSnapshot(snap: GamepadSnapshot): void {
-    this.padState = snap;
+    this.rawPadState = snap;
+    // An input rearms on a sampled release. A disconnected controller supplies an idle sample.
+    this.padStickLatched &&= snap.stickX !== 0 || snap.stickZ !== 0;
+    this.padDpadLatched &&= snap.dpadHeld;
+    this.padAimLatched &&= snap.aimX !== 0 || snap.aimZ !== 0;
+    this.padScrubLatched &&= snap.scrubHeld;
+
     // On the Pause card only Start counts: presses made there (pad or keyboard) are dropped
     // instead of firing on the first frame after Resume (M12). The pad still tracks its buttons, so
     // a button held across Resume needs a fresh press.
     const paused = this.gameplayPausedGetter();
     if (paused) {
+      this.pauseGamepadGameplay();
       this.pendingFloss = false;
       this.pendingRinse = false;
       this.pendingDisclose = false;
+    } else if (this.padStickLatched || this.padDpadLatched || this.padAimLatched || this.padScrubLatched) {
+      const move = capGamepadMovement(
+        (this.padStickLatched ? 0 : snap.stickX) + (this.padDpadLatched ? 0 : snap.dpadX),
+        (this.padStickLatched ? 0 : snap.stickZ) + (this.padDpadLatched ? 0 : snap.dpadZ)
+      );
+      this.padState = {
+        ...move,
+        aimX: this.padAimLatched ? 0 : snap.aimX,
+        aimZ: this.padAimLatched ? 0 : snap.aimZ,
+        scrubHeld: !this.padScrubLatched && snap.scrubHeld,
+      };
+    } else {
+      this.padState = snap;
     }
     if (!snap.connected) return;
     if (snap.anyInput) this.onUserGesture?.();
-    if (snap.pausePressed) this.onPauseRequested?.();
     const mode = this.currentModeGetter();
-    if ((mode === 'ARCADE' || mode === 'PULP_RESCUE') && !paused) {
+    if ((mode === 'ARCADE' || mode === 'PULP_RESCUE') && !paused && !snap.pausePressed) {
       if (snap.flossPressed) this.pendingFloss = true;
       if (snap.rinsePressed) this.pendingRinse = true;
       if (snap.scanPressed) this.pendingDisclose = true;
     }
+    // Start can synchronously pause or resume. The HUD must see this sample, and no gameplay
+    // inputs from the same sample should be queued once it has changed the Pause card.
+    if (snap.pausePressed) this.onPauseRequested?.();
   }
 
   isGamepadConnected(): boolean {
-    return this.padState.connected;
+    return this.rawPadState.connected;
   }
 
   /** Controller rumble and subtle phone haptics for hits and big moments. */

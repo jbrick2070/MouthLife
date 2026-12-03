@@ -290,6 +290,7 @@ export class TelemetryHudOverlay implements OverlayView {
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
     }
     this.paused = p;
+    if (p) this.input.pauseGamepadGameplay();
     this.audio?.setPaused(p);
     this.pauseBtnEl?.setAttribute('aria-expanded', p ? 'true' : 'false');
     if (this.pauseSheetEl) this.pauseSheetEl.style.display = p ? '' : 'none';
