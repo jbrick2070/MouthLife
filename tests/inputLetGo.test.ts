@@ -33,7 +33,7 @@ function target() {
 function page(mode: AppMode = 'ARCADE') {
   vi.useFakeTimers({ toFake: ['performance'] });
   const win = target();
-  const doc = { ...target(), visibilityState: 'visible' };
+  const doc = { ...target(), visibilityState: 'visible', querySelectorAll: () => [] };
   const canvas = { ...target(), setPointerCapture: () => {} };
   vi.stubGlobal('window', {
     addEventListener: win.addEventListener,
@@ -42,6 +42,7 @@ function page(mode: AppMode = 'ARCADE') {
     innerHeight: 844,
   });
   vi.stubGlobal('document', doc);
+  vi.stubGlobal('Element', class {});
 
   const input = new InputManager(canvas as unknown as HTMLCanvasElement);
   const orbitDrags: Array<[number, number]> = [];
@@ -80,6 +81,14 @@ function page(mode: AppMode = 'ARCADE') {
       paused = value;
       if (value) input.releaseAllPointers();
     },
+    keyDown(code: string, repeat = false) {
+      const preventDefault = vi.fn();
+      win.fire('keydown', { code, repeat, preventDefault });
+      return preventDefault;
+    },
+    keyUp(code: string): void {
+      win.fire('keyup', { code });
+    },
     downOnHud(id: number): void {
       win.fire('pointerdown', { ...pointer(id, 0, 0, 'touch', 1), target: null });
     },
@@ -115,6 +124,68 @@ function page(mode: AppMode = 'ARCADE') {
     sample: () => input.sampleSessionCommand(camera, { x: 0, z: 0 }, 0, false, 1 / 60),
   };
 }
+
+describe('keyboard abilities require a fresh press in active play', () => {
+  const bindings = [
+    ['KeyE', 'fireFlossRequested'],
+    ['KeyQ', 'fireRinseRequested'],
+    ['ShiftLeft', 'fireRinseRequested'],
+    ['ShiftRight', 'fireRinseRequested'],
+    ['KeyR', 'fireDiscloseRequested'],
+  ] as const;
+
+  it.each(bindings)('%s fires once until released and pressed again', (code, request) => {
+    const p = page('PULP_RESCUE');
+    p.keyDown(code);
+    expect(p.sample()[request]).toBe(true);
+    const preventDefault = p.keyDown(code, true);
+    expect(p.sample()[request]).toBe(false);
+    if (code === 'KeyR') expect(preventDefault).toHaveBeenCalledOnce();
+    p.keyDown(code, true);
+    expect(p.sample()[request]).toBe(false);
+    p.keyUp(code);
+    p.keyDown(code);
+    expect(p.sample()[request]).toBe(true);
+  });
+
+  it.each(bindings)('%s pressed during Pause stays idle through Resume', (code, request) => {
+    const p = page();
+    p.setPaused(true);
+    p.keyDown(code);
+    p.setPaused(false);
+    expect(p.sample()[request]).toBe(false);
+    p.keyDown(code, true);
+    expect(p.sample()[request]).toBe(false);
+    p.keyUp(code);
+    p.keyDown(code);
+    expect(p.sample()[request]).toBe(true);
+  });
+
+  it('does not queue gameplay abilities from Home', () => {
+    const p = page('HUB');
+    p.keyDown('KeyE');
+    p.keyDown('KeyQ');
+    p.keyDown('KeyR');
+    expect(p.sample()).toMatchObject({
+      fireFlossRequested: false,
+      fireRinseRequested: false,
+      fireDiscloseRequested: false,
+    });
+  });
+
+  it('leaves movement and scrubbing held across frames', () => {
+    const p = page();
+    p.keyDown('KeyW');
+    p.keyDown('Space');
+    expect(p.sample()).toMatchObject({ moveZ: -1, scrubHeld: true });
+    p.keyDown('KeyW', true);
+    p.keyDown('Space', true);
+    expect(p.sample()).toMatchObject({ moveZ: -1, scrubHeld: true });
+    p.keyUp('KeyW');
+    p.keyUp('Space');
+    expect(p.sample()).toMatchObject({ moveZ: 0, scrubHeld: false });
+  });
+});
 
 describe('a finger on the tooth lets go when the page stops hearing of it', () => {
   it('finger down, page hidden with no cancel and no blur: the next finger down steers', () => {

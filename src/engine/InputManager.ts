@@ -255,16 +255,17 @@ export class InputManager {
       if (code === 'Space' && target?.closest('button, a, [role="button"]')) return;
       this.keysDown.add(code);
 
+      const mode = this.currentModeGetter();
+      if (mode !== 'ARCADE' && mode !== 'PULP_RESCUE') return;
+      if (code === 'KeyR') e.preventDefault();
+      // Only a fresh press queues an ability. Movement and scrub use the held-key state above.
+      if (e.repeat || this.gameplayPausedGetter()) return;
       if (code === 'KeyE') {
         this.pendingFloss = true;
       } else if (code === 'KeyQ' || code === 'ShiftLeft' || code === 'ShiftRight') {
         this.pendingRinse = true;
       } else if (code === 'KeyR') {
-        const m = this.currentModeGetter();
-        if (m === 'ARCADE' || m === 'PULP_RESCUE') {
-          e.preventDefault();
-          this.pendingDisclose = true;
-        }
+        this.pendingDisclose = true;
       }
     });
 
