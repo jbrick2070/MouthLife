@@ -83,9 +83,8 @@ public final class AppCoordinator {
     private static let flossToolDefaultsKey = "mouthlife.pacer.flossToolStyle"
     private static let mouthwashDurationDefaultsKey = "mouthlife.pacer.mouthwashDurationStyle"
     private static let includeRinseDefaultsKey = "mouthlife.pacer.includeRinse"
-    /// The fluoride rinse step (ages 6 and up). Off until a grown-up turns it on in Settings, since
-    /// the brusher may be younger than 6.
-    public var includeRinse: Bool = false
+    /// The fluoride rinse step is on by default; the player can turn it off in Settings.
+    public var includeRinse: Bool = true
     // Brush reminders (a grown-up's choice), under the same names as the web edition.
     private static let remindersOnDefaultsKey = "mouthlife.reminders.on"
     private static let reminderMorningDefaultsKey = "mouthlife.reminders.morning"
@@ -274,7 +273,7 @@ public final class AppCoordinator {
             .flatMap(MouthwashDurationStyle.init(rawValue:)) ?? .totalCare60s
         self.mouthwashDurationStyle = persistedMouthwashStyle
         self.sceneController.pacerMouthwashDurationSec = persistedMouthwashStyle.durationSec
-        self.includeRinse = UserDefaults.standard.object(forKey: Self.includeRinseDefaultsKey) as? Bool ?? false
+        self.includeRinse = UserDefaults.standard.object(forKey: Self.includeRinseDefaultsKey) as? Bool ?? true
         // "Less Camera Motion" as it was left in Settings; the system's Reduce Motion is added on
         // top once the screen appears (RootContentView).
         if UserDefaults.standard.bool(forKey: Self.reduceMotionDefaultsKey) {
@@ -2322,7 +2321,7 @@ public final class AppCoordinator {
         coach = nil
         tutorialGate = TutorialGate()
         pendingDiveAfterTutorial = nil
-        includeRinse = false
+        includeRinse = true
         flossToolStyle = .flossPick
         sceneController.pacerFlossToolStyle = flossToolStyle
         mouthwashDurationStyle = .totalCare60s
