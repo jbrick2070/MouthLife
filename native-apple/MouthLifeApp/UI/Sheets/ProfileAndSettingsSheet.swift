@@ -455,6 +455,14 @@ public struct ProfileAndSettingsSheet: View {
                             .buttonStyle(MLGlassPillButtonStyle(tint: MLTheme.textSecondary))
                         }
 
+                        if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                           let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
+                            Text(verbatim: "MouthLife \(version) (\(build))")
+                                .font(.system(.caption, design: .rounded))
+                                .foregroundStyle(MLTheme.textSecondary)
+                                .textSelection(.enabled)
+                        }
+
                         Text(L10n.t(CharityInfo.clinicalDisclaimer))
                             .font(.system(.caption2, design: .rounded))
                             .foregroundStyle(MLTheme.textMuted)
