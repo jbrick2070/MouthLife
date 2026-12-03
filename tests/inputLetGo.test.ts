@@ -10,6 +10,7 @@ import { bindFlossRing } from '../src/ui/hudHelpers';
 // held then must let go by itself, or the brush scrubs on and every later touch is kept out.
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -30,6 +31,7 @@ function target() {
 
 /** A page with a canvas, just enough of one for the input to listen to, driven by hand. */
 function page(mode: AppMode = 'ARCADE') {
+  vi.useFakeTimers({ toFake: ['performance'] });
   const win = target();
   const doc = { ...target(), visibilityState: 'visible' };
   const canvas = { ...target(), setPointerCapture: () => {} };
@@ -45,10 +47,12 @@ function page(mode: AppMode = 'ARCADE') {
   const orbitDrags: Array<[number, number]> = [];
   const canvasPhases: CanvasPointerPhase[] = [];
   let rubTheTooth = false;
+  let paused = false;
   input.setHooks({
     onUserGesture: () => {},
     onOrbitDrag: (dYaw, dPitch) => orbitDrags.push([dYaw, dPitch]),
     getMode: () => mode,
+    isGameplayPaused: () => paused,
     onCanvasPointer: (phase) => {
       canvasPhases.push(phase);
       return rubTheTooth;
@@ -72,8 +76,16 @@ function page(mode: AppMode = 'ARCADE') {
     setRubTheTooth: (on: boolean) => {
       rubTheTooth = on;
     },
+    setPaused: (value: boolean) => {
+      paused = value;
+      if (value) input.releaseAllPointers();
+    },
+    downOnHud(id: number): void {
+      win.fire('pointerdown', { ...pointer(id, 0, 0, 'touch', 1), target: null });
+    },
     /** A pointer lands on the canvas: the window hears it first, as in a browser. */
     down(id: number, x: number, y: number, pointerType = 'touch'): void {
+      vi.advanceTimersByTime(40);
       const e = pointer(id, x, y, pointerType, 1);
       win.fire('pointerdown', e);
       canvas.fire('pointerdown', e);
@@ -83,6 +95,12 @@ function page(mode: AppMode = 'ARCADE') {
     },
     up(id: number, x = 0, y = 0, pointerType = 'touch'): void {
       win.fire('pointerup', pointer(id, x, y, pointerType, 0));
+    },
+    cancel(id: number): void {
+      win.fire('pointercancel', pointer(id, 0, 0, 'touch', 0));
+    },
+    loseCapture(id: number): void {
+      canvas.fire('lostpointercapture', pointer(id, 0, 0, 'touch', 0));
     },
     /** The page is hidden, and nothing else is said: no "cancelled", no loss of focus. */
     hide(): void {
@@ -130,8 +148,9 @@ describe('a finger on the tooth lets go when the page stops hearing of it', () =
     expect(p.input.isPointerSteering()).toBe(true);
   });
 
-  it('a second finger still neither takes over nor double-taps while the first is down', () => {
+  it.each(['On', 'Auto'])('a second finger neither takes over nor double-taps with steering %s', (steering) => {
     const p = page();
+    if (steering === 'On') p.input.setPointerSteerEnabled(true);
     p.down(1, 100, 400);
     p.down(2, 100, 400);
     expect(p.sample().fireFlossRequested).toBe(false);
@@ -169,6 +188,103 @@ describe('a finger on the tooth lets go when the page stops hearing of it', () =
     // a tap straight after is one tap, not the second half of a double-tap
     p.down(2, 100, 400);
     expect(p.sample().fireFlossRequested).toBe(false);
+  });
+});
+
+describe('canvas double-tap Floss has its own touch owner', () => {
+  it.each([[1, 2], [2, 1]])('ignores overlap with steering Off and lift order %i then %i', (first, second) => {
+    const p = page();
+    p.input.setPointerSteerEnabled(false);
+    p.down(1, 100, 400);
+    p.down(2, 140, 400);
+    const overlap = p.sample();
+    expect(overlap.fireFlossRequested).toBe(false);
+    expect(overlap.scrubHeld).toBe(false);
+    expect(overlap.moveX).toBe(0);
+    expect(overlap.moveZ).toBe(0);
+    p.up(first);
+    p.up(second);
+    expect(p.sample().fireFlossRequested).toBe(false);
+
+    // This sequential tap is close to the owner's tap and too far from the ignored tap.
+    p.down(3, 70, 400);
+    expect(p.sample()).toMatchObject({ fireFlossRequested: true, aimWorldPos: null, scrubHeld: false });
+    p.up(3);
+    expect(p.sample().fireFlossRequested).toBe(false);
+  });
+
+  it('releases the canceled owner even while the other contact is still down', () => {
+    const p = page();
+    p.input.setPointerSteerEnabled(false);
+    p.down(1, 100, 400);
+    p.down(2, 120, 400);
+    p.cancel(1);
+    expect(p.sample().fireFlossRequested).toBe(false);
+
+    p.down(3, 300, 500);
+    p.up(3);
+    p.down(4, 320, 500);
+    expect(p.sample().fireFlossRequested).toBe(true);
+  });
+
+  it('keeps the Floss owner through lost capture and a steering preference change', () => {
+    const p = page();
+    p.down(1, 100, 400);
+    p.loseCapture(1);
+    p.input.setPointerSteerEnabled(false);
+    p.down(2, 120, 400);
+    expect(p.sample().fireFlossRequested).toBe(false);
+    p.up(2);
+    p.up(1);
+    p.down(3, 120, 400);
+    expect(p.sample().fireFlossRequested).toBe(true);
+  });
+
+  it('starts fresh after pause without counting taps made while paused or a stale lift', () => {
+    const p = page();
+    p.input.setPointerSteerEnabled(false);
+    p.down(1, 100, 400);
+    p.setPaused(true);
+    p.down(2, 100, 400);
+    p.down(3, 120, 400);
+    expect(p.sample().fireFlossRequested).toBe(false);
+    p.setPaused(false);
+    p.up(1);
+    p.up(2);
+    p.up(3);
+    p.down(4, 100, 400);
+    expect(p.sample().fireFlossRequested).toBe(false);
+    p.up(4);
+    p.down(5, 120, 400);
+    expect(p.sample().fireFlossRequested).toBe(true);
+  });
+
+  it('accepts sequential canvas taps while a separate HUD contact holds scrub', () => {
+    const p = page();
+    p.input.setPointerSteerEnabled(false);
+    p.downOnHud(1);
+    p.input.setVirtualStick(1, 0, true);
+    p.down(2, 100, 400);
+    expect(p.sample().fireFlossRequested).toBe(false);
+    p.up(2);
+    p.down(3, 120, 400);
+    expect(p.sample()).toMatchObject({ fireFlossRequested: true, aimWorldPos: null, scrubHeld: true });
+  });
+
+  it('keeps pen double tap available without counting a pen down during a held touch', () => {
+    const p = page();
+    p.input.setPointerSteerEnabled(false);
+    p.down(1, 100, 400);
+    p.down(2, 120, 400, 'pen');
+    expect(p.sample().fireFlossRequested).toBe(false);
+    p.up(2, 120, 400, 'pen');
+    p.up(1);
+
+    p.down(2, 300, 500, 'pen');
+    expect(p.sample().fireFlossRequested).toBe(false);
+    p.up(2, 300, 500, 'pen');
+    p.down(2, 320, 500, 'pen');
+    expect(p.sample().fireFlossRequested).toBe(true);
   });
 });
 

@@ -79,11 +79,11 @@ export function isModalDialogOpen(
 
 const STEER_PREF_KEY = 'mouthlife.pointerSteer';
 /**
- * The steering pointer's input epoch (see `ScenePointerOwner`). It never moves here: the page lets
- * go by dropping the owner itself (`releaseAllPointers`), where the native view is left behind by
+ * The canvas pointers' input epoch (see `ScenePointerOwner`). It never moves here: the page lets
+ * go by dropping its owners (`releaseAllPointers`), where the native view is left behind by
  * its controller's `pointerEpoch`.
  */
-const STEER_EPOCH = 0;
+const POINTER_EPOCH = 0;
 
 /**
  * The browser's controllers, or none. A page whose Permissions Policy disallows gamepads gets an
@@ -162,6 +162,8 @@ export class InputManager {
   private steerNdc = new THREE.Vector2(0, 0);
   private steerSmooth = { moveX: 0, moveZ: 0 };
   private steerTarget: Vec2 | null = null;
+  // Canvas double-taps still need one touch owner when drag-to-steer is Off.
+  private readonly flossTapOwner = new ScenePointerOwner();
   private lastTap: { t: number; x: number; y: number } | null = null;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
@@ -311,27 +313,34 @@ export class InputManager {
       this.updateCursorNdc(e.clientX, e.clientY);
 
       if (mode === 'ARCADE' || mode === 'PULP_RESCUE') {
-        if (e.pointerType !== 'mouse' && this.steerOwner.holds(e.pointerId, this.livePointers, STEER_EPOCH)) return;
+        const isMouse = e.pointerType === 'mouse';
+        if (!isMouse && this.steerOwner.holds(e.pointerId, this.livePointers, POINTER_EPOCH)) return;
         // Double-tap anywhere on the tooth: auto-aimed Floss (snaps to the nearest alley mouth).
-        // A mouse double-click does the same through the browser's own dblclick (below), so it
+        // A mouse double-click does the same through the browser's own dblclick, so it
         // follows the player's double-click speed.
         this.lastPointerType = e.pointerType;
-        const tapNow = { t: performance.now(), x: e.clientX, y: e.clientY };
-        if (e.pointerType !== 'mouse' && isDoubleTap(this.lastTap, tapNow)) {
-          this.pendingFloss = true;
-          this.virtualFlossAim = null;
-          this.virtualFlossSmartAim = true;
-          this.lastTap = null;
-        } else {
-          this.lastTap = tapNow;
+        const recordTap = isMouse || (
+          !this.gameplayPausedGetter() &&
+          this.flossTapOwner.began(e.pointerId, this.livePointers, POINTER_EPOCH)
+        );
+        if (recordTap) {
+          const tapNow = { t: performance.now(), x: e.clientX, y: e.clientY };
+          if (!isMouse && isDoubleTap(this.lastTap, tapNow)) {
+            this.pendingFloss = true;
+            this.virtualFlossAim = null;
+            this.virtualFlossSmartAim = true;
+            this.lastTap = null;
+          } else {
+            this.lastTap = tapNow;
+          }
         }
         const shouldSteer = resolvePointerSteerForType(this.steerPref, e.pointerType);
-        if (e.pointerType === 'mouse') {
+        if (isMouse) {
           this.mouseButtons = e.buttons;
           if (e.button === 0) {
             this.mouseLeftHeld = true;
             if (shouldSteer) {
-              this.steerOwner.take(e.pointerId, STEER_EPOCH);
+              this.steerOwner.take(e.pointerId, POINTER_EPOCH);
               this.steerNdc.copy(this.cursorNdc);
             }
           } else if (e.button === 2) {
@@ -339,7 +348,7 @@ export class InputManager {
           }
         } else if (shouldSteer) {
           // One-thumb touch / pen: touch the tooth surface to sweep HYDRA-1 there while scrubbing
-          this.steerOwner.take(e.pointerId, STEER_EPOCH);
+          this.steerOwner.take(e.pointerId, POINTER_EPOCH);
           this.steerNdc.copy(this.cursorNdc);
           try {
             this.canvas.setPointerCapture(e.pointerId);
@@ -414,7 +423,10 @@ export class InputManager {
 
     const endPointer = (e: PointerEvent) => {
       // A lost capture is not a lifted finger: only an up or a cancel takes it off the screen.
-      if (e.type !== 'lostpointercapture') this.livePointers.delete(e.pointerId);
+      if (e.type !== 'lostpointercapture') {
+        this.livePointers.delete(e.pointerId);
+        this.flossTapOwner.ended([e.pointerId]);
+      }
       if (e.pointerType === 'mouse') {
         this.mouseButtons = e.buttons;
         if ((e.buttons & 1) === 0) this.mouseLeftHeld = false;
@@ -447,6 +459,7 @@ export class InputManager {
     this.mouseLeftHeld = false;
     this.mouseButtons = 0;
     this.steerOwner.releaseAll();
+    this.flossTapOwner.releaseAll();
     this.livePointers.clear();
     this.orbitPointerId = null;
     if (this.touchPointerId !== null) {
