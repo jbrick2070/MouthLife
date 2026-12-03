@@ -260,7 +260,7 @@ export class CompanionHubOverlay implements OverlayView {
 
   private keyHandler = (e: KeyboardEvent): void => {
     if (this.activeModal === 'none') return;
-    if (e.key === 'Escape' && !e.repeat) {
+    if (e.key === 'Escape' && !e.repeat && !e.isComposing) {
       e.preventDefault();
       this.closeActiveModal();
       return;

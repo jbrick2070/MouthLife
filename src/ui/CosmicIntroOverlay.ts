@@ -129,7 +129,7 @@ export class CosmicIntroOverlay implements OverlayView {
   private keyHandler = (e: KeyboardEvent): void => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     if (this.restoreOpen) {
-      if (e.key === 'Escape') this.closeRestore();
+      if (e.key === 'Escape' && !e.isComposing) this.closeRestore();
       return; // typing a code must not turn the pages
     }
     if (e.key === 'ArrowRight') {
