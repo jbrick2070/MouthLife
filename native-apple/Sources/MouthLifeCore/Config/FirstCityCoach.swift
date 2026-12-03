@@ -96,7 +96,7 @@ public enum FirstCityCoach {
     /// The same English as the web, so both editions share the translations.
     public static func line(_ step: Step, short: Bool) -> String {
         switch step {
-        case .sweep: return short ? "Scrub the plaque" : "Steer over the yellow plaque to scrub it off"
+        case .sweep: return short ? "Drag to scrub a tooth" : "Drag on a tooth to move and scrub"
         case .helper: return short ? "Scrub a glowing ring" : "Scrub a glowing ring to bring a helper back"
         case .scan: return short ? "Try Scan" : "Try Scan. It shows the plaque you missed"
         case .surge: return short ? "Fire Surge!" : "Surge is full. Fire it for a big wave!"

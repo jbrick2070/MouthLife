@@ -9,6 +9,7 @@ import {
   coachCurrentStep,
   coachFinished,
   newCoachState,
+  webCoachLines,
   type CoachEvent,
   type CoachState,
 } from '../src/config/firstCityCoach';
@@ -84,10 +85,20 @@ describe('first-city coach', () => {
   });
 
   it('has a short line for every step that fits a phone’s one-line HUD', () => {
-    for (const id of COACH_STEP_ORDER) {
-      expect(COACH_LINES[id].short.length, id).toBeLessThanOrEqual(21);
-      expect(COACH_LINES[id].full.length, id).toBeLessThanOrEqual(48);
+    for (const { short, full } of [...Object.values(COACH_LINES), webCoachLines('sweep', 'off')]) {
+      expect(short.length, short).toBeLessThanOrEqual(21);
+      expect(full.length, full).toBeLessThanOrEqual(48);
     }
+  });
+
+  it('teaches the pad in Auto or Off and direct steering only when explicitly On', () => {
+    expect(webCoachLines('sweep', 'auto')).toEqual({
+      short: 'Drag the scrub pad',
+      full: 'Drag the scrub pad to move and scrub',
+    });
+    expect(webCoachLines('sweep', 'off')).toEqual(webCoachLines('sweep', 'auto'));
+    expect(webCoachLines('sweep', 'on')).toEqual(COACH_LINES.sweep);
+    expect(webCoachLines('helper', 'off')).toEqual(COACH_LINES.helper);
   });
 
   it('is translated in all seven other languages, short enough for a phone’s goal line', () => {
@@ -96,11 +107,11 @@ describe('first-city coach', () => {
     const wide = new Set(['ja', 'zh', 'ko']);
     for (const lang of ['es', 'fr', 'de', 'pt', 'ja', 'zh', 'ko']) {
       const catalog: Record<string, string> = JSON.parse(readFileSync(`src/i18n/locales/${lang}.json`, 'utf8'));
-      for (const id of COACH_STEP_ORDER) {
-        for (const english of [COACH_LINES[id].short, COACH_LINES[id].full]) {
+      for (const { short, full } of [...Object.values(COACH_LINES), webCoachLines('sweep', 'off')]) {
+        for (const english of [short, full]) {
           expect(catalog[english], `${lang}: ${english}`).toBeTruthy();
         }
-        expect([...catalog[COACH_LINES[id].short]].length, `${lang}: ${id}`).toBeLessThanOrEqual(wide.has(lang) ? 18 : 36);
+        expect([...catalog[short]].length, `${lang}: ${short}`).toBeLessThanOrEqual(wide.has(lang) ? 18 : 36);
       }
     }
   });

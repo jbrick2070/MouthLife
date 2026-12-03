@@ -1,12 +1,12 @@
 import { getWorldDentalLesson } from '../config/dentalChart';
 import {
   COACH_DONE_HINT_KEY,
-  COACH_LINES,
   coachAdvance,
   coachApplies,
   coachCurrentStep,
   coachFinished,
   newCoachState,
+  webCoachLines,
   type CoachEvent,
   type CoachState,
   type CoachStepId,
@@ -1349,8 +1349,14 @@ export class TelemetryHudOverlay implements OverlayView {
       this.coachStepShown = coachStep;
       let shown: string;
       if (coachStep) {
-        this.fullObjectiveText = `🎯 ${uiTranslator.t(COACH_LINES[coachStep].full)}`;
-        shown = compact ? `🎯 ${uiTranslator.t(COACH_LINES[coachStep].short)}` : this.fullObjectiveText;
+        const lines = webCoachLines(coachStep, this.input.getPointerSteerPreference());
+        const full = `🎯 ${uiTranslator.t(lines.full)}`;
+        if (coachStep === 'sweep' && this.paused && full !== this.fullObjectiveText) {
+          const pauseObjective = this.pauseSheetEl?.querySelector('#pause-objective');
+          if (pauseObjective) pauseObjective.textContent = full;
+        }
+        this.fullObjectiveText = full;
+        shown = compact ? `🎯 ${uiTranslator.t(lines.short)}` : full;
       } else {
         const sealedArr = this.session.sealedDistricts;
         const objectiveInput: ObjectiveInput = {

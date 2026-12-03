@@ -7,6 +7,8 @@
  * `FirstCityCoach.swift`; `tests/firstCityCoach.test.ts` and `FirstCityCoachTests.swift` share cases.
  */
 
+import type { PointerSteerPref } from '../engine/InputManager';
+
 /** The city that teaches. */
 export const COACH_WORLD_ID = 'world_1';
 /** Kept with the other one-time hints (`mouthlife.hintsSeen`), outside the save and its Sync Code. */
@@ -99,13 +101,23 @@ export function coachCurrentStep(state: CoachState, ctx: CoachContext): CoachSte
 
 /** The coach's words: the whole line, and the short one a phone's single-line HUD can hold. */
 export const COACH_LINES: Readonly<Record<CoachStepId, { full: string; short: string }>> = {
-  sweep: { full: 'Steer over the yellow plaque to scrub it off', short: 'Scrub the plaque' },
+  sweep: { full: 'Drag on a tooth to move and scrub', short: 'Drag to scrub a tooth' },
   helper: { full: 'Scrub a glowing ring to bring a helper back', short: 'Scrub a glowing ring' },
   scan: { full: 'Try Scan. It shows the plaque you missed', short: 'Try Scan' },
   surge: { full: 'Surge is full. Fire it for a big wave!', short: 'Fire Surge!' },
   seal: { full: 'Clean the whole zone to seal it gold', short: 'Clean the whole zone' },
   floss: { full: 'Floss through the narrow gap', short: 'Floss through the gap' },
 };
+
+const PAD_SWEEP_LINES = {
+  full: 'Drag the scrub pad to move and scrub',
+  short: 'Drag the scrub pad',
+};
+
+export function webCoachLines(step: CoachStepId, steerPref: PointerSteerPref): { full: string; short: string } {
+  // The pad is available in Auto and Off. In Auto, direct steering depends on the pointer type.
+  return step === 'sweep' && steerPref !== 'on' ? PAD_SWEEP_LINES : COACH_LINES[step];
+}
 
 /** Who gets the coach: a new player's city 1, until it has finished once on this device. */
 export function coachApplies(worldId: string, mode: 'ARCADE' | 'PULP_RESCUE', cityCompleted: boolean, seenHints: ReadonlySet<string>): boolean {
