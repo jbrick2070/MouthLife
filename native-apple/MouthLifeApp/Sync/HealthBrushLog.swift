@@ -4,7 +4,7 @@ import HealthKit
 #endif
 
 /// Saves each brush to Apple Health as a Toothbrushing entry, once a grown-up turns it on (in
-/// Settings, on the card after the first brush, or from the brush screen's heart). MouthLife only
+/// Settings, on the first-brush card, or from the brush screen's heart). MouthLife only
 /// writes, and only toothbrushing: it never reads anything from Health. Health keeps the
 /// entries on the device (and in the owner's iCloud, if they chose that).
 @MainActor
@@ -24,6 +24,18 @@ enum HealthBrushLog {
     #if os(iOS) && canImport(HealthKit)
     private static let store = HKHealthStore()
     private static var brushType: HKCategoryType { HKCategoryType(.toothbrushingEvent) }
+    private static let pendingKey = "mouthlife.health.pendingBrushes"
+    private static let pendingLimit = 32
+    private struct PendingBrush: Codable, Equatable {
+        let sessionId: String
+        let duration: Double
+        let end: Date
+    }
+    private static var pending: [PendingBrush] = {
+        guard let data = UserDefaults.standard.data(forKey: pendingKey) else { return [] }
+        return (try? JSONDecoder().decode([PendingBrush].self, from: data)) ?? []
+    }()
+    private static var flushing = false
 
     /// Whether Health currently lets MouthLife save toothbrushing (the owner can change it in the
     /// Health app at any time).
@@ -42,16 +54,17 @@ enum HealthBrushLog {
     #endif
 
     /// Shows Apple's Health sheet the first time; after that the system remembers the answer and
-    /// this just reports it. True only if toothbrushing may be saved.
-    static func requestPermission() async -> Bool {
+    /// this just reports it. Nil means the request failed before obtaining a decision.
+    static func requestPermission() async -> Bool? {
         #if os(iOS) && canImport(HealthKit)
         guard isAvailable else { return false }
         do {
             try await store.requestAuthorization(toShare: [brushType], read: [])
         } catch {
-            return false
+            crumb("Health authorization request did not complete")
         }
-        return isAllowed
+        if isAllowed { return true }
+        return isDenied ? false : nil
         #else
         return false
         #endif
@@ -61,23 +74,61 @@ enum HealthBrushLog {
     /// resend (a watch brush arriving twice) replace the entry instead of adding a second one.
     static func save(brushedSec: Double, endedAt: Date, sessionId: String) {
         #if os(iOS) && canImport(HealthKit)
-        guard brushedSec >= minimumBrushSec, isAllowed else { return }
-        let end = min(endedAt, Date())
-        let sample = HKCategorySample(
-            type: brushType,
-            value: HKCategoryValue.notApplicable.rawValue,
-            start: end.addingTimeInterval(-brushedSec),
-            end: end,
-            metadata: [
-                HKMetadataKeySyncIdentifier: "mouthlife.brush.\(sessionId)",
-                HKMetadataKeySyncVersion: 1,
-            ]
-        )
-        Task {
-            // Health may be locked (the phone locked mid-brush) or turned off since: then the
-            // brush just isn't saved there; the game's own record is unaffected.
-            try? await store.save(sample)
+        guard brushedSec.isFinite, brushedSec >= minimumBrushSec, isAllowed else { return }
+        if !pending.contains(where: { $0.sessionId == sessionId }) {
+            pending.append(PendingBrush(sessionId: sessionId, duration: brushedSec, end: min(endedAt, Date())))
+            if pending.count > pendingLimit { pending.removeFirst(pending.count - pendingLimit) }
+            persistPending()
+        }
+        retryPendingWrites()
+        #endif
+    }
+
+    static func retryPendingWrites() {
+        #if os(iOS) && canImport(HealthKit)
+        guard isAllowed, !pending.isEmpty, !flushing else { return }
+        flushing = true
+        Task { @MainActor in
+            defer { flushing = false }
+            var attempted = Set<String>()
+            while isAllowed, let brush = pending.first(where: { !attempted.contains($0.sessionId) }) {
+                attempted.insert(brush.sessionId)
+                let sample = HKCategorySample(
+                    type: brushType,
+                    value: HKCategoryValue.notApplicable.rawValue,
+                    start: brush.end.addingTimeInterval(-brush.duration),
+                    end: brush.end,
+                    metadata: [
+                        HKMetadataKeySyncIdentifier: "mouthlife.brush.\(brush.sessionId)",
+                        HKMetadataKeySyncVersion: 1,
+                    ]
+                )
+                do {
+                    try await store.save(sample)
+                    pending.removeAll { $0 == brush }
+                    persistPending()
+                } catch {
+                    crumb("Health brush write failed; queued for retry")
+                }
+            }
         }
         #endif
     }
+
+    static func discardPendingWrites() {
+        #if os(iOS) && canImport(HealthKit)
+        pending.removeAll()
+        persistPending()
+        #endif
+    }
+
+    #if os(iOS) && canImport(HealthKit)
+    private static func persistPending() {
+        if pending.isEmpty {
+            UserDefaults.standard.removeObject(forKey: pendingKey)
+        } else if let data = try? JSONEncoder().encode(pending) {
+            UserDefaults.standard.set(data, forKey: pendingKey)
+        }
+    }
+    #endif
 }

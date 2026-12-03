@@ -101,6 +101,7 @@ public final class AppCoordinator {
     private static let healthPermissionPendingDefaultsKey = "mouthlife.health.permissionPending"
     public private(set) var healthAsked = false
     public private(set) var healthPermissionInFlight = false
+    @ObservationIgnored private var healthRequestGeneration = 0
     /// The last brush, so the one saying yes to Health right after it gets it saved too.
     @ObservationIgnored private var lastBrushForHealth: (sec: Double, endedAt: Date, sessionId: String)?
     /// The one-time question is due but something else was up: it shows once that is closed.
@@ -506,6 +507,8 @@ public final class AppCoordinator {
     /// shows the first time) or off. `done` gets whether it is on.
     public func setHealthLog(_ on: Bool, done: @escaping (Bool) -> Void) {
         NativeSoundEngine.shared.playUiTap()
+        healthRequestGeneration += 1
+        let generation = healthRequestGeneration
         // A choice in Settings also answers the one-time question.
         if !healthAsked {
             healthAsked = true
@@ -513,20 +516,25 @@ public final class AppCoordinator {
         }
         guard on else {
             UserDefaults.standard.removeObject(forKey: Self.healthPermissionPendingDefaultsKey)
+            HealthBrushLog.discardPendingWrites()
             healthLogOn = false
             UserDefaults.standard.set(false, forKey: Self.healthLogDefaultsKey)
             done(false)
             return
         }
         Task { @MainActor in
-            let allowed = await HealthBrushLog.requestPermission()
-            UserDefaults.standard.removeObject(forKey: Self.healthPermissionPendingDefaultsKey)
+            let decision = await HealthBrushLog.requestPermission()
+            guard self.healthRequestGeneration == generation else { return }
+            if decision != nil { UserDefaults.standard.removeObject(forKey: Self.healthPermissionPendingDefaultsKey) }
+            let allowed = decision == true
             self.healthLogOn = allowed
             UserDefaults.standard.set(allowed, forKey: Self.healthLogDefaultsKey)
             // The brush that prompted the yes goes to Health too (its sync id keeps it single).
             if allowed, let b = self.lastBrushForHealth, Date().timeIntervalSince(b.endedAt) < Self.healthCatchUpSec {
                 HealthBrushLog.save(brushedSec: b.sec, endedAt: b.endedAt, sessionId: b.sessionId)
             }
+            if allowed { HealthBrushLog.retryPendingWrites() }
+            if decision == false { HealthBrushLog.discardPendingWrites() }
             self.lastBrushForHealth = nil
             done(allowed)
         }
@@ -656,6 +664,7 @@ public final class AppCoordinator {
     // MARK: - Apple Watch
 
     private static let watchLedgerDefaultsKey = "mouthlife.watch.importLedger"
+    private static let watchEraseCutoffDefaultsKey = "mouthlife.watch.eraseCutoff"
     private static let watchSettingsRevisionDefaultsKey = "mouthlife.watch.settingsRevision"
 
     /// Listens for brushes finished on the paired Apple Watch and tells it the grown-up's settings.
@@ -2167,6 +2176,8 @@ public final class AppCoordinator {
             refreshReminders()
             // Health access taken away in Settings meanwhile: show it as off (the heart comes back).
             if healthLogOn && !HealthBrushLog.isAllowed { healthLogOn = false }
+            if healthLogOn { HealthBrushLog.retryPendingWrites() }
+            if HealthBrushLog.isDenied { HealthBrushLog.discardPendingWrites() }
             healthAskMayShow()
             // A brush card whose floss offer ran out while away goes now.
             if let card = brushResult, card.offersFloss, !card.flossOfferStillOpen(now: Date()) {
@@ -2318,7 +2329,6 @@ public final class AppCoordinator {
     /// times, every "seen" flag (the brush intro card, How to Play, the one-time hints with the
     /// first-city coach) and the brush settings (the rinse step and its length, the floss tool,
     /// reminders and their times, Apple Health).
-    private static let watchEraseCutoffDefaultsKey = "mouthlife.watch.eraseCutoff"
     private static let erasedDefaultsKeys: [String] = [
         lastBrushDefaultsKey, lastFullBrushDefaultsKey, fullBrushTimesDefaultsKey,
         brushIntroSeenDefaultsKey,
@@ -2368,6 +2378,8 @@ public final class AppCoordinator {
         healthPrompt = nil
         brushAfterHealthAnswer = false
         healthPermissionInFlight = false
+        healthRequestGeneration += 1
+        HealthBrushLog.discardPendingWrites()
         lastBrushForHealth = nil
 
         // The save and every copy of it. Taking the fresh save rewrites the widgets' snapshot from
