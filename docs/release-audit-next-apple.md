@@ -19,3 +19,10 @@ Status: planned; none of these checks are recorded as passed.
 ## Release gate
 
 Record the exact Git commit and archive/build uploaded, the result of each required check, unresolved issues and owner decisions. Do not mark the audit complete or upload a replacement build based solely on a code diff. Determine whether the fixes belong in a replacement 1.0.1 build or the next App Store version based on actual App Store Connect status; use 1.0.2 only if that is the intended next version.
+
+## Cross-platform parity and unfinished work
+
+- Inventory local Git stashes, uncommitted changes, unmerged branches and other active development machines or worktrees without applying or discarding them. The older Windows checkout inspected on December 2 has no local Git stashes, but that does not establish whether any exist on the Mac or elsewhere. Compare candidates with the latest source and released builds; catalog language and bug fixes as included, missing, superseded or needing review.
+- Retest the rinse default and saved choices on web and Android as well as Apple, including storage unavailable and erase/reset. Verify translations for all supported languages and keep user-facing wording in sync.
+- Display the actual installed version and build in Android settings using Android package metadata, and identify the deployed web build separately. Do not substitute the web package version for Android's native versionCode/versionName. Apple settings reads its actual bundle version and build.
+- Investigate Android health integration independently: verify current platform APIs and actual support for toothbrushing before proposing any mapping. Do not assume feature parity or collect health data without consent.
