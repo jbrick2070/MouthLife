@@ -15,6 +15,7 @@ afterEach(() => {
 });
 
 type Listener = (e: Record<string, unknown>) => void;
+type KeyModifiers = Partial<Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>>;
 
 /** Something that takes listeners and can be made to fire them, as a window or an element does. */
 function target() {
@@ -81,13 +82,13 @@ function page(mode: AppMode = 'ARCADE') {
       paused = value;
       if (value) input.releaseAllPointers();
     },
-    keyDown(code: string, repeat = false) {
-      const preventDefault = vi.fn();
-      win.fire('keydown', { code, repeat, preventDefault });
-      return preventDefault;
+    keyDown(code: string, repeat = false, modifiers: KeyModifiers = {}): Event {
+      const event = new Event('keydown', { cancelable: true });
+      win.fire('keydown', { code, repeat, ...modifiers, preventDefault: () => event.preventDefault() });
+      return event;
     },
-    keyUp(code: string): void {
-      win.fire('keyup', { code });
+    keyUp(code: string, modifiers: KeyModifiers = {}): void {
+      win.fire('keyup', { code, ...modifiers });
     },
     downOnHud(id: number): void {
       win.fire('pointerdown', { ...pointer(id, 0, 0, 'touch', 1), target: null });
@@ -136,11 +137,15 @@ describe('keyboard abilities require a fresh press in active play', () => {
 
   it.each(bindings)('%s fires once until released and pressed again', (code, request) => {
     const p = page('PULP_RESCUE');
-    p.keyDown(code);
+    const modifiers = { shiftKey: code.startsWith('Shift') };
+    const firstDown = p.keyDown(code, false, modifiers);
     expect(p.sample()[request]).toBe(true);
-    const preventDefault = p.keyDown(code, true);
+    const repeatedDown = p.keyDown(code, true, modifiers);
     expect(p.sample()[request]).toBe(false);
-    if (code === 'KeyR') expect(preventDefault).toHaveBeenCalledOnce();
+    if (code === 'KeyR') {
+      expect(firstDown.defaultPrevented).toBe(true);
+      expect(repeatedDown.defaultPrevented).toBe(true);
+    }
     p.keyDown(code, true);
     expect(p.sample()[request]).toBe(false);
     p.keyUp(code);
@@ -184,6 +189,53 @@ describe('keyboard abilities require a fresh press in active play', () => {
     p.keyUp('KeyW');
     p.keyUp('Space');
     expect(p.sample()).toMatchObject({ moveZ: 0, scrubHeld: false });
+  });
+});
+
+describe('desktop browser shortcuts', () => {
+  const modifiers = [
+    { name: 'Control', flags: { ctrlKey: true } },
+    { name: 'Command', flags: { metaKey: true } },
+    { name: 'Alt', flags: { altKey: true } },
+    { name: 'Control+Alt', flags: { ctrlKey: true, altKey: true } },
+  ];
+
+  it.each(modifiers)('leaves $name chords available to the browser', ({ flags }) => {
+    const p = page();
+    for (const repeat of [false, true]) {
+      for (const code of ['KeyR', 'KeyE', 'KeyQ', 'KeyW', 'Space', 'ArrowLeft']) {
+        expect(p.keyDown(code, repeat, flags).defaultPrevented).toBe(false);
+      }
+      expect(p.sample()).toMatchObject({
+        moveX: 0,
+        moveZ: 0,
+        scrubHeld: false,
+        fireFlossRequested: false,
+        fireRinseRequested: false,
+        fireDiscloseRequested: false,
+      });
+    }
+  });
+
+  it('releases held movement and scrub when a modifier is pressed before keyup', () => {
+    const p = page();
+    p.keyDown('KeyW', false, { shiftKey: true });
+    p.keyDown('Space');
+    expect(p.sample()).toMatchObject({ moveZ: -1, scrubHeld: true });
+    p.keyUp('KeyW', { metaKey: true });
+    p.keyUp('Space', { ctrlKey: true });
+    expect(p.sample()).toMatchObject({ moveZ: 0, scrubHeld: false });
+  });
+
+  it('keeps Scan silent when Control is released before R repeats', () => {
+    const p = page();
+    expect(p.keyDown('KeyR', false, { ctrlKey: true }).defaultPrevented).toBe(false);
+    expect(p.sample().fireDiscloseRequested).toBe(false);
+    expect(p.keyDown('KeyR', true).defaultPrevented).toBe(true);
+    expect(p.sample().fireDiscloseRequested).toBe(false);
+    p.keyUp('KeyR');
+    expect(p.keyDown('KeyR').defaultPrevented).toBe(true);
+    expect(p.sample().fireDiscloseRequested).toBe(true);
   });
 });
 

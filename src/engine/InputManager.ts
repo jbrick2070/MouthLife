@@ -247,6 +247,7 @@ export class InputManager {
   private bindEvents(): void {
     window.addEventListener('keydown', (e) => {
       this.onUserGesture?.();
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target instanceof Element ? e.target : null;
       const tag = target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || isModalDialogOpen()) return;
