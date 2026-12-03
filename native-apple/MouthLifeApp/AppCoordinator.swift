@@ -102,6 +102,9 @@ public final class AppCoordinator {
     public private(set) var healthAsked = false
     public private(set) var healthPermissionInFlight = false
     @ObservationIgnored private var healthRequestGeneration = 0
+    private var healthPermissionPending: Bool {
+        UserDefaults.standard.bool(forKey: Self.healthPermissionPendingDefaultsKey)
+    }
     /// The last brush, so the one saying yes to Health right after it gets it saved too.
     @ObservationIgnored private var lastBrushForHealth: (sec: Double, endedAt: Date, sessionId: String)?
     /// The one-time question is due but something else was up: it shows once that is closed.
@@ -434,6 +437,8 @@ public final class AppCoordinator {
         noteBrushEnded(at: p.stageEndedAt, full: p.fullBrush, brushedAt: p.brushingEndedAt)
         if healthLogOn {
             HealthBrushLog.save(brushedSec: p.brushedSec, endedAt: p.brushingEndedAt, sessionId: p.sessionId)
+        } else if healthPermissionPending {
+            HealthBrushLog.save(brushedSec: p.brushedSec, endedAt: p.brushingEndedAt, sessionId: p.sessionId, awaitingPermission: true)
         }
         save = saveSystem.getSave()
     }
@@ -546,6 +551,12 @@ public final class AppCoordinator {
     /// a real brush, only where Health exists, never while Health is already on, never in the game.
     private func offerHealthAfterBrush(sec: Double, endedAt: Date, sessionId: String) {
         guard HealthBrushLog.isAvailable, !healthLogOn, sec >= HealthBrushLog.minimumBrushSec else { return }
+        // Yes was chosen in-app, but Apple's sheet has not returned a decision. Keep app-origin
+        // brushes across relaunches and send them only once Health logging is authorized.
+        if healthPermissionPending {
+            HealthBrushLog.save(brushedSec: sec, endedAt: endedAt, sessionId: sessionId, awaitingPermission: true)
+            return
+        }
         lastBrushForHealth = (sec, endedAt, sessionId)
         guard !healthAsked else { return }
         healthAskDue = true
@@ -1560,7 +1571,7 @@ public final class AppCoordinator {
     private func startBrushAskingHealthFirst() {
         guard healthPrompt == nil, !brushAfterHealthAnswer, !healthPermissionInFlight else { return }
         // An earlier Yes still counts as the answer if the app closed before Apple's sheet finished.
-        if HealthBrushLog.isAvailable, UserDefaults.standard.bool(forKey: Self.healthPermissionPendingDefaultsKey) {
+        if HealthBrushLog.isAvailable, healthPermissionPending {
             brushAfterHealthAnswer = true
             continueHealthPermission()
             return

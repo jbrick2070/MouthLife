@@ -72,15 +72,15 @@ enum HealthBrushLog {
 
     /// Saves one brush: `brushedSec` of brushing that ended at `endedAt`. `sessionId` makes a
     /// resend (a watch brush arriving twice) replace the entry instead of adding a second one.
-    static func save(brushedSec: Double, endedAt: Date, sessionId: String) {
+    static func save(brushedSec: Double, endedAt: Date, sessionId: String, awaitingPermission: Bool = false) {
         #if os(iOS) && canImport(HealthKit)
-        guard brushedSec.isFinite, brushedSec >= minimumBrushSec, isAllowed else { return }
+        guard brushedSec.isFinite, brushedSec >= minimumBrushSec, awaitingPermission || isAllowed else { return }
         if !pending.contains(where: { $0.sessionId == sessionId }) {
             pending.append(PendingBrush(sessionId: sessionId, duration: brushedSec, end: min(endedAt, Date())))
             if pending.count > pendingLimit { pending.removeFirst(pending.count - pendingLimit) }
             persistPending()
         }
-        retryPendingWrites()
+        if !awaitingPermission { retryPendingWrites() }
         #endif
     }
 
