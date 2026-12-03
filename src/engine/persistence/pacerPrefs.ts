@@ -4,8 +4,8 @@
  */
 
 /**
- * Whether the fluoride rinse step follows brushing and flossing. It is for ages 6 and up, so it stays
- * off until a grown-up turns it on (behind the grown-up question).
+ * Whether the fluoride rinse step follows brushing and flossing. It defaults on; saved choices
+ * still take precedence.
  */
 export const INCLUDE_RINSE_KEY = 'mouthlife.pacer.includeRinse';
 /** The floss tool and rinse length chosen in the 2-Minute Brush (BrushAlongOverlay reads them). */
@@ -22,9 +22,10 @@ let unsavedThisVisit: boolean | null = null;
 export function readIncludeRinse(): boolean {
   if (unsavedThisVisit !== null) return unsavedThisVisit;
   try {
-    return window.localStorage.getItem(INCLUDE_RINSE_KEY) === '1';
+    const saved = window.localStorage.getItem(INCLUDE_RINSE_KEY);
+    return saved === null ? true : saved === '1';
   } catch {
-    return false;
+    return true;
   }
 }
 
