@@ -263,7 +263,7 @@ export class InputManager {
       this.keysDown.add(code);
       if (code === 'KeyE') {
         this.pendingFloss = true;
-      } else if (code === 'KeyQ' || code === 'ShiftLeft' || code === 'ShiftRight') {
+      } else if (code === 'KeyQ') {
         this.pendingRinse = true;
       } else if (code === 'KeyR') {
         this.pendingDisclose = true;

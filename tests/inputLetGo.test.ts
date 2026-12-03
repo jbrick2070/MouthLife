@@ -134,17 +134,14 @@ describe('keyboard abilities require a fresh press in active play', () => {
   const bindings = [
     ['KeyE', 'fireFlossRequested'],
     ['KeyQ', 'fireRinseRequested'],
-    ['ShiftLeft', 'fireRinseRequested'],
-    ['ShiftRight', 'fireRinseRequested'],
     ['KeyR', 'fireDiscloseRequested'],
   ] as const;
 
   it.each(bindings)('%s fires once until released and pressed again', (code, request) => {
     const p = page('PULP_RESCUE');
-    const modifiers = { shiftKey: code.startsWith('Shift') };
-    const firstDown = p.keyDown(code, false, modifiers);
+    const firstDown = p.keyDown(code);
     expect(p.sample()[request]).toBe(true);
-    const repeatedDown = p.keyDown(code, true, modifiers);
+    const repeatedDown = p.keyDown(code, true);
     expect(p.sample()[request]).toBe(false);
     if (code === 'KeyR') {
       expect(firstDown.defaultPrevented).toBe(true);
@@ -297,6 +294,28 @@ describe('desktop browser shortcuts', () => {
         fireDiscloseRequested: false,
       });
     }
+  });
+
+  it.each(['ShiftLeft', 'ShiftRight'])('leaves %s available for reverse Tab without using Surge', (code) => {
+    const p = page();
+    const shifted = { shiftKey: true };
+    expect(p.keyDown(code, false, shifted).defaultPrevented).toBe(false);
+    expect(p.sample().fireRinseRequested).toBe(false);
+    expect(p.keyDown('Tab', false, shifted).defaultPrevented).toBe(false);
+    p.keyUp('Tab', shifted);
+    p.keyUp(code);
+    expect(p.sample().fireRinseRequested).toBe(false);
+  });
+
+  it('retains one Surge per Q press while Shift is held', () => {
+    const p = page('PULP_RESCUE');
+    const shifted = { shiftKey: true };
+    p.keyDown('ShiftLeft', false, shifted);
+    expect(p.sample().fireRinseRequested).toBe(false);
+    p.keyDown('KeyQ', false, shifted);
+    expect(p.sample().fireRinseRequested).toBe(true);
+    p.keyDown('KeyQ', true, shifted);
+    expect(p.sample().fireRinseRequested).toBe(false);
   });
 
   it('releases held movement and scrub when a modifier is pressed before keyup', () => {
