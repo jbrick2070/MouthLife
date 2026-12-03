@@ -723,17 +723,22 @@ public struct ArcadeHudView: View {
 
     private var scanButton: some View {
         // Disclosing Dye Sonar Scan (#ff2ea8)
-        Button {
+        let isCoolingDown = snapshot.discloseCooldown > 0.05
+        let seconds = Int(snapshot.discloseCooldown.rounded(.up))
+        let cooldownValue = isCoolingDown
+            ? L10n.t(seconds == 1 ? "1 second remaining" : "\(seconds) seconds remaining")
+            : ""
+        return Button {
             onFireDisclose()
         } label: {
             VStack(spacing: 2) {
                 Image(systemName: "waveform.path.ecg")
                     .font(.system(size: 18, weight: .bold))
-                Text(L10n.t(snapshot.discloseCooldown > 0.05 ? String(format: "%.1fs", snapshot.discloseCooldown) : "SCAN"))
+                Text(L10n.t(isCoolingDown ? String(format: "%.1fs", snapshot.discloseCooldown) : "SCAN"))
                     .font(.system(size: 9, weight: .heavy, design: .rounded))
                     .monospacedDigit()
             }
-            .foregroundStyle(snapshot.discloseCooldown > 0.05 ? MLTheme.textMuted : MLTheme.discloseMagenta)
+            .foregroundStyle(isCoolingDown ? MLTheme.textMuted : MLTheme.discloseMagenta)
             .frame(width: 54, height: 54)
             .background(Circle().fill(MLTheme.cardElevated))
             .overlay(Circle().strokeBorder(MLTheme.discloseMagenta.opacity(0.55), lineWidth: 1.4))
@@ -742,18 +747,21 @@ public struct ArcadeHudView: View {
             .shadow(color: coachStep == .scan ? MLTheme.fluorapatiteGold.opacity(0.7) : .clear, radius: 10)
         }
         .buttonStyle(.plain)
-        .disabled(snapshot.discloseCooldown > 0.05)
+        .disabled(isCoolingDown)
+        .accessibilityLabel(Text(verbatim: L10n.t("SCAN")))
+        .accessibilityValue(Text(verbatim: cooldownValue))
     }
 
     private var surgeButton: some View {
         // Ion Rinse Surge Wave
-        Button {
+        let chargePercent = min(99, Int(snapshot.surgeMeter.rounded()))
+        return Button {
             onFireRinse()
         } label: {
             VStack(spacing: 2) {
                 Image(systemName: "drop.triangle.fill")
                     .font(.system(size: 20, weight: .bold))
-                Text(L10n.t(surgeReady ? "SURGE!" : "\(min(99, Int(snapshot.surgeMeter.rounded())))%"))
+                Text(L10n.t(surgeReady ? "SURGE!" : "\(chargePercent)%"))
                     .font(.system(size: 9, weight: .heavy, design: .rounded))
                     .monospacedDigit()
             }
@@ -774,6 +782,8 @@ public struct ArcadeHudView: View {
         }
         .buttonStyle(.plain)
         .disabled(!surgeReady)
+        .accessibilityLabel(Text(verbatim: L10n.t("Surge")))
+        .accessibilityValue(Text(verbatim: surgeReady ? "" : L10n.t("Charging, \(chargePercent)%")))
     }
 
     private var flossRing: some View {
