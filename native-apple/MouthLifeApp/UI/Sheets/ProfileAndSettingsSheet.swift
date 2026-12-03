@@ -25,7 +25,6 @@ public struct ProfileAndSettingsSheet: View {
     @State private var remindersBlocked = false
     @State private var showProMotionTelemetry: Bool
     @State private var showPrivacyPolicy = false
-    @State private var showRinseGate = false
     @State private var showReminderGate = false
     @State private var healthLogOn: Bool
     @State private var healthBlocked = false
@@ -209,8 +208,7 @@ public struct ProfileAndSettingsSheet: View {
                     }
                     .mlGlassCard()
 
-                    // Brushing card: the fluoride rinse is off until a grown-up confirms the brusher is
-                    // 6 or older (it is not for younger children); turning it off needs no question.
+                    // Brushing card: the rinse can be turned on or off; its age guidance stays visible.
                     VStack(alignment: .leading, spacing: 8) {
                         Text(L10n.t("Brushing"))
                             .font(.system(.caption, design: .rounded, weight: .bold))
@@ -224,12 +222,8 @@ public struct ProfileAndSettingsSheet: View {
                         Toggle(L10n.t("💧 Fluoride Rinse Step"), isOn: Binding(
                             get: { includeRinse },
                             set: { on in
-                                if on {
-                                    showRinseGate = true
-                                } else {
-                                    includeRinse = false
-                                    onChangeIncludeRinse(false)
-                                }
+                                includeRinse = on
+                                onChangeIncludeRinse(on)
                             }
                         ))
                             .font(.system(.subheadline, design: .rounded, weight: .medium))
@@ -323,13 +317,6 @@ public struct ProfileAndSettingsSheet: View {
                         }
                     }
                     .mlGlassCard()
-                    .sheet(isPresented: $showRinseGate) {
-                        ParentGateView(note: L10n.t("Fluoride rinse is for ages 6 and up.")) {
-                            includeRinse = true
-                            onChangeIncludeRinse(true)
-                        }
-                        .presentationDetents([.medium, .large])
-                    }
 
                     // Hands-Free Multilingual Voice Coach Card
                     VStack(alignment: .leading, spacing: 12) {
