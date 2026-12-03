@@ -181,6 +181,78 @@ public final class InteractiveMetalSCNView: SCNView {
 
 #elseif canImport(AppKit)
 import AppKit
+import Carbon.HIToolbox
+
+@MainActor
+@Observable
+final class MacArcadeKeyboardFocus {
+    fileprivate weak var playfield: InteractiveMetalSCNView?
+    private(set) var pauseRequest = 0
+    private(set) var playfieldFocused = false
+
+    fileprivate func requestPause() { pauseRequest &+= 1 }
+
+    func suspendPlayfield() { playfield?.suspendKeyboard() }
+    func resumePlayfield() { playfield?.resumeKeyboard() }
+    func focusPlayfield() { playfield?.requestKeyboardFocus() }
+
+    fileprivate func updateFocusIndicator() {
+        // AppKit calls becomeFirstResponder before updating the window's firstResponder.
+        // SwiftUI might also be updating the representable when eligibility changes.
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.playfieldFocused = self.playfield?.ownsKeyboard == true
+        }
+    }
+}
+
+private struct MacArcadeKeyboardFocusKey: EnvironmentKey {
+    static let defaultValue: MacArcadeKeyboardFocus? = nil
+}
+
+extension EnvironmentValues {
+    var macArcadeKeyboardFocus: MacArcadeKeyboardFocus? {
+        get { self[MacArcadeKeyboardFocusKey.self] }
+        set { self[MacArcadeKeyboardFocusKey.self] = newValue }
+    }
+}
+
+private enum MacArcadeKey: Equatable {
+    case left, right, up, down, scrub, floss, surge, scan, pause
+
+    init?(event: NSEvent) {
+        guard let characters = event.charactersIgnoringModifiers, characters.unicodeScalars.count == 1,
+              let scalar = characters.unicodeScalars.first else { return nil }
+        switch Int(scalar.value) {
+        case NSLeftArrowFunctionKey: self = .left
+        case NSRightArrowFunctionKey: self = .right
+        case NSUpArrowFunctionKey: self = .up
+        case NSDownArrowFunctionKey: self = .down
+        default:
+            switch characters.lowercased() {
+            case "a": self = .left
+            case "d": self = .right
+            case "w": self = .up
+            case "s": self = .down
+            case " ": self = .scrub
+            case "e": self = .floss
+            case "q": self = .surge
+            case "r": self = .scan
+            case "\u{1B}": self = .pause
+            default: return nil
+            }
+        }
+    }
+
+    var action: KeyboardStageActions {
+        switch self {
+        case .floss: .floss
+        case .surge: .surge
+        case .scan: .scan
+        default: []
+        }
+    }
+}
 
 public struct MouthLife3DViewport: NSViewRepresentable {
     public let controller: MouthLifeSceneController
@@ -188,6 +260,10 @@ public struct MouthLife3DViewport: NSViewRepresentable {
     public var paused: Bool
     /// The picture quality in use. A value of this view, so a change of quality updates the view.
     public var quality: QualityTier
+    var keyboardFocus: MacArcadeKeyboardFocus?
+    var keyboardStage: ObjectIdentifier?
+    var liveKeyboardStage: (() -> ObjectIdentifier?)?
+    var keyboardLabel: String?
 
     public init(controller: MouthLifeSceneController, paused: Bool = false, quality: QualityTier = .ultra) {
         self.controller = controller
@@ -217,6 +293,9 @@ public struct MouthLife3DViewport: NSViewRepresentable {
         nsView.isPlaying = !paused
         nsView.rendersContinuously = !paused
         nsView.finaleShowing = paused
+        nsView.configureKeyboard(
+            focus: keyboardFocus, stage: keyboardStage, liveStage: liveKeyboardStage, label: keyboardLabel
+        )
     }
 }
 
@@ -233,6 +312,175 @@ public final class InteractiveMetalSCNView: SCNView {
     private var mouseHeld = false
     private var mouseEpoch: Int = 0
     private var releaseWatch: NSTrackingArea?
+    private weak var keyboardFocus: MacArcadeKeyboardFocus?
+    private var keyboardStage: ObjectIdentifier?
+    private var liveKeyboardStage: (() -> ObjectIdentifier?)?
+    private var keyboardLabel: String?
+    private var keyboardSuspended = false
+    private var keyboardFocusRequested = false
+    // Bind at key-down using the layout's character, and release by physical code even if the
+    // modifier or layout changes before key-up. Arrow and letter aliases can be held separately.
+    private var heldKeys: [UInt16: MacArcadeKey] = [:]
+    private static let shortcutModifiers: NSEvent.ModifierFlags = [.command, .control, .option]
+
+    private var canOwnKeyboard: Bool {
+        guard let window, window.isKeyWindow, window.attachedSheet == nil, NSApp.isActive,
+              let keyboardStage, liveKeyboardStage?() == keyboardStage else { return false }
+        return !keyboardSuspended && controller?.arcadePaused == false
+    }
+
+    fileprivate var ownsKeyboard: Bool {
+        canOwnKeyboard && window?.firstResponder === self
+    }
+
+    fileprivate func configureKeyboard(
+        focus: MacArcadeKeyboardFocus?,
+        stage: ObjectIdentifier?,
+        liveStage: (() -> ObjectIdentifier?)?,
+        label: String?
+    ) {
+        keyboardFocus = focus
+        focus?.playfield = self
+        liveKeyboardStage = liveStage
+        let stageChanged = keyboardStage != stage
+        let eligible = label != nil
+        let wasEligible = keyboardLabel != nil
+        if stageChanged {
+            keyboardStage = stage
+            keyboardSuspended = false
+            keyboardFocusRequested = eligible
+        }
+        if keyboardLabel != label {
+            keyboardLabel = label
+            setAccessibilityLabel(label)
+            setAccessibilityRole(eligible ? .group : nil)
+        }
+        guard stageChanged || wasEligible != eligible else { return }
+        cancelKeyboard()
+        setAccessibilityElement(eligible && !keyboardSuspended)
+        if !eligible {
+            keyboardFocusRequested = false
+            relinquishKeyboardFocus()
+        }
+        scheduleKeyboardFocus()
+        focus?.updateFocusIndicator()
+    }
+
+    fileprivate func suspendKeyboard() {
+        keyboardSuspended = true
+        keyboardFocusRequested = false
+        cancelKeyboard()
+        setAccessibilityElement(false)
+        relinquishKeyboardFocus()
+    }
+
+    fileprivate func resumeKeyboard() {
+        keyboardSuspended = false
+        setAccessibilityElement(keyboardLabel != nil)
+        requestKeyboardFocus()
+    }
+
+    fileprivate func requestKeyboardFocus() {
+        guard canOwnKeyboard else { return }
+        keyboardFocusRequested = true
+        scheduleKeyboardFocus()
+    }
+
+    private func scheduleKeyboardFocus() {
+        guard keyboardFocusRequested else { return }
+        Task { @MainActor [weak self] in
+            guard let self, canOwnKeyboard, keyboardFocusRequested, let window else { return }
+            keyboardFocusRequested = false
+            // A field editor that kept focus across a transition owns its text and composition.
+            guard (window.firstResponder as? NSTextView)?.isFieldEditor != true else { return }
+            window.makeFirstResponder(self)
+            keyboardFocus?.updateFocusIndicator()
+        }
+    }
+
+    private func relinquishKeyboardFocus() {
+        if let window, window.firstResponder === self {
+            window.makeFirstResponder(nil)
+        }
+        keyboardFocus?.updateFocusIndicator()
+    }
+
+    public override var acceptsFirstResponder: Bool { canOwnKeyboard }
+
+    public override func becomeFirstResponder() -> Bool {
+        guard canOwnKeyboard, super.becomeFirstResponder() else { return false }
+        keyboardFocus?.updateFocusIndicator()
+        return true
+    }
+
+    public override func resignFirstResponder() -> Bool {
+        guard super.resignFirstResponder() else { return false }
+        cancelKeyboard()
+        keyboardFocus?.updateFocusIndicator()
+        return true
+    }
+
+    public override func keyDown(with event: NSEvent) {
+        guard ownsKeyboard else {
+            super.keyDown(with: event)
+            return
+        }
+        if event.modifierFlags.intersection(Self.shortcutModifiers).isEmpty,
+           event.keyCode == UInt16(kVK_Tab), let window {
+            if event.modifierFlags.contains(.shift) {
+                window.selectPreviousKeyView(self)
+            } else {
+                window.selectNextKeyView(self)
+            }
+            if window.firstResponder === self { nextResponder?.keyDown(with: event) }
+            return
+        }
+        guard event.modifierFlags.intersection(Self.shortcutModifiers.union(.shift)).isEmpty,
+              let key = MacArcadeKey(event: event) else {
+            super.keyDown(with: event)
+            return
+        }
+        guard !event.isARepeat, heldKeys[event.keyCode] == nil else { return }
+        if key == .pause {
+            // Stop keyboard contributions immediately, before SwiftUI opens its live Pause card.
+            suspendKeyboard()
+            keyboardFocus?.requestPause()
+            return
+        }
+        heldKeys[event.keyCode] = key
+        updateStageKeyboard(actions: key.action)
+    }
+
+    public override func keyUp(with event: NSEvent) {
+        guard heldKeys.removeValue(forKey: event.keyCode) != nil else {
+            super.keyUp(with: event)
+            return
+        }
+        if ownsKeyboard {
+            updateStageKeyboard()
+        } else {
+            cancelKeyboard()
+        }
+    }
+
+    public override func flagsChanged(with event: NSEvent) {
+        if !event.modifierFlags.intersection(Self.shortcutModifiers).isEmpty { cancelKeyboard() }
+        super.flagsChanged(with: event)
+    }
+
+    private func updateStageKeyboard(actions: KeyboardStageActions = []) {
+        let keys = heldKeys.values
+        let move = Vec2(
+            x: Double((keys.contains(.right) ? 1 : 0) - (keys.contains(.left) ? 1 : 0)),
+            z: Double((keys.contains(.down) ? 1 : 0) - (keys.contains(.up) ? 1 : 0))
+        )
+        controller?.updateStageKeyboard(move: move, scrub: keys.contains(.scrub), actions: actions)
+    }
+
+    @objc private func cancelKeyboard() {
+        heldKeys.removeAll(keepingCapacity: true)
+        controller?.releaseStageKeyboard()
+    }
 
     public override func layout() {
         super.layout()
@@ -244,16 +492,36 @@ public final class InteractiveMetalSCNView: SCNView {
         let center = NotificationCenter.default
         center.removeObserver(self, name: NSApplication.didResignActiveNotification, object: nil)
         center.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
-        if let newWindow {
-            center.addObserver(self, selector: #selector(lostTheMouse), name: NSApplication.didResignActiveNotification, object: nil)
-            center.addObserver(self, selector: #selector(lostTheMouse), name: NSWindow.didResignKeyNotification, object: newWindow)
-        } else {
+        center.removeObserver(self, name: NSApplication.didBecomeActiveNotification, object: nil)
+        center.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: nil)
+        center.removeObserver(self, name: NSTextInputContext.keyboardSelectionDidChangeNotification, object: nil)
+        if newWindow !== window {
             letGoOfMouse()
+            cancelKeyboard()
+        }
+        if let newWindow {
+            center.addObserver(self, selector: #selector(lostWindowInput), name: NSApplication.didResignActiveNotification, object: nil)
+            center.addObserver(self, selector: #selector(lostWindowInput), name: NSWindow.didResignKeyNotification, object: newWindow)
+            center.addObserver(self, selector: #selector(windowReadyForInput), name: NSApplication.didBecomeActiveNotification, object: nil)
+            center.addObserver(self, selector: #selector(windowReadyForInput), name: NSWindow.didBecomeKeyNotification, object: newWindow)
+            center.addObserver(self, selector: #selector(cancelKeyboard), name: NSTextInputContext.keyboardSelectionDidChangeNotification, object: nil)
         }
     }
 
-    @objc private func lostTheMouse() {
+    public override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        windowReadyForInput()
+    }
+
+    @objc private func lostWindowInput() {
         letGoOfMouse()
+        cancelKeyboard()
+        keyboardFocus?.updateFocusIndicator()
+    }
+
+    @objc private func windowReadyForInput() {
+        scheduleKeyboardFocus()
+        keyboardFocus?.updateFocusIndicator()
     }
 
     /// Forgets a held button and tells the scene it was released. A button let go of over another
@@ -284,6 +552,9 @@ public final class InteractiveMetalSCNView: SCNView {
 
     public override func mouseDown(with event: NSEvent) {
         if finaleShowing { return }
+        if canOwnKeyboard, window?.firstResponder !== self {
+            window?.makeFirstResponder(self)
+        }
         mouseHeld = true
         mouseEpoch = controller?.pointerEpoch ?? 0
         let loc = convert(event.locationInWindow, from: nil)

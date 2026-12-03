@@ -29,6 +29,9 @@ private struct StageInput: Sendable {
     var pendingFlossAimDir: Vec2?
     var pendingRinseFire: Bool = false
     var pendingDiscloseFire: Bool = false
+    #if os(macOS)
+    var keyboard = StageKeyboardInput()
+    #endif
 
     /// Forgets the one-shot requests, once a step has taken them.
     mutating func clearPending() {
@@ -37,8 +40,26 @@ private struct StageInput: Sendable {
         pendingFlossAimDir = nil
         pendingRinseFire = false
         pendingDiscloseFire = false
+        #if os(macOS)
+        keyboard.actions = []
+        #endif
     }
 }
+
+#if os(macOS)
+private struct StageKeyboardInput: Sendable {
+    var move = Vec2(x: 0, z: 0)
+    var scrub = false
+    var actions: KeyboardStageActions = []
+}
+
+struct KeyboardStageActions: OptionSet, Sendable {
+    let rawValue: UInt8
+    static let floss = Self(rawValue: 1 << 0)
+    static let surge = Self(rawValue: 1 << 1)
+    static let scan = Self(rawValue: 1 << 2)
+}
+#endif
 
 public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate {
     public let scene = SCNScene()
@@ -600,6 +621,21 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         }
     }
 
+    #if os(macOS)
+    func updateStageKeyboard(move: Vec2, scrub: Bool, actions: KeyboardStageActions = []) {
+        stageInput.withLock {
+            $0.keyboard.move = move
+            $0.keyboard.scrub = scrub
+            $0.keyboard.actions.formUnion(actions)
+        }
+    }
+
+    /// A focus change cancels the keyboard's next step without releasing the mouse or HUD stick.
+    func releaseStageKeyboard() {
+        stageInput.withLock { $0.keyboard = StageKeyboardInput() }
+    }
+    #endif
+
     /// The Prologue's hardness chips pick a 3D crystal.
     public func selectCosmicMohs(_ index: Int) {
         cosmicNodes.selectMohsSpecimen(index)
@@ -1114,8 +1150,21 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                     fireRinseRequested: held.pendingRinseFire,
                     fireDiscloseRequested: held.pendingDiscloseFire
                 )
-
+                #if os(macOS)
+                var keyboardInput = input
+                let keyboard = held.keyboard
+                if keyboard.move.x != 0 || keyboard.move.z != 0 {
+                    keyboardInput.moveX = keyboard.move.x
+                    keyboardInput.moveZ = keyboard.move.z
+                }
+                keyboardInput.scrubHeld = input.scrubHeld || keyboard.scrub
+                keyboardInput.fireFlossRequested = input.fireFlossRequested || keyboard.actions.contains(.floss)
+                keyboardInput.fireRinseRequested = input.fireRinseRequested || keyboard.actions.contains(.surge)
+                keyboardInput.fireDiscloseRequested = input.fireDiscloseRequested || keyboard.actions.contains(.scan)
+                session.step(dt: fixedDt, input: keyboardInput)
+                #else
                 session.step(dt: fixedDt, input: input)
+                #endif
                 accumulator -= fixedDt
                 didStep = true
 

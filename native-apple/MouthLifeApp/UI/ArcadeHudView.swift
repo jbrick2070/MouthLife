@@ -39,6 +39,10 @@ public struct ArcadeHudView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #if os(macOS)
+    @Environment(\.macArcadeKeyboardFocus) private var keyboardFocus
+    @FocusState private var resumeFocused: Bool
+    #endif
 
     private static let stickReach: CGFloat = 30
 
@@ -65,6 +69,9 @@ public struct ArcadeHudView: View {
 
     /// The stage's pause card: one place, so the stick always lets go with it.
     private func openPauseCard() {
+        #if os(macOS)
+        keyboardFocus?.suspendPlayfield()
+        #endif
         releaseStick()
         isPausedSheet = true
     }
@@ -77,6 +84,12 @@ public struct ArcadeHudView: View {
     #if os(macOS)
     private static let pauseHint = "Click a tooth and drag to steer and scrub. Right-click to Floss, or drag the Floss ring to aim."
     private static let zipReadyText = "🧵 Right-click to Zip!"
+
+    private func handlePauseEscape(_ press: KeyPress) -> KeyPress.Result {
+        guard press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else { return .ignored }
+        if press.phase == .down { isPausedSheet = false }
+        return .handled
+    }
     #else
     private static let pauseHint = "Touch any tooth to steer and scrub. Double-tap to Floss, or drag the Floss ring to aim."
     private static let zipReadyText = "🧵 Tap to Zip!"
@@ -132,7 +145,7 @@ public struct ArcadeHudView: View {
             return "🎯 " + L10n.t(FirstCityCoach.line(step, short: compact))
         }
         let input = objectiveInput(snapshot: snapshot, cartridge: cartridge)
-        // These devices have no keyboard keys to press: the lines without "[Q]" and "[E]".
+        // Keep the goal line usable with all input methods. The Mac shows its bindings separately.
         let english = compact ? compactObjectiveBreadcrumb(input, keys: false) : computeObjectiveBreadcrumb(input, keys: false)
         return "🎯 " + L10n.t(english)
     }
@@ -162,28 +175,11 @@ public struct ArcadeHudView: View {
 
     public var body: some View {
         ZStack {
-            if let split {
-                duoLayout(split)
-            } else {
-                VStack(spacing: 8) {
-                    topStrip
-                    if !goalInStrip { goalLine }
-                    subPills
-                    toastPill
-
-                    // Unobstructed 3D Metal Stage (Touch directly on teeth to steer & scrub, double-tap to Floss!)
-                    Spacer()
-
-                    // Ergonomic Bottom Thumb Controls
-                    HStack(alignment: .bottom) {
-                        stick
-                        Spacer()
-                        actionCluster
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 12)
-                }
-            }
+            stageHUD
+                #if os(macOS)
+                .disabled(isPausedSheet)
+                .accessibilityHidden(isPausedSheet)
+                #endif
 
             if isPausedSheet {
                 Color.black.opacity(0.55)
@@ -203,12 +199,26 @@ public struct ArcadeHudView: View {
                         .font(.system(.footnote, design: .rounded))
                         .foregroundStyle(MLTheme.textSecondary)
                         .multilineTextAlignment(.center)
+                    #if os(macOS)
+                    VStack(spacing: 4) {
+                        Text(L10n.t("Use the arrow keys or WASD to move. Hold Space to scrub."))
+                        Text(L10n.t("Press E to Floss, Q for Surge, R to Scan, or Escape to pause or resume."))
+                    }
+                    .font(.system(.footnote, design: .rounded))
+                    .foregroundStyle(MLTheme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    #endif
 
                     HStack(spacing: 12) {
                         Button(L10n.t("Resume")) {
                             isPausedSheet = false
                         }
                         .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.cyanAccent))
+                        #if os(macOS)
+                        .focused($resumeFocused)
+                        .keyboardShortcut(.defaultAction)
+                        .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
+                        #endif
 
                         Button {
                             isPausedSheet = false
@@ -217,12 +227,19 @@ public struct ArcadeHudView: View {
                             Label(L10n.t("Exit to Hub"), systemImage: "house.fill")
                         }
                         .buttonStyle(MLHomeButtonStyle())
+                        #if os(macOS)
+                        .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
+                        #endif
                     }
                 }
                 .mlGlassCard(cornerRadius: 24, padding: 20)
                 .padding(split == nil ? 28 : 16)
                 // on the Duo the card sits on the 3D page; the dimming covers both pages
                 .placed(inOptional: split?.sceneRect)
+                #if os(macOS)
+                .accessibilityAddTraits(.isModal)
+                .onAppear { resumeFocused = true }
+                #endif
             }
         }
         // The game hears of the pause from the one value that puts the card on screen. It used to
@@ -230,6 +247,9 @@ public struct ArcadeHudView: View {
         // would have left the next stage paused with no card to resume it.
         .onChange(of: isPausedSheet) { _, paused in
             onPauseChanged(paused)
+            #if os(macOS)
+            if !paused { keyboardFocus?.resumePlayfield() }
+            #endif
         }
         // A HUD built anew starts with its card closed, so the stage must not be paused under it
         // (the coordinator ignores this when nothing is paused).
@@ -254,8 +274,51 @@ public struct ArcadeHudView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
             pauseIfUnattended()
         }
+        .onChange(of: keyboardFocus?.pauseRequest) { _, _ in
+            if !isPausedSheet { openPauseCard() }
+        }
         #endif
         .onDisappear { onVirtualStickMove(0, 0, false) }
+    }
+
+    @ViewBuilder
+    private var stageHUD: some View {
+        if let split {
+            duoLayout(split)
+        } else {
+            VStack(spacing: 8) {
+                topStrip
+                if !goalInStrip { goalLine }
+                subPills
+                toastPill
+                #if os(macOS)
+                if let keyboardFocus {
+                    Button {
+                        keyboardFocus.focusPlayfield()
+                    } label: {
+                        Text(L10n.t("Use the arrow keys or WASD to move. Hold Space to scrub."))
+                            .font(.system(.caption, design: .rounded, weight: .semibold))
+                            .foregroundStyle(MLTheme.textPrimary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel(L10n.t("Focus the playfield"))
+                    .accessibilityHint(L10n.t("Use the arrow keys or WASD to move. Hold Space to scrub."))
+                }
+                #endif
+
+                Spacer()
+
+                HStack(alignment: .bottom) {
+                    stick
+                    Spacer()
+                    actionCluster
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
+            }
+        }
     }
 
     /// The Duo's two pages. Open like a book: the 3D city takes the right page (the left one for a

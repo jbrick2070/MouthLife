@@ -16,6 +16,8 @@ public struct RootContentView: View {
     #if os(iOS)
     /// The iPhone Duo's hinge (nil on every other device), for Home's mouth.
     @State private var hinge: DuoHingeReading?
+    #elseif os(macOS)
+    @State private var arcadeKeyboardFocus = MacArcadeKeyboardFocus()
     #endif
 
     public init(coordinator: AppCoordinator) {
@@ -178,11 +180,7 @@ public struct RootContentView: View {
     private func modes(viewport: EdgeInsets, split: DuoSplit?) -> some View {
         ZStack {
             // Full-screen 120Hz Native Metal SceneKit 3D Viewport
-            MouthLife3DViewport(
-                controller: coordinator.sceneController,
-                paused: coordinator.finale != nil,
-                quality: coordinator.pictureQuality
-            )
+            sceneViewport
                 .padding(viewport)
                 .ignoresSafeArea()
 
@@ -190,7 +188,21 @@ public struct RootContentView: View {
                 // Rebuild every screen when the language changes, so all text is translated again
                 // (the overlays only: the 3D view stays as it is).
                 .id(coordinator.coachLanguage)
+                #if os(macOS)
+                .environment(\.macArcadeKeyboardFocus, arcadeKeyboardFocus)
+                #endif
         }
+        #if os(macOS)
+        .overlay {
+            if arcadeKeyboardFocus.playfieldFocused {
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(MLTheme.cyanAccent, lineWidth: 3)
+                    .padding(4)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        #endif
         .allowsHitTesting(!coordinator.healthPermissionInFlight)
         .accessibilityHidden(coordinator.healthPermissionInFlight)
         .preferredColorScheme(.dark)
@@ -230,6 +242,43 @@ public struct RootContentView: View {
         .onAppear { if systemReduceMotion { coordinator.reducedMotion = true } }
         .onChange(of: systemReduceMotion) { _, reduce in coordinator.systemReduceMotionChanged(reduce) }
     }
+
+    private var sceneViewport: MouthLife3DViewport {
+        #if os(macOS)
+        var viewport = MouthLife3DViewport(
+            controller: coordinator.sceneController,
+            paused: coordinator.finale != nil,
+            quality: coordinator.pictureQuality
+        )
+        viewport.keyboardFocus = arcadeKeyboardFocus
+        viewport.keyboardStage = mountedKeyboardStage
+        viewport.liveKeyboardStage = { liveKeyboardStage }
+        // Observe modal and completion changes even before the viewport receives another key.
+        viewport.keyboardLabel = liveKeyboardStage != nil ? L10n.t("Playfield") : nil
+        return viewport
+        #else
+        MouthLife3DViewport(
+            controller: coordinator.sceneController,
+            paused: coordinator.finale != nil,
+            quality: coordinator.pictureQuality
+        )
+        #endif
+    }
+
+    #if os(macOS)
+    private var mountedKeyboardStage: ObjectIdentifier? {
+        guard coordinator.mode == .arcade || coordinator.mode == .pulpRescue,
+              let session = coordinator.activeSession else { return nil }
+        return ObjectIdentifier(session)
+    }
+
+    private var liveKeyboardStage: ObjectIdentifier? {
+        guard coordinator.latestSnapshot?.isCompleted == false, coordinator.finale == nil,
+              coordinator.activeSheet == nil, !coordinator.isTutorialVisible, !coordinator.isBrushIntroVisible,
+              coordinator.healthPrompt == nil, !coordinator.healthPermissionInFlight else { return nil }
+        return mountedKeyboardStage
+    }
+    #endif
 
     /// The overlay for the current mode, the finale and How to Play.
     @ViewBuilder
