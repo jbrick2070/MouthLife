@@ -1,0 +1,87 @@
+import Foundation
+import XCTest
+@testable import MouthLifeCore
+
+/// Slice 1.5 on the Mac: "Also scrub with Left Shift", opt-in only. A modifier key never sends keyDown
+/// or keyUp, so Left Shift is read from `flagsChanged`: key code 56 with the left-shift device bit
+/// (NX_DEVICELSHIFTKEYMASK) is a press, without it a release; 60 is Right Shift (A27). The web twin
+/// is tests/leftShift.test.ts; the offscreen harness drives the real playfield (X1, A18-Shift).
+final class LeftShiftTests: XCTestCase {
+    private static let leftBit: UInt = 0x02, rightBit: UInt = 0x04, shiftFlag: UInt = 1 << 17
+
+    func testA27FlagsChangedSides() {
+        XCTAssertEqual(ControlBindings.macModifierChange(keyCode: 56, modifierFlags: Self.shiftFlag | Self.leftBit),
+                       .init(hid: HID(rawValue: 225), down: true))
+        XCTAssertEqual(ControlBindings.macModifierChange(keyCode: 56, modifierFlags: 0),
+                       .init(hid: HID(rawValue: 225), down: false))
+        // Right Shift still held when Left Shift comes up: the left bit decides, not the Shift flag.
+        XCTAssertEqual(ControlBindings.macModifierChange(keyCode: 56, modifierFlags: Self.shiftFlag | Self.rightBit),
+                       .init(hid: HID(rawValue: 225), down: false))
+        XCTAssertEqual(ControlBindings.macModifierChange(keyCode: 60, modifierFlags: Self.shiftFlag | Self.rightBit),
+                       .init(hid: HID(rawValue: 229), down: true))
+        XCTAssertEqual(ControlBindings.macModifierChange(keyCode: 60, modifierFlags: Self.shiftFlag | Self.leftBit),
+                       .init(hid: HID(rawValue: 229), down: false))
+        for other: UInt16 in [55, 58, 59, 57, 63, 0, 49] {
+            XCTAssertNil(ControlBindings.macModifierChange(keyCode: other, modifierFlags: Self.shiftFlag | Self.leftBit), "\(other)")
+        }
+    }
+
+    func testLeftShiftScrubsOnlyWhenAdded() {
+        let shift = HID(rawValue: 225)
+        XCTAssertNil(ControlBindings.legacyMacAction(hid: shift))
+        XCTAssertEqual(ControlBindings.macAction(hid: shift, scrubWithLeftShift: true), .scrub)
+        XCTAssertNil(ControlBindings.macAction(hid: shift, scrubWithLeftShift: false))
+        XCTAssertNil(ControlBindings.macAction(hid: HID(rawValue: 229), scrubWithLeftShift: true), "Right Shift is never added")
+        for hid in [26, 44, 8, 41, 15].map(HID.init(rawValue:)) {
+            for on in [false, true] {
+                XCTAssertEqual(ControlBindings.macAction(hid: hid, scrubWithLeftShift: on), ControlBindings.legacyMacAction(hid: hid))
+            }
+        }
+    }
+
+    private func source(_ path: String) throws -> String {
+        try String(contentsOf: ControlMergeTests.root.appendingPathComponent(path), encoding: .utf8)
+    }
+
+    func testThePlayfieldReadsLeftShiftFromFlagsChanged() throws {
+        let src = try source("native-apple/MouthLifeApp/Render/MouthLife3DViewport.swift")
+        let start = try XCTUnwrap(src.range(of: "public override func flagsChanged(with event: NSEvent)"))
+        let body = String(src[start.upperBound...].prefix(1400))
+        XCTAssertTrue(body.contains("ControlBindings.macModifierChange("), "flagsChanged works out the side")
+        XCTAssertTrue(body.contains("scrubWithLeftShift"), "only when the player added it")
+        XCTAssertTrue(body.contains("cancelKeyboard()"), "Cmd, Ctrl and Option still let go of the keyboard")
+        XCTAssertTrue(src.contains("ControlBindings.macAction(hid: hid, scrubWithLeftShift:"), "keyDown reads the same table")
+    }
+
+    func testThePauseCardAndSettingsOfferIt() throws {
+        let hud = try source("native-apple/MouthLifeApp/UI/ArcadeHudView.swift")
+        let settings = try source("native-apple/MouthLifeApp/UI/Sheets/ProfileAndSettingsSheet.swift")
+        for src in [hud, settings] {
+            for english in ["✓ Also scrub with Left Shift: ON", "Also scrub with Left Shift: OFF", "Use Left Shift", "Cancel",
+                            "If Sticky Keys is on, or turns on when you press Shift five times, Shift can stay held after you let go. Turn Sticky Keys off if the brush keeps scrubbing."] {
+                XCTAssertTrue(src.contains("\"\(english)\""), english)
+            }
+            XCTAssertFalse(src.contains("Shift+Esc"), "the Windows sentence is web only")
+        }
+        XCTAssertTrue(hud.contains("onSetLeftShift(false)"), "turning it off asks nothing")
+        XCTAssertTrue(hud.contains("onSetLeftShift(true)"), "Use Left Shift turns it on")
+        let root = try source("native-apple/MouthLifeApp/UI/RootContentView.swift")
+        XCTAssertTrue(root.contains("onSetLeftShift: { on in coordinator.setScrubWithLeftShift(on) }"))
+        XCTAssertTrue(root.contains("leftShiftOn: coordinator.scrubWithLeftShift"))
+        let coordinator = try source("native-apple/MouthLifeApp/AppCoordinator.swift")
+        XCTAssertTrue(coordinator.contains("ControlSettingsStore().setScrubWithLeftShift("))
+        XCTAssertTrue(coordinator.contains("sceneController.scrubWithLeftShift = "))
+    }
+
+    func testEveryLanguageTranslatesIt() {
+        for code in ["de", "es", "fr", "ja", "ko", "pt", "zh"] {
+            let json = L10nCatalogs.json(for: code) ?? ""
+            let catalog = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: String] ?? [:]
+            for english in ["✓ Also scrub with Left Shift: ON", "Also scrub with Left Shift: OFF", "Use Left Shift", "Cancel"] {
+                let tr = catalog[english]
+                XCTAssertNotNil(tr, "\(code): \(english)")
+                XCTAssertNotEqual(tr, english, "\(code): \(english)")
+            }
+        }
+    }
+}

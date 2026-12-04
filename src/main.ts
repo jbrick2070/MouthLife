@@ -915,6 +915,8 @@ function bootstrapMouthLife(): void {
         onToggleReducedMotion: () => sceneMgr.setReducedMotion(!sceneMgr.isReducedMotion()),
         isScrubWhileMoving: () => input.isScrubWhileMoving(),
         onToggleScrubWhileMoving: () => input.setScrubWhileMoving(!input.isScrubWhileMoving()),
+        isScrubWithLeftShift: () => input.isScrubWithLeftShift(),
+        onSetScrubWithLeftShift: (on) => input.setScrubWithLeftShift(on),
         getLanguage: () => voiceCoach.getLanguage(),
         setLanguage: (language) => voiceCoach.setLanguage(language),
         tutorialGate,

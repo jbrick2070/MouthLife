@@ -415,7 +415,9 @@ public struct RootContentView: View {
                         onLayoutChanged: { coordinator.sceneController.resetStageInput() },
                         gamepadPauseStage: gamepadPauseStage,
                         autoScrubOn: coordinator.scrubWhileMoving,
-                        onSetAutoScrub: { on in coordinator.setScrubWhileMoving(on) }
+                        onSetAutoScrub: { on in coordinator.setScrubWhileMoving(on) },
+                        leftShiftOn: coordinator.scrubWithLeftShift,
+                        onSetLeftShift: { on in coordinator.setScrubWithLeftShift(on) }
                     )
                     .transition(.opacity)
                 }
@@ -551,6 +553,7 @@ public struct RootContentView: View {
                         coachLanguage: coordinator.coachLanguage,
                         reducedMotion: coordinator.reducedMotion,
                         scrubWhileMoving: coordinator.scrubWhileMoving,
+                        scrubWithLeftShift: coordinator.scrubWithLeftShift,
                         includeRinse: coordinator.includeRinse,
                         brushWeek: coordinator.brushWeek,
                         remindersOn: coordinator.remindersOn,
@@ -570,6 +573,7 @@ public struct RootContentView: View {
                         onChangeLanguage: { lang in coordinator.setCoachLanguage(lang) },
                         onChangeReducedMotion: { red in coordinator.setReducedMotion(red) },
                         onChangeScrubWhileMoving: { on in coordinator.setScrubWhileMoving(on) },
+                        onChangeScrubWithLeftShift: { on in coordinator.setScrubWithLeftShift(on) },
                         onChangeIncludeRinse: { on in coordinator.setIncludeRinse(on) },
                         onSetReminders: { on, done in coordinator.setReminders(on, done: done) },
                         onSetReminderTimes: { morning, evening in coordinator.setReminderTimes(morning: morning, evening: evening) },

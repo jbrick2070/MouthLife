@@ -1768,6 +1768,23 @@ textarea:focus-visible {
   margin-top: 4px;
   color: #99f6e4;
 }
+/* The Shift warning before Left Shift is added (pause line and Settings row). */
+.shift-warn {
+  margin: 6px 0 0 0;
+  padding: 6px 8px;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  border-radius: 8px;
+  background: rgba(30, 20, 4, 0.55);
+  font-size: 0.73rem;
+  line-height: 1.36;
+  color: #fde68a;
+}
+.shift-warn[hidden] {
+  display: none;
+}
+.shift-warn p {
+  margin: 0 0 4px 0;
+}
 .pause-fka-why > p {
   margin: 4px 0 0 0;
   font-size: 0.73rem;

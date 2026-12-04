@@ -35,6 +35,9 @@ public struct ArcadeHudView: View {
     /// The pause card's Full Keyboard Access toggle turns auto-scrub on or off (Mac only; a no-op on
     /// iPhone and iPad in this release).
     private let onSetAutoScrub: (Bool) -> Void
+    /// "Also scrub with Left Shift" is on (Mac only in this release), and the pause card's toggle for it.
+    private let leftShiftOn: Bool
+    private let onSetLeftShift: (Bool) -> Void
 
     /// The Floss ring's drag; resets by itself if the touch is cancelled.
     @GestureState private var flossDragOffset: CGSize = .zero
@@ -53,6 +56,8 @@ public struct ArcadeHudView: View {
     @FocusState private var resumeFocused: Bool
     /// "Why?" on the Full Keyboard Access line is open.
     @State private var fkaWhyOpen = false
+    /// The Shift warning is open: Left Shift was asked for and is not yet confirmed.
+    @State private var shiftWarnOpen = false
     #endif
 
     private static let stickReach: CGFloat = 30
@@ -84,6 +89,7 @@ public struct ArcadeHudView: View {
         guard !isPausedSheet else { return }
         #if os(macOS)
         keyboardFocus?.suspendPlayfield()
+        shiftWarnOpen = false
         #endif
         releaseStick()
         pauseCard = UUID()
@@ -133,10 +139,14 @@ public struct ArcadeHudView: View {
         onLayoutChanged: @escaping () -> Void = {},
         gamepadPauseStage: ObjectIdentifier? = nil,
         autoScrubOn: Bool = false,
-        onSetAutoScrub: @escaping (Bool) -> Void = { _ in }
+        onSetAutoScrub: @escaping (Bool) -> Void = { _ in },
+        leftShiftOn: Bool = false,
+        onSetLeftShift: @escaping (Bool) -> Void = { _ in }
     ) {
         self.autoScrubOn = autoScrubOn
         self.onSetAutoScrub = onSetAutoScrub
+        self.leftShiftOn = leftShiftOn
+        self.onSetLeftShift = onSetLeftShift
         self.split = split
         self.onLayoutChanged = onLayoutChanged
         #if os(macOS)
@@ -651,6 +661,40 @@ public struct ArcadeHudView: View {
                     .buttonStyle(MLGlassPillButtonStyle())
                     .accessibilityAddTraits(fkaWhyOpen ? .isSelected : [])
                     .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
+            }
+            // Slice 1.5: the second toggle. Removing Left Shift happens at once; adding it shows the
+            // Shift warning first (§5.2, the Mac variant: the Sticky Keys sentence only).
+            Button(leftShiftOn ? L10n.t("✓ Also scrub with Left Shift: ON") : L10n.t("Also scrub with Left Shift: OFF")) {
+                if leftShiftOn {
+                    shiftWarnOpen = false
+                    onSetLeftShift(false)
+                } else {
+                    shiftWarnOpen = true
+                }
+            }
+            .buttonStyle(MLGlassPillButtonStyle(tint: leftShiftOn ? MLTheme.cyanAccent : MLTheme.textSecondary))
+            .accessibilityAddTraits(leftShiftOn ? .isSelected : [])
+            .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
+            if shiftWarnOpen && !leftShiftOn {
+                VStack(spacing: 6) {
+                    Text(L10n.t("If Sticky Keys is on, or turns on when you press Shift five times, Shift can stay held after you let go. Turn Sticky Keys off if the brush keeps scrubbing."))
+                        .font(.system(.footnote, design: .rounded))
+                        .foregroundStyle(MLTheme.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 8) {
+                        Button(L10n.t("Use Left Shift")) {
+                            shiftWarnOpen = false
+                            onSetLeftShift(true)
+                        }
+                        .buttonStyle(MLGlassPillButtonStyle())
+                        .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
+                        Button(L10n.t("Cancel")) { shiftWarnOpen = false }
+                            .buttonStyle(MLGlassPillButtonStyle(tint: MLTheme.textSecondary))
+                            .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
+                    }
+                }
+                .accessibilityElement(children: .contain)
             }
             if fkaWhyOpen {
                 Text(L10n.t(Self.fkaWhyBody))

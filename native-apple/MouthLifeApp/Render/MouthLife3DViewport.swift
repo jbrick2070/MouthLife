@@ -519,7 +519,7 @@ public final class InteractiveMetalSCNView: SCNView {
         // Cmd, Ctrl and Option keep their shortcuts; Shift never blocks a key (Shift+E Flosses).
         guard event.modifierFlags.intersection(Self.shortcutModifiers).isEmpty,
               let hid = HID(macKeyCode: event.keyCode),
-              let key = ControlBindings.legacyMacAction(hid: hid) else {
+              let key = ControlBindings.macAction(hid: hid, scrubWithLeftShift: controller?.scrubWithLeftShift == true) else {
             super.keyDown(with: event)
             return
         }
@@ -548,8 +548,27 @@ public final class InteractiveMetalSCNView: SCNView {
     }
 
     public override func flagsChanged(with event: NSEvent) {
-        if !event.modifierFlags.intersection(Self.shortcutModifiers).isEmpty { cancelKeyboard() }
-        super.flagsChanged(with: event)
+        if !event.modifierFlags.intersection(Self.shortcutModifiers).isEmpty {
+            cancelKeyboard()
+            super.flagsChanged(with: event)
+            return
+        }
+        // A modifier never sends keyDown or keyUp. Left Shift, once the player added it, is pressed
+        // and released here, by its side's device bit (A27); Shift otherwise changes nothing.
+        guard let change = ControlBindings.macModifierChange(keyCode: event.keyCode, modifierFlags: event.modifierFlags.rawValue),
+              let key = ControlBindings.macAction(hid: change.hid, scrubWithLeftShift: controller?.scrubWithLeftShift == true) else {
+            super.flagsChanged(with: event)
+            return
+        }
+        if change.down {
+            // As in keyDown: only while the playfield owns the keyboard, and a Shift still held
+            // from before needs a fresh press.
+            guard ownsKeyboard, heldKeys[event.keyCode] == nil else { return }
+            heldKeys[event.keyCode] = key
+            updateStageKeyboard()
+        } else if heldKeys.removeValue(forKey: event.keyCode) != nil {
+            if ownsKeyboard { updateStageKeyboard() } else { cancelKeyboard() }
+        }
     }
 
     private func updateStageKeyboard(actions: KeyboardStageActions = []) {

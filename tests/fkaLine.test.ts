@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '../src/engine/EventBus';
 import { SaveSystem } from '../src/engine/persistence/SaveSystem';
 import { WorldSession } from '../src/engine/sim/WorldSession';
-import { FKA_WHY_BODY, fkaLineHtml, runsOnMac } from '../src/ui/controlsUi';
+import { FKA_WHY_BODY, fkaLineHtml, leftShiftToggleLabel, runsOnMac, SHIFT_WARN, SHIFT_WARN_WINDOWS } from '../src/ui/controlsUi';
 import { TelemetryHudOverlay } from '../src/ui/TelemetryHudOverlay';
 import { getCartridgeById } from '../src/worlds/worldRegistry';
 
@@ -71,7 +71,7 @@ interface StandIn {
 }
 
 /** Selectors whose elements the stand-in keeps, so the sheet's updates can be read back. */
-const KEPT = ['#pause-fka-question', '#btn-pause-auto-scrub', '#hud-auto-scrub-pill'];
+const KEPT = ['#pause-fka-question', '#btn-pause-auto-scrub', '#hud-auto-scrub-pill', '#btn-pause-left-shift', '#pause-shift-warn'];
 
 function standIn(): StandIn {
   const nothing = (): void => undefined;
@@ -116,10 +116,13 @@ interface HudInside {
   isPaused(): boolean;
   setPaused(p: boolean): void;
   toggleAutoScrubFromPause(): void;
+  toggleLeftShiftFromPause(): void;
+  confirmLeftShiftFromPause(): void;
+  cancelLeftShiftFromPause(): void;
   dispose(): void;
 }
 
-function pausedHud(nav: Record<string, unknown>, startOn = false) {
+function pausedHud(nav: Record<string, unknown>, startOn = false, shiftOn = false) {
   const created: StandIn[] = [];
   const nothing = (): void => undefined;
   vi.stubGlobal('navigator', nav);
@@ -147,6 +150,7 @@ function pausedHud(nav: Record<string, unknown>, startOn = false) {
   const session = new WorldSession(bus);
   session.loadCartridge(getCartridgeById('world_1'), saveSys.getSave(), 'ARCADE');
   let auto = startOn;
+  let shift = shiftOn;
   // Anything else the sheet asks of the input is a no-op here.
   const known = {
     isCoarsePointer: () => false,
@@ -155,6 +159,10 @@ function pausedHud(nav: Record<string, unknown>, startOn = false) {
     isScrubWhileMoving: () => auto,
     setScrubWhileMoving: (on: boolean) => {
       auto = on;
+    },
+    isScrubWithLeftShift: () => shift,
+    setScrubWithLeftShift: (on: boolean) => {
+      shift = on;
     },
     releaseAllInput: nothing,
     setVirtualMove: nothing,
@@ -180,7 +188,7 @@ function pausedHud(nav: Record<string, unknown>, startOn = false) {
   hud.mount(standIn() as unknown as HTMLElement);
   const sheet = created.find((el) => el.innerHTML.includes('pause-sheet-title'));
   const top = created[0];
-  return { hud: hud as unknown as HudInside, sheet, top, isAuto: () => auto };
+  return { hud: hud as unknown as HudInside, sheet, top, isAuto: () => auto, isShift: () => shift };
 }
 
 describe('the pause sheet (A20-FKA)', () => {
@@ -228,6 +236,64 @@ describe('the pause sheet (A20-FKA)', () => {
     expect(button.textContent).toBe('Scrub automatically: OFF');
     expect(button.getAttribute('aria-pressed')).toBe('false');
     expect(top.querySelector('#hud-auto-scrub-pill')?.hidden).toBe(true);
+    hud.dispose();
+  });
+});
+
+// ---------------------------------------------------------------- slice 1.5: the second toggle
+
+describe('Also scrub with Left Shift on the pause line (slice 1.5)', () => {
+  const mac = { userAgentData: { platform: 'macOS' }, platform: 'MacIntel', maxTouchPoints: 0, getGamepads: () => [] };
+
+  it('the line carries the second toggle, OFF or ON, and a closed Mac warning', () => {
+    for (const shiftOn of [false, true]) {
+      const html = fkaLineHtml(false, shiftOn);
+      expect(html).toMatch(new RegExp(`id="btn-pause-left-shift"[^>]*aria-pressed="${shiftOn}"`));
+      expect(html).toContain(leftShiftToggleLabel(shiftOn));
+      expect(html).toMatch(/id="pause-shift-warn"[^>]*hidden/);
+      expect(html).toContain(SHIFT_WARN);
+      expect(html).toContain('>Use Left Shift<');
+      expect(html).toContain('>Cancel<');
+      // The pause line shows only on a Mac: no Windows sentence there.
+      expect(html).not.toContain(SHIFT_WARN_WINDOWS);
+    }
+    expect(leftShiftToggleLabel(true)).toBe('✓ Also scrub with Left Shift: ON');
+    expect(leftShiftToggleLabel(false)).toBe('Also scrub with Left Shift: OFF');
+  });
+
+  it('turning it on asks first: Cancel keeps it off, "Use Left Shift" turns it on', () => {
+    const { hud, sheet, isShift } = pausedHud(mac);
+    expect(sheet?.innerHTML).toContain(fkaLineHtml(false, false));
+    hud.setPaused(true);
+    const warn = () => sheet?.querySelector('#pause-shift-warn') as unknown as { hidden: boolean };
+    const button = () => sheet?.querySelector('#btn-pause-left-shift') as unknown as { textContent: string; getAttribute(k: string): string | null };
+    hud.toggleLeftShiftFromPause();
+    expect(isShift()).toBe(false);
+    expect(warn().hidden).toBe(false);
+    hud.cancelLeftShiftFromPause();
+    expect(isShift()).toBe(false);
+    expect(warn().hidden).toBe(true);
+    hud.toggleLeftShiftFromPause();
+    hud.confirmLeftShiftFromPause();
+    expect(isShift()).toBe(true);
+    expect(warn().hidden).toBe(true);
+    expect(button().textContent).toBe('✓ Also scrub with Left Shift: ON');
+    expect(button().getAttribute('aria-pressed')).toBe('true');
+    expect(hud.isPaused()).toBe(true);
+    hud.dispose();
+  });
+
+  it('turning it off needs no warning', () => {
+    const { hud, sheet, isShift } = pausedHud(mac, false, true);
+    expect(sheet?.innerHTML).toContain(fkaLineHtml(false, true));
+    hud.setPaused(true);
+    hud.toggleLeftShiftFromPause();
+    expect(isShift()).toBe(false);
+    expect((sheet?.querySelector('#pause-shift-warn') as unknown as { hidden: boolean }).hidden).toBe(true);
+    const button = sheet?.querySelector('#btn-pause-left-shift') as unknown as { textContent: string; getAttribute(k: string): string | null };
+    expect(button.textContent).toBe('Also scrub with Left Shift: OFF');
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    expect(hud.isPaused()).toBe(true);
     hud.dispose();
   });
 });

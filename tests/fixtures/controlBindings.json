@@ -96,7 +96,7 @@
     ]
   },
   "settings": {
-    "_comment": "A4: mouthlife.controls.v1. parse: what a stored value (raw, null when the key is missing) reads as. setScrubWhileMoving: the stored object after one change by read-modify-write, compared as parsed JSON (key order and spacing may differ between editions).",
+    "_comment": "A4: mouthlife.controls.v1. parse: what a stored value (raw, null when the key is missing) reads as. setScrubWhileMoving: the stored object after one change by read-modify-write, compared as parsed JSON (key order and spacing may differ between editions). parseLeftShift and setScrubWithLeftShift (slice 1.5): Left Shift also scrubs when kbm.scrub lists k:225. Adding it writes kbm.scrub = [k:44, k:225] (or adds k:225 to a list already there); removing it takes k:225 out and drops kbm.scrub when what is left equals the default [k:44], and kbm when that leaves it empty.",
     "parse": [
       {"name": "missing key", "raw": null, "scrubMode": "hold", "scrubWhileMoving": false},
       {"name": "empty string", "raw": "", "scrubMode": "hold", "scrubWhileMoving": false},
@@ -128,6 +128,34 @@
       {"name": "turning auto on writes no scrubModeBeforeAuto (Ship 1 writes only scrubMode)", "raw": "{\"v\":1,\"scrubMode\":\"toggle\"}", "scrubWhileMoving": true, "stored": {"v": 1, "scrubMode": "auto"}},
       {"name": "a stored layoutNoticeSeen is kept, never added", "raw": "{\"v\":1,\"scrubMode\":\"hold\",\"layoutNoticeSeen\":2}", "scrubWhileMoving": true, "stored": {"v": 1, "scrubMode": "auto", "layoutNoticeSeen": 2}},
       {"name": "a bad scrubMode is repaired by the change", "raw": "{\"v\":1,\"scrubMode\":7,\"swapSticks\":true}", "scrubWhileMoving": false, "stored": {"v": 1, "scrubMode": "hold", "swapSticks": true}}
+    ],
+    "parseLeftShift": [
+      {"name": "missing key", "raw": null, "scrubWithLeftShift": false},
+      {"name": "Ship 1 shape without kbm", "raw": "{\"v\":1,\"scrubMode\":\"auto\"}", "scrubWithLeftShift": false},
+      {"name": "kbm.scrub with Space and Left Shift", "raw": "{\"v\":1,\"scrubMode\":\"hold\",\"kbm\":{\"scrub\":[\"k:44\",\"k:225\"]}}", "scrubWithLeftShift": true},
+      {"name": "Left Shift alone in kbm.scrub (a later version's choice) still counts", "raw": "{\"v\":1,\"kbm\":{\"scrub\":[\"k:225\"]}}", "scrubWithLeftShift": true},
+      {"name": "kbm.scrub without Left Shift", "raw": "{\"v\":1,\"kbm\":{\"scrub\":[\"k:44\",\"k:9\"]}}", "scrubWithLeftShift": false},
+      {"name": "Right Shift is not Left Shift", "raw": "{\"v\":1,\"kbm\":{\"scrub\":[\"k:44\",\"k:229\"]}}", "scrubWithLeftShift": false},
+      {"name": "kbm.scrub that is not a list is ignored", "raw": "{\"v\":1,\"kbm\":{\"scrub\":\"k:225\"}}", "scrubWithLeftShift": false},
+      {"name": "kbm that is not an object is ignored", "raw": "{\"v\":1,\"kbm\":[\"k:225\"]}", "scrubWithLeftShift": false},
+      {"name": "a number 225 is not a token", "raw": "{\"v\":1,\"kbm\":{\"scrub\":[225]}}", "scrubWithLeftShift": false},
+      {"name": "another version is ignored", "raw": "{\"v\":2,\"kbm\":{\"scrub\":[\"k:44\",\"k:225\"]}}", "scrubWithLeftShift": false},
+      {"name": "corrupt", "raw": "{{", "scrubWithLeftShift": false}
+    ],
+    "setScrubWithLeftShift": [
+      {"name": "first change on a fresh install writes the Ship 1 shape with kbm.scrub", "raw": null, "scrubWithLeftShift": true, "stored": {"v": 1, "scrubMode": "hold", "kbm": {"scrub": ["k:44", "k:225"]}}},
+      {"name": "A4-rmw: adding Left Shift keeps unknown fields, kbm.floss and scrubMode", "raw": "{\"v\":1,\"scrubMode\":\"auto\",\"future\":{\"x\":1},\"kbm\":{\"floss\":[\"k:15\"]}}", "scrubWithLeftShift": true, "stored": {"v": 1, "scrubMode": "auto", "future": {"x": 1}, "kbm": {"floss": ["k:15"], "scrub": ["k:44", "k:225"]}}},
+      {"name": "A4-rmw: removing it again drops kbm.scrub and keeps the rest", "raw": "{\"v\":1,\"scrubMode\":\"auto\",\"future\":{\"x\":1},\"kbm\":{\"floss\":[\"k:15\"],\"scrub\":[\"k:44\",\"k:225\"]}}", "scrubWithLeftShift": false, "stored": {"v": 1, "scrubMode": "auto", "future": {"x": 1}, "kbm": {"floss": ["k:15"]}}},
+      {"name": "removing it drops an emptied kbm", "raw": "{\"v\":1,\"scrubMode\":\"hold\",\"kbm\":{\"scrub\":[\"k:44\",\"k:225\"]}}", "scrubWithLeftShift": false, "stored": {"v": 1, "scrubMode": "hold"}},
+      {"name": "adding it to a list a later version wrote keeps that list", "raw": "{\"v\":1,\"scrubMode\":\"hold\",\"kbm\":{\"scrub\":[\"k:44\",\"k:9\"]}}", "scrubWithLeftShift": true, "stored": {"v": 1, "scrubMode": "hold", "kbm": {"scrub": ["k:44", "k:9", "k:225"]}}},
+      {"name": "removing it from a longer list keeps the other keys", "raw": "{\"v\":1,\"scrubMode\":\"hold\",\"kbm\":{\"scrub\":[\"k:44\",\"k:225\",\"k:9\"]}}", "scrubWithLeftShift": false, "stored": {"v": 1, "scrubMode": "hold", "kbm": {"scrub": ["k:44", "k:9"]}}},
+      {"name": "adding it twice changes nothing", "raw": "{\"v\":1,\"scrubMode\":\"hold\",\"kbm\":{\"scrub\":[\"k:44\",\"k:225\"]}}", "scrubWithLeftShift": true, "stored": {"v": 1, "scrubMode": "hold", "kbm": {"scrub": ["k:44", "k:225"]}}},
+      {"name": "removing it when it is not there writes the same object back", "raw": "{\"v\":1,\"scrubMode\":\"auto\",\"x\":2}", "scrubWithLeftShift": false, "stored": {"v": 1, "scrubMode": "auto", "x": 2}},
+      {"name": "a kbm.scrub that is not a list is replaced when adding", "raw": "{\"v\":1,\"scrubMode\":\"hold\",\"kbm\":{\"scrub\":\"k:225\"}}", "scrubWithLeftShift": true, "stored": {"v": 1, "scrubMode": "hold", "kbm": {"scrub": ["k:44", "k:225"]}}},
+      {"name": "a kbm that is not an object is replaced when adding", "raw": "{\"v\":1,\"scrubMode\":\"hold\",\"kbm\":7}", "scrubWithLeftShift": true, "stored": {"v": 1, "scrubMode": "hold", "kbm": {"scrub": ["k:44", "k:225"]}}},
+      {"name": "a corrupt value is replaced on the first change", "raw": "{{", "scrubWithLeftShift": true, "stored": {"v": 1, "scrubMode": "hold", "kbm": {"scrub": ["k:44", "k:225"]}}},
+      {"name": "a bad scrubMode is repaired on the change", "raw": "{\"v\":1,\"scrubMode\":\"sideways\"}", "scrubWithLeftShift": true, "stored": {"v": 1, "scrubMode": "hold", "kbm": {"scrub": ["k:44", "k:225"]}}},
+      {"name": "a stored layoutNoticeSeen is kept, never added", "raw": "{\"v\":1,\"scrubMode\":\"hold\",\"layoutNoticeSeen\":2}", "scrubWithLeftShift": true, "stored": {"v": 1, "scrubMode": "hold", "layoutNoticeSeen": 2, "kbm": {"scrub": ["k:44", "k:225"]}}}
     ]
   }
 }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { readControlSettings, writeScrubWhileMoving } from './controls/controlBindings';
+import { readControlSettings, writeScrubWhileMoving, writeScrubWithLeftShift } from './controls/controlBindings';
 import { isAutoScrubbing } from './controls/controlMerge';
 import { triggerNativeHaptic } from './nativePlatform';
 import { ScenePointerOwner } from './pointerOwner';
@@ -181,6 +181,11 @@ export class InputManager {
    */
   private scrubWhileMoving = false;
   /**
+   * "Also scrub with Left Shift" (kbm.scrub lists k:225; opt-in only, never a default): a held
+   * ShiftLeft scrubs. A setting, kept through every let-go like the one above.
+   */
+  private scrubWithLeftShift = false;
+  /**
    * The pointer that steers and scrubs (the rule and its tests: `ScenePointerOwner`, the same in
    * the native app). A second finger neither takes over nor double-taps while it is really down.
    */
@@ -210,7 +215,9 @@ export class InputManager {
     } catch {
       /* storage unavailable — keep 'auto' default */
     }
-    this.scrubWhileMoving = readControlSettings().scrubWhileMoving;
+    const controls = readControlSettings();
+    this.scrubWhileMoving = controls.scrubWhileMoving;
+    this.scrubWithLeftShift = controls.scrubWithLeftShift;
     this.bindEvents();
   }
 
@@ -273,6 +280,17 @@ export class InputManager {
   setScrubWhileMoving(on: boolean): void {
     this.scrubWhileMoving = on;
     writeScrubWhileMoving(on);
+  }
+
+  /** Settings' and the pause card's "Also scrub with Left Shift". */
+  isScrubWithLeftShift(): boolean {
+    return this.scrubWithLeftShift;
+  }
+
+  /** Adds or removes Left Shift at once, and stores the choice (read-modify-write). */
+  setScrubWithLeftShift(on: boolean): void {
+    this.scrubWithLeftShift = on;
+    writeScrubWithLeftShift(on);
   }
 
   /** Ground-plane point the active pointer is steering toward (null when not steering). */
@@ -780,6 +798,7 @@ export class InputManager {
       this.padState.scrubHeld ||
       this.mouseLeftHeld ||
       this.keysDown.has('Space') ||
+      (this.scrubWithLeftShift && this.keysDown.has('ShiftLeft')) ||
       this.virtualScrubHeld ||
       this.steerPointerId !== null
     );

@@ -51,13 +51,47 @@ export function fkaQuestion(on: boolean): string {
 export const FKA_WHY_BODY =
   'On a Mac, Full Keyboard Access uses Space to press the selected item, so Space may not reach the game. Turn on Scrub automatically, and moving will scrub. You can also keep Full Keyboard Access and play with Pass-Through: press Control-Option-Command-P to turn it on and again to turn it off. Or change its Select key in System Settings, Accessibility, Keyboard. MouthLife never changes your system settings.';
 
-/** The pause sheet's permanent line: the question, one toggle that works both ways, and "Why?". */
-export function fkaLineHtml(on: boolean): string {
+/**
+ * The pause sheet's permanent line: the question, the auto-scrub toggle, the Left Shift toggle with
+ * its warning (slice 1.5), and "Why?". It shows only on a Mac, so the warning has no Windows
+ * sentence.
+ */
+export function fkaLineHtml(on: boolean, shiftOn = false): string {
   return `<div id="pause-fka" class="pause-fka">
           <div class="row-wrap" style="gap:6px;align-items:center;">
             <span id="pause-fka-question" class="pause-fka-question">${fkaQuestion(on)}</span>
             <button type="button" id="btn-pause-auto-scrub" aria-pressed="${on ? 'true' : 'false'}" class="btn btn-sm${on ? ' btn-primary' : ''}">${autoScrubToggleLabel(on)}</button>
+            <button type="button" id="btn-pause-left-shift" aria-pressed="${shiftOn ? 'true' : 'false'}" class="btn btn-sm${shiftOn ? ' btn-primary' : ''}">${leftShiftToggleLabel(shiftOn)}</button>
           </div>
+          ${leftShiftWarningHtml('pause', true, false)}
           <details class="pause-fka-why"><summary>Why?</summary><p>${FKA_WHY_BODY}</p></details>
         </div>`;
+}
+
+// ---------------------------------------------------------------- Also scrub with Left Shift (1.5)
+
+/** The Left Shift toggle's words, which say the state it is in (pause line and Settings row). */
+export function leftShiftToggleLabel(on: boolean): string {
+  return on ? '✓ Also scrub with Left Shift: ON' : 'Also scrub with Left Shift: OFF';
+}
+
+/** The Shift warning shown before Left Shift is added (§5.2). */
+export const SHIFT_WARN =
+  'If Sticky Keys is on, or turns on when you press Shift five times, Shift can stay held after you let go. Turn Sticky Keys off if the brush keeps scrubbing.';
+/** Its extra sentence on the web, only when the browser is not on a Mac. */
+export const SHIFT_WARN_WINDOWS = "In Chrome and Edge on Windows, Shift+Esc opens the browser's Task Manager.";
+
+/**
+ * The inline Shift warning with "Use Left Shift" and Cancel, for the pause line (`pause`) or the
+ * Settings row (`settings`). Each sentence sits in its own element, so each matches its own
+ * translation.
+ */
+export function leftShiftWarningHtml(prefix: 'pause' | 'settings' | string, onMac: boolean, open: boolean): string {
+  return `<div id="${prefix}-shift-warn" class="shift-warn" role="group" aria-labelledby="${prefix}-shift-warn-text"${open ? '' : ' hidden'}>
+            <div id="${prefix}-shift-warn-text"><p>${SHIFT_WARN}</p>${onMac ? '' : `<p>${SHIFT_WARN_WINDOWS}</p>`}</div>
+            <div class="row-wrap" style="gap:6px;">
+              <button type="button" id="btn-${prefix}-shift-confirm" class="btn btn-sm btn-primary">Use Left Shift</button>
+              <button type="button" id="btn-${prefix}-shift-cancel" class="btn btn-sm">Cancel</button>
+            </div>
+          </div>`;
 }

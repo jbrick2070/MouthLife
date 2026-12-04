@@ -145,7 +145,8 @@ final class ControlBindingsTests: XCTestCase {
         XCTAssertFalse(mac.contains("charactersIgnoringModifiers"), "no key is read by its character")
         let keyDown = body(of: "public override func keyDown(with event: NSEvent)", in: mac)
         XCTAssertTrue(keyDown.contains("HID(macKeyCode: event.keyCode)"), keyDown)
-        XCTAssertTrue(keyDown.contains("ControlBindings.legacyMacAction(hid:"), keyDown)
+        // Today's defaults, plus Left Shift when the player added it (slice 1.5).
+        XCTAssertTrue(keyDown.contains("ControlBindings.macAction(hid: hid, scrubWithLeftShift:"), keyDown)
         XCTAssertFalse(keyDown.contains(".characters"), keyDown)
     }
 

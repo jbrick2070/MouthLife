@@ -17,6 +17,9 @@ public struct ProfileAndSettingsSheet: View {
     #if os(macOS)
     /// "Scrub automatically while moving" (this Mac's controls settings, not the save).
     @State private var scrubWhileMoving: Bool
+    @State private var scrubWithLeftShift: Bool
+    /// The Shift warning is open: Left Shift was asked for and is not yet confirmed.
+    @State private var shiftWarnOpen = false
     #endif
     /// iPhone Duo open flat: a city on the left page instead of the right (this device only; offered
     /// once the screen has shown a fold).
@@ -50,6 +53,7 @@ public struct ProfileAndSettingsSheet: View {
     public let onChangeLanguage: (CoachLanguage) -> Void
     public let onChangeReducedMotion: (Bool) -> Void
     public let onChangeScrubWhileMoving: (Bool) -> Void
+    public let onChangeScrubWithLeftShift: (Bool) -> Void
     public let onChangeIncludeRinse: (Bool) -> Void
     public let onSetReminders: (Bool, @escaping (Bool) -> Void) -> Void
     public let onSetReminderTimes: (Int, Int) -> Void
@@ -68,6 +72,7 @@ public struct ProfileAndSettingsSheet: View {
         coachLanguage: CoachLanguage = .english,
         reducedMotion: Bool,
         scrubWhileMoving: Bool = false,
+        scrubWithLeftShift: Bool = false,
         includeRinse: Bool = true,
         brushWeek: [BrushDays.Day] = [],
         remindersOn: Bool = false,
@@ -83,6 +88,7 @@ public struct ProfileAndSettingsSheet: View {
         onChangeLanguage: @escaping (CoachLanguage) -> Void = { _ in },
         onChangeReducedMotion: @escaping (Bool) -> Void,
         onChangeScrubWhileMoving: @escaping (Bool) -> Void = { _ in },
+        onChangeScrubWithLeftShift: @escaping (Bool) -> Void = { _ in },
         onChangeIncludeRinse: @escaping (Bool) -> Void = { _ in },
         onSetReminders: @escaping (Bool, @escaping (Bool) -> Void) -> Void = { _, done in done(false) },
         onSetReminderTimes: @escaping (Int, Int) -> Void = { _, _ in },
@@ -103,6 +109,7 @@ public struct ProfileAndSettingsSheet: View {
         _reducedMotion = State(initialValue: reducedMotion)
         #if os(macOS)
         _scrubWhileMoving = State(initialValue: scrubWhileMoving)
+        _scrubWithLeftShift = State(initialValue: scrubWithLeftShift)
         #endif
         _includeRinse = State(initialValue: includeRinse)
         _remindersOn = State(initialValue: remindersOn)
@@ -119,6 +126,7 @@ public struct ProfileAndSettingsSheet: View {
         self.onChangeLanguage = onChangeLanguage
         self.onChangeReducedMotion = onChangeReducedMotion
         self.onChangeScrubWhileMoving = onChangeScrubWhileMoving
+        self.onChangeScrubWithLeftShift = onChangeScrubWithLeftShift
         self.onChangeIncludeRinse = onChangeIncludeRinse
         self.onSetReminders = onSetReminders
         self.onSetReminderTimes = onSetReminderTimes
@@ -127,6 +135,43 @@ public struct ProfileAndSettingsSheet: View {
         self.onReplayCosmicIntro = onReplayCosmicIntro
         self.onEraseSave = onEraseSave
     }
+
+    #if os(macOS)
+    /// "Also scrub with Left Shift" (slice 1.5; web twin: #btn-toggle-left-shift). A button that says
+    /// its state, like the pause card's: removing Left Shift happens at once, adding it shows the
+    /// Shift warning first (§5.2, the Mac variant: the Sticky Keys sentence only).
+    private var leftShiftRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button(scrubWithLeftShift ? L10n.t("✓ Also scrub with Left Shift: ON") : L10n.t("Also scrub with Left Shift: OFF")) {
+                if scrubWithLeftShift {
+                    shiftWarnOpen = false
+                    scrubWithLeftShift = false
+                    onChangeScrubWithLeftShift(false)
+                } else {
+                    shiftWarnOpen = true
+                }
+            }
+            .buttonStyle(MLGlassPillButtonStyle(tint: scrubWithLeftShift ? MLTheme.cyanAccent : MLTheme.textSecondary))
+            .accessibilityAddTraits(scrubWithLeftShift ? .isSelected : [])
+            if shiftWarnOpen && !scrubWithLeftShift {
+                Text(L10n.t("If Sticky Keys is on, or turns on when you press Shift five times, Shift can stay held after you let go. Turn Sticky Keys off if the brush keeps scrubbing."))
+                    .font(.system(.caption, design: .rounded))
+                    .foregroundStyle(MLTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    Button(L10n.t("Use Left Shift")) {
+                        shiftWarnOpen = false
+                        scrubWithLeftShift = true
+                        onChangeScrubWithLeftShift(true)
+                    }
+                    .buttonStyle(MLGlassPillButtonStyle())
+                    Button(L10n.t("Cancel")) { shiftWarnOpen = false }
+                        .buttonStyle(MLGlassPillButtonStyle(tint: MLTheme.textSecondary))
+                }
+            }
+        }
+    }
+    #endif
 
     public var body: some View {
         NavigationStack {
@@ -216,6 +261,7 @@ public struct ProfileAndSettingsSheet: View {
                             .onChange(of: scrubWhileMoving) { _, next in
                                 onChangeScrubWhileMoving(next)
                             }
+                        leftShiftRow
                         #endif
                         if duoFoldSeen {
                             Toggle(L10n.t("Left-Handed"), isOn: $leftHanded)

@@ -6,7 +6,9 @@ import {
   parseControlSettings,
   readControlSettings,
   withScrubWhileMoving,
+  withScrubWithLeftShift,
   writeScrubWhileMoving,
+  writeScrubWithLeftShift,
 } from '../src/engine/controls/controlBindings';
 
 // A4 (Ship 1 subset): mouthlife.controls.v1, read with repair and written by read-modify-write
@@ -16,8 +18,15 @@ import {
 
 interface ParseVector { name: string; raw: string | null; scrubMode: string; scrubWhileMoving: boolean }
 interface WriteVector { name: string; raw: string | null; scrubWhileMoving: boolean; stored: Record<string, unknown> }
+interface ShiftParseVector { name: string; raw: string | null; scrubWithLeftShift: boolean }
+interface ShiftWriteVector { name: string; raw: string | null; scrubWithLeftShift: boolean; stored: Record<string, unknown> }
 const fixture = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'controlBindings.json'), 'utf8')) as {
-  settings: { parse: ParseVector[]; setScrubWhileMoving: WriteVector[] };
+  settings: {
+    parse: ParseVector[];
+    setScrubWhileMoving: WriteVector[];
+    parseLeftShift: ShiftParseVector[];
+    setScrubWithLeftShift: ShiftWriteVector[];
+  };
 };
 
 /** A stand-in for localStorage that records every write. */
@@ -45,7 +54,36 @@ describe('controls settings: parse and repair (A4)', () => {
   });
 
   it.each(fixture.settings.parse.map((v) => [v.name, v] as const))('%s', (_name, v) => {
-    expect(parseControlSettings(v.raw)).toEqual({ scrubMode: v.scrubMode, scrubWhileMoving: v.scrubWhileMoving });
+    expect(parseControlSettings(v.raw)).toMatchObject({ scrubMode: v.scrubMode, scrubWhileMoving: v.scrubWhileMoving });
+  });
+});
+
+describe('controls settings: Also scrub with Left Shift (slice 1.5, A4)', () => {
+  it.each(fixture.settings.parseLeftShift.map((v) => [v.name, v] as const))('reads %s', (_name, v) => {
+    expect(parseControlSettings(v.raw).scrubWithLeftShift).toBe(v.scrubWithLeftShift);
+  });
+
+  it.each(fixture.settings.setScrubWithLeftShift.map((v) => [v.name, v] as const))('writes: %s', (_name, v) => {
+    const out = withScrubWithLeftShift(v.raw, v.scrubWithLeftShift);
+    expect(JSON.parse(out)).toEqual(v.stored);
+    expect(parseControlSettings(out).scrubWithLeftShift).toBe(v.scrubWithLeftShift);
+  });
+
+  it('A4-rmw end to end: auto on, Left Shift added and removed, unknown fields kept, no layoutNoticeSeen', () => {
+    let raw: string | null = '{"v":1,"scrubMode":"hold","future":{"x":1},"kbm":{"floss":["k:15"]}}';
+    raw = withScrubWhileMoving(raw, true);
+    raw = withScrubWithLeftShift(raw, true);
+    expect(JSON.parse(raw)).toEqual({ v: 1, scrubMode: 'auto', future: { x: 1 }, kbm: { floss: ['k:15'], scrub: ['k:44', 'k:225'] } });
+    raw = withScrubWithLeftShift(raw, false);
+    expect(JSON.parse(raw)).toEqual({ v: 1, scrubMode: 'auto', future: { x: 1 }, kbm: { floss: ['k:15'] } });
+    expect(raw).not.toContain('layoutNoticeSeen');
+  });
+
+  it('the two settings change independently', () => {
+    const both = withScrubWhileMoving(withScrubWithLeftShift(null, true), true);
+    expect(parseControlSettings(both)).toEqual({ scrubMode: 'auto', scrubWhileMoving: true, scrubWithLeftShift: true });
+    expect(parseControlSettings(withScrubWhileMoving(both, false))).toEqual({ scrubMode: 'hold', scrubWhileMoving: false, scrubWithLeftShift: true });
+    expect(parseControlSettings(withScrubWithLeftShift(both, false))).toEqual({ scrubMode: 'auto', scrubWhileMoving: true, scrubWithLeftShift: false });
   });
 });
 
@@ -73,8 +111,8 @@ describe('controls settings: storage', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it('a missing key reads as hold and writes nothing', () => {
-    expect(readControlSettings()).toEqual({ scrubMode: 'hold', scrubWhileMoving: false });
-    expect(readControlSettings()).toEqual({ scrubMode: 'hold', scrubWhileMoving: false });
+    expect(readControlSettings()).toEqual({ scrubMode: 'hold', scrubWhileMoving: false, scrubWithLeftShift: false });
+    expect(readControlSettings()).toEqual({ scrubMode: 'hold', scrubWhileMoving: false, scrubWithLeftShift: false });
     expect(storage.writes).toEqual([]);
   });
 
@@ -111,7 +149,17 @@ describe('controls settings: storage', () => {
         },
       },
     });
-    expect(readControlSettings()).toEqual({ scrubMode: 'hold', scrubWhileMoving: false });
+    expect(readControlSettings()).toEqual({ scrubMode: 'hold', scrubWhileMoving: false, scrubWithLeftShift: false });
     expect(writeScrubWhileMoving(true)).toBe(false);
+    expect(writeScrubWithLeftShift(true)).toBe(false);
+  });
+
+  it('adding Left Shift is written under the key by read-modify-write, and nowhere else', () => {
+    storage.setItem(CONTROLS_STORAGE_KEY, '{"v":1,"scrubMode":"auto","future":{"x":1}}');
+    storage.writes.length = 0;
+    expect(writeScrubWithLeftShift(true)).toBe(true);
+    expect(storage.writes).toEqual([CONTROLS_STORAGE_KEY]);
+    expect(JSON.parse(storage.get(CONTROLS_STORAGE_KEY) ?? 'null')).toEqual({ v: 1, scrubMode: 'auto', future: { x: 1 }, kbm: { scrub: ['k:44', 'k:225'] } });
+    expect(readControlSettings()).toEqual({ scrubMode: 'auto', scrubWhileMoving: true, scrubWithLeftShift: true });
   });
 });

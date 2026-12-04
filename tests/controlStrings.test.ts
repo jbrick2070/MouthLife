@@ -22,6 +22,14 @@ const SHIP1_STRINGS: Record<string, string> = {
   'controls.fka.why': 'Why?',
   'controls.fka.whyBody':
     'On a Mac, Full Keyboard Access uses Space to press the selected item, so Space may not reach the game. Turn on Scrub automatically, and moving will scrub. You can also keep Full Keyboard Access and play with Pass-Through: press Control-Option-Command-P to turn it on and again to turn it off. Or change its Select key in System Settings, Accessibility, Keyboard. MouthLife never changes your system settings.',
+  // slice 1.5 (no Cancel string existed before, so common.cancel is new)
+  'controls.shift.toggleOn': '✓ Also scrub with Left Shift: ON',
+  'controls.shift.toggleOff': 'Also scrub with Left Shift: OFF',
+  'controls.shift.warn':
+    'If Sticky Keys is on, or turns on when you press Shift five times, Shift can stay held after you let go. Turn Sticky Keys off if the brush keeps scrubbing.',
+  'controls.shift.warnWindows': "In Chrome and Edge on Windows, Shift+Esc opens the browser's Task Manager.",
+  'controls.shift.confirm': 'Use Left Shift',
+  'common.cancel': 'Cancel',
 };
 
 const en: string[] = JSON.parse(readFileSync(join(ROOT, 'src/i18n/strings.en.json'), 'utf8'));

@@ -636,6 +636,10 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     func setScrubWhileMoving(_ on: Bool) {
         stageInput.withLock { $0.mac.scrubWhileMoving = on }
     }
+
+    /// "Also scrub with Left Shift" (opt-in only, never a default). The playfield reads it on the main
+    /// actor when Left Shift goes down (`flagsChanged`), so it is not a lane under the lock.
+    @MainActor var scrubWithLeftShift = false
     #endif
 
     /// The Prologue's hardness chips pick a 3D crystal.

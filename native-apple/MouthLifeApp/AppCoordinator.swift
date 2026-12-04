@@ -239,6 +239,9 @@ public final class AppCoordinator {
     /// neither read nor write it in this release (always false there): their HUD stick already
     /// scrubs while moving, and they have no keyboard or controller play yet.
     public private(set) var scrubWhileMoving: Bool = false
+    /// Settings' (and the pause card's) "Also scrub with Left Shift", in the same controls settings:
+    /// Left Shift scrubs while held. Opt-in only. Mac only in this release (always false elsewhere).
+    public private(set) var scrubWithLeftShift: Bool = false
 
     private var toastClearTask: Task<Void, Never>?
     private var brushResultClearTask: Task<Void, Never>?
@@ -294,8 +297,11 @@ public final class AppCoordinator {
         }
         #if os(macOS)
         // Reading never writes: the key appears only once the player changes the setting.
-        self.scrubWhileMoving = ControlSettingsStore().read().scrubWhileMoving
+        let controls = ControlSettingsStore().read()
+        self.scrubWhileMoving = controls.scrubWhileMoving
         self.sceneController.setScrubWhileMoving(self.scrubWhileMoving)
+        self.scrubWithLeftShift = controls.scrubWithLeftShift
+        self.sceneController.scrubWithLeftShift = self.scrubWithLeftShift
         #endif
         self.remindersOn = UserDefaults.standard.bool(forKey: Self.remindersOnDefaultsKey)
         // Off if Health access was taken away in the Health app since it was turned on.
@@ -2349,6 +2355,16 @@ public final class AppCoordinator {
         #if os(macOS)
         scrubWhileMoving = ControlSettingsStore().setScrubWhileMoving(on).scrubWhileMoving
         sceneController.setScrubWhileMoving(scrubWhileMoving)
+        #endif
+    }
+
+    /// "Also scrub with Left Shift": stored by read-modify-write (`kbm.scrub`; web twin:
+    /// `InputManager.setScrubWithLeftShift`). The pause card and Settings show the Shift warning
+    /// before calling this with true. Mac only in this release.
+    public func setScrubWithLeftShift(_ on: Bool) {
+        #if os(macOS)
+        scrubWithLeftShift = ControlSettingsStore().setScrubWithLeftShift(on).scrubWithLeftShift
+        sceneController.scrubWithLeftShift = scrubWithLeftShift
         #endif
     }
 

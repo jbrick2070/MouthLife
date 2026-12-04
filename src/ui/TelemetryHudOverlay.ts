@@ -48,7 +48,7 @@ import {
   zoneIndexAt,
   zoneSegmentFill,
 } from './hudHelpers';
-import { autoScrubPillHtml, autoScrubToggleLabel, fkaLineHtml, fkaQuestion, runsOnMac } from './controlsUi';
+import { autoScrubPillHtml, autoScrubToggleLabel, fkaLineHtml, fkaQuestion, leftShiftToggleLabel, runsOnMac } from './controlsUi';
 import { HOME_ICON_SVG } from './homeIcon';
 
 /** Must match the compact HUD media query in styles/main.css. */
@@ -322,6 +322,7 @@ export class TelemetryHudOverlay implements OverlayView {
       }
       this.syncMuteLabels();
       this.syncMotionLabels();
+      this.showPauseShiftWarning(false);
       this.refreshStats();
       // The pause card always shows the full goal, even when the phone HUD shows the short one.
       const objective = this.fullObjectiveText || this.container?.querySelector('#hud-objective')?.textContent;
@@ -1591,7 +1592,7 @@ export class TelemetryHudOverlay implements OverlayView {
     // Full Keyboard Access can take Space on a Mac: a permanent line with the auto-scrub toggle
     // (controls §2.12). Ship 1 detects nothing.
     const fkaLine = runsOnMac(typeof navigator === 'undefined' ? undefined : navigator)
-      ? fkaLineHtml(this.input.isScrubWhileMoving())
+      ? fkaLineHtml(this.input.isScrubWhileMoving(), this.input.isScrubWithLeftShift())
       : '';
     const openLessonAttr = this.isCompactScreen() ? '' : ' open';
     const sheet = document.createElement('div');
@@ -1675,6 +1676,9 @@ export class TelemetryHudOverlay implements OverlayView {
       this.syncMotionLabels();
     });
     q('#btn-pause-auto-scrub')?.addEventListener('click', () => this.toggleAutoScrubFromPause());
+    q('#btn-pause-left-shift')?.addEventListener('click', () => this.toggleLeftShiftFromPause());
+    q('#btn-pause-shift-confirm')?.addEventListener('click', () => this.confirmLeftShiftFromPause());
+    q('#btn-pause-shift-cancel')?.addEventListener('click', () => this.cancelLeftShiftFromPause());
     q('#btn-pause-steer')?.addEventListener('click', (e) => {
       const next = !this.input.isPointerSteerEnabled();
       this.input.setPointerSteerEnabled(next);
@@ -1708,6 +1712,44 @@ export class TelemetryHudOverlay implements OverlayView {
     }
     const pill = this.container?.querySelector<HTMLElement>('#hud-auto-scrub-pill');
     if (pill) pill.hidden = !on;
+  }
+
+  /**
+   * The pause line's Left Shift toggle (slice 1.5). Removing Left Shift happens at once; adding it
+   * opens the Shift warning first, and only "Use Left Shift" adds it.
+   */
+  toggleLeftShiftFromPause(): void {
+    if (this.input.isScrubWithLeftShift()) this.setLeftShiftFromPause(false);
+    else this.showPauseShiftWarning(true);
+  }
+
+  /** "Use Left Shift" in the pause line's Shift warning. */
+  confirmLeftShiftFromPause(): void {
+    this.setLeftShiftFromPause(true);
+  }
+
+  /** Cancel in the pause line's Shift warning: nothing changes. */
+  cancelLeftShiftFromPause(): void {
+    this.showPauseShiftWarning(false);
+    this.pauseSheetEl?.querySelector<HTMLElement>('#btn-pause-left-shift')?.focus();
+  }
+
+  private setLeftShiftFromPause(on: boolean): void {
+    this.input.setScrubWithLeftShift(on);
+    this.showPauseShiftWarning(false);
+    const button = this.pauseSheetEl?.querySelector<HTMLElement>('#btn-pause-left-shift');
+    if (button) {
+      button.textContent = leftShiftToggleLabel(on);
+      button.setAttribute('aria-pressed', on ? 'true' : 'false');
+      button.classList.toggle('btn-primary', on);
+    }
+  }
+
+  private showPauseShiftWarning(open: boolean): void {
+    const warn = this.pauseSheetEl?.querySelector<HTMLElement>('#pause-shift-warn');
+    if (!warn) return;
+    warn.hidden = !open;
+    if (open) warn.querySelector<HTMLElement>('#btn-pause-shift-confirm')?.focus();
   }
 
   /** Pooled DOM wayfinders (zero draw calls): edge-clamped pills toward remaining objectives. */

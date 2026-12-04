@@ -81,7 +81,7 @@ import {
 import { TutorialOverlay } from './TutorialOverlay';
 import { askGrownUp } from './parentGate';
 import { privacyNoticeButtonHtml } from './privacyNotice';
-import { AUTO_SCRUB_ROW_LABEL, autoScrubToggleLabel } from './controlsUi';
+import { AUTO_SCRUB_ROW_LABEL, autoScrubToggleLabel, leftShiftToggleLabel, leftShiftWarningHtml, runsOnMac } from './controlsUi';
 import { hasSeenTouch } from './touchSeen';
 import { FINALE_WORLD_IDS, prizeMolarIconSvg } from './CityFinaleOverlay';
 import { molarFinishForGrade, type MolarFinish } from '../config/cityFinale';
@@ -226,6 +226,8 @@ export class CompanionHubOverlay implements OverlayView {
   private tab: HubCameraFocus = 'companion';
   private selectedCityId = 'toronto';
   private activeModal: ActiveModal = 'none';
+  /** Settings' Shift warning is open: Left Shift is asked for and not yet confirmed. */
+  private leftShiftWarnOpen = false;
   private statusBanner = '';
   /** A finished brush's card (`showBrushResult`): kept across re-renders, gone with Home. */
   private brushResultEl: HTMLElement | null = null;
@@ -327,6 +329,9 @@ export class CompanionHubOverlay implements OverlayView {
       /** "Scrub automatically while moving" (the controls settings, this device only). */
       isScrubWhileMoving?: () => boolean;
       onToggleScrubWhileMoving?: () => void;
+      /** "Also scrub with Left Shift" (the controls settings, this device only). */
+      isScrubWithLeftShift?: () => boolean;
+      onSetScrubWithLeftShift?: (on: boolean) => void;
       getLanguage?: () => CoachLanguage;
       setLanguage?: (language: CoachLanguage) => void;
       /** Decides whether this launch offers the How to Play guide. */
@@ -1343,12 +1348,46 @@ export class CompanionHubOverlay implements OverlayView {
     `;
   }
 
+  /**
+   * Settings' "Also scrub with Left Shift" toggle (slice 1.5): removing it happens at once, adding
+   * it opens the Shift warning first.
+   */
+  private requestLeftShift(): void {
+    if (this.actions.isScrubWithLeftShift?.()) {
+      this.leftShiftWarnOpen = false;
+      this.actions.onSetScrubWithLeftShift?.(false);
+      this.render();
+      this.container?.querySelector<HTMLElement>('#btn-toggle-left-shift')?.focus();
+      return;
+    }
+    this.leftShiftWarnOpen = true;
+    this.render();
+    this.container?.querySelector<HTMLElement>('#btn-settings-shift-confirm')?.focus();
+  }
+
+  /** "Use Left Shift" in Settings' Shift warning. */
+  private confirmLeftShift(): void {
+    this.leftShiftWarnOpen = false;
+    this.actions.onSetScrubWithLeftShift?.(true);
+    this.render();
+    this.container?.querySelector<HTMLElement>('#btn-toggle-left-shift')?.focus();
+  }
+
+  /** Cancel in Settings' Shift warning: nothing changes. */
+  private cancelLeftShift(): void {
+    this.leftShiftWarnOpen = false;
+    this.render();
+    this.container?.querySelector<HTMLElement>('#btn-toggle-left-shift')?.focus();
+  }
+
   private buildModalHtml(): string {
     const save = this.saveSys.getSave();
 
     if (this.activeModal === 'profile') {
       const reduced = Boolean(this.actions.isReducedMotion?.());
       const autoScrub = Boolean(this.actions.isScrubWhileMoving?.());
+      const leftShift = Boolean(this.actions.isScrubWithLeftShift?.());
+      const onMac = runsOnMac(typeof navigator === 'undefined' ? undefined : navigator);
       const rinseOn = readIncludeRinse();
       const reminders = readReminders();
       const week = brushWeek(save.dailySlotsByDate);
@@ -1438,6 +1477,17 @@ export class CompanionHubOverlay implements OverlayView {
               >
                 ${autoScrubToggleLabel(autoScrub)}
               </button>
+            </div>
+            <div style="margin-top:6px;background:rgba(4,16,28,0.68);border:1px solid rgba(148,184,204,0.2);border-radius:10px;padding:8px 10px;">
+              <button
+                type="button"
+                id="btn-toggle-left-shift"
+                aria-pressed="${leftShift ? 'true' : 'false'}"
+                class="btn btn-sm ${leftShift ? 'btn-primary' : ''}"
+              >
+                ${leftShiftToggleLabel(leftShift)}
+              </button>
+              ${leftShiftWarningHtml('settings', onMac, this.leftShiftWarnOpen && !leftShift)}
             </div>
             <div style="font-size:0.78rem;color:var(--text-muted);margin-top:10px;">Brushing</div>
             <div style="margin-top:6px;background:rgba(4,16,28,0.68);border:1px solid rgba(148,184,204,0.2);border-radius:10px;padding:8px 10px;">
@@ -2368,6 +2418,22 @@ export class CompanionHubOverlay implements OverlayView {
       this.actions.onToggleScrubWhileMoving?.();
       this.actions.onPlayUiTap();
       this.render();
+    });
+
+    this.container.querySelector('#btn-toggle-left-shift')?.addEventListener('click', () => {
+      syncPendingName();
+      this.actions.onPlayUiTap();
+      this.requestLeftShift();
+    });
+    this.container.querySelector('#btn-settings-shift-confirm')?.addEventListener('click', () => {
+      syncPendingName();
+      this.actions.onPlayUiTap();
+      this.confirmLeftShift();
+    });
+    this.container.querySelector('#btn-settings-shift-cancel')?.addEventListener('click', () => {
+      syncPendingName();
+      this.actions.onPlayUiTap();
+      this.cancelLeftShift();
     });
 
     this.container.querySelector('#btn-toggle-rinse')?.addEventListener('click', () => {

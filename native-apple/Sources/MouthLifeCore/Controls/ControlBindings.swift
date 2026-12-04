@@ -88,6 +88,36 @@ public enum ControlBindings {
     }
 }
 
+extension ControlBindings {
+    /// A modifier key going down or up, worked out from AppKit's `flagsChanged` (A27).
+    public struct ModifierChange: Equatable, Sendable {
+        public let hid: HID
+        public let down: Bool
+        public init(hid: HID, down: Bool) {
+            self.hid = hid
+            self.down = down
+        }
+    }
+
+    /// Left Shift (key code 56) or Right Shift (60) from `flagsChanged`: the device bit for that side
+    /// in the raw modifier flags (NX_DEVICELSHIFTKEYMASK 0x02, NX_DEVICERSHIFTKEYMASK 0x04) says it is
+    /// down, so the other Shift being held does not hide a release. Other keys give nil.
+    public static func macModifierChange(keyCode: UInt16, modifierFlags: UInt) -> ModifierChange? {
+        switch keyCode {
+        case 56: ModifierChange(hid: HID(rawValue: 225), down: modifierFlags & 0x02 != 0)
+        case 60: ModifierChange(hid: HID(rawValue: 229), down: modifierFlags & 0x04 != 0)
+        default: nil
+        }
+    }
+
+    /// The Mac's keyboard table in Ship 1: today's defaults, plus Left Shift scrubbing when the player
+    /// added it ("Also scrub with Left Shift", never a default).
+    public static func macAction(hid: HID, scrubWithLeftShift: Bool) -> ControlAction? {
+        if hid.rawValue == 225 { return scrubWithLeftShift ? .scrub : nil }
+        return legacyMacAction(hid: hid)
+    }
+}
+
 // MARK: - Settings (mouthlife.controls.v1)
 
 /// The stored scrub mode. Frozen values: `hold`, `toggle` and `auto`.
@@ -99,23 +129,71 @@ public enum ScrubMode: String, Sendable, CaseIterable {
 /// pinned by tests/fixtures/controlBindings.json, settings. Kept beside the other comfort settings in
 /// `UserDefaults.standard` (the web keeps the same JSON in localStorage); never in the save, a Sync
 /// Code, `SaveStorageBackend` or the App Group. Frozen: the key, `v: 1`, the scrubMode values and HID
-/// tokens (`k:225`). Ship 1 owns only `scrubMode`. Every write is read-modify-write: fields this
-/// version does not know are kept as they were, and nothing is written until the player changes a
-/// setting.
+/// tokens (`k:225`). Ship 1 owns only `scrubMode` and Left Shift in `kbm.scrub`. Every write is
+/// read-modify-write: fields this version does not know are kept as they were, and nothing is
+/// written until the player changes a setting.
 public struct ControlSettings: Equatable, Sendable {
     public static let storageKey = "mouthlife.controls.v1"
 
     public var scrubMode: ScrubMode = .hold
     /// "Scrub automatically while moving": scrubMode is auto.
     public var scrubWhileMoving: Bool { scrubMode == .auto }
+    /// "Also scrub with Left Shift" (slice 1.5): `kbm.scrub` lists `k:225`.
+    public var scrubWithLeftShift = false
 
-    public init(scrubMode: ScrubMode = .hold) {
+    public init(scrubMode: ScrubMode = .hold, scrubWithLeftShift: Bool = false) {
         self.scrubMode = scrubMode
+        self.scrubWithLeftShift = scrubWithLeftShift
     }
+
+    private static let leftShiftToken = "k:225"
+    /// Scrub's default keyboard slots (Space).
+    private static let defaultKbmScrub = ["k:44"]
 
     /// Reads a stored value (nil when the key is missing), repairing what is wrong in it.
     public static func parse(_ raw: String?) -> ControlSettings {
-        ControlSettings(scrubMode: scrubMode(storedObject(raw)?["scrubMode"]) ?? .hold)
+        let object = storedObject(raw)
+        return ControlSettings(
+            scrubMode: scrubMode(object?["scrubMode"]) ?? .hold,
+            scrubWithLeftShift: kbmScrub(object)?.contains { ($0 as? String) == leftShiftToken } ?? false
+        )
+    }
+
+    /// The value to store after adding or removing Left Shift. Adding writes kbm.scrub =
+    /// [k:44, k:225] (or adds k:225 to a list a later version wrote); removing takes k:225 out and
+    /// drops kbm.scrub when what is left equals the default, and kbm when that leaves it empty.
+    /// Everything else is kept; scrubMode is written too (repaired to hold if bad).
+    public static func withScrubWithLeftShift(_ raw: String?, _ on: Bool) -> String {
+        var object = storedObject(raw) ?? ["v": 1]
+        object["scrubMode"] = (scrubMode(object["scrubMode"]) ?? .hold).rawValue
+        let current = kbmScrub(object)
+        if on {
+            var kbm = object["kbm"] as? [String: Any] ?? [:]
+            var list = current ?? defaultKbmScrub
+            if !list.contains(where: { ($0 as? String) == leftShiftToken }) { list.append(leftShiftToken) }
+            kbm["scrub"] = list
+            object["kbm"] = kbm
+        } else if let current, var kbm = object["kbm"] as? [String: Any] {
+            let list = current.filter { ($0 as? String) != leftShiftToken }
+            if list.count == defaultKbmScrub.count, zip(list, defaultKbmScrub).allSatisfy({ ($0 as? String) == $1 }) {
+                kbm.removeValue(forKey: "scrub")
+            } else {
+                kbm["scrub"] = list
+            }
+            if kbm.isEmpty { object.removeValue(forKey: "kbm") } else { object["kbm"] = kbm }
+        }
+        return serialized(object)
+    }
+
+    /// kbm.scrub when it is a list (its entries are kept as they are), else nil.
+    private static func kbmScrub(_ object: [String: Any]?) -> [Any]? {
+        (object?["kbm"] as? [String: Any])?["scrub"] as? [Any]
+    }
+
+    private static func serialized(_ object: [String: Any]) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes]),
+              let text = String(data: data, encoding: .utf8) else { return #"{"v":1}"# }
+        return text
     }
 
     /// The value to store after turning auto-scrub on or off. Turning it off goes back to the stored
@@ -134,11 +212,7 @@ public struct ControlSettings: Equatable, Sendable {
             next = .hold
         }
         object["scrubMode"] = next.rawValue
-        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes]),
-              let text = String(data: data, encoding: .utf8) else {
-            return #"{"scrubMode":"\#(next.rawValue)","v":1}"#
-        }
-        return text
+        return serialized(object)
     }
 
     private static func scrubMode(_ value: Any?) -> ScrubMode? {
@@ -176,6 +250,14 @@ public struct ControlSettingsStore {
     @discardableResult
     public func setScrubWhileMoving(_ on: Bool) -> ControlSettings {
         let next = ControlSettings.withScrubWhileMoving(defaults.string(forKey: ControlSettings.storageKey), on)
+        defaults.set(next, forKey: ControlSettings.storageKey)
+        return ControlSettings.parse(next)
+    }
+
+    /// Adds or removes Left Shift by read-modify-write and returns what is now in effect.
+    @discardableResult
+    public func setScrubWithLeftShift(_ on: Bool) -> ControlSettings {
+        let next = ControlSettings.withScrubWithLeftShift(defaults.string(forKey: ControlSettings.storageKey), on)
         defaults.set(next, forKey: ControlSettings.storageKey)
         return ControlSettings.parse(next)
     }

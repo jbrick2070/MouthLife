@@ -57,7 +57,7 @@ export function hidToken(hid: number): string {
 // This device's controls settings, kept beside the other comfort settings in localStorage (the app
 // keeps the same JSON in UserDefaults, on the Mac only for now). Never in the save, a Sync Code or
 // the backup file. Frozen: the key, `v: 1`, the scrubMode values and HID tokens (`k:225`).
-// Ship 1 owns only `scrubMode`. Every write is read-modify-write: fields this version does not know
+// Ship 1 owns only `scrubMode` and Left Shift in `kbm.scrub`. Every write is read-modify-write: fields this version does not know
 // are kept as they were, and nothing is written until the player changes a setting.
 
 export const CONTROLS_STORAGE_KEY = 'mouthlife.controls.v1';
@@ -69,6 +69,21 @@ export interface ControlSettings {
   scrubMode: ScrubMode;
   /** "Scrub automatically while moving": scrubMode is auto. */
   scrubWhileMoving: boolean;
+  /** "Also scrub with Left Shift" (slice 1.5): kbm.scrub lists k:225. */
+  scrubWithLeftShift: boolean;
+}
+
+/** Left Shift's token, and Scrub's default keyboard slots (Space). */
+const LEFT_SHIFT_TOKEN = 'k:225';
+const DEFAULT_KBM_SCRUB: readonly string[] = ['k:44'];
+
+const plainObject = (value: unknown): Record<string, unknown> | null =>
+  value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+
+/** kbm.scrub when it is a list (its entries are kept as they are), else null. */
+function kbmScrub(obj: Record<string, unknown> | null): unknown[] | null {
+  const scrub = plainObject(obj?.kbm)?.scrub;
+  return Array.isArray(scrub) ? scrub : null;
 }
 
 const asScrubMode = (value: unknown): ScrubMode | null =>
@@ -90,8 +105,13 @@ function storedObject(raw: string | null): Record<string, unknown> | null {
 
 /** Reads a stored value (null when the key is missing), repairing what is wrong in it. */
 export function parseControlSettings(raw: string | null): ControlSettings {
-  const scrubMode = asScrubMode(storedObject(raw)?.scrubMode) ?? 'hold';
-  return { scrubMode, scrubWhileMoving: scrubMode === 'auto' };
+  const obj = storedObject(raw);
+  const scrubMode = asScrubMode(obj?.scrubMode) ?? 'hold';
+  return {
+    scrubMode,
+    scrubWhileMoving: scrubMode === 'auto',
+    scrubWithLeftShift: kbmScrub(obj)?.includes(LEFT_SHIFT_TOKEN) ?? false,
+  };
 }
 
 /**
@@ -109,6 +129,33 @@ export function withScrubWhileMoving(raw: string | null, on: boolean): string {
     next = before && before !== 'auto' ? before : 'hold';
   }
   obj.scrubMode = next;
+  return JSON.stringify(obj);
+}
+
+/**
+ * The value to store after adding or removing Left Shift. Adding writes kbm.scrub = [k:44, k:225]
+ * (or adds k:225 to a list a later version wrote); removing takes k:225 out and drops kbm.scrub
+ * when what is left equals the default, and kbm when that leaves it empty. Everything else is kept;
+ * scrubMode is written too (repaired to hold if bad), so the stored object keeps the Ship 1 shape.
+ */
+export function withScrubWithLeftShift(raw: string | null, on: boolean): string {
+  const obj: Record<string, unknown> = storedObject(raw) ?? { v: 1 };
+  obj.scrubMode = asScrubMode(obj.scrubMode) ?? 'hold';
+  const current = kbmScrub(obj);
+  if (on) {
+    const kbm = plainObject(obj.kbm) ?? {};
+    const list = current ? [...current] : [...DEFAULT_KBM_SCRUB];
+    if (!list.includes(LEFT_SHIFT_TOKEN)) list.push(LEFT_SHIFT_TOKEN);
+    kbm.scrub = list;
+    obj.kbm = kbm;
+  } else if (current) {
+    const kbm = plainObject(obj.kbm) as Record<string, unknown>;
+    const list = current.filter((t) => t !== LEFT_SHIFT_TOKEN);
+    const isDefault = list.length === DEFAULT_KBM_SCRUB.length && list.every((t, i) => t === DEFAULT_KBM_SCRUB[i]);
+    if (isDefault) delete kbm.scrub;
+    else kbm.scrub = list;
+    if (Object.keys(kbm).length === 0) delete obj.kbm;
+  }
   return JSON.stringify(obj);
 }
 
@@ -137,6 +184,17 @@ export function writeScrubWhileMoving(on: boolean, storage: WriteStorage | null 
   if (!storage) return false;
   try {
     storage.setItem(CONTROLS_STORAGE_KEY, withScrubWhileMoving(storage.getItem(CONTROLS_STORAGE_KEY), on));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Stores "Also scrub with Left Shift". Returns false when it could not be kept past this visit. */
+export function writeScrubWithLeftShift(on: boolean, storage: WriteStorage | null = defaultStorage()): boolean {
+  if (!storage) return false;
+  try {
+    storage.setItem(CONTROLS_STORAGE_KEY, withScrubWithLeftShift(storage.getItem(CONTROLS_STORAGE_KEY), on));
     return true;
   } catch {
     return false;
