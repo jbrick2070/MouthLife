@@ -48,7 +48,7 @@ import {
   zoneIndexAt,
   zoneSegmentFill,
 } from './hudHelpers';
-import { autoScrubPillHtml } from './controlsUi';
+import { autoScrubPillHtml, autoScrubToggleLabel, fkaLineHtml, fkaQuestion, runsOnMac } from './controlsUi';
 import { HOME_ICON_SVG } from './homeIcon';
 
 /** Must match the compact HUD media query in styles/main.css. */
@@ -1588,6 +1588,11 @@ export class TelemetryHudOverlay implements OverlayView {
     const muted = a.isMuted();
     const reduced = a.isReducedMotion();
     const steer = this.input.isPointerSteerEnabled();
+    // Full Keyboard Access can take Space on a Mac: a permanent line with the auto-scrub toggle
+    // (controls §2.12). Ship 1 detects nothing.
+    const fkaLine = runsOnMac(typeof navigator === 'undefined' ? undefined : navigator)
+      ? fkaLineHtml(this.input.isScrubWhileMoving())
+      : '';
     const openLessonAttr = this.isCompactScreen() ? '' : ' open';
     const sheet = document.createElement('div');
     sheet.className = 'modal-backdrop ui-interactive';
@@ -1610,6 +1615,7 @@ export class TelemetryHudOverlay implements OverlayView {
           <button type="button" id="btn-pause-mute" aria-pressed="${muted ? 'true' : 'false'}" class="btn btn-sm ${muted ? '' : 'btn-primary'}">${muted ? '🔇 Muted' : '🔊 Sound On'}</button>
           <button type="button" id="btn-pause-steer" aria-pressed="${steer ? 'true' : 'false'}" class="btn btn-sm ${steer ? 'btn-primary' : ''}">${steer ? '🎯 Steer: ON' : '🎯 Steer: OFF'}</button>
         </div>
+        ${fkaLine}
         <div class="audio-block pause-audio-grid" style="margin-bottom:6px;">
           <label class="audio-slider-row"><span>Music</span>
             <input type="range" id="pause-music" aria-label="Music Volume" min="0" max="100" value="${Math.round(a.getMusicVolume() * 100)}" />
@@ -1668,6 +1674,7 @@ export class TelemetryHudOverlay implements OverlayView {
       a.toggleReducedMotion();
       this.syncMotionLabels();
     });
+    q('#btn-pause-auto-scrub')?.addEventListener('click', () => this.toggleAutoScrubFromPause());
     q('#btn-pause-steer')?.addEventListener('click', (e) => {
       const next = !this.input.isPointerSteerEnabled();
       this.input.setPointerSteerEnabled(next);
@@ -1682,6 +1689,25 @@ export class TelemetryHudOverlay implements OverlayView {
         this.steerBtnEl.setAttribute('aria-pressed', next ? 'true' : 'false');
       }
     });
+  }
+
+  /**
+   * The pause line's toggle: auto-scrub on or off (off goes back to the mode before auto) without
+   * leaving the stage. The line's words, the toggle and the top bar's pill follow the new state.
+   */
+  toggleAutoScrubFromPause(): void {
+    const on = !this.input.isScrubWhileMoving();
+    this.input.setScrubWhileMoving(on);
+    const question = this.pauseSheetEl?.querySelector<HTMLElement>('#pause-fka-question');
+    if (question) question.textContent = fkaQuestion(on);
+    const button = this.pauseSheetEl?.querySelector<HTMLElement>('#btn-pause-auto-scrub');
+    if (button) {
+      button.textContent = autoScrubToggleLabel(on);
+      button.setAttribute('aria-pressed', on ? 'true' : 'false');
+      button.classList.toggle('btn-primary', on);
+    }
+    const pill = this.container?.querySelector<HTMLElement>('#hud-auto-scrub-pill');
+    if (pill) pill.hidden = !on;
   }
 
   /** Pooled DOM wayfinders (zero draw calls): edge-clamped pills toward remaining objectives. */

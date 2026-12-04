@@ -1757,6 +1757,23 @@ textarea:focus-visible {
 .hud-auto-scrub-pill[hidden] {
   display: none;
 }
+/* The Mac's Full Keyboard Access line on the pause sheet (controls §2.12). */
+.pause-fka {
+  margin: 0 0 6px 0;
+  font-size: 0.78rem;
+  color: #e2e8f0;
+}
+.pause-fka-why > summary {
+  cursor: pointer;
+  margin-top: 4px;
+  color: #99f6e4;
+}
+.pause-fka-why > p {
+  margin: 4px 0 0 0;
+  font-size: 0.73rem;
+  line-height: 1.36;
+  color: #cbd5e1;
+}
 .pause-objective {
   margin: 0 0 8px;
   color: #fde68a;

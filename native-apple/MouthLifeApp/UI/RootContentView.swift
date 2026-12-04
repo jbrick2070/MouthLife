@@ -414,7 +414,8 @@ public struct RootContentView: View {
                         split: split,
                         onLayoutChanged: { coordinator.sceneController.resetStageInput() },
                         gamepadPauseStage: gamepadPauseStage,
-                        autoScrubOn: coordinator.scrubWhileMoving
+                        autoScrubOn: coordinator.scrubWhileMoving,
+                        onSetAutoScrub: { on in coordinator.setScrubWhileMoving(on) }
                     )
                     .transition(.opacity)
                 }

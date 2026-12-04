@@ -32,6 +32,9 @@ public struct ArcadeHudView: View {
     /// "Scrub automatically while moving" is on: the Mac shows the "Auto-scrub on" pill by the goal
     /// line (web twin: `#hud-auto-scrub-pill`). Always false on iPhone and iPad in this release.
     private let autoScrubOn: Bool
+    /// The pause card's Full Keyboard Access toggle turns auto-scrub on or off (Mac only; a no-op on
+    /// iPhone and iPad in this release).
+    private let onSetAutoScrub: (Bool) -> Void
 
     /// The Floss ring's drag; resets by itself if the touch is cancelled.
     @GestureState private var flossDragOffset: CGSize = .zero
@@ -48,6 +51,8 @@ public struct ArcadeHudView: View {
     #if os(macOS)
     @Environment(\.macArcadeKeyboardFocus) private var keyboardFocus
     @FocusState private var resumeFocused: Bool
+    /// "Why?" on the Full Keyboard Access line is open.
+    @State private var fkaWhyOpen = false
     #endif
 
     private static let stickReach: CGFloat = 30
@@ -127,9 +132,11 @@ public struct ArcadeHudView: View {
         split: DuoSplit? = nil,
         onLayoutChanged: @escaping () -> Void = {},
         gamepadPauseStage: ObjectIdentifier? = nil,
-        autoScrubOn: Bool = false
+        autoScrubOn: Bool = false,
+        onSetAutoScrub: @escaping (Bool) -> Void = { _ in }
     ) {
         self.autoScrubOn = autoScrubOn
+        self.onSetAutoScrub = onSetAutoScrub
         self.split = split
         self.onLayoutChanged = onLayoutChanged
         #if os(macOS)
@@ -228,6 +235,7 @@ public struct ArcadeHudView: View {
                     .font(.system(.footnote, design: .rounded))
                     .foregroundStyle(MLTheme.textSecondary)
                     .multilineTextAlignment(.center)
+                    fkaLine
                     #endif
 
                     HStack(spacing: 12) {
@@ -605,7 +613,6 @@ public struct ArcadeHudView: View {
             .allowsHitTesting(false)
     }
 
-    /// The goal, in a row of its own under the top strip.
     #if os(macOS)
     /// "Auto-scrub on", beside the goal line while moving scrubs by itself. The legend and the focus
     /// pill still say "Hold Space to scrub" in this release; this pill covers that.
@@ -619,8 +626,44 @@ public struct ArcadeHudView: View {
             .overlay(Capsule().stroke(MLTheme.cyanAccent.opacity(0.5), lineWidth: 1))
             .accessibilityAddTraits(.isStaticText)
     }
+
+    /// The "Why?" paragraph, default variant (controls §2.15). The WASD variant replaces it only if
+    /// check M3-pre finds Full Keyboard Access takes the arrow keys.
+    private static let fkaWhyBody = "On a Mac, Full Keyboard Access uses Space to press the selected item, so Space may not reach the game. Turn on Scrub automatically, and moving will scrub. You can also keep Full Keyboard Access and play with Pass-Through: press Control-Option-Command-P to turn it on and again to turn it off. Or change its Select key in System Settings, Accessibility, Keyboard. MouthLife never changes your system settings."
+
+    /// The pause card's permanent Full Keyboard Access line (controls §2.12; web twin `#pause-fka`).
+    /// Full Keyboard Access can take Space for "press the selected item", and the app cannot tell
+    /// that it is on, so the line is always there: the question, one toggle that turns auto-scrub on
+    /// and off without leaving the stage, and "Why?". The app never changes the system setting.
+    private var fkaLine: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Text(autoScrubOn ? L10n.t("Auto-scrub is on. Moving scrubs.") : L10n.t("Space not scrubbing?"))
+                    .font(.system(.footnote, design: .rounded, weight: .semibold))
+                    .foregroundStyle(MLTheme.textPrimary)
+                Button(autoScrubOn ? L10n.t("✓ Scrub automatically: ON") : L10n.t("Scrub automatically: OFF")) {
+                    onSetAutoScrub(!autoScrubOn)
+                }
+                .buttonStyle(MLGlassPillButtonStyle(tint: autoScrubOn ? MLTheme.cyanAccent : MLTheme.textSecondary))
+                .accessibilityAddTraits(autoScrubOn ? .isSelected : [])
+                .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
+                Button(L10n.t("Why?")) { fkaWhyOpen.toggle() }
+                    .buttonStyle(MLGlassPillButtonStyle())
+                    .accessibilityAddTraits(fkaWhyOpen ? .isSelected : [])
+                    .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
+            }
+            if fkaWhyOpen {
+                Text(L10n.t(Self.fkaWhyBody))
+                    .font(.system(.footnote, design: .rounded))
+                    .foregroundStyle(MLTheme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
     #endif
 
+    /// The goal, in a row of its own under the top strip.
     private var goalLine: some View {
         goalText
             .padding(.horizontal, 12)

@@ -228,7 +228,7 @@ function hudOffPage(worldId: string, mode: 'ARCADE' | 'PULP_RESCUE'): { topBar: 
   const pause = created.find((el) => el.innerHTML.includes('pause-sheet-title'));
   const result = {
     topBar: top.innerHTML,
-    pauseHeading: /<summary>([\s\S]*?)<\/summary>/.exec(pause?.innerHTML ?? '')?.[1] ?? '',
+    pauseHeading: /id="pause-dental-lesson"[^>]*>\s*<summary>([\s\S]*?)<\/summary>/.exec(pause?.innerHTML ?? '')?.[1] ?? '',
     toast: top.querySelector('#hud-toast')?.textContent ?? '',
   };
   hud.dispose();

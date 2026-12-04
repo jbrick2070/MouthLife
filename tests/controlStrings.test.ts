@@ -16,6 +16,12 @@ const SHIP1_STRINGS: Record<string, string> = {
   'controls.autoScrub.on': '✓ Scrub automatically: ON',
   'controls.autoScrub.off': 'Scrub automatically: OFF',
   'controls.autoScrub.pill': 'Auto-scrub on',
+  // slice 1.4 (the default "Why?" paragraph; M3-pre has not been run)
+  'controls.fka.question': 'Space not scrubbing?',
+  'controls.fka.autoOn': 'Auto-scrub is on. Moving scrubs.',
+  'controls.fka.why': 'Why?',
+  'controls.fka.whyBody':
+    'On a Mac, Full Keyboard Access uses Space to press the selected item, so Space may not reach the game. Turn on Scrub automatically, and moving will scrub. You can also keep Full Keyboard Access and play with Pass-Through: press Control-Option-Command-P to turn it on and again to turn it off. Or change its Select key in System Settings, Accessibility, Keyboard. MouthLife never changes your system settings.',
 };
 
 const en: string[] = JSON.parse(readFileSync(join(ROOT, 'src/i18n/strings.en.json'), 'utf8'));
