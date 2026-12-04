@@ -17,6 +17,7 @@ import { findNearestZipMouth, sampleTerrainHeight } from '../engine/physics/Coll
 import * as diary from '../engine/diagnostics/testDiary';
 import { DisposerBag, type EventBus } from '../engine/EventBus';
 import type { InputManager } from '../engine/InputManager';
+import type { PauseMenuGamepadCommand } from '../engine/pauseMenuGamepad';
 import type { SaveSystem } from '../engine/persistence/SaveSystem';
 import type { SceneManager } from '../engine/render/SceneManager';
 import type { WorldSession } from '../engine/sim/WorldSession';
@@ -54,6 +55,15 @@ const COMPACT_HUD_QUERY = '(max-width: 700px), (orientation: landscape) and (max
 
 const FOCUSABLE_SEL =
   'button:not([disabled]), summary, input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+export const PAUSE_GAMEPAD_TARGETS = [
+  '#btn-pause-resume', '#btn-pause-restart', '#btn-pause-exit',
+] as const;
+
+function isVisiblePauseControl(el: HTMLElement | null): el is HTMLElement {
+  return Boolean(el?.isConnected && !el.closest('[hidden], [inert], [aria-hidden="true"]')
+    && el.getClientRects().length && el.ownerDocument.defaultView?.getComputedStyle(el).visibility === 'visible');
+}
 
 export interface HudAudioControls {
   isMuted: () => boolean;
@@ -143,6 +153,7 @@ export class TelemetryHudOverlay implements OverlayView {
   private pauseBtnEl: HTMLButtonElement | null = null;
   private muteBtnEl: HTMLButtonElement | null = null;
   private lastFocusedBeforePause: HTMLElement | null = null;
+  private controllerPauseFocus: HTMLButtonElement | null = null;
   private timerEl: HTMLElement | null = null;
   private wayfinders: Array<{ el: HTMLElement; kind: WayfinderKind }> = [];
   private seenHints = loadSeenHints();
@@ -154,6 +165,7 @@ export class TelemetryHudOverlay implements OverlayView {
   private coachingShown = false;
   private lastSurgeReady = false;
   private keyHandler = (e: KeyboardEvent): void => {
+    if (e.isTrusted) this.clearControllerPauseFocus();
     if (this.paused && e.key === 'Tab' && this.pauseSheetEl) {
       const sheet = this.pauseSheetEl.querySelector<HTMLElement>('.modal-sheet');
       if (sheet) {
@@ -290,7 +302,8 @@ export class TelemetryHudOverlay implements OverlayView {
         document.activeElement instanceof HTMLElement ? document.activeElement : null;
     }
     this.paused = p;
-    if (p) this.input.pauseGamepadGameplay();
+    this.input.pauseGamepadGameplay();
+    this.clearControllerPauseFocus();
     this.audio?.setPaused(p);
     this.pauseBtnEl?.setAttribute('aria-expanded', p ? 'true' : 'false');
     if (this.pauseSheetEl) this.pauseSheetEl.style.display = p ? '' : 'none';
@@ -320,6 +333,58 @@ export class TelemetryHudOverlay implements OverlayView {
       }
       this.lastFocusedBeforePause = null;
     }
+  }
+
+  private availablePauseGamepadTargets(): Array<HTMLButtonElement | null> {
+    return PAUSE_GAMEPAD_TARGETS.map((selector) => {
+      const button = this.pauseSheetEl?.querySelector<HTMLButtonElement>(selector);
+      if (!button || !isVisiblePauseControl(button) || button.matches(':disabled, [aria-disabled="true"]')) return null;
+      return button;
+    });
+  }
+
+  private clearControllerPauseFocus(): void {
+    this.controllerPauseFocus?.classList.remove('controller-pause-focus');
+    this.controllerPauseFocus = null;
+  }
+
+  private focusPauseGamepadTarget(target: HTMLButtonElement): void {
+    this.clearControllerPauseFocus();
+    this.controllerPauseFocus = target;
+    target.classList.add('controller-pause-focus');
+    target.focus();
+  }
+
+  openPauseFromGamepad(): void {
+    this.setPaused(true);
+    const resume = this.availablePauseGamepadTargets()[0];
+    if (resume) this.focusPauseGamepadTarget(resume);
+  }
+
+  handlePauseGamepad(command: PauseMenuGamepadCommand): void {
+    const sheet = this.pauseSheetEl;
+    if (!this.paused || !isVisiblePauseControl(sheet)) return;
+    if (command === 'resume') {
+      this.setPaused(false);
+      return;
+    }
+
+    const targets = this.availablePauseGamepadTargets();
+    const active = sheet.ownerDocument.activeElement;
+    const index = targets.findIndex((target) => target && target === active);
+    if (index < 0) {
+      if (targets[0]) this.focusPauseGamepadTarget(targets[0]);
+      return;
+    }
+    const focused = targets[index];
+    if (!focused) return;
+    if (command === 'confirm') {
+      focused.click();
+      return;
+    }
+
+    const inDirection = command === 'next' ? targets.slice(index + 1) : targets.slice(0, index).reverse();
+    this.focusPauseGamepadTarget(inDirection.find((target) => target !== null) ?? focused);
   }
 
   private toggleMuteUi(): void {
@@ -1559,6 +1624,9 @@ export class TelemetryHudOverlay implements OverlayView {
       </div>`;
     this.container.appendChild(sheet);
     this.pauseSheetEl = sheet;
+    sheet.addEventListener('pointerdown', (e) => {
+      if (e.isTrusted) this.clearControllerPauseFocus();
+    }, true);
     sheet.addEventListener('click', (e) => {
       // Zoomed in, the dim area is where two fingers land to pinch the page back: a stray tap
       // there must not start the clock again. Resume and the X still do.

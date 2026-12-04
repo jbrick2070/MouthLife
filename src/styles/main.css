@@ -258,6 +258,7 @@ textarea {
   transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
 }
 
+#hud-pause-sheet .controller-pause-focus:focus,
 .btn:focus-visible,
 a:focus-visible,
 .tooth-cell:focus-visible,

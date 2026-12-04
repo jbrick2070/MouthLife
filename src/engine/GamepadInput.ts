@@ -41,11 +41,16 @@ export interface GamepadSnapshot {
   dpadZ: number;
   /** Opposing directions can cancel the vector without releasing the D-pad. */
   dpadHeld: boolean;
+  /** Only a single D-pad button can move menu focus. */
+  dpadCardinal: boolean;
+  menuStickX: number;
+  menuStickZ: number;
   /** Right-stick aim, zero when the stick is at rest. */
   aimX: number;
   aimZ: number;
   scrubHeld: boolean;
   /** True only on the frame the button goes down. */
+  confirmPressed: boolean;
   flossPressed: boolean;
   rinsePressed: boolean;
   scanPressed: boolean;
@@ -64,9 +69,13 @@ export const GAMEPAD_IDLE: Readonly<GamepadSnapshot> = Object.freeze({
   dpadX: 0,
   dpadZ: 0,
   dpadHeld: false,
+  dpadCardinal: false,
+  menuStickX: 0,
+  menuStickZ: 0,
   aimX: 0,
   aimZ: 0,
   scrubHeld: false,
+  confirmPressed: false,
   flossPressed: false,
   rinsePressed: false,
   scanPressed: false,
@@ -98,6 +107,7 @@ export function capGamepadMovement(moveX: number, moveZ: number): { moveX: numbe
 }
 
 export class GamepadInput {
+  private prevConfirm = false;
   private prevFloss = false;
   private prevRinse = false;
   private prevScan = false;
@@ -131,7 +141,13 @@ export class GamepadInput {
     this.needsBaseline = false;
     this.vibrationActuator = pad.vibrationActuator;
 
-    const stick = applyStickDeadzone(pad.axes[0] ?? 0, pad.axes[1] ?? 0);
+    const rawX = pad.axes[0] ?? 0;
+    const rawZ = pad.axes[1] ?? 0;
+    const stick = applyStickDeadzone(rawX, rawZ);
+    const menuStick = capGamepadMovement(
+      Number.isFinite(rawX) ? rawX : 0,
+      Number.isFinite(rawZ) ? rawZ : 0
+    );
     const leftPressed = down(pad, 14);
     const rightPressed = down(pad, 15);
     const upPressed = down(pad, 12);
@@ -142,7 +158,8 @@ export class GamepadInput {
 
     const aim = applyStickDeadzone(pad.axes[2] ?? 0, pad.axes[3] ?? 0, AIM_DEADZONE);
 
-    const scrubHeld = down(pad, 0) || down(pad, 7, TRIGGER_THRESHOLD);
+    const confirm = down(pad, 0);
+    const scrubHeld = confirm || down(pad, 7, TRIGGER_THRESHOLD);
     const floss = down(pad, 2) || down(pad, 5);
     const rinse = down(pad, 3) || down(pad, 4);
     const scan = down(pad, 1);
@@ -158,15 +175,20 @@ export class GamepadInput {
       dpadX,
       dpadZ,
       dpadHeld: leftPressed || rightPressed || upPressed || downPressed,
+      dpadCardinal: Number(leftPressed) + Number(rightPressed) + Number(upPressed) + Number(downPressed) === 1,
+      menuStickX: menuStick.moveX,
+      menuStickZ: menuStick.moveZ,
       aimX: aim.x,
       aimZ: aim.y,
       scrubHeld,
+      confirmPressed: !baseline && confirm && !this.prevConfirm,
       flossPressed: !baseline && floss && !this.prevFloss,
       rinsePressed: !baseline && rinse && !this.prevRinse,
       scanPressed: !baseline && scan && !this.prevScan,
       pausePressed: !baseline && pause && !this.prevPause,
       anyInput: moveX !== 0 || moveZ !== 0 || aim.x !== 0 || aim.y !== 0 || scrubHeld || floss || rinse || scan || pause,
     };
+    this.prevConfirm = confirm;
     this.prevFloss = floss;
     this.prevRinse = rinse;
     this.prevScan = scan;
@@ -182,9 +204,13 @@ export class GamepadInput {
     return true;
   }
 
+  requireBaseline(): void {
+    this.needsBaseline = true;
+  }
+
   /** Stop feedback and require a fresh sample while retaining the selected controller. */
   suspend(): void {
-    this.needsBaseline = true;
+    this.requireBaseline();
     const actuator = this.vibrationActuator;
     this.vibrationActuator = null;
     try {

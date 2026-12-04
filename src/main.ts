@@ -46,7 +46,7 @@ import {
 import { TelemetryHudOverlay } from './ui/TelemetryHudOverlay';
 import { CityFinaleOverlay } from './ui/CityFinaleOverlay';
 import { stardustDebug } from './engine/render/FinaleStardustGpu';
-import { graphicsCardHtml, mountGraphicsFailureCard } from './ui/graphicsFailureCard';
+import { graphicsCardHtml, isGraphicsFailureCardOpen, mountGraphicsFailureCard } from './ui/graphicsFailureCard';
 import { molarFinishForGrade, type MolarFinish } from './config/cityFinale';
 import { shouldHandleGlobalMuteKey } from './ui/hudHelpers';
 import { getCartridgeById } from './worlds/worldRegistry';
@@ -382,6 +382,7 @@ function bootstrapMouthLife(): void {
     onUserGesture: () => sound.unlockOnGesture(),
     // Action presses on the Pause card never fire after Resume (M12).
     isGameplayPaused: () => Boolean(activeTelemetryHud?.isPaused()),
+    isPauseMenuCovered: () => finaleActive || isGraphicsFailureCardOpen(),
     onOrbitDrag: (dYaw, dPitch) => {
       // The drag arrives as -0.007 rad per pixel across and 0.005 per pixel down. Turned back into
       // pixels (a CSS pixel stands for the app's point), the camera's shared gains and limits apply
@@ -461,9 +462,8 @@ function bootstrapMouthLife(): void {
     clock.requestHitStop(hitStopSec);
     input.rumble(rumble01, rumbleMs);
   };
-  input.onPauseRequested = () => {
-    if (activeTelemetryHud) activeTelemetryHud.setPaused(!activeTelemetryHud.isPaused());
-  };
+  input.onPauseRequested = () => activeTelemetryHud?.openPauseFromGamepad();
+  input.onPauseMenuCommand = (command) => activeTelemetryHud?.handlePauseGamepad(command);
   // If the graphics card drops the 3D picture mid-mission, pause (the clock must not run behind a
   // blank screen); the player resumes from the pause card once the picture is back.
   bus.on('webgl:lost', () => {
@@ -771,7 +771,8 @@ function bootstrapMouthLife(): void {
     activeCosmicIntro = null;
     activeMissionReport = null;
     activeHub = null;
-    // Clear held keys and pointers as the screen changes.
+    // Clear input before the new screen's first fixed step, which can precede the next poll.
+    input.resetGamepadForScreenChange();
     input.releaseAllInput();
     touch.endTouch();
     uiRoot!.innerHTML = '';

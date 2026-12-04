@@ -5,6 +5,7 @@ import type { SessionInputCommand } from './sim/WorldSession';
 import type { AppMode, Vec2 } from './types';
 
 import { capGamepadMovement, GAMEPAD_IDLE, GamepadInput, type GamepadSnapshot } from './GamepadInput';
+import { readPauseMenuGamepad, type PauseMenuGamepadCommand } from './pauseMenuGamepad';
 export type CanvasPointerPhase = 'down' | 'move' | 'up';
 export type PointerSteerPref = 'auto' | 'on' | 'off';
 
@@ -129,11 +130,15 @@ export class InputManager {
   private padDpadLatched = false;
   private padAimLatched = false;
   private padScrubLatched = false;
+  private pauseMenuDirectionHeld = false;
+  private pauseMenuWasCovered = false;
+  private dispatchingGamepadPause = false;
   private pendingPadFloss = false;
   private pendingPadRinse = false;
   private pendingPadDisclose = false;
-  /** Called when the controller's Start button is pressed. */
+  /** Called when Start requests the Pause card during gameplay. */
   onPauseRequested: (() => void) | null = null;
+  onPauseMenuCommand: ((command: PauseMenuGamepadCommand) => void) | null = null;
   private pendingRinse = false;
   private pendingDisclose = false;
 
@@ -154,6 +159,7 @@ export class InputManager {
   private currentModeGetter: () => AppMode = () => 'HUB';
   /** True while a stage sits on its Pause card: action presses then count for nothing (M12). */
   private gameplayPausedGetter: () => boolean = () => false;
+  private pauseMenuCoveredGetter: () => boolean = () => false;
 
   // Direct touch-the-teeth pointer (HUB / REPORT) — consumes the gesture instead of orbiting
   private touchPointerId: number | null = null;
@@ -203,6 +209,7 @@ export class InputManager {
     onOrbitDrag: (dYaw: number, dPitch: number) => void;
     getMode: () => AppMode;
     isGameplayPaused?: () => boolean;
+    isPauseMenuCovered?: () => boolean;
     onCanvasPointer?: (
       phase: CanvasPointerPhase,
       clientX: number,
@@ -215,6 +222,7 @@ export class InputManager {
     this.onOrbitDrag = params.onOrbitDrag;
     this.currentModeGetter = params.getMode;
     this.gameplayPausedGetter = params.isGameplayPaused ?? (() => false);
+    this.pauseMenuCoveredGetter = params.isPauseMenuCovered ?? (() => false);
     this.onCanvasPointer = params.onCanvasPointer ?? null;
   }
 
@@ -612,10 +620,38 @@ export class InputManager {
     this.applyGamepadSnapshot(this.gamepad.poll(readGamepads()));
   }
 
-  /** Clear published controller input before any fixed step can run after a quick Resume. */
+  /** End gameplay input before any fixed step can run on either side of the Pause card. */
   pauseGamepadGameplay(): void {
+    // A key or touch can open or close the card between polls. Record the current held buttons
+    // without dispatching them, so Resume cannot turn a just-held B into Scan or A into scrub.
+    if (!this.dispatchingGamepadPause && this.gamepadInForeground() && typeof navigator !== 'undefined'
+        && typeof navigator.getGamepads === 'function') {
+      this.rawPadState = this.gamepad.poll(readGamepads());
+    }
+    this.clearGamepadGameplay();
+  }
+
+  /** A new screen or dive must never inherit a held or just-pressed controller action. */
+  resetGamepadForScreenChange(): void {
+    this.clearGamepadGameplay();
+    this.gamepad.requireBaseline();
+  }
+
+  private clearGamepadGameplay(): void {
     this.latchHeldGamepadControls(this.rawPadState);
+    this.pauseMenuDirectionHeld = readPauseMenuGamepad(true, this.rawPadState).directionHeld;
     this.padState = GAMEPAD_IDLE;
+    this.clearPendingPadAbilities();
+  }
+
+  private dispatchGamepadPause(command?: PauseMenuGamepadCommand): void {
+    this.dispatchingGamepadPause = true;
+    try {
+      if (command) this.onPauseMenuCommand?.(command);
+      else this.onPauseRequested?.();
+    } finally {
+      this.dispatchingGamepadPause = false;
+    }
   }
 
   private latchHeldGamepadControls(snap: GamepadSnapshot): void {
@@ -635,10 +671,11 @@ export class InputManager {
     this.padAimLatched &&= snap.aimX !== 0 || snap.aimZ !== 0;
     this.padScrubLatched &&= snap.scrubHeld;
 
-    // On the Pause card only Start counts: presses made there (pad or keyboard) are dropped
-    // instead of firing on the first frame after Resume (M12). The pad still tracks its buttons, so
-    // a button held across Resume needs a fresh press.
+    // While the card owns input, gameplay stays neutral while button history keeps advancing.
     const paused = this.gameplayPausedGetter();
+    const pauseMenuCovered = this.pauseMenuCoveredGetter();
+    const pauseMenuUncovered = this.pauseMenuWasCovered && !pauseMenuCovered;
+    this.pauseMenuWasCovered = pauseMenuCovered;
     // A held control may have exposed the controller or been pressed while the app was away.
     if (paused || snap.baseline) this.latchHeldGamepadControls(snap);
     if (paused) {
@@ -658,17 +695,28 @@ export class InputManager {
     } else {
       this.padState = snap;
     }
+    if (paused) {
+      // Track held inputs behind the topmost overlay. Its dismissal is not a fresh menu press.
+      const menuSample = pauseMenuUncovered ? { ...snap, baseline: true } : snap;
+      const menu = readPauseMenuGamepad(this.pauseMenuDirectionHeld, menuSample);
+      this.pauseMenuDirectionHeld = menu.directionHeld;
+      if (snap.anyInput) this.onUserGesture?.();
+      if (!pauseMenuCovered && menu.command) {
+        if (this.onPauseMenuCommand) this.dispatchGamepadPause(menu.command);
+        else if (snap.pausePressed) this.dispatchGamepadPause();
+      }
+      return;
+    }
     if (!snap.connected) return;
     if (snap.anyInput) this.onUserGesture?.();
     const mode = this.currentModeGetter();
-    if ((mode === 'ARCADE' || mode === 'PULP_RESCUE') && !paused && !snap.pausePressed) {
+    if ((mode === 'ARCADE' || mode === 'PULP_RESCUE') && !snap.pausePressed) {
       if (snap.flossPressed) this.pendingPadFloss = true;
       if (snap.rinsePressed) this.pendingPadRinse = true;
       if (snap.scanPressed) this.pendingPadDisclose = true;
     }
-    // Start can synchronously pause or resume. The HUD must see this sample, and no gameplay
-    // inputs from the same sample should be queued once it has changed the Pause card.
-    if (snap.pausePressed) this.onPauseRequested?.();
+    // Start can synchronously open the card. Menu actions from this sample stay in gameplay.
+    if (!pauseMenuCovered && !pauseMenuUncovered && snap.pausePressed) this.dispatchGamepadPause();
   }
 
   isGamepadConnected(): boolean {

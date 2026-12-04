@@ -23,6 +23,11 @@ export function graphicsCardHtml(kind: GraphicsCardKind): string {
 
 let mounted: HTMLElement | null = null;
 
+/** The terminal alert is independent of the screen and Pause sheet underneath it. */
+export function isGraphicsFailureCardOpen(): boolean {
+  return mounted?.isConnected === true;
+}
+
 /**
  * Shows the terminal card in its own layer above the game, without touching what is mounted
  * underneath (a running 2-Min Brush keeps its timer, chimes and voice). Safe to call repeatedly.
