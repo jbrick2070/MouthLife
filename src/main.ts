@@ -478,6 +478,11 @@ function bootstrapMouthLife(): void {
     const covered = isGraphicsFailureCardOpen() || isParentGateOpen() || isPrivacyNoticeOpen() || isBrushIntroCardOpen();
     finaleOverlay?.handleGamepadSample(sample, covered);
   };
+  input.onMissionReportGamepadSample = (sample) => {
+    const covered = finaleActive || isGraphicsFailureCardOpen()
+      || isParentGateOpen() || isPrivacyNoticeOpen() || isBrushIntroCardOpen();
+    activeMissionReport?.handleGamepadSample(sample, covered);
+  };
   // If the graphics card drops the 3D picture mid-mission, pause (the clock must not run behind a
   // blank screen); the player resumes from the pause card once the picture is back.
   bus.on('webgl:lost', () => {

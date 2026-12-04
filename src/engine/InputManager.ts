@@ -142,6 +142,7 @@ export class InputManager {
   onCosmicIntroGamepadSample: ((sample: GamepadSnapshot) => void) | null = null;
   onHomeGamepadSample: ((sample: GamepadSnapshot) => void) | null = null;
   onArcadeFinaleGamepadSample: ((sample: GamepadSnapshot) => void) | null = null;
+  onMissionReportGamepadSample: ((sample: GamepadSnapshot) => void) | null = null;
   private pendingRinse = false;
   private pendingDisclose = false;
 
@@ -686,11 +687,12 @@ export class InputManager {
       this.onArcadeFinaleGamepadSample?.(snap);
       return;
     }
-    if (mode === 'COSMIC_INTRO' || mode === 'HUB') {
+    if (mode === 'COSMIC_INTRO' || mode === 'HUB' || mode === 'REPORT') {
       this.padState = GAMEPAD_IDLE;
       this.clearPendingPadAbilities();
       if (snap.anyInput) this.onUserGesture?.();
-      const onMenuSample = mode === 'HUB' ? this.onHomeGamepadSample : this.onCosmicIntroGamepadSample;
+      const onMenuSample = mode === 'HUB' ? this.onHomeGamepadSample
+        : mode === 'REPORT' ? this.onMissionReportGamepadSample : this.onCosmicIntroGamepadSample;
       onMenuSample?.(snap);
       return;
     }

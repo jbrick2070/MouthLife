@@ -258,7 +258,8 @@ textarea {
   transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
 }
 
-#btn-launch-arcade.controller-home-focus:focus {
+#btn-launch-arcade.controller-home-focus:focus,
+.mission-report-shell .controller-report-focus:focus {
   outline: 2px solid #fff;
   outline-offset: 2px;
 }

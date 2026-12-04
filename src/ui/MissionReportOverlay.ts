@@ -3,9 +3,11 @@ import { getWorldDentalLesson } from '../config/dentalChart';
 import { HOME_ICON_SVG } from './homeIcon';
 import { getHistoryNoteById } from '../config/hostsAndHistory';
 import { DisposerBag, type EventBus } from '../engine/EventBus';
+import type { GamepadSnapshot } from '../engine/GamepadInput';
+import { readMenuGamepad } from '../engine/pauseMenuGamepad';
 import type { OverlayView, ScoreBreakdown } from '../engine/types';
 import { uiTranslator } from '../i18n/uiTranslator';
-import { formatClock } from './hudHelpers';
+import { formatClock, isEditableEventTarget } from './hudHelpers';
 
 export interface MissionReportData {
   mode: 'ARCADE' | 'PULP_RESCUE';
@@ -30,6 +32,36 @@ const esc = (t: string): string =>
 const REPORT_REVEAL_MS = 520;
 const REPORT_FOCUSABLE_SEL =
   'button:not([disabled]), summary, a[href], [tabindex]:not([tabindex="-1"])';
+const REPORT_CONTROLLER_TARGETS = '#btn-report-next, #btn-report-replay, #btn-report-hub';
+const REPORT_CONTROLLER_FOCUS = 'controller-report-focus';
+
+function isVisible(element: Element): boolean {
+  return element.isConnected && !element.closest('[hidden], [inert], [aria-hidden="true"]')
+    && element.getClientRects().length > 0
+    && element.ownerDocument.defaultView?.getComputedStyle(element).visibility === 'visible';
+}
+
+function isReachableReportButton(button: HTMLButtonElement): boolean {
+  const doc = button.ownerDocument;
+  const view = doc.defaultView;
+  if (!view) return false;
+  const { left, top, right, bottom, width, height } = button.getBoundingClientRect();
+  const viewport = view.visualViewport;
+  const viewLeft = viewport?.offsetLeft ?? 0;
+  const viewTop = viewport?.offsetTop ?? 0;
+  if (width <= 0 || height <= 0 || left < viewLeft || top < viewTop
+    || right > viewLeft + (viewport?.width ?? view.innerWidth)
+    || bottom > viewTop + (viewport?.height ?? view.innerHeight)) return false;
+
+  const x = left + width / 2;
+  const y = top + height / 2;
+  // Verify interior hits as well as viewport bounds. The report card itself can clip an action.
+  const dx = Math.min(8, width / 4);
+  const dy = Math.min(8, height / 4);
+  return [[x, y], [x - dx, y], [x + dx, y], [x, y - dy], [x, y + dy]].every(
+    ([atX, atY]) => button.contains(doc.elementFromPoint(atX, atY)),
+  );
+}
 
 /** Headline celebrating the actual cleared world (pure, unit-testable). */
 export function buildReportHeadline(r: MissionReportData): string {
@@ -72,6 +104,81 @@ export class MissionReportOverlay implements OverlayView {
   private disposers = new DisposerBag();
   private container: HTMLElement | null = null;
   private revealRafId: number | null = null;
+  private controllerSurface: HTMLElement | null = null;
+  private controllerFocus: HTMLButtonElement | null = null;
+  private controllerDirectionHeld = false;
+  private controllerArmed = false;
+  private controllerInvoked = false;
+
+  private supportsController(): boolean {
+    return this.report.mode === 'ARCADE' && this.report.worldId === 'world_1';
+  }
+
+  private clearControllerFocus(): void {
+    this.controllerFocus?.classList.remove(REPORT_CONTROLLER_FOCUS);
+    this.controllerFocus = null;
+  }
+
+  private readonly releaseControllerOnOtherInput = (event: Event): void => {
+    if (event.isTrusted) this.clearControllerFocus();
+  };
+
+  private getControllerSurface(covered: boolean): HTMLElement | null {
+    const container = this.container;
+    if (!container || covered || !isVisible(container) || container.querySelector('details.report-lesson[open]')) return null;
+    const doc = container.ownerDocument;
+    const focused = doc.activeElement;
+    if (focused?.matches('input') || isEditableEventTarget(focused)) return null;
+    const modals = doc.querySelectorAll('[aria-modal="true"], dialog[open]');
+    return Array.from(modals).some((modal) => modal !== container && isVisible(modal)) ? null : container;
+  }
+
+  handleGamepadSample(sample: GamepadSnapshot, covered: boolean): void {
+    if (!this.supportsController() || this.controllerInvoked) return;
+    const surface = sample.connected ? this.getControllerSurface(covered) : null;
+    const baseline = sample.baseline || surface !== this.controllerSurface;
+    this.controllerSurface = surface;
+    if (!surface || baseline) {
+      this.clearControllerFocus();
+      this.controllerArmed = false;
+    }
+
+    const menu = readMenuGamepad(
+      this.controllerDirectionHeld,
+      baseline ? { ...sample, baseline: true } : sample,
+      sample.scanHeld || sample.scanPressed,
+    );
+    this.controllerDirectionHeld = menu.directionHeld;
+    if (!surface) return;
+    // A and RT share the gameplay scrub level. Observe both released on this report before use.
+    if (!sample.scrubHeld) this.controllerArmed = true;
+    if (!this.controllerArmed || !menu.command || menu.command === 'back') return;
+
+    const targets = Array.from(surface.querySelectorAll<HTMLButtonElement>(REPORT_CONTROLLER_TARGETS))
+      .filter((button) => !button.matches(':disabled, [aria-disabled="true"]') && isVisible(button));
+    const primary = targets.find((button) => button.id === pickReportPrimaryButtonId(this.report));
+    const current = targets.find((button) => button === this.controllerFocus && button === button.ownerDocument.activeElement);
+    if (menu.command === 'confirm' && current && isReachableReportButton(current)) {
+      this.controllerInvoked = true;
+      current.click();
+      return;
+    }
+
+    let target = current ?? primary;
+    if (menu.command === 'previous' || menu.command === 'next') {
+      const index = targets.findIndex((button) => button === target);
+      const offset = menu.command === 'previous' ? -1 : 1;
+      target = targets[Math.min(targets.length - 1, Math.max(0, index + offset))];
+      if (target === current) return;
+    }
+    if (!target) return;
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    if (!isReachableReportButton(target)) return;
+    this.clearControllerFocus();
+    this.controllerFocus = target;
+    target.classList.add(REPORT_CONTROLLER_FOCUS);
+    target.focus({ preventScroll: true });
+  }
 
   /** Android Back button: closes an expanded lesson card first, otherwise returns to Hub. */
   handleBackPress(): boolean {
@@ -88,6 +195,7 @@ export class MissionReportOverlay implements OverlayView {
 
   private readonly keyHandler = (e: KeyboardEvent): void => {
     if (!this.container) return;
+    this.releaseControllerOnOtherInput(e);
     if (e.key === 'Escape') {
       const openLesson = this.container.querySelector<HTMLDetailsElement>('details.report-lesson[open]');
       e.preventDefault();
@@ -151,6 +259,7 @@ export class MissionReportOverlay implements OverlayView {
   }
 
   mount(root: HTMLElement): void {
+    this.controllerInvoked = false;
     this.container = document.createElement('div');
     this.container.className = 'hub-shell companion-hub mission-report-shell';
     root.appendChild(this.container);
@@ -330,12 +439,17 @@ export class MissionReportOverlay implements OverlayView {
       ?.addEventListener('click', () => this.callbacks.onReplay());
 
     window.addEventListener('keydown', this.keyHandler);
+    if (this.supportsController()) {
+      this.container.addEventListener('click', this.releaseControllerOnOtherInput, true);
+      window.addEventListener('pointerdown', this.releaseControllerOnOtherInput, true);
+    }
 
     if (!reduced && typeof requestAnimationFrame === 'function') {
       this.startScoreReveal(breakdown);
     }
 
     requestAnimationFrame(() => {
+      if (this.controllerFocus) return;
       const primary = this.container?.querySelector<HTMLElement>(`#${pickReportPrimaryButtonId(this.report)}`);
       const button = primary?.getBoundingClientRect();
       const card = this.container?.querySelector('.cosmic-card')?.getBoundingClientRect();
@@ -373,6 +487,11 @@ export class MissionReportOverlay implements OverlayView {
 
   dispose(): void {
     window.removeEventListener('keydown', this.keyHandler);
+    window.removeEventListener('pointerdown', this.releaseControllerOnOtherInput, true);
+    this.clearControllerFocus();
+    this.controllerSurface = null;
+    this.controllerDirectionHeld = false;
+    this.controllerArmed = false;
     if (this.revealRafId !== null && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(this.revealRafId);
       this.revealRafId = null;

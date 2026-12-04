@@ -138,6 +138,7 @@ describe('Arcade finale input isolation', () => {
     input.setHooks({ onUserGesture, onOrbitDrag() {}, getMode: () => mode, isArcadeFinaleActive: () => finale });
     input.onArcadeFinaleGamepadSample = vi.fn();
     input.onHomeGamepadSample = vi.fn();
+    input.onMissionReportGamepadSample = vi.fn();
     input.onPauseRequested = vi.fn();
     const held = { ...neutral, ...a, stickX: 1, moveX: 1, aimX: 1, anyInput: true };
     const camera = new PerspectiveCamera();
@@ -161,6 +162,15 @@ describe('Arcade finale input isolation', () => {
     input.resetGamepadForScreenChange();
     mode = 'REPORT';
     finale = false;
+    input.applyGamepadSnapshot({ ...held, baseline: true, confirmPressed: false });
+    expect(command()).toMatchObject(idleCommand);
+    input.applyGamepadSnapshot(neutral);
+    input.applyGamepadSnapshot(held);
+    expect(command()).toMatchObject(idleCommand);
+    expect(input.onMissionReportGamepadSample).toHaveBeenLastCalledWith(held);
+
+    input.resetGamepadForScreenChange();
+    mode = 'ARCADE';
     input.applyGamepadSnapshot({ ...held, baseline: true, confirmPressed: false });
     expect(command()).toMatchObject(idleCommand);
     input.applyGamepadSnapshot(neutral);
