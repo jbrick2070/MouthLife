@@ -1,0 +1,168 @@
+// The Controls screen's content model (DESIGN §2.13, K1a; twin:
+// native-apple/Sources/MouthLifeCore/Controls/ControlsGuide.swift), pinned by
+// tests/fixtures/controlBindings.json, guide (A35).
+//
+// Which inputs a device shows, the one the screen opens on, each input's status line, the shared
+// "How buttons work" block, the action rows in their groups and the options per input. No strings:
+// rows carry actions, tokens and ids, and the screens (2.2g-b, 2.2g-c) turn them into words with the
+// label provider. An empty token list reads "Not set".
+
+import type { BindingTable, ControlActionName, ScrubMode } from './controlBindings';
+
+export type GuideInput = 'touch' | 'kbm' | 'pad';
+export type GuidePlatform = 'iphone' | 'ipad' | 'mac' | 'web';
+
+export interface GuideEnv {
+  platform: GuidePlatform;
+  /** Web: `(pointer: coarse)`, `(pointer: fine)` and `navigator.maxTouchPoints`. */
+  coarse: boolean;
+  fine: boolean;
+  maxTouchPoints: number;
+  /** A keyboard has been seen (web: a keydown; iOS: `GCKeyboard.coalesced`). */
+  keyboardSeen: boolean;
+  /** The connected controller's name (web: standard mapping only), or null. */
+  padName: string | null;
+  /** The last gameplay input, or null. */
+  lastGameplayInput: GuideInput | null;
+  /** iOS: the keyboard (3.3) and controller (3.4) sections have landed. */
+  iosKeyboard: boolean;
+  iosController: boolean;
+}
+
+export type GuideStatus = 'noKeyboard' | 'noController' | 'padName' | null;
+
+export interface GuideInputEntry {
+  input: GuideInput;
+  status: GuideStatus;
+}
+
+const isIos = (p: GuidePlatform) => p === 'iphone' || p === 'ipad';
+
+/** Every input the platform supports, in switcher order, with its status line. */
+export function guideInputs(env: GuideEnv): GuideInputEntry[] {
+  const out: GuideInputEntry[] = [];
+  const padStatus: GuideStatus = env.padName ? 'padName' : 'noController';
+  if (isIos(env.platform)) {
+    out.push({ input: 'touch', status: null });
+    if (env.iosKeyboard) out.push({ input: 'kbm', status: env.keyboardSeen ? null : 'noKeyboard' });
+    if (env.iosController) out.push({ input: 'pad', status: padStatus });
+  } else if (env.platform === 'mac') {
+    out.push({ input: 'kbm', status: null });
+    out.push({ input: 'pad', status: padStatus });
+  } else {
+    if (env.maxTouchPoints > 0) out.push({ input: 'touch', status: null });
+    const touchOnly = env.coarse && !env.fine;
+    out.push({ input: 'kbm', status: touchOnly && !env.keyboardSeen ? 'noKeyboard' : null });
+    out.push({ input: 'pad', status: padStatus });
+  }
+  return out;
+}
+
+/** The input the screen opens on: the last gameplay input, else Touch on touch-first devices, else Keyboard & Mouse. */
+export function guideOpensOn(env: GuideEnv): GuideInput {
+  const inputs = guideInputs(env).map((e) => e.input);
+  if (env.lastGameplayInput && inputs.includes(env.lastGameplayInput)) return env.lastGameplayInput;
+  const touchFirst = isIos(env.platform) || (env.platform === 'web' && env.coarse && !env.fine);
+  if (touchFirst && inputs.includes('touch')) return 'touch';
+  return inputs.includes('kbm') ? 'kbm' : inputs[0];
+}
+
+export interface HowButtonsWork {
+  /** The Scrub choice, or null where only the touch line shows (iOS before 3.3/3.4). */
+  scrub: { choices: ScrubMode[]; value: ScrubMode } | null;
+  /** "Touch scrubs while you hold." */
+  touchLine: boolean;
+}
+
+/** The shared block above the switcher. 2.2g offers Hold and Automatic; 2.6 adds Tap on, tap off. */
+export function howButtonsWork(env: GuideEnv, input: GuideInput, scrubMode: ScrubMode): HowButtonsWork {
+  const iosTouchOnly = isIos(env.platform) && !env.iosKeyboard && !env.iosController;
+  return {
+    scrub: iosTouchOnly ? null : { choices: ['hold', 'auto'], value: scrubMode },
+    touchLine: input === 'touch',
+  };
+}
+
+export type GuideTouchId = 'touchSteer' | 'touchFloss' | 'touchZip' | 'touchSurge' | 'touchScan' | 'touchPause' | 'touchDuo';
+export type GuideFixedId = 'mouseDrag' | 'mouseDoubleClick' | 'stickMove' | 'stickAim';
+export interface GuideMoveTokens { moveUp: string[]; moveDown: string[]; moveLeft: string[]; moveRight: string[] }
+
+export type GuideRow =
+  | { kind: 'move'; tokens: GuideMoveTokens; stick?: 'left' | 'right' }
+  | { kind: 'action'; action: ControlActionName; tokens: string[]; note?: 'scrubsWhileYouMove' }
+  | { kind: 'fixed'; id: GuideFixedId; stick?: 'left' | 'right' }
+  | { kind: 'touch'; id: GuideTouchId; steer?: boolean };
+
+export interface GuideGroup {
+  group: 'play' | 'game';
+  rows: GuideRow[];
+}
+
+export interface GuideRowsOptions {
+  platform: GuidePlatform;
+  table: BindingTable;
+  scrubMode: ScrubMode;
+  swapSticks: boolean;
+  /** Web touch: whether dragging on the tooth steers (steerEnabled). */
+  steer: boolean;
+  /** Native iPhone: a Duo fold was seen. */
+  duoFoldSeen: boolean;
+}
+
+/** The action rows of one input: Play (Move, Scrub, Floss, Surge, Scan), then Game. */
+export function guideRows(input: GuideInput, o: GuideRowsOptions): GuideGroup[] {
+  if (input === 'touch') {
+    const rows: GuideRow[] = [
+      o.platform === 'web' ? { kind: 'touch', id: 'touchSteer', steer: o.steer } : { kind: 'touch', id: 'touchSteer' },
+      { kind: 'touch', id: 'touchFloss' },
+      { kind: 'touch', id: 'touchZip' },
+      { kind: 'touch', id: 'touchSurge' },
+      { kind: 'touch', id: 'touchScan' },
+      { kind: 'touch', id: 'touchPause' },
+    ];
+    if (o.platform === 'iphone' && o.duoFoldSeen) rows.push({ kind: 'touch', id: 'touchDuo' });
+    return [{ group: 'play', rows }];
+  }
+  const cls = input === 'pad' ? 'pad' : 'kbm';
+  const t = o.table[cls];
+  const moveTokens = { moveUp: [...t.moveUp], moveDown: [...t.moveDown], moveLeft: [...t.moveLeft], moveRight: [...t.moveRight] };
+  const moveStick = o.swapSticks ? 'right' : 'left';
+  const aimStick = o.swapSticks ? 'left' : 'right';
+  const action = (a: ControlActionName): GuideRow =>
+    a === 'scrub' && o.scrubMode === 'auto'
+      ? { kind: 'action', action: a, tokens: [...t[a]], note: 'scrubsWhileYouMove' }
+      : { kind: 'action', action: a, tokens: [...t[a]] };
+  const play: GuideRow[] = [
+    input === 'pad' ? { kind: 'move', tokens: moveTokens, stick: moveStick } : { kind: 'move', tokens: moveTokens },
+    action('scrub'),
+    action('floss'),
+    action('surge'),
+    action('scan'),
+    ...(input === 'pad'
+      ? ([{ kind: 'fixed', id: 'stickMove', stick: moveStick }, { kind: 'fixed', id: 'stickAim', stick: aimStick }] as GuideRow[])
+      : ([{ kind: 'fixed', id: 'mouseDrag' }, { kind: 'fixed', id: 'mouseDoubleClick' }] as GuideRow[])),
+  ];
+  const gameActions: ControlActionName[] = ['pause', 'controlsOverlay', 'toggleAutoScrub'];
+  if (o.platform === 'web') gameActions.push('mute', 'fullscreen');
+  return [
+    { group: 'play', rows: play },
+    { group: 'game', rows: gameActions.map(action) },
+  ];
+}
+
+export type GuideOption = 'steer' | 'leftHanded' | 'leftShift';
+
+/** The option rows 2.2g shows per input (2.6-2.9 add theirs). */
+export function guideOptions(input: GuideInput, platform: GuidePlatform, duoFoldSeen: boolean): GuideOption[] {
+  if (input === 'touch') {
+    if (platform === 'web') return ['steer'];
+    return platform === 'iphone' && duoFoldSeen ? ['leftHanded'] : [];
+  }
+  if (input === 'kbm') return platform === 'mac' || platform === 'web' ? ['leftShift'] : [];
+  return [];
+}
+
+/** K4: dragging on the tooth steers when stored on; when unset (auto), on a coarse pointer, as the HUD button reads. */
+export function steerEnabled(stored: 'on' | 'off' | 'auto' | null, coarse: boolean): boolean {
+  return stored === 'on' || (stored !== 'off' && coarse);
+}
