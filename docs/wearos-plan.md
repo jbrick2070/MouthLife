@@ -603,3 +603,81 @@ safety definitions), which W0a and W8 re-check, and everything that needs a devi
 
 Raw reviewer output is kept outside the repository on the Mac that ran it
 (`/private/tmp/mouthlife-wearos-plan-reviews/`).
+
+## 13. W0a record (2026-12-04, desk only)
+
+Built on this Mac with `JAVA_HOME=/opt/homebrew/opt/openjdk@21` (21.0.13.1), Gradle 8.14.3,
+AGP 8.13.0. No emulator or device was started; nothing was installed anywhere.
+
+**Versions pinned** (`android/wear/versions.gradle`; plugins in `android/settings.gradle`). Each
+is the newest stable release that builds on AGP 8.13 with `compileSdk 36`: the next releases of
+Compose UI (1.12.0 on), Wear Compose (1.7.0 on) and `androidx.core` (1.19.0 on) declare
+`minCompileSdk=37` and `minAndroidGradlePluginVersion=9.1.0` in their AAR metadata, so they need
+AGP 9, which this project does not take.
+
+| Piece | Version |
+| --- | --- |
+| Kotlin Android + Compose compiler plugins | 2.5.0 (warns that `kotlin-android` is no longer needed under AGP 9: expected on AGP 8) |
+| Compose BOM | 2026.06.01 (UI, foundation, runtime 1.11.4) |
+| Wear Compose material3, foundation | 1.6.2 |
+| `activity-compose` | 1.12.4 |
+| `core-ktx` | 1.18.0 |
+| `wear-ongoing` (W4) | 1.1.1 |
+| `play-services-wearable` (W5) | 20.0.1 |
+| JUnit; `kotlinx-serialization-json` (tests only) | 4.13.2; 1.13.0 |
+
+**SDK levels:** `minSdk 30`, `compileSdk 36`, **`targetSdk 36`**. Play's page, read on
+4 December 2026: from 31 August 2026 new apps and updates must target API 36, "except for Wear OS
+and Android Automotive OS apps, which must target Android 15 (API level 35) or higher". 36 is
+above that floor, equals the phone's and `compileSdk`, and is the level W0b measures wrist-down
+behaviour on (with the oldest supported image, API 30).
+
+**Phone bundle unchanged.** `:app:bundleRelease` from the same synced release web build
+(`npm run build && npm run android:sync` at `ec23851`; the release guard ran both times and
+passed, the second time as "web sources unchanged up to HEAD") before the module (`ec23851`) and
+after (`08c387f`), then `node scripts/android-compare-bundles.mjs before.aab after.aab`:
+"identical: 511 entries compared (signature files aside)". The two unsigned bundles are in fact
+byte for byte the same (SHA-256 `c213942c…8534dfb`), and the phone's merged release manifest is
+unchanged. As a control, the same script lists 631 differences between the phone and watch
+bundles. `npm run android:check-bundle -- after.aab --min-version-code 4` prints OK; with 5 it
+refuses versionCode 5, as it should until the next phone code.
+
+**Merged manifests** (`:wear` release; `aapt2 dump badging` on the release APK):
+
+- package `org.mouthlife.plaque`, versionCode 1000001, versionName 1.0.2, min 30, target 36;
+- features: `android.hardware.type.watch` (declared), `android.hardware.faketouch` (implied by
+  aapt; every touchscreen watch has it);
+- permissions: `VIBRATE`, and `org.mouthlife.plaque.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`
+  (signature level, added by `androidx.core`; the phone's merged manifest carries the same one).
+  No `INTERNET`: no dependency asks for it (the build warns that the `tools:node="remove"` guard
+  has nothing to remove; it stays as a guard, as on the phone);
+- meta-data: `com.google.android.wearable.standalone=false`, `com.google.android.gms.version`;
+- components merged in by libraries: Play services' `GoogleApiActivity` (not exported),
+  `androidx.startup.InitializationProvider` (emoji2, lifecycle, profile installer; not
+  exported), `ProfileInstallReceiver` (exported, guarded by `android.permission.DUMP`);
+  optional `uses-library` entries `wear-sdk`, `androidx.window.extensions`,
+  `androidx.window.sidecar`;
+- `allowBackup=false`, the same `data_extraction_rules.xml` as the phone, and `backup_rules.xml`
+  for API 30.
+  `android:check-wear-bundle` (W8) should accept exactly these permissions plus whatever the W0b
+  runtime design adds (a foreground-service type, if chosen).
+
+**`wearqa` identity.** `-PmouthlifeQaId=wearqa` (`android/qa-identity.gradle`, applied by both
+modules) gives the debug builds `org.mouthlife.plaque.wearqa`; checked with `aapt2`: phone
+debug `org.mouthlife.plaque.wearqa` versionCode 5, watch debug `org.mouthlife.plaque.wearqa`
+versionCode 1000001, both signed by the same debug certificate (SHA-256 `7a16abdd…4ef1e242`).
+With the property set, `:wear:bundleRelease` and `:app:assembleRelease` fail before building
+anything, and a name that is not lower-case ending in `qa` is refused. Without it, every build
+is as before. Use: `./gradlew :app:assembleDebug :wear:assembleDebug -PmouthlifeQaId=wearqa`.
+
+**Journal file and directory sync (§8).** `WatchJournal` lives in `:app`, whose `minSdk` is 24,
+so `java.nio.file` and `FileChannel.open(Path)` (API 26) are not available to it. The durable
+replace uses: write `journal.json.tmp`, `FileOutputStream.getFD().sync()` (fsync, API 1),
+`android.system.Os.rename` (rename(2), atomic within one directory, API 21), then
+`Os.open(dir, OsConstants.O_RDONLY, 0)` + `Os.fsync` + `Os.close` on the app-private directory
+(API 21; Linux allows fsync on a directory opened read-only). `androidx.core.util.AtomicFile`
+syncs the file but not the directory, so it is not enough on its own. Confirmed on the desk:
+API levels read from the SDK's `api-versions.xml`, and a probe using exactly these calls compiles
+against `android-36`. Not confirmed: the behaviour on a running device (whether the rename
+survives a power cut), which no desk test can show; W5's instrumented journal test runs the
+calls on the emulator, and the power-loss case stays an assumption, as §8 says.
