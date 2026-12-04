@@ -14,7 +14,7 @@ import {
   recoverPendingBrush,
   settleBrush,
 } from '../src/engine/persistence/pendingBrush';
-import { SaveSystem } from '../src/engine/persistence/SaveSystem';
+import { SAVE_STORAGE_KEY, SAVE_UNREADABLE_COPY_KEY, SaveSystem } from '../src/engine/persistence/SaveSystem';
 import type { AppEventMap } from '../src/engine/types';
 import { BrushAlongOverlay, type BrushAlongOptions } from '../src/ui/BrushAlongOverlay';
 
@@ -632,6 +632,33 @@ describe('the next start pays what the last visit left', () => {
     });
     expect(d.note()?.sessionId).toBe('on-older-copy');
     expect(d.paidList()).not.toContain('on-older-copy');
+  });
+
+  it('keeps the pending brush unpaid when settlement first discovers a newer save', () => {
+    const d = device();
+    const storage = memoryStorage();
+    const sys = new SaveSystem(d.bus, storage);
+    sys.load(Date.now());
+    expect(sys.isPersistenceSuspended()).toBe(false);
+    const newerRaw = JSON.stringify({ schemaVersion: 3, data: 'future' });
+    storage.setItem(SAVE_STORAGE_KEY, newerRaw);
+    const sessionId = 'newer-save-during-brush';
+    d.stored.set(PENDING_BRUSH_KEY, JSON.stringify(note(sessionId)));
+
+    settleBrush(sys, d.bus, {
+      sessionId,
+      withFlossBonus: false,
+      withMouthwashBonus: false,
+      fullBrush: true,
+      rinseStepOff: true,
+      stageEndedAtMs: Date.now(),
+    });
+
+    expect(sys.isPersistenceSuspended()).toBe(true);
+    expect(d.note()?.sessionId).toBe(sessionId);
+    expect(d.paidList()).not.toContain(sessionId);
+    expect(storage.getItem(SAVE_STORAGE_KEY)).toBe(newerRaw);
+    expect(storage.getItem(SAVE_UNREADABLE_COPY_KEY)).toBe(newerRaw);
   });
 
   it('a note that cannot be read is dropped', async () => {

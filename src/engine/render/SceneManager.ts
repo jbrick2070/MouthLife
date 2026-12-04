@@ -727,6 +727,8 @@ export class SceneManager {
 
   renderFrame(params: {
     frameDt: number;
+    /** Actual time between frames, before the simulation and animation cap. */
+    rawFrameDt: number;
     nowSec: number;
     session: WorldSession;
     companion: CompanionState;
@@ -739,7 +741,7 @@ export class SceneManager {
     if (!this.webglAvailable || this.lostWatchdog.lost || this.graphicsState !== 'ready') return;
     const { frameDt, nowSec, session, companion } = params;
 
-    this.stepQualityGovernor(frameDt);
+    this.stepQualityGovernor(params.rawFrameDt);
     this.earthBackdrop.reducedMotion = this.reducedMotion;
     this.earthBackdrop.update(frameDt, this.reducedMotion ? 0 : nowSec);
 

@@ -645,8 +645,13 @@ export class SaveSystem {
     const rawText = this.readKey(SAVE_STORAGE_KEY);
     if (rawText === null || rawText === this.lastSeenRaw) return false;
     const read = readStoredSave(rawText, nowEpochMs);
-    // Never adopt a write this version cannot read; the next write replaces it.
-    if (read.kind !== 'ok') return false;
+    if (read.kind !== 'ok') {
+      this.keepCopy(SAVE_UNREADABLE_COPY_KEY, rawText);
+      // A newer app may have written this while this tab was open. Only an explicit import or
+      // erase can replace it. Damaged data still gives way to this tab's next save.
+      if (read.kind === 'newer-version') this.persistenceSuspended = true;
+      return false;
+    }
     const generation = this.readKey(SAVE_GENERATION_KEY) ?? '';
     const next =
       generation !== this.generation || !this.lastSeenSave
@@ -699,6 +704,7 @@ export class SaveSystem {
   flushIfChanged(nowEpochMs = Date.now()): void {
     if (this.persistenceSuspended) return;
     const absorbed = this.absorbStoredSave(nowEpochMs);
+    if (this.persistenceSuspended) return;
     if (this.lastSeenSave && savesMatch(this.currentSave, this.lastSeenSave)) {
       if (absorbed) {
         this.checkThresholdAutoUnlocks();

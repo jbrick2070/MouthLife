@@ -963,11 +963,11 @@ describe('everything that holds a finger is told to let go', () => {
 
   it('the native stage is paused by its card and never left paused (source text)', () => {
     const hud = read('native-apple/MouthLifeApp/UI/ArcadeHudView.swift');
-    expect(hud).toContain('.onChange(of: isPausedSheet) { _, paused in');
-    // The card never pauses by appearing; a HUD built anew may only say "not paused".
-    expect(hud).not.toMatch(/\.on(Appear|Disappear) \{ onPauseChanged\(true/);
-    expect(hud).not.toContain('.onDisappear { onPauseChanged');
-    expect(hud).toContain('.onAppear { onPauseChanged(false) }');
+    expect(hud).toMatch(/\.onChange\s*\(\s*of:\s*isPausedSheet\s*\)\s*\{\s*_,\s*paused\s+in\s+onPauseChanged\s*\(\s*paused\s*\)/);
+    // A HUD built anew may only say "not paused". Only these two handlers write pause state.
+    expect(hud).toMatch(/\.onAppear\s*\{\s*onPauseChanged\s*\(\s*false\s*\)/);
+    const pauseCalls = Array.from(hud.matchAll(/\bonPauseChanged\s*\(([^)]*)\)/g), (match) => match[1].trim());
+    expect(pauseCalls.sort()).toEqual(['false', 'paused']);
 
     const coordinator = read('native-apple/MouthLifeApp/AppCoordinator.swift');
     // one writer of the stage's pause

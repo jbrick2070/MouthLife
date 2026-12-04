@@ -1053,7 +1053,7 @@ function bootstrapMouthLife(): void {
         );
       }
     },
-    (frameDt, nowSec, simAlpha) => {
+    (frameDt, nowSec, simAlpha, rawFrameDt) => {
       lastNowSec = nowSec;
       input.pollGamepad();
       touch.step(frameDt);
@@ -1075,6 +1075,7 @@ function bootstrapMouthLife(): void {
       const rinseTilt = activeBrushAlong?.getGyroSnapshot();
       sceneMgr.renderFrame({
         frameDt,
+        rawFrameDt,
         nowSec,
         session,
         companion: saveSys.getSave().companion,

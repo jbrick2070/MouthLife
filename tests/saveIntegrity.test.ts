@@ -155,9 +155,10 @@ describe('H01: two tabs share one save', () => {
 
 describe('H02: a save this version cannot read is never overwritten', () => {
   const progress = { totalBrushStamps: 73, fluorideIons: 421 };
+  const newerRaw = JSON.stringify({ schemaVersion: 3, ...progress, somethingNew: { a: 1 } });
 
   it('leaves a newer-version save exactly as stored after startup and page hide', () => {
-    const raw = JSON.stringify({ schemaVersion: 3, ...progress, somethingNew: { a: 1 } });
+    const raw = newerRaw;
     const storage = new SharedStorage({ [SAVE_STORAGE_KEY]: raw });
     const sys = new SaveSystem(new EventBus(), storage);
     const save = sys.load(T0);
@@ -171,6 +172,94 @@ describe('H02: a save this version cannot read is never overwritten', () => {
     expect(storage.getItem(SAVE_UNREADABLE_COPY_KEY)).toBe(raw);
     // Play went on in memory.
     expect(sys.getSave().worlds.world_1.completed).toBe(true);
+  });
+
+  it.each(['save', 'refresh', 'dirty flush'] as const)(
+    'protects a newer save written after load on %s',
+    (route) => {
+      const storage = new SharedStorage({ [SAVE_STORAGE_KEY]: JSON.stringify(createDefaultSave(T0)) });
+      const bus = new EventBus();
+      const sys = new SaveSystem(bus, storage);
+      const save = sys.load(T0);
+      const profile = save.playerProfile;
+      const revision = save.saveRevision;
+      let updates = 0;
+      bus.on('save:updated', () => { updates++; });
+      profile.displayName = 'My edits';
+      storage.setItem(SAVE_STORAGE_KEY, newerRaw);
+
+      if (route === 'save') sys.save(save, T0 + 1);
+      else if (route === 'refresh') expect(sys.refreshFromStorage(T0 + 1)).toBe(false);
+      else sys.flushIfChanged(T0 + 1);
+
+      expect(sys.isPersistenceSuspended()).toBe(true);
+      expect(sys.getLoadOutcome()).toBe('loaded');
+      expect(sys.getSave()).toBe(save);
+      expect(sys.getSave().playerProfile).toBe(profile);
+      expect(profile.displayName).toBe('My edits');
+      expect(storage.getItem(SAVE_STORAGE_KEY)).toBe(newerRaw);
+      expect(storage.getItem(SAVE_UNREADABLE_COPY_KEY)).toBe(newerRaw);
+      expect(save.saveRevision).toBe(revision + (route === 'save' ? 1 : 0));
+      expect(updates).toBe(route === 'save' ? 1 : 0);
+    }
+  );
+
+  it('backs up damaged data found after load and writes the in-memory save', () => {
+    const storage = new SharedStorage();
+    const a = tab(storage);
+    const damaged = '{"schemaVersion":2,"totalBrushStamps":';
+    storage.setItem(SAVE_STORAGE_KEY, damaged);
+    a.getSave().fluorideIons = 15;
+    a.save(a.getSave(), T0 + 1);
+
+    expect(storage.getItem(SAVE_UNREADABLE_COPY_KEY)).toBe(damaged);
+    expect(stored(storage)).toMatchObject({ schemaVersion: 2, fluorideIons: 15 });
+    expect(a.isPersistenceSuspended()).toBe(false);
+  });
+
+  it('keeps the first recovery copy and stays suspended if another tab replaces the newer save', () => {
+    const storage = new SharedStorage({ [SAVE_UNREADABLE_COPY_KEY]: 'earlier damaged bytes' });
+    const a = tab(storage);
+    storage.setItem(SAVE_STORAGE_KEY, newerRaw);
+    expect(a.refreshFromStorage(T0 + 1)).toBe(false);
+    expect(storage.getItem(SAVE_UNREADABLE_COPY_KEY)).toBe('earlier damaged bytes');
+
+    const replacement = JSON.stringify({ ...createDefaultSave(T0 + 2), fluorideIons: 9 });
+    storage.setItem(SAVE_STORAGE_KEY, replacement);
+    const save = a.getSave();
+    save.fluorideIons = 17;
+    a.save(save, T0 + 3);
+    expect(a.isPersistenceSuspended()).toBe(true);
+    expect(a.getSave().fluorideIons).toBe(17);
+    expect(storage.getItem(SAVE_STORAGE_KEY)).toBe(replacement);
+  });
+
+  it('can import a valid code after suspension while retaining the newer recovery copy', () => {
+    const storage = new SharedStorage();
+    const a = tab(storage);
+    storage.setItem(SAVE_STORAGE_KEY, newerRaw);
+    a.refreshFromStorage(T0 + 1);
+    expect(a.isPersistenceSuspended()).toBe(true);
+
+    const code = encodeSaveToSyncCode({ ...createDefaultSave(T0 + 2), fluorideIons: 24 });
+    a.importSyncCode(code, T0 + 3);
+    expect(a.isPersistenceSuspended()).toBe(false);
+    expect(stored(storage)).toMatchObject({ schemaVersion: 2, fluorideIons: 24 });
+    expect(storage.getItem(SAVE_UNREADABLE_COPY_KEY)).toBe(newerRaw);
+  });
+
+  it('can erase a newer save and its recovery copy after suspension', () => {
+    const storage = new SharedStorage();
+    const a = tab(storage);
+    storage.setItem(SAVE_STORAGE_KEY, newerRaw);
+    a.refreshFromStorage(T0 + 1);
+    expect(a.isPersistenceSuspended()).toBe(true);
+    expect(storage.getItem(SAVE_UNREADABLE_COPY_KEY)).toBe(newerRaw);
+
+    a.eraseSaveAndKeptCopies(T0 + 2);
+    expect(a.isPersistenceSuspended()).toBe(false);
+    expect(stored(storage)).toMatchObject({ schemaVersion: 2, fluorideIons: 0 });
+    expect(storage.getItem(SAVE_UNREADABLE_COPY_KEY)).toBe('');
   });
 
   it('an explicit erase replaces it on purpose', () => {

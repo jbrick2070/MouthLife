@@ -44,14 +44,14 @@ export class ClockController {
   private lastEmittedDecisecond = -1;
 
   private onSimFixedStep: ((dt: number) => void) | null = null;
-  private onRenderFrame: ((frameDt: number, nowSec: number, simAlpha: number) => void) | null = null;
+  private onRenderFrame: ((frameDt: number, nowSec: number, simAlpha: number, rawFrameDt: number) => void) | null = null;
   private visibilityListenerBound = false;
 
   constructor(private readonly bus: EventBus) {}
 
   setCallbacks(
     onSimFixedStep: (dt: number) => void,
-    onRenderFrame: (frameDt: number, nowSec: number, simAlpha: number) => void
+    onRenderFrame: (frameDt: number, nowSec: number, simAlpha: number, rawFrameDt: number) => void
   ): void {
     this.onSimFixedStep = onSimFixedStep;
     this.onRenderFrame = onRenderFrame;
@@ -352,6 +352,6 @@ export class ClockController {
     // simAlpha = how far this frame sits between the last two fixed sim steps (0..1). On displays
     // faster than 60 Hz most frames fall between steps; drawing the blend removes the judder.
     const simAlpha = this.onSimFixedStep ? Math.min(1, this.accumulatorSec / FIXED_DT) : 1;
-    this.onRenderFrame?.(clampedDt, nowMs / 1000, simAlpha);
+    this.onRenderFrame?.(clampedDt, nowMs / 1000, simAlpha, rawDeltaSec);
   }
 }

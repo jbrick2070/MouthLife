@@ -332,6 +332,9 @@ export class TelemetryHudOverlay implements OverlayView {
         this.lastFocusedBeforePause.focus();
       }
       this.lastFocusedBeforePause = null;
+      // A hidden pause control can keep focus until the browser updates layout.
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && this.pauseSheetEl?.contains(active)) active.blur();
     }
   }
 
@@ -847,9 +850,12 @@ export class TelemetryHudOverlay implements OverlayView {
       else this.onExitToHub();
     });
     this.muteBtnEl?.addEventListener('click', () => this.toggleMuteUi());
-    this.container
-      .querySelector('#btn-hud-pause')
-      ?.addEventListener('click', () => this.setPaused(true));
+    const pauseButton = this.pauseBtnEl;
+    pauseButton?.addEventListener('click', (event) => {
+      // Leave pointer focus out of the pause sheet's focus restoration.
+      if (event.detail > 0 && document.activeElement === pauseButton) pauseButton.blur();
+      this.setPaused(true);
+    });
 
     this.steerBtnEl?.addEventListener('click', () => {
       const next = !this.input.isPointerSteerEnabled();

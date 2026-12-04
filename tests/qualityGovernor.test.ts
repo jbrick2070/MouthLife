@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   QUALITY_GOVERNOR_COOLDOWN_SEC,
@@ -8,6 +9,8 @@ import {
   QUALITY_RECENT_FRAMES,
   QUALITY_ROLLING_FRAMES,
 } from '../src/config/gameConfig';
+import { ClockController, FIXED_DT } from '../src/engine/ClockController';
+import { EventBus } from '../src/engine/EventBus';
 import { SceneManager } from '../src/engine/render/SceneManager';
 import {
   createQualityGovernor,
@@ -369,5 +372,66 @@ describe('quality governor: wired into the scene', () => {
     const { fake, applied } = scene('ultra');
     for (let sec = 0; sec < 20; sec += 1 / 20) step.call(fake, 1 / 20);
     expect(applied).toEqual([]);
+  });
+
+  it('keeps a useful lowering even when both frame intervals exceed the animation cap', () => {
+    function playFrames(useActualInterval: boolean) {
+      const { fake, applied } = scene('auto');
+      const clock = new ClockController(new EventBus());
+      clock.setCallbacks(() => {}, (frameDt, _nowSec, _simAlpha, rawFrameDt) => {
+        step.call(fake, useActualInterval ? rawFrameDt : frameDt);
+      });
+      let nowMs = 0;
+      clock.tickFrame(nowMs);
+      for (let i = 0; i < 210; i++) {
+        nowMs += fake.activeTier === 'low' ? 110 : 150;
+        clock.tickFrame(nowMs);
+      }
+      return applied;
+    }
+
+    expect(playFrames(true)).toEqual([{ tier: 'low', fps: 7 }]);
+    // The old capped input sees both intervals as 10 FPS and rejects the useful change.
+    expect(playFrames(false)).toEqual([{ tier: 'low', fps: 10 }, { tier: 'medium', fps: 10 }]);
+  });
+
+  it('ignores stalls while the clock keeps effects capped and resets its time on return', () => {
+    const { fake } = scene('auto');
+    const clock = new ClockController(new EventBus());
+    const simSteps: number[] = [];
+    const frameTimes: Array<[number, number]> = [];
+    clock.setCallbacks((dt) => simSteps.push(dt), (frameDt, _nowSec, _simAlpha, rawFrameDt) => {
+      frameTimes.push([frameDt, rawFrameDt]);
+      step.call(fake, rawFrameDt);
+    });
+
+    clock.tickFrame(0);
+    clock.tickFrame(150);
+    expect(frameTimes.at(-1)).toEqual([0.1, 0.15]);
+    expect(simSteps.length).toBeGreaterThan(0);
+    expect(simSteps.every((dt) => dt === FIXED_DT)).toBe(true);
+    expect(simSteps.length * FIXED_DT).toBeLessThan(0.15);
+    expect(fake.governor.filled).toBe(1);
+
+    simSteps.length = 0;
+    clock.requestHitStop(0.05);
+    clock.tickFrame(450);
+    expect(frameTimes.at(-1)).toEqual([0.1, 0.3]);
+    expect(simSteps).toEqual([]);
+    expect(fake.governor.filled).toBe(1);
+
+    clock.noteHidden(450);
+    clock.noteVisible(600, 600);
+    clock.tickFrame(616);
+    expect(frameTimes.at(-1)).toEqual([0.016, 0.016]);
+    expect(fake.governor.filled).toBe(2);
+  });
+
+  it('passes the measured interval to scene quality and the capped interval to effects', () => {
+    const main = readFileSync('src/main.ts', 'utf8');
+    const renderer = readFileSync('src/engine/render/SceneManager.ts', 'utf8');
+    expect(main).toMatch(/sceneMgr\.renderFrame\(\{\s*frameDt,\s*rawFrameDt,/);
+    expect(renderer).toMatch(/this\.stepQualityGovernor\(params\.rawFrameDt\)/);
+    expect(renderer).toContain('this.earthBackdrop.update(frameDt,');
   });
 });
