@@ -1,8 +1,35 @@
 # MouthLife controls sprint plan
 
-Baseline for discovery: `8bbb533` on `master`, 2026-12-03 UTC. The Git checkout is distinct from the Codex project folder. The [desktop and Quest plan](xr-implementation-plan.md) contains the earlier desktop baseline and Quest proof. This plan sets the implementation order. See [repository invariants and build checks](../AGENTS.md).
+Baseline for discovery: `8bbb533` on `master`, 2026-12-03 UTC. The Git checkout is distinct from the Codex project folder. See the [XR research](xr-plan.md) and [repository invariants and build checks](../AGENTS.md).
 
-## Order and completion gates
+## Active handoff, December 4 Pacific
+
+**Ship Windows first.** Fable and Astra reviewed the controls branch at `7218a7c`. Run the physical Xbox and release-package work in parallel while they are independent. Mobile and Mac work can advance in separate worktrees. Keep each blocked acceptance check open and move to the next independent item.
+
+| Surface | Evidence at the review checkpoint | Next acceptance |
+| --- | --- | --- |
+| Windows NSIS and matching Edge | Installed unsigned NSIS 0.1.2 and Edge used web `9cfb56f`. Logged-in hardware WebGL passed. The owner reported basic Xbox movement, scrubbing and Pause on an older portable build. Full menu coverage used injected input. | Take the next 60–90 minute logged-in IDREAM slot. Use the pinned pair already available, or a newer reviewed pair if already staged. Run Prologue or Home, Toronto, Pause and resume, finale, Score, Replay and Home with the real Xbox in both hosts, one window at a time. Include keyboard and mouse recovery, audible playback, installed seeking, interactive setup and a disconnected cold relaunch. Check how the player selects a different unlocked city. |
+| Windows scratch MSIX | Signed 0.1.3.0 to 0.1.4.0 upgrade retained a real app save and a local setting. Both carried the same web payload. Clean reinstall and native JSON restore passed using an exported copy placed outside the package profile. | Run an upgrade under the same scratch family with a different reviewed payload. Verify new assets, save retention, compact Score and media. Check default and custom backup destinations, cancel, uninstall survival, post-reinstall restore and ML2 clipboard. Scratch development certificate expires December 11 at 06:05 Pacific. |
+| Windows Store candidate | Store identity, its reproducible build and certification are pending. | Put the manifest, helper build, package inputs and validation steps under version control using the approved Store identity. Require a durable default backup destination and use the exact final package for install, upgrade, real Xbox, media, offline, save and certification checks. Keep the owner handoff for submission and publication visible. |
+| iPhone and iPad | Isolated iPhone QA app installed. iPad simulator exercised Toronto opening, rotation, Pause and compact layout. | Physical iPhone unseeded touch, camera and grip, brushing with spoken cues, and accessibility. Use the iPad simulator for layout, first-frame clearance and held-input release. Record physical-only iPad checks separately. Use an eligible build for Health, Watch and widgets. |
+| Android | Physical Pixel rendered and ran Toronto, Android interruption recovery and full and partial brush flows with automated input. Pad samples were injected. | Hands-on unseeded Toronto, grip and interruption, TalkBack and audible cues on the isolated build. Track the Play build and normal Chrome separately. |
+| Native Mac | Native arcade keyboard and controller support plus Menu/Pause passed synthetic checks. Ad hoc QA app staged. | After Windows, use the physical Xbox on Mac. Verify foreground keyboard, alternate layouts, controller and pointer Resume, audio and the remaining native menu routes. |
+| Normal browsers and installed PWA | Edge ran with hardware WebGL. Pixel Chrome used automated touch and fixture-assisted finale/Score. | Keep Edge, installed PWA and Safari on Mac and iPhone as distinct checks. Verify launch, input, local progress, ML2, offline behavior and platform-specific lifecycle. |
+| Shared 2D scope | Toronto is the exercised city. Campaign coverage and device-specific integrations remain open. | Verify the agreed campaign and progression, brush/floss/rinse, save and sync, localized and reduced-motion behavior, and eligible integrations. Record agreed exceptions explicitly before sign-off. |
+
+IDREAM direct Ethernet returned SSH connection refused and the documented Wi-Fi fallback timed out during this review. Advance the local build and review work while access is restored. Record package identity, version, embedded revision, artifact SHA-256, test method and result per candidate. Keep the pinned baseline and repeat affected checks on the integrated candidate.
+
+Review priority for the next integrated build is save preservation across browser versions, the failing cross-edition test, graphics timing and the reproduced mouse Pause → Resume → Space issue. Before Store sign-off, review the separate main-save write failure that can discard an interrupted brush's recovery note, durable backup, physical input, graphics recovery and package reproducibility. Keep the confirmed online PWA cache fallback failure on the web track. It does not run in the Windows host.
+
+Before major decisions, record an independent Astra, Opus or Fable review. Use Opus early on 2D design and packaging, alongside Agy, independent QA and a separate coder. Require an Anthropic view on nontrivial coding, and ask Sonnet to review the exact post-code diff for every code change before integration. Keep the separate post-code QA and regression checks. Reserve Fable for consequential Quest VR design after 2D acceptance.
+
+Allow roughly 4–7 working days for focused Windows and Toronto acceptance once IDREAM and operators are available. The full cross-platform matrix could take 9–15 working days with review and device access. These are planning ranges that exclude time waiting for access, signing or Store certification.
+
+After verified 2D, budget 10 engineering days for a Quest 3 WebXR and native Quest/OpenXR comparison using the same Toronto tabletop scene. Define comfort, input recovery, frame pacing and offline pass criteria before coding. Use Quest 3S evidence before selecting a release path. See the [XR research](xr-plan.md).
+
+## Original sprint sequence
+
+The following sequence and the earlier execution estimates record the initial scope. The active handoff above governs scheduling and acceptance status.
 
 | Sprint | Proposed duration | Dependency | Outcome |
 | --- | --- | --- | --- |
@@ -95,7 +122,7 @@ The approved first host measurement uses a portable Electron executable, the unm
 
 Use the authorized Windows host CLI for building and diagnostics in its dedicated MouthLife workspace. Verify GUI, hardware WebGL and hardware controller in the logged-in Windows desktop. Verify clean install, local launch, entire Toronto loop, relaunch without network, save persistence after upgrade, preexisting save import and clean uninstall. Record artifact path, version, commit, SHA-256, Authenticode result and installer verification status. A package for internal install QA can carry an explicit unsigned status if supported by the chosen format, with owner signing held separately if credentials or approval are required. Keep connection details local.
 
-### 2D parity sign-off
+### Earlier 2D parity snapshot
 
 All rows are currently awaiting post-change verification. Platform integrations are listed as scoped where applicable. Record actual version and results in this table before declaring the agreed full 2D feature set.
 
@@ -108,7 +135,7 @@ All rows are currently awaiting post-change verification. Platform integrations 
 | Real brushing, active stages hands-free, optional stages explicit, reduced motion and localized UI | Pending | Pending | Physical Pixel verified full and partial brushes, explicit floss and rinse starts, and the full reward through cold relaunch. Audible cues, reduced motion and localized acceptance pending. | Pending | Pending |
 | Platform integrations | Apple Health, Watch and widgets as eligible, pending | Check Health and widget availability, pending | Android system integration per wrapper, pending | Confirm macOS counterparts and eligibility, pending | Confirm package/OS integration, pending |
 
-Also verify normal browsers and installed web app as separate surfaces where supported. Any scoped exception or missing verification remains visible. Keep VR implementation downstream of sign-off. The [XR plan](xr-implementation-plan.md) covers the first WebXR proof and native Quest/OpenXR comparison.
+The active handoff adds the browser and installed web app surfaces. Any scoped exception or missing verification remains visible. Keep VR implementation downstream of sign-off.
 
 ## Run log and next handoff
 
