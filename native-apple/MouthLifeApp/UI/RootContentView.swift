@@ -255,6 +255,8 @@ public struct RootContentView: View {
         viewport.liveKeyboardStage = { liveKeyboardStage }
         // Observe modal and completion changes even before the viewport receives another key.
         viewport.keyboardLabel = liveKeyboardStage != nil ? L10n.t("Playfield") : nil
+        viewport.gamepadStage = liveGamepadStage
+        viewport.liveGamepadStage = { liveGamepadStage }
         return viewport
         #else
         MouthLife3DViewport(
@@ -277,6 +279,11 @@ public struct RootContentView: View {
               coordinator.activeSheet == nil, !coordinator.isTutorialVisible, !coordinator.isBrushIntroVisible,
               coordinator.healthPrompt == nil, !coordinator.healthPermissionInFlight else { return nil }
         return mountedKeyboardStage
+    }
+
+    private var liveGamepadStage: ObjectIdentifier? {
+        guard coordinator.mode == .arcade, coordinator.activeCartridge.id == "world_1" else { return nil }
+        return liveKeyboardStage
     }
     #endif
 

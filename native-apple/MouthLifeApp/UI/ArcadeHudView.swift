@@ -253,7 +253,12 @@ public struct ArcadeHudView: View {
         }
         // A HUD built anew starts with its card closed, so the stage must not be paused under it
         // (the coordinator ignores this when nothing is paused).
-        .onAppear { onPauseChanged(false) }
+        .onAppear {
+            onPauseChanged(false)
+            #if os(macOS)
+            keyboardFocus?.resumeGamepad()
+            #endif
+        }
         .onChange(of: stickTranslation) { _, now in
             // A lifted (or cancelled) thumb clears the latch for the next touch.
             if now == nil { stickLatched = false }

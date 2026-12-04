@@ -31,6 +31,7 @@ private struct StageInput: Sendable {
     var pendingDiscloseFire: Bool = false
     #if os(macOS)
     var keyboard = StageKeyboardInput()
+    var gamepad = MacStageGamepadInput()
     #endif
 
     /// Forgets the one-shot requests, once a step has taken them.
@@ -42,6 +43,7 @@ private struct StageInput: Sendable {
         pendingDiscloseFire = false
         #if os(macOS)
         keyboard.actions = []
+        gamepad.clearActions()
         #endif
     }
 }
@@ -634,6 +636,16 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     func releaseStageKeyboard() {
         stageInput.withLock { $0.keyboard = StageKeyboardInput() }
     }
+
+    func updateStageGamepad(_ update: MacStageGamepadInput) {
+        stageInput.withLock { $0.gamepad.merge(update) }
+    }
+
+    /// A controller lifecycle change releases its own contributions without touching the HUD,
+    /// keyboard, or mouse. The generation rejecting old callbacks lives on the main actor.
+    func releaseStageGamepad() {
+        stageInput.withLock { $0.gamepad = MacStageGamepadInput() }
+    }
     #endif
 
     /// The Prologue's hardness chips pick a 3D crystal.
@@ -1153,7 +1165,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 #if os(macOS)
                 var keyboardInput = input
                 let keyboard = held.keyboard
-                if keyboard.move.x != 0 || keyboard.move.z != 0 {
+                let keyboardMoves = keyboard.move != .zero
+                if keyboardMoves {
                     keyboardInput.moveX = keyboard.move.x
                     keyboardInput.moveZ = keyboard.move.z
                 }
@@ -1161,6 +1174,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 keyboardInput.fireFlossRequested = input.fireFlossRequested || keyboard.actions.contains(.floss)
                 keyboardInput.fireRinseRequested = input.fireRinseRequested || keyboard.actions.contains(.surge)
                 keyboardInput.fireDiscloseRequested = input.fireDiscloseRequested || keyboard.actions.contains(.scan)
+                held.gamepad.apply(to: &keyboardInput, probe: session.probePos, keyboardMoves: keyboardMoves)
                 session.step(dt: fixedDt, input: keyboardInput)
                 #else
                 session.step(dt: fixedDt, input: input)

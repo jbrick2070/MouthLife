@@ -192,8 +192,17 @@ final class MacArcadeKeyboardFocus {
 
     fileprivate func requestPause() { pauseRequest &+= 1 }
 
-    func suspendPlayfield() { playfield?.suspendKeyboard() }
-    func resumePlayfield() { playfield?.resumeKeyboard() }
+    func suspendPlayfield() {
+        playfield?.suspendGamepad()
+        playfield?.suspendKeyboard()
+    }
+
+    func resumePlayfield() {
+        playfield?.resumeGamepad()
+        playfield?.resumeKeyboard()
+    }
+
+    func resumeGamepad() { playfield?.resumeGamepad() }
     func focusPlayfield() { playfield?.requestKeyboardFocus() }
 
     fileprivate func updateFocusIndicator() {
@@ -264,6 +273,8 @@ public struct MouthLife3DViewport: NSViewRepresentable {
     var keyboardStage: ObjectIdentifier?
     var liveKeyboardStage: (() -> ObjectIdentifier?)?
     var keyboardLabel: String?
+    var gamepadStage: ObjectIdentifier?
+    var liveGamepadStage: (() -> ObjectIdentifier?)?
 
     public init(controller: MouthLifeSceneController, paused: Bool = false, quality: QualityTier = .ultra) {
         self.controller = controller
@@ -296,6 +307,11 @@ public struct MouthLife3DViewport: NSViewRepresentable {
         nsView.configureKeyboard(
             focus: keyboardFocus, stage: keyboardStage, liveStage: liveKeyboardStage, label: keyboardLabel
         )
+        nsView.configureGamepad(stage: gamepadStage, liveStage: liveGamepadStage)
+    }
+
+    public static func dismantleNSView(_ nsView: InteractiveMetalSCNView, coordinator: ()) {
+        nsView.detachGamepad()
     }
 }
 
@@ -318,10 +334,46 @@ public final class InteractiveMetalSCNView: SCNView {
     private var keyboardLabel: String?
     private var keyboardSuspended = false
     private var keyboardFocusRequested = false
+    private var gamepad: MacStageGamepad?
+    private var gamepadStage: ObjectIdentifier?
+    private var liveGamepadStage: (() -> ObjectIdentifier?)?
+    private var gamepadPauseStage: ObjectIdentifier?
+    private var gamepadAppResigning = false
+    private var gamepadSheetOpening = false
+
     // Bind at key-down using the layout's character, and release by physical code even if the
     // modifier or layout changes before key-up. Arrow and letter aliases can be held separately.
     private var heldKeys: [UInt16: MacArcadeKey] = [:]
     private static let shortcutModifiers: NSEvent.ModifierFlags = [.command, .control, .option]
+
+    private var currentGamepadRoute: MacStageGamepad.Route? {
+        guard let controller, let window, let stage = gamepadStage, liveGamepadStage?() == stage,
+              stage != gamepadPauseStage, !controller.arcadePaused, !finaleShowing,
+              NSApp.isActive, !gamepadAppResigning, window.isKeyWindow,
+              window.attachedSheet == nil, !gamepadSheetOpening, NSApp.modalWindow == nil else { return nil }
+        return .init(session: stage, inputEpoch: controller.pointerEpoch)
+    }
+
+    fileprivate func configureGamepad(stage: ObjectIdentifier?, liveStage: (() -> ObjectIdentifier?)?) {
+        gamepadStage = stage
+        liveGamepadStage = liveStage
+        gamepad?.refresh()
+    }
+
+    fileprivate func suspendGamepad() {
+        gamepadPauseStage = keyboardStage
+        gamepad?.suspend()
+    }
+
+    fileprivate func resumeGamepad() {
+        gamepadPauseStage = nil
+        gamepad?.refresh()
+    }
+
+    fileprivate func detachGamepad() {
+        gamepad?.detach()
+        gamepad = nil
+    }
 
     private var canOwnKeyboard: Bool {
         guard let window, window.isKeyWindow, window.attachedSheet == nil, NSApp.isActive,
@@ -443,6 +495,7 @@ public final class InteractiveMetalSCNView: SCNView {
         guard !event.isARepeat, heldKeys[event.keyCode] == nil else { return }
         if key == .pause {
             // Stop keyboard contributions immediately, before SwiftUI opens its live Pause card.
+            suspendGamepad()
             suspendKeyboard()
             keyboardFocus?.requestPause()
             return
@@ -490,6 +543,9 @@ public final class InteractiveMetalSCNView: SCNView {
     public override func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
         let center = NotificationCenter.default
+        center.removeObserver(self, name: NSApplication.willResignActiveNotification, object: nil)
+        center.removeObserver(self, name: NSWindow.willBeginSheetNotification, object: nil)
+        center.removeObserver(self, name: NSWindow.didEndSheetNotification, object: nil)
         center.removeObserver(self, name: NSApplication.didResignActiveNotification, object: nil)
         center.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
         center.removeObserver(self, name: NSApplication.didBecomeActiveNotification, object: nil)
@@ -498,11 +554,17 @@ public final class InteractiveMetalSCNView: SCNView {
         if newWindow !== window {
             letGoOfMouse()
             cancelKeyboard()
+            detachGamepad()
+            gamepadAppResigning = false
+            gamepadSheetOpening = false
         }
         if let newWindow {
+            center.addObserver(self, selector: #selector(gamepadAppWillResign), name: NSApplication.willResignActiveNotification, object: nil)
+            center.addObserver(self, selector: #selector(gamepadSheetWillBegin), name: NSWindow.willBeginSheetNotification, object: newWindow)
+            center.addObserver(self, selector: #selector(gamepadSheetDidEnd), name: NSWindow.didEndSheetNotification, object: newWindow)
             center.addObserver(self, selector: #selector(lostWindowInput), name: NSApplication.didResignActiveNotification, object: nil)
             center.addObserver(self, selector: #selector(lostWindowInput), name: NSWindow.didResignKeyNotification, object: newWindow)
-            center.addObserver(self, selector: #selector(windowReadyForInput), name: NSApplication.didBecomeActiveNotification, object: nil)
+            center.addObserver(self, selector: #selector(appReadyForInput), name: NSApplication.didBecomeActiveNotification, object: nil)
             center.addObserver(self, selector: #selector(windowReadyForInput), name: NSWindow.didBecomeKeyNotification, object: newWindow)
             center.addObserver(self, selector: #selector(cancelKeyboard), name: NSTextInputContext.keyboardSelectionDidChangeNotification, object: nil)
         }
@@ -510,18 +572,44 @@ public final class InteractiveMetalSCNView: SCNView {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if gamepad == nil, window != nil, let controller {
+            gamepad = MacStageGamepad(scene: controller) { [weak self] in self?.currentGamepadRoute }
+            gamepad?.attach()
+        }
         windowReadyForInput()
     }
 
     @objc private func lostWindowInput() {
+        gamepad?.suspend()
         letGoOfMouse()
         cancelKeyboard()
         keyboardFocus?.updateFocusIndicator()
     }
 
+    @objc private func appReadyForInput() {
+        gamepadAppResigning = false
+        windowReadyForInput()
+    }
+
     @objc private func windowReadyForInput() {
+        gamepad?.refresh()
         scheduleKeyboardFocus()
         keyboardFocus?.updateFocusIndicator()
+    }
+
+    @objc private func gamepadAppWillResign() {
+        gamepadAppResigning = true
+        gamepad?.suspend()
+    }
+
+    @objc private func gamepadSheetWillBegin() {
+        gamepadSheetOpening = true
+        gamepad?.suspend()
+    }
+
+    @objc private func gamepadSheetDidEnd() {
+        gamepadSheetOpening = false
+        gamepad?.refresh()
     }
 
     /// Forgets a held button and tells the scene it was released. A button let go of over another
