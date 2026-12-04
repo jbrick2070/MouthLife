@@ -183,7 +183,7 @@ public enum HabitBank {
     }
 
     /// Whether a brush at `reference` lets go of this day: its local midnight (in `calendar`'s time
-    /// zone) is more than `logRetentionDays` before `reference`, or the key is not a date. Web twin:
+    /// zone) is more than `logRetentionDays` before `reference`, or the key is not a YYYY-MM-DD date. Web twin:
     /// `isPrunedDailyLogDay`.
     public static func isPrunedDailyLogDay(
         _ dayKey: String,
@@ -191,11 +191,10 @@ public enum HabitBank {
         calendar: Calendar = .current
     ) -> Bool {
         let cutoff = reference.timeIntervalSince1970 - Double(logRetentionDays) * 86_400.0
+        // Only a YYYY-MM-DD key is a day (the same check as migrateSave and the web twin).
+        guard SaveSystem.isValidDateKey(dayKey) else { return true }
         let parts = dayKey.split(separator: "-")
         guard parts.count == 3,
-              parts[0].count == 4,
-              parts[1].count == 2,
-              parts[2].count == 2,
               let y = Int(parts[0]),
               let m = Int(parts[1]),
               let d = Int(parts[2]),

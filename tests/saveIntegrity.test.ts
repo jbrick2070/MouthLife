@@ -449,6 +449,14 @@ describe('M03: an old Sync Code does not refund what was spent', () => {
     expect(isPrunedDailyLogDay(formatLocalDateKey(noon(1)), noon(35))).toBe(false);
     expect(isPrunedDailyLogDay('not-a-date', noon(35))).toBe(true);
   });
+
+  it('counts only a YYYY-MM-DD key as a day, as migrateSave does (same cases in Swift)', () => {
+    // On the day itself nothing is pruned, so only the key's shape decides.
+    expect(isPrunedDailyLogDay('2026-06-01', noon(0))).toBe(false);
+    for (const key of ['2026-6-1', '2026-06-1', '2026-6-01', '26-06-01', '02026-06-01', '2026-+6-01', '2026-06-01x', '2026/06/01', ' 2026-06-01', '']) {
+      expect(isPrunedDailyLogDay(key, noon(0)), key).toBe(true);
+    }
+  });
 });
 
 /** A Sync Code built by hand from any JSON, the way an outsider would craft one. */

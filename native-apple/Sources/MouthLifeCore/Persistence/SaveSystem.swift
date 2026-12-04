@@ -374,7 +374,7 @@ public final class SaveSystem {
         return Swift.max(minVal, Swift.min(maxVal, d))
     }
 
-    private static func isValidDateKey(_ key: String) -> Bool {
+    static func isValidDateKey(_ key: String) -> Bool {
         let bytes = Array(key.utf8)
         guard bytes.count == 10 else { return false }
         for (i, b) in bytes.enumerated() {

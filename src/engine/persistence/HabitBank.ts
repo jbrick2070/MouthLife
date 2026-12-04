@@ -146,12 +146,13 @@ export const DAILY_LOG_RETENTION_DAYS = 35;
 
 /**
  * Whether a brush at `refDate` lets go of this day: its local midnight is more than
- * `DAILY_LOG_RETENTION_DAYS` before `refDate`, or the key is not a date. Swift twin:
+ * `DAILY_LOG_RETENTION_DAYS` before `refDate`, or the key is not a YYYY-MM-DD date. Swift twin:
  * `HabitBank.isPrunedDailyLogDay`.
  */
 export function isPrunedDailyLogDay(dayKey: string, refDate: Date): boolean {
+  // Only a YYYY-MM-DD key is a day (the same check as migrateSave and the Swift twin).
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) return true;
   const cutoffMs = refDate.getTime() - DAILY_LOG_RETENTION_DAYS * 86_400_000;
   const parts = dayKey.split('-').map(Number);
-  if (parts.length !== 3 || !parts.every((n) => Number.isFinite(n))) return true;
   return new Date(parts[0], parts[1] - 1, parts[2]).getTime() < cutoffMs;
 }

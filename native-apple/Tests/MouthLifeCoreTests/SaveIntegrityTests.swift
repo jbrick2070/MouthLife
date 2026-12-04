@@ -418,6 +418,14 @@ final class SaveIntegrityTests: XCTestCase {
         XCTAssertTrue(HabitBank.isPrunedDailyLogDay("not-a-date", reference: noon(35), calendar: localGregorian))
     }
 
+    func testCountsOnlyAYearMonthDayKeyAsADay() {
+        // On the day itself nothing is pruned, so only the key's shape decides (same cases on the web).
+        XCTAssertFalse(HabitBank.isPrunedDailyLogDay("2026-06-01", reference: noon(0), calendar: localGregorian))
+        for key in ["2026-6-1", "2026-06-1", "2026-6-01", "26-06-01", "02026-06-01", "2026-+6-01", "2026-06-01x", "2026/06/01", " 2026-06-01", ""] {
+            XCTAssertTrue(HabitBank.isPrunedDailyLogDay(key, reference: noon(0), calendar: localGregorian), key)
+        }
+    }
+
     // M04: an iCloud copy with a higher revision is merged, not swapped in whole.
     func testCloudCopyIsMergedEvenAtAHigherRevision() throws {
         let sys = SaveSystem(bus: EventBus(), storage: InMemorySaveStorage())
