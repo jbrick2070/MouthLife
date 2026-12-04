@@ -12,7 +12,9 @@
 //      requires both (a Play closed-test build);
 //   4. the embedded source revision R is HEAD, or R is a commit of this repository and no web
 //      input differs between R and HEAD (a later commit that touches only android/ or docs passes);
-//   5. no tracked web input has uncommitted changes.
+//   5. no web input has uncommitted changes or untracked files. Git still skips what .gitignore
+//      names (.DS_Store, node_modules, dist), but a new file in public/ or the Music folder, which
+//      vite copies wholesale, fails until it is committed or removed.
 // So the revision shown in Settings always names the web source exactly.
 //
 // `./gradlew build` and `./gradlew test` include release unit tests and so run this too; use
@@ -103,9 +105,11 @@ def mouthlifeWebAssetsGuard = tasks.register('verifyReleaseWebAssets') {
                     "between it and HEAD ${head}. Run `${fix}`.")
             }
         }
-        def (dirtyStatus, dirty) = git(['status', '--porcelain', '--untracked-files=no', '--'] + webInputs)
+        // `all` names each untracked file rather than only its new folder.
+        def (dirtyStatus, dirty) = git(['status', '--porcelain', '--untracked-files=all', '--'] + webInputs)
         if (dirtyStatus != 0 || dirty) {
-            throw new GradleException("Web sources differ from HEAD ${head}; commit or stash them, then run `${fix}`.\n${dirty}")
+            throw new GradleException("Web sources differ from HEAD ${head} (?? marks an untracked file): " +
+                "commit, stash or delete them, then run `${fix}`.\n${dirty}")
         }
         def at = revision == head ? head : "${revision} (web sources unchanged up to HEAD ${head})"
         logger.lifecycle("verifyReleaseWebAssets: ${wantTest ? 'TEST' : 'release'} web build at ${at}, ${synced.size()} files match dist/.")

@@ -16,6 +16,11 @@
  *   - a production bundle carries the test diary or the debug hook, or a --test bundle lacks them;
  *   - the embedded revision is neither HEAD nor a commit of this repository whose web inputs are
  *     unchanged up to HEAD (the same rule as android/app/web-assets-guard.gradle);
+ *   - a bundle file that vite copies verbatim (from public/, or the native Music folder as music/)
+ *     is not committed, byte for byte, at that revision, so an untracked file cannot ship even if
+ *     it was deleted after the build;
+ *   - a web input has uncommitted changes or untracked files (also as the Gradle guard; Git skips
+ *     what .gitignore names, such as .DS_Store);
  *   - the package is not org.mouthlife.plaque, or versionCode is not above --min-version-code.
  * Needs `unzip` and `zip`, and aapt2 from the Android SDK's build-tools ($ANDROID_HOME, or
  * ~/Library/Android/sdk) for the manifest. Exit 0: pass; 1: a check failed; 2: bad arguments.
@@ -82,13 +87,50 @@ try {
   if (!/^[0-9a-f]{12}$/.test(head)) throw new Error('could not read the Git revision; run this in the MouthLife checkout');
   // vite.config.ts embeds `git rev-parse --short=12 HEAD` as a quoted string.
   const revs = [...new Set(js.flatMap((t) => [...t.matchAll(/"([0-9a-f]{12})"/g)].map((m) => m[1])))];
-  if (!revs.includes(head)) {
+  // The commit that names the bundle's web source: HEAD, or an older one with the same web inputs.
+  let source = revs.includes(head) ? head : null;
+  if (!source) {
     const commits = revs.filter((r) => git('cat-file', '-e', `${r}^{commit}`).status === 0);
     if (!commits.length) {
       failures.push(`bundle embeds ${revs.join(', ') || 'no revision'}, none a commit of this repository; HEAD is ${head}`);
-    } else if (!commits.some((r) => git('diff', '--quiet', r, 'HEAD', '--', ...WEB_INPUTS).status === 0)) {
-      failures.push(`bundle embeds ${commits.join(', ')}, and the web sources changed between it and HEAD ${head}`);
+    } else {
+      source = commits.find((r) => git('diff', '--quiet', r, 'HEAD', '--', ...WEB_INPUTS).status === 0) ?? null;
+      if (!source) failures.push(`bundle embeds ${commits.join(', ')}, and the web sources changed between it and HEAD ${head}`);
     }
+  }
+
+  // vite copies public/ to the top of the build and the native Music folder to music/, unchanged;
+  // only index.html and assets/ are its own output. Every other bundle file must be in Git at source.
+  if (source) {
+    const copied = [['music/', 'native-apple/MouthLifeApp/Music/'], ['', 'public/']];
+    const listed = git('ls-tree', '-r', '-z', source, '--', 'public', 'native-apple/MouthLifeApp/Music');
+    if (listed.status !== 0) throw new Error(`could not list the web files at ${source}: ${listed.stderr.trim()}`);
+    // "<mode> blob <sha>\t<path>" -> path: sha
+    const blobs = new Map(listed.stdout.split('\0').filter(Boolean).map((l) => {
+      const tab = l.indexOf('\t');
+      return [l.slice(tab + 1), l.slice(0, tab).split(' ')[2]];
+    }));
+    const untraced = [];
+    for (const rel of inBundle.keys()) {
+      if (rel === 'index.html' || rel.startsWith('assets/')) continue;
+      const [prefix, dir] = copied.find(([p]) => rel.startsWith(p));
+      const repoPath = dir + rel.slice(prefix.length);
+      const blob = blobs.get(repoPath);
+      if (!blob) untraced.push(`${rel} (no ${repoPath})`);
+      else if (git('hash-object', `--path=${repoPath}`, join(pub, rel)).stdout.trim() !== blob) untraced.push(`${rel} (differs from ${repoPath})`);
+    }
+    if (untraced.length) {
+      failures.push(`bundle web files not committed at ${source} (${untraced.length}): ${untraced.slice(0, 5).join(', ')}`);
+    }
+  }
+
+  // `all` names each untracked file rather than only its new folder; .gitignore'd files stay out.
+  const dirty = git('status', '--porcelain', '--untracked-files=all', '--', ...WEB_INPUTS);
+  if (dirty.status !== 0) throw new Error(`git status failed: ${dirty.stderr.trim()}`);
+  const changes = dirty.stdout.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (changes.length) {
+    failures.push(`web sources have uncommitted changes or untracked files (?? = untracked), so the bundle ` +
+      `cannot be traced to a commit; commit, stash or delete them and rebuild (${changes.length}): ${changes.slice(0, 10).join('; ')}`);
   }
 
   let code = null;

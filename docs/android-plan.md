@@ -71,14 +71,18 @@ Fold, open flat and half open) and a tablet.
      files in `android/app/src/main/assets/public` differ from `dist/` (a web rebuild with no sync),
      when a production build carries the test diary or the debug hook (or a `-PmouthlifeWebBuild=test`
      build lacks them), when the web sources changed between the embedded revision and HEAD, or when
-     a tracked web source has uncommitted changes. A commit that touches only `android/` or docs
-     after the sync (the versionCode bump, say) passes. Dotfiles such as `.DS_Store` do not count.
+     a web source has uncommitted changes or an untracked file (a new file in `public/` or the native
+     Music folder would otherwise ship unnamed by the revision). A commit that touches only `android/`
+     or docs after the sync (the versionCode bump, say) passes. Dotfiles such as `.DS_Store` and
+     anything `.gitignore` names do not count.
    - Before signing, check the unsigned bundle (`android/app/build/outputs/bundle/release/app-release.aab`):
      `npm run android:check-bundle -- <bundle.aab> --min-version-code N` for production, or
      `npm run android:check-bundle -- <bundle.aab> --test --min-version-code N` for the closed test,
      where N is the highest versionCode Play has already seen (5 as of 2026-12-04). It compares the
-     bundle's web files with `dist/`, checks the markers, the revision rule above, the package and
-     that versionCode is above N (required for production: it exits 2 without it). Exit 0 is
+     bundle's web files with `dist/`, checks the markers, the revision rule above, that every file vite
+     copies verbatim (from `public/` and the Music folder) is committed byte for byte at that
+     revision, that no web source is uncommitted or untracked, the package and that versionCode is
+     above N (required for production: it exits 2 without it). Exit 0 is
      required before an upload.
    - Debug builds (Run/Debug, `assembleDebug`, `connectedDebugAndroidTest`) skip `verifyReleaseWebAssets`.
      `./gradlew build` and `./gradlew test` include the release unit tests and so run it; in a
