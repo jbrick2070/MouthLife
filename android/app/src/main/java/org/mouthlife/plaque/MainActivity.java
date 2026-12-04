@@ -15,6 +15,7 @@ import androidx.core.view.WindowCompat;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
+import com.getcapacitor.PluginHandle;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -28,6 +29,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(MouthLifePlugin.class);
         super.onCreate(savedInstanceState);
+        publishGamepadWindowFocus(hasWindowFocus());
 
         // Edge-to-edge layout across system bars and display cutouts; Capacitor's SystemBars plugin
         // injects --safe-area-inset-* CSS variables and sets dark bar appearance.
@@ -48,6 +50,23 @@ public class MainActivity extends BridgeActivity {
             webView.getSettings().setMediaPlaybackRequiresUserGesture(false);
             getBridge().setWebViewClient(new MouthLifeWebViewClient(getBridge(), getAssets()));
         }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        publishGamepadWindowFocus(hasFocus);
+    }
+
+    private void publishGamepadWindowFocus(boolean focused) {
+        Bridge appBridge = getBridge();
+        if (appBridge == null || isDestroyed()) return;
+        appBridge.execute(() -> {
+            PluginHandle handle = appBridge.getPlugin("MouthLifeAndroid");
+            if (handle != null && handle.getInstance() instanceof MouthLifePlugin plugin) {
+                plugin.setGamepadWindowFocus(focused);
+            }
+        });
     }
 
     /**

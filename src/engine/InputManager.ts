@@ -122,12 +122,16 @@ export class InputManager {
   private windowFocused = true;
   private pageVisible = true;
   private nativeAppActive = true;
+  private nativeGamepadWindowFocused: boolean;
   private rawPadState: GamepadSnapshot = GAMEPAD_IDLE;
   private padState: Pick<GamepadSnapshot, 'moveX' | 'moveZ' | 'aimX' | 'aimZ' | 'scrubHeld'> = GAMEPAD_IDLE;
   private padStickLatched = false;
   private padDpadLatched = false;
   private padAimLatched = false;
   private padScrubLatched = false;
+  private pendingPadFloss = false;
+  private pendingPadRinse = false;
+  private pendingPadDisclose = false;
   /** Called when the controller's Start button is pressed. */
   onPauseRequested: (() => void) | null = null;
   private pendingRinse = false;
@@ -174,7 +178,8 @@ export class InputManager {
   private readonly flossTapOwner = new ScenePointerOwner();
   private lastTap: { t: number; x: number; y: number } | null = null;
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
+  constructor(private readonly canvas: HTMLCanvasElement, requireNativeGamepadWindowFocus = false) {
+    this.nativeGamepadWindowFocused = !requireNativeGamepadWindowFocus;
     if (typeof document !== 'undefined') {
       this.windowFocused = typeof document.hasFocus !== 'function' || document.hasFocus();
       this.pageVisible = document.visibilityState !== 'hidden';
@@ -488,9 +493,7 @@ export class InputManager {
     this.virtualMoveX = 0;
     this.virtualMoveZ = 0;
     this.virtualScrubHeld = false;
-    this.pendingFloss = false;
-    this.pendingRinse = false;
-    this.pendingDisclose = false;
+    this.clearPendingAbilities();
     this.virtualFlossAim = null;
     this.virtualFlossSmartAim = false;
     this.lastTap = null;
@@ -560,20 +563,45 @@ export class InputManager {
     if (!active) this.suspendInput();
   }
 
+  /** Android may give another window focus while the activity and WebView remain active. */
+  setNativeGamepadWindowFocused(focused: boolean): void {
+    if (this.nativeGamepadWindowFocused === focused) return;
+    this.nativeGamepadWindowFocused = focused;
+    if (!focused) this.suspendGamepad();
+  }
+
+  private clearPendingPadAbilities(): void {
+    this.pendingPadFloss = false;
+    this.pendingPadRinse = false;
+    this.pendingPadDisclose = false;
+  }
+
+  private clearPendingAbilities(): void {
+    this.pendingFloss = false;
+    this.pendingRinse = false;
+    this.pendingDisclose = false;
+    this.clearPendingPadAbilities();
+  }
+
   private clearGamepadSnapshot(): void {
     this.rawPadState = GAMEPAD_IDLE;
     this.padState = GAMEPAD_IDLE;
   }
 
-  private suspendInput(): void {
+  private suspendGamepad(): void {
     // The next fixed step can run before there is another opportunity to poll the controller.
     this.clearGamepadSnapshot();
+    this.clearPendingPadAbilities();
     this.gamepad.suspend();
+  }
+
+  private suspendInput(): void {
+    this.suspendGamepad();
     this.releaseAllInput();
   }
 
   private gamepadInForeground(): boolean {
-    return this.windowFocused && this.pageVisible && this.nativeAppActive;
+    return this.windowFocused && this.pageVisible && this.nativeAppActive && this.nativeGamepadWindowFocused;
   }
 
   /**
@@ -615,9 +643,7 @@ export class InputManager {
     if (paused || snap.baseline) this.latchHeldGamepadControls(snap);
     if (paused) {
       this.padState = GAMEPAD_IDLE;
-      this.pendingFloss = false;
-      this.pendingRinse = false;
-      this.pendingDisclose = false;
+      this.clearPendingAbilities();
     } else if (this.padStickLatched || this.padDpadLatched || this.padAimLatched || this.padScrubLatched) {
       const move = capGamepadMovement(
         (this.padStickLatched ? 0 : snap.stickX) + (this.padDpadLatched ? 0 : snap.dpadX),
@@ -636,9 +662,9 @@ export class InputManager {
     if (snap.anyInput) this.onUserGesture?.();
     const mode = this.currentModeGetter();
     if ((mode === 'ARCADE' || mode === 'PULP_RESCUE') && !paused && !snap.pausePressed) {
-      if (snap.flossPressed) this.pendingFloss = true;
-      if (snap.rinsePressed) this.pendingRinse = true;
-      if (snap.scanPressed) this.pendingDisclose = true;
+      if (snap.flossPressed) this.pendingPadFloss = true;
+      if (snap.rinsePressed) this.pendingPadRinse = true;
+      if (snap.scanPressed) this.pendingPadDisclose = true;
     }
     // Start can synchronously pause or resume. The HUD must see this sample, and no gameplay
     // inputs from the same sample should be queued once it has changed the Pause card.
@@ -673,9 +699,7 @@ export class InputManager {
     dt: number
   ): SessionInputCommand {
     if (gatedByTransition) {
-      this.pendingFloss = false;
-      this.pendingRinse = false;
-      this.pendingDisclose = false;
+      this.clearPendingAbilities();
       this.virtualFlossAim = null;
       this.virtualFlossSmartAim = false;
       return {
@@ -745,14 +769,12 @@ export class InputManager {
       moveZ,
       scrubHeld: this.isScrubInputActive(),
       aimWorldPos,
-      fireFlossRequested: this.pendingFloss,
-      fireRinseRequested: this.pendingRinse,
-      fireDiscloseRequested: this.pendingDisclose,
+      fireFlossRequested: this.pendingFloss || this.pendingPadFloss,
+      fireRinseRequested: this.pendingRinse || this.pendingPadRinse,
+      fireDiscloseRequested: this.pendingDisclose || this.pendingPadDisclose,
     };
 
-    this.pendingFloss = false;
-    this.pendingRinse = false;
-    this.pendingDisclose = false;
+    this.clearPendingAbilities();
     this.virtualFlossAim = null;
     this.virtualFlossSmartAim = false;
 

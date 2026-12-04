@@ -28,9 +28,11 @@ import { allTutorialImageUrls } from './ui/TutorialOverlay';
 import { closeParentGate, installParentGate, isParentGateOpen } from './ui/parentGate';
 import { closePrivacyNotice, isPrivacyNoticeOpen } from './ui/privacyNotice';
 import {
+  isNativeAndroid,
   isNativeApp,
   moveNativeAppToBack,
   onNativeBackPressed,
+  onNativeGamepadWindowFocusChanged,
   onNativeLifecycleChanged,
   setNativeBackIntercept,
 } from './engine/nativePlatform';
@@ -147,7 +149,7 @@ function bootstrapMouthLife(): void {
   if (saveSys.getSave().qualityPreference !== 'auto') saveSys.setQualityPreference('auto');
   sceneMgr.setQualityPreference('auto');
 
-  const input = new InputManager(canvas);
+  const input = new InputManager(canvas, isNativeAndroid());
   const touch = new CompanionTouchSystem();
   sceneMgr.attachCompanionTouch(touch);
   let lastNowSec = 0;
@@ -1153,6 +1155,7 @@ function bootstrapMouthLife(): void {
     };
 
     onNativeBackPressed(handleNativeBack);
+    onNativeGamepadWindowFocusChanged((focused) => input.setNativeGamepadWindowFocused(focused));
     onNativeLifecycleChanged((active) => {
       input.setNativeAppActive(active);
       if (!active) {

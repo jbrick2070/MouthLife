@@ -34,7 +34,7 @@ function target() {
 }
 
 /** A page with a canvas, just enough of one for the input to listen to, driven by hand. */
-function page(mode: AppMode = 'ARCADE', focused = true, visibilityState = 'visible') {
+function page(mode: AppMode = 'ARCADE', focused = true, visibilityState = 'visible', nativeFocusRequired = false) {
   vi.useFakeTimers({ toFake: ['performance'] });
   const win = target();
   const doc = { ...target(), hasFocus: () => focused, visibilityState, querySelectorAll: () => [] };
@@ -48,7 +48,7 @@ function page(mode: AppMode = 'ARCADE', focused = true, visibilityState = 'visib
   vi.stubGlobal('document', doc);
   vi.stubGlobal('Element', class {});
 
-  const input = new InputManager(canvas as unknown as HTMLCanvasElement);
+  const input = new InputManager(canvas as unknown as HTMLCanvasElement, nativeFocusRequired);
   const orbitDrags: Array<[number, number]> = [];
   const canvasPhases: CanvasPointerPhase[] = [];
   const onUserGesture = vi.fn();
@@ -149,8 +149,8 @@ function controller(index: number, axes = [0, 0, 0, 0], pressed: number[] = [], 
   };
 }
 
-function controllerPage(focused = true, visibilityState = 'visible') {
-  const p = page('ARCADE', focused, visibilityState);
+function controllerPage(focused = true, visibilityState = 'visible', nativeFocusRequired = false) {
+  const p = page('ARCADE', focused, visibilityState, nativeFocusRequired);
   const getGamepads = vi.fn<() => Array<GamepadLike | null>>(() => []);
   vi.stubGlobal('navigator', { getGamepads });
   const pause = vi.fn();
@@ -239,6 +239,76 @@ describe('controller input after a foreground interruption', () => {
     p.poll(controller(0, rest, [9]));
     expect(p.getGamepads).toHaveBeenCalledOnce();
     expect(p.pause).not.toHaveBeenCalled();
+  });
+
+  it('keeps an Android controller unavailable until native focus is known and all four gates open', () => {
+    const p = controllerPage(false, 'hidden', true);
+    p.input.setNativeAppActive(false);
+    const heldPad = controller(0, [1, 0, 0, -1], held);
+    p.focus();
+    p.show();
+    p.poll(heldPad);
+    p.input.setNativeAppActive(true);
+    p.poll(heldPad);
+    p.input.setNativeGamepadWindowFocused(false);
+    p.poll(heldPad);
+    expect(p.getGamepads).not.toHaveBeenCalled();
+
+    p.hide();
+    p.input.setNativeGamepadWindowFocused(true);
+    p.poll(heldPad);
+    expect(p.getGamepads).not.toHaveBeenCalled();
+    p.show();
+    p.poll(heldPad);
+    expect(p.getGamepads).toHaveBeenCalledOnce();
+    expect(p.input.isGamepadConnected()).toBe(true);
+    expect(p.sample()).toMatchObject(neutral);
+    expect(p.pause).not.toHaveBeenCalled();
+    p.poll(controller(0));
+    p.poll(heldPad);
+    expect(p.pause).toHaveBeenCalledOnce();
+  });
+
+  it('drops only controller commands on native window loss before the next poll', () => {
+    const p = controllerPage(true, 'visible', true);
+    p.input.setNativeGamepadWindowFocused(true);
+    p.poll(controller(0));
+    p.poll(controller(0, [1, 0, 0, -1], [0, 1, 2, 3]));
+    p.keyDown('KeyE');
+    p.keyDown('KeyW');
+    p.input.setVirtualStick(0, -0.5, true);
+    p.input.triggerVirtualRinse();
+    p.input.setNativeGamepadWindowFocused(false);
+    expect(p.input.isGamepadConnected()).toBe(false);
+    expect(p.sample()).toMatchObject({
+      ...neutral, moveZ: -1.5, scrubHeld: true, fireFlossRequested: true, fireRinseRequested: true,
+    });
+    expect(p.sample()).toMatchObject({ ...neutral, moveZ: -1.5, scrubHeld: true });
+    p.getGamepads.mockClear();
+    p.poll(controller(0, [1, 0, 0, -1], held));
+    expect(p.getGamepads).not.toHaveBeenCalled();
+    p.keyUp('KeyW');
+    p.input.setVirtualStick(0, 0, false);
+    p.input.setNativeGamepadWindowFocused(true);
+    p.poll(controller(0, [1, 0, 0, -1], held));
+    expect(p.sample()).toMatchObject(neutral);
+    expect(p.pause).not.toHaveBeenCalled();
+    p.poll(controller(0));
+    p.poll(controller(0, [1, 0, 0, -1], [0, 1, 2, 3]));
+    expect(p.sample()).toMatchObject({
+      moveX: 1, scrubHeld: true, aimWorldPos: { x: 0, z: -4.5 },
+      fireFlossRequested: true, fireRinseRequested: true, fireDiscloseRequested: true,
+    });
+  });
+
+  it('keeps an already queued controller edge on disconnect and drops the old aim', () => {
+    const p = controllerPage();
+    const connected = controller(0);
+    p.poll(connected);
+    p.poll(controller(0, [1, 0, 0, -1], [0, 2]));
+    p.disconnect(0, connected.id!);
+    expect(p.sample()).toMatchObject({ ...neutral, fireFlossRequested: true });
+    expect(p.sample()).toMatchObject(neutral);
   });
 
   it('gives the clock a neutral command before the first return poll and rearms groups independently', () => {

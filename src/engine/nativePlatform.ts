@@ -1,7 +1,13 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 
+interface GamepadWindowFocus {
+  focused: boolean;
+  revision: number;
+}
+
 interface MouthLifeAndroidPlugin {
   getAppVersion(): Promise<{ version: string; build: string }>;
+  getGamepadWindowFocus(): Promise<GamepadWindowFocus>;
   ttsGetLocalLanguages(): Promise<{ ready: boolean; languages: string[] }>;
   ttsSpeak(options: {
     text: string;
@@ -25,6 +31,10 @@ interface MouthLifeAndroidPlugin {
   addListener(
     eventName: 'appLifecycle',
     listenerFunc: (event: { active: boolean }) => void
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'gamepadWindowFocus',
+    listenerFunc: (event: GamepadWindowFocus) => void
   ): Promise<PluginListenerHandle>;
   addListener(
     eventName: 'ttsReady',
@@ -159,6 +169,39 @@ export function onNativeLifecycleChanged(listener: (active: boolean) => void): (
     .then((h) => {
       if (disposed) void h.remove();
       else handle = h;
+    })
+    .catch(() => {});
+  return () => {
+    disposed = true;
+    void handle?.remove();
+  };
+}
+
+/** Listen before requesting the baseline so a startup focus change cannot fall between them. */
+export function onNativeGamepadWindowFocusChanged(listener: (focused: boolean) => void): () => void {
+  const bridge = isNativeAndroid() ? getNativeBridge() : null;
+  if (!bridge) return () => {};
+  let disposed = false;
+  let handle: PluginListenerHandle | null = null;
+  let revision = -1;
+  const apply = (state: GamepadWindowFocus) => {
+    if (disposed || typeof state?.focused !== 'boolean' ||
+        !Number.isSafeInteger(state.revision) || state.revision <= revision) return;
+    revision = state.revision;
+    listener(state.focused);
+  };
+  void bridge
+    .addListener('gamepadWindowFocus', apply)
+    .then((h) => {
+      if (disposed) {
+        void h.remove();
+        return;
+      }
+      handle = h;
+      // Once events have started, keep their ordered edges. A snapshot can only initialize them.
+      return bridge.getGamepadWindowFocus().then((state) => {
+        if (revision < 0) apply(state);
+      });
     })
     .catch(() => {});
   return () => {

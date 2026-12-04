@@ -46,6 +46,10 @@ public class MouthLifePlugin extends Plugin {
     private boolean ttsReady = false;
     private OnBackPressedCallback backCallback;
 
+    // Accessed on the Capacitor task queue, alongside listener registration and snapshot calls.
+    private boolean gamepadWindowFocused;
+    private long gamepadWindowFocusRevision;
+
     @Override
     public void load() {
         super.load();
@@ -405,6 +409,25 @@ public class MouthLifePlugin extends Plugin {
         @SuppressWarnings("deprecation")
         Vibrator v = (Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
         return v;
+    }
+
+    void setGamepadWindowFocus(boolean focused) {
+        if (gamepadWindowFocused == focused) return;
+        gamepadWindowFocused = focused;
+        gamepadWindowFocusRevision++;
+        notifyListeners("gamepadWindowFocus", gamepadWindowFocusState());
+    }
+
+    @PluginMethod
+    public void getGamepadWindowFocus(PluginCall call) {
+        call.resolve(gamepadWindowFocusState());
+    }
+
+    private JSObject gamepadWindowFocusState() {
+        JSObject payload = new JSObject();
+        payload.put("focused", gamepadWindowFocused);
+        payload.put("revision", gamepadWindowFocusRevision);
+        return payload;
     }
 
     @Override
