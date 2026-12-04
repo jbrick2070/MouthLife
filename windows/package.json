@@ -1,0 +1,64 @@
+{
+  "name": "mouthlife-windows-qa",
+  "productName": "MouthLife Windows QA",
+  "description": "Internal Windows installer for MouthLife controls testing",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "author": "MouthLife",
+  "main": "main.cjs",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "test": "node --test assets.verify.cjs",
+    "package:win": "node build.cjs"
+  },
+  "devDependencies": {
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "org.mouthlife.plaque.windowsqa",
+    "electronVersion": "45.6.1",
+    "asar": true,
+    "toolsets": {
+      "nsis": "1.2.1"
+    },
+    "files": [
+      "main.cjs",
+      "assets.cjs",
+      "outbound.json",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": ".build/web",
+        "to": "mouthlife",
+        "filter": [
+          "**/*",
+          "!sw.js"
+        ]
+      }
+    ],
+    "directories": {
+      "output": ".build/output"
+    },
+    "artifactName": "MouthLife-Windows-QA-Setup-${version}-${arch}.${ext}",
+    "win": {
+      "target": "nsis",
+      "icon": "../public/icon-512.png",
+      "signExecutable": false
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowElevation": false,
+      "runAfterFinish": false,
+      "createStartMenuShortcut": true,
+      "createDesktopShortcut": false,
+      "deleteAppDataOnUninstall": false,
+      "packElevateHelper": false,
+      "differentialPackage": false
+    }
+  }
+}
