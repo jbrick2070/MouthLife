@@ -2,7 +2,7 @@
   "name": "mouthlife-windows-qa",
   "productName": "MouthLife Windows QA",
   "description": "Internal Windows installer for MouthLife controls testing",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "license": "MIT",
   "author": "MouthLife",
