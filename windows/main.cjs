@@ -10,7 +10,7 @@ const metadata = require('./package.json');
 const isMsix = process.windowsStore === true;
 const hasMsixIdentity = Object.hasOwn(metadata, 'msixPackageFamilyName');
 
-function verifiedMsixProfile() {
+function verifiedMsixPackageRoot() {
   const expected = metadata.msixPackageFamilyName;
   if (!isMsix || typeof expected !== 'string' || expected !== expected.trim() ||
       !/^[A-Za-z0-9.-]{3,50}_[a-z0-9]{13}$/.test(expected)) {
@@ -42,9 +42,7 @@ function verifiedMsixProfile() {
   }
   const packageRoot = path.join(localAppData, 'Packages', expected);
   try {
-    if (statSync(packageRoot, { throwIfNoEntry: false })?.isDirectory()) {
-      return path.join(packageRoot, 'LocalState', 'MouthLife');
-    }
+    if (statSync(packageRoot, { throwIfNoEntry: false })?.isDirectory()) return packageRoot;
   } catch {
     throw new Error('package-data-root-query-failed');
   }
@@ -52,9 +50,11 @@ function verifiedMsixProfile() {
 }
 
 let profilePath;
+let msixPackageRoot;
 if (isMsix || hasMsixIdentity) {
   try {
-    profilePath = verifiedMsixProfile();
+    msixPackageRoot = verifiedMsixPackageRoot();
+    profilePath = path.join(msixPackageRoot, 'LocalState', 'MouthLife');
   } catch (error) {
     process.stderr.write(`MouthLife MSIX startup: ${error.message}\n`);
     app.exit(1);
@@ -63,11 +63,11 @@ if (isMsix || hasMsixIdentity) {
 } else {
   profilePath = path.join(process.env.LOCALAPPDATA, 'MouthLife Windows QA');
 }
-const downloadPath = path.join(profilePath, 'downloads');
-mkdirSync(downloadPath, { recursive: true });
+const downloadPath = isMsix ? null : path.join(profilePath, 'downloads');
+mkdirSync(downloadPath ?? profilePath, { recursive: true });
 app.setPath('userData', profilePath);
 app.setPath('sessionData', profilePath);
-app.setPath('downloads', downloadPath);
+if (downloadPath) app.setPath('downloads', downloadPath);
 if (!isMsix) {
   // Keep this Windows shell identity in sync with electron-builder's build.appId.
   app.setAppUserModelId('org.mouthlife.plaque.windowsqa');
@@ -76,13 +76,39 @@ app.commandLine.appendSwitch('disable-background-networking');
 
 const logPath = path.join(profilePath, 'host-evidence.jsonl');
 function record(event, fields = {}) {
-  appendFileSync(logPath, JSON.stringify({ utc: new Date().toISOString(), event, ...fields }) + '\n');
+  try {
+    appendFileSync(logPath, JSON.stringify({ utc: new Date().toISOString(), event, ...fields }) + '\n');
+  } catch {
+    // Evidence is optional. Launch, request filtering and the file picker must still work.
+  }
 }
 
 protocol.registerSchemesAsPrivileged([{
   scheme: 'app',
   privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true },
 }]);
+
+function msixBackupDialogPath(filename) {
+  try {
+    const folder = app.getPath('downloads');
+    if (typeof folder !== 'string') return null;
+    const winPath = path.win32;
+    const normalized = winPath.normalize(folder);
+    const drivePath = /^[a-z]:\\/i.test(normalized);
+    const uncPath = /^\\\\[^\\]+\\[^\\]+\\/.test(normalized);
+    if ((!drivePath && !uncPath) || /[<>:"|?*\x00-\x1f]/.test(drivePath ? normalized.slice(2) : normalized) ||
+        normalized.split('\\').some((part) => /[. ]$/.test(part))) return null;
+
+    // Check the whole package family directory, including LocalCache, with Windows path rules.
+    const relative = winPath.relative(msixPackageRoot.toLowerCase(), normalized.toLowerCase());
+    if (relative === '..' || relative.startsWith('..\\') || winPath.isAbsolute(relative)) {
+      return winPath.join(normalized, filename);
+    }
+  } catch {
+    // An unavailable Known Folder leaves the picker at its ordinary default.
+  }
+  return null;
+}
 
 function configureSession(browserSession) {
   const dist = realpathSync(path.join(process.resourcesPath, 'mouthlife'));
@@ -100,12 +126,14 @@ function configureSession(browserSession) {
   browserSession.setPermissionRequestHandler((_contents, permission, respond, details) =>
     respond(permission === 'clipboard-sanitized-write' && Boolean(localAddress(details.requestingUrl))));
   browserSession.on('will-download', (event, item, contents) => {
+    const filename = 'backup.mouthlife.json';
     if (!localAddress(contents.getURL()) || !item.getURL().startsWith('blob:app://mouthlife/') ||
-        item.getFilename() !== 'backup.mouthlife.json') {
+        item.getFilename() !== filename) {
       event.preventDefault();
       return;
     }
-    item.setSaveDialogOptions({ defaultPath: path.join(downloadPath, item.getFilename()) });
+    const defaultPath = downloadPath ? path.join(downloadPath, filename) : msixBackupDialogPath(filename);
+    if (defaultPath) item.setSaveDialogOptions({ defaultPath });
     item.once('done', (_event, state) => record('backup-download', { state }));
   });
 }

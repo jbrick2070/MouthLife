@@ -1,0 +1,201 @@
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const { runInNewContext } = require('node:vm');
+const assets = require('./assets.cjs');
+
+const { win32 } = path;
+const localAppData = 'C:\\Users\\Player\\AppData\\Local';
+const family = 'MouthLife.Scratch_0123456789abc';
+const familyRoot = win32.join(localAppData, 'Packages', family);
+const backupName = 'backup.mouthlife.json';
+const source = readFileSync(path.join(__dirname, 'main.cjs'), 'utf8');
+
+async function launch({ msix = true, downloads = 'D:\\Downloads', identity = family,
+  appendFile = () => {}, assetsUnavailable = false } = {}) {
+  const directories = [];
+  const settings = new Map();
+  const exitCodes = [];
+  const loaded = [];
+  let downloadLookups = 0;
+  let requestHandler;
+  const webContents = Object.assign(new EventEmitter(), {
+    getURL: () => assets.startURL,
+    setWindowOpenHandler: () => {},
+  });
+  class BrowserWindow {
+    webContents = webContents;
+    async loadURL(url) { loaded.push(url); }
+  }
+  const app = Object.assign(new EventEmitter(), {
+    setPath: (name, value) => settings.set(name, value),
+    getPath(name) {
+      assert.equal(name, 'downloads');
+      downloadLookups++;
+      if (downloads instanceof Error) throw downloads;
+      return downloads;
+    },
+    exit: (code) => exitCodes.push(code),
+    setAppUserModelId: () => {},
+    commandLine: { appendSwitch: () => {} },
+    requestSingleInstanceLock: () => true,
+    whenReady: async () => {},
+    getName: () => 'MouthLife',
+    getVersion: () => '0.1.2',
+    getGPUInfo: async () => ({}),
+    getGPUFeatureStatus: () => ({}),
+  });
+  const browserSession = Object.assign(new EventEmitter(), {
+    protocol: { handle: () => {} },
+    webRequest: { onBeforeRequest: (handler) => { requestHandler = handler; } },
+    setPermissionCheckHandler: () => {},
+    setPermissionRequestHandler: () => {},
+  });
+  const modules = {
+    electron: {
+      app, BrowserWindow,
+      Menu: { setApplicationMenu: () => {} },
+      protocol: { registerSchemesAsPrivileged: () => {} },
+      session: { defaultSession: browserSession },
+    },
+    'node:child_process': { spawnSync: () => ({ status: 0, stdout: `${identity}\r\n` }) },
+    'node:fs': {
+      appendFileSync: appendFile,
+      mkdirSync: (directory) => directories.push(directory),
+      realpathSync(file) {
+        if (assetsUnavailable) throw new Error('missing assets');
+        return file;
+      },
+      statSync: () => ({ isDirectory: () => true }),
+    },
+    'node:path': win32,
+    './assets.cjs': assets,
+    './outbound.json': [],
+    './package.json': msix ? { msixPackageFamilyName: family } : {},
+  };
+  runInNewContext(`(function () {\n${source}\n})()`, {
+    require: (name) => {
+      assert.ok(Object.hasOwn(modules, name), name);
+      return modules[name];
+    },
+    process: {
+      windowsStore: msix,
+      env: { LOCALAPPDATA: localAppData },
+      resourcesPath: 'C:\\MouthLife\\resources',
+      stderr: { write: () => {} },
+      pid: 1,
+      versions: {},
+    },
+  });
+  await new Promise(setImmediate);
+
+  return {
+    directories, settings, exitCodes, loaded, webContents,
+    downloadLookups: () => downloadLookups,
+    request(url) {
+      const replies = [];
+      requestHandler({ url }, ({ cancel }) => replies.push(cancel));
+      return replies;
+    },
+    download({ origin = assets.startURL, url = 'blob:app://mouthlife/probe', filename = backupName } = {}) {
+      const result = { blocked: false, defaults: [] };
+      const item = Object.assign(new EventEmitter(), {
+        getURL: () => url,
+        getFilename: () => filename,
+        setSaveDialogOptions: ({ defaultPath }) => result.defaults.push(defaultPath),
+        setSavePath: () => assert.fail('backup must go through Save As'),
+      });
+      browserSession.emit('will-download', { preventDefault: () => { result.blocked = true; } }, item, {
+        getURL: () => origin,
+      });
+      return result;
+    },
+  };
+}
+
+test('verified MSIX uses its LocalState profile and suggests an external Downloads directory', async () => {
+  const host = await launch({ downloads: 'D:\\User Downloads' });
+  const profile = win32.join(familyRoot, 'LocalState', 'MouthLife');
+  assert.equal(host.settings.get('userData'), profile);
+  assert.equal(host.settings.get('sessionData'), profile);
+  assert.equal(host.settings.has('downloads'), false);
+  assert.deepEqual(host.directories, [profile]);
+  assert.equal(host.downloadLookups(), 0);
+  for (const options of [
+    { origin: 'https://mouthlife/index.html' },
+    { url: 'blob:app://other/probe' },
+    { filename: '..\\backup.mouthlife.json' },
+  ]) {
+    assert.deepEqual(host.download(options), { blocked: true, defaults: [] });
+  }
+  assert.equal(host.downloadLookups(), 0);
+  assert.deepEqual(host.download(), { blocked: false, defaults: ['D:\\User Downloads\\' + backupName] });
+  assert.equal(host.downloadLookups(), 1);
+});
+
+test('MSIX uses the ordinary picker if Downloads is invalid or within the package family', async () => {
+  for (const downloads of [
+    new Error('missing Known Folder'), null, '', 'Downloads', 'C:Downloads', '\\Downloads',
+    '\\\\server', '\\\\?\\C:\\Downloads',
+    familyRoot, win32.join(familyRoot.toUpperCase(), 'LocalCache', 'Downloads'),
+    `${familyRoot}\\..\\${family}\\LocalState\\Downloads`,
+    `${familyRoot}. \\LocalState\\Downloads`,
+  ]) {
+    const host = await launch({ downloads });
+    assert.deepEqual(host.download(), { blocked: false, defaults: [] }, String(downloads));
+  }
+  for (const downloads of [
+    '\\\\server\\share\\Downloads',
+    `${familyRoot}-other\\Downloads`,
+  ]) {
+    const host = await launch({ downloads });
+    assert.deepEqual(host.download().defaults, [win32.join(downloads, backupName)]);
+  }
+});
+
+test('NSIS retains its profile and its Downloads override', async () => {
+  const host = await launch({ msix: false, downloads: new Error('unexpected lookup') });
+  const profile = win32.join(localAppData, 'MouthLife Windows QA');
+  const downloads = win32.join(profile, 'downloads');
+  assert.equal(host.settings.get('userData'), profile);
+  assert.equal(host.settings.get('sessionData'), profile);
+  assert.equal(host.settings.get('downloads'), downloads);
+  assert.deepEqual(host.directories, [downloads]);
+  assert.deepEqual(host.download(), { blocked: false, defaults: [win32.join(downloads, backupName)] });
+  assert.equal(host.downloadLookups(), 0);
+});
+
+test('evidence failure does not affect startup, request replies, or Save As', async () => {
+  const host = await launch({ appendFile: () => { throw new Error('unwritable log'); } });
+  assert.deepEqual(host.loaded, [assets.startURL]);
+  assert.deepEqual(host.exitCodes, []);
+  assert.deepEqual(host.request(assets.startURL), [false]);
+  assert.deepEqual(host.request('blob:app://mouthlife/probe'), [false]);
+  assert.deepEqual(host.request('https://outside.invalid/'), [true]);
+  assert.equal(host.download().blocked, false);
+
+  const evidence = [];
+  const ordinaryHost = await launch({ appendFile: (_file, line) => evidence.push(JSON.parse(line).event) });
+  const circular = {};
+  circular.self = circular;
+  assert.doesNotThrow(() => ordinaryHost.webContents.emit('render-process-gone', {}, circular));
+  assert.deepEqual(ordinaryHost.request('https://outside.invalid/'), [true]);
+  assert.ok(evidence.includes('request-blocked'));
+  assert.ok(!evidence.includes('renderer-exited'));
+});
+
+test('an identity mismatch or unavailable assets still prevents startup', async () => {
+  const unverified = await launch({ identity: 'Wrong.Identity_0123456789abc' });
+  assert.deepEqual(unverified.exitCodes, [1]);
+  assert.deepEqual(unverified.loaded, []);
+  assert.deepEqual(unverified.directories, []);
+
+  const failedSetup = await launch({
+    assetsUnavailable: true,
+    appendFile: () => { throw new Error('unwritable log'); },
+  });
+  assert.deepEqual(failedSetup.exitCodes, [1]);
+  assert.deepEqual(failedSetup.loaded, []);
+});
