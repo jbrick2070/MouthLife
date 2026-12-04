@@ -14,16 +14,26 @@ final class MacStageGamepad {
 
     private weak var scene: MouthLifeSceneController?
     private let liveRoute: () -> Route?
+    private let canRequestPause: () -> Bool
+    private let requestPause: () -> Void
     private var observers: [any NSObjectProtocol] = []
     private var owner: GCController?
     private var route: Route?
+    private var pendingPauseRoute: Route?
     private var generation: UInt = 0
     private var state = MacStageGamepadState()
     private var awaitingBaseline = false
 
-    init(scene: MouthLifeSceneController, liveRoute: @escaping () -> Route?) {
+    init(
+        scene: MouthLifeSceneController,
+        liveRoute: @escaping () -> Route?,
+        canRequestPause: @escaping () -> Bool,
+        requestPause: @escaping () -> Void
+    ) {
         self.scene = scene
         self.liveRoute = liveRoute
+        self.canRequestPause = canRequestPause
+        self.requestPause = requestPause
     }
 
     func attach() {
@@ -49,7 +59,7 @@ final class MacStageGamepad {
     func refresh() {
         guard !observers.isEmpty else { return }
         let next = liveRoute()
-        guard next != route else { return }
+        guard next != (pendingPauseRoute ?? route) else { return }
         clearRoute()
         guard let next, let owner else { return }
         route = next
@@ -62,7 +72,19 @@ final class MacStageGamepad {
     }
 
     func suspend() {
-        if route != nil { clearRoute() }
+        if route != nil || pendingPauseRoute != nil { clearRoute() }
+    }
+
+    func cancelPauseRequest() {
+        pendingPauseRoute = nil
+    }
+
+    func consumePauseRequest(for stage: ObjectIdentifier?) -> Bool {
+        guard let pendingPauseRoute, pendingPauseRoute.session == stage else { return false }
+        cancelPauseRequest()
+        if liveRoute() == pendingPauseRoute, canRequestPause() { return true }
+        refresh()
+        return false
     }
 
     private func updateOwner(excluding disconnected: ObjectIdentifier? = nil) {
@@ -84,6 +106,7 @@ final class MacStageGamepad {
         if route != nil, let profile = owner?.extendedGamepad { setHandlers(profile, token: nil) }
         generation &+= 1
         route = nil
+        cancelPauseRequest()
         state = MacStageGamepadState()
         awaitingBaseline = false
     }
@@ -126,7 +149,14 @@ final class MacStageGamepad {
         guard canReceive(token: token), !awaitingBaseline else { return }
         let wasArmed = state.isArmed
         let input = state.update(change)
-        if wasArmed {
+        if state.requestedPause {
+            guard let route, canRequestPause() else { return }
+            // Zero only the pad's lane and retire this handler generation before the HUD gets
+            // its SwiftUI update. Escape, a pointer open or lost eligibility can cancel the request.
+            clearRoute()
+            pendingPauseRoute = route
+            requestPause()
+        } else if wasArmed {
             scene?.updateStageGamepad(input)
         } else if state.isArmed, let baseline = owner?.capture().extendedGamepad {
             // Confirm the final neutral event against the whole current profile. An old release
@@ -140,7 +170,8 @@ final class MacStageGamepad {
     private static func buttons(_ pad: GCExtendedGamepad) -> [(GCControllerButtonInput, Buttons)] {
         [(pad.buttonA, .a), (pad.buttonB, .b), (pad.buttonX, .x), (pad.buttonY, .y),
          (pad.leftShoulder, .leftShoulder), (pad.rightShoulder, .rightShoulder),
-         (pad.dpad.left, .left), (pad.dpad.right, .right), (pad.dpad.up, .up), (pad.dpad.down, .down)]
+         (pad.dpad.left, .left), (pad.dpad.right, .right), (pad.dpad.up, .up), (pad.dpad.down, .down),
+         (pad.buttonMenu, .menu)]
     }
 
     private static func sample(_ pad: GCExtendedGamepad) -> MacStageGamepadState.Sample {

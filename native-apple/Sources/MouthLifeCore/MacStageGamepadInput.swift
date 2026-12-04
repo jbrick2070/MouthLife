@@ -68,6 +68,7 @@ public struct MacStageGamepadState {
         public static let right = Self(rawValue: 1 << 7)
         public static let up = Self(rawValue: 1 << 8)
         public static let down = Self(rawValue: 1 << 9)
+        public static let menu = Self(rawValue: 1 << 10)
     }
 
     public struct Sample {
@@ -97,6 +98,7 @@ public struct MacStageGamepadState {
     private var sample = Sample()
     private var triggerHeld = false
     public private(set) var isArmed = false
+    public private(set) var requestedPause = false
 
     public init() {}
 
@@ -104,6 +106,7 @@ public struct MacStageGamepadState {
     public mutating func baseline(_ sample: Sample) {
         self.sample = sample
         triggerHeld = false
+        requestedPause = false
         isArmed = sample.buttons.isEmpty
             && sample.rightTrigger <= Self.triggerRelease
             && hypot(sample.leftStick.x, sample.leftStick.z) <= Self.moveDeadzone
@@ -125,6 +128,8 @@ public struct MacStageGamepadState {
             baseline(sample)
             return input
         }
+        requestedPause = !previous.contains(.menu) && sample.buttons.contains(.menu)
+        if requestedPause { return input }
 
         if sample.rightTrigger > Self.triggerEngage {
             triggerHeld = true

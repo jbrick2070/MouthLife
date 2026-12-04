@@ -188,9 +188,15 @@ import Carbon.HIToolbox
 final class MacArcadeKeyboardFocus {
     fileprivate weak var playfield: InteractiveMetalSCNView?
     private(set) var pauseRequest = 0
+    private(set) var gamepadPauseRequest = 0
     private(set) var playfieldFocused = false
 
     fileprivate func requestPause() { pauseRequest &+= 1 }
+    fileprivate func requestGamepadPause() { gamepadPauseRequest &+= 1 }
+
+    func consumeGamepadPauseRequest(for stage: ObjectIdentifier?) -> Bool {
+        playfield?.consumeGamepadPauseRequest(for: stage) == true
+    }
 
     func suspendPlayfield() {
         playfield?.suspendGamepad()
@@ -367,7 +373,13 @@ public final class InteractiveMetalSCNView: SCNView {
 
     fileprivate func resumeGamepad() {
         gamepadPauseStage = nil
+        // A newly mounted HUD cannot consume an event sent to its predecessor.
+        gamepad?.cancelPauseRequest()
         gamepad?.refresh()
+    }
+
+    fileprivate func consumeGamepadPauseRequest(for stage: ObjectIdentifier?) -> Bool {
+        gamepad?.consumePauseRequest(for: stage) == true
     }
 
     fileprivate func detachGamepad() {
@@ -573,7 +585,15 @@ public final class InteractiveMetalSCNView: SCNView {
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if gamepad == nil, window != nil, let controller {
-            gamepad = MacStageGamepad(scene: controller) { [weak self] in self?.currentGamepadRoute }
+            gamepad = MacStageGamepad(
+                scene: controller,
+                liveRoute: { [weak self] in self?.currentGamepadRoute },
+                canRequestPause: { [weak self] in
+                    guard let self, keyboardFocus?.playfield === self, let window else { return false }
+                    return (window.firstResponder as? NSTextView)?.isEditable != true
+                },
+                requestPause: { [weak self] in self?.keyboardFocus?.requestGamepadPause() }
+            )
             gamepad?.attach()
         }
         windowReadyForInput()

@@ -26,6 +26,9 @@ public struct ArcadeHudView: View {
     public let split: DuoSplit?
     /// The Duo was folded, unfolded or turned (the scene clears any held input).
     public let onLayoutChanged: () -> Void
+    #if os(macOS)
+    private let gamepadPauseStage: ObjectIdentifier?
+    #endif
 
     /// The Floss ring's drag; resets by itself if the touch is cancelled.
     @GestureState private var flossDragOffset: CGSize = .zero
@@ -110,10 +113,14 @@ public struct ArcadeHudView: View {
         onExitToHub: @escaping () -> Void,
         onPauseChanged: @escaping (Bool) -> Void = { _ in },
         split: DuoSplit? = nil,
-        onLayoutChanged: @escaping () -> Void = {}
+        onLayoutChanged: @escaping () -> Void = {},
+        gamepadPauseStage: ObjectIdentifier? = nil
     ) {
         self.split = split
         self.onLayoutChanged = onLayoutChanged
+        #if os(macOS)
+        self.gamepadPauseStage = gamepadPauseStage
+        #endif
         self.cartridge = cartridge
         self.snapshot = snapshot
         self.toastMessage = toastMessage
@@ -281,6 +288,11 @@ public struct ArcadeHudView: View {
         }
         .onChange(of: keyboardFocus?.pauseRequest) { _, _ in
             if !isPausedSheet { openPauseCard() }
+        }
+        .onChange(of: keyboardFocus?.gamepadPauseRequest) { _, _ in
+            if !isPausedSheet, keyboardFocus?.consumeGamepadPauseRequest(for: gamepadPauseStage) == true {
+                openPauseCard()
+            }
         }
         #endif
         .onDisappear { onVirtualStickMove(0, 0, false) }

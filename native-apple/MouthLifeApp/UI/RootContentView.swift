@@ -385,6 +385,11 @@ public struct RootContentView: View {
 
             case .arcade, .pulpRescue:
                 if let snap = coordinator.latestSnapshot, coordinator.finale == nil {
+                    #if os(macOS)
+                    let gamepadPauseStage = liveGamepadStage
+                    #else
+                    let gamepadPauseStage: ObjectIdentifier? = nil
+                    #endif
                     ArcadeHudView(
                         cartridge: coordinator.activeCartridge,
                         snapshot: snap,
@@ -402,7 +407,8 @@ public struct RootContentView: View {
                         onExitToHub: { coordinator.returnToHub() },
                         onPauseChanged: { paused in coordinator.setArcadePaused(paused) },
                         split: split,
-                        onLayoutChanged: { coordinator.sceneController.resetStageInput() }
+                        onLayoutChanged: { coordinator.sceneController.resetStageInput() },
+                        gamepadPauseStage: gamepadPauseStage
                     )
                     .transition(.opacity)
                 }

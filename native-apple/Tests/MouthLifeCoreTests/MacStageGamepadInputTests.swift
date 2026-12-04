@@ -3,6 +3,40 @@ import XCTest
 @testable import MouthLifeCore
 
 final class MacStageGamepadInputTests: XCTestCase {
+    func testMenuHeldAtBaselineRequiresAllControlsToReturnToNeutral() {
+        var sample = MacStageGamepadState.Sample()
+        sample.buttons = [.menu, .a]
+        var pad = MacStageGamepadState()
+        pad.baseline(sample)
+        XCTAssertFalse(pad.isArmed)
+        XCTAssertEqual(pad.update(.button(.a, false)), MacStageGamepadInput())
+        XCTAssertFalse(pad.isArmed)
+        XCTAssertFalse(pad.requestedPause)
+        XCTAssertEqual(pad.update(.button(.menu, true)), MacStageGamepadInput())
+        XCTAssertFalse(pad.requestedPause)
+        XCTAssertEqual(pad.update(.button(.menu, false)), MacStageGamepadInput())
+        XCTAssertTrue(pad.isArmed)
+        XCTAssertFalse(pad.requestedPause)
+        XCTAssertEqual(pad.update(.button(.menu, true)), MacStageGamepadInput())
+        XCTAssertTrue(pad.requestedPause)
+    }
+
+    func testFreshMenuTakesPrecedenceOverGameplayInTheSameUpdate() {
+        var pad = MacStageGamepadState()
+        pad.baseline(.init())
+        XCTAssertTrue(pad.update(.rightTrigger(1)).scrub)
+        XCTAssertNotEqual(pad.update(.leftStick(Vec2(x: 1, z: 0))).move, .zero)
+        XCTAssertEqual(pad.update(.button([.menu, .x, .y, .b], true)), MacStageGamepadInput())
+        XCTAssertTrue(pad.requestedPause)
+        let holding = pad.update(.button(.menu, true))
+        XCTAssertFalse(pad.requestedPause)
+        XCTAssertFalse(holding.floss || holding.scan || holding.surge)
+        _ = pad.update(.button(.menu, false))
+        XCTAssertFalse(pad.requestedPause)
+        XCTAssertEqual(pad.update(.button(.menu, true)), MacStageGamepadInput())
+        XCTAssertTrue(pad.requestedPause)
+    }
+
     func testBaselineAndHeldControlsRequireAnObservedRelease() {
         var sample = MacStageGamepadState.Sample()
         sample.buttons = [.a, .x, .left, .right]
