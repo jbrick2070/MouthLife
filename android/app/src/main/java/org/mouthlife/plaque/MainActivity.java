@@ -138,7 +138,9 @@ public class MainActivity extends BridgeActivity {
 
                 String rangeHeader = getRangeHeader(request.getRequestHeaders());
                 if (rangeHeader == null || !rangeHeader.toLowerCase(Locale.ROOT).startsWith("bytes=")) {
-                    Log.d("MouthLifeMusic", "200 " + fileName + " len=" + totalLength);
+                    if (BuildConfig.DEBUG) {
+                        Log.d("MouthLifeMusic", "200 " + fileName + " len=" + totalLength);
+                    }
                     Map<String, String> headers = new HashMap<>();
                     headers.put("Accept-Ranges", "bytes");
                     headers.put("Content-Length", String.valueOf(totalLength));
@@ -177,7 +179,9 @@ public class MainActivity extends BridgeActivity {
                 headers.put("Content-Range", "bytes " + start + "-" + end + "/" + totalLength);
                 headers.put("Content-Length", String.valueOf(contentLength));
                 headers.put("Cache-Control", "no-cache");
-                Log.d("MouthLifeMusic", "206 " + fileName + " bytes=" + start + "-" + end + "/" + totalLength);
+                if (BuildConfig.DEBUG) {
+                    Log.d("MouthLifeMusic", "206 " + fileName + " bytes=" + start + "-" + end + "/" + totalLength);
+                }
                 return new WebResourceResponse(mimeType, null, 206, "Partial Content", headers, bounded);
             } catch (IOException ex) {
                 Log.w("MouthLifeMusic", "Failed to open asset public/music/" + fileName, ex);
