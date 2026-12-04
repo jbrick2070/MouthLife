@@ -11,7 +11,8 @@ import {
 } from '../config/tutorial';
 import type { GamepadSnapshot } from '../engine/GamepadInput';
 import { readMenuGamepad } from '../engine/pauseMenuGamepad';
-import { isEditableEventTarget } from './hudHelpers';
+import { uiTranslator } from '../i18n/uiTranslator';
+import { isCompactViewport, isEditableEventTarget } from './hudHelpers';
 
 /**
  * The How to Play guide: one card at a time.
@@ -37,6 +38,7 @@ export interface TutorialOverlayOptions {
 const FOCUSABLE_SEL = 'button:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const CONTROLLER_TARGETS = '#btn-tutorial-skip, #btn-tutorial-back, #btn-tutorial-next';
 const CONTROLLER_FOCUS = 'controller-tutorial-focus';
+const CONTROLLER_READ_STEP = 0.60;
 
 function isVisible(element: Element): boolean {
   return element.isConnected && !element.closest('[hidden], [inert], [aria-hidden="true"]')
@@ -179,6 +181,8 @@ export class TutorialOverlay {
   private controllerFocus: HTMLButtonElement | null = null;
   private controllerSheet: HTMLElement | null = null;
   private controllerDirectionHeld = false;
+  private controllerMode = false;
+  private releaseCueLanguage: (() => void) | null = null;
   /** A swipe that ends on the demo must not also count as a tap on it. */
   private ignoreDemoTapUntil = 0;
 
@@ -226,7 +230,28 @@ export class TutorialOverlay {
   }
 
   private releaseControllerOnOtherInput = (event: Event): void => {
-    if (event.isTrusted) this.clearControllerFocus();
+    if (!event.isTrusted) return;
+    this.clearControllerFocus();
+    this.setControllerMode(false);
+  };
+
+  private setControllerMode(active: boolean): void {
+    if (this.controllerMode === active) return;
+    this.controllerMode = active;
+    this.updateControllerCue();
+  }
+
+  private readonly updateControllerCue = (): void => {
+    const sheet = this.backdrop?.querySelector<HTMLElement>('.tutorial-sheet');
+    const cue = sheet?.querySelector<HTMLElement>('.tutorial-controller-cue');
+    const viewport = sheet?.ownerDocument.defaultView;
+    if (!sheet || !cue || !viewport) return;
+    const top = sheet.scrollTop;
+    // Measure the card alone. A cue must never be the reason the card starts overflowing.
+    cue.hidden = true;
+    cue.hidden = !this.controllerMode || !isCompactViewport(viewport.innerWidth, viewport.innerHeight)
+      || sheet.scrollHeight <= sheet.clientHeight;
+    if (sheet.scrollTop !== top) sheet.scrollTop = top;
   };
 
   private getControllerSheet(covered: boolean): HTMLElement | null {
@@ -255,6 +280,15 @@ export class TutorialOverlay {
     );
     this.controllerDirectionHeld = menu.directionHeld;
     if (!sheet || !menu.command || menu.command === 'back') return;
+    this.setControllerMode(true);
+    if (menu.axis === 'vertical') {
+      const extent = sheet.scrollHeight - sheet.clientHeight;
+      if (extent <= 0) return;
+      const step = Math.round(sheet.clientHeight * CONTROLLER_READ_STEP) * (menu.command === 'previous' ? -1 : 1);
+      this.clearControllerFocus();
+      sheet.scrollTo({ top: Math.min(extent, Math.max(0, sheet.scrollTop + step)), behavior: 'instant' });
+      return;
+    }
 
     const targets = Array.from(sheet.querySelectorAll<HTMLButtonElement>(CONTROLLER_TARGETS))
       .filter((button) => !button.matches(':disabled, [aria-disabled="true"]') && isVisible(button));
@@ -291,7 +325,10 @@ export class TutorialOverlay {
     });
     if (this.opts.firstDive) {
       this.backdrop.addEventListener('click', this.releaseControllerOnOtherInput, true);
+      this.backdrop.addEventListener('wheel', this.releaseControllerOnOtherInput, { capture: true, passive: true });
       window.addEventListener('pointerdown', this.releaseControllerOnOtherInput, true);
+      window.addEventListener('resize', this.updateControllerCue);
+      this.releaseCueLanguage = uiTranslator.onLanguageChange(this.updateControllerCue);
     }
     root.appendChild(this.backdrop);
     window.addEventListener('keydown', this.keyHandler, true);
@@ -301,10 +338,16 @@ export class TutorialOverlay {
   /** Remove the guide without calling onClose (the screen under it is going away). */
   dispose(): void {
     window.removeEventListener('keydown', this.keyHandler, true);
-    if (this.opts.firstDive) window.removeEventListener('pointerdown', this.releaseControllerOnOtherInput, true);
+    if (this.opts.firstDive) {
+      window.removeEventListener('pointerdown', this.releaseControllerOnOtherInput, true);
+      window.removeEventListener('resize', this.updateControllerCue);
+      this.releaseCueLanguage?.();
+      this.releaseCueLanguage = null;
+    }
     this.clearControllerFocus();
     this.controllerSheet = null;
     this.controllerDirectionHeld = false;
+    this.controllerMode = false;
     this.backdrop?.remove();
     this.backdrop = null;
   }
@@ -373,6 +416,10 @@ export class TutorialOverlay {
         <div class="tutorial-top">
           <span class="tutorial-count" aria-hidden="true">${this.pageIdx + 1} / ${TUTORIAL_PAGES.length}</span>
           ${isLast ? '' : `<button type="button" id="btn-tutorial-skip" class="tutorial-skip">${TUTORIAL_COPY.skip}</button>`}
+          ${this.opts.firstDive ? `<p class="tutorial-controller-cue" hidden>
+            <span aria-hidden="true">←→ Choose · ↑↓ Read · A Focus / Select</span>
+            <span class="sr-only">Use Left and Right to choose a button and Up and Down to scroll. Press A to focus Next or Done, or to activate the button you chose.</span>
+          </p>` : ''}
         </div>
         ${isList ? '' : pictureHtml}
         <div class="tutorial-copy" aria-live="polite">
@@ -418,5 +465,6 @@ export class TutorialOverlay {
       this.controllerFocus = next;
       next.classList.add(CONTROLLER_FOCUS);
     }
+    if (this.controllerMode) queueMicrotask(this.updateControllerCue);
   }
 }

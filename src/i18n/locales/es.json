@@ -40,6 +40,8 @@
  "• or Clear {0}": "• o limpia {0}",
  "• US #{0}/#{1} • FDI {2}/{3}": "• EE. UU. #{0}/#{1} • FDI {2}/{3}",
  "← Back": "← Atrás",
+ "←→ Choose · ↑↓ Read · A Focus / Select": "←→ Elegir · ↑↓ Leer · A Enfocar / Seleccionar",
+ "Use Left and Right to choose a button and Up and Down to scroll. Press A to focus Next or Done, or to activate the button you chose.": "Usa Izquierda y Derecha para elegir un botón y Arriba y Abajo para desplazarte. Pulsa A para enfocar «Siguiente» o «Listo», o para activar el botón elegido.",
  "↻ Replay Stage": "↻ Repetir nivel",
  "↻ Restart Dive": "↻ Reiniciar Inmersión",
  "⇄ Swap {0}": "⇄ Cambiar {0}",

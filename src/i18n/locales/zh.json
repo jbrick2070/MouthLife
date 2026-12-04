@@ -40,6 +40,8 @@
  "• or Clear {0}": "• 或通关 {0}",
  "• US #{0}/#{1} • FDI {2}/{3}": "• US #{0}/#{1} • FDI {2}/{3}",
  "← Back": "← 返回",
+ "←→ Choose · ↑↓ Read · A Focus / Select": "←→ 选择 · ↑↓ 阅读 · A 聚焦／确认",
+ "Use Left and Right to choose a button and Up and Down to scroll. Press A to focus Next or Done, or to activate the button you chose.": "按左右键选择按钮，按上下键滚动指南。按 A 将焦点移到「下一步」或「完成」，也可激活已选的按钮。",
  "↻ Replay Stage": "↻ 重玩本关",
  "↻ Restart Dive": "↻ 重新潜入",
  "⇄ Swap {0}": "⇄ 切换 {0}",

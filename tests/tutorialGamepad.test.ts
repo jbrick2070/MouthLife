@@ -5,6 +5,8 @@ import { TutorialOverlay } from '../src/ui/TutorialOverlay';
 const neutral = { ...GAMEPAD_IDLE, connected: true };
 const left = { dpadHeld: true, dpadCardinal: true, dpadX: -1 };
 const right = { menuStickX: 1 };
+const down = { dpadHeld: true, dpadCardinal: true, dpadZ: 1 };
+const up = { ...down, dpadZ: -1 };
 const confirm = { confirmPressed: true };
 
 function guideFixture(firstDive = true) {
@@ -13,7 +15,7 @@ function guideFixture(firstDive = true) {
   let sheet: ReturnType<typeof makeSheet>;
   const doc = {
     activeElement: null as unknown,
-    defaultView: { getComputedStyle: () => ({ visibility: 'visible' }) },
+    defaultView: { innerWidth: 568, innerHeight: 320, getComputedStyle: () => ({ visibility: 'visible' }) },
     querySelectorAll: () => frontDialog ? [sheet, { ...sheet }] : [sheet],
     elementFromPoint: (x: number): unknown => sheet.buttons.find((button) => button.x + 10 === x && button.unobscured),
   };
@@ -42,8 +44,16 @@ function guideFixture(firstDive = true) {
     const back = makeButton('btn-tutorial-back', 30);
     const next = makeButton('btn-tutorial-next', 60);
     const buttons = [skip, back, next];
+    const cue = { hidden: true };
     next.focus();
-    return { ...visible, skip, back, next, buttons, querySelectorAll: () => buttons };
+    const page = {
+      ...visible, skip, back, next, buttons, cue, clientHeight: 300, contentHeight: 300, scrollTop: 0,
+      get scrollHeight(): number { return this.contentHeight + (cue.hidden ? 0 : 31); },
+      querySelectorAll: () => buttons,
+      querySelector: (selector: string) => selector === '.tutorial-controller-cue' ? cue : null,
+      scrollTo: vi.fn((options: ScrollToOptions): void => { page.scrollTop = options.top ?? 0; }),
+    };
+    return page;
   }
 
   sheet = makeSheet();
@@ -182,5 +192,87 @@ describe('first-Dive guide controller', () => {
     sample();
     sample(confirm);
     expect(sheet.next.click).toHaveBeenCalledOnce();
+  });
+
+  it('scrolls 60% of the live sheet once per excursion, clamps at extents and disarms A', () => {
+    const { doc, sample, sheet } = guideFixture();
+    sheet.contentHeight = 800;
+    sample();
+    sample(left);
+    expect(sheet.back.owned()).toBe(true);
+    expect(sheet.cue.hidden).toBe(false);
+    sample();
+    sample({ ...down, ...confirm });
+    expect(sheet.scrollTo).toHaveBeenCalledWith({ top: 180, behavior: 'instant' });
+    expect(doc.activeElement).toBe(sheet.back);
+    expect(sheet.back.owned()).toBe(false);
+    expect(sheet.cue.hidden).toBe(false);
+    expect(sheet.back.click).not.toHaveBeenCalled();
+    sample(down);
+    sample(right);
+    expect(sheet.scrollTo).toHaveBeenCalledOnce();
+    sample();
+    sheet.clientHeight = 280;
+    sheet.scrollTop = 540;
+    sample(down);
+    expect(sheet.scrollTop).toBe(551);
+    sample();
+    sheet.scrollTop = 10;
+    sample(up);
+    expect(sheet.scrollTop).toBe(0);
+    sample();
+    sample(confirm);
+    expect(sheet.next.owned()).toBe(true);
+    expect(sheet.next.click).not.toHaveBeenCalled();
+    sample();
+    sample(up); // Reading at the upper boundary still disarms A.
+    expect(sheet.scrollTop).toBe(0);
+    expect(sheet.next.owned()).toBe(false);
+    sample();
+    sample(confirm);
+    expect(sheet.next.click).not.toHaveBeenCalled();
+    sample();
+    sample(confirm);
+    expect(sheet.next.click).toHaveBeenCalledOnce();
+  });
+
+  it('preserves ownership for vertical input on a short card and does not show a self-causing cue', () => {
+    const { sample, sheet } = guideFixture();
+    sample();
+    sample(left);
+    sample();
+    sample(down);
+    expect(sheet.back.owned()).toBe(true);
+    expect(sheet.cue.hidden).toBe(true);
+    expect(sheet.scrollTo).not.toHaveBeenCalled();
+    sample();
+    sample(confirm);
+    expect(sheet.back.click).toHaveBeenCalledOnce();
+  });
+
+  it('uses a shared neutral latch across axes, suppresses invalid D-pad chords and prioritizes valid D-pad', () => {
+    const { sample, sheet } = guideFixture();
+    sheet.contentHeight = 800;
+    sample();
+    sample({ menuStickZ: 0.649 });
+    expect(sheet.scrollTo).not.toHaveBeenCalled();
+    sample({ menuStickX: 0.4, menuStickZ: 0.6 });
+    expect(sheet.scrollTo).toHaveBeenCalledOnce();
+    sample({ menuStickX: -0.95, menuStickZ: 0.25 });
+    expect(sheet.back.owned()).toBe(false);
+    sample({ menuStickZ: 0.30 });
+    sample({ ...up, menuStickX: -1 });
+    expect(sheet.scrollTop).toBe(0);
+    sample({ menuStickX: -1 });
+    expect(sheet.back.owned()).toBe(false);
+    sample();
+    sample({ dpadHeld: true, dpadX: -1, dpadZ: 1, ...confirm });
+    expect(sheet.next.owned()).toBe(false);
+    expect(sheet.scrollTo).toHaveBeenCalledTimes(2);
+    sample(left);
+    expect(sheet.back.owned()).toBe(false);
+    sample();
+    sample({ menuStickX: -0.5, menuStickZ: 0.5 });
+    expect(sheet.back.owned()).toBe(true);
   });
 });

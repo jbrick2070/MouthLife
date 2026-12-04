@@ -40,6 +40,8 @@
  "• or Clear {0}": "• oder {0} schaffen",
  "• US #{0}/#{1} • FDI {2}/{3}": "• US #{0}/#{1} • FDI {2}/{3}",
  "← Back": "← Zurück",
+ "←→ Choose · ↑↓ Read · A Focus / Select": "←→ Wählen · ↑↓ Lesen · A Fokus / Auswählen",
+ "Use Left and Right to choose a button and Up and Down to scroll. Press A to focus Next or Done, or to activate the button you chose.": "Wähle mit Links und Rechts eine Schaltfläche und scrolle mit Oben und Unten. Drücke A, um „Weiter“ oder „Fertig“ zu fokussieren oder die gewählte Schaltfläche zu aktivieren.",
  "↻ Replay Stage": "↻ Nochmal spielen",
  "↻ Restart Dive": "↻ Abtauchen neu starten",
  "⇄ Swap {0}": "⇄ Tausche {0}",

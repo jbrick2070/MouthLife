@@ -40,6 +40,8 @@
  "• or Clear {0}": "• ou terminer {0}",
  "• US #{0}/#{1} • FDI {2}/{3}": "• US #{0}/#{1} • FDI {2}/{3}",
  "← Back": "← Retour",
+ "←→ Choose · ↑↓ Read · A Focus / Select": "←→ Choisir · ↑↓ Lire · A Cibler / Valider",
+ "Use Left and Right to choose a button and Up and Down to scroll. Press A to focus Next or Done, or to activate the button you chose.": "Utilise Gauche et Droite pour choisir un bouton, et Haut et Bas pour faire défiler le guide. Appuie sur A pour cibler « Suivant » ou « OK », ou pour activer le bouton choisi.",
  "↻ Replay Stage": "↻ Rejouer le niveau",
  "↻ Restart Dive": "↻ Relancer la plongée",
  "⇄ Swap {0}": "⇄ Changer {0}",

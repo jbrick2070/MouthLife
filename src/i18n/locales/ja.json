@@ -40,6 +40,8 @@
  "• or Clear {0}": "• または {0} をクリア",
  "• US #{0}/#{1} • FDI {2}/{3}": "• US #{0}/#{1} • FDI {2}/{3}",
  "← Back": "← もどる",
+ "←→ Choose · ↑↓ Read · A Focus / Select": "←→ 選ぶ · ↑↓ 読む · A フォーカス／決定",
+ "Use Left and Right to choose a button and Up and Down to scroll. Press A to focus Next or Done, or to activate the button you chose.": "左右でボタンを選び、上下でガイドをスクロールします。Aで「次へ」や「完了」にフォーカスするか、選んだボタンを決定します。",
  "↻ Replay Stage": "↻ ステージをもう一回",
  "↻ Restart Dive": "↻ ダイブをやりなおす",
  "⇄ Swap {0}": "⇄ きりかえ {0}",

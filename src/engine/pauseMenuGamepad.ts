@@ -11,7 +11,7 @@ export function readMenuGamepad(
   directionWasHeld: boolean,
   snap: GamepadSnapshot,
   backPressed: boolean = snap.scanPressed
-): { directionHeld: boolean; command: MenuGamepadCommand | null } {
+): { directionHeld: boolean; command: MenuGamepadCommand | null; axis?: 'horizontal' | 'vertical' } {
   const magnitude = Math.hypot(snap.menuStickX, snap.menuStickZ);
   const stickHeld = magnitude > STICK_RELEASE;
   const stickEngaged = magnitude >= STICK_ENGAGE;
@@ -23,9 +23,10 @@ export function readMenuGamepad(
   if (!directionHeld) return { directionHeld, command: snap.confirmPressed ? 'confirm' : null };
   if (waitForNeutral || (snap.dpadHeld && !snap.dpadCardinal)) return { directionHeld, command: null };
 
-  const stickDirection = Math.abs(snap.menuStickX) >= Math.abs(snap.menuStickZ) ? snap.menuStickX : snap.menuStickZ;
-  const direction = snap.dpadHeld ? snap.dpadX + snap.dpadZ : stickDirection;
-  return { directionHeld, command: direction < 0 ? 'previous' : 'next' };
+  const horizontal = snap.dpadHeld ? snap.dpadX !== 0 : Math.abs(snap.menuStickX) >= Math.abs(snap.menuStickZ);
+  const x = snap.dpadHeld ? snap.dpadX : snap.menuStickX;
+  const z = snap.dpadHeld ? snap.dpadZ : snap.menuStickZ;
+  return { directionHeld, command: (horizontal ? x : z) < 0 ? 'previous' : 'next', axis: horizontal ? 'horizontal' : 'vertical' };
 }
 
 export function readPauseMenuGamepad(

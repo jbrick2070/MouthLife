@@ -30,6 +30,20 @@
   min-height: 40px;
 }
 
+.tutorial-top:has(> .tutorial-controller-cue:not([hidden])) {
+  flex-wrap: wrap;
+}
+
+.tutorial-controller-cue {
+  flex: 0 0 100%;
+  min-width: 0;
+  margin: 0;
+  color: #dcebf4;
+  font-size: 0.8rem;
+  line-height: 1.2;
+  text-align: start;
+}
+
 .tutorial-count {
   font-size: 0.74rem;
   font-weight: 600;
