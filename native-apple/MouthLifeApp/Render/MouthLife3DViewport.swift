@@ -2,6 +2,16 @@ import MouthLifeCore
 import SceneKit
 import SwiftUI
 
+extension SCNAntialiasingMode {
+    /// The view's anti-aliasing for a picture quality (`SceneAntialiasing.antialiasing(for:)`).
+    init(_ antialiasing: SceneAntialiasing) {
+        switch antialiasing {
+        case .multisampling2X: self = .multisampling2X
+        case .multisampling4X: self = .multisampling4X
+        }
+    }
+}
+
 #if canImport(UIKit)
 import UIKit
 
@@ -42,13 +52,7 @@ public struct MouthLife3DViewport: UIViewRepresentable {
         if uiView.preferredFramesPerSecond != 120 { uiView.preferredFramesPerSecond = 120 }
         if uiView.isPlaying == paused { uiView.isPlaying = !paused }
         if uiView.rendersContinuously == paused { uiView.rendersContinuously = !paused }
-        let antialiasing: SCNAntialiasingMode
-        switch quality {
-        case .ultra, .medium:
-            antialiasing = .multisampling4X
-        case .low:
-            antialiasing = .multisampling2X
-        }
+        let antialiasing = SCNAntialiasingMode(SceneAntialiasing.antialiasing(for: quality))
         if uiView.antialiasingMode != antialiasing { uiView.antialiasingMode = antialiasing }
         if uiView.finaleShowing != paused { uiView.finaleShowing = paused }
     }
@@ -321,16 +325,21 @@ public struct MouthLife3DViewport: NSViewRepresentable {
         scnView.preferredFramesPerSecond = 120
         scnView.rendersContinuously = true
         scnView.isPlaying = true
-        scnView.antialiasingMode = .multisampling4X
+        scnView.antialiasingMode = SCNAntialiasingMode(SceneAntialiasing.antialiasing(for: quality))
         scnView.backgroundColor = NSColor(srgbRed: 0.016, green: 0.063, blue: 0.110, alpha: 1.0)
         return scnView
     }
 
     public func updateNSView(_ nsView: InteractiveMetalSCNView, context: Context) {
-        nsView.preferredFramesPerSecond = 120
-        nsView.isPlaying = !paused
-        nsView.rendersContinuously = !paused
-        nsView.finaleShowing = paused
+        // As on the iPhone: SwiftUI calls this on every update of the screen around it, so each
+        // value is written only when it really changes (setting the anti-aliasing rebuilds the
+        // view's render targets), and the picture quality now sets the anti-aliasing here too (C-9).
+        if nsView.preferredFramesPerSecond != 120 { nsView.preferredFramesPerSecond = 120 }
+        if nsView.isPlaying == paused { nsView.isPlaying = !paused }
+        if nsView.rendersContinuously == paused { nsView.rendersContinuously = !paused }
+        let antialiasing = SCNAntialiasingMode(SceneAntialiasing.antialiasing(for: quality))
+        if nsView.antialiasingMode != antialiasing { nsView.antialiasingMode = antialiasing }
+        if nsView.finaleShowing != paused { nsView.finaleShowing = paused }
         nsView.configureKeyboard(
             focus: keyboardFocus, stage: keyboardStage, liveStage: liveKeyboardStage, label: keyboardLabel
         )
