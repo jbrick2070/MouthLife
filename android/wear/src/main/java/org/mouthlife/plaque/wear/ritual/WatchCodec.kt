@@ -1,6 +1,8 @@
 package org.mouthlife.plaque.wear.ritual
 
 import java.text.BreakIterator
+import java.util.Locale
+import java.util.UUID
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -33,6 +35,23 @@ internal fun characterCount(s: String): Int {
     var n = 0
     while (it.next() != BreakIterator.DONE) n++
     return n
+}
+
+/**
+ * Session ids in Apple's form. The Apple Watch names each ritual with `UUID().uuidString`:
+ * upper-case hex, 8-4-4-4-12. The phone keys payments, answers and Data Item paths by this exact
+ * string, and string comparison is case-sensitive. So a Wear OS id must be written the same way
+ * (`java.util.UUID.toString()` is lower-case): otherwise one brush could have two spellings. The
+ * decoder still takes any id of 1 to 64 characters, as Swift's does; only new ids are made here.
+ */
+object WatchSessionId {
+    private val APPLE_FORM = Regex("[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}")
+
+    /** A new id for a ritual, as Swift's `UUID().uuidString` writes it. */
+    fun new(): String = UUID.randomUUID().toString().uppercase(Locale.ROOT)
+
+    /** Whether [id] is written as Swift's `UUID().uuidString` writes one. */
+    fun isAppleForm(id: String): Boolean = APPLE_FORM.matches(id)
 }
 
 /** What the watch sends the phone when a ritual finishes: facts only, no reward. */

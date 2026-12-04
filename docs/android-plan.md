@@ -60,15 +60,17 @@ Fold, open flat and half open) and a tablet.
    org.mouthlife.plaque --web-dir dist`; `npx cap add android`. Commit the `android/` project. Each
    build starts from a clean checkout of the commit to ship (no uncommitted web changes):
    - **Release (Play production):** `npm run build && npm run android:sync`, then
-     `cd android && ./gradlew bundleRelease` (or Android Studio's Generate Signed Bundle).
+     `cd android && ./gradlew :app:bundleRelease` (or Android Studio's Generate Signed Bundle,
+     module `app`). Name the module: a plain `bundleRelease` now builds the Wear OS module
+     (`:wear`, docs/wearos-plan.md) as well.
    - **Closed test (a test build with the test diary):** `npm run build:test && npm run
-     android:sync:test`, then `cd android && ./gradlew bundleRelease -PmouthlifeWebBuild=test`. In
+     android:sync:test`, then `cd android && ./gradlew :app:bundleRelease -PmouthlifeWebBuild=test`. In
      Android Studio, set `mouthlifeWebBuild=test` in the Gradle settings or in
      `~/.gradle/gradle.properties` for that build only. Forgetting it fails the build; leaving it set
      fails the next production build. Neither can ship the wrong web build.
-   - Every release build (`bundleRelease`, `assembleRelease`, the signed-bundle wizard) first runs
-     `verifyReleaseWebAssets` (`android/app/web-assets-guard.gradle`). It fails when the synced
-     files in `android/app/src/main/assets/public` differ from `dist/` (a web rebuild with no sync),
+   - Every phone release build (`:app:bundleRelease`, `:app:assembleRelease`, the signed-bundle
+     wizard) first runs `verifyReleaseWebAssets` (`android/app/web-assets-guard.gradle`). It fails
+     when the synced files in `android/app/src/main/assets/public` differ from `dist/` (a web rebuild with no sync),
      when a production build carries the test diary or the debug hook (or a `-PmouthlifeWebBuild=test`
      build lacks them), when the web sources changed between the embedded revision and HEAD, or when
      a web source has uncommitted changes or an untracked file (a new file in `public/` or the native

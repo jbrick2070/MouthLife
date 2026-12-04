@@ -70,34 +70,109 @@ sealed interface WatchCue {
 }
 
 /**
- * The ritual's state. Mutated only through its methods (as Swift's `mutating` functions); take a
- * [copy] first where Swift would copy a value.
+ * The ritual's state, a value as in Swift: changed only through its own methods (Swift's
+ * `mutating` functions), never field by field from outside. Take a [copy] where Swift would copy
+ * the value; `WatchSession` hands out copies only.
  */
-data class WatchRitual(
-    val sessionId: String,
-    val startedAt: Double,
-    var stage: WatchRitualStage,
-    /** Seconds into the current stage. */
-    var stageElapsed: Double,
-    /** Seconds actually spent brushing (never more than 2:00; jumps add nothing). */
-    var brushedSec: Double,
-    var fullBrush: Boolean,
-    var flossOutcome: WatchStageOutcome,
-    var rinseOutcome: WatchStageOutcome,
-    /** The phone's rinse setting, fixed for this ritual when it starts. */
-    val includeRinse: Boolean,
-    val rinseSec: Double,
-    var paused: Boolean,
-    var completedAt: Double?,
-    /** Set while floss or rinse waits for its Start tap: when that wait began. */
-    var waitingSince: Double?,
-    /** When the last stage that ran ended: a ritual finished from a Start card ended then. */
-    var stageEndedAt: Double?,
-    /** When the brushing itself ended (2:00 ran out, "Floss" tapped twice, or End). */
-    var brushingEndedAt: Double?,
-    /** When the ritual was paused, while it is. (Swift saves it as `brushPausedAt`.) */
-    var pausedAt: Double?,
+class WatchRitual(
+    sessionId: String,
+    startedAt: Double,
+    stage: WatchRitualStage,
+    stageElapsed: Double,
+    brushedSec: Double,
+    fullBrush: Boolean,
+    flossOutcome: WatchStageOutcome,
+    rinseOutcome: WatchStageOutcome,
+    includeRinse: Boolean,
+    rinseSec: Double,
+    paused: Boolean,
+    completedAt: Double?,
+    waitingSince: Double?,
+    stageEndedAt: Double?,
+    brushingEndedAt: Double?,
+    pausedAt: Double?,
 ) {
+    val sessionId: String = sessionId
+    val startedAt: Double = startedAt
+    var stage: WatchRitualStage = stage
+        private set
+    /** Seconds into the current stage. */
+    var stageElapsed: Double = stageElapsed
+        private set
+    /** Seconds actually spent brushing (never more than 2:00; jumps add nothing). */
+    var brushedSec: Double = brushedSec
+        private set
+    var fullBrush: Boolean = fullBrush
+        private set
+    var flossOutcome: WatchStageOutcome = flossOutcome
+        private set
+    var rinseOutcome: WatchStageOutcome = rinseOutcome
+        private set
+    /** The phone's rinse setting, fixed for this ritual when it starts. */
+    val includeRinse: Boolean = includeRinse
+    val rinseSec: Double = rinseSec
+    var paused: Boolean = paused
+        private set
+    var completedAt: Double? = completedAt
+        private set
+    /** Set while floss or rinse waits for its Start tap: when that wait began. */
+    var waitingSince: Double? = waitingSince
+        private set
+    /** When the last stage that ran ended: a ritual finished from a Start card ended then. */
+    var stageEndedAt: Double? = stageEndedAt
+        private set
+    /** When the brushing itself ended (2:00 ran out, "Floss" tapped twice, or End). */
+    var brushingEndedAt: Double? = brushingEndedAt
+        private set
+    /** When the ritual was paused, while it is. (Swift saves it as `brushPausedAt`.) */
+    var pausedAt: Double? = pausedAt
+        private set
+
+    /** An independent copy (Swift's value copy). */
+    fun copy(): WatchRitual = WatchRitual(
+        sessionId = sessionId,
+        startedAt = startedAt,
+        stage = stage,
+        stageElapsed = stageElapsed,
+        brushedSec = brushedSec,
+        fullBrush = fullBrush,
+        flossOutcome = flossOutcome,
+        rinseOutcome = rinseOutcome,
+        includeRinse = includeRinse,
+        rinseSec = rinseSec,
+        paused = paused,
+        completedAt = completedAt,
+        waitingSince = waitingSince,
+        stageEndedAt = stageEndedAt,
+        brushingEndedAt = brushingEndedAt,
+        pausedAt = pausedAt,
+    )
+
+    private fun values(): List<Any?> = listOf(
+        sessionId,
+        startedAt,
+        stage,
+        stageElapsed,
+        brushedSec,
+        fullBrush,
+        flossOutcome,
+        rinseOutcome,
+        includeRinse,
+        rinseSec,
+        paused,
+        completedAt,
+        waitingSince,
+        stageEndedAt,
+        brushingEndedAt,
+        pausedAt,
+    )
+
+    override fun equals(other: Any?): Boolean = other is WatchRitual && values() == other.values()
+
+    override fun hashCode(): Int = values().hashCode()
+
+    override fun toString(): String = "WatchRitual(" + values().joinToString() + ")"
+
     companion object {
         const val BRUSH_SEC = WatchTimings.BRUSH_SEC
         const val FLOSS_SEC = WatchTimings.FLOSS_SEC

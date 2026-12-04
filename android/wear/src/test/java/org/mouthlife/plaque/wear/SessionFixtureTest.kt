@@ -14,7 +14,10 @@ import org.mouthlife.plaque.wear.session.WatchSession
 import org.mouthlife.plaque.wear.session.WatchSessionEffect
 import org.mouthlife.plaque.wear.session.WatchSessionEvent
 
-/** Replays every controller script Swift's `WatchSession` wrote: the same effects, in order, and state. */
+/**
+ * Replays every controller script Swift's `WatchSession` wrote: the same effects, in order, the
+ * same cues from `tick`, and the same state.
+ */
 class SessionFixtureTest {
     private fun event(e: Map<String, Any?>): WatchSessionEvent = when (val type = e["type"] as String) {
         "start" -> WatchSessionEvent.Start(e["sessionId"] as String)
@@ -63,6 +66,7 @@ class SessionFixtureTest {
         val scripts = list(Fixture.root["session"]).map(::obj)
         assertTrue(scripts.size >= 14)
         var steps = 0
+        var tickedCues = 0
         for (script in scripts) {
             val name = script["name"] as String
             val s = WatchSession()
@@ -84,17 +88,28 @@ class SessionFixtureTest {
                     "ticks" -> {
                         var t = now ?: error("$where: ticks before any event")
                         val fx = mutableListOf<WatchSessionEffect>()
+                        val cues = mutableListOf<String>()
                         var left = num(e["seconds"])
                         val stepSec = num(e["step"])
                         while (left > 1e-9) {
                             val dt = minOf(stepSec, left)
                             t += dt
-                            fx += s.handle(WatchSessionEvent.Tick(dt), t).filter { it != WatchSessionEffect.Checkpoint(false) }
+                            val (cue, tickFx) = s.tick(dt, t)
+                            cue?.let { cues += it.code }
+                            fx += tickFx.filter { it != WatchSessionEffect.Checkpoint(false) }
                             left -= dt
                         }
                         near("$where now", stepNow, t)
                         now = t
                         effects = fx
+                        assertEquals("$where cues", list(obj(step["expect"])["cues"]), cues)
+                        tickedCues += cues.size
+                    }
+                    "tick" -> {
+                        now = stepNow
+                        val (cue, tickFx) = s.tick(num(e["gap"]), stepNow)
+                        effects = tickFx
+                        assertEquals("$where cue", obj(step["expect"])["cue"], cue?.code)
                     }
                     else -> {
                         now = stepNow
@@ -107,5 +122,6 @@ class SessionFixtureTest {
             }
         }
         assertTrue("replayed $steps steps", steps > 80)
+        assertTrue("checked $tickedCues cues from tick", tickedCues > 10)
     }
 }

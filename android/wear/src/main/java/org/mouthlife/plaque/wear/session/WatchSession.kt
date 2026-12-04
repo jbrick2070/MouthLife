@@ -133,9 +133,14 @@ sealed interface WatchSessionEvent {
     data class Ack(val ack: WatchBrushAck) : WatchSessionEvent
 }
 
+/**
+ * Its state is read-only from outside: every setter is private, the rituals come out as copies
+ * (Swift's value semantics), and the outbox is a list of its own that no caller holds.
+ */
 class WatchSession {
-    /** The running ritual. */
+    /** The running ritual (a copy: changing it changes nothing here). */
     var engine: WatchRitual? = null
+        get() = field?.copy()
         private set
     var settings = WatchPhoneSettings()
         private set
@@ -144,10 +149,14 @@ class WatchSession {
         private set
     var ack: WatchBrushAck? = null
         private set
+    /** A ritual the app was closed in, offered for 30 minutes (a copy, as [engine]). */
     var resumable: WatchRitual? = null
+        get() = field?.copy()
         private set
     var outbox: List<WatchBrushRecord> = emptyList()
-        private set
+        private set(value) {
+            field = java.util.Collections.unmodifiableList(value.toList())
+        }
     var showControls = false
         private set
     var armed: WatchArm? = null

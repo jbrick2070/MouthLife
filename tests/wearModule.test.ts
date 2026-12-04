@@ -66,6 +66,12 @@ describe('the :wear module', () => {
     expect(app).not.toMatch(/kotlin/i);
     expect(read('android/build.gradle')).not.toMatch(/kotlin/i);
   });
+
+  it('phone release instructions name the :app module (a plain bundleRelease builds :wear too)', () => {
+    const plan = read('docs/android-plan.md');
+    expect(plan).toContain('./gradlew :app:bundleRelease');
+    expect(plan).not.toMatch(/gradlew\s+(bundleRelease|assembleRelease)\b/);
+  });
 });
 
 describe('the isolated QA identity (§5)', () => {

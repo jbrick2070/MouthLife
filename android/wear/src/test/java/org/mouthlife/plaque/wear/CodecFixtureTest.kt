@@ -11,6 +11,10 @@ import org.mouthlife.plaque.wear.Fixture.obj
 import org.mouthlife.plaque.wear.ritual.WatchBrushAck
 import org.mouthlife.plaque.wear.ritual.WatchBrushRecord
 import org.mouthlife.plaque.wear.ritual.WatchPhoneSettings
+import org.mouthlife.plaque.wear.ritual.WatchSessionId
+import org.mouthlife.plaque.wear.ritual.WatchRitual
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 
 /** The wire contract (§3.3): every valid and invalid case Swift decoded, decoded the same way. */
 class CodecFixtureTest {
@@ -122,5 +126,42 @@ class CodecFixtureTest {
         val family = "👨‍👩‍👧"
         assertEquals(64, WatchBrushRecord.fromMap(base + ("id" to family.repeat(64)))!!.sessionId.let { org.mouthlife.plaque.wear.ritual.characterCount(it) })
         assertNull(WatchBrushRecord.fromMap(base + ("id" to family.repeat(65))))
+    }
+
+    /** Every `sessionId` value under [v], at any depth. */
+    private fun sessionIds(v: Any?, out: MutableList<String> = mutableListOf()): List<String> {
+        when (v) {
+            is Map<*, *> -> for ((k, x) in v) {
+                if (k == "sessionId" && x is String) out += x
+                sessionIds(x, out)
+            }
+            is List<*> -> v.forEach { sessionIds(it, out) }
+        }
+        return out
+    }
+
+    @Test
+    fun sessionIdsAreWrittenAsApplesUuidString() {
+        // Swift's own ids in the ritual and controller scripts: all `UUID().uuidString`.
+        val swiftIds = sessionIds(Fixture.root["ritual"]) + sessionIds(Fixture.root["session"])
+        assertTrue(swiftIds.size > 100)
+        for (id in swiftIds) assertTrue("Swift id $id", WatchSessionId.isAppleForm(id))
+
+        // New Wear OS ids take the same form, never java.util.UUID's lower case.
+        val made = List(500) { WatchSessionId.new() }
+        for (id in made) assertTrue("new id $id", WatchSessionId.isAppleForm(id))
+        assertEquals("ids are unique", made.size, made.toSet().size)
+        val ritual = WatchRitual.create(made[0], 1_000.0, includeRinse = false)
+        ritual.end(1_030.0)
+        val record = ritual.record!!
+        assertTrue(WatchSessionId.isAppleForm(record.sessionId))
+
+        // The two spellings of one UUID are different sessions to the phone, which is why the
+        // form matters; the decoder itself stays as lenient as Swift's.
+        val lower = made[0].lowercase()
+        assertFalse(WatchSessionId.isAppleForm(lower))
+        val wire = record.toMap()
+        assertNotNull(WatchBrushRecord.fromMap(wire + ("id" to lower)))
+        assertTrue(WatchBrushRecord.fromMap(wire + ("id" to lower))!!.sessionId != record.sessionId)
     }
 }
