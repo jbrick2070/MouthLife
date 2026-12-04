@@ -372,5 +372,275 @@
       {"name": "layoutNoticeSeen is written only when patched", "raw": "{\"v\":1,\"scrubMode\":\"hold\"}", "patch": {"swapSticks": true}, "stored": {"v": 1, "scrubMode": "hold", "swapSticks": true}},
       {"name": "a whole kbm reset removes kbm", "raw": "{\"v\":1,\"scrubMode\":\"hold\",\"kbm\":{\"floss\":[\"k:15\"],\"x\":[\"k:1\"]},\"pad\":{\"scan\":[\"p:1\"]}}", "patch": {"kbm": null}, "stored": {"v": 1, "scrubMode": "hold", "pad": {"scan": ["p:1"]}}}
     ]
+  },
+  "resolver": {
+    "_comment": "A5, A6 (resolver side), A13-pure: sequences on a fresh resolver and mailbox over the effective table (no stored settings) for platform and version. press: token, lane, fresh (default true), aim; immediate lists what press returns (default none). step: publish, then take; expect lists the fields checked. resetScrub follows a toggleAutoScrub edge with the new mode.",
+    "vectors": [
+      {"name": "A5: a tap between steps fires once", "platform": "mac", "version": "legacy", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "k:8", "lane": "appkit"}, {"op": "release", "token": "k:8", "lane": "appkit"}, {"op": "step", "expect": {"flossFire": true}}, {"op": "step", "expect": {"flossFire": false}}]},
+      {"name": "A5: a repeat does nothing", "platform": "mac", "version": "legacy", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "k:8", "lane": "appkit"}, {"op": "step", "expect": {"flossFire": true}}, {"op": "press", "token": "k:8", "lane": "appkit", "fresh": false}, {"op": "step", "expect": {"flossFire": false}}]},
+      {"name": "A5: alias holds: L, then E, then L up gives no second fire", "platform": "web", "version": "v2", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "k:15", "lane": "dom"}, {"op": "step", "expect": {"flossFire": true}}, {"op": "press", "token": "k:8", "lane": "dom"}, {"op": "step", "expect": {"flossFire": false}}, {"op": "release", "token": "k:15", "lane": "dom"}, {"op": "step", "expect": {"flossFire": false}}, {"op": "release", "token": "k:8", "lane": "dom"}, {"op": "press", "token": "k:8", "lane": "dom"}, {"op": "step", "expect": {"flossFire": true}}]},
+      {"name": "A5: appkit plus gckeyboard is one hold", "platform": "mac", "version": "legacy", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "k:44", "lane": "appkit"}, {"op": "press", "token": "k:44", "lane": "gckeyboard"}, {"op": "step", "expect": {"scrubHeld": true}}, {"op": "release", "token": "k:44", "lane": "appkit"}, {"op": "step", "expect": {"scrubHeld": true}}, {"op": "release", "token": "k:44", "lane": "gckeyboard"}, {"op": "step", "expect": {"scrubHeld": false}}, {"op": "press", "token": "k:8", "lane": "appkit"}, {"op": "press", "token": "k:8", "lane": "gckeyboard"}, {"op": "step", "expect": {"flossFire": true}}, {"op": "step", "expect": {"flossFire": false}}]},
+      {"name": "A5: letGo makes a later keyUp a no-op", "platform": "mac", "version": "legacy", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "k:26", "lane": "appkit"}, {"op": "step", "expect": {"moveZ": -1}}, {"op": "letGo"}, {"op": "step", "expect": {"moveZ": 0}}, {"op": "release", "token": "k:26", "lane": "appkit"}, {"op": "step", "expect": {"moveZ": 0}}, {"op": "press", "token": "k:26", "lane": "appkit"}, {"op": "step", "expect": {"moveZ": -1}}]},
+      {"name": "A5: a polled lane is unarmed after a let-go until it sees a release", "platform": "web", "version": "legacy", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "p:2", "lane": "pad"}, {"op": "step", "expect": {"flossFire": true}}, {"op": "letGo"}, {"op": "press", "token": "p:2", "lane": "pad"}, {"op": "step", "expect": {"flossFire": false}}, {"op": "release", "token": "p:2", "lane": "pad"}, {"op": "press", "token": "p:2", "lane": "pad"}, {"op": "step", "expect": {"flossFire": true}}]},
+      {"name": "A5: a key lane is not unarmed by a let-go", "platform": "web", "version": "legacy", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "k:8", "lane": "dom"}, {"op": "step", "expect": {"flossFire": true}}, {"op": "letGo"}, {"op": "press", "token": "k:8", "lane": "dom"}, {"op": "step", "expect": {"flossFire": true}}]},
+      {"name": "A5: a baseline unarms what is already down", "platform": "web", "version": "legacy", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "baseline", "lane": "pad", "tokens": ["p:0"]}, {"op": "press", "token": "p:0", "lane": "pad"}, {"op": "step", "expect": {"scrubHeld": false}}, {"op": "release", "token": "p:0", "lane": "pad"}, {"op": "press", "token": "p:0", "lane": "pad"}, {"op": "step", "expect": {"scrubHeld": true}}]},
+      {"name": "A5: pause is an immediate edge and lets go", "platform": "web", "version": "legacy", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "k:26", "lane": "dom"}, {"op": "press", "token": "k:8", "lane": "dom"}, {"op": "press", "token": "k:41", "lane": "dom", "immediate": ["pause"]}, {"op": "step", "expect": {"moveZ": 0, "flossFire": false, "scrubHeld": false}}]},
+      {"name": "A5: while paused, stage presses are ignored, global presses work, and pause resumes", "platform": "web", "version": "legacy", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "paused", "value": true}, {"op": "press", "token": "k:8", "lane": "dom"}, {"op": "press", "token": "k:26", "lane": "dom"}, {"op": "step", "expect": {"flossFire": false, "moveZ": 0}}, {"op": "press", "token": "k:16", "lane": "dom", "immediate": ["mute"]}, {"op": "press", "token": "k:9", "lane": "dom", "immediate": ["fullscreen"]}, {"op": "press", "token": "k:19", "lane": "dom", "immediate": ["pause"]}, {"op": "release", "token": "k:19", "lane": "dom"}, {"op": "press", "token": "k:41", "lane": "dom", "immediate": ["pause"]}]},
+      {"name": "A5: the Controls button is a stage action, ignored while paused", "platform": "web", "version": "v2", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "p:8", "lane": "pad", "immediate": ["controlsOverlay"]}, {"op": "release", "token": "p:8", "lane": "pad"}, {"op": "paused", "value": true}, {"op": "press", "token": "p:8", "lane": "pad"}]},
+      {"name": "Mute and Full screen are not bound on the Mac", "platform": "mac", "version": "legacy", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "k:16", "lane": "appkit"}, {"op": "press", "token": "k:9", "lane": "appkit"}, {"op": "step", "expect": {"flossFire": false, "surgeFire": false, "scanFire": false}}]},
+      {"name": "opposite moves cancel", "platform": "web", "version": "legacy", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "k:7", "lane": "dom"}, {"op": "step", "expect": {"moveX": 1}}, {"op": "press", "token": "k:80", "lane": "dom"}, {"op": "step", "expect": {"moveX": 0}}, {"op": "release", "token": "k:7", "lane": "dom"}, {"op": "step", "expect": {"moveX": -1}}]},
+      {"name": "A6: toggle flips on each press edge and goes off on letGo", "platform": "web", "version": "v2", "settings": {"scrubMode": "toggle", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "k:44", "lane": "dom"}, {"op": "step", "expect": {"scrubHeld": true}}, {"op": "release", "token": "k:44", "lane": "dom"}, {"op": "step", "expect": {"scrubHeld": true}}, {"op": "press", "token": "k:44", "lane": "dom"}, {"op": "release", "token": "k:44", "lane": "dom"}, {"op": "step", "expect": {"scrubHeld": false}}, {"op": "press", "token": "k:44", "lane": "dom"}, {"op": "step", "expect": {"scrubHeld": true}}, {"op": "letGo"}, {"op": "step", "expect": {"scrubHeld": false}}]},
+      {"name": "A6: auto sets the level; holding scrub still scrubs standing still", "platform": "web", "version": "v2", "settings": {"scrubMode": "auto", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "step", "expect": {"scrubWhileMoving": true, "scrubHeld": false}}, {"op": "press", "token": "k:44", "lane": "dom"}, {"op": "step", "expect": {"scrubHeld": true, "scrubWhileMoving": true}}]},
+      {"name": "A6: hold scrubs while held", "platform": "mac", "version": "legacy", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "step", "expect": {"scrubWhileMoving": false, "scrubHeld": false}}, {"op": "press", "token": "k:44", "lane": "appkit"}, {"op": "step", "expect": {"scrubHeld": true}}, {"op": "release", "token": "k:44", "lane": "appkit"}, {"op": "step", "expect": {"scrubHeld": false}}]},
+      {"name": "A6: with W held, toggleAutoScrub leaves movement; RT must be pressed again only when leaving auto", "platform": "web", "version": "v2", "settings": {"scrubMode": "auto", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "k:26", "lane": "dom"}, {"op": "press", "token": "p:7", "lane": "pad"}, {"op": "step", "expect": {"moveZ": -1, "scrubHeld": true, "scrubWhileMoving": true}}, {"op": "press", "token": "p:5", "lane": "pad", "immediate": ["toggleAutoScrub"]}, {"op": "resetScrub", "mode": "hold"}, {"op": "step", "expect": {"moveZ": -1, "scrubHeld": false, "scrubWhileMoving": false}}, {"op": "release", "token": "p:7", "lane": "pad"}, {"op": "press", "token": "p:7", "lane": "pad"}, {"op": "step", "expect": {"moveZ": -1, "scrubHeld": true}}, {"op": "release", "token": "p:5", "lane": "pad"}, {"op": "press", "token": "p:5", "lane": "pad", "immediate": ["toggleAutoScrub"]}, {"op": "resetScrub", "mode": "auto"}, {"op": "step", "expect": {"moveZ": -1, "scrubHeld": true, "scrubWhileMoving": true}}]},
+      {"name": "A6: toggleAutoScrub from toggle mode clears the latch", "platform": "web", "version": "v2", "settings": {"scrubMode": "toggle", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "k:44", "lane": "dom"}, {"op": "release", "token": "k:44", "lane": "dom"}, {"op": "step", "expect": {"scrubHeld": true}}, {"op": "press", "token": "p:5", "lane": "pad", "immediate": ["toggleAutoScrub"]}, {"op": "resetScrub", "mode": "auto"}, {"op": "step", "expect": {"scrubHeld": false, "scrubWhileMoving": true}}]},
+      {"name": "Floss repeat: the edge fires and the level stays while held", "platform": "web", "version": "v2", "settings": {"scrubMode": "hold", "flossMode": "repeat", "surgeMode": "press"}, "steps": [{"op": "press", "token": "k:15", "lane": "dom"}, {"op": "step", "expect": {"flossFire": true, "flossHeld": true}}, {"op": "step", "expect": {"flossFire": false, "flossHeld": true}}, {"op": "release", "token": "k:15", "lane": "dom"}, {"op": "step", "expect": {"flossHeld": false}}]},
+      {"name": "Floss tap: no level", "platform": "web", "version": "v2", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "k:15", "lane": "dom"}, {"op": "step", "expect": {"flossFire": true, "flossHeld": false}}]},
+      {"name": "Surge auto-fire is a level", "platform": "web", "version": "v2", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "autoFire"}, "steps": [{"op": "step", "expect": {"surgeAuto": true, "surgeFire": false}}, {"op": "press", "token": "k:51", "lane": "dom"}, {"op": "step", "expect": {"surgeAuto": true, "surgeFire": true}}]},
+      {"name": "the first Floss keeps its aim until the step", "platform": "web", "version": "v2", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "p:0", "lane": "pad", "aim": {"x": 1, "z": 0}}, {"op": "release", "token": "p:0", "lane": "pad"}, {"op": "press", "token": "p:4", "lane": "pad", "aim": {"x": 0, "z": 1}}, {"op": "step", "expect": {"flossFire": true, "flossAimSet": true, "flossAimX": 1, "flossAimZ": 0}}]},
+      {"name": "A Floss with no stick aim sets no aim", "platform": "web", "version": "v2", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "k:15", "lane": "dom"}, {"op": "step", "expect": {"flossFire": true, "flossAimSet": false}}]},
+      {"name": "A13: the new pad map", "platform": "web", "version": "v2", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "p:0", "lane": "pad"}, {"op": "step", "expect": {"flossFire": true}}, {"op": "release", "token": "p:0", "lane": "pad"}, {"op": "press", "token": "p:4", "lane": "pad"}, {"op": "step", "expect": {"flossFire": true}}, {"op": "release", "token": "p:4", "lane": "pad"}, {"op": "press", "token": "p:3", "lane": "pad"}, {"op": "step", "expect": {"surgeFire": true}}, {"op": "release", "token": "p:3", "lane": "pad"}, {"op": "press", "token": "p:6", "lane": "pad"}, {"op": "step", "expect": {"surgeFire": true}}, {"op": "release", "token": "p:6", "lane": "pad"}, {"op": "press", "token": "p:2", "lane": "pad"}, {"op": "step", "expect": {"scanFire": true}}, {"op": "release", "token": "p:2", "lane": "pad"}, {"op": "press", "token": "p:7", "lane": "pad"}, {"op": "step", "expect": {"scrubHeld": true}}, {"op": "release", "token": "p:7", "lane": "pad"}, {"op": "press", "token": "p:5", "lane": "pad", "immediate": ["toggleAutoScrub"]}, {"op": "step", "expect": {"flossFire": false}}, {"op": "release", "token": "p:5", "lane": "pad"}, {"op": "press", "token": "p:8", "lane": "pad", "immediate": ["controlsOverlay"]}, {"op": "release", "token": "p:8", "lane": "pad"}, {"op": "press", "token": "p:9", "lane": "pad", "immediate": ["pause"]}]},
+      {"name": "A13: B does nothing in play", "platform": "web", "version": "v2", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "p:1", "lane": "pad"}, {"op": "step", "expect": {"flossFire": false, "surgeFire": false, "scanFire": false, "scrubHeld": false, "moveX": 0, "moveZ": 0}}]},
+      {"name": "A13: an A held from a menu confirm into play gives no Floss and no repeat", "platform": "web", "version": "v2", "settings": {"scrubMode": "hold", "flossMode": "repeat", "surgeMode": "press"}, "steps": [{"op": "baseline", "lane": "pad", "tokens": ["p:0"]}, {"op": "press", "token": "p:0", "lane": "pad"}, {"op": "step", "expect": {"flossFire": false, "flossHeld": false}}]},
+      {"name": "A13: the D-pad moves", "platform": "web", "version": "v2", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "p:15", "lane": "pad"}, {"op": "press", "token": "p:12", "lane": "pad"}, {"op": "step", "expect": {"moveX": 1, "moveZ": -1}}]},
+      {"name": "the legacy pad map", "platform": "mac", "version": "legacy", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "p:0", "lane": "pad"}, {"op": "step", "expect": {"scrubHeld": true}}, {"op": "release", "token": "p:0", "lane": "pad"}, {"op": "press", "token": "p:2", "lane": "pad"}, {"op": "step", "expect": {"flossFire": true}}, {"op": "press", "token": "p:1", "lane": "pad"}, {"op": "step", "expect": {"scanFire": true}}, {"op": "press", "token": "p:4", "lane": "pad"}, {"op": "step", "expect": {"surgeFire": true}}]}
+    ]
+  },
+  "pad": {
+    "_comment": "Standard buttons from values: LT (6) and RT (7) through the hysteresis (press above 0.35, release at or below 0.25), every other button at 0.5 or more. values is a sequence for one index; expect is whether it is held after each.",
+    "vectors": [
+      {"name": "A6: RT hysteresis 0.30, 0.36, 0.30, 0.26, 0.25, 0.36", "index": 7, "values": [0.3, 0.36, 0.3, 0.26, 0.25, 0.36], "expect": [false, true, true, true, false, true]},
+      {"name": "A13: LT at 0.36 is held", "index": 6, "values": [0.36], "expect": [true]},
+      {"name": "a face button at 0.5 or more", "index": 0, "values": [0.4, 0.5, 1, 0], "expect": [false, true, true, false]}
+    ]
+  },
+  "mailbox": {
+    "_comment": "A5b: a fresh mailbox; update lists the non-zero fields of a publish (the rest zero or false).",
+    "vectors": [
+      {"name": "A5b: a Floss edge then a Scan edge before take gives both", "ops": [{"op": "merge", "update": {"flossFire": true}}, {"op": "merge", "update": {"scanFire": true}}, {"op": "take", "expect": {"flossFire": true, "scanFire": true}}]},
+      {"name": "A5b: an edge, then a levels-only publish, keeps the edge", "ops": [{"op": "merge", "update": {"flossFire": true}}, {"op": "merge", "update": {"moveX": 1}}, {"op": "take", "expect": {"flossFire": true, "moveX": 1}}]},
+      {"name": "A5b: a second Floss keeps the first one's aim", "ops": [{"op": "merge", "update": {"flossFire": true, "flossAimSet": true, "flossAimX": 1}}, {"op": "merge", "update": {"flossFire": true, "flossAimSet": true, "flossAimZ": 1}}, {"op": "take", "expect": {"flossFire": true, "flossAimSet": true, "flossAimX": 1, "flossAimZ": 0}}]},
+      {"name": "A5b: take clears edges and keeps levels", "ops": [{"op": "merge", "update": {"scrubHeld": true, "scanFire": true, "stickX": 0.5}}, {"op": "take", "expect": {"scanFire": true, "scrubHeld": true}}, {"op": "take", "expect": {"scanFire": false, "scrubHeld": true, "stickX": 0.5}}]},
+      {"name": "A5b: clear empties everything but the setting", "ops": [{"op": "merge", "update": {"moveX": 1, "scrubHeld": true, "flossHeld": true, "surgeFire": true, "surgeAuto": true, "aimLive": true, "scrubWhileMoving": true}}, {"op": "clear"}, {"op": "take", "expect": {"moveX": 0, "scrubHeld": false, "flossHeld": false, "surgeFire": false, "surgeAuto": false, "aimLive": false, "scrubWhileMoving": true}}]},
+      {"name": "A5b: a scrub level published true then false reads false", "ops": [{"op": "merge", "update": {"scrubHeld": true}}, {"op": "merge", "update": {"scrubHeld": false}}, {"op": "take", "expect": {"scrubHeld": false}}]}
+    ]
+  },
+  "command": {
+    "_comment": "Section 2.7-2.8 merge into the session command: probe (10, 5), floss length 4, merge state carried across steps; base defaults to an empty command, mailbox lists its non-zero fields.",
+    "probe": {"x": 10, "z": 5},
+    "flossLength": 4,
+    "vectors": [
+      {"name": "A13: the D-pad overrides the stick (stick left, D-pad right gives right)", "steps": [{"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"moveX": 1, "stickX": -1}, "zipActive": false, "expect": {"moveX": 1, "moveZ": 0}}]},
+      {"name": "keys no longer sum with the stick", "steps": [{"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"moveZ": -1, "stickX": 0.8}, "zipActive": false, "expect": {"moveX": 0, "moveZ": -1}}]},
+      {"name": "the stick wins over the base", "steps": [{"base": {"moveX": 0.3, "moveZ": 0.2, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"stickX": -0.5}, "zipActive": false, "expect": {"moveX": -0.5, "moveZ": 0}}]},
+      {"name": "the base moves when the controls do not", "steps": [{"base": {"moveX": 0.3, "moveZ": 0.2, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {}, "zipActive": false, "expect": {"moveX": 0.3, "moveZ": 0.2}}]},
+      {"name": "A6: auto scrubs on the final move: 0.06 no, 0.0601 yes", "steps": [{"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"stickX": 0.06, "scrubWhileMoving": true}, "zipActive": false, "expect": {"scrubHeld": false}}, {"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"stickX": 0.0601, "scrubWhileMoving": true}, "zipActive": false, "expect": {"scrubHeld": true}}, {"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"moveX": 1, "scrubWhileMoving": false}, "zipActive": false, "expect": {"scrubHeld": false}}, {"base": {"moveX": 0.5, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"scrubWhileMoving": true}, "zipActive": false, "expect": {"scrubHeld": true}}]},
+      {"name": "scrub from the base or a held scrub", "steps": [{"base": {"moveX": 0, "moveZ": 0, "scrubHeld": true, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {}, "zipActive": false, "expect": {"scrubHeld": true}}, {"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"scrubHeld": true}, "zipActive": false, "expect": {"scrubHeld": true}}, {"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {}, "zipActive": false, "expect": {"scrubHeld": false}}]},
+      {"name": "a Floss edge aims along the captured stick", "steps": [{"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"flossFire": true, "flossAimSet": true, "flossAimX": 1, "flossAimZ": 0}, "zipActive": false, "expect": {"fireFlossRequested": true, "aimWorldPos": {"x": 14, "z": 5}}}]},
+      {"name": "the base aim wins over the pad aim", "steps": [{"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": {"x": 2, "z": 2}, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"flossFire": true, "flossAimSet": true, "flossAimX": 1}, "zipActive": false, "expect": {"fireFlossRequested": true, "aimWorldPos": {"x": 2, "z": 2}}}]},
+      {"name": "a Floss edge with no aim leaves aim to the session", "steps": [{"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"flossFire": true}, "zipActive": false, "expect": {"fireFlossRequested": true, "aimWorldPos": null}}]},
+      {"name": "a base Floss keeps its own aim", "steps": [{"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": {"x": 1, "z": 1}, "fireFlossRequested": true, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"flossFire": true, "flossAimSet": true, "flossAimX": 1}, "zipActive": false, "expect": {"fireFlossRequested": true, "aimWorldPos": {"x": 1, "z": 1}}}]},
+      {"name": "A7 zip rule: a held Floss zips once until released", "steps": [{"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"flossHeld": true}, "zipActive": false, "expect": {"fireFlossRequested": true}}, {"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"flossHeld": true}, "zipActive": false, "expect": {"fireFlossRequested": true}}, {"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"flossHeld": true}, "zipActive": true, "expect": {"fireFlossRequested": false}}, {"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"flossHeld": true}, "zipActive": true, "expect": {"fireFlossRequested": false}}, {"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"flossHeld": true}, "zipActive": false, "expect": {"fireFlossRequested": false}}, {"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"flossHeld": false}, "zipActive": false, "expect": {"fireFlossRequested": false}}, {"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"flossHeld": true}, "zipActive": false, "expect": {"fireFlossRequested": true}}]},
+      {"name": "a repeat re-aims along the live stick", "steps": [{"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"flossHeld": true, "aimLive": true, "aimX": 0, "aimZ": 1}, "zipActive": false, "expect": {"fireFlossRequested": true, "aimWorldPos": {"x": 10, "z": 9}}}]},
+      {"name": "Surge from the edge or auto-fire; Scan from the edge", "steps": [{"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"surgeFire": true}, "zipActive": false, "expect": {"fireRinseRequested": true}}, {"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"surgeAuto": true}, "zipActive": false, "expect": {"fireRinseRequested": true}}, {"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"scanFire": true}, "zipActive": false, "expect": {"fireDiscloseRequested": true, "fireRinseRequested": false}}]}
+    ]
+  },
+  "legend": {
+    "_comment": "A9: legendScheme, and legendSlot over the effective web table (legacy or v2); label is the xbox glyph for pad slots.",
+    "scheme": [
+      {"name": "pad first", "inputs": {"lastGameplayFromPad": true, "lastMoveWasArrow": true, "lastPointerMs": 0, "nowMs": 1000}, "expect": "pad"},
+      {"name": "then arrows", "inputs": {"lastGameplayFromPad": false, "lastMoveWasArrow": true, "lastPointerMs": 0, "nowMs": 1000}, "expect": "arrows"},
+      {"name": "a mouse within 10 s", "inputs": {"lastGameplayFromPad": false, "lastMoveWasArrow": false, "lastPointerMs": 0, "nowMs": 10000}, "expect": "wasdMouse"},
+      {"name": "a mouse longer ago", "inputs": {"lastGameplayFromPad": false, "lastMoveWasArrow": false, "lastPointerMs": 0, "nowMs": 10001}, "expect": "wasd"},
+      {"name": "no mouse", "inputs": {"lastGameplayFromPad": false, "lastMoveWasArrow": false, "lastPointerMs": null, "nowMs": 0}, "expect": "wasd"}
+    ],
+    "slot": [
+      {"version": "v2", "action": "floss", "scheme": "wasd", "expect": "k:15"},
+      {"version": "v2", "action": "floss", "scheme": "wasdMouse", "expect": "m:2"},
+      {"version": "v2", "action": "floss", "scheme": "arrows", "expect": "k:8"},
+      {"version": "v2", "action": "floss", "scheme": "pad", "expect": "p:0", "label": "A"},
+      {"version": "v2", "action": "surge", "scheme": "wasd", "expect": "k:51"},
+      {"version": "v2", "action": "surge", "scheme": "wasdMouse", "expect": "k:20"},
+      {"version": "v2", "action": "surge", "scheme": "arrows", "expect": "k:20"},
+      {"version": "v2", "action": "surge", "scheme": "pad", "expect": "p:3", "label": "Y"},
+      {"version": "v2", "action": "scan", "scheme": "wasd", "expect": "k:52"},
+      {"version": "v2", "action": "scan", "scheme": "pad", "expect": "p:2", "label": "X"},
+      {"version": "v2", "action": "toggleAutoScrub", "scheme": "pad", "expect": "p:5", "label": "RB"},
+      {"version": "v2", "action": "toggleAutoScrub", "scheme": "wasd", "expect": null},
+      {"version": "legacy", "action": "floss", "scheme": "wasd", "expect": "k:8"},
+      {"version": "legacy", "action": "pause", "scheme": "wasd", "expect": "k:19"},
+      {"version": "legacy", "action": "scrub", "scheme": "pad", "expect": "p:0", "label": "A"}
+    ]
+  },
+  "labels": {
+    "_comment": "A10, A11: US labels, learning (mods default up), shown label, spoken names, template fill, compactToastText on a compact viewport.",
+    "us": [
+      ["k:4", "A"],
+      ["k:51", ";"],
+      ["k:52", "'"],
+      ["k:44", "Space"],
+      ["k:41", "Esc"],
+      ["k:40", "Enter"],
+      ["k:43", "Tab"],
+      ["k:225", "Left Shift"],
+      ["k:229", "Right Shift"],
+      ["k:80", "←"],
+      ["k:79", "→"],
+      ["k:82", "↑"],
+      ["k:81", "↓"],
+      ["m:2", "Right-click"],
+      ["m:1", "Middle click"],
+      ["m:3", "Mouse 4"],
+      ["m:4", "Mouse 5"],
+      ["k:58", "F1"],
+      ["k:89", "Num1"],
+      ["k:31", "2"]
+    ],
+    "learn": [
+      {"key": "ù", "mods": {}, "expect": "Ù"},
+      {"key": ":", "mods": {"shift": true}, "expect": null},
+      {"key": "Dead", "mods": {}, "expect": null},
+      {"key": "ß", "mods": {}, "expect": "ß"},
+      {"key": "ı", "mods": {}, "expect": "ı"},
+      {"key": "a", "mods": {}, "expect": "A"},
+      {"key": "é", "mods": {}, "expect": "É"},
+      {"key": ";", "mods": {}, "expect": ";"},
+      {"key": "ab", "mods": {}, "expect": null},
+      {"key": "", "mods": {}, "expect": null},
+      {"key": "\u0007", "mods": {}, "expect": null},
+      {"key": "q", "mods": {"alt": true}, "expect": null},
+      {"key": "@", "mods": {"altGraph": true}, "expect": null},
+      {"key": " ", "mods": {}, "expect": null}
+    ],
+    "shown": [
+      {"token": "k:52", "learned": {"k:52": "Ù"}, "expect": "Ù"},
+      {"token": "k:44", "learned": {"k:44": "x"}, "expect": "Space"},
+      {"token": "k:51", "learned": {}, "expect": ";"}
+    ],
+    "spoken": [
+      ["k:51", ";", "Semicolon"],
+      ["k:80", "←", "Left Arrow"],
+      ["k:52", "Ù", "Quote"],
+      ["k:4", "A", "A"],
+      ["k:44", "Space", "Space"],
+      ["k:41", "Esc", "Escape"]
+    ],
+    "fill": [
+      {"template": "🛡️ Crack the dome: Floss [{0}] or Surge [{1}]!", "labels": ["L", ";"], "expect": "🛡️ Crack the dome: Floss [L] or Surge [;]!"}
+    ],
+    "compactToast": [
+      ["🛡️ Crack the dome: Floss [L] or Surge [;]!", "🛡️ Crack the dome: Floss or Surge!"],
+      ["🛡️ Crack the dome: Floss [E] or Surge [ù]!", "🛡️ Crack the dome: Floss or Surge!"],
+      ["🛡️ Crack the dome: Floss [E] or Surge [Q]!", "🛡️ Crack the dome: Floss or Surge!"]
+    ]
+  },
+  "glyphs": {
+    "_comment": "A39 (K10): Gamepad.id with mapping, productCategory, the whole family table (index 0-15), and family resolution.",
+    "ids": [
+      ["Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)", "standard", "xbox"],
+      ["054c-0ce6-DualSense Wireless Controller", "standard", "playstation"],
+      ["Pro Controller (STANDARD GAMEPAD Vendor: 057e Product: 2009)", "standard", "nintendo"],
+      ["Wireless Controller", "standard", "generic"],
+      ["", "standard", "generic"],
+      ["Xbox 360 Controller (XInput STANDARD GAMEPAD)", "standard", "xbox"],
+      ["DUALSHOCK 4 Wireless Controller", "standard", "playstation"],
+      ["Joy-Con (L/R)", "standard", "nintendo"],
+      ["054c-0ce6-DualSense Wireless Controller", "", "generic"]
+    ],
+    "categories": [
+      ["DualSense", "playstation"],
+      ["DualShock 4", "playstation"],
+      ["Xbox One", "xbox"],
+      ["Switch Pro Controller", "nintendo"],
+      ["Nintendo Switch Joy-Con (L/R)", "nintendo"],
+      ["MFi", "generic"],
+      ["HID", "generic"],
+      ["", "generic"]
+    ],
+    "table": {
+      "xbox": [
+        {"label": "A", "spoken": "A", "symbol": "A"},
+        {"label": "B", "spoken": "B", "symbol": "B"},
+        {"label": "X", "spoken": "X", "symbol": "X"},
+        {"label": "Y", "spoken": "Y", "symbol": "Y"},
+        {"label": "LB", "spoken": "Left bumper", "symbol": "LB"},
+        {"label": "RB", "spoken": "Right bumper", "symbol": "RB"},
+        {"label": "LT", "spoken": "Left trigger", "symbol": "LT"},
+        {"label": "RT", "spoken": "Right trigger", "symbol": "RT"},
+        {"label": "View", "spoken": "View", "symbol": "View"},
+        {"label": "Menu", "spoken": "Menu", "symbol": "Menu"},
+        {"label": "LS", "spoken": "Left stick press", "symbol": "LS"},
+        {"label": "RS", "spoken": "Right stick press", "symbol": "RS"},
+        {"label": "D-pad up", "spoken": "D-pad up", "symbol": "↑"},
+        {"label": "D-pad down", "spoken": "D-pad down", "symbol": "↓"},
+        {"label": "D-pad left", "spoken": "D-pad left", "symbol": "←"},
+        {"label": "D-pad right", "spoken": "D-pad right", "symbol": "→"}
+      ],
+      "playstation": [
+        {"label": "✕", "spoken": "Cross", "symbol": "✕"},
+        {"label": "○", "spoken": "Circle", "symbol": "○"},
+        {"label": "□", "spoken": "Square", "symbol": "□"},
+        {"label": "△", "spoken": "Triangle", "symbol": "△"},
+        {"label": "L1", "spoken": "L1", "symbol": "L1"},
+        {"label": "R1", "spoken": "R1", "symbol": "R1"},
+        {"label": "L2", "spoken": "L2", "symbol": "L2"},
+        {"label": "R2", "spoken": "R2", "symbol": "R2"},
+        {"label": "Create", "spoken": "Create", "symbol": "Create"},
+        {"label": "Options", "spoken": "Options", "symbol": "Options"},
+        {"label": "L3", "spoken": "L3", "symbol": "L3"},
+        {"label": "R3", "spoken": "R3", "symbol": "R3"},
+        {"label": "D-pad up", "spoken": "D-pad up", "symbol": "↑"},
+        {"label": "D-pad down", "spoken": "D-pad down", "symbol": "↓"},
+        {"label": "D-pad left", "spoken": "D-pad left", "symbol": "←"},
+        {"label": "D-pad right", "spoken": "D-pad right", "symbol": "→"}
+      ],
+      "nintendo": [
+        {"label": "B", "spoken": "B", "symbol": "B"},
+        {"label": "A", "spoken": "A", "symbol": "A"},
+        {"label": "Y", "spoken": "Y", "symbol": "Y"},
+        {"label": "X", "spoken": "X", "symbol": "X"},
+        {"label": "L", "spoken": "L", "symbol": "L"},
+        {"label": "R", "spoken": "R", "symbol": "R"},
+        {"label": "ZL", "spoken": "ZL", "symbol": "ZL"},
+        {"label": "ZR", "spoken": "ZR", "symbol": "ZR"},
+        {"label": "−", "spoken": "Minus", "symbol": "−"},
+        {"label": "+", "spoken": "Plus", "symbol": "+"},
+        {"label": "LS", "spoken": "Left stick press", "symbol": "LS"},
+        {"label": "RS", "spoken": "Right stick press", "symbol": "RS"},
+        {"label": "D-pad up", "spoken": "D-pad up", "symbol": "↑"},
+        {"label": "D-pad down", "spoken": "D-pad down", "symbol": "↓"},
+        {"label": "D-pad left", "spoken": "D-pad left", "symbol": "←"},
+        {"label": "D-pad right", "spoken": "D-pad right", "symbol": "→"}
+      ],
+      "generic": [
+        {"label": "bottom face button", "spoken": "bottom face button", "symbol": "diamond.bottom"},
+        {"label": "right face button", "spoken": "right face button", "symbol": "diamond.right"},
+        {"label": "left face button", "spoken": "left face button", "symbol": "diamond.left"},
+        {"label": "top face button", "spoken": "top face button", "symbol": "diamond.top"},
+        {"label": "L1", "spoken": "L1", "symbol": "L1"},
+        {"label": "R1", "spoken": "R1", "symbol": "R1"},
+        {"label": "L2", "spoken": "L2", "symbol": "L2"},
+        {"label": "R2", "spoken": "R2", "symbol": "R2"},
+        {"label": "left menu button", "spoken": "left menu button", "symbol": "left menu button"},
+        {"label": "right menu button", "spoken": "right menu button", "symbol": "right menu button"},
+        {"label": "L3", "spoken": "L3", "symbol": "L3"},
+        {"label": "R3", "spoken": "R3", "symbol": "R3"},
+        {"label": "D-pad up", "spoken": "D-pad up", "symbol": "↑"},
+        {"label": "D-pad down", "spoken": "D-pad down", "symbol": "↓"},
+        {"label": "D-pad left", "spoken": "D-pad left", "symbol": "←"},
+        {"label": "D-pad right", "spoken": "D-pad right", "symbol": "→"}
+      ]
+    },
+    "resolve": [
+      {"choice": "playstation", "detected": "xbox", "lastSeen": null, "host": "windows", "expect": "playstation"},
+      {"choice": "auto", "detected": "nintendo", "lastSeen": "xbox", "host": "apple", "expect": "nintendo"},
+      {"choice": "auto", "detected": null, "lastSeen": "playstation", "host": "windows", "expect": "playstation"},
+      {"choice": "auto", "detected": null, "lastSeen": null, "host": "windows", "expect": "xbox"},
+      {"choice": "auto", "detected": null, "lastSeen": null, "host": "electron", "expect": "xbox"},
+      {"choice": "auto", "detected": null, "lastSeen": null, "host": "android", "expect": "xbox"},
+      {"choice": "auto", "detected": null, "lastSeen": null, "host": "apple", "expect": "generic"},
+      {"choice": "auto", "detected": null, "lastSeen": null, "host": "other", "expect": "generic"},
+      {"choice": "generic", "detected": "xbox", "lastSeen": null, "host": "windows", "expect": "generic"}
+    ]
   }
 }

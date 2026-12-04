@@ -447,7 +447,7 @@ export function formatZipPromptText(
 }
 
 /**
- * Strips desktop keyboard bracket hints (`[Q]`, `(E)`, `WASD + Space`) on compact touch screens
+ * Strips desktop keyboard bracket hints (`[Q]`, `[;]`, `[ù]`, `(E)`, `WASD + Space`) on compact touch screens
  * so transient gameplay toasts stay short and never wrap into multi-line banners.
  */
 export function compactToastText(msg: string, compactViewport: boolean): string {
@@ -456,7 +456,7 @@ export function compactToastText(msg: string, compactViewport: boolean): string 
     .replace(/\s*\(or WASD \+ Space\)/gi, '')
     .replace(/Press Q\s*(?:\/|or)\s*tap Surge/gi, 'Tap Surge')
     .replace(/E\s*\/\s*🧵 Floss/g, '🧵 Floss')
-    .replace(/\s*\[[A-Z]\]/g, '')
+    .replace(/\s*\[[^\]\s]\]/gu, '') // one-character key labels: [E], [;], [ù]
     .replace(/\s*\([EQ]\)/g, '')
     .replace(/\s{2,}/g, ' ')
     .trim();

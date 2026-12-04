@@ -874,7 +874,7 @@ private let compactToastReplacements: [(NSRegularExpression, String)] = {
         ("\\s*\\(or WASD \\+ Space\\)", "", [.caseInsensitive]),
         ("Press Q\\s*(?:/|or)\\s*tap Surge", "Tap Surge", [.caseInsensitive]),
         ("E\\s*/\\s*🧵 Floss", "🧵 Floss", []),
-        ("\\s*\\[[A-Z]\\]", "", []),
+        ("\\s*\\[[^\\]\\s]\\]", "", []), // one-character key labels: [E], [;], [ù]
         ("\\s*\\([EQ]\\)", "", []),
         ("\\s{2,}", " ", []),
     ]
