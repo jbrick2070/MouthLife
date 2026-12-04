@@ -58,6 +58,8 @@ dependencies {
 
 apply from: 'capacitor.build.gradle'
 apply from: 'web-assets-guard.gradle'
+// -PmouthlifeQaId=wearqa: the isolated debug identity shared with :wear (docs/wearos-plan.md §5)
+apply from: '../qa-identity.gradle'
 
 try {
     def servicesJSON = file('google-services.json')

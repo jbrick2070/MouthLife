@@ -1,0 +1,64 @@
+// MouthLife on Wear OS: the brush-along companion (docs/wearos-plan.md). Kotlin and Compose are
+// applied here only; :app stays Java. Same applicationId as the phone, which the Wearable Data
+// Layer requires, under its own namespace.
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+apply from: 'versions.gradle'
+
+android {
+    namespace = "org.mouthlife.plaque.wear"
+    compileSdk = wearCompileSdk
+    defaultConfig {
+        applicationId "org.mouthlife.plaque"
+        minSdkVersion wearMinSdk
+        targetSdkVersion wearTargetSdk
+        // the watch's own band, 1000000 + n, above every phone code (§4)
+        versionCode 1000001
+        versionName "1.0.2"
+    }
+    buildFeatures {
+        compose = true
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+    }
+    testOptions {
+        unitTests.all {
+            // the fixture file all three editions replay (docs/wearos-plan.md §3.5)
+            systemProperty 'mouthlife.fixtures', rootProject.file('../tests/fixtures').absolutePath
+        }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21
+    }
+}
+
+dependencies {
+    implementation platform("androidx.compose:compose-bom:$composeBomVersion")
+    implementation "androidx.compose.ui:ui"
+    implementation "androidx.compose.foundation:foundation"
+    implementation "androidx.wear.compose:compose-material3:$wearComposeVersion"
+    implementation "androidx.wear.compose:compose-foundation:$wearComposeVersion"
+    implementation "androidx.activity:activity-compose:$activityComposeVersion"
+    implementation "androidx.core:core-ktx:$coreKtxVersion"
+    implementation "androidx.wear:wear-ongoing:$wearOngoingVersion"
+    implementation "com.google.android.gms:play-services-wearable:$playServicesWearableVersion"
+    testImplementation "junit:junit:$junitVersion"
+    testImplementation "org.jetbrains.kotlinx:kotlinx-serialization-json:$kotlinxSerializationJsonVersion"
+}
+
+apply from: '../qa-identity.gradle'
