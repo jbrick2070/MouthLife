@@ -1,4 +1,4 @@
-package com.getcapacitor.myapp;
+package org.mouthlife.plaque;
 
 import static org.junit.Assert.*;
 
