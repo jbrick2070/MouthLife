@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { mergeScrub } from '../src/engine/controls/controlMerge';
 import { ScoringEngine } from '../src/engine/scoring/ScoringEngine';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
-import { holdCommand, runCompletionBot } from './support/completionBot';
+import { type BotCommandFor, holdCommand, runCompletionBot } from './support/completionBot';
 
 // A14-hold (slice 1.3a): the completion bot plays every city and Pulp Rescue to a win in hold mode
 // on the unmodified session, and each run matches its pin. Its twin is
@@ -37,6 +38,31 @@ describe('completion bot, hold mode (A14-hold)', () => {
         careWarnings: run.careWarnings,
         gumIrritationTotal: run.gumIrritationTotal,
       }).toEqual(pins[id]);
+    }, 60_000);
+  }
+});
+
+/**
+ * Auto mode (A14-auto): scrubHeld is never fed by hand. The bot's movement goes through the real
+ * merge rule with no scrub button held, and only that rule turns scrubbing on.
+ */
+const autoCommand: BotCommandFor = (intent) => ({
+  ...holdCommand(intent),
+  scrubHeld: mergeScrub({ scrubWhileMoving: true, moveX: intent.moveX, moveZ: intent.moveZ, baseScrub: false, heldScrub: false }),
+});
+
+describe('completion bot, auto-scrub (A14-auto)', () => {
+  for (const id of STAGES) {
+    it(`wins ${id} within 1.25x the hold steps, under a cap of 2x`, () => {
+      const pin = pins[id];
+      const run = runCompletionBot(PLAYABLE_CARTRIDGES[id], id === 'pulp_rescue' ? 'PULP_RESCUE' : 'ARCADE', autoCommand, 2 * pin.steps);
+      // Care warnings are reported next to the hold pin, not asserted (the care rule waits for the owner).
+      console.info(
+        `A14-auto web ${id}: steps ${run.steps} (hold ${pin.steps}), care warnings ${run.careWarnings} (hold ${pin.careWarnings}), ` +
+          `care bonus ${run.careBonus} (hold ${pin.careBonus}), gum irritation ${run.gumIrritationTotal} (hold ${pin.gumIrritationTotal})`
+      );
+      expect(run.won, `${id} must be won`).toBe(true);
+      expect(run.steps).toBeLessThanOrEqual(1.25 * pin.steps);
     }, 60_000);
   }
 });

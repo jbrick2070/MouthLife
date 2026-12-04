@@ -63,4 +63,24 @@ final class CompletionBotTests: XCTestCase {
             )
         }
     }
+
+    /// Auto mode (A14-auto): scrubHeld is never fed by hand. The bot's movement goes through the real
+    /// merge rule with no scrub button held, and only that rule turns scrubbing on.
+    static let autoCommand: BotCommandFor = { intent in
+        var cmd = holdCommand(intent)
+        cmd.scrubHeld = ControlMerge.scrubHeld(scrubWhileMoving: true, moveX: intent.moveX, moveZ: intent.moveZ, baseScrub: false, heldScrub: false)
+        return cmd
+    }
+
+    func testAutoScrubWinsEveryStageWithinAQuarterMoreStepsThanHold() {
+        let runs = Self.playAll(Self.autoCommand) { id in 2 * (Self.pin("swift", id)?.steps ?? 0) }
+        for run in runs {
+            guard let pin = Self.pin("swift", run.id) else { XCTFail("no pin for \(run.id)"); continue }
+            // Care warnings are reported next to the hold pin, not asserted (the care rule waits for the owner).
+            print("A14-auto swift \(run.id): steps \(run.steps) (hold \(pin.steps)), care warnings \(run.careWarnings) (hold \(pin.careWarnings)), "
+                + "care bonus \(run.careBonus) (hold \(pin.careBonus)), gum irritation \(run.gumIrritationTotal) (hold \(pin.gumIrritationTotal))")
+            XCTAssertTrue(run.won, "\(run.id) must be won")
+            XCTAssertLessThanOrEqual(Double(run.steps), 1.25 * Double(pin.steps), run.id)
+        }
+    }
 }

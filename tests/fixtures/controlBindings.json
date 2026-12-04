@@ -77,5 +77,57 @@
         "pulp_rescue": { "steps": 4077, "careBonus": 0, "careWarnings": 138, "gumIrritationTotal": 0 }
       }
     }
+  },
+  "merge": {
+    "_comment": "A6-auto: the auto-scrub rule on the final merged move (every lane applied, the controller stick after its dead zone, before the session clamps the length). baseScrub: HUD stick, touch or pointer scrubbing; heldScrub: a held scrub key or controller button. Auto-derived scrub records care warnings like any other scrub (owner, 2026-12-04), so the merge has no scrubIsAuto output.",
+    "autoScrub": [
+      {"name": "auto on, standing still", "scrubWhileMoving": true, "moveX": 0, "moveZ": 0, "baseScrub": false, "heldScrub": false, "scrubHeld": false},
+      {"name": "auto on, moving exactly 0.06 is not moving", "scrubWhileMoving": true, "moveX": 0.06, "moveZ": 0, "baseScrub": false, "heldScrub": false, "scrubHeld": false},
+      {"name": "auto on, moving 0.0601", "scrubWhileMoving": true, "moveX": 0.0601, "moveZ": 0, "baseScrub": false, "heldScrub": false, "scrubHeld": true},
+      {"name": "auto on, W only", "scrubWhileMoving": true, "moveX": 0, "moveZ": -1, "baseScrub": false, "heldScrub": false, "scrubHeld": true},
+      {"name": "auto on, controller stick at 0.5 past its dead zone", "scrubWhileMoving": true, "moveX": 0.5, "moveZ": 0, "baseScrub": false, "heldScrub": false, "scrubHeld": true},
+      {"name": "auto on, two keys before the session's clamp", "scrubWhileMoving": true, "moveX": 1, "moveZ": -1, "baseScrub": false, "heldScrub": false, "scrubHeld": true},
+      {"name": "auto on, a small diagonal under the threshold", "scrubWhileMoving": true, "moveX": 0.04, "moveZ": 0.04, "baseScrub": false, "heldScrub": false, "scrubHeld": false},
+      {"name": "auto off, moving", "scrubWhileMoving": false, "moveX": 0, "moveZ": -1, "baseScrub": false, "heldScrub": false, "scrubHeld": false},
+      {"name": "auto off, scrub key held", "scrubWhileMoving": false, "moveX": 0, "moveZ": 0, "baseScrub": false, "heldScrub": true, "scrubHeld": true},
+      {"name": "auto on, scrub key held standing still", "scrubWhileMoving": true, "moveX": 0, "moveZ": 0, "baseScrub": false, "heldScrub": true, "scrubHeld": true},
+      {"name": "auto on, scrub key held while moving", "scrubWhileMoving": true, "moveX": 1, "moveZ": 0, "baseScrub": false, "heldScrub": true, "scrubHeld": true},
+      {"name": "auto on, HUD stick or pointer scrubbing while moving", "scrubWhileMoving": true, "moveX": 0.7, "moveZ": 0.7, "baseScrub": true, "heldScrub": false, "scrubHeld": true}
+    ]
+  },
+  "settings": {
+    "_comment": "A4: mouthlife.controls.v1. parse: what a stored value (raw, null when the key is missing) reads as. setScrubWhileMoving: the stored object after one change by read-modify-write, compared as parsed JSON (key order and spacing may differ between editions).",
+    "parse": [
+      {"name": "missing key", "raw": null, "scrubMode": "hold", "scrubWhileMoving": false},
+      {"name": "empty string", "raw": "", "scrubMode": "hold", "scrubWhileMoving": false},
+      {"name": "not JSON", "raw": "{{", "scrubMode": "hold", "scrubWhileMoving": false},
+      {"name": "JSON null", "raw": "null", "scrubMode": "hold", "scrubWhileMoving": false},
+      {"name": "an array", "raw": "[1]", "scrubMode": "hold", "scrubWhileMoving": false},
+      {"name": "a string", "raw": "\"auto\"", "scrubMode": "hold", "scrubWhileMoving": false},
+      {"name": "v 2", "raw": "{\"v\":2,\"scrubMode\":\"auto\"}", "scrubMode": "hold", "scrubWhileMoving": false},
+      {"name": "v as a string", "raw": "{\"v\":\"1\",\"scrubMode\":\"auto\"}", "scrubMode": "hold", "scrubWhileMoving": false},
+      {"name": "no v", "raw": "{\"scrubMode\":\"auto\"}", "scrubMode": "hold", "scrubWhileMoving": false},
+      {"name": "Ship 1 shape, auto", "raw": "{\"v\":1,\"scrubMode\":\"auto\"}", "scrubMode": "auto", "scrubWhileMoving": true},
+      {"name": "Ship 1 shape, hold", "raw": "{\"v\":1,\"scrubMode\":\"hold\"}", "scrubMode": "hold", "scrubWhileMoving": false},
+      {"name": "toggle is a known value (Ship 2); Ship 1 plays it as hold", "raw": "{\"v\":1,\"scrubMode\":\"toggle\"}", "scrubMode": "toggle", "scrubWhileMoving": false},
+      {"name": "bad scrubMode falls back to hold", "raw": "{\"v\":1,\"scrubMode\":\"sideways\"}", "scrubMode": "hold", "scrubWhileMoving": false},
+      {"name": "scrubMode of the wrong type falls back to hold", "raw": "{\"v\":1,\"scrubMode\":true}", "scrubMode": "hold", "scrubWhileMoving": false},
+      {"name": "no scrubMode", "raw": "{\"v\":1}", "scrubMode": "hold", "scrubWhileMoving": false},
+      {"name": "unknown fields are ignored", "raw": "{\"v\":1,\"scrubMode\":\"auto\",\"future\":{\"x\":1},\"kbm\":{\"floss\":[\"k:15\"]},\"layoutNoticeSeen\":2}", "scrubMode": "auto", "scrubWhileMoving": true}
+    ],
+    "setScrubWhileMoving": [
+      {"name": "A4-rmw: turning auto on keeps unknown fields and kbm", "raw": "{\"v\":1,\"scrubMode\":\"hold\",\"future\":{\"x\":1},\"kbm\":{\"floss\":[\"k:15\"]}}", "scrubWhileMoving": true, "stored": {"v": 1, "scrubMode": "auto", "future": {"x": 1}, "kbm": {"floss": ["k:15"]}}},
+      {"name": "A4-rmw: turning auto off again keeps them too", "raw": "{\"v\":1,\"scrubMode\":\"auto\",\"future\":{\"x\":1},\"kbm\":{\"floss\":[\"k:15\"]}}", "scrubWhileMoving": false, "stored": {"v": 1, "scrubMode": "hold", "future": {"x": 1}, "kbm": {"floss": ["k:15"]}}},
+      {"name": "first change on a fresh install writes the Ship 1 shape", "raw": null, "scrubWhileMoving": true, "stored": {"v": 1, "scrubMode": "auto"}},
+      {"name": "turning auto off on a fresh install writes hold", "raw": null, "scrubWhileMoving": false, "stored": {"v": 1, "scrubMode": "hold"}},
+      {"name": "a corrupt value is replaced on the first change", "raw": "{{", "scrubWhileMoving": true, "stored": {"v": 1, "scrubMode": "auto"}},
+      {"name": "an array is replaced on the first change", "raw": "[1]", "scrubWhileMoving": true, "stored": {"v": 1, "scrubMode": "auto"}},
+      {"name": "v 2 is replaced on the first change", "raw": "{\"v\":2,\"scrubMode\":\"hold\",\"x\":1}", "scrubWhileMoving": true, "stored": {"v": 1, "scrubMode": "auto"}},
+      {"name": "auto off goes back to scrubModeBeforeAuto, which is kept", "raw": "{\"v\":1,\"scrubMode\":\"auto\",\"scrubModeBeforeAuto\":\"toggle\"}", "scrubWhileMoving": false, "stored": {"v": 1, "scrubMode": "toggle", "scrubModeBeforeAuto": "toggle"}},
+      {"name": "a bad scrubModeBeforeAuto goes back to hold and is kept as it was", "raw": "{\"v\":1,\"scrubMode\":\"auto\",\"scrubModeBeforeAuto\":\"auto\"}", "scrubWhileMoving": false, "stored": {"v": 1, "scrubMode": "hold", "scrubModeBeforeAuto": "auto"}},
+      {"name": "turning auto on writes no scrubModeBeforeAuto (Ship 1 writes only scrubMode)", "raw": "{\"v\":1,\"scrubMode\":\"toggle\"}", "scrubWhileMoving": true, "stored": {"v": 1, "scrubMode": "auto"}},
+      {"name": "a stored layoutNoticeSeen is kept, never added", "raw": "{\"v\":1,\"scrubMode\":\"hold\",\"layoutNoticeSeen\":2}", "scrubWhileMoving": true, "stored": {"v": 1, "scrubMode": "auto", "layoutNoticeSeen": 2}},
+      {"name": "a bad scrubMode is repaired by the change", "raw": "{\"v\":1,\"scrubMode\":7,\"swapSticks\":true}", "scrubWhileMoving": false, "stored": {"v": 1, "scrubMode": "hold", "swapSticks": true}}
+    ]
   }
 }

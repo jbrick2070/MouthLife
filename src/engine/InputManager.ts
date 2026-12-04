@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { readControlSettings, writeScrubWhileMoving } from './controls/controlBindings';
+import { isAutoScrubbing } from './controls/controlMerge';
 import { triggerNativeHaptic } from './nativePlatform';
 import { ScenePointerOwner } from './pointerOwner';
 import type { SessionInputCommand } from './sim/WorldSession';
@@ -173,6 +175,12 @@ export class InputManager {
   // Defaults to 'auto': ON for touch/pen, OFF for desktop mouse unless explicitly toggled.
   private steerPref: PointerSteerPref = 'auto';
   /**
+   * "Scrub automatically while moving" (mouthlife.controls.v1, scrubMode "auto"): a setting, not
+   * held input, so letting go of input (`releaseAllInput`) never turns it off. Not the thumb
+   * stick's `autoScrub` parameter (`setVirtualMove`), which is its own rule.
+   */
+  private scrubWhileMoving = false;
+  /**
    * The pointer that steers and scrubs (the rule and its tests: `ScenePointerOwner`, the same in
    * the native app). A second finger neither takes over nor double-taps while it is really down.
    */
@@ -202,6 +210,7 @@ export class InputManager {
     } catch {
       /* storage unavailable — keep 'auto' default */
     }
+    this.scrubWhileMoving = readControlSettings().scrubWhileMoving;
     this.bindEvents();
   }
 
@@ -253,6 +262,17 @@ export class InputManager {
     } catch {
       /* ignore */
     }
+  }
+
+  /** Settings' and the pause card's "Scrub automatically while moving". */
+  isScrubWhileMoving(): boolean {
+    return this.scrubWhileMoving;
+  }
+
+  /** Turns auto-scrub on or off at once, and stores the choice (read-modify-write). */
+  setScrubWhileMoving(on: boolean): void {
+    this.scrubWhileMoving = on;
+    writeScrubWhileMoving(on);
   }
 
   /** Ground-plane point the active pointer is steering toward (null when not steering). */
@@ -754,7 +774,8 @@ export class InputManager {
     triggerNativeHaptic(strength01, durationMs);
   }
 
-  isScrubInputActive(): boolean {
+  /** Scrubbing held by a button, key, finger or pointer (not auto-scrub). */
+  private isHeldScrubActive(): boolean {
     return (
       this.padState.scrubHeld ||
       this.mouseLeftHeld ||
@@ -762,6 +783,30 @@ export class InputManager {
       this.virtualScrubHeld ||
       this.steerPointerId !== null
     );
+  }
+
+  /**
+   * The move from the thumb stick, the keys and the controller, summed before the session clamps
+   * it. Pointer steering replaces it only when this is near zero, and steering always scrubs, so
+   * this is the final move as far as auto-scrub is concerned (twin: `MacStageInput.apply`).
+   */
+  private laneMove(): { moveX: number; moveZ: number } {
+    let moveX = this.virtualMoveX;
+    let moveZ = this.virtualMoveZ;
+    if (this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft')) moveX -= 1;
+    if (this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight')) moveX += 1;
+    if (this.keysDown.has('KeyW') || this.keysDown.has('ArrowUp')) moveZ -= 1;
+    if (this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown')) moveZ += 1;
+    moveX += this.padState.moveX;
+    moveZ += this.padState.moveZ;
+    return { moveX, moveZ };
+  }
+
+  /** The brush is scrubbing: held, or moving with auto-scrub on (the foam and scrub sound follow this). */
+  isScrubInputActive(): boolean {
+    if (this.isHeldScrubActive()) return true;
+    const { moveX, moveZ } = this.laneMove();
+    return isAutoScrubbing(this.scrubWhileMoving, moveX, moveZ);
   }
 
   sampleSessionCommand(
@@ -786,15 +831,7 @@ export class InputManager {
       };
     }
 
-    let moveX = this.virtualMoveX;
-    let moveZ = this.virtualMoveZ;
-
-    if (this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft')) moveX -= 1;
-    if (this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight')) moveX += 1;
-    if (this.keysDown.has('KeyW') || this.keysDown.has('ArrowUp')) moveZ -= 1;
-    if (this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown')) moveZ += 1;
-    moveX += this.padState.moveX;
-    moveZ += this.padState.moveZ;
+    let { moveX, moveZ } = this.laneMove();
 
     // Drag/click-to-steer: sweep HYDRA-1 toward the touched tooth surface (keys & thumb pad win)
     if (this.steerPointerId !== null && Math.hypot(moveX, moveZ) < 0.05) {
@@ -840,7 +877,8 @@ export class InputManager {
     const cmd: SessionInputCommand = {
       moveX,
       moveZ,
-      scrubHeld: this.isScrubInputActive(),
+      // held scrub, or auto-scrub on the final move (after steering replaced a still lane move)
+      scrubHeld: this.isHeldScrubActive() || isAutoScrubbing(this.scrubWhileMoving, moveX, moveZ),
       aimWorldPos,
       fireFlossRequested: this.pendingFloss || this.pendingPadFloss,
       fireRinseRequested: this.pendingRinse || this.pendingPadRinse,

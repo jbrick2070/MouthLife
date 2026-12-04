@@ -413,7 +413,8 @@ public struct RootContentView: View {
                         onPauseChanged: { paused in coordinator.setArcadePaused(paused) },
                         split: split,
                         onLayoutChanged: { coordinator.sceneController.resetStageInput() },
-                        gamepadPauseStage: gamepadPauseStage
+                        gamepadPauseStage: gamepadPauseStage,
+                        autoScrubOn: coordinator.scrubWhileMoving
                     )
                     .transition(.opacity)
                 }
@@ -548,6 +549,7 @@ public struct RootContentView: View {
                         voiceCoachEnabled: coordinator.voiceCoachEnabled,
                         coachLanguage: coordinator.coachLanguage,
                         reducedMotion: coordinator.reducedMotion,
+                        scrubWhileMoving: coordinator.scrubWhileMoving,
                         includeRinse: coordinator.includeRinse,
                         brushWeek: coordinator.brushWeek,
                         remindersOn: coordinator.remindersOn,
@@ -566,6 +568,7 @@ public struct RootContentView: View {
                         onChangeVoiceCoach: { enabled in coordinator.setVoiceCoachEnabled(enabled) },
                         onChangeLanguage: { lang in coordinator.setCoachLanguage(lang) },
                         onChangeReducedMotion: { red in coordinator.setReducedMotion(red) },
+                        onChangeScrubWhileMoving: { on in coordinator.setScrubWhileMoving(on) },
                         onChangeIncludeRinse: { on in coordinator.setIncludeRinse(on) },
                         onSetReminders: { on, done in coordinator.setReminders(on, done: done) },
                         onSetReminderTimes: { morning, evening in coordinator.setReminderTimes(morning: morning, evening: evening) },

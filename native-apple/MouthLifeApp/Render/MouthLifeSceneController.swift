@@ -30,8 +30,8 @@ private struct StageInput: Sendable {
     var pendingRinseFire: Bool = false
     var pendingDiscloseFire: Bool = false
     #if os(macOS)
-    var keyboard = StageKeyboardInput()
-    var gamepad = MacStageGamepadInput()
+    /// The keyboard and controller lanes and the auto-scrub setting (MouthLifeCore's `MacStageInput`).
+    var mac = MacStageInput()
     #endif
 
     /// Forgets the one-shot requests, once a step has taken them.
@@ -42,26 +42,10 @@ private struct StageInput: Sendable {
         pendingRinseFire = false
         pendingDiscloseFire = false
         #if os(macOS)
-        keyboard.actions = []
-        gamepad.clearActions()
+        mac.clearPending()
         #endif
     }
 }
-
-#if os(macOS)
-private struct StageKeyboardInput: Sendable {
-    var move = Vec2(x: 0, z: 0)
-    var scrub = false
-    var actions: KeyboardStageActions = []
-}
-
-struct KeyboardStageActions: OptionSet, Sendable {
-    let rawValue: UInt8
-    static let floss = Self(rawValue: 1 << 0)
-    static let surge = Self(rawValue: 1 << 1)
-    static let scan = Self(rawValue: 1 << 2)
-}
-#endif
 
 public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate {
     public let scene = SCNScene()
@@ -626,25 +610,31 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     #if os(macOS)
     func updateStageKeyboard(move: Vec2, scrub: Bool, actions: KeyboardStageActions = []) {
         stageInput.withLock {
-            $0.keyboard.move = move
-            $0.keyboard.scrub = scrub
-            $0.keyboard.actions.formUnion(actions)
+            $0.mac.keyboardMove = move
+            $0.mac.keyboardScrub = scrub
+            $0.mac.keyboardActions.formUnion(actions)
         }
     }
 
     /// A focus change cancels the keyboard's next step without releasing the mouse or HUD stick.
     func releaseStageKeyboard() {
-        stageInput.withLock { $0.keyboard = StageKeyboardInput() }
+        stageInput.withLock { $0.mac.releaseKeyboard() }
     }
 
     func updateStageGamepad(_ update: MacStageGamepadInput) {
-        stageInput.withLock { $0.gamepad.merge(update) }
+        stageInput.withLock { $0.mac.gamepad.merge(update) }
     }
 
     /// A controller lifecycle change releases its own contributions without touching the HUD,
     /// keyboard, or mouse. The generation rejecting old callbacks lives on the main actor.
     func releaseStageGamepad() {
-        stageInput.withLock { $0.gamepad = MacStageGamepadInput() }
+        stageInput.withLock { $0.mac.releaseGamepad() }
+    }
+
+    /// "Scrub automatically while moving", written by the main actor on launch and on every change.
+    /// It lives with the lanes under the same lock, and `resetStageInput` keeps it.
+    func setScrubWhileMoving(_ on: Bool) {
+        stageInput.withLock { $0.mac.scrubWhileMoving = on }
     }
     #endif
 
@@ -656,9 +646,19 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     /// Lets go of everything a stage was being told: the stick, a finger on the tooth and any floss,
     /// Surge or Scan still waiting for the next step. Called on pause, on leaving a stage, when a
     /// finale starts and when a new stage mounts (web twin: `InputManager.releaseAllInput`, with
-    /// `releaseHeldControls` in `TelemetryHudOverlay.setPaused`).
+    /// `releaseHeldControls` in `TelemetryHudOverlay.setPaused`). The Mac's auto-scrub setting is
+    /// not input and stays (`MacStageInput.letGo`).
     public func resetStageInput() {
-        stageInput.withLock { $0 = StageInput() }
+        stageInput.withLock {
+            #if os(macOS)
+            var mac = $0.mac
+            mac.letGo()
+            $0 = StageInput()
+            $0.mac = mac
+            #else
+            $0 = StageInput()
+            #endif
+        }
         lastTapTimeSec = nil
         pointerEpoch &+= 1
         touchSystem.endTouch()
@@ -1163,19 +1163,10 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                     fireDiscloseRequested: held.pendingDiscloseFire
                 )
                 #if os(macOS)
-                var keyboardInput = input
-                let keyboard = held.keyboard
-                let keyboardMoves = keyboard.move != .zero
-                if keyboardMoves {
-                    keyboardInput.moveX = keyboard.move.x
-                    keyboardInput.moveZ = keyboard.move.z
-                }
-                keyboardInput.scrubHeld = input.scrubHeld || keyboard.scrub
-                keyboardInput.fireFlossRequested = input.fireFlossRequested || keyboard.actions.contains(.floss)
-                keyboardInput.fireRinseRequested = input.fireRinseRequested || keyboard.actions.contains(.surge)
-                keyboardInput.fireDiscloseRequested = input.fireDiscloseRequested || keyboard.actions.contains(.scan)
-                held.gamepad.apply(to: &keyboardInput, probe: session.probePos, keyboardMoves: keyboardMoves)
-                session.step(dt: fixedDt, input: keyboardInput)
+                // Keyboard, then controller, then auto-scrub on the final move (MacStageInput.apply).
+                var macInput = input
+                held.mac.apply(to: &macInput, probe: session.probePos)
+                session.step(dt: fixedDt, input: macInput)
                 #else
                 session.step(dt: fixedDt, input: input)
                 #endif

@@ -913,6 +913,8 @@ function bootstrapMouthLife(): void {
         setSfxVolume: (v) => sound.setSfxVolume(v),
         isReducedMotion: () => sceneMgr.isReducedMotion(),
         onToggleReducedMotion: () => sceneMgr.setReducedMotion(!sceneMgr.isReducedMotion()),
+        isScrubWhileMoving: () => input.isScrubWhileMoving(),
+        onToggleScrubWhileMoving: () => input.setScrubWhileMoving(!input.isScrubWhileMoving()),
         getLanguage: () => voiceCoach.getLanguage(),
         setLanguage: (language) => voiceCoach.setLanguage(language),
         tutorialGate,

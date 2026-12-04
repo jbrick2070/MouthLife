@@ -14,6 +14,10 @@ public struct ProfileAndSettingsSheet: View {
     @State private var voiceCoachEnabled: Bool
     @State private var coachLanguage: CoachLanguage
     @State private var reducedMotion: Bool
+    #if os(macOS)
+    /// "Scrub automatically while moving" (this Mac's controls settings, not the save).
+    @State private var scrubWhileMoving: Bool
+    #endif
     /// iPhone Duo open flat: a city on the left page instead of the right (this device only; offered
     /// once the screen has shown a fold).
     @AppStorage(DuoSplit.leftHandedKey) private var leftHanded = false
@@ -45,6 +49,7 @@ public struct ProfileAndSettingsSheet: View {
     public let onChangeVoiceCoach: (Bool) -> Void
     public let onChangeLanguage: (CoachLanguage) -> Void
     public let onChangeReducedMotion: (Bool) -> Void
+    public let onChangeScrubWhileMoving: (Bool) -> Void
     public let onChangeIncludeRinse: (Bool) -> Void
     public let onSetReminders: (Bool, @escaping (Bool) -> Void) -> Void
     public let onSetReminderTimes: (Int, Int) -> Void
@@ -62,6 +67,7 @@ public struct ProfileAndSettingsSheet: View {
         voiceCoachEnabled: Bool = true,
         coachLanguage: CoachLanguage = .english,
         reducedMotion: Bool,
+        scrubWhileMoving: Bool = false,
         includeRinse: Bool = true,
         brushWeek: [BrushDays.Day] = [],
         remindersOn: Bool = false,
@@ -76,6 +82,7 @@ public struct ProfileAndSettingsSheet: View {
         onChangeVoiceCoach: @escaping (Bool) -> Void = { _ in },
         onChangeLanguage: @escaping (CoachLanguage) -> Void = { _ in },
         onChangeReducedMotion: @escaping (Bool) -> Void,
+        onChangeScrubWhileMoving: @escaping (Bool) -> Void = { _ in },
         onChangeIncludeRinse: @escaping (Bool) -> Void = { _ in },
         onSetReminders: @escaping (Bool, @escaping (Bool) -> Void) -> Void = { _, done in done(false) },
         onSetReminderTimes: @escaping (Int, Int) -> Void = { _, _ in },
@@ -94,6 +101,9 @@ public struct ProfileAndSettingsSheet: View {
         _voiceCoachEnabled = State(initialValue: voiceCoachEnabled)
         _coachLanguage = State(initialValue: coachLanguage)
         _reducedMotion = State(initialValue: reducedMotion)
+        #if os(macOS)
+        _scrubWhileMoving = State(initialValue: scrubWhileMoving)
+        #endif
         _includeRinse = State(initialValue: includeRinse)
         _remindersOn = State(initialValue: remindersOn)
         _reminderMorning = State(initialValue: reminderMorning)
@@ -108,6 +118,7 @@ public struct ProfileAndSettingsSheet: View {
         self.onChangeVoiceCoach = onChangeVoiceCoach
         self.onChangeLanguage = onChangeLanguage
         self.onChangeReducedMotion = onChangeReducedMotion
+        self.onChangeScrubWhileMoving = onChangeScrubWhileMoving
         self.onChangeIncludeRinse = onChangeIncludeRinse
         self.onSetReminders = onSetReminders
         self.onSetReminderTimes = onSetReminderTimes
@@ -196,6 +207,16 @@ public struct ProfileAndSettingsSheet: View {
                             .onChange(of: reducedMotion) { _, next in
                                 onChangeReducedMotion(next)
                             }
+                        #if os(macOS)
+                        // Keyboard and controller players: moving scrubs, no button to hold (web twin:
+                        // #btn-toggle-auto-scrub). iPhone and iPad have no keyboard play in this release.
+                        Toggle(L10n.t("Scrub automatically while moving"), isOn: $scrubWhileMoving)
+                            .font(.system(.subheadline, design: .rounded, weight: .medium))
+                            .tint(MLTheme.cyanAccent)
+                            .onChange(of: scrubWhileMoving) { _, next in
+                                onChangeScrubWhileMoving(next)
+                            }
+                        #endif
                         if duoFoldSeen {
                             Toggle(L10n.t("Left-Handed"), isOn: $leftHanded)
                                 .font(.system(.subheadline, design: .rounded, weight: .medium))

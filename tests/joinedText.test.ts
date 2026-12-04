@@ -207,7 +207,7 @@ function hudOffPage(worldId: string, mode: 'ARCADE' | 'PULP_RESCUE'): { topBar: 
   const session = new WorldSession(bus);
   session.loadCartridge(getCartridgeById(worldId), saveSys.getSave(), mode);
   const nothing = (): void => undefined;
-  const input = { isCoarsePointer: () => false, hasSeenTouch: () => false, isPointerSteerEnabled: () => false, setVirtualMove: nothing, setVirtualScrubHeld: nothing, setVirtualStick: nothing };
+  const input = { isCoarsePointer: () => false, hasSeenTouch: () => false, isPointerSteerEnabled: () => false, isScrubWhileMoving: () => false, setVirtualMove: nothing, setVirtualScrubHeld: nothing, setVirtualStick: nothing };
   const scene = { isReducedMotion: () => false, getActiveQualityTier: () => 'medium' };
   const audio = {
     isMuted: () => false,

@@ -81,6 +81,7 @@ import {
 import { TutorialOverlay } from './TutorialOverlay';
 import { askGrownUp } from './parentGate';
 import { privacyNoticeButtonHtml } from './privacyNotice';
+import { AUTO_SCRUB_ROW_LABEL, autoScrubToggleLabel } from './controlsUi';
 import { hasSeenTouch } from './touchSeen';
 import { FINALE_WORLD_IDS, prizeMolarIconSvg } from './CityFinaleOverlay';
 import { molarFinishForGrade, type MolarFinish } from '../config/cityFinale';
@@ -323,6 +324,9 @@ export class CompanionHubOverlay implements OverlayView {
       setSfxVolume?: (v: number) => void;
       isReducedMotion?: () => boolean;
       onToggleReducedMotion?: () => void;
+      /** "Scrub automatically while moving" (the controls settings, this device only). */
+      isScrubWhileMoving?: () => boolean;
+      onToggleScrubWhileMoving?: () => void;
       getLanguage?: () => CoachLanguage;
       setLanguage?: (language: CoachLanguage) => void;
       /** Decides whether this launch offers the How to Play guide. */
@@ -1344,6 +1348,7 @@ export class CompanionHubOverlay implements OverlayView {
 
     if (this.activeModal === 'profile') {
       const reduced = Boolean(this.actions.isReducedMotion?.());
+      const autoScrub = Boolean(this.actions.isScrubWhileMoving?.());
       const rinseOn = readIncludeRinse();
       const reminders = readReminders();
       const week = brushWeek(save.dailySlotsByDate);
@@ -1420,6 +1425,18 @@ export class CompanionHubOverlay implements OverlayView {
                 class="btn btn-sm ${reduced ? 'btn-primary' : ''}"
               >
                 ${reduced ? '✓ Reduced Shake: ON' : 'Reduced Shake: OFF'}
+              </button>
+            </div>
+            <div class="row-between" style="margin-top:6px;background:rgba(4,16,28,0.68);border:1px solid rgba(148,184,204,0.2);border-radius:10px;padding:8px 10px;gap:8px;">
+              <span id="lbl-auto-scrub" style="font-size:0.78rem;color:#e0f2fe;">${AUTO_SCRUB_ROW_LABEL}</span>
+              <button
+                type="button"
+                id="btn-toggle-auto-scrub"
+                aria-pressed="${autoScrub ? 'true' : 'false'}"
+                aria-describedby="lbl-auto-scrub"
+                class="btn btn-sm ${autoScrub ? 'btn-primary' : ''}"
+              >
+                ${autoScrubToggleLabel(autoScrub)}
               </button>
             </div>
             <div style="font-size:0.78rem;color:var(--text-muted);margin-top:10px;">Brushing</div>
@@ -2342,6 +2359,13 @@ export class CompanionHubOverlay implements OverlayView {
     this.container.querySelector('#btn-toggle-reduce-motion')?.addEventListener('click', () => {
       syncPendingName();
       this.actions.onToggleReducedMotion?.();
+      this.actions.onPlayUiTap();
+      this.render();
+    });
+
+    this.container.querySelector('#btn-toggle-auto-scrub')?.addEventListener('click', () => {
+      syncPendingName();
+      this.actions.onToggleScrubWhileMoving?.();
       this.actions.onPlayUiTap();
       this.render();
     });

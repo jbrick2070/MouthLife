@@ -29,6 +29,9 @@ public struct ArcadeHudView: View {
     #if os(macOS)
     private let gamepadPauseStage: ObjectIdentifier?
     #endif
+    /// "Scrub automatically while moving" is on: the Mac shows the "Auto-scrub on" pill by the goal
+    /// line (web twin: `#hud-auto-scrub-pill`). Always false on iPhone and iPad in this release.
+    private let autoScrubOn: Bool
 
     /// The Floss ring's drag; resets by itself if the touch is cancelled.
     @GestureState private var flossDragOffset: CGSize = .zero
@@ -123,8 +126,10 @@ public struct ArcadeHudView: View {
         onPauseChanged: @escaping (Bool) -> Void = { _ in },
         split: DuoSplit? = nil,
         onLayoutChanged: @escaping () -> Void = {},
-        gamepadPauseStage: ObjectIdentifier? = nil
+        gamepadPauseStage: ObjectIdentifier? = nil,
+        autoScrubOn: Bool = false
     ) {
+        self.autoScrubOn = autoScrubOn
         self.split = split
         self.onLayoutChanged = onLayoutChanged
         #if os(macOS)
@@ -329,6 +334,9 @@ public struct ArcadeHudView: View {
             VStack(spacing: 8) {
                 topStrip
                 if !goalInStrip { goalLine }
+                #if os(macOS)
+                if autoScrubOn { autoScrubPill }
+                #endif
                 subPills
                 toastPill
                 #if os(macOS)
@@ -598,6 +606,21 @@ public struct ArcadeHudView: View {
     }
 
     /// The goal, in a row of its own under the top strip.
+    #if os(macOS)
+    /// "Auto-scrub on", beside the goal line while moving scrubs by itself. The legend and the focus
+    /// pill still say "Hold Space to scrub" in this release; this pill covers that.
+    private var autoScrubPill: some View {
+        Text(L10n.t("Auto-scrub on"))
+            .font(.system(.caption, design: .rounded, weight: .semibold))
+            .foregroundStyle(MLTheme.textPrimary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(Capsule().fill(Color.black.opacity(0.45)))
+            .overlay(Capsule().stroke(MLTheme.cyanAccent.opacity(0.5), lineWidth: 1))
+            .accessibilityAddTraits(.isStaticText)
+    }
+    #endif
+
     private var goalLine: some View {
         goalText
             .padding(.horizontal, 12)

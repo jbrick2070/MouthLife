@@ -1749,6 +1749,14 @@ textarea:focus-visible {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+/* "Auto-scrub on": beside the goal line while Scrub automatically while moving is on. */
+.hud-auto-scrub-pill {
+  margin-top: 4px;
+  width: fit-content;
+}
+.hud-auto-scrub-pill[hidden] {
+  display: none;
+}
 .pause-objective {
   margin: 0 0 8px;
   color: #fde68a;

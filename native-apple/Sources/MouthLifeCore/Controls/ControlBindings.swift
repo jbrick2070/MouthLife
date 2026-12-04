@@ -1,3 +1,5 @@
+import Foundation
+
 /// A key by its physical position: its USB HID keyboard usage (decimal), the same number on every
 /// layout and input source. The Mac reads it from `NSEvent.keyCode` (`init(macKeyCode:)`), the web
 /// from `KeyboardEvent.code` (twin: `src/engine/controls/controlBindings.ts`), and `GCKeyCode`'s raw
@@ -85,3 +87,97 @@ public enum ControlBindings {
         }
     }
 }
+
+// MARK: - Settings (mouthlife.controls.v1)
+
+/// The stored scrub mode. Frozen values: `hold`, `toggle` and `auto`.
+public enum ScrubMode: String, Sendable, CaseIterable {
+    case hold, toggle, auto
+}
+
+/// This device's controls settings (twin: the settings half of src/engine/controls/controlBindings.ts),
+/// pinned by tests/fixtures/controlBindings.json, settings. Kept beside the other comfort settings in
+/// `UserDefaults.standard` (the web keeps the same JSON in localStorage); never in the save, a Sync
+/// Code, `SaveStorageBackend` or the App Group. Frozen: the key, `v: 1`, the scrubMode values and HID
+/// tokens (`k:225`). Ship 1 owns only `scrubMode`. Every write is read-modify-write: fields this
+/// version does not know are kept as they were, and nothing is written until the player changes a
+/// setting.
+public struct ControlSettings: Equatable, Sendable {
+    public static let storageKey = "mouthlife.controls.v1"
+
+    public var scrubMode: ScrubMode = .hold
+    /// "Scrub automatically while moving": scrubMode is auto.
+    public var scrubWhileMoving: Bool { scrubMode == .auto }
+
+    public init(scrubMode: ScrubMode = .hold) {
+        self.scrubMode = scrubMode
+    }
+
+    /// Reads a stored value (nil when the key is missing), repairing what is wrong in it.
+    public static func parse(_ raw: String?) -> ControlSettings {
+        ControlSettings(scrubMode: scrubMode(storedObject(raw)?["scrubMode"]) ?? .hold)
+    }
+
+    /// The value to store after turning auto-scrub on or off. Turning it off goes back to the stored
+    /// `scrubModeBeforeAuto` (written by later versions) when it is hold or toggle, else to hold.
+    public static func withScrubWhileMoving(_ raw: String?, _ on: Bool) -> String {
+        var object = storedObject(raw) ?? ["v": 1]
+        let current = scrubMode(object["scrubMode"]) ?? .hold
+        let next: ScrubMode
+        if on {
+            next = .auto
+        } else if current != .auto {
+            next = current
+        } else if let before = scrubMode(object["scrubModeBeforeAuto"]), before != .auto {
+            next = before
+        } else {
+            next = .hold
+        }
+        object["scrubMode"] = next.rawValue
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes]),
+              let text = String(data: data, encoding: .utf8) else {
+            return #"{"scrubMode":"\#(next.rawValue)","v":1}"#
+        }
+        return text
+    }
+
+    private static func scrubMode(_ value: Any?) -> ScrubMode? {
+        (value as? String).flatMap(ScrubMode.init(rawValue:))
+    }
+
+    /// The stored object when it is a version-1 object, or nil (missing, not JSON, not an object,
+    /// another version).
+    private static func storedObject(_ raw: String?) -> [String: Any]? {
+        guard let raw, !raw.isEmpty,
+              let parsed = try? JSONSerialization.jsonObject(with: Data(raw.utf8), options: [.fragmentsAllowed]),
+              let object = parsed as? [String: Any],
+              let v = object["v"] as? NSNumber,
+              CFGetTypeID(v) != CFBooleanGetTypeID(),
+              v.doubleValue == 1 else { return nil }
+        return object
+    }
+}
+
+#if os(macOS)
+/// The Mac's controls settings in `UserDefaults` (iPhone and iPad neither read nor write the key in
+/// Ship 1). Reading never writes.
+public struct ControlSettingsStore {
+    public let defaults: UserDefaults
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    public func read() -> ControlSettings {
+        ControlSettings.parse(defaults.string(forKey: ControlSettings.storageKey))
+    }
+
+    /// Stores the player's choice by read-modify-write and returns what is now in effect.
+    @discardableResult
+    public func setScrubWhileMoving(_ on: Bool) -> ControlSettings {
+        let next = ControlSettings.withScrubWhileMoving(defaults.string(forKey: ControlSettings.storageKey), on)
+        defaults.set(next, forKey: ControlSettings.storageKey)
+        return ControlSettings.parse(next)
+    }
+}
+#endif

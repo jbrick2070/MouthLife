@@ -234,6 +234,12 @@ public final class AppCoordinator {
         }
     }
 
+    /// Settings' (and the pause card's) "Scrub automatically while moving": this Mac's controls
+    /// settings (`mouthlife.controls.v1` in UserDefaults.standard, never the save). iPhone and iPad
+    /// neither read nor write it in this release (always false there): their HUD stick already
+    /// scrubs while moving, and they have no keyboard or controller play yet.
+    public private(set) var scrubWhileMoving: Bool = false
+
     private var toastClearTask: Task<Void, Never>?
     private var brushResultClearTask: Task<Void, Never>?
     private var unsubscribeToken: (() -> Void)?
@@ -286,6 +292,11 @@ public final class AppCoordinator {
             self.reducedMotion = true
             self.sceneController.reducedMotion = true
         }
+        #if os(macOS)
+        // Reading never writes: the key appears only once the player changes the setting.
+        self.scrubWhileMoving = ControlSettingsStore().read().scrubWhileMoving
+        self.sceneController.setScrubWhileMoving(self.scrubWhileMoving)
+        #endif
         self.remindersOn = UserDefaults.standard.bool(forKey: Self.remindersOnDefaultsKey)
         // Off if Health access was taken away in the Health app since it was turned on.
         self.healthLogOn = UserDefaults.standard.bool(forKey: Self.healthLogDefaultsKey) && HealthBrushLog.isAllowed
@@ -2332,6 +2343,15 @@ public final class AppCoordinator {
         UserDefaults.standard.set(on, forKey: Self.reduceMotionDefaultsKey)
     }
 
+    /// "Scrub automatically while moving": takes effect on the next step and is stored by
+    /// read-modify-write (web twin: `InputManager.setScrubWhileMoving`). Mac only in this release.
+    public func setScrubWhileMoving(_ on: Bool) {
+        #if os(macOS)
+        scrubWhileMoving = ControlSettingsStore().setScrubWhileMoving(on).scrubWhileMoving
+        sceneController.setScrubWhileMoving(scrubWhileMoving)
+        #endif
+    }
+
     /// The system's Reduce Motion setting changed: the game follows it at once. It is never
     /// stored, and switching it off does not undo "Less Camera Motion" chosen in Settings here.
     public func systemReduceMotionChanged(_ reduce: Bool) {
@@ -2358,9 +2378,9 @@ public final class AppCoordinator {
     /// CompanionHubOverlay.ts.
     ///
     /// Kept are only the comfort settings (sound, language and voice, Less Camera Motion, the
-    /// whole-mouth panel) and the Apple Watch's pay-once ledger with its settings counter, so a
-    /// watch brush already paid is not paid again into the fresh save and the watch can accept
-    /// the reset settings. Brushes already written to Apple Health stay there: the app cannot read them.
+    /// whole-mouth panel, the controls settings) and the Apple Watch's pay-once ledger with its
+    /// settings counter, so a watch brush already paid is not paid again into the fresh save and
+    /// the watch can accept the reset settings. Brushes already written to Apple Health stay there: the app cannot read them.
     public func eraseSave() {
         NativeSoundEngine.shared.playUiTap()
         UserDefaults.standard.set(Date(), forKey: Self.watchEraseCutoffDefaultsKey)

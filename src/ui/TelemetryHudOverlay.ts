@@ -48,6 +48,7 @@ import {
   zoneIndexAt,
   zoneSegmentFill,
 } from './hudHelpers';
+import { autoScrubPillHtml } from './controlsUi';
 import { HOME_ICON_SVG } from './homeIcon';
 
 /** Must match the compact HUD media query in styles/main.css. */
@@ -531,6 +532,7 @@ export class TelemetryHudOverlay implements OverlayView {
           <div id="hud-districts" class="row-wrap" style="font-size:0.72rem;"></div>
         </div>
         <div id="hud-objective" class="hud-objective" role="status" aria-live="off"></div>
+        ${autoScrubPillHtml(this.input.isScrubWhileMoving())}
       </div>
 
       <div id="hud-toast" class="hud-toast" role="status" aria-live="polite" style="opacity:0;"></div>

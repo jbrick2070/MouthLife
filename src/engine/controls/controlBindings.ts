@@ -51,3 +51,94 @@ export function macKeyCodeFromHid(hid: number): number | null {
 export function hidToken(hid: number): string {
   return `k:${hid}`;
 }
+
+// ---------------------------------------------------------------- settings (mouthlife.controls.v1)
+//
+// This device's controls settings, kept beside the other comfort settings in localStorage (the app
+// keeps the same JSON in UserDefaults, on the Mac only for now). Never in the save, a Sync Code or
+// the backup file. Frozen: the key, `v: 1`, the scrubMode values and HID tokens (`k:225`).
+// Ship 1 owns only `scrubMode`. Every write is read-modify-write: fields this version does not know
+// are kept as they were, and nothing is written until the player changes a setting.
+
+export const CONTROLS_STORAGE_KEY = 'mouthlife.controls.v1';
+
+export type ScrubMode = 'hold' | 'toggle' | 'auto';
+const SCRUB_MODES: readonly ScrubMode[] = ['hold', 'toggle', 'auto'];
+
+export interface ControlSettings {
+  scrubMode: ScrubMode;
+  /** "Scrub automatically while moving": scrubMode is auto. */
+  scrubWhileMoving: boolean;
+}
+
+const asScrubMode = (value: unknown): ScrubMode | null =>
+  typeof value === 'string' && (SCRUB_MODES as readonly string[]).includes(value) ? (value as ScrubMode) : null;
+
+/** The stored object when it is a version-1 object, or null (missing, not JSON, not an object, other version). */
+function storedObject(raw: string | null): Record<string, unknown> | null {
+  if (raw === null || raw === '') return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const obj = parsed as Record<string, unknown>;
+  return obj.v === 1 ? obj : null;
+}
+
+/** Reads a stored value (null when the key is missing), repairing what is wrong in it. */
+export function parseControlSettings(raw: string | null): ControlSettings {
+  const scrubMode = asScrubMode(storedObject(raw)?.scrubMode) ?? 'hold';
+  return { scrubMode, scrubWhileMoving: scrubMode === 'auto' };
+}
+
+/**
+ * The value to store after turning auto-scrub on or off. Turning it off goes back to the stored
+ * `scrubModeBeforeAuto` (written by later versions) when it is hold or toggle, else to hold.
+ */
+export function withScrubWhileMoving(raw: string | null, on: boolean): string {
+  const obj: Record<string, unknown> = storedObject(raw) ?? { v: 1 };
+  const current = asScrubMode(obj.scrubMode) ?? 'hold';
+  let next: ScrubMode;
+  if (on) next = 'auto';
+  else if (current !== 'auto') next = current;
+  else {
+    const before = asScrubMode(obj.scrubModeBeforeAuto);
+    next = before && before !== 'auto' ? before : 'hold';
+  }
+  obj.scrubMode = next;
+  return JSON.stringify(obj);
+}
+
+type ReadStorage = Pick<Storage, 'getItem'>;
+type WriteStorage = Pick<Storage, 'getItem' | 'setItem'>;
+
+function defaultStorage(): WriteStorage | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+/** This device's controls settings. Reading never writes. */
+export function readControlSettings(storage: ReadStorage | null = defaultStorage()): ControlSettings {
+  try {
+    return parseControlSettings(storage?.getItem(CONTROLS_STORAGE_KEY) ?? null);
+  } catch {
+    return parseControlSettings(null);
+  }
+}
+
+/** Stores the player's choice. Returns false when it could not be kept past this visit. */
+export function writeScrubWhileMoving(on: boolean, storage: WriteStorage | null = defaultStorage()): boolean {
+  if (!storage) return false;
+  try {
+    storage.setItem(CONTROLS_STORAGE_KEY, withScrubWhileMoving(storage.getItem(CONTROLS_STORAGE_KEY), on));
+    return true;
+  } catch {
+    return false;
+  }
+}
