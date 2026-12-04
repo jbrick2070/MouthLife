@@ -515,16 +515,20 @@ public struct WatchImportLedger: Codable, Equatable, Sendable {
     public private(set) var pending: [String: PendingPayment]?
 
     /// A payment in progress: the day it counts for, that day's reward slots just before paying,
-    /// and the answer paying from those slots gives.
+    /// and the answer paying from those slots gives. `exact` is true when the payment marks the
+    /// save itself (`localPaidWatchSessions`), so whether it landed is read from there; nil for an
+    /// entry stored by an earlier build, which falls back to comparing the day's slots.
     public struct PendingPayment: Codable, Equatable, Sendable {
         public var dayKey: String
         public var slotBefore: DailySlotLog
         public var ack: WatchBrushAck
+        public var exact: Bool?
 
-        public init(dayKey: String, slotBefore: DailySlotLog, ack: WatchBrushAck) {
+        public init(dayKey: String, slotBefore: DailySlotLog, ack: WatchBrushAck, exact: Bool? = nil) {
             self.dayKey = dayKey
             self.slotBefore = slotBefore
             self.ack = ack
+            self.exact = exact
         }
     }
 
@@ -541,13 +545,14 @@ public struct WatchImportLedger: Codable, Equatable, Sendable {
     ///   setting is paid like a brush with the rinse step off.
     /// - `persist`: called with the ledger before the reward is paid and again after.
     ///
-    /// Before paying, the ledger stores the payment as pending, with the day's slots as they were.
-    /// If the app stops before the answer is stored, the resent record finds it pending (H03): when
-    /// the day's slots have moved on, the payment landed, and the stored answer goes back without
-    /// paying again; when they have not, nothing landed, and it is paid now. Every reward that pays
-    /// anything moves the day's slots, so a brush is never paid twice and never lost. (Only another
-    /// brush credited to the same day between the stop and the resend would read as "landed".)
-    /// Answers already stored, including zeros saved by earlier builds, are final.
+    /// Before paying, the ledger stores the payment as pending. The reward is paid with the
+    /// session's id, which goes into the save in the same write (`localPaidWatchSessions`). If the
+    /// app stops before the answer is stored, the resent record finds it pending (H03): when the
+    /// save holds the id, the payment landed, and the stored answer goes back without paying again;
+    /// when it does not, nothing landed, and it is paid now, whatever else was credited to that day
+    /// meanwhile (RD-WATCH). A pending entry from an earlier build has no such marker and still
+    /// reads "landed" from the day's slots having moved on. Answers already stored, including zeros
+    /// saved by earlier builds, are final.
     public mutating func apply(
         _ record: WatchBrushRecord,
         to saveSystem: SaveSystem,
@@ -557,8 +562,14 @@ public struct WatchImportLedger: Codable, Equatable, Sendable {
     ) -> WatchBrushAck {
         if let done = acks[record.sessionId] { return done }
         if let started = pending?[record.sessionId] {
-            let slotNow = saveSystem.getSave().dailySlotsByDate[started.dayKey] ?? DailySlotLog()
-            if slotNow != started.slotBefore {
+            let landed: Bool
+            if started.exact == true {
+                landed = saveSystem.getSave().localPaidWatchSessions?.contains(record.sessionId) == true
+            } else {
+                let slotNow = saveSystem.getSave().dailySlotsByDate[started.dayKey] ?? DailySlotLog()
+                landed = slotNow != started.slotBefore
+            }
+            if landed {
                 finish(started.ack)
                 persist(self)
                 return started.ack
@@ -594,7 +605,8 @@ public struct WatchImportLedger: Codable, Equatable, Sendable {
                 ionsAwarded: expected.ionsAwarded,
                 stampAwarded: expected.stampAwarded,
                 fullReward: expected.slotType == .full
-            )
+            ),
+            exact: true
         )
         pending = started
         persist(self)
@@ -604,7 +616,8 @@ public struct WatchImportLedger: Codable, Equatable, Sendable {
             fullBrush: inputs.fullBrush,
             rinseStepOff: inputs.rinseStepOff,
             date: now,
-            rewardDay: day
+            rewardDay: day,
+            paidSessionId: record.sessionId
         )
         let ack = WatchBrushAck(sessionId: record.sessionId, ionsAwarded: outcome.ionsAwarded, stampAwarded: outcome.stampAwarded, fullReward: outcome.slotType == .full)
         finish(ack)

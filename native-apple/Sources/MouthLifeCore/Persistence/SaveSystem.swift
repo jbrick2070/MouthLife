@@ -156,6 +156,12 @@ public func decodeSaveFromSyncCode(
 public final class SaveSystem {
     public static let storageKey = "mouthlife_save_v2"
     public static let syncCodePrefix = "ML2:"
+    /// Set to true in an encoder's `userInfo` to write the save's local-only fields
+    /// (`localPaidWatchSessions`). Only this device's own storage write sets it; Sync Codes and
+    /// backups never do, so their bytes are unchanged (RD-WATCH).
+    public static let includeLocalFieldsKey = CodingUserInfoKey(rawValue: "mouthlife.includeLocalFields")!
+    /// The most watch session ids a save remembers as paid here: the newest ones.
+    public static let localPaidWatchSessionsCap = 50
     public static let campaignUnlockOrder: [String] = [
         "world_1",
         "world_2",
@@ -581,6 +587,11 @@ public final class SaveSystem {
             base.qualityPreference = qPref
         }
 
+        // This device's own storage only (RD-WATCH); a merge never takes it from the other save.
+        if let rawPaid = obj["localPaidWatchSessions"] as? [Any] {
+            base.localPaidWatchSessions = Array(rawPaid.compactMap { $0 as? String }.suffix(localPaidWatchSessionsCap))
+        }
+
         // Worlds migration (V1 worldProgress vs V2 worlds)
         let rawWorlds = (version == 1 ? obj["worldProgress"] : obj["worlds"]) as? [String: Any]
         if let rawWorlds {
@@ -951,6 +962,8 @@ public final class SaveSystem {
         // A save from a newer version stays untouched until the player imports or erases (H02).
         guard !isPersistenceSuspended else { return }
         let encoder = JSONEncoder()
+        // This device's storage keeps the local-only fields too (never a Sync Code or backup).
+        encoder.userInfo[Self.includeLocalFieldsKey] = true
         guard let data = try? encoder.encode(currentSave),
               let serialized = String(data: data, encoding: .utf8)
         else {
@@ -1013,7 +1026,8 @@ public final class SaveSystem {
         rinseStepOff: Bool = false,
         date: Date = Date(),
         rewardDay: Date? = nil,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        paidSessionId: String? = nil
     ) -> PacerRewardOutcome {
         var next = currentSave
         let outcome = HabitBank.completeBrushAlong(
@@ -1026,6 +1040,12 @@ public final class SaveSystem {
             rewardDay: rewardDay,
             calendar: calendar
         )
+        // A watch session's id goes into the same write as its reward (RD-WATCH).
+        if let paidSessionId {
+            var paid = next.localPaidWatchSessions ?? []
+            if !paid.contains(paidSessionId) { paid.append(paidSessionId) }
+            next.localPaidWatchSessions = Array(paid.suffix(Self.localPaidWatchSessionsCap))
+        }
         let nowMs = Int64((date.timeIntervalSince1970 * 1000.0).rounded())
         _ = save(next, nowEpochMs: nowMs)
         bus.emit(.companionUpdated(state: currentSave.companion))
@@ -1376,6 +1396,8 @@ public final class SaveSystem {
         out.qualityPreference = current.qualityPreference
         out.worlds = worlds
         out.lastSavedEpochMs = max(current.lastSavedEpochMs, imported.lastSavedEpochMs)
+        // Which watch sessions were paid here is this device's own record: never another save's.
+        out.localPaidWatchSessions = current.localPaidWatchSessions
         return out
     }
 

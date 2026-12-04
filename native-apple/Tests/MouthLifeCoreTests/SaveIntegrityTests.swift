@@ -311,6 +311,105 @@ final class SaveIntegrityTests: XCTestCase {
         XCTAssertEqual(SaveSystem.mergeSaves(current: newer, imported: older).fluorideIons, 900)
     }
 
+    // RD-WATCH: the watch sessions paid here are written with the reward, in this device's storage
+    // only. Sync Codes stay byte-identical, and a merge never takes another save's list.
+    private func json(of code: String) throws -> [String: Any] {
+        var b64 = String(code.dropFirst(SaveSystem.syncCodePrefix.count))
+            .replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/")
+        while b64.count % 4 != 0 { b64 += "=" }
+        let data = try XCTUnwrap(Data(base64Encoded: b64))
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    private func localJson(_ save: MouthLifeSaveV2) throws -> String {
+        let encoder = JSONEncoder()
+        encoder.userInfo[SaveSystem.includeLocalFieldsKey] = true
+        return String(decoding: try encoder.encode(save), as: UTF8.self)
+    }
+
+    func testPaidWatchSessionsNeverReachASyncCode() throws {
+        let sys = SaveSystem(bus: EventBus(), storage: InMemorySaveStorage())
+        _ = sys.load(nowEpochMs: t0)
+        let without = sys.getSave()
+        var with = without
+        with.localPaidWatchSessions = ["a", "b"]
+        XCTAssertEqual(SaveSystem.encodeSaveToSyncCode(with), SaveSystem.encodeSaveToSyncCode(without))
+
+        sys.recordBrushAlongCompletion(withFlossBonus: false, date: Date(timeIntervalSince1970: Double(t0) / 1000), paidSessionId: "a")
+        XCTAssertEqual(sys.getSave().localPaidWatchSessions, ["a"])
+        let code = sys.exportSyncCode()
+        var stripped = sys.getSave()
+        stripped.localPaidWatchSessions = nil
+        XCTAssertEqual(code, SaveSystem.encodeSaveToSyncCode(stripped))
+        // What the web reads from the code: no new key.
+        XCTAssertNil(try json(of: code)["localPaidWatchSessions"])
+        XCTAssertNil(try SaveSystem.decodeSaveFromSyncCode(code, nowEpochMs: t0).localPaidWatchSessions)
+    }
+
+    func testPaidWatchSessionsAreStoredWithTheRewardAndReload() throws {
+        let storage = InMemorySaveStorage()
+        let sys = SaveSystem(bus: EventBus(), storage: storage)
+        _ = sys.load(nowEpochMs: t0)
+        let when = Date(timeIntervalSince1970: Double(t0) / 1000)
+        let before = sys.getSave().fluorideIons
+        let outcome = sys.recordBrushAlongCompletion(withFlossBonus: false, date: when, paidSessionId: "a")
+        // One write holds both the reward and the marker.
+        let raw = try XCTUnwrap(storage.readString(forKey: SaveSystem.storageKey))
+        let stored = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any])
+        XCTAssertEqual(stored["localPaidWatchSessions"] as? [String], ["a"])
+        XCTAssertEqual(stored["fluorideIons"] as? Int, before + outcome.ionsAwarded)
+
+        let reloaded = SaveSystem(bus: EventBus(), storage: storage)
+        XCTAssertEqual(reloaded.load(nowEpochMs: t0 + 1000).localPaidWatchSessions, ["a"])
+        // A brush with no watch session leaves the list alone.
+        reloaded.recordBrushAlongCompletion(withFlossBonus: false, date: when.addingTimeInterval(1))
+        XCTAssertEqual(reloaded.getSave().localPaidWatchSessions, ["a"])
+    }
+
+    func testPaidWatchSessionsKeepTheNewestFifty() {
+        let sys = SaveSystem(bus: EventBus(), storage: InMemorySaveStorage())
+        _ = sys.load(nowEpochMs: t0)
+        let when = Date(timeIntervalSince1970: Double(t0) / 1000)
+        for i in 0..<60 { sys.recordBrushAlongCompletion(withFlossBonus: false, date: when, paidSessionId: "s\(i)") }
+        XCTAssertEqual(sys.getSave().localPaidWatchSessions, (10..<60).map { "s\($0)" })
+        let read = SaveSystem.migrateSave(
+            jsonObject: ["schemaVersion": 2, "localPaidWatchSessions": (0..<60).map { "s\($0)" }],
+            nowEpochMs: t0
+        )
+        XCTAssertEqual(read.localPaidWatchSessions, (10..<60).map { "s\($0)" })
+    }
+
+    func testImportAndCloudReconcileKeepThisDevicesPaidWatchSessions() throws {
+        let sys = SaveSystem(bus: EventBus(), storage: InMemorySaveStorage())
+        _ = sys.load(nowEpochMs: t0)
+        sys.recordBrushAlongCompletion(withFlossBonus: false, date: Date(timeIntervalSince1970: Double(t0) / 1000), paidSessionId: "mine")
+
+        // A code crafted to carry another list, newer than this save.
+        var other = SaveSystem.createDefaultSave(nowEpochMs: t0 + 10_000)
+        other.saveRevision = 40
+        other.localPaidWatchSessions = ["theirs"]
+        other.worlds["world_1"]?.completed = true
+        other.worlds["world_1"]?.timesCleared = 1
+        let crafted = SaveSystem.syncCodePrefix + Data(try localJson(other).utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+        let imported = try sys.importSyncCode(crafted, nowEpochMs: t0 + 20_000)
+        XCTAssertEqual(imported.worlds["world_1"]?.completed, true)
+        XCTAssertEqual(imported.localPaidWatchSessions, ["mine"])
+        XCTAssertEqual(try sys.importSyncCode(crafted, preferImported: true, nowEpochMs: t0 + 25_000).localPaidWatchSessions, ["mine"])
+
+        // An iCloud copy (another device's storage) with its own list.
+        var cloud = SaveSystem.createDefaultSave(nowEpochMs: t0 + 30_000)
+        cloud.saveRevision = 90
+        cloud.playerProfile.displayName = "Edited Elsewhere"
+        cloud.localPaidWatchSessions = ["cloud"]
+        XCTAssertTrue(sys.reconcileExternalStorageEvent(try localJson(cloud), nowEpochMs: t0 + 40_000))
+        XCTAssertEqual(sys.getSave().playerProfile.displayName, "Edited Elsewhere")
+        XCTAssertEqual(sys.getSave().localPaidWatchSessions, ["mine"])
+    }
+
     func testSharesTheThirtyFiveDayRuleWithTheDailyLogPrune() {
         XCTAssertEqual(HabitBank.logRetentionDays, 35)
         // Local midnight of the day against the instant 35 days before the reference.

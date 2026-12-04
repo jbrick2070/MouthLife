@@ -470,7 +470,7 @@ final class WatchRitualTests: XCTestCase {
         XCTAssertFalse(tip.stampAwarded)
     }
 
-    func testThePhoneReservesBeforePayingAndKeepsToItsOwnRinseSetting() {
+    func testThePhoneReservesBeforePayingAndKeepsToItsOwnRinseSetting() throws {
         func fresh() -> SaveSystem {
             let sys = SaveSystem(bus: EventBus(), storage: InMemorySaveStorage())
             _ = sys.load(nowEpochMs: 1_800_000_000_000)
@@ -526,6 +526,55 @@ final class WatchRitualTests: XCTestCase {
         let legacy = Data(#"{"acks":{"old":{"sessionId":"old","ionsAwarded":0,"stampAwarded":false,"fullReward":false}},"order":["old"]}"#.utf8)
         let decoded = try? JSONDecoder().decode(WatchImportLedger.self, from: legacy)
         XCTAssertEqual(decoded?.ack(for: "old")?.ionsAwarded, 0)
+
+        // RD-WATCH (a): the app stopped before paying, then a brush here was paid on the same day
+        // before the watch sent A again. The day's slots moved, but A never landed: it is paid now,
+        // once, and the watch is told what was really paid.
+        var stoppedThenPhoneBrush = saved[0]
+        let phoneFirst = fresh()
+        let start = phoneFirst.getSave().fluorideIons
+        let phoneReward = phoneFirst.recordBrushAlongCompletion(withFlossBonus: false, date: t0).ionsAwarded
+        XCTAssertGreaterThan(phoneReward, 0)
+        let afterPhone = phoneFirst.getSave().fluorideIons
+        let resentAfterPhone = stoppedThenPhoneBrush.apply(rec, to: phoneFirst, now: t0)
+        XCTAssertEqual(phoneFirst.getSave().fluorideIons, start + phoneReward + 75)
+        XCTAssertEqual(resentAfterPhone.ionsAwarded, phoneFirst.getSave().fluorideIons - afterPhone)
+        XCTAssertEqual(stoppedThenPhoneBrush.apply(rec, to: phoneFirst, now: t0), resentAfterPhone)
+        XCTAssertEqual(phoneFirst.getSave().fluorideIons, start + phoneReward + 75)
+
+        // (b) A was paid, the answer was lost, another brush was paid on the same day, then A came
+        // again: A is not paid again.
+        var paidThenPhoneBrush = saved[0]
+        let paidTwice = fresh()
+        var payer = WatchImportLedger()
+        _ = payer.apply(rec, to: paidTwice, now: t0)
+        _ = paidTwice.recordBrushAlongCompletion(withFlossBonus: false, date: t0)
+        let settled = paidTwice.getSave().fluorideIons
+        XCTAssertEqual(paidThenPhoneBrush.apply(rec, to: paidTwice, now: t0), ack)
+        XCTAssertEqual(paidTwice.getSave().fluorideIons, settled)
+
+        // (d) A pending payment stored by an earlier build (no exact marker) still uses the slots:
+        // unchanged slots pay now, moved slots read as landed.
+        func legacyPending() throws -> WatchImportLedger {
+            var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(saved[0])) as? [String: Any])
+            var pending = try XCTUnwrap(json["pending"] as? [String: Any])
+            var entry = try XCTUnwrap(pending["a"] as? [String: Any])
+            entry.removeValue(forKey: "exact")
+            pending["a"] = entry
+            json["pending"] = pending
+            return try JSONDecoder().decode(WatchImportLedger.self, from: JSONSerialization.data(withJSONObject: json))
+        }
+        var legacyUnmoved = try legacyPending()
+        let legacyUnpaid = fresh()
+        let legacyStart = legacyUnpaid.getSave().fluorideIons
+        XCTAssertEqual(legacyUnmoved.apply(rec, to: legacyUnpaid, now: t0), ack)
+        XCTAssertEqual(legacyUnpaid.getSave().fluorideIons, legacyStart + 75)
+        var legacyMoved = try legacyPending()
+        let legacyMovedSys = fresh()
+        _ = legacyMovedSys.recordBrushAlongCompletion(withFlossBonus: false, date: t0)
+        let legacyMovedIons = legacyMovedSys.getSave().fluorideIons
+        XCTAssertEqual(legacyMoved.apply(rec, to: legacyMovedSys, now: t0), ack)
+        XCTAssertEqual(legacyMovedSys.getSave().fluorideIons, legacyMovedIons)
     }
 
     // M05: rinse on with the phone clock ahead, the clock corrected, rinse off: the watch takes the off.

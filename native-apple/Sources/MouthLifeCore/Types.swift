@@ -644,6 +644,12 @@ public struct MouthLifeSaveV2: Codable, Equatable, Sendable {
     public var unlockedHistoryNotes: [String]
     public var qualityPreference: QualityPreference
     public var worlds: [String: WorldRecord]
+    /// Apple Watch sessions paid into this save on this device, newest last (at most
+    /// `SaveSystem.localPaidWatchSessionsCap`). Written in the same storage write as the reward, so
+    /// a resent watch record can tell exactly whether it landed (RD-WATCH). Local only: encoded
+    /// only when the encoder's `SaveSystem.includeLocalFieldsKey` is true (this device's storage),
+    /// never into a Sync Code or a backup, and a merge always keeps this device's list.
+    public var localPaidWatchSessions: [String]?
 
     public init(
         schemaVersion: Int = 2,
@@ -661,7 +667,8 @@ public struct MouthLifeSaveV2: Codable, Equatable, Sendable {
         equippedUpgrades: EquippedUpgrades = EquippedUpgrades(),
         unlockedHistoryNotes: [String] = ["cosmic_hydroxyapatite"],
         qualityPreference: QualityPreference = .auto,
-        worlds: [String: WorldRecord] = [:]
+        worlds: [String: WorldRecord] = [:],
+        localPaidWatchSessions: [String]? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.saveRevision = saveRevision
@@ -679,6 +686,39 @@ public struct MouthLifeSaveV2: Codable, Equatable, Sendable {
         self.unlockedHistoryNotes = unlockedHistoryNotes
         self.qualityPreference = qualityPreference
         self.worlds = worlds
+        self.localPaidWatchSessions = localPaidWatchSessions
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, saveRevision, lastSavedEpochMs, hasSeenCosmicIntro, playerProfile, companion
+        case totalBrushStamps, fluorideIons, dailySlotsByDate, pendingSupplyBeacons, remineralizedOverdriveRuns
+        case unlockedUpgrades, equippedUpgrades, unlockedHistoryNotes, qualityPreference, worlds
+        case localPaidWatchSessions
+    }
+
+    // Decoding stays synthesized (an optional reads with decodeIfPresent). Encoding writes the shared
+    // fields in declaration order, exactly as before, and the local list only for this device's storage.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(schemaVersion, forKey: .schemaVersion)
+        try c.encode(saveRevision, forKey: .saveRevision)
+        try c.encode(lastSavedEpochMs, forKey: .lastSavedEpochMs)
+        try c.encode(hasSeenCosmicIntro, forKey: .hasSeenCosmicIntro)
+        try c.encode(playerProfile, forKey: .playerProfile)
+        try c.encode(companion, forKey: .companion)
+        try c.encode(totalBrushStamps, forKey: .totalBrushStamps)
+        try c.encode(fluorideIons, forKey: .fluorideIons)
+        try c.encode(dailySlotsByDate, forKey: .dailySlotsByDate)
+        try c.encode(pendingSupplyBeacons, forKey: .pendingSupplyBeacons)
+        try c.encode(remineralizedOverdriveRuns, forKey: .remineralizedOverdriveRuns)
+        try c.encode(unlockedUpgrades, forKey: .unlockedUpgrades)
+        try c.encode(equippedUpgrades, forKey: .equippedUpgrades)
+        try c.encode(unlockedHistoryNotes, forKey: .unlockedHistoryNotes)
+        try c.encode(qualityPreference, forKey: .qualityPreference)
+        try c.encode(worlds, forKey: .worlds)
+        if encoder.userInfo[SaveSystem.includeLocalFieldsKey] as? Bool == true {
+            try c.encodeIfPresent(localPaidWatchSessions, forKey: .localPaidWatchSessions)
+        }
     }
 }
 
