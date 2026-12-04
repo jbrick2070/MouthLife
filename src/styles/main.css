@@ -2708,6 +2708,52 @@ textarea:focus-visible {
   border-top: 1px solid rgba(94, 234, 212, 0.16);
 }
 
+@media (orientation: landscape) and (max-width: 1024px) and (max-height: 480px) {
+  /* Let the report and its actions share one scroller. At large system text sizes,
+     a fixed action row can take the entire height of the card. */
+  .hub-shell.mission-report-shell {
+    grid-template-columns: minmax(0, 1fr) min(calc(100% - 8px), max(400px, 60%));
+  }
+
+  .mission-report-shell .hub-top-bar {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    overflow-wrap: anywhere;
+  }
+  .mission-report-shell .hub-top-bar > .row-wrap,
+  .mission-report-shell .report-grade-pill {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+  .mission-report-shell .report-grade-pill {
+    white-space: normal;
+  }
+  .mission-report-shell #btn-report-mute {
+    flex-shrink: 0;
+  }
+
+  .hub-shell.mission-report-shell .cosmic-card {
+    display: block;
+    overflow: hidden auto;
+    overflow-wrap: anywhere;
+    scroll-padding-block: 4px;
+  }
+  .mission-report-shell .report-scroll-body {
+    overflow: visible;
+  }
+  .mission-report-shell .shield-grid,
+  .mission-report-shell .report-sticky-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mission-report-shell .mini-meter-label > :first-child {
+    overflow: visible;
+    white-space: normal;
+  }
+  .mission-report-shell .report-scroll-body .row-between {
+    flex-wrap: wrap;
+  }
+}
+
 /* ------------------------------------------------------------------
    3-stage Brush-Along pacer: mirror compass, countdown, floss and rinse
    ------------------------------------------------------------------ */
