@@ -139,6 +139,7 @@ export class InputManager {
   /** Called when Start requests the Pause card during gameplay. */
   onPauseRequested: (() => void) | null = null;
   onPauseMenuCommand: ((command: PauseMenuGamepadCommand) => void) | null = null;
+  onCosmicIntroGamepadSample: ((sample: GamepadSnapshot) => void) | null = null;
   private pendingRinse = false;
   private pendingDisclose = false;
 
@@ -671,6 +672,15 @@ export class InputManager {
     this.padAimLatched &&= snap.aimX !== 0 || snap.aimZ !== 0;
     this.padScrubLatched &&= snap.scrubHeld;
 
+    const mode = this.currentModeGetter();
+    if (mode === 'COSMIC_INTRO') {
+      this.padState = GAMEPAD_IDLE;
+      this.clearPendingPadAbilities();
+      if (snap.anyInput) this.onUserGesture?.();
+      this.onCosmicIntroGamepadSample?.(snap);
+      return;
+    }
+
     // While the card owns input, gameplay stays neutral while button history keeps advancing.
     const paused = this.gameplayPausedGetter();
     const pauseMenuCovered = this.pauseMenuCoveredGetter();
@@ -709,7 +719,6 @@ export class InputManager {
     }
     if (!snap.connected) return;
     if (snap.anyInput) this.onUserGesture?.();
-    const mode = this.currentModeGetter();
     if ((mode === 'ARCADE' || mode === 'PULP_RESCUE') && !snap.pausePressed) {
       if (snap.flossPressed) this.pendingPadFloss = true;
       if (snap.rinsePressed) this.pendingPadRinse = true;

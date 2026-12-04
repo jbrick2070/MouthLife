@@ -1,5 +1,24 @@
 import { DisposerBag, type EventBus } from '../engine/EventBus';
+import type { GamepadSnapshot } from '../engine/GamepadInput';
+import { readMenuGamepad } from '../engine/pauseMenuGamepad';
 import type { OverlayView } from '../engine/types';
+import { isEditableEventTarget } from './hudHelpers';
+
+const PRIMARY_ACTION = '#btn-next-beat, #btn-finish-cosmic';
+const INTRO_CONTROLLER_TARGETS = [
+  '#btn-cosmic-mute', '#btn-skip-cosmic', '#btn-cosmic-restore',
+  '[data-mohs-idx]', '#btn-prev-beat', PRIMARY_ACTION,
+].join(', ');
+
+function isVisible(el: Element): boolean {
+  return el.isConnected && !el.closest('[hidden], [inert], [aria-hidden="true"]')
+    && el.getClientRects().length > 0
+    && el.ownerDocument.defaultView?.getComputedStyle(el).visibility === 'visible';
+}
+
+function isEligibleButton(el: HTMLButtonElement | null): el is HTMLButtonElement {
+  return el !== null && !el.matches(':disabled, [aria-disabled="true"]') && isVisible(el);
+}
 
 interface MohsEntry {
   hardness: string;
@@ -93,13 +112,13 @@ const COSMIC_BEATS: readonly BeatSpec[] = [
  */
 export function resolveFocusSelector(
   prev: { id?: string; mohsIdx?: string },
-  exists: (selector: string) => boolean
+  isEligible: (selector: string) => boolean
 ): string | null {
   const candidates: string[] = [];
   if (prev.mohsIdx !== undefined) candidates.push(`[data-mohs-idx="${prev.mohsIdx}"]`);
   if (prev.id) candidates.push(`#${prev.id}`);
   candidates.push('#btn-next-beat', '#btn-finish-cosmic');
-  return candidates.find(exists) ?? null;
+  return candidates.find(isEligible) ?? null;
 }
 
 export class CosmicIntroOverlay implements OverlayView {
@@ -107,6 +126,10 @@ export class CosmicIntroOverlay implements OverlayView {
   private beatIndex = 0;
   private selectedMohsIdx = 2; // Default highlight on Tooth Enamel (5.0)
   private container: HTMLElement | null = null;
+  private restoreSheet: HTMLElement | null = null;
+  private controllerDirectionHeld = false;
+  private controllerSurface: 'covered' | 'editing' | 'restore' | number | null = null;
+  private controllerFocus: HTMLButtonElement | null = null;
 
   constructor(
     private readonly callbacks: {
@@ -124,26 +147,20 @@ export class CosmicIntroOverlay implements OverlayView {
     }
   ) {}
 
-  private restoreOpen = false;
-
   private keyHandler = (e: KeyboardEvent): void => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (this.restoreOpen) {
+    if (this.restoreSheet) {
       if (e.key === 'Escape' && !e.isComposing) this.closeRestore();
       return; // typing a code must not turn the pages
     }
     if (e.key === 'ArrowRight') {
       if (this.beatIndex < COSMIC_BEATS.length - 1) {
-        this.beatIndex++;
-        this.callbacks.onBeatChanged(this.beatIndex);
-        this.render();
+        this.changeBeat(1);
       } else {
         this.callbacks.onFinishOrSkip();
       }
     } else if (e.key === 'ArrowLeft' && this.beatIndex > 0) {
-      this.beatIndex--;
-      this.callbacks.onBeatChanged(this.beatIndex);
-      this.render();
+      this.changeBeat(-1);
     } else if (e.key === 'Escape') {
       this.callbacks.onFinishOrSkip();
     }
@@ -151,12 +168,95 @@ export class CosmicIntroOverlay implements OverlayView {
 
   /** Android Back button: closes the restore card if open, otherwise finishes/skips the intro. */
   handleBackPress(): boolean {
-    if (this.restoreOpen) {
+    this.clearControllerFocus();
+    if (this.restoreSheet) {
       this.closeRestore();
     } else {
       this.callbacks.onFinishOrSkip();
     }
     return true;
+  }
+
+  private changeBeat(direction: -1 | 1): void {
+    this.beatIndex += direction;
+    this.controllerSurface = null;
+    this.callbacks.onBeatChanged(this.beatIndex);
+    this.render();
+  }
+
+  private clearControllerFocus(): void {
+    this.controllerFocus?.classList.remove('controller-intro-focus');
+    this.controllerFocus = null;
+  }
+
+  private clearControllerFocusOnOtherInput = (event: Event): void => {
+    if (event.isTrusted) this.clearControllerFocus();
+  };
+
+  private focusFromController(button: HTMLButtonElement): void {
+    this.clearControllerFocus();
+    this.controllerFocus = button;
+    button.classList.add('controller-intro-focus');
+    button.focus({ preventScroll: true });
+    button.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  }
+
+  handleGamepadSample(sample: GamepadSnapshot, covered: boolean): void {
+    const container = this.container;
+    if (!container?.isConnected || !sample.connected) {
+      this.controllerDirectionHeld = false;
+      return;
+    }
+
+    const doc = container.ownerDocument;
+    const focused = doc.activeElement;
+    const editing = focused?.matches('input') || isEditableEventTarget(focused);
+    const otherModal = Array.from(doc.querySelectorAll('[aria-modal="true"]')).some(
+      (modal) => !this.restoreSheet?.contains(modal) && isVisible(modal),
+    );
+    const surface = covered || otherModal ? 'covered' : editing ? 'editing'
+      : this.restoreSheet ? 'restore' : this.beatIndex;
+    // The controller's button history still advances in an editor or behind a cover. Consume the
+    // first sample in each new context too, and keep its held direction latched until neutral.
+    const changed = surface !== this.controllerSurface;
+    this.controllerSurface = surface;
+    const menu = readMenuGamepad(this.controllerDirectionHeld, changed ? { ...sample, baseline: true } : sample);
+    this.controllerDirectionHeld = menu.directionHeld;
+    if (!menu.command || surface === 'covered' || surface === 'editing') return;
+
+    if (surface === 'restore') {
+      const close = this.restoreSheet?.querySelector<HTMLButtonElement>('#btn-restore-close') ?? null;
+      if (!isEligibleButton(close)) return;
+      if (menu.command === 'back' || (menu.command === 'confirm' && focused === close)) {
+        this.focusFromController(close);
+        close.click();
+      } else if (menu.command === 'confirm') {
+        this.focusFromController(close);
+      }
+      return;
+    }
+
+    const targets = Array.from(container.querySelectorAll<HTMLButtonElement>(INTRO_CONTROLLER_TARGETS))
+      .filter(isEligibleButton);
+    const current = targets.findIndex((button) => button === focused);
+    const primary = targets.find((button) => button.matches(PRIMARY_ACTION));
+    if (menu.command === 'back') {
+      const back = targets.find((button) => button.id === 'btn-prev-beat');
+      if (back) {
+        this.focusFromController(targets[current] ?? back);
+        back.click();
+      }
+    } else if (current === -1) {
+      if (primary) this.focusFromController(primary);
+    } else if (menu.command === 'confirm') {
+      const target = targets[current];
+      this.focusFromController(target);
+      if (target.id === 'btn-cosmic-restore') this.openRestore('controller');
+      else target.click();
+    } else {
+      const offset = menu.command === 'previous' ? -1 : 1;
+      this.focusFromController(targets[Math.min(targets.length - 1, Math.max(0, current + offset))]);
+    }
   }
 
   private syncMuteUi(): void {
@@ -174,6 +274,10 @@ export class CosmicIntroOverlay implements OverlayView {
     this.container.className = 'hub-shell cosmic-intro-shell';
     root.appendChild(this.container);
     window.addEventListener('keydown', this.keyHandler);
+    for (const event of ['keydown', 'pointerdown', 'click']) {
+      window.addEventListener(event, this.clearControllerFocusOnOtherInput, true);
+      this.disposers.add(() => window.removeEventListener(event, this.clearControllerFocusOnOtherInput, true));
+    }
     if (this.callbacks.bus) {
       this.disposers.add(this.callbacks.bus.on('audio:changed', () => this.syncMuteUi()));
     }
@@ -189,11 +293,15 @@ export class CosmicIntroOverlay implements OverlayView {
     if (!this.container) return;
     const prevEl = document.activeElement as HTMLElement | null;
     const hadFocus = !!prevEl && this.container.contains(prevEl);
+    const wasController = hadFocus && prevEl === this.controllerFocus;
     const prev = { id: prevEl?.id || undefined, mohsIdx: prevEl?.dataset?.mohsIdx };
+    this.clearControllerFocus();
     this.renderMarkup();
     if (hadFocus) {
-      const sel = resolveFocusSelector(prev, (q) => !!this.container?.querySelector(q));
-      if (sel) this.container.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true });
+      const sel = resolveFocusSelector(prev, (q) => isEligibleButton(this.container?.querySelector(q) ?? null));
+      const target = sel ? this.container.querySelector<HTMLButtonElement>(sel) : null;
+      if (target && wasController) this.focusFromController(target);
+      else target?.focus({ preventScroll: true });
     }
   }
 
@@ -328,17 +436,13 @@ export class CosmicIntroOverlay implements OverlayView {
 
     this.container.querySelector('#btn-prev-beat')?.addEventListener('click', () => {
       if (this.beatIndex > 0) {
-        this.beatIndex--;
-        this.callbacks.onBeatChanged(this.beatIndex);
-        this.render();
+        this.changeBeat(-1);
       }
     });
 
     this.container.querySelector('#btn-next-beat')?.addEventListener('click', () => {
       if (this.beatIndex < COSMIC_BEATS.length - 1) {
-        this.beatIndex++;
-        this.callbacks.onBeatChanged(this.beatIndex);
-        this.render();
+        this.changeBeat(1);
       }
     });
 
@@ -368,10 +472,11 @@ export class CosmicIntroOverlay implements OverlayView {
    * A small sheet over the Prologue for a returning player on a new device: paste the Sync Code from
    * the other device and the progress comes across (merged, never overwritten), then Home.
    */
-  private openRestore(): void {
-    if (!this.container || this.restoreOpen) return;
-    this.restoreOpen = true;
+  private openRestore(modality: 'controller' | 'default' = 'default'): void {
+    if (!this.container || this.restoreSheet) return;
+    this.controllerSurface = null;
     const sheet = document.createElement('div');
+    this.restoreSheet = sheet;
     sheet.className = 'modal-backdrop ui-interactive';
     sheet.id = 'cosmic-restore';
     sheet.innerHTML = `
@@ -395,7 +500,8 @@ export class CosmicIntroOverlay implements OverlayView {
     sheet.addEventListener('click', (e) => {
       if (e.target === sheet) this.closeRestore();
     });
-    sheet.querySelector('#btn-restore-close')?.addEventListener('click', () => this.closeRestore());
+    const close = sheet.querySelector<HTMLButtonElement>('#btn-restore-close');
+    close?.addEventListener('click', () => this.closeRestore());
     sheet.querySelector('#btn-restore-paste')?.addEventListener('click', () => {
       const clip = navigator.clipboard;
       if (!clip?.readText) {
@@ -423,18 +529,29 @@ export class CosmicIntroOverlay implements OverlayView {
       }
       txt?.focus();
     });
-    txt?.focus();
+    if (modality === 'controller' && close) this.focusFromController(close);
+    else txt?.focus();
   }
 
   private closeRestore(): void {
-    this.restoreOpen = false;
-    this.container?.querySelector('#cosmic-restore')?.remove();
-    this.container?.querySelector<HTMLElement>('#btn-cosmic-restore')?.focus({ preventScroll: true });
+    const wasController = this.controllerFocus?.id === 'btn-restore-close'
+      && this.controllerFocus.ownerDocument.activeElement === this.controllerFocus;
+    this.clearControllerFocus();
+    this.controllerSurface = null;
+    this.restoreSheet?.remove();
+    this.restoreSheet = null;
+    const opener = this.container?.querySelector<HTMLButtonElement>('#btn-cosmic-restore');
+    if (opener && wasController) this.focusFromController(opener);
+    else opener?.focus({ preventScroll: true });
   }
 
   dispose(): void {
     window.removeEventListener('keydown', this.keyHandler);
     this.disposers.disposeAll();
+    this.clearControllerFocus();
+    this.controllerSurface = null;
+    this.controllerDirectionHeld = false;
+    this.restoreSheet = null;
     this.container?.remove();
     this.container = null;
   }
