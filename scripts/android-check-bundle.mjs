@@ -54,7 +54,9 @@ if (!wantTest && minCode === null) {
   usage('A production check needs --min-version-code N: the highest versionCode Play has already seen.');
 }
 
-const git = (...a) => spawnSync('git', ['-C', ROOT, ...a], { encoding: 'utf8' });
+// git status can list a whole untracked tree; past this, spawnSync stops with ENOBUFS.
+const GIT_MAX_BUFFER = 64 * 1024 * 1024;
+const git = (...a) => spawnSync('git', ['-C', ROOT, ...a], { encoding: 'utf8', maxBuffer: GIT_MAX_BUFFER });
 const walk = (dir) => readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? walk(join(dir, n)) : [join(dir, n)]));
 // Relative path -> SHA-256, leaving out anything under a name that starts with a dot.
 const tree = (root) => new Map(walk(root)
@@ -101,6 +103,8 @@ try {
 
   // vite copies public/ to the top of the build and the native Music folder to music/, unchanged;
   // only index.html and assets/ are its own output. Every other bundle file must be in Git at source.
+  // Gap: a file put in public/assets/ also lands in assets/, so this rule cannot see it; the git
+  // status rule below still fails while that file is in the checkout.
   if (source) {
     const copied = [['music/', 'native-apple/MouthLifeApp/Music/'], ['', 'public/']];
     const listed = git('ls-tree', '-r', '-z', source, '--', 'public', 'native-apple/MouthLifeApp/Music');
@@ -126,7 +130,11 @@ try {
 
   // `all` names each untracked file rather than only its new folder; .gitignore'd files stay out.
   const dirty = git('status', '--porcelain', '--untracked-files=all', '--', ...WEB_INPUTS);
-  if (dirty.status !== 0) throw new Error(`git status failed: ${dirty.stderr.trim()}`);
+  if (dirty.error?.code === 'ENOBUFS') {
+    throw new Error(`git status listed more than ${GIT_MAX_BUFFER / 1024 / 1024} MB of uncommitted or untracked ` +
+      `web files; look for a large folder copied into public/, src/ or the Music folder (git status -- ${WEB_INPUTS.join(' ')})`);
+  }
+  if (dirty.error || dirty.status !== 0) throw new Error(`git status failed: ${dirty.error?.message ?? dirty.stderr.trim()}`);
   const changes = dirty.stdout.split('\n').map((l) => l.trim()).filter(Boolean);
   if (changes.length) {
     failures.push(`web sources have uncommitted changes or untracked files (?? = untracked), so the bundle ` +

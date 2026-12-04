@@ -82,8 +82,9 @@ Fold, open flat and half open) and a tablet.
      bundle's web files with `dist/`, checks the markers, the revision rule above, that every file vite
      copies verbatim (from `public/` and the Music folder) is committed byte for byte at that
      revision, that no web source is uncommitted or untracked, the package and that versionCode is
-     above N (required for production: it exits 2 without it). Exit 0 is
-     required before an upload.
+     above N (required for production: it exits 2 without it). Exit 0 is required before an
+     upload. One gap: a file under `public/assets/` lands in vite's own `assets/` output, which the
+     committed-file rule skips; the untracked rule still catches it while it is in the checkout.
    - Debug builds (Run/Debug, `assembleDebug`, `connectedDebugAndroidTest`) skip `verifyReleaseWebAssets`.
      `./gradlew build` and `./gradlew test` include the release unit tests and so run it; in a
      checkout that has not been synced, use `./gradlew testDebugUnitTest`.

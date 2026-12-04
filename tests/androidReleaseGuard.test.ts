@@ -47,9 +47,23 @@ describe.skipIf(!canRun)('android-check-bundle.mjs and files Git does not know',
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, body);
   };
+  /** The host's environment minus every GIT_* variable and the user's Git config, so a GIT_DIR,
+   * GIT_INDEX_FILE or global setting on the machine cannot reach the throwaway repositories. */
+  const hermetic = (extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => {
+    const env: NodeJS.ProcessEnv = {};
+    for (const [k, v] of Object.entries(process.env)) if (!k.startsWith('GIT_')) env[k] = v;
+    return {
+      ...env,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com',
+      GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com',
+      ...extra,
+    };
+  };
   const git = (repo: string, ...args: string[]): string => {
     const r = spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com',
-      '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { encoding: 'utf8' });
+      '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { encoding: 'utf8', env: hermetic() });
     if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
     return r.stdout.trim();
   };
@@ -105,7 +119,7 @@ describe.skipIf(!canRun)('android-check-bundle.mjs and files Git does not know',
   }
 
   function check(repo: string, sdk: string, ...args: string[]): { code: number | null; out: string; err: string } {
-    const env: NodeJS.ProcessEnv = { ...process.env, ANDROID_HOME: sdk };
+    const env = hermetic({ ANDROID_HOME: sdk });
     delete env.MOUTHLIFE_DIST;
     const r = spawnSync(process.execPath, [join(repo, 'scripts', 'android-check-bundle.mjs'), ...args], { encoding: 'utf8', env });
     return { code: r.status, out: r.stdout, err: r.stderr };
