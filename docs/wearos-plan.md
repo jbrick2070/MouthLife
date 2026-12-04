@@ -34,7 +34,7 @@ The audience is everyone who brushes: all ages. Nothing here is worded or design
 
 **Non-goals for the first release.**
 
-- No game, Home, widgets or reminders on the watch. No Tile and no complication (owner question Q2).
+- No game, Home, widgets or reminders on the watch. A "Brush" Tile and a complication that open Ready are in scope (owner, 2026-12-04; slice W4b).
 - No Health Connect write (Q3): Health Connect has no toothbrushing record type to twin
   HealthKit's, and the Android phone app writes none today.
 - No reward arithmetic on the watch, and no Kotlin port of the save: the phone's TypeScript stays
@@ -525,27 +525,17 @@ JVM, Vitest, Swift and render tests only) or **emulator** / **device**.
 - **No physical watch yet** (Q1): emulator results cannot sign off haptics, speaker or wrist-down.
 - **Estimates are provisional** until W0 settles the runtime and the settlement fault tests pass.
 
-## 9. Open questions for the owner
+## 9. Owner decisions (2026-12-04, in chat)
 
-- **Q1. Which watch?** Recommendation: a Pixel Watch 2 or newer (plain Wear OS, pairs with the
-  Pixel 8a already on the desk, same maker as the emulator images). A Galaxy Watch (One UI Watch,
-  needs Samsung's phone plug-ins on a Pixel) is a useful second device later, not the first.
-- **Q2. Tile and complication?** Out of scope here. A "Brush" Tile that opens Ready is about one
-  more day if wanted after the first release.
-- **Q3. Health Connect?** Recommended no: there is no toothbrushing record to write.
-- **Q4. Reward timing.** Accept "paid when the phone app is next opened" (recommended, no new
-  permission), or add a phone notification ("Brush saved: open MouthLife"), which needs the
-  notification permission and a Families-policy check?
-- **Q5. Privacy sentence and Data safety answer** for the Google watch connection (§4).
-- **Q6. Companion flag** as proposed (§3.1)? The watch app can still be installed first; it then
-  says "Saved on watch" until the phone app is there.
-- **Q7. Music on the watch speaker** by default, as on Apple, or off until turned on?
-- **Q8. Dimmed face:** if Wear OS can only hold a still picture between the once-a-minute ambient
-  updates, is a still stage picture with haptic timing acceptable, or should the screen stay
-  fully on for the running stages?
-- **Q9. Start before the controls release?** The owner's order puts Wear OS after it. The desk
-  slices (A0, W0a, W1, W2a) do not touch what the controls work edits; they start early only if
-  the owner says so.
+- **Q1. Watch:** the owner has no Wear OS watch. Build and test on the Wear OS emulator paired with a phone emulator. Physical acceptance (W7) stays open until a watch is borrowed or bought; a Pixel Watch 2 or newer remains the recommendation. Publishing does not require a physical watch. The emulator cannot prove haptic feel, wrist-down behaviour, battery or real Bluetooth dropouts; record those as open.
+- **Q2. Tile and complication:** in scope now (new slice W4b, about 1 day).
+- **Q3. Health Connect:** left out.
+- **Q4. Reward timing:** keep it simple. The reward is paid when the phone app is next opened. No notification and no new permission.
+- **Q5. Privacy:** be honest. Use "Watch brushes go to your phone through Google's encrypted watch connection; MouthLife keeps no copy anywhere else." Play Data safety answers match.
+- **Q6. Companion:** yes, `standalone=false`.
+- **Q7. Music:** on the watch speaker by default, as on Apple, using the same low-resolution watch audio; the player can turn it off.
+- **Q8. Dimmed face:** keep the screen fully on during running stages; the owner accepts the battery cost. W0b measures it and W4 implements it.
+- **Q9. Early start:** yes. The desk slices A0, W0a, W1 and W2a start now, in parallel with the controls work. A0 ships in the current Apple release with the controls change.
 
 ## 10. Slices, in order
 
@@ -555,12 +545,13 @@ provisional (§8). "Entry" is what must be true to start; "Exit" is the acceptan
 | # | Slice | Where | Entry | Exit | Estimate |
 | --- | --- | --- | --- | --- | --- |
 | A0 | **Apple Watch: Done redesign, stage titles that are not buttons** (§2), new words. | desk, then owner's wrist | Owner's current watch test finished (for the wrist check only). | Render captures at 40 / 41 / 49 mm, en + de, largest text, looked at; `swift test`; watchOS build; owner's wrist. | 1–1.5 |
-| W0a | **Toolchain, build only.** Owner answers Q1–Q9. Empty `:wear` builds on AGP 8.13 / JDK 21; versions and `targetSdk` pinned; two-artifact comparison shows the phone bundle unchanged; merged manifests listed; `wearqa` identity; journal file-and-directory sync confirmed (§8). | desk | Controls release out, or Q9 says start. | Build log; comparison and manifest output in the run log. | 1 |
+| W0a | **Toolchain, build only.** Owner answers Q1–Q9. Empty `:wear` builds on AGP 8.13 / JDK 21; versions and `targetSdk` pinned; two-artifact comparison shows the phone bundle unchanged; merged manifests listed; `wearqa` identity; journal file-and-directory sync confirmed (§8). | desk | Q9: start now (owner). | Build log; comparison and manifest output in the run log. | 1 |
 | W1 | **Fixtures and the Kotlin core.** Pure Swift reducer drawn out of `WatchController`; generator and currency test; Kotlin `ritual/` and `session/`; copy table. | desk | W0a. | Kotlin replays every ritual, controller and codec vector; `swift test` and Apple builds green; reviewed with A0. | 4 |
 | W2a | **Phone settlement in TypeScript** against a fake journal: `settleWatchBrush`, `watchImport.ts`, local fields, erase, merge. It starts by writing §3.4 out as a state table (journal × save-in-memory × save-on-disk × Data Items, every crash point, expected result), reviewed before the settlement fixtures are frozen. | desk | W1's codec fixtures. | Settlement fixtures and the fault-injection list of §6.2 pass, with the real save loader and the three-layer fakes; Sync Code byte test; full web suite and `tsc`. | 3–4 |
 | W3 | **Watch faces in Compose** (§2 rules, mirror orientation). | desk | W1; Q8 answered. | Compose screenshot tests over sizes, scales and languages; captures compared with `docs/watch-captures`. | 4–5 |
 | W0b | **Paired-emulator spike.** Throwaway Data Layer round trip on `wearqa`; wrist-down candidates (a) and (b) measured against §3.2. | emulator | W0a; emulators free (owner's device test over). | Measurements and the chosen design recorded here; foreground-service type named if (b). | 1–1.5 |
 | W4 | **Watch runtime:** clock, files, Ongoing Activity, haptics, voice, music, ambient stills, the W0b design. | desk + emulator | W1, W0b. | Unit tests; emulator ritual with the diary showing one cue per tick and the §3.2 criteria (provisional). | 3–5 |
+| W4b | **Tile and complication.** A "Brush" Tile and a complication that open Ready, localized, with TalkBack labels. | desk, emulator | W4. | Tile and complication render on the emulator in all locales; tapping opens Ready. | 1 |
 | W5 | **Transport and phone native:** watch outbox and reconcile; `WatchJournal`, `WatchListenerService`, plugin methods, TS wiring to the real journal, settings push. | desk + emulator | W2a, W4; controls release out (rides the next phone build). | Journal tests; §6.4 and §6.5 on paired emulators; phone release guard still passes. | 4–5 |
 | W6 | **Emulator QA:** §6.5 and §6.6 in full, TalkBack, large text, eight languages, independent post-code review. | emulator | W5. | Run-log entry with evidence per check; no open must-fix. | 2–3 |
 | W7 | **Physical watch acceptance** (§6.7) and its fixes. | device | W6; Q1 (a watch in hand). | Owner's wrist; run-log entry. | 1–2 + fixes |
