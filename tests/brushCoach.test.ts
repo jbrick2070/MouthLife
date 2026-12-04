@@ -307,7 +307,7 @@ describe('8-language coach copy', () => {
       en: ['Floss', 'Tap again'],
       es: ['Hilo', 'Toca otra vez'],
       fr: ['Fil', 'Touche encore'],
-      ja: ['フロス', 'もういちどタップ'],
+      ja: ['フロス', 'もう一度タップ'],
       zh: ['牙线', '再点一下'],
       ko: ['치실', '한 번 더 탭'],
       pt: ['Fio', 'Toque de novo'],

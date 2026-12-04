@@ -416,7 +416,7 @@ const SKIP_TO_FLOSS_LABELS: PerLang<{ floss: string; tapAgain: string }> = {
   en: { floss: 'Floss', tapAgain: 'Tap again' },
   es: { floss: 'Hilo', tapAgain: 'Toca otra vez' },
   fr: { floss: 'Fil', tapAgain: 'Touche encore' },
-  ja: { floss: 'フロス', tapAgain: 'もういちどタップ' },
+  ja: { floss: 'フロス', tapAgain: 'もう一度タップ' },
   zh: { floss: '牙线', tapAgain: '再点一下' },
   ko: { floss: '치실', tapAgain: '한 번 더 탭' },
   pt: { floss: 'Fio', tapAgain: 'Toque de novo' },

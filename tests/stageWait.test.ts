@@ -882,7 +882,7 @@ describe('skip to floss: the small two-tap button while brushing', () => {
     s.tap(SKIP);
     expect(s.text(SKIP)).toBe('Nochmal tippen');
     s.pickLanguage('ja');
-    expect(s.text(SKIP)).toBe('もういちどタップ'); // still armed after the redraw
+    expect(s.text(SKIP)).toBe('もう一度タップ'); // still armed after the redraw
   });
 
   it('Exit during floss after skipping ahead saves the good try, and the hub says so', () => {
