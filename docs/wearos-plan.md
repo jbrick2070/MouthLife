@@ -1,0 +1,614 @@
+# MouthLife on Wear OS: coding plan (2026-12-04)
+
+Scope for a Wear OS (Android watch) companion to the Android phone app, per the owner's order of
+4 December: after the controls release, before Windows. No product code exists yet; this is the
+plan to be reviewed before any is written. Read `AGENTS.md` (invariants 1, 4 and 8),
+`docs/android-plan.md` and `docs/watch-face-plan.md` first. This plan replaces
+`docs/android-plan.md` §5 item 3 ("Wear OS: not planned").
+
+The audience is everyone who brushes: all ages. Nothing here is worded or designed for one age group.
+
+## 1. Goals and non-goals
+
+**Goals: the Apple Watch brush-along, on Wear OS.**
+
+- The same ritual as `WatchRitual`: brush 2:00 in four quarters (three surfaces each), floss 0:45,
+  rinse (when the phone has it on) for the phone's rinse length. Floss and rinse each wait on a
+  Start card (Start / Skip); a card left up 10 minutes finishes the brush with what was done,
+  dated when the last stage ended.
+- The same controls, as `WatchController` and `WatchControlsFace` have them: Start; Pause/Resume;
+  "⋯" with Floss while brushing, Done ("Next") and Skip in floss and rinse, and End, each needing a
+  second tap; a confirmed End before 20 s of brushing drops the brush; a confirmed early Floss
+  starts floss at once at any time; Done earns the stage's bonus and Skip does not. Resume from a
+  checkpoint within 30 minutes of an interruption.
+- The mouth is drawn as in a mirror (AGENTS invariant 2: screen-left is the wearer's left).
+- Done screen with the reward the phone paid (`+N F⁻`, star for a stamp, check when nothing more
+  could be earned), or a status line until the phone answers.
+- Wrist taps for every cue, the one-word voice ("Brush", "Two"–"Four", "Floss", "Rinse", "Done";
+  honours the phone's voice-coach switch), and the three stage songs.
+- The coach's eight languages (`CoachLanguage`: en, es, fr, ja, zh, ko, pt, de; the owner's "7
+  locales" are the seven translations beside English). The language is the one chosen on the
+  phone, which may differ from the watch's own locale.
+- Rewards paid once on the phone, by session id, with the Apple side's semantics (§3.4).
+- Owner feedback from the Apple Watch test on 4 December, applied to **both** watches (§2).
+
+**Non-goals for the first release.**
+
+- No game, Home, widgets or reminders on the watch. No Tile and no complication (owner question Q2).
+- No Health Connect write (Q3): Health Connect has no toothbrushing record type to twin
+  HealthKit's, and the Android phone app writes none today.
+- No reward arithmetic on the watch, and no Kotlin port of the save: the phone's TypeScript stays
+  the only place a brush is paid.
+- No iPhone pairing, no cross-platform watch (an Apple Watch never talks to an Android phone).
+- No change to `ML2:` Sync Codes or to the Apple Watch wire format.
+
+## 2. Owner feedback for both watches
+
+Found on the wrist on 4 December; fixed on the Apple Watch first (slice A0), and built that way
+from the start on Wear OS.
+
+1. **A stage title must not look like a button.** `StageCard` (`WatchFaces.swift`) draws the stage
+   picture and word inside a filled, outlined rounded rectangle, the same shape as a button, and the
+   floss one was taken for one. A title becomes the picture and the word alone: no fill, no outline.
+   Only things that can be tapped (`BigButton`: Start, Skip, OK) keep a pill.
+2. **The Done screen wastes its space** (`WatchDoneFace`): the smile is `w * 0.5` wide, the status
+   line ("Sending to iPhone") is `w * 0.07` and hard to read, the reward is `w * 0.09`. Redesign to
+   fill the display, top to bottom:
+   - the smile, about 70% of the width (at least 1.4× today's);
+   - "Done!" / "Good try!";
+   - the reward as the largest text after the smile: `+N F⁻` at about `w * 0.18`, the star beside it;
+   - one status line at `w * 0.10` or more, with room for two lines: "Sending to iPhone" → "Sent"
+     (new word, eight languages) once the answer is in; "Saved on watch" while the phone cannot be
+     reached or its app is not known to be there. On Wear OS: "Sending to phone" / "Sent".
+   - "Spit out" stays after a rinse; OK stays a full-width button at the bottom.
+   - If the pieces do not fit the smallest screen at the largest text size, the face scrolls with
+     OK last, rather than shrinking the status line again.
+   Acceptance: the existing render harness (`MouthLifeWatchUITests/WatchFaceRenderTests.swift`,
+   40, 41 and 49 mm) gains the Done states (reward, star, check, each status line) at the largest
+   text size in English and German; the captures are looked at, because the harness's width
+   assertion cannot see clipped text; then the owner's wrist. Same layout rules in Compose.
+
+## 3. Architecture
+
+### 3.1 Companion, not standalone
+
+The watch runs the whole ritual with the phone out of reach and keeps finished brushes until they
+are delivered, exactly as the Apple Watch does. A reward needs the phone, so the app declares
+`com.google.android.wearable.standalone = false`. That flag states the dependency; it does not
+stop someone installing the watch app first. So the watch tells three cases apart: a reachable
+phone node advertising the `mouthlife_phone` capability (normal); a reachable phone without it
+(Ready shows "Install MouthLife on your phone", or an older phone build); and no reachable phone
+or cause unknown ("Saved on watch", nothing else).
+
+### 3.2 The watch app
+
+- **Kotlin + Jetpack Compose for Wear OS** (Material 3 for Wear), one activity, no WebView, no
+  network. New Gradle module `android/wear`.
+- **Three layers, mirroring the Swift split:**
+  - `ritual/`: pure Kotlin, no Android imports: `WatchRitual`, `WatchCue`, `WatchBrushRecord`,
+    `WatchBrushAck`, `WatchPhoneSettings`, the brush phase (quadrant, surface, countdown) and the
+    copy. A line-for-line twin of `WatchRitual.swift` / `BrushPhaseState`.
+  - `session/`: pure Kotlin too: the part of `WatchController.swift` that decides things, as a
+    reducer over (state, event, clock): second-tap arming and its timeout, End-drops-under-20 s,
+    early Floss, checkpoint and the 30-minute resume window (resumed paused, at the time it was
+    saved), a stale Start card finishing on load, the outbox (newest 50, at most 30 days old, no
+    duplicates by session id). Being pure, it replays the same fixtures as the ritual (§3.5).
+  - `runtime/` and `ui/`: Android only: the clock, files, haptics, voice, music, Data Layer, and the
+    Compose faces (Ready, Active, Start card, Controls, Done), each a function of
+    `(session state, frame time)` like `WatchFaceState`, so they render in tests without a device.
+- **Clock:** `SystemClock.elapsedRealtime()` (monotonic, counts sleep) feeds `advance(by:)`; the
+  wall clock is used only where Swift uses `Date` (Start-card expiry, `completedAt`). A late tick
+  plays at most one cue, the newest, and never replays missed ones.
+- **Wrist-down running is decided in W0, against stated criteria** (it is the main unknown).
+  - An **Ongoing Activity** is posted for the length of the ritual in either design: Wear OS
+    quality guideline WO-V4 asks for one for a long-running user operation, and it is the way
+    back to the face.
+  - `FLAG_KEEP_SCREEN_ON` is a window flag: it keeps the face interactive while the activity is in
+    front, and guarantees nothing once the system leaves the activity. Ambient callbacks come
+    about once a minute. So W0 measures two candidates on the chosen target SDK, on the oldest
+    supported Wear generation image and a current one: (a) activity in front with the flag;
+    (b) a foreground service holding the clock, haptics and audio, with the activity as its view.
+    (b) needs a foreground-service type and its Play declaration; W0 names the type and checks it
+    is one this app may truthfully declare before the design is accepted.
+  - **Acceptance for the chosen design**, with sound off and the wrist down, through a palm-cover,
+    a notification and a return to the face: every quadrant, stage-end and Start-card cue felt
+    within one second of its time; the stage-end time recorded is the true one; floss and rinse
+    never start by themselves; no burst of missed cues on return; a ritual the system killed comes
+    back as Resume. Emulator results are provisional; the physical wrist check (W7) stays open
+    until measured.
+  - Apple's dimmed face steps once a second (AGENTS invariant 8). If Wear OS can only show a still
+    picture of the current stage in ambient, with the haptics carrying the timing, that is a
+    product difference the owner accepts or not before W3 (Q8); each drawn frame still shows its
+    own moment, computed from the frame's time, never from stale state.
+- **Haptics:** `Vibrator` / `VibrationEffect` with a fixed table from `WatchCue` (twin of
+  `WatchController.play`): distinct patterns for stage start, await-start, surface/countdown click,
+  quadrant, floss halfway, done, pause. `VIBRATE` permission only.
+- **Voice:** Android `TextToSpeech` on the watch, using only an installed, offline voice for the
+  phone's coach language (the phone plugin's rule, `MouthLifePlugin` local-voice filter); with
+  none, silence, never a download and never an error. **Music:** the three watch cuts
+  (`native-apple/MouthLifeWatch/Music/watch_*.m4a`, 2.8 MB, mono, cut per stage), ducked under
+  the voice, following the ritual clock; copied into the module by a script with a checksum test.
+  `docs/music/README.md` ("Bundled Audio Rights") records them as the owner's own, all rights
+  reserved, under a commercial-use plan, the watch cuts included.
+- **Storage on the watch:** one small file each for the checkpoint, the outbox and the last result
+  shown (JSON, written to a temporary file, synced, then renamed; one writer thread).
+  `allowBackup="false"` and the phone's cloud-backup and device-transfer exclusions
+  (`data_extraction_rules.xml`) are carried over.
+- **Versions:** `minSdk 30` (Wear OS 3: Pixel Watch 1 and Galaxy Watch4 onward), `compileSdk 36`.
+  `targetSdk` is chosen in W0, before the wrist-down measurement because it changes ambient and
+  foreground-service behaviour: Play's published minimum for a new Wear OS submission was API 35
+  at this plan's date (reviewer's reading; re-check on the day, as `docs/android-plan.md` §2 says
+  of its own rules).
+
+### 3.3 Transport: the Wearable Data Layer
+
+Both apps must have the **same applicationId and the same signing certificate**, or Play services
+will not route between them (this drives §4 and §5).
+
+| Need | Apple today | Wear OS | Why |
+| --- | --- | --- | --- |
+| Finished brush, watch → phone | `transferUserInfo` (queued) | `DataClient` item `/mouthlife/brush/<sessionId>`, urgent | Kept and synchronised across disconnects and restarts; `MessageClient` is dropped when the peer is unreachable. |
+| Answer, phone → watch | `transferUserInfo` | `DataClient` item `/mouthlife/ack/<sessionId>` | Same. |
+| Settings, phone → watch | `updateApplicationContext` (latest wins) | `DataClient` item `/mouthlife/settings` with `rev` | One item, latest wins; `WatchPhoneSettings.nextRevision` rule unchanged. |
+| "Is the phone app there?" | `isCompanionAppInstalled` | `CapabilityClient` (`mouthlife_phone`) | §3.1. |
+
+`MessageClient` is used for nothing that must arrive. `ChannelClient` is not used (no streams or
+files).
+
+**Wire contract** (the Swift dictionaries, unchanged): `kind`, `v`, `id`, `brushed`, `floss`,
+`rinse`, `rinseOffered`, `at`, `brushAt`; `ions`, `stamp`, `full`; `rinse`, `rinseSec`, `rev`,
+`lang`, `voice`. Times are **epoch seconds as doubles** on the wire; TypeScript converts to
+milliseconds at the edge and nowhere else. Decoding follows `WatchBrushRecord.init?(dictionary:)`
+exactly: `v >= 1` is accepted (a newer watch's optional keys are ignored, as Apple does), `id` is
+1–64 characters, `brushed` must be finite and is clamped to 0…120, an invalid or later-than-`at`
+`brushAt` is dropped while the record is still accepted, unknown outcome words reject the record.
+
+**A Data Item is state, not an event, so both sides reconcile.** A change callback can be missed
+(process death between delivery and the file write), and re-putting an unchanged item notifies
+nobody. Therefore:
+
+- Each side registers its listener **and** enumerates existing items (`getDataItems`) on start,
+  on reconnect and on capability change: the phone reads every `/mouthlife/brush/*`, the watch
+  every `/mouthlife/ack/*` and `/mouthlife/settings`.
+- Only items whose path matches and whose URI host is another node are accepted: brush items
+  from a watch node on the phone; ack and settings items from the phone node on the watch.
+- The watch's outbox file is the source of truth on the watch: it puts an item for every outbox
+  record that has none, and retries failed puts and deletes on the next reconcile.
+- **Paying and delivering are separate.** Whenever enumeration shows a brush item whose id
+  already has an answer in the journal, the phone puts the ack again (with its `seq` raised, so
+  the item changes and the watch is told). The phone also reconciles **its own ack items against
+  the journal** at every start and reconnect: for each entry with an answer, `/ack/<id>` must
+  exist with that answer's `seq`; a missing or older one is put again, whether or not the brush
+  item still exists. So a failed first put, and a correction whose put was lost after the watch
+  had already deleted its brush item, are both mended by the next reconcile.
+- An ack carries `seq` (1, then higher for a corrected answer, §3.4). The watch applies answers
+  **by session id**: an ack retires the outbox record with that id, and replaces the saved "last
+  result" only if it is for the same id with a higher `seq`, or for a brush newer than the one
+  shown. Replaying an old ack during enumeration changes nothing.
+- Clean-up: each side deletes only its own items. The watch saves the answer as its last result,
+  then removes the outbox record, then deletes `/brush/<id>`. The phone keeps `/ack/<id>` for as
+  long as the journal keeps the entry (below), so a corrected answer waits for a watch that is
+  off, and deletes it when the entry is retired. At most 200 small items exist.
+
+### 3.4 The phone side: a native journal feeding the TypeScript game
+
+The Android phone app is a Capacitor WebView; the save lives in the WebView's `localStorage` and
+only TypeScript can pay. Data Layer events arrive in a service whether or not the WebView is
+alive, and a WebView write is not on disk when `setItem` returns. So the phone side has a native,
+durable **journal**, and TypeScript settles against it.
+
+**Parts.**
+
+1. **`WatchJournal`** (Java, app storage, one process-wide instance; every append, answer and
+   erase goes through its single lock; each change is written to a temporary file, the file synced,
+   renamed, and the directory synced). It holds the erase cutoff and generation, and entries
+   `{id, record, answer?, seq, generation}`: `received` until an answer is recorded, `answered`
+   after. **An entry keeps its whole record for 30 days** (the watch outbox's own limit) or until
+   it is the oldest of more than 200, and only then is retired, with its ack item. Nothing is
+   retired because a payment was "seen". An unreadable journal file stops all settling and
+   answering until it reads; it is never treated as empty.
+2. **`WatchListenerService`** (Java, a `WearableListenerService` for `/mouthlife/brush/`):
+   validates an item and appends it as `received` if the id is new. It pays nothing. It and the
+   plugin both run the enumeration of §3.3.
+3. **`MouthLifePlugin`** (`@CapacitorPlugin(name = "MouthLifeAndroid")`, the existing bridge)
+   gains `watchJournal()` (a snapshot: cutoff, generation, entries), `watchAnswered({id, answer,
+   generation})` (journal first, synced; then the ack item is put), `watchErased({cutoffSec,
+   generation})`, `watchPushSettings({...})`, and a `watchRecords` event. The journal refuses a
+   `watchAnswered` whose generation is not its current one. Their TypeScript face
+   goes in `src/engine/nativePlatform.ts` beside the other bridge calls; the page registers the
+   listener **before** asking for the first snapshot, and overlapping drains are folded into one.
+4. **`src/engine/persistence/watchImport.ts`**, the twin of `AppCoordinator.importWatchBrush` +
+   `WatchImportLedger`, run from `src/main.ts` beside `recoverPendingBrush`, on each
+   `watchRecords` event and on each `appLifecycle` return.
+
+**Settling one record: one serialized path, one save write.** A new `SaveSystem.settleWatchBrush`
+built on `commitBrushReward`'s body (absorb the stored save, refuse on a changed generation or
+suspended persistence), so the answer is computed from the save actually being committed:
+
+1. Refuse, and leave everything as it is, when persistence is suspended, the generation changed,
+   or storage is the in-memory fallback (`getStorage` falls back to a `Map` that "succeeds";
+   settlement requires real `localStorage`, proved by a write-and-read-back probe).
+2. On the refreshed candidate save, in this order (Apple's order in `importWatchBrush`):
+   a stored answer for this id → return it, write nothing; else the erase cutoff (the later of
+   the journal's and the save's): a record whose `brushAt ?? at` is at or before it → a zero
+   answer, stored, nothing paid; else pay with
+   `HabitBank.completeBrushAlong` on the **candidate** (never on the live save: it mutates slots,
+   balance, companion, beacons and overdrive), with `WatchBrushRecord.rewardInputs` and `apply`'s
+   rules: full brush from `brushedSec` and the 2 s grace; rinse only if offered and still on here;
+   credited to the day brushed unless that is in the future or more than two days old
+   (`backdateLimit`). The answer's `full` is `slotType === 'full'`.
+3. The answer `{id, ions, stamp, full, fullBrushAtMs?}` is appended to a local save field,
+   `localWatchAnswers`, **in the same `writeSave` as the reward**. Marker, reward and the actual
+   answer land or fail together. `fullBrushAtMs` is the original brush's reminder time when it
+   was a full brush.
+4. After the write: `watchAnswered` is called, and `pacer:complete` is emitted only when a brush
+   was actually paid now (not for a stored answer, a zero from the cutoff, or a terminal entry). The full-brush
+   reminder time (`FULL_BRUSH_TIMES_KEY`, a separate key, as `settleBrush` writes it) is not
+   written "once" but **made true**: whenever a journal entry that is not terminal (below) is
+   reconciled against a stored answer carrying `fullBrushAtMs`, that time is added if absent. Adding the same time twice
+   changes nothing, so a crash between the save write and this write is mended at next start.
+5. **Trimming needs the journal.** `localWatchAnswers` is trimmed only here, with the journal
+   snapshot in hand: every id the journal still holds is kept, plus the newest 200 others (as
+   `WatchImportLedger.keep`). `migrateSave` and the merges validate the field's shape and never
+   shorten it below a hard bound of 1,000 entries, which the journal's 200 cannot approach.
+
+**Why this differs in mechanism from Swift, and not in meaning.** Swift keeps the answers in a
+ledger beside the save, so it stores a precomputed *pending* answer first and proves "landed"
+from `localPaidWatchSessions` (`exact: true`, commit `eea5de5`). Here the answer itself lives in
+the save's own write, so there is no pending answer to go stale when another brush is absorbed
+first, and the H03 interleavings reduce to "is the id in the committed save?". The meaning is
+Apple's: one payment per session id, a resend gets the stored answer, an unlanded payment is
+paid at current slots and settings. The existing `mouthlife.pacer.paidBrushSessions` list (a
+second write after the save) is not used for watch sessions.
+
+**Durability across the WebView: the journal outlives any rollback.** A WebView write is not on
+disk when `setItem` returns, a restarted process can read bytes that are only in the OS cache,
+and a power loss can then undo them. No moment proves the save durable, so none is relied on:
+
+- `watchAnswered` records the answer and **keeps the whole record** for the retention period.
+- At every start, and before anything new settles, each `answered` entry in the journal is
+  checked against the save: answer present → nothing to do (and the ack is re-put if the brush
+  item is still there, §3.3); answer absent → the save lost that write, whenever and however,
+  and the record is settled again as if new (subject to the erase cutoff). The new answer is
+  recorded with a higher `seq` and delivered as a correction.
+- A `received` entry whose id already has a stored answer (the app died between the save write
+  and `watchAnswered`) is answered from the store, not paid again.
+- Because the reward and its answer are one write, the save can never hold one without the
+  other; a rollback removes both and the journal restores both, at most once per rollback.
+- What is not covered: a save rolled back more than 30 days, or 200 watch brushes, after the
+  payment. That is accepted and stated in §8.
+
+**Erase Save keeps Apple's contract** (`AppCoordinator.eraseSave`, `watchEraseCutoffDefaultsKey`),
+**and the journal is its authority across the two stores.**
+
+- **Order.** The page reads the journal snapshot, then calls `watchErased({cutoffSec,
+  generation, answers})`, where `answers` are the save's stored answers for the journal's ids;
+  the journal writes that **first**, and it is awaited. Then the fresh save is written, carrying
+  over `localWatchAnswers` (without their `fullBrushAtMs`) and holding the same
+  `localWatchEraseCutoffSec` and generation in its own write.
+- **Entries from before the erase become terminal.** In the same journal write, every entry
+  dated at or before the cutoff is reduced to `{id, answer, seq, terminal}`: its known answer
+  (the journal's, else the one passed in from the save, for a `received` entry whose payment had
+  landed), else zero. The brush's details are gone, as the privacy notice promises. A terminal
+  entry is only ever delivered: it is never paid, never re-paid after a rollback, never repairs
+  the reminder times (which the erase cleared, `clearBrushNotes`), and emits no `pacer:complete`.
+  A resend of its id gets its answer.
+- **Which way recovery runs is decided by the cutoffs, which only move forward**, never by the
+  generations merely differing:
+  - journal cutoff later than the save's (the app died between the two writes, or the fresh save
+    was rolled back): start-up carries the erase out again in the save from the journal's cutoff,
+    before any drain;
+  - save cutoff later than the journal's (the journal write failed): the save is **never** erased
+    again. The fresh save also holds `localWatchErasePending`; while it is set no watch record is
+    settled or answered, and `watchErased` is retried at every start and every return to the
+    app until the journal takes it, which clears the flag;
+  - cutoffs equal with the flag still set (the retry reached the journal and the app died before
+    clearing the flag): the erase is complete; the flag is cleared, nothing is erased, progress
+    since the reset stays, and settlement resumes;
+  - neither store holds the new cutoff (the journal write failed and the fresh save was rolled
+    back too): the erase did not happen, the old save is back whole and says so by being there,
+    and both stores agree; nothing is half-erased.
+- **An old brush that first arrives after the erase is terminal on arrival.** The journal
+  applies its own cutoff when appending: a record whose `brushAt ?? at` is at or before it is
+  stored as `{id, answer: zero, seq, terminal}` with no details, and its zero ack is put by the
+  native side. The page stores the zero answer silently when it next settles: no payment, no
+  reminder time, no `pacer:complete`. (Step 2's cutoff branch is the same rule, for a record the
+  page meets before the journal's cutoff is in place; it too emits nothing.)
+- On Android, Settings reports the erase as complete once the journal has the marker; if it could
+  not be written, the save is cleared at once all the same (the promise to erase comes first) and
+  the pending rule above holds watch rewards back until it is.
+- Results: an already-paid resend gets its stored answer; a brush from before the erase that the
+  phone never saw gets a zero answer and nothing is paid, logged or shown; a drain in flight is
+  refused by the generation check (in `settleWatchBrush` and in the journal) and re-read; the
+  first brush after the erase pays normally. The settings revision counter is kept, so the watch
+  accepts the reset settings.
+
+**The local fields stay local.** `localWatchAnswers`, `localWatchEraseCutoffSec` and
+`localWatchErasePending` are stripped
+by `encodeSaveToSyncCode` and the backup download (a test decodes a code and finds none of the keys;
+Sync Code bytes are unchanged); `migrateSave` validates them (trimming as in step 5); `mergeSaves`,
+`mergeConcurrentSaves` (which rebuilds the save field by field) and import always keep this
+device's values, joined by id when two tabs differ.
+
+**A difference from Apple to accept or change (Q4):** iOS wakes the iPhone app in the background,
+so the reward usually reaches the Apple Watch's Done screen in seconds. On Android the brush is
+*received* at once, but *paid* only the next time the phone app is opened. The Done screen says
+"Sending to phone"; the reward appears there, or on Ready as "Last brush: +N F⁻" (from the
+watch's saved last result, so it survives a restart), once the phone app has been opened.
+
+### 3.5 What is shared and how it stays twinned
+
+- **Fixture vectors, generated from Swift, checked in, read by all three sides.** An explicit
+  generator (run on purpose, like `scripts/cartridge-native.ts --write`) writes
+  `tests/fixtures/watchRitual.json`; ordinary test runs only read it, and a Swift test fails when
+  the file differs from what the generator would write. It holds:
+  - *ritual* scripts (ticks, lumpy ticks, pause, Start-card expiry and its dating, rinse off)
+    with the expected stage, elapsed time, cue and record after each step;
+  - *controller* scripts, for which a small pure Swift reducer is first drawn out of
+    `WatchController` without changing behaviour: one tap versus two, the arming timeout, End
+    under 20 s dropping the brush, early Floss under 20 s starting floss, Done versus Skip, the
+    30-minute resume window, a stale Start card on load, outbox 50 / 30 days / no duplicates;
+  - *codec* cases, valid and invalid, for record, ack and settings, including `v` above 1, a
+    clamped `brushed`, a bad `brushAt`, and seconds-to-milliseconds conversion;
+  - *settlement* scenarios with expected answers and save effects: the H03 interleavings with one
+    full slot left, a capped zero answer, rinse turned off meanwhile, backdating, a concurrent
+    merge, the erase cases of §3.4, and a lost WebView write re-paid from the journal.
+  Kotlin replays ritual, controller and codec; Vitest replays codec and settlement; Swift replays
+  all that apply to it.
+- **Copy:** Swift stays the source. The generator emits `WatchCopy`'s table, the quadrant labels
+  (`BrushCoachCopy.quadrantLabel`) and the spoken words; a script writes the Kotlin table (keyed
+  by coach language, not Android resource locale, since the phone's language wins) and a test
+  fails when stale. New words ("Sent", "Sending to phone", "Install MouthLife on your phone",
+  "Last brush") are added in eight languages and reviewed like the other locale work.
+- **Timings:** the Kotlin constants (120 / 45 / 60 s, 2 s grace, 600 s wait, 20 s minimum, 30 min
+  resume) are asserted against values in the fixture file, which Swift writes from `GameConfig`.
+
+## 4. Packaging
+
+- **Module:** `android/wear`, added with `include ':wear'` in `android/settings.gradle` (Capacitor
+  regenerates `capacitor.settings.gradle`, not this file). Kotlin and Compose compiler plugins are
+  applied to `:wear` only; `:app` stays Java.
+- **Toolchain stays as it is:** AGP 8.13.0 and Gradle 8.14.3 with JDK 21. **Do not accept Android
+  Studio's AGP 9 upgrade**; restore the committed Gradle files if it edits them. Kotlin, Compose
+  and Wear library versions are pinned in W0 to the newest stable set that builds on AGP 8.13 with
+  `compileSdk 36`, and recorded here.
+- **applicationId:** `org.mouthlife.plaque`, the phone's, as the Data Layer requires; namespace
+  `org.mouthlife.plaque.wear`. Manifest: `<uses-feature android:name="android.hardware.type.watch">`,
+  the standalone flag (§3.1), `VIBRATE`, and no `INTERNET` (`tools:node="remove"`, as on the
+  phone).
+- **Signing:** the same upload key as the phone bundle, signed by the owner as today (the owner
+  types the password; the key and its path are never read by tools or written to the repo). Play
+  App Signing then gives both artifacts the same app certificate.
+- **Checks, each able to show what it claims.**
+  - The phone bundle keeps `npm run android:check-bundle` (web assets against `dist/`, markers,
+    provenance, package, version), run from a clean candidate commit as the Gradle guard requires.
+  - "Adding `:wear` did not change the phone app" is shown by a two-artifact comparison: the phone
+    bundle built from the same commit's web assets before and after the module is added, compared
+    entry by entry (signatures aside). `check-bundle` cannot show this and is not used for it.
+  - A new `android:check-wear-bundle` for the watch bundle (which has no `base/assets/public`):
+    package `org.mouthlife.plaque`, the watch feature, the standalone meta-data, merged
+    permissions exactly `VIBRATE` plus what W0 finds the chosen runtime needs, no `INTERNET`, the
+    backup rules, versionCode in the watch band and above the last watch code.
+  - For the QA pair: `apksigner` shows both installed packages carry the same certificate and id.
+- **versionCode:** unique across both artifacts of the app, advancing per form factor. The phone
+  keeps its sequence (`android/app/build.gradle` says 5; the sprint log records 6 as pending
+  signing, so W8 starts by reading what Play actually holds). The watch uses its own band,
+  `1000000 + n`. Today's rule and runbook (`docs/android-plan.md` §3: N is "the highest versionCode
+  Play has already seen") would refuse phone code 7 once a watch code exists, so the validator and
+  the runbook are changed together: `--min-version-code` means the highest **phone** code, the
+  phone check also refuses any code in the watch band, and the watch check has its own floor.
+  `versionName` matches the phone release it shipped with.
+- **Play Console:** the same app, Wear OS added under form factors, with its own track, Wear
+  screenshots and the Wear OS quality review. The owner does the forms.
+- **Privacy and Data safety, not pre-decided here.** Removing `INTERNET` does not stop Google Play
+  services relaying Data Items between the two devices through Google's servers, end-to-end
+  encrypted, when they are not in Bluetooth range. `public/privacy.html` says of the Apple Watch
+  that brushes go "through Apple's own watch connection; MouthLife sends them nowhere else"; the
+  Wear OS sentence must say what is true of Google's connection in the same plain way, and the
+  page's wider on-device statements are re-read against it. Before W8 the owner and the plan
+  record which Play Data safety definition applies (the published definitions treat end-to-end
+  encrypted transfer that the developer and intermediaries cannot read differently from
+  collection; confirm on the day) and the answer given (Q5).
+- **Release order:** internal testing may pair an internal phone build with an internal watch
+  build. **Public** Wear OS availability waits until a phone build with the receiver is in
+  production; a watch whose phone app is older keeps saying "Saved on watch" and loses nothing.
+
+## 5. Isolated QA identity
+
+Production `org.mouthlife.plaque` is never installed, replaced or launched by this work on any
+device, phone or watch. All emulator and device QA uses debug builds of **both** modules with
+`applicationId org.mouthlife.plaque.wearqa` (a Gradle property read by both, refused by release
+builds), debug-signed with one debug keystore so the pair can talk. It is separate from the
+installed `org.mouthlife.plaque.controlsqa` phone app, whose save is left alone.
+
+Until the owner's current iPhone and Apple Watch test is finished, nothing is installed or
+launched on any physical device or running emulator. Slices are marked in §10 as **desk** (Gradle,
+JVM, Vitest, Swift and render tests only) or **emulator** / **device**.
+
+## 6. Test plan
+
+1. **Unit, desk.** Kotlin: ritual, controller and codec fixtures; haptic table; checkpoint, outbox
+   and last-result files (corrupt, truncated, duplicate, two writers). Vitest: settlement
+   fixtures; Sync Code bytes unchanged; migrate / merge / concurrent-merge / import of the local
+   fields; in-memory storage refused; unreadable journal defers. Swift: generator currency, the
+   drawn-out reducer against the existing 24 `WatchRitualTests` and the controller scripts.
+2. **Fault injection at every boundary of §3.4, desk.** The fakes model three layers separately:
+   the journal file, WebView storage as the process sees it, and WebView storage as it is on
+   disk; a process restart does **not** flush, and a power loss drops what is not on disk. Cases:
+   death before the journal append; after append, before settle; after the save write, before
+   `watchAnswered` (and before the reminder-time write); after `watchAnswered`, before the ack is
+   put, then a restart (the ack is re-put from enumeration); ack received by the watch → phone
+   restarts and sees the payment → power loss rolls the save back (re-paid once, correction
+   delivered, also to a watch that was off and had already deleted its brush item); 201
+   settlements without a restart, then a reload through the real `migrateSave` (no answer the
+   journal needs is lost, nothing paid twice); an old ack replayed after a newer brush (last
+   result unchanged); a correction recorded in the journal with its put lost and the brush item
+   already gone (re-put from the phone's own reconcile); a crash on either side of a successful
+   `watchErased`; a **failed** `watchErased` followed by a surviving fresh save (settlement held,
+   retried, then released; the save not erased twice) and, separately, by a rolled-back one; a
+   pre-erase full brush whose answer is carried over (reminder times stay empty); a pre-erase
+   `received` entry with and without a landed payment (stored answer, or zero); a crash after a
+   successful retry and before the pending flag is cleared (completed, not erased again); an old
+   brush first arriving after the erase (terminal zero, ack survives restart and resend, no
+   details kept, no event, no reminder time). Each erase case is followed by a restart, a resend
+   of an old id, a new brush (paid), and an unseen brush dated between the previous cutoff and
+   the attempted one: zero wherever either store kept the new cutoff, and ordinary settlement
+   against the restored save in the both-lost case. A stale `watchAnswered` after an erase is
+   refused.
+   Each ends with exactly one payment or a zero answer, and a delivered answer that matches what
+   the save holds.
+3. **Compose UI tests, desk** (screenshot tests on the JVM): every face at small round (192 dp),
+   large round (227 dp) and square, at font scale 1.0 and the largest, in English, German and
+   Japanese, and with the phone's language different from the watch locale; Done in all its
+   states; no stage title has a button's shape or semantics; the mouth is not mirrored wrongly.
+4. **Phone native, desk then emulator:** journal unit tests incl. concurrent append and answer
+   from the service and the plugin; then an instrumented test that a record delivered with the
+   activity dead is in the journal on next launch.
+5. **Paired emulators** (Wear OS emulator + a Google Play phone image, paired in Device Manager,
+   both on `wearqa`): full ritual → reward on Done; phone app closed → "Sending to phone" → open
+   phone → paid once, answer arrives; phone killed before the journal write (item still there,
+   found by enumeration); a missed ack callback found by the watch's enumeration; cold restart of
+   the watch after Done still shows the last result; settings from the phone reach the watch
+   (rinse off, language, voice off); the erase cases.
+6. **True disconnect, two different tests.** (a) Pairing kept, every path cut: the watch in
+   airplane mode with Bluetooth, Wi-Fi and mobile data all off (Bluetooth off alone can leave a
+   relay through Google) for the whole ritual and an hour after, the watch restarted, then
+   reconnected: one payment, right day. The reverse too: the answer produced while the watch is
+   off. (b) Unpair and re-pair, a different lifecycle: nothing is paid twice, and what the watch
+   still holds is delivered or kept.
+7. **Physical watch acceptance** (owner, once the Apple test is done and a watch is in hand): the
+   wrist-down criteria of §3.2 through all three stages, haptics felt while brushing, voice and
+   music on the watch speaker, wet-finger taps, a real walk-away disconnect, battery over one
+   ritual, TalkBack, largest text.
+8. **Gates.** Before any commit that touches shared code: `npx tsc --noEmit`, `npx vitest run`,
+   `swift test`, the iOS and macOS Release builds, and `./gradlew testDebugUnitTest` with JDK 21.
+   The bundle checks of §4 are a different gate: they run on a clean, committed candidate, once
+   their validators exist (W8), before that candidate is accepted or released, never as a
+   condition for making a commit.
+
+## 7. Accessibility
+
+- **TalkBack on Wear:** every control has a role and a name; the brushing face reads like
+  `WatchCopy.brushingAccessibility` ("Top right, outside. 1 / 4"); stage titles are headings, not
+  buttons; cue changes are polite live regions, never focus moves; the countdown is not read digit
+  by digit over the voice coach.
+- **Large text:** layouts are sized from the screen width as on Apple, tested at the largest
+  system font scale; text shrinks no further than 0.6 and then wraps or scrolls.
+- **Haptics carry the ritual** with sound off and eyes away; patterns differ by length and count,
+  not strength alone. The system's "remove animations" stills the glides and pops.
+- **Touch targets** at least 48 dp; the second-tap confirmations stay.
+- Colour is never the only signal: floss, rinse and brush each have their picture and word.
+
+## 8. Risks
+
+- **Wrist-down runtime** (§3.2): decided in W0 on emulators against the criteria, confirmed in
+  W7 on a wrist. The foreground-service route costs about 2 more days and a Play declaration.
+- **Reward shown late** (Q4) and **a stiller dimmed face** (Q8): real differences from Apple that
+  the owner should see before code.
+- **Settlement durability** (§3.4): the journal (file and directory synced) is the only store
+  assumed durable; the fault-injection tests are the guard. A payment lost with a WebView write
+  is re-paid, once per loss, possibly with a different answer; a save rolled back more than 30
+  days or 200 watch brushes later is not recovered. W0a confirms on the build that the journal's
+  sync calls do what is assumed on app-private storage before W1 freezes the fixtures.
+- **Data Layer pairing rules:** same id and certificate; a debug/release mix silently delivers
+  nothing. §5 and the certificate check guard it.
+- **Privacy wording and the Data safety form** (§4): the relay through Google must be described
+  truthfully before the watch app is public.
+- **Toolchain drift:** Kotlin/Compose versions against AGP 8.13; Android Studio pushing AGP 9 or
+  JDK 25 (both already known to break this build).
+- **TTS voices on watches** vary by maker and language; silence is the designed fallback.
+- **Play review** for a new form factor, and the Families policy applying to the watch app too
+  (no ads, no tracking, no network use of its own: nothing conflicts).
+- **Three twins to keep in step** (Swift, Kotlin, TypeScript): the fixture file is the guard.
+  Drawing a pure reducer out of `WatchController` touches shipping Apple Watch code; it rides A0's
+  review and wrist check.
+- **No physical watch yet** (Q1): emulator results cannot sign off haptics, speaker or wrist-down.
+- **Estimates are provisional** until W0 settles the runtime and the settlement fault tests pass.
+
+## 9. Open questions for the owner
+
+- **Q1. Which watch?** Recommendation: a Pixel Watch 2 or newer (plain Wear OS, pairs with the
+  Pixel 8a already on the desk, same maker as the emulator images). A Galaxy Watch (One UI Watch,
+  needs Samsung's phone plug-ins on a Pixel) is a useful second device later, not the first.
+- **Q2. Tile and complication?** Out of scope here. A "Brush" Tile that opens Ready is about one
+  more day if wanted after the first release.
+- **Q3. Health Connect?** Recommended no: there is no toothbrushing record to write.
+- **Q4. Reward timing.** Accept "paid when the phone app is next opened" (recommended, no new
+  permission), or add a phone notification ("Brush saved: open MouthLife"), which needs the
+  notification permission and a Families-policy check?
+- **Q5. Privacy sentence and Data safety answer** for the Google watch connection (§4).
+- **Q6. Companion flag** as proposed (§3.1)? The watch app can still be installed first; it then
+  says "Saved on watch" until the phone app is there.
+- **Q7. Music on the watch speaker** by default, as on Apple, or off until turned on?
+- **Q8. Dimmed face:** if Wear OS can only hold a still picture between the once-a-minute ambient
+  updates, is a still stage picture with haptic timing acceptable, or should the screen stay
+  fully on for the running stages?
+- **Q9. Start before the controls release?** The owner's order puts Wear OS after it. The desk
+  slices (A0, W0a, W1, W2a) do not touch what the controls work edits; they start early only if
+  the owner says so.
+
+## 10. Slices, in order
+
+Estimates are development days for one coder, review and QA beside them, not owner time; they are
+provisional (§8). "Entry" is what must be true to start; "Exit" is the acceptance.
+
+| # | Slice | Where | Entry | Exit | Estimate |
+| --- | --- | --- | --- | --- | --- |
+| A0 | **Apple Watch: Done redesign, stage titles that are not buttons** (§2), new words. | desk, then owner's wrist | Owner's current watch test finished (for the wrist check only). | Render captures at 40 / 41 / 49 mm, en + de, largest text, looked at; `swift test`; watchOS build; owner's wrist. | 1–1.5 |
+| W0a | **Toolchain, build only.** Owner answers Q1–Q9. Empty `:wear` builds on AGP 8.13 / JDK 21; versions and `targetSdk` pinned; two-artifact comparison shows the phone bundle unchanged; merged manifests listed; `wearqa` identity; journal file-and-directory sync confirmed (§8). | desk | Controls release out, or Q9 says start. | Build log; comparison and manifest output in the run log. | 1 |
+| W1 | **Fixtures and the Kotlin core.** Pure Swift reducer drawn out of `WatchController`; generator and currency test; Kotlin `ritual/` and `session/`; copy table. | desk | W0a. | Kotlin replays every ritual, controller and codec vector; `swift test` and Apple builds green; reviewed with A0. | 4 |
+| W2a | **Phone settlement in TypeScript** against a fake journal: `settleWatchBrush`, `watchImport.ts`, local fields, erase, merge. It starts by writing §3.4 out as a state table (journal × save-in-memory × save-on-disk × Data Items, every crash point, expected result), reviewed before the settlement fixtures are frozen. | desk | W1's codec fixtures. | Settlement fixtures and the fault-injection list of §6.2 pass, with the real save loader and the three-layer fakes; Sync Code byte test; full web suite and `tsc`. | 3–4 |
+| W3 | **Watch faces in Compose** (§2 rules, mirror orientation). | desk | W1; Q8 answered. | Compose screenshot tests over sizes, scales and languages; captures compared with `docs/watch-captures`. | 4–5 |
+| W0b | **Paired-emulator spike.** Throwaway Data Layer round trip on `wearqa`; wrist-down candidates (a) and (b) measured against §3.2. | emulator | W0a; emulators free (owner's device test over). | Measurements and the chosen design recorded here; foreground-service type named if (b). | 1–1.5 |
+| W4 | **Watch runtime:** clock, files, Ongoing Activity, haptics, voice, music, ambient stills, the W0b design. | desk + emulator | W1, W0b. | Unit tests; emulator ritual with the diary showing one cue per tick and the §3.2 criteria (provisional). | 3–5 |
+| W5 | **Transport and phone native:** watch outbox and reconcile; `WatchJournal`, `WatchListenerService`, plugin methods, TS wiring to the real journal, settings push. | desk + emulator | W2a, W4; controls release out (rides the next phone build). | Journal tests; §6.4 and §6.5 on paired emulators; phone release guard still passes. | 4–5 |
+| W6 | **Emulator QA:** §6.5 and §6.6 in full, TalkBack, large text, eight languages, independent post-code review. | emulator | W5. | Run-log entry with evidence per check; no open must-fix. | 2–3 |
+| W7 | **Physical watch acceptance** (§6.7) and its fixes. | device | W6; Q1 (a watch in hand). | Owner's wrist; run-log entry. | 1–2 + fixes |
+| W8 | **Packaging and Play:** validator and runbook change for version codes; `check-wear-bundle`; signed bundles; both bundle checks from a clean commit; form factor, screenshots, privacy sentence; internal track pair; phone receiver to production; then public Wear OS. | desk + owner | W7; Q5 answered. | Checks exit 0; owner uploads; public Wear only after the receiver phone build is in production. | 1.5 + owner forms and Google's review |
+
+Total: about 26–33 development days including A0, before fixes from W7.
+
+## 11. Where it sits in the sprint, and what runs in parallel
+
+Order (`docs/controls-sprint-plan.md`, Active handoff): controls release across Mac, web, iPhone
+and iPad → **Wear OS** → Windows on IDREAM. Under that order, only this scoping and its review
+run beside the controls work.
+
+- **If the owner says so (Q9), these desk slices can start before the controls release:** A0,
+  W0a, W1, W2a. They touch Apple Watch files, new fixture and Kotlin files and TS persistence,
+  none of which the controls work edits. W2a's change to the save shape still merges only after
+  the controls release is cut.
+- **Always after the controls release:** W5 and W8 (they ride the next phone build).
+- **Needs emulators free** (after the owner's device test): W0b, W4's emulator half, W5, W6.
+- **Needs hardware:** W7, blocked on Q1. Buying or borrowing the watch can happen any time.
+- **Two coders:** W1, then watch (W3 → W4) alongside phone (W2a → the journal half of W5),
+  meeting at W5's transport. Windows preflight that needs no IDREAM slot can continue underneath.
+- **Reviews:** this plan before code (§12); a post-code review per slice as for other surfaces.
+
+## 12. Review record
+
+**Astra: AGREE (2026-12-04).** Independent pre-code review by Codex CLI model `gpt-6.2-astra`,
+the owner-approved reviewer model for this plan, run read-only (`codex exec --sandbox read-only`)
+against this checkout at `0e1c71e`. (`gpt-6.1-astra` was tried first at the owner's request; the
+CLI refused it for this account and no 6.1 Astra id is offered, so the owner confirmed 6.2.)
+Plan written by Claude Fable 5.2. No builds or device tests were run by either.
+
+| Pass | Verdict | What it found, and what changed |
+| --- | --- | --- |
+| Round 1 | MUST-FIX (9) | Erase Save could pay an old brush into a fresh save; the ack could outlive a lost WebView write; a precomputed answer could go stale; Data Items need reconciling on both sides and one journal writer; fixtures missed controller behaviour and wire details; wrist-down running and WO-V4; privacy wording against Google's relay; bundle gates that could not show their claims and the version-code rule; slice dependencies. All accepted: §3.1–§3.5, §4–§6, §10 and §11 rewritten. Also corrected: Wear target API, the standalone flag's meaning, the music rights record, 227 dp. |
+| Round 2 | MUST-FIX (5) | Closed parity fixtures, wrist-down and privacy. Remaining: journal retirement was not reboot-safe; erase across the two stores; answer trimming and the reminder time; delivery separate from payment; the commit gate. All accepted: the journal keeps whole records 30 days / 200, acks re-put and sequenced, journal-aware trimming, gates split. |
+| Round 3 | MUST-FIX (3) | Closed journal retention and the gates. Remaining: recovery when the journal erase write fails; pre-erase entries terminal; a corrected ack retried after the brush item is gone. All accepted. |
+| Confirmation 1 | MUST-FIX (3) | Closed the corrected ack. Remaining, all in the erase rules: equal cutoffs with the pending flag set; an old brush first arriving after the erase; one wrong test expectation. All accepted; W2a now starts with a reviewed state table. |
+| Confirmation 2 | **AGREE** | All three resolved. One wording suggestion (W2a's entry column), applied. |
+
+The three rounds asked for ended at MUST-FIX with no disagreement outstanding: every finding was
+checked against the repository, accepted and fixed, and two short confirmation passes on the
+changed sections followed. No reasoned disagreement is recorded because there was none.
+The reviewer chose to keep the one deliberate difference from Swift (§3.4: the answer stored in
+the save's own write instead of a separate ledger with a pending answer).
+
+Not reviewed by anyone yet: Play Console facts on the day (target API, form-factor steps, Data
+safety definitions), which W0a and W8 re-check, and everything that needs a device.
+
+Raw reviewer output is kept outside the repository on the Mac that ran it
+(`/private/tmp/mouthlife-wearos-plan-reviews/`).
