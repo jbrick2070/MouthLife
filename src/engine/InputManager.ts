@@ -141,6 +141,7 @@ export class InputManager {
   onPauseMenuCommand: ((command: PauseMenuGamepadCommand) => void) | null = null;
   onCosmicIntroGamepadSample: ((sample: GamepadSnapshot) => void) | null = null;
   onHomeGamepadSample: ((sample: GamepadSnapshot) => void) | null = null;
+  onArcadeFinaleGamepadSample: ((sample: GamepadSnapshot) => void) | null = null;
   private pendingRinse = false;
   private pendingDisclose = false;
 
@@ -162,6 +163,7 @@ export class InputManager {
   /** True while a stage sits on its Pause card: action presses then count for nothing (M12). */
   private gameplayPausedGetter: () => boolean = () => false;
   private pauseMenuCoveredGetter: () => boolean = () => false;
+  private arcadeFinaleActiveGetter: () => boolean = () => false;
 
   // Direct touch-the-teeth pointer (HUB / REPORT) — consumes the gesture instead of orbiting
   private touchPointerId: number | null = null;
@@ -212,6 +214,7 @@ export class InputManager {
     getMode: () => AppMode;
     isGameplayPaused?: () => boolean;
     isPauseMenuCovered?: () => boolean;
+    isArcadeFinaleActive?: () => boolean;
     onCanvasPointer?: (
       phase: CanvasPointerPhase,
       clientX: number,
@@ -225,6 +228,7 @@ export class InputManager {
     this.currentModeGetter = params.getMode;
     this.gameplayPausedGetter = params.isGameplayPaused ?? (() => false);
     this.pauseMenuCoveredGetter = params.isPauseMenuCovered ?? (() => false);
+    this.arcadeFinaleActiveGetter = params.isArcadeFinaleActive ?? (() => false);
     this.onCanvasPointer = params.onCanvasPointer ?? null;
   }
 
@@ -674,6 +678,14 @@ export class InputManager {
     this.padScrubLatched &&= snap.scrubHeld;
 
     const mode = this.currentModeGetter();
+    if (mode === 'ARCADE' && this.arcadeFinaleActiveGetter()) {
+      // Keep polling the owned controller for edge history and the next screen's release latches.
+      this.padState = GAMEPAD_IDLE;
+      this.clearPendingPadAbilities();
+      if (snap.anyInput) this.onUserGesture?.();
+      this.onArcadeFinaleGamepadSample?.(snap);
+      return;
+    }
     if (mode === 'COSMIC_INTRO' || mode === 'HUB') {
       this.padState = GAMEPAD_IDLE;
       this.clearPendingPadAbilities();

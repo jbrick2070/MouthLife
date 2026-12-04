@@ -88,15 +88,19 @@ import {
 } from '../config/cityFinale';
 import { HOST_CITIES } from '../config/hostsAndHistory';
 import { getCartridgeById } from '../worlds/worldRegistry';
+import type { GamepadSnapshot } from '../engine/GamepadInput';
 import type { OverlayView, QualityTier } from '../engine/types';
 import { FinaleStage3D } from '../engine/render/FinaleStage3D';
 import { stardustDebug } from '../engine/render/FinaleStardustGpu';
 import { createStardustKillSwitch, stardustKillSwitchFrame, stardustTier, STARDUST_KILL_SWITCH, type StardustSegment } from '../config/stardustSim';
 import { isNativeAndroid } from '../engine/nativePlatform';
 import * as diary from '../engine/diagnostics/testDiary';
+import { isEditableEventTarget } from './hudHelpers';
 
 /** The five campaign cities, in order. */
 export const FINALE_WORLD_IDS = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5'] as const;
+const CONTROLLER_SKIP_FOCUS = 'controller-finale-focus';
+const HIDDEN_OR_INERT = '[hidden], [inert], [aria-hidden="true"]';
 
 function lerpN(a: number, b: number, t: number): number {
   return a + (b - a) * t;
@@ -369,6 +373,8 @@ export class CityFinaleOverlay implements OverlayView {
   private lastT = -1;
   private covered = false;
   private finished = false;
+  private controllerSkipTarget: HTMLButtonElement | null = null;
+  private controllerSkipOwned = false;
   /** Time of the city part's end, where the ending (if any) begins. */
   private readonly cityLength: number;
   private readonly total: number;
@@ -420,6 +426,57 @@ export class CityFinaleOverlay implements OverlayView {
   private usualGapMs = 1000 / 60;
   private stardustMs = 0;
 
+  private releaseControllerSkipFocus(): void {
+    this.controllerSkipTarget?.classList.remove(CONTROLLER_SKIP_FOCUS);
+    this.controllerSkipOwned = false;
+  }
+
+  private readonly resetControllerSkip = (): void => {
+    this.releaseControllerSkipFocus();
+    this.controllerSkipTarget = null;
+  };
+
+  private getControllerSkipTarget(covered: boolean): HTMLButtonElement | null {
+    const shell = this.shell;
+    if (covered || this.finished || this.pausedAtMs !== null || !shell?.isConnected) return null;
+    const doc = shell.ownerDocument;
+    const focused = doc.activeElement;
+    if (focused?.matches('input') || isEditableEventTarget(focused)) return null;
+
+    const skip = shell.querySelector<HTMLButtonElement>('.finale-skip.show:enabled');
+    if (!skip?.isConnected || skip.matches('[aria-disabled="true"]') || skip.closest(HIDDEN_OR_INERT)) return null;
+    const style = doc.defaultView?.getComputedStyle(skip);
+    if (style?.visibility !== 'visible' || Number(style.opacity) <= 0) return null;
+    const otherDialogs = doc.querySelectorAll('[aria-modal="true"], dialog[open]');
+    if (Array.from(otherDialogs).some(
+      (dialog) => dialog !== shell && !dialog.closest(HIDDEN_OR_INERT) && dialog.getClientRects().length > 0
+        && doc.defaultView?.getComputedStyle(dialog).visibility === 'visible',
+    )) return null;
+
+    const box = skip.getBoundingClientRect();
+    const hit = doc.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return box.width > 0 && box.height > 0 && skip.contains(hit) ? skip : null;
+  }
+
+  /** Toronto's city-only finale. Other finales still consume arcade input in InputManager. */
+  handleGamepadSample(sample: GamepadSnapshot, covered: boolean): void {
+    if (this.opts.kind !== 'city' || this.opts.worldIndex !== 0) return;
+    const skip = sample.connected ? this.getControllerSkipTarget(covered) : null;
+    if (skip !== this.controllerSkipTarget || sample.baseline) {
+      this.resetControllerSkip();
+      this.controllerSkipTarget = skip;
+      return;
+    }
+    if (!skip || !sample.confirmPressed || sample.scanHeld || sample.scanPressed) return;
+    if (this.controllerSkipOwned && skip.ownerDocument.activeElement === skip) {
+      skip.click();
+      return;
+    }
+    this.controllerSkipOwned = true;
+    skip.classList.add(CONTROLLER_SKIP_FOCUS);
+    skip.focus({ preventScroll: true });
+  }
+
   /** Android Back button: skips the finale once Skip is available; otherwise consumes Back. */
   handleBackPress(): boolean {
     if (this.elapsed() >= this.skipAfter()) {
@@ -433,6 +490,7 @@ export class CityFinaleOverlay implements OverlayView {
    * over 1.5 s (nothing happens with Reduce Motion, where the motes hold still).
    */
   private readonly onTap = (e: PointerEvent): void => {
+    if (e.isTrusted) this.releaseControllerSkipFocus();
     if ((e.target as HTMLElement | null)?.closest?.('.finale-skip')) return;
     const at = this.elapsed() - this.cityLength;
     if (!this.toothMotes.length || this.opts.reducedMotion || at < ENDING_TIMES.finaleStart || at >= ENDING_TIMES.end) return;
@@ -499,14 +557,20 @@ export class CityFinaleOverlay implements OverlayView {
 
   private readonly onVisibility = (): void => {
     this.pageHidden = document.visibilityState === 'hidden';
-    if (document.visibilityState !== 'visible') this.releaseStardust();
+    if (document.visibilityState !== 'visible') {
+      this.releaseStardust();
+      this.resetControllerSkip();
+    }
     this.syncAway();
   };
 
   /** The Android app left the screen (true) or came back (false); main.ts tells the show. */
   setAppAway(away: boolean): void {
     this.appAway = away;
-    if (away) this.releaseStardust();
+    if (away) {
+      this.releaseStardust();
+      this.resetControllerSkip();
+    }
     this.syncAway();
   }
 
@@ -522,6 +586,7 @@ export class CityFinaleOverlay implements OverlayView {
   }
 
   private readonly onKey = (e: KeyboardEvent): void => {
+    if (e.isTrusted) this.releaseControllerSkipFocus();
     if (e.key === 'Escape' || e.key === ' ') {
       if (this.elapsed() < this.skipAfter()) return;
       e.preventDefault();
@@ -651,6 +716,7 @@ export class CityFinaleOverlay implements OverlayView {
     shell.addEventListener('pointercancel', this.onStardustUp);
     shell.addEventListener('lostpointercapture', this.onStardustUp);
     window.addEventListener('blur', this.releaseStardust);
+    window.addEventListener('blur', this.resetControllerSkip);
     document.addEventListener('visibilitychange', this.onVisibility);
     window.addEventListener('keydown', this.onKey, true);
     // One hidden frame first, so the GPU sets up its buffers (the glow's among them) before the show's
@@ -689,11 +755,13 @@ export class CityFinaleOverlay implements OverlayView {
 
   dispose(): void {
     this.soundtrack.stop();
+    this.resetControllerSkip();
     cancelAnimationFrame(this.raf);
     this.releaseStardust();
     this.noteFrames();
     window.removeEventListener('keydown', this.onKey, true);
     window.removeEventListener('blur', this.releaseStardust);
+    window.removeEventListener('blur', this.resetControllerSkip);
     document.removeEventListener('visibilitychange', this.onVisibility);
     if (this.covered) this.opts.onCovered?.(false);
     this.covered = false;
@@ -742,6 +810,7 @@ export class CityFinaleOverlay implements OverlayView {
   private finish(): void {
     if (this.finished) return;
     this.finished = true;
+    this.resetControllerSkip();
     cancelAnimationFrame(this.raf);
     this.opts.onDone();
   }

@@ -217,6 +217,7 @@ function bootstrapMouthLife(): void {
     }
     diary.finaleStarts(kind, worldIndex);
     finaleActive = true;
+    if (currentMode === 'ARCADE' && kind !== 'ending') input.resetGamepadForScreenChange();
     // Nothing to touch for up to 90 seconds: keep the phone from dimming and locking mid-show.
     clock.setShowAwake(true);
     sound.stopScrub();
@@ -383,6 +384,7 @@ function bootstrapMouthLife(): void {
     // Action presses on the Pause card never fire after Resume (M12).
     isGameplayPaused: () => Boolean(activeTelemetryHud?.isPaused()),
     isPauseMenuCovered: () => finaleActive || isGraphicsFailureCardOpen(),
+    isArcadeFinaleActive: () => finaleActive,
     onOrbitDrag: (dYaw, dPitch) => {
       // The drag arrives as -0.007 rad per pixel across and 0.005 per pixel down. Turned back into
       // pixels (a CSS pixel stands for the app's point), the camera's shared gains and limits apply
@@ -471,6 +473,10 @@ function bootstrapMouthLife(): void {
     const covered = finaleActive || isGraphicsFailureCardOpen()
       || isParentGateOpen() || isPrivacyNoticeOpen() || isBrushIntroCardOpen();
     activeHub?.handleGamepadSample(sample, covered);
+  };
+  input.onArcadeFinaleGamepadSample = (sample) => {
+    const covered = isGraphicsFailureCardOpen() || isParentGateOpen() || isPrivacyNoticeOpen() || isBrushIntroCardOpen();
+    finaleOverlay?.handleGamepadSample(sample, covered);
   };
   // If the graphics card drops the 3D picture mid-mission, pause (the clock must not run behind a
   // blank screen); the player resumes from the pause card once the picture is back.
