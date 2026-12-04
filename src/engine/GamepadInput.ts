@@ -18,6 +18,7 @@ export interface GamepadButtonLike {
 export interface GamepadLike {
   index?: number;
   id?: string;
+  mapping?: string;
   axes: readonly number[];
   buttons: readonly GamepadButtonLike[];
   connected?: boolean;
@@ -119,19 +120,27 @@ export class GamepadInput {
   private vibrationActuator: GamepadLike['vibrationActuator'] = null;
   private needsBaseline = true;
 
-  /** Keep the selected controller while it is available. Call once per rendered frame. */
+  /** Prefer standard mappings and keep the selected controller within that tier. */
   poll(pads: ReadonlyArray<GamepadLike | null | undefined>): GamepadSnapshot {
     let pad: GamepadLike | null = null;
     let padIndex = 0;
+    let padIsStandard = false;
+    let padIsOwner = false;
     for (let slot = 0; slot < pads.length; slot++) {
       const candidate = pads[slot];
       if (!candidate || candidate.connected === false || candidate.buttons.length === 0) continue;
       const index = candidate.index ?? slot;
+      const isStandard = candidate.mapping === 'standard';
       const isOwner = this.owner?.index === index && this.owner.id === candidate.id;
-      if (pad && !isOwner) continue;
+      if (pad) {
+        if (padIsStandard && !isStandard) continue;
+        if (padIsStandard === isStandard && (padIsOwner || !isOwner)) continue;
+      }
       pad = candidate;
       padIndex = index;
-      if (isOwner) break;
+      padIsStandard = isStandard;
+      padIsOwner = isOwner;
+      if (isStandard && isOwner) break;
     }
     if (!pad) {
       this.owner = null;

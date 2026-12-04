@@ -109,6 +109,61 @@ describe('game controller input', () => {
     expect(calls).toEqual(['owner 99']);
   });
 
+  it('selects the first eligible standard controller over an earlier fallback', () => {
+    const input = new GamepadInput();
+    const fallback = { ...pad([0, -1, 0, 0]), index: 2, mapping: '' };
+    const xbox = { ...pad([1, 0, 0, 0]), index: 3, mapping: 'standard' };
+    const samples = [
+      { ...xbox, index: 0, connected: false },
+      { ...xbox, index: 1, buttons: [] },
+      fallback,
+      xbox,
+      { ...pad([0, 1, 0, 0]), index: 4, mapping: 'standard' },
+    ];
+    expect(input.poll(samples)).toMatchObject({ baseline: true, moveX: 1, moveZ: 0 });
+    expect(input.poll(samples)).toMatchObject({ baseline: false, moveX: 1, moveZ: 0 });
+  });
+
+  it('baselines promotion and fallback, keeps the standard owner, and switches rumble', () => {
+    const input = new GamepadInput();
+    const calls: string[] = [];
+    const fallback = {
+      ...pad(), index: 0, id: 'button deck',
+      vibrationActuator: { playEffect: async () => { calls.push('deck'); } },
+    };
+    const xbox = {
+      ...pad(), index: 2, id: 'Xbox', mapping: 'standard',
+      vibrationActuator: { playEffect: async () => { calls.push('Xbox'); } },
+    };
+    const earlierStandard = { ...pad([-1, 0, 0, 0]), index: 1, mapping: 'standard' };
+    const held = { ...xbox, ...pad([1, 0, 0, -1], [0, 1, 2, 3, 9]) };
+    const edges = ['confirmPressed', 'scanPressed', 'flossPressed', 'rinsePressed', 'pausePressed'] as const;
+
+    expect(input.poll([fallback])).toMatchObject({ baseline: true });
+    input.rumble(0.5, 50);
+    const promoted = input.poll([fallback, null, held]);
+    expect(promoted).toMatchObject({ baseline: true, moveX: 1, aimZ: -1, scrubHeld: true });
+    expect(edges.every((edge) => !promoted[edge])).toBe(true);
+    const stillHeld = input.poll([fallback, earlierStandard, held]);
+    expect(stillHeld).toMatchObject({ baseline: false, moveX: 1 });
+    expect(edges.every((edge) => !stillHeld[edge])).toBe(true);
+    input.rumble(0.5, 50);
+    input.poll([fallback, earlierStandard, xbox]);
+    const fresh = input.poll([fallback, earlierStandard, held]);
+    expect(edges.every((edge) => fresh[edge])).toBe(true);
+
+    expect(input.disconnect(xbox.index, xbox.id)).toBe(true);
+    const heldFallback = { ...fallback, ...pad([0, -1, 0, 0], [0]) };
+    expect(input.poll([heldFallback, null, null])).toMatchObject({
+      baseline: true, moveZ: -1, scrubHeld: true, confirmPressed: false,
+    });
+    input.rumble(0.5, 50);
+    expect(calls).toEqual(['deck', 'Xbox', 'deck']);
+    expect(input.poll([heldFallback, null, held])).toMatchObject({
+      baseline: true, moveX: 1, confirmPressed: false,
+    });
+  });
+
   it('aims with the right stick only when it is pushed', () => {
     const input = new GamepadInput();
     const rest = input.poll([pad([0, 0, 0.1, 0.1])]);
