@@ -34,7 +34,7 @@ function homeFixture() {
   });
   const sample = (delta: Partial<GamepadSnapshot> = {}) => hub.handleGamepadSample({ ...neutral, ...delta }, false);
   const focused = () => classes.has('controller-home-focus');
-  return { button, doc, sample, focused };
+  return { button, doc, sample, focused, hub };
 }
 
 describe('Home Dive controller', () => {
@@ -71,5 +71,19 @@ describe('Home Dive controller', () => {
     sample(confirm);
     expect(button.click).not.toHaveBeenCalled();
     expect(focused()).toBe(false);
+  });
+
+  it('routes the top guide over an expanded Home drawer and still passes covers to it', () => {
+    const { button, hub, sample } = homeFixture();
+    const handleGamepadSample = vi.fn();
+    Object.assign(hub, { mobileDrawerOpen: true, tutorial: { handleGamepadSample } });
+    sample(confirm);
+    expect(handleGamepadSample).toHaveBeenLastCalledWith({ ...neutral, ...confirm }, false);
+    hub.handleGamepadSample({ ...neutral, ...confirm }, true);
+    expect(handleGamepadSample).toHaveBeenLastCalledWith({ ...neutral, ...confirm }, true);
+    Object.assign(hub, { activeModal: 'sync' });
+    sample(confirm);
+    expect(handleGamepadSample).toHaveBeenLastCalledWith({ ...neutral, ...confirm }, true);
+    expect(button.click).not.toHaveBeenCalled();
   });
 });

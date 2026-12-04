@@ -505,7 +505,8 @@ export class CompanionHubOverlay implements OverlayView {
 
   handleGamepadSample(sample: GamepadSnapshot, covered: boolean): void {
     if (this.tutorial) {
-      this.tutorial.handleGamepadSample(sample, covered || this.activeModal !== 'none' || this.mobileDrawerOpen);
+      // The compact Home drawer can stay expanded under the guide.
+      this.tutorial.handleGamepadSample(sample, covered || this.activeModal !== 'none');
       return;
     }
     const target = sample.connected ? this.getUncoveredDiveTarget(covered) : null;
