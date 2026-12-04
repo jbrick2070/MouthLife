@@ -4,7 +4,7 @@ Baseline for discovery: `8bbb533` on `master`, 2026-12-03 UTC. The Git checkout 
 
 ## Active handoff, December 4 Pacific
 
-**Ship Windows first.** Fable and Astra reviewed the controls branch at `7218a7c`. Run the physical Xbox and release-package work in parallel while they are independent. Mobile and Mac work can advance in separate worktrees. Keep each blocked acceptance check open and move to the next independent item.
+**QA priority: iOS and native Mac first.** Finish the outstanding iPhone and iPad checks and the native Mac foreground pass before returning to the Windows QA run and Store candidate. Use the first shared Xbox controller slot on the Mac. If a device or operator is unavailable, record that blocker and advance the other Apple checks. Fable and Astra reviewed the controls branch at `7218a7c`.
 
 | Surface | Evidence at the review checkpoint | Next acceptance |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ Baseline for discovery: `8bbb533` on `master`, 2026-12-03 UTC. The Git checkout 
 | Windows Store candidate | Store identity, its reproducible build and certification are pending. | Put the manifest, helper build, package inputs and validation steps under version control using the approved Store identity. Require a durable default backup destination and use the exact final package for install, upgrade, real Xbox, media, offline, save and certification checks. Keep the owner handoff for submission and publication visible. |
 | iPhone and iPad | Isolated iPhone QA app installed. iPad simulator exercised Toronto opening, rotation, Pause and compact layout. | Physical iPhone unseeded touch, camera and grip, brushing with spoken cues, and accessibility. Use the iPad simulator for layout, first-frame clearance and held-input release. Record physical-only iPad checks separately. Use an eligible build for Health, Watch and widgets. Verify one automatic Health offer before the first phone brush and a later manual offer from the heart. A returned authorization error leaves the brush usable and does not trigger another automatic request. |
 | Android | Physical Pixel rendered and ran Toronto, Android interruption recovery and full and partial brush flows with automated input. Pad samples were injected. | Hands-on unseeded Toronto, grip and interruption, TalkBack and audible cues on the isolated build. Track the Play build and normal Chrome separately. |
-| Native Mac | Native arcade keyboard and controller support plus Menu/Pause passed synthetic checks. Ad hoc QA app staged. | Keyboard and controller are required for the next native Mac release. After Windows, use the physical Xbox on Mac. Verify foreground keyboard, alternate layouts, controller and pointer Resume, audio and the remaining native menu routes. |
+| Native Mac | Native arcade keyboard and controller support plus Menu/Pause passed synthetic checks. Ad hoc QA app staged. | Keyboard and controller are required for the next native Mac release. Use the physical Xbox on Mac in the first shared controller slot. Verify foreground keyboard, alternate layouts, controller and pointer Resume, audio and the remaining native menu routes. |
 | Normal browsers and installed PWA | Edge ran with hardware WebGL. Pixel Chrome used automated touch and fixture-assisted finale/Score. | Keep Edge, installed PWA and Safari on Mac and iPhone as distinct checks. Verify launch, input, local progress, ML2, offline behavior and platform-specific lifecycle. |
 | Shared 2D scope | Toronto is the exercised city. Campaign coverage and device-specific integrations remain open. | Verify the agreed campaign and progression, brush/floss/rinse, save and sync, localized and reduced-motion behavior, and eligible integrations. Record agreed exceptions explicitly before sign-off. |
 
@@ -35,7 +35,7 @@ After verified 2D, budget 10 engineering days for a Quest 3 WebXR and native Que
 
 ## Original sprint sequence
 
-The following sequence and the earlier execution estimates record the initial scope. The active handoff above governs scheduling and acceptance status.
+The following sequence and the earlier execution estimates record the initial scope. The active handoff above governs scheduling and acceptance status, including the later accelerated execution and rebaseline notes.
 
 | Sprint | Proposed duration | Dependency | Outcome |
 | --- | --- | --- | --- |
@@ -62,6 +62,8 @@ Run the Windows package, controller and desktop input, and mobile QA in parallel
 Use separate worktrees and build directories for concurrent writers, one writer at a time on shared menu/controller routing, and one integrator. Keep Agy, independent pre-code QA, the separate implementation coder and post-code QA. Push vetted slices without waiting for the next hourly run. The 2D sign-off target is 4–6 engineering days with hardware access and no new blocking defect. An internal installer can land before sign-off. Keep deferred acceptance rows open and begin Quest only after the existing 2D gate.
 
 ## December 4 rebaseline
+
+The Windows-first ordering below records the earlier rebaseline. Follow the active handoff for current QA priority.
 
 Astra reviewed the pushed baseline at `060570a`. Agy Gemini 4 Neon High concurred and added three checks: targeted regression on previously passed platforms after shared fixes, a signed Windows install and upgrade check before public release, and offline relaunch in both Edge and the installed host. The unsigned Windows QA 0.1.2 installer is already built and installed on IDREAM. It passed in-place upgrade with retained QA data and hardware WebGL. Edge media seeking passed. Keep the unsigned build as the internal hardware baseline.
 
