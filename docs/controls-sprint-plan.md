@@ -16,6 +16,18 @@ Mark work completed, pending or blocked in the run log with the test surface, da
 
 If access, hardware, signing, or a review blocks an item, record the unmet check and move to the next independent item. Keep deferred rows open for final 2D sign-off. This supersedes any earlier run-log dependencies that held all desktop work behind physical mobile acceptance.
 
+## Accelerated execution
+
+Run the Windows package, controller and desktop input, and mobile QA in parallel when their work is independent. Agy and Astra both recommended starting Windows hardware acceptance on the staged portable candidate while controller navigation is reviewed. Reserve a short device window for IDREAM and the physical Xbox, then for the Pixel if one tester is operating both. Overlap those tests when separate operators are available. Use the iPad simulator for the agreed tablet scope. Record the exact revision on every device and repeat the integrated checks on the final candidate.
+
+| Track | Start and next milestone |
+| --- | --- |
+| Windows | Check a pinned build in Edge and the portable Electron host using the real Xbox and logged-in desktop. Review the host, save origin and installer format in parallel. Target the first internal installer in 2–3 engineering days from confirmed host access and review. Check clean install, upgrade, existing save, offline relaunch and uninstall. Record signing status. |
+| Desktop input | Review and implement first-run and Home controller routes first. Follow with first-dive guide, finale, score, replay and Home return, plus native Mac keyboard and controller checks. Continue the next independently reviewed slice as soon as it is ready. |
+| Mobile | Use a 20–30 minute physical Pixel window for isolated APK and Chrome, Toronto touch and interruption, and the real-brushing flow. Continue iPhone and iPad simulator checks as available. When a device drops, record the unmet row and its retry condition and move to the next independent item. |
+
+Use separate worktrees and build directories for concurrent writers, one writer at a time on shared menu/controller routing, and one integrator. Keep Agy, independent pre-code QA, the separate implementation coder and post-code QA. Push vetted slices without waiting for the next hourly run. The 2D sign-off target is 4–6 engineering days with hardware access and no new blocking defect. An internal installer can land before sign-off. Keep deferred acceptance rows open and begin Quest only after the existing 2D gate.
+
 ## 1. Mobile, from first launch to Toronto
 
 **Current controls.** Native iPhone and iPad use a SceneKit view driven by UIKit touch, with a SwiftUI HUD thumbstick and Scan, Surge and Floss. Touching a tooth steers and scrubs. The Floss ring supports smart aim and drag aim, the field supports a double-tap shortcut, and Pause contains a guide. Apple has split controls for the Duo and a left-handed option specific to that layout. Android Capacitor wraps the same runtime as the website. Android supplies system bar and cutout insets. Web pointer steering defaults by pointer type in Auto, supports an explicit override, and uses the onscreen pad as an alternative. A compact viewport affects layout and can equally belong to a mouse window. The first-city coach suppresses the older web first-dive prompt while active. Both coaches advance from existing game events. [Native field](../native-apple/MouthLifeApp/Render/MouthLife3DViewport.swift) · [Native HUD](../native-apple/MouthLifeApp/UI/ArcadeHudView.swift) · [Shared input](../src/engine/InputManager.ts) · [Web HUD](../src/ui/TelemetryHudOverlay.ts) · [Android wrapper](../android/app/src/main/java/org/mouthlife/plaque/MainActivity.java)
