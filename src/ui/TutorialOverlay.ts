@@ -9,6 +9,9 @@ import {
   type TutorialPage,
   type TutorialPageId,
 } from '../config/tutorial';
+import type { GamepadSnapshot } from '../engine/GamepadInput';
+import { readMenuGamepad } from '../engine/pauseMenuGamepad';
+import { isEditableEventTarget } from './hudHelpers';
 
 /**
  * The How to Play guide: one card at a time.
@@ -22,6 +25,8 @@ import {
 export interface TutorialOverlayOptions {
   scheme: TutorialInputScheme;
   startPageId?: TutorialPageId;
+  /** Only the automatically opened guide can complete a pending Dive with a controller. */
+  firstDive?: boolean;
   /** Called once when the guide closes, by Done, Skip, Escape or a tap outside. */
   onClose: () => void;
   /** The player tapped a demo: play the matching game sound. */
@@ -30,6 +35,20 @@ export interface TutorialOverlayOptions {
 }
 
 const FOCUSABLE_SEL = 'button:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const CONTROLLER_TARGETS = '#btn-tutorial-skip, #btn-tutorial-back, #btn-tutorial-next';
+const CONTROLLER_FOCUS = 'controller-tutorial-focus';
+
+function isVisible(element: Element): boolean {
+  return element.isConnected && !element.closest('[hidden], [inert], [aria-hidden="true"]')
+    && element.getClientRects().length > 0
+    && element.ownerDocument.defaultView?.getComputedStyle(element).visibility === 'visible';
+}
+
+function controllerTargetIsUnobscured(button: HTMLButtonElement): boolean {
+  const box = button.getBoundingClientRect();
+  const hit = button.ownerDocument.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  return box.width > 0 && box.height > 0 && button.contains(hit);
+}
 
 /** Picture name (no extension) to the address the page can load it from. */
 const IMAGE_URLS: Record<string, string> = (() => {
@@ -157,11 +176,15 @@ export class TutorialOverlay {
   private closed = false;
   private swipeStart: { x: number; y: number; id: number } | null = null;
   private returnFocusTo: HTMLElement | null = null;
+  private controllerFocus: HTMLButtonElement | null = null;
+  private controllerSheet: HTMLElement | null = null;
+  private controllerDirectionHeld = false;
   /** A swipe that ends on the demo must not also count as a tap on it. */
   private ignoreDemoTapUntil = 0;
 
   private keyHandler = (e: KeyboardEvent): void => {
     if (!this.backdrop) return;
+    this.releaseControllerOnOtherInput(e);
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
@@ -197,6 +220,67 @@ export class TutorialOverlay {
     return this.backdrop !== null;
   }
 
+  private clearControllerFocus(): void {
+    this.controllerFocus?.classList.remove(CONTROLLER_FOCUS);
+    this.controllerFocus = null;
+  }
+
+  private releaseControllerOnOtherInput = (event: Event): void => {
+    if (event.isTrusted) this.clearControllerFocus();
+  };
+
+  private getControllerSheet(covered: boolean): HTMLElement | null {
+    const sheet = this.backdrop?.querySelector<HTMLElement>('.tutorial-sheet');
+    if (!sheet || covered || !isVisible(sheet)) return null;
+    const doc = sheet.ownerDocument;
+    const focused = doc.activeElement;
+    if (focused?.matches('input') || isEditableEventTarget(focused)) return null;
+    const dialogs = doc.querySelectorAll('[role="dialog"][aria-modal="true"], dialog[open]');
+    return Array.from(dialogs).some((dialog) => dialog !== sheet && isVisible(dialog)) ? null : sheet;
+  }
+
+  handleGamepadSample(sample: GamepadSnapshot, covered: boolean): void {
+    if (!this.opts.firstDive) return;
+    const sheet = sample.connected ? this.getControllerSheet(covered) : null;
+    const changed = sheet !== this.controllerSheet;
+    this.controllerSheet = sheet;
+    if (!sheet || sample.baseline) this.clearControllerFocus();
+
+    // A guide opening, a replaced card or an uncovered guide eats the first sample.
+    // B is inert even when held with A: closing this guide would start the Dive.
+    const menu = readMenuGamepad(
+      this.controllerDirectionHeld,
+      changed ? { ...sample, baseline: true } : sample,
+      sample.scanHeld || sample.scanPressed,
+    );
+    this.controllerDirectionHeld = menu.directionHeld;
+    if (!sheet || !menu.command || menu.command === 'back') return;
+
+    const targets = Array.from(sheet.querySelectorAll<HTMLButtonElement>(CONTROLLER_TARGETS))
+      .filter((button) => !button.matches(':disabled, [aria-disabled="true"]') && isVisible(button));
+    const primary = targets.find((button) => button.id === 'btn-tutorial-next');
+    const current = targets.find((button) => button === this.controllerFocus && button === button.ownerDocument.activeElement);
+    if (menu.command === 'confirm' && current && controllerTargetIsUnobscured(current)) {
+      current.click();
+      return;
+    }
+
+    let target = primary;
+    if (menu.command === 'previous' || menu.command === 'next') {
+      const index = targets.findIndex((button) => button === (current ?? primary));
+      const offset = menu.command === 'previous' ? -1 : 1;
+      target = targets[Math.min(targets.length - 1, Math.max(0, index + offset))];
+      if (target === current) return;
+    }
+    if (!target) return;
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+    if (!controllerTargetIsUnobscured(target)) return;
+    this.clearControllerFocus();
+    this.controllerFocus = target;
+    target.classList.add(CONTROLLER_FOCUS);
+    target.focus({ preventScroll: true });
+  }
+
   mount(root: HTMLElement): void {
     if (this.backdrop) return;
     this.returnFocusTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -205,6 +289,10 @@ export class TutorialOverlay {
     this.backdrop.addEventListener('click', (e) => {
       if (e.target === this.backdrop) this.close();
     });
+    if (this.opts.firstDive) {
+      this.backdrop.addEventListener('click', this.releaseControllerOnOtherInput, true);
+      window.addEventListener('pointerdown', this.releaseControllerOnOtherInput, true);
+    }
     root.appendChild(this.backdrop);
     window.addEventListener('keydown', this.keyHandler, true);
     this.render();
@@ -213,6 +301,10 @@ export class TutorialOverlay {
   /** Remove the guide without calling onClose (the screen under it is going away). */
   dispose(): void {
     window.removeEventListener('keydown', this.keyHandler, true);
+    if (this.opts.firstDive) window.removeEventListener('pointerdown', this.releaseControllerOnOtherInput, true);
+    this.clearControllerFocus();
+    this.controllerSheet = null;
+    this.controllerDirectionHeld = false;
     this.backdrop?.remove();
     this.backdrop = null;
   }
@@ -254,6 +346,8 @@ export class TutorialOverlay {
 
   private render(): void {
     if (!this.backdrop) return;
+    const controllerOwned = !!this.controllerFocus;
+    this.clearControllerFocus();
     const page = TUTORIAL_PAGES[this.pageIdx];
     const isFirst = this.pageIdx === 0;
     const isLast = this.pageIdx === TUTORIAL_PAGES.length - 1;
@@ -317,6 +411,12 @@ export class TutorialOverlay {
       }
     });
 
-    this.backdrop.querySelector<HTMLElement>('#btn-tutorial-next')?.focus({ preventScroll: true });
+    const next = this.backdrop.querySelector<HTMLButtonElement>('#btn-tutorial-next');
+    next?.focus({ preventScroll: true });
+    // Keep the page at its start for reading. An offscreen Next needs a fresh A to reveal it.
+    if (controllerOwned && next) {
+      this.controllerFocus = next;
+      next.classList.add(CONTROLLER_FOCUS);
+    }
   }
 }

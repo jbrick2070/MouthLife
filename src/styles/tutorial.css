@@ -72,6 +72,11 @@
   outline-offset: 2px;
 }
 
+.tutorial-sheet .controller-tutorial-focus:focus {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
 .tutorial-stage svg {
   display: block;
   width: 100%;

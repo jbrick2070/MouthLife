@@ -49,6 +49,8 @@ export interface GamepadSnapshot {
   aimX: number;
   aimZ: number;
   scrubHeld: boolean;
+  /** B stays reserved by the first-Dive guide until it is released. */
+  scanHeld: boolean;
   /** True only on the frame the button goes down. */
   confirmPressed: boolean;
   flossPressed: boolean;
@@ -75,6 +77,7 @@ export const GAMEPAD_IDLE: Readonly<GamepadSnapshot> = Object.freeze({
   aimX: 0,
   aimZ: 0,
   scrubHeld: false,
+  scanHeld: false,
   confirmPressed: false,
   flossPressed: false,
   rinsePressed: false,
@@ -181,6 +184,7 @@ export class GamepadInput {
       aimX: aim.x,
       aimZ: aim.y,
       scrubHeld,
+      scanHeld: scan,
       confirmPressed: !baseline && confirm && !this.prevConfirm,
       flossPressed: !baseline && floss && !this.prevFloss,
       rinsePressed: !baseline && rinse && !this.prevRinse,

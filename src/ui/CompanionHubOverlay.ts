@@ -414,6 +414,7 @@ export class CompanionHubOverlay implements OverlayView {
 
   private openTutorial(startPageId?: TutorialPageId, afterClose?: () => void): void {
     if (this.tutorial || !this.root) return;
+    this.releaseControllerDiveTarget();
     this.actions.onPlayUiTap();
     this.actions.tutorialGate?.markOpened();
     this.render();
@@ -426,6 +427,7 @@ export class CompanionHubOverlay implements OverlayView {
         gamepadConnected: Boolean(this.actions.isGamepadConnected?.()),
       }),
       startPageId,
+      firstDive: afterClose !== undefined,
       onClose: () => {
         this.tutorial = null;
         if (afterClose) afterClose();
@@ -502,6 +504,10 @@ export class CompanionHubOverlay implements OverlayView {
   }
 
   handleGamepadSample(sample: GamepadSnapshot, covered: boolean): void {
+    if (this.tutorial) {
+      this.tutorial.handleGamepadSample(sample, covered || this.activeModal !== 'none' || this.mobileDrawerOpen);
+      return;
+    }
     const target = sample.connected ? this.getUncoveredDiveTarget(covered) : null;
     const world = target?.dataset.worldId;
     const changed = target !== this.controllerDiveTarget || world !== this.controllerDiveWorld;
