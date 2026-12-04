@@ -36,6 +36,12 @@ export class ScoringEngine {
     this.idleSinceLastActionSec = 0;
   }
 
+  /** Care warnings recorded this stage (acid and tender gum share this one counter on the web; the
+   *  app keeps two and sums them). Read-only, for tests. */
+  get careWarningCount(): number {
+    return this.acidWarnings;
+  }
+
   getSynergyMultiplier(): number {
     return this.synergyMultiplier;
   }

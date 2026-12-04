@@ -56,5 +56,26 @@
       { "hid": 41, "action": "pause" }
     ],
     "legacyMacUnbound": [6, 9, 13, 14, 15, 16, 19, 27, 29, 40, 43, 51, 52, 53, 57, 100, 224, 225, 226, 227, 228, 229, 230, 231]
+  },
+  "session": {
+    "_comment": "holdBaseline: the 1.3a completion bot (tests/support/completionBot.ts, Support/CompletionBot.swift) in hold mode on the unmodified session, one won run per stage, pinned per edition because the sessions are twins but not bit-identical. steps at dt 1/60; careWarnings is the total (web careWarningCount, Swift acidWarnings + gumWarnings); gumIrritationTotal is the sum over all cells at the end, to 3 decimals.",
+    "holdBaseline": {
+      "web": {
+        "world_1": { "steps": 7224, "careBonus": 250, "careWarnings": 0, "gumIrritationTotal": 0 },
+        "world_2": { "steps": 7359, "careBonus": 250, "careWarnings": 0, "gumIrritationTotal": 0 },
+        "world_3": { "steps": 7195, "careBonus": 0, "careWarnings": 112, "gumIrritationTotal": 0 },
+        "world_4": { "steps": 7112, "careBonus": 250, "careWarnings": 0, "gumIrritationTotal": 0 },
+        "world_5": { "steps": 7732, "careBonus": 250, "careWarnings": 0, "gumIrritationTotal": 0 },
+        "pulp_rescue": { "steps": 4077, "careBonus": 0, "careWarnings": 138, "gumIrritationTotal": 0 }
+      },
+      "swift": {
+        "world_1": { "steps": 7224, "careBonus": 250, "careWarnings": 0, "gumIrritationTotal": 0 },
+        "world_2": { "steps": 7359, "careBonus": 250, "careWarnings": 0, "gumIrritationTotal": 0 },
+        "world_3": { "steps": 7195, "careBonus": 0, "careWarnings": 112, "gumIrritationTotal": 0 },
+        "world_4": { "steps": 7112, "careBonus": 250, "careWarnings": 0, "gumIrritationTotal": 0 },
+        "world_5": { "steps": 7732, "careBonus": 250, "careWarnings": 0, "gumIrritationTotal": 0 },
+        "pulp_rescue": { "steps": 4077, "careBonus": 0, "careWarnings": 138, "gumIrritationTotal": 0 }
+      }
+    }
   }
 }
