@@ -212,18 +212,25 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.includes('/music/')) return;
 
   // Immutable content-hashed Vite bundles (/assets/*): cache-first, populate on miss
+  // A store that cannot be read or written never stands between the player and the network.
   if (url.pathname.includes('/assets/')) {
+    let lookup;
+    try { lookup = caches.match(req, MATCH); } catch (e) { lookup = undefined; }
     event.respondWith(
-      caches.match(req, MATCH).then((cached) => {
-        if (cached) return cached;
-        return fetch(req).then((res) => {
-          if (res && res.status === 200) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
-          }
-          return res;
-        });
-      })
+      Promise.resolve(lookup)
+        .catch(() => undefined)
+        .then((cached) => {
+          if (cached) return cached;
+          return fetch(req).then((res) => {
+            if (res && res.status === 200) {
+              const copy = res.clone();
+              try {
+                caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => undefined);
+              } catch (e) { /* stored next time */ }
+            }
+            return res;
+          });
+        })
     );
     return;
   }

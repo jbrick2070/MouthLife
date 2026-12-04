@@ -1131,6 +1131,24 @@ describe('offline copy of the game: storing never gets in the way of the answer'
     expect(await phone.open({ online: false })).toEqual(startsWith('V2'));
   });
 
+  it.each(FAILURES)('%s: a bundle still arrives from the network', async (_name, breakIt) => {
+    const phone = await phoneWithV1();
+    const worker = phone.worker!;
+    const { site } = phone;
+    const { base } = site;
+    site.files.set('assets/late-123.js', { body: '/* late */', type: 'application/javascript' });
+    breakIt(phone);
+    // A bundle already stored (the lookup may fail, so the host answers) and one never stored.
+    const stored = await worker.fetch(subresource(`${base}assets/index-V1.js`));
+    expect(stored.status).toBe(200);
+    expect(await stored.text()).toBe('/* app V1 */');
+    const late = await worker.fetch(subresource(`${base}assets/late-123.js`));
+    expect(late.status).toBe(200);
+    expect(await late.text()).toBe('/* late */');
+    await settle(site);
+    expect(worker.problems).toEqual([]);
+  });
+
   it('a page whose copy cannot be read is still passed on whole, and not stored', async () => {
     const phone = await phoneWithV1();
     const worker = phone.worker!;
