@@ -1,0 +1,135 @@
+#!/usr/bin/env node
+/**
+ * Checks a built Android App Bundle before it is signed or uploaded. Read-only: it unzips what it
+ * needs into a temporary folder and deletes it.
+ *
+ *   npm run android:check-bundle -- <bundle.aab> --min-version-code N   a production bundle
+ *   npm run android:check-bundle -- <bundle.aab> --test [--min-version-code N]   a closed-test bundle
+ *
+ * N is the highest versionCode Play has already seen (production, tests and drafts alike); the
+ * bundle's code must be above it. It is required for a production check, so nobody uploads a code
+ * Play will reject or skips the question.
+ *
+ * Fails if:
+ *   - base/assets/public differs from dist/ (Capacitor's cordova.js and cordova_plugins.js, and
+ *     dotfiles such as .DS_Store, aside);
+ *   - a production bundle carries the test diary or the debug hook, or a --test bundle lacks them;
+ *   - the embedded revision is neither HEAD nor a commit of this repository whose web inputs are
+ *     unchanged up to HEAD (the same rule as android/app/web-assets-guard.gradle);
+ *   - the package is not org.mouthlife.plaque, or versionCode is not above --min-version-code.
+ * Needs `unzip` and `zip`, and aapt2 from the Android SDK's build-tools ($ANDROID_HOME, or
+ * ~/Library/Android/sdk) for the manifest. Exit 0: pass; 1: a check failed; 2: bad arguments.
+ */
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = join(fileURLToPath(import.meta.url), '..', '..');
+const USAGE = 'usage: android-check-bundle.mjs <bundle.aab> (--min-version-code N | --test [--min-version-code N])';
+const args = process.argv.slice(2);
+const aab = args.find((a) => a.endsWith('.aab'));
+const wantTest = args.includes('--test');
+const minIdx = args.indexOf('--min-version-code');
+const minArg = minIdx >= 0 ? args[minIdx + 1] : undefined;
+const minCode = minArg !== undefined && /^\d+$/.test(minArg) ? Number(minArg) : null;
+const distDir = process.env.MOUTHLIFE_DIST ?? join(ROOT, 'dist');
+const MARKERS = ['data-share-test-diary', '__MOUTHLIFE_DEBUG__'];
+const IGNORE = new Set(['cordova.js', 'cordova_plugins.js']);
+// Everything that goes into the web build; keep in step with web-assets-guard.gradle.
+const WEB_INPUTS = ['src', 'public', 'index.html', 'vite.config.ts', 'package.json', 'package-lock.json',
+  'tsconfig.json', 'capacitor.config.ts', 'native-apple/MouthLifeApp/Music'];
+
+const usage = (why) => { console.error(`${why}\n${USAGE}`); process.exit(2); };
+if (!aab || !existsSync(aab)) usage('No .aab given, or it does not exist.');
+if (minIdx >= 0 && minCode === null) usage('--min-version-code needs a whole number.');
+if (!wantTest && minCode === null) {
+  usage('A production check needs --min-version-code N: the highest versionCode Play has already seen.');
+}
+
+const git = (...a) => spawnSync('git', ['-C', ROOT, ...a], { encoding: 'utf8' });
+const walk = (dir) => readdirSync(dir).flatMap((n) => (statSync(join(dir, n)).isDirectory() ? walk(join(dir, n)) : [join(dir, n)]));
+// Relative path -> SHA-256, leaving out anything under a name that starts with a dot.
+const tree = (root) => new Map(walk(root)
+  .map((f) => [relative(root, f), f])
+  .filter(([rel]) => !rel.split(sep).some((part) => part.startsWith('.')))
+  .map(([rel, f]) => [rel.split(sep).join('/'), createHash('sha256').update(readFileSync(f)).digest('hex')]));
+
+const failures = [];
+const work = mkdtempSync(join(tmpdir(), 'mouthlife-aab-'));
+let summary = '';
+try {
+  const unzip = spawnSync('unzip', ['-q', aab, 'base/assets/public/*', 'base/manifest/AndroidManifest.xml', 'base/resources.pb', '-d', work], { encoding: 'utf8' });
+  const pub = join(work, 'base', 'assets', 'public');
+  if (unzip.status !== 0 || !existsSync(pub)) throw new Error(`could not read base/assets/public from ${aab}: ${unzip.stderr.trim()}`);
+
+  const inBundle = tree(pub);
+  for (const k of IGNORE) inBundle.delete(k);
+  const inDist = tree(distDir);
+  const keys = new Set([...inBundle.keys(), ...inDist.keys()]);
+  const differ = [...keys].filter((k) => inBundle.get(k) !== inDist.get(k));
+  if (differ.length) failures.push(`bundle web files differ from dist/ (${differ.length}): ${differ.slice(0, 5).join(', ')}`);
+
+  const js = [...inBundle.keys()].filter((k) => /\.(js|html)$/.test(k)).map((k) => readFileSync(join(pub, k), 'utf8'));
+  const found = MARKERS.filter((m) => js.some((t) => t.includes(m)));
+  if (!wantTest && found.length) failures.push(`production bundle carries ${found.join(', ')} (a test web build)`);
+  if (wantTest && found.length !== MARKERS.length) failures.push('--test bundle lacks the test diary or the debug hook');
+
+  const headRun = git('rev-parse', '--short=12', 'HEAD');
+  const head = headRun.status === 0 ? headRun.stdout.trim() : '';
+  if (!/^[0-9a-f]{12}$/.test(head)) throw new Error('could not read the Git revision; run this in the MouthLife checkout');
+  // vite.config.ts embeds `git rev-parse --short=12 HEAD` as a quoted string.
+  const revs = [...new Set(js.flatMap((t) => [...t.matchAll(/"([0-9a-f]{12})"/g)].map((m) => m[1])))];
+  if (!revs.includes(head)) {
+    const commits = revs.filter((r) => git('cat-file', '-e', `${r}^{commit}`).status === 0);
+    if (!commits.length) {
+      failures.push(`bundle embeds ${revs.join(', ') || 'no revision'}, none a commit of this repository; HEAD is ${head}`);
+    } else if (!commits.some((r) => git('diff', '--quiet', r, 'HEAD', '--', ...WEB_INPUTS).status === 0)) {
+      failures.push(`bundle embeds ${commits.join(', ')}, and the web sources changed between it and HEAD ${head}`);
+    }
+  }
+
+  let code = null;
+  let name = null;
+  const btDir = join(process.env.ANDROID_HOME ?? join(homedir(), 'Library', 'Android', 'sdk'), 'build-tools');
+  // Newest build-tools first, compared number by number ("36.0.0" above "9.0.0").
+  const versionKey = (v) => v.split(/[.-]/).map((p) => (/^\d+$/.test(p) ? Number(p) : -1));
+  const newer = (a, b) => {
+    const [x, y] = [versionKey(a), versionKey(b)];
+    for (let i = 0; i < Math.max(x.length, y.length); i++) {
+      const d = (y[i] ?? -1) - (x[i] ?? -1);
+      if (d) return d;
+    }
+    return 0;
+  };
+  const bt = existsSync(btDir) ? readdirSync(btDir).sort(newer).find((v) => existsSync(join(btDir, v, 'aapt2'))) : null;
+  if (bt) {
+    const apk = join(work, 'proto.apk');
+    copyFileSync(join(work, 'base', 'manifest', 'AndroidManifest.xml'), join(work, 'AndroidManifest.xml'));
+    copyFileSync(join(work, 'base', 'resources.pb'), join(work, 'resources.pb'));
+    execFileSync('zip', ['-q', apk, 'AndroidManifest.xml', 'resources.pb'], { cwd: work });
+    const badging = execFileSync(join(btDir, bt, 'aapt2'), ['dump', 'badging', apk], { encoding: 'utf8' });
+    code = Number(/versionCode='(\d+)'/.exec(badging)?.[1] ?? NaN);
+    name = /versionName='([^']*)'/.exec(badging)?.[1] ?? null;
+    const pkg = /package: name='([^']+)'/.exec(badging)?.[1];
+    if (pkg !== 'org.mouthlife.plaque') failures.push(`package is ${pkg}, not org.mouthlife.plaque`);
+    if (minCode !== null && !(code > minCode)) failures.push(`versionCode ${code} is not above ${minCode}, which Play has already seen`);
+  } else {
+    failures.push(`aapt2 not found under ${btDir}; cannot read the package or versionCode`);
+  }
+
+  summary = `${aab}: ${wantTest ? 'TEST' : 'production'} check, versionCode ${code} (${name}), ` +
+    `revision ${revs.join(',') || '-'}, ${inBundle.size} web files, markers [${found.join(', ')}]`;
+} catch (e) {
+  failures.push(e.message);
+} finally {
+  rmSync(work, { recursive: true, force: true });
+}
+if (summary) console.log(summary);
+if (failures.length) {
+  for (const f of failures) console.error(`FAIL: ${f}`);
+  process.exit(1);
+}
+console.log('OK');
