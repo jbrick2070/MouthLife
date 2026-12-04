@@ -57,9 +57,25 @@ SDK 36, the Pixel 8a over USB, and emulators for a phone (Pixel), foldables (Pix
 Fold, open flat and half open) and a tablet.
 
 1. `npm i @capacitor/core @capacitor/android` and `npm i -D @capacitor/cli`; `npx cap init MouthLife
-   org.mouthlife.plaque --web-dir dist`; `npx cap add android`. Each build: `npm run build && npm run
-   android:sync` (a release; `npm run build:test && npm run android:sync:test` for a test build with
-   the test diary, for the closed test), then build and run from Android Studio. Commit the `android/` project.
+   org.mouthlife.plaque --web-dir dist`; `npx cap add android`. Commit the `android/` project. Each
+   build starts from a clean checkout of the commit to ship (no uncommitted web changes):
+   - **Release (Play production):** `npm run build && npm run android:sync`, then
+     `cd android && ./gradlew bundleRelease` (or Android Studio's Generate Signed Bundle).
+   - **Closed test (a test build with the test diary):** `npm run build:test && npm run
+     android:sync:test`, then `cd android && ./gradlew bundleRelease -PmouthlifeWebBuild=test`. In
+     Android Studio, set `mouthlifeWebBuild=test` in the Gradle settings or in
+     `~/.gradle/gradle.properties` for that build only. Forgetting it fails the build; leaving it set
+     fails the next production build. Neither can ship the wrong web build.
+   - Every release build (`bundleRelease`, `assembleRelease`, the signed-bundle wizard) first runs
+     `verifyReleaseWebAssets` (`android/app/web-assets-guard.gradle`). It fails when the synced
+     files in `android/app/src/main/assets/public` differ from `dist/` (a web rebuild with no sync),
+     when a production build carries the test diary or the debug hook (or a `-PmouthlifeWebBuild=test`
+     build lacks them), when the web sources changed between the embedded revision and HEAD, or when
+     a tracked web source has uncommitted changes. A commit that touches only `android/` or docs
+     after the sync (the versionCode bump, say) passes. Dotfiles such as `.DS_Store` do not count.
+   - Debug builds (Run/Debug, `assembleDebug`, `connectedDebugAndroidTest`) skip the check.
+     `./gradlew build` and `./gradlew test` include the release unit tests and so run it; in a
+     checkout that has not been synced, use `./gradlew testDebugUnitTest`.
 2. **Settings:** `targetSdk 36`; edge to edge, with `viewport-fit=cover` so the existing
    `env(safe-area-inset-*)` CSS works; dark system bars; any orientation, as in
    `manifest.webmanifest`.

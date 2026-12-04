@@ -1,0 +1,116 @@
+// Applied from build.gradle. Fails every release build (bundleRelease, assembleRelease, Android
+// Studio's "Generate Signed Bundle") unless the web files Capacitor copied into the app are the
+// current web build. Debug builds (assembleDebug, Run/Debug, connectedDebugAndroidTest) skip it.
+//
+//   1. src/main/assets/public and ../dist both have an index.html;
+//   2. the synced files match ../dist path for path and byte for byte. Capacitor's empty
+//      cordova.js and cordova_plugins.js, and dotfiles such as .DS_Store (aapt's
+//      ignoreAssetsPattern leaves those out of the package), do not count. So a web rebuild
+//      without `npm run android:sync` fails;
+//   3. no file carries the test diary (data-share-test-diary) or the debug hook
+//      (__MOUTHLIFE_DEBUG__), unless the build runs with -PmouthlifeWebBuild=test, which then
+//      requires both (a Play closed-test build);
+//   4. the embedded source revision R is HEAD, or R is a commit of this repository and no web
+//      input differs between R and HEAD (a later commit that touches only android/ or docs passes);
+//   5. no tracked web input has uncommitted changes.
+// So the revision shown in Settings always names the web source exactly.
+//
+// `./gradlew build` and `./gradlew test` include release unit tests and so run this too; use
+// `./gradlew testDebugUnitTest` for unit tests in a checkout that has not been synced.
+import java.security.MessageDigest
+
+def mouthlifeWebAssetsGuard = tasks.register('verifyReleaseWebAssets') {
+    group = 'verification'
+    description = 'Fails a release build whose synced web assets are stale, missing or diagnostic.'
+    // No declared outputs: the task never counts as up to date and runs on every release build.
+    def publicDir = file('src/main/assets/public')
+    def distDir = rootProject.file('../dist')
+    def repoDir = rootProject.file('..')
+    def wantTest = (project.findProperty('mouthlifeWebBuild') ?: 'release') == 'test'
+    // Everything that goes into the web build. The same list for the dirty check and the R..HEAD
+    // diff. vite.config.ts copies the native Music folder into dist/music.
+    def webInputs = ['src', 'public', 'index.html', 'vite.config.ts', 'package.json', 'package-lock.json',
+        'tsconfig.json', 'capacitor.config.ts', 'native-apple/MouthLifeApp/Music']
+    doLast {
+        def fix = wantTest ? 'npm run build:test && npm run android:sync:test' : 'npm run build && npm run android:sync'
+        if (!new File(publicDir, 'index.html').isFile()) {
+            throw new GradleException("No synced web build in ${publicDir}. Run `${fix}` first.")
+        }
+        if (!new File(distDir, 'index.html').isFile()) {
+            throw new GradleException("No web build in ${distDir}. Run `${fix}` first.")
+        }
+        def sha = { File f -> MessageDigest.getInstance('SHA-256').digest(f.bytes).encodeHex().toString() }
+        // Relative path -> file, leaving out anything under a name that starts with a dot.
+        def files = { File root ->
+            def m = new TreeMap<String, File>()
+            root.eachFileRecurse(groovy.io.FileType.FILES) { f ->
+                def rel = root.toPath().relativize(f.toPath())
+                if (!rel.any { it.toString().startsWith('.') }) m[rel.toString()] = f
+            }
+            m
+        }
+        def syncedFiles = files(publicDir)
+        ['cordova.js', 'cordova_plugins.js'].each { syncedFiles.remove(it) }
+        def synced = syncedFiles.collectEntries { k, f -> [k, sha(f)] }
+        def dist = files(distDir).collectEntries { k, f -> [k, sha(f)] }
+        if (synced != dist) {
+            def onlySynced = (synced.keySet() - dist.keySet()).take(5)
+            def onlyDist = (dist.keySet() - synced.keySet()).take(5)
+            def changed = synced.keySet().intersect(dist.keySet()).findAll { synced[it] != dist[it] }.take(5)
+            throw new GradleException("Synced web assets are stale: they differ from dist/ " +
+                "(only in app: ${onlySynced}; only in dist: ${onlyDist}; changed: ${changed}). Run `${fix}`.")
+        }
+        def markers = ['data-share-test-diary', '__MOUTHLIFE_DEBUG__']
+        def found = [] as Set
+        def js = []
+        syncedFiles.each { rel, f ->
+            if (rel.endsWith('.js') || rel.endsWith('.html')) {
+                def text = f.getText('UTF-8')
+                if (rel.endsWith('.js')) js << text
+                markers.each { if (text.contains(it)) found << it }
+            }
+        }
+        if (!wantTest && !found.isEmpty()) {
+            throw new GradleException("The synced web build is a TEST build (${found.join(', ')}). " +
+                "A release needs `npm run build && npm run android:sync`; a closed-test build needs -PmouthlifeWebBuild=test.")
+        }
+        if (wantTest && found.size() != markers.size()) {
+            throw new GradleException("-PmouthlifeWebBuild=test was given but the synced web build is not a test build. Run `${fix}`.")
+        }
+        def git = { List<String> args ->
+            def out = new StringBuilder(), err = new StringBuilder()
+            def p = (['git', '-C', repoDir.absolutePath] + args).execute()
+            p.waitForProcessOutput(out, err)
+            [p.exitValue(), out.toString().trim()]
+        }
+        def (headStatus, head) = git(['rev-parse', '--short=12', 'HEAD'])
+        if (headStatus != 0 || !(head ==~ /[0-9a-f]{12}/)) {
+            throw new GradleException('Could not read the Git revision; release bundles must be built from a Git checkout.')
+        }
+        // vite.config.ts embeds `git rev-parse --short=12 HEAD` as a quoted string.
+        def candidates = js.collectMany { t -> (t =~ /"([0-9a-f]{12})"/).collect { it[1] } }.unique()
+        def revision = null
+        if (candidates.contains(head)) {
+            revision = head
+        } else {
+            def commits = candidates.findAll { git(['cat-file', '-e', "${it}^{commit}".toString()])[0] == 0 }
+            if (commits.isEmpty()) {
+                throw new GradleException("The synced web build does not embed a revision of this repository (HEAD is ${head}). Run `${fix}`.")
+            }
+            revision = commits.find { git(['diff', '--quiet', it, 'HEAD', '--'] + webInputs)[0] == 0 }
+            if (revision == null) {
+                throw new GradleException("The synced web build is from ${commits.join(', ')}, and the web sources changed " +
+                    "between it and HEAD ${head}. Run `${fix}`.")
+            }
+        }
+        def (dirtyStatus, dirty) = git(['status', '--porcelain', '--untracked-files=no', '--'] + webInputs)
+        if (dirtyStatus != 0 || dirty) {
+            throw new GradleException("Web sources differ from HEAD ${head}; commit or stash them, then run `${fix}`.\n${dirty}")
+        }
+        def at = revision == head ? head : "${revision} (web sources unchanged up to HEAD ${head})"
+        logger.lifecycle("verifyReleaseWebAssets: ${wantTest ? 'TEST' : 'release'} web build at ${at}, ${synced.size()} files match dist/.")
+    }
+}
+tasks.configureEach { t ->
+    if (t.name == 'preReleaseBuild') t.dependsOn(mouthlifeWebAssetsGuard)
+}

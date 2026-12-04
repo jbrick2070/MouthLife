@@ -53,6 +53,7 @@ dependencies {
 }
 
 apply from: 'capacitor.build.gradle'
+apply from: 'web-assets-guard.gradle'
 
 try {
     def servicesJSON = file('google-services.json')
