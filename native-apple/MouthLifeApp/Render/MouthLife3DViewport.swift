@@ -187,16 +187,37 @@ import Carbon.HIToolbox
 @Observable
 final class MacArcadeKeyboardFocus {
     fileprivate weak var playfield: InteractiveMetalSCNView?
+    @ObservationIgnored fileprivate var mountedPauseCard: (stage: ObjectIdentifier, id: UUID)?
     private(set) var pauseRequest = 0
     private(set) var gamepadPauseRequest = 0
+    private(set) var gamepadResumeRequest = 0
     private(set) var playfieldFocused = false
 
     fileprivate func requestPause() { pauseRequest &+= 1 }
     fileprivate func requestGamepadPause() { gamepadPauseRequest &+= 1 }
+    fileprivate func requestGamepadResume() { gamepadResumeRequest &+= 1 }
 
     func consumeGamepadPauseRequest(for stage: ObjectIdentifier?) -> Bool {
         playfield?.consumeGamepadPauseRequest(for: stage) == true
     }
+
+    func consumeGamepadResumeRequest(for stage: ObjectIdentifier?, card: UUID) -> Bool {
+        playfield?.consumeGamepadResumeRequest(for: stage, card: card) == true
+    }
+
+    func mountPauseCard(_ card: UUID, for stage: ObjectIdentifier?) {
+        guard let stage else { return }
+        mountedPauseCard = (stage, card)
+        refreshGamepad()
+    }
+
+    func unmountPauseCard(_ card: UUID) {
+        guard mountedPauseCard?.id == card else { return }
+        mountedPauseCard = nil
+        refreshGamepad()
+    }
+
+    func refreshGamepad() { playfield?.refreshGamepad() }
 
     func suspendPlayfield() {
         playfield?.suspendGamepad()
@@ -354,11 +375,17 @@ public final class InteractiveMetalSCNView: SCNView {
 
     private var currentGamepadRoute: MacStageGamepad.Route? {
         guard let controller, let window, let stage = gamepadStage, liveGamepadStage?() == stage,
-              stage != gamepadPauseStage, !controller.arcadePaused, !finaleShowing,
-              NSApp.isActive, !gamepadAppResigning, window.isKeyWindow,
+              !finaleShowing, NSApp.isActive, !gamepadAppResigning, window.isKeyWindow,
               window.attachedSheet == nil, !gamepadSheetOpening, NSApp.modalWindow == nil else { return nil }
+        if let card = keyboardFocus?.mountedPauseCard, card.stage == stage {
+            guard controller.arcadePaused else { return nil }
+            return .init(session: stage, inputEpoch: controller.pointerEpoch, pauseCard: card.id)
+        }
+        guard stage != gamepadPauseStage, !controller.arcadePaused else { return nil }
         return .init(session: stage, inputEpoch: controller.pointerEpoch)
     }
+
+    fileprivate func refreshGamepad() { gamepad?.refresh() }
 
     fileprivate func configureGamepad(stage: ObjectIdentifier?, liveStage: (() -> ObjectIdentifier?)?) {
         gamepadStage = stage
@@ -374,12 +401,16 @@ public final class InteractiveMetalSCNView: SCNView {
     fileprivate func resumeGamepad() {
         gamepadPauseStage = nil
         // A newly mounted HUD cannot consume an event sent to its predecessor.
-        gamepad?.cancelPauseRequest()
+        gamepad?.cancelTransition()
         gamepad?.refresh()
     }
 
     fileprivate func consumeGamepadPauseRequest(for stage: ObjectIdentifier?) -> Bool {
         gamepad?.consumePauseRequest(for: stage) == true
+    }
+
+    fileprivate func consumeGamepadResumeRequest(for stage: ObjectIdentifier?, card: UUID) -> Bool {
+        gamepad?.consumeResumeRequest(for: stage, card: card) == true
     }
 
     fileprivate func detachGamepad() {
@@ -588,11 +619,13 @@ public final class InteractiveMetalSCNView: SCNView {
             gamepad = MacStageGamepad(
                 scene: controller,
                 liveRoute: { [weak self] in self?.currentGamepadRoute },
-                canRequestPause: { [weak self] in
+                canChangePauseCard: { [weak self] in
                     guard let self, keyboardFocus?.playfield === self, let window else { return false }
                     return (window.firstResponder as? NSTextView)?.isEditable != true
+                        && (window.firstResponder as? NSTextField)?.isEditable != true
                 },
-                requestPause: { [weak self] in self?.keyboardFocus?.requestGamepadPause() }
+                requestPause: { [weak self] in self?.keyboardFocus?.requestGamepadPause() },
+                requestResume: { [weak self] in self?.keyboardFocus?.requestGamepadResume() }
             )
             gamepad?.attach()
         }

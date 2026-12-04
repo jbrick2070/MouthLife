@@ -282,8 +282,13 @@ public struct RootContentView: View {
     }
 
     private var liveGamepadStage: ObjectIdentifier? {
-        guard coordinator.mode == .arcade, coordinator.activeCartridge.id == "world_1" else { return nil }
+        guard mountedGamepadStage != nil else { return nil }
         return liveKeyboardStage
+    }
+
+    private var mountedGamepadStage: ObjectIdentifier? {
+        guard coordinator.mode == .arcade, coordinator.activeCartridge.id == "world_1" else { return nil }
+        return mountedKeyboardStage
     }
     #endif
 
@@ -386,7 +391,7 @@ public struct RootContentView: View {
             case .arcade, .pulpRescue:
                 if let snap = coordinator.latestSnapshot, coordinator.finale == nil {
                     #if os(macOS)
-                    let gamepadPauseStage = liveGamepadStage
+                    let gamepadPauseStage = mountedGamepadStage
                     #else
                     let gamepadPauseStage: ObjectIdentifier? = nil
                     #endif

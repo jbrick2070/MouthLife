@@ -38,7 +38,7 @@ public struct ArcadeHudView: View {
     /// Set when the stick is let go while a thumb is still down (pause, focus lost): the rest of that
     /// touch does nothing until it is lifted, as on the web (`releaseThumbPad`).
     @State private var stickLatched: Bool = false
-    @State private var isPausedSheet: Bool = false
+    @State private var pauseCard: UUID?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -48,6 +48,7 @@ public struct ArcadeHudView: View {
     #endif
 
     private static let stickReach: CGFloat = 30
+    private var isPausedSheet: Bool { pauseCard != nil }
 
     /// The knob's offset inside the ring, clamped to its reach.
     private var stickKnobOffset: CGSize {
@@ -72,11 +73,19 @@ public struct ArcadeHudView: View {
 
     /// The stage's pause card: one place, so the stick always lets go with it.
     private func openPauseCard() {
+        guard !isPausedSheet else { return }
         #if os(macOS)
         keyboardFocus?.suspendPlayfield()
         #endif
         releaseStick()
-        isPausedSheet = true
+        pauseCard = UUID()
+    }
+
+    private func closePauseCard() {
+        #if os(macOS)
+        if let pauseCard { keyboardFocus?.unmountPauseCard(pauseCard) }
+        #endif
+        pauseCard = nil
     }
 
     /// The mission must not run unattended (web: `visibilityHandler` / `blurHandler`).
@@ -90,7 +99,7 @@ public struct ArcadeHudView: View {
 
     private func handlePauseEscape(_ press: KeyPress) -> KeyPress.Result {
         guard press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else { return .ignored }
-        if press.phase == .down { isPausedSheet = false }
+        if press.phase == .down { closePauseCard() }
         return .handled
     }
     #else
@@ -188,10 +197,10 @@ public struct ArcadeHudView: View {
                 .accessibilityHidden(isPausedSheet)
                 #endif
 
-            if isPausedSheet {
+            if let pauseCard {
                 Color.black.opacity(0.55)
                     .ignoresSafeArea()
-                    .onTapGesture { isPausedSheet = false }
+                    .onTapGesture { closePauseCard() }
 
                 VStack(spacing: 14) {
                     Text(L10n.t(cartridge.title))
@@ -218,7 +227,7 @@ public struct ArcadeHudView: View {
 
                     HStack(spacing: 12) {
                         Button(L10n.t("Resume")) {
-                            isPausedSheet = false
+                            closePauseCard()
                         }
                         .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.cyanAccent))
                         #if os(macOS)
@@ -228,7 +237,7 @@ public struct ArcadeHudView: View {
                         #endif
 
                         Button {
-                            isPausedSheet = false
+                            closePauseCard()
                             onExitToHub()
                         } label: {
                             Label(L10n.t("Exit to Hub"), systemImage: "house.fill")
@@ -245,7 +254,13 @@ public struct ArcadeHudView: View {
                 .placed(inOptional: split?.sceneRect)
                 #if os(macOS)
                 .accessibilityAddTraits(.isModal)
-                .onAppear { resumeFocused = true }
+                .onAppear {
+                    guard self.pauseCard == pauseCard else { return }
+                    resumeFocused = true
+                    keyboardFocus?.mountPauseCard(pauseCard, for: gamepadPauseStage)
+                }
+                .onDisappear { keyboardFocus?.unmountPauseCard(pauseCard) }
+                .id(pauseCard)
                 #endif
             }
         }
@@ -255,7 +270,9 @@ public struct ArcadeHudView: View {
         .onChange(of: isPausedSheet) { _, paused in
             onPauseChanged(paused)
             #if os(macOS)
-            if !paused { keyboardFocus?.resumePlayfield() }
+            // Mount and the coordinator pause can arrive in either order.
+            if paused { keyboardFocus?.refreshGamepad() }
+            else { keyboardFocus?.resumePlayfield() }
             #endif
         }
         // A HUD built anew starts with its card closed, so the stage must not be paused under it
@@ -292,6 +309,12 @@ public struct ArcadeHudView: View {
         .onChange(of: keyboardFocus?.gamepadPauseRequest) { _, _ in
             if !isPausedSheet, keyboardFocus?.consumeGamepadPauseRequest(for: gamepadPauseStage) == true {
                 openPauseCard()
+            }
+        }
+        .onChange(of: keyboardFocus?.gamepadResumeRequest) { _, _ in
+            if let pauseCard,
+               keyboardFocus?.consumeGamepadResumeRequest(for: gamepadPauseStage, card: pauseCard) == true {
+                closePauseCard()
             }
         }
         #endif
