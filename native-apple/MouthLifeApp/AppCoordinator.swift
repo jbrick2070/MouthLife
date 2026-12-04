@@ -530,7 +530,9 @@ public final class AppCoordinator {
         Task { @MainActor in
             let decision = await HealthBrushLog.requestPermission()
             guard self.healthRequestGeneration == generation else { return }
-            if decision != nil { UserDefaults.standard.removeObject(forKey: Self.healthPermissionPendingDefaultsKey) }
+            // A returned request finishes this attempt, even on an error. Only an interrupted
+            // request should be resumed automatically at the next brush.
+            UserDefaults.standard.removeObject(forKey: Self.healthPermissionPendingDefaultsKey)
             let allowed = decision == true
             self.healthLogOn = allowed
             UserDefaults.standard.set(allowed, forKey: Self.healthLogDefaultsKey)
