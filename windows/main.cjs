@@ -1,18 +1,77 @@
 const { app, BrowserWindow, Menu, protocol, session, shell } = require('electron');
-const { appendFileSync, mkdirSync, realpathSync } = require('node:fs');
+const { spawnSync } = require('node:child_process');
+const { appendFileSync, mkdirSync, realpathSync, statSync } = require('node:fs');
 const path = require('node:path');
 
 const { localAddress, serveAsset, startURL } = require('./assets.cjs');
 const outbound = new Set(require('./outbound.json'));
+const metadata = require('./package.json');
 
-const profilePath = path.join(process.env.LOCALAPPDATA, 'MouthLife Windows QA');
+const isMsix = process.windowsStore === true;
+const hasMsixIdentity = Object.hasOwn(metadata, 'msixPackageFamilyName');
+
+function verifiedMsixProfile() {
+  const expected = metadata.msixPackageFamilyName;
+  if (!isMsix || typeof expected !== 'string' || expected !== expected.trim() ||
+      !/^[A-Za-z0-9.-]{3,50}_[a-z0-9]{13}$/.test(expected)) {
+    throw new Error('invalid-package-identity');
+  }
+  const localAppData = process.env.LOCALAPPDATA;
+  const resources = process.resourcesPath;
+  if (!localAppData || !path.isAbsolute(localAppData) || !resources || !path.isAbsolute(resources)) {
+    throw new Error('invalid-package-path');
+  }
+
+  let identity;
+  try {
+    identity = spawnSync(path.join(resources, 'package-family.exe'), [String(process.pid)], {
+      shell: false,
+      windowsHide: true,
+      encoding: 'utf8',
+      timeout: 5_000,
+      maxBuffer: 1_024,
+    });
+  } catch {
+    throw new Error('package-identity-query-failed');
+  }
+  if (identity.error || identity.signal || identity.status !== 0) {
+    throw new Error('package-identity-query-failed');
+  }
+  if (identity.stdout !== expected + '\n' && identity.stdout !== expected + '\r\n') {
+    throw new Error('package-family-mismatch');
+  }
+  const packageRoot = path.join(localAppData, 'Packages', expected);
+  try {
+    if (statSync(packageRoot, { throwIfNoEntry: false })?.isDirectory()) {
+      return path.join(packageRoot, 'LocalState', 'MouthLife');
+    }
+  } catch {
+    throw new Error('package-data-root-query-failed');
+  }
+  throw new Error('missing-package-data-root');
+}
+
+let profilePath;
+if (isMsix || hasMsixIdentity) {
+  try {
+    profilePath = verifiedMsixProfile();
+  } catch (error) {
+    process.stderr.write(`MouthLife MSIX startup: ${error.message}\n`);
+    app.exit(1);
+    return;
+  }
+} else {
+  profilePath = path.join(process.env.LOCALAPPDATA, 'MouthLife Windows QA');
+}
 const downloadPath = path.join(profilePath, 'downloads');
 mkdirSync(downloadPath, { recursive: true });
 app.setPath('userData', profilePath);
 app.setPath('sessionData', profilePath);
 app.setPath('downloads', downloadPath);
-// Keep this Windows shell identity in sync with electron-builder's build.appId.
-app.setAppUserModelId('org.mouthlife.plaque.windowsqa');
+if (!isMsix) {
+  // Keep this Windows shell identity in sync with electron-builder's build.appId.
+  app.setAppUserModelId('org.mouthlife.plaque.windowsqa');
+}
 app.commandLine.appendSwitch('disable-background-networking');
 
 const logPath = path.join(profilePath, 'host-evidence.jsonl');
