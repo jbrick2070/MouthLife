@@ -189,6 +189,9 @@ export class TutorialOverlay {
   private keyHandler = (e: KeyboardEvent): void => {
     if (!this.backdrop) return;
     this.releaseControllerOnOtherInput(e);
+    if (e.isTrusted && ['Escape', 'ArrowRight', 'ArrowLeft', 'Tab', 'Enter', ' '].includes(e.key)) {
+      this.setControllerMode(false);
+    }
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
@@ -230,9 +233,11 @@ export class TutorialOverlay {
   }
 
   private releaseControllerOnOtherInput = (event: Event): void => {
-    if (!event.isTrusted) return;
-    this.clearControllerFocus();
-    this.setControllerMode(false);
+    if (event.isTrusted) this.clearControllerFocus();
+  };
+
+  private readonly leaveControllerModeOnClick = (event: Event): void => {
+    if (event.isTrusted) this.setControllerMode(false);
   };
 
   private setControllerMode(active: boolean): void {
@@ -325,6 +330,8 @@ export class TutorialOverlay {
     });
     if (this.opts.firstDive) {
       this.backdrop.addEventListener('click', this.releaseControllerOnOtherInput, true);
+      // Let the trusted click finish targeting and reach its action before changing the layout.
+      this.backdrop.addEventListener('click', this.leaveControllerModeOnClick);
       this.backdrop.addEventListener('wheel', this.releaseControllerOnOtherInput, { capture: true, passive: true });
       window.addEventListener('pointerdown', this.releaseControllerOnOtherInput, true);
       window.addEventListener('resize', this.updateControllerCue);
@@ -455,6 +462,7 @@ export class TutorialOverlay {
       if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.6) {
         this.ignoreDemoTapUntil = performance.now() + 400;
         this.go(dx < 0 ? 1 : -1);
+        if (e.isTrusted) this.setControllerMode(false);
       }
     });
 
