@@ -131,3 +131,24 @@ describe.skipIf(!canZip)('android-compare-bundles.mjs', () => {
     expect(compare('/nonexistent/a.aab', '/nonexistent/b.aab').status).toBe(2);
   });
 });
+
+describe('the watch fixture and the Wear OS copy table (§3.5)', () => {
+  it('has every section Swift writes', () => {
+    const f = JSON.parse(read('tests/fixtures/watchRitual.json'));
+    for (const k of ['timings', 'ritual', 'phase', 'session', 'codec', 'copy']) expect(f, k).toHaveProperty(k);
+    expect(f.copy.languages).toEqual(['en', 'es', 'fr', 'ja', 'zh', 'ko', 'pt', 'de']);
+  });
+
+  it('WatchCopyTable.kt is what scripts/wear-copy.mjs writes from the fixture', () => {
+    const r = spawnSync(process.execPath, [join(ROOT, 'scripts', 'wear-copy.mjs'), '--check'], { encoding: 'utf8' });
+    expect(r.stderr).toBe('');
+    expect(r.status).toBe(0);
+  });
+
+  it('keeps ritual/ and session/ free of Android imports', () => {
+    for (const f of ['ritual/WatchRitual.kt', 'ritual/BrushPhase.kt', 'ritual/WatchCodec.kt', 'ritual/WatchCopy.kt',
+      'ritual/WatchCopyTable.kt', 'ritual/CoachLanguage.kt', 'ritual/WatchTimings.kt', 'session/WatchSession.kt']) {
+      expect(read(`android/wear/src/main/java/org/mouthlife/plaque/wear/${f}`), f).not.toMatch(/^import android/m);
+    }
+  });
+});
