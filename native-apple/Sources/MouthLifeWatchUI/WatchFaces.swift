@@ -974,23 +974,29 @@ struct BigButton: View {
     enum Style { case gold, tile, danger }
     let title: String
     var style: Style = .gold
+    var fontSize: CGFloat = 18
+    var height: CGFloat = 44
+    var cornerRadius: CGFloat = 14
+    /// Always On: a gold button becomes a gold outline (no big bright fill on a dimmed screen).
+    var dimmed: Bool = false
     let action: () -> Void
 
     var body: some View {
+        let outlineOnly = dimmed && style == .gold
         Button(action: action) {
             Text(title)
-                .font(WatchLook.font(18))
-                .foregroundStyle(style == .gold ? WatchLook.purple : WatchLook.text)
+                .font(WatchLook.font(fontSize))
+                .foregroundStyle(outlineOnly ? WatchLook.gold : style == .gold ? WatchLook.purple : WatchLook.text)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: height)
                 .background(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(style == .gold ? WatchLook.gold : style == .danger ? WatchLook.danger : WatchLook.panel)
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(outlineOnly ? Color.clear : style == .gold ? WatchLook.gold : style == .danger ? WatchLook.danger : WatchLook.panel)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(style == .danger ? Color.white : WatchLook.gold, lineWidth: style == .gold ? 0 : 3)
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(style == .danger ? Color.white : WatchLook.gold, lineWidth: outlineOnly ? 2 : style == .gold ? 0 : 3)
                 )
         }
         .buttonStyle(.plain)
@@ -1042,7 +1048,10 @@ public struct WatchReadyFace: View {
     }
 }
 
-/// The card that names a stage as it starts: its picture and one big word.
+/// The title that names a stage as it starts: its picture and one big word, nothing round them.
+/// A filled, outlined box is the shape of a button on these faces (the floss title was taken for
+/// one on the wrist, 4 December), so a title has none: a soft shadow and a dark glow that fades out
+/// to nothing keep it readable over the mouth. Only things that can be tapped keep a pill.
 struct StageCard: View {
     let word: WatchWord
     let lang: CoachLanguage
@@ -1069,17 +1078,30 @@ struct StageCard: View {
             }
             .frame(width: w * 0.2, height: w * 0.2)
             .opacity(dimmed ? 0.7 : 1)
+            .shadow(color: .black, radius: w * 0.012)
             Text(WatchCopy.word(word, lang))
                 .font(WatchLook.font(w * 0.16))
                 .foregroundStyle(color)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
+                // a dark edge on every letter, so the word reads over the teeth without a box
+                .shadow(color: .black, radius: w * 0.006)
+                .shadow(color: .black.opacity(0.85), radius: w * 0.018)
         }
-        .padding(.vertical, w * 0.03)
-        .padding(.horizontal, w * 0.07)
-        .background(RoundedRectangle(cornerRadius: w * 0.08, style: .continuous).fill(dimmed ? Color.black : WatchLook.background.opacity(0.9)))
-        .overlay(RoundedRectangle(cornerRadius: w * 0.08, style: .continuous).strokeBorder(color, lineWidth: 2))
-        .frame(maxWidth: w * 0.8)
+        .padding(.vertical, w * 0.05)
+        .padding(.horizontal, w * 0.09)
+        .background(
+            // a dark glow that fades to nothing well inside the edge: no outline, no fill to the edge
+            EllipticalGradient(
+                stops: [
+                    .init(color: (dimmed ? Color.black : WatchLook.background).opacity(0.82), location: 0),
+                    .init(color: (dimmed ? Color.black : WatchLook.background).opacity(0.6), location: 0.45),
+                    .init(color: .clear, location: 0.88),
+                ],
+                center: .center
+            )
+        )
+        .frame(maxWidth: w * 0.9)
     }
 }
 
@@ -1437,61 +1459,219 @@ public struct WatchControlsFace: View {
     }
 }
 
-/// Done: a clean smile, "Done!" (or a kind "Good try!" after an early finish), and what it earned
-/// once the iPhone has answered; until then, a quiet line that it is saved or on its way.
+/// The Done screen's sizes, worked out from the whole screen and the text size.
+///
+/// Found on the wrist (Series 9, 4 December): the smile was small and "Sending to iPhone" hard to
+/// read. The app's content area on a watch is only about two thirds of the screen (watchOS 27 keeps
+/// the clock's row and the rounded corners out of it: 41 mm 176 x 215 pt leaves 172 x 143), and the
+/// first Done face sized everything from that, so its status line was about 8 pt. The Done face
+/// now draws on the whole screen: "Done!" / "Good try!" in the clock's row at the top left (where
+/// watchOS puts a screen's title), then the smile, as wide as fits; the reward, the largest words
+/// on the screen; the status line, at least w * 0.10, with room for two lines; "Spit out" after a
+/// rinse; and a full-width OK clear of the bottom corners. Every word but the reward (already the
+/// biggest) grows with Dynamic Type; when the pieces do not fit, the face scrolls with OK last
+/// rather than shrinking the words.
+public struct WatchDoneLayout: Equatable {
+    /// The smile's frame, width to height (the first build's was 1.4: flatter leaves room for the
+    /// words while the smile itself gets much wider).
+    public static let smileAspect: CGFloat = 1.85
+
+    public let size: CGSize
+    public let textScale: CGFloat
+    /// The clock's row at the top: the time is drawn by watchOS on its right (measured on the
+    /// watchOS 27 simulator: the time's digits end 12-14% of the way down), the title on its left.
+    public let clockRow: CGFloat
+    /// The title's room in the clock's row, from its left edge (clear of the rounded corner) to
+    /// before the time (which starts about 73% across).
+    public let titleInset: CGFloat
+    public let titleWidth: CGFloat
+    public let titleSize: CGFloat
+    public let rewardSize: CGFloat
+    public let statusSize: CGFloat
+    public let spitSize: CGFloat
+    public let buttonFont: CGFloat
+    public let buttonHeight: CGFloat
+    /// Space kept under OK, so its rounded ends stay inside the screen's rounded corners.
+    public let bottomMargin: CGFloat
+    public let gap: CGFloat
+    /// The words' margin at the sides (the screen is square there, round only at the corners).
+    public let padding: CGFloat
+    /// OK's margin at the sides, wider: its ends sit near the rounded bottom corners.
+    public let buttonInset: CGFloat
+    public let smileMaxWidth: CGFloat
+    /// Below this height the smile stops shrinking and the face scrolls instead.
+    public let smileMinHeight: CGFloat
+    /// The smile's height when the face scrolls.
+    public let smileScrollHeight: CGFloat
+
+    public var textWidth: CGFloat { size.width - 2 * padding }
+
+    public init(size: CGSize, dynamicType: DynamicTypeSize = .large) {
+        let w = size.width
+        let h = size.height
+        let s = Self.textScale(dynamicType)
+        self.size = size
+        textScale = s
+        clockRow = h * 0.145
+        titleInset = w * 0.08
+        titleWidth = w * 0.62
+        // the clock's row holds one line beside the time, which does not grow with the text size
+        // either; a long title shrinks a little there (never the status)
+        titleSize = w * 0.11 * min(s, 1)
+        // never below w * 0.10, even with the smallest text setting
+        statusSize = max(w * 0.10, w * 0.105 * s)
+        spitSize = statusSize
+        // already the biggest words: it grows no further, so "+100 F⁻ ★" stays on one line
+        rewardSize = w * 0.17 * min(s, 1)
+        buttonFont = max(18, w * 0.11) * min(s, 1.2)
+        buttonHeight = max(44, w * 0.225, buttonFont * 1.9)
+        bottomMargin = h * 0.04
+        gap = w * 0.016
+        padding = w * 0.04
+        buttonInset = w * 0.07
+        smileMaxWidth = w * 0.76
+        smileMinHeight = w * 0.25
+        smileScrollHeight = w * 0.36
+    }
+
+    /// The smallest a title may shrink to fit the clock's row.
+    public static let titleMinimumScale: CGFloat = 0.72
+
+    /// How much larger than the usual size the words are drawn for a text size. The accessibility
+    /// sizes stop at 1.4 times: beyond that a long German word would no longer fit on a 40 mm line.
+    public static func textScale(_ type: DynamicTypeSize) -> CGFloat {
+        switch type {
+        case .xSmall: return 0.88
+        case .small: return 0.92
+        case .medium: return 0.96
+        case .large: return 1
+        case .xLarge: return 1.1
+        case .xxLarge: return 1.2
+        case .xxxLarge: return 1.3
+        default: return 1.4
+        }
+    }
+}
+
+/// Done: "Done!" (or a kind "Good try!" after an early finish), a big smile, the reward the iPhone
+/// paid once it has answered, and a status line: "Sending to iPhone" while it is on its way,
+/// "Sent" once the iPhone has answered, "Saved on watch" while no iPhone app can answer; and
+/// "Spit out" after a rinse. Drawn on the whole screen (see `WatchDoneLayout`).
 public struct WatchDoneFace: View {
     let state: WatchFaceState
     let onClose: () -> Void
+    /// Off only for rendering checks (a Mac snapshot cannot draw a scrolling view): the face is
+    /// then drawn as a scroll view's first screen.
+    let scrollable: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicType
 
-    public init(state: WatchFaceState, onClose: @escaping () -> Void) {
+    public init(state: WatchFaceState, onClose: @escaping () -> Void, scrollable: Bool = true) {
         self.state = state
         self.onClose = onClose
+        self.scrollable = scrollable
+    }
+
+    /// The status line's word: the iPhone's answer wins, then "Sending", else "Saved on watch".
+    static func status(_ state: WatchFaceState) -> WatchWord {
+        if state.ack != nil { return .sent }
+        return state.syncPending ? .sending : .savedOnWatch
+    }
+
+    /// The lines under the smile and the reward, in order. Once the reward is shown after a rinse,
+    /// "Spit out" takes the place of "Sent" (the reward itself says the iPhone answered), so the
+    /// smile can stay big.
+    static func lines(_ state: WatchFaceState) -> [WatchWord] {
+        let rinsed = state.ritual?.rinseOutcome.earnsBonus ?? false
+        if state.ack != nil { return [rinsed ? .spitOut : .sent] }
+        return rinsed ? [status(state), .spitOut] : [status(state)]
     }
 
     public var body: some View {
         GeometryReader { geo in
-            let w = min(geo.size.width, geo.size.height * 0.85)
-            let lang = state.language
-            let full = state.ritual?.fullBrush ?? true
-            let rinsed = state.ritual?.rinseOutcome.earnsBonus ?? false
-            VStack(spacing: w * 0.03) {
-                MirrorMouth(mode: .smile, dimmed: state.dimmed)
-                    .frame(width: w * 0.5, height: w * 0.36)
-                Text(WatchCopy.word(full ? .done : .goodTry, lang))
-                    .font(WatchLook.font(w * 0.15))
-                    .foregroundStyle(full ? WatchLook.gold : WatchLook.lavender)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                if let ack = state.ack {
-                    HStack(spacing: 6) {
-                        if ack.ionsAwarded > 0 {
-                            Text("+\(ack.ionsAwarded) F⁻").font(WatchLook.font(w * 0.09, .bold)).foregroundStyle(WatchLook.gold)
-                        }
-                        if ack.stampAwarded {
-                            Image(systemName: "star.fill").font(.system(size: w * 0.08)).foregroundStyle(WatchLook.gold)
-                        }
-                        if ack.ionsAwarded == 0 && !ack.stampAwarded {
-                            // saved on the iPhone, nothing more to earn today: just a check mark
-                            Image(systemName: "checkmark.circle.fill").font(.system(size: w * 0.09)).foregroundStyle(WatchLook.gold)
-                        }
-                    }
+            let l = WatchDoneLayout(size: geo.size, dynamicType: dynamicType)
+            ViewThatFits(in: .vertical) {
+                // the smile takes whatever height the words leave, down to a floor
+                content(l, fill: true)
+                if scrollable {
+                    ScrollView { content(l, fill: false) }
                 } else {
-                    Text(WatchCopy.word(state.syncPending ? .sending : .savedOnWatch, lang))
-                        .font(WatchLook.font(w * 0.07, .semibold))
-                        .foregroundStyle(WatchLook.soft)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.center)
-                        .minimumScaleFactor(0.6)
+                    content(l, fill: false)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                if rinsed {
-                    Text(WatchCopy.word(.spitOut, lang))
-                        .font(WatchLook.font(w * 0.08, .bold))
-                        .foregroundStyle(WatchLook.rinse)
-                }
-                BigButton(title: "OK", action: onClose)
             }
-            .frame(width: geo.size.width, height: geo.size.height)
+            // top-aligned: a face too tall for the screen shows a scroll view's first screen
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
         }
+        // the whole screen: the clock's row and the corners are planned for in the layout
+        .ignoresSafeArea()
+    }
+
+    private func content(_ l: WatchDoneLayout, fill: Bool) -> some View {
+        let lang = state.language
+        let dim = state.dimmed
+        let full = state.ritual?.fullBrush ?? true
+        return VStack(spacing: 0) {
+            // the title, in the clock's row, left of the time
+            Text(WatchCopy.word(full ? .done : .goodTry, lang))
+                .font(WatchLook.font(l.titleSize))
+                .foregroundStyle((full ? WatchLook.gold : WatchLook.lavender).opacity(dim ? 0.85 : 1))
+                .lineLimit(1)
+                .minimumScaleFactor(WatchDoneLayout.titleMinimumScale)
+                .frame(width: l.titleWidth, height: l.clockRow, alignment: .bottomLeading)
+                .padding(.leading, l.titleInset)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+            VStack(spacing: l.gap) {
+                MirrorMouth(mode: .smile, dimmed: dim)
+                    .aspectRatio(WatchDoneLayout.smileAspect, contentMode: .fit)
+                    .frame(maxWidth: l.smileMaxWidth)
+                    .frame(minHeight: fill ? l.smileMinHeight : l.smileScrollHeight,
+                           idealHeight: fill ? l.smileMinHeight : l.smileScrollHeight,
+                           maxHeight: fill ? .infinity : l.smileScrollHeight)
+                // what VoiceOver reads as one line after the title: "+100 F⁻, star, Sent"
+                VStack(spacing: l.gap) {
+                    if let ack = state.ack {
+                        reward(ack, l)
+                    }
+                    ForEach(Self.lines(state), id: \.self) { word in
+                        let spit = word == .spitOut
+                        Text(WatchCopy.word(word, lang))
+                            .font(WatchLook.font(spit ? l.spitSize : l.statusSize, .bold))
+                            .foregroundStyle((spit ? WatchLook.rinse : WatchLook.lavender).opacity(dim ? 0.8 : 1))
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                BigButton(title: "OK", fontSize: l.buttonFont, height: l.buttonHeight, cornerRadius: l.buttonHeight / 2, dimmed: dim, action: onClose)
+                    .padding(.horizontal, l.buttonInset - l.padding)
+            }
+            .padding(.top, l.gap)
+            .padding(.horizontal, l.padding)
+            .padding(.bottom, l.bottomMargin)
+        }
+    }
+
+    /// "+100 F⁻" with a star beside it for a stamp; a check when nothing more could be earned today.
+    private func reward(_ ack: WatchBrushAck, _ l: WatchDoneLayout) -> some View {
+        let color = WatchLook.gold.opacity(state.dimmed ? 0.85 : 1)
+        return HStack(spacing: l.rewardSize * 0.2) {
+            if ack.ionsAwarded > 0 {
+                Text("+\(ack.ionsAwarded) F⁻")
+                    .font(WatchLook.font(l.rewardSize))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            if ack.stampAwarded {
+                Image(systemName: "star.fill").font(.system(size: l.rewardSize * 0.85, weight: .bold))
+            }
+            if ack.ionsAwarded == 0 && !ack.stampAwarded {
+                // saved on the iPhone, nothing more to earn today: just a check mark
+                Image(systemName: "checkmark.circle.fill").font(.system(size: l.rewardSize * 0.9, weight: .bold))
+            }
+        }
+        .foregroundStyle(color)
     }
 }
 
