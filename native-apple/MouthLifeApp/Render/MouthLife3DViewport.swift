@@ -257,34 +257,9 @@ extension EnvironmentValues {
     }
 }
 
-private enum MacArcadeKey: Equatable {
-    case left, right, up, down, scrub, floss, surge, scan, pause
-
-    init?(event: NSEvent) {
-        guard let characters = event.charactersIgnoringModifiers, characters.unicodeScalars.count == 1,
-              let scalar = characters.unicodeScalars.first else { return nil }
-        switch Int(scalar.value) {
-        case NSLeftArrowFunctionKey: self = .left
-        case NSRightArrowFunctionKey: self = .right
-        case NSUpArrowFunctionKey: self = .up
-        case NSDownArrowFunctionKey: self = .down
-        default:
-            switch characters.lowercased() {
-            case "a": self = .left
-            case "d": self = .right
-            case "w": self = .up
-            case "s": self = .down
-            case " ": self = .scrub
-            case "e": self = .floss
-            case "q": self = .surge
-            case "r": self = .scan
-            case "\u{1B}": self = .pause
-            default: return nil
-            }
-        }
-    }
-
-    var action: KeyboardStageActions {
+private extension ControlAction {
+    /// The one-shot stage actions a key sends when it goes down.
+    var stageAction: KeyboardStageActions {
         switch self {
         case .floss: .floss
         case .surge: .surge
@@ -377,9 +352,11 @@ public final class InteractiveMetalSCNView: SCNView {
     private var gamepadAppResigning = false
     private var gamepadSheetOpening = false
 
-    // Bind at key-down using the layout's character, and release by physical code even if the
-    // modifier or layout changes before key-up. Arrow and letter aliases can be held separately.
-    private var heldKeys: [UInt16: MacArcadeKey] = [:]
+    // Keys are read by physical position (`HID(macKeyCode:)`), never by the character the layout
+    // types: W A S D, Space, E, Q and R stay where they are under Russian, Korean, Japanese or
+    // French input, and a Space typed as a no-break space still scrubs (C-8). A key is released by
+    // the same physical code. Arrow and letter aliases can be held separately.
+    private var heldKeys: [UInt16: ControlAction] = [:]
     private static let shortcutModifiers: NSEvent.ModifierFlags = [.command, .control, .option]
 
     private var currentGamepadRoute: MacStageGamepad.Route? {
@@ -539,8 +516,10 @@ public final class InteractiveMetalSCNView: SCNView {
             if window.firstResponder === self { nextResponder?.keyDown(with: event) }
             return
         }
-        guard event.modifierFlags.intersection(Self.shortcutModifiers.union(.shift)).isEmpty,
-              let key = MacArcadeKey(event: event) else {
+        // Cmd, Ctrl and Option keep their shortcuts; Shift never blocks a key (Shift+E Flosses).
+        guard event.modifierFlags.intersection(Self.shortcutModifiers).isEmpty,
+              let hid = HID(macKeyCode: event.keyCode),
+              let key = ControlBindings.legacyMacAction(hid: hid) else {
             super.keyDown(with: event)
             return
         }
@@ -553,7 +532,7 @@ public final class InteractiveMetalSCNView: SCNView {
             return
         }
         heldKeys[event.keyCode] = key
-        updateStageKeyboard(actions: key.action)
+        updateStageKeyboard(actions: key.stageAction)
     }
 
     public override func keyUp(with event: NSEvent) {
@@ -576,8 +555,8 @@ public final class InteractiveMetalSCNView: SCNView {
     private func updateStageKeyboard(actions: KeyboardStageActions = []) {
         let keys = heldKeys.values
         let move = Vec2(
-            x: Double((keys.contains(.right) ? 1 : 0) - (keys.contains(.left) ? 1 : 0)),
-            z: Double((keys.contains(.down) ? 1 : 0) - (keys.contains(.up) ? 1 : 0))
+            x: Double((keys.contains(.moveRight) ? 1 : 0) - (keys.contains(.moveLeft) ? 1 : 0)),
+            z: Double((keys.contains(.moveDown) ? 1 : 0) - (keys.contains(.moveUp) ? 1 : 0))
         )
         controller?.updateStageKeyboard(move: move, scrub: keys.contains(.scrub), actions: actions)
     }
