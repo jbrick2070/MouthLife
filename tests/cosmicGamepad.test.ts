@@ -26,21 +26,26 @@ describe('Cosmic Intro controller arbitration', () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it('routes even neutral samples to the prologue alone and leaves gameplay input idle', () => {
+  it.each(['COSMIC_INTRO', 'HUB'] as const)('routes neutral samples only to %s and leaves gameplay input idle', (mode) => {
     vi.stubGlobal('window', new EventTarget());
     const input = new InputManager(new EventTarget() as unknown as HTMLCanvasElement);
     input.setHooks({
-      onUserGesture: () => {}, onOrbitDrag: () => {}, getMode: () => 'COSMIC_INTRO',
+      onUserGesture: () => {}, onOrbitDrag: () => {}, getMode: () => mode,
       isGameplayPaused: () => true,
     });
-    input.onCosmicIntroGamepadSample = vi.fn();
+    const introSample = vi.fn();
+    const homeSample = vi.fn();
+    input.onCosmicIntroGamepadSample = introSample;
+    input.onHomeGamepadSample = homeSample;
     input.onPauseMenuCommand = vi.fn();
     input.onPauseRequested = vi.fn();
     const pressed = { ...activePad, scrubHeld: true, pausePressed: true, scanPressed: true };
     input.applyGamepadSnapshot(pressed);
     input.applyGamepadSnapshot(GAMEPAD_IDLE);
-    expect(input.onCosmicIntroGamepadSample).toHaveBeenNthCalledWith(1, pressed);
-    expect(input.onCosmicIntroGamepadSample).toHaveBeenNthCalledWith(2, GAMEPAD_IDLE);
+    const [live, inactive] = mode === 'HUB' ? [homeSample, introSample] : [introSample, homeSample];
+    expect(live).toHaveBeenNthCalledWith(1, pressed);
+    expect(live).toHaveBeenNthCalledWith(2, GAMEPAD_IDLE);
+    expect(inactive).not.toHaveBeenCalled();
     expect(input.onPauseRequested).not.toHaveBeenCalled();
     expect(input.onPauseMenuCommand).not.toHaveBeenCalled();
     expect(input.isScrubInputActive()).toBe(false);

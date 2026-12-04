@@ -467,6 +467,11 @@ function bootstrapMouthLife(): void {
   input.onCosmicIntroGamepadSample = (sample) => {
     activeCosmicIntro?.handleGamepadSample(sample, finaleActive || isGraphicsFailureCardOpen());
   };
+  input.onHomeGamepadSample = (sample) => {
+    const covered = finaleActive || isGraphicsFailureCardOpen()
+      || isParentGateOpen() || isPrivacyNoticeOpen() || isBrushIntroCardOpen();
+    activeHub?.handleGamepadSample(sample, covered);
+  };
   // If the graphics card drops the 3D picture mid-mission, pause (the clock must not run behind a
   // blank screen); the player resumes from the pause card once the picture is back.
   bus.on('webgl:lost', () => {

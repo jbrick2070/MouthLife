@@ -35,6 +35,9 @@ import { uiTranslator } from '../i18n/uiTranslator';
 import { CompanionArchSim } from '../engine/companion/CompanionArchSim';
 import * as diary from '../engine/diagnostics/testDiary';
 import { DisposerBag, type EventBus } from '../engine/EventBus';
+import type { GamepadSnapshot } from '../engine/GamepadInput';
+import { isModalDialogOpen } from '../engine/InputManager';
+import { readMenuGamepad } from '../engine/pauseMenuGamepad';
 import { isNativeAndroid, isNativeApp, readAndroidAppVersion } from '../engine/nativePlatform';
 import {
   clearHasSeenBrushIntro,
@@ -69,6 +72,7 @@ import {
   countAffordableLockedUpgrades,
   isCampaignWorldUnlocked,
   isCompactViewport,
+  isEditableEventTarget,
   pickRecommendedDiveWorld,
   campaignStageNumber,
   saveSeenHints,
@@ -257,6 +261,9 @@ export class CompanionHubOverlay implements OverlayView {
   private syncRefusal: unknown = null;
   private root: HTMLElement | null = null;
   private tutorial: TutorialOverlay | null = null;
+  private controllerDiveTarget: HTMLButtonElement | null = null;
+  private controllerDiveWorld: string | undefined;
+  private controllerDirectionHeld = false;
 
   private keyHandler = (e: KeyboardEvent): void => {
     if (this.activeModal === 'none') return;
@@ -363,6 +370,10 @@ export class CompanionHubOverlay implements OverlayView {
     this.disposers.add(() => window.clearInterval(reminderTimer));
     this.disposers.add(this.bus.on('motion:changed', () => this.syncReducedMotionUi()));
     window.addEventListener('keydown', this.keyHandler);
+    for (const event of ['keydown', 'pointerdown', 'click']) {
+      window.addEventListener(event, this.releaseControllerOnOtherInput, true);
+      this.disposers.add(() => window.removeEventListener(event, this.releaseControllerOnOtherInput, true));
+    }
     // Back from the background: a card whose floss offer has run out goes (timers may not have
     // run while the page or the Android app was hidden).
     const onVisible = (): void => {
@@ -460,6 +471,59 @@ export class CompanionHubOverlay implements OverlayView {
     // a brush made in the night does not cancel today's reminders
     const morning = orderedReminderTimes(prefs).morning;
     return dueReminder(now, prefs, brushesCountedToday(today?.fullRewards ?? 0, readFullBrushTimes(), now, morning));
+  }
+
+  private releaseControllerDiveTarget(): void {
+    this.controllerDiveTarget?.classList.remove('controller-home-focus');
+    this.controllerDiveTarget = null;
+    this.controllerDiveWorld = undefined;
+  }
+
+  private releaseControllerOnOtherInput = (event: Event): void => {
+    if (event.isTrusted) this.releaseControllerDiveTarget();
+  };
+
+  private getUncoveredDiveTarget(covered: boolean): HTMLButtonElement | null {
+    const container = this.container;
+    if (!container?.isConnected || this.tab !== 'companion' || covered || this.hasBackTarget()) return null;
+    const doc = container.ownerDocument;
+    const focused = doc.activeElement;
+    if (focused?.matches('input') || isEditableEventTarget(focused) || isModalDialogOpen(doc)) return null;
+
+    const button = container.querySelector<HTMLButtonElement>('#btn-launch-arcade');
+    if (!button?.dataset.worldId || button.matches(':disabled, [aria-disabled="true"]')
+      || button.closest('[hidden], [inert], [aria-hidden="true"]')
+      || doc.defaultView?.getComputedStyle(button).visibility !== 'visible') return null;
+
+    const box = button.getBoundingClientRect();
+    // A modal can be visually over Dive without affecting its DOM, focus or layout.
+    const hit = doc.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return box.width > 0 && box.height > 0 && button.contains(hit) ? button : null;
+  }
+
+  handleGamepadSample(sample: GamepadSnapshot, covered: boolean): void {
+    const target = sample.connected ? this.getUncoveredDiveTarget(covered) : null;
+    const world = target?.dataset.worldId;
+    const changed = target !== this.controllerDiveTarget || world !== this.controllerDiveWorld;
+    if (changed || sample.baseline) {
+      this.releaseControllerDiveTarget();
+      this.controllerDiveTarget = target;
+      this.controllerDiveWorld = world;
+    }
+
+    // Sample the held directions even when there is no eligible target. The first sample on
+    // an exposed or redrawn deck belongs to that transition; it cannot move focus or Dive.
+    const menu = readMenuGamepad(this.controllerDirectionHeld, changed ? { ...sample, baseline: true } : sample);
+    this.controllerDirectionHeld = menu.directionHeld;
+    if (!target || !menu.command || menu.command === 'back') return;
+    const owned = target.ownerDocument.activeElement === target && target.classList.contains('controller-home-focus');
+    if (menu.command === 'confirm' && owned) {
+      this.releaseControllerDiveTarget();
+      target.click();
+    } else if (!owned) {
+      target.classList.add('controller-home-focus');
+      target.focus({ preventScroll: true });
+    }
   }
 
   /** True when pressing Back on Home has a guide, sheet or drawer to close before leaving the app. */
@@ -897,6 +961,7 @@ export class CompanionHubOverlay implements OverlayView {
     // a redraw empties the Sync sheet's message: a refusal shown before it is gone
     this.syncRefusal = null;
     if (!this.container) return;
+    this.releaseControllerDiveTarget();
     const save = this.saveSys.getSave();
     const comp = save.companion;
     const skin =
@@ -2485,6 +2550,8 @@ export class CompanionHubOverlay implements OverlayView {
   }
 
   dispose(): void {
+    this.releaseControllerDiveTarget();
+    this.controllerDirectionHeld = false;
     this.eraseSteps.putBack();
     // Leaving Home takes the brush card with it.
     this.hideBrushResult(true);

@@ -258,6 +258,11 @@ textarea {
   transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
 }
 
+#btn-launch-arcade.controller-home-focus:focus {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
 #hud-pause-sheet .controller-pause-focus:focus,
 .btn:focus-visible,
 a:focus-visible,

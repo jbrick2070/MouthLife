@@ -140,6 +140,7 @@ export class InputManager {
   onPauseRequested: (() => void) | null = null;
   onPauseMenuCommand: ((command: PauseMenuGamepadCommand) => void) | null = null;
   onCosmicIntroGamepadSample: ((sample: GamepadSnapshot) => void) | null = null;
+  onHomeGamepadSample: ((sample: GamepadSnapshot) => void) | null = null;
   private pendingRinse = false;
   private pendingDisclose = false;
 
@@ -673,11 +674,12 @@ export class InputManager {
     this.padScrubLatched &&= snap.scrubHeld;
 
     const mode = this.currentModeGetter();
-    if (mode === 'COSMIC_INTRO') {
+    if (mode === 'COSMIC_INTRO' || mode === 'HUB') {
       this.padState = GAMEPAD_IDLE;
       this.clearPendingPadAbilities();
       if (snap.anyInput) this.onUserGesture?.();
-      this.onCosmicIntroGamepadSample?.(snap);
+      const onMenuSample = mode === 'HUB' ? this.onHomeGamepadSample : this.onCosmicIntroGamepadSample;
+      onMenuSample?.(snap);
       return;
     }
 
