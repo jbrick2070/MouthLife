@@ -10,8 +10,9 @@ import { CompanionArchSim, createInitialCompanionState } from '../companion/Comp
 import { clearDiary } from '../diagnostics/testDiary';
 import type { EventBus } from '../EventBus';
 import { formatLocalDateKey } from './HabitBank';
-import { clearBrushNotes } from './pendingBrush';
+import { clearBrushNotes, type BrushSettlement } from './pendingBrush';
 import type {
+  AppEventMap,
   MasteryGrade,
   MouthLifeSaveV2,
   QualityTier,
@@ -696,6 +697,37 @@ export class SaveSystem {
     return this.currentSave;
   }
 
+  /** A brush can be recovered later, so publish its reward only after the main save is written. */
+  commitBrushReward(
+    applyReward: (save: MouthLifeSaveV2) => BrushSettlement,
+    onCommitted: () => void,
+    nowEpochMs: number
+  ): BrushSettlement | null {
+    const generation = this.generation;
+    this.absorbStoredSave(nowEpochMs);
+    if (this.persistenceSuspended || this.generation !== generation) return null;
+
+    const next = cloneSave(this.currentSave);
+    const reward = applyReward(next);
+    next.saveRevision = Math.max(next.saveRevision, this.lastSeenSave?.saveRevision ?? 0) + 1;
+    next.lastSavedEpochMs = nowEpochMs;
+    const unlocks: AppEventMap['upgrade:unlocked'][] = [];
+    this.applyThresholdAutoUnlocks(next, (unlocked) => unlocks.push(unlocked));
+
+    // Erase publishes its generation before the fresh save. Refuse the old reward even if
+    // the other tab's new save bytes have not arrived yet.
+    if ((this.readKey(SAVE_GENERATION_KEY) ?? '') !== generation || !this.writeSave(next)) return null;
+
+    assignInPlace(
+      this.currentSave as unknown as Record<string, unknown>,
+      next as unknown as Record<string, unknown>
+    );
+    onCommitted();
+    for (const unlocked of unlocks) this.bus.emit('upgrade:unlocked', unlocked);
+    this.bus.emit('save:updated', { save: this.currentSave });
+    return reward;
+  }
+
   /**
    * Page hide or a hidden tab: write only if this tab holds changes the store lacks, after taking
    * in what other tabs stored. A stale tab therefore never writes old progress over a newer save
@@ -761,10 +793,14 @@ export class SaveSystem {
     this.currentSave.lastSavedEpochMs = nowEpochMs;
     // A save from a newer version stays untouched until the player imports or erases (H02).
     if (this.persistenceSuspended) return;
-    const serialized = JSON.stringify(this.currentSave);
-    if (this.writeKey(SAVE_STORAGE_KEY, serialized)) {
-      this.markSeen(serialized, this.currentSave);
-    }
+    this.writeSave(this.currentSave);
+  }
+
+  private writeSave(save: MouthLifeSaveV2): boolean {
+    const serialized = JSON.stringify(save);
+    if (!this.writeKey(SAVE_STORAGE_KEY, serialized)) return false;
+    this.markSeen(serialized, save);
+    return true;
   }
 
   consumeSingleSupplyBeacon(nowEpochMs = Date.now()): void {
@@ -835,24 +871,33 @@ export class SaveSystem {
   }
 
   checkThresholdAutoUnlocks(): string[] {
+    return this.applyThresholdAutoUnlocks(this.currentSave, (unlocked) =>
+      this.bus.emit('upgrade:unlocked', unlocked)
+    );
+  }
+
+  private applyThresholdAutoUnlocks(
+    save: MouthLifeSaveV2,
+    onUnlocked: (unlocked: AppEventMap['upgrade:unlocked']) => void
+  ): string[] {
     const newlyUnlocked: string[] = [];
     for (const upg of UPGRADE_CATALOG) {
-      if (this.currentSave.unlockedUpgrades.includes(upg.id)) continue;
+      if (save.unlockedUpgrades.includes(upg.id)) continue;
 
       const byStamps =
         upg.stampUnlockThreshold !== null &&
-        this.currentSave.totalBrushStamps >= upg.stampUnlockThreshold;
+        save.totalBrushStamps >= upg.stampUnlockThreshold;
       const byWorld =
         upg.worldClearUnlockId !== null &&
-        Boolean(this.currentSave.worlds[upg.worldClearUnlockId]?.completed);
+        Boolean(save.worlds[upg.worldClearUnlockId]?.completed);
 
       if (byStamps || byWorld) {
-        this.currentSave.unlockedUpgrades.push(upg.id);
-        if (!this.currentSave.equippedUpgrades[upg.slot]) {
-          this.currentSave.equippedUpgrades[upg.slot] = upg.id;
+        save.unlockedUpgrades.push(upg.id);
+        if (!save.equippedUpgrades[upg.slot]) {
+          save.equippedUpgrades[upg.slot] = upg.id;
         }
         newlyUnlocked.push(upg.id);
-        this.bus.emit('upgrade:unlocked', {
+        onUnlocked({
           upgradeId: upg.id,
           via: byWorld ? 'world_clear' : 'stamps',
           costPaid: 0,
@@ -861,7 +906,7 @@ export class SaveSystem {
     }
 
     // Unlock campaign worlds sequentially on stage clear OR when Stamp milestones are met
-    reconcileWorldUnlocks(this.currentSave);
+    reconcileWorldUnlocks(save);
 
     return newlyUnlocked;
   }

@@ -146,6 +146,7 @@ export class BrushAlongOverlay implements OverlayView {
   private flossOnly = false;
   private renderedStage: PacerStage | null = null;
   private completedFloss = false;
+  private completedRinse = false;
   /** Whether the brushing stage ran its full 2 minutes (not tapped ahead to floss early). */
   private fullBrush = false;
   /** Whether this player has the fluoride rinse step enabled. */
@@ -198,7 +199,6 @@ export class BrushAlongOverlay implements OverlayView {
     stampAwarded: boolean;
     slotType: 'full' | 'tip' | 'capped';
     fullBrush: boolean;
-    withMouthwashBonus: boolean;
     multiplier: number;
   } | null = null;
 
@@ -310,6 +310,7 @@ export class BrushAlongOverlay implements OverlayView {
     this.flossOnly = this.options.flossOnly === true;
     this.renderedStage = null;
     this.completedFloss = false;
+    this.completedRinse = false;
     this.fullBrush = false;
     this.includeRinse = readIncludeRinse();
     this.rewardResult = null;
@@ -784,6 +785,7 @@ export class BrushAlongOverlay implements OverlayView {
       this.finishFlossOnly(withMouthwashBonus ? 'rinse' : withFlossBonus ? 'floss' : 'skip', !exiting);
       return;
     }
+    this.completedRinse = withMouthwashBonus;
     diary.brushFinished(this.fullBrush, withFlossBonus, withMouthwashBonus);
     const nowMs = Date.now();
     // When the last stage that ran really ended. Normally just now, but the session clock keeps
@@ -821,7 +823,6 @@ export class BrushAlongOverlay implements OverlayView {
     this.rewardResult = outcome
       ? {
           ...outcome,
-          withMouthwashBonus,
           multiplier: brushAlongMultiplier(withFlossBonus, brushAlongRinseCredit(rewardOptions)),
         }
       : null;
@@ -1438,9 +1439,9 @@ export class BrushAlongOverlay implements OverlayView {
     if (!this.container) return;
     this.renderedStage = null;
     const r = this.rewardResult;
-    const rinse = r?.withMouthwashBonus ?? false;
+    const rinse = this.completedRinse;
     // Tapped ahead before the 2 minutes were up: a kind "good try" and a small tip, never a scolding.
-    const goodTry = r !== null && !r.fullBrush;
+    const goodTry = !this.fullBrush;
     const banner = goodTry
       ? '🌱 GOOD TRY!'
       : rinse
@@ -1469,7 +1470,7 @@ export class BrushAlongOverlay implements OverlayView {
           }
         </p>
         <div class="row-wrap" style="justify-content:center;margin-bottom:12px;">
-          ${goodTry && (r?.ionsAwarded ?? 0) === 0 ? '' : `<span class="pill-badge">✦ +${r?.ionsAwarded ?? 0} Fluoride Ions</span>`}
+          ${r && (!goodTry || r.ionsAwarded > 0) ? `<span class="pill-badge">✦ +${r.ionsAwarded} Fluoride Ions</span>` : ''}
           ${r?.slotType === 'full' && (r?.multiplier ?? 1) > 1 ? `<span class="pill-badge">×${r.multiplier} ${uiTranslator.t(r.multiplier >= 2 ? (rinse ? 'Floss + Rinse' : 'Floss Bonus') : 'Bonus Step')}</span>` : ''}
           ${r?.stampAwarded ? '<span class="pill-badge">🦷 +1 Permanent Habit Stamp</span>' : ''}
           ${r?.slotType === 'full' ? '<span class="pill-badge">📡 +1 Supply Beacon</span><span class="pill-badge">⚡ +1 Overdrive Run</span>' : ''}

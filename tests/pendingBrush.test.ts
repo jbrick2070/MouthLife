@@ -7,6 +7,7 @@ import { INCLUDE_RINSE_KEY } from '../src/engine/persistence/pacerPrefs';
 import { wallClockMs } from '../src/config/brushDays';
 import {
   BRUSH_LOCK_NAME,
+  FULL_BRUSH_TIMES_KEY,
   PAID_BRUSH_SESSIONS_KEY,
   PENDING_BRUSH_KEY,
   readFullBrushTimes,
@@ -14,7 +15,12 @@ import {
   recoverPendingBrush,
   settleBrush,
 } from '../src/engine/persistence/pendingBrush';
-import { SAVE_STORAGE_KEY, SAVE_UNREADABLE_COPY_KEY, SaveSystem } from '../src/engine/persistence/SaveSystem';
+import {
+  SAVE_GENERATION_KEY,
+  SAVE_STORAGE_KEY,
+  SAVE_UNREADABLE_COPY_KEY,
+  SaveSystem,
+} from '../src/engine/persistence/SaveSystem';
 import type { AppEventMap } from '../src/engine/types';
 import { BrushAlongOverlay, type BrushAlongOptions } from '../src/ui/BrushAlongOverlay';
 
@@ -135,7 +141,7 @@ function device(options: { start?: Date; rinse?: boolean; locks?: FakeLocks } = 
 
   const bus = new EventBus();
   const clock = new ClockController(bus);
-  const saveSys = new SaveSystem(bus, memoryStorage());
+  const saveSys = new SaveSystem(bus, window.localStorage);
   saveSys.load(Date.now());
   const paid: Array<AppEventMap['pacer:complete']> = [];
   bus.on('pacer:complete', (p) => paid.push(p));
@@ -231,6 +237,15 @@ function note(id: string, fields: Partial<PendingBrush> = {}): PendingBrush {
     rinseStepOff: true,
     ...fields,
   };
+}
+
+function rejectStorageWrites(...keys: string[]) {
+  const storage = window.localStorage;
+  const setItem = storage.setItem.bind(storage);
+  return vi.spyOn(storage, 'setItem').mockImplementation((key, value) => {
+    if (keys.includes(key)) throw new DOMException('Storage full', 'QuotaExceededError');
+    setItem(key, value);
+  });
 }
 
 describe('the note of a brush not yet paid', () => {
@@ -600,6 +615,219 @@ describe('the next start pays what the last visit left', () => {
     expect(await recoverPendingBrush(d.saveSys, d.bus)).toBeNull();
     expect(d.paid).toHaveLength(1);
     expect(d.note()).toBeNull();
+  });
+
+  it.each([
+    { id: 'partial-retry', fullBrush: false, reopen: false },
+    { id: 'full-reload', fullBrush: true, reopen: true },
+  ])('keeps $id after a quota failure and pays it once after recovery', async ({ id, fullBrush, reopen }) => {
+    const d = device();
+    const live = d.saveSys.getSave();
+    live.totalBrushStamps = 2;
+    d.saveSys.save(live);
+    const before = JSON.parse(JSON.stringify(live));
+    const bytes = d.stored.get(SAVE_STORAGE_KEY);
+    const pending = note(id, { fullBrush, brushedSec: fullBrush ? 120 : 45 });
+    d.stored.set(PENDING_BRUSH_KEY, JSON.stringify(pending));
+    const events: string[] = [];
+    d.bus.on('upgrade:unlocked', ({ upgradeId }) => events.push(upgradeId));
+    d.bus.on('save:updated', () => events.push(`save with ${readFullBrushTimes().length} reminder(s)`));
+    d.bus.on('pacer:complete', () => events.push('complete'));
+    const failure = rejectStorageWrites(SAVE_STORAGE_KEY);
+
+    expect(await recoverPendingBrush(d.saveSys, d.bus)).toBeNull();
+    expect(d.saveSys.getSave()).toBe(live);
+    expect(live).toEqual(before);
+    expect(d.stored.get(SAVE_STORAGE_KEY)).toBe(bytes);
+    expect(d.note()).toEqual(pending);
+    expect(d.paidList()).toEqual([]);
+    expect(readFullBrushTimes()).toEqual([]);
+    expect(events).toEqual([]);
+
+    failure.mockRestore();
+    d.saveSys.flushIfChanged();
+    expect(d.stored.get(SAVE_STORAGE_KEY)).toBe(bytes);
+    expect(events).toEqual([]);
+
+    const retry = reopen ? new SaveSystem(d.bus, window.localStorage) : d.saveSys;
+    if (reopen) retry.load();
+    const retryLive = retry.getSave();
+    const profile = retryLive.playerProfile;
+    const ions = fullBrush ? 50 : 5;
+    expect(await recoverPendingBrush(retry, d.bus)).toMatchObject({ ionsAwarded: ions, stampAwarded: fullBrush });
+    expect(await recoverPendingBrush(retry, d.bus)).toBeNull();
+    expect(retry.getSave()).toBe(retryLive);
+    expect(retryLive.playerProfile).toBe(profile);
+    expect(d.note()).toBeNull();
+    expect(d.paidList()).toEqual([id]);
+    expect(events).toEqual(fullBrush
+      ? ['angled_bass_array', 'save with 1 reminder(s)', 'complete']
+      : ['save with 0 reminder(s)', 'complete']);
+
+    const persisted = JSON.parse(d.stored.get(SAVE_STORAGE_KEY)!);
+    expect(persisted).toEqual(retryLive);
+    expect(persisted.fluorideIons).toBe(ions);
+    expect(persisted.totalBrushStamps).toBe(fullBrush ? 3 : 2);
+    expect(persisted.equippedUpgrades.brush).toBe(fullBrush ? 'angled_bass_array' : null);
+    const paidBytes = d.stored.get(SAVE_STORAGE_KEY);
+    retry.flushIfChanged();
+    expect(d.stored.get(SAVE_STORAGE_KEY)).toBe(paidBytes);
+    profile.displayName = 'Pearl';
+    retry.flushIfChanged();
+    expect(JSON.parse(d.stored.get(SAVE_STORAGE_KEY)!).playerProfile.displayName).toBe('Pearl');
+    expect(d.paid).toHaveLength(1);
+  });
+
+  it.each([false, true])('labels a short brush a good try from the Floss/Skip route (quota failure %s)', (fail) => {
+    const d = device({ rinse: true });
+    d.startBrush();
+    d.frames(45);
+    d.tapFloss();
+    d.press('skipFloss');
+    const pending = d.note();
+    expect(pending?.fullBrush).toBe(false);
+    const failure = fail ? rejectStorageWrites(SAVE_STORAGE_KEY) : undefined;
+    d.press('skipStageWait');
+    failure?.mockRestore();
+
+    expect(d.html()).toContain('GOOD TRY!');
+    expect(d.html()).not.toContain('100% MIRROR-SMOOTH BASK RESTORED!');
+    expect(d.html()).not.toContain('+0 Fluoride Ions');
+    if (fail) {
+      expect(d.html()).not.toContain('Fluoride Ions');
+      expect(d.note()).toEqual(pending);
+      expect(d.paid).toEqual([]);
+    } else {
+      expect(d.html()).toContain('+5 Fluoride Ions');
+      expect(d.note()).toBeNull();
+      expect(d.paid).toHaveLength(1);
+    }
+  });
+
+  it('keeps the full-brush capped summary after a successful save', () => {
+    const d = device();
+    const live = d.saveSys.getSave();
+    live.dailySlotsByDate['2026-11-20'] = { fullRewards: 2, tips: 3 };
+    d.saveSys.save(live);
+    d.startBrush();
+    d.frames(121);
+    d.press('skipStageWait');
+
+    expect(d.note()).toBeNull();
+    expect(d.html()).toContain('100% MIRROR-SMOOTH BASK RESTORED!');
+    expect(d.html()).toContain('+0 Fluoride Ions');
+    expect(d.html()).toContain('Daily rewards already collected');
+  });
+
+  it('shows rinse aftercare when the timer completes but the main write fails', () => {
+    const d = device({ rinse: true });
+    d.startBrush();
+    d.frames(121);
+    d.press('skipStageWait'); // Skip floss and wait for the rinse.
+    d.press('startRinse');
+    expect(d.clock.getPacerStage()).toBe('mouthwashBonus');
+    const pending = d.note();
+    expect(pending?.fullBrush).toBe(true);
+    const failure = rejectStorageWrites(SAVE_STORAGE_KEY);
+    d.frames(61);
+    failure.mockRestore();
+
+    expect(d.html()).toContain('FLUORIDE RINSE SEAL COMPLETE!');
+    expect(d.html()).toContain('Spit out completely. No water, food or drink for 30 minutes');
+    expect(d.html()).not.toContain('pill-badge');
+    expect(d.note()).toEqual(pending);
+    expect(d.paid).toEqual([]);
+  });
+
+  it.each([false, true])('a failed live settlement keeps its checkpoint (full brush %s)', async (fullBrush) => {
+    const d = device();
+    d.startBrush();
+    d.frames(fullBrush ? 121 : 45);
+    d.screen().checkpointNow();
+    const pending = d.note();
+    expect(pending?.brushedSec).toBeGreaterThan(40);
+    expect(pending?.fullBrush).toBe(fullBrush);
+    const failure = rejectStorageWrites(SAVE_STORAGE_KEY);
+    d.press('exitToHub');
+
+    expect(d.exits()).toBe(1);
+    expect(d.note()).toEqual(pending);
+    expect(d.paid).toEqual([]);
+    expect(d.hubNote()).toBeUndefined();
+    failure.mockRestore();
+    const reopened = new SaveSystem(d.bus, window.localStorage);
+    reopened.load();
+    expect(await recoverPendingBrush(reopened, d.bus)).toMatchObject({ ionsAwarded: fullBrush ? 50 : 5 });
+    expect(d.note()).toBeNull();
+  });
+
+  it('settles once when the reminder and paid marker fail after the main write', async () => {
+    const d = device();
+    const pending = note('side-keys-full', { fullBrush: true, brushedSec: 120 });
+    d.stored.set(PENDING_BRUSH_KEY, JSON.stringify(pending));
+    const failure = rejectStorageWrites(FULL_BRUSH_TIMES_KEY, PAID_BRUSH_SESSIONS_KEY);
+    const onComplete = vi.fn(() => {
+      expect(d.note()).toBeNull();
+      expect(d.saveSys.getSave().fluorideIons).toBe(50);
+      d.saveSys.save(); // A synchronous listener can save the committed reward again.
+    });
+    d.bus.on('pacer:complete', onComplete);
+
+    expect(await recoverPendingBrush(d.saveSys, d.bus)).toMatchObject({ ionsAwarded: 50 });
+    expect(onComplete).toHaveBeenCalledOnce();
+    expect(d.paidList()).toEqual([]);
+    expect(readFullBrushTimes()).toEqual([]);
+    failure.mockRestore();
+
+    const reopened = new SaveSystem(d.bus, window.localStorage);
+    expect(reopened.load()).toMatchObject({ fluorideIons: 50, totalBrushStamps: 1 });
+    expect(await recoverPendingBrush(reopened, d.bus)).toBeNull();
+    expect(onComplete).toHaveBeenCalledOnce();
+  });
+
+  it('keeps merged tab data and unpersisted local changes when the brush write fails', async () => {
+    const d = device();
+    const otherTab = new SaveSystem(new EventBus(), window.localStorage);
+    otherTab.load();
+    const earlierFailure = rejectStorageWrites(SAVE_STORAGE_KEY);
+    d.saveSys.getSave().playerProfile.displayName = 'Maple';
+    d.saveSys.save(); // An ordinary save retains its existing in-memory behavior.
+    earlierFailure.mockRestore();
+    otherTab.getSave().fluorideIons = 30;
+    otherTab.save();
+    d.stored.set(PENDING_BRUSH_KEY, JSON.stringify(note('merge-after-failure')));
+    const failure = rejectStorageWrites(SAVE_STORAGE_KEY);
+
+    expect(await recoverPendingBrush(d.saveSys, d.bus)).toBeNull();
+    expect(d.saveSys.getSave().fluorideIons).toBe(30);
+    expect(d.saveSys.getSave().playerProfile.displayName).toBe('Maple');
+    failure.mockRestore();
+
+    expect(await recoverPendingBrush(d.saveSys, d.bus)).toMatchObject({ ionsAwarded: 5 });
+    expect(otherTab.load().fluorideIons).toBe(35);
+    expect(otherTab.getSave().playerProfile.displayName).toBe('Maple');
+  });
+
+  it.each([false, true])('does not settle across another tab’s erase (complete erase %s)', (completeErase) => {
+    const d = device();
+    const brush = note('erased-during-settlement', { fullBrush: true, brushedSec: 120 });
+    d.stored.set(PENDING_BRUSH_KEY, JSON.stringify(brush));
+    d.saveSys.getSave().fluorideIons = 123;
+    d.saveSys.save();
+    const otherTab = new SaveSystem(new EventBus(), window.localStorage);
+    otherTab.load();
+    // Erase removes its checkpoint and marks the generation before it writes the fresh save.
+    if (completeErase) otherTab.resetToFreshSave();
+    else {
+      d.stored.delete(PENDING_BRUSH_KEY);
+      d.stored.set(SAVE_GENERATION_KEY, 'erase-in-progress');
+    }
+    const bytes = d.stored.get(SAVE_STORAGE_KEY);
+    expect(settleBrush(d.saveSys, d.bus, { ...brush, withFlossBonus: false, withMouthwashBonus: false })).toBeNull();
+    expect(d.stored.get(SAVE_STORAGE_KEY)).toBe(bytes);
+    expect(d.paidList()).toEqual([]);
+    expect(readFullBrushTimes()).toEqual([]);
+    expect(d.paid).toEqual([]);
   });
 
   it('an older copy of the game in front of a newer save leaves the note for a version that can save it', async () => {

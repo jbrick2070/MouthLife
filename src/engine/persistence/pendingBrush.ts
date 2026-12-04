@@ -190,10 +190,9 @@ export interface SettleBrushInput {
 let settling = false;
 
 /**
- * Pays a brush: the same bank and save call the brush screen always made, on the day its last stage
- * ended, then 'pacer:complete'. The note is cleared only after the save is written, so a page that
- * dies in between still has it, and the list of paid brushes then keeps it from being paid twice.
- * Returns null, paying nothing, for a brush already paid (or while another payment is under way).
+ * Pays a brush on the day its last stage ended, then emits 'pacer:complete'. A failed save leaves
+ * the note available for recovery. Returns null if the brush was already paid, another payment is
+ * under way, or this payment cannot be written.
  */
 export function settleBrush(
   saveSys: SaveSystem,
@@ -208,32 +207,30 @@ export function settleBrush(
   }
   settling = true;
   try {
-    const save = saveSys.getSave();
     const now = new Date(nowMs);
-    const outcome = HabitBank.completeBrushAlong(save, {
-      withFlossBonus: brush.withFlossBonus,
-      withMouthwashBonus: brush.withMouthwashBonus,
-      fullBrush: brush.fullBrush,
-      rinseStepOff: brush.rinseStepOff,
-      date: now,
-      // Paid on the day it really ended, so a brush found the next morning does not use up one of
-      // today's two full rewards.
-      rewardDay: brushRewardDay(new Date(brush.stageEndedAtMs), now),
-    });
-    // Before the save is written: Home reads it as soon as it hears of the new save.
-    if (brush.fullBrush) {
-      const paidDay = brushRewardDay(new Date(brush.stageEndedAtMs), now);
-      const time = reminderTimeMs(brush.brushingEndedAtMs ?? brush.stageEndedAtMs, paidDay.getTime());
-      writeKey(FULL_BRUSH_TIMES_KEY, JSON.stringify(addingBrushTime(time, readFullBrushTimes())));
-    }
-    saveSys.save(save, nowMs);
-    // This page may be an older copy in front of a newer save, which writes nothing: the reward
-    // then lives only in memory and is gone at the next start. So the note stays and the brush is
-    // not listed as paid; the copy that can write pays it at its next start (as recovery does).
-    if (!saveSys.isPersistenceSuspended()) {
-      markBrushSessionPaid(brush.sessionId);
-      clearPendingBrush(brush.sessionId);
-    }
+    // A brush found the next morning does not use one of today's full rewards.
+    const rewardDay = brushRewardDay(new Date(brush.stageEndedAtMs), now);
+    const outcome = saveSys.commitBrushReward(
+      (save) => HabitBank.completeBrushAlong(save, {
+        withFlossBonus: brush.withFlossBonus,
+        withMouthwashBonus: brush.withMouthwashBonus,
+        fullBrush: brush.fullBrush,
+        rinseStepOff: brush.rinseStepOff,
+        date: now,
+        rewardDay,
+      }),
+      () => {
+        markBrushSessionPaid(brush.sessionId);
+        clearPendingBrush(brush.sessionId);
+        // Home reads the reminder time as soon as it hears of the new save.
+        if (brush.fullBrush) {
+          const time = reminderTimeMs(brush.brushingEndedAtMs ?? brush.stageEndedAtMs, rewardDay.getTime());
+          writeKey(FULL_BRUSH_TIMES_KEY, JSON.stringify(addingBrushTime(time, readFullBrushTimes())));
+        }
+      },
+      nowMs
+    );
+    if (!outcome) return null;
     bus.emit('pacer:complete', {
       withFlossBonus: brush.withFlossBonus,
       withMouthwashBonus: brush.withMouthwashBonus,
