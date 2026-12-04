@@ -301,12 +301,14 @@ export class ClockController {
   }
 
   tickFrame(nowMs: number): void {
-    const rawDeltaSec = Math.max(0, (nowMs - this.lastNowMs) / 1000);
-    this.lastNowMs = nowMs;
-
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      this.lastNowMs = nowMs;
       return;
     }
+    // Visible again before the visibilitychange event (WebKit queues it): count the time away once, here.
+    if (this.hiddenAtWallMs !== null) this.noteVisible(Date.now(), nowMs);
+    const rawDeltaSec = Math.max(0, (nowMs - this.lastNowMs) / 1000);
+    this.lastNowMs = nowMs;
 
     const clampedDt = Math.min(rawDeltaSec, MAX_FRAME_DELTA_SEC);
 
