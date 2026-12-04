@@ -217,9 +217,9 @@ function bootstrapMouthLife(): void {
     }
     diary.finaleStarts(kind, worldIndex);
     finaleActive = true;
-    if (currentMode === 'ARCADE' && kind !== 'ending') input.resetGamepadForScreenChange();
     // Nothing to touch for up to 90 seconds: keep the phone from dimming and locking mid-show.
     clock.setShowAwake(true);
+    if (currentMode === 'ARCADE' && kind !== 'ending') input.resetGamepadForScreenChange();
     sound.stopScrub();
     sound.setFinaleDucked(true);
     const overlay = new CityFinaleOverlay({
