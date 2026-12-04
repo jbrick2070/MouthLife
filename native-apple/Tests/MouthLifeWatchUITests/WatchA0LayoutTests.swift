@@ -162,10 +162,10 @@ final class WatchA0LayoutTests: XCTestCase {
     /// The smile is drawn well over half the screen's width at the usual text size, on every watch,
     /// while the iPhone is answering, once it has, and after a rinse. On the wrist the first build
     /// drew it 0.31 of the width (a frame half of the 121 pt it sized itself by on a 41 mm watch:
-    /// the app's content area, 172 x 143 pt there); in full-screen renders it was 0.45. The tallest
-    /// moment, a two-line German "Wird ans iPhone gesendet" over "Ausspucken" before the iPhone
-    /// answers, keeps at least 0.45. Measured with scrolling on: a face that had to scroll would
-    /// draw nothing here.
+    /// the app's content area, 172 x 143 pt there); in full-screen renders it was 0.45. Even the
+    /// tallest moment, a two-line status over "All clean!" before the iPhone answers, keeps 0.55 in
+    /// every language (the smile's frame flattens a little there instead of narrowing). Measured
+    /// with scrolling on: a face that had to scroll would draw nothing here.
     func testDoneSmileFillsTheWidth() throws {
         let ack = WatchBrushAck(sessionId: "x", ionsAwarded: 100, stampAwarded: true, fullReward: true)
         for (label, size) in Self.sizes {
@@ -175,8 +175,8 @@ final class WatchA0LayoutTests: XCTestCase {
                 ("reward", WatchFaceState(ritual: finished(rinse: false), ack: ack), 0.55),
                 ("rinsed", WatchFaceState(ritual: finished(rinse: true), ack: ack), 0.55),
                 ("rinsed-de", WatchFaceState(ritual: finished(rinse: true), language: .german, ack: ack), 0.55),
-                ("rinsed-sending", WatchFaceState(ritual: finished(rinse: true), syncPending: true), 0.5),
-                ("rinsed-sending-de", WatchFaceState(ritual: finished(rinse: true), language: .german, syncPending: true), 0.45),
+                ("rinsed-sending", WatchFaceState(ritual: finished(rinse: true), syncPending: true), 0.55),
+                ("rinsed-sending-de", WatchFaceState(ritual: finished(rinse: true), language: .german, syncPending: true), 0.55),
             ]
             for (tag, state, share) in states {
                 guard let img = image(WatchDoneFace(state: state, onClose: {}), size: size) else {
@@ -229,6 +229,75 @@ final class WatchA0LayoutTests: XCTestCase {
                     }
                 }
             }
+        }
+    }
+
+    /// The tallest moment in every language: a status (two lines in most) over "All clean!", before
+    /// the iPhone answers. The smile keeps 0.55 of the width and the face still does not scroll.
+    func testRinseWhileSendingKeepsTheSmileBig() throws {
+        for (label, size) in Self.sizes {
+            for lang in CoachLanguage.allCases {
+                for syncPending in [true, false] {
+                    let state = WatchFaceState(ritual: finished(rinse: true), language: lang, syncPending: syncPending)
+                    let img = try XCTUnwrap(image(WatchDoneFace(state: state, onClose: {}), size: size))
+                    let smile = smileWidth(img, below: WatchDoneLayout(size: size).clockRow)
+                    XCTAssertGreaterThanOrEqual(smile, size.width * 0.55, "\(label) \(lang.rawValue) \(syncPending ? "sending" : "saved"): smile \(smile)")
+                }
+            }
+        }
+    }
+
+    /// When the words do not fit (the largest text sizes on small watches) the face scrolls under a
+    /// title that stays put: the scrolling part starts below the clock's row and is clipped there,
+    /// so nothing slides under the time. Drawn scrolled part way (as a finger would leave it) and
+    /// as a real scroll view.
+    func testScrollingDoneStaysBelowTheClock() throws {
+        let ack = WatchBrushAck(sessionId: "x", ionsAwarded: 100, stampAwarded: true, fullReward: true)
+        for (label, size) in Self.sizes {
+            let l = WatchDoneLayout(size: size, dynamicType: .accessibility5)
+            let clock = CGRect(x: size.width * 0.72, y: 0, width: size.width * 0.28, height: l.clockRow)
+            let title = CGRect(x: l.titleInset, y: 0, width: l.titleWidth, height: l.clockRow)
+            for lang in Self.languages {
+                for (tag, state) in [("sending", WatchFaceState(ritual: finished(rinse: true), language: lang, syncPending: true)), ("reward", WatchFaceState(ritual: finished(rinse: true), language: lang, ack: ack))] {
+                    for offset in [0.0, 40, 120] {
+                        let face = WatchDoneFace(state: state, onClose: {}, scrollable: false, scrolledBy: offset)
+                        let img = try XCTUnwrap(image(face, size: size, dynamicType: .accessibility5))
+                        if offset == 120 { save(img, "scrolled-\(tag)-\(label)-\(lang.rawValue)") }
+                        let name = "\(tag) \(label) \(lang.rawValue) scrolled \(offset)"
+                        XCTAssertEqual(drawn(img, in: clock), 0, "under the clock: \(name)")
+                        XCTAssertGreaterThan(drawn(img, in: title), 0, "title gone: \(name)")
+                        // the clock's row holds only the title: nothing scrolled up into it
+                        XCTAssertEqual(drawn(img, in: CGRect(x: 0, y: 0, width: l.titleInset - 1, height: l.clockRow)), 0, "left of the title: \(name)")
+                    }
+                    if tag == "sending" && (label == "40mm" || label == "41mm") {
+                        // the largest text really does take the scrolling layout on the small watches
+                        // (the reward state, with one short line under the reward, still fits)
+                        let top = try XCTUnwrap(image(WatchDoneFace(state: state, onClose: {}, scrollable: false, scrolledBy: 0), size: size, dynamicType: .accessibility5))
+                        let moved = try XCTUnwrap(image(WatchDoneFace(state: state, onClose: {}, scrollable: false, scrolledBy: 40), size: size, dynamicType: .accessibility5))
+                        XCTAssertTrue(pixels(top).bytes != pixels(moved).bytes, "does not scroll: \(tag) \(label) \(lang.rawValue)")
+                    }
+                    let real = try XCTUnwrap(image(WatchDoneFace(state: state, onClose: {}), size: size, dynamicType: .accessibility5))
+                    XCTAssertEqual(drawn(real, in: clock), 0, "under the clock (scroll view): \(tag) \(label) \(lang.rawValue)")
+                    XCTAssertGreaterThan(drawn(real, in: title), 0, "title gone (scroll view): \(tag) \(label) \(lang.rawValue)")
+                }
+            }
+        }
+    }
+
+    /// VoiceOver reads the reward in words, in the brush's language ("+100 Fluoride Ions, Habit
+    /// Stamp, Sent"), never a symbol's name or "F superscript minus".
+    func testDoneReadsTheRewardInWords() {
+        let full = WatchBrushAck(sessionId: "x", ionsAwarded: 100, stampAwarded: true, fullReward: true)
+        let none = WatchBrushAck(sessionId: "x", ionsAwarded: 0, stampAwarded: false, fullReward: true)
+        XCTAssertEqual(WatchDoneFace.spoken(WatchFaceState(ritual: finished(rinse: false), ack: full)), "+100 Fluoride Ions, Habit Stamp, Sent")
+        XCTAssertEqual(WatchDoneFace.spoken(WatchFaceState(ritual: finished(rinse: false), ack: none)), "Sent")
+        XCTAssertEqual(WatchDoneFace.spoken(WatchFaceState(ritual: finished(rinse: true), syncPending: true)), "Sending to iPhone, All clean!")
+        for lang in CoachLanguage.allCases {
+            let s = WatchDoneFace.spoken(WatchFaceState(ritual: finished(rinse: true), language: lang, ack: full))
+            XCTAssertTrue(s.contains("100 " + WatchCopy.word(.ions, lang)), "\(lang.rawValue): \(s)")
+            XCTAssertTrue(s.contains(WatchCopy.word(.habitStamp, lang)), "\(lang.rawValue): \(s)")
+            for symbol in ["F⁻", "star", "check"] { XCTAssertFalse(s.contains(symbol), "\(lang.rawValue): \(s)") }
+            if lang != .english { XCTAssertNotEqual(WatchCopy.word(.ions, lang), WatchCopy.word(.ions, .english), lang.rawValue) }
         }
     }
 
@@ -292,7 +361,7 @@ final class WatchA0LayoutTests: XCTestCase {
     }
 
     /// Every language's Done words fit without shrinking or cutting at the usual text size: the
-    /// status in two lines, "Spit out" and the reward in one; at every text size no word is broken
+    /// status in two lines, "All clean!" and the reward in one; at every text size no word is broken
     /// across lines, and "Done!" / "Good try!" fits the clock's row shrunk at most to its floor.
     func testDoneWordsFitInEveryLanguage() {
         for (label, size) in Self.sizes {
@@ -312,9 +381,9 @@ final class WatchA0LayoutTests: XCTestCase {
                         let width = NSAttributedString(string: WatchCopy.word(w, lang), attributes: [.font: font(l.titleSize, .heavy)]).size().width
                         XCTAssertLessThanOrEqual(width * WatchDoneLayout.titleMinimumScale, l.titleWidth, "\(w) \(tag)")
                     }
-                    let spit = lines(WatchCopy.word(.spitOut, lang), size: l.spitSize, weight: .bold, width: l.textWidth)
-                    XCTAssertTrue(spit.wordsFit || !spaced, "spit out \(tag)")
-                    if type == .large { XCTAssertEqual(spit.count, 1, "spit out \(tag)") }
+                    let clean = lines(WatchCopy.word(.allClean, lang), size: l.cleanSize, weight: .bold, width: l.textWidth)
+                    XCTAssertTrue(clean.wordsFit || !spaced, "all clean \(tag)")
+                    if type == .large { XCTAssertEqual(clean.count, 1, "all clean \(tag)") }
                 }
                 // the biggest reward with its star beside it, on one line
                 let reward = NSAttributedString(string: "+100 F⁻", attributes: [.font: font(l.rewardSize, .heavy)]).size().width
@@ -323,11 +392,14 @@ final class WatchA0LayoutTests: XCTestCase {
         }
     }
 
-    /// "Sent" is a new word, translated in every language (`WatchRitualTests` checks the table is full).
-    func testSentIsTranslated() {
-        for lang in CoachLanguage.allCases {
-            XCTAssertFalse(WatchCopy.word(.sent, lang).isEmpty, lang.rawValue)
-            if lang != .english { XCTAssertNotEqual(WatchCopy.word(.sent, lang), "Sent", lang.rawValue) }
+    /// "Sent" and "All clean!" are new words, translated in every language (`WatchRitualTests`
+    /// checks the table is full).
+    func testNewWordsAreTranslated() {
+        XCTAssertEqual(WatchCopy.word(.allClean, .english), "All clean!")
+        for lang in CoachLanguage.allCases where lang != .english {
+            for w in [WatchWord.sent, .allClean] {
+                XCTAssertNotEqual(WatchCopy.word(w, lang), WatchCopy.word(w, .english), "\(w) \(lang.rawValue)")
+            }
         }
     }
 
@@ -337,11 +409,11 @@ final class WatchA0LayoutTests: XCTestCase {
         XCTAssertEqual(WatchDoneFace.status(WatchFaceState(ack: ack, syncPending: true)), .sent)
         XCTAssertEqual(WatchDoneFace.status(WatchFaceState(syncPending: true)), .sending)
         XCTAssertEqual(WatchDoneFace.status(WatchFaceState()), .savedOnWatch)
-        // after a rinse "Spit out" follows the status, and takes the place of "Sent" beside the reward
+        // after a rinse "All clean!" follows the status, and takes the place of "Sent" beside the reward (owner, 4 December)
         XCTAssertEqual(WatchDoneFace.lines(WatchFaceState(ritual: finished(rinse: false), syncPending: true)), [.sending])
         XCTAssertEqual(WatchDoneFace.lines(WatchFaceState(ritual: finished(rinse: false), ack: ack)), [.sent])
-        XCTAssertEqual(WatchDoneFace.lines(WatchFaceState(ritual: finished(rinse: true))), [.savedOnWatch, .spitOut])
-        XCTAssertEqual(WatchDoneFace.lines(WatchFaceState(ritual: finished(rinse: true), ack: ack)), [.spitOut])
+        XCTAssertEqual(WatchDoneFace.lines(WatchFaceState(ritual: finished(rinse: true))), [.savedOnWatch, .allClean])
+        XCTAssertEqual(WatchDoneFace.lines(WatchFaceState(ritual: finished(rinse: true), ack: ack)), [.allClean])
     }
 
     // MARK: - Captures for looking at

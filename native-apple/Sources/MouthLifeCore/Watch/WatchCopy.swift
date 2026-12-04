@@ -9,7 +9,11 @@ public enum WatchWord: String, CaseIterable, Sendable {
     case top, bottom
     case swish, betweenTeeth, lastSwish, spitOut
     case done, goodTry
+    /// The Done screen's last word after a rinse (owner, 4 December: "Spit out" read like jargon there).
+    case allClean
     case savedOnWatch, sending, sent
+    /// What VoiceOver says for the reward ("+100 Fluoride Ions", a Habit Stamp): the phone's own words.
+    case ions, habitStamp
     case pause, resume, next, skip, end, tapAgain, keepGoing, more
 }
 
@@ -47,8 +51,8 @@ public enum WatchCopy {
             .outside: "Outside", .chewing: "Chewing", .inside: "Inside",
             .top: "Top", .bottom: "Bottom",
             .swish: "Swish", .betweenTeeth: "Between teeth", .lastSwish: "Last swish", .spitOut: "Spit out",
-            .done: "Done!", .goodTry: "Good try!",
-            .savedOnWatch: "Saved on watch", .sending: "Sending to iPhone", .sent: "Sent",
+            .done: "Done!", .goodTry: "Good try!", .allClean: "All clean!",
+            .savedOnWatch: "Saved on watch", .sending: "Sending to iPhone", .sent: "Sent", .ions: "Fluoride Ions", .habitStamp: "Habit Stamp",
             .pause: "Pause", .resume: "Resume", .next: "Next", .skip: "Skip", .end: "End",
             .tapAgain: "Tap again", .keepGoing: "Resume", .more: "More",
         ],
@@ -57,8 +61,8 @@ public enum WatchCopy {
             .outside: "Fuera", .chewing: "Muelas", .inside: "Dentro",
             .top: "Arriba", .bottom: "Abajo",
             .swish: "Enjuaga", .betweenTeeth: "Entre dientes", .lastSwish: "Último", .spitOut: "Escupe",
-            .done: "¡Listo!", .goodTry: "¡Buen intento!",
-            .savedOnWatch: "Guardado en el reloj", .sending: "Enviando al iPhone", .sent: "Enviado",
+            .done: "¡Listo!", .goodTry: "¡Buen intento!", .allClean: "¡Todo limpio!",
+            .savedOnWatch: "Guardado en el reloj", .sending: "Enviando al iPhone", .sent: "Enviado", .ions: "Iones de flúor", .habitStamp: "Sello de hábito",
             .pause: "Pausa", .resume: "Seguir", .next: "Siguiente", .skip: "Saltar", .end: "Terminar",
             .tapAgain: "Toca otra vez", .keepGoing: "Continuar", .more: "Más",
         ],
@@ -67,8 +71,8 @@ public enum WatchCopy {
             .outside: "Dehors", .chewing: "Dessus", .inside: "Dedans",
             .top: "En haut", .bottom: "En bas",
             .swish: "Gargarise", .betweenTeeth: "Entre les dents", .lastSwish: "Dernier", .spitOut: "Crache",
-            .done: "Fini !", .goodTry: "Bel essai !",
-            .savedOnWatch: "Gardé sur la montre", .sending: "Envoi à l'iPhone", .sent: "Envoyé",
+            .done: "Fini !", .goodTry: "Bel essai !", .allClean: "Tout propre !",
+            .savedOnWatch: "Gardé sur la montre", .sending: "Envoi à l'iPhone", .sent: "Envoyé", .ions: "Ions fluor", .habitStamp: "Tampon routine",
             .pause: "Pause", .resume: "Reprendre", .next: "Suivant", .skip: "Passer", .end: "Arrêter",
             .tapAgain: "Touche encore", .keepGoing: "Continuer", .more: "Plus",
         ],
@@ -77,8 +81,8 @@ public enum WatchCopy {
             .outside: "そとがわ", .chewing: "かむところ", .inside: "うちがわ",
             .top: "うえ", .bottom: "した",
             .swish: "ぶくぶく", .betweenTeeth: "はのあいだ", .lastSwish: "さいご", .spitOut: "ぺっとだす",
-            .done: "できた！", .goodTry: "がんばったね！",
-            .savedOnWatch: "ウォッチにほぞん", .sending: "iPhoneにおくっています", .sent: "おくりました",
+            .done: "できた！", .goodTry: "がんばったね！", .allClean: "ピカピカ！",
+            .savedOnWatch: "ウォッチにほぞん", .sending: "iPhoneにおくっています", .sent: "おくりました", .ions: "フッそイオン", .habitStamp: "しゅうかんスタンプ",
             .pause: "いちじていし", .resume: "つづける", .next: "つぎへ", .skip: "スキップ", .end: "おわる",
             .tapAgain: "もういちどタップ", .keepGoing: "つづける", .more: "その他",
         ],
@@ -87,8 +91,8 @@ public enum WatchCopy {
             .outside: "外侧", .chewing: "咬合面", .inside: "内侧",
             .top: "上排", .bottom: "下排",
             .swish: "漱一漱", .betweenTeeth: "牙缝", .lastSwish: "最后一次", .spitOut: "吐出来",
-            .done: "完成！", .goodTry: "做得不错！",
-            .savedOnWatch: "已存在手表上", .sending: "正在发送到 iPhone", .sent: "已发送",
+            .done: "完成！", .goodTry: "做得不错！", .allClean: "干干净净！",
+            .savedOnWatch: "已存在手表上", .sending: "正在发送到 iPhone", .sent: "已发送", .ions: "氟离子", .habitStamp: "习惯印章",
             .pause: "暂停", .resume: "继续", .next: "下一步", .skip: "跳过", .end: "结束",
             .tapAgain: "再点一下", .keepGoing: "继续", .more: "更多",
         ],
@@ -97,8 +101,8 @@ public enum WatchCopy {
             .outside: "바깥쪽", .chewing: "씹는 면", .inside: "안쪽",
             .top: "위", .bottom: "아래",
             .swish: "가글가글", .betweenTeeth: "이 사이", .lastSwish: "마지막", .spitOut: "뱉어요",
-            .done: "끝!", .goodTry: "좋은 시작이에요!",
-            .savedOnWatch: "워치에 저장됨", .sending: "iPhone으로 보내는 중", .sent: "보냈어요",
+            .done: "끝!", .goodTry: "좋은 시작이에요!", .allClean: "깨끗해요!",
+            .savedOnWatch: "워치에 저장됨", .sending: "iPhone으로 보내는 중", .sent: "보냈어요", .ions: "불소 이온", .habitStamp: "습관 도장",
             .pause: "일시정지", .resume: "계속", .next: "다음", .skip: "건너뛰기", .end: "끝내기",
             .tapAgain: "한 번 더 탭", .keepGoing: "계속하기", .more: "더보기",
         ],
@@ -107,8 +111,8 @@ public enum WatchCopy {
             .outside: "Fora", .chewing: "Em cima", .inside: "Dentro",
             .top: "Em cima", .bottom: "Embaixo",
             .swish: "Bochecha", .betweenTeeth: "Entre os dentes", .lastSwish: "Último", .spitOut: "Cuspa",
-            .done: "Pronto!", .goodTry: "Boa tentativa!",
-            .savedOnWatch: "Salvo no relógio", .sending: "Enviando ao iPhone", .sent: "Enviado",
+            .done: "Pronto!", .goodTry: "Boa tentativa!", .allClean: "Tudo limpo!",
+            .savedOnWatch: "Salvo no relógio", .sending: "Enviando ao iPhone", .sent: "Enviado", .ions: "Íons de Flúor", .habitStamp: "Selo de Hábito",
             .pause: "Pausar", .resume: "Continuar", .next: "Próximo", .skip: "Pular", .end: "Terminar",
             .tapAgain: "Toque de novo", .keepGoing: "Continuar", .more: "Mais",
         ],
@@ -117,8 +121,8 @@ public enum WatchCopy {
             .outside: "Außen", .chewing: "Kauflächen", .inside: "Innen",
             .top: "Oben", .bottom: "Unten",
             .swish: "Spülen", .betweenTeeth: "Zwischen den Zähnen", .lastSwish: "Zum Schluss", .spitOut: "Ausspucken",
-            .done: "Fertig!", .goodTry: "Guter Anfang!",
-            .savedOnWatch: "Auf der Uhr gespeichert", .sending: "Wird ans iPhone gesendet", .sent: "Gesendet",
+            .done: "Fertig!", .goodTry: "Guter Anfang!", .allClean: "Alles sauber!",
+            .savedOnWatch: "Auf der Uhr gespeichert", .sending: "Wird ans iPhone gesendet", .sent: "Gesendet", .ions: "Fluorid-Ionen", .habitStamp: "Routine-Stempel",
             .pause: "Pause", .resume: "Weiter", .next: "Weiter", .skip: "Überspringen", .end: "Beenden",
             .tapAgain: "Nochmal tippen", .keepGoing: "Weitermachen", .more: "Mehr",
         ],
