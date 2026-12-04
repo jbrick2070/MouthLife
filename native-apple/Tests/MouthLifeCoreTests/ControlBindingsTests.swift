@@ -51,12 +51,15 @@ final class ControlBindingsTests: XCTestCase {
     }
 
     func testUnknownKeysHaveNoUsage() {
-        XCTAssertNil(HID(macKeyCode: 0x60))   // F5: not in the table yet
+        // The full table (2.1) still leaves out F13 and up, Fn, the media keys and Print Screen.
+        XCTAssertNil(HID(macKeyCode: 0x69))   // F13
+        XCTAssertNil(HID(macKeyCode: 0x3F))   // Fn
         XCTAssertNil(HID(macKeyCode: 0xFFFF))
-        XCTAssertNil(HID(code: "KeyB"))
+        XCTAssertNil(HID(code: "F13"))
+        XCTAssertNil(HID(code: "PrintScreen"))
         XCTAssertNil(HID(code: ""))
-        XCTAssertNil(HID(rawValue: 5).macKeyCode)
-        XCTAssertNil(HID(rawValue: 5).code)
+        XCTAssertNil(HID(rawValue: 70).macKeyCode)
+        XCTAssertNil(HID(rawValue: 70).code)
     }
 
     func testGameControllerKeyCodesAreHIDUsages() {
@@ -69,15 +72,33 @@ final class ControlBindingsTests: XCTestCase {
     /// Every key code in the table is the one Carbon names for that key.
     func testKeyCodesAreCarbonsVirtualKeys() {
         let carbon: [String: Int] = [
-            "A": kVK_ANSI_A, "C": kVK_ANSI_C, "D": kVK_ANSI_D, "E": kVK_ANSI_E, "F": kVK_ANSI_F,
-            "J": kVK_ANSI_J, "K": kVK_ANSI_K, "L": kVK_ANSI_L, "M": kVK_ANSI_M, "P": kVK_ANSI_P,
-            "Q": kVK_ANSI_Q, "R": kVK_ANSI_R, "S": kVK_ANSI_S, "W": kVK_ANSI_W, "X": kVK_ANSI_X,
-            "Z": kVK_ANSI_Z, "Enter": kVK_Return, "Esc": kVK_Escape, "Tab": kVK_Tab, "Space": kVK_Space,
-            ";": kVK_ANSI_Semicolon, "'": kVK_ANSI_Quote, "`": kVK_ANSI_Grave, "CapsLock": kVK_CapsLock,
-            "Right": kVK_RightArrow, "Left": kVK_LeftArrow, "Down": kVK_DownArrow, "Up": kVK_UpArrow,
-            "ISO§": kVK_ISO_Section,
-            "LCtrl": kVK_Control, "LShift": kVK_Shift, "LAlt": kVK_Option, "LMeta": kVK_Command,
-            "RCtrl": kVK_RightControl, "RShift": kVK_RightShift, "RAlt": kVK_RightOption, "RMeta": kVK_RightCommand
+            "A": kVK_ANSI_A, "B": kVK_ANSI_B, "C": kVK_ANSI_C, "D": kVK_ANSI_D,
+            "E": kVK_ANSI_E, "F": kVK_ANSI_F, "G": kVK_ANSI_G, "H": kVK_ANSI_H,
+            "I": kVK_ANSI_I, "J": kVK_ANSI_J, "K": kVK_ANSI_K, "L": kVK_ANSI_L,
+            "M": kVK_ANSI_M, "N": kVK_ANSI_N, "O": kVK_ANSI_O, "P": kVK_ANSI_P,
+            "Q": kVK_ANSI_Q, "R": kVK_ANSI_R, "S": kVK_ANSI_S, "T": kVK_ANSI_T,
+            "U": kVK_ANSI_U, "V": kVK_ANSI_V, "W": kVK_ANSI_W, "X": kVK_ANSI_X,
+            "Y": kVK_ANSI_Y, "Z": kVK_ANSI_Z, "1": kVK_ANSI_1, "2": kVK_ANSI_2,
+            "3": kVK_ANSI_3, "4": kVK_ANSI_4, "5": kVK_ANSI_5, "6": kVK_ANSI_6,
+            "7": kVK_ANSI_7, "8": kVK_ANSI_8, "9": kVK_ANSI_9, "0": kVK_ANSI_0,
+            "Enter": kVK_Return, "Esc": kVK_Escape, "Backspace": kVK_Delete, "Tab": kVK_Tab,
+            "Space": kVK_Space, "-": kVK_ANSI_Minus, "=": kVK_ANSI_Equal, "[": kVK_ANSI_LeftBracket,
+            "]": kVK_ANSI_RightBracket, "\\": kVK_ANSI_Backslash, ";": kVK_ANSI_Semicolon, "'": kVK_ANSI_Quote,
+            "`": kVK_ANSI_Grave, ",": kVK_ANSI_Comma, ".": kVK_ANSI_Period, "/": kVK_ANSI_Slash,
+            "CapsLock": kVK_CapsLock, "F1": kVK_F1, "F2": kVK_F2, "F3": kVK_F3,
+            "F4": kVK_F4, "F5": kVK_F5, "F6": kVK_F6, "F7": kVK_F7,
+            "F8": kVK_F8, "F9": kVK_F9, "F10": kVK_F10, "F11": kVK_F11,
+            "F12": kVK_F12, "Insert": kVK_Help, "Home": kVK_Home, "PageUp": kVK_PageUp,
+            "Delete": kVK_ForwardDelete, "End": kVK_End, "PageDown": kVK_PageDown, "Right": kVK_RightArrow,
+            "Left": kVK_LeftArrow, "Down": kVK_DownArrow, "Up": kVK_UpArrow, "NumLock": kVK_ANSI_KeypadClear,
+            "Num/": kVK_ANSI_KeypadDivide, "Num*": kVK_ANSI_KeypadMultiply, "Num-": kVK_ANSI_KeypadMinus, "Num+": kVK_ANSI_KeypadPlus,
+            "NumEnter": kVK_ANSI_KeypadEnter, "Num1": kVK_ANSI_Keypad1, "Num2": kVK_ANSI_Keypad2, "Num3": kVK_ANSI_Keypad3,
+            "Num4": kVK_ANSI_Keypad4, "Num5": kVK_ANSI_Keypad5, "Num6": kVK_ANSI_Keypad6, "Num7": kVK_ANSI_Keypad7,
+            "Num8": kVK_ANSI_Keypad8, "Num9": kVK_ANSI_Keypad9, "Num0": kVK_ANSI_Keypad0, "Num.": kVK_ANSI_KeypadDecimal,
+            "ISO§": kVK_ISO_Section, "Num=": kVK_ANSI_KeypadEquals, "IntlRo": kVK_JIS_Underscore, "IntlYen": kVK_JIS_Yen,
+            "Lang1": kVK_JIS_Kana, "Lang2": kVK_JIS_Eisu, "LCtrl": kVK_Control, "LShift": kVK_Shift,
+            "LAlt": kVK_Option, "LMeta": kVK_Command, "RCtrl": kVK_RightControl, "RShift": kVK_RightShift,
+            "RAlt": kVK_RightOption, "RMeta": kVK_RightCommand
         ]
         XCTAssertEqual(Set(carbon.keys), Set(fixtureRows.map(\.name)))
         for row in fixtureRows { XCTAssertEqual(row.kVK, carbon[row.name], row.name) }

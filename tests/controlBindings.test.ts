@@ -45,10 +45,12 @@ describe('physical key table (A1)', () => {
   });
 
   it('knows nothing of keys outside the table', () => {
-    expect(hidFromCode('KeyB')).toBeNull();
+    // The full table (2.1) still leaves out F13 and up, Fn, the media keys and Print Screen.
+    expect(hidFromCode('F13')).toBeNull();
+    expect(hidFromCode('PrintScreen')).toBeNull();
     expect(hidFromCode('')).toBeNull();
-    expect(codeFromHid(5)).toBeNull();
-    expect(macKeyCodeFromHid(5)).toBeNull();
+    expect(codeFromHid(70)).toBeNull();
+    expect(macKeyCodeFromHid(70)).toBeNull();
   });
 
   it("names only table rows in the Mac's defaults, each row once", () => {

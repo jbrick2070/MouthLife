@@ -30,7 +30,18 @@ public enum ControlAction: String, CaseIterable, Sendable {
     case moveUp, moveDown, moveLeft, moveRight
     case scrub, floss, surge, scan
     case pause
+    /// Opens the pause card at its Controls section (2.8).
+    case controlsOverlay
+    /// Flips Scrub between its mode and auto (2.6).
+    case toggleAutoScrub
+    /// The web's global Mute and Full screen (never offered on native).
+    case mute, fullscreen
+
+    /// Stage actions count only while the playfield owns input; global ones work on every screen.
+    public var scope: ControlScope { self == .mute || self == .fullscreen ? .global : .stage }
 }
+
+public enum ControlScope: String, Sendable { case stage, global }
 
 /// The physical key table, shared row for row with the web and pinned by
 /// `tests/fixtures/controlBindings.json` (`bindings.keys`).
@@ -47,22 +58,42 @@ public enum ControlBindings {
     }
 
     public static let keyRows: [KeyRow] = [
-        row("A", 4, "KeyA", 0x00), row("C", 6, "KeyC", 0x08), row("D", 7, "KeyD", 0x02),
-        row("E", 8, "KeyE", 0x0E), row("F", 9, "KeyF", 0x03), row("J", 13, "KeyJ", 0x26),
-        row("K", 14, "KeyK", 0x28), row("L", 15, "KeyL", 0x25), row("M", 16, "KeyM", 0x2E),
+        row("A", 4, "KeyA", 0x00), row("B", 5, "KeyB", 0x0B), row("C", 6, "KeyC", 0x08),
+        row("D", 7, "KeyD", 0x02), row("E", 8, "KeyE", 0x0E), row("F", 9, "KeyF", 0x03),
+        row("G", 10, "KeyG", 0x05), row("H", 11, "KeyH", 0x04), row("I", 12, "KeyI", 0x22),
+        row("J", 13, "KeyJ", 0x26), row("K", 14, "KeyK", 0x28), row("L", 15, "KeyL", 0x25),
+        row("M", 16, "KeyM", 0x2E), row("N", 17, "KeyN", 0x2D), row("O", 18, "KeyO", 0x1F),
         row("P", 19, "KeyP", 0x23), row("Q", 20, "KeyQ", 0x0C), row("R", 21, "KeyR", 0x0F),
-        row("S", 22, "KeyS", 0x01), row("W", 26, "KeyW", 0x0D), row("X", 27, "KeyX", 0x07),
-        row("Z", 29, "KeyZ", 0x06),
-        row("Enter", 40, "Enter", 0x24), row("Esc", 41, "Escape", 0x35), row("Tab", 43, "Tab", 0x30),
-        row("Space", 44, "Space", 0x31), row(";", 51, "Semicolon", 0x29), row("'", 52, "Quote", 0x27),
-        row("`", 53, "Backquote", 0x32), row("CapsLock", 57, "CapsLock", 0x39),
-        row("Right", 79, "ArrowRight", 0x7C), row("Left", 80, "ArrowLeft", 0x7B),
-        row("Down", 81, "ArrowDown", 0x7D), row("Up", 82, "ArrowUp", 0x7E),
-        row("ISO§", 100, "IntlBackslash", 0x0A),
-        row("LCtrl", 224, "ControlLeft", 0x3B), row("LShift", 225, "ShiftLeft", 0x38),
-        row("LAlt", 226, "AltLeft", 0x3A), row("LMeta", 227, "MetaLeft", 0x37),
-        row("RCtrl", 228, "ControlRight", 0x3E), row("RShift", 229, "ShiftRight", 0x3C),
-        row("RAlt", 230, "AltRight", 0x3D), row("RMeta", 231, "MetaRight", 0x36),
+        row("S", 22, "KeyS", 0x01), row("T", 23, "KeyT", 0x11), row("U", 24, "KeyU", 0x20),
+        row("V", 25, "KeyV", 0x09), row("W", 26, "KeyW", 0x0D), row("X", 27, "KeyX", 0x07),
+        row("Y", 28, "KeyY", 0x10), row("Z", 29, "KeyZ", 0x06), row("1", 30, "Digit1", 0x12),
+        row("2", 31, "Digit2", 0x13), row("3", 32, "Digit3", 0x14), row("4", 33, "Digit4", 0x15),
+        row("5", 34, "Digit5", 0x17), row("6", 35, "Digit6", 0x16), row("7", 36, "Digit7", 0x1A),
+        row("8", 37, "Digit8", 0x1C), row("9", 38, "Digit9", 0x19), row("0", 39, "Digit0", 0x1D),
+        row("Enter", 40, "Enter", 0x24), row("Esc", 41, "Escape", 0x35), row("Backspace", 42, "Backspace", 0x33),
+        row("Tab", 43, "Tab", 0x30), row("Space", 44, "Space", 0x31), row("-", 45, "Minus", 0x1B),
+        row("=", 46, "Equal", 0x18), row("[", 47, "BracketLeft", 0x21), row("]", 48, "BracketRight", 0x1E),
+        row("\\", 49, "Backslash", 0x2A), row(";", 51, "Semicolon", 0x29), row("'", 52, "Quote", 0x27),
+        row("`", 53, "Backquote", 0x32), row(",", 54, "Comma", 0x2B), row(".", 55, "Period", 0x2F),
+        row("/", 56, "Slash", 0x2C), row("CapsLock", 57, "CapsLock", 0x39), row("F1", 58, "F1", 0x7A),
+        row("F2", 59, "F2", 0x78), row("F3", 60, "F3", 0x63), row("F4", 61, "F4", 0x76),
+        row("F5", 62, "F5", 0x60), row("F6", 63, "F6", 0x61), row("F7", 64, "F7", 0x62),
+        row("F8", 65, "F8", 0x64), row("F9", 66, "F9", 0x65), row("F10", 67, "F10", 0x6D),
+        row("F11", 68, "F11", 0x67), row("F12", 69, "F12", 0x6F), row("Insert", 73, "Insert", 0x72),
+        row("Home", 74, "Home", 0x73), row("PageUp", 75, "PageUp", 0x74), row("Delete", 76, "Delete", 0x75),
+        row("End", 77, "End", 0x77), row("PageDown", 78, "PageDown", 0x79), row("Right", 79, "ArrowRight", 0x7C),
+        row("Left", 80, "ArrowLeft", 0x7B), row("Down", 81, "ArrowDown", 0x7D), row("Up", 82, "ArrowUp", 0x7E),
+        row("NumLock", 83, "NumLock", 0x47), row("Num/", 84, "NumpadDivide", 0x4B), row("Num*", 85, "NumpadMultiply", 0x43),
+        row("Num-", 86, "NumpadSubtract", 0x4E), row("Num+", 87, "NumpadAdd", 0x45), row("NumEnter", 88, "NumpadEnter", 0x4C),
+        row("Num1", 89, "Numpad1", 0x53), row("Num2", 90, "Numpad2", 0x54), row("Num3", 91, "Numpad3", 0x55),
+        row("Num4", 92, "Numpad4", 0x56), row("Num5", 93, "Numpad5", 0x57), row("Num6", 94, "Numpad6", 0x58),
+        row("Num7", 95, "Numpad7", 0x59), row("Num8", 96, "Numpad8", 0x5B), row("Num9", 97, "Numpad9", 0x5C),
+        row("Num0", 98, "Numpad0", 0x52), row("Num.", 99, "NumpadDecimal", 0x41), row("ISO§", 100, "IntlBackslash", 0x0A),
+        row("Num=", 103, "NumpadEqual", 0x51), row("IntlRo", 135, "IntlRo", 0x5E), row("IntlYen", 137, "IntlYen", 0x5D),
+        row("Lang1", 144, "Lang1", 0x68), row("Lang2", 145, "Lang2", 0x66), row("LCtrl", 224, "ControlLeft", 0x3B),
+        row("LShift", 225, "ShiftLeft", 0x38), row("LAlt", 226, "AltLeft", 0x3A), row("LMeta", 227, "MetaLeft", 0x37),
+        row("RCtrl", 228, "ControlRight", 0x3E), row("RShift", 229, "ShiftRight", 0x3C), row("RAlt", 230, "AltRight", 0x3D),
+        row("RMeta", 231, "MetaRight", 0x36),
     ]
 
     static let rowByMacKeyCode: [UInt16: KeyRow] = Dictionary(uniqueKeysWithValues: keyRows.map { ($0.macKeyCode, $0) })
@@ -190,6 +221,8 @@ public struct ControlSettings: Equatable, Sendable {
         (object?["kbm"] as? [String: Any])?["scrub"] as? [Any]
     }
 
+    static func serializedShared(_ object: [String: Any]) -> String { serialized(object) }
+
     private static func serialized(_ object: [String: Any]) -> String {
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes]),
               let text = String(data: data, encoding: .utf8) else { return #"{"v":1}"# }
@@ -221,6 +254,8 @@ public struct ControlSettings: Equatable, Sendable {
 
     /// The stored object when it is a version-1 object, or nil (missing, not JSON, not an object,
     /// another version).
+    static func storedObjectShared(_ raw: String?) -> [String: Any]? { storedObject(raw) }
+
     private static func storedObject(_ raw: String?) -> [String: Any]? {
         guard let raw, !raw.isEmpty,
               let parsed = try? JSONSerialization.jsonObject(with: Data(raw.utf8), options: [.fragmentsAllowed]),
