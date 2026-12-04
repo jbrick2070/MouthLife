@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EventBus } from '../src/engine/EventBus';
-import { HabitBank, formatLocalDateKey } from '../src/engine/persistence/HabitBank';
+import { DAILY_LOG_RETENTION_DAYS, HabitBank, formatLocalDateKey, isPrunedDailyLogDay } from '../src/engine/persistence/HabitBank';
 import {
   DAILY_LOG_MAX_DAYS,
   DISPLAY_NAME_MAX_CHARS,
@@ -13,6 +13,7 @@ import {
   createDefaultSave,
   decodeSaveFromText,
   encodeSaveToSyncCode,
+  isSupersededBy,
   mergeSaves,
   migrateSave,
   truncateDisplayName,
@@ -392,6 +393,61 @@ describe('M03: an old Sync Code does not refund what was spent', () => {
     m.fluorideIons = 40;
     for (let i = 0; i < 5; i++) mine.save(m, T0 + 30 + i);
     expect(mine.importSyncCode(other.exportSyncCode(), T0 + 100).fluorideIons).toBe(900);
+  });
+
+  // W2 (Swift twin: the same cases and numbers in SaveIntegrityTests): a day the newer save let go
+  // of by its own 35-day rule is not counted as progress the old code brings.
+  /** Local noon, `offset` days after 1 June 2026 (noon keeps clear of time-zone edges). */
+  const noon = (offset: number): Date => new Date(2026, 5, 1 + offset, 12, 0, 0, 0);
+  const brush = (sys: SaveSystem, at: Date): number =>
+    sys.commitBrushReward((s) => HabitBank.completeBrushAlong(s, { withFlossBonus: false, date: at }), () => undefined, at.getTime())!
+      .ionsAwarded;
+
+  it.each([
+    ['the day after the export', 35],
+    ['36 days after the export', 70],
+  ])('an old code does not refund spent ions once a brush has pruned its oldest day: %s', (_name, brushDay) => {
+    const sys = tab(new SharedStorage(), noon(0).getTime() - 3_600_000);
+    for (let day = 0; day <= 34; day++) expect(brush(sys, noon(day))).toBe(50);
+    expect(Object.keys(sys.getSave().dailySlotsByDate)).toHaveLength(35);
+    expect(sys.getSave().fluorideIons).toBe(1750);
+    const oldCode = sys.exportSyncCode();
+
+    const s = sys.getSave();
+    s.fluorideIons -= 300;
+    sys.save(s, noon(34).getTime() + 3_600_000);
+    expect(brush(sys, noon(brushDay))).toBe(50);
+    expect(sys.getSave().dailySlotsByDate[formatLocalDateKey(noon(0))]).toBeUndefined();
+
+    const merged = sys.importSyncCode(oldCode, noon(brushDay).getTime() + 60_000);
+    expect(merged.fluorideIons).toBe(1500);
+  });
+
+  it('a code with a brush 10 days back that the newer save lacks still brings its wallet', () => {
+    const newer = { ...createDefaultSave(noon(50).getTime()), saveRevision: 5, totalBrushStamps: 1, fluorideIons: 40 };
+    newer.dailySlotsByDate = {};
+    const older = { ...createDefaultSave(noon(50).getTime() - 3_600_000), saveRevision: 1, totalBrushStamps: 1, fluorideIons: 900 };
+    older.dailySlotsByDate = { [formatLocalDateKey(noon(40))]: { fullRewards: 1, tips: 0 } };
+    expect(isSupersededBy(older, newer)).toBe(false);
+    expect(mergeSaves(newer, older).fluorideIons).toBe(900);
+  });
+
+  it('a day the newer save still holds is compared, however old', () => {
+    const newer = { ...createDefaultSave(noon(50).getTime()), saveRevision: 5, totalBrushStamps: 2, fluorideIons: 40 };
+    newer.dailySlotsByDate = { [formatLocalDateKey(noon(0))]: { fullRewards: 1, tips: 0 } };
+    const older = { ...createDefaultSave(noon(50).getTime() - 3_600_000), saveRevision: 1, totalBrushStamps: 2, fluorideIons: 900 };
+    older.dailySlotsByDate = { [formatLocalDateKey(noon(0))]: { fullRewards: 2, tips: 0 } };
+    expect(isPrunedDailyLogDay(formatLocalDateKey(noon(0)), new Date(newer.lastSavedEpochMs))).toBe(true);
+    expect(isSupersededBy(older, newer)).toBe(false);
+    expect(mergeSaves(newer, older).fluorideIons).toBe(900);
+  });
+
+  it('shares the 35-day rule with the daily log prune', () => {
+    expect(DAILY_LOG_RETENTION_DAYS).toBe(35);
+    // Local midnight of the day against the instant 35 days before the reference.
+    expect(isPrunedDailyLogDay(formatLocalDateKey(noon(0)), noon(35))).toBe(true);
+    expect(isPrunedDailyLogDay(formatLocalDateKey(noon(1)), noon(35))).toBe(false);
+    expect(isPrunedDailyLogDay('not-a-date', noon(35))).toBe(true);
   });
 });
 

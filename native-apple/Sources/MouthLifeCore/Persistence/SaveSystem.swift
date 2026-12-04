@@ -1278,8 +1278,13 @@ public final class SaveSystem {
     /// True when `older` holds nothing that `newer` lacks: an earlier save time and revision, no
     /// more stamps, and every city record, brushing day, treat, unlock and history note matched or
     /// beaten. Replaying such a code must not refill what `newer` has spent since (M03). Days and
-    /// treats `newer` has already let go of are not counted against it. Web twin: `isSupersededBy`.
-    public static func isSuperseded(_ older: MouthLifeSaveV2, by newer: MouthLifeSaveV2) -> Bool {
+    /// treats `newer` has already let go of (its 45-day list, and the days each brush drops past 35,
+    /// W2) are not counted against it. Web twin: `isSupersededBy`.
+    public static func isSuperseded(
+        _ older: MouthLifeSaveV2,
+        by newer: MouthLifeSaveV2,
+        calendar: Calendar = .current
+    ) -> Bool {
         if older.saveRevision >= newer.saveRevision || older.lastSavedEpochMs > newer.lastSavedEpochMs {
             return false
         }
@@ -1304,8 +1309,11 @@ public final class SaveSystem {
         }
         let newerDays = newer.dailySlotsByDate.keys.sorted()
         let oldestKept = newerDays.count >= dailyLogMaxDays ? (newerDays.first ?? "") : ""
+        let newerSavedAt = Date(timeIntervalSince1970: Double(newer.lastSavedEpochMs) / 1000.0)
         for (day, a) in older.dailySlotsByDate where day >= oldestKept {
             let b = newer.dailySlotsByDate[day]
+            // A day newer let go of by its own 35-day rule (W2) is not new progress; a day it holds is.
+            if b == nil && HabitBank.isPrunedDailyLogDay(day, reference: newerSavedAt, calendar: calendar) { continue }
             if a.fullRewards > (b?.fullRewards ?? 0) || a.tips > (b?.tips ?? 0) { return false }
         }
         let upgrades = Set(newer.unlockedUpgrades)

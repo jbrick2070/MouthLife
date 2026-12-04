@@ -9,7 +9,7 @@ import { UPGRADE_CATALOG, UPGRADE_IDS } from '../../config/upgrades';
 import { CompanionArchSim, createInitialCompanionState } from '../companion/CompanionArchSim';
 import { clearDiary } from '../diagnostics/testDiary';
 import type { EventBus } from '../EventBus';
-import { formatLocalDateKey } from './HabitBank';
+import { formatLocalDateKey, isPrunedDailyLogDay } from './HabitBank';
 import { clearBrushNotes, type BrushSettlement } from './pendingBrush';
 import type {
   AppEventMap,
@@ -1094,8 +1094,8 @@ function assignInPlace(target: Record<string, unknown>, source: Record<string, u
 /**
  * True when `older` holds nothing that `newer` lacks: every city record, brushing day, unlock and
  * history note is matched or beaten, and no more stamps. Replaying such a code must not refill
- * what `newer` has spent since (M03). Days `newer` has already let go of (it keeps 45) are not
- * counted against it. The Swift twin is `SaveSystem.isSuperseded`.
+ * what `newer` has spent since (M03). Days `newer` has already let go of (it keeps 45, and each
+ * brush drops days over 35 old, W2) are not counted against it. The Swift twin is `SaveSystem.isSuperseded`.
  */
 export function isSupersededBy(older: MouthLifeSaveV2, newer: MouthLifeSaveV2): boolean {
   // An earlier copy was saved earlier and has a lower revision: every save and import raises it.
@@ -1127,9 +1127,12 @@ export function isSupersededBy(older: MouthLifeSaveV2, newer: MouthLifeSaveV2): 
   }
   const newerDays = Object.keys(newer.dailySlotsByDate).sort();
   const oldestKept = newerDays.length >= DAILY_LOG_MAX_DAYS ? newerDays[0] : '';
+  const newerSavedAt = new Date(newer.lastSavedEpochMs);
   for (const [day, a] of Object.entries(older.dailySlotsByDate)) {
     if (day < oldestKept) continue;
     const b = newer.dailySlotsByDate[day];
+    // A day newer let go of by its own 35-day rule (W2) is not new progress; a day it holds is.
+    if (!b && isPrunedDailyLogDay(day, newerSavedAt)) continue;
     if (a.fullRewards > (b?.fullRewards ?? 0) || a.tips > (b?.tips ?? 0)) return false;
   }
   const upgrades = new Set(newer.unlockedUpgrades);

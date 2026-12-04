@@ -39,7 +39,9 @@ public func formatLocalDateKey(_ date: Date = Date(), calendar: Calendar = .curr
 }
 
 public enum HabitBank {
-    private static let logRetentionDays: Int = 35
+    /// Days of brushing history a save keeps: each brush lets go of older days (web twin:
+    /// `DAILY_LOG_RETENTION_DAYS`).
+    public static let logRetentionDays: Int = 35
 
     /// A Gregorian calendar in `calendar`'s time zone. Day keys are always Gregorian, whatever
     /// calendar the device shows, so they match the web edition's keys (M02): a Buddhist-calendar
@@ -174,27 +176,32 @@ public enum HabitBank {
         referenceDate: Date = Date(),
         calendar: Calendar = .current
     ) {
-        let cutoffMs = referenceDate.timeIntervalSince1970 - Double(logRetentionDays) * 86_400.0
-        let keyCal = keyCalendar(matching: calendar)
-        for key in Array(save.dailySlotsByDate.keys) {
-            let parts = key.split(separator: "-")
-            guard parts.count == 3,
-                  parts[0].count == 4,
-                  parts[1].count == 2,
-                  parts[2].count == 2,
-                  let y = Int(parts[0]),
-                  let m = Int(parts[1]),
-                  let d = Int(parts[2]),
-                  let entryDate = keyCal.date(from: DateComponents(year: y, month: m, day: d))
-            else {
-                save.dailySlotsByDate.removeValue(forKey: key)
-                continue
-            }
-
-            if entryDate.timeIntervalSince1970 < cutoffMs {
-                save.dailySlotsByDate.removeValue(forKey: key)
-            }
+        for key in Array(save.dailySlotsByDate.keys)
+        where isPrunedDailyLogDay(key, reference: referenceDate, calendar: calendar) {
+            save.dailySlotsByDate.removeValue(forKey: key)
         }
+    }
+
+    /// Whether a brush at `reference` lets go of this day: its local midnight (in `calendar`'s time
+    /// zone) is more than `logRetentionDays` before `reference`, or the key is not a date. Web twin:
+    /// `isPrunedDailyLogDay`.
+    public static func isPrunedDailyLogDay(
+        _ dayKey: String,
+        reference: Date,
+        calendar: Calendar = .current
+    ) -> Bool {
+        let cutoff = reference.timeIntervalSince1970 - Double(logRetentionDays) * 86_400.0
+        let parts = dayKey.split(separator: "-")
+        guard parts.count == 3,
+              parts[0].count == 4,
+              parts[1].count == 2,
+              parts[2].count == 2,
+              let y = Int(parts[0]),
+              let m = Int(parts[1]),
+              let d = Int(parts[2]),
+              let entryDate = keyCalendar(matching: calendar).date(from: DateComponents(year: y, month: m, day: d))
+        else { return true }
+        return entryDate.timeIntervalSince1970 < cutoff
     }
 
     /// Earlier builds wrote day keys in the device's own calendar (a Buddhist-calendar iPhone wrote

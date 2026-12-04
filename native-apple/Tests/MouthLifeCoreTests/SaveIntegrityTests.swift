@@ -238,6 +238,87 @@ final class SaveIntegrityTests: XCTestCase {
         XCTAssertEqual(try mine.importSyncCode(other.exportSyncCode(), nowEpochMs: t0 + 100).fluorideIons, 900)
     }
 
+    // W2 (web twin: the same cases and numbers in tests/saveIntegrity.test.ts): a day the newer
+    // save let go of by its own 35-day rule is not counted as progress the old code brings.
+    private var localGregorian: Calendar {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = .current
+        return cal
+    }
+
+    /// Local noon, `offset` days after 1 June 2026 (noon keeps clear of time-zone edges).
+    private func noon(_ offset: Int) -> Date {
+        let cal = localGregorian
+        let start = cal.date(from: DateComponents(year: 2026, month: 6, day: 1, hour: 12))!
+        return cal.date(byAdding: .day, value: offset, to: start)!
+    }
+
+    private func ms(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1000).rounded()) }
+
+    private func dayKey(_ offset: Int) -> String { HabitBank.localDateKey(for: noon(offset), calendar: localGregorian) }
+
+    func testOldCodeDoesNotRefundOnceABrushHasPrunedItsOldestDay() throws {
+        for brushDay in [35, 70] { // the day after the export; 36 days after it
+            let sys = SaveSystem(bus: EventBus(), storage: InMemorySaveStorage())
+            _ = sys.load(nowEpochMs: ms(noon(0)) - 3_600_000)
+            for day in 0...34 {
+                XCTAssertEqual(sys.recordBrushAlongCompletion(withFlossBonus: false, date: noon(day)).ionsAwarded, 50)
+            }
+            XCTAssertEqual(sys.getSave().dailySlotsByDate.count, 35)
+            XCTAssertEqual(sys.getSave().fluorideIons, 1750)
+            let oldCode = sys.exportSyncCode()
+
+            var s = sys.getSave()
+            s.fluorideIons -= 300
+            _ = sys.save(s, nowEpochMs: ms(noon(34)) + 3_600_000)
+            XCTAssertEqual(sys.recordBrushAlongCompletion(withFlossBonus: false, date: noon(brushDay)).ionsAwarded, 50)
+            XCTAssertNil(sys.getSave().dailySlotsByDate[dayKey(0)])
+
+            let merged = try sys.importSyncCode(oldCode, nowEpochMs: ms(noon(brushDay)) + 60_000)
+            XCTAssertEqual(merged.fluorideIons, 1500, "brush on day \(brushDay)")
+        }
+    }
+
+    func testCodeWithABrushTenDaysBackThatNewerLacksStillBringsItsWallet() {
+        var newer = SaveSystem.createDefaultSave(nowEpochMs: ms(noon(50)))
+        newer.saveRevision = 5
+        newer.totalBrushStamps = 1
+        newer.fluorideIons = 40
+        newer.dailySlotsByDate = [:]
+        var older = SaveSystem.createDefaultSave(nowEpochMs: ms(noon(50)) - 3_600_000)
+        older.saveRevision = 1
+        older.totalBrushStamps = 1
+        older.fluorideIons = 900
+        older.dailySlotsByDate = [dayKey(40): DailySlotLog(fullRewards: 1, tips: 0)]
+        XCTAssertFalse(SaveSystem.isSuperseded(older, by: newer, calendar: localGregorian))
+        XCTAssertEqual(SaveSystem.mergeSaves(current: newer, imported: older).fluorideIons, 900)
+    }
+
+    func testADayTheNewerSaveStillHoldsIsComparedHoweverOld() {
+        var newer = SaveSystem.createDefaultSave(nowEpochMs: ms(noon(50)))
+        newer.saveRevision = 5
+        newer.totalBrushStamps = 2
+        newer.fluorideIons = 40
+        newer.dailySlotsByDate = [dayKey(0): DailySlotLog(fullRewards: 1, tips: 0)]
+        var older = SaveSystem.createDefaultSave(nowEpochMs: ms(noon(50)) - 3_600_000)
+        older.saveRevision = 1
+        older.totalBrushStamps = 2
+        older.fluorideIons = 900
+        older.dailySlotsByDate = [dayKey(0): DailySlotLog(fullRewards: 2, tips: 0)]
+        let newerSavedAt = Date(timeIntervalSince1970: Double(newer.lastSavedEpochMs) / 1000)
+        XCTAssertTrue(HabitBank.isPrunedDailyLogDay(dayKey(0), reference: newerSavedAt, calendar: localGregorian))
+        XCTAssertFalse(SaveSystem.isSuperseded(older, by: newer, calendar: localGregorian))
+        XCTAssertEqual(SaveSystem.mergeSaves(current: newer, imported: older).fluorideIons, 900)
+    }
+
+    func testSharesTheThirtyFiveDayRuleWithTheDailyLogPrune() {
+        XCTAssertEqual(HabitBank.logRetentionDays, 35)
+        // Local midnight of the day against the instant 35 days before the reference.
+        XCTAssertTrue(HabitBank.isPrunedDailyLogDay(dayKey(0), reference: noon(35), calendar: localGregorian))
+        XCTAssertFalse(HabitBank.isPrunedDailyLogDay(dayKey(1), reference: noon(35), calendar: localGregorian))
+        XCTAssertTrue(HabitBank.isPrunedDailyLogDay("not-a-date", reference: noon(35), calendar: localGregorian))
+    }
+
     // M04: an iCloud copy with a higher revision is merged, not swapped in whole.
     func testCloudCopyIsMergedEvenAtAHigherRevision() throws {
         let sys = SaveSystem(bus: EventBus(), storage: InMemorySaveStorage())

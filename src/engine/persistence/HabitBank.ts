@@ -135,17 +135,23 @@ export class HabitBank {
   }
 
   static pruneOldDailyLogs(save: MouthLifeSaveV2, refDate = new Date()): void {
-    const cutoffMs = refDate.getTime() - 35 * 86_400_000;
     for (const key of Object.keys(save.dailySlotsByDate)) {
-      const parts = key.split('-').map(Number);
-      if (parts.length === 3 && parts.every((n) => Number.isFinite(n))) {
-        const entryDate = new Date(parts[0], parts[1] - 1, parts[2]);
-        if (entryDate.getTime() < cutoffMs) {
-          delete save.dailySlotsByDate[key];
-        }
-      } else {
-        delete save.dailySlotsByDate[key];
-      }
+      if (isPrunedDailyLogDay(key, refDate)) delete save.dailySlotsByDate[key];
     }
   }
+}
+
+/** Days of brushing history a save keeps: each brush lets go of older days (Swift twin: `HabitBank.logRetentionDays`). */
+export const DAILY_LOG_RETENTION_DAYS = 35;
+
+/**
+ * Whether a brush at `refDate` lets go of this day: its local midnight is more than
+ * `DAILY_LOG_RETENTION_DAYS` before `refDate`, or the key is not a date. Swift twin:
+ * `HabitBank.isPrunedDailyLogDay`.
+ */
+export function isPrunedDailyLogDay(dayKey: string, refDate: Date): boolean {
+  const cutoffMs = refDate.getTime() - DAILY_LOG_RETENTION_DAYS * 86_400_000;
+  const parts = dayKey.split('-').map(Number);
+  if (parts.length !== 3 || !parts.every((n) => Number.isFinite(n))) return true;
+  return new Date(parts[0], parts[1] - 1, parts[2]).getTime() < cutoffMs;
 }
