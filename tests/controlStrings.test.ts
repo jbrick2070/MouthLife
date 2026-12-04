@@ -32,27 +32,111 @@ const SHIP1_STRINGS: Record<string, string> = {
   'common.cancel': 'Cancel',
 };
 
+/** Slice 2.2g-b: the web Controls screen (design: Controls screen strings, r5 list). */
+const SHIP2_22GB_STRINGS: Record<string, string> = {
+  'controls.title': 'Controls',
+  'controls.intro': 'How to play with each way you can control MouthLife, and the options for each.',
+  'controls.section.touch': 'Touch',
+  'controls.section.keysMouse': 'Keyboard & Mouse',
+  'controls.section.controller': 'Controller',
+  'controls.section.options': 'Options',
+  'controls.section.howButtons': 'How buttons work',
+  'controls.group.play': 'Play',
+  'controls.group.game': 'Game',
+  'controls.action.steer': 'Steer and scrub',
+  'controls.action.scrub': 'Scrub',
+  'controls.action.zip': 'Zip',
+  'controls.action.scan': 'Scan',
+  'controls.action.toggleAutoScrub': 'Auto-scrub on/off',
+  'controls.action.mute': 'Mute',
+  'controls.action.moveUp': 'Move up',
+  'controls.action.moveDown': 'Move down',
+  'controls.action.moveLeft': 'Move left',
+  'controls.action.moveRight': 'Move right',
+  'controls.move.keys': '{0} or {1}',
+  'controls.move.pad': 'Left stick or D-pad',
+  'controls.move.padSwapped': 'Right stick or D-pad',
+  'controls.fixed.drag': 'Drag: steer and scrub',
+  'controls.fixed.doubleClick': 'Double-click: Floss',
+  'controls.fixed.leftStick': 'Left stick: move',
+  'controls.fixed.rightStick': 'Right stick: aim',
+  'controls.notSet': 'Not set',
+  'controls.scrub.hold': 'Hold',
+  'controls.scrub.automatic': 'Automatic',
+  'controls.scrub.help': 'Automatic scrubs whenever you move.',
+  'controls.scrub.legendAuto': 'Scrubs while you move',
+  'controls.scrub.touchLine': 'Touch scrubs while you hold.',
+  'controls.picture.stick': 'Thumbstick',
+  'controls.picture.flossRing': 'Floss ring',
+  'controls.picture.doubleTap': 'Double-tap the tooth',
+  'controls.picture.zip': 'Tap to Zip',
+  'controls.touch.zip': 'When "Tap to Zip!" shows near a narrow gap, tap it to floss through. Until then it reads "Closer to Zip".',
+  'controls.touch.surge': 'Tap SURGE when it is full. It shows how full it is.',
+  'controls.touch.scan': 'Tap SCAN. It counts down while it recharges.',
+  'controls.touch.pause': 'Tap the pause button at the top. The house button pauses first, then offers the way out.',
+  'controls.touch.pad.web': 'Use the pad: drag to move. Holding it scrubs, even when you rest.',
+  'controls.touch.steer.web': 'Drag on the tooth to steer and scrub. Turn this off with Steer.',
+  'controls.touch.floss.web': 'Tap the Floss ring, or drag from it to aim. Double-tap the tooth for a quick Floss.',
+  'controls.touch.pointer': 'A pointer works like a finger: click to tap, drag to steer.',
+  'controls.option.steer': 'Drag on the tooth to steer',
+  'controls.status.noController': 'No controller connected',
+  'controls.status.noKeyboard': 'No keyboard detected',
+  'controls.status.connectedNamed': '{0} connected',
+  'controls.tutorialAgain': 'Play the tutorial again',
+  'controls.menuFixed': 'Menu buttons do not change.',
+  'controls.footer.pad': '{0} Change · {1} Back · {2}/{3} Switch input',
+  'controls.footer.keys': 'Tab Move · Enter Change · Esc Close',
+  'controls.toast.padPause': 'Controller connected. Controls are in Pause.',
+  'controls.toast.keys': 'Keyboard connected. Controls are in Pause.',
+};
+
+/** Existing strings the screen reuses (translated before this slice). */
+const REUSED = ['Done', 'How to play', 'Move', 'Floss', 'Surge', 'Pause', 'Full screen', '🎯 Steer: ON', '🎯 Steer: OFF'];
+
+/** Words that really are the same in a language (checked by hand). */
+const SAME_IN: Record<string, readonly string[]> = {
+  Controller: ['de'],
+  Options: ['fr'],
+  Scan: ['de', 'fr'],
+  Touch: ['de'],
+};
+
+const ALL_STRINGS: Record<string, string> = { ...SHIP1_STRINGS, ...SHIP2_22GB_STRINGS };
+
 const en: string[] = JSON.parse(readFileSync(join(ROOT, 'src/i18n/strings.en.json'), 'utf8'));
 
 describe('controls strings in every language (A31)', () => {
-  it.each(Object.entries(SHIP1_STRINGS))('%s is in the English list', (_id, english) => {
+  it.each(Object.entries(ALL_STRINGS))('%s is in the English list', (_id, english) => {
     expect(en).toContain(english);
+  });
+
+  it('the reused strings are there too', () => {
+    for (const english of REUSED) expect(en).toContain(english);
+  });
+
+  it('no Controls screen string names a controller button: those are {0} slots filled from the glyph table (K10)', () => {
+    // "A pointer…": the article is not a button.
+    const buttons = /(^|[\s(/])(A|B|X|Y|LB|RB|LT|RT|L1|R1|L2|R2|ZL|ZR|L3|R3|LS|RS|✕|○|□|△)(?=$|[).,/:]|\s(?![a-z]))/;
+    expect('Scrub with A.').toMatch(buttons);
+    expect('LB/RB Switch input').toMatch(buttons);
+    for (const english of Object.values(SHIP2_22GB_STRINGS)) expect(english, english).not.toMatch(buttons);
   });
 
   describe.each(LOCALES)('%s', (lang) => {
     const catalog: Record<string, string> = JSON.parse(readFileSync(join(ROOT, `src/i18n/locales/${lang}.json`), 'utf8'));
-    it.each(Object.entries(SHIP1_STRINGS))('translates %s', (_id, english) => {
+    it.each(Object.entries(ALL_STRINGS))('translates %s', (_id, english) => {
       const tr = catalog[english];
       expect(tr, `${lang}: "${english}"`).toBeTruthy();
       expect(tr.trim()).not.toBe('');
-      expect(tr).not.toBe(english);
+      // "Controller", "Options", "Scan" and "Touch" are the same word in some of the languages.
+      if (!SAME_IN[english]?.includes(lang)) expect(tr).not.toBe(english);
     });
   });
 
   it('the native catalogs carry them too', () => {
     const swift = readFileSync(join(ROOT, 'native-apple/Sources/MouthLifeCore/Config/L10nCatalogs.swift'), 'utf8');
-    for (const english of Object.values(SHIP1_STRINGS)) {
-      expect(swift.split(JSON.stringify(english)).length - 1, english).toBe(LOCALES.length);
+    for (const english of Object.values(ALL_STRINGS)) {
+      expect(swift.split(`${JSON.stringify(english)}:`).length - 1, english).toBe(LOCALES.length);
     }
   });
 });

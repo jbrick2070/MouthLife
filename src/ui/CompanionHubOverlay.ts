@@ -78,6 +78,7 @@ import {
   saveSeenHints,
   shortCityName,
 } from './hudHelpers';
+import { openControlsScreen } from './ControlsOverlay';
 import { TutorialOverlay } from './TutorialOverlay';
 import { askGrownUp } from './parentGate';
 import { privacyNoticeButtonHtml } from './privacyNotice';
@@ -1381,6 +1382,25 @@ export class CompanionHubOverlay implements OverlayView {
     this.container?.querySelector<HTMLElement>('#btn-toggle-left-shift')?.focus();
   }
 
+  /**
+   * Settings' "Controls" (slice 2.2g-b): the Controls screen over Settings, landing on "How buttons
+   * work". Settings shows what it changed when it closes.
+   */
+  private openControls(): void {
+    openControlsScreen({
+      focus: 'scrub',
+      onClose: () => {
+        if (this.activeModal !== 'profile') return;
+        this.render();
+        this.container?.querySelector<HTMLElement>('#btn-open-controls-settings')?.focus({ preventScroll: true });
+      },
+      onPlayTutorial: () => {
+        this.closeActiveModal();
+        this.openTutorial();
+      },
+    });
+  }
+
   private buildModalHtml(): string {
     const save = this.saveSys.getSave();
 
@@ -1456,6 +1476,9 @@ export class CompanionHubOverlay implements OverlayView {
             </select>
             <div style="font-size:0.72rem;color:var(--text-muted);margin-top:4px;">Changes the screens and the spoken brushing coach.</div>
             <div style="font-size:0.78rem;color:var(--text-muted);margin-top:10px;">Accessibility & Comfort</div>
+            <div style="margin-top:6px;background:rgba(4,16,28,0.68);border:1px solid rgba(148,184,204,0.2);border-radius:10px;padding:8px 10px;">
+              <button type="button" id="btn-open-controls-settings" class="btn btn-sm">Controls</button>
+            </div>
             <div class="row-between" style="margin-top:6px;background:rgba(4,16,28,0.68);border:1px solid rgba(148,184,204,0.2);border-radius:10px;padding:8px 10px;">
               <span style="font-size:0.78rem;color:#e0f2fe;">Less Camera Shake</span>
               <button
@@ -2414,6 +2437,7 @@ export class CompanionHubOverlay implements OverlayView {
       this.render();
     });
 
+    this.container.querySelector('#btn-open-controls-settings')?.addEventListener('click', () => this.openControls());
     this.container.querySelector('#btn-toggle-auto-scrub')?.addEventListener('click', () => {
       syncPendingName();
       this.actions.onToggleScrubWhileMoving?.();

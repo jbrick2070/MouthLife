@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { PerspectiveCamera } from 'three';
 import { GAMEPAD_IDLE, GamepadInput, type GamepadLike, type GamepadSnapshot } from '../src/engine/GamepadInput';
 import { InputManager } from '../src/engine/InputManager';
-import { readPauseMenuGamepad } from '../src/engine/pauseMenuGamepad';
+import { readMenuGamepad, readPauseMenuGamepad } from '../src/engine/pauseMenuGamepad';
+import { fkaLineHtml } from '../src/ui/controlsUi';
 import { PAUSE_GAMEPAD_TARGETS, TelemetryHudOverlay } from '../src/ui/TelemetryHudOverlay';
 
 function pad(pressed: number[] = [], axes = [0, 0, 0, 0]): GamepadLike {
@@ -77,6 +78,41 @@ describe('Pause controller commands', () => {
     const neutral = readPauseMenuGamepad(true, controller.poll([pad()]));
     expect(neutral).toEqual({ directionHeld: false, command: null });
     expect(readPauseMenuGamepad(neutral.directionHeld, controller.poll([pad([0])])).command).toBe('confirm');
+  });
+});
+
+describe('menu sections: the bumpers switch input on the Controls screen (K9)', () => {
+  const read = (deltas: Partial<GamepadSnapshot>, sections = true) =>
+    readMenuGamepad(false, { ...GAMEPAD_IDLE, connected: true, ...deltas }, deltas.scanPressed ?? false, sections).command;
+  const down = { dpadHeld: true, dpadCardinal: true, dpadZ: 1 };
+
+  it.each([
+    ['LB', { lbPressed: true }, 'prevSection'],
+    ['RB', { rbPressed: true }, 'nextSection'],
+    ['LB with RB', { lbPressed: true, rbPressed: true }, null],
+    ['B beats RB', { scanPressed: true, rbPressed: true }, 'back'],
+    ['RB beats A', { rbPressed: true, confirmPressed: true }, 'nextSection'],
+    ['RB beats Down', { rbPressed: true, ...down }, 'nextSection'],
+    ['a baseline RB', { rbPressed: true, baseline: true }, null],
+    ['a disconnected RB', { rbPressed: true, connected: false }, null],
+  ] as const)('%s', (_title, sample, expected) => {
+    expect(read(sample)).toBe(expected);
+  });
+
+  it('menus that did not ask for sections ignore the bumpers', () => {
+    expect(read({ lbPressed: true }, false)).toBe(null);
+    expect(read({ rbPressed: true, confirmPressed: true }, false)).toBe('confirm');
+    expect(readPauseMenuGamepad(false, { ...GAMEPAD_IDLE, connected: true, rbPressed: true }).command).toBe(null);
+  });
+
+  it('GamepadInput reports each bumper once per press, never on the baseline sample', () => {
+    const controller = new GamepadInput();
+    expect(controller.poll([pad([4, 5])])).toMatchObject({ baseline: true, lbPressed: false, rbPressed: false });
+    controller.poll([pad()]);
+    expect(controller.poll([pad([5])])).toMatchObject({ lbPressed: false, rbPressed: true });
+    expect(controller.poll([pad([5])])).toMatchObject({ rbPressed: false });
+    expect(controller.poll([pad([4, 5])])).toMatchObject({ lbPressed: true, rbPressed: false });
+    expect(GAMEPAD_IDLE).toMatchObject({ lbPressed: false, rbPressed: false });
   });
 });
 
@@ -287,17 +323,30 @@ describe('Pause controller DOM routes', () => {
     expect(hud.setPaused).toHaveBeenCalledExactlyOnceWith(false);
   });
 
+  it('a controller reaches every Pause button and toggle, in the sheet\'s order (the Controls screen gap)', () => {
+    expect(PAUSE_GAMEPAD_TARGETS).toEqual([
+      '#btn-pause-resume', '#btn-pause-restart', '#btn-pause-exit',
+      '#btn-pause-controls', '#btn-pause-mute', '#btn-pause-steer',
+      '#btn-pause-auto-scrub', '#btn-pause-left-shift', '#btn-pause-shift-confirm', '#btn-pause-shift-cancel',
+      '#pause-fka-why', '#btn-pause-shake',
+    ]);
+  });
+
   it('classifies each Pause control and resolves controller targets only within the owned sheet', () => {
     const source = readFileSync(new URL('../src/ui/TelemetryHudOverlay.ts', import.meta.url), 'utf8');
     const markup = source.split("sheet.id = 'hud-pause-sheet';")[1].split('this.container.appendChild(sheet)')[0];
+    // The Mac's Full Keyboard Access line is part of the sheet there (slices 1.4 and 1.5).
+    expect(markup).toContain('${fkaLine}');
     const excluded = [
       'btn-pause-resume-x', // duplicate Resume
-      'btn-pause-mute', 'btn-pause-steer', 'pause-music', 'pause-sfx', 'btn-pause-shake', 'btn-pause-quality', // settings
+      'pause-music', 'pause-sfx', // sliders: Left and Right move between controls
+      'btn-pause-quality', // hidden
       'summary', // dental lesson disclosure
     ];
-    const controls = Array.from(markup.matchAll(/<(button|input|select|textarea|summary|a)\b([^>]*?)>/g),
+    const controls = Array.from((markup + fkaLineHtml(false)).matchAll(/<(button|input|select|textarea|summary|a)\b([^>]*?)>/g),
       ([, tag, attrs]) => /\bid="([^"]+)"/.exec(attrs)?.[1] ?? tag);
-    expect(controls.sort()).toEqual([...PAUSE_GAMEPAD_TARGETS.map((selector) => selector.slice(1)), ...excluded].sort());
+    const targets = PAUSE_GAMEPAD_TARGETS.map((selector) => selector.slice(1));
+    expect(controls.sort()).toEqual([...targets, ...excluded].sort());
     const routeSource = source.split('  private availablePauseGamepadTargets()')[1].split('  private toggleMuteUi()')[0];
     expect(routeSource).not.toMatch(/\bdocument\.query|new KeyboardEvent|dispatchEvent/);
   });

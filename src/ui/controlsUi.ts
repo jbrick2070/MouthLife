@@ -64,7 +64,7 @@ export function fkaLineHtml(on: boolean, shiftOn = false): string {
             <button type="button" id="btn-pause-left-shift" aria-pressed="${shiftOn ? 'true' : 'false'}" class="btn btn-sm${shiftOn ? ' btn-primary' : ''}">${leftShiftToggleLabel(shiftOn)}</button>
           </div>
           ${leftShiftWarningHtml('pause', true, false)}
-          <details class="pause-fka-why"><summary>Why?</summary><p>${FKA_WHY_BODY}</p></details>
+          <details class="pause-fka-why"><summary id="pause-fka-why">Why?</summary><p>${FKA_WHY_BODY}</p></details>
         </div>`;
 }
 

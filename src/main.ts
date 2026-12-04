@@ -1,5 +1,6 @@
 import './styles/main.css';
 import './styles/tutorial.css';
+import './styles/controls.css';
 import { ClockController } from './engine/ClockController';
 import { CompanionArchSim } from './engine/companion/CompanionArchSim';
 import { CompanionTouchSystem } from './engine/companion/CompanionTouchSystem';
@@ -44,6 +45,17 @@ import {
   MissionReportOverlay,
 } from './ui/MissionReportOverlay';
 import { TelemetryHudOverlay } from './ui/TelemetryHudOverlay';
+import {
+  closeControlsScreen,
+  configureControlsScreen,
+  controlsScreenGamepadSample,
+  dismissControlsScreen,
+  isControlsScreenOpen,
+  webControlTable,
+  webGuideEnv,
+  webPadFamily,
+} from './ui/ControlsOverlay';
+import { runsOnMac } from './ui/controlsUi';
 import { CityFinaleOverlay } from './ui/CityFinaleOverlay';
 import { stardustDebug } from './engine/render/FinaleStardustGpu';
 import { graphicsCardHtml, isGraphicsFailureCardOpen, mountGraphicsFailureCard } from './ui/graphicsFailureCard';
@@ -205,6 +217,7 @@ function bootstrapMouthLife(): void {
     then: () => void
   ): void {
     finaleOverlay?.dispose();
+    dismissControlsScreen();
     if (kind !== 'ending') {
       activeOverlay?.dispose();
       activeOverlay = null;
@@ -464,6 +477,27 @@ function bootstrapMouthLife(): void {
     clock.requestHitStop(hitStopSec);
     input.rumble(rumble01, rumbleMs);
   };
+  // The Controls screen (Settings, the pause sheet) reads and writes these settings, and takes the
+  // controller first while it is open.
+  configureControlsScreen({
+    getScrubMode: () => (input.isScrubWhileMoving() ? 'auto' : 'hold'),
+    setScrubMode: (mode) => input.setScrubWhileMoving(mode === 'auto'),
+    isLeftShift: () => input.isScrubWithLeftShift(),
+    setLeftShift: (on) => input.setScrubWithLeftShift(on),
+    isSteerEnabled: () => input.isPointerSteerEnabled(),
+    setSteerEnabled: (on) => input.setPointerSteerEnabled(on),
+    getEnv: () => webGuideEnv({
+      keyboardSeen: input.hasSeenKeyboard(),
+      pad: input.getGamepadInfo(),
+      lastGameplayInput: input.getLastGameplayInput(),
+    }),
+    getTable: () => webControlTable(),
+    getPadFamily: () => webPadFamily(input.getGamepadInfo()),
+    onMac: () => runsOnMac(navigator),
+    translate: (english) => uiTranslator.t(english),
+    playUiTap: () => sound.playUiTap(),
+  });
+  input.onOverlayGamepadSample = (sample) => controlsScreenGamepadSample(sample);
   input.onPauseRequested = () => activeTelemetryHud?.openPauseFromGamepad();
   input.onPauseMenuCommand = (command) => activeTelemetryHud?.handlePauseGamepad(command);
   input.onCosmicIntroGamepadSample = (sample) => {
@@ -783,6 +817,7 @@ function bootstrapMouthLife(): void {
       sound.setFinaleDucked(false);
     }
 
+    dismissControlsScreen();
     activeOverlay?.dispose();
     activeOverlay = null;
     activeTelemetryHud = null;
@@ -1061,7 +1096,7 @@ function bootstrapMouthLife(): void {
       lastNowSec = nowSec;
       input.pollGamepad();
       touch.step(frameDt);
-      activeTelemetryHud?.tickHud(frameDt);
+      activeTelemetryHud?.tickHud(frameDt, finaleActive);
       // A finished or paused stage shows no brushing (no foam), even if the button is still held.
       const scrubbingActive =
         (currentMode === 'ARCADE' || currentMode === 'PULP_RESCUE') &&
@@ -1135,6 +1170,7 @@ function bootstrapMouthLife(): void {
   // Native Android shell hooks: suspend audio on backgrounding and support Android 16 predictive back.
   if (isNativeApp()) {
     const shouldInterceptBack = (): boolean => {
+      if (isControlsScreenOpen()) return true;
       if (isParentGateOpen() || isBrushIntroCardOpen() || isPrivacyNoticeOpen() || finaleActive) {
         return true;
       }
@@ -1145,6 +1181,10 @@ function bootstrapMouthLife(): void {
       setNativeBackIntercept(shouldInterceptBack());
     };
     const handleNativeBack = (): void => {
+      if (closeControlsScreen()) {
+        syncBackIntercept();
+        return;
+      }
       if (closeParentGate() || closeBrushIntroCard() || closePrivacyNotice()) {
         syncBackIntercept();
         return;

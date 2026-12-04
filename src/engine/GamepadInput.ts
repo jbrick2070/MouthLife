@@ -58,6 +58,9 @@ export interface GamepadSnapshot {
   rinsePressed: boolean;
   scanPressed: boolean;
   pausePressed: boolean;
+  /** The bumpers (standard 4 and 5), on the frame they go down: the Controls screen's input switch (K9). */
+  lbPressed: boolean;
+  rbPressed: boolean;
   /** Any button or stick in use this frame (unlocks audio, hides touch hints). */
   anyInput: boolean;
 }
@@ -84,6 +87,8 @@ export const GAMEPAD_IDLE: Readonly<GamepadSnapshot> = Object.freeze({
   rinsePressed: false,
   scanPressed: false,
   pausePressed: false,
+  lbPressed: false,
+  rbPressed: false,
   anyInput: false,
 });
 
@@ -116,7 +121,9 @@ export class GamepadInput {
   private prevRinse = false;
   private prevScan = false;
   private prevPause = false;
-  private owner: { index: number; id: string | undefined } | null = null;
+  private prevLb = false;
+  private prevRb = false;
+  private owner: { index: number; id: string | undefined; mapping: string | undefined } | null = null;
   private vibrationActuator: GamepadLike['vibrationActuator'] = null;
   private needsBaseline = true;
 
@@ -148,7 +155,7 @@ export class GamepadInput {
       return GAMEPAD_IDLE;
     }
     const acquired = this.owner?.index !== padIndex || this.owner.id !== pad.id;
-    if (acquired) this.owner = { index: padIndex, id: pad.id };
+    if (acquired) this.owner = { index: padIndex, id: pad.id, mapping: pad.mapping };
     const baseline = acquired || this.needsBaseline;
     this.needsBaseline = false;
     this.vibrationActuator = pad.vibrationActuator;
@@ -176,6 +183,8 @@ export class GamepadInput {
     const rinse = down(pad, 3) || down(pad, 4);
     const scan = down(pad, 1);
     const pause = down(pad, 9);
+    const lb = down(pad, 4);
+    const rb = down(pad, 5);
 
     const snap: GamepadSnapshot = {
       connected: true,
@@ -199,6 +208,8 @@ export class GamepadInput {
       rinsePressed: !baseline && rinse && !this.prevRinse,
       scanPressed: !baseline && scan && !this.prevScan,
       pausePressed: !baseline && pause && !this.prevPause,
+      lbPressed: !baseline && lb && !this.prevLb,
+      rbPressed: !baseline && rb && !this.prevRb,
       anyInput: moveX !== 0 || moveZ !== 0 || aim.x !== 0 || aim.y !== 0 || scrubHeld || floss || rinse || scan || pause,
     };
     this.prevConfirm = confirm;
@@ -206,7 +217,14 @@ export class GamepadInput {
     this.prevRinse = rinse;
     this.prevScan = scan;
     this.prevPause = pause;
+    this.prevLb = lb;
+    this.prevRb = rb;
     return snap;
+  }
+
+  /** The controller in use: its `Gamepad.id` and mapping (the Controls screen's status line and glyphs). */
+  ownerInfo(): { id: string; mapping: string } | null {
+    return this.owner ? { id: this.owner.id ?? '', mapping: this.owner.mapping ?? '' } : null;
   }
 
   /** Invalidate the owner even if its index and id are reused before the next poll. */

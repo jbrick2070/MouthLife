@@ -1,0 +1,561 @@
+// The web Controls screen (DESIGN §2.13, slice 2.2g-b, K1b): one guide-and-options page, opened from
+// Settings and the pause sheet (the Hub shortcut comes in 2.2g-d). A `role="dialog"` modal with a
+// tablist and a radiogroup; its markup is controlsScreen.ts. It works by touch, pointer, keyboard alone
+// and controller alone: Tab and the arrow keys move, Esc and Done close and focus goes back to the
+// opener; on a controller the D-pad or stick moves, A selects, B closes and LB/RB switch input
+// (readMenuGamepad with sections, K9). Only the fixed menu controls navigate it, so it always opens.
+//
+// The host below keeps at most one screen, takes the controller first while it is open
+// (InputManager.onOverlayGamepadSample) and decides the connection toasts (K5).
+
+import { pickTutorialInputScheme } from '../config/tutorial';
+import {
+  type BindingTable,
+  CONTROLS_STORAGE_KEY,
+  effectiveTable,
+  parseControlModel,
+} from '../engine/controls/controlBindings';
+import { type GuideEnv, guideInputs, type GuideInput, guideOpensOn } from '../engine/controls/controlsGuide';
+import { familyFromGamepadId, type PadFamily, resolvePadFamily } from '../engine/controls/padGlyphs';
+import type { GamepadSnapshot } from '../engine/GamepadInput';
+import { readMenuGamepad } from '../engine/pauseMenuGamepad';
+import { uiTranslator } from '../i18n/uiTranslator';
+import {
+  connectionToast,
+  type ConnectionToastContext,
+  type ControlsFooter,
+  controlsFooterText,
+  type ControlsScreenModel,
+  controlsScreenHtml,
+  moveFocusIndex,
+  padDisplayName,
+  webPadHost,
+} from './controlsScreen';
+import { TutorialOverlay } from './TutorialOverlay';
+
+/** What the screen reads and changes. The web passes InputManager's settings (main.ts). */
+export interface ControlsScreenDeps {
+  getScrubMode: () => 'hold' | 'auto';
+  setScrubMode: (mode: 'hold' | 'auto') => void;
+  isLeftShift: () => boolean;
+  setLeftShift: (on: boolean) => void;
+  /** `InputManager.isPointerSteerEnabled()`: the unset `auto` state reads ON on a coarse pointer (K4). */
+  isSteerEnabled: () => boolean;
+  /** Writes `mouthlife.pointerSteer`; called only when the player changes it. */
+  setSteerEnabled: (on: boolean) => void;
+  getEnv: () => GuideEnv;
+  getTable: () => BindingTable;
+  getPadFamily: () => PadFamily;
+  onMac: () => boolean;
+  translate?: (english: string) => string;
+  playUiTap?: () => void;
+}
+
+export interface ControlsOpenOptions {
+  /** Called once when the screen closes (Done, Esc, B, Back or a tap outside). */
+  onClose?: () => void;
+  /** A setting changed: screens showing the same settings refresh. */
+  onChanged?: () => void;
+  /** Open on this input when the device has it (the pause sheet opened by a controller). */
+  startInput?: GuideInput;
+  /** Settings' link lands on the "How buttons work" control; otherwise the open tab. */
+  focus?: 'scrub' | 'tab';
+  /** "Play the tutorial again"; without it the host opens How to Play itself. */
+  onPlayTutorial?: (input: GuideInput) => void;
+}
+
+const FOCUSABLE_SEL = 'button:not([disabled]), summary, input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const CONTROLLER_FOCUS = 'controller-controls-focus';
+
+function isShown(el: HTMLElement): boolean {
+  return !el.closest('[hidden], [inert], [aria-hidden="true"]') && el.getClientRects().length > 0;
+}
+
+export class ControlsOverlay {
+  private input: GuideInput;
+  private footer: ControlsFooter;
+  private shiftWarnOpen = false;
+  private backdrop: HTMLElement | null = null;
+  private returnFocusTo: HTMLElement | null = null;
+  private releaseLanguage: (() => void) | null = null;
+  private directionHeld = false;
+  private padSamples = 0;
+  private padWasConnected: boolean | null = null;
+  private keyboardSeen: boolean;
+  private controllerFocus: HTMLElement | null = null;
+  private closed = false;
+
+  constructor(
+    private readonly deps: ControlsScreenDeps,
+    private readonly opts: ControlsOpenOptions
+  ) {
+    const env = deps.getEnv();
+    const inputs = guideInputs(env).map((e) => e.input);
+    this.input = opts.startInput && inputs.includes(opts.startInput) ? opts.startInput : guideOpensOn(env);
+    const touchFirst = env.coarse && !env.fine;
+    this.footer = this.input === 'pad' || env.lastGameplayInput === 'pad' ? 'pad' : touchFirst && !env.keyboardSeen ? null : 'keys';
+    this.keyboardSeen = env.keyboardSeen;
+  }
+
+  model(): ControlsScreenModel {
+    const env = this.deps.getEnv();
+    return {
+      // The screen keeps keys to itself, so it notes a first keyboard itself too.
+      env: this.keyboardSeen && !env.keyboardSeen ? { ...env, keyboardSeen: true } : env,
+      input: this.input,
+      scrubMode: this.deps.getScrubMode(),
+      leftShift: this.deps.isLeftShift(),
+      shiftWarnOpen: this.shiftWarnOpen,
+      onMac: this.deps.onMac(),
+      steer: this.deps.isSteerEnabled(),
+      family: this.deps.getPadFamily(),
+      table: this.deps.getTable(),
+      footer: this.footer,
+      t: this.deps.translate,
+    };
+  }
+
+  isOpen(): boolean {
+    return this.backdrop !== null;
+  }
+
+  // ---------------------------------------------------------------- choices
+
+  chooseScrub(mode: 'hold' | 'auto'): void {
+    if (this.deps.getScrubMode() === mode) return;
+    this.deps.setScrubMode(mode);
+    this.changed();
+  }
+
+  /** K4: the shown state flips and is written; opening the screen never writes. */
+  toggleSteer(): void {
+    this.deps.setSteerEnabled(!this.deps.isSteerEnabled());
+    this.changed();
+  }
+
+  /** Removing Left Shift happens at once; adding it shows the Shift warning first (slice 1.5). */
+  toggleLeftShift(): void {
+    if (this.deps.isLeftShift()) {
+      this.deps.setLeftShift(false);
+      this.changed();
+      return;
+    }
+    this.shiftWarnOpen = true;
+    this.render('btn-controls-shift-confirm');
+  }
+
+  confirmLeftShift(): void {
+    this.shiftWarnOpen = false;
+    this.deps.setLeftShift(true);
+    this.changed('btn-controls-left-shift');
+  }
+
+  cancelLeftShift(): void {
+    this.shiftWarnOpen = false;
+    this.render('btn-controls-left-shift');
+  }
+
+  /** Opens an input's section. */
+  selectInput(input: GuideInput, focusTab = true): void {
+    if (input === this.input) return;
+    this.input = input;
+    this.shiftWarnOpen = false;
+    this.deps.playUiTap?.();
+    this.render(focusTab ? `controls-tab-${input}` : undefined);
+  }
+
+  private stepInput(delta: 1 | -1): void {
+    const inputs = guideInputs(this.deps.getEnv()).map((e) => e.input);
+    const at = Math.max(0, inputs.indexOf(this.input));
+    this.selectInput(inputs[(at + delta + inputs.length) % inputs.length]);
+  }
+
+  private changed(focusId?: string): void {
+    this.deps.playUiTap?.();
+    this.opts.onChanged?.();
+    this.render(focusId);
+  }
+
+  // ---------------------------------------------------------------- controller
+
+  /** Every controller sample while the screen is open. Returns true: the screen owns the controller. */
+  handleGamepadSample(snap: GamepadSnapshot): boolean {
+    // A controller that connects while the screen is open opens its section (no capture in 2.2g).
+    if (this.padWasConnected === false && snap.connected) this.selectInput('pad', false);
+    this.padWasConnected = snap.connected;
+    // The opening sample belongs to whatever opened the screen (A on the pause sheet's Controls).
+    const first = this.padSamples++ === 0;
+    const menu = readMenuGamepad(this.directionHeld, first ? { ...snap, baseline: true } : snap, snap.scanPressed, true);
+    this.directionHeld = menu.directionHeld;
+    if (snap.connected && (snap.anyInput || menu.command)) this.setFooter('pad');
+    switch (menu.command) {
+      case 'back':
+        this.close();
+        break;
+      case 'prevSection':
+      case 'nextSection':
+        this.stepInput(menu.command === 'prevSection' ? -1 : 1);
+        this.markControllerFocus(this.sheet()?.querySelector<HTMLElement>(`#controls-tab-${this.input}`) ?? null);
+        break;
+      case 'previous':
+      case 'next':
+        this.moveControllerFocus(menu.command);
+        break;
+      case 'confirm': {
+        const active = this.sheet()?.ownerDocument.activeElement;
+        if (active instanceof HTMLElement && this.sheet()?.contains(active) && active.matches(FOCUSABLE_SEL)) active.click();
+        else this.moveControllerFocus('next');
+        break;
+      }
+      default:
+        break;
+    }
+    return true;
+  }
+
+  private focusables(): HTMLElement[] {
+    const sheet = this.sheet();
+    return sheet ? Array.from(sheet.querySelectorAll<HTMLElement>(FOCUSABLE_SEL)).filter(isShown) : [];
+  }
+
+  private moveControllerFocus(command: 'previous' | 'next'): void {
+    const items = this.focusables();
+    const active = this.sheet()?.ownerDocument.activeElement;
+    const index = items.findIndex((el) => el === active);
+    const next = moveFocusIndex(items.length, index, command);
+    if (next >= 0) this.markControllerFocus(items[next]);
+  }
+
+  private markControllerFocus(el: HTMLElement | null): void {
+    this.clearControllerFocus();
+    if (!el) return;
+    this.controllerFocus = el;
+    el.classList.add(CONTROLLER_FOCUS);
+    el.focus({ preventScroll: true });
+    el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
+
+  private clearControllerFocus(): void {
+    this.controllerFocus?.classList.remove(CONTROLLER_FOCUS);
+    this.controllerFocus = null;
+  }
+
+  private setFooter(footer: ControlsFooter): void {
+    if (footer === this.footer) return;
+    this.footer = footer;
+    const sheet = this.sheet();
+    if (!sheet) return;
+    const text = controlsFooterText(footer, this.deps.getPadFamily(), this.deps.translate);
+    let el = sheet.querySelector<HTMLElement>('.controls-footer');
+    if (!text) {
+      el?.remove();
+      return;
+    }
+    if (!el) {
+      el = sheet.ownerDocument.createElement('p');
+      el.className = 'controls-footer';
+      sheet.appendChild(el);
+    }
+    el.textContent = text;
+  }
+
+  // ---------------------------------------------------------------- page
+
+  private readonly keyHandler = (e: KeyboardEvent): void => {
+    if (!this.backdrop) return;
+    if (e.isTrusted) this.clearControllerFocus();
+    if (e.isTrusted) this.setFooter('keys');
+    // Global M and F keep working; nothing else reaches the HUD, Home or the game under the screen.
+    const global = !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'm' || e.key === 'M' || e.code === 'KeyF');
+    if (!global) e.stopPropagation();
+    if (e.isTrusted && !this.keyboardSeen) {
+      this.keyboardSeen = true;
+      // After the key's own action (Enter presses the focused button before a redraw replaces it).
+      setTimeout(() => this.render(), 0);
+    }
+    if (e.key === 'Escape' || (e.metaKey && e.key === '.')) {
+      e.preventDefault();
+      this.close();
+      return;
+    }
+    const target = e.target instanceof HTMLElement ? e.target : null;
+    if (e.key === 'Tab') {
+      const items = this.focusables();
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      const inside = !!active && !!this.backdrop.contains(active);
+      if (e.shiftKey && (!inside || active === first)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (!inside || active === last)) {
+        e.preventDefault();
+        first.focus();
+      }
+      return;
+    }
+    const arrow = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+    const role = target?.getAttribute('role');
+    const edge = ({ Home: 'first', End: 'last' } as Record<string, 'first' | 'last' | undefined>)[e.key];
+    if (role === 'tab' && (arrow || edge)) {
+      e.preventDefault();
+      const inputs = guideInputs(this.deps.getEnv()).map((x) => x.input);
+      const at = inputs.indexOf(this.input);
+      const next = edge === 'first' ? 0 : edge === 'last' ? inputs.length - 1 : (at + (arrow ?? 0) + inputs.length) % inputs.length;
+      this.selectInput(inputs[next]);
+    } else if (role === 'radio' && arrow) {
+      e.preventDefault();
+      this.chooseScrub(this.deps.getScrubMode() === 'hold' ? 'auto' : 'hold');
+      this.sheet()?.querySelector<HTMLElement>(`#controls-scrub-${this.deps.getScrubMode()}`)?.focus();
+    }
+  };
+
+  private readonly pointerHandler = (e: PointerEvent): void => {
+    if (!e.isTrusted) return;
+    this.clearControllerFocus();
+    this.setFooter(e.pointerType === 'mouse' ? 'keys' : null);
+  };
+
+  private sheet(): HTMLElement | null {
+    return this.backdrop?.querySelector<HTMLElement>('.controls-sheet') ?? null;
+  }
+
+  mount(root: HTMLElement): void {
+    if (this.backdrop) return;
+    const doc = root.ownerDocument;
+    this.returnFocusTo = doc.activeElement instanceof HTMLElement ? doc.activeElement : null;
+    this.backdrop = doc.createElement('div');
+    this.backdrop.className = 'modal-backdrop controls-backdrop ui-interactive';
+    this.backdrop.addEventListener('click', (e) => {
+      if (e.target === this.backdrop) this.close();
+    });
+    this.backdrop.addEventListener('click', (e) => this.onClick(e));
+    this.backdrop.addEventListener('pointerdown', this.pointerHandler, true);
+    root.appendChild(this.backdrop);
+    doc.defaultView?.addEventListener('keydown', this.keyHandler, true);
+    this.releaseLanguage = uiTranslator.onLanguageChange(() => this.render());
+    this.render(this.opts.focus === 'scrub' ? `controls-scrub-${this.deps.getScrubMode()}` : `controls-tab-${this.input}`);
+  }
+
+  private onClick(e: MouseEvent): void {
+    const el = e.target instanceof Element ? e.target.closest<HTMLElement>('button') : null;
+    if (!el || !this.backdrop?.contains(el)) return;
+    if (e.isTrusted && e.detail > 0) this.clearControllerFocus();
+    const id = el.id;
+    if (id === 'btn-controls-done') this.close();
+    else if (id === 'controls-scrub-hold') this.chooseScrub('hold');
+    else if (id === 'controls-scrub-auto') this.chooseScrub('auto');
+    else if (id === 'btn-controls-steer') this.toggleSteer();
+    else if (id === 'btn-controls-left-shift') this.toggleLeftShift();
+    else if (id === 'btn-controls-shift-confirm') this.confirmLeftShift();
+    else if (id === 'btn-controls-shift-cancel') this.cancelLeftShift();
+    else if (id === 'btn-controls-tutorial') this.playTutorial();
+    else if (el.getAttribute('role') === 'tab' && el.dataset.input) this.selectInput(el.dataset.input as GuideInput);
+  }
+
+  private playTutorial(): void {
+    const input = this.input;
+    const play = this.opts.onPlayTutorial;
+    this.close();
+    if (play) play(input);
+    else openHostTutorial(this.returnFocusTo);
+  }
+
+  /** Redraws the screen, keeping focus and scroll; `focusId` moves focus there instead. */
+  private render(focusId?: string): void {
+    const backdrop = this.backdrop;
+    if (!backdrop) return;
+    const doc = backdrop.ownerDocument;
+    const active = doc.activeElement;
+    const keepId = focusId ?? (active instanceof HTMLElement && backdrop.contains(active) ? active.id : '');
+    const keepController = this.controllerFocus !== null;
+    const scroll = backdrop.querySelector<HTMLElement>('.controls-body')?.scrollTop ?? 0;
+    this.controllerFocus = null;
+    backdrop.innerHTML = controlsScreenHtml(this.model());
+    const body = backdrop.querySelector<HTMLElement>('.controls-body');
+    if (body) body.scrollTop = scroll;
+    const target = (keepId && backdrop.querySelector<HTMLElement>(`#${keepId}`)) || backdrop.querySelector<HTMLElement>('#btn-controls-done');
+    if (!target) return;
+    if (keepController) this.markControllerFocus(target);
+    else target.focus({ preventScroll: true });
+  }
+
+  /** Removes the screen without calling onClose (the screen under it is going away). */
+  dispose(): void {
+    this.backdrop?.ownerDocument.defaultView?.removeEventListener('keydown', this.keyHandler, true);
+    this.releaseLanguage?.();
+    this.releaseLanguage = null;
+    this.clearControllerFocus();
+    this.backdrop?.remove();
+    this.backdrop = null;
+  }
+
+  requestClose(): void {
+    this.close();
+  }
+
+  private close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    const back = this.returnFocusTo;
+    this.dispose();
+    this.opts.onClose?.();
+    if (back?.isConnected) back.focus({ preventScroll: true });
+  }
+}
+
+// ---------------------------------------------------------------- host
+
+let hostDeps: ControlsScreenDeps | null = null;
+let current: ControlsOverlay | null = null;
+let tutorial: TutorialOverlay | null = null;
+let releaseTutorialGuard: (() => void) | null = null;
+const toastsShown = { pad: false, keys: false };
+
+/** main.ts hands the screen the settings it reads and writes, once. */
+export function configureControlsScreen(deps: ControlsScreenDeps): void {
+  hostDeps = deps;
+}
+
+/** Opens the screen over whatever is showing. False when it cannot (not configured, or already open). */
+export function openControlsScreen(opts: ControlsOpenOptions = {}, root?: HTMLElement): boolean {
+  if (!hostDeps || current || tutorial || typeof document === 'undefined') return false;
+  const screen = new ControlsOverlay(hostDeps, {
+    ...opts,
+    onClose: () => {
+      if (current === screen) current = null;
+      opts.onClose?.();
+    },
+  });
+  current = screen;
+  screen.mount(root ?? document.body);
+  return true;
+}
+
+/** The screen, or the How to Play it opened, is showing. */
+export function isControlsScreenOpen(): boolean {
+  return current !== null || tutorial !== null;
+}
+
+/** Android Back and the like: closes the screen (or its tutorial). False when nothing was open. */
+export function closeControlsScreen(): boolean {
+  if (tutorial) {
+    tutorial.requestClose();
+    return true;
+  }
+  if (current) {
+    current.requestClose();
+    return true;
+  }
+  return false;
+}
+
+/** The screen under it is going away (a finale, another mode): remove without callbacks. */
+export function dismissControlsScreen(): void {
+  current?.dispose();
+  current = null;
+  tutorial?.dispose();
+  tutorial = null;
+  releaseTutorialGuard?.();
+  releaseTutorialGuard = null;
+}
+
+/** InputManager.onOverlayGamepadSample: true while the screen owns the controller. */
+export function controlsScreenGamepadSample(snap: GamepadSnapshot): boolean {
+  if (current) return current.handleGamepadSample(snap);
+  return tutorial !== null;
+}
+
+/**
+ * How to Play opened from the screen where Home's own copy is not there (the pause sheet). Keys stay
+ * with it: nothing but M and F reaches the HUD under it. 2.2g-d opens it on the matching scheme.
+ */
+function openHostTutorial(returnFocus: HTMLElement | null): void {
+  if (!hostDeps || tutorial || typeof document === 'undefined') return;
+  const env = hostDeps.getEnv();
+  const guard = (e: KeyboardEvent): void => {
+    const global = !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'm' || e.key === 'M' || e.code === 'KeyF');
+    if (!global) e.stopPropagation();
+  };
+  window.addEventListener('keydown', guard, true);
+  releaseTutorialGuard = () => window.removeEventListener('keydown', guard, true);
+  const overlay = new TutorialOverlay({
+    scheme: pickTutorialInputScheme({ coarsePointer: env.coarse, touchSeen: env.lastGameplayInput === 'touch', gamepadConnected: env.padName !== null }),
+    onClose: () => {
+      if (tutorial === overlay) tutorial = null;
+      releaseTutorialGuard?.();
+      releaseTutorialGuard = null;
+      if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
+    },
+    onUiTap: () => hostDeps?.playUiTap?.(),
+  });
+  tutorial = overlay;
+  overlay.mount(document.body);
+}
+
+/** The connection toast to show now, once per session per kind (K5); marks it shown. */
+export function takeConnectionToast(kind: 'pad' | 'keys', c: Omit<ConnectionToastContext, 'shown' | 'controlsOpen'>): string | null {
+  const msg = connectionToast(kind, { ...c, shown: toastsShown[kind], controlsOpen: isControlsScreenOpen() });
+  if (msg) toastsShown[kind] = true;
+  return msg;
+}
+
+/** True when a toast of this kind may still show this session (a cheap check before the full rule). */
+export function connectionToastPending(kind: 'pad' | 'keys'): boolean {
+  return !toastsShown[kind];
+}
+
+// ---------------------------------------------------------------- the web's inputs
+
+let lastSeenFamily: PadFamily | null = null;
+
+/** The stored controls model's table in force (legacy defaults until 2.12, plus Left Shift). */
+export function webControlTable(storage: Pick<Storage, 'getItem'> | null = typeof localStorage === 'undefined' ? null : localStorage): BindingTable {
+  let raw: string | null = null;
+  try {
+    raw = storage?.getItem(CONTROLS_STORAGE_KEY) ?? null;
+  } catch {
+    raw = null;
+  }
+  return effectiveTable(parseControlModel(raw), 'web', 'legacy');
+}
+
+/** The glyph family: the stored choice, else the connected pad's, else the last seen, else the host's. */
+export function webPadFamily(pad: { id: string; mapping: string } | null, storage: Pick<Storage, 'getItem'> | null = typeof localStorage === 'undefined' ? null : localStorage): PadFamily {
+  let raw: string | null = null;
+  try {
+    raw = storage?.getItem(CONTROLS_STORAGE_KEY) ?? null;
+  } catch {
+    raw = null;
+  }
+  const detected = pad ? familyFromGamepadId(pad.id, pad.mapping) : null;
+  if (detected) lastSeenFamily = detected;
+  return resolvePadFamily({
+    choice: parseControlModel(raw).padGlyphs,
+    detected,
+    lastSeen: lastSeenFamily,
+    host: webPadHost(typeof navigator === 'undefined' ? undefined : navigator),
+  });
+}
+
+/** The guide's view of this browser. */
+export function webGuideEnv(p: {
+  keyboardSeen: boolean;
+  pad: { id: string; mapping: string } | null;
+  lastGameplayInput: GuideInput | null;
+}): GuideEnv {
+  const media = (q: string) => typeof window !== 'undefined' && Boolean(window.matchMedia?.(q).matches);
+  const name = p.pad && p.pad.mapping === 'standard' ? padDisplayName(p.pad.id) || 'Controller' : null;
+  return {
+    platform: 'web',
+    coarse: media('(pointer: coarse)'),
+    fine: media('(pointer: fine)'),
+    maxTouchPoints: typeof navigator === 'undefined' ? 0 : navigator.maxTouchPoints ?? 0,
+    keyboardSeen: p.keyboardSeen,
+    padName: name,
+    lastGameplayInput: p.lastGameplayInput,
+    iosKeyboard: false,
+    iosController: false,
+  };
+}

@@ -132,8 +132,8 @@ function keycapsHtml(keys: readonly string[]): string {
   return keys.map((k) => `<kbd class="tutorial-key" data-no-translate>${escapeHtml(k)}</kbd>`).join('');
 }
 
-/** A small copy of the real on-screen button, for players who tap or click. */
-function buttonReplicaHtml(action: TutorialButtonAction): string {
+/** A small copy of the real on-screen button, for players who tap or click (also the Controls screen's picture). */
+export function tutorialButtonReplicaHtml(action: TutorialButtonAction): string {
   if (action === 'move') return '<span class="tut-btn tut-btn-pad"><span class="tut-btn-knob"></span></span>';
   if (action === 'floss') return '<span class="tut-btn tut-btn-floss">🧵</span>';
   if (action === 'surge') return '<span class="tut-btn tut-btn-pill">🌊</span>';
@@ -148,7 +148,7 @@ function rowsHtml(page: TutorialPage, scheme: TutorialInputScheme): string {
       .map((row) => {
         const picture = keys
           ? `<span class="tutorial-row-keys">${keycapsHtml(keys[row.action])}</span>`
-          : `<span class="tutorial-row-pic">${buttonReplicaHtml(row.action)}</span>`;
+          : `<span class="tutorial-row-pic">${tutorialButtonReplicaHtml(row.action)}</span>`;
         return `<li class="tutorial-row${keys ? ' tutorial-row-keyed' : ''}">${picture}<span class="tutorial-row-text"><strong>${escapeHtml(row.name)}</strong><span>${escapeHtml(row.tip)}</span></span></li>`;
       })
       .join('');

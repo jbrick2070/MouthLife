@@ -49,6 +49,7 @@ import {
   zoneSegmentFill,
 } from './hudHelpers';
 import { autoScrubPillHtml, autoScrubToggleLabel, fkaLineHtml, fkaQuestion, leftShiftToggleLabel, runsOnMac } from './controlsUi';
+import { connectionToastPending, openControlsScreen, takeConnectionToast } from './ControlsOverlay';
 import { HOME_ICON_SVG } from './homeIcon';
 
 /** Must match the compact HUD media query in styles/main.css. */
@@ -57,8 +58,17 @@ const COMPACT_HUD_QUERY = '(max-width: 700px), (orientation: landscape) and (max
 const FOCUSABLE_SEL =
   'button:not([disabled]), summary, input:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/**
+ * Every Pause button and toggle a controller can reach, in the sheet's order. The Mac's Full Keyboard
+ * Access line (auto-scrub, Left Shift with its warning, "Why?") is included, so a controller reaches
+ * the toggles it added. The volume sliders are left out (Left and Right move between controls), and
+ * the duplicate Resume, the hidden quality button and the lesson's disclosure.
+ */
 export const PAUSE_GAMEPAD_TARGETS = [
   '#btn-pause-resume', '#btn-pause-restart', '#btn-pause-exit',
+  '#btn-pause-controls', '#btn-pause-mute', '#btn-pause-steer',
+  '#btn-pause-auto-scrub', '#btn-pause-left-shift', '#btn-pause-shift-confirm', '#btn-pause-shift-cancel',
+  '#pause-fka-why', '#btn-pause-shake',
 ] as const;
 
 function isVisiblePauseControl(el: HTMLElement | null): el is HTMLElement {
@@ -154,7 +164,7 @@ export class TelemetryHudOverlay implements OverlayView {
   private pauseBtnEl: HTMLButtonElement | null = null;
   private muteBtnEl: HTMLButtonElement | null = null;
   private lastFocusedBeforePause: HTMLElement | null = null;
-  private controllerPauseFocus: HTMLButtonElement | null = null;
+  private controllerPauseFocus: HTMLElement | null = null;
   private timerEl: HTMLElement | null = null;
   private wayfinders: Array<{ el: HTMLElement; kind: WayfinderKind }> = [];
   private seenHints = loadSeenHints();
@@ -340,9 +350,9 @@ export class TelemetryHudOverlay implements OverlayView {
     }
   }
 
-  private availablePauseGamepadTargets(): Array<HTMLButtonElement | null> {
+  private availablePauseGamepadTargets(): Array<HTMLElement | null> {
     return PAUSE_GAMEPAD_TARGETS.map((selector) => {
-      const button = this.pauseSheetEl?.querySelector<HTMLButtonElement>(selector);
+      const button = this.pauseSheetEl?.querySelector<HTMLElement>(selector);
       if (!button || !isVisiblePauseControl(button) || button.matches(':disabled, [aria-disabled="true"]')) return null;
       return button;
     });
@@ -353,7 +363,7 @@ export class TelemetryHudOverlay implements OverlayView {
     this.controllerPauseFocus = null;
   }
 
-  private focusPauseGamepadTarget(target: HTMLButtonElement): void {
+  private focusPauseGamepadTarget(target: HTMLElement): void {
     this.clearControllerPauseFocus();
     this.controllerPauseFocus = target;
     target.classList.add('controller-pause-focus');
@@ -863,18 +873,7 @@ export class TelemetryHudOverlay implements OverlayView {
     this.steerBtnEl?.addEventListener('click', () => {
       const next = !this.input.isPointerSteerEnabled();
       this.input.setPointerSteerEnabled(next);
-      this.syncThumbPadVisibility();
-      const label = next ? '🎯 Steer: ON' : '🎯 Steer: OFF';
-      if (this.steerBtnEl) {
-        this.steerBtnEl.textContent = label;
-        this.steerBtnEl.setAttribute('aria-pressed', next ? 'true' : 'false');
-      }
-      const pauseSteer = this.container?.querySelector<HTMLButtonElement>('#btn-pause-steer');
-      if (pauseSteer) {
-        pauseSteer.textContent = label;
-        pauseSteer.setAttribute('aria-pressed', next ? 'true' : 'false');
-        pauseSteer.classList.toggle('btn-primary', next);
-      }
+      this.syncSteerUi();
       this.showToast(
         next
           ? '🎯 Touch Steer ON — drag on the tooth to scrub'
@@ -1216,7 +1215,22 @@ export class TelemetryHudOverlay implements OverlayView {
     this.toastTimerSec = compact ? Math.min(durationSec, 2.35) : durationSec;
   }
 
-  tickHud(frameDt: number): void {
+  /**
+   * The connection toasts (K5): the first controller this session, and on a touch-first device the
+   * first keyboard, say where the controls are. Never over a finale or with the Controls screen open.
+   */
+  private tickConnectionToasts(finale: boolean): void {
+    for (const kind of ['pad', 'keys'] as const) {
+      if (!connectionToastPending(kind)) continue;
+      if (!(kind === 'pad' ? this.input.isGamepadConnected() : this.input.hasSeenKeyboard())) continue;
+      const touchFirst = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+      const msg = takeConnectionToast(kind, { touchFirst, finale, capture: false });
+      if (msg) this.showToast(msg, 3.4);
+    }
+  }
+
+  tickHud(frameDt: number, finaleActive = false): void {
+    this.tickConnectionToasts(finaleActive);
     // The first touch on a touch laptop brings the thumbstick in, mid-stage.
     if (!this.touchPadSynced && this.input.hasSeenTouch()) {
       this.touchPadSynced = true;
@@ -1613,6 +1627,7 @@ export class TelemetryHudOverlay implements OverlayView {
         <div class="row-wrap pause-primary-actions" style="margin:0 0 6px 0;gap:6px;">
           <button type="button" id="btn-pause-restart" class="btn btn-sm">↻ Restart Dive</button>
           <button type="button" id="btn-pause-exit" class="btn btn-sm btn-home">${HOME_ICON_SVG}<span>Exit to Hub</span></button>
+          <button type="button" id="btn-pause-controls" class="btn btn-sm">Controls</button>
           <button type="button" id="btn-pause-mute" aria-pressed="${muted ? 'true' : 'false'}" class="btn btn-sm ${muted ? '' : 'btn-primary'}">${muted ? '🔇 Muted' : '🔊 Sound On'}</button>
           <button type="button" id="btn-pause-steer" aria-pressed="${steer ? 'true' : 'false'}" class="btn btn-sm ${steer ? 'btn-primary' : ''}">${steer ? '🎯 Steer: ON' : '🎯 Steer: OFF'}</button>
         </div>
@@ -1663,6 +1678,14 @@ export class TelemetryHudOverlay implements OverlayView {
       this.setPaused(false);
       a.restartDive();
     });
+    q('#btn-pause-controls')?.addEventListener('click', () => {
+      openControlsScreen({
+        // Opened with A on a controller, the screen opens on the Controller section.
+        startInput: this.controllerPauseFocus?.id === 'btn-pause-controls' ? 'pad' : undefined,
+        onChanged: () => this.syncControlsUi(),
+        onClose: () => this.syncControlsUi(),
+      });
+    });
     q('#btn-pause-mute')?.addEventListener('click', () => this.toggleMuteUi());
     q('#btn-pause-quality')?.addEventListener('click', () => this.qualityBtnEl?.click());
     q<HTMLInputElement>('#pause-music')?.addEventListener('input', (e) =>
@@ -1679,20 +1702,54 @@ export class TelemetryHudOverlay implements OverlayView {
     q('#btn-pause-left-shift')?.addEventListener('click', () => this.toggleLeftShiftFromPause());
     q('#btn-pause-shift-confirm')?.addEventListener('click', () => this.confirmLeftShiftFromPause());
     q('#btn-pause-shift-cancel')?.addEventListener('click', () => this.cancelLeftShiftFromPause());
-    q('#btn-pause-steer')?.addEventListener('click', (e) => {
-      const next = !this.input.isPointerSteerEnabled();
-      this.input.setPointerSteerEnabled(next);
-      this.syncThumbPadVisibility();
-      const label = next ? '🎯 Steer: ON' : '🎯 Steer: OFF';
-      const b = e.currentTarget as HTMLElement;
-      b.textContent = label;
-      b.setAttribute('aria-pressed', next ? 'true' : 'false');
-      b.classList.toggle('btn-primary', next);
-      if (this.steerBtnEl) {
-        this.steerBtnEl.textContent = label;
-        this.steerBtnEl.setAttribute('aria-pressed', next ? 'true' : 'false');
-      }
+    q('#btn-pause-steer')?.addEventListener('click', () => {
+      this.input.setPointerSteerEnabled(!this.input.isPointerSteerEnabled());
+      this.syncSteerUi();
     });
+  }
+
+  /** The top bar's and the pause sheet's Steer buttons, and the thumb pad, follow the stored choice. */
+  private syncSteerUi(): void {
+    const on = this.input.isPointerSteerEnabled();
+    this.syncThumbPadVisibility();
+    const label = on ? '🎯 Steer: ON' : '🎯 Steer: OFF';
+    if (this.steerBtnEl) {
+      this.steerBtnEl.textContent = label;
+      this.steerBtnEl.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    const pauseSteer = this.pauseSheetEl?.querySelector<HTMLElement>('#btn-pause-steer');
+    if (pauseSteer) {
+      pauseSteer.textContent = label;
+      pauseSteer.setAttribute('aria-pressed', on ? 'true' : 'false');
+      pauseSteer.classList.toggle('btn-primary', on);
+    }
+  }
+
+  /**
+   * After the Controls screen changed a setting: Steer, auto-scrub (the pause line, its question and
+   * the top bar's pill) and Left Shift show the stored values again.
+   */
+  syncControlsUi(): void {
+    if (!this.container) return;
+    this.syncSteerUi();
+    const auto = this.input.isScrubWhileMoving();
+    const question = this.pauseSheetEl?.querySelector<HTMLElement>('#pause-fka-question');
+    if (question) question.textContent = fkaQuestion(auto);
+    const autoButton = this.pauseSheetEl?.querySelector<HTMLElement>('#btn-pause-auto-scrub');
+    if (autoButton) {
+      autoButton.textContent = autoScrubToggleLabel(auto);
+      autoButton.setAttribute('aria-pressed', auto ? 'true' : 'false');
+      autoButton.classList.toggle('btn-primary', auto);
+    }
+    const pill = this.container.querySelector<HTMLElement>('#hud-auto-scrub-pill');
+    if (pill) pill.hidden = !auto;
+    const shift = this.input.isScrubWithLeftShift();
+    const shiftButton = this.pauseSheetEl?.querySelector<HTMLElement>('#btn-pause-left-shift');
+    if (shiftButton) {
+      shiftButton.textContent = leftShiftToggleLabel(shift);
+      shiftButton.setAttribute('aria-pressed', shift ? 'true' : 'false');
+      shiftButton.classList.toggle('btn-primary', shift);
+    }
   }
 
   /**

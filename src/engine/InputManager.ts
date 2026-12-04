@@ -116,6 +116,10 @@ export class InputManager {
   private virtualScrubHeld = false;
   private lastPointerType = '';
   private touchSeen = false;
+  /** A key was pressed this visit (the Controls screen's "No keyboard detected" line and toast). */
+  private keyboardSeen = false;
+  /** The last input used in a stage: the Controls screen opens on it. */
+  private lastGameplayInputKind: 'touch' | 'kbm' | 'pad' | null = null;
   private virtualFlossAim: Vec2 | null = null;
   private virtualFlossSmartAim = false;
 
@@ -145,6 +149,12 @@ export class InputManager {
   onHomeGamepadSample: ((sample: GamepadSnapshot) => void) | null = null;
   onArcadeFinaleGamepadSample: ((sample: GamepadSnapshot) => void) | null = null;
   onMissionReportGamepadSample: ((sample: GamepadSnapshot) => void) | null = null;
+  /**
+   * A screen over everything (the Controls screen) takes the controller first: when it returns
+   * true, gameplay and every menu under it stay neutral, and the menu under it treats its first
+   * sample after the screen closes as a baseline.
+   */
+  onOverlayGamepadSample: ((sample: GamepadSnapshot) => boolean) | null = null;
   private pendingRinse = false;
   private pendingDisclose = false;
 
@@ -317,6 +327,8 @@ export class InputManager {
   private bindEvents(): void {
     window.addEventListener('keydown', (e) => {
       this.onUserGesture?.();
+      if (e.isTrusted !== false) this.keyboardSeen = true;
+      if (this.inStage()) this.lastGameplayInputKind = 'kbm';
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target instanceof Element ? e.target : null;
       const tag = target?.tagName;
@@ -350,6 +362,7 @@ export class InputManager {
       'pointerdown',
       (e) => {
         if (e.pointerType === 'touch') this.touchSeen = true;
+        if (this.inStage()) this.lastGameplayInputKind = e.pointerType === 'mouse' ? 'kbm' : 'touch';
         this.livePointers.add(e.pointerId);
       },
       { capture: true, passive: true }
@@ -579,6 +592,20 @@ export class InputManager {
   }
 
   /** The screen has been touched since the page opened (the thumbstick then appears there too). */
+  hasSeenKeyboard(): boolean {
+    return this.keyboardSeen;
+  }
+
+  /** The last input used in a stage (keys and mouse count as one), or null. */
+  getLastGameplayInput(): 'touch' | 'kbm' | 'pad' | null {
+    return this.lastGameplayInputKind;
+  }
+
+  private inStage(): boolean {
+    const mode = this.currentModeGetter();
+    return mode === 'ARCADE' || mode === 'PULP_RESCUE';
+  }
+
   hasSeenTouch(): boolean {
     return this.touchSeen;
   }
@@ -716,7 +743,19 @@ export class InputManager {
     this.padAimLatched &&= snap.aimX !== 0 || snap.aimZ !== 0;
     this.padScrubLatched &&= snap.scrubHeld;
 
+    if (this.onOverlayGamepadSample?.(snap)) {
+      // Buttons held on the screen must be let go before they act in the game or menu below.
+      this.latchHeldGamepadControls(snap);
+      this.padState = GAMEPAD_IDLE;
+      this.clearPendingPadAbilities();
+      this.pauseMenuWasCovered = true;
+      this.pauseMenuDirectionHeld = readPauseMenuGamepad(true, snap).directionHeld;
+      if (snap.anyInput) this.onUserGesture?.();
+      return;
+    }
+
     const mode = this.currentModeGetter();
+    if (snap.anyInput && (mode === 'ARCADE' || mode === 'PULP_RESCUE')) this.lastGameplayInputKind = 'pad';
     if (mode === 'ARCADE' && this.arcadeFinaleActiveGetter()) {
       // Keep polling the owned controller for edge history and the next screen's release latches.
       this.padState = GAMEPAD_IDLE;
@@ -784,6 +823,11 @@ export class InputManager {
 
   isGamepadConnected(): boolean {
     return this.rawPadState.connected;
+  }
+
+  /** The connected controller's `Gamepad.id` and mapping, or null. */
+  getGamepadInfo(): { id: string; mapping: string } | null {
+    return this.rawPadState.connected ? this.gamepad.ownerInfo() : null;
   }
 
   /** Controller rumble and subtle phone haptics for hits and big moments. */
