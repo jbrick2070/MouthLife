@@ -555,20 +555,27 @@ public final class InteractiveMetalSCNView: SCNView {
         }
         // A modifier never sends keyDown or keyUp. Left Shift, once the player added it, is pressed
         // and released here, by its side's device bit (A27); Shift otherwise changes nothing.
-        guard let change = ControlBindings.macModifierChange(keyCode: event.keyCode, modifierFlags: event.modifierFlags.rawValue),
+        guard let change = ControlBindings.macModifierChange(keyCode: event.keyCode, modifierFlags: event.modifierFlags.rawValue) else {
+            super.flagsChanged(with: event)
+            return
+        }
+        // A release always lets go of a held Left Shift, before the setting is read: it may have been
+        // turned off while the key was down (Ship 1 review F2).
+        if !change.down, heldKeys.removeValue(forKey: event.keyCode) != nil {
+            if ownsKeyboard { updateStageKeyboard() } else { cancelKeyboard() }
+            return
+        }
+        // As in keyDown: a press counts only while the playfield owns the keyboard; otherwise, like
+        // any key it does not use, it goes on up the responder chain (F3). A Shift still held from
+        // before needs a fresh press.
+        guard change.down, ownsKeyboard,
               let key = ControlBindings.macAction(hid: change.hid, scrubWithLeftShift: controller?.scrubWithLeftShift == true) else {
             super.flagsChanged(with: event)
             return
         }
-        if change.down {
-            // As in keyDown: only while the playfield owns the keyboard, and a Shift still held
-            // from before needs a fresh press.
-            guard ownsKeyboard, heldKeys[event.keyCode] == nil else { return }
-            heldKeys[event.keyCode] = key
-            updateStageKeyboard()
-        } else if heldKeys.removeValue(forKey: event.keyCode) != nil {
-            if ownsKeyboard { updateStageKeyboard() } else { cancelKeyboard() }
-        }
+        guard heldKeys[event.keyCode] == nil else { return }
+        heldKeys[event.keyCode] = key
+        updateStageKeyboard()
     }
 
     private func updateStageKeyboard(actions: KeyboardStageActions = []) {

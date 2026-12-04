@@ -587,6 +587,7 @@ export class CompanionHubOverlay implements OverlayView {
     const opener = this.modalOpenerSelector;
     this.modalOpenerSelector = null;
     this.activeModal = 'none';
+    this.leftShiftWarnOpen = false; // a Shift warning left open is closed when Settings opens again
     this.eraseSteps.putBack();
     if (closingModal === 'chart') {
       const sel = getToothByUniversal(this.selectedUniversalTooth);

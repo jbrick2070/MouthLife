@@ -24,6 +24,8 @@ interface HubInside {
   requestLeftShift(): void;
   confirmLeftShift(): void;
   cancelLeftShift(): void;
+  closeActiveModal(): void;
+  openModal(modal: string, openerSel: string): void;
   render(): void;
 }
 
@@ -80,6 +82,16 @@ describe('the Settings row (slice 1.5)', () => {
     hub.requestLeftShift();
     expect(sets).toEqual([true, false]);
     expect(hub.buildModalHtml()).toMatch(/id="settings-shift-warn"[^>]*hidden/);
+  });
+
+  it('closing Settings with the warning open closes it: it is closed when Settings opens again (Ship 1 review F4)', () => {
+    const { hub, sets } = settings(MAC);
+    hub.requestLeftShift();
+    expect(hub.buildModalHtml()).not.toMatch(/id="settings-shift-warn"[^>]*hidden/);
+    hub.closeActiveModal();
+    hub.openModal('profile', '#btn-open-profile');
+    expect(hub.buildModalHtml()).toMatch(/id="settings-shift-warn"[^>]*hidden/);
+    expect(sets).toEqual([]);
   });
 
   it('the Windows sentence shows only when the browser is not on a Mac', () => {

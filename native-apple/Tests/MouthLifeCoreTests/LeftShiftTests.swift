@@ -57,12 +57,14 @@ final class LeftShiftTests: XCTestCase {
         let hud = try source("native-apple/MouthLifeApp/UI/ArcadeHudView.swift")
         let settings = try source("native-apple/MouthLifeApp/UI/Sheets/ProfileAndSettingsSheet.swift")
         for src in [hud, settings] {
-            for english in ["✓ Also scrub with Left Shift: ON", "Also scrub with Left Shift: OFF", "Use Left Shift", "Cancel",
-                            "If Sticky Keys is on, or turns on when you press Shift five times, Shift can stay held after you let go. Turn Sticky Keys off if the brush keeps scrubbing."] {
+            for english in ["✓ Also scrub with Left Shift: ON", "Also scrub with Left Shift: OFF", "Use Left Shift", "Cancel"] {
                 XCTAssertTrue(src.contains("\"\(english)\""), english)
             }
+            // One warning text, kept with MacShiftWarning (Ship 1 review F5), shown by both.
+            XCTAssertTrue(src.contains("Text(L10n.t(MacShiftWarning.text))"))
             XCTAssertFalse(src.contains("Shift+Esc"), "the Windows sentence is web only")
         }
+        XCTAssertTrue(hud.contains("static let text = \"If Sticky Keys is on, or turns on when you press Shift five times, Shift can stay held after you let go. Turn Sticky Keys off if the brush keeps scrubbing.\""))
         XCTAssertTrue(hud.contains("onSetLeftShift(false)"), "turning it off asks nothing")
         XCTAssertTrue(hud.contains("onSetLeftShift(true)"), "Use Left Shift turns it on")
         let root = try source("native-apple/MouthLifeApp/UI/RootContentView.swift")
@@ -71,6 +73,34 @@ final class LeftShiftTests: XCTestCase {
         let coordinator = try source("native-apple/MouthLifeApp/AppCoordinator.swift")
         XCTAssertTrue(coordinator.contains("ControlSettingsStore().setScrubWithLeftShift("))
         XCTAssertTrue(coordinator.contains("sceneController.scrubWithLeftShift = "))
+    }
+
+    /// Ship 1 review F2 and F3: a release is matched to the held key before the setting is read, and a
+    /// press the playfield does not take goes on to super.
+    func testAReleaseLetsGoBeforeTheSettingIsRead() throws {
+        let src = try source("native-apple/MouthLifeApp/Render/MouthLife3DViewport.swift")
+        let start = try XCTUnwrap(src.range(of: "public override func flagsChanged(with event: NSEvent)"))
+        let body = String(src[start.upperBound...].prefix(2000))
+        let release = try XCTUnwrap(body.range(of: "heldKeys.removeValue(forKey: event.keyCode)"))
+        let setting = try XCTUnwrap(body.range(of: "ControlBindings.macAction("))
+        XCTAssertLessThan(release.lowerBound, setting.lowerBound)
+        XCTAssertTrue(body.contains("guard change.down, ownsKeyboard,"), "a press it does not own goes to super")
+        XCTAssertFalse(body.contains("guard ownsKeyboard, heldKeys[event.keyCode] == nil else { return }"))
+    }
+
+    /// Ship 1 review F5: as on the web, opening the Shift warning moves keyboard focus to "Use Left
+    /// Shift" and VoiceOver hears it; Cancel puts focus back on the toggle.
+    func testTheShiftWarningMovesFocusAndAnnouncesLikeTheWeb() throws {
+        let hud = try source("native-apple/MouthLifeApp/UI/ArcadeHudView.swift")
+        let settings = try source("native-apple/MouthLifeApp/UI/Sheets/ProfileAndSettingsSheet.swift")
+        XCTAssertTrue(hud.contains("enum MacShiftWarning"))
+        for src in [hud, settings] {
+            XCTAssertTrue(src.contains("MacShiftWarning.announce("), "VoiceOver hears the warning when it opens")
+            XCTAssertTrue(src.contains(".focused($useLeftShiftFocused)"), "focus can land on Use Left Shift")
+            XCTAssertTrue(src.contains("useLeftShiftFocused = true"), "and does when the warning opens")
+            XCTAssertTrue(src.contains(".focused($leftShiftToggleFocused)") && src.contains("leftShiftToggleFocused = true"),
+                          "Cancel puts focus back on the toggle")
+        }
     }
 
     func testEveryLanguageTranslatesIt() {

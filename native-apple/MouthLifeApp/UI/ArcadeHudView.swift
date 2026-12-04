@@ -58,6 +58,9 @@ public struct ArcadeHudView: View {
     @State private var fkaWhyOpen = false
     /// The Shift warning is open: Left Shift was asked for and is not yet confirmed.
     @State private var shiftWarnOpen = false
+    /// Where keyboard focus goes as the Shift warning opens and closes (Ship 1 review F5).
+    @FocusState private var useLeftShiftFocused: Bool
+    @FocusState private var leftShiftToggleFocused: Bool
     #endif
 
     private static let stickReach: CGFloat = 30
@@ -670,14 +673,16 @@ public struct ArcadeHudView: View {
                     onSetLeftShift(false)
                 } else {
                     shiftWarnOpen = true
+                    MacShiftWarning.announce(L10n.t(MacShiftWarning.text))
                 }
             }
             .buttonStyle(MLGlassPillButtonStyle(tint: leftShiftOn ? MLTheme.cyanAccent : MLTheme.textSecondary))
             .accessibilityAddTraits(leftShiftOn ? .isSelected : [])
+            .focused($leftShiftToggleFocused)
             .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
             if shiftWarnOpen && !leftShiftOn {
                 VStack(spacing: 6) {
-                    Text(L10n.t("If Sticky Keys is on, or turns on when you press Shift five times, Shift can stay held after you let go. Turn Sticky Keys off if the brush keeps scrubbing."))
+                    Text(L10n.t(MacShiftWarning.text))
                         .font(.system(.footnote, design: .rounded))
                         .foregroundStyle(MLTheme.textSecondary)
                         .multilineTextAlignment(.center)
@@ -686,12 +691,18 @@ public struct ArcadeHudView: View {
                         Button(L10n.t("Use Left Shift")) {
                             shiftWarnOpen = false
                             onSetLeftShift(true)
+                            leftShiftToggleFocused = true
                         }
                         .buttonStyle(MLGlassPillButtonStyle())
+                        .focused($useLeftShiftFocused)
+                        .onAppear { useLeftShiftFocused = true }
                         .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
-                        Button(L10n.t("Cancel")) { shiftWarnOpen = false }
-                            .buttonStyle(MLGlassPillButtonStyle(tint: MLTheme.textSecondary))
-                            .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
+                        Button(L10n.t("Cancel")) {
+                            shiftWarnOpen = false
+                            leftShiftToggleFocused = true
+                        }
+                        .buttonStyle(MLGlassPillButtonStyle(tint: MLTheme.textSecondary))
+                        .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
                     }
                 }
                 .accessibilityElement(children: .contain)
@@ -1226,3 +1237,13 @@ private struct StripBackground: ViewModifier {
     }
 }
 
+#if os(macOS)
+/// The Mac's Shift warning (slice 1.5), on the pause card and in Settings. As on the web, when it opens
+/// keyboard focus moves to "Use Left Shift", and VoiceOver hears the warning at once (Ship 1 review F5).
+@MainActor
+enum MacShiftWarning {
+    static let text = "If Sticky Keys is on, or turns on when you press Shift five times, Shift can stay held after you let go. Turn Sticky Keys off if the brush keeps scrubbing."
+    /// Speaks the warning; the offscreen harness swaps it to record what was said.
+    static var announce: (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
+}
+#endif

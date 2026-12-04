@@ -20,6 +20,9 @@ public struct ProfileAndSettingsSheet: View {
     @State private var scrubWithLeftShift: Bool
     /// The Shift warning is open: Left Shift was asked for and is not yet confirmed.
     @State private var shiftWarnOpen = false
+    /// Where keyboard focus goes as the Shift warning opens and closes (Ship 1 review F5).
+    @FocusState private var useLeftShiftFocused: Bool
+    @FocusState private var leftShiftToggleFocused: Bool
     #endif
     /// iPhone Duo open flat: a city on the left page instead of the right (this device only; offered
     /// once the screen has shown a fold).
@@ -149,12 +152,14 @@ public struct ProfileAndSettingsSheet: View {
                     onChangeScrubWithLeftShift(false)
                 } else {
                     shiftWarnOpen = true
+                    MacShiftWarning.announce(L10n.t(MacShiftWarning.text))
                 }
             }
             .buttonStyle(MLGlassPillButtonStyle(tint: scrubWithLeftShift ? MLTheme.cyanAccent : MLTheme.textSecondary))
             .accessibilityAddTraits(scrubWithLeftShift ? .isSelected : [])
+            .focused($leftShiftToggleFocused)
             if shiftWarnOpen && !scrubWithLeftShift {
-                Text(L10n.t("If Sticky Keys is on, or turns on when you press Shift five times, Shift can stay held after you let go. Turn Sticky Keys off if the brush keeps scrubbing."))
+                Text(L10n.t(MacShiftWarning.text))
                     .font(.system(.caption, design: .rounded))
                     .foregroundStyle(MLTheme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -163,10 +168,16 @@ public struct ProfileAndSettingsSheet: View {
                         shiftWarnOpen = false
                         scrubWithLeftShift = true
                         onChangeScrubWithLeftShift(true)
+                        leftShiftToggleFocused = true
                     }
                     .buttonStyle(MLGlassPillButtonStyle())
-                    Button(L10n.t("Cancel")) { shiftWarnOpen = false }
-                        .buttonStyle(MLGlassPillButtonStyle(tint: MLTheme.textSecondary))
+                    .focused($useLeftShiftFocused)
+                    .onAppear { useLeftShiftFocused = true }
+                    Button(L10n.t("Cancel")) {
+                        shiftWarnOpen = false
+                        leftShiftToggleFocused = true
+                    }
+                    .buttonStyle(MLGlassPillButtonStyle(tint: MLTheme.textSecondary))
                 }
             }
         }
