@@ -260,7 +260,7 @@ final class WatchController: NSObject {
         return ObjectIdentifier(runtime) == id
     }
 
-    /// The runtime ended early (the child left the app, or time ran out): pause and keep the
+    /// The runtime ended early (the player left the app, or time ran out): pause and keep the
     /// progress so it can be resumed.
     fileprivate func runtimeEnded() {
         WatchLog.note("runtime ended: pausing")
@@ -363,7 +363,7 @@ extension WatchController: WKExtendedRuntimeSessionDelegate {
     }
 
     nonisolated func extendedRuntimeSession(_ extendedRuntimeSession: WKExtendedRuntimeSession, didInvalidateWith reason: WKExtendedRuntimeSessionInvalidationReason, error: Error?) {
-        // Pause only when the watch really took the app away (time ran out, the child left the app, or
+        // Pause only when the watch really took the app away (time ran out, the player left the app, or
         // the system stopped it); if the session merely could not start, carry on while it is open.
         let tookAway = reason == .expired || reason == .resignedFrontmost || reason == .suppressedBySystem
         let id = ObjectIdentifier(extendedRuntimeSession)
