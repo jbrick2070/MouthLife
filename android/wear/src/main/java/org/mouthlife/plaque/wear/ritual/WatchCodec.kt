@@ -49,7 +49,10 @@ object WatchSessionId {
     private val APPLE_FORM = Regex("[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}")
 
     /** A new id for a ritual, as Swift's `UUID().uuidString` writes it. */
-    fun new(): String = UUID.randomUUID().toString().uppercase(Locale.ROOT)
+    fun new(): String = of(UUID.randomUUID())
+
+    /** [uuid] as Swift's `uuidString` writes it (Locale.ROOT: the same in every watch language). */
+    fun of(uuid: UUID): String = uuid.toString().uppercase(Locale.ROOT)
 
     /** Whether [id] is written as Swift's `UUID().uuidString` writes one. */
     fun isAppleForm(id: String): Boolean = APPLE_FORM.matches(id)

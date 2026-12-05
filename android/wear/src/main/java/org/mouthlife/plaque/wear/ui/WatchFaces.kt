@@ -101,11 +101,12 @@ import kotlin.math.min
 // The Wear OS faces in Jetpack Compose: Ready, the running face (brushing, floss, rinse and their
 // Start cards), the controls and Done. Each is a function of (WatchFaceState, the frame's moment),
 // as the Apple Watch faces are (WatchFaces.swift), so they draw on the JVM in tests and every frame
-// shows its own moment (AGENTS invariant 8: the runtime passes `state.at(...)` for each frame).
+// shows its own moment (AGENTS invariant 8: the runtime draws each frame from its own time,
+// `WatchRuntime.faceState(frameUptime = ...)`).
 // Built to docs/wearos-plan.md §2: a stage title is a picture and a word, never a button's shape;
 // the Done face fills the screen and scrolls below the clock with OK always at the bottom. The
-// screen stays fully on while a stage runs (Q8, W4); `dimmed` draws the ambient outlines if W4 ever
-// shows them.
+// screen stays fully on while a stage runs (Q8, W4); `dimmed` draws the ambient outlines when the
+// system shows its dimmed screen anyway (a still of the current moment, redrawn at each ambient tick).
 
 /** Test tags of the pieces the tests look for. */
 object FaceTags {

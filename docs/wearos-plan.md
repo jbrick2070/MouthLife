@@ -594,7 +594,7 @@ provisional (§8). "Entry" is what must be true to start; "Exit" is the acceptan
 | W2a | **Phone settlement in TypeScript** against a fake journal: `settleWatchBrush`, `watchImport.ts`, local fields, erase identity and reconciliation, merge, the reminder reader's union; and two hardening changes to the phone's own Erase Save on every platform (the unfinished-brush note and the kept copies carry the erase identity: `pendingBrush.ts`, `SaveSystem.keepCopy`, `resetToFreshSave`, `load`). It starts by writing §3.4 out as a state table (`docs/wearos-settlement-state-table.md`), reviewed before the settlement fixtures are frozen. | desk | W1's codec fixtures. | Every row of the state table passes as a fixture, with the real save loader and the three-layer fakes (per-key rollback); Sync Code byte test; full web suite and `tsc`. | 4–5 |
 | W3 | **Watch faces in Compose** (§2 rules, mirror orientation). | desk | W1; Q8 answered. | Compose screenshot tests over sizes, scales and languages; captures compared with `docs/watch-captures`. | 4–5 |
 | W0b | **Paired-emulator spike.** Throwaway Data Layer round trip on `wearqa`; wrist-down candidates (a) and (b) measured against §3.2. | emulator | W0a; emulators free (owner's device test over). | Measurements and the chosen design recorded here; foreground-service type named if (b). | 1–1.5 |
-| W4 | **Watch runtime:** clock, files, Ongoing Activity, haptics, voice, music, ambient stills, the W0b design. Session ids come from `WatchSessionId.new()`: upper-case UUID strings, as Swift's `UUID().uuidString` writes them, never `java.util.UUID.toString()`'s lower case (the phone keys payments and Data Item paths by the exact string). | desk + emulator | W1, W0b. | Unit tests; emulator ritual with the diary showing one cue per tick and the §3.2 criteria (provisional). | 3–5 |
+| W4 | **Watch runtime:** clock, files, Ongoing Activity, haptics, voice, music, ambient stills, the W0b design. Session ids come from `WatchSessionId.new()`: upper-case UUID strings, as Swift's `UUID().uuidString` writes them, never `java.util.UUID.toString()`'s lower case (the phone keys payments and Data Item paths by the exact string). **Desk half (W4a) done 2026-12-05, §14:** everything but the W0b design, which sits behind the `WristDownKeepAlive` seam with a provisional stand-in; the emulator half waits for W0b. | desk + emulator | W1, W0b (emulator half). | Unit tests (W4a: done); emulator ritual with the diary showing one cue per tick and the §3.2 criteria (provisional). | 3–5 |
 | W4b | **Tile and complication.** A "Brush" Tile and a complication that open Ready, localized, with TalkBack labels. | desk, emulator | W4. | Tile and complication render on the emulator in all locales; tapping opens Ready. | 1 |
 | W5 | **Transport and phone native:** watch outbox and two-way reconcile; `WatchJournal` (header: current erase id, seen erase ids, cutoff, append counter, journal-wide `seq` counter, kept-copy token bindings), `WatchListenerService`, the serial put/delete queue, plugin methods, TS wiring to the real journal, settings push. | desk + emulator | W2a, W4; controls release out (rides the next phone build). | Journal tests; §6.4 and §6.5 on paired emulators; phone release guard still passes. | 4–5 |
 | W6 | **Emulator QA:** §6.5 and §6.6 in full, TalkBack, large text, ten languages, independent post-code review. | emulator | W5. | Run-log entry with evidence per check; no open must-fix. | 2–3 |
@@ -725,3 +725,87 @@ API levels read from the SDK's `api-versions.xml`, and a probe using exactly the
 against `android-36`. Not confirmed: the behaviour on a running device (whether the rename
 survives a power cut), which no desk test can show; W5's instrumented journal test runs the
 calls on the emulator, and the power-loss case stays an assumption, as §8 says.
+
+## 14. W4a record (2026-12-05, desk only)
+
+The desk half of W4 (watch runtime), on the Wear line `658b87b`. JVM and Robolectric tests only:
+no emulator or device was started, nothing was installed, no MouthLife app was launched. No
+dependency was added or moved; AGP stays 8.13.0.
+
+**What is built** (`android/wear/src/main/java/org/mouthlife/plaque/wear/runtime/`):
+
+- `WatchRuntime`, the twin of `WatchController.swift`: carries out every `WatchSessionEffect` in
+  order. The clock ticks every 0.1 s on `SystemClock.elapsedRealtime()` (monotonic); each tick
+  hands the session the gap, capped at 2.5 s (`WatchSession.tickStep`), so a late tick plays at
+  most one cue, the newest, and never replays missed ones. The faces are told once a second and at
+  every cue. Pause stops the clock and lets the keep-alive go; Resume carries on from where it
+  stopped. The checkpoint is written at most every 5 s and at every change; the arming timer,
+  "End" under 20 s, early Floss, the 10-minute Start-card expiry and the 30-minute resume window
+  are the W1 session's own. Floss and rinse start only on a tap on their Start card: nothing in
+  the runtime starts a stage, and the clock stops while a card waits.
+- **Session files** (`FileSessionStore`): `checkpoint.json` (the ritual and its `savedAt`
+  together), `outbox.json`, `settings.json`, `last-result.json` in `noBackupFilesDir/watch-session`.
+  Each write: temporary file, `FileDescriptor.sync`, `Os.rename`, then `Os.open` + `Os.fsync` on the
+  directory (the W0a journal's calls), on one writer thread in call order. An unreadable file reads
+  as missing and is set aside as `<name>.unreadable`; a leftover `.tmp` is ignored; a brush listed
+  twice is kept once. The checkpoint uses the keys of Swift's `WatchRitual` Codable form; every
+  ritual state in the controller fixtures survives the file.
+- **Last result** (`LastResult.apply`): saved before the outbox lets the brush go (state table
+  steps 7 and 8); applied by session id, so an older brush's answer replayed later leaves it alone
+  (row W1) and a corrected answer (higher `seq`) for the brush shown replaces it (N11, N13). Ready
+  reads it. Row N17 needs the Data Layer and stays with W5.
+- **Ongoing Activity** (`wear-ongoing` 1.1.1, pinned in W0a): posted while a ritual is under way
+  (running, paused or on a Start card), with the stage word in the coach language, and taken down
+  at Done, End, back to Ready, and at launch (a killed process can leave one behind).
+- **Haptics** (`HapticPatterns`): one fixed waveform per WatchKit tap the Apple Watch plays; no
+  two share both pulse count and length (§7).
+- **Voice** (`WatchVoice`): TextToSpeech, installed offline voices only, network synthesis refused;
+  the voice chosen as Swift's `CoachVoiceMatch` / the phone's `VoiceMatch.java` choose (exact
+  region, then Mandarin or Cantonese, then quality); silence when there is none. A full ritual in
+  each of the ten languages speaks the fixture's words in order (Brush, Two, Three, Four, Floss,
+  Rinse, Done). The manifest gains a `<queries>` entry for `TTS_SERVICE` (package visibility, as on
+  the phone; not a permission).
+- **Music** (`WatchMusic`, the twin of `WatchMusic.swift`): the three watch cuts, copied byte for
+  byte into `res/raw` by `node scripts/wear-music.mjs --write` (`--check` and `MusicAssetsTest`
+  compare SHA-256 sums); the song follows the ritual clock, fades in when joined mid-way, is quiet
+  while paused or on a Start card, dips under each word, loops only for the rinse, and stays quiet
+  while a call or an alarm holds the audio focus.
+- **Screen and ambient (Q8):** `FLAG_KEEP_SCREEN_ON` exactly while a stage runs (not paused, not on
+  a Start card, not on Ready or Done). If the system shows the dimmed screen anyway, the face is a
+  still of the current moment (`dimmed`), drawn again at each ambient tick from that tick's own
+  time, through Wear Compose foundation 1.6.2's `AmbientModeManager` (already a dependency).
+- `WatchSessionId.new()` writes `UUID.toString().uppercase(Locale.ROOT)`; tested against a known
+  UUID's Swift spelling, 500 ids, and under a Turkish default locale. Start uses it.
+- A debug-only diary (`files/watch-log.txt`, as the Apple Watch's `WatchLog`) with one line per cue
+  naming the tick's single cue, and a line for each tick gap over 1 s: what the emulator half reads.
+
+**The W0b seam.** `WristDownKeepAlive` (`begin(onEnded)`, `end()`, `running`, `design`) is asked for
+when a stage starts running and let go at a pause, a Start card and 2.5 s after Done (a new brush
+in between keeps it), as the Apple Watch's extended runtime session. Until W0b measures (a) and (b)
+and records the choice here, the app runs `ProvisionalKeepAlive`, which keeps nothing alive and
+never claims to: leaving the app pauses the brush and checkpoints it (Resume, within 30 minutes).
+W0b replaces it in `WatchRuntimeHost` with the measured design; the runtime does not change.
+
+**Waits for W0b and the emulator half:**
+
+- the wrist-down design, its permissions and, if (b), the foreground-service type;
+- `POST_NOTIFICATIONS`: needed on Wear OS 4 and later to post the Ongoing Activity's
+  notification. It is not declared; until W0b decides it with the design (a foreground service's
+  notification is the other route), the Ongoing Activity shows only where notifications are already
+  allowed. The merged permissions are unchanged (`VIBRATE` and `androidx.core`'s signature
+  permission);
+- whether background vibration needs `VibrationAttributes` with the chosen design;
+- the emulator ritual: the diary showing one cue per tick, the §3.2 criteria (provisional), the
+  ambient still on a real ambient transition, voices and audio focus on a Wear image.
+
+**Open for the owner (not blocking):** Q7 says the player can turn the music off. The watch's own
+media volume silences it today; a separate music switch would need a place (a phone setting sent in
+`WatchPhoneSettings` is a wire change) and is not built.
+
+**Waits for W5:** the Data Layer behind `PhoneLinkPort` (the outbox stays on the watch; Done says
+"Saved on watch" until a phone app is known), acks and settings from the phone.
+
+Checks on the final commit: `:wear:testDebugUnitTest` (JDK 21, screenshot verify mode, goldens
+unchanged), `:wear:assembleDebug :wear:bundleRelease` (lint-vital passes), `npm test`,
+`npx tsc --noEmit`, `node scripts/wear-copy.mjs --check`, `node scripts/wear-music.mjs --check`, and
+the i18n `--check` scripts. No Swift changed, so `swift test` and the Apple builds were not rerun.

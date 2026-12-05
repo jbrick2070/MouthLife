@@ -10,6 +10,14 @@
     <!-- Wrist taps for every cue. -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- Package visibility for the watch's own TextToSpeech engine (the one-word voice), as on
+         the phone. A query, not a permission. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <!-- Backups stay off, as on the phone: nothing leaves the watch but the brush itself. -->
     <application
         android:allowBackup="false"

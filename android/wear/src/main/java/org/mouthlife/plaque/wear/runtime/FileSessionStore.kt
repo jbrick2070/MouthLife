@@ -1,0 +1,208 @@
+package org.mouthlife.plaque.wear.runtime
+
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import org.json.JSONTokener
+import org.mouthlife.plaque.wear.ritual.WatchBrushRecord
+import org.mouthlife.plaque.wear.ritual.WatchPhoneSettings
+import org.mouthlife.plaque.wear.ritual.WatchRitual
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.util.concurrent.ExecutorService
+
+/** The three steps that make a replaced file survive a crash or a power cut (§8). */
+interface Durability {
+    /** Flushes a written file to the disk (fsync). */
+    fun syncFile(out: FileOutputStream)
+
+    /** Puts [from] in place of [to] in one step (rename(2), atomic within one directory). */
+    fun rename(from: File, to: File)
+
+    /** Flushes the directory, so the rename itself is on the disk. */
+    fun syncDirectory(dir: File)
+}
+
+/**
+ * The watch's own calls, as the phone's journal makes them (docs/wearos-plan.md W0a record):
+ * `FileDescriptor.sync`, `Os.rename`, and `Os.open` + `Os.fsync` on the app-private directory.
+ */
+object OsDurability : Durability {
+    override fun syncFile(out: FileOutputStream) = out.fd.sync()
+
+    override fun rename(from: File, to: File) = errno { Os.rename(from.path, to.path) }
+
+    override fun syncDirectory(dir: File) = errno {
+        val fd = Os.open(dir.path, OsConstants.O_RDONLY, 0)
+        try {
+            Os.fsync(fd)
+        } finally {
+            Os.close(fd)
+        }
+    }
+
+    private inline fun errno(block: () -> Unit) {
+        try {
+            block()
+        } catch (e: ErrnoException) {
+            throw IOException(e)
+        }
+    }
+}
+
+/**
+ * The session files (docs/wearos-plan.md §3.2): one small JSON file each for the checkpoint, the
+ * outbox, the settings and the last result shown, in the app's private directory [dir]. Every
+ * write goes to a temporary file, is synced, renamed into place, and the directory synced, on the
+ * one [writer] thread, in the order the calls were made. What is written is taken when the call is
+ * made, so a later change cannot reach an earlier write.
+ *
+ * A file that cannot be read is no file (as `try?` on the Apple Watch), and is set aside as
+ * `<name>.unreadable` (the newest such copy) rather than overwritten unseen by the next save.
+ */
+class FileSessionStore(
+    private val dir: File,
+    private val durability: Durability,
+    private val writer: ExecutorService,
+    private val onError: (String) -> Unit = {},
+) : SessionStore {
+    companion object {
+        const val CHECKPOINT = "checkpoint.json"
+        const val OUTBOX = "outbox.json"
+        const val SETTINGS = "settings.json"
+        const val LAST_RESULT = "last-result.json"
+        private val ALL = listOf(CHECKPOINT, OUTBOX, SETTINGS, LAST_RESULT)
+    }
+
+    /** Waits until every write asked for so far is on disk. */
+    fun drain() {
+        writer.submit {}.get()
+    }
+
+    override fun load(): StoredSession {
+        drain()
+        for (name in ALL) File(dir, "$name.tmp").delete()
+        @Suppress("UNCHECKED_CAST")
+        val checkpoint = read(CHECKPOINT) { (it as? Map<String, Any?>)?.let(WatchStoreCodec::checkpointFromMap) }
+        val outbox = read(OUTBOX) { WatchStoreCodec.outboxFromList(it) }
+        @Suppress("UNCHECKED_CAST")
+        val settings = read(SETTINGS) { (it as? Map<String, Any?>)?.let(WatchPhoneSettings::fromMap) }
+        @Suppress("UNCHECKED_CAST")
+        val last = read(LAST_RESULT) { (it as? Map<String, Any?>)?.let(WatchStoreCodec::lastResultFromMap) }
+        return StoredSession(settings, outbox, checkpoint?.first, checkpoint?.second, last)
+    }
+
+    override fun saveCheckpoint(ritual: WatchRitual, savedAt: Double) =
+        write(CHECKPOINT, WatchStoreCodec.checkpointToMap(ritual, savedAt))
+
+    override fun clearCheckpoint() = remove(CHECKPOINT)
+
+    override fun saveOutbox(outbox: List<WatchBrushRecord>) = write(OUTBOX, WatchStoreCodec.outboxToList(outbox))
+
+    override fun saveSettings(settings: WatchPhoneSettings) = write(SETTINGS, settings.toMap())
+
+    override fun saveLastResult(result: LastResult) = write(LAST_RESULT, WatchStoreCodec.lastResultToMap(result))
+
+    // ---- Files
+
+    private fun <T> read(name: String, decode: (Any?) -> T?): T? {
+        val file = File(dir, name)
+        if (!file.isFile) return null
+        val value = try {
+            decode(JsonText.decode(file.readText()))
+        } catch (e: IOException) {
+            onError("read $name: $e")
+            null
+        } catch (e: JSONException) {
+            null
+        }
+        if (value == null) setAside(file)
+        return value
+    }
+
+    private fun setAside(file: File) {
+        try {
+            durability.rename(file, File(dir, file.name + ".unreadable"))
+            durability.syncDirectory(dir)
+        } catch (e: IOException) {
+            onError("set aside ${file.name}: $e")
+        }
+    }
+
+    private fun write(name: String, value: Any?) {
+        val bytes = JsonText.encode(value).toByteArray(Charsets.UTF_8)
+        writer.execute {
+            try {
+                if (!dir.isDirectory && !dir.mkdirs()) throw IOException("cannot make $dir")
+                val tmp = File(dir, "$name.tmp")
+                FileOutputStream(tmp).use { out ->
+                    out.write(bytes)
+                    out.flush()
+                    durability.syncFile(out)
+                }
+                durability.rename(tmp, File(dir, name))
+                durability.syncDirectory(dir)
+            } catch (e: IOException) {
+                onError("write $name: $e")
+            }
+        }
+    }
+
+    private fun remove(name: String) {
+        writer.execute {
+            try {
+                val file = File(dir, name)
+                if (file.exists() && !file.delete()) throw IOException("cannot delete $name")
+                if (dir.isDirectory) durability.syncDirectory(dir)
+            } catch (e: IOException) {
+                onError("delete $name: $e")
+            }
+        }
+    }
+}
+
+/** JSON text for the session files: maps, lists, strings, booleans, numbers and null. */
+internal object JsonText {
+    fun encode(value: Any?): String = when (val j = toJson(value)) {
+        is JSONObject -> j.toString()
+        is JSONArray -> j.toString()
+        else -> throw IllegalArgumentException("a session file holds an object or a list")
+    }
+
+    private fun toJson(v: Any?): Any = when (v) {
+        null -> JSONObject.NULL
+        is Map<*, *> -> JSONObject().also { o -> for ((k, x) in v) o.put(k as String, toJson(x)) }
+        is List<*> -> JSONArray().also { a -> for (x in v) a.put(toJson(x)) }
+        is String, is Boolean, is Int, is Long -> v
+        is Double -> {
+            require(v.isFinite()) { "not a finite number" }
+            v
+        }
+        is Number -> v.toDouble()
+        else -> throw IllegalArgumentException("cannot write ${v::class}")
+    }
+
+    /** The whole text as one value; anything after it, or a cut-off file, is an error. */
+    fun decode(text: String): Any? {
+        val tokener = JSONTokener(text)
+        val value = tokener.nextValue()
+        if (tokener.more() && tokener.nextClean() != 0.toChar()) throw JSONException("text after the value")
+        if (value !is JSONObject && value !is JSONArray) throw JSONException("not an object or a list")
+        return plain(value)
+    }
+
+    private fun plain(v: Any?): Any? = when (v) {
+        null, JSONObject.NULL -> null
+        is JSONObject -> {
+            val m = LinkedHashMap<String, Any?>()
+            for (k in v.keys()) m[k] = plain(v.get(k))
+            m
+        }
+        is JSONArray -> List(v.length()) { plain(v.get(it)) }
+        else -> v
+    }
+}
