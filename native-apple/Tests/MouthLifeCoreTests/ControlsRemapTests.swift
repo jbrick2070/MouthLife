@@ -315,6 +315,28 @@ final class ControlsRemapTests: XCTestCase {
         XCTAssertTrue(r.raw!.contains("\"future\""), "unknown fields are kept")
     }
 
+    /// DESIGN-212 A41 threading: the screen's model is parsed with its own version, and Reset all puts
+    /// the default for that version back (no `scrubModeChosen`, no controller mode).
+    func testTheModelAndResetFollowTheScreensVersion() {
+        let unchosen = #"{"v":1,"scrubMode":"hold"}"#
+        XCTAssertEqual(ControlsRemap(raw: unchosen, platform: .mac, version: .legacy).model.scrubMode, .hold)
+        XCTAssertEqual(ControlsRemap(raw: unchosen, platform: .mac, version: .v2).model.scrubMode, .auto)
+        var v2 = ControlsRemap(raw: unchosen, platform: .mac, version: .v2)
+        XCTAssertEqual(v2.setScrubMode(.auto), .none, "auto is already in force under v2")
+        XCTAssertEqual(v2.setScrubMode(.hold), .stored)
+        XCTAssertEqual(v2.model.scrubMode, .hold)
+        XCTAssertTrue(v2.model.scrubModeChosen)
+        XCTAssertEqual(v2.setScrubMode(.auto, cls: .pad), .stored)
+        XCTAssertEqual(v2.model.padScrubMode, .auto)
+        XCTAssertEqual(v2.model.scrubMode, .hold, "the controller's row leaves the keyboard alone")
+        v2.askReset(.all)
+        XCTAssertEqual(v2.confirmReset(), .stored)
+        XCTAssertEqual(v2.model.scrubMode, .auto)
+        XCTAssertEqual(v2.model.padScrubMode, .hold)
+        XCTAssertFalse(v2.raw!.contains("scrubModeChosen"))
+        XCTAssertFalse(v2.raw!.contains("padScrubMode"))
+    }
+
     func testConfirmResetWithoutTheQuestionDoesNothing() {
         var r = mac()
         XCTAssertEqual(r.confirmReset(), .none)

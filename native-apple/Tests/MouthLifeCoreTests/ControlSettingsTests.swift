@@ -25,7 +25,9 @@ final class ControlSettingsTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(vectors.count, 10)
         for v in vectors {
             let name = v["name"] as! String
-            let parsed = ControlSettings.parse(v["raw"] as? String)
+            // DESIGN-212 F1: each vector names its defaults version (legacy), so it keeps its meaning after 2.12.
+            let version: ControlModel.Version = (v["version"] as? String) == "v2" ? .v2 : .legacy
+            let parsed = ControlSettings.parse(v["raw"] as? String, version: version)
             XCTAssertEqual(parsed.scrubMode.rawValue, v["scrubMode"] as? String, name)
             XCTAssertEqual(parsed.scrubWhileMoving, v["scrubWhileMoving"] as? Bool, name)
         }
@@ -37,9 +39,10 @@ final class ControlSettingsTests: XCTestCase {
         for v in vectors {
             let name = v["name"] as! String
             let on = v["scrubWhileMoving"] as! Bool
-            let out = ControlSettings.withScrubWhileMoving(v["raw"] as? String, on)
+            let version: ControlModel.Version = (v["version"] as? String) == "v2" ? .v2 : .legacy
+            let out = ControlSettings.withScrubWhileMoving(v["raw"] as? String, on, version: version)
             XCTAssertEqual(object(out), v["stored"] as? NSDictionary, name)
-            XCTAssertEqual(ControlSettings.parse(out).scrubWhileMoving, on, name)
+            XCTAssertEqual(ControlSettings.parse(out, version: version).scrubWhileMoving, on, name)
         }
     }
 
@@ -75,9 +78,10 @@ final class ControlSettingsTests: XCTestCase {
     func testA4RmwEndToEndWithLeftShift() {
         var raw = ControlSettings.withScrubWhileMoving(#"{"v":1,"scrubMode":"hold","future":{"x":1},"kbm":{"floss":["k:15"]}}"#, true)
         raw = ControlSettings.withScrubWithLeftShift(raw, true)
-        XCTAssertEqual(object(raw), ["v": 1, "scrubMode": "auto", "future": ["x": 1], "kbm": ["floss": ["k:15"], "scrub": ["k:44", "k:225"]]] as NSDictionary)
+        // DESIGN-212 F1: turning auto on is a deliberate choice, marked with scrubModeChosen; Left Shift keeps it.
+        XCTAssertEqual(object(raw), ["v": 1, "scrubMode": "auto", "scrubModeChosen": true, "future": ["x": 1], "kbm": ["floss": ["k:15"], "scrub": ["k:44", "k:225"]]] as NSDictionary)
         raw = ControlSettings.withScrubWithLeftShift(raw, false)
-        XCTAssertEqual(object(raw), ["v": 1, "scrubMode": "auto", "future": ["x": 1], "kbm": ["floss": ["k:15"]]] as NSDictionary)
+        XCTAssertEqual(object(raw), ["v": 1, "scrubMode": "auto", "scrubModeChosen": true, "future": ["x": 1], "kbm": ["floss": ["k:15"]]] as NSDictionary)
         XCTAssertFalse(raw.contains("layoutNoticeSeen"))
         XCTAssertEqual(ControlSettings.withScrubWithLeftShift(raw, false), raw)
     }
@@ -127,7 +131,7 @@ final class ControlSettingsTests: XCTestCase {
         XCTAssertEqual(store.read().scrubMode, .hold)
         XCTAssertEqual(defaults.string(forKey: ControlSettings.storageKey), "{{")
         store.setScrubWhileMoving(true)
-        XCTAssertEqual(object(defaults.string(forKey: ControlSettings.storageKey)!), ["v": 1, "scrubMode": "auto"] as NSDictionary)
+        XCTAssertEqual(object(defaults.string(forKey: ControlSettings.storageKey)!), ["v": 1, "scrubMode": "auto", "scrubModeChosen": true] as NSDictionary) // DESIGN-212 F1: marked
     }
 
     func testAChangeIsWrittenByReadModifyWrite() {
@@ -137,7 +141,7 @@ final class ControlSettingsTests: XCTestCase {
         XCTAssertTrue(store.setScrubWhileMoving(true).scrubWhileMoving)
         XCTAssertTrue(store.read().scrubWhileMoving)
         let stored = object(defaults.string(forKey: ControlSettings.storageKey)!)
-        XCTAssertEqual(stored, ["v": 1, "scrubMode": "auto", "future": ["x": 1], "kbm": ["floss": ["k:15"]]] as NSDictionary)
+        XCTAssertEqual(stored, ["v": 1, "scrubMode": "auto", "scrubModeChosen": true, "future": ["x": 1], "kbm": ["floss": ["k:15"]]] as NSDictionary) // DESIGN-212 F1: marked
         XCTAssertFalse(store.setScrubWhileMoving(false).scrubWhileMoving)
         XCTAssertEqual(object(defaults.string(forKey: ControlSettings.storageKey)!)?["scrubMode"] as? String, "hold")
     }

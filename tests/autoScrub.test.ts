@@ -127,7 +127,8 @@ describe('auto-scrub in the web input', () => {
   });
 
   it('counts the controller stick after its dead zone (the final move)', () => {
-    const s = stage('{"v":1,"scrubMode":"auto"}');
+    // DESIGN-212 §2.2a: the stick follows the controller's own mode (padScrubMode), not the keyboard's.
+    const s = stage('{"v":1,"padScrubMode":"auto"}');
     s.pad(controller());
     s.pad(controller([0.5, 0, 0, 0]));
     expect(s.sample()).toMatchObject({ scrubHeld: true });
@@ -145,10 +146,11 @@ describe('auto-scrub in the web input', () => {
     expect(s.input.isScrubWhileMoving()).toBe(true);
     expect(s.sample()).toMatchObject({ moveX: 1, scrubHeld: true });
     // 2.6b-web: turning it on keeps the mode it leaves, so turning it off goes back there.
-    expect(JSON.parse(s.data.get(CONTROLS_STORAGE_KEY) ?? 'null')).toEqual({ v: 1, scrubMode: 'auto', scrubModeBeforeAuto: 'hold', future: { x: 1 } });
+    // DESIGN-212 F1: both writes are deliberate choices, marked with scrubModeChosen.
+    expect(JSON.parse(s.data.get(CONTROLS_STORAGE_KEY) ?? 'null')).toEqual({ v: 1, scrubMode: 'auto', scrubModeBeforeAuto: 'hold', scrubModeChosen: true, future: { x: 1 } });
     s.input.setScrubWhileMoving(false);
     expect(s.sample().scrubHeld).toBe(false);
-    expect(JSON.parse(s.data.get(CONTROLS_STORAGE_KEY) ?? 'null')).toEqual({ v: 1, scrubMode: 'hold', scrubModeBeforeAuto: 'hold', future: { x: 1 } });
+    expect(JSON.parse(s.data.get(CONTROLS_STORAGE_KEY) ?? 'null')).toEqual({ v: 1, scrubMode: 'hold', scrubModeBeforeAuto: 'hold', scrubModeChosen: true, future: { x: 1 } });
   });
 
   it('releaseAllInput lets go of the keys but never turns auto-scrub off (twin of resetStageInput)', () => {

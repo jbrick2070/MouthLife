@@ -68,6 +68,19 @@ describe('controls settings stay on the device (A12)', () => {
     }
   });
 
+  it('a chosen Hold (scrubModeChosen, DESIGN-212 §2.3) stays out of the code and the backup', () => {
+    const without = exportsOf(browserStorage());
+    storage.setItem(CONTROLS_STORAGE_KEY, '{"v":1,"scrubMode":"hold","scrubModeChosen":true}');
+    const withKey = exportsOf(storage);
+    expect(withKey.code).toBe(without.code);
+    expect(withKey.backup).toBe(without.backup);
+    const decoded = JSON.stringify(decodeSaveFromSyncCode(withKey.code, T0 + 2));
+    for (const text of [decoded, withKey.backup]) {
+      expect(text).not.toContain('scrubModeChosen');
+      expect(text).not.toContain('padScrubMode');
+    }
+  });
+
   it('Erase Save keeps them, as it keeps the other comfort settings', () => {
     writeScrubWhileMoving(true);
     const before = storage.getItem(CONTROLS_STORAGE_KEY);

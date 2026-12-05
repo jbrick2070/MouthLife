@@ -123,10 +123,48 @@ function storedObject(raw: string | null): Record<string, unknown> | null {
   return obj.v === 1 ? obj : null;
 }
 
-/** Reads a stored value (null when the key is missing), repairing what is wrong in it. */
-export function parseControlSettings(raw: string | null): ControlSettings {
+/** The defaults version: today's (legacy) until slice 2.12 switches both editions to v2. */
+export type ControlsDefaultsVersion = 'legacy' | 'v2';
+
+/** The keyboard and mouse scrub mode a player who never chose one plays with (DESIGN-212 §2.2): hold under legacy, auto under v2. */
+export function defaultScrubMode(version: ControlsDefaultsVersion): ScrubMode {
+  return version === 'v2' ? 'auto' : 'hold';
+}
+
+/**
+ * The keyboard and mouse scrub mode in force (DESIGN-212 §2.2; twin: `ControlSettings.scrubModeInForce`).
+ * A stored toggle or auto is kept (only a deliberate writer stores them). A stored hold counts only with
+ * `scrubModeChosen` the JSON boolean true, because every generic write also stores a repaired hold;
+ * anything else is the version's default. `obj` is the stored version-1 object, or null.
+ */
+export function scrubModeInForce(obj: Record<string, unknown> | null, version: ControlsDefaultsVersion = CONTROLS_DEFAULTS_VERSION): ScrubMode {
+  const m = asScrubMode(obj?.scrubMode);
+  if (m === 'toggle' || m === 'auto') return m;
+  if (m === 'hold' && obj?.scrubModeChosen === true) return 'hold';
+  return defaultScrubMode(version);
+}
+
+/**
+ * The controller's scrub mode in force (DESIGN-212 §2.2a; twin: `ControlModel.padScrubModeInForce`): the
+ * stored `padScrubMode` when it is valid, else hold, under both versions. No generic write repairs it.
+ */
+export function padScrubModeInForce(obj: Record<string, unknown> | null): ScrubMode {
+  return asScrubMode(obj?.padScrubMode) ?? 'hold';
+}
+
+/** Turning auto off goes back to the saved mode when it is hold or toggle, else to hold. */
+function modeBeforeAuto(value: unknown): ScrubMode {
+  const before = asScrubMode(value);
+  return before && before !== 'auto' ? before : 'hold';
+}
+
+/**
+ * Reads a stored value (null when the key is missing), repairing what is wrong in it. `scrubMode` is the
+ * keyboard and mouse mode in force for the defaults version (`scrubModeInForce`).
+ */
+export function parseControlSettings(raw: string | null, version: ControlsDefaultsVersion = CONTROLS_DEFAULTS_VERSION): ControlSettings {
   const obj = storedObject(raw);
-  const scrubMode = asScrubMode(obj?.scrubMode) ?? 'hold';
+  const scrubMode = scrubModeInForce(obj, version);
   return {
     scrubMode,
     scrubWhileMoving: scrubMode === 'auto',
@@ -135,40 +173,81 @@ export function parseControlSettings(raw: string | null): ControlSettings {
 }
 
 /**
- * The value to store after turning auto-scrub on or off. Turning it off goes back to the stored
- * `scrubModeBeforeAuto` (written by later versions) when it is hold or toggle, else to hold.
+ * The value to store after turning auto-scrub on or off (the keyboard and mouse mode: Settings' row and
+ * the Mac pause card). Turning it off goes back to the stored `scrubModeBeforeAuto` when it is hold or
+ * toggle, else to hold. The current mode is the one in force for `version`, and the choice is marked
+ * with `scrubModeChosen: true` (DESIGN-212 §2.2, rule 1).
  */
-export function withScrubWhileMoving(raw: string | null, on: boolean): string {
+export function withScrubWhileMoving(raw: string | null, on: boolean, version: ControlsDefaultsVersion = CONTROLS_DEFAULTS_VERSION): string {
   const obj: Record<string, unknown> = storedObject(raw) ?? { v: 1 };
-  const current = asScrubMode(obj.scrubMode) ?? 'hold';
+  const current = scrubModeInForce(obj, version);
   let next: ScrubMode;
   if (on) next = 'auto';
   else if (current !== 'auto') next = current;
-  else {
-    const before = asScrubMode(obj.scrubModeBeforeAuto);
-    next = before && before !== 'auto' ? before : 'hold';
-  }
+  else next = modeBeforeAuto(obj.scrubModeBeforeAuto);
   obj.scrubMode = next;
+  obj.scrubModeChosen = true;
   return JSON.stringify(obj);
 }
 
 /**
- * The value to store after the toggleAutoScrub action (pad RB after 2.12; §2.7), by read-modify-write:
- * from auto, back to the stored `scrubModeBeforeAuto` (hold when it is missing or not hold or toggle,
- * which is then kept as it was); otherwise the current mode (repaired to hold if bad) is saved there and
- * the mode becomes auto. Everything else is kept. Twin: `ControlSettings.withToggledAutoScrub`.
+ * The value to store after the toggleAutoScrub action (pad RB after 2.12; §2.7), by read-modify-write,
+ * for the class of the token pressed (DESIGN-212 §2.2a): `kbm` (a key or mouse button bound to it)
+ * toggles `scrubMode`, `pad` toggles the controller's `padScrubMode`. From auto, back to the saved mode
+ * before auto (hold when it is missing or not hold or toggle, which is then kept as it was); otherwise the
+ * mode in force is saved there and the mode becomes auto. The keyboard write is marked with
+ * `scrubModeChosen: true`; the controller's needs no mark (no generic write repairs it). Everything else
+ * is kept. Twin: `ControlSettings.withToggledAutoScrub`.
  */
-export function withToggledAutoScrub(raw: string | null): string {
+export function withToggledAutoScrub(
+  raw: string | null,
+  version: ControlsDefaultsVersion = CONTROLS_DEFAULTS_VERSION,
+  cls: BindingClass = 'kbm'
+): string {
   const obj: Record<string, unknown> = storedObject(raw) ?? { v: 1 };
-  const current = asScrubMode(obj.scrubMode) ?? 'hold';
+  if (cls === 'pad') {
+    obj.scrubMode = asScrubMode(obj.scrubMode) ?? 'hold';
+    const current = padScrubModeInForce(obj);
+    if (current === 'auto') {
+      obj.padScrubMode = modeBeforeAuto(obj.padScrubModeBeforeAuto);
+    } else {
+      obj.padScrubModeBeforeAuto = current;
+      obj.padScrubMode = 'auto';
+    }
+    return JSON.stringify(obj);
+  }
+  const current = scrubModeInForce(obj, version);
   if (current === 'auto') {
-    const before = asScrubMode(obj.scrubModeBeforeAuto);
-    obj.scrubMode = before && before !== 'auto' ? before : 'hold';
+    obj.scrubMode = modeBeforeAuto(obj.scrubModeBeforeAuto);
   } else {
     obj.scrubModeBeforeAuto = current;
     obj.scrubMode = 'auto';
   }
+  obj.scrubModeChosen = true;
   return JSON.stringify(obj);
+}
+
+/**
+ * The value to store after a choice on a "How buttons work" Scrub row (DESIGN-212 §2.2a): the Keyboard &
+ * Mouse row writes `scrubMode` (Automatic through withScrubWhileMoving, saving the mode in force it
+ * replaced), the Controller row writes `padScrubMode` (Automatic saves the controller mode it replaced).
+ * Twin: `ControlsRemap.setScrubMode(_:cls:)`.
+ */
+export function withScrubModeChoice(
+  raw: string | null,
+  mode: ScrubMode,
+  cls: BindingClass = 'kbm',
+  version: ControlsDefaultsVersion = CONTROLS_DEFAULTS_VERSION
+): string {
+  if (cls === 'pad') {
+    const current = padScrubModeInForce(storedObject(raw));
+    if (mode === 'auto' && current !== 'auto') return withControlChanges(raw, { padScrubMode: 'auto', padScrubModeBeforeAuto: current });
+    return withControlChanges(raw, { padScrubMode: mode });
+  }
+  if (mode !== 'auto') return withControlChanges(raw, { scrubMode: mode });
+  const before = scrubModeInForce(storedObject(raw), version);
+  const next = withScrubWhileMoving(raw, true, version);
+  return before !== 'auto' ? withControlChanges(next, { scrubModeBeforeAuto: before }) : next;
 }
 
 /**
@@ -520,8 +599,14 @@ export interface ControlModel {
   preset: ControlPreset;
   kbm: BindingOverrides;
   pad: BindingOverrides;
+  /** The keyboard and mouse scrub mode in force for the defaults version (DESIGN-212 §2.2). */
   scrubMode: ScrubMode;
+  /** A deliberate keyboard scrub choice is stored (the flag with a valid stored mode); for tests, no UI reads it. */
+  scrubModeChosen: boolean;
   scrubModeBeforeAuto: 'hold' | 'toggle';
+  /** The controller's scrub mode in force (DESIGN-212 §2.2a): hold unless one was chosen. */
+  padScrubMode: ScrubMode;
+  padScrubModeBeforeAuto: 'hold' | 'toggle';
   flossMode: FlossMode;
   surgeMode: SurgeMode;
   swapSticks: boolean;
@@ -552,16 +637,22 @@ function parseOverrides(value: unknown, cls: BindingClass): BindingOverrides {
   return out;
 }
 
-/** Reads a stored value (null when the key is missing), repairing every known field. */
-export function parseControlModel(raw: string | null): ControlModel {
+/**
+ * Reads a stored value (null when the key is missing), repairing every known field. The scrub modes are
+ * the ones in force for the defaults version (`scrubModeInForce`, `padScrubModeInForce`).
+ */
+export function parseControlModel(raw: string | null, version: ControlsDefaultsVersion = CONTROLS_DEFAULTS_VERSION): ControlModel {
   const obj = storedObject(raw);
   const notice = obj?.layoutNoticeSeen;
   return {
     preset: oneOf(obj?.preset, ['lsemi', 'jkl'] as const, 'lsemi'),
     kbm: parseOverrides(obj?.kbm, 'kbm'),
     pad: parseOverrides(obj?.pad, 'pad'),
-    scrubMode: asScrubMode(obj?.scrubMode) ?? 'hold',
+    scrubMode: scrubModeInForce(obj, version),
+    scrubModeChosen: obj?.scrubModeChosen === true && asScrubMode(obj.scrubMode) !== null,
     scrubModeBeforeAuto: oneOf(obj?.scrubModeBeforeAuto, ['hold', 'toggle'] as const, 'hold'),
+    padScrubMode: padScrubModeInForce(obj),
+    padScrubModeBeforeAuto: oneOf(obj?.padScrubModeBeforeAuto, ['hold', 'toggle'] as const, 'hold'),
     flossMode: oneOf(obj?.flossMode, ['tap', 'repeat'] as const, 'tap'),
     surgeMode: oneOf(obj?.surgeMode, ['press', 'autoFire'] as const, 'press'),
     swapSticks: obj?.swapSticks === true,
@@ -653,11 +744,19 @@ export function effectiveTable(model: ControlModel, platform: ControlPlatform, v
   return table;
 }
 
-/** A change to the stored settings: a field's new value; under kbm and pad, an action's list, or null to drop it. */
+/**
+ * A change to the stored settings: a field's new value, or null to drop it (fkaOffer, scrubModeChosen and
+ * the controller's scrub fields); under kbm and pad, an action's list, or null to drop it.
+ */
 export interface ControlChanges {
   preset?: ControlPreset;
   scrubMode?: ScrubMode;
+  /** true marks a deliberate keyboard scrub choice; null removes the mark (Reset all). A change of scrubMode that leaves it out writes true. */
+  scrubModeChosen?: true | null;
   scrubModeBeforeAuto?: 'hold' | 'toggle';
+  /** The controller's scrub mode (DESIGN-212 §2.2a); null removes it (Reset all), so the controller holds again. */
+  padScrubMode?: ScrubMode | null;
+  padScrubModeBeforeAuto?: 'hold' | 'toggle' | null;
   flossMode?: FlossMode;
   surgeMode?: SurgeMode;
   swapSticks?: boolean;
@@ -671,8 +770,9 @@ export interface ControlChanges {
 /**
  * The value to store after a change, by read-modify-write: only the changed fields are written,
  * everything else (unknown fields, other overrides) is kept, scrubMode is written (repaired) so the
- * Ship 1 shape holds, and an emptied kbm or pad object goes. Writing the same change twice gives the
- * same text.
+ * Ship 1 shape holds, and an emptied kbm or pad object goes. A change that sets scrubMode and does not
+ * name scrubModeChosen also writes `scrubModeChosen: true` (DESIGN-212 §2.2, rule 2); other changes
+ * never write it. Writing the same change twice gives the same text.
  */
 export function withControlChanges(raw: string | null, changes: ControlChanges): string {
   const obj: Record<string, unknown> = storedObject(raw) ?? { v: 1 };
@@ -690,11 +790,12 @@ export function withControlChanges(raw: string | null, changes: ControlChanges):
       }
       if (Object.keys(target).length > 0) obj[key] = target;
       else delete obj[key];
-    } else if (key === 'fkaOffer' && value === null) {
-      delete obj.fkaOffer;
+    } else if (value === null) {
+      delete obj[key];
     } else if (value !== undefined) {
       obj[key] = value;
     }
   }
+  if (changes.scrubMode !== undefined && changes.scrubModeChosen === undefined) obj.scrubModeChosen = true;
   return JSON.stringify(obj);
 }

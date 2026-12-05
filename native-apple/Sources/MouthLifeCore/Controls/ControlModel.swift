@@ -292,8 +292,14 @@ public struct ControlModel: Equatable, Sendable {
     public var preset: ControlPreset = .lsemi
     public var kbm: [ControlAction: [String]] = [:]
     public var pad: [ControlAction: [String]] = [:]
+    /// The keyboard and mouse scrub mode in force for the defaults version (DESIGN-212 §2.2).
     public var scrubMode: ScrubMode = .hold
+    /// A deliberate keyboard scrub choice is stored (the flag with a valid stored mode); for tests, no UI reads it.
+    public var scrubModeChosen = false
     public var scrubModeBeforeAuto: ScrubMode = .hold
+    /// The controller's scrub mode in force (DESIGN-212 §2.2a): hold unless one was chosen.
+    public var padScrubMode: ScrubMode = .hold
+    public var padScrubModeBeforeAuto: ScrubMode = .hold
     public var flossMode: FlossMode = .tap
     public var surgeMode: SurgeMode = .press
     public var swapSticks = false
@@ -342,16 +348,30 @@ public struct ControlModel: Equatable, Sendable {
         return current > 0 && initialLayoutNoticeSeen(model, saveExists: saveExists, version: version) < current
     }
 
-    /// Reads a stored value (nil when the key is missing), repairing every known field.
-    public static func parse(_ raw: String?) -> ControlModel {
+    /// The controller's scrub mode in force (DESIGN-212 §2.2a; twin: `padScrubModeInForce` in
+    /// controlBindings.ts): the stored `padScrubMode` when it is valid, else hold, under both versions.
+    /// No generic write repairs it, so it needs no "chosen" mark.
+    public static func padScrubModeInForce(_ object: [String: Any]?) -> ScrubMode {
+        ControlSettings.scrubMode(object?["padScrubMode"]) ?? .hold
+    }
+
+    /// Reads a stored value (nil when the key is missing), repairing every known field. The scrub
+    /// modes are the ones in force for the defaults version (`ControlSettings.scrubModeInForce`,
+    /// `padScrubModeInForce`).
+    public static func parse(_ raw: String?, version: Version = defaultsVersion) -> ControlModel {
         var m = ControlModel()
-        guard let obj = ControlSettings.storedObjectForModel(raw) else { return m }
+        let found = ControlSettings.storedObjectForModel(raw)
+        m.scrubMode = ControlSettings.scrubModeInForce(found, version: version)
+        guard let obj = found else { return m }
         m.preset = (obj["preset"] as? String).flatMap(ControlPreset.init(rawValue:)) ?? .lsemi
         m.kbm = overrides(obj["kbm"], .kbm)
         m.pad = overrides(obj["pad"], .pad)
-        m.scrubMode = (obj["scrubMode"] as? String).flatMap(ScrubMode.init(rawValue:)) ?? .hold
+        m.scrubModeChosen = isTrue(obj["scrubModeChosen"]) && ControlSettings.scrubMode(obj["scrubMode"]) != nil
         let before = (obj["scrubModeBeforeAuto"] as? String).flatMap(ScrubMode.init(rawValue:))
         m.scrubModeBeforeAuto = before == .toggle ? .toggle : .hold
+        m.padScrubMode = padScrubModeInForce(obj)
+        let padBefore = (obj["padScrubModeBeforeAuto"] as? String).flatMap(ScrubMode.init(rawValue:))
+        m.padScrubModeBeforeAuto = padBefore == .toggle ? .toggle : .hold
         m.flossMode = (obj["flossMode"] as? String).flatMap(FlossMode.init(rawValue:)) ?? .tap
         m.surgeMode = (obj["surgeMode"] as? String).flatMap(SurgeMode.init(rawValue:)) ?? .press
         m.swapSticks = isTrue(obj["swapSticks"])
@@ -364,10 +384,7 @@ public struct ControlModel: Equatable, Sendable {
         return m
     }
 
-    private static func isTrue(_ value: Any?) -> Bool {
-        guard let n = value as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else { return false }
-        return n.boolValue
-    }
+    private static func isTrue(_ value: Any?) -> Bool { ControlSettings.isTrue(value) }
 
     /// Known actions with their valid tokens of the class, de-duplicated and capped.
     private static func overrides(_ value: Any?, _ cls: BindingClass) -> [ControlAction: [String]] {
@@ -397,7 +414,15 @@ public struct ControlChanges: Sendable {
     }
     public var preset: ControlPreset?
     public var scrubMode: ScrubMode?
+    /// true marks a deliberate keyboard scrub choice, false removes the mark (Reset all). A change of
+    /// `scrubMode` that leaves this nil writes true (DESIGN-212 §2.2, rule 2).
+    public var scrubModeChosen: Bool?
     public var scrubModeBeforeAuto: ScrubMode?
+    /// The controller's scrub mode and the mode it had before auto (DESIGN-212 §2.2a).
+    public var padScrubMode: ScrubMode?
+    public var padScrubModeBeforeAuto: ScrubMode?
+    /// true removes `padScrubMode` and `padScrubModeBeforeAuto` (Reset all: the controller holds again).
+    public var clearsPadScrubMode = false
     public var flossMode: FlossMode?
     public var surgeMode: SurgeMode?
     public var swapSticks: Bool?
@@ -415,13 +440,26 @@ extension ControlSettings {
 
     /// The value to store after a change, by read-modify-write: only the changed fields are written,
     /// everything else (unknown fields, other overrides) is kept, scrubMode is written (repaired) so
-    /// the Ship 1 shape holds, and an emptied kbm or pad object goes.
+    /// the Ship 1 shape holds, and an emptied kbm or pad object goes. A change that sets scrubMode and
+    /// leaves `scrubModeChosen` nil also writes `scrubModeChosen: true` (DESIGN-212 §2.2, rule 2); other
+    /// changes never write it.
     public static func withChanges(_ raw: String?, _ changes: ControlChanges) -> String {
         var object = storedObjectShared(raw) ?? ["v": 1]
         object["scrubMode"] = ((object["scrubMode"] as? String).flatMap(ScrubMode.init(rawValue:)) ?? .hold).rawValue
         if let v = changes.preset { object["preset"] = v.rawValue }
         if let v = changes.scrubMode { object["scrubMode"] = v.rawValue }
+        switch changes.scrubModeChosen {
+        case .some(true): object["scrubModeChosen"] = true
+        case .some(false): object.removeValue(forKey: "scrubModeChosen")
+        case .none: if changes.scrubMode != nil { object["scrubModeChosen"] = true }
+        }
         if let v = changes.scrubModeBeforeAuto { object["scrubModeBeforeAuto"] = v.rawValue }
+        if changes.clearsPadScrubMode {
+            object.removeValue(forKey: "padScrubMode")
+            object.removeValue(forKey: "padScrubModeBeforeAuto")
+        }
+        if let v = changes.padScrubMode { object["padScrubMode"] = v.rawValue }
+        if let v = changes.padScrubModeBeforeAuto { object["padScrubModeBeforeAuto"] = v.rawValue }
         if let v = changes.flossMode { object["flossMode"] = v.rawValue }
         if let v = changes.surgeMode { object["surgeMode"] = v.rawValue }
         if let v = changes.swapSticks { object["swapSticks"] = v }

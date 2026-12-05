@@ -27,7 +27,7 @@ import { ControlResolver } from '../src/engine/controls/controlResolver';
 const fx = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'controlBindings.json'), 'utf8')) as {
   bindings: { defaultsVersion: 'legacy' | 'v2' };
   settings: {
-    toggleAutoScrub: { name: string; raw: string | null; stored: Record<string, unknown>; scrubMode: string }[];
+    toggleAutoScrub: { name: string; raw: string | null; version: 'legacy' | 'v2'; stored: Record<string, unknown>; scrubMode: string }[];
     surgeAutoFireAvailable: boolean;
     surgeModeInForce: { stored: SurgeMode; available: boolean; expect: SurgeMode }[];
     noticeVersion: ['legacy' | 'v2', number][];
@@ -37,17 +37,18 @@ const fx = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'controlBindings.
 
 describe('toggleAutoScrub read-modify-write (A6, §2.7)', () => {
   it.each(fx.settings.toggleAutoScrub.map((v) => [v.name, v] as const))('%s', (_n, v) => {
-    const out = withToggledAutoScrub(v.raw);
+    const out = withToggledAutoScrub(v.raw, v.version);
     expect(JSON.parse(out)).toEqual(v.stored);
-    expect(parseControlModel(out).scrubMode).toBe(v.scrubMode);
+    expect(parseControlModel(out, v.version).scrubMode).toBe(v.scrubMode);
   });
 
   it('toggling twice from hold or toggle comes back to the same mode', () => {
     for (const start of ['hold', 'toggle'] as const) {
       const raw = JSON.stringify({ v: 1, scrubMode: start });
-      const there = withToggledAutoScrub(raw);
-      expect(parseControlModel(there).scrubMode).toBe('auto');
-      expect(parseControlModel(withToggledAutoScrub(there)).scrubMode).toBe(start);
+      // Legacy: a stored hold with no scrubModeChosen is hold in force (under v2 it reads auto; A41).
+      const there = withToggledAutoScrub(raw, 'legacy');
+      expect(parseControlModel(there, 'legacy').scrubMode).toBe('auto');
+      expect(parseControlModel(withToggledAutoScrub(there, 'legacy'), 'legacy').scrubMode).toBe(start);
     }
   });
 
@@ -59,7 +60,8 @@ describe('toggleAutoScrub read-modify-write (A6, §2.7)', () => {
     r.press('k:44', 'dom', true);
     const out = r.toggleAutoScrub('{"v":1,"scrubMode":"hold"}');
     expect(out.scrubMode).toBe('auto');
-    expect(JSON.parse(out.raw)).toEqual({ v: 1, scrubMode: 'auto', scrubModeBeforeAuto: 'hold' });
+    // DESIGN-212 F1: a deliberate scrub write also stores scrubModeChosen.
+    expect(JSON.parse(out.raw)).toEqual({ v: 1, scrubMode: 'auto', scrubModeBeforeAuto: 'hold', scrubModeChosen: true });
     expect(r.scrubMode).toBe('auto');
     r.publish(mb);
     const got = mb.take();

@@ -38,7 +38,7 @@ final class LayoutNoticeNativeTests: XCTestCase {
         let (record, store) = launch(defaults, saveExists: true, version: .legacy)
         XCTAssertFalse(record.isDue(raw: store.raw(), version: .legacy))
         store.setScrubWhileMoving(true)
-        XCTAssertEqual(stored(defaults), ["v": 1, "scrubMode": "auto"] as NSDictionary)
+        XCTAssertEqual(stored(defaults), ["v": 1, "scrubMode": "auto", "scrubModeChosen": true] as NSDictionary) // DESIGN-212 F1: marked
         let (fresh, freshStore) = launch(suite(), saveExists: false, version: .legacy)
         XCTAssertEqual(freshStore.launchNoticeSeen, 0, "legacy has no notice version")
         XCTAssertFalse(fresh.isDue(raw: nil, version: .legacy))
@@ -50,7 +50,7 @@ final class LayoutNoticeNativeTests: XCTestCase {
         XCTAssertEqual(store.launchNoticeSeen, 2)
         XCTAssertFalse(record.isDue(raw: store.raw(), version: .v2))
         store.setScrubWhileMoving(true)
-        XCTAssertEqual(stored(defaults), ["v": 1, "scrubMode": "auto", "layoutNoticeSeen": 2] as NSDictionary)
+        XCTAssertEqual(stored(defaults), ["v": 1, "scrubMode": "auto", "scrubModeChosen": true, "layoutNoticeSeen": 2] as NSDictionary) // DESIGN-212 F1: marked
         XCTAssertFalse(record.isDue(raw: store.raw(), version: .v2))
         store.setScrubWithLeftShift(true)
         XCTAssertEqual(stored(defaults)?["layoutNoticeSeen"] as? Int, 2)
@@ -64,10 +64,10 @@ final class LayoutNoticeNativeTests: XCTestCase {
         XCTAssertEqual(store.launchNoticeSeen, 0)
         XCTAssertTrue(record.isDue(raw: store.raw(), version: .v2))
         store.setScrubWhileMoving(true)
-        XCTAssertEqual(stored(defaults), ["v": 1, "scrubMode": "auto"] as NSDictionary)
+        XCTAssertEqual(stored(defaults), ["v": 1, "scrubMode": "auto", "scrubModeChosen": true] as NSDictionary) // DESIGN-212 F1: marked
         XCTAssertTrue(record.isDue(raw: store.raw(), version: .v2))
         store.markLayoutNoticeSeen(version: .v2)
-        XCTAssertEqual(stored(defaults), ["v": 1, "scrubMode": "auto", "layoutNoticeSeen": 2] as NSDictionary)
+        XCTAssertEqual(stored(defaults), ["v": 1, "scrubMode": "auto", "scrubModeChosen": true, "layoutNoticeSeen": 2] as NSDictionary)
         XCTAssertFalse(record.isDue(raw: store.raw(), version: .v2))
     }
 

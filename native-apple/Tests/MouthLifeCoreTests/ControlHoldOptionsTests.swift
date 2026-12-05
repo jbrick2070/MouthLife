@@ -16,18 +16,20 @@ final class ControlHoldOptionsTests: XCTestCase {
     func testToggleAutoScrubReadModifyWrite() {
         for v in settings["toggleAutoScrub"] as! [[String: Any]] {
             let name = v["name"] as! String
-            let out = ControlSettings.withToggledAutoScrub(v["raw"] as? String)
+            let version = self.version(v["version"] as? String ?? "legacy")
+            let out = ControlSettings.withToggledAutoScrub(v["raw"] as? String, version: version)
             let stored = try? JSONSerialization.jsonObject(with: Data(out.utf8)) as? NSDictionary
             XCTAssertEqual(stored, v["stored"] as? NSDictionary, name)
-            XCTAssertEqual(ControlModel.parse(out).scrubMode.rawValue, v["scrubMode"] as? String, name)
+            XCTAssertEqual(ControlModel.parse(out, version: version).scrubMode.rawValue, v["scrubMode"] as? String, name)
         }
     }
 
     func testTogglingTwiceComesBackToTheSameMode() {
         for start in [ScrubMode.hold, .toggle] {
-            let there = ControlSettings.withToggledAutoScrub(#"{"v":1,"scrubMode":"\#(start.rawValue)"}"#)
-            XCTAssertEqual(ControlModel.parse(there).scrubMode, .auto)
-            XCTAssertEqual(ControlModel.parse(ControlSettings.withToggledAutoScrub(there)).scrubMode, start)
+            // Legacy: a stored hold with no scrubModeChosen is hold in force (under v2 it reads auto; A41).
+            let there = ControlSettings.withToggledAutoScrub(#"{"v":1,"scrubMode":"\#(start.rawValue)"}"#, version: .legacy)
+            XCTAssertEqual(ControlModel.parse(there, version: .legacy).scrubMode, .auto)
+            XCTAssertEqual(ControlModel.parse(ControlSettings.withToggledAutoScrub(there, version: .legacy), version: .legacy).scrubMode, start)
         }
     }
 
@@ -37,10 +39,11 @@ final class ControlHoldOptionsTests: XCTestCase {
         var mb = ControlMailbox()
         _ = r.press("k:26", lane: .dom, fresh: true)
         _ = r.press("k:44", lane: .dom, fresh: true)
-        let out = r.toggleAutoScrub(stored: #"{"v":1,"scrubMode":"hold"}"#)
+        let out = r.toggleAutoScrub(stored: #"{"v":1,"scrubMode":"hold"}"#, version: .legacy)
         XCTAssertEqual(out.scrubMode, .auto)
+        // DESIGN-212 F1: a deliberate scrub write also stores scrubModeChosen.
         XCTAssertEqual(try? JSONSerialization.jsonObject(with: Data(out.raw.utf8)) as? NSDictionary,
-                       ["v": 1, "scrubMode": "auto", "scrubModeBeforeAuto": "hold"] as NSDictionary)
+                       ["v": 1, "scrubMode": "auto", "scrubModeBeforeAuto": "hold", "scrubModeChosen": true] as NSDictionary)
         XCTAssertEqual(r.settings.scrubMode, .auto)
         r.publish(into: &mb)
         let got = mb.take()

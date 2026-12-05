@@ -174,11 +174,40 @@ public struct ControlSettings: Equatable, Sendable {
     /// Scrub's default keyboard slots (Space).
     private static let defaultKbmScrub = ["k:44"]
 
-    /// Reads a stored value (nil when the key is missing), repairing what is wrong in it.
-    public static func parse(_ raw: String?) -> ControlSettings {
+    /// The keyboard and mouse scrub mode a player who never chose one plays with (DESIGN-212 §2.2):
+    /// hold under legacy, auto under v2.
+    public static func defaultScrubMode(_ version: ControlModel.Version) -> ScrubMode { version == .v2 ? .auto : .hold }
+
+    /// The keyboard and mouse scrub mode in force (DESIGN-212 §2.2; twin: `scrubModeInForce` in
+    /// controlBindings.ts). A stored toggle or auto is kept (only a deliberate writer stores them). A
+    /// stored hold counts only with `scrubModeChosen` the JSON boolean true, because every generic write
+    /// also stores a repaired hold; anything else is the version's default. `object` is the stored
+    /// version-1 object, or nil.
+    public static func scrubModeInForce(_ object: [String: Any]?, version: ControlModel.Version = ControlModel.defaultsVersion) -> ScrubMode {
+        let m = scrubMode(object?["scrubMode"])
+        if m == .toggle || m == .auto { return m! }
+        if m == .hold, isTrue(object?["scrubModeChosen"]) { return .hold }
+        return defaultScrubMode(version)
+    }
+
+    /// The JSON boolean true (a number 1 or a string is not).
+    static func isTrue(_ value: Any?) -> Bool {
+        guard let n = value as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else { return false }
+        return n.boolValue
+    }
+
+    /// Turning auto off goes back to the saved mode when it is hold or toggle, else to hold.
+    static func modeBeforeAuto(_ value: Any?) -> ScrubMode {
+        let before = scrubMode(value)
+        return before != nil && before != .auto ? before! : .hold
+    }
+
+    /// Reads a stored value (nil when the key is missing), repairing what is wrong in it. `scrubMode`
+    /// is the keyboard and mouse mode in force for the defaults version (`scrubModeInForce`).
+    public static func parse(_ raw: String?, version: ControlModel.Version = ControlModel.defaultsVersion) -> ControlSettings {
         let object = storedObject(raw)
         return ControlSettings(
-            scrubMode: scrubMode(object?["scrubMode"]) ?? .hold,
+            scrubMode: scrubModeInForce(object, version: version),
             scrubWithLeftShift: kbmScrub(object)?.contains { ($0 as? String) == leftShiftToken } ?? false
         )
     }
@@ -222,44 +251,59 @@ public struct ControlSettings: Equatable, Sendable {
         return text
     }
 
-    /// The value to store after turning auto-scrub on or off. Turning it off goes back to the stored
-    /// `scrubModeBeforeAuto` (written by later versions) when it is hold or toggle, else to hold.
-    public static func withScrubWhileMoving(_ raw: String?, _ on: Bool) -> String {
+    /// The value to store after turning auto-scrub on or off (the keyboard and mouse mode: Settings'
+    /// row and the Mac pause card). Turning it off goes back to the stored `scrubModeBeforeAuto` when it
+    /// is hold or toggle, else to hold. The current mode is the one in force for `version`, and the
+    /// choice is marked with `scrubModeChosen: true` (DESIGN-212 §2.2, rule 1).
+    public static func withScrubWhileMoving(_ raw: String?, _ on: Bool, version: ControlModel.Version = ControlModel.defaultsVersion) -> String {
         var object = storedObject(raw) ?? ["v": 1]
-        let current = scrubMode(object["scrubMode"]) ?? .hold
+        let current = scrubModeInForce(object, version: version)
         let next: ScrubMode
         if on {
             next = .auto
         } else if current != .auto {
             next = current
-        } else if let before = scrubMode(object["scrubModeBeforeAuto"]), before != .auto {
-            next = before
         } else {
-            next = .hold
+            next = modeBeforeAuto(object["scrubModeBeforeAuto"])
         }
         object["scrubMode"] = next.rawValue
+        object["scrubModeChosen"] = true
         return serialized(object)
     }
 
     /// The value to store after the toggleAutoScrub action (pad RB after 2.12; §2.7), by
-    /// read-modify-write: from auto, back to the stored `scrubModeBeforeAuto` (hold when it is missing
-    /// or not hold or toggle, which is then kept as it was); otherwise the current mode (repaired to
-    /// hold if bad) is saved there and the mode becomes auto. Everything else is kept. Twin:
-    /// `withToggledAutoScrub` in controlBindings.ts.
-    public static func withToggledAutoScrub(_ raw: String?) -> String {
+    /// read-modify-write, for the class of the token pressed (DESIGN-212 §2.2a): `.kbm` (a key or mouse
+    /// button bound to it) toggles `scrubMode`, `.pad` toggles the controller's `padScrubMode`. From
+    /// auto, back to the saved mode before auto (hold when it is missing or not hold or toggle, which is
+    /// then kept as it was); otherwise the mode in force is saved there and the mode becomes auto. The
+    /// keyboard write is marked with `scrubModeChosen: true`; the controller's needs no mark. Everything
+    /// else is kept. Twin: `withToggledAutoScrub` in controlBindings.ts.
+    public static func withToggledAutoScrub(_ raw: String?, version: ControlModel.Version = ControlModel.defaultsVersion,
+                                            cls: BindingClass = .kbm) -> String {
         var object = storedObject(raw) ?? ["v": 1]
-        let current = scrubMode(object["scrubMode"]) ?? .hold
+        if cls == .pad {
+            object["scrubMode"] = (scrubMode(object["scrubMode"]) ?? .hold).rawValue
+            let current = ControlModel.padScrubModeInForce(object)
+            if current == .auto {
+                object["padScrubMode"] = modeBeforeAuto(object["padScrubModeBeforeAuto"]).rawValue
+            } else {
+                object["padScrubModeBeforeAuto"] = current.rawValue
+                object["padScrubMode"] = ScrubMode.auto.rawValue
+            }
+            return serialized(object)
+        }
+        let current = scrubModeInForce(object, version: version)
         if current == .auto {
-            let before = scrubMode(object["scrubModeBeforeAuto"])
-            object["scrubMode"] = (before != nil && before != .auto ? before! : .hold).rawValue
+            object["scrubMode"] = modeBeforeAuto(object["scrubModeBeforeAuto"]).rawValue
         } else {
             object["scrubModeBeforeAuto"] = current.rawValue
             object["scrubMode"] = ScrubMode.auto.rawValue
         }
+        object["scrubModeChosen"] = true
         return serialized(object)
     }
 
-    private static func scrubMode(_ value: Any?) -> ScrubMode? {
+    static func scrubMode(_ value: Any?) -> ScrubMode? {
         (value as? String).flatMap(ScrubMode.init(rawValue:))
     }
 
@@ -292,6 +336,7 @@ public struct ControlSettingsStore {
         self.launchNoticeSeen = launchNoticeSeen ?? ControlsLaunchNotice.shared.value
     }
 
+    /// The keyboard and mouse settings in force under the defaults version.
     public func read() -> ControlSettings {
         ControlSettings.parse(raw())
     }
