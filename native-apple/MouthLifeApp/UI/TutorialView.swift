@@ -513,14 +513,15 @@ private struct TutorialRowView<Picture: View>: View {
     }
 }
 
-/// Key or button names drawn as keycaps.
-private struct TutorialKeycaps: View {
+/// Key or button names drawn as keycaps (also the Controls screen's chips, K2). A text style, so the
+/// keycaps grow with the player's text size.
+struct TutorialKeycaps: View {
     let keys: [String]
 
     var body: some View {
         ForEach(Array(keys.enumerated()), id: \.offset) { _, key in
             Text(key)
-                .font(.system(size: 12, weight: .bold, design: .rounded))
+                .font(.system(.caption, design: .rounded, weight: .bold))
                 .foregroundStyle(Color.white)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
@@ -536,8 +537,9 @@ private struct TutorialKeycaps: View {
     }
 }
 
-/// A small copy of the real on-screen control (see `ArcadeHudView`), or its keys on a keyboard.
-private struct TutorialButtonPicture: View {
+/// A small copy of the real on-screen control (see `ArcadeHudView`), or its keys on a keyboard. The
+/// Controls screen draws its Touch picture with it (K2).
+struct TutorialButtonPicture: View {
     let action: TutorialButtonAction
     let scheme: TutorialInputScheme
 

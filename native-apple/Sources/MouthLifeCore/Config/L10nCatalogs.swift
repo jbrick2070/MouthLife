@@ -1231,7 +1231,15 @@ enum L10nCatalogs {
 "Touch scrubs while you hold.":"Bei Touch schrubbst du, solange du hältst.",
 "Use the pad: drag to move. Holding it scrubs, even when you rest.":"Nutze das Feld: Ziehen zum Bewegen. Halten schrubbt, auch wenn du stillstehst.",
 "When \"Tap to Zip!\" shows near a narrow gap, tap it to floss through. Until then it reads \"Closer to Zip\".":"Wenn „Tippen zum Flitzen!“ an einer engen Lücke erscheint, tippe darauf, um mit Zahnseide hindurchzuflitzen. Bis dahin steht dort „Näher ran“.",
-"Zip":"Flitzen"
+"Zip":"Flitzen",
+"Touch and hold the city. The brush heads for your finger and scrubs while your finger is down.":"Berühre und halte die Stadt. Die Bürste bewegt sich zu deinem Finger und schrubbt, solange dein Finger aufliegt.",
+"Or use the thumbstick: drag to move. Holding it scrubs, even when you rest.":"Oder nutze den Daumenstick: Ziehen zum Bewegen. Halten schrubbt, auch wenn du stillstehst.",
+"One finger steers at a time.":"Nur ein Finger steuert gleichzeitig.",
+"Tap FLOSS for a Floss that aims itself, or drag from FLOSS to aim, then let go. Double-tap the city for a quick Floss.":"Tippe auf ZAHNSEIDE für Zahnseide, die selbst zielt, oder zieh von ZAHNSEIDE aus, um zu zielen, und lass dann los. Tippe doppelt auf die Stadt für schnelle Zahnseide.",
+"With iPhone Duo open flat, the stick and buttons sit at the outer edges. Left-Handed swaps the pages.":"Wenn das iPhone Duo flach aufgeklappt ist, liegen der Stick und die Tasten an den äußeren Rändern. Linkshändig tauscht die Seiten.",
+"Double-tap the city":"Doppelt auf die Stadt tippen",
+"Tap on, tap off":"Tippen an/aus",
+"iPhone Duo":"iPhone Duo"
 }
 """###
 
@@ -2448,7 +2456,15 @@ enum L10nCatalogs {
 "Touch scrubs while you hold.":"Al tocar, frotas mientras mantienes el dedo.",
 "Use the pad: drag to move. Holding it scrubs, even when you rest.":"Usa el panel: arrastra para moverte. Mantenerlo frota, aunque te quedes quieto.",
 "When \"Tap to Zip!\" shows near a narrow gap, tap it to floss through. Until then it reads \"Closer to Zip\".":"Cuando aparezca «¡Toca para lanzar!» junto a un hueco estrecho, tócalo para pasar con el hilo. Hasta entonces dice «Acércate más».",
-"Zip":"Lanzar"
+"Zip":"Lanzar",
+"Touch and hold the city. The brush heads for your finger and scrubs while your finger is down.":"Toca y mantén pulsada la ciudad. El cepillo va hacia tu dedo y frota mientras mantienes el dedo apoyado.",
+"Or use the thumbstick: drag to move. Holding it scrubs, even when you rest.":"O usa el joystick: arrastra para moverte. Mantenerlo frota, aunque te quedes quieto.",
+"One finger steers at a time.":"Solo un dedo guía a la vez.",
+"Tap FLOSS for a Floss that aims itself, or drag from FLOSS to aim, then let go. Double-tap the city for a quick Floss.":"Toca HILO DENTAL para un hilo dental que apunta solo, o arrastra desde HILO DENTAL para apuntar y luego suelta. Toca dos veces la ciudad para un hilo dental rápido.",
+"With iPhone Duo open flat, the stick and buttons sit at the outer edges. Left-Handed swaps the pages.":"Con el iPhone Duo abierto por completo, el joystick y los botones quedan en los bordes exteriores. Para zurdos intercambia las páginas.",
+"Double-tap the city":"Toca dos veces la ciudad",
+"Tap on, tap off":"Alternar al tocar",
+"iPhone Duo":"iPhone Duo"
 }
 """###
 
@@ -3665,7 +3681,15 @@ enum L10nCatalogs {
 "Touch scrubs while you hold.":"Au toucher, tu frottes tant que tu maintiens.",
 "Use the pad: drag to move. Holding it scrubs, even when you rest.":"Utilise le pavé : glisse pour bouger. Le maintenir frotte, même à l'arrêt.",
 "When \"Tap to Zip!\" shows near a narrow gap, tap it to floss through. Until then it reads \"Closer to Zip\".":"Quand « Touche : Glisse-fil ! » apparaît près d'un passage étroit, touche-le pour passer avec le fil. D'ici là, il affiche « Approche-toi ».",
-"Zip":"Glisse-fil"
+"Zip":"Glisse-fil",
+"Touch and hold the city. The brush heads for your finger and scrubs while your finger is down.":"Touche la ville sans relâcher. La brosse va vers ton doigt et frotte tant qu'il reste posé.",
+"Or use the thumbstick: drag to move. Holding it scrubs, even when you rest.":"Ou utilise le joystick : glisse pour bouger. Le maintenir frotte, même à l'arrêt.",
+"One finger steers at a time.":"Un seul doigt dirige à la fois.",
+"Tap FLOSS for a Floss that aims itself, or drag from FLOSS to aim, then let go. Double-tap the city for a quick Floss.":"Touche FIL DENTAIRE pour un fil dentaire qui vise tout seul, ou glisse depuis FIL DENTAIRE pour viser, puis relâche. Touche deux fois la ville pour un fil dentaire rapide.",
+"With iPhone Duo open flat, the stick and buttons sit at the outer edges. Left-Handed swaps the pages.":"Quand l’iPhone Duo est ouvert à plat, le joystick et les boutons se trouvent sur les bords extérieurs. Mode gaucher inverse les pages.",
+"Double-tap the city":"Touche deux fois la ville",
+"Tap on, tap off":"Toucher / arrêter",
+"iPhone Duo":"iPhone Duo"
 }
 """###
 
@@ -4882,7 +4906,15 @@ enum L10nCatalogs {
 "Touch scrubs while you hold.":"タッチは、おしている間みがきます。",
 "Use the pad: drag to move. Holding it scrubs, even when you rest.":"パッドを使います。ドラッグでいどう。おしているとみがけます。止まっていてもみがけます。",
 "When \"Tap to Zip!\" shows near a narrow gap, tap it to floss through. Until then it reads \"Closer to Zip\".":"せまいすき間の近くに「タップしてジップ！」が出たら、タップしてフロスで通りぬけます。それまでは「もっと近づいてジップ」と出ます。",
-"Zip":"ジップ"
+"Zip":"ジップ",
+"Touch and hold the city. The brush heads for your finger and scrubs while your finger is down.":"街をタッチしたままにします。ブラシは指の方へ向かい、指を置いている間磨きます。",
+"Or use the thumbstick: drag to move. Holding it scrubs, even when you rest.":"またはスティックを使います。ドラッグで移動します。押していると、止まっていても磨けます。",
+"One finger steers at a time.":"一度に操作できるのは指1本だけです。",
+"Tap FLOSS for a Floss that aims itself, or drag from FLOSS to aim, then let go. Double-tap the city for a quick Floss.":"フロスをタップすると自動で狙ってフロスします。フロスからドラッグして狙い、指を離しても使えます。街をダブルタップすると素早くフロスできます。",
+"With iPhone Duo open flat, the stick and buttons sit at the outer edges. Left-Handed swaps the pages.":"iPhone Duoを平らに開くと、スティックとボタンは外側の端にあります。左利き用でページが入れ替わります。",
+"Double-tap the city":"街をダブルタップ",
+"Tap on, tap off":"タップでオン/オフ",
+"iPhone Duo":"iPhone Duo"
 }
 """###
 
@@ -6099,7 +6131,15 @@ enum L10nCatalogs {
 "Touch scrubs while you hold.":"터치는 누르고 있는 동안 문질러요.",
 "Use the pad: drag to move. Holding it scrubs, even when you rest.":"패드를 쓰세요. 끌면 이동해요. 누르고 있으면 가만히 있어도 문질러요.",
 "When \"Tap to Zip!\" shows near a narrow gap, tap it to floss through. Until then it reads \"Closer to Zip\".":"좁은 틈 근처에 \"탭해서 집라인!\"이 보이면 탭해서 치실로 지나가요. 그 전에는 \"집라인 타려면 더 가까이\"라고 나와요.",
-"Zip":"집라인"
+"Zip":"집라인",
+"Touch and hold the city. The brush heads for your finger and scrubs while your finger is down.":"도시를 누르고 있으세요. 칫솔이 손가락 쪽으로 이동하며, 손가락을 대고 있는 동안 문질러요.",
+"Or use the thumbstick: drag to move. Holding it scrubs, even when you rest.":"또는 썸스틱을 쓰세요. 끌면 이동해요. 누르고 있으면 가만히 있어도 문질러요.",
+"One finger steers at a time.":"한 번에 손가락 하나로 조종해요.",
+"Tap FLOSS for a Floss that aims itself, or drag from FLOSS to aim, then let go. Double-tap the city for a quick Floss.":"치실을 탭하면 자동으로 조준해 치실을 써요. 치실에서 끌어서 조준한 뒤 놓을 수도 있어요. 도시를 두 번 탭하면 빠르게 치실을 써요.",
+"With iPhone Duo open flat, the stick and buttons sit at the outer edges. Left-Handed swaps the pages.":"iPhone Duo를 평평하게 펼치면 스틱과 버튼이 바깥쪽 가장자리에 놓여요. 왼손잡이 모드는 페이지를 바꿔요.",
+"Double-tap the city":"도시를 두 번 탭",
+"Tap on, tap off":"탭으로 켜고 끄기",
+"iPhone Duo":"iPhone Duo"
 }
 """###
 
@@ -7316,7 +7356,15 @@ enum L10nCatalogs {
 "Touch scrubs while you hold.":"No toque, você esfrega enquanto segura.",
 "Use the pad: drag to move. Holding it scrubs, even when you rest.":"Use o controle na tela: arraste para mover. Segurar esfrega, mesmo parado.",
 "When \"Tap to Zip!\" shows near a narrow gap, tap it to floss through. Until then it reads \"Closer to Zip\".":"Quando \"Toque para a Tirolesa!\" aparecer perto de uma passagem estreita, toque para passar com o fio. Até lá, aparece \"Chegue mais perto\".",
-"Zip":"Tirolesa"
+"Zip":"Tirolesa",
+"Touch and hold the city. The brush heads for your finger and scrubs while your finger is down.":"Toque e segure na cidade. A escova vai até o seu dedo e esfrega enquanto o dedo estiver encostado.",
+"Or use the thumbstick: drag to move. Holding it scrubs, even when you rest.":"Ou use o analógico: arraste para mover. Segurar esfrega, mesmo parado.",
+"One finger steers at a time.":"Um dedo guia por vez.",
+"Tap FLOSS for a Floss that aims itself, or drag from FLOSS to aim, then let go. Double-tap the city for a quick Floss.":"Toque em FIO DENTAL para um fio dental que mira sozinho, ou arraste a partir de FIO DENTAL para mirar e depois solte. Toque duas vezes na cidade para um fio dental rápido.",
+"With iPhone Duo open flat, the stick and buttons sit at the outer edges. Left-Handed swaps the pages.":"Com o iPhone Duo totalmente aberto, o analógico e os botões ficam nas bordas externas. O Modo Canhoto troca as páginas.",
+"Double-tap the city":"Toque duas vezes na cidade",
+"Tap on, tap off":"Toque liga/desliga",
+"iPhone Duo":"iPhone Duo"
 }
 """###
 
@@ -8533,7 +8581,15 @@ enum L10nCatalogs {
 "Touch scrubs while you hold.":"触控时按住就会刷洗。",
 "Use the pad: drag to move. Holding it scrubs, even when you rest.":"使用触控区：拖动来移动。按住就会刷洗，停着不动也会。",
 "When \"Tap to Zip!\" shows near a narrow gap, tap it to floss through. Until then it reads \"Closer to Zip\".":"窄缝附近出现“点击滑索！”时，点它就能用牙线穿过去。在那之前会显示“靠近一点再用滑索”。",
-"Zip":"滑索"
+"Zip":"滑索",
+"Touch and hold the city. The brush heads for your finger and scrubs while your finger is down.":"按住城市。牙刷会朝你的手指移动，只要手指按着就会刷洗。",
+"Or use the thumbstick: drag to move. Holding it scrubs, even when you rest.":"或使用摇杆：拖动来移动。按住就会刷洗，停着不动也会。",
+"One finger steers at a time.":"一次只能用一根手指转向。",
+"Tap FLOSS for a Floss that aims itself, or drag from FLOSS to aim, then let go. Double-tap the city for a quick Floss.":"点击牙线即可自动瞄准使用牙线，或从牙线拖动来瞄准，然后松手。双击城市可以快速使用牙线。",
+"With iPhone Duo open flat, the stick and buttons sit at the outer edges. Left-Handed swaps the pages.":"iPhone Duo 完全展开时，摇杆和按钮位于外侧边缘。左手模式会互换两页。",
+"Double-tap the city":"双击城市",
+"Tap on, tap off":"点按开关",
+"iPhone Duo":"iPhone Duo"
 }
 """###
 }

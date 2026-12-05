@@ -57,6 +57,8 @@ public struct ProfileAndSettingsSheet: View {
     public let onChangeReducedMotion: (Bool) -> Void
     public let onChangeScrubWhileMoving: (Bool) -> Void
     public let onChangeScrubWithLeftShift: (Bool) -> Void
+    /// The Controls screen's tutorial plays the guide's demo sounds.
+    public let onTutorialDemoSound: (TutorialPageId) -> Void
     public let onChangeIncludeRinse: (Bool) -> Void
     public let onSetReminders: (Bool, @escaping (Bool) -> Void) -> Void
     public let onSetReminderTimes: (Int, Int) -> Void
@@ -92,6 +94,7 @@ public struct ProfileAndSettingsSheet: View {
         onChangeReducedMotion: @escaping (Bool) -> Void,
         onChangeScrubWhileMoving: @escaping (Bool) -> Void = { _ in },
         onChangeScrubWithLeftShift: @escaping (Bool) -> Void = { _ in },
+        onTutorialDemoSound: @escaping (TutorialPageId) -> Void = { _ in },
         onChangeIncludeRinse: @escaping (Bool) -> Void = { _ in },
         onSetReminders: @escaping (Bool, @escaping (Bool) -> Void) -> Void = { _, done in done(false) },
         onSetReminderTimes: @escaping (Int, Int) -> Void = { _, _ in },
@@ -130,6 +133,7 @@ public struct ProfileAndSettingsSheet: View {
         self.onChangeReducedMotion = onChangeReducedMotion
         self.onChangeScrubWhileMoving = onChangeScrubWhileMoving
         self.onChangeScrubWithLeftShift = onChangeScrubWithLeftShift
+        self.onTutorialDemoSound = onTutorialDemoSound
         self.onChangeIncludeRinse = onChangeIncludeRinse
         self.onSetReminders = onSetReminders
         self.onSetReminderTimes = onSetReminderTimes
@@ -137,6 +141,36 @@ public struct ProfileAndSettingsSheet: View {
         self.onToggleProMotionTelemetry = onToggleProMotionTelemetry
         self.onReplayCosmicIntro = onReplayCosmicIntro
         self.onEraseSave = onEraseSave
+    }
+
+    #if os(macOS)
+    /// "Scrub automatically while moving": this toggle and the Controls screen's Scrub choice are one
+    /// value, and either one tells the coordinator.
+    private var scrubAutoBinding: Binding<Bool> {
+        Binding(get: { scrubWhileMoving }, set: { on in
+            scrubWhileMoving = on
+            onChangeScrubWhileMoving(on)
+        })
+    }
+
+    /// Left Shift from the Controls screen (its own row shows the Shift warning first).
+    private var leftShiftBinding: Binding<Bool> {
+        Binding(get: { scrubWithLeftShift }, set: { on in
+            shiftWarnOpen = false
+            scrubWithLeftShift = on
+            onChangeScrubWithLeftShift(on)
+        })
+    }
+    #endif
+
+    /// The Controls screen, pushed inside this sheet's NavigationStack (J5).
+    private var controlsScreen: some View {
+        #if os(macOS)
+        ControlsScreen(placement: .pushed, scrubAuto: scrubAutoBinding, leftShift: leftShiftBinding, reduceMotion: reducedMotion, onDemoSound: onTutorialDemoSound)
+        #else
+        // iPhone and iPad have no keyboard play in this release: no Scrub choice, no Left Shift.
+        ControlsScreen(placement: .pushed, scrubAuto: .constant(false), leftShift: .constant(false), reduceMotion: reducedMotion, onDemoSound: onTutorialDemoSound)
+        #endif
     }
 
     #if os(macOS)
@@ -266,14 +300,28 @@ public struct ProfileAndSettingsSheet: View {
                         #if os(macOS)
                         // Keyboard and controller players: moving scrubs, no button to hold (web twin:
                         // #btn-toggle-auto-scrub). iPhone and iPad have no keyboard play in this release.
-                        Toggle(L10n.t("Scrub automatically while moving"), isOn: $scrubWhileMoving)
+                        Toggle(L10n.t("Scrub automatically while moving"), isOn: scrubAutoBinding)
                             .font(.system(.subheadline, design: .rounded, weight: .medium))
                             .tint(MLTheme.cyanAccent)
-                            .onChange(of: scrubWhileMoving) { _, next in
-                                onChangeScrubWhileMoving(next)
-                            }
                         leftShiftRow
                         #endif
+                        // Every control and its options (§2.13), on every OS; the toggles above stay.
+                        NavigationLink {
+                            controlsScreen
+                        } label: {
+                            HStack {
+                                Label(L10n.t("Controls"), systemImage: "slider.horizontal.3")
+                                    .font(.system(.subheadline, design: .rounded, weight: .medium))
+                                    .foregroundStyle(MLTheme.textPrimary)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(.footnote, weight: .semibold))
+                                    .foregroundStyle(MLTheme.textSecondary)
+                                    .accessibilityHidden(true)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                         if duoFoldSeen {
                             Toggle(L10n.t("Left-Handed"), isOn: $leftHanded)
                                 .font(.system(.subheadline, design: .rounded, weight: .medium))

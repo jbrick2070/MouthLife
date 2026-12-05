@@ -1210,5 +1210,13 @@
  "Touch scrubs while you hold.": "タッチは、おしている間みがきます。",
  "Use the pad: drag to move. Holding it scrubs, even when you rest.": "パッドを使います。ドラッグでいどう。おしているとみがけます。止まっていてもみがけます。",
  "When \"Tap to Zip!\" shows near a narrow gap, tap it to floss through. Until then it reads \"Closer to Zip\".": "せまいすき間の近くに「タップしてジップ！」が出たら、タップしてフロスで通りぬけます。それまでは「もっと近づいてジップ」と出ます。",
- "Zip": "ジップ"
+ "Zip": "ジップ",
+ "Touch and hold the city. The brush heads for your finger and scrubs while your finger is down.": "街をタッチしたままにします。ブラシは指の方へ向かい、指を置いている間磨きます。",
+ "Or use the thumbstick: drag to move. Holding it scrubs, even when you rest.": "またはスティックを使います。ドラッグで移動します。押していると、止まっていても磨けます。",
+ "One finger steers at a time.": "一度に操作できるのは指1本だけです。",
+ "Tap FLOSS for a Floss that aims itself, or drag from FLOSS to aim, then let go. Double-tap the city for a quick Floss.": "フロスをタップすると自動で狙ってフロスします。フロスからドラッグして狙い、指を離しても使えます。街をダブルタップすると素早くフロスできます。",
+ "With iPhone Duo open flat, the stick and buttons sit at the outer edges. Left-Handed swaps the pages.": "iPhone Duoを平らに開くと、スティックとボタンは外側の端にあります。左利き用でページが入れ替わります。",
+ "Double-tap the city": "街をダブルタップ",
+ "Tap on, tap off": "タップでオン/オフ",
+ "iPhone Duo": "iPhone Duo"
 }

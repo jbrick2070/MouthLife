@@ -417,7 +417,9 @@ public struct RootContentView: View {
                         autoScrubOn: coordinator.scrubWhileMoving,
                         onSetAutoScrub: { on in coordinator.setScrubWhileMoving(on) },
                         leftShiftOn: coordinator.scrubWithLeftShift,
-                        onSetLeftShift: { on in coordinator.setScrubWithLeftShift(on) }
+                        onSetLeftShift: { on in coordinator.setScrubWithLeftShift(on) },
+                        reduceMotion: coordinator.reducedMotion,
+                        onTutorialDemoSound: { pageId in coordinator.playTutorialDemoSound(pageId) }
                     )
                     .transition(.opacity)
                 }
@@ -574,6 +576,7 @@ public struct RootContentView: View {
                         onChangeReducedMotion: { red in coordinator.setReducedMotion(red) },
                         onChangeScrubWhileMoving: { on in coordinator.setScrubWhileMoving(on) },
                         onChangeScrubWithLeftShift: { on in coordinator.setScrubWithLeftShift(on) },
+                        onTutorialDemoSound: { pageId in coordinator.playTutorialDemoSound(pageId) },
                         onChangeIncludeRinse: { on in coordinator.setIncludeRinse(on) },
                         onSetReminders: { on, done in coordinator.setReminders(on, done: done) },
                         onSetReminderTimes: { morning, evening in coordinator.setReminderTimes(morning: morning, evening: evening) },

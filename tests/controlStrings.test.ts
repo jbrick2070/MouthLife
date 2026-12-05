@@ -90,8 +90,18 @@ const SHIP2_22GB_STRINGS: Record<string, string> = {
   'controls.toast.keys': 'Keyboard connected. Controls are in Pause.',
 };
 
+/** Slice 2.2g-c: the native Controls screen's own words (the rest it shares with the web list above). */
+const SHIP2_22GC_STRINGS: Record<string, string> = {
+  'controls.touch.steer.native': 'Touch and hold the city. The brush heads for your finger and scrubs while your finger is down.',
+  'controls.touch.stick.native': 'Or use the thumbstick: drag to move. Holding it scrubs, even when you rest.',
+  'controls.touch.oneFinger': 'One finger steers at a time.',
+  'controls.touch.floss.native': 'Tap FLOSS for a Floss that aims itself, or drag from FLOSS to aim, then let go. Double-tap the city for a quick Floss.',
+  'controls.touch.duo': 'With iPhone Duo open flat, the stick and buttons sit at the outer edges. Left-Handed swaps the pages.',
+  'controls.picture.doubleTap.native': 'Double-tap the city',
+};
+
 /** Existing strings the screen reuses (translated before this slice). */
-const REUSED = ['Done', 'How to play', 'Move', 'Floss', 'Surge', 'Pause', 'Full screen', '🎯 Steer: ON', '🎯 Steer: OFF'];
+const REUSED = ['Done', 'How to play', 'Move', 'Floss', 'Surge', 'Pause', 'Full screen', '🎯 Steer: ON', '🎯 Steer: OFF', 'Left-Handed'];
 
 /** Words that really are the same in a language (checked by hand). */
 const SAME_IN: Record<string, readonly string[]> = {
@@ -101,7 +111,7 @@ const SAME_IN: Record<string, readonly string[]> = {
   Touch: ['de'],
 };
 
-const ALL_STRINGS: Record<string, string> = { ...SHIP1_STRINGS, ...SHIP2_22GB_STRINGS };
+const ALL_STRINGS: Record<string, string> = { ...SHIP1_STRINGS, ...SHIP2_22GB_STRINGS, ...SHIP2_22GC_STRINGS };
 
 const en: string[] = JSON.parse(readFileSync(join(ROOT, 'src/i18n/strings.en.json'), 'utf8'));
 
@@ -119,7 +129,7 @@ describe('controls strings in every language (A31)', () => {
     const buttons = /(^|[\s(/])(A|B|X|Y|LB|RB|LT|RT|L1|R1|L2|R2|ZL|ZR|L3|R3|LS|RS|✕|○|□|△)(?=$|[).,/:]|\s(?![a-z]))/;
     expect('Scrub with A.').toMatch(buttons);
     expect('LB/RB Switch input').toMatch(buttons);
-    for (const english of Object.values(SHIP2_22GB_STRINGS)) expect(english, english).not.toMatch(buttons);
+    for (const english of [...Object.values(SHIP2_22GB_STRINGS), ...Object.values(SHIP2_22GC_STRINGS)]) expect(english, english).not.toMatch(buttons);
   });
 
   describe.each(LOCALES)('%s', (lang) => {

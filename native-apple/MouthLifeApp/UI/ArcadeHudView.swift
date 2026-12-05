@@ -38,6 +38,9 @@ public struct ArcadeHudView: View {
     /// "Also scrub with Left Shift" is on (Mac only in this release), and the pause card's toggle for it.
     private let leftShiftOn: Bool
     private let onSetLeftShift: (Bool) -> Void
+    /// The Controls screen's tutorial: the player's Less Camera Motion and the guide's demo sounds.
+    private let reduceMotion: Bool
+    private let onTutorialDemoSound: (TutorialPageId) -> Void
 
     /// The Floss ring's drag; resets by itself if the touch is cancelled.
     @GestureState private var flossDragOffset: CGSize = .zero
@@ -48,12 +51,19 @@ public struct ArcadeHudView: View {
     /// touch does nothing until it is lifted, as on the web (`releaseThumbPad`).
     @State private var stickLatched: Bool = false
     @State private var pauseCard: UUID?
+    /// The Controls screen is open over the pause card (a sheet, on every OS; slice 2.2g-c).
+    @State private var controlsOpen = false
+    /// The pause card was opened by a controller's Menu button: the Controls screen opens on the
+    /// Controller section (§2.13, the input in use).
+    @State private var pausedByPad = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     #if os(macOS)
     @Environment(\.macArcadeKeyboardFocus) private var keyboardFocus
     @FocusState private var resumeFocused: Bool
+    /// Focus comes back to the Controls button when the Controls screen closes.
+    @FocusState private var controlsFocused: Bool
     /// "Why?" on the Full Keyboard Access line is open.
     @State private var fkaWhyOpen = false
     /// The Shift warning is open: Left Shift was asked for and is not yet confirmed.
@@ -95,6 +105,7 @@ public struct ArcadeHudView: View {
         shiftWarnOpen = false
         #endif
         releaseStick()
+        pausedByPad = false
         pauseCard = UUID()
     }
 
@@ -144,8 +155,12 @@ public struct ArcadeHudView: View {
         autoScrubOn: Bool = false,
         onSetAutoScrub: @escaping (Bool) -> Void = { _ in },
         leftShiftOn: Bool = false,
-        onSetLeftShift: @escaping (Bool) -> Void = { _ in }
+        onSetLeftShift: @escaping (Bool) -> Void = { _ in },
+        reduceMotion: Bool = false,
+        onTutorialDemoSound: @escaping (TutorialPageId) -> Void = { _ in }
     ) {
+        self.reduceMotion = reduceMotion
+        self.onTutorialDemoSound = onTutorialDemoSound
         self.autoScrubOn = autoScrubOn
         self.onSetAutoScrub = onSetAutoScrub
         self.leftShiftOn = leftShiftOn
@@ -251,6 +266,18 @@ public struct ArcadeHudView: View {
                     fkaLine
                     #endif
 
+                    // Every control and its options (§2.13): a sheet over the card, which stays up.
+                    Button {
+                        controlsOpen = true
+                    } label: {
+                        Label(L10n.t("Controls"), systemImage: "slider.horizontal.3")
+                    }
+                    .buttonStyle(MLGlassPillButtonStyle())
+                    #if os(macOS)
+                    .focused($controlsFocused)
+                    .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
+                    #endif
+
                     HStack(spacing: 12) {
                         Button(L10n.t("Resume")) {
                             closePauseCard()
@@ -335,6 +362,7 @@ public struct ArcadeHudView: View {
         .onChange(of: keyboardFocus?.gamepadPauseRequest) { _, _ in
             if !isPausedSheet, keyboardFocus?.consumeGamepadPauseRequest(for: gamepadPauseStage) == true {
                 openPauseCard()
+                pausedByPad = true
             }
         }
         .onChange(of: keyboardFocus?.gamepadResumeRequest) { _, _ in
@@ -345,6 +373,24 @@ public struct ArcadeHudView: View {
         }
         #endif
         .onDisappear { onVirtualStickMove(0, 0, false) }
+        .sheet(isPresented: $controlsOpen, onDismiss: {
+            #if os(macOS)
+            if isPausedSheet { controlsFocused = true }
+            #endif
+        }) {
+            ControlsScreen(
+                placement: .sheet,
+                scrubAuto: Binding(get: { autoScrubOn }, set: { onSetAutoScrub($0) }),
+                leftShift: Binding(get: { leftShiftOn }, set: { onSetLeftShift($0) }),
+                startInput: pausedByPad ? .pad : nil,
+                reduceMotion: reduceMotion,
+                onDemoSound: onTutorialDemoSound
+            )
+        }
+        // The card closing (Resume by a controller, the stage ending) takes the screen with it.
+        .onChange(of: isPausedSheet) { _, paused in
+            if !paused { controlsOpen = false }
+        }
     }
 
     @ViewBuilder
@@ -511,6 +557,8 @@ public struct ArcadeHudView: View {
                 .foregroundStyle(MLTheme.textPrimary)
         }
         .buttonStyle(.plain)
+        // A37: the Controls screen's Touch section calls it the pause button.
+        .accessibilityLabel(L10n.t("Pause"))
     }
 
     /// How clean the city is, over the zone bar (one segment per zone).

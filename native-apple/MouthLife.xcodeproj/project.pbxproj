@@ -64,6 +64,7 @@
 		7E0D0C000000000000000011 /* DuoHingeReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E0D0C000000000000000001 /* DuoHingeReader.swift */; };
 		7C0A14000000000000000021 /* MouthLifeWatchUI in Frameworks */ = {isa = PBXBuildFile; productRef = 7C0A14000000000000000031 /* MouthLifeWatchUI */; };
 		FA422C8939196D341AB49DF7 /* ProfileAndSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FCB3D2C8E1B5ABFA1741026 /* ProfileAndSettingsSheet.swift */; };
+		7C0A18000000000000000001 /* ControlsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C0A18000000000000000002 /* ControlsScreen.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -152,6 +153,7 @@
 		850EA58EF72EEF9D81393447 /* MouthLife3DViewport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MouthLife3DViewport.swift; path = MouthLifeApp/Render/MouthLife3DViewport.swift; sourceTree = "<group>"; };
 		8738225AC4938AA2222183FA /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Assets.xcassets; path = MouthLifeApp/Assets.xcassets; sourceTree = "<group>"; };
 		8FCB3D2C8E1B5ABFA1741026 /* ProfileAndSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ProfileAndSettingsSheet.swift; path = MouthLifeApp/UI/Sheets/ProfileAndSettingsSheet.swift; sourceTree = "<group>"; };
+		7C0A18000000000000000002 /* ControlsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ControlsScreen.swift; path = MouthLifeApp/UI/Sheets/ControlsScreen.swift; sourceTree = "<group>"; };
 		7C0A14000000000000000001 /* BrushOverviewPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = BrushOverviewPanel.swift; path = MouthLifeApp/UI/BrushOverviewPanel.swift; sourceTree = "<group>"; };
 		7E0D0C000000000000000001 /* DuoHingeReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = DuoHingeReader.swift; path = MouthLifeApp/UI/DuoHingeReader.swift; sourceTree = "<group>"; };
 		9396B3C7425C92956AD99A31 /* BrushAlongView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = BrushAlongView.swift; path = MouthLifeApp/UI/BrushAlongView.swift; sourceTree = "<group>"; };
@@ -239,6 +241,7 @@
 				2B58A49FD759014C0A76CDB8 /* DentalChartSheet.swift */,
 				112D0164C1E00B5EAD4CA50F /* HistoryAlmanacSheet.swift */,
 				8FCB3D2C8E1B5ABFA1741026 /* ProfileAndSettingsSheet.swift */,
+				7C0A18000000000000000002 /* ControlsScreen.swift */,
 				A7C464F541F76BF11934DC2D /* SyncSaveSheet.swift */,
 				0151FCF4B3CD9B5A0C19AAFB /* UpgradeLabSheet.swift */,
 				7C0A11000000000000000002 /* PhoneWatchBridge.swift */,
@@ -474,6 +477,7 @@
 				8925FC778E80747D37F530E8 /* DentalChartSheet.swift in Sources */,
 				C8EBF400292A95FAEC3331AA /* HistoryAlmanacSheet.swift in Sources */,
 				FA422C8939196D341AB49DF7 /* ProfileAndSettingsSheet.swift in Sources */,
+				7C0A18000000000000000001 /* ControlsScreen.swift in Sources */,
 				06C97DB9354A31AB771A4B6F /* SyncSaveSheet.swift in Sources */,
 				BD73DEFA5F53F745C560E3CE /* UpgradeLabSheet.swift in Sources */,
 				7C0A11000000000000000001 /* PhoneWatchBridge.swift in Sources */,
