@@ -1,6 +1,7 @@
 package org.mouthlife.plaque.wear
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -42,6 +43,9 @@ class MainActivity : ComponentActivity() {
     private val changed: () -> Unit = { version++ }
     /** The Start or Resume that waits for the notification question to be answered. */
     private var waitingAction: FaceAction? = null
+    // lint asks for androidx.fragment 1.3.0+ (the Tile's complication library brings an older one
+    // in); no fragment is used here: this is a ComponentActivity, whose result API is its own
+    @SuppressLint("InvalidFragmentVersionForActivityResult")
     private val askNotices = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
         WatchRuntimeHost.note("notifications ${if (allowed) "allowed" else "not allowed"}")
         val action = waitingAction
