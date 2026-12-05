@@ -1,12 +1,12 @@
 # Wear OS settlement: the §3.4 state table (W2a)
 
-Status: **revised after review, 2026-12-04; not frozen.** Written before any settlement code or
-fixture, as `docs/wearos-plan.md` §10 (W2a) asks, then revised to the review resolution (four
-Astra rounds): the nine questions of the first draft are answered (§9), the erase is decided by a
-clock-free erase identity (§3), and about twenty rows are new. Each row becomes one settlement
-fixture or one fault-injection case of §6.2, named by its row id. **The fixtures are not frozen
-yet:** one more reviewer pass confirms this revision first. Row M3's horizon is owner-decided
-(§9).
+Status: **agreed at `ad48f6d` (Astra AGREE, round 6), 2026-12-04; frozen 2026-12-05** as
+`tests/fixtures/watchSettlement.json`, one fixture (or variant) per row id, run by
+`tests/watchSettlement.test.ts` against the real save loader and the three-layer fakes of
+`tests/helpers/watchWorld.ts`. Written before any settlement code or fixture, as
+`docs/wearos-plan.md` §10 (W2a) asks, then revised to the review resolution (four Astra rounds):
+the nine questions of the first draft are answered (§9), the erase is decided by a clock-free
+erase identity (§3), and about twenty rows are new. Row M3's horizon is owner-decided (§9).
 
 Grounded in the code as it stands at `1407697`:
 `src/engine/persistence/SaveSystem.ts` (`commitBrushReward`, `writeSave`, `absorbStoredSave`,
@@ -366,9 +366,7 @@ revision counter is not reset, so the watch accepts the reset settings.
 | Q8 | Every entry the journal holds when it takes an erase is terminal, whatever its date (on a retry: `n <= upToN`, or dated at or before the cutoff). T5 and T6 deleted. An unseen brush arriving later is judged by date, as on Apple. | T1–T4, E9, E14a |
 | Q9 | Quiet: N3/N5/N6 store, ack, show nothing. A re-pay emits `pacer:complete`. | N3–N13 |
 
-**Open:**
-
-1. One more reviewer pass on this revision before any settlement fixture is frozen.
+**Open:** none. The reviewer pass on this revision agreed (`ad48f6d`); the fixtures are frozen.
 
 **Decided:** M3's double-pay horizon. Owner decision 2026-12-04: accepted, same horizon as Apple's 200-id ledger (the owner's answer: "Yes, match Apple").
 

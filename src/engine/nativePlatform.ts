@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import type { WatchJournalPort } from './persistence/watchImport';
 
 interface GamepadWindowFocus {
   focused: boolean;
@@ -271,4 +272,18 @@ export function onNativeTtsUtterance(
     disposed = true;
     void handle?.remove();
   };
+}
+
+/**
+ * The Wear OS watch journal (docs/wearos-plan.md §3.4), the native store the phone's watch
+ * settlement reads. W5 adds it to the Android plugin and wires it here; until then no build has
+ * one, and the settlement runs as on the web (erase identity, kept copies, the phone's note).
+ */
+export function isNativeWatchJournalAvailable(): boolean {
+  return false;
+}
+
+/** The watch journal's port, or null on a build without one (every build before W5). */
+export function nativeWatchJournal(): WatchJournalPort | null {
+  return null;
 }

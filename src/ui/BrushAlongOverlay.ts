@@ -45,6 +45,7 @@ import {
   clearPendingBrush,
   holdBrushLock,
   newBrushSessionId,
+  noteEraseId,
   settleBrush,
   writePendingBrush,
 } from '../engine/persistence/pendingBrush';
@@ -910,6 +911,7 @@ export class BrushAlongOverlay implements OverlayView {
       fullBrush: BrushCheckpoint.countsAsFull(brushedSec),
       flossDone: false,
       rinseStepOff: !this.includeRinse,
+      eraseId: noteEraseId(this.saveSys.getSave()),
     });
   }
 
@@ -925,6 +927,7 @@ export class BrushAlongOverlay implements OverlayView {
       fullBrush: this.fullBrush,
       flossDone: this.completedFloss,
       rinseStepOff: !this.includeRinse,
+      eraseId: noteEraseId(this.saveSys.getSave()),
     });
   }
 

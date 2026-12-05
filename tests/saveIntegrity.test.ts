@@ -18,6 +18,7 @@ import {
   migrateSave,
   truncateDisplayName,
   type StorageLike,
+  readKeptCopy,
 } from '../src/engine/persistence/SaveSystem';
 import { UPGRADE_CATALOG } from '../src/config/upgrades';
 import type { ScoreBreakdown } from '../src/engine/types';
@@ -170,7 +171,7 @@ describe('H02: a save this version cannot read is never overwritten', () => {
     sys.recordMissionCompletion({ mode: 'ARCADE', worldId: 'world_1', won: true, breakdown: win, historyNoteIds: [], nowEpochMs: T0 + 2 });
     sys.flushIfChanged(T0 + 3);
     expect(storage.getItem(SAVE_STORAGE_KEY)).toBe(raw);
-    expect(storage.getItem(SAVE_UNREADABLE_COPY_KEY)).toBe(raw);
+    expect(readKeptCopy(storage.getItem(SAVE_UNREADABLE_COPY_KEY))?.raw).toBe(raw);
     // Play went on in memory.
     expect(sys.getSave().worlds.world_1.completed).toBe(true);
   });
@@ -199,7 +200,7 @@ describe('H02: a save this version cannot read is never overwritten', () => {
       expect(sys.getSave().playerProfile).toBe(profile);
       expect(profile.displayName).toBe('My edits');
       expect(storage.getItem(SAVE_STORAGE_KEY)).toBe(newerRaw);
-      expect(storage.getItem(SAVE_UNREADABLE_COPY_KEY)).toBe(newerRaw);
+      expect(readKeptCopy(storage.getItem(SAVE_UNREADABLE_COPY_KEY))?.raw).toBe(newerRaw);
       expect(save.saveRevision).toBe(revision + (route === 'save' ? 1 : 0));
       expect(updates).toBe(route === 'save' ? 1 : 0);
     }
@@ -213,7 +214,7 @@ describe('H02: a save this version cannot read is never overwritten', () => {
     a.getSave().fluorideIons = 15;
     a.save(a.getSave(), T0 + 1);
 
-    expect(storage.getItem(SAVE_UNREADABLE_COPY_KEY)).toBe(damaged);
+    expect(readKeptCopy(storage.getItem(SAVE_UNREADABLE_COPY_KEY))?.raw).toBe(damaged);
     expect(stored(storage)).toMatchObject({ schemaVersion: 2, fluorideIons: 15 });
     expect(a.isPersistenceSuspended()).toBe(false);
   });
@@ -246,7 +247,7 @@ describe('H02: a save this version cannot read is never overwritten', () => {
     a.importSyncCode(code, T0 + 3);
     expect(a.isPersistenceSuspended()).toBe(false);
     expect(stored(storage)).toMatchObject({ schemaVersion: 2, fluorideIons: 24 });
-    expect(storage.getItem(SAVE_UNREADABLE_COPY_KEY)).toBe(newerRaw);
+    expect(readKeptCopy(storage.getItem(SAVE_UNREADABLE_COPY_KEY))?.raw).toBe(newerRaw);
   });
 
   it('can erase a newer save and its recovery copy after suspension', () => {
@@ -255,7 +256,7 @@ describe('H02: a save this version cannot read is never overwritten', () => {
     storage.setItem(SAVE_STORAGE_KEY, newerRaw);
     a.refreshFromStorage(T0 + 1);
     expect(a.isPersistenceSuspended()).toBe(true);
-    expect(storage.getItem(SAVE_UNREADABLE_COPY_KEY)).toBe(newerRaw);
+    expect(readKeptCopy(storage.getItem(SAVE_UNREADABLE_COPY_KEY))?.raw).toBe(newerRaw);
 
     a.eraseSaveAndKeptCopies(T0 + 2);
     expect(a.isPersistenceSuspended()).toBe(false);
@@ -271,7 +272,7 @@ describe('H02: a save this version cannot read is never overwritten', () => {
     sys.resetToFreshSave(T0 + 1);
     expect(sys.isPersistenceSuspended()).toBe(false);
     expect(stored(storage).schemaVersion).toBe(2);
-    expect(storage.getItem(SAVE_UNREADABLE_COPY_KEY)).toBe(raw);
+    expect(readKeptCopy(storage.getItem(SAVE_UNREADABLE_COPY_KEY))?.raw).toBe(raw);
   });
 
   it('keeps the bytes of a damaged save before starting fresh', () => {
@@ -280,7 +281,7 @@ describe('H02: a save this version cannot read is never overwritten', () => {
     const sys = new SaveSystem(new EventBus(), storage);
     sys.load(T0);
     expect(sys.getLoadOutcome()).toBe('unreadable');
-    expect(storage.getItem(SAVE_UNREADABLE_COPY_KEY)).toBe(raw);
+    expect(readKeptCopy(storage.getItem(SAVE_UNREADABLE_COPY_KEY))?.raw).toBe(raw);
     expect(stored(storage).schemaVersion).toBe(2);
     expect(sys.isPersistenceSuspended()).toBe(false);
   });
@@ -301,7 +302,7 @@ describe('H02: a save this version cannot read is never overwritten', () => {
     const save = sys.load(T0);
     expect(save.fluorideIons).toBe(300);
     sys.save(save, T0 + 1);
-    expect(storage.getItem(SAVE_V1_COPY_KEY)).toBe(raw);
+    expect(readKeptCopy(storage.getItem(SAVE_V1_COPY_KEY))?.raw).toBe(raw);
     expect(stored(storage).fluorideIons).toBe(300);
   });
 });
