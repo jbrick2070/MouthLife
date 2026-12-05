@@ -28,6 +28,12 @@ android {
         // Keep ~42 MB of bundled audio uncompressed so AssetManager.openFd() can seek/stream cleanly.
         noCompress += ['m4a', 'mp3', 'ogg', 'wav', 'aac']
     }
+    testOptions {
+        unitTests.all {
+            // the fixture files the watch journal's tests replay with Kotlin and TypeScript (W5a)
+            systemProperty 'mouthlife.fixtures', rootProject.file('../tests/fixtures').absolutePath
+        }
+    }
     buildTypes {
         release {
             // R8 shrinks the Java side of the bundle (about 1.5 to 2 MB); the optimize defaults are
@@ -50,6 +56,8 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    // the watch's Data Layer (W5): WatchListenerService and PlayDataLayer
+    implementation "com.google.android.gms:play-services-wearable:$playServicesWearableVersion"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

@@ -1,0 +1,402 @@
+{
+  "version": 1,
+  "about": "The phone's watch journal (docs/wearos-plan.md §3.3, §3.4; slice W5a), as scripts of journal operations with the state expected after them. Hand-written from the state table (docs/wearos-settlement-state-table.md) and the reference model FakeJournal in tests/helpers/watchWorld.ts. Replayed by tests/watchJournal.test.ts against FakeJournal and by android/app/src/test/.../WatchJournalFixtureTest.java against the Java WatchJournal, its serial put/delete queue and a fake Data Layer, so the two stay twins. Ops: item, items, ackItem, dropItem, receive, answered, answerAll, erased, eraseMany, bind, retire, ownAcks, run, hold, stepRead, release, kill, reload, unreadable, readable, throws, check. Times: nowSec on the phone's clock, record times in the item, cutoffs in ms. A record item is the wire map {kind brush, v 1, id, brushed 120, floss timed, rinse timed, rinseOffered true, at} plus brushAt when given, then 'dict' merged over it; 'from' is 'watch' (another node) unless given.",
+  "answers": {
+    "full100": { "ions": 100, "stamp": true, "full": true },
+    "full75": { "ions": 75, "stamp": true, "full": true },
+    "tip5": { "ions": 5, "stamp": false, "full": false },
+    "zero": { "ions": 0, "stamp": false, "full": false }
+  },
+  "cases": [
+    {
+      "id": "append-answer-ack",
+      "rows": ["N0", "N2", "N8"],
+      "title": "A watch brush is appended as received; an answer gets the first seq; the queue puts the ack from the journal",
+      "steps": [
+        { "do": "item", "id": "A", "at": 1799999400 },
+        { "do": "receive", "nowSec": 1800000000 },
+        { "do": "check", "header": { "eraseId": "root", "seen": ["root"], "cutoffMs": 0, "lastN": 1, "seqN": 0 },
+          "entries": { "A": { "state": "R", "n": 1, "receivedAtSec": 1800000000, "record": true } }, "acks": { "A": null } },
+        { "do": "answered", "id": "A", "answer": "full100", "eraseId": "current", "ok": true },
+        { "do": "check", "entries": { "A": { "state": "A", "seq": 1, "answer": "full100", "record": true } }, "acks": { "A": null } },
+        { "do": "reload" },
+        { "do": "run" },
+        { "do": "check", "header": { "seqN": 1 }, "acks": { "A": { "answer": "full100", "seq": 1 } }, "count": 1 }
+      ]
+    },
+    {
+      "id": "G15",
+      "rows": ["G15"],
+      "title": "A brush item from this phone, or under another path, is not appended",
+      "steps": [
+        { "do": "item", "id": "Z", "at": 1799999400, "from": "phone" },
+        { "do": "item", "id": "Y", "at": 1799999400, "path": "/mouthlife/other/Y" },
+        { "do": "receive", "nowSec": 1800000000 },
+        { "do": "check", "header": { "lastN": 0 }, "entries": { "Z": { "state": "none" }, "Y": { "state": "none" } }, "count": 0 }
+      ]
+    },
+    {
+      "id": "G16",
+      "rows": ["G16"],
+      "title": "A record the codec rejects is not appended; a newer watch's record and a clamped one are",
+      "steps": [
+        { "do": "item", "id": "Q", "at": 1799999400, "dict": { "floss": "bogus" } },
+        { "do": "item", "id": "R", "at": 1799999400, "path": "/mouthlife/brush/R", "dict": { "id": "" } },
+        { "do": "item", "id": "S", "at": 1799999400, "path": "/mouthlife/brush/S", "dict": { "id": "not-S" } },
+        { "do": "item", "id": "K", "at": 1799999400, "dict": { "kind": "ack" } },
+        { "do": "item", "id": "V", "at": 1799999400, "dict": { "v": 2, "future": true } },
+        { "do": "item", "id": "W", "at": 1799999400, "brushAt": 1799999900, "dict": { "brushed": 500 } },
+        { "do": "receive", "nowSec": 1800000000 },
+        { "do": "check", "header": { "lastN": 2 },
+          "entries": { "Q": { "state": "none" }, "R": { "state": "none" }, "S": { "state": "none" }, "K": { "state": "none" },
+                       "V": { "state": "R", "n": 1, "record": true }, "W": { "state": "R", "n": 2, "record": true } },
+          "acks": { "Q": null, "R": null, "S": null } }
+      ]
+    },
+    {
+      "id": "redelivery",
+      "rows": ["G14", "N12"],
+      "title": "A known id with an answer is not appended again: its seq is raised, once per pass, and the ack put again",
+      "steps": [
+        { "do": "item", "id": "A", "at": 1799999400 },
+        { "do": "item", "id": "B", "at": 1799999400 },
+        { "do": "receive", "nowSec": 1800000000 },
+        { "do": "answered", "id": "A", "answer": "full100", "eraseId": "current", "ok": true },
+        { "do": "run" },
+        { "do": "check", "acks": { "A": { "answer": "full100", "seq": 1 } } },
+        { "do": "receive", "nowSec": 1800000010 },
+        { "do": "check", "header": { "lastN": 2, "seqN": 2 }, "entries": { "A": { "state": "A", "n": 1, "seq": 2 }, "B": { "state": "R", "n": 2 } } },
+        { "do": "run" },
+        { "do": "check", "acks": { "A": { "answer": "full100", "seq": 2 }, "B": null } },
+        { "do": "receive", "nowSec": 1800000020 },
+        { "do": "run" },
+        { "do": "check", "header": { "seqN": 3 }, "entries": { "A": { "seq": 3 } }, "acks": { "A": { "answer": "full100", "seq": 3 } } },
+        { "do": "dropItem", "id": "A" },
+        { "do": "receive", "nowSec": 1800000030 },
+        { "do": "check", "header": { "seqN": 3 }, "entries": { "A": { "seq": 3 } } }
+      ]
+    },
+    {
+      "id": "seq-journal-wide",
+      "rows": ["N9", "N14"],
+      "title": "Seqs come from one journal-wide counter: a corrected answer always goes out above every seq before it",
+      "steps": [
+        { "do": "item", "id": "A", "at": 1799999400 },
+        { "do": "item", "id": "B", "at": 1799999400 },
+        { "do": "receive", "nowSec": 1800000000 },
+        { "do": "answered", "id": "A", "answer": "full100", "eraseId": "current", "ok": true },
+        { "do": "answered", "id": "B", "answer": "tip5", "eraseId": "current", "ok": true },
+        { "do": "answered", "id": "A", "answer": "full75", "eraseId": "current", "ok": true },
+        { "do": "run" },
+        { "do": "check", "header": { "seqN": 3 }, "entries": { "A": { "seq": 3, "answer": "full75" }, "B": { "seq": 2, "answer": "tip5" } },
+          "acks": { "A": { "answer": "full75", "seq": 3 }, "B": { "answer": "tip5", "seq": 2 } } }
+      ]
+    },
+    {
+      "id": "answered-refused",
+      "rows": ["G13", "G13b"],
+      "title": "An answer carrying another erase id, or for an id the journal does not hold, is refused and changes nothing",
+      "steps": [
+        { "do": "item", "id": "A", "at": 1799999400 },
+        { "do": "receive", "nowSec": 1800000000 },
+        { "do": "answered", "id": "A", "answer": "full100", "eraseId": "e-old", "ok": false },
+        { "do": "answered", "id": "Z", "answer": "full100", "eraseId": "current", "ok": false },
+        { "do": "run" },
+        { "do": "check", "header": { "seqN": 0 }, "entries": { "A": { "state": "R" }, "Z": { "state": "none" } }, "acks": { "A": null, "Z": null } }
+      ]
+    },
+    {
+      "id": "erase-at-once",
+      "rows": ["T1", "T2", "T3", "T4", "E2"],
+      "title": "Erase step 2: every entry present becomes terminal whatever its date; the save's answer wins, else the journal's, else unresolved",
+      "steps": [
+        { "do": "item", "id": "A", "at": 1799999400 },
+        { "do": "item", "id": "B", "at": 1799999400 },
+        { "do": "item", "id": "C", "at": 1800009000 },
+        { "do": "receive", "nowSec": 1800000000 },
+        { "do": "answered", "id": "A", "answer": "full100", "eraseId": "current", "ok": true },
+        { "do": "run" },
+        { "do": "erased", "id": "e1", "superseded": ["root"], "cutoffMs": 1800000000000, "upToN": 3,
+          "answers": { "A": "full100", "B": "tip5" }, "atOnce": true, "result": "applied" },
+        { "do": "check", "header": { "eraseId": "e1", "seen": ["root", "e1"], "cutoffMs": 1800000000000, "lastN": 3, "seqN": 2 },
+          "entries": { "A": { "state": "T", "answer": "full100", "seq": 1, "n": 1, "receivedAtSec": 1800000000, "record": false },
+                       "B": { "state": "T", "answer": "tip5", "seq": 2, "n": 2, "record": false },
+                       "C": { "state": "Tu", "n": 3, "receivedAtSec": 1800000000, "record": false } } },
+        { "do": "reload" },
+        { "do": "run" },
+        { "do": "check", "acks": { "A": { "answer": "full100", "seq": 1 }, "B": { "answer": "tip5", "seq": 2 }, "C": null } },
+        { "do": "answered", "id": "A", "answer": "full100", "eraseId": "root", "ok": false },
+        { "do": "answered", "id": "C", "answer": "zero", "eraseId": "current", "ok": true },
+        { "do": "run" },
+        { "do": "check", "header": { "seqN": 3 }, "entries": { "C": { "state": "T", "answer": "zero", "seq": 3, "record": false } },
+          "acks": { "C": { "answer": "zero", "seq": 3 } } }
+      ]
+    },
+    {
+      "id": "erase-answer-wins",
+      "rows": ["T1", "N14b"],
+      "title": "At the erase the save's stored answer wins over the journal's: recorded under a new seq and put",
+      "steps": [
+        { "do": "item", "id": "A", "at": 1799999400 },
+        { "do": "receive", "nowSec": 1800000000 },
+        { "do": "answered", "id": "A", "answer": "full100", "eraseId": "current", "ok": true },
+        { "do": "run" },
+        { "do": "erased", "id": "e1", "superseded": [], "cutoffMs": 1800000000000, "answers": { "A": "tip5" }, "atOnce": true, "result": "applied" },
+        { "do": "run" },
+        { "do": "check", "entries": { "A": { "state": "T", "answer": "tip5", "seq": 2 } }, "acks": { "A": { "answer": "tip5", "seq": 2 } } }
+      ]
+    },
+    {
+      "id": "erase-idempotent",
+      "rows": ["E3", "E7", "E14b"],
+      "title": "watchErased is idempotent on its id: the current id is agreed, a seen one superseded; nothing changes",
+      "steps": [
+        { "do": "erased", "id": "e1", "superseded": ["s1", "root"], "cutoffMs": 2000000, "answers": {}, "atOnce": true, "result": "applied" },
+        { "do": "check", "header": { "eraseId": "e1", "seen": ["root", "s1", "e1"], "cutoffMs": 2000000 } },
+        { "do": "erased", "id": "e1", "superseded": [], "cutoffMs": 9000000, "answers": {}, "atOnce": true, "result": "agreed" },
+        { "do": "erased", "id": "s1", "superseded": [], "cutoffMs": 9000000, "answers": {}, "atOnce": true, "result": "superseded" },
+        { "do": "erased", "id": "root", "superseded": [], "cutoffMs": 9000000, "answers": {}, "atOnce": false, "result": "superseded" },
+        { "do": "reload" },
+        { "do": "check", "header": { "eraseId": "e1", "seen": ["root", "s1", "e1"], "cutoffMs": 2000000 } }
+      ]
+    },
+    {
+      "id": "erase-retry-upToN",
+      "rows": ["E6", "E9", "E14a", "A-E5"],
+      "title": "A retried erase applies its boundary: n <= upToN, or dated at or before the cutoff; later entries dated after it stay received",
+      "steps": [
+        { "do": "item", "id": "A", "at": 1799999400 },
+        { "do": "item", "id": "B", "at": 1799999400 },
+        { "do": "receive", "nowSec": 1800000000 },
+        { "do": "item", "id": "C", "at": 1800000500 },
+        { "do": "item", "id": "D", "at": 1800000500, "brushAt": 1800000050 },
+        { "do": "receive", "nowSec": 1800000600 },
+        { "do": "check", "header": { "lastN": 4 } },
+        { "do": "erased", "id": "e1", "superseded": [], "cutoffMs": 1800000100000, "upToN": 2, "answers": { "B": "tip5" }, "atOnce": false, "result": "applied" },
+        { "do": "check", "header": { "eraseId": "e1", "cutoffMs": 1800000100000, "seqN": 1 },
+          "entries": { "A": { "state": "Tu", "n": 1 }, "B": { "state": "T", "answer": "tip5", "seq": 1 },
+                       "C": { "state": "R", "n": 3, "record": true }, "D": { "state": "Tu", "n": 4, "receivedAtSec": 1800000600 } } },
+        { "do": "item", "id": "E", "at": 1800000090 },
+        { "do": "item", "id": "F", "at": 1800000101 },
+        { "do": "receive", "nowSec": 1800000700 },
+        { "do": "check", "header": { "lastN": 6 }, "entries": { "E": { "state": "Tu", "n": 5, "record": false }, "F": { "state": "R", "n": 6, "record": true } } }
+      ]
+    },
+    {
+      "id": "erase-retry-date-only",
+      "rows": ["E14a"],
+      "title": "Without upToN (the journal was unreadable at the erase) only the date test applies: a fast-clock brush stays received",
+      "steps": [
+        { "do": "item", "id": "A", "at": 1799999400 },
+        { "do": "item", "id": "B", "at": 1800090000 },
+        { "do": "receive", "nowSec": 1800000000 },
+        { "do": "erased", "id": "e1", "superseded": [], "cutoffMs": 1800000000000, "answers": {}, "atOnce": false, "result": "applied" },
+        { "do": "check", "entries": { "A": { "state": "Tu" }, "B": { "state": "R", "record": true } } }
+      ]
+    },
+    {
+      "id": "cutoff-never-back",
+      "rows": ["E15"],
+      "title": "The cutoff never moves back: the later of the journal's and the given one",
+      "steps": [
+        { "do": "erased", "id": "e1", "superseded": [], "cutoffMs": 1800000000000, "answers": {}, "atOnce": true, "result": "applied" },
+        { "do": "erased", "id": "e2", "superseded": ["e1"], "cutoffMs": 1700000000000, "answers": {}, "atOnce": true, "result": "applied" },
+        { "do": "check", "header": { "eraseId": "e2", "seen": ["root", "e1", "e2"], "cutoffMs": 1800000000000 } },
+        { "do": "item", "id": "A", "at": 1799999000 },
+        { "do": "receive", "nowSec": 1800000000 },
+        { "do": "check", "entries": { "A": { "state": "Tu" } }, "acks": { "A": null } }
+      ]
+    },
+    {
+      "id": "seen-bounded",
+      "rows": ["E12"],
+      "title": "seenEraseIds keeps the newest 64, root always in it",
+      "steps": [
+        { "do": "eraseMany", "count": 70, "prefix": "x" },
+        { "do": "reload" },
+        { "do": "check", "header": { "eraseId": "x70", "seenCount": 64, "seenFirst": "root", "seenHas": ["x8", "x70"], "seenLacks": ["x7", "x1"] } }
+      ]
+    },
+    {
+      "id": "bind",
+      "rows": ["E10", "E17"],
+      "title": "A capture token is bound once, to the journal's current erase id, and returns that id on every later ask",
+      "steps": [
+        { "do": "bind", "token": "C", "expect": "root" },
+        { "do": "erased", "id": "e1", "superseded": [], "cutoffMs": 1000, "answers": {}, "atOnce": true, "result": "applied" },
+        { "do": "reload" },
+        { "do": "bind", "token": "C", "expect": "root" },
+        { "do": "bind", "token": "D", "expect": "e1" }
+      ]
+    },
+    {
+      "id": "N15-age",
+      "rows": ["N15", "Q5"],
+      "title": "An answered entry is retired 30 days after receivedAtSec (not one received in the future, not an unanswered one); its ack is deleted",
+      "steps": [
+        { "do": "item", "id": "A", "at": 1799999400 },
+        { "do": "item", "id": "C", "at": 1799999400 },
+        { "do": "receive", "nowSec": 1800000000 },
+        { "do": "item", "id": "B", "at": 1799999400 },
+        { "do": "receive", "nowSec": 1805000000 },
+        { "do": "answered", "id": "A", "answer": "full100", "eraseId": "current", "ok": true },
+        { "do": "answered", "id": "B", "answer": "full100", "eraseId": "current", "ok": true },
+        { "do": "run" },
+        { "do": "retire", "nowSec": 1802591999 },
+        { "do": "run" },
+        { "do": "check", "entries": { "A": { "state": "A" } }, "acks": { "A": { "answer": "full100", "seq": 1 } } },
+        { "do": "retire", "nowSec": 1802592000 },
+        { "do": "run" },
+        { "do": "check", "entries": { "A": { "state": "none" }, "B": { "state": "A" }, "C": { "state": "R" } }, "acks": { "A": null, "B": { "answer": "full100", "seq": 2 } }, "count": 2 }
+      ]
+    },
+    {
+      "id": "unresolved-not-retired",
+      "rows": ["M6"],
+      "title": "An unresolved terminal entry is not retired by age; once answered it retires from its original receive time",
+      "steps": [
+        { "do": "erased", "id": "e1", "superseded": [], "cutoffMs": 1800000000000, "answers": {}, "atOnce": true, "result": "applied" },
+        { "do": "item", "id": "D", "at": 1799999400 },
+        { "do": "receive", "nowSec": 1800000000 },
+        { "do": "retire", "nowSec": 1803456000 },
+        { "do": "check", "entries": { "D": { "state": "Tu", "receivedAtSec": 1800000000 } } },
+        { "do": "answered", "id": "D", "answer": "full100", "eraseId": "current", "ok": true },
+        { "do": "check", "entries": { "D": { "state": "T", "answer": "full100", "receivedAtSec": 1800000000 } } },
+        { "do": "retire", "nowSec": 1803456000 },
+        { "do": "run" },
+        { "do": "check", "entries": { "D": { "state": "none" } }, "acks": { "D": null } }
+      ]
+    },
+    {
+      "id": "M4",
+      "rows": ["M4", "N15"],
+      "title": "More than 200 answered entries: the oldest answered one is retired with its ack, so at most 200 ack items exist",
+      "steps": [
+        { "do": "items", "count": 201, "prefix": "M", "at": 1799999400 },
+        { "do": "receive", "nowSec": 1800000000 },
+        { "do": "check", "count": 201 },
+        { "do": "answerAll", "answer": "full100" },
+        { "do": "run" },
+        { "do": "check", "count": 200, "ackCount": 200, "entries": { "M0": { "state": "none" }, "M1": { "state": "A" }, "M200": { "state": "A" } }, "acks": { "M0": null } }
+      ]
+    },
+    {
+      "id": "count-keeps-unanswered",
+      "rows": ["M4"],
+      "title": "Received and unresolved entries are never retired by count: a brush not yet answered is not dropped",
+      "steps": [
+        { "do": "items", "count": 201, "prefix": "U", "at": 1799999400 },
+        { "do": "receive", "nowSec": 1800000000 },
+        { "do": "receive", "nowSec": 1800000001 },
+        { "do": "check", "count": 201, "header": { "lastN": 201 } }
+      ]
+    },
+    {
+      "id": "N16a",
+      "rows": ["N16"],
+      "title": "A put already running, having read k1, finishes; the next put reads the journal and writes k2",
+      "steps": [
+        { "do": "hold" },
+        { "do": "item", "id": "A", "at": 1799999400 },
+        { "do": "receive", "nowSec": 1800000000 },
+        { "do": "answered", "id": "A", "answer": "full100", "eraseId": "current", "ok": true },
+        { "do": "stepRead" },
+        { "do": "answered", "id": "A", "answer": "tip5", "eraseId": "current", "ok": true },
+        { "do": "release" },
+        { "do": "check", "acks": { "A": { "answer": "tip5", "seq": 2 } } }
+      ]
+    },
+    {
+      "id": "N16b",
+      "rows": ["N16"],
+      "title": "A put still waiting reads the journal when it starts: the item ends with the newest answer",
+      "steps": [
+        { "do": "hold" },
+        { "do": "item", "id": "A", "at": 1799999400 },
+        { "do": "receive", "nowSec": 1800000000 },
+        { "do": "answered", "id": "A", "answer": "full100", "eraseId": "current", "ok": true },
+        { "do": "answered", "id": "A", "answer": "tip5", "eraseId": "current", "ok": true },
+        { "do": "release" },
+        { "do": "check", "acks": { "A": { "answer": "tip5", "seq": 2 } } }
+      ]
+    },
+    {
+      "id": "N18",
+      "rows": ["N18"],
+      "title": "The phone retires an entry and dies before deleting the ack: its own-ack reconcile deletes it",
+      "steps": [
+        { "do": "item", "id": "A", "at": 1799999400 },
+        { "do": "receive", "nowSec": 1800000000 },
+        { "do": "answered", "id": "A", "answer": "full100", "eraseId": "current", "ok": true },
+        { "do": "run" },
+        { "do": "retire", "nowSec": 1802678400 },
+        { "do": "kill" },
+        { "do": "check", "entries": { "A": { "state": "none" } }, "acks": { "A": { "answer": "full100", "seq": 1 } } },
+        { "do": "ownAcks" },
+        { "do": "run" },
+        { "do": "check", "acks": { "A": null }, "ackCount": 0 }
+      ]
+    },
+    {
+      "id": "own-acks",
+      "rows": ["N13", "N13b", "N8"],
+      "title": "Own-ack reconcile, both ways: a missing or older ack is put again; this phone's ack with no entry is deleted, another node's left",
+      "steps": [
+        { "do": "item", "id": "A", "at": 1799999400 },
+        { "do": "item", "id": "B", "at": 1799999400 },
+        { "do": "receive", "nowSec": 1800000000 },
+        { "do": "answered", "id": "A", "answer": "full100", "eraseId": "current", "ok": true },
+        { "do": "run" },
+        { "do": "answered", "id": "A", "answer": "tip5", "eraseId": "current", "ok": true },
+        { "do": "answered", "id": "B", "answer": "full75", "eraseId": "current", "ok": true },
+        { "do": "kill" },
+        { "do": "dropItem", "id": "A" },
+        { "do": "ackItem", "id": "Z", "from": "phone", "answer": "zero", "seq": 9 },
+        { "do": "ackItem", "id": "W", "from": "watch", "answer": "zero", "seq": 9 },
+        { "do": "check", "acks": { "A": { "answer": "full100", "seq": 1 }, "B": null } },
+        { "do": "ownAcks" },
+        { "do": "run" },
+        { "do": "check", "acks": { "A": { "answer": "tip5", "seq": 2 }, "B": { "answer": "full75", "seq": 3 }, "Z": null, "W": { "answer": "zero", "seq": 9 } } }
+      ]
+    },
+    {
+      "id": "reappend-after-retire",
+      "rows": ["M2", "M3"],
+      "title": "An id appended again after retirement gets a new n, and its answer a seq higher than any before",
+      "steps": [
+        { "do": "item", "id": "A", "at": 1799999400 },
+        { "do": "receive", "nowSec": 1800000000 },
+        { "do": "answered", "id": "A", "answer": "full100", "eraseId": "current", "ok": true },
+        { "do": "run" },
+        { "do": "retire", "nowSec": 1802678400 },
+        { "do": "run" },
+        { "do": "check", "entries": { "A": { "state": "none" } }, "acks": { "A": null } },
+        { "do": "receive", "nowSec": 1802678500 },
+        { "do": "check", "header": { "lastN": 2 }, "entries": { "A": { "state": "R", "n": 2, "receivedAtSec": 1802678500 } } },
+        { "do": "answered", "id": "A", "answer": "tip5", "eraseId": "current", "ok": true },
+        { "do": "run" },
+        { "do": "check", "entries": { "A": { "seq": 2 } }, "acks": { "A": { "answer": "tip5", "seq": 2 } } }
+      ]
+    },
+    {
+      "id": "G3",
+      "rows": ["G3"],
+      "title": "An unreadable journal appends nothing and answers nothing; it is never treated as empty, and works again once it reads",
+      "steps": [
+        { "do": "item", "id": "A", "at": 1799999400 },
+        { "do": "receive", "nowSec": 1800000000 },
+        { "do": "answered", "id": "A", "answer": "full100", "eraseId": "current", "ok": true },
+        { "do": "item", "id": "B", "at": 1799999400 },
+        { "do": "unreadable" },
+        { "do": "receive", "nowSec": 1800000010 },
+        { "do": "throws", "op": "snapshot" },
+        { "do": "throws", "op": "answered", "id": "A", "answer": "tip5" },
+        { "do": "throws", "op": "erased" },
+        { "do": "throws", "op": "bind", "token": "C" },
+        { "do": "readable" },
+        { "do": "receive", "nowSec": 1800000020 },
+        { "do": "check", "header": { "lastN": 2, "seqN": 2 }, "entries": { "A": { "state": "A", "answer": "full100", "seq": 2 }, "B": { "state": "R", "n": 2, "receivedAtSec": 1800000020 } } }
+      ]
+    }
+  ]
+}

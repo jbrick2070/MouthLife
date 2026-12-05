@@ -25,6 +25,10 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import org.mouthlife.plaque.watch.WatchBridge;
+import org.mouthlife.plaque.watch.WatchHub;
+import org.mouthlife.plaque.watch.WatchSync;
+import java.io.IOException;
 import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Set;
@@ -37,6 +41,8 @@ import java.util.Set;
  * - Outbound ACTION_VIEW intents for charity links (only after the grown-up gate passes)
  * - Subtle tactile haptics and app background/foreground lifecycle notifications
  * - The system share sheet for a test build's diary (plain text, sent only where the tester picks)
+ * - The watch journal (docs/wearos-plan.md §3.4 item 3): snapshot, answer, erase, kept-copy bind,
+ *   settings push, and a `watchRecords` event; each call is one JSON string each way (WatchBridge)
  */
 @CapacitorPlugin(name = "MouthLifeAndroid")
 public class MouthLifePlugin extends Plugin {
@@ -50,9 +56,17 @@ public class MouthLifePlugin extends Plugin {
     private boolean gamepadWindowFocused;
     private long gamepadWindowFocusRevision;
 
+    private WatchHub watchHub;
+    private final WatchSync.Listener watchRecordsListener = () -> notifyListeners("watchRecords", new JSObject());
+
     @Override
     public void load() {
         super.load();
+
+        // The watch journal: told of new records from here on, then reconciled once (§3.3, §3.4).
+        watchHub = WatchHub.get(getContext());
+        watchHub.sync.addListener(watchRecordsListener);
+        watchHub.sync.reconcileSoon();
 
         // Register AndroidX OnBackPressedCallback for predictive back support (API 33+/36).
         getBridge().executeOnMainThread(() -> {
@@ -425,6 +439,51 @@ public class MouthLifePlugin extends Plugin {
         return payload;
     }
 
+    // ------------------------------------------------------------------ the watch journal (W5)
+
+    private interface WatchCall {
+        String run(WatchBridge bridge, String json) throws IOException;
+    }
+
+    /** One JSON string in (`{json}`), one out; a bad argument or an unreadable journal rejects. */
+    private void watchCall(PluginCall call, WatchCall body) {
+        String json = call.getString("json", "{}");
+        try {
+            JSObject out = new JSObject();
+            out.put("json", body.run(watchHub.bridge, json));
+            call.resolve(out);
+        } catch (IllegalArgumentException e) {
+            call.reject("bad watch journal call: " + e.getMessage());
+        } catch (IOException e) {
+            call.reject("watch journal unreadable: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void watchJournal(PluginCall call) {
+        watchCall(call, (bridge, json) -> bridge.snapshot());
+    }
+
+    @PluginMethod
+    public void watchAnswered(PluginCall call) {
+        watchCall(call, WatchBridge::answered);
+    }
+
+    @PluginMethod
+    public void watchErased(PluginCall call) {
+        watchCall(call, WatchBridge::erased);
+    }
+
+    @PluginMethod
+    public void watchBindCapture(PluginCall call) {
+        watchCall(call, WatchBridge::bindCapture);
+    }
+
+    @PluginMethod
+    public void watchPushSettings(PluginCall call) {
+        watchCall(call, (bridge, json) -> bridge.pushSettings(json));
+    }
+
     @Override
     protected void handleOnPause() {
         super.handleOnPause();
@@ -440,11 +499,13 @@ public class MouthLifePlugin extends Plugin {
         JSObject payload = new JSObject();
         payload.put("active", true);
         notifyListeners("appLifecycle", payload);
+        if (watchHub != null) watchHub.sync.reconcileSoon();
     }
 
     @Override
     protected void handleOnDestroy() {
         super.handleOnDestroy();
+        if (watchHub != null) watchHub.sync.removeListener(watchRecordsListener);
         synchronized (ttsLock) {
             if (tts != null) {
                 try {
