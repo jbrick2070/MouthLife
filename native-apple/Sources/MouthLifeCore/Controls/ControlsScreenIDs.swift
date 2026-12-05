@@ -13,6 +13,7 @@ public enum ControlsScreenIDs {
     public static let leftShiftUse = "controls.option.leftShift.use"
     public static let leftShiftCancel = "controls.option.leftShift.cancel"
 
+    public static let swapSticks = "controls.option.swapSticks"
     public static let buttonNames = "controls.option.buttonNames"
     public static let resetInput = "controls.reset.input"
     public static let resetAll = "controls.reset.all"
@@ -64,6 +65,8 @@ public enum ControlsScreenIDs {
         public var remapClass: BindingClass = .kbm
         /// Move shows its four direction rows (K8).
         public var moveOpen = false
+        /// The Controller section's "Swap sticks" row.
+        public var swapSticks = false
         /// The Controller section's "Button names" row (K10).
         public var buttonNames = false
         /// The open dialog and, for the list, its choices.
@@ -103,6 +106,7 @@ public enum ControlsScreenIDs {
             ids.append(Self.option(option))
             if option == .leftShift && s.shiftWarnOpen { ids += [leftShiftUse, leftShiftCancel] }
         }
+        if s.swapSticks { ids.append(swapSticks) }
         if s.buttonNames { ids.append(buttonNames) }
         if s.remapRows != nil { ids += [resetInput, resetAll] }
         return ids

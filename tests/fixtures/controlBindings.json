@@ -522,6 +522,16 @@
       {"name": "a face button at 0.5 or more", "index": 0, "values": [0.4, 0.5, 1, 0], "expect": [false, true, true, false]}
     ]
   },
+  "swapSticks": {
+    "_comment": "Swap sticks (DESIGN §2.13, the Controller options): which stick moves and which aims, after their dead zones (move 0.18, aim 0.30, rescaled from the edge). left and right are raw stick axes as the web reads them (x right, y down); move and aim are in game coordinates (x right, z down the screen). Swift reads +Y up, so its runner negates y on the way in. Menus always read the left stick.",
+    "vectors": [
+      {"name": "not swapped: the left stick moves, the right stick aims", "left": [0.5, 0], "right": [0, -0.8], "swapSticks": false, "move": [0.390243902439, 0.0], "aim": [0.0, -0.714285714286]},
+      {"name": "swapped: the right stick moves, the left stick aims", "left": [0.5, 0], "right": [0, -0.8], "swapSticks": true, "move": [0.0, -0.756097560976], "aim": [0.285714285714, 0.0]},
+      {"name": "swapped: each stick takes the dead zone of its new job (0.25 moves past 0.18, aims under 0.30)", "left": [0.25, 0], "right": [0, 0.25], "swapSticks": true, "move": [0.0, 0.085365853659], "aim": [0, 0]},
+      {"name": "not swapped: the same sticks, the other way round", "left": [0.25, 0], "right": [0, 0.25], "swapSticks": false, "move": [0.085365853659, 0.0], "aim": [0, 0]},
+      {"name": "a full diagonal is capped at 1 either way", "left": [1, 1], "right": [-1, 1], "swapSticks": true, "move": [-0.707106781187, 0.707106781187], "aim": [0.707106781187, 0.707106781187]}
+    ]
+  },
   "mailbox": {
     "_comment": "A5b: a fresh mailbox; update lists the non-zero fields of a publish (the rest zero or false).",
     "vectors": [

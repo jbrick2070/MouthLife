@@ -40,7 +40,7 @@ public enum ControlsScreenCopy {
 
     public static let moveName = "Move"
 
-    /// Swap sticks comes in 2.7: until then the stick rows read left to move, right to aim.
+    /// The fixed rows' English as the stick rows read unswapped (left to move, right to aim).
     public static func fixedText(_ id: ControlsGuide.FixedID) -> String {
         switch id {
         case .mouseDrag: return "Drag: steer and scrub"
@@ -49,6 +49,19 @@ public enum ControlsScreenCopy {
         case .stickAim: return "Right stick: aim"
         }
     }
+
+    /// A fixed row's English for the stick the guide gives it, or nil where none is written yet:
+    /// with Swap sticks on, "Right stick: move" and "Left stick: aim" have no English (and no
+    /// translations), so those two rows are left out; the Move row still names the right stick.
+    public static func fixedText(_ id: ControlsGuide.FixedID, stick: ControlsGuide.Stick?) -> String? {
+        switch id {
+        case .stickMove: return stick == .right ? nil : fixedText(id)
+        case .stickAim: return stick == .left ? nil : fixedText(id)
+        case .mouseDrag, .mouseDoubleClick: return fixedText(id)
+        }
+    }
+
+    public static let swapSticks = "Swap sticks"
 
     public static func padMoveText(_ stick: ControlsGuide.Stick) -> String {
         stick == .right ? "Right stick or D-pad" : "Left stick or D-pad"

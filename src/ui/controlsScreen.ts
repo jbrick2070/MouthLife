@@ -82,6 +82,8 @@ export interface RemapModel {
   defaults: BindingTable;
   /** The stored "Button names" choice (K10). */
   glyphs: PadGlyphs;
+  /** The stored Swap sticks choice (missing reads off). */
+  swapSticks?: boolean;
   /** Move's four direction rows are open (K8). */
   moveOpen: boolean;
   /** No `getLayoutMap`: "Key names fill in as you press them." shows. */
@@ -150,7 +152,10 @@ export function controlInputName(input: GuideInput): string {
   return INPUT_NAMES[input];
 }
 
-/** The web has no Swap sticks until 2.7, so the stick rows always read left to move, right to aim. */
+/**
+ * The fixed rows as they read unswapped (left to move, right to aim). With Swap sticks on, "Right
+ * stick: move" and "Left stick: aim" have no English yet, so those two rows are left out (fixedRowText).
+ */
 const FIXED_TEXT: Record<GuideFixedId, string> = {
   mouseDrag: 'Drag: steer and scrub',
   mouseDoubleClick: 'Double-click: Floss',
@@ -402,8 +407,10 @@ function guideRowHtml(row: GuideRow, m: ControlsScreenModel, t: (s: string) => s
       if (d) return remapRowHtml(row.action, row.tokens, m, d, t, note);
       return rowHtml(ACTION_NAMES[row.action], chipsHtml(row.tokens, m), note);
     }
-    case 'fixed':
-      return `<li class="controls-row controls-row-fixed">${esc(FIXED_TEXT[row.id])}</li>`;
+    case 'fixed': {
+      const swapped = (row.id === 'stickMove' && row.stick === 'right') || (row.id === 'stickAim' && row.stick === 'left');
+      return swapped ? '' : `<li class="controls-row controls-row-fixed">${esc(FIXED_TEXT[row.id])}</li>`;
+    }
     case 'touch': {
       if (row.id === 'touchDuo') return '';
       const lines = row.id === 'touchSteer' ? [TOUCH_PAD, ...(row.steer ? [TOUCH_STEER] : [])] : [TOUCH_TEXT[row.id]];
@@ -445,6 +452,9 @@ function statusHtml(m: ControlsScreenModel, t: (s: string) => string): string {
   return `<p class="controls-status">${esc(text)}</p>`;
 }
 
+/** The Controller section's Swap sticks option. */
+const SWAP_STICKS = 'Swap sticks';
+
 /** "Button names" (K10): Automatic, then the families; brand names are not translated. */
 const GLYPH_CHOICES: ReadonlyArray<readonly [PadGlyphs, string]> = [
   ['auto', 'Automatic'],
@@ -458,7 +468,15 @@ function optionsHtml(m: ControlsScreenModel): string {
   const options = guideOptions(m.input, 'web', false);
   const extra: string[] = [];
   if (m.remap && m.input === 'kbm' && m.remap.layoutNamesNote) extra.push('<p class="controls-note">Key names fill in as you press them.</p>');
-  if (m.remap && m.input === 'pad') extra.push(holdChoiceHtml('glyphs', 'Button names', m.remap.glyphs, GLYPH_CHOICES, ''));
+  if (m.remap && m.input === 'pad') {
+    const on = m.remap.swapSticks === true;
+    // State for assistive tech (aria-pressed) and a shape for the eye, never colour alone.
+    const mark = on ? '<span aria-hidden="true">✓ </span>' : '';
+    extra.push(`<div class="controls-option">
+              <button type="button" id="btn-controls-swap-sticks" aria-pressed="${on}" class="btn btn-sm${on ? ' btn-primary' : ''}">${mark}${SWAP_STICKS}</button>
+            </div>`);
+    extra.push(holdChoiceHtml('glyphs', 'Button names', m.remap.glyphs, GLYPH_CHOICES, ''));
+  }
   if (options.length === 0 && extra.length === 0) return '';
   const rows = options.map((o) => {
     if (o === 'steer') {
@@ -535,7 +553,7 @@ export function controlsScreenHtml(m: ControlsScreenModel): string {
     platform: 'web',
     table: m.table,
     scrubMode: m.scrubMode,
-    swapSticks: false,
+    swapSticks: m.remap?.swapSticks === true,
     steer: m.steer,
     duoFoldSeen: false,
   })

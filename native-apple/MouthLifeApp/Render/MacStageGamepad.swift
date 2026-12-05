@@ -43,6 +43,8 @@ final class MacStageGamepad {
         var kind: Kind = .stage
         /// The view a stage route reads (slice 2.9); menu routes read the mapped profile's fixed controls.
         var source: PadInputSource = .mapped
+        /// Swap sticks, for a stage route (a change of the option re-primes it from a fresh baseline).
+        var swapSticks = false
 
         var isMenu: Bool {
             if case .menu = kind { return true }
@@ -142,7 +144,10 @@ final class MacStageGamepad {
     /// table has controller overrides and this controller has an unmapped view, else mapped.
     private func currentRoute() -> Route? {
         guard var next = liveRoute() else { return nil }
-        if next.kind == .stage { next.source = stageSource }
+        if next.kind == .stage {
+            next.source = stageSource
+            next.swapSticks = scene?.controls.model.swapSticks ?? false
+        }
         return next
     }
 
@@ -221,6 +226,7 @@ final class MacStageGamepad {
         guard let route, let owner, let profile = owner.extendedGamepad,
               let baseline = owner.capture().extendedGamepad else { return }
         awaitingBaseline = true
+        sampler.swapSticks = route.swapSticks
         if route.isMenu {
             // The screen's cursor takes the pad with whatever is held now: those need a fresh press.
             guard let cursor = cursorFor(route) else {

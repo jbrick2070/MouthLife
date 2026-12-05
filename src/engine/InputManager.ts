@@ -308,6 +308,7 @@ export class InputManager {
     this.table = this.controlTable();
     this.rightClickFallback = rightClickFallsBackToFloss(this.table, this.defaultsTable());
     this.resolver = new ControlResolver(this.table, this.controlSettings());
+    this.gamepad.setSwapSticks(this.getSwapSticks());
     this.bindEvents();
     // The layout's key labels (2.3c), asked again whenever the window gets focus.
     void webKeyLabels.refresh(typeof navigator === 'undefined' ? undefined : navigator);
@@ -443,6 +444,7 @@ export class InputManager {
     this.table = this.controlTable();
     this.rightClickFallback = rightClickFallsBackToFloss(this.table, this.defaultsTable());
     this.resolver.retable(this.table, this.controlSettings());
+    this.gamepad.setSwapSticks(this.getSwapSticks());
   }
 
   /** The table in force (main.ts's global keys read Mute and Full screen from it). */
@@ -559,6 +561,12 @@ export class InputManager {
     this.table = this.controlTable();
     this.rightClickFallback = rightClickFallsBackToFloss(this.table, this.defaultsTable());
     this.resolver.setTable(this.table, this.controlSettings());
+    this.gamepad.setSwapSticks(this.getSwapSticks());
+  }
+
+  /** The stored Swap sticks choice: the right stick moves and the left aims. */
+  getSwapSticks(): boolean {
+    return parseControlModel(this.controlsRaw).swapSticks;
   }
 
   /** The stored "Button names" choice (K10). */

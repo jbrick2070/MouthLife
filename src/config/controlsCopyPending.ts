@@ -19,7 +19,6 @@
  */
 export const CONTROLS_COPY_PENDING: Readonly<Record<string, string>> = {
   'controls.compact.more': 'All controls',
-  'controls.option.swapSticks': 'Swap sticks',
 
   // The controller toast that 2.12 turns on
   'controls.toast.padView': 'Controller connected. Press {0} to see the controls.',

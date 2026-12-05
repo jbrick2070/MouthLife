@@ -139,9 +139,11 @@ struct ControlsScreen: View {
         if let cls = remapClass {
             var guide = ControlsGuide.Options(platform: platform, table: table)
             guide.scrubMode = scrubMode
+            guide.swapSticks = remap.model.swapSticks
             screen.remapRows = ControlsGuide.rows(input, guide).flatMap(\.rows)
             screen.remapClass = cls
             screen.moveOpen = remap.movesOpen.contains(cls)
+            screen.swapSticks = cls == .pad
             screen.buttonNames = cls == .pad
         }
         screen.panel = remap.panel
@@ -432,6 +434,7 @@ struct ControlsScreen: View {
         var guide = ControlsGuide.Options(platform: platform, table: table)
         guide.scrubMode = scrubMode
         guide.duoFoldSeen = duoFoldSeen
+        guide.swapSticks = remap.model.swapSticks
         let groups = ControlsGuide.rows(input, guide)
         let status = inputs.first { $0.input == input }?.status
         return VStack(alignment: .leading, spacing: 12) {
@@ -478,6 +481,7 @@ struct ControlsScreen: View {
                     optionView(option)
                 }
                 if remapClass == .pad {
+                    swapSticksRow
                     buttonNamesRow
                     // The system-remap note (F9), only while play reads the unmapped view.
                     if let note = PadSourceNoteProvider.note {
@@ -527,13 +531,16 @@ struct ControlsScreen: View {
                     note: scrubsWhileYouMove ? t(ControlsScreenCopy.scrubsWhileYouMove) : nil
                 )
             }
-        case let .fixed(id, _):
-            Text(t(ControlsScreenCopy.fixedText(id)))
-                .font(.system(.subheadline, design: .rounded))
-                .foregroundStyle(MLTheme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .modifier(RowBackground())
+        case let .fixed(id, stick):
+            // With Swap sticks on, the two stick rows have no English yet and are left out.
+            if let text = ControlsScreenCopy.fixedText(id, stick: stick) {
+                Text(t(text))
+                    .font(.system(.subheadline, design: .rounded))
+                    .foregroundStyle(MLTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .modifier(RowBackground())
+            }
         case let .touch(id, steer):
             textRow(name: t(ControlsScreenCopy.touchName(id)), lines: ControlsScreenCopy.touchLines(id, platform: platform, steer: steer).map(t))
         }
@@ -754,6 +761,21 @@ struct ControlsScreen: View {
         } else {
             openPanel(from: id) { $0.beginAdd(action, cls) }
         }
+    }
+
+    /// "Swap sticks": the right stick moves and the left aims. Stored at once; the stage reads it
+    /// when play continues (its route starts again from a fresh baseline).
+    private var swapSticksRow: some View {
+        let on = remap.model.swapSticks
+        return Toggle(t(ControlsScreenCopy.swapSticks), isOn: Binding(get: { remap.model.swapSticks }, set: { setSwapSticks($0) }))
+            .font(.system(.subheadline, design: .rounded, weight: .medium))
+            .tint(MLTheme.cyanAccent)
+            .padCursor(id: ControlsScreenIDs.swapSticks, signature: "\(on)", actions: PadCursorActions(activate: { setSwapSticks(!on) }))
+            .modifier(RowBackground())
+    }
+
+    private func setSwapSticks(_ on: Bool) {
+        edit { $0.setSwapSticks(on) }
     }
 
     /// "Button names" (K10): Automatic, Xbox, PlayStation, Nintendo, Generic. The brands are never

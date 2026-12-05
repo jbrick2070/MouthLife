@@ -500,6 +500,7 @@ function bootstrapMouthLife(): void {
     getDefaultsTable: () => input.getDefaultsTable(),
     applyControlChanges: (changes) => input.applyControlChanges(changes),
     getPadGlyphs: () => input.getPadGlyphs(),
+    getSwapSticks: () => input.getSwapSticks(),
     getPadMapping: () => input.getGamepadInfo()?.mapping ?? null,
     hasLayoutMap: () => typeof (navigator as Navigator & { keyboard?: { getLayoutMap?: unknown } }).keyboard?.getLayoutMap === 'function',
   });

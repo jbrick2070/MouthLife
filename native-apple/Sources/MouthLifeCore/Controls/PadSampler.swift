@@ -59,6 +59,9 @@ public struct PadSampler: Sendable {
     public private(set) var sample = Sample()
     public private(set) var held: UInt16 = 0
     public private(set) var isArmed = false
+    /// Swap sticks (DESIGN §2.13, the Controller options): the right stick moves and the left aims.
+    /// Set from the stored model when a stage route starts (a change re-primes the route).
+    public var swapSticks = false
 
     public init() {}
 
@@ -66,10 +69,11 @@ public struct PadSampler: Sendable {
     public mutating func baseline(_ sample: Sample) {
         self.sample = sample
         held = PadButtons.nextHeld(0, values: sample.values)
+        let sticks = Self.rawSticks(sample, swap: swapSticks)
         isArmed = held == 0
             && sample[.leftTrigger] <= PadButtons.triggerRelease && sample[.rightTrigger] <= PadButtons.triggerRelease
-            && hypot(sample.leftStick.x, sample.leftStick.z) <= Self.moveDeadzone
-            && hypot(sample.rightStick.x, sample.rightStick.z) <= Self.aimDeadzone
+            && hypot(sticks.move.x, sticks.move.z) <= Self.moveDeadzone
+            && hypot(sticks.aim.x, sticks.aim.z) <= Self.aimDeadzone
         if !isArmed { held = 0 }
     }
 
@@ -90,9 +94,20 @@ public struct PadSampler: Sendable {
         var out = Output()
         out.changes = PadButtons.changes(from: held, to: next).map { Edge($0.token, down: $0.down) }
         held = next
-        out.move = Self.stickVector(sample.leftStick, deadzone: Self.moveDeadzone)
-        out.aim = Self.stickVector(sample.rightStick, deadzone: Self.aimDeadzone)
+        (out.move, out.aim) = Self.gameplaySticks(sample, swap: swapSticks)
         return out
+    }
+
+    /// The raw move and aim sticks: left moves and right aims, or the other way round when swapped.
+    public static func rawSticks(_ sample: Sample, swap: Bool) -> (move: Vec2, aim: Vec2) {
+        swap ? (sample.rightStick, sample.leftStick) : (sample.leftStick, sample.rightStick)
+    }
+
+    /// Move and aim after their dead zones, in game coordinates (twin of `gameplaySticks` in
+    /// src/engine/GamepadInput.ts; tests/fixtures/controlBindings.json, swapSticks).
+    public static func gameplaySticks(_ sample: Sample, swap: Bool) -> (move: Vec2, aim: Vec2) {
+        let raw = rawSticks(sample, swap: swap)
+        return (stickVector(raw.move, deadzone: moveDeadzone), stickVector(raw.aim, deadzone: aimDeadzone))
     }
 
     /// Past the dead zone, rescaled to 0…1 from its edge, with Y turned to the game's +Z.

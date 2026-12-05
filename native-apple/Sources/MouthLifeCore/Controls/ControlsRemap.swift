@@ -352,6 +352,15 @@ public struct ControlsRemap: Equatable, Sendable {
         return .stored
     }
 
+    /// Swap sticks (DESIGN §2.13, the Controller options): the right stick moves and the left aims.
+    public mutating func setSwapSticks(_ on: Bool) -> Outcome {
+        guard model.swapSticks != on else { return .none }
+        var changes = ControlChanges()
+        changes.swapSticks = on
+        write(changes)
+        return .stored
+    }
+
     /// A "Button names" family's brand, the same in every language; nil for Automatic and Generic.
     public static func brandName(_ choice: PadGlyphs) -> String? {
         switch choice {
