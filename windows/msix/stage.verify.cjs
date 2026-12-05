@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const identity = require('./identity.cjs');
-const { decodePng, TILES } = require('./tiles.cjs');
+const { decodePng, deflateZlib, MAX_TILE_BYTES, renderTiles, TILES } = require('./tiles.cjs');
 const { findSecretLikeFiles, packagingFiles, sourceRevision, stageCandidate } = require('./stage.cjs');
 const { removeElectronLeftovers, verifyLayout } = require('./layout.cjs');
 
@@ -149,6 +149,29 @@ test('tiles have the required MSIX sizes and come from the shipped icon', (conte
   }
   const icon = decodePng(fs.readFileSync(path.join(repository, 'public', 'icon-512.png')));
   assert.deepEqual([icon.width, icon.height], [512, 512]);
+});
+
+test('tiles stay under the certification kit image limit and decode to the resampled pixels', () => {
+  const icon = fs.readFileSync(path.join(repository, 'public', 'icon-512.png'));
+  const tiles = renderTiles(icon);
+  assert.deepEqual(tiles.map((tile) => tile.file), TILES.map((tile) => tile.file));
+  for (const tile of tiles) {
+    assert.ok(tile.data.length < MAX_TILE_BYTES, `${tile.file} is ${tile.data.length} bytes`);
+    const image = decodePng(tile.data);
+    assert.deepEqual(renderTiles(icon).find((again) => again.file === tile.file).data, tile.data, `${tile.file} repeats`);
+    assert.equal(image.pixels.length, image.width * image.height * image.channels);
+  }
+});
+
+test('the tile deflate round-trips through zlib, including long runs and empty input', () => {
+  const { inflateSync } = require('node:zlib');
+  let seed = 7;
+  const noise = Buffer.alloc(70000, 0).map(() => (seed = (seed * 1103515245 + 12345) >>> 0) >>> 24);
+  const runs = Buffer.concat([Buffer.alloc(40000, 9), Buffer.from('abcabcabcabcabc'), Buffer.alloc(300, 1)]);
+  const repeats = Buffer.concat(Array.from({ length: 2000 }, (_, i) => Buffer.from(`row ${i % 37} `)));
+  for (const data of [Buffer.alloc(0), Buffer.from([5]), Buffer.from([1, 2]), noise, runs, repeats]) {
+    assert.deepEqual(inflateSync(deflateZlib(data)), data, `length ${data.length}`);
+  }
 });
 
 test('secret-looking files stop staging', (context) => {

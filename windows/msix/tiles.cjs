@@ -1,6 +1,9 @@
 // MSIX tile images derived from the shipped app icon (public/icon-512.png, also the NSIS icon).
-// Pure Node: decode the 8-bit PNG, area-average resample, and write PNGs with stored (uncompressed)
-// deflate blocks so every build host produces byte-identical files. MakeAppx compresses the package.
+// Pure Node: decode the 8-bit PNG, area-average resample, and write PNGs with the Up filter and a
+// small pure-JavaScript deflate (fixed Huffman codes, greedy matching) so every build host produces
+// byte-identical files. Node's zlib is not used for writing because its output can change between
+// zlib builds. The Store's app certification kit rejects images of 204800 bytes or more, which the
+// earlier stored (uncompressed) blocks exceeded at 310x310.
 const { inflateSync } = require('node:zlib');
 
 // Scale-100 images without resource qualifiers, so the package needs no resources.pri.
@@ -97,17 +100,93 @@ function chunk(type, body) {
   return out;
 }
 
-function storedZlib(data) {
-  const blocks = [Buffer.from([0x78, 0x01])];
-  for (let offset = 0; offset < data.length || offset === 0; offset += 65535) {
-    const piece = data.subarray(offset, offset + 65535);
-    const header = Buffer.alloc(5);
-    header[0] = offset + 65535 >= data.length ? 1 : 0;
-    header.writeUInt16LE(piece.length, 1);
-    header.writeUInt16LE(piece.length ^ 0xffff, 3);
-    blocks.push(header, piece);
-    if (!data.length) break;
+function bitWriter() {
+  const bytes = [];
+  let current = 0;
+  let count = 0;
+  const put = (bit) => {
+    current |= bit << count;
+    if (++count === 8) {
+      bytes.push(current);
+      current = 0;
+      count = 0;
+    }
+  };
+  return {
+    // Extra bits and header fields go least significant bit first.
+    bits(value, length) { for (let i = 0; i < length; i++) put((value >> i) & 1); },
+    // Huffman codes go most significant bit first.
+    code(value, length) { for (let i = length - 1; i >= 0; i--) put((value >> i) & 1); },
+    finish() { return Buffer.from(count ? [...bytes, current] : bytes); },
+  };
+}
+
+const LENGTH_BASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131,
+  163, 195, 227, 258];
+const LENGTH_EXTRA = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+const DISTANCE_BASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537,
+  2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+const DISTANCE_EXTRA = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+
+// The fixed literal/length code from RFC 1951 section 3.2.6.
+function writeSymbol(writer, symbol) {
+  if (symbol < 144) writer.code(0x30 + symbol, 8);
+  else if (symbol < 256) writer.code(0x190 + symbol - 144, 9);
+  else if (symbol < 280) writer.code(symbol - 256, 7);
+  else writer.code(0xc0 + symbol - 280, 8);
+}
+
+// One final fixed-Huffman block with greedy LZ77 matches (32 KiB window, 64-candidate chains).
+function deflateZlib(data) {
+  const writer = bitWriter();
+  writer.bits(0x78, 8);
+  writer.bits(0x01, 8);
+  writer.bits(1, 1);
+  writer.bits(1, 2);
+  const head = new Int32Array(1 << 15).fill(-1);
+  const previous = new Int32Array(data.length).fill(-1);
+  const hash = (at) => ((data[at] << 10) ^ (data[at + 1] << 5) ^ data[at + 2]) & 0x7fff;
+  const insert = (at) => {
+    if (at + 2 >= data.length) return;
+    const key = hash(at);
+    previous[at] = head[key];
+    head[key] = at;
+  };
+  let at = 0;
+  while (at < data.length) {
+    let bestLength = 0;
+    let bestDistance = 0;
+    if (at + 2 < data.length) {
+      let candidate = head[hash(at)];
+      for (let chain = 64; candidate >= 0 && at - candidate <= 32768 && chain > 0; chain--) {
+        let length = 0;
+        while (length < 258 && at + length < data.length && data[candidate + length] === data[at + length]) length++;
+        if (length > bestLength) {
+          bestLength = length;
+          bestDistance = at - candidate;
+          if (length === 258) break;
+        }
+        candidate = previous[candidate];
+      }
+    }
+    if (bestLength >= 3) {
+      let lengthCode = 0;
+      while (lengthCode < 28 && LENGTH_BASE[lengthCode + 1] <= bestLength) lengthCode++;
+      writeSymbol(writer, 257 + lengthCode);
+      writer.bits(bestLength - LENGTH_BASE[lengthCode], LENGTH_EXTRA[lengthCode]);
+      let distanceCode = 0;
+      while (distanceCode < 29 && DISTANCE_BASE[distanceCode + 1] <= bestDistance) distanceCode++;
+      writer.code(distanceCode, 5);
+      writer.bits(bestDistance - DISTANCE_BASE[distanceCode], DISTANCE_EXTRA[distanceCode]);
+      for (let k = 0; k < bestLength; k++) insert(at + k);
+      at += bestLength;
+    } else {
+      writeSymbol(writer, data[at]);
+      insert(at);
+      at++;
+    }
   }
+  writeSymbol(writer, 256);
   let a = 1;
   let b = 0;
   for (const byte of data) {
@@ -116,14 +195,21 @@ function storedZlib(data) {
   }
   const adler = Buffer.alloc(4);
   adler.writeUInt32BE(((b << 16) | a) >>> 0);
-  blocks.push(adler);
-  return Buffer.concat(blocks);
+  return Buffer.concat([writer.finish(), adler]);
 }
 
 function encodePng({ width, height, channels, pixels }) {
   const stride = width * channels;
   const raw = Buffer.alloc(height * (stride + 1));
-  for (let y = 0; y < height; y++) pixels.copy(raw, y * (stride + 1) + 1, y * stride, (y + 1) * stride);
+  // Filter type 2 (Up) on every row: the icon's smooth gradients become runs the matcher finds.
+  for (let y = 0; y < height; y++) {
+    const row = y * (stride + 1);
+    raw[row] = 2;
+    for (let x = 0; x < stride; x++) {
+      const up = y ? pixels[(y - 1) * stride + x] : 0;
+      raw[row + 1 + x] = (pixels[y * stride + x] - up) & 0xff;
+    }
+  }
   const header = Buffer.alloc(13);
   header.writeUInt32BE(width, 0);
   header.writeUInt32BE(height, 4);
@@ -133,7 +219,7 @@ function encodePng({ width, height, channels, pixels }) {
     signature,
     chunk('IHDR', header),
     chunk('sRGB', Buffer.from([0])),
-    chunk('IDAT', storedZlib(raw)),
+    chunk('IDAT', deflateZlib(raw)),
     chunk('IEND', Buffer.alloc(0)),
   ]);
 }
@@ -204,4 +290,4 @@ function renderTiles(icon) {
   });
 }
 
-module.exports = { TILES, decodePng, encodePng, renderTiles };
+module.exports = { TILES, MAX_TILE_BYTES: 204800, decodePng, deflateZlib, encodePng, renderTiles };
