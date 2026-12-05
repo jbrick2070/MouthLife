@@ -217,11 +217,38 @@ final class ControlsFollowUps212Tests: XCTestCase {
         }
     }
 
+    /// The preset row's cursor stop is in the pure focus order (lane S2): after the section's options,
+    /// before its resets, and only while the screen shows the row; an open dialog offers only its own ids.
+    func testThePresetRowIsInTheFocusOrderAfterTheOptionsAndBeforeTheResets() throws {
+        let env = ControlsGuide.Env(platform: .mac)
+        var screen = ControlsScreenIDs.Screen(block: ControlsGuide.howButtonsWork(env, input: .kbm, scrubMode: .auto),
+                                              inputCount: ControlsGuide.inputs(env).count, input: .kbm,
+                                              options: ControlsGuide.options(.kbm, platform: .mac, duoFoldSeen: false))
+        screen.remapRows = []
+        XCTAssertEqual(ControlsScreenIDs.ordered(screen).suffix(3), ["controls.option.leftShift", "controls.reset.input", "controls.reset.all"],
+                       "no preset stop while the row is hidden")
+        screen.preset = true
+        XCTAssertEqual(ControlsScreenIDs.preset, "controls.option.preset")
+        XCTAssertEqual(ControlsScreenIDs.ordered(screen).suffix(4),
+                       ["controls.option.leftShift", "controls.option.preset", "controls.reset.input", "controls.reset.all"])
+        screen.shiftWarnOpen = true
+        XCTAssertEqual(ControlsScreenIDs.ordered(screen).suffix(6),
+                       ["controls.option.leftShift", "controls.option.leftShift.use", "controls.option.leftShift.cancel",
+                        "controls.option.preset", "controls.reset.input", "controls.reset.all"])
+        screen.panel = .confirmReset(.all)
+        XCTAssertFalse(ControlsScreenIDs.ordered(screen).contains(ControlsScreenIDs.preset), "a dialog offers only its own ids")
+
+        let src = try source("native-apple/MouthLifeApp/UI/Sheets/ControlsScreen.swift")
+        XCTAssertTrue(src.contains("screen.preset = showsPreset"), "the screen tells the order when the row shows")
+        XCTAssertFalse(src.contains("ids.insert("), "the screen no longer patches the order itself")
+        XCTAssertFalse(src.contains("presetCursorID"), "one id, in ControlsScreenIDs")
+    }
+
     func testTheScreenDrawsThePresetRowAndTheWarningWords() throws {
         let src = try source("native-apple/MouthLifeApp/UI/Sheets/ControlsScreen.swift")
         for needle in [
             "ControlsScreenCopy.presetRow", "ControlsScreenCopy.presetHelp", "ControlsScreenCopy.presetName(", "choosePreset(",
-            "remap.presetShown", ".padCursor(id: ControlsScreen.presetCursorID", "case .preset", "ControlsScreenCopy.presetConfirm",
+            "remap.presetShown", ".padCursor(id: ControlsScreenIDs.preset", "case .preset", "ControlsScreenCopy.presetConfirm",
             "ControlsScreenCopy.presetSwitch", "ControlsScreenCopy.warningText(for: token)",
         ] {
             XCTAssertTrue(src.contains(needle), needle)
