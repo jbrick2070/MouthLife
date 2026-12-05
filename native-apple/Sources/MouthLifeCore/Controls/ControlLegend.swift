@@ -86,6 +86,14 @@ public enum ControlLegend {
         return upper.unicodeScalars.count == 1 && upper.lowercased() == key ? upper : key
     }
 
+    /// The Mac's printed label from the keyboard layout's character for a key (no modifiers; a dead key
+    /// gives its base character): the same rule as learning (F17), so "ù" shows "Ù", "ß" and Turkish
+    /// "ı" stay, and nil (empty, a control character, more than one character) falls back to the US
+    /// label. Slice 2.5; the provider is the app's `MacKeyLabelProvider`.
+    public static func macKeyLabel(_ translated: String) -> String? {
+        learnKeyLabel(translated)
+    }
+
     /// Fills `{0}`, `{1}`… in a (translated) template with labels.
     public static func fillLabels(_ template: String, _ labels: [String]) -> String {
         var out = template

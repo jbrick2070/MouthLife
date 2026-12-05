@@ -246,6 +246,26 @@ public final class AppCoordinator {
     /// `#hud-scrub-toggle-pill`). Always false on iPhone and iPad in this release.
     public private(set) var scrubToggleOn: Bool = false
 
+    /// The stage legends' context now (slice 2.5): the live table, the layout's labels and the
+    /// controller's names, in the legend scheme the last input picked (§2.10). Not observed: the HUD
+    /// reads it again with each snapshot.
+    public var stageLegend: StageLegend.Context {
+        #if os(macOS)
+        ControlLegendProvider.context(scheme: sceneController.controls.legendScheme(nowMs: ProcessInfo.processInfo.systemUptime * 1000))
+        #else
+        ControlLegendProvider.context(scheme: .wasd)
+        #endif
+    }
+
+    /// A keyboard or controller press happened in this stage: the goal line names keys (2.5).
+    public var stageKeysInUse: Bool {
+        #if os(macOS)
+        sceneController.controls.keysInUse
+        #else
+        false
+        #endif
+    }
+
     private var toastClearTask: Task<Void, Never>?
     private var brushResultClearTask: Task<Void, Never>?
     private var unsubscribeToken: (() -> Void)?
@@ -2408,16 +2428,13 @@ public final class AppCoordinator {
         storeControls(out.raw)
         sceneController.retableControls()
         scrubWhileMoving = out.scrubMode == .auto
-        let controls = sceneController.controls
-        var scheme = controls.legendScheme(nowMs: ProcessInfo.processInfo.systemUptime * 1000)
+        var scheme = sceneController.controls.legendScheme(nowMs: ProcessInfo.processInfo.systemUptime * 1000)
         if lane == .pad { scheme = .pad } else if scheme == .pad { scheme = .wasd }
-        let family = PadGlyphTable.resolve(choice: controls.model.padGlyphs, detected: sceneController.padFamily, lastSeen: nil, host: .apple)
-        let labeler = ControlLabeler(family: family, translate: { L10n.t($0) })
-        let on = out.scrubMode == .auto
+        let legend = ControlLegendProvider.context(scheme: scheme)
         // The action was just pressed, so its lane's half of the table has a slot.
-        guard let slot = ControlLegend.slot(.toggleAutoScrub, scheme: scheme, table: controls.table) else { return }
-        let template = on ? L10n.t("Auto-scrub on. {0} turns it off.") : L10n.t("Auto-scrub off. {0} turns it on.")
-        showArcadeToast(ControlLegend.fillLabels(template, [labeler.label(slot)]), translated: true)
+        guard let slot = ControlLegend.slot(.toggleAutoScrub, scheme: scheme, table: legend.table) else { return }
+        let template = out.scrubMode == .auto ? L10n.t("Auto-scrub on. {0} turns it off.") : L10n.t("Auto-scrub off. {0} turns it on.")
+        showArcadeToast(ControlLegend.fillLabels(template, [StageLegend.tokenLabel(slot, legend)]), translated: true)
     }
 
     /// Writes this Mac's controls settings (never the save; Erase Save keeps them).

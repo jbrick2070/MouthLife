@@ -609,9 +609,29 @@ public struct ObjectiveInput: Equatable, Sendable {
     }
 }
 
-/// `keys: false` gives the lines without keyboard hints ("[Q]"), for touch screens and this app:
-/// they are whole sentences of their own, so every language translates them cleanly.
+/// The labels the goal line names (2.3c, 2.5): the legend's Floss and Surge. Web twin: `ObjectiveKeys`.
+public struct ObjectiveKeys: Equatable, Sendable {
+    public var floss: String
+    public var surge: String
+    public init(floss: String, surge: String) {
+        self.floss = floss
+        self.surge = surge
+    }
+
+    /// `keys: true`: the legacy keys, as before 2.3c.
+    public static let legacy = ObjectiveKeys(floss: "E", surge: "Q")
+}
+
+/// `keys: false` gives the lines without keyboard hints ("[Q]"), for touch screens: they are whole
+/// sentences of their own, so every language translates them cleanly. `true` names the legacy keys.
 public func computeObjectiveBreadcrumb(_ inp: ObjectiveInput, keys: Bool = true) -> String {
+    computeObjectiveBreadcrumb(inp, keys: keys ? ObjectiveKeys.legacy : nil)
+}
+
+/// Labels (A11) go into the key lines: "🛡️ Crack the dome: Floss [L] or Surge [;]!". A line with
+/// labels is a template filled before translation: the catalog matcher translates it by pattern.
+/// nil gives the lines without keys.
+public func computeObjectiveBreadcrumb(_ inp: ObjectiveInput, keys k: ObjectiveKeys?) -> String {
     if inp.mode == .pulpRescue {
         let left = max(0, Int(ceil((inp.rescueTargetRatio - inp.worldCleanRatio) * 100.0)))
         if left <= 0 { return "Patching… the pulp is safe!" }
@@ -627,7 +647,7 @@ public func computeObjectiveBreadcrumb(_ inp: ObjectiveInput, keys: Bool = true)
         return "Acid clock \(Int(ceil(inp.acidLockSec)))s — use Saliva Spring!"
     }
     if inp.domesRemaining {
-        return keys ? "🛡️ Crack the dome: Floss [E] or Surge [Q]!" : "🛡️ Crack the dome: Floss or Surge!"
+        return k.map { ControlLegend.fillLabels("🛡️ Crack the dome: Floss [{0}] or Surge [{1}]!", [$0.floss, $0.surge]) } ?? "🛡️ Crack the dome: Floss or Surge!"
     }
     if inp.sitesLeftOpen == 1 {
         return "1 helper colony left — follow ➤ Colony!"
@@ -649,17 +669,17 @@ public func computeObjectiveBreadcrumb(_ inp: ObjectiveInput, keys: Bool = true)
     }
     if nearly && inp.surgeReady {
         if openIdx.count > 1 {
-            return keys ? "Almost clean! Fire Fluoride Surge [Q] to seal!" : "Almost clean! Fire Fluoride Surge to seal!"
+            return k.map { ControlLegend.fillLabels("Almost clean! Fire Fluoride Surge [{0}] to seal!", [$0.surge]) } ?? "Almost clean! Fire Fluoride Surge to seal!"
         }
-        return keys ? "Fire Fluoride Surge [Q] to seal final district!" : "Fire Fluoride Surge to seal final district!"
+        return k.map { ControlLegend.fillLabels("Fire Fluoride Surge [{0}] to seal final district!", [$0.surge]) } ?? "Fire Fluoride Surge to seal final district!"
     }
     if nearly {
         return "Sweep D\(worst + 1) (\(worstPct)% → \(Int((inp.sealRatio * 100.0).rounded()))%) to seal it!"
     }
     if inp.surgeReady {
-        return keys ? "Scrub enamel → fire Surge [Q] to seal!" : "Scrub enamel → fire Surge to seal!"
+        return k.map { ControlLegend.fillLabels("Scrub enamel → fire Surge [{0}] to seal!", [$0.surge]) } ?? "Scrub enamel → fire Surge to seal!"
     }
-    return keys ? "Scrub enamel → bring back colonies → Surge [Q]!" : "Scrub enamel → bring back colonies → Surge!"
+    return k.map { ControlLegend.fillLabels("Scrub enamel → bring back colonies → Surge [{0}]!", [$0.surge]) } ?? "Scrub enamel → bring back colonies → Surge!"
 }
 
 public func computeObjectiveBreadcrumb(for session: WorldSession) -> String {
@@ -713,6 +733,10 @@ public func computeObjectiveBreadcrumb(snapshot: SessionSnapshot, cartridge: Wor
 /// The goal line for a phone's one-line HUD: just the goal. The how-to half stays on wider screens
 /// and in the pause card, which always shows the full line. Web twin: `compactObjectiveBreadcrumb`.
 public func compactObjectiveBreadcrumb(_ inp: ObjectiveInput, keys: Bool = true) -> String {
+    compactObjectiveBreadcrumb(inp, keys: keys ? ObjectiveKeys.legacy : nil)
+}
+
+public func compactObjectiveBreadcrumb(_ inp: ObjectiveInput, keys: ObjectiveKeys?) -> String {
     let full = computeObjectiveBreadcrumb(inp, keys: keys)
     let n = inp.sitesLeftOpen
     if full == "Restore \(n) colonies — scrub glowing rings!" { return "Restore \(n) colonies" }

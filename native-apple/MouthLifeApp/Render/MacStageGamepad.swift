@@ -81,7 +81,6 @@ final class MacStageGamepad {
     func detach() {
         clearRoute()
         owner = nil
-        scene?.padFamily = nil
         for observation in observers { NotificationCenter.default.removeObserver(observation) }
         observers.removeAll()
     }
@@ -141,8 +140,6 @@ final class MacStageGamepad {
         owner = controllers.first {
             ObjectIdentifier($0) != disconnected && $0.extendedGamepad != nil
         }
-        // The toasts and legends name this controller's buttons.
-        scene?.padFamily = owner.map { PadGlyphTable.family(productCategory: $0.productCategory) }
         refresh()
     }
 

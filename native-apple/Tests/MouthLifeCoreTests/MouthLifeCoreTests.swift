@@ -1026,7 +1026,7 @@ final class MouthLifeCoreTests: XCTestCase {
         }
 
         let dive = TutorialGuide.pages[TutorialGuide.pageIndex(of: .dive)]
-        XCTAssertEqual(TutorialGuide.controls(for: dive, scheme: .keys).flatMap(\.keys), ["W", "A", "S", "D", "Space"])
+        XCTAssertEqual(TutorialGuide.controls(for: dive, scheme: .keys).flatMap(\.caps), [.move, .scrub])
         XCTAssertEqual(TutorialGuide.controls(for: dive, scheme: .touch).map(\.label), ["Drag on the tooth"])
 
         XCTAssertEqual(TutorialGuide.pickInputScheme(coarsePointer: true, gamepadConnected: false), .touch)
@@ -1064,10 +1064,14 @@ final class MouthLifeCoreTests: XCTestCase {
 
         let controls = TutorialGuide.pages[TutorialGuide.pageIndex(of: .buttons)]
         XCTAssertEqual(controls.buttonRows.map(\.action), [.move, .floss, .surge, .scan, .pause])
-        XCTAssertEqual(TutorialGuide.buttonKeys(for: .move, scheme: .keys), ["W", "A", "S", "D", "Space"])
-        XCTAssertEqual(TutorialGuide.buttonKeys(for: .pause, scheme: .pad), ["Start"])
-        XCTAssertTrue(TutorialGuide.buttonKeys(for: .floss, scheme: .touch).isEmpty)
-        XCTAssertTrue(TutorialGuide.buttonKeys(for: .floss, scheme: .mouse).isEmpty)
+        // 2.5: the keycaps come from the live table (StageLegendTests); the legacy Mac reads as before,
+        // with Menu for the controller's pause (not Start).
+        let legacy = StageLegend.Context(table: StageControls.table(stored: nil, platform: .mac, version: .legacy), scheme: .wasd,
+                                         labeler: ControlLabeler(family: .xbox), legacyRightClick: true)
+        XCTAssertEqual(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .move), scheme: .keys, legacy), ["W", "A", "S", "D", "Space"])
+        XCTAssertEqual(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .pause), scheme: .pad, legacy), ["Menu"])
+        XCTAssertTrue(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .floss), scheme: .touch, legacy).isEmpty)
+        XCTAssertTrue(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .floss), scheme: .mouse, legacy).isEmpty)
     }
 
     func testTutorialFlipbookTakesTurnsAndFades() {

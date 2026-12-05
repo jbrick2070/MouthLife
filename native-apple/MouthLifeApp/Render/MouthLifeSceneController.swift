@@ -696,9 +696,6 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     @MainActor var onControlsImmediate: ((ImmediateAction, ControlLane) -> Void)?
     /// Scrub mode Toggle's latch went on or off (the HUD's "Scrub on" pill).
     @MainActor var onScrubLatchChanged: ((Bool) -> Void)?
-    /// The connected controller's family (`productCategory`), set by the controller adapter, for the
-    /// labels in toasts and legends; nil with no controller.
-    @MainActor var padFamily: PadFamily?
     private var scrubLatchOn = false
 
     @MainActor func controlsImmediate(_ action: ImmediateAction, lane: ControlLane) {
