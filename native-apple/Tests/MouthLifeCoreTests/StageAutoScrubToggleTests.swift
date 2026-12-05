@@ -107,7 +107,8 @@ final class StageAutoScrubToggleTests: XCTestCase {
         let hud = try source("native-apple/MouthLifeApp/UI/ArcadeHudView.swift")
         XCTAssertTrue(hud.contains(#"Text(L10n.t("Scrub on"))"#))
         XCTAssertTrue(hud.contains("if scrubToggleOn { scrubTogglePill }"))
-        XCTAssertTrue(hud.contains("if autoScrubOn { autoScrubPill }"))
+        // DESIGN-212 F2 (A51): only with key legends, in the legend's class.
+        XCTAssertTrue(hud.contains("if showsKeyLegends && legendAutoScrubOn { autoScrubPill }"))
         let root = try source("native-apple/MouthLifeApp/UI/RootContentView.swift")
         XCTAssertTrue(root.contains("scrubToggleOn: coordinator.scrubToggleOn"))
         let pending = try source("src/config/controlsCopyPending.ts")

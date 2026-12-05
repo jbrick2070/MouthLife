@@ -311,7 +311,7 @@ final class ControlsRemapTests: XCTestCase {
         XCTAssertEqual(m.scrubMode, .hold)
         XCTAssertEqual(m.flossMode, ControlModel().flossMode)
         XCTAssertEqual(m.padGlyphs, .auto)
-        XCTAssertEqual(m.layoutNoticeSeen, 2, "the layout notice stays seen")
+        XCTAssertTrue(r.raw!.contains(#""layoutNoticeSeen":2"#), "an old layoutNoticeSeen is kept as an unknown field")
         XCTAssertTrue(r.raw!.contains("\"future\""), "unknown fields are kept")
     }
 

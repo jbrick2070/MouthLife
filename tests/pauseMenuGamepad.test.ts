@@ -324,9 +324,9 @@ describe('Pause controller DOM routes', () => {
   });
 
   it('a controller reaches every Pause button and toggle, in the sheet\'s order (the Controls screen gap)', () => {
-    // The layout notice's OK and "Change controls" (A33) sit under Resume while the notice shows.
+    // DESIGN-212 F2: the layout notice and its two buttons are gone.
     expect(PAUSE_GAMEPAD_TARGETS).toEqual([
-      '#btn-pause-resume', '#btn-pause-layout-ok', '#btn-pause-layout-change', '#btn-pause-restart', '#btn-pause-exit',
+      '#btn-pause-resume', '#btn-pause-restart', '#btn-pause-exit',
       '#btn-pause-controls', '#btn-pause-mute', '#btn-pause-steer',
       '#btn-pause-auto-scrub', '#btn-pause-left-shift', '#btn-pause-shift-confirm', '#btn-pause-shift-cancel',
       '#pause-fka-why', '#btn-pause-shake',

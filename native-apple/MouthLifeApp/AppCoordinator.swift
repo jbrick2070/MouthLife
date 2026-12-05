@@ -239,6 +239,11 @@ public final class AppCoordinator {
     /// and iPhone read and write it since 3.3, for keyboard and controller play (their HUD stick
     /// already scrubs while moving).
     public private(set) var scrubWhileMoving: Bool = false
+    /// The controller's own auto-scrub (DESIGN-212 §2.2a: `padScrubMode`), turned on and off by RB or the
+    /// Controller section's Scrub row. The HUD's pill and move legend read it under the pad legend.
+    public private(set) var padScrubWhileMoving: Bool = false
+    /// A Controls screen edit (either section's Scrub row) reaches the HUD's pill and Settings' row.
+    @ObservationIgnored private var controlsEditObserver: NSObjectProtocol?
     /// Settings' (and the pause card's) "Also scrub with Left Shift", in the same controls settings:
     /// Left Shift scrubs while held. Opt-in only. Mac only in this release (always false elsewhere).
     public private(set) var scrubWithLeftShift: Bool = false
@@ -251,28 +256,6 @@ public final class AppCoordinator {
     /// reads it again with each snapshot.
     public var stageLegend: StageLegend.Context {
         ControlLegendProvider.context(scheme: sceneController.controls.legendScheme(nowMs: ProcessInfo.processInfo.systemUptime * 1000))
-    }
-
-    /// The one-time layout notice is due (A33): only under the new defaults (2.12), for an install that
-    /// had a save or a controls key before them, until OK or "Change controls". False today.
-    public private(set) var layoutNoticeDue = false
-
-    /// The layout notice's text for the pause card (live labels: this Mac's layout and the controller's
-    /// button names), or nil when it is not due.
-    public var layoutNoticeText: String? {
-        guard layoutNoticeDue else { return nil }
-        let legend = ControlLegendProvider.context(scheme: .wasd)
-        #if os(macOS)
-        return StageLegend.layoutNoticeText(table: sceneController.controlsTable, platform: .mac, labeler: legend.labeler)
-        #else
-        return StageLegend.layoutNoticeText(table: sceneController.controlsTable, platform: .ios, labeler: legend.labeler)
-        #endif
-    }
-
-    /// OK or "Change controls" on the layout notice: stored as seen for the defaults in force.
-    public func markLayoutNoticeSeen() {
-        ControlSettingsStore().markLayoutNoticeSeen(version: ControlModel.defaultsVersion)
-        layoutNoticeDue = ControlsLaunchNotice.shared.isDue(raw: ControlSettingsStore().raw(), version: ControlModel.defaultsVersion)
     }
 
     /// A keyboard or controller press happened in this stage: the goal line names keys (2.5).
@@ -302,11 +285,6 @@ public final class AppCoordinator {
         let storage = UserDefaultsSaveStorage()
         let sys = SaveSystem(bus: eventBus, storage: storage)
         let loaded = sys.load()
-        // The layout notice's launch value (A33): read once, right after the save loads and before any
-        // controls write, from the stored key and whether a save existed. Under today's defaults it is 0
-        // and nothing extra is ever written. iPad and iPhone too since 3.3.
-        ControlsLaunchNotice.shared.record(raw: ControlSettingsStore().raw(), saveExists: sys.loadOutcome != .new,
-                                           version: ControlModel.defaultsVersion)
         self.saveSystem = sys
         self.save = loaded
 
@@ -341,10 +319,11 @@ public final class AppCoordinator {
         // The stage's own controls runtime read the same value when the scene controller was made.
         let controls = ControlSettingsStore().read()
         self.scrubWhileMoving = controls.scrubWhileMoving
+        // The controller's own mode (DESIGN-212 §2.2a): hold unless RB or its Scrub row chose auto.
+        self.padScrubWhileMoving = ControlModel.parse(ControlSettingsStore().raw()).padScrubMode == .auto
         #if os(macOS)
         self.scrubWithLeftShift = controls.scrubWithLeftShift
         #endif
-        self.layoutNoticeDue = ControlsLaunchNotice.shared.isDue(raw: ControlSettingsStore().raw(), version: ControlModel.defaultsVersion)
         self.remindersOn = UserDefaults.standard.bool(forKey: Self.remindersOnDefaultsKey)
         // Off if Health access was taken away in the Health app since it was turned on.
         self.healthLogOn = UserDefaults.standard.bool(forKey: Self.healthLogDefaultsKey) && HealthBrushLog.isAllowed
@@ -949,6 +928,9 @@ public final class AppCoordinator {
             self.toggleAutoScrubFromStage(lane: lane)
         }
         sceneController.onScrubLatchChanged = { [weak self] on in self?.scrubToggleOn = on }
+        controlsEditObserver = NotificationCenter.default.addObserver(forName: ControlsRemap.changedNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshScrubModes() }
+        }
 
         sceneController.onFpsUpdated = { [weak self] fps in
             guard let self else { return }
@@ -2432,16 +2414,17 @@ public final class AppCoordinator {
     }
 
     /// The toggleAutoScrub action (§2.7, F5, F6), from a key, a mouse button or the controller: flips
-    /// "Scrub automatically while moving" by read-modify-write (back to the scrub mode before auto),
-    /// with a scrub-only reset and never a let-go, so movement keeps going. The toast names the way
-    /// back with the live label in the pressing lane's scheme.
+    /// auto-scrub for the pressing class by read-modify-write (back to the scrub mode before auto), with
+    /// a scrub-only reset and never a let-go, so movement keeps going. RB (the controller) writes the
+    /// controller's mode and a key or mouse button the keyboard's (DESIGN-212 §2.2a), so both are read
+    /// back from the store. The toast names the way back with the live label in the pressing lane's scheme.
     private func toggleAutoScrubFromStage(lane: ControlLane) {
         // Only while a stage is at play (paused, the stage takes only Pause).
         guard mode == .arcade || mode == .pulpRescue, finale == nil, !sceneController.arcadePaused else { return }
         let out = sceneController.toggleAutoScrubControls()
         storeControls(out.raw)
         sceneController.retableControls()
-        scrubWhileMoving = out.scrubMode == .auto
+        refreshScrubModes()
         var scheme = sceneController.controls.legendScheme(nowMs: ProcessInfo.processInfo.systemUptime * 1000)
         if lane == .pad { scheme = .pad } else if scheme == .pad { scheme = .wasd }
         let legend = ControlLegendProvider.context(scheme: scheme)
@@ -2449,6 +2432,15 @@ public final class AppCoordinator {
         guard let slot = ControlLegend.slot(.toggleAutoScrub, scheme: scheme, table: legend.table) else { return }
         let template = out.scrubMode == .auto ? L10n.t("Auto-scrub on. {0} turns it off.") : L10n.t("Auto-scrub off. {0} turns it on.")
         showArcadeToast(ControlLegend.fillLabels(template, [StageLegend.tokenLabel(slot, legend)]), translated: true)
+    }
+
+    /// Reads the keyboard's and the controller's auto-scrub back from the store (DESIGN-212 §2.2a), after
+    /// a toggle in play or a Controls screen edit. Only a change is set, so the HUD redraws only then.
+    private func refreshScrubModes() {
+        let model = ControlModel.parse(ControlSettingsStore().raw())
+        let kbm = model.scrubMode == .auto, pad = model.padScrubMode == .auto
+        if scrubWhileMoving != kbm { scrubWhileMoving = kbm }
+        if padScrubWhileMoving != pad { padScrubWhileMoving = pad }
     }
 
     /// Writes this device's controls settings (never the save; Erase Save keeps them).

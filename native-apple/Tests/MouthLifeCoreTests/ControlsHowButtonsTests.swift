@@ -58,7 +58,7 @@ final class ControlsHowButtonsTests: XCTestCase {
         XCTAssertEqual(m.flossMode, .repeat)
         XCTAssertEqual(m.surgeMode, .autoFire)
         XCTAssertEqual(m.kbm[.floss], ["k:15"])
-        XCTAssertEqual(m.layoutNoticeSeen, 2)
+        XCTAssertTrue(r.raw?.contains(#""layoutNoticeSeen":2"#) == true, "an old layoutNoticeSeen is kept as an unknown field")
         XCTAssertNil(r.announcement, "a choice is not a binding change")
         XCTAssertEqual(r.setFlossMode(.tap), .stored)
         XCTAssertEqual(r.model.flossMode, .tap)
@@ -106,5 +106,19 @@ final class ControlsHowButtonsTests: XCTestCase {
             XCTAssertTrue(src.contains(needle), needle)
         }
         XCTAssertFalse(src.contains("scrubAuto = $0 == .auto"), "Scrub stores Tap on, tap off too, not only Automatic")
+    }
+
+    /// DESIGN-212 §2.2a, A59 consumers: the Scrub row drawn in the Controller section reads and writes
+    /// the controller's own mode; the Keyboard & Mouse section's row keeps the keyboard's.
+    func testEachSectionsScrubRowUsesItsOwnMode() throws {
+        let src = try screenSource()
+        XCTAssertTrue(src.contains("private var scrubClass: BindingClass { input == .pad ? .pad : .kbm }"))
+        XCTAssertTrue(src.contains("if scrubClass == .pad { return remap.model.padScrubMode }"), "the Controller section shows padScrubMode")
+        XCTAssertTrue(src.contains("edit { $0.setScrubMode(mode, cls: scrubClass) }"), "and writes only it")
+        var r = mac(#"{"v":1,"scrubMode":"toggle","future":1}"#)
+        XCTAssertEqual(r.setScrubMode(.hold, cls: .pad), .none, "the controller already holds: nothing is written")
+        XCTAssertEqual(r.setScrubMode(.auto, cls: .pad), .stored)
+        XCTAssertEqual(r.model.padScrubMode, .auto)
+        XCTAssertEqual(r.model.scrubMode, .toggle, "the keyboard's mode is left alone")
     }
 }

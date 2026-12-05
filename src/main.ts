@@ -158,7 +158,7 @@ function bootstrapMouthLife(): void {
   if (saveSys.getSave().qualityPreference !== 'auto') saveSys.setQualityPreference('auto');
   sceneMgr.setQualityPreference('auto');
 
-  const input = new InputManager(canvas, isNativeAndroid(), { saveExists: saveSys.getLoadOutcome() !== 'new' });
+  const input = new InputManager(canvas, isNativeAndroid());
   const touch = new CompanionTouchSystem();
   sceneMgr.attachCompanionTouch(touch);
   let lastNowSec = 0;
@@ -477,8 +477,8 @@ function bootstrapMouthLife(): void {
   // The Controls screen (Settings, the pause sheet) reads and writes these settings, and takes the
   // controller first while it is open.
   configureControlsScreen({
-    getScrubMode: () => input.getScrubMode(),
-    setScrubMode: (mode) => input.setScrubMode(mode),
+    getScrubMode: (cls) => input.getScrubMode(cls),
+    setScrubMode: (mode, cls) => input.setScrubMode(mode, cls),
     getFlossMode: () => input.getFlossMode(),
     setFlossMode: (mode) => input.setFlossMode(mode),
     getSurgeMode: () => input.getSurgeMode(),

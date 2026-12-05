@@ -138,7 +138,7 @@ final class ControlModelTests: XCTestCase {
             XCTAssertEqual(m.surgeMode.rawValue, e["surgeMode"] as? String, name)
             XCTAssertEqual(m.swapSticks, e["swapSticks"] as? Bool, name)
             XCTAssertEqual(m.padGlyphs.rawValue, e["padGlyphs"] as? String, name)
-            XCTAssertEqual(m.layoutNoticeSeen, e["layoutNoticeSeen"] as? Int, name)
+            XCTAssertNil(e["layoutNoticeSeen"], "DESIGN-212 F2: layoutNoticeSeen is no longer a model field (\(name))")
             XCTAssertEqual(m.fkaOfferShown, (e["fkaOffer"] as? String) == "shown", name)
         }
     }

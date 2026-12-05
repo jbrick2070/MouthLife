@@ -94,6 +94,7 @@ export interface ControlsScreenModel {
   env: GuideEnv;
   /** The input whose section is open. */
   input: GuideInput;
+  /** The open section's Scrub mode: the controller's in the Controller section, else the keyboard's (DESIGN-212 §2.2a). */
   scrubMode: ScrubMode;
   /** "How buttons work": Floss and Surge (2.6). Missing reads Tap and Press. */
   flossMode?: FlossMode;

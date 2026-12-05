@@ -299,7 +299,7 @@ describe('"How buttons work" choices (2.6b-web)', () => {
     screen.chooseFloss('repeat');
     screen.chooseFloss('repeat');
     screen.chooseSurge('autoFire');
-    expect(deps.setScrubMode).toHaveBeenCalledExactlyOnceWith('toggle');
+    expect(deps.setScrubMode).toHaveBeenCalledExactlyOnceWith('toggle', 'kbm'); // DESIGN-212 F2: the section's class
     expect(deps.setFlossMode).toHaveBeenCalledExactlyOnceWith('repeat');
     expect(deps.setSurgeMode).toHaveBeenCalledExactlyOnceWith('autoFire');
     expect(changed).toHaveBeenCalledTimes(3);
@@ -308,8 +308,9 @@ describe('"How buttons work" choices (2.6b-web)', () => {
 
   it('main wires the screen’s choices to InputManager', () => {
     const main = read('src/main.ts');
-    expect(main).toContain('getScrubMode: () => input.getScrubMode()');
-    expect(main).toContain('setScrubMode: (mode) => input.setScrubMode(mode)');
+    // DESIGN-212 §2.2a (F2): each section's Scrub row passes its class (kbm or pad).
+    expect(main).toContain('getScrubMode: (cls) => input.getScrubMode(cls)');
+    expect(main).toContain('setScrubMode: (mode, cls) => input.setScrubMode(mode, cls)');
     expect(main).toContain('setFlossMode: (mode) => input.setFlossMode(mode)');
     expect(main).toContain('setSurgeMode: (mode) => input.setSurgeMode(mode)');
   });

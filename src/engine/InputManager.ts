@@ -10,9 +10,6 @@ import {
   type ControlChanges,
   effectiveTable,
   type FlossMode,
-  initialLayoutNoticeSeen,
-  layoutNoticeDue,
-  layoutNoticeVersion,
   type PadGlyphs,
   hidFromCode,
   hidToken,
@@ -153,17 +150,6 @@ const MOUSE_BUTTON_TOKENS: ReadonlyArray<readonly [number, string]> = [[2, 'm:2'
 const MOUSE_BUTTON_BIT: Readonly<Record<number, number>> = { 1: 4, 2: 2 };
 const padToken = (i: number): string => `p:${i}`;
 
-/** What InputManager needs to know at launch beyond the page (main.ts). */
-export interface InputManagerOptions {
-  /**
-   * A save existed at launch (`SaveSystem.getLoadOutcome() !== 'new'`): with no controls key, that is
-   * an upgrade, which the layout notice tells (A33). Missing reads true, so it is never hidden by mistake.
-   */
-  saveExists?: boolean;
-  /** The defaults version the layout notice reads; CONTROLS_DEFAULTS_VERSION (tests pass v2). */
-  noticeDefaultsVersion?: 'legacy' | 'v2';
-}
-
 export class InputManager {
   private mouseLeftHeld = false;
   /** Mouse button bitmask from the last mouse event (1 = left, 2 = right). */
@@ -216,10 +202,6 @@ export class InputManager {
   private table!: BindingTable;
   /** Right-click Flosses by itself (the tables leave it unbound, as today's defaults do). */
   private rightClickFallback = false;
-  /** The layout notice (A33): whether a save existed at launch, its defaults version, and layoutNoticeSeen read at launch. */
-  private readonly saveExists: boolean;
-  private readonly noticeVersion: 'legacy' | 'v2';
-  private readonly launchNoticeSeen: number;
   private resolver!: ControlResolver;
   private readonly mailbox = new ControlMailbox();
   private readonly mergeState = emptyMergeState();
@@ -288,7 +270,7 @@ export class InputManager {
   private readonly flossTapOwner = new ScenePointerOwner();
   private lastTap: { t: number; x: number; y: number } | null = null;
 
-  constructor(private readonly canvas: HTMLCanvasElement, requireNativeGamepadWindowFocus = false, options: InputManagerOptions = {}) {
+  constructor(private readonly canvas: HTMLCanvasElement, requireNativeGamepadWindowFocus = false) {
     this.nativeGamepadWindowFocused = !requireNativeGamepadWindowFocus;
     if (typeof document !== 'undefined') {
       this.windowFocused = typeof document.hasFocus !== 'function' || document.hasFocus();
@@ -302,11 +284,6 @@ export class InputManager {
       /* storage unavailable — keep 'auto' default */
     }
     this.controlsRaw = readControlsRaw();
-    // Read once, before any controls write: the first write keeps Ship 1's shape, so a fresh install
-    // would read as an upgrade afterwards (writeControls stores this value with it when it is not 0).
-    this.saveExists = options.saveExists ?? true;
-    this.noticeVersion = options.noticeDefaultsVersion ?? CONTROLS_DEFAULTS_VERSION;
-    this.launchNoticeSeen = initialLayoutNoticeSeen(this.controlsRaw === null ? null : parseControlModel(this.controlsRaw), this.saveExists, this.noticeVersion);
     this.table = this.controlTable();
     this.rightClickFallback = rightClickFallsBackToFloss(this.table, this.defaultsTable());
     this.resolver = new ControlResolver(this.table, this.controlSettings());
@@ -408,37 +385,13 @@ export class InputManager {
     } catch {
       base = this.controlsRaw;
     }
-    const next = this.withLaunchNoticeSeen(change(base));
+    const next = change(base);
     try {
       storage?.setItem(CONTROLS_STORAGE_KEY, next);
     } catch {
       /* kept for this visit only */
     }
     this.controlsRaw = next;
-  }
-
-  /** A stored value without layoutNoticeSeen gets the launch value when that is not 0 (a fresh install under the new defaults). */
-  private withLaunchNoticeSeen(raw: string): string {
-    if (this.launchNoticeSeen === 0) return raw;
-    try {
-      const obj: unknown = JSON.parse(raw);
-      if (obj && typeof obj === 'object' && !Array.isArray(obj) && 'layoutNoticeSeen' in obj) return raw;
-    } catch {
-      return raw;
-    }
-    return withControlChanges(raw, { layoutNoticeSeen: this.launchNoticeSeen });
-  }
-
-  /** The one-time layout notice is due (A33): never under today's defaults, never on a fresh install. */
-  isLayoutNoticeDue(): boolean {
-    return layoutNoticeDue(this.controlsRaw === null ? null : parseControlModel(this.controlsRaw), this.saveExists, this.noticeVersion);
-  }
-
-  /** OK or "Change controls" on the notice: stored as seen for this defaults version. */
-  markLayoutNoticeSeen(): void {
-    const version = layoutNoticeVersion(this.noticeVersion);
-    if (version === 0) return;
-    this.writeControls((raw) => withControlChanges(raw, { layoutNoticeSeen: version }));
   }
 
   /** A setting changed: the new table and hold options take effect at once, keeping what is held. */
@@ -490,9 +443,11 @@ export class InputManager {
 
   /**
    * Sets Scrub (Hold, Tap on, tap off, Automatic) for a class at once and stores it (marked as chosen);
-   * leaving a mode for auto keeps it to go back to.
+   * leaving a mode for auto keeps it to go back to. The mode already in force writes nothing, so it is
+   * not marked as chosen (twin: `ControlsRemap.setScrubMode`).
    */
   setScrubMode(mode: ScrubMode, cls: BindingClass = 'kbm'): void {
+    if (this.getScrubMode(cls) === mode) return;
     this.writeControls((raw) => withScrubModeChoice(raw, mode, cls, CONTROLS_DEFAULTS_VERSION));
     this.retableControls();
   }
