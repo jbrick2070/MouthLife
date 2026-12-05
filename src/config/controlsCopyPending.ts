@@ -28,7 +28,6 @@ export const CONTROLS_COPY_PENDING: Readonly<Record<string, string>> = {
 
   // 2.7 / 2.8: remap rows, capture, conflicts, refusals, resets and the options they add
   'controls.rowHint': 'Double-tap to change',
-  'controls.change': 'Change controls',
   'controls.layoutNamesFill': 'Key names fill in as you press them.',
   'controls.compact.more': 'All controls',
   'controls.remap.add': 'Add',
@@ -59,9 +58,6 @@ export const CONTROLS_COPY_PENDING: Readonly<Record<string, string>> = {
   'controls.option.buttonNames': 'Button names',
   'controls.glyphs.generic': 'Generic',
 
-  // The layout notice (A33, dormant until 2.12) and the controller toast that 2.12 turns on
-  'controls.notice.layout':
-    'Controls changed: {0}, {1} and {2} now Floss, Surge and Scan ({3}, {4} and {5} still work). Controller: {6} Floss, {7} Scan, {8} turns Auto-scrub on and off.',
-  'controls.notice.ok': 'OK',
+  // The controller toast that 2.12 turns on
   'controls.toast.padView': 'Controller connected. Press {0} to see the controls.',
 };

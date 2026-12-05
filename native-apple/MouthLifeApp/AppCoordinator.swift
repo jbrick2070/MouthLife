@@ -257,6 +257,30 @@ public final class AppCoordinator {
         #endif
     }
 
+    /// The one-time layout notice is due (A33): only under the new defaults (2.12), for an install that
+    /// had a save or a controls key before them, until OK or "Change controls". False today.
+    public private(set) var layoutNoticeDue = false
+
+    /// The layout notice's text for the pause card (live labels: this Mac's layout and the controller's
+    /// button names), or nil when it is not due.
+    public var layoutNoticeText: String? {
+        #if os(macOS)
+        guard layoutNoticeDue else { return nil }
+        let legend = ControlLegendProvider.context(scheme: .wasd)
+        return StageLegend.layoutNoticeText(table: sceneController.controlsTable, platform: .mac, labeler: legend.labeler)
+        #else
+        return nil
+        #endif
+    }
+
+    /// OK or "Change controls" on the layout notice: stored as seen for the defaults in force.
+    public func markLayoutNoticeSeen() {
+        #if os(macOS)
+        ControlSettingsStore().markLayoutNoticeSeen(version: ControlModel.defaultsVersion)
+        layoutNoticeDue = ControlsLaunchNotice.shared.isDue(raw: ControlSettingsStore().raw(), version: ControlModel.defaultsVersion)
+        #endif
+    }
+
     /// A keyboard or controller press happened in this stage: the goal line names keys (2.5).
     public var stageKeysInUse: Bool {
         #if os(macOS)
@@ -288,6 +312,13 @@ public final class AppCoordinator {
         let storage = UserDefaultsSaveStorage()
         let sys = SaveSystem(bus: eventBus, storage: storage)
         let loaded = sys.load()
+        #if os(macOS)
+        // The layout notice's launch value (A33): read once, right after the save loads and before any
+        // controls write, from the stored key and whether a save existed. Under today's defaults it is 0
+        // and nothing extra is ever written.
+        ControlsLaunchNotice.shared.record(raw: ControlSettingsStore().raw(), saveExists: sys.loadOutcome != .new,
+                                           version: ControlModel.defaultsVersion)
+        #endif
         self.saveSystem = sys
         self.save = loaded
 
@@ -324,6 +355,7 @@ public final class AppCoordinator {
         let controls = ControlSettingsStore().read()
         self.scrubWhileMoving = controls.scrubWhileMoving
         self.scrubWithLeftShift = controls.scrubWithLeftShift
+        self.layoutNoticeDue = ControlsLaunchNotice.shared.isDue(raw: ControlSettingsStore().raw(), version: ControlModel.defaultsVersion)
         #endif
         self.remindersOn = UserDefaults.standard.bool(forKey: Self.remindersOnDefaultsKey)
         // Off if Health access was taken away in the Health app since it was turned on.

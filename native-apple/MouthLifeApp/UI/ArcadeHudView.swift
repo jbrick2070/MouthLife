@@ -40,6 +40,12 @@ public struct ArcadeHudView: View {
     private let legend: StageLegend.Context?
     /// A keyboard or controller press happened in this stage: the goal line names their keys.
     private let keysInUse: Bool
+    /// The one-time layout notice's text (A33), nil unless it is due (dormant under today's defaults:
+    /// the coordinator asks `ControlsLaunchNotice`, which reads the defaults version). It opens with the
+    /// pause card at the first stage moment with keyboard or controller input.
+    private let layoutNotice: String?
+    /// OK or "Change controls" on the notice: stored as seen.
+    private let onLayoutNoticeSeen: () -> Void
     /// The pause card's Full Keyboard Access toggle turns auto-scrub on or off (Mac only; a no-op on
     /// iPhone and iPad in this release).
     private let onSetAutoScrub: (Bool) -> Void
@@ -64,12 +70,19 @@ public struct ArcadeHudView: View {
     /// The pause card was opened by a controller's Menu button: the Controls screen opens on the
     /// Controller section (§2.13, the input in use).
     @State private var pausedByPad = false
+    /// The layout notice was looked at in this stage (once), it is on the pause card now, and the input
+    /// it was shown for (the Controls screen opens on that input from "Change controls").
+    @State private var layoutNoticeChecked = false
+    @State private var layoutNoticeShown = false
+    @State private var layoutNoticeFromPad = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     #if os(macOS)
     @Environment(\.macArcadeKeyboardFocus) private var keyboardFocus
     @FocusState private var resumeFocused: Bool
+    /// The layout notice's OK takes focus while the notice shows.
+    @FocusState private var layoutOkFocused: Bool
     /// Focus comes back to the Controls button when the Controls screen closes.
     @FocusState private var controlsFocused: Bool
     /// "Why?" on the Full Keyboard Access line is open.
@@ -122,6 +135,69 @@ public struct ArcadeHudView: View {
         if let pauseCard { keyboardFocus?.unmountPauseCard(pauseCard) }
         #endif
         pauseCard = nil
+        // Resuming without OK or "Change controls" leaves the notice for the next stage.
+        layoutNoticeShown = false
+    }
+
+    /// The one-time layout notice (A33; web twin: `TelemetryHudOverlay.tickLayoutNotice`): at the first
+    /// stage moment with keyboard or controller input, when it is due, the game pauses with the notice
+    /// at the top of the pause card. Looked at once per stage; never over a finale (the HUD is gone).
+    private func tickLayoutNotice() {
+        guard !layoutNoticeChecked, keysInUse, !isPausedSheet else { return }
+        layoutNoticeChecked = true
+        guard layoutNotice != nil else { return }
+        openPauseCard()
+        layoutNoticeShown = true
+        #if os(macOS)
+        layoutNoticeFromPad = macLegend.scheme == .pad
+        #endif
+    }
+
+    /// OK or "Change controls": stored as seen, and the notice leaves the card.
+    private func dismissLayoutNotice() {
+        onLayoutNoticeSeen()
+        layoutNoticeShown = false
+    }
+
+    /// The notice at the top of the pause card, with OK (resumes) and "Change controls" (opens the
+    /// Controls screen on the input it was shown for). Both store it as seen.
+    @ViewBuilder
+    private var layoutNoticeBlock: some View {
+        if layoutNoticeShown, let layoutNotice {
+            VStack(spacing: 10) {
+                Text(layoutNotice)
+                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                    .foregroundStyle(MLTheme.textPrimary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    Button(L10n.t("OK")) {
+                        dismissLayoutNotice()
+                        closePauseCard()
+                    }
+                    .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.cyanAccent))
+                    #if os(macOS)
+                    .focused($layoutOkFocused)
+                    .keyboardShortcut(.defaultAction)
+                    .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
+                    #endif
+
+                    Button(L10n.t("Change controls")) {
+                        let fromPad = layoutNoticeFromPad
+                        dismissLayoutNotice()
+                        pausedByPad = fromPad
+                        controlsOpen = true
+                    }
+                    .buttonStyle(MLGlassPillButtonStyle())
+                    #if os(macOS)
+                    .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
+                    #endif
+                }
+            }
+            .padding(12)
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(MLTheme.cyanAccent, lineWidth: 2))
+            .accessibilityElement(children: .contain)
+        }
     }
 
     /// The mission must not run unattended (web: `visibilityHandler` / `blurHandler`).
@@ -178,6 +254,8 @@ public struct ArcadeHudView: View {
         scrubToggleOn: Bool = false,
         legend: StageLegend.Context? = nil,
         keysInUse: Bool = false,
+        layoutNotice: String? = nil,
+        onLayoutNoticeSeen: @escaping () -> Void = {},
         onSetAutoScrub: @escaping (Bool) -> Void = { _ in },
         leftShiftOn: Bool = false,
         onSetLeftShift: @escaping (Bool) -> Void = { _ in },
@@ -190,6 +268,8 @@ public struct ArcadeHudView: View {
         self.scrubToggleOn = scrubToggleOn
         self.legend = legend
         self.keysInUse = keysInUse
+        self.layoutNotice = layoutNotice
+        self.onLayoutNoticeSeen = onLayoutNoticeSeen
         self.onSetAutoScrub = onSetAutoScrub
         self.leftShiftOn = leftShiftOn
         self.onSetLeftShift = onSetLeftShift
@@ -277,6 +357,7 @@ public struct ArcadeHudView: View {
                     .onTapGesture { closePauseCard() }
 
                 VStack(spacing: 14) {
+                    layoutNoticeBlock
                     Text(L10n.t(cartridge.title))
                         .font(.system(.title3, design: .rounded, weight: .heavy))
                         .foregroundStyle(MLTheme.textPrimary)
@@ -323,7 +404,8 @@ public struct ArcadeHudView: View {
                         .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.cyanAccent))
                         #if os(macOS)
                         .focused($resumeFocused)
-                        .keyboardShortcut(.defaultAction)
+                        // While the layout notice shows, Return is its OK.
+                        .keyboardShortcut(layoutNoticeShown ? nil : .defaultAction)
                         .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
                         #endif
 
@@ -347,7 +429,7 @@ public struct ArcadeHudView: View {
                 .accessibilityAddTraits(.isModal)
                 .onAppear {
                     guard self.pauseCard == pauseCard else { return }
-                    resumeFocused = true
+                    if layoutNoticeShown { layoutOkFocused = true } else { resumeFocused = true }
                     keyboardFocus?.mountPauseCard(pauseCard, for: gamepadPauseStage)
                 }
                 .onDisappear { keyboardFocus?.unmountPauseCard(pauseCard) }
@@ -427,8 +509,13 @@ public struct ArcadeHudView: View {
         }
         // The card closing (Resume by a controller, the stage ending) takes the screen with it.
         .onChange(of: isPausedSheet) { _, paused in
-            if !paused { controlsOpen = false }
+            if !paused {
+                controlsOpen = false
+                tickLayoutNotice()
+            }
         }
+        // The first keyboard or controller press in this stage may bring the layout notice (A33).
+        .onChange(of: keysInUse, initial: true) { _, _ in tickLayoutNotice() }
     }
 
     @ViewBuilder

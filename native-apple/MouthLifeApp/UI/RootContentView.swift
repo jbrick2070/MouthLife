@@ -418,6 +418,8 @@ public struct RootContentView: View {
                         scrubToggleOn: coordinator.scrubToggleOn,
                         legend: coordinator.stageLegend,
                         keysInUse: coordinator.stageKeysInUse,
+                        layoutNotice: coordinator.layoutNoticeText,
+                        onLayoutNoticeSeen: { coordinator.markLayoutNoticeSeen() },
                         onSetAutoScrub: { on in coordinator.setScrubWhileMoving(on) },
                         leftShiftOn: coordinator.scrubWithLeftShift,
                         onSetLeftShift: { on in coordinator.setScrubWithLeftShift(on) },
