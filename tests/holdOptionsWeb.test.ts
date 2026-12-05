@@ -83,7 +83,8 @@ function stage(stored: string | null = null) {
   };
 }
 
-const N_TOGGLE = '{"v":1,"scrubMode":"hold","kbm":{"toggleAutoScrub":["k:17"]}}';
+// DESIGN-212 F4: these start from Hold, which under v2 must be a chosen Hold (an unchosen one reads auto).
+const N_TOGGLE = '{"v":1,"scrubMode":"hold","scrubModeChosen":true,"kbm":{"toggleAutoScrub":["k:17"]}}';
 
 describe('toggleAutoScrub in play (2.6b-web, F5)', () => {
   it('a bound key flips hold to auto and back, stores scrubModeBeforeAuto, and raises the toast with the key', () => {
@@ -136,7 +137,8 @@ describe('toggleAutoScrub in play (2.6b-web, F5)', () => {
   });
 
   it('a controller button bound to it toggles too (RB, as 2.12 binds it)', () => {
-    const s = stage('{"v":1,"scrubMode":"hold","pad":{"toggleAutoScrub":["p:5"]}}');
+    // DESIGN-212 F4: the keyboard's Hold is a chosen one, so it still reads hold under v2.
+    const s = stage('{"v":1,"scrubMode":"hold","scrubModeChosen":true,"pad":{"toggleAutoScrub":["p:5"]}}');
     s.pad([]);
     s.pad([5]);
     // DESIGN-212 §2.2a: a controller button toggles the controller's own mode; the keyboard's stays.
@@ -299,7 +301,7 @@ describe('"How buttons work" choices (2.6b-web)', () => {
     screen.chooseFloss('repeat');
     screen.chooseFloss('repeat');
     screen.chooseSurge('autoFire');
-    expect(deps.setScrubMode).toHaveBeenCalledExactlyOnceWith('toggle');
+    expect(deps.setScrubMode).toHaveBeenCalledExactlyOnceWith('toggle', 'kbm'); // DESIGN-212 F2: the section's class
     expect(deps.setFlossMode).toHaveBeenCalledExactlyOnceWith('repeat');
     expect(deps.setSurgeMode).toHaveBeenCalledExactlyOnceWith('autoFire');
     expect(changed).toHaveBeenCalledTimes(3);
@@ -308,8 +310,9 @@ describe('"How buttons work" choices (2.6b-web)', () => {
 
   it('main wires the screen’s choices to InputManager', () => {
     const main = read('src/main.ts');
-    expect(main).toContain('getScrubMode: () => input.getScrubMode()');
-    expect(main).toContain('setScrubMode: (mode) => input.setScrubMode(mode)');
+    // DESIGN-212 §2.2a (F2): each section's Scrub row passes its class (kbm or pad).
+    expect(main).toContain('getScrubMode: (cls) => input.getScrubMode(cls)');
+    expect(main).toContain('setScrubMode: (mode, cls) => input.setScrubMode(mode, cls)');
     expect(main).toContain('setFlossMode: (mode) => input.setFlossMode(mode)');
     expect(main).toContain('setSurgeMode: (mode) => input.setSurgeMode(mode)');
   });

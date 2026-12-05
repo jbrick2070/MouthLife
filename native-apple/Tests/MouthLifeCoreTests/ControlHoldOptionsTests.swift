@@ -4,10 +4,10 @@ import XCTest
 
 /// Slice 2.6a (lane T), the pure rules behind the hold options and the defaults flip: the RB toggle's
 /// read-modify-write and its call order with resetScrub, the Fire when full hold-back flag, the
-/// defaults version both editions read, and the one-time layout notice (A33). Its twin is
+/// defaults version both editions read (DESIGN-212 F2: the one-time layout notice is gone). Its twin is
 /// tests/controlHoldOptions.test.ts; both read tests/fixtures/controlBindings.json
-/// (bindings.defaultsVersion; settings.toggleAutoScrub, surgeAutoFireAvailable, surgeModeInForce,
-/// noticeVersion and layoutNotice; resolver.vectors runs the toggleAutoScrub op in ControlRuntimeTests).
+/// (bindings.defaultsVersion; settings.toggleAutoScrub, surgeAutoFireAvailable and surgeModeInForce;
+/// resolver.vectors runs the toggleAutoScrub op in ControlRuntimeTests).
 final class ControlHoldOptionsTests: XCTestCase {
     private var settings: [String: Any] { ControlModelTests.settings }
 
@@ -71,16 +71,12 @@ final class ControlHoldOptionsTests: XCTestCase {
         XCTAssertTrue(ts[decl].hasSuffix("'\(ControlModel.defaultsVersion.rawValue)'"), String(ts[decl]))
     }
 
-    func testLayoutNotice() {
-        for pair in settings["noticeVersion"] as! [[Any]] {
-            XCTAssertEqual(ControlModel.layoutNoticeVersion(version(pair[0] as! String)), pair[1] as? Int)
-        }
-        for v in settings["layoutNotice"] as! [[String: Any]] {
-            let name = v["name"] as! String
-            let model = (v["raw"] as? String).map { ControlModel.parse($0) }
-            let save = v["saveExists"] as! Bool, ver = version(v["version"] as! String)
-            XCTAssertEqual(ControlModel.initialLayoutNoticeSeen(model, saveExists: save, version: ver), v["seen"] as? Int, name)
-            XCTAssertEqual(ControlModel.layoutNoticeDue(model, saveExists: save, version: ver), v["due"] as? Bool, name)
-        }
+    /// DESIGN-212 A42: slice 2.12 plays the v2 defaults in both editions (keyboard auto-scrub on, the
+    /// controller keeps hold).
+    func testA42BothEditionsPlayTheV2Defaults() {
+        XCTAssertEqual(ControlModel.defaultsVersion, .v2)
+        XCTAssertEqual(ControlModelTests.bindings["defaultsVersion"] as? String, "v2")
+        XCTAssertEqual(ControlModel.parse(nil).scrubMode, .auto, "the keyboard's mode in force with no key")
+        XCTAssertEqual(ControlModel.parse(nil).padScrubMode, .hold, "the controller keeps hold-to-scrub")
     }
 }

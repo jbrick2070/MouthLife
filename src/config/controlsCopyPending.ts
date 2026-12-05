@@ -18,11 +18,6 @@
  * code and are not listed either.
  */
 export const CONTROLS_COPY_PENDING: Readonly<Record<string, string>> = {
-  // The controller toast that 2.12 turns on
-  'controls.toast.padView': 'Controller connected. Press {0} to see the controls.',
-  // 2.12 (DESIGN-212 §6, §7). Lane F4: the native pause card's templated keys line and the Mac pointer hint
-  'pause.keysLine': 'Press {0} to Floss, {1} for Surge, {2} to Scan, or {3} to pause or resume.',
-  'pause.pointerHint': 'Click a tooth and drag to steer and scrub. {0} to Floss, or drag the Floss ring to aim.',
   // Lane P: the swapped stick rows and the How to Play move keycap with Swap sticks on
   'controls.fixed.rightStickMove': 'Right stick: move',
   'controls.fixed.leftStickAim': 'Left stick: aim',

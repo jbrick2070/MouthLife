@@ -85,36 +85,36 @@ describe('How to Play guide: the cards', () => {
 
   it('names the real keys and buttons the game listens for', () => {
     // 2.3c: the guide names actions and draws their keys and buttons from the live table, the layout
-    // and the controller's family (§2.9 item 8). With the legacy table, US labels and an Xbox pad the
-    // keycaps are the old ones, except that the controller's Start reads Menu (K10) and the buttons
-    // card's Pause shows P, the legend rule's right-hand slot (§2.10).
+    // and the controller's family (§2.9 item 8). DESIGN-212 F4: the live table is v2 since 2.12, so with
+    // US labels and an Xbox pad the keycaps are the §4 keys (L ; ' and P, the legend rule's right-hand
+    // slots) and buttons (RT scrubs, A Flosses, X Scans); Start reads Menu (K10).
     const legend = legendContext({ table: webControlTable(null), scheme: 'wasd', family: 'xbox' });
     const keysOn = (id: TutorialPageId, scheme: 'keys' | 'pad') =>
       tutorialControlsFor(page(id), scheme, 'hold').flatMap((h) => tutorialKeycaps(h.caps ?? [], scheme, legend));
     expect(keysOn('dive', 'keys')).toEqual(['W', 'A', 'S', 'D', 'Space']);
-    expect(keysOn('floss', 'keys')).toEqual(['E']);
-    expect(keysOn('surge', 'keys')).toEqual(['Q']);
-    expect(keysOn('scan', 'keys')).toEqual(['R']);
+    expect(keysOn('floss', 'keys')).toEqual(['L']);
+    expect(keysOn('surge', 'keys')).toEqual([';']);
+    expect(keysOn('scan', 'keys')).toEqual(["'"]);
     // Controller layout from src/engine/GamepadInput.ts
-    expect(keysOn('dive', 'pad')).toEqual(['L-Stick', 'A']);
-    expect(keysOn('floss', 'pad')).toEqual(['X']);
+    expect(keysOn('dive', 'pad')).toEqual(['L-Stick', 'RT']);
+    expect(keysOn('floss', 'pad')).toEqual(['A']);
     expect(keysOn('surge', 'pad')).toEqual(['Y']);
-    expect(keysOn('scan', 'pad')).toEqual(['B']);
+    expect(keysOn('scan', 'pad')).toEqual(['X']);
     // The controls card agrees with the tool cards.
     const card = (scheme: 'keys' | 'pad') =>
       Object.fromEntries((['move', 'floss', 'surge', 'scan', 'pause'] as const).map((action) => [action, tutorialKeycaps(tutorialButtonCaps(action, 'hold'), scheme, legend)]));
     expect(card('keys')).toEqual({
       move: ['W', 'A', 'S', 'D', 'Space'],
-      floss: ['E'],
-      surge: ['Q'],
-      scan: ['R'],
+      floss: ['L'],
+      surge: [';'],
+      scan: ["'"],
       pause: ['P'],
     });
     expect(card('pad')).toEqual({
-      move: ['L-Stick', 'A'],
-      floss: ['X'],
+      move: ['L-Stick', 'RT'],
+      floss: ['A'],
       surge: ['Y'],
-      scan: ['B'],
+      scan: ['X'],
       pause: ['Menu'],
     });
   });

@@ -196,7 +196,6 @@ const SHIP2_PENDING_STRINGS: Record<string, string> = {
   'controls.toast.autoOff': 'Auto-scrub off. {0} turns it on.',
   // 2.7 / 2.8: remap rows, capture, conflicts, refusals, resets and the options they add
   'controls.rowHint': 'Double-tap to change',
-  'controls.change': 'Change controls',
   'controls.layoutNamesFill': 'Key names fill in as you press them.',
   'controls.compact.more': 'All controls',
   'controls.remap.add': 'Add',
@@ -228,10 +227,7 @@ const SHIP2_PENDING_STRINGS: Record<string, string> = {
   'controls.glyphs.generic': 'Generic',
   // 2.9: the controller-source note (F9)
   'controls.note.padSource': 'Your controller settings in System Settings are not used while you have custom controller buttons here.',
-  // the layout notice (A33, dormant until 2.12) and the controller toast that 2.12 turns on
-  'controls.notice.layout':
-    'Controls changed: {0}, {1} and {2} now Floss, Surge and Scan ({3}, {4} and {5} still work). Controller: {6} Floss, {7} Scan, {8} turns Auto-scrub on and off.',
-  'controls.notice.ok': 'OK',
+  // the controller toast that 2.12 turns on (DESIGN-212 F2: the layout notice, its "OK" and "Change controls" are gone)
   'controls.toast.padView': 'Controller connected. Press {0} to see the controls.',
 };
 
@@ -278,8 +274,6 @@ const SAME_IN: Record<string, readonly string[]> = {
   Triangle: ['fr'],
   'Mouse 4': ['pt'],
   'Mouse 5': ['pt'],
-  // Ship 2 pending: "OK" is the usual button word in these languages (Apple's own OK buttons use it).
-  OK: ['de', 'es', 'fr', 'ja', 'pt'],
 };
 
 const ALL_STRINGS: Record<string, string> = {

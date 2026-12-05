@@ -113,7 +113,8 @@ final class ControlsGuideTests: XCTestCase {
             let fromTable = ControlAction.allCases.first { legacy[.kbm, $0].contains(token) }
             XCTAssertEqual(ControlBindings.legacyMacAction(hid: row.hid), fromTable, row.name)
         }
-        XCTAssertEqual(StageControls(stored: nil, platform: .mac).table, legacy, "no stored value: the legacy table")
+        // DESIGN-212 F4: 2.12 plays the v2 defaults, so no stored value is the lsemi table (legacyMacAction stays the record above).
+        XCTAssertEqual(StageControls(stored: nil, platform: .mac).table, ControlBindings.defaults(.lsemi, .mac), "no stored value: the v2 table")
         XCTAssertEqual(StageControls(stored: nil, platform: .mac).table,
                        ControlBindings.effectiveTable(ControlModel.parse(nil), platform: .mac, version: ControlModel.defaultsVersion))
         let app = ControlMergeTests.root.appendingPathComponent("native-apple/MouthLifeApp/Render")

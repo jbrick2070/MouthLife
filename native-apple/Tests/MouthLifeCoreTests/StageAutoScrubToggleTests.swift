@@ -24,7 +24,8 @@ final class StageAutoScrubToggleTests: XCTestCase {
     }
 
     func testTheActionFlipsScrubAndKeepsMovementGoing() {
-        var stored: String? = Self.autoOnJ
+        // DESIGN-212 F4: start from a chosen Hold (J still bound): under v2 an unchosen one reads auto.
+        var stored: String? = ControlSettings.withScrubWhileMoving(Self.autoOnJ, false)
         var c = StageControls(stored: stored, platform: .mac)
         var mb = ControlMailbox()
         XCTAssertEqual(c.action("k:13"), .toggleAutoScrub)
@@ -107,7 +108,8 @@ final class StageAutoScrubToggleTests: XCTestCase {
         let hud = try source("native-apple/MouthLifeApp/UI/ArcadeHudView.swift")
         XCTAssertTrue(hud.contains(#"Text(L10n.t("Scrub on"))"#))
         XCTAssertTrue(hud.contains("if scrubToggleOn { scrubTogglePill }"))
-        XCTAssertTrue(hud.contains("if autoScrubOn { autoScrubPill }"))
+        // DESIGN-212 F2 (A51): only with key legends, in the legend's class.
+        XCTAssertTrue(hud.contains("if showsKeyLegends && legendAutoScrubOn { autoScrubPill }"))
         let root = try source("native-apple/MouthLifeApp/UI/RootContentView.swift")
         XCTAssertTrue(root.contains("scrubToggleOn: coordinator.scrubToggleOn"))
         let pending = try source("src/config/controlsCopyPending.ts")

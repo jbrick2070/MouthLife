@@ -238,18 +238,83 @@ describe('the touch guide matches the HUD (A37, web)', () => {
 
 describe('connection toasts (A36 K5)', () => {
   const ctx = { touchFirst: false, shown: false, controlsOpen: false, finale: false, capture: false };
-  it('the controller toast shows once, and before 2.12 never mentions View', () => {
-    expect(connectionToast('pad', ctx)).toBe('Controller connected. Controls are in Pause.');
-    expect(connectionToast('pad', { ...ctx, shown: true })).toBe(null);
+  it('the controller toast shows once; with no View label it points to Pause', () => {
+    // DESIGN-212 F4: 2.12 names the controls button when it has one (A44 below); null keeps the Pause line.
+    expect(connectionToast('pad', ctx, null)).toBe('Controller connected. Controls are in Pause.');
+    expect(connectionToast('pad', { ...ctx, shown: true }, 'View')).toBe(null);
   });
   it('the keyboard toast shows only on touch-first devices', () => {
-    expect(connectionToast('keys', ctx)).toBe(null);
-    expect(connectionToast('keys', { ...ctx, touchFirst: true })).toBe('Keyboard connected. Controls are in Pause.');
+    expect(connectionToast('keys', ctx, null)).toBe(null); // DESIGN-212 F4: viewLabel is a required argument
+    expect(connectionToast('keys', { ...ctx, touchFirst: true }, null)).toBe('Keyboard connected. Controls are in Pause.');
   });
   it('neither shows with the screen open, over a finale or during a capture', () => {
     for (const block of ['controlsOpen', 'finale', 'capture'] as const) {
-      expect(connectionToast('pad', { ...ctx, touchFirst: true, [block]: true }), block).toBe(null);
-      expect(connectionToast('keys', { ...ctx, touchFirst: true, [block]: true }), block).toBe(null);
+      expect(connectionToast('pad', { ...ctx, touchFirst: true, [block]: true }, 'View'), block).toBe(null);
+      expect(connectionToast('keys', { ...ctx, touchFirst: true, [block]: true }, null), block).toBe(null);
+    }
+  });
+});
+
+describe('the controller toast names the live controls button (DESIGN-212 A44)', () => {
+  const ctx = { touchFirst: false, shown: false, controlsOpen: false, finale: false, capture: false };
+  const TEMPLATE = 'Controller connected. Press {0} to see the controls.';
+
+  it('with a label it says which button opens the controls', () => {
+    expect(connectionToast('pad', ctx, 'View')).toBe('Controller connected. Press View to see the controls.');
+    expect(connectionToast('pad', ctx, 'Create')).toBe('Controller connected. Press Create to see the controls.');
+  });
+
+  it('with no controls button in the table it falls back to Pause', () => {
+    expect(connectionToast('pad', ctx, null)).toBe('Controller connected. Controls are in Pause.');
+  });
+
+  it('the template is translated whole, then filled (A38)', () => {
+    const t = (s: string) => (s === TEMPLATE ? '«{0}»' : `~${s}`);
+    expect(connectionToast('pad', ctx, 'View', t)).toBe('«View»');
+    expect(connectionToast('pad', ctx, null, t)).toBe('~Controller connected. Controls are in Pause.');
+    expect(connectionToast('keys', { ...ctx, touchFirst: true }, 'View', t)).toBe('~Keyboard connected. Controls are in Pause.');
+  });
+
+  it('the English is the translated pending entry, and the pending module no longer carries it', () => {
+    expect(read('src/ui/controlsScreen.ts')).toContain(`'${TEMPLATE}'`);
+    expect(read('src/config/controlsCopyPending.ts')).not.toContain("'controls.toast.padView'");
+  });
+
+  /** A storage holding one controls value. */
+  const storageWith = (raw: string | null) => ({
+    getItem: (k: string) => (k === 'mouthlife.controls.v1' ? raw : null),
+    setItem: () => undefined,
+    removeItem: () => undefined,
+  });
+
+  it('takeConnectionToast reads the label from the live table and the family (View, Create, −, left menu button)', async () => {
+    const cases: [string, string][] = [['xbox', 'View'], ['playstation', 'Create'], ['nintendo', '−'], ['generic', 'left menu button']];
+    for (const [glyphs, label] of cases) {
+      vi.resetModules();
+      vi.stubGlobal('localStorage', storageWith(JSON.stringify({ v: 1, padGlyphs: glyphs })));
+      try {
+        const overlay = await import('../src/ui/ControlsOverlay');
+        expect(overlay.takeConnectionToast('pad', { touchFirst: false, finale: false, capture: false }), glyphs).toBe(
+          `Controller connected. Press ${label} to see the controls.`
+        );
+        // Once per session.
+        expect(overlay.takeConnectionToast('pad', { touchFirst: false, finale: false, capture: false }), glyphs).toBe(null);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    }
+  });
+
+  it('takeConnectionToast follows a remapped controls button', async () => {
+    vi.resetModules();
+    vi.stubGlobal('localStorage', storageWith(JSON.stringify({ v: 1, padGlyphs: 'xbox', pad: { controlsOverlay: ['p:1'] } })));
+    try {
+      const overlay = await import('../src/ui/ControlsOverlay');
+      expect(overlay.takeConnectionToast('pad', { touchFirst: false, finale: false, capture: false })).toBe(
+        'Controller connected. Press B to see the controls.'
+      );
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });
@@ -318,7 +383,7 @@ describe('Controls screen logic (A36)', () => {
     screen.chooseScrub('hold');
     expect(deps.setScrubMode).not.toHaveBeenCalled();
     screen.chooseScrub('auto');
-    expect(deps.setScrubMode).toHaveBeenCalledExactlyOnceWith('auto');
+    expect(deps.setScrubMode).toHaveBeenCalledExactlyOnceWith('auto', 'kbm'); // DESIGN-212 F2: the section's class
     expect(screen.model().scrubMode).toBe('auto');
     screen.toggleLeftShift();
     expect(deps.setLeftShift).not.toHaveBeenCalled();

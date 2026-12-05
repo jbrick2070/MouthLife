@@ -58,8 +58,9 @@ import { TutorialOverlay } from './TutorialOverlay';
 
 /** What the screen reads and changes. The web passes InputManager's settings (main.ts). */
 export interface ControlsScreenDeps {
-  getScrubMode: () => ScrubMode;
-  setScrubMode: (mode: ScrubMode) => void;
+  /** "How buttons work": Scrub for a class (DESIGN-212 §2.2a: the Controller section's row is `pad`, else `kbm`). */
+  getScrubMode: (cls?: BindingClass) => ScrubMode;
+  setScrubMode: (mode: ScrubMode, cls?: BindingClass) => void;
   /** "How buttons work": Floss and Surge (2.6). Without them the screen reads Tap and Press. */
   getFlossMode?: () => FlossMode;
   setFlossMode?: (mode: FlossMode) => void;
@@ -164,7 +165,7 @@ export class ControlsOverlay {
       // The screen keeps keys to itself, so it notes a first keyboard itself too.
       env: this.keyboardSeen && !env.keyboardSeen ? { ...env, keyboardSeen: true } : env,
       input: this.input,
-      scrubMode: this.deps.getScrubMode(),
+      scrubMode: this.deps.getScrubMode(this.scrubClass()),
       flossMode: this.deps.getFlossMode?.() ?? 'tap',
       surgeMode: this.deps.getSurgeMode?.() ?? 'press',
       surgeAvailable: SURGE_AUTOFIRE_AVAILABLE,
@@ -202,9 +203,15 @@ export class ControlsOverlay {
 
   // ---------------------------------------------------------------- choices
 
+  /** The class whose Scrub mode the open section's row shows and writes (DESIGN-212 §2.2a). */
+  private scrubClass(): BindingClass {
+    return this.input === 'pad' ? 'pad' : 'kbm';
+  }
+
   chooseScrub(mode: ScrubMode): void {
-    if (this.deps.getScrubMode() === mode) return;
-    this.deps.setScrubMode(mode);
+    const cls = this.scrubClass();
+    if (this.deps.getScrubMode(cls) === mode) return;
+    this.deps.setScrubMode(mode, cls);
     this.changed();
   }
 
@@ -232,7 +239,7 @@ export class ControlsOverlay {
     if (group === 'floss') return this.deps.getFlossMode?.() ?? 'tap';
     if (group === 'surge') return this.deps.getSurgeMode?.() ?? 'press';
     if (group === 'glyphs') return this.deps.getPadGlyphs?.() ?? 'auto';
-    return this.deps.getScrubMode();
+    return this.deps.getScrubMode(this.scrubClass());
   }
 
   /** "Button names" (K10): the family the controller's labels use, stored at once. */
@@ -817,7 +824,7 @@ export class ControlsOverlay {
       releaseLanguage();
       releaseLabels();
     };
-    this.render(this.opts.focus === 'scrub' ? `controls-scrub-${this.deps.getScrubMode()}` : `controls-tab-${this.input}`);
+    this.render(this.opts.focus === 'scrub' ? `controls-scrub-${this.deps.getScrubMode(this.scrubClass())}` : `controls-tab-${this.input}`);
   }
 
   private onClick(e: MouseEvent): void {
@@ -1026,9 +1033,16 @@ function openHostTutorial(returnFocus: HTMLElement | null, input: GuideInput): v
   overlay.mount(document.body);
 }
 
-/** The connection toast to show now, once per session per kind (K5); marks it shown. */
+/**
+ * The connection toast to show now, once per session per kind (K5); marks it shown. The controller toast
+ * names the first controller slot of the Controls action in the live table, in the family's glyphs
+ * (DESIGN-212 §3.4), translated whole and then filled.
+ */
 export function takeConnectionToast(kind: 'pad' | 'keys', c: Omit<ConnectionToastContext, 'shown' | 'controlsOpen'>): string | null {
-  const msg = connectionToast(kind, { ...c, shown: toastsShown[kind], controlsOpen: isControlsScreenOpen() });
+  const t = (english: string) => uiTranslator.t(english);
+  const slot = kind === 'pad' && !toastsShown.pad ? (webControlTable().pad.controlsOverlay[0] ?? null) : null;
+  const viewLabel = slot === null ? null : tokenLabel(slot, { family: hostDeps?.getPadFamily() ?? webPadFamily(null), labels: {}, t });
+  const msg = connectionToast(kind, { ...c, shown: toastsShown[kind], controlsOpen: isControlsScreenOpen() }, viewLabel, t);
   if (msg) toastsShown[kind] = true;
   return msg;
 }

@@ -89,19 +89,22 @@ function stage(stored: string | null = null) {
 }
 
 describe('auto-scrub in the web input', () => {
-  it('is off on a fresh install: W alone moves without scrubbing, and nothing is stored', () => {
+  it('is on on a fresh install: W alone moves and scrubs, and nothing is stored', () => {
+    // DESIGN-212 F4: 2.12 turns keyboard auto-scrub on by default (owner decision D1).
     const s = stage();
-    expect(s.input.isScrubWhileMoving()).toBe(false);
+    expect(s.input.isScrubWhileMoving()).toBe(true);
     s.keyDown('KeyW');
-    expect(s.input.isScrubInputActive()).toBe(false);
-    expect(s.sample()).toMatchObject({ moveZ: -1, scrubHeld: false });
+    expect(s.input.isScrubInputActive()).toBe(true);
+    expect(s.sample()).toMatchObject({ moveZ: -1, scrubHeld: true });
     expect(s.writes).toEqual([]);
   });
 
   it('reads the stored setting when the page opens', () => {
     expect(stage('{"v":1,"scrubMode":"auto"}').input.isScrubWhileMoving()).toBe(true);
-    expect(stage('{"v":1,"scrubMode":"hold"}').input.isScrubWhileMoving()).toBe(false);
-    expect(stage('{{').input.isScrubWhileMoving()).toBe(false);
+    // DESIGN-212 F4: under v2 only a chosen hold counts; an unchosen hold and a corrupt value read the default (auto).
+    expect(stage('{"v":1,"scrubMode":"hold","scrubModeChosen":true}').input.isScrubWhileMoving()).toBe(false);
+    expect(stage('{"v":1,"scrubMode":"hold"}').input.isScrubWhileMoving()).toBe(true);
+    expect(stage('{{').input.isScrubWhileMoving()).toBe(true);
   });
 
   it('A6-foam: with auto on and only W held, the brush scrubs, so the foam and scrub sound run', () => {
@@ -139,7 +142,8 @@ describe('auto-scrub in the web input', () => {
   });
 
   it('turning it on and off takes effect at once and is written by read-modify-write', () => {
-    const s = stage('{"v":1,"scrubMode":"hold","future":{"x":1}}');
+    // DESIGN-212 F4: the start is a chosen hold, which is what this test means under v2.
+    const s = stage('{"v":1,"scrubMode":"hold","scrubModeChosen":true,"future":{"x":1}}');
     s.keyDown('KeyD');
     expect(s.sample().scrubHeld).toBe(false);
     s.input.setScrubWhileMoving(true);

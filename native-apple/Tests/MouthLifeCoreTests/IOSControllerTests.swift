@@ -109,7 +109,7 @@ final class IOSControllerTests: XCTestCase {
             if screen == .stage {
                 if s.menu {
                     screen = .pause
-                    nav.enter(ids: PauseCardIDs.ordered(noticeShown: false), focus: PauseCardIDs.focus(noticeShown: false), sample: s)
+                    nav.enter(ids: PauseCardIDs.ordered, focus: PauseCardIDs.focus, sample: s)
                     log.append("paused")
                 }
                 return
@@ -187,7 +187,7 @@ final class IOSControllerTests: XCTestCase {
                     refresh(prefer: panelReturn)
                 } else {
                     screen = .pause
-                    nav.enter(ids: PauseCardIDs.ordered(noticeShown: false), focus: PauseCardIDs.controls, sample: held)
+                    nav.enter(ids: PauseCardIDs.ordered, focus: PauseCardIDs.controls, sample: held)
                     log.append("closed controls")
                 }
             case (.pause, .back), (.pause, .menu):

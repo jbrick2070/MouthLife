@@ -611,7 +611,6 @@ export interface ControlModel {
   surgeMode: SurgeMode;
   swapSticks: boolean;
   padGlyphs: PadGlyphs;
-  layoutNoticeSeen: number;
   fkaOffer: 'shown' | null;
 }
 
@@ -643,7 +642,6 @@ function parseOverrides(value: unknown, cls: BindingClass): BindingOverrides {
  */
 export function parseControlModel(raw: string | null, version: ControlsDefaultsVersion = CONTROLS_DEFAULTS_VERSION): ControlModel {
   const obj = storedObject(raw);
-  const notice = obj?.layoutNoticeSeen;
   return {
     preset: oneOf(obj?.preset, ['lsemi', 'jkl'] as const, 'lsemi'),
     kbm: parseOverrides(obj?.kbm, 'kbm'),
@@ -657,13 +655,12 @@ export function parseControlModel(raw: string | null, version: ControlsDefaultsV
     surgeMode: oneOf(obj?.surgeMode, ['press', 'autoFire'] as const, 'press'),
     swapSticks: obj?.swapSticks === true,
     padGlyphs: oneOf(obj?.padGlyphs, ['auto', 'xbox', 'playstation', 'nintendo', 'generic'] as const, 'auto'),
-    layoutNoticeSeen: typeof notice === 'number' && Number.isInteger(notice) && notice >= 0 && notice < 1e9 ? notice : 0,
     fkaOffer: obj?.fkaOffer === 'shown' ? 'shown' : null,
   };
 }
 
-/** The defaults both editions play with: today's (legacy) until slice 2.12 switches to v2. */
-export const CONTROLS_DEFAULTS_VERSION: 'legacy' | 'v2' = 'legacy';
+/** The defaults both editions play with: v2 since slice 2.12 (DESIGN-212 F4), legacy before it. */
+export const CONTROLS_DEFAULTS_VERSION: 'legacy' | 'v2' = 'v2';
 
 /**
  * Surge "Fire when full" ships only once A8 passes in both editions (§2.7; it does, so it is on). While
@@ -675,36 +672,6 @@ export const SURGE_AUTOFIRE_AVAILABLE: boolean = true;
 /** The Surge mode in force: a stored autoFire acts as press while Fire when full is held back. */
 export function surgeModeInForce(stored: SurgeMode, available: boolean = SURGE_AUTOFIRE_AVAILABLE): SurgeMode {
   return stored === 'autoFire' && available ? 'autoFire' : 'press';
-}
-
-// ---------------------------------------------------------------- the one-time layout notice (A33)
-
-/** The defaults version a layout notice tells the player about: none under legacy, 2 under the new defaults. */
-export function layoutNoticeVersion(version: 'legacy' | 'v2'): number {
-  return version === 'v2' ? 2 : 0;
-}
-
-/**
- * `layoutNoticeSeen` in force. `model` is null when no controls key is stored. With a key, it is the
- * stored value (0 when missing or bad: Ship 1 never writes it). With no key and no save, a fresh install
- * starts at the current notice version, so it is never told about a change it never saw; with no key
- * but a save, it is 0. Read it once at launch, before any controls write: the first write (which keeps
- * Ship 1's shape and has no layoutNoticeSeen) would otherwise make a fresh install read as an upgrade,
- * so the caller writes this value along with it when it is not 0. Twin: `ControlModel.initialLayoutNoticeSeen`.
- */
-export function initialLayoutNoticeSeen(model: ControlModel | null, saveExists: boolean, version: 'legacy' | 'v2'): number {
-  if (model) return model.layoutNoticeSeen;
-  return saveExists ? 0 : layoutNoticeVersion(version);
-}
-
-/**
- * Whether the one-time layout notice is due (A33; shown at the first stage with keyboard or controller
- * input; OK and "Change controls" write `layoutNoticeSeen = layoutNoticeVersion(version)`). Never under
- * legacy defaults. Twin: `ControlModel.layoutNoticeDue`.
- */
-export function layoutNoticeDue(model: ControlModel | null, saveExists: boolean, version: 'legacy' | 'v2'): boolean {
-  const current = layoutNoticeVersion(version);
-  return current > 0 && initialLayoutNoticeSeen(model, saveExists, version) < current;
 }
 
 /**
@@ -761,7 +728,6 @@ export interface ControlChanges {
   surgeMode?: SurgeMode;
   swapSticks?: boolean;
   padGlyphs?: PadGlyphs;
-  layoutNoticeSeen?: number;
   fkaOffer?: 'shown' | null;
   kbm?: Partial<Record<ControlActionName, string[] | null>> | null;
   pad?: Partial<Record<ControlActionName, string[] | null>> | null;

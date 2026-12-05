@@ -12,11 +12,4 @@ public enum ControlsNoticeCopy {
     public static func padSourceNote(_ source: PadInputSource, translate: (String) -> String) -> String? {
         source.showsSystemSettingsNote ? translate(padSourceNoteEnglish) : nil
     }
-
-    /// The one-time layout notice on the pause card (A33, dormant until 2.12; §2.13, Q8, F6). Every
-    /// slot is a live label (`StageLegend.layoutNoticeText`): the first keyboard slots of Floss, Surge
-    /// and Scan now, the keys they had before, and the controller's Floss, Scan and Auto-scrub on/off
-    /// buttons in the family's names (K10). Its buttons are "OK" and "Change controls" (ArcadeHudView).
-    public static let layoutNotice =
-        "Controls changed: {0}, {1} and {2} now Floss, Surge and Scan ({3}, {4} and {5} still work). Controller: {6} Floss, {7} Scan, {8} turns Auto-scrub on and off."
 }

@@ -141,17 +141,18 @@ final class IOSKeyboardTests: XCTestCase {
     // MARK: The connection toast (K5; twin of src/ui/controlsScreen.ts connectionToast)
 
     func testTheConnectionToastShowsOnceAndNeverOverControlsAFinaleOrCapture() {
+        // DESIGN-212 F4: the controller toast takes the controls button's label (A44 below); nil keeps the Pause line.
         var c = ConnectionToast.Context(touchFirst: true)
-        XCTAssertEqual(ConnectionToast.text(.keys, c), "Keyboard connected. Controls are in Pause.")
-        XCTAssertEqual(ConnectionToast.text(.pad, c), "Controller connected. Controls are in Pause.")
+        XCTAssertEqual(ConnectionToast.text(.keys, c, viewLabel: "View"), "Keyboard connected. Controls are in Pause.")
+        XCTAssertEqual(ConnectionToast.text(.pad, c, viewLabel: nil), "Controller connected. Controls are in Pause.")
         c.touchFirst = false
-        XCTAssertNil(ConnectionToast.text(.keys, c), "the keyboard toast is for touch-first devices only")
-        XCTAssertEqual(ConnectionToast.text(.pad, c), "Controller connected. Controls are in Pause.")
+        XCTAssertNil(ConnectionToast.text(.keys, c, viewLabel: nil), "the keyboard toast is for touch-first devices only")
+        XCTAssertEqual(ConnectionToast.text(.pad, c, viewLabel: nil), "Controller connected. Controls are in Pause.")
         for block in [\ConnectionToast.Context.shown, \.controlsOpen, \.finale, \.capture] {
             var d = ConnectionToast.Context(touchFirst: true)
             d[keyPath: block] = true
-            XCTAssertNil(ConnectionToast.text(.keys, d))
-            XCTAssertNil(ConnectionToast.text(.pad, d))
+            XCTAssertNil(ConnectionToast.text(.keys, d, viewLabel: "View"))
+            XCTAssertNil(ConnectionToast.text(.pad, d, viewLabel: "View"))
         }
     }
 
@@ -159,6 +160,49 @@ final class IOSKeyboardTests: XCTestCase {
         let web = try source("src/ui/controlsScreen.ts")
         XCTAssertTrue(web.contains("'Keyboard connected. Controls are in Pause.'"))
         XCTAssertTrue(web.contains("'Controller connected. Controls are in Pause.'"))
+        XCTAssertTrue(web.contains("'Controller connected. Press {0} to see the controls.'"))
+    }
+
+    // MARK: DESIGN-212 A44: the controller toast names the live controls button
+
+    func testA44TheControllerToastNamesTheControlsButton() {
+        let c = ConnectionToast.Context(touchFirst: true)
+        XCTAssertEqual(ConnectionToast.text(.pad, c, viewLabel: "View"), "Controller connected. Press View to see the controls.")
+        XCTAssertEqual(ConnectionToast.text(.pad, c, viewLabel: "Create"), "Controller connected. Press Create to see the controls.")
+        XCTAssertEqual(ConnectionToast.text(.pad, c, viewLabel: nil), "Controller connected. Controls are in Pause.",
+                       "no controls button in the table: the Pause line")
+    }
+
+    func testA44TheTemplateIsTranslatedWholeThenFilled() {
+        let c = ConnectionToast.Context(touchFirst: true)
+        let t: (String) -> String = { $0 == "Controller connected. Press {0} to see the controls." ? "«{0}»" : "~" + $0 }
+        XCTAssertEqual(ConnectionToast.text(.pad, c, viewLabel: "View", translate: t), "«View»")
+        XCTAssertEqual(ConnectionToast.text(.pad, c, viewLabel: nil, translate: t), "~Controller connected. Controls are in Pause.")
+        XCTAssertEqual(ConnectionToast.text(.keys, c, viewLabel: "View", translate: t), "~Keyboard connected. Controls are in Pause.")
+    }
+
+    func testA44TheLabelIsTheFirstPadSlotOfTheControlsActionInTheLiveTable() {
+        let table = StageControls.table(stored: nil, platform: .ios)
+        for (family, label) in [(PadFamily.xbox, "View"), (.playstation, "Create"), (.nintendo, "\u{2212}"), (.generic, "left menu button")] {
+            let ctx = StageLegend.Context(table: table, scheme: .wasd, labeler: ControlLabeler(family: family))
+            XCTAssertEqual(ConnectionToast.viewLabel(ctx), label, "\(family)")
+        }
+        let remapped = StageControls.table(stored: #"{"v":1,"pad":{"controlsOverlay":["p:1"]}}"#, platform: .ios)
+        XCTAssertEqual(ConnectionToast.viewLabel(StageLegend.Context(table: remapped, scheme: .pad, labeler: ControlLabeler(family: .xbox))), "B")
+        var none = table
+        none[.pad, .controlsOverlay] = []
+        XCTAssertNil(ConnectionToast.viewLabel(StageLegend.Context(table: none, scheme: .pad, labeler: ControlLabeler(family: .xbox))))
+    }
+
+    func testA44TheAppFillsTheLabelAndThePendingEntryHasItsCaller() throws {
+        let app = try source("native-apple/MouthLifeApp/AppCoordinator.swift")
+        XCTAssertTrue(app.contains("ConnectionToast.viewLabel(ControlLegendProvider.context(scheme: .pad))"))
+        XCTAssertTrue(app.contains("ConnectionToast.text(kind, context, viewLabel: viewLabel, translate: { L10n.t($0) })"))
+        XCTAssertTrue(app.contains("showArcadeToast(text, translated: true)"))
+        let overlay = try source("src/ui/ControlsOverlay.ts")
+        XCTAssertTrue(overlay.contains("controlsOverlay"), "the web computes its label inside takeConnectionToast")
+        let pending = try source("src/config/controlsCopyPending.ts")
+        XCTAssertFalse(pending.contains("'controls.toast.padView'"))
     }
 
     // MARK: The app's wiring (source text)

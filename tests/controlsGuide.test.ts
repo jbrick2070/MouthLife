@@ -75,7 +75,8 @@ describe('interim guard: the web stage reads the guide’s table (J5)', () => {
     expect(read('src/engine/InputManager.ts')).toContain(table);
     // 2.3c: webControlTable moved to controlLabels.ts with the other legend sources.
     expect(read('src/ui/controlLabels.ts')).toContain("effectiveTable(parseControlModel(readRaw(storage)), 'web', CONTROLS_DEFAULTS_VERSION)");
-    expect(read('src/engine/controls/controlBindings.ts')).toContain("export const CONTROLS_DEFAULTS_VERSION: 'legacy' | 'v2' = 'legacy';");
+    // DESIGN-212 F4: slice 2.12 flips the defaults to v2.
+    expect(read('src/engine/controls/controlBindings.ts')).toContain("export const CONTROLS_DEFAULTS_VERSION: 'legacy' | 'v2' = 'v2';");
   });
 
   it('keyboard: Pause, Mute and Full screen read the same table (2.3b)', () => {

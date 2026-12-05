@@ -44,7 +44,8 @@ function remapScreen(stored: string | null = null, o: { input?: 'kbm' | 'pad'; o
   const state = { raw: stored, applied: [] as ControlChanges[] };
   const table = (): BindingTable => effectiveTable(parseControlModel(state.raw), 'web', 'legacy');
   const deps: ControlsScreenDeps = {
-    getScrubMode: () => parseControlModel(state.raw).scrubMode,
+    // DESIGN-212 F4: each class reads its own mode, as InputManager.getScrubMode(cls) does (under v2 they differ by default).
+    getScrubMode: (cls) => (cls === 'pad' ? parseControlModel(state.raw).padScrubMode : parseControlModel(state.raw).scrubMode),
     setScrubMode: vi.fn(),
     isLeftShift: () => false,
     setLeftShift: vi.fn(),
@@ -355,7 +356,7 @@ describe('controller capture (A24)', () => {
     expect(s.table().pad.floss).toEqual(['p:3', 'p:5']);
     expect(s.table().pad.surge).toEqual(['p:2', 'p:4']);
     s.screen.chooseScrub('auto');
-    expect(s.screen['deps'].setScrubMode).toHaveBeenCalledWith('auto');
+    expect(s.screen['deps'].setScrubMode).toHaveBeenCalledWith('auto', 'pad'); // DESIGN-212 F2: the Controller section's row is the controller's
     s.screen.requestReset('all');
     expect(s.model().remap?.panel).toMatchObject({ kind: 'reset', scope: 'all' });
     s.screen.confirmReset();
@@ -458,7 +459,8 @@ describe('InputManager: remap changes take effect at once (setTable lets go)', (
     expect(s.sample()).toMatchObject({ fireFlossRequested: true });
     s.fire('keydown', { code: 'KeyE' });
     expect(s.sample()).toMatchObject({ fireFlossRequested: false });
-    expect(s.input.getDefaultsTable()).toEqual(LEGACY);
+    // DESIGN-212 F4: InputManager plays the v2 defaults since 2.12.
+    expect(s.input.getDefaultsTable()).toEqual(controlDefaults('lsemi', 'web'));
   });
 
   it('A32: with Pause on P only, Esc does nothing and P pauses; the HUD button says "Pause Game (P)"', () => {

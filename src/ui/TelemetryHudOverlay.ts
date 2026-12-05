@@ -54,12 +54,10 @@ import {
   autoScrubToggleLabel,
   fkaLineHtml,
   fkaQuestion,
-  layoutNoticeText,
   leftShiftToggleLabel,
   runsOnMac,
   scrubOnPillHtml,
 } from './controlsUi';
-import { controlDefaults } from '../engine/controls/controlBindings';
 import { connectionToastPending, isControlsCaptureActive, isControlsScreenOpen, openControlsScreen, takeConnectionToast } from './ControlsOverlay';
 import {
   acidPoolHint,
@@ -98,7 +96,7 @@ const FOCUSABLE_SEL =
  * the duplicate Resume, the hidden quality button and the lesson's disclosure.
  */
 export const PAUSE_GAMEPAD_TARGETS = [
-  '#btn-pause-resume', '#btn-pause-layout-ok', '#btn-pause-layout-change', '#btn-pause-restart', '#btn-pause-exit',
+  '#btn-pause-resume', '#btn-pause-restart', '#btn-pause-exit',
   '#btn-pause-controls', '#btn-pause-mute', '#btn-pause-steer',
   '#btn-pause-auto-scrub', '#btn-pause-left-shift', '#btn-pause-shift-confirm', '#btn-pause-shift-cancel',
   '#pause-fka-why', '#btn-pause-shake',
@@ -193,8 +191,9 @@ export class TelemetryHudOverlay implements OverlayView {
   private paused = false;
   /** The legends' keys and buttons (2.3c): the live table, layout, legend scheme and pad family. */
   private legend!: LegendContext;
-  /** The hold-option pills as last shown (2.6). */
+  /** The hold-option pills as last shown (2.6), and the keyboard's auto-scrub the pause line last showed. */
   private autoPillShown = false;
+  private kbmAutoShown = false;
   private scrubPillShown = false;
   private legendShown = '';
   private pauseSheetEl: HTMLElement | null = null;
@@ -212,9 +211,6 @@ export class TelemetryHudOverlay implements OverlayView {
   private coachStepShown: CoachStepId | null = null;
   private coachingShown = false;
   private lastSurgeReady = false;
-  /** The layout notice (A33) was looked at in this stage; the input it is shown for. */
-  private layoutNoticeChecked = false;
-  private layoutNoticeFrom: 'kbm' | 'pad' | null = null;
   private keyHandler = (e: KeyboardEvent): void => {
     if (e.isTrusted) this.clearControllerPauseFocus();
     if (this.paused && e.key === 'Tab' && this.pauseSheetEl) {
@@ -291,6 +287,22 @@ export class TelemetryHudOverlay implements OverlayView {
   /** A phone-sized screen or a touch screen: tips talk about buttons, never keys. */
   private isTouchUi(): boolean {
     return this.isCompactScreen() || this.input.isCoarsePointer() || this.input.hasSeenTouch();
+  }
+
+  /**
+   * Auto-scrub for the legend's class (DESIGN-212 §2.2a): the controller's mode under the pad legend,
+   * the keyboard and mouse mode otherwise. The move hint and the "Auto-scrub on" pill read it.
+   */
+  private legendScrubAuto(legend: LegendContext = this.legend): boolean {
+    return legend.scheme === 'pad' ? (this.input.isPadScrubWhileMoving?.() ?? false) : this.input.isScrubWhileMoving();
+  }
+
+  /**
+   * The "Auto-scrub on" pill shows: auto-scrub is on for the legend's class, and the touch legend is not
+   * in use (touch already scrubs while it moves, so the pill would mean nothing there; DESIGN-212 §2.1).
+   */
+  private autoScrubPillOn(): boolean {
+    return !this.isTouchUi() && this.legendScrubAuto();
   }
 
   private releaseThumbPad: (() => void) | null = null;
@@ -377,7 +389,6 @@ export class TelemetryHudOverlay implements OverlayView {
       if (pauseObjective) pauseObjective.textContent = objective ?? '';
       this.pauseSheetEl?.querySelector<HTMLElement>('#btn-pause-resume')?.focus();
     } else {
-      this.hideLayoutNotice();
       if (this.lastFocusedBeforePause && this.lastFocusedBeforePause.isConnected) {
         this.lastFocusedBeforePause.focus();
       }
@@ -584,7 +595,7 @@ export class TelemetryHudOverlay implements OverlayView {
           <div id="hud-districts" class="row-wrap" style="font-size:0.72rem;"></div>
         </div>
         <div id="hud-objective" class="hud-objective" role="status" aria-live="off"></div>
-        ${autoScrubPillHtml(this.input.isScrubWhileMoving())}
+        ${autoScrubPillHtml(this.autoScrubPillOn())}
         ${scrubOnPillHtml(false)}
       </div>
 
@@ -592,7 +603,7 @@ export class TelemetryHudOverlay implements OverlayView {
 
       <div style="display:flex;flex-direction:column;gap:8px;">
         <div class="desktop-hotkey-bar glass-card ui-interactive">
-          <span class="pill-badge" id="hud-move-hint">${hudMoveHint(this.legend, this.input.isScrubWhileMoving() ? 'auto' : 'hold')}</span>
+          <span class="pill-badge" id="hud-move-hint">${hudMoveHint(this.legend, this.legendScrubAuto() ? 'auto' : 'hold')}</span>
           <span class="pill-badge" id="hud-fullscreen-hint"${hudFullscreenHint(this.legend) === null ? ' hidden' : ''}>${hudFullscreenHint(this.legend) ?? ''}</span>
           <button type="button" id="btn-desk-floss" class="btn btn-sm">${deskFlossText(this.legend)}</button>
           <button type="button" id="btn-desk-surge" class="btn btn-sm">${deskSurgeText(this.legend, 0)}</button>
@@ -1275,7 +1286,8 @@ export class TelemetryHudOverlay implements OverlayView {
 
   /**
    * The hold options in play (2.6): the toggleAutoScrub action's toast, which names the key or button
-   * that turns it back, and the "Auto-scrub on" and "Scrub on" pills, which follow the settings and the
+   * that turns it back (`on` is the new mode of the pressed token's class, DESIGN-212 §2.2a), and the
+   * "Auto-scrub on" and "Scrub on" pills, which follow the settings of the legend's class and the
    * toggle latch.
    */
   private tickHoldOptions(): void {
@@ -1283,11 +1295,13 @@ export class TelemetryHudOverlay implements OverlayView {
     if (toggled) {
       this.showToast(autoScrubToastText(toggled.on, tokenLabel(toggled.token, this.legend), (s) => uiTranslator.t(s)), 3.4);
     }
-    const auto = this.input.isScrubWhileMoving();
+    const autoPill = this.autoScrubPillOn();
+    const kbmAuto = this.input.isScrubWhileMoving();
     const latch = this.input.isScrubToggleOn?.() ?? false;
-    if (auto === this.autoPillShown && latch === this.scrubPillShown) return;
-    if (auto !== this.autoPillShown) {
-      this.autoPillShown = auto;
+    if (autoPill === this.autoPillShown && kbmAuto === this.kbmAutoShown && latch === this.scrubPillShown) return;
+    if (autoPill !== this.autoPillShown || kbmAuto !== this.kbmAutoShown) {
+      this.autoPillShown = autoPill;
+      this.kbmAutoShown = kbmAuto;
       this.syncControlsUi();
     }
     this.scrubPillShown = latch;
@@ -1310,54 +1324,10 @@ export class TelemetryHudOverlay implements OverlayView {
     });
   }
 
-  /**
-   * The one-time layout notice (A33, dormant until 2.12): at the first stage moment with keyboard or
-   * controller input, when InputManager says it is due, the game pauses with the notice on top of the
-   * pause card. OK and "Change controls" store it as seen; resuming without them leaves it for the next
-   * stage.
-   */
-  private tickLayoutNotice(finale: boolean): void {
-    if (this.layoutNoticeChecked || finale || this.paused || !this.pauseSheetEl) return;
-    const from = this.input.getLastGameplayInput?.();
-    if (from !== 'kbm' && from !== 'pad') return;
-    this.layoutNoticeChecked = true;
-    if (!this.input.isLayoutNoticeDue?.()) return;
-    const sheet = this.pauseSheetEl;
-    const block = sheet.querySelector<HTMLElement>('#pause-layout-notice');
-    const text = sheet.querySelector<HTMLElement>('#pause-layout-notice-text');
-    if (!block || !text) return;
-    text.textContent = layoutNoticeText({
-      table: this.input.getControlTable(),
-      // The notice tells what changed from today's layout, whatever the defaults in force.
-      previous: controlDefaults('legacy', 'web'),
-      label: (token) => tokenLabel(token, this.legend),
-      t: (s) => uiTranslator.t(s),
-    });
-    block.hidden = false;
-    this.layoutNoticeFrom = from;
-    this.setPaused(true);
-    const ok = sheet.querySelector<HTMLElement>('#btn-pause-layout-ok');
-    if (!ok) return;
-    if (from === 'pad') this.focusPauseGamepadTarget(ok);
-    else ok.focus();
-  }
-
-  private dismissLayoutNotice(): void {
-    this.input.markLayoutNoticeSeen?.();
-    this.hideLayoutNotice();
-  }
-
-  private hideLayoutNotice(): void {
-    const block = this.pauseSheetEl?.querySelector<HTMLElement>('#pause-layout-notice');
-    if (block) block.hidden = true;
-    this.layoutNoticeFrom = null;
-  }
-
   tickHud(frameDt: number, finaleActive = false): void {
     this.tickConnectionToasts(finaleActive);
     this.tickHoldOptions();
     this.tickControlsRequest(finaleActive);
-    this.tickLayoutNotice(finaleActive);
     // The first touch on a touch laptop brings the thumbstick in, mid-stage.
     if (!this.touchPadSynced && this.input.hasSeenTouch()) {
       this.touchPadSynced = true;
@@ -1473,7 +1443,7 @@ export class TelemetryHudOverlay implements OverlayView {
     if (!this.container) return;
     const legend = this.legendNow();
     this.legend = legend;
-    const scrub = this.input.isScrubWhileMoving() ? 'auto' : 'hold';
+    const scrub = this.legendScrubAuto(legend) ? 'auto' : 'hold';
     const move = hudMoveHint(legend, scrub);
     const full = hudFullscreenHint(legend);
     const floss = deskFlossText(legend);
@@ -1783,13 +1753,6 @@ export class TelemetryHudOverlay implements OverlayView {
             <button type="button" id="btn-pause-resume-x" class="btn btn-sm btn-icon" aria-label="Resume Game">✕</button>
           </div>
         </div>
-        <div id="pause-layout-notice" class="pause-layout-notice" role="group" aria-labelledby="pause-layout-notice-text" hidden>
-          <p id="pause-layout-notice-text" aria-live="polite"></p>
-          <div class="row-wrap" style="gap:6px;">
-            <button type="button" id="btn-pause-layout-ok" class="btn btn-sm btn-primary">OK</button>
-            <button type="button" id="btn-pause-layout-change" class="btn btn-sm">Change controls</button>
-          </div>
-        </div>
         <p id="pause-objective" class="pause-objective"></p>
         <div id="pause-telemetry-summary" class="row-wrap" style="margin:0 0 6px 0;gap:5px;"></div>
         <div class="row-wrap pause-primary-actions" style="margin:0 0 6px 0;gap:6px;">
@@ -1845,19 +1808,6 @@ export class TelemetryHudOverlay implements OverlayView {
     q('#btn-pause-restart')?.addEventListener('click', () => {
       this.setPaused(false);
       a.restartDive();
-    });
-    q('#btn-pause-layout-ok')?.addEventListener('click', () => {
-      this.dismissLayoutNotice();
-      this.setPaused(false);
-    });
-    q('#btn-pause-layout-change')?.addEventListener('click', () => {
-      const from = this.layoutNoticeFrom;
-      this.dismissLayoutNotice();
-      openControlsScreen({
-        startInput: from ?? undefined,
-        onChanged: () => this.syncControlsUi(),
-        onClose: () => this.syncControlsUi(),
-      });
     });
     q('#btn-pause-controls')?.addEventListener('click', () => {
       openControlsScreen({
@@ -1923,7 +1873,7 @@ export class TelemetryHudOverlay implements OverlayView {
       autoButton.classList.toggle('btn-primary', auto);
     }
     const pill = this.container.querySelector<HTMLElement>('#hud-auto-scrub-pill');
-    if (pill) pill.hidden = !auto;
+    if (pill) pill.hidden = !this.autoScrubPillOn();
     const shift = this.input.isScrubWithLeftShift();
     const shiftButton = this.pauseSheetEl?.querySelector<HTMLElement>('#btn-pause-left-shift');
     if (shiftButton) {
@@ -1948,8 +1898,9 @@ export class TelemetryHudOverlay implements OverlayView {
       button.setAttribute('aria-pressed', on ? 'true' : 'false');
       button.classList.toggle('btn-primary', on);
     }
+    // The pill follows the legend's class: this toggle is the keyboard's (DESIGN-212 §2.2a).
     const pill = this.container?.querySelector<HTMLElement>('#hud-auto-scrub-pill');
-    if (pill) pill.hidden = !on;
+    if (pill) pill.hidden = !this.autoScrubPillOn();
   }
 
   /**

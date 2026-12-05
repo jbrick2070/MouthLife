@@ -327,13 +327,9 @@ public struct ControlSettings: Equatable, Sendable {
 /// 3.4). Reading never writes.
 public struct ControlSettingsStore {
     public let defaults: UserDefaults
-    /// The launch `layoutNoticeSeen` (`ControlsLaunchNotice`): every write that has none yet stores it
-    /// when it is not 0, so a fresh install under the new defaults never reads as an upgrade (A33).
-    public let launchNoticeSeen: Int
 
-    public init(defaults: UserDefaults = .standard, launchNoticeSeen: Int? = nil) {
+    public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        self.launchNoticeSeen = launchNoticeSeen ?? ControlsLaunchNotice.shared.value
     }
 
     /// The keyboard and mouse settings in force under the defaults version.
@@ -348,9 +344,9 @@ public struct ControlSettingsStore {
     }
 
     /// Stores a value already built by read-modify-write (`ControlSettings.withChanges`, the
-    /// toggleAutoScrub action).
+    /// toggleAutoScrub action), as it is.
     public func write(_ raw: String) {
-        defaults.set(ControlSettings.withLaunchNoticeSeen(raw, launchNoticeSeen), forKey: ControlSettings.storageKey)
+        defaults.set(raw, forKey: ControlSettings.storageKey)
     }
 
     /// Stores the player's choice by read-modify-write and returns what is now in effect.
@@ -367,15 +363,5 @@ public struct ControlSettingsStore {
         let next = ControlSettings.withScrubWithLeftShift(defaults.string(forKey: ControlSettings.storageKey), on)
         write(next)
         return ControlSettings.parse(next)
-    }
-
-    /// OK or "Change controls" on the layout notice: stored as seen for this defaults version (no write
-    /// under legacy defaults, which have no notice).
-    public func markLayoutNoticeSeen(version: ControlModel.Version) {
-        let seen = ControlModel.layoutNoticeVersion(version)
-        guard seen > 0 else { return }
-        var changes = ControlChanges()
-        changes.layoutNoticeSeen = seen
-        write(ControlSettings.withChanges(raw(), changes))
     }
 }
