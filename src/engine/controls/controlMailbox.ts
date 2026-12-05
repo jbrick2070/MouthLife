@@ -22,6 +22,7 @@ export interface ControlMailboxState {
   /** "Scrub automatically while moving": a setting, kept by clear(). */
   scrubWhileMoving: boolean;
   flossHeld: boolean;
+  /** Surge "Fire when full": a setting, kept by clear(). */
   surgeAuto: boolean;
   // edges
   flossFire: boolean;
@@ -82,11 +83,12 @@ export class ControlMailbox {
     return this.out;
   }
 
-  /** Let-go: every held level and edge to zero; the scrubWhileMoving setting stays. */
+  /** Let-go: every held level and edge to zero; the scrubWhileMoving and surgeAuto settings stay. */
   clear(): void {
-    const keep = this.state.scrubWhileMoving;
+    const { scrubWhileMoving, surgeAuto } = this.state;
     Object.assign(this.state, emptyMailbox());
-    this.state.scrubWhileMoving = keep;
+    this.state.scrubWhileMoving = scrubWhileMoving;
+    this.state.surgeAuto = surgeAuto;
   }
 
   /** The current contents, for tests. */

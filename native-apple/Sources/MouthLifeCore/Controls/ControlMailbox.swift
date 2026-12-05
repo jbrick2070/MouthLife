@@ -23,6 +23,7 @@ public struct ControlMailbox: Equatable, Sendable {
     /// "Scrub automatically while moving": a setting, kept by `clear()`.
     public var scrubWhileMoving = false
     public var flossHeld = false
+    /// Surge "Fire when full": a setting, kept by `clear()`.
     public var surgeAuto = false
     // edges
     public var flossFire = false
@@ -64,11 +65,12 @@ public struct ControlMailbox: Equatable, Sendable {
         return out
     }
 
-    /// Let-go: every held level and edge to zero; the scrubWhileMoving setting stays.
+    /// Let-go: every held level and edge to zero; the scrubWhileMoving and surgeAuto settings stay.
     public mutating func clear() {
-        let keep = scrubWhileMoving
+        let (keepScrub, keepAuto) = (scrubWhileMoving, surgeAuto)
         self = ControlMailbox()
-        scrubWhileMoving = keep
+        scrubWhileMoving = keepScrub
+        surgeAuto = keepAuto
     }
 
     mutating func clearEdges() {
