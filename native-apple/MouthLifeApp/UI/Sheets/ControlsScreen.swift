@@ -38,6 +38,8 @@ struct ControlsScreen: View {
     @State private var padName: String?
     @State private var padFamily: PadFamily = .generic
     @State private var tutorialOpen = false
+    /// The controller's cursor over this screen (2.8b): the navigator owns it, not `@FocusState`.
+    @StateObject private var cursor = PadCursorController()
     #if os(macOS)
     /// The Shift warning is open: Left Shift was asked for and is not yet confirmed.
     @State private var shiftWarnOpen = false
@@ -86,6 +88,63 @@ struct ControlsScreen: View {
     }
 
     private var scrubMode: ScrubMode { scrubAuto ? .auto : .hold }
+
+    /// The cursor's ids in focus order (`ControlsScreenIDs`); none while the tutorial covers the screen.
+    private var cursorIDs: [String] {
+        if tutorialOpen { return [] }
+        var screen = ControlsScreenIDs.Screen(
+            block: ControlsGuide.howButtonsWork(env, input: input, scrubMode: scrubMode),
+            inputCount: inputs.count,
+            input: input,
+            options: ControlsGuide.options(input, platform: platform, duoFoldSeen: duoFoldSeen)
+        )
+        #if os(macOS)
+        screen.shiftWarnOpen = shiftWarnOpen && !leftShift
+        #endif
+        return ControlsScreenIDs.ordered(screen)
+    }
+
+    /// Back, Menu and the bumpers. With the screen open, Menu or B closes only this screen (the
+    /// pause card stays; a second Menu resumes there). A dialog or the tutorial closes first.
+    private func screenCommand(_ command: MenuCommand) {
+        switch command {
+        case .back, .menu:
+            if tutorialOpen {
+                tutorialOpen = false
+                return
+            }
+            #if os(macOS)
+            if shiftWarnOpen && !leftShift {
+                cancelLeftShift()
+                return
+            }
+            #endif
+            dismiss()
+        case .prevSection, .nextSection:
+            switchInput(by: command == .nextSection ? 1 : -1, wrap: true)
+        default:
+            break
+        }
+    }
+
+    /// The bumpers wrap through the inputs; left and right on the switcher stop at the ends. The
+    /// switcher's narrow-width menu is never opened from the controller.
+    private func switchInput(by delta: Int, wrap: Bool) {
+        let list = inputs.map(\.input)
+        guard list.count > 1, let at = list.firstIndex(of: input) else { return }
+        let next = wrap ? (at + delta + list.count) % list.count : at + delta
+        guard list.indices.contains(next), list[next] != input else { return }
+        chosenInput = list[next]
+        AccessibilityNotification.Announcement(
+            ControlsScreenCopy.context(t(ControlsScreenCopy.title), t(ControlsScreenCopy.inputName(list[next])), t: t)
+        ).post()
+    }
+
+    /// Left and right on a segmented choice: the neighbouring segment, stopping at the ends.
+    private static func neighbour<T: Equatable>(_ choices: [T], of value: T, by delta: Int) -> T? {
+        guard let at = choices.firstIndex(of: value), choices.indices.contains(at + delta) else { return nil }
+        return choices[at + delta]
+    }
 
     /// The live table: today's defaults with Left Shift on Scrub when it is on (remap rows come in 2.8).
     private var table: BindingTable {
@@ -162,7 +221,13 @@ struct ControlsScreen: View {
             if tutorialOpen { tutorialOpen = false } else { dismiss() }
         }
         #endif
-        .onAppear { refreshPad(switchTo: false) }
+        .padCursorHost(cursor)
+        .onAppear {
+            refreshPad(switchTo: false)
+            cursor.onScreenCommand = { screenCommand($0) }
+            cursor.setOrder(cursorIDs)
+        }
+        .onChange(of: cursorIDs) { _, ids in cursor.setOrder(ids) }
         #if canImport(GameController)
         .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidConnect)) { _ in refreshPad(switchTo: true) }
         .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidDisconnect)) { _ in refreshPad(switchTo: false) }
@@ -188,6 +253,10 @@ struct ControlsScreen: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
+                    .padCursor(id: ControlsScreenIDs.howScrub, signature: scrub.value.rawValue, actions: PadCursorActions(
+                        left: { if let next = Self.neighbour(scrub.choices, of: scrub.value, by: -1) { scrubAuto = next == .auto } },
+                        right: { if let next = Self.neighbour(scrub.choices, of: scrub.value, by: 1) { scrubAuto = next == .auto } }
+                    ))
                 }
                 Text(t("Automatic scrubs whenever you move."))
                     .modifier(HelpText())
@@ -224,6 +293,10 @@ struct ControlsScreen: View {
                     .pickerStyle(.menu)
                     .labelsHidden()
             }
+            .padCursor(id: ControlsScreenIDs.switcher, signature: input.rawValue, actions: PadCursorActions(
+                left: { switchInput(by: -1, wrap: false) },
+                right: { switchInput(by: 1, wrap: false) }
+            ))
         } else {
             heading(t(ControlsScreenCopy.inputName(input)))
         }
@@ -254,6 +327,7 @@ struct ControlsScreen: View {
             if input == .touch { touchPicture }
             Button(t("Play the tutorial again")) { tutorialOpen = true }
                 .buttonStyle(MLGlassPillButtonStyle())
+                .padCursor(id: ControlsScreenIDs.tutorial, actions: PadCursorActions(activate: { tutorialOpen = true }))
             ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
                 heading(t(group.group == .play ? "Play" : "Game"))
                 VStack(alignment: .leading, spacing: 6) {
@@ -474,6 +548,8 @@ struct ControlsScreen: View {
                 Toggle(t("Left-Handed"), isOn: $leftHanded)
                     .font(.system(.subheadline, design: .rounded, weight: .medium))
                     .tint(MLTheme.cyanAccent)
+                    .padCursor(id: ControlsScreenIDs.option(.leftHanded), signature: "\(leftHanded)",
+                               actions: PadCursorActions(activate: { leftHanded.toggle() }))
                 Text(t("With iPhone Duo open flat, cities play on the left page."))
                     .modifier(HelpText())
             }
@@ -496,49 +572,66 @@ struct ControlsScreen: View {
     private var leftShiftRow: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button(leftShift ? t("✓ Also scrub with Left Shift: ON") : t("Also scrub with Left Shift: OFF")) {
-                if leftShift {
-                    shiftWarnOpen = false
-                    leftShift = false
-                } else {
-                    shiftWarnOpen = true
-                    MacShiftWarning.announce(t(MacShiftWarning.text))
-                }
+                toggleLeftShift()
             }
             .buttonStyle(MLGlassPillButtonStyle(tint: leftShift ? MLTheme.cyanAccent : MLTheme.textSecondary))
             .accessibilityAddTraits(leftShift ? .isSelected : [])
             .focused($leftShiftToggleFocused)
+            .padCursor(id: ControlsScreenIDs.option(.leftShift), signature: "\(leftShift)", actions: PadCursorActions(activate: { toggleLeftShift() }))
             if shiftWarnOpen && !leftShift {
                 Text(t(MacShiftWarning.text))
                     .modifier(HelpText())
                 HStack(spacing: 8) {
-                    Button(t("Use Left Shift")) {
-                        shiftWarnOpen = false
-                        leftShift = true
-                        leftShiftToggleFocused = true
-                    }
-                    .buttonStyle(MLGlassPillButtonStyle())
-                    .focused($useLeftShiftFocused)
-                    .onAppear { useLeftShiftFocused = true }
-                    Button(t("Cancel")) {
-                        shiftWarnOpen = false
-                        leftShiftToggleFocused = true
-                    }
-                    .buttonStyle(MLGlassPillButtonStyle(tint: MLTheme.textSecondary))
+                    // In-screen, not a system alert, so the controller's cursor can reach it (S3).
+                    // Keyboard focus moves here where the system allows it; the cursor always does.
+                    Button(t("Use Left Shift")) { useLeftShift() }
+                        .buttonStyle(MLGlassPillButtonStyle())
+                        .focused($useLeftShiftFocused)
+                        .onAppear { useLeftShiftFocused = true }
+                        .padCursor(id: ControlsScreenIDs.leftShiftUse, actions: PadCursorActions(activate: { useLeftShift() }))
+                    Button(t("Cancel")) { cancelLeftShift() }
+                        .buttonStyle(MLGlassPillButtonStyle(tint: MLTheme.textSecondary))
+                        .padCursor(id: ControlsScreenIDs.leftShiftCancel, actions: PadCursorActions(activate: { cancelLeftShift() }))
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(RowBackground())
     }
+
+    private func toggleLeftShift() {
+        if leftShift {
+            shiftWarnOpen = false
+            leftShift = false
+        } else {
+            shiftWarnOpen = true
+            cursor.setOrder(cursorIDs, prefer: ControlsScreenIDs.leftShiftUse)
+            MacShiftWarning.announce(t(MacShiftWarning.text))
+        }
+    }
+
+    private func useLeftShift() {
+        shiftWarnOpen = false
+        leftShift = true
+        leftShiftToggleFocused = true
+        cursor.setOrder(cursorIDs, prefer: ControlsScreenIDs.option(.leftShift))
+    }
+
+    private func cancelLeftShift() {
+        shiftWarnOpen = false
+        leftShiftToggleFocused = true
+        cursor.setOrder(cursorIDs, prefer: ControlsScreenIDs.option(.leftShift))
+    }
     #endif
 
     // MARK: Footer
 
-    /// The menu controls for the input in use, fixed while the page scrolls. The Mac's keyboard; a
-    /// controller drives native menus from 2.8b, and touch has no footer.
+    /// The menu controls for the input in use, fixed while the page scrolls: the controller's once it
+    /// has moved the cursor (2.8b), else the Mac's keyboard; touch has no footer.
     @ViewBuilder
     private var footer: some View {
-        if platform == .mac, let text = ControlsScreenCopy.footerText(.kbm, family: padFamily, t: t) {
+        let footerInput: ControlsGuide.Input? = cursor.showsOutline ? .pad : platform == .mac ? .kbm : nil
+        if let footerInput, let text = ControlsScreenCopy.footerText(footerInput, family: padFamily, t: t) {
             Text(text)
                 .font(.system(.footnote, design: .rounded, weight: .semibold))
                 .foregroundStyle(MLTheme.textPrimary)
@@ -636,5 +729,240 @@ private struct ChipFlow: Layout {
         }
         if !row.items.isEmpty { rows.append(row) }
         return rows
+    }
+}
+
+// MARK: - The controller's cursor (slice 2.8b, K9; spike: docs/controls-2.8b-spike.md)
+
+/// What a control does when the controller's cursor is on it: `activate`, plus `left`/`right` and
+/// `increment`/`decrement` where they apply (segmented choices, chips). The navigator calls these;
+/// it never presses a SwiftUI control through focus (S1).
+struct PadCursorActions {
+    var activate: (() -> Void)?
+    var left: (() -> Void)?
+    var right: (() -> Void)?
+    var increment: (() -> Void)?
+    var decrement: (() -> Void)?
+
+    init(activate: (() -> Void)? = nil, left: (() -> Void)? = nil, right: (() -> Void)? = nil,
+         increment: (() -> Void)? = nil, decrement: (() -> Void)? = nil) {
+        self.activate = activate
+        self.left = left
+        self.right = right
+        self.increment = increment
+        self.decrement = decrement
+    }
+
+    var commands: Set<MenuCommand> {
+        var out: Set<MenuCommand> = []
+        if activate != nil { out.insert(.activate) }
+        if left != nil { out.insert(.left) }
+        if right != nil { out.insert(.right) }
+        if increment != nil { out.insert(.increment) }
+        if decrement != nil { out.insert(.decrement) }
+        return out
+    }
+
+    func run(_ command: MenuCommand) {
+        switch command {
+        case .activate: activate?()
+        case .left: left?()
+        case .right: right?()
+        case .increment: increment?()
+        case .decrement: decrement?()
+        default: break
+        }
+    }
+}
+
+/// One registered control. Equal when the id, the signature (what the closures act on, such as a
+/// chip's token) and the commands are, so the registry updates when any of those change.
+struct PadCursorEntry: Equatable {
+    let id: String
+    let signature: String
+    let actions: PadCursorActions
+
+    static func == (a: PadCursorEntry, b: PadCursorEntry) -> Bool {
+        a.id == b.id && a.signature == b.signature && a.actions.commands == b.actions.commands
+    }
+}
+
+/// Collects every `.padCursor` control under the host, in view order.
+struct PadCursorRegistryKey: PreferenceKey {
+    static var defaultValue: [PadCursorEntry] { [] }
+    static func reduce(value: inout [PadCursorEntry], nextValue: () -> [PadCursorEntry]) {
+        value.append(contentsOf: nextValue())
+    }
+}
+
+/// The cursor of one screen: the pure navigator (MouthLifeCore `MenuNavigator`), the registered
+/// actions and the screen's ordered ids. A controller adapter feeds it samples with `step`; the
+/// screen gives it ids with `setOrder` and handles Back, Menu and the bumpers in `onScreenCommand`.
+@MainActor
+final class PadCursorController: ObservableObject {
+    /// The screen on top, for the menu route's controller adapter (2.8b wiring; nil when none).
+    static weak var active: PadCursorController?
+
+    @Published private(set) var current: String?
+    /// The outline shows once the controller has been used on this screen.
+    @Published private(set) var showsOutline = false
+    private(set) var navigator = MenuNavigator()
+    private var actions: [String: PadCursorActions] = [:]
+    private var order: [String] = []
+    private var prefer: String?
+    var onScreenCommand: (MenuCommand) -> Void = { _ in }
+
+    /// The ids the screen has registered, in the screen model's order.
+    var ids: [String] { navigator.cursor.ids }
+
+    func register(_ entries: [PadCursorEntry]) {
+        actions = Dictionary(entries.map { ($0.id, $0.actions) }, uniquingKeysWith: { _, last in last })
+        apply()
+    }
+
+    /// The screen's ids in focus order; `prefer` is where the cursor goes when its id is gone (a
+    /// dialog opened or closed). It waits until that control has registered.
+    func setOrder(_ ids: [String], prefer: String? = nil) {
+        order = ids
+        if let prefer { self.prefer = prefer }
+        apply()
+    }
+
+    private func apply() {
+        navigator.cursor.setIds(order.filter { actions[$0] != nil }, prefer: prefer)
+        if let prefer, navigator.cursor.current == prefer { self.prefer = nil }
+        if current != navigator.cursor.current { current = navigator.cursor.current }
+    }
+
+    /// Entry: whatever is held on the controller now needs a fresh press (§5.6).
+    func enter(_ sample: MenuPadSample) { navigator.reader.arm(sample) }
+
+    /// One controller sample at `now` (seconds on a steady clock).
+    func step(_ sample: MenuPadSample, now: Double) {
+        let known = actions
+        handle(navigator.step(sample, now: now) { id, command in known[id]?.commands.contains(command) ?? false })
+    }
+
+    /// One command, as if the controller had sent it.
+    func perform(_ command: MenuCommand) {
+        let known = actions
+        handle(navigator.perform(command) { id, command in known[id]?.commands.contains(command) ?? false })
+    }
+
+    private func handle(_ effect: MenuNavEffect) {
+        switch effect {
+        case .none: return
+        case .moved(let id): current = id
+        case let .control(id, command): actions[id]?.run(command)
+        case .screen(let command): onScreenCommand(command)
+        }
+        if !showsOutline { showsOutline = true }
+    }
+}
+
+private struct PadCursorControllerKey: EnvironmentKey {
+    static var defaultValue: PadCursorController? { nil }
+}
+
+private struct PadCursorFocusKey: EnvironmentKey {
+    static var defaultValue: AccessibilityFocusState<String?>.Binding? { nil }
+}
+
+extension EnvironmentValues {
+    fileprivate var padCursorController: PadCursorController? {
+        get { self[PadCursorControllerKey.self] }
+        set { self[PadCursorControllerKey.self] = newValue }
+    }
+    fileprivate var padCursorFocus: AccessibilityFocusState<String?>.Binding? {
+        get { self[PadCursorFocusKey.self] }
+        set { self[PadCursorFocusKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Registers a control with the controller's cursor under this id.
+    func padCursor(id: String, signature: String = "", actions: PadCursorActions) -> some View {
+        modifier(PadCursorModifier(id: id, signature: signature, actions: actions))
+    }
+
+    /// The screen that owns a cursor: collects the registry, scrolls the outlined control into view
+    /// and moves VoiceOver with it.
+    func padCursorHost(_ controller: PadCursorController) -> some View {
+        modifier(PadCursorHost(controller: controller))
+    }
+}
+
+private struct PadCursorModifier: ViewModifier {
+    let id: String
+    let signature: String
+    let actions: PadCursorActions
+    @Environment(\.padCursorController) private var controller
+    @Environment(\.padCursorFocus) private var focus
+
+    func body(content: Content) -> some View {
+        let entry = PadCursorEntry(id: id, signature: signature, actions: actions)
+        focused(content)
+            .overlay {
+                if let controller { PadCursorOutline(controller: controller, id: id) }
+            }
+            .id(id)
+            .transformPreference(PadCursorRegistryKey.self) { $0.insert(entry, at: 0) }
+    }
+
+    @ViewBuilder
+    private func focused(_ content: Content) -> some View {
+        if let focus {
+            content.accessibilityFocused(focus, equals: id)
+        } else {
+            content
+        }
+    }
+}
+
+/// The cursor's own outline: white over black, so it shows on any background, thicker with
+/// Increase Contrast, and with no material, so Reduce Transparency changes nothing.
+private struct PadCursorOutline: View {
+    @ObservedObject var controller: PadCursorController
+    let id: String
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        if controller.showsOutline && controller.current == id {
+            let width: CGFloat = contrast == .increased ? 4 : 3
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.black, lineWidth: width + 2)
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white, lineWidth: width).padding(1))
+                .padding(-4)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+private struct PadCursorHost: ViewModifier {
+    @ObservedObject var controller: PadCursorController
+    @AccessibilityFocusState private var focus: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
+            content
+                .environment(\.padCursorController, controller)
+                .environment(\.padCursorFocus, $focus)
+                .onPreferenceChange(PadCursorRegistryKey.self) { entries in
+                    MainActor.assumeIsolated { controller.register(entries) }
+                }
+                .onChange(of: controller.current) { _, id in
+                    guard let id, controller.showsOutline else { return }
+                    if reduceMotion {
+                        proxy.scrollTo(id)
+                    } else {
+                        withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) }
+                    }
+                    focus = id
+                }
+                .onAppear { PadCursorController.active = controller }
+                .onDisappear { if PadCursorController.active === controller { PadCursorController.active = nil } }
+        }
     }
 }
