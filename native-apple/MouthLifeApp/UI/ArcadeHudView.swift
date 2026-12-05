@@ -216,9 +216,18 @@ public struct ArcadeHudView: View {
         if !isPausedSheet { openPauseCard() }
     }
 
-    #if os(macOS)
-    private static let pauseHint = "Click a tooth and drag to steer and scrub. Right-click to Floss, or drag the Floss ring to aim."
+    /// "All controls": the Controls screen over the card, on the legend's input (the controller when
+    /// the controller pressed it, or the legend shows its buttons).
+    private func openAllControls(fromPad: Bool) {
+        #if os(macOS)
+        if fromPad || macLegend.scheme == .pad { pausedByPad = true }
+        #else
+        if fromPad { pausedByPad = true }
+        #endif
+        controlsOpen = true
+    }
 
+    #if os(macOS)
     /// The legends' context, or the legacy table with US labels before the app hands one in.
     private var macLegend: StageLegend.Context {
         legend ?? StageLegend.Context.fallback(platform: .mac, translate: { L10n.t($0) })
@@ -377,41 +386,58 @@ public struct ArcadeHudView: View {
                         .foregroundStyle(MLTheme.textPrimary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
+                    #if os(macOS)
+                    // The pointer hint while right-click Flosses, else the Controls screen's mouse rows
+                    // (no templated English yet; PauseCardCopy).
+                    ForEach(PauseCardCopy.macPointerLines(rightClickFlosses: macLegend.rightClickFlosses), id: \.self) { line in
+                        Text(L10n.t(line))
+                            .font(.system(.footnote, design: .rounded))
+                            .foregroundStyle(MLTheme.textSecondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    #else
                     Text(L10n.t(Self.pauseHint))
                         .font(.system(.footnote, design: .rounded))
                         .foregroundStyle(MLTheme.textSecondary)
                         .multilineTextAlignment(.center)
-                    #if os(macOS)
-                    VStack(spacing: 4) {
-                        // The live keys or buttons in the legend scheme (2.5); the controller's line
-                        // names its Floss, Surge, Scan and Pause buttons too.
-                        Text(StageLegend.moveHint(macLegend, scrubAuto: autoScrubOn))
-                        if macLegend.scheme != .pad {
-                            Text(L10n.t("Press E to Floss, Q for Surge, R to Scan, or Escape to pause or resume."))
-                        }
-                    }
-                    .font(.system(.footnote, design: .rounded))
-                    .foregroundStyle(MLTheme.textSecondary)
-                    .multilineTextAlignment(.center)
-                    fkaLine
                     #endif
 
-                    // Every control and its options (§2.13): a sheet over the card, which stays up.
-                    Button {
-                        controlsOpen = true
-                    } label: {
+                    // The compact Controls block (§2.13): the legend for the current input, the FKA line
+                    // (Mac) and "All controls", which opens every control and its options as a sheet over
+                    // the card (on that input), which stays up.
+                    VStack(spacing: 8) {
                         Label(L10n.t("Controls"), systemImage: "gamecontroller.fill")
+                            .font(.system(.subheadline, design: .rounded, weight: .bold))
+                            .foregroundStyle(MLTheme.textPrimary)
+                            .accessibilityAddTraits(.isHeader)
+                        #if os(macOS)
+                        VStack(spacing: 4) {
+                            // The live keys or buttons in the legend scheme (2.5); the controller's line
+                            // names its Floss, Surge, Scan and Pause buttons too. The keys line shows only
+                            // while its fixed keys are true (PauseCardCopy.keysLine).
+                            Text(StageLegend.moveHint(macLegend, scrubAuto: autoScrubOn))
+                            if macLegend.scheme != .pad,
+                               let keys = PauseCardCopy.keysLine(table: macLegend.table, labeler: macLegend.labeler) {
+                                Text(L10n.t(keys))
+                            }
+                        }
+                        .font(.system(.footnote, design: .rounded))
+                        .foregroundStyle(MLTheme.textSecondary)
+                        .multilineTextAlignment(.center)
+                        fkaLine
+                        #endif
+
+                        Button(L10n.t(PauseCardCopy.allControls)) { openAllControls(fromPad: false) }
+                        .buttonStyle(MLGlassPillButtonStyle())
+                        .padCursor(id: PauseCardIDs.controls, actions: PadCursorActions(activate: {
+                            // Pressed with the controller: the screen opens on the Controller section.
+                            openAllControls(fromPad: true)
+                        }))
+                        #if os(macOS)
+                        .focused($controlsFocused)
+                        .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
+                        #endif
                     }
-                    .buttonStyle(MLGlassPillButtonStyle())
-                    .padCursor(id: PauseCardIDs.controls, actions: PadCursorActions(activate: {
-                        // Pressed with the controller: the screen opens on the Controller section.
-                        pausedByPad = true
-                        controlsOpen = true
-                    }))
-                    #if os(macOS)
-                    .focused($controlsFocused)
-                    .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
-                    #endif
 
                     HStack(spacing: 12) {
                         Button(L10n.t("Resume")) {
