@@ -6,15 +6,17 @@
 // then filled (A38), and the special key names are translated as names. With the legacy table, US
 // labels and an Xbox pad every line reads exactly as it did before 2.3c.
 
-import type { TutorialKeyRef } from '../config/tutorial';
+import type { TutorialInputScheme, TutorialKeyRef } from '../config/tutorial';
 import {
   type BindingTable,
   CONTROLS_DEFAULTS_VERSION,
   CONTROLS_STORAGE_KEY,
   type ControlActionName,
+  type ControlsDefaultsVersion,
   controlDefaults,
   effectiveTable,
   parseControlModel,
+  type ScrubMode,
 } from '../engine/controls/controlBindings';
 import { fillLabels, keyLabel, type LegendScheme, legendSlot, MOUSE_LABELS, SPECIAL_KEY_LABELS } from '../engine/controls/controlLegend';
 import { rightClickFallsBackToFloss } from '../engine/rightClickFloss';
@@ -87,6 +89,20 @@ const MOVE_STICK = 'L-Stick';
 /** The stored controls model's table in force (legacy defaults until 2.12, plus Left Shift). */
 export function webControlTable(storage: Pick<Storage, 'getItem'> | null = typeof localStorage === 'undefined' ? null : localStorage): BindingTable {
   return effectiveTable(parseControlModel(readRaw(storage)), 'web', CONTROLS_DEFAULTS_VERSION);
+}
+
+/**
+ * The scrub mode in force for a How to Play scheme (DESIGN-212 G1), from the same stored value the
+ * table comes from: the controller's for `pad`, the keyboard and mouse one otherwise (touch and mouse
+ * cards do not read it). Native twin: `TutorialView`'s `scrubModes`.
+ */
+export function webScrubMode(
+  scheme: TutorialInputScheme,
+  storage: Pick<Storage, 'getItem'> | null = typeof localStorage === 'undefined' ? null : localStorage,
+  version: ControlsDefaultsVersion = CONTROLS_DEFAULTS_VERSION,
+): ScrubMode {
+  const model = parseControlModel(readRaw(storage), version);
+  return scheme === 'pad' ? model.padScrubMode : model.scrubMode;
 }
 
 function readRaw(storage: Pick<Storage, 'getItem'> | null): string | null {

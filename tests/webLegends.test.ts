@@ -2,7 +2,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { TUTORIAL_BUTTON_CAPS, TUTORIAL_PAGES, tutorialControlsFor, tutorialPageIndex } from '../src/config/tutorial';
+import { TUTORIAL_PAGES, tutorialButtonCaps, tutorialControlsFor, tutorialPageIndex } from '../src/config/tutorial';
+// DESIGN-212 G1: the buttons card's keycaps follow the scrub mode; these pins mean Hold.
+const TUTORIAL_BUTTON_CAPS = Object.fromEntries(
+  (['move', 'floss', 'surge', 'scan', 'pause'] as const).map((a) => [a, tutorialButtonCaps(a, 'hold')]),
+) as Record<'move' | 'floss' | 'surge' | 'scan' | 'pause', readonly ('move' | 'scrub' | 'floss' | 'surge' | 'scan' | 'pause')[]>;
 import { effectiveTable, parseControlModel } from '../src/engine/controls/controlBindings';
 import { labelsFromLayoutMap, WebKeyLabels, webKeyLabels } from '../src/engine/controls/webKeyLabels';
 import { InputManager } from '../src/engine/InputManager';
@@ -270,12 +274,12 @@ describe('tutorial keycaps and pad rows come from the live table (§2.9 item 8)'
   it('the tool cards and the buttons card draw the same keycaps', () => {
     const page = (id: (typeof TUTORIAL_PAGES)[number]['id']) => TUTORIAL_PAGES[tutorialPageIndex(id)];
     const caps = (id: (typeof TUTORIAL_PAGES)[number]['id'], scheme: 'keys' | 'pad') =>
-      tutorialControlsFor(page(id), scheme).flatMap((h) => tutorialKeycaps(h.caps ?? [], scheme, us({ family: 'playstation' })));
+      tutorialControlsFor(page(id), scheme, 'hold').flatMap((h) => tutorialKeycaps(h.caps ?? [], scheme, us({ family: 'playstation' })));
     expect(caps('dive', 'keys')).toEqual(['W', 'A', 'S', 'D', 'Space']);
     expect(caps('floss', 'pad')).toEqual(['□']);
     expect(caps('surge', 'pad')).toEqual(['△']);
     expect(caps('scan', 'pad')).toEqual(['○']);
-    const pad = buildTutorialRowsHtml(page('buttons'), 'pad', us({ family: 'playstation' }));
+    const pad = buildTutorialRowsHtml(page('buttons'), 'pad', 'hold', us({ family: 'playstation' }));
     expect(pad).toContain('>L-Stick</kbd>');
     expect(pad).toContain('>✕</kbd>');
     expect(pad).toContain('>Options</kbd>');

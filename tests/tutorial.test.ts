@@ -2,7 +2,6 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  TUTORIAL_BUTTON_CAPS,
   TUTORIAL_COPY,
   TUTORIAL_EDITION,
   TUTORIAL_MAX_OFFERS,
@@ -14,6 +13,7 @@ import {
   recordTutorialOffered,
   recordTutorialOpened,
   shouldOfferTutorial,
+  tutorialButtonCaps,
   tutorialControlsFor,
   tutorialImageNames,
   tutorialPageIndex,
@@ -76,7 +76,7 @@ describe('How to Play guide: the cards', () => {
     for (const p of TUTORIAL_PAGES) {
       if (isTutorialListPage(p)) continue;
       for (const scheme of schemes) {
-        const hints = tutorialControlsFor(p, scheme);
+        const hints = tutorialControlsFor(p, scheme, 'hold');
         expect(hints.length, `${p.id}/${scheme}`).toBeGreaterThan(0);
         for (const h of hints) expect(h.label.trim().length).toBeGreaterThan(0);
       }
@@ -90,7 +90,7 @@ describe('How to Play guide: the cards', () => {
     // card's Pause shows P, the legend rule's right-hand slot (§2.10).
     const legend = legendContext({ table: webControlTable(null), scheme: 'wasd', family: 'xbox' });
     const keysOn = (id: TutorialPageId, scheme: 'keys' | 'pad') =>
-      tutorialControlsFor(page(id), scheme).flatMap((h) => tutorialKeycaps(h.caps ?? [], scheme, legend));
+      tutorialControlsFor(page(id), scheme, 'hold').flatMap((h) => tutorialKeycaps(h.caps ?? [], scheme, legend));
     expect(keysOn('dive', 'keys')).toEqual(['W', 'A', 'S', 'D', 'Space']);
     expect(keysOn('floss', 'keys')).toEqual(['E']);
     expect(keysOn('surge', 'keys')).toEqual(['Q']);
@@ -102,7 +102,7 @@ describe('How to Play guide: the cards', () => {
     expect(keysOn('scan', 'pad')).toEqual(['B']);
     // The controls card agrees with the tool cards.
     const card = (scheme: 'keys' | 'pad') =>
-      Object.fromEntries(Object.entries(TUTORIAL_BUTTON_CAPS).map(([action, caps]) => [action, tutorialKeycaps(caps, scheme, legend)]));
+      Object.fromEntries((['move', 'floss', 'surge', 'scan', 'pause'] as const).map((action) => [action, tutorialKeycaps(tutorialButtonCaps(action, 'hold'), scheme, legend)]));
     expect(card('keys')).toEqual({
       move: ['W', 'A', 'S', 'D', 'Space'],
       floss: ['E'],
@@ -130,7 +130,7 @@ describe('How to Play guide: the cards', () => {
     const ready = page('ready');
     expect(ready.body).toMatch(/Not into the games\?/);
     expect(ready.body).toMatch(/brush, floss and rinse timer is fun on its own/);
-    expect(tutorialControlsFor(ready, 'touch')[0].label).toBe('Tap ? on Home to see this again');
+    expect(tutorialControlsFor(ready, 'touch', 'hold')[0].label).toBe('Tap ? on Home to see this again');
   });
 
   it('shows controller buttons when a controller is in use, otherwise touch or keys', () => {
@@ -199,7 +199,7 @@ describe('How to Play guide: real pictures of the game', () => {
       'Saliva spring',
       'Supply beacon',
     ]);
-    const html = buildTutorialRowsHtml(page('enemies'), 'touch');
+    const html = buildTutorialRowsHtml(page('enemies'), 'touch', 'hold');
     expect((html.match(/<li /g) ?? []).length).toBe(5);
     expect((html.match(/<img /g) ?? []).length).toBe(5);
   });
@@ -207,17 +207,17 @@ describe('How to Play guide: real pictures of the game', () => {
   it('shows the controls as on-screen buttons for touch, and as keys for keyboard and controller', () => {
     const controls = page('buttons');
     expect(controls.buttonRows?.map((r) => r.action)).toEqual(['move', 'floss', 'surge', 'scan', 'pause']);
-    const touch = buildTutorialRowsHtml(controls, 'touch');
+    const touch = buildTutorialRowsHtml(controls, 'touch', 'hold');
     expect(touch).toContain('tut-btn-pad');
     expect(touch).not.toContain('<kbd');
     // 2.3c: the keys come from the live table (legacy here, US labels, an Xbox pad): Pause shows the
     // legend rule's P, and the controller's Start reads Menu (K10).
     const legend = legendContext({ table: webControlTable(null), scheme: 'wasd', family: 'xbox' });
-    const keys = buildTutorialRowsHtml(controls, 'keys', legend);
+    const keys = buildTutorialRowsHtml(controls, 'keys', 'hold', legend);
     expect(keys).toContain('>Space</kbd>');
     expect(keys).toContain('>P</kbd>');
     expect(keys).not.toContain('tut-btn-pad');
-    const pad = buildTutorialRowsHtml(controls, 'pad', legend);
+    const pad = buildTutorialRowsHtml(controls, 'pad', 'hold', legend);
     expect(pad).toContain('>L-Stick</kbd>');
     expect(pad).toContain('>Menu</kbd>');
   });
