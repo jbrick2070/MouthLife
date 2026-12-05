@@ -8,7 +8,7 @@
 // The host below keeps at most one screen, takes the controller first while it is open
 // (InputManager.onOverlayGamepadSample) and decides the connection toasts (K5).
 
-import type { BindingTable } from '../engine/controls/controlBindings';
+import { type BindingTable, type FlossMode, type ScrubMode, SURGE_AUTOFIRE_AVAILABLE, type SurgeMode } from '../engine/controls/controlBindings';
 import { type GuideEnv, guideInputs, type GuideInput, guideOpensOn } from '../engine/controls/controlsGuide';
 import type { PadFamily } from '../engine/controls/padGlyphs';
 import { webKeyLabels } from '../engine/controls/webKeyLabels';
@@ -24,6 +24,7 @@ import {
   controlsFooterText,
   type ControlsScreenModel,
   controlsScreenHtml,
+  holdChoices,
   moveFocusIndex,
   padDisplayName,
   tutorialSchemeForInput,
@@ -32,8 +33,13 @@ import { TutorialOverlay } from './TutorialOverlay';
 
 /** What the screen reads and changes. The web passes InputManager's settings (main.ts). */
 export interface ControlsScreenDeps {
-  getScrubMode: () => 'hold' | 'auto';
-  setScrubMode: (mode: 'hold' | 'auto') => void;
+  getScrubMode: () => ScrubMode;
+  setScrubMode: (mode: ScrubMode) => void;
+  /** "How buttons work": Floss and Surge (2.6). Without them the screen reads Tap and Press. */
+  getFlossMode?: () => FlossMode;
+  setFlossMode?: (mode: FlossMode) => void;
+  getSurgeMode?: () => SurgeMode;
+  setSurgeMode?: (mode: SurgeMode) => void;
   isLeftShift: () => boolean;
   setLeftShift: (on: boolean) => void;
   /** `InputManager.isPointerSteerEnabled()`: the unset `auto` state reads ON on a coarse pointer (K4). */
@@ -104,6 +110,9 @@ export class ControlsOverlay {
       env: this.keyboardSeen && !env.keyboardSeen ? { ...env, keyboardSeen: true } : env,
       input: this.input,
       scrubMode: this.deps.getScrubMode(),
+      flossMode: this.deps.getFlossMode?.() ?? 'tap',
+      surgeMode: this.deps.getSurgeMode?.() ?? 'press',
+      surgeAvailable: SURGE_AUTOFIRE_AVAILABLE,
       leftShift: this.deps.isLeftShift(),
       shiftWarnOpen: this.shiftWarnOpen,
       onMac: this.deps.onMac(),
@@ -122,10 +131,35 @@ export class ControlsOverlay {
 
   // ---------------------------------------------------------------- choices
 
-  chooseScrub(mode: 'hold' | 'auto'): void {
+  chooseScrub(mode: ScrubMode): void {
     if (this.deps.getScrubMode() === mode) return;
     this.deps.setScrubMode(mode);
     this.changed();
+  }
+
+  chooseFloss(mode: FlossMode): void {
+    if ((this.deps.getFlossMode?.() ?? 'tap') === mode) return;
+    this.deps.setFlossMode?.(mode);
+    this.changed();
+  }
+
+  chooseSurge(mode: SurgeMode): void {
+    if ((this.deps.getSurgeMode?.() ?? 'press') === mode) return;
+    this.deps.setSurgeMode?.(mode);
+    this.changed();
+  }
+
+  /** One of the "How buttons work" choices, by its group and value. */
+  private chooseHold(group: string, value: string): void {
+    if (group === 'scrub') this.chooseScrub(value as ScrubMode);
+    else if (group === 'floss') this.chooseFloss(value as FlossMode);
+    else if (group === 'surge') this.chooseSurge(value as SurgeMode);
+  }
+
+  private holdValue(group: string): string {
+    if (group === 'floss') return this.deps.getFlossMode?.() ?? 'tap';
+    if (group === 'surge') return this.deps.getSurgeMode?.() ?? 'press';
+    return this.deps.getScrubMode();
   }
 
   /** K4: the shown state flips and is written; opening the screen never writes. */
@@ -310,10 +344,14 @@ export class ControlsOverlay {
       const at = inputs.indexOf(this.input);
       const next = edge === 'first' ? 0 : edge === 'last' ? inputs.length - 1 : (at + (arrow ?? 0) + inputs.length) % inputs.length;
       this.selectInput(inputs[next]);
-    } else if (role === 'radio' && arrow) {
+    } else if (role === 'radio' && arrow && target?.dataset.group) {
+      // A radiogroup's arrows move to the next choice and choose it, wrapping (3 of 3 back to 1).
       e.preventDefault();
-      this.chooseScrub(this.deps.getScrubMode() === 'hold' ? 'auto' : 'hold');
-      this.sheet()?.querySelector<HTMLElement>(`#controls-scrub-${this.deps.getScrubMode()}`)?.focus();
+      const group = target.dataset.group as 'scrub' | 'floss' | 'surge';
+      const choices = holdChoices(group);
+      const at = choices.indexOf(this.holdValue(group));
+      this.chooseHold(group, choices[(at + arrow + choices.length) % choices.length]);
+      this.sheet()?.querySelector<HTMLElement>(`#controls-${group}-${this.holdValue(group)}`)?.focus();
     }
   };
 
@@ -364,8 +402,7 @@ export class ControlsOverlay {
     if (e.isTrusted && e.detail > 0) this.clearControllerFocus();
     const id = el.id;
     if (id === 'btn-controls-done') this.close();
-    else if (id === 'controls-scrub-hold') this.chooseScrub('hold');
-    else if (id === 'controls-scrub-auto') this.chooseScrub('auto');
+    else if (el.getAttribute('role') === 'radio' && el.dataset.group && el.dataset.value) this.chooseHold(el.dataset.group, el.dataset.value);
     else if (id === 'btn-controls-steer') this.toggleSteer();
     else if (id === 'btn-controls-left-shift') this.toggleLeftShift();
     else if (id === 'btn-controls-shift-confirm') this.confirmLeftShift();

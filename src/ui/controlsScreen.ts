@@ -5,7 +5,7 @@
 // slots goes through the translator whole and is filled afterwards (A38): never joined fragments.
 
 import type { TutorialInputScheme } from '../config/tutorial';
-import type { BindingTable, ControlActionName } from '../engine/controls/controlBindings';
+import type { BindingTable, ControlActionName, FlossMode, ScrubMode, SurgeMode } from '../engine/controls/controlBindings';
 import {
   type GuideEnv,
   type GuideFixedId,
@@ -30,7 +30,12 @@ export interface ControlsScreenModel {
   env: GuideEnv;
   /** The input whose section is open. */
   input: GuideInput;
-  scrubMode: 'hold' | 'auto';
+  scrubMode: ScrubMode;
+  /** "How buttons work": Floss and Surge (2.6). Missing reads Tap and Press. */
+  flossMode?: FlossMode;
+  surgeMode?: SurgeMode;
+  /** SURGE_AUTOFIRE_AVAILABLE: "Fire when full" is offered (missing reads true). */
+  surgeAvailable?: boolean;
   leftShift: boolean;
   shiftWarnOpen: boolean;
   onMac: boolean;
@@ -225,6 +230,32 @@ function optionsHtml(m: ControlsScreenModel): string {
   return `<h3 class="controls-h3">Options</h3>${rows.join('')}`;
 }
 
+/** "How buttons work" (§2.13): each choice is labelled by what the hand does, never "toggle" or "assist". */
+const SCRUB_CHOICES: ReadonlyArray<readonly [ScrubMode, string]> = [['hold', 'Hold'], ['toggle', 'Tap on, tap off'], ['auto', 'Automatic']];
+const FLOSS_CHOICES: ReadonlyArray<readonly [FlossMode, string]> = [['tap', 'Tap'], ['repeat', 'Hold to repeat']];
+const SURGE_CHOICES: ReadonlyArray<readonly [SurgeMode, string]> = [['press', 'Press'], ['autoFire', 'Fire when full']];
+
+/** The choices of one hold option in order (the screen's arrow keys walk them, wrapping). */
+export function holdChoices(group: 'scrub' | 'floss' | 'surge'): string[] {
+  const list = group === 'scrub' ? SCRUB_CHOICES : group === 'floss' ? FLOSS_CHOICES : SURGE_CHOICES;
+  return list.map(([v]) => v);
+}
+
+/** One hold option: its name, a radiogroup of choices (one tab stop, the chosen one) and its help line. */
+function holdChoiceHtml(group: 'scrub' | 'floss' | 'surge', name: string, value: string, choices: ReadonlyArray<readonly [string, string]>, help: string): string {
+  const radios = choices
+    .map(([v, label]) => {
+      const on = v === value;
+      return `<button type="button" id="controls-${group}-${v}" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-group="${group}" data-value="${v}" class="controls-seg-btn${on ? ' is-on' : ''}">${label}</button>`;
+    })
+    .join('');
+  return `<div class="controls-seg-row">
+          <span id="controls-${group}-label" class="controls-seg-label">${name}</span>
+          <div role="radiogroup" aria-labelledby="controls-${group}-label" class="controls-seg">${radios}</div>
+        </div>
+        <p class="controls-help">${help}</p>`;
+}
+
 /** The fixed footer line for the active input, filled with the family's labels (A, B, LB, RB on Xbox). */
 export function controlsFooterText(footer: ControlsFooter, family: PadFamily, t: (s: string) => string = (s) => s): string | null {
   if (footer === 'keys') return t(CONTROLS_FOOTER_KEYS);
@@ -237,17 +268,13 @@ export function controlsScreenHtml(m: ControlsScreenModel): string {
   const t = m.t ?? ((s: string) => s);
   const inputs = guideInputs(m.env);
   const block = howButtonsWork(m.env, m.input, m.scrubMode);
-  const radio = (mode: 'hold' | 'auto', label: string) => {
-    const on = m.scrubMode === mode;
-    return `<button type="button" id="controls-scrub-${mode}" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" class="controls-seg-btn${on ? ' is-on' : ''}">${label}</button>`;
-  };
+  // 2.6 adds "Tap on, tap off" between Hold and Automatic on the web (the guide twin's choices list
+  // still reads 2.2g's two until its owner updates it with the native screen).
   const scrub = block.scrub
-    ? `<div class="controls-seg-row">
-          <span id="controls-scrub-label" class="controls-seg-label">Scrub</span>
-          <div role="radiogroup" aria-labelledby="controls-scrub-label" class="controls-seg">${radio('hold', 'Hold')}${radio('auto', 'Automatic')}</div>
-        </div>
-        <p class="controls-help">Automatic scrubs whenever you move.</p>`
+    ? holdChoiceHtml('scrub', 'Scrub', m.scrubMode, SCRUB_CHOICES, 'Automatic scrubs whenever you move.')
     : '';
+  const floss = holdChoiceHtml('floss', 'Floss', m.flossMode ?? 'tap', FLOSS_CHOICES, 'Hold to keep flossing without tapping.');
+  const surge = m.surgeAvailable === false ? '' : holdChoiceHtml('surge', 'Surge', m.surgeMode ?? 'press', SURGE_CHOICES, 'Fires by itself as soon as the meter fills.');
   const tabs = inputs
     .map(({ input }) => {
       const on = input === m.input;
@@ -279,6 +306,8 @@ export function controlsScreenHtml(m: ControlsScreenModel): string {
         <h3 class="controls-h3">How buttons work</h3>
         ${scrub}
         ${block.touchLine ? '<p class="controls-help">Touch scrubs while you hold.</p>' : ''}
+        ${floss}
+        ${surge}
       </section>
       <div role="tablist" aria-labelledby="controls-title" class="controls-tabs">${tabs}</div>
       <div role="tabpanel" id="controls-panel" aria-labelledby="controls-tab-${m.input}" class="controls-panel">

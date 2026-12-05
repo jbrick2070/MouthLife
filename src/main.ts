@@ -477,8 +477,12 @@ function bootstrapMouthLife(): void {
   // The Controls screen (Settings, the pause sheet) reads and writes these settings, and takes the
   // controller first while it is open.
   configureControlsScreen({
-    getScrubMode: () => (input.isScrubWhileMoving() ? 'auto' : 'hold'),
-    setScrubMode: (mode) => input.setScrubWhileMoving(mode === 'auto'),
+    getScrubMode: () => input.getScrubMode(),
+    setScrubMode: (mode) => input.setScrubMode(mode),
+    getFlossMode: () => input.getFlossMode(),
+    setFlossMode: (mode) => input.setFlossMode(mode),
+    getSurgeMode: () => input.getSurgeMode(),
+    setSurgeMode: (mode) => input.setSurgeMode(mode),
     isLeftShift: () => input.isScrubWithLeftShift(),
     setLeftShift: (on) => input.setScrubWithLeftShift(on),
     isSteerEnabled: () => input.isPointerSteerEnabled(),
@@ -1066,7 +1070,8 @@ function bootstrapMouthLife(): void {
           session.probePos,
           session.probeY,
           sceneMgr.isTransitioning(),
-          fixedDt
+          fixedDt,
+          { zipActive: session.probeZip !== null, surgeAutoReady: session.surgeAutoFireReady }
         );
         session.step(fixedDt, cmd);
         // Sealing the last zone (or running out of time) ends the stage inside step(): the finale or

@@ -2,22 +2,26 @@ import * as THREE from 'three';
 import {
   CONTROL_ACTIONS,
   CONTROLS_DEFAULTS_VERSION,
+  CONTROLS_STORAGE_KEY,
   type BindingTable,
   type ControlActionName,
+  type ControlChanges,
   effectiveTable,
+  type FlossMode,
   hidFromCode,
   hidToken,
   parseControlModel,
   parseControlSettings,
   readControlsRaw,
+  type ScrubMode,
+  type SurgeMode,
+  withControlChanges,
   withScrubWhileMoving,
   withScrubWithLeftShift,
-  writeScrubWhileMoving,
-  writeScrubWithLeftShift,
 } from './controls/controlBindings';
 import { ControlMailbox, type ControlMailboxState, emptyMailbox } from './controls/controlMailbox';
 import { emptyMergeState, isAutoScrubbing, mergeCommand } from './controls/controlMerge';
-import { type AnalogLevels, ControlResolver, type ResolverSettings } from './controls/controlResolver';
+import { type AnalogLevels, ControlResolver, type ImmediateAction, type ResolverSettings } from './controls/controlResolver';
 import type { LegendInputs } from './controls/controlLegend';
 import { webKeyLabels } from './controls/webKeyLabels';
 import { triggerNativeHaptic } from './nativePlatform';
@@ -196,6 +200,8 @@ export class InputManager {
   private readonly mergeState = emptyMergeState();
   /** The mailbox as the merge reads it this step (the stick is left out while pointer steering wins). */
   private readonly mergeView: ControlMailboxState = emptyMailbox();
+  /** The last toggleAutoScrub press, for the HUD's toast that names the way back (§2.7). */
+  private autoScrubToggled: { on: boolean; token: string } | null = null;
   /** Called when Start requests the Pause card during gameplay. */
   onPauseRequested: (() => void) | null = null;
   onPauseMenuCommand: ((command: PauseMenuGamepadCommand) => void) | null = null;
@@ -332,17 +338,44 @@ export class InputManager {
   }
 
   /**
-   * The hold options. "Scrub automatically while moving" is scrubMode auto: a setting, not held
-   * input, so no let-go turns it off. Floss stays a tap and Surge a press until 2.6 adds their
-   * choices (auto-fire waits on A8).
+   * The hold options from the stored model (§2.7). "Scrub automatically while moving" is scrubMode
+   * auto: a setting, not held input, so no let-go turns it off. Surge "Fire when full" acts only while
+   * SURGE_AUTOFIRE_AVAILABLE (the resolver reads it through surgeModeInForce).
    */
   private controlSettings(): ResolverSettings {
-    return { scrubMode: parseControlModel(this.controlsRaw).scrubMode, flossMode: 'tap', surgeMode: 'press' };
+    const model = parseControlModel(this.controlsRaw);
+    return { scrubMode: model.scrubMode, flossMode: model.flossMode, surgeMode: model.surgeMode };
   }
 
-  /** A Ship 1 toggle changed the stored value: the new table takes effect at once, keeping what is held. */
-  private retableControls(stored: boolean, fallback: string): void {
-    this.controlsRaw = stored ? readControlsRaw() : fallback;
+  /**
+   * Writes the controls key by read-modify-write against what storage holds now (another tab may have
+   * changed it), or against this visit's value when storage cannot be read. When storage cannot keep
+   * it, the change still holds for this visit.
+   */
+  private writeControls(change: (raw: string | null) => string): void {
+    let storage: Pick<Storage, 'getItem' | 'setItem'> | null = null;
+    try {
+      storage = typeof window !== 'undefined' ? window.localStorage : null;
+    } catch {
+      storage = null;
+    }
+    let base = this.controlsRaw;
+    try {
+      if (storage) base = storage.getItem(CONTROLS_STORAGE_KEY);
+    } catch {
+      base = this.controlsRaw;
+    }
+    const next = change(base);
+    try {
+      storage?.setItem(CONTROLS_STORAGE_KEY, next);
+    } catch {
+      /* kept for this visit only */
+    }
+    this.controlsRaw = next;
+  }
+
+  /** A setting changed: the new table and hold options take effect at once, keeping what is held. */
+  private retableControls(): void {
     this.table = this.controlTable();
     this.resolver.retable(this.table, this.controlSettings());
   }
@@ -363,10 +396,84 @@ export class InputManager {
     return this.resolver.scrubMode === 'auto';
   }
 
-  /** Turns auto-scrub on or off at once, and stores the choice (read-modify-write). */
+  /**
+   * Turns auto-scrub on or off at once, and stores the choice (read-modify-write). Turning it on keeps
+   * the mode it leaves in scrubModeBeforeAuto, so turning it off again goes back to Tap on, tap off.
+   */
   setScrubWhileMoving(on: boolean): void {
-    const next = withScrubWhileMoving(this.controlsRaw, on);
-    this.retableControls(writeScrubWhileMoving(on), next);
+    this.writeControls((raw) => {
+      const before = parseControlModel(raw).scrubMode;
+      const next = withScrubWhileMoving(raw, on);
+      return on && before !== 'auto' ? withControlChanges(next, { scrubModeBeforeAuto: before }) : next;
+    });
+    this.retableControls();
+  }
+
+  /** "How buttons work": Scrub. */
+  getScrubMode(): ScrubMode {
+    return this.resolver.scrubMode;
+  }
+
+  /** Sets Scrub (Hold, Tap on, tap off, Automatic) at once and stores it; leaving a mode for auto keeps it to go back to. */
+  setScrubMode(mode: ScrubMode): void {
+    if (mode === 'auto') {
+      this.setScrubWhileMoving(true);
+      return;
+    }
+    this.storeChanges({ scrubMode: mode });
+  }
+
+  /** "How buttons work": Floss. */
+  getFlossMode(): FlossMode {
+    return parseControlModel(this.controlsRaw).flossMode;
+  }
+
+  setFlossMode(mode: FlossMode): void {
+    this.storeChanges({ flossMode: mode });
+  }
+
+  /** "How buttons work": Surge (as stored; "Fire when full" acts only while it is available). */
+  getSurgeMode(): SurgeMode {
+    return parseControlModel(this.controlsRaw).surgeMode;
+  }
+
+  setSurgeMode(mode: SurgeMode): void {
+    this.storeChanges({ surgeMode: mode });
+  }
+
+  /** Stores a change to the hold options and applies it at once, keeping what is held. */
+  private storeChanges(changes: ControlChanges): void {
+    this.writeControls((raw) => withControlChanges(raw, changes));
+    this.retableControls();
+  }
+
+  /** "Tap on, tap off" is on: the HUD's "Scrub on" pill. */
+  isScrubToggleOn(): boolean {
+    return this.resolver.scrubMode === 'toggle' && this.resolver.levels().scrubHeld;
+  }
+
+  /** The last toggleAutoScrub press (the new state and the token pressed), once; the HUD shows its toast. */
+  takeAutoScrubToggle(): { on: boolean; token: string } | null {
+    const t = this.autoScrubToggled;
+    this.autoScrubToggled = null;
+    return t;
+  }
+
+  /**
+   * The immediate actions a press returned (§2.5). toggleAutoScrub stores the flipped mode and resets
+   * only scrub (never a let-go, F5); pause, Mute and Full screen are acted on where they always were
+   * (the HUD's and main's key handlers, the controller's pause edge), and the Controls overlay waits
+   * for its slice.
+   */
+  private actOn(actions: readonly ImmediateAction[], token: string): void {
+    if (!actions.includes('toggleAutoScrub')) return;
+    let mode: ScrubMode = this.resolver.scrubMode;
+    this.writeControls((raw) => {
+      const r = this.resolver.toggleAutoScrub(raw);
+      mode = r.scrubMode;
+      return r.raw;
+    });
+    this.autoScrubToggled = { on: mode === 'auto', token };
   }
 
   /** Settings' and the pause card's "Also scrub with Left Shift" (kbm.scrub lists k:225; opt-in only). */
@@ -376,8 +483,8 @@ export class InputManager {
 
   /** Adds or removes Left Shift at once, and stores the choice (read-modify-write). */
   setScrubWithLeftShift(on: boolean): void {
-    const next = withScrubWithLeftShift(this.controlsRaw, on);
-    this.retableControls(writeScrubWithLeftShift(on), next);
+    this.writeControls((raw) => withScrubWithLeftShift(raw, on));
+    this.retableControls();
   }
 
   /** Ground-plane point the active pointer is steering toward (null when not steering). */
@@ -427,7 +534,7 @@ export class InputManager {
       // Pause acts from the HUD and the global keys from main.ts, which ask the same table.
       if (action === 'moveUp' || action === 'moveDown' || action === 'moveLeft' || action === 'moveRight') this.lastMoveWasArrow = ARROW_TOKENS.has(token);
       this.resolver.setPaused(this.gameplayPausedGetter());
-      this.resolver.press(token, 'dom', !e.repeat);
+      this.actOn(this.resolver.press(token, 'dom', !e.repeat), token);
     });
 
     window.addEventListener('keyup', (e) => {
@@ -665,7 +772,7 @@ export class InputManager {
       if ((next & bit) !== 0 && (prev & bit) === 0) {
         if (!pressAllowed) continue;
         this.resolver.setPaused(this.gameplayPausedGetter());
-        this.resolver.press(token, 'mouse', true);
+        this.actOn(this.resolver.press(token, 'mouse', true), token);
         if (token === 'm:2' && !this.resolver.action(token) && CONTROLS_DEFAULTS_VERSION === 'legacy') this.pendingFloss = true;
       } else if ((next & bit) === 0 && (prev & bit) !== 0) {
         this.resolver.release(token, 'mouse');
@@ -872,7 +979,7 @@ export class InputManager {
     this.resolver.setPaused(false);
     for (let i = 0; i < 16; i++) {
       const bit = 1 << i;
-      if ((next & bit) !== 0 && (prev & bit) === 0) this.resolver.press(padToken(i), 'pad', true);
+      if ((next & bit) !== 0 && (prev & bit) === 0) this.actOn(this.resolver.press(padToken(i), 'pad', true), padToken(i));
     }
     for (let i = 0; i < 16; i++) {
       const bit = 1 << i;
@@ -1006,7 +1113,8 @@ export class InputManager {
     probePos: Vec2,
     probeY: number,
     gatedByTransition: boolean,
-    dt: number
+    dt: number,
+    session?: { zipActive: boolean; surgeAutoReady: boolean }
   ): SessionInputCommand {
     // The input and the fixed step share this thread: publish right before the step takes.
     this.resolver.publish(this.mailbox, this.analog());
@@ -1089,8 +1197,9 @@ export class InputManager {
         fireDiscloseRequested: this.pendingDisclose,
       },
       this.mergeView,
-      // The zip probe joins in 2.6 with Floss repeat; nothing here holds Floss before then.
-      { probe: probePos, flossLength: FLOSS_AIM_LENGTH, zipActive: false },
+      // The session's own zip (a held Floss zips once, F13) and whether its Surge meter filled in play
+      // (auto-fire never fires a meter that starts full; without the session's word it fires nothing).
+      { probe: probePos, flossLength: FLOSS_AIM_LENGTH, zipActive: session?.zipActive ?? false, surgeAutoReady: session?.surgeAutoReady ?? false },
       this.mergeState
     );
 

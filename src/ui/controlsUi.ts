@@ -15,6 +15,22 @@ export function autoScrubPillHtml(on: boolean): string {
   return `<span id="hud-auto-scrub-pill" class="pill-badge hud-auto-scrub-pill"${on ? '' : ' hidden'}>Auto-scrub on</span>`;
 }
 
+/** The HUD pill shown beside the goal line while "Tap on, tap off" has scrub on (§2.7). */
+export function scrubOnPillHtml(on: boolean): string {
+  return `<span id="hud-scrub-on-pill" class="pill-badge hud-auto-scrub-pill"${on ? '' : ' hidden'}>Scrub on</span>`;
+}
+
+const AUTO_SCRUB_TOAST_ON = 'Auto-scrub on. {0} turns it off.';
+const AUTO_SCRUB_TOAST_OFF = 'Auto-scrub off. {0} turns it on.';
+
+/**
+ * The toast after the toggleAutoScrub action, naming the way back with the key or button just pressed
+ * (§2.7). The template is translated whole, then filled (A38).
+ */
+export function autoScrubToastText(on: boolean, label: string, t: (english: string) => string = (s) => s): string {
+  return t(on ? AUTO_SCRUB_TOAST_ON : AUTO_SCRUB_TOAST_OFF).replace(/\{0\}/g, () => label);
+}
+
 // ---------------------------------------------------------------- the Full Keyboard Access line (1.4)
 
 /** What `runsOnMac` reads from `navigator`. */

@@ -48,7 +48,7 @@ import {
   zoneIndexAt,
   zoneSegmentFill,
 } from './hudHelpers';
-import { autoScrubPillHtml, autoScrubToggleLabel, fkaLineHtml, fkaQuestion, leftShiftToggleLabel, runsOnMac } from './controlsUi';
+import { autoScrubPillHtml, autoScrubToastText, autoScrubToggleLabel, fkaLineHtml, fkaQuestion, leftShiftToggleLabel, runsOnMac, scrubOnPillHtml } from './controlsUi';
 import { connectionToastPending, openControlsScreen, takeConnectionToast } from './ControlsOverlay';
 import {
   acidPoolHint,
@@ -65,6 +65,7 @@ import {
   pauseButtonLabel,
   surgeFullHint,
   surgeReadyCallout,
+  tokenLabel,
   webControlTable,
   webPadFamily,
   zipReadyText,
@@ -181,6 +182,9 @@ export class TelemetryHudOverlay implements OverlayView {
   private paused = false;
   /** The legends' keys and buttons (2.3c): the live table, layout, legend scheme and pad family. */
   private legend!: LegendContext;
+  /** The hold-option pills as last shown (2.6). */
+  private autoPillShown = false;
+  private scrubPillShown = false;
   private legendShown = '';
   private pauseSheetEl: HTMLElement | null = null;
   private pauseBtnEl: HTMLButtonElement | null = null;
@@ -564,6 +568,7 @@ export class TelemetryHudOverlay implements OverlayView {
         </div>
         <div id="hud-objective" class="hud-objective" role="status" aria-live="off"></div>
         ${autoScrubPillHtml(this.input.isScrubWhileMoving())}
+        ${scrubOnPillHtml(false)}
       </div>
 
       <div id="hud-toast" class="hud-toast" role="status" aria-live="polite" style="opacity:0;"></div>
@@ -1251,8 +1256,31 @@ export class TelemetryHudOverlay implements OverlayView {
     }
   }
 
+  /**
+   * The hold options in play (2.6): the toggleAutoScrub action's toast, which names the key or button
+   * that turns it back, and the "Auto-scrub on" and "Scrub on" pills, which follow the settings and the
+   * toggle latch.
+   */
+  private tickHoldOptions(): void {
+    const toggled = this.input.takeAutoScrubToggle?.();
+    if (toggled) {
+      this.showToast(autoScrubToastText(toggled.on, tokenLabel(toggled.token, this.legend), (s) => uiTranslator.t(s)), 3.4);
+    }
+    const auto = this.input.isScrubWhileMoving();
+    const latch = this.input.isScrubToggleOn?.() ?? false;
+    if (auto === this.autoPillShown && latch === this.scrubPillShown) return;
+    if (auto !== this.autoPillShown) {
+      this.autoPillShown = auto;
+      this.syncControlsUi();
+    }
+    this.scrubPillShown = latch;
+    const pill = this.container?.querySelector<HTMLElement>('#hud-scrub-on-pill');
+    if (pill) pill.hidden = !latch;
+  }
+
   tickHud(frameDt: number, finaleActive = false): void {
     this.tickConnectionToasts(finaleActive);
+    this.tickHoldOptions();
     // The first touch on a touch laptop brings the thumbstick in, mid-stage.
     if (!this.touchPadSynced && this.input.hasSeenTouch()) {
       this.touchPadSynced = true;
