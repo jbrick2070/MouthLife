@@ -158,7 +158,7 @@ function bootstrapMouthLife(): void {
   if (saveSys.getSave().qualityPreference !== 'auto') saveSys.setQualityPreference('auto');
   sceneMgr.setQualityPreference('auto');
 
-  const input = new InputManager(canvas, isNativeAndroid());
+  const input = new InputManager(canvas, isNativeAndroid(), { saveExists: saveSys.getLoadOutcome() !== 'new' });
   const touch = new CompanionTouchSystem();
   sceneMgr.attachCompanionTouch(touch);
   let lastNowSec = 0;

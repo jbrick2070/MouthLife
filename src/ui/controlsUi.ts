@@ -2,6 +2,9 @@
 // pill. The words are the design's (controls §2.15) and are translated with every other on-screen
 // string (src/i18n). The native app shows the same words (ProfileAndSettingsSheet, ArcadeHudView).
 
+import type { BindingTable, ControlActionName } from '../engine/controls/controlBindings';
+import { fillLabels } from '../engine/controls/controlLegend';
+
 /** Settings' row label (Accessibility & Comfort). */
 export const AUTO_SCRUB_ROW_LABEL = 'Scrub automatically while moving';
 
@@ -110,4 +113,39 @@ export function leftShiftWarningHtml(prefix: 'pause' | 'settings' | string, onMa
               <button type="button" id="btn-${prefix}-shift-cancel" class="btn btn-sm">Cancel</button>
             </div>
           </div>`;
+}
+
+// ---------------------------------------------------------------- the one-time layout notice (A33)
+
+/** The notice the pause card shows once after the defaults change (§2.13, Q8, F6). */
+export const LAYOUT_NOTICE =
+  'Controls changed: {0}, {1} and {2} now Floss, Surge and Scan ({3}, {4} and {5} still work). Controller: {6} Floss, {7} Scan, {8} turns Auto-scrub on and off.';
+
+/**
+ * The notice's words, every slot a live label: the first keyboard slots of Floss, Surge and Scan now,
+ * the keys they had before (`previous`, the defaults the change is from), and the controller's Floss,
+ * Scan and Auto-scrub on/off buttons in the family's names (K10). Translated whole, then filled (A38).
+ */
+export function layoutNoticeText(p: {
+  table: BindingTable;
+  previous: BindingTable;
+  label: (token: string) => string;
+  t?: (english: string) => string;
+}): string {
+  const slot = (from: BindingTable, cls: 'kbm' | 'pad', action: ControlActionName): string => {
+    const token = from[cls][action][0];
+    return token ? p.label(token) : '';
+  };
+  const labels = [
+    slot(p.table, 'kbm', 'floss'),
+    slot(p.table, 'kbm', 'surge'),
+    slot(p.table, 'kbm', 'scan'),
+    slot(p.previous, 'kbm', 'floss'),
+    slot(p.previous, 'kbm', 'surge'),
+    slot(p.previous, 'kbm', 'scan'),
+    slot(p.table, 'pad', 'floss'),
+    slot(p.table, 'pad', 'scan'),
+    slot(p.table, 'pad', 'toggleAutoScrub'),
+  ];
+  return fillLabels((p.t ?? ((s: string) => s))(LAYOUT_NOTICE), labels);
 }

@@ -20,16 +20,12 @@
 export const CONTROLS_COPY_PENDING: Readonly<Record<string, string>> = {
   // 2.7 / 2.8: remap rows, capture, conflicts, refusals, resets and the options they add
   'controls.rowHint': 'Double-tap to change',
-  'controls.change': 'Change controls',
   'controls.compact.more': 'All controls',
   'controls.option.swapSticks': 'Swap sticks',
 
   // 2.9: the controller-source note (F9)
   'controls.note.padSource': 'Your controller settings in System Settings are not used while you have custom controller buttons here.',
 
-  // The layout notice (A33, dormant until 2.12) and the controller toast that 2.12 turns on
-  'controls.notice.layout':
-    'Controls changed: {0}, {1} and {2} now Floss, Surge and Scan ({3}, {4} and {5} still work). Controller: {6} Floss, {7} Scan, {8} turns Auto-scrub on and off.',
-  'controls.notice.ok': 'OK',
+  // The controller toast that 2.12 turns on
   'controls.toast.padView': 'Controller connected. Press {0} to see the controls.',
 };
