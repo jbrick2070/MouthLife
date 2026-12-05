@@ -173,7 +173,7 @@ public struct MouthMap: View, Animatable {
     public enum Mode: Equatable {
         /// Brushing one quarter; `next`, when set, gets a faint dashed outline ("here next").
         case brushing(quadrant: BrushQuadrant, surface: BrushSurface, doneMask: Int, next: BrushQuadrant? = nil)
-        /// Flossing one arch: `contact` is the gap being flossed, 0 at the back right (as the child
+        /// Flossing one arch: `contact` is the gap being flossed, 0 at the back right (as the player
         /// sees it in a mirror), 6 between the front teeth, 12 at the back left.
         case floss(upper: Bool, contact: Int)
         /// Rinsing: `step` 0 swish, 1 between the teeth, 2 last swish.
@@ -599,7 +599,7 @@ public struct MouthMap: View, Animatable {
     }
 
     /// The floss order along an arch, as the phone flosses it: 0 the back gap on the right (screen
-    /// right, the child's right in the mirror), 6 the middle gap, 12 the back gap on the left.
+    /// right, the player's right in the mirror), 6 the middle gap, 12 the back gap on the left.
     static func contactIndex(gap: Int, right: Bool) -> Int {
         if gap < 0 { return 6 }
         return right ? 5 - gap : 7 + gap
@@ -849,7 +849,7 @@ public struct FlossPacer: View, Animatable {
 }
 
 /// On each new quarter the mouth gives a quick nod toward it (10 degrees and back to flat in 0.6 s,
-/// with the tap on the wrist), so it is flat and sharp whenever the child looks. Turned off (Always
+/// with the tap on the wrist), so it is flat and sharp whenever the player looks. Turned off (Always
 /// On, Reduce Motion) it stays flat, in the same view: raising or lowering the wrist must not
 /// rebuild the mouth.
 struct QuarterNod: ViewModifier {
@@ -1323,7 +1323,7 @@ public struct WatchActiveFace: View {
         return BrushQuadrant(rawValue: p.quadrant.rawValue + 1)
     }
 
-    /// The nod's axis: it brings the new quarter (or the arch to floss) toward the child.
+    /// The nod's axis: it brings the new quarter (or the arch to floss) toward the player.
     func nodAxis(_ r: WatchRitual, _ p: BrushPhaseState) -> (x: CGFloat, y: CGFloat, z: CGFloat) {
         switch r.stage {
         case .brushing:
@@ -1347,7 +1347,7 @@ public struct WatchActiveFace: View {
     }
 
     /// The brush's tooth: one a second through each 10 s surface, reaching the back molar every time.
-    /// It keeps stepping in Always On (the dimmed face is what a brushing child sees most), just
+    /// It keeps stepping in Always On (the dimmed face is what a brushing player sees most), just
     /// without the glide.
     func brushTooth(_ r: WatchRitual, _ p: BrushPhaseState) -> Int? {
         guard r.stage == .brushing else { return nil }

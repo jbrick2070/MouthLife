@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The overview beside the 3D close-up on a wide screen (iPad in landscape, a wide Mac window): the
 /// whole mouth from above, as on the Apple Watch, in the same mirror view as the compass (screen-right
-/// is the child's right). The toothbrush steps along the quarter being brushed and reaches every
+/// is the player's right). The toothbrush steps along the quarter being brushed and reaches every
 /// tooth; finished quarters are outlined in gold, and the next one is outlined just before it starts.
 /// Floss shows the pick stepping gap by gap, the rinse shows the water. One tap folds it away for a
 /// full-screen close-up (not on the iPhone Duo, where it has a page of its own: `onHide` is nil).

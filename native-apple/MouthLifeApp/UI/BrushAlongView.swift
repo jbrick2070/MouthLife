@@ -570,7 +570,7 @@ public struct BrushAlongView: View {
             HStack(spacing: 10) {
                 if duoPose == nil {
                     MirrorArchCompassView(phase: phase, language: coachLanguage, gyro: mouthwashGyro)
-                        // the child's left is always screen-left, whatever the layout direction
+                        // the player's left is always screen-left, whatever the layout direction
                         .environment(\.layoutDirection, .leftToRight)
                 }
 
@@ -919,7 +919,7 @@ struct BrushCueRows: View {
                     language: language,
                     reducedMotion: reducedMotion
                 )
-                // the child's left is always screen-left, whatever the layout direction
+                // the player's left is always screen-left, whatever the layout direction
                 .environment(\.layoutDirection, .leftToRight)
 
             case .flossBonus:

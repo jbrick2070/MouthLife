@@ -376,7 +376,7 @@ public enum CityFinale {
     }
 
     /// "A hug for you" at the very end: once its face is on, the Starlight Sparkle opens its arms wide to
-    /// the child and folds them into a hug on the wink. Then it holds the hug for the rest of the
+    /// the player and folds them into a hug on the wink. Then it holds the hug for the rest of the
     /// ending (18 s from the face): a gentle squeeze with happy eyes and a puff of hearts at each of
     /// `Ending.squeezes`, breathing softly in between. With Reduce Motion the arms fade in already
     /// hugging and nothing moves. (The web's endingHug.)

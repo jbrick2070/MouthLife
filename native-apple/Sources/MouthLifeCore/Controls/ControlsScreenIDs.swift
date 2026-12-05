@@ -15,6 +15,8 @@ public enum ControlsScreenIDs {
 
     public static let swapSticks = "controls.option.swapSticks"
     public static let buttonNames = "controls.option.buttonNames"
+    /// The Keyboard & Mouse "Right-hand keys" preset row (DESIGN-212 §6).
+    public static let preset = "controls.option.preset"
     public static let resetInput = "controls.reset.input"
     public static let resetAll = "controls.reset.all"
 
@@ -69,6 +71,8 @@ public enum ControlsScreenIDs {
         public var swapSticks = false
         /// The Controller section's "Button names" row (K10).
         public var buttonNames = false
+        /// The Keyboard & Mouse section's "Right-hand keys" row (DESIGN-212 §6), shown under the new defaults.
+        public var preset = false
         /// The open dialog and, for the list, its choices.
         public var panel: ControlsRemap.Panel?
         public var listTokens: [String] = []
@@ -108,6 +112,8 @@ public enum ControlsScreenIDs {
         }
         if s.swapSticks { ids.append(swapSticks) }
         if s.buttonNames { ids.append(buttonNames) }
+        // "Right-hand keys" sits after the options and before the resets (DESIGN-212 §6).
+        if s.preset { ids.append(preset) }
         if s.remapRows != nil { ids += [resetInput, resetAll] }
         return ids
     }

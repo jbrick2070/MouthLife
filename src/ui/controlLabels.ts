@@ -86,7 +86,7 @@ const MOVE_STICK = { left: 'L-Stick', right: 'R-Stick' } as const;
 
 // ---------------------------------------------------------------- the web's sources
 
-/** The stored controls model's table in force (legacy defaults until 2.12, plus Left Shift). */
+/** The stored controls model's table in force: the v2 defaults since 2.12 (for the chosen preset), the player's own changes, plus Left Shift. */
 export function webControlTable(storage: Pick<Storage, 'getItem'> | null = typeof localStorage === 'undefined' ? null : localStorage): BindingTable {
   return effectiveTable(parseControlModel(readRaw(storage)), 'web', CONTROLS_DEFAULTS_VERSION);
 }

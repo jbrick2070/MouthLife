@@ -155,15 +155,11 @@ struct ControlsScreen: View {
             screen.moveOpen = remap.movesOpen.contains(cls)
             screen.swapSticks = cls == .pad
             screen.buttonNames = cls == .pad
+            screen.preset = showsPreset
         }
         screen.panel = remap.panel
         if let target = remap.target, case .list = remap.panel { screen.listTokens = remap.listTokens(target) }
-        var ids = ControlsScreenIDs.ordered(screen)
-        // "Right-hand keys" sits after the options and before the resets (DESIGN-212 §6).
-        if remap.panel == nil && showsPreset {
-            ids.insert(Self.presetCursorID, at: ids.firstIndex(of: ControlsScreenIDs.resetInput) ?? ids.endIndex)
-        }
-        return ids
+        return ControlsScreenIDs.ordered(screen)
     }
 
     /// Back, Menu and the bumpers. With the screen open, Menu or B closes only this screen (the
@@ -792,10 +788,6 @@ struct ControlsScreen: View {
         }
     }
 
-    /// The cursor's stop for the Keyboard & Mouse "Right-hand keys" row (DESIGN-212 §6), placed after
-    /// the section's options and before its resets.
-    static let presetCursorID = "controls.option.preset"
-
     /// The Keyboard & Mouse section shows "Right-hand keys" under the new defaults.
     private var showsPreset: Bool { remapClass == .kbm && remap.presetShown }
 
@@ -825,7 +817,7 @@ struct ControlsScreen: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .modifier(RowBackground())
-        .padCursor(id: ControlsScreen.presetCursorID, signature: current.rawValue, actions: PadCursorActions(
+        .padCursor(id: ControlsScreenIDs.preset, signature: current.rawValue, actions: PadCursorActions(
             left: { if let next = Self.neighbour(choices, of: current, by: -1) { choosePreset(next) } },
             right: { if let next = Self.neighbour(choices, of: current, by: 1) { choosePreset(next) } }
         ))
@@ -833,7 +825,7 @@ struct ControlsScreen: View {
 
     /// Switches at once, or opens the question (the cursor comes back to the row when it closes).
     private func choosePreset(_ choice: ControlPreset) {
-        panelReturn = ControlsScreen.presetCursorID
+        panelReturn = ControlsScreenIDs.preset
         edit { $0.choosePreset(choice) }
     }
 
