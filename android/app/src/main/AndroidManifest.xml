@@ -51,6 +51,28 @@
 
         </activity>
 
+        <!-- The watch transport (docs/wearos-plan.md §3.4 item 2, W5): a watch's brush items and
+             the watch app's capability, delivered by Google Play services while the app is
+             closed. It appends to the watch journal and pays nothing; no permission is added. -->
+        <service
+            android:name=".watch.WatchListenerService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/mouthlife/brush/"
+                    android:scheme="wear" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.CAPABILITY_CHANGED" />
+                <data
+                    android:host="*"
+                    android:path="/mouthlife_watch"
+                    android:scheme="wear" />
+            </intent-filter>
+        </service>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

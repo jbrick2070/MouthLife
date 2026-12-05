@@ -8,9 +8,13 @@ import org.mouthlife.plaque.wear.ritual.WatchPhoneSettings
 import org.mouthlife.plaque.wear.runtime.WatchRuntimeHost
 
 /**
- * Debug builds only: the phone's settings push, sent from the shell on an emulator until the Data
- * Layer arrives (W5). The settings reach the runtime as a phone's would (`WatchRuntime.received`),
- * so the faces, the voice and the Tile and complication refresh follow them.
+ * Debug builds only: the phone's settings push, sent from the shell on an emulator with no paired
+ * phone. Since W5 the phone's own settings arrive through the Data Layer (`/mouthlife/settings`,
+ * `link/DataLayerPhoneLink`); this stays for a watch emulator on its own. The settings reach the
+ * runtime as a phone's would (`WatchRuntime.received`), so the faces, the voice and the Tile and
+ * complication refresh follow them. Its revision is taken from the clock and stays above the last
+ * one, so a paired phone's next push (also from its clock) is accepted only if it is newer: on a
+ * paired run, send nothing from here.
  *
  *     adb shell am broadcast -a org.mouthlife.plaque.wear.qa.PHONE_SETTINGS \
  *         -n org.mouthlife.plaque.wearqa/org.mouthlife.plaque.wear.qa.QaPhoneSettingsReceiver \

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The capability the watch app advertises to the phone (W5): when it changes (a watch comes in
+     reach, or installs the app) the phone runs its whole reconcile (docs/wearos-plan.md §3.3). -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@array/android_wear_capabilities">
+    <string-array name="android_wear_capabilities" translatable="false">
+        <item>mouthlife_watch</item>
+    </string-array>
+</resources>

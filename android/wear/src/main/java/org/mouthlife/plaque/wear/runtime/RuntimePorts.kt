@@ -94,7 +94,7 @@ fun interface DiaryPort {
     fun note(line: String)
 }
 
-/** Sends the outbox to the phone; the Data Layer arrives in W5, until then nothing is sent. */
+/** Sends the outbox to the phone: the Data Layer link (`link/DataLayerPhoneLink`, W5). */
 fun interface PhoneLinkPort {
     fun flush(outbox: List<WatchBrushRecord>)
 }

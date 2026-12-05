@@ -179,7 +179,7 @@ class WebStorageLayers {
 
 // ------------------------------------------------------------------ DI
 
-interface DataItem {
+export interface DataItem {
   from: 'watch' | 'phone';
   data: Record<string, unknown>;
 }
@@ -218,7 +218,7 @@ type JournalOp = 'snapshot' | 'answered' | 'erased' | 'bind';
  * - one serial put/delete queue whose puts read the journal when they run;
  * - own-ack reconcile both ways at every start.
  */
-class FakeJournal {
+export class FakeJournal {
   eraseId = ROOT_ERASE_ID;
   seen: string[] = [ROOT_ERASE_ID];
   cutoffMs = 0;

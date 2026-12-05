@@ -10,6 +10,7 @@ import { sampleTerrainHeight } from './engine/physics/CollisionSystem';
 import { SAVE_GENERATION_KEY, SAVE_STORAGE_KEY, SaveSystem } from './engine/persistence/SaveSystem';
 import { markHasSeenBrushIntro, readHasSeenBrushIntro, readIncludeRinse } from './engine/persistence/pacerPrefs';
 import { WatchSettlement } from './engine/persistence/watchImport';
+import { WatchSettingsPush, readWatchSettings, startWatchLink } from './engine/watchLink';
 import * as diary from './engine/diagnostics/testDiary';
 import { closeBrushIntroCard, isBrushIntroCardOpen, showBrushIntroCard } from './ui/brushIntroCard';
 import { requestMotionPermissionIfNeeded } from './engine/motionPermission';
@@ -36,6 +37,8 @@ import {
   onNativeBackPressed,
   onNativeGamepadWindowFocusChanged,
   onNativeLifecycleChanged,
+  onNativeWatchRecords,
+  pushNativeWatchSettings,
   setNativeBackIntercept,
 } from './engine/nativePlatform';
 import { evaluateBrushPhase } from './config/brushCoach';
@@ -168,6 +171,29 @@ function bootstrapMouthLife(): void {
 
   // How to Play guide: offered on the first few launches, then kept behind the hub ? button.
   const tutorialGate = new TutorialGate();
+
+  // The watch settlement (docs/wearos-plan.md §3.4), started below in its place in the start order.
+  // The Android app from W5 on has the native watch journal; the web and iOS do not, and settle the
+  // erase identity, the kept copies and the phone's note only.
+  const watchJournal = nativeWatchJournal();
+  const watchSettlement = new WatchSettlement({
+    saveSys,
+    bus,
+    journal: watchJournal,
+    eraseBack: (identity) => eraseBackToFirstLaunch(saveSys, tutorialGate, identity),
+  });
+  // The phone's settings for the watch: pushed at start, on each return, when a pacer setting, the
+  // coach language or the screen changes (§3.3: one item, latest wins).
+  const watchSettings = watchJournal
+    ? new WatchSettingsPush(() => readWatchSettings(voiceCoach), pushNativeWatchSettings)
+    : undefined;
+  if (watchSettings) {
+    const translate = voiceCoach.onLanguageChanged;
+    voiceCoach.onLanguageChanged = (language) => {
+      translate?.(language);
+      void watchSettings.check();
+    };
+  }
   /** Tapping a demo in the guide plays the sound that control makes in the game. */
   function playTutorialDemoSound(pageId: TutorialPageId): void {
     if (pageId === 'home') sound.playGlassHarpNote(4);
@@ -985,6 +1011,8 @@ function bootstrapMouthLife(): void {
         onWatchEnding: () => replayEnding(),
         // Erase Save: the sugar splats on the 3D teeth belong to the old player too.
         onSaveErased: () => touch.clearAll(),
+        // with the watch journal, Erase Save gives the journal its boundary first (§3.4, state table §7)
+        eraseSave: watchJournal ? () => watchSettlement.erase().then((landed) => landed.save) : undefined,
       });
       activeOverlay = activeHub;
     } else if (next === 'ARCADE' || next === 'PULP_RESCUE') {
@@ -1175,13 +1203,15 @@ function bootstrapMouthLife(): void {
   // Home redraws itself with the brush paid ('save:updated').
   // The watch settlement runs that recovery in its place in the start order (docs/wearos-plan.md
   // §3.4): erase reconciliation and the kept copies first, then the note, then watch brushes the
-  // journal holds. Builds without the watch journal (all before W5) do the first two and the note.
-  void new WatchSettlement({
-    saveSys,
-    bus,
-    journal: nativeWatchJournal(),
-    eraseBack: (identity) => eraseBackToFirstLaunch(saveSys, tutorialGate, identity),
-  }).start();
+  // journal holds. Builds without the watch journal (the web, iOS) do the first two and the note.
+  // With it, the records listener goes in before the first snapshot (§3.4 item 3).
+  void startWatchLink({
+    settlement: watchSettlement,
+    onRecords: watchJournal ? onNativeWatchRecords : null,
+    onLifecycle: onNativeLifecycleChanged,
+    settings: watchSettings,
+  });
+  if (watchSettings) bus.on('mode:changed', () => void watchSettings.check());
   switchMode(currentMode);
   clock.start();
 

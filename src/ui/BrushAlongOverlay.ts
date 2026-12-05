@@ -40,7 +40,7 @@ import {
   brushRewardDay,
   formatLocalDateKey,
 } from '../engine/persistence/HabitBank';
-import { readIncludeRinse, FLOSS_STYLE_KEY, MOUTHWASH_STYLE_KEY } from '../engine/persistence/pacerPrefs';
+import { readIncludeRinse, notifyPacerPrefsChanged, FLOSS_STYLE_KEY, MOUTHWASH_STYLE_KEY } from '../engine/persistence/pacerPrefs';
 import {
   clearPendingBrush,
   holdBrushLock,
@@ -1429,6 +1429,7 @@ export class BrushAlongOverlay implements OverlayView {
         if (style === this.mouthwashStyle) return;
         this.mouthwashStyle = style;
         writePref(MOUTHWASH_STYLE_KEY, style);
+        notifyPacerPrefsChanged();
         this.clock.setPacerMouthwashDurationSec(mouthwashDurationSec(style));
         this.render();
       });

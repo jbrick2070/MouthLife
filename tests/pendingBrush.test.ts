@@ -955,7 +955,8 @@ describe('the next start pays what the last visit left', () => {
   it('main.ts pays it before Home is put up (source text)', () => {
     const main = read('src/main.ts');
     // The watch settlement's start pays the note (after the erase reconciliation), before Home.
-    expect(main).toMatch(/void new WatchSettlement\(\{[\s\S]*?\}\)\.start\(\);\n\s*switchMode\(currentMode\);/);
+    // (W5: through startWatchLink, which calls start() at once, before its first await)
+    expect(main).toMatch(/void startWatchLink\(\{\s*settlement: watchSettlement,[\s\S]*?\}\);\n[^\n]*\n\s*switchMode\(currentMode\);/);
     expect(read('src/engine/persistence/watchImport.ts')).toContain('recoverPendingBrush(this.saveSys, this.bus)');
   });
 });

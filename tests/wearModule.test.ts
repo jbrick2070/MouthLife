@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -235,5 +235,45 @@ describe('the watch fixture and the Wear OS copy table (§3.5)', () => {
       'ritual/WatchCopyTable.kt', 'ritual/CoachLanguage.kt', 'ritual/WatchTimings.kt', 'session/WatchSession.kt']) {
       expect(read(`android/wear/src/main/java/org/mouthlife/plaque/wear/${f}`), f).not.toMatch(/^import android/m);
     }
+  });
+});
+
+describe('the watch transport (W5, docs/wearos-plan.md §3.3 and §3.4)', () => {
+  const phone = () => read('android/app/src/main/AndroidManifest.xml');
+
+  it('gives the phone one listener service for brush items and the watch capability, and no permission', () => {
+    const p = phone();
+    const at = p.indexOf('android:name=".watch.WatchListenerService"');
+    expect(at).toBeGreaterThan(0);
+    const s = p.slice(p.lastIndexOf('<service', at), p.indexOf('</service>', at));
+    expect(s).toContain('com.google.android.gms.wearable.DATA_CHANGED');
+    expect(s).toMatch(/android:pathPrefix="\/mouthlife\/brush\/"/);
+    expect(s).toContain('com.google.android.gms.wearable.CAPABILITY_CHANGED');
+    expect(s).toMatch(/android:path="\/mouthlife_watch"/);
+    expect(s).not.toContain('uses-permission');
+    expect([...p.matchAll(/<service\b/g)]).toHaveLength(1);
+    // the phone's permissions are as before: VIBRATE, and INTERNET removed
+    expect([...p.matchAll(/<uses-permission android:name="([^"]+)"/g)].map((x) => x[1])).toEqual([
+      'android.permission.INTERNET',
+      'android.permission.VIBRATE',
+    ]);
+  });
+
+  it('has each app advertise its capability to the other', () => {
+    expect(read('android/app/src/main/res/values/wear.xml')).toMatch(/android_wear_capabilities[\s\S]*<item>mouthlife_phone<\/item>/);
+    expect(read('android/wear/src/main/res/values/wear.xml')).toMatch(/android_wear_capabilities[\s\S]*<item>mouthlife_watch<\/item>/);
+  });
+
+  it('pins play-services-wearable at one version for both apps', () => {
+    const pin = /playServicesWearableVersion = '([^']+)'/;
+    expect(read('android/variables.gradle').match(pin)?.[1]).toBe('20.0.1');
+    expect(read('android/wear/versions.gradle').match(pin)?.[1]).toBe('20.0.1');
+    expect(read('android/app/build.gradle')).toContain('com.google.android.gms:play-services-wearable:$playServicesWearableVersion');
+  });
+
+  it('keeps the shell settings receiver in debug builds only', () => {
+    expect(existsSync(join(ROOT, 'android/wear/src/main/java/org/mouthlife/plaque/wear/qa'))).toBe(false);
+    expect(existsSync(join(ROOT, 'android/wear/src/debug/java/org/mouthlife/plaque/wear/qa/QaPhoneSettingsReceiver.kt'))).toBe(true);
+    expect(read('android/wear/src/main/AndroidManifest.xml')).not.toContain('QaPhoneSettingsReceiver');
   });
 });
