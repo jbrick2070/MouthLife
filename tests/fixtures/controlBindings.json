@@ -809,5 +809,51 @@
       ["on", false, true],
       ["off", true, false]
     ]
+  },
+  "menuNav": {
+    "_comment": "2.8b (K9): menu commands from a controller. samples: one sample after a neutral, armed state (web: readMenuGamepad(false, snapshot, backPressed, sections) with the buttons as fresh presses; native: MenuPadReader.arm(neutral), then read). Fields: a, b, lb, rb, menu, up, down, left, right (held), stickX, stickZ (z positive down), baseline (web: the first sample after acquire; native: arm with this sample, then read it again), connected. expect uses native names; the web reads activate as confirm, up/left as previous and down/right as next on that axis. nativeOnly: the web has no such command there (Menu is folded into back by readPauseMenuGamepad). repeat (native only; the web hops once per excursion): steps of [t seconds, held sample, expected command] from an armed neutral at t = 0.",
+    "samples": [
+      {"name": "A activates", "sample": {"a": true}, "sections": true, "expect": "activate"},
+      {"name": "A with Down moves", "sample": {"a": true, "down": true}, "sections": true, "expect": "down"},
+      {"name": "A with B goes back", "sample": {"a": true, "b": true}, "sections": true, "expect": "back"},
+      {"name": "B with Down goes back", "sample": {"b": true, "down": true}, "sections": true, "expect": "back"},
+      {"name": "A with opposed D-pad does nothing", "sample": {"a": true, "up": true, "down": true}, "sections": true, "expect": null},
+      {"name": "A with diagonal D-pad does nothing", "sample": {"a": true, "down": true, "right": true}, "sections": true, "expect": null},
+      {"name": "D-pad wins against the stick", "sample": {"down": true, "stickZ": -1}, "sections": true, "expect": "down"},
+      {"name": "horizontal wins a tied stick diagonal", "sample": {"stickX": -0.5, "stickZ": 0.5}, "sections": true, "expect": "left"},
+      {"name": "stick below engage does nothing", "sample": {"stickZ": 0.649}, "sections": true, "expect": null},
+      {"name": "stick at engage moves", "sample": {"stickZ": 0.65}, "sections": true, "expect": "down"},
+      {"name": "stick up moves up", "sample": {"stickZ": -0.9}, "sections": true, "expect": "up"},
+      {"name": "D-pad right", "sample": {"right": true}, "sections": true, "expect": "right"},
+      {"name": "LB switches back", "sample": {"lb": true}, "sections": true, "expect": "prevSection"},
+      {"name": "RB switches on", "sample": {"rb": true}, "sections": true, "expect": "nextSection"},
+      {"name": "LB with RB does nothing", "sample": {"lb": true, "rb": true}, "sections": true, "expect": null},
+      {"name": "B beats RB", "sample": {"b": true, "rb": true}, "sections": true, "expect": "back"},
+      {"name": "RB beats A", "sample": {"rb": true, "a": true}, "sections": true, "expect": "nextSection"},
+      {"name": "RB beats Down", "sample": {"rb": true, "down": true}, "sections": true, "expect": "nextSection"},
+      {"name": "a baseline RB does nothing", "sample": {"rb": true, "baseline": true}, "sections": true, "expect": null},
+      {"name": "a baseline A with Down does nothing", "sample": {"a": true, "down": true, "baseline": true}, "sections": true, "expect": null},
+      {"name": "a disconnected RB does nothing", "sample": {"rb": true, "connected": false}, "sections": true, "expect": null},
+      {"name": "without sections LB does nothing", "sample": {"lb": true}, "sections": false, "expect": null},
+      {"name": "without sections RB with A activates", "sample": {"rb": true, "a": true}, "sections": false, "expect": "activate"},
+      {"name": "Menu is Menu", "sample": {"menu": true}, "sections": true, "expect": "menu", "nativeOnly": true},
+      {"name": "B beats Menu", "sample": {"b": true, "menu": true}, "sections": true, "expect": "back", "nativeOnly": true},
+      {"name": "Menu beats RB", "sample": {"menu": true, "rb": true}, "sections": true, "expect": "menu", "nativeOnly": true}
+    ],
+    "repeat": [
+      {"name": "a held D-pad repeats after 0.4 s, then every 0.12 s", "steps": [[0.0, {"down": true}, "down"], [0.2, {"down": true}, null], [0.399, {"down": true}, null], [0.4, {"down": true}, "down"], [0.5, {"down": true}, null], [0.52, {"down": true}, "down"], [0.6, {"down": true}, null], [0.64, {"down": true}, "down"], [0.7, {}, null], [0.8, {"down": true}, "down"], [1.1, {"down": true}, null], [1.2, {"down": true}, "down"]]},
+      {"name": "a held stick repeats, and its hysteresis keeps it held down to 0.30", "steps": [[0.0, {"stickX": 0.9}, "right"], [0.4, {"stickX": 0.31}, "right"], [0.45, {"stickX": 0.30}, null], [0.5, {"stickX": 0.5}, null], [0.6, {"stickX": 0.65}, "right"]]},
+      {"name": "changing direction moves at once and restarts the delay", "steps": [[0.0, {"down": true}, "down"], [0.3, {"right": true}, "right"], [0.6, {"right": true}, null], [0.7, {"right": true}, "right"]]},
+      {"name": "a diagonal pauses the repeat without restarting it", "steps": [[0.0, {"down": true}, "down"], [0.2, {"down": true, "right": true}, null], [0.45, {"down": true, "right": true}, null], [0.46, {"down": true}, "down"], [0.5, {"down": true}, null]]},
+      {"name": "a late sample moves once, never in a burst", "steps": [[0.0, {"up": true}, "up"], [2.0, {"up": true}, "up"], [2.05, {"up": true}, null], [2.12, {"up": true}, "up"]]},
+      {"name": "A while a direction is held does nothing, and works once the direction is let go", "steps": [[0.0, {"down": true}, "down"], [0.1, {"down": true, "a": true}, null], [0.2, {"a": true}, null], [0.3, {}, null], [0.4, {"a": true}, "activate"]]},
+      {"name": "a bumper during a hold ends the repeat until the direction is let go", "steps": [[0.0, {"down": true}, "down"], [0.1, {"down": true, "rb": true}, "nextSection"], [0.6, {"down": true}, null], [0.7, {}, null], [0.8, {"down": true}, "down"]]}
+    ],
+    "entry": [
+      {"name": "A held through entry does nothing until pressed again", "held": {"a": true}, "steps": [[0.0, {"a": true}, null], [0.5, {"a": true}, null], [0.6, {}, null], [0.7, {"a": true}, "activate"]]},
+      {"name": "Down held through entry does not move or repeat", "held": {"down": true}, "steps": [[0.0, {"down": true}, null], [0.5, {"down": true}, null], [1.0, {"down": true}, null], [1.1, {}, null], [1.2, {"down": true}, "down"]]},
+      {"name": "a stick held at entry waits for rest, below release", "held": {"stickZ": 0.8}, "steps": [[0.0, {"stickZ": 0.8}, null], [0.2, {"stickZ": 0.35}, null], [0.3, {"stickZ": 0.2}, null], [0.4, {"stickZ": 0.7}, "down"]]},
+      {"name": "a reconnect re-arms: held buttons wait again", "held": {}, "steps": [[0.0, {"connected": false, "a": true}, null], [0.1, {"a": true}, null], [0.2, {"a": true}, null], [0.3, {}, null], [0.4, {"a": true}, "activate"]]}
+    ]
   }
 }
