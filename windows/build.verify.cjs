@@ -133,9 +133,9 @@ test('the NSIS QA installer keeps its product name and version', () => {
   const metadata = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
   const lock = JSON.parse(fs.readFileSync(path.join(__dirname, 'package-lock.json'), 'utf8'));
   assert.equal(metadata.productName, 'MouthLife Windows QA');
-  assert.equal(metadata.version, '0.1.2');
-  assert.equal(lock.version, '0.1.2');
-  assert.equal(lock.packages[''].version, '0.1.2');
+  assert.equal(metadata.version, '0.1.3');
+  assert.equal(lock.version, '0.1.3');
+  assert.equal(lock.packages[''].version, '0.1.3');
   assert.equal(metadata.build.win.target, 'nsis');
   assert.equal(metadata.build.artifactName, 'MouthLife-Windows-QA-Setup-${version}-${arch}.${ext}');
 });
