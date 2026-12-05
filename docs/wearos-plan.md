@@ -69,6 +69,12 @@ from the start on Wear OS.
    40, 41 and 49 mm) gains the Done states (reward, star, check, each status line) at the largest
    text size in English and German; the captures are looked at, because the harness's width
    assertion cannot see clipped text; then the owner's wrist. Same layout rules in Compose.
+   On a round Wear OS screen (W3c) the first, unscrolled screen shows whole pieces only, each
+   inside the glass where it sits: the smile may shrink to 50% of the width to keep the title and
+   the reward clear of the curve or to make room for a status line (then the reward's number
+   shrinks to its 0.8 floor), and a status line or OK that would be cut starts below the first
+   screen instead (the controls likewise). Ready's install line stays clear of Start on every
+   screen: the smile, then the icons, step aside for it. `FaceSafeAreaTest` checks every line's ink.
 
 ## 3. Architecture
 
