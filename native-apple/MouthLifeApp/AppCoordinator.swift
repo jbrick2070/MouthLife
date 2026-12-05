@@ -1605,7 +1605,7 @@ public final class AppCoordinator {
         NativeSoundEngine.shared.playSugarSplat()
 
         if outcome.triggeredPulpRescue {
-            // Ask, as the web does: the hub's Rescue button appears; the child chooses when to start.
+            // Ask, as the web does: the hub's Rescue button appears; the player chooses when to start.
             showHubToast("🚨 Acid reached the pulp! Start the 90s Pulp Rescue to save the tooth!")
         } else if outcome.ionsGranted > 0 {
             showHubToast("\(host.signatureTreat.emoji) Enjoyed \(host.signatureTreat.name)! +\(outcome.ionsGranted) F⁻ • Rub the teeth to polish!")

@@ -308,7 +308,7 @@ export function finaleNod(t: number, at: number, reducedMotion: boolean): number
 
 /**
  * "A hug for you" at the very end (an idea from Codex Astra 6.2): once its face is on, the Starlight
- * Sparkle opens its arms wide to the child and folds them into a hug on the wink. Then it holds the hug
+ * Sparkle opens its arms wide to the player and folds them into a hug on the wink. Then it holds the hug
  * for the rest of the ending (18 s from the face): a gentle squeeze with happy eyes and a puff of
  * hearts at each of ENDING_SQUEEZES, breathing softly in between. With Reduce Motion the arms fade in
  * already hugging and nothing moves.

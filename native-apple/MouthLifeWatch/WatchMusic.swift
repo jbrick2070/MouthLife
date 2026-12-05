@@ -1,7 +1,7 @@
 import AVFoundation
 import MouthLifeCore
 
-/// The iPhone's own 2-Min Brush songs on the watch speaker (or the child's earbuds): the brush song
+/// The iPhone's own 2-Min Brush songs on the watch speaker (or the player's earbuds): the brush song
 /// while brushing, the floss song while flossing and the rinse song while rinsing, the same picks as
 /// the phone. The watch copies are cut to each stage and made mono for the small speaker
 /// (`Music/make-watch-music.sh`). The ritual's clock leads; the song follows it.

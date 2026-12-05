@@ -2919,7 +2919,7 @@ export class FinaleStage3D {
     this.molarFx.value.set(isPristine ? (t >= E.finaleStart ? 1 : 0.45) : 0, sweepPos, sweepStr, 0);
     // With every piece Pristine the molar stands up to face you before its face appears, so the face
     // sits on its smooth side rather than between the cusps.
-    // every finished game gets the happy face, so the tooth turns a little toward the child for all
+    // every finished game gets the happy face, so the tooth turns a little toward the player for all
     this.faceTilt = smooth01((t - (E.face - 1.4)) / 1.2);
     // the stardust: each school puffs out as its piece clicks in; once the tooth snaps together
     // they join into one swarm round the whole tooth, which a tap scatters for a moment

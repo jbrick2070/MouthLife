@@ -2092,7 +2092,7 @@ export class CityFinaleOverlay implements OverlayView {
     const credit = endingCredit(t);
     const city = credit.index >= 0 ? this.cities[credit.index] : null;
     if (city) this.paintHost(ctx, city, city.plan.hostSide, credit.alpha, rm ? 0 : 0.5 * Math.sin(Math.PI * 2 * 1.4 * t));
-    // every city the child cleaned, in a little bubble over its own piece: all five inside one tooth
+    // every city the player cleaned, in a little bubble over its own piece: all five inside one tooth
     const homes = endingCityBubbles(t);
     if (homes > 0.01) {
       const bubbles = stage.cuspBubblesOnScreen(this.w, this.h);
@@ -2145,7 +2145,7 @@ export class CityFinaleOverlay implements OverlayView {
 
   /** The molar's face round screen point (x, y); `u` is one molar unit in CSS pixels. */
   /**
-   * The Starlight Sparkle's arms for "a hug for you": from its sides they open wide toward the child,
+   * The Starlight Sparkle's arms for "a hug for you": from its sides they open wide toward the player,
    * then fold round its middle, little peach mittens landing just below its cheeks, and squeeze.
    * `u` is the face's size, so the arms grow with the tooth.
    */

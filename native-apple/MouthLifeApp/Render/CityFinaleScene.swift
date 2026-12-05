@@ -2938,7 +2938,7 @@ extension FinalePainter {
             }
             paintHost(&ctx, c, onLeft: c.plan.hostOnLeft, rise: credit.alpha, wave: rm ? 0 : 0.5 * sin(Double.pi * 2 * 1.4 * t))
         }
-        // every city the child cleaned, in a little bubble over its own piece: all five inside one tooth
+        // every city the player cleaned, in a little bubble over its own piece: all five inside one tooth
         let homes = CityFinale.endingCityBubbles(t)
         if homes > 0.01 {
             let place = CityFinale.endingMolarPlace(t, reducedMotion: rm)

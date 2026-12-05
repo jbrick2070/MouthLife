@@ -809,7 +809,7 @@ export function prizeMolarMesh(segments = 72, rings = 14): MeshData {
 
 /**
  * In the grand finale's last scene each city floats in a little bubble over its own piece, so the
- * Starlight Sparkle holds every place the child cleaned. The bubbles fan out from the crown's middle like
+ * Starlight Sparkle holds every place the player cleaned. The bubbles fan out from the crown's middle like
  * a crown of their own: how far out (times the cusp's distance), how high (molar units, up out of
  * the crown) and how big (in cusp radii).
  */

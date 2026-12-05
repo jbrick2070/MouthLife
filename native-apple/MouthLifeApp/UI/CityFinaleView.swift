@@ -1700,7 +1700,7 @@ struct FinalePainter {
 
     /// The molar's face round screen point (x, y); `u` is one molar unit in points.
     /// The Starlight Sparkle's arms for "a hug for you" (as the web's paintHugArms): from its sides they
-    /// open wide toward the child, then fold round its middle, peach mittens landing just below its
+    /// open wide toward the player, then fold round its middle, peach mittens landing just below its
     /// cheeks, and squeeze. `u` is the face's size.
     func paintHugArms(_ ctx: inout GraphicsContext, x: Double, y: Double, u: Double, hug: CityFinale.EndingHug, alpha: Double, pristine: Bool) {
         let a = hug.arms * alpha
