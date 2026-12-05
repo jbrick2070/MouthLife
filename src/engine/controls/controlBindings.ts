@@ -316,10 +316,10 @@ export function controlDefaults(version: DefaultsVersion, platform: ControlPlatf
 
 interface ParsedToken { cls: BindingClass; kind: 'k' | 'm' | 'p'; n: number }
 
-/** A token this version knows, or null: `k:<hid>` in the key table, `m:0`…`m:4`, `p:0`…`p:16`. */
+/** A token this version knows, or null: `k:<hid>` in the key table, `m:0`…`m:4`, `p:0`…`p:16`, numbers with no leading zero (as Swift). */
 function parseToken(token: unknown): ParsedToken | null {
   if (typeof token !== 'string') return null;
-  const m = /^([kmp]):(\d{1,3})$/.exec(token);
+  const m = /^([kmp]):(0|[1-9]\d{0,2})$/.exec(token);
   if (!m) return null;
   const n = Number(m[2]);
   const kind = m[1] as 'k' | 'm' | 'p';
