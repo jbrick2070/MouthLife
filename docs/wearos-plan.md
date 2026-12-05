@@ -320,7 +320,8 @@ every crash point are in `docs/wearos-settlement-state-table.md` §3 and §7; in
   `resetToFreshSave` reports whether its write landed.
 - **Every entry the journal holds when it takes an erase becomes terminal, whatever its date**
   (on a late retry: `n <= upToN`, or dated at or before the cutoff). A terminal entry is reduced
-  to `{id, n, answer, seq, terminal}`: the save's answer wins, else the journal's; an entry with
+  to `{id, n, receivedAtSec, answer, seq, terminal}` (the original receive time kept, so retention
+  still runs from it): the save's answer wins, else the journal's; an entry with
   neither is left unresolved and answered at the next drain. The brush's details are gone, as the
   privacy notice promises. A terminal entry is only ever delivered: never paid, never re-paid
   after a rollback, no reminder time, no `pacer:complete`.
@@ -333,8 +334,9 @@ every crash point are in `docs/wearos-settlement-state-table.md` §3 and §7; in
   and Settings does not report the watch part complete; a power loss that also undoes it brings
   the old save back, and both stores agree.
 - **Native never originates an answer.** An old brush that first arrives after the erase is
-  appended as `{id, n, terminal, unresolved}` with no details and no ack; the next drain answers
-  it with the save's stored answer, else zero. Unresolved entries are not retired by age. The
+  appended as `{id, n, receivedAtSec, terminal, unresolved}` with no details and no ack; the next drain answers
+  it with the save's stored answer, else zero. Unresolved entries are not retired by age until
+  they are answered. The
   page stores nothing new for it and emits nothing.
 - **The phone's own erase is hardened on every platform:** the unfinished-brush note stores the
   save's erase id and is paid only into a save with the same id; a kept copy of an old or

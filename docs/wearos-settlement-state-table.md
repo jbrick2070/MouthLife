@@ -23,7 +23,7 @@ Five things hold state. The table gives each a column.
 
 | Column | What it is | Survives a process kill | Survives a power loss |
 |---|---|---|---|
-| **J** | The native journal file (`WatchJournal`). Header: `eraseId` (current), `seenEraseIds` (ids applied or told superseded, newest 64, root always in it), `cutoffMs`, an append counter, a seq counter, the capture-token bindings (§3.4). Entries: `{id, n, receivedAtSec, record, answer?, seq}`, or terminal `{id, n, answer, seq, terminal}`, or `{id, n, terminal, unresolved}`. Every change is tmp file → `fsync` → rename → directory `fsync` (W0a §13), so a write is old or new, never a mix. | yes | yes, once the directory sync returned; a write caught mid-way reads as the old version |
+| **J** | The native journal file (`WatchJournal`). Header: `eraseId` (current), `seenEraseIds` (ids applied or told superseded, newest 64, root always in it), `cutoffMs`, an append counter, a seq counter, the capture-token bindings (§3.4). Entries: `{id, n, receivedAtSec, record, answer?, seq}`, or terminal `{id, n, receivedAtSec, answer, seq, terminal}`, or `{id, n, receivedAtSec, terminal, unresolved}`; making an entry terminal, and resolving a `Tu`, keep its original `receivedAtSec`. Every change is tmp file → `fsync` → rename → directory `fsync` (W0a §13), so a write is old or new, never a mix. | yes | yes, once the directory sync returned; a write caught mid-way reads as the old version |
 | **H** | The page's heap: `SaveSystem.currentSave` and `lastSeenSave`. | no | no |
 | **V** | WebView `localStorage` as the process sees it, and as the next process reads it after a kill (OS cache; a restart does not flush and does not drop, §6.2). | yes | no: becomes **D** |
 | **D** | WebView `localStorage` as it is on disk. Catches up with V at some unknown later moment. | yes | yes |
@@ -113,7 +113,9 @@ hold this save's erase id.
   nothing. A re-pay (N4, N9, N11, N13) pays now and emits `pacer:complete`.
 - **Retention (Q5).** An entry is retired 30 days after its `receivedAtSec` (the phone's clock at
   append), or when it is the oldest of more than 200. An entry whose `receivedAtSec` is later than
-  now (clock set back) is not retired by age; a `Tu` entry is never retired by age. Retiring
+  now (clock set back) is not retired by age; a `Tu` entry is not retired by age while it is
+  unresolved (age retirement resumes from its original `receivedAtSec` once it is answered).
+  Terminal entries keep their original `receivedAtSec` (§1). Retiring
   deletes `/ack/<id>` through the serial queue.
 
 ## 3. Erase identity and the phone's own erase hardening
@@ -129,7 +131,8 @@ hold this save's erase id.
   `n <= upToN` when `upToN` is given, or dated at or before `cutoffMs`. It sets
   `cutoffMs = max(own, given)`, makes `id` current and adds `id` and `superseded` to
   `seenEraseIds`. Terminal answers: the save's answer (from `answers`) wins, else the journal's,
-  else unresolved (`Tu`, answered at the next drain).
+  else unresolved (`Tu`, answered at the next drain). Every terminal entry keeps its `n` and its
+  original `receivedAtSec`, so retention (§2) still runs from the first receive.
 
 The erasing page sends `superseded` = the erased save's list plus the erased save's own id
 (newest 16), and **`cutoffMs = max(nowMs, the erased save's cutoff, the journal's cutoff when
@@ -244,7 +247,7 @@ The steps, in order. A crash point `Cn` lies just after step n.
 | N14 | after N13's re-pay, a second rollback | R | A2 · p · p · k2 | settled again: `A3`, `k3` | one payment per loss (I1) |
 | N14b | the journal's answer differs from the save's stored answer (`P` with `a1` back beside `A2`, or a terminal zero beside a stored non-zero answer) | — | A2 · P · P · k2 | value compare: **redeliver** the save's `a1` under a new seq | nothing paid, no event; watch shows `a1` |
 | N15 | entry retired (30 days from `receivedAtSec`, or oldest of more than 200) | — | — · P · P · · | J drops the entry; the serial queue deletes `/ack/A` | a rollback past this point is not recovered (accepted, plan §8); M2/M3 for a resend |
-| N16 | a `k1` put still in flight when `A2` is recorded | — | A2 · P' · P' · b | the serial queue runs puts one at a time, and each put reads the journal when it runs, so the late put carries `A2`'s answer and seq | the item ends as `k2`, never `k1` |
+| N16 | `A2` is recorded while a put for A is (a) already running, having read `k1`, or (b) still waiting in the queue | — | A2 · P' · P' · b | (a) `k1` finishes; the serial queue then runs the put for `A2`, which reads the journal and puts `k2`. (b) the waiting put reads the journal when it starts and puts `k2` | the item ends as `k2`, never `k1` |
 | N17 | watch dies between steps 8 and 9 (watch-side, W4/W5 Kotlin test) | K (watch) | A1 · P · P · b k1 | the watch's reconcile finds `/brush/A` with no outbox record and deletes it | no re-delivery loop; paid once |
 | N18 | the phone retires A and dies before deleting the ack | K | — · P · P · k1 | own-ack reconcile finds `/ack/A` with no journal entry and deletes it | item count stays bounded |
 | W1 | an older brush's ack replayed after a newer brush's result (watch-side, plan §6.2) | — | — · · · k(old) | the watch applies acks by session id: an older brush's ack retires its outbox record if any, leaves the last result alone | last result unchanged |
@@ -315,15 +318,16 @@ for an entry present at the erase.
 
 | Id | Entry before | Becomes | Later |
 |---|---|---|---|
-| T1 | `A1` | `T(a)`: the save's answer (from `answers`) wins, else the journal's; record details dropped | resend → `a`; never re-paid after a rollback; no event |
+| T1 | `A1` | `T(a)`: the save's answer (from `answers`) wins, else the journal's; record details dropped, `n` and `receivedAtSec` kept | resend → `a`; never re-paid after a rollback; no event |
 | T2 | `R`, payment landed (answer in the save, passed in `answers`) | `T(a)` | as T1 |
-| T3 | `R`, payment not landed | `Tu`, no details, no ack | the next drain answers it with the save's stored answer, else zero; resend → that answer |
+| T3 | `R`, payment not landed | `Tu`, no details, no ack; `n` and `receivedAtSec` kept | the next drain answers it with the save's stored answer, else zero; resend → that answer |
 | T4 | full brush answered | `T(a)`; F carries `a` without `fullBrushAtMs` | the reader counts nothing for it; T emptied by `clearBrushNotes` (I5) |
 
 After every erase row: a restart, a resend of an old id, a new brush, and an unseen brush dated
-at or before the cutoff arriving first now:
+after the previous cutoff and at or before the attempted one (`c0 < date <= c1`; a brush at or
+before `c0` was already terminal by date before this erase) arriving first now:
 
-| Id | After | Resend of A | New brush dated after the cutoff | Unseen brush dated at or before the cutoff |
+| Id | After | Resend of A | New brush dated after the cutoff | Unseen brush dated in `(c0, c1]` |
 |---|---|---|---|---|
 | A-E1 | E1 | stored answer from O | pays into O | pays into O (ordinary) |
 | A-E2..E4 | E2, E3, E4 | terminal answer | pays into F | J appends `Tu` on arrival (its own cutoff), no ack; the next drain answers with the save's stored answer, else zero; no event |
