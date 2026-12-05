@@ -510,7 +510,7 @@ final class ControlsRemapTests: XCTestCase {
         XCTAssertTrue(src.contains("NSEvent.addLocalMonitorForEvents("))
         XCTAssertFalse(src.contains("addGlobalMonitorForEvents"), "capture never listens outside the app")
         XCTAssertTrue(src.contains("NSEvent.removeMonitor("))
-        XCTAssertTrue(src.contains("SEAM 2.4"), "controller capture waits for slice 2.4 and is marked")
+        XCTAssertFalse(src.contains("SEAM 2.4"), "controller capture is wired through the pad owner (PadCaptureTests)")
         XCTAssertTrue(src.contains("ControlsRemap.changedNotification"))
     }
 

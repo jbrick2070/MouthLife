@@ -477,7 +477,14 @@ struct ControlsScreen: View {
                 ForEach(options, id: \.self) { option in
                     optionView(option)
                 }
-                if remapClass == .pad { buttonNamesRow }
+                if remapClass == .pad {
+                    buttonNamesRow
+                    // The system-remap note (F9), only while play reads the unmapped view.
+                    if let note = PadSourceNoteProvider.note {
+                        Text(note)
+                            .modifier(HelpText())
+                    }
+                }
             }
             if let cls = remapClass { resetButtons(cls) }
             Text(t("Menu buttons do not change."))
@@ -854,8 +861,8 @@ struct ControlsScreen: View {
             panelButton(t("Cancel"), id: ControlsScreenIDs.chipCancel) { remap.cancel() }
         case let .capture(target, refusal):
             // Press a key or a mouse button now (the Mac reads them in `startCapture`). Controller
-            // buttons are captured once slice 2.4 gives the menu route its pad owner; until then the
-            // list below sets them (SEAM 2.4: feed `edit { $0.choose("p:<n>") }` from that owner).
+            // buttons come from the one pad owner while this prompt is open for a controller row
+            // (`syncPadCapture`, `PadCaptureRequest`); B, Esc, Cmd-. and Cancel cancel.
             panelText(ControlsScreenCopy.capturePrompt(actionName(target.action), t: t), title: true)
             if let refusal {
                 refusalLine(ControlsScreenCopy.refusalText(refusal, chip: chipLabel(refusal.token), action: actionName(refusal.action), t: t))
@@ -1008,6 +1015,7 @@ struct ControlsScreen: View {
     /// A dialog opened, changed or closed: the cursor goes to its first button, or back to the row
     /// that opened it. On the Mac a local key and mouse monitor runs while one is open.
     private func panelChanged(from old: ControlsRemap.Panel?, to panel: ControlsRemap.Panel?) {
+        syncPadCapture()
         if let panel {
             let listTokens = remap.target.map { remap.listTokens($0) } ?? []
             cursor.setOrder(cursorIDs, prefer: ControlsScreenIDs.panel(panel, listTokens: listTokens).first)
@@ -1020,6 +1028,27 @@ struct ControlsScreen: View {
             stopCapture()
             #endif
         }
+    }
+
+    /// The capture prompt is open for a controller row: the pad owner reads the next press for it
+    /// (`PadCaptureReader`, the view play will read once the override exists), and B cancels. Each
+    /// result asks again, so a refused button can be tried again with a fresh press and the prompt
+    /// that stays open after a refusal keeps listening. Any other dialog, or none, clears the request.
+    private func syncPadCapture() {
+        guard case let .capture(target, _) = remap.panel, target.cls == .pad else {
+            cursor.padCapture = nil
+            return
+        }
+        cursor.padCapture = PadCaptureRequest(
+            choose: { token in
+                edit { $0.choose(token) }
+                syncPadCapture()
+            },
+            cancel: {
+                remap.cancel()
+                syncPadCapture()
+            }
+        )
     }
 
     #if os(macOS)
@@ -1415,6 +1444,15 @@ struct PadCursorRegistryKey: PreferenceKey {
     }
 }
 
+/// A Controls screen's open controller capture (slice 2.8b (b); DESIGN §2.13 "Capture (F14)"): the pad
+/// owner reads the capture source with `PadCaptureReader` and hands it the choice or B's cancel. A new
+/// id is a new capture (the prompt reopened after a refusal), so held buttons wait for a fresh press.
+struct PadCaptureRequest {
+    let id = UUID()
+    let choose: (String) -> Void
+    let cancel: () -> Void
+}
+
 /// The cursor of one screen: the pure navigator (MouthLifeCore `MenuNavigator`), the registered
 /// actions and the screen's ordered ids. A controller adapter feeds it samples with `step`; the
 /// screen gives it ids with `setOrder` and handles Back, Menu and the bumpers in `onScreenCommand`.
@@ -1435,6 +1473,10 @@ final class PadCursorController: ObservableObject {
         didSet { if window !== oldValue { NotificationCenter.default.post(name: Self.activeDidChange, object: nil) } }
     }
     #endif
+
+    /// The screen's capture prompt is open for a controller row: the pad owner reads the next press
+    /// for it (slice 2.8b (b)) instead of moving the cursor. Nil when no controller capture is open.
+    var padCapture: PadCaptureRequest?
 
     @Published private(set) var current: String?
     /// The outline shows once the controller has been used on this screen.

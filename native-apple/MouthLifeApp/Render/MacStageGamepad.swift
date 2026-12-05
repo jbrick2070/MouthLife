@@ -74,6 +74,9 @@ final class MacStageGamepad {
     /// The menu route's cursor and its repeat clock (held directions repeat with nothing changing).
     private weak var menuCursor: PadCursorController?
     private var menuTimer: Timer?
+    /// The Controls screen's open controller capture this route is reading for (its request id).
+    private var captureReader = PadCaptureReader()
+    private var captureID: UUID?
 
     init(
         scene: MouthLifeSceneController,
@@ -205,6 +208,7 @@ final class MacStageGamepad {
         menuTimer?.invalidate()
         menuTimer = nil
         menuCursor = nil
+        captureID = nil
         generation &+= 1
         route = nil
         cancelTransition()
@@ -342,13 +346,46 @@ final class MacStageGamepad {
     /// and Menu resume; the Controls screen handles its own (they close only that screen).
     private func receiveMenu(token: UInt) {
         guard canReceive(token: token), !awaitingBaseline, let route, let cursor = menuCursor,
-              let pad = owner?.capture().extendedGamepad else { return }
-        let effect = cursor.step(MenuPadSample(Self.sample(pad), connected: hasConnectedOwner), now: CACurrentMediaTime())
+              let owner, let pad = owner.capture().extendedGamepad else { return }
+        let menuSample = Self.sample(pad)
+        if receiveCapture(cursor, owner: owner, menu: menuSample) { return }
+        let effect = cursor.step(MenuPadSample(menuSample, connected: hasConnectedOwner), now: CACurrentMediaTime())
         guard route.pauseCard != nil, case let .screen(command) = effect, command == .back || command == .menu,
               canChangePauseCard() else { return }
         clearRoute()
         pendingTransition = route
         requestResume()
+    }
+
+    /// The Controls screen's capture prompt is open for a controller row (slice 2.8b (b); §2.13 F14):
+    /// the next fresh press of the view play will read once the override exists is the choice, and the
+    /// menus' B cancels; the cursor does not move meanwhile. A new request starts from what is held then,
+    /// so the A that opened capture is never captured. When capture closes the cursor is entered again,
+    /// so the button that chose or cancelled needs a fresh press there too. Returns whether it read.
+    private func receiveCapture(_ cursor: PadCursorController, owner: GCController, menu: PadSampler.Sample) -> Bool {
+        guard let request = cursor.padCapture else {
+            if captureID != nil {
+                captureID = nil
+                cursor.enter(MenuPadSample(menu))
+            }
+            return false
+        }
+        let unmapped = PadInputSource.captureSource(unmappedAvailable: owner.input.unmapped != nil) == .unmapped
+        let capture = unmapped ? owner.input.unmapped.map { Self.sample($0.capture()) } ?? menu : menu
+        guard captureID == request.id else {
+            captureID = request.id
+            captureReader.begin(capture: capture.values, menu: menu.values)
+            return true
+        }
+        switch captureReader.read(capture: capture.values, menu: menu.values) {
+        case .none:
+            break
+        case .cancel:
+            request.cancel()
+        case let .choose(token):
+            request.choose(token)
+        }
+        return true
     }
 
     /// Every button the stage reads, with its standard position (§2.3): LT, View and the stick presses
