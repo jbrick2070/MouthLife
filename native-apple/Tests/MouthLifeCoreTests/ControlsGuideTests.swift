@@ -92,9 +92,11 @@ final class ControlsGuideTests: XCTestCase {
         }
     }
 
-    /// Interim guard (J5): until 2.4 routes the Mac through the table, the keys and buttons the game
-    /// reads are `legacyMacAction` and `MacStageGamepadState`. They must equal `defaults.legacy`, so the
-    /// guide cannot disagree with the game.
+    /// Interim guard (J5, rewritten by 2.4): the Mac stage reads the live table, so the guide and the
+    /// game agree by construction. The viewport and the pad adapter no longer carry key or button maps
+    /// of their own, and the runtime table is `effectiveTable(ControlModel.parse(stored), .mac,
+    /// ControlModel.defaultsVersion)` (`StageControls`). `legacyMacAction` stays as the fixture's
+    /// record of today's keys and still equals `defaults.legacy`.
     func testTodaysMacInputEqualsTheLegacyDefaults() throws {
         let legacy = ControlBindings.defaults(.legacy, .mac)
         for row in ControlBindings.keyRows {
@@ -102,18 +104,21 @@ final class ControlsGuideTests: XCTestCase {
             let fromTable = ControlAction.allCases.first { legacy[.kbm, $0].contains(token) }
             XCTAssertEqual(ControlBindings.legacyMacAction(hid: row.hid), fromTable, row.name)
         }
-        let src = try String(contentsOf: ControlMergeTests.root.appendingPathComponent("native-apple/Sources/MouthLifeCore/MacStageGamepadInput.swift"), encoding: .utf8)
-        let names = ["p:0": ".a", "p:1": ".b", "p:2": ".x", "p:3": ".y", "p:4": ".leftShoulder", "p:5": ".rightShoulder", "p:9": ".menu",
-                     "p:12": ".up", "p:13": ".down", "p:14": ".left", "p:15": ".right"]
-        XCTAssertEqual(legacy[.pad, .floss], ["p:2", "p:5"])
-        XCTAssertTrue(src.contains("private static let flossButtons: Buttons = [\(legacy[.pad, .floss].map { names[$0]! }.joined(separator: ", "))]"))
-        XCTAssertTrue(src.contains("private static let surgeButtons: Buttons = [\(legacy[.pad, .surge].map { names[$0]! }.joined(separator: ", "))]"))
-        XCTAssertEqual(legacy[.pad, .scrub], ["p:0", "p:7"])
-        XCTAssertTrue(src.contains("input.scrub = sample.buttons.contains(\(names["p:0"]!)) || triggerHeld"))
-        XCTAssertTrue(src.contains("input.scan = !previous.contains(\(names[legacy[.pad, .scan][0]]!)) && sample.buttons.contains(\(names[legacy[.pad, .scan][0]]!))"))
-        XCTAssertTrue(src.contains("sample.buttons.contains(\(names[legacy[.pad, .pause][0]]!))"))
-        for (action, sign) in [(ControlAction.moveRight, "right"), (.moveLeft, "left"), (.moveDown, "down"), (.moveUp, "up")] {
-            XCTAssertEqual(names[legacy[.pad, action][0]], ".\(sign)")
+        XCTAssertEqual(StageControls(stored: nil, platform: .mac).table, legacy, "no stored value: the legacy table")
+        XCTAssertEqual(StageControls(stored: nil, platform: .mac).table,
+                       ControlBindings.effectiveTable(ControlModel.parse(nil), platform: .mac, version: ControlModel.defaultsVersion))
+        let app = ControlMergeTests.root.appendingPathComponent("native-apple/MouthLifeApp/Render")
+        for file in ["MouthLife3DViewport.swift", "MacStageGamepad.swift", "MouthLifeSceneController.swift"] {
+            let src = try String(contentsOf: app.appendingPathComponent(file), encoding: .utf8)
+            for stale in ["legacyMacAction", "macAction(", "MacStageGamepadState", "MacStageGamepadInput", "KeyboardStageActions"] {
+                XCTAssertFalse(src.contains(stale), "\(file) still reads \(stale)")
+            }
         }
+        let scene = try String(contentsOf: app.appendingPathComponent("MouthLifeSceneController.swift"), encoding: .utf8)
+        XCTAssertTrue(scene.contains("StageControls(stored: ControlSettingsStore().raw(), platform: .mac)"), "the one owner reads the stored value")
+        XCTAssertFalse(scene.contains(".legacy"), "the stage never names the legacy defaults: it reads ControlModel.defaultsVersion")
+        let pad = try String(contentsOf: app.appendingPathComponent("MacStageGamepad.swift"), encoding: .utf8)
+        XCTAssertTrue(pad.contains("PadSampler"), "the pad goes through the shared sampler and the table")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ControlMergeTests.root.appendingPathComponent("native-apple/Sources/MouthLifeCore/MacStageGamepadInput.swift").path))
     }
 }

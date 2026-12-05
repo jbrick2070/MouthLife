@@ -242,6 +242,6 @@ final class ControlRuntimeTests: XCTestCase {
         let start = try XCTUnwrap(src.range(of: "public func renderer(_ renderer: any SCNSceneRenderer, updateAtTime time: TimeInterval)"))
         let end = try XCTUnwrap(src.range(of: "private func syncStageEntities(", range: start.upperBound..<src.endIndex))
         let step = src[start.lowerBound..<end.lowerBound]
-        for banned in ["ControlResolver", "ControlSettings", "UserDefaults"] { XCTAssertFalse(step.contains(banned), banned) }
+        for banned in ["ControlResolver", "ControlSettings", "UserDefaults", "ControlModel", "BindingTable", "StageControls", "TIS", "UCKeyTranslate"] { XCTAssertFalse(step.contains(banned), banned) }
     }
 }

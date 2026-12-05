@@ -242,9 +242,9 @@ final class ControlSessionTests: XCTestCase {
     /// The Mac merges its controls into the session command only inside the stage step.
     func testTheMacMergesControlsOnlyInTheStageStep() throws {
         let src = try String(contentsOf: ControlMergeTests.root.appendingPathComponent("native-apple/MouthLifeApp/Render/MouthLifeSceneController.swift"), encoding: .utf8)
-        XCTAssertEqual(src.components(separatedBy: ".apply(to: &macInput").count - 1, 1)
+        XCTAssertEqual(src.components(separatedBy: "ControlMerge.merge(").count - 1, 1)
         let stage = try XCTUnwrap(src.range(of: "private func updateArcadeFrame("))
-        let apply = try XCTUnwrap(src.range(of: ".apply(to: &macInput"))
+        let apply = try XCTUnwrap(src.range(of: "ControlMerge.merge("))
         let next = try XCTUnwrap(src.range(of: "\n    private func ", range: stage.upperBound..<src.endIndex))
         XCTAssertTrue(stage.upperBound < apply.lowerBound && apply.upperBound < next.lowerBound)
     }

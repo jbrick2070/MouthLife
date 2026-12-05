@@ -297,11 +297,10 @@ public final class AppCoordinator {
         }
         #if os(macOS)
         // Reading never writes: the key appears only once the player changes the setting.
+        // The stage's own controls runtime read the same value when the scene controller was made.
         let controls = ControlSettingsStore().read()
         self.scrubWhileMoving = controls.scrubWhileMoving
-        self.sceneController.setScrubWhileMoving(self.scrubWhileMoving)
         self.scrubWithLeftShift = controls.scrubWithLeftShift
-        self.sceneController.scrubWithLeftShift = self.scrubWithLeftShift
         #endif
         self.remindersOn = UserDefaults.standard.bool(forKey: Self.remindersOnDefaultsKey)
         // Off if Health access was taken away in the Health app since it was turned on.
@@ -1380,6 +1379,10 @@ public final class AppCoordinator {
             return
         }
         sceneController.arcadePaused = paused
+        #if os(macOS)
+        // While paused the stage's controls take only Pause (§2.5); its let-go comes with the reset below.
+        sceneController.setControlsPaused(paused)
+        #endif
         // Music sinks and dulls behind the pause card, as on the web (`sound.setPaused`); this also
         // silences the brush. A held stick or a queued floss never carries past the card.
         NativeSoundEngine.shared.setPaused(paused)
@@ -2366,7 +2369,7 @@ public final class AppCoordinator {
     public func setScrubWhileMoving(_ on: Bool) {
         #if os(macOS)
         scrubWhileMoving = ControlSettingsStore().setScrubWhileMoving(on).scrubWhileMoving
-        sceneController.setScrubWhileMoving(scrubWhileMoving)
+        sceneController.retableControls()
         #endif
     }
 
@@ -2376,7 +2379,7 @@ public final class AppCoordinator {
     public func setScrubWithLeftShift(_ on: Bool) {
         #if os(macOS)
         scrubWithLeftShift = ControlSettingsStore().setScrubWithLeftShift(on).scrubWithLeftShift
-        sceneController.scrubWithLeftShift = scrubWithLeftShift
+        sceneController.retableControls()
         #endif
     }
 

@@ -30,8 +30,11 @@ private struct StageInput: Sendable {
     var pendingRinseFire: Bool = false
     var pendingDiscloseFire: Bool = false
     #if os(macOS)
-    /// The keyboard and controller lanes and the auto-scrub setting (MouthLifeCore's `MacStageInput`).
-    var mac = MacStageInput()
+    /// The keyboard, the other mouse buttons and the controller, through the live table (slice 2.4):
+    /// the main actor's `StageControls` publishes into this plain-value mailbox, and the step takes it
+    /// (levels stay; edges are cleared by `take()`). It also carries the auto-scrub and Fire when full
+    /// settings, which `clear()` keeps.
+    var controls = ControlMailbox()
     #endif
 
     /// Forgets the one-shot requests, once a step has taken them.
@@ -41,9 +44,6 @@ private struct StageInput: Sendable {
         pendingFlossAimDir = nil
         pendingRinseFire = false
         pendingDiscloseFire = false
-        #if os(macOS)
-        mac.clearPending()
-        #endif
     }
 }
 
@@ -157,6 +157,14 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     /// The stick, the finger on the tooth and the queued floss, Surge and Scan (see `StageInput`).
     /// Created once; taking it never allocates.
     private let stageInput = OSAllocatedUnfairLock(initialState: StageInput())
+    #if os(macOS)
+    /// The stage's controls runtime (slice 2.4): the one owner of the live table, the resolver and the
+    /// legend signals. Main actor only (the `@MainActor` methods below); the render thread sees only
+    /// the mailbox in `StageInput`.
+    private var stageControls = StageControls(stored: ControlSettingsStore().raw(), platform: .mac)
+    /// Render thread only: the merge's own state (a held Floss's zip; zero again once Floss is let go).
+    private var controlsMergeState = ControlMergeState()
+    #endif
     /// iPhone Duo: the hinge's latest pose for Home's mouth, set by the main thread
     /// (`setHingeMouth`) and only ever tried by the render thread, which eases toward it.
     private let hingeMouthTarget = OSAllocatedUnfairLock(initialState: DuoHingeMouth.Pose.away)
@@ -432,7 +440,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
 
     // MARK: - Mode & Stage Management
 
-    public func setMode(_ mode: AppMode, selectedCityId: String = "toronto") {
+    @MainActor public func setMode(_ mode: AppMode, selectedCityId: String = "toronto") {
         let prevMode = appMode
         appMode = mode
         syncMotionMonitorPolicy()
@@ -498,12 +506,15 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         }
     }
 
-    public func mountStage(for session: WorldSession) {
+    @MainActor public func mountStage(for session: WorldSession) {
         // The render thread may be in the middle of the old stage's frame (see `stageLock`): wait
         // for that frame to end, then keep it out until the new stage is whole.
         stageLock.lock()
         defer { stageLock.unlock() }
         self.activeSession = session
+        #if os(macOS)
+        stageControls.stageMounted()
+        #endif
         resetStageInput()
         let cart = session.cartridge
 
@@ -608,38 +619,86 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     }
 
     #if os(macOS)
-    func updateStageKeyboard(move: Vec2, scrub: Bool, actions: KeyboardStageActions = []) {
+    // MARK: Controls (slice 2.4; main actor only)
+
+    /// The live table the stage plays with (the HUD's legends and the Controls screen read the same).
+    @MainActor var controlsTable: BindingTable { stageControls.table }
+    /// The stage's controls runtime as it is now (legend signals, the model in force).
+    @MainActor var controls: StageControls { stageControls }
+
+    /// The action a token does in the live table, or nil (the adapters pass unbound input on).
+    @MainActor func controlAction(_ token: String) -> ControlAction? {
+        stageControls.action(token)
+    }
+
+    /// A press of a physical token on a lane; returns the immediate actions to act on now. With
+    /// `dropEdges`, the edges the press raised on its lane go before they are published (a right-click
+    /// bound to Floss fires through its own aimed request, never a second mailbox Floss).
+    @MainActor func pressControl(_ token: String, lane: ControlLane, fresh: Bool, aim: Vec2? = nil, dropEdges: Bool = false) -> [ImmediateAction] {
+        let out = stageControls.press(token, lane: lane, fresh: fresh, aim: aim)
+        if dropEdges { stageControls.dropEdges(lane: lane) }
+        publishControls()
+        return out
+    }
+
+    @MainActor func releaseControl(_ token: String, lane: ControlLane) {
+        stageControls.release(token, lane: lane)
+        publishControls()
+    }
+
+    /// One controller update (slice 2.4): presses, releases and the sticks; returns the immediates.
+    @MainActor func applyPadControls(_ out: PadSampler.Output) -> [ImmediateAction] {
+        let immediate = stageControls.applyPad(out)
+        publishControls()
+        return immediate
+    }
+
+    /// The controller is armed again (every control seen at rest): no button waits for a release.
+    @MainActor func rearmPadControls() {
+        stageControls.rearm(.pad, tokens: PadSampler.allTokens)
+    }
+
+    /// A let-go of one lane (the keyboard lost focus, a controller lifecycle change, the mouse left the
+    /// window), or of every lane when `lane` is nil (a live resize). The pointer and the HUD stay.
+    @MainActor func letGoControls(lane: ControlLane? = nil) {
+        if let lane { stageControls.letGo(lane: lane) } else { stageControls.letGo() }
+        publishControls()
+    }
+
+    /// The pointer pressed in the stage (the legends show mouse slots for a while).
+    @MainActor func noteControlsPointer() {
+        stageControls.notePointer(nowMs: ProcessInfo.processInfo.systemUptime * 1000)
+    }
+
+    /// The stored controls settings changed (the Ship 1 toggles; the toggleAutoScrub action): the
+    /// table and the hold options follow at once and every hold is kept (a Left Shift already down
+    /// starts scrubbing).
+    @MainActor func retableControls() {
+        stageControls.retable(stored: ControlSettingsStore().raw())
+        publishControls()
+    }
+
+    /// The toggleAutoScrub action (§2.7): the stored value to write and the new mode, after the
+    /// scrub-only reset (never a let-go). The caller stores it and calls `retableControls()`.
+    @MainActor func toggleAutoScrubControls() -> (raw: String, scrubMode: ScrubMode) {
+        let out = stageControls.toggleAutoScrub(stored: ControlSettingsStore().raw())
+        publishControls()
+        return out
+    }
+
+    @MainActor func setControlsPaused(_ paused: Bool) {
+        stageControls.setPaused(paused)
+    }
+
+    /// Hands the resolver's levels and edges to the step, under the one lock. After a let-go the
+    /// mailbox is cleared first, so an edge published but not yet taken goes with it.
+    @MainActor private func publishControls() {
+        let (clear, update) = stageControls.takeUpdate()
         stageInput.withLock {
-            $0.mac.keyboardMove = move
-            $0.mac.keyboardScrub = scrub
-            $0.mac.keyboardActions.formUnion(actions)
+            if clear { $0.controls.clear() }
+            $0.controls.merge(update)
         }
     }
-
-    /// A focus change cancels the keyboard's next step without releasing the mouse or HUD stick.
-    func releaseStageKeyboard() {
-        stageInput.withLock { $0.mac.releaseKeyboard() }
-    }
-
-    func updateStageGamepad(_ update: MacStageGamepadInput) {
-        stageInput.withLock { $0.mac.gamepad.merge(update) }
-    }
-
-    /// A controller lifecycle change releases its own contributions without touching the HUD,
-    /// keyboard, or mouse. The generation rejecting old callbacks lives on the main actor.
-    func releaseStageGamepad() {
-        stageInput.withLock { $0.mac.releaseGamepad() }
-    }
-
-    /// "Scrub automatically while moving", written by the main actor on launch and on every change.
-    /// It lives with the lanes under the same lock, and `resetStageInput` keeps it.
-    func setScrubWhileMoving(_ on: Bool) {
-        stageInput.withLock { $0.mac.scrubWhileMoving = on }
-    }
-
-    /// "Also scrub with Left Shift" (opt-in only, never a default). The playfield reads it on the main
-    /// actor when Left Shift goes down (`flagsChanged`), so it is not a lane under the lock.
-    @MainActor var scrubWithLeftShift = false
     #endif
 
     /// The Prologue's hardness chips pick a 3D crystal.
@@ -650,15 +709,21 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     /// Lets go of everything a stage was being told: the stick, a finger on the tooth and any floss,
     /// Surge or Scan still waiting for the next step. Called on pause, on leaving a stage, when a
     /// finale starts and when a new stage mounts (web twin: `InputManager.releaseAllInput`, with
-    /// `releaseHeldControls` in `TelemetryHudOverlay.setPaused`). The Mac's auto-scrub setting is
-    /// not input and stays (`MacStageInput.letGo`).
-    public func resetStageInput() {
+    /// `releaseHeldControls` in `TelemetryHudOverlay.setPaused`). On the Mac the controls runtime lets
+    /// go too, so a key still down does nothing until pressed again; the auto-scrub and Fire when full
+    /// settings are not input and stay (`ControlMailbox.clear`).
+    @MainActor public func resetStageInput() {
+        #if os(macOS)
+        stageControls.letGo()
+        let (_, update) = stageControls.takeUpdate()
+        #endif
         stageInput.withLock {
             #if os(macOS)
-            var mac = $0.mac
-            mac.letGo()
+            var controls = $0.controls
+            controls.clear()
+            controls.merge(update)
             $0 = StageInput()
-            $0.mac = mac
+            $0.controls = controls
             #else
             $0 = StageInput()
             #endif
@@ -1145,7 +1210,10 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 // Taken and cleared in one go, so a tap from the main thread is in this step or
                 // the next, never dropped between the two.
                 let held = stageInput.withLock { input -> StageInput in
-                    let taken = input
+                    var taken = input
+                    #if os(macOS)
+                    taken.controls = input.controls.take()
+                    #endif
                     input.clearPending()
                     return taken
                 }
@@ -1167,9 +1235,12 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                     fireDiscloseRequested: held.pendingDiscloseFire
                 )
                 #if os(macOS)
-                // Keyboard, then controller, then auto-scrub on the final move (MacStageInput.apply).
-                var macInput = input
-                held.mac.apply(to: &macInput, probe: session.probePos)
+                // The keyboard, the other mouse buttons and the controller through the live table: the
+                // digital move wins, then the stick, then the base; auto-scrub on the final move; Fire
+                // when full only once the meter filled during play (ControlMerge.merge).
+                let macInput = ControlMerge.merge(input, held.controls, probe: session.probePos, flossLength: GameConfig.flossLength,
+                                                  zipActive: session.probeZip != nil, surgeAutoReady: session.surgeAutoFireReady,
+                                                  state: &controlsMergeState)
                 session.step(dt: fixedDt, input: macInput)
                 #else
                 session.step(dt: fixedDt, input: input)

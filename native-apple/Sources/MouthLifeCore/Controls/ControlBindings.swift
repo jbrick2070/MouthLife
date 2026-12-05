@@ -140,13 +140,6 @@ extension ControlBindings {
         default: nil
         }
     }
-
-    /// The Mac's keyboard table in Ship 1: today's defaults, plus Left Shift scrubbing when the player
-    /// added it ("Also scrub with Left Shift", never a default).
-    public static func macAction(hid: HID, scrubWithLeftShift: Bool) -> ControlAction? {
-        if hid.rawValue == 225 { return scrubWithLeftShift ? .scrub : nil }
-        return legacyMacAction(hid: hid)
-    }
 }
 
 // MARK: - Settings (mouthlife.controls.v1)
@@ -285,9 +278,9 @@ public struct ControlSettings: Equatable, Sendable {
     }
 }
 
-#if os(macOS)
-/// The Mac's controls settings in `UserDefaults` (iPhone and iPad neither read nor write the key in
-/// Ship 1). Reading never writes.
+/// This device's controls settings in `UserDefaults.standard` (the Mac's stage reads and writes them;
+/// iPhone and iPad neither read nor write the key until their keyboard and controller slices, 3.3 and
+/// 3.4). Reading never writes.
 public struct ControlSettingsStore {
     public let defaults: UserDefaults
 
@@ -296,7 +289,13 @@ public struct ControlSettingsStore {
     }
 
     public func read() -> ControlSettings {
-        ControlSettings.parse(defaults.string(forKey: ControlSettings.storageKey))
+        ControlSettings.parse(raw())
+    }
+
+    /// The stored value as it is (nil when the key is missing), for the full model
+    /// (`ControlModel.parse`) and the stage's live table (`StageControls`).
+    public func raw() -> String? {
+        defaults.string(forKey: ControlSettings.storageKey)
     }
 
     /// Stores the player's choice by read-modify-write and returns what is now in effect.
@@ -315,4 +314,3 @@ public struct ControlSettingsStore {
         return ControlSettings.parse(next)
     }
 }
-#endif
