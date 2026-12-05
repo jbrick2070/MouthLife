@@ -458,6 +458,7 @@ public struct RootContentView: View {
             if coordinator.isTutorialVisible {
                 TutorialView(
                     startPage: coordinator.tutorialStartPage,
+                    scheme: TutorialView.inUseScheme(lastGameplayInput: coordinator.lastGameplayInput),
                     reduceMotion: coordinator.reducedMotion,
                     onDemoSound: { pageId in coordinator.playTutorialDemoSound(pageId) },
                     onPageTurn: { NativeSoundEngine.shared.playUiTap() },
@@ -552,6 +553,7 @@ public struct RootContentView: View {
                         placement: .sheet,
                         scrubAuto: Binding(get: { coordinator.scrubWhileMoving }, set: { coordinator.setScrubWhileMoving($0) }),
                         leftShift: Binding(get: { coordinator.scrubWithLeftShift }, set: { coordinator.setScrubWithLeftShift($0) }),
+                        startInput: coordinator.lastGameplayInput,
                         reduceMotion: coordinator.reducedMotion,
                         onDemoSound: { pageId in coordinator.playTutorialDemoSound(pageId) }
                     )
@@ -575,6 +577,7 @@ public struct RootContentView: View {
                         healthAvailable: HealthBrushLog.isAvailable,
                         healthLogOn: coordinator.healthLogOn,
                         showProMotionTelemetry: coordinator.showProMotionBadge,
+                        lastGameplayInput: coordinator.lastGameplayInput,
                         onSaveProfile: { name, tone, city in
                             coordinator.updateProfile(name: name, skinTone: tone, homeCity: city)
                         },

@@ -23,6 +23,8 @@ public struct TutorialView: View {
     /// The scrub mode in force for each class (DESIGN-212 G1): the keys cards read `keys`, the
     /// controller cards `pad`; touch and mouse cards read neither.
     public let scrubModes: (keys: ScrubMode, pad: ScrubMode)
+    /// Swap sticks for the controller's move keycap (F5.4: the core keycaps take it from here).
+    public let swapSticks: Bool
     public let reduceMotion: Bool
     public let onDemoSound: (TutorialPageId) -> Void
     public let onPageTurn: () -> Void
@@ -39,8 +41,9 @@ public struct TutorialView: View {
 
     public init(
         startPage: TutorialPageId = .home,
-        scheme: TutorialInputScheme = TutorialView.inUseScheme,
+        scheme: TutorialInputScheme,
         scrubModes: (keys: ScrubMode, pad: ScrubMode) = TutorialView.storedScrubModes,
+        swapSticks: Bool = StageLegend.storedSwapSticks(),
         reduceMotion: Bool,
         onDemoSound: @escaping (TutorialPageId) -> Void,
         onPageTurn: @escaping () -> Void,
@@ -53,29 +56,46 @@ public struct TutorialView: View {
         _pageIndex = State(initialValue: TutorialGuide.pageIndex(of: startPage))
         self.scheme = scheme
         self.scrubModes = scrubModes
+        self.swapSticks = swapSticks
         self.reduceMotion = reduceMotion
         self.onDemoSound = onDemoSound
         self.onPageTurn = onPageTurn
         self.onClose = onClose
     }
 
-    /// The input in use when the guide opens (DESIGN-212 G2, the web's `pickTutorialInputScheme`): a
-    /// connected controller's buttons; else keys on a Mac, and on an iPad or iPhone with a hardware
-    /// keyboard attached (the stage legends' rule); else fingers. Picked when the guide opens, not
-    /// switched live. The pointer cards stay under Controls, Keyboard & Mouse.
-    public static var inUseScheme: TutorialInputScheme {
-        TutorialGuide.pickInputScheme(coarsePointer: coarsePointer, gamepadConnected: gamepadConnected)
+    /// The input in use when the guide opens (DESIGN-212 G2; F5.1, Q2): the Controls screen's own rule
+    /// (`ControlsGuide.opensOn`) over the same live facts, so the two screens never disagree. A
+    /// controller's buttons only when it was the last gameplay input and is still connected (a
+    /// controller that is merely reported, like the iPad simulator's phantom, does not count); else
+    /// keys on a Mac and on an iPad or iPhone with a hardware keyboard attached; else fingers. Picked
+    /// when the guide opens, not switched live. The pointer cards stay under Controls, Keyboard & Mouse.
+    public static func inUseScheme(lastGameplayInput: ControlsGuide.Input?) -> TutorialInputScheme {
+        let env = ControlsGuide.nativeEnv(platform: guidePlatform, keyboardAttached: keyboardAttached,
+                                          padName: ControlsGuide.padName(livePadFacts), lastGameplayInput: lastGameplayInput)
+        return TutorialGuide.scheme(for: ControlsGuide.opensOn(env))
     }
 
-    private static var gamepadConnected: Bool {
-        GCController.controllers().contains { $0.extendedGamepad != nil }
-    }
-
-    private static var coarsePointer: Bool {
+    /// The device, as the Controls screen's model names it.
+    static var guidePlatform: ControlsGuide.Platform {
         #if os(macOS)
-        return false
+        return .mac
         #else
-        return GCKeyboard.coalesced == nil
+        return UIDevice.current.userInterfaceIdiom == .pad ? .ipad : .iphone
+        #endif
+    }
+
+    /// The connected controllers, as `ControlsGuide.padName` reads them.
+    static var livePadFacts: [ControlsGuide.PadFact] {
+        GCController.controllers().map { ControlsGuide.PadFact(name: $0.vendorName, extendedGamepad: $0.extendedGamepad != nil) }
+    }
+
+    /// A hardware keyboard is attached (a Mac always has one; iPad and iPhone: `GCKeyboard.coalesced`,
+    /// read only for presence).
+    static var keyboardAttached: Bool {
+        #if os(macOS)
+        return true
+        #else
+        return GCKeyboard.coalesced != nil
         #endif
     }
 
@@ -228,7 +248,7 @@ public struct TutorialView: View {
         // The live keys or buttons (2.5): the table, the layout and the controller's names; the
         // words follow the scrub mode in force (DESIGN-212 G1).
         let legend = ControlLegendProvider.context(scheme: .wasd)
-        let hints = TutorialGuide.drawnHints(for: page, scheme: scheme, scrubMode: scrubMode, legend)
+        let hints = TutorialGuide.drawnHints(for: page, scheme: scheme, scrubMode: scrubMode, swapSticks: swapSticks, legend)
         return VStack(spacing: 6) {
             ForEach(Array(hints.enumerated()), id: \.offset) { _, hint in
                 HStack(spacing: 6) {
@@ -260,7 +280,7 @@ public struct TutorialView: View {
             }
             ForEach(page.buttonRows) { row in
                 TutorialRowView(name: row.name, tip: row.tip, compact: compact) {
-                    TutorialButtonPicture(action: row.action, scheme: scheme, scrubMode: scrubMode)
+                    TutorialButtonPicture(action: row.action, scheme: scheme, scrubMode: scrubMode, swapSticks: swapSticks)
                         .frame(minWidth: side, minHeight: side)
                 }
             }
@@ -632,12 +652,15 @@ struct TutorialKeycaps: View {
 struct TutorialButtonPicture: View {
     let action: TutorialButtonAction
     let scheme: TutorialInputScheme
-    /// The scrub mode in force for the scheme's class (DESIGN-212 G1); the Touch picture never reads it.
-    var scrubMode: ScrubMode = .hold
+    /// The scrub mode in force for the scheme's class (DESIGN-212 G1, §4.3: every caller states it);
+    /// the Touch picture never reads it.
+    let scrubMode: ScrubMode
+    /// Swap sticks for the controller's move keycap, from the caller (F5.4).
+    let swapSticks: Bool
 
     var body: some View {
         let keys = StageLegend.tutorialKeycapSlots(TutorialGuide.buttonCaps(for: action, scrubMode: scrubMode), scheme: scheme,
-                                                   ControlLegendProvider.context(scheme: .wasd))
+                                                   ControlLegendProvider.context(scheme: .wasd), swapSticks: swapSticks)
         if keys.isEmpty {
             replica
         } else {

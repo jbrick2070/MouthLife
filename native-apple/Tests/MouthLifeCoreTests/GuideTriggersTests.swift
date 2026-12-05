@@ -70,48 +70,114 @@ final class GuideTriggersTests: XCTestCase {
             )
             let scrub = scheme == .pad ? model.padScrubMode : model.scrubMode
             let expect = c["expect"] as! [String: Any]
-            let dive = TutorialGuide.drawnHints(for: page("dive"), scheme: scheme, scrubMode: scrub, legend)
+            let dive = TutorialGuide.drawnHints(for: page("dive"), scheme: scheme, scrubMode: scrub, swapSticks: model.swapSticks, legend)
             let wantDive = (expect["dive"] as! [[String: Any]]).map { ($0["caps"] as! [String], $0["label"] as! String) }
             XCTAssertEqual(dive.map { $0.keys.map(\.label) }, wantDive.map(\.0), name)
             XCTAssertEqual(dive.map(\.label), wantDive.map(\.1), name)
-            XCTAssertEqual(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .move, scrubMode: scrub), scheme: scheme, legend),
+            XCTAssertEqual(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .move, scrubMode: scrub), scheme: scheme, legend,
+                                                   swapSticks: model.swapSticks),
                            expect["move"] as! [String], name)
             for tool in ["floss", "surge", "scan"] {
-                let keys = TutorialGuide.drawnHints(for: page(tool), scheme: scheme, scrubMode: scrub, legend).flatMap { $0.keys.map(\.label) }
+                let keys = TutorialGuide.drawnHints(for: page(tool), scheme: scheme, scrubMode: scrub, swapSticks: model.swapSticks, legend).flatMap { $0.keys.map(\.label) }
                 XCTAssertEqual(keys, expect[tool] as! [String], "\(name) \(tool)")
             }
-            XCTAssertEqual(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .pause, scrubMode: scrub), scheme: scheme, legend),
+            XCTAssertEqual(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .pause, scrubMode: scrub), scheme: scheme, legend,
+                                                   swapSticks: model.swapSticks),
                            expect["pause"] as! [String], name)
         }
     }
 
     // MARK: A54, the scheme the guide opens with
 
-    func testTheGuidePicksTheInputInUse() {
-        for c in cases("pickScheme") {
-            XCTAssertEqual(
-                TutorialGuide.pickInputScheme(coarsePointer: c["coarsePointer"] as! Bool, gamepadConnected: c["gamepadConnected"] as! Bool).rawValue,
-                c["expect"] as! String, "\(c)"
-            )
+    /// An inUse env: unset fields from a desktop web browser that has seen nothing, with the Keyboard &
+    /// Mouse and Controller sections on iPhone and iPad.
+    private func inUseEnv(_ d: [String: Any]) -> ControlsGuide.Env {
+        let platform = ControlsGuide.Platform(rawValue: d["platform"] as! String)!
+        var e = ControlsGuide.Env(platform: platform)
+        e.coarse = d["coarse"] as? Bool ?? false
+        e.fine = d["fine"] as? Bool ?? true
+        e.maxTouchPoints = d["maxTouchPoints"] as? Int ?? 0
+        e.keyboardSeen = d["keyboardSeen"] as? Bool ?? false
+        e.padName = d["padName"] as? String
+        e.lastGameplayInput = (d["lastGameplayInput"] as? String).flatMap(ControlsGuide.Input.init(rawValue:))
+        let ios = platform == .iphone || platform == .ipad
+        e.iosKeyboard = d["iosKeyboard"] as? Bool ?? ios
+        e.iosController = d["iosController"] as? Bool ?? ios
+        e.padActive = d["padActive"] as? Bool ?? false
+        e.touchSeen = d["touchSeen"] as? Bool ?? false
+        return e
+    }
+
+    func testTheGuideOpensOnTheControlsScreensInput() {
+        let all = cases("inUse")
+        XCTAssertGreaterThanOrEqual(all.count, 10)
+        for c in all {
+            let env = inUseEnv(c["env"] as! [String: Any])
+            XCTAssertEqual(TutorialGuide.scheme(for: ControlsGuide.opensOn(env)).rawValue, c["expect"] as! String, c["name"] as! String)
         }
     }
 
-    func testTheHomeGuideOpensOnTheInputInUse() throws {
+    func testTheHomeGuideAndTheControlsScreenReadOneRule() throws {
         let view = try source("native-apple/MouthLifeApp/UI/TutorialView.swift")
-        XCTAssertTrue(view.contains("scheme: TutorialInputScheme = TutorialView.inUseScheme"))
-        XCTAssertTrue(view.contains("TutorialGuide.pickInputScheme("))
-        XCTAssertTrue(view.contains("GCController.controllers().contains { $0.extendedGamepad != nil }"))
-        XCTAssertTrue(view.contains("GCKeyboard.coalesced"))
+        XCTAssertFalse(view.contains("scheme: TutorialInputScheme = "), "every opener states the scheme")
+        XCTAssertTrue(view.contains("public static func inUseScheme(lastGameplayInput: ControlsGuide.Input?) -> TutorialInputScheme {"))
+        XCTAssertTrue(view.contains("TutorialGuide.scheme(for: ControlsGuide.opensOn("))
+        XCTAssertTrue(view.contains("ControlsGuide.nativeEnv("))
+        XCTAssertTrue(view.contains("ControlsGuide.padName("))
+        XCTAssertFalse(view.contains("pickInputScheme"))
+        XCTAssertFalse(view.contains("gamepadConnected"))
+        XCTAssertFalse(view.contains("coarsePointer"))
+        XCTAssertFalse(view.contains("extendedGamepad != nil }"), "a connected controller alone does not pick the pad cards")
         XCTAssertFalse(view.contains("platformScheme"))
         // The scrub mode of each class comes from the stored controls value.
         XCTAssertTrue(view.contains("ControlSettingsStore().raw()"))
         XCTAssertTrue(view.contains(".padScrubMode"))
         let root = try source("native-apple/MouthLifeApp/UI/RootContentView.swift")
-        let call = try XCTUnwrap(root.range(of: "TutorialView("))
-        let end = try XCTUnwrap(root.range(of: "cardRect:", range: call.upperBound..<root.endIndex))
-        XCTAssertFalse(root[call.upperBound..<end.lowerBound].contains("scheme:"), "the Home guide takes the input in use")
+        XCTAssertTrue(root.contains("scheme: TutorialView.inUseScheme(lastGameplayInput: coordinator.lastGameplayInput)"))
+        let coordinator = try source("native-apple/MouthLifeApp/AppCoordinator.swift")
+        XCTAssertTrue(coordinator.contains("sceneController.controls.lastGameplayFromPad ? .pad : nil"))
         let controls = try source("native-apple/MouthLifeApp/UI/Sheets/ControlsScreen.swift")
         XCTAssertTrue(controls.contains("scheme: ControlsScreenCopy.tutorialScheme(input, platform: platform)"))
+        XCTAssertTrue(controls.contains("ControlsGuide.nativeEnv("))
+        XCTAssertTrue(controls.contains("lastGameplayInput: startInput"))
+        XCTAssertTrue(controls.contains("ControlsGuide.padName("))
+        XCTAssertFalse(controls.contains("padName = pad?.vendorName"))
+        // Both screens read the same live facts.
+        XCTAssertTrue(controls.contains("TutorialView.livePadFacts"))
+        XCTAssertTrue(controls.contains("TutorialView.guidePlatform"))
+        XCTAssertTrue(controls.contains("TutorialView.keyboardAttached"))
+        // Every way into the Controls screen says the last gameplay input.
+        XCTAssertTrue(root.contains("lastGameplayInput: coordinator.lastGameplayInput"))
+        let settings = try source("native-apple/MouthLifeApp/UI/Sheets/ProfileAndSettingsSheet.swift")
+        XCTAssertTrue(settings.contains("let lastGameplayInput: ControlsGuide.Input?"))
+        XCTAssertEqual(settings.components(separatedBy: "startInput: lastGameplayInput").count - 1, 2, "both ControlsScreen calls")
+        let core = try source("native-apple/Sources/MouthLifeCore/Config/TutorialGuide.swift")
+        XCTAssertFalse(core.contains("pickInputScheme"))
+    }
+
+    // MARK: F5.3 (DESIGN-212 §4.3), the button picture states its scrub mode
+
+    func testEveryButtonPictureStatesItsScrubMode() throws {
+        let view = try source("native-apple/MouthLifeApp/UI/TutorialView.swift")
+        let decl = try XCTUnwrap(view.range(of: "struct TutorialButtonPicture: View {"))
+        let body = try XCTUnwrap(view.range(of: "var body: some View", range: decl.upperBound..<view.endIndex))
+        let fields = String(view[decl.upperBound..<body.lowerBound])
+        XCTAssertTrue(fields.contains("let scrubMode: ScrubMode\n"), "the picture's scrub mode has no default")
+        XCTAssertFalse(fields.contains("scrubMode: ScrubMode ="))
+        let app = Self.root.appendingPathComponent("native-apple/MouthLifeApp")
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil))
+        var calls = 0
+        for case let url as URL in files where url.pathExtension == "swift" {
+            let text = try String(contentsOf: url, encoding: .utf8)
+            var from = text.startIndex
+            while let hit = text.range(of: "TutorialButtonPicture(", range: from..<text.endIndex) {
+                let line = text[hit.lowerBound..<(text[hit.upperBound...].firstIndex(of: "\n") ?? text.endIndex)]
+                XCTAssertTrue(line.contains("scrubMode:"), "\(url.lastPathComponent): \(line)")
+                calls += 1
+                from = hit.upperBound
+            }
+        }
+        XCTAssertEqual(calls, 2, "the guide's controls card and the Controls screen's Touch picture")
     }
 
     // MARK: A55, the triggers

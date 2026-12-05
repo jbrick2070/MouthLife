@@ -56,8 +56,46 @@ final class ControlsFollowUps212Tests: XCTestCase {
         XCTAssertFalse(StageLegend.storedSwapSticks(store))
         store.write(#"{"v":1,"swapSticks":true}"#)
         XCTAssertTrue(StageLegend.storedSwapSticks(store))
-        let src = try source("native-apple/Sources/MouthLifeCore/Controls/StageLegend.swift")
-        XCTAssertTrue(src.contains("swapSticks: Bool = StageLegend.storedSwapSticks()"), "the guide's callers get the stored value")
+        // F5.4 (Q5): the core keycaps take Swap sticks from their caller; nothing in core defaults to
+        // the store, so the guide's callers pass the stored value.
+        let legend = try source("native-apple/Sources/MouthLifeCore/Controls/StageLegend.swift")
+        let guide = try source("native-apple/Sources/MouthLifeCore/Config/TutorialGuide.swift")
+        for src in [legend, guide] {
+            XCTAssertFalse(src.contains("swapSticks: Bool ="), "no defaulted swapSticks in core")
+            XCTAssertFalse(src.contains("= StageLegend.storedSwapSticks()"))
+        }
+        XCTAssertTrue(guide.contains("swapSticks: Bool,"), "drawnHints takes Swap sticks")
+        let view = try source("native-apple/MouthLifeApp/UI/TutorialView.swift")
+        XCTAssertTrue(view.contains("swapSticks: Bool = StageLegend.storedSwapSticks()"), "the view layer reads the stored value")
+        XCTAssertTrue(view.contains("let swapSticks: Bool\n"), "the button picture takes it from its caller")
+        let screen = try source("native-apple/MouthLifeApp/UI/Sheets/ControlsScreen.swift")
+        XCTAssertTrue(screen.contains("swapSticks: remap.model.swapSticks)"), "the Controls screen's picture passes the stored value")
+        // The storage reader is called only by the view layer (its own definition aside).
+        let app = ControlMergeTests.root.appendingPathComponent("native-apple")
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil))
+        var readers: [String] = []
+        for case let url as URL in files where url.pathExtension == "swift" && !url.path.contains("/Tests/") && !url.path.contains("/.build/") {
+            let text = try String(contentsOf: url, encoding: .utf8)
+            if text.contains("storedSwapSticks(") { readers.append(url.lastPathComponent) }
+        }
+        XCTAssertEqual(readers.sorted(), ["StageLegend.swift", "TutorialView.swift"])
+    }
+
+    func testTheKeycapIgnoresTheStoreWhenTheCallerSaysSwapSticksIsOff() {
+        let store = ControlSettingsStore()
+        let saved = store.raw()
+        defer {
+            if let saved { store.write(saved) } else { store.defaults.removeObject(forKey: ControlSettings.storageKey) }
+        }
+        store.write(#"{"v":1,"swapSticks":true}"#)
+        XCTAssertTrue(StageLegend.storedSwapSticks())
+        XCTAssertEqual(StageLegend.tutorialKeycaps([.move], scheme: .pad, padLegend(), swapSticks: false), ["L-Stick"])
+        XCTAssertEqual(StageLegend.tutorialKeycapSlots([.move], scheme: .pad, padLegend(), swapSticks: false).map(\.label), ["L-Stick"])
+        let dive = TutorialGuide.pages[TutorialGuide.pageIndex(of: .dive)]
+        XCTAssertEqual(TutorialGuide.drawnHints(for: dive, scheme: .pad, scrubMode: .hold, swapSticks: false, padLegend()).first?.keys.map(\.label),
+                       ["L-Stick"])
+        XCTAssertEqual(TutorialGuide.drawnHints(for: dive, scheme: .pad, scrubMode: .hold, swapSticks: true, padLegend()).first?.keys.map(\.label),
+                       ["R-Stick"])
     }
 
     // MARK: The preset row

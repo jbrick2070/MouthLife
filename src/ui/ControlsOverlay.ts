@@ -1119,11 +1119,15 @@ export function connectionToastPending(kind: 'pad' | 'keys'): boolean {
 /** The table and family the screen reads live with the other legend sources (2.3c). */
 export { webControlTable, webPadFamily };
 
-/** The guide's view of this browser. */
+/** The guide's view of this browser: the Controls screen's and the How to Play guide's (F5.1). */
 export function webGuideEnv(p: {
   keyboardSeen: boolean;
   pad: { id: string; mapping: string } | null;
   lastGameplayInput: GuideInput | null;
+  /** A controller has sent input (the browser exposes it only then). */
+  padActive: boolean;
+  /** The screen has been touched since the page opened. */
+  touchSeen: boolean;
 }): GuideEnv {
   const media = (q: string) => typeof window !== 'undefined' && Boolean(window.matchMedia?.(q).matches);
   const name = p.pad && p.pad.mapping === 'standard' ? padDisplayName(p.pad.id) || 'Controller' : null;
@@ -1137,5 +1141,7 @@ export function webGuideEnv(p: {
     lastGameplayInput: p.lastGameplayInput,
     iosKeyboard: false,
     iosController: false,
+    padActive: p.padActive,
+    touchSeen: p.touchSeen,
   };
 }

@@ -47,6 +47,9 @@ public struct ProfileAndSettingsSheet: View {
     /// How long the button waits for that second tap before it goes back, in seconds.
     private static let eraseArmedSec: Double = 6
     private let healthAvailable: Bool
+    /// The last gameplay input, for the pushed Controls screen to open on (F5.1: the How to Play
+    /// guide's rule).
+    let lastGameplayInput: ControlsGuide.Input?
     private let brushWeek: [BrushDays.Day]
 
     public let onSaveProfile: (String, Int, String) -> Void
@@ -86,6 +89,7 @@ public struct ProfileAndSettingsSheet: View {
         healthAvailable: Bool = false,
         healthLogOn: Bool = false,
         showProMotionTelemetry: Bool,
+        lastGameplayInput: ControlsGuide.Input?,
         onSaveProfile: @escaping (String, Int, String) -> Void,
         onChangeQuality: @escaping (QualityPreference) -> Void,
         onChangeAudio: @escaping (Bool, Float, Float) -> Void,
@@ -123,6 +127,7 @@ public struct ProfileAndSettingsSheet: View {
         _reminderEvening = State(initialValue: reminderEvening)
         self.brushWeek = brushWeek
         self.healthAvailable = healthAvailable
+        self.lastGameplayInput = lastGameplayInput
         _healthLogOn = State(initialValue: healthLogOn)
         _showProMotionTelemetry = State(initialValue: showProMotionTelemetry)
         self.onSaveProfile = onSaveProfile
@@ -167,10 +172,12 @@ public struct ProfileAndSettingsSheet: View {
     /// The Controls screen, pushed inside this sheet's NavigationStack (J5).
     private var controlsScreen: some View {
         #if os(macOS)
-        ControlsScreen(placement: .pushed, scrubAuto: scrubAutoBinding, leftShift: leftShiftBinding, reduceMotion: reducedMotion, onDemoSound: onTutorialDemoSound)
+        ControlsScreen(placement: .pushed, scrubAuto: scrubAutoBinding, leftShift: leftShiftBinding, startInput: lastGameplayInput,
+                       reduceMotion: reducedMotion, onDemoSound: onTutorialDemoSound)
         #else
         // iPhone and iPad (3.3): the Scrub choice, no Left Shift.
-        ControlsScreen(placement: .pushed, scrubAuto: scrubAutoBinding, leftShift: .constant(false), reduceMotion: reducedMotion, onDemoSound: onTutorialDemoSound)
+        ControlsScreen(placement: .pushed, scrubAuto: scrubAutoBinding, leftShift: .constant(false), startInput: lastGameplayInput,
+                       reduceMotion: reducedMotion, onDemoSound: onTutorialDemoSound)
         #endif
     }
 

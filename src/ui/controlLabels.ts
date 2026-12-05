@@ -325,9 +325,9 @@ export function pauseButtonLabel(ctx: LegendContext): string {
 
 /**
  * The keycaps for a tutorial line: move is the four keys (or the stick that moves: "R-Stick" with Swap
- * sticks on, read from storage unless given), the rest the legend's slot.
+ * sticks on; the caller passes the stored value, F5.4), the rest the legend's slot.
  */
-export function tutorialKeycaps(refs: readonly TutorialKeyRef[], scheme: 'keys' | 'pad', ctx: LegendContext, swapSticks: boolean = webSwapSticks()): string[] {
+export function tutorialKeycaps(refs: readonly TutorialKeyRef[], scheme: 'keys' | 'pad', ctx: LegendContext, swapSticks: boolean): string[] {
   const c: LegendContext = { ...ctx, scheme: scheme === 'pad' ? 'pad' : 'wasd' };
   const out: string[] = [];
   for (const ref of refs) {

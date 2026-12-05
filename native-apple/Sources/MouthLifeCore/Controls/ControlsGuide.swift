@@ -25,8 +25,45 @@ public enum ControlsGuide {
         /// iOS: the keyboard (3.3) and controller (3.4) sections have landed.
         public var iosKeyboard = false
         public var iosController = false
+        /// A controller has sent input this session (web: the browser only exposes a pad after that;
+        /// native Home has no controller route, so it stays false and only `lastGameplayInput` picks
+        /// the pad; F5.1).
+        public var padActive = false
+        /// The screen has been touched (web: a touch laptop reporting its trackpad as the pointer).
+        public var touchSeen = false
 
         public init(platform: Platform) { self.platform = platform }
+    }
+
+    /// One connected controller as `GCController.controllers()` reports it (F5.1), so the rule can be
+    /// tested with a fake list: its name (`vendorName`) and whether it has an extended gamepad.
+    public struct PadFact: Equatable, Sendable {
+        public var name: String?
+        public var extendedGamepad: Bool
+        public init(name: String?, extendedGamepad: Bool) {
+            self.name = name
+            self.extendedGamepad = extendedGamepad
+        }
+    }
+
+    /// The connected controller's name: the first with an extended gamepad, "Controller" when it has
+    /// no name (the web's fallback), nil with none. A name alone never picks the pad: see `opensOn`.
+    public static func padName(_ pads: [PadFact]) -> String? {
+        guard let pad = pads.first(where: \.extendedGamepad) else { return nil }
+        return pad.name ?? "Controller"
+    }
+
+    /// The native screens' environment (the Controls screen and the How to Play guide read this one
+    /// builder, F5.1): a Mac always has a keyboard; iPad and iPhone have the Keyboard & Mouse (3.3)
+    /// and Controller (3.4) sections; `padActive` stays false (native Home has no controller route).
+    public static func nativeEnv(platform: Platform, keyboardAttached: Bool, padName: String?, lastGameplayInput: Input?) -> Env {
+        var env = Env(platform: platform)
+        env.padName = padName
+        env.keyboardSeen = platform == .mac || keyboardAttached
+        env.lastGameplayInput = lastGameplayInput
+        env.iosKeyboard = true
+        env.iosController = true
+        return env
     }
 
     public enum Status: String, Sendable { case noKeyboard, noController, padName }
@@ -58,13 +95,20 @@ public enum ControlsGuide {
         return out
     }
 
-    /// The input the screen opens on: the last gameplay input, else Touch on touch-first devices,
-    /// else Keyboard & Mouse.
+    /// The input in use: the one the Controls screen opens on and the How to Play guide's cards
+    /// (`TutorialGuide.scheme(for:)`), one rule so the two never disagree (F5.1, Q2).
+    /// 1. The last gameplay input, if offered (the pad only while a controller is connected).
+    /// 2. A connected controller that has sent input this session.
+    /// 3. iPad and iPhone: Keyboard & Mouse with a keyboard attached, else Touch.
+    /// 4. Web: Touch on a touch-only pointer or once the screen has been touched.
+    /// 5. Keyboard & Mouse.
+    /// A controller that is only reported (the iPad simulator's phantom) picks nothing.
     public static func opensOn(_ env: Env) -> Input {
         let offered = inputs(env).map(\.input)
-        if let last = env.lastGameplayInput, offered.contains(last) { return last }
-        let touchFirst = isIOS(env.platform) || (env.platform == .web && env.coarse && !env.fine)
-        if touchFirst, offered.contains(.touch) { return .touch }
+        if let last = env.lastGameplayInput, offered.contains(last), last != .pad || env.padName != nil { return last }
+        if env.padActive, env.padName != nil, offered.contains(.pad) { return .pad }
+        if isIOS(env.platform) { return env.keyboardSeen && offered.contains(.kbm) ? .kbm : .touch }
+        if env.platform == .web, offered.contains(.touch), (env.coarse && !env.fine) || env.touchSeen { return .touch }
         return offered.contains(.kbm) ? .kbm : offered[0]
     }
 

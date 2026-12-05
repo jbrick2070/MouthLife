@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { pickTutorialInputScheme } from '../src/config/tutorial';
+import { tutorialSchemeFor } from '../src/config/tutorial';
+import { type GuideEnv, guideOpensOn } from '../src/engine/controls/controlsGuide';
 import { shouldShowVirtualThumbPad } from '../src/ui/hudHelpers';
 
 const ROOT = join(__dirname, '..');
@@ -60,11 +61,17 @@ describe('L12 How to Play uses the same input the game HUD sees', () => {
   });
 
   it('shows touch controls after a touch on a laptop that reports a fine pointer', () => {
-    expect(pickTutorialInputScheme({ coarsePointer: false, touchSeen: true, gamepadConnected: false })).toBe('touch');
-    expect(pickTutorialInputScheme({ coarsePointer: false, touchSeen: false, gamepadConnected: false })).toBe('keys');
-    expect(pickTutorialInputScheme({ coarsePointer: true, touchSeen: false, gamepadConnected: false })).toBe('touch');
+    // F5.1: the guide opens on the Controls screen's input (one rule, guideOpensOn).
+    const laptop = (o: Partial<GuideEnv>): GuideEnv => ({
+      platform: 'web', coarse: false, fine: true, maxTouchPoints: 10, keyboardSeen: false, padName: null,
+      lastGameplayInput: null, iosKeyboard: false, iosController: false, ...o,
+    });
+    const scheme = (o: Partial<GuideEnv>) => tutorialSchemeFor(guideOpensOn(laptop(o)));
+    expect(scheme({ touchSeen: true })).toBe('touch');
+    expect(scheme({ touchSeen: false })).toBe('keys');
+    expect(scheme({ coarse: true, fine: false })).toBe('touch');
     // A controller in use keeps its own instructions.
-    expect(pickTutorialInputScheme({ coarsePointer: false, touchSeen: true, gamepadConnected: true })).toBe('pad');
+    expect(scheme({ touchSeen: true, padActive: true, padName: 'Xbox Wireless Controller' })).toBe('pad');
   });
 
   it('notices the first real touch anywhere on the page, but not a mouse', async () => {
@@ -82,9 +89,16 @@ describe('L12 How to Play uses the same input the game HUD sees', () => {
     expect(hasSeenTouch()).toBe(true);
   });
 
-  it('is wired the same way as the HUD (coarse pointer or a touch seen)', () => {
+  it('is wired the same way as the HUD (coarse pointer or a touch seen) and the Controls screen (F5.1)', () => {
     const hub = read('src/ui/CompanionHubOverlay.ts');
-    expect(hub).toMatch(/pickTutorialInputScheme\(\{\s*coarsePointer,\s*touchSeen: hasSeenTouch\(\),/);
+    expect(hub).toContain('tutorialSchemeFor(guideOpensOn(this.guideEnv()))');
+    expect(hub).toMatch(/touchSeen: hasSeenTouch\(\)/);
+    expect(hub).not.toContain('pickTutorialInputScheme');
+    expect(hub).not.toContain('isGamepadConnected');
+    const main = read('src/main.ts');
+    expect(main).toMatch(/padActive: input\.isGamepadConnected\(\),\s*touchSeen: input\.hasSeenTouch\(\),/);
+    expect(main).toContain('getEnv: guideEnv,');
+    expect(main).toContain('getGuideEnv: guideEnv,');
     expect(read('src/ui/TelemetryHudOverlay.ts')).toContain('this.input.isCoarsePointer() || this.input.hasSeenTouch()');
   });
 });

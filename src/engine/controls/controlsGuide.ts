@@ -27,6 +27,13 @@ export interface GuideEnv {
   /** iOS: the keyboard (3.3) and controller (3.4) sections have landed. */
   iosKeyboard: boolean;
   iosController: boolean;
+  /**
+   * A controller has sent input this session (F5.1; browsers only expose a pad after that, so on the web
+   * this is "a pad is connected"). Missing reads false.
+   */
+  padActive?: boolean;
+  /** The screen has been touched (a touch laptop reporting its trackpad as the pointer). Missing reads false. */
+  touchSeen?: boolean;
 }
 
 export type GuideStatus = 'noKeyboard' | 'noController' | 'padName' | null;
@@ -58,12 +65,23 @@ export function guideInputs(env: GuideEnv): GuideInputEntry[] {
   return out;
 }
 
-/** The input the screen opens on: the last gameplay input, else Touch on touch-first devices, else Keyboard & Mouse. */
+/**
+ * The input in use: the one the Controls screen opens on and the How to Play guide's cards
+ * (`tutorialSchemeFor`), one rule so the two never disagree (F5.1, Q2).
+ * 1. The last gameplay input, if offered (the pad only while a controller is connected).
+ * 2. A connected controller that has sent input this session.
+ * 3. iPad and iPhone: Keyboard & Mouse with a keyboard attached, else Touch.
+ * 4. Web: Touch on a touch-only pointer or once the screen has been touched.
+ * 5. Keyboard & Mouse.
+ * A controller that is only reported (the iPad simulator's phantom) picks nothing.
+ */
 export function guideOpensOn(env: GuideEnv): GuideInput {
   const inputs = guideInputs(env).map((e) => e.input);
-  if (env.lastGameplayInput && inputs.includes(env.lastGameplayInput)) return env.lastGameplayInput;
-  const touchFirst = isIos(env.platform) || (env.platform === 'web' && env.coarse && !env.fine);
-  if (touchFirst && inputs.includes('touch')) return 'touch';
+  const last = env.lastGameplayInput;
+  if (last && inputs.includes(last) && (last !== 'pad' || env.padName)) return last;
+  if (env.padActive && env.padName && inputs.includes('pad')) return 'pad';
+  if (isIos(env.platform)) return env.keyboardSeen && inputs.includes('kbm') ? 'kbm' : 'touch';
+  if (env.platform === 'web' && inputs.includes('touch') && ((env.coarse && !env.fine) || env.touchSeen)) return 'touch';
   return inputs.includes('kbm') ? 'kbm' : inputs[0];
 }
 

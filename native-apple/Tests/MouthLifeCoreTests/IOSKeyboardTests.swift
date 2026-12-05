@@ -293,8 +293,11 @@ final class IOSKeyboardTests: XCTestCase {
 
     func testTheControlsScreenOffersKeyboardAndControllerOnIOS() throws {
         let screen = try source("native-apple/MouthLifeApp/UI/Sheets/ControlsScreen.swift")
-        XCTAssertTrue(screen.contains("env.iosKeyboard = true"), "3.3")
-        XCTAssertTrue(screen.contains("env.iosController = true"), "3.4")
+        // F5.1: the screen and the How to Play guide build their environment with one core builder.
+        XCTAssertTrue(screen.contains("ControlsGuide.nativeEnv("))
+        let guide = try source("native-apple/Sources/MouthLifeCore/Controls/ControlsGuide.swift")
+        XCTAssertTrue(guide.contains("env.iosKeyboard = true"), "3.3")
+        XCTAssertTrue(guide.contains("env.iosController = true"), "3.4")
         XCTAssertTrue(screen.contains("GCKeyboard.coalesced"), "No keyboard detected until one is attached")
         XCTAssertTrue(screen.contains(".GCKeyboardDidConnect"), "attaching one switches the screen")
         XCTAssertFalse(screen.contains("guard platform == .mac else { return nil }"), "iOS sections are remappable")

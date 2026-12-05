@@ -2348,6 +2348,27 @@ textarea:focus-visible {
     min-width: 34px;
   }
 }
+/* F5.6 (QA Q6): the Home top bar never runs off the right edge. When its one row does not fit (320 px
+   always, 360 px with the claim pill, 390 px in German with it) it wraps: the chips go right-aligned
+   onto a second row under the view tabs, and wrap again inside it if they must. A row that fits is laid
+   out exactly as before, since wrapping changes nothing until something overflows. No chip is hidden
+   and no tap target shrinks. */
+@media (max-width: 700px), (orientation: landscape) and (max-height: 520px) {
+  .companion-hub:not(.mission-report-shell) .hub-top-bar {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .companion-hub .hub-currency-row {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 4px;
+    min-width: 0;
+  }
+  .companion-hub .hub-currency-row > *,
+  .companion-hub .hub-claim-pill {
+    flex-shrink: 0;
+  }
+}
 /* Short-height landscape windows (e.g. 1267×651 laptops): tighten hub deck padding so the 3D arch breathes */
 @media (max-height: 700px) and (min-width: 701px) {
   .hub-top-bar {

@@ -17,7 +17,65 @@ final class ControlsGuideTests: XCTestCase {
         e.lastGameplayInput = (d["lastGameplayInput"] as? String).flatMap(ControlsGuide.Input.init(rawValue:))
         e.iosKeyboard = d["iosKeyboard"] as! Bool
         e.iosController = d["iosController"] as! Bool
+        e.padActive = d["padActive"] as? Bool ?? false
+        e.touchSeen = d["touchSeen"] as? Bool ?? false
         return e
+    }
+
+    // MARK: F5.1 (Q2), one rule for the How to Play guide and the Controls screen
+
+    private typealias Pad = ControlsGuide.PadFact
+
+    func testThePadNameComesFromTheFirstControllerWithAnExtendedGamepad() {
+        XCTAssertNil(ControlsGuide.padName([]))
+        XCTAssertNil(ControlsGuide.padName([Pad(name: "Siri Remote", extendedGamepad: false)]))
+        XCTAssertEqual(ControlsGuide.padName([Pad(name: "Phantom", extendedGamepad: true)]), "Phantom")
+        XCTAssertEqual(ControlsGuide.padName([Pad(name: nil, extendedGamepad: true)]), "Controller", "the web's fallback name")
+        XCTAssertEqual(ControlsGuide.padName([Pad(name: "Siri Remote", extendedGamepad: false), Pad(name: "DualSense", extendedGamepad: true)]),
+                       "DualSense")
+    }
+
+    func testNativeEnvironmentIsTheControlsScreens() {
+        let ipad = ControlsGuide.nativeEnv(platform: .ipad, keyboardAttached: false, padName: nil, lastGameplayInput: nil)
+        XCTAssertEqual(ipad.platform, .ipad)
+        XCTAssertFalse(ipad.keyboardSeen)
+        XCTAssertTrue(ipad.iosKeyboard)
+        XCTAssertTrue(ipad.iosController)
+        XCTAssertFalse(ipad.padActive, "native Home has no controller route: only the last gameplay input picks the pad")
+        XCTAssertFalse(ipad.touchSeen)
+        XCTAssertTrue(ControlsGuide.nativeEnv(platform: .ipad, keyboardAttached: true, padName: nil, lastGameplayInput: nil).keyboardSeen)
+        XCTAssertTrue(ControlsGuide.nativeEnv(platform: .mac, keyboardAttached: false, padName: nil, lastGameplayInput: nil).keyboardSeen,
+                      "a Mac always has a keyboard")
+        let mac = ControlsGuide.nativeEnv(platform: .mac, keyboardAttached: true, padName: "Pad", lastGameplayInput: .pad)
+        XCTAssertEqual(mac.padName, "Pad")
+        XCTAssertEqual(mac.lastGameplayInput, .pad)
+    }
+
+    func testAPhantomControllerGivesTouchOnIPadUntilItIsTheLastGameplayInput() {
+        // The iOS 27.2 iPad simulator reports an extended gamepad with nothing connected (QA Q2).
+        let phantom = ControlsGuide.padName([Pad(name: "Phantom", extendedGamepad: true)])
+        let env = ControlsGuide.nativeEnv(platform: .ipad, keyboardAttached: false, padName: phantom, lastGameplayInput: nil)
+        XCTAssertEqual(ControlsGuide.opensOn(env), .touch)
+        XCTAssertEqual(TutorialGuide.scheme(for: ControlsGuide.opensOn(env)), .touch)
+        let played = ControlsGuide.nativeEnv(platform: .ipad, keyboardAttached: false, padName: phantom, lastGameplayInput: .pad)
+        XCTAssertEqual(ControlsGuide.opensOn(played), .pad)
+        XCTAssertEqual(TutorialGuide.scheme(for: ControlsGuide.opensOn(played)), .pad)
+        // The same simulator with its hardware keyboard on: keys in both screens (R5).
+        let keyboard = ControlsGuide.nativeEnv(platform: .ipad, keyboardAttached: true, padName: phantom, lastGameplayInput: nil)
+        XCTAssertEqual(ControlsGuide.opensOn(keyboard), .kbm)
+        XCTAssertEqual(TutorialGuide.scheme(for: ControlsGuide.opensOn(keyboard)), .keys)
+        // A Mac with the phantom: keys.
+        let mac = ControlsGuide.nativeEnv(platform: .mac, keyboardAttached: true, padName: phantom, lastGameplayInput: nil)
+        XCTAssertEqual(TutorialGuide.scheme(for: ControlsGuide.opensOn(mac)), .keys)
+        // The last gameplay input is the pad but none is connected now: not the pad.
+        let gone = ControlsGuide.nativeEnv(platform: .ipad, keyboardAttached: false, padName: nil, lastGameplayInput: .pad)
+        XCTAssertEqual(ControlsGuide.opensOn(gone), .touch)
+    }
+
+    func testTheGuideSchemeOfEachInput() {
+        XCTAssertEqual(TutorialGuide.scheme(for: .touch), .touch)
+        XCTAssertEqual(TutorialGuide.scheme(for: .kbm), .keys)
+        XCTAssertEqual(TutorialGuide.scheme(for: .pad), .pad)
     }
 
     func testInputsAndWhereItOpens() {

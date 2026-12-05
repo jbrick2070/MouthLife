@@ -1,5 +1,5 @@
 {
-  "_doc": "DESIGN-212 lane G: the How to Play guide's shared vectors. Read by tests/guideTriggers.test.ts and native-apple/Tests/MouthLifeCoreTests/GuideTriggersTests.swift. hints: a card's control hints by page, scheme and scrub mode (A52). buttonCaps: the controls card's keycap refs by action and scrub mode (A52). pickScheme: the input scheme the guide opens with (A54). gate: the Home offer over one or more launches (A55). edition: the guide edition both editions use (A57). keycaps: what the guide draws from an explicit v2 table and the stored controls value (A53); the scrub mode is the class's mode in force under v2, the keyboard's for keys and the controller's for pad; clear empties the listed actions of the effective table; hints whose keycaps come back empty and are optional are not drawn.",
+  "_doc": "DESIGN-212 lane G: the How to Play guide's shared vectors. Read by tests/guideTriggers.test.ts and native-apple/Tests/MouthLifeCoreTests/GuideTriggersTests.swift. hints: a card's control hints by page, scheme and scrub mode (A52). buttonCaps: the controls card's keycap refs by action and scrub mode (A52). inUse: the input scheme the Home guide opens with (A54, F5.1): the Controls screen's opensOn over env, mapped touch -> touch, kbm -> keys, pad -> pad, so the two screens cannot disagree; env fills unset fields with a desktop web browser that has seen no touch, keyboard or pad, with Keyboard & Mouse and Controller sections on iPhone and iPad. gate: the Home offer over one or more launches (A55). edition: the guide edition both editions use (A57). keycaps: what the guide draws from an explicit v2 table and the stored controls value (A53); the scrub mode is the class's mode in force under v2, the keyboard's for keys and the controller's for pad; clear empties the listed actions of the effective table; hints whose keycaps come back empty and are optional are not drawn.",
   "hints": [
     { "page": "dive", "scheme": "keys", "scrubMode": "hold", "expect": [{ "caps": ["move"], "label": "Move" }, { "caps": ["scrub"], "label": "Hold to scrub" }] },
     { "page": "dive", "scheme": "keys", "scrubMode": "toggle", "expect": [{ "caps": ["move"], "label": "Move" }, { "caps": ["scrub"], "label": "Tap on, tap off" }] },
@@ -37,11 +37,23 @@
     { "action": "pause", "scrubMode": "toggle", "expect": ["pause"] },
     { "action": "pause", "scrubMode": "auto", "expect": ["pause"] }
   ],
-  "pickScheme": [
-    { "coarsePointer": false, "gamepadConnected": false, "expect": "keys" },
-    { "coarsePointer": true, "gamepadConnected": false, "expect": "touch" },
-    { "coarsePointer": false, "gamepadConnected": true, "expect": "pad" },
-    { "coarsePointer": true, "gamepadConnected": true, "expect": "pad" }
+  "inUse": [
+    {"name": "iPad, nothing connected", "env": {"platform": "ipad"}, "expect": "touch"},
+    {"name": "iPad, a phantom controller reported, never used", "env": {"platform": "ipad", "padName": "Phantom"}, "expect": "touch"},
+    {"name": "iPad, a phantom controller and a hardware keyboard", "env": {"platform": "ipad", "padName": "Phantom", "keyboardSeen": true}, "expect": "keys"},
+    {"name": "iPad with a hardware keyboard", "env": {"platform": "ipad", "keyboardSeen": true}, "expect": "keys"},
+    {"name": "iPhone, nothing connected", "env": {"platform": "iphone"}, "expect": "touch"},
+    {"name": "iPad, the controller was the last gameplay input", "env": {"platform": "ipad", "padName": "DualSense Wireless Controller", "lastGameplayInput": "pad"}, "expect": "pad"},
+    {"name": "iPad, the last gameplay input was a controller now gone", "env": {"platform": "ipad", "lastGameplayInput": "pad"}, "expect": "touch"},
+    {"name": "Mac, nothing connected", "env": {"platform": "mac", "keyboardSeen": true}, "expect": "keys"},
+    {"name": "Mac, a controller connected but not used in play", "env": {"platform": "mac", "keyboardSeen": true, "padName": "Xbox Wireless Controller"}, "expect": "keys"},
+    {"name": "Mac, the controller was the last gameplay input", "env": {"platform": "mac", "keyboardSeen": true, "padName": "Xbox Wireless Controller", "lastGameplayInput": "pad"}, "expect": "pad"},
+    {"name": "web desktop", "env": {"platform": "web"}, "expect": "keys"},
+    {"name": "web, coarse pointer only", "env": {"platform": "web", "coarse": true, "fine": false, "maxTouchPoints": 5}, "expect": "touch"},
+    {"name": "web touch laptop, not touched yet", "env": {"platform": "web", "maxTouchPoints": 10}, "expect": "keys"},
+    {"name": "web touch laptop after a touch", "env": {"platform": "web", "maxTouchPoints": 10, "touchSeen": true}, "expect": "touch"},
+    {"name": "web, a controller that has sent input", "env": {"platform": "web", "padName": "Xbox Wireless Controller", "padActive": true}, "expect": "pad"},
+    {"name": "web, a controller that has sent input, on a touched touch laptop", "env": {"platform": "web", "maxTouchPoints": 10, "touchSeen": true, "padName": "Xbox Wireless Controller", "padActive": true}, "expect": "pad"}
   ],
   "gate": [
     {

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  pickTutorialInputScheme,
+  tutorialSchemeFor,
   TUTORIAL_EDITION,
   TUTORIAL_PAGES,
   TUTORIAL_STORAGE_KEY,
@@ -25,6 +25,7 @@ import {
   scrubModeInForce,
   type ScrubMode,
 } from '../src/engine/controls/controlBindings';
+import { type GuideEnv, guideOpensOn, type GuidePlatform } from '../src/engine/controls/controlsGuide';
 import type { PadFamily } from '../src/engine/controls/padGlyphs';
 import { SaveSystem } from '../src/engine/persistence/SaveSystem';
 import { CompanionHubOverlay } from '../src/ui/CompanionHubOverlay';
@@ -52,7 +53,7 @@ interface GateStep { op: 'enterHome' | 'dismissOffer' | 'markOpened'; visible: b
 const fixture = JSON.parse(read('tests/fixtures/tutorialGuide.json')) as {
   hints: { page: TutorialPageId; scheme: TutorialInputScheme; scrubMode: ScrubMode; expect: HintVector[] }[];
   buttonCaps: { action: TutorialButtonAction; scrubMode: ScrubMode; expect: string[] }[];
-  pickScheme: { coarsePointer: boolean; gamepadConnected: boolean; expect: TutorialInputScheme }[];
+  inUse: { name: string; env: Partial<GuideEnv> & { platform: GuidePlatform }; expect: TutorialInputScheme }[];
   gate: { name: string; start: { offers: number; opened: boolean }; launches: GateStep[][] }[];
   edition: number;
   keycaps: KeycapCase[];
@@ -103,6 +104,13 @@ describe('A52: the guide cards follow the scrub mode in force (fixture hints, bu
 });
 
 describe('A53: the keycaps the guide draws from a v2 table (fixture keycaps)', () => {
+  it('the drawn hints and the rows take Swap sticks from the caller, with no default (F5.4)', () => {
+    expect(tutorialHintsDrawn.length).toBe(5);
+    expect(tutorialKeycaps.length).toBe(4);
+    // buildTutorialRowsHtml(page, scheme, scrubMode, swapSticks, legend = live): four before the default.
+    expect(buildTutorialRowsHtml.length).toBe(4);
+  });
+
   it.each(fixture.keycaps.map((c) => [c.name, c] as const))('%s', (_n, c) => {
     const model = parseControlModel(c.stored, 'v2');
     const table = effectiveTable(model, 'web', 'v2');
@@ -116,14 +124,14 @@ describe('A53: the keycaps the guide draws from a v2 table (fixture keycaps)', (
     });
     const mode = webScrubMode(c.scheme, memoryStorage(c.stored === null ? {} : { [CONTROLS_STORAGE_KEY]: c.stored }), 'v2');
     expect(mode).toBe(c.scheme === 'pad' ? model.padScrubMode : model.scrubMode);
-    expect(tutorialHintsDrawn(page('dive'), c.scheme, mode, legend)).toEqual(c.expect.dive.map((h) => ({ keys: h.caps, label: h.label })));
-    expect(tutorialKeycaps(tutorialButtonCaps('move', mode), c.scheme, legend)).toEqual(c.expect.move);
+    expect(tutorialHintsDrawn(page('dive'), c.scheme, mode, model.swapSticks, legend)).toEqual(c.expect.dive.map((h) => ({ keys: h.caps, label: h.label })));
+    expect(tutorialKeycaps(tutorialButtonCaps('move', mode), c.scheme, legend, model.swapSticks)).toEqual(c.expect.move);
     for (const tool of ['floss', 'surge', 'scan'] as const) {
-      expect(tutorialHintsDrawn(page(tool), c.scheme, mode, legend).flatMap((h) => h.keys), tool).toEqual(c.expect[tool]);
+      expect(tutorialHintsDrawn(page(tool), c.scheme, mode, model.swapSticks, legend).flatMap((h) => h.keys), tool).toEqual(c.expect[tool]);
     }
-    expect(tutorialKeycaps(tutorialButtonCaps('pause', mode), c.scheme, legend)).toEqual(c.expect.pause);
+    expect(tutorialKeycaps(tutorialButtonCaps('pause', mode), c.scheme, legend, model.swapSticks)).toEqual(c.expect.pause);
     // The controls card's move row draws the same keycaps.
-    const rows = buildTutorialRowsHtml(page('buttons'), c.scheme, mode, legend);
+    const rows = buildTutorialRowsHtml(page('buttons'), c.scheme, mode, model.swapSticks, legend);
     const moveRow = rows.split('</li>')[0];
     expect((moveRow.match(/<kbd [^>]*>([^<]*)<\/kbd>/g) ?? []).map((k) => k.replace(/<[^>]+>/g, ''))).toEqual(
       c.expect.move.map((k) => k.replace(/&/g, '&amp;').replace(/'/g, '&#39;'))
@@ -141,9 +149,22 @@ describe('A53: the keycaps the guide draws from a v2 table (fixture keycaps)', (
   });
 });
 
-describe('A54: the scheme the guide opens with (fixture pickScheme)', () => {
-  it.each(fixture.pickScheme.map((c) => [JSON.stringify(c), c] as const))('%s', (_n, c) => {
-    expect(pickTutorialInputScheme({ coarsePointer: c.coarsePointer, gamepadConnected: c.gamepadConnected })).toBe(c.expect);
+describe('A54, F5.1: the guide opens on the Controls screen\'s input (fixture inUse)', () => {
+  // Unset fields: a desktop web browser that has seen nothing; iPhone and iPad have both sections.
+  const inUseEnv = (e: Partial<GuideEnv> & { platform: GuidePlatform }): GuideEnv => {
+    const ios = e.platform === 'iphone' || e.platform === 'ipad';
+    return {
+      coarse: false, fine: true, maxTouchPoints: 0, keyboardSeen: false, padName: null, lastGameplayInput: null,
+      iosKeyboard: ios, iosController: ios, padActive: false, touchSeen: false, ...e,
+    };
+  };
+  it('has the phantom and the iPad-with-keyboard cases', () => {
+    expect(fixture.inUse.length).toBeGreaterThanOrEqual(10);
+    expect(fixture.inUse.some((c) => c.env.padName === 'Phantom' && c.expect === 'touch')).toBe(true);
+    expect(fixture.inUse.some((c) => c.env.platform === 'ipad' && c.env.keyboardSeen && c.expect === 'keys')).toBe(true);
+  });
+  it.each(fixture.inUse.map((c) => [c.name, c] as const))('%s', (_n, c) => {
+    expect(tutorialSchemeFor(guideOpensOn(inUseEnv(c.env)))).toBe(c.expect);
   });
 });
 
@@ -241,7 +262,7 @@ interface HubInside {
 }
 
 /** The real Home screen object, never drawn; Dive is pressed on a first launch. */
-function firstDive(stored: string | null, gamepadConnected: boolean) {
+function firstDive(stored: string | null, padActive: boolean) {
   const created: StandIn[] = [];
   const nothing = (): void => undefined;
   const controls = memoryStorage(stored === null ? {} : { [CONTROLS_STORAGE_KEY]: stored });
@@ -274,7 +295,13 @@ function firstDive(stored: string | null, gamepadConnected: boolean) {
   const gate = new TutorialGate(memoryStorage());
   gate.enterHome();
   const onLaunchArcadeWorld = vi.fn();
-  const actions = { tutorialGate: gate, onPlayUiTap: nothing, onLaunchArcadeWorld, isGamepadConnected: () => gamepadConnected };
+  // F5.1: the hub reads the shared guide env; a controller that has sent input picks the pad cards.
+  const env: GuideEnv = {
+    platform: 'web', coarse: false, fine: true, maxTouchPoints: 0, keyboardSeen: false,
+    padName: padActive ? 'Xbox Wireless Controller' : null, lastGameplayInput: null, iosKeyboard: false, iosController: false,
+    padActive, touchSeen: false,
+  };
+  const actions = { tutorialGate: gate, onPlayUiTap: nothing, onLaunchArcadeWorld, getGuideEnv: () => env };
   const hub = new CompanionHubOverlay(bus, saveSys, actions as unknown as ConstructorParameters<typeof CompanionHubOverlay>[2]) as unknown as HubInside;
   hub.root = standIn();
   hub.launchDive('world_1');

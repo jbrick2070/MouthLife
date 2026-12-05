@@ -260,28 +260,28 @@ describe('tutorial keycaps and pad rows come from the live table (§2.9 item 8)'
 
   it('keys: legacy labels, the layout’s letters, and Pause by the legend rule (right hand first: P)', () => {
     const c = us();
-    expect(tutorialKeycaps(TUTORIAL_BUTTON_CAPS.move, 'keys', c)).toEqual(['W', 'A', 'S', 'D', 'Space']);
-    expect(tutorialKeycaps(TUTORIAL_BUTTON_CAPS.floss, 'keys', c)).toEqual(['E']);
-    expect(tutorialKeycaps(TUTORIAL_BUTTON_CAPS.pause, 'keys', c)).toEqual(['P']);
-    expect(tutorialKeycaps(TUTORIAL_BUTTON_CAPS.move, 'keys', us({ labels: AZERTY }))).toEqual(['Z', 'Q', 'S', 'D', 'Space']);
+    expect(tutorialKeycaps(TUTORIAL_BUTTON_CAPS.move, 'keys', c, false)).toEqual(['W', 'A', 'S', 'D', 'Space']);
+    expect(tutorialKeycaps(TUTORIAL_BUTTON_CAPS.floss, 'keys', c, false)).toEqual(['E']);
+    expect(tutorialKeycaps(TUTORIAL_BUTTON_CAPS.pause, 'keys', c, false)).toEqual(['P']);
+    expect(tutorialKeycaps(TUTORIAL_BUTTON_CAPS.move, 'keys', us({ labels: AZERTY }), false)).toEqual(['Z', 'Q', 'S', 'D', 'Space']);
   });
 
   it('pad: the family’s labels', () => {
-    expect(tutorialKeycaps(TUTORIAL_BUTTON_CAPS.move, 'pad', us())).toEqual(['L-Stick', 'A']);
-    expect(tutorialKeycaps(TUTORIAL_BUTTON_CAPS.scan, 'pad', us())).toEqual(['B']);
-    expect(tutorialKeycaps(TUTORIAL_BUTTON_CAPS.pause, 'pad', us())).toEqual(['Menu']);
-    expect(tutorialKeycaps(TUTORIAL_BUTTON_CAPS.floss, 'pad', us({ family: 'playstation' }))).toEqual(['□']);
+    expect(tutorialKeycaps(TUTORIAL_BUTTON_CAPS.move, 'pad', us(), false)).toEqual(['L-Stick', 'A']);
+    expect(tutorialKeycaps(TUTORIAL_BUTTON_CAPS.scan, 'pad', us(), false)).toEqual(['B']);
+    expect(tutorialKeycaps(TUTORIAL_BUTTON_CAPS.pause, 'pad', us(), false)).toEqual(['Menu']);
+    expect(tutorialKeycaps(TUTORIAL_BUTTON_CAPS.floss, 'pad', us({ family: 'playstation' }), false)).toEqual(['□']);
   });
 
   it('the tool cards and the buttons card draw the same keycaps', () => {
     const page = (id: (typeof TUTORIAL_PAGES)[number]['id']) => TUTORIAL_PAGES[tutorialPageIndex(id)];
     const caps = (id: (typeof TUTORIAL_PAGES)[number]['id'], scheme: 'keys' | 'pad') =>
-      tutorialControlsFor(page(id), scheme, 'hold').flatMap((h) => tutorialKeycaps(h.caps ?? [], scheme, us({ family: 'playstation' })));
+      tutorialControlsFor(page(id), scheme, 'hold').flatMap((h) => tutorialKeycaps(h.caps ?? [], scheme, us({ family: 'playstation' }), false));
     expect(caps('dive', 'keys')).toEqual(['W', 'A', 'S', 'D', 'Space']);
     expect(caps('floss', 'pad')).toEqual(['□']);
     expect(caps('surge', 'pad')).toEqual(['△']);
     expect(caps('scan', 'pad')).toEqual(['○']);
-    const pad = buildTutorialRowsHtml(page('buttons'), 'pad', 'hold', us({ family: 'playstation' }));
+    const pad = buildTutorialRowsHtml(page('buttons'), 'pad', 'hold', false, us({ family: 'playstation' }));
     expect(pad).toContain('>L-Stick</kbd>');
     expect(pad).toContain('>✕</kbd>');
     expect(pad).toContain('>Options</kbd>');

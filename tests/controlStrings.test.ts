@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CONTROLS_COPY_PENDING } from '../src/config/controlsCopyPending';
+import { CatalogMatcher } from '../src/i18n/uiTranslator';
 
 // A31: every new controls string (design §2.15, DESIGN-212 §7) is in the English list and translated
 // in all nine locales, by an explicit list. The native app reads the same files (L10nCatalogs.swift,
@@ -262,6 +263,10 @@ const SHIP2_212_STRINGS: Record<string, string> = {
  * literal keys line and pointer hint, which F4 templated. Lane S2 pruned them from every locale, so the
  * English list, the translation files and the native catalogs carry none of them. "Hold to scrub" is not
  * retired: the How to Play guide still shows it under Hold.
+ * F5.5 (slice 2.12): the eight Ship 1 lines `ControlsRetiredCopy` kept for the extractor are retired with
+ * it. Six are filled-in outputs of templates that stay (the HUD's "… Surge [{0}]!" lines and
+ * "🧵 {0} to Zip!" with "Right-click"), which still translate them; the keys-and-WASD line and the
+ * catalog's "Start" have no caller (the Watch's Start is its own table).
  */
 const RETIRED_STRINGS: readonly string[] = [
   'Controls changed: {0}, {1} and {2} now Floss, Surge and Scan ({3}, {4} and {5} still work). Controller: {6} Floss, {7} Scan, {8} turns Auto-scrub on and off.',
@@ -269,6 +274,14 @@ const RETIRED_STRINGS: readonly string[] = [
   'OK',
   'Press E to Floss, Q for Surge, R to Scan, or Escape to pause or resume.',
   'Click a tooth and drag to steer and scrub. Right-click to Floss, or drag the Floss ring to aim.',
+  'Use the arrow keys or WASD to move. Hold Space to scrub.',
+  '🧵 Right-click to Zip!',
+  '🛡️ Crack the dome: Floss [E] or Surge [Q]!',
+  'Almost clean! Fire Fluoride Surge [Q] to seal!',
+  'Fire Fluoride Surge [Q] to seal final district!',
+  'Scrub enamel → fire Surge [Q] to seal!',
+  'Scrub enamel → bring back colonies → Surge [Q]!',
+  'Start',
 ];
 
 /** Existing strings the screen reuses (translated before this slice). */
@@ -375,6 +388,18 @@ describe('controls strings in every language (A31)', () => {
     // Still shown, so still translated.
     expect(en).toContain('Hold to scrub');
     expect(en).toContain('Change controls any time from Pause.');
+    // F5.5: the file that kept the Ship 1 lines for the extractor is gone.
+    expect(() => readFileSync(join(ROOT, 'native-apple/Sources/MouthLifeCore/Config/ControlsRetiredCopy.swift'), 'utf8')).toThrow();
+  });
+
+  it('the retired filled-in lines still translate through their templates (F5.5, F5-A14)', () => {
+    const de: Record<string, string> = JSON.parse(readFileSync(join(ROOT, 'src/i18n/locales/de.json'), 'utf8'));
+    const m = new CatalogMatcher(de);
+    const fill = (template: string, ...slots: string[]) => slots.reduce((s, v, i) => s.replace(`{${i}}`, v), de[template]);
+    expect(m.translate('Scrub enamel → bring back colonies → Surge [Q]!')).toBe(fill('Scrub enamel → bring back colonies → Surge [{0}]!', 'Q'));
+    expect(m.translate('🧵 Right-click to Zip!')).toBe(fill('🧵 {0} to Zip!', de['Right-click']));
+    expect(m.translate('🧵 Right-click to Zip!')).not.toBe('🧵 Right-click to Zip!');
+    for (const english of ['Scrub enamel → bring back colonies → Surge [{0}]!', '🧵 {0} to Zip!', 'Right-click']) expect(en).toContain(english);
   });
 
   it('the native catalogs carry them too', () => {

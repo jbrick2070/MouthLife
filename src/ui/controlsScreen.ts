@@ -29,7 +29,7 @@ import {
   type GuideTouchId,
   howButtonsWork,
 } from '../engine/controls/controlsGuide';
-import { fillLabels, SPOKEN_KEY_NAMES, spokenKeyName } from '../engine/controls/controlLegend';
+import { fillLabels, keyLabel, SPOKEN_KEY_NAMES, spokenKeyName } from '../engine/controls/controlLegend';
 import { type PadFamily, padGlyph, padTokenGlyph } from '../engine/controls/padGlyphs';
 import { PAD_BRAND_NAMES } from '../engine/padFamilyNames';
 import { tokenLabel } from './controlLabels';
@@ -497,13 +497,29 @@ const GLYPH_CHOICES: ReadonlyArray<readonly [PadGlyphs, string]> = [
 ];
 
 /**
+ * A preset's name read aloud: "L, Semicolon, Quote", "J, K, L" (F5.2, Q3; native twin
+ * `ControlsScreenCopy.presetSpoken`). The US names, as native reads them, each translated as a name:
+ * the page's translator cannot match the joined label.
+ */
+export function presetSpoken(preset: ControlPreset, t: (s: string) => string): string {
+  return presetTokens(preset)
+    .map((token) => t(spokenKeyName(token, keyLabel(token)) ?? token))
+    .join(', ');
+}
+
+/**
  * The Keyboard & Mouse "Right-hand keys" row (§2.13, DESIGN-212 §6): a radiogroup whose names are the
  * preset's live key labels joined in code ("L ; '", "J K L"; AZERTY "L M Ù"), its help line, and the
  * question when the choice would replace the player's own keys.
  */
 function presetRowHtml(m: ControlsScreenModel, preset: ControlPreset, t: (s: string) => string): string {
   const choices = PRESET_CHOICES.map(
-    (p) => [p, esc(presetTokens(p).map((token) => tokenLabel(token, { family: m.family, labels: m.labels ?? {}, t: (s) => s })).join(' '))] as const
+    (p) =>
+      [
+        p,
+        esc(presetTokens(p).map((token) => tokenLabel(token, { family: m.family, labels: m.labels ?? {}, t: (s) => s })).join(' ')),
+        esc(presetSpoken(p, t)),
+      ] as const
   );
   const panel = m.remap?.panel?.kind === 'preset' ? remapPanelHtml(m, t) : '';
   return holdChoiceHtml('preset', PRESET_ROW, preset, choices, PRESET_HELP) + panel;
@@ -554,12 +570,23 @@ export function holdChoices(group: ChoiceGroup): string[] {
   return list.map(([v]) => v);
 }
 
-/** One radiogroup: its name, the choices (one tab stop, the chosen one) and its help line, if any. */
-function holdChoiceHtml(group: ChoiceGroup, name: string, value: string, choices: ReadonlyArray<readonly [string, string]>, help: string): string {
+/**
+ * One radiogroup: its name, the choices (one tab stop, the chosen one) and its help line, if any. A
+ * choice's optional third part is its spoken name (`aria-label`), where the visible one reads as
+ * symbols (the Right-hand keys).
+ */
+function holdChoiceHtml(
+  group: ChoiceGroup,
+  name: string,
+  value: string,
+  choices: ReadonlyArray<readonly [string, string] | readonly [string, string, string]>,
+  help: string,
+): string {
   const radios = choices
-    .map(([v, label]) => {
+    .map(([v, label, spoken]) => {
       const on = v === value;
-      return `<button type="button" id="controls-${group}-${v}" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-group="${group}" data-value="${v}" class="controls-seg-btn${on ? ' is-on' : ''}">${label}</button>`;
+      const aria = spoken ? ` aria-label="${spoken}"` : '';
+      return `<button type="button" id="controls-${group}-${v}" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-group="${group}" data-value="${v}"${aria} class="controls-seg-btn${on ? ' is-on' : ''}">${label}</button>`;
     })
     .join('');
   return `<div class="controls-seg-row">
