@@ -30,17 +30,30 @@ public enum ImmediateAction: String, Sendable {
 /// - Immediate actions come back from `press`: pause (which also lets go), controlsOverlay,
 ///   toggleAutoScrub, and on the web the global mute and fullscreen.
 /// - While paused, stage presses are ignored; global presses work, and pause itself resumes.
+/// - Each class has its own scrub mode (DESIGN-212 §2.2a): `scrubMode` for keys and mouse buttons,
+///   `padScrubMode` for the controller, each with its own toggle latch and suppressions.
 public struct ControlResolver: Sendable {
     public struct Settings: Equatable, Sendable {
+        /// The keyboard and mouse scrub mode.
         public var scrubMode: ScrubMode
         public var flossMode: FlossMode
         public var surgeMode: SurgeMode
-        public init(scrubMode: ScrubMode = .hold, flossMode: FlossMode = .tap, surgeMode: SurgeMode = .press) {
+        /// The controller's scrub mode (DESIGN-212 §2.2a).
+        public var padScrubMode: ScrubMode
+        public init(scrubMode: ScrubMode = .hold, flossMode: FlossMode = .tap, surgeMode: SurgeMode = .press, padScrubMode: ScrubMode = .hold) {
             self.scrubMode = scrubMode
             self.flossMode = flossMode
             self.surgeMode = surgeMode
+            self.padScrubMode = padScrubMode
         }
+
+        /// A class's scrub mode.
+        public func scrubMode(_ cls: BindingClass) -> ScrubMode { cls == .pad ? padScrubMode : scrubMode }
     }
+
+    /// A token's class: `p:` is the controller's, `k:` and `m:` the keyboard and mouse's.
+    public static func tokenClass(_ token: String) -> BindingClass { token.hasPrefix("p:") ? .pad : .kbm }
+    private static let moveActions: [ControlAction] = [.moveUp, .moveDown, .moveLeft, .moveRight]
 
     /// The analog levels the controller adapter reads itself (after its dead zones).
     public struct Analog: Equatable, Sendable {
@@ -63,7 +76,9 @@ public struct ControlResolver: Sendable {
     private var held: [String: Set<ControlLane>] = [:]
     private var unarmed: Set<LaneToken> = []
     private var scrubSuppressed: Set<String> = []
-    private var toggleLatch = false
+    /// Each class's "Tap on, tap off" latch.
+    private var kbmLatch = false
+    private var padLatch = false
     private var paused = false
     private var clearOnPublish = false
     private var edges = ControlMailbox()
@@ -137,7 +152,11 @@ public struct ControlResolver: Sendable {
         case .scan:
             edges.scanFire = true
             scanLanes.insert(lane)
-        case .scrub: if settings.scrubMode == .toggle { toggleLatch.toggle() }
+        case .scrub:
+            let cls = Self.tokenClass(token)
+            if settings.scrubMode(cls) == .toggle {
+                if cls == .pad { padLatch.toggle() } else { kbmLatch.toggle() }
+            }
         case .moveUp, .moveDown, .moveLeft, .moveRight: break // a level
         }
         return []
@@ -183,7 +202,8 @@ public struct ControlResolver: Sendable {
         }
         held = [:]
         scrubSuppressed = []
-        toggleLatch = false
+        kbmLatch = false
+        padLatch = false
         clearEdges()
         clearOnPublish = true
     }
@@ -225,22 +245,31 @@ public struct ControlResolver: Sendable {
         flossAimLane = nil
     }
 
-    /// After toggleAutoScrub: scrub holds and the toggle latch go, movement and other held tokens keep
-    /// going. A scrub token still held counts again only once pressed again, unless the new mode is auto.
-    public mutating func resetScrub(_ scrubMode: ScrubMode) {
-        settings.scrubMode = scrubMode
-        toggleLatch = false
+    /// After toggleAutoScrub: that class's scrub holds and toggle latch go; movement, the other class's
+    /// scrub and other held tokens keep going. A scrub token of the class still held counts again only
+    /// once pressed again, unless the new mode is auto.
+    public mutating func resetScrub(_ scrubMode: ScrubMode, cls: BindingClass = .kbm) {
+        if cls == .pad {
+            settings.padScrubMode = scrubMode
+            padLatch = false
+        } else {
+            settings.scrubMode = scrubMode
+            kbmLatch = false
+        }
         guard scrubMode != .auto else { return }
-        for t in tokensOf[.scrub] ?? [] where held[t] != nil { scrubSuppressed.insert(t) }
+        for t in tokensOf[.scrub] ?? [] where Self.tokenClass(t) == cls && held[t] != nil { scrubSuppressed.insert(t) }
     }
 
     /// The toggleAutoScrub action (§2.7, F5), in this order: the read-modify-write of the stored value
-    /// (`raw`, nil when no key is stored) first, then `resetScrub` with the new mode, never a let-go.
-    /// The adapter stores the returned value and shows the toast that names the way back.
-    public mutating func toggleAutoScrub(stored raw: String?) -> (raw: String, scrubMode: ScrubMode) {
-        let next = ControlSettings.withToggledAutoScrub(raw)
-        let mode = ControlModel.parse(next).scrubMode
-        resetScrub(mode)
+    /// (`raw`, nil when no key is stored) under the defaults version, for the class of the token
+    /// pressed (DESIGN-212 §2.2a), first; then `resetScrub` of that class with its new mode, never a
+    /// let-go. The adapter stores the returned value and shows the toast that names the way back.
+    public mutating func toggleAutoScrub(stored raw: String?, version: ControlModel.Version = ControlModel.defaultsVersion,
+                                         cls: BindingClass = .kbm) -> (raw: String, scrubMode: ScrubMode) {
+        let next = ControlSettings.withToggledAutoScrub(raw, version: version, cls: cls)
+        let model = ControlModel.parse(next, version: version)
+        let mode = cls == .pad ? model.padScrubMode : model.scrubMode
+        resetScrub(mode, cls: cls)
         return (next, mode)
     }
 
@@ -252,12 +281,36 @@ public struct ControlResolver: Sendable {
     }
 
     /// A new table or settings that keeps every hold: the Ship 1 toggles (auto-scrub, Left Shift),
-    /// which take effect at once, even on a key already down. A change of scrub mode turns the
-    /// toggle latch off.
+    /// which take effect at once, even on a key already down. A change of a class's scrub mode turns
+    /// that class's toggle latch off.
     public mutating func retable(_ table: BindingTable, settings: Settings) {
         index(table)
-        if settings.scrubMode != self.settings.scrubMode { toggleLatch = false }
+        if settings.scrubMode != self.settings.scrubMode { kbmLatch = false }
+        if settings.padScrubMode != self.settings.padScrubMode { padLatch = false }
         self.settings = settings
+    }
+
+    /// A class's part of the scrub level: its latch in toggle mode, else one of its scrub tokens held
+    /// and not suppressed.
+    private func scrubPart(_ cls: BindingClass) -> Bool {
+        if settings.scrubMode(cls) == .toggle { return cls == .pad ? padLatch : kbmLatch }
+        return (tokensOf[.scrub] ?? []).contains { Self.tokenClass($0) == cls && held[$0] != nil && !scrubSuppressed.contains($0) }
+    }
+
+    /// A move token of the class is held.
+    private func moveHeld(_ cls: BindingClass) -> Bool {
+        Self.moveActions.contains { a in (tokensOf[a] ?? []).contains { Self.tokenClass($0) == cls && !(held[$0]?.isEmpty ?? true) } }
+    }
+
+    /// Auto-scrub applies to the move in use (DESIGN-212 §2.2a): the keyboard mode is auto and a key or
+    /// mouse button moves, or the controller mode is auto and the D-pad or the stick moves. With no key
+    /// or button move and the stick centred (the touch stick, pointer steering, which scrub by
+    /// themselves), the keyboard and mouse mode applies, as the device's own setting.
+    private func autoScrubLevel(_ analog: Analog) -> Bool {
+        let kbmMove = moveHeld(.kbm)
+        let padMove = moveHeld(.pad) || analog.stickX != 0 || analog.stickZ != 0
+        if !kbmMove, !padMove { return settings.scrubMode == .auto }
+        return (settings.scrubMode == .auto && kbmMove) || (settings.padScrubMode == .auto && padMove)
     }
 
     public mutating func setPaused(_ paused: Bool) { self.paused = paused }
@@ -273,12 +326,8 @@ public struct ControlResolver: Sendable {
         u.aimX = analog.aimX
         u.aimZ = analog.aimZ
         u.aimLive = analog.aimLive
-        if settings.scrubMode == .toggle {
-            u.scrubHeld = toggleLatch
-        } else {
-            u.scrubHeld = (tokensOf[.scrub] ?? []).contains { held[$0] != nil && !scrubSuppressed.contains($0) }
-        }
-        u.scrubWhileMoving = settings.scrubMode == .auto
+        u.scrubHeld = scrubPart(.kbm) || scrubPart(.pad)
+        u.scrubWhileMoving = autoScrubLevel(analog)
         u.flossHeld = settings.flossMode == .repeat && actionHeld(.floss)
         u.surgeAuto = ControlModel.surgeModeInForce(settings.surgeMode) == .autoFire
         return u

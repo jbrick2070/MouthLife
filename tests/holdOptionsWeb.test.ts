@@ -139,7 +139,10 @@ describe('toggleAutoScrub in play (2.6b-web, F5)', () => {
     const s = stage('{"v":1,"scrubMode":"hold","pad":{"toggleAutoScrub":["p:5"]}}');
     s.pad([]);
     s.pad([5]);
-    expect(s.input.isScrubWhileMoving()).toBe(true);
+    // DESIGN-212 §2.2a: a controller button toggles the controller's own mode; the keyboard's stays.
+    expect(s.input.isPadScrubWhileMoving()).toBe(true);
+    expect(s.input.isScrubWhileMoving()).toBe(false);
+    expect(s.stored()).toMatchObject({ scrubMode: 'hold', padScrubMode: 'auto', padScrubModeBeforeAuto: 'hold' });
     expect(s.input.takeAutoScrubToggle()).toEqual({ on: true, token: 'p:5' });
   });
 });

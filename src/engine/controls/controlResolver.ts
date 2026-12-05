@@ -19,11 +19,16 @@
 // - Immediate actions come back from press() for the adapter to act on: pause (which also lets go),
 //   controlsOverlay, toggleAutoScrub, and on the web the global mute and fullscreen.
 // - While paused, stage presses are ignored; global presses work, and pause itself resumes.
+// - Each class has its own scrub mode (DESIGN-212 §2.2a): `scrubMode` for keys and mouse buttons,
+//   `padScrubMode` for the controller, each with its own toggle latch and suppressions.
 
 import { type ControlMailbox, emptyMailbox, type ControlMailboxState } from './controlMailbox';
 import {
+  type BindingClass,
   type BindingTable,
   CONTROL_ACTIONS,
+  CONTROLS_DEFAULTS_VERSION,
+  type ControlsDefaultsVersion,
   type ControlActionName,
   type FlossMode,
   parseControlModel,
@@ -41,10 +46,17 @@ const IMMEDIATE: ReadonlySet<ControlActionName> = new Set(['pause', 'controlsOve
 const SCOPE = new Map(CONTROL_ACTIONS.map((a) => [a.name, a.scope] as const));
 
 export interface ResolverSettings {
+  /** The keyboard and mouse scrub mode. */
   scrubMode: ScrubMode;
+  /** The controller's scrub mode (DESIGN-212 §2.2a); hold when left out. */
+  padScrubMode?: ScrubMode;
   flossMode: FlossMode;
   surgeMode: SurgeMode;
 }
+
+/** A token's class: `p:` is the controller's, `k:` and `m:` the keyboard and mouse's. */
+const classOf = (token: string): BindingClass => (token.startsWith('p:') ? 'pad' : 'kbm');
+const MOVE_ACTIONS: readonly ControlActionName[] = ['moveUp', 'moveDown', 'moveLeft', 'moveRight'];
 
 /** The analog levels the controller adapter reads itself (after its dead zones). */
 export interface AnalogLevels {
@@ -62,13 +74,14 @@ type TapEdge = 'floss' | 'surge' | 'scan';
 export class ControlResolver {
   private actionOf = new Map<string, ControlActionName>();
   private tokensOf = new Map<ControlActionName, string[]>();
-  private settings: ResolverSettings;
+  private settings: Required<ResolverSettings>;
   private readonly held = new Map<string, Set<ControlLane>>();
   /** `lane|token` pairs on polled lanes still down at a let-go: a press needs a release first. */
   private readonly unarmed = new Set<string>();
   /** Scrub tokens a resetScrub() let go of: they count again only once pressed again. */
   private readonly scrubSuppressed = new Set<string>();
-  private toggleLatch = false;
+  /** Each class's "Tap on, tap off" latch. */
+  private readonly toggleLatch: Record<BindingClass, boolean> = { kbm: false, pad: false };
   private paused = false;
   private clearOnPublish = false;
   private readonly edges = { flossFire: false, flossAimSet: false, flossAimX: 0, flossAimZ: 0, surgeFire: false, scanFire: false };
@@ -78,8 +91,13 @@ export class ControlResolver {
   private readonly update: ControlMailboxState = emptyMailbox();
 
   constructor(table: BindingTable, settings: ResolverSettings) {
-    this.settings = { ...settings };
+    this.settings = withPad(settings);
     this.indexTable(table);
+  }
+
+  /** A class's scrub mode. */
+  private modeOf(cls: BindingClass): ScrubMode {
+    return cls === 'pad' ? this.settings.padScrubMode : this.settings.scrubMode;
   }
 
   private indexTable(table: BindingTable): void {
@@ -154,9 +172,11 @@ export class ControlResolver {
         this.edges.scanFire = true;
         this.edgeLanes.scan.add(lane);
         break;
-      case 'scrub':
-        if (this.settings.scrubMode === 'toggle') this.toggleLatch = !this.toggleLatch;
+      case 'scrub': {
+        const cls = classOf(token);
+        if (this.modeOf(cls) === 'toggle') this.toggleLatch[cls] = !this.toggleLatch[cls];
         break;
+      }
       default:
         break; // movement is a level
     }
@@ -206,7 +226,8 @@ export class ControlResolver {
     }
     this.held.clear();
     this.scrubSuppressed.clear();
-    this.toggleLatch = false;
+    this.toggleLatch.kbm = false;
+    this.toggleLatch.pad = false;
     this.clearEdges();
     this.clearOnPublish = true;
   }
@@ -251,51 +272,92 @@ export class ControlResolver {
   }
 
   /**
-   * After toggleAutoScrub: scrub holds and the toggle latch go, movement and other held tokens keep
-   * going. A scrub token still held counts again only once pressed again, unless the new mode is auto.
+   * After toggleAutoScrub: that class's scrub holds and toggle latch go; movement, the other class's
+   * scrub and other held tokens keep going. A scrub token of the class still held counts again only
+   * once pressed again, unless the new mode is auto.
    */
-  resetScrub(scrubMode: ScrubMode): void {
-    this.settings.scrubMode = scrubMode;
-    this.toggleLatch = false;
+  resetScrub(scrubMode: ScrubMode, cls: BindingClass = 'kbm'): void {
+    if (cls === 'pad') this.settings.padScrubMode = scrubMode;
+    else this.settings.scrubMode = scrubMode;
+    this.toggleLatch[cls] = false;
     if (scrubMode === 'auto') return;
-    for (const t of this.tokensOf.get('scrub') ?? []) if (this.held.has(t)) this.scrubSuppressed.add(t);
+    for (const t of this.tokensOf.get('scrub') ?? []) if (classOf(t) === cls && this.held.has(t)) this.scrubSuppressed.add(t);
   }
 
   /**
    * The toggleAutoScrub action (§2.7, F5), in this order: the read-modify-write of the stored value
-   * (`raw`, null when no key is stored) first, then resetScrub with the new mode, never a let-go. The
+   * (`raw`, null when no key is stored) under the defaults version, for the class of the token pressed
+   * (DESIGN-212 §2.2a), first; then resetScrub of that class with its new mode, never a let-go. The
    * adapter stores the returned value and shows the toast that names the way back.
    */
-  toggleAutoScrub(raw: string | null): { raw: string; scrubMode: ScrubMode } {
-    const next = withToggledAutoScrub(raw);
-    const scrubMode = parseControlModel(next).scrubMode;
-    this.resetScrub(scrubMode);
+  toggleAutoScrub(
+    raw: string | null,
+    version: ControlsDefaultsVersion = CONTROLS_DEFAULTS_VERSION,
+    cls: BindingClass = 'kbm'
+  ): { raw: string; scrubMode: ScrubMode } {
+    const next = withToggledAutoScrub(raw, version, cls);
+    const model = parseControlModel(next, version);
+    const scrubMode = cls === 'pad' ? model.padScrubMode : model.scrubMode;
+    this.resetScrub(scrubMode, cls);
     return { raw: next, scrubMode };
   }
 
   /** A new table or settings: implies letGo(). */
   setTable(table: BindingTable, settings: ResolverSettings): void {
     this.indexTable(table);
-    this.settings = { ...settings };
+    this.settings = withPad(settings);
     this.letGo();
   }
 
   /**
    * A new table or settings that keeps every hold: the Ship 1 toggles (auto-scrub, Left Shift), which
-   * take effect at once, even on a key already down. A change of scrub mode turns the toggle latch off.
+   * take effect at once, even on a key already down. A change of a class's scrub mode turns that
+   * class's toggle latch off.
    */
   retable(table: BindingTable, settings: ResolverSettings): void {
     this.indexTable(table);
-    if (settings.scrubMode !== this.settings.scrubMode) this.toggleLatch = false;
-    this.settings = { ...settings };
+    const next = withPad(settings);
+    if (next.scrubMode !== this.settings.scrubMode) this.toggleLatch.kbm = false;
+    if (next.padScrubMode !== this.settings.padScrubMode) this.toggleLatch.pad = false;
+    this.settings = next;
   }
 
   setPaused(paused: boolean): void {
     this.paused = paused;
   }
 
+  /** The keyboard and mouse scrub mode. */
   get scrubMode(): ScrubMode {
     return this.settings.scrubMode;
+  }
+
+  /** The controller's scrub mode. */
+  get padScrubMode(): ScrubMode {
+    return this.settings.padScrubMode;
+  }
+
+  /** A class's part of the scrub level: its latch in toggle mode, else one of its scrub tokens held and not suppressed. */
+  private scrubPart(cls: BindingClass): boolean {
+    if (this.modeOf(cls) === 'toggle') return this.toggleLatch[cls];
+    return (this.tokensOf.get('scrub') ?? []).some((t) => classOf(t) === cls && this.held.has(t) && !this.scrubSuppressed.has(t));
+  }
+
+  /** A move token of the class is held. */
+  private moveHeld(cls: BindingClass): boolean {
+    return MOVE_ACTIONS.some((a) => (this.tokensOf.get(a) ?? []).some((t) => classOf(t) === cls && (this.held.get(t)?.size ?? 0) > 0));
+  }
+
+  /**
+   * Auto-scrub applies to the move in use (DESIGN-212 §2.2a): the keyboard mode is auto and a key or
+   * mouse button moves, or the controller mode is auto and the D-pad or the stick moves. With no key or
+   * button move and the stick centred (the touch stick, pointer steering, which scrub by themselves),
+   * the keyboard and mouse mode applies, as the device's own setting.
+   */
+  private autoScrubLevel(analog: AnalogLevels): boolean {
+    const kbmMove = this.moveHeld('kbm');
+    const padMove = this.moveHeld('pad') || analog.stickX !== 0 || analog.stickZ !== 0;
+    if (!kbmMove && !padMove) return this.settings.scrubMode === 'auto';
+    return (this.settings.scrubMode === 'auto' && kbmMove) || (this.settings.padScrubMode === 'auto' && padMove);
   }
 
   /** The levels now, edges excluded. */
@@ -309,12 +371,8 @@ export class ControlResolver {
     u.aimX = analog.aimX;
     u.aimZ = analog.aimZ;
     u.aimLive = analog.aimLive;
-    if (this.settings.scrubMode === 'toggle') {
-      u.scrubHeld = this.toggleLatch;
-    } else {
-      u.scrubHeld = (this.tokensOf.get('scrub') ?? []).some((t) => this.held.has(t) && !this.scrubSuppressed.has(t));
-    }
-    u.scrubWhileMoving = this.settings.scrubMode === 'auto';
+    u.scrubHeld = this.scrubPart('kbm') || this.scrubPart('pad');
+    u.scrubWhileMoving = this.autoScrubLevel(analog);
     u.flossHeld = this.settings.flossMode === 'repeat' && this.actionHeld('floss');
     u.surgeAuto = surgeModeInForce(this.settings.surgeMode) === 'autoFire';
     u.flossFire = false;
@@ -337,6 +395,11 @@ export class ControlResolver {
     mailbox.merge(u);
     this.clearEdges();
   }
+}
+
+/** Settings with the controller's scrub mode filled in (hold when left out). */
+function withPad(settings: ResolverSettings): Required<ResolverSettings> {
+  return { ...settings, padScrubMode: settings.padScrubMode ?? 'hold' };
 }
 
 // ---------------------------------------------------------------- the controller's buttons

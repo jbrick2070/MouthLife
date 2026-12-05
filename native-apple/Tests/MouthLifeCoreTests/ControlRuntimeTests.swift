@@ -58,13 +58,27 @@ final class ControlRuntimeTests: XCTestCase {
         }
     }
 
-    func testResolver() {
-        for v in section("resolver")["vectors"] as! [[String: Any]] {
+    /// Resolver settings from a fixture object (padScrubMode hold when missing; DESIGN-212 §2.2a).
+    private func resolverSettings(_ s: [String: String]) -> ControlResolver.Settings {
+        .init(scrubMode: ScrubMode(rawValue: s["scrubMode"]!)!, flossMode: FlossMode(rawValue: s["flossMode"]!)!,
+              surgeMode: SurgeMode(rawValue: s["surgeMode"]!)!, padScrubMode: ScrubMode(rawValue: s["padScrubMode"] ?? "hold")!)
+    }
+
+    private func cls(_ step: [String: Any]) -> BindingClass { (step["cls"] as? String) == "pad" ? .pad : .kbm }
+
+    /// resolver.vectors (A5, A6, A13-pure) and resolver.scrubByClass (DESIGN-212 A59).
+    func testResolver() { runResolver(section("resolver")["vectors"] as! [[String: Any]]) }
+
+    func testResolverScrubByClass() { runResolver(section("resolver")["scrubByClass"] as! [[String: Any]]) }
+
+    private func runResolver(_ vectors: [[String: Any]]) {
+        XCTAssertFalse(vectors.isEmpty)
+        for v in vectors {
             let name = v["name"] as! String
             let s = v["settings"] as! [String: String]
+            let version: ControlModel.Version = v["version"] as! String == "legacy" ? .legacy : .v2
             var r = ControlResolver(table: table(ControlPlatform(rawValue: v["platform"] as! String)!, v["version"] as! String),
-                                    settings: .init(scrubMode: ScrubMode(rawValue: s["scrubMode"]!)!, flossMode: FlossMode(rawValue: s["flossMode"]!)!,
-                                                    surgeMode: SurgeMode(rawValue: s["surgeMode"]!)!))
+                                    settings: resolverSettings(s))
             var mb = ControlMailbox()
             for (i, step) in (v["steps"] as! [[String: Any]]).enumerated() {
                 let at = "\(name) step \(i)"
@@ -76,14 +90,16 @@ final class ControlRuntimeTests: XCTestCase {
                     XCTAssertEqual(got.map(\.rawValue), step["immediate"] as? [String] ?? [], at)
                 case "release": r.release(step["token"] as! String, lane: lane!)
                 case "letGo": r.letGo()
-                case "resetScrub": r.resetScrub(ScrubMode(rawValue: step["mode"] as! String)!)
+                case "resetScrub": r.resetScrub(ScrubMode(rawValue: step["mode"] as! String)!, cls: cls(step))
                 case "toggleAutoScrub":
-                    // 2.6a: the read-modify-write first, then resetScrub with the new mode.
-                    let out = r.toggleAutoScrub(stored: step["raw"] as? String)
+                    // 2.6a: the read-modify-write first, then resetScrub with the new mode, for the class pressed.
+                    let c = cls(step)
+                    let out = r.toggleAutoScrub(stored: step["raw"] as? String, version: version, cls: c)
                     let stored = try? JSONSerialization.jsonObject(with: Data(out.raw.utf8)) as? NSDictionary
                     XCTAssertEqual(stored, step["stored"] as? NSDictionary, at)
                     XCTAssertEqual(out.scrubMode.rawValue, step["mode"] as? String, at)
-                    XCTAssertEqual(r.settings.scrubMode.rawValue, step["mode"] as? String, at)
+                    XCTAssertEqual((c == .pad ? r.settings.padScrubMode : r.settings.scrubMode).rawValue, step["mode"] as? String, at)
+                    if let pm = step["padMode"] as? String { XCTAssertEqual(r.settings.padScrubMode.rawValue, pm, at) }
                 case "paused": r.setPaused(step["value"] as! Bool)
                 case "baseline": r.baseline(lane!, downTokens: step["tokens"] as! [String])
                 case "retable":
@@ -91,14 +107,14 @@ final class ControlRuntimeTests: XCTestCase {
                     let st = step["settings"] as! [String: String]
                     r.retable(ControlBindings.effectiveTable(ControlModel.parse(String(decoding: model, as: UTF8.self)),
                                                              platform: ControlPlatform(rawValue: v["platform"] as! String)!,
-                                                             version: v["version"] as! String == "legacy" ? .legacy : .v2),
-                              settings: .init(scrubMode: ScrubMode(rawValue: st["scrubMode"]!)!, flossMode: FlossMode(rawValue: st["flossMode"]!)!,
-                                              surgeMode: SurgeMode(rawValue: st["surgeMode"]!)!))
+                                                             version: version),
+                              settings: resolverSettings(st))
                 case "letGoLane": r.letGo(lane: lane!)
                 case "dropEdges": r.dropEdges(lane: lane!)
                 case "publish": r.publish(into: &mb)
                 default:
-                    r.publish(into: &mb)
+                    let a = step["analog"] as? [String: Double]
+                    r.publish(into: &mb, analog: .init(stickX: a?["stickX"] ?? 0, stickZ: a?["stickZ"] ?? 0))
                     check(mb.take(), step["expect"] as! [String: Any], at)
                 }
             }

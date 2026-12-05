@@ -47,6 +47,24 @@ final class ControlSettingsIsolationTests: XCTestCase {
         }
     }
 
+    /// DESIGN-212 §2.3: a chosen Hold (`scrubModeChosen`) and the controller's mode stay on the device too.
+    func testAChosenHoldStaysOutOfTheCodeAndTheSave() throws {
+        let plain = suite()
+        let withKey = suite()
+        withKey.set(#"{"v":1,"scrubMode":"hold","scrubModeChosen":true}"#, forKey: ControlSettings.storageKey)
+        let codeWith = exportCode(withKey)
+        let a = try SaveSystem.decodeSaveFromSyncCode(exportCode(plain), nowEpochMs: 1_700_000_000_002)
+        let b = try SaveSystem.decodeSaveFromSyncCode(codeWith, nowEpochMs: 1_700_000_000_002)
+        XCTAssertEqual(a, b)
+        let decodedText = String(decoding: try JSONEncoder().encode(b), as: UTF8.self)
+        let storedText = withKey.string(forKey: SaveSystem.storageKey) ?? ""
+        XCTAssertFalse(storedText.isEmpty)
+        for text in [decodedText, storedText] {
+            XCTAssertFalse(text.contains("scrubModeChosen"))
+            XCTAssertFalse(text.contains("padScrubMode"))
+        }
+    }
+
     func testTheSaveCodeNeverReadsTheKey() throws {
         let src = try String(contentsOf: ControlMergeTests.root.appendingPathComponent("native-apple/Sources/MouthLifeCore/Persistence/SaveSystem.swift"), encoding: .utf8)
         XCTAssertFalse(src.contains("mouthlife.controls"))

@@ -57,14 +57,19 @@ export function listTokens(table: BindingTable, defaults: BindingTable, action: 
 /**
  * Reset all controls: every binding and every control option back to the default. The layout notice
  * and the Full Keyboard Access offer are not control options, and fields this version does not know
- * are kept.
+ * are kept. The keyboard scrub mode goes back to the default for the defaults version: a repaired hold
+ * with no scrubModeChosen (never "auto", which would read as a choice), and the controller's mode is
+ * removed, so it holds again (DESIGN-212 §2.2 rule 6, §2.2a).
  */
 export const RESET_ALL_CHANGES: ControlChanges = {
   kbm: null,
   pad: null,
   preset: 'lsemi',
   scrubMode: 'hold',
+  scrubModeChosen: null,
   scrubModeBeforeAuto: 'hold',
+  padScrubMode: null,
+  padScrubModeBeforeAuto: null,
   flossMode: 'tap',
   surgeMode: 'press',
   swapSticks: false,

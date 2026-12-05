@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  type BindingClass,
   CONTROL_ACTIONS,
   CONTROLS_DEFAULTS_VERSION,
   CONTROLS_STORAGE_KEY,
@@ -21,6 +22,7 @@ import {
   type ScrubMode,
   type SurgeMode,
   withControlChanges,
+  withScrubModeChoice,
   withScrubWhileMoving,
   withScrubWithLeftShift,
 } from './controls/controlBindings';
@@ -385,7 +387,7 @@ export class InputManager {
    */
   private controlSettings(): ResolverSettings {
     const model = parseControlModel(this.controlsRaw);
-    return { scrubMode: model.scrubMode, flossMode: model.flossMode, surgeMode: model.surgeMode };
+    return { scrubMode: model.scrubMode, padScrubMode: model.padScrubMode, flossMode: model.flossMode, surgeMode: model.surgeMode };
   }
 
   /**
@@ -458,9 +460,14 @@ export class InputManager {
     return token ? this.resolver.action(token) : null;
   }
 
-  /** Settings' and the pause card's "Scrub automatically while moving". */
+  /** Settings' and the pause card's "Scrub automatically while moving" (the keyboard and mouse mode). */
   isScrubWhileMoving(): boolean {
     return this.resolver.scrubMode === 'auto';
+  }
+
+  /** The controller's auto-scrub is on (DESIGN-212 §2.2a: RB, or the Controller section's Scrub row). */
+  isPadScrubWhileMoving(): boolean {
+    return this.resolver.padScrubMode === 'auto';
   }
 
   /**
@@ -476,18 +483,18 @@ export class InputManager {
     this.retableControls();
   }
 
-  /** "How buttons work": Scrub. */
-  getScrubMode(): ScrubMode {
-    return this.resolver.scrubMode;
+  /** "How buttons work": Scrub, for the Keyboard & Mouse section (`kbm`) or the Controller section (`pad`). */
+  getScrubMode(cls: BindingClass = 'kbm'): ScrubMode {
+    return cls === 'pad' ? this.resolver.padScrubMode : this.resolver.scrubMode;
   }
 
-  /** Sets Scrub (Hold, Tap on, tap off, Automatic) at once and stores it; leaving a mode for auto keeps it to go back to. */
-  setScrubMode(mode: ScrubMode): void {
-    if (mode === 'auto') {
-      this.setScrubWhileMoving(true);
-      return;
-    }
-    this.storeChanges({ scrubMode: mode });
+  /**
+   * Sets Scrub (Hold, Tap on, tap off, Automatic) for a class at once and stores it (marked as chosen);
+   * leaving a mode for auto keeps it to go back to.
+   */
+  setScrubMode(mode: ScrubMode, cls: BindingClass = 'kbm'): void {
+    this.writeControls((raw) => withScrubModeChoice(raw, mode, cls, CONTROLS_DEFAULTS_VERSION));
+    this.retableControls();
   }
 
   /** "How buttons work": Floss. */
@@ -535,9 +542,11 @@ export class InputManager {
   private actOn(actions: readonly ImmediateAction[], token: string): void {
     if (actions.includes('controlsOverlay')) this.controlsOverlayRequest = token.startsWith('p:') ? 'pad' : 'kbm';
     if (!actions.includes('toggleAutoScrub')) return;
-    let mode: ScrubMode = this.resolver.scrubMode;
+    // DESIGN-212 §2.2a: RB (a p: token) toggles the controller's mode; a key or mouse button bound to it, the keyboard's.
+    const cls: BindingClass = token.startsWith('p:') ? 'pad' : 'kbm';
+    let mode: ScrubMode = this.getScrubMode(cls);
     this.writeControls((raw) => {
-      const r = this.resolver.toggleAutoScrub(raw);
+      const r = this.resolver.toggleAutoScrub(raw, CONTROLS_DEFAULTS_VERSION, cls);
       mode = r.scrubMode;
       return r.raw;
     });

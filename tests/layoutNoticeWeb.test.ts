@@ -42,14 +42,14 @@ describe('InputManager: when the notice is due (A33)', () => {
     const s = stage(null, { saveExists: true });
     expect(s.input.isLayoutNoticeDue()).toBe(false);
     s.input.setScrubMode('toggle');
-    expect(s.stored()).toEqual({ v: 1, scrubMode: 'toggle' });
+    expect(s.stored()).toEqual({ v: 1, scrubMode: 'toggle', scrubModeChosen: true }); // DESIGN-212 F1: a chosen scrub mode is marked
   });
 
   it('new defaults, fresh install (no save, no key): never due, and the first write stores the current version', () => {
     const s = stage(null, { saveExists: false, noticeDefaultsVersion: 'v2' });
     expect(s.input.isLayoutNoticeDue()).toBe(false);
     s.input.setScrubMode('toggle');
-    expect(s.stored()).toEqual({ v: 1, scrubMode: 'toggle', layoutNoticeSeen: 2 });
+    expect(s.stored()).toEqual({ v: 1, scrubMode: 'toggle', scrubModeChosen: true, layoutNoticeSeen: 2 }); // DESIGN-212 F1: marked as chosen
     expect(s.input.isLayoutNoticeDue()).toBe(false);
   });
 
@@ -57,7 +57,7 @@ describe('InputManager: when the notice is due (A33)', () => {
     const s = stage(null, { saveExists: true, noticeDefaultsVersion: 'v2' });
     expect(s.input.isLayoutNoticeDue()).toBe(true);
     s.input.setScrubMode('toggle');
-    expect(s.stored()).toEqual({ v: 1, scrubMode: 'toggle' });
+    expect(s.stored()).toEqual({ v: 1, scrubMode: 'toggle', scrubModeChosen: true }); // DESIGN-212 F1: a chosen scrub mode is marked
     expect(s.input.isLayoutNoticeDue()).toBe(true);
     s.input.markLayoutNoticeSeen();
     expect(s.stored()).toMatchObject({ scrubMode: 'toggle', layoutNoticeSeen: 2 });

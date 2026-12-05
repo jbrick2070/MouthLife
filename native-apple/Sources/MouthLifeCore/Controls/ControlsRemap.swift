@@ -90,7 +90,8 @@ public struct ControlsRemap: Equatable, Sendable {
         self.version = version
     }
 
-    public var model: ControlModel { ControlModel.parse(raw) }
+    /// The stored model, its scrub modes in force for this screen's version (DESIGN-212 §2.2).
+    public var model: ControlModel { ControlModel.parse(raw, version: version) }
 
     /// The default table in force: legacy, or the model's preset under the new defaults.
     public var defaults: BindingTable {
@@ -273,7 +274,9 @@ public struct ControlsRemap: Equatable, Sendable {
 
     /// The reset confirmed. One input resets its own bindings only (§5.5); everything resets every
     /// binding and every control option (preset, hold options, Swap sticks, Button names), and keeps
-    /// the rest (the layout notice, the FKA offer, unknown fields).
+    /// the rest (the layout notice, the FKA offer, unknown fields). The keyboard scrub mode goes back to
+    /// the default for the version (a repaired hold with no `scrubModeChosen`), and the controller's
+    /// mode is removed, so it holds again (DESIGN-212 §2.2 rule 6, §2.2a).
     public mutating func confirmReset() -> Outcome {
         guard case let .confirmReset(scope) = panel else { return .none }
         panel = nil
@@ -287,6 +290,8 @@ public struct ControlsRemap: Equatable, Sendable {
             changes.kbm = .removeAll
             changes.pad = .removeAll
             changes.scrubMode = fresh.scrubMode
+            changes.scrubModeChosen = false
+            changes.clearsPadScrubMode = true
             if m.preset != fresh.preset { changes.preset = fresh.preset }
             if m.scrubModeBeforeAuto != fresh.scrubModeBeforeAuto { changes.scrubModeBeforeAuto = fresh.scrubModeBeforeAuto }
             if m.flossMode != fresh.flossMode { changes.flossMode = fresh.flossMode }
@@ -310,14 +315,23 @@ public struct ControlsRemap: Equatable, Sendable {
 
     // MARK: How buttons work (2.6b)
 
-    /// Scrub's choice. Automatic remembers the mode it replaced, so the auto-scrub button goes back
-    /// to it (§2.7); the Settings toggle's later write keeps Hold or Tap on, tap off as chosen.
-    public mutating func setScrubMode(_ mode: ScrubMode) -> Outcome {
-        let current = model.scrubMode
+    /// Scrub's choice, for the Keyboard & Mouse section (`.kbm`, `scrubMode`) or the Controller section
+    /// (`.pad`, `padScrubMode`; DESIGN-212 §2.2a), compared with the mode in force for this screen's
+    /// version. Automatic remembers the mode it replaced, so the auto-scrub button goes back to it
+    /// (§2.7); the Settings toggle's later write keeps Hold or Tap on, tap off as chosen. A keyboard
+    /// choice is marked with `scrubModeChosen` (by `withChanges`).
+    public mutating func setScrubMode(_ mode: ScrubMode, cls: BindingClass = .kbm) -> Outcome {
+        let m = model
+        let current = cls == .pad ? m.padScrubMode : m.scrubMode
         guard current != mode else { return .none }
         var changes = ControlChanges()
-        changes.scrubMode = mode
-        if mode == .auto { changes.scrubModeBeforeAuto = current }
+        if cls == .pad {
+            changes.padScrubMode = mode
+            if mode == .auto { changes.padScrubModeBeforeAuto = current }
+        } else {
+            changes.scrubMode = mode
+            if mode == .auto { changes.scrubModeBeforeAuto = current }
+        }
         write(changes)
         announcement = nil
         return .stored

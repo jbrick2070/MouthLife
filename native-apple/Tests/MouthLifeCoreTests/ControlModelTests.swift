@@ -121,7 +121,8 @@ final class ControlModelTests: XCTestCase {
     func testModelParse() {
         for v in Self.settings["model"] as! [[String: Any]] {
             let name = v["name"] as! String
-            let m = ControlModel.parse(v["raw"] as? String)
+            let version: ControlModel.Version = (v["version"] as? String) == "v2" ? .v2 : .legacy
+            let m = ControlModel.parse(v["raw"] as? String, version: version)
             let e = v["expect"] as! [String: Any]
             XCTAssertEqual(m.preset.rawValue, e["preset"] as? String, name)
             for (key, side) in [("kbm", m.kbm), ("pad", m.pad)] {
@@ -129,7 +130,10 @@ final class ControlModelTests: XCTestCase {
                 XCTAssertEqual(Dictionary(uniqueKeysWithValues: side.map { ($0.key.rawValue, $0.value) }), exp, "\(name) \(key)")
             }
             XCTAssertEqual(m.scrubMode.rawValue, e["scrubMode"] as? String, name)
+            XCTAssertEqual(m.scrubModeChosen, e["scrubModeChosen"] as? Bool, name)
             XCTAssertEqual(m.scrubModeBeforeAuto.rawValue, e["scrubModeBeforeAuto"] as? String, name)
+            XCTAssertEqual(m.padScrubMode.rawValue, e["padScrubMode"] as? String, name)
+            XCTAssertEqual(m.padScrubModeBeforeAuto.rawValue, e["padScrubModeBeforeAuto"] as? String, name)
             XCTAssertEqual(m.flossMode.rawValue, e["flossMode"] as? String, name)
             XCTAssertEqual(m.surgeMode.rawValue, e["surgeMode"] as? String, name)
             XCTAssertEqual(m.swapSticks, e["swapSticks"] as? Bool, name)

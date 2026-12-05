@@ -39,25 +39,30 @@ public struct StageControls: Sendable {
     private var sticksLatched = false
     private var needsClear = false
 
+    /// The class of the last token that raised toggleAutoScrub (DESIGN-212 §2.2a): RB writes the
+    /// controller's mode, a key or mouse button bound to the action the keyboard's.
+    private var lastToggleClass: BindingClass = .kbm
+
     public init(stored raw: String?, platform: ControlPlatform, version: ControlModel.Version = ControlModel.defaultsVersion) {
         self.platform = platform
         self.version = version
-        let model = ControlModel.parse(raw)
+        let model = ControlModel.parse(raw, version: version)
         self.model = model
         let table = ControlBindings.effectiveTable(model, platform: platform, version: version)
         self.table = table
         self.resolver = ControlResolver(table: table, settings: Self.settings(model))
     }
 
-    /// The resolver's settings from a model: the hold options (2.6) as stored.
+    /// The resolver's settings from a model: the hold options (2.6) in force, each class's scrub mode
+    /// (DESIGN-212 §2.2a) included.
     public static func settings(_ model: ControlModel) -> ControlResolver.Settings {
-        ControlResolver.Settings(scrubMode: model.scrubMode, flossMode: model.flossMode, surgeMode: model.surgeMode)
+        ControlResolver.Settings(scrubMode: model.scrubMode, flossMode: model.flossMode, surgeMode: model.surgeMode, padScrubMode: model.padScrubMode)
     }
 
     /// The table a stored value gives on a platform under the defaults in force. The Controls screen
     /// and the legends read this, so they never disagree with the game.
     public static func table(stored raw: String?, platform: ControlPlatform, version: ControlModel.Version = ControlModel.defaultsVersion) -> BindingTable {
-        ControlBindings.effectiveTable(ControlModel.parse(raw), platform: platform, version: version)
+        ControlBindings.effectiveTable(ControlModel.parse(raw, version: version), platform: platform, version: version)
     }
 
     public var settings: ControlResolver.Settings { resolver.settings }
@@ -86,14 +91,14 @@ public struct StageControls: Sendable {
     /// A setting the player changed that takes effect at once and keeps every hold (the Ship 1 toggles:
     /// auto-scrub, Left Shift; a Left Shift already down starts scrubbing). Publish afterwards.
     public mutating func retable(stored raw: String?) {
-        model = ControlModel.parse(raw)
+        model = ControlModel.parse(raw, version: version)
         table = ControlBindings.effectiveTable(model, platform: platform, version: version)
         resolver.retable(table, settings: Self.settings(model))
     }
 
     /// A new table from an edit (remap rows, 2.8): lets go of everything. Publish afterwards.
     public mutating func setTable(stored raw: String?) {
-        model = ControlModel.parse(raw)
+        model = ControlModel.parse(raw, version: version)
         table = ControlBindings.effectiveTable(model, platform: platform, version: version)
         resolver.setTable(table, settings: Self.settings(model))
         letGoSticks()
@@ -110,6 +115,7 @@ public struct StageControls: Sendable {
     public mutating func press(_ token: String, lane: ControlLane, fresh: Bool, aim: Vec2? = nil) -> [ImmediateAction] {
         let out = resolver.press(token, lane: lane, fresh: fresh, aim: aim)
         if out.contains(.pause) { letGoSticks() } // the resolver let go of everything with the pause
+        if out.contains(.toggleAutoScrub) { lastToggleClass = ControlResolver.tokenClass(token) }
         if fresh, let action = resolver.action(token), action.scope == .stage {
             lastGameplayFromPad = lane == .pad
             keysInUse = keysInUse || lane == .pad || lane == .appkit || lane == .gckeyboard || lane == .uipress
@@ -191,10 +197,12 @@ public struct StageControls: Sendable {
         resolver.setPaused(paused)
     }
 
-    /// The toggleAutoScrub action (§2.7): the stored value to write, and the new scrub mode, after
-    /// `resetScrub` (never a let-go). The caller stores the value and calls `retable` with it.
-    public mutating func toggleAutoScrub(stored raw: String?) -> (raw: String, scrubMode: ScrubMode) {
-        resolver.toggleAutoScrub(stored: raw)
+    /// The toggleAutoScrub action (§2.7): the stored value to write, and the new scrub mode of the
+    /// class toggled, after `resetScrub` (never a let-go), under this stage's version. The class is
+    /// `cls`, or else that of the last token that raised the action (DESIGN-212 §2.2a: RB writes the
+    /// controller's mode). The caller stores the value and calls `retable` with it.
+    public mutating func toggleAutoScrub(stored raw: String?, cls: BindingClass? = nil) -> (raw: String, scrubMode: ScrubMode) {
+        resolver.toggleAutoScrub(stored: raw, version: version, cls: cls ?? lastToggleClass)
     }
 
     // MARK: Publish

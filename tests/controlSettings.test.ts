@@ -16,8 +16,9 @@ import {
 // native-apple/Tests/MouthLifeCoreTests/ControlSettingsTests.swift; both read
 // tests/fixtures/controlBindings.json, settings.
 
-interface ParseVector { name: string; raw: string | null; scrubMode: string; scrubWhileMoving: boolean }
-interface WriteVector { name: string; raw: string | null; scrubWhileMoving: boolean; stored: Record<string, unknown> }
+// DESIGN-212 F1: parse and setScrubWhileMoving name their defaults version (legacy), so they keep their meaning after the 2.12 flip.
+interface ParseVector { name: string; raw: string | null; version: 'legacy' | 'v2'; scrubMode: string; scrubWhileMoving: boolean }
+interface WriteVector { name: string; raw: string | null; version: 'legacy' | 'v2'; scrubWhileMoving: boolean; stored: Record<string, unknown> }
 interface ShiftParseVector { name: string; raw: string | null; scrubWithLeftShift: boolean }
 interface ShiftWriteVector { name: string; raw: string | null; scrubWithLeftShift: boolean; stored: Record<string, unknown> }
 const fixture = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'controlBindings.json'), 'utf8')) as {
@@ -54,7 +55,7 @@ describe('controls settings: parse and repair (A4)', () => {
   });
 
   it.each(fixture.settings.parse.map((v) => [v.name, v] as const))('%s', (_name, v) => {
-    expect(parseControlSettings(v.raw)).toMatchObject({ scrubMode: v.scrubMode, scrubWhileMoving: v.scrubWhileMoving });
+    expect(parseControlSettings(v.raw, v.version)).toMatchObject({ scrubMode: v.scrubMode, scrubWhileMoving: v.scrubWhileMoving });
   });
 });
 
@@ -73,9 +74,10 @@ describe('controls settings: Also scrub with Left Shift (slice 1.5, A4)', () => 
     let raw: string | null = '{"v":1,"scrubMode":"hold","future":{"x":1},"kbm":{"floss":["k:15"]}}';
     raw = withScrubWhileMoving(raw, true);
     raw = withScrubWithLeftShift(raw, true);
-    expect(JSON.parse(raw)).toEqual({ v: 1, scrubMode: 'auto', future: { x: 1 }, kbm: { floss: ['k:15'], scrub: ['k:44', 'k:225'] } });
+    // DESIGN-212 F1: turning auto on is a deliberate choice, marked with scrubModeChosen; Left Shift keeps it.
+    expect(JSON.parse(raw)).toEqual({ v: 1, scrubMode: 'auto', scrubModeChosen: true, future: { x: 1 }, kbm: { floss: ['k:15'], scrub: ['k:44', 'k:225'] } });
     raw = withScrubWithLeftShift(raw, false);
-    expect(JSON.parse(raw)).toEqual({ v: 1, scrubMode: 'auto', future: { x: 1 }, kbm: { floss: ['k:15'] } });
+    expect(JSON.parse(raw)).toEqual({ v: 1, scrubMode: 'auto', scrubModeChosen: true, future: { x: 1 }, kbm: { floss: ['k:15'] } });
     expect(raw).not.toContain('layoutNoticeSeen');
   });
 
@@ -89,10 +91,10 @@ describe('controls settings: Also scrub with Left Shift (slice 1.5, A4)', () => 
 
 describe('controls settings: read-modify-write (A4, A4-rmw)', () => {
   it.each(fixture.settings.setScrubWhileMoving.map((v) => [v.name, v] as const))('%s', (_name, v) => {
-    const out = withScrubWhileMoving(v.raw, v.scrubWhileMoving);
+    const out = withScrubWhileMoving(v.raw, v.scrubWhileMoving, v.version);
     expect(JSON.parse(out)).toEqual(v.stored);
     // whatever was written reads back as the setting chosen
-    expect(parseControlSettings(out).scrubWhileMoving).toBe(v.scrubWhileMoving);
+    expect(parseControlSettings(out, v.version).scrubWhileMoving).toBe(v.scrubWhileMoving);
   });
 
   it('never writes layoutNoticeSeen, and writes in a stable order', () => {
@@ -132,6 +134,7 @@ describe('controls settings: storage', () => {
     expect(JSON.parse(storage.get(CONTROLS_STORAGE_KEY) ?? 'null')).toEqual({
       v: 1,
       scrubMode: 'auto',
+      scrubModeChosen: true, // DESIGN-212 F1: a deliberate scrub write is marked
       future: { x: 1 },
       kbm: { floss: ['k:15'] },
     });

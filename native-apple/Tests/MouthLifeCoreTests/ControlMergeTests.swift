@@ -92,7 +92,8 @@ final class ControlMergeTests: XCTestCase {
         var sampler = PadSampler()
         sampler.baseline(.init())
         var lanes = Lanes()
-        lanes.setAuto(true)
+        // DESIGN-212 §2.2a: the stick follows the controller's own mode (padScrubMode), not the keyboard's.
+        lanes.controls.retable(stored: #"{"v":1,"padScrubMode":"auto"}"#)
         lanes.sticks(sampler.update(.leftStick(Vec2(x: 0.5, z: 0)))!.move)
         XCTAssertGreaterThan(lanes.command().moveX, 0)
         XCTAssertTrue(lanes.command().scrubHeld)

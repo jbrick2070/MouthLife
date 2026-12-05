@@ -32,7 +32,7 @@ const fixture = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'controlBind
     effective: Array<{ name: string; platform: ControlPlatform; version: 'legacy' | 'v2'; raw: string | null; expect: { kbm?: Json; pad?: Json } }>;
   };
   settings: {
-    model: Array<{ name: string; raw: string | null; expect: Json }>;
+    model: Array<{ name: string; raw: string | null; version: 'legacy' | 'v2'; expect: Json }>;
     write: Array<{ name: string; raw: string | null; patch: Json; stored: Json }>;
   };
 };
@@ -133,7 +133,7 @@ describe('edits: Swap, Replace, remove and the never-empty rule (A3, K6, K7)', (
 
 describe('settings model: parse and repair (A4)', () => {
   it.each(fixture.settings.model.map((v) => [v.name, v] as const))('%s', (_n, v) => {
-    expect(parseControlModel(v.raw)).toEqual(v.expect);
+    expect(parseControlModel(v.raw, v.version)).toEqual(v.expect);
   });
 });
 

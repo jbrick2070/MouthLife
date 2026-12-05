@@ -28,73 +28,84 @@ type Step =
   | { op: 'press'; token: string; lane: ControlLane; fresh?: boolean; aim?: { x: number; z: number }; immediate?: string[] }
   | { op: 'release'; token: string; lane: ControlLane }
   | { op: 'letGo' }
-  | { op: 'resetScrub'; mode: 'hold' | 'toggle' | 'auto' }
-  | { op: 'toggleAutoScrub'; raw: string | null; stored: Record<string, unknown>; mode: 'hold' | 'toggle' | 'auto' }
+  | { op: 'resetScrub'; mode: 'hold' | 'toggle' | 'auto'; cls?: 'kbm' | 'pad' }
+  | { op: 'toggleAutoScrub'; raw: string | null; stored: Record<string, unknown>; mode: 'hold' | 'toggle' | 'auto'; cls?: 'kbm' | 'pad'; padMode?: 'hold' | 'toggle' | 'auto' }
   | { op: 'paused'; value: boolean }
   | { op: 'baseline'; lane: ControlLane; tokens: string[] }
   | { op: 'retable'; model: unknown; settings: never }
   | { op: 'letGoLane'; lane: ControlLane }
   | { op: 'dropEdges'; lane: ControlLane }
   | { op: 'publish' }
-  | { op: 'step'; expect: Partial<ControlMailboxState> };
+  | { op: 'step'; analog?: { stickX: number; stickZ: number }; expect: Partial<ControlMailboxState> };
 
-describe('resolver (A5, A6, A13-pure)', () => {
-  for (const v of fx.resolver.vectors as { name: string; platform: ControlPlatform; version: 'legacy' | 'v2'; settings: never; steps: Step[] }[]) {
-    it(v.name, () => {
-      const r = new ControlResolver(effectiveTable(parseControlModel(null), v.platform, v.version), v.settings);
-      const mb = new ControlMailbox();
-      v.steps.forEach((s, i) => {
-        const at = `${v.name} step ${i}`;
-        switch (s.op) {
-          case 'press':
-            expect(r.press(s.token, s.lane, s.fresh ?? true, s.aim ?? null), at).toEqual(s.immediate ?? []);
-            break;
-          case 'release':
-            r.release(s.token, s.lane);
-            break;
-          case 'letGo':
-            r.letGo();
-            break;
-          case 'resetScrub':
-            r.resetScrub(s.mode);
-            break;
-          case 'toggleAutoScrub': {
-            // 2.6a: the read-modify-write first, then resetScrub with the new mode.
-            const out = r.toggleAutoScrub(s.raw);
-            expect(JSON.parse(out.raw), at).toEqual(s.stored);
-            expect(out.scrubMode, at).toBe(s.mode);
-            expect(r.scrubMode, at).toBe(s.mode);
-            break;
+type ResolverVector = { name: string; platform: ControlPlatform; version: 'legacy' | 'v2'; settings: never; steps: Step[] };
+
+// resolver.vectors (A5, A6, A13-pure) and resolver.scrubByClass (DESIGN-212 A59: each class's own scrub mode).
+const RESOLVER_SECTIONS: [string, ResolverVector[]][] = [
+  ['resolver (A5, A6, A13-pure)', fx.resolver.vectors],
+  ['resolver: scrub by class (A59)', fx.resolver.scrubByClass],
+];
+
+for (const [title, vectors] of RESOLVER_SECTIONS) {
+  describe(title, () => {
+    for (const v of vectors) {
+      it(v.name, () => {
+        const r = new ControlResolver(effectiveTable(parseControlModel(null), v.platform, v.version), v.settings);
+        const mb = new ControlMailbox();
+        v.steps.forEach((s, i) => {
+          const at = `${v.name} step ${i}`;
+          switch (s.op) {
+            case 'press':
+              expect(r.press(s.token, s.lane, s.fresh ?? true, s.aim ?? null), at).toEqual(s.immediate ?? []);
+              break;
+            case 'release':
+              r.release(s.token, s.lane);
+              break;
+            case 'letGo':
+              r.letGo();
+              break;
+            case 'resetScrub':
+              r.resetScrub(s.mode, s.cls ?? 'kbm');
+              break;
+            case 'toggleAutoScrub': {
+              // 2.6a: the read-modify-write first, then resetScrub with the new mode, for the class pressed.
+              const out = r.toggleAutoScrub(s.raw, v.version, s.cls ?? 'kbm');
+              expect(JSON.parse(out.raw), at).toEqual(s.stored);
+              expect(out.scrubMode, at).toBe(s.mode);
+              expect(s.cls === 'pad' ? r.padScrubMode : r.scrubMode, at).toBe(s.mode);
+              if (s.padMode) expect(r.padScrubMode, at).toBe(s.padMode);
+              break;
+            }
+            case 'paused':
+              r.setPaused(s.value);
+              break;
+            case 'baseline':
+              r.baseline(s.lane, s.tokens);
+              break;
+            case 'retable':
+              r.retable(effectiveTable(parseControlModel(JSON.stringify(s.model)), v.platform, v.version), s.settings);
+              break;
+            case 'letGoLane':
+              r.letGoLane(s.lane);
+              break;
+            case 'dropEdges':
+              r.dropEdges(s.lane);
+              break;
+            case 'publish':
+              r.publish(mb);
+              break;
+            case 'step': {
+              r.publish(mb, s.analog ? { stickX: s.analog.stickX, stickZ: s.analog.stickZ, aimX: 0, aimZ: 0, aimLive: false } : undefined);
+              const got = mb.take();
+              for (const [k, want] of Object.entries(s.expect)) expect(got[k as keyof ControlMailboxState], `${at}: ${k}`).toBe(want);
+              break;
+            }
           }
-          case 'paused':
-            r.setPaused(s.value);
-            break;
-          case 'baseline':
-            r.baseline(s.lane, s.tokens);
-            break;
-          case 'retable':
-            r.retable(effectiveTable(parseControlModel(JSON.stringify(s.model)), v.platform, v.version), s.settings);
-            break;
-          case 'letGoLane':
-            r.letGoLane(s.lane);
-            break;
-          case 'dropEdges':
-            r.dropEdges(s.lane);
-            break;
-          case 'publish':
-            r.publish(mb);
-            break;
-          case 'step': {
-            r.publish(mb);
-            const got = mb.take();
-            for (const [k, want] of Object.entries(s.expect)) expect(got[k as keyof ControlMailboxState], `${at}: ${k}`).toBe(want);
-            break;
-          }
-        }
+        });
       });
-    });
-  }
-});
+    }
+  });
+}
 
 describe('controller buttons (A6 RT hysteresis, A13)', () => {
   for (const v of fx.pad.vectors as { name: string; index: number; values: number[]; expect: boolean[] }[]) {

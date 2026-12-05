@@ -30,6 +30,29 @@ final class StageControlsTests: XCTestCase {
         XCTAssertEqual(StageControls(stored: nil, platform: .mac).table, ControlBindings.defaults(.legacy, .mac))
     }
 
+    // MARK: DESIGN-212 A41: the version is threaded through
+
+    /// The stage parses with its own version, so its table and its scrub mode never disagree.
+    func testTheStageReadsTheScrubModeInForceForItsOwnVersion() {
+        let unchosen = #"{"v":1,"scrubMode":"hold"}"#
+        XCTAssertEqual(StageControls(stored: unchosen, platform: .mac, version: .legacy).settings.scrubMode, .hold)
+        XCTAssertEqual(StageControls(stored: unchosen, platform: .mac, version: .v2).settings.scrubMode, .auto)
+        XCTAssertEqual(StageControls(stored: unchosen, platform: .mac, version: .v2).model.scrubMode, .auto)
+        XCTAssertEqual(StageControls(stored: unchosen, platform: .mac, version: .v2).settings.padScrubMode, .hold)
+        let chosen = #"{"v":1,"scrubMode":"hold","scrubModeChosen":true,"padScrubMode":"auto"}"#
+        XCTAssertEqual(StageControls(stored: chosen, platform: .mac, version: .v2).settings.scrubMode, .hold)
+        XCTAssertEqual(StageControls(stored: chosen, platform: .mac, version: .v2).settings.padScrubMode, .auto)
+        var c = StageControls(stored: nil, platform: .mac, version: .v2)
+        XCTAssertEqual(c.settings.scrubMode, .auto)
+        c.retable(stored: chosen)
+        XCTAssertEqual(c.settings.scrubMode, .hold)
+        c.setTable(stored: unchosen)
+        XCTAssertEqual(c.settings.scrubMode, .auto)
+        var legacy = StageControls(stored: nil, platform: .mac, version: .legacy)
+        legacy.retable(stored: unchosen)
+        XCTAssertEqual(legacy.settings.scrubMode, .hold)
+    }
+
     // MARK: A26
 
     func testA26MacMouseButtonNumbers() {
