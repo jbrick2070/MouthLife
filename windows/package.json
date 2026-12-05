@@ -11,7 +11,7 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "test": "node --test assets.verify.cjs main.verify.cjs msix/identity.verify.cjs msix/stage.verify.cjs",
+    "test": "node --test assets.verify.cjs main.verify.cjs msix/identity.verify.cjs msix/stage.verify.cjs msix/package-check.verify.cjs",
     "stage:msix": "node msix/stage.cjs",
     "package:win": "node build.cjs"
   },

@@ -7,11 +7,20 @@ const path = require('node:path');
 const test = require('node:test');
 const identity = require('./identity.cjs');
 const { decodePng, TILES } = require('./tiles.cjs');
-const { findSecretLikeFiles, stageCandidate } = require('./stage.cjs');
-const { verifyLayout } = require('./layout.cjs');
+const { findSecretLikeFiles, packagingFiles, sourceRevision, stageCandidate } = require('./stage.cjs');
+const { removeElectronLeftovers, verifyLayout } = require('./layout.cjs');
 
 const repository = path.resolve(__dirname, '..', '..');
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
+// A `git archive` copy has no Git metadata; the Windows build machine receives the source that way.
+const gitCheckout = (() => {
+  try {
+    execFileSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: repository, stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
 
 function fixture(context, files = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mouthlife-msix-'));
@@ -226,6 +235,8 @@ test('the assembled Windows layout is checked against the staged inputs', (conte
     (dir) => fs.writeFileSync(path.join(dir, 'resources', 'package-family.exe'), 'other'),
     (dir) => fs.writeFileSync(path.join(dir, 'Uninstall MouthLife.exe'), 'MZ'),
     (dir) => fs.writeFileSync(path.join(dir, 'dev.pfx'), 'x'),
+    (dir) => fs.writeFileSync(path.join(dir, 'resources', 'default_app.asar'), 'asar'),
+    (dir) => fs.writeFileSync(path.join(dir, 'version'), '45.6.1'),
     () => { asar['package.json'] = Buffer.from(JSON.stringify(metadata)); },
     () => { asar['main.cjs'] = Buffer.from('changed'); },
   ];
@@ -241,9 +252,10 @@ test('the assembled Windows layout is checked against the staged inputs', (conte
 });
 
 test('tracked Windows packaging files hold no signing material and ignore it locally', () => {
-  const tracked = execFileSync('git', ['ls-files', '--', 'windows'], { cwd: repository, encoding: 'utf8' })
-    .split('\n').filter(Boolean);
+  const tracked = packagingFiles(repository);
   assert.ok(tracked.length > 0);
+  assert.ok(tracked.includes('windows/msix/build-msix.ps1'));
+  assert.ok(!tracked.some((file) => /^windows\/(?:node_modules|\.build)\//.test(file)));
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'mouthlife-tracked-'));
   try {
     for (const file of tracked) {
@@ -255,19 +267,91 @@ test('tracked Windows packaging files hold no signing material and ignore it loc
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
-  for (const file of ['windows/msix/dev.pfx', 'windows/msix/key.p12', 'windows/msix/key.pvk', 'windows/msix/a.pem']) {
-    assert.doesNotThrow(() => execFileSync('git', ['check-ignore', '-q', file], { cwd: repository }), file);
+  const signingMaterial = ['windows/msix/dev.pfx', 'windows/msix/key.p12', 'windows/msix/key.pvk', 'windows/msix/a.pem'];
+  if (gitCheckout) {
+    for (const file of signingMaterial) {
+      assert.doesNotThrow(() => execFileSync('git', ['check-ignore', '-q', file], { cwd: repository }), file);
+    }
+  } else {
+    const ignored = fs.readFileSync(path.join(repository, 'windows', '.gitignore'), 'utf8').split(/\r?\n/);
+    for (const file of signingMaterial) assert.ok(ignored.includes(`*${path.extname(file)}`), file);
   }
+});
+
+test('a source archive without Git lists the same packaging files and names its commit', (context) => {
+  const archive = fs.mkdtempSync(path.join(os.tmpdir(), 'mouthlife-archive-'));
+  context.after(() => fs.rmSync(archive, { recursive: true, force: true }));
+  const tracked = packagingFiles(repository);
+  for (const file of tracked) {
+    const target = path.join(archive, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(path.join(repository, file), target);
+  }
+  fs.mkdirSync(path.join(archive, 'windows', 'node_modules', 'pkg'), { recursive: true });
+  fs.writeFileSync(path.join(archive, 'windows', 'node_modules', 'pkg', 'index.js'), '');
+  fs.mkdirSync(path.join(archive, 'windows', '.build', 'msix'), { recursive: true });
+  fs.writeFileSync(path.join(archive, 'windows', '.build', 'msix', 'out.json'), '{}');
+  assert.deepEqual(packagingFiles(archive), tracked);
+
+  // git archive expands the placeholder through export-subst; a checkout keeps it.
+  const commit = 'a60aa1bd025c86c530cfe184b69776998c8035c5';
+  fs.writeFileSync(path.join(archive, '.git-archive-revision'), `${commit}\n`);
+  assert.deepEqual(sourceRevision(archive), { revision: commit, workingTreeDirty: null, from: 'git-archive' });
+  fs.writeFileSync(path.join(archive, '.git-archive-revision'), '$Format:%H$\n');
+  assert.deepEqual(sourceRevision(archive), { revision: 'unknown', workingTreeDirty: true, from: 'unknown' });
+});
+
+test('the web build and staging read the archive revision that git archive writes', () => {
+  const attributes = fs.readFileSync(path.join(repository, '.gitattributes'), 'utf8').split(/\r?\n/);
+  assert.ok(attributes.includes('/.git-archive-revision export-subst'));
+  const marker = fs.readFileSync(path.join(repository, '.git-archive-revision'), 'utf8').trim();
+  assert.match(marker, /^(?:\$Format:%H\$|[0-9a-f]{40}(?:[0-9a-f]{24})?)$/);
+  if (gitCheckout) {
+    assert.equal(marker, '$Format:%H$');
+    const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim();
+    assert.deepEqual(sourceRevision(repository).revision, head);
+    assert.equal(sourceRevision(repository).from, 'git');
+  }
+  // The Settings revision is part of the hashed web payload, so Mac and Windows stagings agree
+  // only if a source archive embeds the same revision as the checkout it came from.
+  const vite = fs.readFileSync(path.join(repository, 'vite.config.ts'), 'utf8');
+  assert.match(vite, /\.git-archive-revision/);
+});
+
+test('Electron files that electron-builder keeps for a custom archive are removed from the layout', (context) => {
+  const layout = fs.mkdtempSync(path.join(os.tmpdir(), 'mouthlife-leftovers-'));
+  context.after(() => fs.rmSync(layout, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(layout, 'resources'));
+  for (const file of ['resources/default_app.asar', 'version', 'resources/app.asar', 'MouthLife.exe', 'LICENSE.electron.txt']) {
+    fs.writeFileSync(path.join(layout, file), 'x');
+  }
+  assert.deepEqual(removeElectronLeftovers(layout), ['resources/default_app.asar', 'version']);
+  assert.deepEqual(listFiles(layout), ['LICENSE.electron.txt', 'MouthLife.exe', 'resources/app.asar']);
+  assert.deepEqual(removeElectronLeftovers(layout), []);
 });
 
 test('the Windows-side script builds, packs and certifies without secrets on the command line', () => {
   const script = fs.readFileSync(path.join(__dirname, 'build-msix.ps1'), 'utf8');
   for (const expected of [
-    'stage.cjs', 'layout.cjs', 'cl.exe', '/WX', '/MT', 'package-family.c', 'makeappx.exe', 'pack',
-    'signtool.exe', '/sha1', 'verify', 'appcert.exe', '-appxpackagepath', 'Get-FileHash',
+    'stage.cjs', 'layout.cjs', 'cl.exe', '/WX', '/MT', '/guard:cf', 'package-family.c', 'makeappx.exe', 'pack',
+    'unpack', 'package-check.cjs', 'signtool.exe', '/sha1', 'verify', 'appcert.exe', '-appxpackagepath', 'Get-FileHash',
   ]) {
     assert.ok(script.includes(expected), expected);
   }
   assert.doesNotMatch(script, /signtool[^\n]*\s\/(?:p|f)\s/i);
   assert.doesNotMatch(script, /IDREAM/i);
+});
+
+test('the Windows-side script runs in Windows PowerShell 5.1 and writes JSON without a BOM', () => {
+  const script = fs.readFileSync(path.join(__dirname, 'build-msix.ps1'), 'utf8');
+  const code = script.replace(/<#[\s\S]*?#>/g, '').split('\n').map((line) => line.replace(/(^|\s)#.*$/, '')).join('\n');
+  // PowerShell 7-only syntax: null-coalescing, null-conditional member access, pipeline chains,
+  // the ternary operator and ForEach-Object -Parallel.
+  for (const pattern of [/\?\?/, /\?\./, /\)\s*&&|&&\s*\(/, /\s\|\|\s/, /\s\?\s[^:\n]+\s:\s/, /-Parallel\b/]) {
+    assert.doesNotMatch(code, pattern, String(pattern));
+  }
+  assert.match(script, /#Requires -Version 5\.1/);
+  // Windows PowerShell 5.1 writes a byte order mark with Set-Content -Encoding utf8.
+  assert.doesNotMatch(code, /Set-Content[^\n]*-Encoding\s+utf8/i);
+  assert.match(code, /New-Object System\.Text\.UTF8Encoding \$false/);
 });

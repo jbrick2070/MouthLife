@@ -88,6 +88,14 @@ function bundledMusic(): Plugin {
 const APP_VERSION: string = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
 
 function sourceRevision(): string {
+  // `git archive` writes the archived commit here (export-subst in .gitattributes), so a source
+  // archive embeds the same revision as the checkout it came from. A checkout keeps the placeholder.
+  try {
+    const archived = readFileSync(new URL('./.git-archive-revision', import.meta.url), 'utf8').trim();
+    if (/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(archived)) return archived.slice(0, 12);
+  } catch {
+    // No marker: fall back to Git.
+  }
   try {
     return execFileSync('git', ['rev-parse', '--short=12', 'HEAD'], {
       cwd: fileURLToPath(new URL('./', import.meta.url)),
