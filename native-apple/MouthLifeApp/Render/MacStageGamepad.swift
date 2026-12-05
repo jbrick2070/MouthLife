@@ -8,8 +8,11 @@ import MouthLifeCore
 ///
 /// The one owner of the controller (DESIGN §2.11; pre-code nav §1.3): every element handler is set
 /// here and nowhere else, for one route at a time. A stage route reports element changes to the
-/// shared `PadSampler` and hands its `p:<i>` presses to the scene's live table (slice 2.4: legacy
-/// map, still read from `extendedGamepad`, so a system remap is honoured). A menu route belongs to a
+/// shared `PadSampler` and hands its `p:<i>` presses to the scene's live table. Which view it reads is
+/// part of the route (slice 2.9, F9): the mapped `extendedGamepad` while the player has no controller
+/// overrides, so a system remap is honoured; the unmapped live input (`input.unmapped`) once they
+/// have any, so the system remap and the in-game remap do not stack. A change of source, or of the
+/// system's own remap (`GCControllerUserCustomizationsDidChange`), re-baselines. A menu route belongs to a
 /// screen: today the pause card (Menu resumes); the Controls screen's navigator (2.8b) plugs in as
 /// another menu screen. A change of route re-baselines the pad, so a button held across it needs a
 /// fresh press.
@@ -30,6 +33,8 @@ final class MacStageGamepad {
         let session: ObjectIdentifier
         let inputEpoch: Int
         var kind: Kind = .stage
+        /// The view a stage route reads (slice 2.9); menu routes read the mapped profile's fixed controls.
+        var source: PadInputSource = .mapped
 
         var pauseCard: UUID? {
             if case let .menu(.pauseCard(id)) = kind { return id }
@@ -48,6 +53,8 @@ final class MacStageGamepad {
     private var pendingTransition: Route?
     private var generation: UInt = 0
     private var sampler = PadSampler()
+    /// The unmapped live input a stage route subscribed to (its handler goes with the route).
+    private var liveInput: GCControllerLiveInput?
     private var awaitingBaseline = false
     private var pausedMenuHeld = false
 
@@ -75,6 +82,11 @@ final class MacStageGamepad {
                 MainActor.assumeIsolated { self?.updateOwner(excluding: disconnected) }
             })
         }
+        // The player changed the controller's buttons in System Settings: the route starts again from a
+        // fresh baseline, so a button held across the change needs a fresh press.
+        observers.append(center.addObserver(forName: .GCControllerUserCustomizationsDidChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.customizationsChanged() }
+        })
         updateOwner()
     }
 
@@ -87,7 +99,7 @@ final class MacStageGamepad {
 
     func refresh() {
         guard !observers.isEmpty else { return }
-        let next = liveRoute()
+        let next = currentRoute()
         guard next != (pendingTransition ?? route) else { return }
         clearRoute()
         guard let next, let owner else { return }
@@ -102,6 +114,25 @@ final class MacStageGamepad {
 
     func suspend() {
         if route != nil || pendingTransition != nil { clearRoute() }
+    }
+
+    /// The route the app allows now, with the view a stage reads (slice 2.9): unmapped once the live
+    /// table has controller overrides and this controller has an unmapped view, else mapped.
+    private func currentRoute() -> Route? {
+        guard var next = liveRoute() else { return nil }
+        if next.kind == .stage { next.source = stageSource }
+        return next
+    }
+
+    private var stageSource: PadInputSource {
+        guard let owner, let scene else { return .mapped }
+        return PadInputSource.choose(model: scene.controls.model, unmappedAvailable: owner.input.unmapped != nil)
+    }
+
+    private func customizationsChanged() {
+        guard route != nil, pendingTransition == nil else { return }
+        clearRoute()
+        refresh()
     }
 
     func cancelTransition() {
@@ -120,7 +151,7 @@ final class MacStageGamepad {
         guard let pendingTransition, pendingTransition.session == stage,
               pendingTransition.pauseCard == card else { return false }
         cancelTransition()
-        if liveRoute() == pendingTransition, canChangePauseCard(),
+        if currentRoute() == pendingTransition, canChangePauseCard(),
            card == nil || hasConnectedOwner { return true }
         refresh()
         return false
@@ -153,8 +184,10 @@ final class MacStageGamepad {
             case .stage:
                 scene?.letGoControls(lane: .pad)
                 if let profile = owner?.extendedGamepad { setHandlers(profile, token: nil) }
+                liveInput?.elementValueDidChangeHandler = nil
             }
         }
+        liveInput = nil
         generation &+= 1
         route = nil
         cancelTransition()
@@ -172,6 +205,18 @@ final class MacStageGamepad {
             pausedMenuHeld = baseline.buttonMenu.isPressed
             profile.buttonMenu.valueChangedHandler = { [weak self] _, _, pressed in
                 MainActor.assumeIsolated { self?.receivePausedMenu(pressed, token: token) }
+            }
+        } else if route.source == .unmapped {
+            guard let live = owner.input.unmapped else {
+                clearRoute()
+                return
+            }
+            // Its own queue, set before anything else on it: main, like the profile's handlers.
+            live.queue = .main
+            liveInput = live
+            self.baseline(Self.sample(live.capture()))
+            live.elementValueDidChangeHandler = { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.receiveLive(token: token) }
             }
         } else {
             self.baseline(Self.sample(baseline))
@@ -193,8 +238,11 @@ final class MacStageGamepad {
         }
         if route.pauseCard != nil {
             pausedMenuHeld = baseline.buttonMenu.isPressed
+        } else if let sample = captureSample() {
+            self.baseline(sample)
         } else {
-            self.baseline(Self.sample(baseline))
+            clearRoute()
+            return
         }
         awaitingBaseline = false
     }
@@ -208,7 +256,7 @@ final class MacStageGamepad {
 
     private func canReceive(token: UInt) -> Bool {
         guard token == generation, let route else { return false }
-        guard route == liveRoute() else {
+        guard route == currentRoute() else {
             refresh()
             return false
         }
@@ -219,10 +267,10 @@ final class MacStageGamepad {
         guard canReceive(token: token), !awaitingBaseline, let scene else { return }
         let wasArmed = sampler.isArmed
         guard let out = sampler.update(change) else {
-            if !wasArmed, sampler.isArmed, let baseline = owner?.capture().extendedGamepad {
+            if !wasArmed, sampler.isArmed, let baseline = captureSample() {
                 // Confirm the final neutral event against the whole current profile. An old release
                 // callback must not arm the stage when a different control is already held.
-                self.baseline(Self.sample(baseline))
+                self.baseline(baseline)
             }
             return
         }
@@ -242,6 +290,21 @@ final class MacStageGamepad {
         for action in immediate where action == .toggleAutoScrub || action == .controlsOverlay {
             scene.controlsImmediate(action, lane: .pad)
         }
+    }
+
+    /// The stage's view of the pad as it is now: the mapped profile, or the unmapped live input.
+    private func captureSample() -> PadSampler.Sample? {
+        if route?.source == .unmapped {
+            return liveInput.map { Self.sample($0.capture()) }
+        }
+        return owner?.capture().extendedGamepad.map(Self.sample)
+    }
+
+    /// An element of the unmapped live input changed: the whole pad goes to the sampler, which finds
+    /// the presses and releases (the same `p:<i>` positions as the mapped profile).
+    private func receiveLive(token: UInt) {
+        guard canReceive(token: token), !awaitingBaseline, let liveInput else { return }
+        receive(.sample(Self.sample(liveInput.capture())), token: token)
     }
 
     private func receivePausedMenu(_ pressed: Bool, token: UInt) {
@@ -289,6 +352,25 @@ final class MacStageGamepad {
         sample.leftStick = Vec2(x: Double(pad.leftThumbstick.xAxis.value), z: Double(pad.leftThumbstick.yAxis.value))
         sample.rightStick = Vec2(x: Double(pad.rightThumbstick.xAxis.value), z: Double(pad.rightThumbstick.yAxis.value))
         return sample
+    }
+
+    /// The unmapped live input's state as a sample (slice 2.9): its elements by the framework's names.
+    private static func sample(_ state: any GCDevicePhysicalInputState) -> PadSampler.Sample {
+        var reading = PadLiveInput.Reading()
+        for (name, _) in PadLiveInput.buttonNames {
+            guard let button = state.buttons[name] else { continue }
+            reading.buttons[name] = PadLiveInput.Button(value: Double(button.pressedInput.value), pressed: button.pressedInput.isPressed)
+        }
+        if let dpad = state.dpads[PadLiveInput.directionPadName] {
+            reading.dpad = PadLiveInput.Directions(up: dpad.up.isPressed, down: dpad.down.isPressed, left: dpad.left.isPressed, right: dpad.right.isPressed)
+        }
+        if let stick = state.dpads[PadLiveInput.leftStickName] {
+            reading.leftStick = Vec2(x: Double(stick.xAxis.value), z: Double(stick.yAxis.value))
+        }
+        if let stick = state.dpads[PadLiveInput.rightStickName] {
+            reading.rightStick = Vec2(x: Double(stick.xAxis.value), z: Double(stick.yAxis.value))
+        }
+        return PadLiveInput.sample(reading)
     }
 
     private func setHandlers(_ pad: GCExtendedGamepad, token: UInt?) {

@@ -676,7 +676,12 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     @MainActor func retableControls() {
         stageControls.retable(stored: ControlSettingsStore().raw())
         publishControls()
+        onControlsRetabled?()
     }
+
+    /// The live table changed (slice 2.9): the controller adapter checks which view it reads (mapped
+    /// with no controller overrides, unmapped with them) and re-baselines when that changes.
+    @MainActor var onControlsRetabled: (() -> Void)?
 
     /// The toggleAutoScrub action (§2.7): the stored value to write and the new mode, after the
     /// scrub-only reset (never a let-go). The caller stores it and calls `retableControls()`.

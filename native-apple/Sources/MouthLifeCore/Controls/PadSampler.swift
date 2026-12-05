@@ -32,6 +32,8 @@ public struct PadSampler: Sendable {
         case button(PadButtons.Element, Double)
         /// Several buttons at once (a profile capture, or tests).
         case buttons([PadButtons.Element], Double)
+        /// The whole pad at once (the unmapped live input reports elements by name; slice 2.9).
+        case sample(Sample)
         case leftStick(Vec2)
         case rightStick(Vec2)
     }
@@ -76,6 +78,7 @@ public struct PadSampler: Sendable {
         switch change {
         case let .button(element, value): sample[element] = value
         case let .buttons(elements, value): for e in elements { sample[e] = value }
+        case let .sample(whole): sample = whole
         case let .leftStick(value): sample.leftStick = value
         case let .rightStick(value): sample.rightStick = value
         }

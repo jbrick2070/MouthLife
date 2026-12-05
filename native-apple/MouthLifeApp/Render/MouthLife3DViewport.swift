@@ -649,6 +649,7 @@ public final class InteractiveMetalSCNView: SCNView {
                 requestResume: { [weak self] in self?.keyboardFocus?.requestGamepadResume() }
             )
             gamepad?.attach()
+            controller.onControlsRetabled = { [weak self] in self?.refreshGamepad() }
         }
         windowReadyForInput()
     }

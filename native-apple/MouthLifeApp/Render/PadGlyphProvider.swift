@@ -27,11 +27,26 @@ enum PadGlyphProvider {
         return PadGlyphTable.resolve(choice: choice, detected: detected, lastSeen: lastSeen, host: .apple)
     }
 
-    /// The connected controller's own symbol for a `p:<i>` token on the mapped path, or nil (the
-    /// table's words then). Only while the button names follow the controller.
+    /// The view the stage reads for a controller (slice 2.9, F9): unmapped once the controls settings
+    /// have controller overrides and the controller has an unmapped view, else mapped. iPhone and iPad
+    /// do not read the controls settings in this release, so theirs is mapped.
+    static func source(_ controller: GCController) -> PadInputSource {
+        #if os(macOS)
+        return PadInputSource.choose(model: ControlModel.parse(ControlSettingsStore().raw()),
+                                     unmappedAvailable: controller.input.unmapped != nil)
+        #else
+        return .mapped
+        #endif
+    }
+
+    /// The connected controller's own symbol for a `p:<i>` token, or nil (the table's words then).
+    /// Only while the button names follow the controller. While the stage reads the unmapped view the
+    /// symbol is the button's own (`unmappedSfSymbolsName`), not the one a system remap gave it.
     static func symbolName(_ token: String, choice: PadGlyphs) -> String? {
-        guard choice == .auto, let pad = controller?.extendedGamepad, token.hasPrefix("p:"),
-              let index = Int(token.dropFirst(2)), let name = element(pad, index)?.sfSymbolsName else { return nil }
+        guard choice == .auto, let controller, let pad = controller.extendedGamepad, token.hasPrefix("p:"),
+              let index = Int(token.dropFirst(2)), let element = element(pad, index) else { return nil }
+        let unmapped = source(controller) == .unmapped
+        guard let name = unmapped ? element.unmappedSfSymbolsName : element.sfSymbolsName else { return nil }
         #if os(macOS)
         return NSImage(systemSymbolName: name, accessibilityDescription: nil) == nil ? nil : name
         #else
@@ -60,6 +75,17 @@ enum PadGlyphProvider {
         case 15: pad.dpad.right
         default: nil
         }
+    }
+}
+
+/// The Controller section's note about System Settings (slice 2.9, F9), for the Controls screen
+/// (lane N shows it under the Controller section): the translated note while the stage reads the
+/// unmapped view, else nil. A controller with no unmapped view keeps the system remap, so no note.
+@MainActor
+enum PadSourceNoteProvider {
+    static var note: String? {
+        guard let controller = PadGlyphProvider.controller else { return nil }
+        return ControlsNoticeCopy.padSourceNote(PadGlyphProvider.source(controller), translate: { L10n.t($0) })
     }
 }
 
