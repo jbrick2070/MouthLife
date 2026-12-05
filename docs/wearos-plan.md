@@ -176,12 +176,21 @@ nobody. Therefore:
   record that has none, and retries failed puts and deletes on the next reconcile.
 - **Paying and delivering are separate.** Whenever enumeration shows a brush item whose id
   already has an answer in the journal, the phone puts the ack again (with its `seq` raised, so
-  the item changes and the watch is told). The phone also reconciles **its own ack items against
-  the journal** at every start and reconnect: for each entry with an answer, `/ack/<id>` must
-  exist with that answer's `seq`; a missing or older one is put again, whether or not the brush
-  item still exists. So a failed first put, and a correction whose put was lost after the watch
-  had already deleted its brush item, are both mended by the next reconcile.
-- An ack carries `seq` (1, then higher for a corrected answer, §3.4). The watch applies answers
+  the item changes and the watch is told; at most one raise per id per reconcile pass). The phone
+  also reconciles **its own ack items against the journal, in both directions**, at every start
+  and reconnect: for each entry with an answer, `/ack/<id>` must exist with that answer's `seq`;
+  a missing or older one is put again, whether or not the brush item still exists; an ack with no
+  journal entry (retired, the phone died before the delete) is deleted. The watch does the same
+  for its `/brush/*` items against its outbox (a brush item with no outbox record is deleted). So
+  a failed first put, and a correction whose put was lost after the watch had already deleted its
+  brush item, are both mended by the next reconcile.
+- **Only the journal allocates a `seq`,** from one journal-wide counter, in a synced write,
+  before any put: a first answer, a correction, a re-delivery. An id appended again after
+  retirement therefore always gets a higher `seq` than any ack the watch has seen. All Data Layer
+  puts and deletes on the phone run on **one serial queue**, and a put carries no captured values:
+  when it runs it reads the journal's current answer and `seq`, so a late put cannot replace a
+  newer answer.
+- An ack carries `seq` (only ever higher for a corrected answer, §3.4). The watch applies answers
   **by session id**: an ack retires the outbox record with that id, and replaces the saved "last
   result" only if it is for the same id with a higher `seq`, or for a brush newer than the one
   shown. Replaying an old ack during enumeration changes nothing.
@@ -201,20 +210,25 @@ durable **journal**, and TypeScript settles against it.
 
 1. **`WatchJournal`** (Java, app storage, one process-wide instance; every append, answer and
    erase goes through its single lock; each change is written to a temporary file, the file synced,
-   renamed, and the directory synced). It holds the erase cutoff and generation, and entries
-   `{id, record, answer?, seq, generation}`: `received` until an answer is recorded, `answered`
-   after. **An entry keeps its whole record for 30 days** (the watch outbox's own limit) or until
-   it is the oldest of more than 200, and only then is retired, with its ack item. Nothing is
+   renamed, and the directory synced). Its header holds the current erase id (`eraseId`), the
+   erase ids it has seen (`seenEraseIds`, newest 64, root always), the erase cutoff (`cutoffMs`),
+   an append counter, a journal-wide `seq` counter, and the capture-token bindings of the kept
+   copies (state table §3.4). Entries are `{id, n, receivedAtSec, record, answer?, seq}`:
+   `received` until an answer is recorded, `answered` after; terminal and unresolved entries carry
+   no record. **An entry keeps its whole record for 30 days from `receivedAtSec`** (the phone's
+   clock at append; a time in the future is not retired by age) or until it is the oldest of more
+   than 200, and only then is retired, with its ack item. Nothing is
    retired because a payment was "seen". An unreadable journal file stops all settling and
    answering until it reads; it is never treated as empty.
 2. **`WatchListenerService`** (Java, a `WearableListenerService` for `/mouthlife/brush/`):
    validates an item and appends it as `received` if the id is new. It pays nothing. It and the
    plugin both run the enumeration of §3.3.
 3. **`MouthLifePlugin`** (`@CapacitorPlugin(name = "MouthLifeAndroid")`, the existing bridge)
-   gains `watchJournal()` (a snapshot: cutoff, generation, entries), `watchAnswered({id, answer,
-   generation})` (journal first, synced; then the ack item is put), `watchErased({cutoffSec,
-   generation})`, `watchPushSettings({...})`, and a `watchRecords` event. The journal refuses a
-   `watchAnswered` whose generation is not its current one. Their TypeScript face
+   gains `watchJournal()` (a snapshot: header and entries), `watchAnswered({id, answer,
+   eraseId})` (journal first, `seq` allocated and synced; then the ack item is put),
+   `watchErased({id, superseded, cutoffMs, upToN?, answers})`, a kept-copy token bind,
+   `watchPushSettings({...})`, and a `watchRecords` event. The journal refuses a `watchAnswered`
+   whose `eraseId` is not its current one. Their TypeScript face
    goes in `src/engine/nativePlatform.ts` beside the other bridge calls; the page registers the
    listener **before** asking for the first snapshot, and overlapping drains are folded into one.
 4. **`src/engine/persistence/watchImport.ts`**, the twin of `AppCoordinator.importWatchBrush` +
@@ -223,11 +237,17 @@ durable **journal**, and TypeScript settles against it.
 
 **Settling one record: one serialized path, one save write.** A new `SaveSystem.settleWatchBrush`
 built on `commitBrushReward`'s body (absorb the stored save, refuse on a changed generation or
-suspended persistence), so the answer is computed from the save actually being committed:
+suspended persistence), so the answer is computed from the save actually being committed. It is
+synchronous and shares `settleBrush`'s one `settling` flag; no `await` runs under it, nobody
+waits, and a refused record is drained again. Each drain takes answered-but-lost entries first,
+then received ones, each in append order:
 
 1. Refuse, and leave everything as it is, when persistence is suspended, the generation changed,
-   or storage is the in-memory fallback (`getStorage` falls back to a `Map` that "succeeds";
-   settlement requires real `localStorage`, proved by a write-and-read-back probe).
+   the refreshed save's erase id differs from the drain's snapshot (or from the journal's), the
+   save has not yet adopted the journal's erase state, an erase is in progress in this page, or
+   storage is the in-memory fallback (`getStorage` falls back to a `Map` that "succeeds";
+   settlement requires real `localStorage`: `SaveSystem` not on the fallback, and a direct
+   write-and-read-back probe).
 2. On the refreshed candidate save, in this order (Apple's order in `importWatchBrush`):
    a stored answer for this id → return it, write nothing; else the erase cutoff (the later of
    the journal's and the save's): a record whose `brushAt ?? at` is at or before it → a zero
@@ -239,14 +259,14 @@ suspended persistence), so the answer is computed from the save actually being c
    (`backdateLimit`). The answer's `full` is `slotType === 'full'`.
 3. The answer `{id, ions, stamp, full, fullBrushAtMs?}` is appended to a local save field,
    `localWatchAnswers`, **in the same `writeSave` as the reward**. Marker, reward and the actual
-   answer land or fail together. `fullBrushAtMs` is the original brush's reminder time when it
-   was a full brush.
+   answer land or fail together. `fullBrushAtMs` is recomputed at each payment from that
+   payment's reward day, and is present iff `rewardInputs.fullBrush` (not the answer's `full`).
 4. After the write: `watchAnswered` is called, and `pacer:complete` is emitted only when a brush
-   was actually paid now (not for a stored answer, a zero from the cutoff, or a terminal entry). The full-brush
-   reminder time (`FULL_BRUSH_TIMES_KEY`, a separate key, as `settleBrush` writes it) is not
-   written "once" but **made true**: whenever a journal entry that is not terminal (below) is
-   reconciled against a stored answer carrying `fullBrushAtMs`, that time is added if absent. Adding the same time twice
-   changes nothing, so a crash between the save write and this write is mended at next start.
+   was actually paid now (not for a stored answer, a zero from the cutoff, or a terminal entry;
+   recovery at start is quiet). **Watch brushes are never written to `FULL_BRUSH_TIMES_KEY`.**
+   The reminder reader unites `readFullBrushTimes()` (phone brushes) with the `fullBrushAtMs` of
+   the save's `localWatchAnswers`, so a watch brush's reminder time lives and dies with its answer
+   in the one save write, and a re-pay replaces it.
 5. **Trimming needs the journal.** `localWatchAnswers` is trimmed only here, with the journal
    snapshot in hand: every id the journal still holds is kept, plus the newest 200 others (as
    `WatchImportLedger.keep`). `migrateSave` and the merges validate the field's shape and never
@@ -267,10 +287,13 @@ and a power loss can then undo them. No moment proves the save durable, so none 
 
 - `watchAnswered` records the answer and **keeps the whole record** for the retention period.
 - At every start, and before anything new settles, each `answered` entry in the journal is
-  checked against the save: answer present → nothing to do (and the ack is re-put if the brush
-  item is still there, §3.3); answer absent → the save lost that write, whenever and however,
-  and the record is settled again as if new (subject to the erase cutoff). The new answer is
-  recorded with a higher `seq` and delivered as a correction.
+  checked against the save: answer present and equal → nothing to do (and the ack is re-put if
+  the brush item is still there, §3.3); present but different → **the save's stored answer is the
+  truth** and the journal's a delivery record: the save's answer is recorded under a new `seq` and
+  delivered, nothing paid; answer absent → the save lost that write, whenever and however, and the
+  record is settled again as if new (subject to the erase cutoff). The new answer is recorded with
+  a higher `seq` and delivered as a correction. The page never overwrites a stored answer with a
+  zero.
 - A `received` entry whose id already has a stored answer (the app died between the save write
   and `watchAnswered`) is answered from the store, not paid again.
 - Because the reward and its answer are one write, the save can never hold one without the
@@ -279,52 +302,55 @@ and a power loss can then undo them. No moment proves the save durable, so none 
   payment. That is accepted and stated in §8.
 
 **Erase Save keeps Apple's contract** (`AppCoordinator.eraseSave`, `watchEraseCutoffDefaultsKey`),
-**and the journal is its authority across the two stores.**
+**and a clock-free erase identity decides recovery across the two stores.** The full rules and
+every crash point are in `docs/wearos-settlement-state-table.md` §3 and §7; in short:
 
-- **Order.** The page reads the journal snapshot, then calls `watchErased({cutoffSec,
-  generation, answers})`, where `answers` are the save's stored answers for the journal's ids;
-  the journal writes that **first**, and it is awaited. Then the fresh save is written, carrying
-  over `localWatchAnswers` (without their `fullBrushAtMs`) and holding the same
-  `localWatchEraseCutoffSec` and generation in its own write.
-- **Entries from before the erase become terminal.** In the same journal write, every entry
-  dated at or before the cutoff is reduced to `{id, answer, seq, terminal}`: its known answer
-  (the journal's, else the one passed in from the save, for a `received` entry whose payment had
-  landed), else zero. The brush's details are gone, as the privacy notice promises. A terminal
-  entry is only ever delivered: it is never paid, never re-paid after a rollback, never repairs
-  the reminder times (which the erase cleared, `clearBrushNotes`), and emits no `pacer:complete`.
-  A resend of its id gets its answer.
-- **Which way recovery runs is decided by the cutoffs, which only move forward**, never by the
-  generations merely differing:
-  - journal cutoff later than the save's (the app died between the two writes, or the fresh save
-    was rolled back): start-up carries the erase out again in the save from the journal's cutoff,
-    before any drain;
-  - save cutoff later than the journal's (the journal write failed): the save is **never** erased
-    again. The fresh save also holds `localWatchErasePending`; while it is set no watch record is
-    settled or answered, and `watchErased` is retried at every start and every return to the
-    app until the journal takes it, which clears the flag;
-  - cutoffs equal with the flag still set (the retry reached the journal and the app died before
-    clearing the flag): the erase is complete; the flag is cleared, nothing is erased, progress
-    since the reset stays, and settlement resumes;
-  - neither store holds the new cutoff (the journal write failed and the fresh save was rolled
-    back too): the erase did not happen, the old save is back whole and says so by being there,
-    and both stores agree; nothing is half-erased.
-- **An old brush that first arrives after the erase is terminal on arrival.** The journal
-  applies its own cutoff when appending: a record whose `brushAt ?? at` is at or before it is
-  stored as `{id, answer: zero, seq, terminal}` with no details, and its zero ack is put by the
-  native side. The page stores the zero answer silently when it next settles: no payment, no
-  reminder time, no `pacer:complete`. (Step 2's cutoff branch is the same rule, for a record the
-  page meets before the journal's cutoff is in place; it too emits nothing.)
-- On Android, Settings reports the erase as complete once the journal has the marker; if it could
-  not be written, the save is cleared at once all the same (the promise to erase comes first) and
-  the pending rule above holds watch rewards back until it is.
+- **Identity.** The save holds, in its own key, `localEraseId` (absent = root),
+  `localEraseSuperseded` (the ids its lineage replaced, newest 16), `localWatchEraseCutoffMs` and
+  `localWatchEraseUpToN` (the journal's append bound at the erase, absent when the journal could
+  not be read). The journal holds the current id and the ids it has seen. There is no pending
+  flag and no journal generation: "pending" means the journal does not hold the save's id. The
+  cutoff is used only for the brush-date test and never moves back along a lineage:
+  `cutoffMs = max(now, the erased save's cutoff, the journal's when known)`.
+- **Order.** The page enters "erase in progress" (no settling until the fresh save is written),
+  reads the journal snapshot, then calls `watchErased({id, superseded, cutoffMs, upToN, answers})`,
+  where `answers` are the save's stored answers for the journal's ids; it is awaited and its result
+  checked. Then the **whole** `eraseBackToFirstLaunch` runs, ending with the fresh save carrying
+  over `localWatchAnswers` (without their `fullBrushAtMs`) and the new id, list, cutoff and bound.
+  `resetToFreshSave` reports whether its write landed.
+- **Every entry the journal holds when it takes an erase becomes terminal, whatever its date**
+  (on a late retry: `n <= upToN`, or dated at or before the cutoff). A terminal entry is reduced
+  to `{id, n, receivedAtSec, answer, seq, terminal}` (the original receive time kept, so retention
+  still runs from it): the save's answer wins, else the journal's; an entry with
+  neither is left unresolved and answered at the next drain. The brush's details are gone, as the
+  privacy notice promises. A terminal entry is only ever delivered: never paid, never re-paid
+  after a rollback, no reminder time, no `pacer:complete`.
+- **Reconciliation, at every start and before every drain, by id only:** a default save from
+  `load` outcome `new` or `unreadable` (marked in its first write) adopts the journal's id and
+  cutoff and erases nothing; ids equal → settle; the save's id seen by the journal but not current
+  → the whole erase runs again before Home shows; the save's id unseen → `watchErased` is retried
+  at every start and return, and nothing settles meanwhile. If both the journal write and the
+  fresh save write fail, the heap holds the fresh save, every later save write tries to store it,
+  and Settings does not report the watch part complete; a power loss that also undoes it brings
+  the old save back, and both stores agree.
+- **Native never originates an answer.** An old brush that first arrives after the erase is
+  appended as `{id, n, receivedAtSec, terminal, unresolved}` with no details and no ack; the next drain answers
+  it with the save's stored answer, else zero. Unresolved entries are not retired by age until
+  they are answered. The
+  page stores nothing new for it and emits nothing.
+- **The phone's own erase is hardened on every platform:** the unfinished-brush note stores the
+  save's erase id and is paid only into a save with the same id; a kept copy of an old or
+  unreadable save carries its lineage, or a capture token that the journal binds to its current
+  erase id, and any other copy is removed at start (state table §3.3, §3.4).
 - Results: an already-paid resend gets its stored answer; a brush from before the erase that the
   phone never saw gets a zero answer and nothing is paid, logged or shown; a drain in flight is
-  refused by the generation check (in `settleWatchBrush` and in the journal) and re-read; the
-  first brush after the erase pays normally. The settings revision counter is kept, so the watch
+  refused by the erase-id check (in `settleWatchBrush` and in the journal) and re-read; the first
+  brush after the erase pays normally. The settings revision counter is kept, so the watch
   accepts the reset settings.
 
-**The local fields stay local.** `localWatchAnswers`, `localWatchEraseCutoffSec` and
-`localWatchErasePending` are stripped
+**The local fields stay local.** `localWatchAnswers`, `localEraseId`, `localEraseSuperseded`,
+`localWatchEraseCutoffMs`, `localWatchEraseUpToN`, `localWatchCutoffUnknown` and
+`localKeptCopyCapture` are stripped
 by `encodeSaveToSyncCode` and the backup download (a test decodes a code and finds none of the keys;
 Sync Code bytes are unchanged); `migrateSave` validates them (trimming as in step 5); `mergeSaves`,
 `mergeConcurrentSaves` (which rebuilds the save field by field) and import always keep this
@@ -436,7 +462,7 @@ JVM, Vitest, Swift and render tests only) or **emulator** / **device**.
    the journal file, WebView storage as the process sees it, and WebView storage as it is on
    disk; a process restart does **not** flush, and a power loss drops what is not on disk. Cases:
    death before the journal append; after append, before settle; after the save write, before
-   `watchAnswered` (and before the reminder-time write); after `watchAnswered`, before the ack is
+   `watchAnswered`; after `watchAnswered`, before the ack is
    put, then a restart (the ack is re-put from enumeration); ack received by the watch → phone
    restarts and sees the payment → power loss rolls the save back (re-paid once, correction
    delivered, also to a watch that was off and had already deleted its brush item); 201
@@ -448,13 +474,15 @@ JVM, Vitest, Swift and render tests only) or **emulator** / **device**.
    retried, then released; the save not erased twice) and, separately, by a rolled-back one; a
    pre-erase full brush whose answer is carried over (reminder times stay empty); a pre-erase
    `received` entry with and without a landed payment (stored answer, or zero); a crash after a
-   successful retry and before the pending flag is cleared (completed, not erased again); an old
-   brush first arriving after the erase (terminal zero, ack survives restart and resend, no
-   details kept, no event, no reminder time). Each erase case is followed by a restart, a resend
+   successful retry (ids agree: completed, not erased again); an old brush first arriving after
+   the erase (unresolved terminal entry, no ack until the next drain answers it with the save's
+   stored answer or zero; that answer survives restart and resend, no details kept, no event, no
+   reminder time). Each erase case is followed by a restart, a resend
    of an old id, a new brush (paid), and an unseen brush dated between the previous cutoff and
    the attempted one: zero wherever either store kept the new cutoff, and ordinary settlement
    against the restored save in the both-lost case. A stale `watchAnswered` after an erase is
-   refused.
+   refused. The complete list, with the erase-identity, phone-note, kept-copy, serial-queue and
+   reminder-reader cases, is the row list of `docs/wearos-settlement-state-table.md`.
    Each ends with exactly one payment or a zero answer, and a delivered answer that matches what
    the save holds.
 3. **Compose UI tests, desk** (screenshot tests on the JVM): every face at small round (192 dp),
@@ -508,7 +536,11 @@ JVM, Vitest, Swift and render tests only) or **emulator** / **device**.
 - **Settlement durability** (§3.4): the journal (file and directory synced) is the only store
   assumed durable; the fault-injection tests are the guard. A payment lost with a WebView write
   is re-paid, once per loss, possibly with a different answer; a save rolled back more than 30
-  days or 200 watch brushes later is not recovered. W0a confirms on the build that the journal's
+  days or 200 watch brushes later is not recovered. **Double-pay horizon (Owner decision 2026-12-04: accepted, same horizon as Apple's 200-id ledger):** once a watch brush's id has left both the journal (30 days
+  or 200 entries) and the save's newest 200 other answers, a resend is paid again into a save that
+  still has the first payment; Apple's 200-id ledger has the same horizon. The phone's side keys
+  (reminder times, paid list) are assumed to commit in order; every watch invariant holds when
+  each `localStorage` key rolls back on its own. W0a confirms on the build that the journal's
   sync calls do what is assumed on app-private storage before W1 freezes the fixtures.
 - **Data Layer pairing rules:** same id and certificate; a debug/release mix silently delivers
   nothing. §5 and the certificate check guard it.
@@ -547,17 +579,17 @@ provisional (§8). "Entry" is what must be true to start; "Exit" is the acceptan
 | A0 | **Apple Watch: Done redesign, stage titles that are not buttons** (§2), new words. | desk, then owner's wrist | Owner's current watch test finished (for the wrist check only). | Render captures at 40 / 41 / 49 mm, en + de, largest text, looked at; `swift test`; watchOS build; owner's wrist. | 1–1.5 |
 | W0a | **Toolchain, build only.** Owner answers Q1–Q9. Empty `:wear` builds on AGP 8.13 / JDK 21; versions and `targetSdk` pinned; two-artifact comparison shows the phone bundle unchanged; merged manifests listed; `wearqa` identity; journal file-and-directory sync confirmed (§8). | desk | Q9: start now (owner). | Build log; comparison and manifest output in the run log. | 1 |
 | W1 | **Fixtures and the Kotlin core.** Pure Swift reducer drawn out of `WatchController`; generator and currency test; Kotlin `ritual/` and `session/`; copy table. | desk | W0a. | Kotlin replays every ritual, controller and codec vector; `swift test` and Apple builds green; reviewed with A0. | 4 |
-| W2a | **Phone settlement in TypeScript** against a fake journal: `settleWatchBrush`, `watchImport.ts`, local fields, erase, merge. It starts by writing §3.4 out as a state table (journal × save-in-memory × save-on-disk × Data Items, every crash point, expected result), reviewed before the settlement fixtures are frozen. | desk | W1's codec fixtures. | Settlement fixtures and the fault-injection list of §6.2 pass, with the real save loader and the three-layer fakes; Sync Code byte test; full web suite and `tsc`. | 3–4 |
+| W2a | **Phone settlement in TypeScript** against a fake journal: `settleWatchBrush`, `watchImport.ts`, local fields, erase identity and reconciliation, merge, the reminder reader's union; and two hardening changes to the phone's own Erase Save on every platform (the unfinished-brush note and the kept copies carry the erase identity: `pendingBrush.ts`, `SaveSystem.keepCopy`, `resetToFreshSave`, `load`). It starts by writing §3.4 out as a state table (`docs/wearos-settlement-state-table.md`), reviewed before the settlement fixtures are frozen. | desk | W1's codec fixtures. | Every row of the state table passes as a fixture, with the real save loader and the three-layer fakes (per-key rollback); Sync Code byte test; full web suite and `tsc`. | 4–5 |
 | W3 | **Watch faces in Compose** (§2 rules, mirror orientation). | desk | W1; Q8 answered. | Compose screenshot tests over sizes, scales and languages; captures compared with `docs/watch-captures`. | 4–5 |
 | W0b | **Paired-emulator spike.** Throwaway Data Layer round trip on `wearqa`; wrist-down candidates (a) and (b) measured against §3.2. | emulator | W0a; emulators free (owner's device test over). | Measurements and the chosen design recorded here; foreground-service type named if (b). | 1–1.5 |
-| W4 | **Watch runtime:** clock, files, Ongoing Activity, haptics, voice, music, ambient stills, the W0b design. | desk + emulator | W1, W0b. | Unit tests; emulator ritual with the diary showing one cue per tick and the §3.2 criteria (provisional). | 3–5 |
+| W4 | **Watch runtime:** clock, files, Ongoing Activity, haptics, voice, music, ambient stills, the W0b design. Session ids come from `WatchSessionId.new()`: upper-case UUID strings, as Swift's `UUID().uuidString` writes them, never `java.util.UUID.toString()`'s lower case (the phone keys payments and Data Item paths by the exact string). | desk + emulator | W1, W0b. | Unit tests; emulator ritual with the diary showing one cue per tick and the §3.2 criteria (provisional). | 3–5 |
 | W4b | **Tile and complication.** A "Brush" Tile and a complication that open Ready, localized, with TalkBack labels. | desk, emulator | W4. | Tile and complication render on the emulator in all locales; tapping opens Ready. | 1 |
-| W5 | **Transport and phone native:** watch outbox and reconcile; `WatchJournal`, `WatchListenerService`, plugin methods, TS wiring to the real journal, settings push. | desk + emulator | W2a, W4; controls release out (rides the next phone build). | Journal tests; §6.4 and §6.5 on paired emulators; phone release guard still passes. | 4–5 |
+| W5 | **Transport and phone native:** watch outbox and two-way reconcile; `WatchJournal` (header: current erase id, seen erase ids, cutoff, append counter, journal-wide `seq` counter, kept-copy token bindings), `WatchListenerService`, the serial put/delete queue, plugin methods, TS wiring to the real journal, settings push. | desk + emulator | W2a, W4; controls release out (rides the next phone build). | Journal tests; §6.4 and §6.5 on paired emulators; phone release guard still passes. | 4–5 |
 | W6 | **Emulator QA:** §6.5 and §6.6 in full, TalkBack, large text, eight languages, independent post-code review. | emulator | W5. | Run-log entry with evidence per check; no open must-fix. | 2–3 |
 | W7 | **Physical watch acceptance** (§6.7) and its fixes. | device | W6; Q1 (a watch in hand). | Owner's wrist; run-log entry. | 1–2 + fixes |
 | W8 | **Packaging and Play:** validator and runbook change for version codes; `check-wear-bundle`; signed bundles; both bundle checks from a clean commit; form factor, screenshots, privacy sentence; internal track pair; phone receiver to production; then public Wear OS. | desk + owner | W7; Q5 answered. | Checks exit 0; owner uploads; public Wear only after the receiver phone build is in production. | 1.5 + owner forms and Google's review |
 
-Total: about 26–33 development days including A0, before fixes from W7.
+Total: about 27–34 development days including A0, before fixes from W7.
 
 ## 11. Where it sits in the sprint, and what runs in parallel
 
@@ -603,3 +635,81 @@ safety definitions), which W0a and W8 re-check, and everything that needs a devi
 
 Raw reviewer output is kept outside the repository on the Mac that ran it
 (`/private/tmp/mouthlife-wearos-plan-reviews/`).
+
+## 13. W0a record (2026-12-04, desk only)
+
+Built on this Mac with `JAVA_HOME=/opt/homebrew/opt/openjdk@21` (21.0.13.1), Gradle 8.14.3,
+AGP 8.13.0. No emulator or device was started; nothing was installed anywhere.
+
+**Versions pinned** (`android/wear/versions.gradle`; plugins in `android/settings.gradle`). Each
+is the newest stable release that builds on AGP 8.13 with `compileSdk 36`: the next releases of
+Compose UI (1.12.0 on), Wear Compose (1.7.0 on) and `androidx.core` (1.19.0 on) declare
+`minCompileSdk=37` and `minAndroidGradlePluginVersion=9.1.0` in their AAR metadata, so they need
+AGP 9, which this project does not take.
+
+| Piece | Version |
+| --- | --- |
+| Kotlin Android + Compose compiler plugins | 2.5.0 (warns that `kotlin-android` is no longer needed under AGP 9: expected on AGP 8) |
+| Compose BOM | 2026.06.01 (UI, foundation, runtime 1.11.4) |
+| Wear Compose material3, foundation | 1.6.2 |
+| `activity-compose` | 1.12.4 |
+| `core-ktx` | 1.18.0 |
+| `wear-ongoing` (W4) | 1.1.1 |
+| `play-services-wearable` (W5) | 20.0.1 |
+| JUnit; `kotlinx-serialization-json` (tests only) | 4.13.2; 1.13.0 |
+
+**SDK levels:** `minSdk 30`, `compileSdk 36`, **`targetSdk 36`**. Play's page, read on
+4 December 2026: from 31 August 2026 new apps and updates must target API 36, "except for Wear OS
+and Android Automotive OS apps, which must target Android 15 (API level 35) or higher". 36 is
+above that floor, equals the phone's and `compileSdk`, and is the level W0b measures wrist-down
+behaviour on (with the oldest supported image, API 30).
+
+**Phone bundle unchanged.** `:app:bundleRelease` from the same synced release web build
+(`npm run build && npm run android:sync` at `ec23851`; the release guard ran both times and
+passed, the second time as "web sources unchanged up to HEAD") before the module (`ec23851`) and
+after (`08c387f`), then `node scripts/android-compare-bundles.mjs before.aab after.aab`:
+"identical: 511 entries compared (signature files aside)". The two unsigned bundles are in fact
+byte for byte the same (SHA-256 `c213942c…8534dfb`), and the phone's merged release manifest is
+unchanged. As a control, the same script lists 631 differences between the phone and watch
+bundles. `npm run android:check-bundle -- after.aab --min-version-code 4` prints OK; with 5 it
+refuses versionCode 5, as it should until the next phone code.
+
+**Merged manifests** (`:wear` release; `aapt2 dump badging` on the release APK):
+
+- package `org.mouthlife.plaque`, versionCode 1000001, versionName 1.0.2, min 30, target 36;
+- features: `android.hardware.type.watch` (declared), `android.hardware.faketouch` (implied by
+  aapt; every touchscreen watch has it);
+- permissions: `VIBRATE`, and `org.mouthlife.plaque.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`
+  (signature level, added by `androidx.core`; the phone's merged manifest carries the same one).
+  No `INTERNET`: no dependency asks for it (the build warns that the `tools:node="remove"` guard
+  has nothing to remove; it stays as a guard, as on the phone);
+- meta-data: `com.google.android.wearable.standalone=false`, `com.google.android.gms.version`;
+- components merged in by libraries: Play services' `GoogleApiActivity` (not exported),
+  `androidx.startup.InitializationProvider` (emoji2, lifecycle, profile installer; not
+  exported), `ProfileInstallReceiver` (exported, guarded by `android.permission.DUMP`);
+  optional `uses-library` entries `wear-sdk`, `androidx.window.extensions`,
+  `androidx.window.sidecar`;
+- `allowBackup=false`, the same `data_extraction_rules.xml` as the phone, and `backup_rules.xml`
+  for API 30.
+  `android:check-wear-bundle` (W8) should accept exactly these permissions plus whatever the W0b
+  runtime design adds (a foreground-service type, if chosen).
+
+**`wearqa` identity.** `-PmouthlifeQaId=wearqa` (`android/qa-identity.gradle`, applied by both
+modules) gives the debug builds `org.mouthlife.plaque.wearqa`; checked with `aapt2`: phone
+debug `org.mouthlife.plaque.wearqa` versionCode 5, watch debug `org.mouthlife.plaque.wearqa`
+versionCode 1000001, both signed by the same debug certificate (SHA-256 `7a16abdd…4ef1e242`).
+With the property set, `:wear:bundleRelease` and `:app:assembleRelease` fail before building
+anything, and a name that is not lower-case ending in `qa` is refused. Without it, every build
+is as before. Use: `./gradlew :app:assembleDebug :wear:assembleDebug -PmouthlifeQaId=wearqa`.
+
+**Journal file and directory sync (§8).** `WatchJournal` lives in `:app`, whose `minSdk` is 24,
+so `java.nio.file` and `FileChannel.open(Path)` (API 26) are not available to it. The durable
+replace uses: write `journal.json.tmp`, `FileOutputStream.getFD().sync()` (fsync, API 1),
+`android.system.Os.rename` (rename(2), atomic within one directory, API 21), then
+`Os.open(dir, OsConstants.O_RDONLY, 0)` + `Os.fsync` + `Os.close` on the app-private directory
+(API 21; Linux allows fsync on a directory opened read-only). `androidx.core.util.AtomicFile`
+syncs the file but not the directory, so it is not enough on its own. Confirmed on the desk:
+API levels read from the SDK's `api-versions.xml`, and a probe using exactly these calls compiles
+against `android-36`. Not confirmed: the behaviour on a running device (whether the rename
+survives a power cut), which no desk test can show; W5's instrumented journal test runs the
+calls on the emulator, and the power-loss case stays an assumption, as §8 says.

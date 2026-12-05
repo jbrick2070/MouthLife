@@ -1,0 +1,20 @@
+// The Wear OS module's SDK levels and library versions, pinned in W0a (docs/wearos-plan.md §3.2,
+// §4 and its W0a record). Each is the newest stable release that builds with the toolchain kept
+// for the phone app: AGP 8.13.0, Gradle 8.14.3, JDK 21, compileSdk 36. Newer AndroidX releases
+// (Compose UI 1.12+, Wear Compose 1.7+, core 1.19+) require compileSdk 37 and AGP 9.1, which this
+// project does not take. The Kotlin and Compose compiler plugin version is in ../settings.gradle
+// (a plugins block can only read a literal).
+ext {
+    wearMinSdk = 30        // Wear OS 3: Pixel Watch 1 and Galaxy Watch4 onward
+    wearCompileSdk = 36
+    wearTargetSdk = 36     // Play's floor for Wear OS is API 35 (re-checked 2026-12-04); 36 matches the phone
+
+    composeBomVersion = '2026.06.01'          // Compose UI / foundation / runtime 1.11.4
+    wearComposeVersion = '1.6.2'              // androidx.wear.compose material3 + foundation
+    activityComposeVersion = '1.12.4'
+    coreKtxVersion = '1.18.0'
+    wearOngoingVersion = '1.1.1'              // Ongoing Activity (WO-V4), used from W4
+    playServicesWearableVersion = '20.0.1'    // Data Layer, used from W5
+    junitVersion = '4.13.2'
+    kotlinxSerializationJsonVersion = '1.13.0' // tests only: reads tests/fixtures/watchRitual.json
+}

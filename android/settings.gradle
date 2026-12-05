@@ -1,4 +1,18 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+    plugins {
+        // Kotlin and its Compose compiler, for :wear only (wear/versions.gradle has the rest)
+        id 'org.jetbrains.kotlin.android' version '2.5.0'
+        id 'org.jetbrains.kotlin.plugin.compose' version '2.5.0'
+    }
+}
+
 include ':app'
+include ':wear'
 include ':capacitor-cordova-android-plugins'
 project(':capacitor-cordova-android-plugins').projectDir = new File('./capacitor-cordova-android-plugins/')
 
