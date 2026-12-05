@@ -6336,7 +6336,7 @@ enum L10nCatalogs {
 "Toggle Sound":"소리 켜기/끄기",
 "Pause Game ({0})":"게임 일시정지 ({0})",
 "Pause Game":"게임 일시정지",
-"🌊 Surge is full! Press {0} or tap Surge to blast a fluoride wave.":"🌊 파동이 꽉 찼어요! {0}를 누르거나 파동을 탭해 불소 물결을 쏘세요.",
+"🌊 Surge is full! Press {0} or tap Surge to blast a fluoride wave.":"🌊 파동이 꽉 찼어요! {0}을(를) 누르거나 파동을 탭해 불소 물결을 쏘세요.",
 "🎮 Stick + {0}: Scrub • {1} Floss • {2} Surge • {3} Scan • {4} Pause":"🎮 스틱 + {0}: 닦기 • {1} 치실 • {2} 파동 • {3} 스캔 • {4} 일시정지",
 "{0}: Scrubs while you move":"{0}: 움직이는 동안 문질러요",
 "🎮 Stick: Scrubs while you move • {0} Floss • {1} Surge • {2} Scan • {3} Pause":"🎮 스틱: 움직이는 동안 문질러요 • {0} 치실 • {1} 파동 • {2} 스캔 • {3} 일시정지",
