@@ -1,7 +1,7 @@
 import Foundation
 
 /// The Apple Watch's words: one or two per screen, big enough to read at arm's length in a mirror,
-/// in the same eight languages as the brushing coach. (Kept here, like BrushCoachCopy, rather than
+/// in the same ten languages as the brushing coach. (Kept here, like BrushCoachCopy, rather than
 /// in the web's string list: the web has no watch.)
 public enum WatchWord: String, CaseIterable, Sendable {
     case brush, floss, rinse, start

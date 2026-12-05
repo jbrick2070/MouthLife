@@ -26,9 +26,11 @@ The audience is everyone who brushes: all ages. Nothing here is worded or design
   could be earned), or a status line until the phone answers.
 - Wrist taps for every cue, the one-word voice ("Brush", "Two"–"Four", "Floss", "Rinse", "Done";
   honours the phone's voice-coach switch), and the three stage songs.
-- The coach's eight languages (`CoachLanguage`: en, es, fr, ja, zh, ko, pt, de; the owner's "7
-  locales" are the seven translations beside English). The language is the one chosen on the
-  phone, which may differ from the watch's own locale.
+- The coach's ten languages (`CoachLanguage`: en, es, fr, ja, zh, zh-Hant, zh-HK, ko, pt, de; the
+  owner's "7 locales" were the seven translations beside English before Traditional Chinese came
+  in two kinds: zh-Hant as written in Taiwan, and zh-HK, written Traditional on screen with
+  spoken-Cantonese wording for voice cues, which reads zh-Hant's word wherever it has none of its
+  own). The language is the one chosen on the phone, which may differ from the watch's own locale.
 - Rewards paid once on the phone, by session id, with the Apple side's semantics (§3.4).
 - Owner feedback from the Apple Watch test on 4 December, applied to **both** watches (§2).
 
@@ -58,7 +60,7 @@ from the start on Wear OS.
    - "Done!" / "Good try!";
    - the reward as the largest text after the smile: `+N F⁻` at about `w * 0.18`, the star beside it;
    - one status line at `w * 0.10` or more, with room for two lines: "Sending to iPhone" → "Sent"
-     (new word, eight languages) once the answer is in; "Saved on watch" while the phone cannot be
+     (new word, ten languages) once the answer is in; "Saved on watch" while the phone cannot be
      reached or its app is not known to be there. On Wear OS: "Sending to phone" / "Sent".
    - "Spit out" stays after a rinse; OK stays a full-width button at the bottom.
    - If the pieces do not fit the smallest screen at the largest text size, the face scrolls with
@@ -385,7 +387,7 @@ watch's saved last result, so it survives a restart), once the phone app has bee
   (`BrushCoachCopy.quadrantLabel`) and the spoken words; a script writes the Kotlin table (keyed
   by coach language, not Android resource locale, since the phone's language wins) and a test
   fails when stale. New words ("Sent", "Sending to phone", "Install MouthLife on your phone",
-  "Last brush") are added in eight languages and reviewed like the other locale work.
+  "Last brush") are added in ten languages and reviewed like the other locale work.
 - **Timings:** the Kotlin constants (120 / 45 / 60 s, 2 s grace, 600 s wait, 20 s minimum, 30 min
   resume) are asserted against values in the fixture file, which Swift writes from `GameConfig`.
 
@@ -585,7 +587,7 @@ provisional (§8). "Entry" is what must be true to start; "Exit" is the acceptan
 | W4 | **Watch runtime:** clock, files, Ongoing Activity, haptics, voice, music, ambient stills, the W0b design. Session ids come from `WatchSessionId.new()`: upper-case UUID strings, as Swift's `UUID().uuidString` writes them, never `java.util.UUID.toString()`'s lower case (the phone keys payments and Data Item paths by the exact string). | desk + emulator | W1, W0b. | Unit tests; emulator ritual with the diary showing one cue per tick and the §3.2 criteria (provisional). | 3–5 |
 | W4b | **Tile and complication.** A "Brush" Tile and a complication that open Ready, localized, with TalkBack labels. | desk, emulator | W4. | Tile and complication render on the emulator in all locales; tapping opens Ready. | 1 |
 | W5 | **Transport and phone native:** watch outbox and two-way reconcile; `WatchJournal` (header: current erase id, seen erase ids, cutoff, append counter, journal-wide `seq` counter, kept-copy token bindings), `WatchListenerService`, the serial put/delete queue, plugin methods, TS wiring to the real journal, settings push. | desk + emulator | W2a, W4; controls release out (rides the next phone build). | Journal tests; §6.4 and §6.5 on paired emulators; phone release guard still passes. | 4–5 |
-| W6 | **Emulator QA:** §6.5 and §6.6 in full, TalkBack, large text, eight languages, independent post-code review. | emulator | W5. | Run-log entry with evidence per check; no open must-fix. | 2–3 |
+| W6 | **Emulator QA:** §6.5 and §6.6 in full, TalkBack, large text, ten languages, independent post-code review. | emulator | W5. | Run-log entry with evidence per check; no open must-fix. | 2–3 |
 | W7 | **Physical watch acceptance** (§6.7) and its fixes. | device | W6; Q1 (a watch in hand). | Owner's wrist; run-log entry. | 1–2 + fixes |
 | W8 | **Packaging and Play:** validator and runbook change for version codes; `check-wear-bundle`; signed bundles; both bundle checks from a clean commit; form factor, screenshots, privacy sentence; internal track pair; phone receiver to production; then public Wear OS. | desk + owner | W7; Q5 answered. | Checks exit 0; owner uploads; public Wear only after the receiver phone build is in production. | 1.5 + owner forms and Google's review |
 

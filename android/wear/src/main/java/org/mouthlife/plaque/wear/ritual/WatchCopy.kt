@@ -5,14 +5,29 @@ package org.mouthlife.plaque.wear.ritual
  * Wear-only words, quarter headlines and spoken words). The table is generated from Swift.
  */
 object WatchCopy {
-    private fun <T> pick(table: Map<String, T>, lang: CoachLanguage): T =
-        table[lang.code] ?: table.getValue(CoachLanguage.ENGLISH.code)
+    /** This language's row, else the row its [CoachLanguage.copyFallback] chain reaches, else English's (Swift `row(in:)`). */
+    internal fun <T> pick(table: Map<String, T>, lang: CoachLanguage): T {
+        var at: CoachLanguage? = lang
+        while (at != null) {
+            table[at.code]?.let { return it }
+            at = at.copyFallback
+        }
+        return table.getValue(CoachLanguage.ENGLISH.code)
+    }
 
-    fun word(w: WatchWord, lang: CoachLanguage): String =
-        pick(WatchCopyTable.watchWords, lang)[w.raw] ?: WatchCopyTable.watchWords.getValue("en").getValue(w.raw)
+    /** One word, following the fallback chain word by word, else English's (Swift `value(_:in:)`). */
+    internal fun <V> value(table: Map<String, Map<String, V>>, key: String, lang: CoachLanguage): V {
+        var at: CoachLanguage? = lang
+        while (at != null) {
+            table[at.code]?.get(key)?.let { return it }
+            at = at.copyFallback
+        }
+        return table.getValue(CoachLanguage.ENGLISH.code).getValue(key)
+    }
 
-    fun word(w: WearWord, lang: CoachLanguage): String =
-        pick(WatchCopyTable.wearWords, lang)[w.raw] ?: WatchCopyTable.wearWords.getValue("en").getValue(w.raw)
+    fun word(w: WatchWord, lang: CoachLanguage): String = value(WatchCopyTable.watchWords, w.raw, lang)
+
+    fun word(w: WearWord, lang: CoachLanguage): String = value(WatchCopyTable.wearWords, w.raw, lang)
 
     /** The surface being brushed, as one word. */
     fun surface(s: BrushSurface, lang: CoachLanguage): String = when (s) {
