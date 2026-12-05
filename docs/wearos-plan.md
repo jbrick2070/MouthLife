@@ -989,7 +989,10 @@ needs a Play declaration and review). What the system can do, and what the app d
 - a partial wake lock (`MouthLife:brush`, its own 180 s limit) with the service; released at every
   pause, Start card and Done;
 - the service's notification is the Ongoing Activity's (one notice, id 1); after the service goes it
-  is posted again for a ritual still under way, or taken down.
+  is posted again for a ritual still under way, or taken down;
+- each start carries the hold's number, so the old service ending just after a renewal (seen on the
+  Wear OS 6 emulator: an early Floss stops one service and starts the next in the same moment) never
+  pauses the new hold; checked there, the floss ran on at the watch face.
 
 **4. `POST_NOTIFICATIONS` vs the service's notification: both.** The service runs without the
 permission (its notice is then hidden), so the brush, the taps and the voice never depend on it.
@@ -1030,6 +1033,10 @@ notice without permission, media taps on API 36 and 30, the permission list, the
 `NoticePermissionTest` (4), `AmbientSupportTest` (3), and four new runtime tests for the per-stage
 hold (one W4a test renamed: a new brush from Done is now held anew, without a gap, instead of
 carrying the old hold). Red runs logged before the code (`logs/w0b-red-run*.log`).
+`tests/wearModule.test.ts` pins the manifest's permission list and the one `shortService` service.
+Release lint asks for `androidx.fragment` 1.3.0+ before the ActivityResult API (the complication
+library brings 1.1.0); `MainActivity` is a `ComponentActivity` with no fragment, so that one check
+is suppressed on the one property rather than moving a dependency.
 
 **Still open:** the Data Layer round trip (W5, needs the companion app); the physical wrist (W7),
 including the CPU sleeping in ambient, real haptics and the speaker; Q7's music switch.
