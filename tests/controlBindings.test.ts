@@ -19,6 +19,7 @@ interface Fixture {
     keys: Row[];
     legacyMac: { hid: number; action: string }[];
     legacyMacUnbound: number[];
+    iosKeys: { presses: { layout: string; characters: string; keyCode: number; code: string; token: string }[] };
   };
 }
 
@@ -51,6 +52,18 @@ describe('physical key table (A1)', () => {
     expect(hidFromCode('')).toBeNull();
     expect(codeFromHid(70)).toBeNull();
     expect(macKeyCodeFromHid(70)).toBeNull();
+  });
+
+  it('iPad and iPhone: the same physical key gives the same token under every layout (3.3)', () => {
+    // iOS reads UIKey.keyCode, whose raw value is the HID usage; the web reads KeyboardEvent.code.
+    // Both must land on one token for W A S D, L, ;, ' and P, whatever character the layout types.
+    const presses = fixture.bindings.iosKeys.presses;
+    expect(new Set(presses.map((p) => p.layout))).toEqual(new Set(['US', 'French', 'Russian', 'Japanese Kana']));
+    for (const p of presses) {
+      expect(hidToken(p.keyCode), `${p.layout} ${p.characters}`).toBe(p.token);
+      expect(codeFromHid(p.keyCode), `${p.layout} ${p.characters}`).toBe(p.code);
+      expect(hidFromCode(p.code), `${p.layout} ${p.characters}`).toBe(p.keyCode);
+    }
   });
 
   it("names only table rows in the Mac's defaults, each row once", () => {
