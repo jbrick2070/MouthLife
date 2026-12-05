@@ -234,6 +234,16 @@ public struct ControlResolver: Sendable {
         for t in tokensOf[.scrub] ?? [] where held[t] != nil { scrubSuppressed.insert(t) }
     }
 
+    /// The toggleAutoScrub action (§2.7, F5), in this order: the read-modify-write of the stored value
+    /// (`raw`, nil when no key is stored) first, then `resetScrub` with the new mode, never a let-go.
+    /// The adapter stores the returned value and shows the toast that names the way back.
+    public mutating func toggleAutoScrub(stored raw: String?) -> (raw: String, scrubMode: ScrubMode) {
+        let next = ControlSettings.withToggledAutoScrub(raw)
+        let mode = ControlModel.parse(next).scrubMode
+        resetScrub(mode)
+        return (next, mode)
+    }
+
     /// A new table or settings: implies `letGo()`.
     public mutating func setTable(_ table: BindingTable, settings: Settings) {
         index(table)
@@ -270,7 +280,7 @@ public struct ControlResolver: Sendable {
         }
         u.scrubWhileMoving = settings.scrubMode == .auto
         u.flossHeld = settings.flossMode == .repeat && actionHeld(.floss)
-        u.surgeAuto = settings.surgeMode == .autoFire
+        u.surgeAuto = ControlModel.surgeModeInForce(settings.surgeMode) == .autoFire
         return u
     }
 

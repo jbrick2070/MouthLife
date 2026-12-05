@@ -153,6 +153,25 @@ export function withScrubWhileMoving(raw: string | null, on: boolean): string {
 }
 
 /**
+ * The value to store after the toggleAutoScrub action (pad RB after 2.12; §2.7), by read-modify-write:
+ * from auto, back to the stored `scrubModeBeforeAuto` (hold when it is missing or not hold or toggle,
+ * which is then kept as it was); otherwise the current mode (repaired to hold if bad) is saved there and
+ * the mode becomes auto. Everything else is kept. Twin: `ControlSettings.withToggledAutoScrub`.
+ */
+export function withToggledAutoScrub(raw: string | null): string {
+  const obj: Record<string, unknown> = storedObject(raw) ?? { v: 1 };
+  const current = asScrubMode(obj.scrubMode) ?? 'hold';
+  if (current === 'auto') {
+    const before = asScrubMode(obj.scrubModeBeforeAuto);
+    obj.scrubMode = before && before !== 'auto' ? before : 'hold';
+  } else {
+    obj.scrubModeBeforeAuto = current;
+    obj.scrubMode = 'auto';
+  }
+  return JSON.stringify(obj);
+}
+
+/**
  * The value to store after adding or removing Left Shift. Adding writes kbm.scrub = [k:44, k:225]
  * (or adds k:225 to a list a later version wrote); removing takes k:225 out and drops kbm.scrub
  * when what is left equals the default, and kbm when that leaves it empty. Everything else is kept;
@@ -554,6 +573,48 @@ export function parseControlModel(raw: string | null): ControlModel {
 
 /** The defaults both editions play with: today's (legacy) until slice 2.12 switches to v2. */
 export const CONTROLS_DEFAULTS_VERSION: 'legacy' | 'v2' = 'legacy';
+
+/**
+ * Surge "Fire when full" ships only once A8 passes in both editions (§2.7; it does, so it is on). While
+ * false, a stored `autoFire` still parses and is kept, but acts as press, and the Controls screens hide
+ * the choice. Twin: `ControlModel.surgeAutoFireAvailable`.
+ */
+export const SURGE_AUTOFIRE_AVAILABLE: boolean = true;
+
+/** The Surge mode in force: a stored autoFire acts as press while Fire when full is held back. */
+export function surgeModeInForce(stored: SurgeMode, available: boolean = SURGE_AUTOFIRE_AVAILABLE): SurgeMode {
+  return stored === 'autoFire' && available ? 'autoFire' : 'press';
+}
+
+// ---------------------------------------------------------------- the one-time layout notice (A33)
+
+/** The defaults version a layout notice tells the player about: none under legacy, 2 under the new defaults. */
+export function layoutNoticeVersion(version: 'legacy' | 'v2'): number {
+  return version === 'v2' ? 2 : 0;
+}
+
+/**
+ * `layoutNoticeSeen` in force. `model` is null when no controls key is stored. With a key, it is the
+ * stored value (0 when missing or bad: Ship 1 never writes it). With no key and no save, a fresh install
+ * starts at the current notice version, so it is never told about a change it never saw; with no key
+ * but a save, it is 0. Read it once at launch, before any controls write: the first write (which keeps
+ * Ship 1's shape and has no layoutNoticeSeen) would otherwise make a fresh install read as an upgrade,
+ * so the caller writes this value along with it when it is not 0. Twin: `ControlModel.initialLayoutNoticeSeen`.
+ */
+export function initialLayoutNoticeSeen(model: ControlModel | null, saveExists: boolean, version: 'legacy' | 'v2'): number {
+  if (model) return model.layoutNoticeSeen;
+  return saveExists ? 0 : layoutNoticeVersion(version);
+}
+
+/**
+ * Whether the one-time layout notice is due (A33; shown at the first stage with keyboard or controller
+ * input; OK and "Change controls" write `layoutNoticeSeen = layoutNoticeVersion(version)`). Never under
+ * legacy defaults. Twin: `ControlModel.layoutNoticeDue`.
+ */
+export function layoutNoticeDue(model: ControlModel | null, saveExists: boolean, version: 'legacy' | 'v2'): boolean {
+  const current = layoutNoticeVersion(version);
+  return current > 0 && initialLayoutNoticeSeen(model, saveExists, version) < current;
+}
 
 /**
  * The table in force: the defaults (legacy, or the model's preset under the new defaults), then the

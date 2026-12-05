@@ -248,6 +248,24 @@ public struct ControlSettings: Equatable, Sendable {
         return serialized(object)
     }
 
+    /// The value to store after the toggleAutoScrub action (pad RB after 2.12; §2.7), by
+    /// read-modify-write: from auto, back to the stored `scrubModeBeforeAuto` (hold when it is missing
+    /// or not hold or toggle, which is then kept as it was); otherwise the current mode (repaired to
+    /// hold if bad) is saved there and the mode becomes auto. Everything else is kept. Twin:
+    /// `withToggledAutoScrub` in controlBindings.ts.
+    public static func withToggledAutoScrub(_ raw: String?) -> String {
+        var object = storedObject(raw) ?? ["v": 1]
+        let current = scrubMode(object["scrubMode"]) ?? .hold
+        if current == .auto {
+            let before = scrubMode(object["scrubModeBeforeAuto"])
+            object["scrubMode"] = (before != nil && before != .auto ? before! : .hold).rawValue
+        } else {
+            object["scrubModeBeforeAuto"] = current.rawValue
+            object["scrubMode"] = ScrubMode.auto.rawValue
+        }
+        return serialized(object)
+    }
+
     private static func scrubMode(_ value: Any?) -> ScrubMode? {
         (value as? String).flatMap(ScrubMode.init(rawValue:))
     }

@@ -230,7 +230,8 @@
       {"name": "Mute overrides are ignored on the Mac", "platform": "mac", "version": "v2", "raw": "{\"v\":1,\"kbm\":{\"mute\":[\"k:13\"]}}", "expect": {"kbm": {"mute": []}}},
       {"name": "pad overrides take pad tokens only", "platform": "web", "version": "v2", "raw": "{\"v\":1,\"pad\":{\"scan\":[\"p:1\",\"k:4\"]}}", "expect": {"pad": {"scan": ["p:1"]}}},
       {"name": "Esc in an override for Floss is ignored", "platform": "web", "version": "v2", "raw": "{\"v\":1,\"kbm\":{\"floss\":[\"k:41\",\"k:13\"]}}", "expect": {"kbm": {"floss": ["k:13"], "pause": ["k:41", "k:19"]}}}
-    ]
+    ],
+    "defaultsVersion": "legacy"
   },
   "session": {
     "_comment": "holdBaseline: the 1.3a completion bot (tests/support/completionBot.ts, Support/CompletionBot.swift) in hold mode on the unmodified session, one won run per stage, pinned per edition because the sessions are twins but not bit-identical. steps at dt 1/60; careWarnings is the total (web careWarningCount, Swift acidWarnings + gumWarnings); gumIrritationTotal is the sum over all cells at the end, to 3 decimals. autoRuns (A14-auto): the same bot with scrubMode auto, scrubHeld only from the merge rule, and the stick magnitude cycling 27 steps at 1, then 0.5, 0.0601 (just over the 0.06 threshold) and 0.05 (moving, not scrubbing); care warnings and careBonus are pinned, not asserted zero (auto records care warnings like any scrub, owner decision 2026-12-04).",
@@ -268,6 +269,63 @@
         "world_4": { "steps": 8780, "careBonus": 250, "careWarnings": 0 },
         "world_5": { "steps": 9147, "careBonus": 250, "careWarnings": 0 },
         "pulp_rescue": { "steps": 4435, "careBonus": 0, "careWarnings": 161 }
+      },
+      "toggle": {
+        "web": {
+          "world_1": { "steps": 7172, "careBonus": 250, "careWarnings": 0, "surgeFires": 21 },
+          "world_2": { "steps": 8377, "careBonus": 250, "careWarnings": 0, "surgeFires": 21 },
+          "world_3": { "steps": 7422, "careBonus": 0, "careWarnings": 114, "surgeFires": 19 },
+          "world_4": { "steps": 7324, "careBonus": 250, "careWarnings": 0, "surgeFires": 19 },
+          "world_5": { "steps": 7769, "careBonus": 250, "careWarnings": 0, "surgeFires": 20 },
+          "pulp_rescue": { "steps": 4077, "careBonus": 0, "careWarnings": 139, "surgeFires": 10 }
+        },
+        "swift": {
+          "world_1": { "steps": 7172, "careBonus": 250, "careWarnings": 0, "surgeFires": 21 },
+          "world_2": { "steps": 8377, "careBonus": 250, "careWarnings": 0, "surgeFires": 21 },
+          "world_3": { "steps": 7422, "careBonus": 0, "careWarnings": 114, "surgeFires": 19 },
+          "world_4": { "steps": 7324, "careBonus": 250, "careWarnings": 0, "surgeFires": 19 },
+          "world_5": { "steps": 7769, "careBonus": 250, "careWarnings": 0, "surgeFires": 20 },
+          "pulp_rescue": { "steps": 4077, "careBonus": 0, "careWarnings": 139, "surgeFires": 10 }
+        }
+      },
+      "autoRepeatFire": {
+        "web": {
+          "world_1": { "steps": 8407, "careBonus": 250, "careWarnings": 0, "surgeFires": 21 },
+          "world_2": { "steps": 7937, "careBonus": 250, "careWarnings": 0, "surgeFires": 19 },
+          "world_3": { "steps": 7301, "careBonus": 0, "careWarnings": 154, "surgeFires": 20 },
+          "world_4": { "steps": 7525, "careBonus": 250, "careWarnings": 0, "surgeFires": 20 },
+          "world_5": { "steps": 7989, "careBonus": 250, "careWarnings": 0, "surgeFires": 20 },
+          "pulp_rescue": { "steps": 4363, "careBonus": 0, "careWarnings": 117, "surgeFires": 9 }
+        },
+        "swift": {
+          "world_1": { "steps": 8407, "careBonus": 250, "careWarnings": 0, "surgeFires": 21 },
+          "world_2": { "steps": 7937, "careBonus": 250, "careWarnings": 0, "surgeFires": 19 },
+          "world_3": { "steps": 7301, "careBonus": 0, "careWarnings": 154, "surgeFires": 20 },
+          "world_4": { "steps": 7525, "careBonus": 250, "careWarnings": 0, "surgeFires": 20 },
+          "world_5": { "steps": 7989, "careBonus": 250, "careWarnings": 0, "surgeFires": 20 },
+          "pulp_rescue": { "steps": 4363, "careBonus": 0, "careWarnings": 117, "surgeFires": 9 }
+        }
+      }
+    },
+    "_comment26a": "Slice 2.6a (lane T). autoRuns.toggle and autoRuns.autoRepeatFire (A14-modes): the bot through the real resolver, mailbox and merge (tests/support/modeCommands.ts, Support/ModeCommands.swift), toggle with the latch tapped on once, and auto + Floss repeat (held 30 steps past each wish) + Surge auto-fire (never pressed); surgeFires counts rinse:surged. flossRepeat (A7): Toronto, a clear lane west of the spawn, Floss held 60 steps at 60 Hz in repeat and in tap mode, through the same path (tests/support/controlStage.ts, Support/ControlStage.swift). sealReach (A8): every zone of a city brought to at least the seal ratio less 0.12 with plain cells only, the meter at 0, then the bot in auto + repeat + auto-fire until every zone seals; steps and how many times Surge fired by itself. Auto-fire fires only when the session reports surgeAutoFireReady (the meter crossed to full during play; never an Overdrive run's starting full meter, owner decision 2026-12-04).",
+    "flossRepeat": {
+      "web": { "repeat": 3, "tap": 1 },
+      "swift": { "repeat": 3, "tap": 1 }
+    },
+    "sealReach": {
+      "web": {
+        "world_1": { "steps": 1790, "surgeFires": 5 },
+        "world_2": { "steps": 2351, "surgeFires": 6 },
+        "world_3": { "steps": 2047, "surgeFires": 6 },
+        "world_4": { "steps": 4143, "surgeFires": 6 },
+        "world_5": { "steps": 4794, "surgeFires": 8 }
+      },
+      "swift": {
+        "world_1": { "steps": 1790, "surgeFires": 5 },
+        "world_2": { "steps": 2351, "surgeFires": 6 },
+        "world_3": { "steps": 2047, "surgeFires": 6 },
+        "world_4": { "steps": 4143, "surgeFires": 6 },
+        "world_5": { "steps": 4794, "surgeFires": 8 }
       }
     }
   },
@@ -374,6 +432,41 @@
       {"name": "a corrupt value is replaced", "raw": "{{", "patch": {"preset": "jkl"}, "stored": {"v": 1, "scrubMode": "hold", "preset": "jkl"}},
       {"name": "layoutNoticeSeen is written only when patched", "raw": "{\"v\":1,\"scrubMode\":\"hold\"}", "patch": {"swapSticks": true}, "stored": {"v": 1, "scrubMode": "hold", "swapSticks": true}},
       {"name": "a whole kbm reset removes kbm", "raw": "{\"v\":1,\"scrubMode\":\"hold\",\"kbm\":{\"floss\":[\"k:15\"],\"x\":[\"k:1\"]},\"pad\":{\"scan\":[\"p:1\"]}}", "patch": {"kbm": null}, "stored": {"v": 1, "scrubMode": "hold", "pad": {"scan": ["p:1"]}}}
+    ],
+    "_comment26a": "Slice 2.6a (lane T). toggleAutoScrub: the stored object after the RB toggle by read-modify-write (from auto back to scrubModeBeforeAuto, hold when it is missing or bad; otherwise the current mode is saved there and the mode becomes auto), compared as parsed JSON, and the mode in force after it. surgeAutoFireAvailable: SURGE_AUTOFIRE_AVAILABLE / ControlModel.surgeAutoFireAvailable, equal in both editions; surgeModeInForce: a stored autoFire acts as press while Fire when full is held back (A8). layoutNotice (A33): raw null means no key is stored; seen is layoutNoticeSeen in force (the stored value, or with no key the current notice version on a fresh install with no save, else 0), due is whether the one-time notice shows; noticeVersion is the defaults version a notice tells about (none under legacy).",
+    "toggleAutoScrub": [
+      {"name": "hold to auto saves hold in scrubModeBeforeAuto", "raw": "{\"v\": 1,\"scrubMode\": \"hold\"}", "stored": {"v": 1, "scrubMode": "auto", "scrubModeBeforeAuto": "hold"}, "scrubMode": "auto"},
+      {"name": "auto goes back to hold", "raw": "{\"v\": 1,\"scrubMode\": \"auto\",\"scrubModeBeforeAuto\": \"hold\"}", "stored": {"v": 1, "scrubMode": "hold", "scrubModeBeforeAuto": "hold"}, "scrubMode": "hold"},
+      {"name": "toggle to auto saves toggle in scrubModeBeforeAuto", "raw": "{\"v\": 1,\"scrubMode\": \"toggle\"}", "stored": {"v": 1, "scrubMode": "auto", "scrubModeBeforeAuto": "toggle"}, "scrubMode": "auto"},
+      {"name": "auto goes back to toggle, which is kept", "raw": "{\"v\": 1,\"scrubMode\": \"auto\",\"scrubModeBeforeAuto\": \"toggle\"}", "stored": {"v": 1, "scrubMode": "toggle", "scrubModeBeforeAuto": "toggle"}, "scrubMode": "toggle"},
+      {"name": "a fresh install goes from hold to auto", "raw": null, "stored": {"v": 1, "scrubMode": "auto", "scrubModeBeforeAuto": "hold"}, "scrubMode": "auto"},
+      {"name": "auto with no scrubModeBeforeAuto (Ship 1) goes back to hold and writes none", "raw": "{\"v\": 1,\"scrubMode\": \"auto\"}", "stored": {"v": 1, "scrubMode": "hold"}, "scrubMode": "hold"},
+      {"name": "a bad scrubModeBeforeAuto goes back to hold and is kept as it was", "raw": "{\"v\": 1,\"scrubMode\": \"auto\",\"scrubModeBeforeAuto\": \"auto\"}", "stored": {"v": 1, "scrubMode": "hold", "scrubModeBeforeAuto": "auto"}, "scrubMode": "hold"},
+      {"name": "unknown fields, overrides, other options and layoutNoticeSeen are kept", "raw": "{\"v\": 1,\"scrubMode\": \"hold\",\"future\": {\"x\": 1},\"kbm\": {\"floss\": [\"k:15\"]},\"flossMode\": \"repeat\",\"layoutNoticeSeen\": 2}", "stored": {"v": 1, "scrubMode": "auto", "scrubModeBeforeAuto": "hold", "future": {"x": 1}, "kbm": {"floss": ["k:15"]}, "flossMode": "repeat", "layoutNoticeSeen": 2}, "scrubMode": "auto"},
+      {"name": "a bad scrubMode is repaired to hold, then saved", "raw": "{\"v\": 1,\"scrubMode\": 7}", "stored": {"v": 1, "scrubMode": "auto", "scrubModeBeforeAuto": "hold"}, "scrubMode": "auto"},
+      {"name": "a corrupt value is replaced", "raw": "{{", "stored": {"v": 1, "scrubMode": "auto", "scrubModeBeforeAuto": "hold"}, "scrubMode": "auto"}
+    ],
+    "surgeAutoFireAvailable": true,
+    "surgeModeInForce": [
+      {"stored": "press", "available": true, "expect": "press"},
+      {"stored": "autoFire", "available": true, "expect": "autoFire"},
+      {"stored": "press", "available": false, "expect": "press"},
+      {"stored": "autoFire", "available": false, "expect": "press"}
+    ],
+    "noticeVersion": [["legacy", 0], ["v2", 2]],
+    "layoutNotice": [
+      {"name": "legacy: no notice for anyone (no key, no save)", "raw": null, "saveExists": false, "version": "legacy", "seen": 0, "due": false},
+      {"name": "legacy: no notice for anyone (no key, a save)", "raw": null, "saveExists": true, "version": "legacy", "seen": 0, "due": false},
+      {"name": "legacy: no notice for anyone (Ship 1 key, a save)", "raw": "{\"v\": 1,\"scrubMode\": \"auto\"}", "saveExists": true, "version": "legacy", "seen": 0, "due": false},
+      {"name": "v2: a fresh install (no key and no save) starts at the current version", "raw": null, "saveExists": false, "version": "v2", "seen": 2, "due": false},
+      {"name": "v2: an upgrade that never changed a control (no key, a save) is told", "raw": null, "saveExists": true, "version": "v2", "seen": 0, "due": true},
+      {"name": "v2: a Ship 1 key (never writes layoutNoticeSeen) with a save is told", "raw": "{\"v\": 1,\"scrubMode\": \"auto\"}", "saveExists": true, "version": "v2", "seen": 0, "due": true},
+      {"name": "v2: a key with no save (Erase Save keeps controls) is told", "raw": "{\"v\": 1,\"scrubMode\": \"hold\",\"kbm\": {\"scrub\": [\"k:44\",\"k:225\"]}}", "saveExists": false, "version": "v2", "seen": 0, "due": true},
+      {"name": "v2: told already", "raw": "{\"v\": 1,\"scrubMode\": \"hold\",\"layoutNoticeSeen\": 2}", "saveExists": true, "version": "v2", "seen": 2, "due": false},
+      {"name": "v2: told about an older version", "raw": "{\"v\": 1,\"scrubMode\": \"hold\",\"layoutNoticeSeen\": 1}", "saveExists": true, "version": "v2", "seen": 1, "due": true},
+      {"name": "v2: a later version told is not told again", "raw": "{\"v\": 1,\"scrubMode\": \"hold\",\"layoutNoticeSeen\": 3}", "saveExists": false, "version": "v2", "seen": 3, "due": false},
+      {"name": "v2: a corrupt key still exists, so it is told", "raw": "{{", "saveExists": false, "version": "v2", "seen": 0, "due": true},
+      {"name": "v2: a bad layoutNoticeSeen reads 0", "raw": "{\"v\": 1,\"scrubMode\": \"hold\",\"layoutNoticeSeen\": \"2\"}", "saveExists": true, "version": "v2", "seen": 0, "due": true}
     ]
   },
   "resolver": {
@@ -415,7 +508,10 @@
       {"name": "2.3a: a D-pad direction is its own action: up still moves while right waits for its release", "platform": "web", "version": "legacy", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "baseline", "lane": "pad", "tokens": ["p:15"]}, {"op": "press", "token": "p:12", "lane": "pad"}, {"op": "step", "expect": {"moveX": 0, "moveZ": -1}}]},
       {"name": "2.3a: letGoLane drops that lane's holds and the edges only it raised; a key that joined a pending edge keeps it", "platform": "web", "version": "legacy", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "p:2", "lane": "pad", "aim": {"x": 0, "z": -1}}, {"op": "press", "token": "p:1", "lane": "pad"}, {"op": "press", "token": "p:0", "lane": "pad"}, {"op": "press", "token": "k:8", "lane": "dom"}, {"op": "press", "token": "k:26", "lane": "dom"}, {"op": "letGoLane", "lane": "pad"}, {"op": "step", "expect": {"flossFire": true, "flossAimSet": false, "scanFire": false, "scrubHeld": false, "moveZ": -1}}, {"op": "press", "token": "p:1", "lane": "pad"}, {"op": "step", "expect": {"scanFire": false}}, {"op": "release", "token": "p:1", "lane": "pad"}, {"op": "press", "token": "p:1", "lane": "pad"}, {"op": "step", "expect": {"scanFire": true}}]},
       {"name": "2.3a: dropEdges keeps that lane's holds and drops the edges only it raised", "platform": "web", "version": "legacy", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "p:0", "lane": "pad"}, {"op": "press", "token": "p:3", "lane": "pad"}, {"op": "press", "token": "k:21", "lane": "dom"}, {"op": "dropEdges", "lane": "pad"}, {"op": "step", "expect": {"scrubHeld": true, "surgeFire": false, "scanFire": true}}, {"op": "press", "token": "p:4", "lane": "pad"}, {"op": "step", "expect": {"surgeFire": false}}]},
-      {"name": "2.3a: an edge that was published is not taken back by letGoLane", "platform": "web", "version": "legacy", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "p:2", "lane": "pad"}, {"op": "publish"}, {"op": "letGoLane", "lane": "pad"}, {"op": "step", "expect": {"flossFire": true}}]}
+      {"name": "2.3a: an edge that was published is not taken back by letGoLane", "platform": "web", "version": "legacy", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "p:2", "lane": "pad"}, {"op": "publish"}, {"op": "letGoLane", "lane": "pad"}, {"op": "step", "expect": {"flossFire": true}}]},
+      {"name": "2.6a: toggleAutoScrub stores first, then resetScrub: hold to auto keeps a held scrub and movement; back to hold needs a new press", "platform": "web", "version": "legacy", "settings": {"scrubMode": "hold", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "k:26", "lane": "dom"},{"op": "press", "token": "k:44", "lane": "dom"},{"op": "step", "expect": {"moveZ": -1, "scrubHeld": true, "scrubWhileMoving": false}},{"op": "toggleAutoScrub", "raw": "{\"v\": 1,\"scrubMode\": \"hold\",\"future\": 1}", "stored": {"v": 1, "scrubMode": "auto", "scrubModeBeforeAuto": "hold", "future": 1}, "mode": "auto"},{"op": "step", "expect": {"moveZ": -1, "scrubHeld": true, "scrubWhileMoving": true}},{"op": "toggleAutoScrub", "raw": "{\"v\": 1,\"scrubMode\": \"auto\",\"scrubModeBeforeAuto\": \"hold\",\"future\": 1}", "stored": {"v": 1, "scrubMode": "hold", "scrubModeBeforeAuto": "hold", "future": 1}, "mode": "hold"},{"op": "step", "expect": {"moveZ": -1, "scrubHeld": false, "scrubWhileMoving": false}},{"op": "release", "token": "k:44", "lane": "dom"},{"op": "press", "token": "k:44", "lane": "dom"},{"op": "step", "expect": {"moveZ": -1, "scrubHeld": true}}]},
+      {"name": "2.6a: toggle to auto and back turns the latch off both ways", "platform": "web", "version": "legacy", "settings": {"scrubMode": "toggle", "flossMode": "tap", "surgeMode": "press"}, "steps": [{"op": "press", "token": "k:44", "lane": "dom"},{"op": "release", "token": "k:44", "lane": "dom"},{"op": "step", "expect": {"scrubHeld": true, "scrubWhileMoving": false}},{"op": "toggleAutoScrub", "raw": "{\"v\": 1,\"scrubMode\": \"toggle\"}", "stored": {"v": 1, "scrubMode": "auto", "scrubModeBeforeAuto": "toggle"}, "mode": "auto"},{"op": "step", "expect": {"scrubHeld": false, "scrubWhileMoving": true}},{"op": "toggleAutoScrub", "raw": "{\"v\": 1,\"scrubMode\": \"auto\",\"scrubModeBeforeAuto\": \"toggle\"}", "stored": {"v": 1, "scrubMode": "toggle", "scrubModeBeforeAuto": "toggle"}, "mode": "toggle"},{"op": "step", "expect": {"scrubHeld": false, "scrubWhileMoving": false}},{"op": "press", "token": "k:44", "lane": "dom"},{"op": "release", "token": "k:44", "lane": "dom"},{"op": "step", "expect": {"scrubHeld": true}}]},
+      {"name": "2.6a: toggleAutoScrub is not a let-go: a pending Floss edge, movement and the other levels stay", "platform": "web", "version": "legacy", "settings": {"scrubMode": "hold", "flossMode": "repeat", "surgeMode": "autoFire"}, "steps": [{"op": "press", "token": "k:26", "lane": "dom"},{"op": "press", "token": "k:8", "lane": "dom"},{"op": "toggleAutoScrub", "raw": null, "stored": {"v": 1, "scrubMode": "auto", "scrubModeBeforeAuto": "hold"}, "mode": "auto"},{"op": "step", "expect": {"flossFire": true, "flossHeld": true, "moveZ": -1, "scrubWhileMoving": true, "surgeAuto": true}}]}
     ]
   },
   "pad": {
@@ -455,8 +551,10 @@
       {"name": "a base Floss keeps its own aim", "steps": [{"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": {"x": 1, "z": 1}, "fireFlossRequested": true, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"flossFire": true, "flossAimSet": true, "flossAimX": 1}, "zipActive": false, "expect": {"fireFlossRequested": true, "aimWorldPos": {"x": 1, "z": 1}}}]},
       {"name": "A7 zip rule: a held Floss zips once until released", "steps": [{"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"flossHeld": true}, "zipActive": false, "expect": {"fireFlossRequested": true}}, {"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"flossHeld": true}, "zipActive": false, "expect": {"fireFlossRequested": true}}, {"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"flossHeld": true}, "zipActive": true, "expect": {"fireFlossRequested": false}}, {"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"flossHeld": true}, "zipActive": true, "expect": {"fireFlossRequested": false}}, {"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"flossHeld": true}, "zipActive": false, "expect": {"fireFlossRequested": false}}, {"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"flossHeld": false}, "zipActive": false, "expect": {"fireFlossRequested": false}}, {"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"flossHeld": true}, "zipActive": false, "expect": {"fireFlossRequested": true}}]},
       {"name": "a repeat re-aims along the live stick", "steps": [{"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"flossHeld": true, "aimLive": true, "aimX": 0, "aimZ": 1}, "zipActive": false, "expect": {"fireFlossRequested": true, "aimWorldPos": {"x": 10, "z": 9}}}]},
-      {"name": "Surge from the edge or auto-fire; Scan from the edge", "steps": [{"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"surgeFire": true}, "zipActive": false, "expect": {"fireRinseRequested": true}}, {"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"surgeAuto": true}, "zipActive": false, "expect": {"fireRinseRequested": true}}, {"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"scanFire": true}, "zipActive": false, "expect": {"fireDiscloseRequested": true, "fireRinseRequested": false}}]}
-    ]
+      {"name": "Surge from the edge or auto-fire; Scan from the edge", "steps": [{"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"surgeFire": true}, "zipActive": false, "expect": {"fireRinseRequested": true}}, {"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"surgeAuto": true}, "zipActive": false, "expect": {"fireRinseRequested": true}}, {"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"scanFire": true}, "zipActive": false, "expect": {"fireDiscloseRequested": true, "fireRinseRequested": false}}]},
+      {"name": "2.6a A8: auto-fire fires only when the session reports a meter that filled during play; a press is unchanged", "steps": [{"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"surgeAuto": true}, "zipActive": false, "surgeAutoReady": false, "expect": {"fireRinseRequested": false}},{"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"surgeAuto": true}, "zipActive": false, "surgeAutoReady": true, "expect": {"fireRinseRequested": true}},{"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {}, "zipActive": false, "surgeAutoReady": true, "expect": {"fireRinseRequested": false}},{"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": false, "fireDiscloseRequested": false}, "mailbox": {"surgeFire": true}, "zipActive": false, "surgeAutoReady": false, "expect": {"fireRinseRequested": true}},{"base": {"moveX": 0, "moveZ": 0, "scrubHeld": false, "aimWorldPos": null, "fireFlossRequested": false, "fireRinseRequested": true, "fireDiscloseRequested": false}, "mailbox": {}, "zipActive": false, "surgeAutoReady": false, "expect": {"fireRinseRequested": true}}]}
+    ],
+    "_comment26a": "Slice 2.6a: a step may give surgeAutoReady, the session's surgeAutoFireReady (the meter is full and it filled during play, so never an Overdrive run's starting full meter; owner decision 2026-12-04). mergeCommand defaults it to false; a step that omits it reads true here, because the vectors before 2.6a let the session gate auto-fire on a full meter."
   },
   "legend": {
     "_comment": "A9: legendScheme, and legendSlot over the effective web table (legacy or v2); label is the xbox glyph for pad slots.",

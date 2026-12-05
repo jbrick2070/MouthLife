@@ -77,6 +77,13 @@ final class ControlRuntimeTests: XCTestCase {
                 case "release": r.release(step["token"] as! String, lane: lane!)
                 case "letGo": r.letGo()
                 case "resetScrub": r.resetScrub(ScrubMode(rawValue: step["mode"] as! String)!)
+                case "toggleAutoScrub":
+                    // 2.6a: the read-modify-write first, then resetScrub with the new mode.
+                    let out = r.toggleAutoScrub(stored: step["raw"] as? String)
+                    let stored = try? JSONSerialization.jsonObject(with: Data(out.raw.utf8)) as? NSDictionary
+                    XCTAssertEqual(stored, step["stored"] as? NSDictionary, at)
+                    XCTAssertEqual(out.scrubMode.rawValue, step["mode"] as? String, at)
+                    XCTAssertEqual(r.settings.scrubMode.rawValue, step["mode"] as? String, at)
                 case "paused": r.setPaused(step["value"] as! Bool)
                 case "baseline": r.baseline(lane!, downTokens: step["tokens"] as! [String])
                 case "retable":
@@ -142,7 +149,9 @@ final class ControlRuntimeTests: XCTestCase {
             for (i, s) in (v["steps"] as! [[String: Any]]).enumerated() {
                 let got = ControlMerge.merge(command(s["base"] as! [String: Any]), mailbox(s["mailbox"] as! [String: Any]),
                                              probe: Vec2(x: probe["x"]!, z: probe["z"]!), flossLength: (c["flossLength"] as! NSNumber).doubleValue,
-                                             zipActive: s["zipActive"] as! Bool, state: &state)
+                                             zipActive: s["zipActive"] as! Bool,
+                                             // A step that omits surgeAutoReady reads true (command._comment26a).
+                                             surgeAutoReady: s["surgeAutoReady"] as? Bool ?? true, state: &state)
                 let at = "\(v["name"] as! String) step \(i)"
                 for (k, want) in s["expect"] as! [String: Any] {
                     switch k {

@@ -29,6 +29,7 @@ type Step =
   | { op: 'release'; token: string; lane: ControlLane }
   | { op: 'letGo' }
   | { op: 'resetScrub'; mode: 'hold' | 'toggle' | 'auto' }
+  | { op: 'toggleAutoScrub'; raw: string | null; stored: Record<string, unknown>; mode: 'hold' | 'toggle' | 'auto' }
   | { op: 'paused'; value: boolean }
   | { op: 'baseline'; lane: ControlLane; tokens: string[] }
   | { op: 'retable'; model: unknown; settings: never }
@@ -57,6 +58,14 @@ describe('resolver (A5, A6, A13-pure)', () => {
           case 'resetScrub':
             r.resetScrub(s.mode);
             break;
+          case 'toggleAutoScrub': {
+            // 2.6a: the read-modify-write first, then resetScrub with the new mode.
+            const out = r.toggleAutoScrub(s.raw);
+            expect(JSON.parse(out.raw), at).toEqual(s.stored);
+            expect(out.scrubMode, at).toBe(s.mode);
+            expect(r.scrubMode, at).toBe(s.mode);
+            break;
+          }
           case 'paused':
             r.setPaused(s.value);
             break;
@@ -128,11 +137,13 @@ describe('mailbox (A5b)', () => {
 
 describe('merge into the session command (§2.7, §2.8)', () => {
   const env = { probe: fx.command.probe as { x: number; z: number }, flossLength: fx.command.flossLength as number };
-  for (const v of fx.command.vectors as { name: string; steps: { base: MergeCommand; mailbox: Partial<ControlMailboxState>; zipActive: boolean; expect: Partial<MergeCommand> }[] }[]) {
+  type MergeStep = { base: MergeCommand; mailbox: Partial<ControlMailboxState>; zipActive: boolean; surgeAutoReady?: boolean; expect: Partial<MergeCommand> };
+  for (const v of fx.command.vectors as { name: string; steps: MergeStep[] }[]) {
     it(v.name, () => {
       const state = emptyMergeState();
       v.steps.forEach((s, i) => {
-        const got = mergeCommand(s.base, { ...emptyMailbox(), ...s.mailbox }, { ...env, zipActive: s.zipActive }, state);
+        // A step that omits surgeAutoReady reads true (command._comment26a).
+        const got = mergeCommand(s.base, { ...emptyMailbox(), ...s.mailbox }, { ...env, zipActive: s.zipActive, surgeAutoReady: s.surgeAutoReady ?? true }, state);
         for (const [k, want] of Object.entries(s.expect)) expect(got[k as keyof MergeCommand], `${v.name} step ${i}: ${k}`).toEqual(want);
       });
     });
