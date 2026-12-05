@@ -690,6 +690,21 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         stageControls.setPaused(paused)
     }
 
+    /// The immediate actions other than Pause (toggleAutoScrub; controlsOverlay from 2.8), from the
+    /// keyboard, a mouse button or the controller, with the lane that pressed (the toast names the way
+    /// back in that lane's labels). The coordinator acts on them.
+    @MainActor var onControlsImmediate: ((ImmediateAction, ControlLane) -> Void)?
+    /// Scrub mode Toggle's latch went on or off (the HUD's "Scrub on" pill).
+    @MainActor var onScrubLatchChanged: ((Bool) -> Void)?
+    /// The connected controller's family (`productCategory`), set by the controller adapter, for the
+    /// labels in toasts and legends; nil with no controller.
+    @MainActor var padFamily: PadFamily?
+    private var scrubLatchOn = false
+
+    @MainActor func controlsImmediate(_ action: ImmediateAction, lane: ControlLane) {
+        onControlsImmediate?(action, lane)
+    }
+
     /// Hands the resolver's levels and edges to the step, under the one lock. After a let-go the
     /// mailbox is cleared first, so an edge published but not yet taken goes with it.
     @MainActor private func publishControls() {
@@ -698,6 +713,15 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             if clear { $0.controls.clear() }
             $0.controls.merge(update)
         }
+        noteScrubLatch(update)
+    }
+
+    /// In scrub mode Toggle the published scrub level is the latch.
+    @MainActor private func noteScrubLatch(_ update: ControlMailbox) {
+        let on = stageControls.settings.scrubMode == .toggle && update.scrubHeld
+        guard on != scrubLatchOn else { return }
+        scrubLatchOn = on
+        onScrubLatchChanged?(on)
     }
     #endif
 
@@ -728,6 +752,9 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             $0 = StageInput()
             #endif
         }
+        #if os(macOS)
+        noteScrubLatch(update)
+        #endif
         lastTapTimeSec = nil
         pointerEpoch &+= 1
         touchSystem.endTouch()

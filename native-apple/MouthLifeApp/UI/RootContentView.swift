@@ -415,6 +415,7 @@ public struct RootContentView: View {
                         onLayoutChanged: { coordinator.sceneController.resetStageInput() },
                         gamepadPauseStage: gamepadPauseStage,
                         autoScrubOn: coordinator.scrubWhileMoving,
+                        scrubToggleOn: coordinator.scrubToggleOn,
                         onSetAutoScrub: { on in coordinator.setScrubWhileMoving(on) },
                         leftShiftOn: coordinator.scrubWithLeftShift,
                         onSetLeftShift: { on in coordinator.setScrubWithLeftShift(on) },

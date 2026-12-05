@@ -81,6 +81,7 @@ final class MacStageGamepad {
     func detach() {
         clearRoute()
         owner = nil
+        scene?.padFamily = nil
         for observation in observers { NotificationCenter.default.removeObserver(observation) }
         observers.removeAll()
     }
@@ -140,6 +141,8 @@ final class MacStageGamepad {
         owner = controllers.first {
             ObjectIdentifier($0) != disconnected && $0.extendedGamepad != nil
         }
+        // The toasts and legends name this controller's buttons.
+        scene?.padFamily = owner.map { PadGlyphTable.family(productCategory: $0.productCategory) }
         refresh()
     }
 
@@ -237,8 +240,11 @@ final class MacStageGamepad {
             pendingTransition = route
             requestPause()
         }
-        // toggleAutoScrub and controlsOverlay are bound only by a stored table before 2.12; their
-        // slices (2.6b, 2.8) act on them.
+        // toggleAutoScrub and controlsOverlay are bound only by a stored table before 2.12: the
+        // coordinator flips auto-scrub (2.6b); the Controls block comes with 2.8.
+        for action in immediate where action == .toggleAutoScrub || action == .controlsOverlay {
+            scene.controlsImmediate(action, lane: .pad)
+        }
     }
 
     private func receivePausedMenu(_ pressed: Bool, token: UInt) {

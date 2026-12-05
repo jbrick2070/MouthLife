@@ -515,7 +515,7 @@ public final class InteractiveMetalSCNView: SCNView {
             return
         }
         guard !event.isARepeat, heldKeys.insert(event.keyCode).inserted else { return }
-        act(on: controller.pressControl(hid.token, lane: .appkit, fresh: true))
+        act(on: controller.pressControl(hid.token, lane: .appkit, fresh: true), lane: .appkit)
     }
 
     public override func keyUp(with event: NSEvent) {
@@ -557,11 +557,11 @@ public final class InteractiveMetalSCNView: SCNView {
             return
         }
         guard heldKeys.insert(event.keyCode).inserted else { return }
-        act(on: controller.pressControl(change.hid.token, lane: .appkit, fresh: true))
+        act(on: controller.pressControl(change.hid.token, lane: .appkit, fresh: true), lane: .appkit)
     }
 
     /// The immediate actions a key or mouse button asked for, on the main thread.
-    private func act(on immediate: [ImmediateAction]) {
+    private func act(on immediate: [ImmediateAction], lane: ControlLane) {
         for action in immediate {
             switch action {
             case .pause:
@@ -570,9 +570,12 @@ public final class InteractiveMetalSCNView: SCNView {
                 suspendGamepad()
                 suspendKeyboard()
                 keyboardFocus?.requestPause()
-            case .toggleAutoScrub, .controlsOverlay, .mute, .fullscreen:
-                // Bound only by a stored table before 2.12: the auto-scrub toggle and the Controls block
-                // are wired by their own slices (2.6b, 2.8); Mute and Full screen are the web's.
+            case .toggleAutoScrub, .controlsOverlay:
+                // Bound only by a stored table before 2.12. The coordinator flips auto-scrub (2.6b) and
+                // names the way back in this lane's labels; the Controls block comes with 2.8.
+                controller?.controlsImmediate(action, lane: lane)
+            case .mute, .fullscreen:
+                // The web's only.
                 break
             }
         }
@@ -770,7 +773,7 @@ public final class InteractiveMetalSCNView: SCNView {
             let loc = convert(event.locationInWindow, from: nil)
             controller.requestFlossToward(CGPoint(x: loc.x, y: bounds.height - loc.y), in: self)
         }
-        act(on: immediate)
+        act(on: immediate, lane: .mouse)
     }
 
     public override func rightMouseUp(with event: NSEvent) {
@@ -788,7 +791,7 @@ public final class InteractiveMetalSCNView: SCNView {
             return
         }
         controller.noteControlsPointer()
-        act(on: controller.pressControl(token, lane: .mouse, fresh: true))
+        act(on: controller.pressControl(token, lane: .mouse, fresh: true), lane: .mouse)
     }
 
     public override func otherMouseUp(with event: NSEvent) {

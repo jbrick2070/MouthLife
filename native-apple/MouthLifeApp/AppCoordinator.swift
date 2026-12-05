@@ -242,6 +242,9 @@ public final class AppCoordinator {
     /// Settings' (and the pause card's) "Also scrub with Left Shift", in the same controls settings:
     /// Left Shift scrubs while held. Opt-in only. Mac only in this release (always false elsewhere).
     public private(set) var scrubWithLeftShift: Bool = false
+    /// Scrub mode Toggle's latch is on: the Mac shows the "Scrub on" pill by the goal line (web twin:
+    /// `#hud-scrub-toggle-pill`). Always false on iPhone and iPad in this release.
+    public private(set) var scrubToggleOn: Bool = false
 
     private var toastClearTask: Task<Void, Never>?
     private var brushResultClearTask: Task<Void, Never>?
@@ -898,6 +901,16 @@ public final class AppCoordinator {
         sceneController.qualityTier = launchTier
         pictureQuality = launchTier
         sceneController.companionSmoothness = save.companion.smoothnessIndex
+
+        #if os(macOS)
+        // The stage's immediate actions other than Pause (slice 2.6b): toggleAutoScrub. The Controls
+        // block (controlsOverlay) comes with 2.8.
+        sceneController.onControlsImmediate = { [weak self] action, lane in
+            guard let self, action == .toggleAutoScrub else { return }
+            self.toggleAutoScrubFromStage(lane: lane)
+        }
+        sceneController.onScrubLatchChanged = { [weak self] on in self?.scrubToggleOn = on }
+        #endif
 
         sceneController.onFpsUpdated = { [weak self] fps in
             guard let self else { return }
@@ -2383,6 +2396,36 @@ public final class AppCoordinator {
         #endif
     }
 
+    #if os(macOS)
+    /// The toggleAutoScrub action (§2.7, F5, F6), from a key, a mouse button or the controller: flips
+    /// "Scrub automatically while moving" by read-modify-write (back to the scrub mode before auto),
+    /// with a scrub-only reset and never a let-go, so movement keeps going. The toast names the way
+    /// back with the live label in the pressing lane's scheme.
+    private func toggleAutoScrubFromStage(lane: ControlLane) {
+        // Only while a stage is at play (paused, the stage takes only Pause).
+        guard mode == .arcade || mode == .pulpRescue, finale == nil, !sceneController.arcadePaused else { return }
+        let out = sceneController.toggleAutoScrubControls()
+        storeControls(out.raw)
+        sceneController.retableControls()
+        scrubWhileMoving = out.scrubMode == .auto
+        let controls = sceneController.controls
+        var scheme = controls.legendScheme(nowMs: ProcessInfo.processInfo.systemUptime * 1000)
+        if lane == .pad { scheme = .pad } else if scheme == .pad { scheme = .wasd }
+        let family = PadGlyphTable.resolve(choice: controls.model.padGlyphs, detected: sceneController.padFamily, lastSeen: nil, host: .apple)
+        let labeler = ControlLabeler(family: family, translate: { L10n.t($0) })
+        let on = out.scrubMode == .auto
+        // The action was just pressed, so its lane's half of the table has a slot.
+        guard let slot = ControlLegend.slot(.toggleAutoScrub, scheme: scheme, table: controls.table) else { return }
+        let template = on ? L10n.t("Auto-scrub on. {0} turns it off.") : L10n.t("Auto-scrub off. {0} turns it on.")
+        showArcadeToast(ControlLegend.fillLabels(template, [labeler.label(slot)]), translated: true)
+    }
+
+    /// Writes this Mac's controls settings (never the save; Erase Save keeps them).
+    private func storeControls(_ raw: String) {
+        ControlSettingsStore().write(raw)
+    }
+    #endif
+
     /// The system's Reduce Motion setting changed: the game follows it at once. It is never
     /// stored, and switching it off does not undo "Less Camera Motion" chosen in Settings here.
     public func systemReduceMotionChanged(_ reduce: Bool) {
@@ -2558,8 +2601,8 @@ public final class AppCoordinator {
     }
 
     /// The stage's toast keeps its own timer: a Home toast must never leave a stage toast stuck.
-    private func showArcadeToast(_ text: String, seconds: Double = 2.8) {
-        arcadeToast = L10n.t(text)
+    private func showArcadeToast(_ text: String, seconds: Double = 2.8, translated: Bool = false) {
+        arcadeToast = translated ? text : L10n.t(text)
         arcadeToastClearTask?.cancel()
         arcadeToastClearTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))

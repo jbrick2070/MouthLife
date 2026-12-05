@@ -32,6 +32,9 @@ public struct ArcadeHudView: View {
     /// "Scrub automatically while moving" is on: the Mac shows the "Auto-scrub on" pill by the goal
     /// line (web twin: `#hud-auto-scrub-pill`). Always false on iPhone and iPad in this release.
     private let autoScrubOn: Bool
+    /// Scrub mode Toggle's latch is on: the Mac shows the "Scrub on" pill by the goal line (web twin:
+    /// `#hud-scrub-toggle-pill`). Always false on iPhone and iPad in this release.
+    private let scrubToggleOn: Bool
     /// The pause card's Full Keyboard Access toggle turns auto-scrub on or off (Mac only; a no-op on
     /// iPhone and iPad in this release).
     private let onSetAutoScrub: (Bool) -> Void
@@ -153,6 +156,7 @@ public struct ArcadeHudView: View {
         onLayoutChanged: @escaping () -> Void = {},
         gamepadPauseStage: ObjectIdentifier? = nil,
         autoScrubOn: Bool = false,
+        scrubToggleOn: Bool = false,
         onSetAutoScrub: @escaping (Bool) -> Void = { _ in },
         leftShiftOn: Bool = false,
         onSetLeftShift: @escaping (Bool) -> Void = { _ in },
@@ -162,6 +166,7 @@ public struct ArcadeHudView: View {
         self.reduceMotion = reduceMotion
         self.onTutorialDemoSound = onTutorialDemoSound
         self.autoScrubOn = autoScrubOn
+        self.scrubToggleOn = scrubToggleOn
         self.onSetAutoScrub = onSetAutoScrub
         self.leftShiftOn = leftShiftOn
         self.onSetLeftShift = onSetLeftShift
@@ -403,6 +408,7 @@ public struct ArcadeHudView: View {
                 if !goalInStrip { goalLine }
                 #if os(macOS)
                 if autoScrubOn { autoScrubPill }
+                if scrubToggleOn { scrubTogglePill }
                 #endif
                 subPills
                 toastPill
@@ -678,7 +684,16 @@ public struct ArcadeHudView: View {
     /// "Auto-scrub on", beside the goal line while moving scrubs by itself. The legend and the focus
     /// pill still say "Hold Space to scrub" in this release; this pill covers that.
     private var autoScrubPill: some View {
-        Text(L10n.t("Auto-scrub on"))
+        statePill(Text(L10n.t("Auto-scrub on")))
+    }
+
+    /// Scrub mode Toggle's latch (§2.7): scrubbing goes on until the scrub key is pressed again.
+    private var scrubTogglePill: some View {
+        statePill(Text(L10n.t("Scrub on")))
+    }
+
+    private func statePill(_ text: Text) -> some View {
+        text
             .font(.system(.caption, design: .rounded, weight: .semibold))
             .foregroundStyle(MLTheme.textPrimary)
             .padding(.horizontal, 10)

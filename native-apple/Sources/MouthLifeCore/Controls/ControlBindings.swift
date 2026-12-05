@@ -298,6 +298,12 @@ public struct ControlSettingsStore {
         defaults.string(forKey: ControlSettings.storageKey)
     }
 
+    /// Stores a value already built by read-modify-write (`ControlSettings.withChanges`, the
+    /// toggleAutoScrub action).
+    public func write(_ raw: String) {
+        defaults.set(raw, forKey: ControlSettings.storageKey)
+    }
+
     /// Stores the player's choice by read-modify-write and returns what is now in effect.
     @discardableResult
     public func setScrubWhileMoving(_ on: Bool) -> ControlSettings {

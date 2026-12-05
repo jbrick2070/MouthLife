@@ -25,9 +25,6 @@ export const CONTROLS_COPY_PENDING: Readonly<Record<string, string>> = {
   'controls.surge.press': 'Press',
   'controls.surge.autoFire': 'Fire when full',
   'controls.surge.help': 'Fires by itself as soon as the meter fills.',
-  'controls.scrub.togglePill': 'Scrub on',
-  'controls.toast.autoOn': 'Auto-scrub on. {0} turns it off.',
-  'controls.toast.autoOff': 'Auto-scrub off. {0} turns it on.',
 
   // 2.7 / 2.8: remap rows, capture, conflicts, refusals, resets and the options they add
   'controls.rowHint': 'Double-tap to change',
