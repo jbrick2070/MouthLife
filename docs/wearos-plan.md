@@ -609,7 +609,7 @@ provisional (§8). "Entry" is what must be true to start; "Exit" is the acceptan
 | W0b | **Paired-emulator spike.** Throwaway Data Layer round trip on `wearqa`; wrist-down candidates (a) and (b) measured against §3.2. **Done 2026-12-05, §16:** the Data Layer round trip is blocked (the phone image has no Wear OS companion app, which only Play can install, and that needs a Google sign-in: not done); wrist-down measured on Wear OS 6 (API 36) and Wear OS 3 (API 30): design (b), `shortService`, wired behind the seam. | emulator | W0a; emulators free (owner's device test over). | Measurements and the chosen design recorded here; foreground-service type named if (b). | 1–1.5 |
 | W4 | **Watch runtime:** clock, files, Ongoing Activity, haptics, voice, music, ambient stills, the W0b design. Session ids come from `WatchSessionId.new()`: upper-case UUID strings, as Swift's `UUID().uuidString` writes them, never `java.util.UUID.toString()`'s lower case (the phone keys payments and Data Item paths by the exact string). **Desk half (W4a) done 2026-12-05, §14:** everything but the W0b design, which sits behind the `WristDownKeepAlive` seam with a provisional stand-in; the emulator half waits for W0b. **Emulator half (W4e) done 2026-12-05, §17:** the ritual on Wear OS 6 and Wear OS 3 with one cue per tick and the §3.2 criteria met with the W0b design, a real ambient transition, the voice in the ten languages (only the image's en-US voice is installed; the rest stay silent, as designed), audio focus with another app's music (one defect found and fixed), the Ongoing Activity, the screen kept on only while a stage runs, and Resume after a force-stop. | desk + emulator | W1, W0b (emulator half). | Unit tests (W4a: done); emulator ritual with the diary showing one cue per tick and the §3.2 criteria (provisional). | 3–5 |
 | W4b | **Tile and complication.** A "Brush" Tile and a complication that open Ready, localized, with TalkBack labels. **Desk half done 2026-12-05, §15:** the Tile (Material 3 for Wear tiles), the complication (short text, small image, monochrome icon), the ten languages through `wear-copy`, TalkBack names, the launch and its hand-over, refresh when the coach language changes; drawn by the tile renderer on the JVM and looked at. The emulator half waits for emulators. **Emulator half (W4e) done 2026-12-05, §17:** the Tile and complication in the pickers and on the watch face (dimmed too) in all ten locales, a tap opens Ready, the hand-over with the app open, refresh after a coach-language change and a system locale change, the TalkBack names in TalkBack's own node tree, and the edge button's word growing with large text. | desk, emulator | W4 (desk half: W4a). | Unit tests and JVM captures (done); Tile and complication render on the emulator in all locales; tapping opens Ready. | 1 |
-| W5 | **Transport and phone native:** watch outbox and two-way reconcile; `WatchJournal` (header: current erase id, seen erase ids, cutoff, append counter, journal-wide `seq` counter, kept-copy token bindings), `WatchListenerService`, the serial put/delete queue, plugin methods, TS wiring to the real journal, settings push. | desk + emulator | W2a, W4; controls release out (rides the next phone build). | Journal tests; §6.4 and §6.5 on paired emulators; phone release guard still passes. | 4–5 |
+| W5 | **Transport and phone native:** watch outbox and two-way reconcile; `WatchJournal` (header: current erase id, seen erase ids, cutoff, append counter, journal-wide `seq` counter, kept-copy token bindings), `WatchListenerService`, the serial put/delete queue, plugin methods, TS wiring to the real journal, settings push. **Desk half (W5a) done 2026-12-05, §18:** all of it, behind small Data Layer interfaces with fakes; the Java journal replays the same 25 journal scripts as the TypeScript reference journal; phone release manifest gains the listener service (and what `play-services-wearable` brings), no permission. The paired-emulator half (§6.4's instrumented test, §6.5) waits for a phone with the Wear OS companion app (§16 item 1). | desk + emulator | W2a, W4; controls release out (rides the next phone build). | Journal tests; §6.4 and §6.5 on paired emulators; phone release guard still passes. | 4–5 |
 | W6 | **Emulator QA:** §6.5 and §6.6 in full, TalkBack, large text, ten languages, independent post-code review. | emulator | W5. | Run-log entry with evidence per check; no open must-fix. | 2–3 |
 | W7 | **Physical watch acceptance** (§6.7) and its fixes. | device | W6; Q1 (a watch in hand). | Owner's wrist; run-log entry. | 1–2 + fixes |
 | W8 | **Packaging and Play:** validator and runbook change for version codes; `check-wear-bundle`; signed bundles; both bundle checks from a clean commit; form factor, screenshots, privacy sentence; internal track pair; phone receiver to production; then public Wear OS. | desk + owner | W7; Q5 answered. | Checks exit 0; owner uploads; public Wear only after the receiver phone build is in production. | 1.5 + owner forms and Google's review |
@@ -1128,3 +1128,112 @@ the i18n `--check` scripts. No Swift changed, so `swift test` and the Apple buil
 **Still open:** the Data Layer round trip (W5); the physical wrist (W7): the CPU sleeping in ambient,
 real haptics and speaker, TalkBack by finger, a watch with more offline voices; Q7's music switch;
 whether the wearer's own music should be ducked rather than paused during a stage (owner).
+
+## 18. W5a record (2026-12-05, desk only)
+
+The desk half of W5, on the Wear line `32be0b7`. No emulator, no device, no `adb`: JVM unit tests
+(JDK 21), Vitest and source checks only. No Swift changed. No version number changed (Apple build
+16 and Android `versionCode 6` are in review).
+
+**The phone's native side (`android/app`, package `org.mouthlife.plaque.watch`, Java).**
+
+- `WatchJournal`: the Java twin of the TypeScript reference journal (`FakeJournal`,
+  `tests/helpers/watchWorld.ts`). Header: `eraseId`, `seenEraseIds` (newest 64, root first),
+  `cutoffMs` (only ever grows), the append counter, the journal-wide `seq` counter, the kept-copy
+  token bindings. Entries as §3.4 item 1: received, answered, terminal (`T`) and unresolved
+  terminal (`Tu`); retired 30 days after `receivedAtSec` (never one dated in the future, never a
+  received or unresolved one) or as the oldest answered entry beyond 200. Every change writes the
+  whole file to `journal.json.tmp`, syncs it, renames it over `journal.json` (`Os.rename`) and
+  syncs the directory (`Os.open` read-only + `Os.fsync`), W0a's calls for `minSdk 24`; the state in
+  memory changes only after the file has. An unreadable or wrong-shaped file stops every call
+  (`Unreadable`), appends nothing, retires nothing, deletes no ack, and is never overwritten as
+  empty. It lives in the app's no-backup files.
+- `WatchSync`: one serial queue for every Data Layer put and delete. A put carries no values: it
+  reads the journal's answer and `seq` when it runs (N16). Reconcile = every `/mouthlife/brush/*`
+  (appended if new; an answered id's `seq` raised, once per pass), retirement, then this phone's own
+  acks both ways (missing or older put again, one with no entry deleted). A failed read changes
+  nothing; a failed put is mended by the next reconcile. Settings: one item, latest wins, revision
+  `max(last + 1, floor(now))` kept in the app's preferences (never lowered by an erase); a failed put
+  goes again at the next reconcile.
+- `WatchBridge`: one JSON string each way across Capacitor (`MiniJson`, a strict reader and an exact
+  writer, so every conversion runs on the desk without `org.json`); malformed arguments are refused
+  before anything changes.
+- `MouthLifePlugin`: `watchJournal`, `watchAnswered`, `watchErased`, `watchBindCapture`,
+  `watchPushSettings` (each `{json}` → `{json}`), the `watchRecords` event; reconcile at load and
+  on each return to the front.
+- `WatchListenerService` (`WearableListenerService`): `DATA_CHANGED` for `wear://*/mouthlife/brush/`
+  (validated and appended, nothing paid) and `CAPABILITY_CHANGED` for `mouthlife_watch` (the whole
+  reconcile). `PlayDataLayer` is the play-services side (blocking `Tasks.await` with a 15 s timeout,
+  urgent puts, deletes only of this phone's items by its node id). `play-services-wearable 20.0.1`
+  comes into `:app` at `:wear`'s pin (`variables.gradle`; a source check keeps the two equal). The
+  phone advertises `mouthlife_phone` (`res/values/wear.xml`).
+- **Merged phone release manifest, base `32be0b7` → this slice** (`processReleaseMainManifest`):
+  added the `WatchListenerService` with its two intent filters, and, from `play-services-base` and
+  `play-services-basement`, `com.google.android.gms.common.api.GoogleApiActivity`
+  (`exported="false"`) and the `com.google.android.gms.version` meta-data. No permission added:
+  the list is still `VIBRATE` (INTERNET removed) and the platform's own
+  `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, as at the base.
+
+**The watch (`android/wear`, package `link`, Kotlin).** `DataLayerPhoneLink` reconciles at the
+runtime's start, at every outbox flush (a finished brush, a return to the front, a phone change)
+and on each `/mouthlife/` item or phone-capability change while the runtime lives: the phone's
+settings by revision (an unchanged revision is not handed on again), its answers by session id and
+only under their own path (the last result saved, then the outbox record retired, then the brush
+item deleted: the order of state table steps 7 and 8), this watch's brush items with no outbox
+record deleted (N17), every record with no item put. Only another node's acks and settings are
+read; only this watch's brush items are deleted. A failed read or put is tried again at the next
+reconcile; a reconcile asked for while one runs runs once more after it, never in a loop. The
+runtime now tells the three phone cases of §3.1 apart (`PhoneReach`: Ready's "install on your
+phone" case is reachable), and an answer for a brush it no longer holds touches only the last
+result (W1, N11, N13). `PlayWatchDataLayer` is the play-services side; the watch advertises
+`mouthlife_watch` (a resource, no manifest change). `NoPhoneLink` is gone. The debug-only shell
+receiver (`src/debug`, guarded by `DUMP`) stays for a watch emulator on its own; on a paired run
+nothing should be sent from it, since its clock-based revision could make the phone's next push look
+older. Floss and rinse still start only on a tap on their Start card.
+
+**The page (TypeScript).** `nativeWatchJournal()` returns a port on the Android app only, and only
+when Capacitor's plugin headers list the four journal methods, so the web, iOS and an older Android
+shell keep W2a's journal-less path unchanged. Replies are checked; a snapshot of the wrong shape is
+a journal that does not read. `startWatchLink` registers the `watchRecords` listener before the
+settlement's first snapshot, drains on each event and each return, and with the journal keeps the
+watch's settings in step (rinse, its length, coach language, voice): at start, on return, on a
+pacer setting or coach-language change and on each screen change, once per change, again after a
+failure. With the journal, Erase Save runs through `WatchSettlement.erase` (the journal takes the
+boundary, then `eraseBackToFirstLaunch` with its identity), and Home shows the fresh start after it.
+
+**Shared fixtures.** `tests/fixtures/watchJournal.json`: 25 journal scripts (append, answer,
+redelivery, journal-wide `seq`, the erase boundary with and without `upToN`, cutoff never back, the
+seen list's bound, capture binding, retirement by age and count, N15, N16 a/b, N18, own acks, an
+unreadable journal (G3), …), each with its expected header, entries, ack items and counts. Vitest
+replays them against `FakeJournal`, JUnit against the real Java journal on a temporary directory and
+the fake Data Layer; both check that every journal-spec row of `watchSettlement.json`
+(G15, G16, M4, N15, N16, N18) is named by a script. The Java wire code also replays the Swift codec
+vectors of `watchRitual.json`; the watch's link test checks the watch-spec rows (N17, W1).
+
+**Tests first.** Red runs before the code: `logs/w5a-red-run-app.log` (`:app` tests did not
+compile), `logs/w5a-red-run-wear.log` (`:wear` link test did not compile), `logs/w5a-red-run-ts.log`
+(9 failed, 27 passed across the three new TypeScript files). New tests: Vitest
+`watchJournal.test.ts` 26, `nativeWatchJournal.test.ts` 9, `watchLink.test.ts` 5, `eraseSave` +1,
+`wearModule` +4; JUnit `:app` 28 (`WatchJournalFixtureTest`, `WatchJournalFileTest` with the durable
+step order, a failed write, an unreadable file, a leftover temporary file, exact doubles and 60
+concurrent appends and answers from a "service" and a "plugin" thread; `WatchSyncTest`,
+`WatchBridgeTest`, `WatchWireFixtureTest`, `MiniJsonTest`); Kotlin `PhoneLinkTest` 13.
+
+**Checks on the final commit:** see the lane report: `:wear:testDebugUnitTest :wear:assembleDebug
+:wear:bundleRelease :app:testDebugUnitTest :app:assembleDebug` (JDK 21, screenshot verify mode,
+`lintVitalRelease`), the phone release guard (`npm run build:test`, `android:sync:test`,
+`bundleRelease -PmouthlifeWebBuild=test`, `android:check-bundle --test --min-version-code 5`),
+`npm test`, `npx tsc --noEmit`, `npm test --prefix windows`, `wear-copy` and `wear-music --check`,
+and the i18n `--check` scripts. No Swift changed, so `swift test` and the Apple builds were not run.
+
+**What waits for the paired run (the companion-app blocker of §16 item 1).** The phone image has no
+Wear OS companion app, which only Play can install and which needs a Google sign-in (not done, as
+the rules say). Until the owner sets up a signed-in phone emulator or a real phone, these are not
+proven: that Play services routes the items between the two `wearqa` builds at all (same
+applicationId and signing key), that `WatchListenerService` is woken with the app closed, and that
+`mouthlife_phone` / `mouthlife_watch` are seen by the other side; §6.4's instrumented test (a record
+delivered with the activity dead is in the journal on the next launch); and all of §6.5: a ritual
+paid on Done, "Sending to phone" then paid once when the phone app opens, the phone killed before
+the journal write (found by enumeration), a missed ack found by the watch's enumeration, the last
+result after a cold watch restart, the phone's settings reaching the watch, and the erase cases end
+to end. W6 then runs §6.5 and §6.6 in full.
