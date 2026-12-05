@@ -3,3 +3,6 @@
 *.json text eol=lf
 *.swift text eol=lf
 *.ts text eol=lf
+
+# git archive writes the archived commit into this file so source archives keep their revision.
+/.git-archive-revision export-subst

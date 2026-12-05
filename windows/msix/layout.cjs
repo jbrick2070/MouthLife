@@ -10,7 +10,16 @@ const { electronArchiveSHA256, findSecretLikeFiles, listFiles, sha256 } = requir
 
 const windowsDir = path.dirname(__dirname);
 const webPrefix = 'resources/mouthlife/';
-const leftovers = /(?:^|\/)(?:Uninstall [^/]*\.exe|elevate\.exe|sw\.js)$/i;
+// NSIS and service worker files, plus Electron's default app and version marker. electron-builder
+// deletes those two only for archives it downloads itself, not for the pinned electronDist zip.
+const electronLeftovers = ['resources/default_app.asar', 'version'];
+const leftovers = /(?:^|\/)(?:Uninstall [^/]*\.exe|elevate\.exe|sw\.js)$|^(?:resources\/default_app\.asar|version)$/i;
+
+function removeElectronLeftovers(layoutDir) {
+  const removed = electronLeftovers.filter((file) => fs.existsSync(path.join(layoutDir, ...file.split('/'))));
+  for (const file of removed) fs.rmSync(path.join(layoutDir, ...file.split('/')));
+  return removed;
+}
 
 function digestTree(directory) {
   return listFiles(directory).map((file) => {
@@ -36,7 +45,7 @@ function verifyLayout({ layoutDir, stageDir, inputs, readAsar, helperSHA256 }) {
   const secrets = findSecretLikeFiles(layoutDir, { content: false });
   if (secrets.length) fail(`secret-looking files: ${secrets.join(', ')}`);
   const leftover = files.find((file) => leftovers.test(file.path));
-  if (leftover) fail(`unexpected installer or service worker file ${leftover.path}`);
+  if (leftover) fail(`unexpected installer, service worker or Electron default file ${leftover.path}`);
 
   const same = (layoutPath, stagePath = layoutPath) => {
     const actual = byPath.get(layoutPath);
@@ -160,6 +169,8 @@ async function main() {
   const layoutDir = path.join(outDir, 'layout');
   fs.rmSync(layoutDir, { recursive: true, force: true });
   fs.cpSync(path.join(electronOut, 'win-unpacked'), layoutDir, { recursive: true });
+  const removed = removeElectronLeftovers(layoutDir);
+  if (removed.length) console.log(`Removed Electron leftovers: ${removed.join(', ')}`);
   fs.copyFileSync(helperPath, path.join(layoutDir, 'resources', 'package-family.exe'));
   fs.copyFileSync(path.join(stageDir, 'AppxManifest.xml'), path.join(layoutDir, 'AppxManifest.xml'));
   fs.cpSync(path.join(stageDir, 'Assets'), path.join(layoutDir, 'Assets'), { recursive: true });
@@ -187,4 +198,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { verifyLayout };
+module.exports = { leftovers, removeElectronLeftovers, verifyLayout };

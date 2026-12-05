@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Builds the MouthLife MSIX for one identity profile on Windows: stage, helper, layout, pack,
-  optional local signing, hashes and optional Windows App Certification Kit run.
+  package check, optional local signing, hashes and optional Windows App Certification Kit run.
 
 .DESCRIPTION
   Run from an x64 Developer PowerShell for Visual Studio (cl.exe on PATH) at the repository root
@@ -12,6 +12,7 @@
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File windows\msix\build-msix.ps1 -IdentityProfile store -ElectronZip C:\tools\electron-v45.6.1-win32-x64.zip
 #>
+#Requires -Version 5.1
 [CmdletBinding()]
 param(
   [Parameter(Mandatory = $true)][ValidateSet('scratch', 'store')][string]$IdentityProfile,
@@ -81,6 +82,18 @@ $layout = Get-Content -Raw (Join-Path $Out 'layout-manifest.json') | ConvertFrom
 $packageName = "$($identity.name)_$($identity.version)_x64.msix"
 $msix = Join-Path $Out $packageName
 Invoke-Checked -Exe $MakeAppx -Arguments @('pack', '/d', (Join-Path $Out 'layout'), '/p', $msix, '/o', '/h', 'SHA256')
+
+# 5. Unpack the package into a scratch folder and check every file against the verified layout
+#    and the staged inputs, including the packaged AppxManifest identity and package family.
+$unpacked = Join-Path $Out 'unpacked'
+if (Test-Path $unpacked) { Remove-Item -Recurse -Force $unpacked }
+Invoke-Checked -Exe $MakeAppx -Arguments @('unpack', '/p', $msix, '/d', $unpacked, '/o')
+try {
+  Invoke-Checked -Exe 'node' -Arguments @('windows\msix\package-check.cjs', '--profile', $IdentityProfile, '--unpacked', $unpacked)
+} finally {
+  Remove-Item -Recurse -Force $unpacked
+}
+$packageCheck = Get-Content -Raw (Join-Path $Out 'package-check.json') | ConvertFrom-Json
 $receipt = [ordered]@{
   profile = $IdentityProfile
   packageFamilyName = $identity.packageFamilyName
@@ -88,16 +101,23 @@ $receipt = [ordered]@{
   version = $identity.version
   revision = $inputs.source.revision
   workingTreeDirty = $inputs.source.workingTreeDirty
+  revisionFrom = $inputs.source.from
   inputsSHA256 = $inputs.inputsSHA256
   layoutSHA256 = $layout.layoutSHA256
   helperSHA256 = $layout.helperSHA256
   makeAppxVersion = (Get-Item $MakeAppx).VersionInfo.FileVersion
+  packageCheck = [ordered]@{
+    packageFiles = $packageCheck.packageFiles
+    matchedLayoutFiles = $packageCheck.matchedLayoutFiles
+    matchedInputFiles = $packageCheck.matchedInputFiles
+    makeAppxMetadata = @($packageCheck.makeAppxMetadata)
+  }
   unsigned = [ordered]@{ path = $msix; sha256 = (Get-FileHash -Algorithm SHA256 $msix).Hash.ToLowerInvariant() }
   signed = $null
   wack = $null
 }
 
-# 5. Optional local signing of a separate copy for install tests and WACK.
+# 6. Optional local signing of a separate copy for install tests and WACK.
 $testPackage = $null
 if ($SignThumbprint) {
   $certificate = Get-Item "Cert:\CurrentUser\My\$SignThumbprint"
@@ -124,7 +144,7 @@ if ($SignThumbprint) {
   }
 }
 
-# 6. Optional Windows App Certification Kit run. It installs the package, so it needs an
+# 7. Optional Windows App Certification Kit run. It installs the package, so it needs an
 #    elevated session and a signed copy whose certificate this machine trusts.
 if ($Wack) {
   $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
@@ -142,7 +162,9 @@ if ($Wack) {
 }
 
 $receiptPath = Join-Path $Out 'build-receipt.json'
-$receipt | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 $receiptPath
+# UTF-8 without a byte order mark, so JSON readers on every host accept the receipt. Windows
+# PowerShell 5.1 adds one with Set-Content -Encoding utf8.
+[System.IO.File]::WriteAllText($receiptPath, ($receipt | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding $false))
 Write-Host "$($identity.packageFamilyName) $($identity.version)"
 Write-Host "Unsigned package: $msix"
 Write-Host "Receipt: $receiptPath"

@@ -95,13 +95,42 @@ function buildWeb() {
   return temp;
 }
 
-function sourceRevision() {
+// `git archive` expands this placeholder through export-subst in .gitattributes, so a source archive
+// copied to the Windows build machine still names its commit. A checkout keeps the placeholder.
+const archiveRevisionFile = '.git-archive-revision';
+
+function git(root, ...args) {
+  return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+}
+
+function sourceRevision(root = repository) {
+  let archived = '';
   try {
-    const git = (...args) => execFileSync('git', args, { cwd: repository, encoding: 'utf8' }).trim();
-    return { revision: git('rev-parse', 'HEAD'), workingTreeDirty: Boolean(git('status', '--porcelain')) };
+    archived = fs.readFileSync(path.join(root, archiveRevisionFile), 'utf8').trim();
   } catch {
-    return { revision: 'unknown', workingTreeDirty: true };
+    // Older trees have no marker.
   }
+  // An archive cannot show local edits, so its working-tree state is unknown rather than clean.
+  if (/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(archived)) return { revision: archived, workingTreeDirty: null, from: 'git-archive' };
+  try {
+    return { revision: git(root, 'rev-parse', 'HEAD'), workingTreeDirty: Boolean(git(root, 'status', '--porcelain')), from: 'git' };
+  } catch {
+    return { revision: 'unknown', workingTreeDirty: true, from: 'unknown' };
+  }
+}
+
+// The repository's Windows packaging sources: Git's tracked files, or in a source archive every file
+// under windows/ except installed packages and build output.
+function packagingFiles(root = repository) {
+  try {
+    const tracked = git(root, 'ls-files', '--', 'windows').split('\n').filter(Boolean);
+    if (tracked.length) return tracked;
+  } catch {
+    // Not a Git checkout.
+  }
+  return listFiles(path.join(root, 'windows'))
+    .filter((file) => !/(?:^|\/)(?:node_modules|\.build)\//.test(file))
+    .map((file) => `windows/${file}`);
 }
 
 function stageCandidate({ profileName, version, webDir, outDir, config = identity.loadIdentityConfig() }) {
@@ -204,4 +233,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { electronArchiveSHA256, findSecretLikeFiles, listFiles, sha256, stageCandidate };
+module.exports = { electronArchiveSHA256, findSecretLikeFiles, listFiles, packagingFiles, sha256, sourceRevision, stageCandidate };
