@@ -49,6 +49,15 @@ final class ControlsLinksNativeTests: XCTestCase {
         XCTAssertTrue(root[sheet.upperBound...].prefix(400).contains("placement: .sheet"))
     }
 
+    /// "Play the tutorial again" draws the tall tutorial card in the Hub sheet: it opens at full
+    /// height only, so the card cannot clip in a half-height sheet.
+    func testTheHubControlsSheetOpensAtFullHeight() throws {
+        let root = try source("native-apple/MouthLifeApp/UI/RootContentView.swift")
+        XCTAssertTrue(root.contains(".presentationDetents(Self.sheetDetents(sheet))"))
+        XCTAssertTrue(root.contains("sheet == .controls ? [.large] : [.medium, .large]"))
+        XCTAssertFalse(root.contains("sheetContent(sheet)\n                .presentationDetents([.medium, .large])"))
+    }
+
     func testEveryLanguageTranslatesTheLinks() {
         for code in ["de", "es", "fr", "ja", "ko", "pt", "zh"] {
             let json = L10nCatalogs.json(for: code) ?? ""

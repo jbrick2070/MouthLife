@@ -208,7 +208,7 @@ public struct RootContentView: View {
         .preferredColorScheme(.dark)
         .sheet(item: $coordinator.activeSheet, onDismiss: { coordinator.healthAskMayShow() }) { sheet in
             sheetContent(sheet)
-                .presentationDetents([.medium, .large])
+                .presentationDetents(Self.sheetDetents(sheet))
                 .presentationDragIndicator(.visible)
         }
         // "Save brushes to Apple Health?": a plain Yes / Not Now; Yes brings up Apple's Health sheet.
@@ -507,6 +507,12 @@ public struct RootContentView: View {
                 .zIndex(12)
             }
         }
+    }
+
+    /// Half or full height, except Controls: its "Play the tutorial again" draws the tall tutorial
+    /// card in place, which would clip in a half-height sheet.
+    private static func sheetDetents(_ sheet: HubSheetKind) -> Set<PresentationDetent> {
+        sheet == .controls ? [.large] : [.medium, .large]
     }
 
     @ViewBuilder
