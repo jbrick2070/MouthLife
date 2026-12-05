@@ -6,3 +6,7 @@
 
 # git archive writes the archived commit into this file so source archives keep their revision.
 /.git-archive-revision export-subst
+
+# The Microsoft Store listing CSV keeps Partner Center's exact bytes (byte order mark, CRLF line endings).
+store/microsoft-store/*.csv -text
+scripts/ms-store/*.csv -text

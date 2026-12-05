@@ -1,0 +1,58 @@
+{
+  "title": "MouthLife",
+  "shortDescription": "Ein ruhiger 2-Minuten-Zahnputz-Timer mit Zahnseide-Anleitung plus ein 3D-Spiel: Ein kleines Schiff schrubbt fünf Städte sauber. Spiele mit Tastatur & Maus, Touch oder Xbox-Controller. Ohne Werbung, ohne Konto – nichts verlässt deinen PC.",
+  "description": "MouthLife macht das tägliche Zähneputzen zu einer ruhigen, lohnenden Routine – mit einem 3D-Spiel, auf das du dich freuen kannst.\n\n2-MINUTEN-ZAHNPUTZ-TIMER\n• Folge einer geführten 2-Minuten-Putzrunde durch alle vier Viertel deines Mundes (Außen-, Kau- und Innenflächen), mit einem 3D-Mund, der zeigt, wo du als Nächstes putzt.\n• Sanfte Klänge und optionale Sprachansagen halten dich im Takt – egal, ob mit Handzahnbürste oder elektrischer Zahnbürste.\n• Mach weiter mit 45 Sekunden geführter Zahnseide (Stick oder Faden) und einer optionalen Fluoridspülung ab 6 Jahren. Der Spülschritt ist standardmäßig aktiv und lässt sich in den Einstellungen ausschalten.\n• Früher aufgehört? Das zählt trotzdem als guter Versuch – ohne Schimpfen und ohne Serien, die verloren gehen.\n\n3D-ZAHNREINIGUNGSSPIEL\n• Steuere HYDRA-1, ein winziges Zahnreinigungsschiff, durch fünf Städte – von Toronto, New Orleans, Tokio und Accra bis zur Station Aurora im Orbit.\n• Schrubbe Zahnbelag weg, reinige enge Zwischenräume mit Zahnseide, wecke Helferkeime und versiegle Bereiche mit dem Fluorid-Schub.\n• Jede gereinigte Stadt endet mit einem Feuerwerk über ihrer Skyline und fügt Sternenglanz, einem leuchtenden Zahn auf einem Kristallberg, ein strahlend weißes Stück hinzu.\n\nGEMACHT FÜR DEINEN PC\n• Spiele mit Tastatur & Maus, Touchscreen oder Xbox-Controller und ändere jede Taste oder jeden Button in der Steuerung.\n• Die Anleitung „So spielst du“ zeigt dir die Tasten für die Steuerung, die du verwendest.\n• Wechsle mit einer Taste in den Vollbildmodus. Alles funktioniert offline.\n• Übertrage deinen Fortschritt mit einem Sync-Code zwischen MouthLife auf deinen anderen Geräten oder lege eine Sicherungsdatei an. Kein Konto nötig.\n\nECHTE ZAHNWISSENSCHAFT\n• Entdecke ein interaktives 32-Zähne-Schema mit dem Quiz „Finde den Zahn!“ sowie ein Zahn-Geschichtsbuch – vom Peking des Jahres 1498 bis zu Skylab.\n• Erfahre, warum Zahnschmelz das härteste Material deines Körpers ist, wie Speichel und Fluorid vor Säuren schützen und warum Zahnseide auch die Seiten jedes Zahns erreicht.\n\nPRIVAT UND FREUNDLICH VON GRUND AUF\n• Kostenlos, ohne Werbung, ohne Konto, ohne Tracking und ohne In-App-Käufe. Alles bleibt auf deinem PC.\n• Links zu zahnmedizinischen Hilfsorganisationen liegen hinter einer kurzen Rechenaufgabe.\n\nZEHN SPRACHEN\n• Englisch, Spanisch, Französisch, Deutsch, Japanisch, Koreanisch, Portugiesisch, Chinesisch (vereinfacht) sowie Chinesisch (traditionell) für Taiwan und für Hongkong.\n\nMouthLife ist ein Lernspiel und Zahnputz-Timer, kein medizinisches Hilfsmittel.",
+  "features": [
+    "Geführtes 2-Min-Putzen für alle vier Viertel deines Mundes",
+    "3D-Mund, der dir zeigt, wo du als Nächstes putzt",
+    "Sanfte Klänge und optionale Sprachansagen",
+    "45 Sekunden geführte Zahnseide mit Stick oder Faden",
+    "Optionaler Schritt zum Fluoridspülen ab 6 Jahren",
+    "Kein Schimpfen und keine Serien, die verloren gehen",
+    "3D-Spiel: Steuere HYDRA-1 durch fünf Städte",
+    "Zahnbelag schrubben, Zahnseide in engen Lücken nutzen und Fluorid-Schub auslösen",
+    "Feuerwerk über jeder Stadt, die du gereinigt hast",
+    "Baue Sternenglanz, einen leuchtenden Preis-Zahn",
+    "Spiele mit Tastatur & Maus, Touch oder Xbox-Controller",
+    "Belege jede Taste und jeden Controller-Button neu",
+    "Anleitung „So spielst du“ für deine verwendete Steuerung",
+    "Interaktives 32-Zähne-Schema mit Quiz „Finde den Zahn!“",
+    "Zahn-Geschichtsbuch vom Peking 1498 bis zu Skylab",
+    "Fortschritt per Sync-Code zwischen Geräten übertragen",
+    "Funktioniert offline",
+    "Ohne Werbung, Konto, Tracking oder In-App-Käufe",
+    "Zehn Sprachen"
+  ],
+  "searchTerms": [
+    "Zahnputz-Timer",
+    "Zähneputzen",
+    "Zahnpflege",
+    "Zahnseide",
+    "Mundhygiene",
+    "Zahnputz-Routine",
+    "3D Zahnspiel"
+  ],
+  "captions": {
+    "01-home": "Dein 3D-Mund auf der Startseite: Starte ein 2-Min-Putzen oder tauche in die nächste Stadt ein.",
+    "02-brush": "Das 2-Min-Putzen zeigt dir Viertel für Viertel, wo und wie lange du putzen sollst.",
+    "03-floss": "45 Sekunden geführte Zahnseide mit Stick oder Faden und danach eine optionale Fluoridspülung.",
+    "04-city": "Steuere HYDRA-1 und schrubbe den Zahnbelag mit Tastatur & Maus, Touch oder Xbox-Controller weg.",
+    "05-finale": "Jede gereinigte Stadt endet mit einem Feuerwerk über ihrer Skyline.",
+    "06-prize": "Jede Stadt fügt Sternenglanz, dem Preis-Zahn, ein strahlend weißes Stück hinzu.",
+    "07-campaign": "Fünf Städte in der Welt-Kampagne, von Toronto bis zur Station Aurora im Orbit.",
+    "08-tooth-chart": "Entdecke alle 32 Zähne im interaktiven Zahnschema und teste das Quiz „Finde den Zahn!“.",
+    "09-how-to-play": "Die Anleitung „So spielst du“ erklärt die Tasten für die Steuerung, die du nutzt.",
+    "10-controls": "Ändere jede Taste und jeden Controller-Button in der Steuerung."
+  },
+  "trailerTitle": "MouthLife: Zähneputzen, Zahnseide und Spielen",
+  "copyright": "© 2026 Jeffrey A. Brick",
+  "developedBy": "Jeffrey A. Brick",
+  "minimumHardware": [
+    "Grafik mit WebGL 2-Unterstützung (DirectX 11 oder neuer)",
+    "Tastatur & Maus oder ein Touchscreen"
+  ],
+  "recommendedHardware": [
+    "Ein Xbox-Controller oder ein anderer gängiger Game-Controller (optional)",
+    "Lautsprecher oder Kopfhörer für die Musik und die Putz-Klänge"
+  ]
+}
