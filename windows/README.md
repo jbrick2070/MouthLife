@@ -48,6 +48,8 @@ The MSIX packaging is under `windows/msix`. `store-identity.json` holds two non-
 
 Copy these values exactly from Partner Center > Apps and games > MouthLife > Product identity into the `store` profile. Replace every `REPLACE_WITH_` value.
 
+Done on 2026-12-05: the name MouthLife is reserved in Partner Center as an MSIX or PWA app (Store ID `9NLDHDVWDRL7`), and the `store` profile holds its Product identity. Microsoft releases a reserved name that has no submission within three months, so the first submission is due by early March 2027.
+
 | Field | Partner Center value |
 | --- | --- |
 | `name` | Package/Identity/Name |
