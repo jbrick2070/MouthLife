@@ -269,6 +269,25 @@ describe('npm run android:check-wear-bundle and the runbook', () => {
   });
 });
 
+describe('the Wear OS listing text (store/google-play/wear.md)', () => {
+  const md = (): string => readFileSync(join(ROOT, 'store/google-play/wear.md'), 'utf8');
+  const blocks = (): string[] => [...md().matchAll(/```text\n([\s\S]*?)\n```/g)].map((m) => m[1]);
+
+  it('has the listing section and the release notes in the ten Play languages', () => {
+    for (const code of ['en-US', 'es-419', 'fr-FR', 'de-DE', 'ja-JP', 'ko-KR', 'pt-BR', 'zh-CN', 'zh-TW', 'zh-HK']) {
+      expect(md(), code).toContain(`(\`${code}\`)`);
+    }
+    expect(blocks()).toHaveLength(20);
+  });
+
+  it('keeps each release note under Play\'s 500 characters, and every listing names Wear OS', () => {
+    blocks().forEach((b, i) => {
+      if (i % 2 === 1) expect([...b].length, b.slice(0, 40)).toBeLessThanOrEqual(500);
+      else expect(b, b.slice(0, 40)).toContain('Wear OS');
+    });
+  });
+});
+
 describe.skipIf(!canZip)('android-check-wear-bundle.mjs on a hand-made bundle', () => {
   const temps: string[] = [];
   afterEach(() => { for (const t of temps.splice(0)) rmSync(t, { recursive: true, force: true }); });
