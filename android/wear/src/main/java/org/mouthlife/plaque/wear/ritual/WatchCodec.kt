@@ -13,7 +13,8 @@ import kotlin.math.min
 // doubles. Decoding follows Swift's `init?(dictionary:)` exactly for these types; one difference:
 // Swift's NSNumber also lets a Boolean pass as a number (and 0/1 as a Boolean), Kotlin does not.
 
-private fun Any?.asNumber(): Number? = if (this is Number && this !is Boolean) this else null
+// a Kotlin/Java Boolean is never a Number, so a plain cast already keeps Booleans out
+private fun Any?.asNumber(): Number? = this as? Number
 
 /** An integer, as Swift's `as? Int` reads an NSNumber: a whole number only. */
 private fun Any?.asWholeInt(): Int? {

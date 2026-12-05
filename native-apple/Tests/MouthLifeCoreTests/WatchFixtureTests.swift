@@ -58,13 +58,29 @@ final class WatchFixtureTests: XCTestCase {
         }
     }
 
+    /// Every language has every Wear word, in its own row or through the documented fallback
+    /// (`CoachLanguage.copyFallback`: Hong Kong lists only the words it writes differently from
+    /// Taiwan), and never by dropping to English.
     func testEveryWearWordExistsInEveryLanguage() {
         for lang in CoachLanguage.allCases {
             for w in WearWord.allCases {
-                XCTAssertNotNil(WearCopy.table[lang]?[w], "\(lang) \(w)")
+                XCTAssertNotNil(lang.value(w, in: WearCopy.table), "\(lang) \(w)")
+            }
+            if lang.copyFallback == nil {
+                XCTAssertEqual(WearCopy.table[lang]?.count, WearWord.allCases.count, "\(lang) needs its own full row")
             }
         }
         XCTAssertEqual(WearCopy.word(.sendingToPhone, .german), "Wird ans Handy gesendet")
+        XCTAssertEqual(WearCopy.word(.sendingToPhone, .chineseTraditional), "正在傳送到手機")
+        XCTAssertEqual(WearCopy.word(.installOnPhone, .chineseTraditional), "請在手機上安裝 MouthLife")
+        for w in WearWord.allCases {
+            XCTAssertEqual(WearCopy.word(w, .chineseHongKong), WearCopy.word(w, .chineseTraditional), "zh-HK \(w) reads Taiwan's word")
+        }
+    }
+    func testTheSystemDefaultPairsSayWhatSwiftPicks() {
+        for pair in WatchFixture.systemDefaultPairs {
+            XCTAssertEqual(CoachLanguage.detectSystemDefault(preferredLanguages: [pair[0]]).rawValue, pair[1], pair[0])
+        }
     }
 }
 
@@ -805,6 +821,10 @@ enum WatchFixture {
             #"{"kind":"settings","rinseSec":45}"#,
             #"{"kind":"ack","rinse":true}"#,
             #"{"kind":"settings","rinse":true,"voice":true,"lang":"de"}"#,
+            // the Traditional Chinese codes carry a hyphen; only the coach's exact codes are a language
+            #"{"kind":"settings","rinse":true,"rev":8,"lang":"zh-Hant"}"#,
+            #"{"kind":"settings","rinse":false,"rev":9,"lang":"zh-HK","voice":true}"#,
+            #"{"kind":"settings","rinse":true,"rev":10,"lang":"zh-TW"}"#,
         ]
         let revisions: [(Double, Double)] = [(0, 0), (5, t0 + 0.7), (t0 + 10, t0), (t0, t0), (t0 + 0.5, t0 + 0.9)]
         return [
@@ -818,6 +838,16 @@ enum WatchFixture {
     }
 
     // MARK: - Copy
+
+    /// One preferred language and the coach language it should pick (the fixture records what
+    /// Swift picks; `testTheSystemDefaultPairsSayWhatSwiftPicks` keeps the second column honest).
+    static let systemDefaultPairs: [[String]] = [
+        ["en-US", "en"], ["es-MX", "es"], ["pt-BR", "pt"], ["zh-Hant-TW", "zh-Hant"], ["nl-NL", "en"], ["it", "en"],
+        // which Chinese: script first, then region (HK, MO: zh-HK; TW: zh-Hant); Cantonese is zh-HK
+        ["zh-Hans-CN", "zh"], ["zh-CN", "zh"], ["zh", "zh"], ["zh-SG", "zh"], ["zh-Hans-HK", "zh"],
+        ["zh-TW", "zh-Hant"], ["zh_TW", "zh-Hant"], ["zh-Hant", "zh-Hant"], ["zh-Hant-HK", "zh-HK"],
+        ["zh-HK", "zh-HK"], ["zh-MO", "zh-HK"], ["yue", "zh-HK"], ["yue-Hant-HK", "zh-HK"], ["cmn-Hant-TW", "zh-Hant"],
+    ]
 
     static func copy() -> [String: Any] {
         var watchWords: [String: [String: String]] = [:]
@@ -844,7 +874,7 @@ enum WatchFixture {
             "spokenQuadrant": spokenQuadrants,
             "spoken": spokenStage,
             "brushingAccessibility": accessibility,
-            "systemDefault": [["en-US", "en"], ["es-MX", "es"], ["pt-BR", "pt"], ["zh-Hant-TW", "zh"], ["nl-NL", "en"], ["it", "en"]].map { pair in
+            "systemDefault": systemDefaultPairs.map { pair in
                 ["preferred": [pair[0]], "expect": CoachLanguage.detectSystemDefault(preferredLanguages: [pair[0]]).rawValue]
             } + [["preferred": ["nl-NL", "de-AT"], "expect": CoachLanguage.detectSystemDefault(preferredLanguages: ["nl-NL", "de-AT"]).rawValue]],
         ]

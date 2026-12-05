@@ -819,6 +819,73 @@
           "rinse" : true,
           "voice" : true
         }
+      },
+      {
+        "expect" : {
+          "dictionary" : {
+            "kind" : "settings",
+            "lang" : "zh-Hant",
+            "rev" : 8,
+            "rinse" : true,
+            "rinseSec" : 60
+          },
+          "includeRinse" : true,
+          "language" : "zh-Hant",
+          "revision" : 8,
+          "rinseSec" : 60,
+          "voiceCoach" : null
+        },
+        "input" : {
+          "kind" : "settings",
+          "lang" : "zh-Hant",
+          "rev" : 8,
+          "rinse" : true
+        }
+      },
+      {
+        "expect" : {
+          "dictionary" : {
+            "kind" : "settings",
+            "lang" : "zh-HK",
+            "rev" : 9,
+            "rinse" : false,
+            "rinseSec" : 60,
+            "voice" : true
+          },
+          "includeRinse" : false,
+          "language" : "zh-HK",
+          "revision" : 9,
+          "rinseSec" : 60,
+          "voiceCoach" : true
+        },
+        "input" : {
+          "kind" : "settings",
+          "lang" : "zh-HK",
+          "rev" : 9,
+          "rinse" : false,
+          "voice" : true
+        }
+      },
+      {
+        "expect" : {
+          "dictionary" : {
+            "kind" : "settings",
+            "rev" : 10,
+            "rinse" : true,
+            "rinseSec" : 60
+          },
+          "includeRinse" : true,
+          "language" : null,
+          "revision" : 10,
+          "rinseSec" : 60,
+          "voiceCoach" : null
+        },
+        "input" : {
+          "kind" : "settings",
+          "lang" : "zh-TW",
+          "rev" : 10,
+          "rinse" : true
+        }
       }
     ]
   },
@@ -881,18 +948,18 @@
         "EN BAS À DROITE, Dedans. 4 / 4"
       ],
       "ja" : [
-        "右上, そとがわ. 1 / 4",
-        "右上, かむところ. 1 / 4",
-        "右上, うちがわ. 1 / 4",
-        "左上, そとがわ. 2 / 4",
-        "左上, かむところ. 2 / 4",
-        "左上, うちがわ. 2 / 4",
-        "左下, そとがわ. 3 / 4",
-        "左下, かむところ. 3 / 4",
-        "左下, うちがわ. 3 / 4",
-        "右下, そとがわ. 4 / 4",
-        "右下, かむところ. 4 / 4",
-        "右下, うちがわ. 4 / 4"
+        "右上, 外側. 1 / 4",
+        "右上, かみ合わせ. 1 / 4",
+        "右上, 内側. 1 / 4",
+        "左上, 外側. 2 / 4",
+        "左上, かみ合わせ. 2 / 4",
+        "左上, 内側. 2 / 4",
+        "左下, 外側. 3 / 4",
+        "左下, かみ合わせ. 3 / 4",
+        "左下, 内側. 3 / 4",
+        "右下, 外側. 4 / 4",
+        "右下, かみ合わせ. 4 / 4",
+        "右下, 内側. 4 / 4"
       ],
       "ko" : [
         "오른쪽 위, 바깥쪽. 1 / 4",
@@ -935,6 +1002,34 @@
         "右下, 外侧. 4 / 4",
         "右下, 咬合面. 4 / 4",
         "右下, 内侧. 4 / 4"
+      ],
+      "zh-Hant" : [
+        "右上, 外側. 1 / 4",
+        "右上, 咬合面. 1 / 4",
+        "右上, 內側. 1 / 4",
+        "左上, 外側. 2 / 4",
+        "左上, 咬合面. 2 / 4",
+        "左上, 內側. 2 / 4",
+        "左下, 外側. 3 / 4",
+        "左下, 咬合面. 3 / 4",
+        "左下, 內側. 3 / 4",
+        "右下, 外側. 4 / 4",
+        "右下, 咬合面. 4 / 4",
+        "右下, 內側. 4 / 4"
+      ],
+      "zh-HK" : [
+        "右上, 外側. 1 / 4",
+        "右上, 咬合面. 1 / 4",
+        "右上, 內側. 1 / 4",
+        "左上, 外側. 2 / 4",
+        "左上, 咬合面. 2 / 4",
+        "左上, 內側. 2 / 4",
+        "左下, 外側. 3 / 4",
+        "左下, 咬合面. 3 / 4",
+        "左下, 內側. 3 / 4",
+        "右下, 外側. 4 / 4",
+        "右下, 咬合面. 4 / 4",
+        "右下, 內側. 4 / 4"
       ]
     },
     "languages" : [
@@ -943,6 +1038,8 @@
       "fr",
       "ja",
       "zh",
+      "zh-Hant",
+      "zh-HK",
       "ko",
       "pt",
       "de"
@@ -995,6 +1092,18 @@
         "左上",
         "左下",
         "右下"
+      ],
+      "zh-Hant" : [
+        "右上",
+        "左上",
+        "左下",
+        "右下"
+      ],
+      "zh-HK" : [
+        "右上",
+        "左上",
+        "左下",
+        "右下"
       ]
     },
     "spoken" : {
@@ -1023,10 +1132,10 @@
         "rinse" : "Rinçage"
       },
       "ja" : {
-        "brush" : "みがく",
+        "brush" : "歯磨き",
         "done" : "完了。",
         "floss" : "フロス。",
-        "rinse" : "すすぎ。"
+        "rinse" : "うがい。"
       },
       "ko" : {
         "brush" : "양치",
@@ -1045,6 +1154,18 @@
         "done" : "完成。",
         "floss" : "牙线。",
         "rinse" : "漱口。"
+      },
+      "zh-Hant" : {
+        "brush" : "刷牙",
+        "done" : "完成。",
+        "floss" : "牙線。",
+        "rinse" : "漱口。"
+      },
+      "zh-HK" : {
+        "brush" : "刷牙",
+        "done" : "搞掂。",
+        "floss" : "用牙線。",
+        "rinse" : "用漱口水。"
       }
     },
     "spokenQuadrant" : {
@@ -1095,6 +1216,18 @@
         "二。",
         "三。",
         "四。"
+      ],
+      "zh-Hant" : [
+        "一。",
+        "二。",
+        "三。",
+        "四。"
+      ],
+      "zh-HK" : [
+        "一。",
+        "二。",
+        "三。",
+        "四。"
       ]
     },
     "systemDefault" : [
@@ -1117,7 +1250,7 @@
         ]
       },
       {
-        "expect" : "zh",
+        "expect" : "zh-Hant",
         "preferred" : [
           "zh-Hant-TW"
         ]
@@ -1132,6 +1265,90 @@
         "expect" : "en",
         "preferred" : [
           "it"
+        ]
+      },
+      {
+        "expect" : "zh",
+        "preferred" : [
+          "zh-Hans-CN"
+        ]
+      },
+      {
+        "expect" : "zh",
+        "preferred" : [
+          "zh-CN"
+        ]
+      },
+      {
+        "expect" : "zh",
+        "preferred" : [
+          "zh"
+        ]
+      },
+      {
+        "expect" : "zh",
+        "preferred" : [
+          "zh-SG"
+        ]
+      },
+      {
+        "expect" : "zh",
+        "preferred" : [
+          "zh-Hans-HK"
+        ]
+      },
+      {
+        "expect" : "zh-Hant",
+        "preferred" : [
+          "zh-TW"
+        ]
+      },
+      {
+        "expect" : "zh-Hant",
+        "preferred" : [
+          "zh_TW"
+        ]
+      },
+      {
+        "expect" : "zh-Hant",
+        "preferred" : [
+          "zh-Hant"
+        ]
+      },
+      {
+        "expect" : "zh-HK",
+        "preferred" : [
+          "zh-Hant-HK"
+        ]
+      },
+      {
+        "expect" : "zh-HK",
+        "preferred" : [
+          "zh-HK"
+        ]
+      },
+      {
+        "expect" : "zh-HK",
+        "preferred" : [
+          "zh-MO"
+        ]
+      },
+      {
+        "expect" : "zh-HK",
+        "preferred" : [
+          "yue"
+        ]
+      },
+      {
+        "expect" : "zh-HK",
+        "preferred" : [
+          "yue-Hant-HK"
+        ]
+      },
+      {
+        "expect" : "zh-Hant",
+        "preferred" : [
+          "cmn-Hant-TW"
         ]
       },
       {
@@ -1269,34 +1486,34 @@
       },
       "ja" : {
         "allClean" : "ピカピカ！",
-        "betweenTeeth" : "はのあいだ",
-        "bottom" : "した",
-        "brush" : "みがく",
-        "chewing" : "かむところ",
-        "done" : "できた！",
-        "end" : "おわる",
+        "betweenTeeth" : "歯の間",
+        "bottom" : "下の歯",
+        "brush" : "歯磨き",
+        "chewing" : "かみ合わせ",
+        "done" : "完了！",
+        "end" : "終了",
         "floss" : "フロス",
-        "goodTry" : "がんばったね！",
-        "habitStamp" : "しゅうかんスタンプ",
-        "inside" : "うちがわ",
-        "ions" : "フッそイオン",
-        "keepGoing" : "つづける",
-        "lastSwish" : "さいご",
+        "goodTry" : "お疲れさま！",
+        "habitStamp" : "習慣スタンプ",
+        "inside" : "内側",
+        "ions" : "フッ素イオン",
+        "keepGoing" : "再開",
+        "lastSwish" : "最後",
         "more" : "その他",
-        "next" : "つぎへ",
-        "outside" : "そとがわ",
-        "pause" : "いちじていし",
-        "resume" : "つづける",
+        "next" : "次へ",
+        "outside" : "外側",
+        "pause" : "一時停止",
+        "resume" : "再開",
         "rinse" : "うがい",
-        "savedOnWatch" : "ウォッチにほぞん",
-        "sending" : "iPhoneにおくっています",
-        "sent" : "おくりました",
+        "savedOnWatch" : "Watchに保存",
+        "sending" : "iPhoneに送信中",
+        "sent" : "送信しました",
         "skip" : "スキップ",
-        "spitOut" : "ぺっとだす",
+        "spitOut" : "吐き出す",
         "start" : "スタート",
-        "swish" : "ぶくぶく",
-        "tapAgain" : "もういちどタップ",
-        "top" : "うえ"
+        "swish" : "ブクブク",
+        "tapAgain" : "もう一度タップ",
+        "top" : "上の歯"
       },
       "ko" : {
         "allClean" : "깨끗해요!",
@@ -1390,6 +1607,68 @@
         "swish" : "漱一漱",
         "tapAgain" : "再点一下",
         "top" : "上排"
+      },
+      "zh-Hant" : {
+        "allClean" : "乾乾淨淨！",
+        "betweenTeeth" : "牙縫",
+        "bottom" : "下排",
+        "brush" : "刷牙",
+        "chewing" : "咬合面",
+        "done" : "完成！",
+        "end" : "結束",
+        "floss" : "牙線",
+        "goodTry" : "很棒！",
+        "habitStamp" : "習慣印章",
+        "inside" : "內側",
+        "ions" : "氟離子",
+        "keepGoing" : "繼續",
+        "lastSwish" : "最後一次",
+        "more" : "更多",
+        "next" : "下一步",
+        "outside" : "外側",
+        "pause" : "暫停",
+        "resume" : "繼續",
+        "rinse" : "漱口",
+        "savedOnWatch" : "已存到手錶",
+        "sending" : "正在傳送到 iPhone",
+        "sent" : "已傳送",
+        "skip" : "略過",
+        "spitOut" : "吐出來",
+        "start" : "開始",
+        "swish" : "漱一漱",
+        "tapAgain" : "再點一下",
+        "top" : "上排"
+      },
+      "zh-HK" : {
+        "allClean" : "乾乾淨淨！",
+        "betweenTeeth" : "牙縫",
+        "bottom" : "下排",
+        "brush" : "刷牙",
+        "chewing" : "咬合面",
+        "done" : "完成！",
+        "end" : "結束",
+        "floss" : "牙線",
+        "goodTry" : "做得好！",
+        "habitStamp" : "習慣印章",
+        "inside" : "內側",
+        "ions" : "氟離子",
+        "keepGoing" : "繼續",
+        "lastSwish" : "最後一次",
+        "more" : "更多",
+        "next" : "下一步",
+        "outside" : "外側",
+        "pause" : "暫停",
+        "resume" : "繼續",
+        "rinse" : "漱口",
+        "savedOnWatch" : "已存到手錶",
+        "sending" : "正在傳送到 iPhone",
+        "sent" : "已傳送",
+        "skip" : "略過",
+        "spitOut" : "吐出來",
+        "start" : "開始",
+        "swish" : "漱一漱",
+        "tapAgain" : "再點一下",
+        "top" : "上排"
       }
     },
     "wearWords" : {
@@ -1415,8 +1694,8 @@
       },
       "ja" : {
         "installOnPhone" : "スマホに MouthLife をインストール",
-        "lastBrush" : "まえのはみがき",
-        "sendingToPhone" : "スマホにおくっています"
+        "lastBrush" : "前回の歯磨き",
+        "sendingToPhone" : "スマホに送信中"
       },
       "ko" : {
         "installOnPhone" : "휴대폰에 MouthLife를 설치하세요",
@@ -1432,6 +1711,16 @@
         "installOnPhone" : "请在手机上安装 MouthLife",
         "lastBrush" : "上次刷牙",
         "sendingToPhone" : "正在发送到手机"
+      },
+      "zh-Hant" : {
+        "installOnPhone" : "請在手機上安裝 MouthLife",
+        "lastBrush" : "上次刷牙",
+        "sendingToPhone" : "正在傳送到手機"
+      },
+      "zh-HK" : {
+        "installOnPhone" : "請在手機上安裝 MouthLife",
+        "lastBrush" : "上次刷牙",
+        "sendingToPhone" : "正在傳送到手機"
       }
     }
   },

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { COACH_LANGUAGES } from '../src/config/brushCoach';
 
 /**
  * The Wear OS module (docs/wearos-plan.md §3.2, §4, §5; slice W0a). A full Android build needs the
@@ -142,7 +143,9 @@ describe('the watch fixture and the Wear OS copy table (§3.5)', () => {
   it('has every section Swift writes', () => {
     const f = JSON.parse(read('tests/fixtures/watchRitual.json'));
     for (const k of ['timings', 'ritual', 'phase', 'session', 'codec', 'copy']) expect(f, k).toHaveProperty(k);
-    expect(f.copy.languages).toEqual(['en', 'es', 'fr', 'ja', 'zh', 'ko', 'pt', 'de']);
+    // the coach's ten languages, in the same order as the web's and Swift's lists
+    expect(f.copy.languages).toEqual(['en', 'es', 'fr', 'ja', 'zh', 'zh-Hant', 'zh-HK', 'ko', 'pt', 'de']);
+    expect(f.copy.languages).toEqual([...COACH_LANGUAGES]);
   });
 
   it('WatchCopyTable.kt is what scripts/wear-copy.mjs writes from the fixture', () => {
