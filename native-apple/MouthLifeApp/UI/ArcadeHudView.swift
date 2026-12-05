@@ -75,6 +75,9 @@ public struct ArcadeHudView: View {
     @State private var layoutNoticeChecked = false
     @State private var layoutNoticeShown = false
     @State private var layoutNoticeFromPad = false
+    /// The pause card's controller cursor (2.8b): Resume, Controls, Exit and the layout notice's
+    /// buttons. The Mac's pad owner drives it while the card owns the controller.
+    @StateObject private var pauseCursor = PadCursorController()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -171,24 +174,18 @@ public struct ArcadeHudView: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 10) {
-                    Button(L10n.t("OK")) {
-                        dismissLayoutNotice()
-                        closePauseCard()
-                    }
+                    Button(L10n.t("OK")) { noticeOK() }
                     .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.cyanAccent))
+                    .padCursor(id: PauseCardIDs.noticeOK, actions: PadCursorActions(activate: { noticeOK() }))
                     #if os(macOS)
                     .focused($layoutOkFocused)
                     .keyboardShortcut(.defaultAction)
                     .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
                     #endif
 
-                    Button(L10n.t("Change controls")) {
-                        let fromPad = layoutNoticeFromPad
-                        dismissLayoutNotice()
-                        pausedByPad = fromPad
-                        controlsOpen = true
-                    }
+                    Button(L10n.t("Change controls")) { noticeChangeControls(fromPad: layoutNoticeFromPad) }
                     .buttonStyle(MLGlassPillButtonStyle())
+                    .padCursor(id: PauseCardIDs.noticeChange, actions: PadCursorActions(activate: { noticeChangeControls(fromPad: true) }))
                     #if os(macOS)
                     .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
                     #endif
@@ -198,6 +195,20 @@ public struct ArcadeHudView: View {
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(MLTheme.cyanAccent, lineWidth: 2))
             .accessibilityElement(children: .contain)
         }
+    }
+
+    /// The notice's OK: stored as seen, and play resumes.
+    private func noticeOK() {
+        dismissLayoutNotice()
+        closePauseCard()
+    }
+
+    /// The notice's "Change controls": stored as seen, and the Controls screen opens on the input the
+    /// notice was shown for (the controller when the controller's cursor pressed it).
+    private func noticeChangeControls(fromPad: Bool) {
+        dismissLayoutNotice()
+        pausedByPad = fromPad
+        controlsOpen = true
     }
 
     /// The mission must not run unattended (web: `visibilityHandler` / `blurHandler`).
@@ -392,6 +403,11 @@ public struct ArcadeHudView: View {
                         Label(L10n.t("Controls"), systemImage: "gamecontroller.fill")
                     }
                     .buttonStyle(MLGlassPillButtonStyle())
+                    .padCursor(id: PauseCardIDs.controls, actions: PadCursorActions(activate: {
+                        // Pressed with the controller: the screen opens on the Controller section.
+                        pausedByPad = true
+                        controlsOpen = true
+                    }))
                     #if os(macOS)
                     .focused($controlsFocused)
                     .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
@@ -402,6 +418,7 @@ public struct ArcadeHudView: View {
                             closePauseCard()
                         }
                         .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.cyanAccent))
+                        .padCursor(id: PauseCardIDs.resume, actions: PadCursorActions(activate: { closePauseCard() }))
                         #if os(macOS)
                         .focused($resumeFocused)
                         // While the layout notice shows, Return is its OK.
@@ -416,10 +433,20 @@ public struct ArcadeHudView: View {
                             Label(L10n.t("Exit to Hub"), systemImage: "house.fill")
                         }
                         .buttonStyle(MLHomeButtonStyle())
+                        .padCursor(id: PauseCardIDs.exit, actions: PadCursorActions(activate: {
+                            closePauseCard()
+                            onExitToHub()
+                        }))
                         #if os(macOS)
                         .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
                         #endif
                     }
+                }
+                // The controller's cursor over the card: its own outline, VoiceOver following it.
+                .padCursorHost(pauseCursor, publishesActive: false)
+                .onAppear { pauseCursor.setOrder(PauseCardIDs.ordered(noticeShown: layoutNoticeShown), prefer: PauseCardIDs.focus(noticeShown: layoutNoticeShown)) }
+                .onChange(of: layoutNoticeShown) { _, shown in
+                    pauseCursor.setOrder(PauseCardIDs.ordered(noticeShown: shown), prefer: shown ? PauseCardIDs.noticeOK : nil)
                 }
                 .mlGlassCard(cornerRadius: 24, padding: 20)
                 .padding(split == nil ? 28 : 16)
@@ -430,7 +457,7 @@ public struct ArcadeHudView: View {
                 .onAppear {
                     guard self.pauseCard == pauseCard else { return }
                     if layoutNoticeShown { layoutOkFocused = true } else { resumeFocused = true }
-                    keyboardFocus?.mountPauseCard(pauseCard, for: gamepadPauseStage)
+                    keyboardFocus?.mountPauseCard(pauseCard, for: gamepadPauseStage, cursor: pauseCursor)
                 }
                 .onDisappear { keyboardFocus?.unmountPauseCard(pauseCard) }
                 .id(pauseCard)
@@ -494,6 +521,8 @@ public struct ArcadeHudView: View {
         #endif
         .onDisappear { onVirtualStickMove(0, 0, false) }
         .sheet(isPresented: $controlsOpen, onDismiss: {
+            // The cursor, like keyboard focus, comes back to the Controls button.
+            pauseCursor.focus(PauseCardIDs.controls)
             #if os(macOS)
             if isPausedSheet { controlsFocused = true }
             #endif

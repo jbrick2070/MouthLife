@@ -22,6 +22,10 @@ import AppKit
 struct ControlsScreen: View {
     enum Placement { case sheet, pushed }
 
+    /// Posted when the screen opens, from any entry: the stage lets go of every held key, button and
+    /// pointer (§5.6), so nothing held into the screen acts when play comes back.
+    static let openedNotification = Notification.Name("mouthlife.controlsScreen.opened")
+
     let placement: Placement
     /// "Scrub automatically while moving": Scrub is Automatic. The Settings toggle and the pause line
     /// show the same value.
@@ -300,6 +304,7 @@ struct ControlsScreen: View {
         .overlay { panelView }
         .padCursorHost(cursor)
         .onAppear {
+            NotificationCenter.default.post(name: ControlsScreen.openedNotification, object: nil)
             reloadRemap()
             refreshPad(switchTo: false)
             cursor.onScreenCommand = { screenCommand($0) }
@@ -1415,8 +1420,21 @@ struct PadCursorRegistryKey: PreferenceKey {
 /// screen gives it ids with `setOrder` and handles Back, Menu and the bumpers in `onScreenCommand`.
 @MainActor
 final class PadCursorController: ObservableObject {
-    /// The screen on top, for the menu route's controller adapter (2.8b wiring; nil when none).
-    static weak var active: PadCursorController?
+    /// Posted when the screen on top changes or learns its window: the pad owner routes again.
+    static let activeDidChange = Notification.Name("mouthlife.padCursor.activeDidChange")
+
+    /// The Controls screen on top, for the pad owner's Controls route (2.8b wiring; nil when none).
+    /// The pause card's cursor is not published here: the card hands it to the owner when it mounts.
+    static weak var active: PadCursorController? {
+        didSet { if active !== oldValue { NotificationCenter.default.post(name: activeDidChange, object: nil) } }
+    }
+
+    #if os(macOS)
+    /// The window the screen is in: its Controls route is live only while this window is key.
+    weak var window: NSWindow? {
+        didSet { if window !== oldValue { NotificationCenter.default.post(name: Self.activeDidChange, object: nil) } }
+    }
+    #endif
 
     @Published private(set) var current: String?
     /// The outline shows once the controller has been used on this screen.
@@ -1444,18 +1462,34 @@ final class PadCursorController: ObservableObject {
     }
 
     private func apply() {
-        navigator.cursor.setIds(order.filter { actions[$0] != nil }, prefer: prefer)
-        if let prefer, navigator.cursor.current == prefer { self.prefer = nil }
+        let registered = order.filter { actions[$0] != nil }
+        navigator.cursor.setIds(registered, prefer: prefer)
+        // The preferred control goes under the cursor as soon as it has registered (a dialog's first
+        // button, the row a dialog came from, the pause card's Resume when the card opens).
+        if let prefer, registered.contains(prefer) {
+            navigator.cursor.focus(prefer)
+            self.prefer = nil
+        }
         if current != navigator.cursor.current { current = navigator.cursor.current }
     }
 
     /// Entry: whatever is held on the controller now needs a fresh press (§5.6).
     func enter(_ sample: MenuPadSample) { navigator.reader.arm(sample) }
 
-    /// One controller sample at `now` (seconds on a steady clock).
-    func step(_ sample: MenuPadSample, now: Double) {
+    /// One controller sample at `now` (seconds on a steady clock). Returns what it did, so the pad
+    /// owner can act on Back and Menu where the screen leaves them to it (the pause card's resume).
+    @discardableResult
+    func step(_ sample: MenuPadSample, now: Double) -> MenuNavEffect {
         let known = actions
-        handle(navigator.step(sample, now: now) { id, command in known[id]?.commands.contains(command) ?? false })
+        let effect = navigator.step(sample, now: now) { id, command in known[id]?.commands.contains(command) ?? false }
+        handle(effect)
+        return effect
+    }
+
+    /// Puts the cursor on a control the screen shows (a dialog or the Controls sheet closed).
+    func focus(_ id: String) {
+        navigator.cursor.focus(id)
+        if current != navigator.cursor.current { current = navigator.cursor.current }
     }
 
     /// One command, as if the controller had sent it.
@@ -1501,9 +1535,10 @@ extension View {
     }
 
     /// The screen that owns a cursor: collects the registry, scrolls the outlined control into view
-    /// and moves VoiceOver with it.
-    func padCursorHost(_ controller: PadCursorController) -> some View {
-        modifier(PadCursorHost(controller: controller))
+    /// and moves VoiceOver with it. A Controls screen publishes itself as `PadCursorController.active`;
+    /// the pause card does not (it hands its cursor to the pad owner when it mounts).
+    func padCursorHost(_ controller: PadCursorController, publishesActive: Bool = true) -> some View {
+        modifier(PadCursorHost(controller: controller, publishesActive: publishesActive))
     }
 }
 
@@ -1556,6 +1591,7 @@ private struct PadCursorOutline: View {
 
 private struct PadCursorHost: ViewModifier {
     @ObservedObject var controller: PadCursorController
+    let publishesActive: Bool
     @AccessibilityFocusState private var focus: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -1576,8 +1612,45 @@ private struct PadCursorHost: ViewModifier {
                     }
                     focus = id
                 }
-                .onAppear { PadCursorController.active = controller }
-                .onDisappear { if PadCursorController.active === controller { PadCursorController.active = nil } }
+                #if os(macOS)
+                .background(PadCursorWindowReader(controller: controller))
+                #endif
+                .onAppear { if publishesActive { PadCursorController.active = controller } }
+                .onDisappear { if publishesActive, PadCursorController.active === controller { PadCursorController.active = nil } }
         }
     }
 }
+
+#if os(macOS)
+/// Tells the cursor which window its screen is in (the pad owner's Controls route needs it key).
+private struct PadCursorWindowReader: NSViewRepresentable {
+    let controller: PadCursorController
+
+    func makeNSView(context: Context) -> WindowView {
+        let view = WindowView()
+        view.controller = controller
+        return view
+    }
+
+    func updateNSView(_ view: WindowView, context: Context) {
+        view.controller = controller
+        if controller.window !== view.window { controller.window = view.window }
+    }
+
+    final class WindowView: NSView {
+        weak var controller: PadCursorController?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let window = self.window
+            // The window changes outside a SwiftUI update; tell the cursor on the next turn of main.
+            Task { @MainActor [weak self] in
+                guard let controller = self?.controller, controller.window !== window else { return }
+                controller.window = window
+            }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+#endif

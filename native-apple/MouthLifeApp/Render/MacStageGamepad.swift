@@ -2,6 +2,7 @@
 import AppKit
 import GameController
 import MouthLifeCore
+import QuartzCore
 
 /// The adapter only lives while the viewport is mounted. All Game Controller access and
 /// authorization are on main; the renderer sees only the scene's controls mailbox.
@@ -13,9 +14,13 @@ import MouthLifeCore
 /// overrides, so a system remap is honoured; the unmapped live input (`input.unmapped`) once they
 /// have any, so the system remap and the in-game remap do not stack. A change of source, or of the
 /// system's own remap (`GCControllerUserCustomizationsDidChange`), re-baselines. A menu route belongs to a
-/// screen: today the pause card (Menu resumes); the Controls screen's navigator (2.8b) plugs in as
-/// another menu screen. A change of route re-baselines the pad, so a button held across it needs a
-/// fresh press.
+/// screen and drives that screen's cursor (slice 2.8b; `PadCursorController`, the pure `MenuNavigator`):
+/// the pause card (Resume, Controls, Exit and the layout notice's buttons; Menu or B resumes) and the
+/// Controls screen whenever its window is key, from any entry (Menu or B closes only that screen).
+/// Menu routes read the mapped profile's fixed menu controls, never the remap table. Which route owns
+/// the pad is `PadRoute.choose` (asked by the viewport). A change of route re-baselines the pad, and
+/// the cursor is entered with what is held then, so a button held across it needs a fresh press: an A
+/// held from the card into Controls activates nothing, and an A held through Resume never Flosses.
 @MainActor
 final class MacStageGamepad {
     struct Route: Equatable {
@@ -24,17 +29,25 @@ final class MacStageGamepad {
             case menu(MenuScreen)
         }
 
-        /// The screens that can own the controller while a stage is up.
+        /// The screens whose cursor can own the controller.
         enum MenuScreen: Equatable {
-            /// A mounted Pause card has its own input generation and accepts Menu only.
+            /// A mounted Pause card, with its own input generation and cursor.
             case pauseCard(UUID)
+            /// The Controls screen whose window is key (its cursor), from any entry.
+            case controls(ObjectIdentifier)
         }
 
+        /// The stage, or for the Controls route the screen's cursor (Home and Settings have no stage).
         let session: ObjectIdentifier
         let inputEpoch: Int
         var kind: Kind = .stage
         /// The view a stage route reads (slice 2.9); menu routes read the mapped profile's fixed controls.
         var source: PadInputSource = .mapped
+
+        var isMenu: Bool {
+            if case .menu = kind { return true }
+            return false
+        }
 
         var pauseCard: UUID? {
             if case let .menu(.pauseCard(id)) = kind { return id }
@@ -45,6 +58,8 @@ final class MacStageGamepad {
     private weak var scene: MouthLifeSceneController?
     private let liveRoute: () -> Route?
     private let canChangePauseCard: () -> Bool
+    /// The cursor of a menu route's screen, or nil when that screen is gone.
+    private let cursorFor: (Route) -> PadCursorController?
     private let requestPause: () -> Void
     private let requestResume: () -> Void
     private var observers: [any NSObjectProtocol] = []
@@ -56,18 +71,22 @@ final class MacStageGamepad {
     /// The unmapped live input a stage route subscribed to (its handler goes with the route).
     private var liveInput: GCControllerLiveInput?
     private var awaitingBaseline = false
-    private var pausedMenuHeld = false
+    /// The menu route's cursor and its repeat clock (held directions repeat with nothing changing).
+    private weak var menuCursor: PadCursorController?
+    private var menuTimer: Timer?
 
     init(
         scene: MouthLifeSceneController,
         liveRoute: @escaping () -> Route?,
         canChangePauseCard: @escaping () -> Bool,
+        cursor: @escaping (Route) -> PadCursorController?,
         requestPause: @escaping () -> Void,
         requestResume: @escaping () -> Void
     ) {
         self.scene = scene
         self.liveRoute = liveRoute
         self.canChangePauseCard = canChangePauseCard
+        self.cursorFor = cursor
         self.requestPause = requestPause
         self.requestResume = requestResume
     }
@@ -178,22 +197,19 @@ final class MacStageGamepad {
         // Clear held and pending data atomically with respect to the simulation consumer. Other
         // pad callbacks cannot interleave here on main, and queued callbacks lose their generation.
         if let route {
-            switch route.kind {
-            case .menu(.pauseCard):
-                owner?.extendedGamepad?.buttonMenu.valueChangedHandler = nil
-            case .stage:
-                scene?.letGoControls(lane: .pad)
-                if let profile = owner?.extendedGamepad { setHandlers(profile, token: nil) }
-                liveInput?.elementValueDidChangeHandler = nil
-            }
+            if !route.isMenu { scene?.letGoControls(lane: .pad) }
+            if let profile = owner?.extendedGamepad { setHandlers(profile, token: nil) }
+            liveInput?.elementValueDidChangeHandler = nil
         }
         liveInput = nil
+        menuTimer?.invalidate()
+        menuTimer = nil
+        menuCursor = nil
         generation &+= 1
         route = nil
         cancelTransition()
         sampler = PadSampler()
         awaitingBaseline = false
-        pausedMenuHeld = false
     }
 
     private func prime(token: UInt) {
@@ -201,11 +217,21 @@ final class MacStageGamepad {
         guard let route, let owner, let profile = owner.extendedGamepad,
               let baseline = owner.capture().extendedGamepad else { return }
         awaitingBaseline = true
-        if route.pauseCard != nil {
-            pausedMenuHeld = baseline.buttonMenu.isPressed
-            profile.buttonMenu.valueChangedHandler = { [weak self] _, _, pressed in
-                MainActor.assumeIsolated { self?.receivePausedMenu(pressed, token: token) }
+        if route.isMenu {
+            // The screen's cursor takes the pad with whatever is held now: those need a fresh press.
+            guard let cursor = cursorFor(route) else {
+                clearRoute()
+                return
             }
+            menuCursor = cursor
+            cursor.enter(MenuPadSample(Self.sample(baseline)))
+            setHandlers(profile, token: token, menu: true)
+            // In the common modes, so a held direction keeps repeating while AppKit tracks a scroll.
+            let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.receiveMenu(token: token) }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            menuTimer = timer
         } else if route.source == .unmapped {
             guard let live = owner.input.unmapped else {
                 clearRoute()
@@ -236,8 +262,12 @@ final class MacStageGamepad {
             clearRoute()
             return
         }
-        if route.pauseCard != nil {
-            pausedMenuHeld = baseline.buttonMenu.isPressed
+        if route.isMenu {
+            guard let cursor = menuCursor else {
+                clearRoute()
+                return
+            }
+            cursor.enter(MenuPadSample(Self.sample(baseline)))
         } else if let sample = captureSample() {
             self.baseline(sample)
         } else {
@@ -307,17 +337,15 @@ final class MacStageGamepad {
         receive(.sample(Self.sample(liveInput.capture())), token: token)
     }
 
-    private func receivePausedMenu(_ pressed: Bool, token: UInt) {
-        guard canReceive(token: token), !awaitingBaseline, let route,
-              hasConnectedOwner else { return }
-        if !pressed {
-            // A release queued before another press must not arm against a held Menu.
-            pausedMenuHeld = owner?.capture().extendedGamepad?.buttonMenu.isPressed != false
-            return
-        }
-        guard !pausedMenuHeld else { return }
-        pausedMenuHeld = true
-        guard canChangePauseCard() else { return }
+    /// A menu route's reading: the whole mapped profile as a menu sample, to the screen's cursor at a
+    /// steady clock (element changes and the repeat timer both come here). On the pause card, Back (B)
+    /// and Menu resume; the Controls screen handles its own (they close only that screen).
+    private func receiveMenu(token: UInt) {
+        guard canReceive(token: token), !awaitingBaseline, let route, let cursor = menuCursor,
+              let pad = owner?.capture().extendedGamepad else { return }
+        let effect = cursor.step(MenuPadSample(Self.sample(pad), connected: hasConnectedOwner), now: CACurrentMediaTime())
+        guard route.pauseCard != nil, case let .screen(command) = effect, command == .back || command == .menu,
+              canChangePauseCard() else { return }
         clearRoute()
         pendingTransition = route
         requestResume()
@@ -373,22 +401,32 @@ final class MacStageGamepad {
         return PadLiveInput.sample(reading)
     }
 
-    private func setHandlers(_ pad: GCExtendedGamepad, token: UInt?) {
+    /// Sets (or with no token clears) every element's handler. A stage route reports each change to the
+    /// sampler; a menu route reads the whole profile for its cursor on any change.
+    private func setHandlers(_ pad: GCExtendedGamepad, token: UInt?, menu: Bool = false) {
         for (button, id) in Self.buttons(pad) {
             button.valueChangedHandler = token.map { token in
                 { [weak self] _, value, pressed in
-                    MainActor.assumeIsolated { self?.receive(.button(id, Self.value(id, value: value, pressed: pressed)), token: token) }
+                    MainActor.assumeIsolated {
+                        if menu { self?.receiveMenu(token: token) } else {
+                            self?.receive(.button(id, Self.value(id, value: value, pressed: pressed)), token: token)
+                        }
+                    }
                 }
             }
         }
         pad.leftThumbstick.valueChangedHandler = token.map { token in
             { [weak self] _, x, y in
-                MainActor.assumeIsolated { self?.receive(.leftStick(Vec2(x: Double(x), z: Double(y))), token: token) }
+                MainActor.assumeIsolated {
+                    if menu { self?.receiveMenu(token: token) } else { self?.receive(.leftStick(Vec2(x: Double(x), z: Double(y))), token: token) }
+                }
             }
         }
         pad.rightThumbstick.valueChangedHandler = token.map { token in
             { [weak self] _, x, y in
-                MainActor.assumeIsolated { self?.receive(.rightStick(Vec2(x: Double(x), z: Double(y))), token: token) }
+                MainActor.assumeIsolated {
+                    if menu { self?.receiveMenu(token: token) } else { self?.receive(.rightStick(Vec2(x: Double(x), z: Double(y))), token: token) }
+                }
             }
         }
     }

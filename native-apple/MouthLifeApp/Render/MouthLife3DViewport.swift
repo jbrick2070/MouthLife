@@ -191,7 +191,7 @@ import Carbon.HIToolbox
 @Observable
 final class MacArcadeKeyboardFocus {
     fileprivate weak var playfield: InteractiveMetalSCNView?
-    @ObservationIgnored fileprivate var mountedPauseCard: (stage: ObjectIdentifier, id: UUID)?
+    @ObservationIgnored fileprivate var mountedPauseCard: (stage: ObjectIdentifier, id: UUID, cursor: PadCursorController)?
     private(set) var pauseRequest = 0
     private(set) var gamepadPauseRequest = 0
     private(set) var gamepadResumeRequest = 0
@@ -209,9 +209,10 @@ final class MacArcadeKeyboardFocus {
         playfield?.consumeGamepadResumeRequest(for: stage, card: card) == true
     }
 
-    func mountPauseCard(_ card: UUID, for stage: ObjectIdentifier?) {
+    /// The pause card is on screen with its cursor (2.8b): the controller drives that cursor.
+    func mountPauseCard(_ card: UUID, for stage: ObjectIdentifier?, cursor: PadCursorController) {
         guard let stage else { return }
-        mountedPauseCard = (stage, card)
+        mountedPauseCard = (stage, card, cursor)
         refreshGamepad()
     }
 
@@ -349,16 +350,51 @@ public final class InteractiveMetalSCNView: SCNView {
     private var heldKeys: Set<UInt16> = []
     private static let shortcutModifiers: NSEvent.ModifierFlags = [.command, .control, .option]
 
+    /// The route that owns the controller now (`PadRoute.choose`, slice 2.8b): the Controls screen
+    /// whose window is key, from any entry; else the mounted pause card while paused; else the stage.
     private var currentGamepadRoute: MacStageGamepad.Route? {
-        guard let controller, let window, let stage = gamepadStage, liveGamepadStage?() == stage,
-              !finaleShowing, NSApp.isActive, !gamepadAppResigning, window.isKeyWindow,
-              window.attachedSheet == nil, !gamepadSheetOpening, NSApp.modalWindow == nil else { return nil }
-        if let card = keyboardFocus?.mountedPauseCard, card.stage == stage {
-            guard controller.arcadePaused else { return nil }
+        guard let controller, let window else { return nil }
+        let stage = gamepadStage.flatMap { liveGamepadStage?() == $0 ? $0 : nil }
+        let card = keyboardFocus?.mountedPauseCard.flatMap { stage != nil && $0.stage == stage ? $0 : nil }
+        let controls = PadCursorController.active.flatMap { $0.window?.isKeyWindow == true ? $0 : nil }
+        var facts = PadRouteFacts()
+        facts.appActive = NSApp.isActive && !gamepadAppResigning
+        facts.modalWindow = NSApp.modalWindow != nil
+        facts.controlsWindowKey = controls != nil
+        facts.stageLive = stage != nil
+        facts.stageWindowKey = window.isKeyWindow && window.attachedSheet == nil && !gamepadSheetOpening
+        facts.finale = finaleShowing
+        facts.pauseCardMounted = card != nil
+        facts.paused = controller.arcadePaused
+        facts.stageSuspended = stage != nil && stage == gamepadPauseStage
+        switch PadRoute.choose(facts) {
+        case .none:
+            return nil
+        case .controls:
+            guard let controls else { return nil }
+            let id = ObjectIdentifier(controls)
+            return .init(session: id, inputEpoch: controller.pointerEpoch, kind: .menu(.controls(id)))
+        case .pauseCard:
+            guard let stage, let card else { return nil }
             return .init(session: stage, inputEpoch: controller.pointerEpoch, kind: .menu(.pauseCard(card.id)))
+        case .stage:
+            guard let stage else { return nil }
+            return .init(session: stage, inputEpoch: controller.pointerEpoch)
         }
-        guard stage != gamepadPauseStage, !controller.arcadePaused else { return nil }
-        return .init(session: stage, inputEpoch: controller.pointerEpoch)
+    }
+
+    /// The cursor a menu route drives: the mounted pause card's, or the Controls screen on top.
+    private func gamepadCursor(for route: MacStageGamepad.Route) -> PadCursorController? {
+        switch route.kind {
+        case .stage:
+            return nil
+        case let .menu(.pauseCard(id)):
+            guard let card = keyboardFocus?.mountedPauseCard, card.id == id else { return nil }
+            return card.cursor
+        case let .menu(.controls(id)):
+            guard let active = PadCursorController.active, ObjectIdentifier(active) == id else { return nil }
+            return active
+        }
     }
 
     fileprivate func refreshGamepad() { gamepad?.refresh() }
@@ -615,6 +651,8 @@ public final class InteractiveMetalSCNView: SCNView {
         center.removeObserver(self, name: NSApplication.didBecomeActiveNotification, object: nil)
         center.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: nil)
         center.removeObserver(self, name: NSTextInputContext.keyboardSelectionDidChangeNotification, object: nil)
+        center.removeObserver(self, name: PadCursorController.activeDidChange, object: nil)
+        center.removeObserver(self, name: ControlsScreen.openedNotification, object: nil)
         if newWindow !== window {
             letGoOfMouse()
             cancelKeyboard()
@@ -631,6 +669,13 @@ public final class InteractiveMetalSCNView: SCNView {
             center.addObserver(self, selector: #selector(appReadyForInput), name: NSApplication.didBecomeActiveNotification, object: nil)
             center.addObserver(self, selector: #selector(windowReadyForInput), name: NSWindow.didBecomeKeyNotification, object: newWindow)
             center.addObserver(self, selector: #selector(inputSourceChanged), name: NSTextInputContext.keyboardSelectionDidChangeNotification, object: nil)
+            // The Controls screen's route (2.8b): its window becoming or leaving key, the screen
+            // appearing or going. Any window's key change routes the pad again (a cheap no-op when the
+            // route is the same).
+            center.addObserver(self, selector: #selector(anyWindowKeyChanged), name: NSWindow.didBecomeKeyNotification, object: nil)
+            center.addObserver(self, selector: #selector(anyWindowKeyChanged), name: NSWindow.didResignKeyNotification, object: nil)
+            center.addObserver(self, selector: #selector(anyWindowKeyChanged), name: PadCursorController.activeDidChange, object: nil)
+            center.addObserver(self, selector: #selector(controlsScreenOpened), name: ControlsScreen.openedNotification, object: nil)
         }
     }
 
@@ -645,6 +690,7 @@ public final class InteractiveMetalSCNView: SCNView {
                     return (window.firstResponder as? NSTextView)?.isEditable != true
                         && (window.firstResponder as? NSTextField)?.isEditable != true
                 },
+                cursor: { [weak self] route in self?.gamepadCursor(for: route) },
                 requestPause: { [weak self] in self?.keyboardFocus?.requestGamepadPause() },
                 requestResume: { [weak self] in self?.keyboardFocus?.requestGamepadResume() }
             )
@@ -671,6 +717,19 @@ public final class InteractiveMetalSCNView: SCNView {
         gamepad?.refresh()
         scheduleKeyboardFocus()
         keyboardFocus?.updateFocusIndicator()
+    }
+
+    /// Some window became or stopped being key, or the Controls screen on top changed.
+    @objc private func anyWindowKeyChanged() {
+        gamepad?.refresh()
+    }
+
+    /// The Controls screen opened, from any entry: every held key, mouse button and controller button
+    /// lets go (§5.6), so nothing held into the screen acts when play comes back.
+    @objc private func controlsScreenOpened() {
+        heldKeys.removeAll(keepingCapacity: true)
+        letGoOfMouse()
+        controller?.letGoControls()
     }
 
     @objc private func gamepadAppWillResign() {
