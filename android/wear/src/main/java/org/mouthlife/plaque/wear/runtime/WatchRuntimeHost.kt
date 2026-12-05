@@ -2,6 +2,8 @@ package org.mouthlife.plaque.wear.runtime
 
 import android.content.Context
 import android.os.Looper
+import org.mouthlife.plaque.wear.link.DataLayerPhoneLink
+import org.mouthlife.plaque.wear.link.PlayWatchDataLayer
 import org.mouthlife.plaque.wear.shortcut.LanguageWatch
 import org.mouthlife.plaque.wear.shortcut.ShortcutRefresh
 import java.io.File
@@ -72,7 +74,10 @@ object WatchRuntimeHost {
         val tts = AndroidTts(app) { music.releaseIfIdle() }
         music.speechActive = { tts.speaking }
         val ongoing = AndroidOngoing(app)
-        return WatchRuntime(
+        // the Data Layer (W5): reconciled at start, at every outbox flush and on every change
+        val layer = PlayWatchDataLayer(app)
+        val link = DataLayerPhoneLink(layer)
+        val runtime = WatchRuntime(
             RuntimePorts(
                 clock = AndroidClock,
                 scheduler = scheduler,
@@ -84,10 +89,14 @@ object WatchRuntimeHost {
                 keepAlive = keepAliveFor(app, scheduler, ongoing, diary::note),
                 ongoing = ongoing,
                 screen = screen,
-                phone = NoPhoneLink,
+                phone = link,
                 diary = diary,
                 watchLanguages = ::watchLanguages,
             ),
         )
+        link.attach(runtime)
+        layer.listen { link.changed() }
+        link.reconcile()
+        return runtime
     }
 }

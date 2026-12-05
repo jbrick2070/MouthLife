@@ -1,7 +1,10 @@
 package org.mouthlife.plaque.wear.runtime
 
+import org.mouthlife.plaque.wear.link.LinkTarget
+import org.mouthlife.plaque.wear.link.PhoneReach
 import org.mouthlife.plaque.wear.ritual.CoachLanguage
 import org.mouthlife.plaque.wear.ritual.WatchBrushAck
+import org.mouthlife.plaque.wear.ritual.WatchBrushRecord
 import org.mouthlife.plaque.wear.ritual.WatchCopy
 import org.mouthlife.plaque.wear.ritual.WatchPhoneSettings
 import org.mouthlife.plaque.wear.ritual.WatchRitual
@@ -45,12 +48,13 @@ object RunningScreen {
  *
  * Plain Kotlin on the main thread: every Android piece is behind [RuntimePorts], so the whole
  * runtime runs on the desk. Floss and rinse start only on a tap on their Start card; nothing here
- * starts a stage by itself.
+ * starts a stage by itself. The phone's answers, settings and reach arrive through [LinkTarget]
+ * (the Data Layer link, W5).
  */
 class WatchRuntime(
     private val ports: RuntimePorts,
     private val newSessionId: () -> String = WatchSessionId::new,
-) {
+) : LinkTarget {
     private val session = WatchSession()
     private val clock get() = ports.clock
 
@@ -67,6 +71,12 @@ class WatchRuntime(
 
     var lastResult: LastResult? = null
         private set
+
+    /** The finished brushes not yet answered, as the session holds them (the link puts each one). */
+    override val outbox: List<WatchBrushRecord> get() = session.outbox
+
+    /** A phone is in reach without MouthLife on it (§3.1): Ready asks for the phone app. */
+    private var phoneWithoutApp = false
 
     private var ticker: Cancellable? = null
     private var lastTick: Double? = null
@@ -118,25 +128,37 @@ class WatchRuntime(
     /** The app left the front: without wrist-down running the brush is paused and kept. */
     fun wentBackground() = dispatch(WatchSessionEvent.WentBackground(runtimeRunning = keepAliveHeld && ports.keepAlive.running))
 
-    fun received(settings: WatchPhoneSettings) = dispatch(WatchSessionEvent.Settings(settings))
+    override fun received(settings: WatchPhoneSettings) = dispatch(WatchSessionEvent.Settings(settings))
 
     /**
      * The phone's answer: saved as the last result first (if it should replace it), then the
      * session retires the outbox record, so the answer is never lost between the two (state table
-     * steps 7 and 8).
+     * steps 7 and 8). An answer for a brush the watch no longer holds (seen again, or corrected
+     * after its record went) touches only the last result.
      */
-    fun received(ack: WatchBrushAck) {
-        val brushAt = session.outbox.firstOrNull { it.sessionId == ack.sessionId }?.completedAt
-            ?: session.engine?.takeIf { it.sessionId == ack.sessionId }?.completedAt
+    override fun received(ack: WatchBrushAck) {
+        val inOutbox = session.outbox.any { it.sessionId == ack.sessionId }
+        val running = session.engine?.takeIf { it.sessionId == ack.sessionId }
+        val brushAt = session.outbox.firstOrNull { it.sessionId == ack.sessionId }?.completedAt ?: running?.completedAt
         val next = LastResult.apply(lastResult, ack, brushAt)
         if (next != lastResult) {
             lastResult = next
             ports.store.saveLastResult(next)
         }
-        dispatch(WatchSessionEvent.Ack(ack))
+        if (inOutbox || running != null) {
+            dispatch(WatchSessionEvent.Ack(ack))
+        } else {
+            afterChange()
+        }
     }
 
     fun companion(installed: Boolean) = dispatch(WatchSessionEvent.Companion(installed))
+
+    /** Which of the three phone cases holds (§3.1); the outbox goes again whenever it changes. */
+    override fun reach(reach: PhoneReach) {
+        phoneWithoutApp = reach == PhoneReach.NO_APP
+        companion(reach == PhoneReach.APP)
+    }
 
     // ---- What the faces read
 
@@ -157,6 +179,7 @@ class WatchRuntime(
         val base = WatchFaceState.from(
             session,
             ports.watchLanguages(),
+            phoneInReachWithoutApp = phoneWithoutApp,
             lastResult = lastResult?.ack,
             dimmed = dimmed,
             reduceMotion = reduceMotion,

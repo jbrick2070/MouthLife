@@ -34,7 +34,6 @@ import androidx.wear.ongoing.OngoingActivity
 import androidx.wear.ongoing.Status
 import org.mouthlife.plaque.wear.MainActivity
 import org.mouthlife.plaque.wear.R
-import org.mouthlife.plaque.wear.ritual.WatchBrushRecord
 import org.mouthlife.plaque.wear.session.WatchHaptic
 import java.io.File
 import java.text.SimpleDateFormat
@@ -438,11 +437,6 @@ class FileDiary private constructor(private val file: File?) : DiaryPort {
             }
         }
     }
-}
-
-/** The phone link before the Data Layer (W5): the outbox stays on the watch, nothing is sent. */
-object NoPhoneLink : PhoneLinkPort {
-    override fun flush(outbox: List<WatchBrushRecord>) = Unit
 }
 
 /** The watch's own preferred languages, for the coach language until the phone sends its choice. */
