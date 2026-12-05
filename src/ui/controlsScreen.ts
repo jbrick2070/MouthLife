@@ -613,13 +613,25 @@ export interface ConnectionToastContext {
 }
 
 /**
- * The connection toast to show now, or null (K5). Before 2.12 binds View to the Controls overlay
- * the controller toast points to Pause. The keyboard toast is only for touch-first devices.
+ * The connection toast to show now, or null (K5). The controller toast names the button that opens the
+ * Controls screen, `viewLabel` (the label of the first controller slot of the Controls action in the live
+ * table: View, Create, − or "left menu button" by family since 2.12), and points to Pause when the table
+ * gives it none (DESIGN-212 §3.4). The keyboard toast is only for touch-first devices. Each line is
+ * translated whole with `t`, then filled (A38). Twin: `ConnectionToast.text` (IOSKeyboard.swift).
  */
-export function connectionToast(kind: 'pad' | 'keys', c: ConnectionToastContext): string | null {
+export function connectionToast(
+  kind: 'pad' | 'keys',
+  c: ConnectionToastContext,
+  viewLabel: string | null,
+  t: (english: string) => string = (s) => s
+): string | null {
   if (c.shown || c.controlsOpen || c.finale || c.capture) return null;
-  if (kind === 'pad') return 'Controller connected. Controls are in Pause.';
-  return c.touchFirst ? 'Keyboard connected. Controls are in Pause.' : null;
+  if (kind === 'pad') {
+    return viewLabel === null
+      ? t('Controller connected. Controls are in Pause.')
+      : fillLabels(t('Controller connected. Press {0} to see the controls.'), [viewLabel]);
+  }
+  return c.touchFirst ? t('Keyboard connected. Controls are in Pause.') : null;
 }
 
 /** A controller's name from `Gamepad.id`, without Chrome's "(… Vendor: …)" or Firefox's "045e-0b13-". */

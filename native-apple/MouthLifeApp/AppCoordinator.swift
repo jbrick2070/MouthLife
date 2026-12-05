@@ -2627,16 +2627,18 @@ public final class AppCoordinator {
     private var connectionToastsShown: Set<ConnectionToast.Kind> = []
 
     /// A keyboard or controller connected during a stage on iPad or iPhone (K5; web twin:
-    /// `takeConnectionToast`): says the controls are in Pause, once per session per kind, never over
-    /// the Controls screen (which switches to that input itself) or a finale.
+    /// `takeConnectionToast`): says where the controls are, once per session per kind, never over the
+    /// Controls screen (which switches to that input itself) or a finale. The controller toast names the
+    /// live table's Controls button in the family's glyphs (DESIGN-212 §3.4).
     public func showConnectionToast(_ kind: ConnectionToast.Kind, controlsOpen: Bool) {
         var context = ConnectionToast.Context(touchFirst: true)
         context.shown = connectionToastsShown.contains(kind)
         context.controlsOpen = controlsOpen
         context.finale = finale != nil
-        guard let text = ConnectionToast.text(kind, context) else { return }
+        let viewLabel = kind == .pad && !context.shown ? ConnectionToast.viewLabel(PadGlyphProvider.context(scheme: .pad)) : nil
+        guard let text = ConnectionToast.text(kind, context, viewLabel: viewLabel, translate: { L10n.t($0) }) else { return }
         connectionToastsShown.insert(kind)
-        showArcadeToast(text)
+        showArcadeToast(text, translated: true)
     }
 
     private func showArcadeToast(_ text: String, seconds: Double = 2.8, translated: Bool = false) {

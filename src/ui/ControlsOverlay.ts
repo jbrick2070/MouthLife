@@ -1033,9 +1033,16 @@ function openHostTutorial(returnFocus: HTMLElement | null, input: GuideInput): v
   overlay.mount(document.body);
 }
 
-/** The connection toast to show now, once per session per kind (K5); marks it shown. */
+/**
+ * The connection toast to show now, once per session per kind (K5); marks it shown. The controller toast
+ * names the first controller slot of the Controls action in the live table, in the family's glyphs
+ * (DESIGN-212 §3.4), translated whole and then filled.
+ */
 export function takeConnectionToast(kind: 'pad' | 'keys', c: Omit<ConnectionToastContext, 'shown' | 'controlsOpen'>): string | null {
-  const msg = connectionToast(kind, { ...c, shown: toastsShown[kind], controlsOpen: isControlsScreenOpen() });
+  const t = (english: string) => uiTranslator.t(english);
+  const slot = kind === 'pad' && !toastsShown.pad ? (webControlTable().pad.controlsOverlay[0] ?? null) : null;
+  const viewLabel = slot === null ? null : tokenLabel(slot, { family: hostDeps?.getPadFamily() ?? webPadFamily(null), labels: {}, t });
+  const msg = connectionToast(kind, { ...c, shown: toastsShown[kind], controlsOpen: isControlsScreenOpen() }, viewLabel, t);
   if (msg) toastsShown[kind] = true;
   return msg;
 }
