@@ -12,10 +12,12 @@ import {
   CONTROLS_DEFAULTS_VERSION,
   CONTROLS_STORAGE_KEY,
   type ControlActionName,
+  controlDefaults,
   effectiveTable,
   parseControlModel,
 } from '../engine/controls/controlBindings';
 import { fillLabels, keyLabel, type LegendScheme, legendSlot, MOUSE_LABELS, SPECIAL_KEY_LABELS } from '../engine/controls/controlLegend';
+import { rightClickFallsBackToFloss } from '../engine/rightClickFloss';
 import { familyFromGamepadId, type PadFamily, type PadHost, padTokenGlyph, resolvePadFamily } from '../engine/controls/padGlyphs';
 
 const identity = (s: string): string => s;
@@ -151,14 +153,13 @@ export function legendContext(p: {
   scheme: LegendScheme;
   family: PadFamily;
   labels?: Readonly<Record<string, string>>;
-  /** The legacy right-click fallback (InputManager: only before the defaults flip). */
-  legacyRightClick?: boolean;
+  /** The defaults in force, for the right-click fallback (InputManager's rule); missing reads this version's. */
+  defaults?: BindingTable;
   t?: (english: string) => string;
 }): LegendContext {
   const kbm = p.table.kbm;
   const bound = kbm.floss.includes('m:2');
-  const held = Object.values(kbm).some((slots) => slots.includes('m:2'));
-  const rightClickFlosses = bound || ((p.legacyRightClick ?? CONTROLS_DEFAULTS_VERSION === 'legacy') && !held);
+  const rightClickFlosses = bound || rightClickFallsBackToFloss(p.table, p.defaults ?? controlDefaults(CONTROLS_DEFAULTS_VERSION === 'v2' ? 'lsemi' : 'legacy', 'web'));
   const table = rightClickFlosses && !bound ? { ...p.table, kbm: { ...kbm, floss: [...kbm.floss, 'm:2'] } } : p.table;
   return { table, scheme: p.scheme, family: p.family, labels: p.labels ?? {}, rightClickFlosses, t: p.t ?? identity };
 }

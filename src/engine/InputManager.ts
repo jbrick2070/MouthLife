@@ -2,24 +2,34 @@ import * as THREE from 'three';
 import {
   CONTROL_ACTIONS,
   CONTROLS_DEFAULTS_VERSION,
+  CONTROLS_STORAGE_KEY,
+  controlDefaults,
   type BindingTable,
   type ControlActionName,
+  type ControlChanges,
   effectiveTable,
+  type FlossMode,
+  initialLayoutNoticeSeen,
+  layoutNoticeDue,
+  layoutNoticeVersion,
+  type PadGlyphs,
   hidFromCode,
   hidToken,
   parseControlModel,
   parseControlSettings,
   readControlsRaw,
+  type ScrubMode,
+  type SurgeMode,
+  withControlChanges,
   withScrubWhileMoving,
   withScrubWithLeftShift,
-  writeScrubWhileMoving,
-  writeScrubWithLeftShift,
 } from './controls/controlBindings';
 import { ControlMailbox, type ControlMailboxState, emptyMailbox } from './controls/controlMailbox';
 import { emptyMergeState, isAutoScrubbing, mergeCommand } from './controls/controlMerge';
-import { type AnalogLevels, ControlResolver, type ResolverSettings } from './controls/controlResolver';
+import { type AnalogLevels, ControlResolver, type ImmediateAction, type ResolverSettings } from './controls/controlResolver';
 import type { LegendInputs } from './controls/controlLegend';
 import { webKeyLabels } from './controls/webKeyLabels';
+import { rightClickFallsBackToFloss } from './rightClickFloss';
 import { triggerNativeHaptic } from './nativePlatform';
 import { ScenePointerOwner } from './pointerOwner';
 import type { SessionInputCommand } from './sim/WorldSession';
@@ -141,6 +151,17 @@ const MOUSE_BUTTON_TOKENS: ReadonlyArray<readonly [number, string]> = [[2, 'm:2'
 const MOUSE_BUTTON_BIT: Readonly<Record<number, number>> = { 1: 4, 2: 2 };
 const padToken = (i: number): string => `p:${i}`;
 
+/** What InputManager needs to know at launch beyond the page (main.ts). */
+export interface InputManagerOptions {
+  /**
+   * A save existed at launch (`SaveSystem.getLoadOutcome() !== 'new'`): with no controls key, that is
+   * an upgrade, which the layout notice tells (A33). Missing reads true, so it is never hidden by mistake.
+   */
+  saveExists?: boolean;
+  /** The defaults version the layout notice reads; CONTROLS_DEFAULTS_VERSION (tests pass v2). */
+  noticeDefaultsVersion?: 'legacy' | 'v2';
+}
+
 export class InputManager {
   private mouseLeftHeld = false;
   /** Mouse button bitmask from the last mouse event (1 = left, 2 = right). */
@@ -191,11 +212,21 @@ export class InputManager {
   private lastMoveWasArrow = false;
   private lastPointerMs: number | null = null;
   private table!: BindingTable;
+  /** Right-click Flosses by itself (the tables leave it unbound, as today's defaults do). */
+  private rightClickFallback = false;
+  /** The layout notice (A33): whether a save existed at launch, its defaults version, and layoutNoticeSeen read at launch. */
+  private readonly saveExists: boolean;
+  private readonly noticeVersion: 'legacy' | 'v2';
+  private readonly launchNoticeSeen: number;
   private resolver!: ControlResolver;
   private readonly mailbox = new ControlMailbox();
   private readonly mergeState = emptyMergeState();
   /** The mailbox as the merge reads it this step (the stick is left out while pointer steering wins). */
   private readonly mergeView: ControlMailboxState = emptyMailbox();
+  /** The last toggleAutoScrub press, for the HUD's toast that names the way back (§2.7). */
+  private autoScrubToggled: { on: boolean; token: string } | null = null;
+  /** A press of the Controls action (controlsOverlay), by the input it came from, for the HUD to open the screen. */
+  private controlsOverlayRequest: 'kbm' | 'pad' | null = null;
   /** Called when Start requests the Pause card during gameplay. */
   onPauseRequested: (() => void) | null = null;
   onPauseMenuCommand: ((command: PauseMenuGamepadCommand) => void) | null = null;
@@ -255,7 +286,7 @@ export class InputManager {
   private readonly flossTapOwner = new ScenePointerOwner();
   private lastTap: { t: number; x: number; y: number } | null = null;
 
-  constructor(private readonly canvas: HTMLCanvasElement, requireNativeGamepadWindowFocus = false) {
+  constructor(private readonly canvas: HTMLCanvasElement, requireNativeGamepadWindowFocus = false, options: InputManagerOptions = {}) {
     this.nativeGamepadWindowFocused = !requireNativeGamepadWindowFocus;
     if (typeof document !== 'undefined') {
       this.windowFocused = typeof document.hasFocus !== 'function' || document.hasFocus();
@@ -269,7 +300,13 @@ export class InputManager {
       /* storage unavailable — keep 'auto' default */
     }
     this.controlsRaw = readControlsRaw();
+    // Read once, before any controls write: the first write keeps Ship 1's shape, so a fresh install
+    // would read as an upgrade afterwards (writeControls stores this value with it when it is not 0).
+    this.saveExists = options.saveExists ?? true;
+    this.noticeVersion = options.noticeDefaultsVersion ?? CONTROLS_DEFAULTS_VERSION;
+    this.launchNoticeSeen = initialLayoutNoticeSeen(this.controlsRaw === null ? null : parseControlModel(this.controlsRaw), this.saveExists, this.noticeVersion);
     this.table = this.controlTable();
+    this.rightClickFallback = rightClickFallsBackToFloss(this.table, this.defaultsTable());
     this.resolver = new ControlResolver(this.table, this.controlSettings());
     this.bindEvents();
     // The layout's key labels (2.3c), asked again whenever the window gets focus.
@@ -331,19 +368,80 @@ export class InputManager {
     return effectiveTable(parseControlModel(this.controlsRaw), 'web', CONTROLS_DEFAULTS_VERSION);
   }
 
-  /**
-   * The hold options. "Scrub automatically while moving" is scrubMode auto: a setting, not held
-   * input, so no let-go turns it off. Floss stays a tap and Surge a press until 2.6 adds their
-   * choices (auto-fire waits on A8).
-   */
-  private controlSettings(): ResolverSettings {
-    return { scrubMode: parseControlModel(this.controlsRaw).scrubMode, flossMode: 'tap', surgeMode: 'press' };
+  /** The defaults in force (today's until 2.12, then the stored preset's), which say what may never be empty. */
+  getDefaultsTable(): BindingTable {
+    return this.defaultsTable();
   }
 
-  /** A Ship 1 toggle changed the stored value: the new table takes effect at once, keeping what is held. */
-  private retableControls(stored: boolean, fallback: string): void {
-    this.controlsRaw = stored ? readControlsRaw() : fallback;
+  private defaultsTable(): BindingTable {
+    return controlDefaults(CONTROLS_DEFAULTS_VERSION === 'v2' ? parseControlModel(this.controlsRaw).preset : 'legacy', 'web');
+  }
+
+  /**
+   * The hold options from the stored model (§2.7). "Scrub automatically while moving" is scrubMode
+   * auto: a setting, not held input, so no let-go turns it off. Surge "Fire when full" acts only while
+   * SURGE_AUTOFIRE_AVAILABLE (the resolver reads it through surgeModeInForce).
+   */
+  private controlSettings(): ResolverSettings {
+    const model = parseControlModel(this.controlsRaw);
+    return { scrubMode: model.scrubMode, flossMode: model.flossMode, surgeMode: model.surgeMode };
+  }
+
+  /**
+   * Writes the controls key by read-modify-write against what storage holds now (another tab may have
+   * changed it), or against this visit's value when storage cannot be read. When storage cannot keep
+   * it, the change still holds for this visit.
+   */
+  private writeControls(change: (raw: string | null) => string): void {
+    let storage: Pick<Storage, 'getItem' | 'setItem'> | null = null;
+    try {
+      storage = typeof window !== 'undefined' ? window.localStorage : null;
+    } catch {
+      storage = null;
+    }
+    let base = this.controlsRaw;
+    try {
+      if (storage) base = storage.getItem(CONTROLS_STORAGE_KEY);
+    } catch {
+      base = this.controlsRaw;
+    }
+    const next = this.withLaunchNoticeSeen(change(base));
+    try {
+      storage?.setItem(CONTROLS_STORAGE_KEY, next);
+    } catch {
+      /* kept for this visit only */
+    }
+    this.controlsRaw = next;
+  }
+
+  /** A stored value without layoutNoticeSeen gets the launch value when that is not 0 (a fresh install under the new defaults). */
+  private withLaunchNoticeSeen(raw: string): string {
+    if (this.launchNoticeSeen === 0) return raw;
+    try {
+      const obj: unknown = JSON.parse(raw);
+      if (obj && typeof obj === 'object' && !Array.isArray(obj) && 'layoutNoticeSeen' in obj) return raw;
+    } catch {
+      return raw;
+    }
+    return withControlChanges(raw, { layoutNoticeSeen: this.launchNoticeSeen });
+  }
+
+  /** The one-time layout notice is due (A33): never under today's defaults, never on a fresh install. */
+  isLayoutNoticeDue(): boolean {
+    return layoutNoticeDue(this.controlsRaw === null ? null : parseControlModel(this.controlsRaw), this.saveExists, this.noticeVersion);
+  }
+
+  /** OK or "Change controls" on the notice: stored as seen for this defaults version. */
+  markLayoutNoticeSeen(): void {
+    const version = layoutNoticeVersion(this.noticeVersion);
+    if (version === 0) return;
+    this.writeControls((raw) => withControlChanges(raw, { layoutNoticeSeen: version }));
+  }
+
+  /** A setting changed: the new table and hold options take effect at once, keeping what is held. */
+  private retableControls(): void {
     this.table = this.controlTable();
+    this.rightClickFallback = rightClickFallsBackToFloss(this.table, this.defaultsTable());
     this.resolver.retable(this.table, this.controlSettings());
   }
 
@@ -363,10 +461,109 @@ export class InputManager {
     return this.resolver.scrubMode === 'auto';
   }
 
-  /** Turns auto-scrub on or off at once, and stores the choice (read-modify-write). */
+  /**
+   * Turns auto-scrub on or off at once, and stores the choice (read-modify-write). Turning it on keeps
+   * the mode it leaves in scrubModeBeforeAuto, so turning it off again goes back to Tap on, tap off.
+   */
   setScrubWhileMoving(on: boolean): void {
-    const next = withScrubWhileMoving(this.controlsRaw, on);
-    this.retableControls(writeScrubWhileMoving(on), next);
+    this.writeControls((raw) => {
+      const before = parseControlModel(raw).scrubMode;
+      const next = withScrubWhileMoving(raw, on);
+      return on && before !== 'auto' ? withControlChanges(next, { scrubModeBeforeAuto: before }) : next;
+    });
+    this.retableControls();
+  }
+
+  /** "How buttons work": Scrub. */
+  getScrubMode(): ScrubMode {
+    return this.resolver.scrubMode;
+  }
+
+  /** Sets Scrub (Hold, Tap on, tap off, Automatic) at once and stores it; leaving a mode for auto keeps it to go back to. */
+  setScrubMode(mode: ScrubMode): void {
+    if (mode === 'auto') {
+      this.setScrubWhileMoving(true);
+      return;
+    }
+    this.storeChanges({ scrubMode: mode });
+  }
+
+  /** "How buttons work": Floss. */
+  getFlossMode(): FlossMode {
+    return parseControlModel(this.controlsRaw).flossMode;
+  }
+
+  setFlossMode(mode: FlossMode): void {
+    this.storeChanges({ flossMode: mode });
+  }
+
+  /** "How buttons work": Surge (as stored; "Fire when full" acts only while it is available). */
+  getSurgeMode(): SurgeMode {
+    return parseControlModel(this.controlsRaw).surgeMode;
+  }
+
+  setSurgeMode(mode: SurgeMode): void {
+    this.storeChanges({ surgeMode: mode });
+  }
+
+  /** Stores a change to the hold options and applies it at once, keeping what is held. */
+  private storeChanges(changes: ControlChanges): void {
+    this.writeControls((raw) => withControlChanges(raw, changes));
+    this.retableControls();
+  }
+
+  /** "Tap on, tap off" is on: the HUD's "Scrub on" pill. */
+  isScrubToggleOn(): boolean {
+    return this.resolver.scrubMode === 'toggle' && this.resolver.levels().scrubHeld;
+  }
+
+  /** The last toggleAutoScrub press (the new state and the token pressed), once; the HUD shows its toast. */
+  takeAutoScrubToggle(): { on: boolean; token: string } | null {
+    const t = this.autoScrubToggled;
+    this.autoScrubToggled = null;
+    return t;
+  }
+
+  /**
+   * The immediate actions a press returned (§2.5). toggleAutoScrub stores the flipped mode and resets
+   * only scrub (never a let-go, F5); pause, Mute and Full screen are acted on where they always were
+   * (the HUD's and main's key handlers, the controller's pause edge), and the Controls action is
+   * handed to the HUD (takeControlsOverlayRequest).
+   */
+  private actOn(actions: readonly ImmediateAction[], token: string): void {
+    if (actions.includes('controlsOverlay')) this.controlsOverlayRequest = token.startsWith('p:') ? 'pad' : 'kbm';
+    if (!actions.includes('toggleAutoScrub')) return;
+    let mode: ScrubMode = this.resolver.scrubMode;
+    this.writeControls((raw) => {
+      const r = this.resolver.toggleAutoScrub(raw);
+      mode = r.scrubMode;
+      return r.raw;
+    });
+    this.autoScrubToggled = { on: mode === 'auto', token };
+  }
+
+  /** The last press of the Controls action (the input it came from), once: the HUD pauses and opens the screen. */
+  takeControlsOverlayRequest(): 'kbm' | 'pad' | null {
+    const r = this.controlsOverlayRequest;
+    this.controlsOverlayRequest = null;
+    return r;
+  }
+
+  /**
+   * A change from the Controls screen (remap rows, resets, Button names), stored by read-modify-write.
+   * The new table takes effect at once through setTable, which lets go: a key held through the change
+   * counts again only once pressed again (§5.5; the game is paused or not in a stage then).
+   */
+  applyControlChanges(changes: ControlChanges): void {
+    this.writeControls((raw) => withControlChanges(raw, changes));
+    this.table = this.controlTable();
+    this.rightClickFallback = rightClickFallsBackToFloss(this.table, this.defaultsTable());
+    this.resolver.setTable(this.table, this.controlSettings());
+  }
+
+  /** The stored "Button names" choice (K10). */
+  getPadGlyphs(): PadGlyphs {
+    return parseControlModel(this.controlsRaw).padGlyphs;
   }
 
   /** Settings' and the pause card's "Also scrub with Left Shift" (kbm.scrub lists k:225; opt-in only). */
@@ -376,8 +573,8 @@ export class InputManager {
 
   /** Adds or removes Left Shift at once, and stores the choice (read-modify-write). */
   setScrubWithLeftShift(on: boolean): void {
-    const next = withScrubWithLeftShift(this.controlsRaw, on);
-    this.retableControls(writeScrubWithLeftShift(on), next);
+    this.writeControls((raw) => withScrubWithLeftShift(raw, on));
+    this.retableControls();
   }
 
   /** Ground-plane point the active pointer is steering toward (null when not steering). */
@@ -427,7 +624,7 @@ export class InputManager {
       // Pause acts from the HUD and the global keys from main.ts, which ask the same table.
       if (action === 'moveUp' || action === 'moveDown' || action === 'moveLeft' || action === 'moveRight') this.lastMoveWasArrow = ARROW_TOKENS.has(token);
       this.resolver.setPaused(this.gameplayPausedGetter());
-      this.resolver.press(token, 'dom', !e.repeat);
+      this.actOn(this.resolver.press(token, 'dom', !e.repeat), token);
     });
 
     window.addEventListener('keyup', (e) => {
@@ -657,16 +854,17 @@ export class InputManager {
 
   /**
    * The mouse buttons other than the left one went down or up: they go to the resolver on the
-   * mouse lane. A press counts only in play over the canvas. Today's table has no right-click, so
-   * right-click keeps its fixed Floss until the defaults list it (the m:2 gap, 2.2g-b).
+   * mouse lane. A press counts only in play over the canvas. While the tables leave right-click
+   * unbound and the defaults give it no slot (today's), it keeps its fixed Floss (the m:2 gap,
+   * 2.2g-b); the defaults that list it (2.12) end that with no edit here.
    */
   private mouseButtonsChanged(prev: number, next: number, pressAllowed: boolean): void {
     for (const [bit, token] of MOUSE_BUTTON_TOKENS) {
       if ((next & bit) !== 0 && (prev & bit) === 0) {
         if (!pressAllowed) continue;
         this.resolver.setPaused(this.gameplayPausedGetter());
-        this.resolver.press(token, 'mouse', true);
-        if (token === 'm:2' && !this.resolver.action(token) && CONTROLS_DEFAULTS_VERSION === 'legacy') this.pendingFloss = true;
+        this.actOn(this.resolver.press(token, 'mouse', true), token);
+        if (token === 'm:2' && this.rightClickFallback) this.pendingFloss = true;
       } else if ((next & bit) === 0 && (prev & bit) !== 0) {
         this.resolver.release(token, 'mouse');
       }
@@ -872,7 +1070,7 @@ export class InputManager {
     this.resolver.setPaused(false);
     for (let i = 0; i < 16; i++) {
       const bit = 1 << i;
-      if ((next & bit) !== 0 && (prev & bit) === 0) this.resolver.press(padToken(i), 'pad', true);
+      if ((next & bit) !== 0 && (prev & bit) === 0) this.actOn(this.resolver.press(padToken(i), 'pad', true), padToken(i));
     }
     for (let i = 0; i < 16; i++) {
       const bit = 1 << i;
@@ -1006,7 +1204,8 @@ export class InputManager {
     probePos: Vec2,
     probeY: number,
     gatedByTransition: boolean,
-    dt: number
+    dt: number,
+    session?: { zipActive: boolean; surgeAutoReady: boolean }
   ): SessionInputCommand {
     // The input and the fixed step share this thread: publish right before the step takes.
     this.resolver.publish(this.mailbox, this.analog());
@@ -1089,8 +1288,9 @@ export class InputManager {
         fireDiscloseRequested: this.pendingDisclose,
       },
       this.mergeView,
-      // The zip probe joins in 2.6 with Floss repeat; nothing here holds Floss before then.
-      { probe: probePos, flossLength: FLOSS_AIM_LENGTH, zipActive: false },
+      // The session's own zip (a held Floss zips once, F13) and whether its Surge meter filled in play
+      // (auto-fire never fires a meter that starts full; without the session's word it fires nothing).
+      { probe: probePos, flossLength: FLOSS_AIM_LENGTH, zipActive: session?.zipActive ?? false, surgeAutoReady: session?.surgeAutoReady ?? false },
       this.mergeState
     );
 

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PerspectiveCamera } from 'three';
-import { effectiveTable, parseControlModel } from '../src/engine/controls/controlBindings';
+import { effectiveTable, parseControlModel, type ScrubMode } from '../src/engine/controls/controlBindings';
 import type { GuideEnv } from '../src/engine/controls/controlsGuide';
 import { GAMEPAD_IDLE, type GamepadLike, type GamepadSnapshot } from '../src/engine/GamepadInput';
 import { InputManager } from '../src/engine/InputManager';
@@ -78,10 +78,11 @@ describe('Controls screen markup (A36 roles, K1b layout)', () => {
     expect(controlsScreenHtml(model())).not.toContain('controls-status');
   });
 
-  it('"How buttons work" is one radiogroup, Hold or Automatic, above the switcher', () => {
+  it('"How buttons work" leads with the Scrub radiogroup (Hold … Automatic), above the switcher', () => {
     const html = controlsScreenHtml(model());
     expect(html.indexOf('How buttons work')).toBeLessThan(html.indexOf('role="tablist"'));
-    expect(count(html, /role="radiogroup"/)).toBe(1);
+    // 2.6 adds Tap on, tap off and the Floss and Surge groups (tests/holdOptionsWeb.test.ts).
+    expect(count(html, /role="radiogroup"/)).toBe(3);
     expect(html).toMatch(/id="controls-scrub-hold" role="radio" aria-checked="true" tabindex="0"[^>]*>Hold</);
     expect(html).toMatch(/id="controls-scrub-auto" role="radio" aria-checked="false" tabindex="-1"[^>]*>Automatic</);
     expect(controlsScreenHtml(model({ scrubMode: 'auto' }))).toMatch(/id="controls-scrub-auto" role="radio" aria-checked="true"/);
@@ -279,13 +280,13 @@ describe('helpers', () => {
 
 // ---------------------------------------------------------------- the screen's logic, no page
 
-function fakeDeps(o: { scrub?: 'hold' | 'auto'; steer?: boolean; shift?: boolean } = {}) {
-  const state = { scrub: o.scrub ?? 'hold', steer: o.steer ?? false, shift: o.shift ?? false };
+function fakeDeps(o: { scrub?: ScrubMode; steer?: boolean; shift?: boolean } = {}) {
+  const state: { scrub: ScrubMode; steer: boolean; shift: boolean } = { scrub: o.scrub ?? 'hold', steer: o.steer ?? false, shift: o.shift ?? false };
   return {
     state,
     deps: {
       getScrubMode: () => state.scrub,
-      setScrubMode: vi.fn((m: 'hold' | 'auto') => { state.scrub = m; }),
+      setScrubMode: vi.fn((m: ScrubMode) => { state.scrub = m; }),
       isLeftShift: () => state.shift,
       setLeftShift: vi.fn((on: boolean) => { state.shift = on; }),
       isSteerEnabled: () => state.steer,
