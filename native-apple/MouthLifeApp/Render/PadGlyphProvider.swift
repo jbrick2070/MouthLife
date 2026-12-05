@@ -28,15 +28,11 @@ enum PadGlyphProvider {
     }
 
     /// The view the stage reads for a controller (slice 2.9, F9): unmapped once the controls settings
-    /// have controller overrides and the controller has an unmapped view, else mapped. iPhone and iPad
-    /// have no controller play until 3.4, so theirs is mapped.
+    /// have controller overrides and the controller has an unmapped view, else mapped. The same on
+    /// iPad and iPhone since 3.4 (an iOS Settings remap is honoured until the player has overrides).
     static func source(_ controller: GCController) -> PadInputSource {
-        #if os(macOS)
-        return PadInputSource.choose(model: ControlModel.parse(ControlSettingsStore().raw()),
-                                     unmappedAvailable: controller.input.unmapped != nil)
-        #else
-        return .mapped
-        #endif
+        PadInputSource.choose(model: ControlModel.parse(ControlSettingsStore().raw()),
+                              unmappedAvailable: controller.input.unmapped != nil)
     }
 
     /// The connected controller's own symbol for a `p:<i>` token, or nil (the table's words then).

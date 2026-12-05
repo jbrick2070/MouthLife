@@ -114,3 +114,41 @@ public enum ConnectionToast {
         return c.touchFirst ? "Keyboard connected. Controls are in Pause." : nil
     }
 }
+
+extension PadRouteFacts {
+    /// What iPad and iPhone know when the pad owner asks (slice 3.4; pre-code nav §6 item 1). The app
+    /// runs one scene with one window: a sheet over the stage plays the role of the Mac's attached
+    /// sheet, and the Controls screen owns the pad whenever it is showing, from any entry.
+    public struct IOS: Equatable, Sendable {
+        /// The scene is `foregroundActive` (not background, locked, under Control Center, the
+        /// notification shade or the app switcher).
+        public var foregroundActive = false
+        /// `willResignActive` came and `didBecomeActive` has not yet.
+        public var resigning = false
+        /// A Controls screen is showing (its cursor is the active one).
+        public var controlsShowing = false
+        /// A sheet is presented over the stage (the Controls screen, Settings, any other).
+        public var sheetPresented = false
+        /// The stage the viewport plays is the live one (not Home, a brush or a finished stage).
+        public var stageLive = false
+        public var finale = false
+        public var pauseCardMounted = false
+        public var paused = false
+        public var stageSuspended = false
+
+        public init() {}
+    }
+
+    public init(ios s: IOS) {
+        self.init()
+        appActive = s.foregroundActive && !s.resigning
+        modalWindow = false
+        controlsWindowKey = s.controlsShowing
+        stageLive = s.stageLive
+        stageWindowKey = !s.sheetPresented
+        finale = s.finale
+        pauseCardMounted = s.pauseCardMounted
+        paused = s.paused
+        stageSuspended = s.stageSuspended
+    }
+}

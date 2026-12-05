@@ -16,10 +16,10 @@ extension SCNAntialiasingMode {
 import GameController
 import UIKit
 
-/// The stage's keyboard hub on iPad and iPhone (slice 3.3; the Mac's twin is `MacArcadeKeyboardFocus`):
-/// the HUD asks it to pause and resume; the playfield asks it for the pause card. It also knows whether
-/// a hardware keyboard is attached (the legends show only then, §2.11) and counts keyboard connections
-/// for the toast (K5). The controller members are the Mac's API, wired on iPad and iPhone in 3.4.
+/// The stage's keyboard and controller hub on iPad and iPhone (slices 3.3 and 3.4; the Mac's twin is
+/// `MacArcadeKeyboardFocus`): the HUD asks it to pause, mount the pause card's cursor and resume; the
+/// playfield asks it for the pause card. It also knows whether a hardware keyboard is attached (the
+/// legends show only then, §2.11) and counts keyboard and controller connections for the toast (K5).
 @MainActor
 @Observable
 final class ArcadeInputFocus {
@@ -42,6 +42,10 @@ final class ArcadeInputFocus {
         })
         observers.append(center.addObserver(forName: .GCKeyboardDidDisconnect, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.keyboardChanged(connected: false) }
+        })
+        observers.append(center.addObserver(forName: .GCControllerDidConnect, object: nil, queue: .main) { [weak self] note in
+            guard (note.object as? GCController)?.extendedGamepad != nil else { return }
+            MainActor.assumeIsolated { self?.padConnects &+= 1 }
         })
     }
 
@@ -182,6 +186,7 @@ public final class InteractiveMetalSCNView: SCNView {
             guard finaleShowing != oldValue else { return }
             if finaleShowing { letGo() }
             syncKeyboardFocus()
+            gamepad?.refresh()
         }
     }
 
@@ -198,6 +203,11 @@ public final class InteractiveMetalSCNView: SCNView {
     /// Only a real change of the playfield's size lets go of keys and the controller (F20).
     private var sizeGate = SizeChangeGate()
 
+    // Controller (slice 3.4): the one pad owner, shared with the Mac.
+    private var gamepad: StageGamepad?
+    private var gamepadStage: ObjectIdentifier?
+    private var liveGamepadStage: (() -> ObjectIdentifier?)?
+    private var gamepadPauseStage: ObjectIdentifier?
     /// `willResignActive` came and `didBecomeActive` has not yet.
     private var appResigning = false
 
@@ -222,35 +232,55 @@ public final class InteractiveMetalSCNView: SCNView {
         if newWindow != nil {
             center.addObserver(self, selector: #selector(appWillResignActive), name: UIApplication.willResignActiveNotification, object: nil)
             center.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
-            // The Controls screen appearing or going: the playfield takes or gives up the keyboard.
+            // The Controls screen's route: the screen appearing or going routes the pad again.
             center.addObserver(self, selector: #selector(routeChanged), name: PadCursorController.activeDidChange, object: nil)
             center.addObserver(self, selector: #selector(controlsScreenOpened), name: ControlsScreen.openedNotification, object: nil)
         } else {
             letGo()
             cancelKeyboard()
+            detachGamepad()
             appResigning = false
         }
     }
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
+        if gamepad == nil, window != nil, let controller {
+            gamepad = StageGamepad(
+                scene: controller,
+                liveRoute: { [weak self] in self?.currentGamepadRoute },
+                canChangePauseCard: { [weak self] in
+                    guard let self else { return false }
+                    return inputFocus?.playfield === self
+                },
+                cursor: { [weak self] route in self?.gamepadCursor(for: route) },
+                requestPause: { [weak self] in self?.inputFocus?.requestGamepadPause() },
+                requestResume: { [weak self] in self?.inputFocus?.requestGamepadResume() }
+            )
+            gamepad?.attach()
+            controller.onControlsRetabled = { [weak self] in self?.refreshGamepad() }
+        }
+        gamepad?.refresh()
         syncKeyboardFocus()
     }
 
-    /// Lock, Control Center, the notification shade, the app switcher or a call: the finger and every
-    /// held key let go (I1); nothing held acts when the app comes back.
+    /// Lock, Control Center, the notification shade, the app switcher or a call: the finger, every
+    /// held key and the controller let go (I1); nothing held acts when the app comes back.
     @objc private func appWillResignActive() {
         appResigning = true
         letGo()
         letGoKeysAndPad()
+        gamepad?.suspend()
     }
 
     @objc private func appDidBecomeActive() {
         appResigning = false
+        gamepad?.refresh()
         syncKeyboardFocus()
     }
 
     @objc private func routeChanged() {
+        gamepad?.refresh()
         syncKeyboardFocus()
     }
 
@@ -278,16 +308,88 @@ public final class InteractiveMetalSCNView: SCNView {
         controller?.letGoControls(lane: .pad)
     }
 
-    // MARK: Controller (slice 3.4 adds the pad owner here)
+    // MARK: Controller route (slice 3.4)
 
-    // The HUD's input hub calls these on every OS; iPad and iPhone have no controller play until 3.4.
-    fileprivate func refreshGamepad() {}
-    fileprivate func configureGamepad(stage: ObjectIdentifier?, liveStage: (() -> ObjectIdentifier?)?) {}
-    fileprivate func suspendGamepad() {}
-    fileprivate func resumeGamepad() {}
-    fileprivate func consumeGamepadPauseRequest(for stage: ObjectIdentifier?) -> Bool { false }
-    fileprivate func consumeGamepadResumeRequest(for stage: ObjectIdentifier?, card: UUID) -> Bool { false }
-    fileprivate func detachGamepad() {}
+    /// The route that owns the controller now (`PadRoute.choose` from what iOS knows): the Controls
+    /// screen whenever it shows, from any entry; else the mounted pause card while paused; else the
+    /// live stage, with no sheet up, the scene foreground-active and no finale.
+    private var currentGamepadRoute: StageGamepad.Route? {
+        guard let controller, let window else { return nil }
+        let stage = gamepadStage.flatMap { liveGamepadStage?() == $0 ? $0 : nil }
+        let card = inputFocus?.mountedPauseCard.flatMap { stage != nil && $0.stage == stage ? $0 : nil }
+        let controls = PadCursorController.active
+        var facts = PadRouteFacts.IOS()
+        facts.foregroundActive = UIApplication.shared.applicationState == .active
+        facts.resigning = appResigning
+        facts.controlsShowing = controls != nil
+        facts.sheetPresented = window.rootViewController?.presentedViewController != nil
+        facts.stageLive = stage != nil
+        facts.finale = finaleShowing
+        facts.pauseCardMounted = card != nil
+        facts.paused = controller.arcadePaused
+        facts.stageSuspended = stage != nil && stage == gamepadPauseStage
+        switch PadRoute.choose(PadRouteFacts(ios: facts)) {
+        case .none:
+            return nil
+        case .controls:
+            guard let controls else { return nil }
+            let id = ObjectIdentifier(controls)
+            return .init(session: id, inputEpoch: controller.pointerEpoch, kind: .menu(.controls(id)))
+        case .pauseCard:
+            guard let stage, let card else { return nil }
+            return .init(session: stage, inputEpoch: controller.pointerEpoch, kind: .menu(.pauseCard(card.id)))
+        case .stage:
+            guard let stage else { return nil }
+            return .init(session: stage, inputEpoch: controller.pointerEpoch)
+        }
+    }
+
+    /// The cursor a menu route drives: the mounted pause card's, or the Controls screen on top.
+    private func gamepadCursor(for route: StageGamepad.Route) -> PadCursorController? {
+        switch route.kind {
+        case .stage:
+            return nil
+        case let .menu(.pauseCard(id)):
+            guard let card = inputFocus?.mountedPauseCard, card.id == id else { return nil }
+            return card.cursor
+        case let .menu(.controls(id)):
+            guard let active = PadCursorController.active, ObjectIdentifier(active) == id else { return nil }
+            return active
+        }
+    }
+
+    fileprivate func refreshGamepad() { gamepad?.refresh() }
+
+    fileprivate func configureGamepad(stage: ObjectIdentifier?, liveStage: (() -> ObjectIdentifier?)?) {
+        gamepadStage = stage
+        liveGamepadStage = liveStage
+        gamepad?.refresh()
+    }
+
+    fileprivate func suspendGamepad() {
+        gamepadPauseStage = keyboardStage
+        gamepad?.suspend()
+    }
+
+    fileprivate func resumeGamepad() {
+        gamepadPauseStage = nil
+        // A newly mounted HUD cannot consume an event sent to its predecessor.
+        gamepad?.cancelTransition()
+        gamepad?.refresh()
+    }
+
+    fileprivate func consumeGamepadPauseRequest(for stage: ObjectIdentifier?) -> Bool {
+        gamepad?.consumePauseRequest(for: stage) == true
+    }
+
+    fileprivate func consumeGamepadResumeRequest(for stage: ObjectIdentifier?, card: UUID) -> Bool {
+        gamepad?.consumeResumeRequest(for: stage, card: card) == true
+    }
+
+    fileprivate func detachGamepad() {
+        gamepad?.detach()
+        gamepad = nil
+    }
 
     // MARK: Keyboard (slice 3.3)
 
@@ -426,8 +528,8 @@ public final class InteractiveMetalSCNView: SCNView {
         for action in immediate {
             switch action {
             case .pause:
-                // The resolver already let go of every lane. Stop the keyboard at once, before
-                // SwiftUI opens its Pause card.
+                // The resolver already let go of every lane. Stop the keyboard and the controller at
+                // once, before SwiftUI opens its Pause card.
                 suspendGamepad()
                 suspendKeyboard()
                 inputFocus?.requestPause()

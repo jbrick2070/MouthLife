@@ -1,11 +1,14 @@
-#if os(macOS)
-import AppKit
+import Foundation
 import GameController
 import MouthLifeCore
 import QuartzCore
 
 /// The adapter only lives while the viewport is mounted. All Game Controller access and
 /// authorization are on main; the renderer sees only the scene's controls mailbox.
+///
+/// The same owner on the Mac, iPad and iPhone (slice 3.4): each OS's viewport only says which route
+/// the app allows now (`PadRoute.choose`; on iOS from `PadRouteFacts(ios:)`) and when to suspend
+/// (resign, background, a sheet opening); everything below is shared.
 ///
 /// The one owner of the controller (DESIGN §2.11; pre-code nav §1.3): every element handler is set
 /// here and nowhere else, for one route at a time. A stage route reports element changes to the
@@ -236,7 +239,7 @@ final class StageGamepad {
             menuCursor = cursor
             cursor.enter(MenuPadSample(Self.sample(baseline)))
             setHandlers(profile, token: token, menu: true)
-            // In the common modes, so a held direction keeps repeating while AppKit tracks a scroll.
+            // In the common modes, so a held direction keeps repeating while AppKit or UIKit tracks a scroll.
             let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.receiveMenu(token: token) }
             }
@@ -474,4 +477,3 @@ final class StageGamepad {
         }
     }
 }
-#endif

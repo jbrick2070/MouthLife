@@ -100,8 +100,9 @@ struct ControlsScreen: View {
         env.padName = padName
         env.keyboardSeen = platform == .mac || keyboardAttached
         env.lastGameplayInput = startInput
-        // iPad and iPhone: Keyboard & Mouse beside Touch (3.3; the Controller section comes in 3.4).
+        // iPad and iPhone: Keyboard & Mouse (3.3) and Controller (3.4) beside Touch.
         env.iosKeyboard = true
+        env.iosController = true
         return env
     }
 
