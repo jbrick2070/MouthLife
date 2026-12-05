@@ -42,5 +42,40 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- The "Brush" Tile (slice W4b): opens the app on Ready. Only the system may bind it. -->
+        <service
+            android:name=".shortcut.BrushTileService"
+            android:exported="true"
+            android:icon="@drawable/brush_mark_mono"
+            android:label="@string/shortcut_brush"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@drawable/tile_preview" />
+        </service>
+
+        <!-- The "Brush" complication (slice W4b): short text, small image or monochrome icon
+             ("ICON"), opening the app on Ready. Only the system may bind it; it never asks to be
+             updated on a timer (0), only when the coach language changes. -->
+        <service
+            android:name=".shortcut.BrushComplicationService"
+            android:exported="true"
+            android:icon="@drawable/brush_mark_mono"
+            android:label="@string/shortcut_brush"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="SHORT_TEXT,SMALL_IMAGE,ICON" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+        </service>
     </application>
 </manifest>

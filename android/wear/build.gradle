@@ -70,6 +70,11 @@ dependencies {
     implementation "androidx.core:core-ktx:$coreKtxVersion"
     implementation "androidx.wear:wear-ongoing:$wearOngoingVersion"
     implementation "com.google.android.gms:play-services-wearable:$playServicesWearableVersion"
+    // the "Brush" Tile and complication (W4b)
+    implementation "androidx.wear.tiles:tiles:$tilesVersion"
+    implementation "androidx.wear.protolayout:protolayout:$protolayoutVersion"
+    implementation "androidx.wear.protolayout:protolayout-material3:$protolayoutVersion"
+    implementation "androidx.wear.watchface:watchface-complications-data-source:$complicationsVersion"
     testImplementation "junit:junit:$junitVersion"
     testImplementation "org.jetbrains.kotlinx:kotlinx-serialization-json:$kotlinxSerializationJsonVersion"
     // the faces on the JVM (W3): Compose test rule, Robolectric and Roborazzi captures
@@ -78,9 +83,16 @@ dependencies {
     testImplementation "org.robolectric:robolectric:$robolectricVersion"
     testImplementation "io.github.takahirom.roborazzi:roborazzi:$roborazziVersion"
     testImplementation "io.github.takahirom.roborazzi:roborazzi-compose:$roborazziVersion"
+    // the Tile on the JVM (W4b): the tile client and layout assertions
+    testImplementation "androidx.wear.tiles:tiles-testing:$tilesVersion"
+    testImplementation "androidx.wear.protolayout:protolayout-testing:$protolayoutVersion"
     // the empty activity the Compose test rule hosts a face in (debug builds only, never release)
     debugImplementation platform("androidx.compose:compose-bom:$composeBomVersion")
     debugImplementation "androidx.compose.ui:ui-test-manifest"
+    // the tile renderer the Tile's captures are drawn with (W4b). Debug builds only: its resources
+    // must be in the app the JVM tests load (as a test dependency its R class is missing); release
+    // never carries it
+    debugImplementation "androidx.wear.tiles:tiles-renderer:$tilesVersion"
 }
 
 apply from: '../qa-identity.gradle'

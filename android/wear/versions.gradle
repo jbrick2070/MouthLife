@@ -15,6 +15,11 @@ ext {
     coreKtxVersion = '1.18.0'
     wearOngoingVersion = '1.1.1'              // Ongoing Activity (WO-V4), used from W4
     playServicesWearableVersion = '20.0.1'    // Data Layer, used from W5
+    // the "Brush" Tile and complication (W4b): newest stable releases, which need compileSdk 35 /
+    // 34 and AGP 8.6 / 8.1.1 at most (their AAR metadata), so they build here on AGP 8.13
+    tilesVersion = '1.6.2'                    // androidx.wear.tiles (tiles-testing: tests; tiles-renderer: debug only)
+    protolayoutVersion = '1.4.2'              // androidx.wear.protolayout + material3 (protolayout-testing: tests)
+    complicationsVersion = '1.3.0'            // androidx.wear.watchface:watchface-complications-data-source
     junitVersion = '4.13.2'
     kotlinxSerializationJsonVersion = '1.13.0' // tests only: reads tests/fixtures/watchRitual.json
     // tests only (W3): the faces' screenshot and semantics tests run on the JVM, no emulator

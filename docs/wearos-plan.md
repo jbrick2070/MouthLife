@@ -595,7 +595,7 @@ provisional (§8). "Entry" is what must be true to start; "Exit" is the acceptan
 | W3 | **Watch faces in Compose** (§2 rules, mirror orientation). | desk | W1; Q8 answered. | Compose screenshot tests over sizes, scales and languages; captures compared with `docs/watch-captures`. | 4–5 |
 | W0b | **Paired-emulator spike.** Throwaway Data Layer round trip on `wearqa`; wrist-down candidates (a) and (b) measured against §3.2. | emulator | W0a; emulators free (owner's device test over). | Measurements and the chosen design recorded here; foreground-service type named if (b). | 1–1.5 |
 | W4 | **Watch runtime:** clock, files, Ongoing Activity, haptics, voice, music, ambient stills, the W0b design. Session ids come from `WatchSessionId.new()`: upper-case UUID strings, as Swift's `UUID().uuidString` writes them, never `java.util.UUID.toString()`'s lower case (the phone keys payments and Data Item paths by the exact string). **Desk half (W4a) done 2026-12-05, §14:** everything but the W0b design, which sits behind the `WristDownKeepAlive` seam with a provisional stand-in; the emulator half waits for W0b. | desk + emulator | W1, W0b (emulator half). | Unit tests (W4a: done); emulator ritual with the diary showing one cue per tick and the §3.2 criteria (provisional). | 3–5 |
-| W4b | **Tile and complication.** A "Brush" Tile and a complication that open Ready, localized, with TalkBack labels. | desk, emulator | W4. | Tile and complication render on the emulator in all locales; tapping opens Ready. | 1 |
+| W4b | **Tile and complication.** A "Brush" Tile and a complication that open Ready, localized, with TalkBack labels. **Desk half done 2026-12-05, §15:** the Tile (Material 3 for Wear tiles), the complication (short text, small image, monochrome icon), the ten languages through `wear-copy`, TalkBack names, the launch and its hand-over, refresh when the coach language changes; drawn by the tile renderer on the JVM and looked at. The emulator half waits for emulators. | desk, emulator | W4 (desk half: W4a). | Unit tests and JVM captures (done); Tile and complication render on the emulator in all locales; tapping opens Ready. | 1 |
 | W5 | **Transport and phone native:** watch outbox and two-way reconcile; `WatchJournal` (header: current erase id, seen erase ids, cutoff, append counter, journal-wide `seq` counter, kept-copy token bindings), `WatchListenerService`, the serial put/delete queue, plugin methods, TS wiring to the real journal, settings push. | desk + emulator | W2a, W4; controls release out (rides the next phone build). | Journal tests; §6.4 and §6.5 on paired emulators; phone release guard still passes. | 4–5 |
 | W6 | **Emulator QA:** §6.5 and §6.6 in full, TalkBack, large text, ten languages, independent post-code review. | emulator | W5. | Run-log entry with evidence per check; no open must-fix. | 2–3 |
 | W7 | **Physical watch acceptance** (§6.7) and its fixes. | device | W6; Q1 (a watch in hand). | Owner's wrist; run-log entry. | 1–2 + fixes |
@@ -809,3 +809,103 @@ Checks on the final commit: `:wear:testDebugUnitTest` (JDK 21, screenshot verify
 unchanged), `:wear:assembleDebug :wear:bundleRelease` (lint-vital passes), `npm test`,
 `npx tsc --noEmit`, `node scripts/wear-copy.mjs --check`, `node scripts/wear-music.mjs --check`, and
 the i18n `--check` scripts. No Swift changed, so `swift test` and the Apple builds were not rerun.
+
+## 15. W4b record (2026-12-05, desk only)
+
+The desk half of W4b on the Wear line `f49352f` (W4a). JVM and Robolectric tests only: no emulator
+or device was started, nothing was installed, no MouthLife app was launched. AGP stays 8.13.0;
+`compileSdk` and `targetSdk` stay 36.
+
+**Versions pinned** (`android/wear/versions.gradle`). The newest stable release of each, read on
+Google's Maven and the AndroidX release pages on 5 December 2026. Their AAR metadata asks for
+`compileSdk` 35 / 34 and AGP 8.6.0 / 8.1.1 at most, so they build here on AGP 8.13 without AGP 9.
+
+| Piece | Version |
+| --- | --- |
+| `androidx.wear.tiles:tiles` (`tiles-testing`: tests only; `tiles-renderer`: debug builds only, for the JVM captures) | 1.6.2 |
+| `androidx.wear.protolayout:protolayout`, `protolayout-material3` (`protolayout-testing`: tests only) | 1.4.2 |
+| `androidx.wear.watchface:watchface-complications-data-source` | 1.3.0 |
+
+What they bring into the release runtime classpath besides themselves: the protolayout and tiles
+proto, expression and material-core pieces, `watchface-complications` and
+`watchface-complications-data`, and, through the complication library, `androidx.preference`
+1.1.0 with `appcompat` 1.1.0, `recyclerview` 1.0.0 and the old `legacy-support-core-ui` set.
+`concurrent-futures` moves from 1.1.0 to 1.3.0. No other version already in the build moved.
+`tiles-renderer` is not in release (it is a debug dependency because its resources must be in the
+app the JVM tests load). Nothing else in the Gradle files changed.
+
+**What is built** (`android/wear/src/main/java/org/mouthlife/plaque/wear/shortcut/`):
+
+- **The Tile** (`BrushTile`, `BrushTileService`): Material 3 for Wear tiles with the system's
+  dynamic colours off, in the Ready face's colours: "MouthLife" as the title, the brush mark on its
+  round panel (a picture, not a button), and one gold edge button with the word "Brush" in purple.
+  Only the button can be tapped (§2); its TalkBack name is "Brush, MouthLife" in the coach
+  language. Nothing on it changes with time, so it has no refresh timer (freshness 0).
+- **The complication** (`BrushComplication`, `BrushComplicationService`): `SHORT_TEXT` (the word
+  with the white mark), `SMALL_IMAGE` (the mark in colour, as an icon, with the white mark when
+  dimmed) and `MONOCHROMATIC_IMAGE` (the white mark), each with the TalkBack name. Any other type
+  gets no data. `UPDATE_PERIOD_SECONDS` is 0: it is asked again only when the language changes.
+- **Language:** the coach language the phone chose (read-only from `settings.json`; an unreadable
+  file is left alone), else the watch's own language as the coach picks it. The tile and
+  complication pickers' names and previews use the watch's own language: `wear-copy` now also
+  writes `res/values*/wear_copy.xml` (`shortcut_brush`, from the copy fixture's `watchWords`; no
+  hand-written strings), and `--check` covers those files. `app_name` is marked not translatable.
+  When the coach language changes, the app asks the system for a new Tile and new complication
+  data (`ShortcutRefresh`).
+- **The tap** opens `MainActivity` in the running package (a `wearqa` build opens itself), which
+  shows Ready or the brush already under way. A tap never starts, ends or drops a brush; floss and
+  rinse still start only on the wearer's tap on their Start card. The complication's tap is a
+  "single top" intent, like the Ongoing Activity's. A Tile's launch cannot ask for that, so a second
+  copy opened on top of a running app by the Tile (or then by the launcher) finishes at once and
+  the copy below comes back (`ShortcutLaunch.handsOver`). A restored activity, or the only one in
+  its task, never hands over. The debug diary notes "opened from the tile / complication".
+- **Pictures:** `brush_mark` (the twin of the app's toothbrush icon: gold handle, white head),
+  `brush_mark_mono` (white), `brush_mark_panel` (the mark on a dark round panel, drawn inside the
+  picture so every renderer shows the same circle) and `tile_preview` for the tile picker. No star.
+
+**Merged release manifest** (`processReleaseManifest`, checked against W0a's list in §13). Added:
+
+- the two services, both exported and guarded by the system's binding permissions:
+  `BrushTileService` (`com.google.android.wearable.permission.BIND_TILE_PROVIDER`, action
+  `androidx.wear.tiles.action.BIND_TILE_PROVIDER`, `androidx.wear.tiles.PREVIEW`) and
+  `BrushComplicationService` (`com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER`,
+  action `ACTION_COMPLICATION_UPDATE_REQUEST`, `SUPPORTED_TYPES` = `SHORT_TEXT,SMALL_IMAGE,ICON`,
+  `UPDATE_PERIOD_SECONDS` = 0); `ICON` is the manifest's name for `MONOCHROMATIC_IMAGE`;
+- a `<queries>` intent for `androidx.wear.tiles.action.BIND_UPDATE_REQUESTER` (from `tiles`;
+  package visibility, not a permission);
+- an optional `uses-library` `com.google.android.wearable` (`required="false"`, from
+  `watchface-complications-data`).
+
+Permissions are unchanged: `VIBRATE` and `androidx.core`'s signature permission, in the release
+and the debug manifests (`aapt2 dump badging` on the debug APK shows the same two). No new
+dangerous permission.
+
+**Tests** (`src/test/.../shortcut/`, 48 new; 215 in `:wear` with W4a's 167): copy against the
+fixture and the picker's resource in each locale (`zh-rTW` reads Traditional, `zh-rMO` reads Hong
+Kong); the Tile through `tiles-testing`'s client in every language, three screens and renderer
+schemas 1.200 and 1.500 (one tappable element, its launch, its TalkBack name, the resource); every
+complication type in every language; previews; the launch and the hand-over rule; the language
+watcher; the manifest; and 23 captures in `src/test/screenshots` (`tile-*.png`, 22: English on
+every screen, both font scales and both renderer schemas; each other language at the largest text
+on the small round watch; Spanish on the old renderer; and `brush-marks.png`), all looked at.
+
+**Notes from the desk:**
+
+- "Cepillar" (Spanish, 8 characters) is the longest word; it fits the edge button at the largest
+  text on the 192 dp watch on both renderer schemas.
+- On the JVM, the renderer for the older schema draws the edge button with cut corners, not round
+  ones; boxes' rounded corners are not drawn either (hence the panel inside the picture). This is
+  how Robolectric draws, not the watch; the emulator half checks the real shape.
+- The edge button's word does not grow with the font scale in the captures (the title does); the
+  emulator half checks this against the system's own large-text setting.
+
+**Waits for the emulator half:**
+
+- the Tile and the complication on a Wear image in all ten locales, in the tile and complication
+  pickers, and on a watch face's short-text, small-image and icon slots, dimmed too;
+- a tap opening Ready (and the brush under way), and the hand-over with the app already open;
+- the refresh after a coach-language change from the phone, and after a system locale change
+  while no coach language has been sent;
+- TalkBack reading "Brush, MouthLife" on the button and on each complication;
+- the services are not `directBootAware`: before the first unlock after a restart the system may
+  show nothing for them, which is expected.

@@ -71,11 +71,35 @@ class FileSessionStore(
     private val onError: (String) -> Unit = {},
 ) : SessionStore {
     companion object {
+        /** The folder, under the app's no-backup files, that holds the session files. */
+        const val DIR_NAME = "watch-session"
         const val CHECKPOINT = "checkpoint.json"
         const val OUTBOX = "outbox.json"
         const val SETTINGS = "settings.json"
         const val LAST_RESULT = "last-result.json"
         private val ALL = listOf(CHECKPOINT, OUTBOX, SETTINGS, LAST_RESULT)
+
+        /**
+         * The phone's settings as last saved in [dir], read without the store: for the Tile and the
+         * complication (W4b), which may run while the app's runtime does not. Only reads: a file that
+         * cannot be read is null here and left for the app's own [load] to set aside. A write in
+         * progress cannot be half-read, because every write is renamed into place whole.
+         */
+        fun readSettings(dir: File): WatchPhoneSettings? {
+            val file = File(dir, SETTINGS)
+            if (!file.isFile) return null
+            return try {
+                @Suppress("UNCHECKED_CAST")
+                (JsonText.decode(file.readText()) as? Map<String, Any?>)?.let(WatchPhoneSettings::fromMap)
+            } catch (e: IOException) {
+                null
+            } catch (e: JSONException) {
+                null
+            } catch (e: RuntimeException) {
+                // e.g. storage not yet unlocked after a restart: no settings to read yet
+                null
+            }
+        }
     }
 
     /** Waits until every write asked for so far is on disk. */

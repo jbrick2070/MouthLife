@@ -1,5 +1,6 @@
 package org.mouthlife.plaque.wear
 
+import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -14,6 +15,7 @@ import androidx.wear.compose.foundation.rememberAmbientModeManager
 import org.mouthlife.plaque.wear.runtime.AndroidClock
 import org.mouthlife.plaque.wear.runtime.WatchRuntime
 import org.mouthlife.plaque.wear.runtime.WatchRuntimeHost
+import org.mouthlife.plaque.wear.shortcut.ShortcutLaunch
 import org.mouthlife.plaque.wear.ui.WatchRoot
 
 /**
@@ -30,7 +32,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // a second copy opened by the Tile (which cannot ask for "single top") or by the launcher
+        // over a Tile-opened task: let the one below, with the ritual as it was, come back (W4b)
+        if (ShortcutLaunch.handsOver(isTaskRoot, restored = savedInstanceState != null, intent = intent)) {
+            finish()
+            return
+        }
         runtime = WatchRuntimeHost.get(this)
+        ShortcutLaunch.openedFrom(intent)?.let { WatchRuntimeHost.note("opened from the $it") }
         WatchRuntimeHost.screen.window = window
         runtime.addListener(changed)
         val reduceMotion = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
@@ -46,6 +55,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // the complication's tap reaches the open activity ("single top"): it shows what it showed
+        ShortcutLaunch.openedFrom(intent)?.let { WatchRuntimeHost.note("opened from the $it") }
+    }
+
     override fun onResume() {
         super.onResume()
         runtime.cameForward()
@@ -58,8 +73,11 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        runtime.removeListener(changed)
-        if (WatchRuntimeHost.screen.window === window) WatchRuntimeHost.screen.window = null
+        // a copy that handed over (above) never built anything to let go of
+        if (::runtime.isInitialized) {
+            runtime.removeListener(changed)
+            if (WatchRuntimeHost.screen.window === window) WatchRuntimeHost.screen.window = null
+        }
         super.onDestroy()
     }
 }
