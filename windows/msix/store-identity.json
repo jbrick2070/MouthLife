@@ -1,0 +1,34 @@
+{
+  "$comment": "Non-secret MSIX identity for the MouthLife Windows host. Never add certificates, passwords, thumbprints or signing material here. Fill the store profile from Partner Center > Apps and games > MouthLife > Product identity, keep every value exact, and run npm test --prefix windows before building.",
+  "schema": 1,
+  "shared": {
+    "applicationId": "Main",
+    "executable": "MouthLife",
+    "description": "A 3D tooth-cleaning game and daily brushing timer.",
+    "capabilities": ["runFullTrust"],
+    "processorArchitecture": "x64",
+    "language": "en-us",
+    "minWindowsVersion": "10.0.17763.0",
+    "maxVersionTested": "10.0.26100.0"
+  },
+  "profiles": {
+    "scratch": {
+      "purpose": "Local signing and install tests with a development certificate whose subject equals publisher. Never submit this identity to Partner Center.",
+      "name": "MouthLife.MsixScratch",
+      "publisher": "CN=MouthLife Scratch Signing Test",
+      "publisherDisplayName": "MouthLife Scratch",
+      "displayName": "MouthLife Scratch",
+      "version": "0.1.6.0",
+      "packageFamilyName": "MouthLife.MsixScratch_kr4wvfjbyyp6y"
+    },
+    "store": {
+      "purpose": "Microsoft Store candidate. Copy each REPLACE_WITH_ value from Partner Center Product identity: Package/Identity/Name, Package/Identity/Publisher, Package/Properties/PublisherDisplayName, the reserved app name, and Package Family Name (PFN).",
+      "name": "REPLACE_WITH_PACKAGE_IDENTITY_NAME",
+      "publisher": "CN=REPLACE_WITH_PACKAGE_IDENTITY_PUBLISHER",
+      "publisherDisplayName": "REPLACE_WITH_PUBLISHER_DISPLAY_NAME",
+      "displayName": "REPLACE_WITH_RESERVED_APP_NAME",
+      "version": "1.0.0.0",
+      "packageFamilyName": "REPLACE_WITH_PACKAGE_FAMILY_NAME"
+    }
+  }
+}

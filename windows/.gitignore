@@ -1,1 +1,8 @@
 .build/
+# Signing material never belongs in the repository.
+*.pfx
+*.p12
+*.pvk
+*.snk
+*.pem
+*.key

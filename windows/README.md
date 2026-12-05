@@ -33,3 +33,54 @@ An upgrade uses the same identity, origin and profile with an increased QA packa
 1. Under an ordinary desktop user, check a clean offline install. Record executable and uninstaller signature status, elevation prompts, installed files and the Start menu entry. Launch from Start and verify Toronto renders using hardware WebGL. Check local music playback and seek. Record the app's startup and GPU evidence from `host-evidence.jsonl` in the QA profile.
 2. Play with keyboard, pointer and the real Xbox. Use a synthetic QA save, quit, and relaunch while offline. Verify the save and settings. Export and import ML2 and JSON through normal in-app controls. Check that canceling the save dialog leaves no file behind. Exercise the existing parent gate before an authored external destination.
 3. Build a second higher QA version and install it over the first. Check the shortcut, profile, save and settings after launch. Uninstall and check that app files and shortcuts are removed and the profile remains. Reinstall and verify the retained save.
+
+## Store candidate
+
+The MSIX packaging is under `windows/msix`. `store-identity.json` holds two non-secret identity profiles. Use `scratch` for local signing tests. It must never be submitted to Partner Center. Use `store` for the Microsoft Store candidate. `AppxManifest.template.xml` is filled from the chosen profile. The packaged `package.json` receives the profile's package family as `msixPackageFamilyName`. The MSIX host compares it with the live family from `package-family.exe` before it writes any data. It keeps saves in that family's `LocalState`. It suggests the Windows Downloads folder for JSON backups when that folder is outside the package data. If Downloads resolves inside the package data, it leaves the Save As dialog at its ordinary default.
+
+### Owner inputs
+
+Copy these values exactly from Partner Center > Apps and games > MouthLife > Product identity into the `store` profile. Replace every `REPLACE_WITH_` value.
+
+| Field | Partner Center value |
+| --- | --- |
+| `name` | Package/Identity/Name |
+| `publisher` | Package/Identity/Publisher (`CN=...`) |
+| `publisherDisplayName` | Package/Properties/PublisherDisplayName |
+| `displayName` | The reserved app name to show in Start |
+| `packageFamilyName` | Package Family Name (PFN) |
+| `version` | The next package version. The last part must be `0`, and it must be higher than any earlier submission. |
+
+`npm test --prefix windows` computes the package family from the name and publisher and checks it against the recorded PFN. It also checks that the two profiles share no name, publisher, display name or family. The Store build stops while any placeholder remains. Never commit certificates, private keys, passwords or thumbprints. The signing certificate stays in the Windows certificate store.
+
+### Build on Windows
+
+On a Windows x64 build machine, open an x64 Developer PowerShell for Visual Studio at the repository root. You need Node 22.12 or newer, MSVC, the Windows SDK and the pinned Electron archive from the build section above.
+
+```powershell
+npm ci
+npm ci --prefix windows
+npm test --prefix windows
+powershell -ExecutionPolicy Bypass -File windows\msix\build-msix.ps1 -IdentityProfile store -ElectronZip "C:/absolute/path/electron-v45.6.1-win32-x64.zip"
+```
+
+The script runs these steps:
+
+1. `node windows/msix/stage.cjs --profile store` builds the web payload. It stages the payload without `sw.js`, along with the rendered manifest, the tiles, the host sources with their injected metadata, and the helper source. It writes `windows/.build/msix/store/package-inputs.json`, which records SHA-256 hashes of every file, the source revision and the identity. Staging stops if it finds a certificate, key, password or `.env` file. The script runs on any host, so a Mac staging can be compared with the Windows one through `inputsSHA256`.
+2. `cl.exe` compiles `package-family.exe` from the staged source with warnings as errors, a static runtime, ASLR, DEP and Control Flow Guard.
+3. `node windows/msix/layout.cjs` uses electron-builder to build the x64 `dir` target from the pinned archive and adds the helper, manifest and tiles. It checks every packaged game file, the manifest, the tiles, the host files inside `app.asar` and the injected family against the staged inputs. It also confirms that no NSIS uninstaller is present. Then it writes `layout-manifest.json`.
+4. `makeappx.exe pack` writes `windows/.build/msix/store/<Name>_<Version>_x64.msix`. This unsigned package is the Partner Center upload. Partner Center signs Store packages.
+5. `build-receipt.json` records the package SHA-256 and the input, layout and helper digests.
+
+To test a locally signed copy, add `-SignThumbprint <40 hex characters>`. Use a certificate in `Cert:\CurrentUser\My` whose subject equals the profile's `publisher`. The scratch profile needs a development certificate with subject `CN=MouthLife Scratch Signing Test`. The script signs a separate copy in `signed/` and leaves the upload package unsigned. Trust the development certificate before installing. Remove the trust after testing. Pass `-Version a.b.c.d` to build an increasing version for upgrade tests.
+
+### Certification
+
+Run the Windows App Certification Kit on the exact candidate before submission. WACK installs the package, so it needs an elevated PowerShell and a signed copy whose certificate the machine trusts:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows\msix\build-msix.ps1 -IdentityProfile store -ElectronZip "C:/absolute/path/electron-v45.6.1-win32-x64.zip" -SignThumbprint <thumbprint> -Wack
+```
+
+The script runs `appcert.exe reset`, then `appcert.exe test -appxpackagepath <signed copy> -reportoutputpath windows/.build/msix/store/wack-report.xml`. It records the overall result in the receipt. Review any warning or failure before submission. Then repeat the install, upgrade, real Xbox, media, offline, save and backup checks on that exact package. Submission and publication stay with the owner.
+
