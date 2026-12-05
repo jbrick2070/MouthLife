@@ -624,9 +624,8 @@ describe('continuous controller input at Pause and controller handoff', () => {
     hud.setPaused(true);
     hud.setPaused(false);
     poll(pad([12, 15], [0.2, 0, 0, 0]));
-    const diagonal = sample();
-    expect(diagonal.moveX).toBeCloseTo(Math.SQRT1_2);
-    expect(diagonal.moveZ).toBeCloseTo(-Math.SQRT1_2);
+    // Slice 2.3a: the D-pad is part of the digital move, which the session clamps (no longer capped here).
+    expect(sample()).toMatchObject({ moveX: 1, moveZ: -1 });
 
     hud.setPaused(true);
     poll(pad([14, 15]));
@@ -648,7 +647,8 @@ describe('continuous controller input at Pause and controller handoff', () => {
     expect(sample().scrubHeld).toBe(false);
     poll(pad([0], undefined, 0.35));
     expect(sample().scrubHeld).toBe(false);
-    poll(pad([], undefined, 0.35));
+    // Slice 2.3a: RT lets go at or below 0.25 (the trigger hysteresis, §2.7).
+    poll(pad([], undefined, 0.25));
     expect(sample().scrubHeld).toBe(false);
     poll(pad([], undefined, 0.36));
     expect(sample().scrubHeld).toBe(true);
@@ -695,13 +695,12 @@ describe('continuous controller input at Pause and controller handoff', () => {
     expect(sample()).toMatchObject(neutral);
     poll(pad([15], [1, 0, 0, -1], 0.7));
     expect(sample()).toMatchObject({ ...neutral, moveX: 1 });
-    poll(pad([], [1, 0, 0, 0.3], 0.35));
+    // Slice 2.3a: RT lets go at or below 0.25 (the trigger hysteresis, §2.7).
+    poll(pad([], [1, 0, 0, 0.3], 0.25));
     expect(sample()).toMatchObject({ ...neutral, moveX: 1 });
     poll(pad([12], [1, 0, 0, -1], 0.36));
-    const diagonal = sample();
-    expect(diagonal.moveX).toBeCloseTo(Math.SQRT1_2);
-    expect(diagonal.moveZ).toBeCloseTo(-Math.SQRT1_2);
-    expect(diagonal).toMatchObject({ aimWorldPos: { x: 0, z: -4.5 }, scrubHeld: true });
+    // Slice 2.3a: the D-pad overrides the stick instead of summing with it (§2.8).
+    expect(sample()).toMatchObject({ moveX: 0, moveZ: -1, aimWorldPos: { x: 0, z: -4.5 }, scrubHeld: true });
   });
 
   it('clears only the disconnected controller before another poll and reseeds the same identity', () => {

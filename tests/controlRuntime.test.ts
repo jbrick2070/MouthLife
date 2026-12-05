@@ -31,6 +31,10 @@ type Step =
   | { op: 'resetScrub'; mode: 'hold' | 'toggle' | 'auto' }
   | { op: 'paused'; value: boolean }
   | { op: 'baseline'; lane: ControlLane; tokens: string[] }
+  | { op: 'retable'; model: unknown; settings: never }
+  | { op: 'letGoLane'; lane: ControlLane }
+  | { op: 'dropEdges'; lane: ControlLane }
+  | { op: 'publish' }
   | { op: 'step'; expect: Partial<ControlMailboxState> };
 
 describe('resolver (A5, A6, A13-pure)', () => {
@@ -58,6 +62,18 @@ describe('resolver (A5, A6, A13-pure)', () => {
             break;
           case 'baseline':
             r.baseline(s.lane, s.tokens);
+            break;
+          case 'retable':
+            r.retable(effectiveTable(parseControlModel(JSON.stringify(s.model)), v.platform, v.version), s.settings);
+            break;
+          case 'letGoLane':
+            r.letGoLane(s.lane);
+            break;
+          case 'dropEdges':
+            r.dropEdges(s.lane);
+            break;
+          case 'publish':
+            r.publish(mb);
             break;
           case 'step': {
             r.publish(mb);

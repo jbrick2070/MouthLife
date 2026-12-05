@@ -199,6 +199,15 @@ export function readControlSettings(storage: ReadStorage | null = defaultStorage
   }
 }
 
+/** The stored controls value as it is (null when missing or unreadable). Reading never writes. */
+export function readControlsRaw(storage: ReadStorage | null = defaultStorage()): string | null {
+  try {
+    return storage?.getItem(CONTROLS_STORAGE_KEY) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Stores the player's choice. Returns false when it could not be kept past this visit. */
 export function writeScrubWhileMoving(on: boolean, storage: WriteStorage | null = defaultStorage()): boolean {
   if (!storage) return false;
@@ -542,6 +551,9 @@ export function parseControlModel(raw: string | null): ControlModel {
     fkaOffer: obj?.fkaOffer === 'shown' ? 'shown' : null,
   };
 }
+
+/** The defaults both editions play with: today's (legacy) until slice 2.12 switches to v2. */
+export const CONTROLS_DEFAULTS_VERSION: 'legacy' | 'v2' = 'legacy';
 
 /**
  * The table in force: the defaults (legacy, or the model's preset under the new defaults), then the

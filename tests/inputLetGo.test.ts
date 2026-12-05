@@ -280,14 +280,17 @@ describe('controller input after a foreground interruption', () => {
     p.input.triggerVirtualRinse();
     p.input.setNativeGamepadWindowFocused(false);
     expect(p.input.isGamepadConnected()).toBe(false);
+    // Slice 2.3a: keys win over the thumb stick instead of summing with it (§2.8).
     expect(p.sample()).toMatchObject({
-      ...neutral, moveZ: -1.5, scrubHeld: true, fireFlossRequested: true, fireRinseRequested: true,
+      ...neutral, moveZ: -1, scrubHeld: true, fireFlossRequested: true, fireRinseRequested: true,
     });
-    expect(p.sample()).toMatchObject({ ...neutral, moveZ: -1.5, scrubHeld: true });
+    expect(p.sample()).toMatchObject({ ...neutral, moveZ: -1, scrubHeld: true });
     p.getGamepads.mockClear();
     p.poll(controller(0, [1, 0, 0, -1], held));
     expect(p.getGamepads).not.toHaveBeenCalled();
     p.keyUp('KeyW');
+    // Slice 2.3a: one hold per action across keys and buttons (A5), so E is let go before X Flosses.
+    p.keyUp('KeyE');
     p.input.setVirtualStick(0, 0, false);
     p.input.setNativeGamepadWindowFocused(true);
     p.poll(controller(0, [1, 0, 0, -1], held));

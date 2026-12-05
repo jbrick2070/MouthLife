@@ -1,6 +1,10 @@
+import { nextPadHeld } from './controls/controlResolver';
+
 /**
  * Game controller support (Xbox / PlayStation / Switch-style "standard" layout).
  *
+ * In play the buttons go through the controls table (`buttons`, the standard indices 0–15 as a
+ * mask, with the trigger hysteresis); today's defaults:
  *   Left stick or D-pad .... steer HYDRA-1
  *   Right stick ............ aim the floss
  *   A or right trigger ..... scrub (hold)
@@ -8,6 +12,7 @@
  *   Y or left bumper ....... Fluoride Surge
  *   B ...................... dye scan
  *   Start .................. pause
+ * Menus read fixed controls from the snapshot: A confirms, B goes back, the D-pad and stick move.
  */
 
 export interface GamepadButtonLike {
@@ -49,14 +54,20 @@ export interface GamepadSnapshot {
   /** Right-stick aim, zero when the stick is at rest. */
   aimX: number;
   aimZ: number;
+  /**
+   * The standard buttons 0–15 held, as a mask (bit i is `buttons[i]`): LT and RT through the
+   * hysteresis, every other button at 0.5 or more. Play reads this through the controls table.
+   */
+  buttons: number;
   scrubHeld: boolean;
-  /** B stays reserved by the first-Dive guide until it is released. */
-  scanHeld: boolean;
+  /** B (the menus' back) is held; the first-Dive guide keeps it reserved until it is released. */
+  backHeld: boolean;
   /** True only on the frame the button goes down. */
   confirmPressed: boolean;
   flossPressed: boolean;
   rinsePressed: boolean;
-  scanPressed: boolean;
+  /** B went down: the menus' back. */
+  backPressed: boolean;
   pausePressed: boolean;
   /** The bumpers (standard 4 and 5), on the frame they go down: the Controls screen's input switch (K9). */
   lbPressed: boolean;
@@ -80,12 +91,13 @@ export const GAMEPAD_IDLE: Readonly<GamepadSnapshot> = Object.freeze({
   menuStickZ: 0,
   aimX: 0,
   aimZ: 0,
+  buttons: 0,
   scrubHeld: false,
-  scanHeld: false,
+  backHeld: false,
   confirmPressed: false,
   flossPressed: false,
   rinsePressed: false,
-  scanPressed: false,
+  backPressed: false,
   pausePressed: false,
   lbPressed: false,
   rbPressed: false,
@@ -94,7 +106,7 @@ export const GAMEPAD_IDLE: Readonly<GamepadSnapshot> = Object.freeze({
 
 const STICK_DEADZONE = 0.18;
 const AIM_DEADZONE = 0.3;
-const TRIGGER_THRESHOLD = 0.35;
+const STANDARD_TRIGGERS: ReadonlySet<number> = new Set([6, 7]);
 
 /** Radial deadzone: ignores stick drift near the centre and rescales the rest to 0..1. */
 export function applyStickDeadzone(x: number, y: number, deadzone = STICK_DEADZONE): { x: number; y: number } {
@@ -109,6 +121,21 @@ function down(pad: GamepadLike, index: number, threshold = 0.5): boolean {
   return !!b && (b.pressed || b.value > threshold);
 }
 
+/**
+ * The value each standard button is read at: a trigger's own value (a trigger that only says
+ * "pressed" reads as fully pressed), and 1 for any other button that says it is pressed.
+ */
+function buttonValues(pad: GamepadLike): number[] {
+  const values = new Array<number>(16).fill(0);
+  for (let i = 0; i < 16; i++) {
+    const b = pad.buttons[i];
+    if (!b) continue;
+    const value = Number.isFinite(b.value) ? b.value : 0;
+    values[i] = STANDARD_TRIGGERS.has(i) ? (b.pressed && value === 0 ? 1 : value) : b.pressed ? 1 : value;
+  }
+  return values;
+}
+
 export function capGamepadMovement(moveX: number, moveZ: number): { moveX: number; moveZ: number } {
   const magnitude = Math.hypot(moveX, moveZ);
   if (magnitude > 1) return { moveX: moveX / magnitude, moveZ: moveZ / magnitude };
@@ -119,7 +146,9 @@ export class GamepadInput {
   private prevConfirm = false;
   private prevFloss = false;
   private prevRinse = false;
-  private prevScan = false;
+  private prevBack = false;
+  /** The button mask of the last sample (the trigger hysteresis needs it). */
+  private prevButtons = 0;
   private prevPause = false;
   private prevLb = false;
   private prevRb = false;
@@ -152,6 +181,7 @@ export class GamepadInput {
     if (!pad) {
       this.owner = null;
       this.vibrationActuator = null;
+      this.prevButtons = 0;
       return GAMEPAD_IDLE;
     }
     const acquired = this.owner?.index !== padIndex || this.owner.id !== pad.id;
@@ -177,11 +207,13 @@ export class GamepadInput {
 
     const aim = applyStickDeadzone(pad.axes[2] ?? 0, pad.axes[3] ?? 0, AIM_DEADZONE);
 
+    const buttons = nextPadHeld(acquired ? 0 : this.prevButtons, buttonValues(pad));
+    this.prevButtons = buttons;
     const confirm = down(pad, 0);
-    const scrubHeld = confirm || down(pad, 7, TRIGGER_THRESHOLD);
+    const scrubHeld = confirm || (buttons & (1 << 7)) !== 0;
     const floss = down(pad, 2) || down(pad, 5);
     const rinse = down(pad, 3) || down(pad, 4);
-    const scan = down(pad, 1);
+    const back = down(pad, 1);
     const pause = down(pad, 9);
     const lb = down(pad, 4);
     const rb = down(pad, 5);
@@ -201,21 +233,22 @@ export class GamepadInput {
       menuStickZ: menuStick.moveZ,
       aimX: aim.x,
       aimZ: aim.y,
+      buttons,
       scrubHeld,
-      scanHeld: scan,
+      backHeld: back,
       confirmPressed: !baseline && confirm && !this.prevConfirm,
       flossPressed: !baseline && floss && !this.prevFloss,
       rinsePressed: !baseline && rinse && !this.prevRinse,
-      scanPressed: !baseline && scan && !this.prevScan,
+      backPressed: !baseline && back && !this.prevBack,
       pausePressed: !baseline && pause && !this.prevPause,
       lbPressed: !baseline && lb && !this.prevLb,
       rbPressed: !baseline && rb && !this.prevRb,
-      anyInput: moveX !== 0 || moveZ !== 0 || aim.x !== 0 || aim.y !== 0 || scrubHeld || floss || rinse || scan || pause,
+      anyInput: moveX !== 0 || moveZ !== 0 || aim.x !== 0 || aim.y !== 0 || scrubHeld || floss || rinse || back || pause,
     };
     this.prevConfirm = confirm;
     this.prevFloss = floss;
     this.prevRinse = rinse;
-    this.prevScan = scan;
+    this.prevBack = back;
     this.prevPause = pause;
     this.prevLb = lb;
     this.prevRb = rb;

@@ -10,6 +10,7 @@
 
 import {
   type BindingTable,
+  CONTROLS_DEFAULTS_VERSION,
   CONTROLS_STORAGE_KEY,
   effectiveTable,
   parseControlModel,
@@ -185,7 +186,7 @@ export class ControlsOverlay {
     this.padWasConnected = snap.connected;
     // The opening sample belongs to whatever opened the screen (A on the pause sheet's Controls).
     const first = this.padSamples++ === 0;
-    const menu = readMenuGamepad(this.directionHeld, first ? { ...snap, baseline: true } : snap, snap.scanPressed, true);
+    const menu = readMenuGamepad(this.directionHeld, first ? { ...snap, baseline: true } : snap, snap.backPressed, true);
     this.directionHeld = menu.directionHeld;
     if (snap.connected && (snap.anyInput || menu.command)) this.setFooter('pad');
     switch (menu.command) {
@@ -525,7 +526,7 @@ export function webControlTable(storage: Pick<Storage, 'getItem'> | null = typeo
   } catch {
     raw = null;
   }
-  return effectiveTable(parseControlModel(raw), 'web', 'legacy');
+  return effectiveTable(parseControlModel(raw), 'web', CONTROLS_DEFAULTS_VERSION);
 }
 
 /** The glyph family: the stored choice, else the connected pad's, else the last seen, else the host's. */

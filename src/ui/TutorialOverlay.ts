@@ -296,7 +296,7 @@ export class TutorialOverlay {
     const menu = readMenuGamepad(
       this.controllerDirectionHeld,
       changed ? { ...sample, baseline: true } : sample,
-      sample.scanHeld || sample.scanPressed,
+      sample.backHeld || sample.backPressed,
     );
     this.controllerDirectionHeld = menu.directionHeld;
     if (!sheet || !menu.command || menu.command === 'back') return;

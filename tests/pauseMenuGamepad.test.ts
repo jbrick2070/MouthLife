@@ -18,7 +18,7 @@ describe('Pause controller commands', () => {
   const withSample = (deltas: Partial<GamepadSnapshot>) =>
     readPauseMenuGamepad(false, { ...GAMEPAD_IDLE, connected: true, ...deltas });
   const a = { confirmPressed: true };
-  const b = { scanPressed: true };
+  const b = { backPressed: true };
   const start = { pausePressed: true };
   const down = { dpadHeld: true, dpadCardinal: true, dpadZ: 1 };
 
@@ -83,14 +83,14 @@ describe('Pause controller commands', () => {
 
 describe('menu sections: the bumpers switch input on the Controls screen (K9)', () => {
   const read = (deltas: Partial<GamepadSnapshot>, sections = true) =>
-    readMenuGamepad(false, { ...GAMEPAD_IDLE, connected: true, ...deltas }, deltas.scanPressed ?? false, sections).command;
+    readMenuGamepad(false, { ...GAMEPAD_IDLE, connected: true, ...deltas }, deltas.backPressed ?? false, sections).command;
   const down = { dpadHeld: true, dpadCardinal: true, dpadZ: 1 };
 
   it.each([
     ['LB', { lbPressed: true }, 'prevSection'],
     ['RB', { rbPressed: true }, 'nextSection'],
     ['LB with RB', { lbPressed: true, rbPressed: true }, null],
-    ['B beats RB', { scanPressed: true, rbPressed: true }, 'back'],
+    ['B beats RB', { backPressed: true, rbPressed: true }, 'back'],
     ['RB beats A', { rbPressed: true, confirmPressed: true }, 'nextSection'],
     ['RB beats Down', { rbPressed: true, ...down }, 'nextSection'],
     ['a baseline RB', { rbPressed: true, baseline: true }, null],

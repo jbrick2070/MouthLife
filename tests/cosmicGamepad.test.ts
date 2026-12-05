@@ -10,7 +10,7 @@ describe('Cosmic Intro controller arbitration', () => {
     const sample = (deltas: Partial<GamepadSnapshot>) => readMenuGamepad(false, { ...activePad, ...deltas }).command;
     expect(sample({ pausePressed: true, scrubHeld: true })).toBeNull();
     expect(sample({ pausePressed: true, confirmPressed: true })).toBe('confirm');
-    expect(sample({ scanPressed: true, dpadHeld: true, dpadCardinal: true, dpadZ: 1, confirmPressed: true })).toBe('back');
+    expect(sample({ backPressed: true, dpadHeld: true, dpadCardinal: true, dpadZ: 1, confirmPressed: true })).toBe('back');
     expect(sample({ dpadHeld: true, dpadCardinal: true, dpadZ: 1, confirmPressed: true })).toBe('next');
   });
 
@@ -39,7 +39,7 @@ describe('Cosmic Intro controller arbitration', () => {
     input.onHomeGamepadSample = homeSample;
     input.onPauseMenuCommand = vi.fn();
     input.onPauseRequested = vi.fn();
-    const pressed = { ...activePad, scrubHeld: true, pausePressed: true, scanPressed: true };
+    const pressed = { ...activePad, scrubHeld: true, pausePressed: true, backPressed: true };
     input.applyGamepadSnapshot(pressed);
     input.applyGamepadSnapshot(GAMEPAD_IDLE);
     const [live, inactive] = mode === 'HUB' ? [homeSample, introSample] : [introSample, homeSample];

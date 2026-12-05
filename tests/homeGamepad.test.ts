@@ -43,7 +43,7 @@ describe('Home Dive controller', () => {
     sample(confirm);
     expect(focused()).toBe(false);
     sample();
-    sample({ ...confirm, scanPressed: true });
+    sample({ ...confirm, backPressed: true });
     expect(focused()).toBe(false);
     sample({ ...confirm, dpadHeld: true, dpadCardinal: true, dpadZ: 1 });
     expect(doc.elementFromPoint).toHaveBeenLastCalledWith(30, 60);

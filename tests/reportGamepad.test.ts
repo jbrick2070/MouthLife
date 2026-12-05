@@ -85,9 +85,9 @@ describe('Toronto report controller destination selection', () => {
     expect(next.owned()).toBe(true);
     expect(next.click).not.toHaveBeenCalled();
     sample();
-    sample({ ...a, scanHeld: true });
+    sample({ ...a, backHeld: true });
     sample();
-    sample({ ...a, scanPressed: true });
+    sample({ ...a, backPressed: true });
     expect(next.click).not.toHaveBeenCalled();
     sample();
     sample(a);

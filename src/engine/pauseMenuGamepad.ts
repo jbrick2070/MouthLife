@@ -14,7 +14,7 @@ const STICK_RELEASE = 0.30;
 export function readMenuGamepad(
   directionWasHeld: boolean,
   snap: GamepadSnapshot,
-  backPressed: boolean = snap.scanPressed,
+  backPressed: boolean = snap.backPressed,
   sections = false
 ): { directionHeld: boolean; command: MenuGamepadCommand | null; axis?: 'horizontal' | 'vertical' } {
   const magnitude = Math.hypot(snap.menuStickX, snap.menuStickZ);
@@ -40,6 +40,6 @@ export function readPauseMenuGamepad(
   directionWasHeld: boolean,
   snap: GamepadSnapshot
 ): { directionHeld: boolean; command: PauseMenuGamepadCommand | null } {
-  const { directionHeld, command } = readMenuGamepad(directionWasHeld, snap, snap.scanPressed || snap.pausePressed);
+  const { directionHeld, command } = readMenuGamepad(directionWasHeld, snap, snap.backPressed || snap.pausePressed);
   return { directionHeld, command: command === 'back' ? 'resume' : (command as PauseMenuGamepadCommand | null) };
 }

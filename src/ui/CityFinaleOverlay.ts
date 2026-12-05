@@ -467,7 +467,7 @@ export class CityFinaleOverlay implements OverlayView {
       this.controllerSkipTarget = skip;
       return;
     }
-    if (!skip || !sample.confirmPressed || sample.scanHeld || sample.scanPressed) return;
+    if (!skip || !sample.confirmPressed || sample.backHeld || sample.backPressed) return;
     if (this.controllerSkipOwned && skip.ownerDocument.activeElement === skip) {
       skip.click();
       return;

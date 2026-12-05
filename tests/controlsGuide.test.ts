@@ -49,28 +49,20 @@ describe('Controls guide model (A35)', () => {
 });
 
 /**
- * Interim guard (J5): until 2.3a routes the web through the table, the keys and buttons the game
- * reads are literals in InputManager, GamepadInput and the pause sheet. They must equal
- * `defaults.legacy`, so the guide cannot disagree with the game.
+ * Interim guard (J5), after slice 2.3a: the stage reads keys, mouse buttons and the controller
+ * through the table the guide shows (webControlTable and InputManager build the same effective
+ * table). Esc, P, F and Start stay literals until 2.3b, and must still equal `defaults.legacy`.
  */
-describe('interim guard: today’s web input literals equal defaults.legacy (J5)', () => {
+describe('interim guard: the web stage reads the guide’s table (J5)', () => {
   const read = (p: string) => readFileSync(join(__dirname, '..', p), 'utf8');
   const legacy = controlDefaults('legacy', 'web');
   const codes = (tokens: string[]) => tokens.map((t) => codeFromHid(Number(t.slice(2))));
 
-  it('keyboard: movement, Scrub, Floss, Surge, Scan', () => {
-    const src = read('src/engine/InputManager.ts');
-    const moves: [string, string[]][] = [['moveX -= 1', legacy.kbm.moveLeft], ['moveX += 1', legacy.kbm.moveRight], ['moveZ -= 1', legacy.kbm.moveUp], ['moveZ += 1', legacy.kbm.moveDown]];
-    for (const [effect, tokens] of moves) {
-      const cond = codes(tokens).map((c) => `this.keysDown.has('${c}')`).join(' || ');
-      expect(src, effect).toContain(`if (${cond}) ${effect};`);
-    }
-    expect(legacy.kbm.scrub).toEqual(['k:44']);
-    expect(src).toContain(`this.keysDown.has('${codes(legacy.kbm.scrub)[0]}') ||`);
-    expect(src).toContain(`if (code === '${codes(legacy.kbm.floss)[0]}') {`);
-    expect(src).toContain(`} else if (code === '${codes(legacy.kbm.surge)[0]}') {`);
-    expect(src).toContain(`} else if (code === '${codes(legacy.kbm.scan)[0]}') {`);
-    expect([legacy.kbm.floss, legacy.kbm.surge, legacy.kbm.scan].map((t) => t.length)).toEqual([1, 1, 1]);
+  it('keyboard, mouse and controller: the stage and the guide build one table', () => {
+    const table = "effectiveTable(parseControlModel(this.controlsRaw), 'web', CONTROLS_DEFAULTS_VERSION)";
+    expect(read('src/engine/InputManager.ts')).toContain(table);
+    expect(read('src/ui/ControlsOverlay.ts')).toContain("effectiveTable(parseControlModel(raw), 'web', CONTROLS_DEFAULTS_VERSION)");
+    expect(read('src/engine/controls/controlBindings.ts')).toContain("export const CONTROLS_DEFAULTS_VERSION: 'legacy' | 'v2' = 'legacy';");
   });
 
   it('keyboard: Esc and P pause, F is full screen', () => {
@@ -82,16 +74,8 @@ describe('interim guard: today’s web input literals equal defaults.legacy (J5)
     expect(read('src/main.ts')).toContain("e.code !== 'KeyF'");
   });
 
-  it('controller: the standard buttons GamepadInput reads', () => {
-    const src = read('src/engine/GamepadInput.ts');
-    const idx = (tokens: string[]) => tokens.map((t) => Number(t.slice(2)));
-    expect(src).toContain(`const confirm = down(pad, ${idx(legacy.pad.scrub)[0]});`);
-    expect(src).toContain(`const scrubHeld = confirm || down(pad, ${idx(legacy.pad.scrub)[1]}, TRIGGER_THRESHOLD);`);
-    expect(src).toContain(`const floss = ${idx(legacy.pad.floss).map((i) => `down(pad, ${i})`).join(' || ')};`);
-    expect(src).toContain(`const rinse = ${idx(legacy.pad.surge).map((i) => `down(pad, ${i})`).join(' || ')};`);
-    expect(src).toContain(`const scan = down(pad, ${idx(legacy.pad.scan)[0]});`);
-    expect(src).toContain(`const pause = down(pad, ${idx(legacy.pad.pause)[0]});`);
-    const dirs: [string, string[]][] = [['leftPressed', legacy.pad.moveLeft], ['rightPressed', legacy.pad.moveRight], ['upPressed', legacy.pad.moveUp], ['downPressed', legacy.pad.moveDown]];
-    for (const [name, tokens] of dirs) expect(src).toContain(`const ${name} = down(pad, ${idx(tokens)[0]});`);
+  it('controller: Start still pauses from the snapshot until 2.3b', () => {
+    expect(legacy.pad.pause).toEqual(['p:9']);
+    expect(read('src/engine/GamepadInput.ts')).toContain(`const pause = down(pad, ${Number(legacy.pad.pause[0].slice(2))});`);
   });
 });

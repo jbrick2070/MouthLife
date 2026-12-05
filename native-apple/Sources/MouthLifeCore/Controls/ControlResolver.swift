@@ -22,6 +22,11 @@ public enum ImmediateAction: String, Sendable {
 /// - A token is held while any lane holds it; an edge happens only when no lane held it before.
 /// - One hold per action: a tap action fires again only after all of its tokens are released.
 /// - A press that is not fresh (a key repeat; a polled input not yet seen released) does nothing.
+/// - On a polled lane an action with a token unarmed by a let-go or baseline waits until all of its
+///   tokens on that lane are released (A handing off to RT, or X to RB, is not a fresh press).
+/// - A token bound to nothing is held too, so `retable` (the Ship 1 toggles) can bind a key already down.
+/// - Edges stay here until `publish(into:)`; each remembers the lanes that raised or joined it, so one
+///   lane going away (`letGo(lane:)`, `dropEdges(lane:)`) takes back only what it alone asked for.
 /// - Immediate actions come back from `press`: pause (which also lets go), controlsOverlay,
 ///   toggleAutoScrub, and on the web the global mute and fullscreen.
 /// - While paused, stage presses are ignored; global presses work, and pause itself resumes.
@@ -62,6 +67,11 @@ public struct ControlResolver: Sendable {
     private var paused = false
     private var clearOnPublish = false
     private var edges = ControlMailbox()
+    /// The lanes that raised or joined each pending edge (Floss, Surge, Scan), and the Floss aim's lane.
+    private var flossLanes: Set<ControlLane> = []
+    private var surgeLanes: Set<ControlLane> = []
+    private var scanLanes: Set<ControlLane> = []
+    private var flossAimLane: ControlLane?
 
     public init(table: BindingTable, settings: Settings) {
         self.settings = settings
@@ -90,11 +100,20 @@ public struct ControlResolver: Sendable {
     public mutating func press(_ token: String, lane: ControlLane, fresh: Bool, aim: Vec2? = nil) -> [ImmediateAction] {
         guard fresh else { return [] }
         if lane.isPolled, unarmed.contains(LaneToken(lane: lane, token: token)) { return [] }
-        guard let action = actionOf[token] else { return [] }
-        if paused, action.scope == .stage, action != .pause { return [] }
+        let bound = actionOf[token]
+        if paused, bound.map({ $0.scope == .stage && $0 != .pause }) ?? true { return [] }
+        if lane.isPolled, let a = bound, (tokensOf[a] ?? []).contains(where: { unarmed.contains(LaneToken(lane: lane, token: $0)) }) {
+            // The action is still down from before a let-go on this lane: this token waits with it.
+            unarmed.insert(LaneToken(lane: lane, token: token))
+            return []
+        }
         let tokenWasHeld = !(held[token]?.isEmpty ?? true)
         held[token, default: []].insert(lane)
-        if tokenWasHeld || actionHeld(action, except: token) { return [] }
+        guard let action = bound else { return [] }
+        if tokenWasHeld || actionHeld(action, except: token) {
+            joinPendingEdge(action, lane: lane)
+            return []
+        }
         switch action {
         case .pause:
             letGo()
@@ -109,13 +128,37 @@ public struct ControlResolver: Sendable {
                 edges.flossAimSet = aim != nil
                 edges.flossAimX = aim?.x ?? 0
                 edges.flossAimZ = aim?.z ?? 0
+                flossAimLane = aim != nil ? lane : nil
             }
-        case .surge: edges.surgeFire = true
-        case .scan: edges.scanFire = true
+            flossLanes.insert(lane)
+        case .surge:
+            edges.surgeFire = true
+            surgeLanes.insert(lane)
+        case .scan:
+            edges.scanFire = true
+            scanLanes.insert(lane)
         case .scrub: if settings.scrubMode == .toggle { toggleLatch.toggle() }
         case .moveUp, .moveDown, .moveLeft, .moveRight: break // a level
         }
         return []
+    }
+
+    /// A press of an action already held joins its edge while that edge is still pending.
+    private mutating func joinPendingEdge(_ action: ControlAction, lane: ControlLane) {
+        switch action {
+        case .floss where edges.flossFire: flossLanes.insert(lane)
+        case .surge where edges.surgeFire: surgeLanes.insert(lane)
+        case .scan where edges.scanFire: scanLanes.insert(lane)
+        default: break
+        }
+    }
+
+    private mutating func clearEdges() {
+        edges.clearEdges()
+        flossLanes = []
+        surgeLanes = []
+        scanLanes = []
+        flossAimLane = nil
     }
 
     /// A release of a physical token on a lane. A release on a polled lane arms that token again.
@@ -141,8 +184,45 @@ public struct ControlResolver: Sendable {
         held = [:]
         scrubSuppressed = []
         toggleLatch = false
-        edges.clearEdges()
+        clearEdges()
         clearOnPublish = true
+    }
+
+    /// One lane goes on its own while the others stay (the controller is suspended): its tokens are
+    /// released, unarmed if it is polled, and the edges only it raised or joined since the last
+    /// publish are dropped.
+    public mutating func letGo(lane: ControlLane) {
+        for (token, lanes) in held where lanes.contains(lane) {
+            var rest = lanes
+            rest.remove(lane)
+            if lane.isPolled { unarmed.insert(LaneToken(lane: lane, token: token)) }
+            if rest.isEmpty {
+                held[token] = nil
+                scrubSuppressed.remove(token)
+            } else {
+                held[token] = rest
+            }
+        }
+        dropEdges(lane: lane)
+    }
+
+    /// The edges only this lane raised or joined since the last publish are dropped; its holds stay.
+    public mutating func dropEdges(lane: ControlLane) {
+        if flossLanes.remove(lane) != nil, flossLanes.isEmpty {
+            edges.flossFire = false
+            clearFlossAim()
+        } else if flossAimLane == lane {
+            clearFlossAim()
+        }
+        if surgeLanes.remove(lane) != nil, surgeLanes.isEmpty { edges.surgeFire = false }
+        if scanLanes.remove(lane) != nil, scanLanes.isEmpty { edges.scanFire = false }
+    }
+
+    private mutating func clearFlossAim() {
+        edges.flossAimSet = false
+        edges.flossAimX = 0
+        edges.flossAimZ = 0
+        flossAimLane = nil
     }
 
     /// After toggleAutoScrub: scrub holds and the toggle latch go, movement and other held tokens keep
@@ -159,6 +239,15 @@ public struct ControlResolver: Sendable {
         index(table)
         self.settings = settings
         letGo()
+    }
+
+    /// A new table or settings that keeps every hold: the Ship 1 toggles (auto-scrub, Left Shift),
+    /// which take effect at once, even on a key already down. A change of scrub mode turns the
+    /// toggle latch off.
+    public mutating func retable(_ table: BindingTable, settings: Settings) {
+        index(table)
+        if settings.scrubMode != self.settings.scrubMode { toggleLatch = false }
+        self.settings = settings
     }
 
     public mutating func setPaused(_ paused: Bool) { self.paused = paused }
@@ -199,6 +288,6 @@ public struct ControlResolver: Sendable {
         u.surgeFire = edges.surgeFire
         u.scanFire = edges.scanFire
         mailbox.merge(u)
-        edges.clearEdges()
+        clearEdges()
     }
 }

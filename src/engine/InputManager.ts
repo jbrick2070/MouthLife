@@ -1,12 +1,28 @@
 import * as THREE from 'three';
-import { readControlSettings, writeScrubWhileMoving, writeScrubWithLeftShift } from './controls/controlBindings';
-import { isAutoScrubbing } from './controls/controlMerge';
+import {
+  CONTROL_ACTIONS,
+  CONTROLS_DEFAULTS_VERSION,
+  type BindingTable,
+  effectiveTable,
+  hidFromCode,
+  hidToken,
+  parseControlModel,
+  parseControlSettings,
+  readControlsRaw,
+  withScrubWhileMoving,
+  withScrubWithLeftShift,
+  writeScrubWhileMoving,
+  writeScrubWithLeftShift,
+} from './controls/controlBindings';
+import { ControlMailbox, type ControlMailboxState, emptyMailbox } from './controls/controlMailbox';
+import { emptyMergeState, isAutoScrubbing, mergeCommand } from './controls/controlMerge';
+import { type AnalogLevels, ControlResolver, type ResolverSettings } from './controls/controlResolver';
 import { triggerNativeHaptic } from './nativePlatform';
 import { ScenePointerOwner } from './pointerOwner';
 import type { SessionInputCommand } from './sim/WorldSession';
 import type { AppMode, Vec2 } from './types';
 
-import { capGamepadMovement, GAMEPAD_IDLE, GamepadInput, type GamepadSnapshot } from './GamepadInput';
+import { GAMEPAD_IDLE, GamepadInput, type GamepadSnapshot } from './GamepadInput';
 import { readPauseMenuGamepad, type PauseMenuGamepadCommand } from './pauseMenuGamepad';
 export type CanvasPointerPhase = 'down' | 'move' | 'up';
 export type PointerSteerPref = 'auto' | 'on' | 'off';
@@ -81,6 +97,8 @@ export function isModalDialogOpen(
 }
 
 const STEER_PREF_KEY = 'mouthlife.pointerSteer';
+/** How far ahead of the probe a stick or a drag from the Floss ring aims. */
+const FLOSS_AIM_LENGTH = 4.5;
 /**
  * The canvas pointers' input epoch (see `ScenePointerOwner`). It never moves here: the page lets
  * go by dropping its owners (`releaseAllInput`), where the native view is left behind by
@@ -102,8 +120,22 @@ export function readGamepads(): ReadonlyArray<Gamepad | null> {
   }
 }
 
+/** A KeyboardEvent.code as a controls token (`k:<HID usage>`), or null for a key the table cannot name. */
+function keyToken(code: string): string | null {
+  const hid = hidFromCode(code);
+  return hid === null ? null : hidToken(hid);
+}
+
+/** Modifier keys (Control, Shift, Alt, Meta on both sides) keep their browser default even when bound. */
+const MODIFIER_TOKENS: ReadonlySet<string> = new Set([224, 225, 226, 227, 228, 229, 230, 231].map(hidToken));
+const STAGE_ACTIONS: ReadonlySet<string> = new Set(CONTROL_ACTIONS.filter((a) => a.scope === 'stage').map((a) => a.name));
+/** The mouse buttons other than the left one, as `buttons` bits and tokens (DESIGN §2.3: m:3 and m:4 are refused on the web). */
+const MOUSE_BUTTON_TOKENS: ReadonlyArray<readonly [number, string]> = [[2, 'm:2'], [4, 'm:1']];
+/** `PointerEvent.button` to its `buttons` bit, for the buttons above. */
+const MOUSE_BUTTON_BIT: Readonly<Record<number, number>> = { 1: 4, 2: 2 };
+const padToken = (i: number): string => `p:${i}`;
+
 export class InputManager {
-  private keysDown = new Set<string>();
   private mouseLeftHeld = false;
   /** Mouse button bitmask from the last mouse event (1 = left, 2 = right). */
   private mouseButtons = 0;
@@ -123,7 +155,7 @@ export class InputManager {
   private virtualFlossAim: Vec2 | null = null;
   private virtualFlossSmartAim = false;
 
-  // Edge-triggered one-shot requests
+  // Edge-triggered one-shot requests from the pointer, touch and the HUD (the base command)
   private pendingFloss = false;
   private readonly gamepad = new GamepadInput();
   private windowFocused = true;
@@ -131,17 +163,29 @@ export class InputManager {
   private nativeAppActive = true;
   private nativeGamepadWindowFocused: boolean;
   private rawPadState: GamepadSnapshot = GAMEPAD_IDLE;
-  private padState: Pick<GamepadSnapshot, 'moveX' | 'moveZ' | 'aimX' | 'aimZ' | 'scrubHeld'> = GAMEPAD_IDLE;
+  /** The controller's analog levels in play: the stick after its dead zone and the right stick's aim. */
+  private padState: Pick<GamepadSnapshot, 'stickX' | 'stickZ' | 'aimX' | 'aimZ'> = GAMEPAD_IDLE;
+  /** A stick still pushed at a let-go counts again once it has been seen at rest (buttons: the resolver). */
   private padStickLatched = false;
-  private padDpadLatched = false;
   private padAimLatched = false;
-  private padScrubLatched = false;
+  /** The standard buttons the resolver was last told about (bit i is `p:i`). */
+  private padMask = 0;
+  private readonly padDownScratch: string[] = [];
   private pauseMenuDirectionHeld = false;
   private pauseMenuWasCovered = false;
   private dispatchingGamepadPause = false;
-  private pendingPadFloss = false;
-  private pendingPadRinse = false;
-  private pendingPadDisclose = false;
+  /**
+   * Keys, mouse buttons and the controller go through the controls table (DESIGN §2.5–2.8): the
+   * resolver turns presses of physical tokens into actions, and each fixed step takes what it
+   * published from the one mailbox. The stored settings stay as text so Ship 1's toggles can be
+   * written by read-modify-write and take effect at once.
+   */
+  private controlsRaw: string | null = null;
+  private resolver!: ControlResolver;
+  private readonly mailbox = new ControlMailbox();
+  private readonly mergeState = emptyMergeState();
+  /** The mailbox as the merge reads it this step (the stick is left out while pointer steering wins). */
+  private readonly mergeView: ControlMailboxState = emptyMailbox();
   /** Called when Start requests the Pause card during gameplay. */
   onPauseRequested: (() => void) | null = null;
   onPauseMenuCommand: ((command: PauseMenuGamepadCommand) => void) | null = null;
@@ -185,17 +229,6 @@ export class InputManager {
   // Defaults to 'auto': ON for touch/pen, OFF for desktop mouse unless explicitly toggled.
   private steerPref: PointerSteerPref = 'auto';
   /**
-   * "Scrub automatically while moving" (mouthlife.controls.v1, scrubMode "auto"): a setting, not
-   * held input, so letting go of input (`releaseAllInput`) never turns it off. Not the thumb
-   * stick's `autoScrub` parameter (`setVirtualMove`), which is its own rule.
-   */
-  private scrubWhileMoving = false;
-  /**
-   * "Also scrub with Left Shift" (kbm.scrub lists k:225; opt-in only, never a default): a held
-   * ShiftLeft scrubs. A setting, kept through every let-go like the one above.
-   */
-  private scrubWithLeftShift = false;
-  /**
    * The pointer that steers and scrubs (the rule and its tests: `ScenePointerOwner`, the same in
    * the native app). A second finger neither takes over nor double-taps while it is really down.
    */
@@ -225,9 +258,8 @@ export class InputManager {
     } catch {
       /* storage unavailable — keep 'auto' default */
     }
-    const controls = readControlSettings();
-    this.scrubWhileMoving = controls.scrubWhileMoving;
-    this.scrubWithLeftShift = controls.scrubWithLeftShift;
+    this.controlsRaw = readControlsRaw();
+    this.resolver = new ControlResolver(this.controlTable(), this.controlSettings());
     this.bindEvents();
   }
 
@@ -281,26 +313,46 @@ export class InputManager {
     }
   }
 
+  /** The table in force: the defaults this version plays with, then the stored overrides. */
+  private controlTable(): BindingTable {
+    return effectiveTable(parseControlModel(this.controlsRaw), 'web', CONTROLS_DEFAULTS_VERSION);
+  }
+
+  /**
+   * The hold options. "Scrub automatically while moving" is scrubMode auto: a setting, not held
+   * input, so no let-go turns it off. Floss stays a tap and Surge a press until 2.6 adds their
+   * choices (auto-fire waits on A8).
+   */
+  private controlSettings(): ResolverSettings {
+    return { scrubMode: parseControlModel(this.controlsRaw).scrubMode, flossMode: 'tap', surgeMode: 'press' };
+  }
+
+  /** A Ship 1 toggle changed the stored value: the new table takes effect at once, keeping what is held. */
+  private retableControls(stored: boolean, fallback: string): void {
+    this.controlsRaw = stored ? readControlsRaw() : fallback;
+    this.resolver.retable(this.controlTable(), this.controlSettings());
+  }
+
   /** Settings' and the pause card's "Scrub automatically while moving". */
   isScrubWhileMoving(): boolean {
-    return this.scrubWhileMoving;
+    return this.resolver.scrubMode === 'auto';
   }
 
   /** Turns auto-scrub on or off at once, and stores the choice (read-modify-write). */
   setScrubWhileMoving(on: boolean): void {
-    this.scrubWhileMoving = on;
-    writeScrubWhileMoving(on);
+    const next = withScrubWhileMoving(this.controlsRaw, on);
+    this.retableControls(writeScrubWhileMoving(on), next);
   }
 
-  /** Settings' and the pause card's "Also scrub with Left Shift". */
+  /** Settings' and the pause card's "Also scrub with Left Shift" (kbm.scrub lists k:225; opt-in only). */
   isScrubWithLeftShift(): boolean {
-    return this.scrubWithLeftShift;
+    return parseControlSettings(this.controlsRaw).scrubWithLeftShift;
   }
 
   /** Adds or removes Left Shift at once, and stores the choice (read-modify-write). */
   setScrubWithLeftShift(on: boolean): void {
-    this.scrubWithLeftShift = on;
-    writeScrubWithLeftShift(on);
+    const next = withScrubWithLeftShift(this.controlsRaw, on);
+    this.retableControls(writeScrubWithLeftShift(on), next);
   }
 
   /** Ground-plane point the active pointer is steering toward (null when not steering). */
@@ -335,26 +387,30 @@ export class InputManager {
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || isModalDialogOpen()) return;
 
       const code = e.code;
-      if (code === 'Space' && target?.closest('button, a, [role="button"]')) return;
+      if ((code === 'Space' || code === 'Enter') && target?.closest('button, a, [role="button"]')) return;
 
-      const mode = this.currentModeGetter();
-      if (mode !== 'ARCADE' && mode !== 'PULP_RESCUE') return;
-      if (code === 'KeyR') e.preventDefault();
-      // After an interruption, a key that is still down must be released and pressed again.
-      if (e.repeat || this.gameplayPausedGetter()) return;
-      this.keysDown.add(code);
-      if (code === 'KeyE') {
-        this.pendingFloss = true;
-      } else if (code === 'KeyQ') {
-        this.pendingRinse = true;
-      } else if (code === 'KeyR') {
-        this.pendingDisclose = true;
-      }
+      if (!this.inStage()) return;
+      const token = keyToken(code);
+      if (!token) return;
+      const action = this.resolver.action(token);
+      // A bound stage key does nothing else in play (no page scroll, no Firefox Quick Find), even
+      // when paused or repeating; a modifier key keeps its default (Shift+Tab, say).
+      if (action && STAGE_ACTIONS.has(action) && !MODIFIER_TOKENS.has(token)) e.preventDefault();
+      // A repeat is not a press: after an interruption a key still down is pressed again first.
+      // Pause and the global keys act from the HUD and main.ts until slice 2.3b.
+      this.resolver.setPaused(this.gameplayPausedGetter());
+      this.resolver.press(token, 'dom', !e.repeat);
     });
 
     window.addEventListener('keyup', (e) => {
-      this.keysDown.delete(e.code);
+      const token = keyToken(e.code);
+      if (token) this.resolver.release(token, 'dom');
     });
+
+    // A new size or orientation lets go of the keys and the controller (A19; the finger and the
+    // thumb stick are left alone): a held key or button counts again only once pressed again.
+    window.addEventListener('resize', () => this.letGoControls());
+    if (typeof window !== 'undefined') window.screen?.orientation?.addEventListener?.('change', () => this.letGoControls());
 
     // A touch laptop (a Surface, say) often reports its trackpad as the main pointer, and a page
     // cannot tell tablet mode from laptop mode; the first real touch says it all.
@@ -427,16 +483,16 @@ export class InputManager {
         }
         const shouldSteer = resolvePointerSteerForType(this.steerPref, e.pointerType);
         if (isMouse) {
-          this.mouseButtons = e.buttons;
+          const prev = this.mouseButtons;
+          this.mouseButtons = e.buttons | (MOUSE_BUTTON_BIT[e.button] ?? 0);
           if (e.button === 0) {
             this.mouseLeftHeld = true;
             if (shouldSteer) {
               this.steerOwner.take(e.pointerId, POINTER_EPOCH);
               this.steerNdc.copy(this.cursorNdc);
             }
-          } else if (e.button === 2) {
-            this.pendingFloss = true;
           }
+          this.mouseButtonsChanged(prev, this.mouseButtons, true);
         } else if (shouldSteer) {
           // One-thumb touch / pen: touch the tooth surface to sweep HYDRA-1 there while scrubbing
           this.steerOwner.take(e.pointerId, POINTER_EPOCH);
@@ -484,9 +540,8 @@ export class InputManager {
         const mode = this.currentModeGetter();
         const inPlay = mode === 'ARCADE' || mode === 'PULP_RESCUE';
         const overCanvas = e.target === this.canvas;
-        if ((e.buttons & 2) !== 0 && (prev & 2) === 0 && inPlay && overCanvas) {
-          this.pendingFloss = true; // right-click floss while still holding left to scrub
-        }
+        // e.g. right-click Floss while still holding left to scrub
+        this.mouseButtonsChanged(prev, e.buttons, inPlay && overCanvas);
         if ((e.buttons & 1) !== 0 && (prev & 1) === 0 && inPlay && overCanvas) {
           this.mouseLeftHeld = true; // left pressed while right is still down
         }
@@ -519,7 +574,9 @@ export class InputManager {
         this.flossTapOwner.ended([e.pointerId]);
       }
       if (e.pointerType === 'mouse') {
+        const prev = this.mouseButtons;
         this.mouseButtons = e.buttons;
+        this.mouseButtonsChanged(prev, e.buttons, false);
         if ((e.buttons & 1) === 0) this.mouseLeftHeld = false;
       }
       this.steerOwner.ended([e.pointerId]);
@@ -544,7 +601,8 @@ export class InputManager {
    * input again, just as touch does in the native app (`resetStageInput`, the 3D view's `letGo`).
    */
   releaseAllInput(): void {
-    this.keysDown.clear();
+    this.resolver.letGo();
+    this.mergeState.zipConsumedHold = false;
     this.mouseLeftHeld = false;
     this.mouseButtons = 0;
     this.steerOwner.releaseAll();
@@ -563,6 +621,32 @@ export class InputManager {
     this.virtualFlossAim = null;
     this.virtualFlossSmartAim = false;
     this.lastTap = null;
+  }
+
+  /**
+   * The mouse buttons other than the left one went down or up: they go to the resolver on the
+   * mouse lane. A press counts only in play over the canvas. Today's table has no right-click, so
+   * right-click keeps its fixed Floss until the defaults list it (the m:2 gap, 2.2g-b).
+   */
+  private mouseButtonsChanged(prev: number, next: number, pressAllowed: boolean): void {
+    for (const [bit, token] of MOUSE_BUTTON_TOKENS) {
+      if ((next & bit) !== 0 && (prev & bit) === 0) {
+        if (!pressAllowed) continue;
+        this.resolver.setPaused(this.gameplayPausedGetter());
+        this.resolver.press(token, 'mouse', true);
+        if (token === 'm:2' && !this.resolver.action(token) && CONTROLS_DEFAULTS_VERSION === 'legacy') this.pendingFloss = true;
+      } else if ((next & bit) === 0 && (prev & bit) !== 0) {
+        this.resolver.release(token, 'mouse');
+      }
+    }
+  }
+
+  /** Every let-go of the keys and the controller that leaves the pointer alone (resize, orientation). */
+  private letGoControls(): void {
+    this.resolver.letGo();
+    this.mergeState.zipConsumedHold = false;
+    this.latchAnalogPad(this.rawPadState);
+    this.padState = GAMEPAD_IDLE;
   }
 
   private updateCursorNdc(clientX: number, clientY: number): void {
@@ -650,28 +734,26 @@ export class InputManager {
     if (!focused) this.suspendGamepad();
   }
 
-  private clearPendingPadAbilities(): void {
-    this.pendingPadFloss = false;
-    this.pendingPadRinse = false;
-    this.pendingPadDisclose = false;
-  }
-
+  /** The base command's waiting Floss, Surge and Scan (pointer, touch and HUD). */
   private clearPendingAbilities(): void {
     this.pendingFloss = false;
     this.pendingRinse = false;
     this.pendingDisclose = false;
-    this.clearPendingPadAbilities();
   }
 
+  /** The controller went away: its holds end; a Floss, Surge or Scan it already asked for still fires. */
   private clearGamepadSnapshot(): void {
     this.rawPadState = GAMEPAD_IDLE;
     this.padState = GAMEPAD_IDLE;
+    for (let i = 0; i < 16; i++) if ((this.padMask & (1 << i)) !== 0) this.resolver.release(padToken(i), 'pad');
+    this.padMask = 0;
   }
 
   private suspendGamepad(): void {
     // The next fixed step can run before there is another opportunity to poll the controller.
-    this.clearGamepadSnapshot();
-    this.clearPendingPadAbilities();
+    this.rawPadState = GAMEPAD_IDLE;
+    this.padState = GAMEPAD_IDLE;
+    this.resolver.letGoLane('pad');
     this.gamepad.suspend();
   }
 
@@ -710,10 +792,8 @@ export class InputManager {
   }
 
   private clearGamepadGameplay(): void {
-    this.latchHeldGamepadControls(this.rawPadState);
+    this.padLaneOff(this.rawPadState);
     this.pauseMenuDirectionHeld = readPauseMenuGamepad(true, this.rawPadState).directionHeld;
-    this.padState = GAMEPAD_IDLE;
-    this.clearPendingPadAbilities();
   }
 
   private dispatchGamepadPause(command?: PauseMenuGamepadCommand): void {
@@ -726,28 +806,67 @@ export class InputManager {
     }
   }
 
-  private latchHeldGamepadControls(snap: GamepadSnapshot): void {
+  private latchAnalogPad(snap: GamepadSnapshot): void {
     this.padStickLatched ||= snap.stickX !== 0 || snap.stickZ !== 0;
-    this.padDpadLatched ||= snap.dpadHeld;
     this.padAimLatched ||= snap.aimX !== 0 || snap.aimZ !== 0;
-    this.padScrubLatched ||= snap.scrubHeld;
+  }
+
+  /**
+   * The controller does not play this sample (a screen over it, a menu, Pause, a baseline): what it
+   * holds is let go and counts again only once released, the edges only it asked for are dropped,
+   * and the sticks wait for rest.
+   */
+  private padLaneOff(snap: GamepadSnapshot): void {
+    // A button seen up arms again, including one let go of while nobody was listening.
+    for (let i = 0; i < 16; i++) if ((snap.buttons & (1 << i)) === 0) this.resolver.release(padToken(i), 'pad');
+    this.resolver.letGoLane('pad');
+    const down = this.padDownScratch;
+    down.length = 0;
+    for (let i = 0; i < 16; i++) if ((snap.buttons & (1 << i)) !== 0) down.push(padToken(i));
+    this.resolver.baseline('pad', down);
+    this.padMask = snap.buttons;
+    this.latchAnalogPad(snap);
+    this.padState = GAMEPAD_IDLE;
+  }
+
+  /**
+   * The controller plays this sample: buttons that went down are pressed, then those that went up
+   * are released, so a hand-off within one sample (A to RT, X to RB) stays one hold. A sample that
+   * opens Pause keeps its holds but not its edges.
+   */
+  private padLaneLive(snap: GamepadSnapshot, dropEdges: boolean): void {
+    const prev = this.padMask;
+    const next = snap.buttons;
+    this.resolver.setPaused(false);
+    for (let i = 0; i < 16; i++) {
+      const bit = 1 << i;
+      if ((next & bit) !== 0 && (prev & bit) === 0) this.resolver.press(padToken(i), 'pad', true);
+    }
+    for (let i = 0; i < 16; i++) {
+      const bit = 1 << i;
+      if ((next & bit) === 0 && (prev & bit) !== 0) this.resolver.release(padToken(i), 'pad');
+    }
+    this.padMask = next;
+    if (dropEdges) this.resolver.dropEdges('pad');
+    this.padState = {
+      stickX: this.padStickLatched ? 0 : snap.stickX,
+      stickZ: this.padStickLatched ? 0 : snap.stickZ,
+      aimX: this.padAimLatched ? 0 : snap.aimX,
+      aimZ: this.padAimLatched ? 0 : snap.aimZ,
+    };
   }
 
   /** Split out so tests can feed a snapshot without a real controller. */
   applyGamepadSnapshot(snap: GamepadSnapshot): void {
     if (!this.gamepadInForeground()) return;
     this.rawPadState = snap;
-    // An input rearms on a sampled release. A disconnected controller supplies an idle sample.
+    // A stick rearms on a sampled rest. A disconnected controller supplies an idle sample.
     this.padStickLatched &&= snap.stickX !== 0 || snap.stickZ !== 0;
-    this.padDpadLatched &&= snap.dpadHeld;
     this.padAimLatched &&= snap.aimX !== 0 || snap.aimZ !== 0;
-    this.padScrubLatched &&= snap.scrubHeld;
 
     if (this.onOverlayGamepadSample?.(snap)) {
       // Buttons held on the screen must be let go before they act in the game or menu below.
-      this.latchHeldGamepadControls(snap);
-      this.padState = GAMEPAD_IDLE;
-      this.clearPendingPadAbilities();
+      this.padLaneOff(snap);
       this.pauseMenuWasCovered = true;
       this.pauseMenuDirectionHeld = readPauseMenuGamepad(true, snap).directionHeld;
       if (snap.anyInput) this.onUserGesture?.();
@@ -758,15 +877,13 @@ export class InputManager {
     if (snap.anyInput && (mode === 'ARCADE' || mode === 'PULP_RESCUE')) this.lastGameplayInputKind = 'pad';
     if (mode === 'ARCADE' && this.arcadeFinaleActiveGetter()) {
       // Keep polling the owned controller for edge history and the next screen's release latches.
-      this.padState = GAMEPAD_IDLE;
-      this.clearPendingPadAbilities();
+      this.padLaneOff(snap);
       if (snap.anyInput) this.onUserGesture?.();
       this.onArcadeFinaleGamepadSample?.(snap);
       return;
     }
     if (mode === 'COSMIC_INTRO' || mode === 'HUB' || mode === 'REPORT') {
-      this.padState = GAMEPAD_IDLE;
-      this.clearPendingPadAbilities();
+      this.padLaneOff(snap);
       if (snap.anyInput) this.onUserGesture?.();
       const onMenuSample = mode === 'HUB' ? this.onHomeGamepadSample
         : mode === 'REPORT' ? this.onMissionReportGamepadSample : this.onCosmicIntroGamepadSample;
@@ -779,26 +896,12 @@ export class InputManager {
     const pauseMenuCovered = this.pauseMenuCoveredGetter();
     const pauseMenuUncovered = this.pauseMenuWasCovered && !pauseMenuCovered;
     this.pauseMenuWasCovered = pauseMenuCovered;
-    // A held control may have exposed the controller or been pressed while the app was away.
-    if (paused || snap.baseline) this.latchHeldGamepadControls(snap);
+    // A held control may have exposed the controller or been pressed while the app was away; only a
+    // stage plays the controller (the 2-Min Brush reads Start alone).
+    if (paused || snap.baseline || (mode !== 'ARCADE' && mode !== 'PULP_RESCUE')) this.padLaneOff(snap);
+    else this.padLaneLive(snap, snap.pausePressed);
     if (paused) {
-      this.padState = GAMEPAD_IDLE;
       this.clearPendingAbilities();
-    } else if (this.padStickLatched || this.padDpadLatched || this.padAimLatched || this.padScrubLatched) {
-      const move = capGamepadMovement(
-        (this.padStickLatched ? 0 : snap.stickX) + (this.padDpadLatched ? 0 : snap.dpadX),
-        (this.padStickLatched ? 0 : snap.stickZ) + (this.padDpadLatched ? 0 : snap.dpadZ)
-      );
-      this.padState = {
-        ...move,
-        aimX: this.padAimLatched ? 0 : snap.aimX,
-        aimZ: this.padAimLatched ? 0 : snap.aimZ,
-        scrubHeld: !this.padScrubLatched && snap.scrubHeld,
-      };
-    } else {
-      this.padState = snap;
-    }
-    if (paused) {
       // Track held inputs behind the topmost overlay. Its dismissal is not a fresh menu press.
       const menuSample = pauseMenuUncovered ? { ...snap, baseline: true } : snap;
       const menu = readPauseMenuGamepad(this.pauseMenuDirectionHeld, menuSample);
@@ -812,11 +915,6 @@ export class InputManager {
     }
     if (!snap.connected) return;
     if (snap.anyInput) this.onUserGesture?.();
-    if ((mode === 'ARCADE' || mode === 'PULP_RESCUE') && !snap.pausePressed) {
-      if (snap.flossPressed) this.pendingPadFloss = true;
-      if (snap.rinsePressed) this.pendingPadRinse = true;
-      if (snap.scanPressed) this.pendingPadDisclose = true;
-    }
     // Start can synchronously open the card. Menu actions from this sample stay in gameplay.
     if (!pauseMenuCovered && !pauseMenuUncovered && snap.pausePressed) this.dispatchGamepadPause();
   }
@@ -836,40 +934,34 @@ export class InputManager {
     triggerNativeHaptic(strength01, durationMs);
   }
 
-  /** Scrubbing held by a button, key, finger or pointer (not auto-scrub). */
-  private isHeldScrubActive(): boolean {
-    return (
-      this.padState.scrubHeld ||
-      this.mouseLeftHeld ||
-      this.keysDown.has('Space') ||
-      (this.scrubWithLeftShift && this.keysDown.has('ShiftLeft')) ||
-      this.virtualScrubHeld ||
-      this.steerPointerId !== null
-    );
+  /** The controller's analog levels as the resolver hands them on. */
+  private analog(): AnalogLevels {
+    const p = this.padState;
+    return { stickX: p.stickX, stickZ: p.stickZ, aimX: p.aimX, aimZ: p.aimZ, aimLive: p.aimX !== 0 || p.aimZ !== 0 };
+  }
+
+  /** Scrubbing held by the pointer, a finger or the thumb stick (the table's keys and buttons are the resolver's). */
+  private baseScrub(): boolean {
+    return this.mouseLeftHeld || this.virtualScrubHeld || this.steerPointerId !== null;
   }
 
   /**
-   * The move from the thumb stick, the keys and the controller, summed before the session clamps
-   * it. Pointer steering replaces it only when this is near zero, and steering always scrubs, so
-   * this is the final move as far as auto-scrub is concerned (twin: `MacStageInput.apply`).
+   * The move before pointer steering, by precedence (DESIGN §2.8): keys and the D-pad when they
+   * move, else the controller stick, else the thumb stick. Pointer steering takes over only when
+   * this is near zero.
    */
-  private laneMove(): { moveX: number; moveZ: number } {
-    let moveX = this.virtualMoveX;
-    let moveZ = this.virtualMoveZ;
-    if (this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft')) moveX -= 1;
-    if (this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight')) moveX += 1;
-    if (this.keysDown.has('KeyW') || this.keysDown.has('ArrowUp')) moveZ -= 1;
-    if (this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown')) moveZ += 1;
-    moveX += this.padState.moveX;
-    moveZ += this.padState.moveZ;
-    return { moveX, moveZ };
+  private laneMove(mb: Pick<ControlMailboxState, 'moveX' | 'moveZ' | 'stickX' | 'stickZ'>): { moveX: number; moveZ: number } {
+    if (mb.moveX !== 0 || mb.moveZ !== 0) return { moveX: mb.moveX, moveZ: mb.moveZ };
+    if (mb.stickX !== 0 || mb.stickZ !== 0) return { moveX: mb.stickX, moveZ: mb.stickZ };
+    return { moveX: this.virtualMoveX, moveZ: this.virtualMoveZ };
   }
 
   /** The brush is scrubbing: held, or moving with auto-scrub on (the foam and scrub sound follow this). */
   isScrubInputActive(): boolean {
-    if (this.isHeldScrubActive()) return true;
-    const { moveX, moveZ } = this.laneMove();
-    return isAutoScrubbing(this.scrubWhileMoving, moveX, moveZ);
+    const levels = this.resolver.levels(this.analog());
+    if (this.baseScrub() || levels.scrubHeld) return true;
+    const { moveX, moveZ } = this.laneMove(levels);
+    return isAutoScrubbing(levels.scrubWhileMoving, moveX, moveZ);
   }
 
   sampleSessionCommand(
@@ -879,7 +971,11 @@ export class InputManager {
     gatedByTransition: boolean,
     dt: number
   ): SessionInputCommand {
+    // The input and the fixed step share this thread: publish right before the step takes.
+    this.resolver.publish(this.mailbox, this.analog());
+    const mb = this.mailbox.take();
     if (gatedByTransition) {
+      // A gated step is neutral, and what was waiting for it is dropped with it.
       this.clearPendingAbilities();
       this.virtualFlossAim = null;
       this.virtualFlossSmartAim = false;
@@ -894,10 +990,13 @@ export class InputManager {
       };
     }
 
-    let { moveX, moveZ } = this.laneMove();
+    Object.assign(this.mergeView, mb);
+    const lane = this.laneMove(mb);
+    let moveX = this.virtualMoveX;
+    let moveZ = this.virtualMoveZ;
 
-    // Drag/click-to-steer: sweep HYDRA-1 toward the touched tooth surface (keys & thumb pad win)
-    if (this.steerPointerId !== null && Math.hypot(moveX, moveZ) < 0.05) {
+    // Drag/click-to-steer: sweep HYDRA-1 toward the touched tooth surface (keys, sticks and the thumb pad win)
+    if (this.steerPointerId !== null && Math.hypot(lane.moveX, lane.moveZ) < 0.05) {
       this.groundPlane.constant = -probeY;
       this.raycaster.setFromCamera(this.steerNdc, camera);
       if (this.raycaster.ray.intersectPlane(this.groundPlane, this.hitVec3)) {
@@ -910,22 +1009,25 @@ export class InputManager {
         this.steerSmooth = steer;
         moveX = steer.moveX;
         moveZ = steer.moveZ;
+        // A stick resting inside the steering threshold does not hold the pointer back.
+        this.mergeView.stickX = 0;
+        this.mergeView.stickZ = 0;
       }
     } else {
       this.steerSmooth = { moveX: 0, moveZ: 0 };
     }
 
     let aimWorldPos: Vec2 | null = null;
-    if (this.padState.aimX !== 0 || this.padState.aimZ !== 0) {
+    if (mb.aimX !== 0 || mb.aimZ !== 0) {
       // Right stick aims the floss from the probe outward.
       aimWorldPos = {
-        x: probePos.x + this.padState.aimX * 4.5,
-        z: probePos.z + this.padState.aimZ * 4.5,
+        x: probePos.x + mb.aimX * FLOSS_AIM_LENGTH,
+        z: probePos.z + mb.aimZ * FLOSS_AIM_LENGTH,
       };
     } else if (this.virtualFlossAim) {
       aimWorldPos = {
-        x: probePos.x + this.virtualFlossAim.x * 4.5,
-        z: probePos.z + this.virtualFlossAim.z * 4.5,
+        x: probePos.x + this.virtualFlossAim.x * FLOSS_AIM_LENGTH,
+        z: probePos.z + this.virtualFlossAim.z * FLOSS_AIM_LENGTH,
       };
     } else if (!this.virtualFlossSmartAim && this.hasCursorMoved) {
       this.groundPlane.constant = -probeY;
@@ -937,16 +1039,23 @@ export class InputManager {
       aimWorldPos = { x: this.steerTarget.x, z: this.steerTarget.z };
     }
 
-    const cmd: SessionInputCommand = {
-      moveX,
-      moveZ,
-      // held scrub, or auto-scrub on the final move (after steering replaced a still lane move)
-      scrubHeld: this.isHeldScrubActive() || isAutoScrubbing(this.scrubWhileMoving, moveX, moveZ),
-      aimWorldPos,
-      fireFlossRequested: this.pendingFloss || this.pendingPadFloss,
-      fireRinseRequested: this.pendingRinse || this.pendingPadRinse,
-      fireDiscloseRequested: this.pendingDisclose || this.pendingPadDisclose,
-    };
+    // The base (thumb stick or pointer, finger, HUD buttons) merged with the controls lanes: keys
+    // and the D-pad win, then the stick; scrub is held or auto-scrub on the final move.
+    const cmd: SessionInputCommand = mergeCommand(
+      {
+        moveX,
+        moveZ,
+        scrubHeld: this.baseScrub(),
+        aimWorldPos,
+        fireFlossRequested: this.pendingFloss,
+        fireRinseRequested: this.pendingRinse,
+        fireDiscloseRequested: this.pendingDisclose,
+      },
+      this.mergeView,
+      // The zip probe joins in 2.6 with Floss repeat; nothing here holds Floss before then.
+      { probe: probePos, flossLength: FLOSS_AIM_LENGTH, zipActive: false },
+      this.mergeState
+    );
 
     this.clearPendingAbilities();
     this.virtualFlossAim = null;

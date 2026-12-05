@@ -358,7 +358,7 @@ describe('Controls screen logic (A36)', () => {
     screen.handleGamepadSample({ ...GAMEPAD_IDLE });
     screen.handleGamepadSample({ ...GAMEPAD_IDLE, connected: true, baseline: true });
     expect(screen.model().input).toBe('pad');
-    screen.handleGamepadSample({ ...GAMEPAD_IDLE, connected: true, scanPressed: true });
+    screen.handleGamepadSample({ ...GAMEPAD_IDLE, connected: true, backPressed: true });
     expect(onClose).toHaveBeenCalledOnce();
   });
 

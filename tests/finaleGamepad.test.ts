@@ -6,7 +6,8 @@ import type { AppMode } from '../src/engine/types';
 import { CityFinaleOverlay, type CityFinaleOptions } from '../src/ui/CityFinaleOverlay';
 
 const neutral = { ...GAMEPAD_IDLE, connected: true };
-const a = { confirmPressed: true, scrubHeld: true };
+// A: in play the stage reads the button mask through the controls table (slice 2.3a).
+const a = { confirmPressed: true, scrubHeld: true, buttons: 1 };
 
 function finaleFixture(kind: CityFinaleOptions['kind'] = 'city', worldIndex = 0) {
   const overlay = new CityFinaleOverlay({ kind, worldIndex, finishes: [], reducedMotion: true, onNotes() {}, onDone() {} });
@@ -71,9 +72,9 @@ describe('Toronto finale controller Skip', () => {
     state.shown = true;
     sample();
     sample({ scrubHeld: true, pausePressed: true, flossPressed: true, rinsePressed: true, menuStickX: 1 });
-    sample({ ...a, scanHeld: true });
+    sample({ ...a, backHeld: true });
     sample();
-    sample({ ...a, scanPressed: true });
+    sample({ ...a, backPressed: true });
     expect(owns()).toBe(false);
     sample();
     sample({ ...a, dpadX: -1, dpadHeld: true, pausePressed: true });
@@ -147,11 +148,11 @@ describe('Arcade finale input isolation', () => {
       moveX: 0, moveZ: 0, aimWorldPos: null, scrubHeld: false,
       fireFlossRequested: false, fireRinseRequested: false, fireDiscloseRequested: false,
     };
-    input.applyGamepadSnapshot({ ...held, flossPressed: true, rinsePressed: true, scanPressed: true });
+    input.applyGamepadSnapshot({ ...held, flossPressed: true, rinsePressed: true, backPressed: true });
     expect(input.isScrubInputActive()).toBe(true);
 
     finale = true;
-    const showSample = { ...held, pausePressed: true, flossPressed: true, rinsePressed: true, scanPressed: true };
+    const showSample = { ...held, pausePressed: true, flossPressed: true, rinsePressed: true, backPressed: true };
     input.applyGamepadSnapshot(showSample);
     expect(command()).toMatchObject(idleCommand);
     expect(input.isGamepadConnected()).toBe(true);

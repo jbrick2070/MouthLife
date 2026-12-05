@@ -10,7 +10,12 @@
 // - One hold per action: a tap action fires again only after all of its tokens are released.
 // - A press that is not fresh (a key repeat; a polled input not yet seen released) does nothing.
 // - Polled lanes (controller, GCKeyboard) are unarmed for a token still down at a let-go until it
-//   is seen released.
+//   is seen released, and an action with an unarmed token waits until all of its tokens on that
+//   lane are released (A handing off to RT, or X to RB, does not count as a fresh press).
+// - A token that is bound to nothing is held too, so a table change that keeps holds (retable, the
+//   Ship 1 toggles) can bind a key that is already down.
+// - Edges stay here until publish(); each remembers the lanes that raised or joined it, so one lane
+//   going away (letGoLane, dropEdges) takes back only what it alone asked for.
 // - Immediate actions come back from press() for the adapter to act on: pause (which also lets go),
 //   controlsOverlay, toggleAutoScrub, and on the web the global mute and fullscreen.
 // - While paused, stage presses are ignored; global presses work, and pause itself resumes.
@@ -49,6 +54,8 @@ export interface AnalogLevels {
 
 const NO_ANALOG: AnalogLevels = { stickX: 0, stickZ: 0, aimX: 0, aimZ: 0, aimLive: false };
 
+type TapEdge = 'floss' | 'surge' | 'scan';
+
 export class ControlResolver {
   private actionOf = new Map<string, ControlActionName>();
   private tokensOf = new Map<ControlActionName, string[]>();
@@ -62,6 +69,9 @@ export class ControlResolver {
   private paused = false;
   private clearOnPublish = false;
   private readonly edges = { flossFire: false, flossAimSet: false, flossAimX: 0, flossAimZ: 0, surgeFire: false, scanFire: false };
+  /** The lanes that raised or joined each pending edge, and the lane whose stick gave the Floss its aim. */
+  private readonly edgeLanes: Record<TapEdge, Set<ControlLane>> = { floss: new Set(), surge: new Set(), scan: new Set() };
+  private flossAimLane: ControlLane | null = null;
   private readonly update: ControlMailboxState = emptyMailbox();
 
   constructor(table: BindingTable, settings: ResolverSettings) {
@@ -97,10 +107,15 @@ export class ControlResolver {
    */
   press(token: string, lane: ControlLane, fresh: boolean, aim: { x: number; z: number } | null = null): ImmediateAction[] {
     if (!fresh) return [];
-    if (POLLED_LANES.has(lane) && this.unarmed.has(`${lane}|${token}`)) return [];
+    const polled = POLLED_LANES.has(lane);
+    if (polled && this.unarmed.has(`${lane}|${token}`)) return [];
     const action = this.actionOf.get(token);
-    if (!action) return [];
-    if (this.paused && SCOPE.get(action) === 'stage' && action !== 'pause') return [];
+    if (this.paused && (!action || (SCOPE.get(action) === 'stage' && action !== 'pause'))) return [];
+    if (polled && action && (this.tokensOf.get(action) ?? []).some((t) => this.unarmed.has(`${lane}|${t}`))) {
+      // The action is still down from before a let-go on this lane: this token waits with it.
+      this.unarmed.add(`${lane}|${token}`);
+      return [];
+    }
     let lanes = this.held.get(token);
     if (!lanes) {
       lanes = new Set();
@@ -108,7 +123,11 @@ export class ControlResolver {
     }
     const tokenWasHeld = lanes.size > 0;
     lanes.add(lane);
-    if (tokenWasHeld || this.actionHeld(action, token)) return [];
+    if (!action) return [];
+    if (tokenWasHeld || this.actionHeld(action, token)) {
+      this.joinPendingEdge(action, lane);
+      return [];
+    }
     if (IMMEDIATE.has(action)) {
       if (action === 'pause') this.letGo();
       return [action as ImmediateAction];
@@ -120,13 +139,17 @@ export class ControlResolver {
           this.edges.flossAimSet = aim !== null;
           this.edges.flossAimX = aim?.x ?? 0;
           this.edges.flossAimZ = aim?.z ?? 0;
+          this.flossAimLane = aim !== null ? lane : null;
         }
+        this.edgeLanes.floss.add(lane);
         break;
       case 'surge':
         this.edges.surgeFire = true;
+        this.edgeLanes.surge.add(lane);
         break;
       case 'scan':
         this.edges.scanFire = true;
+        this.edgeLanes.scan.add(lane);
         break;
       case 'scrub':
         if (this.settings.scrubMode === 'toggle') this.toggleLatch = !this.toggleLatch;
@@ -135,6 +158,26 @@ export class ControlResolver {
         break; // movement is a level
     }
     return [];
+  }
+
+  /** A press of an action already held joins its edge while that edge is still pending. */
+  private joinPendingEdge(action: ControlActionName, lane: ControlLane): void {
+    if (action === 'floss' && this.edges.flossFire) this.edgeLanes.floss.add(lane);
+    else if (action === 'surge' && this.edges.surgeFire) this.edgeLanes.surge.add(lane);
+    else if (action === 'scan' && this.edges.scanFire) this.edgeLanes.scan.add(lane);
+  }
+
+  private clearEdges(): void {
+    this.edges.flossFire = false;
+    this.edges.flossAimSet = false;
+    this.edges.flossAimX = 0;
+    this.edges.flossAimZ = 0;
+    this.edges.surgeFire = false;
+    this.edges.scanFire = false;
+    this.edgeLanes.floss.clear();
+    this.edgeLanes.surge.clear();
+    this.edgeLanes.scan.clear();
+    this.flossAimLane = null;
   }
 
   /** A release of a physical token on a lane. A release on a polled lane arms that token again. */
@@ -161,13 +204,47 @@ export class ControlResolver {
     this.held.clear();
     this.scrubSuppressed.clear();
     this.toggleLatch = false;
-    this.edges.flossFire = false;
-    this.edges.flossAimSet = false;
-    this.edges.flossAimX = 0;
-    this.edges.flossAimZ = 0;
-    this.edges.surgeFire = false;
-    this.edges.scanFire = false;
+    this.clearEdges();
     this.clearOnPublish = true;
+  }
+
+  /**
+   * One lane goes on its own while the others stay (Android gives another window the controller;
+   * the controller is suspended): its tokens are released, unarmed if it is polled, and the edges
+   * only it raised or joined since the last publish are dropped.
+   */
+  letGoLane(lane: ControlLane): void {
+    for (const [token, lanes] of this.held) {
+      if (!lanes.delete(lane)) continue;
+      if (POLLED_LANES.has(lane)) this.unarmed.add(`${lane}|${token}`);
+      if (lanes.size === 0) {
+        this.held.delete(token);
+        this.scrubSuppressed.delete(token);
+      }
+    }
+    this.dropEdges(lane);
+  }
+
+  /** The edges only this lane raised or joined since the last publish are dropped; its holds stay. */
+  dropEdges(lane: ControlLane): void {
+    const drop = (kind: TapEdge): boolean => {
+      const lanes = this.edgeLanes[kind];
+      return lanes.delete(lane) && lanes.size === 0;
+    };
+    if (drop('floss')) {
+      this.edges.flossFire = false;
+      this.edges.flossAimSet = false;
+      this.edges.flossAimX = 0;
+      this.edges.flossAimZ = 0;
+      this.flossAimLane = null;
+    } else if (this.flossAimLane === lane) {
+      this.edges.flossAimSet = false;
+      this.edges.flossAimX = 0;
+      this.edges.flossAimZ = 0;
+      this.flossAimLane = null;
+    }
+    if (drop('surge')) this.edges.surgeFire = false;
+    if (drop('scan')) this.edges.scanFire = false;
   }
 
   /**
@@ -186,6 +263,16 @@ export class ControlResolver {
     this.indexTable(table);
     this.settings = { ...settings };
     this.letGo();
+  }
+
+  /**
+   * A new table or settings that keeps every hold: the Ship 1 toggles (auto-scrub, Left Shift), which
+   * take effect at once, even on a key already down. A change of scrub mode turns the toggle latch off.
+   */
+  retable(table: BindingTable, settings: ResolverSettings): void {
+    this.indexTable(table);
+    if (settings.scrubMode !== this.settings.scrubMode) this.toggleLatch = false;
+    this.settings = { ...settings };
   }
 
   setPaused(paused: boolean): void {
@@ -233,12 +320,7 @@ export class ControlResolver {
     const u = this.levels(analog);
     Object.assign(u, this.edges);
     mailbox.merge(u);
-    this.edges.flossFire = false;
-    this.edges.flossAimSet = false;
-    this.edges.flossAimX = 0;
-    this.edges.flossAimZ = 0;
-    this.edges.surgeFire = false;
-    this.edges.scanFire = false;
+    this.clearEdges();
   }
 }
 

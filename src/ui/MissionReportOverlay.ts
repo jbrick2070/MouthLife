@@ -146,7 +146,7 @@ export class MissionReportOverlay implements OverlayView {
     const menu = readMenuGamepad(
       this.controllerDirectionHeld,
       baseline ? { ...sample, baseline: true } : sample,
-      sample.scanHeld || sample.scanPressed,
+      sample.backHeld || sample.backPressed,
     );
     this.controllerDirectionHeld = menu.directionHeld;
     if (!surface) return;

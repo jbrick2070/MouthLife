@@ -79,6 +79,17 @@ final class ControlRuntimeTests: XCTestCase {
                 case "resetScrub": r.resetScrub(ScrubMode(rawValue: step["mode"] as! String)!)
                 case "paused": r.setPaused(step["value"] as! Bool)
                 case "baseline": r.baseline(lane!, downTokens: step["tokens"] as! [String])
+                case "retable":
+                    let model = try! JSONSerialization.data(withJSONObject: step["model"]!)
+                    let st = step["settings"] as! [String: String]
+                    r.retable(ControlBindings.effectiveTable(ControlModel.parse(String(decoding: model, as: UTF8.self)),
+                                                             platform: ControlPlatform(rawValue: v["platform"] as! String)!,
+                                                             version: v["version"] as! String == "legacy" ? .legacy : .v2),
+                              settings: .init(scrubMode: ScrubMode(rawValue: st["scrubMode"]!)!, flossMode: FlossMode(rawValue: st["flossMode"]!)!,
+                                              surgeMode: SurgeMode(rawValue: st["surgeMode"]!)!))
+                case "letGoLane": r.letGo(lane: lane!)
+                case "dropEdges": r.dropEdges(lane: lane!)
+                case "publish": r.publish(into: &mb)
                 default:
                     r.publish(into: &mb)
                     check(mb.take(), step["expect"] as! [String: Any], at)
