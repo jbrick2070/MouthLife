@@ -21,6 +21,9 @@ public class ExampleInstrumentedTest {
         // Context of the app under test.
         Context appContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
 
-        assertEquals("org.mouthlife.plaque", appContext.getPackageName());
+        // org.mouthlife.plaque, or the isolated QA identity's suffix (docs/wearos-plan.md §5:
+        // instrumented runs use -PmouthlifeQaId=wearqa, never the production id on a device)
+        assertTrue(appContext.getPackageName(), appContext.getPackageName().matches("org\\.mouthlife\\.plaque(\\.[a-z]+qa)?"));
+        assertEquals(BuildConfig.APPLICATION_ID, appContext.getPackageName());
     }
 }

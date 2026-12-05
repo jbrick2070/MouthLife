@@ -35,6 +35,17 @@ public final class WatchSync {
         warnings.warn(message);
     }
 
+    /** What the queue did (debug builds only: Android's log; nothing in a release build or on the desk). */
+    private static volatile Warnings notes = message -> {};
+
+    public static void setNotes(Warnings n) {
+        notes = n;
+    }
+
+    private static void note(String message) {
+        notes.warn(message);
+    }
+
     /** The phone's clock, in seconds since 1970. */
     public interface Clock {
         double nowSec();
@@ -147,6 +158,7 @@ public final class WatchSync {
     /** Brush items from a DATA_CHANGED event (or an enumeration): appended, then the page is told. */
     public void received(List<DataItemView> items) {
         int appended = journal.receive(items, clock.nowSec());
+        note("brush items: " + items.size() + " read, " + appended + " appended (" + Thread.currentThread().getName() + ")");
         flushOps();
         if (appended > 0) {
             for (Listener l : listeners) l.recordsChanged();
@@ -256,6 +268,7 @@ public final class WatchSync {
             }
             try {
                 layer.put(WatchWire.SETTINGS_PATH, data);
+                note("settings put, rev " + data.get("rev"));
             } catch (Exception e) {
                 warn("settings not put: " + e);
                 synchronized (settingsLock) {
@@ -271,6 +284,7 @@ public final class WatchSync {
         } else if (!journal.holds(id)) {
             try {
                 layer.deleteOwn(WatchWire.ACK_PREFIX + id);
+                note("ack deleted " + id);
             } catch (Exception e) {
                 warn("ack not deleted: " + e);
             }
@@ -281,6 +295,7 @@ public final class WatchSync {
         if (data == null) return;
         try {
             layer.put(WatchWire.ACK_PREFIX + id, data);
+            note("ack put " + id + " seq " + data.get("seq") + " ions " + data.get("ions"));
         } catch (Exception e) {
             // mended by the next reconcile: a missing or older ack is put again
             warn("ack not put: " + e);

@@ -113,7 +113,8 @@ class PhoneLinkTest {
         val clock = FakeClock(wall = t)
         val scheduler = FakeScheduler(clock)
         val layer = FakeLayer(log)
-        val link = DataLayerPhoneLink(layer)
+        val notes = mutableListOf<String>()
+        val link = DataLayerPhoneLink(layer) { notes += it }
         val store = LoggingStore(stored, log)
         val out = Recorder()
         val runtime = WatchRuntime(
@@ -155,6 +156,31 @@ class PhoneLinkTest {
         rig.log.clear()
         rig.link.reconcile()
         assertTrue(rig.log.none { it.startsWith("put") })
+    }
+
+    @Test
+    fun theDebugDiaryNamesWhatTheLinkReadAndWrote() {
+        // W5b: the paired-emulator runs read these lines in the debug diary (a release diary writes nothing)
+        val rig = LinkRig(StoredSession(outbox = listOf(record("A", t - 100))))
+        rig.layer.fromPhone("/mouthlife/settings", WatchPhoneSettings(language = CoachLanguage.JAPANESE, revision = 1_800_000_001.0).toMap())
+        rig.layer.failPuts = 1
+        rig.link.reconcile()
+        assertEquals(
+            listOf("link: phone app", "link: settings rev 1800000001 lang ja from the phone", "link: brush item A not put"),
+            rig.notes,
+        )
+        rig.notes.clear()
+        rig.link.reconcile()
+        assertEquals(listOf("link: brush item A put"), rig.notes)
+        rig.notes.clear()
+        rig.layer.fromPhone("/mouthlife/ack/A", ack("A", 100, seq = 2).toMap())
+        rig.link.changed()
+        assertEquals(listOf("link: answer A seq 2 ions 100", "link: brush item A deleted"), rig.notes)
+        rig.notes.clear()
+        rig.layer.failItems = 1
+        rig.layer.reach = PhoneReach.UNKNOWN
+        rig.link.reconcile()
+        assertEquals(listOf("link: phone unknown", "link: items not read"), rig.notes)
     }
 
     @Test
