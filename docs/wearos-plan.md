@@ -607,8 +607,8 @@ provisional (§8). "Entry" is what must be true to start; "Exit" is the acceptan
 | W2a | **Phone settlement in TypeScript** against a fake journal: `settleWatchBrush`, `watchImport.ts`, local fields, erase identity and reconciliation, merge, the reminder reader's union; and two hardening changes to the phone's own Erase Save on every platform (the unfinished-brush note and the kept copies carry the erase identity: `pendingBrush.ts`, `SaveSystem.keepCopy`, `resetToFreshSave`, `load`). It starts by writing §3.4 out as a state table (`docs/wearos-settlement-state-table.md`), reviewed before the settlement fixtures are frozen. | desk | W1's codec fixtures. | Every row of the state table passes as a fixture, with the real save loader and the three-layer fakes (per-key rollback); Sync Code byte test; full web suite and `tsc`. | 4–5 |
 | W3 | **Watch faces in Compose** (§2 rules, mirror orientation). | desk | W1; Q8 answered. | Compose screenshot tests over sizes, scales and languages; captures compared with `docs/watch-captures`. | 4–5 |
 | W0b | **Paired-emulator spike.** Throwaway Data Layer round trip on `wearqa`; wrist-down candidates (a) and (b) measured against §3.2. **Done 2026-12-05, §16:** the Data Layer round trip is blocked (the phone image has no Wear OS companion app, which only Play can install, and that needs a Google sign-in: not done); wrist-down measured on Wear OS 6 (API 36) and Wear OS 3 (API 30): design (b), `shortService`, wired behind the seam. | emulator | W0a; emulators free (owner's device test over). | Measurements and the chosen design recorded here; foreground-service type named if (b). | 1–1.5 |
-| W4 | **Watch runtime:** clock, files, Ongoing Activity, haptics, voice, music, ambient stills, the W0b design. Session ids come from `WatchSessionId.new()`: upper-case UUID strings, as Swift's `UUID().uuidString` writes them, never `java.util.UUID.toString()`'s lower case (the phone keys payments and Data Item paths by the exact string). **Desk half (W4a) done 2026-12-05, §14:** everything but the W0b design, which sits behind the `WristDownKeepAlive` seam with a provisional stand-in; the emulator half waits for W0b. | desk + emulator | W1, W0b (emulator half). | Unit tests (W4a: done); emulator ritual with the diary showing one cue per tick and the §3.2 criteria (provisional). | 3–5 |
-| W4b | **Tile and complication.** A "Brush" Tile and a complication that open Ready, localized, with TalkBack labels. **Desk half done 2026-12-05, §15:** the Tile (Material 3 for Wear tiles), the complication (short text, small image, monochrome icon), the ten languages through `wear-copy`, TalkBack names, the launch and its hand-over, refresh when the coach language changes; drawn by the tile renderer on the JVM and looked at. The emulator half waits for emulators. | desk, emulator | W4 (desk half: W4a). | Unit tests and JVM captures (done); Tile and complication render on the emulator in all locales; tapping opens Ready. | 1 |
+| W4 | **Watch runtime:** clock, files, Ongoing Activity, haptics, voice, music, ambient stills, the W0b design. Session ids come from `WatchSessionId.new()`: upper-case UUID strings, as Swift's `UUID().uuidString` writes them, never `java.util.UUID.toString()`'s lower case (the phone keys payments and Data Item paths by the exact string). **Desk half (W4a) done 2026-12-05, §14:** everything but the W0b design, which sits behind the `WristDownKeepAlive` seam with a provisional stand-in; the emulator half waits for W0b. **Emulator half (W4e) done 2026-12-05, §17:** the ritual on Wear OS 6 and Wear OS 3 with one cue per tick and the §3.2 criteria met with the W0b design, a real ambient transition, the voice in the ten languages (only the image's en-US voice is installed; the rest stay silent, as designed), audio focus with another app's music (one defect found and fixed), the Ongoing Activity, the screen kept on only while a stage runs, and Resume after a force-stop. | desk + emulator | W1, W0b (emulator half). | Unit tests (W4a: done); emulator ritual with the diary showing one cue per tick and the §3.2 criteria (provisional). | 3–5 |
+| W4b | **Tile and complication.** A "Brush" Tile and a complication that open Ready, localized, with TalkBack labels. **Desk half done 2026-12-05, §15:** the Tile (Material 3 for Wear tiles), the complication (short text, small image, monochrome icon), the ten languages through `wear-copy`, TalkBack names, the launch and its hand-over, refresh when the coach language changes; drawn by the tile renderer on the JVM and looked at. The emulator half waits for emulators. **Emulator half (W4e) done 2026-12-05, §17:** the Tile and complication in the pickers and on the watch face (dimmed too) in all ten locales, a tap opens Ready, the hand-over with the app open, refresh after a coach-language change and a system locale change, the TalkBack names in TalkBack's own node tree, and the edge button's word growing with large text. | desk, emulator | W4 (desk half: W4a). | Unit tests and JVM captures (done); Tile and complication render on the emulator in all locales; tapping opens Ready. | 1 |
 | W5 | **Transport and phone native:** watch outbox and two-way reconcile; `WatchJournal` (header: current erase id, seen erase ids, cutoff, append counter, journal-wide `seq` counter, kept-copy token bindings), `WatchListenerService`, the serial put/delete queue, plugin methods, TS wiring to the real journal, settings push. | desk + emulator | W2a, W4; controls release out (rides the next phone build). | Journal tests; §6.4 and §6.5 on paired emulators; phone release guard still passes. | 4–5 |
 | W6 | **Emulator QA:** §6.5 and §6.6 in full, TalkBack, large text, ten languages, independent post-code review. | emulator | W5. | Run-log entry with evidence per check; no open must-fix. | 2–3 |
 | W7 | **Physical watch acceptance** (§6.7) and its fixes. | device | W6; Q1 (a watch in hand). | Owner's wrist; run-log entry. | 1–2 + fixes |
@@ -1040,3 +1040,91 @@ is suppressed on the one property rather than moving a dependency.
 
 **Still open:** the Data Layer round trip (W5, needs the companion app); the physical wrist (W7),
 including the CPU sleeping in ambient, real haptics and the speaker; Q7's music switch.
+
+## 17. W4e record (2026-12-05, emulators)
+
+The emulator halves of W4 and W4b, on the Wear line `c5ac24d` (W0b). Emulators only, headless and
+muted (`-no-window -no-audio -no-boot-anim`), one at a time: `mouthlife-wear36-round` (Wear OS 6,
+454 px) for everything, then `mouthlife-wear30-round` (Wear OS 3, 384 px) for one ritual. Only the
+`org.mouthlife.plaque.wearqa` debug build was installed, plus a scratch "music app" (a tone player
+that asks for the audio focus as a music player does, built from the SDK, uninstalled after). No
+account, no terms, nothing on a device. Both stopped at the end, no snapshots, emulator settings put
+back (language, text size, TalkBack, battery, screen timeout). Evidence (screenshots, diaries,
+`dumpsys`, logcat, timelines) is under `logs/w4e/` in the lane's worktree on this Mac (not committed).
+
+**Debug-only aids added for this (no release change):** the diary now names each spoken word and its
+voice, or why the watch stayed silent, with the offline voices it has
+(`voice ja: silent, no installed voice (offline: en-US)`); each audio-focus change
+(`audio focus taken for a while` / `taken for good` / `given back`); and each ambient switch
+(`ambient: dimmed` / `interactive`). A debug-only receiver (`src/debug`, exported but guarded by
+`android.permission.DUMP`, so only `adb shell` can send it) stands in for the phone's settings until
+W5: `am broadcast -a org.mouthlife.plaque.wear.qa.PHONE_SETTINGS --es lang ja` (and `rinse`,
+`rinseSec`, `voice`) goes through `WatchRuntime.received` with the next revision, as a Data Layer
+message would. The release manifest and its permission list are unchanged.
+
+### W4: the ritual (Wear OS 6)
+
+| Check | Result |
+| --- | --- |
+| One cue per tick | Every cue in the diary at its time, gap 0.1 s throughout: brushing (surface at 10/20 s, countdown 3-2-1, quadrant at 30/60/90 s), floss, rinse; brushing ended at 120.09 s on the clock. Through a palm-cover (sleep key), the watch face for 20 s with a notification posted, and back through the launcher. |
+| §3.2 criteria with the W0b design | Met: the foreground service held each running stage (`keep-alive begin (FOREGROUND_SERVICE)` per stage); the brush ran on at the watch face and palm-covered; the floss card waited 1:26 untouched and the rinse card 31 s, each starting only on its tap (the owner's rule); Done said "Saved on watch". `POST_NOTIFICATIONS` asked once at the first Start, allowed. |
+| Ambient | A real transition: palm-covered, the system went to `Dozing` and logged the ambient task, the diary says `ambient: dimmed`, and the face turned to the outlined still drawing, redrawn each second (screenshots); woken, `ambient: interactive` and the full face. |
+| Voice, ten languages | The image has one offline voice, `en-us-x-tpf-local` (en-US). English: each word spoken with it (`voice en: "Brush" with en-us-x-tpf-local (en-US)`). es, fr, ja, zh-Hans, zh-Hant, zh-HK, ko, pt, de: silent, `no installed voice (offline: en-US)`; no download, no error, no English stand-in, and the faces show the words in their language (ja 外側). As designed: the watch speaks only with an installed voice of the coach's language. |
+| Audio focus with music | The scratch music app playing: Start takes the focus (`GAIN_TRANSIENT`) and the music app pauses (`LOSS_TRANSIENT`). The music app asking for the focus again mid-brush takes it from the songs for good (`AUDIOFOCUS_LOSS`, `audio focus taken for good`): the song pauses and that stage stays quiet after the music app stops. The floss Start plays the floss song again (player started, focus held). With `GAIN_TRANSIENT`, the wearer's own music is paused while a stage plays and is given the focus back at each card and at Done (by design; the owner may prefer ducking, see below). |
+| Ongoing Activity | While running: the tooth on the watch face and the service's notice in `dumpsys notification`; none at Done. |
+| Screen kept on only while running | `FLAG_KEEP_SCREEN_ON` on the window in brushing, palm-covered, floss and rinse; not on Ready, the Start cards, Done or the Resume screen. |
+| Checkpoint and Resume after force-stop | `am force-stop` at ~40 s of brushing (checkpoint at 35.7 s): relaunched on Resume, resumed at 35.6 s. At ~15 s of floss: resumed at ~10 s (the last checkpoint). No service and no notice left after the force-stop. The outbox holds the brush (brushed 120, floss timed, upper-case session id). |
+
+**Found and fixed (tests first): another app's music silenced every later stage.** The focus change
+`AUDIOFOCUS_LOSS` (another app's music taking the audio for good) was treated like a call: the songs
+waited for the audio to be given back, which a permanent loss never does, so no song played again
+until the app restarted (the next stages and the next brushes stayed silent). Now a permanent loss
+quiets only the stage it came in; the wearer's next step (a Start card, a Resume, a new brush, the next
+stage) plays again; a call, the assistant or an alarm still holds every song until it gives the audio
+back. Red run before the code (`logs/w4e-red-run-music-focus*.log`: the stage after the loss stayed
+silent), then green; checked again on the emulator (above). Tests: `WatchMusicTest` +4
+(`anotherAppsMusicKeepsThisStageQuietAndTheNextStagePlaysAgain`, `afterAPermanentLossAResumePlaysAgain`,
+`aCallStillHoldsEveryStageQuietUntilItGivesTheAudioBack`,
+`theSystemsFocusChangesMapToTheirKindOfInterruption`), `WatchVoiceTest` +1 (the diary line),
+`QaPhoneSettingsTest` (3, debug unit tests: the language change keeps the rest and raises the
+revision; "none" clears it and an unknown code is refused; the receiver is guarded by `DUMP`).
+
+### W4: one ritual on Wear OS 3
+
+Full ritual, same build: one cue per tick, gap 0.1 s throughout; brushing ended at 120.09 s; the brush
+ran on at the watch face (tooth shown) and palm-covered; floss ran on palm-covered and woke back on the
+floss face; the floss card waited 0:49 and the rinse card 2:30 untouched (a scripted tap landed on the
+system's dimmed screen, which the first tap only wakes), each starting only on its tap; Done said
+"Saved on watch"; no service and no notice after Done. No notification prompt (Android 11).
+`FLAG_KEEP_SCREEN_ON` only in brushing, floss and rinse. The Wear OS 3 image has no speech engine at
+all, so every word is `voice en: silent, engine not ready`: silence, never an error. On Wear OS 3 the
+system draws its own dimmed screen (blurred app and clock; the app's ambient face needs the newer
+`wear-sdk`, W0b). With the emulator on charge a wake shows the charging clock instead of the app;
+unplugged, the app.
+
+### W4b: Tile and complication (Wear OS 6)
+
+| Check | Result |
+| --- | --- |
+| Pickers, ten locales | Each system language (en-US, es-ES, fr-FR, ja-JP, zh-CN, zh-TW, zh-HK, ko-KR, pt-BR, de-DE): the complication picker lists "‹word›, MouthLife", the Tile picker "‹word›", in that language. |
+| Watch face slots, dimmed too | On the face's three round slots and the top slot: short text, small image and monochrome icon, interactive and dimmed, in all ten. In ambient the small image keeps its colours on this face (the face's choice; low-bit ambient is off on the emulator); the icon is tinted by the face. |
+| The Tile, ten locales | The Tile shows the word on the edge button with `content-desc` "‹word›, MouthLife", in all ten. |
+| A tap opens Ready | Tile button and complication: Ready (`opened from the tile` / `opened from the complication` in the diary). |
+| Hand-over with the app open | Tile tap during a brush: the same activity record, one task, the brush runs on. From the launcher over it: the same record. Complication during a brush after the app was closed with Back: a new task showing the brush still running (1:25, 2/4). |
+| Refresh after a coach-language change | Coach language ja sent (QA receiver) on a French watch: Tile and complication both switch to ja; with a coach language set, a system language change keeps it; `lang none` falls back to the system language. |
+| Refresh after a system locale change | Both follow by themselves (the system asks the Tile and complications again): no receiver needed. |
+| TalkBack | TalkBack's own node tree (its diagnosis log) has the Tile's edge button as a focusable `Button` "Brush, MouthLife" and each of the four face slots as a focusable, clickable node "Brush, MouthLife"; arriving on the Tile it announces "Brush" and reads the title "MouthLife". Focus by touch could not be driven: on this image `adb`'s injected touches and swipes bypass TalkBack's touch exploration (a tap activates, a swipe pages), so hearing "Brush, MouthLife, button" from a finger is left to W7. TalkBack's first-run tutorial and its phone-permission prompt were dismissed with Back (never Allow); diagnosis mode was turned off again. |
+| Large text | On the real tile renderer at the system's largest text (`font_scale` 1.24): "Brush" on the edge button grows from 101 × 30 px to 116 × 34 px of ink (+13–15 %), the title from 126 to 160 px (+27 %). It grows, so no fix and no golden changed. (JVM captures do not show it: Robolectric's tile renderer ignores the system scale.) |
+
+**Open, for the owner (copy):** in the Numérique face's short-text slot, Spanish "Cepillar" and
+Portuguese "Escovar" are cut ("CEPILL…", "ESCOV…"); the other eight fit. A shorter word goes through
+the Swift copy source and translation review (`wear-copy`), not changed here.
+
+**Checks on the final commit:** see the lane report: `:wear:testDebugUnitTest` (JDK 21, screenshot
+verify mode, goldens unchanged), `:wear:assembleDebug :wear:bundleRelease`, `npm test`,
+`npx tsc --noEmit`, `node scripts/wear-copy.mjs --check`, `node scripts/wear-music.mjs --check`, and
+the i18n `--check` scripts. No Swift changed, so `swift test` and the Apple builds were not rerun.
+
+**Still open:** the Data Layer round trip (W5); the physical wrist (W7): the CPU sleeping in ambient,
+real haptics and speaker, TalkBack by finger, a watch with more offline voices; Q7's music switch;
+whether the wearer's own music should be ducked rather than paused during a stage (owner).
