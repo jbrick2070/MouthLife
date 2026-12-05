@@ -3,6 +3,7 @@ import {
   CONTROL_ACTIONS,
   CONTROLS_DEFAULTS_VERSION,
   CONTROLS_STORAGE_KEY,
+  controlDefaults,
   type BindingTable,
   type ControlActionName,
   type ControlChanges,
@@ -24,6 +25,7 @@ import { emptyMergeState, isAutoScrubbing, mergeCommand } from './controls/contr
 import { type AnalogLevels, ControlResolver, type ImmediateAction, type ResolverSettings } from './controls/controlResolver';
 import type { LegendInputs } from './controls/controlLegend';
 import { webKeyLabels } from './controls/webKeyLabels';
+import { rightClickFallsBackToFloss } from './rightClickFloss';
 import { triggerNativeHaptic } from './nativePlatform';
 import { ScenePointerOwner } from './pointerOwner';
 import type { SessionInputCommand } from './sim/WorldSession';
@@ -195,6 +197,8 @@ export class InputManager {
   private lastMoveWasArrow = false;
   private lastPointerMs: number | null = null;
   private table!: BindingTable;
+  /** Right-click Flosses by itself (the tables leave it unbound, as today's defaults do). */
+  private rightClickFallback = false;
   private resolver!: ControlResolver;
   private readonly mailbox = new ControlMailbox();
   private readonly mergeState = emptyMergeState();
@@ -276,6 +280,7 @@ export class InputManager {
     }
     this.controlsRaw = readControlsRaw();
     this.table = this.controlTable();
+    this.rightClickFallback = rightClickFallsBackToFloss(this.table, this.defaultsTable());
     this.resolver = new ControlResolver(this.table, this.controlSettings());
     this.bindEvents();
     // The layout's key labels (2.3c), asked again whenever the window gets focus.
@@ -337,6 +342,15 @@ export class InputManager {
     return effectiveTable(parseControlModel(this.controlsRaw), 'web', CONTROLS_DEFAULTS_VERSION);
   }
 
+  /** The defaults in force (today's until 2.12, then the stored preset's), which say what may never be empty. */
+  getDefaultsTable(): BindingTable {
+    return this.defaultsTable();
+  }
+
+  private defaultsTable(): BindingTable {
+    return controlDefaults(CONTROLS_DEFAULTS_VERSION === 'v2' ? parseControlModel(this.controlsRaw).preset : 'legacy', 'web');
+  }
+
   /**
    * The hold options from the stored model (§2.7). "Scrub automatically while moving" is scrubMode
    * auto: a setting, not held input, so no let-go turns it off. Surge "Fire when full" acts only while
@@ -377,6 +391,7 @@ export class InputManager {
   /** A setting changed: the new table and hold options take effect at once, keeping what is held. */
   private retableControls(): void {
     this.table = this.controlTable();
+    this.rightClickFallback = rightClickFallsBackToFloss(this.table, this.defaultsTable());
     this.resolver.retable(this.table, this.controlSettings());
   }
 
@@ -764,8 +779,9 @@ export class InputManager {
 
   /**
    * The mouse buttons other than the left one went down or up: they go to the resolver on the
-   * mouse lane. A press counts only in play over the canvas. Today's table has no right-click, so
-   * right-click keeps its fixed Floss until the defaults list it (the m:2 gap, 2.2g-b).
+   * mouse lane. A press counts only in play over the canvas. While the tables leave right-click
+   * unbound and the defaults give it no slot (today's), it keeps its fixed Floss (the m:2 gap,
+   * 2.2g-b); the defaults that list it (2.12) end that with no edit here.
    */
   private mouseButtonsChanged(prev: number, next: number, pressAllowed: boolean): void {
     for (const [bit, token] of MOUSE_BUTTON_TOKENS) {
@@ -773,7 +789,7 @@ export class InputManager {
         if (!pressAllowed) continue;
         this.resolver.setPaused(this.gameplayPausedGetter());
         this.actOn(this.resolver.press(token, 'mouse', true), token);
-        if (token === 'm:2' && !this.resolver.action(token) && CONTROLS_DEFAULTS_VERSION === 'legacy') this.pendingFloss = true;
+        if (token === 'm:2' && this.rightClickFallback) this.pendingFloss = true;
       } else if ((next & bit) === 0 && (prev & bit) !== 0) {
         this.resolver.release(token, 'mouse');
       }
