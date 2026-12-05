@@ -1,5 +1,7 @@
 package org.mouthlife.plaque.wear.ui
 
+import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -33,9 +35,11 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,6 +74,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
@@ -119,19 +124,21 @@ object FaceTags {
 @Composable
 fun WatchRoot(state: WatchFaceState, onAction: (FaceAction) -> Unit, modifier: Modifier = Modifier, timeSource: TimeSource? = null) {
     MaterialTheme {
-        BoxWithConstraints(modifier.fillMaxSize().background(WatchLook.background)) {
-            val screen = WearScreen(maxWidth.value, maxHeight.value, LocalConfiguration.current.isScreenRound)
-            when (state.face()) {
-                WatchFace.READY -> ReadyFace(state, screen, onAction)
-                WatchFace.ACTIVE -> ActiveFace(state, screen, onAction)
-                WatchFace.CONTROLS -> ControlsFace(state, screen, onAction)
-                WatchFace.DONE -> DoneFace(state, screen, onAction)
-            }
-            // the system clock in its row at the top; nothing scrolls under it
-            if (timeSource != null) {
-                TimeText(timeSource = timeSource) { time -> timeTextCurvedText(time) }
-            } else {
-                TimeText { time -> timeTextCurvedText(time) }
+        CompositionLocalProvider(LocalWatchLanguage provides state.language) {
+            BoxWithConstraints(modifier.fillMaxSize().background(WatchLook.background)) {
+                val screen = WearScreen(maxWidth.value, maxHeight.value, LocalConfiguration.current.isScreenRound)
+                when (state.face()) {
+                    WatchFace.READY -> ReadyFace(state, screen, onAction)
+                    WatchFace.ACTIVE -> ActiveFace(state, screen, onAction)
+                    WatchFace.CONTROLS -> ControlsFace(state, screen, onAction)
+                    WatchFace.DONE -> DoneFace(state, screen, onAction)
+                }
+                // the system clock in its row at the top; nothing scrolls under it
+                if (timeSource != null) {
+                    TimeText(timeSource = timeSource) { time -> timeTextCurvedText(time) }
+                } else {
+                    TimeText { time -> timeTextCurvedText(time) }
+                }
             }
         }
     }
@@ -141,14 +148,47 @@ fun WatchRoot(state: WatchFaceState, onAction: (FaceAction) -> Unit, modifier: M
 
 private fun Modifier.place(box: DpBox): Modifier = offset(box.left.dp, box.top.dp).size(box.width.dp, box.height.dp)
 
-/** A size in dp drawn at that size whatever the font scale (the layouts have applied it already). */
-private fun Density.fixed(sizeDp: Float) = (sizeDp / fontScale).sp
+/**
+ * A size in dp as the text size that draws at exactly that size in this density: converted through
+ * its own font scaling, which on API 34 and later is non-linear (W3d; dividing by the font scale drew
+ * large text smaller than meant). The faces draw their text in [textDensity], where this is plain sp.
+ */
+internal fun Density.fixed(sizeDp: Float): TextUnit = sizeDp.dp.toSp()
+
+/**
+ * The density the faces' text is drawn in: the screen's, without the font scale. The layouts apply
+ * the font scale themselves where words should grow (WearLayout), and the running face's sizes do
+ * not grow at all, so every size given in dp is drawn at exactly that size at every font scale (W3d).
+ * Android's non-linear font scaling would otherwise apply on top: to the font size, and to a line
+ * height in sp in proportion to the font size as shrunk to fit (a two-line "Between teeth" drew
+ * smaller at font 1.24 than at 1.0 though its sizes are the same).
+ */
+@Composable
+private fun textDensity(): Density {
+    val d = LocalDensity.current
+    return remember(d.density) { Density(d.density, 1f) }
+}
+
+/** The coach language the face's words are drawn in, for how lines break ([ChineseWords]). */
+internal val LocalWatchLanguage = staticCompositionLocalOf { CoachLanguage.ENGLISH }
+
+/**
+ * [text] as drawn in the face's language: in Chinese each word's characters are joined, so a line
+ * breaks only between words (W3d). TalkBack still reads the copy as written.
+ */
+@Composable
+private fun drawn(text: String): Pair<String, Modifier> {
+    val lang = LocalWatchLanguage.current
+    val shown = remember(text, lang) { ChineseWords.keepWhole(text, lang) }
+    if (shown == text) return text to Modifier
+    return shown to Modifier.clearAndSetSemantics { this.text = AnnotatedString(text) }
+}
 
 /**
  * Lines break between words, and in Japanese and Korean between phrases (Android's phrase-based
  * breaking), never inside one; balanced, so a centred two-line label has two even lines.
  */
-private val Lines = LineBreak(LineBreak.Strategy.Balanced, LineBreak.Strictness.Strict, LineBreak.WordBreak.Phrase)
+internal val Lines = LineBreak(LineBreak.Strategy.Balanced, LineBreak.Strictness.Strict, LineBreak.WordBreak.Phrase)
 
 /**
  * One or two lines of text at [sizeDp], shrinking (to [minScale], §7: 0.6) only when a word does not
@@ -166,8 +206,10 @@ private fun FitText(
     minScale: Float = MIN_TEXT_SCALE,
     shadow: Shadow? = null,
     digits: Boolean = false,
+    glass: GlassSpot? = null,
 ) {
-    val d = LocalDensity.current
+    val d = textDensity()
+    val (shown, words) = drawn(text)
     val size = d.fixed(sizeDp)
     val style = TextStyle(
         color = color,
@@ -180,26 +222,60 @@ private fun FitText(
         lineBreak = Lines,
     )
     val probe = rememberProbeHooks()
-    BasicText(
-        text = text,
-        modifier = modifier.then(probe.modifier),
-        style = style,
-        onTextLayout = probe.onTextLayout,
-        maxLines = maxLines,
-        autoSize = WholeWords(size, d.fixed(sizeDp * minScale), d.fixed(max(0.5f, sizeDp * 0.02f))),
-    )
+    CompositionLocalProvider(LocalDensity provides d) {
+        BasicText(
+            text = shown,
+            modifier = modifier.then(probe.modifier).then(words),
+            style = style,
+            onTextLayout = probe.onTextLayout,
+            maxLines = maxLines,
+            autoSize = WholeWords(size, d.fixed(sizeDp * minScale), d.fixed(max(0.5f, sizeDp * 0.02f)), glass),
+        )
+    }
+}
+
+/**
+ * Where a text's box starts on a round screen (dp, screen coordinates), for text that sits where the
+ * glass curves (Ready's edge button): its letters must be inside the glass, not only its box.
+ */
+private data class GlassSpot(val screen: WearScreen, val left: Float, val top: Float) {
+    /** Whether every line's ink (its glyphs as drawn, measured with the font) is on the glass. */
+    fun holds(r: TextLayoutResult, d: Density): Boolean {
+        val style = r.layoutInput.style
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create(Typeface.DEFAULT, (style.fontWeight ?: FontWeight.Normal).weight, false)
+            textSize = with(d) { style.fontSize.toPx() }
+        }
+        val text = r.layoutInput.text.text
+        val ink = android.graphics.Rect()
+        for (i in 0 until r.lineCount) {
+            val line = text.substring(r.getLineStart(i), r.getLineEnd(i)).trimEnd()
+            if (line.isBlank()) continue
+            paint.getTextBounds(line, 0, line.length, ink)
+            val x = r.getLineLeft(i)
+            val y = r.getLineBaseline(i)
+            val box = DpBox(
+                left + (x + ink.left) / d.density, top + (y + ink.top) / d.density,
+                left + (x + ink.right) / d.density, top + (y + ink.bottom) / d.density,
+            )
+            if (!screen.contains(box, tolerance = 0f)) return false
+        }
+        return true
+    }
 }
 
 /**
  * Shrinks text step by step until it fits its box without breaking a word across two lines (a long
- * word such as "Outside" shrinks rather than splitting as "Outsi-de"); below [min] it is clipped.
+ * word such as "Outside" shrinks rather than splitting as "Outsi-de"), and, at a [glass] spot, until
+ * its letters are inside the round glass (W3d: "Empezar" at the largest text); below [min] it is
+ * clipped.
  */
-private data class WholeWords(val max: TextUnit, val min: TextUnit, val step: TextUnit) : TextAutoSize {
+private data class WholeWords(val max: TextUnit, val min: TextUnit, val step: TextUnit, val glass: GlassSpot? = null) : TextAutoSize {
     override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
         var size = max.value
         while (size > min.value) {
             val r = performLayout(constraints, text, size.sp)
-            if (!r.hasVisualOverflow && !r.splitsAWord(text.text)) return size.sp
+            if (!r.hasVisualOverflow && !r.splitsAWord(text.text) && glass?.holds(r, this) != false) return size.sp
             size -= step.value
         }
         return min
@@ -208,8 +284,10 @@ private data class WholeWords(val max: TextUnit, val min: TextUnit, val step: Te
 
 /**
  * Whether a line ends inside a word: between two letters of a script that puts spaces between words
- * (Latin, Cyrillic, Korean Hangul), or between two kana (タ/ップ, いち/ど), where Android's phrase
- * breaking is not there to help. A break between two Chinese characters is allowed.
+ * (Latin, Cyrillic, Korean Hangul), between two kana (タ/ップ, いち/ど), where Android's phrase
+ * breaking is not there to help, or inside a Chinese word kept whole ([ChineseWords]: a word too
+ * wide for its line is broken anyway, so the text shrinks instead). A break between two Chinese
+ * characters of different words is allowed.
  */
 private fun TextLayoutResult.splitsAWord(text: String): Boolean {
     for (i in 0 until lineCount - 1) {
@@ -217,6 +295,7 @@ private fun TextLayoutResult.splitsAWord(text: String): Boolean {
         if (end <= 0 || end >= text.length) continue
         val a = text[end - 1]
         val b = text[end]
+        if (a == ChineseWords.JOIN || b == ChineseWords.JOIN) return true
         if (!a.isLetterOrDigit() || !b.isLetterOrDigit()) continue
         if (a.code < 0x2E80 && b.code < 0x2E80) return true
         if (a.isHangul() && b.isHangul()) return true
@@ -232,14 +311,17 @@ private fun Char.isHangul(): Boolean = code in 0xAC00..0xD7A3
 /** Text that wraps and never shrinks (the Done face's status lines, §2.2). */
 @Composable
 private fun WrapText(text: String, sizeDp: Float, color: Color, modifier: Modifier = Modifier, weight: FontWeight = FontWeight.Bold) {
-    val d = LocalDensity.current
+    val d = textDensity()
+    val (shown, words) = drawn(text)
     val probe = rememberProbeHooks()
-    BasicText(
-        text = text,
-        modifier = modifier.then(probe.modifier),
-        onTextLayout = probe.onTextLayout,
-        style = TextStyle(color = color, fontSize = d.fixed(sizeDp), fontWeight = weight, textAlign = TextAlign.Center, lineHeight = d.fixed(sizeDp * 1.15f), lineBreak = Lines),
-    )
+    CompositionLocalProvider(LocalDensity provides d) {
+        BasicText(
+            text = shown,
+            modifier = modifier.then(probe.modifier).then(words),
+            onTextLayout = probe.onTextLayout,
+            style = TextStyle(color = color, fontSize = d.fixed(sizeDp), fontWeight = weight, textAlign = TextAlign.Center, lineHeight = d.fixed(sizeDp * 1.15f), lineBreak = Lines),
+        )
+    }
 }
 
 /**
@@ -326,9 +408,15 @@ private fun EdgeButton(screen: WearScreen, box: DpBox, label: String, style: But
             .button(label, onClick),
         contentAlignment = Alignment.TopCenter,
     ) {
+        val top = box.height * if (screen.round) 0.16f else 0.2f
+        val width = if (screen.round) 0.62f else 0.86f
+        // on a round screen the label sits where the glass curves: at the largest text a wide word
+        // ("Empezar", "スタート") shrinks until its letters are inside the glass
+        val glass = if (screen.round) GlassSpot(screen, box.centerX - box.width * width / 2, box.top + top) else null
         FitText(
             label, fontSize, if (outlineOnly) WatchLook.gold else textOf(style),
-            Modifier.padding(top = (box.height * if (screen.round) 0.16f else 0.2f).dp).fillMaxWidth(if (screen.round) 0.62f else 0.86f),
+            Modifier.padding(top = top.dp).fillMaxWidth(width),
+            glass = glass,
         )
     }
 }
@@ -338,8 +426,11 @@ private fun EdgeButton(screen: WearScreen, box: DpBox, label: String, style: But
 private fun RewardRow(reward: Reward, sizeDp: Float, dimmed: Boolean, modifier: Modifier = Modifier) {
     val color = WatchLook.gold.copy(alpha = if (dimmed) 0.85f else 1f)
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy((sizeDp * 0.2f).dp)) {
-        // the star and the check keep their size; in a narrow row the number shrinks (to 0.8), not them
-        reward.ions?.let { FitText(it, sizeDp, color, Modifier.weight(1f, fill = false), minScale = 0.8f, digits = true) }
+        // the star and the check keep their size; in a narrow row the number shrinks, not them: to 0.8
+        // as a rule (the layouts plan for that), and further, never below §7's 0.6, only where it would
+        // otherwise lose its "F⁻" (W3d: round Done in Chinese, Japanese and Korean at the largest
+        // text, where the taller title leaves the reward a narrower band of glass)
+        reward.ions?.let { FitText(it, sizeDp, color, Modifier.weight(1f, fill = false), minScale = MIN_TEXT_SCALE, digits = true) }
         if (reward.star) StarIcon(color, Modifier.size((sizeDp * 0.85f).dp))
         if (reward.check) CheckIcon(color, Modifier.size((sizeDp * 0.9f).dp))
     }
@@ -454,12 +545,15 @@ fun StageTitle(word: WatchWord, lang: CoachLanguage, width: Dp, dimmed: Boolean,
             WatchWord.RINSE -> RinseCupIcon(dimmed, picture)
             else -> ToothbrushIcon(picture)
         }
-        FitText(
-            org.mouthlife.plaque.wear.ritual.WatchCopy.word(word, lang), w * 0.16f, color,
-            minScale = 0.5f,
-            // a dark edge on every letter, so the word reads over the teeth without a box
-            shadow = Shadow(Color.Black.copy(alpha = 0.9f), Offset.Zero, w * 0.03f),
-        )
+        // (drawn in the title's own language, which may be asked for apart from a face)
+        CompositionLocalProvider(LocalWatchLanguage provides lang) {
+            FitText(
+                org.mouthlife.plaque.wear.ritual.WatchCopy.word(word, lang), w * 0.16f, color,
+                minScale = 0.5f,
+                // a dark edge on every letter, so the word reads over the teeth without a box
+                shadow = Shadow(Color.Black.copy(alpha = 0.9f), Offset.Zero, w * 0.03f),
+            )
+        }
     }
 }
 
@@ -586,7 +680,7 @@ private fun ActionPill(box: DpBox, label: String, spoken: String, sizeDp: Float,
         horizontalArrangement = Arrangement.Center,
     ) {
         // the ▶ goes when the word would not fit beside it (Zahnseide), so the word is never cut
-        val d = LocalDensity.current
+        val d = textDensity()
         val measurer = rememberTextMeasurer()
         val icon = sizeDp * 0.95f
         val room = box.width - 2 * box.height * 0.18f

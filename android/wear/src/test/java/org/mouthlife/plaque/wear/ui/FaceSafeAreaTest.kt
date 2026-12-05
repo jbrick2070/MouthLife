@@ -24,7 +24,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * W3c: on the first, unscrolled screen of every face, no line of text sits under the round glass's
- * edge, behind Ready's edge button, or half cut by the edge of a scrolling part. Every face in
+ * edge, behind Ready's edge button, or half cut by the edge of a scrolling part; and (W3d) no text
+ * anywhere loses words past its last line. Every face in
  * English and the wordiest faces in every coach language, at font scale 1.0 and the largest, on the
  * screens the captures are drawn on (docs/wearos-plan.md §6.3). The faces report where each line is
  * drawn through [TextProbe] (the merged lines TalkBack reads hide their own text nodes).
@@ -97,6 +98,9 @@ abstract class FaceSafeAreaTest(private val screen: WearScreen) {
         for (line in lines) {
             if (line.text.isBlank()) continue
             val inkPx = ink(line)
+            // W3d: no words lost anywhere, on the first screen or below it (a line past the last one
+            // a text may have, as "+100 F⁻" lost its "F⁻" when the number could shrink no more)
+            if (!line.whole) out += "$name ${FaceHarness.name(screen)} font $scale ${state.language.code} \"${line.source}\": words cut off (shows \"${line.text}\")"
             // wholly off the first screen (further down a scrolling part): reached by scrolling
             if (!inkPx.overlaps(line.clip)) continue
             val ink = dp(inkPx)

@@ -23,7 +23,10 @@ class TextProbe {
     /**
      * One line of text in root pixels: the line's box as laid out, the part of the screen its text
      * node is clipped to (by a scrolling part's edge, for one), its baseline, and the font size and
-     * weight it was drawn at (after any shrinking to fit), so a test can find the glyphs' own ink.
+     * weight it was drawn at (after any shrinking to fit), so a test can find the glyphs' own ink;
+     * and the whole text it is a line of, with where the line starts and ends in it, so a test can
+     * tell where a line broke (W3d: never inside a word), and whether all of that text is shown
+     * ([whole]: no words lost past the last line it may have, none wider than its box).
      */
     data class Line(
         val text: String,
@@ -32,6 +35,10 @@ class TextProbe {
         val baseline: Float,
         val fontSizePx: Float,
         val weight: Int,
+        val source: String = text,
+        val start: Int = 0,
+        val end: Int = text.length,
+        val whole: Boolean = true,
     )
 
     private val entries = LinkedHashMap<Any, List<Line>>()
@@ -45,13 +52,17 @@ class TextProbe {
         val input = layout.layoutInput
         val sizePx = with(input.density) { input.style.fontSize.toPx() }
         val weight = (input.style.fontWeight ?: FontWeight.Normal).weight
+        val shown = layout.lineCount > 0 && layout.getLineEnd(layout.lineCount - 1) >= input.text.text.trimEnd().length
+        val whole = shown && !layout.multiParagraph.didExceedMaxLines && !layout.didOverflowWidth
         entries[key] = (0 until layout.lineCount).map { i ->
             val box = Rect(
                 origin.x + layout.getLineLeft(i), origin.y + layout.getLineTop(i),
                 origin.x + layout.getLineRight(i), origin.y + layout.getLineBottom(i),
             )
-            val line = input.text.text.substring(layout.getLineStart(i), layout.getLineEnd(i)).trimEnd()
-            Line(line, box, clip, origin.y + layout.getLineBaseline(i), sizePx, weight)
+            val source = input.text.text
+            val start = layout.getLineStart(i)
+            val end = layout.getLineEnd(i)
+            Line(source.substring(start, end).trimEnd(), box, clip, origin.y + layout.getLineBaseline(i), sizePx, weight, source, start, end, whole)
         }
     }
 

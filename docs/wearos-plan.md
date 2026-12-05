@@ -72,9 +72,13 @@ from the start on Wear OS.
    On a round Wear OS screen (W3c) the first, unscrolled screen shows whole pieces only, each
    inside the glass where it sits: the smile may shrink to 50% of the width to keep the title and
    the reward clear of the curve or to make room for a status line (then the reward's number
-   shrinks to its 0.8 floor), and a status line or OK that would be cut starts below the first
-   screen instead (the controls likewise). Ready's install line stays clear of Start on every
-   screen: the smile, then the icons, step aside for it. `FaceSafeAreaTest` checks every line's ink.
+   shrinks to its 0.8 floor, and below it, never under §7's 0.6, only where it would otherwise
+   lose its "F⁻"), and a status line or OK that would be cut starts below the first screen
+   instead (the controls likewise). Ready's install line stays clear of Start on every screen:
+   the smile, then the icons, step aside for it. `FaceSafeAreaTest` checks every line's ink, and
+   that no text loses words. Sizes given in dp are drawn at exactly that size at every font scale
+   (W3d: through the density's non-linear font scaling), and in zh, zh-Hant and zh-HK a line
+   breaks between words, never inside one.
 
 ## 3. Architecture
 

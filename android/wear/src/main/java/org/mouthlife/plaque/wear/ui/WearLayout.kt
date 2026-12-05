@@ -159,7 +159,8 @@ fun edgeButton(screen: WearScreen): DpBox {
  * keeps the smile, the title and the reward. On a round screen that first screen shows whole pieces
  * only, each inside the glass where it sits ([FoldColumn], W3c): the smile shrinks (no smaller than
  * [smileMinWidth]) to keep the title and the reward clear of the curve, or to make room for one more
- * whole piece, then the reward's number (to 0.8); a status line or OK that would be cut by the glass
+ * whole piece, then the reward's number (to 0.8, and only where it would otherwise be cut, as far as
+ * 0.6); a status line or OK that would be cut by the glass
  * or the bottom edge starts below the first screen.
  */
 data class DoneLayout(
