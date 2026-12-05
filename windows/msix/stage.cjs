@@ -23,7 +23,8 @@ const secretNames = [
   /^\.npmrc$/i,
   /(?:secret|password|passwd|credential|private[-_.]?key)/i,
 ];
-const secretContent = /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|PRIVATE KEY BLOCK/;
+// PEM and PGP private keys. Written so this file never matches itself.
+const secretContent = /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----/;
 
 function sha256(data) {
   return createHash('sha256').update(data).digest('hex');

@@ -145,7 +145,8 @@ test('tiles have the required MSIX sizes and come from the shipped icon', (conte
 test('secret-looking files stop staging', (context) => {
   for (const [name, content] of [
     ['signing.pfx', 'x'], ['keys/dev.p12', 'x'], ['.env', 'A=1'], ['store-password.txt', 'x'],
-    ['notes.txt', '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----'], ['upload.jks', 'x'],
+    ['notes.txt', `-----BEGIN ${'PRIVATE'} KEY-----\nabc\n-----END ${'PRIVATE'} KEY-----`],
+    ['pgp.asc', `-----BEGIN PGP ${'PRIVATE'} KEY BLOCK-----\nabc`], ['upload.jks', 'x'],
     ['AuthKey_ABC.p8', 'x'], ['cert.pvk', 'x'],
   ]) {
     const { root, web } = fixture(context, { [name]: content });
