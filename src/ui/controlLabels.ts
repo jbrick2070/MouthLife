@@ -106,13 +106,25 @@ export function webPadHost(nav: { userAgent?: string } | undefined): PadHost {
 }
 
 let lastSeenFamily: PadFamily | null = null;
+/** The stored glyph choice, parsed again only when the stored value changes (the HUD asks at 10 Hz). */
+let glyphsRaw: string | null | undefined;
+let glyphsChoice: ReturnType<typeof parseControlModel>['padGlyphs'] = 'auto';
+
+function storedPadGlyphs(storage: Pick<Storage, 'getItem'> | null) {
+  const raw = readRaw(storage);
+  if (raw !== glyphsRaw) {
+    glyphsRaw = raw;
+    glyphsChoice = parseControlModel(raw).padGlyphs;
+  }
+  return glyphsChoice;
+}
 
 /** The glyph family: the stored choice, else the connected pad's, else the last seen, else the host's. */
 export function webPadFamily(pad: { id: string; mapping: string } | null, storage: Pick<Storage, 'getItem'> | null = typeof localStorage === 'undefined' ? null : localStorage): PadFamily {
   const detected = pad ? familyFromGamepadId(pad.id, pad.mapping) : null;
   if (detected) lastSeenFamily = detected;
   return resolvePadFamily({
-    choice: parseControlModel(readRaw(storage)).padGlyphs,
+    choice: storedPadGlyphs(storage),
     detected,
     lastSeen: lastSeenFamily,
     host: webPadHost(typeof navigator === 'undefined' ? undefined : navigator),

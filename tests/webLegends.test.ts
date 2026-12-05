@@ -25,6 +25,7 @@ import {
   surgeFullHint,
   surgeReadyCallout,
   tutorialKeycaps,
+  webPadFamily,
   zipReadyText,
 } from '../src/ui/controlLabels';
 import { compactToastText, computeObjectiveBreadcrumb, type ObjectiveInput } from '../src/ui/hudHelpers';
@@ -363,6 +364,25 @@ describe('InputManager feeds the legends', () => {
     expect(s.input.legendInputs(0).lastMoveWasArrow).toBe(false);
     s.keyDown('KeyE'); // not a move: the last move stays
     expect(s.input.legendInputs(0).lastMoveWasArrow).toBe(false);
+  });
+});
+
+describe('webPadFamily reads the stored glyph choice without re-parsing it each tick (N6)', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('parses the stored value once while it is unchanged, and again when it changes', () => {
+    let raw: string | null = '{"v":1,"padGlyphs":"playstation"}';
+    const storage = { getItem: vi.fn(() => raw) };
+    const parse = vi.spyOn(JSON, 'parse');
+    expect(webPadFamily(null, storage)).toBe('playstation');
+    const first = parse.mock.calls.length;
+    for (let i = 0; i < 20; i++) expect(webPadFamily(null, storage)).toBe('playstation');
+    expect(parse.mock.calls.length).toBe(first);
+    raw = '{"v":1,"padGlyphs":"nintendo"}';
+    expect(webPadFamily(null, storage)).toBe('nintendo');
+    expect(parse.mock.calls.length).toBe(first + 1);
+    raw = null;
+    expect(webPadFamily({ id: 'Xbox Wireless Controller', mapping: 'standard' }, storage)).toBe('xbox');
   });
 });
 
