@@ -22,6 +22,29 @@ final class NoticeRemovedTests: XCTestCase {
     /// A43's needles, as the design lists them.
     private static let needles = #"layoutNotice|LayoutNotice|LAYOUT_NOTICE|ControlsLaunchNotice|pause-layout-notice|btn-pause-layout|noticeOK|noticeChange|withLaunchNoticeSeen|isLayoutNoticeDue|layoutOkFocused|launchNoticeSeen|noticeDefaultsVersion"#
 
+    // MARK: F5.5, the Ship 1 lines retired with ControlsRetiredCopy
+
+    func testTheRetiredCopyFileIsGoneAndItsLinesStillTranslateThroughTheirTemplates() throws {
+        let path = ControlMergeTests.root.appendingPathComponent("native-apple/Sources/MouthLifeCore/Config/ControlsRetiredCopy.swift").path
+        XCTAssertFalse(FileManager.default.fileExists(atPath: path))
+        let hits = try (files(under: "native-apple/Sources") + files(under: "native-apple/MouthLifeApp")).filter { file in
+            try String(contentsOfFile: file, encoding: .utf8).contains("enum ControlsRetiredCopy")
+        }
+        XCTAssertEqual(hits, [])
+        let catalogs = try source("native-apple/Sources/MouthLifeCore/Config/L10nCatalogs.swift")
+        for english in ["Use the arrow keys or WASD to move. Hold Space to scrub.", "🧵 Right-click to Zip!", "Scrub enamel → bring back colonies → Surge [Q]!"] {
+            XCTAssertFalse(catalogs.contains("\"\(english)\":"), english)
+        }
+        // F5-A14: the native matcher fills the templates that stay.
+        let json = try XCTUnwrap(L10nCatalogs.json(for: "de"))
+        let de = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: String])
+        let m = L10nMatcher(catalog: de)
+        XCTAssertEqual(m.translate("Scrub enamel → bring back colonies → Surge [Q]!"),
+                       try XCTUnwrap(de["Scrub enamel → bring back colonies → Surge [{0}]!"]).replacingOccurrences(of: "{0}", with: "Q"))
+        XCTAssertEqual(m.translate("🧵 Right-click to Zip!"),
+                       try XCTUnwrap(de["🧵 {0} to Zip!"]).replacingOccurrences(of: "{0}", with: try XCTUnwrap(de["Right-click"])))
+    }
+
     // MARK: A43
 
     func testNoNoticeCodeIsLeftInEitherEdition() throws {
