@@ -400,10 +400,10 @@ public enum TutorialGuide {
     /// A picture card's hints as drawn, with the live keycaps of `legend` (2.5; none on touch and
     /// mouse). An optional hint whose keycaps come back empty is left out (DESIGN-212 G1: the
     /// controller's Auto-scrub on/off with nothing bound to it). Web twin: `tutorialHintsDrawn`.
-    public static func drawnHints(for page: TutorialPage, scheme: TutorialInputScheme, scrubMode: ScrubMode,
+    public static func drawnHints(for page: TutorialPage, scheme: TutorialInputScheme, scrubMode: ScrubMode, swapSticks: Bool,
                                   _ legend: StageLegend.Context) -> [TutorialDrawnHint] {
         controls(for: page, scheme: scheme, scrubMode: scrubMode).compactMap { hint in
-            let keys = StageLegend.tutorialKeycapSlots(hint.caps, scheme: scheme, legend)
+            let keys = StageLegend.tutorialKeycapSlots(hint.caps, scheme: scheme, legend, swapSticks: swapSticks)
             return hint.optional && keys.isEmpty ? nil : TutorialDrawnHint(keys: keys, label: hint.label)
         }
     }

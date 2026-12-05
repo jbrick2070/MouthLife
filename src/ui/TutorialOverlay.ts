@@ -13,7 +13,7 @@ import type { ScrubMode } from '../engine/controls/controlBindings';
 import type { GamepadSnapshot } from '../engine/GamepadInput';
 import { readMenuGamepad } from '../engine/pauseMenuGamepad';
 import { uiTranslator } from '../i18n/uiTranslator';
-import { currentLegendContext, type LegendContext, tutorialKeycaps, webScrubMode } from './controlLabels';
+import { currentLegendContext, type LegendContext, tutorialKeycaps, webScrubMode, webSwapSticks } from './controlLabels';
 import { isCompactViewport, isEditableEventTarget } from './hudHelpers';
 
 /**
@@ -159,13 +159,13 @@ export function tutorialControlsLinkHtml(pageId: TutorialPageId, canOpenControls
   return button || line ? `<div class="tutorial-controls-links">${button}${line}</div>` : '';
 }
 
-function rowsHtml(page: TutorialPage, scheme: TutorialInputScheme, legend: LegendContext, scrubMode: ScrubMode): string {
+function rowsHtml(page: TutorialPage, scheme: TutorialInputScheme, legend: LegendContext, scrubMode: ScrubMode, swapSticks: boolean): string {
   if (page.buttonRows) {
     const keyed = scheme === 'keys' || scheme === 'pad' ? scheme : null;
     return page.buttonRows
       .map((row) => {
         const picture = keyed
-          ? `<span class="tutorial-row-keys">${keycapsHtml(tutorialKeycaps(tutorialButtonCaps(row.action, scrubMode), keyed, legend))}</span>`
+          ? `<span class="tutorial-row-keys">${keycapsHtml(tutorialKeycaps(tutorialButtonCaps(row.action, scrubMode), keyed, legend, swapSticks))}</span>`
           : `<span class="tutorial-row-pic">${tutorialButtonReplicaHtml(row.action)}</span>`;
         return `<li class="tutorial-row${keyed ? ' tutorial-row-keyed' : ''}">${picture}<span class="tutorial-row-text"><strong>${escapeHtml(row.name)}</strong><span>${escapeHtml(row.tip)}</span></span></li>`;
       })
@@ -186,31 +186,34 @@ export function isTutorialListPage(page: TutorialPage): boolean {
 
 /**
  * The keys and buttons come from `legend` (2.3c), by default the page's live table, layout and
- * controller; the move row follows `scrubMode`, the mode in force for the scheme's class (DESIGN-212 G1).
+ * controller; the move row follows `scrubMode`, the mode in force for the scheme's class (DESIGN-212 G1),
+ * and the controller's move keycap `swapSticks`, which the caller passes (F5.4).
  */
 export function buildTutorialRowsHtml(
   page: TutorialPage,
   scheme: TutorialInputScheme,
   scrubMode: ScrubMode,
+  swapSticks: boolean,
   legend: LegendContext = currentLegendContext(),
 ): string {
-  return rowsHtml(page, scheme, legend, scrubMode);
+  return rowsHtml(page, scheme, legend, scrubMode, swapSticks);
 }
 
 /**
  * A picture card's hints as drawn: each with its keycaps on the keyboard and controller guides
  * (2.3c; none on touch and mouse). An optional hint whose keycaps come back empty is left out
  * (DESIGN-212 G1: the controller's Auto-scrub on/off with nothing bound to it).
- * Native twin: `TutorialGuide.drawnHints(for:scheme:scrubMode:_:)`.
+ * Native twin: `TutorialGuide.drawnHints(for:scheme:scrubMode:swapSticks:_:)`.
  */
 export function tutorialHintsDrawn(
   page: TutorialPage,
   scheme: TutorialInputScheme,
   scrubMode: ScrubMode,
+  swapSticks: boolean,
   legend: LegendContext,
 ): { keys: string[]; label: string }[] {
   return tutorialControlsFor(page, scheme, scrubMode)
-    .map((h) => ({ h, keys: scheme === 'keys' || scheme === 'pad' ? tutorialKeycaps(h.caps ?? [], scheme, legend) : [] }))
+    .map((h) => ({ h, keys: scheme === 'keys' || scheme === 'pad' ? tutorialKeycaps(h.caps ?? [], scheme, legend, swapSticks) : [] }))
     .filter(({ h, keys }) => !(h.optional && keys.length === 0))
     .map(({ h, keys }) => ({ keys, label: h.label }));
 }
@@ -450,8 +453,10 @@ export class TutorialOverlay {
     const legend = currentLegendContext();
     // DESIGN-212 G1: the scrub mode in force for this scheme's class, read with the table.
     const scrubMode = webScrubMode(this.opts.scheme);
+    // F5.4: the stored Swap sticks, read once and passed to every keycap.
+    const swapSticks = webSwapSticks();
 
-    const hintsHtml = tutorialHintsDrawn(page, this.opts.scheme, scrubMode, legend)
+    const hintsHtml = tutorialHintsDrawn(page, this.opts.scheme, scrubMode, swapSticks, legend)
       .map((h) => `<span class="tutorial-hint">${keycapsHtml(h.keys)}<span>${escapeHtml(h.label)}</span></span>`)
       .join('');
 
@@ -460,7 +465,7 @@ export class TutorialOverlay {
     ).join('');
 
     const pictureHtml = isList
-      ? `<ul class="tutorial-rows">${rowsHtml(page, this.opts.scheme, legend, scrubMode)}</ul>`
+      ? `<ul class="tutorial-rows">${rowsHtml(page, this.opts.scheme, legend, scrubMode, swapSticks)}</ul>`
       : `<button type="button" id="tutorial-stage" class="tutorial-stage" aria-label="${TUTORIAL_COPY.replayDemo}">
           ${buildTutorialStageHtml(page)}
         </button>`;

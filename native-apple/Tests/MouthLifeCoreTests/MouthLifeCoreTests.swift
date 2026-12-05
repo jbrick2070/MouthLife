@@ -1070,10 +1070,10 @@ final class MouthLifeCoreTests: XCTestCase {
         // with Menu for the controller's pause (not Start).
         let legacy = StageLegend.Context(table: StageControls.table(stored: nil, platform: .mac, version: .legacy), scheme: .wasd,
                                          labeler: ControlLabeler(family: .xbox), defaults: ControlBindings.defaults(.legacy, .mac))
-        XCTAssertEqual(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .move, scrubMode: .hold), scheme: .keys, legacy), ["W", "A", "S", "D", "Space"])
-        XCTAssertEqual(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .pause, scrubMode: .hold), scheme: .pad, legacy), ["Menu"])
-        XCTAssertTrue(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .floss, scrubMode: .hold), scheme: .touch, legacy).isEmpty)
-        XCTAssertTrue(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .floss, scrubMode: .hold), scheme: .mouse, legacy).isEmpty)
+        XCTAssertEqual(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .move, scrubMode: .hold), scheme: .keys, legacy, swapSticks: false), ["W", "A", "S", "D", "Space"])
+        XCTAssertEqual(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .pause, scrubMode: .hold), scheme: .pad, legacy, swapSticks: false), ["Menu"])
+        XCTAssertTrue(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .floss, scrubMode: .hold), scheme: .touch, legacy, swapSticks: false).isEmpty)
+        XCTAssertTrue(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .floss, scrubMode: .hold), scheme: .mouse, legacy, swapSticks: false).isEmpty)
     }
 
     func testTutorialFlipbookTakesTurnsAndFades() {

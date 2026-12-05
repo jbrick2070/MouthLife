@@ -122,12 +122,26 @@ describe('the How to Play move keycap with Swap sticks on (§6, "R-Stick")', () 
     expect(tutorialKeycaps(['move'], 'pad', { ...ctx(), t }, true)).toEqual(['Stick D']);
   });
 
-  it('by default it reads the stored Swap sticks (the same value the stage plays with)', () => {
+  it('the guide passes the stored Swap sticks (the same value the stage plays with); the keycaps never read storage (F5.4)', () => {
     expect(webSwapSticks(memoryStorage({ [CONTROLS_STORAGE_KEY]: '{"v":1,"swapSticks":true}' }))).toBe(true);
     expect(webSwapSticks(memoryStorage({}))).toBe(false);
     expect(webSwapSticks(null)).toBe(false);
+    // No default: the caller states the value, whatever storage holds.
+    expect(tutorialKeycaps.length).toBe(4);
     vi.stubGlobal('localStorage', memoryStorage({ [CONTROLS_STORAGE_KEY]: '{"v":1,"swapSticks":true}' }));
-    expect(tutorialKeycaps(['move'], 'pad', ctx())).toEqual(['R-Stick']);
+    expect(tutorialKeycaps(['move'], 'pad', ctx(), false)).toEqual(['L-Stick']);
+    expect(read('src/ui/controlLabels.ts')).not.toMatch(/swapSticks: boolean = webSwapSticks\(\)/);
+    // The guide reads the stored value once per render and passes it to every keycap.
+    const overlay = read('src/ui/TutorialOverlay.ts');
+    expect(overlay).toContain('const swapSticks = webSwapSticks();');
+    expect(overlay).toContain('tutorialHintsDrawn(page, this.opts.scheme, scrubMode, swapSticks, legend)');
+    expect(overlay).toContain('rowsHtml(page, this.opts.scheme, legend, scrubMode, swapSticks)');
+    expect(overlay).toContain('tutorialKeycaps(tutorialButtonCaps(row.action, scrubMode), keyed, legend, swapSticks)');
+    expect(overlay).toContain("tutorialKeycaps(h.caps ?? [], scheme, legend, swapSticks)");
+    // webSwapSticks is read only by the guide (its own definition aside).
+    const readers = ['src/ui/TutorialOverlay.ts', 'src/ui/controlLabels.ts', 'src/ui/ControlsOverlay.ts', 'src/ui/controlsScreen.ts', 'src/main.ts', 'src/ui/CompanionHubOverlay.ts']
+      .filter((p) => read(p).includes('webSwapSticks('));
+    expect(readers).toEqual(['src/ui/TutorialOverlay.ts', 'src/ui/controlLabels.ts']);
   });
 });
 

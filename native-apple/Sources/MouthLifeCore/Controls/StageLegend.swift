@@ -163,16 +163,16 @@ public enum StageLegend {
     }
 
     /// The keycaps for a tutorial line: move is the four keys (or the stick that moves: "R-Stick" with
-    /// Swap sticks on, read from the store unless given), the rest the legend's slot. The keyboard's
+    /// Swap sticks on; the caller passes the stored value, F5.4), the rest the legend's slot. The keyboard's
     /// Floss leaves out right-click (the card says "or right-click"). Touch and mouse draw the
     /// on-screen buttons instead (no keycaps).
     public static func tutorialKeycaps(_ refs: [TutorialKeyRef], scheme: TutorialInputScheme, _ ctx: Context,
-                                       swapSticks: Bool = StageLegend.storedSwapSticks()) -> [String] {
+                                       swapSticks: Bool) -> [String] {
         tutorialKeycapSlots(refs, scheme: scheme, ctx, swapSticks: swapSticks).map(\.label)
     }
 
     public static func tutorialKeycapSlots(_ refs: [TutorialKeyRef], scheme: TutorialInputScheme, _ ctx: Context,
-                                           swapSticks: Bool = StageLegend.storedSwapSticks()) -> [Keycap] {
+                                           swapSticks: Bool) -> [Keycap] {
         guard scheme == .keys || scheme == .pad else { return [] }
         let c = ctx.with(scheme: scheme == .pad ? .pad : .wasd)
         var out: [Keycap] = []

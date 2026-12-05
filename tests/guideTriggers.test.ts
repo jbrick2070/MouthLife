@@ -103,6 +103,13 @@ describe('A52: the guide cards follow the scrub mode in force (fixture hints, bu
 });
 
 describe('A53: the keycaps the guide draws from a v2 table (fixture keycaps)', () => {
+  it('the drawn hints and the rows take Swap sticks from the caller, with no default (F5.4)', () => {
+    expect(tutorialHintsDrawn.length).toBe(5);
+    expect(tutorialKeycaps.length).toBe(4);
+    // buildTutorialRowsHtml(page, scheme, scrubMode, swapSticks, legend = live): four before the default.
+    expect(buildTutorialRowsHtml.length).toBe(4);
+  });
+
   it.each(fixture.keycaps.map((c) => [c.name, c] as const))('%s', (_n, c) => {
     const model = parseControlModel(c.stored, 'v2');
     const table = effectiveTable(model, 'web', 'v2');
@@ -116,14 +123,14 @@ describe('A53: the keycaps the guide draws from a v2 table (fixture keycaps)', (
     });
     const mode = webScrubMode(c.scheme, memoryStorage(c.stored === null ? {} : { [CONTROLS_STORAGE_KEY]: c.stored }), 'v2');
     expect(mode).toBe(c.scheme === 'pad' ? model.padScrubMode : model.scrubMode);
-    expect(tutorialHintsDrawn(page('dive'), c.scheme, mode, legend)).toEqual(c.expect.dive.map((h) => ({ keys: h.caps, label: h.label })));
-    expect(tutorialKeycaps(tutorialButtonCaps('move', mode), c.scheme, legend)).toEqual(c.expect.move);
+    expect(tutorialHintsDrawn(page('dive'), c.scheme, mode, model.swapSticks, legend)).toEqual(c.expect.dive.map((h) => ({ keys: h.caps, label: h.label })));
+    expect(tutorialKeycaps(tutorialButtonCaps('move', mode), c.scheme, legend, model.swapSticks)).toEqual(c.expect.move);
     for (const tool of ['floss', 'surge', 'scan'] as const) {
-      expect(tutorialHintsDrawn(page(tool), c.scheme, mode, legend).flatMap((h) => h.keys), tool).toEqual(c.expect[tool]);
+      expect(tutorialHintsDrawn(page(tool), c.scheme, mode, model.swapSticks, legend).flatMap((h) => h.keys), tool).toEqual(c.expect[tool]);
     }
-    expect(tutorialKeycaps(tutorialButtonCaps('pause', mode), c.scheme, legend)).toEqual(c.expect.pause);
+    expect(tutorialKeycaps(tutorialButtonCaps('pause', mode), c.scheme, legend, model.swapSticks)).toEqual(c.expect.pause);
     // The controls card's move row draws the same keycaps.
-    const rows = buildTutorialRowsHtml(page('buttons'), c.scheme, mode, legend);
+    const rows = buildTutorialRowsHtml(page('buttons'), c.scheme, mode, model.swapSticks, legend);
     const moveRow = rows.split('</li>')[0];
     expect((moveRow.match(/<kbd [^>]*>([^<]*)<\/kbd>/g) ?? []).map((k) => k.replace(/<[^>]+>/g, ''))).toEqual(
       c.expect.move.map((k) => k.replace(/&/g, '&amp;').replace(/'/g, '&#39;'))

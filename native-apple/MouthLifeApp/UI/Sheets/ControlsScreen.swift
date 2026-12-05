@@ -1275,7 +1275,7 @@ struct ControlsScreen: View {
     private func callout(_ number: Int, button: TutorialButtonAction?) -> some View {
         ZStack(alignment: .topTrailing) {
             if let button {
-                TutorialButtonPicture(action: button, scheme: .touch, scrubMode: scrubMode)
+                TutorialButtonPicture(action: button, scheme: .touch, scrubMode: scrubMode, swapSticks: remap.model.swapSticks)
                     .scaleEffect(0.72)
                     .frame(width: 36, height: 36)
             } else if number == 7 {

@@ -23,6 +23,8 @@ public struct TutorialView: View {
     /// The scrub mode in force for each class (DESIGN-212 G1): the keys cards read `keys`, the
     /// controller cards `pad`; touch and mouse cards read neither.
     public let scrubModes: (keys: ScrubMode, pad: ScrubMode)
+    /// Swap sticks for the controller's move keycap (F5.4: the core keycaps take it from here).
+    public let swapSticks: Bool
     public let reduceMotion: Bool
     public let onDemoSound: (TutorialPageId) -> Void
     public let onPageTurn: () -> Void
@@ -41,6 +43,7 @@ public struct TutorialView: View {
         startPage: TutorialPageId = .home,
         scheme: TutorialInputScheme = TutorialView.inUseScheme,
         scrubModes: (keys: ScrubMode, pad: ScrubMode) = TutorialView.storedScrubModes,
+        swapSticks: Bool = StageLegend.storedSwapSticks(),
         reduceMotion: Bool,
         onDemoSound: @escaping (TutorialPageId) -> Void,
         onPageTurn: @escaping () -> Void,
@@ -53,6 +56,7 @@ public struct TutorialView: View {
         _pageIndex = State(initialValue: TutorialGuide.pageIndex(of: startPage))
         self.scheme = scheme
         self.scrubModes = scrubModes
+        self.swapSticks = swapSticks
         self.reduceMotion = reduceMotion
         self.onDemoSound = onDemoSound
         self.onPageTurn = onPageTurn
@@ -228,7 +232,7 @@ public struct TutorialView: View {
         // The live keys or buttons (2.5): the table, the layout and the controller's names; the
         // words follow the scrub mode in force (DESIGN-212 G1).
         let legend = ControlLegendProvider.context(scheme: .wasd)
-        let hints = TutorialGuide.drawnHints(for: page, scheme: scheme, scrubMode: scrubMode, legend)
+        let hints = TutorialGuide.drawnHints(for: page, scheme: scheme, scrubMode: scrubMode, swapSticks: swapSticks, legend)
         return VStack(spacing: 6) {
             ForEach(Array(hints.enumerated()), id: \.offset) { _, hint in
                 HStack(spacing: 6) {
@@ -260,7 +264,7 @@ public struct TutorialView: View {
             }
             ForEach(page.buttonRows) { row in
                 TutorialRowView(name: row.name, tip: row.tip, compact: compact) {
-                    TutorialButtonPicture(action: row.action, scheme: scheme, scrubMode: scrubMode)
+                    TutorialButtonPicture(action: row.action, scheme: scheme, scrubMode: scrubMode, swapSticks: swapSticks)
                         .frame(minWidth: side, minHeight: side)
                 }
             }
@@ -635,10 +639,12 @@ struct TutorialButtonPicture: View {
     /// The scrub mode in force for the scheme's class (DESIGN-212 G1, §4.3: every caller states it);
     /// the Touch picture never reads it.
     let scrubMode: ScrubMode
+    /// Swap sticks for the controller's move keycap, from the caller (F5.4).
+    let swapSticks: Bool
 
     var body: some View {
         let keys = StageLegend.tutorialKeycapSlots(TutorialGuide.buttonCaps(for: action, scrubMode: scrubMode), scheme: scheme,
-                                                   ControlLegendProvider.context(scheme: .wasd))
+                                                   ControlLegendProvider.context(scheme: .wasd), swapSticks: swapSticks)
         if keys.isEmpty {
             replica
         } else {

@@ -70,17 +70,19 @@ final class GuideTriggersTests: XCTestCase {
             )
             let scrub = scheme == .pad ? model.padScrubMode : model.scrubMode
             let expect = c["expect"] as! [String: Any]
-            let dive = TutorialGuide.drawnHints(for: page("dive"), scheme: scheme, scrubMode: scrub, legend)
+            let dive = TutorialGuide.drawnHints(for: page("dive"), scheme: scheme, scrubMode: scrub, swapSticks: model.swapSticks, legend)
             let wantDive = (expect["dive"] as! [[String: Any]]).map { ($0["caps"] as! [String], $0["label"] as! String) }
             XCTAssertEqual(dive.map { $0.keys.map(\.label) }, wantDive.map(\.0), name)
             XCTAssertEqual(dive.map(\.label), wantDive.map(\.1), name)
-            XCTAssertEqual(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .move, scrubMode: scrub), scheme: scheme, legend),
+            XCTAssertEqual(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .move, scrubMode: scrub), scheme: scheme, legend,
+                                                   swapSticks: model.swapSticks),
                            expect["move"] as! [String], name)
             for tool in ["floss", "surge", "scan"] {
-                let keys = TutorialGuide.drawnHints(for: page(tool), scheme: scheme, scrubMode: scrub, legend).flatMap { $0.keys.map(\.label) }
+                let keys = TutorialGuide.drawnHints(for: page(tool), scheme: scheme, scrubMode: scrub, swapSticks: model.swapSticks, legend).flatMap { $0.keys.map(\.label) }
                 XCTAssertEqual(keys, expect[tool] as! [String], "\(name) \(tool)")
             }
-            XCTAssertEqual(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .pause, scrubMode: scrub), scheme: scheme, legend),
+            XCTAssertEqual(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .pause, scrubMode: scrub), scheme: scheme, legend,
+                                                   swapSticks: model.swapSticks),
                            expect["pause"] as! [String], name)
         }
     }

@@ -90,7 +90,7 @@ describe('How to Play guide: the cards', () => {
     // slots) and buttons (RT scrubs, A Flosses, X Scans); Start reads Menu (K10).
     const legend = legendContext({ table: webControlTable(null), scheme: 'wasd', family: 'xbox' });
     const keysOn = (id: TutorialPageId, scheme: 'keys' | 'pad') =>
-      tutorialControlsFor(page(id), scheme, 'hold').flatMap((h) => tutorialKeycaps(h.caps ?? [], scheme, legend));
+      tutorialControlsFor(page(id), scheme, 'hold').flatMap((h) => tutorialKeycaps(h.caps ?? [], scheme, legend, false));
     expect(keysOn('dive', 'keys')).toEqual(['W', 'A', 'S', 'D', 'Space']);
     expect(keysOn('floss', 'keys')).toEqual(['L']);
     expect(keysOn('surge', 'keys')).toEqual([';']);
@@ -103,7 +103,7 @@ describe('How to Play guide: the cards', () => {
     expect(keysOn('scan', 'pad')).toEqual(['X']);
     // The controls card agrees with the tool cards.
     const card = (scheme: 'keys' | 'pad') =>
-      Object.fromEntries((['move', 'floss', 'surge', 'scan', 'pause'] as const).map((action) => [action, tutorialKeycaps(tutorialButtonCaps(action, 'hold'), scheme, legend)]));
+      Object.fromEntries((['move', 'floss', 'surge', 'scan', 'pause'] as const).map((action) => [action, tutorialKeycaps(tutorialButtonCaps(action, 'hold'), scheme, legend, false)]));
     expect(card('keys')).toEqual({
       move: ['W', 'A', 'S', 'D', 'Space'],
       floss: ['L'],
@@ -200,7 +200,7 @@ describe('How to Play guide: real pictures of the game', () => {
       'Saliva spring',
       'Supply beacon',
     ]);
-    const html = buildTutorialRowsHtml(page('enemies'), 'touch', 'hold');
+    const html = buildTutorialRowsHtml(page('enemies'), 'touch', 'hold', false);
     expect((html.match(/<li /g) ?? []).length).toBe(5);
     expect((html.match(/<img /g) ?? []).length).toBe(5);
   });
@@ -208,17 +208,17 @@ describe('How to Play guide: real pictures of the game', () => {
   it('shows the controls as on-screen buttons for touch, and as keys for keyboard and controller', () => {
     const controls = page('buttons');
     expect(controls.buttonRows?.map((r) => r.action)).toEqual(['move', 'floss', 'surge', 'scan', 'pause']);
-    const touch = buildTutorialRowsHtml(controls, 'touch', 'hold');
+    const touch = buildTutorialRowsHtml(controls, 'touch', 'hold', false);
     expect(touch).toContain('tut-btn-pad');
     expect(touch).not.toContain('<kbd');
     // 2.3c: the keys come from the live table (legacy here, US labels, an Xbox pad): Pause shows the
     // legend rule's P, and the controller's Start reads Menu (K10).
     const legend = legendContext({ table: webControlTable(null), scheme: 'wasd', family: 'xbox' });
-    const keys = buildTutorialRowsHtml(controls, 'keys', 'hold', legend);
+    const keys = buildTutorialRowsHtml(controls, 'keys', 'hold', false, legend);
     expect(keys).toContain('>Space</kbd>');
     expect(keys).toContain('>P</kbd>');
     expect(keys).not.toContain('tut-btn-pad');
-    const pad = buildTutorialRowsHtml(controls, 'pad', 'hold', legend);
+    const pad = buildTutorialRowsHtml(controls, 'pad', 'hold', false, legend);
     expect(pad).toContain('>L-Stick</kbd>');
     expect(pad).toContain('>Menu</kbd>');
   });
