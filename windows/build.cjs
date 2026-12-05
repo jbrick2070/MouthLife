@@ -81,7 +81,11 @@ async function main() {
   console.log(evidencePath);
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  main().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { electronArchiveSHA256, sha256 };

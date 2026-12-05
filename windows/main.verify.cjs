@@ -13,8 +13,8 @@ const familyRoot = win32.join(localAppData, 'Packages', family);
 const backupName = 'backup.mouthlife.json';
 const source = readFileSync(path.join(__dirname, 'main.cjs'), 'utf8');
 
-async function launch({ msix = true, downloads = 'D:\\Downloads', identity = family,
-  appendFile = () => {}, assetsUnavailable = false } = {}) {
+async function launch({ msix = true, downloads = 'D:\\Downloads', packageFamily = family,
+  identity = packageFamily, appendFile = () => {}, assetsUnavailable = false } = {}) {
   const directories = [];
   const settings = new Map();
   const exitCodes = [];
@@ -73,7 +73,7 @@ async function launch({ msix = true, downloads = 'D:\\Downloads', identity = fam
     'node:path': win32,
     './assets.cjs': assets,
     './outbound.json': [],
-    './package.json': msix ? { msixPackageFamilyName: family } : {},
+    './package.json': msix ? { msixPackageFamilyName: packageFamily } : {},
   };
   runInNewContext(`(function () {\n${source}\n})()`, {
     require: (name) => {
@@ -198,4 +198,34 @@ test('an identity mismatch or unavailable assets still prevents startup', async 
   });
   assert.deepEqual(failedSetup.exitCodes, [1]);
   assert.deepEqual(failedSetup.loaded, []);
+});
+
+test('scratch and Store package families keep saves in LocalState and backups outside package data', async () => {
+  const identity = require('./msix/identity.cjs');
+  const config = structuredClone(identity.loadIdentityConfig());
+  Object.assign(config.profiles.store, {
+    name: '12345MouthLifeOrg.MouthLife',
+    publisher: 'CN=0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9',
+    publisherDisplayName: 'MouthLife Org',
+    displayName: 'MouthLife: The Plaque Dimension',
+  });
+  config.profiles.store.packageFamilyName = identity.packageFamilyName(config.profiles.store.name,
+    config.profiles.store.publisher);
+  const profiles = ['scratch', 'store'].map((name) => identity.resolveProfile(config, name));
+  for (const { extraMetadata, packageFamilyName } of profiles) {
+    const root = win32.join(localAppData, 'Packages', packageFamilyName);
+    const userDownloads = 'C:\\Users\\Player\\Downloads';
+    const host = await launch({ packageFamily: extraMetadata.msixPackageFamilyName, downloads: userDownloads });
+    assert.deepEqual(host.exitCodes, [], packageFamilyName);
+    assert.equal(host.settings.get('userData'), win32.join(root, 'LocalState', 'MouthLife'));
+    assert.deepEqual(host.download(), { blocked: false, defaults: [win32.join(userDownloads, backupName)] });
+
+    const redirected = await launch({ packageFamily: packageFamilyName,
+      downloads: win32.join(root, 'LocalCache', 'Local', 'Downloads') });
+    assert.deepEqual(redirected.download(), { blocked: false, defaults: [] });
+    const other = profiles.find((profile) => profile.packageFamilyName !== packageFamilyName);
+    const crossed = await launch({ packageFamily: packageFamilyName, identity: other.packageFamilyName });
+    assert.deepEqual(crossed.exitCodes, [1]);
+    assert.deepEqual(crossed.directories, []);
+  }
 });

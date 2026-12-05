@@ -1,0 +1,207 @@
+// Stages every MSIX package input for one identity profile and writes package-inputs.json, a
+// content hash manifest. Runs on any build host with Node built-ins. The Windows-side
+// build-msix.ps1 then assembles the Electron layout (layout.cjs), packs and signs.
+//
+//   node windows/msix/stage.cjs --profile scratch|store [--version a.b.c.d] [--web <built dir>]
+const { execFileSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const identity = require('./identity.cjs');
+const { renderTiles } = require('./tiles.cjs');
+
+const windowsDir = path.dirname(__dirname);
+const repository = path.dirname(windowsDir);
+const hostFiles = ['main.cjs', 'assets.cjs', 'outbound.json', 'package.json'];
+// Pinned in build.cjs as well; the stage tests and layout.cjs check that the two agree.
+const electronArchiveSHA256 = 'e7677a96d51a3c6f4eb6b3d9fc68600f50720e31b9d9ce2f5afab1bbe091348d';
+
+const secretNames = [
+  /\.(?:pfx|p12|pvk|snk|spc|pem|key|p8|jks|keystore|mobileprovision|cer|crt|der|csr)$/i,
+  /^\.env(?:\..*)?$/i,
+  /^\.npmrc$/i,
+  /(?:secret|password|passwd|credential|private[-_.]?key)/i,
+];
+// PEM and PGP private keys. Written so this file never matches itself.
+const secretContent = /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY(?: BLOCK)?-----/;
+
+function sha256(data) {
+  return createHash('sha256').update(data).digest('hex');
+}
+
+function listFiles(directory) {
+  return fs.readdirSync(directory, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() || entry.isSymbolicLink())
+    .map((entry) => path.relative(directory, path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
+    .sort();
+}
+
+function findSecretLikeFiles(directory, { content = true } = {}) {
+  const found = [];
+  for (const file of listFiles(directory)) {
+    const full = path.join(directory, file);
+    const base = path.posix.basename(file);
+    if (secretNames.some((pattern) => pattern.test(base))) {
+      found.push(file);
+      continue;
+    }
+    const info = fs.lstatSync(full);
+    if (content && info.isFile() && info.size <= 4 * 1024 * 1024 && secretContent.test(fs.readFileSync(full, 'latin1'))) {
+      found.push(file);
+    }
+  }
+  return found;
+}
+
+function assertSafeOutput(outDir) {
+  const resolved = path.resolve(outDir);
+  const protectedDirs = [path.parse(resolved).root, os.homedir(), repository, windowsDir, __dirname,
+    path.join(repository, 'public'), path.join(repository, 'src')];
+  const toRepository = path.relative(resolved, repository);
+  const containsRepository = !toRepository.startsWith('..') && !path.isAbsolute(toRepository);
+  if (protectedDirs.some((dir) => path.resolve(dir) === resolved) || containsRepository) {
+    throw new Error(`Refusing to replace the MSIX output directory ${resolved}.`);
+  }
+  return resolved;
+}
+
+function copyWeb(webDir, target) {
+  const source = fs.realpathSync(webDir);
+  if (!fs.existsSync(path.join(source, 'index.html'))) throw new Error(`${source} is not a built web payload.`);
+  for (const file of listFiles(source)) {
+    // The packaged host serves local files and skips the browser service worker (see build.cjs).
+    if (file === 'sw.js') continue;
+    const from = path.join(source, file);
+    if (!fs.lstatSync(from).isFile()) throw new Error(`The web payload has a link at ${file}.`);
+    const to = path.join(target, ...file.split('/'));
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    fs.copyFileSync(from, to);
+  }
+}
+
+function buildWeb() {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'mouthlife-msix-web-'));
+  const options = { cwd: repository, stdio: 'inherit' };
+  if (process.env.npm_execpath) {
+    // Same command as build.cjs uses for the NSIS installer.
+    execFileSync(process.execPath, [process.env.npm_execpath, 'run', 'build', '--', '--outDir', temp, '--emptyOutDir'], options);
+  } else {
+    // The root "build" script, without a shell, so paths with spaces stay intact.
+    execFileSync(process.execPath, [path.join(repository, 'node_modules', 'typescript', 'bin', 'tsc'), '--noEmit'], options);
+    execFileSync(process.execPath, [path.join(repository, 'node_modules', 'vite', 'bin', 'vite.js'), 'build',
+      '--outDir', temp, '--emptyOutDir'], options);
+  }
+  return temp;
+}
+
+function sourceRevision() {
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: repository, encoding: 'utf8' }).trim();
+    return { revision: git('rev-parse', 'HEAD'), workingTreeDirty: Boolean(git('status', '--porcelain')) };
+  } catch {
+    return { revision: 'unknown', workingTreeDirty: true };
+  }
+}
+
+function stageCandidate({ profileName, version, webDir, outDir, config = identity.loadIdentityConfig() }) {
+  // Validate everything before touching the output directory.
+  identity.assertProfilesDistinct(config);
+  const profile = identity.resolveProfile(config, profileName, { version });
+  const output = assertSafeOutput(outDir ?? path.join(windowsDir, '.build', 'msix', profileName));
+  if (!webDir) throw new Error('A built web payload directory is required.');
+  const template = fs.readFileSync(path.join(__dirname, 'AppxManifest.template.xml'), 'utf8');
+  const manifest = identity.renderManifest(template, profile);
+  const tiles = renderTiles(fs.readFileSync(path.join(repository, 'public', 'icon-512.png')));
+  const webSecrets = findSecretLikeFiles(webDir);
+  if (webSecrets.length) throw new Error(`Refusing to stage secret-looking files: ${webSecrets.join(', ')}`);
+
+  fs.rmSync(output, { recursive: true, force: true });
+  const stage = path.join(output, 'stage');
+  fs.mkdirSync(path.join(stage, 'Assets'), { recursive: true });
+  fs.writeFileSync(path.join(stage, 'AppxManifest.xml'), manifest);
+  for (const tile of tiles) fs.writeFileSync(path.join(stage, 'Assets', tile.file), tile.data);
+  copyWeb(webDir, path.join(stage, 'resources', 'mouthlife'));
+  fs.mkdirSync(path.join(stage, 'host'));
+  for (const file of hostFiles) fs.copyFileSync(path.join(windowsDir, file), path.join(stage, 'host', file));
+  fs.writeFileSync(path.join(stage, 'host', 'extra-metadata.json'), JSON.stringify(profile.extraMetadata, null, 2) + '\n');
+  fs.mkdirSync(path.join(stage, 'helper'));
+  fs.copyFileSync(path.join(__dirname, 'package-family.c'), path.join(stage, 'helper', 'package-family.c'));
+
+  const staged = findSecretLikeFiles(stage);
+  if (staged.length) {
+    fs.rmSync(output, { recursive: true, force: true });
+    throw new Error(`Refusing to stage secret-looking files: ${staged.join(', ')}`);
+  }
+
+  const files = listFiles(stage).map((file) => {
+    const data = fs.readFileSync(path.join(stage, ...file.split('/')));
+    return { path: file, size: data.length, sha256: sha256(data) };
+  });
+  const metadata = JSON.parse(fs.readFileSync(path.join(windowsDir, 'package.json'), 'utf8'));
+  const inputs = {
+    schema: 1,
+    identity: {
+      profile: profile.profile,
+      store: profile.store,
+      name: profile.name,
+      publisher: profile.publisher,
+      publisherDisplayName: profile.publisherDisplayName,
+      displayName: profile.displayName,
+      version: profile.version,
+      applicationId: profile.applicationId,
+      executable: `${profile.executable}.exe`,
+      packageFamilyName: profile.packageFamilyName,
+      aumid: profile.aumid,
+    },
+    source: sourceRevision(),
+    electron: { version: metadata.build.electronVersion, archiveSHA256: electronArchiveSHA256 },
+    files,
+    inputsSHA256: sha256(JSON.stringify(files)),
+  };
+  fs.writeFileSync(path.join(output, 'package-inputs.json'), JSON.stringify(inputs, null, 2) + '\n');
+  return inputs;
+}
+
+function parseArguments(argv) {
+  const options = {};
+  for (let index = 0; index < argv.length; index += 2) {
+    const [flag, value] = [argv[index], argv[index + 1]];
+    const key = { '--profile': 'profileName', '--version': 'version', '--web': 'webDir', '--out': 'outDir' }[flag];
+    if (!key || value === undefined || Object.hasOwn(options, key)) {
+      throw new Error('Run node windows/msix/stage.cjs --profile scratch|store [--version a.b.c.d] [--web <built dir>] [--out <dir>]');
+    }
+    options[key] = value;
+  }
+  if (!options.profileName) throw new Error('--profile is required.');
+  return options;
+}
+
+function main() {
+  const options = parseArguments(process.argv.slice(2));
+  // Check the identity before spending time on the web build.
+  const config = identity.loadIdentityConfig();
+  identity.assertProfilesDistinct(config);
+  identity.resolveProfile(config, options.profileName, { version: options.version });
+  let builtWeb;
+  try {
+    if (!options.webDir) builtWeb = options.webDir = buildWeb();
+    const inputs = stageCandidate(options);
+    const output = path.resolve(options.outDir ?? path.join(windowsDir, '.build', 'msix', options.profileName));
+    console.log(`${inputs.identity.packageFamilyName} ${inputs.identity.version} inputs ${inputs.inputsSHA256}`);
+    console.log(path.join(output, 'package-inputs.json'));
+  } finally {
+    if (builtWeb) fs.rmSync(builtWeb, { recursive: true, force: true });
+  }
+}
+
+if (require.main === module) {
+  try {
+    main();
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}
+
+module.exports = { electronArchiveSHA256, findSecretLikeFiles, listFiles, sha256, stageCandidate };
