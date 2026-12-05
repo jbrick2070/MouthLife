@@ -6,6 +6,9 @@ import GameController
 #if canImport(UIKit)
 import UIKit
 #endif
+#if os(macOS)
+import AppKit
+#endif
 
 /// The Controls screen (DESIGN §2.13, slice 2.2g-c, K1c; web twin: src/ui/ControlsOverlay.ts): one
 /// guide-and-options page on iPhone, iPad and Mac. "How buttons work" sits above the input switcher;
@@ -40,6 +43,21 @@ struct ControlsScreen: View {
     @State private var tutorialOpen = false
     /// The controller's cursor over this screen (2.8b): the navigator owns it, not `@FocusState`.
     @StateObject private var cursor = PadCursorController()
+    /// The remap rows' model (2.8): the stored controls value, the table in force and the open
+    /// dialog. The defaults in force are `ControlModel.defaultsVersion`'s, never a literal.
+    @State private var remap = ControlsRemap(raw: ControlsScreen.storedRaw(), platform: ControlsScreen.controlPlatform,
+                                             version: ControlModel.defaultsVersion)
+    /// Which chip (or "+ Add", one past the last chip) left and right have picked in each row.
+    @State private var rowSlot: [String: Int] = [:]
+    /// Where the cursor goes back to when a dialog closes: the row that opened it.
+    @State private var panelReturn: String?
+    /// The last change, shown under the rows and announced.
+    @State private var lastResult: String?
+    #if os(macOS)
+    /// Reads keys and mouse buttons only while a dialog is open (capture, and Esc closing a dialog);
+    /// a local monitor, removed when the dialog closes (A29: nothing global).
+    @State private var captureMonitor: Any?
+    #endif
     #if os(macOS)
     /// The Shift warning is open: Left Shift was asked for and is not yet confirmed.
     @State private var shiftWarnOpen = false
@@ -101,6 +119,16 @@ struct ControlsScreen: View {
         #if os(macOS)
         screen.shiftWarnOpen = shiftWarnOpen && !leftShift
         #endif
+        if let cls = remapClass {
+            var guide = ControlsGuide.Options(platform: platform, table: table)
+            guide.scrubMode = scrubMode
+            screen.remapRows = ControlsGuide.rows(input, guide).flatMap(\.rows)
+            screen.remapClass = cls
+            screen.moveOpen = remap.movesOpen.contains(cls)
+            screen.buttonNames = cls == .pad
+        }
+        screen.panel = remap.panel
+        if let target = remap.target, case .list = remap.panel { screen.listTokens = remap.listTokens(target) }
         return ControlsScreenIDs.ordered(screen)
     }
 
@@ -109,6 +137,10 @@ struct ControlsScreen: View {
     private func screenCommand(_ command: MenuCommand) {
         switch command {
         case .back, .menu:
+            if remap.panel != nil {
+                remap.cancel()
+                return
+            }
             if tutorialOpen {
                 tutorialOpen = false
                 return
@@ -146,11 +178,36 @@ struct ControlsScreen: View {
         return choices[at + delta]
     }
 
-    /// The live table: today's defaults with Left Shift on Scrub when it is on (remap rows come in 2.8).
-    private var table: BindingTable {
-        var table = ControlBindings.defaults(.legacy, platform == .mac ? .mac : .ios)
-        if leftShift { table.kbm[.scrub] = (table.kbm[.scrub] ?? []) + ["k:225"] }
-        return table
+    /// The table in force: `ControlModel.defaultsVersion`'s defaults with the stored overrides (Left
+    /// Shift on Scrub is one of them).
+    private var table: BindingTable { remap.table }
+
+    /// The section's remap class: Keyboard & Mouse or Controller on the Mac. Touch is not
+    /// remappable, and iPhone and iPad gain their keyboard and controller sections in 3.3 and 3.4.
+    private var remapClass: BindingClass? {
+        guard platform == .mac else { return nil }
+        switch input {
+        case .kbm: return .kbm
+        case .pad: return .pad
+        case .touch: return nil
+        }
+    }
+
+    private static var controlPlatform: ControlPlatform {
+        #if os(macOS)
+        return .mac
+        #else
+        return .ios
+        #endif
+    }
+
+    /// The stored controls value. iPhone and iPad neither read nor write it in this release.
+    private static func storedRaw() -> String? {
+        #if os(macOS)
+        return UserDefaults.standard.string(forKey: ControlSettings.storageKey)
+        #else
+        return nil
+        #endif
     }
 
     private func t(_ english: String) -> String { L10n.t(english) }
@@ -218,16 +275,33 @@ struct ControlsScreen: View {
         }
         #if os(macOS)
         .onExitCommand {
-            if tutorialOpen { tutorialOpen = false } else { dismiss() }
+            if remap.panel != nil {
+                remap.cancel()
+            } else if tutorialOpen {
+                tutorialOpen = false
+            } else {
+                dismiss()
+            }
         }
         #endif
+        .overlay { panelView }
         .padCursorHost(cursor)
         .onAppear {
+            reloadRemap()
             refreshPad(switchTo: false)
             cursor.onScreenCommand = { screenCommand($0) }
             cursor.setOrder(cursorIDs)
         }
+        .onDisappear {
+            #if os(macOS)
+            stopCapture()
+            #endif
+        }
         .onChange(of: cursorIDs) { _, ids in cursor.setOrder(ids) }
+        .onChange(of: remap.panel) { old, panel in panelChanged(from: old, to: panel) }
+        // The Settings toggles and the pause line write the same value: read it again.
+        .onChange(of: scrubAuto) { _, _ in reloadRemap() }
+        .onChange(of: leftShift) { _, _ in reloadRemap() }
         #if canImport(GameController)
         .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidConnect)) { _ in refreshPad(switchTo: true) }
         .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidDisconnect)) { _ in refreshPad(switchTo: false) }
@@ -323,6 +397,15 @@ struct ControlsScreen: View {
                     .font(.system(.subheadline, design: .rounded, weight: .bold))
                     .foregroundStyle(MLTheme.textPrimary)
             }
+            if let cls = remapClass, remap.isCustom(cls) {
+                // Words and a shape, never colour alone.
+                Label(t(ControlsScreenCopy.custom), systemImage: "slider.horizontal.3")
+                    .font(.system(.caption, design: .rounded, weight: .bold))
+                    .foregroundStyle(MLTheme.textPrimary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Capsule().strokeBorder(MLTheme.cyanAccent, lineWidth: 1.5))
+            }
             heading(t("How to play"))
             if input == .touch { touchPicture }
             Button(t("Play the tutorial again")) { tutorialOpen = true }
@@ -340,12 +423,20 @@ struct ControlsScreen: View {
                 Text(t(ControlsScreenCopy.pointerNote))
                     .modifier(HelpText())
             }
-            if !options.isEmpty {
+            if let lastResult, remapClass != nil {
+                Text(lastResult)
+                    .font(.system(.footnote, design: .rounded, weight: .semibold))
+                    .foregroundStyle(MLTheme.mintClean)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !options.isEmpty || remapClass == .pad {
                 heading(t("Options"))
                 ForEach(options, id: \.self) { option in
                     optionView(option)
                 }
+                if remapClass == .pad { buttonNamesRow }
             }
+            if let cls = remapClass { resetButtons(cls) }
             Text(t("Menu buttons do not change."))
                 .modifier(HelpText())
         }
@@ -358,23 +449,34 @@ struct ControlsScreen: View {
     private func rowView(_ row: ControlsGuide.Row) -> some View {
         switch row {
         case let .move(tokens, stick):
-            if let stick {
-                textRow(name: t(ControlsScreenCopy.moveName), lines: [t(ControlsScreenCopy.padMoveText(stick))])
+            let guideRow = Group {
+                if let stick {
+                    textRow(name: t(ControlsScreenCopy.moveName), lines: [t(ControlsScreenCopy.padMoveText(stick))])
+                } else {
+                    chipRow(
+                        name: t(ControlsScreenCopy.moveName),
+                        groups: ControlsScreenCopy.moveGroups(tokens),
+                        spoken: ControlsScreenCopy.moveSpoken(tokens, family: padFamily, t: t),
+                        note: nil
+                    )
+                }
+            }
+            if let cls = remapClass {
+                moveRemap(cls, guideRow: guideRow)
             } else {
-                chipRow(
-                    name: t(ControlsScreenCopy.moveName),
-                    groups: ControlsScreenCopy.moveGroups(tokens),
-                    spoken: ControlsScreenCopy.moveSpoken(tokens, family: padFamily, t: t),
-                    note: nil
-                )
+                guideRow
             }
         case let .action(action, tokens, scrubsWhileYouMove):
-            chipRow(
-                name: t(ControlsScreenCopy.actionName(action)),
-                groups: tokens.isEmpty ? [] : [tokens],
-                spoken: ControlsScreenCopy.spokenList(tokens.map { t(ControlsScreenCopy.chip($0, family: padFamily).spoken) }, t: t),
-                note: scrubsWhileYouMove ? t(ControlsScreenCopy.scrubsWhileYouMove) : nil
-            )
+            if let cls = remapClass {
+                remapRow(action, cls, tokens: tokens, note: scrubsWhileYouMove ? t(ControlsScreenCopy.scrubsWhileYouMove) : nil)
+            } else {
+                chipRow(
+                    name: t(ControlsScreenCopy.actionName(action)),
+                    groups: tokens.isEmpty ? [] : [tokens],
+                    spoken: ControlsScreenCopy.spokenList(tokens.map { t(ControlsScreenCopy.chip($0, family: padFamily).spoken) }, t: t),
+                    note: scrubsWhileYouMove ? t(ControlsScreenCopy.scrubsWhileYouMove) : nil
+                )
+            }
         case let .fixed(id, _):
             Text(t(ControlsScreenCopy.fixedText(id)))
                 .font(.system(.subheadline, design: .rounded))
@@ -474,6 +576,481 @@ struct ControlsScreen: View {
         .accessibilityLabel(name)
         .accessibilityValue(lines.joined(separator: " "))
     }
+
+    // MARK: Remap rows (slice 2.8)
+
+    /// Move's guide row with Change, which opens its four direction rows (K8). On the controller the
+    /// stick stays fixed; the four D-pad slots are the rows.
+    @ViewBuilder
+    private func moveRemap(_ cls: BindingClass, guideRow: some View) -> some View {
+        let open = remap.movesOpen.contains(cls)
+        VStack(alignment: .leading, spacing: 6) {
+            guideRow
+            Button { toggleMove(cls) } label: {
+                Label(t(ControlsScreenCopy.change), systemImage: open ? "chevron.up" : "chevron.down")
+            }
+            .buttonStyle(MLGlassPillButtonStyle(tint: open ? MLTheme.cyanAccent : MLTheme.textSecondary))
+            .accessibilityLabel(Text(verbatim: ControlsScreenCopy.context(t(ControlsScreenCopy.change), t(ControlsScreenCopy.moveName), t: t)))
+            .accessibilityAddTraits(open ? .isSelected : [])
+            .padCursor(id: ControlsScreenIDs.move(cls), signature: "\(open)", actions: PadCursorActions(activate: { toggleMove(cls) }))
+            if open {
+                ForEach([ControlAction.moveUp, .moveDown, .moveLeft, .moveRight], id: \.self) { action in
+                    remapRow(action, cls, tokens: table[cls, action], note: nil)
+                        .padding(.leading, 12)
+                }
+            }
+        }
+    }
+
+    private func toggleMove(_ cls: BindingClass) {
+        if remap.movesOpen.contains(cls) { remap.movesOpen.remove(cls) } else { remap.movesOpen.insert(cls) }
+    }
+
+    /// One remap row: the action's name, its chips as key shapes, then "+ Add". It is one focus stop
+    /// and one cursor stop; left and right pick a chip or Add, and activating opens that chip's panel
+    /// (Change, Remove, Reset this row) or capture. VoiceOver reads it as one element with a custom
+    /// action per chip ("Surge, slot 1, Semicolon") and one for Add.
+    private func remapRow(_ action: ControlAction, _ cls: BindingClass, tokens: [String], note: String?) -> some View {
+        let id = ControlsScreenIDs.row(cls, action)
+        let name = t(ControlsScreenCopy.actionName(action))
+        let chips = tokens.map { ControlsScreenCopy.chip($0, family: padFamily) }
+        let canAdd = remap.canAdd(action, cls)
+        let lastSlot = canAdd ? tokens.count : max(tokens.count - 1, 0)
+        let slot = min(rowSlot[id] ?? 0, lastSlot)
+        let picking = cursor.showsOutline && cursor.current == id
+        let spoken = ControlsScreenCopy.spokenList(chips.map { t($0.spoken) }, t: t)
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+        return VStack(alignment: .leading, spacing: 4) {
+            layout {
+                Text(name)
+                    .font(.system(.subheadline, design: .rounded, weight: .bold))
+                    .foregroundStyle(MLTheme.textPrimary)
+                    .frame(minWidth: typeSize.isAccessibilitySize ? nil : 110, alignment: .leading)
+                ChipFlow {
+                    if tokens.isEmpty {
+                        Text(t(ControlsScreenCopy.notSet))
+                            .font(.system(.caption, design: .rounded).italic())
+                            .foregroundStyle(MLTheme.textSecondary)
+                    }
+                    ForEach(Array(tokens.enumerated()), id: \.offset) { index, token in
+                        Button {
+                            rowSlot[id] = index
+                            openPanel(from: id) { $0.openChip(action, cls, token: token) }
+                        } label: {
+                            TutorialKeycaps(keys: [t(chips[index].label)])
+                                .padding(2)
+                                .overlay(picked(picking && slot == index))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    if canAdd {
+                        Button {
+                            rowSlot[id] = tokens.count
+                            openPanel(from: id) { $0.beginAdd(action, cls) }
+                        } label: {
+                            Label(t(ControlsScreenCopy.add), systemImage: "plus")
+                                .font(.system(.caption, design: .rounded, weight: .bold))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .overlay(picked(picking && slot == tokens.count))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(MLTheme.cyanAccent)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            if let note {
+                Text(note)
+                    .font(.system(.caption, design: .rounded, weight: .semibold))
+                    .foregroundStyle(MLTheme.mintClean)
+            }
+        }
+        .modifier(RowBackground())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name)
+        .accessibilityValue(note.map { "\(spoken). \($0)" } ?? spoken)
+        .accessibilityHint(t(ControlsScreenCopy.rowHint))
+        .accessibilityAction { activateRow(action, cls, tokens: tokens, slot: slot) }
+        .accessibilityActions {
+            ForEach(Array(tokens.enumerated()), id: \.offset) { index, token in
+                Button(ControlsScreenCopy.slotText(name, slot: index + 1, spoken: t(chips[index].spoken), t: t)) {
+                    rowSlot[id] = index
+                    openPanel(from: id) { $0.openChip(action, cls, token: token) }
+                }
+            }
+            if canAdd {
+                Button(t(ControlsScreenCopy.add)) { openPanel(from: id) { $0.beginAdd(action, cls) } }
+            }
+        }
+        .padCursor(id: id, signature: "\(tokens.joined(separator: ","))|\(slot)|\(canAdd)", actions: PadCursorActions(
+            activate: { activateRow(action, cls, tokens: tokens, slot: slot) },
+            left: { rowSlot[id] = max(slot - 1, 0) },
+            right: { rowSlot[id] = min(slot + 1, lastSlot) }
+        ))
+    }
+
+    /// The chip or Add that left and right picked, marked with a shape as well as the outline.
+    private func picked(_ on: Bool) -> some View {
+        RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .strokeBorder(on ? Color.white : Color.clear, lineWidth: 2)
+            .allowsHitTesting(false)
+    }
+
+    private func activateRow(_ action: ControlAction, _ cls: BindingClass, tokens: [String], slot: Int) {
+        let id = ControlsScreenIDs.row(cls, action)
+        if tokens.indices.contains(slot) {
+            openPanel(from: id) { $0.openChip(action, cls, token: tokens[slot]) }
+        } else {
+            openPanel(from: id) { $0.beginAdd(action, cls) }
+        }
+    }
+
+    /// "Button names" (K10): Automatic, Xbox, PlayStation, Nintendo, Generic. The brands are never
+    /// translated. Left and right step through them.
+    private var buttonNamesRow: some View {
+        let current = remap.model.padGlyphs
+        let choices = ControlsScreenCopy.glyphChoices
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(t(ControlsScreenCopy.buttonNames))
+                .font(.system(.subheadline, design: .rounded, weight: .bold))
+                .foregroundStyle(MLTheme.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            ChipFlow(spacing: 6) {
+                ForEach(choices, id: \.self) { choice in
+                    let name = ControlsScreenCopy.glyphChoiceName(choice)
+                    Button { setGlyphs(choice) } label: {
+                        Text(name.brand ? name.text : t(name.text))
+                    }
+                    .buttonStyle(MLGlassPillButtonStyle(tint: choice == current ? MLTheme.cyanAccent : MLTheme.textSecondary))
+                    .accessibilityAddTraits(choice == current ? .isSelected : [])
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(RowBackground())
+        .padCursor(id: ControlsScreenIDs.buttonNames, signature: current.rawValue, actions: PadCursorActions(
+            left: { if let next = Self.neighbour(choices, of: current, by: -1) { setGlyphs(next) } },
+            right: { if let next = Self.neighbour(choices, of: current, by: 1) { setGlyphs(next) } }
+        ))
+    }
+
+    private func setGlyphs(_ choice: PadGlyphs) {
+        edit { $0.setPadGlyphs(choice) }
+        refreshPad(switchTo: false)
+    }
+
+    /// "Reset {0}" for this input and "Reset all controls". Both ask first, then say what happened.
+    private func resetButtons(_ cls: BindingClass) -> some View {
+        let inputName = t(ControlsScreenCopy.inputName(cls == .kbm ? .kbm : .pad))
+        return VStack(alignment: .leading, spacing: 8) {
+            Button(ControlsScreenCopy.resetInputText(inputName, t: t)) {
+                openPanel(from: ControlsScreenIDs.resetInput) { $0.askReset(.input(cls)) }
+            }
+            .buttonStyle(MLGlassPillButtonStyle(tint: MLTheme.textSecondary))
+            .padCursor(id: ControlsScreenIDs.resetInput, actions: PadCursorActions(activate: {
+                openPanel(from: ControlsScreenIDs.resetInput) { $0.askReset(.input(cls)) }
+            }))
+            Button(t(ControlsScreenCopy.resetAll)) {
+                openPanel(from: ControlsScreenIDs.resetAll) { $0.askReset(.all) }
+            }
+            .buttonStyle(MLGlassPillButtonStyle(tint: MLTheme.textSecondary))
+            .padCursor(id: ControlsScreenIDs.resetAll, actions: PadCursorActions(activate: {
+                openPanel(from: ControlsScreenIDs.resetAll) { $0.askReset(.all) }
+            }))
+        }
+    }
+
+    // MARK: Dialogs (in the screen, S3)
+
+    /// The open dialog, drawn over the screen as a card: never a system alert, sheet or menu, so the
+    /// controller's cursor can outline and press every button in it.
+    @ViewBuilder
+    private var panelView: some View {
+        if let panel = remap.panel {
+            ZStack {
+                Color.black.opacity(0.55)
+                    .ignoresSafeArea()
+                    .onTapGesture { remap.cancel() }
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 12) {
+                    panelContent(panel)
+                }
+                .padding(16)
+                .frame(maxWidth: 480, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(MLTheme.deepOcean))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
+                .padding(16)
+                .accessibilityElement(children: .contain)
+                .accessibilityAddTraits(.isModal)
+            }
+        }
+    }
+
+    private func chipLabel(_ token: String) -> String { t(ControlsScreenCopy.chip(token, family: padFamily).label) }
+    private func actionName(_ action: ControlAction) -> String { t(ControlsScreenCopy.actionName(action)) }
+
+    @ViewBuilder
+    private func panelContent(_ panel: ControlsRemap.Panel) -> some View {
+        switch panel {
+        case let .chip(action, cls, token, refusal):
+            let slot = (table[cls, action].firstIndex(of: token) ?? 0) + 1
+            panelText(ControlsScreenCopy.slotText(actionName(action), slot: slot, spoken: t(ControlsScreenCopy.chip(token, family: padFamily).spoken), t: t), title: true)
+            if let refusal {
+                refusalLine(ControlsScreenCopy.refusalText(refusal, chip: chipLabel(token), action: actionName(action), t: t))
+            }
+            panelButton(t(ControlsScreenCopy.change), id: ControlsScreenIDs.chipChange, primary: true) {
+                remap.beginChange(action, cls, oldToken: token)
+            }
+            panelButton(ControlsScreenCopy.removeText(chipLabel(token), from: actionName(action), t: t), id: ControlsScreenIDs.chipRemove) {
+                edit { $0.remove(action, cls, token: token) }
+            }
+            panelButton(t(ControlsScreenCopy.resetRow), id: ControlsScreenIDs.chipResetRow) {
+                edit { $0.resetRow(action, cls) }
+            }
+            panelButton(t("Cancel"), id: ControlsScreenIDs.chipCancel) { remap.cancel() }
+        case let .capture(target, refusal):
+            // Press a key or a mouse button now (the Mac reads them in `startCapture`). Controller
+            // buttons are captured once slice 2.4 gives the menu route its pad owner; until then the
+            // list below sets them (SEAM 2.4: feed `edit { $0.choose("p:<n>") }` from that owner).
+            panelText(ControlsScreenCopy.capturePrompt(actionName(target.action), t: t), title: true)
+            if let refusal {
+                refusalLine(ControlsScreenCopy.refusalText(refusal, chip: chipLabel(refusal.token), action: actionName(refusal.action), t: t))
+            }
+            panelButton(t(ControlsScreenCopy.chooseFromList), id: ControlsScreenIDs.captureList, primary: true) { remap.chooseFromList() }
+            panelButton(t("Cancel"), id: ControlsScreenIDs.captureCancel) { remap.cancel() }
+        case let .list(target):
+            panelText(ControlsScreenCopy.listTitle(actionName(target.action), t: t), title: true)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(remap.listTokens(target), id: \.self) { token in
+                        let chip = ControlsScreenCopy.chip(token, family: padFamily)
+                        Button { edit { $0.choose(token) } } label: {
+                            HStack(spacing: 10) {
+                                TutorialKeycaps(keys: [t(chip.label)])
+                                if chip.spoken != chip.label {
+                                    Text(t(chip.spoken))
+                                        .font(.system(.subheadline, design: .rounded))
+                                        .foregroundStyle(MLTheme.textSecondary)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(t(chip.spoken))
+                        .padCursor(id: ControlsScreenIDs.listItem(token), actions: PadCursorActions(activate: { edit { $0.choose(token) } }))
+                    }
+                }
+                .padding(4)
+            }
+            .frame(maxHeight: 320)
+            panelButton(t("Cancel"), id: ControlsScreenIDs.listCancel) { remap.cancel() }
+        case let .warning(_, token):
+            #if os(macOS)
+            panelText(t(MacShiftWarning.text), title: false)
+            #endif
+            panelButton(ControlsScreenCopy.useText(chipLabel(token), t: t), id: ControlsScreenIDs.warningUse, primary: true) {
+                edit { $0.confirmWarning() }
+            }
+            panelButton(t("Cancel"), id: ControlsScreenIDs.warningCancel) { remap.cancel() }
+        case let .conflict(target, token, other, offers, blocked):
+            Label {
+                Text(ControlsScreenCopy.conflictText(chipLabel(token), other: actionName(other), t: t))
+                    .font(.system(.headline, design: .rounded, weight: .bold))
+                    .foregroundStyle(MLTheme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(MLTheme.fluorapatiteGold)
+            }
+            if blocked {
+                refusalLine(ControlsScreenCopy.refusalText(.init(reason: .needsOne, token: token, action: other, cls: target.cls),
+                                                           chip: chipLabel(token), action: actionName(other), t: t))
+            }
+            ForEach(Array(offers.enumerated()), id: \.offset) { index, offer in
+                let words = offer == .swap ? t(ControlsScreenCopy.swap) : offer == .replace ? t(ControlsScreenCopy.replace) : t("Cancel")
+                panelButton(words, id: ControlsScreenIDs.conflict(offer), primary: index == 0 && offer != .cancel) {
+                    edit { $0.resolve(offer) }
+                }
+            }
+        case .confirmReset(let scope):
+            switch scope {
+            case .input(let cls):
+                let inputName = t(ControlsScreenCopy.inputName(cls == .kbm ? .kbm : .pad))
+                panelText(ControlsScreenCopy.resetInputConfirm(inputName, t: t), title: true)
+                panelButton(ControlsScreenCopy.resetInputText(inputName, t: t), id: ControlsScreenIDs.confirmReset, primary: true) {
+                    edit { $0.confirmReset() }
+                }
+            case .all:
+                panelText(t(ControlsScreenCopy.resetAllConfirm), title: true)
+                panelButton(t(ControlsScreenCopy.resetAll), id: ControlsScreenIDs.confirmReset, primary: true) {
+                    edit { $0.confirmReset() }
+                }
+            }
+            panelButton(t("Cancel"), id: ControlsScreenIDs.confirmCancel) { remap.cancel() }
+        }
+    }
+
+    private func panelText(_ text: String, title: Bool) -> some View {
+        Text(text)
+            .font(title ? .system(.headline, design: .rounded, weight: .bold) : .system(.subheadline, design: .rounded))
+            .foregroundStyle(MLTheme.textPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(title ? .isHeader : [])
+    }
+
+    /// A refusal, with an icon as well as words.
+    private func refusalLine(_ text: String) -> some View {
+        Label {
+            Text(text)
+                .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                .foregroundStyle(MLTheme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "nosign").foregroundStyle(MLTheme.fluorapatiteGold)
+        }
+    }
+
+    /// A dialog button, registered with the cursor. The first one is the default (Return).
+    @ViewBuilder
+    private func panelButton(_ title: String, id: String, primary: Bool = false, action: @escaping () -> Void) -> some View {
+        let button = Button(action: action) {
+            Text(title)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(MLGlassPillButtonStyle(tint: primary ? MLTheme.cyanAccent : MLTheme.textSecondary))
+        .padCursor(id: id, actions: PadCursorActions(activate: action))
+        if primary {
+            button.keyboardShortcut(.defaultAction)
+        } else {
+            button
+        }
+    }
+
+    // MARK: Remap state
+
+    /// Opens a dialog from a row; the cursor comes back to that row when it closes.
+    private func openPanel(from id: String, _ body: (inout ControlsRemap) -> Void) {
+        reloadRemap()
+        panelReturn = id
+        body(&remap)
+    }
+
+    /// Runs one edit on the stored value as it is now, then stores and announces the result.
+    private func edit(_ body: (inout ControlsRemap) -> ControlsRemap.Outcome) {
+        reloadRemap()
+        var next = remap
+        let outcome = body(&next)
+        remap = next
+        guard outcome == .stored else { return }
+        #if os(macOS)
+        UserDefaults.standard.set(remap.raw, forKey: ControlSettings.storageKey)
+        // The Settings toggles and the pause line show the same stored value: tell their owner.
+        let settings = ControlSettings.parse(remap.raw)
+        if scrubAuto != settings.scrubWhileMoving { scrubAuto = settings.scrubWhileMoving }
+        if leftShift != settings.scrubWithLeftShift { leftShift = settings.scrubWithLeftShift }
+        NotificationCenter.default.post(name: ControlsRemap.changedNotification, object: nil)
+        #endif
+        if let announcement = remap.announcement {
+            let text = ControlsScreenCopy.announcementText(announcement, family: padFamily, t: t)
+            lastResult = text
+            AccessibilityNotification.Announcement(text).post()
+        }
+    }
+
+    private func reloadRemap() {
+        remap.reload(Self.storedRaw())
+    }
+
+    /// A dialog opened, changed or closed: the cursor goes to its first button, or back to the row
+    /// that opened it. On the Mac a local key and mouse monitor runs while one is open.
+    private func panelChanged(from old: ControlsRemap.Panel?, to panel: ControlsRemap.Panel?) {
+        if let panel {
+            let listTokens = remap.target.map { remap.listTokens($0) } ?? []
+            cursor.setOrder(cursorIDs, prefer: ControlsScreenIDs.panel(panel, listTokens: listTokens).first)
+            #if os(macOS)
+            startCapture()
+            #endif
+        } else {
+            cursor.setOrder(cursorIDs, prefer: panelReturn)
+            #if os(macOS)
+            stopCapture()
+            #endif
+        }
+    }
+
+    #if os(macOS)
+    /// While capture is open, the next key (by physical key, so any layout gives the same token),
+    /// Shift, or right, middle, 4th or 5th mouse button is the choice. A key repeat is ignored, so the
+    /// Return or Space that opened capture is never captured (it is already down). Esc and Cmd-.
+    /// cancel; Esc closes any other dialog too. Left clicks pass through to the buttons.
+    private func startCapture() {
+        guard captureMonitor == nil else { return }
+        captureMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged, .rightMouseDown, .otherMouseDown]) { event in
+            handleCaptureEvent(event)
+        }
+    }
+
+    private func stopCapture() {
+        if let monitor = captureMonitor { NSEvent.removeMonitor(monitor) }
+        captureMonitor = nil
+    }
+
+    private func handleCaptureEvent(_ event: NSEvent) -> NSEvent? {
+        guard let panel = remap.panel else { return event }
+        let capturing: Bool
+        if case .capture = panel { capturing = true } else { capturing = false }
+        switch event.type {
+        case .keyDown:
+            let cancel = event.keyCode == 0x35 || (event.modifierFlags.contains(.command) && event.charactersIgnoringModifiers == ".")
+            if cancel {
+                remap.cancel()
+                return nil
+            }
+            guard capturing else { return event }
+            if event.isARepeat { return nil }
+            if event.modifierFlags.contains(.command) { return event }
+            if let hid = HID(macKeyCode: event.keyCode) { edit { $0.choose(hid.token) } }
+            return nil
+        case .flagsChanged:
+            guard capturing else { return event }
+            if let change = ControlBindings.macModifierChange(keyCode: event.keyCode, modifierFlags: UInt(event.modifierFlags.rawValue)) {
+                if change.down { edit { $0.choose(change.hid.token) } }
+            } else if let hid = HID(macKeyCode: event.keyCode), Self.modifierIsDown(event) {
+                // Ctrl, Option, Cmd and Caps Lock: refused, and the prompt says so.
+                edit { $0.choose(hid.token) }
+            }
+            return nil
+        case .rightMouseDown:
+            guard capturing else { return event }
+            edit { $0.choose("m:2") }
+            return nil
+        case .otherMouseDown:
+            guard capturing else { return event }
+            // AppKit numbers the middle button 2 (A26: m:1), then 3 and 4.
+            let token: String? = switch event.buttonNumber {
+            case 2: "m:1"
+            case 3: "m:3"
+            case 4: "m:4"
+            default: nil
+            }
+            if let token { edit { $0.choose(token) } }
+            return nil
+        default:
+            return event
+        }
+    }
+
+    private static func modifierIsDown(_ event: NSEvent) -> Bool {
+        switch event.keyCode {
+        case 0x3B, 0x3E: return event.modifierFlags.contains(.control)
+        case 0x3A, 0x3D: return event.modifierFlags.contains(.option)
+        case 0x37, 0x36: return event.modifierFlags.contains(.command)
+        case 0x39: return event.modifierFlags.contains(.capsLock)
+        default: return false
+        }
+    }
+    #endif
 
     // MARK: Touch picture
 
@@ -657,7 +1234,7 @@ struct ControlsScreen: View {
         let pad = GCController.controllers().first { $0.extendedGamepad != nil }
         padName = pad?.vendorName
         let detected = pad.map { PadGlyphTable.family(productCategory: $0.productCategory) }
-        padFamily = PadGlyphTable.resolve(choice: .auto, detected: detected, lastSeen: nil, host: .apple)
+        padFamily = PadGlyphTable.resolve(choice: remap.model.padGlyphs, detected: detected, lastSeen: nil, host: .apple)
         if switchTo, pad != nil, inputs.contains(where: { $0.input == .pad }), input != .pad {
             chosenInput = .pad
             AccessibilityNotification.Announcement(

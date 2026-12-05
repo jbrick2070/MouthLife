@@ -179,4 +179,102 @@ public enum ControlsScreenCopy {
     public static func context(_ screen: String, _ input: String, t: (String) -> String = { $0 }) -> String {
         ControlLegend.fillLabels(t("{0}, {1}"), [screen, input])
     }
+
+    // MARK: Remap rows (slice 2.8)
+
+    /// The remap row's accessibility hint.
+    public static let rowHint = "Double-tap to change"
+    public static let add = "Add"
+    public static let change = "Change"
+    public static let swap = "Swap"
+    public static let replace = "Replace"
+    public static let custom = "Custom"
+    public static let chooseFromList = "Choose from a list…"
+    public static let resetRow = "Reset this row"
+    public static let resetAll = "Reset all controls"
+    public static let resetAllConfirm = "Reset every control and control option to the default? Your other settings stay."
+    public static let resetAllDone = "All controls are back to the default."
+    public static let buttonNames = "Button names"
+
+    /// "Remove E from Floss": a chip's label and the action's name, translated whole, then filled.
+    public static func removeText(_ chip: String, from action: String, t: (String) -> String = { $0 }) -> String {
+        ControlLegend.fillLabels(t("Remove {0} from {1}"), [chip, action])
+    }
+
+    /// A chip read aloud: "Surge, slot 1, Semicolon" (X9).
+    public static func slotText(_ action: String, slot: Int, spoken: String, t: (String) -> String = { $0 }) -> String {
+        ControlLegend.fillLabels(t("{0}, slot {1}, {2}"), [action, "\(slot)", spoken])
+    }
+
+    /// The capture prompt for an action.
+    public static func capturePrompt(_ action: String, t: (String) -> String = { $0 }) -> String {
+        ControlLegend.fillLabels(t("Press a key, mouse button or controller button for {0}…"), [action])
+    }
+
+    /// The list picker's title.
+    public static func listTitle(_ action: String, t: (String) -> String = { $0 }) -> String {
+        ControlLegend.fillLabels(t("Choose for {0}"), [action])
+    }
+
+    /// The confirm button under a warning: "Use Left Shift".
+    public static func useText(_ chip: String, t: (String) -> String = { $0 }) -> String {
+        ControlLegend.fillLabels(t("Use {0}"), [chip])
+    }
+
+    /// "F is already Full screen." (K7): the token's label and the other action's name.
+    public static func conflictText(_ chip: String, other: String, t: (String) -> String = { $0 }) -> String {
+        ControlLegend.fillLabels(t("{0} is already {1}."), [chip, other])
+    }
+
+    /// The announcement after a capture or list choice: "Floss is now L."
+    public static func nowBoundText(_ action: String, chip: String, t: (String) -> String = { $0 }) -> String {
+        ControlLegend.fillLabels(t("{0} is now {1}."), [action, chip])
+    }
+
+    /// "Reset Keyboard & Mouse", its question and its result.
+    public static func resetInputText(_ input: String, t: (String) -> String = { $0 }) -> String {
+        ControlLegend.fillLabels(t("Reset {0}"), [input])
+    }
+
+    public static func resetInputConfirm(_ input: String, t: (String) -> String = { $0 }) -> String {
+        ControlLegend.fillLabels(t("Reset all {0} controls to the default?"), [input])
+    }
+
+    public static func resetInputDone(_ input: String, t: (String) -> String = { $0 }) -> String {
+        ControlLegend.fillLabels(t("{0} controls are back to the default."), [input])
+    }
+
+    /// Why a token or a removal was refused. `chip` is the token's label, `action` the action's name.
+    public static func refusalText(_ refusal: ControlsRemap.Refusal, chip: String, action: String, t: (String) -> String = { $0 }) -> String {
+        switch refusal.reason {
+        case .needsOne:
+            return ControlLegend.fillLabels(t(refusal.cls == .kbm ? "{0} needs at least one key." : "{0} needs at least one button."), [action])
+        case .globalReserved:
+            return ControlLegend.fillLabels(t("{0} can't be used for Mute or Full screen."), [chip])
+        default:
+            return ControlLegend.fillLabels(t("{0} can't be used."), [chip])
+        }
+    }
+
+    /// The words of an announcement.
+    public static func announcementText(_ a: ControlsRemap.Announcement, family: PadFamily, t: (String) -> String = { $0 }) -> String {
+        switch a {
+        case let .nowBound(action, token):
+            return nowBoundText(t(actionName(action)), chip: t(chip(token, family: family).spoken), t: t)
+        case .inputReset(let cls):
+            return resetInputDone(t(inputName(cls == .kbm ? .kbm : .pad)), t: t)
+        case .allReset:
+            return t(resetAllDone)
+        }
+    }
+
+    /// The "Button names" choices (K10) in order. The family names are brands and stay as they are.
+    public static let glyphChoices: [PadGlyphs] = [.auto, .xbox, .playstation, .nintendo, .generic]
+
+    /// A "Button names" choice's words, and whether they are a brand that is never translated (the
+    /// brands live with the remap model, outside the translated copy).
+    public static func glyphChoiceName(_ choice: PadGlyphs) -> (text: String, brand: Bool) {
+        if let brand = ControlsRemap.brandName(choice) { return (brand, true) }
+        return (choice == .generic ? "Generic" : "Automatic", false)
+    }
 }
