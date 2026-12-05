@@ -114,6 +114,31 @@ final class GuideTriggersTests: XCTestCase {
         XCTAssertTrue(controls.contains("scheme: ControlsScreenCopy.tutorialScheme(input, platform: platform)"))
     }
 
+    // MARK: F5.3 (DESIGN-212 §4.3), the button picture states its scrub mode
+
+    func testEveryButtonPictureStatesItsScrubMode() throws {
+        let view = try source("native-apple/MouthLifeApp/UI/TutorialView.swift")
+        let decl = try XCTUnwrap(view.range(of: "struct TutorialButtonPicture: View {"))
+        let body = try XCTUnwrap(view.range(of: "var body: some View", range: decl.upperBound..<view.endIndex))
+        let fields = String(view[decl.upperBound..<body.lowerBound])
+        XCTAssertTrue(fields.contains("let scrubMode: ScrubMode\n"), "the picture's scrub mode has no default")
+        XCTAssertFalse(fields.contains("scrubMode: ScrubMode ="))
+        let app = Self.root.appendingPathComponent("native-apple/MouthLifeApp")
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil))
+        var calls = 0
+        for case let url as URL in files where url.pathExtension == "swift" {
+            let text = try String(contentsOf: url, encoding: .utf8)
+            var from = text.startIndex
+            while let hit = text.range(of: "TutorialButtonPicture(", range: from..<text.endIndex) {
+                let line = text[hit.lowerBound..<(text[hit.upperBound...].firstIndex(of: "\n") ?? text.endIndex)]
+                XCTAssertTrue(line.contains("scrubMode:"), "\(url.lastPathComponent): \(line)")
+                calls += 1
+                from = hit.upperBound
+            }
+        }
+        XCTAssertEqual(calls, 2, "the guide's controls card and the Controls screen's Touch picture")
+    }
+
     // MARK: A55, the triggers
 
     func testTheHomeOfferVectors() {

@@ -632,8 +632,9 @@ struct TutorialKeycaps: View {
 struct TutorialButtonPicture: View {
     let action: TutorialButtonAction
     let scheme: TutorialInputScheme
-    /// The scrub mode in force for the scheme's class (DESIGN-212 G1); the Touch picture never reads it.
-    var scrubMode: ScrubMode = .hold
+    /// The scrub mode in force for the scheme's class (DESIGN-212 G1, §4.3: every caller states it);
+    /// the Touch picture never reads it.
+    let scrubMode: ScrubMode
 
     var body: some View {
         let keys = StageLegend.tutorialKeycapSlots(TutorialGuide.buttonCaps(for: action, scrubMode: scrubMode), scheme: scheme,
