@@ -26,8 +26,11 @@ import {
   CONTROL_ACTIONS,
   type ControlActionName,
   type FlossMode,
+  parseControlModel,
   type ScrubMode,
+  surgeModeInForce,
   type SurgeMode,
+  withToggledAutoScrub,
 } from './controlBindings';
 
 export type ControlLane = 'dom' | 'mouse' | 'pad' | 'appkit' | 'gckeyboard' | 'uipress' | 'pointer';
@@ -258,6 +261,18 @@ export class ControlResolver {
     for (const t of this.tokensOf.get('scrub') ?? []) if (this.held.has(t)) this.scrubSuppressed.add(t);
   }
 
+  /**
+   * The toggleAutoScrub action (§2.7, F5), in this order: the read-modify-write of the stored value
+   * (`raw`, null when no key is stored) first, then resetScrub with the new mode, never a let-go. The
+   * adapter stores the returned value and shows the toast that names the way back.
+   */
+  toggleAutoScrub(raw: string | null): { raw: string; scrubMode: ScrubMode } {
+    const next = withToggledAutoScrub(raw);
+    const scrubMode = parseControlModel(next).scrubMode;
+    this.resetScrub(scrubMode);
+    return { raw: next, scrubMode };
+  }
+
   /** A new table or settings: implies letGo(). */
   setTable(table: BindingTable, settings: ResolverSettings): void {
     this.indexTable(table);
@@ -301,7 +316,7 @@ export class ControlResolver {
     }
     u.scrubWhileMoving = this.settings.scrubMode === 'auto';
     u.flossHeld = this.settings.flossMode === 'repeat' && this.actionHeld('floss');
-    u.surgeAuto = this.settings.surgeMode === 'autoFire';
+    u.surgeAuto = surgeModeInForce(this.settings.surgeMode) === 'autoFire';
     u.flossFire = false;
     u.flossAimSet = false;
     u.flossAimX = 0;

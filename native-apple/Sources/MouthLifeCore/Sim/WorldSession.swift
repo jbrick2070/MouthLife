@@ -185,6 +185,9 @@ public final class WorldSession {
 
     // Actuators & meters
     public var surgeMeter: Double = 0
+    /// The meter crossed to full during play (`.surgeReady`). False at load, so an Overdrive run's
+    /// starting full meter never counts, and false again once Surge fires.
+    private var surgeFilledInPlay = false
     public var flossCooldown: Double = 0
     public var discloseCooldown: Double = 0
     public var discloseActiveRemaining: Double = 0
@@ -330,6 +333,7 @@ public final class WorldSession {
         self.overdriveActive = mode == .arcade && overdriveActive
 
         self.surgeMeter = self.overdriveActive ? GameConfig.surgeMax : 0
+        self.surgeFilledInPlay = false
         self.flossCooldown = 0
         self.discloseCooldown = 0
         self.discloseActiveRemaining = 0
@@ -476,12 +480,20 @@ public final class WorldSession {
         max(0, GameConfig.pulpRescueDurationSec - elapsedSec)
     }
 
+    /// Surge "Fire when full" may fire now (A8): the meter is full and it filled during play. Owner
+    /// decision 2026-12-04: auto-fire never fires on a meter that starts full (Overdrive runs); that
+    /// meter waits for the player's own Surge press. Read by the controls merge, not by `step`.
+    public var surgeAutoFireReady: Bool {
+        surgeFilledInPlay && surgeMeter >= GameConfig.surgeMax
+    }
+
     @discardableResult
     public func addSurge(_ delta: Double) -> Double {
         guard delta > 0 else { return 0 }
         let prev = surgeMeter
         surgeMeter = min(GameConfig.surgeMax, surgeMeter + delta)
         if prev < GameConfig.surgeMax && surgeMeter >= GameConfig.surgeMax {
+            surgeFilledInPlay = true
             events.emit(.surgeReady)
         }
         return surgeMeter - prev
@@ -1116,6 +1128,7 @@ public final class WorldSession {
 
     private func fireIonRinseActuator() {
         surgeMeter = 0
+        surgeFilledInPlay = false
         // Fluoride-Bicarb surge neutralizes the Stephan acid window immediately
         chemistry.bufferStephan(GameConfig.stephanRecoverySec * 2.0)
         rinseWaveRemaining = GameConfig.rinseWaveDurationSec

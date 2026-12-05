@@ -50,7 +50,17 @@ export interface BotIntent {
   fireDisclose: boolean;
 }
 
-export type BotCommandFor = (intent: BotIntent) => SessionInputCommand;
+/** Turns the bot's intent into the session command; `session` is read-only context (the zip, the meter). */
+export type BotCommandFor = (intent: BotIntent, session: WorldSession) => SessionInputCommand;
+
+/**
+ * Optional hooks (2.6a): `prepare` runs once the stage is loaded, before the first step (a targeted
+ * state, event listeners); `afterStep` runs after each step with the number of steps taken.
+ */
+export interface BotHooks {
+  prepare?(session: WorldSession, bus: EventBus): void;
+  afterStep?(session: WorldSession, steps: number): void;
+}
 
 /** Hold mode: the scrub button is held exactly while the bot steers. */
 export const holdCommand: BotCommandFor = (intent) => ({
@@ -80,6 +90,7 @@ export function runCompletionBot(
   mode: 'ARCADE' | 'PULP_RESCUE',
   commandFor: BotCommandFor,
   maxSteps: number,
+  hooks: BotHooks = {},
 ): BotRun {
   const bus = new EventBus();
   const saveSys = new SaveSystem(bus);
@@ -90,6 +101,7 @@ export function runCompletionBot(
     won = e.won;
   });
   session.loadCartridge(cart, save, mode);
+  hooks.prepare?.(session, bus);
 
   // Lattice of positions HYDRA-1 fits in (the walls the session collides with, gum included).
   const nx = Math.floor(cart.worldWidth / LATTICE);
@@ -402,8 +414,9 @@ export function runCompletionBot(
     }
     intent.fireRinse = session.surgeMeter >= SURGE_MAX;
     intent.fireDisclose = session.discloseCooldown <= 0;
-    session.step(BOT_DT, commandFor(intent));
+    session.step(BOT_DT, commandFor(intent, session));
     steps++;
+    hooks.afterStep?.(session, steps);
   }
 
   const breakdown = session.scoring.evaluateBreakdown({

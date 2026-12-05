@@ -47,13 +47,17 @@ extension ControlMerge {
     /// - Floss: base, or a Floss edge, or a held Floss in repeat mode (not while a zip runs, nor after a
     ///   zip this hold already made). Aim: the base aim (a pointer target, then an existing aim), then
     ///   the pad aim (captured with the edge, or the live right stick for a repeat), else none.
-    /// - Surge: base, edge or auto-fire; Scan: base or edge.
+    /// - Surge: base, edge, or auto-fire once the session reports `surgeAutoReady` (its
+    ///   `surgeAutoFireReady`: the meter is full and filled during play, so an Overdrive run's starting
+    ///   full meter waits for the player's own press; owner, 4 December 2026). Without it auto-fire
+    ///   fires nothing. Scan: base or edge.
     public static func merge(
         _ base: SessionInputCommand,
         _ mb: ControlMailbox,
         probe: Vec2,
         flossLength: Double,
         zipActive: Bool,
+        surgeAutoReady: Bool = false,
         state: inout ControlMergeState
     ) -> SessionInputCommand {
         var out = base
@@ -83,7 +87,7 @@ extension ControlMerge {
                 out.aimWorldPos = dir.map { Vec2(x: probe.x + $0.x * flossLength, z: probe.z + $0.z * flossLength) }
             }
         }
-        out.fireRinseRequested = base.fireRinseRequested || mb.surgeFire || mb.surgeAuto
+        out.fireRinseRequested = base.fireRinseRequested || mb.surgeFire || (mb.surgeAuto && surgeAutoReady)
         out.fireDiscloseRequested = base.fireDiscloseRequested || mb.scanFire
         return out
     }

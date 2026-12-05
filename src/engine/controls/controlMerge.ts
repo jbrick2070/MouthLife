@@ -86,12 +86,14 @@ export function emptyMergeState(): MergeState {
  * - Floss: base, or a Floss edge, or a held Floss in repeat mode (not while a zip runs, nor after a
  *   zip this hold already made). Aim: the base aim, then the pad aim (captured with the edge, or the
  *   live right stick for a repeat), else none.
- * - Surge: base, edge or auto-fire; Scan: base or edge.
+ * - Surge: base, edge, or auto-fire once the session reports `surgeAutoReady` (its surgeAutoFireReady:
+ *   the meter is full and filled during play, so an Overdrive run's starting full meter waits for the
+ *   player's own press; owner, 4 December 2026). Without it auto-fire fires nothing. Scan: base or edge.
  */
 export function mergeCommand(
   base: MergeCommand,
   mb: MergeMailbox,
-  env: { probe: MergeVec; flossLength: number; zipActive: boolean },
+  env: { probe: MergeVec; flossLength: number; zipActive: boolean; surgeAutoReady?: boolean },
   state: MergeState,
 ): MergeCommand {
   let moveX = base.moveX;
@@ -124,7 +126,7 @@ export function mergeCommand(
     scrubHeld,
     aimWorldPos,
     fireFlossRequested,
-    fireRinseRequested: base.fireRinseRequested || mb.surgeFire || mb.surgeAuto,
+    fireRinseRequested: base.fireRinseRequested || mb.surgeFire || (mb.surgeAuto && env.surgeAutoReady === true),
     fireDiscloseRequested: base.fireDiscloseRequested || mb.scanFire,
   };
 }

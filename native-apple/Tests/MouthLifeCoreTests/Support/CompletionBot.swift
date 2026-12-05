@@ -45,10 +45,19 @@ struct BotIntent {
     var fireDisclose = false
 }
 
-typealias BotCommandFor = (BotIntent) -> SessionInputCommand
+/// Turns the bot's intent into the session command; the session is read-only context (the zip, the meter).
+typealias BotCommandFor = (BotIntent, WorldSession) -> SessionInputCommand
+
+/// Optional hooks (2.6a): `prepare` runs once the stage is loaded, before the first step (a targeted
+/// state, event listeners on `session.events`); `afterStep` runs after each step with the number of
+/// steps taken.
+struct BotHooks {
+    var prepare: ((WorldSession) -> Void)? = nil
+    var afterStep: ((WorldSession, Int) -> Void)? = nil
+}
 
 /// Hold mode: the scrub button is held exactly while the bot steers.
-let holdCommand: BotCommandFor = { intent in
+let holdCommand: BotCommandFor = { intent, _ in
     SessionInputCommand(
         moveX: intent.moveX,
         moveZ: intent.moveZ,
@@ -83,10 +92,12 @@ func runCompletionBot(
     _ cart: WorldCartridge,
     mode: ActivePlayMode,
     commandFor: BotCommandFor,
-    maxSteps: Int
+    maxSteps: Int,
+    hooks: BotHooks = BotHooks()
 ) -> BotRun {
     let save = SaveSystem.createDefaultSave(nowEpochMs: 1_700_000_000_000)
     let session = WorldSession(cartridge: cart, save: save, mode: mode, events: EventBus())
+    hooks.prepare?(session)
 
     // Lattice of positions HYDRA-1 fits in (the walls the session collides with, gum included).
     let nx = Int(floor(cart.worldWidth / lattice))
@@ -407,8 +418,9 @@ func runCompletionBot(
         }
         intent.fireRinse = session.surgeMeter >= GameConfig.surgeMax
         intent.fireDisclose = session.discloseCooldown <= 0
-        session.step(dt: botDt, input: commandFor(intent))
+        session.step(dt: botDt, input: commandFor(intent, session))
         steps += 1
+        hooks.afterStep?(session, steps)
     }
 
     let breakdown = session.scoring.evaluateBreakdown(

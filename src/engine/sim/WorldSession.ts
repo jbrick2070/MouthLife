@@ -125,6 +125,11 @@ export class WorldSession {
 
   // Actuators & meters
   surgeMeter = 0;
+  /**
+   * The meter crossed to full during play (surge:ready). False at load, so an Overdrive run's starting
+   * full meter never counts, and false again once Surge fires.
+   */
+  private surgeFilledInPlay = false;
   flossCooldown = 0;
   discloseCooldown = 0;
   discloseActiveRemaining = 0;
@@ -217,6 +222,7 @@ export class WorldSession {
     this.overdriveActive = mode === 'ARCADE' && save.remineralizedOverdriveRuns > 0;
 
     this.surgeMeter = this.overdriveActive ? SURGE_MAX : 0;
+    this.surgeFilledInPlay = false;
     this.flossCooldown = 0;
     this.discloseCooldown = 0;
     this.discloseActiveRemaining = 0;
@@ -346,11 +352,21 @@ export class WorldSession {
     return Math.max(0, PULP_RESCUE_DURATION_SEC - this.elapsedSec);
   }
 
+  /**
+   * Surge "Fire when full" may fire now (A8): the meter is full and it filled during play. Owner
+   * decision 2026-12-04: auto-fire never fires on a meter that starts full (Overdrive runs); that
+   * meter waits for the player's own Surge press. Read by the controls merge, not by step().
+   */
+  get surgeAutoFireReady(): boolean {
+    return this.surgeFilledInPlay && this.surgeMeter >= SURGE_MAX;
+  }
+
   addSurge(delta: number): number {
     if (delta <= 0) return 0;
     const prev = this.surgeMeter;
     this.surgeMeter = Math.min(SURGE_MAX, this.surgeMeter + delta);
     if (prev < SURGE_MAX && this.surgeMeter >= SURGE_MAX) {
+      this.surgeFilledInPlay = true;
       this.bus.emit('surge:ready', {});
     }
     return this.surgeMeter - prev;
@@ -1028,6 +1044,7 @@ export class WorldSession {
 
   private fireIonRinseActuator(): void {
     this.surgeMeter = 0;
+    this.surgeFilledInPlay = false;
     // Fluoride-Bicarb surge neutralizes the Stephan acid window immediately
     this.chemistry.bufferStephan(STEPHAN_RECOVERY_SEC * 2);
     this.rinseWaveRemaining = RINSE_WAVE_DURATION_SEC;

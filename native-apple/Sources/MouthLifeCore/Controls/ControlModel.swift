@@ -303,6 +303,45 @@ public struct ControlModel: Equatable, Sendable {
 
     public init() {}
 
+    /// The defaults both editions play with: today's (legacy) until slice 2.12 switches to v2. Twin:
+    /// `CONTROLS_DEFAULTS_VERSION` in controlBindings.ts (ControlHoldOptionsTests checks they agree).
+    /// The Mac stage (2.4) and the Controls screen (2.8) read this and never write `.legacy`.
+    public static let defaultsVersion: Version = .legacy
+
+    /// Surge "Fire when full" ships only once A8 passes in both editions (§2.7; it does, so it is on).
+    /// While false, a stored `autoFire` still parses and is kept, but acts as press, and the Controls
+    /// screens hide the choice. Twin: `SURGE_AUTOFIRE_AVAILABLE`.
+    public static let surgeAutoFireAvailable = true
+
+    /// The Surge mode in force: a stored autoFire acts as press while Fire when full is held back.
+    public static func surgeModeInForce(_ stored: SurgeMode, available: Bool = surgeAutoFireAvailable) -> SurgeMode {
+        stored == .autoFire && available ? .autoFire : .press
+    }
+
+    // MARK: The one-time layout notice (A33)
+
+    /// The defaults version a layout notice tells the player about: none under legacy, 2 under the new defaults.
+    public static func layoutNoticeVersion(_ version: Version) -> Int { version == .v2 ? 2 : 0 }
+
+    /// `layoutNoticeSeen` in force. `model` is nil when no controls key is stored. With a key, it is
+    /// the stored value (0 when missing or bad: Ship 1 never writes it). With no key and no save, a
+    /// fresh install starts at the current notice version, so it is never told about a change it never
+    /// saw; with no key but a save, it is 0. Read it once at launch, before any controls write: the
+    /// first write (which keeps Ship 1's shape and has no layoutNoticeSeen) would otherwise make a
+    /// fresh install read as an upgrade, so the caller writes this value along with it when it is not 0.
+    public static func initialLayoutNoticeSeen(_ model: ControlModel?, saveExists: Bool, version: Version) -> Int {
+        if let model { return model.layoutNoticeSeen }
+        return saveExists ? 0 : layoutNoticeVersion(version)
+    }
+
+    /// Whether the one-time layout notice is due (A33; shown at the first stage with keyboard or
+    /// controller input; OK and "Change controls" write `layoutNoticeSeen = layoutNoticeVersion(version)`).
+    /// Never under legacy defaults.
+    public static func layoutNoticeDue(_ model: ControlModel?, saveExists: Bool, version: Version) -> Bool {
+        let current = layoutNoticeVersion(version)
+        return current > 0 && initialLayoutNoticeSeen(model, saveExists: saveExists, version: version) < current
+    }
+
     /// Reads a stored value (nil when the key is missing), repairing every known field.
     public static func parse(_ raw: String?) -> ControlModel {
         var m = ControlModel()
