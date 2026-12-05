@@ -10,6 +10,7 @@ import {
   type BindingTable,
   type BindingWarning,
   type ControlActionName,
+  type ControlPreset,
   type FlossMode,
   MAX_SLOTS,
   type PadGlyphs,
@@ -32,7 +33,7 @@ import { fillLabels, SPOKEN_KEY_NAMES, spokenKeyName } from '../engine/controls/
 import { type PadFamily, padGlyph, padTokenGlyph } from '../engine/controls/padGlyphs';
 import { PAD_BRAND_NAMES } from '../engine/padFamilyNames';
 import { tokenLabel } from './controlLabels';
-import { isCustomized, refusalTemplate, rowCustomized } from './controlsRemap';
+import { isCustomized, PRESET_CHOICES, presetTokens, refusalTemplate, rowCustomized } from './controlsRemap';
 import { leftShiftToggleLabel, leftShiftWarningHtml, SHIFT_WARN, SHIFT_WARN_WINDOWS } from './controlsUi';
 import { tutorialButtonReplicaHtml, tutorialImageUrl } from './TutorialOverlay';
 
@@ -73,7 +74,9 @@ export type RemapPanel =
       /** A capture refused: Change captures again for the same edit. */
       retry?: { mode: 'add' | 'change'; oldToken?: string };
     }
-  | { kind: 'reset'; scope: 'kbm' | 'pad' | 'all' };
+  | { kind: 'reset'; scope: 'kbm' | 'pad' | 'all' }
+  /** A preset choice that would replace the player's own Floss, Surge or Scan keys asks first (§5.5; DESIGN-212 §6). */
+  | { kind: 'preset'; preset: ControlPreset };
 
 /** The remap surface (2.7): present when the host can store changes. */
 export interface RemapModel {
@@ -88,6 +91,8 @@ export interface RemapModel {
   moveOpen: boolean;
   /** No `getLayoutMap`: "Key names fill in as you press them." shows. */
   layoutNamesNote: boolean;
+  /** The preset in force; the Right-hand keys row shows only with one (the new defaults, DESIGN-212 §6). */
+  preset?: ControlPreset;
 }
 
 export interface ControlsScreenModel {
@@ -153,16 +158,29 @@ export function controlInputName(input: GuideInput): string {
   return INPUT_NAMES[input];
 }
 
-/**
- * The fixed rows as they read unswapped (left to move, right to aim). With Swap sticks on, "Right
- * stick: move" and "Left stick: aim" have no English yet, so those two rows are left out (fixedRowText).
- */
+/** The fixed rows as they read unswapped (left to move, right to aim). */
 const FIXED_TEXT: Record<GuideFixedId, string> = {
   mouseDrag: 'Drag: steer and scrub',
   mouseDoubleClick: 'Double-click: Floss',
   stickMove: 'Left stick: move',
   stickAim: 'Right stick: aim',
 };
+
+/** The stick rows with Swap sticks on: the right stick moves and the left aims (DESIGN-212 §6). */
+const FIXED_TEXT_SWAPPED: Record<'stickMove' | 'stickAim', string> = {
+  stickMove: 'Right stick: move',
+  stickAim: 'Left stick: aim',
+};
+
+/** The remap warnings for Space (on a Mac) and Enter (§5.2; DESIGN-212 §6). Shift keeps its own words. */
+const WARN_SPACE = 'With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.';
+const WARN_ENTER = 'Enter also presses the button that has focus.';
+
+/** The Right-hand keys row, its question and its announcement (DESIGN-212 §6). */
+const PRESET_ROW = 'Right-hand keys';
+const PRESET_HELP = 'Floss, Surge and Scan, left to right.';
+const PRESET_CONFIRM = 'This replaces your own Floss, Surge and Scan keys. Switch?';
+export const PRESET_DONE = 'Floss, Surge and Scan are now {0}, {1} and {2}.';
 
 /** The iPhone Duo row is native only (2.2g-c), so the web has no name for it. */
 const TOUCH_NAMES: Record<Exclude<GuideTouchId, 'touchDuo'>, string> = {
@@ -257,7 +275,7 @@ interface RemapDraw {
 
 function panelRowMatch(d: RemapDraw, action: ControlActionName): boolean {
   const p = d.remap.panel;
-  return !!p && p.kind !== 'reset' && p.cls === d.cls && p.action === action;
+  return !!p && p.kind !== 'reset' && p.kind !== 'preset' && p.cls === d.cls && p.action === action;
 }
 
 /**
@@ -310,7 +328,7 @@ function remapPanelHtml(m: ControlsScreenModel, t: (s: string) => string): strin
   const cancel = '<button type="button" id="btn-controls-panel-cancel" class="btn btn-sm">Cancel</button>';
   const box = (labelledBy: string, body: string, actions: string) =>
     `<div class="controls-remap-panel" role="group" aria-labelledby="${labelledBy}">${body}<div class="controls-panel-actions">${actions}</div></div>`;
-  const cls: BindingClass = p.kind === 'reset' ? (p.scope === 'pad' ? 'pad' : 'kbm') : p.cls;
+  const cls: BindingClass = p.kind === 'reset' ? (p.scope === 'pad' ? 'pad' : 'kbm') : p.kind === 'preset' ? 'kbm' : p.cls;
   switch (p.kind) {
     case 'capture': {
       const prompt = fillLabels(t('Press a key, mouse button or controller button for {0}…'), [t(ACTION_NAMES[p.action])]);
@@ -351,9 +369,15 @@ function remapPanelHtml(m: ControlsScreenModel, t: (s: string) => string): strin
     }
     case 'warning': {
       const { label } = tokenNames(p.token, m, t);
+      const words =
+        p.warning === 'space'
+          ? `<p>${esc(t(WARN_SPACE))}</p>`
+          : p.warning === 'enter'
+            ? `<p>${esc(t(WARN_ENTER))}</p>`
+            : `<p>${SHIFT_WARN}</p>${m.onMac ? '' : `<p>${SHIFT_WARN_WINDOWS}</p>`}`;
       return box(
         'controls-warning-text',
-        `<div id="controls-warning-text"><p>${SHIFT_WARN}</p>${m.onMac ? '' : `<p>${SHIFT_WARN_WINDOWS}</p>`}</div>`,
+        `<div id="controls-warning-text">${words}</div>`,
         `<button type="button" id="btn-controls-panel-use" class="btn btn-sm btn-primary">${esc(fillLabels(t('Use {0}'), [label]))}</button>${cancel}`
       );
     }
@@ -363,6 +387,12 @@ function remapPanelHtml(m: ControlsScreenModel, t: (s: string) => string): strin
       const change = p.change || p.retry ? '<button type="button" id="btn-controls-panel-change" class="btn btn-sm btn-primary">Change</button>' : '';
       return box('controls-refusal-text', `<p id="controls-refusal-text" class="controls-panel-title"><span aria-hidden="true">⚠️ </span>${esc(text)}</p>`, `${change}${cancel}`);
     }
+    case 'preset':
+      return box(
+        'controls-preset-confirm',
+        `<p id="controls-preset-confirm" class="controls-panel-title">${esc(t(PRESET_CONFIRM))}</p>`,
+        `<button type="button" id="btn-controls-preset-switch" class="btn btn-sm btn-primary">Switch</button>${cancel}`
+      );
     case 'reset': {
       const input = t(INPUT_NAMES[p.scope === 'all' ? 'kbm' : p.scope]);
       const question = p.scope === 'all' ? t('Reset every control and control option to the default? Your other settings stay.') : fillLabels(t('Reset all {0} controls to the default?'), [input]);
@@ -410,7 +440,8 @@ function guideRowHtml(row: GuideRow, m: ControlsScreenModel, t: (s: string) => s
     }
     case 'fixed': {
       const swapped = (row.id === 'stickMove' && row.stick === 'right') || (row.id === 'stickAim' && row.stick === 'left');
-      return swapped ? '' : `<li class="controls-row controls-row-fixed">${esc(FIXED_TEXT[row.id])}</li>`;
+      const text = swapped ? FIXED_TEXT_SWAPPED[row.id as 'stickMove' | 'stickAim'] : FIXED_TEXT[row.id];
+      return `<li class="controls-row controls-row-fixed">${esc(text)}</li>`;
     }
     case 'touch': {
       if (row.id === 'touchDuo') return '';
@@ -465,9 +496,23 @@ const GLYPH_CHOICES: ReadonlyArray<readonly [PadGlyphs, string]> = [
   ['generic', 'Generic'],
 ];
 
-function optionsHtml(m: ControlsScreenModel): string {
+/**
+ * The Keyboard & Mouse "Right-hand keys" row (§2.13, DESIGN-212 §6): a radiogroup whose names are the
+ * preset's live key labels joined in code ("L ; '", "J K L"; AZERTY "L M Ù"), its help line, and the
+ * question when the choice would replace the player's own keys.
+ */
+function presetRowHtml(m: ControlsScreenModel, preset: ControlPreset, t: (s: string) => string): string {
+  const choices = PRESET_CHOICES.map(
+    (p) => [p, esc(presetTokens(p).map((token) => tokenLabel(token, { family: m.family, labels: m.labels ?? {}, t: (s) => s })).join(' '))] as const
+  );
+  const panel = m.remap?.panel?.kind === 'preset' ? remapPanelHtml(m, t) : '';
+  return holdChoiceHtml('preset', PRESET_ROW, preset, choices, PRESET_HELP) + panel;
+}
+
+function optionsHtml(m: ControlsScreenModel, t: (s: string) => string): string {
   const options = guideOptions(m.input, 'web', false);
   const extra: string[] = [];
+  if (m.remap?.preset && m.input === 'kbm') extra.push(presetRowHtml(m, m.remap.preset, t));
   if (m.remap && m.input === 'kbm' && m.remap.layoutNamesNote) extra.push('<p class="controls-note">Key names fill in as you press them.</p>');
   if (m.remap && m.input === 'pad') {
     const on = m.remap.swapSticks === true;
@@ -499,11 +544,12 @@ const SCRUB_CHOICES: ReadonlyArray<readonly [ScrubMode, string]> = [['hold', 'Ho
 const FLOSS_CHOICES: ReadonlyArray<readonly [FlossMode, string]> = [['tap', 'Tap'], ['repeat', 'Hold to repeat']];
 const SURGE_CHOICES: ReadonlyArray<readonly [SurgeMode, string]> = [['press', 'Press'], ['autoFire', 'Fire when full']];
 
-/** A radiogroup on the screen: the three hold options and the controller's Button names. */
-export type ChoiceGroup = 'scrub' | 'floss' | 'surge' | 'glyphs';
+/** A radiogroup on the screen: the three hold options, the keyboard's Right-hand keys and the controller's Button names. */
+export type ChoiceGroup = 'scrub' | 'floss' | 'surge' | 'glyphs' | 'preset';
 
 /** The choices of one radiogroup in order (the screen's arrow keys walk them, wrapping). */
 export function holdChoices(group: ChoiceGroup): string[] {
+  if (group === 'preset') return [...PRESET_CHOICES];
   const list = group === 'scrub' ? SCRUB_CHOICES : group === 'floss' ? FLOSS_CHOICES : group === 'surge' ? SURGE_CHOICES : GLYPH_CHOICES;
   return list.map(([v]) => v);
 }
@@ -564,7 +610,7 @@ export function controlsScreenHtml(m: ControlsScreenModel): string {
     )
     .join('');
   // A panel whose row is not drawn here (another section's) shows at the top of the section.
-  const strayPanel = m.remap?.panel && m.remap.panel.kind !== 'reset' && !draw?.placed ? remapPanelHtml(m, t) : '';
+  const strayPanel = m.remap?.panel && m.remap.panel.kind !== 'reset' && m.remap.panel.kind !== 'preset' && !draw?.placed ? remapPanelHtml(m, t) : '';
   const custom = m.remap && cls && isCustomized(m.table, m.remap.defaults, cls) ? '<p class="controls-custom-line"><span class="pill-badge controls-custom">Custom</span></p>' : '';
   const footer = controlsFooterText(m.footer, m.family, t);
   return `<div class="controls-sheet" role="dialog" aria-modal="true" aria-labelledby="controls-title" aria-describedby="controls-intro">
@@ -591,7 +637,7 @@ export function controlsScreenHtml(m: ControlsScreenModel): string {
         <button type="button" id="btn-controls-tutorial" class="btn btn-sm">Play the tutorial again</button>
         ${groups}
         ${m.input === 'touch' ? `<p class="controls-note">${TOUCH_POINTER}</p>` : ''}
-        ${optionsHtml(m)}
+        ${optionsHtml(m, t)}
         ${m.remap ? remapResetsHtml(m, cls, t) : ''}
         <p class="controls-note">Menu buttons do not change.</p>
       </div>

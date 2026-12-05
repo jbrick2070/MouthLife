@@ -77,11 +77,12 @@ final class SwapSticksTests: XCTestCase {
                        [ControlsScreenIDs.swapSticks, ControlsScreenIDs.buttonNames, ControlsScreenIDs.resetInput, ControlsScreenIDs.resetAll])
     }
 
-    func testTheFixedStickRowsReadOnlyWhereTheirEnglishIsTrue() {
+    /// DESIGN-212 lane P: the swapped rows have their English now, so none is left out.
+    func testTheFixedStickRowsReadTheStickTheGuideGivesThem() {
         XCTAssertEqual(ControlsScreenCopy.fixedText(.stickMove, stick: .left), "Left stick: move")
         XCTAssertEqual(ControlsScreenCopy.fixedText(.stickAim, stick: .right), "Right stick: aim")
-        XCTAssertNil(ControlsScreenCopy.fixedText(.stickMove, stick: .right), "no English yet for the right stick moving")
-        XCTAssertNil(ControlsScreenCopy.fixedText(.stickAim, stick: .left), "no English yet for the left stick aiming")
+        XCTAssertEqual(ControlsScreenCopy.fixedText(.stickMove, stick: .right), "Right stick: move")
+        XCTAssertEqual(ControlsScreenCopy.fixedText(.stickAim, stick: .left), "Left stick: aim")
         XCTAssertEqual(ControlsScreenCopy.fixedText(.mouseDrag, stick: nil), "Drag: steer and scrub")
     }
 

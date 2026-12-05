@@ -68,9 +68,10 @@ final class ControlsRemapTests: XCTestCase {
                            "\(name): the list offers exactly what the check accepts (A38)")
 
             var outcome = r.choose(token)
-            let warning = e["warning"] as? String
-            if warning == "shift" {
-                XCTAssertEqual(r.panel, .warning(target, token: token), "\(name): the Shift warning comes first")
+            let warning = (e["warning"] as? String).flatMap(ControlBindings.BindingWarning.init(rawValue:))
+            // DESIGN-212 lane P: Shift and Enter warn everywhere, Space on the Mac; the warning comes first.
+            if let warning, ControlsRemap.showsWarning(warning, platform: platform) {
+                XCTAssertEqual(r.panel, .warning(target, token: token), "\(name): the \(warning) warning comes first")
                 outcome = r.confirmWarning()
             }
             switch status {

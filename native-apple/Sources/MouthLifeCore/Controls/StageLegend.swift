@@ -7,8 +7,15 @@ import Foundation
 /// template is translated whole and then filled (A38), and the special key names are translated as
 /// names. Pure: the app hands in the table, the scheme, the labels and the translator.
 public enum StageLegend {
-    /// The tutorial's keycap for the move stick (Swap sticks comes with 2.7).
-    static let moveStick = "L-Stick"
+    /// The tutorial's keycap for the move stick: the left one, or the right one with Swap sticks on
+    /// (DESIGN-212 §6). Translated whole where it is drawn.
+    static func moveStick(swapped: Bool) -> String { swapped ? "R-Stick" : "L-Stick" }
+
+    /// The stored Swap sticks (the value the stage plays with), for the guide's move keycap. Web twin:
+    /// `webSwapSticks` (src/ui/controlLabels.ts).
+    public static func storedSwapSticks(_ store: ControlSettingsStore = ControlSettingsStore()) -> Bool {
+        ControlModel.parse(store.raw()).swapSticks
+    }
 
     public struct Context: Sendable {
         /// The table legends read, with the legacy right-click Floss added as a slot when in force.
@@ -155,21 +162,24 @@ public enum StageLegend {
         }
     }
 
-    /// The keycaps for a tutorial line: move is the four keys (or the stick), the rest the legend's
-    /// slot. The keyboard's Floss leaves out right-click (the card says "or right-click"). Touch and
-    /// mouse draw the on-screen buttons instead (no keycaps).
-    public static func tutorialKeycaps(_ refs: [TutorialKeyRef], scheme: TutorialInputScheme, _ ctx: Context) -> [String] {
-        tutorialKeycapSlots(refs, scheme: scheme, ctx).map(\.label)
+    /// The keycaps for a tutorial line: move is the four keys (or the stick that moves: "R-Stick" with
+    /// Swap sticks on, read from the store unless given), the rest the legend's slot. The keyboard's
+    /// Floss leaves out right-click (the card says "or right-click"). Touch and mouse draw the
+    /// on-screen buttons instead (no keycaps).
+    public static func tutorialKeycaps(_ refs: [TutorialKeyRef], scheme: TutorialInputScheme, _ ctx: Context,
+                                       swapSticks: Bool = StageLegend.storedSwapSticks()) -> [String] {
+        tutorialKeycapSlots(refs, scheme: scheme, ctx, swapSticks: swapSticks).map(\.label)
     }
 
-    public static func tutorialKeycapSlots(_ refs: [TutorialKeyRef], scheme: TutorialInputScheme, _ ctx: Context) -> [Keycap] {
+    public static func tutorialKeycapSlots(_ refs: [TutorialKeyRef], scheme: TutorialInputScheme, _ ctx: Context,
+                                           swapSticks: Bool = StageLegend.storedSwapSticks()) -> [Keycap] {
         guard scheme == .keys || scheme == .pad else { return [] }
         let c = ctx.with(scheme: scheme == .pad ? .pad : .wasd)
         var out: [Keycap] = []
         for ref in refs {
             guard let action = ref.action else {
                 if scheme == .pad {
-                    out.append(Keycap(label: ctx.t(moveStick)))
+                    out.append(Keycap(label: ctx.t(moveStick(swapped: swapSticks))))
                 } else {
                     for d in [ControlAction.moveUp, .moveLeft, .moveDown, .moveRight] {
                         let slots = c.table[.kbm, d]

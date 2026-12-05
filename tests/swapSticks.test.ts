@@ -153,11 +153,14 @@ describe('the Swap sticks row on the web Controls screen', () => {
     expect(controlsScreenHtml(model(false, 'kbm'))).not.toContain('btn-controls-swap-sticks');
   });
 
-  it('swapped, Move reads the right stick and the fixed stick rows that have no English for it are left out', () => {
+  // DESIGN-212 lane P: the swapped rows have their English now ("Right stick: move", "Left stick: aim").
+  it('swapped, Move reads the right stick and the fixed stick rows read the swapped sticks', () => {
     const on = controlsScreenHtml(model(true));
     expect(on).toContain('Right stick or D-pad');
     expect(on).not.toContain('Left stick: move');
     expect(on).not.toContain('Right stick: aim');
+    expect(on).toContain('Right stick: move');
+    expect(on).toContain('Left stick: aim');
     const off = controlsScreenHtml(model(false));
     expect(off).toContain('Left stick or D-pad');
     expect(off).toContain('Left stick: move');

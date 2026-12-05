@@ -6,10 +6,13 @@
 import {
   type BindingClass,
   type BindingTable,
+  type BindingWarning,
   CONTROL_ACTIONS,
   CONTROL_KEY_ROWS,
   type ControlActionName,
   type ControlChanges,
+  controlDefaults,
+  type ControlPreset,
   type RefusalReason,
   validateBinding,
 } from '../engine/controls/controlBindings';
@@ -81,4 +84,42 @@ export function refusalTemplate(reason: RefusalReason, cls: BindingClass): strin
   if (reason === 'needsOne') return cls === 'pad' ? '{0} needs at least one button.' : '{0} needs at least one key.';
   if (reason === 'globalReserved') return "{0} can't be used for Mute or Full screen.";
   return "{0} can't be used.";
+}
+
+// ---------------------------------------------------------------- DESIGN-212 lane P
+
+/** The three actions the Right-hand keys preset places, left to right (§4.1, §6). */
+export const PRESET_ACTIONS = ['floss', 'surge', 'scan'] as const satisfies readonly ControlActionName[];
+
+/** The preset choices in order; their names are the live key labels, joined in code (no translatable text). */
+export const PRESET_CHOICES: readonly ControlPreset[] = ['lsemi', 'jkl'];
+
+/** The keys a preset places for Floss, Surge and Scan (its first slots), left to right. */
+export function presetTokens(preset: ControlPreset): string[] {
+  const d = controlDefaults(preset, 'web');
+  return PRESET_ACTIONS.map((a) => d.kbm[a][0]);
+}
+
+/** The preset the defaults in force come from (InputManager builds them from the stored preset). */
+export function presetOfDefaults(defaults: BindingTable): ControlPreset {
+  const jkl = presetTokens('jkl');
+  return PRESET_ACTIONS.every((a, i) => defaults.kbm[a][0] === jkl[i]) ? 'jkl' : 'lsemi';
+}
+
+/** Floss, Surge or Scan has keys of the player's own: choosing a preset asks first, since it clears them (§5.5). */
+export function presetReplacesOwnKeys(table: BindingTable, defaults: BindingTable): boolean {
+  return PRESET_ACTIONS.some((a) => rowCustomized(table, defaults, 'kbm', a));
+}
+
+/** The change a preset choice stores: the preset, and Floss, Surge and Scan back to its keys (§5.5). */
+export function presetChanges(preset: ControlPreset): ControlChanges {
+  return { preset, kbm: { floss: null, surge: null, scan: null } };
+}
+
+/**
+ * Whether a binding's warning is shown before it is placed (§5.2, §6): Shift and Enter everywhere, Space
+ * only on a Mac (Full Keyboard Access takes it there). Native twin: `ControlsRemap.showsWarning`.
+ */
+export function remapWarningShown(warning: BindingWarning | undefined, onMac: boolean): boolean {
+  return warning === 'shift' || warning === 'enter' || (warning === 'space' && onMac);
 }
