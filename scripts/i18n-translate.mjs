@@ -4,12 +4,13 @@
  *
  *   node scripts/i18n-translate.mjs es            only strings that are missing from es.json
  *   node scripts/i18n-translate.mjs es --redo     translate everything again
+ *   node scripts/i18n-translate.mjs es --model <id>  pick the model (default gemini-4-neon-high)
  *
  * Output: src/i18n/locales/<lang>.json  ({ "English text": "translation" })
  *         src/i18n/locales/<lang>.glossary.json  (fixed words for game terms, made on the first run)
  *
- * agy runs in a scratch folder outside the repository and is only asked for text, never to edit
- * files. Every translation is checked before it is kept: same {0} slots, not empty.
+ * agy runs in a scratch folder outside the repository, in plan mode inside its sandbox, and is only
+ * asked for text, never to edit files. Every translation is checked before it is kept: same {0} slots, not empty.
  * Machine translations: have a native speaker review them before release.
  */
 import { spawnSync } from 'node:child_process';
@@ -24,8 +25,11 @@ const LANGS = {
   fr: { name: 'French', you: 'Use the informal "tu".' },
   de: { name: 'German', you: 'Use the informal "du".' },
   pt: { name: 'Portuguese (Brazilian)', you: 'Use "você".' },
-  ja: { name: 'Japanese', you: 'Use simple, friendly です/ます style. Use kanji a 4th grader knows; prefer hiragana otherwise.' },
-  zh: { name: 'Chinese (Simplified)', you: 'Use simple, friendly words a 4th grader knows.' },
+  ja: {
+    name: 'Japanese',
+    you: 'Write natural, concise Japanese for an all-ages audience (adults and families, never childish) in a friendly, plain polite です/ます style. Use standard everyday Jōyō kanji rather than hiragana substitutes, keeping kana only where normal in adult Japanese (onomatopoeia, and words with no everyday kanji such as うがい or かみ合わせ); keep game terms playful without sounding juvenile.',
+  },
+  zh: { name: 'Chinese (Simplified)', you: 'Use plain, friendly everyday words that read easily at any age.' },
   ko: { name: 'Korean', you: 'Use friendly 해요체.' },
 };
 
@@ -39,6 +43,8 @@ const GLOSSARY_TERMS = [
 
 const BATCH_CHARS = 6500;
 const lang = process.argv[2];
+const modelIdx = process.argv.indexOf('--model');
+const model = modelIdx > 0 ? process.argv[modelIdx + 1] : 'gemini-4-neon-high';
 const fixOnly = process.argv.includes('--fix-only');
 const redo = process.argv.includes('--redo');
 if (!LANGS[lang]) {
@@ -60,7 +66,7 @@ function log(msg) {
 }
 
 function askAgy(prompt) {
-  const res = spawnSync('agy', ['--print-timeout', '600s', '-p', prompt], {
+  const res = spawnSync('agy', ['--model', model, '--mode', 'plan', '--sandbox', '--print-timeout', '600s', '-p', prompt], {
     cwd: work,
     encoding: 'utf8',
     maxBuffer: 32 * 1024 * 1024,
@@ -115,12 +121,14 @@ function rules(glossary) {
   const g = glossary
     ? Object.entries(glossary).map(([en, tr]) => `  ${en} = ${tr}`).join('\n')
     : '  (none yet)';
-  return `You are translating the on-screen text of MouthLife, a free game for children and families
-that teaches tooth brushing, flossing and dental health. Translate from English to ${LANGS[lang].name}.
+  return `You are translating the on-screen text of MouthLife, a free game for players of all ages (adults
+and families) that teaches tooth brushing, flossing and dental health. Translate from English to
+${LANGS[lang].name}.
 
 Rules:
-1. Write for a 9-10 year old (4th grade): short, simple, friendly words. Keep about the same length as
-   the English. Buttons and labels must stay short. ${LANGS[lang].you}
+1. Write for an all-ages audience in plain language: short, clear, friendly everyday words, never
+   childish and never talking down. Keep about the same length as the English. Buttons and labels
+   must stay short. ${LANGS[lang].you}
 2. Keep every slot like {0} or {1} exactly, each once. You may move slots to fit the grammar.
 3. Keep emoji, symbols (• → ✦ ★ ✓ ↗), numbers, units (mm, s, %, mL), "F⁻", "pH", tooth numbers (#19,
    FDI 11-48, Universal, Palmer) and keyboard keys ([E], [Q], [R], (M), Esc, WASD, Space) unchanged.
@@ -169,7 +177,7 @@ if (!glossary || redo) {
   log('making glossary...');
   const prompt = `${rules(null)}
 
-These are game terms. Choose one short, kid-friendly translation for each. Words like "Dive" (start a
+These are game terms. Choose one short, friendly translation for each that suits all ages. Words like "Dive" (start a
 level), "Hub" (home screen) and "Lab" (upgrade shop) are menu names. "Safe Patch" is the protective
 dressing a dentist puts on a hurt tooth (like a bandage), not a safe place. "Surge" is a wave of fluoride. Reply with ONE JSON object mapping
 each English term to its translation, and nothing else.

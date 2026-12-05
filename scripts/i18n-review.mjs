@@ -8,7 +8,7 @@
  * 1. Automatic checks flag strings left in English, slots that changed, and labels that grew far
  *    longer than the English (they may not fit their button).
  * 2. A reviewer model reads every English/translation pair and returns fixes only for the ones
- *    that are wrong, unnatural, too hard for a 4th grader, inconsistent with the glossary, or too long.
+ *    that are wrong, unnatural, hard to read or childish, inconsistent with the glossary, or too long.
  * 3. Fixes are validated (same slots, not empty) and saved. A report lists what changed.
  */
 import { spawnSync } from 'node:child_process';
@@ -23,8 +23,8 @@ const NAMES = {
   fr: 'French (informal "tu")',
   de: 'German (informal "du")',
   pt: 'Brazilian Portuguese ("você")',
-  ja: 'Japanese (friendly です/ます, kanji a 4th grader knows)',
-  zh: 'Simplified Chinese',
+  ja: 'Japanese (all ages: plain polite です/ます, everyday Jōyō kanji, not children\'s hiragana style)',
+  zh: 'Simplified Chinese (plain, everyday words for all ages)',
   ko: 'Korean (friendly 해요체)',
 };
 const CJK = new Set(['ja', 'zh', 'ko']);
@@ -103,12 +103,12 @@ function parseJsonObject(text) {
 
 const glossaryText = Object.entries(glossary).map(([en, tr]) => `  ${en} = ${tr}`).join('\n');
 const rules = `You are a native ${NAMES[lang]} speaker reviewing the translation of MouthLife, a free game for
-children and families that teaches tooth brushing, flossing and dental health. Nobody else will check
-your work before children read it, so be careful.
+players of all ages (adults and families) that teaches tooth brushing, flossing and dental health.
+Nobody else will check your work before players read it, so be careful.
 
 For each numbered item you get the English, the current translation, and sometimes automatic warnings.
-Fix a translation only if it is: wrong in meaning; ungrammatical or unnatural; too hard for a 9-10 year
-old; inconsistent with the glossary below; partly left in English; or much longer than the English when
+Fix a translation only if it is: wrong in meaning; ungrammatical or unnatural; harder to read than plain
+everyday language, or childish and talking down; inconsistent with the glossary below; partly left in English; or much longer than the English when
 it is a short button or label. Keep every slot like {0} exactly once each, and keep emoji, symbols,
 numbers, units, "F⁻", "pH", tooth numbers and keyboard keys ([E], [Q], (M), Esc, WASD) unchanged.
 Keep these names in English: MouthLife, SmileOnU, HYDRA-1, Miswak, people's names. Some items are

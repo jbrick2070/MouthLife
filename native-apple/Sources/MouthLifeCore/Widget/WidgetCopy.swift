@@ -110,7 +110,7 @@ public enum WidgetCopy {
         .english: Formats(today: "Brushes today: %d of 2", week: "Brushes this week: %d"),
         .spanish: Formats(today: "Cepillados de hoy: %d de 2", week: "Cepillados esta semana: %d"),
         .french: Formats(today: "Brossages aujourd’hui : %d sur 2", week: "Brossages cette semaine : %d"),
-        .japanese: Formats(today: "きょうのはみがき：2回中%d回", week: "今週のはみがき：%d回"),
+        .japanese: Formats(today: "今日の歯磨き：2回中%d回", week: "今週の歯磨き：%d回"),
         .chinese: Formats(today: "今天刷牙：%d/2 次", week: "本周刷牙：%d 次"),
         .korean: Formats(today: "오늘 양치: 2번 중 %d번", week: "이번 주 양치: %d번"),
         .portuguese: Formats(today: "Escovações de hoje: %d de 2", week: "Escovações nesta semana: %d"),
@@ -137,10 +137,10 @@ public enum WidgetCopy {
             .lastBrush: "Dernier brossage", .timeToBrush: "L’heure du brossage !", .beforeBed: "Les dents avant dodo !", .bedtime: "Avant dodo", .startsBrush: "Lance le brossage de 2 minutes.", .next: "Prochain", .allDone: "Fini pour aujourd’hui !", .yesterday: "Hier", .tomorrow: "Demain",
         ],
         .japanese: [
-            .todayName: "きょう", .weekName: "こんしゅう", .lockName: "MouthLife",
-            .todayAbout: "さいごのはみがきと、つぎのはみがき。", .weekAbout: "今週のはみがき。", .lockAbout: "2分間のはみがきをはじめます。",
-            .ready: "じゅんびOK？", .openApp: "MouthLifeをひらく",
-            .lastBrush: "さいごのはみがき", .timeToBrush: "はみがきのじかんだよ！", .beforeBed: "ねる前にはみがき", .bedtime: "ねる前", .startsBrush: "2分間のはみがきをはじめます。", .next: "つぎ", .allDone: "きょうはバッチリ！", .yesterday: "きのう", .tomorrow: "あした",
+            .todayName: "今日", .weekName: "今週", .lockName: "MouthLife",
+            .todayAbout: "前回と次回の歯磨き。", .weekAbout: "今週の歯磨き。", .lockAbout: "2分間の歯磨きを始めます。",
+            .ready: "準備OK？", .openApp: "MouthLifeを開く",
+            .lastBrush: "前回の歯磨き", .timeToBrush: "歯磨きの時間です！", .beforeBed: "寝る前に歯磨き", .bedtime: "寝る前", .startsBrush: "2分間の歯磨きを始めます。", .next: "次回", .allDone: "今日は完了！", .yesterday: "昨日", .tomorrow: "明日",
         ],
         .chinese: [
             .todayName: "今天", .weekName: "本周", .lockName: "MouthLife",

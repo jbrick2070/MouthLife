@@ -43,7 +43,7 @@ final class HomeDeckTests: XCTestCase {
             .english: ("2-Min Brush", "Floss", "Floss • Rinse"),
             .spanish: ("2 min Cepillo", "Hilo", "Hilo • Enjuague"),
             .french: ("2 min Brosse", "Fil", "Fil • Rinçage"),
-            .japanese: ("2分 歯みがき", "ピック", "ピック・洗口液"),
+            .japanese: ("2分 歯磨き", "フロス", "フロス・うがい"),
             .chinese: ("2分钟 刷牙", "牙线", "牙线·漱口水"),
             .korean: ("2분 양치", "치실픽", "치실픽·가글"),
             .portuguese: ("2 min Escova", "Fio", "Fio • Enxaguante"),
