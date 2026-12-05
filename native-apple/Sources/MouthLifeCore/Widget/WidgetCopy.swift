@@ -19,7 +19,7 @@ public enum WidgetWord: String, CaseIterable, Sendable {
 
 public enum WidgetCopy {
     public static func word(_ w: WidgetWord, _ lang: CoachLanguage) -> String {
-        table[lang]?[w] ?? table[.english]![w]!
+        lang.value(w, in: table) ?? table[.english]![w]!
     }
 
     /// The line under the teeth.
@@ -103,7 +103,7 @@ public enum WidgetCopy {
     }
 
     private static func format(_ key: KeyPath<Formats, String>, _ lang: CoachLanguage) -> String {
-        (formats[lang] ?? formats[.english]!)[keyPath: key]
+        (lang.row(in: formats) ?? formats[.english]!)[keyPath: key]
     }
 
     private static let formats: [CoachLanguage: Formats] = [

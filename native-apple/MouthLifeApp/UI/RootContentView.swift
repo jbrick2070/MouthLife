@@ -206,8 +206,10 @@ public struct RootContentView: View {
         .allowsHitTesting(!coordinator.healthPermissionInFlight)
         .accessibilityHidden(coordinator.healthPermissionInFlight)
         .preferredColorScheme(.dark)
+        .coachTypesetting(coordinator.coachLanguage)
         .sheet(item: $coordinator.activeSheet, onDismiss: { coordinator.healthAskMayShow() }) { sheet in
             sheetContent(sheet)
+                .coachTypesetting(coordinator.coachLanguage)
                 .presentationDetents(Self.sheetDetents(sheet))
                 .presentationDragIndicator(.visible)
         }
@@ -784,5 +786,14 @@ struct BrushIntroCard: View {
                 .foregroundStyle(MLTheme.textPrimary)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+extension View {
+    /// Han glyphs follow the chosen Chinese (Simplified, Taiwan or Hong Kong forms), not the device's
+    /// own language: the app picks its language itself, so the system font cannot tell otherwise.
+    func coachTypesetting(_ lang: CoachLanguage) -> some View {
+        let id = lang.typesettingLanguageIdentifier
+        return typesettingLanguage(Locale.Language(identifier: id ?? "en"), isEnabled: id != nil)
     }
 }

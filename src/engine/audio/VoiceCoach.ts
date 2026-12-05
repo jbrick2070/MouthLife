@@ -38,27 +38,64 @@ function writePref(key: string, value: string): void {
  */
 export const VOICE_DUCK_RELEASE_MS = 5500;
 
+type ChineseSpeech = 'mandarin' | 'cantonese';
+
 /**
- * Pick the voice that best fits a BCP-47 tag: exact locale first, then the same language. Only a
- * voice the browser marks as local is ever picked. Any other voice is spoken by a server, which
- * would be sent the coach's words, and the game promises that everything stays on this device.
- * Returns -1 when no local voice fits: the coach then says nothing.
+ * Which Chinese a voice (or a wanted voice tag) speaks: Cantonese for yue and for Hong Kong and
+ * Macau (zh-HK, zh-MO, zh-Hant-HK), Mandarin for every other zh or cmn tag; null for other languages.
+ */
+function chineseSpeechOf(tag: string): ChineseSpeech | null {
+  const parts = tag.split('-');
+  const primary = parts[0];
+  if (primary === 'yue') return 'cantonese';
+  if (primary === 'cmn') return 'mandarin';
+  if (primary !== 'zh') return null;
+  return parts.includes('hk') || parts.includes('mo') || parts.includes('yue') ? 'cantonese' : 'mandarin';
+}
+
+/** The region subtag of a tag ("zh-hant-tw" -> "tw"), or "". */
+const regionOf = (tag: string): string => tag.split('-').slice(1).find((p) => p.length === 2) ?? '';
+
+/**
+ * How well a voice fits the wanted tag; 0 = not at all. The exact locale is best. For Chinese the
+ * order is deliberate (native twin: `CoachVoiceMatch.tier`): Mandarin wanted -> the other Mandarin
+ * voice, and a Cantonese voice only as a last resort; Cantonese wanted -> another Cantonese voice,
+ * then Taiwan Mandarin (it reads the same Traditional text), then Mainland Mandarin.
+ */
+function voiceScore(voiceTag: string, want: string): number {
+  if (voiceTag === want) return 5;
+  const wantChinese = chineseSpeechOf(want);
+  if (wantChinese) {
+    const voiceChinese = chineseSpeechOf(voiceTag);
+    if (!voiceChinese) return 0;
+    if (voiceChinese === wantChinese) {
+      // zh-CN wanted: cmn-CN is the same voice by another name
+      return regionOf(voiceTag) === regionOf(want) ? 4 : 3;
+    }
+    if (wantChinese === 'cantonese') return regionOf(voiceTag) === 'tw' ? 2 : 1;
+    return 1;
+  }
+  return voiceTag.split('-')[0] === want.split('-')[0] ? 1 : 0;
+}
+
+/**
+ * Pick the voice that best fits a BCP-47 tag: exact locale first, then the same language (for
+ * Chinese, see `voiceScore`). Only a voice the browser marks as local is ever picked. Any other
+ * voice is spoken by a server, which would be sent the coach's words, and the game promises that
+ * everything stays on this device. Returns -1 when no local voice fits: the coach then says nothing.
  */
 export function pickVoice(
   voices: readonly Pick<SpeechSynthesisVoice, 'lang' | 'localService'>[],
   bcp47: string
 ): number {
-  const want = bcp47.toLowerCase().replace('_', '-');
-  const wantLang = want.split('-')[0];
+  const norm = (tag: string): string => tag.toLowerCase().replace(/_/g, '-');
+  const want = norm(bcp47);
   let best = -1;
   let bestScore = 0;
   voices.forEach((v, i) => {
     // Not marked local (false, or not marked at all): never used, however well it fits.
     if (v.localService !== true) return;
-    const lang = (v.lang || '').toLowerCase().replace('_', '-');
-    let score = 0;
-    if (lang === want) score = 2;
-    else if (lang.split('-')[0] === wantLang) score = 1;
+    const score = voiceScore(norm(v.lang || ''), want);
     if (score > bestScore) {
       bestScore = score;
       best = i;

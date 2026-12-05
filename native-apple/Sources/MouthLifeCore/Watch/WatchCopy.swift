@@ -15,7 +15,7 @@ public enum WatchWord: String, CaseIterable, Sendable {
 
 public enum WatchCopy {
     public static func word(_ w: WatchWord, _ lang: CoachLanguage) -> String {
-        table[lang]?[w] ?? table[.english]![w]!
+        lang.value(w, in: table) ?? table[.english]![w]!
     }
 
     /// The surface being brushed, as one word.

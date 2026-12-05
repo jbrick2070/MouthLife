@@ -291,6 +291,8 @@ describe('8-language coach copy', () => {
       fr: ['Commencer le Fil', 'Commencer le Rinçage', 'PRÊT POUR LE FIL ?', 'PRÊT À RINCER ?'],
       ja: ['フロス開始', 'うがい開始', 'フロスの準備OK？', 'うがいの準備OK？'],
       zh: ['开始用牙线', '开始漱口', '准备好用牙线了吗？', '准备好漱口了吗？'],
+      'zh-Hant': ['开始用牙线', '开始漱口', '准备好用牙线了吗？', '准备好漱口了吗？'],
+      'zh-HK': ['开始用牙线', '开始漱口', '准备好用牙线了吗？', '准备好漱口了吗？'],
       ko: ['치실 시작', '가글 시작', '치실 준비됐나요?', '가글 준비됐나요?'],
       pt: ['Começar Fio Dental', 'Começar Enxágue', 'PRONTO PARA O FIO?', 'PRONTO PARA ENXAGUAR?'],
       de: ['Stick starten', 'Spülung starten', 'BEREIT FÜR DEN STICK?', 'BEREIT ZUM SPÜLEN?'],
@@ -309,6 +311,8 @@ describe('8-language coach copy', () => {
       fr: ['Fil', 'Touche encore'],
       ja: ['フロス', 'もう一度タップ'],
       zh: ['牙线', '再点一下'],
+      'zh-Hant': ['牙线', '再点一下'],
+      'zh-HK': ['牙线', '再点一下'],
       ko: ['치실', '한 번 더 탭'],
       pt: ['Fio', 'Toque de novo'],
       de: ['Zahnseide', 'Nochmal tippen'],
@@ -365,7 +369,8 @@ describe('8-language coach copy', () => {
   it('picks the coach language from the browser list and falls back to English', () => {
     expect(detectCoachLanguage(['pt-BR', 'en-US'])).toBe('pt');
     expect(detectCoachLanguage(['it-IT', 'ko-KR'])).toBe('ko');
-    expect(detectCoachLanguage(['ZH-Hant-TW'])).toBe('zh');
+    expect(detectCoachLanguage(['ZH-Hant-TW'])).toBe('zh-Hant');
+    expect(detectCoachLanguage(['zh-Hans-CN'])).toBe('zh');
     expect(detectCoachLanguage(['it-IT'])).toBe('en');
     expect(detectCoachLanguage([])).toBe('en');
   });

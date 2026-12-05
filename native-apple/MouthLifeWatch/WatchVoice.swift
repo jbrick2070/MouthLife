@@ -29,8 +29,12 @@ final class WatchVoice: NSObject, AVSpeechSynthesizerDelegate {
 
     func say(_ text: String, _ lang: CoachLanguage) {
         let utterance = AVSpeechUtterance(string: text)
+        // the exact region (zh-TW, zh-HK, ...); a near voice only if the watch has none, Cantonese
+        // never standing in for Mandarin before another Mandarin voice (`CoachVoiceMatch`)
+        let voices = AVSpeechSynthesisVoice.speechVoices()
         utterance.voice = AVSpeechSynthesisVoice(language: lang.bcp47VoiceCode)
-            ?? AVSpeechSynthesisVoice(language: lang.rawValue)
+            ?? CoachVoiceMatch.bestIndex(voices.map { (language: $0.language, quality: $0.quality.rawValue) }, for: lang)
+                .map { voices[$0] }
         utterance.volume = 1
         synth.stopSpeaking(at: .immediate)
         synth.speak(utterance)

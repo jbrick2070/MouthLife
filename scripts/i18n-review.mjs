@@ -25,9 +25,11 @@ const NAMES = {
   pt: 'Brazilian Portuguese ("você")',
   ja: 'Japanese (all ages: plain polite です/ます, everyday Jōyō kanji, not children\'s hiragana style)',
   zh: 'Simplified Chinese (plain, everyday words for all ages)',
+  'zh-Hant': 'Traditional Chinese as written in Taiwan (Taiwan vocabulary, plain everyday words for all ages)',
+  'zh-HK': 'Traditional Chinese as written in Hong Kong (standard written Chinese with Hong Kong vocabulary and character forms, no colloquial Cantonese, plain everyday words for all ages)',
   ko: 'Korean (friendly 해요체)',
 };
-const CJK = new Set(['ja', 'zh', 'ko']);
+const CJK = new Set(['ja', 'zh', 'zh-Hant', 'zh-HK', 'ko']);
 // Words that are fine to leave in English.
 const KEEP = /^(MouthLife|SmileOnU|HYDRA-1|Miswak|WASD|Esc|FDI|Palmer|Universal|pH|F⁻|OK|DNA|NASA|Skylab|Toronto|Tokyo|Accra|Chicago|Delft|ML2)$/;
 
@@ -70,6 +72,8 @@ function flagsFor(en, tr) {
 function askAgy(prompt) {
   const res = spawnSync('agy', ['--model', model, '--print-timeout', '900s', '-p', prompt], {
     cwd: work,
+    // nothing on stdin: agy must never wait for a reply
+    stdio: ['ignore', 'pipe', 'pipe'],
     encoding: 'utf8',
     maxBuffer: 32 * 1024 * 1024,
     windowsHide: true,

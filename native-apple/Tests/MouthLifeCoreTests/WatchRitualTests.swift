@@ -595,7 +595,7 @@ final class WatchRitualTests: XCTestCase {
     func testEveryWatchWordExistsInEveryLanguage() {
         for lang in CoachLanguage.allCases {
             for w in WatchWord.allCases {
-                XCTAssertNotNil(WatchCopy.table[lang]?[w], "\(lang) \(w)")
+                XCTAssertNotNil(lang.value(w, in: WatchCopy.table), "\(lang) \(w)")
                 XCTAssertFalse(WatchCopy.word(w, lang).isEmpty)
             }
         }

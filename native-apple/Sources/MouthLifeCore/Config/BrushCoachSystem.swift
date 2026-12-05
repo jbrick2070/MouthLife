@@ -2,12 +2,19 @@ import Foundation
 
 /// Supported spoken & visual coaching languages for MouthLife's hands-free Brush-Along and UI.
 /// Auto-detects the player's device locale on first launch and supports instant 1-tap switching.
+///
+/// Chinese comes three ways (owner, 4 December 2026): `zh` is Simplified (the raw value it always
+/// had, so saved choices keep working), `zh-Hant` is Traditional as written in Taiwan, `zh-HK` is
+/// Traditional as written in Hong Kong and Macau, spoken in Cantonese. The language is kept in
+/// UserDefaults beside the save, never inside the ML2: Sync Code.
 public enum CoachLanguage: String, Codable, CaseIterable, Equatable, Sendable, Identifiable {
     case english = "en"
     case spanish = "es"
     case french = "fr"
     case japanese = "ja"
     case chinese = "zh"
+    case chineseTraditional = "zh-Hant"
+    case chineseHongKong = "zh-HK"
     case korean = "ko"
     case portuguese = "pt"
     case german = "de"
@@ -21,23 +28,32 @@ public enum CoachLanguage: String, Codable, CaseIterable, Equatable, Sendable, I
         case .french: return "fr-CA"
         case .japanese: return "ja-JP"
         case .chinese: return "zh-CN"
+        case .chineseTraditional: return "zh-TW"
+        case .chineseHongKong: return "zh-HK"
         case .korean: return "ko-KR"
         case .portuguese: return "pt-BR"
         case .german: return "de-DE"
         }
     }
 
+    /// The compact code on the brush screen's language pill.
     public var shortCode: String {
-        rawValue.uppercased()
+        switch self {
+        case .chinese: return "简体"
+        case .chineseTraditional: return "繁體·台"
+        case .chineseHongKong: return "繁體·港"
+        default: return rawValue.uppercased()
+        }
     }
 
+    /// No flag for any Chinese entry: the name says which one it is.
     public var flagEmoji: String {
         switch self {
         case .english: return "🇺🇸"
         case .spanish: return "🇪🇸"
         case .french: return "🇫🇷"
         case .japanese: return "🇯🇵"
-        case .chinese: return "🇨🇳"
+        case .chinese, .chineseTraditional, .chineseHongKong: return ""
         case .korean: return "🇰🇷"
         case .portuguese: return "🇧🇷"
         case .german: return "🇩🇪"
@@ -50,26 +66,147 @@ public enum CoachLanguage: String, Codable, CaseIterable, Equatable, Sendable, I
         case .spanish: return "Español"
         case .french: return "Français"
         case .japanese: return "日本語"
-        case .chinese: return "中文"
+        case .chinese: return "简体中文"
+        case .chineseTraditional: return "繁體中文（台灣）"
+        case .chineseHongKong: return "繁體中文（香港）"
         case .korean: return "한국어"
         case .portuguese: return "Português"
         case .german: return "Deutsch"
         }
     }
 
+    /// A language picker's entry: the flag and the name, or the name alone where there is no flag.
+    public var menuLabel: String {
+        flagEmoji.isEmpty ? nativeName : "\(flagEmoji) \(nativeName)"
+    }
+
+    /// Where a copy table without a row of this language reads instead: Hong Kong writes what Taiwan
+    /// writes unless it has its own row (web twin: `COPY_FALLBACK` in brushCoach.ts).
+    public var copyFallback: CoachLanguage? {
+        switch self {
+        case .chineseHongKong: return .chineseTraditional
+        case .chineseTraditional: return .chinese
+        default: return nil
+        }
+    }
+
+    /// This language's row of a copy table, or the row its `copyFallback` chain reaches.
+    public func row<T>(in table: [CoachLanguage: T]) -> T? {
+        var at: CoachLanguage? = self
+        while let lang = at {
+            if let hit = table[lang] { return hit }
+            at = lang.copyFallback
+        }
+        return nil
+    }
+
+    /// One entry of a per-language word table, following the `copyFallback` chain word by word, so
+    /// a language may list only the words it says differently.
+    public func value<Key: Hashable, Value>(_ key: Key, in table: [CoachLanguage: [Key: Value]]) -> Value? {
+        var at: CoachLanguage? = self
+        while let lang = at {
+            if let hit = table[lang]?[key] { return hit }
+            at = lang.copyFallback
+        }
+        return nil
+    }
+
+    /// The typesetting language the app's root view sets, so the system font draws the Han glyphs
+    /// of the chosen Chinese (the same character differs between Simplified, Taiwan and Hong Kong),
+    /// whatever the device's own language is. `nil`: leave the system's choice.
+    public var typesettingLanguageIdentifier: String? {
+        switch self {
+        case .chinese: return "zh-Hans"
+        case .chineseTraditional: return "zh-Hant"
+        case .chineseHongKong: return "zh-Hant-HK"
+        default: return nil
+        }
+    }
+
+    /// Which Chinese a language tag asks for: the script decides first (Hans or Hant), then the
+    /// region (Hong Kong and Macau: zh-HK; Taiwan: zh-Hant; anywhere else: Simplified). Cantonese
+    /// (`yue`) is zh-HK. `nil` for a tag that is not Chinese. Web twin: `chineseVariantOf`.
+    public static func chineseVariant(forTag tag: String) -> CoachLanguage? {
+        let parts = tag.lowercased().replacingOccurrences(of: "_", with: "-").split(separator: "-").map(String.init)
+        guard let primary = parts.first, ["zh", "yue", "cmn"].contains(primary) else { return nil }
+        let rest = parts.dropFirst()
+        let script = rest.first { $0.count == 4 }
+        let region = rest.first { $0.count == 2 || ($0.count == 3 && $0.allSatisfy(\.isNumber)) }
+        if script == "hans" { return .chinese }
+        if primary == "yue" || region == "hk" || region == "mo" { return .chineseHongKong }
+        if script == "hant" || region == "tw" { return .chineseTraditional }
+        return .chinese
+    }
+
     public static func detectSystemDefault(preferredLanguages: [String] = Locale.preferredLanguages) -> CoachLanguage {
         for tag in preferredLanguages {
-            let lower = tag.lowercased()
-            if lower.hasPrefix("es") { return .spanish }
-            if lower.hasPrefix("fr") { return .french }
-            if lower.hasPrefix("ja") { return .japanese }
-            if lower.hasPrefix("zh") { return .chinese }
-            if lower.hasPrefix("ko") { return .korean }
-            if lower.hasPrefix("pt") { return .portuguese }
-            if lower.hasPrefix("de") { return .german }
-            if lower.hasPrefix("en") { return .english }
+            if let chinese = chineseVariant(forTag: tag) { return chinese }
+            let primary = tag.lowercased().replacingOccurrences(of: "_", with: "-")
+                .split(separator: "-").first.map(String.init) ?? ""
+            switch primary {
+            case "es": return .spanish
+            case "fr": return .french
+            case "ja": return .japanese
+            case "ko": return .korean
+            case "pt": return .portuguese
+            case "de": return .german
+            case "en": return .english
+            default: continue
+            }
         }
         return .english
+    }
+}
+
+/// How well a system voice fits a coach language, kept apart from AVFoundation so it can be tested.
+/// The exact region wins; for Chinese the kind of speech comes next (Mandarin or Cantonese), and a
+/// voice's quality only decides inside a tier, so an enhanced Cantonese or Taiwan voice never beats
+/// the default voice of the region asked for. Web twin: `voiceScore` in VoiceCoach.ts.
+public enum CoachVoiceMatch {
+    private enum ChineseSpeech { case mandarin, cantonese }
+
+    private static func parts(_ tag: String) -> [String] {
+        tag.lowercased().replacingOccurrences(of: "_", with: "-").split(separator: "-").map(String.init)
+    }
+
+    private static func chineseSpeech(_ p: [String]) -> ChineseSpeech? {
+        switch p.first {
+        case "yue": return .cantonese
+        case "cmn": return .mandarin
+        case "zh": return p.contains("hk") || p.contains("mo") || p.contains("yue") ? .cantonese : .mandarin
+        default: return nil
+        }
+    }
+
+    private static func region(_ p: [String]) -> String {
+        p.dropFirst().first { $0.count == 2 } ?? ""
+    }
+
+    /// 0 = never use this voice for the language; higher is better.
+    public static func tier(voiceLanguage: String, for lang: CoachLanguage) -> Int {
+        let voice = parts(voiceLanguage)
+        let want = parts(lang.bcp47VoiceCode)
+        if voice == want { return 5 }
+        if let wantSpeech = chineseSpeech(want) {
+            guard let voiceSpeech = chineseSpeech(voice) else { return 0 }
+            if voiceSpeech == wantSpeech { return region(voice) == region(want) ? 4 : 3 }
+            // Cantonese wanted: Taiwan Mandarin reads the same Traditional text, so it comes first
+            if wantSpeech == .cantonese { return region(voice) == "tw" ? 2 : 1 }
+            return 1
+        }
+        return voice.first == want.first ? 1 : 0
+    }
+
+    /// Index of the best voice among (language, quality) pairs: the tier first, then the quality.
+    public static func bestIndex(_ voices: [(language: String, quality: Int)], for lang: CoachLanguage) -> Int? {
+        var best: (index: Int, tier: Int, quality: Int)?
+        for (i, v) in voices.enumerated() {
+            let t = tier(voiceLanguage: v.language, for: lang)
+            guard t > 0 else { continue }
+            if let b = best, (b.tier, b.quality) >= (t, v.quality) { continue }
+            best = (i, t, v.quality)
+        }
+        return best?.index
     }
 }
 
@@ -269,7 +406,7 @@ public enum BrushCoachCopy {
         case .spanish: return ("IZQ", "DER")
         case .french: return ("GAUCHE", "DROITE")
         case .japanese: return ("左", "右")
-        case .chinese: return ("左", "右")
+        case .chinese, .chineseTraditional, .chineseHongKong: return ("左", "右")
         case .korean: return ("왼쪽", "오른쪽")
         case .portuguese: return ("ESQ", "DIR")
         case .german: return ("LINKS", "RECHTS")
@@ -300,10 +437,10 @@ public enum BrushCoachCopy {
         case (.japanese, .lowerLeft): return "左下"
         case (.japanese, .lowerRight): return "右下"
 
-        case (.chinese, .upperRight): return "右上"
-        case (.chinese, .upperLeft): return "左上"
-        case (.chinese, .lowerLeft): return "左下"
-        case (.chinese, .lowerRight): return "右下"
+        case (.chinese, .upperRight), (.chineseTraditional, .upperRight), (.chineseHongKong, .upperRight): return "右上"
+        case (.chinese, .upperLeft), (.chineseTraditional, .upperLeft), (.chineseHongKong, .upperLeft): return "左上"
+        case (.chinese, .lowerLeft), (.chineseTraditional, .lowerLeft), (.chineseHongKong, .lowerLeft): return "左下"
+        case (.chinese, .lowerRight), (.chineseTraditional, .lowerRight), (.chineseHongKong, .lowerRight): return "右下"
 
         case (.korean, .upperRight): return "오른쪽 위"
         case (.korean, .upperLeft): return "왼쪽 위"
@@ -340,9 +477,9 @@ public enum BrushCoachCopy {
         case (.japanese, .chewingGrooves): return ("かみ合わせの溝", "水平")
         case (.japanese, .innerTongue): return ("内側 • 前歯は縦", "縦磨き")
 
-        case (.chinese, .outerCheek): return ("外侧 • 牙龈线", "45°斜角")
-        case (.chinese, .chewingGrooves): return ("咬合面沟槽", "平刷")
-        case (.chinese, .innerTongue): return ("内侧 • 前牙竖刷", "竖立刷头")
+        case (.chinese, .outerCheek), (.chineseTraditional, .outerCheek), (.chineseHongKong, .outerCheek): return ("外侧 • 牙龈线", "45°斜角")
+        case (.chinese, .chewingGrooves), (.chineseTraditional, .chewingGrooves), (.chineseHongKong, .chewingGrooves): return ("咬合面沟槽", "平刷")
+        case (.chinese, .innerTongue), (.chineseTraditional, .innerTongue), (.chineseHongKong, .innerTongue): return ("内侧 • 前牙竖刷", "竖立刷头")
 
         case (.korean, .outerCheek): return ("바깥쪽 • 잇몸선", "45° 각도")
         case (.korean, .chewingGrooves): return ("씹는 면 홈", "수평")
@@ -394,7 +531,7 @@ public enum BrushCoachCopy {
             if !usePick { return (isUpper ? "デンタルフロス • 上の歯" : "デンタルフロス • 下の歯", "Cの形で両側の歯を包む") }
             return (arch, step)
 
-        case .chinese:
+        case .chinese, .chineseTraditional, .chineseHongKong:
             let arch = isUpper ? "牙线棒 • 上排牙齿" : "牙线棒 • 下排牙齿"
             let step = stepIndex == 0 ? "轻轻锯动滑入牙缝" : "左右倾斜贴紧两侧牙面"
             if !usePick { return (isUpper ? "牙线 • 上排牙齿" : "牙线 • 下排牙齿", "绕成C形贴紧两侧牙面") }
@@ -430,7 +567,7 @@ public enum BrushCoachCopy {
             case .spanish: return "2 min Cepillo • Hilo"
             case .french: return "2 min Brosse • Fil"
             case .japanese: return "2分 歯磨き・フロス"
-            case .chinese: return "2分钟 刷牙·牙线"
+            case .chinese, .chineseTraditional, .chineseHongKong: return "2分钟 刷牙·牙线"
             case .korean: return "2분 양치·치실픽"
             case .portuguese: return "2 min Escova • Fio"
             case .german: return "2 min Putzen • Stick"
@@ -441,7 +578,7 @@ public enum BrushCoachCopy {
         case .spanish: return "2 min Cepillo • Hilo • Enjuague"
         case .french: return "2 min Brosse • Fil • Rinçage"
         case .japanese: return "2分 歯磨き・フロス・うがい"
-        case .chinese: return "2分钟 刷牙·牙线·漱口水"
+        case .chinese, .chineseTraditional, .chineseHongKong: return "2分钟 刷牙·牙线·漱口水"
         case .korean: return "2분 양치·치실픽·가글"
         case .portuguese: return "2 min Escova • Fio • Enxaguante"
         case .german: return "2 min Putzen • Stick • Spülung"
@@ -456,7 +593,7 @@ public enum BrushCoachCopy {
         case .spanish: return ("Usar Hilo", "Listo (+\(done) F⁻)", "Saltar (+50 F⁻)")
         case .french: return ("Porte-Fil", "Fini (+\(done) F⁻)", "Passer (+50 F⁻)")
         case .japanese: return ("フロスピック", "完了 (+\(done) F⁻)", "スキップ (+50 F⁻)")
-        case .chinese: return ("牙线棒", "完成 (+\(done) F⁻)", "跳过 (+50 F⁻)")
+        case .chinese, .chineseTraditional, .chineseHongKong: return ("牙线棒", "完成 (+\(done) F⁻)", "跳过 (+50 F⁻)")
         case .korean: return ("치실 픽", "완료 (+\(done) F⁻)", "건너뛰기 (+50 F⁻)")
         case .portuguese: return ("Fio Dental", "Pronto (+\(done) F⁻)", "Pular (+50 F⁻)")
         case .german: return ("Stick-Runde", "Fertig (+\(done) F⁻)", "Weiter (+50 F⁻)")
@@ -471,7 +608,7 @@ public enum BrushCoachCopy {
         case .spanish: return ("Empezar Hilo", "Empezar Enjuague", "¿LISTO PARA EL HILO?", "¿LISTO PARA ENJUAGAR?")
         case .french: return ("Commencer le Fil", "Commencer le Rinçage", "PRÊT POUR LE FIL ?", "PRÊT À RINCER ?")
         case .japanese: return ("フロス開始", "うがい開始", "フロスの準備OK？", "うがいの準備OK？")
-        case .chinese: return ("开始用牙线", "开始漱口", "准备好用牙线了吗？", "准备好漱口了吗？")
+        case .chinese, .chineseTraditional, .chineseHongKong: return ("开始用牙线", "开始漱口", "准备好用牙线了吗？", "准备好漱口了吗？")
         case .korean: return ("치실 시작", "가글 시작", "치실 준비됐나요?", "가글 준비됐나요?")
         case .portuguese: return ("Começar Fio Dental", "Começar Enxágue", "PRONTO PARA O FIO?", "PRONTO PARA ENXAGUAR?")
         case .german: return ("Stick starten", "Spülung starten", "BEREIT FÜR DEN STICK?", "BEREIT ZUM SPÜLEN?")
@@ -492,7 +629,7 @@ public enum BrushCoachCopy {
         case .spanish: return ("Enjuague Flúor", "Listo (+\(fullIons) F⁻)", "Saltar (+\(skipIons) F⁻)")
         case .french: return ("Rinçage Fluor", "Fini (+\(fullIons) F⁻)", "Passer (+\(skipIons) F⁻)")
         case .japanese: return ("フッ素うがい", "完了 (+\(fullIons) F⁻)", "スキップ (+\(skipIons) F⁻)")
-        case .chinese: return ("含氟漱口", "完成 (+\(fullIons) F⁻)", "跳过 (+\(skipIons) F⁻)")
+        case .chinese, .chineseTraditional, .chineseHongKong: return ("含氟漱口", "完成 (+\(fullIons) F⁻)", "跳过 (+\(skipIons) F⁻)")
         case .korean: return ("불소 가글", "완료 (+\(fullIons) F⁻)", "건너뛰기 (+\(skipIons) F⁻)")
         case .portuguese: return ("Enxaguante Flúor", "Pronto (+\(fullIons) F⁻)", "Pular (+\(skipIons) F⁻)")
         case .german: return ("Fluorid-Spülung", "Fertig (+\(fullIons) F⁻)", "Weiter (+\(skipIons) F⁻)")
@@ -541,7 +678,7 @@ public enum BrushCoachCopy {
                 return (title, "仕上げ • 飲み込まず吐き出す", "30分は飲食しない")
             }
 
-        case .chinese:
+        case .chinese, .chineseTraditional, .chineseHongKong:
             let title = "含氟漱口水"
             if stepIndex == 0 {
                 return (title, "10毫升 左右脸颊鼓漱", "可选 • 6岁以上")
@@ -601,7 +738,7 @@ public enum BrushCoachCopy {
         case .spanish: words = ["Uno", "Dos", "Tres", "Cuatro"]
         case .french: words = ["Un", "Deux", "Trois", "Quatre"]
         case .japanese: words = ["いち。", "に。", "さん。", "よん。"]
-        case .chinese: words = ["一。", "二。", "三。", "四。"]
+        case .chinese, .chineseTraditional, .chineseHongKong: words = ["一。", "二。", "三。", "四。"]
         case .korean: words = ["하나", "둘", "셋", "넷"]
         case .portuguese: words = ["Um", "Dois", "Três", "Quatro"]
         case .german: words = ["Eins", "Zwei", "Drei", "Vier"]
@@ -628,9 +765,9 @@ public enum BrushCoachCopy {
         case (.japanese, .rinse): return "うがい。"
         case (.japanese, .done): return "完了。"
 
-        case (.chinese, .floss): return "牙线。"
-        case (.chinese, .rinse): return "漱口。"
-        case (.chinese, .done): return "完成。"
+        case (.chinese, .floss), (.chineseTraditional, .floss), (.chineseHongKong, .floss): return "牙线。"
+        case (.chinese, .rinse), (.chineseTraditional, .rinse), (.chineseHongKong, .rinse): return "漱口。"
+        case (.chinese, .done), (.chineseTraditional, .done), (.chineseHongKong, .done): return "完成。"
 
         case (.korean, .floss): return "치실"
         case (.korean, .rinse): return "가글"
@@ -653,7 +790,7 @@ public enum BrushCoachCopy {
             case .spanish: return "INCLINA PARA ENJUAGAR"
             case .french: return "INCLINEZ POUR RINCER"
             case .japanese: return "傾けてブクブク"
-            case .chinese: return "倾斜手机实时鼓漱"
+            case .chinese, .chineseTraditional, .chineseHongKong: return "倾斜手机实时鼓漱"
             case .korean: return "기울여서 라이브 가글"
             case .portuguese: return "INCLINE PARA BOCHECHAR"
             case .german: return "NEIGEN ZUM SPÜLEN"
@@ -664,7 +801,7 @@ public enum BrushCoachCopy {
             case .spanish: return "AUTO • TOMA PARA INCLINAR"
             case .french: return "AUTO • PRENEZ POUR INCLINER"
             case .japanese: return "自動 • 手に持つと傾きに連動"
-            case .chinese: return "自动 • 拿起手机可倾斜鼓漱"
+            case .chinese, .chineseTraditional, .chineseHongKong: return "自动 • 拿起手机可倾斜鼓漱"
             case .korean: return "자동 • 폰을 들면 기울기 연동"
             case .portuguese: return "AUTO • PEGUE PARA INCLINAR"
             case .german: return "AUTO • AUFNEHMEN ZUM NEIGEN"

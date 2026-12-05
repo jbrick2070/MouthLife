@@ -807,7 +807,8 @@ final class MouthLifeCoreTests: XCTestCase {
             XCTAssertNotEqual(c.readyFloss, c.readyRinse, "\(lang)")
             seen.insert(c.startFloss)
         }
-        XCTAssertEqual(seen.count, CoachLanguage.allCases.count)
+        // a language that reads another's copy (zh-HK reads zh-Hant where Hong Kong writes the same) adds none
+        XCTAssertEqual(seen.count, CoachLanguage.allCases.filter { $0.copyFallback == nil }.count)
     }
 
     func testEarlyTapThroughLabelsDropThePromisedAmounts() {

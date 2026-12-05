@@ -24,9 +24,15 @@ export function mouthwashDurationSec(style: MouthwashDurationStyle): number {
 
 // ---------------------------------------------------------------- languages
 
-export type CoachLanguage = 'en' | 'es' | 'fr' | 'ja' | 'zh' | 'ko' | 'pt' | 'de';
+export type CoachLanguage = 'en' | 'es' | 'fr' | 'ja' | 'zh' | 'zh-Hant' | 'zh-HK' | 'ko' | 'pt' | 'de';
 
-export const COACH_LANGUAGES: readonly CoachLanguage[] = ['en', 'es', 'fr', 'ja', 'zh', 'ko', 'pt', 'de'];
+/**
+ * Chinese comes three ways (owner, 4 December 2026): `zh` is Simplified (the code it always had,
+ * so saved choices keep working), `zh-Hant` is Traditional as written in Taiwan, `zh-HK` is
+ * Traditional as written in Hong Kong and Macau, spoken in Cantonese. The language is kept beside
+ * the save (`mouthlife.voiceCoach.language`), never inside the ML2: Sync Code.
+ */
+export const COACH_LANGUAGES: readonly CoachLanguage[] = ['en', 'es', 'fr', 'ja', 'zh', 'zh-Hant', 'zh-HK', 'ko', 'pt', 'de'];
 
 export const COACH_LANGUAGE_INFO: Record<
   CoachLanguage,
@@ -36,7 +42,10 @@ export const COACH_LANGUAGE_INFO: Record<
   es: { bcp47VoiceCode: 'es-MX', flagEmoji: '🇪🇸', nativeName: 'Español' },
   fr: { bcp47VoiceCode: 'fr-CA', flagEmoji: '🇫🇷', nativeName: 'Français' },
   ja: { bcp47VoiceCode: 'ja-JP', flagEmoji: '🇯🇵', nativeName: '日本語' },
-  zh: { bcp47VoiceCode: 'zh-CN', flagEmoji: '🇨🇳', nativeName: '中文' },
+  // No flag for any Chinese entry: the name says which one it is.
+  zh: { bcp47VoiceCode: 'zh-CN', flagEmoji: '', nativeName: '简体中文' },
+  'zh-Hant': { bcp47VoiceCode: 'zh-TW', flagEmoji: '', nativeName: '繁體中文（台灣）' },
+  'zh-HK': { bcp47VoiceCode: 'zh-HK', flagEmoji: '', nativeName: '繁體中文（香港）' },
   ko: { bcp47VoiceCode: 'ko-KR', flagEmoji: '🇰🇷', nativeName: '한국어' },
   pt: { bcp47VoiceCode: 'pt-BR', flagEmoji: '🇧🇷', nativeName: 'Português' },
   de: { bcp47VoiceCode: 'de-DE', flagEmoji: '🇩🇪', nativeName: 'Deutsch' },
@@ -46,12 +55,31 @@ export function isCoachLanguage(v: unknown): v is CoachLanguage {
   return typeof v === 'string' && (COACH_LANGUAGES as readonly string[]).includes(v);
 }
 
+/**
+ * Which Chinese a language tag asks for: the script decides first (Hans or Hant), then the region
+ * (Hong Kong and Macau: zh-HK; Taiwan: zh-Hant; anywhere else: Simplified). Cantonese (`yue`) is
+ * zh-HK. Native twin: `CoachLanguage.chineseVariant(forTag:)`.
+ */
+export function chineseVariantOf(tag: string): CoachLanguage | null {
+  const parts = tag.toLowerCase().replace(/_/g, '-').split('-');
+  const primary = parts[0];
+  if (primary !== 'zh' && primary !== 'yue' && primary !== 'cmn') return null;
+  const script = parts.find((p, i) => i > 0 && p.length === 4);
+  const region = parts.find((p, i) => i > 0 && (p.length === 2 || /^\d{3}$/.test(p)));
+  if (script === 'hans') return 'zh';
+  if (primary === 'yue' || region === 'hk' || region === 'mo') return 'zh-HK';
+  if (script === 'hant' || region === 'tw') return 'zh-Hant';
+  return 'zh';
+}
+
 /** First supported language among the browser's preferred languages; English otherwise. */
 export function detectCoachLanguage(preferredLanguages: readonly string[]): CoachLanguage {
   for (const tag of preferredLanguages) {
-    const lower = tag.toLowerCase();
-    for (const code of ['es', 'fr', 'ja', 'zh', 'ko', 'pt', 'de', 'en'] as const) {
-      if (lower.startsWith(code)) return code;
+    const chinese = chineseVariantOf(tag);
+    if (chinese) return chinese;
+    const primary = tag.toLowerCase().replace(/_/g, '-').split('-')[0];
+    for (const code of ['es', 'fr', 'ja', 'ko', 'pt', 'de', 'en'] as const) {
+      if (primary === code) return code;
     }
   }
   return 'en';
@@ -224,7 +252,24 @@ export function pacerStageEndSec(stage: PacerStage, mouthwashDurSec: number): nu
 
 // ---------------------------------------------------------------- copy
 
-type PerLang<T> = Record<CoachLanguage, T>;
+/**
+ * A copy table. zh-HK may leave a row out where Hong Kong writes what Taiwan writes: it then reads
+ * zh-Hant's row (native twin: `CoachLanguage.copyFallback`).
+ */
+type PerLang<T> = Record<Exclude<CoachLanguage, 'zh-Hant' | 'zh-HK'>, T> & Partial<Record<'zh-Hant' | 'zh-HK', T>>;
+
+/** Where a language reads its copy when its own row is missing. */
+const COPY_FALLBACK: Partial<Record<CoachLanguage, CoachLanguage>> = { 'zh-HK': 'zh-Hant', 'zh-Hant': 'zh' };
+
+function rowFor<T>(table: Partial<Record<CoachLanguage, T>>, lang: CoachLanguage): T {
+  let at: CoachLanguage | undefined = lang;
+  while (at) {
+    const hit = table[at];
+    if (hit !== undefined) return hit;
+    at = COPY_FALLBACK[at];
+  }
+  return table.en as T;
+}
 
 const MIRROR_SIDES: PerLang<{ left: string; right: string }> = {
   en: { left: 'LEFT', right: 'RIGHT' },
@@ -294,10 +339,12 @@ const SURFACE_BADGES: PerLang<readonly [Badge, Badge, Badge]> = {
   ],
 };
 
-const FLOSS_HEADLINES: Record<
-  Exclude<CoachLanguage, 'en'>,
+const FLOSS_HEADLINES: Omit<
+  PerLang<
   /** Floss Pick's lines, then String Floss's (every step shows its one action, as in English). */
   { upper: string; lower: string; glide: string; lean: string; stringUpper: string; stringLower: string; hug: string }
+>,
+  'en'
 > = {
   es: {
     upper: 'HILO DENTAL • DIENTES ARRIBA',
@@ -530,15 +577,15 @@ const GYRO_STATUS: PerLang<{ handheld: string; auto: string }> = {
 
 export const BrushCoachCopy = {
   mirrorSideLabels(lang: CoachLanguage): { left: string; right: string } {
-    return MIRROR_SIDES[lang];
+    return rowFor(MIRROR_SIDES, lang);
   },
 
   quadrantLabel(q: number, lang: CoachLanguage): string {
-    return QUADRANT_LABELS[lang][clamp(q, 0, 3)];
+    return rowFor(QUADRANT_LABELS, lang)[clamp(q, 0, 3)];
   },
 
   surfaceActionBadge(s: number, lang: CoachLanguage): Badge {
-    return SURFACE_BADGES[lang][clamp(s, 0, 2)];
+    return rowFor(SURFACE_BADGES, lang)[clamp(s, 0, 2)];
   },
 
   flossHeadline(
@@ -560,7 +607,7 @@ export const BrushCoachCopy = {
             : 'LEAN LEFT • HUG OTHER WALL';
       return { archTitle, actionBadge };
     }
-    const row = FLOSS_HEADLINES[lang];
+    const row = rowFor(FLOSS_HEADLINES, lang);
     // String Floss had only English lines: the other seven showed Floss Pick's (agy review BUG-17)
     if (style !== 'flossPick') {
       return { archTitle: isUpper ? row.stringUpper : row.stringLower, actionBadge: row.hug };
@@ -573,7 +620,7 @@ export const BrushCoachCopy = {
 
   /** Home's brush button; with the rinse step off it leaves the rinse out (native twin: the same). */
   hubStartBrushLabel(lang: CoachLanguage, rinse = true): string {
-    return (rinse ? HUB_START_LABEL : HUB_START_LABEL_NO_RINSE)[lang];
+    return rowFor(rinse ? HUB_START_LABEL : HUB_START_LABEL_NO_RINSE, lang);
   },
 
   /** With the rinse step off, finishing the floss pays what floss and rinse would (+100). */
@@ -581,7 +628,7 @@ export const BrushCoachCopy = {
     lang: CoachLanguage,
     rinseStepOff = false
   ): { flossJump: string; doneFloss: string; skipFloss: string } {
-    const w = BUTTON_WORDS[lang];
+    const w = rowFor(BUTTON_WORDS, lang);
     const done = rinseStepOff ? 100 : 75;
     return { flossJump: w.flossJump, doneFloss: `${w.done} (+${done} F⁻)`, skipFloss: `${w.skip} (+50 F⁻)` };
   },
@@ -595,7 +642,7 @@ export const BrushCoachCopy = {
     didFloss: boolean,
     lang: CoachLanguage
   ): { rinseJump: string; doneRinse: string; skipRinse: string } {
-    const w = BUTTON_WORDS[lang];
+    const w = rowFor(BUTTON_WORDS, lang);
     const fullIons = didFloss ? 100 : 75;
     const skipIons = didFloss ? 75 : 50;
     return {
@@ -607,34 +654,34 @@ export const BrushCoachCopy = {
 
   /** The waiting card after brushing or floss: "READY TO FLOSS?" over "Start Flossing", and the same for the rinse. */
   stageStartLabels(lang: CoachLanguage): { startFloss: string; startRinse: string; readyFloss: string; readyRinse: string } {
-    return STAGE_START_LABELS[lang];
+    return rowFor(STAGE_START_LABELS, lang);
   },
 
   /** "Floss ›" on the brushing card, then "Tap again" for the second tap that skips to floss. */
   skipToFlossLabels(lang: CoachLanguage): { floss: string; tapAgain: string } {
-    return SKIP_TO_FLOSS_LABELS[lang];
+    return rowFor(SKIP_TO_FLOSS_LABELS, lang);
   },
 
   mouthwashHeadline(
     stepIndex: number,
     lang: CoachLanguage
   ): { archTitle: string; actionBadge: string; ruleTag: string } {
-    const row = MOUTHWASH_HEADLINES[lang];
+    const row = rowFor(MOUTHWASH_HEADLINES, lang);
     const step = row.steps[clamp(stepIndex, 0, 2)];
     return { archTitle: row.title, actionBadge: step.actionBadge, ruleTag: step.ruleTag };
   },
 
   /** "One" to "Four": matches the step number shown beside the on-screen headline. */
   spokenQuadrantNumber(quadrant: number, lang: CoachLanguage): string {
-    return SPOKEN_QUADRANT_NUMBERS[lang][clamp(quadrant, 0, 3)];
+    return rowFor(SPOKEN_QUADRANT_NUMBERS, lang)[clamp(quadrant, 0, 3)];
   },
 
   spokenStageWord(word: SpokenStageWord, lang: CoachLanguage): string {
-    return SPOKEN_STAGE_WORDS[lang][word];
+    return rowFor(SPOKEN_STAGE_WORDS, lang)[word];
   },
 
   gyroSwishStatusLabel(isHandheld: boolean, lang: CoachLanguage): string {
-    const row = GYRO_STATUS[lang];
+    const row = rowFor(GYRO_STATUS, lang);
     return isHandheld ? row.handheld : row.auto;
   },
 };

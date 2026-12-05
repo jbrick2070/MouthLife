@@ -1890,26 +1890,18 @@ private final class SpeechCoachBox: NSObject, AVSpeechSynthesizerDelegate, @unch
         onDuckingChanged?(false)
     }
 
+    /// The exact region first, then the same kind of speech, and only then the better voice
+    /// (`CoachVoiceMatch`): an enhanced Cantonese or Taiwan voice on the device must never speak
+    /// Simplified text in place of the Mainland voice. The utterance always names its voice, so the
+    /// system cannot swap in the Siri language's voice instead (reported on iOS 18 and later).
     private func resolveVoice(for language: CoachLanguage) -> AVSpeechSynthesisVoice? {
         if let cached = voiceCache[language] {
             return cached
         }
-        let targetCode = language.bcp47VoiceCode.lowercased()
-        let prefix = language.rawValue.lowercased()
-        let candidates = AVSpeechSynthesisVoice.speechVoices().filter { voice in
-            guard !voice.voiceTraits.contains(.isNoveltyVoice) else { return false }
-            let code = voice.language.lowercased()
-            return code == targetCode || code.hasPrefix(prefix + "-") || code == prefix
-        }
-        let best = candidates.max { a, b in
-            let aExact = a.language.lowercased() == targetCode ? 1 : 0
-            let bExact = b.language.lowercased() == targetCode ? 1 : 0
-            if a.quality.rawValue != b.quality.rawValue {
-                return a.quality.rawValue < b.quality.rawValue
-            }
-            return aExact < bExact
-        } ?? AVSpeechSynthesisVoice(language: language.bcp47VoiceCode)
-          ?? AVSpeechSynthesisVoice(language: language.rawValue)
+        let candidates = AVSpeechSynthesisVoice.speechVoices().filter { !$0.voiceTraits.contains(.isNoveltyVoice) }
+        let ranked = candidates.map { (language: $0.language, quality: $0.quality.rawValue) }
+        let best = CoachVoiceMatch.bestIndex(ranked, for: language).map { candidates[$0] }
+            ?? AVSpeechSynthesisVoice(language: language.bcp47VoiceCode)
 
         if let best {
             voiceCache[language] = best

@@ -14,8 +14,9 @@ private let brushURL = URL(string: "mouthlife://brush")
 private let homeURL = URL(string: "mouthlife://home")
 
 /// The device's language for the widget gallery (the widgets themselves use the coach language).
+/// The whole tag counts, not just "zh": its script and region pick Simplified, Taiwan or Hong Kong.
 private var galleryLanguage: CoachLanguage {
-    CoachLanguage(rawValue: Locale.current.language.languageCode?.identifier ?? "en") ?? .english
+    CoachLanguage.detectSystemDefault()
 }
 
 struct BrushLogEntry: TimelineEntry {

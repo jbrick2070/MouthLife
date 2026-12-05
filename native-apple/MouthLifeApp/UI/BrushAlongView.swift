@@ -516,7 +516,7 @@ public struct BrushAlongView: View {
                             onSelectLanguage(lang)
                         } label: {
                             HStack {
-                                Text(L10n.t("\(lang.flagEmoji) \(lang.nativeName)"))
+                                Text(L10n.t(lang.menuLabel))
                                 if lang == coachLanguage {
                                     Image(systemName: "checkmark")
                                 }
@@ -525,8 +525,10 @@ public struct BrushAlongView: View {
                     }
                 } label: {
                     HStack(spacing: 3) {
-                        Text(L10n.t(coachLanguage.flagEmoji))
-                            .font(.system(size: 12))
+                        if !coachLanguage.flagEmoji.isEmpty {
+                            Text(L10n.t(coachLanguage.flagEmoji))
+                                .font(.system(size: 12))
+                        }
                         Text(L10n.t(coachLanguage.shortCode))
                             .font(.system(size: 11, weight: .heavy, design: .rounded))
                     }
