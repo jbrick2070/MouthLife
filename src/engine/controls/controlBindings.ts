@@ -547,7 +547,7 @@ export function parseControlModel(raw: string | null): ControlModel {
     surgeMode: oneOf(obj?.surgeMode, ['press', 'autoFire'] as const, 'press'),
     swapSticks: obj?.swapSticks === true,
     padGlyphs: oneOf(obj?.padGlyphs, ['auto', 'xbox', 'playstation', 'nintendo', 'generic'] as const, 'auto'),
-    layoutNoticeSeen: typeof notice === 'number' && Number.isInteger(notice) && notice >= 0 ? notice : 0,
+    layoutNoticeSeen: typeof notice === 'number' && Number.isInteger(notice) && notice >= 0 && notice < 1e9 ? notice : 0,
     fkaOffer: obj?.fkaOffer === 'shown' ? 'shown' : null,
   };
 }
