@@ -101,9 +101,37 @@ describe('the "Brush" Tile and complication (W4b)', () => {
     expect(s).toMatch(/UPDATE_PERIOD_SECONDS"\s+android:value="0"/);
   });
 
-  it('adds no permission: still VIBRATE only, INTERNET removed', () => {
+  it('adds no permission of its own (the list is W0b\'s, below)', () => {
+    for (const name of ['BrushTileService', 'BrushComplicationService']) {
+      expect(service(name)).not.toContain('uses-permission');
+    }
+  });
+});
+
+describe('wrist-down running (W0b, docs/wearos-plan.md §16)', () => {
+  const m = () => read('android/wear/src/main/AndroidManifest.xml');
+
+  it('asks for exactly these permissions: two normal ones for the short service, one runtime one', () => {
     const perms = [...m().matchAll(/<uses-permission android:name="([^"]+)"/g)].map((x) => x[1]);
-    expect(perms).toEqual(['android.permission.INTERNET', 'android.permission.VIBRATE']);
+    expect(perms).toEqual([
+      'android.permission.INTERNET', // removed (tools:node="remove")
+      'android.permission.VIBRATE',
+      'android.permission.FOREGROUND_SERVICE',
+      'android.permission.WAKE_LOCK',
+      'android.permission.POST_NOTIFICATIONS',
+    ]);
+    expect(m()).toMatch(/android\.permission\.INTERNET"[^>]*tools:node="remove"/);
+    // no foreground-service type permission: shortService needs none (and no Play declaration)
+    expect(m()).not.toMatch(/FOREGROUND_SERVICE_[A-Z_]+/);
+  });
+
+  it('declares one private short foreground service', () => {
+    const at = m().indexOf('android:name=".runtime.BrushRunService"');
+    expect(at).toBeGreaterThan(0);
+    const s = m().slice(m().lastIndexOf('<service', at), m().indexOf('/>', at));
+    expect(s).toContain('android:exported="false"');
+    expect(s).toContain('android:foregroundServiceType="shortService"');
+    expect([...m().matchAll(/foregroundServiceType=/g)]).toHaveLength(1);
   });
 });
 
