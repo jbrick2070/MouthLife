@@ -85,7 +85,6 @@ public enum CoachLanguage: String, Codable, CaseIterable, Equatable, Sendable, I
     public var copyFallback: CoachLanguage? {
         switch self {
         case .chineseHongKong: return .chineseTraditional
-        case .chineseTraditional: return .chinese
         default: return nil
         }
     }
@@ -406,7 +405,8 @@ public enum BrushCoachCopy {
         case .spanish: return ("IZQ", "DER")
         case .french: return ("GAUCHE", "DROITE")
         case .japanese: return ("左", "右")
-        case .chinese, .chineseTraditional, .chineseHongKong: return ("左", "右")
+        case .chinese: return ("左", "右")
+        case .chineseTraditional, .chineseHongKong: return ("左", "右")
         case .korean: return ("왼쪽", "오른쪽")
         case .portuguese: return ("ESQ", "DIR")
         case .german: return ("LINKS", "RECHTS")
@@ -437,10 +437,14 @@ public enum BrushCoachCopy {
         case (.japanese, .lowerLeft): return "左下"
         case (.japanese, .lowerRight): return "右下"
 
-        case (.chinese, .upperRight), (.chineseTraditional, .upperRight), (.chineseHongKong, .upperRight): return "右上"
-        case (.chinese, .upperLeft), (.chineseTraditional, .upperLeft), (.chineseHongKong, .upperLeft): return "左上"
-        case (.chinese, .lowerLeft), (.chineseTraditional, .lowerLeft), (.chineseHongKong, .lowerLeft): return "左下"
-        case (.chinese, .lowerRight), (.chineseTraditional, .lowerRight), (.chineseHongKong, .lowerRight): return "右下"
+        case (.chinese, .upperRight): return "右上"
+        case (.chineseTraditional, .upperRight), (.chineseHongKong, .upperRight): return "右上"
+        case (.chinese, .upperLeft): return "左上"
+        case (.chineseTraditional, .upperLeft), (.chineseHongKong, .upperLeft): return "左上"
+        case (.chinese, .lowerLeft): return "左下"
+        case (.chineseTraditional, .lowerLeft), (.chineseHongKong, .lowerLeft): return "左下"
+        case (.chinese, .lowerRight): return "右下"
+        case (.chineseTraditional, .lowerRight), (.chineseHongKong, .lowerRight): return "右下"
 
         case (.korean, .upperRight): return "오른쪽 위"
         case (.korean, .upperLeft): return "왼쪽 위"
@@ -477,9 +481,12 @@ public enum BrushCoachCopy {
         case (.japanese, .chewingGrooves): return ("かみ合わせの溝", "水平")
         case (.japanese, .innerTongue): return ("内側 • 前歯は縦", "縦磨き")
 
-        case (.chinese, .outerCheek), (.chineseTraditional, .outerCheek), (.chineseHongKong, .outerCheek): return ("外侧 • 牙龈线", "45°斜角")
-        case (.chinese, .chewingGrooves), (.chineseTraditional, .chewingGrooves), (.chineseHongKong, .chewingGrooves): return ("咬合面沟槽", "平刷")
-        case (.chinese, .innerTongue), (.chineseTraditional, .innerTongue), (.chineseHongKong, .innerTongue): return ("内侧 • 前牙竖刷", "竖立刷头")
+        case (.chinese, .outerCheek): return ("外侧 • 牙龈线", "45°斜角")
+        case (.chineseTraditional, .outerCheek), (.chineseHongKong, .outerCheek): return ("外側 • 牙齦邊緣", "45°斜角")
+        case (.chinese, .chewingGrooves): return ("咬合面沟槽", "平刷")
+        case (.chineseTraditional, .chewingGrooves), (.chineseHongKong, .chewingGrooves): return ("咬合面溝槽", "來回平刷")
+        case (.chinese, .innerTongue): return ("内侧 • 前牙竖刷", "竖立刷头")
+        case (.chineseTraditional, .innerTongue), (.chineseHongKong, .innerTongue): return ("內側 • 前牙直刷", "直立刷頭")
 
         case (.korean, .outerCheek): return ("바깥쪽 • 잇몸선", "45° 각도")
         case (.korean, .chewingGrooves): return ("씹는 면 홈", "수평")
@@ -531,10 +538,16 @@ public enum BrushCoachCopy {
             if !usePick { return (isUpper ? "デンタルフロス • 上の歯" : "デンタルフロス • 下の歯", "Cの形で両側の歯を包む") }
             return (arch, step)
 
-        case .chinese, .chineseTraditional, .chineseHongKong:
+        case .chinese:
             let arch = isUpper ? "牙线棒 • 上排牙齿" : "牙线棒 • 下排牙齿"
             let step = stepIndex == 0 ? "轻轻锯动滑入牙缝" : "左右倾斜贴紧两侧牙面"
             if !usePick { return (isUpper ? "牙线 • 上排牙齿" : "牙线 • 下排牙齿", "绕成C形贴紧两侧牙面") }
+            return (arch, step)
+
+        case .chineseTraditional, .chineseHongKong:
+            let arch = isUpper ? "牙線棒 • 上排牙齒" : "牙線棒 • 下排牙齒"
+            let step = stepIndex == 0 ? "輕輕來回滑入牙縫" : "左右傾斜貼緊兩側牙面"
+            if !usePick { return (isUpper ? "牙線 • 上排牙齒" : "牙線 • 下排牙齒", "繞成C形貼緊兩側牙面") }
             return (arch, step)
 
         case .korean:
@@ -567,7 +580,8 @@ public enum BrushCoachCopy {
             case .spanish: return "2 min Cepillo • Hilo"
             case .french: return "2 min Brosse • Fil"
             case .japanese: return "2分 歯磨き・フロス"
-            case .chinese, .chineseTraditional, .chineseHongKong: return "2分钟 刷牙·牙线"
+            case .chinese: return "2分钟 刷牙·牙线"
+            case .chineseTraditional, .chineseHongKong: return "2分鐘 刷牙·牙線"
             case .korean: return "2분 양치·치실픽"
             case .portuguese: return "2 min Escova • Fio"
             case .german: return "2 min Putzen • Stick"
@@ -578,7 +592,8 @@ public enum BrushCoachCopy {
         case .spanish: return "2 min Cepillo • Hilo • Enjuague"
         case .french: return "2 min Brosse • Fil • Rinçage"
         case .japanese: return "2分 歯磨き・フロス・うがい"
-        case .chinese, .chineseTraditional, .chineseHongKong: return "2分钟 刷牙·牙线·漱口水"
+        case .chinese: return "2分钟 刷牙·牙线·漱口水"
+        case .chineseTraditional, .chineseHongKong: return "2分鐘 刷牙·牙線·漱口水"
         case .korean: return "2분 양치·치실픽·가글"
         case .portuguese: return "2 min Escova • Fio • Enxaguante"
         case .german: return "2 min Putzen • Stick • Spülung"
@@ -593,7 +608,8 @@ public enum BrushCoachCopy {
         case .spanish: return ("Usar Hilo", "Listo (+\(done) F⁻)", "Saltar (+50 F⁻)")
         case .french: return ("Porte-Fil", "Fini (+\(done) F⁻)", "Passer (+50 F⁻)")
         case .japanese: return ("フロスピック", "完了 (+\(done) F⁻)", "スキップ (+50 F⁻)")
-        case .chinese, .chineseTraditional, .chineseHongKong: return ("牙线棒", "完成 (+\(done) F⁻)", "跳过 (+50 F⁻)")
+        case .chinese: return ("牙线棒", "完成 (+\(done) F⁻)", "跳过 (+50 F⁻)")
+        case .chineseTraditional, .chineseHongKong: return ("牙線棒", "完成 (+\(done) F⁻)", "略過 (+50 F⁻)")
         case .korean: return ("치실 픽", "완료 (+\(done) F⁻)", "건너뛰기 (+50 F⁻)")
         case .portuguese: return ("Fio Dental", "Pronto (+\(done) F⁻)", "Pular (+50 F⁻)")
         case .german: return ("Stick-Runde", "Fertig (+\(done) F⁻)", "Weiter (+50 F⁻)")
@@ -608,7 +624,8 @@ public enum BrushCoachCopy {
         case .spanish: return ("Empezar Hilo", "Empezar Enjuague", "¿LISTO PARA EL HILO?", "¿LISTO PARA ENJUAGAR?")
         case .french: return ("Commencer le Fil", "Commencer le Rinçage", "PRÊT POUR LE FIL ?", "PRÊT À RINCER ?")
         case .japanese: return ("フロス開始", "うがい開始", "フロスの準備OK？", "うがいの準備OK？")
-        case .chinese, .chineseTraditional, .chineseHongKong: return ("开始用牙线", "开始漱口", "准备好用牙线了吗？", "准备好漱口了吗？")
+        case .chinese: return ("开始用牙线", "开始漱口", "准备好用牙线了吗？", "准备好漱口了吗？")
+        case .chineseTraditional, .chineseHongKong: return ("開始用牙線", "開始漱口", "準備好用牙線了嗎？", "準備好漱口了嗎？")
         case .korean: return ("치실 시작", "가글 시작", "치실 준비됐나요?", "가글 준비됐나요?")
         case .portuguese: return ("Começar Fio Dental", "Começar Enxágue", "PRONTO PARA O FIO?", "PRONTO PARA ENXAGUAR?")
         case .german: return ("Stick starten", "Spülung starten", "BEREIT FÜR DEN STICK?", "BEREIT ZUM SPÜLEN?")
@@ -629,7 +646,8 @@ public enum BrushCoachCopy {
         case .spanish: return ("Enjuague Flúor", "Listo (+\(fullIons) F⁻)", "Saltar (+\(skipIons) F⁻)")
         case .french: return ("Rinçage Fluor", "Fini (+\(fullIons) F⁻)", "Passer (+\(skipIons) F⁻)")
         case .japanese: return ("フッ素うがい", "完了 (+\(fullIons) F⁻)", "スキップ (+\(skipIons) F⁻)")
-        case .chinese, .chineseTraditional, .chineseHongKong: return ("含氟漱口", "完成 (+\(fullIons) F⁻)", "跳过 (+\(skipIons) F⁻)")
+        case .chinese: return ("含氟漱口", "完成 (+\(fullIons) F⁻)", "跳过 (+\(skipIons) F⁻)")
+        case .chineseTraditional, .chineseHongKong: return ("含氟漱口", "完成 (+\(fullIons) F⁻)", "略過 (+\(skipIons) F⁻)")
         case .korean: return ("불소 가글", "완료 (+\(fullIons) F⁻)", "건너뛰기 (+\(skipIons) F⁻)")
         case .portuguese: return ("Enxaguante Flúor", "Pronto (+\(fullIons) F⁻)", "Pular (+\(skipIons) F⁻)")
         case .german: return ("Fluorid-Spülung", "Fertig (+\(fullIons) F⁻)", "Weiter (+\(skipIons) F⁻)")
@@ -678,7 +696,7 @@ public enum BrushCoachCopy {
                 return (title, "仕上げ • 飲み込まず吐き出す", "30分は飲食しない")
             }
 
-        case .chinese, .chineseTraditional, .chineseHongKong:
+        case .chinese:
             let title = "含氟漱口水"
             if stepIndex == 0 {
                 return (title, "10毫升 左右脸颊鼓漱", "可选 • 6岁以上")
@@ -686,6 +704,16 @@ public enum BrushCoachCopy {
                 return (title, "用力把液体冲过所有牙缝", "26处牙缝")
             } else {
                 return (title, "最后冲刺 • 切勿吞咽", "30分钟禁水食")
+            }
+
+        case .chineseTraditional, .chineseHongKong:
+            let title = "含氟漱口水"
+            if stepIndex == 0 {
+                return (title, "10毫升 左右臉頰漱口", "選用 • 6歲以上")
+            } else if stepIndex == 1 {
+                return (title, "用力讓漱口水沖過所有牙縫", "26處牙縫")
+            } else {
+                return (title, "最後漱口 • 請勿吞嚥", "30分鐘內勿飲食")
             }
 
         case .korean:
@@ -765,9 +793,12 @@ public enum BrushCoachCopy {
         case (.japanese, .rinse): return "うがい。"
         case (.japanese, .done): return "完了。"
 
-        case (.chinese, .floss), (.chineseTraditional, .floss), (.chineseHongKong, .floss): return "牙线。"
-        case (.chinese, .rinse), (.chineseTraditional, .rinse), (.chineseHongKong, .rinse): return "漱口。"
-        case (.chinese, .done), (.chineseTraditional, .done), (.chineseHongKong, .done): return "完成。"
+        case (.chinese, .floss): return "牙线。"
+        case (.chineseTraditional, .floss), (.chineseHongKong, .floss): return "牙線。"
+        case (.chinese, .rinse): return "漱口。"
+        case (.chineseTraditional, .rinse), (.chineseHongKong, .rinse): return "漱口。"
+        case (.chinese, .done): return "完成。"
+        case (.chineseTraditional, .done), (.chineseHongKong, .done): return "完成。"
 
         case (.korean, .floss): return "치실"
         case (.korean, .rinse): return "가글"
@@ -790,7 +821,8 @@ public enum BrushCoachCopy {
             case .spanish: return "INCLINA PARA ENJUAGAR"
             case .french: return "INCLINEZ POUR RINCER"
             case .japanese: return "傾けてブクブク"
-            case .chinese, .chineseTraditional, .chineseHongKong: return "倾斜手机实时鼓漱"
+            case .chinese: return "倾斜手机实时鼓漱"
+            case .chineseTraditional, .chineseHongKong: return "傾斜手機即時漱口"
             case .korean: return "기울여서 라이브 가글"
             case .portuguese: return "INCLINE PARA BOCHECHAR"
             case .german: return "NEIGEN ZUM SPÜLEN"
@@ -801,7 +833,8 @@ public enum BrushCoachCopy {
             case .spanish: return "AUTO • TOMA PARA INCLINAR"
             case .french: return "AUTO • PRENEZ POUR INCLINER"
             case .japanese: return "自動 • 手に持つと傾きに連動"
-            case .chinese, .chineseTraditional, .chineseHongKong: return "自动 • 拿起手机可倾斜鼓漱"
+            case .chinese: return "自动 • 拿起手机可倾斜鼓漱"
+            case .chineseTraditional, .chineseHongKong: return "自動 • 拿起手機可傾斜漱口"
             case .korean: return "자동 • 폰을 들면 기울기 연동"
             case .portuguese: return "AUTO • PEGUE PARA INCLINAR"
             case .german: return "AUTO • AUFNEHMEN ZUM NEIGEN"

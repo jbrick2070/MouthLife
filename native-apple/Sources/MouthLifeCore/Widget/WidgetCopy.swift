@@ -112,6 +112,7 @@ public enum WidgetCopy {
         .french: Formats(today: "Brossages aujourd’hui : %d sur 2", week: "Brossages cette semaine : %d"),
         .japanese: Formats(today: "今日の歯磨き：2回中%d回", week: "今週の歯磨き：%d回"),
         .chinese: Formats(today: "今天刷牙：%d/2 次", week: "本周刷牙：%d 次"),
+        .chineseTraditional: Formats(today: "今天刷牙：%d/2 次", week: "本週刷牙：%d 次"),
         .korean: Formats(today: "오늘 양치: 2번 중 %d번", week: "이번 주 양치: %d번"),
         .portuguese: Formats(today: "Escovações de hoje: %d de 2", week: "Escovações nesta semana: %d"),
         .german: Formats(today: "Heute geputzt: %d von 2", week: "Diese Woche geputzt: %d"),
@@ -147,6 +148,12 @@ public enum WidgetCopy {
             .todayAbout: "上次刷牙和下次刷牙。", .weekAbout: "本周的刷牙。", .lockAbout: "开始两分钟刷牙。",
             .ready: "准备好了吗？", .openApp: "打开 MouthLife",
             .lastBrush: "上次刷牙", .timeToBrush: "刷牙时间到啦！", .beforeBed: "睡前记得刷牙", .bedtime: "睡前", .startsBrush: "开始两分钟刷牙。", .next: "下次", .allDone: "今天完成啦！", .yesterday: "昨天", .tomorrow: "明天",
+        ],
+        .chineseTraditional: [
+            .todayName: "今天", .weekName: "本週", .lockName: "MouthLife",
+            .todayAbout: "上次刷牙與下次刷牙。", .weekAbout: "本週的刷牙紀錄。", .lockAbout: "開始兩分鐘刷牙。",
+            .ready: "準備好了嗎？", .openApp: "開啟 MouthLife",
+            .lastBrush: "上次刷牙", .timeToBrush: "刷牙時間到了！", .beforeBed: "睡前記得刷牙", .bedtime: "睡前", .startsBrush: "開始兩分鐘刷牙。", .next: "下次", .allDone: "今天都完成了！", .yesterday: "昨天", .tomorrow: "明天",
         ],
         .korean: [
             .todayName: "오늘", .weekName: "이번 주", .lockName: "MouthLife",

@@ -115,4 +115,73 @@ final class ChineseLocaleTests: XCTestCase {
             }
         }
     }
+
+    // MARK: - Traditional Chinese for Taiwan
+
+    /// Characters only Simplified writes; ambiguous ones (后, 里, 面, 干, 准) are left out.
+    static let simplifiedOnly = Set("线齿侧龈钟备开点这们说话时为过还发让对动关门间问题么吗边应该样头学习种实现产买卖网络软件视频气爱书长张乐图币数据设录选择换复记忆护脸颊冲测试储传")
+
+    private func assertTraditional(_ text: String, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertFalse(text.isEmpty, what, file: file, line: line)
+        let leaks = text.filter { Self.simplifiedOnly.contains($0) }
+        XCTAssertTrue(leaks.isEmpty, "\(what): \(text) has Simplified \(leaks)", file: file, line: line)
+    }
+
+    func testTaiwanHasItsOwnCopyAndHongKongReadsItWhereItWritesTheSame() {
+        XCTAssertNil(CoachLanguage.chineseTraditional.copyFallback)
+        XCTAssertEqual(CoachLanguage.chineseHongKong.copyFallback, .chineseTraditional)
+        XCTAssertNotNil(WatchCopy.table[.chineseTraditional])
+        XCTAssertTrue(BrushCoachCopy.surfaceActionBadge(.outerCheek, lang: .chineseTraditional).headline.contains("牙齦邊緣"))
+        XCTAssertNotEqual(BrushCoachCopy.hubStartBrushLabel(for: .chineseTraditional), BrushCoachCopy.hubStartBrushLabel(for: .chinese))
+    }
+
+    func testTaiwanCopyHasNoSimplifiedCharacters() {
+        let lang = CoachLanguage.chineseTraditional
+        var lines: [String] = []
+        let sides = BrushCoachCopy.mirrorSideLabels(for: lang)
+        lines += [sides.left, sides.right]
+        lines += BrushQuadrant.allCases.map { BrushCoachCopy.quadrantLabel($0, lang: lang) }
+        for s in BrushSurface.allCases {
+            let b = BrushCoachCopy.surfaceActionBadge(s, lang: lang)
+            lines += [b.headline, b.angleTag]
+        }
+        for style in [FlossToolStyle.flossPick, .stringFloss] {
+            for step in 0...2 {
+                for upper in [true, false] {
+                    let f = BrushCoachCopy.flossHeadline(isUpper: upper, style: style, stepIndex: step, lang: lang)
+                    lines += [f.archTitle, f.actionBadge]
+                }
+            }
+        }
+        lines += [BrushCoachCopy.hubStartBrushLabel(for: lang, rinse: true), BrushCoachCopy.hubStartBrushLabel(for: lang, rinse: false)]
+        let a = BrushCoachCopy.actionButtonLabels(for: lang)
+        lines += [a.flossJump, a.doneFloss, a.skipFloss]
+        let st = BrushCoachCopy.stageStartLabels(lang: lang)
+        lines += [st.startFloss, st.startRinse, st.readyFloss, st.readyRinse]
+        let m = BrushCoachCopy.mouthwashButtonLabels(didFloss: true, lang: lang)
+        lines += [m.rinseJump, m.doneRinse, m.skipRinse]
+        for i in 0...2 {
+            let h = BrushCoachCopy.mouthwashHeadline(stepIndex: i, lang: lang)
+            lines += [h.archTitle, h.actionBadge, h.ruleTag]
+        }
+        lines += BrushQuadrant.allCases.map { BrushCoachCopy.spokenQuadrantNumber($0, lang: lang) }
+        lines += BrushCoachCopy.SpokenStageWord.allCases.map { BrushCoachCopy.spokenStageWord($0, lang: lang) }
+        lines += [BrushCoachCopy.gyroSwishStatusLabel(isHandheld: true, lang: lang), BrushCoachCopy.gyroSwishStatusLabel(isHandheld: false, lang: lang)]
+        lines += WatchWord.allCases.map { WatchCopy.word($0, lang) }
+        lines += WidgetWord.allCases.map { WidgetCopy.word($0, lang) }
+        lines.append(WidgetCopy.weekAccessibility(fullBrushes: 3, lang))
+        for (i, line) in lines.enumerated() { assertTraditional(line, "line \(i)") }
+    }
+
+    func testTaiwanCatalogIsBundledAndTraditional() throws {
+        XCTAssertTrue(L10nCatalogs.languageCodes.contains("zh-Hant"))
+        let json = try XCTUnwrap(L10nCatalogs.json(for: "zh-Hant"))
+        let catalog = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: String])
+        XCTAssertGreaterThan(catalog.count, 1200)
+        for (key, value) in catalog { assertTraditional(value, key) }
+        L10n.setLanguage("zh-Hant")
+        defer { L10n.setLanguage("en") }
+        XCTAssertEqual(L10n.languageCode, "zh-Hant")
+        XCTAssertNotEqual(L10n.t("Tooth Atlas"), "Tooth Atlas")
+    }
 }

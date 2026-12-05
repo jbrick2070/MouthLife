@@ -92,6 +92,16 @@ public enum WatchCopy {
             .pause: "暂停", .resume: "继续", .next: "下一步", .skip: "跳过", .end: "结束",
             .tapAgain: "再点一下", .keepGoing: "继续", .more: "更多",
         ],
+        .chineseTraditional: [
+            .brush: "刷牙", .floss: "牙線", .rinse: "漱口", .start: "開始",
+            .outside: "外側", .chewing: "咬合面", .inside: "內側",
+            .top: "上排", .bottom: "下排",
+            .swish: "漱一漱", .betweenTeeth: "牙縫", .lastSwish: "最後一次", .spitOut: "吐出來",
+            .done: "完成！", .goodTry: "很棒！",
+            .savedOnWatch: "已儲存在手錶上", .sending: "正在傳送到 iPhone",
+            .pause: "暫停", .resume: "繼續", .next: "下一步", .skip: "略過", .end: "結束",
+            .tapAgain: "再點一下", .keepGoing: "繼續", .more: "更多",
+        ],
         .korean: [
             .brush: "양치", .floss: "치실", .rinse: "가글", .start: "시작",
             .outside: "바깥쪽", .chewing: "씹는 면", .inside: "안쪽",

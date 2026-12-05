@@ -291,8 +291,8 @@ describe('8-language coach copy', () => {
       fr: ['Commencer le Fil', 'Commencer le Rinçage', 'PRÊT POUR LE FIL ?', 'PRÊT À RINCER ?'],
       ja: ['フロス開始', 'うがい開始', 'フロスの準備OK？', 'うがいの準備OK？'],
       zh: ['开始用牙线', '开始漱口', '准备好用牙线了吗？', '准备好漱口了吗？'],
-      'zh-Hant': ['开始用牙线', '开始漱口', '准备好用牙线了吗？', '准备好漱口了吗？'],
-      'zh-HK': ['开始用牙线', '开始漱口', '准备好用牙线了吗？', '准备好漱口了吗？'],
+      'zh-Hant': ['開始用牙線', '開始漱口', '準備好用牙線了嗎？', '準備好漱口了嗎？'],
+      'zh-HK': ['開始用牙線', '開始漱口', '準備好用牙線了嗎？', '準備好漱口了嗎？'],
       ko: ['치실 시작', '가글 시작', '치실 준비됐나요?', '가글 준비됐나요?'],
       pt: ['Começar Fio Dental', 'Começar Enxágue', 'PRONTO PARA O FIO?', 'PRONTO PARA ENXAGUAR?'],
       de: ['Stick starten', 'Spülung starten', 'BEREIT FÜR DEN STICK?', 'BEREIT ZUM SPÜLEN?'],
@@ -311,8 +311,8 @@ describe('8-language coach copy', () => {
       fr: ['Fil', 'Touche encore'],
       ja: ['フロス', 'もう一度タップ'],
       zh: ['牙线', '再点一下'],
-      'zh-Hant': ['牙线', '再点一下'],
-      'zh-HK': ['牙线', '再点一下'],
+      'zh-Hant': ['牙線', '再點一下'],
+      'zh-HK': ['牙線', '再點一下'],
       ko: ['치실', '한 번 더 탭'],
       pt: ['Fio', 'Toque de novo'],
       de: ['Zahnseide', 'Nochmal tippen'],
@@ -479,7 +479,7 @@ describe("Home's brush button on the web says what brushCoach says", () => {
 });
 
 describe('String Floss in every language (agy review BUG-17; twin: testStringFlossHasItsOwnLinesInEveryLanguage)', () => {
-  const langs = ['es', 'fr', 'ja', 'zh', 'ko', 'pt', 'de'] as const;
+  const langs = ['es', 'fr', 'ja', 'zh', 'zh-Hant', 'zh-HK', 'ko', 'pt', 'de'] as const;
   it.each(langs)('%s: String Floss has its own title and one action at every step; Floss Pick is unchanged', (lang) => {
     const pick = [0, 1, 2].map((i) => BrushCoachCopy.flossHeadline(true, 'flossPick', i, lang));
     const string = [0, 1, 2].map((i) => BrushCoachCopy.flossHeadline(true, 'stringFloss', i, lang));
@@ -497,6 +497,7 @@ const STRING_FLOSS_LINES = {
     fr: ['FIL DENTAIRE • DENTS DU HAUT', 'FIL DENTAIRE • DENTS DU BAS', 'ENTOUREZ CHAQUE DENT EN C'],
     ja: ['デンタルフロス • 上の歯', 'デンタルフロス • 下の歯', 'Cの形で両側の歯を包む'],
     zh: ['牙线 • 上排牙齿', '牙线 • 下排牙齿', '绕成C形贴紧两侧牙面'],
+    'zh-Hant': ['牙線 • 上排牙齒', '牙線 • 下排牙齒', '繞成C形貼緊兩側牙面'],
     ko: ['치실 • 윗니', '치실 • 아랫니', 'C자 모양으로 양쪽 치아 감싸기'],
     pt: ['FIO DENTAL • DENTES DE CIMA', 'FIO DENTAL • DENTES DE BAIXO', 'ABRACE OS DOIS LADOS EM C'],
     de: ['ZAHNSEIDE • OBEN', 'ZAHNSEIDE • UNTEN', 'C-FÖRMIG UM JEDEN ZAHN LEGEN'],

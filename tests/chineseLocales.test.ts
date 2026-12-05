@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { COACH_LANGUAGES, COACH_LANGUAGE_INFO, detectCoachLanguage } from '../src/config/brushCoach';
+import { BrushCoachCopy, COACH_LANGUAGES, COACH_LANGUAGE_INFO, detectCoachLanguage } from '../src/config/brushCoach';
 import { pickVoice } from '../src/engine/audio/VoiceCoach';
 import { documentLanguageTag, languageOfLocaleFile } from '../src/i18n/uiTranslator';
 
@@ -131,5 +131,49 @@ describe('Chinese: the translation scripts know all three', () => {
   it('the native generator accepts language files with a script or region', () => {
     const src = readFileSync(join(ROOT, 'scripts/i18n-native.mjs'), 'utf8');
     expect(src).not.toMatch(/\^\[a-z\]\{2\}\\\.json\$/);
+  });
+});
+
+// Characters that only Simplified writes (each has a different Traditional form). Ambiguous ones
+// such as 后, 里, 面 and 干 are left out: Traditional uses them too.
+const SIMPLIFIED_ONLY = /[线齿侧龈钟备开点这们说话时为过还发让对动关门间问题么吗边应该样头学习种实现产买卖网络软件视频气爱书长张乐图币数据设录选择换复记忆护脸颊冲测试储传]/u;
+
+describe('Traditional Chinese for Taiwan', () => {
+  const zhHant: Record<string, string> = JSON.parse(readFileSync(join(ROOT, 'src/i18n/locales/zh-Hant.json'), 'utf8'));
+  const en: string[] = JSON.parse(readFileSync(join(ROOT, 'src/i18n/strings.en.json'), 'utf8'));
+
+  it('translates every on-screen string, with no Simplified characters left', () => {
+    expect(en.filter((s) => !(s in zhHant))).toEqual([]);
+    expect(Object.entries(zhHant).filter(([, v]) => SIMPLIFIED_ONLY.test(v))).toEqual([]);
+  });
+
+  it('has its own brushing-coach copy in Taiwan wording, not the Simplified rows', () => {
+    const outside = BrushCoachCopy.surfaceActionBadge(0, 'zh-Hant');
+    expect(outside.headline).toContain('牙齦邊緣');
+    const lines = [
+      ...[0, 1, 2, 3].map((q) => BrushCoachCopy.quadrantLabel(q, 'zh-Hant')),
+      ...[0, 1, 2].flatMap((s) => Object.values(BrushCoachCopy.surfaceActionBadge(s, 'zh-Hant'))),
+      ...[0, 1, 2].flatMap((i) => Object.values(BrushCoachCopy.flossHeadline(i === 0, 'flossPick', i, 'zh-Hant'))),
+      ...Object.values(BrushCoachCopy.flossHeadline(true, 'stringFloss', 0, 'zh-Hant')),
+      BrushCoachCopy.hubStartBrushLabel('zh-Hant', true),
+      BrushCoachCopy.hubStartBrushLabel('zh-Hant', false),
+      ...Object.values(BrushCoachCopy.actionButtonLabels('zh-Hant')),
+      ...Object.values(BrushCoachCopy.mouthwashButtonLabels(true, 'zh-Hant')),
+      ...Object.values(BrushCoachCopy.stageStartLabels('zh-Hant')),
+      ...Object.values(BrushCoachCopy.skipToFlossLabels('zh-Hant')),
+      ...[0, 1, 2].flatMap((i) => Object.values(BrushCoachCopy.mouthwashHeadline(i, 'zh-Hant'))),
+      ...[0, 1, 2, 3].map((q) => BrushCoachCopy.spokenQuadrantNumber(q, 'zh-Hant')),
+      ...(['floss', 'rinse', 'done'] as const).map((w) => BrushCoachCopy.spokenStageWord(w, 'zh-Hant')),
+      BrushCoachCopy.gyroSwishStatusLabel(true, 'zh-Hant'),
+      BrushCoachCopy.gyroSwishStatusLabel(false, 'zh-Hant'),
+    ];
+    expect(lines.filter((l) => !l || SIMPLIFIED_ONLY.test(l))).toEqual([]);
+    expect(BrushCoachCopy.hubStartBrushLabel('zh-Hant')).not.toBe(BrushCoachCopy.hubStartBrushLabel('zh'));
+    expect(BrushCoachCopy.spokenStageWord('floss', 'zh-Hant')).toBe('牙線。');
+  });
+
+  it('loads as a language pack', async () => {
+    const { availableUiLanguages } = await import('../src/i18n/uiTranslator');
+    expect(availableUiLanguages()).toContain('zh-Hant');
   });
 });

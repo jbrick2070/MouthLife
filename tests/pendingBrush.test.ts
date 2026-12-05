@@ -991,7 +991,7 @@ describe('the rinse hint on the floss card (the owner’s decision 4)', () => {
     const native = read('native-apple/MouthLifeApp/UI/BrushAlongView.swift');
     expect(native).toContain(`L10n.t("${RINSE_HINT}")`);
     const nativeCatalogs = read('native-apple/Sources/MouthLifeCore/Config/L10nCatalogs.swift');
-    for (const lang of ['de', 'es', 'fr', 'ja', 'ko', 'pt', 'zh']) {
+    for (const lang of ['de', 'es', 'fr', 'ja', 'ko', 'pt', 'zh', 'zh-Hant']) {
       const catalog = JSON.parse(read(`src/i18n/locales/${lang}.json`)) as Record<string, string>;
       expect(catalog[RINSE_HINT], lang).toBeTruthy();
       // the app's catalog carries the same translation
