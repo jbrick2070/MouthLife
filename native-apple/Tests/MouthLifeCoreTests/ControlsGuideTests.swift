@@ -117,7 +117,7 @@ final class ControlsGuideTests: XCTestCase {
         XCTAssertEqual(StageControls(stored: nil, platform: .mac).table,
                        ControlBindings.effectiveTable(ControlModel.parse(nil), platform: .mac, version: ControlModel.defaultsVersion))
         let app = ControlMergeTests.root.appendingPathComponent("native-apple/MouthLifeApp/Render")
-        for file in ["MouthLife3DViewport.swift", "MacStageGamepad.swift", "MouthLifeSceneController.swift"] {
+        for file in ["MouthLife3DViewport.swift", "StageGamepad.swift", "MouthLifeSceneController.swift"] {
             let src = try String(contentsOf: app.appendingPathComponent(file), encoding: .utf8)
             for stale in ["legacyMacAction", "macAction(", "MacStageGamepadState", "MacStageGamepadInput", "KeyboardStageActions"] {
                 XCTAssertFalse(src.contains(stale), "\(file) still reads \(stale)")
@@ -126,7 +126,7 @@ final class ControlsGuideTests: XCTestCase {
         let scene = try String(contentsOf: app.appendingPathComponent("MouthLifeSceneController.swift"), encoding: .utf8)
         XCTAssertTrue(scene.contains("StageControls(stored: ControlSettingsStore().raw(), platform: .mac)"), "the one owner reads the stored value")
         XCTAssertFalse(scene.contains(".legacy"), "the stage never names the legacy defaults: it reads ControlModel.defaultsVersion")
-        let pad = try String(contentsOf: app.appendingPathComponent("MacStageGamepad.swift"), encoding: .utf8)
+        let pad = try String(contentsOf: app.appendingPathComponent("StageGamepad.swift"), encoding: .utf8)
         XCTAssertTrue(pad.contains("PadSampler"), "the pad goes through the shared sampler and the table")
         XCTAssertFalse(FileManager.default.fileExists(atPath: ControlMergeTests.root.appendingPathComponent("native-apple/Sources/MouthLifeCore/MacStageGamepadInput.swift").path))
     }

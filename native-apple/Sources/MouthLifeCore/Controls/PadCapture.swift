@@ -1,7 +1,7 @@
 import Foundation
 
 // Controller capture on the Controls screen (slice 2.8b; DESIGN §2.13 "Capture (F14)", A22; pre-code
-// Mac 2.9 R1). Pure: the one pad owner (`MacStageGamepad`) reads the controller and hands each reading
+// Mac 2.9 R1). Pure: the one pad owner (`StageGamepad`) reads the controller and hands each reading
 // here while the screen's capture prompt is open for a controller row.
 
 extension PadInputSource {

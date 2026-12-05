@@ -992,6 +992,9 @@ describe('everything that holds a finger is told to let go', () => {
     expect(view).toContain('UIApplication.willResignActiveNotification');
     expect(view).toContain('NSApplication.didResignActiveNotification');
     expect(view).toContain('NSWindow.didResignKeyNotification');
-    expect(view.match(/didSet \{ if finaleShowing && !oldValue \{ letGo(OfMouse)?\(\) \} \}/g)?.length).toBe(2);
+    // A finale covering the scene lets go: the Mac's mouse, and the iPad and iPhone finger (whose
+    // didSet also hands the keyboard and controller back since controls slices 3.3 and 3.4).
+    expect(view.match(/didSet \{ if finaleShowing && !oldValue \{ letGo(OfMouse)?\(\) \} \}/g)?.length).toBe(1);
+    expect(view).toMatch(/guard finaleShowing != oldValue else \{ return \}\s*if finaleShowing \{ letGo\(\) \}/);
   });
 });

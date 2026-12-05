@@ -165,7 +165,7 @@ final class PadInputSourceTests: XCTestCase {
     }
 
     func testTheAdapterChoosesItsSourceAndReBaselinesOnCustomizationChanges() throws {
-        let pad = try source("native-apple/MouthLifeApp/Render/MacStageGamepad.swift")
+        let pad = try source("native-apple/MouthLifeApp/Render/StageGamepad.swift")
         XCTAssertTrue(pad.contains("PadInputSource.choose(model:"), "the source comes from the live model")
         XCTAssertTrue(pad.contains("input.unmapped"), "the unmapped view (nullable; `unmappedInput` in Objective-C) is read once overrides exist")
         XCTAssertTrue(pad.contains(".GCControllerUserCustomizationsDidChange"), "a system remap change re-baselines")

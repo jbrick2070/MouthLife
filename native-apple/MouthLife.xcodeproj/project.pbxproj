@@ -7,7 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		4F4CA4000000000000000001 /* MacStageGamepad.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F4CA4000000000000000002 /* MacStageGamepad.swift */; };
+		4F4CA4000000000000000001 /* StageGamepad.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F4CA4000000000000000002 /* StageGamepad.swift */; };
 		4F4CA4000000000000000003 /* MacKeyLabelProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F4CA4000000000000000004 /* MacKeyLabelProvider.swift */; };
 		4F4CA4000000000000000005 /* PadGlyphProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F4CA4000000000000000006 /* PadGlyphProvider.swift */; };
 		7C0A15000000000000000011 /* MouthLifeWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C0A15000000000000000001 /* MouthLifeWidgets.swift */; };
@@ -112,7 +112,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		4F4CA4000000000000000002 /* MacStageGamepad.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MacStageGamepad.swift; path = MouthLifeApp/Render/MacStageGamepad.swift; sourceTree = "<group>"; };
+		4F4CA4000000000000000002 /* StageGamepad.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StageGamepad.swift; path = MouthLifeApp/Render/StageGamepad.swift; sourceTree = "<group>"; };
 		4F4CA4000000000000000004 /* MacKeyLabelProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MacKeyLabelProvider.swift; path = MouthLifeApp/Render/MacKeyLabelProvider.swift; sourceTree = "<group>"; };
 		4F4CA4000000000000000006 /* PadGlyphProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PadGlyphProvider.swift; path = MouthLifeApp/Render/PadGlyphProvider.swift; sourceTree = "<group>"; };
 		7C0A15000000000000000001 /* MouthLifeWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MouthLifeWidgets.swift; path = MouthLifeWidgets/MouthLifeWidgets.swift; sourceTree = "<group>"; };
@@ -229,7 +229,7 @@
 				6E2B22F1D2E3F405A6B7C8D2 /* CityFinaleScene.swift */,
 				D112FCD387C76EDFFE8955B0 /* MouthLifeSceneController.swift */,
 				850EA58EF72EEF9D81393447 /* MouthLife3DViewport.swift */,
-				4F4CA4000000000000000002 /* MacStageGamepad.swift */,
+				4F4CA4000000000000000002 /* StageGamepad.swift */,
 				4F4CA4000000000000000004 /* MacKeyLabelProvider.swift */,
 				4F4CA4000000000000000006 /* PadGlyphProvider.swift */,
 				C1E8B699A74FCE0C18B43F3C /* DesignSystem.swift */,
@@ -467,7 +467,7 @@
 				6E2B22F1D2E3F405A6B7C8D1 /* CityFinaleScene.swift in Sources */,
 				DDD149B2013498F5D0C4E544 /* MouthLifeSceneController.swift in Sources */,
 				79B3B73E78A6A68D18090C87 /* MouthLife3DViewport.swift in Sources */,
-				4F4CA4000000000000000001 /* MacStageGamepad.swift in Sources */,
+				4F4CA4000000000000000001 /* StageGamepad.swift in Sources */,
 				4F4CA4000000000000000003 /* MacKeyLabelProvider.swift in Sources */,
 				4F4CA4000000000000000005 /* PadGlyphProvider.swift in Sources */,
 				BF0A74C950467B0EF624455F /* DesignSystem.swift in Sources */,

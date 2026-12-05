@@ -111,7 +111,7 @@ final class PadCaptureTests: XCTestCase {
     }
 
     func testThePadOwnerCapturesForTheControlsScreen() throws {
-        let pad = try source("native-apple/MouthLifeApp/Render/MacStageGamepad.swift")
+        let pad = try source("native-apple/MouthLifeApp/Render/StageGamepad.swift")
         for needle in [
             "PadCaptureReader",                         // the pure reader
             "PadInputSource.captureSource(",            // the view play will read once the override exists

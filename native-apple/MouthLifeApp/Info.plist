@@ -50,6 +50,13 @@
 	<string>MouthLife never reads your health data. It only saves each brushing session to Health as Toothbrushing.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>MouthLife saves each brushing session to Health as Toothbrushing. It never reads your health data.</string>
+	<key>GCSupportedGameControllers</key>
+	<array>
+		<dict>
+			<key>ProfileName</key>
+			<string>ExtendedGamepad</string>
+		</dict>
+	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSApplicationCategoryType</key>
