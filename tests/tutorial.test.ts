@@ -9,7 +9,7 @@ import {
   TUTORIAL_STORAGE_KEY,
   TutorialGate,
   loadTutorialProgress,
-  pickTutorialInputScheme,
+  tutorialSchemeFor,
   recordTutorialOffered,
   recordTutorialOpened,
   shouldOfferTutorial,
@@ -134,10 +134,10 @@ describe('How to Play guide: the cards', () => {
     expect(tutorialControlsFor(ready, 'touch', 'hold')[0].label).toBe('Tap ? on Home to see this again');
   });
 
-  it('shows controller buttons when a controller is in use, otherwise touch or keys', () => {
-    expect(pickTutorialInputScheme({ coarsePointer: true, gamepadConnected: false })).toBe('touch');
-    expect(pickTutorialInputScheme({ coarsePointer: false, gamepadConnected: false })).toBe('keys');
-    expect(pickTutorialInputScheme({ coarsePointer: true, gamepadConnected: true })).toBe('pad');
+  it('shows the cards of the Controls screen\'s input: touch, keys or controller buttons (F5.1)', () => {
+    expect(tutorialSchemeFor('touch')).toBe('touch');
+    expect(tutorialSchemeFor('kbm')).toBe('keys');
+    expect(tutorialSchemeFor('pad')).toBe('pad');
   });
 });
 

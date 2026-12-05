@@ -22,7 +22,8 @@ import {
   type ToothLayerInfo,
 } from '../config/dentalChart';
 import { SMOOTH_BASK_THRESHOLD, TREAT_ION_REWARD } from '../config/gameConfig';
-import { pickTutorialInputScheme, TUTORIAL_COPY, type TutorialGate, type TutorialInputScheme, type TutorialPageId } from '../config/tutorial';
+import { TUTORIAL_COPY, type TutorialGate, type TutorialInputScheme, type TutorialPageId, tutorialSchemeFor } from '../config/tutorial';
+import { type GuideEnv, guideOpensOn } from '../engine/controls/controlsGuide';
 import {
   getHistoryNoteById,
   getHostCityById,
@@ -79,7 +80,7 @@ import {
   shortCityName,
 } from './hudHelpers';
 import { tutorialSchemeForInput } from './controlsScreen';
-import { openControlsScreen } from './ControlsOverlay';
+import { openControlsScreen, webGuideEnv } from './ControlsOverlay';
 import { TutorialOverlay } from './TutorialOverlay';
 import { askGrownUp } from './parentGate';
 import { privacyNoticeButtonHtml } from './privacyNotice';
@@ -339,7 +340,8 @@ export class CompanionHubOverlay implements OverlayView {
       setLanguage?: (language: CoachLanguage) => void;
       /** Decides whether this launch offers the How to Play guide. */
       tutorialGate?: TutorialGate;
-      isGamepadConnected?: () => boolean;
+      /** The browser as the Controls screen sees it (F5.1): the guide opens on the screen's input. */
+      getGuideEnv?: () => GuideEnv;
       onPlayTutorialDemo?: (pageId: TutorialPageId) => void;
       /** Plays the ending again (offered once all five pieces of the Starlight Sparkle are in). */
       onWatchEnding?: () => void;
@@ -430,16 +432,9 @@ export class CompanionHubOverlay implements OverlayView {
     this.actions.onPlayUiTap();
     this.actions.tutorialGate?.markOpened();
     this.render();
-    const coarsePointer =
-      typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
     this.tutorial = new TutorialOverlay({
-      scheme:
-        scheme ??
-        pickTutorialInputScheme({
-          coarsePointer,
-          touchSeen: hasSeenTouch(),
-          gamepadConnected: Boolean(this.actions.isGamepadConnected?.()),
-        }),
+      // F5.1: the Controls screen's rule over the same environment, so the two never disagree.
+      scheme: scheme ?? tutorialSchemeFor(guideOpensOn(this.guideEnv())),
       startPageId,
       firstDive: afterClose !== undefined,
       onClose: () => {
@@ -453,6 +448,14 @@ export class CompanionHubOverlay implements OverlayView {
       onSeeAllControls: afterClose ? undefined : () => this.openControlsFromHome(null),
     });
     this.tutorial.mount(this.root);
+  }
+
+  /** The shared guide environment; without one (tests, a bare Hub) the page's own pointer and touch. */
+  private guideEnv(): GuideEnv {
+    return (
+      this.actions.getGuideEnv?.() ??
+      webGuideEnv({ keyboardSeen: false, pad: null, lastGameplayInput: null, padActive: false, touchSeen: hasSeenTouch() })
+    );
   }
 
   private syncMuteUi(): void {

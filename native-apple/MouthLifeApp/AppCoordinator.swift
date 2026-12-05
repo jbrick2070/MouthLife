@@ -258,6 +258,13 @@ public final class AppCoordinator {
         ControlLegendProvider.context(scheme: sceneController.controls.legendScheme(nowMs: ProcessInfo.processInfo.systemUptime * 1000))
     }
 
+    /// The last gameplay input when it was the controller (F5.1): the How to Play guide and the Controls
+    /// screen open on it while a controller is connected. Lasts for the app's lifetime; nil otherwise
+    /// (the rule then picks by device and keyboard).
+    public var lastGameplayInput: ControlsGuide.Input? {
+        sceneController.controls.lastGameplayFromPad ? .pad : nil
+    }
+
     /// A keyboard or controller press happened in this stage: the goal line names keys (2.5).
     public var stageKeysInUse: Bool {
         sceneController.controls.keysInUse

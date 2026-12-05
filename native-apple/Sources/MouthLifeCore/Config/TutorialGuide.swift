@@ -408,10 +408,14 @@ public enum TutorialGuide {
         }
     }
 
-    /// A controller in use wins; otherwise fingers on a touch screen, keys on a desktop.
-    public static func pickInputScheme(coarsePointer: Bool, gamepadConnected: Bool) -> TutorialInputScheme {
-        if gamepadConnected { return .pad }
-        return coarsePointer ? .touch : .keys
+    /// The guide's cards for the input in use (`ControlsGuide.opensOn`, the Controls screen's rule, so
+    /// the two screens never disagree; F5.1). Web twin: `tutorialSchemeFor`.
+    public static func scheme(for input: ControlsGuide.Input) -> TutorialInputScheme {
+        switch input {
+        case .touch: .touch
+        case .kbm: .keys
+        case .pad: .pad
+        }
     }
 
     /// Which picture of a flipbook to show at a given moment, and how visible each one is.

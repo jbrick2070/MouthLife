@@ -57,6 +57,7 @@ import {
 import { runsOnMac } from './ui/controlsUi';
 import { configureLegendSources } from './ui/controlLabels';
 import { legendScheme } from './engine/controls/controlLegend';
+import type { GuideEnv } from './engine/controls/controlsGuide';
 import { webKeyLabels } from './engine/controls/webKeyLabels';
 import { CityFinaleOverlay } from './ui/CityFinaleOverlay';
 import { stardustDebug } from './engine/render/FinaleStardustGpu';
@@ -474,6 +475,17 @@ function bootstrapMouthLife(): void {
     clock.requestHitStop(hitStopSec);
     input.rumble(rumble01, rumbleMs);
   };
+  // The browser as the Controls screen and the How to Play guide see it (F5.1: one environment, one
+  // rule, so the two never disagree). A function declaration, so the Hub can take it whenever it opens.
+  function guideEnv(): GuideEnv {
+    return webGuideEnv({
+      keyboardSeen: input.hasSeenKeyboard(),
+      pad: input.getGamepadInfo(),
+      lastGameplayInput: input.getLastGameplayInput(),
+      padActive: input.isGamepadConnected(),
+      touchSeen: input.hasSeenTouch(),
+    });
+  }
   // The Controls screen (Settings, the pause sheet) reads and writes these settings, and takes the
   // controller first while it is open.
   configureControlsScreen({
@@ -487,11 +499,7 @@ function bootstrapMouthLife(): void {
     setLeftShift: (on) => input.setScrubWithLeftShift(on),
     isSteerEnabled: () => input.isPointerSteerEnabled(),
     setSteerEnabled: (on) => input.setPointerSteerEnabled(on),
-    getEnv: () => webGuideEnv({
-      keyboardSeen: input.hasSeenKeyboard(),
-      pad: input.getGamepadInfo(),
-      lastGameplayInput: input.getLastGameplayInput(),
-    }),
+    getEnv: guideEnv,
     getTable: () => input.getControlTable(),
     getPadFamily: () => webPadFamily(input.getGamepadInfo()),
     onMac: () => runsOnMac(navigator),
@@ -971,7 +979,7 @@ function bootstrapMouthLife(): void {
         getLanguage: () => voiceCoach.getLanguage(),
         setLanguage: (language) => voiceCoach.setLanguage(language),
         tutorialGate,
-        isGamepadConnected: () => input.isGamepadConnected(),
+        getGuideEnv: guideEnv,
         onPlayTutorialDemo: (pageId) => playTutorialDemoSound(pageId),
         onWatchEnding: () => replayEnding(),
         // Erase Save: the sugar splats on the 3D teeth belong to the old player too.

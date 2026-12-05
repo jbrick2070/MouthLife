@@ -292,18 +292,13 @@ export function tutorialControlsFor(page: TutorialPage, scheme: TutorialInputSch
 }
 
 /**
- * A controller in use wins; otherwise fingers on a touch screen, keys on a desktop. A screen counts
- * as touch when it reports a coarse pointer or has been touched (a touch laptop reports its trackpad),
- * the same test the game HUD uses for its thumbstick and tips.
+ * The guide's cards for the input in use (`guideOpensOn`, the Controls screen's rule, so the two screens
+ * never disagree; F5.1). A screen counts as touch when it reports a coarse pointer or has been touched
+ * (a touch laptop reports its trackpad), the same test the game HUD uses for its thumbstick and tips.
+ * Native twin: `TutorialGuide.scheme(for:)`.
  */
-export function pickTutorialInputScheme(env: {
-  coarsePointer: boolean;
-  /** The screen has been touched since the page opened. */
-  touchSeen?: boolean;
-  gamepadConnected: boolean;
-}): TutorialInputScheme {
-  if (env.gamepadConnected) return 'pad';
-  return env.coarsePointer || env.touchSeen ? 'touch' : 'keys';
+export function tutorialSchemeFor(input: 'touch' | 'kbm' | 'pad'): TutorialInputScheme {
+  return input === 'touch' ? 'touch' : input === 'pad' ? 'pad' : 'keys';
 }
 
 // ---------------------------------------------------------------- when to offer it

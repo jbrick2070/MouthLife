@@ -42,10 +42,12 @@ struct ControlsScreen: View {
     @AppStorage(DuoSplit.leftHandedKey) private var leftHanded = false
     @AppStorage(DuoSplit.foldSeenKey) private var duoFoldSeen = false
     @State private var chosenInput: ControlsGuide.Input?
-    @State private var padName: String?
+    /// The connected controller's name by the guide's rule (F5.1), read as the screen opens, so a
+    /// controller that opened the pause card picks Controller from the first frame.
+    @State private var padName: String? = ControlsGuide.padName(TutorialView.livePadFacts)
     @State private var padFamily: PadFamily = .generic
     /// A hardware keyboard is attached (iPad and iPhone: `GCKeyboard.coalesced`, read only for presence).
-    @State private var keyboardAttached = ControlsScreen.keyboardPresent
+    @State private var keyboardAttached = TutorialView.keyboardAttached
     @State private var tutorialOpen = false
     /// The controller's cursor over this screen (2.8b): the navigator owns it, not `@FocusState`.
     @StateObject private var cursor = PadCursorController()
@@ -87,23 +89,12 @@ struct ControlsScreen: View {
         self.onDemoSound = onDemoSound
     }
 
-    private var platform: ControlsGuide.Platform {
-        #if os(macOS)
-        return .mac
-        #else
-        return UIDevice.current.userInterfaceIdiom == .pad ? .ipad : .iphone
-        #endif
-    }
+    private var platform: ControlsGuide.Platform { TutorialView.guidePlatform }
 
+    /// The How to Play guide's environment and rule too (F5.1): iPad and iPhone have Keyboard & Mouse
+    /// (3.3) and Controller (3.4) beside Touch; the screen opens on `ControlsGuide.opensOn`.
     private var env: ControlsGuide.Env {
-        var env = ControlsGuide.Env(platform: platform)
-        env.padName = padName
-        env.keyboardSeen = platform == .mac || keyboardAttached
-        env.lastGameplayInput = startInput
-        // iPad and iPhone: Keyboard & Mouse (3.3) and Controller (3.4) beside Touch.
-        env.iosKeyboard = true
-        env.iosController = true
-        return env
+        ControlsGuide.nativeEnv(platform: platform, keyboardAttached: keyboardAttached, padName: padName, lastGameplayInput: startInput)
     }
 
     private var inputs: [ControlsGuide.InputEntry] { ControlsGuide.inputs(env) }
@@ -233,17 +224,6 @@ struct ControlsScreen: View {
     /// The stored controls value (`mouthlife.controls.v1`, this device only), on every OS.
     private static func storedRaw() -> String? {
         UserDefaults.standard.string(forKey: ControlSettings.storageKey)
-    }
-
-    /// A hardware keyboard is attached: always on the Mac; on iPad and iPhone `GCKeyboard.coalesced`.
-    private static var keyboardPresent: Bool {
-        #if os(macOS)
-        return true
-        #elseif canImport(GameController)
-        return GCKeyboard.coalesced != nil
-        #else
-        return false
-        #endif
     }
 
     private func t(_ english: String) -> String { L10n.t(english) }
@@ -1409,7 +1389,7 @@ struct ControlsScreen: View {
     /// Reads whether a keyboard is attached (iPad and iPhone). One connecting while the screen is open
     /// switches it to Keyboard & Mouse and says so (§2.13, I4).
     private func refreshKeyboard(switchTo: Bool) {
-        keyboardAttached = Self.keyboardPresent
+        keyboardAttached = TutorialView.keyboardAttached
         if switchTo, keyboardAttached, inputs.contains(where: { $0.input == .kbm }), input != .kbm {
             chosenInput = .kbm
             AccessibilityNotification.Announcement(
@@ -1422,8 +1402,9 @@ struct ControlsScreen: View {
     /// to the Controller section and says so (§2.13), where the device has one.
     private func refreshPad(switchTo: Bool) {
         #if canImport(GameController)
+        // The name by the guide's rule (F5.1); the controller itself only for its button family.
+        padName = ControlsGuide.padName(TutorialView.livePadFacts)
         let pad = GCController.controllers().first { $0.extendedGamepad != nil }
-        padName = pad?.vendorName
         let detected = pad.map { PadGlyphTable.family(productCategory: $0.productCategory) }
         padFamily = PadGlyphTable.resolve(choice: remap.model.padGlyphs, detected: detected, lastSeen: nil, host: .apple)
         if switchTo, pad != nil, inputs.contains(where: { $0.input == .pad }), input != .pad {

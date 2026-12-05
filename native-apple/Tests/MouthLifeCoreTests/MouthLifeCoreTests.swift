@@ -1031,9 +1031,10 @@ final class MouthLifeCoreTests: XCTestCase {
         XCTAssertEqual(TutorialGuide.controls(for: dive, scheme: .keys, scrubMode: .hold).flatMap(\.caps), [.move, .scrub])
         XCTAssertEqual(TutorialGuide.controls(for: dive, scheme: .touch, scrubMode: .hold).map(\.label), ["Drag on the tooth"])
 
-        XCTAssertEqual(TutorialGuide.pickInputScheme(coarsePointer: true, gamepadConnected: false), .touch)
-        XCTAssertEqual(TutorialGuide.pickInputScheme(coarsePointer: false, gamepadConnected: false), .keys)
-        XCTAssertEqual(TutorialGuide.pickInputScheme(coarsePointer: true, gamepadConnected: true), .pad)
+        // F5.1: the guide opens on the Controls screen's input (GuideTriggersTests, inUse).
+        XCTAssertEqual(TutorialGuide.scheme(for: .touch), .touch)
+        XCTAssertEqual(TutorialGuide.scheme(for: .kbm), .keys)
+        XCTAssertEqual(TutorialGuide.scheme(for: .pad), .pad)
     }
 
     func testTutorialGuidePicturesFieldGuidesAndControls() {

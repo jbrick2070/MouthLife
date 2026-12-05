@@ -41,7 +41,7 @@ public struct TutorialView: View {
 
     public init(
         startPage: TutorialPageId = .home,
-        scheme: TutorialInputScheme = TutorialView.inUseScheme,
+        scheme: TutorialInputScheme,
         scrubModes: (keys: ScrubMode, pad: ScrubMode) = TutorialView.storedScrubModes,
         swapSticks: Bool = StageLegend.storedSwapSticks(),
         reduceMotion: Bool,
@@ -63,23 +63,39 @@ public struct TutorialView: View {
         self.onClose = onClose
     }
 
-    /// The input in use when the guide opens (DESIGN-212 G2, the web's `pickTutorialInputScheme`): a
-    /// connected controller's buttons; else keys on a Mac, and on an iPad or iPhone with a hardware
-    /// keyboard attached (the stage legends' rule); else fingers. Picked when the guide opens, not
-    /// switched live. The pointer cards stay under Controls, Keyboard & Mouse.
-    public static var inUseScheme: TutorialInputScheme {
-        TutorialGuide.pickInputScheme(coarsePointer: coarsePointer, gamepadConnected: gamepadConnected)
+    /// The input in use when the guide opens (DESIGN-212 G2; F5.1, Q2): the Controls screen's own rule
+    /// (`ControlsGuide.opensOn`) over the same live facts, so the two screens never disagree. A
+    /// controller's buttons only when it was the last gameplay input and is still connected (a
+    /// controller that is merely reported, like the iPad simulator's phantom, does not count); else
+    /// keys on a Mac and on an iPad or iPhone with a hardware keyboard attached; else fingers. Picked
+    /// when the guide opens, not switched live. The pointer cards stay under Controls, Keyboard & Mouse.
+    public static func inUseScheme(lastGameplayInput: ControlsGuide.Input?) -> TutorialInputScheme {
+        let env = ControlsGuide.nativeEnv(platform: guidePlatform, keyboardAttached: keyboardAttached,
+                                          padName: ControlsGuide.padName(livePadFacts), lastGameplayInput: lastGameplayInput)
+        return TutorialGuide.scheme(for: ControlsGuide.opensOn(env))
     }
 
-    private static var gamepadConnected: Bool {
-        GCController.controllers().contains { $0.extendedGamepad != nil }
-    }
-
-    private static var coarsePointer: Bool {
+    /// The device, as the Controls screen's model names it.
+    static var guidePlatform: ControlsGuide.Platform {
         #if os(macOS)
-        return false
+        return .mac
         #else
-        return GCKeyboard.coalesced == nil
+        return UIDevice.current.userInterfaceIdiom == .pad ? .ipad : .iphone
+        #endif
+    }
+
+    /// The connected controllers, as `ControlsGuide.padName` reads them.
+    static var livePadFacts: [ControlsGuide.PadFact] {
+        GCController.controllers().map { ControlsGuide.PadFact(name: $0.vendorName, extendedGamepad: $0.extendedGamepad != nil) }
+    }
+
+    /// A hardware keyboard is attached (a Mac always has one; iPad and iPhone: `GCKeyboard.coalesced`,
+    /// read only for presence).
+    static var keyboardAttached: Bool {
+        #if os(macOS)
+        return true
+        #else
+        return GCKeyboard.coalesced != nil
         #endif
     }
 
