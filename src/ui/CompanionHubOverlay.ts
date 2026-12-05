@@ -352,6 +352,12 @@ export class CompanionHubOverlay implements OverlayView {
       onWatchEnding?: () => void;
       /** Erase Save just ran: drop what is held outside this screen (sugar splats on the 3D teeth). */
       onSaveErased?: () => void;
+      /**
+       * The whole erase through the watch settlement (the Android app with the watch journal, W5):
+       * the journal takes the boundary first, then `eraseBackToFirstLaunch` runs with its identity.
+       * Without it the erase runs here at once.
+       */
+      eraseSave?: () => Promise<boolean>;
     }
   ) {}
 
@@ -628,9 +634,38 @@ export class CompanionHubOverlay implements OverlayView {
     btn.style.color = armed ? '#fecdd3' : '';
   }
 
+  /** An erase through the watch settlement is under way (a second one waits for it). */
+  private erasingViaWatch = false;
+
   /** The second tap on Erase Save: erase, then show Home as a first launch would, with no reload. */
   private eraseEverything(): void {
+    const viaWatch = this.actions.eraseSave;
+    if (!viaWatch) {
+      this.eraseHere();
+      return;
+    }
+    if (this.erasingViaWatch) return;
+    this.erasingViaWatch = true;
+    void viaWatch().then(
+      () => {
+        this.erasingViaWatch = false;
+        this.showFreshStart();
+      },
+      () => {
+        // the settlement could not run it: the erase was asked for, so it runs here all the same
+        this.erasingViaWatch = false;
+        this.eraseHere();
+      }
+    );
+  }
+
+  private eraseHere(): void {
     eraseBackToFirstLaunch(this.saveSys, this.actions.tutorialGate);
+    this.showFreshStart();
+  }
+
+  /** After the erase: what this screen held of the old player goes, and Home is a first launch's. */
+  private showFreshStart(): void {
     // What this screen still holds in memory from the old player.
     this.selectedCityId = 'toronto';
     this.lastTouchedCrownIdx = null;

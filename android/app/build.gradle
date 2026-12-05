@@ -30,7 +30,7 @@ android {
     }
     testOptions {
         unitTests.all {
-            // the fixture files the watch journal's tests replay with Kotlin and TypeScript (W5a)
+            // the shared fixture files the watch journal's Java tests replay, as the TypeScript and watch tests do (W5a)
             systemProperty 'mouthlife.fixtures', rootProject.file('../tests/fixtures').absolutePath
         }
     }

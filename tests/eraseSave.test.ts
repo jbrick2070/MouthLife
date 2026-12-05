@@ -588,13 +588,13 @@ describe('Erase Save: the button in the Sync sheet', () => {
   });
 
   /** The real Home screen object with the Sync sheet "open". It is never drawn: there is no page here. */
-  function hubWithSyncSheetOpen() {
+  function hubWithSyncSheetOpen(extra: Record<string, unknown> = {}) {
     const { saveSys, gate } = playedDevice(storage);
     const bus = new EventBus();
     const onSaveErased = vi.fn();
     const companionUpdates: number[] = [];
     bus.on('companion:updated', ({ state }) => companionUpdates.push(state.pulpIntegrity));
-    const actions = { tutorialGate: gate, onSaveErased, onPlayUiTap: () => undefined };
+    const actions = { tutorialGate: gate, onSaveErased, onPlayUiTap: () => undefined, ...extra };
     const hub = new CompanionHubOverlay(
       bus,
       saveSys,
@@ -644,6 +644,39 @@ describe('Erase Save: the button in the Sync sheet', () => {
     expect(gate.isOfferVisible()).toBe(true);
     expect(readIncludeRinse()).toBe(true);
     expect(readReminders().on).toBe(false);
+  });
+
+  it('on the Android app with the watch journal, erases through the journal first, then shows Home fresh (W5a)', async () => {
+    // the watch settlement's erase: the journal takes the boundary, then the whole erase runs
+    let finish!: (landed: boolean) => void;
+    const order: string[] = [];
+    const eraseSave = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          order.push('journal');
+          finish = (landed) => {
+            eraseBackToFirstLaunch(saveSys, gate);
+            order.push('erased');
+            resolve(landed);
+          };
+        })
+    );
+    const { hub, saveSys, gate, onSaveErased } = hubWithSyncSheetOpen({ eraseSave });
+    hub.eraseSteps.tap();
+    answerRight();
+    vi.advanceTimersByTime(ERASE_SETTLE_MS);
+    hub.eraseSteps.tap();
+    expect(eraseSave).toHaveBeenCalledTimes(1);
+    // nothing of the old player is shown as gone until the erase has run
+    expect(onSaveErased).not.toHaveBeenCalled();
+    expect(hub.selectedCityId).toBe('tokyo');
+    finish(true);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(onSaveErased).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(['journal', 'erased']);
+    expect(saveSys.getSave().fluorideIons).toBe(0);
+    expect(hub.selectedCityId).toBe('toronto');
+    expect(hub.statusBanner).toBe('Save erased. You are starting fresh!');
   });
 
   it('does not arm the button when the answer comes after the sheet has closed', () => {

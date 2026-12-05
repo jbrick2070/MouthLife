@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
-import type { WatchJournalPort } from './persistence/watchImport';
+import type { WatchErasedArgs, WatchJournalPort, WatchJournalSnapshot } from './persistence/watchImport';
 
 interface GamepadWindowFocus {
   focused: boolean;
@@ -25,6 +25,13 @@ interface MouthLifeAndroidPlugin {
   moveTaskToBack(): Promise<void>;
   hapticImpact(options: { strength01: number; durationMs: number }): Promise<void>;
   shareText(options: { text: string; title: string }): Promise<void>;
+  // the watch journal (W5): one JSON string each way, read and written by the Java WatchBridge
+  watchJournal(options: { json: string }): Promise<{ json: string }>;
+  watchAnswered(options: { json: string }): Promise<{ json: string }>;
+  watchErased(options: { json: string }): Promise<{ json: string }>;
+  watchBindCapture(options: { json: string }): Promise<{ json: string }>;
+  watchPushSettings(options: { json: string }): Promise<{ json: string }>;
+  addListener(eventName: 'watchRecords', listenerFunc: () => void): Promise<PluginListenerHandle>;
   addListener(
     eventName: 'backPressed',
     listenerFunc: () => void
@@ -274,16 +281,128 @@ export function onNativeTtsUtterance(
   };
 }
 
-/**
- * The Wear OS watch journal (docs/wearos-plan.md §3.4), the native store the phone's watch
- * settlement reads. W5 adds it to the Android plugin and wires it here; until then no build has
- * one, and the settlement runs as on the web (erase identity, kept copies, the phone's note).
- */
-export function isNativeWatchJournalAvailable(): boolean {
-  return false;
+/** The plugin's method names as the native bridge reports them (Capacitor's plugin headers). */
+function nativeMethods(): Set<string> {
+  const headers = (globalThis as { window?: { Capacitor?: { PluginHeaders?: unknown } } }).window?.Capacitor?.PluginHeaders;
+  const names = new Set<string>();
+  if (!Array.isArray(headers)) return names;
+  for (const h of headers as Array<{ name?: unknown; methods?: unknown }>) {
+    if (h?.name !== 'MouthLifeAndroid' || !Array.isArray(h.methods)) continue;
+    for (const m of h.methods as Array<{ name?: unknown }>) if (typeof m?.name === 'string') names.add(m.name);
+  }
+  return names;
 }
 
-/** The watch journal's port, or null on a build without one (every build before W5). */
+function hasNativeMethods(...names: string[]): boolean {
+  if (!isNativeAndroid()) return false;
+  const have = nativeMethods();
+  return names.every((n) => have.has(n));
+}
+
+const JOURNAL_METHODS = ['watchJournal', 'watchAnswered', 'watchErased', 'watchBindCapture'];
+
+/**
+ * The Wear OS watch journal (docs/wearos-plan.md §3.4), the native store the phone's watch
+ * settlement reads: the Android app from W5 on, and only when its bridge really has the methods, so
+ * an older shell, the web and iOS settle as before (erase identity, kept copies, the phone's note).
+ */
+export function isNativeWatchJournalAvailable(): boolean {
+  return hasNativeMethods(...JOURNAL_METHODS) && getNativeBridge() !== null;
+}
+
+function parseJson(reply: { json?: unknown } | null | undefined): unknown {
+  if (!reply || typeof reply.json !== 'string') throw new Error('watch journal: no reply');
+  return JSON.parse(reply.json) as unknown;
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function readSnapshot(v: unknown): WatchJournalSnapshot {
+  if (
+    !isRecord(v) ||
+    typeof v.eraseId !== 'string' ||
+    !Array.isArray(v.seenEraseIds) ||
+    !v.seenEraseIds.every((x) => typeof x === 'string') ||
+    typeof v.cutoffMs !== 'number' ||
+    !Number.isFinite(v.cutoffMs) ||
+    typeof v.lastN !== 'number' ||
+    !Array.isArray(v.entries) ||
+    !v.entries.every((e) => isRecord(e) && typeof e.id === 'string' && typeof e.n === 'number' && typeof e.receivedAtSec === 'number')
+  ) {
+    throw new Error('watch journal: a snapshot of the wrong shape');
+  }
+  return v as unknown as WatchJournalSnapshot;
+}
+
+/** The watch journal's port, or null on a build without one (the web, iOS, an Android shell before W5). */
 export function nativeWatchJournal(): WatchJournalPort | null {
-  return null;
+  if (!isNativeWatchJournalAvailable()) return null;
+  const bridge = getNativeBridge()!;
+  const send = (args: unknown) => ({ json: JSON.stringify(args) });
+  return {
+    async snapshot() {
+      return readSnapshot(parseJson(await bridge.watchJournal({ json: '{}' })));
+    },
+    async answered(args) {
+      const out = parseJson(await bridge.watchAnswered(send(args)));
+      if (!isRecord(out) || typeof out.ok !== 'boolean') throw new Error('watch journal: answered reply unreadable');
+      return { ok: out.ok };
+    },
+    async erased(args: WatchErasedArgs) {
+      const out = parseJson(await bridge.watchErased(send(args)));
+      const result = isRecord(out) ? out.result : undefined;
+      if (result !== 'applied' && result !== 'agreed' && result !== 'superseded') throw new Error('watch journal: erased reply unreadable');
+      return result;
+    },
+    async bindCapture(token: string) {
+      const out = parseJson(await bridge.watchBindCapture(send({ token })));
+      if (!isRecord(out) || typeof out.eraseId !== 'string') throw new Error('watch journal: bind reply unreadable');
+      return out.eraseId;
+    },
+  };
+}
+
+/** Calls [listener] whenever the phone's journal has new records from a watch; returns the unsubscribe. */
+export function onNativeWatchRecords(listener: () => void): () => void {
+  if (!isNativeWatchJournalAvailable()) return () => {};
+  const bridge = getNativeBridge()!;
+  let disposed = false;
+  let handle: PluginListenerHandle | null = null;
+  void bridge
+    .addListener('watchRecords', () => listener())
+    .then((h) => {
+      if (disposed) void h.remove();
+      else handle = h;
+    })
+    .catch(() => {});
+  return () => {
+    disposed = true;
+    void handle?.remove();
+  };
+}
+
+/** The settings the watch follows (docs/wearos-plan.md §3.3): no `lang` while the phone has none chosen. */
+export interface NativeWatchSettings {
+  rinse: boolean;
+  rinseSec: number;
+  lang: string | null;
+  voice: boolean;
+}
+
+/** Puts the phone's settings for the watch (latest wins); false when there is no journal or it failed. */
+export async function pushNativeWatchSettings(settings: NativeWatchSettings): Promise<boolean> {
+  if (!hasNativeMethods('watchPushSettings')) return false;
+  const bridge = getNativeBridge();
+  if (!bridge) return false;
+  const wire: Record<string, unknown> = { rinse: settings.rinse, rinseSec: settings.rinseSec };
+  if (settings.lang !== null) wire.lang = settings.lang;
+  wire.voice = settings.voice;
+  try {
+    await bridge.watchPushSettings({ json: JSON.stringify(wire) });
+    return true;
+  } catch {
+    return false;
+  }
 }

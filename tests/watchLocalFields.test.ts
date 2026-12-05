@@ -443,14 +443,15 @@ describe('the kept copies carry their lineage or a capture token (state table §
 });
 
 describe('the bridge', () => {
-  it('has no watch journal outside the Android app (W5 connects the real one)', () => {
+  it('has no watch journal outside the Android app (W5 connects the real one there)', () => {
     expect(nativeWatchJournal()).toBeNull();
     expect(isNativeWatchJournalAvailable()).toBe(false);
   });
 
   it('the page starts settlement where it used to recover the unfinished brush', () => {
     const main = read('src/main.ts');
-    expect(main).toMatch(/new WatchSettlement\(\{[^}]*journal: nativeWatchJournal\(\)/s);
+    expect(main).toContain('const watchJournal = nativeWatchJournal();');
+    expect(main).toMatch(/new WatchSettlement\(\{[^}]*journal: watchJournal,/s);
     expect(main).not.toMatch(/void recoverPendingBrush\(saveSys, bus\)/);
   });
 });
