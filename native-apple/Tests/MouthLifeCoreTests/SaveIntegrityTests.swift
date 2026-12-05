@@ -312,7 +312,9 @@ final class SaveIntegrityTests: XCTestCase {
     }
 
     // RD-WATCH: the watch sessions paid here are written with the reward, in this device's storage
-    // only. Sync Codes stay byte-identical, and a merge never takes another save's list.
+    // only. Sync Codes carry the same JSON, and a merge never takes another save's list. The Swift
+    // encoder's key order is not byte-stable (even for one value in one process), so codes are
+    // compared by the JSON they decode to, the way the web reads them.
     private func json(of code: String) throws -> [String: Any] {
         var b64 = String(code.dropFirst(SaveSystem.syncCodePrefix.count))
             .replacingOccurrences(of: "-", with: "+")
@@ -334,14 +336,17 @@ final class SaveIntegrityTests: XCTestCase {
         let without = sys.getSave()
         var with = without
         with.localPaidWatchSessions = ["a", "b"]
-        XCTAssertEqual(SaveSystem.encodeSaveToSyncCode(with), SaveSystem.encodeSaveToSyncCode(without))
+        XCTAssertEqual(
+            try json(of: SaveSystem.encodeSaveToSyncCode(with)) as NSDictionary,
+            try json(of: SaveSystem.encodeSaveToSyncCode(without)) as NSDictionary
+        )
 
         sys.recordBrushAlongCompletion(withFlossBonus: false, date: Date(timeIntervalSince1970: Double(t0) / 1000), paidSessionId: "a")
         XCTAssertEqual(sys.getSave().localPaidWatchSessions, ["a"])
         let code = sys.exportSyncCode()
         var stripped = sys.getSave()
         stripped.localPaidWatchSessions = nil
-        XCTAssertEqual(code, SaveSystem.encodeSaveToSyncCode(stripped))
+        XCTAssertEqual(try json(of: code) as NSDictionary, try json(of: SaveSystem.encodeSaveToSyncCode(stripped)) as NSDictionary)
         // What the web reads from the code: no new key.
         XCTAssertNil(try json(of: code)["localPaidWatchSessions"])
         XCTAssertNil(try SaveSystem.decodeSaveFromSyncCode(code, nowEpochMs: t0).localPaidWatchSessions)
