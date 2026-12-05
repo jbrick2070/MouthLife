@@ -31,13 +31,37 @@ public enum TutorialInputScheme: String, CaseIterable, Sendable {
     case pad
 }
 
+/// What a keycap stands for (2.5, twin of the web's 2.3c `TutorialKeyRef`): an action, whose key or
+/// button the guide reads from the live table, the layout and the controller's family; `move` is the
+/// four move keys, or the move stick. No key or button name is written here (§2.9 item 8).
+public enum TutorialKeyRef: String, CaseIterable, Sendable {
+    case move
+    case scrub
+    case floss
+    case surge
+    case scan
+    case pause
+
+    /// The action whose legend slot the keycap shows; nil for `move` (the four keys, or the stick).
+    public var action: ControlAction? {
+        switch self {
+        case .move: nil
+        case .scrub: .scrub
+        case .floss: .floss
+        case .surge: .surge
+        case .scan: .scan
+        case .pause: .pause
+        }
+    }
+}
+
 public struct TutorialControlHint: Equatable, Sendable {
-    /// Key or button names drawn as keycaps. Never translated.
-    public let keys: [String]
+    /// Drawn as keycaps on the keyboard and controller guides (`StageLegend.tutorialKeycaps`).
+    public let caps: [TutorialKeyRef]
     public let label: String
 
-    public init(keys: [String] = [], label: String) {
-        self.keys = keys
+    public init(caps: [TutorialKeyRef] = [], label: String) {
+        self.caps = caps
         self.label = label
     }
 }
@@ -174,6 +198,10 @@ public enum TutorialGuide {
     private static let findAgain: [TutorialControlHint] = [
         TutorialControlHint(label: "Tap ? on Home to see this again")
     ]
+    private static let moveAndScrub: [TutorialControlHint] = [
+        TutorialControlHint(caps: [.move], label: "Move"),
+        TutorialControlHint(caps: [.scrub], label: "Hold to scrub")
+    ]
 
     public static let pages: [TutorialPage] = [
         TutorialPage(
@@ -197,14 +225,8 @@ public enum TutorialGuide {
             controls: [
                 .touch: dragOnTooth,
                 .mouse: dragOnTooth,
-                .keys: [
-                    TutorialControlHint(keys: ["W", "A", "S", "D"], label: "Move"),
-                    TutorialControlHint(keys: ["Space"], label: "Hold to scrub")
-                ],
-                .pad: [
-                    TutorialControlHint(keys: ["L-Stick"], label: "Move"),
-                    TutorialControlHint(keys: ["A"], label: "Hold to scrub")
-                ]
+                .keys: moveAndScrub,
+                .pad: moveAndScrub
             ],
             frames: ["dive-1", "dive-2", "dive-3"]
         ),
@@ -235,8 +257,8 @@ public enum TutorialGuide {
             controls: [
                 .touch: [TutorialControlHint(label: "Double-tap, or tap FLOSS")],
                 .mouse: [TutorialControlHint(label: "Double-click, or click FLOSS")],
-                .keys: [TutorialControlHint(keys: ["E"], label: "or right-click")],
-                .pad: [TutorialControlHint(keys: ["X"], label: "Fire floss")]
+                .keys: [TutorialControlHint(caps: [.floss], label: "or right-click")],
+                .pad: [TutorialControlHint(caps: [.floss], label: "Fire floss")]
             ],
             frames: ["floss-1", "floss-2", "floss-3"]
         ),
@@ -247,8 +269,8 @@ public enum TutorialGuide {
             controls: [
                 .touch: [TutorialControlHint(label: "Tap SURGE at 100%")],
                 .mouse: [TutorialControlHint(label: "Click SURGE at 100%")],
-                .keys: [TutorialControlHint(keys: ["Q"], label: "Fire at 100%")],
-                .pad: [TutorialControlHint(keys: ["Y"], label: "Fire at 100%")]
+                .keys: [TutorialControlHint(caps: [.surge], label: "Fire at 100%")],
+                .pad: [TutorialControlHint(caps: [.surge], label: "Fire at 100%")]
             ],
             frames: ["surge-1", "surge-2", "surge-3"]
         ),
@@ -259,8 +281,8 @@ public enum TutorialGuide {
             controls: [
                 .touch: [TutorialControlHint(label: "Tap SCAN")],
                 .mouse: [TutorialControlHint(label: "Click SCAN")],
-                .keys: [TutorialControlHint(keys: ["R"], label: "Show the dye")],
-                .pad: [TutorialControlHint(keys: ["B"], label: "Show the dye")]
+                .keys: [TutorialControlHint(caps: [.scan], label: "Show the dye")],
+                .pad: [TutorialControlHint(caps: [.scan], label: "Show the dye")]
             ],
             frames: ["scan-1", "scan-2"]
         ),
@@ -305,28 +327,16 @@ public enum TutorialGuide {
         )
     ]
 
-    /// The key or controller button for each dive control. Touch and mouse players get a picture of
-    /// the real on-screen button instead.
-    public static func buttonKeys(for action: TutorialButtonAction, scheme: TutorialInputScheme) -> [String] {
-        switch scheme {
-        case .keys:
-            switch action {
-            case .move: return ["W", "A", "S", "D", "Space"]
-            case .floss: return ["E"]
-            case .surge: return ["Q"]
-            case .scan: return ["R"]
-            case .pause: return ["Esc"]
-            }
-        case .pad:
-            switch action {
-            case .move: return ["L-Stick", "A"]
-            case .floss: return ["X"]
-            case .surge: return ["Y"]
-            case .scan: return ["B"]
-            case .pause: return ["Start"]
-            }
-        case .touch, .mouse:
-            return []
+    /// The keycaps for each dive control on the buttons card, by action (2.5, twin of the web's
+    /// `TUTORIAL_BUTTON_CAPS`): the guide draws the live keys or buttons. Touch and mouse players get a
+    /// picture of the real on-screen button instead.
+    public static func buttonCaps(for action: TutorialButtonAction) -> [TutorialKeyRef] {
+        switch action {
+        case .move: [.move, .scrub]
+        case .floss: [.floss]
+        case .surge: [.surge]
+        case .scan: [.scan]
+        case .pause: [.pause]
         }
     }
 

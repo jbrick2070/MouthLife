@@ -32,6 +32,20 @@ public struct ArcadeHudView: View {
     /// "Scrub automatically while moving" is on: the Mac shows the "Auto-scrub on" pill by the goal
     /// line (web twin: `#hud-auto-scrub-pill`). Always false on iPhone and iPad in this release.
     private let autoScrubOn: Bool
+    /// Scrub mode Toggle's latch is on: the Mac shows the "Scrub on" pill by the goal line (web twin:
+    /// `#hud-scrub-toggle-pill`). Always false on iPhone and iPad in this release.
+    private let scrubToggleOn: Bool
+    /// The legends' context (slice 2.5): the live table, the layout's labels and the controller's
+    /// names in the legend scheme now (Mac; nil on iPhone and iPad in this release).
+    private let legend: StageLegend.Context?
+    /// A keyboard or controller press happened in this stage: the goal line names their keys.
+    private let keysInUse: Bool
+    /// The one-time layout notice's text (A33), nil unless it is due (dormant under today's defaults:
+    /// the coordinator asks `ControlsLaunchNotice`, which reads the defaults version). It opens with the
+    /// pause card at the first stage moment with keyboard or controller input.
+    private let layoutNotice: String?
+    /// OK or "Change controls" on the notice: stored as seen.
+    private let onLayoutNoticeSeen: () -> Void
     /// The pause card's Full Keyboard Access toggle turns auto-scrub on or off (Mac only; a no-op on
     /// iPhone and iPad in this release).
     private let onSetAutoScrub: (Bool) -> Void
@@ -56,12 +70,19 @@ public struct ArcadeHudView: View {
     /// The pause card was opened by a controller's Menu button: the Controls screen opens on the
     /// Controller section (§2.13, the input in use).
     @State private var pausedByPad = false
+    /// The layout notice was looked at in this stage (once), it is on the pause card now, and the input
+    /// it was shown for (the Controls screen opens on that input from "Change controls").
+    @State private var layoutNoticeChecked = false
+    @State private var layoutNoticeShown = false
+    @State private var layoutNoticeFromPad = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     #if os(macOS)
     @Environment(\.macArcadeKeyboardFocus) private var keyboardFocus
     @FocusState private var resumeFocused: Bool
+    /// The layout notice's OK takes focus while the notice shows.
+    @FocusState private var layoutOkFocused: Bool
     /// Focus comes back to the Controls button when the Controls screen closes.
     @FocusState private var controlsFocused: Bool
     /// "Why?" on the Full Keyboard Access line is open.
@@ -114,6 +135,69 @@ public struct ArcadeHudView: View {
         if let pauseCard { keyboardFocus?.unmountPauseCard(pauseCard) }
         #endif
         pauseCard = nil
+        // Resuming without OK or "Change controls" leaves the notice for the next stage.
+        layoutNoticeShown = false
+    }
+
+    /// The one-time layout notice (A33; web twin: `TelemetryHudOverlay.tickLayoutNotice`): at the first
+    /// stage moment with keyboard or controller input, when it is due, the game pauses with the notice
+    /// at the top of the pause card. Looked at once per stage; never over a finale (the HUD is gone).
+    private func tickLayoutNotice() {
+        guard !layoutNoticeChecked, keysInUse, !isPausedSheet else { return }
+        layoutNoticeChecked = true
+        guard layoutNotice != nil else { return }
+        openPauseCard()
+        layoutNoticeShown = true
+        #if os(macOS)
+        layoutNoticeFromPad = macLegend.scheme == .pad
+        #endif
+    }
+
+    /// OK or "Change controls": stored as seen, and the notice leaves the card.
+    private func dismissLayoutNotice() {
+        onLayoutNoticeSeen()
+        layoutNoticeShown = false
+    }
+
+    /// The notice at the top of the pause card, with OK (resumes) and "Change controls" (opens the
+    /// Controls screen on the input it was shown for). Both store it as seen.
+    @ViewBuilder
+    private var layoutNoticeBlock: some View {
+        if layoutNoticeShown, let layoutNotice {
+            VStack(spacing: 10) {
+                Text(layoutNotice)
+                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                    .foregroundStyle(MLTheme.textPrimary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    Button(L10n.t("OK")) {
+                        dismissLayoutNotice()
+                        closePauseCard()
+                    }
+                    .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.cyanAccent))
+                    #if os(macOS)
+                    .focused($layoutOkFocused)
+                    .keyboardShortcut(.defaultAction)
+                    .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
+                    #endif
+
+                    Button(L10n.t("Change controls")) {
+                        let fromPad = layoutNoticeFromPad
+                        dismissLayoutNotice()
+                        pausedByPad = fromPad
+                        controlsOpen = true
+                    }
+                    .buttonStyle(MLGlassPillButtonStyle())
+                    #if os(macOS)
+                    .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
+                    #endif
+                }
+            }
+            .padding(12)
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(MLTheme.cyanAccent, lineWidth: 2))
+            .accessibilityElement(children: .contain)
+        }
     }
 
     /// The mission must not run unattended (web: `visibilityHandler` / `blurHandler`).
@@ -123,7 +207,20 @@ public struct ArcadeHudView: View {
 
     #if os(macOS)
     private static let pauseHint = "Click a tooth and drag to steer and scrub. Right-click to Floss, or drag the Floss ring to aim."
-    private static let zipReadyText = "🧵 Right-click to Zip!"
+
+    /// The legends' context, or the legacy table with US labels before the app hands one in.
+    private var macLegend: StageLegend.Context {
+        legend ?? StageLegend.Context.fallback(platform: .mac, translate: { L10n.t($0) })
+    }
+
+    /// The move and scrub legend in a keyboard scheme (the focus pill is about the keyboard).
+    private var keyboardMoveHint: String {
+        let ctx = macLegend.scheme == .pad ? macLegend.with(scheme: .wasd) : macLegend
+        return StageLegend.moveHint(ctx, scrubAuto: autoScrubOn)
+    }
+
+    /// The Zip prompt in range: the live Floss slot (the legacy right-click with a mouse).
+    private var zipReadyLine: String { StageLegend.zipReadyText(macLegend) }
 
     private func handlePauseEscape(_ press: KeyPress) -> KeyPress.Result {
         guard press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else { return .ignored }
@@ -133,6 +230,7 @@ public struct ArcadeHudView: View {
     #else
     private static let pauseHint = "Touch any tooth to steer and scrub. Double-tap to Floss, or drag the Floss ring to aim."
     private static let zipReadyText = "🧵 Tap to Zip!"
+    private var zipReadyLine: String { L10n.t(Self.zipReadyText) }
     #endif
 
     public init(
@@ -153,6 +251,11 @@ public struct ArcadeHudView: View {
         onLayoutChanged: @escaping () -> Void = {},
         gamepadPauseStage: ObjectIdentifier? = nil,
         autoScrubOn: Bool = false,
+        scrubToggleOn: Bool = false,
+        legend: StageLegend.Context? = nil,
+        keysInUse: Bool = false,
+        layoutNotice: String? = nil,
+        onLayoutNoticeSeen: @escaping () -> Void = {},
         onSetAutoScrub: @escaping (Bool) -> Void = { _ in },
         leftShiftOn: Bool = false,
         onSetLeftShift: @escaping (Bool) -> Void = { _ in },
@@ -162,6 +265,11 @@ public struct ArcadeHudView: View {
         self.reduceMotion = reduceMotion
         self.onTutorialDemoSound = onTutorialDemoSound
         self.autoScrubOn = autoScrubOn
+        self.scrubToggleOn = scrubToggleOn
+        self.legend = legend
+        self.keysInUse = keysInUse
+        self.layoutNotice = layoutNotice
+        self.onLayoutNoticeSeen = onLayoutNoticeSeen
         self.onSetAutoScrub = onSetAutoScrub
         self.leftShiftOn = leftShiftOn
         self.onSetLeftShift = onSetLeftShift
@@ -201,8 +309,14 @@ public struct ArcadeHudView: View {
             return "🎯 " + L10n.t(FirstCityCoach.line(step, short: compact))
         }
         let input = objectiveInput(snapshot: snapshot, cartridge: cartridge)
-        // Keep the goal line usable with all input methods. The Mac shows its bindings separately.
-        let english = compact ? compactObjectiveBreadcrumb(input, keys: false) : computeObjectiveBreadcrumb(input, keys: false)
+        // The keys appear once a keyboard or controller is in use in this stage (2.5); with only a
+        // pointer or touch so far, the lines without keys. A filled line translates by pattern.
+        #if os(macOS)
+        let keys = StageLegend.goalKeys(keysInUse: keysInUse, macLegend)
+        #else
+        let keys: ObjectiveKeys? = nil
+        #endif
+        let english = compact ? compactObjectiveBreadcrumb(input, keys: keys) : computeObjectiveBreadcrumb(input, keys: keys)
         return "🎯 " + L10n.t(english)
     }
     /// The coach's step to show now (nil: the stage's own goal line).
@@ -243,6 +357,7 @@ public struct ArcadeHudView: View {
                     .onTapGesture { closePauseCard() }
 
                 VStack(spacing: 14) {
+                    layoutNoticeBlock
                     Text(L10n.t(cartridge.title))
                         .font(.system(.title3, design: .rounded, weight: .heavy))
                         .foregroundStyle(MLTheme.textPrimary)
@@ -257,8 +372,12 @@ public struct ArcadeHudView: View {
                         .multilineTextAlignment(.center)
                     #if os(macOS)
                     VStack(spacing: 4) {
-                        Text(L10n.t("Use the arrow keys or WASD to move. Hold Space to scrub."))
-                        Text(L10n.t("Press E to Floss, Q for Surge, R to Scan, or Escape to pause or resume."))
+                        // The live keys or buttons in the legend scheme (2.5); the controller's line
+                        // names its Floss, Surge, Scan and Pause buttons too.
+                        Text(StageLegend.moveHint(macLegend, scrubAuto: autoScrubOn))
+                        if macLegend.scheme != .pad {
+                            Text(L10n.t("Press E to Floss, Q for Surge, R to Scan, or Escape to pause or resume."))
+                        }
                     }
                     .font(.system(.footnote, design: .rounded))
                     .foregroundStyle(MLTheme.textSecondary)
@@ -285,7 +404,8 @@ public struct ArcadeHudView: View {
                         .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.cyanAccent))
                         #if os(macOS)
                         .focused($resumeFocused)
-                        .keyboardShortcut(.defaultAction)
+                        // While the layout notice shows, Return is its OK.
+                        .keyboardShortcut(layoutNoticeShown ? nil : .defaultAction)
                         .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
                         #endif
 
@@ -309,7 +429,7 @@ public struct ArcadeHudView: View {
                 .accessibilityAddTraits(.isModal)
                 .onAppear {
                     guard self.pauseCard == pauseCard else { return }
-                    resumeFocused = true
+                    if layoutNoticeShown { layoutOkFocused = true } else { resumeFocused = true }
                     keyboardFocus?.mountPauseCard(pauseCard, for: gamepadPauseStage)
                 }
                 .onDisappear { keyboardFocus?.unmountPauseCard(pauseCard) }
@@ -389,8 +509,13 @@ public struct ArcadeHudView: View {
         }
         // The card closing (Resume by a controller, the stage ending) takes the screen with it.
         .onChange(of: isPausedSheet) { _, paused in
-            if !paused { controlsOpen = false }
+            if !paused {
+                controlsOpen = false
+                tickLayoutNotice()
+            }
         }
+        // The first keyboard or controller press in this stage may bring the layout notice (A33).
+        .onChange(of: keysInUse, initial: true) { _, _ in tickLayoutNotice() }
     }
 
     @ViewBuilder
@@ -403,6 +528,7 @@ public struct ArcadeHudView: View {
                 if !goalInStrip { goalLine }
                 #if os(macOS)
                 if autoScrubOn { autoScrubPill }
+                if scrubToggleOn { scrubTogglePill }
                 #endif
                 subPills
                 toastPill
@@ -411,7 +537,7 @@ public struct ArcadeHudView: View {
                     Button {
                         keyboardFocus.focusPlayfield()
                     } label: {
-                        Text(L10n.t("Use the arrow keys or WASD to move. Hold Space to scrub."))
+                        Text(keyboardMoveHint)
                             .font(.system(.caption, design: .rounded, weight: .semibold))
                             .foregroundStyle(MLTheme.textPrimary)
                             .padding(.horizontal, 10)
@@ -419,7 +545,7 @@ public struct ArcadeHudView: View {
                     }
                     .buttonStyle(.bordered)
                     .accessibilityLabel(L10n.t("Focus the playfield"))
-                    .accessibilityHint(L10n.t("Use the arrow keys or WASD to move. Hold Space to scrub."))
+                    .accessibilityHint(keyboardMoveHint)
                 }
                 #endif
 
@@ -675,10 +801,19 @@ public struct ArcadeHudView: View {
     }
 
     #if os(macOS)
-    /// "Auto-scrub on", beside the goal line while moving scrubs by itself. The legend and the focus
-    /// pill still say "Hold Space to scrub" in this release; this pill covers that.
+    /// "Auto-scrub on", beside the goal line while moving scrubs by itself (the legends then read
+    /// "Scrubs while you move").
     private var autoScrubPill: some View {
-        Text(L10n.t("Auto-scrub on"))
+        statePill(Text(L10n.t("Auto-scrub on")))
+    }
+
+    /// Scrub mode Toggle's latch (§2.7): scrubbing goes on until the scrub key is pressed again.
+    private var scrubTogglePill: some View {
+        statePill(Text(L10n.t("Scrub on")))
+    }
+
+    private func statePill(_ text: Text) -> some View {
+        text
             .font(.system(.caption, design: .rounded, weight: .semibold))
             .foregroundStyle(MLTheme.textPrimary)
             .padding(.horizontal, 10)
@@ -925,7 +1060,7 @@ public struct ArcadeHudView: View {
                 Button {
                     onFireFlossSmart()
                 } label: {
-                    Text(L10n.t(ready ? Self.zipReadyText : "🦷 Closer to Zip"))
+                    Text(ready ? zipReadyLine : L10n.t("🦷 Closer to Zip"))
                         .font(.system(size: 11, weight: .heavy, design: .rounded))
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)

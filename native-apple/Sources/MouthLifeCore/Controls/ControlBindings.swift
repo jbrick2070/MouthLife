@@ -140,13 +140,6 @@ extension ControlBindings {
         default: nil
         }
     }
-
-    /// The Mac's keyboard table in Ship 1: today's defaults, plus Left Shift scrubbing when the player
-    /// added it ("Also scrub with Left Shift", never a default).
-    public static func macAction(hid: HID, scrubWithLeftShift: Bool) -> ControlAction? {
-        if hid.rawValue == 225 { return scrubWithLeftShift ? .scrub : nil }
-        return legacyMacAction(hid: hid)
-    }
 }
 
 // MARK: - Settings (mouthlife.controls.v1)
@@ -285,25 +278,41 @@ public struct ControlSettings: Equatable, Sendable {
     }
 }
 
-#if os(macOS)
-/// The Mac's controls settings in `UserDefaults` (iPhone and iPad neither read nor write the key in
-/// Ship 1). Reading never writes.
+/// This device's controls settings in `UserDefaults.standard` (the Mac's stage reads and writes them;
+/// iPhone and iPad neither read nor write the key until their keyboard and controller slices, 3.3 and
+/// 3.4). Reading never writes.
 public struct ControlSettingsStore {
     public let defaults: UserDefaults
+    /// The launch `layoutNoticeSeen` (`ControlsLaunchNotice`): every write that has none yet stores it
+    /// when it is not 0, so a fresh install under the new defaults never reads as an upgrade (A33).
+    public let launchNoticeSeen: Int
 
-    public init(defaults: UserDefaults = .standard) {
+    public init(defaults: UserDefaults = .standard, launchNoticeSeen: Int? = nil) {
         self.defaults = defaults
+        self.launchNoticeSeen = launchNoticeSeen ?? ControlsLaunchNotice.shared.value
     }
 
     public func read() -> ControlSettings {
-        ControlSettings.parse(defaults.string(forKey: ControlSettings.storageKey))
+        ControlSettings.parse(raw())
+    }
+
+    /// The stored value as it is (nil when the key is missing), for the full model
+    /// (`ControlModel.parse`) and the stage's live table (`StageControls`).
+    public func raw() -> String? {
+        defaults.string(forKey: ControlSettings.storageKey)
+    }
+
+    /// Stores a value already built by read-modify-write (`ControlSettings.withChanges`, the
+    /// toggleAutoScrub action).
+    public func write(_ raw: String) {
+        defaults.set(ControlSettings.withLaunchNoticeSeen(raw, launchNoticeSeen), forKey: ControlSettings.storageKey)
     }
 
     /// Stores the player's choice by read-modify-write and returns what is now in effect.
     @discardableResult
     public func setScrubWhileMoving(_ on: Bool) -> ControlSettings {
         let next = ControlSettings.withScrubWhileMoving(defaults.string(forKey: ControlSettings.storageKey), on)
-        defaults.set(next, forKey: ControlSettings.storageKey)
+        write(next)
         return ControlSettings.parse(next)
     }
 
@@ -311,8 +320,17 @@ public struct ControlSettingsStore {
     @discardableResult
     public func setScrubWithLeftShift(_ on: Bool) -> ControlSettings {
         let next = ControlSettings.withScrubWithLeftShift(defaults.string(forKey: ControlSettings.storageKey), on)
-        defaults.set(next, forKey: ControlSettings.storageKey)
+        write(next)
         return ControlSettings.parse(next)
     }
+
+    /// OK or "Change controls" on the layout notice: stored as seen for this defaults version (no write
+    /// under legacy defaults, which have no notice).
+    public func markLayoutNoticeSeen(version: ControlModel.Version) {
+        let seen = ControlModel.layoutNoticeVersion(version)
+        guard seen > 0 else { return }
+        var changes = ControlChanges()
+        changes.layoutNoticeSeen = seen
+        write(ControlSettings.withChanges(raw(), changes))
+    }
 }
-#endif

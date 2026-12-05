@@ -187,10 +187,12 @@ public struct TutorialView: View {
 
     private var hintRow: some View {
         let hints = TutorialGuide.controls(for: page, scheme: scheme)
+        // The live keys or buttons (2.5): the table, the layout and the controller's names.
+        let legend = ControlLegendProvider.context(scheme: .wasd)
         return VStack(spacing: 6) {
             ForEach(Array(hints.enumerated()), id: \.offset) { _, hint in
                 HStack(spacing: 6) {
-                    TutorialKeycaps(keys: hint.keys)
+                    TutorialKeycaps(slots: StageLegend.tutorialKeycapSlots(hint.caps, scheme: scheme, legend))
                     Text(L10n.t(hint.label))
                         .font(.system(size: 13, weight: .semibold, design: .rounded))
                         .foregroundStyle(MLTheme.textPrimary)
@@ -543,11 +545,28 @@ private struct TutorialRowView<Picture: View>: View {
 /// Key or button names drawn as keycaps (also the Controls screen's chips, K2). A text style, so the
 /// keycaps grow with the player's text size.
 struct TutorialKeycaps: View {
-    let keys: [String]
+    private let slots: [StageLegend.Keycap]
+
+    init(keys: [String]) {
+        slots = keys.map { StageLegend.Keycap(label: $0) }
+    }
+
+    /// Keycaps from the live table (2.5): a controller button shows the controller's own symbol when
+    /// it has one, read by its name.
+    init(slots: [StageLegend.Keycap]) {
+        self.slots = slots
+    }
 
     var body: some View {
-        ForEach(Array(keys.enumerated()), id: \.offset) { _, key in
-            Text(key)
+        let choice = ControlLegendProvider.padGlyphs
+        ForEach(Array(slots.enumerated()), id: \.offset) { _, cap in
+            Group {
+                if let symbol = cap.token.flatMap({ PadGlyphProvider.symbolName($0, choice: choice) }) {
+                    Image(systemName: symbol).accessibilityLabel(cap.label)
+                } else {
+                    Text(cap.label)
+                }
+            }
                 .font(.system(.caption, design: .rounded, weight: .bold))
                 .foregroundStyle(Color.white)
                 .padding(.horizontal, 7)
@@ -571,17 +590,18 @@ struct TutorialButtonPicture: View {
     let scheme: TutorialInputScheme
 
     var body: some View {
-        let keys = TutorialGuide.buttonKeys(for: action, scheme: scheme)
+        let keys = StageLegend.tutorialKeycapSlots(TutorialGuide.buttonCaps(for: action), scheme: scheme,
+                                                   ControlLegendProvider.context(scheme: .wasd))
         if keys.isEmpty {
             replica
         } else {
             VStack(spacing: 3) {
                 HStack(spacing: 3) {
-                    TutorialKeycaps(keys: Array(keys.prefix(4)))
+                    TutorialKeycaps(slots: Array(keys.prefix(4)))
                 }
                 if keys.count > 4 {
                     HStack(spacing: 3) {
-                        TutorialKeycaps(keys: Array(keys.dropFirst(4)))
+                        TutorialKeycaps(slots: Array(keys.dropFirst(4)))
                     }
                 }
             }

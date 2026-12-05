@@ -23,9 +23,6 @@ export const CONTROLS_COPY_PENDING: Readonly<Record<string, string>> = {
   'controls.compact.more': 'All controls',
   'controls.option.swapSticks': 'Swap sticks',
 
-  // 2.9: the controller-source note (F9)
-  'controls.note.padSource': 'Your controller settings in System Settings are not used while you have custom controller buttons here.',
-
   // The controller toast that 2.12 turns on
   'controls.toast.padView': 'Controller connected. Press {0} to see the controls.',
 };

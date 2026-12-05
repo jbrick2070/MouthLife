@@ -26,16 +26,17 @@ final class LeftShiftTests: XCTestCase {
         }
     }
 
+    /// Slice 2.4: the Mac's keyboard table is the live table, so Left Shift scrubs exactly when the
+    /// stored value lists it on Scrub (`kbm.scrub = [k:44, k:225]`), and nothing else moves with it.
     func testLeftShiftScrubsOnlyWhenAdded() {
-        let shift = HID(rawValue: 225)
-        XCTAssertNil(ControlBindings.legacyMacAction(hid: shift))
-        XCTAssertEqual(ControlBindings.macAction(hid: shift, scrubWithLeftShift: true), .scrub)
-        XCTAssertNil(ControlBindings.macAction(hid: shift, scrubWithLeftShift: false))
-        XCTAssertNil(ControlBindings.macAction(hid: HID(rawValue: 229), scrubWithLeftShift: true), "Right Shift is never added")
+        let off = StageControls(stored: nil, platform: .mac)
+        let on = StageControls(stored: ControlSettings.withScrubWithLeftShift(nil, true), platform: .mac)
+        XCTAssertNil(off.action("k:225"))
+        XCTAssertEqual(on.action("k:225"), .scrub)
+        XCTAssertNil(on.action("k:229"), "Right Shift is never added")
         for hid in [26, 44, 8, 41, 15].map(HID.init(rawValue:)) {
-            for on in [false, true] {
-                XCTAssertEqual(ControlBindings.macAction(hid: hid, scrubWithLeftShift: on), ControlBindings.legacyMacAction(hid: hid))
-            }
+            XCTAssertEqual(off.action(hid.token), ControlBindings.legacyMacAction(hid: hid), hid.token)
+            XCTAssertEqual(on.action(hid.token), ControlBindings.legacyMacAction(hid: hid), hid.token)
         }
     }
 
@@ -48,9 +49,9 @@ final class LeftShiftTests: XCTestCase {
         let start = try XCTUnwrap(src.range(of: "public override func flagsChanged(with event: NSEvent)"))
         let body = String(src[start.upperBound...].prefix(1400))
         XCTAssertTrue(body.contains("ControlBindings.macModifierChange("), "flagsChanged works out the side")
-        XCTAssertTrue(body.contains("scrubWithLeftShift"), "only when the player added it")
+        XCTAssertTrue(body.contains("controller.controlAction(change.hid.token)"), "only when the live table binds it")
         XCTAssertTrue(body.contains("cancelKeyboard()"), "Cmd, Ctrl and Option still let go of the keyboard")
-        XCTAssertTrue(src.contains("ControlBindings.macAction(hid: hid, scrubWithLeftShift:"), "keyDown reads the same table")
+        XCTAssertTrue(src.contains("controller.controlAction(hid.token)"), "keyDown reads the same table")
     }
 
     func testThePauseCardAndSettingsOfferIt() throws {
@@ -72,7 +73,7 @@ final class LeftShiftTests: XCTestCase {
         XCTAssertTrue(root.contains("leftShiftOn: coordinator.scrubWithLeftShift"))
         let coordinator = try source("native-apple/MouthLifeApp/AppCoordinator.swift")
         XCTAssertTrue(coordinator.contains("ControlSettingsStore().setScrubWithLeftShift("))
-        XCTAssertTrue(coordinator.contains("sceneController.scrubWithLeftShift = "))
+        XCTAssertTrue(coordinator.contains("sceneController.retableControls()"), "the stage's table follows at once")
     }
 
     /// Ship 1 review F2 and F3: a release is matched to the held key before the setting is read, and a
@@ -81,9 +82,10 @@ final class LeftShiftTests: XCTestCase {
         let src = try source("native-apple/MouthLifeApp/Render/MouthLife3DViewport.swift")
         let start = try XCTUnwrap(src.range(of: "public override func flagsChanged(with event: NSEvent)"))
         let body = String(src[start.upperBound...].prefix(2000))
-        let release = try XCTUnwrap(body.range(of: "heldKeys.removeValue(forKey: event.keyCode)"))
-        let setting = try XCTUnwrap(body.range(of: "ControlBindings.macAction("))
+        let release = try XCTUnwrap(body.range(of: "heldKeys.remove(event.keyCode)"))
+        let setting = try XCTUnwrap(body.range(of: "controller.controlAction("))
         XCTAssertLessThan(release.lowerBound, setting.lowerBound)
+        XCTAssertTrue(body.contains("releaseControl(change.hid.token, lane: .appkit)"), "the release reaches the resolver")
         XCTAssertTrue(body.contains("guard change.down, ownsKeyboard,"), "a press it does not own goes to super")
         XCTAssertFalse(body.contains("guard ownsKeyboard, heldKeys[event.keyCode] == nil else { return }"))
     }

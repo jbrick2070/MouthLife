@@ -257,18 +257,6 @@ extension EnvironmentValues {
     }
 }
 
-private extension ControlAction {
-    /// The one-shot stage actions a key sends when it goes down.
-    var stageAction: KeyboardStageActions {
-        switch self {
-        case .floss: .floss
-        case .surge: .surge
-        case .scan: .scan
-        default: []
-        }
-    }
-}
-
 public struct MouthLife3DViewport: NSViewRepresentable {
     public let controller: MouthLifeSceneController
     /// True while something covers the whole screen (a finale): the game's scene stops drawing.
@@ -355,8 +343,10 @@ public final class InteractiveMetalSCNView: SCNView {
     // Keys are read by physical position (`HID(macKeyCode:)`), never by the character the layout
     // types: W A S D, Space, E, Q and R stay where they are under Russian, Korean, Japanese or
     // French input, and a Space typed as a no-break space still scrubs (C-8). A key is released by
-    // the same physical code. Arrow and letter aliases can be held separately.
-    private var heldKeys: [UInt16: ControlAction] = [:]
+    // the same physical code. What a key does comes from the live table (slice 2.4: the scene
+    // controller's `StageControls`, lane `appkit`); these are the keys this view took a keyDown for,
+    // so their keyUp is its own too.
+    private var heldKeys: Set<UInt16> = []
     private static let shortcutModifiers: NSEvent.ModifierFlags = [.command, .control, .option]
 
     private var currentGamepadRoute: MacStageGamepad.Route? {
@@ -365,7 +355,7 @@ public final class InteractiveMetalSCNView: SCNView {
               window.attachedSheet == nil, !gamepadSheetOpening, NSApp.modalWindow == nil else { return nil }
         if let card = keyboardFocus?.mountedPauseCard, card.stage == stage {
             guard controller.arcadePaused else { return nil }
-            return .init(session: stage, inputEpoch: controller.pointerEpoch, pauseCard: card.id)
+            return .init(session: stage, inputEpoch: controller.pointerEpoch, kind: .menu(.pauseCard(card.id)))
         }
         guard stage != gamepadPauseStage, !controller.arcadePaused else { return nil }
         return .init(session: stage, inputEpoch: controller.pointerEpoch)
@@ -516,32 +506,25 @@ public final class InteractiveMetalSCNView: SCNView {
             if window.firstResponder === self { nextResponder?.keyDown(with: event) }
             return
         }
-        // Cmd, Ctrl and Option keep their shortcuts; Shift never blocks a key (Shift+E Flosses).
+        // Cmd, Ctrl and Option keep their shortcuts; Shift never blocks a key (Shift+E Flosses). A key
+        // the live table does not bind goes on up the responder chain.
         guard event.modifierFlags.intersection(Self.shortcutModifiers).isEmpty,
               let hid = HID(macKeyCode: event.keyCode),
-              let key = ControlBindings.macAction(hid: hid, scrubWithLeftShift: controller?.scrubWithLeftShift == true) else {
+              let controller, controller.controlAction(hid.token) != nil else {
             super.keyDown(with: event)
             return
         }
-        guard !event.isARepeat, heldKeys[event.keyCode] == nil else { return }
-        if key == .pause {
-            // Stop keyboard contributions immediately, before SwiftUI opens its live Pause card.
-            suspendGamepad()
-            suspendKeyboard()
-            keyboardFocus?.requestPause()
-            return
-        }
-        heldKeys[event.keyCode] = key
-        updateStageKeyboard(actions: key.stageAction)
+        guard !event.isARepeat, heldKeys.insert(event.keyCode).inserted else { return }
+        act(on: controller.pressControl(hid.token, lane: .appkit, fresh: true), lane: .appkit)
     }
 
     public override func keyUp(with event: NSEvent) {
-        guard heldKeys.removeValue(forKey: event.keyCode) != nil else {
+        guard heldKeys.remove(event.keyCode) != nil else {
             super.keyUp(with: event)
             return
         }
-        if ownsKeyboard {
-            updateStageKeyboard()
+        if ownsKeyboard, let hid = HID(macKeyCode: event.keyCode) {
+            controller?.releaseControl(hid.token, lane: .appkit)
         } else {
             cancelKeyboard()
         }
@@ -553,43 +536,67 @@ public final class InteractiveMetalSCNView: SCNView {
             super.flagsChanged(with: event)
             return
         }
-        // A modifier never sends keyDown or keyUp. Left Shift, once the player added it, is pressed
-        // and released here, by its side's device bit (A27); Shift otherwise changes nothing.
-        guard let change = ControlBindings.macModifierChange(keyCode: event.keyCode, modifierFlags: event.modifierFlags.rawValue) else {
+        // A modifier never sends keyDown or keyUp. Left Shift (or Right Shift), once the live table binds
+        // it, is pressed and released here, by its side's device bit (A27); Shift otherwise changes nothing.
+        guard let change = ControlBindings.macModifierChange(keyCode: event.keyCode, modifierFlags: event.modifierFlags.rawValue),
+              let controller else {
             super.flagsChanged(with: event)
             return
         }
-        // A release always lets go of a held Left Shift, before the setting is read: it may have been
+        // A release always lets go of a held Shift, before the table is read: the setting may have been
         // turned off while the key was down (Ship 1 review F2).
-        if !change.down, heldKeys.removeValue(forKey: event.keyCode) != nil {
-            if ownsKeyboard { updateStageKeyboard() } else { cancelKeyboard() }
+        if !change.down, heldKeys.remove(event.keyCode) != nil {
+            if ownsKeyboard { controller.releaseControl(change.hid.token, lane: .appkit) } else { cancelKeyboard() }
             return
         }
-        // As in keyDown: a press counts only while the playfield owns the keyboard; otherwise, like
-        // any key it does not use, it goes on up the responder chain (F3). A Shift still held from
-        // before needs a fresh press.
-        guard change.down, ownsKeyboard,
-              let key = ControlBindings.macAction(hid: change.hid, scrubWithLeftShift: controller?.scrubWithLeftShift == true) else {
+        // As in keyDown: a press counts only while the playfield owns the keyboard and the table binds
+        // it; otherwise it goes on up the responder chain (F3). A Shift still held from before needs a
+        // fresh press.
+        guard change.down, ownsKeyboard, controller.controlAction(change.hid.token) != nil else {
             super.flagsChanged(with: event)
             return
         }
-        guard heldKeys[event.keyCode] == nil else { return }
-        heldKeys[event.keyCode] = key
-        updateStageKeyboard()
+        guard heldKeys.insert(event.keyCode).inserted else { return }
+        act(on: controller.pressControl(change.hid.token, lane: .appkit, fresh: true), lane: .appkit)
     }
 
-    private func updateStageKeyboard(actions: KeyboardStageActions = []) {
-        let keys = heldKeys.values
-        let move = Vec2(
-            x: Double((keys.contains(.moveRight) ? 1 : 0) - (keys.contains(.moveLeft) ? 1 : 0)),
-            z: Double((keys.contains(.moveDown) ? 1 : 0) - (keys.contains(.moveUp) ? 1 : 0))
-        )
-        controller?.updateStageKeyboard(move: move, scrub: keys.contains(.scrub), actions: actions)
+    /// The immediate actions a key or mouse button asked for, on the main thread.
+    private func act(on immediate: [ImmediateAction], lane: ControlLane) {
+        for action in immediate {
+            switch action {
+            case .pause:
+                // The resolver already let go of every lane. Stop the keyboard and the controller at
+                // once, before SwiftUI opens its live Pause card.
+                suspendGamepad()
+                suspendKeyboard()
+                keyboardFocus?.requestPause()
+            case .toggleAutoScrub, .controlsOverlay:
+                // Bound only by a stored table before 2.12. The coordinator flips auto-scrub (2.6b) and
+                // names the way back in this lane's labels; the Controls block comes with 2.8.
+                controller?.controlsImmediate(action, lane: lane)
+            case .mute, .fullscreen:
+                // The web's only.
+                break
+            }
+        }
     }
 
     @objc private func cancelKeyboard() {
         heldKeys.removeAll(keepingCapacity: true)
-        controller?.releaseStageKeyboard()
+        controller?.letGoControls(lane: .appkit)
+    }
+
+    /// The input source changed (a layout or an input method): a key held across the change lets go.
+    @objc private func inputSourceChanged() {
+        cancelKeyboard()
+    }
+
+    /// The window starts a live resize: every held key and button lets go, as on a pause (§5.6). The
+    /// pointer's own drag is AppKit's for the resize.
+    public override func viewWillStartLiveResize() {
+        super.viewWillStartLiveResize()
+        heldKeys.removeAll(keepingCapacity: true)
+        controller?.letGoControls()
     }
 
     public override func layout() {
@@ -623,7 +630,7 @@ public final class InteractiveMetalSCNView: SCNView {
             center.addObserver(self, selector: #selector(lostWindowInput), name: NSWindow.didResignKeyNotification, object: newWindow)
             center.addObserver(self, selector: #selector(appReadyForInput), name: NSApplication.didBecomeActiveNotification, object: nil)
             center.addObserver(self, selector: #selector(windowReadyForInput), name: NSWindow.didBecomeKeyNotification, object: newWindow)
-            center.addObserver(self, selector: #selector(cancelKeyboard), name: NSTextInputContext.keyboardSelectionDidChangeNotification, object: nil)
+            center.addObserver(self, selector: #selector(inputSourceChanged), name: NSTextInputContext.keyboardSelectionDidChangeNotification, object: nil)
         }
     }
 
@@ -642,6 +649,7 @@ public final class InteractiveMetalSCNView: SCNView {
                 requestResume: { [weak self] in self?.keyboardFocus?.requestGamepadResume() }
             )
             gamepad?.attach()
+            controller.onControlsRetabled = { [weak self] in self?.refreshGamepad() }
         }
         windowReadyForInput()
     }
@@ -650,6 +658,7 @@ public final class InteractiveMetalSCNView: SCNView {
         gamepad?.suspend()
         letGoOfMouse()
         cancelKeyboard()
+        controller?.letGoControls(lane: .mouse)
         keyboardFocus?.updateFocusIndicator()
     }
 
@@ -712,6 +721,7 @@ public final class InteractiveMetalSCNView: SCNView {
         }
         mouseHeld = true
         mouseEpoch = controller?.pointerEpoch ?? 0
+        controller?.noteControlsPointer()
         let loc = convert(event.locationInWindow, from: nil)
         // Measured from the top-left, as on iPhone, so drags orbit the same way; the controller
         // turns it back to SceneKit's bottom-left before any hit test (`sceneKitPoint`).
@@ -735,17 +745,66 @@ public final class InteractiveMetalSCNView: SCNView {
         controller?.handlePointerUp()
     }
 
-    /// Right-click flosses toward the pointer in a stage, as How to Play teaches ("E or right-click")
-    /// and as on the web. Not while paused or while a finale plays.
+    /// A press of a mouse button other than the left one counts only in a stage at play: not while
+    /// paused or while a finale plays.
+    private var stageTakesMouseButtons: Bool {
+        guard let controller else { return false }
+        return (controller.appMode == .arcade || controller.appMode == .pulpRescue) && !controller.arcadePaused && !finaleShowing
+    }
+
+    /// Right-click (`m:2`) goes through the live table on the mouse lane. Bound to Floss, it Flosses
+    /// once, toward the pointer (the press's own mailbox edge is dropped so the next step does not
+    /// Floss again). While the tables leave it unbound and the defaults in force give it no slot
+    /// (today's), it keeps its fixed Floss toward the pointer, as How to Play teaches ("E or
+    /// right-click") and as on the web (the m:2 gap, `rightClickFallsBackToFloss`); the 2.12 defaults
+    /// list it, which ends that with no edit here. Otherwise unbound, it goes on up.
     public override func rightMouseDown(with event: NSEvent) {
-        guard let controller,
-              controller.appMode == .arcade || controller.appMode == .pulpRescue,
-              !controller.arcadePaused, !finaleShowing else {
+        guard stageTakesMouseButtons, let controller,
+              let token = ControlBindings.macMouseToken(buttonNumber: event.buttonNumber) else {
             super.rightMouseDown(with: event)
             return
         }
-        let loc = convert(event.locationInWindow, from: nil)
-        controller.requestFlossToward(CGPoint(x: loc.x, y: bounds.height - loc.y), in: self)
+        let action = controller.controlAction(token)
+        guard action != nil || controller.controls.rightClickFallsBackToFloss else {
+            super.rightMouseDown(with: event)
+            return
+        }
+        controller.noteControlsPointer()
+        let immediate = controller.pressControl(token, lane: .mouse, fresh: true, dropEdges: action == .floss)
+        if action == nil || action == .floss {
+            let loc = convert(event.locationInWindow, from: nil)
+            controller.requestFlossToward(CGPoint(x: loc.x, y: bounds.height - loc.y), in: self)
+        }
+        act(on: immediate, lane: .mouse)
+    }
+
+    public override func rightMouseUp(with event: NSEvent) {
+        releaseMouseButton(event)
+        super.rightMouseUp(with: event)
+    }
+
+    /// The middle button (`m:1`), Mouse 4 (`m:3`) and Mouse 5 (`m:4`): what the live table binds them
+    /// to, on the mouse lane. Unbound ones go on up.
+    public override func otherMouseDown(with event: NSEvent) {
+        guard stageTakesMouseButtons, let controller,
+              let token = ControlBindings.macMouseToken(buttonNumber: event.buttonNumber),
+              controller.controlAction(token) != nil else {
+            super.otherMouseDown(with: event)
+            return
+        }
+        controller.noteControlsPointer()
+        act(on: controller.pressControl(token, lane: .mouse, fresh: true), lane: .mouse)
+    }
+
+    public override func otherMouseUp(with event: NSEvent) {
+        releaseMouseButton(event)
+        super.otherMouseUp(with: event)
+    }
+
+    /// A release always reaches the resolver (a release of a button it never held does nothing).
+    private func releaseMouseButton(_ event: NSEvent) {
+        guard let token = ControlBindings.macMouseToken(buttonNumber: event.buttonNumber) else { return }
+        controller?.releaseControl(token, lane: .mouse)
     }
 }
 #endif

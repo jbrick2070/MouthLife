@@ -242,6 +242,53 @@ public final class AppCoordinator {
     /// Settings' (and the pause card's) "Also scrub with Left Shift", in the same controls settings:
     /// Left Shift scrubs while held. Opt-in only. Mac only in this release (always false elsewhere).
     public private(set) var scrubWithLeftShift: Bool = false
+    /// Scrub mode Toggle's latch is on: the Mac shows the "Scrub on" pill by the goal line (web twin:
+    /// `#hud-scrub-toggle-pill`). Always false on iPhone and iPad in this release.
+    public private(set) var scrubToggleOn: Bool = false
+
+    /// The stage legends' context now (slice 2.5): the live table, the layout's labels and the
+    /// controller's names, in the legend scheme the last input picked (§2.10). Not observed: the HUD
+    /// reads it again with each snapshot.
+    public var stageLegend: StageLegend.Context {
+        #if os(macOS)
+        ControlLegendProvider.context(scheme: sceneController.controls.legendScheme(nowMs: ProcessInfo.processInfo.systemUptime * 1000))
+        #else
+        ControlLegendProvider.context(scheme: .wasd)
+        #endif
+    }
+
+    /// The one-time layout notice is due (A33): only under the new defaults (2.12), for an install that
+    /// had a save or a controls key before them, until OK or "Change controls". False today.
+    public private(set) var layoutNoticeDue = false
+
+    /// The layout notice's text for the pause card (live labels: this Mac's layout and the controller's
+    /// button names), or nil when it is not due.
+    public var layoutNoticeText: String? {
+        #if os(macOS)
+        guard layoutNoticeDue else { return nil }
+        let legend = ControlLegendProvider.context(scheme: .wasd)
+        return StageLegend.layoutNoticeText(table: sceneController.controlsTable, platform: .mac, labeler: legend.labeler)
+        #else
+        return nil
+        #endif
+    }
+
+    /// OK or "Change controls" on the layout notice: stored as seen for the defaults in force.
+    public func markLayoutNoticeSeen() {
+        #if os(macOS)
+        ControlSettingsStore().markLayoutNoticeSeen(version: ControlModel.defaultsVersion)
+        layoutNoticeDue = ControlsLaunchNotice.shared.isDue(raw: ControlSettingsStore().raw(), version: ControlModel.defaultsVersion)
+        #endif
+    }
+
+    /// A keyboard or controller press happened in this stage: the goal line names keys (2.5).
+    public var stageKeysInUse: Bool {
+        #if os(macOS)
+        sceneController.controls.keysInUse
+        #else
+        false
+        #endif
+    }
 
     private var toastClearTask: Task<Void, Never>?
     private var brushResultClearTask: Task<Void, Never>?
@@ -265,6 +312,13 @@ public final class AppCoordinator {
         let storage = UserDefaultsSaveStorage()
         let sys = SaveSystem(bus: eventBus, storage: storage)
         let loaded = sys.load()
+        #if os(macOS)
+        // The layout notice's launch value (A33): read once, right after the save loads and before any
+        // controls write, from the stored key and whether a save existed. Under today's defaults it is 0
+        // and nothing extra is ever written.
+        ControlsLaunchNotice.shared.record(raw: ControlSettingsStore().raw(), saveExists: sys.loadOutcome != .new,
+                                           version: ControlModel.defaultsVersion)
+        #endif
         self.saveSystem = sys
         self.save = loaded
 
@@ -297,11 +351,11 @@ public final class AppCoordinator {
         }
         #if os(macOS)
         // Reading never writes: the key appears only once the player changes the setting.
+        // The stage's own controls runtime read the same value when the scene controller was made.
         let controls = ControlSettingsStore().read()
         self.scrubWhileMoving = controls.scrubWhileMoving
-        self.sceneController.setScrubWhileMoving(self.scrubWhileMoving)
         self.scrubWithLeftShift = controls.scrubWithLeftShift
-        self.sceneController.scrubWithLeftShift = self.scrubWithLeftShift
+        self.layoutNoticeDue = ControlsLaunchNotice.shared.isDue(raw: ControlSettingsStore().raw(), version: ControlModel.defaultsVersion)
         #endif
         self.remindersOn = UserDefaults.standard.bool(forKey: Self.remindersOnDefaultsKey)
         // Off if Health access was taken away in the Health app since it was turned on.
@@ -900,6 +954,16 @@ public final class AppCoordinator {
         pictureQuality = launchTier
         sceneController.companionSmoothness = save.companion.smoothnessIndex
 
+        #if os(macOS)
+        // The stage's immediate actions other than Pause (slice 2.6b): toggleAutoScrub. The Controls
+        // block (controlsOverlay) comes with 2.8.
+        sceneController.onControlsImmediate = { [weak self] action, lane in
+            guard let self, action == .toggleAutoScrub else { return }
+            self.toggleAutoScrubFromStage(lane: lane)
+        }
+        sceneController.onScrubLatchChanged = { [weak self] on in self?.scrubToggleOn = on }
+        #endif
+
         sceneController.onFpsUpdated = { [weak self] fps in
             guard let self else { return }
             self.liveFps = fps
@@ -1380,6 +1444,10 @@ public final class AppCoordinator {
             return
         }
         sceneController.arcadePaused = paused
+        #if os(macOS)
+        // While paused the stage's controls take only Pause (§2.5); its let-go comes with the reset below.
+        sceneController.setControlsPaused(paused)
+        #endif
         // Music sinks and dulls behind the pause card, as on the web (`sound.setPaused`); this also
         // silences the brush. A held stick or a queued floss never carries past the card.
         NativeSoundEngine.shared.setPaused(paused)
@@ -2366,7 +2434,7 @@ public final class AppCoordinator {
     public func setScrubWhileMoving(_ on: Bool) {
         #if os(macOS)
         scrubWhileMoving = ControlSettingsStore().setScrubWhileMoving(on).scrubWhileMoving
-        sceneController.setScrubWhileMoving(scrubWhileMoving)
+        sceneController.retableControls()
         #endif
     }
 
@@ -2376,9 +2444,36 @@ public final class AppCoordinator {
     public func setScrubWithLeftShift(_ on: Bool) {
         #if os(macOS)
         scrubWithLeftShift = ControlSettingsStore().setScrubWithLeftShift(on).scrubWithLeftShift
-        sceneController.scrubWithLeftShift = scrubWithLeftShift
+        sceneController.retableControls()
         #endif
     }
+
+    #if os(macOS)
+    /// The toggleAutoScrub action (§2.7, F5, F6), from a key, a mouse button or the controller: flips
+    /// "Scrub automatically while moving" by read-modify-write (back to the scrub mode before auto),
+    /// with a scrub-only reset and never a let-go, so movement keeps going. The toast names the way
+    /// back with the live label in the pressing lane's scheme.
+    private func toggleAutoScrubFromStage(lane: ControlLane) {
+        // Only while a stage is at play (paused, the stage takes only Pause).
+        guard mode == .arcade || mode == .pulpRescue, finale == nil, !sceneController.arcadePaused else { return }
+        let out = sceneController.toggleAutoScrubControls()
+        storeControls(out.raw)
+        sceneController.retableControls()
+        scrubWhileMoving = out.scrubMode == .auto
+        var scheme = sceneController.controls.legendScheme(nowMs: ProcessInfo.processInfo.systemUptime * 1000)
+        if lane == .pad { scheme = .pad } else if scheme == .pad { scheme = .wasd }
+        let legend = ControlLegendProvider.context(scheme: scheme)
+        // The action was just pressed, so its lane's half of the table has a slot.
+        guard let slot = ControlLegend.slot(.toggleAutoScrub, scheme: scheme, table: legend.table) else { return }
+        let template = out.scrubMode == .auto ? L10n.t("Auto-scrub on. {0} turns it off.") : L10n.t("Auto-scrub off. {0} turns it on.")
+        showArcadeToast(ControlLegend.fillLabels(template, [StageLegend.tokenLabel(slot, legend)]), translated: true)
+    }
+
+    /// Writes this Mac's controls settings (never the save; Erase Save keeps them).
+    private func storeControls(_ raw: String) {
+        ControlSettingsStore().write(raw)
+    }
+    #endif
 
     /// The system's Reduce Motion setting changed: the game follows it at once. It is never
     /// stored, and switching it off does not undo "Less Camera Motion" chosen in Settings here.
@@ -2555,8 +2650,8 @@ public final class AppCoordinator {
     }
 
     /// The stage's toast keeps its own timer: a Home toast must never leave a stage toast stuck.
-    private func showArcadeToast(_ text: String, seconds: Double = 2.8) {
-        arcadeToast = L10n.t(text)
+    private func showArcadeToast(_ text: String, seconds: Double = 2.8, translated: Bool = false) {
+        arcadeToast = translated ? text : L10n.t(text)
         arcadeToastClearTask?.cancel()
         arcadeToastClearTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
