@@ -6,6 +6,8 @@ import Foundation
 /// is the screen model's, not the layout's.
 public enum ControlsScreenIDs {
     public static let howScrub = "controls.how.scrub"
+    public static let howFloss = "controls.how.floss"
+    public static let howSurge = "controls.how.surge"
     public static let switcher = "controls.switcher"
     public static let tutorial = "controls.tutorial"
     public static let leftShiftUse = "controls.option.leftShift.use"
@@ -81,6 +83,8 @@ public enum ControlsScreenIDs {
         if let panel = s.panel { return Self.panel(panel, listTokens: s.listTokens) }
         var ids: [String] = []
         if s.block.scrub != nil { ids.append(howScrub) }
+        if s.block.floss != nil { ids.append(howFloss) }
+        if s.block.surge != nil { ids.append(howSurge) }
         if s.inputCount > 1 { ids.append(switcher) }
         ids.append(tutorial)
         let cls = s.remapClass

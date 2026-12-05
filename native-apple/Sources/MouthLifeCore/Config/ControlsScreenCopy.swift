@@ -268,6 +268,28 @@ public enum ControlsScreenCopy {
         }
     }
 
+    // MARK: How buttons work (2.6b)
+
+    /// Floss's and Surge's choices in order (Scrub's names are the screen's own).
+    public static let flossChoices: [FlossMode] = [.tap, .repeat]
+    public static let surgeChoices: [SurgeMode] = [.press, .autoFire]
+    public static let flossHelp = "Hold to keep flossing without tapping."
+    public static let surgeHelp = "Fires by itself as soon as the meter fills."
+
+    public static func flossChoiceName(_ mode: FlossMode) -> String {
+        switch mode {
+        case .tap: return "Tap"
+        case .repeat: return "Hold to repeat"
+        }
+    }
+
+    public static func surgeChoiceName(_ mode: SurgeMode) -> String {
+        switch mode {
+        case .press: return "Press"
+        case .autoFire: return "Fire when full"
+        }
+    }
+
     /// The "Button names" choices (K10) in order. The family names are brands and stay as they are.
     public static let glyphChoices: [PadGlyphs] = [.auto, .xbox, .playstation, .nintendo, .generic]
 

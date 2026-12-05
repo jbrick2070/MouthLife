@@ -379,7 +379,7 @@ final class ControlsRemapTests: XCTestCase {
 
     func testTheFocusOrderWithRemapRows() {
         let kbm = ControlsScreenIDs.ordered(macScreen(.kbm, remap: mac()))
-        XCTAssertEqual(Array(kbm.prefix(3)), ["controls.how.scrub", "controls.switcher", "controls.tutorial"])
+        XCTAssertEqual(Array(kbm.prefix(5)), ["controls.how.scrub", "controls.how.floss", "controls.how.surge", "controls.switcher", "controls.tutorial"])
         XCTAssertEqual(Array(kbm.suffix(3)), ["controls.option.leftShift", "controls.reset.input", "controls.reset.all"])
         for action: ControlAction in [.scrub, .floss, .surge, .scan, .pause] { XCTAssertTrue(kbm.contains("controls.kbm.\(action.rawValue)"), action.rawValue) }
         let pad = ControlsScreenIDs.ordered(macScreen(.pad, remap: mac()))

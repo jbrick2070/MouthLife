@@ -308,6 +308,41 @@ public struct ControlsRemap: Equatable, Sendable {
         }
     }
 
+    // MARK: How buttons work (2.6b)
+
+    /// Scrub's choice. Automatic remembers the mode it replaced, so the auto-scrub button goes back
+    /// to it (§2.7); the Settings toggle's later write keeps Hold or Tap on, tap off as chosen.
+    public mutating func setScrubMode(_ mode: ScrubMode) -> Outcome {
+        let current = model.scrubMode
+        guard current != mode else { return .none }
+        var changes = ControlChanges()
+        changes.scrubMode = mode
+        if mode == .auto { changes.scrubModeBeforeAuto = current }
+        write(changes)
+        announcement = nil
+        return .stored
+    }
+
+    /// Floss's choice: Tap or Hold to repeat.
+    public mutating func setFlossMode(_ mode: FlossMode) -> Outcome {
+        guard model.flossMode != mode else { return .none }
+        var changes = ControlChanges()
+        changes.flossMode = mode
+        write(changes)
+        announcement = nil
+        return .stored
+    }
+
+    /// Surge's choice: Press or Fire when full (offered only while `surgeAutoFireAvailable`).
+    public mutating func setSurgeMode(_ mode: SurgeMode) -> Outcome {
+        guard model.surgeMode != mode else { return .none }
+        var changes = ControlChanges()
+        changes.surgeMode = mode
+        write(changes)
+        announcement = nil
+        return .stored
+    }
+
     /// "Button names" (K10): Automatic, Xbox, PlayStation, Nintendo or Generic.
     public mutating func setPadGlyphs(_ choice: PadGlyphs) -> Outcome {
         guard model.padGlyphs != choice else { return .none }

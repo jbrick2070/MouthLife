@@ -20,7 +20,7 @@ final class ControlsPadCursorTests: XCTestCase {
 
     func testTheFocusOrderFollowsTheDesign() {
         XCTAssertEqual(ControlsScreenIDs.ordered(screen(.mac, .kbm)),
-                       ["controls.how.scrub", "controls.switcher", "controls.tutorial", "controls.option.leftShift"])
+                       ["controls.how.scrub", "controls.how.floss", "controls.how.surge", "controls.switcher", "controls.tutorial", "controls.option.leftShift"])
         var warn = screen(.mac, .kbm)
         warn.shiftWarnOpen = true
         XCTAssertEqual(ControlsScreenIDs.ordered(warn).suffix(3),
@@ -33,7 +33,9 @@ final class ControlsPadCursorTests: XCTestCase {
     func testEveryIdIsRegisteredByTheScreen() throws {
         let src = try screenSource()
         for needle in [
-            ".padCursor(id: ControlsScreenIDs.howScrub", ".padCursor(id: ControlsScreenIDs.switcher", ".padCursor(id: ControlsScreenIDs.tutorial",
+            "id: ControlsScreenIDs.howScrub, choice:", "id: ControlsScreenIDs.howFloss, choice:", "id: ControlsScreenIDs.howSurge, choice:",
+            ".padCursor(id: id, signature: \"\\(choice.value)\"",
+            ".padCursor(id: ControlsScreenIDs.switcher", ".padCursor(id: ControlsScreenIDs.tutorial",
             ".padCursor(id: ControlsScreenIDs.option(.leftHanded)", ".padCursor(id: ControlsScreenIDs.option(.leftShift)",
             ".padCursor(id: ControlsScreenIDs.leftShiftUse", ".padCursor(id: ControlsScreenIDs.leftShiftCancel",
             ".padCursorHost(cursor)", "cursor.setOrder(", "ControlsScreenIDs.ordered(",

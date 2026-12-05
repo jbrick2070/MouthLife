@@ -7,7 +7,7 @@
 // rows carry actions, tokens and ids, and the screens (2.2g-b, 2.2g-c) turn them into words with the
 // label provider. An empty token list reads "Not set".
 
-import type { BindingTable, ControlActionName, ScrubMode } from './controlBindings';
+import { type BindingTable, type ControlActionName, type FlossMode, type ScrubMode, SURGE_AUTOFIRE_AVAILABLE, type SurgeMode, surgeModeInForce } from './controlBindings';
 
 export type GuideInput = 'touch' | 'kbm' | 'pad';
 export type GuidePlatform = 'iphone' | 'ipad' | 'mac' | 'web';
@@ -70,16 +70,36 @@ export function guideOpensOn(env: GuideEnv): GuideInput {
 export interface HowButtonsWork {
   /** The Scrub choice, or null where only the touch line shows (iOS before 3.3/3.4). */
   scrub: { choices: ScrubMode[]; value: ScrubMode } | null;
+  /** The Floss choice (2.6), null where Scrub is. */
+  floss: { choices: FlossMode[]; value: FlossMode } | null;
+  /** The Surge choice (2.6), null where Scrub is and while "Fire when full" is held back (A8). */
+  surge: { choices: SurgeMode[]; value: SurgeMode } | null;
   /** "Touch scrubs while you hold." */
   touchLine: boolean;
 }
 
-/** The shared block above the switcher. 2.2g offers Hold and Automatic; 2.6 adds Tap on, tap off. */
-export function howButtonsWork(env: GuideEnv, input: GuideInput, scrubMode: ScrubMode): HowButtonsWork {
+/** The stored Floss and Surge modes and the A8 flag; missing ones are Tap, Press and the flag. */
+export interface HowButtonsModes {
+  flossMode?: FlossMode;
+  surgeMode?: SurgeMode;
+  surgeAutoFireAvailable?: boolean;
+}
+
+/**
+ * The shared block above the switcher: Scrub "Hold · Tap on, tap off · Automatic", Floss
+ * "Tap · Hold to repeat" and Surge "Press · Fire when full" (2.6; Surge only while
+ * `SURGE_AUTOFIRE_AVAILABLE`, A8). Twin: `ControlsGuide.howButtonsWork`.
+ */
+export function howButtonsWork(env: GuideEnv, input: GuideInput, scrubMode: ScrubMode, modes: HowButtonsModes = {}): HowButtonsWork {
   const iosTouchOnly = isIos(env.platform) && !env.iosKeyboard && !env.iosController;
+  const touchLine = input === 'touch';
+  if (iosTouchOnly) return { scrub: null, floss: null, surge: null, touchLine };
+  const available = modes.surgeAutoFireAvailable ?? SURGE_AUTOFIRE_AVAILABLE;
   return {
-    scrub: iosTouchOnly ? null : { choices: ['hold', 'auto'], value: scrubMode },
-    touchLine: input === 'touch',
+    scrub: { choices: ['hold', 'toggle', 'auto'], value: scrubMode },
+    floss: { choices: ['tap', 'repeat'], value: modes.flossMode ?? 'tap' },
+    surge: available ? { choices: ['press', 'autoFire'], value: surgeModeInForce(modes.surgeMode ?? 'press', true) } : null,
+    touchLine,
   };
 }
 

@@ -69,20 +69,36 @@ public enum ControlsGuide {
     }
 
     public struct HowButtonsWork: Equatable, Sendable {
-        public struct Choice: Equatable, Sendable {
-            public let choices: [ScrubMode]
-            public let value: ScrubMode
+        public struct Choice<Mode: Equatable & Sendable>: Equatable, Sendable {
+            public let choices: [Mode]
+            public let value: Mode
         }
         /// The Scrub choice, or nil where only the touch line shows (iOS before 3.3/3.4).
-        public let scrub: Choice?
+        public let scrub: Choice<ScrubMode>?
+        /// The Floss choice (2.6), nil where Scrub is.
+        public let floss: Choice<FlossMode>?
+        /// The Surge choice (2.6), nil where Scrub is and while "Fire when full" is held back (A8).
+        public let surge: Choice<SurgeMode>?
         /// "Touch scrubs while you hold."
         public let touchLine: Bool
     }
 
-    /// The shared block above the switcher. 2.2g offers Hold and Automatic; 2.6 adds Tap on, tap off.
-    public static func howButtonsWork(_ env: Env, input: Input, scrubMode: ScrubMode) -> HowButtonsWork {
+    /// The shared block above the switcher: Scrub "Hold · Tap on, tap off · Automatic", Floss
+    /// "Tap · Hold to repeat" and Surge "Press · Fire when full" (2.6; Surge only while
+    /// `surgeAutoFireAvailable`, A8). Twin: `howButtonsWork` in controlsGuide.ts.
+    public static func howButtonsWork(_ env: Env, input: Input, scrubMode: ScrubMode, flossMode: FlossMode = .tap,
+                                      surgeMode: SurgeMode = .press,
+                                      surgeAutoFireAvailable: Bool = ControlModel.surgeAutoFireAvailable) -> HowButtonsWork {
         let iosTouchOnly = isIOS(env.platform) && !env.iosKeyboard && !env.iosController
-        return HowButtonsWork(scrub: iosTouchOnly ? nil : .init(choices: [.hold, .auto], value: scrubMode), touchLine: input == .touch)
+        if iosTouchOnly { return HowButtonsWork(scrub: nil, floss: nil, surge: nil, touchLine: input == .touch) }
+        return HowButtonsWork(
+            scrub: .init(choices: [.hold, .toggle, .auto], value: scrubMode),
+            floss: .init(choices: [.tap, .repeat], value: flossMode),
+            surge: surgeAutoFireAvailable
+                ? .init(choices: [.press, .autoFire], value: ControlModel.surgeModeInForce(surgeMode, available: true))
+                : nil,
+            touchLine: input == .touch
+        )
     }
 
     public enum TouchID: String, Sendable { case touchSteer, touchFloss, touchZip, touchSurge, touchScan, touchPause, touchDuo }

@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { codeFromHid, controlDefaults, effectiveTable, parseControlModel, type ScrubMode } from '../src/engine/controls/controlBindings';
+import {
+  codeFromHid, controlDefaults, effectiveTable, type FlossMode, parseControlModel, SURGE_AUTOFIRE_AVAILABLE, type ScrubMode, type SurgeMode,
+} from '../src/engine/controls/controlBindings';
 import {
   type GuideEnv,
   type GuideInput,
@@ -28,9 +30,18 @@ describe('Controls guide model (A35)', () => {
       expect(guideOpensOn(v.env)).toBe(v.opensOn);
     });
   }
-  for (const v of g.block as { name: string; env: GuideEnv; input: GuideInput; scrubMode: ScrubMode; expect: unknown }[]) {
-    it(`How buttons work: ${v.name}`, () => expect(howButtonsWork(v.env, v.input, v.scrubMode)).toEqual(v.expect));
+  for (const v of g.block as {
+    name: string; env: GuideEnv; input: GuideInput; scrubMode: ScrubMode;
+    flossMode?: FlossMode; surgeMode?: SurgeMode; surgeAutoFireAvailable?: boolean; expect: unknown;
+  }[]) {
+    it(`How buttons work: ${v.name}`, () =>
+      expect(howButtonsWork(v.env, v.input, v.scrubMode, { flossMode: v.flossMode, surgeMode: v.surgeMode, surgeAutoFireAvailable: v.surgeAutoFireAvailable })).toEqual(v.expect));
   }
+  it('How buttons work: defaults to Tap, Press and the A8 flag', () => {
+    const mac = (g.block as { env: GuideEnv }[])[1].env;
+    expect(howButtonsWork(mac, 'kbm', 'hold').floss).toEqual({ choices: ['tap', 'repeat'], value: 'tap' });
+    expect(howButtonsWork(mac, 'kbm', 'hold').surge).toEqual(SURGE_AUTOFIRE_AVAILABLE ? { choices: ['press', 'autoFire'], value: 'press' } : null);
+  });
   for (const v of g.rows as { name: string; platform: GuidePlatform; input: GuideInput; scrubMode: ScrubMode; swapSticks: boolean; steer: boolean; duoFoldSeen: boolean; expect: unknown }[]) {
     it(`rows: ${v.name}`, () => {
       const platform = v.platform === 'web' ? 'web' : v.platform === 'mac' ? 'mac' : 'ios';

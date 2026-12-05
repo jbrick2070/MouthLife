@@ -18,13 +18,7 @@
  * code and are not listed either.
  */
 export const CONTROLS_COPY_PENDING: Readonly<Record<string, string>> = {
-  // 2.6: hold options and the toggle's pill and toasts
-  'controls.floss.tap': 'Tap',
-  'controls.floss.repeat': 'Hold to repeat',
-  'controls.floss.help': 'Hold to keep flossing without tapping.',
-  'controls.surge.press': 'Press',
-  'controls.surge.autoFire': 'Fire when full',
-  'controls.surge.help': 'Fires by itself as soon as the meter fills.',
+  // 2.6: the toggle's pill and toasts (the choice rows' words are with the native screen, 2.6b)
   'controls.scrub.togglePill': 'Scrub on',
   'controls.toast.autoOn': 'Auto-scrub on. {0} turns it off.',
   'controls.toast.autoOff': 'Auto-scrub off. {0} turns it on.',

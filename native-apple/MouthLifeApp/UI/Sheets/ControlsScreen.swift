@@ -105,13 +105,26 @@ struct ControlsScreen: View {
         return ControlsGuide.opensOn(env)
     }
 
-    private var scrubMode: ScrubMode { scrubAuto ? .auto : .hold }
+    /// Scrub's mode: Automatic follows the Settings toggle's binding; otherwise the stored Hold or
+    /// Tap on, tap off (2.6b).
+    private var scrubMode: ScrubMode {
+        if scrubAuto { return .auto }
+        let stored = remap.model.scrubMode
+        return stored == .auto ? .hold : stored
+    }
+
+    /// "How buttons work" with the stored Floss and Surge modes; Fire when full only while A8 lets it ship.
+    private var block: ControlsGuide.HowButtonsWork {
+        let model = remap.model
+        return ControlsGuide.howButtonsWork(env, input: input, scrubMode: scrubMode, flossMode: model.flossMode, surgeMode: model.surgeMode,
+                                            surgeAutoFireAvailable: ControlModel.surgeAutoFireAvailable)
+    }
 
     /// The cursor's ids in focus order (`ControlsScreenIDs`); none while the tutorial covers the screen.
     private var cursorIDs: [String] {
         if tutorialOpen { return [] }
         var screen = ControlsScreenIDs.Screen(
-            block: ControlsGuide.howButtonsWork(env, input: input, scrubMode: scrubMode),
+            block: block,
             inputCount: inputs.count,
             input: input,
             options: ControlsGuide.options(input, platform: platform, duoFoldSeen: duoFoldSeen)
@@ -311,28 +324,28 @@ struct ControlsScreen: View {
     // MARK: How buttons work
 
     private var howButtonsWork: some View {
-        let block = ControlsGuide.howButtonsWork(env, input: input, scrubMode: scrubMode)
+        let block = self.block
         return VStack(alignment: .leading, spacing: 8) {
             heading(t("How buttons work"))
             if let scrub = block.scrub {
-                HStack(spacing: 10) {
-                    Text(t("Scrub"))
-                        .font(.system(.subheadline, design: .rounded, weight: .bold))
-                        .foregroundStyle(MLTheme.textPrimary)
-                        .accessibilityHidden(true)
-                    Picker(t("Scrub"), selection: Binding(get: { scrub.value }, set: { scrubAuto = $0 == .auto })) {
-                        ForEach(scrub.choices, id: \.self) { mode in
-                            Text(t(Self.scrubChoiceName(mode))).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .padCursor(id: ControlsScreenIDs.howScrub, signature: scrub.value.rawValue, actions: PadCursorActions(
-                        left: { if let next = Self.neighbour(scrub.choices, of: scrub.value, by: -1) { scrubAuto = next == .auto } },
-                        right: { if let next = Self.neighbour(scrub.choices, of: scrub.value, by: 1) { scrubAuto = next == .auto } }
-                    ))
+                choiceRow(t("Scrub"), id: ControlsScreenIDs.howScrub, choice: scrub, name: Self.scrubChoiceName) { mode in
+                    edit { $0.setScrubMode(mode) }
                 }
                 Text(t("Automatic scrubs whenever you move."))
+                    .modifier(HelpText())
+            }
+            if let floss = block.floss {
+                choiceRow(t("Floss"), id: ControlsScreenIDs.howFloss, choice: floss, name: ControlsScreenCopy.flossChoiceName) { mode in
+                    edit { $0.setFlossMode(mode) }
+                }
+                Text(t(ControlsScreenCopy.flossHelp))
+                    .modifier(HelpText())
+            }
+            if let surge = block.surge {
+                choiceRow(t("Surge"), id: ControlsScreenIDs.howSurge, choice: surge, name: ControlsScreenCopy.surgeChoiceName) { mode in
+                    edit { $0.setSurgeMode(mode) }
+                }
+                Text(t(ControlsScreenCopy.surgeHelp))
                     .modifier(HelpText())
             }
             if block.touchLine {
@@ -341,6 +354,31 @@ struct ControlsScreen: View {
             }
         }
         .mlGlassCard()
+    }
+
+    /// One "How buttons work" row: its name and a segmented choice, one cursor stop whose left and
+    /// right pick the neighbouring choice.
+    private func choiceRow<Mode: Hashable & Sendable>(
+        _ title: String, id: String, choice: ControlsGuide.HowButtonsWork.Choice<Mode>, name: @escaping (Mode) -> String,
+        set: @escaping (Mode) -> Void
+    ) -> some View {
+        HStack(spacing: 10) {
+            Text(title)
+                .font(.system(.subheadline, design: .rounded, weight: .bold))
+                .foregroundStyle(MLTheme.textPrimary)
+                .accessibilityHidden(true)
+            Picker(title, selection: Binding(get: { choice.value }, set: { set($0) })) {
+                ForEach(choice.choices, id: \.self) { mode in
+                    Text(t(name(mode))).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .padCursor(id: id, signature: "\(choice.value)", actions: PadCursorActions(
+                left: { if let next = Self.neighbour(choice.choices, of: choice.value, by: -1) { set(next) } },
+                right: { if let next = Self.neighbour(choice.choices, of: choice.value, by: 1) { set(next) } }
+            ))
+        }
     }
 
     private static func scrubChoiceName(_ mode: ScrubMode) -> String {
