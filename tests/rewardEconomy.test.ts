@@ -39,7 +39,7 @@ describe('brushing is the main way to earn Fluoride Ions', () => {
 });
 
 describe('on-screen text stays in plain words', () => {
-  // Words a 4th grader would not know. Proper names of people (e.g. Dr. Stephan) are allowed.
+  // Technical words most players would not know. Proper names of people (e.g. Dr. Stephan) are allowed.
   const HARD_WORDS =
     /hydroxyapatite|fluorapatite|commensal|interdental|interproximal|sulcus|biofilms? act|pellicle|\bEPS\b|quorum|sucrose|remineral|demineral|capillary|occlusal groove|gingiv|cervical|fissure|bicarbonate|endodont|permadeath|nanorod|ameloblast|lattice|monotonic|mastication|filament/i;
 
