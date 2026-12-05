@@ -18,6 +18,12 @@ public enum WatchCopy {
         lang.value(w, in: table) ?? table[.english]![w]!
     }
 
+    /// What the watch says aloud when the brush starts: the card's word, except where the voice speaks
+    /// a language the screen does not write (Hong Kong: spoken Cantonese for the Cantonese voice).
+    public static func spokenBrush(_ lang: CoachLanguage) -> String {
+        lang == .chineseHongKong ? "刷牙喇。" : word(.brush, lang)
+    }
+
     /// The surface being brushed, as one word.
     public static func surface(_ s: BrushSurface, _ lang: CoachLanguage) -> String {
         switch s {
@@ -101,6 +107,10 @@ public enum WatchCopy {
             .savedOnWatch: "已儲存在手錶上", .sending: "正在傳送到 iPhone",
             .pause: "暫停", .resume: "繼續", .next: "下一步", .skip: "略過", .end: "結束",
             .tapAgain: "再點一下", .keepGoing: "繼續", .more: "更多",
+        ],
+        // Hong Kong: only the words it writes differently (the rest are Taiwan's)
+        .chineseHongKong: [
+            .goodTry: "做得好！",
         ],
         .korean: [
             .brush: "양치", .floss: "치실", .rinse: "가글", .start: "시작",

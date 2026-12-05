@@ -541,6 +541,15 @@ const MOUTHWASH_HEADLINES: PerLang<{ title: string; steps: readonly [RinseStep, 
       { actionBadge: '最後漱口 • 請勿吞嚥', ruleTag: '30分鐘內勿飲食' },
     ],
   },
+  // Hong Kong writes these as Taiwan does, except where shown
+  'zh-HK': {
+    title: '含氟漱口水',
+    steps: [
+      { actionBadge: '10毫升 左右臉頰漱口', ruleTag: '可選 • 6歲以上' },
+      { actionBadge: '用力讓漱口水沖過所有牙縫', ruleTag: '26處牙縫' },
+      { actionBadge: '最後漱口 • 請勿吞嚥', ruleTag: '30分鐘內勿飲食' },
+    ],
+  },
   ko: {
     title: '불소 가글',
     steps: [
@@ -590,6 +599,8 @@ const SPOKEN_STAGE_WORDS: PerLang<Record<SpokenStageWord, string>> = {
   ja: { floss: 'フロス。', rinse: 'うがい。', done: '完了。' },
   zh: { floss: '牙线。', rinse: '漱口。', done: '完成。' },
   'zh-Hant': { floss: '牙線。', rinse: '漱口。', done: '完成。' },
+  // Spoken Cantonese for the Cantonese voice (owner, 4 December 2026): the screen keeps standard written Chinese
+  'zh-HK': { floss: '用牙線喇。', rinse: '浪口喇。', done: '搞掂喇。' },
   ko: { floss: '치실', rinse: '가글', done: '완료' },
   pt: { floss: 'Fio', rinse: 'Enxágue', done: 'Pronto' },
   de: { floss: 'Zahnseide', rinse: 'Spülen', done: 'Fertig' },

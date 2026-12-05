@@ -104,8 +104,8 @@ describe('first-city coach', () => {
   it('is translated in all seven other languages, short enough for a phone’s goal line', () => {
     // On a phone the coach's line has the par timer's room: two lines of about 20 Latin letters,
     // or about 10 of the wider Chinese, Japanese and Korean characters.
-    const wide = new Set(['ja', 'zh', 'zh-Hant', 'ko']);
-    for (const lang of ['es', 'fr', 'de', 'pt', 'ja', 'zh', 'zh-Hant', 'ko']) {
+    const wide = new Set(['ja', 'zh', 'zh-Hant', 'zh-HK', 'ko']);
+    for (const lang of ['es', 'fr', 'de', 'pt', 'ja', 'zh', 'zh-Hant', 'zh-HK', 'ko']) {
       const catalog: Record<string, string> = JSON.parse(readFileSync(`src/i18n/locales/${lang}.json`, 'utf8'));
       for (const { short, full } of [...Object.values(COACH_LINES), webCoachLines('sweep', 'off')]) {
         for (const english of [short, full]) {

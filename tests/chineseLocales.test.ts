@@ -136,7 +136,7 @@ describe('Chinese: the translation scripts know all three', () => {
 
 // Characters that only Simplified writes (each has a different Traditional form). Ambiguous ones
 // such as 后, 里, 面 and 干 are left out: Traditional uses them too.
-const SIMPLIFIED_ONLY = /[线齿侧龈钟备开点这们说话时为过还发让对动关门间问题么吗边应该样头学习种实现产买卖网络软件视频气爱书长张乐图币数据设录选择换复记忆护脸颊冲测试储传]/u;
+const SIMPLIFIED_ONLY = /[线齿侧龈钟备开点这们说话时为过还发让对动关门间问题么吗边应该样头学习种实现产买卖网络软视频气爱书长张乐图币数据设录选择换复记忆护脸颊冲测试储传]/u;
 
 describe('Traditional Chinese for Taiwan', () => {
   const zhHant: Record<string, string> = JSON.parse(readFileSync(join(ROOT, 'src/i18n/locales/zh-Hant.json'), 'utf8'));

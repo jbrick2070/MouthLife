@@ -860,7 +860,7 @@ final class MouthLifeCoreTests: XCTestCase {
     }
 
     func testL10nLoadsEveryBundledLanguageAndFallsBackToEnglish() {
-        for code in ["es", "fr", "de", "pt", "ja", "zh", "zh-Hant", "ko"] {
+        for code in ["es", "fr", "de", "pt", "ja", "zh", "zh-Hant", "zh-HK", "ko"] {
             L10n.setLanguage(code)
             XCTAssertEqual(L10n.languageCode, code)
             XCTAssertNotEqual(L10n.t("Tooth Atlas"), "Tooth Atlas", "\(code) should translate a common label")

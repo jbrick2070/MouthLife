@@ -709,7 +709,8 @@ public enum BrushCoachCopy {
         case .chineseTraditional, .chineseHongKong:
             let title = "含氟漱口水"
             if stepIndex == 0 {
-                return (title, "10毫升 左右臉頰漱口", "選用 • 6歲以上")
+                // Hong Kong writes "optional" its own way; the rest as Taiwan does
+                return (title, "10毫升 左右臉頰漱口", lang == .chineseHongKong ? "可選 • 6歲以上" : "選用 • 6歲以上")
             } else if stepIndex == 1 {
                 return (title, "用力讓漱口水沖過所有牙縫", "26處牙縫")
             } else {
@@ -774,7 +775,8 @@ public enum BrushCoachCopy {
         return words[min(3, max(0, quadrant.rawValue))]
     }
 
-    /// One word when the ritual moves to flossing, to the rinse, or finishes.
+    /// One word when the ritual moves to flossing, to the rinse, or finishes. Hong Kong's are spoken
+    /// Cantonese for the Cantonese voice (owner, 4 December 2026); its screen stays written Chinese.
     public static func spokenStageWord(_ word: SpokenStageWord, lang: CoachLanguage) -> String {
         switch (lang, word) {
         case (.english, .floss): return "Floss"
@@ -794,11 +796,14 @@ public enum BrushCoachCopy {
         case (.japanese, .done): return "完了。"
 
         case (.chinese, .floss): return "牙线。"
-        case (.chineseTraditional, .floss), (.chineseHongKong, .floss): return "牙線。"
+        case (.chineseTraditional, .floss): return "牙線。"
+        case (.chineseHongKong, .floss): return "用牙線喇。"
         case (.chinese, .rinse): return "漱口。"
-        case (.chineseTraditional, .rinse), (.chineseHongKong, .rinse): return "漱口。"
+        case (.chineseTraditional, .rinse): return "漱口。"
+        case (.chineseHongKong, .rinse): return "浪口喇。"
         case (.chinese, .done): return "完成。"
-        case (.chineseTraditional, .done), (.chineseHongKong, .done): return "完成。"
+        case (.chineseTraditional, .done): return "完成。"
+        case (.chineseHongKong, .done): return "搞掂喇。"
 
         case (.korean, .floss): return "치실"
         case (.korean, .rinse): return "가글"

@@ -119,7 +119,7 @@ final class ChineseLocaleTests: XCTestCase {
     // MARK: - Traditional Chinese for Taiwan
 
     /// Characters only Simplified writes; ambiguous ones (后, 里, 面, 干, 准) are left out.
-    static let simplifiedOnly = Set("线齿侧龈钟备开点这们说话时为过还发让对动关门间问题么吗边应该样头学习种实现产买卖网络软件视频气爱书长张乐图币数据设录选择换复记忆护脸颊冲测试储传")
+    static let simplifiedOnly = Set("线齿侧龈钟备开点这们说话时为过还发让对动关门间问题么吗边应该样头学习种实现产买卖网络软视频气爱书长张乐图币数据设录选择换复记忆护脸颊冲测试储传")
 
     private func assertTraditional(_ text: String, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertFalse(text.isEmpty, what, file: file, line: line)

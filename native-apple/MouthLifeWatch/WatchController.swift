@@ -362,7 +362,7 @@ final class WatchController: NSObject {
         let lang = language
         let text: String
         switch cue {
-        case .stageStart(.brushing): text = WatchCopy.word(.brush, lang)
+        case .stageStart(.brushing): text = WatchCopy.spokenBrush(lang)
         case .quadrant:
             guard let q = engine?.phase.quadrant else { return }
             text = BrushCoachCopy.spokenQuadrantNumber(q, lang: lang)
