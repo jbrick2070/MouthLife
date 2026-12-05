@@ -80,19 +80,19 @@ function copyWeb(webDir, target) {
   }
 }
 
-function buildWeb() {
-  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'mouthlife-msix-web-'));
+// Builds the web payload into outDir (a new temporary folder by default). build.cjs uses it for the
+// NSIS installer too.
+function buildWeb(outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mouthlife-msix-web-'))) {
   const options = { cwd: repository, stdio: 'inherit' };
   if (process.env.npm_execpath) {
-    // Same command as build.cjs uses for the NSIS installer.
-    execFileSync(process.execPath, [process.env.npm_execpath, 'run', 'build', '--', '--outDir', temp, '--emptyOutDir'], options);
+    execFileSync(process.execPath, [process.env.npm_execpath, 'run', 'build', '--', '--outDir', outDir, '--emptyOutDir'], options);
   } else {
     // The root "build" script, without a shell, so paths with spaces stay intact.
     execFileSync(process.execPath, [path.join(repository, 'node_modules', 'typescript', 'bin', 'tsc'), '--noEmit'], options);
     execFileSync(process.execPath, [path.join(repository, 'node_modules', 'vite', 'bin', 'vite.js'), 'build',
-      '--outDir', temp, '--emptyOutDir'], options);
+      '--outDir', outDir, '--emptyOutDir'], options);
   }
-  return temp;
+  return outDir;
 }
 
 // `git archive` expands this placeholder through export-subst in .gitattributes, so a source archive
@@ -233,4 +233,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { electronArchiveSHA256, findSecretLikeFiles, listFiles, packagingFiles, sha256, sourceRevision, stageCandidate };
+module.exports = { buildWeb, electronArchiveSHA256, findSecretLikeFiles, listFiles, packagingFiles, sha256, sourceRevision, stageCandidate };

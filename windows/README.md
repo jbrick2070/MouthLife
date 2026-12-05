@@ -20,7 +20,17 @@ npm run package:win --prefix windows -- "C:/absolute/path/electron-v45.6.1-win32
 
 The build checks the archive against SHA-256 `e7677a96d51a3c6f4eb6b3d9fc68600f50720e31b9d9ce2f5afab1bbe091348d`. The portable spike verified the upstream build attestation at tag `v45.6.1` against Electron commit `5be310e6f2e0fe786f6496fb7cfbf113f99c8139`. You can repeat the provenance verification with `gh attestation verify <archive> --repo electron/electron`.
 
-Find the setup executable and `build-evidence.json` in `windows/.build/output`. The evidence includes the game source commit and working-tree state, QA and web versions, Electron hash, installer hash, and the packaged asset inventory. It records signing configuration. Confirm the installer, app and uninstaller's actual signature status on Windows with `Get-AuthenticodeSignature`.
+Find the setup executable and `build-evidence.json` in `windows/.build/output`. The evidence includes the game source commit, where that commit came from (`git` or `git-archive`) and the working-tree state, QA and web versions, Electron hash, installer hash, and the packaged asset inventory. A `git archive` copy has no working-tree state, so it records `null`. The evidence records signing configuration. Confirm the installer, app and uninstaller's actual signature status on Windows with `Get-AuthenticodeSignature`.
+
+A Git checkout or a `git archive` copy of a commit both work, as for the MSIX build below. electron-builder keeps Electron's `resources/default_app.asar` and `version` file when it unpacks a supplied archive. The build removes them from `win-unpacked` in electron-builder's `afterPack` step, before the installer is made. It stops if `win-unpacked` still has them, a service worker or an NSIS helper.
+
+On a Windows build host, electron-builder 26.18 runs the nsis 1.2.1 toolset through its `makensis.cmd` wrapper. `cmd.exe` breaks the quoted arguments, and makensis stops with `unterminated string parsing line at <command line>:36`. Until electron-builder fixes this, point it at the `windows` folder of the toolset it downloaded so that it runs `makensis.exe` directly:
+
+```powershell
+$env:ELECTRON_BUILDER_NSIS_DIR = (Get-ChildItem "$env:LOCALAPPDATA\electron-builder\Cache\nsis@1.2.1" -Directory | Select-Object -First 1).FullName + '\windows'
+```
+
+This build has run on the Windows test PC from a `git archive` copy with Git off `PATH` and the variable above. The installer was not run. `win-unpacked` and the installer's stored app archive held the same 134 files, without `default_app.asar` or `version`. The same build call without this cleanup left those two files, and every other file matched in path, size and SHA-256. The evidence and the web bundle named the archived commit.
 
 ## Installed app and saves
 
@@ -73,7 +83,7 @@ The script runs these steps:
 5. `makeappx.exe unpack` extracts the package to a temporary folder. `node windows/msix/package-check.cjs` compares every file with `layout-manifest.json` and the packaged inputs with `package-inputs.json`. It also checks the packaged identity and package family. Only MakeAppx's own `AppxBlockMap.xml` may be added. It writes `package-check.json` and deletes the folder.
 6. `build-receipt.json` records the package SHA-256, the source revision, the input, layout and helper digests and the package check counts. It is UTF-8 without a byte order mark.
 
-The unsigned scratch build has run end to end on the Windows test PC with Windows PowerShell 5.1, Visual Studio 2022 Build Tools and Windows SDK 10.0.26100. The scratch package identity was `MouthLife.MsixScratch_kr4wvfjbyyp6y`. The package passed the layout and package checks, and its `inputsSHA256` matched a Mac staging of the same commit. `dumpbin /headers /loadconfig` showed that `package-family.exe` is an x64 image with Control Flow Guard, dynamic base, NX and high-entropy ASLR. The Store profile stopped at staging because its placeholders remain. Signing, installation and WACK have not run on this candidate.
+The unsigned scratch build has run end to end on the Windows test PC with Windows PowerShell 5.1, Visual Studio 2022 Build Tools and Windows SDK 10.0.26100. The scratch package identity was `MouthLife.MsixScratch_kr4wvfjbyyp6y`. The package passed the layout and package checks, and its `inputsSHA256` matched a Mac staging of the same commit. `dumpbin /headers /loadconfig` showed that `package-family.exe` is an x64 image with Control Flow Guard, dynamic base, NX and high-entropy ASLR. The Store profile stopped at staging because its placeholders remain. Signing, installation and WACK have not run on this candidate. A later scratch run, with Git off `PATH`, gave the same package check counts, and its `inputsSHA256` again matched a Mac staging of the same commit.
 
 To test a locally signed copy, add `-SignThumbprint <40 hex characters>`. Use a certificate in `Cert:\CurrentUser\My` whose subject equals the profile's `publisher`. The scratch profile needs a development certificate with subject `CN=MouthLife Scratch Signing Test`. The script signs a separate copy in `signed/` and leaves the upload package unsigned. Trust the development certificate before installing. Remove the trust after testing. Pass `-Version a.b.c.d` to build an increasing version for upgrade tests.
 

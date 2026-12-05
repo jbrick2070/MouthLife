@@ -191,11 +191,12 @@ async function main() {
   console.log(layoutDir);
 }
 
+// Exported before main() runs: main() requires build.cjs, which requires this module back.
+module.exports = { leftovers, removeElectronLeftovers, verifyLayout };
+
 if (require.main === module) {
   main().catch((error) => {
     console.error(error.message);
     process.exitCode = 1;
   });
 }
-
-module.exports = { leftovers, removeElectronLeftovers, verifyLayout };

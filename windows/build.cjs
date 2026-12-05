@@ -1,10 +1,12 @@
-const { execFileSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { createReadStream, existsSync, readdirSync, rmSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
-const { Arch, build, Platform } = require('electron-builder');
 const metadata = require('./package.json');
 const web = require('../package.json');
+// Shared with the MSIX build: the web build, the source revision (Git or a `git archive` marker) and
+// the Electron files electron-builder keeps when it unpacks a supplied archive.
+const { buildWeb, listFiles, sourceRevision } = require('./msix/stage.cjs');
+const { leftovers, removeElectronLeftovers } = require('./msix/layout.cjs');
 
 const repository = path.dirname(__dirname);
 const output = path.join(__dirname, '.build', 'output');
@@ -29,6 +31,30 @@ async function fileDigests(directory) {
   })));
 }
 
+// The commit being packaged, from Git or from the marker `git archive` writes. An archive cannot show
+// local edits, so its workingTreeDirty is null.
+function evidenceSource(root = repository) {
+  const { revision, workingTreeDirty, from } = sourceRevision(root);
+  return { revision, workingTreeDirty, revisionFrom: from };
+}
+
+// electron-builder runs afterPack on win-unpacked after it copies extraResources and before it builds
+// the NSIS target, so the installer never carries Electron's default app or version file.
+function nsisConfig(archive) {
+  return {
+    electronDist: archive,
+    afterPack: async ({ appOutDir }) => {
+      const removed = removeElectronLeftovers(appOutDir);
+      if (removed.length) console.log(`Removed Electron leftovers: ${removed.join(', ')}`);
+    },
+  };
+}
+
+function assertNoLeftovers(appDir) {
+  const leftover = listFiles(appDir).find((file) => leftovers.test(file));
+  if (leftover) throw new Error(`The unpacked app has an unexpected installer, service worker or Electron default file ${leftover}.`);
+}
+
 async function main() {
   const archiveArgument = process.argv[2];
   if (!archiveArgument || process.argv.length !== 3) {
@@ -42,21 +68,21 @@ async function main() {
   const evidencePath = path.join(output, 'build-evidence.json');
   rmSync(evidencePath, { force: true });
 
-  const git = (...args) => execFileSync('git', args, { cwd: repository, encoding: 'utf8' }).trim();
-  const revision = git('rev-parse', 'HEAD');
-  const workingTreeDirty = Boolean(git('status', '--porcelain'));
-  execFileSync(process.execPath, [process.env.npm_execpath, 'run', 'build', '--',
-    '--outDir', webBundle, '--emptyOutDir'], { cwd: repository, stdio: 'inherit' });
+  const source = evidenceSource();
+  buildWeb(webBundle);
+  const { Arch, build, Platform } = require('electron-builder');
   const artifacts = await build({
     targets: Platform.WINDOWS.createTarget('nsis', Arch.x64),
     projectDir: __dirname,
-    config: { electronDist: archive },
+    config: nsisConfig(archive),
     publish: 'never',
   });
 
   const installer = artifacts.find((file) => file.endsWith('.exe'));
   if (!installer) throw new Error('The Windows installer artifact was missing.');
-  const packedWeb = path.join(output, 'win-unpacked', 'resources', 'mouthlife');
+  const unpacked = path.join(output, 'win-unpacked');
+  assertNoLeftovers(unpacked);
+  const packedWeb = path.join(unpacked, 'resources', 'mouthlife');
   const sourceFiles = (await fileDigests(webBundle)).filter((file) => file.path !== 'sw.js');
   const packedFiles = await fileDigests(packedWeb);
   if (JSON.stringify(sourceFiles) !== JSON.stringify(packedFiles) ||
@@ -65,8 +91,7 @@ async function main() {
   }
 
   const evidence = {
-    revision,
-    workingTreeDirty,
+    ...source,
     installerVersion: metadata.version,
     webVersion: web.version,
     electronVersion,
@@ -88,4 +113,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { electronArchiveSHA256, sha256 };
+module.exports = { assertNoLeftovers, electronArchiveSHA256, evidenceSource, nsisConfig, sha256 };
