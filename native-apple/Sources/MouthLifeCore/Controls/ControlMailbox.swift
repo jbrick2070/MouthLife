@@ -20,7 +20,9 @@ public struct ControlMailbox: Equatable, Sendable {
     public var aimZ = 0.0
     public var aimLive = false
     public var scrubHeld = false
-    /// "Scrub automatically while moving": a setting, kept by `clear()`.
+    /// "Scrub automatically while moving", as it applies to the move in use (DESIGN-212 §2.2a): each input
+    /// class has its own mode (keys and mouse buttons, or the controller), and with nothing else moving the
+    /// keyboard's mode drives the touch stick and pointer steering. The resolver writes it; `clear()` keeps it.
     public var scrubWhileMoving = false
     public var flossHeld = false
     /// Surge "Fire when full": a setting, kept by `clear()`.
