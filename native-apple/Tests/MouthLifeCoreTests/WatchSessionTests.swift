@@ -1,0 +1,248 @@
+@testable import MouthLifeCore
+import XCTest
+
+/// The decisions `WatchController` makes, drawn out as the pure `WatchSession` reducer (Wear OS
+/// plan §3.2 and §3.5): the same behaviour as before, now testable without a watch, and replayed
+/// by the Wear OS app from `tests/fixtures/watchRitual.json`.
+final class WatchSessionTests: XCTestCase {
+    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    let id = UUID(uuidString: "00000000-0000-4000-8000-000000000001")!
+
+    func started(rinse: Bool = false, voice: Bool? = nil) -> WatchSession {
+        var s = WatchSession()
+        _ = s.handle(.settings(WatchPhoneSettings(includeRinse: rinse, rinseSec: 60, revision: 1, voiceCoach: voice)), now: t0)
+        _ = s.handle(.start(sessionId: id), now: t0)
+        return s
+    }
+
+    /// Ticks the running ritual `seconds` on, in steps of `step`, with the wall clock moving too.
+    func tick(_ s: inout WatchSession, _ seconds: Double, step: Double = 0.5, from start: Date) -> (Date, [WatchSessionEffect]) {
+        var now = start
+        var all: [WatchSessionEffect] = []
+        var left = seconds
+        while left > 1e-9 {
+            let dt = min(step, left)
+            now = now.addingTimeInterval(dt)
+            all += s.handle(.tick(gap: dt), now: now)
+            left -= dt
+        }
+        return (now, all)
+    }
+
+    func testStartBeginsABrushWithATapTheWordAndTheClock() {
+        var s = WatchSession()
+        _ = s.handle(.settings(WatchPhoneSettings(includeRinse: true, rinseSec: 30, revision: 1)), now: t0)
+        let fx = s.handle(.start(sessionId: id), now: t0)
+        XCTAssertEqual(fx, [.note("start"), .clearCheckpoint, .show, .haptic(.start), .speak(.brush), .run])
+        XCTAssertEqual(s.engine?.sessionId, id)
+        XCTAssertEqual(s.engine?.startedAt, t0)
+        XCTAssertEqual(s.engine?.includeRinse, true)
+        XCTAssertEqual(s.engine?.rinseSec, 30)
+        XCTAssertNil(s.ack)
+        XCTAssertNil(s.resumable)
+    }
+
+    func testThePhonesVoiceSwitchSilencesTheWordsNotTheTaps() {
+        var s = WatchSession()
+        _ = s.handle(.settings(WatchPhoneSettings(includeRinse: false, revision: 1, voiceCoach: false)), now: t0)
+        XCTAssertEqual(s.handle(.start(sessionId: id), now: t0), [.note("start"), .clearCheckpoint, .show, .haptic(.start), .run])
+    }
+
+    func testAQuadrantTickTapsAndSaysItsNumber() {
+        var s = started()
+        let (_, fx) = tick(&s, 30, from: t0)
+        XCTAssertTrue(fx.contains(.haptic(.directionUp)))
+        XCTAssertTrue(fx.contains(.speak(.quadrant(.upperLeft))))
+        XCTAssertEqual(s.engine?.stageElapsed ?? 0, 30, accuracy: 1e-9)
+    }
+
+    func testALongGapCountsAtMostTwoAndAHalfSeconds() {
+        var s = started()
+        _ = s.handle(.tick(gap: 40), now: t0.addingTimeInterval(40))
+        XCTAssertEqual(s.engine?.stageElapsed ?? 0, 2.5, accuracy: 1e-9)
+        _ = s.handle(.tick(gap: -3), now: t0.addingTimeInterval(41))
+        XCTAssertEqual(s.engine?.stageElapsed ?? 0, 2.5, accuracy: 1e-9)
+        XCTAssertEqual(WatchSession.tickStep(gap: 0.1), 0.1)
+    }
+
+    func testNextSkipAndEndNeedASecondTapAndTheArmTimesOut() {
+        var s = started()
+        let (now, _) = tick(&s, 30, from: t0)
+        XCTAssertEqual(s.handle(.tapEnd, now: now), [.armTimer, .haptic(.click)])
+        XCTAssertEqual(s.armed, .end)
+        _ = s.handle(.armExpired, now: now)
+        XCTAssertNil(s.armed)
+        // a different control re-arms instead of acting
+        _ = s.handle(.tapEnd, now: now)
+        XCTAssertEqual(s.handle(.tapFloss, now: now), [.armTimer, .haptic(.click)])
+        XCTAssertEqual(s.armed, .floss)
+        XCTAssertEqual(s.engine?.stage, .brushing)
+    }
+
+    func testEndUnderTwentySecondsDropsTheBrush() {
+        var s = started()
+        let (now, _) = tick(&s, 10, from: t0)
+        _ = s.handle(.openControls, now: now)
+        _ = s.handle(.tapEnd, now: now)
+        let fx = s.handle(.tapEnd, now: now)
+        XCTAssertEqual(fx, [.cancelArmTimer, .note("end under 20 s: nothing kept"), .stopClock, .stopVoice,
+                            .endRuntimeSoon, .clearCheckpoint, .show, .haptic(.stop)])
+        XCTAssertNil(s.engine)
+        XCTAssertTrue(s.outbox.isEmpty)
+        XCTAssertFalse(s.showControls)
+    }
+
+    func testEndAfterTwentySecondsKeepsAGoodTryForThePhone() {
+        var s = started()
+        let (now, _) = tick(&s, 25, from: t0)
+        _ = s.handle(.tapEnd, now: now)
+        let fx = s.handle(.tapEnd, now: now)
+        XCTAssertEqual(s.engine?.stage, .done)
+        XCTAssertEqual(s.outbox.map(\.sessionId), [id.uuidString])
+        XCTAssertEqual(fx, [.cancelArmTimer, .show, .haptic(.success), .speak(.done), .stopClock, .endRuntimeSoon,
+                            .reveal, .saveOutbox, .clearCheckpoint, .flushOutbox])
+    }
+
+    func testEarlyFlossUnderTwentySecondsStartsFlossAtOnce() {
+        var s = started()
+        let (now, _) = tick(&s, 5, from: t0)
+        _ = s.handle(.tapFloss, now: now)
+        let fx = s.handle(.tapFloss, now: now)
+        XCTAssertEqual(s.engine?.stage, .floss)
+        XCTAssertEqual(s.engine?.awaitingStart, false)
+        XCTAssertEqual(fx, [.cancelArmTimer, .show, .haptic(.start), .speak(.floss), .checkpoint(force: true), .run])
+    }
+
+    func testDoneEarnsTheBonusAndSkipDoesNot() {
+        for (control, outcome) in [(WatchSessionEvent.tapNext, WatchStageOutcome.markedDone), (.tapSkip, .skipped)] {
+            var s = started()
+            var (now, _) = tick(&s, 120, from: t0)
+            XCTAssertEqual(s.engine?.awaitingStart, true)
+            _ = s.handle(.tapStart, now: now)
+            (now, _) = tick(&s, 5, from: now)
+            _ = s.handle(control, now: now)
+            _ = s.handle(control, now: now)
+            XCTAssertEqual(s.engine?.flossOutcome, outcome)
+            XCTAssertEqual(s.outbox.count, 1)
+        }
+    }
+
+    func testAStageEndingDisarmsAControlArmedForIt() {
+        var s = started()
+        var (now, _) = tick(&s, 120, from: t0)
+        _ = s.handle(.tapStart, now: now)
+        (now, _) = tick(&s, 44, from: now)
+        _ = s.handle(.tapSkip, now: now)
+        XCTAssertEqual(s.armed, .skip)
+        let (_, fx) = tick(&s, 1.5, from: now)
+        XCTAssertNil(s.armed)
+        XCTAssertTrue(fx.contains(.cancelArmTimer))
+        XCTAssertEqual(s.engine?.stage, .done)
+    }
+
+    func testPauseLetsTheRuntimeGoAndSavesACheckpoint() {
+        var s = started()
+        let (now, _) = tick(&s, 12, from: t0)
+        XCTAssertEqual(s.handle(.togglePause, now: now), [.show, .haptic(.stop), .stopClock, .stopVoice, .endRuntime, .checkpoint(force: true)])
+        XCTAssertEqual(s.engine?.paused, true)
+        XCTAssertEqual(s.handle(.togglePause, now: now), [.show, .haptic(.start), .run])
+    }
+
+    func testGoingAwayWithoutTheRuntimePausesOnlyARunningBrush() {
+        var s = started()
+        let (now, _) = tick(&s, 12, from: t0)
+        XCTAssertEqual(s.handle(.wentBackground(runtimeRunning: true), now: now), [])
+        XCTAssertEqual(s.handle(.wentBackground(runtimeRunning: false), now: now),
+                       [.note("background without runtime: pausing"), .show, .stopClock, .stopVoice, .checkpoint(force: true)])
+        XCTAssertEqual(s.engine?.pausedAt, now)
+        XCTAssertEqual(s.handle(.wentBackground(runtimeRunning: false), now: now), [])
+    }
+
+    func testACheckpointResumesPausedAtTheTimeItWasSavedWithinThirtyMinutes() {
+        var s = started()
+        let (now, _) = tick(&s, 50, from: t0)
+        let checkpoint = s.engine!
+        let saved = now.timeIntervalSince1970
+        var fresh = WatchSession()
+        XCTAssertEqual(fresh.handle(.loaded(settings: nil, outbox: nil, checkpoint: checkpoint, savedAt: saved), now: now.addingTimeInterval(29 * 60)), [])
+        XCTAssertEqual(fresh.resumable?.paused, true)
+        XCTAssertEqual(fresh.resumable?.pausedAt, now)
+        XCTAssertEqual(fresh.handle(.resume, now: now.addingTimeInterval(29 * 60)), [.show, .haptic(.start), .run])
+        XCTAssertEqual(fresh.engine?.paused, false)
+
+        var late = WatchSession()
+        XCTAssertEqual(late.handle(.loaded(settings: nil, outbox: nil, checkpoint: checkpoint, savedAt: saved), now: now.addingTimeInterval(31 * 60)), [.clearCheckpoint])
+        XCTAssertNil(late.resumable)
+    }
+
+    func testAStaleStartCardOnLoadIsFinishedAndQueued() {
+        var s = started()
+        let (now, _) = tick(&s, 120, from: t0)
+        XCTAssertEqual(s.engine?.awaitingStart, true)
+        var fresh = WatchSession()
+        let fx = fresh.handle(.loaded(settings: nil, outbox: nil, checkpoint: s.engine, savedAt: now.timeIntervalSince1970), now: now.addingTimeInterval(601))
+        XCTAssertEqual(fx, [.saveOutbox, .clearCheckpoint])
+        XCTAssertEqual(fresh.outbox.first?.sessionId, id.uuidString)
+        XCTAssertEqual(fresh.outbox.first?.completedAt.timeIntervalSince1970 ?? 0, now.timeIntervalSince1970, accuracy: 1e-6)
+        XCTAssertNil(fresh.resumable)
+    }
+
+    func testTheOutboxKeepsTheNewestFiftyAMonthAtMostWithoutDuplicates() {
+        func record(_ n: Int, daysAgo: Double) -> WatchBrushRecord {
+            WatchBrushRecord(sessionId: "s\(n)", brushedSec: 120, floss: .timed, rinse: .notOffered, rinseOffered: false,
+                             completedAt: t0.addingTimeInterval(-daysAgo * 86_400))
+        }
+        var s = WatchSession()
+        let old = (0..<60).map { record($0, daysAgo: 0.5) } + [record(99, daysAgo: 31)]
+        _ = s.handle(.loaded(settings: nil, outbox: old, checkpoint: nil, savedAt: nil), now: t0)
+        XCTAssertEqual(s.outbox.count, 50)
+        XCTAssertEqual(s.outbox.first?.sessionId, "s10")
+        XCTAssertFalse(s.outbox.contains { $0.sessionId == "s99" })
+        // an ack retires its record; a record for a brush already queued is not queued twice
+        XCTAssertEqual(s.handle(.ack(WatchBrushAck(sessionId: "s10", ionsAwarded: 5, stampAwarded: false, fullReward: true)), now: t0), [.saveOutbox])
+        XCTAssertEqual(s.outbox.count, 49)
+        XCTAssertNil(s.ack)
+    }
+
+    func testAnAckForTheShownBrushIsShown() {
+        var s = started()
+        let (now, _) = tick(&s, 25, from: t0)
+        _ = s.handle(.tapEnd, now: now)
+        _ = s.handle(.tapEnd, now: now)
+        let ack = WatchBrushAck(sessionId: id.uuidString, ionsAwarded: 30, stampAwarded: true, fullReward: false)
+        _ = s.handle(.ack(ack), now: now)
+        XCTAssertEqual(s.ack, ack)
+        XCTAssertTrue(s.outbox.isEmpty)
+    }
+
+    func testOlderSettingsAreIgnored() {
+        var s = WatchSession()
+        XCTAssertEqual(s.handle(.settings(WatchPhoneSettings(includeRinse: false, revision: 5)), now: t0), [.saveSettings])
+        XCTAssertEqual(s.handle(.settings(WatchPhoneSettings(includeRinse: true, revision: 4)), now: t0), [])
+        XCTAssertEqual(s.settings.includeRinse, false)
+        XCTAssertEqual(s.handle(.companion(installed: true), now: t0), [.flushOutbox])
+        XCTAssertTrue(s.companionInstalled)
+    }
+
+    func testCloseGoesBackToReadyAndTheRuntimeEndingPausesAndKeeps() {
+        var s = started()
+        let (now, _) = tick(&s, 30, from: t0)
+        XCTAssertEqual(s.handle(.runtimeEnded, now: now), [.show, .stopClock, .stopVoice, .checkpoint(force: true)])
+        XCTAssertEqual(s.engine?.paused, true)
+        XCTAssertEqual(s.handle(.close, now: now), [.show, .stopVoice])
+        XCTAssertNil(s.engine)
+    }
+
+    func testEveryCueHasItsWristTap() {
+        XCTAssertEqual(WatchSession.haptic(for: .stageStart(.floss)), .start)
+        XCTAssertEqual(WatchSession.haptic(for: .resume), .start)
+        XCTAssertEqual(WatchSession.haptic(for: .awaitStart(.rinse)), .notification)
+        XCTAssertEqual(WatchSession.haptic(for: .surface), .click)
+        XCTAssertEqual(WatchSession.haptic(for: .rinseStep), .click)
+        XCTAssertEqual(WatchSession.haptic(for: .countdown(2)), .click)
+        XCTAssertEqual(WatchSession.haptic(for: .quadrant), .directionUp)
+        XCTAssertEqual(WatchSession.haptic(for: .flossHalfway), .directionDown)
+        XCTAssertEqual(WatchSession.haptic(for: .done(fullBrush: true)), .success)
+        XCTAssertEqual(WatchSession.haptic(for: .pause), .stop)
+    }
+}

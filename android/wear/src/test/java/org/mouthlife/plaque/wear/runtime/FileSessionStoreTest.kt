@@ -1,0 +1,193 @@
+package org.mouthlife.plaque.wear.runtime
+
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.mouthlife.plaque.wear.ritual.CoachLanguage
+import org.mouthlife.plaque.wear.ritual.WatchBrushAck
+import org.mouthlife.plaque.wear.ritual.WatchBrushRecord
+import org.mouthlife.plaque.wear.ritual.WatchPhoneSettings
+import org.mouthlife.plaque.wear.ritual.WatchRitual
+import org.mouthlife.plaque.wear.ritual.WatchSessionId
+import org.robolectric.RobolectricTestRunner
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.channels.FileChannel
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/**
+ * The session files on disk (docs/wearos-plan.md §3.2 and §8): one small JSON file each, written
+ * to a temporary file, synced, renamed, then the directory synced, all on one writer thread.
+ * Corrupt, truncated, duplicate and two-writer cases (§6.1). Robolectric only for `org.json`.
+ */
+@RunWith(RobolectricTestRunner::class)
+class FileSessionStoreTest {
+    /** The same steps as the watch's `OsDurability`, through java.nio on the desk, each recorded. */
+    private class RecordingDurability(private val dir: File) : Durability {
+        val ops = mutableListOf<String>()
+        val renamedContent = mutableListOf<String>()
+
+        override fun syncFile(out: FileOutputStream) {
+            out.fd.sync()
+            ops += "syncFile"
+        }
+
+        override fun rename(from: File, to: File) {
+            renamedContent += from.readText()
+            Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            ops += "rename ${from.name} ${to.name}"
+        }
+
+        override fun syncDirectory(dir: File) {
+            assertEquals(this.dir, dir)
+            FileChannel.open(dir.toPath(), StandardOpenOption.READ).use { it.force(true) }
+            ops += "syncDir"
+        }
+    }
+
+    private val dir: File = Files.createTempDirectory("mouthlife-w4a-store").toFile()
+    private val durability = RecordingDurability(File(dir, "session"))
+    private val writer = Executors.newSingleThreadExecutor()
+
+    private fun store() = FileSessionStore(File(dir, "session"), durability, writer)
+
+    @After
+    fun cleanUp() {
+        writer.shutdownNow()
+        dir.deleteRecursively()
+    }
+
+    private fun record(sec: Double): WatchBrushRecord {
+        val r = WatchRitual.create(WatchSessionId.new(), 1_800_000_000.0, includeRinse = false)
+        r.advance(sec, 1_800_000_000.0 + sec)
+        r.end(1_800_000_000.0 + sec)
+        return r.record!!
+    }
+
+    @Test
+    fun aMissingStoreIsEmpty() {
+        val s = store().load()
+        assertEquals(StoredSession(), s)
+    }
+
+    @Test
+    fun everyFileComesBackAfterARestart() {
+        val a = store()
+        val ritual = WatchRitual.create(WatchSessionId.new(), 1_800_000_000.0, includeRinse = true, rinseSec = 45.0)
+        ritual.advance(37.5, 1_800_000_037.5)
+        ritual.setPaused(true, 1_800_000_040.0)
+        val outbox = listOf(record(30.0), record(120.0))
+        val settings = WatchPhoneSettings(includeRinse = true, rinseSec = 45.0, language = CoachLanguage.ZH_HK, revision = 7.0, voiceCoach = false)
+        val last = LastResult(WatchBrushAck(outbox[0].sessionId, 3, stampAwarded = true, fullReward = false, seq = 2), outbox[0].completedAt)
+        a.saveCheckpoint(ritual, 1_800_000_041.0)
+        a.saveOutbox(outbox)
+        a.saveSettings(settings)
+        a.saveLastResult(last)
+        a.drain()
+
+        val back = store().load()
+        assertEquals(ritual, back.checkpoint)
+        assertEquals(1_800_000_041.0, back.savedAt!!, 0.0)
+        assertEquals(outbox, back.outbox)
+        assertEquals(settings, back.settings)
+        assertEquals(last, back.lastResult)
+    }
+
+    @Test
+    fun eachWriteIsSyncedRenamedThenTheDirectorySynced() {
+        val s = store()
+        s.saveOutbox(listOf(record(30.0)))
+        s.drain()
+        assertEquals(listOf("syncFile", "rename outbox.json.tmp outbox.json", "syncDir"), durability.ops)
+        // what was renamed into place was the whole file
+        assertTrue(durability.renamedContent.single().trim().endsWith("]") || durability.renamedContent.single().trim().endsWith("}"))
+        assertFalse(File(dir, "session/outbox.json.tmp").exists())
+
+        durability.ops.clear()
+        s.saveCheckpoint(WatchRitual.create(WatchSessionId.new(), 1.0, includeRinse = false), 2.0)
+        s.clearCheckpoint()
+        s.drain()
+        assertEquals(
+            listOf("syncFile", "rename checkpoint.json.tmp checkpoint.json", "syncDir", "syncDir"),
+            durability.ops,
+        )
+        assertFalse(File(dir, "session/checkpoint.json").exists())
+        assertNull(store().load().checkpoint)
+    }
+
+    @Test
+    fun aCorruptOrTruncatedFileReadsAsMissingAndIsSetAside() {
+        val s = store()
+        s.saveOutbox(listOf(record(30.0), record(60.0)))
+        s.saveSettings(WatchPhoneSettings(includeRinse = false, revision = 3.0))
+        s.drain()
+        val outboxFile = File(dir, "session/outbox.json")
+        val whole = outboxFile.readText()
+        outboxFile.writeText(whole.substring(0, whole.length / 2))
+        File(dir, "session/settings.json").writeBytes(byteArrayOf(0, 1, 2, -1, 0x7b))
+
+        val back = store().load()
+        assertNull(back.outbox)
+        assertNull(back.settings)
+        // kept aside for a look, not overwritten by the next save
+        assertEquals(whole.substring(0, whole.length / 2), File(dir, "session/outbox.json.unreadable").readText())
+        assertFalse(outboxFile.exists())
+    }
+
+    @Test
+    fun aLeftoverTemporaryFileIsIgnored() {
+        val s = store()
+        val outbox = listOf(record(30.0))
+        s.saveOutbox(outbox)
+        s.drain()
+        // the watch died mid-write of a newer outbox: the old file is the truth
+        File(dir, "session/outbox.json.tmp").writeText("[{\"kind\":\"brush\"")
+        val back = store().load()
+        assertEquals(outbox, back.outbox)
+        assertFalse(File(dir, "session/outbox.json.tmp").exists())
+    }
+
+    @Test
+    fun theSameBrushTwiceInTheFileIsKeptOnce() {
+        val s = store()
+        val r = record(30.0)
+        s.saveOutbox(listOf(r, r))
+        s.drain()
+        assertEquals(listOf(r), store().load().outbox)
+    }
+
+    @Test
+    fun twoWritersLeaveOneWholeFile() {
+        val s = store()
+        val lists = (0 until 8).map { w -> (0 until 50).map { i -> List(1 + (w + i) % 4) { record(20.0 + it) } } }
+        val start = CountDownLatch(1)
+        val done = CountDownLatch(8)
+        val pool = Executors.newFixedThreadPool(8)
+        for (w in 0 until 8) {
+            pool.execute {
+                start.await()
+                for (l in lists[w]) s.saveOutbox(l)
+                done.countDown()
+            }
+        }
+        start.countDown()
+        assertTrue(done.await(30, TimeUnit.SECONDS))
+        pool.shutdown()
+        s.drain()
+        val back = store().load().outbox
+        assertNotNull(back)
+        assertTrue("the file holds one of the lists written, whole", lists.flatten().any { it == back })
+        assertEquals(8 * 50, durability.ops.count { it == "syncFile" })
+        assertFalse(File(dir, "session/outbox.json.tmp").exists())
+    }
+}

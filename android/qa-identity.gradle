@@ -1,0 +1,29 @@
+// The isolated QA identity (docs/wearos-plan.md §5). Applied by app/build.gradle and
+// wear/build.gradle, after their android blocks.
+//
+//   ./gradlew :app:assembleDebug :wear:assembleDebug -PmouthlifeQaId=wearqa
+//
+// gives both debug builds the application id org.mouthlife.plaque.wearqa, so an emulator pair can
+// talk over the Data Layer (same id, same debug certificate) without touching production
+// org.mouthlife.plaque or the separate controlsqa phone app. Without the property nothing changes.
+// With it, any release task of this module is refused: a QA id can never reach a Play bundle.
+def mouthlifeQaId = project.findProperty('mouthlifeQaId')
+if (mouthlifeQaId != null) {
+    if (!(mouthlifeQaId ==~ /[a-z]+qa/)) {
+        throw new GradleException("-PmouthlifeQaId must be a lower-case name ending in 'qa' (for example wearqa), not '${mouthlifeQaId}'.")
+    }
+    android {
+        buildTypes {
+            debug {
+                applicationIdSuffix ".${mouthlifeQaId}"
+            }
+        }
+    }
+    gradle.taskGraph.whenReady { graph ->
+        def release = graph.allTasks.find { it.project == project && it.name.toLowerCase().contains('release') }
+        if (release != null) {
+            throw new GradleException("-PmouthlifeQaId=${mouthlifeQaId} is for debug builds only; it refuses ${release.path}. " +
+                'Build releases without it.')
+        }
+    }
+}

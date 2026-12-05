@@ -1,0 +1,98 @@
+// MouthLife on Wear OS: the brush-along companion (docs/wearos-plan.md). Kotlin and Compose are
+// applied here only; :app stays Java. Same applicationId as the phone, which the Wearable Data
+// Layer requires, under its own namespace.
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+apply from: 'versions.gradle'
+
+android {
+    namespace = "org.mouthlife.plaque.wear"
+    compileSdk = wearCompileSdk
+    defaultConfig {
+        applicationId "org.mouthlife.plaque"
+        minSdkVersion wearMinSdk
+        targetSdkVersion wearTargetSdk
+        // the watch's own band, 1000000 + n, above every phone code (§4)
+        versionCode 1000001
+        versionName "1.0.2"
+    }
+    buildFeatures {
+        compose = true
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+    }
+    testOptions {
+        // Robolectric reads the merged resources and manifest (the faces' screenshot tests, W3)
+        unitTests.includeAndroidResources = true
+        unitTests.all {
+            // the fixture file all three editions replay (docs/wearos-plan.md §3.5)
+            systemProperty 'mouthlife.fixtures', rootProject.file('../tests/fixtures').absolutePath
+            // the faces' captures (W3): compared with the checked-in ones under
+            // src/test/screenshots; `-Pmouthlife.recordFaces` writes them again instead
+            systemProperty 'robolectric.graphicsMode', 'NATIVE'
+            systemProperty 'robolectric.pixelCopyRenderMode', 'hardware'
+            if (project.hasProperty('mouthlife.recordFaces')) {
+                systemProperty 'roborazzi.test.record', 'true'
+            } else {
+                systemProperty 'roborazzi.test.verify', 'true'
+            }
+            systemProperty 'roborazzi.outputDir', layout.buildDirectory.dir('outputs/roborazzi').get().asFile.absolutePath
+            maxHeapSize = '3g'
+        }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21
+    }
+}
+
+dependencies {
+    implementation platform("androidx.compose:compose-bom:$composeBomVersion")
+    implementation "androidx.compose.ui:ui"
+    implementation "androidx.compose.foundation:foundation"
+    implementation "androidx.wear.compose:compose-material3:$wearComposeVersion"
+    implementation "androidx.wear.compose:compose-foundation:$wearComposeVersion"
+    implementation "androidx.activity:activity-compose:$activityComposeVersion"
+    implementation "androidx.core:core-ktx:$coreKtxVersion"
+    implementation "androidx.wear:wear-ongoing:$wearOngoingVersion"
+    implementation "com.google.android.gms:play-services-wearable:$playServicesWearableVersion"
+    // the "Brush" Tile and complication (W4b)
+    implementation "androidx.wear.tiles:tiles:$tilesVersion"
+    implementation "androidx.wear.protolayout:protolayout:$protolayoutVersion"
+    implementation "androidx.wear.protolayout:protolayout-material3:$protolayoutVersion"
+    implementation "androidx.wear.watchface:watchface-complications-data-source:$complicationsVersion"
+    testImplementation "junit:junit:$junitVersion"
+    testImplementation "org.jetbrains.kotlinx:kotlinx-serialization-json:$kotlinxSerializationJsonVersion"
+    // the faces on the JVM (W3): Compose test rule, Robolectric and Roborazzi captures
+    testImplementation platform("androidx.compose:compose-bom:$composeBomVersion")
+    testImplementation "androidx.compose.ui:ui-test-junit4"
+    testImplementation "org.robolectric:robolectric:$robolectricVersion"
+    testImplementation "io.github.takahirom.roborazzi:roborazzi:$roborazziVersion"
+    testImplementation "io.github.takahirom.roborazzi:roborazzi-compose:$roborazziVersion"
+    // the Tile on the JVM (W4b): the tile client and layout assertions
+    testImplementation "androidx.wear.tiles:tiles-testing:$tilesVersion"
+    testImplementation "androidx.wear.protolayout:protolayout-testing:$protolayoutVersion"
+    // the empty activity the Compose test rule hosts a face in (debug builds only, never release)
+    debugImplementation platform("androidx.compose:compose-bom:$composeBomVersion")
+    debugImplementation "androidx.compose.ui:ui-test-manifest"
+    // the tile renderer the Tile's captures are drawn with (W4b). Debug builds only: its resources
+    // must be in the app the JVM tests load (as a test dependency its R class is missing); release
+    // never carries it
+    debugImplementation "androidx.wear.tiles:tiles-renderer:$tilesVersion"
+}
+
+apply from: '../qa-identity.gradle'

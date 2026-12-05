@@ -15,15 +15,17 @@ final class WatchController: NSObject {
     private(set) var ritual: WatchRitual?
     /// When `ritual` was last updated, so the face can look ahead from it (see `ritual(at:)`).
     @ObservationIgnored private var ritualShownAt = Date()
-    /// The running ritual itself, ticked ten times a second.
-    @ObservationIgnored private var engine: WatchRitual?
+    /// Every decision about the ritual, the controls, the checkpoint and the outbox (pure, in
+    /// MouthLifeCore, so it is tested on the Mac and replayed by the Wear OS app). Its running
+    /// ritual is ticked ten times a second, so the faces read the copies below instead.
+    @ObservationIgnored private var session = WatchSession()
     private(set) var settings = WatchPhoneSettings()
     /// Whether the MouthLife iPhone app is on the paired phone (if not, brushes stay on the watch).
     private(set) var companionInstalled = false
     private(set) var ack: WatchBrushAck?
     private(set) var resumable: WatchRitual?
     private(set) var outbox: [WatchBrushRecord] = []
-    var showControls = false
+    private(set) var showControls = false
     private(set) var armed: String?
     /// The last update moved the clock on by more than a second (a stalled tick): the brush jumps
     /// to its tooth instead of gliding across several.
@@ -49,11 +51,6 @@ final class WatchController: NSObject {
     private static let savedAtKey = "mouthlife.watch.ritualSavedAt"
     private static let outboxKey = "mouthlife.watch.outbox"
     private static let settingsKey = "mouthlife.watch.settings"
-    /// An interrupted brush can be resumed for this long after it was last saved.
-    private static let resumeWindow: TimeInterval = 30 * 60
-    /// Brushes kept for the iPhone at most (and for at most a month).
-    private static let outboxLimit = 50
-    private static let outboxMaxAge: TimeInterval = 30 * 86_400
 
     override init() {
         super.init()
@@ -66,25 +63,7 @@ final class WatchController: NSObject {
 
     // MARK: - The ritual
 
-    func start() {
-        WatchLog.note("start")
-        ack = nil
-        resumable = nil
-        clearCheckpoint()
-        set(WatchRitual(includeRinse: settings.includeRinse, rinseSec: settings.rinseSec))
-        play(.stageStart(.brushing))
-        speak(.stageStart(.brushing))
-        run()
-    }
-
-    /// Changes the running ritual and shows it at once.
-    private func set(_ r: WatchRitual?) {
-        engine = r
-        ritual = r
-        ritualShownAt = Date()
-        if skippedAhead { skippedAhead = false }
-        music.follow(r)
-    }
+    func start() { dispatch(.start(sessionId: UUID())) }
 
     /// The ritual as it will be at `date` (a frame the dimmed screen draws ahead of time). Only while
     /// the clock is really running: if its ticks have stalled, the face shows what is known, not a
@@ -95,144 +74,81 @@ final class WatchController: NSObject {
         return r.projected(by: date.timeIntervalSince(ritualShownAt))
     }
 
-    func resume() {
-        guard var r = resumable else { return }
-        resumable = nil
-        if r.awaitingStart {
-            // a brush kept on a Start card comes back to that card (nothing runs until Start), or
-            // is finished and sent if the card has been up too long
-            if r.expireWaitIfStale() != nil, let record = r.record {
-                keep(record)
-                // the engine too, so the iPhone's answer (the reward) is shown when it comes,
-                // not "Saved on watch" (agy review BUG-16); a finished ritual starts no clock
-                engine = r
-                ritual = r
-                return
-            }
-            set(r)
-            return
-        }
-        _ = r.setPaused(false)
-        set(r)
-        play(.stageStart(.brushing))
-        run()
-    }
-
-    func togglePause() {
-        guard var r = engine, !r.awaitingStart else { return }
-        let cue = r.setPaused(!r.paused)
-        set(r)
-        if let cue { play(cue) }
-        if r.paused {
-            stopClock()
-            voice.stop()
-            // let the self-care runtime go while paused (it lasts 10 minutes from its start, and
-            // keeps the app awake); Resume is a tap, so a fresh one starts then
-            endRuntime()
-            checkpoint(force: true)
-        } else {
-            run()
-        }
-        showControls = false
-    }
-
+    func resume() { dispatch(.resume) }
+    func togglePause() { dispatch(.togglePause) }
     /// Start on a Start card: one tap (it only begins floss or rinse; nothing is lost by it).
-    func tapStart() {
-        guard var r = engine else { return }
-        // a card left in front past the wait has already finished the brush
-        if let cue = r.expireWaitIfStale() {
-            set(r)
-            handle(cue)
-            return
-        }
-        guard let cue = r.start() else { return }
-        set(r)
-        showControls = false
-        handle(cue)
-        run()
-    }
-
+    func tapStart() { dispatch(.tapStart) }
     /// Next, Skip and End ask for a second tap within a few seconds.
-    func tapNext() { confirm("next") { r in r.next() } }
+    func tapNext() { dispatch(.tapNext) }
     /// Floss early, while brushing (asks for a second tap like the others).
-    func tapFloss() { confirm("floss") { r in r.skipToFloss() } }
-    func tapSkip() { confirm("skip") { r in r.skip() } }
-    func tapEnd() {
-        // In the first 20 s of brushing there is nothing to keep (`endKeepsNothing`): the second tap
-        // drops the brush, as Home does on the phone. Later, End keeps a "good try".
-        if armed == "end", engine?.endKeepsNothing == true {
-            armed = nil
-            armTask?.cancel()
-            drop()
-            return
-        }
-        confirm("end") { r in r.end() }
-    }
-
-    func openControls() {
-        armed = nil
-        showControls = true
-    }
-
-    func closeControls() {
-        armed = nil
-        showControls = false
-    }
-
+    func tapFloss() { dispatch(.tapFloss) }
+    func tapSkip() { dispatch(.tapSkip) }
+    /// In the first 20 s of brushing the second tap drops the brush, as Home does on the phone.
+    func tapEnd() { dispatch(.tapEnd) }
+    func openControls() { dispatch(.openControls) }
+    func closeControls() { dispatch(.closeControls) }
     /// Back to the start screen after Done.
-    func close() {
-        set(nil)
-        voice.stop()
-        ack = nil
-        showControls = false
-    }
+    func close() { dispatch(.close) }
 
-    /// The app came to the front: anything still waiting for the iPhone goes again.
-    func cameForward() {
-        // a Start card left up too long while the app was away finishes the brush now
-        if var r = engine, let cue = r.expireWaitIfStale() {
-            set(r)
-            handle(cue)
-        }
-        // also one waiting to be resumed after a relaunch: sent, not offered again
-        if var r = resumable, r.expireWaitIfStale() != nil, let record = r.record {
-            resumable = nil
-            keep(record)
-        }
-        flushOutbox()
-    }
+    /// The app came to the front: a Start card left up too long finishes, and anything still
+    /// waiting for the iPhone goes again.
+    func cameForward() { dispatch(.cameForward) }
 
     /// The app left the front. With the self-care runtime the brush carries on with the wrist down;
     /// without it (it could not start, or was lost) the clock would stop mid-brush, so pause and keep it.
-    func wentBackground() {
-        guard runtime?.state != .running, var r = engine, r.stage != .done, !r.paused, !r.awaitingStart else { return }
-        WatchLog.note("background without runtime: pausing")
-        _ = r.setPaused(true)
-        set(r)
-        stopClock()
-        voice.stop()
-        checkpoint(force: true)
+    func wentBackground() { dispatch(.wentBackground(runtimeRunning: runtime?.state == .running)) }
+
+    /// Hands an event to the session, then shows what changed and carries out its effects in order.
+    private func dispatch(_ event: WatchSessionEvent) {
+        let fx = session.handle(event, now: Date())
+        mirror()
+        perform(fx)
     }
 
-    private func confirm(_ what: String, _ action: (inout WatchRitual) -> WatchCue?) {
-        guard armed == what else {
-            armed = what
-            armTask?.cancel()
-            armTask = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(3))
-                if !Task.isCancelled { self?.armed = nil }
+    /// Copies what the faces read out of the session, only when it changed (each write redraws them).
+    private func mirror() {
+        if settings != session.settings { settings = session.settings }
+        if companionInstalled != session.companionInstalled { companionInstalled = session.companionInstalled }
+        if ack != session.ack { ack = session.ack }
+        if resumable != session.resumable { resumable = session.resumable }
+        if outbox != session.outbox { outbox = session.outbox }
+        if showControls != session.showControls { showControls = session.showControls }
+        if armed != session.armed?.rawValue { armed = session.armed?.rawValue }
+    }
+
+    private func perform(_ effects: [WatchSessionEffect]) {
+        for effect in effects {
+            switch effect {
+            case .show:
+                ritual = session.engine
+                ritualShownAt = Date()
+                if skippedAhead { skippedAhead = false }
+                music.follow(session.engine)
+            case .reveal: ritual = session.engine
+            case .haptic(let h): play(h)
+            case .speak(let word):
+                music.duck()
+                voice.say(word.text(language), language)
+            case .stopVoice: voice.stop()
+            case .run: run()
+            case .stopClock: stopClock()
+            case .endRuntime: endRuntime()
+            case .endRuntimeSoon: endRuntimeSoon()
+            case .checkpoint(let force): checkpoint(force: force)
+            case .clearCheckpoint: clearCheckpoint()
+            case .saveOutbox: saveOutbox()
+            case .saveSettings: saveSettings()
+            case .flushOutbox: flushOutbox()
+            case .armTimer:
+                armTask?.cancel()
+                armTask = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(WatchSession.armTimeoutSec))
+                    if !Task.isCancelled { self?.dispatch(.armExpired) }
+                }
+            case .cancelArmTimer: armTask?.cancel()
+            case .note(let line): WatchLog.note(line)
             }
-            WKInterfaceDevice.current().play(.click)
-            return
         }
-        armed = nil
-        armTask?.cancel()
-        guard var r = engine else { return }
-        let cue = action(&r)
-        set(r)
-        showControls = false
-        handle(cue)
-        if r.stage != .done && !r.paused && !r.awaitingStart { run() }
     }
 
     private func run() {
@@ -250,89 +166,34 @@ final class WatchController: NSObject {
     }
 
     private func tick() {
-        guard var r = engine, r.stage != .done else { return stopClock() }
         let now = ProcessInfo.processInfo.systemUptime
-        // A short stall still counts (the player kept brushing), but a long gap while the app was away
-        // never does: at most 2.5 seconds a tick.
         let gap = now - (lastTick ?? now)
-        let dt = min(2.5, max(0, gap))
-        lastTick = now
-        if gap > 1 { WatchLog.note(String(format: "tick gap %.1fs at %@ %.1f", gap, r.stage.rawValue, r.stageElapsed)) }
-        if Int(r.stageElapsed + dt) / 10 != Int(r.stageElapsed) / 10 {
-            WatchLog.note(String(format: "alive %@ %.1f runtime=%@", r.stage.rawValue, r.stageElapsed + dt, runtimeState))
-        }
-        let cue = r.advance(by: dt)
-        engine = r
-        // show it once a second (the clock and the pacer dot), and at once when something changes
-        let shown = ritual
-        if cue != nil || shown?.stage != r.stage || shown?.paused != r.paused
-            || Int(r.stageElapsed) != Int(shown?.stageElapsed ?? -1) {
-            // a Done, Skip or End armed for the stage that just ended must not land on the next one
-            if shown?.stage != r.stage, armed != nil {
-                armed = nil
-                armTask?.cancel()
+        let running = session.engine.map { $0.stage != .done } ?? false
+        if running, let r = session.engine {
+            // A short stall still counts (the player kept brushing), but a long gap while the app was
+            // away never does: at most 2.5 seconds a tick (`WatchSession.tickStep`).
+            let dt = WatchSession.tickStep(gap: gap)
+            lastTick = now
+            if gap > 1 { WatchLog.note(String(format: "tick gap %.1fs at %@ %.1f", gap, r.stage.rawValue, r.stageElapsed)) }
+            if Int(r.stageElapsed + dt) / 10 != Int(r.stageElapsed) / 10 {
+                WatchLog.note(String(format: "alive %@ %.1f runtime=%@", r.stage.rawValue, r.stageElapsed + dt, runtimeState))
             }
-            let jumped = shown?.stage == r.stage && r.stageElapsed - (shown?.stageElapsed ?? r.stageElapsed) > 1.5
-            if skippedAhead != jumped { skippedAhead = jumped }
-            ritual = r
-            ritualShownAt = Date()
-            music.follow(r)
         }
-        handle(cue)
-        checkpoint(force: false)
-    }
-
-    private func handle(_ cue: WatchCue?) {
-        guard let cue else { return }
-        play(cue)
-        speak(cue)
-        if case .stageStart = cue { checkpoint(force: true) }
-        if case .awaitStart = cue { waitForStart() }
-        if case .done = cue { finish() }
-    }
-
-    /// A Start card: the clock stops and the wrist runtime is let go (as for Pause), so a long hunt
-    /// for the floss costs no battery. Start brings both back; an old card ends with the next look.
-    private func waitForStart() {
-        stopClock()
-        voice.stop()
-        // let go a moment later, so the tap on the wrist and the song's fade finish (Start cancels it)
-        endRuntimeSoon()
-        checkpoint(force: true)
-    }
-
-    /// A brush ended with nothing worth keeping: back to the start screen with one tap on the wrist,
-    /// no record for the iPhone and no checkpoint to resume.
-    private func drop() {
-        WatchLog.note("end under 20 s: nothing kept")
-        stopClock()
-        voice.stop()
-        endRuntimeSoon()
-        clearCheckpoint()
-        set(nil)
-        ack = nil
-        showControls = false
-        WKInterfaceDevice.current().play(.stop)
-    }
-
-    private func finish() {
-        stopClock()
-        endRuntimeSoon()
-        ritual = engine
-        guard let record = engine?.record else { return clearCheckpoint() }
-        keep(record)
-    }
-
-    /// Saves a finished brush for the iPhone, then clears the checkpoint and sends it: a crash in
-    /// between loses nothing (and `load()` drops a checkpoint whose brush is already in the outbox).
-    private func keep(_ record: WatchBrushRecord) {
-        if !outbox.contains(where: { $0.sessionId == record.sessionId }) {
-            outbox.append(record)
-            trimOutbox()
-            saveOutbox()
+        let (cue, fx) = session.tick(gap: gap, now: Date())
+        // show it once a second (the clock and the pacer dot), and at once when something changes
+        if running, let r = session.engine {
+            let shown = ritual
+            if cue != nil || shown?.stage != r.stage || shown?.paused != r.paused
+                || Int(r.stageElapsed) != Int(shown?.stageElapsed ?? -1) {
+                let jumped = shown?.stage == r.stage && r.stageElapsed - (shown?.stageElapsed ?? r.stageElapsed) > 1.5
+                if skippedAhead != jumped { skippedAhead = jumped }
+                ritual = r
+                ritualShownAt = Date()
+                music.follow(r)
+            }
         }
-        clearCheckpoint()
-        flushOutbox()
+        mirror()
+        perform(fx)
     }
 
     private func stopClock() {
@@ -343,38 +204,17 @@ final class WatchController: NSObject {
 
     // MARK: - Taps on the wrist
 
-    private func play(_ cue: WatchCue) {
+    private func play(_ haptic: WatchHaptic) {
         let device = WKInterfaceDevice.current()
-        switch cue {
-        case .stageStart, .resume: device.play(.start)
-        case .awaitStart: device.play(.notification)
-        case .surface, .rinseStep, .countdown: device.play(.click)
-        case .quadrant: device.play(.directionUp)
-        case .flossHalfway: device.play(.directionDown)
-        case .done: device.play(.success)
-        case .pause: device.play(.stop)
+        switch haptic {
+        case .start: device.play(.start)
+        case .notification: device.play(.notification)
+        case .click: device.play(.click)
+        case .directionUp: device.play(.directionUp)
+        case .directionDown: device.play(.directionDown)
+        case .success: device.play(.success)
+        case .stop: device.play(.stop)
         }
-    }
-
-    /// The spoken word for a change: "Brush" at the start (the card says it too), the quarter
-    /// numbers, then "Floss", "Rinse", "Done". The song dips while it speaks.
-    private func speak(_ cue: WatchCue) {
-        let lang = language
-        let text: String
-        switch cue {
-        case .stageStart(.brushing): text = WatchCopy.word(.brush, lang)
-        case .quadrant:
-            guard let q = engine?.phase.quadrant else { return }
-            text = BrushCoachCopy.spokenQuadrantNumber(q, lang: lang)
-        case .stageStart(.floss): text = BrushCoachCopy.spokenStageWord(.floss, lang: lang)
-        case .stageStart(.rinse): text = BrushCoachCopy.spokenStageWord(.rinse, lang: lang)
-        case .done: text = BrushCoachCopy.spokenStageWord(.done, lang: lang)
-        default: return
-        }
-        // the phone's voice-coach switch reaches the watch too (agy review BUG-17)
-        guard settings.voiceCoach != false else { return }
-        music.duck()
-        voice.say(text, lang)
     }
 
     // MARK: - Runtime with the wrist down (the "self care" session Apple lists for tooth-brushing)
@@ -420,19 +260,12 @@ final class WatchController: NSObject {
         return ObjectIdentifier(runtime) == id
     }
 
-    /// The runtime ended early (the player left the app, or time ran out): pause and keep the
+    /// The runtime ended early (the child left the app, or time ran out): pause and keep the
     /// progress so it can be resumed.
     fileprivate func runtimeEnded() {
         WatchLog.note("runtime ended: pausing")
         runtime = nil
-        guard var r = engine, r.stage != .done else { return }
-        if !r.paused {
-            _ = r.setPaused(true)
-            set(r)
-        }
-        stopClock()
-        voice.stop()
-        checkpoint(force: true)
+        dispatch(.runtimeEnded)
     }
 
     /// The runtime could not start, or ended without taking the app away: carry on while it is open.
@@ -445,7 +278,7 @@ final class WatchController: NSObject {
 
     private func checkpoint(force: Bool) {
         let now = ProcessInfo.processInfo.systemUptime
-        guard force || now - lastCheckpoint > 5, let r = engine, r.stage != .done else { return }
+        guard force || now - lastCheckpoint > 5, let r = session.engine, r.stage != .done else { return }
         lastCheckpoint = now
         if let data = try? JSONEncoder().encode(r) {
             UserDefaults.standard.set(data, forKey: Self.ritualKey)
@@ -460,45 +293,22 @@ final class WatchController: NSObject {
 
     private func load() {
         let defaults = UserDefaults.standard
-        if let data = defaults.data(forKey: Self.settingsKey), let s = try? JSONDecoder().decode(WatchPhoneSettings.self, from: data) {
-            settings = s
-        }
-        if let data = defaults.data(forKey: Self.outboxKey), let o = try? JSONDecoder().decode([WatchBrushRecord].self, from: data) {
-            outbox = o
-            trimOutbox()
-        }
-        if let data = defaults.data(forKey: Self.ritualKey), var r = try? JSONDecoder().decode(WatchRitual.self, from: data) {
-            let savedAt = defaults.object(forKey: Self.savedAtKey) as? Double
-            let since = savedAt.map { Date().timeIntervalSince1970 - $0 } ?? Date().timeIntervalSince(r.startedAt)
-            let alreadyFinished = outbox.contains { $0.sessionId == r.sessionId.uuidString }
-            // a brush left on a Start card too long is finished and sent, not dropped
-            if !alreadyFinished, r.expireWaitIfStale() != nil, let record = r.record {
-                outbox.append(record)
-                trimOutbox()
-                saveOutbox()
-                clearCheckpoint()
-                return
-            }
-            if r.stage != .done && since < Self.resumeWindow && !alreadyFinished {
-                // paused when the app last saved it (it was stopped then), not now
-                _ = r.setPaused(true, now: savedAt.map { Date(timeIntervalSince1970: $0) } ?? Date())
-                resumable = r
-            } else {
-                clearCheckpoint()
-            }
-        }
-    }
-
-    /// Keeps the outbox small: the newest brushes, at most a month old.
-    private func trimOutbox() {
-        let cutoff = Date().addingTimeInterval(-Self.outboxMaxAge)
-        outbox.removeAll { $0.completedAt < cutoff }
-        if outbox.count > Self.outboxLimit { outbox.removeFirst(outbox.count - Self.outboxLimit) }
+        let settings = defaults.data(forKey: Self.settingsKey).flatMap { try? JSONDecoder().decode(WatchPhoneSettings.self, from: $0) }
+        let outbox = defaults.data(forKey: Self.outboxKey).flatMap { try? JSONDecoder().decode([WatchBrushRecord].self, from: $0) }
+        let checkpoint = defaults.data(forKey: Self.ritualKey).flatMap { try? JSONDecoder().decode(WatchRitual.self, from: $0) }
+        let savedAt = defaults.object(forKey: Self.savedAtKey) as? Double
+        dispatch(.loaded(settings: settings, outbox: outbox, checkpoint: checkpoint, savedAt: savedAt))
     }
 
     private func saveOutbox() {
-        if let data = try? JSONEncoder().encode(outbox) {
+        if let data = try? JSONEncoder().encode(session.outbox) {
             UserDefaults.standard.set(data, forKey: Self.outboxKey)
+        }
+    }
+
+    private func saveSettings() {
+        if let data = try? JSONEncoder().encode(session.settings) {
+            UserDefaults.standard.set(data, forKey: Self.settingsKey)
         }
     }
 
@@ -521,26 +331,19 @@ final class WatchController: NSObject {
 
     /// Sends every brush still waiting for the iPhone's answer (one already queued is not queued twice).
     private func flushOutbox() {
-        for record in outbox { send(record) }
+        for record in session.outbox { send(record) }
     }
 
     fileprivate func sessionReady(companionInstalled: Bool) {
-        self.companionInstalled = companionInstalled
-        flushOutbox()
+        dispatch(.companion(installed: companionInstalled))
     }
 
     fileprivate func received(_ settings: WatchPhoneSettings) {
-        guard settings.revision >= self.settings.revision else { return }
-        self.settings = settings
-        if let data = try? JSONEncoder().encode(settings) {
-            UserDefaults.standard.set(data, forKey: Self.settingsKey)
-        }
+        dispatch(.settings(settings))
     }
 
     fileprivate func received(_ ack: WatchBrushAck) {
-        outbox.removeAll { $0.sessionId == ack.sessionId }
-        saveOutbox()
-        if engine?.sessionId.uuidString == ack.sessionId { self.ack = ack }
+        dispatch(.ack(ack))
     }
 }
 
@@ -560,7 +363,7 @@ extension WatchController: WKExtendedRuntimeSessionDelegate {
     }
 
     nonisolated func extendedRuntimeSession(_ extendedRuntimeSession: WKExtendedRuntimeSession, didInvalidateWith reason: WKExtendedRuntimeSessionInvalidationReason, error: Error?) {
-        // Pause only when the watch really took the app away (time ran out, the player left the app, or
+        // Pause only when the watch really took the app away (time ran out, the child left the app, or
         // the system stopped it); if the session merely could not start, carry on while it is open.
         let tookAway = reason == .expired || reason == .resignedFrontmost || reason == .suppressedBySystem
         let id = ObjectIdentifier(extendedRuntimeSession)
