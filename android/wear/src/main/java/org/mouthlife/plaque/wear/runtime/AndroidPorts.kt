@@ -1,6 +1,7 @@
 package org.mouthlife.plaque.wear.runtime
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -18,6 +19,7 @@ import android.os.Handler
 import android.os.LocaleList
 import android.os.Looper
 import android.os.SystemClock
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -76,7 +78,15 @@ class HandlerScheduler(private val handler: Handler = Handler(Looper.getMainLoop
     }
 }
 
-/** The wrist taps: [HapticPatterns] through the default vibrator (`VIBRATE` only). */
+/**
+ * The wrist taps: [HapticPatterns] through the default vibrator (`VIBRATE` only), marked as media
+ * vibrations (W0b). Unmarked, the system files the short taps as touch feedback (seen on the
+ * Wear OS 6 emulator: `usage: TOUCH`), which the watch's "touch vibration" setting turns off and
+ * which an app out of the front may not play; media vibrations follow the media intensity and play
+ * while the short foreground service holds the app in the foreground. Android 11 and 12 take the
+ * kind as audio attributes and still file these as touch, but do not gate touch vibrations by that
+ * setting (measured on the Wear OS 3 emulator: played with it off, and from the service).
+ */
 class AndroidHaptics(context: Context) : HapticsPort {
     private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         context.getSystemService(VibratorManager::class.java)?.defaultVibrator
@@ -88,7 +98,22 @@ class AndroidHaptics(context: Context) : HapticsPort {
     override fun play(haptic: WatchHaptic) {
         val v = vibrator ?: return
         if (!v.hasVibrator()) return
-        v.vibrate(VibrationEffect.createWaveform(HapticPatterns.of(haptic).waveform(), -1))
+        val effect = VibrationEffect.createWaveform(HapticPatterns.of(haptic).waveform(), -1)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            v.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_MEDIA))
+        } else {
+            // the only form before Android 13; deprecated from 33, where the branch above is taken
+            @Suppress("DEPRECATION")
+            v.vibrate(effect, MEDIA_AUDIO)
+        }
+    }
+
+    private companion object {
+        /** Before Android 13 the vibration's kind is given as audio attributes. */
+        val MEDIA_AUDIO: AudioAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
     }
 }
 
@@ -271,63 +296,93 @@ private class MediaTrack(private val player: MediaPlayer, private val scheduler:
 
 /**
  * The Ongoing Activity (Wear OS quality guideline WO-V4) for a ritual under way: the way back to
- * the face from the watch face and the launcher. Posting it needs notifications to be allowed; on
- * Wear OS 4 and later that is the `POST_NOTIFICATIONS` runtime permission, which this app does not
- * declare yet: W0b decides it together with the wrist-down design (a foreground service's
- * notification is the other route). Until then it shows only where notifications are already
- * allowed, and is silently left out elsewhere.
+ * the face from the watch face and the launcher, and what keeps the brushing face in front with the
+ * wrist down. W0b settled how it is shown: while a stage runs it is the notification of the short
+ * foreground service ([BrushRunService]); while paused or on a Start card it is posted on its own.
+ * The system shows it only where notifications are allowed: always on Wear OS 3, and on Wear OS 4
+ * and later with `POST_NOTIFICATIONS`, asked once at the first Start ([NoticePermission]). Refused,
+ * the service still runs (its notice is kept out of sight), and the brush carries on.
  */
 class AndroidOngoing(context: Context) : OngoingPort {
     private val app = context.applicationContext
+    private var last: OngoingStatus? = null
 
     companion object {
         const val CHANNEL = "brushing"
         const val NOTIFICATION_ID = 1
+
+        private fun channel(app: Context) {
+            val manager = app.getSystemService(NotificationManager::class.java)
+            if (manager?.getNotificationChannel(CHANNEL) == null) {
+                manager?.createNotificationChannel(NotificationChannel(CHANNEL, app.getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW))
+            }
+        }
+
+        private fun builder(app: Context, title: String): NotificationCompat.Builder {
+            channel(app)
+            val tap = PendingIntent.getActivity(
+                app, 0,
+                Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val builder = NotificationCompat.Builder(app, CHANNEL)
+                .setSmallIcon(R.drawable.ic_ongoing)
+                .setContentTitle(title)
+                .setContentIntent(tap)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            OngoingActivity.Builder(app, NOTIFICATION_ID, builder)
+                .setStaticIcon(R.drawable.ic_ongoing)
+                .setTouchIntent(tap)
+                .setTitle(title)
+                .setContentDescription(title)
+                .setStatus(Status.Builder().addTemplate(title).build())
+                .build()
+                .apply(app)
+            return builder
+        }
+
+        /** The notice before the runtime has said which stage is running: the app's name. */
+        fun plainNotice(context: Context): Notification {
+            val app = context.applicationContext
+            return builder(app, app.getString(R.string.app_name)).build()
+        }
+    }
+
+    /** The notice for the foreground service: the stage last shown, or the plain one. */
+    fun notice(): Notification = last?.let { builder(app, it.title).build() } ?: plainNotice(app)
+
+    private fun allowed(): Boolean {
+        if (!NotificationManagerCompat.from(app).areNotificationsEnabled()) return false
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     }
 
     override fun show(status: OngoingStatus?) {
+        last = status
         val nm = NotificationManagerCompat.from(app)
         if (status == null) {
+            // while the foreground service still runs (Done fading out) the system keeps its
+            // notice; [refresh] takes it down when the service goes
             nm.cancel(NOTIFICATION_ID)
             return
         }
-        if (!nm.areNotificationsEnabled()) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
-        val manager = app.getSystemService(NotificationManager::class.java)
-        if (manager?.getNotificationChannel(CHANNEL) == null) {
-            manager?.createNotificationChannel(NotificationChannel(CHANNEL, app.getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW))
-        }
-        val tap = PendingIntent.getActivity(
-            app, 0,
-            Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-        val builder = NotificationCompat.Builder(app, CHANNEL)
-            .setSmallIcon(R.drawable.ic_ongoing)
-            .setContentTitle(status.title)
-            .setContentIntent(tap)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setSilent(true)
-            .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-        OngoingActivity.Builder(app, NOTIFICATION_ID, builder)
-            .setStaticIcon(R.drawable.ic_ongoing)
-            .setTouchIntent(tap)
-            .setTitle(status.title)
-            .setContentDescription(status.title)
-            .setStatus(Status.Builder().addTemplate(status.title).build())
-            .build()
-            .apply(app)
+        if (!allowed()) return
         try {
-            nm.notify(NOTIFICATION_ID, builder.build())
+            nm.notify(NOTIFICATION_ID, builder(app, status.title).build())
         } catch (_: SecurityException) {
             // notifications were turned off between the check and the post
         }
+    }
+
+    /** The foreground service has gone: post the notice again for a ritual still under way, or take it down. */
+    fun refresh() {
+        val status = last
+        if (status == null || !allowed()) NotificationManagerCompat.from(app).cancel(NOTIFICATION_ID) else show(status)
     }
 }
 

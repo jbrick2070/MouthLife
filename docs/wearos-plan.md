@@ -128,6 +128,18 @@ or cause unknown ("Saved on watch", nothing else).
     never start by themselves; no burst of missed cues on return; a ritual the system killed comes
     back as Resume. Emulator results are provisional; the physical wrist check (W7) stays open
     until measured.
+  - **Decided in W0b (2026-12-05, emulators, §16): design (b)**, as a short foreground service
+    (`foregroundServiceType="shortService"`, `BrushRunService`): no type permission and no Play
+    foreground-service declaration; about 3 minutes allowed on Android 14 and later, and the runtime
+    holds it for one running stage at a time (2:00 at most), with its own 170 s guard on every
+    version. A partial wake lock is held with it. (a) was rejected: on Wear OS 3 a palm-cover stops
+    the activity and pauses the brush, and on every version leaving the app pauses it. The service's
+    notification is the Ongoing Activity's; on Wear OS 4 and later it shows only with
+    `POST_NOTIFICATIONS`, and without it the system sends the brushing face to the back after a
+    minute dimmed, so the app asks for it once, at the first Start (the brush starts either way).
+    The taps are media vibrations (`VibrationAttributes.USAGE_MEDIA`), not unmarked ones the system
+    files as touch feedback. Permissions added: `FOREGROUND_SERVICE`, `WAKE_LOCK` (normal) and
+    `POST_NOTIFICATIONS` (the only runtime one).
   - Apple's dimmed face steps once a second (AGENTS invariant 8). If Wear OS can only show a still
     picture of the current stage in ambient, with the haptics carrying the timing, that is a
     product difference the owner accepts or not before W3 (Q8); each drawn frame still shows its
@@ -541,8 +553,9 @@ JVM, Vitest, Swift and render tests only) or **emulator** / **device**.
 
 ## 8. Risks
 
-- **Wrist-down runtime** (§3.2): decided in W0 on emulators against the criteria, confirmed in
-  W7 on a wrist. The foreground-service route costs about 2 more days and a Play declaration.
+- **Wrist-down runtime** (§3.2): decided in W0b on emulators against the criteria (design (b), a
+  short foreground service, §16), confirmed in W7 on a wrist. The `shortService` type needs no Play
+  foreground-service declaration; a ritual that outlives its 3 minutes is paused, never lost.
 - **Reward shown late** (Q4) and **a stiller dimmed face** (Q8): real differences from Apple that
   the owner should see before code.
 - **Settlement durability** (§3.4): the journal (file and directory synced) is the only store
@@ -593,7 +606,7 @@ provisional (§8). "Entry" is what must be true to start; "Exit" is the acceptan
 | W1 | **Fixtures and the Kotlin core.** Pure Swift reducer drawn out of `WatchController`; generator and currency test; Kotlin `ritual/` and `session/`; copy table. | desk | W0a. | Kotlin replays every ritual, controller and codec vector; `swift test` and Apple builds green; reviewed with A0. | 4 |
 | W2a | **Phone settlement in TypeScript** against a fake journal: `settleWatchBrush`, `watchImport.ts`, local fields, erase identity and reconciliation, merge, the reminder reader's union; and two hardening changes to the phone's own Erase Save on every platform (the unfinished-brush note and the kept copies carry the erase identity: `pendingBrush.ts`, `SaveSystem.keepCopy`, `resetToFreshSave`, `load`). It starts by writing §3.4 out as a state table (`docs/wearos-settlement-state-table.md`), reviewed before the settlement fixtures are frozen. | desk | W1's codec fixtures. | Every row of the state table passes as a fixture, with the real save loader and the three-layer fakes (per-key rollback); Sync Code byte test; full web suite and `tsc`. | 4–5 |
 | W3 | **Watch faces in Compose** (§2 rules, mirror orientation). | desk | W1; Q8 answered. | Compose screenshot tests over sizes, scales and languages; captures compared with `docs/watch-captures`. | 4–5 |
-| W0b | **Paired-emulator spike.** Throwaway Data Layer round trip on `wearqa`; wrist-down candidates (a) and (b) measured against §3.2. | emulator | W0a; emulators free (owner's device test over). | Measurements and the chosen design recorded here; foreground-service type named if (b). | 1–1.5 |
+| W0b | **Paired-emulator spike.** Throwaway Data Layer round trip on `wearqa`; wrist-down candidates (a) and (b) measured against §3.2. **Done 2026-12-05, §16:** the Data Layer round trip is blocked (the phone image has no Wear OS companion app, which only Play can install, and that needs a Google sign-in: not done); wrist-down measured on Wear OS 6 (API 36) and Wear OS 3 (API 30): design (b), `shortService`, wired behind the seam. | emulator | W0a; emulators free (owner's device test over). | Measurements and the chosen design recorded here; foreground-service type named if (b). | 1–1.5 |
 | W4 | **Watch runtime:** clock, files, Ongoing Activity, haptics, voice, music, ambient stills, the W0b design. Session ids come from `WatchSessionId.new()`: upper-case UUID strings, as Swift's `UUID().uuidString` writes them, never `java.util.UUID.toString()`'s lower case (the phone keys payments and Data Item paths by the exact string). **Desk half (W4a) done 2026-12-05, §14:** everything but the W0b design, which sits behind the `WristDownKeepAlive` seam with a provisional stand-in; the emulator half waits for W0b. | desk + emulator | W1, W0b (emulator half). | Unit tests (W4a: done); emulator ritual with the diary showing one cue per tick and the §3.2 criteria (provisional). | 3–5 |
 | W4b | **Tile and complication.** A "Brush" Tile and a complication that open Ready, localized, with TalkBack labels. **Desk half done 2026-12-05, §15:** the Tile (Material 3 for Wear tiles), the complication (short text, small image, monochrome icon), the ten languages through `wear-copy`, TalkBack names, the launch and its hand-over, refresh when the coach language changes; drawn by the tile renderer on the JVM and looked at. The emulator half waits for emulators. | desk, emulator | W4 (desk half: W4a). | Unit tests and JVM captures (done); Tile and complication render on the emulator in all locales; tapping opens Ready. | 1 |
 | W5 | **Transport and phone native:** watch outbox and two-way reconcile; `WatchJournal` (header: current erase id, seen erase ids, cutoff, append counter, journal-wide `seq` counter, kept-copy token bindings), `WatchListenerService`, the serial put/delete queue, plugin methods, TS wiring to the real journal, settings push. | desk + emulator | W2a, W4; controls release out (rides the next phone build). | Journal tests; §6.4 and §6.5 on paired emulators; phone release guard still passes. | 4–5 |
@@ -704,7 +717,8 @@ refuses versionCode 5, as it should until the next phone code.
 - `allowBackup=false`, the same `data_extraction_rules.xml` as the phone, and `backup_rules.xml`
   for API 30.
   `android:check-wear-bundle` (W8) should accept exactly these permissions plus whatever the W0b
-  runtime design adds (a foreground-service type, if chosen).
+  runtime design adds (a foreground-service type, if chosen). **W0b added** `FOREGROUND_SERVICE`,
+  `WAKE_LOCK` and `POST_NOTIFICATIONS`, and the private `BrushRunService` (`shortService`) (§16).
 
 **`wearqa` identity.** `-PmouthlifeQaId=wearqa` (`android/qa-identity.gradle`, applied by both
 modules) gives the debug builds `org.mouthlife.plaque.wearqa`; checked with `aapt2`: phone
@@ -786,7 +800,7 @@ and records the choice here, the app runs `ProvisionalKeepAlive`, which keeps no
 never claims to: leaving the app pauses the brush and checkpoints it (Resume, within 30 minutes).
 W0b replaces it in `WatchRuntimeHost` with the measured design; the runtime does not change.
 
-**Waits for W0b and the emulator half:**
+**Waits for W0b and the emulator half** (W0b, §16, settled the first three):
 
 - the wrist-down design, its permissions and, if (b), the foreground-service type;
 - `POST_NOTIFICATIONS`: needed on Wear OS 4 and later to post the Ongoing Activity's
@@ -909,3 +923,113 @@ on the small round watch; Spanish on the old renderer; and `brush-marks.png`), a
 - TalkBack reading "Brush, MouthLife" on the button and on each complication;
 - the services are not `directBootAware`: before the first unlock after a restart the system may
   show nothing for them, which is expected.
+
+## 16. W0b record (2026-12-05, emulators)
+
+On the Wear line `7b84395` (W4b). Emulators only, headless and muted (`-no-window -no-audio
+-no-boot-anim -no-snapshot`), on this Mac's SDK (emulator 37.3.10): `mouthlife-wear36-round`
+(`system-images;android-36;android-wear-signed`, Wear OS 6, 454 px large round),
+`mouthlife-wear30-round` (`android-30;android-wear`, Wear OS 3, 384 px small round) and the phone AVD
+`Medium_Phone_API_37.0` (read-only). One watch and the phone at a time; all stopped at the end, no
+snapshots kept. Only the `org.mouthlife.plaque.wearqa` debug build was installed (and uninstalled
+after); no account was signed in, no terms accepted, nothing installed on a device. Battery set to
+"unplugged" and a 15 s screen timeout, as on a watch. Evidence (screenshots, diaries, `dumpsys`,
+logcat) is under `logs/w0b-measure/` in the lane's worktree on this Mac (not committed).
+
+**1. Data Layer round trip: blocked, not done.** The phone image (Android 17, Google Play) has no
+Wear OS companion app (`com.google.android.wearable.app` and `com.google.android.apps.wear.companion`
+are absent, no account on the phone); the watch's Wearable service shows "0 connected out of 1",
+no peer. The companion can only come from the Play Store, which needs a Google sign-in: not done,
+as the rules say. So no pairing (`adb forward tcp:5601`), no spike code, and
+`play-services-wearable` stays as pinned in W0a. W5 needs a phone with the companion app (a
+signed-in emulator the owner sets up, or a real phone) for its round trip.
+
+**2. Wrist-down, measured.** Each run: Start, 12 s in front, the sleep key (palm-cover) for 25 s,
+wake, Home (the watch face) for 20 s with a notification posted, back through the launcher; plus a
+60 s palm-cover, a whole brushing stage with 60 s of it palm-covered, the floss Start card left up,
+the process killed mid-stage, and the touch-vibration setting off. (a) is the W4a build (activity in
+front with `FLAG_KEEP_SCREEN_ON`, nothing else; on Wear OS 3, where the W4a build stops at launch
+(below), this slice's build with the keep-alive swapped back to the provisional one, built only for
+the measurement); (b) is the build in this slice.
+
+| Criterion | (a) Wear OS 6 | (a) Wear OS 3 | (b) Wear OS 6 | (b) Wear OS 3 |
+| --- | --- | --- | --- | --- |
+| One cue per tick, palm-covered | yes (activity stays resumed in ambient; every tick gap 0.1 s) | **no: the activity stops, the brush pauses at once** | yes, gap 0.1 s throughout | yes, gap 0.1 s throughout (activity stopped, service holds it) |
+| Leaving for the watch face / a notification | **pauses** (Resume) | **pauses** | keeps running: cues at their times, taps played (process state 4, foreground service) | keeps running, taps played |
+| Taps with the app out of front | n/a (paused) | n/a | played, `usage: MEDIA` | played (filed as touch by Android 11, below) |
+| Taps with "touch vibration" off | **dropped**: `ignored_for_settings`, `usage: TOUCH` | played (Android 11 does not gate them) | played, `usage: MEDIA` | played |
+| Voice / music | music while in front (`AudioMix` wake lock) | until the pause | words spoken at 0:00, 0:30 (palm-covered) and 1:00 (at the watch face) by the installed offline voice (`GoogleTTSServiceImpl ... en-us-x-tpf-local`); music on (`AudioMix` held for the app throughout) | music on; no offline voice on this image, so silence, as designed |
+| Palm-covered 60 s, then woken | n/a | n/a | with `POST_NOTIFICATIONS`: back in the brushing face; **without it: the system moved the brushing task to the back after 60 s** (`AmbientTaskStackManager: ... no-ongoing ... timeout ... Moving task to the back`), woke on the watch face | back in the brushing face (notifications allowed on Wear OS 3) |
+| Ongoing Activity shown | needs `POST_NOTIFICATIONS` on Wear OS 4+ | yes | with `POST_NOTIFICATIONS`: the tooth on the watch face; without: the service's notice is blocked (`numBlocked=1`), system sees `no-ongoing` | yes |
+| Floss Start card | waits | waits | waited 1:50 untouched; started only on its tap | waited 33 s; started only on its tap |
+| Stage-end time | true | — | brushing ended at 120.0 s on the clock (diary) | same |
+| Killed mid-stage | Resume | Resume | Resume; service not restarted (not sticky), no notice left | Resume (`am crash`); no service, no notice left |
+| System timeout | — | — | `shortService` timeout (shortened to 20 s through `device_config`): "foreground service ended (timeout)", brush paused and kept | no system timeout before Android 14; the app's own 170 s guard applies |
+| Wake locks | `SCREEN_BRIGHT` (the window flag) only | — | `MouthLife:brush` (partial) from Start to 2.5 s after the stage ends; released on the Start card and at Done (`dumpsys power` history) | same |
+| Notification required | — | — | the foreground service's (the Ongoing Activity's own), channel `brushing`, low importance, silent | same |
+
+Not shown by an emulator: the CPU never really sleeps there (other wake locks are always held), so
+"(a) stalls in ambient on a real watch" is the platform's documented behaviour, not a measurement;
+the wake lock in (b) is what keeps the ticks going on hardware. W7 checks it on a wrist.
+
+**3. Chosen design: (b), a short foreground service** (`BrushRunService`,
+`foregroundServiceType="shortService"`, not exported, not sticky), held through the existing
+`WristDownKeepAlive` seam by `ForegroundServiceKeepAlive`. Why `shortService`: it needs no type
+permission and no Play foreground-service declaration, and a brushing stage (2:00 at most, plus
+"Done" fading for 2.5 s) fits its ~3 minutes; the other types do not fit truthfully (`health` is for
+fitness and needs a sensor permission; `mediaPlayback` is untrue with the music off; `specialUse`
+needs a Play declaration and review). What the system can do, and what the app does:
+
+- each running stage gets its own hold: the runtime renews it when a stage starts while the last
+  hold is fading (a Start card tapped at once, a new brush from Done) or is reached early (Floss
+  from the brushing), so no hold carries from one stage into the next;
+- the system's timeout (Android 14+), the service ending unasked, and the app's own 170 s guard
+  (every version) each pause the brush once and checkpoint it (Resume); a refused start never
+  claims to run, so leaving the app then pauses, as before;
+- a partial wake lock (`MouthLife:brush`, its own 180 s limit) with the service; released at every
+  pause, Start card and Done;
+- the service's notification is the Ongoing Activity's (one notice, id 1); after the service goes it
+  is posted again for a ritual still under way, or taken down.
+
+**4. `POST_NOTIFICATIONS` vs the service's notification: both.** The service runs without the
+permission (its notice is then hidden), so the brush, the taps and the voice never depend on it.
+But on Wear OS 4 and later the Ongoing Activity is only shown with it, and without it the system
+sends the brushing face to the back after a minute dimmed (measured above), which breaks the Q8
+"screen on while running" intent for any palm-cover or wrist-down past a minute. So it is declared
+and asked once, in context, at the first Start (or Resume) on Android 13+, by the system's own
+dialog ("Allow MouthLife to send you notifications?", screenshot in the evidence); the brush begins
+when it is answered, either way; never on a Start card, never asked again. **Owner check:** this is
+the one runtime prompt the watch app shows; the alternative is no prompt and the face falling back
+to the watch face after a minute dimmed.
+
+**5. Taps: `VibrationAttributes.USAGE_MEDIA`.** Unmarked, the short taps were filed as touch
+feedback (`usage: TOUCH`), which the Wear OS 6 "touch vibration" setting drops
+(`ignored_for_settings`). Media vibrations play with it off and from the foreground service. On
+Android 11 and 12 (`vibrate(effect, AudioAttributes)`, the only form) the system still files them as
+touch, but there touch vibrations are not gated by that setting and played (measured on Wear OS 3).
+
+**Permissions now** (merged debug and release manifests): `VIBRATE`, `FOREGROUND_SERVICE`,
+`WAKE_LOCK` (normal), `POST_NOTIFICATIONS` (runtime, the only one) and `androidx.core`'s signature
+permission. `android:check-wear-bundle` (W8) should accept exactly these and the one
+`shortService` service.
+
+**Found and fixed on the Wear OS 3 emulator (from W4a):** the app stopped at launch on Wear OS 3
+(`NoClassDefFoundError: com.google.wear.services.ambient.AmbientComponentState`): Wear Compose
+foundation 1.6.2's `rememberAmbientModeManager` needs the watch's `wear-sdk` library, which Wear OS 3
+lacks. The faces now use it only where that class is there (`AmbientSupport`); elsewhere the system
+draws its own dimmed screen and the brush runs on through the service. Wear OS 4 and 5 were not
+measured (no images here); the same check covers them.
+
+**Emulator setup notes:** the Wear OS 3 image's setup wizard stayed on its "status" spinner for over
+3 minutes; the scratch AVD was marked set up (`user_setup_complete`, `device_provisioned`, the
+wizard disabled): no account, no terms. The AVDs are left in place, small and reusable.
+
+**Tests** (`:wear`, desk): `ForegroundKeepAliveTest` (8), `WristDownAndroidTest` (10: the service
+in the foreground with the Ongoing notice and the wake lock, its timeout, a stale start, the
+notice without permission, media taps on API 36 and 30, the permission list, the host's design),
+`NoticePermissionTest` (4), `AmbientSupportTest` (3), and four new runtime tests for the per-stage
+hold (one W4a test renamed: a new brush from Done is now held anew, without a gap, instead of
+carrying the old hold). Red runs logged before the code (`logs/w0b-red-run*.log`).
+
+**Still open:** the Data Layer round trip (W5, needs the companion app); the physical wrist (W7),
+including the CPU sleeping in ambient, real haptics and the speaker; Q7's music switch.

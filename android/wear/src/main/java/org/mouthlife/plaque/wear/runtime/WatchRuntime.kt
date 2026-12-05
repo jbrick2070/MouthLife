@@ -75,6 +75,8 @@ class WatchRuntime(
     private var endRuntimeTask: Cancellable? = null
     /** The keep-alive has been asked for and not let go. */
     private var keepAliveHeld = false
+    /** The stage the keep-alive was asked for (each running stage is held on its own, W0b). */
+    private var heldStage: WatchRitualStage? = null
     private var screenOn: Boolean? = null
     private var ongoing: OngoingStatus? = null
     /** False until the Ongoing Activity has been set once (a killed process can leave one behind). */
@@ -285,11 +287,26 @@ class WatchRuntime(
 
     // ---- Wrist-down running (the W0b seam)
 
+    /**
+     * Asks for wrist-down running for the stage now running. The measured design (W0b) is a short
+     * foreground service, which the system allows about three minutes: so a hold is never carried
+     * from one stage into the next, nor from a finished brush into a new one. A stage started while
+     * the last hold is still fading out, or reached early (Floss from the brushing), gets a fresh
+     * hold at once, with no gap between the two.
+     */
     private fun beginRuntime() {
+        val fading = endRuntimeTask != null
         endRuntimeTask?.cancel()
         endRuntimeTask = null
-        if (keepAliveHeld) return
+        val stage = session.engine?.stage
+        if (keepAliveHeld) {
+            if (!fading && stage == heldStage) return
+            keepAliveHeld = false
+            ports.keepAlive.end()
+            ports.diary.note("keep-alive renewed for ${stage?.raw}")
+        }
         keepAliveHeld = true
+        heldStage = stage
         ports.keepAlive.begin { runtimeEnded() }
         ports.diary.note("keep-alive begin (${ports.keepAlive.design}), running=${ports.keepAlive.running}")
     }
@@ -299,6 +316,7 @@ class WatchRuntime(
         endRuntimeTask = null
         if (!keepAliveHeld) return
         keepAliveHeld = false
+        heldStage = null
         ports.keepAlive.end()
     }
 
@@ -316,6 +334,7 @@ class WatchRuntime(
     private fun runtimeEnded() {
         if (!keepAliveHeld) return
         keepAliveHeld = false
+        heldStage = null
         ports.diary.note("keep-alive ended by the system: pausing")
         dispatch(WatchSessionEvent.RuntimeEnded)
     }

@@ -54,11 +54,16 @@ class ShortcutManifestTest {
     }
 
     @Test
-    fun theAppAsksForNoNewPermission() {
+    fun theShortcutsAskForNoPermissionOfTheirOwn() {
         val info = pm.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
         val asked = info.requestedPermissions.orEmpty().toSet()
+        // the app's whole list is checked in WristDownAndroidTest (W0b added the short foreground
+        // service's two normal permissions and POST_NOTIFICATIONS); the Tile and the complication add none
         val allowed = setOf(
             "android.permission.VIBRATE",
+            "android.permission.FOREGROUND_SERVICE",
+            "android.permission.WAKE_LOCK",
+            "android.permission.POST_NOTIFICATIONS",
             "${context.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
         )
         assertTrue("unexpected permissions: ${asked - allowed}", allowed.containsAll(asked))

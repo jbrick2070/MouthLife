@@ -9,6 +9,16 @@
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <!-- Wrist taps for every cue. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Wrist-down running (W0b, docs/wearos-plan.md §3.2): a short foreground service holds the
+         brush-along while a stage runs, with a partial wake lock so the ticks go on with the screen
+         palm-covered or dimmed. Both are normal permissions: no prompt. The "shortService" type
+         needs no type permission and no Play declaration. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- The Ongoing Activity is a notification: on Wear OS 4 and later it shows only with this
+         runtime permission, and without it the system sends the brushing face to the back after a
+         minute dimmed (measured in W0b). Asked once, at the first Start; the brush runs either way. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Package visibility for the watch's own TextToSpeech engine (the one-word voice), as on
          the phone. A query, not a permission. -->
@@ -42,6 +52,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- The short foreground service of the wrist-down design (W0b): private to the app, held
+             for one running stage at a time; its notification is the Ongoing Activity's. -->
+        <service
+            android:name=".runtime.BrushRunService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
 
         <!-- The "Brush" Tile (slice W4b): opens the app on Ready. Only the system may bind it. -->
         <service

@@ -33,6 +33,30 @@ object WatchRuntimeHost {
         diary?.note(line)
     }
 
+    /**
+     * Wrist-down running as W0b measured and chose it: design (b), the short foreground service.
+     * Its notification is the Ongoing Activity's; its timeout or end pauses the brush.
+     */
+    fun keepAliveFor(app: Context, scheduler: RuntimeScheduler, ongoing: AndroidOngoing, note: (String) -> Unit): WristDownKeepAlive {
+        val port = AndroidServicePort(app)
+        val keepAlive = ForegroundServiceKeepAlive(port, scheduler, note)
+        BrushRunService.link = object : BrushRunService.Link {
+            override fun notice() = ongoing.notice()
+
+            // only the service of the hold now held can end it (an old one may go after a renewal)
+            override fun ended(generation: Int, reason: String) {
+                if (generation == port.generation) keepAlive.systemEnded(reason)
+            }
+
+            override fun stopped(generation: Int) {
+                // gone without being let go (a stop the app did not ask for): pause the brush
+                if (generation == port.generation) keepAlive.systemEnded("destroyed")
+                ongoing.refresh()
+            }
+        }
+        return keepAlive
+    }
+
     private fun build(app: Context): WatchRuntime {
         val scheduler = HandlerScheduler()
         val writer = Executors.newSingleThreadExecutor { r -> Thread(r, "mouthlife-session-files") }
@@ -44,6 +68,7 @@ object WatchRuntimeHost {
         musicOut.onInterruption = { began -> music.interruption(began) }
         val tts = AndroidTts(app) { music.releaseIfIdle() }
         music.speechActive = { tts.speaking }
+        val ongoing = AndroidOngoing(app)
         return WatchRuntime(
             RuntimePorts(
                 clock = AndroidClock,
@@ -52,9 +77,9 @@ object WatchRuntimeHost {
                 haptics = AndroidHaptics(app),
                 voice = WatchVoice(tts),
                 music = music,
-                // W0b's measured design replaces this (docs/wearos-plan.md §3.2, W4 row)
-                keepAlive = ProvisionalKeepAlive(),
-                ongoing = AndroidOngoing(app),
+                // W0b's measured design (docs/wearos-plan.md §3.2 and its W0b record)
+                keepAlive = keepAliveFor(app, scheduler, ongoing, diary::note),
+                ongoing = ongoing,
                 screen = screen,
                 phone = NoPhoneLink,
                 diary = diary,

@@ -207,17 +207,68 @@ class WatchRuntimeTest {
     }
 
     @Test
-    fun aNewBrushStartedBeforeTheRuntimeLetsGoKeepsIt() {
+    fun aNewBrushStartedBeforeTheRuntimeLetsGoIsHeldWithoutAGap() {
         val rig = Rig(keepAliveRuns = true).startBrush()
         rig.scheduler.advance(121.0)
         rig.runtime.handle(FaceAction.TAP_START)
         rig.scheduler.advance(46.0)
         rig.runtime.handle(FaceAction.CLOSE)
         rig.runtime.handle(FaceAction.START)
+        // the new brush gets a hold of its own at once (W0b: each running stretch is short)
+        assertTrue(rig.keepAlive.running)
         val ends = rig.keepAlive.ends
         rig.scheduler.advance(5.0)
         assertEquals(ends, rig.keepAlive.ends)
         assertTrue(rig.keepAlive.running)
+        assertFalse(rig.engine().paused)
+    }
+
+    @Test
+    fun eachRunningStageGetsAHoldOfItsOwn() {
+        // W0b: the foreground service is a short one (about 3 minutes), so a stage started on its
+        // Start card before the last hold has gone is held anew, never carried over
+        val rig = Rig(keepAliveRuns = true).startBrush()
+        assertEquals(1, rig.keepAlive.begins)
+        rig.scheduler.advance(120.5)
+        assertTrue(rig.engine().awaitingStart)
+        rig.scheduler.advance(1.0)
+        rig.runtime.handle(FaceAction.TAP_START)
+        assertEquals(WatchRitualStage.FLOSS, rig.engine().stage)
+        assertEquals(2, rig.keepAlive.begins)
+        assertEquals(1, rig.keepAlive.ends)
+        assertTrue(rig.keepAlive.running)
+        assertTrue(rig.out.diary.any { it.startsWith("keep-alive renewed") })
+        // floss runs to Done; the hold goes 2.5 s later
+        rig.scheduler.advance(46.0)
+        rig.scheduler.advance(2.6)
+        assertEquals(2, rig.keepAlive.ends)
+        assertFalse(rig.keepAlive.running)
+    }
+
+    @Test
+    fun anEarlyFlossIsHeldAnew() {
+        val rig = Rig(keepAliveRuns = true).startBrush()
+        rig.scheduler.advance(100.0)
+        rig.runtime.handle(FaceAction.OPEN_CONTROLS)
+        rig.runtime.handle(FaceAction.TAP_FLOSS)
+        rig.runtime.handle(FaceAction.TAP_FLOSS)
+        assertEquals(WatchRitualStage.FLOSS, rig.engine().stage)
+        assertFalse(rig.engine().awaitingStart)
+        assertEquals(2, rig.keepAlive.begins)
+        assertEquals(1, rig.keepAlive.ends)
+        assertTrue(rig.keepAlive.running)
+    }
+
+    @Test
+    fun aStepWithinTheSameStageKeepsTheHold() {
+        val rig = Rig(keepAliveRuns = true).startBrush()
+        rig.scheduler.advance(10.0)
+        rig.runtime.handle(FaceAction.OPEN_CONTROLS)
+        rig.runtime.handle(FaceAction.TAP_NEXT)
+        rig.runtime.handle(FaceAction.TAP_NEXT)
+        assertEquals(WatchRitualStage.BRUSHING, rig.engine().stage)
+        assertEquals(1, rig.keepAlive.begins)
+        assertEquals(0, rig.keepAlive.ends)
     }
 
     @Test
