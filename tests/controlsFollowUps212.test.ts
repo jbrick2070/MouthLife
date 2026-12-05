@@ -15,7 +15,7 @@ import type { GuideEnv } from '../src/engine/controls/controlsGuide';
 import { ControlsOverlay, type ControlsScreenDeps } from '../src/ui/ControlsOverlay';
 import { legendContext, tutorialKeycaps, webSwapSticks } from '../src/ui/controlLabels';
 import { presetOfDefaults, remapWarningShown } from '../src/ui/controlsRemap';
-import { type ControlsScreenModel, controlsScreenHtml, holdChoices } from '../src/ui/controlsScreen';
+import { type ControlsScreenModel, controlsScreenHtml, holdChoices, presetSpoken } from '../src/ui/controlsScreen';
 
 // DESIGN-212 lane P (§6, §7): the Controls-screen follow-ups whose English lane S1 landed in the pending
 // module before their callers. The swapped stick rows ("Right stick: move", "Left stick: aim"), the How
@@ -163,6 +163,25 @@ describe('the Right-hand keys preset row (§6)', () => {
     const s = v2Screen();
     const m = { ...s.model(), labels: { 'k:51': 'M', 'k:52': 'Ù' } };
     expect(controlsScreenHtml(m)).toMatch(/id="controls-preset-lsemi"[^>]*>L M Ù<\/button>/);
+  });
+
+  it('the option buttons are read aloud as the native screen reads them (F5.2, Q3: presetSpoken)', () => {
+    const id = (x: string) => x;
+    expect(presetSpoken('lsemi', id)).toBe('L, Semicolon, Quote');
+    expect(presetSpoken('jkl', id)).toBe('J, K, L');
+    const html = v2Screen().html();
+    expect(html).toMatch(/id="controls-preset-lsemi" role="radio"[^>]* aria-label="L, Semicolon, Quote"[^>]*>L ; '<\/button>/);
+    expect(html).toMatch(/id="controls-preset-jkl" role="radio"[^>]* aria-label="J, K, L"[^>]*>J K L<\/button>/);
+    // The US names, as on native, whatever the layout prints on the keys.
+    const s = v2Screen();
+    expect(controlsScreenHtml({ ...s.model(), labels: { 'k:51': 'M', 'k:52': 'Ù' } })).toContain('aria-label="L, Semicolon, Quote"');
+    // Each key name is translated as a name (the page translator cannot match the joined label).
+    const de = JSON.parse(read('src/i18n/locales/de.json')) as Record<string, string>;
+    const t = (x: string) => de[x] ?? x;
+    expect(presetSpoken('lsemi', t)).toBe('L, Semikolon, Apostroph');
+    expect(controlsScreenHtml({ ...s.model(), t })).toContain('aria-label="L, Semikolon, Apostroph"');
+    // The other radiogroups keep their visible names as their names.
+    expect(html).not.toMatch(/id="controls-scrub-[a-z]+"[^>]* aria-label=/);
   });
 
   it('is hidden in the Controller section, and when the screen has no preset (legacy defaults)', () => {
