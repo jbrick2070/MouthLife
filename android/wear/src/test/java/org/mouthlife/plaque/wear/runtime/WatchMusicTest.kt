@@ -207,6 +207,70 @@ class WatchMusicTest {
     }
 
     @Test
+    fun anotherAppsMusicKeepsThisStageQuietAndTheNextStagePlaysAgain() {
+        // found on the Wear OS 6 emulator (W4e): another app's music took the audio for good
+        // (AUDIOFOCUS_LOSS, no focus coming back), then stopped; the brush song stayed paused and
+        // the floss and rinse songs never started. A permanent loss now quiets only the stage it
+        // came in; the wearer's next step (a Start card, a Resume, a new brush) plays again.
+        val r = ritual()
+        music.follow(r)
+        val brush = out.opened.single()
+        assertTrue(brush.playing)
+        music.interruption(began = true, permanent = true)
+        assertFalse(brush.playing)
+        r.advance(5.0, clock.wall + 5)
+        clock.move(5.0)
+        music.follow(r)
+        assertFalse("the rest of the brushing stays quiet", brush.playing)
+        assertEquals(1, out.activations)
+        // the floss card, then its Start: the floss song plays
+        r.advance(116.0, clock.wall + 116)
+        music.follow(r)
+        r.start()
+        music.follow(r)
+        val floss = out.opened.last()
+        assertEquals("watch_floss", floss.song)
+        assertTrue(floss.playing)
+        assertEquals(2, out.activations)
+    }
+
+    @Test
+    fun afterAPermanentLossAResumePlaysAgain() {
+        val r = ritual()
+        music.follow(r)
+        music.interruption(began = true, permanent = true)
+        r.setPaused(true, clock.wall)
+        music.follow(r)
+        r.setPaused(false, clock.wall)
+        music.follow(r)
+        assertTrue(out.opened.single().playing)
+    }
+
+    @Test
+    fun aCallStillHoldsEveryStageQuietUntilItGivesTheAudioBack() {
+        val r = ritual()
+        music.follow(r)
+        music.interruption(began = true)
+        r.advance(121.0, clock.wall + 121)
+        music.follow(r)
+        r.start()
+        music.follow(r)
+        assertFalse(out.opened.last().playing)
+        music.interruption(began = false)
+        music.follow(r)
+        assertTrue(out.opened.last().playing)
+    }
+
+    @Test
+    fun theSystemsFocusChangesMapToTheirKindOfInterruption() {
+        assertEquals(MusicInterruption.PERMANENT, MusicInterruption.of(android.media.AudioManager.AUDIOFOCUS_LOSS))
+        assertEquals(MusicInterruption.TRANSIENT, MusicInterruption.of(android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT))
+        assertEquals(MusicInterruption.TRANSIENT, MusicInterruption.of(android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK))
+        assertEquals(MusicInterruption.ENDED, MusicInterruption.of(android.media.AudioManager.AUDIOFOCUS_GAIN))
+        assertNull(MusicInterruption.of(12345))
+    }
+
+    @Test
     fun aFailedStartIsTriedAgainOnlyAfterFiveSeconds() {
         out.activateWorks = false
         val r = ritual()

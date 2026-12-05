@@ -52,6 +52,11 @@ class WatchMusic(
     private var duckTask: Cancellable? = null
     /** A call, the assistant or an alarm has the audio: no song tries to start until it is given back. */
     private var interrupted = false
+    /**
+     * Another app's music took the audio for good (it will not be given back): the stage it came in
+     * stays quiet, and the wearer's next step (a Start card, a Resume, a new brush) plays again.
+     */
+    private var lostForGood = false
     /** After a song failed to start, the next try waits until this uptime. */
     private var retryAfter = 0.0
 
@@ -73,6 +78,8 @@ class WatchMusic(
         val player = current ?: return
         if (ritual.paused || ritual.awaitingStart) {
             if (player.playing) player.pause()
+            // the wearer's Resume or Start tap is the next step: it may play again
+            lostForGood = false
             release()
             return
         }
@@ -81,7 +88,7 @@ class WatchMusic(
         if (abs(player.positionSec - at) > 1.5) player.seek(at)
         if (!player.playing) {
             val now = clock.uptimeSec()
-            if (interrupted || now < retryAfter) return
+            if (interrupted || lostForGood || now < retryAfter) return
             if (!activate()) {
                 retryAfter = now + 5
                 return
@@ -101,6 +108,7 @@ class WatchMusic(
     /** Fades out and lets the audio go (after Done, End, or back to Ready). */
     fun stop(fadeSec: Double) {
         stage = null
+        lostForGood = false
         val old = current ?: return
         current = null
         fadeOut(old, fadeSec)
@@ -114,6 +122,7 @@ class WatchMusic(
             fadeOut(it, 0.85)
         }
         stage = next
+        lostForGood = false
         // the rinse can outlast its song; the others end with their stage
         val incoming = out.open(name, loop = next == WatchRitualStage.RINSE) ?: return
         incoming.seek(at % max(1.0, incoming.durationSec))
@@ -147,8 +156,9 @@ class WatchMusic(
     }
 
     /** The system took the audio away (the player pauses) or gave it back (the next follow plays again). */
-    fun interruption(began: Boolean) {
-        interrupted = began
+    fun interruption(began: Boolean, permanent: Boolean = false) {
+        // a permanent loss never ends with the audio given back, so it does not wait for that
+        if (began && permanent) lostForGood = true else interrupted = began
         if (began) {
             current?.let { if (it.playing) it.pause() }
             sessionActive = false
@@ -170,5 +180,25 @@ class WatchMusic(
         if (!sessionActive || current?.playing == true || fading.isNotEmpty() || speechActive()) return
         out.release()
         sessionActive = false
+    }
+}
+
+/** What a change of the system's audio focus means for the songs. */
+enum class MusicInterruption {
+    /** A call, the assistant or an alarm: the audio comes back when it ends. */
+    TRANSIENT,
+    /** Another app's music took the audio for good: nothing will give it back. */
+    PERMANENT,
+    /** The audio was given back. */
+    ENDED;
+
+    companion object {
+        /** The kind of an `AudioManager.AUDIOFOCUS_*` change; null for one that changes nothing. */
+        fun of(change: Int): MusicInterruption? = when (change) {
+            android.media.AudioManager.AUDIOFOCUS_LOSS -> PERMANENT
+            android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> TRANSIENT
+            android.media.AudioManager.AUDIOFOCUS_GAIN -> ENDED
+            else -> null
+        }
     }
 }

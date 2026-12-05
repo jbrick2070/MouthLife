@@ -86,6 +86,9 @@ class WatchRuntime(
     /** Whether the ritual clock is ticking. */
     val clockRunning: Boolean get() = ticker != null
 
+    /** The phone's settings as last received (defaults until the phone has sent any). */
+    val settings: WatchPhoneSettings get() = session.settings
+
     val language: CoachLanguage
         get() = session.settings.language ?: CoachLanguage.detectSystemDefault(ports.watchLanguages())
 

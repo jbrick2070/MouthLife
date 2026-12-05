@@ -135,6 +135,32 @@ class WatchVoiceTest {
     }
 
     @Test
+    fun theDiaryNamesTheVoiceUsedOrWhyTheWatchStayedSilent() {
+        // the emulator half (W4e) reads which languages have an offline voice on an image, and
+        // what the fallback did, from these lines
+        val lines = mutableListOf<String>()
+        val tts = FakeTts(
+            listOf(
+                VoiceInfo("en-US", 400, local = true, name = "en-us-x-tpf-local"),
+                VoiceInfo("de-DE", 400, local = false, name = "de-de-x-nfh-network"),
+                VoiceInfo("fr-FR", 300, local = true, name = "fr-fr-x-frc-local"),
+            ),
+        )
+        val voice = WatchVoice(tts) { lines += it }
+        voice.say("Brush", CoachLanguage.ENGLISH)
+        assertEquals("voice en: \"Brush\" with en-us-x-tpf-local (en-US)", lines.last())
+        voice.say("Putzen", CoachLanguage.GERMAN)
+        // the network voice is not offered; the offline ones the image has are listed
+        assertEquals("voice de: silent, no installed voice (offline: en-US, fr-FR)", lines.last())
+        tts.ready = false
+        voice.say("Brush", CoachLanguage.ENGLISH)
+        assertEquals("voice en: silent, engine not ready", lines.last())
+        assertEquals(1, tts.spoken.size)
+        // without a diary nothing is written and nothing changes
+        assertFalse(WatchVoice(FakeTts(emptyList())).speak("Brush", CoachLanguage.ENGLISH))
+    }
+
+    @Test
     fun stoppingTheVoiceStopsTheEngine() {
         val tts = FakeTts(emptyList())
         WatchVoice(tts).stop()

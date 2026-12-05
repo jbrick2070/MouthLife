@@ -65,7 +65,10 @@ object WatchRuntimeHost {
         val store = FileSessionStore(File(app.noBackupFilesDir, FileSessionStore.DIR_NAME), OsDurability, writer) { diary.note(it) }
         val musicOut = AndroidMusicOutput(app, scheduler)
         val music = WatchMusic(musicOut, AndroidClock, scheduler)
-        musicOut.onInterruption = { began -> music.interruption(began) }
+        musicOut.onInterruption = { began, permanent ->
+            diary.note(if (!began) "audio focus given back" else if (permanent) "audio focus taken for good" else "audio focus taken for a while")
+            music.interruption(began, permanent)
+        }
         val tts = AndroidTts(app) { music.releaseIfIdle() }
         music.speechActive = { tts.speaking }
         val ongoing = AndroidOngoing(app)
@@ -75,7 +78,7 @@ object WatchRuntimeHost {
                 scheduler = scheduler,
                 store = store,
                 haptics = AndroidHaptics(app),
-                voice = WatchVoice(tts),
+                voice = WatchVoice(tts, diary::note),
                 music = music,
                 // W0b's measured design (docs/wearos-plan.md §3.2 and its W0b record)
                 keepAlive = keepAliveFor(app, scheduler, ongoing, diary::note),

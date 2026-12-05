@@ -186,12 +186,14 @@ class AndroidTts(context: Context, private val onQuiet: () -> Unit) : TtsPort {
 
 /**
  * The songs from res/raw on the watch speaker (or Bluetooth earbuds when they are on), each with
- * audio focus while it plays. A call, the assistant or an alarm taking the focus is an interruption.
+ * audio focus while it plays. A call, the assistant or an alarm taking the focus is an interruption
+ * until it gives it back; another app's music taking it for good quiets the stage it came in (W4e).
  */
 class AndroidMusicOutput(context: Context, private val scheduler: RuntimeScheduler) : MusicOutput {
     private val app = context.applicationContext
     private val audio = app.getSystemService(AudioManager::class.java)
-    var onInterruption: (Boolean) -> Unit = {}
+    /** The audio was taken (`began`, and whether for good) or given back. */
+    var onInterruption: (began: Boolean, permanent: Boolean) -> Unit = { _, _ -> }
     private val attributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_MEDIA)
         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
@@ -199,10 +201,11 @@ class AndroidMusicOutput(context: Context, private val scheduler: RuntimeSchedul
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
         .setAudioAttributes(attributes)
         .setOnAudioFocusChangeListener({ change ->
-            when (change) {
-                AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> onInterruption(true)
-                AudioManager.AUDIOFOCUS_GAIN -> onInterruption(false)
+            when (MusicInterruption.of(change)) {
+                MusicInterruption.PERMANENT -> onInterruption(true, true)
+                MusicInterruption.TRANSIENT -> onInterruption(true, false)
+                MusicInterruption.ENDED -> onInterruption(false, false)
+                null -> Unit
             }
         }, Handler(Looper.getMainLooper()))
         .build()

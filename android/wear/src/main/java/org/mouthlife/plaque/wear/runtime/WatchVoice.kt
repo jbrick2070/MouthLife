@@ -84,20 +84,35 @@ object WatchVoiceMatch {
 /**
  * The coach's one word per change on the watch ("Brush", the quarter numbers, "Floss", "Rinse",
  * "Done"), in the phone's coach language. Only an installed, offline voice is used (the phone
- * plugin's rule): with none, silence, never a download and never an error.
+ * plugin's rule): with none, silence, never a download and never an error. Each word notes in the
+ * debug diary ([note]) the voice it was said with, or why it was not said, with the offline voices
+ * the watch has (what the emulator half of W4 reads).
  */
-class WatchVoice(private val tts: TtsPort) : VoicePort {
+class WatchVoice(private val tts: TtsPort, private val note: (String) -> Unit = {}) : VoicePort {
     /** Says [text]; false when it stayed silent (engine not ready, or no installed voice for [lang]). */
     fun speak(text: String, lang: CoachLanguage): Boolean {
-        if (!tts.ready || text.isEmpty()) return false
+        if (text.isEmpty()) return false
+        if (!tts.ready) {
+            note("voice ${lang.code}: silent, engine not ready")
+            return false
+        }
         val local = try {
             tts.voices().filter { it.local }
         } catch (_: RuntimeException) {
             // some engines throw while their data is not installed yet
+            note("voice ${lang.code}: silent, the engine could not list its voices")
             return false
         }
-        val i = WatchVoiceMatch.bestIndex(local.map { it.tag to it.quality }, lang) ?: return false
-        return tts.speak(text, local[i])
+        val i = WatchVoiceMatch.bestIndex(local.map { it.tag to it.quality }, lang)
+        if (i == null) {
+            val offline = local.map { it.tag }.distinct().sorted().joinToString(", ").ifEmpty { "none" }
+            note("voice ${lang.code}: silent, no installed voice (offline: $offline)")
+            return false
+        }
+        val v = local[i]
+        val said = tts.speak(text, v)
+        note("voice ${lang.code}: \"$text\" with ${v.name} (${v.tag})" + if (said) "" else ", refused by the engine")
+        return said
     }
 
     override fun say(text: String, lang: CoachLanguage) {

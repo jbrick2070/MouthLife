@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -80,6 +81,8 @@ class MainActivity : ComponentActivity() {
         val dimmed = ambient.currentAmbientMode is AmbientMode.Ambient
         var ambientTick by remember { mutableIntStateOf(0) }
         if (dimmed) ambient.AmbientTickEffect { ambientTick++ }
+        // the debug diary notes each switch, for the emulator half's ambient check (W4e)
+        LaunchedEffect(dimmed) { WatchRuntimeHost.note(if (dimmed) "ambient: dimmed" else "ambient: interactive") }
         Face(dimmed, ambientTick, reduceMotion)
     }
 
