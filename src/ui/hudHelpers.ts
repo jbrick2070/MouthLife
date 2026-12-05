@@ -485,7 +485,8 @@ export function shouldShowVirtualThumbPad(params: {
 export function formatZipPromptText(
   inZipRange: boolean,
   compactViewport: boolean,
-  desktopReadyText = 'Press E / Right-Click / Tap Floss to Zip!'
+  /** The table's Zip line (`zipReadyText`). */
+  desktopReadyText: string
 ): string {
   if (compactViewport) {
     return inZipRange ? '🧵 Tap to Zip!' : '🦷 Closer to Zip';

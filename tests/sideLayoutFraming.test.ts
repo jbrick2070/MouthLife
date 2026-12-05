@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   compactToastText,
@@ -67,10 +69,12 @@ describe('mobile gameplay screen-room helpers', () => {
   });
 
   it('shortens the floating interdental Zip prompt on mobile while keeping full hotkey text on desktop', () => {
-    expect(formatZipPromptText(true, true)).toBe('🧵 Tap to Zip!');
-    expect(formatZipPromptText(false, true)).toBe('🦷 Closer to Zip');
-    expect(formatZipPromptText(true, false)).toContain('Right-Click');
-    expect(formatZipPromptText(false, false)).toContain('Narrow Alley');
+    // The desktop line comes from the table (zipReadyText, 2.3c); there is no literal default.
+    expect(formatZipPromptText(true, true, 'L to Zip!')).toBe('🧵 Tap to Zip!');
+    expect(formatZipPromptText(false, true, 'L to Zip!')).toBe('🦷 Closer to Zip');
+    expect(formatZipPromptText(true, false, 'L to Zip!')).toBe('L to Zip!');
+    expect(formatZipPromptText(false, false, 'L to Zip!')).toContain('Narrow Alley');
+    expect(readFileSync(join(__dirname, '..', 'src/ui/hudHelpers.ts'), 'utf8')).not.toContain('Press E / Right-Click / Tap Floss to Zip!');
   });
 
   it('strips desktop keyboard keybind clutter from mobile gameplay toasts', () => {
