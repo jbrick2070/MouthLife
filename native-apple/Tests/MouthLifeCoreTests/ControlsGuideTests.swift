@@ -32,15 +32,24 @@ final class ControlsGuideTests: XCTestCase {
     func testHowButtonsWork() {
         for v in Self.guide["block"] as! [[String: Any]] {
             let got = ControlsGuide.howButtonsWork(env(v["env"] as! [String: Any]), input: ControlsGuide.Input(rawValue: v["input"] as! String)!,
-                                                   scrubMode: ScrubMode(rawValue: v["scrubMode"] as! String)!)
+                                                   scrubMode: ScrubMode(rawValue: v["scrubMode"] as! String)!,
+                                                   flossMode: (v["flossMode"] as? String).flatMap(FlossMode.init(rawValue:)) ?? .tap,
+                                                   surgeMode: (v["surgeMode"] as? String).flatMap(SurgeMode.init(rawValue:)) ?? .press,
+                                                   surgeAutoFireAvailable: v["surgeAutoFireAvailable"] as? Bool ?? ControlModel.surgeAutoFireAvailable)
             let e = v["expect"] as! [String: Any]
-            XCTAssertEqual(got.touchLine, e["touchLine"] as! Bool, v["name"] as! String)
-            if let scrub = e["scrub"] as? [String: Any] {
-                XCTAssertEqual(got.scrub?.choices.map(\.rawValue), scrub["choices"] as? [String], v["name"] as! String)
-                XCTAssertEqual(got.scrub?.value.rawValue, scrub["value"] as? String, v["name"] as! String)
-            } else {
-                XCTAssertNil(got.scrub, v["name"] as! String)
+            let name = v["name"] as! String
+            XCTAssertEqual(got.touchLine, e["touchLine"] as! Bool, name)
+            func same(_ choices: [String]?, _ value: String?, _ key: String) {
+                if let want = e[key] as? [String: Any] {
+                    XCTAssertEqual(choices, want["choices"] as? [String], "\(name): \(key)")
+                    XCTAssertEqual(value, want["value"] as? String, "\(name): \(key)")
+                } else {
+                    XCTAssertNil(choices, "\(name): \(key)")
+                }
             }
+            same(got.scrub?.choices.map(\.rawValue), got.scrub?.value.rawValue, "scrub")
+            same(got.floss?.choices.map(\.rawValue), got.floss?.value.rawValue, "floss")
+            same(got.surge?.choices.map(\.rawValue), got.surge?.value.rawValue, "surge")
         }
     }
 

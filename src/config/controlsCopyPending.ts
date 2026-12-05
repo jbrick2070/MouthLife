@@ -18,8 +18,6 @@
  * code and are not listed either.
  */
 export const CONTROLS_COPY_PENDING: Readonly<Record<string, string>> = {
-  // 2.7 / 2.8: remap rows, capture, conflicts, refusals, resets and the options they add
-  'controls.rowHint': 'Double-tap to change',
   'controls.compact.more': 'All controls',
   'controls.option.swapSticks': 'Swap sticks',
 
