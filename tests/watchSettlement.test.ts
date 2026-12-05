@@ -88,6 +88,102 @@ for (const row of FIXTURE.rows) {
   });
 }
 
+// ------------------------------------------------------------------ found after the fixtures
+
+describe('Q4 after an E5 retry at start (W6 review): the note still comes before watch brushes', () => {
+  it('a start whose erase retry lands pays the phone note, then the watch brush', async () => {
+    const world = new World(FIXTURE.macros);
+    await world.run([
+      { use: 'fresh' },
+      // E5: the journal does not take the erase; the fresh save holds it
+      { do: 'journal', fail: 'erased', times: 99 },
+      { do: 'erase' },
+      { do: 'flush' },
+      { do: 'advance', sec: 600 },
+      // in the fresh lineage: one full brush paid, so one full slot is left today; then a phone brush
+      // left as a note and a watch brush the journal holds: whichever is paid first takes the slot
+      { do: 'phoneBrush', id: 'P0' },
+      { do: 'phoneBrush', id: 'P1', noteOnly: true },
+      { do: 'watch', id: 'B' },
+      { do: 'receive' },
+      { do: 'kill' },
+      // E6 at the next start: the retry lands, the pass starts again from a fresh snapshot
+      { do: 'journal', fail: 'erased', times: 0 },
+      { do: 'start' },
+    ]);
+    world.check({ header: { eraseId: 'e1' }, save: { eraseId: 'e1', answers: { B: 'tip5' } }, note: false, pays: { B: 1 } });
+    await world.finalInvariants();
+  }, 20_000);
+
+  it('a start whose snapshot fails leaves its start work to the next drain, still before the watch brush', async () => {
+    const world = new World(FIXTURE.macros);
+    await world.run([
+      { use: 'fresh' },
+      { do: 'phoneBrush', id: 'P0' },
+      { do: 'phoneBrush', id: 'P1', noteOnly: true },
+      { do: 'kill' },
+      // the listener appends B with the page dead
+      { do: 'watch', id: 'B' },
+      { do: 'receive' },
+      // the start's snapshot fails; the next drain reads one
+      { do: 'journal', fail: 'snapshot', times: 1 },
+      { do: 'start' },
+      { do: 'drain' },
+    ]);
+    world.check({ save: { answers: { B: 'tip5' } }, note: false, pays: { B: 1 } });
+    await world.finalInvariants();
+  }, 20_000);
+});
+
+describe('T4 at a new erase (W6 review): an answered entry the save lost is still carried', () => {
+  it('the fresh save carries the journal answer of a full brush whose payment a rollback lost', async () => {
+    const world = new World(FIXTURE.macros);
+    await world.run([
+      { use: 'fresh' },
+      { use: 'paidA' },
+      { do: 'kill' },
+      // the save loses A's payment; the start cannot read the journal, so nothing is re-paid yet
+      { do: 'rollback', key: 'save', to: 'fresh' },
+      { do: 'journal', fail: 'snapshot', times: 1 },
+      { do: 'start' },
+      // Erase Save once the journal answers: A is answered (not terminal) in the snapshot it reads
+      { use: 'erased' },
+    ]);
+    world.check({ header: { eraseId: 'e1' }, save: { eraseId: 'e1', ions: 0, answers: { A: 'full100' } }, journal: { A: { state: 'terminal', answer: 'full100' } } });
+    await world.finalInvariants();
+  }, 20_000);
+});
+
+describe('E4 with a brush paid after the erase (W6 review): the re-erase carries terminal answers only', () => {
+  it('a rollback to the pre-erase save re-pays the later brush once (N9), never takes its lost answer as paid', async () => {
+    const world = new World(FIXTURE.macros);
+    await world.run([
+      { use: 'fresh' },
+      { use: 'paidA' },
+      { do: 'mark', as: 'beforeErase' },
+      { use: 'erased' },
+      { do: 'advance', sec: 600 },
+      // B is paid into the fresh save F; the journal holds its answer (not terminal)
+      { do: 'watch', id: 'B' },
+      { do: 'receive' },
+      { do: 'drain' },
+      { do: 'watchSync' },
+      { do: 'flush' },
+      { do: 'kill' },
+      // the WebView save goes back to before the erase (E4): rule 3 erases again
+      { do: 'rollback', key: 'save', to: 'beforeErase' },
+      { do: 'start' },
+    ]);
+    world.check({
+      header: { eraseId: 'e1' },
+      save: { eraseId: 'e1', ions: 100, stamps: 1, answers: { B: 'full100' } },
+      pays: { A: 1, B: 2 },
+      journal: { A: { state: 'terminal' } },
+    });
+    await world.finalInvariants();
+  }, 20_000);
+});
+
 // ------------------------------------------------------------------ the two unit rows
 
 const T0 = 1_800_000_000_000;

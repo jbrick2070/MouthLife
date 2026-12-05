@@ -229,18 +229,24 @@ export class WatchSettlement {
       await this.recoverPhoneBrush();
       return;
     }
-    let first = true;
+    // The start's own work (kept copies, then the phone's note) runs in the first pass that gets
+    // past reconciliation: a pass that ends at an erase retry ('restart', E5 then E6) or at a failed
+    // snapshot has not done it yet, and the note still comes before watch brushes (Q4; W6 review),
+    // in this start's later passes or the next drain's.
+    this.startWorkDone = false;
     for (let pass = 0; pass < MAX_PASSES; pass++) {
-      const end = await this.onePass(first);
+      const end = await this.onePass(!this.startWorkDone);
       if (end === 'rerun') this.rerun = true;
       if (end !== 'restart') return;
-      first = false;
     }
   }
 
+  /** No start is owed its kept copies and phone note (true until a start pass begins). */
+  private startWorkDone = true;
+
   private async passes(): Promise<void> {
     for (let pass = 0; pass < MAX_PASSES; pass++) {
-      const end = await this.onePass(false);
+      const end = await this.onePass(!this.startWorkDone);
       if (end === 'rerun') this.rerun = true;
       if (end !== 'restart') return;
     }
@@ -261,6 +267,7 @@ export class WatchSettlement {
     if (atStart) {
       await this.keptCopies(snap);
       await this.recoverPhoneBrush();
+      this.startWorkDone = true;
     }
     const ids = new Set(snap.entries.map((e) => e.id));
     const byN = (a: WatchJournalEntry, b: WatchJournalEntry): number => a.n - b.n;
