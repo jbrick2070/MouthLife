@@ -54,7 +54,10 @@ the pre-code review says, their results pick the dialog strategy and do not bloc
 
 - The GameController adapter (`MenuPadNavigator`) and the single pad owner with `stage` and
   `menu(screen)` routes. They need `MacStageGamepad.swift`/`StageGamepad.swift` and the viewport's
-  menu-route predicate, which lane M owns during 2.4.
+  menu-route predicate, which lane M owns during 2.4. The seam is ready on this side: the owner's
+  menu route turns the 16 standard values it already reads into
+  `MenuPadSample(padValues:stickX:stickY:)` (fixed menu buttons only), calls
+  `PadCursorController.active?.enter(_:)` on the handoff and then `step(_:now:)` with a steady clock.
 - Registering the pause card's Resume, Controls and Exit, and applying the Menu rule in
   `ArcadeHudView.swift`, after M.
 - S2, S4 and S5 by hand (M12), and X14 as an XCUITest with a DEBUG-only pad-injection hook.

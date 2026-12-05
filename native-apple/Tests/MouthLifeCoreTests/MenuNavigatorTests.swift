@@ -125,6 +125,34 @@ final class MenuNavigatorTests: XCTestCase {
         }
     }
 
+    /// The seam for the single pad owner (lane M's 2.4 adapter): it already reads the 16 standard
+    /// values for `PadButtons`, and the menu route hands the same values here. Only the fixed menu
+    /// buttons count: A, B, LB, RB, Menu and the D-pad, plus the left stick.
+    func testTheStandardPadValuesGiveTheFixedMenuSample() {
+        func values(_ on: [Int], level: Double = 1) -> [Double] {
+            (0..<16).map { on.contains($0) ? level : 0 }
+        }
+        XCTAssertEqual(MenuPadSample(padValues: values([0]), stickX: 0, stickY: 0), MenuPadSample(a: true))
+        XCTAssertEqual(MenuPadSample(padValues: values([1]), stickX: 0, stickY: 0), MenuPadSample(b: true))
+        XCTAssertEqual(MenuPadSample(padValues: values([4, 5]), stickX: 0, stickY: 0), MenuPadSample(lb: true, rb: true))
+        XCTAssertEqual(MenuPadSample(padValues: values([9]), stickX: 0, stickY: 0), MenuPadSample(menu: true))
+        XCTAssertEqual(MenuPadSample(padValues: values([12, 13, 14, 15]), stickX: 0, stickY: 0),
+                       MenuPadSample(up: true, down: true, left: true, right: true))
+        XCTAssertEqual(MenuPadSample(padValues: values([2, 3, 6, 7, 8, 10, 11]), stickX: 0, stickY: 0), .neutral,
+                       "X, Y, the triggers, View and the stick clicks are not menu buttons")
+        XCTAssertEqual(MenuPadSample(padValues: values([0], level: 0.49), stickX: 0, stickY: 0), .neutral, "a button is held at 0.5 or more")
+        XCTAssertEqual(MenuPadSample(padValues: values([0], level: 0.5), stickX: 0, stickY: 0), MenuPadSample(a: true))
+        XCTAssertEqual(MenuPadSample(padValues: [], stickX: 0.4, stickY: 0.8), MenuPadSample(stickX: 0.4, stickZ: -0.8),
+                       "the stick's up is negative z, as on the web; missing values are released")
+        XCTAssertEqual(MenuPadSample(padValues: values([0]), stickX: 0, stickY: 0, connected: false), MenuPadSample(connected: false, a: true))
+
+        // Fed through the reader, a stick pushed up moves up and Menu is Menu.
+        var reader = MenuPadReader()
+        reader.arm(MenuPadSample(padValues: [], stickX: 0, stickY: 0))
+        XCTAssertEqual(reader.read(MenuPadSample(padValues: [], stickX: 0, stickY: 0.9), now: 0), .up)
+        XCTAssertEqual(reader.read(MenuPadSample(padValues: values([9]), stickX: 0, stickY: 0), now: 0.1), .menu)
+    }
+
     func testThePadMapIsFixedAndNeverReadsTheRemapTable() throws {
         let src = try String(contentsOf: ControlMergeTests.root.appendingPathComponent("native-apple/Sources/MouthLifeCore/Controls/MenuNavigator.swift"), encoding: .utf8)
         for needle in ["BindingTable", "ControlModel", "effectiveTable", "ControlResolver", "UserDefaults"] {

@@ -47,6 +47,20 @@ public struct MenuPadSample: Equatable, Sendable {
     }
 
     public static let neutral = MenuPadSample()
+
+    /// The menu sample from the controller's 16 values in standard order (`PadButtons.Element`), as
+    /// the single pad owner already reads them, and the left stick (`stickY` positive up, as
+    /// `GCControllerDirectionPad` gives it). Only the fixed menu buttons count: A, B, LB, RB, Menu and
+    /// the D-pad, each held at 0.5 or more. Missing values are released.
+    public init(padValues values: [Double], stickX: Double, stickY: Double, connected: Bool = true) {
+        func held(_ element: PadButtons.Element) -> Bool {
+            let i = element.rawValue
+            return i < values.count && values[i] >= 0.5
+        }
+        self.init(connected: connected, a: held(.buttonA), b: held(.buttonB), lb: held(.leftShoulder), rb: held(.rightShoulder),
+                  menu: held(.buttonMenu), up: held(.dpadUp), down: held(.dpadDown), left: held(.dpadLeft), right: held(.dpadRight),
+                  stickX: stickX, stickZ: -stickY)
+    }
 }
 
 /// Controller samples to menu commands, one command at most per sample.
