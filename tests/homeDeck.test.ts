@@ -58,7 +58,7 @@ describe("Home's deck", () => {
       en: ['2-Min Brush', 'Floss', 'Floss • Rinse'],
       es: ['2 min Cepillo', 'Hilo', 'Hilo • Enjuague'],
       fr: ['2 min Brosse', 'Fil', 'Fil • Rinçage'],
-      ja: ['2分 歯みがき', 'ピック', 'ピック・洗口液'],
+      ja: ['2分 歯磨き', 'フロス', 'フロス・うがい'],
       zh: ['2分钟 刷牙', '牙线', '牙线·漱口水'],
       ko: ['2분 양치', '치실픽', '치실픽·가글'],
       pt: ['2 min Escova', 'Fio', 'Fio • Enxaguante'],

@@ -289,7 +289,7 @@ describe('8-language coach copy', () => {
       en: ['Start Flossing', 'Start Rinse', 'READY TO FLOSS?', 'READY TO RINSE?'],
       es: ['Empezar Hilo', 'Empezar Enjuague', '¿LISTO PARA EL HILO?', '¿LISTO PARA ENJUAGAR?'],
       fr: ['Commencer le Fil', 'Commencer le Rinçage', 'PRÊT POUR LE FIL ?', 'PRÊT À RINCER ?'],
-      ja: ['フロス開始', '洗口開始', 'フロスの準備OK？', '洗口の準備OK？'],
+      ja: ['フロス開始', 'うがい開始', 'フロスの準備OK？', 'うがいの準備OK？'],
       zh: ['开始用牙线', '开始漱口', '准备好用牙线了吗？', '准备好漱口了吗？'],
       ko: ['치실 시작', '가글 시작', '치실 준비됐나요?', '가글 준비됐나요?'],
       pt: ['Começar Fio Dental', 'Começar Enxágue', 'PRONTO PARA O FIO?', 'PRONTO PARA ENXAGUAR?'],
@@ -490,7 +490,7 @@ describe('String Floss in every language (agy review BUG-17; twin: testStringFlo
 const STRING_FLOSS_LINES = {
     es: ['HILO DENTAL • DIENTES ARRIBA', 'HILO DENTAL • DIENTES ABAJO', 'ABRAZA CADA LADO EN FORMA DE C'],
     fr: ['FIL DENTAIRE • DENTS DU HAUT', 'FIL DENTAIRE • DENTS DU BAS', 'ENTOUREZ CHAQUE DENT EN C'],
-    ja: ['デンタルフロス • 上の歯', 'デンタルフロス • 下の歯', 'Cの形で両側の歯をつつむ'],
+    ja: ['デンタルフロス • 上の歯', 'デンタルフロス • 下の歯', 'Cの形で両側の歯を包む'],
     zh: ['牙线 • 上排牙齿', '牙线 • 下排牙齿', '绕成C形贴紧两侧牙面'],
     ko: ['치실 • 윗니', '치실 • 아랫니', 'C자 모양으로 양쪽 치아 감싸기'],
     pt: ['FIO DENTAL • DENTES DE CIMA', 'FIO DENTAL • DENTES DE BAIXO', 'ABRACE OS DOIS LADOS EM C'],

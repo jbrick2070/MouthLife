@@ -309,7 +309,7 @@ final class MouthLifeCoreTests: XCTestCase {
         let rows: [(CoachLanguage, String, String, String)] = [
             (.spanish, "HILO DENTAL • DIENTES ARRIBA", "HILO DENTAL • DIENTES ABAJO", "ABRAZA CADA LADO EN FORMA DE C"),
             (.french, "FIL DENTAIRE • DENTS DU HAUT", "FIL DENTAIRE • DENTS DU BAS", "ENTOUREZ CHAQUE DENT EN C"),
-            (.japanese, "デンタルフロス • 上の歯", "デンタルフロス • 下の歯", "Cの形で両側の歯をつつむ"),
+            (.japanese, "デンタルフロス • 上の歯", "デンタルフロス • 下の歯", "Cの形で両側の歯を包む"),
             (.chinese, "牙线 • 上排牙齿", "牙线 • 下排牙齿", "绕成C形贴紧两侧牙面"),
             (.korean, "치실 • 윗니", "치실 • 아랫니", "C자 모양으로 양쪽 치아 감싸기"),
             (.portuguese, "FIO DENTAL • DENTES DE CIMA", "FIO DENTAL • DENTES DE BAIXO", "ABRACE OS DOIS LADOS EM C"),
