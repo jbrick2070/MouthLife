@@ -9,7 +9,8 @@ import XCTest
 final class StagePadTests: XCTestCase {
     private struct Pad {
         var sampler = PadSampler()
-        var controls = StageControls(stored: nil, platform: .mac)
+        // DESIGN-212 F4: these cases pin the legacy pad map, so they name it now that the defaults are v2.
+        var controls = StageControls(stored: nil, platform: .mac, version: .legacy)
         var mailbox = ControlMailbox()
         var immediates: [ImmediateAction] = []
 
@@ -253,7 +254,7 @@ final class StagePadTests: XCTestCase {
             pad.update(.button(element, 0))
         }
         // A stored table can bind them (2.8): LT Surges through the hysteresis.
-        pad.controls = StageControls(stored: #"{"v":1,"pad":{"surge":["p:3","p:6"]}}"#, platform: .mac)
+        pad.controls = StageControls(stored: #"{"v":1,"pad":{"surge":["p:3","p:6"]}}"#, platform: .mac, version: .legacy)
         pad.update(.button(.leftTrigger, 0.36))
         XCTAssertTrue(pad.step().surgeFire)
     }

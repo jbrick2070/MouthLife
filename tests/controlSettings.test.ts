@@ -112,16 +112,18 @@ describe('controls settings: storage', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('a missing key reads as hold and writes nothing', () => {
-    expect(readControlSettings()).toEqual({ scrubMode: 'hold', scrubWhileMoving: false, scrubWithLeftShift: false });
-    expect(readControlSettings()).toEqual({ scrubMode: 'hold', scrubWhileMoving: false, scrubWithLeftShift: false });
+  it('a missing key reads as auto and writes nothing', () => {
+    // DESIGN-212 F4: under the v2 defaults a missing key is keyboard auto-scrub (owner decision D1).
+    expect(readControlSettings()).toEqual({ scrubMode: 'auto', scrubWhileMoving: true, scrubWithLeftShift: false });
+    expect(readControlSettings()).toEqual({ scrubMode: 'auto', scrubWhileMoving: true, scrubWithLeftShift: false });
     expect(storage.writes).toEqual([]);
   });
 
   it('a corrupt value reads as defaults and is left alone until the player changes something', () => {
     storage.setItem(CONTROLS_STORAGE_KEY, '{{');
     storage.writes.length = 0;
-    expect(readControlSettings().scrubWhileMoving).toBe(false);
+    // DESIGN-212 F4: the defaults are v2, so a corrupt value reads as auto.
+    expect(readControlSettings().scrubWhileMoving).toBe(true);
     expect(storage.writes).toEqual([]);
     expect(storage.get(CONTROLS_STORAGE_KEY)).toBe('{{');
   });
@@ -152,7 +154,8 @@ describe('controls settings: storage', () => {
         },
       },
     });
-    expect(readControlSettings()).toEqual({ scrubMode: 'hold', scrubWhileMoving: false, scrubWithLeftShift: false });
+    // DESIGN-212 F4: unreadable storage reads the v2 defaults (keyboard auto-scrub).
+    expect(readControlSettings()).toEqual({ scrubMode: 'auto', scrubWhileMoving: true, scrubWithLeftShift: false });
     expect(writeScrubWhileMoving(true)).toBe(false);
     expect(writeScrubWithLeftShift(true)).toBe(false);
   });

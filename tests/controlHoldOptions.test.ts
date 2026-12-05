@@ -53,7 +53,8 @@ describe('toggleAutoScrub read-modify-write (A6, §2.7)', () => {
     const mb = new ControlMailbox();
     r.press('k:26', 'dom', true);
     r.press('k:44', 'dom', true);
-    const out = r.toggleAutoScrub('{"v":1,"scrubMode":"hold"}');
+    // DESIGN-212 F4: this pins the legacy read (an unchosen hold is hold), so it names the version.
+    const out = r.toggleAutoScrub('{"v":1,"scrubMode":"hold"}', 'legacy');
     expect(out.scrubMode).toBe('auto');
     // DESIGN-212 F1: a deliberate scrub write also stores scrubModeChosen.
     expect(JSON.parse(out.raw)).toEqual({ v: 1, scrubMode: 'auto', scrubModeBeforeAuto: 'hold', scrubModeChosen: true });
@@ -84,5 +85,77 @@ describe('Fire when full hold-back (A8)', () => {
 describe('defaults version (2.12 prep)', () => {
   it('both editions read the same defaults version', () => {
     expect(CONTROLS_DEFAULTS_VERSION).toBe(fx.bindings.defaultsVersion);
+  });
+});
+
+// DESIGN-212 A42: slice 2.12 flips the defaults to v2 (owner: keyboard auto-scrub on, the controller keeps hold).
+describe('the 2.12 defaults flip (DESIGN-212 A42)', () => {
+  it('both editions play the v2 defaults', () => {
+    expect(CONTROLS_DEFAULTS_VERSION).toBe('v2');
+    expect(fx.bindings.defaultsVersion).toBe('v2');
+  });
+
+  /** The web stage with no controls key: the table and settings InputManager builds. */
+  function freshStage() {
+    const model = parseControlModel(null);
+    const r = new ControlResolver(effectiveTable(model, 'web', CONTROLS_DEFAULTS_VERSION), {
+      scrubMode: model.scrubMode,
+      padScrubMode: model.padScrubMode,
+      flossMode: model.flossMode,
+      surgeMode: model.surgeMode,
+    });
+    return { r, mb: new ControlMailbox() };
+  }
+
+  it("with no key, L ; ' and E Q R and C X Z fire Floss, Surge and Scan", () => {
+    const rows: [string, 'flossFire' | 'surgeFire' | 'scanFire'][] = [
+      ['k:15', 'flossFire'], ['k:8', 'flossFire'], ['k:6', 'flossFire'],
+      ['k:51', 'surgeFire'], ['k:20', 'surgeFire'], ['k:27', 'surgeFire'],
+      ['k:52', 'scanFire'], ['k:21', 'scanFire'], ['k:29', 'scanFire'],
+    ];
+    for (const [token, edge] of rows) {
+      const { r, mb } = freshStage();
+      r.press(token, 'dom', true);
+      r.publish(mb);
+      expect(mb.take()[edge], token).toBe(true);
+    }
+  });
+
+  it('with no key, P pauses', () => {
+    const { r } = freshStage();
+    expect(r.press('k:19', 'dom', true)).toEqual(['pause']);
+  });
+
+  it('with no key, moving with keys scrubs; the stick and the D-pad do not; RT scrubs while held', () => {
+    const keys = freshStage();
+    keys.r.press('k:26', 'dom', true);
+    keys.r.publish(keys.mb);
+    expect(keys.mb.take().scrubWhileMoving, 'W').toBe(true);
+
+    const dpad = freshStage();
+    dpad.r.press('p:12', 'pad', true);
+    dpad.r.publish(dpad.mb);
+    expect(dpad.mb.take().scrubWhileMoving, 'D-pad up').toBe(false);
+
+    const stick = freshStage();
+    stick.r.publish(stick.mb, { stickX: 0, stickZ: 0.5, aimX: 0, aimZ: 0, aimLive: false });
+    expect(stick.mb.take().scrubWhileMoving, 'stick').toBe(false);
+
+    const rt = freshStage();
+    rt.r.press('p:7', 'pad', true);
+    rt.r.publish(rt.mb);
+    expect(rt.mb.take().scrubHeld, 'RT').toBe(true);
+  });
+
+  it("with no key, RB turns the controller's auto-scrub on first, and the keyboard's stays on", () => {
+    const { r } = freshStage();
+    expect(r.press('p:5', 'pad', true)).toEqual(['toggleAutoScrub']);
+    const out = r.toggleAutoScrub(null, CONTROLS_DEFAULTS_VERSION, 'pad');
+    expect(out.scrubMode).toBe('auto');
+    expect(r.padScrubMode).toBe('auto');
+    expect(r.scrubMode).toBe('auto');
+    const stored = parseControlModel(out.raw);
+    expect(stored.padScrubMode).toBe('auto');
+    expect(stored.scrubMode).toBe('auto');
   });
 });

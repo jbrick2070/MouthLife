@@ -141,7 +141,8 @@ describe('Arcade finale input isolation', () => {
     input.onHomeGamepadSample = vi.fn();
     input.onMissionReportGamepadSample = vi.fn();
     input.onPauseRequested = vi.fn();
-    const held = { ...neutral, ...a, stickX: 1, moveX: 1, aimX: 1, anyInput: true };
+    // DESIGN-212 F4: A and RT held, since the v2 table scrubs with RT (A was the legacy scrub button).
+    const held = { ...neutral, ...a, buttons: 1 | (1 << 7), stickX: 1, moveX: 1, aimX: 1, anyInput: true };
     const camera = new PerspectiveCamera();
     const command = () => input.sampleSessionCommand(camera, { x: 0, z: 0 }, 0, false, 1 / 60);
     const idleCommand = {

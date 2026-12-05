@@ -168,7 +168,9 @@ function controllerPage(focused = true, visibilityState = 'visible', nativeFocus
 
 describe('controller input after a foreground interruption', () => {
   const rest = [0, 0, 0, 0];
-  const held = [0, 1, 2, 3, 9, 14, 15];
+  // DESIGN-212 F4: the v2 pad map (RT 7 scrubs, A 0 Flosses, X 2 Scans, Y 3 Surges; LB 4 and LT 6 are the
+  // Floss and Surge aliases), so every gameplay button is held here as the legacy [0, 1, 2, 3] was.
+  const held = [0, 2, 3, 7, 9, 14, 15];
   const neutral = {
     moveX: 0, moveZ: 0, scrubHeld: false, aimWorldPos: null,
     fireFlossRequested: false, fireDiscloseRequested: false, fireRinseRequested: false,
@@ -194,9 +196,9 @@ describe('controller input after a foreground interruption', () => {
     'clears input immediately and suppresses polls on %s', (source) => {
       const p = controllerPage();
       p.poll(controller(0));
-      p.poll(controller(0, [1, 0, 0, -1], [0]));
+      p.poll(controller(0, [1, 0, 0, -1], [7])); // DESIGN-212 F4: RT scrubs under v2 (A was legacy scrub)
       expect(p.sample()).toMatchObject({ moveX: 1, scrubHeld: true });
-      p.poll(controller(0, [1, 0, 0, -1], [0, 1, 2, 3]));
+      p.poll(controller(0, [1, 0, 0, -1], [0, 2, 3, 7]));
       p.keyDown('KeyW');
       p.input.setVirtualStick(0, 1, true);
       if (source === 'window blur') p.blur();
@@ -273,7 +275,7 @@ describe('controller input after a foreground interruption', () => {
     const p = controllerPage(true, 'visible', true);
     p.input.setNativeGamepadWindowFocused(true);
     p.poll(controller(0));
-    p.poll(controller(0, [1, 0, 0, -1], [0, 1, 2, 3]));
+    p.poll(controller(0, [1, 0, 0, -1], [0, 2, 3, 7])); // DESIGN-212 F4: the v2 scrub, Floss, Scan and Surge buttons
     p.keyDown('KeyE');
     p.keyDown('KeyW');
     p.input.setVirtualStick(0, -0.5, true);
@@ -297,7 +299,7 @@ describe('controller input after a foreground interruption', () => {
     expect(p.sample()).toMatchObject(neutral);
     expect(p.pause).not.toHaveBeenCalled();
     p.poll(controller(0));
-    p.poll(controller(0, [1, 0, 0, -1], [0, 1, 2, 3]));
+    p.poll(controller(0, [1, 0, 0, -1], [0, 2, 3, 7])); // DESIGN-212 F4: the v2 scrub, Floss, Scan and Surge buttons
     expect(p.sample()).toMatchObject({
       moveX: 1, scrubHeld: true, aimWorldPos: { x: 0, z: -4.5 },
       fireFlossRequested: true, fireRinseRequested: true, fireDiscloseRequested: true,
@@ -308,7 +310,7 @@ describe('controller input after a foreground interruption', () => {
     const p = controllerPage();
     const connected = controller(0);
     p.poll(connected);
-    p.poll(controller(0, [1, 0, 0, -1], [0, 2]));
+    p.poll(controller(0, [1, 0, 0, -1], [0, 7])); // DESIGN-212 F4: v2 Floss is A and scrub is RT
     p.disconnect(0, connected.id!);
     expect(p.sample()).toMatchObject({ ...neutral, fireFlossRequested: true });
     expect(p.sample()).toMatchObject(neutral);
@@ -317,7 +319,7 @@ describe('controller input after a foreground interruption', () => {
   it('gives the clock a neutral command before the first return poll and rearms groups independently', () => {
     const p = controllerPage();
     p.poll(controller(0));
-    p.poll(controller(0, [1, 0, 0, -1], [0, 1, 2, 3, 14, 15]));
+    p.poll(controller(0, [1, 0, 0, -1], [0, 2, 3, 7, 14, 15])); // DESIGN-212 F4: the v2 gameplay buttons
     p.blur();
     p.focus();
 
@@ -332,16 +334,17 @@ describe('controller input after a foreground interruption', () => {
     expect(p.sample()).toMatchObject(neutral);
     expect(p.pause).not.toHaveBeenCalled();
 
-    // A may hand off to RT, and X/Y may hand off to their bumpers, without releasing the group.
-    p.poll(controller(0, [0, 0, 0, -1], [1, 4, 5, 9, 15], .8));
+    // DESIGN-212 F4 (v2 groups): RT may ease to .8, and A/Y may hand off to their aliases LB/LT, without
+    // releasing the group (legacy: A to RT, X/Y to their bumpers).
+    p.poll(controller(0, [0, 0, 0, -1], [2, 4, 6, 9, 15], .8));
     expect(p.sample()).toMatchObject(neutral);
-    p.poll(controller(0, [-1, 0, 0, -1], [1, 4, 5, 9, 15], .8));
+    p.poll(controller(0, [-1, 0, 0, -1], [2, 4, 6, 9, 15], .8));
     expect(p.sample()).toMatchObject({ ...neutral, moveX: -1 });
-    p.poll(controller(0, rest, [1, 4, 5, 9]));
-    p.poll(controller(0, [0, 0, 1, 0], [0, 1, 4, 5, 9, 12]));
+    p.poll(controller(0, rest, [2, 4, 6, 9]));
+    p.poll(controller(0, [0, 0, 1, 0], [2, 4, 6, 7, 9, 12]));
     expect(p.sample()).toMatchObject({ ...neutral, moveZ: -1, scrubHeld: true, aimWorldPos: { x: 4.5, z: 0 } });
     p.poll(controller(0));
-    p.poll(controller(0, [0, 0, 1, 0], [1, 2, 3]));
+    p.poll(controller(0, [0, 0, 1, 0], [0, 2, 3]));
     expect(p.sample()).toMatchObject({
       fireFlossRequested: true, fireDiscloseRequested: true, fireRinseRequested: true,
       aimWorldPos: { x: 4.5, z: 0 },
@@ -392,10 +395,10 @@ describe('controller input after a foreground interruption', () => {
     p.blur();
     p.disconnect(2, b.id!);
     p.focus();
-    p.poll(controller(0, [0, -1, 0, 0], [1]), null, b);
+    p.poll(controller(0, [0, -1, 0, 0], [2]), null, b); // DESIGN-212 F4: v2 Scan is X (legacy B)
     expect(p.sample()).toMatchObject(neutral);
     p.poll(a, null, b);
-    p.poll(controller(0, [0, -1, 0, 0], [1]), null, b);
+    p.poll(controller(0, [0, -1, 0, 0], [2]), null, b);
     expect(p.sample()).toMatchObject({ moveX: 0, moveZ: -1, fireDiscloseRequested: true });
   });
 

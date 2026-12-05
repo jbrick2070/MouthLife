@@ -21,8 +21,11 @@ final class ControlsRemapTests: XCTestCase {
         return ControlsRemap(raw: b.raw, platform: platform, version: b.version)
     }
 
+    /// DESIGN-212 F4: the screen-step cases below were written on the legacy rows (E Flosses, one key per
+    /// action), so they name that version now that the defaults are v2; the v2 rows run through the shared
+    /// vectors and `testTheDefaultsComeFromTheDefaultsVersion`.
     private func mac(_ raw: String? = nil) -> ControlsRemap {
-        ControlsRemap(raw: raw, platform: .mac, version: ControlModel.defaultsVersion)
+        ControlsRemap(raw: raw, platform: .mac, version: .legacy)
     }
 
     private func screenSource() throws -> String {
@@ -306,7 +309,7 @@ final class ControlsRemapTests: XCTestCase {
         r.askReset(.all)
         XCTAssertEqual(r.confirmReset(), .stored)
         XCTAssertEqual(r.announcement, .allReset)
-        let m = ControlModel.parse(r.raw)
+        let m = ControlModel.parse(r.raw, version: r.version) // DESIGN-212 F4: read with the screen's (legacy) version
         XCTAssertTrue(m.kbm.isEmpty && m.pad.isEmpty)
         XCTAssertEqual(m.scrubMode, .hold)
         XCTAssertEqual(m.flossMode, ControlModel().flossMode)
@@ -360,8 +363,8 @@ final class ControlsRemapTests: XCTestCase {
     // MARK: The default table in force
 
     func testTheDefaultsComeFromTheDefaultsVersion() throws {
-        XCTAssertEqual(mac().version, ControlModel.defaultsVersion)
         XCTAssertEqual(ControlsRemap(raw: nil, platform: .mac).version, ControlModel.defaultsVersion)
+        XCTAssertEqual(ControlsRemap(raw: nil, platform: .mac).version, .v2, "DESIGN-212 F4: 2.12 flips the screen's defaults")
         XCTAssertEqual(ControlsRemap(raw: nil, platform: .mac, version: .v2).defaults, ControlBindings.defaults(.lsemi, .mac))
         XCTAssertEqual(ControlsRemap(raw: #"{"v":1,"preset":"jkl"}"#, platform: .mac, version: .v2).defaults, ControlBindings.defaults(.jkl, .mac))
         let src = try screenSource()

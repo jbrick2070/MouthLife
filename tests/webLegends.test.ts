@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TUTORIAL_BUTTON_CAPS, TUTORIAL_PAGES, tutorialControlsFor, tutorialPageIndex } from '../src/config/tutorial';
-import { effectiveTable, parseControlModel } from '../src/engine/controls/controlBindings';
+import { controlDefaults, effectiveTable, parseControlModel } from '../src/engine/controls/controlBindings';
 import { labelsFromLayoutMap, WebKeyLabels, webKeyLabels } from '../src/engine/controls/webKeyLabels';
 import { InputManager } from '../src/engine/InputManager';
 import { CatalogMatcher } from '../src/i18n/uiTranslator';
@@ -47,7 +47,9 @@ afterEach(() => {
 const read = (p: string) => readFileSync(join(__dirname, '..', p), 'utf8');
 const legacy = effectiveTable(parseControlModel(null), 'web', 'legacy');
 const table = (stored: object) => effectiveTable(parseControlModel(JSON.stringify({ v: 1, scrubMode: 'hold', ...stored })), 'web', 'legacy');
-const us = (over: Partial<Parameters<typeof legendContext>[0]> = {}) => legendContext({ table: legacy, scheme: 'wasd', family: 'xbox', ...over });
+// DESIGN-212 F4: the defaults in force are v2 now, so the legacy legends name their own defaults (the right-click fallback rule).
+const us = (over: Partial<Parameters<typeof legendContext>[0]> = {}) =>
+  legendContext({ table: legacy, scheme: 'wasd', family: 'xbox', defaults: controlDefaults('legacy', 'web'), ...over });
 /** AZERTY: the keys at W, A, Q, M and ' print Z, Q, A, , and ù. */
 const AZERTY = { 'k:26': 'Z', 'k:4': 'Q', 'k:20': 'A', 'k:51': 'M', 'k:52': 'Ù', 'k:16': ',' };
 const de = new CatalogMatcher(JSON.parse(read('src/i18n/locales/de.json')));

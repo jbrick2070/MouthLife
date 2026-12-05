@@ -34,9 +34,12 @@ final class LeftShiftTests: XCTestCase {
         XCTAssertNil(off.action("k:225"))
         XCTAssertEqual(on.action("k:225"), .scrub)
         XCTAssertNil(on.action("k:229"), "Right Shift is never added")
+        // DESIGN-212 F4: the defaults are v2, so the other keys read the v2 table (L now Flosses), with or without Left Shift.
+        let v2 = ControlBindings.defaults(.lsemi, .mac)
         for hid in [26, 44, 8, 41, 15].map(HID.init(rawValue:)) {
-            XCTAssertEqual(off.action(hid.token), ControlBindings.legacyMacAction(hid: hid), hid.token)
-            XCTAssertEqual(on.action(hid.token), ControlBindings.legacyMacAction(hid: hid), hid.token)
+            let expected = ControlAction.allCases.first { v2[.kbm, $0].contains(hid.token) }
+            XCTAssertEqual(off.action(hid.token), expected, hid.token)
+            XCTAssertEqual(on.action(hid.token), expected, hid.token)
         }
     }
 

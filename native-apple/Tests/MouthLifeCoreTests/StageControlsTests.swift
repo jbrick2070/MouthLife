@@ -11,6 +11,8 @@ final class StageControlsTests: XCTestCase {
 
     private static let w = "k:26", e = "k:8", l = "k:15", space = "k:44", esc = "k:41", up = "k:82"
     private static let leftShift = "k:225", rightShift = "k:229"
+    /// No input under the v2 defaults: keyboard auto-scrub is a setting level the mailbox keeps (DESIGN-212 F4).
+    private static let idle: ControlMailbox = { var m = ControlMailbox(); m.scrubWhileMoving = true; return m }()
 
     private func take(_ c: inout StageControls, _ mb: inout ControlMailbox) -> ControlMailbox {
         c.publish(into: &mb)
@@ -26,8 +28,64 @@ final class StageControlsTests: XCTestCase {
             XCTAssertEqual(c.table, ControlBindings.effectiveTable(ControlModel.parse(raw), platform: .mac, version: ControlModel.defaultsVersion), name)
             XCTAssertEqual(StageControls.table(stored: raw, platform: .mac), c.table, name)
         }
-        XCTAssertEqual(ControlModel.defaultsVersion, .legacy, "2.4 routes the legacy defaults; 2.12 flips them")
-        XCTAssertEqual(StageControls(stored: nil, platform: .mac).table, ControlBindings.defaults(.legacy, .mac))
+        // DESIGN-212 F4: 2.12 flips the defaults to v2 (the stage reads them through the one constant).
+        XCTAssertEqual(ControlModel.defaultsVersion, .v2, "2.4 routed the legacy defaults; 2.12 flips them")
+        XCTAssertEqual(StageControls(stored: nil, platform: .mac).table, ControlBindings.defaults(.lsemi, .mac))
+    }
+
+    // MARK: DESIGN-212 A42: the 2.12 defaults flip (keyboard auto-scrub on, the controller keeps hold)
+
+    func testA42WithNoKeyLSemiQuoteEQRAndCXZFireFlossSurgeAndScan() {
+        let rows: [(String, KeyPath<ControlMailbox, Bool>)] = [
+            ("k:15", \.flossFire), ("k:8", \.flossFire), ("k:6", \.flossFire),
+            ("k:51", \.surgeFire), ("k:20", \.surgeFire), ("k:27", \.surgeFire),
+            ("k:52", \.scanFire), ("k:21", \.scanFire), ("k:29", \.scanFire),
+        ]
+        for (token, edge) in rows {
+            var c = StageControls(stored: nil, platform: .mac)
+            var mb = ControlMailbox()
+            _ = c.press(token, lane: .appkit, fresh: true)
+            XCTAssertTrue(take(&c, &mb)[keyPath: edge], token)
+        }
+    }
+
+    func testA42WithNoKeyPPausesOnTheMac() {
+        var c = StageControls(stored: nil, platform: .mac)
+        XCTAssertEqual(c.press("k:19", lane: .appkit, fresh: true), [.pause])
+    }
+
+    func testA42WithNoKeyMovingWithKeysScrubsTheStickAndDPadDoNotRTScrubsWhileHeld() {
+        var keys = StageControls(stored: nil, platform: .mac)
+        var mb = ControlMailbox()
+        _ = keys.press(Self.w, lane: .appkit, fresh: true)
+        XCTAssertTrue(take(&keys, &mb).scrubWhileMoving, "W")
+
+        var dpad = StageControls(stored: nil, platform: .mac)
+        mb = ControlMailbox()
+        _ = dpad.press("p:12", lane: .pad, fresh: true)
+        XCTAssertFalse(take(&dpad, &mb).scrubWhileMoving, "D-pad up")
+
+        var stick = StageControls(stored: nil, platform: .mac)
+        mb = ControlMailbox()
+        stick.setSticks(move: Vec2(x: 0, z: 0.5), aim: .zero)
+        XCTAssertFalse(take(&stick, &mb).scrubWhileMoving, "stick")
+
+        var rt = StageControls(stored: nil, platform: .mac)
+        mb = ControlMailbox()
+        _ = rt.press("p:7", lane: .pad, fresh: true)
+        XCTAssertTrue(take(&rt, &mb).scrubHeld, "RT")
+    }
+
+    func testA42WithNoKeyRBTurnsTheControllersAutoScrubOnAndTheKeyboardsStaysOn() {
+        var c = StageControls(stored: nil, platform: .mac)
+        XCTAssertEqual(c.press("p:5", lane: .pad, fresh: true), [.toggleAutoScrub])
+        let out = c.toggleAutoScrub(stored: nil)
+        XCTAssertEqual(out.scrubMode, .auto)
+        XCTAssertEqual(c.settings.padScrubMode, .auto)
+        XCTAssertEqual(c.settings.scrubMode, .auto)
+        let stored = ControlModel.parse(out.raw)
+        XCTAssertEqual(stored.padScrubMode, .auto)
+        XCTAssertEqual(stored.scrubMode, .auto)
     }
 
     // MARK: DESIGN-212 A41: the version is threaded through
@@ -72,7 +130,7 @@ final class StageControlsTests: XCTestCase {
     // MARK: Keyboard on lane appkit, legacy table
 
     func testLegacyKeysLDoesNothingEFlossesARepeatDoesNothing() {
-        var c = StageControls(stored: nil, platform: .mac)
+        var c = StageControls(stored: nil, platform: .mac, version: .legacy) // DESIGN-212 F4: names the legacy table it pins
         var mb = ControlMailbox()
         XCTAssertNil(c.action(Self.l))
         XCTAssertEqual(c.press(Self.l, lane: .appkit, fresh: true), [])
@@ -105,7 +163,7 @@ final class StageControlsTests: XCTestCase {
         _ = c.press(Self.w, lane: .appkit, fresh: true)
         XCTAssertEqual(take(&c, &mb).moveZ, -1)
         c.letGo() // resetStageInput: pause, a finale, a stage mount, a layout change
-        XCTAssertEqual(take(&c, &mb), ControlMailbox())
+        XCTAssertEqual(take(&c, &mb), Self.idle, "DESIGN-212 F4: only the auto-scrub setting level stays")
         _ = c.press(Self.e, lane: .appkit, fresh: true)
         let after = take(&c, &mb)
         XCTAssertTrue(after.flossFire)
@@ -121,7 +179,7 @@ final class StageControlsTests: XCTestCase {
         var c = StageControls(stored: nil, platform: .mac)
         var mb = ControlMailbox()
         _ = c.press(Self.w, lane: .appkit, fresh: true)
-        _ = c.press("p:0", lane: .pad, fresh: true) // A scrubs (legacy)
+        _ = c.press("p:7", lane: .pad, fresh: true) // DESIGN-212 F4: RT scrubs under v2 (A scrubbed under legacy)
         c.letGo(lane: .appkit) // the playfield lost the keyboard
         let after = take(&c, &mb)
         XCTAssertEqual(after.moveZ, 0)
@@ -195,7 +253,7 @@ final class StageControlsTests: XCTestCase {
     // MARK: Mouse buttons
 
     func testRightClickInTheLegacyGapIsUnboundAndOtherButtonsTooUntilBound() {
-        let c = StageControls(stored: nil, platform: .mac)
+        let c = StageControls(stored: nil, platform: .mac, version: .legacy) // DESIGN-212 F4: the gap exists only in the legacy table
         for token in ["m:1", "m:2", "m:3", "m:4"] { XCTAssertNil(c.action(token), token) }
         let bound = StageControls(stored: #"{"v":1,"kbm":{"floss":["k:8","m:2"],"surge":["k:20","m:4"]}}"#, platform: .mac)
         XCTAssertEqual(bound.action("m:2"), .floss)
@@ -236,7 +294,7 @@ final class StageControlsTests: XCTestCase {
         var mb = ControlMailbox()
         XCTAssertEqual(c.press("k:13", lane: .appkit, fresh: true), [.toggleAutoScrub])
         XCTAssertEqual(c.press("k:14", lane: .appkit, fresh: true), [.controlsOverlay])
-        XCTAssertEqual(take(&c, &mb), ControlMailbox())
+        XCTAssertEqual(take(&c, &mb), Self.idle, "DESIGN-212 F4: only the auto-scrub setting level")
     }
 
     // MARK: Legend signals (R7)
@@ -259,7 +317,7 @@ final class StageControlsTests: XCTestCase {
         XCTAssertEqual(c.legendScheme(nowMs: 12_000), .wasd)
         c.stageMounted()
         XCTAssertFalse(c.keysInUse)
-        _ = c.press(Self.l, lane: .appkit, fresh: true)
+        _ = c.press("k:13", lane: .appkit, fresh: true) // DESIGN-212 F4: L Flosses under v2; J is unbound
         XCTAssertFalse(c.keysInUse, "an unbound key is not a control in use")
     }
 

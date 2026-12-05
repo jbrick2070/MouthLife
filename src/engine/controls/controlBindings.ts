@@ -659,8 +659,8 @@ export function parseControlModel(raw: string | null, version: ControlsDefaultsV
   };
 }
 
-/** The defaults both editions play with: today's (legacy) until slice 2.12 switches to v2. */
-export const CONTROLS_DEFAULTS_VERSION: 'legacy' | 'v2' = 'legacy';
+/** The defaults both editions play with: v2 since slice 2.12 (DESIGN-212 F4), legacy before it. */
+export const CONTROLS_DEFAULTS_VERSION: 'legacy' | 'v2' = 'v2';
 
 /**
  * Surge "Fire when full" ships only once A8 passes in both editions (§2.7; it does, so it is on). While

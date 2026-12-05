@@ -563,7 +563,7 @@ describe('continuous controller input at Pause and controller handoff', () => {
 
   it('clears input synchronously and leaves fresh virtual controls available', () => {
     const { input, hud, poll, sample } = stage();
-    const held = pad([0], [1, 0, 1, 0]);
+    const held = pad([7], [1, 0, 1, 0]); // DESIGN-212 F4: v2 pad map (RT 7 scrubs, A 0 Flosses, X 2 Scans, Y 3 Surges, LB 4 / LT 6 aliases)
     poll();
     poll(held);
     expect(sample()).toMatchObject({ moveX: 1, scrubHeld: true, aimWorldPos: { x: 4.5, z: 0 } });
@@ -587,7 +587,7 @@ describe('continuous controller input at Pause and controller handoff', () => {
 
   it.each(['ARCADE', 'PULP_RESCUE'] as const)('discards gameplay on the Start edges in %s', (mode) => {
     const { hud, poll, sample } = stage(mode);
-    const opening = pad([0, 1, 2, 3, 9], [1, 0, 0, 0]);
+    const opening = pad([0, 2, 3, 7, 9], [1, 0, 0, 0]); // DESIGN-212 F4: v2 pad map (RT 7 scrubs, A 0 Flosses, X 2 Scans, Y 3 Surges, LB 4 / LT 6 aliases)
     poll();
     poll(opening);
     expect(hud.isPaused()).toBe(true);
@@ -599,7 +599,7 @@ describe('continuous controller input at Pause and controller handoff', () => {
 
     poll();
     hud.setPaused(true);
-    const resuming = pad([1, 4, 5, 9, 12], [0, 0, 0, -1], 0.7);
+    const resuming = pad([2, 4, 6, 9, 12], [0, 0, 0, -1], 0.7); // v2: X Scan, LB and LT the Floss and Surge aliases
     poll(resuming);
     expect(hud.isPaused()).toBe(false);
     expect(sample()).toMatchObject({ ...neutral, ...noActions });
@@ -607,13 +607,13 @@ describe('continuous controller input at Pause and controller handoff', () => {
     expect(hud.isPaused()).toBe(false);
     expect(sample()).toMatchObject({ ...neutral, ...noActions });
     poll();
-    poll(pad([1, 4, 5]));
+    poll(pad([2, 4, 6]));
     expect(sample()).toMatchObject({
       fireFlossRequested: true,
       fireRinseRequested: true,
       fireDiscloseRequested: true,
     });
-    poll(pad([1, 4, 5]));
+    poll(pad([2, 4, 6]));
     expect(sample()).toMatchObject(noActions);
   });
 
@@ -656,13 +656,13 @@ describe('continuous controller input at Pause and controller handoff', () => {
 
   it('requires a fresh Start to Resume and neutral continuous controls after reconnect', () => {
     const { input, hud, poll, sample } = stage();
-    const held = pad([0], [1, 0, 1, 0]);
+    const held = pad([7], [1, 0, 1, 0]); // DESIGN-212 F4: v2 pad map (RT 7 scrubs, A 0 Flosses, X 2 Scans, Y 3 Surges, LB 4 / LT 6 aliases)
     poll();
     poll(held);
     hud.setPaused(true);
     poll(null);
     expect(input.isGamepadConnected()).toBe(false);
-    const withStart = pad([0, 1, 9], [1, 0, 1, 0]);
+    const withStart = pad([2, 7, 9], [1, 0, 1, 0]);
     poll(withStart);
     expect(input.isGamepadConnected()).toBe(true);
     expect(hud.isPaused()).toBe(true);
@@ -708,7 +708,7 @@ describe('continuous controller input at Pause and controller handoff', () => {
     const playEffect = vi.fn(async () => {});
     const device = { index: 0, id: 'Xbox', vibrationActuator: { playEffect } };
     poll({ ...pad(), ...device });
-    const active = { ...pad([0, 2], [1, 0, 0, -1]), ...device };
+    const active = { ...pad([0, 7], [1, 0, 0, -1]), ...device }; // DESIGN-212 F4: v2 pad map (RT 7 scrubs, A 0 Flosses, X 2 Scans, Y 3 Surges, LB 4 / LT 6 aliases)
     poll(active);
     disconnect(1, 'Xbox');
     disconnect(0, 'previous controller');
@@ -717,7 +717,7 @@ describe('continuous controller input at Pause and controller handoff', () => {
     input.rumble(0.5, 50);
     expect(playEffect).toHaveBeenCalledOnce();
 
-    poll({ ...pad([0], [1, 0, 0, -1]), ...device });
+    poll({ ...pad([7], [1, 0, 0, -1]), ...device });
     poll(active); // Deliberate Floss edge waiting for the next fixed step.
     input.triggerVirtualDisclose();
     input.setVirtualStick(0, -0.5, false);
@@ -725,13 +725,14 @@ describe('continuous controller input at Pause and controller handoff', () => {
     expect(input.isGamepadConnected()).toBe(false);
     input.rumble(0.5, 50);
     expect(playEffect).toHaveBeenCalledOnce();
+    // DESIGN-212 F4: with no key or button moving, the keyboard's mode applies to the thumb stick, and it is auto under v2.
     expect(sample()).toMatchObject({
-      ...neutral, moveZ: -0.5, fireFlossRequested: true, fireRinseRequested: false, fireDiscloseRequested: true,
+      ...neutral, moveZ: -0.5, scrubHeld: true, fireFlossRequested: true, fireRinseRequested: false, fireDiscloseRequested: true,
     });
     expect(sample()).toMatchObject(noActions);
     input.setVirtualStick(0, 0, false);
 
-    const reconnected = { ...pad([0, 1, 3], [1, 0, 0, -1]), ...device };
+    const reconnected = { ...pad([2, 3, 7], [1, 0, 0, -1]), ...device };
     poll(reconnected);
     expect(input.isGamepadConnected()).toBe(true);
     expect(sample()).toMatchObject({ ...neutral, ...noActions });
@@ -747,9 +748,9 @@ describe('continuous controller input at Pause and controller handoff', () => {
     const oldDevice = { index: 0, id: 'old' };
     const replacement = { index: 0, id: 'new' };
     poll({ ...pad(), ...oldDevice });
-    poll({ ...pad([0, 1], [1, 0, 0, -1]), ...oldDevice });
+    poll({ ...pad([2, 7], [1, 0, 0, -1]), ...oldDevice }); // DESIGN-212 F4: v2 pad map (RT 7 scrubs, A 0 Flosses, X 2 Scans, Y 3 Surges, LB 4 / LT 6 aliases)
     expect(sample()).toMatchObject({ moveX: 1, scrubHeld: true, fireDiscloseRequested: true });
-    const held = { ...pad([0, 2], [0, -1, 1, 0]), ...replacement };
+    const held = { ...pad([0, 7], [0, -1, 1, 0]), ...replacement };
     poll(held);
     expect(sample()).toMatchObject({ ...neutral, ...noActions });
     disconnect(0, 'old');
