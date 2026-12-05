@@ -11,5 +11,15 @@
                 <action android:name="org.mouthlife.plaque.wear.qa.PHONE_SETTINGS" />
             </intent-filter>
         </receiver>
+        <!-- The emulator's stand-in for the phone's answer (W8: the Done face's reward for the
+             Play screenshots, with no phone running). Shell only, as above. -->
+        <receiver
+            android:name="org.mouthlife.plaque.wear.qa.QaPhoneAckReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="org.mouthlife.plaque.wear.qa.PHONE_ACK" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

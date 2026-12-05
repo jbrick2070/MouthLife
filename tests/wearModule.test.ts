@@ -275,5 +275,9 @@ describe('the watch transport (W5, docs/wearos-plan.md §3.3 and §3.4)', () => 
     expect(existsSync(join(ROOT, 'android/wear/src/main/java/org/mouthlife/plaque/wear/qa'))).toBe(false);
     expect(existsSync(join(ROOT, 'android/wear/src/debug/java/org/mouthlife/plaque/wear/qa/QaPhoneSettingsReceiver.kt'))).toBe(true);
     expect(read('android/wear/src/main/AndroidManifest.xml')).not.toContain('QaPhoneSettingsReceiver');
+    // and the shell's stand-in for the phone's answer (W8, Play screenshots), likewise
+    expect(existsSync(join(ROOT, 'android/wear/src/debug/java/org/mouthlife/plaque/wear/qa/QaPhoneAckReceiver.kt'))).toBe(true);
+    expect(read('android/wear/src/main/AndroidManifest.xml')).not.toContain('QaPhoneAckReceiver');
+    expect(read('android/wear/src/debug/AndroidManifest.xml')).toMatch(/QaPhoneAckReceiver"\s+android:exported="true"\s+android:permission="android\.permission\.DUMP"/);
   });
 });
