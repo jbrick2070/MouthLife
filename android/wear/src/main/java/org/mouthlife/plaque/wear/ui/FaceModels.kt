@@ -154,8 +154,13 @@ data class ActiveModel(
      * which changes every second and must not be read over the voice coach (§7).
      */
     val cue: String,
-    /** The time left, read only when the timer is touched ("Pause, 1:46" while paused). */
-    val timeSpoken: String,
+    /**
+     * The time left, read when the timer is touched, only while it stands still ("Pause, 1:46"
+     * paused, "0:45" on a Start card). Null while it runs: TalkBack reads every change to the node
+     * it has focus on, and after a double tap on Start that is the timer, so a running clock would be
+     * read second by second over the voice coach (§7; found on Wear OS 6 in W6).
+     */
+    val timeSpoken: String?,
     val mouth: MouthMode,
     val zoomed: Boolean,
     val brushTooth: Int?,
@@ -200,7 +205,7 @@ data class ActiveModel(
                 progress = min(1.0, r.stageElapsed / max(1.0, r.stageLength)).toFloat(),
                 spoken = "$cue, $time",
                 cue = cue,
-                timeSpoken = pausePrefix + time,
+                timeSpoken = if (r.paused || r.awaitingStart) pausePrefix + time else null,
                 mouth = mouthMode(r, p),
                 zoomed = zoomedIn(r),
                 brushTooth = if (r.stage == WatchRitualStage.BRUSHING) toothAtSurfaceSecond(p.phaseElapsedSec) else null,

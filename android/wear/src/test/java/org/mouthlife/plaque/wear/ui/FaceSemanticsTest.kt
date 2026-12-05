@@ -159,11 +159,41 @@ class FaceSemanticsTest {
         rule.onNodeWithTag(FaceTags.ACTIVE_STATUS)
             .assert(hasContentDescription("TOP RIGHT, Outside. 1 / 4"))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
-        // the time is read when touched, never announced (it changes every second)
-        rule.onNodeWithContentDescription("1:56")
-            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
+        // the running time is never announced, nor read under TalkBack's focus (it changes every second)
+        rule.onNodeWithContentDescription("1:56").assertDoesNotExist()
         rule.onNodeWithContentDescription("More").assertHasClickAction()
     }
+
+    @Test
+    fun aRunningSecondChangesNothingTalkBackHears() {
+        // TalkBack reads every change to the node it has focus on, and after a double tap on Start
+        // that is the clock (W6 on Wear OS 6): if a running second changes the tree, the time is read
+        // second by second over the voice coach (§7). It is read while it stands still.
+        val pairs = listOf(
+            Rituals.brushing(4.0) to Rituals.brushing(5.0),
+            Rituals.flossing(4.0) to Rituals.flossing(5.0),
+            Rituals.rinsing(4.0) to Rituals.rinsing(5.0),
+        )
+        for ((a, b) in pairs) {
+            show(WatchFaceState(ritual = a))
+            val before = heard()
+            show(WatchFaceState(ritual = b))
+            assertEquals("${a.stage}: one second later", before, heard())
+        }
+        show(WatchFaceState(ritual = Rituals.paused(14.0)))
+        rule.onNodeWithContentDescription("Pause, 1:46").assertExists()
+        show(WatchFaceState(ritual = Rituals.flossCard()))
+        assertTrue("a Start card's time stands still", heard().any { it.contains(":") })
+    }
+
+    /** Every name, text and state TalkBack can meet on the face, in tree order. */
+    private fun heard(): List<String> = rule.onRoot().fetchSemanticsNode().all().map { n ->
+        listOfNotNull(
+            n.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(),
+            n.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text },
+            n.config.getOrNull(SemanticsProperties.StateDescription),
+        ).joinToString(" | ")
+    }.filter { it.isNotEmpty() }
 
     @Test
     fun theCountdownIsNotReadDigitByDigit() {
