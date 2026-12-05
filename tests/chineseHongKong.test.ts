@@ -47,6 +47,18 @@ describe('Traditional Chinese for Hong Kong', () => {
     expect(COACH_LANGUAGE_INFO['zh-HK'].bcp47VoiceCode).toBe('zh-HK');
   });
 
+  it('speaks the cues that passed the blind Cantonese audio check, with no sentence-final particles', () => {
+    // Blind check (4 December 2026, Sinji zh-HK): 喇 came out as a coaxing laa1 and 浪 as long6, so the
+    // particles went and rinse became 用漱口水 (sau3 hau2 seoi2, heard clearly in every round).
+    expect(BrushCoachCopy.spokenStageWord('floss', 'zh-HK')).toBe('用牙線。');
+    expect(BrushCoachCopy.spokenStageWord('rinse', 'zh-HK')).toBe('用漱口水。');
+    expect(BrushCoachCopy.spokenStageWord('done', 'zh-HK')).toBe('搞掂。');
+    for (const w of ['floss', 'rinse', 'done'] as const) {
+      expect(BrushCoachCopy.spokenStageWord(w, 'zh-HK')).not.toMatch(/[喇啦呀囉浪𠺘啷]/u);
+    }
+    expect([0, 1, 2, 3].map((q) => BrushCoachCopy.spokenQuadrantNumber(q, 'zh-HK'))).toEqual(['一。', '二。', '三。', '四。']);
+  });
+
   it('loads as a language pack', async () => {
     const { availableUiLanguages } = await import('../src/i18n/uiTranslator');
     expect(availableUiLanguages()).toContain('zh-HK');

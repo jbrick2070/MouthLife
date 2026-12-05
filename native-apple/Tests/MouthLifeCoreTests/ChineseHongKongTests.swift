@@ -43,8 +43,17 @@ final class ChineseHongKongTests: XCTestCase {
         let taiwan = BrushCoachCopy.SpokenStageWord.allCases.map { BrushCoachCopy.spokenStageWord($0, lang: .chineseTraditional) }
         XCTAssertNotEqual(spoken, taiwan)
         for w in spoken { assertTraditional(w, w) }
-        XCTAssertNotEqual(WatchCopy.spokenBrush(hk), WatchCopy.word(.brush, hk))
-        XCTAssertEqual(WatchCopy.spokenBrush(.chineseTraditional), WatchCopy.word(.brush, .chineseTraditional))
-        XCTAssertEqual(WatchCopy.spokenBrush(.english), "Brush")
+    }
+
+    /// The cues that passed the blind Cantonese audio check (4 December 2026, Sinji zh-HK): no
+    /// sentence-final 喇 (heard as a coaxing laa1), and rinse is 用漱口水 (浪口 came out as long6).
+    /// The watch's brush cue is the word on its card, 刷牙, which needed no spoken form.
+    func testHongKongSpokenCuesMatchTheAudioCheck() {
+        let hk = CoachLanguage.chineseHongKong
+        XCTAssertEqual(BrushCoachCopy.spokenStageWord(.floss, lang: hk), "用牙線。")
+        XCTAssertEqual(BrushCoachCopy.spokenStageWord(.rinse, lang: hk), "用漱口水。")
+        XCTAssertEqual(BrushCoachCopy.spokenStageWord(.done, lang: hk), "搞掂。")
+        XCTAssertEqual(BrushQuadrant.allCases.map { BrushCoachCopy.spokenQuadrantNumber($0, lang: hk) }, ["一。", "二。", "三。", "四。"])
+        XCTAssertEqual(WatchCopy.word(.brush, hk), "刷牙")
     }
 }

@@ -797,13 +797,13 @@ public enum BrushCoachCopy {
 
         case (.chinese, .floss): return "牙线。"
         case (.chineseTraditional, .floss): return "牙線。"
-        case (.chineseHongKong, .floss): return "用牙線喇。"
+        case (.chineseHongKong, .floss): return "用牙線。"
         case (.chinese, .rinse): return "漱口。"
         case (.chineseTraditional, .rinse): return "漱口。"
-        case (.chineseHongKong, .rinse): return "浪口喇。"
+        case (.chineseHongKong, .rinse): return "用漱口水。"
         case (.chinese, .done): return "完成。"
         case (.chineseTraditional, .done): return "完成。"
-        case (.chineseHongKong, .done): return "搞掂喇。"
+        case (.chineseHongKong, .done): return "搞掂。"
 
         case (.korean, .floss): return "치실"
         case (.korean, .rinse): return "가글"

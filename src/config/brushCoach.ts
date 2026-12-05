@@ -599,8 +599,9 @@ const SPOKEN_STAGE_WORDS: PerLang<Record<SpokenStageWord, string>> = {
   ja: { floss: 'フロス。', rinse: 'うがい。', done: '完了。' },
   zh: { floss: '牙线。', rinse: '漱口。', done: '完成。' },
   'zh-Hant': { floss: '牙線。', rinse: '漱口。', done: '完成。' },
-  // Spoken Cantonese for the Cantonese voice (owner, 4 December 2026): the screen keeps standard written Chinese
-  'zh-HK': { floss: '用牙線喇。', rinse: '浪口喇。', done: '搞掂喇。' },
+  // Spoken Cantonese for the Cantonese voice (owner, 4 December 2026): the screen keeps standard written Chinese.
+  // Blind audio check: no sentence-final 喇 (heard as a coaxing laa1); 用漱口水, as 浪口 was read long6.
+  'zh-HK': { floss: '用牙線。', rinse: '用漱口水。', done: '搞掂。' },
   ko: { floss: '치실', rinse: '가글', done: '완료' },
   pt: { floss: 'Fio', rinse: 'Enxágue', done: 'Pronto' },
   de: { floss: 'Zahnseide', rinse: 'Spülen', done: 'Fertig' },

@@ -18,12 +18,6 @@ public enum WatchCopy {
         lang.value(w, in: table) ?? table[.english]![w]!
     }
 
-    /// What the watch says aloud when the brush starts: the card's word, except where the voice speaks
-    /// a language the screen does not write (Hong Kong: spoken Cantonese for the Cantonese voice).
-    public static func spokenBrush(_ lang: CoachLanguage) -> String {
-        lang == .chineseHongKong ? "刷牙喇。" : word(.brush, lang)
-    }
-
     /// The surface being brushed, as one word.
     public static func surface(_ s: BrushSurface, _ lang: CoachLanguage) -> String {
         switch s {
