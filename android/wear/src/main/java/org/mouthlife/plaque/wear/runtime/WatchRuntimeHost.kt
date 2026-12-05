@@ -76,7 +76,7 @@ object WatchRuntimeHost {
         val ongoing = AndroidOngoing(app)
         // the Data Layer (W5): reconciled at start, at every outbox flush and on every change
         val layer = PlayWatchDataLayer(app)
-        val link = DataLayerPhoneLink(layer)
+        val link = DataLayerPhoneLink(layer, diary::note)
         val runtime = WatchRuntime(
             RuntimePorts(
                 clock = AndroidClock,

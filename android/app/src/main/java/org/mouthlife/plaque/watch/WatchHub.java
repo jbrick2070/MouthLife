@@ -2,6 +2,7 @@ package org.mouthlife.plaque.watch;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.util.Log;
 import java.io.File;
 import java.util.concurrent.ExecutorService;
@@ -30,6 +31,10 @@ public final class WatchHub {
 
     private WatchHub(Context app) {
         WatchSync.setWarnings(message -> Log.w(TAG, message));
+        // debug builds only: each read, put and delete in the log, for the paired-emulator runs (W5b)
+        if ((app.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            WatchSync.setNotes(message -> Log.i(TAG, message));
+        }
         File dir = new File(app.getNoBackupFilesDir(), "watch-journal");
         WatchJournal journal = new WatchJournal(new DurableFileStore(dir, AndroidDurability.INSTANCE));
         ExecutorService queue = Executors.newSingleThreadExecutor(r -> {

@@ -62,7 +62,11 @@ interface LinkTarget {
  * session's `FlushOutbox`), and on each Data Layer or capability change while the runtime lives
  * ([changed]). Main thread only.
  */
-class DataLayerPhoneLink(private val layer: WatchDataLayer) : PhoneLinkPort {
+class DataLayerPhoneLink(
+    private val layer: WatchDataLayer,
+    /** The debug diary (a release build's diary writes nothing): what the link read and wrote. */
+    private val note: (String) -> Unit = {},
+) : PhoneLinkPort {
     private var target: LinkTarget? = null
     private var running = false
     private var again = false
@@ -108,6 +112,7 @@ class DataLayerPhoneLink(private val layer: WatchDataLayer) : PhoneLinkPort {
         layer.reach { reach ->
             if (reach != lastReach) {
                 lastReach = reach
+                note("link: phone ${reach.name.lowercase()}")
                 reporting = true
                 try {
                     target.reach(reach)
@@ -116,7 +121,10 @@ class DataLayerPhoneLink(private val layer: WatchDataLayer) : PhoneLinkPort {
                 }
             }
             layer.items { items ->
-                if (items == null) return@items done()
+                if (items == null) {
+                    note("link: items not read")
+                    return@items done()
+                }
                 fromPhone(target, items)
                 writes(target, items, done)
             }
@@ -130,6 +138,7 @@ class DataLayerPhoneLink(private val layer: WatchDataLayer) : PhoneLinkPort {
             val settings = WatchPhoneSettings.fromMap(item.data) ?: continue
             if (settings.revision == deliveredSettingsRev) continue
             deliveredSettingsRev = settings.revision
+            note("link: settings rev ${settings.revision.toLong()} lang ${settings.language?.code ?: "none"} from the phone")
             target.received(settings)
         }
         for (item in items) {
@@ -138,6 +147,7 @@ class DataLayerPhoneLink(private val layer: WatchDataLayer) : PhoneLinkPort {
             if (ack.sessionId != item.path.removePrefix(ACK_PREFIX)) continue
             if (ack.seq <= (delivered[ack.sessionId] ?: 0L)) continue
             delivered[ack.sessionId] = ack.seq
+            note("link: answer ${ack.sessionId} seq ${ack.seq} ions ${ack.ionsAwarded}")
             target.received(ack)
         }
     }
@@ -149,11 +159,25 @@ class DataLayerPhoneLink(private val layer: WatchDataLayer) : PhoneLinkPort {
         val own = items.filter { !it.fromOtherNode && it.path.startsWith(BRUSH_PREFIX) }.map { it.path }.toSet()
         val ops = mutableListOf<(() -> Unit) -> Unit>()
         for (path in own) {
-            if (path.removePrefix(BRUSH_PREFIX) !in ids) ops += { next -> layer.deleteOwn(path) { next() } }
+            if (path.removePrefix(BRUSH_PREFIX) !in ids) {
+                ops += { next ->
+                    layer.deleteOwn(path) { ok ->
+                        note("link: brush item ${path.removePrefix(BRUSH_PREFIX)} " + if (ok) "deleted" else "not deleted")
+                        next()
+                    }
+                }
+            }
         }
         for (record in outbox) {
             val path = BRUSH_PREFIX + record.sessionId
-            if (path !in own) ops += { next -> layer.put(path, record.toMap()) { next() } }
+            if (path !in own) {
+                ops += { next ->
+                    layer.put(path, record.toMap()) { ok ->
+                        note("link: brush item ${record.sessionId} " + if (ok) "put" else "not put")
+                        next()
+                    }
+                }
+            }
         }
         fun step(i: Int) {
             if (i == ops.size) return done()
