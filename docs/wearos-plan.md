@@ -609,7 +609,7 @@ provisional (§8). "Entry" is what must be true to start; "Exit" is the acceptan
 | W0b | **Paired-emulator spike.** Throwaway Data Layer round trip on `wearqa`; wrist-down candidates (a) and (b) measured against §3.2. **Done 2026-12-05, §16:** the Data Layer round trip is blocked (the phone image has no Wear OS companion app, which only Play can install, and that needs a Google sign-in: not done); wrist-down measured on Wear OS 6 (API 36) and Wear OS 3 (API 30): design (b), `shortService`, wired behind the seam. | emulator | W0a; emulators free (owner's device test over). | Measurements and the chosen design recorded here; foreground-service type named if (b). | 1–1.5 |
 | W4 | **Watch runtime:** clock, files, Ongoing Activity, haptics, voice, music, ambient stills, the W0b design. Session ids come from `WatchSessionId.new()`: upper-case UUID strings, as Swift's `UUID().uuidString` writes them, never `java.util.UUID.toString()`'s lower case (the phone keys payments and Data Item paths by the exact string). **Desk half (W4a) done 2026-12-05, §14:** everything but the W0b design, which sits behind the `WristDownKeepAlive` seam with a provisional stand-in; the emulator half waits for W0b. **Emulator half (W4e) done 2026-12-05, §17:** the ritual on Wear OS 6 and Wear OS 3 with one cue per tick and the §3.2 criteria met with the W0b design, a real ambient transition, the voice in the ten languages (only the image's en-US voice is installed; the rest stay silent, as designed), audio focus with another app's music (one defect found and fixed), the Ongoing Activity, the screen kept on only while a stage runs, and Resume after a force-stop. | desk + emulator | W1, W0b (emulator half). | Unit tests (W4a: done); emulator ritual with the diary showing one cue per tick and the §3.2 criteria (provisional). | 3–5 |
 | W4b | **Tile and complication.** A "Brush" Tile and a complication that open Ready, localized, with TalkBack labels. **Desk half done 2026-12-05, §15:** the Tile (Material 3 for Wear tiles), the complication (short text, small image, monochrome icon), the ten languages through `wear-copy`, TalkBack names, the launch and its hand-over, refresh when the coach language changes; drawn by the tile renderer on the JVM and looked at. The emulator half waits for emulators. **Emulator half (W4e) done 2026-12-05, §17:** the Tile and complication in the pickers and on the watch face (dimmed too) in all ten locales, a tap opens Ready, the hand-over with the app open, refresh after a coach-language change and a system locale change, the TalkBack names in TalkBack's own node tree, and the edge button's word growing with large text. | desk, emulator | W4 (desk half: W4a). | Unit tests and JVM captures (done); Tile and complication render on the emulator in all locales; tapping opens Ready. | 1 |
-| W5 | **Transport and phone native:** watch outbox and two-way reconcile; `WatchJournal` (header: current erase id, seen erase ids, cutoff, append counter, journal-wide `seq` counter, kept-copy token bindings), `WatchListenerService`, the serial put/delete queue, plugin methods, TS wiring to the real journal, settings push. **Desk half (W5a) done 2026-12-05, §18:** all of it, behind small Data Layer interfaces with fakes; the Java journal replays the same 25 journal scripts as the TypeScript reference journal; phone release manifest gains the listener service (and what `play-services-wearable` brings), no permission. The paired-emulator half (§6.4's instrumented test, §6.5) waits for a phone with the Wear OS companion app (§16 item 1). | desk + emulator | W2a, W4; controls release out (rides the next phone build). | Journal tests; §6.4 and §6.5 on paired emulators; phone release guard still passes. | 4–5 |
+| W5 | **Transport and phone native:** watch outbox and two-way reconcile; `WatchJournal` (header: current erase id, seen erase ids, cutoff, append counter, journal-wide `seq` counter, kept-copy token bindings), `WatchListenerService`, the serial put/delete queue, plugin methods, TS wiring to the real journal, settings push. **Desk half (W5a) done 2026-12-05, §18:** all of it, behind small Data Layer interfaces with fakes; the Java journal replays the same 25 journal scripts as the TypeScript reference journal; phone release manifest gains the listener service (and what `play-services-wearable` brings), no permission. The paired-emulator half (§6.4's instrumented test, §6.5) waits for a phone with the Wear OS companion app (§16 item 1). **Paired half (W5b) done 2026-12-05, §19:** on the owner's signed-in phone emulator with the Pixel Watch app, paired with both watch emulators: each side sees the other's capability, a full ritual is paid and answered on Done in under a second, the listener is woken with the phone app dead, §6.4's instrumented test passes (a self-contained case and one on a real watch brush), and §6.5 runs end to end (enumeration on both sides, settings, erase identity, a watch restarted while cut off, kill mid-transfer, a phone with no watch, Wear OS 7). No transport defect found; one instrumented test fixed for the QA id. Left for W6: §6.6 (b) unpair and re-pair and the hour-long cut-off; for W7, a cut-off made with a real watch's radios (on these emulators the radios do not cut the link cleanly, §19). | desk + emulator | W2a, W4; controls release out (rides the next phone build). | Journal tests; §6.4 and §6.5 on paired emulators; phone release guard still passes. | 4–5 |
 | W6 | **Emulator QA:** §6.5 and §6.6 in full, TalkBack, large text, ten languages, independent post-code review. | emulator | W5. | Run-log entry with evidence per check; no open must-fix. | 2–3 |
 | W7 | **Physical watch acceptance** (§6.7) and its fixes. | device | W6; Q1 (a watch in hand). | Owner's wrist; run-log entry. | 1–2 + fixes |
 | W8 | **Packaging and Play:** validator and runbook change for version codes; `check-wear-bundle`; signed bundles; both bundle checks from a clean commit; form factor, screenshots, privacy sentence; internal track pair; phone receiver to production; then public Wear OS. | desk + owner | W7; Q5 answered. | Checks exit 0; owner uploads; public Wear only after the receiver phone build is in production. | 1.5 + owner forms and Google's review |
@@ -1237,3 +1237,94 @@ paid on Done, "Sending to phone" then paid once when the phone app opens, the ph
 the journal write (found by enumeration), a missed ack found by the watch's enumeration, the last
 result after a cold watch restart, the phone's settings reaching the watch, and the erase cases end
 to end. W6 then runs §6.5 and §6.6 in full.
+
+## 19. W5b record (2026-12-05, paired emulators)
+
+The paired half of W5, on the Wear line `f2266b1` (W5a merged). Emulators only, muted
+(`-no-audio`): the owner's signed-in phone emulator `Medium_Phone_API_37.0` (`emulator-5556`,
+Android 17, with the Pixel Watch app) paired in Device Manager with `mouthlife-wear36-round`
+(`emulator-5554`, Wear OS 6, 454 px) for everything and with `Wear_OS_Small_Round`
+(`emulator-5558`, Wear OS 7, 384 px) for one ritual at the end; one watch running per scenario.
+Only the `org.mouthlife.plaque.wearqa` debug builds of both modules were installed (same
+applicationId, same debug key, so Play services routes between them), and uninstalled at the end.
+No account touched, no terms or consent answered, nothing on a physical device, no pairing change,
+no wipe. Watch settings changed during the cut-off scenario (airplane mode, Wi-Fi, Bluetooth, auto
+Wi-Fi) were put back. Evidence is under `logs/w5b/` in the lane's worktree on this Mac (not
+committed); file names are given in brackets.
+
+**Debug-only aids added (no release change):** the watch diary now names what the link read and
+wrote (`link: phone app|no_app|unreachable`, `link: settings rev … lang … from the phone`,
+`link: answer <id> seq <n> ions <n>`, `link: brush item <id> put|deleted`, `link: items not read`;
+`FileDiary` writes nothing in release builds), and the phone, when the app is debuggable, logs the
+queue's work under the `MouthLifeWatch` tag (`brush items: N read, M appended (<thread>)`,
+`settings put, rev …`, `ack put <id> seq <n> ions <n>`, `ack deleted <id>`). `PhoneLinkTest` +1
+(`theDebugDiaryNamesWhatTheLinkReadAndWrote`).
+
+### Transport
+
+| Check | Result |
+| --- | --- |
+| Capabilities | Phone: `mouthlife_phone` on its own node and `mouthlife_watch` on the Wear OS 6 node; watch: the reverse (`wearable-emulator-555{4,6}-after-install.txt`). The Wear OS 7 node shows `mouthlife_watch` too (`wearable-emulator-5556-wearos7.txt`). |
+| Full ritual, phone app open (§6.5 first case) | Brush, floss and rinse, each card started only by its tap. The record was in the journal 0.45 s after the watch's `at`; paid 100 ions with a stamp; the ack came back and Done said "+100 F⁻ ★ All clean!"; the outbox emptied and the brush item was deleted; Ready then shows the last brush (`01`–`09`, `ritual1-*`, `items-after-ritual1.txt`, `phone-save-after-ritual1.json`). |
+| Listener woken with the phone app dead | Phone app force-stopped: Play services started the process for the bound `WatchListenerService` and it appended the record 0.3 s after the put; nothing paid without the page; the watch's Done said "Good try! Sending to phone" (`11-…`). The next launch (the §6.4 paired case below) paid it once and the watch applied the answer and deleted the item. |
+| Phone without the app | Phone app uninstalled: the watch's diary says `link: phone no_app` and Ready shows the install case (`12-…`). |
+| §6.4 instrumented test | `WatchDeliveryInstrumentedTest` (`:app:connectedDebugAndroidTest -PmouthlifeQaId=wearqa`, `ANDROID_SERIAL=emulator-5556`): a record delivered through the listener's own entry with no activity is in the journal file as `received` (record kept, nothing paid), and the next launch's page answers it; a second case takes a brush the paired watch put while the app was stopped (its id as an instrumentation argument) and is skipped without one. Paired run with a real watch brush: 1/1 passed (`instrumented-paired-run1*`). Full run: 3 tests, 0 failures, 1 skipped (the paired case without its argument) (`instrumented-all-run2.*`). |
+
+**Found and fixed (test first): `ExampleInstrumentedTest` failed under any QA id.** It expected the
+package to be exactly `org.mouthlife.plaque`; under `wearqa` it is `org.mouthlife.plaque.wearqa`.
+Red run `logs/w5b-red-run-instrumented.log` (3 tests, 1 failure, 1 skipped); it now checks the
+package against `BuildConfig.APPLICATION_ID` and the QA-id pattern. Test-only; no app code changed.
+
+### §6.5 on the paired emulators
+
+| Case | Result |
+| --- | --- |
+| F: phone killed before the journal write | A kill loop killed the listener process before it appended; Play services sent no redelivery in 75 s. At the next app launch the queue's enumeration found the item (`1 read, 1 appended (MouthLifeWatchQueue)`), paid 5 once and acked; a late stale event then only raised `seq` (no second payment) (`F-*`, `15-…`). |
+| G: missed ack found by the watch | Watch app stopped while the phone paid: at the watch's cold start its enumeration applied the ack, retired the outbox record and deleted the item (`G-watch-items-*`, `21-`, `22-…`). |
+| H: last result after a cold restart | Another cold restart: Ready shows the last brush, "前回の歯磨き: +5 フッ素イオン" (`23-…`). Old acks replayed at each start leave the last result alone. |
+| C: settings reach the watch | From the phone's own screens: coach language ja, rinse off, voice off all arrived (watch `settings.json`, diary `settings rev … lang ja`); Ready in Japanese without the rinse step; a brush with voice off spoke nothing (`16`–`20-…`). |
+| K: watch cut off, then reconnected | A brush finished while the link was down was kept in the outbox; after the watch was restarted and the link came back it was delivered and paid once; the watch's next start retired it (`24-`, `25-`, `K-*`). |
+| I: the erase cases | Brush `DE2136FD` finished while the watch was cut off; Erase Save on the phone (the app's own grown-up check, then the second tap; `27`–`29-…`): new erase id, `cutoffMs` and `upToN` 3; the journal's entries became terminal with their answers carried over. On reconnect the old brush got a zero answer and nothing was paid; the watch shows "前回の歯磨き: 送信しました" (`30-…`). The first brush after the erase paid 5 (`31-…`). The settings revision after the erase is higher and was taken by the watch. (`I-*`) |
+| L: resend and duplicate delivery | Two paid ids (one before the erase, one after) put back into the watch's outbox: the watch retired both from the phone's kept acks without a put; nothing paid again (`L-*`). Duplicate deliveries seen in F and K appended nothing and only raised `seq`. |
+| M: kill mid-transfer | Watch killed on Done: the outbox survived, nothing was put; the next start put it. Phone killed 0.8, 1.5, 2.2 and 3.0 s into the launch that settles it: no answer at 0.8 and 1.5 s; at 2.2 s the journal answered (`seq` 8) but that launch's page write was lost; at 3.0 s the page settled it again against the save that had no payment and sent the corrected answer (`seq` 9). Final save: paid exactly once; the watch got `seq` 8 then 9; items converged to the acks and one settings item, no brush items (`M-*`, `32-…`). |
+| O: phone with no watch | Wear OS 6 watch stopped (the phone's `dumpsys` still lists it as a paired, unconnected node): cold launch 999 ms, two resumes 118 and 175 ms, no ANR, no crash, no skipped frames for the app, reconciles return at once (`O-*`). |
+| N: Wear OS 7 | `emulator-5558` (Android 17, 384 px): the build installs and runs; both capabilities seen, "2 connected out of 2". At its first Start the notification prompt appeared (declined; the brush started after it: `notifications not allowed`). A 45 s brush: delivered to the phone 0.16 s after the put, answered and the item deleted 0.37 s after the put; Done "お疲れさま！ 送信しました" (`33`–`35-…`, `N-*`). It was answered with zero, correctly: this emulator's clock ran 85 minutes behind the phone (auto time on, user build, not settable), so the brush was dated before the erase cut-off of case I (`N-wearos7-clock-and-cutoff.txt`). |
+
+**The emulator link and its radios (why "cut off" is approximate here).** The watch emulators reach
+the phone over the emulator network (an `adb forward` on the phone emulator to Play services' port),
+not Bluetooth. Airplane mode, Wi-Fi off and Bluetooth off on the watch did not report a disconnect;
+they took the watch's `eth0` down and left Play services' TCP connection stalled until it timed out
+(about 15 minutes), and after a boot Wear's automatic Wi-Fi brings `wlan0` up about 40 s in and takes
+`eth0` down, stalling it again until Play services reconnects over `wlan0`. So "cut off" on these
+emulators means a stalled or stopped watch, and the hour-long cut-off and a radio-only cut-off are
+left for W6 (§6.6 a, as far as emulators allow) and W7 (a real watch). After recovery the link stayed
+up for the rest of the run.
+
+**Observations, not defects (for review):**
+
+- The phone puts the settings item on every page start and every screen change that pushes
+  settings, even when nothing changed (a higher revision each time); the watch ignores an unchanged
+  revision's content but takes the new revision. Harmless, a little Data Layer traffic.
+- After a reconnect the same ack was put three times in a row (once per reconcile trigger: the
+  capability change, the event and the page's drain); the watch applied it once.
+- The brush-date test of the erase compares the watch's clock with the phone's cut-off (§3.4); a
+  watch whose clock is far behind gets a zero for a brush made after an erase (case N). Real watches
+  take their time from the phone, so this only shows on an emulator with a stale clock.
+
+**Checks on the final commit:** see the lane report: `:wear:testDebugUnitTest :wear:assembleDebug
+:wear:bundleRelease :app:testDebugUnitTest :app:assembleDebug` (JDK 21), the phone release guard
+(`npm run build:test`, `android:sync:test`, `bundleRelease -PmouthlifeWebBuild=test`,
+`android:check-bundle --test --min-version-code 5`), `npm test`, `npx tsc --noEmit`,
+`npm test --prefix windows`, `wear-copy` and `wear-music --check`, and the i18n `--check` scripts.
+No Swift changed, so `swift test` and the Apple builds were not run.
+
+**Evidence index (`logs/w5b/`):** builds and identity (`build-wearqa-*.log`, `apk-identity.log`,
+`web-build-sync.log`); capabilities (`wearable-*.txt`); ritual 1 (`01`–`10-*.png`, `ritual1-*`,
+`items-after-ritual1.txt`, `phone-save-after-ritual1.json`); listener and no-app (`11`–`14-*.png`);
+§6.4 (`instrumented-*`, `../w5b-red-run-instrumented.*`); F (`F-*`, `15-*.png`); C (`16`–`20-*.png`);
+G and H (`G-*`, `21`–`23-*.png`); K (`K-*`, `24`, `25-*.png`); I (`I-*`, `26`–`31-*.png`); L (`L-*`);
+M (`M-*`, `32-*.png`); O (`O-*`); N (`N-*`, `33`–`35-*.png`); the Wear OS 6 diary for the whole run
+(`watch-diary-wearos6-final.txt`).
+
+**Still open:** §6.6 (b) unpair and re-pair and the hour-long cut-off (W6); a cut-off by a real
+watch's radios and the rest of §6.7 (W7).
