@@ -15,15 +15,18 @@ public enum StageLegend {
         public let table: BindingTable
         public let scheme: ControlLegend.Scheme
         public let labeler: ControlLabeler
-        /// Right-click Flosses (bound, or the legacy fallback while nothing else holds it).
+        /// Right-click Flosses (bound, or the fallback while the tables leave it unbound: the adapter's
+        /// rule, `ControlBindings.rightClickFallsBackToFloss`).
         public let rightClickFlosses: Bool
 
+        /// `defaults` are the defaults in force (`StageControls.defaultsTable`); missing reads the Mac's
+        /// under this version's defaults with no stored preset.
         public init(table: BindingTable, scheme: ControlLegend.Scheme, labeler: ControlLabeler = ControlLabeler(),
-                    legacyRightClick: Bool = ControlModel.defaultsVersion == .legacy) {
+                    defaults: BindingTable? = nil) {
             let kbm = table.kbm
             let bound = (kbm[.floss] ?? []).contains("m:2")
-            let held = kbm.values.contains { $0.contains("m:2") }
-            let flosses = bound || (legacyRightClick && !held)
+            let inForce = defaults ?? StageControls.defaultsTable(model: ControlModel(), platform: .mac)
+            let flosses = bound || ControlBindings.rightClickFallsBackToFloss(table: table, defaults: inForce)
             var t = table
             if flosses, !bound { t[.kbm, .floss] = t[.kbm, .floss] + ["m:2"] }
             self.table = t
@@ -59,7 +62,8 @@ public enum StageLegend {
         public static func fallback(platform: ControlPlatform, scheme: ControlLegend.Scheme = .wasd,
                                     translate: @escaping @Sendable (String) -> String = { $0 }) -> Context {
             Context(table: StageControls.table(stored: nil, platform: platform), scheme: scheme,
-                    labeler: ControlLabeler(family: .generic, translate: translate))
+                    labeler: ControlLabeler(family: .generic, translate: translate),
+                    defaults: StageControls.defaultsTable(model: ControlModel(), platform: platform))
         }
     }
 

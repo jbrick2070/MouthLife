@@ -19,7 +19,7 @@ final class StageLegendTests: XCTestCase {
             table: StageControls.table(stored: stored, platform: .mac, version: version),
             scheme: scheme,
             labeler: ControlLabeler(family: family, learned: learned),
-            legacyRightClick: version == .legacy
+            defaults: StageControls.defaultsTable(model: ControlModel.parse(stored), platform: .mac, version: version)
         )
     }
 

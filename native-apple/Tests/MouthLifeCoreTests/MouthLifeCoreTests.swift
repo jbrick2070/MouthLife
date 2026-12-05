@@ -1067,7 +1067,7 @@ final class MouthLifeCoreTests: XCTestCase {
         // 2.5: the keycaps come from the live table (StageLegendTests); the legacy Mac reads as before,
         // with Menu for the controller's pause (not Start).
         let legacy = StageLegend.Context(table: StageControls.table(stored: nil, platform: .mac, version: .legacy), scheme: .wasd,
-                                         labeler: ControlLabeler(family: .xbox), legacyRightClick: true)
+                                         labeler: ControlLabeler(family: .xbox), defaults: ControlBindings.defaults(.legacy, .mac))
         XCTAssertEqual(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .move), scheme: .keys, legacy), ["W", "A", "S", "D", "Space"])
         XCTAssertEqual(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .pause), scheme: .pad, legacy), ["Menu"])
         XCTAssertTrue(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .floss), scheme: .touch, legacy).isEmpty)

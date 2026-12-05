@@ -754,9 +754,10 @@ public final class InteractiveMetalSCNView: SCNView {
 
     /// Right-click (`m:2`) goes through the live table on the mouse lane. Bound to Floss, it Flosses
     /// once, toward the pointer (the press's own mailbox edge is dropped so the next step does not
-    /// Floss again). Unbound under the legacy defaults it keeps today's fixed Floss toward the pointer,
-    /// as How to Play teaches ("E or right-click") and as on the web (the m:2 gap). Otherwise unbound,
-    /// it goes on up.
+    /// Floss again). While the tables leave it unbound and the defaults in force give it no slot
+    /// (today's), it keeps its fixed Floss toward the pointer, as How to Play teaches ("E or
+    /// right-click") and as on the web (the m:2 gap, `rightClickFallsBackToFloss`); the 2.12 defaults
+    /// list it, which ends that with no edit here. Otherwise unbound, it goes on up.
     public override func rightMouseDown(with event: NSEvent) {
         guard stageTakesMouseButtons, let controller,
               let token = ControlBindings.macMouseToken(buttonNumber: event.buttonNumber) else {
@@ -764,7 +765,7 @@ public final class InteractiveMetalSCNView: SCNView {
             return
         }
         let action = controller.controlAction(token)
-        guard action != nil || ControlModel.defaultsVersion == .legacy else {
+        guard action != nil || controller.controls.rightClickFallsBackToFloss else {
             super.rightMouseDown(with: event)
             return
         }

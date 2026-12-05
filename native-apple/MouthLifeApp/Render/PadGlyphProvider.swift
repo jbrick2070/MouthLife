@@ -118,7 +118,8 @@ enum ControlLegendProvider {
             translate: { L10n.t($0) }
         )
         return StageLegend.Context(table: ControlBindings.effectiveTable(model, platform: .mac, version: ControlModel.defaultsVersion),
-                                   scheme: scheme, labeler: labeler)
+                                   scheme: scheme, labeler: labeler,
+                                   defaults: StageControls.defaultsTable(model: model, platform: .mac))
         #else
         return StageLegend.Context.fallback(platform: .ios, scheme: scheme, translate: { L10n.t($0) })
         #endif

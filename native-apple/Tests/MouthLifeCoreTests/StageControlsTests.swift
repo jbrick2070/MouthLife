@@ -271,9 +271,9 @@ final class StageControlsTests: XCTestCase {
         let view = try source("native-apple/MouthLifeApp/Render/MouthLife3DViewport.swift")
         let right = try body(view, "public override func rightMouseDown(with event: NSEvent)")
         XCTAssertTrue(right.contains("ControlBindings.macMouseToken(buttonNumber: event.buttonNumber)"), right)
-        // The m:2 gap (twin of the web's InputManager rule): unbound under the legacy defaults, right-click
-        // keeps its fixed Floss toward the pointer.
-        XCTAssertTrue(right.contains("ControlModel.defaultsVersion == .legacy"), right)
+        // The m:2 gap (twin of the web's rightClickFloss.ts rule): unbound by the tables in force (today's),
+        // right-click keeps its fixed Floss toward the pointer.
+        XCTAssertTrue(right.contains("controller.controls.rightClickFallsBackToFloss"), right)
         XCTAssertTrue(right.contains("requestFlossToward("), right)
         XCTAssertTrue(right.contains("dropEdges: action == .floss"), "bound to Floss: one Floss, aimed at the pointer")
         for signature in ["public override func rightMouseUp(with event: NSEvent)", "public override func otherMouseDown(with event: NSEvent)",

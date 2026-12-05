@@ -62,6 +62,22 @@ public struct StageControls: Sendable {
 
     public var settings: ControlResolver.Settings { resolver.settings }
 
+    /// The defaults in force for a stored model: today's (legacy) until 2.12, then the stored preset's.
+    /// They say what may never be empty, and whether right-click has a slot at all.
+    public static func defaultsTable(model: ControlModel, platform: ControlPlatform, version: ControlModel.Version = ControlModel.defaultsVersion) -> BindingTable {
+        ControlBindings.defaults(version == .v2 ? (model.preset == .jkl ? .jkl : .lsemi) : .legacy, platform)
+    }
+
+    /// The defaults in force for the live model.
+    public var defaultsTable: BindingTable { Self.defaultsTable(model: model, platform: platform, version: version) }
+
+    /// Right-click Flosses by itself toward the pointer (the m:2 gap): the live table leaves it unbound
+    /// and the defaults in force give it no slot (today's). The 2.12 defaults list it as a Floss slot,
+    /// so the flip ends the fallback with no adapter edit.
+    public var rightClickFallsBackToFloss: Bool {
+        ControlBindings.rightClickFallsBackToFloss(table: table, defaults: defaultsTable)
+    }
+
     /// The action a token is bound to in the live table, or nil.
     public func action(_ token: String) -> ControlAction? { resolver.action(token) }
 
@@ -202,6 +218,15 @@ public struct StageControls: Sendable {
 }
 
 extension ControlBindings {
+    /// True when right-click should Floss by itself (the "m:2 gap", slice 2.2g-b): nothing in the table
+    /// in force holds it, and the defaults in force give it no slot at all (today's legacy table).
+    /// Under §4's defaults right-click is a Floss slot, so the table plays it, and a player who removed
+    /// it keeps it removed. Twin of the web's `rightClickFallsBackToFloss` (src/engine/rightClickFloss.ts).
+    public static func rightClickFallsBackToFloss(table: BindingTable, defaults: BindingTable) -> Bool {
+        let rightClick = "m:2"
+        return !table.kbm.values.contains { $0.contains(rightClick) } && !defaults.kbm.values.contains { $0.contains(rightClick) }
+    }
+
     /// The Mac's `NSEvent.buttonNumber` as a mouse token (§2.3, A26): 1 (right) → m:2, 2 (middle) →
     /// m:1, 3 → m:3, 4 → m:4. The left button (0) is fixed (drag to steer and scrub), and buttons past
     /// 4 are not tokens. The Mac allows m:3 and m:4; only the web refuses them.
