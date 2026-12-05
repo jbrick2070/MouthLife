@@ -179,6 +179,20 @@ class FaceSemanticsTest {
     }
 
     @Test
+    fun doneWithoutARewardReadsItsStatusLineOnce() {
+        // the status lines are pieces of their own on the round screen (W3c); TalkBack still meets
+        // one line, on the first of them
+        show(FaceCatalog.state("done-saved"))
+        val spoken = DoneModel.of(FaceCatalog.state("done-saved")).spoken
+        rule.onNode(hasContentDescription(spoken)).assertExists()
+        val withText = rule.onRoot().fetchSemanticsNode().all().filter { n ->
+            n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == spoken } == true ||
+                n.config.getOrNull(SemanticsProperties.ContentDescription)?.any { it == spoken } == true
+        }
+        assertEquals("read once: $spoken", 1, withText.size)
+    }
+
+    @Test
     fun thePhonesLanguageIsUsedEvenWhenTheWatchSpeaksAnother() {
         show(WatchFaceState(ritual = Rituals.doneBrushOnly(), language = CoachLanguage.GERMAN, ack = Rituals.fullAck))
         rule.onNode(hasText(WatchCopy.word(WatchWord.DONE, CoachLanguage.GERMAN))).assertExists()

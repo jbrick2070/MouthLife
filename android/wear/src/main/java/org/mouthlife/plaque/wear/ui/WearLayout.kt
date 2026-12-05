@@ -1,8 +1,10 @@
 package org.mouthlife.plaque.wear.ui
 
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 // Where each piece of a face goes, worked out from the screen (round or square, its size in dp) and
 // the font scale, as the Apple Watch faces are sized from the screen width (`WatchDoneLayout`). Kept
@@ -46,6 +48,19 @@ data class WearScreen(val widthDp: Float, val heightDp: Float, val round: Boolea
             }
         }
         return true
+    }
+
+    /**
+     * How wide the glass is all the way across the band from [top] to [bottom] (dp, screen y),
+     * keeping [inset] from its edge: on a round screen, the chord at the band's end farther from
+     * the centre (0 where the band leaves the circle); on a square one, the width.
+     */
+    fun glassWidth(top: Float, bottom: Float, inset: Float = 0f): Float {
+        if (!round) return max(0f, widthDp - 2 * inset)
+        val r = unit / 2 - inset
+        val cy = heightDp / 2
+        val dy = max(abs(top - cy), abs(bottom - cy))
+        return if (dy >= r) 0f else 2 * sqrt(r * r - dy * dy)
     }
 
     companion object {
@@ -141,13 +156,22 @@ fun edgeButton(screen: WearScreen): DpBox {
  * two lines), "All clean!", and OK, a full-width button at the bottom. When the pieces do not fit
  * (on a watch they rarely do: a 192 dp circle holds far less than the Apple Watch's 41 mm
  * rectangle), the column scrolls with OK last, rather than any word shrinking, and the first screen
- * keeps the smile, the title and the reward.
+ * keeps the smile, the title and the reward. On a round screen that first screen shows whole pieces
+ * only, each inside the glass where it sits ([FoldColumn], W3c): the smile shrinks (no smaller than
+ * [smileMinWidth]) to keep the title and the reward clear of the curve, or to make room for one more
+ * whole piece, then the reward's number (to 0.8); a status line or OK that would be cut by the glass
+ * or the bottom edge starts below the first screen.
  */
 data class DoneLayout(
     val clockRow: Float,
     val viewport: DpBox,
     val smileWidth: Float,
     val smileHeight: Float,
+    /**
+     * The smallest the smile shrinks to on a round screen, so the title and the reward stay inside
+     * the glass on the first screen (W3c): half the width, the first Apple build's size.
+     */
+    val smileMinWidth: Float,
     val titleSize: Float,
     val rewardSize: Float,
     val statusSize: Float,
@@ -158,6 +182,8 @@ data class DoneLayout(
     val okBottom: Float,
     val padding: Float,
     val gap: Float,
+    /** How far words keep from the round glass's edge (dp). */
+    val textInset: Float,
 ) {
     /** Where OK lies once the column is scrolled to its end (or when everything fits). */
     val okAtEnd: DpBox
@@ -182,6 +208,7 @@ data class DoneLayout(
                 viewport = DpBox(0f, clock, w, h),
                 smileWidth = smileWidth,
                 smileHeight = smileWidth / SMILE_ASPECT,
+                smileMinWidth = if (screen.round) 0.5f * u else smileWidth,
                 titleSize = 0.12f * u * s,
                 rewardSize = 0.18f * u * min(s, 1f),
                 statusSize = max(0.10f * u, 0.105f * u * s),
@@ -191,6 +218,7 @@ data class DoneLayout(
                 okBottom = if (screen.round) 0.09f * u else 0.03f * u,
                 padding = if (screen.round) 0.1f * u else 0.05f * u,
                 gap = 0.02f * u,
+                textInset = if (screen.round) 0.01f * u else 0f,
             )
         }
     }

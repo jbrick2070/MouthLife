@@ -179,10 +179,12 @@ private fun FitText(
         fontFeatureSettings = if (digits) "tnum" else null,
         lineBreak = Lines,
     )
+    val probe = rememberProbeHooks()
     BasicText(
         text = text,
-        modifier = modifier,
+        modifier = modifier.then(probe.modifier),
         style = style,
+        onTextLayout = probe.onTextLayout,
         maxLines = maxLines,
         autoSize = WholeWords(size, d.fixed(sizeDp * minScale), d.fixed(max(0.5f, sizeDp * 0.02f))),
     )
@@ -231,9 +233,11 @@ private fun Char.isHangul(): Boolean = code in 0xAC00..0xD7A3
 @Composable
 private fun WrapText(text: String, sizeDp: Float, color: Color, modifier: Modifier = Modifier, weight: FontWeight = FontWeight.Bold) {
     val d = LocalDensity.current
+    val probe = rememberProbeHooks()
     BasicText(
         text = text,
-        modifier = modifier,
+        modifier = modifier.then(probe.modifier),
+        onTextLayout = probe.onTextLayout,
         style = TextStyle(color = color, fontSize = d.fixed(sizeDp), fontWeight = weight, textAlign = TextAlign.Center, lineHeight = d.fixed(sizeDp * 1.15f), lineBreak = Lines),
     )
 }
@@ -331,10 +335,11 @@ private fun EdgeButton(screen: WearScreen, box: DpBox, label: String, style: But
 
 /** The reward: "+100 F⁻", a star beside it for a Habit Stamp, a check when nothing more could be earned. */
 @Composable
-private fun RewardRow(reward: Reward, sizeDp: Float, dimmed: Boolean) {
+private fun RewardRow(reward: Reward, sizeDp: Float, dimmed: Boolean, modifier: Modifier = Modifier) {
     val color = WatchLook.gold.copy(alpha = if (dimmed) 0.85f else 1f)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy((sizeDp * 0.2f).dp)) {
-        reward.ions?.let { FitText(it, sizeDp, color, minScale = 0.8f, digits = true) }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy((sizeDp * 0.2f).dp)) {
+        // the star and the check keep their size; in a narrow row the number shrinks (to 0.8), not them
+        reward.ions?.let { FitText(it, sizeDp, color, Modifier.weight(1f, fill = false), minScale = 0.8f, digits = true) }
         if (reward.star) StarIcon(color, Modifier.size((sizeDp * 0.85f).dp))
         if (reward.check) CheckIcon(color, Modifier.size((sizeDp * 0.9f).dp))
     }
@@ -351,19 +356,32 @@ private fun ReadyFace(state: WatchFaceState, screen: WearScreen, onAction: (Face
     val viewport = DpBox(0f, clockRow(screen), screen.widthDp, edge.top)
     val pad = if (screen.round) 0.1f * u else 0.05f * u
     val scroll = rememberScrollState()
-    Box(Modifier.place(viewport).fadeTop(u * 0.04f, u * 0.04f)) {
+    val fade = u * 0.04f
+    // centred under the clock when everything fits; on the first screen no words sit in the fades or
+    // behind Start: the smile shrinks, or steps aside, for the install line (then the brush, floss
+    // and rinse icons too, in the longest languages at the largest text), and the last brush starts
+    // below the first screen when it does not fit there whole (W3c)
+    val fold = Fold(
+        screen, top = viewport.top, minHeight = viewport.height, firstTop = fade, firstBottom = viewport.height - fade,
+        padH = pad, padTop = u * 0.01f, padBottom = u * 0.01f, spacing = u * 0.01f,
+        center = true, glass = false, fold = true,
+    )
+    Box(Modifier.place(viewport).fadeTop(fade, fade)) {
         Column(
             Modifier.fillMaxSize().verticalScroll(scroll).crown(scroll).testTag(FaceTags.READY_SCROLL),
         ) {
-            Column(
-                Modifier.fillMaxWidth().heightIn(min = viewport.height.dp).padding(horizontal = pad.dp, vertical = (u * 0.01f).dp),
-                verticalArrangement = Arrangement.spacedBy((u * 0.01f).dp, Alignment.CenterVertically),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                SmileMouth(state.dimmed, Modifier.size((u * 0.38f).dp, (u * 0.26f).dp))
-                FitText(m.time, u * 0.14f, WatchLook.text, Modifier.clearAndSetSemantics { contentDescription = m.timeSpoken }, digits = true)
+            FoldColumn(fold, Modifier.fillMaxWidth()) {
+                SmileMouth(
+                    state.dimmed,
+                    Modifier.piece(Piece(PieceRole.PICTURE, minWidth = u * 0.22f, maxWidth = u * 0.38f, maxHeight = u * 0.26f, hide = true)),
+                )
+                FitText(
+                    m.time, u * 0.14f, WatchLook.text,
+                    Modifier.piece(Piece(PieceRole.STAY, text = true)).clearAndSetSemantics { contentDescription = m.timeSpoken },
+                    digits = true,
+                )
                 Row(
-                    Modifier.clearAndSetSemantics { },
+                    Modifier.piece(Piece(PieceRole.EXTRA)).clearAndSetSemantics { },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy((u * 0.03f).dp),
                 ) {
@@ -376,10 +394,10 @@ private fun ReadyFace(state: WatchFaceState, screen: WearScreen, onAction: (Face
                         RinseCupIcon(state.dimmed, Modifier.size(icon))
                     }
                 }
-                m.installLine?.let { WrapText(it, u * 0.085f * s, WatchLook.lavender) }
+                m.installLine?.let { WrapText(it, u * 0.085f * s, WatchLook.lavender, Modifier.piece(Piece(PieceRole.STAY, text = true))) }
                 if (m.lastBrushTitle != null && m.lastBrushReward != null) {
                     Column(
-                        Modifier.clearAndSetSemantics { contentDescription = m.lastBrushSpoken.orEmpty() },
+                        Modifier.piece(Piece(PieceRole.FOLD, text = true)).clearAndSetSemantics { contentDescription = m.lastBrushSpoken.orEmpty() },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         WrapText(m.lastBrushTitle, u * 0.08f * s, WatchLook.soft)
@@ -597,42 +615,44 @@ private fun ControlsFace(state: WatchFaceState, screen: WearScreen, onAction: (F
     val font = 0.1f * u * min(s, 1.2f)
     val corner = 0.07f * u
     val scroll = rememberScrollState()
+    // on a round screen, a button the glass would cut on the first screen starts below it (W3c)
+    val fold = Fold(
+        screen, top = viewport.top, minHeight = viewport.height, firstTop = 0f, firstBottom = viewport.height,
+        padH = u * if (screen.round) 0.1f else 0.04f,
+        padTop = u * if (screen.round) 0.08f else 0.03f,
+        padBottom = u * if (screen.round) 0.22f else 0.04f,
+        spacing = u * 0.04f, center = false, glass = false, fold = screen.round,
+    )
     Box(Modifier.place(viewport).fadeTop(u * 0.06f)) {
-        Column(
-            Modifier.fillMaxSize().verticalScroll(scroll).crown(scroll).testTag(FaceTags.CONTROLS_SCROLL)
-                .padding(
-                    start = (u * if (screen.round) 0.1f else 0.04f).dp,
-                    end = (u * if (screen.round) 0.1f else 0.04f).dp,
-                    top = (u * if (screen.round) 0.08f else 0.03f).dp,
-                    bottom = (u * if (screen.round) 0.22f else 0.04f).dp,
-                ),
-            verticalArrangement = Arrangement.spacedBy((u * 0.04f).dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            for (b in m.buttons) {
-                val shape = RoundedCornerShape(corner.dp)
-                val border = when (b.style) {
-                    ButtonStyle.GOLD -> 0.dp to Color.Transparent
-                    ButtonStyle.TILE -> 3.dp to WatchLook.gold
-                    ButtonStyle.DANGER -> 3.dp to Color.White
+        Column(Modifier.fillMaxSize().verticalScroll(scroll).crown(scroll).testTag(FaceTags.CONTROLS_SCROLL)) {
+            FoldColumn(fold, Modifier.fillMaxWidth()) {
+                for (b in m.buttons) {
+                    val shape = RoundedCornerShape(corner.dp)
+                    val border = when (b.style) {
+                        ButtonStyle.GOLD -> 0.dp to Color.Transparent
+                        ButtonStyle.TILE -> 3.dp to WatchLook.gold
+                        ButtonStyle.DANGER -> 3.dp to Color.White
+                    }
+                    Box(
+                        Modifier.piece(Piece(PieceRole.FOLD, PieceFit.BOX, corner = corner))
+                            .fillMaxWidth().heightIn(min = height.dp)
+                            .clip(shape)
+                            .background(fillOf(b.style))
+                            .border(border.first, border.second, shape)
+                            .button(b.label) { onAction(b.action) }
+                            .padding(horizontal = (u * 0.04f).dp, vertical = (u * 0.02f).dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        FitText(b.label, font, textOf(b.style), Modifier.fillMaxWidth(), maxLines = 2)
+                    }
                 }
                 Box(
-                    Modifier.fillMaxWidth().heightIn(min = height.dp)
-                        .clip(shape)
-                        .background(fillOf(b.style))
-                        .border(border.first, border.second, shape)
-                        .button(b.label) { onAction(b.action) }
-                        .padding(horizontal = (u * 0.04f).dp, vertical = (u * 0.02f).dp),
+                    Modifier.piece(Piece(PieceRole.FOLD, PieceFit.BOX, corner = MIN_TARGET_DP / 2))
+                        .size(MIN_TARGET_DP.dp).button(m.closeSpoken) { onAction(FaceAction.CLOSE_CONTROLS) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    FitText(b.label, font, textOf(b.style), Modifier.fillMaxWidth(), maxLines = 2)
+                    CloseIcon(WatchLook.soft, Modifier.size((MIN_TARGET_DP * 0.6f).dp))
                 }
-            }
-            Box(
-                Modifier.size(MIN_TARGET_DP.dp).button(m.closeSpoken) { onAction(FaceAction.CLOSE_CONTROLS) },
-                contentAlignment = Alignment.Center,
-            ) {
-                CloseIcon(WatchLook.soft, Modifier.size((MIN_TARGET_DP * 0.6f).dp))
             }
         }
     }
@@ -647,44 +667,48 @@ private fun DoneFace(state: WatchFaceState, screen: WearScreen, onAction: (FaceA
     val l = DoneLayout.of(screen, LocalDensity.current.fontScale)
     val dim = state.dimmed
     val scroll = rememberScrollState()
-    // one column under the clock's row, clipped there with a soft edge; OK is its last piece
+    // one column under the clock's row, clipped there with a soft edge; OK is its last piece. On a
+    // round screen the first screen shows whole pieces only, each inside the glass where it sits:
+    // the smile shrinks (to half the width at most) to keep the title and the reward clear of the
+    // curve, or to make room for a status line, and a status line or OK that would be cut starts
+    // below the first screen (W3c)
+    val fold = Fold(
+        screen, top = l.viewport.top, minHeight = l.viewport.height, firstTop = 0f, firstBottom = l.viewport.height,
+        padH = l.padding, padTop = l.gap, padBottom = 0f, spacing = l.gap,
+        center = false, glass = screen.round, fold = screen.round, inset = l.textInset,
+    )
     Box(Modifier.place(l.viewport).fadeTop(l.gap * 3)) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll).crown(scroll).testTag(FaceTags.DONE_SCROLL)) {
-            Column(
-                Modifier.fillMaxWidth().heightIn(min = l.viewport.height.dp).padding(top = l.gap.dp),
-                // when everything fits, OK sits at the bottom; when not, it comes last
-                verticalArrangement = Arrangement.SpaceBetween,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = l.padding.dp),
-                    verticalArrangement = Arrangement.spacedBy(l.gap.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    SmileMouth(dim, Modifier.size(l.smileWidth.dp, l.smileHeight.dp))
-                    FitText(
-                        m.title,
-                        l.titleSize,
-                        (if (m.fullBrush) WatchLook.gold else WatchLook.lavender).copy(alpha = if (dim) 0.85f else 1f),
-                        Modifier.semantics { heading() },
-                        minScale = 0.72f,
+            FoldColumn(fold, Modifier.fillMaxWidth()) {
+                SmileMouth(
+                    dim,
+                    Modifier.piece(Piece(PieceRole.PICTURE, minWidth = l.smileMinWidth, maxWidth = l.smileWidth, maxHeight = l.smileHeight)),
+                )
+                FitText(
+                    m.title,
+                    l.titleSize,
+                    (if (m.fullBrush) WatchLook.gold else WatchLook.lavender).copy(alpha = if (dim) 0.85f else 1f),
+                    Modifier.piece(Piece(PieceRole.STAY, PieceFit.LINE, text = true)).semantics { heading() },
+                    minScale = 0.72f,
+                )
+                // one line for TalkBack, in words: "+100 Fluoride Ions, Habit Stamp, Sent", read on
+                // the reward (or the first status line when there is no reward)
+                m.reward?.let {
+                    RewardRow(
+                        it, l.rewardSize, dim,
+                        Modifier.piece(Piece(PieceRole.STAY, PieceFit.LINE, text = true, group = 1)).clearAndSetSemantics { contentDescription = m.spoken },
                     )
-                    // one line for TalkBack, in words: "+100 Fluoride Ions, Habit Stamp, Sent"
-                    Column(
-                        Modifier.clearAndSetSemantics { contentDescription = m.spoken },
-                        verticalArrangement = Arrangement.spacedBy(l.gap.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        m.reward?.let { RewardRow(it, l.rewardSize, dim) }
-                        for (line in m.lines) {
-                            WrapText(
-                                line.text, l.statusSize,
-                                (if (line.clean) WatchLook.rinse else WatchLook.lavender).copy(alpha = if (dim) 0.8f else 1f),
-                            )
-                        }
-                    }
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                m.lines.forEachIndexed { i, line ->
+                    val speaks = m.reward == null && i == 0
+                    WrapText(
+                        line.text, l.statusSize,
+                        (if (line.clean) WatchLook.rinse else WatchLook.lavender).copy(alpha = if (dim) 0.8f else 1f),
+                        Modifier.piece(Piece(PieceRole.FOLD, PieceFit.WORDS, text = true, group = 1))
+                            .clearAndSetSemantics { if (speaks) contentDescription = m.spoken },
+                    )
+                }
+                Column(Modifier.piece(Piece(PieceRole.BOTTOM, fullWidth = true)), horizontalAlignment = Alignment.CenterHorizontally) {
                     Spacer(Modifier.size(l.gap.dp * 2))
                     val shape = RoundedCornerShape(50)
                     val outlineOnly = dim

@@ -26,6 +26,22 @@ class WearLayoutTest {
     }
 
     @Test
+    fun theGlassIsNarrowestAtTheBandsEndFarthestFromTheMiddle() {
+        val s = WearScreen.SMALL_ROUND
+        assertEquals("across the middle", 192f, s.glassWidth(96f, 96f), 0.01f)
+        assertEquals("a band across the middle: its far end", s.glassWidth(150f, 150f), s.glassWidth(80f, 150f), 0.01f)
+        assertEquals("48 dp below the middle", 2 * kotlin.math.sqrt(96f * 96f - 48f * 48f), s.glassWidth(130f, 144f), 0.01f)
+        assertEquals("kept from the edge", 2 * kotlin.math.sqrt(90f * 90f - 48f * 48f), s.glassWidth(130f, 144f, inset = 6f), 0.01f)
+        assertEquals("off the glass", 0f, s.glassWidth(150f, 195f), 0.01f)
+        assertEquals("square: the width", 170f, WearScreen.SQUARE.glassWidth(170f, 180f, inset = 5f), 0.01f)
+        // a box as wide as the glass across its band is on the glass
+        for (top in listOf(30f, 100f, 140f)) {
+            val g = s.glassWidth(top, top + 20f)
+            assertTrue("$top", s.contains(DpBox(96f - g / 2, top, 96f + g / 2, top + 20f)))
+        }
+    }
+
+    @Test
     fun theRunningFacesTargetsAreBigEnoughAndOnTheScreen() {
         for (screen in WearScreen.ALL) {
             val l = ActiveLayout.of(screen)
@@ -55,6 +71,9 @@ class WearLayoutTest {
                 val l = DoneLayout.of(screen, s)
                 // the smile at about 70% of the width, at least 1.4 times the first Apple build's 50%
                 assertTrue("$screen $s smile ${l.smileWidth}", l.smileWidth >= 0.7f * w - 0.01f)
+                // on a round screen it may shrink, no further than the first Apple build's 50% (W3c)
+                assertTrue("$screen $s smallest smile ${l.smileMinWidth}", l.smileMinWidth >= 0.5f * w - 0.01f && l.smileMinWidth <= l.smileWidth)
+                if (!screen.round) assertEquals("$screen: a square smile never shrinks", l.smileWidth, l.smileMinWidth, 0.001f)
                 // the reward the largest text after the smile, about w * 0.18, not growing further
                 assertEquals("$screen $s reward", 0.18f * w, l.rewardSize, 0.01f)
                 assertTrue("$screen $s reward above title", l.rewardSize >= l.titleSize)
