@@ -436,23 +436,3 @@
 .controls-resets .btn {
   min-height: 2.75rem;
 }
-
-/* The one-time layout notice on the pause card (A33). */
-.pause-layout-notice {
-  margin: 0 0 0.5rem;
-  padding: 0.625rem 0.75rem;
-  border-radius: 0.625rem;
-  border: 2px solid #5eead4;
-  background: rgba(4, 16, 28, 0.92);
-  font-size: 0.84rem;
-  line-height: 1.4;
-}
-
-.pause-layout-notice p {
-  margin: 0 0 0.5rem;
-  overflow-wrap: anywhere;
-}
-
-.pause-layout-notice .btn {
-  min-height: 2.75rem;
-}

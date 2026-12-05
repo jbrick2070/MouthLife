@@ -56,23 +56,17 @@ public enum PadRoute {
     }
 }
 
-/// The pause card's cursor ids in focus order (the card's own order, top to bottom): the layout
-/// notice's OK and "Change controls" while it shows, the Controls block's button, Resume and Exit.
+/// The pause card's cursor ids in focus order (the card's own order, top to bottom): the Controls
+/// block's button, Resume and Exit (DESIGN-212 §3.5: a fixed list, with no layout notice).
 public enum PauseCardIDs {
-    public static let noticeOK = "pause.notice.ok"
-    public static let noticeChange = "pause.notice.change"
     public static let controls = "pause.controls"
     public static let resume = "pause.resume"
     public static let exit = "pause.exit"
 
-    public static func ordered(noticeShown: Bool) -> [String] {
-        (noticeShown ? [noticeOK, noticeChange] : []) + [controls, resume, exit]
-    }
+    public static let ordered = [controls, resume, exit]
 
-    /// Where the cursor starts: the notice's OK while it shows, else Resume (where Return goes).
-    public static func focus(noticeShown: Bool) -> String {
-        noticeShown ? noticeOK : resume
-    }
+    /// Where the cursor starts: Resume (where Return goes).
+    public static let focus = resume
 }
 
 extension MenuPadSample {

@@ -165,7 +165,7 @@ final class PlayfieldFocusTests: XCTestCase {
     func testTheMacPlayfieldTakesTheKeyboardBackAtEveryTrigger() throws {
         let view = try appkitViewport()
         for (needle, name) in [
-            ("fileprivate func resumeKeyboard()", "Resume, the layout notice's OK"),
+            ("fileprivate func resumeKeyboard()", "Resume"),
             ("@objc private func windowReadyForInput()", "the window becoming key, the app coming back"),
             ("@objc private func appReadyForInput()", "the app coming back"),
             ("@objc private func sheetDidEnd()", "a sheet ending (Controls closed by a controller Resume)"),
@@ -195,7 +195,8 @@ final class PlayfieldFocusTests: XCTestCase {
     func testThePauseCardLeavesNoSwiftUIFocusBehind() throws {
         let hud = try source("native-apple/MouthLifeApp/UI/ArcadeHudView.swift")
         let close = try body(hud, from: "private func closePauseCard()", length: 1200)
-        for state in ["resumeFocused", "layoutOkFocused", "controlsFocused", "useLeftShiftFocused", "leftShiftToggleFocused"] {
+        // DESIGN-212 F2: the layout notice's OK (and its layoutOkFocused) is gone with the notice.
+        for state in ["resumeFocused", "controlsFocused", "useLeftShiftFocused", "leftShiftToggleFocused"] {
             XCTAssertTrue(close.contains("\(state) = false"), state)
         }
         // The Controls sheet closing (by a controller Resume too) hands the keyboard back to play.

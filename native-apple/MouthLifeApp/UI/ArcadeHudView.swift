@@ -28,9 +28,13 @@ public struct ArcadeHudView: View {
     public let onLayoutChanged: () -> Void
     /// The stage the controller may pause (Mac, iPad and iPhone; nil where the stage has no controller).
     private let gamepadPauseStage: ObjectIdentifier?
-    /// "Scrub automatically while moving" is on: the "Auto-scrub on" pill shows by the goal line (web
-    /// twin: `#hud-auto-scrub-pill`).
+    /// "Scrub automatically while moving" (the keyboard and mouse mode) is on: the Mac FKA line and the
+    /// keyboard legends say so, and the "Auto-scrub on" pill shows by the goal line under a key legend
+    /// (web twin: `#hud-auto-scrub-pill`).
     private let autoScrubOn: Bool
+    /// The controller's own auto-scrub is on (DESIGN-212 §2.2a): the pill and the move legend read it
+    /// under the pad legend.
+    private let padAutoScrubOn: Bool
     /// Scrub mode Toggle's latch is on: the "Scrub on" pill shows by the goal line (web twin:
     /// `#hud-scrub-toggle-pill`).
     private let scrubToggleOn: Bool
@@ -39,12 +43,6 @@ public struct ArcadeHudView: View {
     private let legend: StageLegend.Context?
     /// A keyboard or controller press happened in this stage: the goal line names their keys.
     private let keysInUse: Bool
-    /// The one-time layout notice's text (A33), nil unless it is due (dormant under today's defaults:
-    /// the coordinator asks `ControlsLaunchNotice`, which reads the defaults version). It opens with the
-    /// pause card at the first stage moment with keyboard or controller input.
-    private let layoutNotice: String?
-    /// OK or "Change controls" on the notice: stored as seen.
-    private let onLayoutNoticeSeen: () -> Void
     /// The pause card's Full Keyboard Access toggle turns auto-scrub on or off (Mac only; a no-op on
     /// iPhone and iPad in this release).
     private let onSetAutoScrub: (Bool) -> Void
@@ -72,13 +70,8 @@ public struct ArcadeHudView: View {
     /// The pause card was opened by a controller's Menu button: the Controls screen opens on the
     /// Controller section (§2.13, the input in use).
     @State private var pausedByPad = false
-    /// The layout notice was looked at in this stage (once), it is on the pause card now, and the input
-    /// it was shown for (the Controls screen opens on that input from "Change controls").
-    @State private var layoutNoticeChecked = false
-    @State private var layoutNoticeShown = false
-    @State private var layoutNoticeFromPad = false
-    /// The pause card's controller cursor (2.8b): Resume, Controls, Exit and the layout notice's
-    /// buttons. The Mac's pad owner drives it while the card owns the controller.
+    /// The pause card's controller cursor (2.8b): Controls, Resume and Exit. The Mac's pad owner drives
+    /// it while the card owns the controller.
     @StateObject private var pauseCursor = PadCursorController()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -87,8 +80,6 @@ public struct ArcadeHudView: View {
     @Environment(\.arcadeInputFocus) private var keyboardFocus
     #if os(macOS)
     @FocusState private var resumeFocused: Bool
-    /// The layout notice's OK takes focus while the notice shows.
-    @FocusState private var layoutOkFocused: Bool
     /// Focus comes back to the Controls button when the Controls screen closes.
     @FocusState private var controlsFocused: Bool
     /// "Why?" on the Full Keyboard Access line is open.
@@ -142,81 +133,11 @@ public struct ArcadeHudView: View {
         // No SwiftUI focus is left on the card's buttons as it goes, so nothing hands it to a HUD button
         // over the playfield taking the keyboard back (lane X).
         resumeFocused = false
-        layoutOkFocused = false
         controlsFocused = false
         useLeftShiftFocused = false
         leftShiftToggleFocused = false
         #endif
         pauseCard = nil
-        // Resuming without OK or "Change controls" leaves the notice for the next stage.
-        layoutNoticeShown = false
-    }
-
-    /// The one-time layout notice (A33; web twin: `TelemetryHudOverlay.tickLayoutNotice`): at the first
-    /// stage moment with keyboard or controller input, when it is due, the game pauses with the notice
-    /// at the top of the pause card. Looked at once per stage; never over a finale (the HUD is gone).
-    private func tickLayoutNotice() {
-        guard !layoutNoticeChecked, keysInUse, !isPausedSheet else { return }
-        layoutNoticeChecked = true
-        guard layoutNotice != nil else { return }
-        openPauseCard()
-        layoutNoticeShown = true
-        layoutNoticeFromPad = macLegend.scheme == .pad
-    }
-
-    /// OK or "Change controls": stored as seen, and the notice leaves the card.
-    private func dismissLayoutNotice() {
-        onLayoutNoticeSeen()
-        layoutNoticeShown = false
-    }
-
-    /// The notice at the top of the pause card, with OK (resumes) and "Change controls" (opens the
-    /// Controls screen on the input it was shown for). Both store it as seen.
-    @ViewBuilder
-    private var layoutNoticeBlock: some View {
-        if layoutNoticeShown, let layoutNotice {
-            VStack(spacing: 10) {
-                Text(layoutNotice)
-                    .font(.system(.subheadline, design: .rounded, weight: .semibold))
-                    .foregroundStyle(MLTheme.textPrimary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 10) {
-                    Button(L10n.t("OK")) { noticeOK() }
-                    .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.cyanAccent))
-                    .padCursor(id: PauseCardIDs.noticeOK, actions: PadCursorActions(activate: { noticeOK() }))
-                    #if os(macOS)
-                    .focused($layoutOkFocused)
-                    .keyboardShortcut(.defaultAction)
-                    .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
-                    #endif
-
-                    Button(L10n.t("Change controls")) { noticeChangeControls(fromPad: layoutNoticeFromPad) }
-                    .buttonStyle(MLGlassPillButtonStyle())
-                    .padCursor(id: PauseCardIDs.noticeChange, actions: PadCursorActions(activate: { noticeChangeControls(fromPad: true) }))
-                    #if os(macOS)
-                    .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
-                    #endif
-                }
-            }
-            .padding(12)
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(MLTheme.cyanAccent, lineWidth: 2))
-            .accessibilityElement(children: .contain)
-        }
-    }
-
-    /// The notice's OK: stored as seen, and play resumes.
-    private func noticeOK() {
-        dismissLayoutNotice()
-        closePauseCard()
-    }
-
-    /// The notice's "Change controls": stored as seen, and the Controls screen opens on the input the
-    /// notice was shown for (the controller when the controller's cursor pressed it).
-    private func noticeChangeControls(fromPad: Bool) {
-        dismissLayoutNotice()
-        pausedByPad = fromPad
-        controlsOpen = true
     }
 
     /// The mission must not run unattended (web: `visibilityHandler` / `blurHandler`).
@@ -249,6 +170,13 @@ public struct ArcadeHudView: View {
         #else
         return IOSKeyboard.showsLegends(keyboardAttached: keyboardFocus?.keyboardAttached ?? false, padLastUsed: macLegend.scheme == .pad)
         #endif
+    }
+
+    /// Auto-scrub for the legend's class (DESIGN-212 §2.2a): the controller's mode under the pad legend,
+    /// the keyboard's otherwise. The pill and the pause card's move legend read it; the Mac FKA line and
+    /// the keyboard focus pill stay the keyboard's.
+    private var legendAutoScrubOn: Bool {
+        macLegend.scheme == .pad ? padAutoScrubOn : autoScrubOn
     }
 
     #if os(macOS)
@@ -292,11 +220,10 @@ public struct ArcadeHudView: View {
         onLayoutChanged: @escaping () -> Void = {},
         gamepadPauseStage: ObjectIdentifier? = nil,
         autoScrubOn: Bool = false,
+        padAutoScrubOn: Bool = false,
         scrubToggleOn: Bool = false,
         legend: StageLegend.Context? = nil,
         keysInUse: Bool = false,
-        layoutNotice: String? = nil,
-        onLayoutNoticeSeen: @escaping () -> Void = {},
         onSetAutoScrub: @escaping (Bool) -> Void = { _ in },
         leftShiftOn: Bool = false,
         onSetLeftShift: @escaping (Bool) -> Void = { _ in },
@@ -308,11 +235,10 @@ public struct ArcadeHudView: View {
         self.reduceMotion = reduceMotion
         self.onTutorialDemoSound = onTutorialDemoSound
         self.autoScrubOn = autoScrubOn
+        self.padAutoScrubOn = padAutoScrubOn
         self.scrubToggleOn = scrubToggleOn
         self.legend = legend
         self.keysInUse = keysInUse
-        self.layoutNotice = layoutNotice
-        self.onLayoutNoticeSeen = onLayoutNoticeSeen
         self.onSetAutoScrub = onSetAutoScrub
         self.leftShiftOn = leftShiftOn
         self.onSetLeftShift = onSetLeftShift
@@ -395,7 +321,6 @@ public struct ArcadeHudView: View {
                     .onTapGesture { closePauseCard() }
 
                 VStack(spacing: 14) {
-                    layoutNoticeBlock
                     Text(L10n.t(cartridge.title))
                         .font(.system(.title3, design: .rounded, weight: .heavy))
                         .foregroundStyle(MLTheme.textPrimary)
@@ -435,7 +360,7 @@ public struct ArcadeHudView: View {
                                 // The live keys or buttons in the legend scheme (2.5); the controller's line
                                 // names its Floss, Surge, Scan and Pause buttons too. The keys line shows only
                                 // while its fixed keys are true (PauseCardCopy.keysLine).
-                                Text(StageLegend.moveHint(macLegend, scrubAuto: autoScrubOn))
+                                Text(StageLegend.moveHint(macLegend, scrubAuto: legendAutoScrubOn))
                                 if macLegend.scheme != .pad,
                                    let keys = PauseCardCopy.keysLine(table: macLegend.table, labeler: macLegend.labeler) {
                                     Text(L10n.t(keys))
@@ -469,8 +394,7 @@ public struct ArcadeHudView: View {
                         .padCursor(id: PauseCardIDs.resume, actions: PadCursorActions(activate: { closePauseCard() }))
                         #if os(macOS)
                         .focused($resumeFocused)
-                        // While the layout notice shows, Return is its OK.
-                        .keyboardShortcut(layoutNoticeShown ? nil : .defaultAction)
+                        .keyboardShortcut(.defaultAction)
                         .onKeyPress(.escape, phases: [.down, .repeat], action: handlePauseEscape)
                         #endif
 
@@ -492,10 +416,7 @@ public struct ArcadeHudView: View {
                 }
                 // The controller's cursor over the card: its own outline, VoiceOver following it.
                 .padCursorHost(pauseCursor, publishesActive: false)
-                .onAppear { pauseCursor.setOrder(PauseCardIDs.ordered(noticeShown: layoutNoticeShown), prefer: PauseCardIDs.focus(noticeShown: layoutNoticeShown)) }
-                .onChange(of: layoutNoticeShown) { _, shown in
-                    pauseCursor.setOrder(PauseCardIDs.ordered(noticeShown: shown), prefer: shown ? PauseCardIDs.noticeOK : nil)
-                }
+                .onAppear { pauseCursor.setOrder(PauseCardIDs.ordered, prefer: PauseCardIDs.focus) }
                 .mlGlassCard(cornerRadius: 24, padding: 20)
                 .padding(split == nil ? 28 : 16)
                 // on the Duo the card sits on the 3D page; the dimming covers both pages
@@ -506,7 +427,7 @@ public struct ArcadeHudView: View {
                 .onAppear {
                     guard self.pauseCard == pauseCard else { return }
                     #if os(macOS)
-                    if layoutNoticeShown { layoutOkFocused = true } else { resumeFocused = true }
+                    resumeFocused = true
                     #endif
                     keyboardFocus?.mountPauseCard(pauseCard, for: gamepadPauseStage, cursor: pauseCursor)
                 }
@@ -593,11 +514,8 @@ public struct ArcadeHudView: View {
         .onChange(of: isPausedSheet) { _, paused in
             if !paused {
                 controlsOpen = false
-                tickLayoutNotice()
             }
         }
-        // The first keyboard or controller press in this stage may bring the layout notice (A33).
-        .onChange(of: keysInUse, initial: true) { _, _ in tickLayoutNotice() }
     }
 
     @ViewBuilder
@@ -608,7 +526,8 @@ public struct ArcadeHudView: View {
             VStack(spacing: 8) {
                 topStrip
                 if !goalInStrip { goalLine }
-                if autoScrubOn { autoScrubPill }
+                // Only with key or button legends (touch already scrubs while it moves), in the legend's class.
+                if showsKeyLegends && legendAutoScrubOn { autoScrubPill }
                 if scrubToggleOn { scrubTogglePill }
                 subPills
                 toastPill

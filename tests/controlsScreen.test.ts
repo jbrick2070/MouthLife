@@ -318,7 +318,7 @@ describe('Controls screen logic (A36)', () => {
     screen.chooseScrub('hold');
     expect(deps.setScrubMode).not.toHaveBeenCalled();
     screen.chooseScrub('auto');
-    expect(deps.setScrubMode).toHaveBeenCalledExactlyOnceWith('auto');
+    expect(deps.setScrubMode).toHaveBeenCalledExactlyOnceWith('auto', 'kbm'); // DESIGN-212 F2: the section's class
     expect(screen.model().scrubMode).toBe('auto');
     screen.toggleLeftShift();
     expect(deps.setLeftShift).not.toHaveBeenCalled();

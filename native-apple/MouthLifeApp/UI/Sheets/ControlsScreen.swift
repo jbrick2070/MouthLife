@@ -114,9 +114,14 @@ struct ControlsScreen: View {
         return ControlsGuide.opensOn(env)
     }
 
-    /// Scrub's mode: Automatic follows the Settings toggle's binding; otherwise the stored Hold or
-    /// Tap on, tap off (2.6b).
+    /// The class whose Scrub mode the open section's row shows and writes (DESIGN-212 §2.2a).
+    private var scrubClass: BindingClass { input == .pad ? .pad : .kbm }
+
+    /// Scrub's mode: the Controller section's row is the controller's own mode (`padScrubMode`).
+    /// Elsewhere Automatic follows the Settings toggle's binding; otherwise the stored Hold or Tap on,
+    /// tap off (2.6b).
     private var scrubMode: ScrubMode {
+        if scrubClass == .pad { return remap.model.padScrubMode }
         if scrubAuto { return .auto }
         let stored = remap.model.scrubMode
         return stored == .auto ? .hold : stored
@@ -352,7 +357,7 @@ struct ControlsScreen: View {
             heading(t("How buttons work"))
             if let scrub = block.scrub {
                 choiceRow(t("Scrub"), id: ControlsScreenIDs.howScrub, choice: scrub, name: Self.scrubChoiceName) { mode in
-                    edit { $0.setScrubMode(mode) }
+                    edit { $0.setScrubMode(mode, cls: scrubClass) }
                 }
                 Text(t("Automatic scrubs whenever you move."))
                     .modifier(HelpText())

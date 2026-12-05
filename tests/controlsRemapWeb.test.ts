@@ -355,7 +355,7 @@ describe('controller capture (A24)', () => {
     expect(s.table().pad.floss).toEqual(['p:3', 'p:5']);
     expect(s.table().pad.surge).toEqual(['p:2', 'p:4']);
     s.screen.chooseScrub('auto');
-    expect(s.screen['deps'].setScrubMode).toHaveBeenCalledWith('auto');
+    expect(s.screen['deps'].setScrubMode).toHaveBeenCalledWith('auto', 'pad'); // DESIGN-212 F2: the Controller section's row is the controller's
     s.screen.requestReset('all');
     expect(s.model().remap?.panel).toMatchObject({ kind: 'reset', scope: 'all' });
     s.screen.confirmReset();

@@ -142,24 +142,6 @@ public enum StageLegend {
         return out
     }
 
-    // MARK: The layout notice (A33)
-
-    /// The one-time layout notice's text: the template translated whole, then filled with live labels
-    /// (twin of the web's `layoutNoticeText`, src/ui/controlsUi.ts). The keys it names as "still work"
-    /// are today's layout's (the legacy table), whatever the defaults in force.
-    public static func layoutNoticeText(table: BindingTable, platform: ControlPlatform, labeler: ControlLabeler) -> String {
-        let previous = ControlBindings.defaults(.legacy, platform)
-        func slot(_ from: BindingTable, _ cls: BindingClass, _ action: ControlAction) -> String {
-            from[cls, action].first.map { labeler.label($0) } ?? ""
-        }
-        let labels = [
-            slot(table, .kbm, .floss), slot(table, .kbm, .surge), slot(table, .kbm, .scan),
-            slot(previous, .kbm, .floss), slot(previous, .kbm, .surge), slot(previous, .kbm, .scan),
-            slot(table, .pad, .floss), slot(table, .pad, .scan), slot(table, .pad, .toggleAutoScrub),
-        ]
-        return ControlLegend.fillLabels(labeler.translate(ControlsNoticeCopy.layoutNotice), labels)
-    }
-
     // MARK: The tutorial
 
     /// One keycap: its printed label, and the controller token it shows (for the controller's own

@@ -54,13 +54,10 @@ final class PadRouteTests: XCTestCase {
 
     // MARK: The pause card's cursor
 
-    func testThePauseCardRegistersResumeControlsExitAndTheNoticeButtons() {
-        XCTAssertEqual(PauseCardIDs.ordered(noticeShown: false), ["pause.controls", "pause.resume", "pause.exit"],
-                       "the card's own order, top to bottom")
-        XCTAssertEqual(PauseCardIDs.focus(noticeShown: false), "pause.resume", "the cursor starts where Return goes")
-        XCTAssertEqual(PauseCardIDs.ordered(noticeShown: true),
-                       ["pause.notice.ok", "pause.notice.change", "pause.controls", "pause.resume", "pause.exit"])
-        XCTAssertEqual(PauseCardIDs.focus(noticeShown: true), "pause.notice.ok", "the layout notice's OK first")
+    /// X15 (DESIGN-212 §3.5): a fixed list, with no layout notice and no tutorial id.
+    func testThePauseCardRegistersControlsResumeAndExit() {
+        XCTAssertEqual(PauseCardIDs.ordered, ["pause.controls", "pause.resume", "pause.exit"], "the card's own order, top to bottom")
+        XCTAssertEqual(PauseCardIDs.focus, "pause.resume", "the cursor starts where Return goes")
     }
 
     // MARK: The menu sample
@@ -147,7 +144,7 @@ final class PadRouteTests: XCTestCase {
 
         // The pause card's cursor is on Resume; A activates it.
         var nav = MenuNavigator()
-        nav.enter(ids: PauseCardIDs.ordered(noticeShown: false), focus: PauseCardIDs.focus(noticeShown: false), sample: .neutral)
+        nav.enter(ids: PauseCardIDs.ordered, focus: PauseCardIDs.focus, sample: .neutral)
         let a = held([.buttonA])
         XCTAssertEqual(nav.step(MenuPadSample(a), now: 0.1, supports: Self.supports), .control("pause.resume", .activate))
 
@@ -171,7 +168,7 @@ final class PadRouteTests: XCTestCase {
 
         // The pause card: A on Controls opens the screen.
         var pause = MenuNavigator()
-        pause.enter(ids: PauseCardIDs.ordered(noticeShown: false), focus: "pause.controls", sample: .neutral)
+        pause.enter(ids: PauseCardIDs.ordered, focus: "pause.controls", sample: .neutral)
         XCTAssertEqual(pause.step(MenuPadSample(a: true), now: 0.1, supports: Self.supports), .control("pause.controls", .activate))
 
         // Its sheet is key: the Controls route takes the pad with A down.
@@ -189,7 +186,7 @@ final class PadRouteTests: XCTestCase {
         XCTAssertEqual(PadRoute.choose(f), .pauseCard, "still paused: the card owns the pad again")
 
         // The card takes it back with Menu still down: that Menu does not resume.
-        pause.enter(ids: PauseCardIDs.ordered(noticeShown: false), focus: "pause.controls", sample: MenuPadSample(menu: true))
+        pause.enter(ids: PauseCardIDs.ordered, focus: "pause.controls", sample: MenuPadSample(menu: true))
         for i in 0..<10 {
             XCTAssertEqual(pause.step(MenuPadSample(menu: true), now: 0.4 + Double(i) * 0.05, supports: Self.supports), .none)
         }
@@ -233,7 +230,6 @@ final class PadRouteTests: XCTestCase {
         let hud = try source("native-apple/MouthLifeApp/UI/ArcadeHudView.swift")
         for needle in [
             ".padCursor(id: PauseCardIDs.resume", ".padCursor(id: PauseCardIDs.controls", ".padCursor(id: PauseCardIDs.exit",
-            ".padCursor(id: PauseCardIDs.noticeOK", ".padCursor(id: PauseCardIDs.noticeChange",
             ".padCursorHost(pauseCursor, publishesActive: false)",
             "mountPauseCard(pauseCard, for: gamepadPauseStage, cursor: pauseCursor)",
         ] {

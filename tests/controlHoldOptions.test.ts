@@ -4,9 +4,6 @@ import { describe, expect, it } from 'vitest';
 import {
   CONTROLS_DEFAULTS_VERSION,
   effectiveTable,
-  initialLayoutNoticeSeen,
-  layoutNoticeDue,
-  layoutNoticeVersion,
   parseControlModel,
   SURGE_AUTOFIRE_AVAILABLE,
   surgeModeInForce,
@@ -18,11 +15,11 @@ import { ControlResolver } from '../src/engine/controls/controlResolver';
 
 // Slice 2.6a (lane T), the pure rules behind the hold options and the defaults flip: the RB
 // toggle's read-modify-write and its call order with resetScrub, the Fire when full hold-back flag,
-// the defaults version both editions read, and the one-time layout notice (A33). Its twin is
+// the defaults version both editions read (DESIGN-212 F2: the one-time layout notice is gone). Its twin is
 // native-apple/Tests/MouthLifeCoreTests/ControlHoldOptionsTests.swift; both read
 // tests/fixtures/controlBindings.json (bindings.defaultsVersion; settings.toggleAutoScrub,
-// surgeAutoFireAvailable, surgeModeInForce, noticeVersion and layoutNotice; resolver.vectors runs
-// the toggleAutoScrub op in tests/controlRuntime.test.ts).
+// surgeAutoFireAvailable and surgeModeInForce; resolver.vectors runs the toggleAutoScrub op in
+// tests/controlRuntime.test.ts).
 
 const fx = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'controlBindings.json'), 'utf8')) as {
   bindings: { defaultsVersion: 'legacy' | 'v2' };
@@ -30,8 +27,6 @@ const fx = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'controlBindings.
     toggleAutoScrub: { name: string; raw: string | null; version: 'legacy' | 'v2'; stored: Record<string, unknown>; scrubMode: string }[];
     surgeAutoFireAvailable: boolean;
     surgeModeInForce: { stored: SurgeMode; available: boolean; expect: SurgeMode }[];
-    noticeVersion: ['legacy' | 'v2', number][];
-    layoutNotice: { name: string; raw: string | null; saveExists: boolean; version: 'legacy' | 'v2'; seen: number; due: boolean }[];
   };
 };
 
@@ -89,16 +84,5 @@ describe('Fire when full hold-back (A8)', () => {
 describe('defaults version (2.12 prep)', () => {
   it('both editions read the same defaults version', () => {
     expect(CONTROLS_DEFAULTS_VERSION).toBe(fx.bindings.defaultsVersion);
-  });
-});
-
-describe('layout notice (A33)', () => {
-  it('notice versions', () => {
-    for (const [version, n] of fx.settings.noticeVersion) expect(layoutNoticeVersion(version), version).toBe(n);
-  });
-  it.each(fx.settings.layoutNotice.map((v) => [v.name, v] as const))('%s', (_n, v) => {
-    const model = v.raw === null ? null : parseControlModel(v.raw);
-    expect(initialLayoutNoticeSeen(model, v.saveExists, v.version)).toBe(v.seen);
-    expect(layoutNoticeDue(model, v.saveExists, v.version)).toBe(v.due);
   });
 });
