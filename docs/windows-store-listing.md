@@ -12,7 +12,7 @@ The name was reserved on **5 December 2026**. Microsoft removes a reserved name 
 
 ## Submission checklist
 
-Do these in order. Steps 1 to 4 are open owner steps. Each needs the owner's own machine access, certificate or account.
+Do these in order. Steps 1 and 2 were done on 2026-12-05 (see "Certification" in `windows/README.md`: WACK PASS on `a35a899`, with only the optional Blocked executables false positive). Steps 3 and 4 need the owner's own machine access or account.
 
 1. **Signing for the local install test.** Create or choose a code-signing certificate in `Cert:\CurrentUser\My` whose subject equals the `store` profile's `publisher` exactly. Run `build-msix.ps1 -IdentityProfile store ... -SignThumbprint <thumbprint>`. The script signs a separate copy in `windows/.build/msix/store/signed/` and leaves the upload package unsigned. Trust the certificate only for the test, and remove the trust afterwards. Never commit the certificate, its key, password or thumbprint.
 2. **Elevated WACK run.** From an elevated PowerShell, run the same command with `-SignThumbprint <thumbprint> -Wack` (see "Certification" in `windows/README.md`). Review every warning or failure in `wack-report.xml`. The receipt from that run records the unsigned upload package and the signed copy together. Upload the unsigned package from that same run, so the bytes WACK tested match the upload.
