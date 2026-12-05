@@ -17,4 +17,7 @@ ext {
     playServicesWearableVersion = '20.0.1'    // Data Layer, used from W5
     junitVersion = '4.13.2'
     kotlinxSerializationJsonVersion = '1.13.0' // tests only: reads tests/fixtures/watchRitual.json
+    // tests only (W3): the faces' screenshot and semantics tests run on the JVM, no emulator
+    robolectricVersion = '4.18.1'             // runs SDK 36 on the JVM, native graphics for captures
+    roborazziVersion = '1.81.0'               // library only (no Gradle plugin): record / verify by system property
 }

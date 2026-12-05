@@ -34,9 +34,22 @@ android {
         }
     }
     testOptions {
+        // Robolectric reads the merged resources and manifest (the faces' screenshot tests, W3)
+        unitTests.includeAndroidResources = true
         unitTests.all {
             // the fixture file all three editions replay (docs/wearos-plan.md §3.5)
             systemProperty 'mouthlife.fixtures', rootProject.file('../tests/fixtures').absolutePath
+            // the faces' captures (W3): compared with the checked-in ones under
+            // src/test/screenshots; `-Pmouthlife.recordFaces` writes them again instead
+            systemProperty 'robolectric.graphicsMode', 'NATIVE'
+            systemProperty 'robolectric.pixelCopyRenderMode', 'hardware'
+            if (project.hasProperty('mouthlife.recordFaces')) {
+                systemProperty 'roborazzi.test.record', 'true'
+            } else {
+                systemProperty 'roborazzi.test.verify', 'true'
+            }
+            systemProperty 'roborazzi.outputDir', layout.buildDirectory.dir('outputs/roborazzi').get().asFile.absolutePath
+            maxHeapSize = '3g'
         }
     }
 }
@@ -59,6 +72,15 @@ dependencies {
     implementation "com.google.android.gms:play-services-wearable:$playServicesWearableVersion"
     testImplementation "junit:junit:$junitVersion"
     testImplementation "org.jetbrains.kotlinx:kotlinx-serialization-json:$kotlinxSerializationJsonVersion"
+    // the faces on the JVM (W3): Compose test rule, Robolectric and Roborazzi captures
+    testImplementation platform("androidx.compose:compose-bom:$composeBomVersion")
+    testImplementation "androidx.compose.ui:ui-test-junit4"
+    testImplementation "org.robolectric:robolectric:$robolectricVersion"
+    testImplementation "io.github.takahirom.roborazzi:roborazzi:$roborazziVersion"
+    testImplementation "io.github.takahirom.roborazzi:roborazzi-compose:$roborazziVersion"
+    // the empty activity the Compose test rule hosts a face in (debug builds only, never release)
+    debugImplementation platform("androidx.compose:compose-bom:$composeBomVersion")
+    debugImplementation "androidx.compose.ui:ui-test-manifest"
 }
 
 apply from: '../qa-identity.gradle'
