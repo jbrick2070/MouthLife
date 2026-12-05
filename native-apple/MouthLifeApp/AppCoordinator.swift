@@ -2635,7 +2635,7 @@ public final class AppCoordinator {
         context.shown = connectionToastsShown.contains(kind)
         context.controlsOpen = controlsOpen
         context.finale = finale != nil
-        let viewLabel = kind == .pad && !context.shown ? ConnectionToast.viewLabel(PadGlyphProvider.context(scheme: .pad)) : nil
+        let viewLabel = kind == .pad && !context.shown ? ConnectionToast.viewLabel(ControlLegendProvider.context(scheme: .pad)) : nil
         guard let text = ConnectionToast.text(kind, context, viewLabel: viewLabel, translate: { L10n.t($0) }) else { return }
         connectionToastsShown.insert(kind)
         showArcadeToast(text, translated: true)

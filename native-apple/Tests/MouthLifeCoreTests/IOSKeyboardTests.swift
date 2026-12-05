@@ -196,7 +196,7 @@ final class IOSKeyboardTests: XCTestCase {
 
     func testA44TheAppFillsTheLabelAndThePendingEntryHasItsCaller() throws {
         let app = try source("native-apple/MouthLifeApp/AppCoordinator.swift")
-        XCTAssertTrue(app.contains("ConnectionToast.viewLabel(PadGlyphProvider.context(scheme: .pad))"))
+        XCTAssertTrue(app.contains("ConnectionToast.viewLabel(ControlLegendProvider.context(scheme: .pad))"))
         XCTAssertTrue(app.contains("ConnectionToast.text(kind, context, viewLabel: viewLabel, translate: { L10n.t($0) })"))
         XCTAssertTrue(app.contains("showArcadeToast(text, translated: true)"))
         let overlay = try source("src/ui/ControlsOverlay.ts")
