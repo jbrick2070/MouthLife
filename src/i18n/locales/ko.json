@@ -1310,5 +1310,17 @@
  "Your controller settings in System Settings are not used while you have custom controller buttons here.": "여기에서 컨트롤러 버튼을 사용자 지정하면 시스템 설정의 컨트롤러 설정은 사용되지 않아요.",
  "Controls changed: {0}, {1} and {2} now Floss, Surge and Scan ({3}, {4} and {5} still work). Controller: {6} Floss, {7} Scan, {8} turns Auto-scrub on and off.": "조작 방법이 바뀌었어요: {0}, {1}, {2}이(가) 이제 치실, 파동, 스캔이에요({3}, {4}, {5}도 계속 쓸 수 있어요). 컨트롤러: {6} 치실, {7} 스캔, {8}은(는) 자동 문지르기 켜기/끄기예요.",
  "OK": "확인",
- "Controller connected. Press {0} to see the controls.": "컨트롤러가 연결됐어요. {0}을(를) 누르면 조작 방법을 볼 수 있어요."
+ "Controller connected. Press {0} to see the controls.": "컨트롤러가 연결됐어요. {0}을(를) 누르면 조작 방법을 볼 수 있어요.",
+ "Press {0} to Floss, {1} for Surge, {2} to Scan, or {3} to pause or resume.": "{0} 키는 치실, {1} 키는 파동, {2} 키는 스캔, {3} 키는 일시정지 또는 계속하기예요.",
+ "Click a tooth and drag to steer and scrub. {0} to Floss, or drag the Floss ring to aim.": "치아를 클릭하고 끌어 조종하고 닦아요. {0}(으)로 치실을 쓰거나, 치실 링을 끌어 조준해요.",
+ "Right stick: move": "오른쪽 스틱: 이동",
+ "Left stick: aim": "왼쪽 스틱: 조준",
+ "R-Stick": "R 스틱",
+ "Right-hand keys": "오른손 키",
+ "Floss, Surge and Scan, left to right.": "왼쪽부터 치실, 파동, 스캔 순서예요.",
+ "This replaces your own Floss, Surge and Scan keys. Switch?": "직접 설정한 치실, 파동, 스캔 키가 교체돼요. 바꿀까요?",
+ "Switch": "바꾸기",
+ "Floss, Surge and Scan are now {0}, {1} and {2}.": "치실, 파동, 스캔이 {0}, {1}, {2} 키로 바뀌었어요.",
+ "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.": "전체 키보드 접근이 켜져 있으면 Mac에서는 스페이스바로 선택한 항목을 누르기 때문에 스페이스바가 게임에 전달되지 않을 수 있어요.",
+ "Enter also presses the button that has focus.": "Enter 키는 지금 선택된 버튼도 함께 눌러요."
 }

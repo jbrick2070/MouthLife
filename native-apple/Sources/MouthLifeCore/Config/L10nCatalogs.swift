@@ -1333,7 +1333,19 @@ enum L10nCatalogs {
 "Your controller settings in System Settings are not used while you have custom controller buttons here.":"Deine Controller-Einstellungen in den Systemeinstellungen werden nicht verwendet, solange du hier eigene Controller-Tasten nutzt.",
 "Controls changed: {0}, {1} and {2} now Floss, Surge and Scan ({3}, {4} and {5} still work). Controller: {6} Floss, {7} Scan, {8} turns Auto-scrub on and off.":"Steuerung geändert: {0}, {1} und {2} sind jetzt Zahnseide, Schub und Scan ({3}, {4} und {5} funktionieren weiter). Controller: {6} Zahnseide, {7} Scan, {8} schaltet Auto-Schrubben an/aus.",
 "OK":"OK",
-"Controller connected. Press {0} to see the controls.":"Controller verbunden. Drücke {0}, um die Steuerung zu sehen."
+"Controller connected. Press {0} to see the controls.":"Controller verbunden. Drücke {0}, um die Steuerung zu sehen.",
+"Press {0} to Floss, {1} for Surge, {2} to Scan, or {3} to pause or resume.":"Drücke {0} für Zahnseide, {1} für Schub, {2} zum Scannen oder {3} zum Pausieren und Fortsetzen.",
+"Click a tooth and drag to steer and scrub. {0} to Floss, or drag the Floss ring to aim.":"Klick auf einen Zahn und zieh, um zu steuern und zu schrubben. {0} für Zahnseide, oder zieh den Zahnseide-Ring zum Zielen.",
+"Right stick: move":"Rechter Stick: bewegen",
+"Left stick: aim":"Linker Stick: zielen",
+"R-Stick":"R-Stick",
+"Right-hand keys":"Tasten für die rechte Hand",
+"Floss, Surge and Scan, left to right.":"Zahnseide, Schub und Scan, von links nach rechts.",
+"This replaces your own Floss, Surge and Scan keys. Switch?":"Das ersetzt deine eigenen Tasten für Zahnseide, Schub und Scan. Wechseln?",
+"Switch":"Wechseln",
+"Floss, Surge and Scan are now {0}, {1} and {2}.":"Zahnseide, Schub und Scan sind jetzt {0}, {1} und {2}.",
+"With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"Wenn der vollständige Tastaturzugriff eingeschaltet ist, drückt ein Mac mit der Leertaste das ausgewählte Objekt, deshalb kommt die Leertaste vielleicht nicht im Spiel an.",
+"Enter also presses the button that has focus.":"Die Eingabetaste drückt auch die Schaltfläche, die den Fokus hat."
 }
 """###
 
@@ -2650,7 +2662,19 @@ enum L10nCatalogs {
 "Your controller settings in System Settings are not used while you have custom controller buttons here.":"Tu configuración del mando en Configuración del Sistema no se usa mientras tengas botones personalizados aquí.",
 "Controls changed: {0}, {1} and {2} now Floss, Surge and Scan ({3}, {4} and {5} still work). Controller: {6} Floss, {7} Scan, {8} turns Auto-scrub on and off.":"Controles actualizados: {0}, {1} y {2} ahora son Hilo dental, Impulso y Escanear ({3}, {4} y {5} siguen funcionando). Mando: {6} Hilo dental, {7} Escanear, {8} activa y desactiva el Cepillado automático.",
 "OK":"OK",
-"Controller connected. Press {0} to see the controls.":"Mando conectado. Presiona {0} para ver los controles."
+"Controller connected. Press {0} to see the controls.":"Mando conectado. Presiona {0} para ver los controles.",
+"Press {0} to Floss, {1} for Surge, {2} to Scan, or {3} to pause or resume.":"Pulsa {0} para usar hilo dental, {1} para Impulso, {2} para escanear o {3} para pausar o reanudar.",
+"Click a tooth and drag to steer and scrub. {0} to Floss, or drag the Floss ring to aim.":"Haz clic en un diente y arrastra para moverte y cepillar. {0} para usar el hilo dental, o arrastra el aro del hilo dental para apuntar.",
+"Right stick: move":"Stick derecho: moverse",
+"Left stick: aim":"Stick izquierdo: apuntar",
+"R-Stick":"Palanca der.",
+"Right-hand keys":"Teclas para la mano derecha",
+"Floss, Surge and Scan, left to right.":"Hilo dental, Impulso y Escanear, de izquierda a derecha.",
+"This replaces your own Floss, Surge and Scan keys. Switch?":"Esto reemplaza tus propias teclas de Hilo dental, Impulso y Escanear. ¿Cambiar?",
+"Switch":"Cambiar",
+"Floss, Surge and Scan are now {0}, {1} and {2}.":"Hilo dental, Impulso y Escanear ahora son {0}, {1} y {2}.",
+"With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"Con Acceso total al teclado activado, un Mac usa la barra espaciadora para pulsar el elemento seleccionado, así que puede que la barra espaciadora no llegue al juego.",
+"Enter also presses the button that has focus.":"Intro también pulsa el botón que tiene el foco."
 }
 """###
 
@@ -3967,7 +3991,19 @@ enum L10nCatalogs {
 "Your controller settings in System Settings are not used while you have custom controller buttons here.":"Tes réglages de manette dans Réglages Système ne sont pas utilisés tant que tu as des boutons personnalisés ici.",
 "Controls changed: {0}, {1} and {2} now Floss, Surge and Scan ({3}, {4} and {5} still work). Controller: {6} Floss, {7} Scan, {8} turns Auto-scrub on and off.":"Commandes modifiées : {0}, {1} et {2} sont maintenant Fil dentaire, Vague et Scan ({3}, {4} et {5} fonctionnent encore). Manette : {6} Fil dentaire, {7} Scan, {8} active et désactive le mode Frotter auto.",
 "OK":"OK",
-"Controller connected. Press {0} to see the controls.":"Manette connectée. Appuie sur {0} pour voir les commandes."
+"Controller connected. Press {0} to see the controls.":"Manette connectée. Appuie sur {0} pour voir les commandes.",
+"Press {0} to Floss, {1} for Surge, {2} to Scan, or {3} to pause or resume.":"Appuie sur {0} pour le fil dentaire, {1} pour la Vague, {2} pour scanner ou {3} pour mettre en pause ou reprendre.",
+"Click a tooth and drag to steer and scrub. {0} to Floss, or drag the Floss ring to aim.":"Clique sur une dent et fais glisser pour diriger et frotter. {0} pour le fil dentaire, ou fais glisser l'anneau du fil dentaire pour viser.",
+"Right stick: move":"Stick droit : bouger",
+"Left stick: aim":"Stick gauche : viser",
+"R-Stick":"Stick D",
+"Right-hand keys":"Touches pour la main droite",
+"Floss, Surge and Scan, left to right.":"Fil dentaire, Vague et Scan, de gauche à droite.",
+"This replaces your own Floss, Surge and Scan keys. Switch?":"Cela remplace tes propres touches Fil dentaire, Vague et Scan. Changer ?",
+"Switch":"Changer",
+"Floss, Surge and Scan are now {0}, {1} and {2}.":"Fil dentaire, Vague et Scan sont maintenant {0}, {1} et {2}.",
+"With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"Avec l’accès clavier complet activé, un Mac utilise la barre d’espace pour appuyer sur l’élément sélectionné : la barre d’espace peut donc ne pas atteindre le jeu.",
+"Enter also presses the button that has focus.":"Entrée appuie aussi sur le bouton sélectionné."
 }
 """###
 
@@ -5284,7 +5320,19 @@ enum L10nCatalogs {
 "Your controller settings in System Settings are not used while you have custom controller buttons here.":"ここでコントローラーのボタンを変更している間は、「システム設定」のコントローラー設定は使われません。",
 "Controls changed: {0}, {1} and {2} now Floss, Surge and Scan ({3}, {4} and {5} still work). Controller: {6} Floss, {7} Scan, {8} turns Auto-scrub on and off.":"操作が変わりました：{0}、{1}、{2} がフロス、サージ、スキャンになりました（{3}、{4}、{5} も引き続き使えます）。コントローラー：{6} でフロス、{7} でスキャン、{8} で自動磨きをオン/オフ。",
 "OK":"OK",
-"Controller connected. Press {0} to see the controls.":"コントローラーが接続されました。{0} を押すと操作方法を確認できます。"
+"Controller connected. Press {0} to see the controls.":"コントローラーが接続されました。{0} を押すと操作方法を確認できます。",
+"Press {0} to Floss, {1} for Surge, {2} to Scan, or {3} to pause or resume.":"{0}でフロス、{1}でサージ、{2}でスキャン、{3}で一時停止または再開。",
+"Click a tooth and drag to steer and scrub. {0} to Floss, or drag the Floss ring to aim.":"歯をクリックしてドラッグすると、そこへ動いて磨けます。{0}でフロス、またはフロスリングをドラッグして狙いましょう。",
+"Right stick: move":"右スティック: 移動",
+"Left stick: aim":"左スティック: 狙う",
+"R-Stick":"Rスティック",
+"Right-hand keys":"右手用キー",
+"Floss, Surge and Scan, left to right.":"左から順にフロス、サージ、スキャンです。",
+"This replaces your own Floss, Surge and Scan keys. Switch?":"自分で設定したフロス、サージ、スキャンのキーが置き換わります。切り替えますか？",
+"Switch":"切り替え",
+"Floss, Surge and Scan are now {0}, {1} and {2}.":"フロス、サージ、スキャンは {0}、{1}、{2} になりました。",
+"With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"フルキーボードアクセスがオンのときは、Macがスペースキーを「選択した項目を押す」に使うため、スペースキーがゲームに届かないことがあります。",
+"Enter also presses the button that has focus.":"Enterを押すと、フォーカスされているボタンも押されます。"
 }
 """###
 
@@ -6601,7 +6649,19 @@ enum L10nCatalogs {
 "Your controller settings in System Settings are not used while you have custom controller buttons here.":"여기에서 컨트롤러 버튼을 사용자 지정하면 시스템 설정의 컨트롤러 설정은 사용되지 않아요.",
 "Controls changed: {0}, {1} and {2} now Floss, Surge and Scan ({3}, {4} and {5} still work). Controller: {6} Floss, {7} Scan, {8} turns Auto-scrub on and off.":"조작 방법이 바뀌었어요: {0}, {1}, {2}이(가) 이제 치실, 파동, 스캔이에요({3}, {4}, {5}도 계속 쓸 수 있어요). 컨트롤러: {6} 치실, {7} 스캔, {8}은(는) 자동 문지르기 켜기/끄기예요.",
 "OK":"확인",
-"Controller connected. Press {0} to see the controls.":"컨트롤러가 연결됐어요. {0}을(를) 누르면 조작 방법을 볼 수 있어요."
+"Controller connected. Press {0} to see the controls.":"컨트롤러가 연결됐어요. {0}을(를) 누르면 조작 방법을 볼 수 있어요.",
+"Press {0} to Floss, {1} for Surge, {2} to Scan, or {3} to pause or resume.":"{0} 키는 치실, {1} 키는 파동, {2} 키는 스캔, {3} 키는 일시정지 또는 계속하기예요.",
+"Click a tooth and drag to steer and scrub. {0} to Floss, or drag the Floss ring to aim.":"치아를 클릭하고 끌어 조종하고 닦아요. {0}(으)로 치실을 쓰거나, 치실 링을 끌어 조준해요.",
+"Right stick: move":"오른쪽 스틱: 이동",
+"Left stick: aim":"왼쪽 스틱: 조준",
+"R-Stick":"R 스틱",
+"Right-hand keys":"오른손 키",
+"Floss, Surge and Scan, left to right.":"왼쪽부터 치실, 파동, 스캔 순서예요.",
+"This replaces your own Floss, Surge and Scan keys. Switch?":"직접 설정한 치실, 파동, 스캔 키가 교체돼요. 바꿀까요?",
+"Switch":"바꾸기",
+"Floss, Surge and Scan are now {0}, {1} and {2}.":"치실, 파동, 스캔이 {0}, {1}, {2} 키로 바뀌었어요.",
+"With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"전체 키보드 접근이 켜져 있으면 Mac에서는 스페이스바로 선택한 항목을 누르기 때문에 스페이스바가 게임에 전달되지 않을 수 있어요.",
+"Enter also presses the button that has focus.":"Enter 키는 지금 선택된 버튼도 함께 눌러요."
 }
 """###
 
@@ -7918,7 +7978,19 @@ enum L10nCatalogs {
 "Your controller settings in System Settings are not used while you have custom controller buttons here.":"Suas configurações de controle nos Ajustes do Sistema não são usadas enquanto você tiver botões personalizados aqui.",
 "Controls changed: {0}, {1} and {2} now Floss, Surge and Scan ({3}, {4} and {5} still work). Controller: {6} Floss, {7} Scan, {8} turns Auto-scrub on and off.":"Comandos atualizados: {0}, {1} e {2} agora são Fio dental, Pulso e Escanear ({3}, {4} e {5} continuam funcionando). Controle: {6} Fio dental, {7} Escanear, {8} liga e desliga o Esfregar automático.",
 "OK":"OK",
-"Controller connected. Press {0} to see the controls.":"Controle conectado. Pressione {0} para ver os comandos."
+"Controller connected. Press {0} to see the controls.":"Controle conectado. Pressione {0} para ver os comandos.",
+"Press {0} to Floss, {1} for Surge, {2} to Scan, or {3} to pause or resume.":"Pressione {0} para usar fio dental, {1} para Pulso, {2} para escanear ou {3} para pausar ou retomar.",
+"Click a tooth and drag to steer and scrub. {0} to Floss, or drag the Floss ring to aim.":"Clique em um dente e arraste para guiar e esfregar. {0} para usar o Fio Dental, ou arraste o anel do Fio Dental para mirar.",
+"Right stick: move":"Analógico direito: mover",
+"Left stick: aim":"Analógico esquerdo: mirar",
+"R-Stick":"Analógico dir.",
+"Right-hand keys":"Teclas da mão direita",
+"Floss, Surge and Scan, left to right.":"Fio dental, Pulso e Escanear, da esquerda para a direita.",
+"This replaces your own Floss, Surge and Scan keys. Switch?":"Isso substitui suas próprias teclas de Fio dental, Pulso e Escanear. Trocar?",
+"Switch":"Trocar",
+"Floss, Surge and Scan are now {0}, {1} and {2}.":"Fio dental, Pulso e Escanear agora são {0}, {1} e {2}.",
+"With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"Com o Acesso Total ao Teclado ligado, o Mac usa a barra de espaço para pressionar o item selecionado, então a barra de espaço pode não chegar ao jogo.",
+"Enter also presses the button that has focus.":"Enter também pressiona o botão em foco."
 }
 """###
 
@@ -9235,7 +9307,19 @@ enum L10nCatalogs {
 "Your controller settings in System Settings are not used while you have custom controller buttons here.":"当你在这里自定义手柄按键时，“系统设置”中的手柄设置不会生效。",
 "Controls changed: {0}, {1} and {2} now Floss, Surge and Scan ({3}, {4} and {5} still work). Controller: {6} Floss, {7} Scan, {8} turns Auto-scrub on and off.":"操作方式已更新：{0}、{1} 和 {2} 现为牙线、爆发和扫描（{3}、{4} 和 {5} 仍可使用）。手柄：{6} 牙线，{7} 扫描，{8} 切换自动刷洗开/关。",
 "OK":"确定",
-"Controller connected. Press {0} to see the controls.":"手柄已连接。按 {0} 查看操作方式。"
+"Controller connected. Press {0} to see the controls.":"手柄已连接。按 {0} 查看操作方式。",
+"Press {0} to Floss, {1} for Surge, {2} to Scan, or {3} to pause or resume.":"按 {0} 使用牙线，按 {1} 触发爆发，按 {2} 扫描，按 {3} 暂停或继续。",
+"Click a tooth and drag to steer and scrub. {0} to Floss, or drag the Floss ring to aim.":"点击牙齿并拖动即可转向和刷洗。{0}使用牙线，或拖动牙线环来瞄准。",
+"Right stick: move":"右摇杆：移动",
+"Left stick: aim":"左摇杆：瞄准",
+"R-Stick":"右摇杆",
+"Right-hand keys":"右手按键",
+"Floss, Surge and Scan, left to right.":"从左到右依次是牙线、爆发和扫描。",
+"This replaces your own Floss, Surge and Scan keys. Switch?":"这会替换你自定义的牙线、爆发和扫描按键。要切换吗？",
+"Switch":"切换",
+"Floss, Surge and Scan are now {0}, {1} and {2}.":"牙线、爆发和扫描已改为 {0}、{1} 和 {2}。",
+"With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"打开全键盘控制时，Mac 会用空格键按下所选项目，所以空格键可能传不到游戏里。",
+"Enter also presses the button that has focus.":"回车键也会按下当前选中的按钮。"
 }
 """###
 
@@ -10541,7 +10625,19 @@ enum L10nCatalogs {
 "Zip":"滑索",
 "Zip floss through the gap between teeth":"讓牙線滑過牙齒之間的縫隙",
 "Zipped! +{0} Surge":"滑過啦！+{0} 爆發",
-"Zipped! Surge Full":"滑過啦！爆發已滿"
+"Zipped! Surge Full":"滑過啦！爆發已滿",
+"Press {0} to Floss, {1} for Surge, {2} to Scan, or {3} to pause or resume.":"按 {0} 使用牙線、按 {1} 觸發爆發、按 {2} 掃描，或按 {3} 暫停或繼續。",
+"Click a tooth and drag to steer and scrub. {0} to Floss, or drag the Floss ring to aim.":"點一下牙齒並拖曳即可轉向和刷洗。{0}使用牙線，或拖曳牙線環來瞄準。",
+"Right stick: move":"右搖桿：移動",
+"Left stick: aim":"左搖桿：瞄準",
+"R-Stick":"右搖桿",
+"Right-hand keys":"右手按鍵",
+"Floss, Surge and Scan, left to right.":"由左至右分別為牙線、爆發和掃描。",
+"This replaces your own Floss, Surge and Scan keys. Switch?":"這會取代你自訂的牙線、爆發和掃描按鍵。要切換嗎？",
+"Switch":"切換",
+"Floss, Surge and Scan are now {0}, {1} and {2}.":"牙線、爆發和掃描已改為 {0}、{1} 和 {2}。",
+"With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"開啟「全面鍵盤控制」時，Mac 會用空白鍵來按下所選項目，因此空白鍵可能無法傳到遊戲中。",
+"Enter also presses the button that has focus.":"Enter 鍵也會按下焦點所在的按鈕。"
 }
 """###
 
@@ -11847,7 +11943,19 @@ enum L10nCatalogs {
 "Zip":"滑索",
 "Zip floss through the gap between teeth":"讓牙線滑過牙齒之間的縫隙",
 "Zipped! +{0} Surge":"滑過啦！+{0} 爆發",
-"Zipped! Surge Full":"滑過啦！爆發已滿"
+"Zipped! Surge Full":"滑過啦！爆發已滿",
+"Press {0} to Floss, {1} for Surge, {2} to Scan, or {3} to pause or resume.":"按 {0} 使用牙線、按 {1} 觸發爆發、按 {2} 掃描，或按 {3} 暫停或繼續。",
+"Click a tooth and drag to steer and scrub. {0} to Floss, or drag the Floss ring to aim.":"點一下牙齒並拖曳即可轉向和刷洗。{0}使用牙線，或拖曳牙線環來瞄準。",
+"Right stick: move":"右搖桿：移動",
+"Left stick: aim":"左搖桿：瞄準",
+"R-Stick":"右搖桿",
+"Right-hand keys":"右手按鍵",
+"Floss, Surge and Scan, left to right.":"由左到右依序為牙線、爆發和掃描。",
+"This replaces your own Floss, Surge and Scan keys. Switch?":"這會取代你自訂的牙線、爆發和掃描按鍵。要切換嗎？",
+"Switch":"切換",
+"Floss, Surge and Scan are now {0}, {1} and {2}.":"牙線、爆發和掃描已改為 {0}、{1} 和 {2}。",
+"With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"開啟「全面鍵盤控制」時，Mac 會用空白鍵來按下所選項目，因此空白鍵可能無法傳到遊戲中。",
+"Enter also presses the button that has focus.":"Enter 鍵也會按下目前選取的按鈕。"
 }
 """###
 }

@@ -1310,5 +1310,17 @@
  "Your controller settings in System Settings are not used while you have custom controller buttons here.": "ここでコントローラーのボタンを変更している間は、「システム設定」のコントローラー設定は使われません。",
  "Controls changed: {0}, {1} and {2} now Floss, Surge and Scan ({3}, {4} and {5} still work). Controller: {6} Floss, {7} Scan, {8} turns Auto-scrub on and off.": "操作が変わりました：{0}、{1}、{2} がフロス、サージ、スキャンになりました（{3}、{4}、{5} も引き続き使えます）。コントローラー：{6} でフロス、{7} でスキャン、{8} で自動磨きをオン/オフ。",
  "OK": "OK",
- "Controller connected. Press {0} to see the controls.": "コントローラーが接続されました。{0} を押すと操作方法を確認できます。"
+ "Controller connected. Press {0} to see the controls.": "コントローラーが接続されました。{0} を押すと操作方法を確認できます。",
+ "Press {0} to Floss, {1} for Surge, {2} to Scan, or {3} to pause or resume.": "{0}でフロス、{1}でサージ、{2}でスキャン、{3}で一時停止または再開。",
+ "Click a tooth and drag to steer and scrub. {0} to Floss, or drag the Floss ring to aim.": "歯をクリックしてドラッグすると、そこへ動いて磨けます。{0}でフロス、またはフロスリングをドラッグして狙いましょう。",
+ "Right stick: move": "右スティック: 移動",
+ "Left stick: aim": "左スティック: 狙う",
+ "R-Stick": "Rスティック",
+ "Right-hand keys": "右手用キー",
+ "Floss, Surge and Scan, left to right.": "左から順にフロス、サージ、スキャンです。",
+ "This replaces your own Floss, Surge and Scan keys. Switch?": "自分で設定したフロス、サージ、スキャンのキーが置き換わります。切り替えますか？",
+ "Switch": "切り替え",
+ "Floss, Surge and Scan are now {0}, {1} and {2}.": "フロス、サージ、スキャンは {0}、{1}、{2} になりました。",
+ "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.": "フルキーボードアクセスがオンのときは、Macがスペースキーを「選択した項目を押す」に使うため、スペースキーがゲームに届かないことがあります。",
+ "Enter also presses the button that has focus.": "Enterを押すと、フォーカスされているボタンも押されます。"
 }

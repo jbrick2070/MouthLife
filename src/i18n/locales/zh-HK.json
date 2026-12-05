@@ -1299,5 +1299,17 @@
  "Zip": "滑索",
  "Zip floss through the gap between teeth": "讓牙線滑過牙齒之間的縫隙",
  "Zipped! +{0} Surge": "滑過啦！+{0} 爆發",
- "Zipped! Surge Full": "滑過啦！爆發已滿"
+ "Zipped! Surge Full": "滑過啦！爆發已滿",
+ "Press {0} to Floss, {1} for Surge, {2} to Scan, or {3} to pause or resume.": "按 {0} 使用牙線、按 {1} 觸發爆發、按 {2} 掃描，或按 {3} 暫停或繼續。",
+ "Click a tooth and drag to steer and scrub. {0} to Floss, or drag the Floss ring to aim.": "點一下牙齒並拖曳即可轉向和刷洗。{0}使用牙線，或拖曳牙線環來瞄準。",
+ "Right stick: move": "右搖桿：移動",
+ "Left stick: aim": "左搖桿：瞄準",
+ "R-Stick": "右搖桿",
+ "Right-hand keys": "右手按鍵",
+ "Floss, Surge and Scan, left to right.": "由左至右分別為牙線、爆發和掃描。",
+ "This replaces your own Floss, Surge and Scan keys. Switch?": "這會取代你自訂的牙線、爆發和掃描按鍵。要切換嗎？",
+ "Switch": "切換",
+ "Floss, Surge and Scan are now {0}, {1} and {2}.": "牙線、爆發和掃描已改為 {0}、{1} 和 {2}。",
+ "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.": "開啟「全面鍵盤控制」時，Mac 會用空白鍵來按下所選項目，因此空白鍵可能無法傳到遊戲中。",
+ "Enter also presses the button that has focus.": "Enter 鍵也會按下焦點所在的按鈕。"
 }

@@ -1310,5 +1310,17 @@
  "Your controller settings in System Settings are not used while you have custom controller buttons here.": "Deine Controller-Einstellungen in den Systemeinstellungen werden nicht verwendet, solange du hier eigene Controller-Tasten nutzt.",
  "Controls changed: {0}, {1} and {2} now Floss, Surge and Scan ({3}, {4} and {5} still work). Controller: {6} Floss, {7} Scan, {8} turns Auto-scrub on and off.": "Steuerung geändert: {0}, {1} und {2} sind jetzt Zahnseide, Schub und Scan ({3}, {4} und {5} funktionieren weiter). Controller: {6} Zahnseide, {7} Scan, {8} schaltet Auto-Schrubben an/aus.",
  "OK": "OK",
- "Controller connected. Press {0} to see the controls.": "Controller verbunden. Drücke {0}, um die Steuerung zu sehen."
+ "Controller connected. Press {0} to see the controls.": "Controller verbunden. Drücke {0}, um die Steuerung zu sehen.",
+ "Press {0} to Floss, {1} for Surge, {2} to Scan, or {3} to pause or resume.": "Drücke {0} für Zahnseide, {1} für Schub, {2} zum Scannen oder {3} zum Pausieren und Fortsetzen.",
+ "Click a tooth and drag to steer and scrub. {0} to Floss, or drag the Floss ring to aim.": "Klick auf einen Zahn und zieh, um zu steuern und zu schrubben. {0} für Zahnseide, oder zieh den Zahnseide-Ring zum Zielen.",
+ "Right stick: move": "Rechter Stick: bewegen",
+ "Left stick: aim": "Linker Stick: zielen",
+ "R-Stick": "R-Stick",
+ "Right-hand keys": "Tasten für die rechte Hand",
+ "Floss, Surge and Scan, left to right.": "Zahnseide, Schub und Scan, von links nach rechts.",
+ "This replaces your own Floss, Surge and Scan keys. Switch?": "Das ersetzt deine eigenen Tasten für Zahnseide, Schub und Scan. Wechseln?",
+ "Switch": "Wechseln",
+ "Floss, Surge and Scan are now {0}, {1} and {2}.": "Zahnseide, Schub und Scan sind jetzt {0}, {1} und {2}.",
+ "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.": "Wenn der vollständige Tastaturzugriff eingeschaltet ist, drückt ein Mac mit der Leertaste das ausgewählte Objekt, deshalb kommt die Leertaste vielleicht nicht im Spiel an.",
+ "Enter also presses the button that has focus.": "Die Eingabetaste drückt auch die Schaltfläche, die den Fokus hat."
 }
