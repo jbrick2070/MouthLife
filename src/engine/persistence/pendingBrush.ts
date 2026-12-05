@@ -19,6 +19,8 @@ import * as diary from '../diagnostics/testDiary';
 import type { EventBus } from '../EventBus';
 import { HabitBank, brushRewardDay } from './HabitBank';
 import type { SaveSystem } from './SaveSystem';
+import { ROOT_ERASE_ID, eraseIdOf, watchFullBrushTimes } from './watchLocal';
+import type { MouthLifeSaveV2 } from '../types';
 
 /** The native app's name for the same note (UserDefaults there). */
 export const PENDING_BRUSH_KEY = 'mouthlife.pacer.pendingBrush';
@@ -46,6 +48,17 @@ export interface PendingBrush {
   fullBrush: boolean;
   flossDone: boolean;
   rinseStepOff: boolean;
+  /**
+   * The erase id of the save the brush ran on (absent: root, and every note written before this
+   * field). The next start pays the note only into a save of that lineage (state table §3.3).
+   */
+  eraseId?: string;
+}
+
+/** The note's `eraseId` for a brush running on `save`: absent for the root lineage. */
+export function noteEraseId(save: Pick<MouthLifeSaveV2, 'localEraseId'>): string | undefined {
+  const id = eraseIdOf(save);
+  return id === ROOT_ERASE_ID ? undefined : id;
 }
 
 // --------------------------------------------------------------- storage (never throws)
@@ -91,7 +104,8 @@ export function readPendingBrush(): PendingBrush | null {
       typeof p.stageEndedAtMs !== 'number' ||
       typeof p.fullBrush !== 'boolean' ||
       typeof p.flossDone !== 'boolean' ||
-      typeof p.rinseStepOff !== 'boolean'
+      typeof p.rinseStepOff !== 'boolean' ||
+      (p.eraseId !== undefined && (typeof p.eraseId !== 'string' || !p.eraseId || p.eraseId.length > 64))
     ) {
       return null;
     }
@@ -149,6 +163,14 @@ export function readFullBrushTimes(): number[] {
 }
 
 /**
+ * The reminders' brush times: this device's phone brushes and the watch brushes the save paid
+ * (`localWatchAnswers`), sorted, each time once.
+ */
+export function readReminderBrushTimes(save: MouthLifeSaveV2): number[] {
+  return [...new Set([...readFullBrushTimes(), ...watchFullBrushTimes(save)])].sort((a, b) => a - b);
+}
+
+/**
  * Erase Save: the note, the list of paid brushes and the full-brush times go with the save, at the
  * reset itself, before the fresh save is written (`SaveSystem.resetToFreshSave`).
  */
@@ -185,9 +207,23 @@ export interface SettleBrushInput {
   stageEndedAtMs: number;
   /** When the brushing itself ended, if known: for the reminders' day count (`reminderTimeMs`). */
   brushingEndedAtMs?: number;
+  /** Pay only into a save of this erase lineage (the unfinished-brush note). */
+  eraseId?: string;
 }
 
+/** One payment at a time, phone or watch (`settleBrush`, `SaveSystem.settleWatchBrush`). */
 let settling = false;
+
+/** Takes the one payment flag; false if a payment is under way. */
+export function beginSettling(): boolean {
+  if (settling) return false;
+  settling = true;
+  return true;
+}
+
+export function endSettling(): void {
+  settling = false;
+}
 
 /**
  * Pays a brush on the day its last stage ended, then emits 'pacer:complete'. A failed save leaves
@@ -228,7 +264,8 @@ export function settleBrush(
           writeKey(FULL_BRUSH_TIMES_KEY, JSON.stringify(addingBrushTime(time, readFullBrushTimes())));
         }
       },
-      nowMs
+      nowMs,
+      brush.eraseId
     );
     if (!outcome) return null;
     bus.emit('pacer:complete', {
@@ -289,6 +326,12 @@ function payNote(saveSys: SaveSystem, bus: EventBus, nowMs = Date.now()): BrushS
     clearPendingBrush();
     return null;
   }
+  // A note from another erase lineage (an Erase Save came between) is dropped unpaid.
+  const lineage = note.eraseId ?? ROOT_ERASE_ID;
+  if (saveSys.currentEraseId(nowMs) !== lineage) {
+    clearPendingBrush(note.sessionId);
+    return null;
+  }
   const paid = settleBrush(
     saveSys,
     bus,
@@ -300,6 +343,7 @@ function payNote(saveSys: SaveSystem, bus: EventBus, nowMs = Date.now()): BrushS
       rinseStepOff: note.rinseStepOff,
       stageEndedAtMs: note.stageEndedAtMs,
       brushingEndedAtMs: note.brushingEndedAtMs,
+      eraseId: lineage,
     },
     nowMs
   );

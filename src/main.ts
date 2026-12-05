@@ -9,7 +9,7 @@ import { type CanvasPointerPhase, InputManager } from './engine/InputManager';
 import { sampleTerrainHeight } from './engine/physics/CollisionSystem';
 import { SAVE_GENERATION_KEY, SAVE_STORAGE_KEY, SaveSystem } from './engine/persistence/SaveSystem';
 import { markHasSeenBrushIntro, readHasSeenBrushIntro, readIncludeRinse } from './engine/persistence/pacerPrefs';
-import { recoverPendingBrush } from './engine/persistence/pendingBrush';
+import { WatchSettlement } from './engine/persistence/watchImport';
 import * as diary from './engine/diagnostics/testDiary';
 import { closeBrushIntroCard, isBrushIntroCardOpen, showBrushIntroCard } from './ui/brushIntroCard';
 import { requestMotionPermissionIfNeeded } from './engine/motionPermission';
@@ -32,13 +32,14 @@ import {
   isNativeAndroid,
   isNativeApp,
   moveNativeAppToBack,
+  nativeWatchJournal,
   onNativeBackPressed,
   onNativeGamepadWindowFocusChanged,
   onNativeLifecycleChanged,
   setNativeBackIntercept,
 } from './engine/nativePlatform';
 import { evaluateBrushPhase } from './config/brushCoach';
-import { CompanionHubOverlay } from './ui/CompanionHubOverlay';
+import { CompanionHubOverlay, eraseBackToFirstLaunch } from './ui/CompanionHubOverlay';
 import { CosmicIntroOverlay } from './ui/CosmicIntroOverlay';
 import {
   type MissionReportData,
@@ -1164,7 +1165,15 @@ function bootstrapMouthLife(): void {
   // `finishPendingBrush`). Unless another tab is still brushing it: then its note is left alone.
   // When the browser has to be asked for the brush lock first, the answer comes a moment later and
   // Home redraws itself with the brush paid ('save:updated').
-  void recoverPendingBrush(saveSys, bus);
+  // The watch settlement runs that recovery in its place in the start order (docs/wearos-plan.md
+  // §3.4): erase reconciliation and the kept copies first, then the note, then watch brushes the
+  // journal holds. Builds without the watch journal (all before W5) do the first two and the note.
+  void new WatchSettlement({
+    saveSys,
+    bus,
+    journal: nativeWatchJournal(),
+    eraseBack: (identity) => eraseBackToFirstLaunch(saveSys, tutorialGate, identity),
+  }).start();
   switchMode(currentMode);
   clock.start();
 

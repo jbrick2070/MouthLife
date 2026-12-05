@@ -9,10 +9,25 @@ import { UPGRADE_CATALOG, UPGRADE_IDS } from '../../config/upgrades';
 import { CompanionArchSim, createInitialCompanionState } from '../companion/CompanionArchSim';
 import { clearDiary } from '../diagnostics/testDiary';
 import type { EventBus } from '../EventBus';
-import { formatLocalDateKey, isPrunedDailyLogDay } from './HabitBank';
-import { clearBrushNotes, type BrushSettlement } from './pendingBrush';
+import { reminderTimeMs } from '../../config/brushDays';
+import { HabitBank, brushRewardDay, formatLocalDateKey, isPrunedDailyLogDay } from './HabitBank';
+import { beginSettling, clearBrushNotes, endSettling, type BrushSettlement } from './pendingBrush';
+import {
+  ERASE_SUPERSEDED_MAX,
+  ROOT_ERASE_ID,
+  eraseIdOf,
+  joinLocalFields,
+  localFieldsOf,
+  sanitizeLocalFields,
+  setLocalFields,
+  stripLocalFields,
+  trimWatchAnswers,
+  type LocalFields,
+} from './watchLocal';
+import { watchRewardInputs, type WatchAnswer, type WatchBrushRecord, type WatchRewardInputs } from './watchRecord';
 import type {
   AppEventMap,
+  LocalWatchAnswer,
   MasteryGrade,
   MouthLifeSaveV2,
   QualityTier,
@@ -28,6 +43,141 @@ export const SAVE_GENERATION_KEY = 'mouthlife_save_generation';
 export const SAVE_UNREADABLE_COPY_KEY = 'mouthlife_save_v2_unreadable';
 /** A copy of a version-1 save, kept before its first rewrite in the version-2 shape (H02). */
 export const SAVE_V1_COPY_KEY = 'mouthlife_save_v1_copy';
+/** Written and read back once before a watch brush is settled: storage that does not keep it is refused. */
+const STORAGE_PROBE_KEY = 'mouthlife.watch.storageProbe';
+
+/**
+ * A kept copy of an old or unreadable save (state table §3.4): `{v: 1, lineage, raw}` when the
+ * erase lineage of the save it copies is known, `{v: 1, capture, raw}` with a fresh token when it
+ * is not (an unreadable save). A copy from before this version is the bare text, lineage root.
+ */
+export interface KeptCopy {
+  raw: string;
+  lineage?: string;
+  capture?: string;
+  /** A bare copy written before copies carried their lineage. */
+  legacy?: true;
+}
+
+export function readKeptCopy(text: string | null | undefined): KeptCopy | null {
+  if (!text) return null;
+  try {
+    const o = JSON.parse(text) as Record<string, unknown> | null;
+    if (o && typeof o === 'object' && !Array.isArray(o) && o.v === 1 && typeof o.raw === 'string') {
+      if (typeof o.lineage === 'string' && o.lineage) return { raw: o.raw, lineage: o.lineage };
+      if (typeof o.capture === 'string' && o.capture) return { raw: o.raw, capture: o.capture };
+    }
+  } catch {
+    // not one of ours: a bare copy
+  }
+  return { raw: text, lineage: ROOT_ERASE_ID, legacy: true };
+}
+
+/**
+ * What an Erase Save gives the fresh save (state table §3.1): a new erase id, the ids its lineage
+ * replaced, a cutoff that never moves back along a lineage, the journal's append bound when the
+ * journal could be read, and the answers carried over (without their reminder times).
+ */
+export interface EraseIdentity {
+  id: string;
+  superseded: string[];
+  cutoffMs: number;
+  upToN?: number;
+  answers: LocalWatchAnswer[];
+}
+
+/** The parts of a journal snapshot an erase reads. */
+export interface EraseJournalView {
+  cutoffMs: number;
+  lastN: number;
+  entries: readonly { id: string; answer?: WatchAnswer }[];
+}
+
+/**
+ * The identity an erase of `save` makes. `journal` is the snapshot read just before (null when the
+ * journal could not be read, or on a build that has none); `id` is given only when the erase takes
+ * an id the journal already holds (state table §3.2 rule 3), and then no append bound is kept.
+ */
+export function eraseIdentityFor(
+  save: MouthLifeSaveV2,
+  journal: EraseJournalView | null,
+  nowMs: number,
+  id?: string
+): EraseIdentity {
+  const lineage = eraseIdOf(save);
+  const superseded = [...(save.localEraseSuperseded ?? []).filter((s) => s !== lineage), lineage].slice(-ERASE_SUPERSEDED_MAX);
+  const cutoffMs = Math.max(Math.floor(nowMs), save.localWatchEraseCutoffMs ?? 0, journal?.cutoffMs ?? 0);
+  const answers: LocalWatchAnswer[] = (save.localWatchAnswers ?? []).map((a) => ({ id: a.id, ions: a.ions, stamp: a.stamp, full: a.full }));
+  const have = new Set(answers.map((a) => a.id));
+  // The save's stored answer wins; for an id it does not hold, the journal's (state table E2).
+  for (const e of journal?.entries ?? []) {
+    if (e.answer && !have.has(e.id)) {
+      have.add(e.id);
+      answers.push({ id: e.id, ions: e.answer.ions, stamp: e.answer.stamp, full: e.answer.full });
+    }
+  }
+  const identity: EraseIdentity = { id: id ?? newGenerationId(), superseded: superseded.filter((s) => s !== id), cutoffMs, answers };
+  if (journal && id === undefined) identity.upToN = journal.lastN;
+  return identity;
+}
+
+/** The erase lineage a stored save's text names (root when it names none or cannot be read). */
+function lineageOfRaw(rawText: string): string {
+  try {
+    const obj: unknown = JSON.parse(rawText);
+    if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+      const id = sanitizeLocalFields(obj as Record<string, unknown>).localEraseId;
+      if (id !== undefined) return id;
+    }
+  } catch {
+    // Not JSON: no lineage to read.
+  }
+  return ROOT_ERASE_ID;
+}
+
+function freshLocalFields(identity: EraseIdentity): Partial<LocalFields> {
+  const out: Partial<LocalFields> = { localWatchEraseCutoffMs: identity.cutoffMs };
+  if (identity.id !== ROOT_ERASE_ID) out.localEraseId = identity.id;
+  if (identity.superseded.length > 0) out.localEraseSuperseded = [...identity.superseded];
+  if (identity.upToN !== undefined) out.localWatchEraseUpToN = identity.upToN;
+  if (identity.answers.length > 0) {
+    out.localWatchAnswers = identity.answers.map((a) => ({ id: a.id, ions: a.ions, stamp: a.stamp, full: a.full }));
+  }
+  return out;
+}
+
+/** What settling one watch record did, or why it was refused (nothing written then). */
+export type WatchSettleResult =
+  | {
+      ok: true;
+      kind: 'paid' | 'stored' | 'zero';
+      answer: LocalWatchAnswer;
+      reward?: BrushSettlement;
+      inputs?: WatchRewardInputs;
+    }
+  | { ok: false; reason: 'busy' | 'suspended' | 'generation' | 'storage' | 'unknown' | 'lineage' | 'write' };
+
+export interface WatchSettleInput {
+  record: WatchBrushRecord;
+  /** The journal's current erase id in the drain's snapshot. */
+  snapshotEraseId: string;
+  journalCutoffMs: number;
+  /** Every id the journal holds: their answers are never trimmed away. */
+  journalIds: ReadonlySet<string>;
+  /** Whether the rinse step is on here (Apple's `rinseAllowed`). */
+  rinseAllowed: boolean;
+}
+
+/** The save's erase identity and watch answers, as `WatchSettlement` reads them. */
+export interface WatchEraseState {
+  eraseId: string;
+  superseded: string[];
+  cutoffMs: number;
+  upToN?: number;
+  unknown: boolean;
+  capture?: string;
+  answers: LocalWatchAnswer[];
+}
 
 const GRADE_ORDER: Record<MasteryGrade, number> = {
   NONE: 0,
@@ -355,11 +505,15 @@ export function migrateSave(raw: unknown, nowEpochMs = Date.now()): MouthLifeSav
   }
 
   reconcileWorldUnlocks(base);
+  // This device's own fields, checked (state table §1). They come last and only when present, so a
+  // save without them reads and writes exactly as before.
+  setLocalFields(base, sanitizeLocalFields(obj));
   return base;
 }
 
 export function encodeSaveToSyncCode(save: MouthLifeSaveV2): string {
-  const bytes = new TextEncoder().encode(JSON.stringify(save));
+  // The local fields never leave the device (I8): the code of a save is the code it had without them.
+  const bytes = new TextEncoder().encode(JSON.stringify(stripLocalFields(save)));
   let bin = '';
   for (let i = 0; i < bytes.length; i++) {
     bin += String.fromCharCode(bytes[i]);
@@ -457,7 +611,8 @@ function migrateCheckedSave(parsed: unknown, nowEpochMs: number): MouthLifeSaveV
   if (v !== 1 && v !== 2) {
     throw new Error('This code is from a version this app can’t read.');
   }
-  return migrateSave(parsed, nowEpochMs);
+  // A code or backup file is another device's save: none of its local fields come in.
+  return stripLocalFields(migrateSave(parsed, nowEpochMs));
 }
 
 /**
@@ -532,6 +687,8 @@ export class SaveSystem {
   /** True while the stored save came from a newer version: play continues, nothing is written. */
   private persistenceSuspended = false;
   private outcome: SaveLoadOutcome = 'new';
+  /** Whether the last fresh save (`resetToFreshSave`) reached storage. */
+  private freshStored = true;
 
   constructor(
     private readonly bus: EventBus,
@@ -574,9 +731,28 @@ export class SaveSystem {
   /**
    * Keeps the first copy only, so a later problem never overwrites the bytes worth recovering.
    * An empty value is no copy: it is what Erase Save leaves in a store that cannot remove a key.
+   *
+   * The copy carries the erase lineage of the save it copies, or, when that cannot be read, a fresh
+   * capture token (state table §3.4); the token is returned. An existing copy is never re-stamped,
+   * and then nothing is captured (null).
    */
-  private keepCopy(key: string, rawText: string): void {
-    if (!this.readKey(key)) this.writeKey(key, rawText);
+  private keepCopy(key: string, rawText: string, stamp: { lineage: string } | 'capture'): string | null {
+    if (this.readKey(key)) return null;
+    const capture = stamp === 'capture' ? newGenerationId() : null;
+    const copy = capture !== null ? { v: 1, capture, raw: rawText } : { v: 1, lineage: (stamp as { lineage: string }).lineage, raw: rawText };
+    return this.writeKey(key, JSON.stringify(copy)) ? capture : null;
+  }
+
+  private removeKey(key: string): void {
+    this.memoryStore.delete(key);
+    try {
+      const storage = this.getStorage();
+      if (storage.removeItem) storage.removeItem(key);
+      // A store that cannot remove a key at least gives up the old save's bytes.
+      else if (storage.getItem(key) !== null) storage.setItem(key, '');
+    } catch {
+      // Storage refused (private browsing, blocked site data): nothing more can be done here.
+    }
   }
 
   private markSeen(rawText: string, save: MouthLifeSaveV2): void {
@@ -589,22 +765,30 @@ export class SaveSystem {
     this.generation = this.readKey(SAVE_GENERATION_KEY) ?? '';
     const rawText = this.readKey(SAVE_STORAGE_KEY);
     if (!rawText) {
-      // Only a missing save starts a new one in storage (H02).
+      // Only a missing save starts a new one in storage (H02). It has not yet adopted the watch
+      // journal's erase state (state table §3.2 rule 1): the start does that before anything settles.
       this.outcome = 'new';
       this.currentSave = createDefaultSave(nowEpochMs);
+      this.currentSave.localWatchCutoffUnknown = true;
       this.persistInternal(nowEpochMs);
       return this.currentSave;
     }
     const read = readStoredSave(rawText, nowEpochMs);
     if (read.kind === 'ok') {
-      if (read.schemaVersion === 1) this.keepCopy(SAVE_V1_COPY_KEY, rawText);
+      if (read.schemaVersion === 1) this.keepCopy(SAVE_V1_COPY_KEY, rawText, { lineage: eraseIdOf(read.save) });
       this.outcome = 'loaded';
       this.currentSave = read.save;
       this.markSeen(rawText, read.save);
       this.checkThresholdAutoUnlocks();
       return this.currentSave;
     }
-    this.keepCopy(SAVE_UNREADABLE_COPY_KEY, rawText);
+    // A newer version's save can still be read for its lineage, so its copy outlives an import
+    // into the same lineage; bytes past reading get a capture token (state table §3.4).
+    const capture = this.keepCopy(
+      SAVE_UNREADABLE_COPY_KEY,
+      rawText,
+      read.kind === 'newer-version' ? { lineage: lineageOfRaw(rawText) } : 'capture'
+    );
     this.currentSave = createDefaultSave(nowEpochMs);
     if (read.kind === 'newer-version') {
       // A newer version wrote this save, and an older copy of the app is running (an old cached
@@ -617,8 +801,11 @@ export class SaveSystem {
       return this.currentSave;
     }
     // Damaged past reading, by any version: its bytes are kept under SAVE_UNREADABLE_COPY_KEY and
-    // a fresh save takes its place, so progress is saved again from now on.
+    // a fresh save takes its place, so progress is saved again from now on. Its first write records
+    // the copy's capture token and that it has not yet adopted the journal's erase state.
     this.outcome = 'unreadable';
+    this.currentSave.localWatchCutoffUnknown = true;
+    if (capture !== null) this.currentSave.localKeptCopyCapture = capture;
     this.persistInternal(nowEpochMs);
     return this.currentSave;
   }
@@ -647,15 +834,20 @@ export class SaveSystem {
     if (rawText === null || rawText === this.lastSeenRaw) return false;
     const read = readStoredSave(rawText, nowEpochMs);
     if (read.kind !== 'ok') {
-      this.keepCopy(SAVE_UNREADABLE_COPY_KEY, rawText);
+      // Found while this tab was open: a newer version's save names its lineage; damaged bytes
+      // are taken to be this tab's.
+      const lineage = read.kind === 'newer-version' ? lineageOfRaw(rawText) : eraseIdOf(this.currentSave);
+      this.keepCopy(SAVE_UNREADABLE_COPY_KEY, rawText, { lineage });
       // A newer app may have written this while this tab was open. Only an explicit import or
       // erase can replace it. Damaged data still gives way to this tab's next save.
       if (read.kind === 'newer-version') this.persistenceSuspended = true;
       return false;
     }
     const generation = this.readKey(SAVE_GENERATION_KEY) ?? '';
+    // A save of another erase lineage replaced the one this tab knew: it is taken as it is, never
+    // merged into, like a new generation (whichever key reached storage).
     const next =
-      generation !== this.generation || !this.lastSeenSave
+      generation !== this.generation || !this.lastSeenSave || eraseIdOf(read.save) !== eraseIdOf(this.lastSeenSave)
         ? read.save
         : mergeConcurrentSaves(this.lastSeenSave, this.currentSave, read.save);
     this.generation = generation;
@@ -697,15 +889,22 @@ export class SaveSystem {
     return this.currentSave;
   }
 
-  /** A brush can be recovered later, so publish its reward only after the main save is written. */
+  /**
+   * A brush can be recovered later, so publish its reward only after the main save is written.
+   * `requireEraseId`: pay only into a save of that erase lineage (the unfinished-brush note, §3.3).
+   */
   commitBrushReward(
     applyReward: (save: MouthLifeSaveV2) => BrushSettlement,
     onCommitted: () => void,
-    nowEpochMs: number
+    nowEpochMs: number,
+    requireEraseId?: string
   ): BrushSettlement | null {
     const generation = this.generation;
+    const lineage = eraseIdOf(this.currentSave);
     this.absorbStoredSave(nowEpochMs);
     if (this.persistenceSuspended || this.generation !== generation) return null;
+    if (eraseIdOf(this.currentSave) !== lineage) return null;
+    if (requireEraseId !== undefined && lineage !== requireEraseId) return null;
 
     const next = cloneSave(this.currentSave);
     const reward = applyReward(next);
@@ -753,7 +952,10 @@ export class SaveSystem {
    * An unfinished brush's note and the list of paid brushes go first, before any tab can see the
    * fresh save, so no tab pays an erased brush into it.
    */
-  resetToFreshSave(nowEpochMs = Date.now()): MouthLifeSaveV2 {
+  resetToFreshSave(nowEpochMs = Date.now(), identity?: EraseIdentity): MouthLifeSaveV2 {
+    // The erase identity (state table §3): made here when no journal took part (web, Windows, or
+    // an Android build before the watch journal), so every platform's fresh save carries one.
+    const erase = identity ?? eraseIdentityFor(this.currentSave, null, nowEpochMs);
     clearBrushNotes();
     // A test build's diary goes too (native `AppDiagnostics.eraseEverything`); nothing in a release.
     clearDiary();
@@ -763,9 +965,16 @@ export class SaveSystem {
     this.writeKey(SAVE_GENERATION_KEY, this.generation);
     this.currentSave = createDefaultSave(nowEpochMs);
     this.currentSave.saveRevision = revisionBefore + 1;
-    this.persistInternal(nowEpochMs);
+    setLocalFields(this.currentSave, freshLocalFields(erase));
+    // If this write fails, the heap keeps the fresh save and every later save write tries to store it.
+    this.freshStored = this.persistInternal(nowEpochMs);
     this.bus.emit('save:updated', { save: this.currentSave });
     return this.currentSave;
+  }
+
+  /** Whether the last fresh save (`resetToFreshSave`, Erase Save) reached storage. */
+  freshSaveStored(): boolean {
+    return this.freshStored;
   }
 
   /**
@@ -774,26 +983,211 @@ export class SaveSystem {
    * and of a version-1 save (H02): an erase that leaves a copy of the old progress behind is not
    * an erase. The copies go first, so the fresh save is announced with nothing old still stored.
    */
-  eraseSaveAndKeptCopies(nowEpochMs = Date.now()): MouthLifeSaveV2 {
-    for (const key of [SAVE_UNREADABLE_COPY_KEY, SAVE_V1_COPY_KEY]) {
-      this.memoryStore.delete(key);
-      try {
-        const storage = this.getStorage();
-        if (storage.removeItem) storage.removeItem(key);
-        // A store that cannot remove a key at least gives up the old save's bytes.
-        else if (storage.getItem(key) !== null) storage.setItem(key, '');
-      } catch {
-        // Storage refused (private browsing, blocked site data): nothing more can be done here.
-      }
-    }
-    return this.resetToFreshSave(nowEpochMs);
+  eraseSaveAndKeptCopies(nowEpochMs = Date.now(), identity?: EraseIdentity): MouthLifeSaveV2 {
+    const erase = identity ?? eraseIdentityFor(this.currentSave, null, nowEpochMs);
+    for (const key of [SAVE_UNREADABLE_COPY_KEY, SAVE_V1_COPY_KEY]) this.removeKey(key);
+    return this.resetToFreshSave(nowEpochMs, erase);
   }
 
-  private persistInternal(nowEpochMs: number): void {
+  private persistInternal(nowEpochMs: number): boolean {
     this.currentSave.lastSavedEpochMs = nowEpochMs;
     // A save from a newer version stays untouched until the player imports or erases (H02).
+    if (this.persistenceSuspended) return false;
+    return this.writeSave(this.currentSave);
+  }
+
+  // ------------------------------------------------------------ watch settlement (W2a)
+
+  /**
+   * True when the save is on real storage: not the in-memory fallback (whose writes "succeed" and
+   * are gone with the page), and a write reads back. Settling a watch brush requires it.
+   */
+  isOnDurableStorage(): boolean {
+    const value = newGenerationId();
+    try {
+      // Reading `window.localStorage` itself throws where site data is blocked.
+      if (!this.customStorage && !(typeof window !== 'undefined' && window.localStorage)) return false;
+      const storage = this.getStorage();
+      storage.setItem(STORAGE_PROBE_KEY, value);
+      const ok = storage.getItem(STORAGE_PROBE_KEY) === value;
+      if (storage.removeItem) storage.removeItem(STORAGE_PROBE_KEY);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  /** The save's erase id (root when it has none), after taking in what storage holds. */
+  currentEraseId(nowEpochMs = Date.now()): string {
+    this.absorbStoredSave(nowEpochMs);
+    return eraseIdOf(this.currentSave);
+  }
+
+  /** The capture token of a kept copy this save has not yet bound to its lineage, if any. */
+  keptCopyCaptureToken(): string | undefined {
+    return this.currentSave.localKeptCopyCapture;
+  }
+
+  /** The save's erase identity and answers, after taking in what storage holds. */
+  watchEraseState(nowEpochMs = Date.now()): WatchEraseState {
+    this.absorbStoredSave(nowEpochMs);
+    const s = this.currentSave;
+    const state: WatchEraseState = {
+      eraseId: eraseIdOf(s),
+      superseded: [...(s.localEraseSuperseded ?? [])],
+      cutoffMs: s.localWatchEraseCutoffMs ?? 0,
+      unknown: s.localWatchCutoffUnknown === true,
+      answers: (s.localWatchAnswers ?? []).map((a) => ({ ...a })),
+    };
+    if (s.localWatchEraseUpToN !== undefined) state.upToN = s.localWatchEraseUpToN;
+    if (s.localKeptCopyCapture !== undefined) state.capture = s.localKeptCopyCapture;
+    return state;
+  }
+
+  /**
+   * The save's stored watch answers, when settling is allowed (state table I4): null while
+   * persistence is suspended, storage is not durable, the save has not adopted the journal's erase
+   * state, or its erase id is not the snapshot's. Writes nothing.
+   */
+  readWatchAnswers(snapshotEraseId: string, nowEpochMs = Date.now()): LocalWatchAnswer[] | null {
+    this.absorbStoredSave(nowEpochMs);
+    if (this.persistenceSuspended || !this.isOnDurableStorage()) return null;
+    if (this.currentSave.localWatchCutoffUnknown || eraseIdOf(this.currentSave) !== snapshotEraseId) return null;
+    return (this.currentSave.localWatchAnswers ?? []).map((a) => ({ ...a }));
+  }
+
+  /** A change to this device's own fields only, made on a candidate and written once. */
+  private commitLocal(mutate: (save: MouthLifeSaveV2) => void, nowEpochMs: number): boolean {
+    this.absorbStoredSave(nowEpochMs);
+    if (this.persistenceSuspended) return false;
+    const next = cloneSave(this.currentSave);
+    mutate(next);
+    next.saveRevision = Math.max(next.saveRevision, this.lastSeenSave?.saveRevision ?? 0) + 1;
+    next.lastSavedEpochMs = nowEpochMs;
+    if (!this.writeSave(next)) return false;
+    assignInPlace(this.currentSave as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>);
+    return true;
+  }
+
+  /**
+   * A default save (from `load` outcome new or unreadable) adopts the journal's erase id and cutoff
+   * in one write, and erases nothing (state table §3.2 rule 1). Builds without a journal adopt their
+   * own (root) id.
+   */
+  adoptJournalErase(journal: { eraseId: string; cutoffMs: number }, nowEpochMs = Date.now()): boolean {
+    return this.commitLocal((s) => {
+      if (journal.eraseId === ROOT_ERASE_ID) delete s.localEraseId;
+      else s.localEraseId = journal.eraseId;
+      const cutoff = Math.max(s.localWatchEraseCutoffMs ?? 0, journal.cutoffMs);
+      if (cutoff > 0) s.localWatchEraseCutoffMs = cutoff;
+      delete s.localWatchCutoffUnknown;
+    }, nowEpochMs);
+  }
+
+  /**
+   * At start, once the save is readable and adopted (state table §3.4): a kept copy stays only if
+   * its lineage is the save's, or its capture token is the one this save recorded and the journal
+   * binds that token to its current erase id (`journal`; null on a build without a journal, where
+   * the token alone is enough). A captured copy that stays is stamped with the lineage, then the
+   * token is cleared in a save write. Every other copy is removed.
+   */
+  reconcileKeptCopies(
+    journal: { token?: string; boundId?: string; currentId: string } | null,
+    nowEpochMs = Date.now()
+  ): void {
     if (this.persistenceSuspended) return;
-    this.writeSave(this.currentSave);
+    const lineage = eraseIdOf(this.currentSave);
+    const token = this.currentSave.localKeptCopyCapture;
+    for (const key of [SAVE_UNREADABLE_COPY_KEY, SAVE_V1_COPY_KEY]) {
+      const copy = readKeptCopy(this.readKey(key));
+      if (!copy) continue;
+      if (copy.lineage !== undefined) {
+        if (copy.lineage !== lineage) this.removeKey(key);
+        continue;
+      }
+      const bound =
+        token !== undefined &&
+        copy.capture === token &&
+        (journal === null || (journal.token === token && journal.boundId === journal.currentId && lineage === journal.currentId));
+      if (!bound) {
+        this.removeKey(key);
+        continue;
+      }
+      // Stamp it; if that fails, leave copy and token for the next start.
+      if (!this.writeKey(key, JSON.stringify({ v: 1, lineage, raw: copy.raw }))) return;
+    }
+    if (token !== undefined) this.commitLocal((s) => void delete s.localKeptCopyCapture, nowEpochMs);
+  }
+
+  /**
+   * Settles one watch record (plan §3.4, state table §2): synchronous, under `settleBrush`'s one
+   * flag, on a candidate built from the save actually in storage. A stored answer is returned and
+   * nothing is written; a record dated at or before the later cutoff gets a zero answer; otherwise
+   * HabitBank pays it on the candidate. The answer goes into `localWatchAnswers` in the same
+   * `writeSave` as the reward, so the two land or fail together.
+   */
+  settleWatchBrush(input: WatchSettleInput, nowEpochMs = Date.now()): WatchSettleResult {
+    if (!beginSettling()) return { ok: false, reason: 'busy' };
+    try {
+      const generation = this.generation;
+      this.absorbStoredSave(nowEpochMs);
+      if (this.persistenceSuspended) return { ok: false, reason: 'suspended' };
+      if (this.generation !== generation) return { ok: false, reason: 'generation' };
+      if (!this.isOnDurableStorage()) return { ok: false, reason: 'storage' };
+      const next = cloneSave(this.currentSave);
+      if (next.localWatchCutoffUnknown) return { ok: false, reason: 'unknown' };
+      if (eraseIdOf(next) !== input.snapshotEraseId) return { ok: false, reason: 'lineage' };
+
+      const { record } = input;
+      const id = record.sessionId;
+      const answers = next.localWatchAnswers ?? [];
+      const stored = answers.find((a) => a.id === id);
+      if (stored) return { ok: true, kind: 'stored', answer: { ...stored } };
+
+      let answer: LocalWatchAnswer;
+      let kind: 'paid' | 'zero';
+      let reward: BrushSettlement | undefined;
+      let inputs: WatchRewardInputs | undefined;
+      const cutoffMs = Math.max(input.journalCutoffMs, next.localWatchEraseCutoffMs ?? 0);
+      if ((record.brushingEndedAtMs ?? record.completedAtMs) <= cutoffMs) {
+        answer = { id, ions: 0, stamp: false, full: false };
+        kind = 'zero';
+      } else {
+        inputs = watchRewardInputs(record);
+        if (!input.rinseAllowed) inputs = { ...inputs, withRinse: false, rinseStepOff: true };
+        const now = new Date(nowEpochMs);
+        // Credited to the day it was brushed, unless that is in the future or more than two days
+        // old (Apple's `backdateLimit`, which also dates by `completedAt`).
+        const rewardDay = brushRewardDay(new Date(record.completedAtMs), now);
+        reward = HabitBank.completeBrushAlong(next, {
+          withFlossBonus: inputs.withFloss,
+          withMouthwashBonus: inputs.withRinse,
+          fullBrush: inputs.fullBrush,
+          rinseStepOff: inputs.rinseStepOff,
+          date: now,
+          rewardDay,
+        });
+        answer = { id, ions: reward.ionsAwarded, stamp: reward.stampAwarded, full: reward.slotType === 'full' };
+        // The reminders' time, from this payment's day; present iff the brush was full.
+        if (inputs.fullBrush) {
+          answer.fullBrushAtMs = reminderTimeMs(record.brushingEndedAtMs ?? record.completedAtMs, rewardDay.getTime());
+        }
+        kind = 'paid';
+      }
+      next.localWatchAnswers = trimWatchAnswers([...answers, answer], new Set([...input.journalIds, id]));
+      next.saveRevision = Math.max(next.saveRevision, this.lastSeenSave?.saveRevision ?? 0) + 1;
+      next.lastSavedEpochMs = nowEpochMs;
+      const unlocks: AppEventMap['upgrade:unlocked'][] = [];
+      this.applyThresholdAutoUnlocks(next, (unlocked) => unlocks.push(unlocked));
+      if ((this.readKey(SAVE_GENERATION_KEY) ?? '') !== generation) return { ok: false, reason: 'generation' };
+      if (!this.writeSave(next)) return { ok: false, reason: 'write' };
+      assignInPlace(this.currentSave as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>);
+      for (const unlocked of unlocks) this.bus.emit('upgrade:unlocked', unlocked);
+      this.bus.emit('save:updated', { save: this.currentSave });
+      return { ok: true, kind, answer: { ...answer }, reward, inputs };
+    } finally {
+      endSettling();
+    }
   }
 
   private writeSave(save: MouthLifeSaveV2): boolean {
@@ -1021,7 +1415,7 @@ export function mergeSaves(
   // Overdrive charges stay spent instead of coming back with it.
   const keepWallet = !preferImported && isSupersededBy(imported, current);
   const wallet = (a: number, b: number): number => (keepWallet ? a : Math.max(a, b));
-  return {
+  const merged: MouthLifeSaveV2 = {
     ...newer,
     hasSeenCosmicIntro: current.hasSeenCosmicIntro || imported.hasSeenCosmicIntro,
     playerProfile: { ...imported.playerProfile },
@@ -1038,6 +1432,8 @@ export function mergeSaves(
     worlds,
     lastSavedEpochMs: Math.max(current.lastSavedEpochMs, imported.lastSavedEpochMs),
   };
+  // This device's own fields are this device's, whichever save is newer (state table M5).
+  return setLocalFields(merged, localFieldsOf(current));
 }
 
 function structuredCloneSafe<T>(value: T): T {
@@ -1200,7 +1596,7 @@ export function mergeConcurrentSaves(
         : theirs.companion;
   }
 
-  return {
+  const merged: MouthLifeSaveV2 = {
     schemaVersion: 2,
     saveRevision: Math.max(ours.saveRevision, theirs.saveRevision),
     lastSavedEpochMs: Math.max(ours.lastSavedEpochMs, theirs.lastSavedEpochMs),
@@ -1232,4 +1628,6 @@ export function mergeConcurrentSaves(
     qualityPreference: pick(base.qualityPreference, ours.qualityPreference, theirs.qualityPreference),
     worlds,
   };
+  // Both tabs are this device: their own fields are joined (by id for the watch answers).
+  return setLocalFields(merged, joinLocalFields(base, ours, theirs));
 }

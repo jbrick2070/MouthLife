@@ -50,7 +50,7 @@ import {
   FLOSS_STYLE_KEY,
   MOUTHWASH_STYLE_KEY,
 } from '../engine/persistence/pacerPrefs';
-import { readFullBrushTimes } from '../engine/persistence/pendingBrush';
+import { readReminderBrushTimes } from '../engine/persistence/pendingBrush';
 import {
   brushCount,
   brushWeek,
@@ -63,7 +63,8 @@ import {
   REMINDER_TEXT,
   type ReminderSlot,
 } from '../config/brushDays';
-import { truncateDisplayName, type SaveSystem } from '../engine/persistence/SaveSystem';
+import { truncateDisplayName, type EraseIdentity, type SaveSystem } from '../engine/persistence/SaveSystem';
+import { stripLocalFields } from '../engine/persistence/watchLocal';
 import type { HubCameraFocus } from '../engine/render/SceneManager';
 import type { ActuatorKind, OverlayView } from '../engine/types';
 import { getCartridgeById, isPlayableWorld } from '../worlds/worldRegistry';
@@ -202,9 +203,10 @@ export class EraseSaveSteps {
  * save has arrived, nothing of the old player is left.
  */
 export function eraseBackToFirstLaunch(
-  saveSys: Pick<SaveSystem, 'eraseSaveAndKeptCopies'>,
-  tutorialGate?: Pick<TutorialGate, 'reset'>
-): void {
+  saveSys: Pick<SaveSystem, 'eraseSaveAndKeptCopies'> & Partial<Pick<SaveSystem, 'freshSaveStored'>>,
+  tutorialGate?: Pick<TutorialGate, 'reset'>,
+  identity?: EraseIdentity
+): boolean {
   // What the game remembers, outside the save, about having been played before.
   clearHasSeenBrushIntro(); // the "Time Your Real Brush" card shows again
   saveSeenHints(new Set()); // the one-time hints and the first city's coach come back
@@ -219,8 +221,11 @@ export function eraseBackToFirstLaunch(
     // storage blocked: nothing was kept to begin with
   }
   // The save itself, with the copies kept of an unreadable or version-1 save, an unfinished
-  // brush's note, the list of paid brushes and a test build's diary.
-  saveSys.eraseSaveAndKeptCopies();
+  // brush's note, the list of paid brushes and a test build's diary. The fresh save carries the
+  // erase identity (`identity`, from the watch journal when one took part; made here otherwise).
+  saveSys.eraseSaveAndKeptCopies(Date.now(), identity);
+  // Whether the fresh save reached storage: the watch settlement erases again until it has.
+  return saveSys.freshSaveStored?.() ?? true;
 }
 
 export class CompanionHubOverlay implements OverlayView {
@@ -488,7 +493,7 @@ export class CompanionHubOverlay implements OverlayView {
     const today = this.saveSys.getSave().dailySlotsByDate[dateKeyOf(now)];
     // a brush made in the night does not cancel today's reminders
     const morning = orderedReminderTimes(prefs).morning;
-    return dueReminder(now, prefs, brushesCountedToday(today?.fullRewards ?? 0, readFullBrushTimes(), now, morning));
+    return dueReminder(now, prefs, brushesCountedToday(today?.fullRewards ?? 0, readReminderBrushTimes(this.saveSys.getSave()), now, morning));
   }
 
   private releaseControllerDiveTarget(): void {
@@ -2650,7 +2655,7 @@ export class CompanionHubOverlay implements OverlayView {
     });
 
     this.container.querySelector('#btn-download-json')?.addEventListener('click', () => {
-      const blob = new Blob([JSON.stringify(this.saveSys.getSave(), null, 2)], {
+      const blob = new Blob([JSON.stringify(stripLocalFields(this.saveSys.getSave()), null, 2)], {
         type: 'application/json',
       });
       const url = URL.createObjectURL(blob);
