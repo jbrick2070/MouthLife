@@ -237,7 +237,7 @@ describe('How to Play guide: when the Home screen offers it', () => {
   });
 
   it('offers the guide again to players who saw or opened an earlier edition', () => {
-    for (const old of ['{"offers":3,"opened":false}', '{"offers":1,"opened":true}', '{"offers":3,"opened":true,"edition":1}']) {
+    for (const old of ['{"offers":3,"opened":false}', '{"offers":1,"opened":true}', '{"offers":3,"opened":true,"edition":1}', '{"offers":3,"opened":true,"edition":2}']) {
       const storage = memoryStorage({ [TUTORIAL_STORAGE_KEY]: old });
       const gate = new TutorialGate(storage);
       gate.enterHome();

@@ -5,8 +5,8 @@ import XCTest
 /// tests/tutorial.test.ts, "offers the guide again to players who saw or opened an earlier edition").
 final class TutorialEditionTests: XCTestCase {
     func testAnEarlierEditionIsOfferedAgain() {
-        // saved before editions existed (nothing written = 0), or under edition 1
-        for saved in [0, 1] {
+        // saved before editions existed (nothing written = 0), or under edition 1 or 2 (2.12 raised it to 3)
+        for saved in [0, 1, 2] {
             var gate = TutorialGate(progress: TutorialGuide.progress(offers: 3, opened: true, savedEdition: saved))
             XCTAssertTrue(gate.enterHome())
             XCTAssertTrue(gate.isOfferVisible)

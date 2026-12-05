@@ -313,10 +313,11 @@ export const TUTORIAL_MAX_OFFERS = 3;
 
 /**
  * Raise this to offer the guide again to everyone, players who already saw or opened it included.
- * 2 (November 2026): the owner wanted the guide back in front of players. Native twin:
- * `TutorialGuide.edition`.
+ * 2 (November 2026): the owner wanted the guide back in front of players.
+ * 3 (2.12): the keys and auto-scrub changed; offered again once in place of the dropped notice.
+ * Native twin: `TutorialGuide.edition`.
  */
-export const TUTORIAL_EDITION = 2;
+export const TUTORIAL_EDITION = 3;
 
 export interface TutorialProgress {
   /** Launches on which the offer has been shown. */

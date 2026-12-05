@@ -73,7 +73,7 @@
       "launches": [[{ "op": "enterHome", "visible": false, "offers": 3, "opened": false }]]
     }
   ],
-  "edition": 2,
+  "edition": 3,
   "keycaps": [
     {
       "name": "keys, lsemi, no stored value: the keyboard is auto, no Space",

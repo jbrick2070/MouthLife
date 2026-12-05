@@ -168,9 +168,10 @@ public enum TutorialGuide {
     public static let maxOffers = 3
 
     /// Raise this to offer the guide again to everyone, players who already saw or opened it
-    /// included. 2 (November 2026): the owner wanted the guide back in front of players. Web twin:
-    /// `TUTORIAL_EDITION`.
-    public static let edition = 2
+    /// included. 2 (November 2026): the owner wanted the guide back in front of players.
+    /// 3 (2.12): the keys and auto-scrub changed; offered again once in place of the dropped notice.
+    /// Web twin: `TUTORIAL_EDITION`.
+    public static let edition = 3
 
     /// Progress saved under an earlier edition starts over, so the new one is offered again.
     public static func progress(offers: Int, opened: Bool, savedEdition: Int) -> TutorialProgress {
