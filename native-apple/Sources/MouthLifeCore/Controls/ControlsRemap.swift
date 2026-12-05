@@ -10,9 +10,11 @@ import Foundation
 ///  - a chip's panel: Change, Remove, Reset this row;
 ///  - capture: "Press a key, mouse button or controller button for {0}…", Choose from a list…, Cancel;
 ///  - the list picker: every token `validate` accepts for the action and class (A38);
-///  - the Shift warning before Left or Right Shift is placed ("Use {0}", Cancel);
+///  - a warning before Shift or Enter (everywhere) or Space (on the Mac) is placed ("Use {0}", Cancel;
+///    DESIGN-212 §6);
 ///  - the conflict prompt: Swap (on Change only, first), Replace, Cancel (K7);
-///  - the reset confirmations.
+///  - the reset confirmations, and the Right-hand keys preset's question (§5.5 lists the preset change
+///    under Reset: it clears the keyboard's own Floss, Surge and Scan keys).
 /// After an edit the overrides are written so that `effectiveTable` gives back exactly the edited
 /// table: every action whose slots differ from the defaults is listed, every other one is dropped.
 /// The default table in force comes from `ControlModel.defaultsVersion` (never a literal `.legacy`).
@@ -48,7 +50,9 @@ public struct ControlsRemap: Equatable, Sendable {
         }
     }
 
-    public enum ResetScope: Equatable, Sendable { case input(BindingClass), all }
+    /// What a confirmation resets: one input, everything, or (`preset`) the keyboard's Floss, Surge and
+    /// Scan for a new Right-hand keys preset (§5.5, DESIGN-212 §6).
+    public enum ResetScope: Equatable, Sendable { case input(BindingClass), all, preset(ControlPreset) }
 
     /// The one dialog open over the screen, or none.
     public enum Panel: Equatable, Sendable {
@@ -68,6 +72,8 @@ public struct ControlsRemap: Equatable, Sendable {
         case inputReset(BindingClass)
         /// "All controls are back to the default."
         case allReset
+        /// "Floss, Surge and Scan are now {0}, {1} and {2}." with the keys now in force (DESIGN-212 §6).
+        case presetChanged(floss: String, surge: String, scan: String)
     }
 
     public let platform: ControlPlatform
@@ -205,8 +211,8 @@ public struct ControlsRemap: Equatable, Sendable {
             panel = nil
             return .none
         case .ok(let warning), .conflict(_, _, _, let warning):
-            // Only Shift has final warning text (§5.2, the Mac variant); Space and Enter have none yet.
-            if warning == .shift && !warned {
+            // Shift and Enter warn everywhere, Space on the Mac (§5.2, DESIGN-212 §6); the warning comes first.
+            if let warning, Self.showsWarning(warning, platform: platform), !warned {
                 panel = .warning(target, token: token)
                 return .none
             }
@@ -219,7 +225,17 @@ public struct ControlsRemap: Equatable, Sendable {
         }
     }
 
-    /// "Use {0}" under the Shift warning.
+    /// Whether a binding's warning is shown before it is placed: Shift and Enter everywhere, Space only
+    /// on the Mac (Full Keyboard Access takes it there). Web twin: `remapWarningShown`, which decides
+    /// Space by "runs on a Mac".
+    public static func showsWarning(_ warning: ControlBindings.BindingWarning, platform: ControlPlatform) -> Bool {
+        switch warning {
+        case .shift, .enter: return true
+        case .space: return platform == .mac
+        }
+    }
+
+    /// "Use {0}" under a warning.
     public mutating func confirmWarning() -> Outcome {
         guard case let .warning(target, token) = panel else { return .none }
         return place(target, token: token, warned: true)
@@ -285,6 +301,9 @@ public struct ControlsRemap: Equatable, Sendable {
         case .input(let cls):
             if cls == .kbm { changes.kbm = .removeAll } else { changes.pad = .removeAll }
             announcement = .inputReset(cls)
+        case .preset(let preset):
+            changes.preset = preset
+            changes.kbm = .update(Dictionary(uniqueKeysWithValues: Self.presetActions.map { ($0, [String]?.none) }))
         case .all:
             let m = model, fresh = ControlModel()
             changes.kbm = .removeAll
@@ -301,7 +320,37 @@ public struct ControlsRemap: Equatable, Sendable {
             announcement = .allReset
         }
         write(changes)
+        if case .preset = scope { announcement = presetAnnouncement }
         return .stored
+    }
+
+    // MARK: Right-hand keys (DESIGN-212 §6)
+
+    /// The actions a preset places, left to right; choosing a preset clears the keyboard's own keys for them.
+    public static let presetActions: [ControlAction] = [.floss, .surge, .scan]
+
+    /// The row shows only under the new defaults (under legacy the stored preset is ignored).
+    public var presetShown: Bool { version != .legacy }
+
+    /// The preset in force.
+    public var preset: ControlPreset { model.preset }
+
+    /// A Right-hand keys choice. When Floss, Surge or Scan have keys of the player's own it asks first
+    /// (the question is a reset, `.confirmReset(.preset)`), because the preset clears them (§5.5);
+    /// otherwise it switches at once.
+    public mutating func choosePreset(_ choice: ControlPreset) -> Outcome {
+        guard presetShown, choice != preset else { return .none }
+        let t = table, d = defaults
+        panel = .confirmReset(.preset(choice))
+        if Self.presetActions.contains(where: { t[.kbm, $0] != d[.kbm, $0] }) { return .none }
+        return confirmReset()
+    }
+
+    /// The keys now in force for Floss, Surge and Scan (their first keyboard slots).
+    private var presetAnnouncement: Announcement {
+        let t = table
+        let first = Self.presetActions.map { t[.kbm, $0].first ?? "" }
+        return .presetChanged(floss: first[0], surge: first[1], scan: first[2])
     }
 
     /// Cancel, Esc, Cmd-. or B: one step back. The list goes back to its capture; everything else closes.

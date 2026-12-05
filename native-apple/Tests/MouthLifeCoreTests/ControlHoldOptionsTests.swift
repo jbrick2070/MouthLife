@@ -70,4 +70,13 @@ final class ControlHoldOptionsTests: XCTestCase {
         let decl = try XCTUnwrap(ts.range(of: #"CONTROLS_DEFAULTS_VERSION: 'legacy' \| 'v2' = '(legacy|v2)'"#, options: .regularExpression))
         XCTAssertTrue(ts[decl].hasSuffix("'\(ControlModel.defaultsVersion.rawValue)'"), String(ts[decl]))
     }
+
+    /// DESIGN-212 A42: slice 2.12 plays the v2 defaults in both editions (keyboard auto-scrub on, the
+    /// controller keeps hold).
+    func testA42BothEditionsPlayTheV2Defaults() {
+        XCTAssertEqual(ControlModel.defaultsVersion, .v2)
+        XCTAssertEqual(ControlModelTests.bindings["defaultsVersion"] as? String, "v2")
+        XCTAssertEqual(ControlModel.parse(nil).scrubMode, .auto, "the keyboard's mode in force with no key")
+        XCTAssertEqual(ControlModel.parse(nil).padScrubMode, .hold, "the controller keeps hold-to-scrub")
+    }
 }

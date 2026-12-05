@@ -151,8 +151,8 @@ final class StageLegendTests: XCTestCase {
 
     func testTheTutorialKeycapsComeFromTheLiveTable() {
         let keys = ctx(.wasd)
-        XCTAssertEqual(TutorialGuide.buttonCaps(for: .move), [.move, .scrub])
-        XCTAssertEqual(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .move), scheme: .keys, keys), ["W", "A", "S", "D", "Space"])
+        XCTAssertEqual(TutorialGuide.buttonCaps(for: .move, scrubMode: .hold), [.move, .scrub])
+        XCTAssertEqual(StageLegend.tutorialKeycaps(TutorialGuide.buttonCaps(for: .move, scrubMode: .hold), scheme: .keys, keys), ["W", "A", "S", "D", "Space"])
         XCTAssertEqual(StageLegend.tutorialKeycaps([.floss], scheme: .keys, keys), ["E"], "right-click has its own words on the card")
         XCTAssertEqual(StageLegend.tutorialKeycaps([.surge], scheme: .keys, keys), ["Q"])
         XCTAssertEqual(StageLegend.tutorialKeycaps([.scan], scheme: .keys, keys), ["R"])
@@ -165,8 +165,8 @@ final class StageLegendTests: XCTestCase {
         XCTAssertEqual(StageLegend.tutorialKeycaps([.floss], scheme: .touch, keys), [])
         XCTAssertEqual(StageLegend.tutorialKeycaps([.floss], scheme: .mouse, keys), [])
         let dive = TutorialGuide.pages[TutorialGuide.pageIndex(of: .dive)]
-        XCTAssertEqual(TutorialGuide.controls(for: dive, scheme: .keys).map(\.caps), [[.move], [.scrub]])
-        XCTAssertEqual(TutorialGuide.controls(for: dive, scheme: .keys).map(\.label), ["Move", "Hold to scrub"])
+        XCTAssertEqual(TutorialGuide.controls(for: dive, scheme: .keys, scrubMode: .hold).map(\.caps), [[.move], [.scrub]])
+        XCTAssertEqual(TutorialGuide.controls(for: dive, scheme: .keys, scrubMode: .hold).map(\.label), ["Move", "Hold to scrub"])
         // iPhone and iPad: US labels and the generic family from the fallback context.
         let ios = StageLegend.Context.fallback(platform: .ios)
         XCTAssertEqual(ios.labeler.family, .generic)

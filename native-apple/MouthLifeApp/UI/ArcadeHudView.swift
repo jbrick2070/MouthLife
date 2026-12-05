@@ -330,10 +330,10 @@ public struct ArcadeHudView: View {
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                     #if os(macOS)
-                    // The pointer hint while right-click Flosses, else the Controls screen's mouse rows
-                    // (no templated English yet; PauseCardCopy).
-                    ForEach(PauseCardCopy.macPointerLines(rightClickFlosses: macLegend.rightClickFlosses), id: \.self) { line in
-                        Text(L10n.t(line))
+                    // The pointer hint naming Floss's mouse button, else the Controls screen's mouse rows
+                    // (translated and filled by PauseCardCopy, DESIGN-212 §6).
+                    ForEach(PauseCardCopy.macPointerLines(macLegend), id: \.self) { line in
+                        Text(line)
                             .font(.system(.footnote, design: .rounded))
                             .foregroundStyle(MLTheme.textSecondary)
                             .multilineTextAlignment(.center)
@@ -358,12 +358,12 @@ public struct ArcadeHudView: View {
                         if showsKeyLegends {
                             VStack(spacing: 4) {
                                 // The live keys or buttons in the legend scheme (2.5); the controller's line
-                                // names its Floss, Surge, Scan and Pause buttons too. The keys line shows only
-                                // while its fixed keys are true (PauseCardCopy.keysLine).
+                                // names its Floss, Surge, Scan and Pause buttons too. The keys line names the
+                                // live keys, translated and filled (PauseCardCopy.keysLine, DESIGN-212 §6).
                                 Text(StageLegend.moveHint(macLegend, scrubAuto: legendAutoScrubOn))
                                 if macLegend.scheme != .pad,
-                                   let keys = PauseCardCopy.keysLine(table: macLegend.table, labeler: macLegend.labeler) {
-                                    Text(L10n.t(keys))
+                                   let keys = PauseCardCopy.keysLine(macLegend) {
+                                    Text(keys)
                                 }
                             }
                             .font(.system(.footnote, design: .rounded))

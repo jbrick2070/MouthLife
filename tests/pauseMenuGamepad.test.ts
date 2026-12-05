@@ -161,7 +161,7 @@ describe('Pause controller gameplay boundaries', () => {
     poll(pad([0, 1, 7, 13], [1, 0, 1, 0]));
     expect(command()).toMatchObject(neutral);
     poll();
-    poll(pad([0, 1], [1, 0, 1, 0]));
+    poll(pad([2, 7], [1, 0, 1, 0])); // DESIGN-212 F4: v2 scrubs with RT and Scans with X (legacy A and B)
     expect(command()).toMatchObject({ moveX: 1, scrubHeld: true, fireDiscloseRequested: true });
   });
 
@@ -228,7 +228,7 @@ describe('Pause controller gameplay boundaries', () => {
     expect(input.onPauseRequested).not.toHaveBeenCalled();
     sample = pad();
     input.pollGamepad();
-    sample = pad([0, 1], [1, 0, 1, 0]);
+    sample = pad([2, 7], [1, 0, 1, 0]); // DESIGN-212 F4: v2 scrubs with RT and Scans with X (legacy A and B)
     input.pollGamepad();
     expect(command()).toMatchObject({ moveX: 1, scrubHeld: true, fireDiscloseRequested: true });
   });
@@ -251,7 +251,7 @@ describe('Pause controller gameplay boundaries', () => {
     expect(command()).toMatchObject(neutral);
     sample = pad();
     input.pollGamepad();
-    sample = pad([0, 1], [1, 0, 1, 0]);
+    sample = pad([2, 7], [1, 0, 1, 0]); // DESIGN-212 F4: v2 scrubs with RT and Scans with X (legacy A and B)
     input.pollGamepad();
     expect(command()).toMatchObject({ moveX: 1, scrubHeld: true, fireDiscloseRequested: true });
   });

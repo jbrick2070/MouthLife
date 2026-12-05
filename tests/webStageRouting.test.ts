@@ -104,17 +104,16 @@ function stage(stored: string | null = null, startMode: AppMode = 'ARCADE') {
   };
 }
 
-describe('A16-legacy: today’s keys, read through the table', () => {
-  it('E, Q and R fire Floss, Surge and Scan; L, ; and \' do nothing yet; nor do C, X and Z', () => {
-    const s = stage();
-    for (const code of ['KeyL', 'Semicolon', 'Quote', 'KeyC', 'KeyX', 'KeyZ']) {
-      s.keyDown(code);
-      expect(s.sample(), code).toMatchObject({ fireFlossRequested: false, fireRinseRequested: false, fireDiscloseRequested: false });
+// DESIGN-212 F4: 2.12 plays the v2 tables, so this was "A16-legacy"; L ; ' lead, and E Q R and C X Z also work.
+describe('A16: the 2.12 keys, read through the table', () => {
+  it('L, ; and \' fire Floss, Surge and Scan, and so do E, Q and R, and C, X and Z', () => {
+    for (const [floss, surge, scan] of [['KeyL', 'Semicolon', 'Quote'], ['KeyE', 'KeyQ', 'KeyR'], ['KeyC', 'KeyX', 'KeyZ']]) {
+      const s = stage();
+      s.keyDown(floss);
+      s.keyDown(surge);
+      s.keyDown(scan);
+      expect(s.sample(), floss).toMatchObject({ fireFlossRequested: true, fireRinseRequested: true, fireDiscloseRequested: true });
     }
-    s.keyDown('KeyE');
-    s.keyDown('KeyQ');
-    s.keyDown('KeyR');
-    expect(s.sample()).toMatchObject({ fireFlossRequested: true, fireRinseRequested: true, fireDiscloseRequested: true });
   });
 
   it('a repeat does nothing', () => {
@@ -147,7 +146,7 @@ describe('A16-legacy: today’s keys, read through the table', () => {
     expect(s.keyDown('Space')).toHaveBeenCalled();
     expect(s.keyDown('KeyW')).toHaveBeenCalled();
     expect(s.keyDown('ShiftLeft', { shiftKey: true })).not.toHaveBeenCalled();
-    expect(s.keyDown('KeyL')).not.toHaveBeenCalled();
+    expect(s.keyDown('KeyJ')).not.toHaveBeenCalled(); // DESIGN-212 F4: L is bound under v2, so an unbound key is J
     expect(s.keyDown('KeyM')).not.toHaveBeenCalled(); // global: main.ts owns it
     s.setMode('HUB');
     expect(s.keyDown('KeyA')).not.toHaveBeenCalled();

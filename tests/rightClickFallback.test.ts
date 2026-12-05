@@ -37,7 +37,8 @@ describe('right-click fallback from the tables (2.12 needs no InputManager edit)
 
   it('the legends read the same rule', () => {
     const table = effectiveTable(parseControlModel(null), 'web', 'legacy');
-    expect(legendContext({ table, scheme: 'wasdMouse', family: 'xbox' }).rightClickFlosses).toBe(true);
+    // DESIGN-212 F4: the defaults in force are v2 now, so the legacy case names its own defaults.
+    expect(legendContext({ table, scheme: 'wasdMouse', family: 'xbox', defaults: legacy }).rightClickFlosses).toBe(true);
     const removed = effectiveTable(parseControlModel('{"v":1,"kbm":{"floss":["k:15","k:8"]}}'), 'web', 'v2');
     expect(legendContext({ table: removed, scheme: 'wasdMouse', family: 'xbox', defaults: lsemi }).rightClickFlosses).toBe(false);
   });

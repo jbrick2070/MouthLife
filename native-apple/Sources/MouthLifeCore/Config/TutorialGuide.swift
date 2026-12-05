@@ -34,6 +34,7 @@ public enum TutorialInputScheme: String, CaseIterable, Sendable {
 /// What a keycap stands for (2.5, twin of the web's 2.3c `TutorialKeyRef`): an action, whose key or
 /// button the guide reads from the live table, the layout and the controller's family; `move` is the
 /// four move keys, or the move stick. No key or button name is written here (§2.9 item 8).
+/// `toggleAutoScrub` is the controller's RB (DESIGN-212 G1).
 public enum TutorialKeyRef: String, CaseIterable, Sendable {
     case move
     case scrub
@@ -41,6 +42,7 @@ public enum TutorialKeyRef: String, CaseIterable, Sendable {
     case surge
     case scan
     case pause
+    case toggleAutoScrub
 
     /// The action whose legend slot the keycap shows; nil for `move` (the four keys, or the stick).
     public var action: ControlAction? {
@@ -51,6 +53,7 @@ public enum TutorialKeyRef: String, CaseIterable, Sendable {
         case .surge: .surge
         case .scan: .scan
         case .pause: .pause
+        case .toggleAutoScrub: .toggleAutoScrub
         }
     }
 }
@@ -59,9 +62,23 @@ public struct TutorialControlHint: Equatable, Sendable {
     /// Drawn as keycaps on the keyboard and controller guides (`StageLegend.tutorialKeycaps`).
     public let caps: [TutorialKeyRef]
     public let label: String
+    /// Not drawn when its keycaps come back empty (the action has no key or button in the table).
+    public let optional: Bool
 
-    public init(caps: [TutorialKeyRef] = [], label: String) {
+    public init(caps: [TutorialKeyRef] = [], label: String, optional: Bool = false) {
         self.caps = caps
+        self.label = label
+        self.optional = optional
+    }
+}
+
+/// A picture card's hint as the guide draws it: its live keycaps (none on touch and mouse) and words.
+public struct TutorialDrawnHint: Equatable, Sendable {
+    public let keys: [StageLegend.Keycap]
+    public let label: String
+
+    public init(keys: [StageLegend.Keycap], label: String) {
+        self.keys = keys
         self.label = label
     }
 }
@@ -109,7 +126,10 @@ public struct TutorialPage: Equatable, Identifiable, Sendable {
     public let id: TutorialPageId
     public let title: String
     public let body: String
+    /// The hints for each scheme; for a card that depends on the scrub mode, the Hold ones.
     public let controls: [TutorialInputScheme: [TutorialControlHint]]
+    /// Keyboard and controller hints that change with the scrub mode in force (the Dive card).
+    public let scrubControls: [TutorialInputScheme: [ScrubMode: [TutorialControlHint]]]
     /// Real pictures shown one after another, like a flipbook. None = a drawn picture.
     public let frames: [String]
     /// Field-guide rows (Troublemakers, Helpers).
@@ -122,6 +142,7 @@ public struct TutorialPage: Equatable, Identifiable, Sendable {
         title: String,
         body: String,
         controls: [TutorialInputScheme: [TutorialControlHint]],
+        scrubControls: [TutorialInputScheme: [ScrubMode: [TutorialControlHint]]] = [:],
         frames: [String] = [],
         rows: [TutorialRow] = [],
         buttonRows: [TutorialButtonRow] = []
@@ -130,6 +151,7 @@ public struct TutorialPage: Equatable, Identifiable, Sendable {
         self.title = title
         self.body = body
         self.controls = controls
+        self.scrubControls = scrubControls
         self.frames = frames
         self.rows = rows
         self.buttonRows = buttonRows
@@ -146,9 +168,10 @@ public enum TutorialGuide {
     public static let maxOffers = 3
 
     /// Raise this to offer the guide again to everyone, players who already saw or opened it
-    /// included. 2 (November 2026): the owner wanted the guide back in front of players. Web twin:
-    /// `TUTORIAL_EDITION`.
-    public static let edition = 2
+    /// included. 2 (November 2026): the owner wanted the guide back in front of players.
+    /// 3 (2.12): the keys and auto-scrub changed; offered again once in place of the dropped notice.
+    /// Web twin: `TUTORIAL_EDITION`.
+    public static let edition = 3
 
     /// Progress saved under an earlier edition starts over, so the new one is offered again.
     public static func progress(offers: Int, opened: Bool, savedEdition: Int) -> TutorialProgress {
@@ -198,10 +221,19 @@ public enum TutorialGuide {
     private static let findAgain: [TutorialControlHint] = [
         TutorialControlHint(label: "Tap ? on Home to see this again")
     ]
-    private static let moveAndScrub: [TutorialControlHint] = [
-        TutorialControlHint(caps: [.move], label: "Move"),
-        TutorialControlHint(caps: [.scrub], label: "Hold to scrub")
+    // The Dive card's keyboard and controller hints, by the scrub mode in force for that class
+    // (DESIGN-212 G1, twin of the web's DIVE_KEYS and DIVE_PAD): Hold teaches the scrub key held,
+    // Tap on, tap off its latch, and auto-scrub that moving scrubs. The controller also names its
+    // Auto-scrub on/off button (RB by default) in every mode, and drops it when nothing is bound to
+    // it. Every label is an existing, translated string.
+    private static let move = TutorialControlHint(caps: [.move], label: "Move")
+    private static let autoScrubButton = TutorialControlHint(caps: [.toggleAutoScrub], label: "Auto-scrub on/off", optional: true)
+    private static let diveKeys: [ScrubMode: [TutorialControlHint]] = [
+        .hold: [move, TutorialControlHint(caps: [.scrub], label: "Hold to scrub")],
+        .toggle: [move, TutorialControlHint(caps: [.scrub], label: "Tap on, tap off")],
+        .auto: [TutorialControlHint(caps: [.move], label: "Scrubs while you move")]
     ]
+    private static let divePad: [ScrubMode: [TutorialControlHint]] = diveKeys.mapValues { $0 + [autoScrubButton] }
 
     public static let pages: [TutorialPage] = [
         TutorialPage(
@@ -225,9 +257,10 @@ public enum TutorialGuide {
             controls: [
                 .touch: dragOnTooth,
                 .mouse: dragOnTooth,
-                .keys: moveAndScrub,
-                .pad: moveAndScrub
+                .keys: diveKeys[.hold]!,
+                .pad: divePad[.hold]!
             ],
+            scrubControls: [.keys: diveKeys, .pad: divePad],
             frames: ["dive-1", "dive-2", "dive-3"]
         ),
         TutorialPage(
@@ -327,12 +360,13 @@ public enum TutorialGuide {
         )
     ]
 
-    /// The keycaps for each dive control on the buttons card, by action (2.5, twin of the web's
-    /// `TUTORIAL_BUTTON_CAPS`): the guide draws the live keys or buttons. Touch and mouse players get a
-    /// picture of the real on-screen button instead.
-    public static func buttonCaps(for action: TutorialButtonAction) -> [TutorialKeyRef] {
+    /// The keycaps for a dive control on the buttons card (2.5, twin of the web's `tutorialButtonCaps`):
+    /// the guide draws the live keys or buttons. Touch and mouse players get a picture of the real
+    /// on-screen button instead. With auto-scrub in force the move row drops the scrub key, since
+    /// moving scrubs (DESIGN-212 G1).
+    public static func buttonCaps(for action: TutorialButtonAction, scrubMode: ScrubMode) -> [TutorialKeyRef] {
         switch action {
-        case .move: [.move, .scrub]
+        case .move: scrubMode == .auto ? [.move] : [.move, .scrub]
         case .floss: [.floss]
         case .surge: [.surge]
         case .scan: [.scan]
@@ -355,9 +389,23 @@ public enum TutorialGuide {
         pages.firstIndex { $0.id == id } ?? 0
     }
 
-    /// Control hints for one card. Unknown schemes fall back to touch, so a card is never blank by mistake.
-    public static func controls(for page: TutorialPage, scheme: TutorialInputScheme) -> [TutorialControlHint] {
-        page.controls[scheme] ?? page.controls[.touch] ?? []
+    /// Control hints for one card, for the scrub mode in force for the scheme's class (the keyboard's
+    /// for keys, the controller's for pad; touch and mouse ignore it). Unknown schemes fall back to
+    /// touch, so a card is never blank by mistake. Web twin: `tutorialControlsFor`.
+    public static func controls(for page: TutorialPage, scheme: TutorialInputScheme, scrubMode: ScrubMode) -> [TutorialControlHint] {
+        if scheme == .keys || scheme == .pad, let byMode = page.scrubControls[scheme]?[scrubMode] { return byMode }
+        return page.controls[scheme] ?? page.controls[.touch] ?? []
+    }
+
+    /// A picture card's hints as drawn, with the live keycaps of `legend` (2.5; none on touch and
+    /// mouse). An optional hint whose keycaps come back empty is left out (DESIGN-212 G1: the
+    /// controller's Auto-scrub on/off with nothing bound to it). Web twin: `tutorialHintsDrawn`.
+    public static func drawnHints(for page: TutorialPage, scheme: TutorialInputScheme, scrubMode: ScrubMode,
+                                  _ legend: StageLegend.Context) -> [TutorialDrawnHint] {
+        controls(for: page, scheme: scheme, scrubMode: scrubMode).compactMap { hint in
+            let keys = StageLegend.tutorialKeycapSlots(hint.caps, scheme: scheme, legend)
+            return hint.optional && keys.isEmpty ? nil : TutorialDrawnHint(keys: keys, label: hint.label)
+        }
     }
 
     /// A controller in use wins; otherwise fingers on a touch screen, keys on a desktop.

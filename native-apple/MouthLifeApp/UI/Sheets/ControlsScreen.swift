@@ -158,7 +158,12 @@ struct ControlsScreen: View {
         }
         screen.panel = remap.panel
         if let target = remap.target, case .list = remap.panel { screen.listTokens = remap.listTokens(target) }
-        return ControlsScreenIDs.ordered(screen)
+        var ids = ControlsScreenIDs.ordered(screen)
+        // "Right-hand keys" sits after the options and before the resets (DESIGN-212 §6).
+        if remap.panel == nil && showsPreset {
+            ids.insert(Self.presetCursorID, at: ids.firstIndex(of: ControlsScreenIDs.resetInput) ?? ids.endIndex)
+        }
+        return ids
     }
 
     /// Back, Menu and the bumpers. With the screen open, Menu or B closes only this screen (the
@@ -496,10 +501,13 @@ struct ControlsScreen: View {
                     .foregroundStyle(MLTheme.mintClean)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if !options.isEmpty || remapClass == .pad {
+            if !options.isEmpty || remapClass == .pad || showsPreset {
                 heading(t("Options"))
                 ForEach(options, id: \.self) { option in
                     optionView(option)
+                }
+                if showsPreset {
+                    presetRow
                 }
                 if remapClass == .pad {
                     swapSticksRow
@@ -553,7 +561,7 @@ struct ControlsScreen: View {
                 )
             }
         case let .fixed(id, stick):
-            // With Swap sticks on, the two stick rows have no English yet and are left out.
+            // With Swap sticks on, the stick rows read "Right stick: move" and "Left stick: aim" (DESIGN-212 §6).
             if let text = ControlsScreenCopy.fixedText(id, stick: stick) {
                 Text(t(text))
                     .font(.system(.subheadline, design: .rounded))
@@ -784,6 +792,51 @@ struct ControlsScreen: View {
         }
     }
 
+    /// The cursor's stop for the Keyboard & Mouse "Right-hand keys" row (DESIGN-212 §6), placed after
+    /// the section's options and before its resets.
+    static let presetCursorID = "controls.option.preset"
+
+    /// The Keyboard & Mouse section shows "Right-hand keys" under the new defaults.
+    private var showsPreset: Bool { remapClass == .kbm && remap.presetShown }
+
+    /// "Right-hand keys" (DESIGN-212 §6): the two presets, named by their keys joined in code ("L ; '",
+    /// "J K L"; never translated), and the help line. A choice that would replace the player's own
+    /// Floss, Surge or Scan keys asks first; left and right step through the choices.
+    private var presetRow: some View {
+        let current = remap.preset
+        let choices = ControlsScreenCopy.presetChoices
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(t(ControlsScreenCopy.presetRow))
+                .font(.system(.subheadline, design: .rounded, weight: .bold))
+                .foregroundStyle(MLTheme.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+            ChipFlow(spacing: 6) {
+                ForEach(choices, id: \.self) { choice in
+                    Button { choosePreset(choice) } label: {
+                        Text(ControlsScreenCopy.presetName(choice, platform: Self.controlPlatform))
+                    }
+                    .buttonStyle(MLGlassPillButtonStyle(tint: choice == current ? MLTheme.cyanAccent : MLTheme.textSecondary))
+                    .accessibilityLabel(ControlsScreenCopy.presetSpoken(choice, platform: Self.controlPlatform, t: t))
+                    .accessibilityAddTraits(choice == current ? .isSelected : [])
+                }
+            }
+            Text(t(ControlsScreenCopy.presetHelp))
+                .modifier(HelpText())
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(RowBackground())
+        .padCursor(id: ControlsScreen.presetCursorID, signature: current.rawValue, actions: PadCursorActions(
+            left: { if let next = Self.neighbour(choices, of: current, by: -1) { choosePreset(next) } },
+            right: { if let next = Self.neighbour(choices, of: current, by: 1) { choosePreset(next) } }
+        ))
+    }
+
+    /// Switches at once, or opens the question (the cursor comes back to the row when it closes).
+    private func choosePreset(_ choice: ControlPreset) {
+        panelReturn = ControlsScreen.presetCursorID
+        edit { $0.choosePreset(choice) }
+    }
+
     /// "Swap sticks": the right stick moves and the left aims. Stored at once; the stage reads it
     /// when play continues (its route starts again from a fresh baseline).
     private var swapSticksRow: some View {
@@ -948,9 +1001,14 @@ struct ControlsScreen: View {
             .frame(maxHeight: 320)
             panelButton(t("Cancel"), id: ControlsScreenIDs.listCancel) { remap.cancel() }
         case let .warning(_, token):
-            #if os(macOS)
-            panelText(t(MacShiftWarning.text), title: false)
-            #endif
+            // Space (Mac) and Enter have their own words (DESIGN-212 §6); Shift keeps the Mac variant.
+            if let words = ControlsScreenCopy.warningText(for: token) {
+                panelText(t(words), title: false)
+            } else {
+                #if os(macOS)
+                panelText(t(MacShiftWarning.text), title: false)
+                #endif
+            }
             panelButton(ControlsScreenCopy.useText(chipLabel(token), t: t), id: ControlsScreenIDs.warningUse, primary: true) {
                 edit { $0.confirmWarning() }
             }
@@ -985,6 +1043,12 @@ struct ControlsScreen: View {
             case .all:
                 panelText(t(ControlsScreenCopy.resetAllConfirm), title: true)
                 panelButton(t(ControlsScreenCopy.resetAll), id: ControlsScreenIDs.confirmReset, primary: true) {
+                    edit { $0.confirmReset() }
+                }
+            case .preset:
+                // A new Right-hand keys preset clears the keyboard's own Floss, Surge and Scan keys (§5.5).
+                panelText(t(ControlsScreenCopy.presetConfirm), title: true)
+                panelButton(t(ControlsScreenCopy.presetSwitch), id: ControlsScreenIDs.confirmReset, primary: true) {
                     edit { $0.confirmReset() }
                 }
             }

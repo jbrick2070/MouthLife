@@ -6,15 +6,17 @@
 // then filled (A38), and the special key names are translated as names. With the legacy table, US
 // labels and an Xbox pad every line reads exactly as it did before 2.3c.
 
-import type { TutorialKeyRef } from '../config/tutorial';
+import type { TutorialInputScheme, TutorialKeyRef } from '../config/tutorial';
 import {
   type BindingTable,
   CONTROLS_DEFAULTS_VERSION,
   CONTROLS_STORAGE_KEY,
   type ControlActionName,
+  type ControlsDefaultsVersion,
   controlDefaults,
   effectiveTable,
   parseControlModel,
+  type ScrubMode,
 } from '../engine/controls/controlBindings';
 import { fillLabels, keyLabel, type LegendScheme, legendSlot, MOUSE_LABELS, SPECIAL_KEY_LABELS } from '../engine/controls/controlLegend';
 import { rightClickFallsBackToFloss } from '../engine/rightClickFloss';
@@ -79,14 +81,36 @@ export const PAD_NAME_STRINGS: readonly string[] = [
   'D-pad right',
 ];
 
-/** The tutorial's keycap for the move stick (Swap sticks comes with 2.7). */
-const MOVE_STICK = 'L-Stick';
+/** The tutorial's keycap for the move stick: the left one, or the right one with Swap sticks on (DESIGN-212 §6). */
+const MOVE_STICK = { left: 'L-Stick', right: 'R-Stick' } as const;
 
 // ---------------------------------------------------------------- the web's sources
 
 /** The stored controls model's table in force (legacy defaults until 2.12, plus Left Shift). */
 export function webControlTable(storage: Pick<Storage, 'getItem'> | null = typeof localStorage === 'undefined' ? null : localStorage): BindingTable {
   return effectiveTable(parseControlModel(readRaw(storage)), 'web', CONTROLS_DEFAULTS_VERSION);
+}
+
+/**
+ * The scrub mode in force for a How to Play scheme (DESIGN-212 G1), from the same stored value the
+ * table comes from: the controller's for `pad`, the keyboard and mouse one otherwise (touch and mouse
+ * cards do not read it). Native twin: `TutorialView`'s `scrubModes`.
+ */
+export function webScrubMode(
+  scheme: TutorialInputScheme,
+  storage: Pick<Storage, 'getItem'> | null = typeof localStorage === 'undefined' ? null : localStorage,
+  version: ControlsDefaultsVersion = CONTROLS_DEFAULTS_VERSION,
+): ScrubMode {
+  const model = parseControlModel(readRaw(storage), version);
+  return scheme === 'pad' ? model.padScrubMode : model.scrubMode;
+}
+
+/**
+ * The stored Swap sticks (the value the stage plays with), for the How to Play move keycap. Native twin:
+ * `StageLegend.storedSwapSticks`.
+ */
+export function webSwapSticks(storage: Pick<Storage, 'getItem'> | null = typeof localStorage === 'undefined' ? null : localStorage): boolean {
+  return parseControlModel(readRaw(storage)).swapSticks;
 }
 
 function readRaw(storage: Pick<Storage, 'getItem'> | null): string | null {
@@ -299,13 +323,16 @@ export function pauseButtonLabel(ctx: LegendContext): string {
 
 // ---------------------------------------------------------------- the tutorial
 
-/** The keycaps for a tutorial line: move is the four keys (or the stick), the rest the legend's slot. */
-export function tutorialKeycaps(refs: readonly TutorialKeyRef[], scheme: 'keys' | 'pad', ctx: LegendContext): string[] {
+/**
+ * The keycaps for a tutorial line: move is the four keys (or the stick that moves: "R-Stick" with Swap
+ * sticks on, read from storage unless given), the rest the legend's slot.
+ */
+export function tutorialKeycaps(refs: readonly TutorialKeyRef[], scheme: 'keys' | 'pad', ctx: LegendContext, swapSticks: boolean = webSwapSticks()): string[] {
   const c: LegendContext = { ...ctx, scheme: scheme === 'pad' ? 'pad' : 'wasd' };
   const out: string[] = [];
   for (const ref of refs) {
     if (ref === 'move') {
-      if (scheme === 'pad') out.push(ctx.t(MOVE_STICK));
+      if (scheme === 'pad') out.push(ctx.t(swapSticks ? MOVE_STICK.right : MOVE_STICK.left));
       else
         for (const d of ['moveUp', 'moveLeft', 'moveDown', 'moveRight'] as const) {
           const slot = c.table.kbm[d].find((t) => !/^k:(79|80|81|82)$/.test(t)) ?? c.table.kbm[d][0];

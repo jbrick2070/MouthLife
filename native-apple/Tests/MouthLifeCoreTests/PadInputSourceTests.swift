@@ -112,7 +112,8 @@ final class PadInputSourceTests: XCTestCase {
     /// across the switch does nothing until it is let go and pressed again.
     func testASwitchLetsGoAndAButtonHeldAcrossItNeedsAFreshPress() {
         var stored: String? = nil
-        var controls = StageControls(stored: stored, platform: .mac)
+        // DESIGN-212 F4: this case uses the legacy pad map (X Flosses), so it names it now that the defaults are v2.
+        var controls = StageControls(stored: stored, platform: .mac, version: .legacy)
         var sampler = PadSampler()
         var mailbox = ControlMailbox()
         sampler.baseline(PadSampler.Sample())

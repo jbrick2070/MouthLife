@@ -1,19 +1,19 @@
 import {
-  TUTORIAL_BUTTON_CAPS,
   TUTORIAL_COPY,
   TUTORIAL_PAGES,
+  tutorialButtonCaps,
   tutorialControlsFor,
   tutorialPageIndex,
   type TutorialButtonAction,
-  type TutorialControlHint,
   type TutorialInputScheme,
   type TutorialPage,
   type TutorialPageId,
 } from '../config/tutorial';
+import type { ScrubMode } from '../engine/controls/controlBindings';
 import type { GamepadSnapshot } from '../engine/GamepadInput';
 import { readMenuGamepad } from '../engine/pauseMenuGamepad';
 import { uiTranslator } from '../i18n/uiTranslator';
-import { currentLegendContext, type LegendContext, tutorialKeycaps } from './controlLabels';
+import { currentLegendContext, type LegendContext, tutorialKeycaps, webScrubMode } from './controlLabels';
 import { isCompactViewport, isEditableEventTarget } from './hudHelpers';
 
 /**
@@ -159,13 +159,13 @@ export function tutorialControlsLinkHtml(pageId: TutorialPageId, canOpenControls
   return button || line ? `<div class="tutorial-controls-links">${button}${line}</div>` : '';
 }
 
-function rowsHtml(page: TutorialPage, scheme: TutorialInputScheme, legend: LegendContext): string {
+function rowsHtml(page: TutorialPage, scheme: TutorialInputScheme, legend: LegendContext, scrubMode: ScrubMode): string {
   if (page.buttonRows) {
     const keyed = scheme === 'keys' || scheme === 'pad' ? scheme : null;
     return page.buttonRows
       .map((row) => {
         const picture = keyed
-          ? `<span class="tutorial-row-keys">${keycapsHtml(tutorialKeycaps(TUTORIAL_BUTTON_CAPS[row.action], keyed, legend))}</span>`
+          ? `<span class="tutorial-row-keys">${keycapsHtml(tutorialKeycaps(tutorialButtonCaps(row.action, scrubMode), keyed, legend))}</span>`
           : `<span class="tutorial-row-pic">${tutorialButtonReplicaHtml(row.action)}</span>`;
         return `<li class="tutorial-row${keyed ? ' tutorial-row-keyed' : ''}">${picture}<span class="tutorial-row-text"><strong>${escapeHtml(row.name)}</strong><span>${escapeHtml(row.tip)}</span></span></li>`;
       })
@@ -184,14 +184,35 @@ export function isTutorialListPage(page: TutorialPage): boolean {
   return Boolean(page.rows || page.buttonRows);
 }
 
-/** The keys and buttons come from `legend` (2.3c), by default the page's live table, layout and controller. */
-export function buildTutorialRowsHtml(page: TutorialPage, scheme: TutorialInputScheme, legend: LegendContext = currentLegendContext()): string {
-  return rowsHtml(page, scheme, legend);
+/**
+ * The keys and buttons come from `legend` (2.3c), by default the page's live table, layout and
+ * controller; the move row follows `scrubMode`, the mode in force for the scheme's class (DESIGN-212 G1).
+ */
+export function buildTutorialRowsHtml(
+  page: TutorialPage,
+  scheme: TutorialInputScheme,
+  scrubMode: ScrubMode,
+  legend: LegendContext = currentLegendContext(),
+): string {
+  return rowsHtml(page, scheme, legend, scrubMode);
 }
 
-/** A hint's keycaps on the keyboard and controller guides (2.3c); none on touch and mouse. */
-function hintCaps(h: TutorialControlHint, scheme: TutorialInputScheme, legend: LegendContext): string[] {
-  return scheme === 'keys' || scheme === 'pad' ? tutorialKeycaps(h.caps ?? [], scheme, legend) : [];
+/**
+ * A picture card's hints as drawn: each with its keycaps on the keyboard and controller guides
+ * (2.3c; none on touch and mouse). An optional hint whose keycaps come back empty is left out
+ * (DESIGN-212 G1: the controller's Auto-scrub on/off with nothing bound to it).
+ * Native twin: `TutorialGuide.drawnHints(for:scheme:scrubMode:_:)`.
+ */
+export function tutorialHintsDrawn(
+  page: TutorialPage,
+  scheme: TutorialInputScheme,
+  scrubMode: ScrubMode,
+  legend: LegendContext,
+): { keys: string[]; label: string }[] {
+  return tutorialControlsFor(page, scheme, scrubMode)
+    .map((h) => ({ h, keys: scheme === 'keys' || scheme === 'pad' ? tutorialKeycaps(h.caps ?? [], scheme, legend) : [] }))
+    .filter(({ h, keys }) => !(h.optional && keys.length === 0))
+    .map(({ h, keys }) => ({ keys, label: h.label }));
 }
 
 // ---------------------------------------------------------------- the guide itself
@@ -426,11 +447,12 @@ export class TutorialOverlay {
     const isFirst = this.pageIdx === 0;
     const isLast = this.pageIdx === TUTORIAL_PAGES.length - 1;
     const isList = isTutorialListPage(page);
-    const hints = tutorialControlsFor(page, this.opts.scheme);
     const legend = currentLegendContext();
+    // DESIGN-212 G1: the scrub mode in force for this scheme's class, read with the table.
+    const scrubMode = webScrubMode(this.opts.scheme);
 
-    const hintsHtml = hints
-      .map((h) => `<span class="tutorial-hint">${keycapsHtml(hintCaps(h, this.opts.scheme, legend))}<span>${escapeHtml(h.label)}</span></span>`)
+    const hintsHtml = tutorialHintsDrawn(page, this.opts.scheme, scrubMode, legend)
+      .map((h) => `<span class="tutorial-hint">${keycapsHtml(h.keys)}<span>${escapeHtml(h.label)}</span></span>`)
       .join('');
 
     const dotsHtml = TUTORIAL_PAGES.map(
@@ -438,7 +460,7 @@ export class TutorialOverlay {
     ).join('');
 
     const pictureHtml = isList
-      ? `<ul class="tutorial-rows">${rowsHtml(page, this.opts.scheme, legend)}</ul>`
+      ? `<ul class="tutorial-rows">${rowsHtml(page, this.opts.scheme, legend, scrubMode)}</ul>`
       : `<button type="button" id="tutorial-stage" class="tutorial-stage" aria-label="${TUTORIAL_COPY.replayDemo}">
           ${buildTutorialStageHtml(page)}
         </button>`;

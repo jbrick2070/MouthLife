@@ -116,11 +116,12 @@ final class ControlSettingsTests: XCTestCase {
         return defaults
     }
 
-    func testMissingKeyReadsAsHoldAndWritesNothing() {
+    func testMissingKeyReadsAsAutoAndWritesNothing() {
+        // DESIGN-212 F4: under the v2 defaults a missing key is keyboard auto-scrub (owner decision D1).
         let defaults = suite()
         let store = ControlSettingsStore(defaults: defaults)
-        XCTAssertFalse(store.read().scrubWhileMoving)
-        XCTAssertFalse(store.read().scrubWhileMoving)
+        XCTAssertTrue(store.read().scrubWhileMoving)
+        XCTAssertTrue(store.read().scrubWhileMoving)
         XCTAssertNil(defaults.object(forKey: ControlSettings.storageKey))
     }
 
@@ -128,7 +129,7 @@ final class ControlSettingsTests: XCTestCase {
         let defaults = suite()
         defaults.set("{{", forKey: ControlSettings.storageKey)
         let store = ControlSettingsStore(defaults: defaults)
-        XCTAssertEqual(store.read().scrubMode, .hold)
+        XCTAssertEqual(store.read().scrubMode, .auto, "DESIGN-212 F4: a corrupt value reads the v2 default")
         XCTAssertEqual(defaults.string(forKey: ControlSettings.storageKey), "{{")
         store.setScrubWhileMoving(true)
         XCTAssertEqual(object(defaults.string(forKey: ControlSettings.storageKey)!), ["v": 1, "scrubMode": "auto", "scrubModeChosen": true] as NSDictionary) // DESIGN-212 F1: marked

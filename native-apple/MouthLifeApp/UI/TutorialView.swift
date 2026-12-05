@@ -1,3 +1,4 @@
+import GameController
 import MouthLifeCore
 import SwiftUI
 #if canImport(UIKit)
@@ -19,6 +20,9 @@ private typealias TutorialPlatformImage = NSImage
 
 public struct TutorialView: View {
     public let scheme: TutorialInputScheme
+    /// The scrub mode in force for each class (DESIGN-212 G1): the keys cards read `keys`, the
+    /// controller cards `pad`; touch and mouse cards read neither.
+    public let scrubModes: (keys: ScrubMode, pad: ScrubMode)
     public let reduceMotion: Bool
     public let onDemoSound: (TutorialPageId) -> Void
     public let onPageTurn: () -> Void
@@ -28,11 +32,15 @@ public struct TutorialView: View {
 
     @State private var pageIndex: Int
     @State private var demoStart: Date = Date()
+    /// DESIGN-212 G3: the card holds the keyboard focus, so Esc and the arrows reach it with Full
+    /// Keyboard Access off (the Mac's default), as the pause card does.
+    @FocusState private var cardFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
     public init(
         startPage: TutorialPageId = .home,
-        scheme: TutorialInputScheme = TutorialView.platformScheme,
+        scheme: TutorialInputScheme = TutorialView.inUseScheme,
+        scrubModes: (keys: ScrubMode, pad: ScrubMode) = TutorialView.storedScrubModes,
         reduceMotion: Bool,
         onDemoSound: @escaping (TutorialPageId) -> Void,
         onPageTurn: @escaping () -> Void,
@@ -44,20 +52,42 @@ public struct TutorialView: View {
         self.onSeeAllControls = onSeeAllControls
         _pageIndex = State(initialValue: TutorialGuide.pageIndex(of: startPage))
         self.scheme = scheme
+        self.scrubModes = scrubModes
         self.reduceMotion = reduceMotion
         self.onDemoSound = onDemoSound
         self.onPageTurn = onPageTurn
         self.onClose = onClose
     }
 
-    /// Fingers on iPhone and iPad, the pointer on a Mac.
-    public static var platformScheme: TutorialInputScheme {
+    /// The input in use when the guide opens (DESIGN-212 G2, the web's `pickTutorialInputScheme`): a
+    /// connected controller's buttons; else keys on a Mac, and on an iPad or iPhone with a hardware
+    /// keyboard attached (the stage legends' rule); else fingers. Picked when the guide opens, not
+    /// switched live. The pointer cards stay under Controls, Keyboard & Mouse.
+    public static var inUseScheme: TutorialInputScheme {
+        TutorialGuide.pickInputScheme(coarsePointer: coarsePointer, gamepadConnected: gamepadConnected)
+    }
+
+    private static var gamepadConnected: Bool {
+        GCController.controllers().contains { $0.extendedGamepad != nil }
+    }
+
+    private static var coarsePointer: Bool {
         #if os(macOS)
-        return .mouse
+        return false
         #else
-        return .touch
+        return GCKeyboard.coalesced == nil
         #endif
     }
+
+    /// The scrub mode in force for the keyboard and for the controller, from the stored controls value
+    /// the legend table also reads (DESIGN-212 §2.2, §2.2a).
+    public static var storedScrubModes: (keys: ScrubMode, pad: ScrubMode) {
+        let model = ControlModel.parse(ControlSettingsStore().raw())
+        return (keys: model.scrubMode, pad: model.padScrubMode)
+    }
+
+    /// The scrub mode for this guide's scheme (touch and mouse cards do not read it).
+    private var scrubMode: ScrubMode { scheme == .pad ? scrubModes.pad : scrubModes.keys }
 
     /// On the iPhone Duo: the page the card sits on (never across the fold); the dimming still covers
     /// both pages.
@@ -81,6 +111,15 @@ public struct TutorialView: View {
                 tallCard
                 wideCard
             }
+            // DESIGN-212 G3: the keyboard works the guide wherever focus sits in the card (the card
+            // itself, Skip, Back or Next). Return is Next's key equivalent (`.defaultAction`).
+            .focusable()
+            .focusEffectDisabled()
+            .focused($cardFocused)
+            .onAppear { cardFocused = true }
+            .onKeyPress(.escape, phases: .down) { _ in onClose(); return .handled }
+            .onKeyPress(.leftArrow, phases: .down) { _ in turn(-1); return .handled }
+            .onKeyPress(.rightArrow, phases: .down) { _ in turn(1); return .handled }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .placed(inOptional: cardRect)
@@ -186,13 +225,14 @@ public struct TutorialView: View {
     }
 
     private var hintRow: some View {
-        let hints = TutorialGuide.controls(for: page, scheme: scheme)
-        // The live keys or buttons (2.5): the table, the layout and the controller's names.
+        // The live keys or buttons (2.5): the table, the layout and the controller's names; the
+        // words follow the scrub mode in force (DESIGN-212 G1).
         let legend = ControlLegendProvider.context(scheme: .wasd)
+        let hints = TutorialGuide.drawnHints(for: page, scheme: scheme, scrubMode: scrubMode, legend)
         return VStack(spacing: 6) {
             ForEach(Array(hints.enumerated()), id: \.offset) { _, hint in
                 HStack(spacing: 6) {
-                    TutorialKeycaps(slots: StageLegend.tutorialKeycapSlots(hint.caps, scheme: scheme, legend))
+                    TutorialKeycaps(slots: hint.keys)
                     Text(L10n.t(hint.label))
                         .font(.system(size: 13, weight: .semibold, design: .rounded))
                         .foregroundStyle(MLTheme.textPrimary)
@@ -220,7 +260,7 @@ public struct TutorialView: View {
             }
             ForEach(page.buttonRows) { row in
                 TutorialRowView(name: row.name, tip: row.tip, compact: compact) {
-                    TutorialButtonPicture(action: row.action, scheme: scheme)
+                    TutorialButtonPicture(action: row.action, scheme: scheme, scrubMode: scrubMode)
                         .frame(minWidth: side, minHeight: side)
                 }
             }
@@ -281,6 +321,8 @@ public struct TutorialView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.cyanAccent, darkText: true))
+            // Return turns the page, and on the last card closes (on the first Dive, starting it).
+            .keyboardShortcut(.defaultAction)
         }
     }
 
@@ -306,6 +348,8 @@ public struct TutorialView: View {
             pageIndex = next
         }
         demoStart = Date()
+        // A page turn by a button never takes the keys away from the card.
+        cardFocused = true
     }
 }
 
@@ -588,9 +632,11 @@ struct TutorialKeycaps: View {
 struct TutorialButtonPicture: View {
     let action: TutorialButtonAction
     let scheme: TutorialInputScheme
+    /// The scrub mode in force for the scheme's class (DESIGN-212 G1); the Touch picture never reads it.
+    var scrubMode: ScrubMode = .hold
 
     var body: some View {
-        let keys = StageLegend.tutorialKeycapSlots(TutorialGuide.buttonCaps(for: action), scheme: scheme,
+        let keys = StageLegend.tutorialKeycapSlots(TutorialGuide.buttonCaps(for: action, scrubMode: scrubMode), scheme: scheme,
                                                    ControlLegendProvider.context(scheme: .wasd))
         if keys.isEmpty {
             replica

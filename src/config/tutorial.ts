@@ -6,6 +6,8 @@
  * so both editions teach the same thing and use the same translations. Change them together.
  */
 
+import type { ScrubMode } from '../engine/controls/controlBindings';
+
 export type TutorialPageId =
   | 'home'
   | 'brush'
@@ -26,14 +28,17 @@ export type TutorialInputScheme = 'touch' | 'mouse' | 'keys' | 'pad';
 /**
  * What a keycap stands for (2.3c): an action, whose key or button the guide reads from the live
  * table, the layout and the controller's family; `move` is the four move keys, or the move stick.
- * No key or button name is written here (§2.9 item 8).
+ * No key or button name is written here (§2.9 item 8). `toggleAutoScrub` is the controller's RB
+ * (DESIGN-212 G1).
  */
-export type TutorialKeyRef = 'move' | 'scrub' | 'floss' | 'surge' | 'scan' | 'pause';
+export type TutorialKeyRef = 'move' | 'scrub' | 'floss' | 'surge' | 'scan' | 'pause' | 'toggleAutoScrub';
 
 export interface TutorialControlHint {
   /** Drawn as keycaps on the keyboard and controller guides. */
   caps?: readonly TutorialKeyRef[];
   label: string;
+  /** Not drawn when its keycaps come back empty (the action has no key or button in the table). */
+  optional?: boolean;
 }
 
 /** One line of a field-guide card: a real close-up, its name, and what to do about it. */
@@ -57,7 +62,10 @@ export interface TutorialPage {
   id: TutorialPageId;
   title: string;
   body: string;
+  /** The hints for each scheme; for a card that depends on the scrub mode, the Hold ones. */
   controls: Partial<Record<TutorialInputScheme, readonly TutorialControlHint[]>>;
+  /** Keyboard and controller hints that change with the scrub mode in force (the Dive card). */
+  scrubControls?: Partial<Record<'keys' | 'pad', Readonly<Record<ScrubMode, readonly TutorialControlHint[]>>>>;
   /** Real pictures shown one after another, like a flipbook. None = a drawn picture. */
   frames: readonly string[];
   /** Field-guide rows (Troublemakers, Helpers). */
@@ -78,10 +86,25 @@ const DRAG_ON_TOOTH: readonly TutorialControlHint[] = [{ label: 'Drag on the too
 const GOLD_GLOW: readonly TutorialControlHint[] = [{ label: 'It glows gold when Surge is ready' }];
 const PICK_A_CITY: readonly TutorialControlHint[] = [{ label: 'Pick a city on the Home screen' }];
 const FIND_AGAIN: readonly TutorialControlHint[] = [{ label: 'Tap ? on Home to see this again' }];
-const MOVE_AND_SCRUB: readonly TutorialControlHint[] = [
-  { caps: ['move'], label: 'Move' },
-  { caps: ['scrub'], label: 'Hold to scrub' },
-];
+
+/**
+ * The Dive card's keyboard and controller hints, by the scrub mode in force for that class
+ * (DESIGN-212 G1): Hold teaches the scrub key held, Tap on, tap off its latch, and auto-scrub that
+ * moving scrubs. The controller also names its Auto-scrub on/off button (RB by default) in every
+ * mode, and drops it when nothing is bound to it. Every label is an existing, translated string.
+ */
+const MOVE: TutorialControlHint = { caps: ['move'], label: 'Move' };
+const AUTO_SCRUB_BUTTON: TutorialControlHint = { caps: ['toggleAutoScrub'], label: 'Auto-scrub on/off', optional: true };
+const DIVE_KEYS: Readonly<Record<ScrubMode, readonly TutorialControlHint[]>> = {
+  hold: [MOVE, { caps: ['scrub'], label: 'Hold to scrub' }],
+  toggle: [MOVE, { caps: ['scrub'], label: 'Tap on, tap off' }],
+  auto: [{ caps: ['move'], label: 'Scrubs while you move' }],
+};
+const DIVE_PAD: Readonly<Record<ScrubMode, readonly TutorialControlHint[]>> = {
+  hold: [...DIVE_KEYS.hold, AUTO_SCRUB_BUTTON],
+  toggle: [...DIVE_KEYS.toggle, AUTO_SCRUB_BUTTON],
+  auto: [...DIVE_KEYS.auto, AUTO_SCRUB_BUTTON],
+};
 
 function all(hints: readonly TutorialControlHint[]): TutorialPage['controls'] {
   return { touch: hints, mouse: hints, keys: hints, pad: hints };
@@ -109,9 +132,10 @@ export const TUTORIAL_PAGES: readonly TutorialPage[] = [
     controls: {
       touch: DRAG_ON_TOOTH,
       mouse: DRAG_ON_TOOTH,
-      keys: MOVE_AND_SCRUB,
-      pad: MOVE_AND_SCRUB,
+      keys: DIVE_KEYS.hold,
+      pad: DIVE_PAD.hold,
     },
+    scrubControls: { keys: DIVE_KEYS, pad: DIVE_PAD },
     frames: ['dive-1', 'dive-2', 'dive-3'],
   },
   {
@@ -216,16 +240,15 @@ export const TUTORIAL_PAGES: readonly TutorialPage[] = [
 ];
 
 /**
- * The keycaps for each dive control on the buttons card, by action (2.3c): the guide draws the live
- * keys or buttons. Touch and mouse players get a picture of the real on-screen button instead.
+ * The keycaps for a dive control on the buttons card (2.3c): the guide draws the live keys or
+ * buttons. Touch and mouse players get a picture of the real on-screen button instead. With
+ * auto-scrub in force the move row drops the scrub key, since moving scrubs (DESIGN-212 G1).
+ * Native twin: `TutorialGuide.buttonCaps(for:scrubMode:)`.
  */
-export const TUTORIAL_BUTTON_CAPS: Record<TutorialButtonAction, readonly TutorialKeyRef[]> = {
-  move: ['move', 'scrub'],
-  floss: ['floss'],
-  surge: ['surge'],
-  scan: ['scan'],
-  pause: ['pause'],
-};
+export function tutorialButtonCaps(action: TutorialButtonAction, scrubMode: ScrubMode): readonly TutorialKeyRef[] {
+  if (action === 'move') return scrubMode === 'auto' ? ['move'] : ['move', 'scrub'];
+  return [action];
+}
 
 /** Words on the guide's own buttons and on the Home screen offer. */
 export const TUTORIAL_COPY = {
@@ -258,9 +281,14 @@ export function tutorialPageIndex(id: TutorialPageId): number {
   return Math.max(0, TUTORIAL_PAGES.findIndex((p) => p.id === id));
 }
 
-/** Control hints for one card. Unknown schemes fall back to touch, so a card is never blank by mistake. */
-export function tutorialControlsFor(page: TutorialPage, scheme: TutorialInputScheme): readonly TutorialControlHint[] {
-  return page.controls[scheme] ?? page.controls.touch ?? [];
+/**
+ * Control hints for one card, for the scrub mode in force for the scheme's class (the keyboard's
+ * for keys, the controller's for pad; touch and mouse ignore it). Unknown schemes fall back to
+ * touch, so a card is never blank by mistake. Native twin: `TutorialGuide.controls(for:scheme:scrubMode:)`.
+ */
+export function tutorialControlsFor(page: TutorialPage, scheme: TutorialInputScheme, scrubMode: ScrubMode): readonly TutorialControlHint[] {
+  const byMode = scheme === 'keys' || scheme === 'pad' ? page.scrubControls?.[scheme] : undefined;
+  return byMode?.[scrubMode] ?? page.controls[scheme] ?? page.controls.touch ?? [];
 }
 
 /**
@@ -285,10 +313,11 @@ export const TUTORIAL_MAX_OFFERS = 3;
 
 /**
  * Raise this to offer the guide again to everyone, players who already saw or opened it included.
- * 2 (November 2026): the owner wanted the guide back in front of players. Native twin:
- * `TutorialGuide.edition`.
+ * 2 (November 2026): the owner wanted the guide back in front of players.
+ * 3 (2.12): the keys and auto-scrub changed; offered again once in place of the dropped notice.
+ * Native twin: `TutorialGuide.edition`.
  */
-export const TUTORIAL_EDITION = 2;
+export const TUTORIAL_EDITION = 3;
 
 export interface TutorialProgress {
   /** Launches on which the offer has been shown. */

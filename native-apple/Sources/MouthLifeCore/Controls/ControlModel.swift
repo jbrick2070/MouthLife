@@ -308,10 +308,10 @@ public struct ControlModel: Equatable, Sendable {
 
     public init() {}
 
-    /// The defaults both editions play with: today's (legacy) until slice 2.12 switches to v2. Twin:
+    /// The defaults both editions play with: v2 since slice 2.12 (DESIGN-212 F4), legacy before it. Twin:
     /// `CONTROLS_DEFAULTS_VERSION` in controlBindings.ts (ControlHoldOptionsTests checks they agree).
     /// The Mac stage (2.4) and the Controls screen (2.8) read this and never write `.legacy`.
-    public static let defaultsVersion: Version = .legacy
+    public static let defaultsVersion: Version = .v2
 
     /// Surge "Fire when full" ships only once A8 passes in both editions (§2.7; it does, so it is on).
     /// While false, a stored `autoFire` still parses and is kept, but acts as press, and the Controls

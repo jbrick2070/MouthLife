@@ -50,13 +50,13 @@ public enum ControlsScreenCopy {
         }
     }
 
-    /// A fixed row's English for the stick the guide gives it, or nil where none is written yet:
-    /// with Swap sticks on, "Right stick: move" and "Left stick: aim" have no English (and no
-    /// translations), so those two rows are left out; the Move row still names the right stick.
+    /// A fixed row's English for the stick the guide gives it: with Swap sticks on, "Right stick:
+    /// move" and "Left stick: aim" (DESIGN-212 §6). Optional for the screen's call site; every row
+    /// has its English now.
     public static func fixedText(_ id: ControlsGuide.FixedID, stick: ControlsGuide.Stick?) -> String? {
         switch id {
-        case .stickMove: return stick == .right ? nil : fixedText(id)
-        case .stickAim: return stick == .left ? nil : fixedText(id)
+        case .stickMove: return stick == .right ? "Right stick: move" : fixedText(id)
+        case .stickAim: return stick == .left ? "Left stick: aim" : fixedText(id)
         case .mouseDrag, .mouseDoubleClick: return fixedText(id)
         }
     }
@@ -229,6 +229,20 @@ public enum ControlsScreenCopy {
         ControlLegend.fillLabels(t("Choose for {0}"), [action])
     }
 
+    /// The remap warnings for Space (shown on the Mac only) and Enter (everywhere), DESIGN-212 §6.
+    public static let warnSpace = "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game."
+    public static let warnEnter = "Enter also presses the button that has focus."
+
+    /// A warning panel's words for the token it is about, or nil for Shift, whose words are the app's
+    /// own Mac variant (`MacShiftWarning`), and for a token with no warning.
+    public static func warningText(for token: String) -> String? {
+        switch ControlBindings.warning(for: token) {
+        case .space: return warnSpace
+        case .enter: return warnEnter
+        case .shift, .none: return nil
+        }
+    }
+
     /// The confirm button under a warning: "Use Left Shift".
     public static func useText(_ chip: String, t: (String) -> String = { $0 }) -> String {
         ControlLegend.fillLabels(t("Use {0}"), [chip])
@@ -278,7 +292,39 @@ public enum ControlsScreenCopy {
             return resetInputDone(t(inputName(cls == .kbm ? .kbm : .pad)), t: t)
         case .allReset:
             return t(resetAllDone)
+        case let .presetChanged(floss, surge, scan):
+            return presetDone(t(chip(floss, family: family).spoken), t(chip(surge, family: family).spoken), t(chip(scan, family: family).spoken), t: t)
         }
+    }
+
+    // MARK: Right-hand keys (DESIGN-212 §6)
+
+    public static let presetRow = "Right-hand keys"
+    public static let presetHelp = "Floss, Surge and Scan, left to right."
+    public static let presetConfirm = "This replaces your own Floss, Surge and Scan keys. Switch?"
+    public static let presetSwitch = "Switch"
+    /// The preset choices in order. Their names are the live key labels joined in code (no translatable text).
+    public static let presetChoices: [ControlPreset] = [.lsemi, .jkl]
+
+    /// The keys a preset places for Floss, Surge and Scan (its first slots), left to right.
+    public static func presetTokens(_ preset: ControlPreset, platform: ControlPlatform) -> [String] {
+        let d = ControlBindings.defaults(preset == .jkl ? .jkl : .lsemi, platform)
+        return ControlsRemap.presetActions.compactMap { d[.kbm, $0].first }
+    }
+
+    /// A preset's name: its keys' labels joined in code ("L ; '", "J K L").
+    public static func presetName(_ preset: ControlPreset, platform: ControlPlatform) -> String {
+        presetTokens(preset, platform: platform).map { chip($0, family: .generic).label }.joined(separator: " ")
+    }
+
+    /// A preset's name read aloud: "L, Semicolon, Quote".
+    public static func presetSpoken(_ preset: ControlPreset, platform: ControlPlatform, t: (String) -> String = { $0 }) -> String {
+        presetTokens(preset, platform: platform).map { t(chip($0, family: .generic).spoken) }.joined(separator: ", ")
+    }
+
+    /// The announcement after a preset change: "Floss, Surge and Scan are now J, K and L."
+    public static func presetDone(_ floss: String, _ surge: String, _ scan: String, t: (String) -> String = { $0 }) -> String {
+        ControlLegend.fillLabels(t("Floss, Surge and Scan are now {0}, {1} and {2}."), [floss, surge, scan])
     }
 
     // MARK: How buttons work (2.6b)

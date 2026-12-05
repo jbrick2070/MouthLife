@@ -24,7 +24,8 @@ final class StageAutoScrubToggleTests: XCTestCase {
     }
 
     func testTheActionFlipsScrubAndKeepsMovementGoing() {
-        var stored: String? = Self.autoOnJ
+        // DESIGN-212 F4: start from a chosen Hold (J still bound): under v2 an unchosen one reads auto.
+        var stored: String? = ControlSettings.withScrubWhileMoving(Self.autoOnJ, false)
         var c = StageControls(stored: stored, platform: .mac)
         var mb = ControlMailbox()
         XCTAssertEqual(c.action("k:13"), .toggleAutoScrub)

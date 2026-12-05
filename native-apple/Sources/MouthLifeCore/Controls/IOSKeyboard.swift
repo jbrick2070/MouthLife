@@ -90,9 +90,10 @@ public struct SizeChangeGate: Equatable, Sendable {
 }
 
 /// The connection toast (K5; twin of `connectionToast` in src/ui/controlsScreen.ts): at most once per
-/// session, never over the Controls screen, a finale or capture. Before 2.12 binds View to the Controls
-/// overlay the controller toast points to Pause. The keyboard toast is only for touch-first devices
-/// (iPhone and iPad).
+/// session, never over the Controls screen, a finale or capture. The controller toast names the button
+/// that opens the Controls screen (`viewLabel`: View, Create, − or "left menu button" by family since
+/// 2.12), and points to Pause when the table gives it none (DESIGN-212 §3.4). The keyboard toast is only
+/// for touch-first devices (iPhone and iPad). Each line is translated whole, then filled (A38).
 public enum ConnectionToast {
     public enum Kind: Sendable { case pad, keys }
 
@@ -107,11 +108,21 @@ public enum ConnectionToast {
         public init(touchFirst: Bool) { self.touchFirst = touchFirst }
     }
 
-    /// The English toast (the caller translates it), or nil.
-    public static func text(_ kind: Kind, _ c: Context) -> String? {
+    /// The toast, translated with `translate` and then filled, or nil.
+    public static func text(_ kind: Kind, _ c: Context, viewLabel: String?,
+                            translate: (String) -> String = { $0 }) -> String? {
         if c.shown || c.controlsOpen || c.finale || c.capture { return nil }
-        if kind == .pad { return "Controller connected. Controls are in Pause." }
-        return c.touchFirst ? "Keyboard connected. Controls are in Pause." : nil
+        if kind == .pad {
+            guard let viewLabel else { return translate("Controller connected. Controls are in Pause.") }
+            return ControlLegend.fillLabels(translate("Controller connected. Press {0} to see the controls."), [viewLabel])
+        }
+        return c.touchFirst ? translate("Keyboard connected. Controls are in Pause.") : nil
+    }
+
+    /// The label of the first controller slot of the Controls action in the context's table (the
+    /// context's family and translator), or nil when the controller has none.
+    public static func viewLabel(_ ctx: StageLegend.Context) -> String? {
+        StageLegend.actionLabel(.controlsOverlay, ctx.with(scheme: .pad))
     }
 }
 

@@ -18,6 +18,8 @@ import {
   type BindingTable,
   type ControlActionName,
   type ControlChanges,
+  type ControlPreset,
+  CONTROLS_DEFAULTS_VERSION,
   type FlossMode,
   hidFromCode,
   hidToken,
@@ -31,7 +33,16 @@ import { type GuideEnv, guideInputs, type GuideInput, guideOpensOn } from '../en
 import type { PadFamily } from '../engine/controls/padGlyphs';
 import { webKeyLabels } from '../engine/controls/webKeyLabels';
 import { tokenLabel, webControlTable, webPadFamily } from './controlLabels';
-import { listTokens, overridesFor, RESET_ALL_CHANGES } from './controlsRemap';
+import {
+  listTokens,
+  overridesFor,
+  PRESET_ACTIONS,
+  presetChanges,
+  presetOfDefaults,
+  presetReplacesOwnKeys,
+  RESET_ALL_CHANGES,
+  remapWarningShown,
+} from './controlsRemap';
 import { fillLabels } from '../engine/controls/controlLegend';
 import type { GamepadSnapshot } from '../engine/GamepadInput';
 import { readMenuGamepad } from '../engine/pauseMenuGamepad';
@@ -50,6 +61,7 @@ import {
   holdChoices,
   moveFocusIndex,
   padDisplayName,
+  PRESET_DONE,
   type RemapEdit,
   type RemapPanel,
   tutorialSchemeForInput,
@@ -186,6 +198,7 @@ export class ControlsOverlay {
             swapSticks: this.deps.getSwapSticks?.() ?? false,
             moveOpen: this.moveOpen,
             layoutNamesNote: !(this.deps.hasLayoutMap?.() ?? true),
+            ...(this.presetShown() ? { preset: this.currentPreset() } : {}),
           }
         : undefined,
       announcement: this.announcement,
@@ -233,12 +246,14 @@ export class ControlsOverlay {
     else if (group === 'floss') this.chooseFloss(value as FlossMode);
     else if (group === 'surge') this.chooseSurge(value as SurgeMode);
     else if (group === 'glyphs') this.chooseGlyphs(value as PadGlyphs);
+    else if (group === 'preset') this.choosePreset(value as ControlPreset);
   }
 
   private holdValue(group: string): string {
     if (group === 'floss') return this.deps.getFlossMode?.() ?? 'tap';
     if (group === 'surge') return this.deps.getSurgeMode?.() ?? 'press';
     if (group === 'glyphs') return this.deps.getPadGlyphs?.() ?? 'auto';
+    if (group === 'preset') return this.currentPreset();
     return this.deps.getScrubMode(this.scrubClass());
   }
 
@@ -254,6 +269,50 @@ export class ControlsOverlay {
     if (!this.deps.applyControlChanges) return;
     this.deps.applyControlChanges({ swapSticks: !(this.deps.getSwapSticks?.() ?? false) });
     this.changed('btn-controls-swap-sticks');
+  }
+
+  // ---------------------------------------------------------------- the Right-hand keys preset (DESIGN-212 §6)
+
+  /** The row shows only under the new defaults (under legacy the stored preset is ignored). */
+  private presetShown(): boolean {
+    return this.canRemap() && CONTROLS_DEFAULTS_VERSION === 'v2';
+  }
+
+  /** The preset in force, read from the defaults in force (the host builds them from the stored preset). */
+  private currentPreset(): ControlPreset {
+    return presetOfDefaults(this.defaults());
+  }
+
+  /**
+   * A Right-hand keys choice. When Floss, Surge or Scan have keys of the player's own it asks first,
+   * because the preset clears them (§5.5); otherwise it switches at once.
+   */
+  choosePreset(preset: ControlPreset): void {
+    if (!this.presetShown() || preset === this.currentPreset()) return;
+    if (presetReplacesOwnKeys(this.deps.getTable(), this.defaults())) {
+      // Cancel goes back to the choice still in force (the radio that is checked).
+      this.returnIds = [`controls-preset-${this.currentPreset()}`];
+      this.panel = { kind: 'preset', preset };
+      this.render('btn-controls-preset-switch');
+      return;
+    }
+    this.applyPreset(preset);
+  }
+
+  /** Switch, under the question. */
+  confirmPreset(): void {
+    const p = this.panel;
+    if (p?.kind !== 'preset') return;
+    this.applyPreset(p.preset);
+  }
+
+  /** Stores the preset with Floss, Surge and Scan back to its keys, and says the keys now in force. */
+  private applyPreset(preset: ControlPreset): void {
+    this.panel = null;
+    this.deps.applyControlChanges?.(presetChanges(preset));
+    const table = this.deps.getTable();
+    this.announce(fillLabels(this.t(PRESET_DONE), PRESET_ACTIONS.map((a) => (table.kbm[a][0] ? this.label(table.kbm[a][0]) : ''))));
+    this.changed(`controls-preset-${preset}`);
   }
 
   // ---------------------------------------------------------------- remap (2.7)
@@ -352,8 +411,9 @@ export class ControlsOverlay {
       };
       const first = v.offers[0];
       this.render(first === 'cancel' ? 'btn-controls-panel-cancel' : `btn-controls-panel-${first}`);
-    } else if (v.warning === 'shift') {
-      this.panel = { ...edit, kind: 'warning', token, warning: 'shift' };
+    } else if (v.warning && remapWarningShown(v.warning, this.deps.onMac())) {
+      // Shift and Enter everywhere, Space on a Mac (DESIGN-212 §6): "Use {0}" or Cancel first.
+      this.panel = { ...edit, kind: 'warning', token, warning: v.warning };
       this.render('btn-controls-panel-use');
     } else {
       this.applyEdit(edit, token);
@@ -376,7 +436,7 @@ export class ControlsOverlay {
     return { cls: p.cls, action: p.action, mode: p.mode, ...(p.oldToken !== undefined ? { oldToken: p.oldToken } : {}) };
   }
 
-  /** Swap, Replace or Cancel on a conflict (K7); the Shift warning still comes first when it applies. */
+  /** Swap, Replace or Cancel on a conflict (K7); a warning that applies still comes before the edit. */
   resolveConflict(choice: 'swap' | 'replace' | 'cancel'): void {
     const p = this.panel;
     if (p?.kind !== 'conflict') return;
@@ -385,15 +445,15 @@ export class ControlsOverlay {
       return;
     }
     if (!p.offers.includes(choice)) return;
-    if (p.warning === 'shift') {
-      this.panel = { ...this.editOf(p), kind: 'warning', token: p.token, warning: 'shift', resolve: choice };
+    if (p.warning && remapWarningShown(p.warning, this.deps.onMac())) {
+      this.panel = { ...this.editOf(p), kind: 'warning', token: p.token, warning: p.warning, resolve: choice };
       this.render('btn-controls-panel-use');
       return;
     }
     this.applyEdit(this.editOf(p), p.token, choice);
   }
 
-  /** "Use Left Shift" on the Shift warning. */
+  /** "Use {0}" on a warning (Shift, Space or Enter). */
   confirmWarning(): void {
     const p = this.panel;
     if (p?.kind !== 'warning') return;
@@ -754,7 +814,8 @@ export class ControlsOverlay {
       const choices = holdChoices(group);
       const at = choices.indexOf(this.holdValue(group));
       this.chooseHold(group, choices[(at + arrow + choices.length) % choices.length]);
-      this.sheet()?.querySelector<HTMLElement>(`#controls-${group}-${this.holdValue(group)}`)?.focus();
+      // A preset that asks first has moved focus to its Switch button.
+      if (this.panel?.kind !== 'preset') this.sheet()?.querySelector<HTMLElement>(`#controls-${group}-${this.holdValue(group)}`)?.focus();
     }
   };
 
@@ -865,6 +926,7 @@ export class ControlsOverlay {
     else if (id === 'btn-controls-panel-use') this.confirmWarning();
     else if (id === 'btn-controls-panel-change') this.changeFromRefusal();
     else if (id === 'btn-controls-reset-confirm') this.confirmReset();
+    else if (id === 'btn-controls-preset-switch') this.confirmPreset();
     else if (id === 'btn-controls-move-rows') this.toggleMoveRows();
     else if (el.classList.contains('controls-list-item') && el.dataset.token) this.pickFromList(el.dataset.token);
     else return false;
@@ -1033,9 +1095,16 @@ function openHostTutorial(returnFocus: HTMLElement | null, input: GuideInput): v
   overlay.mount(document.body);
 }
 
-/** The connection toast to show now, once per session per kind (K5); marks it shown. */
+/**
+ * The connection toast to show now, once per session per kind (K5); marks it shown. The controller toast
+ * names the first controller slot of the Controls action in the live table, in the family's glyphs
+ * (DESIGN-212 §3.4), translated whole and then filled.
+ */
 export function takeConnectionToast(kind: 'pad' | 'keys', c: Omit<ConnectionToastContext, 'shown' | 'controlsOpen'>): string | null {
-  const msg = connectionToast(kind, { ...c, shown: toastsShown[kind], controlsOpen: isControlsScreenOpen() });
+  const t = (english: string) => uiTranslator.t(english);
+  const slot = kind === 'pad' && !toastsShown.pad ? (webControlTable().pad.controlsOverlay[0] ?? null) : null;
+  const viewLabel = slot === null ? null : tokenLabel(slot, { family: hostDeps?.getPadFamily() ?? webPadFamily(null), labels: {}, t });
+  const msg = connectionToast(kind, { ...c, shown: toastsShown[kind], controlsOpen: isControlsScreenOpen() }, viewLabel, t);
   if (msg) toastsShown[kind] = true;
   return msg;
 }

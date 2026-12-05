@@ -77,6 +77,7 @@ final class ControlMergeTests: XCTestCase {
 
     func testKeyboardMovementScrubsOnlyWithAutoOn() {
         var lanes = Lanes()
+        lanes.setAuto(false) // DESIGN-212 F4: start from a chosen Hold (auto is the v2 default)
         lanes.press(Self.w)
         XCTAssertEqual(lanes.command().moveZ, -1)
         XCTAssertFalse(lanes.command().scrubHeld)
