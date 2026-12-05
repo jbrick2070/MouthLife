@@ -169,7 +169,11 @@ test('the tile deflate round-trips through zlib, including long runs and empty i
   const noise = Buffer.alloc(70000, 0).map(() => (seed = (seed * 1103515245 + 12345) >>> 0) >>> 24);
   const runs = Buffer.concat([Buffer.alloc(40000, 9), Buffer.from('abcabcabcabcabc'), Buffer.alloc(300, 1)]);
   const repeats = Buffer.concat(Array.from({ length: 2000 }, (_, i) => Buffer.from(`row ${i % 37} `)));
-  for (const data of [Buffer.alloc(0), Buffer.from([5]), Buffer.from([1, 2]), noise, runs, repeats]) {
+  const boundaryRuns = [257, 258, 259, 516, 517].map((length) => Buffer.concat([Buffer.from([1]), Buffer.alloc(length, 2), Buffer.from([3])]));
+  const far = (gap) => Buffer.concat([Buffer.from('needle!'), noise.subarray(0, gap), Buffer.from('needle!')]);
+  const windowEdges = [32760, 32761, 32762, 40000].map(far);
+  for (const data of [Buffer.alloc(0), Buffer.from([5]), Buffer.from([1, 2]), noise, runs, repeats, ...boundaryRuns,
+    ...windowEdges]) {
     assert.deepEqual(inflateSync(deflateZlib(data)), data, `length ${data.length}`);
   }
 });
