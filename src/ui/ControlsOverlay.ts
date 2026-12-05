@@ -82,6 +82,8 @@ export interface ControlsScreenDeps {
   applyControlChanges?: (changes: ControlChanges) => void;
   /** The stored "Button names" choice (K10). */
   getPadGlyphs?: () => PadGlyphs;
+  /** The stored Swap sticks choice. */
+  getSwapSticks?: () => boolean;
   /** The owning controller's `Gamepad.mapping`: only `standard` can capture. */
   getPadMapping?: () => string | null;
   /** `navigator.keyboard.getLayoutMap` exists (else "Key names fill in as you press them."). */
@@ -180,6 +182,7 @@ export class ControlsOverlay {
             panel: this.panel,
             defaults: this.defaults(),
             glyphs: this.deps.getPadGlyphs?.() ?? 'auto',
+            swapSticks: this.deps.getSwapSticks?.() ?? false,
             moveOpen: this.moveOpen,
             layoutNamesNote: !(this.deps.hasLayoutMap?.() ?? true),
           }
@@ -237,6 +240,13 @@ export class ControlsOverlay {
     if (!this.deps.applyControlChanges || (this.deps.getPadGlyphs?.() ?? 'auto') === choice) return;
     this.deps.applyControlChanges({ padGlyphs: choice });
     this.changed(`controls-glyphs-${choice}`);
+  }
+
+  /** Swap sticks: the right stick moves and the left aims, stored at once. */
+  toggleSwapSticks(): void {
+    if (!this.deps.applyControlChanges) return;
+    this.deps.applyControlChanges({ swapSticks: !(this.deps.getSwapSticks?.() ?? false) });
+    this.changed('btn-controls-swap-sticks');
   }
 
   // ---------------------------------------------------------------- remap (2.7)
@@ -819,6 +829,7 @@ export class ControlsOverlay {
     if (id === 'btn-controls-done') this.close();
     else if (el.getAttribute('role') === 'radio' && el.dataset.group && el.dataset.value) this.chooseHold(el.dataset.group, el.dataset.value);
     else if (id === 'btn-controls-steer') this.toggleSteer();
+    else if (id === 'btn-controls-swap-sticks') this.toggleSwapSticks();
     else if (id === 'btn-controls-left-shift') this.toggleLeftShift();
     else if (id === 'btn-controls-shift-confirm') this.confirmLeftShift();
     else if (id === 'btn-controls-shift-cancel') this.cancelLeftShift();

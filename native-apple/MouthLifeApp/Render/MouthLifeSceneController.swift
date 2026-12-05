@@ -275,6 +275,11 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
 
         super.init()
 
+        #if os(macOS)
+        // A remap edit on the Controls screen reaches the stage at once (§5.6: setTable lets go).
+        NotificationCenter.default.addObserver(self, selector: #selector(controlsEdited), name: ControlsRemap.changedNotification, object: nil)
+        #endif
+
         // Stage enamel takes the dive's shadows (the companion arch keeps `.constant`).
         Self.useShadowReceivingLighting(arcadeEnamelController.material)
         rippleScratch.reserveCapacity(CompanionTouchSystem.maxRipples)
@@ -677,6 +682,20 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         stageControls.retable(stored: ControlSettingsStore().raw())
         publishControls()
         onControlsRetabled?()
+    }
+
+    /// A remap edit on the Controls screen (2.8: rows, resets, Button names, Swap sticks): the stage
+    /// takes the new table at once through `setTable`, which lets go of every hold (§5.6), so a key or
+    /// button held through the change counts again only once pressed again. The controller adapter
+    /// routes again (its source and stick roles may change).
+    @MainActor func setControlsTable() {
+        stageControls.setTable(stored: ControlSettingsStore().raw())
+        publishControls()
+        onControlsRetabled?()
+    }
+
+    @objc private func controlsEdited() {
+        MainActor.assumeIsolated { setControlsTable() }
     }
 
     /// The live table changed (slice 2.9): the controller adapter checks which view it reads (mapped

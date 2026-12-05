@@ -116,6 +116,19 @@ export function applyStickDeadzone(x: number, y: number, deadzone = STICK_DEADZO
   return { x: (x / mag) * scaled, y: (y / mag) * scaled };
 }
 
+/**
+ * Move and aim after their dead zones (Swap sticks, DESIGN §2.13): the left stick moves and the right
+ * aims, or the other way round when swapped; each stick takes the dead zone of its job. Axes are the
+ * standard mapping's (x right, y down), so y is already the game's z. Twin of
+ * `PadSampler.gameplaySticks` (tests/fixtures/controlBindings.json, swapSticks).
+ */
+export function gameplaySticks(axes: readonly number[], swap: boolean): { move: { x: number; y: number }; aim: { x: number; y: number } } {
+  const left = { x: axes[0] ?? 0, y: axes[1] ?? 0 };
+  const right = { x: axes[2] ?? 0, y: axes[3] ?? 0 };
+  const [move, aim] = swap ? [right, left] : [left, right];
+  return { move: applyStickDeadzone(move.x, move.y), aim: applyStickDeadzone(aim.x, aim.y, AIM_DEADZONE) };
+}
+
 function down(pad: GamepadLike, index: number, threshold = 0.5): boolean {
   const b = pad.buttons[index];
   return !!b && (b.pressed || b.value > threshold);
@@ -155,6 +168,13 @@ export class GamepadInput {
   private owner: { index: number; id: string | undefined; mapping: string | undefined } | null = null;
   private vibrationActuator: GamepadLike['vibrationActuator'] = null;
   private needsBaseline = true;
+  /** Swap sticks: the right stick moves and the left aims (menus keep the left stick). */
+  private swapSticks = false;
+
+  /** The stored Swap sticks choice (InputManager sets it whenever the controls settings change). */
+  setSwapSticks(swap: boolean): void {
+    this.swapSticks = swap;
+  }
 
   /** Prefer standard mappings and keep the selected controller within that tier. */
   poll(pads: ReadonlyArray<GamepadLike | null | undefined>): GamepadSnapshot {
@@ -192,7 +212,8 @@ export class GamepadInput {
 
     const rawX = pad.axes[0] ?? 0;
     const rawZ = pad.axes[1] ?? 0;
-    const stick = applyStickDeadzone(rawX, rawZ);
+    const sticks = gameplaySticks(pad.axes, this.swapSticks);
+    const stick = sticks.move;
     const menuStick = capGamepadMovement(
       Number.isFinite(rawX) ? rawX : 0,
       Number.isFinite(rawZ) ? rawZ : 0
@@ -205,7 +226,7 @@ export class GamepadInput {
     const dpadZ = Number(downPressed) - Number(upPressed);
     const { moveX, moveZ } = capGamepadMovement(stick.x + dpadX, stick.y + dpadZ);
 
-    const aim = applyStickDeadzone(pad.axes[2] ?? 0, pad.axes[3] ?? 0, AIM_DEADZONE);
+    const aim = sticks.aim;
 
     const buttons = nextPadHeld(acquired ? 0 : this.prevButtons, buttonValues(pad));
     this.prevButtons = buttons;
