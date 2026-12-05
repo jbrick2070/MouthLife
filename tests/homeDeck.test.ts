@@ -60,6 +60,8 @@ describe("Home's deck", () => {
       fr: ['2 min Brosse', 'Fil', 'Fil • Rinçage'],
       ja: ['2分 歯磨き', 'フロス', 'フロス・うがい'],
       zh: ['2分钟 刷牙', '牙线', '牙线·漱口水'],
+      'zh-Hant': ['2分鐘 刷牙', '牙線', '牙線·漱口水'],
+      'zh-HK': ['2分鐘 刷牙', '牙線', '牙線·漱口水'],
       ko: ['2분 양치', '치실픽', '치실픽·가글'],
       pt: ['2 min Escova', 'Fio', 'Fio • Enxaguante'],
       de: ['2 min Putzen', 'Stick', 'Stick • Spülung'],

@@ -153,7 +153,6 @@ public class MouthLifePlugin extends Plugin {
     private Voice pickBestLocalVoiceLocked(String bcp47) {
         if (tts == null || !ttsReady || bcp47 == null || bcp47.isEmpty()) return null;
         String want = bcp47.toLowerCase(Locale.ROOT).replace('_', '-');
-        String wantLang = want.split("-")[0];
         Voice best = null;
         int bestScore = 0;
         int bestQuality = -1;
@@ -163,12 +162,8 @@ public class MouthLifePlugin extends Plugin {
             for (Voice v : voices) {
                 if (!isLocalVoice(v)) continue;
                 String tag = v.getLocale().toLanguageTag().toLowerCase(Locale.ROOT).replace('_', '-');
-                int score = 0;
-                if (tag.equals(want)) {
-                    score = 2;
-                } else if (tag.split("-")[0].equals(wantLang)) {
-                    score = 1;
-                }
+                // exact locale, then the same speech (for Chinese: Mandarin or Cantonese), then quality
+                int score = VoiceMatch.score(tag, want);
                 if (score == 0) continue;
                 int quality = v.getQuality();
                 if (score > bestScore || (score == bestScore && quality > bestQuality)) {

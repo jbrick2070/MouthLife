@@ -451,7 +451,7 @@ public struct ProfileAndSettingsSheet: View {
                                 .font(.system(.caption, design: .rounded, weight: .bold))
                                 .foregroundStyle(MLTheme.cyanAccent)
                             Spacer()
-                            Text(L10n.t("\(coachLanguage.flagEmoji) \(coachLanguage.nativeName)"))
+                            Text(L10n.t(coachLanguage.menuLabel))
                                 .font(.system(.caption2, design: .rounded, weight: .bold))
                                 .foregroundStyle(MLTheme.mintClean)
                         }
@@ -471,7 +471,7 @@ public struct ProfileAndSettingsSheet: View {
                                         coachLanguage = lang
                                         onChangeLanguage(lang)
                                     } label: {
-                                        Text(L10n.t("\(lang.flagEmoji) \(lang.nativeName)"))
+                                        Text(L10n.t(lang.menuLabel))
                                             .font(.system(.caption, design: .rounded, weight: .bold))
                                             .foregroundStyle(active ? MLTheme.deepOcean : MLTheme.textPrimary)
                                             .padding(.horizontal, 12)

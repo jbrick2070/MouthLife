@@ -11,7 +11,7 @@ const WORKER_SOURCE = readFileSync(join(__dirname, '..', 'public/sw.js'), 'utf8'
 
 /** Phones in the field keep their game under this name; a worker that looks elsewhere strands them. */
 const STORE_NAME = 'mouthlife-shell-v8';
-const LANGUAGES = ['de', 'es', 'fr', 'ja', 'ko', 'pt', 'zh'];
+const LANGUAGES = ['de', 'es', 'fr', 'ja', 'ko', 'pt', 'zh', 'zh-Hant', 'zh-HK'];
 const PICTURES = ['t-plaque-DTRyxbod.jpg', 'home-DG65wR2T.jpg'];
 const SHELL_FILES = ['manifest.webmanifest', 'icon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'privacy.html'];
 

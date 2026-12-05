@@ -311,6 +311,7 @@ final class MouthLifeCoreTests: XCTestCase {
             (.french, "FIL DENTAIRE • DENTS DU HAUT", "FIL DENTAIRE • DENTS DU BAS", "ENTOUREZ CHAQUE DENT EN C"),
             (.japanese, "デンタルフロス • 上の歯", "デンタルフロス • 下の歯", "Cの形で両側の歯を包む"),
             (.chinese, "牙线 • 上排牙齿", "牙线 • 下排牙齿", "绕成C形贴紧两侧牙面"),
+            (.chineseTraditional, "牙線 • 上排牙齒", "牙線 • 下排牙齒", "繞成C形貼緊兩側牙面"),
             (.korean, "치실 • 윗니", "치실 • 아랫니", "C자 모양으로 양쪽 치아 감싸기"),
             (.portuguese, "FIO DENTAL • DENTES DE CIMA", "FIO DENTAL • DENTES DE BAIXO", "ABRACE OS DOIS LADOS EM C"),
             (.german, "ZAHNSEIDE • OBEN", "ZAHNSEIDE • UNTEN", "C-FÖRMIG UM JEDEN ZAHN LEGEN")
@@ -807,7 +808,8 @@ final class MouthLifeCoreTests: XCTestCase {
             XCTAssertNotEqual(c.readyFloss, c.readyRinse, "\(lang)")
             seen.insert(c.startFloss)
         }
-        XCTAssertEqual(seen.count, CoachLanguage.allCases.count)
+        // a language that reads another's copy (zh-HK reads zh-Hant where Hong Kong writes the same) adds none
+        XCTAssertEqual(seen.count, CoachLanguage.allCases.filter { $0.copyFallback == nil }.count)
     }
 
     func testEarlyTapThroughLabelsDropThePromisedAmounts() {
@@ -858,7 +860,7 @@ final class MouthLifeCoreTests: XCTestCase {
     }
 
     func testL10nLoadsEveryBundledLanguageAndFallsBackToEnglish() {
-        for code in ["es", "fr", "de", "pt", "ja", "zh", "ko"] {
+        for code in ["es", "fr", "de", "pt", "ja", "zh", "zh-Hant", "zh-HK", "ko"] {
             L10n.setLanguage(code)
             XCTAssertEqual(L10n.languageCode, code)
             XCTAssertNotEqual(L10n.t("Tooth Atlas"), "Tooth Atlas", "\(code) should translate a common label")

@@ -7,7 +7,7 @@ import { CatalogMatcher } from '../src/i18n/uiTranslator';
 const ROOT = join(__dirname, '..');
 const EN: string[] = JSON.parse(readFileSync(join(ROOT, 'src/i18n/strings.en.json'), 'utf8'));
 const LOCALE_DIR = join(ROOT, 'src/i18n/locales');
-const LOCALES = readdirSync(LOCALE_DIR).filter((f) => /^[a-z]{2}\.json$/.test(f));
+const LOCALES = readdirSync(LOCALE_DIR).filter((f) => /^[a-z]{2}(-[A-Z][A-Za-z]{1,3})?\.json$/.test(f));
 
 const slots = (s: string): string => (s.match(/\{\d+\}/g) ?? []).sort().join(',');
 

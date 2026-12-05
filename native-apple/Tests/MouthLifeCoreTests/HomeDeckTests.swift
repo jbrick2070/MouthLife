@@ -45,6 +45,8 @@ final class HomeDeckTests: XCTestCase {
             .french: ("2 min Brosse", "Fil", "Fil • Rinçage"),
             .japanese: ("2分 歯磨き", "フロス", "フロス・うがい"),
             .chinese: ("2分钟 刷牙", "牙线", "牙线·漱口水"),
+            .chineseTraditional: ("2分鐘 刷牙", "牙線", "牙線·漱口水"),
+            .chineseHongKong: ("2分鐘 刷牙", "牙線", "牙線·漱口水"),
             .korean: ("2분 양치", "치실픽", "치실픽·가글"),
             .portuguese: ("2 min Escova", "Fio", "Fio • Enxaguante"),
             .german: ("2 min Putzen", "Stick", "Stick • Spülung"),

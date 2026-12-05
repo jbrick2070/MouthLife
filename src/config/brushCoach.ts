@@ -24,9 +24,15 @@ export function mouthwashDurationSec(style: MouthwashDurationStyle): number {
 
 // ---------------------------------------------------------------- languages
 
-export type CoachLanguage = 'en' | 'es' | 'fr' | 'ja' | 'zh' | 'ko' | 'pt' | 'de';
+export type CoachLanguage = 'en' | 'es' | 'fr' | 'ja' | 'zh' | 'zh-Hant' | 'zh-HK' | 'ko' | 'pt' | 'de';
 
-export const COACH_LANGUAGES: readonly CoachLanguage[] = ['en', 'es', 'fr', 'ja', 'zh', 'ko', 'pt', 'de'];
+/**
+ * Chinese comes three ways (owner, 4 December 2026): `zh` is Simplified (the code it always had,
+ * so saved choices keep working), `zh-Hant` is Traditional as written in Taiwan, `zh-HK` is
+ * Traditional as written in Hong Kong and Macau, spoken in Cantonese. The language is kept beside
+ * the save (`mouthlife.voiceCoach.language`), never inside the ML2: Sync Code.
+ */
+export const COACH_LANGUAGES: readonly CoachLanguage[] = ['en', 'es', 'fr', 'ja', 'zh', 'zh-Hant', 'zh-HK', 'ko', 'pt', 'de'];
 
 export const COACH_LANGUAGE_INFO: Record<
   CoachLanguage,
@@ -36,7 +42,10 @@ export const COACH_LANGUAGE_INFO: Record<
   es: { bcp47VoiceCode: 'es-MX', flagEmoji: '🇪🇸', nativeName: 'Español' },
   fr: { bcp47VoiceCode: 'fr-CA', flagEmoji: '🇫🇷', nativeName: 'Français' },
   ja: { bcp47VoiceCode: 'ja-JP', flagEmoji: '🇯🇵', nativeName: '日本語' },
-  zh: { bcp47VoiceCode: 'zh-CN', flagEmoji: '🇨🇳', nativeName: '中文' },
+  // No flag for any Chinese entry: the name says which one it is.
+  zh: { bcp47VoiceCode: 'zh-CN', flagEmoji: '', nativeName: '简体中文' },
+  'zh-Hant': { bcp47VoiceCode: 'zh-TW', flagEmoji: '', nativeName: '繁體中文（台灣）' },
+  'zh-HK': { bcp47VoiceCode: 'zh-HK', flagEmoji: '', nativeName: '繁體中文（香港）' },
   ko: { bcp47VoiceCode: 'ko-KR', flagEmoji: '🇰🇷', nativeName: '한국어' },
   pt: { bcp47VoiceCode: 'pt-BR', flagEmoji: '🇧🇷', nativeName: 'Português' },
   de: { bcp47VoiceCode: 'de-DE', flagEmoji: '🇩🇪', nativeName: 'Deutsch' },
@@ -46,12 +55,31 @@ export function isCoachLanguage(v: unknown): v is CoachLanguage {
   return typeof v === 'string' && (COACH_LANGUAGES as readonly string[]).includes(v);
 }
 
+/**
+ * Which Chinese a language tag asks for: the script decides first (Hans or Hant), then the region
+ * (Hong Kong and Macau: zh-HK; Taiwan: zh-Hant; anywhere else: Simplified). Cantonese (`yue`) is
+ * zh-HK. Native twin: `CoachLanguage.chineseVariant(forTag:)`.
+ */
+export function chineseVariantOf(tag: string): CoachLanguage | null {
+  const parts = tag.toLowerCase().replace(/_/g, '-').split('-');
+  const primary = parts[0];
+  if (primary !== 'zh' && primary !== 'yue' && primary !== 'cmn') return null;
+  const script = parts.find((p, i) => i > 0 && p.length === 4);
+  const region = parts.find((p, i) => i > 0 && (p.length === 2 || /^\d{3}$/.test(p)));
+  if (script === 'hans') return 'zh';
+  if (primary === 'yue' || region === 'hk' || region === 'mo') return 'zh-HK';
+  if (script === 'hant' || region === 'tw') return 'zh-Hant';
+  return 'zh';
+}
+
 /** First supported language among the browser's preferred languages; English otherwise. */
 export function detectCoachLanguage(preferredLanguages: readonly string[]): CoachLanguage {
   for (const tag of preferredLanguages) {
-    const lower = tag.toLowerCase();
-    for (const code of ['es', 'fr', 'ja', 'zh', 'ko', 'pt', 'de', 'en'] as const) {
-      if (lower.startsWith(code)) return code;
+    const chinese = chineseVariantOf(tag);
+    if (chinese) return chinese;
+    const primary = tag.toLowerCase().replace(/_/g, '-').split('-')[0];
+    for (const code of ['es', 'fr', 'ja', 'ko', 'pt', 'de', 'en'] as const) {
+      if (primary === code) return code;
     }
   }
   return 'en';
@@ -224,7 +252,24 @@ export function pacerStageEndSec(stage: PacerStage, mouthwashDurSec: number): nu
 
 // ---------------------------------------------------------------- copy
 
-type PerLang<T> = Record<CoachLanguage, T>;
+/**
+ * A copy table. zh-HK may leave a row out where Hong Kong writes what Taiwan writes: it then reads
+ * zh-Hant's row (native twin: `CoachLanguage.copyFallback`).
+ */
+type PerLang<T> = Record<Exclude<CoachLanguage, 'zh-HK'>, T> & Partial<Record<'zh-HK', T>>;
+
+/** Where a language reads its copy when its own row is missing. */
+const COPY_FALLBACK: Partial<Record<CoachLanguage, CoachLanguage>> = { 'zh-HK': 'zh-Hant' };
+
+function rowFor<T>(table: Partial<Record<CoachLanguage, T>>, lang: CoachLanguage): T {
+  let at: CoachLanguage | undefined = lang;
+  while (at) {
+    const hit = table[at];
+    if (hit !== undefined) return hit;
+    at = COPY_FALLBACK[at];
+  }
+  return table.en as T;
+}
 
 const MIRROR_SIDES: PerLang<{ left: string; right: string }> = {
   en: { left: 'LEFT', right: 'RIGHT' },
@@ -232,6 +277,7 @@ const MIRROR_SIDES: PerLang<{ left: string; right: string }> = {
   fr: { left: 'GAUCHE', right: 'DROITE' },
   ja: { left: '左', right: '右' },
   zh: { left: '左', right: '右' },
+  'zh-Hant': { left: '左', right: '右' },
   ko: { left: '왼쪽', right: '오른쪽' },
   pt: { left: 'ESQ', right: 'DIR' },
   de: { left: 'LINKS', right: 'RECHTS' },
@@ -244,6 +290,7 @@ const QUADRANT_LABELS: PerLang<readonly [string, string, string, string]> = {
   fr: ['EN HAUT À DROITE', 'EN HAUT À GAUCHE', 'EN BAS À GAUCHE', 'EN BAS À DROITE'],
   ja: ['右上', '左上', '左下', '右下'],
   zh: ['右上', '左上', '左下', '右下'],
+  'zh-Hant': ['右上', '左上', '左下', '右下'],
   ko: ['오른쪽 위', '왼쪽 위', '왼쪽 아래', '오른쪽 아래'],
   pt: ['CIMA DIREITA', 'CIMA ESQUERDA', 'BAIXO ESQUERDA', 'BAIXO DIREITA'],
   de: ['OBEN RECHTS', 'OBEN LINKS', 'UNTEN LINKS', 'UNTEN RECHTS'],
@@ -277,6 +324,11 @@ const SURFACE_BADGES: PerLang<readonly [Badge, Badge, Badge]> = {
     { headline: '咬合面沟槽', angleTag: '平刷' },
     { headline: '内侧 • 前牙竖刷', angleTag: '竖立刷头' },
   ],
+  'zh-Hant': [
+    { headline: '外側 • 牙齦邊緣', angleTag: '45°斜角' },
+    { headline: '咬合面溝槽', angleTag: '來回平刷' },
+    { headline: '內側 • 前牙直刷', angleTag: '直立刷頭' },
+  ],
   ko: [
     { headline: '바깥쪽 • 잇몸선', angleTag: '45° 각도' },
     { headline: '씹는 면 홈', angleTag: '수평' },
@@ -294,10 +346,12 @@ const SURFACE_BADGES: PerLang<readonly [Badge, Badge, Badge]> = {
   ],
 };
 
-const FLOSS_HEADLINES: Record<
-  Exclude<CoachLanguage, 'en'>,
+const FLOSS_HEADLINES: Omit<
+  PerLang<
   /** Floss Pick's lines, then String Floss's (every step shows its one action, as in English). */
   { upper: string; lower: string; glide: string; lean: string; stringUpper: string; stringLower: string; hug: string }
+>,
+  'en'
 > = {
   es: {
     upper: 'HILO DENTAL • DIENTES ARRIBA',
@@ -335,6 +389,15 @@ const FLOSS_HEADLINES: Record<
     stringLower: '牙线 • 下排牙齿',
     hug: '绕成C形贴紧两侧牙面',
   },
+  'zh-Hant': {
+    upper: '牙線棒 • 上排牙齒',
+    lower: '牙線棒 • 下排牙齒',
+    glide: '輕輕來回滑入牙縫',
+    lean: '左右傾斜貼緊兩側牙面',
+    stringUpper: '牙線 • 上排牙齒',
+    stringLower: '牙線 • 下排牙齒',
+    hug: '繞成C形貼緊兩側牙面',
+  },
   ko: {
     upper: '치실 픽 • 윗니',
     lower: '치실 픽 • 아랫니',
@@ -370,6 +433,7 @@ const HUB_START_LABEL: PerLang<string> = {
   fr: '2 min Brosse • Fil • Rinçage',
   ja: '2分 歯磨き・フロス・うがい',
   zh: '2分钟 刷牙·牙线·漱口水',
+  'zh-Hant': '2分鐘 刷牙·牙線·漱口水',
   ko: '2분 양치·치실픽·가글',
   pt: '2 min Escova • Fio • Enxaguante',
   de: '2 min Putzen • Stick • Spülung',
@@ -382,6 +446,7 @@ const HUB_START_LABEL_NO_RINSE: PerLang<string> = {
   fr: '2 min Brosse • Fil',
   ja: '2分 歯磨き・フロス',
   zh: '2分钟 刷牙·牙线',
+  'zh-Hant': '2分鐘 刷牙·牙線',
   ko: '2분 양치·치실픽',
   pt: '2 min Escova • Fio',
   de: '2 min Putzen • Stick',
@@ -394,6 +459,7 @@ const BUTTON_WORDS: PerLang<{ flossJump: string; done: string; skip: string; rin
   fr: { flossJump: 'Porte-Fil', done: 'Fini', skip: 'Passer', rinseJump: 'Rinçage Fluor' },
   ja: { flossJump: 'フロスピック', done: '完了', skip: 'スキップ', rinseJump: 'フッ素うがい' },
   zh: { flossJump: '牙线棒', done: '完成', skip: '跳过', rinseJump: '含氟漱口' },
+  'zh-Hant': { flossJump: '牙線棒', done: '完成', skip: '略過', rinseJump: '含氟漱口' },
   ko: { flossJump: '치실 픽', done: '완료', skip: '건너뛰기', rinseJump: '불소 가글' },
   pt: { flossJump: 'Fio Dental', done: 'Pronto', skip: 'Pular', rinseJump: 'Enxaguante Flúor' },
   de: { flossJump: 'Stick-Runde', done: 'Fertig', skip: 'Weiter', rinseJump: 'Fluorid-Spülung' },
@@ -406,6 +472,7 @@ const STAGE_START_LABELS: PerLang<{ startFloss: string; startRinse: string; read
   fr: { startFloss: 'Commencer le Fil', startRinse: 'Commencer le Rinçage', readyFloss: 'PRÊT POUR LE FIL ?', readyRinse: 'PRÊT À RINCER ?' },
   ja: { startFloss: 'フロス開始', startRinse: 'うがい開始', readyFloss: 'フロスの準備OK？', readyRinse: 'うがいの準備OK？' },
   zh: { startFloss: '开始用牙线', startRinse: '开始漱口', readyFloss: '准备好用牙线了吗？', readyRinse: '准备好漱口了吗？' },
+  'zh-Hant': { startFloss: '開始用牙線', startRinse: '開始漱口', readyFloss: '準備好用牙線了嗎？', readyRinse: '準備好漱口了嗎？' },
   ko: { startFloss: '치실 시작', startRinse: '가글 시작', readyFloss: '치실 준비됐나요?', readyRinse: '가글 준비됐나요?' },
   pt: { startFloss: 'Começar Fio Dental', startRinse: 'Começar Enxágue', readyFloss: 'PRONTO PARA O FIO?', readyRinse: 'PRONTO PARA ENXAGUAR?' },
   de: { startFloss: 'Stick starten', startRinse: 'Spülung starten', readyFloss: 'BEREIT FÜR DEN STICK?', readyRinse: 'BEREIT ZUM SPÜLEN?' },
@@ -418,6 +485,7 @@ const SKIP_TO_FLOSS_LABELS: PerLang<{ floss: string; tapAgain: string }> = {
   fr: { floss: 'Fil', tapAgain: 'Touche encore' },
   ja: { floss: 'フロス', tapAgain: 'もう一度タップ' },
   zh: { floss: '牙线', tapAgain: '再点一下' },
+  'zh-Hant': { floss: '牙線', tapAgain: '再點一下' },
   ko: { floss: '치실', tapAgain: '한 번 더 탭' },
   pt: { floss: 'Fio', tapAgain: 'Toque de novo' },
   de: { floss: 'Zahnseide', tapAgain: 'Nochmal tippen' },
@@ -465,6 +533,23 @@ const MOUTHWASH_HEADLINES: PerLang<{ title: string; steps: readonly [RinseStep, 
       { actionBadge: '最后冲刺 • 切勿吞咽', ruleTag: '30分钟禁水食' },
     ],
   },
+  'zh-Hant': {
+    title: '含氟漱口水',
+    steps: [
+      { actionBadge: '10毫升 左右臉頰漱口', ruleTag: '選用 • 6歲以上' },
+      { actionBadge: '用力讓漱口水沖過所有牙縫', ruleTag: '26處牙縫' },
+      { actionBadge: '最後漱口 • 請勿吞嚥', ruleTag: '30分鐘內勿飲食' },
+    ],
+  },
+  // Hong Kong writes these as Taiwan does, except where shown
+  'zh-HK': {
+    title: '含氟漱口水',
+    steps: [
+      { actionBadge: '10毫升 左右臉頰漱口', ruleTag: '可選 • 6歲以上' },
+      { actionBadge: '用力讓漱口水沖過所有牙縫', ruleTag: '26處牙縫' },
+      { actionBadge: '最後漱口 • 請勿吞嚥', ruleTag: '30分鐘內勿飲食' },
+    ],
+  },
   ko: {
     title: '불소 가글',
     steps: [
@@ -498,6 +583,7 @@ const SPOKEN_QUADRANT_NUMBERS: PerLang<[string, string, string, string]> = {
   fr: ['Un', 'Deux', 'Trois', 'Quatre'],
   ja: ['いち。', 'に。', 'さん。', 'よん。'],
   zh: ['一。', '二。', '三。', '四。'],
+  'zh-Hant': ['一。', '二。', '三。', '四。'],
   ko: ['하나', '둘', '셋', '넷'],
   pt: ['Um', 'Dois', 'Três', 'Quatro'],
   de: ['Eins', 'Zwei', 'Drei', 'Vier'],
@@ -512,6 +598,10 @@ const SPOKEN_STAGE_WORDS: PerLang<Record<SpokenStageWord, string>> = {
   fr: { floss: 'Fil', rinse: 'Rinçage', done: 'Terminé' },
   ja: { floss: 'フロス。', rinse: 'うがい。', done: '完了。' },
   zh: { floss: '牙线。', rinse: '漱口。', done: '完成。' },
+  'zh-Hant': { floss: '牙線。', rinse: '漱口。', done: '完成。' },
+  // Spoken Cantonese for the Cantonese voice (owner, 4 December 2026): the screen keeps standard written Chinese.
+  // Blind audio check: no sentence-final 喇 (heard as a coaxing laa1); 用漱口水, as 浪口 was read long6.
+  'zh-HK': { floss: '用牙線。', rinse: '用漱口水。', done: '搞掂。' },
   ko: { floss: '치실', rinse: '가글', done: '완료' },
   pt: { floss: 'Fio', rinse: 'Enxágue', done: 'Pronto' },
   de: { floss: 'Zahnseide', rinse: 'Spülen', done: 'Fertig' },
@@ -523,6 +613,7 @@ const GYRO_STATUS: PerLang<{ handheld: string; auto: string }> = {
   fr: { handheld: 'INCLINEZ POUR RINCER', auto: 'AUTO • PRENEZ POUR INCLINER' },
   ja: { handheld: '傾けてブクブク', auto: '自動 • 手に持つと傾きに連動' },
   zh: { handheld: '倾斜手机实时鼓漱', auto: '自动 • 拿起手机可倾斜鼓漱' },
+  'zh-Hant': { handheld: '傾斜手機即時漱口', auto: '自動 • 拿起手機可傾斜漱口' },
   ko: { handheld: '기울여서 라이브 가글', auto: '자동 • 폰을 들면 기울기 연동' },
   pt: { handheld: 'INCLINE PARA BOCHECHAR', auto: 'AUTO • PEGUE PARA INCLINAR' },
   de: { handheld: 'NEIGEN ZUM SPÜLEN', auto: 'AUTO • AUFNEHMEN ZUM NEIGEN' },
@@ -530,15 +621,15 @@ const GYRO_STATUS: PerLang<{ handheld: string; auto: string }> = {
 
 export const BrushCoachCopy = {
   mirrorSideLabels(lang: CoachLanguage): { left: string; right: string } {
-    return MIRROR_SIDES[lang];
+    return rowFor(MIRROR_SIDES, lang);
   },
 
   quadrantLabel(q: number, lang: CoachLanguage): string {
-    return QUADRANT_LABELS[lang][clamp(q, 0, 3)];
+    return rowFor(QUADRANT_LABELS, lang)[clamp(q, 0, 3)];
   },
 
   surfaceActionBadge(s: number, lang: CoachLanguage): Badge {
-    return SURFACE_BADGES[lang][clamp(s, 0, 2)];
+    return rowFor(SURFACE_BADGES, lang)[clamp(s, 0, 2)];
   },
 
   flossHeadline(
@@ -560,7 +651,7 @@ export const BrushCoachCopy = {
             : 'LEAN LEFT • HUG OTHER WALL';
       return { archTitle, actionBadge };
     }
-    const row = FLOSS_HEADLINES[lang];
+    const row = rowFor(FLOSS_HEADLINES, lang);
     // String Floss had only English lines: the other seven showed Floss Pick's (agy review BUG-17)
     if (style !== 'flossPick') {
       return { archTitle: isUpper ? row.stringUpper : row.stringLower, actionBadge: row.hug };
@@ -573,7 +664,7 @@ export const BrushCoachCopy = {
 
   /** Home's brush button; with the rinse step off it leaves the rinse out (native twin: the same). */
   hubStartBrushLabel(lang: CoachLanguage, rinse = true): string {
-    return (rinse ? HUB_START_LABEL : HUB_START_LABEL_NO_RINSE)[lang];
+    return rowFor(rinse ? HUB_START_LABEL : HUB_START_LABEL_NO_RINSE, lang);
   },
 
   /** With the rinse step off, finishing the floss pays what floss and rinse would (+100). */
@@ -581,7 +672,7 @@ export const BrushCoachCopy = {
     lang: CoachLanguage,
     rinseStepOff = false
   ): { flossJump: string; doneFloss: string; skipFloss: string } {
-    const w = BUTTON_WORDS[lang];
+    const w = rowFor(BUTTON_WORDS, lang);
     const done = rinseStepOff ? 100 : 75;
     return { flossJump: w.flossJump, doneFloss: `${w.done} (+${done} F⁻)`, skipFloss: `${w.skip} (+50 F⁻)` };
   },
@@ -595,7 +686,7 @@ export const BrushCoachCopy = {
     didFloss: boolean,
     lang: CoachLanguage
   ): { rinseJump: string; doneRinse: string; skipRinse: string } {
-    const w = BUTTON_WORDS[lang];
+    const w = rowFor(BUTTON_WORDS, lang);
     const fullIons = didFloss ? 100 : 75;
     const skipIons = didFloss ? 75 : 50;
     return {
@@ -607,34 +698,34 @@ export const BrushCoachCopy = {
 
   /** The waiting card after brushing or floss: "READY TO FLOSS?" over "Start Flossing", and the same for the rinse. */
   stageStartLabels(lang: CoachLanguage): { startFloss: string; startRinse: string; readyFloss: string; readyRinse: string } {
-    return STAGE_START_LABELS[lang];
+    return rowFor(STAGE_START_LABELS, lang);
   },
 
   /** "Floss ›" on the brushing card, then "Tap again" for the second tap that skips to floss. */
   skipToFlossLabels(lang: CoachLanguage): { floss: string; tapAgain: string } {
-    return SKIP_TO_FLOSS_LABELS[lang];
+    return rowFor(SKIP_TO_FLOSS_LABELS, lang);
   },
 
   mouthwashHeadline(
     stepIndex: number,
     lang: CoachLanguage
   ): { archTitle: string; actionBadge: string; ruleTag: string } {
-    const row = MOUTHWASH_HEADLINES[lang];
+    const row = rowFor(MOUTHWASH_HEADLINES, lang);
     const step = row.steps[clamp(stepIndex, 0, 2)];
     return { archTitle: row.title, actionBadge: step.actionBadge, ruleTag: step.ruleTag };
   },
 
   /** "One" to "Four": matches the step number shown beside the on-screen headline. */
   spokenQuadrantNumber(quadrant: number, lang: CoachLanguage): string {
-    return SPOKEN_QUADRANT_NUMBERS[lang][clamp(quadrant, 0, 3)];
+    return rowFor(SPOKEN_QUADRANT_NUMBERS, lang)[clamp(quadrant, 0, 3)];
   },
 
   spokenStageWord(word: SpokenStageWord, lang: CoachLanguage): string {
-    return SPOKEN_STAGE_WORDS[lang][word];
+    return rowFor(SPOKEN_STAGE_WORDS, lang)[word];
   },
 
   gyroSwishStatusLabel(isHandheld: boolean, lang: CoachLanguage): string {
-    const row = GYRO_STATUS[lang];
+    const row = rowFor(GYRO_STATUS, lang);
     return isHandheld ? row.handheld : row.auto;
   },
 };

@@ -121,7 +121,26 @@ export class CatalogMatcher {
 }
 
 type Loader = () => Promise<{ default: Catalog } | Catalog>;
-const LOADERS = import.meta.glob<{ default: Catalog }>('./locales/[a-z][a-z].json') as Record<string, Loader>;
+// "de.json", and Chinese with its script or region ("zh-Hant.json", "zh-HK.json"); never the
+// glossaries ("zh.glossary.json") or review notes beside them.
+const LOADERS = import.meta.glob<{ default: Catalog }>([
+  './locales/[a-z][a-z].json',
+  './locales/[a-z][a-z]-[A-Z][A-Za-z].json',
+  './locales/[a-z][a-z]-[A-Z][a-z][a-z][a-z].json',
+]) as Record<string, Loader>;
+
+/** The language a pack's path holds ("./locales/zh-Hant.json" -> "zh-Hant"), or null for any other file. */
+export function languageOfLocaleFile(path: string): string | null {
+  return /(?:^|\/)([a-z]{2}(?:-[A-Z][A-Za-z]{1,3})?)\.json$/.exec(path)?.[1] ?? null;
+}
+
+/**
+ * The page's `lang`: Simplified and Traditional need their script named so the browser draws
+ * the matching Chinese glyphs (the same character is drawn differently in each).
+ */
+export function documentLanguageTag(lang: CoachLanguage | 'en'): string {
+  return lang === 'zh' ? 'zh-Hans' : lang;
+}
 
 /** Loads every language pack once, so a later switch works offline (the files are cached as they load). */
 export function warmAllLanguagePacks(): void {
@@ -129,7 +148,7 @@ export function warmAllLanguagePacks(): void {
 }
 
 export function availableUiLanguages(): string[] {
-  return ['en', ...Object.keys(LOADERS).map((p) => /([a-z]{2})\.json$/.exec(p)?.[1] ?? '').filter(Boolean)];
+  return ['en', ...Object.keys(LOADERS).map((p) => languageOfLocaleFile(p) ?? '').filter(Boolean)];
 }
 
 export class UiTranslator {
@@ -185,7 +204,7 @@ export class UiTranslator {
     this.lang = lang;
     this.matcher = matcher;
     // the page's language is the one actually on screen (English when a pack failed to load)
-    if (typeof document !== 'undefined') document.documentElement.lang = matcher || lang === 'en' ? lang : 'en';
+    if (typeof document !== 'undefined') document.documentElement.lang = matcher || lang === 'en' ? documentLanguageTag(lang) : 'en';
     if (this.root) this.translateTree(this.root);
     for (const redraw of [...this.languageListeners]) redraw();
   }

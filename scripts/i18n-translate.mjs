@@ -5,6 +5,11 @@
  *   node scripts/i18n-translate.mjs es            only strings that are missing from es.json
  *   node scripts/i18n-translate.mjs es --redo     translate everything again
  *   node scripts/i18n-translate.mjs es --model <id>  pick the model (default gemini-4-neon-high)
+ *   node scripts/i18n-translate.mjs zh-Hant --reference zh   show the model an existing translation
+ *        of each string (here the Simplified one) beside the English, to keep the meaning in step
+ *   node scripts/i18n-translate.mjs zh-HK --from zh-Hant    adapt a finished file to a regional
+ *        variety instead of translating from English: missing strings start as the other file's
+ *        text and the model changes only what that region writes differently
  *
  * Output: src/i18n/locales/<lang>.json  ({ "English text": "translation" })
  *         src/i18n/locales/<lang>.glossary.json  (fixed words for game terms, made on the first run)
@@ -30,6 +35,14 @@ const LANGS = {
     you: 'Write natural, concise Japanese for an all-ages audience (adults and families, never childish) in a friendly, plain polite です/ます style. Use standard everyday Jōyō kanji rather than hiragana substitutes, keeping kana only where normal in adult Japanese (onomatopoeia, and words with no everyday kanji such as うがい or かみ合わせ); keep game terms playful without sounding juvenile.',
   },
   zh: { name: 'Chinese (Simplified)', you: 'Use plain, friendly everyday words that read easily at any age.' },
+  'zh-Hant': {
+    name: 'Traditional Chinese as written in Taiwan (zh-Hant)',
+    you: 'Use Traditional characters and everyday Taiwan wording and vocabulary (for example 軟體, 螢幕, 影片, 資訊, 牙齦), never Mainland terms written in Traditional characters. Use plain, friendly everyday words that read easily at any age. Use full-width Chinese punctuation (，。！？：「」) as Taiwan does.',
+  },
+  'zh-HK': {
+    name: 'Traditional Chinese as written in Hong Kong (zh-HK, standard written Chinese)',
+    you: 'Use Hong Kong standard written Chinese in Traditional characters, with Hong Kong vocabulary and Hong Kong character forms (for example 軟件, 屏幕, 網絡, 資訊). Do not write colloquial Cantonese (係, 唔, 嘅, 咗, 喺) in on-screen text. Use plain, friendly everyday words that read easily at any age.',
+  },
   ko: { name: 'Korean', you: 'Use friendly 해요체.' },
 };
 
@@ -47,6 +60,12 @@ const modelIdx = process.argv.indexOf('--model');
 const model = modelIdx > 0 ? process.argv[modelIdx + 1] : 'gemini-4-neon-high';
 const fixOnly = process.argv.includes('--fix-only');
 const redo = process.argv.includes('--redo');
+const argAfter = (flag) => {
+  const i = process.argv.indexOf(flag);
+  return i > 0 ? process.argv[i + 1] : null;
+};
+const referenceLang = argAfter('--reference');
+const fromLang = argAfter('--from');
 if (!LANGS[lang]) {
   console.error(`Usage: node scripts/i18n-translate.mjs <${Object.keys(LANGS).join('|')}> [--redo]`);
   process.exit(2);
@@ -60,6 +79,9 @@ const outPath = join(localeDir, `${lang}.json`);
 const glossaryPath = join(localeDir, `${lang}.glossary.json`);
 const source = JSON.parse(readFileSync(join(ROOT, 'src', 'i18n', 'strings.en.json'), 'utf8'));
 const existing = !redo && existsSync(outPath) ? JSON.parse(readFileSync(outPath, 'utf8')) : {};
+const readLocale = (code) => JSON.parse(readFileSync(join(localeDir, `${code}.json`), 'utf8'));
+const reference = referenceLang ? readLocale(referenceLang) : null;
+const base = fromLang ? readLocale(fromLang) : null;
 
 function log(msg) {
   console.log(`[${lang}] ${msg}`);
@@ -68,6 +90,8 @@ function log(msg) {
 function askAgy(prompt) {
   const res = spawnSync('agy', ['--model', model, '--mode', 'plan', '--sandbox', '--print-timeout', '600s', '-p', prompt], {
     cwd: work,
+    // nothing on stdin: agy must never wait for a reply
+    stdio: ['ignore', 'pipe', 'pipe'],
     encoding: 'utf8',
     maxBuffer: 32 * 1024 * 1024,
     windowsHide: true,
@@ -144,8 +168,13 @@ ${g}
 }
 
 function translateBatch(items, glossary) {
-  const numbered = Object.fromEntries(items.map((s, i) => [String(i + 1), s]));
-  const prompt = `${rules(glossary)}\n\nStrings:\n${JSON.stringify(numbered, null, 1)}`;
+  const numbered = Object.fromEntries(
+    items.map((s, i) => [String(i + 1), reference && reference[s] ? { en: s, [referenceLang]: reference[s] } : s])
+  );
+  const refNote = reference
+    ? `\n\nSome strings come as {"en": English, "${referenceLang}": an existing ${LANGS[referenceLang]?.name ?? referenceLang} translation}. Translate the English; use the other translation only to keep the meaning and game terms in step with it (do not copy its regional wording).`
+    : '';
+  const prompt = `${rules(glossary)}${refNote}\n\nStrings:\n${JSON.stringify(numbered, null, 1)}`;
   const reply = askAgy(prompt);
   const obj = parseJsonObject(reply);
   const out = {};
@@ -163,6 +192,32 @@ function saveOrdered(result) {
   );
   writeFileSync(outPath, JSON.stringify(ordered, null, 1) + '\n');
   return ordered;
+}
+
+/**
+ * --from: adapt another variety's finished text (zh-Hant -> zh-HK). Each string starts as the other
+ * file's text; the model returns only the strings this region writes differently.
+ */
+function adaptBatch(items, glossary) {
+  const numbered = Object.fromEntries(items.map((s, i) => [String(i + 1), { en: s, [fromLang]: base[s] }]));
+  const prompt = `${rules(glossary)}
+
+You are not translating from scratch. Each item gives the English and a finished ${LANGS[fromLang]?.name ?? fromLang}
+translation. Adapt that translation to ${LANGS[lang].name}: change vocabulary and character forms that
+this region writes differently, and nothing else. Keep the meaning, length, tone, slots, emoji and symbols.
+Reply with ONE JSON object containing ONLY the items you changed (number -> adapted text). If nothing in
+the batch needs a change, reply {}.
+
+Items:
+${JSON.stringify(numbered, null, 1)}`;
+  const obj = parseJsonObject(askAgy(prompt));
+  if (!obj) return null;
+  const out = {};
+  items.forEach((en, i) => {
+    const tr = obj[String(i + 1)];
+    out[en] = typeof tr === 'string' && tr.trim() && slots(tr) === slots(en) ? tr : base[en];
+  });
+  return out;
 }
 
 if (fixOnly) {
@@ -191,7 +246,7 @@ ${JSON.stringify(GLOSSARY_TERMS)}`;
 // 2. Batches of whatever is still missing, retried up to three rounds.
 const result = { ...existing };
 for (let round = 1; round <= 3; round++) {
-  const missing = source.filter((s) => !(s in result));
+  const missing = source.filter((s) => !(s in result) && (!base || s in base));
   if (missing.length === 0) break;
   const batches = [];
   let cur = [];
@@ -209,7 +264,7 @@ for (let round = 1; round <= 3; round++) {
   log(`round ${round}: ${missing.length} strings in ${batches.length} batches`);
   for (const [bi, batch] of batches.entries()) {
     try {
-      Object.assign(result, translateBatch(batch, glossary));
+      Object.assign(result, base ? adaptBatch(batch, glossary) ?? {} : translateBatch(batch, glossary));
     } catch (err) {
       log(`batch ${bi + 1} failed: ${err.message}`);
     }
