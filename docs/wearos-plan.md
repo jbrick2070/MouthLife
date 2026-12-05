@@ -534,8 +534,7 @@ JVM, Vitest, Swift and render tests only) or **emulator** / **device**.
 - **Settlement durability** (§3.4): the journal (file and directory synced) is the only store
   assumed durable; the fault-injection tests are the guard. A payment lost with a WebView write
   is re-paid, once per loss, possibly with a different answer; a save rolled back more than 30
-  days or 200 watch brushes later is not recovered. **Double-pay horizon (pending owner decision
-  before the M3 fixture is frozen):** once a watch brush's id has left both the journal (30 days
+  days or 200 watch brushes later is not recovered. **Double-pay horizon (Owner decision 2026-12-04: accepted, same horizon as Apple's 200-id ledger):** once a watch brush's id has left both the journal (30 days
   or 200 entries) and the save's newest 200 other answers, a resend is paid again into a save that
   still has the first payment; Apple's 200-id ledger has the same horizon. The phone's side keys
   (reminder times, paid list) are assumed to commit in order; every watch invariant holds when

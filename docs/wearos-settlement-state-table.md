@@ -5,7 +5,8 @@ fixture, as `docs/wearos-plan.md` §10 (W2a) asks, then revised to the review re
 Astra rounds): the nine questions of the first draft are answered (§9), the erase is decided by a
 clock-free erase identity (§3), and about twenty rows are new. Each row becomes one settlement
 fixture or one fault-injection case of §6.2, named by its row id. **The fixtures are not frozen
-yet:** one more reviewer pass confirms this revision, and row M3 waits for the owner (§9, "Open").
+yet:** one more reviewer pass confirms this revision first. Row M3's horizon is owner-decided
+(§9).
 
 Grounded in the code as it stands at `1407697`:
 `src/engine/persistence/SaveSystem.ts` (`commitBrushReward`, `writeSave`, `absorbStoredSave`,
@@ -185,7 +186,7 @@ a never-erased save); otherwise the note is dropped, nothing paid. No clock is i
 
 - **I1** One payment per session id per save that survives. A save that lost a payment is paid
   again once per loss (plan §8), never twice for one loss. Terminal entries are delivered, never
-  paid. The one exception is M3's horizon (pending owner decision, §9).
+  paid. The one exception is M3's horizon (Owner decision 2026-12-04: accepted, same horizon as Apple's 200-id ledger).
 - **I2** After the next reconcile, the newest ack for an id carries the answer the surviving save
   holds for it (else the journal's terminal answer, else zero), under a seq higher than any seq
   the journal ever allocated before it.
@@ -340,7 +341,7 @@ revision counter is not reset, so the watch accepts the reset settings.
 |---|---|---|
 | M1 | 201 settlements without a restart, then a reload through the real `migrateSave`. | `localWatchAnswers` keeps every id J holds plus the newest 200 others; `migrateSave` and the merges never shorten it below 1,000, so no answer J needs is lost and nothing is paid twice. |
 | M2 | An entry retires; its id is still among the newest 200 others in the save; the watch resends it. | **store** from the save, no payment. |
-| M3 | An entry retires, and its id has also left the save's newest 200 other answers; the watch resends it. **Pending owner decision (M3 freeze).** | A resend is paid again into a save that still has the first payment. This is the double-pay horizon: a watch brush may be paid twice only after its id has left both the journal (30 days from `receivedAtSec`, or 200 entries) and the save's newest 200 other answers. Apple's 200-id `WatchImportLedger` has the same horizon. The fixture is written to this horizon and is not frozen until the owner accepts it (alternative: keep more ids). |
+| M3 | An entry retires, and its id has also left the save's newest 200 other answers; the watch resends it. **Owner decision 2026-12-04: accepted, same horizon as Apple's 200-id ledger.** | A resend is paid again into a save that still has the first payment. This is the double-pay horizon: a watch brush may be paid twice only after its id has left both the journal (30 days from `receivedAtSec`, or 200 entries) and the save's newest 200 other answers. Apple's 200-id `WatchImportLedger` has the same horizon. The fixture is written to this horizon. |
 | M4 | Retirement of an entry deletes `/ack/<id>` through the serial queue. | The item count stays at or under 200. |
 | M5 | Merge or import of a save from another device. | This device's local fields (§1) kept, joined by id (I8); Sync Code bytes unchanged. |
 | M6 | Pay A, retire its entry (its answer kept under M2), erase, the watch resends A, the phone app stays closed for 40 days, then opens. | J holds `Tu` for A (not retired by age); the drain answers it with the save's stored answer. The watch gets that answer, never a zero. |
@@ -363,9 +364,9 @@ revision counter is not reset, so the watch accepts the reset settings.
 
 **Open:**
 
-1. **M3's double-pay horizon: pending owner decision (M3 freeze).** Written in this table as the
-   horizon above; the fixture is not frozen until the owner accepts it or asks for more ids kept.
-2. One more reviewer pass on this revision before any settlement fixture is frozen.
+1. One more reviewer pass on this revision before any settlement fixture is frozen.
+
+**Decided:** M3's double-pay horizon. Owner decision 2026-12-04: accepted, same horizon as Apple's 200-id ledger (the owner's answer: "Yes, match Apple").
 
 **For the owner, information only:** Erase Save makes every watch brush the phone had already
 received worth nothing in the new save, even one from a watch whose clock was ahead (Apple judges
