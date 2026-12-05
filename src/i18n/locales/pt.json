@@ -1310,5 +1310,17 @@
  "Your controller settings in System Settings are not used while you have custom controller buttons here.": "Suas configurações de controle nos Ajustes do Sistema não são usadas enquanto você tiver botões personalizados aqui.",
  "Controls changed: {0}, {1} and {2} now Floss, Surge and Scan ({3}, {4} and {5} still work). Controller: {6} Floss, {7} Scan, {8} turns Auto-scrub on and off.": "Comandos atualizados: {0}, {1} e {2} agora são Fio dental, Pulso e Escanear ({3}, {4} e {5} continuam funcionando). Controle: {6} Fio dental, {7} Escanear, {8} liga e desliga o Esfregar automático.",
  "OK": "OK",
- "Controller connected. Press {0} to see the controls.": "Controle conectado. Pressione {0} para ver os comandos."
+ "Controller connected. Press {0} to see the controls.": "Controle conectado. Pressione {0} para ver os comandos.",
+ "Press {0} to Floss, {1} for Surge, {2} to Scan, or {3} to pause or resume.": "Pressione {0} para usar fio dental, {1} para Pulso, {2} para escanear ou {3} para pausar ou retomar.",
+ "Click a tooth and drag to steer and scrub. {0} to Floss, or drag the Floss ring to aim.": "Clique em um dente e arraste para guiar e esfregar. {0} para usar o Fio Dental, ou arraste o anel do Fio Dental para mirar.",
+ "Right stick: move": "Analógico direito: mover",
+ "Left stick: aim": "Analógico esquerdo: mirar",
+ "R-Stick": "Analógico dir.",
+ "Right-hand keys": "Teclas da mão direita",
+ "Floss, Surge and Scan, left to right.": "Fio dental, Pulso e Escanear, da esquerda para a direita.",
+ "This replaces your own Floss, Surge and Scan keys. Switch?": "Isso substitui suas próprias teclas de Fio dental, Pulso e Escanear. Trocar?",
+ "Switch": "Trocar",
+ "Floss, Surge and Scan are now {0}, {1} and {2}.": "Fio dental, Pulso e Escanear agora são {0}, {1} e {2}.",
+ "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.": "Com o Acesso Total ao Teclado ligado, o Mac usa a barra de espaço para pressionar o item selecionado, então a barra de espaço pode não chegar ao jogo.",
+ "Enter also presses the button that has focus.": "Enter também pressiona o botão em foco."
 }

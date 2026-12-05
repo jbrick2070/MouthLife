@@ -1310,5 +1310,17 @@
  "Your controller settings in System Settings are not used while you have custom controller buttons here.": "当你在这里自定义手柄按键时，“系统设置”中的手柄设置不会生效。",
  "Controls changed: {0}, {1} and {2} now Floss, Surge and Scan ({3}, {4} and {5} still work). Controller: {6} Floss, {7} Scan, {8} turns Auto-scrub on and off.": "操作方式已更新：{0}、{1} 和 {2} 现为牙线、爆发和扫描（{3}、{4} 和 {5} 仍可使用）。手柄：{6} 牙线，{7} 扫描，{8} 切换自动刷洗开/关。",
  "OK": "确定",
- "Controller connected. Press {0} to see the controls.": "手柄已连接。按 {0} 查看操作方式。"
+ "Controller connected. Press {0} to see the controls.": "手柄已连接。按 {0} 查看操作方式。",
+ "Press {0} to Floss, {1} for Surge, {2} to Scan, or {3} to pause or resume.": "按 {0} 使用牙线，按 {1} 触发爆发，按 {2} 扫描，按 {3} 暂停或继续。",
+ "Click a tooth and drag to steer and scrub. {0} to Floss, or drag the Floss ring to aim.": "点击牙齿并拖动即可转向和刷洗。{0}使用牙线，或拖动牙线环来瞄准。",
+ "Right stick: move": "右摇杆：移动",
+ "Left stick: aim": "左摇杆：瞄准",
+ "R-Stick": "右摇杆",
+ "Right-hand keys": "右手按键",
+ "Floss, Surge and Scan, left to right.": "从左到右依次是牙线、爆发和扫描。",
+ "This replaces your own Floss, Surge and Scan keys. Switch?": "这会替换你自定义的牙线、爆发和扫描按键。要切换吗？",
+ "Switch": "切换",
+ "Floss, Surge and Scan are now {0}, {1} and {2}.": "牙线、爆发和扫描已改为 {0}、{1} 和 {2}。",
+ "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.": "打开全键盘控制时，Mac 会用空格键按下所选项目，所以空格键可能传不到游戏里。",
+ "Enter also presses the button that has focus.": "回车键也会按下当前选中的按钮。"
 }

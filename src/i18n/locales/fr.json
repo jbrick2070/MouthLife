@@ -1310,5 +1310,17 @@
  "Your controller settings in System Settings are not used while you have custom controller buttons here.": "Tes réglages de manette dans Réglages Système ne sont pas utilisés tant que tu as des boutons personnalisés ici.",
  "Controls changed: {0}, {1} and {2} now Floss, Surge and Scan ({3}, {4} and {5} still work). Controller: {6} Floss, {7} Scan, {8} turns Auto-scrub on and off.": "Commandes modifiées : {0}, {1} et {2} sont maintenant Fil dentaire, Vague et Scan ({3}, {4} et {5} fonctionnent encore). Manette : {6} Fil dentaire, {7} Scan, {8} active et désactive le mode Frotter auto.",
  "OK": "OK",
- "Controller connected. Press {0} to see the controls.": "Manette connectée. Appuie sur {0} pour voir les commandes."
+ "Controller connected. Press {0} to see the controls.": "Manette connectée. Appuie sur {0} pour voir les commandes.",
+ "Press {0} to Floss, {1} for Surge, {2} to Scan, or {3} to pause or resume.": "Appuie sur {0} pour le fil dentaire, {1} pour la Vague, {2} pour scanner ou {3} pour mettre en pause ou reprendre.",
+ "Click a tooth and drag to steer and scrub. {0} to Floss, or drag the Floss ring to aim.": "Clique sur une dent et fais glisser pour diriger et frotter. {0} pour le fil dentaire, ou fais glisser l'anneau du fil dentaire pour viser.",
+ "Right stick: move": "Stick droit : bouger",
+ "Left stick: aim": "Stick gauche : viser",
+ "R-Stick": "Stick D",
+ "Right-hand keys": "Touches pour la main droite",
+ "Floss, Surge and Scan, left to right.": "Fil dentaire, Vague et Scan, de gauche à droite.",
+ "This replaces your own Floss, Surge and Scan keys. Switch?": "Cela remplace tes propres touches Fil dentaire, Vague et Scan. Changer ?",
+ "Switch": "Changer",
+ "Floss, Surge and Scan are now {0}, {1} and {2}.": "Fil dentaire, Vague et Scan sont maintenant {0}, {1} et {2}.",
+ "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.": "Avec l’accès clavier complet activé, un Mac utilise la barre d’espace pour appuyer sur l’élément sélectionné : la barre d’espace peut donc ne pas atteindre le jeu.",
+ "Enter also presses the button that has focus.": "Entrée appuie aussi sur le bouton sélectionné."
 }

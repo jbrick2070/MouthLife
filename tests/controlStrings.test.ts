@@ -235,6 +235,31 @@ const SHIP2_PENDING_STRINGS: Record<string, string> = {
   'controls.toast.padView': 'Controller connected. Press {0} to see the controls.',
 };
 
+/**
+ * Slice 2.12 (DESIGN-212 §7): lane S1 landed these through src/config/controlsCopyPending.ts, English plus
+ * all 9 locales, before their callers (F4: the pause keys line and the pointer hint; P: the swapped stick
+ * rows, R-Stick, the preset row and the Space and Enter warnings). Like the block above, a caller lane
+ * deletes its module entry and never edits this block.
+ */
+const SHIP2_212_STRINGS: Record<string, string> = {
+  // F4: the native pause card's templated keys line and the Mac pointer hint (§6)
+  'pause.keysLine': 'Press {0} to Floss, {1} for Surge, {2} to Scan, or {3} to pause or resume.',
+  'pause.pointerHint': 'Click a tooth and drag to steer and scrub. {0} to Floss, or drag the Floss ring to aim.',
+  // P: the swapped stick rows and the How to Play move keycap with Swap sticks on
+  'controls.fixed.rightStickMove': 'Right stick: move',
+  'controls.fixed.leftStickAim': 'Left stick: aim',
+  'tutorial.moveStickRight': 'R-Stick',
+  // P: the Right-hand preset row
+  'controls.preset.row': 'Right-hand keys',
+  'controls.preset.help': 'Floss, Surge and Scan, left to right.',
+  'controls.preset.confirm': 'This replaces your own Floss, Surge and Scan keys. Switch?',
+  'controls.preset.switch': 'Switch',
+  'controls.preset.done': 'Floss, Surge and Scan are now {0}, {1} and {2}.',
+  // P: the remap warnings for Space (Mac only) and Enter
+  'controls.warn.space': 'With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.',
+  'controls.warn.enter': 'Enter also presses the button that has focus.',
+};
+
 /** Existing strings the screen reuses (translated before this slice). */
 const REUSED = ['Done', 'How to play', 'Move', 'Floss', 'Surge', 'Pause', 'Full screen', '🎯 Steer: ON', '🎯 Steer: OFF', 'Left-Handed', 'Space', 'Esc', 'Enter', 'Tab', 'Escape', 'Menu', 'Options', 'L-Stick'];
 
@@ -244,6 +269,8 @@ const SAME_IN: Record<string, readonly string[]> = {
   Options: ['fr'],
   Scan: ['de', 'fr'],
   Touch: ['de'],
+  // 2.12 (S1): German keeps the keycap as written, as its "L-Stick" already does.
+  'R-Stick': ['de'],
   // 2.3c: console button names that the consoles keep in these languages, and Brazil's "Mouse".
   Create: ['de', 'fr'],
   Minus: ['de'],
@@ -263,6 +290,7 @@ const ALL_STRINGS: Record<string, string> = {
   ...SHIP2_23C_TEMPLATES,
   ...SHIP2_23C_NAMES,
   ...SHIP2_PENDING_STRINGS,
+  ...SHIP2_212_STRINGS,
 };
 
 const en: string[] = JSON.parse(readFileSync(join(ROOT, 'src/i18n/strings.en.json'), 'utf8'));
@@ -283,7 +311,7 @@ describe('controls strings in every language (A31)', () => {
     expect('LB/RB Switch input').toMatch(buttons);
     const screens = [...Object.values(SHIP2_22GB_STRINGS), ...Object.values(SHIP2_22GC_STRINGS), ...Object.values(SHIP2_22GD_STRINGS)];
     // 2.3c: the HUD's templates too (the names list is the glyph table itself).
-    for (const english of [...screens, ...Object.values(SHIP2_23C_TEMPLATES), ...Object.values(SHIP2_PENDING_STRINGS)]) {
+    for (const english of [...screens, ...Object.values(SHIP2_23C_TEMPLATES), ...Object.values(SHIP2_PENDING_STRINGS), ...Object.values(SHIP2_212_STRINGS)]) {
       expect(english, english).not.toMatch(buttons);
     }
   });
@@ -292,7 +320,7 @@ describe('controls strings in every language (A31)', () => {
     // Slices delete their entries as they add callers, so the module may shrink; it never adds or
     // changes text that this block does not carry.
     for (const [id, english] of Object.entries(CONTROLS_COPY_PENDING)) {
-      expect(SHIP2_PENDING_STRINGS[id], id).toBe(english);
+      expect(SHIP2_PENDING_STRINGS[id] ?? SHIP2_212_STRINGS[id], id).toBe(english);
     }
   });
 
@@ -313,9 +341,13 @@ describe('controls strings in every language (A31)', () => {
 
   it('Korean templates put no fixed particle straight after a label slot (the right one depends on the label)', () => {
     const ko: Record<string, string> = JSON.parse(readFileSync(join(ROOT, 'src/i18n/locales/ko.json'), 'utf8'));
-    for (const english of [...Object.values(SHIP2_23C_TEMPLATES), ...Object.values(SHIP2_PENDING_STRINGS)]) {
+    for (const english of [...Object.values(SHIP2_23C_TEMPLATES), ...Object.values(SHIP2_PENDING_STRINGS), ...Object.values(SHIP2_212_STRINGS)]) {
       // "[{0}]로" counts too: the bracket does not change which particle the label needs.
       expect(ko[english], english).not.toMatch(/\{\d\}\]?(을|를|이|가|은|는|와|과|으로|로)(?!\()/);
+    }
+    // 2.12 (S1): nor a fixed copula straight after a slot (예요 / 이에요 also follow the label's last sound).
+    for (const english of Object.values(SHIP2_212_STRINGS)) {
+      expect(ko[english], english).not.toMatch(/\{\d\}\]?(예요|이에요|이야|야|였|이었)(?!\()/);
     }
     expect(ko['🌊 Surge is full! Press {0} or tap Surge to blast a fluoride wave.']).toContain('{0}을(를) 누르거나');
     // The two seal goals named the key with a fixed 로 ("오른쪽 클릭로"); they now put the key after 불소 파동.
