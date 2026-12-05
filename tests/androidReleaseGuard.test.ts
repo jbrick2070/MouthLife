@@ -87,7 +87,8 @@ describe.skipIf(!canRun)('android-check-bundle.mjs and files Git does not know',
     git(repo, 'commit', '-q', '-m', 'mini');
     const sdk = join(base, 'sdk');
     const aapt2 = join(sdk, 'build-tools', '99.0.0', 'aapt2');
-    put(aapt2, "#!/bin/sh\necho \"package: name='org.mouthlife.plaque' versionCode='5' versionName='1.0.2'\"\n");
+    // versionCode 5 unless the test sets MOUTHLIFE_FAKE_CODE (a watch-band code, say)
+    put(aapt2, "#!/bin/sh\necho \"package: name='org.mouthlife.plaque' versionCode='${MOUTHLIFE_FAKE_CODE:-5}' versionName='1.0.2'\"\n");
     chmodSync(aapt2, 0o755);
     return { repo, rev: git(repo, 'rev-parse', '--short=12', 'HEAD'), sdk };
   }
@@ -119,7 +120,10 @@ describe.skipIf(!canRun)('android-check-bundle.mjs and files Git does not know',
   }
 
   function check(repo: string, sdk: string, ...args: string[]): { code: number | null; out: string; err: string } {
-    const env = hermetic({ ANDROID_HOME: sdk });
+    return checkWith({}, repo, sdk, ...args);
+  }
+  function checkWith(extra: NodeJS.ProcessEnv, repo: string, sdk: string, ...args: string[]): { code: number | null; out: string; err: string } {
+    const env = hermetic({ ANDROID_HOME: sdk, ...extra });
     delete env.MOUTHLIFE_DIST;
     const r = spawnSync(process.execPath, [join(repo, 'scripts', 'android-check-bundle.mjs'), ...args], { encoding: 'utf8', env });
     return { code: r.status, out: r.stdout, err: r.stderr };
@@ -143,6 +147,34 @@ describe.skipIf(!canRun)('android-check-bundle.mjs and files Git does not know',
     expect(check(repo, sdk, aab).code).toBe(2);
     expect(check(repo, sdk, aab, '--min-version-code', 'abc').code).toBe(2);
     expect(check(repo, sdk, '--min-version-code', '4').code).toBe(2);
+  }, 30_000);
+
+  it('reads --min-version-code as the highest PHONE code, and refuses any code in the watch band (wearos-plan §4)', () => {
+    const { repo, rev, sdk } = makeRepo();
+    build(repo, rev);
+    const aab = bundle(repo);
+
+    // a watch code (1000000 + n) given as the floor: the question was misread, not a pass or a fail
+    const watchFloor = check(repo, sdk, aab, '--min-version-code', '1000001');
+    expect(watchFloor.code).toBe(2);
+    expect(watchFloor.err).toContain('highest phone versionCode');
+    expect(check(repo, sdk, aab, '--test', '--min-version-code', '1000000').code).toBe(2);
+
+    // a phone bundle whose own code is in the watch band: refused, whatever the floor
+    const banded = checkWith({ MOUTHLIFE_FAKE_CODE: '1000002' }, repo, sdk, aab, '--min-version-code', '6');
+    expect(banded.code).toBe(1);
+    expect(failures(banded.err)).toEqual([
+      'FAIL: versionCode 1000002 is in the watch band (1000000 and up); the phone keeps its own sequence below it',
+    ]);
+    const bandedTest = checkWith({ MOUTHLIFE_FAKE_CODE: '1000000' }, repo, sdk, aab, '--test');
+    expect(bandedTest.code).toBe(1);
+    // (the miniature web build has no test markers, so --test also fails on those)
+    expect(failures(bandedTest.err).some((f) => f.includes('versionCode 1000000 is in the watch band'))).toBe(true);
+
+    // phone 7 after watch 1000001 exists: the phone floor is 6, so it passes
+    const next = checkWith({ MOUTHLIFE_FAKE_CODE: '7' }, repo, sdk, aab, '--min-version-code', '6');
+    expect(next.err).toBe('');
+    expect(next.code).toBe(0);
   }, 30_000);
 
   it('fails a bundle built with an untracked file in public/, naming the file', () => {

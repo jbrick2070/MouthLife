@@ -6,9 +6,11 @@
  *   npm run android:check-bundle -- <bundle.aab> --min-version-code N   a production bundle
  *   npm run android:check-bundle -- <bundle.aab> --test [--min-version-code N]   a closed-test bundle
  *
- * N is the highest versionCode Play has already seen (production, tests and drafts alike); the
+ * N is the highest phone versionCode Play has already seen (production, tests and drafts alike); the
  * bundle's code must be above it. It is required for a production check, so nobody uploads a code
- * Play will reject or skips the question.
+ * Play will reject or skips the question. The Wear OS bundle has its own band of codes,
+ * 1000000 + n (docs/wearos-plan.md §4), checked by android-check-wear-bundle.mjs: N is never a
+ * watch code (exit 2), and a phone bundle whose code is in that band fails.
  *
  * Fails if:
  *   - base/assets/public differs from dist/ (Capacitor's cordova.js and cordova_plugins.js, and
@@ -21,7 +23,8 @@
  *     it was deleted after the build;
  *   - a web input has uncommitted changes or untracked files (also as the Gradle guard; Git skips
  *     what .gitignore names, such as .DS_Store);
- *   - the package is not org.mouthlife.plaque, or versionCode is not above --min-version-code.
+ *   - the package is not org.mouthlife.plaque, versionCode is in the watch band (1000000 and up),
+ *     or versionCode is not above --min-version-code.
  * Needs `unzip` and `zip`, and aapt2 from the Android SDK's build-tools ($ANDROID_HOME, or
  * ~/Library/Android/sdk) for the manifest. Exit 0: pass; 1: a check failed; 2: bad arguments.
  */
@@ -42,6 +45,8 @@ const minArg = minIdx >= 0 ? args[minIdx + 1] : undefined;
 const minCode = minArg !== undefined && /^\d+$/.test(minArg) ? Number(minArg) : null;
 const distDir = process.env.MOUTHLIFE_DIST ?? join(ROOT, 'dist');
 const MARKERS = ['data-share-test-diary', '__MOUTHLIFE_DEBUG__'];
+// The Wear OS bundle's codes start here (docs/wearos-plan.md §4); the phone stays below.
+const WEAR_BAND_FLOOR = 1000000;
 const IGNORE = new Set(['cordova.js', 'cordova_plugins.js']);
 // Everything that goes into the web build; keep in step with web-assets-guard.gradle.
 const WEB_INPUTS = ['src', 'public', 'index.html', 'vite.config.ts', 'package.json', 'package-lock.json',
@@ -51,7 +56,11 @@ const usage = (why) => { console.error(`${why}\n${USAGE}`); process.exit(2); };
 if (!aab || !existsSync(aab)) usage('No .aab given, or it does not exist.');
 if (minIdx >= 0 && minCode === null) usage('--min-version-code needs a whole number.');
 if (!wantTest && minCode === null) {
-  usage('A production check needs --min-version-code N: the highest versionCode Play has already seen.');
+  usage('A production check needs --min-version-code N: the highest phone versionCode Play has already seen.');
+}
+if (minCode !== null && minCode >= WEAR_BAND_FLOOR) {
+  usage(`--min-version-code ${minCode} is a watch code (${WEAR_BAND_FLOOR} and up). N is the highest phone versionCode ` +
+    'Play has already seen; check the Wear OS bundle with android:check-wear-bundle.');
 }
 
 // git status can list a whole untracked tree; past this, spawnSync stops with ENOBUFS.
@@ -165,7 +174,11 @@ try {
     name = /versionName='([^']*)'/.exec(badging)?.[1] ?? null;
     const pkg = /package: name='([^']+)'/.exec(badging)?.[1];
     if (pkg !== 'org.mouthlife.plaque') failures.push(`package is ${pkg}, not org.mouthlife.plaque`);
-    if (minCode !== null && !(code > minCode)) failures.push(`versionCode ${code} is not above ${minCode}, which Play has already seen`);
+    if (code >= WEAR_BAND_FLOOR) {
+      failures.push(`versionCode ${code} is in the watch band (${WEAR_BAND_FLOOR} and up); the phone keeps its own sequence below it`);
+    } else if (minCode !== null && !(code > minCode)) {
+      failures.push(`versionCode ${code} is not above ${minCode}, which Play has already seen`);
+    }
   } else {
     failures.push(`aapt2 not found under ${btDir}; cannot read the package or versionCode`);
   }

@@ -40,7 +40,8 @@ closed test.
 3. **The listing's forms:**
    - the privacy policy link (`public/privacy.html`, hosted somewhere public, for example GitHub
      Pages for this repository)
-   - Data safety: no data collected or shared
+   - Data safety: no data collected or shared (for the Wear OS watch app, the owner decides the
+     answer: options and Google's definitions in `docs/wearos-plan.md` §21, Q5)
    - the content rating questionnaire
    - target audience: children, which puts the app under Google's Families policy (no ads, no
      tracking, no chat: nothing in MouthLife conflicts)
@@ -80,13 +81,89 @@ Fold, open flat and half open) and a tablet.
    - Before signing, check the unsigned bundle (`android/app/build/outputs/bundle/release/app-release.aab`):
      `npm run android:check-bundle -- <bundle.aab> --min-version-code N` for production, or
      `npm run android:check-bundle -- <bundle.aab> --test --min-version-code N` for the closed test,
-     where N is the highest versionCode Play has already seen (5 as of 2026-12-04). It compares the
+     where N is the highest phone versionCode Play has already seen (6 as of 2026-12-05: 1.1.0 in
+     closed testing). Watch codes do not count: the Wear OS bundle has its own band, 1000000 + n
+     (below), so once a watch code exists the next phone code is still N + 1. It compares the
      bundle's web files with `dist/`, checks the markers, the revision rule above, that every file vite
      copies verbatim (from `public/` and the Music folder) is committed byte for byte at that
-     revision, that no web source is uncommitted or untracked, the package and that versionCode is
-     above N (required for production: it exits 2 without it). Exit 0 is required before an
+     revision, that no web source is uncommitted or untracked, the package, and that versionCode is
+     above N and below the watch band (required for production: it exits 2 without it, and exits 2
+     if N is itself a watch code, 1000000 or more). Exit 0 is required before an
      upload. One gap: a file under `public/assets/` lands in vite's own `assets/` output, which the
      committed-file rule skips; the untracked rule still catches it while it is in the checkout.
+   - **The Wear OS bundle** (the watch app, `docs/wearos-plan.md` §4; this block is W8's runbook).
+     It ships in the same Play app as the phone (same package, `org.mouthlife.plaque`, and the same
+     upload key: Wear OS quality item WO-G7), on its own Wear OS track.
+     1. *Version.* In `android/wear/build.gradle`, `versionCode` is 1000000 + n: n is 1 for the
+        first watch upload (1000001) and goes up by one for every watch upload on any track, never
+        reused. `versionName` is the phone release the watch ships with (1.1.0 for the first). The
+        phone's own codes stay below 1000000 and keep their sequence.
+     2. *Build,* from the same clean commit as the phone build:
+        `cd android && ./gradlew :wear:bundleRelease`, giving
+        `android/wear/build/outputs/bundle/release/wear-release.aab` (unsigned). The watch has no
+        web files, so no `npm run build` or sync is needed for it; never pass `-PmouthlifeQaId`
+        (release builds refuse it; the QA id is for debug builds only).
+     3. *Check* the unsigned bundle:
+        `npm run android:check-wear-bundle -- <wear-release.aab> --min-version-code W`, where W is
+        the highest watch versionCode Play has already seen, or 1000000 before the first watch
+        upload (W must be 1000000 or more: a phone code exits 2). It checks the package, that the
+        manifest never names the QA id `wearqa`, versionCode in the band (1000001 to 1999999) and
+        above W, targetSdk at least 35 (Play's floor for Wear OS), the required
+        `android.hardware.type.watch` feature, `com.google.android.wearable.standalone=false`, the
+        merged permissions exactly `VIBRATE`, `FOREGROUND_SERVICE`, `WAKE_LOCK`,
+        `POST_NOTIFICATIONS` and androidx.core's signature permission (no `INTERNET`), backups off
+        (`allowBackup="false"`, both rule files excluding every domain), a launcher icon and round
+        icon, not debuggable or testOnly, exactly one foreground service (the private
+        `BrushRunService`, `shortService`), no QA or debug-only component and no QA code in the
+        dex, an arm64-v8a copy of every native library, and that it is not a phone bundle. Exit 0 is required before signing.
+     4. *Sign,* as the phone bundle is signed: the owner runs `jarsigner` in the Terminal panel and
+        types the password; no tool reads the key, its path or the password, and none of them is
+        written to the repo. For example, with the owner's own keystore path in place of
+        `<upload keystore>`:
+        `jarsigner -sigalg SHA256withRSA -digestalg SHA-256 -keystore <upload keystore> -signedjar wear-release-signed.aab wear-release.aab upload`,
+        then `jarsigner -verify wear-release-signed.aab`, and the check again on the signed file
+        (it must still print OK).
+     5. *Play Console, once:* Test and release → Advanced settings → Form factors → **+ Add form
+        factor** → **Wear OS**; add the Wear OS screenshots (`store/google-play/wear/`: 1:1, at
+        least 384 × 384, app screens only) and, under **Manage** next to Wear OS, choose **Use a
+        dedicated release track for Wear OS**. The store listing must name the Tile and the
+        complication and be localized in the app's languages (WO-G2): the text is in
+        `store/google-play/wear.md`.
+     6. *Wear OS closed testing:* Test and release → Testing → Closed testing, on the **Wear OS
+        only** track (create it there, or pick Wear OS only in the track or release selector,
+        whichever the Console shows that day), add the same testers as the phone's closed test,
+        create a release, upload `wear-release-signed.aab`, paste the release notes from
+        `store/google-play/wear.md`, review and roll out. Once that release is on the track, the
+        owner opts in to Wear OS under Advanced settings → Form factors and accepts the Wear OS
+        review there (the owner does every form and agreement; no tool does). The review's state
+        is in the Console's Wear OS section (Pending, Approved, or Not approved with an email
+        listing the issues). Google's FAQ: an unapproved form-factor artifact can hold up later
+        listing updates for other devices; replacing it with an empty submission frees them.
+     7. *What Google's Wear OS review looks at* (developer.android.com
+        `docs/quality-guidelines/wear-app-quality`, read 2026-12-05; each ID with where MouthLife
+        stands): WO-V1 the user's font size (W3d, W4e; W6 rechecks) · WO-V2 48 dp touch targets
+        (`docs/wearos-plan.md` §7) · WO-V3 swipe to close (W6 checks) · WO-V4 an Ongoing Activity
+        while a stage runs (W4e) · WO-V5 state kept (checkpoint and Resume, W4e) · WO-V6 launcher
+        icon and name (the phone's icon, added in W8) · WO-V8 a scroll bar on the scrolling Done
+        face · WO-V9 (no sign-in: not applicable) · WO-V10 the Tile preview (`tile_preview`) ·
+        WO-V13 black background · WO-V14 at least 12 sp for essential text · WO-V15 a start-up icon
+        matching the launcher icon (the system splash draws the launcher icon; W6 looks at it) ·
+        WO-V16 round and square screens, nothing cut off, 192 dp and up (`FaceSafeAreaTest`, W3c) ·
+        WO-P1 target API (36) · WO-P2 installs, launches, no crash (W4e, W5b, W6) · WO-P5 the
+        companion phone app connects (W5b) · WO-P6 no password on the watch · WO-G1 Play policies
+        (Families) · WO-G2 listing · WO-G3 icon · WO-G5 screenshots (at least one of the current
+        version, app screens only, no frame, no transparency or masking, 1:1) · WO-G7 same package
+        and signing key. From 15 September 2026 Wear OS apps must support 64-bit devices: the
+        watch's only native code is androidx's `libandroidx.graphics.path.so`, which ships for
+        arm64-v8a too, and the check fails any library without an arm64-v8a copy. Google's common
+        rejections also include
+        screenshots that do not match the app and layouts broken on round screens.
+     8. *Release order* (`docs/wearos-plan.md` §4): the phone build with the watch receiver
+        (versionCode 7, `WatchListenerService`) goes to the phone's closed test first, or together
+        with the first watch release on the Wear OS closed-testing track; a watch whose phone has
+        an older build only says "Saved on watch" and keeps its brushes, so nothing is lost either
+        way. **Public** Wear OS (the Wear OS production track) waits until a phone build with the
+        receiver is in phone production. Phone versionCode 6 (1.1.0) has no receiver.
    - Debug builds (Run/Debug, `assembleDebug`, `connectedDebugAndroidTest`) skip `verifyReleaseWebAssets`.
      `./gradlew build` and `./gradlew test` include the release unit tests and so run it; in a
      checkout that has not been synced, use `./gradlew testDebugUnitTest`.
@@ -188,7 +265,8 @@ How:
    - Glance has no Compose canvas: draw the tooth faces as vector drawables or a bitmap.
    - The web edition keeps the last brush and last full brush times outside the save (as the
      iPhone does), for the snapshot.
-3. Wear OS: not planned.
+3. Wear OS: the companion watch app, planned and built in `docs/wearos-plan.md` (which replaced
+   "not planned"); its Play runbook is the Wear OS bundle block in §3 above.
 
 ## 6. Gaps against the iPhone today
 
