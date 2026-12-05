@@ -95,8 +95,9 @@ describe('How to Play guide: the cards', () => {
     expect(keysOn('floss', 'keys')).toEqual(['L']);
     expect(keysOn('surge', 'keys')).toEqual([';']);
     expect(keysOn('scan', 'keys')).toEqual(["'"]);
-    // Controller layout from src/engine/GamepadInput.ts
-    expect(keysOn('dive', 'pad')).toEqual(['L-Stick', 'RT']);
+    // Controller layout from src/engine/GamepadInput.ts. DESIGN-212 G1: the v2 table binds Auto-scrub on/off
+    // to RB, so the pad Dive card also draws its optional hint.
+    expect(keysOn('dive', 'pad')).toEqual(['L-Stick', 'RT', 'RB']);
     expect(keysOn('floss', 'pad')).toEqual(['A']);
     expect(keysOn('surge', 'pad')).toEqual(['Y']);
     expect(keysOn('scan', 'pad')).toEqual(['X']);
