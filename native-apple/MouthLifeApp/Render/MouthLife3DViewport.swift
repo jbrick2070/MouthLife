@@ -97,6 +97,9 @@ final class ArcadeInputFocus {
     }
 
     func resumeGamepad() { playfield?.resumeGamepad() }
+
+    /// The Controls sheet closed: the playfield takes the keyboard if play is live (lane X).
+    func focusPlayfield() { playfield?.syncKeyboardFocus() }
 }
 
 private struct ArcadeInputFocusKey: EnvironmentKey {
@@ -199,6 +202,8 @@ public final class InteractiveMetalSCNView: SCNView {
     private var liveKeyboardStage: (() -> ObjectIdentifier?)?
     private var keyboardSuspended = false
     private var keyboardFocusScheduled = false
+    /// Waiting for a sheet on its way out before asking again (lane X).
+    private var sheetWaitScheduled = false
     private var heldKeys: Set<Int> = []
     /// Only a real change of the playfield's size lets go of keys and the controller (F20).
     private var sizeGate = SizeChangeGate()
@@ -395,10 +400,22 @@ public final class InteractiveMetalSCNView: SCNView {
 
     /// The playfield may take key presses: a live stage at play, no sheet over it, no finale, the
     /// app active. A sheet's text field (the Restore code) always wins, because a sheet is up.
-    private var canOwnKeyboard: Bool {
-        guard let window, window.rootViewController?.presentedViewController == nil, !finaleShowing, !appResigning,
-              let keyboardStage, liveKeyboardStage?() == keyboardStage else { return false }
-        return !keyboardSuspended && controller?.arcadePaused == false
+    private var canOwnKeyboard: Bool { PlayfieldFocus.canOwn(focusFacts) }
+
+    /// What the playfield knows about who should hold the keyboard (lane X, `PlayfieldFocus`, shared
+    /// with the Mac). A sheet's text field always wins because the sheet is up.
+    private var focusFacts: PlayfieldFocusFacts {
+        var facts = PlayfieldFocusFacts()
+        guard let window else { return facts }
+        facts.windowKey = true
+        facts.appActive = !appResigning
+        facts.sheetUp = window.rootViewController?.presentedViewController != nil
+        facts.stageLive = keyboardStage != nil && liveKeyboardStage?() == keyboardStage
+        facts.suspended = keyboardSuspended
+        facts.paused = controller?.arcadePaused != false
+        facts.finale = finaleShowing
+        facts.playfieldFocused = isFirstResponder
+        return facts
     }
 
     private var ownsKeyboard: Bool { canOwnKeyboard && isFirstResponder }
@@ -429,13 +446,14 @@ public final class InteractiveMetalSCNView: SCNView {
     /// The playfield is first responder whenever it may own the keyboard (stage mount, after the
     /// pause card, the Controls sheet or the tutorial closes) and gives it up otherwise. Asked on the
     /// next turn of the main loop, after SwiftUI has finished presenting or dismissing.
-    private func syncKeyboardFocus() {
+    fileprivate func syncKeyboardFocus() {
         if canOwnKeyboard {
             guard !isFirstResponder, !keyboardFocusScheduled else { return }
             keyboardFocusScheduled = true
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 keyboardFocusScheduled = false
+                if waitForSheetToGo() { return }
                 guard canOwnKeyboard, !isFirstResponder, becomeFirstResponder() else { return }
                 // F21: the playfield is the focused item too, so a HUD button iPadOS had focused
                 // never takes Space (nothing happens where keyboard focus is not in use).
@@ -445,7 +463,25 @@ public final class InteractiveMetalSCNView: SCNView {
             if isFirstResponder { _ = resignFirstResponder() }
             // Paused, under a sheet or a finale: the system's focus may go to the card's buttons.
             if isFocused { setNeedsFocusUpdate() }
+            _ = waitForSheetToGo()
         }
+    }
+
+    /// A sheet still on its way out is all that keeps the playfield from the keyboard (the Controls
+    /// sheet closed by a controller's Resume, after the card has gone): ask again once its dismissal
+    /// has finished, or the keyboard stays dead until something else asks (lane X).
+    private func waitForSheetToGo() -> Bool {
+        guard !sheetWaitScheduled, let presented = window?.rootViewController?.presentedViewController,
+              PlayfieldFocus.waitsForSheet(focusFacts, sheetLeaving: presented.isBeingDismissed),
+              let transition = presented.transitionCoordinator else { return false }
+        sheetWaitScheduled = true
+        transition.animate(alongsideTransition: nil) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.sheetWaitScheduled = false
+                self?.syncKeyboardFocus()
+            }
+        }
+        return true
     }
 
     public override var canBecomeFirstResponder: Bool { canOwnKeyboard }
@@ -569,6 +605,8 @@ public final class InteractiveMetalSCNView: SCNView {
             return
         }
         ownerSinceUptime = ProcessInfo.processInfo.systemUptime
+        // A touch on the playfield takes the keyboard if play is live, as a click does on the Mac.
+        syncKeyboardFocus()
         let pt = touch.location(in: self)
         lastTouchPoint = pt
         controller?.handlePointerDown(at: pt, in: self)
@@ -679,7 +717,9 @@ final class MacArcadeKeyboardFocus {
     }
 
     func resumeGamepad() { playfield?.resumeGamepad() }
-    func focusPlayfield() { playfield?.requestKeyboardFocus() }
+    /// The HUD's "Focus the playfield" and the Controls sheet closing: the playfield takes the keyboard
+    /// if play is live (lane X).
+    func focusPlayfield() { playfield?.reclaimKeyboardFocus() }
 
     fileprivate func updateFocusIndicator() {
         // AppKit calls becomeFirstResponder before updating the window's firstResponder.
@@ -786,7 +826,9 @@ public final class InteractiveMetalSCNView: SCNView {
     private var liveKeyboardStage: (() -> ObjectIdentifier?)?
     private var keyboardLabel: String?
     private var keyboardSuspended = false
-    private var keyboardFocusRequested = false
+    private var keyboardReclaimScheduled = false
+    /// Hands this window's keys that land elsewhere during live play to the playfield (lane X).
+    private var strayKeyMonitor: Any?
     private var gamepad: StageGamepad?
     private var gamepadStage: ObjectIdentifier?
     private var liveGamepadStage: (() -> ObjectIdentifier?)?
@@ -883,11 +925,25 @@ public final class InteractiveMetalSCNView: SCNView {
         gamepad = nil
     }
 
-    private var canOwnKeyboard: Bool {
-        guard let window, window.isKeyWindow, window.attachedSheet == nil, NSApp.isActive,
-              let keyboardStage, liveKeyboardStage?() == keyboardStage else { return false }
-        return !keyboardSuspended && controller?.arcadePaused == false
+    /// What the playfield knows about who should hold the keyboard (lane X, `PlayfieldFocus`).
+    private var focusFacts: PlayfieldFocusFacts {
+        var facts = PlayfieldFocusFacts()
+        guard let window else { return facts }
+        facts.windowKey = window.isKeyWindow
+        facts.appActive = NSApp.isActive
+        facts.sheetUp = window.attachedSheet != nil
+        facts.stageLive = keyboardStage != nil && liveKeyboardStage?() == keyboardStage
+        facts.suspended = keyboardSuspended
+        facts.paused = controller?.arcadePaused != false
+        facts.finale = finaleShowing
+        let responder = window.firstResponder
+        facts.textInputFocused = (responder as? NSTextView).map { $0.isFieldEditor || $0.isEditable } == true
+            || (responder as? NSTextField)?.isEditable == true
+        facts.playfieldFocused = responder === self
+        return facts
     }
+
+    private var canOwnKeyboard: Bool { PlayfieldFocus.canOwn(focusFacts) }
 
     fileprivate var ownsKeyboard: Bool {
         canOwnKeyboard && window?.firstResponder === self
@@ -908,7 +964,6 @@ public final class InteractiveMetalSCNView: SCNView {
         if stageChanged {
             keyboardStage = stage
             keyboardSuspended = false
-            keyboardFocusRequested = eligible
         }
         if keyboardLabel != label {
             keyboardLabel = label
@@ -918,17 +973,15 @@ public final class InteractiveMetalSCNView: SCNView {
         guard stageChanged || wasEligible != eligible else { return }
         cancelKeyboard()
         setAccessibilityElement(eligible && !keyboardSuspended)
-        if !eligible {
-            keyboardFocusRequested = false
-            relinquishKeyboardFocus()
-        }
-        scheduleKeyboardFocus()
+        if !eligible { relinquishKeyboardFocus() }
+        // A stage mounting, or becoming live again after an overlay, a prompt or a sheet: the playfield
+        // takes the keyboard (lane X; before, only a new stage asked).
+        reclaimKeyboardFocus()
         focus?.updateFocusIndicator()
     }
 
     fileprivate func suspendKeyboard() {
         keyboardSuspended = true
-        keyboardFocusRequested = false
         cancelKeyboard()
         setAccessibilityElement(false)
         relinquishKeyboardFocus()
@@ -937,25 +990,69 @@ public final class InteractiveMetalSCNView: SCNView {
     fileprivate func resumeKeyboard() {
         keyboardSuspended = false
         setAccessibilityElement(keyboardLabel != nil)
-        requestKeyboardFocus()
+        // Resume, the layout notice's OK, a controller's Resume: play is live again.
+        reclaimKeyboardFocus()
     }
 
-    fileprivate func requestKeyboardFocus() {
-        guard canOwnKeyboard else { return }
-        keyboardFocusRequested = true
-        scheduleKeyboardFocus()
-    }
-
-    private func scheduleKeyboardFocus() {
-        guard keyboardFocusRequested else { return }
+    /// Whenever play is live and no sheet or text field needs the keyboard, the playfield is first
+    /// responder (lane X, `PlayfieldFocus.shouldReclaim`). Asked at every moment play may become live
+    /// again: Resume, the window becoming key, the app coming back, a sheet ending, the stage becoming
+    /// live. Asked on the next turn of the main loop, after SwiftUI has finished closing the card and
+    /// AppKit has put back the window's own first responder. Before, only a new stage or Resume asked,
+    /// once, and the owner's Space did nothing after System Settings until a click.
+    fileprivate func reclaimKeyboardFocus() {
+        guard !keyboardReclaimScheduled else { return }
+        keyboardReclaimScheduled = true
         Task { @MainActor [weak self] in
-            guard let self, canOwnKeyboard, keyboardFocusRequested, let window else { return }
-            keyboardFocusRequested = false
+            guard let self else { return }
+            keyboardReclaimScheduled = false
             // A field editor that kept focus across a transition owns its text and composition.
-            guard (window.firstResponder as? NSTextView)?.isFieldEditor != true else { return }
+            guard let window, PlayfieldFocus.shouldReclaim(focusFacts) else { return }
             window.makeFirstResponder(self)
             keyboardFocus?.updateFocusIndicator()
         }
+    }
+
+    /// A key that reached this window while something else is first responder during live play (SwiftUI
+    /// gave a HUD button its focus back as the card went, the window itself holds it): the playfield
+    /// takes the keyboard and the key acts at once, so the first Space scrubs and Space never presses
+    /// a focused button in play (`PlayfieldFocus.takesStrayKey`). Returns true when it took the key.
+    private func takeStrayKey(_ event: NSEvent) -> Bool {
+        guard event.window === window, let window, let controller else { return false }
+        let token: String?
+        switch event.type {
+        case .keyDown:
+            token = HID(macKeyCode: event.keyCode)?.token
+        case .flagsChanged:
+            // A bound Left Shift going down (a release always reaches the playfield that held it).
+            guard let change = ControlBindings.macModifierChange(keyCode: event.keyCode, modifierFlags: event.modifierFlags.rawValue),
+                  change.down else { return false }
+            token = change.hid.token
+        default:
+            return false
+        }
+        let shortcut = !event.modifierFlags.intersection(Self.shortcutModifiers).isEmpty
+        guard PlayfieldFocus.takesStrayKey(
+            focusFacts, token: token, shortcutModifiers: shortcut, bound: { controller.controlAction($0) != nil }
+        ), window.makeFirstResponder(self) else { return false }
+        keyboardFocus?.updateFocusIndicator()
+        if event.type == .keyDown { keyDown(with: event) } else { flagsChanged(with: event) }
+        return true
+    }
+
+    private func installStrayKeyMonitor() {
+        guard strayKeyMonitor == nil else { return }
+        strayKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
+            guard let self else { return event }
+            let taken = MainActor.assumeIsolated { self.takeStrayKey(event) }
+            return taken ? nil : event
+        }
+    }
+
+    private func removeStrayKeyMonitor() {
+        guard let strayKeyMonitor else { return }
+        NSEvent.removeMonitor(strayKeyMonitor)
+        self.strayKeyMonitor = nil
     }
 
     private func relinquishKeyboardFocus() {
@@ -1106,6 +1203,7 @@ public final class InteractiveMetalSCNView: SCNView {
         center.removeObserver(self, name: NSTextInputContext.keyboardSelectionDidChangeNotification, object: nil)
         center.removeObserver(self, name: PadCursorController.activeDidChange, object: nil)
         center.removeObserver(self, name: ControlsScreen.openedNotification, object: nil)
+        if newWindow == nil { removeStrayKeyMonitor() }
         if newWindow !== window {
             letGoOfMouse()
             cancelKeyboard()
@@ -1116,7 +1214,7 @@ public final class InteractiveMetalSCNView: SCNView {
         if let newWindow {
             center.addObserver(self, selector: #selector(gamepadAppWillResign), name: NSApplication.willResignActiveNotification, object: nil)
             center.addObserver(self, selector: #selector(gamepadSheetWillBegin), name: NSWindow.willBeginSheetNotification, object: newWindow)
-            center.addObserver(self, selector: #selector(gamepadSheetDidEnd), name: NSWindow.didEndSheetNotification, object: newWindow)
+            center.addObserver(self, selector: #selector(sheetDidEnd), name: NSWindow.didEndSheetNotification, object: newWindow)
             center.addObserver(self, selector: #selector(lostWindowInput), name: NSApplication.didResignActiveNotification, object: nil)
             center.addObserver(self, selector: #selector(lostWindowInput), name: NSWindow.didResignKeyNotification, object: newWindow)
             center.addObserver(self, selector: #selector(appReadyForInput), name: NSApplication.didBecomeActiveNotification, object: nil)
@@ -1150,6 +1248,7 @@ public final class InteractiveMetalSCNView: SCNView {
             gamepad?.attach()
             controller.onControlsRetabled = { [weak self] in self?.refreshGamepad() }
         }
+        if window != nil { installStrayKeyMonitor() }
         windowReadyForInput()
     }
 
@@ -1166,9 +1265,11 @@ public final class InteractiveMetalSCNView: SCNView {
         windowReadyForInput()
     }
 
+    /// The window became key or the app came back (System Settings in front, then back): the playfield
+    /// takes the keyboard back if play is live, with no click (lane X).
     @objc private func windowReadyForInput() {
         gamepad?.refresh()
-        scheduleKeyboardFocus()
+        reclaimKeyboardFocus()
         keyboardFocus?.updateFocusIndicator()
     }
 
@@ -1195,9 +1296,12 @@ public final class InteractiveMetalSCNView: SCNView {
         gamepad?.suspend()
     }
 
-    @objc private func gamepadSheetDidEnd() {
+    /// A sheet ended: the controller routes again, and the keyboard comes back to play if play is live
+    /// (the Controls sheet closed by a controller's Resume ends after the card has gone; lane X).
+    @objc private func sheetDidEnd() {
         gamepadSheetOpening = false
         gamepad?.refresh()
+        reclaimKeyboardFocus()
     }
 
     /// Forgets a held button and tells the scene it was released. A button let go of over another

@@ -130,4 +130,86 @@ final class PlayfieldFocusTests: XCTestCase {
         paused.paused = true
         XCTAssertFalse(takes(paused, "k:44"), "on the pause card Space presses the focused button")
     }
+
+    // MARK: The app's wiring (source text)
+
+    private func source(_ path: String) throws -> String {
+        try String(contentsOf: ControlMergeTests.root.appendingPathComponent(path), encoding: .utf8)
+    }
+
+    private func appkitViewport() throws -> String {
+        let view = try source("native-apple/MouthLifeApp/Render/MouthLife3DViewport.swift")
+        let start = try XCTUnwrap(view.range(of: "#elseif canImport(AppKit)"))
+        return String(view[start.upperBound...])
+    }
+
+    private func uikitViewport() throws -> String {
+        let view = try source("native-apple/MouthLifeApp/Render/MouthLife3DViewport.swift")
+        let start = try XCTUnwrap(view.range(of: "#if canImport(UIKit)"))
+        let end = try XCTUnwrap(view.range(of: "#elseif canImport(AppKit)"))
+        return String(view[start.upperBound..<end.lowerBound])
+    }
+
+    private func body(_ text: String, from needle: String, length: Int = 700) throws -> String {
+        let start = try XCTUnwrap(text.range(of: needle), needle)
+        return String(text[start.lowerBound...].prefix(length))
+    }
+
+    func testTheMacPlayfieldAsksTheRule() throws {
+        let view = try appkitViewport()
+        XCTAssertTrue(view.contains("PlayfieldFocus.canOwn(focusFacts)"), "canOwnKeyboard is the shared rule")
+        XCTAssertTrue(view.contains("PlayfieldFocus.shouldReclaim(focusFacts)"))
+        XCTAssertFalse(view.contains("keyboardFocusRequested"), "no one-shot request: every trigger asks the rule")
+    }
+
+    func testTheMacPlayfieldTakesTheKeyboardBackAtEveryTrigger() throws {
+        let view = try appkitViewport()
+        for (needle, name) in [
+            ("fileprivate func resumeKeyboard()", "Resume, the layout notice's OK"),
+            ("@objc private func windowReadyForInput()", "the window becoming key, the app coming back"),
+            ("@objc private func appReadyForInput()", "the app coming back"),
+            ("@objc private func sheetDidEnd()", "a sheet ending (Controls closed by a controller Resume)"),
+            ("fileprivate func configureKeyboard(", "the stage becoming live after an overlay"),
+        ] {
+            let text = try body(view, from: needle, length: 1500)
+            XCTAssertTrue(text.contains("reclaimKeyboardFocus()") || text.contains("windowReadyForInput()"), name)
+        }
+        XCTAssertTrue(view.contains("selector: #selector(sheetDidEnd), name: NSWindow.didEndSheetNotification"))
+        XCTAssertTrue(view.contains("selector: #selector(windowReadyForInput), name: NSWindow.didBecomeKeyNotification"))
+        XCTAssertTrue(view.contains("selector: #selector(appReadyForInput), name: NSApplication.didBecomeActiveNotification"))
+        let hub = try source("native-apple/MouthLifeApp/Render/MouthLife3DViewport.swift")
+        XCTAssertTrue(hub.contains("func focusPlayfield() { playfield?.reclaimKeyboardFocus() }"))
+    }
+
+    func testAMacKeyThatLandsElsewhereInPlayGoesToThePlayfield() throws {
+        let view = try appkitViewport()
+        XCTAssertTrue(view.contains("NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged])"))
+        XCTAssertTrue(view.contains("NSEvent.removeMonitor("))
+        let take = try body(view, from: "private func takeStrayKey(", length: 1800)
+        XCTAssertTrue(take.contains("event.window === window"), "only this window's keys")
+        XCTAssertTrue(take.contains("PlayfieldFocus.takesStrayKey("))
+        XCTAssertTrue(take.contains("window.makeFirstResponder(self)"))
+        XCTAssertTrue(take.contains("keyDown(with: event)"), "the key acts at once: the first Space scrubs")
+    }
+
+    func testThePauseCardLeavesNoSwiftUIFocusBehind() throws {
+        let hud = try source("native-apple/MouthLifeApp/UI/ArcadeHudView.swift")
+        let close = try body(hud, from: "private func closePauseCard()", length: 1200)
+        for state in ["resumeFocused", "layoutOkFocused", "controlsFocused", "useLeftShiftFocused", "leftShiftToggleFocused"] {
+            XCTAssertTrue(close.contains("\(state) = false"), state)
+        }
+        // The Controls sheet closing (by a controller Resume too) hands the keyboard back to play.
+        let sheet = try body(hud, from: ".sheet(isPresented: $controlsOpen, onDismiss: {", length: 600)
+        XCTAssertTrue(sheet.contains("keyboardFocus?.focusPlayfield()"))
+    }
+
+    func testTheIOSPlayfieldAsksTheRuleAndWaitsForALeavingSheet() throws {
+        let view = try uikitViewport()
+        XCTAssertTrue(view.contains("PlayfieldFocus.canOwn(focusFacts)"))
+        XCTAssertTrue(view.contains("PlayfieldFocus.waitsForSheet("))
+        XCTAssertTrue(view.contains("transitionCoordinator"), "asks again once the sheet has gone")
+        XCTAssertTrue(view.contains("func focusPlayfield() { playfield?.syncKeyboardFocus() }"))
+        let touch = try body(view, from: "public override func touchesBegan(", length: 1400)
+        XCTAssertTrue(touch.contains("syncKeyboardFocus()"), "a touch on the playfield takes the keyboard, as a click does on the Mac")
+    }
 }
