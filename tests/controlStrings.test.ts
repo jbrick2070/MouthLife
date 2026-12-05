@@ -314,9 +314,13 @@ describe('controls strings in every language (A31)', () => {
   it('Korean templates put no fixed particle straight after a label slot (the right one depends on the label)', () => {
     const ko: Record<string, string> = JSON.parse(readFileSync(join(ROOT, 'src/i18n/locales/ko.json'), 'utf8'));
     for (const english of [...Object.values(SHIP2_23C_TEMPLATES), ...Object.values(SHIP2_PENDING_STRINGS)]) {
-      expect(ko[english], english).not.toMatch(/\{\d\}(을|를|이|가|은|는)(?!\()/);
+      // "[{0}]로" counts too: the bracket does not change which particle the label needs.
+      expect(ko[english], english).not.toMatch(/\{\d\}\]?(을|를|이|가|은|는|와|과|으로|로)(?!\()/);
     }
     expect(ko['🌊 Surge is full! Press {0} or tap Surge to blast a fluoride wave.']).toContain('{0}을(를) 누르거나');
+    // The two seal goals named the key with a fixed 로 ("오른쪽 클릭로"); they now put the key after 불소 파동.
+    expect(ko['Almost clean! Fire Fluoride Surge [{0}] to seal!']).toContain('불소 파동 [{0}] ');
+    expect(ko['Fire Fluoride Surge [{0}] to seal final district!']).toContain('불소 파동 [{0}] ');
   });
 
   it('the native catalogs carry them too', () => {
