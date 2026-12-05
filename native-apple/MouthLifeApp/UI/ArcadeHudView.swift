@@ -138,6 +138,15 @@ public struct ArcadeHudView: View {
 
     private func closePauseCard() {
         if let pauseCard { keyboardFocus?.unmountPauseCard(pauseCard) }
+        #if os(macOS)
+        // No SwiftUI focus is left on the card's buttons as it goes, so nothing hands it to a HUD button
+        // over the playfield taking the keyboard back (lane X).
+        resumeFocused = false
+        layoutOkFocused = false
+        controlsFocused = false
+        useLeftShiftFocused = false
+        leftShiftToggleFocused = false
+        #endif
         pauseCard = nil
         // Resuming without OK or "Change controls" leaves the notice for the next stage.
         layoutNoticeShown = false
@@ -567,6 +576,9 @@ public struct ArcadeHudView: View {
             #if os(macOS)
             if isPausedSheet { controlsFocused = true }
             #endif
+            // Closed with the card already gone (a controller's Resume): the keyboard comes back to play
+            // (the playfield asks `PlayfieldFocus`; nothing happens while the card is still up; lane X).
+            keyboardFocus?.focusPlayfield()
         }) {
             ControlsScreen(
                 placement: .sheet,
