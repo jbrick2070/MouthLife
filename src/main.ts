@@ -51,7 +51,6 @@ import {
   controlsScreenGamepadSample,
   dismissControlsScreen,
   isControlsScreenOpen,
-  webControlTable,
   webGuideEnv,
   webPadFamily,
 } from './ui/ControlsOverlay';
@@ -489,7 +488,7 @@ function bootstrapMouthLife(): void {
       pad: input.getGamepadInfo(),
       lastGameplayInput: input.getLastGameplayInput(),
     }),
-    getTable: () => webControlTable(),
+    getTable: () => input.getControlTable(),
     getPadFamily: () => webPadFamily(input.getGamepadInfo()),
     onMac: () => runsOnMac(navigator),
     translate: (english) => uiTranslator.t(english),

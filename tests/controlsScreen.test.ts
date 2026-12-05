@@ -16,7 +16,7 @@ import {
   padDisplayName,
   webPadHost,
 } from '../src/ui/controlsScreen';
-import { ControlsOverlay } from '../src/ui/ControlsOverlay';
+import { ControlsOverlay, webControlTable } from '../src/ui/ControlsOverlay';
 
 // Slice 2.2g-b: the web Controls screen (A36, A37 web). jsdom is not part of this repository, so the
 // screen's markup is a pure function checked here as text, its controller and option logic is
@@ -369,6 +369,51 @@ describe('Controls screen logic (A36)', () => {
   });
 });
 
+describe('the screen reads the table in force, not storage (W1)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const shiftChip = /<kbd class="controls-chip">Left Shift<\/kbd>/;
+
+  it('with storage writes failing, a Left Shift turned on for the visit shows on the Scrub row', () => {
+    const failing = { getItem: () => null, setItem: () => { throw new Error('QuotaExceededError'); }, removeItem: () => {} };
+    vi.stubGlobal('localStorage', failing);
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { localStorage: failing }));
+    const input = new InputManager(new EventTarget() as unknown as HTMLCanvasElement);
+    input.setScrubWithLeftShift(true);
+    expect(input.isScrubWithLeftShift()).toBe(true);
+    // Nothing was stored, so storage still reads the table without Left Shift; play uses it anyway.
+    expect(webControlTable().kbm.scrub).not.toContain('k:225');
+    expect(input.getControlTable().kbm.scrub).toContain('k:225');
+    const { deps } = fakeDeps();
+    const screen = new ControlsOverlay(
+      { ...deps, isLeftShift: () => input.isScrubWithLeftShift(), getTable: () => input.getControlTable() },
+      { onClose: vi.fn() }
+    );
+    expect(screen.model().leftShift).toBe(true);
+    expect(screen.model().table.kbm.scrub).toContain('k:225');
+    expect(controlsScreenHtml(screen.model())).toMatch(shiftChip);
+  });
+
+  it("the screen's Mute and Full screen pass-through reads the host's table", () => {
+    vi.stubGlobal('localStorage', { getItem: () => null });
+    vi.stubGlobal('HTMLElement', class {});
+    // The host's table has Mute on N (k:17); storage has nothing, so N is not global there.
+    const live = effectiveTable(parseControlModel('{"v":1,"kbm":{"mute":["k:17"]}}'), 'web', 'legacy');
+    expect(live.kbm.mute).toEqual(['k:17']);
+    const { deps } = fakeDeps();
+    const screen = new ControlsOverlay({ ...deps, getEnv: () => env({ keyboardSeen: true }), getTable: () => live }, { onClose: vi.fn() });
+    const inner = screen as unknown as { backdrop: unknown; keyHandler: (e: KeyboardEvent) => void };
+    inner.backdrop = { querySelector: () => null, contains: () => false };
+    const press = (code: string, key: string) => {
+      const e = { isTrusted: true, code, key, repeat: false, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false,
+        target: null, stopPropagation: vi.fn(), preventDefault: vi.fn() };
+      inner.keyHandler(e as unknown as KeyboardEvent);
+      return e;
+    };
+    expect(press('KeyN', 'n').stopPropagation).not.toHaveBeenCalled();
+    expect(press('KeyM', 'm').stopPropagation).toHaveBeenCalled();
+  });
+});
+
 describe('the screen owns the controller while open (InputManager hook)', () => {
   function pad(pressed: number[] = []): GamepadLike {
     return { axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: pressed.includes(i), value: 0 })) };
@@ -440,5 +485,12 @@ describe('entry points and wiring (A36, source)', () => {
     expect(main).toContain('input.onOverlayGamepadSample = (sample) => controlsScreenGamepadSample(sample);');
     expect(main).toMatch(/const handleNativeBack = \(\): void => \{\s*if \(closeControlsScreen\(\)/);
     expect(main).toMatch(/isControlsScreenOpen\(\)/);
+  });
+  it("the screen and How to Play's key guard read InputManager's live table (W1)", () => {
+    const main = read('src/main.ts');
+    expect(main).toContain('getTable: () => input.getControlTable(),');
+    expect(main).not.toContain('getTable: () => webControlTable()');
+    const overlay = read('src/ui/ControlsOverlay.ts');
+    expect(overlay).not.toMatch(/globalKeyAction\([^)]*webControlTable\(\)/);
   });
 });

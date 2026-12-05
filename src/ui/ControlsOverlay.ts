@@ -268,7 +268,8 @@ export class ControlsOverlay {
     if (e.isTrusted) this.clearControllerFocus();
     if (e.isTrusted) this.setFooter('keys');
     // Global M and F keep working; nothing else reaches the HUD, Home or the game under the screen.
-    const global = globalKeyAction(e, e.target, webControlTable()) !== null;
+    // The host's table is the one in force (InputManager's, also when storage could not keep a change).
+    const global = globalKeyAction(e, e.target, this.deps.getTable()) !== null;
     if (!global) e.stopPropagation();
     if (e.isTrusted && !this.keyboardSeen) {
       this.keyboardSeen = true;
@@ -487,9 +488,10 @@ export function controlsScreenGamepadSample(snap: GamepadSnapshot): boolean {
  */
 function openHostTutorial(returnFocus: HTMLElement | null, input: GuideInput): void {
   if (!hostDeps || tutorial || typeof document === 'undefined') return;
+  const deps = hostDeps;
   const reopen = lastOpenOptions;
   const guard = (e: KeyboardEvent): void => {
-    const global = globalKeyAction(e, e.target, webControlTable()) !== null;
+    const global = globalKeyAction(e, e.target, deps.getTable()) !== null;
     if (!global) e.stopPropagation();
   };
   window.addEventListener('keydown', guard, true);
