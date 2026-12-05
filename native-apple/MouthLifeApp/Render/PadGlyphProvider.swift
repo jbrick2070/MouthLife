@@ -29,7 +29,7 @@ enum PadGlyphProvider {
 
     /// The view the stage reads for a controller (slice 2.9, F9): unmapped once the controls settings
     /// have controller overrides and the controller has an unmapped view, else mapped. iPhone and iPad
-    /// do not read the controls settings in this release, so theirs is mapped.
+    /// have no controller play until 3.4, so theirs is mapped.
     static func source(_ controller: GCController) -> PadInputSource {
         #if os(macOS)
         return PadInputSource.choose(model: ControlModel.parse(ControlSettingsStore().raw()),
@@ -91,7 +91,8 @@ enum PadSourceNoteProvider {
 
 /// The legends' context (slice 2.5): the live table, the layout's labels, the controller family and
 /// the catalog, for a legend scheme. The HUD, the tutorial and the Controls screen read it, so they
-/// never disagree with the game. iPhone and iPad: their table, US labels and the generic family.
+/// never disagree with the game. iPhone and iPad (3.3, 3.4): the iOS table, the labels learned from
+/// the keys pressed (`IOSKeyLabelProvider`; US labels until then) and the controller's family.
 @MainActor
 enum ControlLegendProvider {
     private static var cachedRaw: String??
@@ -121,7 +122,35 @@ enum ControlLegendProvider {
                                    scheme: scheme, labeler: labeler,
                                    defaults: StageControls.defaultsTable(model: model, platform: .mac))
         #else
-        return StageLegend.Context.fallback(platform: .ios, scheme: scheme, translate: { L10n.t($0) })
+        let raw = ControlSettingsStore().raw()
+        let model = model(raw)
+        let labeler = ControlLabeler(
+            family: PadGlyphProvider.family(choice: model.padGlyphs),
+            learned: IOSKeyLabelProvider.shared.labels,
+            translate: { L10n.t($0) }
+        )
+        return StageLegend.Context(table: ControlBindings.effectiveTable(model, platform: .ios, version: ControlModel.defaultsVersion),
+                                   scheme: scheme, labeler: labeler,
+                                   defaults: StageControls.defaultsTable(model: model, platform: .ios))
         #endif
     }
 }
+
+#if os(iOS)
+/// The printed labels of the keys pressed on an iPad or iPhone keyboard (slice 3.3; DESIGN §2.9, F17):
+/// iOS has no API that reads the layout, so the label of each key is learned from
+/// `UIKey.charactersIgnoringModifiers` when it is pressed with no modifiers (`IOSKeyboard.learnedLabel`)
+/// and kept in memory for this run. Keys not pressed yet show the US label. Main actor only.
+@MainActor
+final class IOSKeyLabelProvider {
+    static let shared = IOSKeyLabelProvider()
+    /// Labels by token (`k:<HID>`).
+    private(set) var labels: [String: String] = [:]
+
+    func learn(token: String, characters: String, modifierFlags: Int) {
+        guard let label = IOSKeyboard.learnedLabel(characters: characters, modifierFlags: modifierFlags),
+              labels[token] != label else { return }
+        labels[token] = label
+    }
+}
+#endif

@@ -14,9 +14,9 @@ public struct ProfileAndSettingsSheet: View {
     @State private var voiceCoachEnabled: Bool
     @State private var coachLanguage: CoachLanguage
     @State private var reducedMotion: Bool
-    #if os(macOS)
-    /// "Scrub automatically while moving" (this Mac's controls settings, not the save).
+    /// "Scrub automatically while moving" (this device's controls settings, not the save).
     @State private var scrubWhileMoving: Bool
+    #if os(macOS)
     @State private var scrubWithLeftShift: Bool
     /// The Shift warning is open: Left Shift was asked for and is not yet confirmed.
     @State private var shiftWarnOpen = false
@@ -113,8 +113,8 @@ public struct ProfileAndSettingsSheet: View {
         _voiceCoachEnabled = State(initialValue: voiceCoachEnabled)
         _coachLanguage = State(initialValue: coachLanguage)
         _reducedMotion = State(initialValue: reducedMotion)
-        #if os(macOS)
         _scrubWhileMoving = State(initialValue: scrubWhileMoving)
+        #if os(macOS)
         _scrubWithLeftShift = State(initialValue: scrubWithLeftShift)
         #endif
         _includeRinse = State(initialValue: includeRinse)
@@ -143,7 +143,6 @@ public struct ProfileAndSettingsSheet: View {
         self.onEraseSave = onEraseSave
     }
 
-    #if os(macOS)
     /// "Scrub automatically while moving": this toggle and the Controls screen's Scrub choice are one
     /// value, and either one tells the coordinator.
     private var scrubAutoBinding: Binding<Bool> {
@@ -152,6 +151,8 @@ public struct ProfileAndSettingsSheet: View {
             onChangeScrubWhileMoving(on)
         })
     }
+
+    #if os(macOS)
 
     /// Left Shift from the Controls screen (its own row shows the Shift warning first).
     private var leftShiftBinding: Binding<Bool> {
@@ -168,8 +169,8 @@ public struct ProfileAndSettingsSheet: View {
         #if os(macOS)
         ControlsScreen(placement: .pushed, scrubAuto: scrubAutoBinding, leftShift: leftShiftBinding, reduceMotion: reducedMotion, onDemoSound: onTutorialDemoSound)
         #else
-        // iPhone and iPad have no keyboard play in this release: no Scrub choice, no Left Shift.
-        ControlsScreen(placement: .pushed, scrubAuto: .constant(false), leftShift: .constant(false), reduceMotion: reducedMotion, onDemoSound: onTutorialDemoSound)
+        // iPhone and iPad (3.3): the Scrub choice, no Left Shift.
+        ControlsScreen(placement: .pushed, scrubAuto: scrubAutoBinding, leftShift: .constant(false), reduceMotion: reducedMotion, onDemoSound: onTutorialDemoSound)
         #endif
     }
 
@@ -297,12 +298,12 @@ public struct ProfileAndSettingsSheet: View {
                             .onChange(of: reducedMotion) { _, next in
                                 onChangeReducedMotion(next)
                             }
-                        #if os(macOS)
                         // Keyboard and controller players: moving scrubs, no button to hold (web twin:
-                        // #btn-toggle-auto-scrub). iPhone and iPad have no keyboard play in this release.
+                        // #btn-toggle-auto-scrub). On iPad and iPhone too since 3.3.
                         Toggle(L10n.t("Scrub automatically while moving"), isOn: scrubAutoBinding)
                             .font(.system(.subheadline, design: .rounded, weight: .medium))
                             .tint(MLTheme.cyanAccent)
+                        #if os(macOS)
                         leftShiftRow
                         #endif
                         // Every control and its options (§2.13), on every OS; the toggles above stay.

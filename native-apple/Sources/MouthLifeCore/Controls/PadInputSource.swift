@@ -1,7 +1,7 @@
 import Foundation
 
 /// Which view of the Apple controller the stage reads (slice 2.9, F9; DESIGN §2.11). Pure: the app's
-/// adapter (`MacStageGamepad`) asks it on every route change.
+/// adapter (`StageGamepad`) asks it on every route change.
 ///
 /// - With no controller overrides in the controls settings, the **mapped** profile
 ///   (`GCExtendedGamepad`, today's path), so a remap made in System Settings is honoured.

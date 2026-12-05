@@ -99,7 +99,7 @@ final class StageAutoScrubToggleTests: XCTestCase {
     func testTheKeyboardMouseAndControllerForwardTheAction() throws {
         let view = try source("native-apple/MouthLifeApp/Render/MouthLife3DViewport.swift")
         XCTAssertTrue(view.contains("controller?.controlsImmediate(action, lane: lane)"), "keys and mouse buttons forward it")
-        let pad = try source("native-apple/MouthLifeApp/Render/MacStageGamepad.swift")
+        let pad = try source("native-apple/MouthLifeApp/Render/StageGamepad.swift")
         XCTAssertTrue(pad.contains("scene.controlsImmediate(action, lane: .pad)"), "the controller forwards it")
     }
 

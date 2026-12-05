@@ -1,11 +1,11 @@
 import Foundation
 
 // Which screen owns the one controller now (slice 2.8b wiring; DESIGN §2.11, §2.13, §5.6; spike:
-// docs/controls-2.8b-spike.md; pre-code nav §1.3). The app has a single pad owner (the Mac's
-// `MacStageGamepad`); every element handler is set there, for one route at a time. This file is the
-// pure part of that owner: the arbitration between its routes, the pause card's cursor ids, and the
-// menu sample a route hands its screen's cursor. A change of route re-baselines the controller, so
-// whatever is held across it needs a fresh press (§5.6).
+// docs/controls-2.8b-spike.md; pre-code nav §1.3). The app has a single pad owner
+// (`StageGamepad`, on the Mac, iPad and iPhone); every element handler is set there, for one route at
+// a time. This file is the pure part of that owner: the arbitration between its routes, the pause
+// card's cursor ids, and the menu sample a route hands its screen's cursor. A change of route
+// re-baselines the controller, so whatever is held across it needs a fresh press (§5.6).
 
 /// The route the controller belongs to.
 public enum PadRouteChoice: Equatable, Sendable {

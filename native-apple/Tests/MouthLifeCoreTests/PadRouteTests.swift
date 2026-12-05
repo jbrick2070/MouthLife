@@ -4,7 +4,7 @@ import XCTest
 
 /// Slice 2.8b wiring on the Mac: which screen owns the one controller (`PadRoute`), the pause card's
 /// cursor ids, and the handoffs between the stage route and the menu routes. The adapter
-/// (`MacStageGamepad`) only reads the controller and calls these; X14 with a synthetic controller and
+/// (`StageGamepad`) only reads the controller and calls these; X14 with a synthetic controller and
 /// M12 with a real one are for QA and the owner.
 final class PadRouteTests: XCTestCase {
     // MARK: Route arbitration
@@ -209,7 +209,7 @@ final class PadRouteTests: XCTestCase {
     }
 
     func testThePadOwnerFeedsTheCursorOfTheScreenThatOwnsIt() throws {
-        let pad = try source("native-apple/MouthLifeApp/Render/MacStageGamepad.swift")
+        let pad = try source("native-apple/MouthLifeApp/Render/StageGamepad.swift")
         for needle in [
             "case controls(ObjectIdentifier)",                  // the Controls screen is a menu screen of the one owner
             ".enter(MenuPadSample(",                            // entry: re-baseline with fresh-press arming

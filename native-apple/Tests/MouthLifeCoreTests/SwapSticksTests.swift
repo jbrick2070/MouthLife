@@ -92,7 +92,7 @@ final class SwapSticksTests: XCTestCase {
     }
 
     func testTheStageRouteAndTheScreenReadTheOption() throws {
-        let pad = try source("native-apple/MouthLifeApp/Render/MacStageGamepad.swift")
+        let pad = try source("native-apple/MouthLifeApp/Render/StageGamepad.swift")
         XCTAssertTrue(pad.contains("sampler.swapSticks = route.swapSticks"))
         XCTAssertTrue(pad.contains("next.swapSticks = "), "a change of the option re-primes the stage route")
         let screen = try source("native-apple/MouthLifeApp/UI/Sheets/ControlsScreen.swift")

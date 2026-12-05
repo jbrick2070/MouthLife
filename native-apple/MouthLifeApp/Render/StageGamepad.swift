@@ -22,7 +22,7 @@ import QuartzCore
 /// the cursor is entered with what is held then, so a button held across it needs a fresh press: an A
 /// held from the card into Controls activates nothing, and an A held through Resume never Flosses.
 @MainActor
-final class MacStageGamepad {
+final class StageGamepad {
     struct Route: Equatable {
         enum Kind: Equatable {
             case stage

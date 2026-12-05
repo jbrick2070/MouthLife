@@ -44,6 +44,8 @@ struct ControlsScreen: View {
     @State private var chosenInput: ControlsGuide.Input?
     @State private var padName: String?
     @State private var padFamily: PadFamily = .generic
+    /// A hardware keyboard is attached (iPad and iPhone: `GCKeyboard.coalesced`, read only for presence).
+    @State private var keyboardAttached = ControlsScreen.keyboardPresent
     @State private var tutorialOpen = false
     /// The controller's cursor over this screen (2.8b): the navigator owns it, not `@FocusState`.
     @StateObject private var cursor = PadCursorController()
@@ -96,8 +98,10 @@ struct ControlsScreen: View {
     private var env: ControlsGuide.Env {
         var env = ControlsGuide.Env(platform: platform)
         env.padName = padName
-        env.keyboardSeen = platform == .mac
+        env.keyboardSeen = platform == .mac || keyboardAttached
         env.lastGameplayInput = startInput
+        // iPad and iPhone: Keyboard & Mouse beside Touch (3.3; the Controller section comes in 3.4).
+        env.iosKeyboard = true
         return env
     }
 
@@ -201,10 +205,9 @@ struct ControlsScreen: View {
     /// Shift on Scrub is one of them).
     private var table: BindingTable { remap.table }
 
-    /// The section's remap class: Keyboard & Mouse or Controller on the Mac. Touch is not
-    /// remappable, and iPhone and iPad gain their keyboard and controller sections in 3.3 and 3.4.
+    /// The section's remap class: Keyboard & Mouse or Controller, on the Mac, iPad and iPhone (3.3,
+    /// 3.4). Touch is not remappable.
     private var remapClass: BindingClass? {
-        guard platform == .mac else { return nil }
         switch input {
         case .kbm: return .kbm
         case .pad: return .pad
@@ -220,12 +223,19 @@ struct ControlsScreen: View {
         #endif
     }
 
-    /// The stored controls value. iPhone and iPad neither read nor write it in this release.
+    /// The stored controls value (`mouthlife.controls.v1`, this device only), on every OS.
     private static func storedRaw() -> String? {
+        UserDefaults.standard.string(forKey: ControlSettings.storageKey)
+    }
+
+    /// A hardware keyboard is attached: always on the Mac; on iPad and iPhone `GCKeyboard.coalesced`.
+    private static var keyboardPresent: Bool {
         #if os(macOS)
-        return UserDefaults.standard.string(forKey: ControlSettings.storageKey)
+        return true
+        #elseif canImport(GameController)
+        return GCKeyboard.coalesced != nil
         #else
-        return nil
+        return false
         #endif
     }
 
@@ -325,6 +335,11 @@ struct ControlsScreen: View {
         #if canImport(GameController)
         .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidConnect)) { _ in refreshPad(switchTo: true) }
         .onReceive(NotificationCenter.default.publisher(for: .GCControllerDidDisconnect)) { _ in refreshPad(switchTo: false) }
+        #endif
+        #if os(iOS)
+        // Attaching a keyboard switches the screen to Keyboard & Mouse once and says so (I4).
+        .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidConnect)) { _ in refreshKeyboard(switchTo: true) }
+        .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidDisconnect)) { _ in refreshKeyboard(switchTo: false) }
         #endif
     }
 
@@ -891,6 +906,14 @@ struct ControlsScreen: View {
             }
             panelButton(t(ControlsScreenCopy.chooseFromList), id: ControlsScreenIDs.captureList, primary: true) { remap.chooseFromList() }
             panelButton(t("Cancel"), id: ControlsScreenIDs.captureCancel) { remap.cancel() }
+            #if os(iOS)
+            if target.cls == .kbm {
+                // iPad and iPhone read the next key here (3.3); Esc and Cmd-. cancel.
+                IOSKeyCapture(choose: { token in edit { $0.choose(token) } }, cancel: { remap.cancel() })
+                    .frame(width: 1, height: 1)
+                    .accessibilityHidden(true)
+            }
+            #endif
         case let .list(target):
             panelText(ControlsScreenCopy.listTitle(actionName(target.action), t: t), title: true)
             ScrollView {
@@ -1015,14 +1038,14 @@ struct ControlsScreen: View {
         let outcome = body(&next)
         remap = next
         guard outcome == .stored else { return }
-        #if os(macOS)
         UserDefaults.standard.set(remap.raw, forKey: ControlSettings.storageKey)
         // The Settings toggles and the pause line show the same stored value: tell their owner.
         let settings = ControlSettings.parse(remap.raw)
         if scrubAuto != settings.scrubWhileMoving { scrubAuto = settings.scrubWhileMoving }
+        #if os(macOS)
         if leftShift != settings.scrubWithLeftShift { leftShift = settings.scrubWithLeftShift }
-        NotificationCenter.default.post(name: ControlsRemap.changedNotification, object: nil)
         #endif
+        NotificationCenter.default.post(name: ControlsRemap.changedNotification, object: nil)
         if let announcement = remap.announcement {
             let text = ControlsScreenCopy.announcementText(announcement, family: padFamily, t: t)
             lastResult = text
@@ -1301,7 +1324,7 @@ struct ControlsScreen: View {
     /// has moved the cursor (2.8b), else the Mac's keyboard; touch has no footer.
     @ViewBuilder
     private var footer: some View {
-        let footerInput: ControlsGuide.Input? = cursor.showsOutline ? .pad : platform == .mac ? .kbm : nil
+        let footerInput: ControlsGuide.Input? = cursor.showsOutline ? .pad : keyboardAttached ? .kbm : nil
         if let footerInput, let text = ControlsScreenCopy.footerText(footerInput, family: padFamily, t: t) {
             Text(text)
                 .font(.system(.footnote, design: .rounded, weight: .semibold))
@@ -1321,6 +1344,18 @@ struct ControlsScreen: View {
             .accessibilityAddTraits(.isHeader)
     }
 
+    /// Reads whether a keyboard is attached (iPad and iPhone). One connecting while the screen is open
+    /// switches it to Keyboard & Mouse and says so (§2.13, I4).
+    private func refreshKeyboard(switchTo: Bool) {
+        keyboardAttached = Self.keyboardPresent
+        if switchTo, keyboardAttached, inputs.contains(where: { $0.input == .kbm }), input != .kbm {
+            chosenInput = .kbm
+            AccessibilityNotification.Announcement(
+                ControlsScreenCopy.context(t(ControlsScreenCopy.title), t(ControlsScreenCopy.inputName(.kbm)), t: t)
+            ).post()
+        }
+    }
+
     /// Reads the connected controller. A controller connecting while the screen is open switches it
     /// to the Controller section and says so (§2.13), where the device has one.
     private func refreshPad(switchTo: Bool) {
@@ -1338,6 +1373,67 @@ struct ControlsScreen: View {
         #endif
     }
 }
+
+#if os(iOS)
+/// Reads the next key while a keyboard row's capture prompt is open on iPad and iPhone (slice 3.3): by
+/// physical key (`HID(uiKeyCode:)`), so any layout gives the same token, and only while the prompt
+/// shows (it takes first responder as it appears; nothing is read outside the app). Esc and Cmd-.
+/// cancel; other Cmd shortcuts go on up. The press that opened the prompt is already down, so it is
+/// never captured.
+private struct IOSKeyCapture: UIViewRepresentable {
+    let choose: (String) -> Void
+    let cancel: () -> Void
+
+    func makeUIView(context: Context) -> CaptureView {
+        let view = CaptureView()
+        view.choose = choose
+        view.cancel = cancel
+        return view
+    }
+
+    func updateUIView(_ view: CaptureView, context: Context) {
+        view.choose = choose
+        view.cancel = cancel
+    }
+
+    static func dismantleUIView(_ view: CaptureView, coordinator: ()) {
+        _ = view.resignFirstResponder()
+    }
+
+    final class CaptureView: UIView {
+        var choose: (String) -> Void = { _ in }
+        var cancel: () -> Void = {}
+
+        override var canBecomeFirstResponder: Bool { true }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            Task { @MainActor [weak self] in _ = self?.becomeFirstResponder() }
+        }
+
+        override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            var passed = Set<UIPress>()
+            for press in presses {
+                guard let key = press.key else {
+                    passed.insert(press)
+                    continue
+                }
+                let command = key.modifierFlags.rawValue & IOSKeyboard.commandMask != 0
+                if key.keyCode == .keyboardEscape || (command && key.charactersIgnoringModifiers == ".") {
+                    cancel()
+                } else if command {
+                    passed.insert(press)
+                } else if let hid = HID(uiKeyCode: key.keyCode.rawValue) {
+                    // Refused keys (Tab, a modifier) come back as a refusal the prompt shows.
+                    choose(hid.token)
+                }
+            }
+            if !passed.isEmpty { super.pressesBegan(passed, with: event) }
+        }
+    }
+}
+#endif
 
 private struct HelpText: ViewModifier {
     func body(content: Content) -> some View {

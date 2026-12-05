@@ -16,9 +16,9 @@ public struct RootContentView: View {
     #if os(iOS)
     /// The iPhone Duo's hinge (nil on every other device), for Home's mouth.
     @State private var hinge: DuoHingeReading?
-    #elseif os(macOS)
-    @State private var arcadeKeyboardFocus = MacArcadeKeyboardFocus()
     #endif
+    /// The stage's keyboard and controller hub (the Mac's keyboard focus; iPad and iPhone since 3.3).
+    @State private var arcadeKeyboardFocus = ArcadeInputFocus()
 
     public init(coordinator: AppCoordinator) {
         self.coordinator = coordinator
@@ -188,9 +188,7 @@ public struct RootContentView: View {
                 // Rebuild every screen when the language changes, so all text is translated again
                 // (the overlays only: the 3D view stays as it is).
                 .id(coordinator.coachLanguage)
-                #if os(macOS)
-                .environment(\.macArcadeKeyboardFocus, arcadeKeyboardFocus)
-                #endif
+                .environment(\.arcadeInputFocus, arcadeKeyboardFocus)
         }
         #if os(macOS)
         .overlay {
@@ -244,30 +242,26 @@ public struct RootContentView: View {
     }
 
     private var sceneViewport: MouthLife3DViewport {
-        #if os(macOS)
         var viewport = MouthLife3DViewport(
             controller: coordinator.sceneController,
             paused: coordinator.finale != nil,
             quality: coordinator.pictureQuality
         )
+        #if os(macOS)
         viewport.keyboardFocus = arcadeKeyboardFocus
-        viewport.keyboardStage = mountedKeyboardStage
-        viewport.liveKeyboardStage = { liveKeyboardStage }
         // Observe modal and completion changes even before the viewport receives another key.
         viewport.keyboardLabel = liveKeyboardStage != nil ? L10n.t("Playfield") : nil
+        #else
+        viewport.inputFocus = arcadeKeyboardFocus
+        viewport.keyboardLive = liveKeyboardStage != nil
+        #endif
+        viewport.keyboardStage = mountedKeyboardStage
+        viewport.liveKeyboardStage = { liveKeyboardStage }
         viewport.gamepadStage = liveGamepadStage
         viewport.liveGamepadStage = { liveGamepadStage }
         return viewport
-        #else
-        MouthLife3DViewport(
-            controller: coordinator.sceneController,
-            paused: coordinator.finale != nil,
-            quality: coordinator.pictureQuality
-        )
-        #endif
     }
 
-    #if os(macOS)
     private var mountedKeyboardStage: ObjectIdentifier? {
         guard coordinator.mode == .arcade || coordinator.mode == .pulpRescue,
               let session = coordinator.activeSession else { return nil }
@@ -290,7 +284,6 @@ public struct RootContentView: View {
         guard coordinator.mode == .arcade, coordinator.activeCartridge.id == "world_1" else { return nil }
         return mountedKeyboardStage
     }
-    #endif
 
     /// The overlay for the current mode, the finale and How to Play.
     @ViewBuilder
@@ -390,11 +383,7 @@ public struct RootContentView: View {
 
             case .arcade, .pulpRescue:
                 if let snap = coordinator.latestSnapshot, coordinator.finale == nil {
-                    #if os(macOS)
                     let gamepadPauseStage = mountedGamepadStage
-                    #else
-                    let gamepadPauseStage: ObjectIdentifier? = nil
-                    #endif
                     ArcadeHudView(
                         cartridge: coordinator.activeCartridge,
                         snapshot: snap,
@@ -424,7 +413,8 @@ public struct RootContentView: View {
                         leftShiftOn: coordinator.scrubWithLeftShift,
                         onSetLeftShift: { on in coordinator.setScrubWithLeftShift(on) },
                         reduceMotion: coordinator.reducedMotion,
-                        onTutorialDemoSound: { pageId in coordinator.playTutorialDemoSound(pageId) }
+                        onTutorialDemoSound: { pageId in coordinator.playTutorialDemoSound(pageId) },
+                        onInputConnected: { kind, controlsOpen in coordinator.showConnectionToast(kind, controlsOpen: controlsOpen) }
                     )
                     .transition(.opacity)
                 }

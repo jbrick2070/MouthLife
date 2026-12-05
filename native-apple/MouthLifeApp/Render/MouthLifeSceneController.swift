@@ -29,13 +29,11 @@ private struct StageInput: Sendable {
     var pendingFlossAimDir: Vec2?
     var pendingRinseFire: Bool = false
     var pendingDiscloseFire: Bool = false
-    #if os(macOS)
-    /// The keyboard, the other mouse buttons and the controller, through the live table (slice 2.4):
-    /// the main actor's `StageControls` publishes into this plain-value mailbox, and the step takes it
-    /// (levels stay; edges are cleared by `take()`). It also carries the auto-scrub and Fire when full
-    /// settings, which `clear()` keeps.
+    /// The keyboard, the other mouse buttons and the controller, through the live table (slice 2.4;
+    /// iPad and iPhone since 3.3 and 3.4): the main actor's `StageControls` publishes into this
+    /// plain-value mailbox, and the step takes it (levels stay; edges are cleared by `take()`). It also
+    /// carries the auto-scrub and Fire when full settings, which `clear()` keeps.
     var controls = ControlMailbox()
-    #endif
 
     /// Forgets the one-shot requests, once a step has taken them.
     mutating func clearPending() {
@@ -157,14 +155,16 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     /// The stick, the finger on the tooth and the queued floss, Surge and Scan (see `StageInput`).
     /// Created once; taking it never allocates.
     private let stageInput = OSAllocatedUnfairLock(initialState: StageInput())
+    /// The stage's controls runtime (slice 2.4; iPad and iPhone since 3.3): the one owner of the live
+    /// table, the resolver and the legend signals. Main actor only (the `@MainActor` methods below); the
+    /// render thread sees only the mailbox in `StageInput`.
     #if os(macOS)
-    /// The stage's controls runtime (slice 2.4): the one owner of the live table, the resolver and the
-    /// legend signals. Main actor only (the `@MainActor` methods below); the render thread sees only
-    /// the mailbox in `StageInput`.
     private var stageControls = StageControls(stored: ControlSettingsStore().raw(), platform: .mac)
+    #else
+    private var stageControls = StageControls(stored: ControlSettingsStore().raw(), platform: .ios)
+    #endif
     /// Render thread only: the merge's own state (a held Floss's zip; zero again once Floss is let go).
     private var controlsMergeState = ControlMergeState()
-    #endif
     /// iPhone Duo: the hinge's latest pose for Home's mouth, set by the main thread
     /// (`setHingeMouth`) and only ever tried by the render thread, which eases toward it.
     private let hingeMouthTarget = OSAllocatedUnfairLock(initialState: DuoHingeMouth.Pose.away)
@@ -275,10 +275,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
 
         super.init()
 
-        #if os(macOS)
         // A remap edit on the Controls screen reaches the stage at once (§5.6: setTable lets go).
         NotificationCenter.default.addObserver(self, selector: #selector(controlsEdited), name: ControlsRemap.changedNotification, object: nil)
-        #endif
 
         // Stage enamel takes the dive's shadows (the companion arch keeps `.constant`).
         Self.useShadowReceivingLighting(arcadeEnamelController.material)
@@ -517,9 +515,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         stageLock.lock()
         defer { stageLock.unlock() }
         self.activeSession = session
-        #if os(macOS)
         stageControls.stageMounted()
-        #endif
         resetStageInput()
         let cart = session.cartridge
 
@@ -623,8 +619,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         }
     }
 
-    #if os(macOS)
-    // MARK: Controls (slice 2.4; main actor only)
+    // MARK: Controls (slice 2.4; iPad and iPhone since 3.3 and 3.4; main actor only)
 
     /// The live table the stage plays with (the HUD's legends and the Controls screen read the same).
     @MainActor var controlsTable: BindingTable { stageControls.table }
@@ -744,7 +739,6 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         scrubLatchOn = on
         onScrubLatchChanged?(on)
     }
-    #endif
 
     /// The Prologue's hardness chips pick a 3D crystal.
     public func selectCosmicMohs(_ index: Int) {
@@ -758,24 +752,16 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     /// go too, so a key still down does nothing until pressed again; the auto-scrub and Fire when full
     /// settings are not input and stay (`ControlMailbox.clear`).
     @MainActor public func resetStageInput() {
-        #if os(macOS)
         stageControls.letGo()
         let (_, update) = stageControls.takeUpdate()
-        #endif
         stageInput.withLock {
-            #if os(macOS)
             var controls = $0.controls
             controls.clear()
             controls.merge(update)
             $0 = StageInput()
             $0.controls = controls
-            #else
-            $0 = StageInput()
-            #endif
         }
-        #if os(macOS)
         noteScrubLatch(update)
-        #endif
         lastTapTimeSec = nil
         pointerEpoch &+= 1
         touchSystem.endTouch()
@@ -1259,9 +1245,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 // the next, never dropped between the two.
                 let held = stageInput.withLock { input -> StageInput in
                     var taken = input
-                    #if os(macOS)
                     taken.controls = input.controls.take()
-                    #endif
                     input.clearPending()
                     return taken
                 }
@@ -1282,17 +1266,14 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                     fireRinseRequested: held.pendingRinseFire,
                     fireDiscloseRequested: held.pendingDiscloseFire
                 )
-                #if os(macOS)
-                // The keyboard, the other mouse buttons and the controller through the live table: the
+                // The keyboard, the other mouse buttons and the controller through the live table (on
+                // every OS since 3.3 and 3.4; an empty mailbox leaves the touch command as it is): the
                 // digital move wins, then the stick, then the base; auto-scrub on the final move; Fire
                 // when full only once the meter filled during play (ControlMerge.merge).
-                let macInput = ControlMerge.merge(input, held.controls, probe: session.probePos, flossLength: GameConfig.flossLength,
-                                                  zipActive: session.probeZip != nil, surgeAutoReady: session.surgeAutoFireReady,
-                                                  state: &controlsMergeState)
-                session.step(dt: fixedDt, input: macInput)
-                #else
-                session.step(dt: fixedDt, input: input)
-                #endif
+                let merged = ControlMerge.merge(input, held.controls, probe: session.probePos, flossLength: GameConfig.flossLength,
+                                                zipActive: session.probeZip != nil, surgeAutoReady: session.surgeAutoFireReady,
+                                                state: &controlsMergeState)
+                session.step(dt: fixedDt, input: merged)
                 accumulator -= fixedDt
                 didStep = true
 

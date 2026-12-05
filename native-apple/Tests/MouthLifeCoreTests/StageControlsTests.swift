@@ -290,7 +290,7 @@ final class StageControlsTests: XCTestCase {
         XCTAssertTrue(try body(view, "@objc private func lostWindowInput()").contains("letGoControls(lane: .mouse)"))
         XCTAssertTrue(try body(view, "public override func viewWillStartLiveResize()").contains("letGoControls()"))
         XCTAssertTrue(view.contains("selector: #selector(inputSourceChanged), name: NSTextInputContext.keyboardSelectionDidChangeNotification"))
-        let pad = try source("native-apple/MouthLifeApp/Render/MacStageGamepad.swift")
+        let pad = try source("native-apple/MouthLifeApp/Render/StageGamepad.swift")
         XCTAssertTrue(pad.contains("scene?.letGoControls(lane: .pad)"), "a suspended controller lets go of its lane")
         let scene = try source("native-apple/MouthLifeApp/Render/MouthLifeSceneController.swift")
         let reset = try body(scene, "public func resetStageInput()")
