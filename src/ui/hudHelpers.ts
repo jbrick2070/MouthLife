@@ -1,6 +1,7 @@
 /** Pure HUD helpers (no DOM) so timers, wayfinders and hint persistence are unit-testable. */
 
 import { type BindingTable, CONTROL_ACTIONS, type ControlActionName, hidFromCode, hidToken } from '../engine/controls/controlBindings';
+import { fillLabels } from '../engine/controls/controlLegend';
 
 export function formatClock(totalSec: number, pad = false): string {
   const s = Math.max(0, Math.floor(totalSec));
@@ -298,14 +299,26 @@ export interface ObjectiveInput {
   acidLockSec?: number;
 }
 
+/** The labels the goal line names (2.3c): the legend's Floss and Surge. */
+export interface ObjectiveKeys {
+  floss: string;
+  surge: string;
+}
+
+/** `keys: true`: the legacy keys, as before 2.3c. */
+const LEGACY_OBJECTIVE_KEYS: ObjectiveKeys = { floss: 'E', surge: 'Q' };
+
 /**
  * One-line, always-truthful breadcrumb naming the single next thing a stage still needs.
  * Pure + deterministic so it is unit-testable; never blocks gameplay (it only advises).
  * `keys: false` gives the lines without keyboard hints ("[Q]"), for touch screens and the native
  * app: they are whole sentences of their own, so every language translates them cleanly (cutting
- * "[Q]" out of a translated line left Japanese starting mid-sentence).
+ * "[Q]" out of a translated line left Japanese starting mid-sentence). Labels (2.3c, A11) go into
+ * the key lines in place of the legacy E and Q: "🛡️ Crack the dome: Floss [L] or Surge [;]!". A
+ * line with labels is a template filled after translation: the matcher translates it by pattern.
  */
-export function computeObjectiveBreadcrumb(inp: ObjectiveInput, keys = true): string {
+export function computeObjectiveBreadcrumb(inp: ObjectiveInput, keys: boolean | ObjectiveKeys = true): string {
+  const k = keys === true ? LEGACY_OBJECTIVE_KEYS : keys === false ? null : keys;
   if (inp.mode === 'PULP_RESCUE') {
     const target = inp.rescueTargetRatio ?? 0.85;
     const left = Math.max(0, Math.ceil((target - inp.worldCleanRatio) * 100));
@@ -321,7 +334,7 @@ export function computeObjectiveBreadcrumb(inp: ObjectiveInput, keys = true): st
   });
   if (inp.sealed.length > 0 && openIdx.length === 0) return '✨ All zones sealed — you did it!';
   if ((inp.acidLockSec ?? 0) > 0) return `Acid clock ${Math.ceil(inp.acidLockSec!)}s — use Saliva Spring!`;
-  if (inp.domesRemaining) return keys ? '🛡️ Crack the dome: Floss [E] or Surge [Q]!' : '🛡️ Crack the dome: Floss or Surge!';
+  if (inp.domesRemaining) return k ? fillLabels('🛡️ Crack the dome: Floss [{0}] or Surge [{1}]!', [k.floss, k.surge]) : '🛡️ Crack the dome: Floss or Surge!';
   if (inp.sitesLeftOpen === 1) return '1 helper colony left — follow ➤ Colony!';
   if (inp.sitesLeftOpen > 1) return `Restore ${inp.sitesLeftOpen} colonies — scrub glowing rings!`;
   const worst = openIdx.reduce(
@@ -331,12 +344,12 @@ export function computeObjectiveBreadcrumb(inp: ObjectiveInput, keys = true): st
   const worstPct = Math.round((inp.districtClean[worst] ?? 0) * 100);
   const nearly = openIdx.every((i) => (inp.districtClean[i] ?? 0) >= seal - 0.12);
   if (nearly && inp.surgeReady) {
-    if (openIdx.length > 1) return keys ? 'Almost clean! Fire Fluoride Surge [Q] to seal!' : 'Almost clean! Fire Fluoride Surge to seal!';
-    return keys ? 'Fire Fluoride Surge [Q] to seal final district!' : 'Fire Fluoride Surge to seal final district!';
+    if (openIdx.length > 1) return k ? fillLabels('Almost clean! Fire Fluoride Surge [{0}] to seal!', [k.surge]) : 'Almost clean! Fire Fluoride Surge to seal!';
+    return k ? fillLabels('Fire Fluoride Surge [{0}] to seal final district!', [k.surge]) : 'Fire Fluoride Surge to seal final district!';
   }
   if (nearly) return `Sweep D${worst + 1} (${worstPct}% → ${Math.round(seal * 100)}%) to seal it!`;
-  if (inp.surgeReady) return keys ? 'Scrub enamel → fire Surge [Q] to seal!' : 'Scrub enamel → fire Surge to seal!';
-  return keys ? 'Scrub enamel → bring back colonies → Surge [Q]!' : 'Scrub enamel → bring back colonies → Surge!';
+  if (inp.surgeReady) return k ? fillLabels('Scrub enamel → fire Surge [{0}] to seal!', [k.surge]) : 'Scrub enamel → fire Surge to seal!';
+  return k ? fillLabels('Scrub enamel → bring back colonies → Surge [{0}]!', [k.surge]) : 'Scrub enamel → bring back colonies → Surge!';
 }
 
 /**
@@ -344,7 +357,7 @@ export function computeObjectiveBreadcrumb(inp: ObjectiveInput, keys = true): st
  * ("Restore 10 colonie…"): just the goal. The how-to half stays on wider screens and in the
  * pause card, which always shows the full line.
  */
-export function compactObjectiveBreadcrumb(inp: ObjectiveInput, keys = true): string {
+export function compactObjectiveBreadcrumb(inp: ObjectiveInput, keys: boolean | ObjectiveKeys = true): string {
   const full = computeObjectiveBreadcrumb(inp, keys);
   const n = inp.sitesLeftOpen;
   if (full === `Restore ${n} colonies — scrub glowing rings!`) return `Restore ${n} colonies`;
@@ -490,7 +503,7 @@ export function compactToastText(msg: string, compactViewport: boolean): string 
     .replace(/\s*\(or WASD \+ Space\)/gi, '')
     .replace(/Press Q\s*(?:\/|or)\s*tap Surge/gi, 'Tap Surge')
     .replace(/E\s*\/\s*🧵 Floss/g, '🧵 Floss')
-    .replace(/\s*\[[^\]\s]\]/gu, '') // one-character key labels: [E], [;], [ù]
+    .replace(/\s*\[[^\]\s]{1,12}\]/gu, '') // key and button labels: [E], [;], [Ù], [Esc], [LB] (2.3c: up to 12)
     .replace(/\s*\([EQ]\)/g, '')
     .replace(/\s{2,}/g, ' ')
     .trim();

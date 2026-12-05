@@ -1,10 +1,11 @@
 import {
-  TUTORIAL_BUTTON_KEYS,
+  TUTORIAL_BUTTON_CAPS,
   TUTORIAL_COPY,
   TUTORIAL_PAGES,
   tutorialControlsFor,
   tutorialPageIndex,
   type TutorialButtonAction,
+  type TutorialControlHint,
   type TutorialInputScheme,
   type TutorialPage,
   type TutorialPageId,
@@ -12,6 +13,7 @@ import {
 import type { GamepadSnapshot } from '../engine/GamepadInput';
 import { readMenuGamepad } from '../engine/pauseMenuGamepad';
 import { uiTranslator } from '../i18n/uiTranslator';
+import { currentLegendContext, type LegendContext, tutorialKeycaps } from './controlLabels';
 import { isCompactViewport, isEditableEventTarget } from './hudHelpers';
 
 /**
@@ -130,6 +132,7 @@ export function buildTutorialStageHtml(page: TutorialPage): string {
 
 // ---------------------------------------------------------------- field guides and controls
 
+/** Keycaps carry labels already translated (key names) or not words at all (letters, button names). */
 function keycapsHtml(keys: readonly string[]): string {
   return keys.map((k) => `<kbd class="tutorial-key" data-no-translate>${escapeHtml(k)}</kbd>`).join('');
 }
@@ -156,15 +159,15 @@ export function tutorialControlsLinkHtml(pageId: TutorialPageId, canOpenControls
   return button || line ? `<div class="tutorial-controls-links">${button}${line}</div>` : '';
 }
 
-function rowsHtml(page: TutorialPage, scheme: TutorialInputScheme): string {
+function rowsHtml(page: TutorialPage, scheme: TutorialInputScheme, legend: LegendContext): string {
   if (page.buttonRows) {
-    const keys = scheme === 'keys' || scheme === 'pad' ? TUTORIAL_BUTTON_KEYS[scheme] : null;
+    const keyed = scheme === 'keys' || scheme === 'pad' ? scheme : null;
     return page.buttonRows
       .map((row) => {
-        const picture = keys
-          ? `<span class="tutorial-row-keys">${keycapsHtml(keys[row.action])}</span>`
+        const picture = keyed
+          ? `<span class="tutorial-row-keys">${keycapsHtml(tutorialKeycaps(TUTORIAL_BUTTON_CAPS[row.action], keyed, legend))}</span>`
           : `<span class="tutorial-row-pic">${tutorialButtonReplicaHtml(row.action)}</span>`;
-        return `<li class="tutorial-row${keys ? ' tutorial-row-keyed' : ''}">${picture}<span class="tutorial-row-text"><strong>${escapeHtml(row.name)}</strong><span>${escapeHtml(row.tip)}</span></span></li>`;
+        return `<li class="tutorial-row${keyed ? ' tutorial-row-keyed' : ''}">${picture}<span class="tutorial-row-text"><strong>${escapeHtml(row.name)}</strong><span>${escapeHtml(row.tip)}</span></span></li>`;
       })
       .join('');
   }
@@ -181,8 +184,14 @@ export function isTutorialListPage(page: TutorialPage): boolean {
   return Boolean(page.rows || page.buttonRows);
 }
 
-export function buildTutorialRowsHtml(page: TutorialPage, scheme: TutorialInputScheme): string {
-  return rowsHtml(page, scheme);
+/** The keys and buttons come from `legend` (2.3c), by default the page's live table, layout and controller. */
+export function buildTutorialRowsHtml(page: TutorialPage, scheme: TutorialInputScheme, legend: LegendContext = currentLegendContext()): string {
+  return rowsHtml(page, scheme, legend);
+}
+
+/** A hint's keycaps on the keyboard and controller guides (2.3c); none on touch and mouse. */
+function hintCaps(h: TutorialControlHint, scheme: TutorialInputScheme, legend: LegendContext): string[] {
+  return scheme === 'keys' || scheme === 'pad' ? tutorialKeycaps(h.caps ?? [], scheme, legend) : [];
 }
 
 // ---------------------------------------------------------------- the guide itself
@@ -418,9 +427,10 @@ export class TutorialOverlay {
     const isLast = this.pageIdx === TUTORIAL_PAGES.length - 1;
     const isList = isTutorialListPage(page);
     const hints = tutorialControlsFor(page, this.opts.scheme);
+    const legend = currentLegendContext();
 
     const hintsHtml = hints
-      .map((h) => `<span class="tutorial-hint">${keycapsHtml(h.keys ?? [])}<span>${escapeHtml(h.label)}</span></span>`)
+      .map((h) => `<span class="tutorial-hint">${keycapsHtml(hintCaps(h, this.opts.scheme, legend))}<span>${escapeHtml(h.label)}</span></span>`)
       .join('');
 
     const dotsHtml = TUTORIAL_PAGES.map(
@@ -428,7 +438,7 @@ export class TutorialOverlay {
     ).join('');
 
     const pictureHtml = isList
-      ? `<ul class="tutorial-rows">${rowsHtml(page, this.opts.scheme)}</ul>`
+      ? `<ul class="tutorial-rows">${rowsHtml(page, this.opts.scheme, legend)}</ul>`
       : `<button type="button" id="tutorial-stage" class="tutorial-stage" aria-label="${TUTORIAL_COPY.replayDemo}">
           ${buildTutorialStageHtml(page)}
         </button>`;

@@ -50,6 +50,27 @@ import {
 } from './hudHelpers';
 import { autoScrubPillHtml, autoScrubToggleLabel, fkaLineHtml, fkaQuestion, leftShiftToggleLabel, runsOnMac } from './controlsUi';
 import { connectionToastPending, openControlsScreen, takeConnectionToast } from './ControlsOverlay';
+import {
+  acidPoolHint,
+  deskFlossText,
+  deskScanText,
+  deskSurgeText,
+  firstDiveHint,
+  hudFullscreenHint,
+  hudMoveHint,
+  type LegendContext,
+  legendContext,
+  muteButtonLabel,
+  objectiveKeys,
+  pauseButtonLabel,
+  surgeFullHint,
+  surgeReadyCallout,
+  webControlTable,
+  webPadFamily,
+  zipReadyText,
+} from './controlLabels';
+import { legendScheme } from '../engine/controls/controlLegend';
+import { webKeyLabels } from '../engine/controls/webKeyLabels';
 import { HOME_ICON_SVG } from './homeIcon';
 
 /** Must match the compact HUD media query in styles/main.css. */
@@ -105,7 +126,6 @@ interface WorldCallout {
 }
 
 const MAX_CALLOUTS = 10;
-export const ZIP_PROMPT_TEXT = 'Press E / Right-Click / Tap Floss to Zip!';
 
 export class TelemetryHudOverlay implements OverlayView {
   private disposers = new DisposerBag();
@@ -159,7 +179,9 @@ export class TelemetryHudOverlay implements OverlayView {
 
   // Pause / audio / timer / wayfinders / hints
   private paused = false;
-  private lastPadConnected = false;
+  /** The legends' keys and buttons (2.3c): the live table, layout, legend scheme and pad family. */
+  private legend!: LegendContext;
+  private legendShown = '';
   private pauseSheetEl: HTMLElement | null = null;
   private pauseBtnEl: HTMLButtonElement | null = null;
   private muteBtnEl: HTMLButtonElement | null = null;
@@ -463,6 +485,7 @@ export class TelemetryHudOverlay implements OverlayView {
     this.container.className = 'hub-shell';
     root.appendChild(this.container);
 
+    this.legend = this.legendNow();
     const titleLabel = this.worldTitleLabel();
     this.scanNameShown = this.touchScanLabel();
     this.scanDescriptionSec = -1;
@@ -508,17 +531,17 @@ export class TelemetryHudOverlay implements OverlayView {
               type="button"
               id="btn-hud-mute"
               class="btn btn-sm btn-icon"
-              aria-label="Toggle Sound (M)"
+              aria-label="${muteButtonLabel(this.legend)}"
               aria-pressed="${(this.audio?.isMuted() ?? false) ? 'true' : 'false'}"
-              title="Mute / Unmute (M)"
+              title="${muteButtonLabel(this.legend)}"
             >${this.audio?.isMuted() ? '🔇' : '🔊'}</button>
             <button
               type="button"
               id="btn-hud-pause"
               class="btn btn-sm btn-icon"
-              aria-label="Pause Game (Esc or P)"
+              aria-label="${pauseButtonLabel(this.legend)}"
               aria-expanded="false"
-              title="Pause (Esc / P)"
+              title="${pauseButtonLabel(this.legend)}"
             >⏸</button>
             <button type="button" id="btn-hud-exit" class="btn btn-sm btn-home" aria-label="Exit to Hub" title="Exit to Hub">${HOME_ICON_SVG}<span class="btn-home-label">Hub</span></button>
           </div>
@@ -547,11 +570,11 @@ export class TelemetryHudOverlay implements OverlayView {
 
       <div style="display:flex;flex-direction:column;gap:8px;">
         <div class="desktop-hotkey-bar glass-card ui-interactive">
-          <span class="pill-badge" id="hud-move-hint">WASD + Click/Space: Scrub</span>
-          <span class="pill-badge" id="hud-fullscreen-hint">[F] Full Screen</span>
-          <button type="button" id="btn-desk-floss" class="btn btn-sm">🧵 Floss & Zip [Right-Click / E]</button>
-          <button type="button" id="btn-desk-surge" class="btn btn-sm">🌊 Fluoride Surge (0%) [Q]</button>
-          <button type="button" id="btn-desk-scan" class="btn btn-sm">🔍 Dye Bio-Scan [R]</button>
+          <span class="pill-badge" id="hud-move-hint">${hudMoveHint(this.legend, this.input.isScrubWhileMoving() ? 'auto' : 'hold')}</span>
+          <span class="pill-badge" id="hud-fullscreen-hint"${hudFullscreenHint(this.legend) === null ? ' hidden' : ''}>${hudFullscreenHint(this.legend) ?? ''}</span>
+          <button type="button" id="btn-desk-floss" class="btn btn-sm">${deskFlossText(this.legend)}</button>
+          <button type="button" id="btn-desk-surge" class="btn btn-sm">${deskSurgeText(this.legend, 0)}</button>
+          <button type="button" id="btn-desk-scan" class="btn btn-sm">${deskScanText(this.legend, 0)}</button>
         </div>
 
         <div class="thumb-deck">
@@ -633,7 +656,7 @@ export class TelemetryHudOverlay implements OverlayView {
     }
     this.zipPromptEl = document.createElement('div');
     this.zipPromptEl.className = 'zip-prompt';
-    this.zipPromptEl.textContent = ZIP_PROMPT_TEXT;
+    this.zipPromptEl.textContent = zipReadyText(this.legend);
     this.zipPromptEl.style.opacity = '0';
     this.zipPromptEl.setAttribute('role', 'button');
     this.zipPromptEl.setAttribute('aria-label', 'Zip floss through the gap between teeth');
@@ -803,7 +826,7 @@ export class TelemetryHudOverlay implements OverlayView {
         : findNearestZipMouth(this.session.probePos, cart.interdentalAlleys, cart.wallBoxes);
     const show = Boolean(hint && hint.blockedToWalking);
     if (hint && show) {
-      const wantText = formatZipPromptText(hint.inZipRange, this.isTouchUi(), ZIP_PROMPT_TEXT);
+      const wantText = formatZipPromptText(hint.inZipRange, this.isTouchUi(), zipReadyText(this.legend));
       if (this.zipPromptEl.textContent !== wantText) {
         this.zipPromptEl.textContent = wantText;
       }
@@ -989,12 +1012,14 @@ export class TelemetryHudOverlay implements OverlayView {
   private bindBusEvents(): void {
     this.disposers.add(this.bus.on('audio:changed', () => this.syncMuteLabels()));
     this.disposers.add(uiTranslator.onLanguageChange(() => this.redrawCodeTranslatedText()));
+    // A label learned or a layout read relabels the legends at once (2.3c).
+    this.disposers.add(webKeyLabels.onChange(() => this.syncLegends()));
     this.disposers.add(this.bus.on('motion:changed', () => this.syncMotionLabels()));
     this.disposers.add(this.bus.on('disclose:pulsed', () => this.coachSaw({ type: 'scanPulsed' })));
     this.disposers.add(this.bus.on('mission:complete', () => this.retireCoach()));
     this.disposers.add(
       this.bus.on('surge:ready', () => {
-        this.spawnCallout('🌊 Surge Ready! [Q]', this.session.probePos, 'cyan', 1.45, 2.3);
+        this.spawnCallout(surgeReadyCallout(this.legend), this.session.probePos, 'cyan', 1.45, 2.3);
       })
     );
     this.disposers.add(
@@ -1076,7 +1101,7 @@ export class TelemetryHudOverlay implements OverlayView {
             this.session.hasErosionChallenge()
               ? this.isTouchUi()
                 ? '🌺 Acid pool! Touch a Miswak Spring or tap Surge to add fluoride.'
-                : '🌺 Acid pool! Touch a Miswak Spring or fire Surge [Q] to add fluoride.'
+                : acidPoolHint(this.legend)
               : '⚠️ Acid attack! Wait it out, or hit a Saliva Spring.'
           );
         }
@@ -1233,17 +1258,6 @@ export class TelemetryHudOverlay implements OverlayView {
       this.touchPadSynced = true;
       this.syncThumbPadVisibility();
     }
-    // Show controller buttons instead of keys as soon as a controller is in use.
-    const padConnected = this.input.isGamepadConnected();
-    if (padConnected !== this.lastPadConnected) {
-      this.lastPadConnected = padConnected;
-      const hint = this.container?.querySelector('#hud-move-hint');
-      if (hint) {
-        hint.textContent = padConnected
-          ? '🎮 Stick + A: Scrub • X Floss • Y Surge • B Scan • Start Pause'
-          : 'WASD + Click/Space: Scrub';
-      }
-    }
     this.acidCalloutCooldown = Math.max(0, this.acidCalloutCooldown - frameDt);
     this.gumCalloutCooldown = Math.max(0, this.gumCalloutCooldown - frameDt);
     this.epsCalloutCooldown = Math.max(0, this.epsCalloutCooldown - frameDt);
@@ -1259,7 +1273,7 @@ export class TelemetryHudOverlay implements OverlayView {
             'first_dive',
             this.isTouchUi()
               ? '🕹️ Use the stick or drag on the tooth to scrub • 🧵 Floss cleans the narrow gaps!'
-              : '🕹️ Drag on the tooth (or WASD + Space) to scrub • E / 🧵 Floss cleans the narrow gaps!'
+              : firstDiveHint(this.legend)
           );
         } else {
           this.seenHints.add('first_dive');
@@ -1332,7 +1346,54 @@ export class TelemetryHudOverlay implements OverlayView {
       .join(', ');
   }
 
+  /** The legend context right now (2.3c): the live table, legend scheme, pad family and layout labels. */
+  private legendNow(): LegendContext {
+    // Optional calls: a host input without the 2.3c methods (a test double) gets the legacy table.
+    const now = performance.now();
+    return legendContext({
+      table: this.input.getControlTable?.() ?? webControlTable(),
+      scheme: legendScheme(this.input.legendInputs?.(now) ?? { lastGameplayFromPad: false, lastMoveWasArrow: false, lastPointerMs: null, nowMs: now }),
+      family: webPadFamily(this.input.getGamepadInfo?.() ?? null),
+      labels: webKeyLabels.labels(),
+      t: (english) => uiTranslator.t(english),
+    });
+  }
+
+  /**
+   * Relabels the legends when the table, scheme, family, layout, scrub mode or language changed:
+   * the hotkey bar, the Floss button and the mute and pause buttons' names. The Surge and Scan
+   * buttons, the Zip prompt and the goal line read `this.legend` as they update.
+   */
+  private syncLegends(): void {
+    if (!this.container) return;
+    const legend = this.legendNow();
+    this.legend = legend;
+    const scrub = this.input.isScrubWhileMoving() ? 'auto' : 'hold';
+    const move = hudMoveHint(legend, scrub);
+    const full = hudFullscreenHint(legend);
+    const floss = deskFlossText(legend);
+    const mute = muteButtonLabel(legend);
+    const pause = pauseButtonLabel(legend);
+    const key = [move, full, floss, mute, pause].join('\u0001');
+    if (key === this.legendShown) return;
+    this.legendShown = key;
+    const moveEl = this.container.querySelector<HTMLElement>('#hud-move-hint');
+    if (moveEl) moveEl.textContent = move;
+    const fullEl = this.container.querySelector<HTMLElement>('#hud-fullscreen-hint');
+    if (fullEl) {
+      fullEl.textContent = full ?? '';
+      fullEl.hidden = full === null;
+    }
+    if (this.flossDeskBtnEl) this.flossDeskBtnEl.textContent = floss;
+    for (const [el, label] of [[this.muteBtnEl, mute], [this.pauseBtnEl, pause]] as const) {
+      el?.setAttribute('aria-label', label);
+      el?.setAttribute('title', label);
+    }
+  }
+
   private refreshStats(): void {
+    this.syncLegends();
+    const legend = this.legend;
     const cleanPct = Math.round(this.session.grid.getWorldCleanRatio() * 100);
     if (this.cleanBarEl) this.cleanBarEl.style.width = `${cleanPct}%`;
     this.refreshZoneBar();
@@ -1483,8 +1544,10 @@ export class TelemetryHudOverlay implements OverlayView {
         };
         // Touch screens and phone-sized windows get the lines without keyboard hints.
         const keys = !compact && !this.isTouchUi();
-        this.fullObjectiveText = `🎯 ${uiTranslator.t(computeObjectiveBreadcrumb(objectiveInput, keys))}`;
-        shown = compact ? `🎯 ${uiTranslator.t(compactObjectiveBreadcrumb(objectiveInput, keys))}` : this.fullObjectiveText;
+        // Key lines name the legend's Floss and Surge (2.3c, A11): translated by pattern, so a remapped
+        // key or a layout's letter keeps the translation.
+        this.fullObjectiveText = `🎯 ${uiTranslator.t(computeObjectiveBreadcrumb(objectiveInput, keys ? objectiveKeys(legend) : false))}`;
+        shown = compact ? `🎯 ${uiTranslator.t(compactObjectiveBreadcrumb(objectiveInput, keys ? objectiveKeys(legend) : false))}` : this.fullObjectiveText;
       }
       if (objEl.textContent !== shown) objEl.textContent = shown;
       const coaching = coachStep !== null;
@@ -1513,9 +1576,7 @@ export class TelemetryHudOverlay implements OverlayView {
       this.scanBtnEl.setAttribute('aria-pressed', scanOn ? 'true' : 'false');
     }
     if (this.scanDeskBtnEl) {
-      this.scanDeskBtnEl.textContent = scanOn
-        ? `🔍 Dye Bio-Scan (${scanSec}s) [R]`
-        : '🔍 Dye Bio-Scan [R]';
+      this.scanDeskBtnEl.textContent = deskScanText(this.legend, scanOn ? scanSec : 0);
       this.scanDeskBtnEl.classList.toggle('scan-active', scanOn);
       this.scanDeskBtnEl.classList.toggle('coach-pulse', this.coachStepShown === 'scan' && !scanOn);
       this.scanDeskBtnEl.setAttribute('aria-pressed', scanOn ? 'true' : 'false');
@@ -1531,7 +1592,7 @@ export class TelemetryHudOverlay implements OverlayView {
         'surge',
         this.isTouchUi()
           ? '🌊 Surge is full! Tap Surge to blast a fluoride wave.'
-          : '🌊 Surge is full! Press Q or tap Surge to blast a fluoride wave.'
+          : surgeFullHint(this.legend)
       );
     }
     this.lastSurgeReady = surgeReady;
@@ -1552,9 +1613,7 @@ export class TelemetryHudOverlay implements OverlayView {
       this.surgeBtnEl.className = surgeReady ? 'btn btn-primary btn-sm surge-meter-btn surge-ready' : 'btn btn-sm surge-meter-btn';
     }
     if (this.surgeDeskBtnEl) {
-      this.surgeDeskBtnEl.textContent = surgeReady
-        ? '🌊 FLUORIDE SURGE READY! [Q]'
-        : `🌊 Fluoride Surge (${surgePct}%) [Q]`;
+      this.surgeDeskBtnEl.textContent = deskSurgeText(this.legend, surgeReady ? 'ready' : surgePct);
       this.surgeDeskBtnEl.style.setProperty('--surge-pct', `${surgePct}%`);
       this.surgeDeskBtnEl.className = surgeReady ? 'btn btn-primary btn-sm surge-meter-btn surge-ready' : 'btn btn-sm surge-meter-btn';
     }

@@ -222,8 +222,8 @@ function isTextLike(s) {
   if (/=>|;\s*$|\bfunction\b|\brgba?\(|\bvar\(--|^[.#][\w-]+\s*\{|px\b|\b(querySelector|innerHTML)\b/.test(s)) return false;
   if (/[{}]/.test(s.replace(/\{\d+\}/g, ''))) return false;
   // CSS selectors and media queries, e.g. "button, a, input" or "(prefers-reduced-motion: reduce)".
-  // A key hint such as "[F] Full Screen" or "(E) Floss" is text.
-  const keyHint = /^[[(][A-Z0-9][\])]\s/.test(s);
+  // A key hint such as "[F] Full Screen" or "(E) Floss" is text, and so is its template "[{0}] Full Screen".
+  const keyHint = /^[[(]([A-Z0-9]|\{\d+\})[\])]\s/.test(s);
   if ((!keyHint && /^[\[(=]/.test(s)) || /="/.test(s)) return false;
   if (/^[a-z]+(, ?[a-z\[\]="-]+)+$/.test(s)) return false;
   const tokens = s.split(' ');

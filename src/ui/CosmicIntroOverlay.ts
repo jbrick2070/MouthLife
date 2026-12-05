@@ -3,6 +3,7 @@ import type { GamepadSnapshot } from '../engine/GamepadInput';
 import { readMenuGamepad } from '../engine/pauseMenuGamepad';
 import type { OverlayView } from '../engine/types';
 import { isEditableEventTarget } from './hudHelpers';
+import { currentLegendContext, muteButtonLabel } from './controlLabels';
 
 const PRIMARY_ACTION = '#btn-next-beat, #btn-finish-cosmic';
 const INTRO_CONTROLLER_TARGETS = [
@@ -367,9 +368,9 @@ export class CosmicIntroOverlay implements OverlayView {
             type="button"
             id="btn-cosmic-mute"
             class="btn btn-sm btn-icon"
-            aria-label="Toggle Sound (M)"
+            aria-label="${muteButtonLabel(currentLegendContext())}"
             aria-pressed="${this.callbacks.isMuted() ? 'true' : 'false'}"
-            title="Mute / Unmute (M)"
+            title="${muteButtonLabel(currentLegendContext())}"
           >
             ${this.callbacks.isMuted() ? '🔇' : '🔊'}
           </button>

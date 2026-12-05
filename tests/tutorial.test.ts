@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  TUTORIAL_BUTTON_KEYS,
+  TUTORIAL_BUTTON_CAPS,
   TUTORIAL_COPY,
   TUTORIAL_EDITION,
   TUTORIAL_MAX_OFFERS,
@@ -20,6 +20,7 @@ import {
   type TutorialInputScheme,
   type TutorialPageId,
 } from '../src/config/tutorial';
+import { legendContext, tutorialKeycaps, webControlTable } from '../src/ui/controlLabels';
 import {
   buildTutorialRowsHtml,
   buildTutorialStageHtml,
@@ -83,8 +84,13 @@ describe('How to Play guide: the cards', () => {
   });
 
   it('names the real keys and buttons the game listens for', () => {
-    const keysOn = (id: TutorialPageId, scheme: TutorialInputScheme) =>
-      tutorialControlsFor(page(id), scheme).flatMap((h) => h.keys ?? []);
+    // 2.3c: the guide names actions and draws their keys and buttons from the live table, the layout
+    // and the controller's family (§2.9 item 8). With the legacy table, US labels and an Xbox pad the
+    // keycaps are the old ones, except that the controller's Start reads Menu (K10) and the buttons
+    // card's Pause shows P, the legend rule's right-hand slot (§2.10).
+    const legend = legendContext({ table: webControlTable(null), scheme: 'wasd', family: 'xbox' });
+    const keysOn = (id: TutorialPageId, scheme: 'keys' | 'pad') =>
+      tutorialControlsFor(page(id), scheme).flatMap((h) => tutorialKeycaps(h.caps ?? [], scheme, legend));
     expect(keysOn('dive', 'keys')).toEqual(['W', 'A', 'S', 'D', 'Space']);
     expect(keysOn('floss', 'keys')).toEqual(['E']);
     expect(keysOn('surge', 'keys')).toEqual(['Q']);
@@ -95,19 +101,21 @@ describe('How to Play guide: the cards', () => {
     expect(keysOn('surge', 'pad')).toEqual(['Y']);
     expect(keysOn('scan', 'pad')).toEqual(['B']);
     // The controls card agrees with the tool cards.
-    expect(TUTORIAL_BUTTON_KEYS.keys).toEqual({
+    const card = (scheme: 'keys' | 'pad') =>
+      Object.fromEntries(Object.entries(TUTORIAL_BUTTON_CAPS).map(([action, caps]) => [action, tutorialKeycaps(caps, scheme, legend)]));
+    expect(card('keys')).toEqual({
       move: ['W', 'A', 'S', 'D', 'Space'],
       floss: ['E'],
       surge: ['Q'],
       scan: ['R'],
-      pause: ['Esc'],
+      pause: ['P'],
     });
-    expect(TUTORIAL_BUTTON_KEYS.pad).toEqual({
+    expect(card('pad')).toEqual({
       move: ['L-Stick', 'A'],
       floss: ['X'],
       surge: ['Y'],
       scan: ['B'],
-      pause: ['Start'],
+      pause: ['Menu'],
     });
   });
 
@@ -202,13 +210,16 @@ describe('How to Play guide: real pictures of the game', () => {
     const touch = buildTutorialRowsHtml(controls, 'touch');
     expect(touch).toContain('tut-btn-pad');
     expect(touch).not.toContain('<kbd');
-    const keys = buildTutorialRowsHtml(controls, 'keys');
+    // 2.3c: the keys come from the live table (legacy here, US labels, an Xbox pad): Pause shows the
+    // legend rule's P, and the controller's Start reads Menu (K10).
+    const legend = legendContext({ table: webControlTable(null), scheme: 'wasd', family: 'xbox' });
+    const keys = buildTutorialRowsHtml(controls, 'keys', legend);
     expect(keys).toContain('>Space</kbd>');
-    expect(keys).toContain('>Esc</kbd>');
+    expect(keys).toContain('>P</kbd>');
     expect(keys).not.toContain('tut-btn-pad');
-    const pad = buildTutorialRowsHtml(controls, 'pad');
+    const pad = buildTutorialRowsHtml(controls, 'pad', legend);
     expect(pad).toContain('>L-Stick</kbd>');
-    expect(pad).toContain('>Start</kbd>');
+    expect(pad).toContain('>Menu</kbd>');
   });
 });
 
@@ -381,7 +392,7 @@ describe('How to Play guide: same words and pictures in the native app', () => {
       for (const hints of Object.values(p.controls)) {
         for (const h of hints ?? []) {
           need(h.label);
-          for (const k of h.keys ?? []) need(k);
+          // 2.3c: keycaps are actions read from the live table, not words (the native guide follows in 2.5).
         }
       }
       for (const row of [...(p.rows ?? []), ...(p.buttonRows ?? [])]) {
@@ -390,9 +401,6 @@ describe('How to Play guide: same words and pictures in the native app', () => {
       }
       for (const f of p.frames) need(f);
       for (const row of p.rows ?? []) need(row.image);
-    }
-    for (const byAction of Object.values(TUTORIAL_BUTTON_KEYS)) {
-      for (const keys of Object.values(byAction)) for (const k of keys) need(k);
     }
     for (const text of Object.values(TUTORIAL_COPY)) need(text);
     expect(missing).toEqual([]);

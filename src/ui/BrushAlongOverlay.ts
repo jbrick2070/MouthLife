@@ -52,6 +52,7 @@ import type { SaveSystem } from '../engine/persistence/SaveSystem';
 import type { OverlayView } from '../engine/types';
 import { uiTranslator } from '../i18n/uiTranslator';
 import { HOME_ICON_SVG } from './homeIcon';
+import { currentLegendContext, muteButtonLabel } from './controlLabels';
 
 // Same preference names as the native app (it keeps these outside the save too).
 
@@ -1174,7 +1175,7 @@ export class BrushAlongOverlay implements OverlayView {
 
   private buildMuteBtnHtml(): string {
     const muted = this.callbacks.isMuted?.() ?? false;
-    return `<button type="button" id="btn-pacer-mute" class="btn btn-sm btn-icon" aria-label="Toggle Sound (M)" aria-pressed="${muted ? 'true' : 'false'}" title="Mute / Unmute (M)">${muted ? '🔇' : '🔊'}</button>`;
+    return `<button type="button" id="btn-pacer-mute" class="btn btn-sm btn-icon" aria-label="${muteButtonLabel(currentLegendContext())}" aria-pressed="${muted ? 'true' : 'false'}" title="${muteButtonLabel(currentLegendContext())}">${muted ? '🔇' : '🔊'}</button>`;
   }
 
   private bindMuteBtn(): void {

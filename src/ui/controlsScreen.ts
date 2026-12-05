@@ -17,8 +17,9 @@ import {
   type GuideTouchId,
   howButtonsWork,
 } from '../engine/controls/controlsGuide';
-import { fillLabels, keyLabel, spokenKeyName } from '../engine/controls/controlLegend';
-import { type PadFamily, type PadHost, padGlyph, padTokenGlyph } from '../engine/controls/padGlyphs';
+import { fillLabels, spokenKeyName } from '../engine/controls/controlLegend';
+import { type PadFamily, padGlyph, padTokenGlyph } from '../engine/controls/padGlyphs';
+import { tokenLabel } from './controlLabels';
 import { leftShiftToggleLabel, leftShiftWarningHtml } from './controlsUi';
 import { tutorialButtonReplicaHtml, tutorialImageUrl } from './TutorialOverlay';
 
@@ -37,6 +38,8 @@ export interface ControlsScreenModel {
   steer: boolean;
   family: PadFamily;
   table: BindingTable;
+  /** Printed labels from the keyboard layout (webKeyLabels, 2.3c); US labels without. */
+  labels?: Readonly<Record<string, string>>;
   footer: ControlsFooter;
   /** Translates a whole template before its slots are filled (the screen passes uiTranslator.t). */
   t?: (english: string) => string;
@@ -119,26 +122,22 @@ function templateHtml(template: string, slots: readonly string[], literal: (text
     .join('');
 }
 
-/** One key or button as a key shape; a label read differently ("↑", "□", "LB") carries its spoken name. */
-function chipHtml(token: string, family: PadFamily): string {
-  let label: string;
-  let spoken: string;
-  if (token.startsWith('p:')) {
-    const glyph = padTokenGlyph(family, token);
-    label = glyph?.label ?? token;
-    spoken = glyph?.spoken ?? label;
-  } else {
-    label = keyLabel(token) ?? token;
-    spoken = spokenKeyName(token, label) ?? label;
-  }
+/**
+ * One key or button as a key shape, labelled by the layout (2.3c) or the family; a label read
+ * differently ("↑", "□", "LB") carries its spoken name. Names stay English here: the page's
+ * translator translates them where they are shown.
+ */
+function chipHtml(token: string, m: Pick<ControlsScreenModel, 'family' | 'labels'>): string {
+  const label = tokenLabel(token, { family: m.family, labels: m.labels ?? {}, t: (s) => s });
+  const spoken = token.startsWith('p:') ? (padTokenGlyph(m.family, token)?.spoken ?? label) : (spokenKeyName(token, label) ?? label);
   return spoken !== label
     ? `<span class="sr-only">${esc(spoken)}</span><kbd class="controls-chip" aria-hidden="true">${esc(label)}</kbd>`
     : `<kbd class="controls-chip">${esc(label)}</kbd>`;
 }
 
-function chipsHtml(tokens: readonly string[], family: PadFamily): string {
+function chipsHtml(tokens: readonly string[], m: Pick<ControlsScreenModel, 'family' | 'labels'>): string {
   return tokens.length > 0
-    ? `<span class="controls-chips">${tokens.map((t) => chipHtml(t, family)).join('')}</span>`
+    ? `<span class="controls-chips">${tokens.map((t) => chipHtml(t, m)).join('')}</span>`
     : '<span class="controls-not-set">Not set</span>';
 }
 
@@ -157,13 +156,13 @@ function guideRowHtml(row: GuideRow, m: ControlsScreenModel, t: (s: string) => s
       const second = group(1);
       const value =
         second.length > 0
-          ? templateHtml(t('{0} or {1}'), [chipsHtml(first, m.family), chipsHtml(second, m.family)], (text) => `<span class="controls-or">${text}</span>`)
-          : chipsHtml(first, m.family);
+          ? templateHtml(t('{0} or {1}'), [chipsHtml(first, m), chipsHtml(second, m)], (text) => `<span class="controls-or">${text}</span>`)
+          : chipsHtml(first, m);
       return rowHtml(ACTION_NAMES.move, value);
     }
     case 'action': {
       const note = row.note === 'scrubsWhileYouMove' ? '<span class="controls-row-note">Scrubs while you move</span>' : '';
-      return rowHtml(ACTION_NAMES[row.action], chipsHtml(row.tokens, m.family), note);
+      return rowHtml(ACTION_NAMES[row.action], chipsHtml(row.tokens, m), note);
     }
     case 'fixed':
       return `<li class="controls-row controls-row-fixed">${esc(FIXED_TEXT[row.id])}</li>`;
@@ -329,14 +328,8 @@ export function padDisplayName(id: string): string {
 }
 
 /** Where the page runs, for the controller family default (K10). */
-export function webPadHost(nav: { userAgent?: string } | undefined): PadHost {
-  const ua = nav?.userAgent ?? '';
-  if (/Electron\//.test(ua)) return 'electron';
-  if (/Android/.test(ua)) return 'android';
-  if (/Windows/.test(ua)) return 'windows';
-  if (/Macintosh|Mac OS X|iPhone|iPad/.test(ua)) return 'apple';
-  return 'other';
-}
+/** Moved to controlLabels.ts with the other legend sources (2.3c). */
+export { webPadHost } from './controlLabels';
 
 /**
  * The How to Play scheme for an input section (2.2g-d): Touch is touch, Keyboard & Mouse is the keys

@@ -18,6 +18,8 @@ import {
 import { ControlMailbox, type ControlMailboxState, emptyMailbox } from './controls/controlMailbox';
 import { emptyMergeState, isAutoScrubbing, mergeCommand } from './controls/controlMerge';
 import { type AnalogLevels, ControlResolver, type ResolverSettings } from './controls/controlResolver';
+import type { LegendInputs } from './controls/controlLegend';
+import { webKeyLabels } from './controls/webKeyLabels';
 import { triggerNativeHaptic } from './nativePlatform';
 import { ScenePointerOwner } from './pointerOwner';
 import type { SessionInputCommand } from './sim/WorldSession';
@@ -129,6 +131,9 @@ function keyToken(code: string): string | null {
 
 /** Modifier keys (Control, Shift, Alt, Meta on both sides) keep their browser default even when bound. */
 const MODIFIER_TOKENS: ReadonlySet<string> = new Set([224, 225, 226, 227, 228, 229, 230, 231].map(hidToken));
+/** The arrow keys, for the legend scheme (§2.10). */
+const ARROW_TOKENS: ReadonlySet<string> = new Set([79, 80, 81, 82].map(hidToken));
+const nowMs = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 const STAGE_ACTIONS: ReadonlySet<string> = new Set(CONTROL_ACTIONS.filter((a) => a.scope === 'stage').map((a) => a.name));
 /** The mouse buttons other than the left one, as `buttons` bits and tokens (DESIGN §2.3: m:3 and m:4 are refused on the web). */
 const MOUSE_BUTTON_TOKENS: ReadonlyArray<readonly [number, string]> = [[2, 'm:2'], [4, 'm:1']];
@@ -182,6 +187,9 @@ export class InputManager {
    * written by read-modify-write and take effect at once.
    */
   private controlsRaw: string | null = null;
+  /** The legend scheme's inputs (§2.10): the last move was an arrow; a mouse button or drag, when. */
+  private lastMoveWasArrow = false;
+  private lastPointerMs: number | null = null;
   private table!: BindingTable;
   private resolver!: ControlResolver;
   private readonly mailbox = new ControlMailbox();
@@ -264,6 +272,8 @@ export class InputManager {
     this.table = this.controlTable();
     this.resolver = new ControlResolver(this.table, this.controlSettings());
     this.bindEvents();
+    // The layout's key labels (2.3c), asked again whenever the window gets focus.
+    void webKeyLabels.refresh(typeof navigator === 'undefined' ? undefined : navigator);
   }
 
   private get steerPointerId(): number | null {
@@ -396,6 +406,8 @@ export class InputManager {
       this.onUserGesture?.();
       if (e.isTrusted !== false) this.keyboardSeen = true;
       if (this.inStage()) this.lastGameplayInputKind = 'kbm';
+      // Any key press may teach a label for its key (F17: never with Shift, Alt or AltGraph down).
+      webKeyLabels.learn(e);
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target instanceof Element ? e.target : null;
       const tag = target?.tagName;
@@ -413,6 +425,7 @@ export class InputManager {
       if (action && STAGE_ACTIONS.has(action) && !MODIFIER_TOKENS.has(token)) e.preventDefault();
       // A repeat is not a press: after an interruption a key still down is pressed again first.
       // Pause acts from the HUD and the global keys from main.ts, which ask the same table.
+      if (action === 'moveUp' || action === 'moveDown' || action === 'moveLeft' || action === 'moveRight') this.lastMoveWasArrow = ARROW_TOKENS.has(token);
       this.resolver.setPaused(this.gameplayPausedGetter());
       this.resolver.press(token, 'dom', !e.repeat);
     });
@@ -434,6 +447,7 @@ export class InputManager {
       (e) => {
         if (e.pointerType === 'touch') this.touchSeen = true;
         if (this.inStage()) this.lastGameplayInputKind = e.pointerType === 'mouse' ? 'kbm' : 'touch';
+        if (e.pointerType === 'mouse' && this.inStage()) this.lastPointerMs = nowMs();
         this.livePointers.add(e.pointerId);
       },
       { capture: true, passive: true }
@@ -445,7 +459,10 @@ export class InputManager {
       this.windowFocused = false;
       this.suspendInput();
     });
-    window.addEventListener('focus', () => { this.windowFocused = true; });
+    window.addEventListener('focus', () => {
+      this.windowFocused = true;
+      void webKeyLabels.refresh(typeof navigator === 'undefined' ? undefined : navigator);
+    });
     window.addEventListener('gamepaddisconnected', ({ gamepad }) => {
       if (!this.gamepad.disconnect(gamepad.index, gamepad.id)) return;
       // Fixed steps run before the next render poll. Drop the old controller levels here.
@@ -938,7 +955,12 @@ export class InputManager {
     return this.rawPadState.connected;
   }
 
-  /** The connected controller's `Gamepad.id` and mapping, or null. */
+  /** What the legend scheme reads (§2.10): pad, then arrows, then a recent mouse, else WASD. */
+  legendInputs(now: number = nowMs()): LegendInputs {
+    return { lastGameplayFromPad: this.lastGameplayInputKind === 'pad', lastMoveWasArrow: this.lastMoveWasArrow, lastPointerMs: this.lastPointerMs, nowMs: now };
+  }
+
+    /** The connected controller's `Gamepad.id` and mapping, or null. */
   getGamepadInfo(): { id: string; mapping: string } | null {
     return this.rawPadState.connected ? this.gamepad.ownerInfo() : null;
   }

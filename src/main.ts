@@ -56,6 +56,9 @@ import {
   webPadFamily,
 } from './ui/ControlsOverlay';
 import { runsOnMac } from './ui/controlsUi';
+import { configureLegendSources } from './ui/controlLabels';
+import { legendScheme } from './engine/controls/controlLegend';
+import { webKeyLabels } from './engine/controls/webKeyLabels';
 import { CityFinaleOverlay } from './ui/CityFinaleOverlay';
 import { stardustDebug } from './engine/render/FinaleStardustGpu';
 import { graphicsCardHtml, isGraphicsFailureCardOpen, mountGraphicsFailureCard } from './ui/graphicsFailureCard';
@@ -491,6 +494,15 @@ function bootstrapMouthLife(): void {
     onMac: () => runsOnMac(navigator),
     translate: (english) => uiTranslator.t(english),
     playUiTap: () => sound.playUiTap(),
+  });
+  // Legends outside the HUD (the tutorial's keycaps, the other screens' mute buttons) read the same
+  // live table, legend scheme, pad family and layout labels as the HUD (2.3c).
+  configureLegendSources({
+    table: () => input.getControlTable(),
+    scheme: () => legendScheme(input.legendInputs()),
+    family: () => webPadFamily(input.getGamepadInfo()),
+    labels: () => webKeyLabels.labels(),
+    t: (english) => uiTranslator.t(english),
   });
   input.onOverlayGamepadSample = (sample) => controlsScreenGamepadSample(sample);
   input.onPauseRequested = () => activeTelemetryHud?.openPauseFromGamepad();

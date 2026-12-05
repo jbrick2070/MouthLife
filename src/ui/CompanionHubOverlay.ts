@@ -87,6 +87,7 @@ import { AUTO_SCRUB_ROW_LABEL, autoScrubToggleLabel, leftShiftToggleLabel, leftS
 import { hasSeenTouch } from './touchSeen';
 import { FINALE_WORLD_IDS, prizeMolarIconSvg } from './CityFinaleOverlay';
 import { molarFinishForGrade, type MolarFinish } from '../config/cityFinale';
+import { currentLegendContext, muteButtonLabel } from './controlLabels';
 
 type ActiveModal = 'none' | 'profile' | 'lab' | 'history' | 'sync' | 'charity' | 'chart';
 
@@ -1068,9 +1069,9 @@ export class CompanionHubOverlay implements OverlayView {
               type="button"
               id="btn-toggle-mute"
               class="btn btn-sm btn-icon"
-              aria-label="Toggle Sound (M)"
+              aria-label="${muteButtonLabel(currentLegendContext())}"
               aria-pressed="${muted ? 'true' : 'false'}"
-              title="Mute / Unmute (M)"
+              title="${muteButtonLabel(currentLegendContext())}"
             >
               ${muted ? '🔇' : '🔊'}
             </button>

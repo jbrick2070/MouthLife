@@ -106,8 +106,78 @@ const SHIP2_22GD_STRINGS: Record<string, string> = {
   'tutorial.changeAnyTime': 'Change controls any time from Pause.',
 };
 
+/** Slice 2.3c: the web's templated legends (the old literal lines stay until 2.12 retires them). */
+const SHIP2_23C_TEMPLATES: Record<string, string> = {
+  'hud.moveHint.keys': '{0} + Click/{1}: Scrub',
+  'hud.moveHint.keysAuto': '{0}: Scrubs while you move',
+  'hud.moveHint.pad': '🎮 Stick + {0}: Scrub • {1} Floss • {2} Surge • {3} Scan • {4} Pause',
+  'hud.moveHint.padAuto': '🎮 Stick: Scrubs while you move • {0} Floss • {1} Surge • {2} Scan • {3} Pause',
+  'hud.fullscreenHint': '[{0}] Full Screen',
+  'hud.desk.flossRightClick': '🧵 Floss & Zip [Right-Click / {0}]',
+  'hud.desk.floss': '🧵 Floss & Zip [{0}]',
+  'hud.desk.surge': '🌊 Fluoride Surge ({0}%) [{1}]',
+  'hud.desk.surgeReady': '🌊 FLUORIDE SURGE READY! [{0}]',
+  'hud.desk.scanActive': '🔍 Dye Bio-Scan ({0}s) [{1}]',
+  'hud.desk.scan': '🔍 Dye Bio-Scan [{0}]',
+  'hud.callout.surgeReady': '🌊 Surge Ready! [{0}]',
+  'hud.hint.acidPool': '🌺 Acid pool! Touch a Miswak Spring or fire Surge [{0}] to add fluoride.',
+  'hud.hint.firstDive': '🕹️ Drag on the tooth (or {0} + {1}) to scrub • {2} / 🧵 Floss cleans the narrow gaps!',
+  'hud.hint.surgeFull': '🌊 Surge is full! Press {0} or tap Surge to blast a fluoride wave.',
+  'hud.zip': '🧵 {0} to Zip!',
+  'goal.dome': '🛡️ Crack the dome: Floss [{0}] or Surge [{1}]!',
+  'goal.almostClean': 'Almost clean! Fire Fluoride Surge [{0}] to seal!',
+  'goal.sealFinal': 'Fire Fluoride Surge [{0}] to seal final district!',
+  'goal.surgeReady': 'Scrub enamel → fire Surge [{0}] to seal!',
+  'goal.colonies': 'Scrub enamel → bring back colonies → Surge [{0}]!',
+  'hud.mute.a11y': 'Toggle Sound ({0})',
+  'hud.mute.a11yNoKey': 'Toggle Sound',
+  'hud.pause.a11yKeys': 'Pause Game ({0})',
+  'hud.pause.a11yNoKey': 'Pause Game',
+};
+
+/** Slice 2.3c: key names and spoken names (§2.9, F18), and the glyph table's names (K10). */
+const SHIP2_23C_NAMES: Record<string, string> = {
+  'key.leftShift': 'Left Shift',
+  'key.rightShift': 'Right Shift',
+  'mouse.left': 'Left-click',
+  'mouse.right': 'Right-click',
+  'mouse.middle': 'Middle click',
+  'mouse.4': 'Mouse 4',
+  'mouse.5': 'Mouse 5',
+  'spoken.semicolon': 'Semicolon',
+  'spoken.quote': 'Quote',
+  'spoken.leftArrow': 'Left Arrow',
+  'spoken.rightArrow': 'Right Arrow',
+  'spoken.upArrow': 'Up Arrow',
+  'spoken.downArrow': 'Down Arrow',
+  'pad.leftBumper': 'Left bumper',
+  'pad.rightBumper': 'Right bumper',
+  'pad.leftTrigger': 'Left trigger',
+  'pad.rightTrigger': 'Right trigger',
+  'pad.view': 'View',
+  'pad.leftStickPress': 'Left stick press',
+  'pad.rightStickPress': 'Right stick press',
+  'pad.cross': 'Cross',
+  'pad.circle': 'Circle',
+  'pad.square': 'Square',
+  'pad.triangle': 'Triangle',
+  'pad.create': 'Create',
+  'pad.minus': 'Minus',
+  'pad.plus': 'Plus',
+  'pad.bottomFace': 'bottom face button',
+  'pad.rightFace': 'right face button',
+  'pad.leftFace': 'left face button',
+  'pad.topFace': 'top face button',
+  'pad.leftMenu': 'left menu button',
+  'pad.rightMenu': 'right menu button',
+  'pad.dpadUp': 'D-pad up',
+  'pad.dpadDown': 'D-pad down',
+  'pad.dpadLeft': 'D-pad left',
+  'pad.dpadRight': 'D-pad right',
+};
+
 /** Existing strings the screen reuses (translated before this slice). */
-const REUSED = ['Done', 'How to play', 'Move', 'Floss', 'Surge', 'Pause', 'Full screen', '🎯 Steer: ON', '🎯 Steer: OFF', 'Left-Handed'];
+const REUSED = ['Done', 'How to play', 'Move', 'Floss', 'Surge', 'Pause', 'Full screen', '🎯 Steer: ON', '🎯 Steer: OFF', 'Left-Handed', 'Space', 'Esc', 'Enter', 'Tab', 'Escape', 'Menu', 'Options', 'L-Stick'];
 
 /** Words that really are the same in a language (checked by hand). */
 const SAME_IN: Record<string, readonly string[]> = {
@@ -115,9 +185,23 @@ const SAME_IN: Record<string, readonly string[]> = {
   Options: ['fr'],
   Scan: ['de', 'fr'],
   Touch: ['de'],
+  // 2.3c: console button names that the consoles keep in these languages, and Brazil's "Mouse".
+  Create: ['de', 'fr'],
+  Minus: ['de'],
+  Plus: ['de', 'fr'],
+  Triangle: ['fr'],
+  'Mouse 4': ['pt'],
+  'Mouse 5': ['pt'],
 };
 
-const ALL_STRINGS: Record<string, string> = { ...SHIP1_STRINGS, ...SHIP2_22GB_STRINGS, ...SHIP2_22GC_STRINGS, ...SHIP2_22GD_STRINGS };
+const ALL_STRINGS: Record<string, string> = {
+  ...SHIP1_STRINGS,
+  ...SHIP2_22GB_STRINGS,
+  ...SHIP2_22GC_STRINGS,
+  ...SHIP2_22GD_STRINGS,
+  ...SHIP2_23C_TEMPLATES,
+  ...SHIP2_23C_NAMES,
+};
 
 const en: string[] = JSON.parse(readFileSync(join(ROOT, 'src/i18n/strings.en.json'), 'utf8'));
 
@@ -135,7 +219,9 @@ describe('controls strings in every language (A31)', () => {
     const buttons = /(^|[\s(/])(A|B|X|Y|LB|RB|LT|RT|L1|R1|L2|R2|ZL|ZR|L3|R3|LS|RS|✕|○|□|△)(?=$|[).,/:]|\s(?![a-z]))/;
     expect('Scrub with A.').toMatch(buttons);
     expect('LB/RB Switch input').toMatch(buttons);
-    for (const english of [...Object.values(SHIP2_22GB_STRINGS), ...Object.values(SHIP2_22GC_STRINGS), ...Object.values(SHIP2_22GD_STRINGS)]) expect(english, english).not.toMatch(buttons);
+    const screens = [...Object.values(SHIP2_22GB_STRINGS), ...Object.values(SHIP2_22GC_STRINGS), ...Object.values(SHIP2_22GD_STRINGS)];
+    // 2.3c: the HUD's templates too (the names list is the glyph table itself).
+    for (const english of [...screens, ...Object.values(SHIP2_23C_TEMPLATES)]) expect(english, english).not.toMatch(buttons);
   });
 
   describe.each(LOCALES)('%s', (lang) => {

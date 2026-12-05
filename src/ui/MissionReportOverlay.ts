@@ -8,6 +8,7 @@ import { readMenuGamepad } from '../engine/pauseMenuGamepad';
 import type { OverlayView, ScoreBreakdown } from '../engine/types';
 import { uiTranslator } from '../i18n/uiTranslator';
 import { formatClock, isEditableEventTarget } from './hudHelpers';
+import { currentLegendContext, muteButtonLabel } from './controlLabels';
 
 export interface MissionReportData {
   mode: 'ARCADE' | 'PULP_RESCUE';
@@ -315,9 +316,9 @@ export class MissionReportOverlay implements OverlayView {
             type="button"
             id="btn-report-mute"
             class="btn btn-sm btn-icon"
-            aria-label="Toggle Sound (M)"
+            aria-label="${muteButtonLabel(currentLegendContext())}"
             aria-pressed="${muted ? 'true' : 'false'}"
-            title="Mute / Unmute (M)"
+            title="${muteButtonLabel(currentLegendContext())}"
           >${muted ? '🔇' : '🔊'}</button>
         </div>
       </div>

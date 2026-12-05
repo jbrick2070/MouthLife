@@ -482,7 +482,7 @@
     ]
   },
   "labels": {
-    "_comment": "A10, A11: US labels, learning (mods default up), shown label, spoken names, template fill, compactToastText on a compact viewport.",
+    "_comment": "A10, A11: US labels, learning (mods default up), shown label, spoken names, template fill, compactToastText on a compact viewport (2.3c: labels of up to 12 characters with no space are stripped).",
     "us": [
       ["k:4", "A"],
       ["k:51", ";"],
@@ -540,7 +540,11 @@
     "compactToast": [
       ["🛡️ Crack the dome: Floss [L] or Surge [;]!", "🛡️ Crack the dome: Floss or Surge!"],
       ["🛡️ Crack the dome: Floss [E] or Surge [ù]!", "🛡️ Crack the dome: Floss or Surge!"],
-      ["🛡️ Crack the dome: Floss [E] or Surge [Q]!", "🛡️ Crack the dome: Floss or Surge!"]
+      ["🛡️ Crack the dome: Floss [E] or Surge [Q]!", "🛡️ Crack the dome: Floss or Surge!"],
+      ["🌊 Surge Ready! [Esc]", "🌊 Surge Ready!"],
+      ["Scrub enamel → fire Surge [LB] to seal!", "Scrub enamel → fire Surge to seal!"],
+      ["🌊 Surge Ready! [Right-click]", "🌊 Surge Ready!"],
+      ["🌊 Surge Ready! [abcdefghijklm]", "🌊 Surge Ready! [abcdefghijklm]"]
     ]
   },
   "glyphs": {

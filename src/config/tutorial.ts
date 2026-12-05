@@ -23,9 +23,16 @@ export type TutorialPageId =
 /** How the player is controlling the game right now. */
 export type TutorialInputScheme = 'touch' | 'mouse' | 'keys' | 'pad';
 
+/**
+ * What a keycap stands for (2.3c): an action, whose key or button the guide reads from the live
+ * table, the layout and the controller's family; `move` is the four move keys, or the move stick.
+ * No key or button name is written here (§2.9 item 8).
+ */
+export type TutorialKeyRef = 'move' | 'scrub' | 'floss' | 'surge' | 'scan' | 'pause';
+
 export interface TutorialControlHint {
-  /** Key or button names drawn as keycaps. Never translated. */
-  keys?: readonly string[];
+  /** Drawn as keycaps on the keyboard and controller guides. */
+  caps?: readonly TutorialKeyRef[];
   label: string;
 }
 
@@ -71,6 +78,10 @@ const DRAG_ON_TOOTH: readonly TutorialControlHint[] = [{ label: 'Drag on the too
 const GOLD_GLOW: readonly TutorialControlHint[] = [{ label: 'It glows gold when Surge is ready' }];
 const PICK_A_CITY: readonly TutorialControlHint[] = [{ label: 'Pick a city on the Home screen' }];
 const FIND_AGAIN: readonly TutorialControlHint[] = [{ label: 'Tap ? on Home to see this again' }];
+const MOVE_AND_SCRUB: readonly TutorialControlHint[] = [
+  { caps: ['move'], label: 'Move' },
+  { caps: ['scrub'], label: 'Hold to scrub' },
+];
 
 function all(hints: readonly TutorialControlHint[]): TutorialPage['controls'] {
   return { touch: hints, mouse: hints, keys: hints, pad: hints };
@@ -98,14 +109,8 @@ export const TUTORIAL_PAGES: readonly TutorialPage[] = [
     controls: {
       touch: DRAG_ON_TOOTH,
       mouse: DRAG_ON_TOOTH,
-      keys: [
-        { keys: ['W', 'A', 'S', 'D'], label: 'Move' },
-        { keys: ['Space'], label: 'Hold to scrub' },
-      ],
-      pad: [
-        { keys: ['L-Stick'], label: 'Move' },
-        { keys: ['A'], label: 'Hold to scrub' },
-      ],
+      keys: MOVE_AND_SCRUB,
+      pad: MOVE_AND_SCRUB,
     },
     frames: ['dive-1', 'dive-2', 'dive-3'],
   },
@@ -137,8 +142,8 @@ export const TUTORIAL_PAGES: readonly TutorialPage[] = [
     controls: {
       touch: [{ label: 'Double-tap, or tap FLOSS' }],
       mouse: [{ label: 'Double-click, or click FLOSS' }],
-      keys: [{ keys: ['E'], label: 'or right-click' }],
-      pad: [{ keys: ['X'], label: 'Fire floss' }],
+      keys: [{ caps: ['floss'], label: 'or right-click' }],
+      pad: [{ caps: ['floss'], label: 'Fire floss' }],
     },
     frames: ['floss-1', 'floss-2', 'floss-3'],
   },
@@ -149,8 +154,8 @@ export const TUTORIAL_PAGES: readonly TutorialPage[] = [
     controls: {
       touch: [{ label: 'Tap SURGE at 100%' }],
       mouse: [{ label: 'Click SURGE at 100%' }],
-      keys: [{ keys: ['Q'], label: 'Fire at 100%' }],
-      pad: [{ keys: ['Y'], label: 'Fire at 100%' }],
+      keys: [{ caps: ['surge'], label: 'Fire at 100%' }],
+      pad: [{ caps: ['surge'], label: 'Fire at 100%' }],
     },
     frames: ['surge-1', 'surge-2', 'surge-3'],
   },
@@ -161,8 +166,8 @@ export const TUTORIAL_PAGES: readonly TutorialPage[] = [
     controls: {
       touch: [{ label: 'Tap SCAN' }],
       mouse: [{ label: 'Click SCAN' }],
-      keys: [{ keys: ['R'], label: 'Show the dye' }],
-      pad: [{ keys: ['B'], label: 'Show the dye' }],
+      keys: [{ caps: ['scan'], label: 'Show the dye' }],
+      pad: [{ caps: ['scan'], label: 'Show the dye' }],
     },
     frames: ['scan-1', 'scan-2'],
   },
@@ -211,24 +216,15 @@ export const TUTORIAL_PAGES: readonly TutorialPage[] = [
 ];
 
 /**
- * The key or controller button for each dive control. Touch and mouse players get a picture of
- * the real on-screen button instead.
+ * The keycaps for each dive control on the buttons card, by action (2.3c): the guide draws the live
+ * keys or buttons. Touch and mouse players get a picture of the real on-screen button instead.
  */
-export const TUTORIAL_BUTTON_KEYS: Record<'keys' | 'pad', Record<TutorialButtonAction, readonly string[]>> = {
-  keys: {
-    move: ['W', 'A', 'S', 'D', 'Space'],
-    floss: ['E'],
-    surge: ['Q'],
-    scan: ['R'],
-    pause: ['Esc'],
-  },
-  pad: {
-    move: ['L-Stick', 'A'],
-    floss: ['X'],
-    surge: ['Y'],
-    scan: ['B'],
-    pause: ['Start'],
-  },
+export const TUTORIAL_BUTTON_CAPS: Record<TutorialButtonAction, readonly TutorialKeyRef[]> = {
+  move: ['move', 'scrub'],
+  floss: ['floss'],
+  surge: ['surge'],
+  scan: ['scan'],
+  pause: ['pause'],
 };
 
 /** Words on the guide's own buttons and on the Home screen offer. */

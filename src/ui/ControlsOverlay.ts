@@ -8,15 +8,11 @@
 // The host below keeps at most one screen, takes the controller first while it is open
 // (InputManager.onOverlayGamepadSample) and decides the connection toasts (K5).
 
-import {
-  type BindingTable,
-  CONTROLS_DEFAULTS_VERSION,
-  CONTROLS_STORAGE_KEY,
-  effectiveTable,
-  parseControlModel,
-} from '../engine/controls/controlBindings';
+import type { BindingTable } from '../engine/controls/controlBindings';
 import { type GuideEnv, guideInputs, type GuideInput, guideOpensOn } from '../engine/controls/controlsGuide';
-import { familyFromGamepadId, type PadFamily, resolvePadFamily } from '../engine/controls/padGlyphs';
+import type { PadFamily } from '../engine/controls/padGlyphs';
+import { webKeyLabels } from '../engine/controls/webKeyLabels';
+import { webControlTable, webPadFamily } from './controlLabels';
 import type { GamepadSnapshot } from '../engine/GamepadInput';
 import { readMenuGamepad } from '../engine/pauseMenuGamepad';
 import { globalKeyAction } from './hudHelpers';
@@ -31,7 +27,6 @@ import {
   moveFocusIndex,
   padDisplayName,
   tutorialSchemeForInput,
-  webPadHost,
 } from './controlsScreen';
 import { TutorialOverlay } from './TutorialOverlay';
 
@@ -83,6 +78,7 @@ export class ControlsOverlay {
   private directionHeld = false;
   private padSamples = 0;
   private padWasConnected: boolean | null = null;
+  private familyShown: PadFamily | null = null;
   private keyboardSeen: boolean;
   private controllerFocus: HTMLElement | null = null;
   private closed = false;
@@ -112,6 +108,7 @@ export class ControlsOverlay {
       steer: this.deps.isSteerEnabled(),
       family: this.deps.getPadFamily(),
       table: this.deps.getTable(),
+      labels: webKeyLabels.labels(),
       footer: this.footer,
       t: this.deps.translate,
     };
@@ -185,6 +182,9 @@ export class ControlsOverlay {
     // A controller that connects while the screen is open opens its section (no capture in 2.2g).
     if (this.padWasConnected === false && snap.connected) this.selectInput('pad', false);
     this.padWasConnected = snap.connected;
+    // Another family's pad taking over relabels the rows and the footer in place (K10, A36), checked
+    // a few times a second.
+    if (this.padSamples % 15 === 0 && this.familyShown !== null && this.deps.getPadFamily() !== this.familyShown) this.render();
     // The opening sample belongs to whatever opened the screen (A on the pause sheet's Controls).
     const first = this.padSamples++ === 0;
     const menu = readMenuGamepad(this.directionHeld, first ? { ...snap, baseline: true } : snap, snap.backPressed, true);
@@ -336,7 +336,13 @@ export class ControlsOverlay {
     this.backdrop.addEventListener('pointerdown', this.pointerHandler, true);
     root.appendChild(this.backdrop);
     doc.defaultView?.addEventListener('keydown', this.keyHandler, true);
-    this.releaseLanguage = uiTranslator.onLanguageChange(() => this.render());
+    const releaseLanguage = uiTranslator.onLanguageChange(() => this.render());
+    // A label learned or a layout read while the screen is open shows at once (2.3c).
+    const releaseLabels = webKeyLabels.onChange(() => this.render());
+    this.releaseLanguage = () => {
+      releaseLanguage();
+      releaseLabels();
+    };
     this.render(this.opts.focus === 'scrub' ? `controls-scrub-${this.deps.getScrubMode()}` : `controls-tab-${this.input}`);
   }
 
@@ -374,7 +380,9 @@ export class ControlsOverlay {
     const keepController = this.controllerFocus !== null;
     const scroll = backdrop.querySelector<HTMLElement>('.controls-body')?.scrollTop ?? 0;
     this.controllerFocus = null;
-    backdrop.innerHTML = controlsScreenHtml(this.model());
+    const model = this.model();
+    this.familyShown = model.family;
+    backdrop.innerHTML = controlsScreenHtml(model);
     const body = backdrop.querySelector<HTMLElement>('.controls-body');
     if (body) body.scrollTop = scroll;
     const target = (keepId && backdrop.querySelector<HTMLElement>(`#${keepId}`)) || backdrop.querySelector<HTMLElement>('#btn-controls-done');
@@ -517,36 +525,8 @@ export function connectionToastPending(kind: 'pad' | 'keys'): boolean {
 
 // ---------------------------------------------------------------- the web's inputs
 
-let lastSeenFamily: PadFamily | null = null;
-
-/** The stored controls model's table in force (legacy defaults until 2.12, plus Left Shift). */
-export function webControlTable(storage: Pick<Storage, 'getItem'> | null = typeof localStorage === 'undefined' ? null : localStorage): BindingTable {
-  let raw: string | null = null;
-  try {
-    raw = storage?.getItem(CONTROLS_STORAGE_KEY) ?? null;
-  } catch {
-    raw = null;
-  }
-  return effectiveTable(parseControlModel(raw), 'web', CONTROLS_DEFAULTS_VERSION);
-}
-
-/** The glyph family: the stored choice, else the connected pad's, else the last seen, else the host's. */
-export function webPadFamily(pad: { id: string; mapping: string } | null, storage: Pick<Storage, 'getItem'> | null = typeof localStorage === 'undefined' ? null : localStorage): PadFamily {
-  let raw: string | null = null;
-  try {
-    raw = storage?.getItem(CONTROLS_STORAGE_KEY) ?? null;
-  } catch {
-    raw = null;
-  }
-  const detected = pad ? familyFromGamepadId(pad.id, pad.mapping) : null;
-  if (detected) lastSeenFamily = detected;
-  return resolvePadFamily({
-    choice: parseControlModel(raw).padGlyphs,
-    detected,
-    lastSeen: lastSeenFamily,
-    host: webPadHost(typeof navigator === 'undefined' ? undefined : navigator),
-  });
-}
+/** The table and family the screen reads live with the other legend sources (2.3c). */
+export { webControlTable, webPadFamily };
 
 /** The guide's view of this browser. */
 export function webGuideEnv(p: {
