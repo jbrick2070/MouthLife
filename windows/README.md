@@ -55,7 +55,7 @@ Copy these values exactly from Partner Center > Apps and games > MouthLife > Pro
 
 ### Build on Windows
 
-On a Windows x64 build machine, open an x64 Developer PowerShell for Visual Studio at the repository root. You need Node 22.12 or newer, MSVC, the Windows SDK and the pinned Electron archive from the build section above.
+On a Windows x64 build machine, open an x64 Developer PowerShell for Visual Studio at the repository root, or run `VsDevCmd.bat -arch=amd64 -host_arch=amd64` first. You need Windows PowerShell 5.1 or newer, Node 22.12 or newer, MSVC, the Windows SDK and the pinned Electron archive from the build section above. A Git checkout or a `git archive` copy of a commit both work. `git archive` writes the commit into `.git-archive-revision`, so the archive embeds the same revision as the checkout and stages the same `inputsSHA256`.
 
 ```powershell
 npm ci
@@ -68,9 +68,12 @@ The script runs these steps:
 
 1. `node windows/msix/stage.cjs --profile store` builds the web payload. It stages the payload without `sw.js`, along with the rendered manifest, the tiles, the host sources with their injected metadata, and the helper source. It writes `windows/.build/msix/store/package-inputs.json`, which records SHA-256 hashes of every file, the source revision and the identity. Staging stops if it finds a certificate, key, password or `.env` file. The script runs on any host, so a Mac staging can be compared with the Windows one through `inputsSHA256`.
 2. `cl.exe` compiles `package-family.exe` from the staged source with warnings as errors, a static runtime, ASLR, DEP and Control Flow Guard.
-3. `node windows/msix/layout.cjs` uses electron-builder to build the x64 `dir` target from the pinned archive and adds the helper, manifest and tiles. It checks every packaged game file, the manifest, the tiles, the host files inside `app.asar` and the injected family against the staged inputs. It also confirms that no NSIS uninstaller is present. Then it writes `layout-manifest.json`.
+3. `node windows/msix/layout.cjs` uses electron-builder to build the x64 `dir` target from the pinned archive and adds the helper, manifest and tiles. electron-builder keeps Electron's `resources/default_app.asar` and `version` file when it unpacks a supplied archive, so the script removes them. It checks every packaged game file, the manifest, the tiles, the host files inside `app.asar` and the injected family against the staged inputs. It also confirms that no NSIS uninstaller, service worker or Electron default app is present. Then it writes `layout-manifest.json`.
 4. `makeappx.exe pack` writes `windows/.build/msix/store/<Name>_<Version>_x64.msix`. This unsigned package is the Partner Center upload. Partner Center signs Store packages.
-5. `build-receipt.json` records the package SHA-256 and the input, layout and helper digests.
+5. `makeappx.exe unpack` extracts the package to a temporary folder. `node windows/msix/package-check.cjs` compares every file with `layout-manifest.json` and the packaged inputs with `package-inputs.json`. It also checks the packaged identity and package family. Only MakeAppx's own `AppxBlockMap.xml` may be added. It writes `package-check.json` and deletes the folder.
+6. `build-receipt.json` records the package SHA-256, the source revision, the input, layout and helper digests and the package check counts. It is UTF-8 without a byte order mark.
+
+The unsigned scratch build has run end to end on the Windows test PC with Windows PowerShell 5.1, Visual Studio 2022 Build Tools and Windows SDK 10.0.26100. The scratch package identity was `MouthLife.MsixScratch_kr4wvfjbyyp6y`. The package passed the layout and package checks, and its `inputsSHA256` matched a Mac staging of the same commit. `dumpbin /headers /loadconfig` showed that `package-family.exe` is an x64 image with Control Flow Guard, dynamic base, NX and high-entropy ASLR. The Store profile stopped at staging because its placeholders remain. Signing, installation and WACK have not run on this candidate.
 
 To test a locally signed copy, add `-SignThumbprint <40 hex characters>`. Use a certificate in `Cert:\CurrentUser\My` whose subject equals the profile's `publisher`. The scratch profile needs a development certificate with subject `CN=MouthLife Scratch Signing Test`. The script signs a separate copy in `signed/` and leaves the upload package unsigned. Trust the development certificate before installing. Remove the trust after testing. Pass `-Version a.b.c.d` to build an increasing version for upgrade tests.
 
