@@ -9,6 +9,7 @@ import {
   type ControlChanges,
   effectiveTable,
   type FlossMode,
+  type PadGlyphs,
   hidFromCode,
   hidToken,
   parseControlModel,
@@ -206,6 +207,8 @@ export class InputManager {
   private readonly mergeView: ControlMailboxState = emptyMailbox();
   /** The last toggleAutoScrub press, for the HUD's toast that names the way back (§2.7). */
   private autoScrubToggled: { on: boolean; token: string } | null = null;
+  /** A press of the Controls action (controlsOverlay), by the input it came from, for the HUD to open the screen. */
+  private controlsOverlayRequest: 'kbm' | 'pad' | null = null;
   /** Called when Start requests the Pause card during gameplay. */
   onPauseRequested: (() => void) | null = null;
   onPauseMenuCommand: ((command: PauseMenuGamepadCommand) => void) | null = null;
@@ -477,10 +480,11 @@ export class InputManager {
   /**
    * The immediate actions a press returned (§2.5). toggleAutoScrub stores the flipped mode and resets
    * only scrub (never a let-go, F5); pause, Mute and Full screen are acted on where they always were
-   * (the HUD's and main's key handlers, the controller's pause edge), and the Controls overlay waits
-   * for its slice.
+   * (the HUD's and main's key handlers, the controller's pause edge), and the Controls action is
+   * handed to the HUD (takeControlsOverlayRequest).
    */
   private actOn(actions: readonly ImmediateAction[], token: string): void {
+    if (actions.includes('controlsOverlay')) this.controlsOverlayRequest = token.startsWith('p:') ? 'pad' : 'kbm';
     if (!actions.includes('toggleAutoScrub')) return;
     let mode: ScrubMode = this.resolver.scrubMode;
     this.writeControls((raw) => {
@@ -489,6 +493,30 @@ export class InputManager {
       return r.raw;
     });
     this.autoScrubToggled = { on: mode === 'auto', token };
+  }
+
+  /** The last press of the Controls action (the input it came from), once: the HUD pauses and opens the screen. */
+  takeControlsOverlayRequest(): 'kbm' | 'pad' | null {
+    const r = this.controlsOverlayRequest;
+    this.controlsOverlayRequest = null;
+    return r;
+  }
+
+  /**
+   * A change from the Controls screen (remap rows, resets, Button names), stored by read-modify-write.
+   * The new table takes effect at once through setTable, which lets go: a key held through the change
+   * counts again only once pressed again (§5.5; the game is paused or not in a stage then).
+   */
+  applyControlChanges(changes: ControlChanges): void {
+    this.writeControls((raw) => withControlChanges(raw, changes));
+    this.table = this.controlTable();
+    this.rightClickFallback = rightClickFallsBackToFloss(this.table, this.defaultsTable());
+    this.resolver.setTable(this.table, this.controlSettings());
+  }
+
+  /** The stored "Button names" choice (K10). */
+  getPadGlyphs(): PadGlyphs {
+    return parseControlModel(this.controlsRaw).padGlyphs;
   }
 
   /** Settings' and the pause card's "Also scrub with Left Shift" (kbm.scrub lists k:225; opt-in only). */

@@ -319,3 +319,120 @@
     flex-basis: 100%;
   }
 }
+
+/* ---------------------------------------------------------------- remap rows (2.7) */
+
+/* A chip is a button (Change) with its own ✕ (Remove); both reach the 44 px target. */
+.controls-chip-pair {
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(148, 184, 204, 0.24);
+  overflow: hidden;
+}
+
+.controls-chip-btn,
+.controls-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0 0.375rem;
+  border: 0;
+  background: transparent;
+  color: #e0f2fe;
+  font: inherit;
+  cursor: pointer;
+}
+
+.controls-chip-remove {
+  border-left: 1px solid rgba(148, 184, 204, 0.24);
+  font-size: 0.78rem;
+  color: #cbd5e1;
+}
+
+.controls-chip-btn:hover,
+.controls-chip-remove:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.controls-chip-btn:focus-visible,
+.controls-chip-remove:focus-visible,
+.controls-capture-prompt:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+}
+
+.controls-add,
+.controls-move-toggle,
+.controls-reset-row {
+  min-height: 2.75rem;
+}
+
+.controls-reset-row {
+  font-size: 0.78rem;
+}
+
+/* The open panel under its row: capture, the list, a conflict, a warning, a refusal or a reset. */
+.controls-remap-panel {
+  flex: 1 1 100%;
+  margin-top: 0.375rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: 0.625rem;
+  border: 2px solid #5eead4;
+  background: rgba(4, 16, 28, 0.92);
+  font-size: 0.84rem;
+  line-height: 1.4;
+}
+
+.controls-remap-panel p {
+  margin: 0 0 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.controls-capture-prompt,
+.controls-panel-title {
+  font-weight: 700;
+}
+
+.controls-panel-reason {
+  color: #fde68a;
+}
+
+.controls-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.controls-panel-actions .btn,
+.controls-list-item {
+  min-height: 2.75rem;
+}
+
+.controls-list {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  max-height: 16rem;
+  overflow-y: auto;
+}
+
+.controls-custom-line {
+  margin: 0 0 0.375rem;
+}
+
+.controls-resets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-top: 0.75rem;
+}
+
+.controls-resets .btn {
+  min-height: 2.75rem;
+}

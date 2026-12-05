@@ -497,6 +497,11 @@ function bootstrapMouthLife(): void {
     onMac: () => runsOnMac(navigator),
     translate: (english) => uiTranslator.t(english),
     playUiTap: () => sound.playUiTap(),
+    getDefaultsTable: () => input.getDefaultsTable(),
+    applyControlChanges: (changes) => input.applyControlChanges(changes),
+    getPadGlyphs: () => input.getPadGlyphs(),
+    getPadMapping: () => input.getGamepadInfo()?.mapping ?? null,
+    hasLayoutMap: () => typeof (navigator as Navigator & { keyboard?: { getLayoutMap?: unknown } }).keyboard?.getLayoutMap === 'function',
   });
   // Legends outside the HUD (the tutorial's keycaps, the other screens' mute buttons) read the same
   // live table, legend scheme, pad family and layout labels as the HUD (2.3c).

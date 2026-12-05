@@ -49,7 +49,7 @@ import {
   zoneSegmentFill,
 } from './hudHelpers';
 import { autoScrubPillHtml, autoScrubToastText, autoScrubToggleLabel, fkaLineHtml, fkaQuestion, leftShiftToggleLabel, runsOnMac, scrubOnPillHtml } from './controlsUi';
-import { connectionToastPending, openControlsScreen, takeConnectionToast } from './ControlsOverlay';
+import { connectionToastPending, isControlsCaptureActive, isControlsScreenOpen, openControlsScreen, takeConnectionToast } from './ControlsOverlay';
 import {
   acidPoolHint,
   deskFlossText,
@@ -485,6 +485,8 @@ export class TelemetryHudOverlay implements OverlayView {
   }
 
   mount(root: HTMLElement): void {
+    // A Controls press from before this stage is not this stage's.
+    this.input.takeControlsOverlayRequest?.();
     this.container = document.createElement('div');
     this.container.className = 'hub-shell';
     root.appendChild(this.container);
@@ -1251,7 +1253,7 @@ export class TelemetryHudOverlay implements OverlayView {
       if (!connectionToastPending(kind)) continue;
       if (!(kind === 'pad' ? this.input.isGamepadConnected() : this.input.hasSeenKeyboard())) continue;
       const touchFirst = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
-      const msg = takeConnectionToast(kind, { touchFirst, finale, capture: false });
+      const msg = takeConnectionToast(kind, { touchFirst, finale, capture: isControlsCaptureActive() });
       if (msg) this.showToast(msg, 3.4);
     }
   }
@@ -1278,9 +1280,25 @@ export class TelemetryHudOverlay implements OverlayView {
     if (pill) pill.hidden = !latch;
   }
 
+  /**
+   * The Controls action (a key or button the player bound to it, 2.7; View after 2.12): pauses and
+   * opens the Controls screen on the input it came from. Not over a finale or an open screen.
+   */
+  private tickControlsRequest(finale: boolean): void {
+    const from = this.input.takeControlsOverlayRequest?.();
+    if (!from || finale || isControlsScreenOpen()) return;
+    if (!this.paused) this.setPaused(true);
+    openControlsScreen({
+      startInput: from,
+      onChanged: () => this.syncControlsUi(),
+      onClose: () => this.syncControlsUi(),
+    });
+  }
+
   tickHud(frameDt: number, finaleActive = false): void {
     this.tickConnectionToasts(finaleActive);
     this.tickHoldOptions();
+    this.tickControlsRequest(finaleActive);
     // The first touch on a touch laptop brings the thumbstick in, mid-stage.
     if (!this.touchPadSynced && this.input.hasSeenTouch()) {
       this.touchPadSynced = true;
