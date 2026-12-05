@@ -1,5 +1,7 @@
 /** Pure HUD helpers (no DOM) so timers, wayfinders and hint persistence are unit-testable. */
 
+import { type BindingTable, CONTROL_ACTIONS, type ControlActionName, hidFromCode, hidToken } from '../engine/controls/controlBindings';
+
 export function formatClock(totalSec: number, pad = false): string {
   const s = Math.max(0, Math.floor(totalSec));
   const m = Math.floor(s / 60);
@@ -224,14 +226,46 @@ export function isEditableEventTarget(target: unknown): boolean {
   return false;
 }
 
-/** Pure policy for the global `M` mute toggle across all screens. */
-export function shouldHandleGlobalMuteKey(
-  e: { key: string; repeat?: boolean; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean },
-  target: unknown
-): boolean {
+/** What a key event needs for the global and pause key rules. */
+interface KeyChord {
+  code: string;
+  repeat?: boolean;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  altKey?: boolean;
+}
+
+/** The table's action for a physical key (`KeyboardEvent.code`), or null. */
+function boundAction(table: BindingTable, code: string): ControlActionName | null {
+  const hid = hidFromCode(code);
+  if (hid === null) return null;
+  const token = hidToken(hid);
+  return CONTROL_ACTIONS.find((a) => table.kbm[a.name].includes(token))?.name ?? null;
+}
+
+/**
+ * The global keys (DESIGN §2.11): Mute or Full screen when the physical key is bound to one, on
+ * every screen and with a modal open, but never while typing in a field, never on a repeat and
+ * never with Ctrl, Meta or Alt (Shift does not block). The table cannot put Space, Enter, Esc, Tab
+ * or an arrow on them (2-Min Brush and menus own those keys).
+ */
+export function globalKeyAction(e: KeyChord, target: unknown, table: BindingTable): 'mute' | 'fullscreen' | null {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return null;
+  if (isEditableEventTarget(target)) return null;
+  const action = boundAction(table, e.code);
+  return action === 'mute' || action === 'fullscreen' ? action : null;
+}
+
+/**
+ * Whether a key toggles the stage's Pause: a key bound to Pause (outside a text field; Esc
+ * anywhere), and Esc on the pause sheet, which always resumes as a fixed menu control.
+ * `action` is what the table binds the key to.
+ */
+export function pauseKeyToggles(e: KeyChord, target: unknown, paused: boolean, action: ControlActionName | null): boolean {
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return false;
-  if (e.key !== 'm' && e.key !== 'M') return false;
-  return !isEditableEventTarget(target);
+  if (e.code === 'Escape' && paused) return true;
+  if (action !== 'pause') return false;
+  return e.code === 'Escape' || !isEditableEventTarget(target);
 }
 
 /**

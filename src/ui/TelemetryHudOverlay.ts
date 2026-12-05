@@ -31,7 +31,7 @@ import {
   compactToastText,
   formatZipPromptText,
   isCompactViewport,
-  isEditableEventTarget,
+  pauseKeyToggles,
   computeObjectiveBreadcrumb,
   compactObjectiveBreadcrumb,
   type ObjectiveInput,
@@ -198,13 +198,10 @@ export class TelemetryHudOverlay implements OverlayView {
       }
       return;
     }
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      this.setPaused(!this.paused);
-    } else if ((e.key === 'p' || e.key === 'P') && !isEditableEventTarget(e.target)) {
-      this.setPaused(!this.paused);
-    }
+    // The table's Pause keys (by physical key), and the pause sheet's fixed Esc.
+    if (!pauseKeyToggles(e, e.target, this.paused, this.input.keyAction(e.code))) return;
+    if (e.code === 'Escape') e.preventDefault();
+    this.setPaused(!this.paused);
   };
   private visibilityHandler = (): void => {
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {

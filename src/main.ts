@@ -60,7 +60,7 @@ import { CityFinaleOverlay } from './ui/CityFinaleOverlay';
 import { stardustDebug } from './engine/render/FinaleStardustGpu';
 import { graphicsCardHtml, isGraphicsFailureCardOpen, mountGraphicsFailureCard } from './ui/graphicsFailureCard';
 import { molarFinishForGrade, type MolarFinish } from './config/cityFinale';
-import { shouldHandleGlobalMuteKey } from './ui/hudHelpers';
+import { globalKeyAction } from './ui/hudHelpers';
 import { getCartridgeById } from './worlds/worldRegistry';
 import { installZoomGuard } from './engine/zoomGuard';
 
@@ -137,11 +137,6 @@ function bootstrapMouthLife(): void {
     void uiTranslator.setLanguage(language).then(() => activeHub?.refreshLanguage());
   sound.onPrefsChanged = (prefs) => bus.emit('audio:changed', prefs);
   sound.bindGlobalUnlockListeners();
-  window.addEventListener('keydown', (ev) => {
-    if (shouldHandleGlobalMuteKey(ev, ev.target)) {
-      sound.toggleMute();
-    }
-  });
   const session = new WorldSession(bus);
 
   // Step 3: Modest-GPU 3D SceneManager & InputManager
@@ -1252,12 +1247,15 @@ function bootstrapMouthLife(): void {
     syncBackIntercept();
   }
 
-  // F toggles full screen (never while typing in a field).
+  // The global keys (DESIGN §2.11): Mute (M) and Full screen (F) by physical key, from the table in
+  // force, on every screen and with a modal open, before any mode or modal gate; never while typing.
   window.addEventListener('keydown', (e) => {
-    if (e.code !== 'KeyF' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-    const target = e.target instanceof Element ? e.target : null;
-    if (target?.closest('input, textarea, select, [contenteditable]')) return;
-    if (document.fullscreenElement) {
+    const action = globalKeyAction(e, e.target, input.getControlTable());
+    if (!action) return;
+    e.preventDefault();
+    if (action === 'mute') {
+      sound.toggleMute();
+    } else if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => {});
     } else {
       void document.documentElement.requestFullscreen?.().catch(() => {});

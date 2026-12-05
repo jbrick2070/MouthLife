@@ -19,6 +19,7 @@ import { type GuideEnv, guideInputs, type GuideInput, guideOpensOn } from '../en
 import { familyFromGamepadId, type PadFamily, resolvePadFamily } from '../engine/controls/padGlyphs';
 import type { GamepadSnapshot } from '../engine/GamepadInput';
 import { readMenuGamepad } from '../engine/pauseMenuGamepad';
+import { globalKeyAction } from './hudHelpers';
 import { uiTranslator } from '../i18n/uiTranslator';
 import {
   connectionToast,
@@ -267,7 +268,7 @@ export class ControlsOverlay {
     if (e.isTrusted) this.clearControllerFocus();
     if (e.isTrusted) this.setFooter('keys');
     // Global M and F keep working; nothing else reaches the HUD, Home or the game under the screen.
-    const global = !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'm' || e.key === 'M' || e.code === 'KeyF');
+    const global = globalKeyAction(e, e.target, webControlTable()) !== null;
     if (!global) e.stopPropagation();
     if (e.isTrusted && !this.keyboardSeen) {
       this.keyboardSeen = true;
@@ -480,7 +481,7 @@ function openHostTutorial(returnFocus: HTMLElement | null, input: GuideInput): v
   if (!hostDeps || tutorial || typeof document === 'undefined') return;
   const reopen = lastOpenOptions;
   const guard = (e: KeyboardEvent): void => {
-    const global = !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'm' || e.key === 'M' || e.code === 'KeyF');
+    const global = globalKeyAction(e, e.target, webControlTable()) !== null;
     if (!global) e.stopPropagation();
   };
   window.addEventListener('keydown', guard, true);

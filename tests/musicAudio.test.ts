@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { controlDefaults } from '../src/engine/controls/controlBindings';
 import { ClockController } from '../src/engine/ClockController';
 import { EventBus } from '../src/engine/EventBus';
 import { SoundEngine } from '../src/engine/audio/SoundEngine';
@@ -39,7 +40,7 @@ import {
   loadSeenHints,
   saveSeenHints,
   selectWayfinderTargets,
-  shouldHandleGlobalMuteKey,
+  globalKeyAction,
 } from '../src/ui/hudHelpers';
 import { buildReportHeadline } from '../src/ui/MissionReportOverlay';
 import { plaqueCityCartridge } from '../src/worlds/plaqueCityCartridge';
@@ -309,13 +310,16 @@ describe('HUD helpers', () => {
     expect(isEditableEventTarget({ tagName: 'BUTTON' })).toBe(false);
     expect(isEditableEventTarget(null)).toBe(false);
 
-    expect(shouldHandleGlobalMuteKey({ key: 'm' }, { tagName: 'BODY' })).toBe(true);
-    expect(shouldHandleGlobalMuteKey({ key: 'M' }, { tagName: 'INPUT', type: 'range' })).toBe(true);
-    expect(shouldHandleGlobalMuteKey({ key: 'M' }, { tagName: 'INPUT', type: 'text' })).toBe(false);
-    expect(shouldHandleGlobalMuteKey({ key: 'm' }, { tagName: 'TEXTAREA' })).toBe(false);
-    expect(shouldHandleGlobalMuteKey({ key: 'm', repeat: true }, { tagName: 'BODY' })).toBe(false);
-    expect(shouldHandleGlobalMuteKey({ key: 'm', ctrlKey: true }, { tagName: 'BODY' })).toBe(false);
-    expect(shouldHandleGlobalMuteKey({ key: 'p' }, { tagName: 'BODY' })).toBe(false);
+    // Slice 2.3b: M is read by physical key (KeyboardEvent.code) from the controls table.
+    const table = controlDefaults('legacy', 'web');
+    const isMute = (e: { code: string; repeat?: boolean; ctrlKey?: boolean }, target: unknown) => globalKeyAction(e, target, table) === 'mute';
+    expect(isMute({ code: 'KeyM' }, { tagName: 'BODY' })).toBe(true);
+    expect(isMute({ code: 'KeyM' }, { tagName: 'INPUT', type: 'range' })).toBe(true);
+    expect(isMute({ code: 'KeyM' }, { tagName: 'INPUT', type: 'text' })).toBe(false);
+    expect(isMute({ code: 'KeyM' }, { tagName: 'TEXTAREA' })).toBe(false);
+    expect(isMute({ code: 'KeyM', repeat: true }, { tagName: 'BODY' })).toBe(false);
+    expect(isMute({ code: 'KeyM', ctrlKey: true }, { tagName: 'BODY' })).toBe(false);
+    expect(isMute({ code: 'KeyP' }, { tagName: 'BODY' })).toBe(false);
   });
 
   it('every playable world and Pulp Rescue defines an onboarding challengeBlurb', () => {

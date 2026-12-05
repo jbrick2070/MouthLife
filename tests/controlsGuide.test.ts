@@ -51,7 +51,8 @@ describe('Controls guide model (A35)', () => {
 /**
  * Interim guard (J5), after slice 2.3a: the stage reads keys, mouse buttons and the controller
  * through the table the guide shows (webControlTable and InputManager build the same effective
- * table). Esc, P, F and Start stay literals until 2.3b, and must still equal `defaults.legacy`.
+ * table), and since 2.3b so do Pause, Mute and Full screen. Start stays a literal until the menu
+ * routes read the table, and must still equal `defaults.legacy`.
  */
 describe('interim guard: the web stage reads the guide’s table (J5)', () => {
   const read = (p: string) => readFileSync(join(__dirname, '..', p), 'utf8');
@@ -65,13 +66,11 @@ describe('interim guard: the web stage reads the guide’s table (J5)', () => {
     expect(read('src/engine/controls/controlBindings.ts')).toContain("export const CONTROLS_DEFAULTS_VERSION: 'legacy' | 'v2' = 'legacy';");
   });
 
-  it('keyboard: Esc and P pause, F is full screen', () => {
+  it('keyboard: Pause, Mute and Full screen read the same table (2.3b)', () => {
     expect(legacy.kbm.pause).toEqual(['k:41', 'k:19']);
-    const hud = read('src/ui/TelemetryHudOverlay.ts');
-    expect(hud).toContain("if (e.key === 'Escape') {");
-    expect(hud).toContain("(e.key === 'p' || e.key === 'P')");
     expect(codes(legacy.kbm.fullscreen)).toEqual(['KeyF']);
-    expect(read('src/main.ts')).toContain("e.code !== 'KeyF'");
+    expect(read('src/ui/TelemetryHudOverlay.ts')).toContain('this.input.keyAction(e.code)');
+    expect(read('src/main.ts')).toContain('globalKeyAction(e, e.target, input.getControlTable())');
   });
 
   it('controller: Start still pauses from the snapshot until 2.3b', () => {

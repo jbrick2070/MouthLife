@@ -3,6 +3,7 @@ import {
   CONTROL_ACTIONS,
   CONTROLS_DEFAULTS_VERSION,
   type BindingTable,
+  type ControlActionName,
   effectiveTable,
   hidFromCode,
   hidToken,
@@ -181,6 +182,7 @@ export class InputManager {
    * written by read-modify-write and take effect at once.
    */
   private controlsRaw: string | null = null;
+  private table!: BindingTable;
   private resolver!: ControlResolver;
   private readonly mailbox = new ControlMailbox();
   private readonly mergeState = emptyMergeState();
@@ -259,7 +261,8 @@ export class InputManager {
       /* storage unavailable — keep 'auto' default */
     }
     this.controlsRaw = readControlsRaw();
-    this.resolver = new ControlResolver(this.controlTable(), this.controlSettings());
+    this.table = this.controlTable();
+    this.resolver = new ControlResolver(this.table, this.controlSettings());
     this.bindEvents();
   }
 
@@ -330,7 +333,19 @@ export class InputManager {
   /** A Ship 1 toggle changed the stored value: the new table takes effect at once, keeping what is held. */
   private retableControls(stored: boolean, fallback: string): void {
     this.controlsRaw = stored ? readControlsRaw() : fallback;
-    this.resolver.retable(this.controlTable(), this.controlSettings());
+    this.table = this.controlTable();
+    this.resolver.retable(this.table, this.controlSettings());
+  }
+
+  /** The table in force (main.ts's global keys read Mute and Full screen from it). */
+  getControlTable(): BindingTable {
+    return this.table;
+  }
+
+  /** What a physical key (`KeyboardEvent.code`) is bound to, or null (the HUD's pause keys). */
+  keyAction(code: string): ControlActionName | null {
+    const token = keyToken(code);
+    return token ? this.resolver.action(token) : null;
   }
 
   /** Settings' and the pause card's "Scrub automatically while moving". */
@@ -397,7 +412,7 @@ export class InputManager {
       // when paused or repeating; a modifier key keeps its default (Shift+Tab, say).
       if (action && STAGE_ACTIONS.has(action) && !MODIFIER_TOKENS.has(token)) e.preventDefault();
       // A repeat is not a press: after an interruption a key still down is pressed again first.
-      // Pause and the global keys act from the HUD and main.ts until slice 2.3b.
+      // Pause acts from the HUD and the global keys from main.ts, which ask the same table.
       this.resolver.setPaused(this.gameplayPausedGetter());
       this.resolver.press(token, 'dom', !e.repeat);
     });
