@@ -80,6 +80,8 @@ export class ControlsOverlay {
   private padWasConnected: boolean | null = null;
   private familyShown: PadFamily | null = null;
   private keyboardSeen: boolean;
+  /** A first keyboard was noted on a keydown; the redraw that shows it waits for that key's keyup. */
+  private seenRedrawPending = false;
   private controllerFocus: HTMLElement | null = null;
   private closed = false;
 
@@ -273,8 +275,9 @@ export class ControlsOverlay {
     if (!global) e.stopPropagation();
     if (e.isTrusted && !this.keyboardSeen) {
       this.keyboardSeen = true;
-      // After the key's own action (Enter presses the focused button before a redraw replaces it).
-      setTimeout(() => this.render(), 0);
+      // Redrawn after the key comes up: Space presses the focused button on keyup, so a redraw
+      // between keydown and keyup would replace the button and lose the press (Enter presses on keydown).
+      this.seenRedrawPending = true;
     }
     if (e.key === 'Escape' || (e.metaKey && e.key === '.')) {
       e.preventDefault();
@@ -314,6 +317,13 @@ export class ControlsOverlay {
     }
   };
 
+  private readonly keyUpHandler = (e: KeyboardEvent): void => {
+    if (!this.backdrop || !e.isTrusted || !this.seenRedrawPending) return;
+    this.seenRedrawPending = false;
+    // After the keyup's own click on the focused button.
+    setTimeout(() => this.render(), 0);
+  };
+
   private readonly pointerHandler = (e: PointerEvent): void => {
     if (!e.isTrusted) return;
     this.clearControllerFocus();
@@ -337,6 +347,7 @@ export class ControlsOverlay {
     this.backdrop.addEventListener('pointerdown', this.pointerHandler, true);
     root.appendChild(this.backdrop);
     doc.defaultView?.addEventListener('keydown', this.keyHandler, true);
+    doc.defaultView?.addEventListener('keyup', this.keyUpHandler, true);
     const releaseLanguage = uiTranslator.onLanguageChange(() => this.render());
     // A label learned or a layout read while the screen is open shows at once (2.3c).
     const releaseLabels = webKeyLabels.onChange(() => this.render());
@@ -395,6 +406,7 @@ export class ControlsOverlay {
   /** Removes the screen without calling onClose (the screen under it is going away). */
   dispose(): void {
     this.backdrop?.ownerDocument.defaultView?.removeEventListener('keydown', this.keyHandler, true);
+    this.backdrop?.ownerDocument.defaultView?.removeEventListener('keyup', this.keyUpHandler, true);
     this.releaseLanguage?.();
     this.releaseLanguage = null;
     this.clearControllerFocus();

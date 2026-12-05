@@ -414,6 +414,61 @@ describe('the screen reads the table in force, not storage (W1)', () => {
   });
 });
 
+describe("the first keyboard press keeps its button (Space activates on keyup)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  function openWithKeys() {
+    vi.stubGlobal('HTMLElement', class {});
+    vi.useFakeTimers();
+    const { deps } = fakeDeps();
+    const screen = new ControlsOverlay({ ...deps, getEnv: () => env({ keyboardSeen: false }) }, { onClose: vi.fn() });
+    const inner = screen as unknown as {
+      backdrop: unknown; render: () => void;
+      keyHandler: (e: KeyboardEvent) => void; keyUpHandler: (e: KeyboardEvent) => void;
+    };
+    inner.backdrop = { querySelector: () => null, contains: () => false };
+    const render = vi.spyOn(inner, 'render').mockImplementation(() => {});
+    const ev = (code: string, key: string) => ({ isTrusted: true, code, key, repeat: false, ctrlKey: false, metaKey: false,
+      altKey: false, shiftKey: false, target: null, stopPropagation: vi.fn(), preventDefault: vi.fn() }) as unknown as KeyboardEvent;
+    return { screen, inner, render, ev };
+  }
+
+  it('the redraw for a first keyboard waits for the key to come up, so a Space press is not lost', () => {
+    const { inner, render, ev } = openWithKeys();
+    inner.keyHandler(ev('Space', ' '));
+    vi.runAllTimers();
+    expect(render).not.toHaveBeenCalled();
+    expect(inner.backdrop).not.toBeNull();
+    inner.keyUpHandler(ev('Space', ' '));
+    expect(render).not.toHaveBeenCalled(); // the keyup's own click comes first
+    vi.runAllTimers();
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(screenModelKeyboardSeen(inner)).toBe(true);
+    // Later keys do not redraw again.
+    inner.keyHandler(ev('Space', ' '));
+    inner.keyUpHandler(ev('Space', ' '));
+    vi.runAllTimers();
+    expect(render).toHaveBeenCalledTimes(1);
+  });
+
+  it('Enter, which presses on keydown, also redraws once after its keyup', () => {
+    const { inner, render, ev } = openWithKeys();
+    inner.keyHandler(ev('Enter', 'Enter'));
+    vi.runAllTimers();
+    expect(render).not.toHaveBeenCalled();
+    inner.keyUpHandler(ev('Enter', 'Enter'));
+    vi.runAllTimers();
+    expect(render).toHaveBeenCalledTimes(1);
+  });
+});
+
+function screenModelKeyboardSeen(inner: unknown): boolean {
+  return (inner as ControlsOverlay).model().env.keyboardSeen;
+}
+
 describe('the screen owns the controller while open (InputManager hook)', () => {
   function pad(pressed: number[] = []): GamepadLike {
     return { axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: pressed.includes(i), value: 0 })) };
