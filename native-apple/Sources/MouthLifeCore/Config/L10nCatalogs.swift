@@ -1239,7 +1239,9 @@ enum L10nCatalogs {
 "With iPhone Duo open flat, the stick and buttons sit at the outer edges. Left-Handed swaps the pages.":"Wenn das iPhone Duo flach aufgeklappt ist, liegen der Stick und die Tasten an den äußeren Rändern. Linkshändig tauscht die Seiten.",
 "Double-tap the city":"Doppelt auf die Stadt tippen",
 "Tap on, tap off":"Tippen an/aus",
-"iPhone Duo":"iPhone Duo"
+"iPhone Duo":"iPhone Duo",
+"See all controls":"Gesamte Steuerung ansehen",
+"Change controls any time from Pause.":"Du kannst die Steuerung jederzeit in der Pause ändern."
 }
 """###
 
@@ -2464,7 +2466,9 @@ enum L10nCatalogs {
 "With iPhone Duo open flat, the stick and buttons sit at the outer edges. Left-Handed swaps the pages.":"Con el iPhone Duo abierto por completo, el joystick y los botones quedan en los bordes exteriores. Para zurdos intercambia las páginas.",
 "Double-tap the city":"Toca dos veces la ciudad",
 "Tap on, tap off":"Alternar al tocar",
-"iPhone Duo":"iPhone Duo"
+"iPhone Duo":"iPhone Duo",
+"See all controls":"Ver todos los controles",
+"Change controls any time from Pause.":"Cambia los controles en cualquier momento desde Pausa."
 }
 """###
 
@@ -3689,7 +3693,9 @@ enum L10nCatalogs {
 "With iPhone Duo open flat, the stick and buttons sit at the outer edges. Left-Handed swaps the pages.":"Quand l’iPhone Duo est ouvert à plat, le joystick et les boutons se trouvent sur les bords extérieurs. Mode gaucher inverse les pages.",
 "Double-tap the city":"Touche deux fois la ville",
 "Tap on, tap off":"Toucher / arrêter",
-"iPhone Duo":"iPhone Duo"
+"iPhone Duo":"iPhone Duo",
+"See all controls":"Voir toutes les commandes",
+"Change controls any time from Pause.":"Tu peux modifier les commandes à tout moment depuis Pause."
 }
 """###
 
@@ -4914,7 +4920,9 @@ enum L10nCatalogs {
 "With iPhone Duo open flat, the stick and buttons sit at the outer edges. Left-Handed swaps the pages.":"iPhone Duoを平らに開くと、スティックとボタンは外側の端にあります。左利き用でページが入れ替わります。",
 "Double-tap the city":"街をダブルタップ",
 "Tap on, tap off":"タップでオン/オフ",
-"iPhone Duo":"iPhone Duo"
+"iPhone Duo":"iPhone Duo",
+"See all controls":"そうさ方法をすべて見る",
+"Change controls any time from Pause.":"そうさ方法はポーズからいつでも変更できます。"
 }
 """###
 
@@ -6139,7 +6147,9 @@ enum L10nCatalogs {
 "With iPhone Duo open flat, the stick and buttons sit at the outer edges. Left-Handed swaps the pages.":"iPhone Duo를 평평하게 펼치면 스틱과 버튼이 바깥쪽 가장자리에 놓여요. 왼손잡이 모드는 페이지를 바꿔요.",
 "Double-tap the city":"도시를 두 번 탭",
 "Tap on, tap off":"탭으로 켜고 끄기",
-"iPhone Duo":"iPhone Duo"
+"iPhone Duo":"iPhone Duo",
+"See all controls":"모든 조작 방법 보기",
+"Change controls any time from Pause.":"조작 방법은 일시정지에서 언제든지 바꿀 수 있어요."
 }
 """###
 
@@ -7364,7 +7374,9 @@ enum L10nCatalogs {
 "With iPhone Duo open flat, the stick and buttons sit at the outer edges. Left-Handed swaps the pages.":"Com o iPhone Duo totalmente aberto, o analógico e os botões ficam nas bordas externas. O Modo Canhoto troca as páginas.",
 "Double-tap the city":"Toque duas vezes na cidade",
 "Tap on, tap off":"Toque liga/desliga",
-"iPhone Duo":"iPhone Duo"
+"iPhone Duo":"iPhone Duo",
+"See all controls":"Ver todos os comandos",
+"Change controls any time from Pause.":"Você pode mudar os comandos a qualquer momento na Pausa."
 }
 """###
 
@@ -8589,7 +8601,9 @@ enum L10nCatalogs {
 "With iPhone Duo open flat, the stick and buttons sit at the outer edges. Left-Handed swaps the pages.":"iPhone Duo 完全展开时，摇杆和按钮位于外侧边缘。左手模式会互换两页。",
 "Double-tap the city":"双击城市",
 "Tap on, tap off":"点按开关",
-"iPhone Duo":"iPhone Duo"
+"iPhone Duo":"iPhone Duo",
+"See all controls":"查看全部操作方式",
+"Change controls any time from Pause.":"你可以随时在暂停菜单里更改操作方式。"
 }
 """###
 }

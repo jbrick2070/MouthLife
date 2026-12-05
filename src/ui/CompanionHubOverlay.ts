@@ -22,7 +22,7 @@ import {
   type ToothLayerInfo,
 } from '../config/dentalChart';
 import { SMOOTH_BASK_THRESHOLD, TREAT_ION_REWARD } from '../config/gameConfig';
-import { pickTutorialInputScheme, TUTORIAL_COPY, type TutorialGate, type TutorialPageId } from '../config/tutorial';
+import { pickTutorialInputScheme, TUTORIAL_COPY, type TutorialGate, type TutorialInputScheme, type TutorialPageId } from '../config/tutorial';
 import {
   getHistoryNoteById,
   getHostCityById,
@@ -78,6 +78,7 @@ import {
   saveSeenHints,
   shortCityName,
 } from './hudHelpers';
+import { tutorialSchemeForInput } from './controlsScreen';
 import { openControlsScreen } from './ControlsOverlay';
 import { TutorialOverlay } from './TutorialOverlay';
 import { askGrownUp } from './parentGate';
@@ -422,7 +423,7 @@ export class CompanionHubOverlay implements OverlayView {
     this.actions.onLaunchArcadeWorld(worldId);
   }
 
-  private openTutorial(startPageId?: TutorialPageId, afterClose?: () => void): void {
+  private openTutorial(startPageId?: TutorialPageId, afterClose?: () => void, scheme?: TutorialInputScheme): void {
     if (this.tutorial || !this.root) return;
     this.releaseControllerDiveTarget();
     this.actions.onPlayUiTap();
@@ -431,11 +432,13 @@ export class CompanionHubOverlay implements OverlayView {
     const coarsePointer =
       typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
     this.tutorial = new TutorialOverlay({
-      scheme: pickTutorialInputScheme({
-        coarsePointer,
-        touchSeen: hasSeenTouch(),
-        gamepadConnected: Boolean(this.actions.isGamepadConnected?.()),
-      }),
+      scheme:
+        scheme ??
+        pickTutorialInputScheme({
+          coarsePointer,
+          touchSeen: hasSeenTouch(),
+          gamepadConnected: Boolean(this.actions.isGamepadConnected?.()),
+        }),
       startPageId,
       firstDive: afterClose !== undefined,
       onClose: () => {
@@ -445,6 +448,8 @@ export class CompanionHubOverlay implements OverlayView {
       },
       onDemoSound: (pageId) => this.actions.onPlayTutorialDemo?.(pageId),
       onUiTap: () => this.actions.onPlayUiTap(),
+      // Not during the first Dive's guide: closing that one starts the dive.
+      onSeeAllControls: afterClose ? undefined : () => this.openControlsFromHome(null),
     });
     this.tutorial.mount(this.root);
   }
@@ -1078,6 +1083,15 @@ export class CompanionHubOverlay implements OverlayView {
             >
               <span aria-hidden="true">?</span><span class="mob-hide">${TUTORIAL_COPY.buttonLabel}</span>
             </button>
+            <button
+              type="button"
+              id="btn-open-controls"
+              class="btn btn-sm hub-help-btn hub-help-wide"
+              aria-label="Controls"
+              title="Controls"
+            >
+              <span aria-hidden="true">🎮</span><span class="mob-hide">Controls</span>
+            </button>
           </div>
         </div>
 
@@ -1128,13 +1142,22 @@ export class CompanionHubOverlay implements OverlayView {
 
       <div class="hub-fab-row">
         ${this.buildMolarFabHtml()}
-        <button
-          type="button"
-          id="btn-open-tutorial-compact"
-          class="btn btn-icon hub-help-btn hub-help-fab ui-interactive"
-          aria-label="${TUTORIAL_COPY.buttonLabel}"
-          title="${TUTORIAL_COPY.buttonLabel}"
-        >?</button>
+        <span class="hub-help-fabs">
+          <button
+            type="button"
+            id="btn-open-controls-compact"
+            class="btn btn-icon hub-help-btn hub-help-fab ui-interactive"
+            aria-label="Controls"
+            title="Controls"
+          ><span aria-hidden="true">🎮</span></button>
+          <button
+            type="button"
+            id="btn-open-tutorial-compact"
+            class="btn btn-icon hub-help-btn hub-help-fab ui-interactive"
+            aria-label="${TUTORIAL_COPY.buttonLabel}"
+            title="${TUTORIAL_COPY.buttonLabel}"
+          >?</button>
+        </span>
       </div>
 
       <div class="hub-bottom-deck glass-card ui-interactive${this.mobileDrawerOpen ? ' drawer-open' : ''}">
@@ -1237,6 +1260,7 @@ export class CompanionHubOverlay implements OverlayView {
             <button type="button" id="btn-open-sync" class="btn btn-sm">☁️ Sync</button>
             <button type="button" id="btn-replay-cosmic" class="btn btn-sm" title="Replay the Star Story Intro">✦ Cosmic</button>
             <button type="button" id="btn-open-tutorial-menu" class="btn btn-sm">❓ ${TUTORIAL_COPY.buttonLabel}</button>
+            <button type="button" id="btn-open-controls-menu" class="btn btn-sm"><span aria-hidden="true">🎮</span> Controls</button>
             <button type="button" id="btn-open-charity" class="btn btn-sm btn-charity-pill" title="Liked MouthLife? Help SmileOnU give free dental care">💛 SmileOnU</button>
           </div>
         </div>
@@ -1394,10 +1418,24 @@ export class CompanionHubOverlay implements OverlayView {
         this.render();
         this.container?.querySelector<HTMLElement>('#btn-open-controls-settings')?.focus({ preventScroll: true });
       },
-      onPlayTutorial: () => {
+      onPlayTutorial: (input) => {
         this.closeActiveModal();
-        this.openTutorial();
+        this.openTutorial(undefined, undefined, tutorialSchemeForInput(input));
       },
+    });
+  }
+
+  /** The Hub's Controls buttons (2.2g-d): the screen over Home; focus comes back to the button. */
+  private openControlsFromHome(opener: HTMLElement | null): void {
+    this.actions.onPlayUiTap();
+    const id = opener?.id;
+    openControlsScreen({
+      onClose: () => {
+        const again = id ? this.container?.querySelector<HTMLElement>(`#${id}`) : null;
+        if (again && again.getClientRects().length > 0) again.focus({ preventScroll: true });
+        else this.focusTutorialButton();
+      },
+      onPlayTutorial: (input) => this.openTutorial(undefined, undefined, tutorialSchemeForInput(input)),
     });
   }
 
@@ -2163,6 +2201,10 @@ export class CompanionHubOverlay implements OverlayView {
     this.container
       .querySelectorAll('#btn-open-tutorial, #btn-open-tutorial-compact, #btn-open-tutorial-menu')
       .forEach((btn) => btn.addEventListener('click', () => this.openTutorial()));
+    // Controls beside each of them (2.2g-d): the same screen as Settings and Pause, from Home.
+    this.container
+      .querySelectorAll('#btn-open-controls, #btn-open-controls-compact, #btn-open-controls-menu')
+      .forEach((btn) => btn.addEventListener('click', () => this.openControlsFromHome(btn as HTMLElement)));
 
     this.container.querySelector('#tab-companion')?.addEventListener('click', () => {
       this.tab = 'companion';

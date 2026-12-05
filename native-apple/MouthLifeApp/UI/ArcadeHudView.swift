@@ -270,7 +270,7 @@ public struct ArcadeHudView: View {
                     Button {
                         controlsOpen = true
                     } label: {
-                        Label(L10n.t("Controls"), systemImage: "slider.horizontal.3")
+                        Label(L10n.t("Controls"), systemImage: "gamecontroller.fill")
                     }
                     .buttonStyle(MLGlassPillButtonStyle())
                     #if os(macOS)

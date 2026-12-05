@@ -4,6 +4,7 @@
 // Controls screen string list, translated with every other on-screen string (src/i18n). A string with
 // slots goes through the translator whole and is filled afterwards (A38): never joined fragments.
 
+import type { TutorialInputScheme } from '../config/tutorial';
 import type { BindingTable, ControlActionName } from '../engine/controls/controlBindings';
 import {
   type GuideEnv,
@@ -335,6 +336,14 @@ export function webPadHost(nav: { userAgent?: string } | undefined): PadHost {
   if (/Windows/.test(ua)) return 'windows';
   if (/Macintosh|Mac OS X|iPhone|iPad/.test(ua)) return 'apple';
   return 'other';
+}
+
+/**
+ * The How to Play scheme for an input section (2.2g-d): Touch is touch, Keyboard & Mouse is the keys
+ * guide (the web's desktop default), Controller is the pad guide.
+ */
+export function tutorialSchemeForInput(input: GuideInput): TutorialInputScheme {
+  return input === 'touch' ? 'touch' : input === 'pad' ? 'pad' : 'keys';
 }
 
 /** The next control a controller moves to; lists wrap last to first (XAG 112). -1 when there is none. */

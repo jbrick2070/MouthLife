@@ -310,7 +310,7 @@ public struct ProfileAndSettingsSheet: View {
                             controlsScreen
                         } label: {
                             HStack {
-                                Label(L10n.t("Controls"), systemImage: "slider.horizontal.3")
+                                Label(L10n.t("Controls"), systemImage: "gamecontroller.fill")
                                     .font(.system(.subheadline, design: .rounded, weight: .medium))
                                     .foregroundStyle(MLTheme.textPrimary)
                                 Spacer()

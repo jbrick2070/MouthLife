@@ -100,6 +100,12 @@ const SHIP2_22GC_STRINGS: Record<string, string> = {
   'controls.picture.doubleTap.native': 'Double-tap the city',
 };
 
+/** Slice 2.2g-d: the tutorial's links to the Controls screen. */
+const SHIP2_22GD_STRINGS: Record<string, string> = {
+  'tutorial.seeAllControls': 'See all controls',
+  'tutorial.changeAnyTime': 'Change controls any time from Pause.',
+};
+
 /** Existing strings the screen reuses (translated before this slice). */
 const REUSED = ['Done', 'How to play', 'Move', 'Floss', 'Surge', 'Pause', 'Full screen', '🎯 Steer: ON', '🎯 Steer: OFF', 'Left-Handed'];
 
@@ -111,7 +117,7 @@ const SAME_IN: Record<string, readonly string[]> = {
   Touch: ['de'],
 };
 
-const ALL_STRINGS: Record<string, string> = { ...SHIP1_STRINGS, ...SHIP2_22GB_STRINGS, ...SHIP2_22GC_STRINGS };
+const ALL_STRINGS: Record<string, string> = { ...SHIP1_STRINGS, ...SHIP2_22GB_STRINGS, ...SHIP2_22GC_STRINGS, ...SHIP2_22GD_STRINGS };
 
 const en: string[] = JSON.parse(readFileSync(join(ROOT, 'src/i18n/strings.en.json'), 'utf8'));
 
@@ -129,7 +135,7 @@ describe('controls strings in every language (A31)', () => {
     const buttons = /(^|[\s(/])(A|B|X|Y|LB|RB|LT|RT|L1|R1|L2|R2|ZL|ZR|L3|R3|LS|RS|✕|○|□|△)(?=$|[).,/:]|\s(?![a-z]))/;
     expect('Scrub with A.').toMatch(buttons);
     expect('LB/RB Switch input').toMatch(buttons);
-    for (const english of [...Object.values(SHIP2_22GB_STRINGS), ...Object.values(SHIP2_22GC_STRINGS)]) expect(english, english).not.toMatch(buttons);
+    for (const english of [...Object.values(SHIP2_22GB_STRINGS), ...Object.values(SHIP2_22GC_STRINGS), ...Object.values(SHIP2_22GD_STRINGS)]) expect(english, english).not.toMatch(buttons);
   });
 
   describe.each(LOCALES)('%s', (lang) => {

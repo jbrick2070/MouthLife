@@ -8,7 +8,6 @@
 // The host below keeps at most one screen, takes the controller first while it is open
 // (InputManager.onOverlayGamepadSample) and decides the connection toasts (K5).
 
-import { pickTutorialInputScheme } from '../config/tutorial';
 import {
   type BindingTable,
   CONTROLS_STORAGE_KEY,
@@ -29,6 +28,7 @@ import {
   controlsScreenHtml,
   moveFocusIndex,
   padDisplayName,
+  tutorialSchemeForInput,
   webPadHost,
 } from './controlsScreen';
 import { TutorialOverlay } from './TutorialOverlay';
@@ -359,7 +359,7 @@ export class ControlsOverlay {
     const play = this.opts.onPlayTutorial;
     this.close();
     if (play) play(input);
-    else openHostTutorial(this.returnFocusTo);
+    else openHostTutorial(this.returnFocusTo, input);
   }
 
   /** Redraws the screen, keeping focus and scroll; `focusId` moves focus there instead. */
@@ -411,6 +411,8 @@ let hostDeps: ControlsScreenDeps | null = null;
 let current: ControlsOverlay | null = null;
 let tutorial: TutorialOverlay | null = null;
 let releaseTutorialGuard: (() => void) | null = null;
+/** How the screen was last opened, so the tutorial's "See all controls" can open it the same way. */
+let lastOpenOptions: ControlsOpenOptions = {};
 const toastsShown = { pad: false, keys: false };
 
 /** main.ts hands the screen the settings it reads and writes, once. */
@@ -421,6 +423,7 @@ export function configureControlsScreen(deps: ControlsScreenDeps): void {
 /** Opens the screen over whatever is showing. False when it cannot (not configured, or already open). */
 export function openControlsScreen(opts: ControlsOpenOptions = {}, root?: HTMLElement): boolean {
   if (!hostDeps || current || tutorial || typeof document === 'undefined') return false;
+  lastOpenOptions = opts;
   const screen = new ControlsOverlay(hostDeps, {
     ...opts,
     onClose: () => {
@@ -468,12 +471,13 @@ export function controlsScreenGamepadSample(snap: GamepadSnapshot): boolean {
 }
 
 /**
- * How to Play opened from the screen where Home's own copy is not there (the pause sheet). Keys stay
- * with it: nothing but M and F reaches the HUD under it. 2.2g-d opens it on the matching scheme.
+ * How to Play opened from the screen where Home's own copy is not there (the pause sheet), on the
+ * scheme of the section it was opened from (2.2g-d). Keys stay with it: nothing but M and F reaches
+ * the HUD under it. Its "See all controls" opens the screen again as it was opened.
  */
-function openHostTutorial(returnFocus: HTMLElement | null): void {
+function openHostTutorial(returnFocus: HTMLElement | null, input: GuideInput): void {
   if (!hostDeps || tutorial || typeof document === 'undefined') return;
-  const env = hostDeps.getEnv();
+  const reopen = lastOpenOptions;
   const guard = (e: KeyboardEvent): void => {
     const global = !e.ctrlKey && !e.metaKey && !e.altKey && (e.key === 'm' || e.key === 'M' || e.code === 'KeyF');
     if (!global) e.stopPropagation();
@@ -481,7 +485,10 @@ function openHostTutorial(returnFocus: HTMLElement | null): void {
   window.addEventListener('keydown', guard, true);
   releaseTutorialGuard = () => window.removeEventListener('keydown', guard, true);
   const overlay = new TutorialOverlay({
-    scheme: pickTutorialInputScheme({ coarsePointer: env.coarse, touchSeen: env.lastGameplayInput === 'touch', gamepadConnected: env.padName !== null }),
+    scheme: tutorialSchemeForInput(input),
+    onSeeAllControls: () => {
+      openControlsScreen({ ...reopen, startInput: input });
+    },
     onClose: () => {
       if (tutorial === overlay) tutorial = null;
       releaseTutorialGuard?.();

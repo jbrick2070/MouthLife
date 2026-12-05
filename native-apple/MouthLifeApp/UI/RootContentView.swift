@@ -466,6 +466,7 @@ public struct RootContentView: View {
                     onDemoSound: { pageId in coordinator.playTutorialDemoSound(pageId) },
                     onPageTurn: { NativeSoundEngine.shared.playUiTap() },
                     onClose: { coordinator.closeTutorial() },
+                    onSeeAllControls: coordinator.tutorialStartsDive ? nil : { coordinator.openControlsFromTutorial() },
                     cardRect: split?.firstRect
                 )
                 .transition(.opacity)
@@ -544,6 +545,14 @@ public struct RootContentView: View {
                     SyncRestoreSheet(onImportCode: { code in coordinator.restoreFromPrologue(code) })
                 case .charity:
                     CharitySheet()
+                case .controls:
+                    ControlsScreen(
+                        placement: .sheet,
+                        scrubAuto: Binding(get: { coordinator.scrubWhileMoving }, set: { coordinator.setScrubWhileMoving($0) }),
+                        leftShift: Binding(get: { coordinator.scrubWithLeftShift }, set: { coordinator.setScrubWithLeftShift($0) }),
+                        reduceMotion: coordinator.reducedMotion,
+                        onDemoSound: { pageId in coordinator.playTutorialDemoSound(pageId) }
+                    )
                 case .settings:
                     ProfileAndSettingsSheet(
                         profile: coordinator.save.playerProfile,

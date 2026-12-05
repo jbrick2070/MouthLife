@@ -33,10 +33,12 @@ export interface TutorialOverlayOptions {
   /** The player tapped a demo: play the matching game sound. */
   onDemoSound?: (pageId: TutorialPageId) => void;
   onUiTap?: () => void;
+  /** "See all controls" (2.2g-d): close the guide and open the Controls screen. */
+  onSeeAllControls?: () => void;
 }
 
 const FOCUSABLE_SEL = 'button:not([disabled]), [tabindex]:not([tabindex="-1"])';
-const CONTROLLER_TARGETS = '#btn-tutorial-skip, #btn-tutorial-back, #btn-tutorial-next';
+const CONTROLLER_TARGETS = '#btn-tutorial-skip, #btn-tutorial-controls, #btn-tutorial-back, #btn-tutorial-next';
 const CONTROLLER_FOCUS = 'controller-tutorial-focus';
 const CONTROLLER_READ_STEP = 0.60;
 
@@ -139,6 +141,19 @@ export function tutorialButtonReplicaHtml(action: TutorialButtonAction): string 
   if (action === 'surge') return '<span class="tut-btn tut-btn-pill">🌊</span>';
   if (action === 'scan') return '<span class="tut-btn tut-btn-pill">🔍</span>';
   return '<span class="tut-btn tut-btn-pill">⏸</span>';
+}
+
+/**
+ * The links to the Controls screen (2.2g-d, §2.13): "See all controls" on the buttons card and the
+ * closing card when the opener can show the screen, and the closing card's last line.
+ */
+export function tutorialControlsLinkHtml(pageId: TutorialPageId, canOpenControls: boolean): string {
+  if (pageId !== 'buttons' && pageId !== 'ready') return '';
+  const button = canOpenControls
+    ? `<button type="button" id="btn-tutorial-controls" class="btn btn-sm tutorial-controls-link">${TUTORIAL_COPY.seeAllControls}</button>`
+    : '';
+  const line = pageId === 'ready' ? `<p class="tutorial-change-line">${TUTORIAL_COPY.changeControlsAnyTime}</p>` : '';
+  return button || line ? `<div class="tutorial-controls-links">${button}${line}</div>` : '';
 }
 
 function rowsHtml(page: TutorialPage, scheme: TutorialInputScheme): string {
@@ -433,6 +448,7 @@ export class TutorialOverlay {
           <h2 id="tutorial-title" class="tutorial-title">${escapeHtml(page.title)}</h2>
           <p id="tutorial-body" class="tutorial-body">${escapeHtml(page.body)}</p>
           ${isList ? '' : `<div class="tutorial-hints">${hintsHtml}</div>`}
+          ${tutorialControlsLinkHtml(page.id, Boolean(this.opts.onSeeAllControls))}
         </div>
         ${isList ? pictureHtml : ''}
         <div class="tutorial-dots" aria-hidden="true">${dotsHtml}</div>
@@ -448,6 +464,11 @@ export class TutorialOverlay {
     this.backdrop.querySelector('#btn-tutorial-back')?.addEventListener('click', () => this.go(-1));
     this.backdrop.querySelector('#btn-tutorial-next')?.addEventListener('click', () => this.go(1));
     this.backdrop.querySelector('#tutorial-stage')?.addEventListener('click', () => this.replayDemo());
+    this.backdrop.querySelector('#btn-tutorial-controls')?.addEventListener('click', () => {
+      const open = this.opts.onSeeAllControls;
+      this.close();
+      open?.();
+    });
 
     // Swipe sideways to turn the page, like a photo album.
     sheet?.addEventListener('pointerdown', (e) => {

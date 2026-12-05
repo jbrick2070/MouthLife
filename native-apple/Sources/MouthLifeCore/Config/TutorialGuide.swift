@@ -145,6 +145,9 @@ public enum TutorialGuide {
         public static let offerBody = "A one-minute guide to the games and controls."
         public static let offerAccept = "Show me"
         public static let offerDecline = "Not Now"
+        // slice 2.2g-d: the links to the Controls screen (the buttons card and the closing card)
+        public static let seeAllControls = "See all controls"
+        public static let changeControlsAnyTime = "Change controls any time from Pause."
     }
 
     private static func all(_ hints: [TutorialControlHint]) -> [TutorialInputScheme: [TutorialControlHint]] {

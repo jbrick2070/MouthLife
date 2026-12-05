@@ -102,6 +102,16 @@ public enum ControlsScreenCopy {
         ["Thumbstick", "Floss ring", "Surge", "Scan", "Pause", platform == .web ? "Double-tap the tooth" : "Double-tap the city", "Tap to Zip"]
     }
 
+    /// The How to Play scheme for an input section (2.2g-d): Touch is touch, Controller is the pad
+    /// guide, and Keyboard & Mouse is the Mac's own pointer guide there and the keys guide on iPad.
+    public static func tutorialScheme(_ input: ControlsGuide.Input, platform: ControlsGuide.Platform) -> TutorialInputScheme {
+        switch input {
+        case .touch: return .touch
+        case .pad: return .pad
+        case .kbm: return platform == .mac ? .mouse : .keys
+        }
+    }
+
     // MARK: Chips
 
     /// One key or button: the label drawn on its key shape and the name a screen reader says (F18).

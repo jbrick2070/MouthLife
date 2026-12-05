@@ -243,6 +243,9 @@ export const TUTORIAL_COPY = {
   offerBody: 'A one-minute guide to the games and controls.',
   offerAccept: 'Show me',
   offerDecline: 'Not Now',
+  // slice 2.2g-d: the links to the Controls screen (the buttons card and the closing card)
+  seeAllControls: 'See all controls',
+  changeControlsAnyTime: 'Change controls any time from Pause.',
 } as const;
 
 /** Every picture the guide uses, so a test can check each one is really in the project. */

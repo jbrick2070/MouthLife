@@ -146,11 +146,14 @@ struct ControlsScreen: View {
         #endif
         .overlay {
             if tutorialOpen {
+                // On the section's own scheme (2.2g-d); "See all controls" comes back here.
                 TutorialView(
+                    scheme: ControlsScreenCopy.tutorialScheme(input, platform: platform),
                     reduceMotion: reduceMotion,
                     onDemoSound: onDemoSound,
                     onPageTurn: {},
-                    onClose: { tutorialOpen = false }
+                    onClose: { tutorialOpen = false },
+                    onSeeAllControls: { tutorialOpen = false }
                 )
             }
         }

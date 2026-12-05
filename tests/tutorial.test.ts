@@ -407,7 +407,8 @@ describe('How to Play guide: same words and pictures in the native app', () => {
     expect(hub).toContain('id="btn-open-tutorial-menu"');
     expect(hub).toContain('#btn-open-tutorial-menu');
     const nativeHub = readFileSync(join(ROOT, 'native-apple/MouthLifeApp/UI/CompanionHubView.swift'), 'utf8');
-    expect(nativeHub).toMatch(/case atlas, upgrades, almanac, sync, intro, howToPlay, charity, settings/);
+    // 2.2g-d: Controls sits beside How to Play
+    expect(nativeHub).toMatch(/case atlas, upgrades, almanac, sync, intro, howToPlay, controls, charity, settings/);
     expect(nativeHub).toContain('if shortcut == .howToPlay');
   });
 

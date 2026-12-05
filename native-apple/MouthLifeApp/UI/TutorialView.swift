@@ -23,6 +23,8 @@ public struct TutorialView: View {
     public let onDemoSound: (TutorialPageId) -> Void
     public let onPageTurn: () -> Void
     public let onClose: () -> Void
+    /// "See all controls" on the buttons card and the closing card (2.2g-d); nil hides the button.
+    public let onSeeAllControls: (() -> Void)?
 
     @State private var pageIndex: Int
     @State private var demoStart: Date = Date()
@@ -35,9 +37,11 @@ public struct TutorialView: View {
         onDemoSound: @escaping (TutorialPageId) -> Void,
         onPageTurn: @escaping () -> Void,
         onClose: @escaping () -> Void,
+        onSeeAllControls: (() -> Void)? = nil,
         cardRect: CGRect? = nil
     ) {
         self.cardRect = cardRect
+        self.onSeeAllControls = onSeeAllControls
         _pageIndex = State(initialValue: TutorialGuide.pageIndex(of: startPage))
         self.scheme = scheme
         self.reduceMotion = reduceMotion
@@ -95,6 +99,7 @@ public struct TutorialView: View {
                 titleBlock
                 hintRow
             }
+            controlsLinks
             dots
             navRow
         }
@@ -118,6 +123,7 @@ public struct TutorialView: View {
                     if !page.isList {
                         hintRow
                     }
+                    controlsLinks
                     dots
                     navRow
                 }
@@ -214,6 +220,27 @@ public struct TutorialView: View {
                 TutorialRowView(name: row.name, tip: row.tip, compact: compact) {
                     TutorialButtonPicture(action: row.action, scheme: scheme)
                         .frame(minWidth: side, minHeight: side)
+                }
+            }
+        }
+    }
+
+    /// The links to the Controls screen (§2.13): "See all controls" on the buttons card and the closing
+    /// card when the opener can show the screen, and the closing card's last line.
+    @ViewBuilder
+    private var controlsLinks: some View {
+        if page.id == .buttons || page.id == .ready {
+            VStack(spacing: 6) {
+                if let onSeeAllControls {
+                    Button(L10n.t(TutorialGuide.Copy.seeAllControls)) { onSeeAllControls() }
+                        .buttonStyle(MLGlassPillButtonStyle())
+                }
+                if page.id == .ready {
+                    Text(L10n.t(TutorialGuide.Copy.changeControlsAnyTime))
+                        .font(.system(.footnote, design: .rounded))
+                        .foregroundStyle(MLTheme.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }

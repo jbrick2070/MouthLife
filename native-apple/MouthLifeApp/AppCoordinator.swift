@@ -1498,6 +1498,18 @@ public final class AppCoordinator {
         isTutorialVisible = true
     }
 
+    /// The guide on screen is the first Dive's: closing it starts that dive.
+    public var tutorialStartsDive: Bool { pendingDiveAfterTutorial != nil }
+
+    /// How to Play's "See all controls" (2.2g-d): the guide closes and the Controls screen opens over
+    /// Home. The first Dive's guide does not offer it (closing that one starts the dive), as on the web.
+    public func openControlsFromTutorial() {
+        guard pendingDiveAfterTutorial == nil else { return }
+        isTutorialVisible = false
+        guard mode == .hub else { return }
+        activeSheet = .controls
+    }
+
     public func closeTutorial() {
         isTutorialVisible = false
         if let worldId = pendingDiveAfterTutorial {

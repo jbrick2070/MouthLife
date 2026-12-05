@@ -10,6 +10,8 @@ public enum HubSheetKind: String, Identifiable {
     case restoreCode
     case charity
     case settings
+    /// The Controls screen from Home (2.2g-d; a sheet, J5).
+    case controls
 
     public var id: String { rawValue }
 }
@@ -966,7 +968,7 @@ private struct HomeCityButtonStyle: ButtonStyle {
 /// The hub's secondary destinations. One list feeds both the wide pill row and the phone menu.
 /// How to Play always sits here too, for anyone who missed it or wants it again.
 enum HubShortcut: String, CaseIterable, Identifiable {
-    case atlas, upgrades, almanac, sync, intro, howToPlay, charity, settings
+    case atlas, upgrades, almanac, sync, intro, howToPlay, controls, charity, settings
 
     var id: String { rawValue }
 
@@ -978,6 +980,7 @@ enum HubShortcut: String, CaseIterable, Identifiable {
         case .sync: return "ML2: Sync"
         case .intro: return "Cosmic Intro"
         case .howToPlay: return TutorialGuide.Copy.buttonLabel
+        case .controls: return "Controls"
         case .charity: return "SmileOnU"
         case .settings: return "Settings"
         }
@@ -991,6 +994,7 @@ enum HubShortcut: String, CaseIterable, Identifiable {
         case .sync: return "arrow.triangle.2.circlepath"
         case .intro: return "sparkles"
         case .howToPlay: return "questionmark.circle.fill"
+        case .controls: return "gamecontroller.fill"
         case .charity: return "heart.fill"
         case .settings: return "slider.horizontal.3"
         }
@@ -999,7 +1003,7 @@ enum HubShortcut: String, CaseIterable, Identifiable {
     var tint: Color {
         switch self {
         case .atlas, .sync: return MLTheme.cyanAccent
-        case .upgrades, .howToPlay: return MLTheme.mintClean
+        case .upgrades, .howToPlay, .controls: return MLTheme.mintClean
         case .almanac, .intro: return MLTheme.fluorapatiteGold
         case .charity: return MLTheme.coralGum
         case .settings: return MLTheme.textSecondary
@@ -1014,6 +1018,7 @@ enum HubShortcut: String, CaseIterable, Identifiable {
         case .almanac: return .historyAlmanac
         case .sync: return .syncSave
         case .intro, .howToPlay: return nil
+        case .controls: return .controls
         case .charity: return .charity
         case .settings: return .settings
         }
