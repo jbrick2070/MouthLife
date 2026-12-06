@@ -33,6 +33,15 @@ export function reticleMarkerRadius(distance: number): number {
   return Math.max(RETICLE.minRadius, distance * Math.tan(THREE.MathUtils.degToRad(RETICLE.markerDeg)));
 }
 
+/** A cab-frame point's angle off the Porthole window's axis, degrees (the eye at the origin). */
+export function portholeOffAxisDeg(p: { x: number; y: number; z: number }): number {
+  const t = THREE.MathUtils.degToRad(PORTHOLE.tiltDeg);
+  const len = Math.hypot(p.x, p.y, p.z);
+  if (len < 1e-9) return 0;
+  const cos = (p.y * -Math.sin(t) + p.z * -Math.cos(t)) / len;
+  return THREE.MathUtils.radToDeg(Math.acos(Math.max(-1, Math.min(1, cos))));
+}
+
 /** The shell draws before the sky (−2), the Porthole's pod after it, the world after both. */
 const SHELL_ORDER = -10;
 const POD_ORDER = -1.5;
@@ -91,8 +100,8 @@ export class CabShell {
   /** The reticle's eye-facing marker and its stem (inside `reticle`). */
   private readonly marker = new THREE.Group();
   private stem!: THREE.Mesh;
-  /** What the reticle drew last (for the test hook): drawn or not, the marker's centre and radius (cartridge units). */
-  readonly reticleState = { drawn: false, marker: { x: 0, y: 0, z: 0 }, radius: 0 };
+  /** What the reticle drew last (for the test hook): drawn or not, the marker's centre and radius (cartridge units), its angle off the Porthole's axis. */
+  readonly reticleState = { drawn: false, marker: { x: 0, y: 0, z: 0 }, radius: 0, porthole: null as number | null };
   /** The boom, from the nose to the brush head's collar. */
   readonly boom: THREE.Mesh;
   readonly collar: THREE.Mesh;
@@ -293,10 +302,12 @@ export class CabShell {
 
   /**
    * Shows the reticle at a destination (cartridge units, on the surface) seen from `eye` (cartridge
-   * units), or hides it. The marker keeps RETICLE.markerDeg of angular radius. Returns whether it is drawn.
+   * units), or hides it. The marker keeps RETICLE.markerDeg of angular radius. In the Porthole, a mark
+   * that would fall outside the window (on the pod's wall) is not drawn. Returns whether it is drawn.
    */
   showReticle(at: { x: number; y: number; z: number } | null, eye: THREE.Vector3): boolean {
     this.reticleState.drawn = false;
+    this.reticleState.porthole = null;
     if (!at) {
       this.reticle.visible = false;
       return false;
@@ -304,6 +315,19 @@ export class CabShell {
     const ground = new THREE.Vector3(at.x, at.y + 0.06, at.z);
     const size = reticleMarkerRadius(ground.distanceTo(eye));
     const markerAt = ground.clone().add(new THREE.Vector3(0, size * RETICLE.lift, 0));
+    if (this.glassMode === 'porthole') {
+      // Both the ground point and the marker (with its own size) must be inside the window.
+      this.group.updateWorldMatrix(true, false);
+      const g = this.group.worldToLocal(ground.clone());
+      const m = this.group.worldToLocal(markerAt.clone());
+      const margin = THREE.MathUtils.radToDeg(Math.atan(size * RETICLE.haloScale / markerAt.distanceTo(eye)));
+      const off = Math.max(portholeOffAxisDeg(g), portholeOffAxisDeg(m) + margin);
+      this.reticleState.porthole = off;
+      if (off > PORTHOLE.apertureDeg / 2) {
+        this.reticle.visible = false;
+        return false;
+      }
+    }
     this.reticle.visible = true;
     this.reticle.position.copy(ground);
     this.marker.position.set(0, size * RETICLE.lift, 0);

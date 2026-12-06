@@ -2665,6 +2665,39 @@ async function cabComfortChecks(page, label) {
   const outMax = await maxChange(page, still, moving, outside);
   const inside = await boxChange(page, still, moving, [{ x0: cPx.x - 50, y0: cPx.y - 120, x1: cPx.x + 50, y1: cPx.y - 50 }]);
   check(`${label}: the Porthole: no vignette, nothing outside the window changes while driving, the street through it does`, pv.cab.glass === 'porthole' && pv.cab.overlay.vignette === 0 && outMax.every((m) => m <= 6) && inside[0] >= 15, `outside max change ${outMax.join(', ')}; inside change ${inside[0]}; window centre (${cPx.x.toFixed(0)}, ${cPx.y.toFixed(0)})`);
+  // The reticle in the Porthole: drawn when its destination (and the marker) is inside the window,
+  // hidden when it is outside (it would otherwise draw on the pod's wall).
+  await seatAt(page, NORTH_MOUTH.x, NORTH_MOUTH.z, 0);
+  await xrFrames(page, 30);
+  const farAim = await surface(page, 31.0, 10.5);
+  await aimRightAt(page, farAim);
+  const pIn = (await cabState(page)).reticle;
+  const pInPng = await shoot(page, 'cab-porthole-reticle');
+  const pInPx = pIn?.drawn.drawn ? (await bothEyes(page, [pIn.drawn.marker]))[0].ndc.map(toPx)[0] : null;
+  const [pInTeal] = pInPx ? await colourShares(page, pInPng, [box(pInPx, 1)], [TEAL_RETICLE]) : [[0]];
+  check(
+    `${label}: the Porthole: a destination inside the window shows the reticle there`,
+    pIn?.shown && pIn.drawn.drawn && pIn.drawn.porthole <= 22.5 && pInTeal[0] >= 0.5,
+    pIn ? `${pIn.reason}, ${pIn.drawn.porthole?.toFixed(1)}° off the window's axis, teal ${(pInTeal[0] * 100).toFixed(0)}% at the marker` : 'none',
+  );
+  await seatAt(page, NORTH_MOUTH.x, NORTH_MOUTH.z, -0.65);
+  await xrFrames(page, 6);
+  await aimRightAt(page, farAim);
+  const pOut = (await cabState(page)).reticle;
+  const pOutPng = await shoot(page, 'cab-porthole-reticle-outside');
+  // Where it would be: the ground ring at the destination and the marker above it.
+  const seatO = (await cabState(page)).cab.seatEye;
+  const gO = pOut?.dest ? await surface(page, pOut.dest.x, pOut.dest.z, 0.06) : null;
+  const sizeO = gO ? Math.max(0.12, Math.hypot(gO.x - seatO.x, gO.y - seatO.y, gO.z - seatO.z) * Math.tan((2 * Math.PI) / 180)) : 0;
+  const wouldPx = gO ? (await bothEyes(page, [gO, { ...gO, y: gO.y + sizeO * 2.8 }]))[0].ndc.map(toPx) : [];
+  const wouldIn = wouldPx.filter((q) => q.x >= 0 && q.x < VIEWPORT.width && q.y >= 0 && q.y < VIEWPORT.height);
+  const wouldTeal = wouldIn.length ? await colourShares(page, pOutPng, wouldIn.map((q) => box(q, 4)), [TEAL_RETICLE]) : [];
+  check(
+    `${label}: the Porthole: a destination outside the window hides the reticle (none on the pod's wall)`,
+    pOut?.shown && pOut.dest && !pOut.drawn.drawn && pOut.drawn.porthole > 22.5 && wouldIn.length >= 1 && wouldTeal.every((sh) => sh[0] === 0),
+    pOut ? `${pOut.reason}, ${pOut.drawn.porthole?.toFixed(1)}° off the window's axis, drawn ${pOut.drawn.drawn}; teal where it would be ${wouldTeal.map((sh) => `${(sh[0] * 100).toFixed(0)}%`).join(', ') || 'off screen'}` : 'none',
+  );
+  await aimRightUp(page);
   await q2(page, () => window.__MOUTHLIFE_QUEST__.setComfort({ glass: 'canopy' }));
 
   // Leaning out of the seat: nothing at 0.38 m, fading just past 0.4 m, closed by 0.55 m.

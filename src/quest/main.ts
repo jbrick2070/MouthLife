@@ -250,8 +250,8 @@ export interface QuestReticleState {
   lastShown: { x: number; z: number } | null;
   /** The controller ray this frame (cartridge units), if any. */
   ray: AimRay | null;
-  /** What the cab shell drew: whether the marker is on screen, its world position and radius. */
-  drawn: { drawn: boolean; marker: { x: number; y: number; z: number }; radius: number };
+  /** What the cab shell drew: whether the marker is on screen, its world position and radius, and the Porthole off-axis angle. */
+  drawn: { drawn: boolean; marker: { x: number; y: number; z: number }; radius: number; porthole: number | null };
 }
 
 export interface QuestDashState {
