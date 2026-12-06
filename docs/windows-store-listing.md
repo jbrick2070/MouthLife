@@ -1,6 +1,6 @@
 # MouthLife: Microsoft Store submission checklist and listing draft (English, United States)
 
-Drafted 5 December 2026 for the first Partner Center submission of the MSIX app reserved as **MouthLife** (Store ID `9NLDHDVWDRL7`, package family `Fluxxuuss.MouthLife_nd3weheqf7a06`, first package version `1.0.0.0`). The package identity lives in the `store` profile of `windows/msix/store-identity.json`; how the package is built and checked is in `windows/README.md` under "Store candidate".
+Drafted 5 December 2026 for the first Partner Center submission of the MSIX app reserved as **MouthLife** (Store ID `9NLDHDVWDRL7`, package family `Fluxxuuss.MouthLife_nd3weheqf7a06`, first package version `1.0.0.0`). Since 6 December 2026 the submission is the MSIX game **MouthLife: Brush & Play** (Store ID `9PJQC97W6XFQ`, package family `Fluxxuuss.MouthLifeBrushPlay_nd3weheqf7a06`, package version `1.0.0.0`), because certification refused the app product under policy 10.1.21. Where this page names `Fluxxuuss.MouthLife` files, the game's files are named `Fluxxuuss.MouthLifeBrushPlay`. The package identity lives in the `store` profile of `windows/msix/store-identity.json`; how the package is built and checked is in `windows/README.md` under "Store candidate".
 
 The text below is adapted from `store/app-store/listing.md` and `store/google-play/listing.md`, trimmed to what the Windows app does. The Windows app is the shared web game in an Electron host. It has no Apple Health, watch, widget or reminder features, so the listing does not mention them. Submission and publication stay with the owner. Contact details are typed by the owner in Partner Center and never written here.
 
@@ -8,7 +8,7 @@ Partner Center field rules quoted here come from Microsoft's MSIX publishing pag
 
 ## Deadline
 
-The name was reserved on **5 December 2026**. Microsoft removes a reserved name that is not used within three months, so the first submission is due by **5 March 2027**. Leave time for certification and a possible resubmission before that date.
+The name was reserved on **5 December 2026**. Microsoft removes a reserved name that is not used within three months, so the first submission is due by **5 March 2027**. Leave time for certification and a possible resubmission before that date. The Game name MouthLife: Brush & Play was reserved and submitted on 6 December 2026, so its submission already meets this rule.
 
 ## Submission checklist
 
@@ -37,8 +37,8 @@ Do these in order. Steps 1 and 2 were done on 2026-12-05 (see "Certification" in
 
 ## Properties
 
-- **Category:** Health + fitness (this category has no subcategories). This matches Health & Fitness on the App Store and Google Play.
-  - **Certification finding, 2026-12-06:** Microsoft failed Submission 1 under policy 10.1.21 because a product with game features sat in an app category. App products cannot pick a Games category; a game needs a product created as a Game in Partner Center. See `windows/README.md` under "Submission".
+- **Category:** Games > Educational, on the Game product MouthLife: Brush & Play. The first app product used Health + fitness, which matches Health & Fitness on the App Store and Google Play, but certification refused it (below).
+  - **Certification finding, 2026-12-06:** Microsoft failed Submission 1 under policy 10.1.21 because a product with game features sat in an app category. App products cannot pick a Games category; a game needs a product created as a Game in Partner Center. The game was submitted again on 2026-12-06 as the Game product MouthLife: Brush & Play. See `windows/README.md` under "Submission".
 - **Secondary category (optional):** Kids + family or Education could fit, but the audience is all ages and the app is not made mainly for children. Leaving it empty is fine.
 - **Privacy policy:** MouthLife does not access, collect or transmit personal information. Saves stay on the PC. Still give the URL the other stores use: `https://jbrick2070.github.io/MouthLife/privacy.html`
 - **Website:** `https://jbrick2070.github.io/MouthLife/`
