@@ -111,16 +111,24 @@ function sourceRevision(): string {
 /**
  * MouthLife for Quest (`--mode quest`, docs/quest-plan.md §3.2) builds its own page into its own
  * folder from its own public folder, so the web's service worker, manifest and privacy page never
- * reach it and `dist/` is never touched. Every other mode builds the web edition as before.
+ * reach it and `dist/` is never touched. `--mode quest-test` is the same page with the test hook,
+ * into `dist-quest-test/`, for the smoke script; the published `dist-quest/` never has the hook.
+ * Every other mode builds the web edition as before.
  */
 const QUEST_HTML = fileURLToPath(new URL('./quest.html', import.meta.url));
+
+function questOutDir(mode: string): string | null {
+  if (mode === 'quest') return 'dist-quest';
+  if (mode === 'quest-test') return 'dist-quest-test';
+  return null;
+}
 
 export default defineConfig(({ mode }) => ({
   base: './',
   plugins: [bundledMusic()],
-  ...(mode === 'quest' ? { publicDir: 'public-quest' } : {}),
+  ...(questOutDir(mode) ? { publicDir: 'public-quest' } : {}),
   define: {
-    ...(mode === 'test-build' ? { 'import.meta.env.VITE_TEST_BUILD': JSON.stringify('1') } : {}),
+    ...(mode === 'test-build' || mode === 'quest-test' ? { 'import.meta.env.VITE_TEST_BUILD': JSON.stringify('1') } : {}),
     'import.meta.env.VITE_APP_VERSION': JSON.stringify(APP_VERSION),
     'import.meta.env.VITE_APP_REVISION': JSON.stringify(sourceRevision()),
   },
@@ -133,12 +141,12 @@ export default defineConfig(({ mode }) => ({
     exclude: [...configDefaults.exclude, '**/.claude/**'],
   },
   build: {
-    ...(mode === 'quest' ? { outDir: 'dist-quest' } : {}),
+    ...(questOutDir(mode) ? { outDir: questOutDir(mode)! } : {}),
     target: 'es2022',
     sourcemap: false,
     chunkSizeWarningLimit: 600,
     rollupOptions: {
-      ...(mode === 'quest' ? { input: QUEST_HTML } : {}),
+      ...(questOutDir(mode) ? { input: QUEST_HTML } : {}),
       output: {
         manualChunks: {
           three: ['three'],

@@ -1,6 +1,7 @@
 node_modules/
 dist/
 dist-quest/
+dist-quest-test/
 DerivedData/
 .build/
 .swiftpm/

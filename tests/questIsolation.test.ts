@@ -1,4 +1,5 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import type { ConfigEnv, UserConfig } from 'vite';
 import { describe, expect, it } from 'vitest';
@@ -12,13 +13,19 @@ const ROOT = resolve(__dirname, '..');
 const QUEST_DIR = join(ROOT, 'src', 'quest');
 const CODE = /\.(ts|tsx|js|mjs)$/;
 
-/** Every module specifier written in a source file: static, re-export, side-effect and dynamic. */
+/**
+ * Every module specifier written in a source file: static, re-export, side-effect and dynamic
+ * imports (with any `?url` / `?worker` / `?raw` query), plus file references Vite bundles without
+ * an import: `new URL('…', import.meta.url)` and `new Worker('…')` / `new SharedWorker('…')`.
+ */
 function specifiers(source: string): string[] {
   const out: string[] = [];
   const patterns = [
     /\b(?:import|export)\s[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]/g,
     /\bimport\s*['"]([^'"]+)['"]/g,
     /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+    /\bnew\s+URL\s*\(\s*['"]([^'"]+)['"]\s*,\s*import\.meta\.url\s*\)/g,
+    /\bnew\s+(?:Shared)?Worker\s*\(\s*['"]([^'"]+)['"]/g,
   ];
   for (const re of patterns) for (const m of source.matchAll(re)) out.push(m[1]);
   return out;
@@ -53,8 +60,12 @@ function expandGlob(fromFile: string, pattern: string): string[] {
     .map((f) => join(dir, f));
 }
 
-/** Walks every relative import reachable from `entry`; returns all files reached. */
-function walk(entry: string): Set<string> {
+/**
+ * Walks every relative import reachable from `entry`; returns all files reached. A specifier that
+ * points into `questDir` is recorded even when no such file exists (a `new URL` or worker path to a
+ * file not written yet still counts), so a guard on the result cannot be dodged by a typo.
+ */
+function walk(entry: string, questDir = QUEST_DIR, strict = true): Set<string> {
   const seen = new Set<string>();
   const queue = [entry];
   while (queue.length) {
@@ -65,20 +76,26 @@ function walk(entry: string): Set<string> {
     const source = readFileSync(file, 'utf8');
     for (const spec of specifiers(source)) {
       if (!spec.startsWith('.')) continue; // packages and virtual modules
+      const raw = resolve(dirname(file), spec.split('?')[0]);
+      if (raw === questDir || raw.startsWith(questDir + '/')) seen.add(raw);
       const target = resolveRelative(file, spec);
-      if (!target) throw new Error(`${relative(ROOT, file)}: cannot resolve ${spec}`);
+      if (!target) {
+        if (strict) throw new Error(`${relative(ROOT, file)}: cannot resolve ${spec}`);
+        continue;
+      }
       queue.push(target);
     }
     for (const pattern of globPatterns(source)) {
       // A glob pointing into the Quest folder counts even if it matches nothing today.
-      if (resolve(dirname(file), pattern).startsWith(QUEST_DIR + '/')) seen.add(resolve(dirname(file), pattern));
+      if (resolve(dirname(file), pattern).startsWith(questDir + '/')) seen.add(resolve(dirname(file), pattern));
       queue.push(...expandGlob(file, pattern));
     }
   }
   return seen;
 }
 
-const inQuest = (files: Set<string>) => [...files].filter((f) => f === QUEST_DIR || f.startsWith(QUEST_DIR + '/'));
+const inQuest = (files: Set<string>, questDir = QUEST_DIR) =>
+  [...files].filter((f) => f === questDir || f.startsWith(questDir + '/'));
 
 describe('the web entry never reaches the Quest code', () => {
   it('walks src/main.ts without touching src/quest/', () => {
@@ -93,6 +110,36 @@ describe('the web entry never reaches the Quest code', () => {
     const reached = walk(join(QUEST_DIR, 'main.ts'));
     expect(reached.has(join(QUEST_DIR, 'xrSupport.ts'))).toBe(true);
     expect(reached.has(join(QUEST_DIR, 'iwerDev.ts'))).toBe(true);
+  });
+
+  it('flags every way a file can pull in the Quest folder', () => {
+    // A throwaway tree: one entry per pattern, each pointing at a file under quest/.
+    const root = mkdtempSync(join(tmpdir(), 'quest-walk-'));
+    try {
+      mkdirSync(join(root, 'quest'));
+      for (const f of ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts', 'f.ts', 'g.ts']) writeFileSync(join(root, 'quest', f), 'export {};\n');
+      const cases: Record<string, string> = {
+        static: "import { x } from './quest/a';",
+        reexport: "export * from './quest/b';",
+        dynamic: "void import('./quest/c');",
+        url: "const u = new URL('./quest/d.ts', import.meta.url);",
+        worker: "const w = new Worker('./quest/e.ts', { type: 'module' });",
+        workerQuery: "import W from './quest/f?worker';",
+        urlQuery: "import u from './quest/g.ts?url';",
+        missingUrl: "const u = new URL('./quest/not-yet.ts', import.meta.url);",
+      };
+      for (const [name, line] of Object.entries(cases)) {
+        const entry = join(root, `${name}.ts`);
+        writeFileSync(entry, `${line}\n`);
+        // Not strict: the last case names a file that does not exist (the real walk would throw).
+        const reached = walk(entry, join(root, 'quest'), false);
+        expect(inQuest(reached, join(root, 'quest')).length, name).toBeGreaterThan(0);
+      }
+      expect(specifiers(cases.url)).toEqual(['./quest/d.ts']);
+      expect(specifiers(cases.worker)).toEqual(['./quest/e.ts']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('only the dev-only module imports IWER, and main.ts loads it behind import.meta.env.DEV', () => {
@@ -124,6 +171,16 @@ describe('vite.config.ts', () => {
     expect(config.plugins?.some((p) => p && typeof p === 'object' && 'name' in p && p.name === 'mouthlife-bundled-music')).toBe(true);
     expect(config.define).toHaveProperty(['import.meta.env.VITE_APP_VERSION']);
     expect(config.define).toHaveProperty(['import.meta.env.VITE_APP_REVISION']);
+    // The test hook is compiled in only under VITE_TEST_BUILD: the published Quest build never has it.
+    expect(config.define).not.toHaveProperty(['import.meta.env.VITE_TEST_BUILD']);
+  });
+
+  it('builds the Quest test page (with the hook) into its own dist-quest-test/', () => {
+    const config = configFor('quest-test');
+    expect(config.build?.rollupOptions?.input).toBe(join(ROOT, 'quest.html'));
+    expect(config.build?.outDir).toBe('dist-quest-test');
+    expect(config.publicDir).toBe('public-quest');
+    expect(config.define).toHaveProperty(['import.meta.env.VITE_TEST_BUILD'], JSON.stringify('1'));
   });
 
   it('the Quest dev server uses public-quest/ too', () => {
@@ -142,9 +199,44 @@ describe('vite.config.ts', () => {
 
   it('public-quest/ holds nothing from the web public folder', () => {
     const web = new Set(readdirSync(join(ROOT, 'public')));
-    const quest = readdirSync(join(ROOT, 'public-quest')).filter((f) => f !== '.gitkeep');
+    const quest = readdirSync(join(ROOT, 'public-quest'));
     expect(quest.filter((f) => web.has(f))).toEqual([]);
     expect(quest).not.toContain('sw.js');
     expect(quest).not.toContain('manifest.webmanifest');
+  });
+});
+
+// The release gate is `node scripts/quest/smoke.mjs --dist`; this repeats its file checks whenever a
+// Quest build happens to be present, so a stale or polluted dist-quest/ shows up in `npm test` too.
+const DIST_QUEST = join(ROOT, 'dist-quest');
+const ALLOWED_IN_DIST_QUEST = [
+  /^quest\.html$/,
+  /^quest-icon\.svg$/,
+  /^assets\/(quest|three)-[A-Za-z0-9_-]{8}\.js$/,
+  /^music\/[^/]+\.(m4a|mp3|aac|wav|ogg)$/,
+];
+
+function listFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((f) => {
+    const p = join(dir, f);
+    return statSync(p).isDirectory() ? listFiles(p) : [p];
+  });
+}
+
+describe.skipIf(!existsSync(join(DIST_QUEST, 'quest.html')))('dist-quest/ (skipped when absent: run npm run build:quest)', () => {
+  const files = existsSync(DIST_QUEST) ? listFiles(DIST_QUEST).map((p) => relative(DIST_QUEST, p)) : [];
+
+  it('holds only the page, its icon, its two scripts and the music', () => {
+    expect(files.filter((f) => !ALLOWED_IN_DIST_QUEST.some((re) => re.test(f)))).toEqual([]);
+    expect(files).not.toContain('sw.js');
+    expect(files).not.toContain('manifest.webmanifest');
+  });
+
+  it('no file mentions IWER or the test hook', () => {
+    const hits = files.filter((f) => {
+      const bytes = readFileSync(join(DIST_QUEST, f), 'latin1');
+      return /iwer/i.test(bytes) || bytes.includes('__MOUTHLIFE_QUEST__');
+    });
+    expect(hits).toEqual([]);
   });
 });
