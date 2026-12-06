@@ -1039,9 +1039,6 @@ async function flossZipCheck(page, label) {
   await q2(page, () => window.__MOUTHLIFE_QUEST__.hideFloss(false));
   const curve = Array.from({ length: 41 }, (_v, i) => flossPoint(f, i / 40));
   const curvePx = await eyePx(page, curve);
-  const ts = [0.2, 0.35, 0.5, 0.65, 0.8];
-  const samples = ts.map((t) => curvePx[Math.round(t * 40)]);
-  const hits = await maxChange(page, without, withBeam, samples.map((q) => box(q, 2)));
   const beamPx = await changedPixels(page, without, withBeam, 60);
   const distToCurve = (q) => {
     let best = Infinity;
@@ -1059,10 +1056,22 @@ async function flossZipCheck(page, label) {
   const unitPx = Math.hypot(curvePx[40].x - curvePx[0].x, curvePx[40].y - curvePx[0].y) / Math.hypot(f.b.x - f.a.x, f.b.z - f.a.z);
   const slack = 0.3 * unitPx + 2.5;
   const far = beamPx.filter((q) => distToCurve(q) > slack).length;
+  // Samples every 0.05 along the curve (ends left out, where HYDRA-1 and the far mouth sit). The
+  // filament threads through the biofilm bridge it cuts, so where the bridge stands between the eye and
+  // the curve (a ray from the eye says so) the beam rightly cannot show; every sample the eye can see
+  // must have a beam pixel within the slack, with samples in sight on both sides of the bridge. The
+  // thin, anti-aliased filament is about a pixel wide, so the nearest beam pixel is judged, not the
+  // exact projected pixel.
+  const sampleIdx = Array.from({ length: 17 }, (_v, i) => i * 2 + 4);
+  const hidden = await q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrOccluded(pts), sampleIdx.map((i) => curve[i]));
+  const nearest = sampleIdx.map((i) => beamPx.reduce((m, b) => Math.min(m, Math.hypot(b.x - curvePx[i].x, b.y - curvePx[i].y)), Infinity));
+  const seen = sampleIdx.map((_i, k) => k).filter((k) => !hidden[k]);
+  const missing = seen.filter((k) => nearest[k] > slack);
+  const fmtSample = (k) => `${(sampleIdx[k] / 40).toFixed(2)}${hidden[k] ? ' hidden' : ''} ${Number.isFinite(nearest[k]) ? nearest[k].toFixed(1) : '-'}`;
   check(
     `${label}: on screen, the beam lies along the curve between the endpoints, and nowhere else`,
-    curvePx.every((q) => q.inView) && hits.filter((c) => c >= 80).length >= 4 && beamPx.length > 30 && far <= beamPx.length * 0.02,
-    `samples along the curve change ${hits.join(', ')}; ${beamPx.length} beam pixels, ${far} more than ${slack.toFixed(1)} px from the curve (${unitPx.toFixed(1)} px per unit)`,
+    curvePx.every((q) => q.inView) && seen.length >= 8 && seen.some((k) => sampleIdx[k] < 20) && seen.some((k) => sampleIdx[k] > 20) && missing.length === 0 && beamPx.length > 30 && far <= beamPx.length * 0.02,
+    `${seen.length} of ${sampleIdx.length} samples in sight, ${missing.length} with no beam pixel within ${slack.toFixed(1)} px (t, px to the nearest beam pixel: ${sampleIdx.map((_i, k) => fmtSample(k)).join('; ')}); ${beamPx.length} beam pixels, ${far} further than that from the curve (${unitPx.toFixed(1)} px per unit)`,
   );
   // Let the zip run: HYDRA-1 arrives at the far mouth.
   await q2(page, () => {
