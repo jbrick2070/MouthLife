@@ -13,10 +13,10 @@ import { uiTranslator } from '../i18n/uiTranslator';
 import { cityChoice, cityChoices } from './cities';
 import { aimOnBoard, headInCartridge } from './input/aim';
 import { KeyboardControls } from './input/keyboard';
-import { QuestInput, type PadLike } from './input/QuestInput';
-import { FixedStepLoop } from './loop';
+import type { PadLike } from './input/QuestInput';
 import { buildMadeWorld, TABLE } from './madeWorld';
 import { panelModel } from './panel/panelModel';
+import { PlayClock } from './playClock';
 import { PANEL, panelPlacement, WorldPanel, type PanelBox } from './panel/WorldPanel';
 import { applyRigPose, cartridgeToRoom, fitTable, previewFraming, standFor, type RigFit, type Vec3 } from './rig';
 import { QuestRun, type QuestMissionReport, type RunEvent } from './run';
@@ -76,6 +76,11 @@ export interface QuestTestHook {
   setPlaqueCleared(cleared: boolean): void;
   /** Each eye of the last XR frame: its world position and the NDC of the given cartridge points. */
   xrEyes(points: readonly Vec3[]): { eye: Vec3; ndc: Vec3[] }[];
+  /**
+   * For each cartridge point: true when a drawn, depth-writing mesh (other than the floss filament)
+   * stands between the left eye of the last XR frame and the point, so the point cannot show.
+   */
+  xrOccluded(points: readonly Vec3[]): boolean[];
 
   // ---- Q2: play ----
   /** The mounted run's sim state. */
@@ -85,7 +90,7 @@ export interface QuestTestHook {
   /** What the last finished run did to the save, or null. */
   readonly report: QuestMissionReport | null;
   /** The bearing latched for the stick, the last command a sim step took, the aim, and presses the sim took. */
-  readonly input: { latchedForward: { x: number; z: number } | null; lastCommand: unknown; aim: { x: number; z: number } | null; taken: { floss: number; surge: number; scan: number } };
+  readonly input: { latchedForward: { x: number; z: number } | null; scrubHeld: boolean; lastCommand: unknown; aim: { x: number; z: number } | null; taken: { floss: number; surge: number; scan: number } };
   /** The waves, the live foam samples, the floss ribbon and the headlamp as the shaders were last given them. */
   readonly effects: QuestEffects | null;
   /** The world panel: what it shows, how its goal line was fitted, and its corners in cartridge units. */
@@ -112,6 +117,10 @@ export interface QuestTestHook {
   restartRun(): void;
   /** Test only: leaves the floss filament out of the picture (to see exactly which pixels it covers). */
   hideFloss(on: boolean): void;
+  /** The last 240 frames that ran the clock: the XR frame count then, the sim steps taken, paused or not. */
+  readonly frameLog: readonly { xrFrame: number; steps: number; paused: boolean }[];
+  /** Test only: the next frame throws (the loop must report it and carry on). */
+  throwOnce(): void;
   /** Test only: the panel's language (`en`, `de`, …); resolves once the pack is loaded. */
   setLanguage(lang: string): Promise<string>;
 }
@@ -127,6 +136,8 @@ export interface QuestSimState {
   flossCooldown: number;
   discloseCooldown: number;
   steps: number;
+  /** The run's clock and input are paused (the session lost focus). */
+  paused: boolean;
   held: { sim: boolean; visuals: boolean };
 }
 
@@ -152,6 +163,8 @@ export interface QuestPanelState {
   corners: Vec3[];
   /** The zone bar's segments and the goal line's box, as fractions of the panel (u from the left, v from the top). */
   boxes: { segments: PanelBox[]; goal: PanelBox };
+  /** The panel is still turning toward the head. */
+  turning: boolean;
 }
 
 declare global {
@@ -161,6 +174,12 @@ declare global {
 }
 
 const PREVIEW_CLEAR = 0x050b16;
+
+/**
+ * Dev and test builds carry the test hook and what it drives (holding the sim and the render clock,
+ * the event log, a thrown frame); the shipping build folds this to false and drops all of it.
+ */
+const TEST_HOOKS = import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD === '1';
 
 const state = {
   frames: 0,
@@ -221,17 +240,22 @@ scene.add(stage.root, stage.entities.arcadeEntitiesGroup, stage.entities.sharedF
 // The Quest save (keys `mouthlife_quest_…`) and the run that writes a finished city into it.
 const saveBus = new EventBus();
 const saves = loadQuestSave(saveBus);
-const run = new QuestRun(saves, saveBus);
+const run = new QuestRun(saves, saveBus, undefined, TEST_HOOKS);
 // Page hide: write only what the store lacks (SaveSystem.flushIfChanged).
 window.addEventListener('pagehide', () => saves.flushIfChanged());
 
-const loop = new FixedStepLoop();
-const input = new QuestInput();
+/** The run's fixed-step clock and its input, paused and resumed together. */
+const clock = new PlayClock();
+const input = clock.input;
 const keyboard = new KeyboardControls(window);
 const t = (english: string) => uiTranslator.t(english);
 /** Test hooks: sim stepping and the render clock can be held (dev and test builds only). */
-const held = { sim: false, visuals: false, on: null as string | null, nowSec: 0, hideFloss: false };
+const held = { sim: false, visuals: false, on: null as string | null, hideFloss: false, throwFrame: false };
+/** The render clock the effects read (seconds); it stands still while the test hook holds the visuals. */
+let renderNowSec = 0;
 let stepsTaken = 0;
+/** Test hooks: the sim steps each recent frame took, and whether the run was paused then. */
+const frameLog: { xrFrame: number; steps: number; paused: boolean }[] = [];
 let lastCommand: unknown = null;
 /** Presses the sim has taken, per action (for the test hook). */
 const taken = { floss: 0, surge: 0, scan: 0 };
@@ -337,6 +361,9 @@ canvas.addEventListener('webglcontextlost', () => {
 canvas.addEventListener('webglcontextrestored', () => {
   if (!state.contextLost) return;
   state.contextLost = false;
+  // Re-upload the plaque grid and the entity textures, as SceneManager does on restore (414-418).
+  stage.city?.enamel.markTextureNeedsUpdate();
+  stage.entities.markTexturesNeedsUpdate();
   setStatus(state.statusBeforeLoss);
 });
 
@@ -374,11 +401,10 @@ async function startSession(mode: QuestMode): Promise<void> {
     session.addEventListener('end', onSessionEnd, { once: true });
     // The headset's system menu or taking it off: the run pauses, and picks up with no time jump.
     const started = session;
-    started.addEventListener('visibilitychange', () => setPaused(started.visibilityState !== 'visible'));
+    started.addEventListener('visibilitychange', () => clock.setPaused(started.visibilityState !== 'visible'));
     state.mode = mode;
     // The XR frame's clock replaces window rAF's: count from zero, holding nothing.
-    loop.restart();
-    input.releaseAll();
+    clock.restart();
     const space = referenceSpaceFor(session.enabledFeatures);
     renderer.xr.setReferenceSpaceType(space.type);
     rigHeight = space.rigHeight;
@@ -408,26 +434,13 @@ async function startSession(mode: QuestMode): Promise<void> {
 function onSessionEnd(): void {
   const hadError = state.lastError !== null;
   state.mode = null;
-  setPaused(false);
-  loop.restart();
-  input.releaseAll();
+  clock.setPaused(false);
+  clock.restart();
   rigHeight = 0;
   applyRig();
   applyLook(null);
   if (!hadError) setStatus(idleStatus(state.support));
   refreshButtons();
-}
-
-/** Pauses or resumes the run (the loop's clock and the input together). */
-function setPaused(paused: boolean): void {
-  if (paused === loop.isPaused) return;
-  if (paused) {
-    loop.pause();
-    input.pause();
-  } else {
-    loop.resume();
-    input.resume();
-  }
 }
 
 function onButton(mode: QuestMode): void {
@@ -444,7 +457,7 @@ arButton.addEventListener('click', () => onButton('immersive-ar'));
 // test builds also list a made-up future city with no skyline drawing.
 const cityPicker = document.getElementById('quest-city') as HTMLSelectElement;
 const CITIES = cityChoices();
-if (import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD) CITIES.push(cityChoice(FUTURE_CITY.id, FUTURE_CITY));
+if (TEST_HOOKS) CITIES.push(cityChoice(FUTURE_CITY.id, FUTURE_CITY));
 for (const c of CITIES) cityPicker.add(new Option(c.label, c.id));
 
 /**
@@ -470,8 +483,7 @@ function showCity(id: string): void {
   // Its run writes to the Quest save from now on (one subscription per run), and starts from rest.
   const session = city.session;
   run.attach(city.bus, city.cartridge, () => session.getElapsedSec());
-  loop.restart();
-  input.releaseAll();
+  clock.restart();
   panel.place(panelPlacement(fit.table, city.skylineBox ? cartridgeToRoom(fit, city.skylineBox.max).y : null));
   panelClock = PANEL_REFRESH_SEC;
   const framing = previewFraming(fit, city.boardBox, city.skylineBox, previewCamera.fov, previewCamera.aspect);
@@ -491,6 +503,7 @@ showCity(CITIES[0].id);
 
 const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 const eye = new THREE.Vector3();
+const headInRoom = new THREE.Vector3();
 const boardCentre = new THREE.Vector3();
 let lastTimeMs: number | null = null;
 const counts = { preview: 0, xr: 0 };
@@ -520,45 +533,81 @@ function readControllers(frame: XRFrame | null, space: XRReferenceSpace | null, 
 }
 
 // One loop for both: three.js drives it from the XR session while presenting, window rAF otherwise.
+// three.js asks for the next frame only after this returns, so a thrown error is caught here: it is
+// reported (status line, hook lastError) and the next frame runs as usual.
 renderer.setAnimationLoop((timeMs: number, frame?: XRFrame) => {
+  try {
+    drawFrame(timeMs, frame ?? null);
+  } catch (err) {
+    report(err);
+  }
+});
+
+function drawFrame(timeMs: number, frame: XRFrame | null): void {
   const presenting = renderer.xr.isPresenting;
   const rawDt = lastTimeMs === null ? 0 : Math.min(0.1, Math.max(0, (timeMs - lastTimeMs) / 1000));
   lastTimeMs = timeMs;
   const city = stage.city;
   const camera = presenting ? xrCamera : previewCamera;
+  // Test hooks only (each `if (TEST_HOOKS)` statement is dropped from the shipping build).
+  let simHeld = false;
+  if (TEST_HOOKS) {
+    simHeld = held.sim;
+    if (held.throwFrame) {
+      held.throwFrame = false;
+      throw new Error('A test frame that throws');
+    }
+  }
   let alpha = 1;
   if (city && fit) {
     const { session } = city;
     const c = city.boardBox;
     boardCentre.set((c.min.x + c.max.x) / 2, (c.min.y + c.max.y) / 2, (c.min.z + c.max.z) / 2);
     // Input: the controllers in a session, the keyboard always (the preview's, or a desk's beside IWER).
-    const pads = presenting ? readControllers(frame ?? null, renderer.xr.getReferenceSpace(), city) : { left: null, right: null, head: null, aim: null };
+    const pads = presenting ? readControllers(frame, renderer.xr.getReferenceSpace(), city) : { left: null, right: null, head: null, aim: null };
     // In the preview, forward is the preview camera's bearing to the board.
     const head = presenting ? pads.head : toVec(previewCamera.getWorldPosition(eye));
-    input.sampleFrame({ left: pads.left, right: pads.right, keys: keyboard.levels(), head, boardCentre, aim: pads.aim });
-    if (!held.sim) {
-      const lf = loop.frame(timeMs, (dt) => {
+    clock.sample({ left: pads.left, right: pads.right, keys: keyboard.levels(), head, boardCentre, aim: pads.aim });
+    if (!simHeld) {
+      const lf = clock.frame(timeMs, (dt, take) => {
         // A step after the one that emitted a held-for event waits (test builds hold the sim on it).
-        if (held.sim) return;
-        const cmd = input.command();
-        lastCommand = cmd;
-        if (cmd.fireFlossRequested) taken.floss++;
-        if (cmd.fireRinseRequested) taken.surge++;
-        if (cmd.fireDiscloseRequested) taken.scan++;
-        const seen = run.eventCount;
+        if (TEST_HOOKS) {
+          if (held.sim) return;
+        }
+        const cmd = take();
+        if (TEST_HOOKS) {
+          lastCommand = cmd;
+          if (cmd.fireFlossRequested) taken.floss++;
+          if (cmd.fireRinseRequested) taken.surge++;
+          if (cmd.fireDiscloseRequested) taken.scan++;
+        }
+        let seen = 0;
+        if (TEST_HOOKS) seen = run.eventCount;
         session.step(dt, cmd);
-        stepsTaken++;
-        const fresh = run.eventCount - seen;
-        if (held.on && fresh > 0 && run.events.slice(-fresh).some((e) => e.type === held.on)) {
-          held.on = null;
-          held.sim = held.visuals = true;
+        if (TEST_HOOKS) {
+          stepsTaken++;
+          const fresh = run.eventCount - seen;
+          if (held.on && fresh > 0 && run.events.slice(-fresh).some((e) => e.type === held.on)) {
+            held.on = null;
+            held.sim = held.visuals = true;
+          }
         }
       });
-      alpha = held.sim ? 1 : lf.alpha;
+      alpha = lf.alpha;
+      if (TEST_HOOKS) {
+        if (held.sim) alpha = 1;
+        frameLog.push({ xrFrame: state.xrFrames, steps: lf.steps, paused: clock.isPaused });
+        if (frameLog.length > 240) frameLog.shift();
+      }
     }
   }
-  if (!held.visuals) held.nowSec = timeMs / 1000;
-  const frameDt = held.visuals ? 0 : rawDt;
+  let visualsHeld = false;
+  if (TEST_HOOKS) {
+    simHeld = held.sim;
+    visualsHeld = held.visuals;
+  }
+  if (!visualsHeld) renderNowSec = timeMs / 1000;
+  const frameDt = visualsHeld ? 0 : rawDt;
   panelClock += rawDt;
   if (city) city.session.beginRenderInterpolation(alpha);
   try {
@@ -569,15 +618,19 @@ renderer.setAnimationLoop((timeMs: number, frame?: XRFrame) => {
       }
       // The XR camera holds last frame's head pose; a frame late is well inside the depth cue's margin.
       camera.getWorldPosition(eye);
+      // The panel turns to face the player (room frame), wherever they stand round the table.
+      panel.faceToward(room.worldToLocal(headInRoom.copy(eye)), rawDt);
       stage.update({
-        nowSec: held.nowSec,
+        nowSec: renderNowSec,
         frameDt,
         eye,
         metresPerUnit: fit.metresPerUnit,
         reducedMotion: reducedMotionQuery.matches,
-        scrubbing: city.session.isRunning() && !held.sim && input.scrubHeld,
+        scrubbing: city.session.isRunning() && !simHeld && input.scrubHeld,
       });
-      if (held.hideFloss) (stage.entities as unknown as { flossMesh: THREE.Object3D }).flossMesh.visible = false;
+      if (TEST_HOOKS) {
+        if (held.hideFloss) (stage.entities as unknown as { flossMesh: THREE.Object3D }).flossMesh.visible = false;
+      }
     }
     if (presenting) {
       state.xrFrames++;
@@ -592,13 +645,13 @@ renderer.setAnimationLoop((timeMs: number, frame?: XRFrame) => {
   } finally {
     city?.session.endRenderInterpolation();
   }
-});
+}
 
 function toVec(v: THREE.Vector3): Vec3 {
   return { x: v.x, y: v.y, z: v.z };
 }
 
-if (import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD) {
+if (TEST_HOOKS) {
   const IDENTITY = new THREE.Matrix4();
   const isIdentity = (o: THREE.Object3D) => o.matrixWorld.equals(IDENTITY);
   const savedPlaque = new WeakMap<object, Float32Array>();
@@ -738,7 +791,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD) {
         const saved = savedPlaque.get(grid);
         if (saved) grid.density.set(saved);
         if (savedPlaque.delete(grid)) held.sim = heldBeforeWipe;
-        loop.restart();
+        clock.loop.restart();
       }
       // Through the real path: the next frame's syncRgbaBuffer re-encodes and uploads the grid.
       grid.textureDirty = true;
@@ -748,6 +801,31 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD) {
         eye: v3(new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld)),
         ndc: points.map((p) => v3(new THREE.Vector3(p.x, p.y, p.z).applyMatrix4(cam.matrixWorldInverse).applyMatrix4(cam.projectionMatrix))),
       }));
+    },
+    xrOccluded(points: readonly Vec3[]) {
+      const cam = renderer.xr.getCamera().cameras[0];
+      if (!cam) return points.map(() => false);
+      scene.updateMatrixWorld(true);
+      const from = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
+      const floss = (stage.entities as unknown as { flossMesh: THREE.Object3D }).flossMesh;
+      const shown = (o: THREE.Object3D | null): boolean => {
+        for (; o; o = o.parent) if (!o.visible) return false;
+        return true;
+      };
+      const writesDepth = (m: THREE.Material | THREE.Material[]) => (Array.isArray(m) ? m : [m]).some((x) => x.visible && x.depthWrite && x.depthTest);
+      const ray = new THREE.Raycaster();
+      return points.map((p) => {
+        const to = new THREE.Vector3(p.x, p.y, p.z);
+        const dist = from.distanceTo(to);
+        ray.set(from, to.clone().sub(from).normalize());
+        ray.far = dist * 0.995;
+        return ray
+          .intersectObject(scene, true)
+          .some((hit) => {
+            const mesh = hit.object as THREE.Mesh;
+            return mesh.isMesh && mesh !== floss && shown(mesh) && writesDepth(mesh.material);
+          });
+      });
     },
     get sim() {
       const city = stage.city;
@@ -764,6 +842,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD) {
         flossCooldown: s.flossCooldown,
         discloseCooldown: s.discloseCooldown,
         steps: stepsTaken,
+        paused: clock.isPaused,
         held: { sim: held.sim, visuals: held.visuals },
       };
     },
@@ -776,7 +855,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD) {
     get input() {
       const f = input.latchedForward;
       const a = input.aimPoint;
-      return { latchedForward: f ? { ...f } : null, lastCommand, aim: a ? { ...a } : null, taken: { ...taken } };
+      return { latchedForward: f ? { ...f } : null, scrubHeld: input.scrubHeld, lastCommand, aim: a ? { ...a } : null, taken: { ...taken } };
     },
     get effects() {
       const city = stage.city;
@@ -826,6 +905,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD) {
         visible: panel.mesh.visible,
         corners,
         boxes: panel.boxes(),
+        turning: panel.isTurning,
       };
     },
     get save() {
@@ -888,7 +968,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD) {
     },
     holdSim(on: boolean) {
       held.sim = on;
-      if (!on) loop.restart();
+      if (!on) clock.loop.restart();
     },
     holdVisuals(on: boolean) {
       held.visuals = on;
@@ -898,6 +978,12 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD) {
     },
     hideFloss(on: boolean) {
       held.hideFloss = on;
+    },
+    get frameLog() {
+      return frameLog.map((f) => ({ ...f }));
+    },
+    throwOnce() {
+      held.throwFrame = true;
     },
     restartRun() {
       const id = stage.city?.cartridge.id;
