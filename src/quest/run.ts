@@ -1,0 +1,157 @@
+// One run of a city on the Quest, and what its end does to the Quest save. The web game's
+// `mission:complete` handling lives in src/main.ts (the `bus.on('mission:complete', …)` handler, lines
+// 770-837 at f671895), together with the supply beacon (`beacon:collected`, 757-768) and the list of
+// upgrades earned during a run (`upgrade:unlocked`, 602-605). This file mirrors the parts that touch
+// the save, in the same order:
+// - Pulp Rescue: CompanionArchSim.resolvePulpRescue, its ions added, saved (won or timed out);
+// - an Arcade win: CompanionArchSim.restoreFullSmoothBask;
+// - SaveSystem.recordMissionCompletion with the emitted breakdown and the mounted cartridge's history
+//   note ids (records, first-clear stamp, ions, the Overdrive charge, history notes, unlocks);
+// - the report's facts (new best, next city, campaign mastered, upgrades earned this run);
+// - a collected supply beacon is taken from the save (SaveSystem.consumeSingleSupplyBeacon).
+// Left out: sounds, the companion's touch splats (`touch.clearAll`, the web Home's), the finale (Q8),
+// the score screen (`switchMode('REPORT')`; Q2 shows the goal line's own "all sealed" line), and
+// everything tied to Sync Codes, the watch or real brushing (none of it runs on the headset).
+
+import { getUpgradeById } from '../config/upgrades';
+import { CompanionArchSim } from '../engine/companion/CompanionArchSim';
+import type { EventBus, Unsubscribe } from '../engine/EventBus';
+import type { SaveSystem } from '../engine/persistence/SaveSystem';
+import type { AppEventMap, WorldCartridge } from '../engine/types';
+
+/** The five campaign cities in order (src/main.ts CAMPAIGN_WORLD_IDS; tests/questRun.test.ts checks they match). */
+export const QUEST_CAMPAIGN_WORLD_IDS: readonly string[] = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5'];
+
+export type MissionComplete = AppEventMap['mission:complete'];
+
+/** What a finished run reports (the web's MissionReport facts that the save decides). */
+export interface QuestMissionReport extends MissionComplete {
+  bonusRescueIons: number;
+  newBest: boolean;
+  nextWorldId: string | null;
+  campaignMastered: boolean;
+  /** Upgrades earned during the run, by name. */
+  unlockedUpgradeNames: string[];
+}
+
+/** Applies a finished run to the Quest save, as src/main.ts does on the web (see the top of this file). */
+export function recordQuestMission(
+  saves: SaveSystem,
+  done: MissionComplete,
+  cartridge: WorldCartridge,
+  unlockedUpgradeIds: readonly string[],
+  nowMs: number,
+): QuestMissionReport {
+  const { mode, worldId, won, breakdown } = done;
+  const save = saves.getSave();
+  let bonusRescueIons = 0;
+  if (mode === 'PULP_RESCUE') {
+    bonusRescueIons = CompanionArchSim.resolvePulpRescue(save.companion, won, nowMs).ionsAwarded;
+    save.fluorideIons += bonusRescueIons;
+    saves.save(save, nowMs);
+  } else if (won) {
+    CompanionArchSim.restoreFullSmoothBask(save.companion, nowMs);
+  }
+
+  const prevBest = saves.getSave().worlds[worldId]?.bestScore ?? 0;
+  const { unlockedHistoryNoteId } = saves.recordMissionCompletion({
+    mode,
+    worldId,
+    won,
+    breakdown,
+    historyNoteIds: cartridge.historyNoteIds,
+    nowEpochMs: nowMs,
+  });
+  const after = saves.getSave();
+  const cleared = QUEST_CAMPAIGN_WORLD_IDS.filter((id) => after.worlds[id]?.completed).length;
+  const index = QUEST_CAMPAIGN_WORLD_IDS.indexOf(worldId);
+  const nextId = mode === 'ARCADE' && won && index >= 0 ? QUEST_CAMPAIGN_WORLD_IDS[index + 1] : undefined;
+  return {
+    ...done,
+    unlockedHistoryNoteId,
+    bonusRescueIons,
+    newBest: mode === 'ARCADE' && won && breakdown.totalScore > prevBest,
+    nextWorldId: nextId ?? null,
+    campaignMastered: mode === 'ARCADE' && won && cleared >= QUEST_CAMPAIGN_WORLD_IDS.length,
+    unlockedUpgradeNames: unlockedUpgradeIds.map((id) => getUpgradeById(id)?.name ?? id),
+  };
+}
+
+/** An event the run saw, for the dev/test hook. */
+export interface RunEvent {
+  type: string;
+  simSec: number;
+  payload: unknown;
+}
+
+/** The run's events the hook keeps (the last 64). */
+const LOGGED: ReadonlyArray<keyof AppEventMap> = [
+  'district:sealed',
+  'site:restored',
+  'floss:sliced',
+  'rinse:surged',
+  'disclose:pulsed',
+  'surge:ready',
+  'sucrose:shattered',
+  'beacon:collected',
+  'eps:cracked',
+  'mission:complete',
+];
+
+/**
+ * Wires the mounted city's run to the Quest save: one subscription per run (attach replaces the last
+ * one), so a finished run is recorded exactly once and an old city's events are never heard.
+ */
+export class QuestRun {
+  private stop: Unsubscribe[] = [];
+  private readonly upgrades: string[] = [];
+  private cartridge: WorldCartridge | null = null;
+  private simSec: () => number = () => 0;
+  report: QuestMissionReport | null = null;
+  readonly events: RunEvent[] = [];
+  /** How many events this run has logged in all (events keeps only the last 64). */
+  eventCount = 0;
+
+  constructor(
+    private readonly saves: SaveSystem,
+    saveBus: EventBus,
+    private readonly now: () => number = () => Date.now(),
+  ) {
+    saveBus.on('upgrade:unlocked', ({ upgradeId }) => {
+      if (this.cartridge && !this.upgrades.includes(upgradeId)) this.upgrades.push(upgradeId);
+    });
+  }
+
+  /** Starts listening to a freshly loaded run (its own bus), leaving the last one. */
+  attach(bus: EventBus, cartridge: WorldCartridge, simSec: () => number): void {
+    this.detach();
+    this.cartridge = cartridge;
+    this.simSec = simSec;
+    this.report = null;
+    this.events.length = 0;
+    this.eventCount = 0;
+    this.upgrades.length = 0;
+    this.stop.push(
+      bus.on('beacon:collected', () => this.saves.consumeSingleSupplyBeacon(this.now())),
+      bus.on('mission:complete', (done) => {
+        this.report = recordQuestMission(this.saves, done, cartridge, this.upgrades, this.now());
+        this.upgrades.length = 0;
+      }),
+    );
+    for (const type of LOGGED) {
+      this.stop.push(
+        bus.on(type, (payload) => {
+          this.events.push({ type, simSec: this.simSec(), payload });
+          this.eventCount++;
+          if (this.events.length > 64) this.events.shift();
+        }),
+      );
+    }
+  }
+
+  detach(): void {
+    for (const s of this.stop) s();
+    this.stop = [];
+    this.cartridge = null;
+  }
+}
