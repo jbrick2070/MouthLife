@@ -1,0 +1,292 @@
+// HYDRA-1's cab (docs/quest-cockpit.md §1): a plain, opaque shell round the seat, drawn before the
+// world, so from the seat the outside hull is never seen (QuestStage hides it in the cab). A low dash,
+// two slim pillars and a roof ring, a floor, the side pods with their floss spools, and a low nose from
+// which the boom reaches out to the brush head; the bristles stay HYDRA-1's own, ahead and below.
+//
+// Everything here is in the cab's own frame: metres, the calibrated eye at the origin, forward −z.
+// Also here: the Porthole glass (a closed pod with one fixed round window), the head-locked overlay
+// that draws the vignette and every fade (blink, map, lean), and the floss reticle (cartridge units).
+// Colours are HYDRA-1's own (HYDRA_COLORS). Five-point stars only, never four-point sparkles.
+
+import * as THREE from 'three';
+import { HYDRA_COLORS } from '../../engine/render/EntityBatchRenderer';
+import { vignetteInnerDeg } from './comfort';
+
+export type GlassMode = 'canopy' | 'porthole';
+
+/** The dash shelf: its top and its front edge (metres from the eye), kept below the bristles' sight line. */
+export const DASH_SHELF = { topY: -0.5, frontZ: -0.44, backZ: -0.26, halfWidth: 0.56 } as const;
+/** Where the boom leaves the nose (cab frame, metres). */
+export const BOOM_PIVOT = new THREE.Vector3(0, -0.8, -0.32);
+/** The Porthole: one round window this wide (degrees across), its axis this far below the horizon. */
+export const PORTHOLE = { radius: 0.62, apertureDeg: 45, tiltDeg: 15 } as const;
+/** The shell draws before the sky (−2), the Porthole's pod after it, the world after both. */
+const SHELL_ORDER = -10;
+const POD_ORDER = -1.5;
+
+function lambert(color: number, glow = 0.18): THREE.MeshLambertMaterial {
+  // A little of its own colour as glow, so the shell reads in a dark street without its own lamp.
+  return new THREE.MeshLambertMaterial({ color, emissive: new THREE.Color(color).multiplyScalar(glow) });
+}
+
+function part(geometry: THREE.BufferGeometry, material: THREE.Material, name: string): THREE.Mesh {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = name;
+  mesh.renderOrder = SHELL_ORDER;
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+/** A slim rod between two points (cab frame). */
+function rod(a: THREE.Vector3, b: THREE.Vector3, radius: number, material: THREE.Material, name: string): THREE.Mesh {
+  const len = a.distanceTo(b);
+  const mesh = part(new THREE.CylinderGeometry(radius, radius, len, 10), material, name);
+  mesh.position.copy(a).add(b).multiplyScalar(0.5);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+  return mesh;
+}
+
+const OVERLAY_VERT = /* glsl */ `
+  varying vec2 vTan;
+  void main() {
+    // The plane sits 1 m ahead of the camera, so x and y are the tangents of the angle off-centre.
+    vTan = position.xy;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+const OVERLAY_FRAG = /* glsl */ `
+  uniform float uVignette;
+  uniform float uInnerTan;
+  uniform float uOuterTan;
+  uniform float uFade;
+  varying vec2 vTan;
+  void main() {
+    float edge = uVignette > 0.0 ? smoothstep(uInnerTan, uOuterTan, length(vTan)) : 0.0;
+    gl_FragColor = vec4(0.008, 0.016, 0.035, max(edge, uFade));
+  }
+`;
+
+export class CabShell {
+  /** The shell, the boom and the Porthole's pod: hang it from the cab's frame. */
+  readonly group = new THREE.Group();
+  /** The floss reticle, in cartridge units: add it to the scene at identity. */
+  readonly reticle = new THREE.Group();
+  /** The boom, from the nose to the brush head's collar. */
+  readonly boom: THREE.Mesh;
+  readonly collar: THREE.Mesh;
+  /** The Porthole's closed pod with its window (hidden for the Canopy). */
+  readonly pod = new THREE.Group();
+  private readonly overlayMaterial: THREE.ShaderMaterial;
+  private readonly overlays: THREE.Mesh[] = [];
+  private glassMode: GlassMode = 'canopy';
+  /** What the overlay draws now (for the test hook). */
+  readonly overlayState = { vignette: 0, fade: 0, innerDeg: 90 };
+  private readonly up = new THREE.Vector3(0, 1, 0);
+
+  constructor() {
+    this.group.name = 'quest-cab';
+    this.reticle.name = 'quest-reticle';
+    const hull = lambert(HYDRA_COLORS.hull);
+    const keel = lambert(HYDRA_COLORS.keel, 0.25);
+    const trim = lambert(HYDRA_COLORS.trim, 0.35);
+    const strut = lambert(HYDRA_COLORS.strut, 0.25);
+    const pod = lambert(HYDRA_COLORS.pod);
+    const spool = lambert(HYDRA_COLORS.spool, 0.35);
+    const neck = lambert(HYDRA_COLORS.neck, 0.25);
+    const collar = lambert(HYDRA_COLORS.collar, 0.3);
+    const g = this.group;
+    const D = DASH_SHELF;
+
+    // The dash shelf, low and shallow, with a trim strip along its front edge.
+    const shelf = part(new THREE.BoxGeometry(D.halfWidth * 2, 0.06, D.backZ - D.frontZ), hull, 'cab-dash');
+    shelf.position.set(0, D.topY - 0.03, (D.frontZ + D.backZ) / 2);
+    const strip = part(new THREE.BoxGeometry(D.halfWidth * 2, 0.015, 0.02), trim, 'cab-dash-trim');
+    strip.position.set(0, D.topY + 0.004, D.frontZ + 0.01);
+    g.add(shelf, strip);
+
+    // The tub: its two sills, a floor, and the low nose ahead and below the bristles' sight line.
+    for (const side of [-1, 1]) {
+      const sill = part(new THREE.BoxGeometry(0.08, 0.1, 0.8), hull, 'cab-sill');
+      sill.position.set(side * 0.62, -0.56, 0.0);
+      const sillTrim = part(new THREE.BoxGeometry(0.085, 0.012, 0.8), trim, 'cab-sill-trim');
+      sillTrim.position.set(side * 0.62, -0.505, 0.0);
+      // The side pods and their floss spools, low beside the seat.
+      const podMesh = part(new THREE.CapsuleGeometry(0.13, 0.5, 4, 12), pod, 'cab-pod');
+      podMesh.rotation.x = Math.PI / 2;
+      podMesh.position.set(side * 0.82, -0.78, -0.05);
+      const spoolMesh = part(new THREE.CylinderGeometry(0.075, 0.075, 0.07, 16), spool, 'cab-spool');
+      spoolMesh.rotation.z = Math.PI / 2;
+      spoolMesh.position.set(side * 0.82, -0.6, -0.2);
+      g.add(sill, sillTrim, podMesh, spoolMesh);
+    }
+    const floor = part(new THREE.CircleGeometry(0.6, 32), keel, 'cab-floor');
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(0, -1.0, 0.05);
+    const nose = part(new THREE.SphereGeometry(0.3, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), hull, 'cab-nose');
+    nose.scale.set(1.15, 0.35, 1.4);
+    nose.position.set(0, -0.9, -0.28);
+    g.add(floor, nose);
+
+    // Two slim pillars from the shelf's corners up to the roof ring.
+    const roofY = 0.4;
+    for (const side of [-1, 1]) {
+      g.add(rod(new THREE.Vector3(side * (D.halfWidth - 0.03), D.topY, D.frontZ + 0.03), new THREE.Vector3(side * 0.5, roofY, -0.3), 0.018, strut, 'cab-pillar'));
+    }
+    const ring = part(new THREE.TorusGeometry(0.58, 0.022, 8, 48), trim, 'cab-roof-ring');
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(0, roofY, 0.0);
+    g.add(ring);
+
+    // The boom and its collar: placed each frame by setBoom().
+    this.boom = part(new THREE.CylinderGeometry(0.032, 0.04, 1, 10), neck, 'cab-boom');
+    this.collar = part(new THREE.TorusGeometry(0.06, 0.022, 8, 18), collar, 'cab-collar');
+    g.add(this.boom, this.collar);
+    this.setBoom(new THREE.Vector3(0, -0.74, -0.94));
+
+    this.buildPod();
+    g.add(this.pod);
+    this.pod.visible = false;
+
+    // The head-locked overlay's material: shared by one overlay per camera.
+    this.overlayMaterial = new THREE.ShaderMaterial({
+      uniforms: { uVignette: { value: 0 }, uInnerTan: { value: 1 }, uOuterTan: { value: 2 }, uFade: { value: 0 } },
+      vertexShader: OVERLAY_VERT,
+      fragmentShader: OVERLAY_FRAG,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    });
+
+    this.buildReticle();
+  }
+
+  /** The Porthole's pod: a closed sphere round the eye, one round window, a trim ring round the window. */
+  private buildPod(): void {
+    const P = PORTHOLE;
+    const half = THREE.MathUtils.degToRad(P.apertureDeg / 2);
+    // A sphere about +y with a hole of the window's half-angle round its pole, turned to look forward
+    // and tipped down; drawn from inside, opaque and plain, so nothing outside the window moves.
+    const shellGeo = new THREE.SphereGeometry(P.radius, 40, 24, 0, Math.PI * 2, half, Math.PI - half);
+    const shell = new THREE.Mesh(shellGeo, new THREE.MeshBasicMaterial({ color: 0x0b1530, side: THREE.BackSide }));
+    shell.name = 'cab-porthole-pod';
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(P.radius * Math.sin(half), 0.012, 8, 48), new THREE.MeshBasicMaterial({ color: HYDRA_COLORS.trim }));
+    rim.name = 'cab-porthole-rim';
+    rim.position.y = P.radius * Math.cos(half);
+    rim.rotation.x = Math.PI / 2;
+    const aim = new THREE.Group();
+    aim.add(shell, rim);
+    // +y to forward (−z), then down by the tilt.
+    aim.rotation.x = -Math.PI / 2 - THREE.MathUtils.degToRad(P.tiltDeg);
+    for (const m of [shell, rim]) {
+      m.renderOrder = POD_ORDER;
+      m.frustumCulled = false;
+    }
+    this.pod.name = 'cab-porthole';
+    this.pod.add(aim);
+  }
+
+  private buildReticle(): void {
+    // Drawn over the street (no depth test): the destination is often past a bend or a crown that hides the
+    // ground there, and the mark must still show where A goes.
+    const mat = new THREE.MeshBasicMaterial({ color: 0x5eead4, transparent: true, opacity: 0.95, depthWrite: false, depthTest: false, side: THREE.DoubleSide, toneMapped: false });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.42, 40), mat);
+    ring.rotation.x = -Math.PI / 2;
+    // A small five-point star in the middle (never a four-point sparkle).
+    const star = new THREE.Shape();
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
+      const r = i % 2 === 0 ? 0.16 : 0.065;
+      if (i === 0) star.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else star.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    const starMesh = new THREE.Mesh(new THREE.ShapeGeometry(star), mat);
+    starMesh.rotation.x = -Math.PI / 2;
+    ring.name = 'reticle-ring';
+    starMesh.name = 'reticle-star';
+    // Over the dash too (it draws at 900): a destination a few metres ahead, or where the street falls
+    // away, can sit behind the dash panel from the seat. Only the fades and the vignette (1000) cover it.
+    for (const m of [ring, starMesh]) {
+      m.renderOrder = 950;
+      m.frustumCulled = false;
+    }
+    this.reticle.add(ring, starMesh);
+    this.reticle.visible = false;
+  }
+
+  get glass(): GlassMode {
+    return this.glassMode;
+  }
+
+  /** Canopy (the open view, vignette while moving) or Porthole (a closed pod, one fixed window). */
+  setGlass(mode: GlassMode): void {
+    this.glassMode = mode;
+    this.pod.visible = mode === 'porthole';
+  }
+
+  /** Points the boom from the nose to the brush head's collar (cab frame, metres). */
+  setBoom(collar: THREE.Vector3): void {
+    const dir = collar.clone().sub(BOOM_PIVOT);
+    const len = Math.max(0.01, dir.length());
+    this.boom.position.copy(BOOM_PIVOT).addScaledVector(dir, 0.5);
+    this.boom.quaternion.setFromUnitVectors(this.up, dir.normalize());
+    this.boom.scale.set(1, len, 1);
+    this.collar.position.copy(collar);
+    this.collar.quaternion.copy(this.boom.quaternion);
+  }
+
+  /** A head-locked overlay for one camera: add it to that camera (it sits 1 m ahead, covering the view). */
+  makeOverlay(): THREE.Mesh {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), this.overlayMaterial);
+    mesh.name = 'cab-overlay';
+    mesh.position.z = -1;
+    mesh.renderOrder = 1000;
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    this.overlays.push(mesh);
+    return mesh;
+  }
+
+  /**
+   * The overlay this frame: the vignette's strength (0 none, 0.5 medium, 1 tight; the Canopy only) and
+   * the fade over the whole view (the largest of the blink, the map switch and the lean).
+   */
+  setOverlay(vignette: number, fade: number): void {
+    const v = this.glassMode === 'canopy' ? Math.max(0, Math.min(1, vignette)) : 0;
+    const f = Math.max(0, Math.min(1, fade));
+    const inner = v > 0.001 ? vignetteInnerDeg(v) : 90;
+    const u = this.overlayMaterial.uniforms;
+    u.uVignette.value = v > 0.001 ? 1 : 0;
+    u.uInnerTan.value = Math.tan(THREE.MathUtils.degToRad(Math.min(80, inner)));
+    u.uOuterTan.value = Math.tan(THREE.MathUtils.degToRad(Math.min(88, inner + 18)));
+    u.uFade.value = f;
+    this.overlayState.vignette = v;
+    this.overlayState.fade = f;
+    this.overlayState.innerDeg = inner;
+    const on = v > 0.001 || f > 0.001;
+    for (const o of this.overlays) o.visible = on;
+  }
+
+  /** Shows the reticle at a destination (cartridge units, on the surface), or hides it. */
+  showReticle(at: { x: number; y: number; z: number } | null): void {
+    this.reticle.visible = at !== null;
+    if (at) this.reticle.position.set(at.x, at.y + 0.06, at.z);
+  }
+
+  dispose(): void {
+    const seen = new Set<{ dispose(): void }>();
+    for (const root of [this.group, this.reticle]) {
+      root.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.geometry) seen.add(mesh.geometry);
+        if (mesh.material) seen.add(mesh.material as THREE.Material);
+      });
+    }
+    for (const o of this.overlays) {
+      o.geometry.dispose();
+      o.removeFromParent();
+    }
+    this.overlayMaterial.dispose();
+    for (const r of seen) r.dispose();
+  }
+}

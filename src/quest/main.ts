@@ -3,22 +3,50 @@
 // them. Q1: a city on the table at identity, the rig that scales the player to fit it, the made world
 // hanging from that rig, and a city picker in the preview. Q2: driving HYDRA-1 (the fixed-step loop,
 // controllers in a session and the keyboard in the preview), the world panel, the Quest save and what
-// a finished run does to it. Nothing here talks to a network.
+// a finished run does to it. Q3a: HYDRA-1's cab (docs/quest-cockpit.md): the seat on the street, the
+// cab-relative drive and snap turns, the dash, the blink across zips, the floss reticle, and Y to the
+// table and back on the same live run. Nothing here talks to a network.
 
 import * as THREE from 'three';
-import { CELL_SIZE, FLOSS_ZIP_ASSIST_ENTRY_DIST } from '../config/gameConfig';
+import { CELL_SIZE, FLOSS_ZIP_ASSIST_ENTRY_DIST, PROBE_MOVE_SPEED } from '../config/gameConfig';
 import { EventBus } from '../engine/EventBus';
 import { findNearestZipMouth, sampleTerrainHeight } from '../engine/physics/CollisionSystem';
 import { uiTranslator } from '../i18n/uiTranslator';
 import { cityChoice, cityChoices } from './cities';
-import { aimOnBoard, headInCartridge } from './input/aim';
+import type { AABB2D } from '../engine/types';
+import type { WorldSession } from '../engine/sim/WorldSession';
+import { CabMotion } from './cockpit/cabMotion';
+import { CabShell, type GlassMode } from './cockpit/CabShell';
+import { ease, leanFade, vignetteTarget, VIGNETTE_TIME_CONSTANT_SEC } from './cockpit/comfort';
+import { AIM_REACH_M, aimWalls, reticleFor, type AimRay, type Reticle } from './cockpit/reticle';
+import { startView, ViewSwitch } from './cockpit/viewSwitch';
+import { aimOnBoard, headInCartridge, rayInCartridge } from './input/aim';
 import { KeyboardControls } from './input/keyboard';
-import type { PadLike } from './input/QuestInput';
+import { CAB_SPEED_MPS, type SpeedTier } from './input/mapping';
+import type { HeldControl, PadLike, View } from './input/QuestInput';
 import { buildMadeWorld, TABLE } from './madeWorld';
-import { panelModel } from './panel/panelModel';
+import { DashPanel, type GlyphMetrics } from './panel/DashPanel';
+import { gaugeModel, panelModel, type GaugeModel } from './panel/panelModel';
 import { PlayClock } from './playClock';
 import { PANEL, panelPlacement, WorldPanel, type PanelBox } from './panel/WorldPanel';
-import { applyRigPose, cartridgeToRoom, fitTable, previewFraming, standFor, type RigFit, type Vec3 } from './rig';
+import {
+  applyCabPose,
+  applyRigPose,
+  CAB_METRES_PER_UNIT,
+  cabEyeY,
+  cabRigPose,
+  cartridgeToRoom,
+  fitTable,
+  headingVector,
+  previewFraming,
+  standFor,
+  wrapAngle,
+  yawOf,
+  type CabCalibration,
+  type CabRigPose,
+  type RigFit,
+  type Vec3,
+} from './rig';
 import { QuestRun, type QuestMissionReport, type RunEvent } from './run';
 import { loadQuestSave, pageStorage } from './save';
 import { QuestStage, type MountedCity } from './stage/QuestStage';
@@ -78,9 +106,15 @@ export interface QuestTestHook {
   xrEyes(points: readonly Vec3[]): { eye: Vec3; ndc: Vec3[] }[];
   /**
    * For each cartridge point: true when a drawn, depth-writing mesh (other than the floss filament)
-   * stands between the left eye of the last XR frame and the point, so the point cannot show.
+   * stands between an eye of the last XR frame (0 left, the default; 1 right) and the point, so the
+   * point cannot show to that eye.
    */
-  xrOccluded(points: readonly Vec3[]): boolean[];
+  xrOccluded(points: readonly Vec3[], eye?: number): boolean[];
+  /**
+   * Q3a: the first depth-writing mesh between an XR eye and each point (null: nothing): its name, whether
+   * it is part of the cab's shell, and how far short of the point it is (cartridge units).
+   */
+  xrFirstHit(points: readonly Vec3[], eye?: number): ({ name: string; cab: boolean; gap: number } | null)[];
 
   // ---- Q2: play ----
   /** The mounted run's sim state. */
@@ -90,7 +124,22 @@ export interface QuestTestHook {
   /** What the last finished run did to the save, or null. */
   readonly report: QuestMissionReport | null;
   /** The bearing latched for the stick, the last command a sim step took, the aim, and presses the sim took. */
-  readonly input: { latchedForward: { x: number; z: number } | null; scrubHeld: boolean; lastCommand: unknown; aim: { x: number; z: number } | null; taken: { floss: number; surge: number; scan: number } };
+  readonly input: {
+    latchedForward: { x: number; z: number } | null;
+    scrubHeld: boolean;
+    lastCommand: unknown;
+    aim: { x: number; z: number } | null;
+    taken: { floss: number; surge: number; scan: number };
+    /** Q3a: the aim a floss press carries now (the reticle's, or null for the smart aim). */
+    flossAim: { x: number; z: number } | null;
+    /** Q3a: the cab's speed tier and the drive ramp's level (0..1). */
+    tier: SpeedTier;
+    ramp: number;
+    /** Q3a: held controls waiting to come back to rest after a view change. */
+    neutralWait: HeldControl[];
+    /** Q3a: the aim point the last floss press took to the sim (null: the smart aim). */
+    lastFlossAim: { x: number; z: number } | null;
+  };
   /** The waves, the live foam samples, the floss ribbon and the headlamp as the shaders were last given them. */
   readonly effects: QuestEffects | null;
   /** The world panel: what it shows, how its goal line was fitted, and its corners in cartridge units. */
@@ -99,6 +148,8 @@ export interface QuestTestHook {
   readonly save: { keys: string[]; worlds: Record<string, unknown>; fluorideIons: number; totalBrushStamps: number; companion: unknown; unlockedUpgrades: string[]; pendingSupplyBeacons: number };
   /** Every skyline light mesh of the mounted city: its world box and its current level (0..1). */
   skylineLights(): { min: Vec3; max: Vec3; level: number }[];
+  /** Q3a: points on each skyline light mesh (world units, up to `max` a mesh), in skylineLights' order, to find their pixels from the cab. */
+  skylineLightPoints(max?: number): Vec3[][];
   /** A grid cell's plaque density under cartridge (x, z), or null off the grid. */
   density(x: number, z: number): number | null;
   /** The board's surface height under cartridge (x, z) (the terrain the sim and the entities use). */
@@ -130,6 +181,83 @@ export interface QuestTestHook {
   throwOnce(): void;
   /** Test only: the panel's language (`en`, `de`, …); resolves once the pack is loaded. */
   setLanguage(lang: string): Promise<string>;
+
+  // ---- Q3a: the cab ----
+  /** The view drawn: HYDRA-1's cab or the table (the map room). Separate from the XR `mode`. */
+  readonly view: View;
+  /** The map switch's fade (phase and how closed, 0..1). */
+  readonly mapSwitch: { phase: 'idle' | 'out' | 'in'; level: number };
+  /** An id for the mounted run's WorldSession object (the same object keeps its id). */
+  readonly sessionId: number;
+  /** The cab's pose and state; null at the table. */
+  readonly cab: QuestCabState | null;
+  /** The floss reticle this frame (the cab only). */
+  readonly reticle: QuestReticleState | null;
+  /** The dash panel and gauges (the cab only). */
+  readonly dash: QuestDashState | null;
+  /** Test only: puts HYDRA-1 at (x, z) facing `headingRad` with the cab seated there facing the same way. */
+  placeCab(x: number, z: number, headingRad: number): void;
+  /** Test only: the comfort options (glass, base speed, snap angle, metres per unit). */
+  setComfort(c: { glass?: GlassMode; base?: 'cruise' | 'gentle'; snapDeg?: number; metresPerUnit?: number }): void;
+  /** The rig's yaw (0 at the table; the cab's turn in the cab). */
+  readonly rigYaw: number;
+  /** Cab-frame points (metres, the calibrated eye at the origin, forward −z) in cartridge units. */
+  cabToWorld(points: readonly Vec3[]): Vec3[];
+  /** A cartridge point in the reference space (metres) through the rig as it is now (to aim the emulated controllers). */
+  refFromCartridge(p: Vec3): Vec3;
+}
+
+export interface QuestCabState {
+  /** The seat's eye (cartridge units) and the cab's heading (sim convention) with its forward vector. */
+  seatEye: Vec3;
+  heading: number;
+  forward: { x: number; z: number };
+  /** The rig's yaw and scale (units per metre) and the seat calibration (reference space, metres). */
+  rigYaw: number;
+  scale: number;
+  metresPerUnit: number;
+  calib: CabCalibration;
+  glass: GlassMode;
+  base: 'cruise' | 'gentle';
+  snapDeg: number;
+  blink: { phase: string; level: number; reason: string | null };
+  /** Zip and knock arrivals so far (this run's cab). */
+  arrivals: { reason: string; x: number; z: number }[];
+  /** The last knock's counted displacement, metres. */
+  lastKnockM: number;
+  /** The head's distance from the calibrated eye, metres, and the overlay (vignette strength, fade, clear angle). */
+  lean: number;
+  overlay: { vignette: number; fade: number; innerDeg: number };
+  /** The last 600 cab frames: seat, eye height, terrain under the seat, the eye's clearance in metres, and the blink's level. */
+  eyeLog: { x: number; z: number; eyeY: number; terrainY: number; clearM: number; level: number }[];
+}
+
+export interface QuestReticleState {
+  shown: boolean;
+  reason: string;
+  aim: { x: number; z: number } | null;
+  dest: { x: number; z: number } | null;
+  /** The last destination the reticle showed (kept after it hides), for checking against the zip's landing. */
+  lastShown: { x: number; z: number } | null;
+  /** The controller ray this frame (cartridge units), if any. */
+  ray: AimRay | null;
+}
+
+export interface QuestDashState {
+  visible: boolean;
+  goal: string;
+  segments: { fill: number; sealed: boolean; here: boolean; width: number }[];
+  fontPx: number;
+  lines: string[];
+  widestPx: number;
+  maxPx: number;
+  overflow: boolean;
+  glyphs: GlyphMetrics;
+  /** The dash panel's and the gauges' corners (TL, TR, BR, BL) in cartridge units, and their boxes. */
+  corners: Vec3[];
+  gaugeCorners: Vec3[];
+  boxes: { segments: PanelBox[]; goal: PanelBox; dials: PanelBox[] };
+  gauges: GaugeModel | null;
 }
 
 export interface QuestSimState {
@@ -256,6 +384,8 @@ const clock = new PlayClock();
 const input = clock.input;
 const keyboard = new KeyboardControls(window);
 const t = (english: string) => uiTranslator.t(english);
+/** Reduce Motion: a city starts at the table instead of in the cab. */
+const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 /** Test hooks: sim stepping and the render clock can be held (dev and test builds only). */
 const held = { sim: false, visuals: false, on: null as string | null, hideFloss: false, throwFrame: false };
 /** The render clock the effects read (seconds); it stands still while the test hook holds the visuals. */
@@ -266,6 +396,7 @@ const frameLog: { xrFrame: number; steps: number; paused: boolean }[] = [];
 let lastCommand: unknown = null;
 /** Presses the sim has taken, per action (for the test hook). */
 const taken = { floss: 0, surge: 0, scan: 0 };
+let lastFlossAim: { x: number; z: number } | null = null;
 /** The panel redraws its model ten times a second at most, as the flat HUD refreshes. */
 const PANEL_REFRESH_SEC = 0.1;
 let panelClock = PANEL_REFRESH_SEC;
@@ -282,8 +413,65 @@ rig.add(room);
 const world = buildMadeWorld(room);
 const panel = new WorldPanel();
 room.add(panel.mesh);
+// Near plane 5 cm (the cab's dash and pillars are close); far planes in metres.
 const xrCamera = new THREE.PerspectiveCamera(70, 1, 0.05, 100);
 rig.add(xrCamera);
+
+// ---- Q3a: the cab (docs/quest-cockpit.md) ----
+// In the cab the rig puts the calibrated eye on HYDRA-1's seat, turned to the cab's heading, at
+// CAB_METRES_PER_UNIT; the room (and its sky) rides along at the reference origin. The cab's own frame
+// hangs from the rig at the calibrated eye, so the shell and the dash sit round the seat in metres.
+/** The far planes (metres): the table's room, and the cab's street out to the skyline. */
+const FAR_TABLE_M = 100;
+const FAR_CAB_M = 320;
+/** The sky dome is pushed out past the skyline in the cab (it is 40 m round the table). */
+const SKY_SCALE_CAB = 6;
+/** The preview's seat: an eye 1.2 m over the reference origin, facing −z. */
+const PREVIEW_CALIB: CabCalibration = { x: 0, y: 1.2, z: 0, yaw: 0 };
+const cabFrame = new THREE.Group();
+cabFrame.name = 'quest-cab-frame';
+rig.add(cabFrame);
+const shell = new CabShell();
+cabFrame.add(shell.group);
+const dash = new DashPanel(renderer.capabilities.getMaxAnisotropy());
+cabFrame.add(dash.group);
+scene.add(shell.reticle);
+xrCamera.add(shell.makeOverlay());
+// The preview's cab camera sits on the seat eye; dragging looks round.
+const cabCamera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, FAR_CAB_M);
+cabFrame.add(cabCamera);
+cabCamera.add(shell.makeOverlay());
+const viewSwitch = new ViewSwitch('table');
+const cab = {
+  metresPerUnit: CAB_METRES_PER_UNIT,
+  calib: { ...PREVIEW_CALIB } as CabCalibration,
+  /** A session's first cab frame takes the head's pose as the seat (Q3c adds a recenter). */
+  needsCalib: false,
+  heading: 0,
+  eyeY: null as number | null,
+  motion: new CabMotion(CAB_METRES_PER_UNIT),
+  snapDeg: 30,
+  vignette: 0,
+  lean: 0,
+  pose: null as CabRigPose | null,
+  look: { yaw: 0, pitch: -0.22 },
+  eyeLog: [] as { x: number; z: number; eyeY: number; terrainY: number; clearM: number; level: number }[],
+  reticle: null as Reticle | null,
+  lastShown: null as { x: number; z: number } | null,
+  ray: null as AimRay | null,
+  walls: [] as AABB2D[],
+  /** The germ that bumped HYDRA-1 during the step being run (`mutans:bumped`), or null. */
+  bump: null as { x: number; z: number } | null,
+  /** The seat last frame and the speed it gave (for the vignette), or null after a fresh seat. */
+  lastSeat: null as { x: number; z: number } | null,
+  lastSpeedMps: 0,
+};
+const collar = new THREE.Vector3();
+
+function placeCabCamera(): void {
+  cabCamera.rotation.set(cab.look.pitch, cab.look.yaw, 0, 'YXZ');
+}
+placeCabCamera();
 let fit: RigFit | null = null;
 /** The rig's height above the made world's floor (0 on local-floor, the eye height on local). */
 let rigHeight = 0;
@@ -293,16 +481,61 @@ function currentStand(): Vec3 {
   return fit ? standFor(fit, rigHeight) : { x: 0, y: rigHeight, z: TABLE.depth / 2 + 0.45 };
 }
 
-/** Places the rig for the mounted city and the current stand, and the room inside it. */
+/**
+ * Places the rig for the mounted city and the current stand, and the room inside it (the table view;
+ * in the cab, drawFrame poses the rig on the seat every frame).
+ */
 function applyRig(): void {
+  if (viewSwitch.view === 'cab') return;
   const stand = currentStand();
+  rig.rotation.set(0, 0, 0);
   if (fit) applyRigPose(rig, room, fit, stand);
   else room.position.set(-stand.x, -stand.y, -stand.z);
+}
+
+/** The camera the preview draws through: the seat's in the cab, the orbiting one at the table. */
+function previewCam(): THREE.PerspectiveCamera {
+  return viewSwitch.view === 'cab' ? cabCamera : previewCamera;
+}
+
+/**
+ * Puts a view in place: what is drawn (the cab and dash, or the table and its panel), the sky's size
+ * and the far plane, and the input's mode. After a map switch every held control must come back to
+ * rest before it acts. Entering the cab seats it on HYDRA-1 (mid-zip, the view waits closed until the
+ * zip lands) with the saved heading; in a headset the next frame takes the head as the seat.
+ */
+function applyView(view: View, fromSwitch: boolean): void {
+  const inCab = view === 'cab';
+  input.setView(view);
+  if (fromSwitch) input.holdUntilNeutral();
+  stage.setCabView(inCab);
+  world.table.visible = !inCab;
+  panel.mesh.visible = !inCab && panel.model !== null;
+  cabFrame.visible = inCab;
+  world.sky.scale.setScalar(inCab ? SKY_SCALE_CAB : 1);
+  xrCamera.far = inCab ? FAR_CAB_M : FAR_TABLE_M;
+  xrCamera.updateProjectionMatrix();
+  shell.showReticle(null);
+  cab.reticle = null;
+  cab.ray = null;
+  panelClock = PANEL_REFRESH_SEC;
+  if (inCab) {
+    cab.eyeY = null;
+    cab.lastSeat = null;
+    cab.needsCalib = renderer.xr.isPresenting;
+    if (!renderer.xr.isPresenting) cab.calib = { ...PREVIEW_CALIB };
+    const city = stage.city;
+    if (city) cab.motion.enter(city.session.probePos, city.session.probeZip !== null);
+    input.setCabHeading(cab.heading);
+  } else {
+    applyRig();
+  }
 }
 
 // The preview camera lives in the room too (metres; its near and far planes are in metres).
 const previewCamera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.05, 100);
 room.add(previewCamera);
+previewCamera.add(shell.makeOverlay());
 const previewTarget = new THREE.Vector3(0, TABLE.height, 0);
 const orbit = { yaw: 0, pitch: 0.55, distance: 1.9 };
 
@@ -329,6 +562,15 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 canvas.addEventListener('pointermove', (e) => {
   if (!drag || drag.id !== e.pointerId) return;
+  if (viewSwitch.view === 'cab') {
+    // In the cab, dragging turns the head (never the cab).
+    cab.look.yaw -= (e.clientX - drag.x) * 0.005;
+    cab.look.pitch = THREE.MathUtils.clamp(cab.look.pitch - (e.clientY - drag.y) * 0.005, -1.2, 1.0);
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    placeCabCamera();
+    return;
+  }
   orbit.yaw -= (e.clientX - drag.x) * 0.005;
   orbit.pitch = THREE.MathUtils.clamp(orbit.pitch + (e.clientY - drag.y) * 0.005, 0.1, 1.4);
   drag.x = e.clientX;
@@ -343,8 +585,9 @@ canvas.addEventListener('pointercancel', endDrag);
 
 /** Sizes the canvas and the preview camera to the window. */
 function fitPreview(): void {
-  previewCamera.aspect = window.innerWidth / window.innerHeight;
+  previewCamera.aspect = cabCamera.aspect = window.innerWidth / window.innerHeight;
   previewCamera.updateProjectionMatrix();
+  cabCamera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight, false);
 }
 
@@ -415,6 +658,12 @@ async function startSession(mode: QuestMode): Promise<void> {
     const space = referenceSpaceFor(session.enabledFeatures);
     renderer.xr.setReferenceSpaceType(space.type);
     rigHeight = space.rigHeight;
+    // Passthrough is the table's only (until Q6); in VR the cab takes the head as its seat.
+    if (mode === 'immersive-ar' && viewSwitch.view === 'cab') {
+      viewSwitch.set('table');
+      applyView('table', false);
+    }
+    cab.needsCalib = viewSwitch.view === 'cab';
     applyRig();
     applyLook(mode);
     await renderer.xr.setSession(session);
@@ -444,6 +693,11 @@ function onSessionEnd(): void {
   clock.setPaused(false);
   clock.restart();
   rigHeight = 0;
+  // Back in the preview, the cab's seat is the preview's own.
+  cab.calib = { ...PREVIEW_CALIB };
+  cab.needsCalib = false;
+  cab.eyeY = null;
+  cab.lastSeat = null;
   applyRig();
   applyLook(null);
   if (!hadError) setStatus(idleStatus(state.support));
@@ -491,6 +745,20 @@ function showCity(id: string): void {
   const session = city.session;
   run.attach(city.bus, city.cartridge, () => session.getElapsedSec());
   clock.restart();
+  // The cab: parked on HYDRA-1's start, facing its heading (in normal motion; the table under Reduce
+  // Motion or in passthrough).
+  cab.walls = aimWalls(city.cartridge);
+  cab.heading = session.probeFacingRad;
+  cab.motion = new CabMotion(cab.metresPerUnit);
+  cab.eyeLog.length = 0;
+  cab.lastShown = null;
+  cab.bump = null;
+  city.bus.on('mutans:bumped', (e) => {
+    cab.bump = { x: e.pos.x, z: e.pos.z };
+  });
+  const view = startView(reducedMotionQuery.matches, state.mode === 'immersive-ar');
+  viewSwitch.set(view);
+  applyView(view, false);
   panel.place(panelPlacement(fit.table, city.skylineBox ? cartridgeToRoom(fit, city.skylineBox.max).y : null));
   panelClock = PANEL_REFRESH_SEC;
   const framing = previewFraming(fit, city.boardBox, city.skylineBox, previewCamera.fov, previewCamera.aspect);
@@ -500,7 +768,7 @@ function showCity(id: string): void {
   cityPicker.value = choice.id;
   // A failed shader prewarm is reported, but the mounted city, its fit and the picker stay as they are.
   try {
-    if (!state.contextLost) renderer.compile(scene, renderer.xr.isPresenting ? xrCamera : previewCamera);
+    if (!state.contextLost) renderer.compile(scene, renderer.xr.isPresenting ? xrCamera : previewCam());
   } catch (err) {
     report(err);
   }
@@ -508,22 +776,37 @@ function showCity(id: string): void {
 cityPicker.addEventListener('change', () => showCity(cityPicker.value));
 showCity(CITIES[0].id);
 
-const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 const eye = new THREE.Vector3();
 const headInRoom = new THREE.Vector3();
 const boardCentre = new THREE.Vector3();
 let lastTimeMs: number | null = null;
 const counts = { preview: 0, xr: 0 };
 
+interface Controllers {
+  left: PadLike | null;
+  right: PadLike | null;
+  head: Vec3 | null;
+  aim: { x: number; z: number } | null;
+  /** The right controller's ray in cartridge units (the cab's aim), or null. */
+  ray: AimRay | null;
+  /** The head in the reference space (metres) and its yaw: the cab's seat calibration and lean. */
+  viewer: CabCalibration | null;
+}
+
 /** The handed controllers' gamepads and the right one's aim this frame (a session only). */
-function readControllers(frame: XRFrame | null, space: XRReferenceSpace | null, city: MountedCity): { left: PadLike | null; right: PadLike | null; head: Vec3 | null; aim: { x: number; z: number } | null } {
-  const out = { left: null as PadLike | null, right: null as PadLike | null, head: null as Vec3 | null, aim: null as { x: number; z: number } | null };
+function readControllers(frame: XRFrame | null, space: XRReferenceSpace | null, city: MountedCity): Controllers {
+  const out: Controllers = { left: null, right: null, head: null, aim: null, ray: null, viewer: null };
   const session = renderer.xr.getSession();
   if (!frame || !space || !session) return out;
   rig.updateMatrixWorld();
   const rigWorld = rig.matrixWorld.elements;
   const viewer = frame.getViewerPose(space);
-  if (viewer) out.head = headInCartridge(rigWorld, viewer.transform.matrix);
+  if (viewer) {
+    out.head = headInCartridge(rigWorld, viewer.transform.matrix);
+    const m = viewer.transform.matrix;
+    const p = viewer.transform.position;
+    out.viewer = { x: p.x, y: p.y, z: p.z, yaw: yawOf({ x: -m[8], y: -m[9], z: -m[10] }) };
+  }
   for (const source of session.inputSources) {
     if (!source.gamepad || source.gamepad.mapping !== 'xr-standard') continue;
     if (source.handedness === 'left') out.left = source.gamepad;
@@ -533,6 +816,7 @@ function readControllers(frame: XRFrame | null, space: XRReferenceSpace | null, 
       if (pose) {
         const c = city.cartridge;
         out.aim = aimOnBoard(rigWorld, pose.transform.matrix, city.session.probeY, { width: c.worldWidth, depth: c.worldDepth });
+        out.ray = rayInCartridge(rigWorld, pose.transform.matrix);
       }
     }
   }
@@ -555,7 +839,6 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
   const rawDt = lastTimeMs === null ? 0 : Math.min(0.1, Math.max(0, (timeMs - lastTimeMs) / 1000));
   lastTimeMs = timeMs;
   const city = stage.city;
-  const camera = presenting ? xrCamera : previewCamera;
   // Test hooks only (each `if (TEST_HOOKS)` statement is dropped from the shipping build).
   let simHeld = false;
   if (TEST_HOOKS) {
@@ -571,10 +854,48 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     const c = city.boardBox;
     boardCentre.set((c.min.x + c.max.x) / 2, (c.min.y + c.max.y) / 2, (c.min.z + c.max.z) / 2);
     // Input: the controllers in a session, the keyboard always (the preview's, or a desk's beside IWER).
-    const pads = presenting ? readControllers(frame, renderer.xr.getReferenceSpace(), city) : { left: null, right: null, head: null, aim: null };
-    // In the preview, forward is the preview camera's bearing to the board.
-    const head = presenting ? pads.head : toVec(previewCamera.getWorldPosition(eye));
-    clock.sample({ left: pads.left, right: pads.right, keys: keyboard.levels(), head, boardCentre, aim: pads.aim });
+    const pads: Controllers = presenting
+      ? readControllers(frame, renderer.xr.getReferenceSpace(), city)
+      : { left: null, right: null, head: null, aim: null, ray: null, viewer: null };
+    const inCab = viewSwitch.view === 'cab';
+    // A headset's first cab frame takes the head, as it is now, as the seat.
+    if (inCab && presenting && cab.needsCalib && pads.viewer) {
+      cab.calib = { ...pads.viewer };
+      cab.needsCalib = false;
+    }
+    const v = pads.viewer;
+    cab.lean = inCab && v ? Math.hypot(v.x - cab.calib.x, v.y - cab.calib.y, v.z - cab.calib.z) : 0;
+    // The cab aims with the right controller's ray on the street; a floss press carries that aim only
+    // when the reticle showed where it zips (else none, and the sim's smart aim decides).
+    let aim = pads.aim;
+    let flossAim: { x: number; z: number } | null | undefined;
+    if (inCab) {
+      cab.ray = pads.ray;
+      const r = reticleFor({
+        cartridge: city.cartridge,
+        walls: cab.walls,
+        ray: pads.ray,
+        reach: AIM_REACH_M / cab.metresPerUnit,
+        probe: session.probePos,
+        flossCooldown: session.flossCooldown,
+        zipping: session.probeZip !== null,
+      });
+      cab.reticle = r;
+      if (r.shown && r.dest) cab.lastShown = { ...r.dest };
+      aim = r.aim;
+      flossAim = r.shown ? r.aim : null;
+    }
+    // At the table, forward is the head's (or the preview camera's) bearing to the board.
+    const head = presenting ? pads.head : toVec(previewCam().getWorldPosition(eye));
+    clock.sample({ left: pads.left, right: pads.right, keys: keyboard.levels(), head, boardCentre, aim, flossAim, cabHeading: cab.heading });
+    // View actions, once a frame: a snap turns the cab about the seat; Y (M) starts the map switch,
+    // and from then on every held control must come back to rest before it acts.
+    const acts = input.takeViewActions();
+    if (acts.snap !== 0 && inCab && !viewSwitch.switching) {
+      cab.heading = wrapAngle(cab.heading + acts.snap * THREE.MathUtils.degToRad(cab.snapDeg));
+      input.setCabHeading(cab.heading);
+    }
+    if (acts.map && state.mode !== 'immersive-ar' && viewSwitch.press()) input.holdUntilNeutral();
     if (!simHeld) {
       const lf = clock.frame(timeMs, (dt, take) => {
         // A step after the one that emitted a held-for event waits (test builds hold the sim on it).
@@ -584,7 +905,10 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         const cmd = take();
         if (TEST_HOOKS) {
           lastCommand = cmd;
-          if (cmd.fireFlossRequested) taken.floss++;
+          if (cmd.fireFlossRequested) {
+            taken.floss++;
+            lastFlossAim = cmd.aimWorldPos ? { ...cmd.aimWorldPos } : null;
+          }
           if (cmd.fireRinseRequested) taken.surge++;
           if (cmd.fireDiscloseRequested) taken.scan++;
         }
@@ -594,7 +918,20 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           seen = run.eventCount;
           wasZipping = session.probeZip !== null;
         }
+        const before = { x: session.probePos.x, z: session.probePos.z };
+        cab.bump = null;
         session.step(dt, cmd);
+        // The cab reads every step: a zip or a big knock-back blinks instead of sliding.
+        if (viewSwitch.view === 'cab') {
+          cab.motion.onStep({
+            before,
+            after: { x: session.probePos.x, z: session.probePos.z },
+            commanded: { x: cmd.moveX, z: cmd.moveZ },
+            zipping: session.probeZip !== null,
+            bumpedBy: cab.bump,
+            dt,
+          });
+        }
         if (TEST_HOOKS) {
           stepsTaken++;
           const fresh = run.eventCount - seen;
@@ -622,31 +959,47 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
   if (!visualsHeld) renderNowSec = timeMs / 1000;
   const frameDt = visualsHeld ? 0 : rawDt;
   panelClock += rawDt;
+  // The map switch: the view changes on the frame after a fully closed one has been drawn.
+  const switched = viewSwitch.frame(frameDt);
+  if (switched) applyView(switched, true);
   if (city) city.session.beginRenderInterpolation(alpha);
   try {
+    const camera = presenting ? xrCamera : previewCam();
     if (city && fit) {
+      const inCab = viewSwitch.view === 'cab';
+      if (inCab) seatCab(city, frameDt);
+      // One fade over the view: the largest of the map switch, the blink and the lean.
+      const fade = Math.max(viewSwitch.level, inCab ? Math.max(cab.motion.level, leanFade(cab.lean)) : 0);
+      shell.setOverlay(inCab ? cab.vignette : 0, fade);
       if (panelClock >= PANEL_REFRESH_SEC) {
         panelClock = 0;
-        panel.show(panelModel(city.session, city.mode, t));
+        const model = panelModel(city.session, city.mode, t);
+        if (inCab) dash.show(model, gaugeModel(city.session, city.mode));
+        else panel.show(model);
       }
       // The XR camera holds last frame's head pose; a frame late is well inside the depth cue's margin.
       camera.getWorldPosition(eye);
-      // The panel turns to face the player (room frame), wherever they stand round the table. The room's
-      // world matrix is brought up to date first: straight after a city change the rig has a new scale
-      // and stand, and the snap that follows a place() must use them, not the last city's.
-      room.updateWorldMatrix(true, false);
-      panel.faceToward(room.worldToLocal(headInRoom.copy(eye)), rawDt);
+      if (!inCab) {
+        // The panel turns to face the player (room frame), wherever they stand round the table. The
+        // room's world matrix is brought up to date first: straight after a city change the rig has a
+        // new scale and stand, and the snap that follows a place() must use them, not the last city's.
+        room.updateWorldMatrix(true, false);
+        panel.faceToward(room.worldToLocal(headInRoom.copy(eye)), rawDt);
+      }
       stage.update({
         nowSec: renderNowSec,
         frameDt,
         eye,
-        metresPerUnit: fit.metresPerUnit,
+        metresPerUnit: inCab ? cab.metresPerUnit : fit.metresPerUnit,
+        view: viewSwitch.view,
         reducedMotion: reducedMotionQuery.matches,
         scrubbing: city.session.isRunning() && !simHeld && input.scrubHeld,
       });
       if (TEST_HOOKS) {
         if (held.hideFloss) (stage.entities as unknown as { flossMesh: THREE.Object3D }).flossMesh.visible = false;
       }
+    } else {
+      shell.setOverlay(0, 0);
     }
     if (presenting) {
       state.xrFrames++;
@@ -655,11 +1008,49 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       counts.xr = renderer.info.render.calls;
     } else {
       if (!state.contextLost) state.frames++; // frames counts pictures actually drawn
-      renderer.render(scene, previewCamera);
+      renderer.render(scene, camera);
       counts.preview = renderer.info.render.calls;
     }
   } finally {
     city?.session.endRenderInterpolation();
+  }
+}
+
+/**
+ * Seats the cab for this frame (between the session's begin and endRenderInterpolation, so it rides
+ * HYDRA-1's interpolated position): the blink's seat, the eye's height (low-passed, never under the
+ * floor), the rig turned to the cab's heading about the seat, the boom to the brush head, the reticle
+ * and the vignette.
+ */
+function seatCab(city: MountedCity, dt: number): void {
+  const s = city.session;
+  const f = cab.motion.frame(dt, s.probePos);
+  const terrainY = sampleTerrainHeight(city.cartridge, f.seat.x, f.seat.z);
+  // A blink's arrival (the view is closed) starts the eye's height afresh at the new seat.
+  cab.eyeY = cabEyeY(f.arrived ? null : cab.eyeY, s.probeY, terrainY, dt, cab.metresPerUnit);
+  cab.pose = cabRigPose({ x: f.seat.x, y: cab.eyeY, z: f.seat.z }, cab.heading, cab.calib, cab.metresPerUnit);
+  applyCabPose(rig, room, cab.pose);
+  cabFrame.position.set(cab.calib.x, cab.calib.y, cab.calib.z);
+  cabFrame.rotation.set(0, cab.calib.yaw, 0);
+  rig.updateMatrixWorld(true);
+  // The boom follows HYDRA-1's own facing to the brush head's collar; the cab never turns by itself.
+  const fv = headingVector(s.probeFacingRad);
+  collar.set(s.probePos.x + fv.x * 0.94, s.probeY + 0.26, s.probePos.z + fv.z * 0.94);
+  shell.setBoom(cabFrame.worldToLocal(collar));
+  const r = cab.reticle;
+  shell.showReticle(r?.shown && r.dest ? { x: r.dest.x, y: sampleTerrainHeight(city.cartridge, r.dest.x, r.dest.z), z: r.dest.z } : null);
+  // The vignette: none at rest, medium while moving, tighter toward Full (metres a second at this scale).
+  // The speed is the seat's own, as drawn: a held, paused or finished run (whose last step speed stays
+  // in the session) is at rest, and a blink's jump is not motion.
+  const last = cab.lastSeat;
+  const speedMps = last && dt > 0 && !f.arrived && !s.probeZip ? (Math.hypot(f.seat.x - last.x, f.seat.z - last.z) / dt) * cab.metresPerUnit : dt > 0 ? 0 : (cab.lastSpeedMps ?? 0);
+  cab.lastSeat = { x: f.seat.x, z: f.seat.z };
+  cab.lastSpeedMps = speedMps;
+  const fullMps = Math.min(CAB_SPEED_MPS.full, PROBE_MOVE_SPEED * cab.metresPerUnit);
+  cab.vignette = ease(cab.vignette, vignetteTarget(speedMps, CAB_SPEED_MPS.cruise, fullMps), dt, VIGNETTE_TIME_CONSTANT_SEC);
+  if (TEST_HOOKS) {
+    cab.eyeLog.push({ x: f.seat.x, z: f.seat.z, eyeY: cab.eyeY, terrainY, clearM: (cab.eyeY - terrainY) * cab.metresPerUnit, level: f.level });
+    if (cab.eyeLog.length > 600) cab.eyeLog.shift();
   }
 }
 
@@ -675,6 +1066,20 @@ if (TEST_HOOKS) {
   /** Every skyline light mesh of a mounted city, found when first asked (their levels start below 1). */
   const lightsOf = new WeakMap<object, THREE.Mesh[]>();
   const v3 = (v: THREE.Vector3): Vec3 => ({ x: v.x, y: v.y, z: v.z });
+  /** An id per WorldSession object: the same run keeps its id, a new mount gets the next. */
+  const sessionIds = new WeakMap<WorldSession, number>();
+  let nextSessionId = 1;
+  /** A plane mesh's corners (TL, TR, BR, BL) in world (cartridge) units. */
+  const cornersOf = (mesh: THREE.Mesh<THREE.PlaneGeometry>): Vec3[] => {
+    mesh.updateWorldMatrix(true, false);
+    const { width, height } = mesh.geometry.parameters;
+    return [
+      [-width / 2, height / 2],
+      [width / 2, height / 2],
+      [width / 2, -height / 2],
+      [-width / 2, -height / 2],
+    ].map(([x, y]) => v3(new THREE.Vector3(x, y, 0).applyMatrix4(mesh.matrixWorld)));
+  };
   const hook: QuestTestHook = Object.freeze({
     get frames() {
       return state.frames;
@@ -744,8 +1149,10 @@ if (TEST_HOOKS) {
       return orbit.yaw;
     },
     project(x: number, y: number, z: number) {
-      previewCamera.updateMatrixWorld(true);
-      const p = new THREE.Vector3(x, y, z).project(previewCamera);
+      // Through the camera the preview draws with (the seat's in the cab, the orbiting one at the table).
+      const cam = previewCam();
+      scene.updateMatrixWorld(true);
+      const p = new THREE.Vector3(x, y, z).project(cam);
       return { x: ((p.x + 1) / 2) * canvas.clientWidth, y: ((1 - p.y) / 2) * canvas.clientHeight };
     },
     plaqueSpot() {
@@ -818,9 +1225,12 @@ if (TEST_HOOKS) {
         ndc: points.map((p) => v3(new THREE.Vector3(p.x, p.y, p.z).applyMatrix4(cam.matrixWorldInverse).applyMatrix4(cam.projectionMatrix))),
       }));
     },
-    xrOccluded(points: readonly Vec3[]) {
-      const cam = renderer.xr.getCamera().cameras[0];
-      if (!cam) return points.map(() => false);
+    xrOccluded(points: readonly Vec3[], eyeIndex = 0) {
+      return hook.xrFirstHit(points, eyeIndex).map((h) => h !== null);
+    },
+    xrFirstHit(points: readonly Vec3[], eyeIndex = 0) {
+      const cam = renderer.xr.getCamera().cameras[eyeIndex];
+      if (!cam) return points.map(() => null);
       scene.updateMatrixWorld(true);
       const from = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
       const floss = (stage.entities as unknown as { flossMesh: THREE.Object3D }).flossMesh;
@@ -835,12 +1245,14 @@ if (TEST_HOOKS) {
         const dist = from.distanceTo(to);
         ray.set(from, to.clone().sub(from).normalize());
         ray.far = dist * 0.995;
-        return ray
-          .intersectObject(scene, true)
-          .some((hit) => {
-            const mesh = hit.object as THREE.Mesh;
-            return mesh.isMesh && mesh !== floss && shown(mesh) && writesDepth(mesh.material);
-          });
+        const hit = ray.intersectObject(scene, true).find((h) => {
+          const mesh = h.object as THREE.Mesh;
+          return mesh.isMesh && mesh !== floss && shown(mesh) && writesDepth(mesh.material);
+        });
+        if (!hit) return null;
+        let cabPart = false;
+        for (let o: THREE.Object3D | null = hit.object; o; o = o.parent) if (o === shell.group) cabPart = true;
+        return { name: hit.object.name || hit.object.parent?.name || hit.object.type, cab: cabPart, gap: dist - hit.distance };
       });
     },
     get sim() {
@@ -871,7 +1283,19 @@ if (TEST_HOOKS) {
     get input() {
       const f = input.latchedForward;
       const a = input.aimPoint;
-      return { latchedForward: f ? { ...f } : null, scrubHeld: input.scrubHeld, lastCommand, aim: a ? { ...a } : null, taken: { ...taken } };
+      const fa = input.flossAimPoint;
+      return {
+        latchedForward: f ? { ...f } : null,
+        scrubHeld: input.scrubHeld,
+        lastCommand,
+        aim: a ? { ...a } : null,
+        taken: { ...taken },
+        flossAim: fa ? { ...fa } : null,
+        tier: input.speedTier,
+        ramp: input.rampLevel,
+        neutralWait: input.neutralWait,
+        lastFlossAim: lastFlossAim ? { ...lastFlossAim } : null,
+      };
     },
     get effects() {
       const city = stage.city;
@@ -962,6 +1386,20 @@ if (TEST_HOOKS) {
         return { min: v3(b.min), max: v3(b.max), level: (mesh.material as THREE.MeshBasicMaterial).color.r };
       });
     },
+    skylineLightPoints(max = 240) {
+      const city = stage.city;
+      if (!city) return [];
+      hook.skylineLights();
+      const meshes = lightsOf.get(city) ?? [];
+      const p = new THREE.Vector3();
+      return meshes.map((mesh) => {
+        const pos = mesh.geometry.getAttribute('position');
+        const stride = Math.max(1, Math.ceil(pos.count / max));
+        const out: Vec3[] = [];
+        for (let i = 0; i < pos.count; i += stride) out.push(v3(p.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld)));
+        return out;
+      });
+    },
     density(x: number, z: number) {
       const grid = stage.city?.session.grid;
       if (!grid) return null;
@@ -1033,7 +1471,109 @@ if (TEST_HOOKS) {
     async setLanguage(lang: string) {
       await uiTranslator.setLanguage(lang as Parameters<typeof uiTranslator.setLanguage>[0]);
       panelClock = PANEL_REFRESH_SEC;
+      dash.invalidate();
       return uiTranslator.getLanguage();
+    },
+    get view() {
+      return viewSwitch.view;
+    },
+    get mapSwitch() {
+      return { phase: viewSwitch.phase, level: viewSwitch.level };
+    },
+    get sessionId() {
+      const s = stage.city?.session;
+      if (!s) return 0;
+      let id = sessionIds.get(s);
+      if (id === undefined) sessionIds.set(s, (id = nextSessionId++));
+      return id;
+    },
+    get cab() {
+      const p = cab.pose;
+      if (viewSwitch.view !== 'cab' || !p) return null;
+      return {
+        seatEye: v3(cabFrame.getWorldPosition(new THREE.Vector3())),
+        heading: cab.heading,
+        forward: headingVector(cab.heading),
+        rigYaw: rig.rotation.y,
+        scale: rig.scale.x,
+        metresPerUnit: cab.metresPerUnit,
+        calib: { ...cab.calib },
+        glass: shell.glass,
+        base: input.drive.base,
+        snapDeg: cab.snapDeg,
+        blink: { phase: cab.motion.phase, level: cab.motion.level, reason: cab.motion.reason },
+        arrivals: cab.motion.arrivals.map((a) => ({ ...a })),
+        lastKnockM: cab.motion.lastKnockM,
+        lean: cab.lean,
+        overlay: { ...shell.overlayState },
+        eyeLog: cab.eyeLog.map((e) => ({ ...e })),
+      };
+    },
+    get reticle() {
+      const r = cab.reticle;
+      if (viewSwitch.view !== 'cab' || !r) return null;
+      const ray = cab.ray;
+      return {
+        shown: r.shown,
+        reason: r.reason,
+        aim: r.aim ? { ...r.aim } : null,
+        dest: r.dest ? { ...r.dest } : null,
+        lastShown: cab.lastShown ? { ...cab.lastShown } : null,
+        ray: ray ? { origin: { ...ray.origin }, direction: { ...ray.direction } } : null,
+      };
+    },
+    get dash() {
+      const m = dash.model;
+      if (viewSwitch.view !== 'cab' || !m) return null;
+      const w = dash.widestLinePx();
+      return {
+        visible: dash.group.visible && cabFrame.visible,
+        goal: m.goal,
+        segments: m.segments.map((g) => ({ ...g })),
+        fontPx: dash.fit.fontPx,
+        lines: [...dash.fit.lines],
+        widestPx: w.widest,
+        maxPx: w.max,
+        overflow: dash.fit.overflow,
+        glyphs: dash.glyphMetrics(),
+        corners: cornersOf(dash.panel),
+        gaugeCorners: cornersOf(dash.gauges),
+        boxes: dash.boxes(),
+        gauges: dash.gaugeState ? { ...dash.gaugeState, city: dash.gaugeState.city ? { ...dash.gaugeState.city } : null } : null,
+      };
+    },
+    placeCab(x: number, z: number, headingRad: number) {
+      hook.placeProbe(x, z, headingRad);
+      cab.heading = headingRad;
+      input.setCabHeading(headingRad);
+      cab.eyeY = null;
+      cab.lastSeat = null;
+      cab.eyeLog.length = 0;
+      cab.motion.place({ x, z });
+    },
+    setComfort(c: { glass?: GlassMode; base?: 'cruise' | 'gentle'; snapDeg?: number; metresPerUnit?: number }) {
+      if (c.glass) shell.setGlass(c.glass);
+      if (c.base) input.drive.base = c.base;
+      if (c.snapDeg) cab.snapDeg = c.snapDeg;
+      if (c.metresPerUnit) {
+        cab.metresPerUnit = input.drive.metresPerUnit = c.metresPerUnit;
+        cab.motion = new CabMotion(c.metresPerUnit);
+        const s = stage.city?.session;
+        if (s) cab.motion.place(s.probePos);
+        cab.eyeY = null;
+        cab.lastSeat = null;
+      }
+    },
+    get rigYaw() {
+      return rig.rotation.y;
+    },
+    cabToWorld(points: readonly Vec3[]) {
+      scene.updateMatrixWorld(true);
+      return points.map((p) => v3(cabFrame.localToWorld(new THREE.Vector3(p.x, p.y, p.z))));
+    },
+    refFromCartridge(p: Vec3) {
+      rig.updateMatrixWorld(true);
+      return v3(rig.worldToLocal(new THREE.Vector3(p.x, p.y, p.z)));
     },
   });
   Object.defineProperty(window, '__MOUTHLIFE_QUEST__', { value: hook, configurable: false, writable: false });
