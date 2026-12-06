@@ -420,11 +420,12 @@ async function viewRounds(page, label) {
     let at = await project(page, base);
     if (v.rear) {
       // From behind, the panel (now facing this way) stands in front of part of the sky strip: judge the
-      // strip's back at the first point along it that the panel does not cover.
+      // strip's back at the first point along it that the panel does not cover (the strip runs on past
+      // the board's ends, beyond the panel).
       const corners = (await page.evaluate(() => window.__MOUTHLIFE_QUEST__.panel)).corners;
       const px = await Promise.all(corners.map((c) => project(page, c)));
       const covered = (q) => q.x >= Math.min(...px.map((p) => p.x)) - 4 && q.x <= Math.max(...px.map((p) => p.x)) + 4 && q.y >= Math.min(...px.map((p) => p.y)) - 4 && q.y <= Math.max(...px.map((p) => p.y)) + 4;
-      for (const x of [30, 6, 58, 10, 54]) {
+      for (const x of [30, -4, 68, -8, 72]) {
         const q = await project(page, skylineWorld(x, 1.0));
         if (!covered(q)) {
           at = q;
