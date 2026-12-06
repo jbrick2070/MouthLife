@@ -1,8 +1,18 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { CabShell } from '../src/quest/cockpit/CabShell';
+import { CabShell, RETICLE, reticleMarkerRadius } from '../src/quest/cockpit/CabShell';
 
-// Quest slice Q3a (docs/quest-cockpit.md §1, §3): the cab's one head-locked comfort overlay.
+// Quest slice Q3a (docs/quest-cockpit.md §1, §3): the cab's one head-locked comfort overlay, and the
+// floss reticle's marker (a fixed angular size from the seat).
+
+const deg = THREE.MathUtils.degToRad;
+
+describe('the reticle marker', () => {
+  it('is 2° in radius from the eye at any distance, and never under its smallest size', () => {
+    for (const d of [5, 8, 20]) expect(Math.atan(reticleMarkerRadius(d) / d)).toBeCloseTo(deg(RETICLE.markerDeg), 9);
+    expect(reticleMarkerRadius(1)).toBe(RETICLE.minRadius);
+  });
+});
 
 describe('the comfort overlay', () => {
   it('is one quad drawn in clip space (head-locked for whichever camera draws it), on top, never culled', () => {

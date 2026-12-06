@@ -250,6 +250,8 @@ export interface QuestReticleState {
   lastShown: { x: number; z: number } | null;
   /** The controller ray this frame (cartridge units), if any. */
   ray: AimRay | null;
+  /** What the cab shell drew: whether the marker is on screen, its world position and radius. */
+  drawn: { drawn: boolean; marker: { x: number; y: number; z: number }; radius: number };
 }
 
 export interface QuestDashState {
@@ -446,6 +448,8 @@ const dash = new DashPanel(renderer.capabilities.getMaxAnisotropy());
 cabFrame.add(dash.group);
 scene.add(shell.reticle);
 scene.add(shell.overlay);
+/** Scratch: the seat's eye in cartridge units (the reticle's marker turns to face it). */
+const seatEye = new THREE.Vector3();
 // The preview's cab camera sits on the seat eye; dragging looks round.
 const cabCamera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, FAR_CAB_M);
 cabFrame.add(cabCamera);
@@ -526,7 +530,7 @@ function applyView(view: View, fromSwitch: boolean): void {
   world.sky.scale.setScalar(inCab ? SKY_SCALE_CAB : 1);
   xrCamera.far = inCab ? FAR_CAB_M : FAR_TABLE_M;
   xrCamera.updateProjectionMatrix();
-  shell.showReticle(null);
+  shell.showReticle(null, seatEye);
   cab.reticle = null;
   cab.ray = null;
   panelClock = PANEL_REFRESH_SEC;
@@ -1058,7 +1062,8 @@ function seatCab(city: MountedCity, dt: number): void {
   collar.set(s.probePos.x + fv.x * 0.94, s.probeY + 0.26, s.probePos.z + fv.z * 0.94);
   shell.setBoom(cabFrame.worldToLocal(collar));
   const r = cab.reticle;
-  shell.showReticle(r?.shown && r.dest ? { x: r.dest.x, y: sampleTerrainHeight(city.cartridge, r.dest.x, r.dest.z), z: r.dest.z } : null);
+  // The marker faces the seat's eye (the calibrated head, near enough for a billboard's turn).
+  shell.showReticle(r?.shown && r.dest ? { x: r.dest.x, y: sampleTerrainHeight(city.cartridge, r.dest.x, r.dest.z), z: r.dest.z } : null, cabFrame.getWorldPosition(seatEye));
   // The vignette: none at rest, medium while moving, tighter toward Full (metres a second at this scale).
   // The speed is the seat's own, as drawn: a held, paused or finished run (whose last step speed stays
   // in the session) is at rest, and a blink's jump is not motion.
@@ -1558,6 +1563,7 @@ if (TEST_HOOKS) {
         dest: r.dest ? { ...r.dest } : null,
         lastShown: cabLog.shown ? { ...cabLog.shown } : null,
         ray: ray ? { origin: { ...ray.origin }, direction: { ...ray.direction } } : null,
+        drawn: { ...shell.reticleState, marker: { ...shell.reticleState.marker } },
       };
     },
     get dash() {

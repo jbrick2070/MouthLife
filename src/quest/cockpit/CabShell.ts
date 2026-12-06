@@ -22,6 +22,17 @@ export const DASH_SHELF = { topY: -0.5, frontZ: -0.44, backZ: -0.26, halfWidth: 
 export const BOOM_PIVOT = new THREE.Vector3(0, -0.8, -0.32);
 /** The Porthole: one round window this wide (degrees across), its axis this far below the horizon. */
 export const PORTHOLE = { radius: 0.62, apertureDeg: 45, tiltDeg: 15 } as const;
+/**
+ * The floss reticle's marker: this angular radius at any distance (about 22 pixels across in an
+ * emulated Quest 3 eye), its dark disc this much wider, floating this many radii over the street.
+ */
+export const RETICLE = { markerDeg: 2, minRadius: 0.12, haloScale: 1.35, lift: 2.8, color: 0x5eead4, halo: 0x041019 } as const;
+
+/** The marker's radius (cartridge units) at `distance` from the eye: a fixed angular size, never tiny. */
+export function reticleMarkerRadius(distance: number): number {
+  return Math.max(RETICLE.minRadius, distance * Math.tan(THREE.MathUtils.degToRad(RETICLE.markerDeg)));
+}
+
 /** The shell draws before the sky (−2), the Porthole's pod after it, the world after both. */
 const SHELL_ORDER = -10;
 const POD_ORDER = -1.5;
@@ -77,6 +88,11 @@ export class CabShell {
   readonly group = new THREE.Group();
   /** The floss reticle, in cartridge units: add it to the scene at identity. */
   readonly reticle = new THREE.Group();
+  /** The reticle's eye-facing marker and its stem (inside `reticle`). */
+  private readonly marker = new THREE.Group();
+  private stem!: THREE.Mesh;
+  /** What the reticle drew last (for the test hook): drawn or not, the marker's centre and radius (cartridge units). */
+  readonly reticleState = { drawn: false, marker: { x: 0, y: 0, z: 0 }, radius: 0 };
   /** The boom, from the nose to the brush head's collar. */
   readonly boom: THREE.Mesh;
   readonly collar: THREE.Mesh;
@@ -199,30 +215,39 @@ export class CabShell {
   }
 
   private buildReticle(): void {
-    // Drawn over the street (no depth test): the destination is often past a bend or a crown that hides the
-    // ground there, and the mark must still show where A goes.
-    const mat = new THREE.MeshBasicMaterial({ color: 0x5eead4, transparent: true, opacity: 0.95, depthWrite: false, depthTest: false, side: THREE.DoubleSide, toneMapped: false });
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.42, 40), mat);
-    ring.rotation.x = -Math.PI / 2;
-    // A small five-point star in the middle (never a four-point sparkle).
+    // Drawn over the street (no depth test): the destination is often past a bend or a crown that hides
+    // the ground there, and the mark must still show where A goes. Over the dash too (it draws at 900):
+    // a destination a few metres ahead, or where the street falls away, can sit behind the dash panel
+    // from the seat. Only the fades and the vignette (1000) cover it.
+    const teal = new THREE.MeshBasicMaterial({ color: RETICLE.color, transparent: true, opacity: 0.95, depthWrite: false, depthTest: false, side: THREE.DoubleSide, toneMapped: false });
+    const halo = new THREE.MeshBasicMaterial({ color: RETICLE.halo, transparent: true, opacity: 0.8, depthWrite: false, depthTest: false, side: THREE.DoubleSide, toneMapped: false });
+    // On the street: a flat ring round the destination (cartridge units).
+    const ground = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.42, 40), teal);
+    ground.rotation.x = -Math.PI / 2;
+    ground.name = 'reticle-ground';
+    // Above it, joined by a stem: a marker that always faces the eye and keeps its size at any distance,
+    // a dark disc behind a teal rim and a five-point star (never a four-point sparkle). Built at a
+    // radius of 1 and scaled each frame.
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(RETICLE.haloScale, 32), halo);
+    disc.name = 'reticle-halo';
+    const rim = new THREE.Mesh(new THREE.RingGeometry(0.84, 1, 40), teal);
+    rim.name = 'reticle-rim';
     const star = new THREE.Shape();
     for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
-      const r = i % 2 === 0 ? 0.16 : 0.065;
+      const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+      const r = i % 2 === 0 ? 0.62 : 0.25;
       if (i === 0) star.moveTo(Math.cos(a) * r, Math.sin(a) * r);
       else star.lineTo(Math.cos(a) * r, Math.sin(a) * r);
     }
-    const starMesh = new THREE.Mesh(new THREE.ShapeGeometry(star), mat);
-    starMesh.rotation.x = -Math.PI / 2;
-    ring.name = 'reticle-ring';
+    const starMesh = new THREE.Mesh(new THREE.ShapeGeometry(star), teal);
     starMesh.name = 'reticle-star';
-    // Over the dash too (it draws at 900): a destination a few metres ahead, or where the street falls
-    // away, can sit behind the dash panel from the seat. Only the fades and the vignette (1000) cover it.
-    for (const m of [ring, starMesh]) {
-      m.renderOrder = 950;
-      m.frustumCulled = false;
-    }
-    this.reticle.add(ring, starMesh);
+    disc.renderOrder = 949;
+    this.marker.add(disc, rim, starMesh);
+    this.stem = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 8), teal);
+    this.stem.name = 'reticle-stem';
+    for (const m of [ground, rim, starMesh, this.stem]) m.renderOrder = 950;
+    for (const m of [ground, disc, rim, starMesh, this.stem]) m.frustumCulled = false;
+    this.reticle.add(ground, this.stem, this.marker);
     this.reticle.visible = false;
   }
 
@@ -266,10 +291,31 @@ export class CabShell {
     this.overlay.visible = v > 0.001 || f > 0.001;
   }
 
-  /** Shows the reticle at a destination (cartridge units, on the surface), or hides it. */
-  showReticle(at: { x: number; y: number; z: number } | null): void {
-    this.reticle.visible = at !== null;
-    if (at) this.reticle.position.set(at.x, at.y + 0.06, at.z);
+  /**
+   * Shows the reticle at a destination (cartridge units, on the surface) seen from `eye` (cartridge
+   * units), or hides it. The marker keeps RETICLE.markerDeg of angular radius. Returns whether it is drawn.
+   */
+  showReticle(at: { x: number; y: number; z: number } | null, eye: THREE.Vector3): boolean {
+    this.reticleState.drawn = false;
+    if (!at) {
+      this.reticle.visible = false;
+      return false;
+    }
+    const ground = new THREE.Vector3(at.x, at.y + 0.06, at.z);
+    const size = reticleMarkerRadius(ground.distanceTo(eye));
+    const markerAt = ground.clone().add(new THREE.Vector3(0, size * RETICLE.lift, 0));
+    this.reticle.visible = true;
+    this.reticle.position.copy(ground);
+    this.marker.position.set(0, size * RETICLE.lift, 0);
+    this.marker.scale.setScalar(size);
+    this.marker.lookAt(eye);
+    const stemTop = size * (RETICLE.lift - RETICLE.haloScale);
+    this.stem.position.set(0, stemTop / 2, 0);
+    this.stem.scale.set(size * 0.09, Math.max(0.001, stemTop), size * 0.09);
+    this.reticleState.drawn = true;
+    this.reticleState.marker = { x: markerAt.x, y: markerAt.y, z: markerAt.z };
+    this.reticleState.radius = size;
+    return true;
   }
 
   dispose(): void {

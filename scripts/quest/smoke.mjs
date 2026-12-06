@@ -271,6 +271,52 @@ async function measure(page, png, rects) {
   );
 }
 
+/** The reticle's teal (RETICLE.color). */
+const TEAL_RETICLE = [94, 234, 212];
+
+/**
+ * Inside a reticle marker of `r` pixels at `c`: the teal share of the star's core (within 0.2 r), of
+ * the rim (0.86 to 0.98 r), and the mean luminance of the rim and of the dark halo (1.06 to 1.3 r).
+ */
+async function reticleRings(page, png, c, r) {
+  return page.evaluate(
+    async ({ b64, c, r, teal }) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${b64}`;
+      await img.decode();
+      const cv = document.createElement('canvas');
+      cv.width = img.width;
+      cv.height = img.height;
+      const g = cv.getContext('2d');
+      g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, cv.width, cv.height).data;
+      const acc = { star: [0, 0], rim: [0, 0, 0], halo: [0, 0] };
+      for (let y = Math.max(0, Math.floor(c.y - 1.4 * r)); y < Math.min(cv.height, c.y + 1.4 * r); y++) {
+        for (let x = Math.max(0, Math.floor(c.x - 1.4 * r)); x < Math.min(cv.width, c.x + 1.4 * r); x++) {
+          const q = Math.hypot(x + 0.5 - c.x, y + 0.5 - c.y) / r;
+          const i = (y * cv.width + x) * 4;
+          const isTeal = Math.abs(d[i] - teal[0]) + Math.abs(d[i + 1] - teal[1]) + Math.abs(d[i + 2] - teal[2]) <= 90;
+          const lum = 0.3 * d[i] + 0.55 * d[i + 1] + 0.15 * d[i + 2];
+          if (q <= 0.2) {
+            acc.star[0] += isTeal ? 1 : 0;
+            acc.star[1]++;
+          } else if (q >= 0.86 && q <= 0.98) {
+            acc.rim[0] += isTeal ? 1 : 0;
+            acc.rim[1] += lum;
+            acc.rim[2]++;
+          } else if (q >= 1.06 && q <= 1.3) {
+            acc.halo[0] += lum;
+            acc.halo[1]++;
+          }
+        }
+      }
+      const div = (a, b) => a / Math.max(1, b);
+      return { star: div(acc.star[0], acc.star[1]), rim: div(acc.rim[0], acc.rim[2]), rimLum: div(acc.rim[1], acc.rim[2]), haloLum: div(acc.halo[0], acc.halo[1]) };
+    },
+    { b64: Buffer.from(png).toString('base64'), c, r, teal: TEAL_RETICLE },
+  );
+}
+
 const colourDistance = (a, b) => a.reduce((acc, v, k) => acc + Math.abs(v - b[k]), 0);
 const box = (p, r) => ({ x0: p.x - r, y0: p.y - r, x1: p.x + r + 1, y1: p.y + r + 1 });
 const project = (page, p) => page.evaluate(({ x, y, z }) => window.__MOUTHLIFE_QUEST__.project(x, y, z), p);
@@ -2292,9 +2338,29 @@ async function cabZipChecks(page, label) {
   const png = await shoot(page, 'cab-reticle');
   const destPt = await surface(page, r.dest.x, r.dest.z, 0.06);
   const [destPx] = (await bothEyes(page, [destPt]))[0].ndc.map(toPx);
-  const [share] = await colourShares(page, png, [box(destPx, 3)], [[94, 234, 212]]);
   const [destHit] = await q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrFirstHit(pts, 0), [destPt]);
-  check(`${label}: on screen, the reticle is drawn at its destination (seen even where the street there is hidden)`, share[0] >= 0.2, `${(share[0] * 100).toFixed(0)}% reticle-teal pixels at (${destPx.x.toFixed(0)}, ${destPx.y.toFixed(0)}); the eye's first hit toward it: ${destHit ? destHit.name : 'nothing'}`);
+  // The ground ring round the destination: a box on its rim (0.36 units out, toward the eye's right).
+  const ringPts = [0, 1, 2, 3].map((k) => ({ x: destPt.x + 0.36 * Math.cos((k * Math.PI) / 2), y: destPt.y, z: destPt.z + 0.36 * Math.sin((k * Math.PI) / 2) }));
+  const ringPx = (await bothEyes(page, ringPts))[0].ndc.map(toPx);
+  const ringShares = await colourShares(page, png, ringPx.map((q) => box(q, 1)), [TEAL_RETICLE]);
+  const ringTeal = ringShares.filter((sh) => sh[0] >= 0.3).length;
+  check(`${label}: on screen, the ground ring is drawn round the destination (seen even where the street there is hidden)`, ringTeal >= 2, `${ringTeal}/4 ring points teal at (${destPx.x.toFixed(0)}, ${destPx.y.toFixed(0)}); the eye's first hit toward it: ${destHit ? destHit.name : 'nothing'}`);
+  // The marker above it: at least 2° in radius from the seat, a teal star in a teal rim on a dark halo,
+  // readable where it overlaps the dash.
+  const d = r.drawn;
+  const seat = (await cabState(page)).cab.seatEye;
+  const angDeg = (Math.atan(d.radius / Math.hypot(d.marker.x - seat.x, d.marker.y - seat.y, d.marker.z - seat.z)) * 180) / Math.PI;
+  const [mPx, topPx] = (await bothEyes(page, [d.marker, { ...d.marker, y: d.marker.y + d.radius }]))[0].ndc.map(toPx);
+  const rPx = Math.hypot(topPx.x - mPx.x, topPx.y - mPx.y);
+  const rings = await reticleRings(page, png, mPx, rPx);
+  const dash = (await cabState(page)).dash;
+  const dashBox = await eyeBox(page, dash.corners);
+  const onDash = mPx.x >= dashBox.x0 && mPx.x <= dashBox.x1 && mPx.y >= dashBox.y0 && mPx.y <= dashBox.y1;
+  check(
+    `${label}: on screen, the reticle's marker is big and clear: 2° or more, a teal five-point star and rim on a dark halo`,
+    d.drawn && angDeg >= 1.99 && rPx >= 10 && rings.star >= 0.6 && rings.rim >= 0.5 && rings.haloLum <= 45 && rings.rimLum - rings.haloLum >= 80,
+    `radius ${angDeg.toFixed(2)}° (${rPx.toFixed(1)} px) at (${mPx.x.toFixed(0)}, ${mPx.y.toFixed(0)})${onDash ? ', over the dash' : ''}; star teal ${(rings.star * 100).toFixed(0)}%, rim teal ${(rings.rim * 100).toFixed(0)}%, halo luminance ${rings.haloLum.toFixed(0)} vs rim ${rings.rimLum.toFixed(0)}`,
+  );
   const before = await cabState(page);
   await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
   await press(page, 'right', 'a-button');
