@@ -265,6 +265,10 @@ export interface QuestTestHook {
    * units; strength), the star's front outline and the jewels' radius (cartridge units), the flashes.
    */
   readonly lampState: { colors: Record<string, number>; halos: Record<string, { centre: Vec3; radius: number; strength: number }>; starOutline: Vec3[]; sizes: { jewel: number }; flashAtSec: number; flashes: number };
+  /** Test only: the stick's tilt and the lever's pull as drawn. */
+  readonly controlState: { stickDeg: { x: number; z: number }; lever: { level: number; deg: number } };
+  /** Test only: points on the stick and on the lever (their vertices, every fourth; cartridge units). */
+  controlPoints(): { stick: Vec3[]; lever: Vec3[] };
   /** Test only: flashes the antenna star now, as a seal does. */
   lampFlash(): void;
   /** Test only: sets the mounted run's Surge meter (100 is full). */
@@ -294,7 +298,7 @@ export interface QuestTestHook {
 /** The entity batches the cab's near fade patches (closeUp.ts): each can be hidden and its instances read. */
 export type QuestFadeBatch = (typeof NEAR_FADE_LIT)[number] | (typeof NEAR_FADE_BASIC)[number];
 /** The layers the test hook can hide. */
-export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | 'cabLamps' | 'cabHalos' | QuestFadeBatch;
+export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | 'cabLamps' | 'cabHalos' | 'cabControls' | QuestFadeBatch;
 
 export interface QuestCabState {
   /** The seat's eye (cartridge units) and the cab's heading (sim convention) with its forward vector. */
@@ -1210,6 +1214,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       const inCab = viewSwitch.view === 'cab';
       if (inCab) seatCab(city, frameDt);
       if (inCab) shell.lamps.update(renderNowSec, reducedMotionQuery.matches);
+      // G1.5: the stick and the lever follow the input on real frame time (a held picture still settles them).
+      if (inCab) shell.controls.update(rawDt, input.stickHeld, input.scrubHeld);
       // One fade over the view: the largest of the map switch, the blink and the lean.
       const fade = Math.max(viewSwitch.level, inCab ? Math.max(cab.motion.level, leanFade(cab.lean)) : 0);
       shell.setOverlay(inCab ? cab.vignette : 0, fade);
@@ -2082,6 +2088,19 @@ if (TEST_HOOKS) {
         flashes: st.flashes,
       };
     },
+    get controlState() {
+      return shell.controls.state();
+    },
+    controlPoints() {
+      scene.updateMatrixWorld(true);
+      const of = (m: THREE.Mesh) => {
+        const pos = m.geometry.getAttribute('position');
+        const out: Vec3[] = [];
+        for (let i = 0; i < pos.count; i += 4) out.push(v3(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld)));
+        return out;
+      };
+      return { stick: of(shell.controls.stick), lever: of(shell.controls.lever) };
+    },
     lampFlash() {
       shell.lamps.flash(renderNowSec);
     },
@@ -2183,6 +2202,7 @@ if (TEST_HOOKS) {
         dash: [dash.panel, dash.gauges],
         cabLamps: [shell.lamps.emissive],
         cabHalos: [shell.lamps.halos],
+        cabControls: [shell.controls.group],
       }[name as string] ?? [(stage.entities as unknown as Record<QuestFadeBatch, THREE.Object3D>)[name as QuestFadeBatch]];
       const h = q3bLog.hidden.get(name);
       if (on && !h) q3bLog.hidden.set(name, { objects, was: objects.map((o) => o.visible) });

@@ -1675,7 +1675,7 @@ function checkBuildFiles(dir, { hookExpected }) {
   check(`${BUILD.dir}/: made-up test city ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withTestCity.length > 0 : withTestCity.length === 0, withTestCity.join(' '));
   check(`${BUILD.dir}/: test hook ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withHook.length > 0 : withHook.length === 0, withHook.join(' '));
   // What the hook drives (main.ts's TEST_HOOKS statements) goes with it.
-  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint|cabLivery|cabBezel|lampState|lampFlash|setSurge|haloFootprint|cabLamps|cabHalos/;
+  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint|cabLivery|cabBezel|lampState|lampFlash|setSurge|haloFootprint|cabLamps|cabHalos|controlState|controlPoints|cabControls/;
   const withTestOnly = files.filter((f) => testOnly.test(bytes[f] ?? ''));
   check(
     `${BUILD.dir}/: test-only code (hideFloss, throwFrame, throwOnce, frameLog, xrOccluded, holdSim, placeProbe, smartZipMouth) ${hookExpected ? 'present' : 'absent'}`,
@@ -2575,6 +2575,8 @@ async function cabHillChecks(page, label) {
   await seatAt(page, 58, zs[steep], Math.PI / 2);
   await xrFrames(page, 6);
   await shoot(page, 'cab-aurora-hill');
+  const climb = await controlClearance(page);
+  check(`${label}: on the steepest climb, in both eyes the stick and the lever stay clear of every tuft, the contact patch and both cards (G1.5)`, climb.overlaps.length === 0 && climb.tufts > 0, climb.overlaps.length ? climb.overlaps.join('; ') : `${climb.tested} pairs over ${climb.tufts} tufts`);
   const hs = await cabState(page);
   const seat = hs.cab.seatEye;
   const ground = [];
@@ -2594,7 +2596,7 @@ async function cabHillChecks(page, label) {
   const seen = inView.filter((i) => !gHits[i]);
   // Only the parts out in front (the nose, the boom and the brush head's collar, the dash's shelf and
   // binnacle, and the sill below the view) may stand in front of the street; never a floor round the seat.
-  const FRONT = ['cab-nose', 'cab-boom', 'cab-collar', 'cab-spool', 'cab-dash', 'cab-dash-trim', 'cab-grip', 'cab-sill', 'cab-sill-trim', 'cab-binnacle', 'cab-bezel', 'cab-rivet', 'cab-binnacle-strut', 'cab-gauge-hood', 'cab-headlamp', 'cab-headlamp-arm', 'cab-lamp-lenses'];
+  const FRONT = ['cab-nose', 'cab-boom', 'cab-collar', 'cab-spool', 'cab-dash', 'cab-dash-trim', 'cab-grip', 'cab-sill', 'cab-sill-trim', 'cab-binnacle', 'cab-bezel', 'cab-rivet', 'cab-binnacle-strut', 'cab-gauge-hood', 'cab-headlamp', 'cab-headlamp-arm', 'cab-lamp-lenses', 'cab-stick', 'cab-lever', 'cab-stick-boot', 'cab-lever-boot'];
   const cabNames = [...new Set(byCab.map((i) => gHits[i].name))];
   check(
     `${label}: on Aurora's hill, parked on the steepest climb: no floor in the cab, the street ahead and to the sides seen`,
@@ -4555,6 +4557,169 @@ async function cabLampChecks(page, label) {
   await setHead(page, CAB_HEAD);
 }
 
+// ---- G1.5: the stick and the lever ----
+
+/** A convex hull (pixel points), counter-clockwise. */
+function hull(pts) {
+  const p = [...pts].sort((a, b) => a.x - b.x || a.y - b.y);
+  if (p.length < 3) return p;
+  const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lower = [];
+  for (const q of p) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], q) <= 0) lower.pop();
+    lower.push(q);
+  }
+  const upper = [];
+  for (const q of [...p].reverse()) {
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], q) <= 0) upper.pop();
+    upper.push(q);
+  }
+  return [...lower.slice(0, -1), ...upper.slice(0, -1)];
+}
+
+/** Whether two convex polygons (pixel points) overlap (separating axes). */
+function convexOverlap(A, B) {
+  for (const P of [A, B]) {
+    for (let i = 0; i < P.length; i++) {
+      const a = P[i];
+      const b = P[(i + 1) % P.length];
+      const n = { x: b.y - a.y, y: a.x - b.x };
+      const proj = (Q) => Q.map((q) => q.x * n.x + q.y * n.y);
+      const pa = proj(A);
+      const pb = proj(B);
+      if (Math.max(...pa) < Math.min(...pb) || Math.max(...pb) < Math.min(...pa)) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * The controls' clearance in both eyes at one pose (the cab held, the controls settled): the stick's and
+ * the lever's projected hulls must not meet any bristle tuft's silhouette, the patch where the tufts
+ * meet the street, or either card. Returns the overlaps found (empty when clear) and how much was tested.
+ */
+async function controlClearance(page) {
+  const st = await cabState(page);
+  const pts = await q2(page, () => window.__MOUTHLIFE_QUEST__.controlPoints());
+  const tufts = await q2(page, () => window.__MOUTHLIFE_QUEST__.tuftPoints());
+  const [o, ox] = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabToWorld([{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }]));
+  const l = Math.hypot(ox.x - o.x, ox.y - o.y, ox.z - o.z);
+  const R = { x: (ox.x - o.x) / l, y: (ox.y - o.y) / l, z: (ox.z - o.z) / l };
+  const side = (p, r, s) => ({ x: p.x + R.x * r * s, y: p.y + R.y * r * s, z: p.z + R.z * r * s });
+  const silhouettes = tufts.map((t) => [side(t.root, t.radius, -1), side(t.root, t.radius, 1), side(t.tip, t.tipRadius, 1), side(t.tip, t.tipRadius, -1)]);
+  const patch = tufts.flatMap((t) => [side(t.root, t.radius * 1.5, -1), side(t.root, t.radius * 1.5, 1)]);
+  const groups = { stick: pts.stick, lever: pts.lever };
+  const all = [...pts.stick, ...pts.lever, ...silhouettes.flat(), ...patch, ...st.dash.corners, ...st.dash.gaugeCorners];
+  const eyes = await bothEyes(page, all);
+  const overlaps = [];
+  let tested = 0;
+  for (let e = 0; e < 2; e++) {
+    let k = 0;
+    const take = (n) => {
+      const px = eyes[e].ndc.slice(k, k + n).map(toPx);
+      k += n;
+      return px;
+    };
+    const stick = hull(take(groups.stick.length));
+    const lever = hull(take(groups.lever.length));
+    const sil = silhouettes.map(() => hull(take(4)));
+    const patchHull = hull(take(patch.length));
+    const goal = hull(take(4));
+    const gauges = hull(take(4));
+    const targets = [...sil.map((s, i) => [`tuft ${i}`, s]), ['contact patch', patchHull], ['goal card', goal], ['gauges card', gauges]];
+    for (const [cn, c] of [['stick', stick], ['lever', lever]]) {
+      for (const [tn, t] of targets) {
+        tested++;
+        if (convexOverlap(c, t)) overlaps.push(`${e ? 'R' : 'L'} ${cn} over ${tn}`);
+      }
+    }
+  }
+  return { overlaps, tested, tufts: tufts.length };
+}
+
+/** Lets the controls settle (they follow real frame time, so held visuals do not stop them). */
+async function settleControls(page) {
+  await xrFrames(page, 12);
+}
+
+/**
+ * The stick and the lever mirror the inputs with the cab held still: the stick tips 15°+ pushed
+ * forward and its box changes (neutral against pushed, same cab pose, so a stick not wired to the input
+ * cannot pass); the lever pulls with the scrub trigger, back to rest on release and when the right
+ * controller is lost. In both eyes at neutral, full stick on both axes, full trigger, grip and a lean,
+ * neither control meets a tuft's silhouette, the contact patch or a card.
+ */
+async function cabControlChecks(page, label) {
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.holdSim(true);
+    window.__MOUTHLIFE_QUEST__.holdVisuals(true);
+  });
+  await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
+  const LOOK = { ...CAB_HEAD, pitch: -0.62 };
+  await setHead(page, LOOK, 4);
+  await settleControls(page);
+  const c0 = await q2(page, () => window.__MOUTHLIFE_QUEST__.controlState);
+  const pts = await q2(page, () => window.__MOUTHLIFE_QUEST__.controlPoints());
+  const stickBox = await eyeBox(page, pts.stick, -4);
+  const leverBox = await eyeBox(page, pts.lever, -4);
+  const neutral = await shoot(page, 'g1-controls-neutral');
+  await padStick(page, 'left', 0, -1);
+  await padButton(page, 'right', 'trigger', 1);
+  await settleControls(page);
+  const c1 = await q2(page, () => window.__MOUTHLIFE_QUEST__.controlState);
+  const pushed = await shoot(page, 'g1-controls-pushed');
+  const [stickChange, leverChange] = await maxChange(page, neutral, pushed, [stickBox, leverBox]);
+  const seatSame = await q2(page, () => window.__MOUTHLIFE_QUEST__.sim.probe);
+  check(
+    `${label}: the stick tips with the left stick (15°+ forward) and the lever pulls with scrub, each one's box changing (100+) with the cab held still`,
+    Math.abs(c0.stickDeg.x) < 0.5 && c1.stickDeg.x <= -15 && c0.lever.level < 0.05 && c1.lever.level > 0.95 && stickChange >= 100 && leverChange >= 100 && stickBox.inView && leverBox.inView && Math.hypot(seatSame.x - TORONTO_START.x, seatSame.z - TORONTO_START.z) < 1e-9,
+    `stick ${c0.stickDeg.x.toFixed(1)}° -> ${c1.stickDeg.x.toFixed(1)}°, lever ${c0.lever.level.toFixed(2)} -> ${c1.lever.level.toFixed(2)}; max change stick ${stickChange}, lever ${leverChange}`,
+  );
+  await padButton(page, 'right', 'trigger', 0);
+  await settleControls(page);
+  const released = (await q2(page, () => window.__MOUTHLIFE_QUEST__.controlState)).lever.level;
+  await padButton(page, 'right', 'trigger', 1);
+  await settleControls(page);
+  await q2(page, () => {
+    window.__MOUTHLIFE_IWER__.controllers.right.connected = false;
+  });
+  await settleControls(page);
+  const lost = (await q2(page, () => window.__MOUTHLIFE_QUEST__.controlState)).lever.level;
+  await q2(page, () => {
+    window.__MOUTHLIFE_IWER__.controllers.right.connected = true;
+  });
+  await padButton(page, 'right', 'trigger', 0);
+  await padStick(page, 'left', 0, 0);
+  await settleControls(page);
+  check(`${label}: the lever goes back to rest when scrub is let go, and when the right controller is lost`, released < 0.02 && lost < 0.02, `lever ${released.toFixed(3)} after release, ${lost.toFixed(3)} with the controller gone`);
+  // Clearance in both eyes.
+  const poses = [
+    ['neutral', async () => {}],
+    ['full stick ahead-right', async () => padStick(page, 'left', 1, -1)],
+    ['full stick back-left', async () => padStick(page, 'left', -1, 1)],
+    ['full trigger', async () => padButton(page, 'right', 'trigger', 1)],
+    ['grip', async () => padButton(page, 'left', 'squeeze', 1)],
+    ['a lean', async () => setHead(page, { ...CAB_HEAD, z: CAB_HEAD.z - 0.3, x: 0.12, pitch: -0.35 }, 4)],
+  ];
+  const notes = [];
+  let overlaps = [];
+  await setHead(page, CAB_HEAD, 4);
+  for (const [name, set] of poses) {
+    await set();
+    await settleControls(page);
+    const r = await controlClearance(page);
+    overlaps = overlaps.concat(r.overlaps.map((x) => `${name}: ${x}`));
+    notes.push(`${name} ${r.tested} pairs over ${r.tufts} tufts`);
+    await padStick(page, 'left', 0, 0);
+    await padButton(page, 'right', 'trigger', 0);
+    await padButton(page, 'left', 'squeeze', 0);
+    await setHead(page, CAB_HEAD, 2);
+  }
+  check(`${label}: in both eyes the stick and the lever stay clear of every tuft, the contact patch and both cards (neutral, full stick both ways, full trigger, grip, a lean)`, overlaps.length === 0, overlaps.length ? overlaps.join('; ') : notes.join('; '));
+  await settleControls(page);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdVisuals(false));
+}
+
 // ---- G1.1: the prewarm, proved on a fresh page ----
 
 /**
@@ -4765,6 +4930,7 @@ async function cabRounds(page, label) {
   await cabPaintChecks(page, `${label} VR paint`);
   await cabBodyChecks(page, `${label} VR shell`);
   await cabLampChecks(page, `${label} VR lamps`);
+  await cabControlChecks(page, `${label} VR controls`);
   await cabSteeringChecks(page, `${label} VR steering`);
   await cabZipChecks(page, `${label} VR zip`);
   await cabMapRoomChecks(page, `${label} VR map room`);
@@ -4881,7 +5047,7 @@ async function runDev(browser, url) {
     checkClean('prewarm', errors, offDevice);
     await ctx.close();
   }
-  const ONLY_JOBS = { budget: budgetChecks, shots: g1Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks };
+  const ONLY_JOBS = { budget: budgetChecks, shots: g1Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks };
   if (ONLY_JOBS[ONLY]) {
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
     await onlyRound(page, ONLY, ONLY_JOBS[ONLY]);

@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import { HYDRA_COLORS } from '../../engine/render/EntityBatchRenderer';
 import { CabPaint } from './cabMaterials';
+import { CabControls, controlPieces } from './cabControls';
 import { CabLamps, lampPieces } from './cabLamps';
 import { buildBinnacle, buildCabBody, buildFrame, buildShelf, buildTub, joinPieces, type CabBody } from './cabParts';
 import { fivePointStarShape } from './fivePointStar';
@@ -112,6 +113,8 @@ export class CabShell {
   readonly body: CabBody;
   /** G1.4: the headlamp lenses, the antenna star and the gauge jewels, and their halos. */
   readonly lamps: CabLamps;
+  /** G1.5: the drive stick and the scrub lever, with their gloves. */
+  readonly controls: CabControls;
   /** Scratch vectors for setBoom and showReticle, which run every frame and allocate nothing. */
   private readonly boomDir = new THREE.Vector3();
   private readonly reticleGround = new THREE.Vector3();
@@ -135,11 +138,14 @@ export class CabShell {
     // pods, spools and nose; the pillars and roof ring; the dash binnacle round the cards) merged into one
     // mesh per paint, drawn first and never culled, as the parts were. A ray that meets it still names
     // the part (body.partOf).
-    this.body = buildCabBody(joinPieces(buildShelf(D), buildTub(), buildFrame(D), buildBinnacle(D), lampPieces()), paint, SHELL_ORDER);
+    this.body = buildCabBody(joinPieces(buildShelf(D), buildTub(), buildFrame(D), buildBinnacle(D), lampPieces(), controlPieces()), paint, SHELL_ORDER);
     g.add(this.body.group);
     // G1.4: the lamps on the headlamp pods, the antenna and the gauge hood (their housings are in the body).
     this.lamps = new CabLamps(SHELL_ORDER);
     g.add(this.lamps.group);
+    // G1.5: the stick and the lever, on the body's rubber paint (the paint owns it).
+    this.controls = new CabControls(this.body.meshes.rubber.material as THREE.Material, SHELL_ORDER);
+    g.add(this.controls.group);
 
     // The boom and its collar: placed each frame by setBoom().
     this.boom = part(new THREE.CylinderGeometry(0.032, 0.04, 1, 10), neck, 'cab-boom');
@@ -323,7 +329,7 @@ export class CabShell {
       root.traverse((o) => {
         const mesh = o as THREE.Mesh;
         // The merged body releases its own geometry and livery, the lamps theirs.
-        if (o.parent === this.body.group || o.parent === this.lamps.group) return;
+        if (o.parent === this.body.group || o.parent === this.lamps.group || o.parent === this.controls.group) return;
         if (mesh.geometry) seen.add(mesh.geometry);
         // The painted materials and their matcaps belong to the paint, which releases them once.
         const m = mesh.material as THREE.Material | undefined;
@@ -336,6 +342,7 @@ export class CabShell {
     for (const r of seen) r.dispose();
     this.body.dispose();
     this.lamps.dispose();
+    this.controls.dispose();
     this.paint.dispose();
   }
 }

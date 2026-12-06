@@ -156,6 +156,11 @@ export class QuestInput {
     return this.scrub;
   }
 
+  /** The drive stick as read this frame (at rest while it waits to come back to rest, or its source is gone). */
+  get stickHeld(): Readonly<{ x: number; y: number }> {
+    return this.stick;
+  }
+
   /** Where the right controller's ray met the board this frame, or null. */
   get aimPoint(): Readonly<Vec2> | null {
     return this.aim;
