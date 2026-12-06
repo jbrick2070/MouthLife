@@ -5,6 +5,9 @@ export const ALLOWED_QUEST_FILES = [
   /^quest\.html$/,
   /^quest-icon\.svg$/,
   /^assets\/(quest|three)-[A-Za-z0-9_-]{8}\.js$/,
+  // The language packs the goal line's translator loads on demand (src/i18n/uiTranslator.ts LOADERS):
+  // exactly the web edition's languages, nothing else.
+  /^assets\/(de|es|fr|ja|ko|pt|zh|zh-HK|zh-Hant)-[A-Za-z0-9_-]{8}\.js$/,
   /^music\/[^/]+\.(m4a|mp3|aac|wav|ogg)$/,
 ];
 
