@@ -46,8 +46,9 @@
 // mouth; B at a full meter fires the Surge (event, origin, the ring on screen); the save holds only
 // `mouthlife_quest_` keys. In the preview, W and D drive HYDRA-1 away from the camera and to its
 // right, R discloses and Q at an empty meter does nothing, and the panel in German (a longer line)
-// fits its card. Dist (no hook): W and D held change screen regions taller and wider than they are
-// across, and no key held changes far less.
+// fits its card. Dist (no hook), looking straight down: W then S, and D then A, drive HYDRA-1 out and
+// back; the pixels changed both ways (where it started and where it got to) make a box taller (W) or
+// wider (D) than it is across, and with no key held nothing changes there.
 //
 // Deliberate deviations from the Q0 brief, agreed in review:
 // - The published build has no test hook, so --dist judges drawing from a screenshot: the table's
@@ -1154,73 +1155,140 @@ async function keyboardRound(page, label) {
 }
 
 /**
- * The published build, no hook: the keyboard drives HYDRA-1 visibly. A screenshot diff while W is
- * held changes a region taller than wide (HYDRA-1 travels up the screen), while D is held one wider
- * than tall, and with no key held the picture stays far quieter than either.
+ * The published build, no hook: the keyboard drives HYDRA-1 visibly. The preview is dragged to look
+ * straight down (its steepest pitch). Each key is held briefly and then its opposite for as long, so
+ * HYDRA-1 goes out and back over the same pixels; the pixels that changed both ways mark where it
+ * started and where it got to (one blob, or two side by side), while anything that moved while no
+ * key was held is left out.
+ * W's blob is taller than wide, D's wider than tall, and with no key held nothing changes there.
  */
 async function distKeyboardRound(page, label) {
   await pickCity(page, 'world_1');
   await page.waitForTimeout(1200);
-  await page.locator('#quest-canvas').click({ position: { x: 480, y: 560 } });
+  // Drag down: the orbit pitches up to look at the board from above.
+  await page.mouse.move(480, 120);
+  await page.mouse.down();
+  await page.mouse.move(480, 470, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForTimeout(600);
   const still = async () => page.locator('#quest-canvas').screenshot({ type: 'png' });
-  const diffBox = (a, b) =>
+  /**
+   * The connected blobs (gaps of up to 2 px bridged) of pixels that changed from a to b and from b to c,
+   * leaving out pixels near anything that changed between the idle pictures (things pulsing in place);
+   * the biggest blob together with any other of 40 px or more within 12 px of it, as one box.
+   */
+  const outAndBack = (a, b, c, idle) =>
     page.evaluate(
-      async ({ a, b }) => {
+      async ({ a, b, c, idle }) => {
         const load = async (b64) => {
           const img = new Image();
           img.src = `data:image/png;base64,${b64}`;
           await img.decode();
-          const c = document.createElement('canvas');
-          c.width = img.width;
-          c.height = img.height;
-          const g = c.getContext('2d');
+          const cv = document.createElement('canvas');
+          cv.width = img.width;
+          cv.height = img.height;
+          const g = cv.getContext('2d');
           g.drawImage(img, 0, 0);
-          return { d: g.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height };
+          return { d: g.getImageData(0, 0, cv.width, cv.height).data, w: cv.width, h: cv.height };
         };
-        const A = await load(a);
-        const B = await load(b);
-        let x0 = Infinity;
-        let y0 = Infinity;
-        let x1 = -1;
-        let y1 = -1;
-        let n = 0;
-        for (let y = 0; y < A.h; y++) {
-          for (let x = 0; x < A.w; x++) {
-            const i = (y * A.w + x) * 4;
-            const diff = Math.abs(A.d[i] - B.d[i]) + Math.abs(A.d[i + 1] - B.d[i + 1]) + Math.abs(A.d[i + 2] - B.d[i + 2]);
-            if (diff < 90) continue;
+        const [A, B, C] = [await load(a), await load(b), await load(c)];
+        const I = [];
+        for (const p of idle) I.push(await load(p));
+        const { w, h } = A;
+        const diff = (P, Q, k) => Math.abs(P.d[k] - Q.d[k]) + Math.abs(P.d[k + 1] - Q.d[k + 1]) + Math.abs(P.d[k + 2] - Q.d[k + 2]);
+        const busy = new Uint8Array(w * h);
+        for (let i = 0; i < w * h; i++) {
+          let moving = false;
+          for (let k = 1; k < I.length && !moving; k++) moving = diff(I[k - 1], I[k], i * 4) >= 60;
+          if (!moving) continue;
+          const x = i % w;
+          const y = (i - x) / w;
+          for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) if (x + dx >= 0 && x + dx < w && y + dy >= 0 && y + dy < h) busy[(y + dy) * w + x + dx] = 1;
+        }
+        const on = new Uint8Array(w * h);
+        for (let i = 0; i < w * h; i++) on[i] = !busy[i] && diff(A, B, i * 4) >= 90 && diff(B, C, i * 4) >= 90 ? 1 : 0;
+        const seen = new Uint8Array(w * h);
+        const blobs = [];
+        for (let start = 0; start < w * h; start++) {
+          if (!on[start] || seen[start]) continue;
+          const stack = [start];
+          seen[start] = 1;
+          let n = 0;
+          let x0 = w;
+          let y0 = h;
+          let x1 = 0;
+          let y1 = 0;
+          while (stack.length) {
+            const i = stack.pop();
+            const x = i % w;
+            const y = (i - x) / w;
             n++;
             x0 = Math.min(x0, x);
             y0 = Math.min(y0, y);
             x1 = Math.max(x1, x);
             y1 = Math.max(y1, y);
+            for (let dy = -2; dy <= 2; dy++) {
+              for (let dx = -2; dx <= 2; dx++) {
+                const nx = x + dx;
+                const ny = y + dy;
+                if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+                const j = ny * w + nx;
+                if (on[j] && !seen[j]) {
+                  seen[j] = 1;
+                  stack.push(j);
+                }
+              }
+            }
           }
+          if (n >= 40) blobs.push({ n, x0, y0, x1, y1 });
         }
-        return { n, w: x1 - x0 + 1, h: y1 - y0 + 1, x0, y0 };
+        // HYDRA-1 where it started and where the key took it: one blob if the two overlap, two side by
+        // side if it moved further than its own size. Join the biggest blob with any other near it.
+        if (!blobs.length) return { n: 0, w: 0, h: 0, x0: 0, y0: 0, parts: 0 };
+        blobs.sort((p, q) => q.n - p.n);
+        const big = blobs[0];
+        // The gap between two boxes (0 when they overlap); germs wander a few dozen pixels off.
+        const gap = (p, q) => Math.max(0, p.x0 - q.x1, q.x0 - p.x1, p.y0 - q.y1, q.y0 - p.y1);
+        const near = blobs.filter((b) => gap(b, big) <= 12);
+        const box = near.reduce((r, b) => ({ x0: Math.min(r.x0, b.x0), y0: Math.min(r.y0, b.y0), x1: Math.max(r.x1, b.x1), y1: Math.max(r.y1, b.y1), n: r.n + b.n }), { x0: w, y0: h, x1: 0, y1: 0, n: 0 });
+        return { n: box.n, w: box.x1 - box.x0 + 1, h: box.y1 - box.y0 + 1, x0: box.x0, y0: box.y0, parts: near.length, all: blobs.slice(0, 6).map((b) => `${b.n}@${b.x0},${b.y0}-${b.x1},${b.y1}`).join(' ') };
       },
-      { a: Buffer.from(a).toString('base64'), b: Buffer.from(b).toString('base64') },
+      { a: Buffer.from(a).toString('base64'), b: Buffer.from(b).toString('base64'), c: Buffer.from(c).toString('base64'), idle: idle.map((p) => Buffer.from(p).toString('base64')) },
     );
-  const held = async (key, ms) => {
-    const a = await still();
+  const hold = async (key, ms) => {
     await page.keyboard.down(key);
     await page.waitForTimeout(ms);
     await page.keyboard.up(key);
-    await page.waitForTimeout(400);
-    const b = await still();
-    return { a, b, box: await diffBox(a, b) };
+    await page.waitForTimeout(150);
+    return still();
   };
-  const idle = await held('Shift', 700); // no game key
-  const w = await held('KeyW', 700);
-  const d = await held('KeyD', 700);
+  // Pictures with no key held, spaced as the driving ones are: what moves on its own.
+  const idle = [await still()];
+  for (let i = 0; i < 4; i++) idle.push(await hold('Shift', 350)); // Shift is not a game key
+  const there = async (key, back) => {
+    const a = await still();
+    const b = await hold(key, 350);
+    const c = await hold(back, 350);
+    return { a, b, c, blob: await outAndBack(a, b, c, idle) };
+  };
+  const w = await there('KeyW', 'KeyS');
+  const d = await there('KeyD', 'KeyA');
+  const idleA = await still();
+  await page.waitForTimeout(500);
+  const idleB = await still();
   if (SHOTS) {
     writeFileSync(join(SHOTS, 'dist-keys-start.png'), w.a);
     writeFileSync(join(SHOTS, 'dist-keys-after-w.png'), w.b);
     writeFileSync(join(SHOTS, 'dist-keys-after-d.png'), d.b);
+    writeFileSync(join(SHOTS, 'dist-keys-d-start.png'), d.a);
+    writeFileSync(join(SHOTS, 'dist-keys-d-back.png'), d.c);
   }
-  const fmt = (r) => `${r.n} px changed in ${r.w}x${r.h} at (${r.x0}, ${r.y0})`;
-  check(`${label}: with no key held the picture is quiet`, idle.box.n < Math.min(w.box.n, d.box.n) / 4, fmt(idle.box));
-  check(`${label}: W moves HYDRA-1 up the screen (a tall change)`, w.box.n > 150 && w.box.h > w.box.w, fmt(w.box));
-  check(`${label}: D moves HYDRA-1 across the screen (a wide change)`, d.box.n > 150 && d.box.w > d.box.h, fmt(d.box));
+  const fmt = (r) => `${r.parts} blob(s), ${r.n} px, ${r.w}x${r.h} at (${r.x0}, ${r.y0}) [${r.all}]`;
+  check(`${label}: W (then S) moves HYDRA-1 up the screen and back (a tall blob)`, w.blob.n > 60 && w.blob.h > w.blob.w * 1.3, fmt(w.blob));
+  check(`${label}: D (then A) moves HYDRA-1 across the screen and back (a wide blob)`, d.blob.n > 60 && d.blob.w > d.blob.h * 1.3, fmt(d.blob));
+  const where = { x0: Math.min(w.blob.x0, d.blob.x0), y0: Math.min(w.blob.y0, d.blob.y0), x1: Math.max(w.blob.x0 + w.blob.w, d.blob.x0 + d.blob.w), y1: Math.max(w.blob.y0 + w.blob.h, d.blob.y0 + d.blob.h) };
+  const [idleThere] = await maxChange(page, idleA, idleB, [where]);
+  check(`${label}: with no key held HYDRA-1 stays put`, idleThere < 90, `largest change ${idleThere} in (${where.x0}, ${where.y0})-(${where.x1}, ${where.y1})`);
 }
 
 /** Without the hook (the published build): the picker works and every city draws. */
