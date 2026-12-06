@@ -414,7 +414,24 @@ async function viewRounds(page, label) {
     await settle(page, 6);
     const yaw = await page.evaluate(() => window.__MOUTHLIFE_QUEST__.orbitYaw);
     check(`${label} ${v.name}: orbit at ${v.yaw.toFixed(2)} rad`, Math.abs(yaw - v.yaw) < 0.02, `yaw ${yaw.toFixed(3)}`);
-    const at = await project(page, base);
+    // The world panel turns to face the camera: let it settle first.
+    await until(async () => !(await page.evaluate(() => window.__MOUTHLIFE_QUEST__.panel?.turning)), 3000);
+    await settle(page, 2);
+    let at = await project(page, base);
+    if (v.rear) {
+      // From behind, the panel (now facing this way) stands in front of part of the sky strip: judge the
+      // strip's back at the first point along it that the panel does not cover.
+      const corners = (await page.evaluate(() => window.__MOUTHLIFE_QUEST__.panel)).corners;
+      const px = await Promise.all(corners.map((c) => project(page, c)));
+      const covered = (q) => q.x >= Math.min(...px.map((p) => p.x)) - 4 && q.x <= Math.max(...px.map((p) => p.x)) + 4 && q.y >= Math.min(...px.map((p) => p.y)) - 4 && q.y <= Math.max(...px.map((p) => p.y)) + 4;
+      for (const x of [30, 6, 58, 10, 54]) {
+        const q = await project(page, skylineWorld(x, 1.0));
+        if (!covered(q)) {
+          at = q;
+          break;
+        }
+      }
+    }
     const a = await shoot(page, `toronto-${v.name}`);
     await settle(page, 1);
     const b = await page.locator('#quest-canvas').screenshot({ type: 'png' });
@@ -730,6 +747,16 @@ async function vrPlayRound(page, label) {
   await xrFrames(page, 4);
   check(`${label}: a ray that misses the board gives no aim`, (await q2(page, () => window.__MOUTHLIFE_QUEST__.input)).aim === null);
 
+  // The stick's forward from the real head pose (not the driver's reading of it), and the panel from
+  // the east side; then the session losing focus pauses the run; then a fresh run again.
+  await bearingAndPanelChecks(page, label);
+  await pauseCheck(page, label);
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.holdSim(true);
+    window.__MOUTHLIFE_QUEST__.restartRun();
+  });
+  await xrFrames(page, 6);
+
   // B at an empty meter: the press reaches the sim, which does nothing with it.
   await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
   const takenBefore = (await q2(page, () => window.__MOUTHLIFE_QUEST__.input)).taken;
@@ -786,10 +813,14 @@ async function vrPlayRound(page, label) {
   check(`${label}: goal line after the seal`, panel1.goalEnglish === 'Restore 7 colonies — scrub glowing rings!', panel1.goalEnglish);
   check(`${label}: zone bar segment 1 sealed, the others not`, panel1.segments[0].sealed && !panel1.segments[1].sealed && !panel1.segments[2].sealed);
   const [seg1, seg2, seg3] = await boxChange(page, beforeSeal, afterSeal, segBoxes);
-  check(`${label}: on screen, zone bar segment 1 changes (gold, check mark) and segment 3 does not`, seg1 >= 60 && seg3 <= 12, `segment changes ${seg1}, ${seg2}, ${seg3}`);
-  const [goalChange] = await boxChange(page, beforeSeal, afterSeal, [goalBox]);
+  check(`${label}: on screen, zone bar segment 1 changes and segment 3 does not`, seg1 >= 60 && seg3 <= 12, `segment changes ${seg1}, ${seg2}, ${seg3}`);
+  // Segment 1 after the seal is the seal's gold (#facc15), not the filling teal (#2dd4bf).
+  const [segShare] = await colourShares(page, afterSeal, [segBoxes[0]], [GOLD, TEAL]);
+  check(`${label}: on screen, zone bar segment 1 is the seal's gold, not teal`, segShare[0] >= 0.5 && segShare[1] <= 0.05, `gold ${(segShare[0] * 100).toFixed(0)}%, teal ${(segShare[1] * 100).toFixed(0)}% of its pixels`);
+  // The goal line redrawn on the texture: a few hundred of its pixels change, and the text has contrast.
+  const goalPixels = (await changedPixels(page, beforeSeal, afterSeal, 60)).filter((q) => q.x >= goalBox.x0 && q.x <= goalBox.x1 && q.y >= goalBox.y0 && q.y <= goalBox.y1).length;
   const goalSpread = await measure(page, afterSeal, [goalBox]);
-  check(`${label}: on screen, the goal line changes ("10" to "7")`, goalChange >= 1 && goalSpread[0].spread >= 40, `goal box change ${goalChange}, text contrast ${goalSpread[0].spread}`);
+  check(`${label}: on screen, the goal line changes ("10" to "7")`, goalPixels >= 200 && goalSpread[0].spread >= 40, `${goalPixels} goal box pixels change, text contrast ${goalSpread[0].spread}`);
   const lightsAfter = await q2(page, () => window.__MOUTHLIFE_QUEST__.skylineLights());
   const zoneLevel = (zi) => {
     const own = lightsAfter.filter((l) => {
@@ -918,6 +949,13 @@ async function leanOver(page, x, z) {
     d.quaternion.set(Math.sin(pitch / 2), 0, 0, Math.cos(pitch / 2));
   }, { at, pitch });
   await xrFrames(page, 6);
+  await panelSettled(page);
+}
+
+/** Waits (up to 3 s) until the world panel has finished turning toward the head. */
+async function panelSettled(page) {
+  await xrFrames(page, 2);
+  await until(async () => !(await q2(page, () => window.__MOUTHLIFE_QUEST__.panel?.turning)), 3000);
 }
 
 /** Back to the seated pose the VR round started in. */
@@ -928,9 +966,187 @@ async function sitBack(page) {
     d.quaternion.set(Math.sin(pitch / 2), 0, 0, Math.cos(pitch / 2));
   }, SEATED);
   await xrFrames(page, 4);
+  await panelSettled(page);
 }
 
 const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
+
+const GOLD = [250, 204, 21];
+const TEAL = [45, 212, 191];
+
+/** For each box, the share of its pixels within 90 (summed channels) of each target colour. */
+async function colourShares(page, png, rects, targets) {
+  return page.evaluate(
+    async ({ b64, rects, targets }) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${b64}`;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.width;
+      c.height = img.height;
+      const g = c.getContext('2d');
+      g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      return rects.map((r) => {
+        const hits = targets.map(() => 0);
+        let n = 0;
+        for (let y = Math.max(0, Math.floor(r.y0)); y < Math.min(c.height, Math.ceil(r.y1)); y++) {
+          for (let x = Math.max(0, Math.floor(r.x0)); x < Math.min(c.width, Math.ceil(r.x1)); x++) {
+            const i = (y * c.width + x) * 4;
+            n++;
+            targets.forEach((t, k) => {
+              if (Math.abs(d[i] - t[0]) + Math.abs(d[i + 1] - t[1]) + Math.abs(d[i + 2] - t[2]) <= 90) hits[k]++;
+            });
+          }
+        }
+        return hits.map((h) => h / Math.max(1, n));
+      });
+    },
+    { b64: Buffer.from(png).toString('base64'), rects, targets },
+  );
+}
+
+/** The emulated head at a room point (metres), turned to look at another room point. */
+async function headAt(page, room, lookAt) {
+  const stand = await q2(page, () => window.__MOUTHLIFE_QUEST__.stand);
+  const at = { x: room.x - stand.x, y: room.y - stand.y, z: room.z - stand.z };
+  const d = { x: lookAt.x - room.x, y: lookAt.y - room.y, z: lookAt.z - room.z };
+  // Yaw about y (forward is -z at yaw 0), then pitch about the turned x axis: q = yaw * pitch.
+  const yaw = Math.atan2(-d.x, -d.z);
+  const pitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
+  const [cy, sy, cp, sp] = [Math.cos(yaw / 2), Math.sin(yaw / 2), Math.cos(pitch / 2), Math.sin(pitch / 2)];
+  const q = { x: cy * sp, y: sy * cp, z: -sy * sp, w: cy * cp };
+  await q2(page, ({ at, q }) => {
+    const dev = window.__MOUTHLIFE_IWER__;
+    dev.position.set(at.x, at.y, at.z);
+    dev.quaternion.set(q.x, q.y, q.z, q.w);
+  }, { at, q });
+  await xrFrames(page, 4);
+}
+
+/** The latched forward after one push of the left stick (then let go), and what it is once let go. */
+async function stickPush(page) {
+  const stick = (x, y) => q2(page, ({ x, y }) => window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', x, y), { x, y });
+  await stick(0, -1);
+  await xrFrames(page, 3);
+  const pushed = (await q2(page, () => window.__MOUTHLIFE_QUEST__.input)).latchedForward;
+  await stick(0, 0);
+  await xrFrames(page, 3);
+  const released = (await q2(page, () => window.__MOUTHLIFE_QUEST__.input)).latchedForward;
+  return { pushed, released };
+}
+
+/**
+ * The stick's bearing through the real session: seated south of the table, a push latches north
+ * (0, -1); standing at the east side, west (-1, 0). From the east, the world panel turns to face the
+ * eye and its goal line reads (wide on screen, the right way round, with contrast). The sim is held,
+ * so nothing moves.
+ */
+async function bearingAndPanelChecks(page, label) {
+  const fmt = (f) => (f ? `(${f.x.toFixed(3)}, ${f.z.toFixed(3)})` : 'none');
+  const near = (f, x, z) => !!f && Math.hypot(f.x - x, f.z - z) < 0.02;
+  const seated = await stickPush(page);
+  check(`${label}: seated at the south edge, a stick push latches forward north (0, -1)`, near(seated.pushed, 0, -1) && seated.released === null, `latched ${fmt(seated.pushed)}, after letting go ${fmt(seated.released)}`);
+
+  const fit = await q2(page, () => window.__MOUTHLIFE_QUEST__.fit);
+  const panel0 = await q2(page, () => window.__MOUTHLIFE_QUEST__.panel);
+  const centre = (cs) => cs.reduce((a, c) => ({ x: a.x + c.x / 4, y: a.y + c.y / 4, z: a.z + c.z / 4 }), { x: 0, y: 0, z: 0 });
+  const toRoom = (p) => cartridgeToRoomPt(fit, p);
+  const panelRoom = toRoom(centre(panel0.corners));
+  // The east side: just off the table's east edge, level with the board's middle, seated height.
+  const east = { x: fit.table.width / 2 + 0.35, y: SEATED.height, z: 0 };
+  await headAt(page, east, { x: 0, y: fit.tableHeight, z: 0 });
+  const fromEast = await stickPush(page);
+  check(`${label}: at the east side, a stick push latches forward west (-1, 0)`, near(fromEast.pushed, -1, 0) && fromEast.released === null, `latched ${fmt(fromEast.pushed)}`);
+
+  // Look at the panel from there and let it turn.
+  await headAt(page, east, panelRoom);
+  await panelSettled(page);
+  const panel = await q2(page, () => window.__MOUTHLIFE_QUEST__.panel);
+  const [tl, tr, , bl] = panel.corners;
+  const c = centre(panel.corners);
+  const u = { x: tr.x - tl.x, z: tr.z - tl.z };
+  const v = { x: bl.x - tl.x, y: bl.y - tl.y, z: bl.z - tl.z };
+  // The front's normal is (bl - tl) x (tr - tl), on the floor plane.
+  const n = { x: v.y * (tr.z - tl.z) - v.z * (tr.y - tl.y), z: v.x * (tr.y - tl.y) - v.y * (tr.x - tl.x) };
+  const eye = (await q2(page, () => window.__MOUTHLIFE_QUEST__.xrEyes([])))[0].eye;
+  const toEye = { x: eye.x - c.x, z: eye.z - c.z };
+  const facing = (n.x * toEye.x + n.z * toEye.z) / (Math.hypot(n.x, n.z) * Math.hypot(toEye.x, toEye.z));
+  const goalPts = panelPoints(panel.corners, panel.boxes.goal);
+  const goalPx = await eyePx(page, goalPts);
+  const goalBox = await eyeBox(page, goalPts, 2);
+  const png = await shoot(page, 'panel-east');
+  const [spread] = await measure(page, png, [goalBox]);
+  check(
+    `${label}: from the east side the panel turns to face the eye, and its goal line reads`,
+    !panel.turning && facing > 0.995 && goalBox.inView && goalPx[1].x - goalPx[0].x >= 120 && spread.spread >= 40 && Math.hypot(u.x, u.z) > 0,
+    `facing ${facing.toFixed(4)} (1 = straight on), goal line ${Math.round(goalPx[1].x - goalPx[0].x)} px wide left to right, text contrast ${spread.spread}`,
+  );
+  await sitBack(page);
+  const back = await q2(page, () => window.__MOUTHLIFE_QUEST__.panel);
+  const cs = centre(back.corners);
+  const seatEye = (await q2(page, () => window.__MOUTHLIFE_QUEST__.xrEyes([])))[0].eye;
+  const [btl, btr, , bbl] = back.corners;
+  const bn = { x: (bbl.y - btl.y) * (btr.z - btl.z) - (bbl.z - btl.z) * (btr.y - btl.y), z: (bbl.x - btl.x) * (btr.y - btl.y) - (bbl.y - btl.y) * (btr.x - btl.x) };
+  const bt = { x: seatEye.x - cs.x, z: seatEye.z - cs.z };
+  const backFacing = (bn.x * bt.x + bn.z * bt.z) / (Math.hypot(bn.x, bn.z) * Math.hypot(bt.x, bt.z));
+  check(`${label}: back in the seat, the panel turns back to face it`, backFacing > 0.995, `facing ${backFacing.toFixed(4)}`);
+}
+
+/**
+ * The session losing focus (IWER's visibility to visible-blurred) while the stick and trigger are
+ * held: the run pauses (no steps, the sim clock and HYDRA-1 stand still, the last command unchanged,
+ * held input let go). Back to visible with both still held: no burst of steps or time jump, then the
+ * sim runs on at the real rate.
+ */
+async function pauseCheck(page, label) {
+  const dev = (fn, arg) => q2(page, fn, arg);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
+  await dev(() => {
+    window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, -1);
+    window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('trigger', 1);
+  });
+  await xrFrames(page, 12);
+  const driving = await q2(page, () => ({ sim: window.__MOUTHLIFE_QUEST__.sim, input: window.__MOUTHLIFE_QUEST__.input }));
+  await dev(() => window.__MOUTHLIFE_IWER__.updateVisibilityState('visible-blurred'));
+  const paused = await until(async () => (await sim(page)).paused, 3000);
+  const p0 = await q2(page, () => ({ sim: window.__MOUTHLIFE_QUEST__.sim, input: window.__MOUTHLIFE_QUEST__.input, xr: window.__MOUTHLIFE_QUEST__.xrFrames }));
+  await page.waitForTimeout(1000);
+  const p1 = await q2(page, () => ({ sim: window.__MOUTHLIFE_QUEST__.sim, input: window.__MOUTHLIFE_QUEST__.input, xr: window.__MOUTHLIFE_QUEST__.xrFrames }));
+  check(
+    `${label}: the session losing focus pauses the run: no steps, nothing moves, held input let go`,
+    driving.input.scrubHeld && driving.input.latchedForward !== null && driving.sim.steps > 0 && paused &&
+      p1.xr > p0.xr + 10 && p1.sim.steps === p0.sim.steps && p1.sim.simSec === p0.sim.simSec &&
+      p1.sim.probe.x === p0.sim.probe.x && p1.sim.probe.z === p0.sim.probe.z &&
+      JSON.stringify(p1.input.lastCommand) === JSON.stringify(p0.input.lastCommand) && !p1.input.scrubHeld && p1.input.latchedForward === null,
+    `while driving: scrub ${driving.input.scrubHeld}, steps ${driving.sim.steps}; paused ${paused}; over ${p1.xr - p0.xr} XR frames steps ${p0.sim.steps} -> ${p1.sim.steps}, simSec ${p0.sim.simSec.toFixed(3)} -> ${p1.sim.simSec.toFixed(3)}; scrub ${p1.input.scrubHeld}, latched ${p1.input.latchedForward ? 'yes' : 'none'}`,
+  );
+  const xrAtPause = p1.xr;
+  await dev(() => window.__MOUTHLIFE_IWER__.updateVisibilityState('visible'));
+  const resumed = await until(async () => !(await sim(page)).paused, 3000);
+  const r0 = await sim(page);
+  const t0 = Date.now();
+  await page.waitForTimeout(1000);
+  const r1 = await sim(page);
+  const wall = (Date.now() - t0) / 1000;
+  // The frames since the pause: the first one back takes no step (the clock counts from zero) and none
+  // takes more than a frame's worth (at 30-40 frames a second, one or two steps; three with jitter).
+  const log = (await q2(page, () => window.__MOUTHLIFE_QUEST__.frameLog)).filter((f) => f.xrFrame >= xrAtPause);
+  const firstBack = log.findIndex((f, i) => !f.paused && i > 0 && log[i - 1].paused);
+  const back = firstBack >= 0 ? log.slice(firstBack) : [];
+  const most = Math.max(0, ...back.map((f) => f.steps));
+  check(
+    `${label}: back in focus: no burst of steps or time jump, then the sim runs on at the real rate`,
+    resumed && firstBack > 0 && back[0].steps === 0 && most <= 3 && log.slice(0, firstBack).every((f) => f.steps === 0) && r1.simSec > r0.simSec + 0.3 && r1.simSec - r0.simSec <= wall + 0.1,
+    `first frame back ${back.length ? back[0].steps : '-'} steps, most in a frame since ${most} (${back.length} frames); ${(r1.simSec - r0.simSec).toFixed(2)} s of sim time in ${wall.toFixed(2)} s`,
+  );
+  await dev(() => {
+    window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, 0);
+    window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('trigger', 0);
+  });
+  await xrFrames(page, 3);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
+}
 
 /**
  * Drives to a plaque-covered patch with the brush off, scrubs it at rest, drives clear, compares.
@@ -1394,6 +1610,7 @@ async function sessionRound(page, { mode, button, exitLabel, enterLabel, label, 
 async function contextLossRound(page, label) {
   const status = () => page.locator('#quest-status').textContent();
   const before = await status();
+  const pictureBefore = await shoot(page, 'context-before');
   await page.evaluate(() => {
     window.__questLoseContext = document.getElementById('quest-canvas').getContext('webgl2').getExtension('WEBGL_lose_context');
     window.__questLoseContext.loseContext();
@@ -1407,7 +1624,29 @@ async function contextLossRound(page, label) {
     check(`${label}: drawing resumes after restore`, true, `frames ${frames} -> ${(await hook(page)).frames}`);
     check(`${label}: status line restored`, (await status()) === before, await status());
     await checkPicture(page, `${label} after restore`);
+    // The same view as before the loss: the plaque grid and entity textures came back (regions of a
+    // 4 x 3 grid over the picture keep their colour, give or take what moves).
+    await page.waitForTimeout(500);
+    const pictureAfter = await shoot(page, 'context-after');
+    const regions = [];
+    for (let gy = 0; gy < 3; gy++) for (let gx = 0; gx < 4; gx++) regions.push({ x0: (gx * VIEWPORT.width) / 4, y0: (gy * VIEWPORT.height) / 3, x1: ((gx + 1) * VIEWPORT.width) / 4, y1: ((gy + 1) * VIEWPORT.height) / 3 });
+    const changes = await boxChange(page, pictureBefore, pictureAfter, regions);
+    check(`${label}: after restore the picture matches the one before the loss`, Math.max(...changes) <= 30 && median(changes) <= 10, `region changes ${changes.join(', ')}`);
   }
+}
+
+/** A frame that throws (the hook's throwOnce): reported on the status line and the hook, and the loop carries on. */
+async function thrownFrameRound(page, label) {
+  const before = await hook(page);
+  await page.evaluate(() => window.__MOUTHLIFE_QUEST__.throwOnce());
+  const ok = await waitFor(page, (n) => window.__MOUTHLIFE_QUEST__.lastError !== null && window.__MOUTHLIFE_QUEST__.frames > n + 20, before.frames, `${label}: a thrown frame is reported`);
+  const after = await hook(page);
+  const status = await page.locator('#quest-status').textContent();
+  check(
+    `${label}: a frame that throws is reported (status line, lastError) and the loop keeps drawing`,
+    ok && before.lastError === null && /A test frame that throws/.test(after.lastError ?? '') && status === 'Something went wrong. Try the button again.' && after.frames > before.frames + 20,
+    `lastError ${after.lastError}; status "${status}"; frames ${before.frames} -> ${after.frames}`,
+  );
 }
 
 /** The emulated-headset checks shared by the dev server and the test build. */
@@ -1473,6 +1712,7 @@ async function runDev(browser, url) {
     );
     console.log(`      native support in headless Chromium: ${JSON.stringify((await hook(page))?.support)}`);
     await contextLossRound(page, 'preview');
+    await thrownFrameRound(page, 'preview');
     checkClean('preview', errors, offDevice);
     await ctx.close();
   }
@@ -1528,6 +1768,7 @@ async function runDistTest(browser, url) {
     }
     await checkPicture(page, 'dist-test');
     await contextLossRound(page, 'dist-test');
+    await thrownFrameRound(page, 'dist-test');
     checkClean('dist-test preview', errors, offDevice);
     await ctx.close();
   }
