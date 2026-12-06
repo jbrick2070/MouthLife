@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { CELL_SIZE } from '../config/gameConfig';
 import { cityChoice, cityChoices } from './cities';
 import { buildMadeWorld, TABLE } from './madeWorld';
-import { fitTable, previewFraming, rigPose, type RigFit, type Vec3 } from './rig';
+import { applyRigPose, fitTable, previewFraming, standFor, type RigFit, type Vec3 } from './rig';
 import { QuestStage } from './stage/QuestStage';
 import { FUTURE_CITY } from './testCity';
 import {
@@ -47,6 +47,8 @@ export interface QuestTestHook {
   readonly rigScale: number;
   /** Where the rig stands in the room (metres; y is the rig height). */
   readonly stand: Vec3;
+  /** The mounted cartridge's world size (units). */
+  readonly cityWorld: { width: number; depth: number } | null;
   /** renderer.info.memory: GPU geometries and textures alive. */
   readonly memory: { geometries: number; textures: number };
   /** Draw calls in the last preview frame and in the last XR frame (both eyes). */
@@ -139,18 +141,20 @@ rig.add(room);
 const world = buildMadeWorld(room);
 const xrCamera = new THREE.PerspectiveCamera(70, 1, 0.05, 100);
 rig.add(xrCamera);
-/** Where the rig stands in the room: south of the table, looking north; y is the rig height. */
-const STAND = new THREE.Vector3(0, 0, TABLE.depth / 2 + 0.45);
-const standAt = STAND.clone();
 let fit: RigFit | null = null;
+/** The rig's height above the made world's floor (0 on local-floor, the eye height on local). */
+let rigHeight = 0;
+
+/** Where the rig stands in the room: south of the table, looking north; y is the rig height. */
+function currentStand(): Vec3 {
+  return fit ? standFor(fit, rigHeight) : { x: 0, y: rigHeight, z: TABLE.depth / 2 + 0.45 };
+}
 
 /** Places the rig for the mounted city and the current stand, and the room inside it. */
 function applyRig(): void {
-  room.position.set(-standAt.x, -standAt.y, -standAt.z);
-  if (!fit) return;
-  const pose = rigPose(fit, standAt);
-  rig.position.set(pose.position.x, pose.position.y, pose.position.z);
-  rig.scale.setScalar(pose.scale);
+  const stand = currentStand();
+  if (fit) applyRigPose(rig, room, fit, stand);
+  else room.position.set(-stand.x, -stand.y, -stand.z);
 }
 
 // The preview camera lives in the room too (metres; its near and far planes are in metres).
@@ -259,7 +263,7 @@ async function startSession(mode: QuestMode): Promise<void> {
     state.mode = mode;
     const space = referenceSpaceFor(session.enabledFeatures);
     renderer.xr.setReferenceSpaceType(space.type);
-    standAt.y = space.rigHeight;
+    rigHeight = space.rigHeight;
     applyRig();
     applyLook(mode);
     await renderer.xr.setSession(session);
@@ -286,7 +290,7 @@ async function startSession(mode: QuestMode): Promise<void> {
 function onSessionEnd(): void {
   const hadError = state.lastError !== null;
   state.mode = null;
-  standAt.y = 0;
+  rigHeight = 0;
   applyRig();
   applyLook(null);
   if (!hadError) setStatus(idleStatus(state.support));
@@ -310,21 +314,27 @@ const CITIES = cityChoices();
 if (import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD) CITIES.push(cityChoice(FUTURE_CITY.id, FUTURE_CITY));
 for (const c of CITIES) cityPicker.add(new Option(c.label, c.id));
 
-/** Mounts a city (disposing the last one), fits the rig to it and frames the preview on it. */
+/**
+ * Mounts a city (disposing the last one), sizes the table and fits the rig to it, frames the preview
+ * on it and compiles its shaders now, so its first frame (in the headset too) does not hitch. A city
+ * that fails to build leaves the last one, its fit and the picker as they were.
+ */
 function showCity(id: string): void {
   const choice = CITIES.find((c) => c.id === id) ?? CITIES[0];
   try {
     const city = stage.mount(choice.cartridge);
-    const { worldWidth, worldDepth } = choice.cartridge;
-    fit = fitTable({ worldWidth, worldDepth, floorY: city.boardBox.min.y }, TABLE);
+    fit = fitTable(city.boardBox, TABLE.height);
+    world.sizeTable(fit.table.width, fit.table.depth);
     applyRig();
     const framing = previewFraming(fit, city.boardBox, city.skylineBox, previewCamera.fov, previewCamera.aspect);
     previewTarget.set(framing.target.x, framing.target.y, framing.target.z);
     orbit.distance = framing.distance;
     placePreviewCamera();
     cityPicker.value = choice.id;
+    if (!state.contextLost) renderer.compile(scene, renderer.xr.isPresenting ? xrCamera : previewCamera);
   } catch (err) {
     report(err);
+    cityPicker.value = stage.city?.cartridge.id ?? '';
   }
 }
 cityPicker.addEventListener('change', () => showCity(cityPicker.value));
@@ -388,7 +398,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD) {
       return state.contextLost;
     },
     get rigHeight() {
-      return standAt.y;
+      return rigHeight;
     },
     get cityId() {
       return stage.city?.cartridge.id ?? null;
@@ -412,7 +422,11 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD) {
       return rig.scale.x;
     },
     get stand() {
-      return toVec(standAt);
+      return currentStand();
+    },
+    get cityWorld() {
+      const c = stage.city?.cartridge;
+      return c ? { width: c.worldWidth, depth: c.worldDepth } : null;
     },
     get memory() {
       return { ...renderer.info.memory };

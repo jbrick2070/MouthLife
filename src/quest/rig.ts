@@ -1,6 +1,6 @@
 // The rig (docs/quest-plan.md §3.1). The city never moves: it stays at identity in cartridge units,
 // because every stage shader works in world space. The player's camera rig carries the inverse
-// board transform instead, so the city appears as a table-top model about a metre across.
+// board transform instead, so the city appears as a table-top model, its drawn board 1.1 m across.
 //
 // Three frames, all right-handed with y up:
 // - cartridge (world): the city's own units, x east, z south (the flat game's camera sits at +z
@@ -31,50 +31,53 @@ export interface TableTop {
   height: number;
 }
 
-/** The longer side of a board on the table, when the table leaves room for it. */
-export const TABLE_TARGET_ACROSS_M = 1.0;
+/** The drawn board's longer horizontal side on the table (gum skirt included). */
+export const DRAWN_ACROSS_M = 1.1;
+/** Bare wood shown round the drawn board on every side. */
+export const TABLE_RIM_M = 0.05;
 /** Air between the wood and the lowest drawn point of the city, so the two never fight for depth. */
 export const TABLE_CLEARANCE_M = 0.002;
-
-export interface CityExtents {
-  worldWidth: number;
-  worldDepth: number;
-  /** The lowest y of anything drawn on the board (the gum skirt's foot), cartridge units. */
-  floorY: number;
-}
 
 export interface RigFit {
   /** Metres in the room per cartridge unit. */
   metresPerUnit: number;
   /** The rig's uniform scale: cartridge units per room metre. */
   scale: number;
-  /** The cartridge point that sits at the table top's centre. */
+  /** The cartridge point that sits at the table top's centre: the drawn board's middle, on the wood. */
   anchor: Vec3;
   tableHeight: number;
-  boardWidthM: number;
-  boardDepthM: number;
+  /** The table top for this city: the drawn board plus the rim on every side. */
+  table: TableTop;
+  /** The drawn board's size on the table, metres. */
+  drawnWidthM: number;
+  drawnDepthM: number;
 }
 
 /**
- * Fits the whole board (0..worldWidth by 0..worldDepth) onto the table top: its longer side is
- * `TABLE_TARGET_ACROSS_M` unless the table's width or depth is smaller, and it never overhangs either.
- * The board's lowest drawn point rests just above the wood. The gum skirt drawn round the board and
- * the skyline behind it are scenery and may reach past the table's edges.
+ * Fits a city's drawn board (`board`: crowns, ridges and gum skirt, cartridge units) to the table:
+ * its longer horizontal side is `DRAWN_ACROSS_M`, its middle sits over the table top's centre, and its
+ * lowest point rests just above the wood. The table top is sized to the drawn board plus
+ * `TABLE_RIM_M` all round, so nothing overhangs and the wood shows as a rim. The skyline behind it is
+ * scenery and may reach past the table's sides.
  */
-export function fitTable(ext: CityExtents, table: TableTop): RigFit {
-  const s = Math.min(
-    TABLE_TARGET_ACROSS_M / Math.max(ext.worldWidth, ext.worldDepth),
-    table.width / ext.worldWidth,
-    table.depth / ext.worldDepth,
-  );
+export function fitTable(board: Box3Like, tableHeight: number): RigFit {
+  const w = board.max.x - board.min.x;
+  const d = board.max.z - board.min.z;
+  const s = DRAWN_ACROSS_M / Math.max(w, d);
   return {
     metresPerUnit: s,
     scale: 1 / s,
-    anchor: { x: ext.worldWidth / 2, y: ext.floorY - TABLE_CLEARANCE_M / s, z: ext.worldDepth / 2 },
-    tableHeight: table.height,
-    boardWidthM: ext.worldWidth * s,
-    boardDepthM: ext.worldDepth * s,
+    anchor: { x: (board.min.x + board.max.x) / 2, y: board.min.y - TABLE_CLEARANCE_M / s, z: (board.min.z + board.max.z) / 2 },
+    tableHeight,
+    table: { width: w * s + 2 * TABLE_RIM_M, depth: d * s + 2 * TABLE_RIM_M, height: tableHeight },
+    drawnWidthM: w * s,
+    drawnDepthM: d * s,
   };
+}
+
+/** Where the rig stands for a fit: centred, a step (0.45 m) back from the table's south edge. */
+export function standFor(fit: RigFit, rigHeight = 0): Vec3 {
+  return { x: 0, y: rigHeight, z: fit.table.depth / 2 + 0.45 };
 }
 
 /** A room point (metres) to cartridge units. */
@@ -98,6 +101,24 @@ export function cartridgeToRoom(fit: RigFit, p: Vec3): Vec3 {
 /** The rig's transform in the scene for a rig standing at `standAt` in the room. */
 export function rigPose(fit: RigFit, standAt: Vec3): { position: Vec3; scale: number } {
   return { position: roomToCartridge(fit, standAt), scale: fit.scale };
+}
+
+/** The slice of a three.js Object3D the pose needs (kept structural so this file stays three-free). */
+interface Placeable {
+  position: { set(x: number, y: number, z: number): unknown };
+  scale: { setScalar(s: number): unknown };
+}
+
+/**
+ * Poses the rig (the cameras' parent) and the room inside it: the rig at the stand's cartridge
+ * position with the fit's scale, the room offset by minus the stand so its table top lands on the
+ * anchor. The one place main.ts and the tests set this up.
+ */
+export function applyRigPose(rig: Placeable, room: Placeable, fit: RigFit, stand: Vec3): void {
+  const pose = rigPose(fit, stand);
+  rig.position.set(pose.position.x, pose.position.y, pose.position.z);
+  rig.scale.setScalar(pose.scale);
+  room.position.set(-stand.x, -stand.y, -stand.z);
 }
 
 export interface GridCell {

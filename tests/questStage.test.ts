@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { WorldCartridge } from '../src/engine/types';
 import { FUTURE_CITY } from '../src/quest/testCity';
 import { TABLE } from '../src/quest/madeWorld';
-import { cartridgeToRoom, fitTable, roomToCartridge, type Vec3 } from '../src/quest/rig';
+import { cartridgeToRoom, fitTable, roomToCartridge, standFor, type RigFit, type Vec3 } from '../src/quest/rig';
 import { DEPTH_CUE_MARGIN_M, depthCueFor, headlampFor, TABLE_DETAIL } from '../src/quest/stage/tableLook';
 import { modeFor, QuestStage, type MountedCity } from '../src/quest/stage/QuestStage';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
@@ -13,15 +13,11 @@ import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 // the presenter only builds three.js objects and sets uniforms.
 
 const CITIES: WorldCartridge[] = [...Object.values(PLAYABLE_CARTRIDGES), FUTURE_CITY];
-/** The rig's stand (main.ts) and two eyes over it: seated and standing. */
-const STAND_Z = TABLE.depth / 2 + 0.45;
-const SEATED_EYE: Vec3 = { x: 0, y: 1.2, z: STAND_Z };
-const STANDING_EYE: Vec3 = { x: 0, y: 1.6, z: STAND_Z };
+/** Two eyes over the rig's stand (main.ts): seated and standing. */
+const seatedEye = (fit: RigFit): Vec3 => standFor(fit, 1.2);
+const standingEye = (fit: RigFit): Vec3 => standFor(fit, 1.6);
 
-function fitFor(city: MountedCity) {
-  const { worldWidth, worldDepth } = city.cartridge;
-  return fitTable({ worldWidth, worldDepth, floorY: city.boardBox.min.y }, TABLE);
-}
+const fitFor = (city: MountedCity) => fitTable(city.boardBox, TABLE.height);
 
 const identity = new THREE.Matrix4();
 
@@ -64,7 +60,7 @@ describe('QuestStage', () => {
       it('after a frame from the seated eye: no fog on the board or the table, the ship’s lamp, the dive look', () => {
         const city = stage.city!;
         const fit = fitFor(city);
-        const eye = roomToCartridge(fit, SEATED_EYE);
+        const eye = roomToCartridge(fit, seatedEye(fit));
         stage.update({ nowSec: 3, frameDt: 1 / 72, eye, metresPerUnit: fit.metresPerUnit, reducedMotion: false });
         // The farthest point of the board's drawn box, and of the table top itself, from the eye.
         let farBoard = 0;
@@ -74,7 +70,7 @@ describe('QuestStage', () => {
         let farTable = 0;
         for (const sx of [-1, 1])
           for (const sz of [-1, 1]) {
-            const p = roomToCartridge(fit, { x: (sx * TABLE.width) / 2, y: TABLE.height, z: (sz * TABLE.depth) / 2 });
+            const p = roomToCartridge(fit, { x: (sx * fit.table.width) / 2, y: fit.table.height, z: (sz * fit.table.depth) / 2 });
             farTable = Math.max(farTable, Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z));
           }
         const session = city.session;
@@ -111,7 +107,7 @@ describe('QuestStage', () => {
       it('standing, or leaning over the board, still leaves the board unfogged', () => {
         const city = stage.city!;
         const fit = fitFor(city);
-        for (const room of [STANDING_EYE, { x: 0.4, y: 1.0, z: 0 }, { x: 0, y: 0.9, z: -0.6 }]) {
+        for (const room of [standingEye(fit), { x: 0.4, y: 1.0, z: 0 }, { x: 0, y: 0.9, z: -fit.table.depth / 2 }]) {
           const eye = roomToCartridge(fit, room);
           const cue = depthCueFor(eye, city.boardBox, fit.metresPerUnit);
           stage.update({ nowSec: 4, frameDt: 1 / 72, eye, metresPerUnit: fit.metresPerUnit, reducedMotion: true });
@@ -123,7 +119,7 @@ describe('QuestStage', () => {
         }
         // Past the start the light halves every 0.5 m (in cartridge units).
         expect(depthCueFor({ x: 0, y: 0, z: 0 }, city.boardBox, fit.metresPerUnit).density).toBeCloseTo(fit.metresPerUnit / 0.5, 12);
-        expect(cartridgeToRoom(fit, roomToCartridge(fit, SEATED_EYE)).y).toBeCloseTo(SEATED_EYE.y, 9);
+        expect(cartridgeToRoom(fit, roomToCartridge(fit, seatedEye(fit))).y).toBeCloseTo(1.2, 9);
       });
 
       it('district seals start open and the frame uniforms are empty (no play yet)', () => {
@@ -161,7 +157,7 @@ describe('QuestStage', () => {
     expect(city.boardBox.max.x).toBeGreaterThan(FUTURE_CITY.worldWidth);
     const fit = fitFor(city);
     expect(() =>
-      stage.update({ nowSec: 1, frameDt: 0.02, eye: roomToCartridge(fit, SEATED_EYE), metresPerUnit: fit.metresPerUnit, reducedMotion: false }),
+      stage.update({ nowSec: 1, frameDt: 0.02, eye: roomToCartridge(fit, seatedEye(fit)), metresPerUnit: fit.metresPerUnit, reducedMotion: false }),
     ).not.toThrow();
     expect(() => stage.mount(PLAYABLE_CARTRIDGES.world_1)).not.toThrow();
     expect(stage.city!.skylineBox).not.toBeNull();

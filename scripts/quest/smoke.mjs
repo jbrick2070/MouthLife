@@ -310,7 +310,7 @@ async function cityRounds(page, label, expectCities) {
     await settle(page, 6);
     const h = await page.evaluate(() => {
       const q = window.__MOUTHLIFE_QUEST__;
-      return { cityId: q.cityId, identity: q.cityIdentity, fit: q.fit, memory: q.memory, lastError: q.lastError };
+      return { cityId: q.cityId, identity: q.cityIdentity, world: q.cityWorld, fit: q.fit, memory: q.memory, lastError: q.lastError };
     });
     if (memoryAtStart === null) memoryAtStart = h.memory;
     else if (id === ids[0]) {
@@ -319,7 +319,15 @@ async function cityRounds(page, label, expectCities) {
     }
     check(`${label} ${id}: hook reports the city at identity`, h.cityId === id && h.identity === true, `${h.cityId} identity=${h.identity}`);
     check(`${label} ${id}: no error recorded`, h.lastError === null, String(h.lastError));
-    const size = { w: h.fit.boardWidthM / h.fit.metresPerUnit, d: h.fit.boardDepthM / h.fit.metresPerUnit };
+    const size = { w: h.world.width, d: h.world.depth };
+    // The drawn board's longer side is 1.1 m, on a table 5 cm bigger all round.
+    const across = Math.max(h.fit.drawnWidthM, h.fit.drawnDepthM);
+    const rim = [h.fit.table.width - h.fit.drawnWidthM, h.fit.table.depth - h.fit.drawnDepthM];
+    check(
+      `${label} ${id}: drawn board 1.1 m across on a table with a 5 cm rim`,
+      Math.abs(across - 1.1) < 1e-9 && rim.every((r) => Math.abs(r - 0.1) < 1e-9),
+      `${h.fit.drawnWidthM.toFixed(3)} x ${h.fit.drawnDepthM.toFixed(3)} m on ${h.fit.table.width.toFixed(3)} x ${h.fit.table.depth.toFixed(3)} m`,
+    );
     const rect = await boardRect(page, size);
     const png = await shoot(page, `city-${id}`);
     const [board, sky] = await measure(page, png, [rect, { x0: 400, y0: 30, x1: 560, y1: 70 }]);
@@ -420,11 +428,11 @@ const SEATED = { height: 1.2, pitch: -0.5 };
 async function vrCityChecks(page, label, previewCalls) {
   const s = await page.evaluate(() => {
     const q = window.__MOUTHLIFE_QUEST__;
-    return { fit: q.fit, stand: q.stand, scale: q.rigScale, calls: q.xrCalls, ipd: window.__MOUTHLIFE_IWER__.ipd, cityId: q.cityId };
+    return { fit: q.fit, world: q.cityWorld, stand: q.stand, scale: q.rigScale, calls: q.xrCalls, ipd: window.__MOUTHLIFE_IWER__.ipd, cityId: q.cityId };
   });
   check(`${label}: Toronto mounted in the session`, s.cityId === 'world_1', String(s.cityId));
-  const W = s.fit.boardWidthM / s.fit.metresPerUnit;
-  const D = s.fit.boardDepthM / s.fit.metresPerUnit;
+  const W = s.world.width;
+  const D = s.world.depth;
   const pts = [
     { x: W / 2, y: 0.25, z: D / 2 },
     { x: 0, y: 0.25, z: D / 2 },

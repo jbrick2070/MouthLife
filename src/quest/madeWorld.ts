@@ -5,13 +5,18 @@
 
 import * as THREE from 'three';
 
-/** Table top height and size in metres; the rig fits each city to it. */
+/**
+ * Table height and its starting top size in metres. Each city resizes the top to its drawn board
+ * plus a rim (rig.ts fitTable); the height and the legs never change.
+ */
 export const TABLE = { height: 0.74, width: 1.2, depth: 0.8, thickness: 0.04 } as const;
 
 export interface MadeWorld {
   /** Everything that belongs to the made world; hidden in passthrough. */
   sky: THREE.Group;
   table: THREE.Group;
+  /** Resizes the table top (metres), keeping a leg under each corner. */
+  sizeTable(width: number, depth: number): void;
 }
 
 /** Deterministic pseudo-random numbers, so the sky is the same on every load. */
@@ -88,23 +93,32 @@ function buildStars(radius: number, count: number): THREE.Points {
 }
 
 /** A plain wooden table: top and four legs, standing on the floor at the origin. */
-function buildTable(): THREE.Group {
+function buildTable(): { table: THREE.Group; size(width: number, depth: number): void } {
   const table = new THREE.Group();
   table.name = 'quest-table';
   const wood = new THREE.MeshStandardMaterial({ color: 0x8a5a3b, roughness: 0.7, metalness: 0 });
-  const top = new THREE.Mesh(new THREE.BoxGeometry(TABLE.width, TABLE.thickness, TABLE.depth), wood);
+  // A unit top scaled to size: an axis-aligned scale keeps a box's normals right.
+  const top = new THREE.Mesh(new THREE.BoxGeometry(1, TABLE.thickness, 1), wood);
   top.position.y = TABLE.height - TABLE.thickness / 2;
   top.name = 'quest-table-top';
   table.add(top);
   const legGeo = new THREE.BoxGeometry(0.05, TABLE.height - TABLE.thickness, 0.05);
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      const leg = new THREE.Mesh(legGeo, wood);
-      leg.position.set(sx * (TABLE.width / 2 - 0.06), (TABLE.height - TABLE.thickness) / 2, sz * (TABLE.depth / 2 - 0.06));
-      table.add(leg);
-    }
+  const legs: THREE.Mesh[] = [];
+  for (let i = 0; i < 4; i++) {
+    const leg = new THREE.Mesh(legGeo, wood);
+    legs.push(leg);
+    table.add(leg);
   }
-  return table;
+  const size = (width: number, depth: number) => {
+    top.scale.set(width, 1, depth);
+    legs.forEach((leg, i) => {
+      const sx = i & 1 ? 1 : -1;
+      const sz = i & 2 ? 1 : -1;
+      leg.position.set(sx * (width / 2 - 0.06), (TABLE.height - TABLE.thickness) / 2, sz * (depth / 2 - 0.06));
+    });
+  };
+  size(TABLE.width, TABLE.depth);
+  return { table, size };
 }
 
 /** Adds the made world and its lights to `room` (the room frame, a child of the rig). */
@@ -112,9 +126,13 @@ export function buildMadeWorld(room: THREE.Object3D): MadeWorld {
   const sky = new THREE.Group();
   sky.name = 'quest-sky';
   sky.add(buildDome(40), buildStars(38, 1200));
+  // Never culled, like everything round the rig (see QuestStage.mount).
+  sky.traverse((o) => {
+    o.frustumCulled = false;
+  });
   room.add(sky);
 
-  const table = buildTable();
+  const { table, size } = buildTable();
   // Never culled: three.js's XR culling frustum is wrong under a scaled rig (see QuestStage.mount).
   table.traverse((o) => {
     o.frustumCulled = false;
@@ -127,5 +145,5 @@ export function buildMadeWorld(room: THREE.Object3D): MadeWorld {
   key.position.set(1.5, 3, 2);
   room.add(key, key.target);
 
-  return { sky, table };
+  return { sky, table, sizeTable: size };
 }
