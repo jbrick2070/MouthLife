@@ -75,6 +75,10 @@ describe('the comfort overlay', () => {
     shell.setGlass('porthole');
     shell.setOverlay(0.8, 0);
     expect(o.visible).toBe(false);
+    // Nothing named cab-floor in the shell (it sat on the enamel and poked through on slopes).
+    const names: string[] = [];
+    shell.group.traverse((x) => names.push(x.name));
+    expect(names).not.toContain('cab-floor');
     shell.dispose();
   });
 });

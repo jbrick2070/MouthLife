@@ -1,7 +1,9 @@
 // HYDRA-1's cab (docs/quest-cockpit.md §1): a plain, opaque shell round the seat, drawn before the
 // world, so from the seat the outside hull is never seen (QuestStage hides it in the cab). A low dash,
-// two slim pillars and a roof ring, a floor, the side pods with their floss spools, and a low nose from
-// which the boom reaches out to the brush head; the bristles stay HYDRA-1's own, ahead and below.
+// two slim pillars and a roof ring, the sills, the side pods with their floss spools, and a low nose
+// from which the boom reaches out to the brush head; the bristles stay HYDRA-1's own, ahead and below.
+// No floor: one would lie on the enamel under the seat and flicker against it (or cut through it on a
+// slope).
 //
 // Everything here is in the cab's own frame: metres, the calibrated eye at the origin, forward −z.
 // Also here: the Porthole glass (a closed pod with one fixed round window), the head-locked overlay
@@ -119,7 +121,6 @@ export class CabShell {
     this.group.name = 'quest-cab';
     this.reticle.name = 'quest-reticle';
     const hull = lambert(HYDRA_COLORS.hull);
-    const keel = lambert(HYDRA_COLORS.keel, 0.25);
     const trim = lambert(HYDRA_COLORS.trim, 0.35);
     const strut = lambert(HYDRA_COLORS.strut, 0.25);
     const pod = lambert(HYDRA_COLORS.pod);
@@ -136,7 +137,7 @@ export class CabShell {
     strip.position.set(0, D.topY + 0.004, D.frontZ + 0.01);
     g.add(shelf, strip);
 
-    // The tub: its two sills, a floor, and the low nose ahead and below the bristles' sight line.
+    // The tub: its two sills and the low nose ahead and below the bristles' sight line.
     for (const side of [-1, 1]) {
       const sill = part(new THREE.BoxGeometry(0.08, 0.1, 0.8), hull, 'cab-sill');
       sill.position.set(side * 0.62, -0.56, 0.0);
@@ -151,13 +152,10 @@ export class CabShell {
       spoolMesh.position.set(side * 0.82, -0.6, -0.2);
       g.add(sill, sillTrim, podMesh, spoolMesh);
     }
-    const floor = part(new THREE.CircleGeometry(0.6, 32), keel, 'cab-floor');
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.set(0, -1.0, 0.05);
     const nose = part(new THREE.SphereGeometry(0.3, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), hull, 'cab-nose');
     nose.scale.set(1.15, 0.35, 1.4);
     nose.position.set(0, -0.9, -0.28);
-    g.add(floor, nose);
+    g.add(nose);
 
     // Two slim pillars from the shelf's corners up to the roof ring.
     const roofY = 0.4;

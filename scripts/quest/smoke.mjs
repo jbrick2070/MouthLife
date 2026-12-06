@@ -2539,6 +2539,41 @@ async function cabHillChecks(page, label) {
   const minClear = Math.min(...log.map((e) => e.clearM));
   const top = Math.max(...log.map((e) => e.terrainY));
   check(`${label}: Aurora's hill at Full: up and over, the eye never under 0.8 m over the terrain below the seat`, crossed && log.length > 20 && top > 2.5 && minClear >= 0.8 - 1e-9, `${log.length} frames from z ${log[0]?.z.toFixed(2)} to ${log.at(-1)?.z.toFixed(2)}, terrain top ${top.toFixed(2)}, least clearance ${minClear.toFixed(3)} m`);
+  // One frame parked on the steepest part of the climb: no floor or other cab part between the eye and
+  // the street just ahead and to either side (the old floor disc sat on the enamel and poked through).
+  const zs = Array.from({ length: 37 }, (_v, i) => 10 + i * 0.25);
+  const ys = await Promise.all(zs.map((z) => q2(page, ({ z }) => window.__MOUTHLIFE_QUEST__.terrainY(58, z), { z })));
+  let steep = 1;
+  for (let i = 1; i < zs.length; i++) if (ys[i] - ys[i - 1] > ys[steep] - ys[steep - 1]) steep = i;
+  await seatAt(page, 58, zs[steep], Math.PI / 2);
+  await xrFrames(page, 6);
+  await shoot(page, 'cab-aurora-hill');
+  const hs = await cabState(page);
+  const seat = hs.cab.seatEye;
+  const ground = [];
+  for (const side of [-0.5, 0, 0.5]) {
+    for (let d = 0.5; d <= 8; d += 0.25) {
+      const a = hs.cab.heading + side;
+      const x = seat.x + Math.cos(a) * d;
+      const z = seat.z + Math.sin(a) * d;
+      const y = await q2(page, ({ x, z }) => window.__MOUTHLIFE_QUEST__.terrainY(x, z), { x, z });
+      ground.push({ x, y, z });
+    }
+  }
+  const gNdc = (await bothEyes(page, ground))[0].ndc;
+  const gHits = await q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrFirstHit(pts, 0), ground);
+  const inView = ground.map((_g, i) => i).filter((i) => Math.abs(gNdc[i].x) < 0.95 && Math.abs(gNdc[i].y) < 0.95 && gNdc[i].z > -1 && gNdc[i].z < 1);
+  const byCab = inView.filter((i) => gHits[i]?.cab);
+  const seen = inView.filter((i) => !gHits[i]);
+  // Only the parts out in front (the nose, the boom and the brush head's collar, and the dash's shelf
+  // and sill below the view) may stand in front of the street; never a floor round the seat.
+  const FRONT = ['cab-nose', 'cab-boom', 'cab-collar', 'cab-spool', 'cab-dash', 'cab-dash-trim', 'cab-sill', 'cab-sill-trim'];
+  const cabNames = [...new Set(byCab.map((i) => gHits[i].name))];
+  check(
+    `${label}: on Aurora's hill, parked on the steepest climb: no floor in the cab, the street ahead and to the sides seen`,
+    inView.length >= 20 && seen.length >= 20 && cabNames.every((n) => FRONT.includes(n)),
+    `slope ${(ys[steep] - ys[steep - 1]).toFixed(2)} per 0.25 units at z ${zs[steep]}; ${inView.length} street points in view, ${seen.length} seen, ${byCab.length} behind ${cabNames.join('/') || 'no cab part'}, ${inView.length - seen.length - byCab.length} behind the street itself`,
+  );
   await pickCity(page, 'world_1');
   await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.cityId)) === 'world_1', 5000);
   await xrFrames(page, 6);
