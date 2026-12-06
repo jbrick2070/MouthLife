@@ -68,12 +68,26 @@ export function sessionInit(): XRSessionInit {
   return { optionalFeatures: ['local-floor', 'hand-tracking'] };
 }
 
+/** Eye height assumed when the headset gives no floor (a `local` space starts at the head). */
+export const ASSUMED_EYE_HEIGHT_M = 1.6;
+
+export interface ReferenceSpaceChoice {
+  type: 'local-floor' | 'local';
+  /**
+   * How far to raise the camera rig, in metres, so the made world's floor (y = 0) lands under the
+   * player: 0 on `local-floor`, the assumed eye height on `local`, whose origin is the head.
+   */
+  rigHeight: number;
+}
+
 /**
  * The reference space to use once a session has started: `local-floor` unless the session says it
  * was not granted (a browser that does not list `enabledFeatures` is trusted to have it).
  */
-export function referenceSpaceFor(enabledFeatures: readonly string[] | undefined): 'local-floor' | 'local' {
-  return enabledFeatures === undefined || enabledFeatures.includes('local-floor') ? 'local-floor' : 'local';
+export function referenceSpaceFor(enabledFeatures: readonly string[] | undefined): ReferenceSpaceChoice {
+  return enabledFeatures === undefined || enabledFeatures.includes('local-floor')
+    ? { type: 'local-floor', rigHeight: 0 }
+    : { type: 'local', rigHeight: ASSUMED_EYE_HEIGHT_M };
 }
 
 /** A short, friendly reason a session could not start or ran into trouble. */
@@ -84,3 +98,7 @@ export function describeError(err: unknown): string {
   if (name === 'InvalidStateError') return 'Another session is still open. Try again in a moment.';
   return 'Something went wrong. Try the button again.';
 }
+
+/** Status lines while the browser has taken the 3D graphics away and after they return. */
+export const GRAPHICS_PAUSED = 'Graphics paused. They will come back in a moment.';
+

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { TABLE } from '../src/quest/madeWorld';
 import {
+  ASSUMED_EYE_HEIGHT_M,
   buttonModel,
   describeError,
   detectSupport,
@@ -68,9 +70,17 @@ describe('session options', () => {
   });
 
   it('falls back to a local space only when local-floor was not granted', () => {
-    expect(referenceSpaceFor(undefined)).toBe('local-floor');
-    expect(referenceSpaceFor(['local', 'local-floor', 'viewer'])).toBe('local-floor');
-    expect(referenceSpaceFor(['local', 'viewer'])).toBe('local');
+    expect(referenceSpaceFor(undefined)).toEqual({ type: 'local-floor', rigHeight: 0 });
+    expect(referenceSpaceFor(['local', 'local-floor', 'viewer'])).toEqual({ type: 'local-floor', rigHeight: 0 });
+    expect(referenceSpaceFor(['local', 'viewer']).type).toBe('local');
+  });
+
+  it('on a local space, raises the rig by the assumed eye height so the table stands on the floor', () => {
+    const local = referenceSpaceFor(['local', 'viewer']);
+    expect(local.rigHeight).toBe(ASSUMED_EYE_HEIGHT_M);
+    expect(ASSUMED_EYE_HEIGHT_M).toBeCloseTo(1.6);
+    // A head at the local origin then sees the table top (0.74 m) below eye level, as when standing.
+    expect(0 + local.rigHeight - TABLE.height).toBeGreaterThan(0.5);
   });
 });
 

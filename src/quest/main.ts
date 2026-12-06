@@ -8,6 +8,7 @@ import {
   buttonModel,
   describeError,
   detectSupport,
+  GRAPHICS_PAUSED,
   idleStatus,
   referenceSpaceFor,
   sessionInit,
@@ -25,6 +26,10 @@ export interface QuestTestHook {
   readonly mode: QuestMode | null;
   readonly support: Readonly<XRSupport>;
   readonly lastError: string | null;
+  /** True between webglcontextlost and webglcontextrestored. */
+  readonly contextLost: boolean;
+  /** The rig's height above the floor (0 on local-floor, the assumed eye height on local). */
+  readonly rigHeight: number;
 }
 
 declare global {
@@ -43,6 +48,9 @@ const state = {
   starting: false,
   support: { vr: false, ar: false } as XRSupport,
   lastError: null as string | null,
+  contextLost: false,
+  /** The status line to put back when the graphics return. */
+  statusBeforeLoss: '',
 };
 
 const canvas = document.getElementById('quest-canvas') as HTMLCanvasElement;
@@ -51,6 +59,11 @@ const arButton = document.getElementById('quest-enter-ar') as HTMLButtonElement;
 const statusLine = document.getElementById('quest-status') as HTMLElement;
 
 function setStatus(text: string): void {
+  // While the graphics are away the paused line stays; the newest message shows on their return.
+  if (state.contextLost) {
+    state.statusBeforeLoss = text;
+    return;
+  }
   statusLine.textContent = text;
 }
 
@@ -86,7 +99,8 @@ const rig = new THREE.Group();
 rig.name = 'quest-rig';
 const xrCamera = new THREE.PerspectiveCamera(70, 1, 0.05, 100);
 rig.add(xrCamera);
-rig.position.set(0, 0, TABLE.depth / 2 + 0.45);
+const RIG_HOME = new THREE.Vector3(0, 0, TABLE.depth / 2 + 0.45);
+rig.position.copy(RIG_HOME);
 scene.add(rig);
 
 const previewCamera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.05, 100);
@@ -124,11 +138,33 @@ const endDrag = (e: PointerEvent) => {
 canvas.addEventListener('pointerup', endDrag);
 canvas.addEventListener('pointercancel', endDrag);
 
-window.addEventListener('resize', () => {
-  if (renderer.xr.isPresenting) return; // the session owns the size while presenting
+/** Sizes the canvas and the preview camera to the window. */
+function fitPreview(): void {
   previewCamera.aspect = window.innerWidth / window.innerHeight;
   previewCamera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight, false);
+}
+
+window.addEventListener('resize', () => {
+  if (renderer.xr.isPresenting) return; // the session owns the size while presenting
+  fitPreview();
+});
+
+// three.js puts back the size from before the session in its own end handler, then fires
+// 'sessionend'; the window may have changed meanwhile, so fit it again after that.
+renderer.xr.addEventListener('sessionend', fitPreview);
+
+// The browser can take the GPU away (memory pressure, a driver reset). three.js stops drawing and
+// rebuilds on restore; the page says what is happening and the loop carries on afterwards.
+canvas.addEventListener('webglcontextlost', () => {
+  if (state.contextLost) return;
+  state.statusBeforeLoss = statusLine.textContent ?? '';
+  statusLine.textContent = GRAPHICS_PAUSED;
+  state.contextLost = true;
+});
+canvas.addEventListener('webglcontextrestored', () => {
+  state.contextLost = false;
+  setStatus(state.statusBeforeLoss);
 });
 
 function refreshButtons(): void {
@@ -161,16 +197,23 @@ async function startSession(mode: QuestMode): Promise<void> {
   try {
     // Requested straight from the click, so the browser sees the user gesture.
     session = await xr.requestSession(mode, sessionInit());
-    renderer.xr.setReferenceSpaceType(referenceSpaceFor(session.enabledFeatures));
+    // From here on an 'end' event always follows, and onSessionEnd tidies up.
     session.addEventListener('end', onSessionEnd, { once: true });
     state.mode = mode;
+    const space = referenceSpaceFor(session.enabledFeatures);
+    renderer.xr.setReferenceSpaceType(space.type);
+    rig.position.set(RIG_HOME.x, space.rigHeight, RIG_HOME.z);
     applyLook(mode);
     await renderer.xr.setSession(session);
-    setStatus(mode === 'immersive-vr' ? 'In VR.' : 'In passthrough.');
+    // The session may have ended while three.js was setting up (headset taken off, system menu).
+    if (renderer.xr.getSession() === session && state.mode === mode) {
+      setStatus(mode === 'immersive-vr' ? 'In VR.' : 'In passthrough.');
+    }
   } catch (err) {
     report(err);
-    if (session && state.mode) {
-      // The session opened but three.js could not use it: close it; onSessionEnd tidies up.
+    if (session) {
+      // Never leave a session open that the page cannot draw into. If it has already ended, its
+      // 'end' event has run onSessionEnd and end() rejects harmlessly.
       session.end().catch(() => undefined);
     } else {
       state.mode = null;
@@ -185,10 +228,8 @@ async function startSession(mode: QuestMode): Promise<void> {
 function onSessionEnd(): void {
   const hadError = state.lastError !== null;
   state.mode = null;
+  rig.position.copy(RIG_HOME);
   applyLook(null);
-  // three.js restores its own size and pixel ratio; match the preview camera to the window again.
-  previewCamera.aspect = window.innerWidth / window.innerHeight;
-  previewCamera.updateProjectionMatrix();
   if (!hadError) setStatus(idleStatus(state.support));
   refreshButtons();
 }
@@ -210,7 +251,7 @@ renderer.setAnimationLoop(() => {
     renderer.render(scene, xrCamera);
     state.xrViews = renderer.xr.getCamera().cameras.length;
   } else {
-    state.frames++;
+    if (!state.contextLost) state.frames++; // frames counts pictures actually drawn
     renderer.render(scene, previewCamera);
   }
 });
@@ -237,6 +278,12 @@ if (import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD) {
     },
     get lastError() {
       return state.lastError;
+    },
+    get contextLost() {
+      return state.contextLost;
+    },
+    get rigHeight() {
+      return rig.position.y;
     },
   });
   Object.defineProperty(window, '__MOUTHLIFE_QUEST__', { value: hook, configurable: false, writable: false });
