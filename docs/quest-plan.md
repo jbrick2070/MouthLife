@@ -192,6 +192,11 @@ dispose (which would end an XR session). `CityFinaleOverlay` supplies the host, 
 Skip, pause and song changes on a 2D canvas. The show is a diorama (relief bent at radius 70), so
 the flight stays in front of it. Plan:
 
+- **Clock owner:** `src/quest/finale/QuestFinaleDirector` owns the show's elapsed time from the XR
+  frame clock, drives the extracted scene's update, the song and cue playback, and the rig along the
+  flight, and pauses all of them together on XR `visibilitychange` or headset removal. The lead-in
+  hands off to the shared show at cue zero; the ending's song yields to the lullaby at 60 s as
+  `endingNotePlaysOverSong` requires.
 - Extract scene construction and the time-driven update from the camera; each host keeps its own
   renderer; the Quest moves the rig along the flight and never calls `forceContextLoss()` on the XR
   renderer. `finale3d.ts` and `cityFinale.ts` (Swift checksum twins) do not change.
@@ -211,16 +216,21 @@ decision moves forward (Q5) so less work is built before it.
 | # | Slice | Where | Exit |
 | --- | --- | --- | --- |
 | Q0 | **Quest build skeleton.** §3.2 isolation; `quest.html`, `src/quest/main.ts`, `dev:quest` / `build:quest`, `public-quest/`, `dist-quest/` ignored; WebGL2 renderer with XR enabled; Enter VR / passthrough buttons only where supported; desktop preview camera otherwise; IWER in dev and the browser script only. | desk | `tsc` clean; all existing tests pass; import-walk guard; `dist/` file list unchanged and `dist-quest/` has no web `sw.js`, manifest or IWER; browser script: preview loads with no errors, an emulated session starts, renders, ends and the preview recovers. |
-| Q1 | **Made world, rig and tabletop city.** Sky, table, XR lighting; any cartridge at identity with the rig fitted from its extents (Pulp Rescue's 32×32 board under Toronto's 64-wide skyline; a city with no art falls back cleanly); the Quest stage presenter (plaque visible); city picker in the preview. | desk | Unit tests: rig fit for all six cartridges plus a synthetic future one; table point → grid cell. Browser script: each city renders with plaque visible, no errors; front, oblique and rear views checked. |
+| Q1 | **Made world, rig and tabletop city.** Sky, table, XR lighting; any cartridge at identity with the rig fitted from its extents (Pulp Rescue's 32×32 board under Toronto's 64-wide skyline; a city with no art falls back cleanly); the Quest stage presenter (plaque visible); city picker in the preview. | desk | Unit tests: rig fit for all six cartridges plus a synthetic future one; table point → grid cell. Browser script: each city renders with plaque visible, no errors; front, oblique and rear views checked; the city is not fogged or flat from the seated view (the Quest presenter sets its own `uDepthCue` and `uHeadlamp` for the giant-scale rig). |
 | Q2 | **Driving.** Fixed-step loop; §3.4 input (gamepad, keyboard in preview); scrub, Floss Zip, rinse, Disclose, Surge; HYDRA-1 and entities; zone bar and goal line as a world panel; Quest save keys; `mission:complete` handling. | desk | Unit tests for §3.4 (rotated table, opposite sides, looking down, latch/consume, source loss) and the loop. Browser script with IWER: drive Toronto to a seal through emulated gamepad input, observing `district:sealed` and the visible zone, skyline and goal change; scrubbing one patch cleans that patch. |
-| Q3 | **Session life.** Recenter, exit, pause on XR `visibilitychange`, no time jump on return, audio follows, VR ↔ passthrough switch keeps the run. | desk, then headset | Unit tests; IWER `visibilitychange`; on headset: enter, exit, re-enter twice. |
+| Q3 | **Session life.** Recenter, exit, pause on XR `visibilitychange`, no time jump on return, audio follows, VR ↔ passthrough switch keeps the run. | desk, then headset | Unit tests; IWER `visibilitychange`; a refused second session request (VR ↔ passthrough needs a fresh gesture) leaves the run paused, not lost; on headset: enter, exit, re-enter twice. |
 | Q4 | **Headset day 1–2** (owner unboxes the Quest). HTTPS preview in the Quest browser; table height and scale; frame times on Quest 3 (`updateTargetFrameRate(72)` checked); storage behaviour (eviction, reinstall) checked early because the save depends on it. | headset | Run log. |
 | Q5 | **Engine comparison, early.** A Toronto "beauty corner" and a short flight passage in WebXR and in a Unity URP slice, Quest 3S after a 15-minute warm-up. | headset | Frame times (72 fps, 13.9 ms) and the owner's choice by eye. Decides the engine before Ride inside, Practice and the finale. |
 | Q6 | **Ride inside** with the comfort rules, blink zips, tight-space narrowing, dash city model, return to table. | desk + headset | Comfort ladder; no roll, pitch or shake in code (test). |
 | Q7 | **Practice**: brush and floss pick, See inside (temporary per-surface contact data), Free modes, Practice Ritual, badges. Mirror convention stated (the wearer's upper right is on their right, as in the coach); hand motion maps so a short real stroke is a short stroke on the model; rinse a separate exercise; a dental reviewer checks the animations. | desk + headset | Coach timing reused unchanged (test); practice never writes brushing records (test). |
-| Q8 | **Finale flight** per §3.6. | desk + headset | Existing finale tests unchanged on both editions; every city yields a safe flight path (test); owner flies Toronto. |
+| Q8 | **Finale flight** per §3.6. | desk + headset | Existing finale tests unchanged on both editions; every city yields a safe flight path (test); the lead-in hands off at cue zero and the ending song yields to the lullaby at 60 s (test); pause on visibility loss stops visuals and audio together; owner flies Toronto. |
 | Q9 | Every city through Ride inside and the flight; Home, settings, all languages, accessibility; shared stage-presenter extraction if the web route won. | desk + headset | Full campaign on headset; translations complete. |
 | Q10 | Store package: own manifest and offline scope, installed offline, storage survives an update, Mixed Ages launch age-category handling, listing, comfort rating. | headset | Store submission checklist. |
+
+**Engine branch at Q5.** Q6 to Q10 as written assume the web route wins. If Unity wins, a Unity
+plan (data export from the shared sources, the C# sim port against the TypeScript fixtures, the
+importer for new cities, Unity versions of Q6 to Q10 and Unity store packaging) replaces them and
+goes through the same review before Q6 starts.
 
 Q4 onward needs the Quest. Q5 also needs a Quest 3S (borrow or buy). Comfort testing needs four
 to six testers of different ages, with their or their family's agreement.
