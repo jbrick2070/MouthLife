@@ -1623,7 +1623,7 @@ function checkBuildFiles(dir, { hookExpected }) {
   check(`${BUILD.dir}/: made-up test city ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withTestCity.length > 0 : withTestCity.length === 0, withTestCity.join(' '));
   check(`${BUILD.dir}/: test hook ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withHook.length > 0 : withHook.length === 0, withHook.join(' '));
   // What the hook drives (main.ts's TEST_HOOKS statements) goes with it.
-  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown/;
+  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock/;
   const withTestOnly = files.filter((f) => testOnly.test(bytes[f] ?? ''));
   check(
     `${BUILD.dir}/: test-only code (hideFloss, throwFrame, throwOnce, frameLog, xrOccluded, holdSim, placeProbe, smartZipMouth) ${hookExpected ? 'present' : 'absent'}`,
@@ -2027,6 +2027,19 @@ async function cabSealChecks(page, label) {
   // skyline (left) and zone 2's (right). Only light pixels the left eye sees unhidden in both pictures
   // are measured (a colony restored by the seal grows and can stand in front of a light).
   const POSE = { x: 12.5, z: 18, heading: -1.45 };
+  // Both pictures are drawn at one moment of the render clock, so the skyline's twinkle, its blinking
+  // beacons, streetcars and clock hands, and the enamel's shimmer stand exactly as they did. The moment
+  // is 10 minutes ahead of now: the seal (a few minutes at most) starts before it, so its sweep is long
+  // over, and nothing stamped by the clock while driving (foam, the seal) is younger than it.
+  const moment = (await q2(page, () => window.__MOUTHLIFE_QUEST__.pinVisualClock(null))) + 600;
+  /** One picture at the pinned moment (frames still run, so the cab and the lights' levels settle). */
+  const pinnedShot = async (name) => {
+    await q2(page, (t) => window.__MOUTHLIFE_QUEST__.pinVisualClock(t), moment);
+    await xrFrames(page, 4);
+    const png = await shoot(page, name);
+    const at = await q2(page, () => window.__MOUTHLIFE_QUEST__.pinVisualClock(null));
+    return { png, at };
+  };
   await setHead(page, { ...CAB_HEAD, pitch: -0.12 });
   await seatAt(page, POSE.x, POSE.z, POSE.heading);
   const dash0 = (await cabState(page)).dash;
@@ -2035,7 +2048,7 @@ async function cabSealChecks(page, label) {
   const goalBox = await eyeBox(page, panelPoints(dash0.corners, dash0.boxes.goal), 2);
   const lights0 = await seenLightPixels(page, zones);
   check(`${label}: the dash and zones 1 and 2's skyline lights are in view from the cab`, segBoxes.every((b) => b.inView) && goalBox.inView && lights0[0].size >= 10 && lights0[1].size >= 10, `light pixels seen ${lights0.map((l) => l.size).join('/')}`);
-  const beforeSeal = await shoot(page, 'cab-before-seal');
+  const { png: beforeSeal, at: beforeAt } = await pinnedShot('cab-before-seal');
   // Drive: back to the start, a Full sweep with the trigger held, held on the seal.
   await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
   await setHead(page, CAB_HEAD);
@@ -2059,7 +2072,9 @@ async function cabSealChecks(page, label) {
   await q2(page, () => window.__MOUTHLIFE_QUEST__.holdVisuals(false));
   await page.waitForTimeout(2500);
   const dash1 = (await cabState(page)).dash;
-  const afterSeal = await shoot(page, 'cab-after-seal');
+  const { png: afterSeal, at: afterAt } = await pinnedShot('cab-after-seal');
+  const stillOverlay = (await cabState(page)).cab.overlay;
+  check(`${label}: both pictures at one moment of the render clock, nothing over the view`, beforeAt === moment && afterAt === moment && stillOverlay.vignette < 0.01 && stillOverlay.fade === 0, `render clock ${beforeAt} and ${afterAt} (pinned ${moment}), vignette ${stillOverlay.vignette.toFixed(3)}, fade ${stillOverlay.fade}`);
   check(`${label}: the dash's goal after the seal`, dash1.goal.includes('Restore 7 colonies') && dash1.segments[0].sealed && !dash1.segments[1].sealed && !dash1.segments[2].sealed, dash1.goal);
   const [seg1, seg2, seg3] = await boxChange(page, beforeSeal, afterSeal, segBoxes);
   check(`${label}: on screen, the dash's zone segment 1 changes and segment 3 does not`, seg1 >= 60 && seg3 <= 12, `segment changes ${seg1}, ${seg2}, ${seg3}`);
@@ -2079,7 +2094,8 @@ async function cabSealChecks(page, label) {
 
 /**
  * The skyline lights' pixels from the cab, by zone: points on each light mesh that the left eye sees
- * unhidden (nothing more than 0.3 units short of the point), as 3-pixel boxes keyed by mesh and point.
+ * unhidden (nothing more than 0.3 units short of the point, nor of four points 2 pixels round it), as
+ * 3-pixel boxes keyed by mesh and point.
  * From the seat the lights are near and their merged meshes wide, so a whole-mesh box would not fit
  * the view; these are the lights' own pixels.
  */
@@ -2092,14 +2108,31 @@ async function seenLightPixels(page, zones) {
     const zi = zones.findIndex((z) => cx >= z.minX && cx < z.maxX);
     if (zi >= 0) list.forEach((p, j) => flat.push({ p, zi, key: `${i}:${j}` }));
   });
-  const ndc = (await bothEyes(page, flat.map((f) => f.p)))[0].ndc;
-  const hits = await q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrFirstHit(pts, 0), flat.map((f) => f.p));
+  const eyes = await bothEyes(page, flat.map((f) => f.p));
+  const ndc = eyes[0].ndc;
+  // Each point and four more about 2 pixels round it (across the eye's ray): a germ or a colony that
+  // covers any of them would change the point's box, so all five must be unhidden.
+  const e = eyes[0].eye;
+  const ring = flat.flatMap(({ p }) => {
+    const d = { x: p.x - e.x, y: p.y - e.y, z: p.z - e.z };
+    const len = Math.hypot(d.x, d.y, d.z);
+    const r = { x: -d.z, y: 0, z: d.x };
+    const rl = Math.hypot(r.x, r.z) || 1;
+    const right = { x: r.x / rl, y: 0, z: r.z / rl };
+    const up = { x: right.y * d.z - right.z * d.y, y: right.z * d.x - right.x * d.z, z: right.x * d.y - right.y * d.x };
+    const ul = Math.hypot(up.x, up.y, up.z) || 1;
+    const k = len * 0.004;
+    const at = (a, b) => ({ x: p.x + (right.x * a + (up.x / ul) * b) * k, y: p.y + (right.y * a + (up.y / ul) * b) * k, z: p.z + (right.z * a + (up.z / ul) * b) * k });
+    return [p, at(1, 0), at(-1, 0), at(0, 1), at(0, -1)];
+  });
+  const ringHits = await q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrFirstHit(pts, 0), ring);
+  const hidden = flat.map((_f, k) => ringHits.slice(k * 5, k * 5 + 5).some((h) => h && h.gap > 0.3));
   const out = zones.map(() => new Map());
   const seenPx = new Set();
   flat.forEach((f, k) => {
     const n = ndc[k];
     if (Math.abs(n.x) > 0.97 || Math.abs(n.y) > 0.97 || n.z <= -1 || n.z >= 1) return;
-    if (hits[k] && hits[k].gap > 0.3) return;
+    if (hidden[k]) return;
     const px = toPx(n);
     const cell = `${Math.round(px.x / 3)},${Math.round(px.y / 3)}`;
     if (seenPx.has(cell)) return;

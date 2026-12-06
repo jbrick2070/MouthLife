@@ -163,6 +163,13 @@ export interface QuestTestHook {
   /** Test only: stops the render clock (effects stay at their current moment) or lets it run. */
   holdVisuals(on: boolean): void;
   /**
+   * Test only: sets the render clock the effects read to `sec` on every frame (the skyline's streetcar,
+   * clock hands and beacon included), or lets it follow the frame time again (null). Unlike holdVisuals,
+   * frames still advance (the cab still settles), so two pictures taken minutes apart share one moment.
+   * Returns the render clock as it stood (seconds).
+   */
+  pinVisualClock(sec: number | null): number;
+  /**
    * Test only: holds the sim and the render clock straight after the step that emits `type`, or, for
    * `zip:ended`, the step where a Floss Zip lands HYDRA-1.
    */
@@ -387,7 +394,7 @@ const t = (english: string) => uiTranslator.t(english);
 /** Reduce Motion: a city starts at the table instead of in the cab. */
 const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 /** Test hooks: sim stepping and the render clock can be held (dev and test builds only). */
-const held = { sim: false, visuals: false, on: null as string | null, hideFloss: false, throwFrame: false };
+const held = { sim: false, visuals: false, on: null as string | null, hideFloss: false, throwFrame: false, visualAt: null as number | null };
 /** The render clock the effects read (seconds); it stands still while the test hook holds the visuals. */
 let renderNowSec = 0;
 let stepsTaken = 0;
@@ -964,6 +971,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     visualsHeld = held.visuals;
   }
   if (!visualsHeld) renderNowSec = timeMs / 1000;
+  if (TEST_HOOKS) {
+    if (held.visualAt !== null) renderNowSec = held.visualAt;
+  }
   const frameDt = visualsHeld ? 0 : rawDt;
   panelClock += rawDt;
   // The map switch: the view changes on the frame after a fully closed one has been drawn.
@@ -1246,6 +1256,16 @@ if (TEST_HOOKS) {
         return true;
       };
       const writesDepth = (m: THREE.Material | THREE.Material[]) => (Array.isArray(m) ? m : [m]).some((x) => x.visible && x.depthWrite && x.depthTest);
+      // An instanced mesh (germs, colonies, crystals, bristle tufts) keeps the bounding sphere it had on
+      // its first raycast, and three.js tests that before any instance: it would miss every instance
+      // that has moved since. Measure them where they are now.
+      scene.traverse((o) => {
+        const inst = o as THREE.InstancedMesh;
+        if (inst.isInstancedMesh) {
+          inst.computeBoundingSphere();
+          inst.computeBoundingBox();
+        }
+      });
       const ray = new THREE.Raycaster();
       return points.map((p) => {
         const to = new THREE.Vector3(p.x, p.y, p.z);
@@ -1433,6 +1453,11 @@ if (TEST_HOOKS) {
     },
     holdVisuals(on: boolean) {
       held.visuals = on;
+    },
+    pinVisualClock(sec: number | null) {
+      const now = renderNowSec;
+      held.visualAt = sec;
+      return now;
     },
     holdOn(type: string) {
       held.on = type;
