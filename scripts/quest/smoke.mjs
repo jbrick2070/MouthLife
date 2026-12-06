@@ -27,6 +27,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join, relative } from 'node:path';
 import { loadPlaywright, ROOT } from '../ms-store/browser.mjs';
+import { ALLOWED_QUEST_FILES, TEXT_FILE } from './allowedFiles.mjs';
 
 const RUN = process.argv.includes('--dist-test') ? 'dist-test' : process.argv.includes('--dist') ? 'dist' : 'dev';
 const BUILD = { dist: { dir: 'dist-quest', mode: 'quest', npm: 'build:quest' }, 'dist-test': { dir: 'dist-quest-test', mode: 'quest-test', npm: 'build:quest:test' } }[RUN];
@@ -34,14 +35,6 @@ const CHROMIUM_ARGS = ['--mute-audio', '--use-angle=swiftshader', '--enable-unsa
 const VIEWPORT = { width: 960, height: 600 };
 const RESIZED = { width: 800, height: 500 };
 const IWER_UMD = join(ROOT, 'node_modules/iwer/build/iwer.min.js');
-
-/** Everything a Quest build may hold (same list as tests/questIsolation.test.ts). */
-const ALLOWED_FILES = [
-  /^quest\.html$/,
-  /^quest-icon\.svg$/,
-  /^assets\/(quest|three)-[A-Za-z0-9_-]{8}\.js$/,
-  /^music\/[^/]+\.(m4a|mp3|aac|wav|ogg)$/,
-];
 
 const results = [];
 function check(name, ok, detail = '') {
@@ -191,15 +184,15 @@ function listFiles(dir) {
 /** The build's files: only the expected ones, no IWER, and the hook only in the test build. */
 function checkBuildFiles(dir, { hookExpected }) {
   const files = listFiles(dir).map((p) => relative(dir, p));
-  const unexpected = files.filter((f) => !ALLOWED_FILES.some((re) => re.test(f)));
+  const unexpected = files.filter((f) => !ALLOWED_QUEST_FILES.some((re) => re.test(f)));
   check(`${BUILD.dir}/: only the page, its icon, its scripts and the music`, unexpected.length === 0, unexpected.join(' '));
   const banned = files.filter((f) => /(^|\/)(sw\.js|manifest\.webmanifest)$/i.test(f));
   check(`${BUILD.dir}/: no sw.js or manifest.webmanifest`, banned.length === 0, banned.join(' '));
-  // Every file's bytes, audio included (latin1 makes any byte sequence searchable).
-  const bytes = Object.fromEntries(files.map((f) => [f, readFileSync(join(dir, f), 'latin1')]));
-  const iwer = files.filter((f) => /iwer/i.test(f) || /iwer/i.test(bytes[f]));
+  // Every text file's contents (scripts, page, icon); audio bytes could match by chance.
+  const bytes = Object.fromEntries(files.filter((f) => TEXT_FILE.test(f)).map((f) => [f, readFileSync(join(dir, f), 'utf8')]));
+  const iwer = files.filter((f) => /iwer/i.test(f) || /iwer/i.test(bytes[f] ?? ''));
   check(`${BUILD.dir}/: no file contains iwer`, iwer.length === 0, iwer.join(' '));
-  const withHook = files.filter((f) => bytes[f].includes('__MOUTHLIFE_QUEST__'));
+  const withHook = files.filter((f) => (bytes[f] ?? '').includes('__MOUTHLIFE_QUEST__'));
   check(`${BUILD.dir}/: test hook ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withHook.length > 0 : withHook.length === 0, withHook.join(' '));
   const web = new Set(readdirSync(join(ROOT, 'public')));
   const copied = files.filter((f) => !f.includes('/') && web.has(f));

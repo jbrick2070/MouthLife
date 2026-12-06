@@ -1,9 +1,10 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, extname, join, relative, resolve } from 'node:path';
 import type { ConfigEnv, UserConfig } from 'vite';
 import { describe, expect, it } from 'vitest';
 import viteConfig from '../vite.config';
+import { ALLOWED_QUEST_FILES, TEXT_FILE } from '../scripts/quest/allowedFiles.mjs';
 
 // Quest slice Q0 (docs/quest-plan.md §3.2): MouthLife for Quest is a separate entry. Nothing the
 // web page loads may reach src/quest/, and the Quest build has its own input, output folder and
@@ -16,7 +17,8 @@ const CODE = /\.(ts|tsx|js|mjs)$/;
 /**
  * Every module specifier written in a source file: static, re-export, side-effect and dynamic
  * imports (with any `?url` / `?worker` / `?raw` query), plus file references Vite bundles without
- * an import: `new URL('…', import.meta.url)` and `new Worker('…')` / `new SharedWorker('…')`.
+ * an import: `new URL('…', import.meta.url)` (quoted or a plain template) and `new Worker('…')` /
+ * `new SharedWorker('…')`.
  */
 function specifiers(source: string): string[] {
   const out: string[] = [];
@@ -24,11 +26,16 @@ function specifiers(source: string): string[] {
     /\b(?:import|export)\s[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]/g,
     /\bimport\s*['"]([^'"]+)['"]/g,
     /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
-    /\bnew\s+URL\s*\(\s*['"]([^'"]+)['"]\s*,\s*import\.meta\.url\s*\)/g,
+    /\bnew\s+URL\s*\(\s*['"`]([^'"`]+)['"`]\s*,\s*import\.meta\.url\s*\)/g,
     /\bnew\s+(?:Shared)?Worker\s*\(\s*['"]([^'"]+)['"]/g,
   ];
   for (const re of patterns) for (const m of source.matchAll(re)) out.push(m[1]);
   return out;
+}
+
+/** The specifiers written as `new URL('…', import.meta.url)` (often pictures, not code). */
+function urlSpecifiers(source: string): Set<string> {
+  return new Set([...source.matchAll(/\bnew\s+URL\s*\(\s*['"`]([^'"`]+)['"`]\s*,\s*import\.meta\.url\s*\)/g)].map((m) => m[1]));
 }
 
 /** The quoted patterns of each `import.meta.glob(...)` call. */
@@ -40,8 +47,14 @@ function globPatterns(source: string): string[] {
   return out;
 }
 
-function resolveRelative(fromFile: string, spec: string): string | null {
-  const base = resolve(dirname(fromFile), spec.split('?')[0]);
+/** Where a specifier points before extensions are tried: `/x` is the project root's, as in Vite. */
+function specifierPath(fromFile: string, spec: string, root: string): string {
+  const path = spec.split('?')[0];
+  return path.startsWith('/') ? join(root, path) : resolve(dirname(fromFile), path);
+}
+
+function resolveSpecifier(fromFile: string, spec: string, root: string): string | null {
+  const base = specifierPath(fromFile, spec, root);
   for (const candidate of [base, `${base}.ts`, `${base}.tsx`, join(base, 'index.ts')]) {
     if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
   }
@@ -65,7 +78,7 @@ function expandGlob(fromFile: string, pattern: string): string[] {
  * points into `questDir` is recorded even when no such file exists (a `new URL` or worker path to a
  * file not written yet still counts), so a guard on the result cannot be dodged by a typo.
  */
-function walk(entry: string, questDir = QUEST_DIR, strict = true): Set<string> {
+function walk(entry: string, questDir = QUEST_DIR, strict = true, root = ROOT): Set<string> {
   const seen = new Set<string>();
   const queue = [entry];
   while (queue.length) {
@@ -74,13 +87,18 @@ function walk(entry: string, questDir = QUEST_DIR, strict = true): Set<string> {
     seen.add(file);
     if (!CODE.test(file)) continue; // json, css, pictures: reached, but import nothing
     const source = readFileSync(file, 'utf8');
+    const urls = urlSpecifiers(source);
     for (const spec of specifiers(source)) {
-      if (!spec.startsWith('.')) continue; // packages and virtual modules
-      const raw = resolve(dirname(file), spec.split('?')[0]);
+      if (!spec.startsWith('.') && !spec.startsWith('/')) continue; // packages and virtual modules
+      const raw = specifierPath(file, spec, root);
       if (raw === questDir || raw.startsWith(questDir + '/')) seen.add(raw);
-      const target = resolveRelative(file, spec);
+      const target = resolveSpecifier(file, spec, root);
       if (!target) {
-        if (strict) throw new Error(`${relative(ROOT, file)}: cannot resolve ${spec}`);
+        // A picture or other asset named by new URL(...) may live elsewhere (a public folder);
+        // only code must resolve. A hit under the Quest folder was recorded above either way.
+        const ext = extname(raw);
+        const asset = urls.has(spec) && ext !== '' && !CODE.test(ext);
+        if (strict && !asset) throw new Error(`${relative(ROOT, file)}: cannot resolve ${spec}`);
         continue;
       }
       queue.push(target);
@@ -127,16 +145,24 @@ describe('the web entry never reaches the Quest code', () => {
         workerQuery: "import W from './quest/f?worker';",
         urlQuery: "import u from './quest/g.ts?url';",
         missingUrl: "const u = new URL('./quest/not-yet.ts', import.meta.url);",
+        templateUrl: 'const u = new URL(`./quest/d.ts`, import.meta.url);',
+        rootAbsolute: "import { x } from '/quest/a';",
+        missingPicture: "const u = new URL('./quest/later.png', import.meta.url);",
       };
       for (const [name, line] of Object.entries(cases)) {
         const entry = join(root, `${name}.ts`);
         writeFileSync(entry, `${line}\n`);
         // Not strict: the last case names a file that does not exist (the real walk would throw).
-        const reached = walk(entry, join(root, 'quest'), false);
+        const reached = walk(entry, join(root, 'quest'), false, root);
         expect(inQuest(reached, join(root, 'quest')).length, name).toBeGreaterThan(0);
       }
       expect(specifiers(cases.url)).toEqual(['./quest/d.ts']);
       expect(specifiers(cases.worker)).toEqual(['./quest/e.ts']);
+      expect(specifiers(cases.templateUrl)).toEqual(['./quest/d.ts']);
+      // Strict mode: a missing picture named by new URL is recorded without throwing; missing code throws.
+      const picture = walk(join(root, 'missingPicture.ts'), join(root, 'quest'), true, root);
+      expect(inQuest(picture, join(root, 'quest'))).toEqual([join(root, 'quest', 'later.png')]);
+      expect(() => walk(join(root, 'missingUrl.ts'), join(root, 'quest'), true, root)).toThrow(/cannot resolve/);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -209,13 +235,6 @@ describe('vite.config.ts', () => {
 // The release gate is `node scripts/quest/smoke.mjs --dist`; this repeats its file checks whenever a
 // Quest build happens to be present, so a stale or polluted dist-quest/ shows up in `npm test` too.
 const DIST_QUEST = join(ROOT, 'dist-quest');
-const ALLOWED_IN_DIST_QUEST = [
-  /^quest\.html$/,
-  /^quest-icon\.svg$/,
-  /^assets\/(quest|three)-[A-Za-z0-9_-]{8}\.js$/,
-  /^music\/[^/]+\.(m4a|mp3|aac|wav|ogg)$/,
-];
-
 function listFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((f) => {
     const p = join(dir, f);
@@ -223,19 +242,30 @@ function listFiles(dir: string): string[] {
   });
 }
 
+it('the smoke script checks builds against the same shared allow-list', () => {
+  const smoke = readFileSync(join(ROOT, 'scripts', 'quest', 'smoke.mjs'), 'utf8');
+  expect(smoke).toContain("import { ALLOWED_QUEST_FILES, TEXT_FILE } from './allowedFiles.mjs';");
+  expect(smoke).toMatch(/!ALLOWED_QUEST_FILES\.some\(/);
+  // No second list of build files kept by hand.
+  expect(smoke).not.toMatch(/\^quest\\\.html\$/);
+});
+
 describe.skipIf(!existsSync(join(DIST_QUEST, 'quest.html')))('dist-quest/ (skipped when absent: run npm run build:quest)', () => {
   const files = existsSync(DIST_QUEST) ? listFiles(DIST_QUEST).map((p) => relative(DIST_QUEST, p)) : [];
 
   it('holds only the page, its icon, its two scripts and the music', () => {
-    expect(files.filter((f) => !ALLOWED_IN_DIST_QUEST.some((re) => re.test(f)))).toEqual([]);
+    expect(files.filter((f) => !ALLOWED_QUEST_FILES.some((re) => re.test(f)))).toEqual([]);
     expect(files).not.toContain('sw.js');
     expect(files).not.toContain('manifest.webmanifest');
   });
 
   it('no file mentions IWER or the test hook', () => {
+    // Text files only: audio bytes could spell anything by chance.
     const hits = files.filter((f) => {
-      const bytes = readFileSync(join(DIST_QUEST, f), 'latin1');
-      return /iwer/i.test(bytes) || bytes.includes('__MOUTHLIFE_QUEST__');
+      if (/iwer/i.test(f)) return true;
+      if (!TEXT_FILE.test(f)) return false;
+      const text = readFileSync(join(DIST_QUEST, f), 'utf8');
+      return /iwer/i.test(text) || text.includes('__MOUTHLIFE_QUEST__');
     });
     expect(hits).toEqual([]);
   });

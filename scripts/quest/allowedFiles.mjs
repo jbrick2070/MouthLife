@@ -1,0 +1,12 @@
+// Everything a Quest build (dist-quest/ or dist-quest-test/) may hold. Shared by
+// scripts/quest/smoke.mjs and tests/questIsolation.test.ts so the two lists cannot drift apart.
+
+export const ALLOWED_QUEST_FILES = [
+  /^quest\.html$/,
+  /^quest-icon\.svg$/,
+  /^assets\/(quest|three)-[A-Za-z0-9_-]{8}\.js$/,
+  /^music\/[^/]+\.(m4a|mp3|aac|wav|ogg)$/,
+];
+
+/** Files whose bytes are text worth scanning for banned names (never the audio). */
+export const TEXT_FILE = /\.(js|html|css|json|svg)$/i;

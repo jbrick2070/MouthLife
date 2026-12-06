@@ -101,4 +101,3 @@ export function describeError(err: unknown): string {
 
 /** Status lines while the browser has taken the 3D graphics away and after they return. */
 export const GRAPHICS_PAUSED = 'Graphics paused. They will come back in a moment.';
-

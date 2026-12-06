@@ -163,6 +163,7 @@ canvas.addEventListener('webglcontextlost', () => {
   state.contextLost = true;
 });
 canvas.addEventListener('webglcontextrestored', () => {
+  if (!state.contextLost) return;
   state.contextLost = false;
   setStatus(state.statusBeforeLoss);
 });
