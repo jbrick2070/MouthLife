@@ -15,7 +15,9 @@
 import * as THREE from 'three';
 import { HYDRA_COLORS } from '../../engine/render/EntityBatchRenderer';
 import { CabPaint } from './cabMaterials';
+import { CabLamps, lampPieces } from './cabLamps';
 import { buildBinnacle, buildCabBody, buildFrame, buildShelf, buildTub, joinPieces, type CabBody } from './cabParts';
+import { fivePointStarShape } from './fivePointStar';
 import { vignetteInnerDeg } from './comfort';
 
 export type GlassMode = 'canopy' | 'porthole';
@@ -108,6 +110,8 @@ export class CabShell {
   readonly paint = new CabPaint();
   /** G1.3: the static shell, merged (one mesh per paint; owns its geometry and the livery atlas). */
   readonly body: CabBody;
+  /** G1.4: the headlamp lenses, the antenna star and the gauge jewels, and their halos. */
+  readonly lamps: CabLamps;
   /** Scratch vectors for setBoom and showReticle, which run every frame and allocate nothing. */
   private readonly boomDir = new THREE.Vector3();
   private readonly reticleGround = new THREE.Vector3();
@@ -131,8 +135,11 @@ export class CabShell {
     // pods, spools and nose; the pillars and roof ring; the dash binnacle round the cards) merged into one
     // mesh per paint, drawn first and never culled, as the parts were. A ray that meets it still names
     // the part (body.partOf).
-    this.body = buildCabBody(joinPieces(buildShelf(D), buildTub(), buildFrame(D), buildBinnacle(D)), paint, SHELL_ORDER);
+    this.body = buildCabBody(joinPieces(buildShelf(D), buildTub(), buildFrame(D), buildBinnacle(D), lampPieces()), paint, SHELL_ORDER);
     g.add(this.body.group);
+    // G1.4: the lamps on the headlamp pods, the antenna and the gauge hood (their housings are in the body).
+    this.lamps = new CabLamps(SHELL_ORDER);
+    g.add(this.lamps.group);
 
     // The boom and its collar: placed each frame by setBoom().
     this.boom = part(new THREE.CylinderGeometry(0.032, 0.04, 1, 10), neck, 'cab-boom');
@@ -206,14 +213,7 @@ export class CabShell {
     disc.name = 'reticle-halo';
     const rim = new THREE.Mesh(new THREE.RingGeometry(0.84, 1, 40), teal);
     rim.name = 'reticle-rim';
-    const star = new THREE.Shape();
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
-      const r = i % 2 === 0 ? 0.62 : 0.25;
-      if (i === 0) star.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-      else star.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-    }
-    const starMesh = new THREE.Mesh(new THREE.ShapeGeometry(star), teal);
+    const starMesh = new THREE.Mesh(new THREE.ShapeGeometry(fivePointStarShape(0.62, 0.25)), teal);
     starMesh.name = 'reticle-star';
     disc.renderOrder = 949;
     this.marker.add(disc, rim, starMesh);
@@ -322,8 +322,8 @@ export class CabShell {
     for (const root of [this.group, this.reticle]) {
       root.traverse((o) => {
         const mesh = o as THREE.Mesh;
-        // The merged body releases its own geometry and livery.
-        if (o.parent === this.body.group) return;
+        // The merged body releases its own geometry and livery, the lamps theirs.
+        if (o.parent === this.body.group || o.parent === this.lamps.group) return;
         if (mesh.geometry) seen.add(mesh.geometry);
         // The painted materials and their matcaps belong to the paint, which releases them once.
         const m = mesh.material as THREE.Material | undefined;
@@ -335,6 +335,7 @@ export class CabShell {
     this.overlayMaterial.dispose();
     for (const r of seen) r.dispose();
     this.body.dispose();
+    this.lamps.dispose();
     this.paint.dispose();
   }
 }

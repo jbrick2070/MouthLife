@@ -1,0 +1,356 @@
+// G1.4: lights HYDRA-1 owns. Two headlamp pods on short arms off the nose's front, a short antenna on
+// the roof ring's front with a five-point-star lamp on top, and three jewel lamps on the gauge hood that
+// mirror the gauges (Surge, floss ready, the city's meter) for the corner of the eye. Each lens, the
+// star and the jewels carry a soft round halo.
+//
+// The housings, arms and antenna mast are raw parts (by paint) that join the merged shell. The lamps
+// themselves are one emissive mesh (lenses, star and jewels merged; each lamp's colour in its own
+// vertex range, rewritten when it changes), and the halos one instanced draw of eye-facing quads with a
+// round falloff: additive, depth-tested, never writing depth, each at most 4° across from the seat. No
+// bloom pass.
+//
+// The star pulses slowly (0.85 + 0.15 sin(1.6 t)), held at 1 under Reduce Motion; it turns gold for a
+// second when a district seals and when Surge fills (a colour change, so Reduce Motion keeps it). The
+// jewels read the same GaugeModel the dash draws: no new read of the sim.
+
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { HYDRA_COLORS } from '../../engine/render/EntityBatchRenderer';
+import type { GaugeModel } from '../panel/panelModel';
+import type { PiecesByKind } from './cabParts';
+import { gaugeHoodTop } from './cabParts';
+import { fivePointStar, fivePointStarShape } from './fivePointStar';
+
+/** Where the lamps sit (cab frame, metres) and how big they are. */
+export const LAMPS = {
+  /** The headlamp pods: centres (±x), their housings' radius and length, and the lens dome's radius. */
+  pod: { x: 0.3, y: -0.78, z: -0.7, radius: 0.03, length: 0.06, lens: 0.026 },
+  /** Where each pod's arm leaves the nose. */
+  arm: { x: 0.2, y: -0.85, z: -0.555, radius: 0.008 },
+  /** The antenna: its foot on the roof ring's front, its height, and the star on top (radii, depth). */
+  antenna: { y: 0.4, z: -0.58, height: 0.06, radius: 0.004, outer: 0.024, inner: 0.011, depth: 0.008 },
+  /** The jewels on the gauge hood: their radius and spacing. */
+  jewel: { radius: 0.0075, spacing: 0.055 },
+} as const;
+
+/** The halos' diameters from the calibrated eye, degrees (the guard is 4°). */
+export const HALO_DEG = { lens: 3.8, star: 3.8, jewel: 2.4 } as const;
+/** The star's slow pulse, and how long the gold flash lasts. */
+export const STAR_PULSE = { base: 0.85, swing: 0.15, speed: 1.6 } as const;
+export const FLASH_SEC = 1;
+
+export const LAMP_COLORS = {
+  lens: 0xfff4d6,
+  star: 0x5eead4,
+  gold: 0xfacc15,
+  surge: 0x2dd4bf,
+  floss: 0xfbbf24,
+  acid: 0xf59e0b,
+  rescue: 0xfb7185,
+  socket: 0x1e3a5c,
+} as const;
+
+/** The lamps' order in the emissive mesh and in the halo batch. */
+export const LAMP_ORDER = ['lens-left', 'lens-right', 'star', 'jewel-surge', 'jewel-floss', 'jewel-city'] as const;
+export type LampName = (typeof LAMP_ORDER)[number];
+
+const kinds = (): PiecesByKind => ({ gloss: [], satin: [], rubber: [] });
+
+function rod(a: THREE.Vector3, b: THREE.Vector3, radius: number, segments: number): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(radius, radius, a.distanceTo(b), segments);
+  const o = new THREE.Object3D();
+  o.position.copy(a).add(b).multiplyScalar(0.5);
+  o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+  o.updateMatrix();
+  return g.applyMatrix4(o.matrix);
+}
+
+/** The pods' housings (satin), their arms and the antenna mast (rubber): raw parts for the merged shell. */
+export function lampPieces(): PiecesByKind {
+  const out = kinds();
+  const P = LAMPS.pod;
+  const A = LAMPS.arm;
+  for (const side of [-1, 1]) {
+    // A short tube along z, a little wider at the back.
+    const housing = new THREE.CylinderGeometry(P.radius, P.radius * 1.12, P.length, 14).rotateX(-Math.PI / 2).translate(side * P.x, P.y, P.z);
+    out.satin.push({ name: 'cab-headlamp', color: HYDRA_COLORS.trim, geometry: housing });
+    out.rubber.push({ name: 'cab-headlamp-arm', color: HYDRA_COLORS.strut, geometry: rod(new THREE.Vector3(side * A.x, A.y, A.z), new THREE.Vector3(side * P.x, P.y, P.z + P.length / 2), A.radius, 8) });
+  }
+  const N = LAMPS.antenna;
+  out.rubber.push({ name: 'cab-antenna', color: HYDRA_COLORS.strut, geometry: rod(new THREE.Vector3(0, N.y, N.z), new THREE.Vector3(0, N.y + N.height, N.z), N.radius, 6) });
+  return out;
+}
+
+/** Where each lamp's light comes from (cab frame): the lens fronts, the star's centre, the jewels. */
+export function lampCentres(): Record<LampName, THREE.Vector3> {
+  const P = LAMPS.pod;
+  const N = LAMPS.antenna;
+  const hood = gaugeHoodTop();
+  const up = new THREE.Vector3(0, 1, 0).transformDirection(hood.matrix);
+  // Each jewel sits on the hood, a third of it sunk in.
+  const jewel = (k: number) => hood.centre.clone().addScaledVector(hood.right, k * LAMPS.jewel.spacing).addScaledVector(up, LAMPS.jewel.radius * 0.35);
+  return {
+    'lens-left': new THREE.Vector3(-P.x, P.y, P.z - P.length / 2),
+    'lens-right': new THREE.Vector3(P.x, P.y, P.z - P.length / 2),
+    star: new THREE.Vector3(0, N.y + N.height + N.outer * 0.9, N.z),
+    'jewel-surge': jewel(-1),
+    'jewel-floss': jewel(0),
+    'jewel-city': jewel(1),
+  };
+}
+
+/** Where the antenna star stands (cab frame): at its centre, its face turned to the seat. */
+function starMatrix(): THREE.Matrix4 {
+  const o = new THREE.Object3D();
+  o.position.copy(lampCentres().star);
+  o.lookAt(0, 0, 0);
+  o.updateMatrix();
+  return o.matrix;
+}
+
+/** The antenna star's geometry (cab frame): the shared five-point outline, extruded, facing the seat. */
+export function starGeometry(): THREE.BufferGeometry {
+  const N = LAMPS.antenna;
+  const g = new THREE.ExtrudeGeometry(fivePointStarShape(N.outer, N.inner), { depth: N.depth, bevelEnabled: false }).translate(0, 0, -N.depth / 2);
+  return g.applyMatrix4(starMatrix());
+}
+
+/** The star's front outline (cab frame): its ten points, the face toward the seat. */
+export function starOutline(): THREE.Vector3[] {
+  const N = LAMPS.antenna;
+  const m = starMatrix();
+  return fivePointStar(N.outer, N.inner).map((p) => new THREE.Vector3(p.x, p.y, N.depth / 2).applyMatrix4(m));
+}
+
+/** Each lamp's raw geometry (cab frame). */
+function lampGeometries(): Record<LampName, THREE.BufferGeometry> {
+  const c = lampCentres();
+  const lens = (p: THREE.Vector3) => new THREE.SphereGeometry(LAMPS.pod.lens, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(-Math.PI / 2).translate(p.x, p.y, p.z);
+  const jewel = (p: THREE.Vector3) => new THREE.SphereGeometry(LAMPS.jewel.radius, 10, 6).translate(p.x, p.y, p.z);
+  return {
+    'lens-left': lens(c['lens-left']),
+    'lens-right': lens(c['lens-right']),
+    star: starGeometry(),
+    'jewel-surge': jewel(c['jewel-surge']),
+    'jewel-floss': jewel(c['jewel-floss']),
+    'jewel-city': jewel(c['jewel-city']),
+  };
+}
+
+/** What each lamp shows: its colour (linear) and its halo's strength (0 none). */
+export interface LampLook {
+  color: THREE.Color;
+  halo: number;
+}
+
+/** The star's light at a moment: the pulse (held at 1 under Reduce Motion), gold while a flash lasts. */
+export function starLook(nowSec: number, reducedMotion: boolean, flashAtSec: number, out: LampLook): LampLook {
+  const flashing = nowSec >= flashAtSec && nowSec - flashAtSec < FLASH_SEC;
+  const pulse = reducedMotion ? 1 : STAR_PULSE.base + STAR_PULSE.swing * Math.sin(nowSec * STAR_PULSE.speed);
+  out.color.setHex(flashing ? LAMP_COLORS.gold : LAMP_COLORS.star).multiplyScalar(flashing ? 1 : pulse);
+  out.halo = flashing ? 1 : 0.7 * pulse;
+  return out;
+}
+
+/** The three jewels from the gauges: Surge (teal filling, gold when full), floss (lit when ready), the city's meter. */
+export function jewelLooks(g: GaugeModel | null, out: [LampLook, LampLook, LampLook]): [LampLook, LampLook, LampLook] {
+  const [surge, floss, city] = out;
+  const s = g?.surge ?? 0;
+  if (s >= 1) {
+    surge.color.setHex(LAMP_COLORS.gold);
+    surge.halo = 1;
+  } else {
+    surge.color.setHex(LAMP_COLORS.surge).multiplyScalar(0.25 + 0.6 * s);
+    surge.halo = 0.25 * s;
+  }
+  floss.color.setHex(LAMP_COLORS.floss).multiplyScalar(g?.flossReady ? 1 : 0.22);
+  floss.halo = g?.flossReady ? 0.6 : 0;
+  if (g?.city) {
+    const left = Math.max(0, Math.min(1, g.city.left));
+    city.color.setHex(g.city.kind === 'acid' ? LAMP_COLORS.acid : LAMP_COLORS.rescue).multiplyScalar(0.3 + 0.7 * left);
+    city.halo = 0.5 * left;
+  } else {
+    city.color.setHex(LAMP_COLORS.socket);
+    city.halo = 0;
+  }
+  return out;
+}
+
+const HALO_VERT = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vColor;
+  void main() {
+    vUv = uv;
+    vColor = instanceColor;
+    // An eye-facing quad: the instance's centre in view space, the corners offset in the view's plane by
+    // the instance's radius (its scale), scaled as the cab frame is.
+    vec4 centre = modelViewMatrix * vec4(instanceMatrix[3].xyz, 1.0);
+    float radius = length(instanceMatrix[0].xyz) * length(modelViewMatrix[0].xyz);
+    gl_Position = projectionMatrix * (centre + vec4(position.xy * radius, 0.0, 0.0));
+  }
+`;
+const HALO_FRAG = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vColor;
+  void main() {
+    float d = length(vUv * 2.0 - 1.0);
+    float a = 1.0 - smoothstep(0.0, 1.0, d);
+    gl_FragColor = vec4(vColor, a * a);
+    #include <colorspace_fragment>
+  }
+`;
+
+/** What the lamps show now (for the test hook): each lamp's colour (sRGB hex) and halo, the flashes so far. */
+export interface LampState {
+  colors: Record<LampName, number>;
+  halos: Record<LampName, { centre: THREE.Vector3; radius: number; strength: number }>;
+  flashAtSec: number;
+  flashes: number;
+}
+
+export class CabLamps {
+  readonly group = new THREE.Group();
+  /** The lenses, the star and the jewels: one emissive mesh, one colour range per lamp. */
+  readonly emissive: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  /** The six halos: one instanced draw. */
+  readonly halos: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  private readonly ranges: Record<LampName, { start: number; count: number }>;
+  private readonly centres = lampCentres();
+  private readonly radii: Record<LampName, number>;
+  private readonly looks: Record<LampName, LampLook>;
+  private readonly lastHex: Record<LampName, number>;
+  private gauges: GaugeModel | null = null;
+  private flashAtSec = -Infinity;
+  private flashes = 0;
+  private disposed = false;
+  private readonly m = new THREE.Matrix4();
+  private readonly s = new THREE.Vector3();
+  private readonly q = new THREE.Quaternion();
+  private readonly haloColor = new THREE.Color();
+
+  constructor(renderOrder = -10) {
+    this.group.name = 'cab-lamps';
+    const geos = lampGeometries();
+    const ready: THREE.BufferGeometry[] = [];
+    this.ranges = {} as Record<LampName, { start: number; count: number }>;
+    let start = 0;
+    for (const name of LAMP_ORDER) {
+      const src = geos[name];
+      const g = src.index ? src.toNonIndexed() : src;
+      if (g !== src) src.dispose();
+      for (const a of Object.keys(g.attributes)) if (a !== 'position') g.deleteAttribute(a);
+      g.clearGroups();
+      const count = g.getAttribute('position').count;
+      g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+      this.ranges[name] = { start, count };
+      start += count;
+      ready.push(g);
+    }
+    const merged = mergeGeometries(ready, false);
+    for (const g of ready) g.dispose();
+    if (!merged) throw new Error('cab lamps: the lamps could not be merged');
+    (merged.getAttribute('color') as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
+    merged.computeBoundingSphere();
+    this.emissive = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }));
+    this.emissive.name = 'cab-lamp-lenses';
+    this.emissive.material.name = 'cab-lamps';
+    this.emissive.renderOrder = renderOrder;
+    this.emissive.frustumCulled = false;
+
+    const haloMaterial = new THREE.ShaderMaterial({
+      vertexShader: HALO_VERT,
+      fragmentShader: HALO_FRAG,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      depthTest: true,
+      toneMapped: false,
+    });
+    haloMaterial.name = 'cab-halos';
+    this.halos = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), haloMaterial, LAMP_ORDER.length);
+    this.halos.name = 'cab-halos';
+    this.halos.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(LAMP_ORDER.length * 3), 3);
+    this.halos.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    this.halos.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.halos.frustumCulled = false;
+
+    const tan = (deg: number) => Math.tan(THREE.MathUtils.degToRad(deg / 2));
+    this.radii = {} as Record<LampName, number>;
+    this.looks = {} as Record<LampName, LampLook>;
+    this.lastHex = {} as Record<LampName, number>;
+    for (const name of LAMP_ORDER) {
+      const deg = name.startsWith('lens') ? HALO_DEG.lens : name === 'star' ? HALO_DEG.star : HALO_DEG.jewel;
+      this.radii[name] = this.centres[name].length() * tan(deg);
+      this.looks[name] = { color: new THREE.Color(), halo: 0 };
+      this.lastHex[name] = -1;
+    }
+    // The lenses' halos sit just ahead of the domes, so the domes never hide their middles.
+    for (const name of ['lens-left', 'lens-right'] as const) this.centres[name].z -= LAMPS.pod.lens + 0.01;
+    for (const name of ['lens-left', 'lens-right'] as const) {
+      this.looks[name].color.setHex(LAMP_COLORS.lens);
+      this.looks[name].halo = 0.55;
+    }
+    this.group.add(this.emissive, this.halos);
+    this.update(0, true);
+  }
+
+  /** The gauges the dash shows now. Surge filling up flashes the star. */
+  setGauges(g: GaugeModel | null, nowSec: number): void {
+    if (g && g.surge >= 1 && (this.gauges?.surge ?? 0) < 1 && this.gauges !== null) this.flash(nowSec);
+    this.gauges = g;
+  }
+
+  /** Turns the star gold for a second from now (a district sealed, Surge full). */
+  flash(nowSec: number): void {
+    this.flashAtSec = nowSec;
+    this.flashes++;
+  }
+
+  /** The lamps this frame: the star's pulse and flash, the jewels from the gauges, the halos to match. */
+  update(nowSec: number, reducedMotion: boolean): void {
+    const L = this.looks;
+    starLook(nowSec, reducedMotion, this.flashAtSec, L.star);
+    jewelLooks(this.gauges, [L['jewel-surge'], L['jewel-floss'], L['jewel-city']]);
+    const colour = this.emissive.geometry.getAttribute('color') as THREE.BufferAttribute;
+    let dirty = false;
+    for (let k = 0; k < LAMP_ORDER.length; k++) {
+      const name = LAMP_ORDER[k];
+      const look = L[name];
+      const hex = look.color.getHex();
+      if (hex !== this.lastHex[name]) {
+        this.lastHex[name] = hex;
+        const { start, count } = this.ranges[name];
+        for (let i = start; i < start + count; i++) colour.setXYZ(i, look.color.r, look.color.g, look.color.b);
+        dirty = true;
+      }
+      const r = look.halo > 0 ? this.radii[name] : 0;
+      this.m.compose(this.centres[name], this.q, this.s.setScalar(r));
+      this.halos.setMatrixAt(k, this.m);
+      this.halos.setColorAt(k, this.haloColor.copy(look.color).multiplyScalar(look.halo));
+    }
+    if (dirty) colour.needsUpdate = true;
+    this.halos.instanceMatrix.needsUpdate = true;
+    this.halos.instanceColor!.needsUpdate = true;
+  }
+
+  /** What the lamps show now (test hook). */
+  state(): LampState {
+    const colors = {} as LampState['colors'];
+    const halos = {} as LampState['halos'];
+    for (const name of LAMP_ORDER) {
+      colors[name] = this.looks[name].color.getHex();
+      halos[name] = { centre: this.centres[name].clone(), radius: this.looks[name].halo > 0 ? this.radii[name] : 0, strength: this.looks[name].halo };
+    }
+    return { colors, halos, flashAtSec: this.flashAtSec, flashes: this.flashes };
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.emissive.geometry.dispose();
+    this.emissive.material.dispose();
+    this.halos.geometry.dispose();
+    this.halos.material.dispose();
+    this.halos.dispose();
+  }
+}

@@ -18,6 +18,7 @@ import type { AABB2D } from '../engine/types';
 import type { WorldSession } from '../engine/sim/WorldSession';
 import { CabMotion, type CabArrival } from './cockpit/cabMotion';
 import { CabShell, type GlassMode } from './cockpit/CabShell';
+import { LAMPS, starOutline } from './cockpit/cabLamps';
 import { bezelRims, GAUGE_CARD, GOAL_CARD, partTriangles } from './cockpit/cabParts';
 import { flatMatcapPixels, LAMBERT_GLOW, matcapTexture, patchMatcap, type MatcapKind } from './cockpit/cabMaterials';
 import { ease, leanFade, vignetteTarget, VIGNETTE_TIME_CONSTANT_SEC } from './cockpit/comfort';
@@ -259,6 +260,17 @@ export interface QuestTestHook {
   cabPaint(mode: 'paint' | 'lambert' | 'flat' | 'mask'): void;
   /** Test only: the bezel's inner and outer rims round the goal card and the gauges (cartridge units; bottom left, bottom right, top right, top left). */
   cabBezelRims(): { goal: { inner: Vec3[]; outer: Vec3[] }; gauge: { inner: Vec3[]; outer: Vec3[] } };
+  /**
+   * Test only: the cab's lamps now: each one's colour (sRGB hex), the halos (centre and radius, cartridge
+   * units; strength), the star's front outline and the jewels' radius (cartridge units), the flashes.
+   */
+  readonly lampState: { colors: Record<string, number>; halos: Record<string, { centre: Vec3; radius: number; strength: number }>; starOutline: Vec3[]; sizes: { jewel: number }; flashAtSec: number; flashes: number };
+  /** Test only: flashes the antenna star now, as a seal does. */
+  lampFlash(): void;
+  /** Test only: sets the mounted run's Surge meter (100 is full). */
+  setSurge(meter: number): void;
+  /** Test only: each halo seen from one eye: its angle across (degrees) and its quad's share of the eye's view. */
+  haloFootprint(eye: number): { name: string; deg: number; area: number }[];
   /** Test only: the objects (name, material type, parent chain) whose current program is one of these ids. */
   programOwners(ids: number[]): { id: number; owners: string[] }[];
   /** Test only: reads the bound draw framebuffer and its samples during the next XR draw. */
@@ -282,7 +294,7 @@ export interface QuestTestHook {
 /** The entity batches the cab's near fade patches (closeUp.ts): each can be hidden and its instances read. */
 export type QuestFadeBatch = (typeof NEAR_FADE_LIT)[number] | (typeof NEAR_FADE_BASIC)[number];
 /** The layers the test hook can hide. */
-export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | QuestFadeBatch;
+export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | 'cabLamps' | 'cabHalos' | QuestFadeBatch;
 
 export interface QuestCabState {
   /** The seat's eye (cartridge units) and the cab's heading (sim convention) with its forward vector. */
@@ -924,6 +936,8 @@ function showCity(id: string): void {
   }
   cab.bump = null;
   cab.knockUntilSec = -Infinity;
+  // G1.4: a district sealed flashes the antenna star gold.
+  city.bus.on('district:sealed', () => shell.lamps.flash(renderNowSec));
   city.bus.on('mutans:bumped', (e) => {
     cab.bump = { x: e.pos.x, z: e.pos.z };
     // The knock moves HYDRA-1 on the steps that follow, for PROBE_KNOCKBACK_SEC of sim time.
@@ -1195,6 +1209,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     if (city && fit) {
       const inCab = viewSwitch.view === 'cab';
       if (inCab) seatCab(city, frameDt);
+      if (inCab) shell.lamps.update(renderNowSec, reducedMotionQuery.matches);
       // One fade over the view: the largest of the map switch, the blink and the lean.
       const fade = Math.max(viewSwitch.level, inCab ? Math.max(cab.motion.level, leanFade(cab.lean)) : 0);
       shell.setOverlay(inCab ? cab.vignette : 0, fade);
@@ -1204,8 +1219,12 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       if (panelClock >= PANEL_REFRESH_SEC) {
         panelClock = 0;
         const model = panelModel(city.session, city.mode, t);
-        if (inCab) dash.show(model, gaugeModel(city.session, city.mode));
-        else panel.show(model);
+        if (inCab) {
+          // The gauges the dash draws, and the jewels that mirror them (G1.4): one read of the sim.
+          const gauges = gaugeModel(city.session, city.mode);
+          dash.show(model, gauges);
+          shell.lamps.setGauges(gauges, renderNowSec);
+        } else panel.show(model);
       }
       // The XR camera holds last frame's head pose; a frame late is well inside the depth cue's margin.
       camera.getWorldPosition(eye);
@@ -2048,6 +2067,52 @@ if (TEST_HOOKS) {
         mesh.material = sub;
       });
     },
+    get lampState() {
+      scene.updateMatrixWorld(true);
+      const st = shell.lamps.state();
+      const scale = cabFrame.getWorldScale(new THREE.Vector3()).x;
+      const halos: Record<string, { centre: Vec3; radius: number; strength: number }> = {};
+      for (const [name, h] of Object.entries(st.halos)) halos[name] = { centre: v3(cabFrame.localToWorld(h.centre.clone())), radius: h.radius * scale, strength: h.strength };
+      return {
+        colors: { ...st.colors },
+        halos,
+        starOutline: starOutline().map((p) => v3(cabFrame.localToWorld(p))),
+        sizes: { jewel: LAMPS.jewel.radius * scale },
+        flashAtSec: st.flashAtSec,
+        flashes: st.flashes,
+      };
+    },
+    lampFlash() {
+      shell.lamps.flash(renderNowSec);
+    },
+    setSurge(meter: number) {
+      if (stage.city) stage.city.session.surgeMeter = meter;
+    },
+    haloFootprint(eyeIndex: number) {
+      const cam = renderer.xr.getCamera().cameras[eyeIndex];
+      if (!cam) return [];
+      scene.updateMatrixWorld(true);
+      const st = shell.lamps.state();
+      const scale = cabFrame.getWorldScale(new THREE.Vector3()).x;
+      const eyeAt = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
+      const right = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0).normalize();
+      const up = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1).normalize();
+      const ndc = (p: THREE.Vector3) => p.clone().applyMatrix4(cam.matrixWorldInverse).applyMatrix4(cam.projectionMatrix);
+      return Object.entries(st.halos).map(([name, h]) => {
+        const c = cabFrame.localToWorld(h.centre.clone());
+        const r = h.radius * scale;
+        const across = 2 * THREE.MathUtils.radToDeg(Math.atan(r / Math.max(1e-9, c.distanceTo(eyeAt))));
+        const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => c.clone().addScaledVector(right, a * r).addScaledVector(up, b * r));
+        // A halo behind the eye covers nothing of its view; one by the edge counts only inside it.
+        if (corners.some((p) => p.clone().applyMatrix4(cam.matrixWorldInverse).z >= 0)) return { name, deg: across, area: 0 };
+        const clip = (v: number) => Math.max(-1, Math.min(1, v));
+        const q = corners.map(ndc).map((p) => ({ x: clip(p.x), y: clip(p.y) }));
+        let twice = 0;
+        for (let k = 0; k < 4; k++) twice += q[k].x * q[(k + 1) % 4].y - q[(k + 1) % 4].x * q[k].y;
+        // NDC spans 2 x 2: a quad's share of the eye's view is its NDC area over 4.
+        return { name, deg: across, area: Math.abs(twice) / 2 / 4 };
+      });
+    },
     cabBezelRims() {
       scene.updateMatrixWorld(true);
       const world = (r: { inner: THREE.Vector3[]; outer: THREE.Vector3[] }) => ({ inner: r.inner.map((p) => v3(cabFrame.localToWorld(p))), outer: r.outer.map((p) => v3(cabFrame.localToWorld(p))) });
@@ -2116,6 +2181,8 @@ if (TEST_HOOKS) {
         sparks: [(stage.entities as unknown as { particleInst: THREE.Object3D }).particleInst],
         tufts: [(stage.entities as unknown as { bristleTuftInst: THREE.Object3D }).bristleTuftInst],
         dash: [dash.panel, dash.gauges],
+        cabLamps: [shell.lamps.emissive],
+        cabHalos: [shell.lamps.halos],
       }[name as string] ?? [(stage.entities as unknown as Record<QuestFadeBatch, THREE.Object3D>)[name as QuestFadeBatch]];
       const h = q3bLog.hidden.get(name);
       if (on && !h) q3bLog.hidden.set(name, { objects, was: objects.map((o) => o.visible) });

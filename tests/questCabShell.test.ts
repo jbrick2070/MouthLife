@@ -126,6 +126,8 @@ describe('the paint job (G1.2)', () => {
         for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p === shell.pod) return true;
         return false;
       })();
+      // The lamps are lights, not paint (G1.4): their own unlit materials.
+      if (o.parent === shell.lamps.group) return;
       const m = mesh.material as THREE.Material;
       if (inPod) notPainted.push(m.type);
       else {

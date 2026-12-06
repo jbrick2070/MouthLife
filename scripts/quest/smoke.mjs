@@ -1675,7 +1675,7 @@ function checkBuildFiles(dir, { hookExpected }) {
   check(`${BUILD.dir}/: made-up test city ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withTestCity.length > 0 : withTestCity.length === 0, withTestCity.join(' '));
   check(`${BUILD.dir}/: test hook ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withHook.length > 0 : withHook.length === 0, withHook.join(' '));
   // What the hook drives (main.ts's TEST_HOOKS statements) goes with it.
-  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint|cabLivery|cabBezel/;
+  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint|cabLivery|cabBezel|lampState|lampFlash|setSurge|haloFootprint|cabLamps|cabHalos/;
   const withTestOnly = files.filter((f) => testOnly.test(bytes[f] ?? ''));
   check(
     `${BUILD.dir}/: test-only code (hideFloss, throwFrame, throwOnce, frameLog, xrOccluded, holdSim, placeProbe, smartZipMouth) ${hookExpected ? 'present' : 'absent'}`,
@@ -2252,6 +2252,7 @@ async function cabSealChecks(page, label) {
   const lights0 = await seenLightPixels(page, zones);
   check(`${label}: the dash and zones 1 and 2's skyline lights are in view from the cab`, segBoxes.every((b) => b.inView) && goalBox.inView && lights0[0].size >= 10 && lights0[1].size >= 10, `light pixels seen ${lights0.map((l) => l.size).join('/')} from (${POSE.x}, ${POSE.z}) heading ${POSE.heading.toFixed(2)}`);
   const { png: beforeSeal, at: beforeAt } = await pinnedShot('cab-before-seal');
+  const flashesBefore = (await q2(page, () => window.__MOUTHLIFE_QUEST__.lampState)).flashes;
   // Drive: back to the start, a Full sweep with the trigger held, held on the seal.
   await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
   await setHead(page, CAB_HEAD);
@@ -2269,6 +2270,8 @@ async function cabSealChecks(page, label) {
   await q2(page, () => window.__questDriver.stop());
   const h1 = await sim(page);
   const sealEvents = (await events(page)).filter((e) => e.type === 'district:sealed');
+  const flashesAfter = (await q2(page, () => window.__MOUTHLIFE_QUEST__.lampState)).flashes;
+  check(`${label}: the seal flashes the antenna star (G1.4)`, flashesAfter >= flashesBefore + 1, `flashes ${flashesBefore} -> ${flashesAfter}`);
   check(`${label}: the cab's sweep seals zone 1`, sealed && sealEvents.length === 1 && sealEvents[0].payload.districtIdx === 0 && h1.sealed[0] && !h1.sealed[1], `${h1.simSec.toFixed(1)} s of sim time, ${((Date.now() - t0) / 1000).toFixed(0)} s of browser time`);
   await setHead(page, { ...CAB_HEAD, pitch: -0.12 });
   await seatAt(page, POSE.x, POSE.z, POSE.heading);
@@ -2591,7 +2594,7 @@ async function cabHillChecks(page, label) {
   const seen = inView.filter((i) => !gHits[i]);
   // Only the parts out in front (the nose, the boom and the brush head's collar, the dash's shelf and
   // binnacle, and the sill below the view) may stand in front of the street; never a floor round the seat.
-  const FRONT = ['cab-nose', 'cab-boom', 'cab-collar', 'cab-spool', 'cab-dash', 'cab-dash-trim', 'cab-grip', 'cab-sill', 'cab-sill-trim', 'cab-binnacle', 'cab-bezel', 'cab-rivet', 'cab-binnacle-strut', 'cab-gauge-hood'];
+  const FRONT = ['cab-nose', 'cab-boom', 'cab-collar', 'cab-spool', 'cab-dash', 'cab-dash-trim', 'cab-grip', 'cab-sill', 'cab-sill-trim', 'cab-binnacle', 'cab-bezel', 'cab-rivet', 'cab-binnacle-strut', 'cab-gauge-hood', 'cab-headlamp', 'cab-headlamp-arm', 'cab-lamp-lenses'];
   const cabNames = [...new Set(byCab.map((i) => gHits[i].name))];
   check(
     `${label}: on Aurora's hill, parked on the steepest climb: no floor in the cab, the street ahead and to the sides seen`,
@@ -4369,6 +4372,189 @@ async function cabBodyChecks(page, label) {
   await setHead(page, CAB_HEAD);
 }
 
+// ---- G1.4: HYDRA-1's lamps: the antenna star, the halos, the jewels ----
+
+/** The star's colour (HYDRA-1's teal) and how much of its box it must fill, and its on/off change. */
+const STAR_MIN_SHARE = 0.25;
+const STAR_MIN_CHANGE = 150;
+/** A halo is seen when this share of the points on a ring at 60% of its radius change by HALO_MIN_CHANGE. */
+const HALO_RING_SHARE = 0.6;
+const HALO_MIN_CHANGE = 20;
+/** The halo guard: each at most this many degrees across from either eye at the seat. */
+const HALO_MAX_DEG = 4;
+
+/** A render-clock moment at the star's pulse peak (or trough) a little ahead of `now`. */
+function pulseMoment(now, peak = true) {
+  const period = (2 * Math.PI) / 1.6;
+  return Math.ceil((now + 30) / period) * period + (peak ? period / 4 : (3 * period) / 4);
+}
+
+/** A pinned picture at a render-clock moment (frames still run, so everything settles). */
+async function pinnedAt(page, name, moment) {
+  await q2(page, (t) => window.__MOUTHLIFE_QUEST__.pinVisualClock(t), moment);
+  await xrFrames(page, 4);
+  return shoot(page, name);
+}
+
+/** The lamps' halos in cartridge units, by name. */
+const lampState = (page) => q2(page, () => window.__MOUTHLIFE_QUEST__.lampState);
+
+/** Points on a ring round `centre` (cartridge units) facing the left eye, `radius` across its middle. */
+async function facingRing(page, centre, radius, n = 16) {
+  const eye = (await bothEyes(page, [centre]))[0].eye;
+  const d = { x: centre.x - eye.x, y: centre.y - eye.y, z: centre.z - eye.z };
+  const norm = (v) => {
+    const l = Math.hypot(v.x, v.y, v.z);
+    return { x: v.x / l, y: v.y / l, z: v.z / l };
+  };
+  const cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
+  const R = norm(cross(d, { x: 0, y: 1, z: 0 }));
+  const U = norm(cross(R, d));
+  const out = [];
+  for (let k = 0; k < n; k++) {
+    const a = (k / n) * Math.PI * 2;
+    const c = Math.cos(a) * radius;
+    const s = Math.sin(a) * radius;
+    out.push({ x: centre.x + R.x * c + U.x * s, y: centre.y + R.y * c + U.y * s, z: centre.z + R.z * c + U.z * s });
+  }
+  return out;
+}
+
+/** Points on a ring at `frac` of a halo's radius (a halo faces the eye). */
+const haloRing = (page, h, frac, n = 16) => facingRing(page, h.centre, h.radius * frac, n);
+
+/** The share of a halo's ring points (left eye, in view) whose pixels change by HALO_MIN_CHANGE between two pictures. */
+async function haloRingShare(page, h, on, off) {
+  const ring = await haloRing(page, h, 0.6);
+  const px = await eyePx(page, ring);
+  const shown = px.filter((p) => p.inView);
+  const changed = shown.filter((p) => nearChange(on, off, p) >= HALO_MIN_CHANGE).length;
+  return { share: shown.length ? changed / shown.length : 0, shown: shown.length };
+}
+
+/**
+ * The lamps from the seat, on pinned frames. The antenna star (looking up-forward, the halos left out):
+ * its box mostly HYDRA-1's teal at the pulse's peak, and a large change with the lamps off. The halos
+ * (a separate pair, the lamps on): a ring round the star's and each lens's middle changes with the halos
+ * off. The halo guard: each at most 4° across from either eye at the seat; the six's projected areas
+ * summed per eye at the closest lean (reported). The jewels: Surge set full through the sim, the Surge
+ * jewel turns from teal to gold (and the star flashes). Reduce Motion: the pulse holds still between two
+ * moments, a seal's flash still turns the star gold.
+ */
+async function cabLampChecks(page, label) {
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
+  await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
+  const UP = { ...CAB_HEAD, pitch: 0.55 };
+  await setHead(page, UP, 4);
+  const now = await q2(page, () => window.__MOUTHLIFE_QUEST__.pinVisualClock(null));
+  const peak = pulseMoment(now, true);
+  const trough = pulseMoment(now, false);
+  const st0 = await lampState(page);
+  const star = st0.halos.star;
+  const box = await eyeBox(page, st0.starOutline, 0);
+  let starOn;
+  let starOff;
+  let haloOn;
+  let haloOff;
+  let troughPng;
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdVisuals(true));
+  try {
+    await shoot(page, 'g1-lamps-up');
+    // The star alone (the halos left out), then neither; the halos alone (the lamps left out), then neither.
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('cabHalos', true));
+    starOn = await pinnedAt(page, 'g1-star-on', peak);
+    troughPng = await pinnedAt(page, 'g1-star-trough', trough);
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('cabLamps', true));
+    starOff = await pinnedAt(page, 'g1-star-off', peak);
+    haloOff = await rgba(page, starOff);
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('cabHalos', false));
+    haloOn = await rgba(page, await pinnedAt(page, 'g1-halos-alone', peak));
+  } finally {
+    await q2(page, () => {
+      window.__MOUTHLIFE_QUEST__.hideLayer('cabLamps', false);
+      window.__MOUTHLIFE_QUEST__.hideLayer('cabHalos', false);
+    });
+  }
+  const [[teal]] = await colourShares(page, starOn, [box], [TEAL_RETICLE]);
+  const [starChange] = await maxChange(page, starOn, starOff, [box]);
+  const [pulseChange] = await maxChange(page, starOn, troughPng, [box]);
+  check(`${label}: the antenna's five-point star from the seat: its box at least ${STAR_MIN_SHARE * 100}% HYDRA-1's teal, a change of ${STAR_MIN_CHANGE}+ with the lamps off`, box.inView && teal >= STAR_MIN_SHARE && starChange >= STAR_MIN_CHANGE, `teal ${(teal * 100).toFixed(0)}% of a ${Math.round(box.x1 - box.x0)} x ${Math.round(box.y1 - box.y0)} px box, max change ${starChange}`);
+  check(`${label}: the star pulses (its peak and its trough differ)`, pulseChange >= 20, `max change ${pulseChange}`);
+  const starRing = await haloRingShare(page, star, haloOn, haloOff);
+  // The lenses' halos from the seat's head pose, the lamps left out.
+  await setHead(page, CAB_HEAD, 4);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('cabLamps', true));
+  const lensOn = await rgba(page, await pinnedAt(page, 'g1-halos-lens-on', peak));
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('cabHalos', true));
+  const lensOff = await rgba(page, await pinnedAt(page, 'g1-halos-lens-off', peak));
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.hideLayer('cabHalos', false);
+    window.__MOUTHLIFE_QUEST__.hideLayer('cabLamps', false);
+  });
+  const st1 = await lampState(page);
+  const lensL = await haloRingShare(page, st1.halos['lens-left'], lensOn, lensOff);
+  const lensR = await haloRingShare(page, st1.halos['lens-right'], lensOn, lensOff);
+  check(
+    `${label}: the halos glow round the star and both headlamp lenses on their own (the lamps left out, a ring at 60% of each halo's radius changes with the halos off)`,
+    [starRing, lensL, lensR].every((r) => r.shown >= 8 && r.share >= HALO_RING_SHARE),
+    `star ${(starRing.share * 100).toFixed(0)}% of ${starRing.shown}, left lens ${(lensL.share * 100).toFixed(0)}% of ${lensL.shown}, right lens ${(lensR.share * 100).toFixed(0)}% of ${lensR.shown}`,
+  );
+  // The halo guard from the seat, and the closest lean's areas.
+  const seat = await q2(page, () => [0, 1].map((e) => window.__MOUTHLIFE_QUEST__.haloFootprint(e)));
+  const widest = Math.max(...seat.flat().map((h) => h.deg));
+  check(`${label}: every halo is at most ${HALO_MAX_DEG}° across from either eye at the seat`, seat.every((e) => e.length === 6) && widest <= HALO_MAX_DEG, seat.map((e, i) => `${i ? 'R' : 'L'} ${e.map((h) => `${h.name} ${h.deg.toFixed(2)}°`).join(', ')}`).join('; '));
+  await setHead(page, { ...CAB_HEAD, z: CAB_HEAD.z - 0.4, pitch: -0.45 }, 6);
+  const lean = await q2(page, () => [0, 1].map((e) => window.__MOUTHLIFE_QUEST__.haloFootprint(e)));
+  const leanArea = lean.map((e) => e.reduce((s, h) => s + h.area, 0));
+  check(`${label}: at the closest lean (0.4 m ahead), the six halos together cover under 1% of each eye`, leanArea.every((a) => a < 0.01), `left ${(leanArea[0] * 100).toFixed(3)}%, right ${(leanArea[1] * 100).toFixed(3)}% of the eye; widest ${Math.max(...lean.flat().map((h) => h.deg)).toFixed(2)}°`);
+  // The jewels: Surge from empty to full through the sim; the jewel's box from teal to gold.
+  const GAUGE_LOOK = { ...CAB_HEAD, yaw: -0.42, pitch: -0.32 };
+  await setHead(page, GAUGE_LOOK, 4);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.setSurge(0));
+  await xrFrames(page, 8);
+  const st1j = await lampState(page);
+  const jBox = await eyeBox(page, await facingRing(page, st1j.halos['jewel-surge'].centre, st1j.sizes.jewel * 1.2, 12), 0);
+  const flashes0 = (await lampState(page)).flashes;
+  const empty = await pinnedAt(page, 'g1-jewels-empty', peak);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.setSurge(100));
+  await xrFrames(page, 8);
+  const st2 = await lampState(page);
+  const full = await pinnedAt(page, 'g1-jewels-full', peak);
+  const [[goldBefore, tealBefore]] = await colourShares(page, empty, [jBox], [GOLD, TEAL]);
+  const [[goldAfter]] = await colourShares(page, full, [jBox], [GOLD, TEAL]);
+  check(
+    `${label}: the Surge jewel mirrors the gauge: Surge full through the sim turns it gold (from teal), and the star flashes`,
+    jBox.inView && goldAfter >= 0.3 && goldBefore <= 0.05 && st2.colors['jewel-surge'] === 0xfacc15 && st2.flashes === flashes0 + 1,
+    `gold ${(goldBefore * 100).toFixed(0)}% -> ${(goldAfter * 100).toFixed(0)}% (teal before ${(tealBefore * 100).toFixed(0)}%) of a ${Math.round(jBox.x1 - jBox.x0)} x ${Math.round(jBox.y1 - jBox.y0)} px box; flashes ${flashes0} -> ${st2.flashes}`,
+  );
+  // Reduce Motion: the pulse holds; a seal's flash still turns the star gold.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await setHead(page, UP, 4);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('cabHalos', true));
+  let still1;
+  let still2;
+  let flashPng;
+  try {
+    // Well after the Surge's flash (pinned at the peak above), a peak and a trough moment.
+    const later = 10 * ((2 * Math.PI) / 1.6);
+    still1 = await pinnedAt(page, 'g1-star-still-1', peak + later);
+    still2 = await pinnedAt(page, 'g1-star-still-2', trough + later);
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.lampFlash());
+    flashPng = await pinnedAt(page, 'g1-star-flash-still', trough + later + 0.5);
+  } finally {
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('cabHalos', false));
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+  }
+  const [stillChange] = await maxChange(page, still1, still2, [box]);
+  const [[goldFlash]] = await colourShares(page, flashPng, [box], [GOLD]);
+  check(`${label}: under Reduce Motion the star's pulse holds (peak and trough moments the same) and a seal's flash still turns it gold`, stillChange === 0 && goldFlash >= STAR_MIN_SHARE, `max change ${stillChange}, gold ${(goldFlash * 100).toFixed(0)}% of the star's box`);
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.pinVisualClock(null);
+    window.__MOUTHLIFE_QUEST__.holdVisuals(false);
+  });
+  await setHead(page, CAB_HEAD);
+}
+
 // ---- G1.1: the prewarm, proved on a fresh page ----
 
 /**
@@ -4578,6 +4764,7 @@ async function cabRounds(page, label) {
   await cabParkedChecks(page, `${label} VR parked`);
   await cabPaintChecks(page, `${label} VR paint`);
   await cabBodyChecks(page, `${label} VR shell`);
+  await cabLampChecks(page, `${label} VR lamps`);
   await cabSteeringChecks(page, `${label} VR steering`);
   await cabZipChecks(page, `${label} VR zip`);
   await cabMapRoomChecks(page, `${label} VR map room`);
@@ -4694,7 +4881,7 @@ async function runDev(browser, url) {
     checkClean('prewarm', errors, offDevice);
     await ctx.close();
   }
-  const ONLY_JOBS = { budget: budgetChecks, shots: g1Shots, paint: cabPaintChecks, body: cabBodyChecks };
+  const ONLY_JOBS = { budget: budgetChecks, shots: g1Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks };
   if (ONLY_JOBS[ONLY]) {
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
     await onlyRound(page, ONLY, ONLY_JOBS[ONLY]);
