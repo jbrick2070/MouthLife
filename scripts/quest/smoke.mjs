@@ -1218,18 +1218,28 @@ async function scrubPatchCheck(page, label) {
  * The beam's pixels are found exactly by drawing the held frame with and without the filament.
  */
 async function flossZipCheck(page, label) {
-  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
-  // Up to the mouth from the west, so HYDRA-1 heads east into it.
-  for (const target of [{ x: 26.5, z: 14 }, { x: 26.5, z: 10.5 }, { x: 28.8, z: 10.5 }]) {
-    await q2(page, ({ target }) => window.__questDriver.goto(target, { scrub: false, reach: 0.35 }), { target });
-    await until(() => q2(page, () => window.__questDriver.arrived), 20000);
-  }
-  await q2(page, () => {
+  // A known start, not wherever a drive stopped: HYDRA-1 placed at rest just west of the north alley's
+  // west mouth, facing east (the spot the drive used to reach), with the sim held; the floss's smart
+  // aim must pick that alley before A is pressed.
+  const start = { x: 28.48, z: 10.54 };
+  const farMouth = { x: 33.8, z: 10.5 };
+  await q2(page, ({ start }) => {
     window.__questDriver.stop();
-    window.__MOUTHLIFE_QUEST__.holdOn('floss:sliced');
-  });
+    window.__MOUTHLIFE_QUEST__.holdSim(true);
+    window.__MOUTHLIFE_QUEST__.placeProbe(start.x, start.z, 0);
+  }, { start });
+  await xrFrames(page, 3);
+  const placed = await sim(page);
+  const mouth = await q2(page, () => window.__MOUTHLIFE_QUEST__.smartZipMouth());
+  check(
+    `${label}: HYDRA-1 placed by the north alley's west mouth, and the smart aim picks that alley`,
+    Math.hypot(placed.probe.x - start.x, placed.probe.z - start.z) < 1e-6 && !placed.zipping && placed.flossCooldown <= 0 && !!mouth && Math.hypot(mouth.exit.x - farMouth.x, mouth.exit.z - farMouth.z) < 0.3,
+    `probe (${placed.probe.x.toFixed(2)}, ${placed.probe.z.toFixed(2)}), floss cooldown ${placed.flossCooldown.toFixed(2)}, mouth ${mouth ? `(${mouth.entry.x.toFixed(2)}, ${mouth.entry.z.toFixed(2)}) to (${mouth.exit.x.toFixed(2)}, ${mouth.exit.z.toFixed(2)})` : 'none'}`,
+  );
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdOn('floss:sliced'));
   // Lean in over the alley (the stick rests, so nothing is steered by it).
   await leanOver(page, 31.2, 10.5);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
   await press(page, 'right', 'a-button');
   await until(async () => (await sim(page)).held.sim, 5000);
   await xrFrames(page, 3);

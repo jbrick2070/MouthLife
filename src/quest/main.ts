@@ -6,9 +6,9 @@
 // a finished run does to it. Nothing here talks to a network.
 
 import * as THREE from 'three';
-import { CELL_SIZE } from '../config/gameConfig';
+import { CELL_SIZE, FLOSS_ZIP_ASSIST_ENTRY_DIST } from '../config/gameConfig';
 import { EventBus } from '../engine/EventBus';
-import { sampleTerrainHeight } from '../engine/physics/CollisionSystem';
+import { findNearestZipMouth, sampleTerrainHeight } from '../engine/physics/CollisionSystem';
 import { uiTranslator } from '../i18n/uiTranslator';
 import { cityChoice, cityChoices } from './cities';
 import { aimOnBoard, headInCartridge } from './input/aim';
@@ -119,6 +119,10 @@ export interface QuestTestHook {
   hideFloss(on: boolean): void;
   /** The last 240 frames that ran the clock: the XR frame count then, the sim steps taken, paused or not. */
   readonly frameLog: readonly { xrFrame: number; steps: number; paused: boolean }[];
+  /** Test only: puts HYDRA-1 at cartridge (x, z) facing `facingRad` (0 = east), at rest, nothing to blend from. */
+  placeProbe(x: number, z: number, facingRad: number): void;
+  /** The alley mouth the floss's smart aim would pick from HYDRA-1's spot now (WorldSession.findSmartFlossDirection), or null. */
+  smartZipMouth(): { entry: { x: number; z: number }; exit: { x: number; z: number } } | null;
   /** Test only: the next frame throws (the loop must report it and carry on). */
   throwOnce(): void;
   /** Test only: the panel's language (`en`, `de`, …); resolves once the pack is loaded. */
@@ -981,6 +985,31 @@ if (TEST_HOOKS) {
     },
     get frameLog() {
       return frameLog.map((f) => ({ ...f }));
+    },
+    placeProbe(x: number, z: number, facingRad: number) {
+      const city = stage.city;
+      if (!city) return;
+      const s = city.session as unknown as {
+        probePos: { x: number; z: number };
+        probeY: number;
+        probeFacingRad: number;
+        prevProbeX: number;
+        prevProbeZ: number;
+        prevProbeY: number;
+      };
+      s.probePos = { x, z };
+      s.probeY = sampleTerrainHeight(city.cartridge, x, z);
+      s.probeFacingRad = facingRad;
+      s.prevProbeX = x;
+      s.prevProbeZ = z;
+      s.prevProbeY = s.probeY;
+    },
+    smartZipMouth() {
+      const city = stage.city;
+      if (!city) return null;
+      const c = city.cartridge;
+      const m = findNearestZipMouth(city.session.probePos, c.interdentalAlleys, c.wallBoxes, FLOSS_ZIP_ASSIST_ENTRY_DIST);
+      return m ? { entry: { x: m.entry.x, z: m.entry.z }, exit: { x: m.exit.x, z: m.exit.z } } : null;
     },
     throwOnce() {
       held.throwFrame = true;
