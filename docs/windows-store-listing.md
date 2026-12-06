@@ -38,6 +38,7 @@ Do these in order. Steps 1 and 2 were done on 2026-12-05 (see "Certification" in
 ## Properties
 
 - **Category:** Health + fitness (this category has no subcategories). This matches Health & Fitness on the App Store and Google Play.
+  - **Certification finding, 2026-12-06:** Microsoft failed Submission 1 under policy 10.1.21 because a product with game features sat in an app category. App products cannot pick a Games category; a game needs a product created as a Game in Partner Center. See `windows/README.md` under "Submission".
 - **Secondary category (optional):** Kids + family or Education could fit, but the audience is all ages and the app is not made mainly for children. Leaving it empty is fine.
 - **Privacy policy:** MouthLife does not access, collect or transmit personal information. Saves stay on the PC. Still give the URL the other stores use: `https://jbrick2070.github.io/MouthLife/privacy.html`
 - **Website:** `https://jbrick2070.github.io/MouthLife/`
