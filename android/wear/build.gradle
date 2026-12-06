@@ -16,9 +16,11 @@ android {
         applicationId "org.mouthlife.plaque"
         minSdkVersion wearMinSdk
         targetSdkVersion wearTargetSdk
-        // the watch's own band, 1000000 + n, above every phone code (§4)
+        // The watch's own band, 1000000 + n, above every phone code (docs/wearos-plan.md §4):
+        // n counts watch uploads (1000001 is the first). versionName is the phone release the
+        // watch ships with. Checked by `npm run android:check-wear-bundle` (docs/android-plan.md §3).
         versionCode 1000001
-        versionName "1.0.2"
+        versionName "1.1.0"
     }
     buildFeatures {
         compose = true

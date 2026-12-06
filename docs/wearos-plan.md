@@ -612,7 +612,7 @@ provisional (§8). "Entry" is what must be true to start; "Exit" is the acceptan
 | W5 | **Transport and phone native:** watch outbox and two-way reconcile; `WatchJournal` (header: current erase id, seen erase ids, cutoff, append counter, journal-wide `seq` counter, kept-copy token bindings), `WatchListenerService`, the serial put/delete queue, plugin methods, TS wiring to the real journal, settings push. **Desk half (W5a) done 2026-12-05, §18:** all of it, behind small Data Layer interfaces with fakes; the Java journal replays the same 25 journal scripts as the TypeScript reference journal; phone release manifest gains the listener service (and what `play-services-wearable` brings), no permission. The paired-emulator half (§6.4's instrumented test, §6.5) waits for a phone with the Wear OS companion app (§16 item 1). **Paired half (W5b) done 2026-12-05, §19:** on the owner's signed-in phone emulator with the Pixel Watch app, paired with both watch emulators: each side sees the other's capability, a full ritual is paid and answered on Done in under a second, the listener is woken with the phone app dead, §6.4's instrumented test passes (a self-contained case and one on a real watch brush), and §6.5 runs end to end (enumeration on both sides, settings, erase identity, a watch restarted while cut off, kill mid-transfer, a phone with no watch, Wear OS 7). No transport defect found; one instrumented test fixed for the QA id. Left for W6: §6.6 (b) unpair and re-pair and the hour-long cut-off; for W7, a cut-off made with a real watch's radios (on these emulators the radios do not cut the link cleanly, §19). | desk + emulator | W2a, W4; controls release out (rides the next phone build). | Journal tests; §6.4 and §6.5 on paired emulators; phone release guard still passes. | 4–5 |
 | W6 | **Emulator QA:** §6.5 and §6.6 in full, TalkBack, large text, ten languages, independent post-code review. **Done 2026-12-05, §20:** §6.5 in full again on the paired emulators (phone app closed, phone killed before the journal write, a missed ack, cold restart, settings, the erase cases); §6.6 (a) with every path cut (the phone forward removed, the watch in airplane mode with Bluetooth off, which also stops the relay through Google) for the ritual and an hour after, the watch restarted, then reconnected: one payment each, on the brush day; the reverse (the answer made while the watch was off); TalkBack (one defect found and fixed: the running clock was re-read every second); the largest text (1.24) on Wear OS 6 and Wear OS 7; the ten languages on the faces, Done, the Tile and the complications (the Cepillar/Escovar cut in the round slots confirmed, copy unchanged); the phone regression with a watch and with none. The independent review's two must-fix items and the two from its confirmation round were fixed test first. Left: §6.6 (b) unpair and re-pair (owner) and the real-watch checks (W7). | emulator | W5. | Run-log entry with evidence per check; no open must-fix. | 2–3 |
 | W7 | **Physical watch acceptance** (§6.7) and its fixes. | device | W6; Q1 (a watch in hand). | Owner's wrist; run-log entry. | 1–2 + fixes |
-| W8 | **Packaging and Play:** validator and runbook change for version codes; `check-wear-bundle`; signed bundles; both bundle checks from a clean commit; form factor, screenshots, privacy sentence; internal track pair; phone receiver to production; then public Wear OS. | desk + owner | W7; Q5 answered. | Checks exit 0; owner uploads; public Wear only after the receiver phone build is in production. | 1.5 + owner forms and Google's review |
+| W8 | **Packaging and Play:** validator and runbook change for version codes; `check-wear-bundle`; signed bundles; both bundle checks from a clean commit; form factor, screenshots, privacy sentence; internal track pair; phone receiver to production; then public Wear OS. **Desk half done 2026-12-05, §21:** the watch band (1000001, 1.1.0), the phone check's floor as the highest phone code, `android:check-wear-bundle` run on a real `:wear:bundleRelease`, the watch's missing launcher icon added, the runbook (`docs/android-plan.md` §3), listing text and closed-testing notes in ten languages, Play screenshots, and the privacy sentence and Data safety options drafted for the owner (Q5). Signing, upload, form factor and opt-in stay with the owner. | desk + owner | W7; Q5 answered. | Checks exit 0; owner uploads; public Wear only after the receiver phone build is in production. | 1.5 + owner forms and Google's review |
 
 Total: about 27–34 development days including A0, before fixes from W7.
 
@@ -1471,3 +1471,146 @@ clock kept by the phone.
 large text (`font-scale-before-*.txt`, `LT36-*`, `WS7-*`); languages (`LANG-*`, `sheet-*.png`);
 phone regression (`P1-*`, `P2-*`); review (`review-astra-*.md`, `red-*.log`, `green-*.log`,
 `interim-*.log`); cleanup (`X-5554-*`); final checks (`final-*.log`).
+
+## 21. W8 record (2026-12-05, desk; Play screenshots on the watch emulator)
+
+The desk half of W8 (Packaging and Play), on the controls tip `3a97cbf` (Wear line, W2a, W5a and W5b
+merged). The phone's `versionCode` 6 (1.1.0) is in Play closed testing without the watch receiver;
+the next phone build, versionCode 7, carries it, and its version bump is not part of this slice.
+Nothing was signed or uploaded and no Play Console form was touched: signing, uploads, the Wear OS
+form factor, the opt-in and every agreement stay with the owner.
+
+**Version codes (§4), validator and runbook changed together.**
+
+- `android/wear/build.gradle`: `versionCode 1000001`, `versionName "1.1.0"` (the phone release it ships
+  with). The band is 1000001 to 1999999; n counts watch uploads on any track.
+- `npm run android:check-bundle`: `--min-version-code N` is now the highest **phone** code Play has
+  seen. An N of 1000000 or more exits 2 (a watch code given by mistake), and a phone bundle whose own
+  code is 1000000 or more fails. Phone 7 after watch 1000001 passes with N = 6.
+- `docs/android-plan.md` §3: the phone rule as above (N = 6 as of today), and a new runbook block,
+  "The Wear OS bundle": version, `./gradlew :wear:bundleRelease`, the check, signing by the owner
+  (`jarsigner` typed by the owner in the Terminal panel, `-signedjar`, no key, path or password read
+  or written), adding the Wear OS form factor with a dedicated Wear OS track, the Wear OS closed-
+  testing release, the owner's opt-in to the Wear OS review, the review items Google lists, and the
+  release order below.
+
+**`npm run android:check-wear-bundle -- <wear-release.aab> --min-version-code W`** (new,
+`scripts/android-check-wear-bundle.mjs`). W is the highest watch code Play has seen, or 1000000 before
+the first; a W below 1000000 exits 2. It reads the bundle's proto manifest and both backup rule files
+with `aapt2 dump xmltree` and fails on: a package other than `org.mouthlife.plaque`; `wearqa` anywhere
+in the manifest; a versionCode outside the band or not above W; targetSdk below 35 (Play's Wear OS
+floor); no required `android.hardware.type.watch`; `standalone` not `false`; merged permissions other
+than exactly `VIBRATE`, `FOREGROUND_SERVICE`, `WAKE_LOCK`, `POST_NOTIFICATIONS` and
+`org.mouthlife.plaque.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` (`shortService` has no type
+permission), `INTERNET` named on its own; `allowBackup` not `false`, either rule file not the
+expected one, or any domain not excluded from cloud backup, device transfer and legacy backup; no
+launcher icon or round icon; debuggable or testOnly; foreground services other than exactly the
+private `BrushRunService` as `shortService`; a QA or debug-only component (the `.qa.` package,
+`Qa…` names, the Compose test host `androidx.activity.ComponentActivity`) or QA strings in the dex
+(`org/mouthlife/plaque/wear/qa/`, `QaPhoneSettingsReceiver`, `org.mouthlife.plaque.wearqa`); a native
+library with no arm64-v8a copy (Wear OS 64-bit rule from 15 September 2026); and `base/assets/public`
+(a phone bundle). Its fixtures (`tests/fixtures/wearBundle/`) are aapt2's own dumps of this slice's
+`:wear:bundleRelease` and of the `wearqa` debug build, which fails on its id, `debuggable`, the
+`QaPhoneSettingsReceiver` and the test host.
+
+**Found and fixed: the watch app had no launcher icon.** The merged manifest had no
+`android:icon` (aapt2: `application: label='MouthLife' icon=''`), so the watch launcher would show
+Android's default icon, against Wear OS quality items WO-V6 (launcher icon and name) and WO-V15 (the
+start-up icon matches the launcher icon). The watch now carries the phone's launcher icon, round icon
+and adaptive layers, copied byte for byte (a test keeps them equal), and the check requires both.
+
+**On the real bundle** (`:wear:bundleRelease` at this slice's head, unsigned, 7.2 MB): with W = 1000000
+it prints `Wear OS check, org.mouthlife.plaque versionCode 1000001 (1.1.0), min 30, target 36,
+permissions [android.permission.VIBRATE, android.permission.FOREGROUND_SERVICE,
+android.permission.WAKE_LOCK, android.permission.POST_NOTIFICATIONS,
+org.mouthlife.plaque.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION], 1 dex` and `OK`; with W = 1000001 it
+fails ("not above 1000001"); with W = 6 it exits 2; on the phone bundle it fails (`base/assets/public`,
+the band, the phone's manifest), and the phone check fails on the watch bundle (no web files). Its only
+native code is androidx's `libandroidx.graphics.path.so`, for four ABIs including arm64-v8a. The phone guard on a phone test
+bundle from the same head passes with N = 5 (the phone's code at this head is still 6; the bump to 7
+comes with the next phone build).
+
+**Tests first.** Red runs: `logs/w8-red-run.log` (the new test file could not load its script; the
+phone band test failed: a watch-code floor exited 1, not 2), `logs/w8-red-run-2.log` (launcher icon,
+runbook), `logs/w8-red-run-3-native.log` (64-bit rule). New tests: `tests/androidWearBundle.test.ts`
+(27) and two phone cases in `tests/androidReleaseGuard.test.ts`.
+
+**Listing text and release notes** (`store/google-play/wear.md`): a "WEAR OS WATCH" section for the
+full description (timer by quarters with wrist taps, one-word voice and music; floss and rinse start
+only on a tap on Start; brushes go to the phone app, which adds the reward when it is open, and the
+watch shows it; the Tile and complication; needs MouthLife on a paired Android phone) and the Wear OS
+closed-testing release notes, in English and the nine other Play languages (agy `gemini-4-neon-high`,
+headless, read-only, worktree unchanged; one edit after: Japanese 歯磨き as the watch writes it). For
+the owner: the current full description says "Nothing leaves your device", which the watch makes
+inexact; a replacement is suggested there.
+
+### For the owner: the privacy sentence and the Data safety answer (Q5, not decided here)
+
+`public/privacy.html` is **not** edited. What is true of Google's watch connection
+([Data Layer overview](https://developer.android.com/training/wearables/data/overview), read
+2026-12-05): the Data Layer is part of Google Play services; with a Bluetooth connection the two
+devices use one encrypted Bluetooth channel; otherwise data goes over Wi-Fi or mobile data through a
+node on Google's servers, and Google states that everything sent through Google Cloud is end-to-end
+encrypted; only the same package with the same signature on the other device can read it. MouthLife's
+watch app has no network permission of its own and sends brushes only as Data Items to its own phone
+app; the phone sends back the reward answers and its rinse, coach-language and voice settings the
+same way (§3.3, §19).
+
+**Draft sentence** (beside the Apple Watch item, built on the owner's Q5 wording):
+
+> On a **Wear OS** watch, brushing progress stays on the watch and completed brushes go to MouthLife
+> on your paired Android phone through Google's encrypted watch connection (Google Play services):
+> directly over Bluetooth when the two are close, otherwise relayed through Google's servers,
+> end-to-end encrypted. The phone sends back your reward and its language, voice and rinse settings
+> the same way. MouthLife sends brushes nowhere else and keeps no copy anywhere else.
+
+The owner may also want the page's header ("Applies to Web, iOS & Android builds (including iPadOS,
+macOS & watchOS)") to name Wear OS, and to re-read its "100% On-Device" badge against the relay.
+
+**Play Data safety** (one form per package, so the phone's form covers the watch app;
+[Data safety help](https://support.google.com/googleplay/android-developer/answer/10787469), read
+2026-12-05). Google's definitions, briefly: "collect" means "transmitting data from your app off a
+user's device"; data processed only on the device is out of scope; and data sent off the device need
+not be disclosed when it is unreadable by the developer or anyone but sender and recipient because of
+end-to-end encryption. The options:
+
+1. **Keep "No data collected" and "No data shared"** (today's phone answer). It rests on the brushes
+   going only from one of the user's devices to another, and on Google's statement that the relay
+   through its servers is end-to-end encrypted (the exemption above), with nothing ever readable by
+   the developer. If chosen, the privacy sentence above says the same thing in plain words.
+2. **Declare the watch brushes as collected, not shared**: the brush records (times, stages done,
+   session id; no account, no identifiers) under an App activity category, "encrypted in transit:
+   yes", "users can request deletion: yes" (Erase Save on the phone). This over-declares compared
+   with Google's own exemption, and puts a "Data collected" line on a listing that today has none.
+
+Either way the answer and the privacy page must match (Q5), and the definitions are re-read in Play
+Console on the day the form is filled in.
+
+**Release order** (unchanged from §4, now in the runbook): phone versionCode 7 (the receiver) to the
+phone's closed test first or together with watch 1000001 on the Wear OS closed-testing track; public
+Wear OS only after a phone build with the receiver is in phone production. A watch whose phone is on 6
+says "Saved on watch" and keeps its brushes.
+
+**Play screenshots** (`store/google-play/wear/`, six, listed in `store/google-play/wear.md`): Ready,
+brushing, the floss and rinse Start cards, Done with "+100 F⁻ ★ All clean!", and the Brush tile;
+454 × 454, 24-bit PNG without alpha, app screens only, English, default text size, each looked at.
+Captured after W6's emulators had stopped (checked every 5 minutes; free at 16:12), on
+`mouthlife-wear36-round` (`emulator-5554`) alone, headless and muted, no wipe; only the
+`org.mouthlife.plaque.wearqa` debug build was installed (the notification permission granted with
+`pm grant` so no dialog showed), then the tile removed, the build uninstalled and the emulator shut
+down; language, text size, screen timeout and battery were the same before and after. The watch had
+the phone's last Data Items (Portuguese, voice off) from W6's paired run, so the shell's settings
+receiver set the coach language to English; the full ritual ran with each card started by its tap.
+With the phone not running, the Done answer came from a new debug-only shell stand-in
+(`QaPhoneAckReceiver`, `src/debug`, DUMP-guarded, tests `QaPhoneAckTest` 3, red run
+`logs/w8-red-run-qa-ack.log`) sending the answer the phone gave a full ritual in W5b (100, a stamp);
+it goes through `WatchRuntime.received` like a phone's answer, and the watch's next start deleted its
+brush item (diary: `brush item … deleted`), so nothing was left for the phone. Also seen there: the
+watch launcher shows the new MouthLife icon and name, and the launch shows that icon (WO-V6, WO-V15).
+**For the owner (WO-V13):** the faces' background is `#0D0A12` (measured on the captures), a very
+dark violet, not pure black; the Tile's is black. Google's checklist asks for black backgrounds;
+whether to change the faces' colour is a design call, not made here.
+
+**Still open:** signing, upload, the form factor, the Wear OS opt-in and review, and Q5's answer
+(owner); W6's emulator QA and W7's wrist; whether WO-V3 (swipe to close) and WO-V14 (12 sp) hold,
+which W6 can see on the emulator; WO-V13 (the faces' near-black background, above).

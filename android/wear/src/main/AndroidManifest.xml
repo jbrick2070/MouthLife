@@ -28,11 +28,15 @@
         </intent>
     </queries>
 
-    <!-- Backups stay off, as on the phone: nothing leaves the watch but the brush itself. -->
+    <!-- Backups stay off, as on the phone: nothing leaves the watch but the brush itself.
+         The launcher icon is the phone's (copied, byte for byte), so the watch launcher, its
+         start-up icon and the Play listing match (Wear OS quality WO-V6, WO-V15; W8). -->
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.DeviceDefault">
