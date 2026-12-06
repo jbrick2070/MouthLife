@@ -4019,8 +4019,16 @@ async function main() {
     server.stop();
   }
   if (budgetRows.length) {
-    console.log('\nDraw budget, Toronto cab (stereo frame: both eyes; programs: renderer-wide):');
-    for (const b of budgetRows) console.log(`  ${b.pose.padEnd(22)} calls ${String(b.calls).padStart(4)}  triangles ${String(b.triangles).padStart(7)}  programs ${b.programs}${b.calls > 120 || b.triangles > 250000 ? '  (over the Q5 budget of about 120 calls / 250k triangles)' : ''}`);
+    // docs/quest-cockpit.md's Q5 budget (about 120 draw calls and 250k triangles) does not say per eye or
+    // per stereo frame, so both are printed, labelled, and the note says which of them is over it.
+    console.log('\nDraw budget, Toronto cab (stereo: both eyes in one frame; per eye: half of that; programs: renderer-wide):');
+    for (const b of budgetRows) {
+      const eyeCalls = Math.round(b.calls / 2);
+      const eyeTris = Math.round(b.triangles / 2);
+      const over = (c, t) => c > 120 || t > 250000;
+      const note = over(eyeCalls, eyeTris) ? '  (over the Q5 budget of about 120 calls / 250k triangles even per eye)' : over(b.calls, b.triangles) ? '  (over the Q5 budget as a stereo total, within it per eye)' : '';
+      console.log(`  ${b.pose.padEnd(22)} stereo: calls ${String(b.calls).padStart(4)}  triangles ${String(b.triangles).padStart(7)}  |  per eye: calls ${String(eyeCalls).padStart(4)}  triangles ${String(eyeTris).padStart(7)}  |  programs ${b.programs}${note}`);
+    }
   }
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${failed.length === 0 ? 'PASS' : 'FAIL'}: ${results.length - failed.length}/${results.length} checks passed`);
