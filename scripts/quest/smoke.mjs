@@ -1675,7 +1675,7 @@ function checkBuildFiles(dir, { hookExpected }) {
   check(`${BUILD.dir}/: made-up test city ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withTestCity.length > 0 : withTestCity.length === 0, withTestCity.join(' '));
   check(`${BUILD.dir}/: test hook ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withHook.length > 0 : withHook.length === 0, withHook.join(' '));
   // What the hook drives (main.ts's TEST_HOOKS statements) goes with it.
-  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners/;
+  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint/;
   const withTestOnly = files.filter((f) => testOnly.test(bytes[f] ?? ''));
   check(
     `${BUILD.dir}/: test-only code (hideFloss, throwFrame, throwOnce, frameLog, xrOccluded, holdSim, placeProbe, smartZipMouth) ${hookExpected ? 'present' : 'absent'}`,
@@ -4142,6 +4142,88 @@ async function onlyRound(page, label, job) {
   await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label} VR: session ends`);
 }
 
+// ---- G1.2: the cab's paint, measured on its own surfaces ----
+
+/** The paint check: the hull's light spread (95th minus 5th percentile luminance) inside its eroded mask. */
+/** Measured on the pinned seat frame: paint 131.8, the old Lambert shading 8.6, a flat matcap 0. */
+const PAINT_MIN_SPREAD = 40;
+/** Pixels a mask pixel must be from any non-mask pixel to count (no edge, trim or glyph pixels). */
+const PAINT_ERODE_PX = 3;
+
+/** The pixels of a picture that are the mask's magenta, each at least `erode` pixels inside it. */
+function erodedMask(img, erode) {
+  const { w, h, d } = img;
+  const on = new Uint8Array(w * h);
+  for (let k = 0; k < w * h; k++) on[k] = d[k * 4] > 200 && d[k * 4 + 1] < 60 && d[k * 4 + 2] > 200 ? 1 : 0;
+  const keep = [];
+  for (let y = erode; y < h - erode; y++) {
+    for (let x = erode; x < w - erode; x++) {
+      if (!on[y * w + x]) continue;
+      let all = true;
+      for (let dy = -erode; dy <= erode && all; dy++) for (let dx = -erode; dx <= erode && all; dx++) if (!on[(y + dy) * w + x + dx]) all = false;
+      if (all) keep.push((y * w + x) * 4);
+    }
+  }
+  return keep;
+}
+
+/** The luminance spread inside a mask: 95th minus 5th percentile, and the mean colour there. */
+function maskSpread(img, mask) {
+  const l = mask.map((i) => lumAt(img, i)).sort((a, b) => a - b);
+  const pct = (p) => l[Math.min(l.length - 1, Math.floor(p * l.length))];
+  const mean = [0, 1, 2].map((c) => mask.reduce((s, i) => s + img.d[i + c], 0) / Math.max(1, mask.length));
+  return { spread: pct(0.95) - pct(0.05), p5: pct(0.05), p95: pct(0.95), mean };
+}
+
+/** Hue of an rgb triple, degrees. */
+function hueOf([r, g, b]) {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  if (max === min) return 0;
+  let h;
+  if (max === r) h = ((g - b) / (max - min)) % 6;
+  else if (max === g) h = (b - r) / (max - min) + 2;
+  else h = (r - g) / (max - min) + 4;
+  return (h * 60 + 360) % 360;
+}
+
+/**
+ * The paint job, on one pinned frame from the seat (the dash cards left out, they float over the
+ * shelf): the hull's own pixels (a magenta mask, eroded), and the light spread there with the matcap
+ * paint, with the old Lambert shading, and with a deliberately flat matcap. The paint must spread at
+ * least PAINT_MIN_SPREAD; the flat matcap must not (so the check can fail); the Lambert picture is the
+ * calibration it must beat. The paint stays HYDRA-1's blue.
+ */
+async function cabPaintChecks(page, label) {
+  await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
+  await setHead(page, { ...CAB_HEAD, pitch: -0.45 }, 4);
+  const release = await freezeFrame(page);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('dash', true));
+  const shots = {};
+  try {
+    for (const mode of ['mask', 'paint', 'lambert', 'flat']) shots[mode] = await shotAfter(page, `g1-paint-${mode}`, (m) => window.__MOUTHLIFE_QUEST__.cabPaint(m), mode);
+  } finally {
+    await q2(page, () => {
+      window.__MOUTHLIFE_QUEST__.cabPaint('paint');
+      window.__MOUTHLIFE_QUEST__.hideLayer('dash', false);
+    });
+    await release();
+  }
+  await setHead(page, CAB_HEAD);
+  const mask = erodedMask(shots.mask, PAINT_ERODE_PX);
+  const paint = maskSpread(shots.paint, mask);
+  const lambert = maskSpread(shots.lambert, mask);
+  const flat = maskSpread(shots.flat, mask);
+  const onOff = mask.filter((i) => pxChange(shots.paint, shots.lambert, i) >= 20).length;
+  const hullHue = hueOf([0x1e, 0x40, 0xaf]);
+  const hue = hueOf(paint.mean);
+  const hueOff = Math.min(Math.abs(hue - hullHue), 360 - Math.abs(hue - hullHue));
+  const detail = `mask ${mask.length} px (eroded ${PAINT_ERODE_PX}); spread p95-p5: paint ${paint.spread.toFixed(1)} (${paint.p5.toFixed(0)}-${paint.p95.toFixed(0)}), Lambert ${lambert.spread.toFixed(1)}, flat matcap ${flat.spread.toFixed(1)}; ${onOff} mask pixels change by 20+ paint vs Lambert`;
+  check(`${label}: the hull's own pixels are on screen (an eroded mask of at least 2000 pixels)`, mask.length >= 2000, detail);
+  check(`${label}: the paint gives the hull light and shade: its spread is at least ${PAINT_MIN_SPREAD} and beats the old Lambert shading; a flat matcap fails the same test`, paint.spread >= PAINT_MIN_SPREAD && paint.spread > lambert.spread && flat.spread < PAINT_MIN_SPREAD && onOff > mask.length * 0.25, detail);
+  check(`${label}: the painted hull is still HYDRA-1's blue (mean hue within 15° of the hull colour's)`, hueOff <= 15, `hue ${hue.toFixed(1)}° vs ${hullHue.toFixed(1)}°, mean rgb(${paint.mean.map((v) => v.toFixed(0))})`);
+}
+
 // ---- G1.1: the prewarm, proved on a fresh page ----
 
 /**
@@ -4349,6 +4431,7 @@ async function cabRounds(page, label) {
   }
   await cabGraphicsChecks(page, `${label} VR graphics`);
   await cabParkedChecks(page, `${label} VR parked`);
+  await cabPaintChecks(page, `${label} VR paint`);
   await cabSteeringChecks(page, `${label} VR steering`);
   await cabZipChecks(page, `${label} VR zip`);
   await cabMapRoomChecks(page, `${label} VR map room`);
@@ -4465,9 +4548,10 @@ async function runDev(browser, url) {
     checkClean('prewarm', errors, offDevice);
     await ctx.close();
   }
-  if (ONLY === 'budget' || ONLY === 'shots') {
+  const ONLY_JOBS = { budget: budgetChecks, shots: g1Shots, paint: cabPaintChecks };
+  if (ONLY_JOBS[ONLY]) {
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
-    await onlyRound(page, ONLY, ONLY === 'budget' ? budgetChecks : g1Shots);
+    await onlyRound(page, ONLY, ONLY_JOBS[ONLY]);
     checkClean(ONLY, errors, offDevice);
     await ctx.close();
   }

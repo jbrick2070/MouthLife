@@ -14,6 +14,7 @@
 
 import * as THREE from 'three';
 import { HYDRA_COLORS } from '../../engine/render/EntityBatchRenderer';
+import { CabPaint } from './cabMaterials';
 import { vignetteInnerDeg } from './comfort';
 
 export type GlassMode = 'canopy' | 'porthole';
@@ -47,11 +48,6 @@ export function portholeOffAxisDeg(p: { x: number; y: number; z: number }): numb
 /** The shell draws before the sky (−2), the Porthole's pod after it, the world after both. */
 const SHELL_ORDER = -10;
 const POD_ORDER = -1.5;
-
-function lambert(color: number, glow = 0.18): THREE.MeshLambertMaterial {
-  // A little of its own colour as glow, so the shell reads in a dark street without its own lamp.
-  return new THREE.MeshLambertMaterial({ color, emissive: new THREE.Color(color).multiplyScalar(glow) });
-}
 
 function part(geometry: THREE.BufferGeometry, material: THREE.Material, name: string): THREE.Mesh {
   const mesh = new THREE.Mesh(geometry, material);
@@ -116,6 +112,8 @@ export class CabShell {
   /** What the overlay draws now (for the test hook). */
   readonly overlayState = { vignette: 0, fade: 0, innerDeg: 90 };
   private readonly up = new THREE.Vector3(0, 1, 0);
+  /** G1.2: the shell's matcap paint (its three matcaps, the city tint and every painted material). */
+  readonly paint = new CabPaint();
   /** Scratch vectors for setBoom and showReticle, which run every frame and allocate nothing. */
   private readonly boomDir = new THREE.Vector3();
   private readonly reticleGround = new THREE.Vector3();
@@ -125,15 +123,18 @@ export class CabShell {
   constructor() {
     this.group.name = 'quest-cab';
     this.reticle.name = 'quest-reticle';
-    const hull = lambert(HYDRA_COLORS.hull);
-    const trim = lambert(HYDRA_COLORS.trim, 0.35);
-    const strut = lambert(HYDRA_COLORS.strut, 0.25);
-    const pod = lambert(HYDRA_COLORS.pod);
-    const spool = lambert(HYDRA_COLORS.spool, 0.35);
-    const neck = lambert(HYDRA_COLORS.neck, 0.25);
+    // G1.2: gloss paint on the hull and pods, satin metal on the trim and spools, rubber on the struts
+    // and the boom; each part keeps its HYDRA-1 colour.
+    const paint = this.paint;
+    const hull = paint.material('gloss', HYDRA_COLORS.hull);
+    const trim = paint.material('satin', HYDRA_COLORS.trim);
+    const strut = paint.material('rubber', HYDRA_COLORS.strut);
+    const pod = paint.material('gloss', HYDRA_COLORS.pod);
+    const spool = paint.material('satin', HYDRA_COLORS.spool);
+    const neck = paint.material('rubber', HYDRA_COLORS.neck);
     // The collar where the boom meets the brush head, in the trim's light cyan: in HYDRA-1's own dark
     // collar colour it read from the seat as a dark ring round the brush head.
-    const collar = lambert(HYDRA_COLORS.trim, 0.4);
+    const collar = paint.material('satin', HYDRA_COLORS.trim);
     const g = this.group;
     const D = DASH_SHELF;
 
@@ -352,18 +353,26 @@ export class CabShell {
     return true;
   }
 
+  /** G1.2: the city's key colour (its horizon sky), which the paint leans toward. */
+  setCity(keyHex: number): void {
+    this.paint.setCity(keyHex);
+  }
+
   dispose(): void {
     const seen = new Set<{ dispose(): void }>();
     for (const root of [this.group, this.reticle]) {
       root.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (mesh.geometry) seen.add(mesh.geometry);
-        if (mesh.material) seen.add(mesh.material as THREE.Material);
+        // The painted materials and their matcaps belong to the paint, which releases them once.
+        const m = mesh.material as THREE.Material | undefined;
+        if (m && !this.paint.owns(m)) seen.add(m);
       });
     }
     this.overlay.geometry.dispose();
     this.overlay.removeFromParent();
     this.overlayMaterial.dispose();
     for (const r of seen) r.dispose();
+    this.paint.dispose();
   }
 }

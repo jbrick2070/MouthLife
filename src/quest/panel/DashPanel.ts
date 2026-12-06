@@ -34,7 +34,7 @@ function dialBox(i: number): PanelBox {
 }
 
 /** Where a panel sits on a sphere round the eye (cab frame: eye at the origin, forward −z), facing it. */
-function placeFacingEye(mesh: THREE.Object3D, distance: number, azimuthDeg: number, belowDeg: number): void {
+export function placeFacingEye(mesh: THREE.Object3D, distance: number, azimuthDeg: number, belowDeg: number): void {
   const az = THREE.MathUtils.degToRad(azimuthDeg);
   const el = THREE.MathUtils.degToRad(-belowDeg);
   mesh.position.set(Math.sin(az) * Math.cos(el) * distance, Math.sin(el) * distance, -Math.cos(az) * Math.cos(el) * distance);

@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { CELL_SIZE, FLOSS_ZIP_ASSIST_ENTRY_DIST, PROBE_KNOCKBACK_SEC, PROBE_MOVE_SPEED } from '../config/gameConfig';
 import { EventBus } from '../engine/EventBus';
+import { HYDRA_COLORS } from '../engine/render/EntityBatchRenderer';
 import { findNearestZipMouth, sampleTerrainHeight } from '../engine/physics/CollisionSystem';
 import { uiTranslator } from '../i18n/uiTranslator';
 import { cityChoice, cityChoices } from './cities';
@@ -17,6 +18,7 @@ import type { AABB2D } from '../engine/types';
 import type { WorldSession } from '../engine/sim/WorldSession';
 import { CabMotion, type CabArrival } from './cockpit/cabMotion';
 import { CabShell, type GlassMode } from './cockpit/CabShell';
+import { flatMatcapPixels, LAMBERT_GLOW, matcapTexture, patchMatcap, type MatcapKind } from './cockpit/cabMaterials';
 import { ease, leanFade, vignetteTarget, VIGNETTE_TIME_CONSTANT_SEC } from './cockpit/comfort';
 import { AIM_REACH_M, aimWalls, flossStepCommand, reticleFor, type AimRay, type Reticle } from './cockpit/reticle';
 import { startView, ViewSwitch } from './cockpit/viewSwitch';
@@ -249,6 +251,11 @@ export interface QuestTestHook {
   readonly drawBudget: { calls: number; triangles: number; programs: number };
   /** G1.1: the last prewarm (its number, what it came to, whether it was for a session) and the ids of the renderer's cached programs now. */
   readonly prewarmState: { gen: number; state: string; presenting: boolean; programIds: number[]; programNames: string[] };
+  /**
+   * Test only: the cab's painted parts drawn with the paint ('paint'), the old Lambert shading
+   * ('lambert'), a deliberately flat matcap ('flat'), or as a mask (hull magenta, the rest black).
+   */
+  cabPaint(mode: 'paint' | 'lambert' | 'flat' | 'mask'): void;
   /** Test only: the objects (name, material type, parent chain) whose current program is one of these ids. */
   programOwners(ids: number[]): { id: number; owners: string[] }[];
   /** Test only: reads the bound draw framebuffer and its samples during the next XR draw. */
@@ -585,6 +592,8 @@ const q3bLog = {
   /** The cab sparks' near fade while sparkNearFade(false) has it off, to give back. */
   sparkFade: null as THREE.Vector2 | null,
 };
+/** Test hooks only: the cab parts' own paint while cabPaint() shows another, and what it made for that. */
+const paintLog = { originals: new Map<THREE.Mesh, THREE.Material>(), made: [] as { dispose(): void }[] };
 /** Test hooks only: what the XR draw had bound, read once on request (a sync read, so never every frame). */
 const msaaLog = {
   want: false,
@@ -897,6 +906,7 @@ function showCity(id: string): void {
   // The cab: parked on HYDRA-1's start, facing its heading (in normal motion; the table under Reduce
   // Motion or in passthrough).
   cab.walls = aimWalls(city.cartridge);
+  shell.setCity(city.cartridge.palette.skyHorizonHex);
   cab.heading = session.probeFacingRad;
   cab.motion = new CabMotion(cab.metresPerUnit);
   if (TEST_HOOKS) {
@@ -1995,6 +2005,40 @@ if (TEST_HOOKS) {
     get prewarmState() {
       const programs = (renderer.info.programs ?? []) as unknown as { id: number; name: string; cacheKey: string }[];
       return { ...prewarmRun, programIds: programs.map((p) => p.id), programNames: programs.map((p) => `${p.name} ${p.cacheKey}`) };
+    },
+    cabPaint(mode: 'paint' | 'lambert' | 'flat' | 'mask') {
+      for (const [mesh, m] of paintLog.originals) mesh.material = m;
+      paintLog.originals.clear();
+      for (const r of paintLog.made) r.dispose();
+      paintLog.made.length = 0;
+      if (mode === 'paint') return;
+      const hull = new THREE.Color(HYDRA_COLORS.hull);
+      const flat = mode === 'flat' ? matcapTexture(flatMatcapPixels()) : null;
+      if (flat) paintLog.made.push(flat);
+      shell.group.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        const m = mesh.material as THREE.MeshMatcapMaterial | undefined;
+        if (!mesh.isMesh || !m || !shell.paint.owns(m)) return;
+        const kind = m.name.replace('cab-paint-', '') as MatcapKind;
+        let sub: THREE.Material;
+        if (mode === 'lambert') {
+          sub = new THREE.MeshLambertMaterial({ color: m.color, vertexColors: m.vertexColors, map: m.map, emissive: m.vertexColors ? new THREE.Color(0x000000) : m.color.clone().multiplyScalar(LAMBERT_GLOW[kind]) });
+        } else if (mode === 'flat') {
+          const f = new THREE.MeshMatcapMaterial({ matcap: flat, color: m.color, vertexColors: m.vertexColors, map: m.map });
+          patchMatcap(f, shell.paint.tint, shell.paint.tintMix);
+          sub = f;
+        } else if (m.vertexColors) {
+          sub = new THREE.ShaderMaterial({
+            vertexColors: true,
+            uniforms: { uHull: { value: hull } },
+            vertexShader: 'uniform vec3 uHull; varying float vHull; void main() { vHull = distance(color, uHull) < 0.01 ? 1.0 : 0.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+            fragmentShader: 'varying float vHull; void main() { gl_FragColor = vHull > 0.5 ? vec4(1.0, 0.0, 1.0, 1.0) : vec4(0.0, 0.0, 0.0, 1.0); }',
+          });
+        } else sub = new THREE.MeshBasicMaterial({ color: m.color.equals(hull) ? 0xff00ff : 0x000000 });
+        paintLog.originals.set(mesh, m);
+        paintLog.made.push(sub);
+        mesh.material = sub;
+      });
     },
     programOwners(ids: number[]) {
       const out = ids.map((id) => ({ id, owners: [] as string[] }));

@@ -113,3 +113,56 @@ describe('the shell allocates nothing per frame (G1.1)', () => {
     expect(shell.collar.position.toArray()).toEqual(collar.toArray());
   });
 });
+
+describe('the paint job (G1.2)', () => {
+  it('paints every shell part with a matcap of the shared paint, and leaves the Porthole, reticle and overlay as they were', () => {
+    const shell = new CabShell();
+    const painted: string[] = [];
+    const notPainted: string[] = [];
+    shell.group.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const inPod = (() => {
+        for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p === shell.pod) return true;
+        return false;
+      })();
+      const m = mesh.material as THREE.Material;
+      if (inPod) notPainted.push(m.type);
+      else {
+        expect(m).toBeInstanceOf(THREE.MeshMatcapMaterial);
+        expect(shell.paint.owns(m)).toBe(true);
+        expect((m as THREE.MeshMatcapMaterial).matcap).toBe(shell.paint.matcaps[m.name.replace('cab-paint-', '') as 'gloss' | 'satin' | 'rubber']);
+        painted.push(mesh.name);
+      }
+    });
+    expect(painted.length).toBeGreaterThanOrEqual(3);
+    expect(notPainted).toEqual(['MeshBasicMaterial', 'MeshBasicMaterial']);
+    shell.reticle.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) expect((o as THREE.Mesh).material).toBeInstanceOf(THREE.MeshBasicMaterial);
+    });
+    expect(shell.overlay.material).toBeInstanceOf(THREE.ShaderMaterial);
+  });
+
+  it('disposes the paint once, and every other geometry and material once', () => {
+    const shell = new CabShell();
+    const counts = new Map<object, number>();
+    const watched = new Set<object>();
+    const watch = (r: THREE.EventDispatcher<{ dispose: object }>) => {
+      if (watched.has(r)) return;
+      watched.add(r);
+      counts.set(r, 0);
+      r.addEventListener('dispose', () => counts.set(r, (counts.get(r) ?? 0) + 1));
+    };
+    for (const root of [shell.group, shell.reticle, shell.overlay]) {
+      root.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.geometry) watch(mesh.geometry);
+        if (mesh.material) watch(mesh.material as THREE.Material);
+      });
+    }
+    for (const t of Object.values(shell.paint.matcaps)) watch(t);
+    shell.dispose();
+    expect(counts.size).toBeGreaterThan(10);
+    for (const n of counts.values()) expect(n).toBe(1);
+  });
+});
