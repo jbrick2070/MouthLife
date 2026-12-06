@@ -610,7 +610,7 @@ provisional (§8). "Entry" is what must be true to start; "Exit" is the acceptan
 | W4 | **Watch runtime:** clock, files, Ongoing Activity, haptics, voice, music, ambient stills, the W0b design. Session ids come from `WatchSessionId.new()`: upper-case UUID strings, as Swift's `UUID().uuidString` writes them, never `java.util.UUID.toString()`'s lower case (the phone keys payments and Data Item paths by the exact string). **Desk half (W4a) done 2026-12-05, §14:** everything but the W0b design, which sits behind the `WristDownKeepAlive` seam with a provisional stand-in; the emulator half waits for W0b. **Emulator half (W4e) done 2026-12-05, §17:** the ritual on Wear OS 6 and Wear OS 3 with one cue per tick and the §3.2 criteria met with the W0b design, a real ambient transition, the voice in the ten languages (only the image's en-US voice is installed; the rest stay silent, as designed), audio focus with another app's music (one defect found and fixed), the Ongoing Activity, the screen kept on only while a stage runs, and Resume after a force-stop. | desk + emulator | W1, W0b (emulator half). | Unit tests (W4a: done); emulator ritual with the diary showing one cue per tick and the §3.2 criteria (provisional). | 3–5 |
 | W4b | **Tile and complication.** A "Brush" Tile and a complication that open Ready, localized, with TalkBack labels. **Desk half done 2026-12-05, §15:** the Tile (Material 3 for Wear tiles), the complication (short text, small image, monochrome icon), the ten languages through `wear-copy`, TalkBack names, the launch and its hand-over, refresh when the coach language changes; drawn by the tile renderer on the JVM and looked at. The emulator half waits for emulators. **Emulator half (W4e) done 2026-12-05, §17:** the Tile and complication in the pickers and on the watch face (dimmed too) in all ten locales, a tap opens Ready, the hand-over with the app open, refresh after a coach-language change and a system locale change, the TalkBack names in TalkBack's own node tree, and the edge button's word growing with large text. | desk, emulator | W4 (desk half: W4a). | Unit tests and JVM captures (done); Tile and complication render on the emulator in all locales; tapping opens Ready. | 1 |
 | W5 | **Transport and phone native:** watch outbox and two-way reconcile; `WatchJournal` (header: current erase id, seen erase ids, cutoff, append counter, journal-wide `seq` counter, kept-copy token bindings), `WatchListenerService`, the serial put/delete queue, plugin methods, TS wiring to the real journal, settings push. **Desk half (W5a) done 2026-12-05, §18:** all of it, behind small Data Layer interfaces with fakes; the Java journal replays the same 25 journal scripts as the TypeScript reference journal; phone release manifest gains the listener service (and what `play-services-wearable` brings), no permission. The paired-emulator half (§6.4's instrumented test, §6.5) waits for a phone with the Wear OS companion app (§16 item 1). **Paired half (W5b) done 2026-12-05, §19:** on the owner's signed-in phone emulator with the Pixel Watch app, paired with both watch emulators: each side sees the other's capability, a full ritual is paid and answered on Done in under a second, the listener is woken with the phone app dead, §6.4's instrumented test passes (a self-contained case and one on a real watch brush), and §6.5 runs end to end (enumeration on both sides, settings, erase identity, a watch restarted while cut off, kill mid-transfer, a phone with no watch, Wear OS 7). No transport defect found; one instrumented test fixed for the QA id. Left for W6: §6.6 (b) unpair and re-pair and the hour-long cut-off; for W7, a cut-off made with a real watch's radios (on these emulators the radios do not cut the link cleanly, §19). | desk + emulator | W2a, W4; controls release out (rides the next phone build). | Journal tests; §6.4 and §6.5 on paired emulators; phone release guard still passes. | 4–5 |
-| W6 | **Emulator QA:** §6.5 and §6.6 in full, TalkBack, large text, ten languages, independent post-code review. | emulator | W5. | Run-log entry with evidence per check; no open must-fix. | 2–3 |
+| W6 | **Emulator QA:** §6.5 and §6.6 in full, TalkBack, large text, ten languages, independent post-code review. **Done 2026-12-05, §20:** §6.5 in full again on the paired emulators (phone app closed, phone killed before the journal write, a missed ack, cold restart, settings, the erase cases); §6.6 (a) with every path cut (the phone forward removed, the watch in airplane mode with Bluetooth off, which also stops the relay through Google) for the ritual and an hour after, the watch restarted, then reconnected: one payment each, on the brush day; the reverse (the answer made while the watch was off); TalkBack (one defect found and fixed: the running clock was re-read every second); the largest text (1.24) on Wear OS 6 and Wear OS 7; the ten languages on the faces, Done, the Tile and the complications (the Cepillar/Escovar cut in the round slots confirmed, copy unchanged); the phone regression with a watch and with none. The independent review's two must-fix items and the two from its confirmation round were fixed test first. Left: §6.6 (b) unpair and re-pair (owner) and the real-watch checks (W7). | emulator | W5. | Run-log entry with evidence per check; no open must-fix. | 2–3 |
 | W7 | **Physical watch acceptance** (§6.7) and its fixes. | device | W6; Q1 (a watch in hand). | Owner's wrist; run-log entry. | 1–2 + fixes |
 | W8 | **Packaging and Play:** validator and runbook change for version codes; `check-wear-bundle`; signed bundles; both bundle checks from a clean commit; form factor, screenshots, privacy sentence; internal track pair; phone receiver to production; then public Wear OS. | desk + owner | W7; Q5 answered. | Checks exit 0; owner uploads; public Wear only after the receiver phone build is in production. | 1.5 + owner forms and Google's review |
 
@@ -1328,3 +1328,146 @@ M (`M-*`, `32-*.png`); O (`O-*`); N (`N-*`, `33`–`35-*.png`); the Wear OS 6 di
 
 **Still open:** §6.6 (b) unpair and re-pair and the hour-long cut-off (W6); a cut-off by a real
 watch's radios and the rest of §6.7 (W7).
+
+## 20. W6 record (2026-12-05, paired emulators)
+
+Emulator QA on the Wear line `d5d75c5` (W5b merged). Emulators only, muted (`-no-audio`): the
+owner's signed-in phone emulator `Medium_Phone_API_37.0` (`emulator-5556`, Pixel Watch app,
+paired) with `mouthlife-wear36-round` (`emulator-5554`, Wear OS 6, 454 px) for everything, and
+`Wear_OS_Small_Round` (`emulator-5558`, Wear OS 7, 384 px) for the largest text at the end; one
+watch running at a time. Only the `org.mouthlife.plaque.wearqa` debug builds were installed, and
+uninstalled at the end. No account touched, no terms or consent answered (the watch's notification
+prompt and TalkBack's phone-access prompts were declined, as in W5b), nothing on a physical device,
+no pairing change, no wipe. Every setting changed was put back (the run log's cleanup entry).
+Evidence is under `logs/w6/` in the lane's worktree on this Mac (not committed); `run-log.md` there
+is the full log, file names are given in brackets.
+
+### §6.5 in full
+
+| Case | Result |
+| --- | --- |
+| Full ritual, phone app open | Brush, floss and rinse, each card started only by its tap; journal append, ack and the watch's Done "+100 F⁻ ★ All clean!" within a second; paid once (`A-*`). |
+| Phone app closed → "Sending to phone" → open the phone | The listener appended the record with the page dead; nothing paid until the app opened, then paid 5 once; the watch applied the answer: "Good try! +5 F⁻ Sent" (`B-*`). |
+| Phone killed before the journal write | A loop force-stopped the phone package 10,910 times over 80 s around the watch's put; journal unchanged, no redelivery. At the next launch the queue's enumeration found the item and paid it once; a late duplicate only raised `seq` (`C-*`). |
+| Missed ack found by enumeration | Watch app stopped right after its put; the phone paid while it was dead; at the watch's cold start its enumeration applied the ack, retired the outbox record and deleted the item; older acks replayed left the last result alone (`D-*`, run log 1d). |
+| Cold restart after Done | Ready shows the last brush from `last-result.json` (`D-02`); an emulator reboot after the hour's cut-off too (`H-10`). |
+| Settings: rinse off, language, voice off | Each from the phone's own screens reached the watch in under a second (rinse off: Ready without the rinse step; 日本語; voice off: a brush spoke nothing). The voice switch is pushed at the next screen change, as W5a defines (`S-*`). |
+| The erase cases | A brush kept on the cut-off watch across an Erase Save got a zero answer on reconnect, nothing paid; the first brush after the erase was paid 5; two paid ids resent (one from before the erase, one after) were retired from the phone's kept acks with no put, nothing paid again (`E-*`). Erase Save with no watch connected (`P1-*`) and with one connected (`P2-*`) both took the new identity. |
+
+### §6.6 (a): every path cut
+
+- **The cut.** Removing the phone's forward (`adb forward --remove tcp:5601`) drops both sides to "0
+  connected" within 4 s, but a brush made then still reached the phone in about a second through the
+  watch's cloud route (Play services: phone at 2 hops, best route cloud, end-to-end encrypted): the
+  plan's "Bluetooth off alone can leave a relay through Google" (`cut1-*`). The real cut is the forward
+  removed **plus** the watch in airplane mode with Bluetooth off: no interface up, "Network
+  unreachable" (`cut2-radios.txt`).
+- **The hour.** Three rituals finished while cut (14:17–14:44), kept in the outbox; the journal
+  untouched. At 15:20:30, an hour after the ritual's Done, the watch was rebooted with its radios
+  still off: the outbox held all three, no link. Radios back at 15:21:29: the items reached the
+  phone within 3 s and were paid once each on **5 December**, the brush day (21A3F7E5 100 ★, 88468B05
+  0, 96F5ECC0 0; ions 115 → 215; the day's slots full 2, tips 3); the watch applied all three answers,
+  emptied its outbox and deleted the items (`cut2-*`, `H-10`, `link-wait-2.txt`).
+- **The reverse.** Phone app stopped, a watch ritual put, the watch shut down, then the phone app
+  opened: paid and acked with the watch off; the watch applied the answer after its boot (`R-*`).
+- **"0 connected"** for the forward cut on both sides, held a minute (`cut1-proof.txt`); for the
+  full cut through the reboot (`cut2-after-reboot.txt`, `E-cut.txt`).
+
+### TalkBack (§7), Wear OS 6
+
+From TalkBack's own diagnosis log, with touches sent through the emulator console (taken as a
+finger): Ready, the Floss and Rinse cards (titles as headings, "Start, Floss. Button"), the
+controls, Done and the brushing cues ("Top right, outside. 1 / 4" in Japanese, polite announcements,
+never focus moves; the 3-2-1 never read) all as §7 asks (`TB-*`, `TB-talkback-log.txt`).
+
+**Found and fixed (test first): TalkBack read the running clock every second.** After the double tap
+on Start, TalkBack restored its focus to the clock and re-read each change ("1:43", "1:42", …) over
+the voice coach for the whole brush, floss and rinse; Apple's VoiceOver does not re-read a changed
+label, TalkBack re-reads the focused node. Red: `FaceSemanticsTest.aRunningSecondChangesNothingTalkBackHears`
+(`red-timer-semantics.log`). Fix: the clock is in TalkBack's tree only while it stands still (paused
+"Pause, 1:46", a Start card); green 88/88 (`green-timer-semantics.log`). Re-proved on the emulator:
+focus lands on the mouth, only the cues are read, the paused clock reads "一時停止, 1:16" (`TB-31`).
+TalkBack was turned off again and its settings put back.
+
+### Largest text, both watches
+
+- Wear OS 6: font scale 1.0 → 1.24, the largest step: the cards, controls, Done and Ready fit (Done and
+  Ready grow and scroll; the running faces keep their fixed sizes); de and es through a whole ritual
+  too (`LT36-*`, `sheet-LT36-{de,es}.png`).
+- Wear OS 7 (384 px): Settings' "+" stops at 1.24 here too. Rituals in en, es, pt, de, ja: everything
+  whole; the Tile shows "Escovar" whole (`WS7-*`, `sheet-WS7-*.png`).
+
+### Ten languages, Wear OS 6
+
+The face, the Tile, Ready, the brush title, brushing, the controls, Floss, the Rinse card, Done with
+its answer and Done scrolled, in en, es, fr, ja, zh, zh-Hant, zh-HK, ko, pt, de: all whole ("▶ Enjuague"
+and "▶ Enxágue" take the button's smaller step) (`LANG-*`, `sheet-*.png`). Complications on the
+Numérique face: the long top slot fits all ten; in the round short-text slots "CEPILL…" is cut in all
+three and "ESCOV…" in the two outer ones, the other eight languages fit (`sheet-a2-face-slots.png`):
+W4e's finding confirmed, copy unchanged.
+
+### Phone regression
+
+With no watch connected (`P1-*`) and with one connected (`P2-*`): a resumed brush paid quietly once
+(+5), a full brush +50 with a stamp, Erase Save with a fresh save and the journal taking the new
+identity. Nothing else changed on the phone.
+
+### The independent review (Astra, read-only) and its fixes
+
+Eight claims, each checked against the code (run log). Fixed test first, commit `22804c2`:
+
+1. **E4 carried every journal answer** into the redone erase, including a brush paid after the erase
+   whose payment the rollback lost, so it was never re-paid (N9). Now rule 3 carries terminal answers
+   only; a **new** erase still carries every answered entry (T1/T4, from the confirmation round).
+2. **Q4's start order after an erase retry or a failed start snapshot:** the kept copies and the
+   phone's note were skipped and a watch brush took the slot first. The start work now runs in the
+   first pass that gets past reconciliation, and drains run it while a start has not finished it.
+
+Red logs `red-e4-carried-answers.log`, `red-q4-start-retry.log`, `red-review-r2.log`,
+`red-all-review-tests-at-base.log`; green 181/181 watch suites (`green-review-r2.log`). Confirmation
+round 3: AGREE (`review-astra-r3.md`). Claim 8 rejected (the running faces' 0.5 shrink matches Apple's
+`minimumScaleFactor(0.5)` and they do not grow with the font scale); claim 4 is a NIT.
+
+### Observations and open items (no change made)
+
+- **Open from the review (plausible, need a design call):** (2) the watch's file writer logs a failed
+  outbox write and still clears the checkpoint, so a full disk plus a restart before the put could lose
+  a brush; (3) an unreadable `outbox.json` is set aside and reconciliation may then delete its brush
+  item as an orphan; (5) Home can show the old save for a moment before an E3/E4 erase is redone at
+  launch; (7) a replacement watch with no last result takes the first enumerated ack as "Last brush"
+  (part of re-pairing).
+- Within one batch the listener appends in the Data Layer's enumeration order, not by brush time, so a
+  later ritual can take the day's last full slot (cut2: 21A3F7E5 before 88468B05). The day's total is the
+  same; Apple's queue is first in, first out. A sort by `at` inside a batch would match Apple.
+- Ready's "Last brush" is the last **paid** result, so while newer brushes wait in the outbox it shows an
+  older one (`LT36-06`).
+- The Tile kept the previous language for a few seconds after a coach-language change once (the system
+  schedules Tile refreshes).
+- The Wear OS 7 emulator's clock ran 4 h 5 min behind after its snapshot restore, so its brushes were
+  dated before the latest erase's cut-off and answered zero, as the rule says (`WS7-clock.txt`,
+  `WS7-journal-after.json`).
+- The watch diaries were removed with the uninstall; the excerpts each check needed are in its files.
+
+### Left for the owner
+
+- **§6.6 (b) unpair and re-pair** (out of this lane's scope: it needs the pairing assistant and terms on
+  the owner's phone).
+- The CEPILL… / ESCOV… cut in the round complication slots (a copy call), and "Watchに保存" in Japanese.
+- Review items 2, 3, 5 and 7 above, and claim 4 (NIT).
+
+### Left for W7 (a real watch)
+
+A cut made by a real watch's radios and a walk-away disconnect; TalkBack by finger on a round bezel
+with crown scrolling, TalkBack's voice over the coach, haptics felt with the speech; the wrist-down
+criteria, voice and music on the speaker, wet-finger taps, battery over one ritual (§6.7); a watch
+clock kept by the phone.
+
+### Evidence index (`logs/w6/`)
+
+`run-log.md`, `run-notes.txt`; setup and links (`emulator-*.log`, `link-wait-*.txt`,
+`wearable-*.txt`, `build-wearqa-*.log`, `web-build-sync*.log`); §6.5 (`A-*`, `B-*`, `C-*`, `D-*`, `S-*`,
+`E-*`, `L-*`); §6.6 (a) (`cut1-*`, `cut2-*`, `H-*`, `R-*`, `watch-radio-settings-*.txt`,
+`phone-logcat*.txt`); TalkBack (`talkback-settings-before.txt`, `TB-*`, `red-`/`green-timer-semantics.log`);
+large text (`font-scale-before-*.txt`, `LT36-*`, `WS7-*`); languages (`LANG-*`, `sheet-*.png`);
+phone regression (`P1-*`, `P2-*`); review (`review-astra-*.md`, `red-*.log`, `green-*.log`,
+`interim-*.log`); cleanup (`X-5554-*`); final checks (`final-*.log`).
