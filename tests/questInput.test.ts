@@ -5,7 +5,7 @@ import { aimOnBoard, headInCartridge, hitPlaneY, rayInCartridge } from '../src/q
 import { KeyboardControls } from '../src/quest/input/keyboard';
 import { horizontalBearing, mapStick, NORTH, StickSteer } from '../src/quest/input/mapping';
 import { QuestInput, XR_BUTTON, type InputSample, type KeyLevels, type PadLike } from '../src/quest/input/QuestInput';
-import { fitTable, applyRigPose, cartridgeToRoom, cellAt, standFor, type Vec3 } from '../src/quest/rig';
+import { fitTable, applyRigPose, cartridgeToRoom, cellAt, roomToCartridge, standFor, type Vec3 } from '../src/quest/rig';
 
 // The Quest's input (src/quest/input/): the head-to-board bearing, the stick and buttons, presses that
 // latch across frames, and the right controller's aim ray into cartridge space.
@@ -332,12 +332,40 @@ describe('aim: the right controller ray onto the board, through the rig', () => 
       // ...and it names the sim's cell there.
       const cell = cellAt(hit.x, hit.z, 256, 128)!;
       expect(cell).toEqual({ gx: 58, gz: 90, index: 90 * 256 + 58 });
-      // The inverse matrix (what the brief first said) would aim somewhere else entirely.
-      const inverse = rig.matrixWorld.clone().invert();
-      const wrong = aimOnBoard(inverse.elements, pose.elements, planeY, world);
-      if (wrong) expect(Math.hypot(wrong.x - target.x, wrong.z - target.z)).toBeGreaterThan(5);
     });
   }
+
+  it('the inverse matrix (what the brief first said) aims elsewhere: a ray it puts on the board, the real reading does not', () => {
+    const { rig, stand } = rigFor(0);
+    const inverse = rig.matrixWorld.clone().invert();
+    // Build the ray the inverse reading would put on board point W = (20, 10): from a hip-height
+    // controller, the direction whose inverse-mapped ray runs from the inverse-mapped origin to W.
+    const origin = new THREE.Vector3(0.22, 1.05, -0.25); // reference space
+    const W = new THREE.Vector3(20, planeY, 10);
+    const inverseDir = W.clone().sub(origin.clone().applyMatrix4(inverse));
+    const refDir = inverseDir.transformDirection(rig.matrixWorld); // undo the inverse's turn and scale
+    const pose = rayPose(origin, { x: origin.x + refDir.x, y: origin.y + refDir.y, z: origin.z + refDir.z });
+    const wrong = aimOnBoard(inverse.elements, pose.elements, planeY, world);
+    expect(wrong).not.toBeNull();
+    expect(Math.hypot(wrong!.x - W.x, wrong!.z - W.z)).toBeLessThan(1e-6);
+    // The true answer, worked out in the room (metres) without the rig matrix: the controller at the
+    // stand plus its reference-space origin, along the same direction, onto the board's plane.
+    const o = { x: origin.x + stand.x, y: origin.y + stand.y, z: origin.z + stand.z };
+    const planeRoomY = cartridgeToRoom(fit, { x: 0, y: planeY, z: 0 }).y;
+    const t = (planeRoomY - o.y) / refDir.y;
+    const roomHit = { x: o.x + refDir.x * t, y: planeRoomY, z: o.z + refDir.z * t };
+    const truth = t > 0 ? roomToCartridge(fit, roomHit) : null;
+    // Nearly level, it meets that plane some 40 m away, far off the table: the real reading has no aim.
+    expect(truth).not.toBeNull();
+    expect(truth!.x > world.width || truth!.z > world.depth).toBe(true);
+    expect(aimOnBoard(rig.matrixWorld.elements, pose.elements, planeY, world)).toBeNull();
+    // And with a board as big as that hit, the real reading lands on the room's answer, not on W.
+    const huge = { width: 1e5, depth: 1e5 };
+    const right = aimOnBoard(rig.matrixWorld.elements, pose.elements, planeY, huge)!;
+    expect(right.x).toBeCloseTo(truth!.x, 4);
+    expect(right.z).toBeCloseTo(truth!.z, 4);
+    expect(Math.hypot(right.x - W.x, right.z - W.z)).toBeGreaterThan(5);
+  });
 
   it('the head goes through the same matrix: a viewer at the stand is south of the board, at eye height', () => {
     const { rig } = rigFor(1.6);

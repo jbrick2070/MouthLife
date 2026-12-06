@@ -69,22 +69,27 @@ describe('Quest fixed-step loop', () => {
     expect(frameAt(loop, 60_250 + 1000 / 72).steps).toBeLessThanOrEqual(1);
   });
 
-  it("never takes more than 8 steps a frame (with the 100 ms clamp, at most 7 are ever due)", () => {
+  it('takes at most 7 steps a frame: the 100 ms clamp keeps it under the 8-step ceiling, which is never reached (as on the web)', () => {
     const loop = new FixedStepLoop();
     frameAt(loop, 0);
-    // Build up an owed part step just short of one, then a clamped 100 ms frame: 6 steps, not more.
+    // Build up an owed part step just short of one, then clamped 100 ms frames: 6 steps, or 7 with the
+    // part step; the ceiling (and the reset behind it, kept for parity with ClockController) never fires.
     let time = 0;
     for (let i = 0; i < 20; i++) {
       time += 16.6;
       frameAt(loop, time);
     }
+    let most = 0;
     for (let i = 0; i < 50; i++) {
       time += 100 + i;
       const f = frameAt(loop, time);
-      expect(f.steps).toBeLessThanOrEqual(QUEST_MAX_STEPS_PER_FRAME);
+      most = Math.max(most, f.steps);
       expect(f.alpha).toBeGreaterThanOrEqual(0);
       expect(f.alpha).toBeLessThan(1);
     }
+    expect(most).toBeGreaterThanOrEqual(6);
+    expect(most).toBeLessThanOrEqual(7);
+    expect(most).toBeLessThan(QUEST_MAX_STEPS_PER_FRAME);
   });
 
   it('alpha is the part step owed, in [0, 1)', () => {
