@@ -116,6 +116,11 @@ export class CabShell {
   /** What the overlay draws now (for the test hook). */
   readonly overlayState = { vignette: 0, fade: 0, innerDeg: 90 };
   private readonly up = new THREE.Vector3(0, 1, 0);
+  /** Scratch vectors for setBoom and showReticle, which run every frame and allocate nothing. */
+  private readonly boomDir = new THREE.Vector3();
+  private readonly reticleGround = new THREE.Vector3();
+  private readonly reticleMarker = new THREE.Vector3();
+  private readonly reticleLocal = new THREE.Vector3();
 
   constructor() {
     this.group.name = 'quest-cab';
@@ -272,7 +277,7 @@ export class CabShell {
 
   /** Points the boom from the nose to the brush head's collar (cab frame, metres). */
   setBoom(collar: THREE.Vector3): void {
-    const dir = collar.clone().sub(BOOM_PIVOT);
+    const dir = this.boomDir.copy(collar).sub(BOOM_PIVOT);
     const len = Math.max(0.01, dir.length());
     this.boom.position.copy(BOOM_PIVOT).addScaledVector(dir, 0.5);
     this.boom.quaternion.setFromUnitVectors(this.up, dir.normalize());
@@ -312,16 +317,18 @@ export class CabShell {
       this.reticle.visible = false;
       return false;
     }
-    const ground = new THREE.Vector3(at.x, at.y + 0.06, at.z);
+    const ground = this.reticleGround.set(at.x, at.y + 0.06, at.z);
     const size = reticleMarkerRadius(ground.distanceTo(eye));
-    const markerAt = ground.clone().add(new THREE.Vector3(0, size * RETICLE.lift, 0));
+    const markerAt = this.reticleMarker.copy(ground);
+    markerAt.y += size * RETICLE.lift;
     if (this.glassMode === 'porthole') {
       // Both the ground point and the marker (with its own size) must be inside the window.
       this.group.updateWorldMatrix(true, false);
-      const g = this.group.worldToLocal(ground.clone());
-      const m = this.group.worldToLocal(markerAt.clone());
+      const local = this.reticleLocal;
+      const offGround = portholeOffAxisDeg(this.group.worldToLocal(local.copy(ground)));
+      const offMarker = portholeOffAxisDeg(this.group.worldToLocal(local.copy(markerAt)));
       const margin = THREE.MathUtils.radToDeg(Math.atan(size * RETICLE.haloScale / markerAt.distanceTo(eye)));
-      const off = Math.max(portholeOffAxisDeg(g), portholeOffAxisDeg(m) + margin);
+      const off = Math.max(offGround, offMarker + margin);
       this.reticleState.porthole = off;
       if (off > PORTHOLE.apertureDeg / 2) {
         this.reticle.visible = false;
@@ -337,7 +344,10 @@ export class CabShell {
     this.stem.position.set(0, stemTop / 2, 0);
     this.stem.scale.set(size * 0.09, Math.max(0.001, stemTop), size * 0.09);
     this.reticleState.drawn = true;
-    this.reticleState.marker = { x: markerAt.x, y: markerAt.y, z: markerAt.z };
+    const mk = this.reticleState.marker;
+    mk.x = markerAt.x;
+    mk.y = markerAt.y;
+    mk.z = markerAt.z;
     this.reticleState.radius = size;
     return true;
   }

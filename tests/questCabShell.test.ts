@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CabShell, PORTHOLE, portholeOffAxisDeg, RETICLE, reticleMarkerRadius } from '../src/quest/cockpit/CabShell';
 
 // Quest slice Q3a (docs/quest-cockpit.md §1, §3): the cab's one head-locked comfort overlay, and the
@@ -80,5 +80,36 @@ describe('the comfort overlay', () => {
     shell.group.traverse((x) => names.push(x.name));
     expect(names).not.toContain('cab-floor');
     shell.dispose();
+  });
+});
+
+describe('the shell allocates nothing per frame (G1.1)', () => {
+  it('places the boom and shows the reticle with its own scratch vectors, and keeps one marker object', () => {
+    const shell = new CabShell();
+    const eye = new THREE.Vector3(0, 1, 0);
+    const collar = new THREE.Vector3(0.05, -0.7, -0.95);
+    shell.showReticle({ x: 2, y: 0, z: -6 }, eye);
+    const marker = shell.reticleState.marker;
+    const clone = vi.spyOn(THREE.Vector3.prototype, 'clone');
+    try {
+      for (const glass of ['canopy', 'porthole'] as const) {
+        shell.setGlass(glass);
+        for (let i = 0; i < 5; i++) {
+          shell.setBoom(collar);
+          shell.showReticle({ x: 0.2 * i, y: 0, z: -5 - i }, eye);
+        }
+      }
+      expect(clone).not.toHaveBeenCalled();
+    } finally {
+      clone.mockRestore();
+    }
+    // The marker is written in place, and the collar handed in is left as it was.
+    expect(shell.reticleState.marker).toBe(marker);
+    expect(collar.toArray()).toEqual([0.05, -0.7, -0.95]);
+    shell.setGlass('canopy');
+    shell.showReticle({ x: 1, y: 0, z: -7 }, eye);
+    expect(marker.z).toBeCloseTo(-7, 9);
+    expect(marker.y).toBeCloseTo(0.06 + shell.reticleState.radius * RETICLE.lift, 9);
+    expect(shell.collar.position.toArray()).toEqual(collar.toArray());
   });
 });

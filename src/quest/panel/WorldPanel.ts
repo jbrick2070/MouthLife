@@ -135,7 +135,16 @@ export class WorldPanel {
   show(model: PanelModel | null): void {
     this.model = model;
     this.mesh.visible = model !== null;
-    if (!model) return;
+    if (model) this.paint(model);
+  }
+
+  /** The panel's canvas texture (for the prewarm, after its first paint). */
+  get canvasTexture(): THREE.CanvasTexture {
+    return this.texture;
+  }
+
+  /** Paints a model onto the texture if it differs from what is there, shown or not (the prewarm paints before the first show). */
+  paint(model: PanelModel): void {
     const key = JSON.stringify([model.goal, model.segments.map((s) => [Math.round(s.fill * 100), s.sealed, s.here, s.width.toFixed(3)])]);
     if (key === this.drawnKey) return;
     this.drawnKey = key;

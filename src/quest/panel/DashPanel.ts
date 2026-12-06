@@ -97,7 +97,16 @@ export class DashPanel {
     this.model = model;
     this.gaugeState = gauges;
     this.group.visible = model !== null;
-    if (!model || !gauges) return;
+    if (model && gauges) this.paint(model, gauges);
+  }
+
+  /** Both canvas textures (for the prewarm, after their first paint). */
+  get canvasTextures(): THREE.CanvasTexture[] {
+    return [this.text.texture, this.dial.texture];
+  }
+
+  /** Paints a model and gauges onto the canvases where they changed, shown or not (the prewarm paints before the first show). */
+  paint(model: PanelModel, gauges: GaugeModel): void {
     const key = JSON.stringify([model.goal, model.segments.map((s) => [Math.round(s.fill * 100), s.sealed, s.here, s.width.toFixed(3)])]);
     if (key !== this.drawnKey) {
       this.drawnKey = key;

@@ -465,6 +465,21 @@ export class CabCloseUp {
     this.rings.count = 0;
   }
 
+  /**
+   * The look not drawn now (the table's particles while in the cab, the cab's at the table): the
+   * prewarm compiles a stand-in for it, so the first switch of view links no program.
+   */
+  get otherLooks(): { geometry: THREE.BufferGeometry; material: THREE.Material; instanceColor: boolean }[] {
+    const cab = this.cab;
+    return [
+      {
+        geometry: cab ? this.table.particleGeo : this.cabParticleGeo,
+        material: (cab ? this.table.particleMat : this.cabParticleMat) as THREE.Material,
+        instanceColor: this.fx.particleInst.instanceColor !== null,
+      },
+    ];
+  }
+
   /** Swaps the cab's looks in or the table's back (exactly the batches' own geometry and materials). */
   setCab(cab: boolean): void {
     this.cab = cab;

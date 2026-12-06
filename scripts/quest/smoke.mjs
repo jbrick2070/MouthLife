@@ -128,12 +128,14 @@ function INSTALL_IWER() {
 }
 
 /** Opens a page that records every console error, page error and off-device request. */
-async function openPage(browser, url, { injectIwer = false, still = false, spyLayer = false } = {}) {
+async function openPage(browser, url, { injectIwer = false, still = false, spyLayer = false, spyGl = false } = {}) {
   // `still`: Reduce Motion, so the skyline rests and the shaders' motion clock stops (pictures repeat).
   const ctx = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, serviceWorkers: 'block', reducedMotion: still ? 'reduce' : 'no-preference' });
   const page = await ctx.newPage();
   // Q3b: a spy on XRWebGLLayer, to see the framebuffer scale each session's layer is made with.
   if (spyLayer) await page.addInitScript(SPY_XR_LAYER);
+  // G1.1: a spy on the WebGL2 context's program links and first texture uploads.
+  if (spyGl) await page.addInitScript(SPY_GL);
   if (injectIwer) {
     await page.addInitScript({ path: IWER_UMD });
     await page.addInitScript(INSTALL_IWER);
@@ -1673,7 +1675,7 @@ function checkBuildFiles(dir, { hookExpected }) {
   check(`${BUILD.dir}/: made-up test city ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withTestCity.length > 0 : withTestCity.length === 0, withTestCity.join(' '));
   check(`${BUILD.dir}/: test hook ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withHook.length > 0 : withHook.length === 0, withHook.join(' '));
   // What the hook drives (main.ts's TEST_HOOKS statements) goes with it.
-  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft/;
+  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners/;
   const withTestOnly = files.filter((f) => testOnly.test(bytes[f] ?? ''));
   check(
     `${BUILD.dir}/: test-only code (hideFloss, throwFrame, throwOnce, frameLog, xrOccluded, holdSim, placeProbe, smartZipMouth) ${hookExpected ? 'present' : 'absent'}`,
@@ -2805,6 +2807,9 @@ async function cabDashTextChecks(page, label) {
 
 /** The draw budget measured in the Q3b rounds (printed at the end of a run). */
 const budgetRows = [];
+/** G1.1: each prewarm tour's program counts and steps, and what the XR draw had bound (MSAA). */
+const prewarmReport = [];
+const msaaReport = [];
 
 /** A screenshot's pixels in Node: RGBA bytes, row by row. */
 async function rgba(page, png) {
@@ -3066,6 +3071,16 @@ async function cabGraphicsChecks(page, label) {
   const inits = await page.evaluate(() => window.__q3bLayerInits ?? null);
   const g = await q2(page, () => window.__MOUTHLIFE_QUEST__.graphicsSettings);
   check(`${label}: the session's layer was made at the framebuffer scale chosen before it (0.9, not the default)`, Array.isArray(inits) && inits.length >= 1 && inits[inits.length - 1].framebufferScaleFactor === 0.9, JSON.stringify(inits));
+  // G1.1: MSAA. three.js asks for it (the context's antialias on the base layer path, a 4-sample target
+  // on the projection layer path); what the eyes are drawn into is read during one XR draw.
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.readMsaa());
+  await xrFrames(page, 3);
+  const msaa = await q2(page, () => window.__MOUTHLIFE_QUEST__.xrMsaa);
+  const askedAa = msaa && msaa.contextAntialias === true && (msaa.path === 'projection layer' || (inits?.length && inits[inits.length - 1].antialias !== false && msaa.layerAntialias === true));
+  const seenSamples = msaa ? msaa.samples : 0;
+  const msaaText = msaa ? `${msaa.path}, context antialias ${msaa.contextAntialias}, layer antialias ${msaa.layerAntialias}, drawn into ${msaa.framebuffer} with SAMPLES ${msaa.samples}: ${seenSamples >= 4 ? `${seenSamples} samples seen during the XR draw` : 'MSAA configured, effective samples unverified under IWER'}` : 'not read';
+  msaaReport.push({ label, text: msaaText });
+  check(`${label}: MSAA asked for on the session's layer path (effective samples reported, not passed on)`, Boolean(askedAa), msaaText);
   check(`${label}: high fixed foveation handed to three.js, the cab drawn at detail 1`, g.foveation === 1 && g.xrFoveation === 1 && g.detail === 1 && g.detailDrawn === 1, JSON.stringify(g));
   await q2(page, () => window.__MOUTHLIFE_QUEST__.setComfort({ detail: 2 }));
   await xrFrames(page, 3);
@@ -4127,6 +4142,163 @@ async function onlyRound(page, label, job) {
   await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label} VR: session ends`);
 }
 
+// ---- G1.1: the prewarm, proved on a fresh page ----
+
+/**
+ * Counts, on the page's WebGL2 context, every program link and every texture's first upload (the first
+ * texImage/texStorage call on a texture object that has had none), with the names of what was bound.
+ * Installed before the page's scripts, so it sees the renderer's context from the start.
+ */
+function SPY_GL() {
+  const P = WebGL2RenderingContext.prototype;
+  const spy = { links: 0, created: 0, firstUploads: 0, uploads: [], allocated: new WeakSet(), bound: new Map(), unit: 0 };
+  window.__glSpy = spy;
+  const wrap = (name, after) => {
+    const orig = P[name];
+    P[name] = function (...args) {
+      const r = orig.apply(this, args);
+      after.call(this, args, r);
+      return r;
+    };
+  };
+  wrap('linkProgram', () => spy.links++);
+  wrap('createTexture', () => spy.created++);
+  wrap('activeTexture', ([unit]) => (spy.unit = unit));
+  wrap('bindTexture', ([target, tex]) => spy.bound.set(`${spy.unit}:${target}`, tex));
+  const upload = function (args) {
+    const target = args[0];
+    // A cube face's target names the cube map's binding.
+    const bindTarget = target >= 0x8515 && target <= 0x851a ? 0x8513 : target;
+    const tex = spy.bound.get(`${spy.unit}:${bindTarget}`);
+    if (!tex || spy.allocated.has(tex)) return;
+    spy.allocated.add(tex);
+    spy.firstUploads++;
+    // Its size: texStorage2D(target, levels, format, w, h); texImage2D(target, level, format, w, h, …) or (…, source).
+    const size = typeof args[3] === 'number' && typeof args[4] === 'number' ? `${args[3]}x${args[4]}` : args[5] && args[5].width ? `${args[5].width}x${args[5].height}` : '?';
+    spy.uploads.push({ at: window.__MOUTHLIFE_QUEST__?.xrFrames ?? -1, size, stack: new Error().stack.split('\n').slice(3, 9).map((l) => l.trim().replace(/\(http[^)]*\/([^/)]+)\)/, '($1)')).join(' < ') });
+    if (spy.uploads.length > 32) spy.uploads.shift();
+  };
+  for (const n of ['texImage2D', 'texStorage2D', 'texImage3D', 'texStorage3D', 'compressedTexImage2D']) wrap(n, upload);
+}
+
+const glSpy = (page) => q2(page, () => ({ links: window.__glSpy.links, created: window.__glSpy.created, firstUploads: window.__glSpy.firstUploads, programs: window.__MOUTHLIFE_QUEST__.prewarmState.programIds, names: window.__MOUTHLIFE_QUEST__.prewarmState.programNames }));
+
+/**
+ * The prewarm, on a fresh page no earlier round has warmed: in VR, once the session's prewarm reports
+ * done, each first use (the reticle, a blink, the Porthole, Y to the table and back, a burst, a
+ * disclose, a seal) must link no program, upload no texture for the first time, and add no program
+ * id. Endpoint counts alone could hide a compile and a release, so every step is checked.
+ */
+async function prewarmRound(page, label) {
+  if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label}: page ready`))) return;
+  const mount = await q2(page, () => window.__MOUTHLIFE_QUEST__.prewarmState);
+  check(`${label}: the mounted city's prewarm finished before VR`, mount.state === 'done', JSON.stringify({ ...mount, programIds: mount.programIds.length }));
+  if (!(await enterCabVr(page, label))) return;
+  const warmed = await waitFor(page, () => window.__MOUTHLIFE_QUEST__.prewarmState.state === 'done' && window.__MOUTHLIFE_QUEST__.prewarmState.presenting, null, `${label}: the session's prewarm finishes`, 20000);
+  if (!warmed) return;
+  await xrFrames(page, 20);
+  await page.evaluate(driverSource());
+  const cart = await autopilotCartridge(page);
+  const afterMount = await glSpy(page);
+  const steps = [];
+  let last = afterMount;
+  const step = async (name, act) => {
+    const ok = await act();
+    await xrFrames(page, 12);
+    const now = await glSpy(page);
+    const fresh = now.programs.filter((id) => !last.programs.includes(id));
+    const newUploads = now.firstUploads - last.firstUploads;
+    const owners = fresh.length > 0 ? await q2(page, (ids) => window.__MOUTHLIFE_QUEST__.programOwners(ids), fresh) : [];
+    if (owners.length) {
+      console.log(`      (${label}: ${name}: new programs' owners ${JSON.stringify(owners)})`);
+      // The closest program already there, by its cache key: what about the variant changed.
+      for (const id of fresh) {
+        const key = now.names[now.programs.indexOf(id)].split(',');
+        let best = null;
+        for (const [k, other] of last.names.entries()) {
+          const o = other.split(',');
+          const diff = key.map((v, j) => (v === o[j] ? null : `${j}: ${o[j]} -> ${v}`)).filter(Boolean);
+          if (o.length === key.length && (!best || diff.length < best.diff.length)) best = { id: last.programs[k], diff };
+        }
+        console.log(`      (${label}: ${name}: program ${id} differs from ${best?.id} at ${JSON.stringify(best?.diff.slice(0, 8))})`);
+      }
+    }
+    const uploads = newUploads > 0 ? await q2(page, (n) => window.__glSpy.uploads.slice(-n), Math.min(newUploads, 32)) : [];
+    steps.push({ name, ok, links: now.links - last.links, uploads: newUploads, created: now.created - last.created, fresh: fresh.length, freshNames: fresh.map((id) => now.names[now.programs.indexOf(id)]), uploadSizes: uploads.map((u) => u.size), uploadStacks: uploads.map((u) => u.stack) });
+    last = now;
+  };
+  // The fresh page's own city, as the session's prewarm left it (a restart would mount a new one).
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
+  await xrFrames(page, 6);
+  await step('reticle', async () => {
+    await seatAt(page, NORTH_MOUTH.x, NORTH_MOUTH.z, 0);
+    await aimRightAt(page, await surface(page, 31.0, 10.5));
+    return (await cabState(page)).reticle?.shown === true;
+  });
+  await step('blink (a zip)', async () => {
+    const before = (await cabState(page)).cab.arrivalCount;
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
+    await press(page, 'right', 'a-button');
+    const ok = await until(async () => (await cabState(page)).cab.arrivalCount > before, 5000);
+    await page.waitForTimeout(600);
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
+    return ok;
+  });
+  await aimRightUp(page);
+  await step('Porthole', async () => {
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.setComfort({ glass: 'porthole' }));
+    await xrFrames(page, 10);
+    const ok = (await cabState(page)).cab.glass === 'porthole';
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.setComfort({ glass: 'canopy' }));
+    return ok;
+  });
+  await step('Y to the table and back', async () => {
+    await press(page, 'left', 'y-button');
+    const atTable = await until(async () => (await cabState(page)).view === 'table', 3000);
+    await xrFrames(page, 20);
+    const mid = await glSpy(page);
+    const midFresh = mid.programs.filter((id) => !last.programs.includes(id));
+    if (midFresh.length) console.log(`      (${label}: at the table: new programs' owners ${JSON.stringify(await q2(page, (ids) => window.__MOUTHLIFE_QUEST__.programOwners(ids), midFresh))})`);
+    await press(page, 'left', 'y-button');
+    const back = await until(async () => (await cabState(page)).view === 'cab', 3000);
+    return atTable && back;
+  });
+  await step('a burst (mounds scrubbed clean)', async () => {
+    const pops0 = (await q2(page, () => window.__MOUTHLIFE_QUEST__.moundState)).pops.length;
+    await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
+    await q2(page, ({ cart }) => {
+      window.__questDriver.sweep(cart, 0, { scrub: true, full: true });
+      window.__MOUTHLIFE_QUEST__.holdSim(false);
+    }, { cart });
+    const ok = await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.moundState)).pops.length > pops0, 30000);
+    await page.waitForTimeout(500);
+    return ok;
+  });
+  await step('a disclose', async () => {
+    await press(page, 'left', 'x-button');
+    await page.waitForTimeout(400);
+    return (await events(page)).some((e) => e.type === 'disclose:pulsed');
+  });
+  await step('a seal', async () => {
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.holdOn('district:sealed'));
+    const ok = await until(async () => (await events(page)).some((e) => e.type === 'district:sealed'), 150000);
+    // The sim holds on the seal; the seal's sweep plays on the render clock.
+    await page.waitForTimeout(2500);
+    return ok;
+  });
+  await q2(page, () => {
+    window.__questDriver.stop();
+    window.__MOUTHLIFE_QUEST__.holdSim(true);
+  });
+  const detail = steps.map((s) => `${s.name}${s.ok ? '' : ' (NOT DONE)'}: ${s.links} links, ${s.uploads} first uploads, ${s.fresh} new programs`).join('; ');
+  check(`${label}: every step of the tour happened`, steps.every((s) => s.ok), detail);
+  check(`${label}: after the prewarm, no first use links a program, uploads a texture for the first time or adds a program`, steps.every((s) => s.links === 0 && s.uploads === 0 && s.fresh === 0), `${detail}; programs after the session's prewarm ${afterMount.programs.length}, after the tour ${last.programs.length}`);
+  prewarmReport.push({ label, afterMount: afterMount.programs.length, afterTour: last.programs.length, steps });
+  for (const s of steps.filter((x) => x.fresh > 0 || x.uploads > 0)) console.log(`      (${label}: ${s.name}: new programs ${JSON.stringify(s.freshNames)}; first uploads ${JSON.stringify(s.uploadSizes)} from ${JSON.stringify(s.uploadStacks)})`);
+  await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
+  await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label} VR: session ends`);
+}
+
 /** Wraps XRWebGLLayer (native or the emulator's) so the smoke can see the options each session layer was made with. */
 function SPY_XR_LAYER() {
   window.__q3bLayerInits = [];
@@ -4286,6 +4458,13 @@ async function runDev(browser, url) {
     checkClean('IWER', errors, offDevice);
     await ctx.close();
   }
+  if (!ONLY || ONLY === 'prewarm') {
+    // Its own fresh page, before any other round has warmed an effect on it.
+    const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true, spyGl: true });
+    await prewarmRound(page, 'prewarm');
+    checkClean('prewarm', errors, offDevice);
+    await ctx.close();
+  }
   if (ONLY === 'budget' || ONLY === 'shots') {
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
     await onlyRound(page, ONLY, ONLY === 'budget' ? budgetChecks : g1Shots);
@@ -4359,6 +4538,12 @@ async function runDistTest(browser, url) {
     await ctx.close();
   }
   {
+    const { ctx, page, errors, offDevice } = await openPage(browser, url, { injectIwer: true, spyLayer: true, spyGl: true });
+    await prewarmRound(page, 'dist-test prewarm');
+    checkClean('dist-test prewarm', errors, offDevice);
+    await ctx.close();
+  }
+  {
     const { ctx, page, errors, offDevice } = await openPage(browser, url, { injectIwer: true, spyLayer: true });
     await cabRounds(page, 'dist-test cab');
     checkClean('dist-test cab', errors, offDevice);
@@ -4390,6 +4575,8 @@ async function main() {
       console.log(`  ${b.pose.padEnd(22)} stereo: calls ${String(b.calls).padStart(4)}  triangles ${String(b.triangles).padStart(7)}  |  per eye: calls ${String(eyeCalls).padStart(4)}  triangles ${String(eyeTris).padStart(7)}  |  programs ${b.programs}  |  mounds ${b.mounds}${note}`);
     }
   }
+  for (const r of prewarmReport) console.log(`\nPrewarm (${r.label}): ${r.afterMount} programs after the session's prewarm, ${r.afterTour} after the tour; ${r.steps.map((x) => `${x.name} ${x.links}/${x.uploads}/${x.fresh}`).join(', ')} (links/first uploads/new programs)`);
+  for (const m of msaaReport) console.log(`MSAA (${m.label}): ${m.text}`);
   // G1.0: the hard budget, in every run with the hook that reaches the cab's budget round.
   if (RUN !== 'dist' && (!ONLY || ONLY === 'budget')) {
     const seen = BUDGET_POSES.map((p) => budgetRows.find((b) => b.pose === p));

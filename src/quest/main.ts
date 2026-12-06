@@ -53,6 +53,7 @@ import { loadQuestSave, pageStorage } from './save';
 import { QuestStage, type MountedCity } from './stage/QuestStage';
 import type { NEAR_FADE_BASIC, NEAR_FADE_LIT } from './stage/closeUp';
 import { MOUND_CAP } from './stage/mounds';
+import { instancedStandIn, prewarm, type PrewarmResult } from './stage/prewarm';
 import { FUTURE_CITY } from './testCity';
 import { beginXrSession, DEFAULT_GRAPHICS, nextDetail, nextFramebufferScale, type QuestGraphics } from './xrGraphics';
 import {
@@ -246,6 +247,14 @@ export interface QuestTestHook {
   forceNoCulling(on: boolean): void;
   /** The last XR frame's draw calls and triangles (both eyes), and the renderer's shader programs. */
   readonly drawBudget: { calls: number; triangles: number; programs: number };
+  /** G1.1: the last prewarm (its number, what it came to, whether it was for a session) and the ids of the renderer's cached programs now. */
+  readonly prewarmState: { gen: number; state: string; presenting: boolean; programIds: number[]; programNames: string[] };
+  /** Test only: the objects (name, material type, parent chain) whose current program is one of these ids. */
+  programOwners(ids: number[]): { id: number; owners: string[] }[];
+  /** Test only: reads the bound draw framebuffer and its samples during the next XR draw. */
+  readMsaa(): void;
+  /** What readMsaa found: the session's layer path, the antialias asked for, the framebuffer bound while drawing and its SAMPLES. */
+  readonly xrMsaa: { path: string; contextAntialias: boolean | null; layerAntialias: boolean | null; framebuffer: string; samples: number; xrFrame: number } | null;
   /** Test only: hides one of the cab's Q3b layers (or shows it again), for with-and-without pictures of one frame. */
   hideLayer(name: QuestTestLayer, on: boolean): void;
   /** Live burst and spark particles (not ambient motes): their slot, position (cartridge units) and size. */
@@ -576,6 +585,31 @@ const q3bLog = {
   /** The cab sparks' near fade while sparkNearFade(false) has it off, to give back. */
   sparkFade: null as THREE.Vector2 | null,
 };
+/** Test hooks only: what the XR draw had bound, read once on request (a sync read, so never every frame). */
+const msaaLog = {
+  want: false,
+  read: null as { path: string; contextAntialias: boolean | null; layerAntialias: boolean | null; framebuffer: string; samples: number; xrFrame: number } | null,
+};
+if (TEST_HOOKS) {
+  // three.js binds the session's target before render() calls this, so it reads what the eyes draw into.
+  scene.onBeforeRender = (r) => {
+    if (!msaaLog.want || !r.xr.isPresenting) return;
+    msaaLog.want = false;
+    const gl = r.getContext() as WebGL2RenderingContext;
+    const fb = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
+    const session = r.xr.getSession();
+    const base = session?.renderState.baseLayer ?? null;
+    const layers = (session?.renderState as { layers?: unknown[] } | undefined)?.layers ?? [];
+    msaaLog.read = {
+      path: layers.length > 0 ? 'projection layer' : base ? 'base layer' : 'none',
+      contextAntialias: gl.getContextAttributes()?.antialias ?? null,
+      layerAntialias: base ? base.antialias : null,
+      framebuffer: fb === null ? 'default' : base && fb === base.framebuffer ? 'the base layer framebuffer' : 'a three.js render target',
+      samples: gl.getParameter(gl.SAMPLES) as number,
+      xrFrame: state.xrFrames,
+    };
+  };
+}
 const collar = new THREE.Vector3();
 const drawnEye = new THREE.Vector3();
 const drawnEyeR = new THREE.Vector3();
@@ -726,6 +760,7 @@ canvas.addEventListener('webglcontextrestored', () => {
   stage.city?.enamel.markTextureNeedsUpdate();
   stage.entities.markTexturesNeedsUpdate();
   setStatus(state.statusBeforeLoss);
+  startPrewarm();
 });
 
 function refreshButtons(): void {
@@ -779,6 +814,8 @@ async function startSession(mode: QuestMode): Promise<void> {
     applyLook(mode);
     // The framebuffer scale and foveation go to three.js before the session: it builds the layer with them.
     await beginXrSession(renderer.xr, session, cab.graphics);
+    // The session's own target and cameras now exist: warm the city against them.
+    if (renderer.xr.getSession() === session) startPrewarm();
     // The session may have ended while three.js was setting up (headset taken off, system menu).
     if (renderer.xr.getSession() === session && state.mode === mode) {
       setStatus(mode === 'immersive-vr' ? 'In VR.' : 'In passthrough.');
@@ -887,12 +924,48 @@ function showCity(id: string): void {
   orbit.distance = framing.distance;
   placePreviewCamera();
   cityPicker.value = choice.id;
-  // A failed shader prewarm is reported, but the mounted city, its fit and the picker stay as they are.
-  try {
-    if (!state.contextLost) renderer.compile(scene, renderer.xr.isPresenting ? xrCamera : previewCam());
-  } catch (err) {
-    report(err);
-  }
+  startPrewarm();
+}
+
+/** The prewarm under way or last finished: its number, what it came to, and whether it was for a session. */
+const prewarmRun = { gen: 0, state: 'idle' as 'idle' | 'running' | PrewarmResult | 'failed', presenting: false };
+
+/**
+ * G1.1: compiles every program the mounted city will need and uploads its textures, against the camera
+ * that draws it now (the XR camera in a session), so no first view or first effect compiles or uploads
+ * mid-frame. Run on mount, when a session starts and after a lost context comes back. A newer run, a
+ * city change or a lost context makes an older one stale; a failed prewarm is reported, and the mounted
+ * city, its fit and the picker stay as they are.
+ */
+function startPrewarm(): void {
+  const city = stage.city;
+  if (!city || state.contextLost) return;
+  const gen = ++prewarmRun.gen;
+  const presenting = renderer.xr.isPresenting;
+  prewarmRun.state = 'running';
+  prewarmRun.presenting = presenting;
+  // The panels' canvases are painted now, hidden, so their first upload is of what they will show.
+  const model = panelModel(city.session, city.mode, t);
+  dash.paint(model, gaugeModel(city.session, city.mode));
+  panel.paint(model);
+  const current = () => gen === prewarmRun.gen && stage.city === city && !state.contextLost;
+  prewarm({
+    renderer,
+    scene,
+    camera: presenting ? renderer.xr.getCamera() : previewCam(),
+    // The view not in use draws the particles with another look: compiled from stand-ins.
+    warmups: () => ({ objects: stage.closeUp.otherLooks.map((l) => instancedStandIn(l.geometry, l.material, l.instanceColor)), dispose: () => undefined }),
+    textures: () => [...dash.canvasTextures, panel.canvasTexture],
+    current,
+  }).then(
+    (result) => {
+      if (gen === prewarmRun.gen) prewarmRun.state = result;
+    },
+    (err) => {
+      if (gen === prewarmRun.gen) prewarmRun.state = 'failed';
+      report(err);
+    },
+  );
 }
 cityPicker.addEventListener('change', () => showCity(cityPicker.value));
 showCity(CITIES[0].id);
@@ -1918,6 +1991,33 @@ if (TEST_HOOKS) {
     },
     get drawBudget() {
       return { calls: counts.xr, triangles: counts.xrTris, programs: renderer.info.programs?.length ?? 0 };
+    },
+    get prewarmState() {
+      const programs = (renderer.info.programs ?? []) as unknown as { id: number; name: string; cacheKey: string }[];
+      return { ...prewarmRun, programIds: programs.map((p) => p.id), programNames: programs.map((p) => `${p.name} ${p.cacheKey}`) };
+    },
+    programOwners(ids: number[]) {
+      const out = ids.map((id) => ({ id, owners: [] as string[] }));
+      scene.traverse((o) => {
+        const m = (o as THREE.Mesh).material;
+        if (!m) return;
+        for (const mat of Array.isArray(m) ? m : [m]) {
+          const prog = (renderer.properties.get(mat) as { currentProgram?: { id: number } }).currentProgram;
+          const hit = prog && out.find((e) => e.id === prog.id);
+          if (!hit) continue;
+          const chain: string[] = [];
+          for (let p: THREE.Object3D | null = o; p && chain.length < 4; p = p.parent) chain.push(p.name || p.type);
+          if (hit.owners.length < 6) hit.owners.push(`${mat.type}${mat.name ? ` ${mat.name}` : ''} on ${chain.join(' < ')}`);
+        }
+      });
+      return out;
+    },
+    readMsaa() {
+      msaaLog.want = true;
+      msaaLog.read = null;
+    },
+    get xrMsaa() {
+      return msaaLog.read ? { ...msaaLog.read } : null;
     },
     hideLayer(name: QuestTestLayer, on: boolean) {
       const objects: THREE.Object3D[] = {
