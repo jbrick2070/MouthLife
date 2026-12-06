@@ -14,7 +14,8 @@
 // - seals: syncDistrictSeals, lines 915-928;
 // - lighting: applySunUniforms (1027-1038: the dive look on, with a stand-in shadow texture and
 //   shadows off) and updateOralLighting (1040-1060): HYDRA-1's headlamp from the probe (Q2), with the
-//   table view's own depth cue (tableLook.ts), on the enamel and every gingiva material;
+//   view's own depth cue (tableLook.ts at the table, cockpitLook.ts in the cab), on the enamel and
+//   every gingiva material;
 // - bursts: src/main.ts's particle bursts on the sim's events (bursts.ts names the lines).
 // Deliberately omitted: the `--oral-sky` CSS colour on the canvas (the Quest draws its own sky);
 // prewarmShaders (main.ts compiles the scene with renderer.compile after each mount instead, without
@@ -33,6 +34,7 @@ import { WorldSession } from '../../engine/sim/WorldSession';
 import type { MouthLifeSaveV2, WorldCartridge } from '../../engine/types';
 import type { Box3Like, Vec3 } from '../rig';
 import { wireBursts } from './bursts';
+import { cockpitDepthCue } from './cockpitLook';
 import { depthCueFor, headlampFor, TABLE_DETAIL } from './tableLook';
 
 export interface MountedCity {
@@ -59,8 +61,10 @@ export interface StageFrame {
   frameDt: number;
   /** The eye in cartridge units (the camera's world position). */
   eye: Vec3;
-  /** Metres per cartridge unit at the table (RigFit.metresPerUnit). */
+  /** Metres per cartridge unit for the view (the table's RigFit.metresPerUnit, or the cab's). */
   metresPerUnit: number;
+  /** The view being drawn: the cab uses cockpitLook's depth cue, the table tableLook's. */
+  view?: 'cab' | 'table';
   reducedMotion: boolean;
   /** HYDRA-1 is scrubbing this frame (a live run, scrub held): foam and the fast bristles. */
   scrubbing?: boolean;
@@ -128,6 +132,32 @@ export class QuestStage {
 
   get city(): MountedCity | null {
     return this.mounted;
+  }
+
+  /**
+   * HYDRA-1's outside hull and its glass dome, which the cab replaces from the seat (docs/quest-cockpit.md
+   * §1). The bristles and their sweep arc stay. EntityBatchRenderer keeps them in a private group: the
+   * hull is the mesh whose geometry carries `aProbePart`, the dome the one built on a SphereGeometry
+   * (tests/questStage.test.ts checks that both are found).
+   */
+  probeShell(): { hull: THREE.Mesh | null; dome: THREE.Mesh | null } {
+    const group = (this.entities as unknown as { probeGroup?: THREE.Group }).probeGroup;
+    let hull: THREE.Mesh | null = null;
+    let dome: THREE.Mesh | null = null;
+    for (const o of group?.children ?? []) {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || (mesh as unknown as THREE.InstancedMesh).isInstancedMesh) continue;
+      if (mesh.geometry.getAttribute('aProbePart')) hull = mesh;
+      else if (mesh.geometry.type === 'SphereGeometry') dome = mesh;
+    }
+    return { hull, dome };
+  }
+
+  /** In the cab the outside hull and dome are not drawn; at the table they are. */
+  setCabView(cab: boolean): void {
+    const { hull, dome } = this.probeShell();
+    if (hull) hull.visible = !cab;
+    if (dome) dome.visible = !cab;
   }
 
   /**
@@ -323,7 +353,7 @@ export class QuestStage {
     enamel.setContactShadows(this.entities.contactShadows, this.entities.contactShadowCount);
     enamel.setRinseWash(0, 0);
 
-    const cue = depthCueFor(frame.eye, city.boardBox, frame.metresPerUnit);
+    const cue = frame.view === 'cab' ? cockpitDepthCue(frame.metresPerUnit) : depthCueFor(frame.eye, city.boardBox, frame.metresPerUnit);
     const lamp = headlampFor(session.probePos, session.probeY, session.probeFacingRad);
     const motionTime = frame.reducedMotion ? 0 : nowSec;
     for (const m of city.materials) {

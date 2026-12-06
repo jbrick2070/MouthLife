@@ -176,3 +176,131 @@ export function previewFraming(
   const distance = Math.min(3, Math.max(0.6, radius / Math.sin(Math.min(vHalf, hHalf))));
   return { target, distance };
 }
+
+// ---- The cab (docs/quest-cockpit.md §1, §2): riding inside HYDRA-1 ----
+//
+// In the cab the rig carries the player at street level. The headset's reference space (metres) is
+// mapped so the calibrated eye (where the head was when the player sat down, `CabCalibration`) lands
+// on the seat's eye point in the city, and the calibrated head's facing lands on the cab's heading:
+//
+//   cartridge = seatEye + Ry(yaw) * scale * (reference - calibratedEye)
+//
+// so a lean away from the calibrated eye stays a lean, turned with the cab, and a snap turn pivots
+// about the seat, never about the room's origin. Only ever a turn about y: no roll, no pitch.
+
+/** Metres per cartridge unit in the cab. Q4 compares 0.8, 1.0 and 1.25 on the headset. */
+export const CAB_METRES_PER_UNIT = 1.0;
+/** The eye's height above the enamel under the seat, metres. */
+export const CAB_EYE_HEIGHT_M = 1.0;
+/** The eye is never closer than this to the terrain under the seat, metres (the hard floor). */
+export const CAB_EYE_FLOOR_M = 0.8;
+/** How quickly the eye's height follows the probe's (a first-order low-pass), seconds. */
+export const CAB_EYE_TIME_CONSTANT_SEC = 0.12;
+
+/** The cab rig's uniform scale: cartridge units per metre. */
+export function cabScale(metresPerUnit = CAB_METRES_PER_UNIT): number {
+  return 1 / metresPerUnit;
+}
+
+/** Where the head was (reference space, metres) and which way it faced (yaw about y; 0 faces −z). */
+export interface CabCalibration {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
+/**
+ * A heading in the sim's convention (radians; the direction is (cos h, sin h) in x/z, 0 = east, as
+ * `probeFacingRad`) as a three.js yaw (rotation about +y; 0 faces −z, north).
+ */
+export function headingToYaw(headingRad: number): number {
+  return -headingRad - Math.PI / 2;
+}
+
+/** The unit x/z direction of a heading (sim convention). */
+export function headingVector(headingRad: number): { x: number; z: number } {
+  return { x: Math.cos(headingRad), z: Math.sin(headingRad) };
+}
+
+/** The yaw (rotation about +y) a forward direction (x, y, z) faces, ignoring its pitch. */
+export function yawOf(forward: Vec3): number {
+  return Math.atan2(-forward.x, -forward.z);
+}
+
+/** Wraps an angle into (−π, π]. */
+export function wrapAngle(a: number): number {
+  return Math.atan2(Math.sin(a), Math.cos(a));
+}
+
+export interface CabRigPose {
+  position: Vec3;
+  /** Rotation about +y only. */
+  yaw: number;
+  scale: number;
+}
+
+/**
+ * The rig's transform that puts the calibrated eye on `seatEye` (cartridge units) facing
+ * `headingRad`, at `metresPerUnit`.
+ */
+export function cabRigPose(seatEye: Vec3, headingRad: number, calib: CabCalibration, metresPerUnit = CAB_METRES_PER_UNIT): CabRigPose {
+  const scale = cabScale(metresPerUnit);
+  const yaw = headingToYaw(headingRad) - calib.yaw;
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  // Ry(yaw) * (scale * calib): x' = c x + s z, z' = −s x + c z.
+  const kx = scale * calib.x;
+  const ky = scale * calib.y;
+  const kz = scale * calib.z;
+  return {
+    position: { x: seatEye.x - (c * kx + s * kz), y: seatEye.y - ky, z: seatEye.z - (-s * kx + c * kz) },
+    yaw,
+    scale,
+  };
+}
+
+/** A reference-space point (metres) through a cab rig pose to cartridge units. */
+export function cabToCartridge(pose: CabRigPose, p: Vec3): Vec3 {
+  const c = Math.cos(pose.yaw);
+  const s = Math.sin(pose.yaw);
+  const x = pose.scale * p.x;
+  const y = pose.scale * p.y;
+  const z = pose.scale * p.z;
+  return { x: pose.position.x + c * x + s * z, y: pose.position.y + y, z: pose.position.z - s * x + c * z };
+}
+
+/** A cartridge point back to the reference space (metres) of a cab rig pose. */
+export function cartridgeToCab(pose: CabRigPose, p: Vec3): Vec3 {
+  const c = Math.cos(pose.yaw);
+  const s = Math.sin(pose.yaw);
+  const dx = p.x - pose.position.x;
+  const dz = p.z - pose.position.z;
+  return { x: (c * dx - s * dz) / pose.scale, y: (p.y - pose.position.y) / pose.scale, z: (s * dx + c * dz) / pose.scale };
+}
+
+/** The slice of a three.js Object3D the cab pose needs. */
+interface Turnable extends Placeable {
+  rotation: { set(x: number, y: number, z: number): unknown };
+}
+
+/** Poses the rig for the cab: only a yaw, never roll or pitch. The room stays at the reference origin. */
+export function applyCabPose(rig: Turnable, room: Placeable, pose: CabRigPose): void {
+  rig.position.set(pose.position.x, pose.position.y, pose.position.z);
+  rig.rotation.set(0, pose.yaw, 0);
+  rig.scale.setScalar(pose.scale);
+  room.position.set(0, 0, 0);
+}
+
+/**
+ * The seat eye's height (cartridge units) for one render frame: low-passed toward the probe's height
+ * plus the eye height, then held at least `CAB_EYE_FLOOR_M` above the terrain under the seat
+ * (`terrainY`, the sim's own sampler at the seat). `prevY` null (a fresh seat) starts on the target.
+ */
+export function cabEyeY(prevY: number | null, probeY: number, terrainY: number, dt: number, metresPerUnit = CAB_METRES_PER_UNIT): number {
+  const scale = cabScale(metresPerUnit);
+  const target = probeY + CAB_EYE_HEIGHT_M * scale;
+  const k = 1 - Math.exp(-Math.max(0, dt) / CAB_EYE_TIME_CONSTANT_SEC);
+  const y = prevY === null ? target : prevY + (target - prevY) * k;
+  return Math.max(y, terrainY + CAB_EYE_FLOOR_M * scale);
+}
