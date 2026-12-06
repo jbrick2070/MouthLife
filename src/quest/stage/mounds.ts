@@ -185,13 +185,11 @@ const NO_POPS: { cell: number; x: number; z: number }[] = [];
  * reads as film heaped up rather than a disc laid on top. Its normals come from the true profile.
  */
 function lumpGeometry(): THREE.LatheGeometry {
-  const pts: THREE.Vector2[] = [];
-  const N = 9;
-  for (let i = 0; i <= N; i++) {
-    const r = 1 - i / N;
-    pts.push(new THREE.Vector2(Math.max(r, 0.0001), (1 - r * r) ** 2));
-  }
-  return new THREE.LatheGeometry(pts, 18);
+  // G1.0: 10 segments round and 4 profile points, 60 triangles a mound (it was 18 x 10, 324). Up to 256
+  // are drawn per eye, most of them a few pixels high; the profile keeps the same low dome,
+  // (1 - r²)² high at radius r, sampled where it bends.
+  const pts = [1, 0.72, 0.38, 0].map((r) => new THREE.Vector2(Math.max(r, 0.0001), (1 - r * r) ** 2));
+  return new THREE.LatheGeometry(pts, 10);
 }
 
 /** The enamel uniforms the mounds share (the same objects, so the city's palette, light and dye reach them). */

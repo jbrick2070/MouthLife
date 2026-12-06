@@ -226,6 +226,19 @@ describe('mound frames allocate nothing new', () => {
 });
 
 describe('mound look', () => {
+  it('is a light lump: at most 60 triangles a mound (G1.0: 10 segments round, 4 profile points)', () => {
+    const m = new PlaqueMounds();
+    const geo = m.mesh.geometry;
+    const tris = (geo.index ? geo.index.count : geo.getAttribute('position').count) / 3;
+    expect(tris).toBeLessThanOrEqual(60);
+    expect(tris).toBeGreaterThanOrEqual(40);
+    // Still a dome: its foot a full circle of radius 1 on the ground, its top at height 1 on the axis.
+    geo.computeBoundingBox();
+    expect(geo.boundingBox!.min.y).toBeCloseTo(0, 6);
+    expect(geo.boundingBox!.max.y).toBeCloseTo(1, 6);
+    expect(geo.boundingBox!.max.z).toBeCloseTo(1, 2);
+  });
+
   it('is a low lump: about two thirds as tall as wide, no taller than 16 cm, no wider than 44 cm', () => {
     for (const d of [0.4, 0.6, 0.8, 1]) {
       const { radius, height } = moundSize(d);

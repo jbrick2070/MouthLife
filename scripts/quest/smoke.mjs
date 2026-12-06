@@ -3209,7 +3209,6 @@ async function cabStreetChecks(page, label) {
   await setHead(page, CAB_HEAD);
   await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
   await xrFrames(page, 4);
-  budgetRows.push({ pose: 'parked at spawn', ...(await budgetNow(page)) });
   await shoot(page, 'q3b-cab-parked-toronto');
 
   // ---- The far field: the street patch changes nothing 14 m and further out (patch on and off, one frozen frame) ----
@@ -3537,11 +3536,9 @@ async function cabStreetChecks(page, label) {
     window.__MOUTHLIFE_QUEST__.holdSim(false);
   }, { cart });
   await page.waitForTimeout(1500);
-  budgetRows.push({ pose: 'driving at Full', ...(await budgetNow(page)) });
   await shoot(page, 'q3b-foam-scrubbing-full');
   await press(page, 'left', 'x-button');
   await page.waitForTimeout(250);
-  budgetRows.push({ pose: 'a disclose with foam', ...(await budgetNow(page)) });
   release = await freezeFrame(page);
   await q2(page, () => window.__questDriver.stop());
   const sparks = await q2(page, () => window.__MOUTHLIFE_QUEST__.liveSparks());
@@ -3701,7 +3698,6 @@ async function cabStreetChecks(page, label) {
   await setHead(page, { ...CAB_HEAD, pitch: 0.3 });
   await seatAt(page, 32, 16, -Math.PI / 2);
   await xrFrames(page, 4);
-  budgetRows.push({ pose: 'facing the skyline', ...(await budgetNow(page)) });
   const sky = await skylineFromSeat(page, 'q3b-skyline-north-toronto');
   check(`${label}: the solid skyline stands 25-40° high on screen from the board's middle (80th percentile of its top, 80° facing north)`, sky.p80 >= 25 && sky.p80 <= 40 && sky.columns >= 30, `${sky.p80.toFixed(1)}° over ${sky.columns} bearings (highest ${sky.top.el.toFixed(1)}° at ${sky.top.az}°)`);
   check(`${label}: Toronto's tower (the skyline's highest point on screen) stands north, within 20°`, Math.abs(sky.top.az) <= 20, `highest at bearing ${sky.top.az}°`);
@@ -3967,6 +3963,170 @@ async function cabCityLookChecks(page, label) {
   await xrFrames(page, 6);
 }
 
+// ---- G1: the draw budget, pinned ----
+
+/** The stereo budget every hook-enabled run must keep (docs/quest-cockpit.md's Q5 budget, as a stereo total). */
+const BUDGET_MAX = { calls: 120, triangles: 250000 };
+/** The four budget poses, in the order printed. */
+const BUDGET_POSES = ['parked at spawn', 'driving at Full', 'a disclose with foam', 'facing the skyline'];
+/** Where the two driving rows are read from: the cab placed here once its frame is frozen (Toronto, east). */
+const BUDGET_DRIVE_POSE = { x: 10.5, z: 16, heading: 0 };
+
+/** Holds the sim and the effects, pins the render clock where it is, seats the cab, draws a few frames. */
+async function pinnedPose(page, head, pose) {
+  await q2(page, () => {
+    const q = window.__MOUTHLIFE_QUEST__;
+    q.holdSim(true);
+    q.holdVisuals(true);
+    q.pinVisualClock(q.pinVisualClock(null));
+  });
+  await setHead(page, head, 0);
+  await seatAt(page, pose.x, pose.z, pose.heading);
+  await xrFrames(page, 4);
+}
+
+async function budgetRow(page, pose) {
+  const b = await budgetNow(page);
+  const m = await q2(page, () => window.__MOUTHLIFE_QUEST__.moundState.count);
+  budgetRows.push({ pose, ...b, mounds: m });
+}
+
+async function unpin(page) {
+  await q2(page, () => {
+    const q = window.__MOUTHLIFE_QUEST__;
+    q.holdVisuals(false);
+    q.pinVisualClock(null);
+  });
+}
+
+/**
+ * The four budget rows, each read with the cab placed by placeCab, the sim held and the render clock
+ * pinned: parked on Toronto's start; after 1.5 s of a Full scrubbing sweep (its foam and the vignette
+ * frozen as they were, the cab placed at BUDGET_DRIVE_POSE); the same a moment after a Disclose; and
+ * facing the skyline from the board's middle. Each row also records the mounds drawn.
+ */
+async function budgetChecks(page, label) {
+  await page.evaluate(driverSource());
+  const cart = await autopilotCartridge(page);
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.holdSim(true);
+    window.__MOUTHLIFE_QUEST__.restartRun();
+  });
+  await xrFrames(page, 6);
+  await pinnedPose(page, CAB_HEAD, { ...TORONTO_START, heading: 0 });
+  await budgetRow(page, BUDGET_POSES[0]);
+  await unpin(page);
+  await q2(page, ({ cart }) => {
+    window.__questDriver.sweep(cart, 0, { scrub: true, full: true });
+    window.__MOUTHLIFE_QUEST__.holdSim(false);
+  }, { cart });
+  await page.waitForTimeout(1500);
+  await pinnedPose(page, CAB_HEAD, BUDGET_DRIVE_POSE);
+  await budgetRow(page, BUDGET_POSES[1]);
+  await unpin(page);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
+  await press(page, 'left', 'x-button');
+  await page.waitForTimeout(250);
+  await pinnedPose(page, CAB_HEAD, BUDGET_DRIVE_POSE);
+  await budgetRow(page, BUDGET_POSES[2]);
+  await q2(page, () => window.__questDriver.stop());
+  await unpin(page);
+  await pinnedPose(page, { ...CAB_HEAD, pitch: 0.3 }, { x: 32, z: 16, heading: -Math.PI / 2 });
+  await budgetRow(page, BUDGET_POSES[3]);
+  await unpin(page);
+  await setHead(page, CAB_HEAD);
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.holdSim(true);
+    window.__MOUTHLIFE_QUEST__.restartRun();
+  });
+  await xrFrames(page, 6);
+  console.log(`      (${label}: ${budgetRows.length} budget rows read, pinned)`);
+}
+
+/**
+ * The G1 seat pictures (--only shots, with --shots): the same poses before and after the sprint, each
+ * on a frozen frame. Only hooks that existed before G1 are used, so the start head can take them too.
+ */
+async function g1Shots(page) {
+  const fresh = async (city) => {
+    if ((await q2(page, () => window.__MOUTHLIFE_QUEST__.cityId)) !== city) {
+      await pickCity(page, city);
+      await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.cityId)) === city, 5000);
+    }
+    await q2(page, () => {
+      window.__MOUTHLIFE_QUEST__.holdSim(true);
+      window.__MOUTHLIFE_QUEST__.restartRun();
+    });
+    await xrFrames(page, 8);
+  };
+  const still = async (name, head, pose) => {
+    await pinnedPose(page, head, pose);
+    await xrFrames(page, 6);
+    await shoot(page, name);
+    await unpin(page);
+  };
+  const start = { ...TORONTO_START, heading: 0 };
+  await fresh('world_1');
+  await still('g1-cab-parked-toronto', CAB_HEAD, start);
+  await still('g1-dash-closeup', { ...CAB_HEAD, pitch: -0.42 }, start);
+  await still('g1-antenna-up', { ...CAB_HEAD, pitch: 0.75 }, start);
+  // The controls with the left stick neutral, then pushed forward with the trigger held (the cab held still).
+  await still('g1-gloves-neutral', { ...CAB_HEAD, pitch: -0.62 }, start);
+  await padStick(page, 'left', 0, -1);
+  await padButton(page, 'right', 'trigger', 1);
+  await xrFrames(page, 20);
+  await still('g1-gloves-pushed', { ...CAB_HEAD, pitch: -0.62 }, start);
+  await padStick(page, 'left', 0, 0);
+  await padButton(page, 'right', 'trigger', 0);
+  await xrFrames(page, 6);
+  // Surge filled by play (a scrubbing sweep), then the gauges from the seat.
+  await page.evaluate(driverSource());
+  const cart = await autopilotCartridge(page);
+  await q2(page, ({ cart }) => {
+    window.__questDriver.sweep(cart, 1, { scrub: true });
+    window.__MOUTHLIFE_QUEST__.holdSim(false);
+  }, { cart });
+  await until(async () => (await sim(page)).surgeMeter >= 100, 90000);
+  await q2(page, () => {
+    window.__questDriver.stop();
+    window.__MOUTHLIFE_QUEST__.holdSim(true);
+  });
+  await still('g1-surge-full', { ...CAB_HEAD, yaw: -0.3, pitch: -0.4 }, start);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.setComfort({ glass: 'porthole' }));
+  await still('g1-porthole', CAB_HEAD, start);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.setComfort({ glass: 'canopy' }));
+  await fresh('world_5');
+  const aurora = await sim(page);
+  await still('g1-cab-aurora', CAB_HEAD, { x: aurora.probe.x, z: aurora.probe.z, heading: aurora.probe.facing });
+  await fresh('future_city');
+  const noArt = await sim(page);
+  await still('g1-no-art-city', CAB_HEAD, { x: noArt.probe.x, z: noArt.probe.z, heading: noArt.probe.facing });
+  await fresh('world_1');
+}
+
+/** Opens the cab page's VR session from a fresh Toronto run (the framebuffer scale chosen first). */
+async function enterCabVr(page, label) {
+  await setHead(page, CAB_HEAD, 0);
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.holdSim(true);
+    window.__MOUTHLIFE_QUEST__.restartRun();
+    window.__MOUTHLIFE_QUEST__.setComfort({ framebufferScale: 0.9 });
+  });
+  await settle(page, 6);
+  const start = await hook(page);
+  await page.locator('#quest-enter-vr').click();
+  return waitFor(page, (n) => window.__MOUTHLIFE_QUEST__.presenting && window.__MOUTHLIFE_QUEST__.xrFrames > n + 10, start.xrFrames, `${label} VR: session presents`);
+}
+
+/** `--only budget` and `--only shots`: a fresh cab page, straight into VR, then the one job. */
+async function onlyRound(page, label, job) {
+  if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label}: page ready`))) return;
+  if (!(await enterCabVr(page, label))) return;
+  await job(page, label);
+  await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
+  await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label} VR: session ends`);
+}
+
 /** Wraps XRWebGLLayer (native or the emulator's) so the smoke can see the options each session layer was made with. */
 function SPY_XR_LAYER() {
   window.__q3bLayerInits = [];
@@ -4005,18 +4165,8 @@ async function cabRounds(page, label) {
   await pickCity(page, 'world_1');
   await settle(page, 6);
 
-  await setHead(page, CAB_HEAD, 0);
-  await q2(page, () => {
-    window.__MOUTHLIFE_QUEST__.holdSim(true);
-    window.__MOUTHLIFE_QUEST__.restartRun();
-    // Q3b: a framebuffer scale under the default, chosen before the session (the emulator draws at the canvas's size whatever it is).
-    window.__MOUTHLIFE_QUEST__.setComfort({ framebufferScale: 0.9 });
-  });
-  await settle(page, 6);
-  const start = await hook(page);
-  await page.locator('#quest-enter-vr').click();
-  const ok = await waitFor(page, (n) => window.__MOUTHLIFE_QUEST__.presenting && window.__MOUTHLIFE_QUEST__.xrFrames > n + 10, start.xrFrames, `${label} VR: session presents`);
-  if (!ok) return;
+  // Q3b: a framebuffer scale under the default, chosen before the session (the emulator draws at the canvas's size whatever it is).
+  if (!(await enterCabVr(page, label))) return;
   check(`${label} VR: session presents in the cab, stereo`, (await hook(page)).xrViews === 2 && (await cabState(page)).view === 'cab');
   // Q3b: culling first, before anything calls xrFirstHit (which refreshes instanced bounds).
   await cabCullingChecks(page, `${label} VR culling`);
@@ -4034,6 +4184,7 @@ async function cabRounds(page, label) {
   await cabDashTextChecks(page, `${label} VR dash`);
   await cabHillChecks(page, `${label} VR hill`);
   await cabStreetChecks(page, `${label} VR street`);
+  await budgetChecks(page, `${label} VR budget`);
   await cabSealChecks(page, `${label} VR seal`);
   await q2(page, () => window.__questDriver?.stop());
   await cabCityLookChecks(page, `${label} VR cities`);
@@ -4135,6 +4286,12 @@ async function runDev(browser, url) {
     checkClean('IWER', errors, offDevice);
     await ctx.close();
   }
+  if (ONLY === 'budget' || ONLY === 'shots') {
+    const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
+    await onlyRound(page, ONLY, ONLY === 'budget' ? budgetChecks : g1Shots);
+    checkClean(ONLY, errors, offDevice);
+    await ctx.close();
+  }
   if (!ONLY || ONLY === 'cab' || ONLY === 'street') {
     // Q3a: normal motion, so the city starts in HYDRA-1's cab.
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
@@ -4230,7 +4387,15 @@ async function main() {
       const eyeTris = Math.round(b.triangles / 2);
       const over = (c, t) => c > 120 || t > 250000;
       const note = over(eyeCalls, eyeTris) ? '  (over the Q5 budget of about 120 calls / 250k triangles even per eye)' : over(b.calls, b.triangles) ? '  (over the Q5 budget as a stereo total, within it per eye)' : '';
-      console.log(`  ${b.pose.padEnd(22)} stereo: calls ${String(b.calls).padStart(4)}  triangles ${String(b.triangles).padStart(7)}  |  per eye: calls ${String(eyeCalls).padStart(4)}  triangles ${String(eyeTris).padStart(7)}  |  programs ${b.programs}${note}`);
+      console.log(`  ${b.pose.padEnd(22)} stereo: calls ${String(b.calls).padStart(4)}  triangles ${String(b.triangles).padStart(7)}  |  per eye: calls ${String(eyeCalls).padStart(4)}  triangles ${String(eyeTris).padStart(7)}  |  programs ${b.programs}  |  mounds ${b.mounds}${note}`);
+    }
+  }
+  // G1.0: the hard budget, in every run with the hook that reaches the cab's budget round.
+  if (RUN !== 'dist' && (!ONLY || ONLY === 'budget')) {
+    const seen = BUDGET_POSES.map((p) => budgetRows.find((b) => b.pose === p));
+    check(`budget: all four pinned rows read (${BUDGET_POSES.join(', ')})`, seen.every(Boolean), `${budgetRows.length} rows`);
+    for (const b of seen.filter(Boolean)) {
+      check(`budget: ${b.pose}: at most ${BUDGET_MAX.calls} calls and ${BUDGET_MAX.triangles} triangles per stereo frame`, b.calls <= BUDGET_MAX.calls && b.triangles <= BUDGET_MAX.triangles, `${b.calls} calls, ${b.triangles} triangles, ${b.mounds} mounds`);
     }
   }
   const failed = results.filter((r) => !r.ok);
