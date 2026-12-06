@@ -4031,7 +4031,10 @@ async function main() {
     }
   }
   const failed = results.filter((r) => !r.ok);
-  console.log(`\n${failed.length === 0 ? 'PASS' : 'FAIL'}: ${results.length - failed.length}/${results.length} checks passed`);
+  // A run of one block (--only) is not the check: it prints PARTIAL, never PASS, though it still exits 0
+  // when every check it ran passed.
+  const verdict = failed.length > 0 ? 'FAIL' : ONLY ? `PARTIAL (--only ${ONLY}; a full run is the check)` : 'PASS';
+  console.log(`\n${verdict}: ${results.length - failed.length}/${results.length} checks passed`);
   process.exit(failed.length === 0 && results.length > 0 ? 0 : 1);
 }
 
