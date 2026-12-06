@@ -1,5 +1,5 @@
 // The world panel: the zone bar and the goal line on a canvas texture, standing just beyond the far
-// edge of the table, above the skyline, facing the player. It lives in the room frame (metres, a child
+// edge of the table, above the skyline, turned about y to face the player wherever they stand. It lives in the room frame (metres, a child
 // of the rig), so it keeps its size however the rig is scaled. Redrawn only when what it shows changes.
 
 import * as THREE from 'three';
@@ -35,6 +35,28 @@ export function panelPlacement(table: { depth: number; height: number }, skyline
   return { x: 0, y: foot + PANEL.height / 2, z: -table.depth / 2 - 0.02 };
 }
 
+/** The panel's yaw (about y, room frame) that faces a head at (hx, hz) from a panel at (px, pz). Yaw 0 faces +z. */
+export function panelYawToward(px: number, pz: number, hx: number, hz: number): number {
+  return Math.atan2(hx - px, hz - pz);
+}
+
+/** How the panel turns to follow the head: it starts once the head is this far round, stops this close. */
+export const PANEL_TURN = { startRad: (4 * Math.PI) / 180, stopRad: (0.5 * Math.PI) / 180, timeConstantSec: 0.25 } as const;
+
+/**
+ * One frame of the panel turning toward `target` (radians): it holds still while the head moves a
+ * little (no jitter from the head's sway), and once the head has gone round past PANEL_TURN.startRad it
+ * eases round, by the shortest way, until within PANEL_TURN.stopRad.
+ */
+export function turnPanel(current: number, target: number, turning: boolean, dt: number): { yaw: number; turning: boolean } {
+  let d = target - current;
+  d = Math.atan2(Math.sin(d), Math.cos(d)); // shortest way round, in (-π, π]
+  const go = turning ? Math.abs(d) > PANEL_TURN.stopRad : Math.abs(d) > PANEL_TURN.startRad;
+  if (!go) return { yaw: current, turning: false };
+  const k = 1 - Math.exp(-Math.max(0, dt) / PANEL_TURN.timeConstantSec);
+  return { yaw: current + d * k, turning: true };
+}
+
 export class WorldPanel {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private readonly canvas: HTMLCanvasElement;
@@ -61,8 +83,34 @@ export class WorldPanel {
     this.mesh.visible = false;
   }
 
+  private turning = false;
+  private snap = true;
+
+  /** The panel is still easing round toward the head. */
+  get isTurning(): boolean {
+    return this.turning;
+  }
+
   place(p: PanelPlacement): void {
     this.mesh.position.set(p.x, p.y, p.z);
+    this.snap = true;
+  }
+
+  /**
+   * Turns the panel about y (room frame) toward the head (room metres), so it reads from any side of
+   * the table. Straight after place() it faces the head at once; after that it eases round (turnPanel).
+   */
+  faceToward(head: { x: number; z: number }, dt: number): void {
+    const target = panelYawToward(this.mesh.position.x, this.mesh.position.z, head.x, head.z);
+    if (this.snap) {
+      this.snap = false;
+      this.turning = false;
+      this.mesh.rotation.set(0, target, 0);
+      return;
+    }
+    const next = turnPanel(this.mesh.rotation.y, target, this.turning, dt);
+    this.turning = next.turning;
+    this.mesh.rotation.set(0, next.yaw, 0);
   }
 
   /** Shows a model; redraws only when it differs from what is on the texture. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { fitGoalText, panelModel } from '../src/quest/panel/panelModel';
-import { panelPlacement, panelText } from '../src/quest/panel/WorldPanel';
+import { PANEL_TURN, panelPlacement, panelText, panelYawToward, turnPanel } from '../src/quest/panel/WorldPanel';
 import { QuestStage } from '../src/quest/stage/QuestStage';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
@@ -83,5 +83,62 @@ describe('where the panel stands', () => {
   it('with no skyline, a little above the table', () => {
     const p = panelPlacement(table, null);
     expect(p.y - 0.1).toBeGreaterThanOrEqual(table.height + 0.12 - 1e-9);
+  });
+});
+
+describe('the panel turns to face the player', () => {
+  const p = panelPlacement({ depth: 0.75, height: 0.74 }, 0.9);
+  /** The panel's facing (its +z normal turned by yaw) on the floor plane. */
+  const facing = (yaw: number) => ({ x: Math.sin(yaw), z: Math.cos(yaw) });
+  const towards = (hx: number, hz: number) => {
+    const d = Math.hypot(hx - p.x, hz - p.z);
+    return { x: (hx - p.x) / d, z: (hz - p.z) / d };
+  };
+
+  it('faces a head on each side of the table', () => {
+    for (const [hx, hz] of [
+      [0, 1.1], // south: the seat
+      [1.0, 0], // east
+      [-1.0, 0], // west
+      [0.2, -1.2], // north, behind the panel
+    ]) {
+      const f = facing(panelYawToward(p.x, p.z, hx, hz));
+      const w = towards(hx, hz);
+      expect(f.x).toBeCloseTo(w.x, 9);
+      expect(f.z).toBeCloseTo(w.z, 9);
+    }
+    expect(panelYawToward(p.x, p.z, 0, 1.1)).toBeCloseTo(0, 9); // from the seat, straight on
+  });
+
+  it('holds still while the head sways a little: no jitter', () => {
+    let yaw = 0;
+    let turning = false;
+    for (let i = 0; i < 600; i++) {
+      const sway = Math.sin(i * 0.37) * PANEL_TURN.startRad * 0.9;
+      ({ yaw, turning } = turnPanel(yaw, sway, turning, 1 / 72));
+    }
+    expect(yaw).toBe(0);
+    expect(turning).toBe(false);
+  });
+
+  it('eases round once the head has gone round, by the shortest way, and settles without overshoot', () => {
+    let yaw = 3.0;
+    let turning = false;
+    const target = -3.0; // 0.28 rad away across ±π
+    let last = Infinity;
+    for (let i = 0; i < 72 * 3; i++) {
+      ({ yaw, turning } = turnPanel(yaw, target, turning, 1 / 72));
+      const gap = Math.abs(Math.atan2(Math.sin(target - yaw), Math.cos(target - yaw)));
+      expect(gap).toBeLessThanOrEqual(last + 1e-12);
+      last = gap;
+    }
+    expect(last).toBeLessThanOrEqual(PANEL_TURN.stopRad);
+    expect(turning).toBe(false);
+    // It went the short way (through ±π), never through 0.
+    expect(Math.abs(Math.cos(yaw) + 1)).toBeLessThan(0.05);
+  });
+
+  it('no time passing, no turn', () => {
+    expect(turnPanel(0, 1, true, 0)).toEqual({ yaw: 0, turning: true });
   });
 });
