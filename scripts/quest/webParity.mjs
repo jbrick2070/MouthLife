@@ -9,7 +9,7 @@
 // 2. Pixels: `npm run build:test` at both (the web's own test build, with window.__MOUTHLIFE_DEBUG__),
 //    each loaded in the same headless Chromium and software GL backend as the Quest smoke, at one
 //    viewport, with the same synthetic save, Math.random seeded, no audio device, and Playwright's clock
-//    stepped by hand.
+//    held from each page's first script and stepped by hand (no frame ever runs on real time).
 //    A recognisable gameplay frame (Toronto, driven a little with the keyboard) is taken twice from the
 //    base build, to prove the frame repeats, then from HEAD (after one warm-up frame). Every pixel of the
 //    3D frame must match within one grey level (per channel), and the HUD's text exactly; the script
@@ -161,7 +161,11 @@ async function gameplayFrame(browser, url, name) {
     localStorage.setItem('mouthlife.tutorial', JSON.stringify({ offers: 3, opened: true, edition: 3 }));
     localStorage.setItem('mouthlife.pacer.hasSeenIntro', '1');
   });
+  // The clock is held from the first script of every page load: no frame or timer runs in real time,
+  // ever. (Held only from Home, as before, the game drew a varying number of Home frames while it loaded
+  // in real time; the shared particles carried that into the stage: one frame in six came out different.)
   await page.clock.install({ time: new Date('2026-12-06T10:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-12-06T10:00:01Z'));
   await page.goto(url);
   await page.waitForFunction(() => window.__MOUTHLIFE_DEBUG__);
   await page.evaluate(() => {
@@ -175,13 +179,20 @@ async function gameplayFrame(browser, url, name) {
     sessionStorage.setItem('qa-seeded', '1');
   });
   await page.reload();
-  await page.waitForFunction(() => window.__MOUTHLIFE_DEBUG__ && window.__MOUTHLIFE_DEBUG__.getMode() === 'HUB');
-  // From Home on, the game's clock moves only when stepped: it is held at a fixed moment at once, and
-  // loading that finishes in real time (the language pack, textures, shader compiles) is waited for with
-  // the clock held, so it lands before the same game frame every time.
-  await page.clock.pauseAt(new Date('2026-12-06T10:01:00Z'));
+  // The game's clock moves only when stepped. Loading that finishes in real time (the language pack,
+  // textures, shader compiles) is waited for with the clock held, so it lands before the same game frame
+  // every time; Home is then reached in steps of the held clock, each after a real-time wait.
   const settle = () => page.waitForTimeout(2500);
   const step = (ms) => page.clock.runFor(ms);
+  await page.waitForFunction(() => window.__MOUTHLIFE_DEBUG__);
+  await settle();
+  for (let k = 0; k < 100 && (await page.evaluate(() => window.__MOUTHLIFE_DEBUG__.getMode())) !== 'HUB'; k++) {
+    await step(100);
+    await page.waitForTimeout(100);
+  }
+  // Then on to one fixed moment: the held clock can start a millisecond late on a page load (seen once in
+  // six), and a jump to an absolute time takes that out.
+  await page.clock.pauseAt(new Date('2026-12-06T10:01:00Z'));
   await settle();
   await step(1500);
   await settle();
