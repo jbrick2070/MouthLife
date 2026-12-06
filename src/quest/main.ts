@@ -239,9 +239,9 @@ export interface QuestTestHook {
   cabSkylineLights(max?: number): { district: number; step: number; level: number; points: Vec3[] }[];
   /** The cab skyline's blocks: authored district (−1 city-wide), their world box, and their highest point. */
   cabSkylineBlocks(): { district: number; min: Vec3; max: Vec3; top: Vec3 }[];
-  /** Whether the city's static meshes are culled now, and how many of them are set to be. */
-  readonly cullingState: { on: boolean; culled: number; meshes: number };
-  /** Test only: culling forced off (true), or back to the view's own setting (false), for culled-vs-unculled pictures. */
+  /** Whether the city's static meshes are culled now, how many of them are set to be, and how many of the three self-bounded batches (mounds, rings, domes) are. */
+  readonly cullingState: { on: boolean; culled: number; meshes: number; selfCulled: number };
+  /** Test only: culling forced off (true), the self-bounded batches included, or back to the view's own setting (false), for culled-vs-unculled pictures. */
   forceNoCulling(on: boolean): void;
   /** The last XR frame's draw calls and triangles (both eyes), and the renderer's shader programs. */
   readonly drawBudget: { calls: number; triangles: number; programs: number };
@@ -1858,10 +1858,14 @@ if (TEST_HOOKS) {
         meshes++;
         if (o.frustumCulled) culled++;
       });
-      return { on: stage.culling, culled, meshes };
+      const self = [stage.mounds.mesh, ...stage.closeUp.meshes].filter((m) => m.frustumCulled).length;
+      return { on: stage.culling, culled, meshes, selfCulled: self };
     },
     forceNoCulling(on: boolean) {
       stage.setCulling(on ? false : viewSwitch.view === 'cab' && cabCulls());
+      // The batches that keep their own bounds (mounds, colony rings, dome shells) are always culled by
+      // three.js: uncull them too, so the unculled picture would show what a stale bound hides.
+      for (const m of [stage.mounds.mesh, ...stage.closeUp.meshes]) m.frustumCulled = !on;
     },
     get drawBudget() {
       return { calls: counts.xr, triangles: counts.xrTris, programs: renderer.info.programs?.length ?? 0 };

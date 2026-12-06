@@ -2937,22 +2937,46 @@ async function cabCullingChecks(page, label) {
   let worst = 0;
   let repeat = 0;
   let darkHalves = 0;
+  let selfUnculled = true;
   let savedCalls = 0;
   const notes = [];
+  // The self-bounded batches (mounds, colony rings) near the frustum's sides in either eye: inside within
+  // the outer fifth of the view, or just outside it, where a bound a little too small would cull them.
+  let edgeMounds = 0;
+  let edgeRings = 0;
+  const nearEdge = async (pts) => {
+    if (pts.length === 0) return 0;
+    const ys = await q2(page, (pts) => pts.map((p) => window.__MOUTHLIFE_QUEST__.terrainY(p.x, p.z)), pts);
+    const eyes = await bothEyes(page, pts.map((p, k) => ({ x: p.x, y: ys[k] + 0.05, z: p.z })));
+    let n = 0;
+    for (let k = 0; k < pts.length; k++) {
+      if (eyes.some((e) => e.ndc[k].z > -1 && e.ndc[k].z < 1 && Math.abs(e.ndc[k].y) < 1.2 && Math.abs(e.ndc[k].x) >= 0.8 && Math.abs(e.ndc[k].x) <= 1.25)) n++;
+    }
+    return n;
+  };
   for (let stop = 0; stop < 3; stop++) {
     await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
     await page.waitForTimeout(1600);
     const release = await freezeFrame(page);
     const m = await q2(page, () => window.__MOUTHLIFE_QUEST__.moundState);
-    const rings = (await q2(page, () => window.__MOUTHLIFE_QUEST__.closeUpState)).rings.length;
-    for (const yaw of [0, 1.75]) {
+    const ringList = (await q2(page, () => window.__MOUTHLIFE_QUEST__.closeUpState)).rings;
+    const rings = ringList.length;
+    for (const yaw of [0, 1.75, 0.8, -0.8]) {
+      const poseName = { 0: 'ahead', 1.75: 'left', 0.8: 'half-left', '-0.8': 'half-right' }[yaw];
       await setHead(page, { ...CAB_HEAD, yaw }, 4);
-      const on = await shotAfter(page, `q3b-cull-${stop}-${yaw ? 'left' : 'ahead'}-on`);
+      const em = await nearEdge(m.drawn);
+      const er = await nearEdge(ringList);
+      edgeMounds += em;
+      edgeRings += er;
+      const on = await shotAfter(page, `q3b-cull-${stop}-${poseName}-on`);
       const callsOn = (await budgetNow(page)).calls;
-      const again = await shotAfter(page, `q3b-cull-${stop}-${yaw ? 'left' : 'ahead'}-again`);
-      const off = await shotAfter(page, `q3b-cull-${stop}-${yaw ? 'left' : 'ahead'}-off`, () => window.__MOUTHLIFE_QUEST__.forceNoCulling(true));
+      const again = await shotAfter(page, `q3b-cull-${stop}-${poseName}-again`);
+      const off = await shotAfter(page, `q3b-cull-${stop}-${poseName}-off`, () => window.__MOUTHLIFE_QUEST__.forceNoCulling(true));
+      const offState = await cs();
+      if (offState.on || offState.culled !== 0 || offState.selfCulled !== 0) selfUnculled = false;
       const callsOff = (await budgetNow(page)).calls;
       await q2(page, () => window.__MOUTHLIFE_QUEST__.forceNoCulling(false));
+      if ((await cs()).selfCulled !== 3) selfUnculled = false;
       const halves = [
         { x0: 0, y0: 0, x1: on.w / 2, y1: on.h },
         { x0: on.w / 2, y0: 0, x1: on.w, y1: on.h },
@@ -2970,7 +2994,7 @@ async function cabCullingChecks(page, label) {
       repeat = Math.max(repeat, diffIn(on, again, wholeOf(on), 1).max);
       worst = Math.max(worst, ...d);
       savedCalls = Math.max(savedCalls, callsOff - callsOn);
-      notes.push(`stop ${stop} ${yaw ? 'left' : 'ahead'}: L ${d[0]} R ${d[1]}, calls ${callsOn}/${callsOff}, mounds ${m.count}, rings ${rings}`);
+      notes.push(`stop ${stop} ${poseName}: L ${d[0]} R ${d[1]}, calls ${callsOn}/${callsOff}, mounds ${m.count} (${em} by an edge), rings ${rings} (${er} by an edge)`);
     }
     await release();
   }
@@ -2982,7 +3006,8 @@ async function cabCullingChecks(page, label) {
   await setHead(page, CAB_HEAD);
   check(`${label}: both eyes drawn side by side for the comparison`, darkHalves === 0, `${darkHalves} dark halves`);
   check(`${label}: a frozen frame draws the same twice (max change ${repeat})`, repeat === 0, `max channel-sum change ${repeat}`);
-  check(`${label}: along a driven Full sweep, culled and unculled pictures match in both eyes, ahead and turned left`, worst === 0, `max channel-sum change ${worst}; ${notes.join('; ')}`);
+  check(`${label}: along a driven Full sweep, culled and unculled pictures match in both eyes, at four headings (the unculled picture unculls the mounds and colony rings too)`, worst === 0 && selfUnculled, `max channel-sum change ${worst}; ${notes.join('; ')}`);
+  check(`${label}: the comparison had mounds and colony rings by the frustum's sides (where a stale bound would show)`, edgeMounds >= 20 && edgeRings >= 1, `${edgeMounds} mound and ${edgeRings} ring placements by an edge over 12 frames`);
   check(`${label}: culling skips draws (turned left, fewer draw calls culled than unculled)`, savedCalls > 0, `up to ${savedCalls} draw calls fewer`);
   // Y to the table: nothing culled there, and no cab-only layers; Y back: culled again.
   await press(page, 'left', 'y-button');
@@ -3555,6 +3580,39 @@ async function cabCityLookChecks(page, label) {
   const pre = present(before, beforeHidden);
   const fade0 = (await q2(page, () => window.__MOUTHLIFE_QUEST__.closeUpState)).domes[0].fade;
   check(`${label}: Aurora's dome shell stands whole from 2 m outside its rim`, fade0 === 1 && pre.filter(Boolean).length >= shell.length * 0.85, `${pre.filter(Boolean).length}/${shell.length} shell points drawn, fade ${fade0}`);
+  // Culled against unculled with the shell by the frustum's sides, both eyes: the dome shells keep their
+  // own bound (set once, when placed for this city), and the unculled picture unculls them too.
+  {
+    await q2(page, () => {
+      window.__MOUTHLIFE_IWER__.stereoEnabled = true;
+    });
+    const rim = [];
+    for (let k = 0; k < 16; k++) rim.push({ x: dome.cx + dome.radius * Math.cos((k * Math.PI) / 8), y: groundY + 0.2, z: dome.cz + dome.radius * Math.sin((k * Math.PI) / 8) });
+    let worstDome = 0;
+    let straddles = 0;
+    const domeNotes = [];
+    const rel = await freezeFrame(page);
+    for (const yaw of [0.7, -0.7, 0.95, -0.95]) {
+      await setHead(page, { ...CAB_HEAD, pitch: -0.05, yaw }, 4);
+      const eyesR = await bothEyes(page, rim);
+      const inside = eyesR.map((e) => e.ndc.filter((n) => Math.abs(n.x) <= 1 && n.z < 1).length);
+      const straddle = inside.some((c) => c > 0 && c < rim.length);
+      if (straddle) straddles++;
+      const on = await shotAfter(page, `q3b-dome-cull-${yaw}-on`);
+      const off = await shotAfter(page, `q3b-dome-cull-${yaw}-off`, () => window.__MOUTHLIFE_QUEST__.forceNoCulling(true));
+      const st = await q2(page, () => window.__MOUTHLIFE_QUEST__.cullingState);
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.forceNoCulling(false));
+      const d = Math.max(diffIn(on, off, { x0: 0, y0: 0, x1: on.w / 2, y1: on.h }, 1).max, diffIn(on, off, { x0: on.w / 2, y0: 0, x1: on.w, y1: on.h }, 1).max);
+      worstDome = Math.max(worstDome, st.selfCulled === 0 ? d : 999);
+      domeNotes.push(`yaw ${yaw}: change ${d}, rim points in view L ${inside[0]}/R ${inside[1]} of ${rim.length}`);
+    }
+    await rel();
+    await q2(page, () => {
+      window.__MOUTHLIFE_IWER__.stereoEnabled = false;
+    });
+    await setHead(page, { ...CAB_HEAD, pitch: -0.05 });
+    check(`${label}: Aurora's dome shell by the frustum's sides: culled and unculled pictures match in both eyes`, worstDome === 0 && straddles >= 2, `max channel-sum change ${worstDome}; ${straddles} headings with the shell across a side; ${domeNotes.join('; ')}`);
+  }
   // The real floss: aimed at the dome's middle, A.
   await seatAt(page, flossSeat.x, flossSeat.z, -Math.PI / 2);
   await xrFrames(page, 4);
