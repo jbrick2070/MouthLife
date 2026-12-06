@@ -1,9 +1,11 @@
-// The placeholder made world for slice Q0: a starry night dome and a table, in metres with the
-// floor at y = 0 (the `local-floor` space). Q1 replaces the table top with the city.
+// The made world: a starry night dome and a table, in room metres with the floor at y = 0 and the
+// table top centred over the origin. It hangs from the camera rig (docs/quest-plan.md §3.1), so it
+// keeps its real size round the player however far the rig is scaled to make the city a table-top
+// model; the city stands on the table top at identity in its own units.
 
 import * as THREE from 'three';
 
-/** Table top height and size in metres; the preview camera and Q1's rig fit to it. */
+/** Table top height and size in metres; the rig fits each city to it. */
 export const TABLE = { height: 0.74, width: 1.2, depth: 0.8, thickness: 0.04 } as const;
 
 export interface MadeWorld {
@@ -105,20 +107,25 @@ function buildTable(): THREE.Group {
   return table;
 }
 
-/** Adds the made world and its lights to `scene`. */
-export function buildMadeWorld(scene: THREE.Scene): MadeWorld {
+/** Adds the made world and its lights to `room` (the room frame, a child of the rig). */
+export function buildMadeWorld(room: THREE.Object3D): MadeWorld {
   const sky = new THREE.Group();
   sky.name = 'quest-sky';
   sky.add(buildDome(40), buildStars(38, 1200));
-  scene.add(sky);
+  room.add(sky);
 
   const table = buildTable();
-  scene.add(table);
+  // Never culled: three.js's XR culling frustum is wrong under a scaled rig (see QuestStage.mount).
+  table.traverse((o) => {
+    o.frustumCulled = false;
+  });
+  room.add(table);
 
-  scene.add(new THREE.HemisphereLight(0x9fb8ff, 0x2a1a10, 1.2));
+  room.add(new THREE.HemisphereLight(0x9fb8ff, 0x2a1a10, 1.2));
+  // The light and its target both live in the room, so its direction turns with the room, if ever.
   const key = new THREE.DirectionalLight(0xfff2e0, 1.6);
   key.position.set(1.5, 3, 2);
-  scene.add(key);
+  room.add(key, key.target);
 
   return { sky, table };
 }

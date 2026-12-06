@@ -62,6 +62,27 @@
       #quest-buttons button[hidden] {
         display: none;
       }
+      #quest-city-label {
+        /* The bar ignores the pointer so the canvas can be dragged; the picker takes it back. */
+        pointer-events: auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        background: rgba(10, 24, 44, 0.85);
+        font-size: 14px;
+      }
+      #quest-city {
+        pointer-events: auto;
+        padding: 6px 10px;
+        border: 1px solid rgba(232, 240, 255, 0.5);
+        border-radius: 8px;
+        background: #0a182c;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
       #quest-status {
         margin: 0;
         padding: 4px 12px;
@@ -74,6 +95,7 @@
   <body>
     <canvas id="quest-canvas" aria-label="MouthLife for Quest 3D view"></canvas>
     <div id="quest-bar">
+      <label id="quest-city-label" for="quest-city">City <select id="quest-city"></select></label>
       <div id="quest-buttons">
         <button id="quest-enter-vr" type="button" hidden>Enter VR</button>
         <button id="quest-enter-ar" type="button" hidden>Passthrough</button>
