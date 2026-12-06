@@ -12,7 +12,8 @@
 // - Sparks and motes: in the cab they are small, round, soft discs that face the eye (in place of
 //   faceted icosahedra) and fade out within about a metre of it.
 // - Bristles: taller, slimmer tufts, so they read as tufts from the seat, not stubs.
-// - HYDRA-1's own contact shadow is left off the enamel in the cab (the seat is inside it).
+// - HYDRA-1's own contact shadow is left off the enamel in the cab (the seat is inside it), and the
+//   creatures' contact shadows fade with them near the eye.
 // - Colonies: a glowing ring about two metres across on the ground round each colony still to restore.
 // - Aurora's slime domes: a greenhouse-size translucent shell over each dome, which opens where the sim
 //   has cleared the dome's armour (it reads the plaque grid's armour channel, so a floss cut opens it
@@ -76,6 +77,36 @@ export const NEAR_FADE_PATCH = [
   },
 ] as const;
 
+/**
+ * The whole-instance variant for a lit batch (the germ's body): the fade reads the instance's centre, so
+ * the germ dissolves as one; by its own surface, the far side of a germ by the eye would still leave a
+ * few dithered pixels just past the hidden distance. The vertex patch passes the centre on.
+ */
+export const NEAR_FADE_WHOLE_VERT_PATCH = [
+  {
+    name: 'near fade centre',
+    anchor: 'void main() {',
+    before: /* glsl */ `varying vec3 vQuestCentre;
+  `,
+    after: /* glsl */ `
+    // Quest cab: the instance's centre, for its whole fade (closeUp.ts).
+    vQuestCentre = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    #ifdef USE_INSTANCING
+      vQuestCentre = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    #endif`,
+  },
+] as const;
+export const NEAR_FADE_WHOLE_PATCH = [
+  {
+    name: 'near fade whole',
+    anchor: 'void main() {',
+    before: `varying vec3 vQuestCentre;\n${NEAR_FADE_GLSL}\n  `,
+    after: /* glsl */ `
+    // Quest cab: dissolve whole as the eye comes close (closeUp.ts).
+    if (questNearFade(vQuestCentre) <= questDither()) discard;`,
+  },
+] as const;
+
 type ShaderLike = { vertexShader: string; fragmentShader: string; uniforms: Record<string, THREE.IUniform> };
 
 /** The private batches this pass reads (EntityBatchRenderer keeps them private; a cast reaches them). */
@@ -99,11 +130,12 @@ interface EntityInternals {
 export const NEAR_FADE_LIT = ['bridgeInst', 'mutansInst', 'siteInst', 'siteHaloInst', 'sucroseInst', 'springInst', 'beaconInst'] as const;
 export const NEAR_FADE_BASIC = ['mutansAuraInst', 'acidPoolInst', 'shadowInst'] as const;
 /**
- * Of those, the ones that fade whole, by their instance's centre: a germ's glow and an entity's ground
- * shadow belong to their owner and go with it (a per-fragment fade would leave a ring of glow round the
- * cab). An acid pool is a patch of street and keeps the per-fragment fade: only the part by the eye goes.
+ * Of those, the ones that fade whole, by their instance's centre: a germ's body (its far side would
+ * otherwise linger past the hidden distance), its glow and an entity's ground shadow belong to their
+ * owner and go with it (a per-fragment fade would leave a ring of glow round the cab). An acid pool is
+ * a patch of street and keeps the per-fragment fade: only the part by the eye goes.
  */
-export const NEAR_FADE_WHOLE: readonly string[] = ['mutansAuraInst', 'shadowInst'];
+export const NEAR_FADE_WHOLE: readonly string[] = ['mutansInst', 'mutansAuraInst', 'shadowInst'];
 
 const PARTICLE_VERT = /* glsl */ `
   uniform vec4 uQuestNear;
@@ -281,6 +313,8 @@ export class CabCloseUp {
   private readonly color = new THREE.Color();
   private cab = false;
   /** What the pass drew last frame (for the test hooks): ring centres and outer radius, and each dome's fade. */
+  /** The eye as of the last cab frame (cartridge units). */
+  private readonly eye = { x: 0, z: 0 };
   readonly drawnState = { rings: [] as { x: number; z: number; radius: number }[], domeFades: [] as number[] };
 
   constructor(entities: EntityBatchRenderer) {
@@ -290,7 +324,10 @@ export class CabCloseUp {
       const m = fx[key].material as THREE.ShaderMaterial;
       // sucroseInst and shardInst share one material: patch it once.
       if (m.fragmentShader.includes('questNearFade')) continue;
-      m.fragmentShader = patchShaderSource(m.fragmentShader, NEAR_FADE_PATCH);
+      if (NEAR_FADE_WHOLE.includes(key)) {
+        m.vertexShader = patchShaderSource(m.vertexShader, NEAR_FADE_WHOLE_VERT_PATCH);
+        m.fragmentShader = patchShaderSource(m.fragmentShader, NEAR_FADE_WHOLE_PATCH);
+      } else m.fragmentShader = patchShaderSource(m.fragmentShader, NEAR_FADE_PATCH);
       m.uniforms.uQuestNear = this.near;
       m.needsUpdate = true;
     }
@@ -404,6 +441,8 @@ export class CabCloseUp {
   update(f: CloseUpFrame): void {
     if (f.cab !== this.cab) this.setCab(f.cab);
     if (!f.cab) return;
+    this.eye.x = f.eye.x;
+    this.eye.z = f.eye.z;
     this.near.value.y = f.metresPerUnit;
     this.time.value = f.reducedMotion ? 0 : f.nowSec;
     const unit = 1 / f.metresPerUnit;
@@ -462,6 +501,18 @@ export class CabCloseUp {
   contactShadows(all: readonly THREE.Vector3[], count: number): { list: readonly THREE.Vector3[]; count: number } {
     if (!this.cab || count === 0) return { list: all, count };
     return { list: all.slice(1, count), count: count - 1 };
+  }
+
+  /**
+   * In the cab, the enamel's contact shadow spots (x, z, radius, strength; after the enamel has written
+   * them) fade with their creature as it nears the eye, so a germ that has faded out leaves no shadow.
+   */
+  fadeContactShadows(spots: THREE.Vector4[]): void {
+    if (!this.cab) return;
+    for (const s of spots) {
+      if (s.w <= 0) continue;
+      s.w *= nearFade(Math.hypot(s.x - this.eye.x, s.y - this.eye.z) * this.near.value.y);
+    }
   }
 
   dispose(): void {

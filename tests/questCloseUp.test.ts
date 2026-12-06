@@ -5,12 +5,16 @@ import { EntityBatchRenderer } from '../src/engine/render/EntityBatchRenderer';
 import {
   CAB_NEAR_FADE_M,
   CabCloseUp,
+  type CloseUpFrame,
   COLONY_RING_DIAMETER_M,
   domeShellFade,
   DOME_FADE_M,
   NEAR_FADE_BASIC,
   NEAR_FADE_LIT,
   NEAR_FADE_PATCH,
+  NEAR_FADE_WHOLE,
+  NEAR_FADE_WHOLE_PATCH,
+  NEAR_FADE_WHOLE_VERT_PATCH,
   nearFade,
 } from '../src/quest/stage/closeUp';
 import { occurrences } from '../src/quest/stage/streetShader';
@@ -59,13 +63,25 @@ describe('the close-up pass on an entity batch', () => {
       expect(occurrences(m.fragmentShader, NEAR_FADE_PATCH[0].anchor), k).toBe(1);
       before.set(k, m.fragmentShader);
     }
+    const beforeVert = new Map<string, string>();
+    for (const k of NEAR_FADE_LIT) beforeVert.set(k, ((fx as unknown as Internals)[k].material as THREE.ShaderMaterial).vertexShader);
     const pass = new CabCloseUp(fx);
     for (const k of NEAR_FADE_LIT) {
       const m = (fx as unknown as Internals)[k].material as THREE.ShaderMaterial;
-      expect(occurrences(m.fragmentShader, 'questNearFade(vWorldPos) <= questDither()'), k).toBe(1);
-      expect(m.fragmentShader.replace(NEAR_FADE_PATCH[0].before, '').replace(NEAR_FADE_PATCH[0].after, ''), k).toBe(before.get(k));
+      if (NEAR_FADE_WHOLE.includes(k)) {
+        // The germ's body fades whole, by its instance's centre, which its vertex shader passes on.
+        expect(occurrences(m.fragmentShader, 'questNearFade(vQuestCentre) <= questDither()'), k).toBe(1);
+        expect(m.fragmentShader.replace(NEAR_FADE_WHOLE_PATCH[0].before, '').replace(NEAR_FADE_WHOLE_PATCH[0].after, ''), k).toBe(before.get(k));
+        expect(occurrences(beforeVert.get(k)!, NEAR_FADE_WHOLE_VERT_PATCH[0].anchor), k).toBe(1);
+        expect(m.vertexShader.replace(NEAR_FADE_WHOLE_VERT_PATCH[0].before, '').replace(NEAR_FADE_WHOLE_VERT_PATCH[0].after, ''), k).toBe(beforeVert.get(k));
+      } else {
+        expect(occurrences(m.fragmentShader, 'questNearFade(vWorldPos) <= questDither()'), k).toBe(1);
+        expect(m.fragmentShader.replace(NEAR_FADE_PATCH[0].before, '').replace(NEAR_FADE_PATCH[0].after, ''), k).toBe(before.get(k));
+        expect(m.vertexShader, k).toBe(beforeVert.get(k));
+      }
       expect(m.uniforms.uQuestNear).toBe(pass.near);
     }
+    expect(NEAR_FADE_WHOLE).toContain('mutansInst');
     for (const k of NEAR_FADE_BASIC) {
       const m = (fx as unknown as Internals)[k].material as THREE.Material;
       expect(m.customProgramCacheKey(), k).toMatch(/^quest-near-fade-/);
@@ -113,6 +129,39 @@ describe('the close-up pass on an entity batch', () => {
     const cab = pass.contactShadows(spots, 3);
     expect(cab.count).toBe(2);
     expect(cab.list[0]).toBe(spots[1]);
+  });
+
+  it('fades a creature’s ground shadow with it as it nears the eye, in the cab only', () => {
+    const pass = new CabCloseUp(new EntityBatchRenderer());
+    // Spots as the enamel holds them: (x, z, radius, strength), radius 0 unused.
+    const spots = () => [
+      new THREE.Vector4(0.5, 0, 0.3, 0.4), // 0.5 m from the eye: gone
+      new THREE.Vector4(0, 1.4, 0.3, 0.4), // between hidden and full: part faded
+      new THREE.Vector4(5, 0, 0.3, 0.4), // 5 m off: whole
+      new THREE.Vector4(0, 0, 0, 0), // unused
+    ];
+    const table = spots();
+    pass.fadeContactShadows(table);
+    expect(table.map((s) => s.w)).toEqual([0.4, 0.4, 0.4, 0]);
+    const frame: CloseUpFrame = {
+      cab: true,
+      eye: { x: 0, z: 0 },
+      metresPerUnit: 1,
+      reducedMotion: false,
+      nowSec: 0,
+      cartridge: PLAYABLE_CARTRIDGES.world_1,
+      session: { sites: [] } as unknown as CloseUpFrame['session'],
+      terrainY: () => 0,
+    };
+    pass.update(frame);
+    const cab = spots();
+    pass.fadeContactShadows(cab);
+    expect(cab[0].w).toBe(0);
+    expect(cab[1].w).toBeCloseTo(0.4 * nearFade(1.4), 6);
+    expect(cab[1].w).toBeGreaterThan(0);
+    expect(cab[1].w).toBeLessThan(0.4);
+    expect(cab[2].w).toBe(0.4);
+    expect(cab[3].w).toBe(0);
   });
 });
 

@@ -444,6 +444,7 @@ export class QuestStage {
     });
     const shadows = this.closeUp.contactShadows(this.entities.contactShadows, this.entities.contactShadowCount);
     enamel.setContactShadows(shadows.list, shadows.count);
+    this.closeUp.fadeContactShadows(enamel.material.uniforms.uContactShadows.value as THREE.Vector4[]);
     enamel.setRinseWash(0, 0);
 
     // The cab's plaque mounds near the eye; one shown mound scrubbed clean pops once, at its cell.
