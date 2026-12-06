@@ -33,7 +33,9 @@ import { DISCLOSE_DURATION_SEC, DISCLOSE_WAVE_RADIUS, RINSE_WAVE_DURATION_SEC } 
 import { WorldSession } from '../../engine/sim/WorldSession';
 import type { MouthLifeSaveV2, WorldCartridge } from '../../engine/types';
 import type { Box3Like, Vec3 } from '../rig';
-import { wireBursts } from './bursts';
+import { sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
+import { moundPopBurst, wireBursts } from './bursts';
+import { PlaqueMounds } from './mounds';
 import { cockpitDepthCue } from './cockpitLook';
 import { applyStreetPatch, setStreetScale, type StreetUniforms } from './streetShader';
 import { depthCueFor, headlampFor, TABLE_DETAIL } from './tableLook';
@@ -75,6 +77,12 @@ export interface StageFrame {
   cabDetail?: number;
 }
 
+/** What a frame did that the caller may want to know (the test hooks log it). */
+export interface StageFrameResult {
+  /** Mounds that popped this frame (their cells scrubbed clean while shown), cartridge units. */
+  moundPops: { cell: number; x: number; z: number }[];
+}
+
 interface FoamSample {
   x: number;
   z: number;
@@ -101,6 +109,8 @@ export class QuestStage {
    * `entities.sharedFxGroup` to the scene at identity.
    */
   readonly entities = new EntityBatchRenderer();
+  /** The cab's low plaque mounds (one instanced draw, in the entities group; hidden at the table). */
+  readonly mounds = new PlaqueMounds();
   private mounted: MountedCity | null = null;
   private readonly sealStartSec: number[] = [];
   private foam: FoamSample[] = [];
@@ -129,12 +139,15 @@ export class QuestStage {
     // Drifting motes and sparks are light, not solid things: they cast no shadow.
     sharedFxGroup.userData[NO_SUN_SHADOW] = true;
     arcadeEntitiesGroup.visible = false;
+    arcadeEntitiesGroup.add(this.mounds.mesh);
     // Never culled under the scaled rig (see build()): three.js's XR frustum mixes units.
     for (const g of [arcadeEntitiesGroup, sharedFxGroup]) {
       g.traverse((o) => {
         o.frustumCulled = false;
       });
     }
+    // The mounds keep their own bounds true every frame they change (mounds.ts), so they may be culled.
+    this.mounds.mesh.frustumCulled = true;
   }
 
   get city(): MountedCity | null {
@@ -187,6 +200,8 @@ export class QuestStage {
     this.sealStartSec.length = 0;
     this.foam = [];
     this.foamCursor = 0;
+    this.mounds.reset();
+    this.mounds.setPalette(cartridge.palette.pellicleSlimeHex, cartridge.palette.matureBiofilmHex);
     this.mounted = city;
     this.entities.arcadeEntitiesGroup.visible = true;
     return city;
@@ -305,9 +320,10 @@ export class QuestStage {
    * between the session's beginRenderInterpolation and endRenderInterpolation, so HYDRA-1, its lamp
    * and its foam are drawn where it is between the last two steps.
    */
-  update(frame: StageFrame): void {
+  update(frame: StageFrame): StageFrameResult {
+    const result: StageFrameResult = { moundPops: [] };
     const city = this.mounted;
-    if (!city) return;
+    if (!city) return result;
     const { session, enamel, cartridge } = city;
     const { nowSec, frameDt } = frame;
     city.skyline.update(frameDt, nowSec, session, frame.reducedMotion);
@@ -363,6 +379,17 @@ export class QuestStage {
     enamel.setContactShadows(this.entities.contactShadows, this.entities.contactShadowCount);
     enamel.setRinseWash(0, 0);
 
+    // The cab's plaque mounds near the eye; one shown mound scrubbed clean pops once, at its cell.
+    const ground = (x: number, z: number) => sampleTerrainHeight(cartridge, x, z);
+    result.moundPops = this.mounds.update({
+      grid: session.grid,
+      eye: frame.eye,
+      metresPerUnit: frame.metresPerUnit,
+      terrainY: ground,
+      inCab: frame.view === 'cab',
+    });
+    for (const p of result.moundPops) moundPopBurst(this.entities, p.x, ground(p.x, p.z), p.z, cartridge.palette.matureBiofilmHex);
+
     const cab = frame.view === 'cab';
     // The table keeps its look: medium detail and no street patch (its near distance is metres, and
     // the giant's eye is a metre away, so it would be skipped anyway; the switch makes it certain).
@@ -379,6 +406,7 @@ export class QuestStage {
       (u.uDepthCue.value as THREE.Vector2).set(cue.start, cue.density);
       (u.uHeadlamp.value as THREE.Vector4).set(...lamp);
     }
+    return result;
   }
 
   /** The on-surface seal sweep and the steady gold edge afterwards (SceneManager.syncDistrictSeals). */

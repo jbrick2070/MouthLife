@@ -11,6 +11,14 @@ import { sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
 import type { EntityBatchRenderer } from '../../engine/render/EntityBatchRenderer';
 import type { WorldSession } from '../../engine/sim/WorldSession';
 
+/**
+ * A plaque mound scrubbed clean in the cab (mounds.ts): a small puff of film-coloured flecks at its
+ * cell, the size of the scrub's own sparks. Quest only; the flat game has no mounds.
+ */
+export function moundPopBurst(fx: EntityBatchRenderer, x: number, groundY: number, z: number, colorHex: number): void {
+  fx.spawnBurst({ x, y: groundY + 0.12, z, count: 7, speed: 1.6, colorHex, size: 0.18, life: 0.45 });
+}
+
 /** Subscribes the bursts to a run's bus; returns the function that unsubscribes them. */
 export function wireBursts(bus: EventBus, fx: EntityBatchRenderer, session: WorldSession): () => void {
   const ground = (x: number, z: number, fallback: number) => (session.cartridge ? sampleTerrainHeight(session.cartridge, x, z) : fallback);
