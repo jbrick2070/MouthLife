@@ -3103,6 +3103,13 @@ async function seenGround(page, { near, far, step = 0.5, filter = () => true, ma
   return seen.slice(0, max).map((p, k) => ({ ...p, px: px[k] }));
 }
 
+/**
+ * The ragged edge: the on-minus-off edge series must spread at least this far about its median (px).
+ * Measured 1.33 px in three runs with the warp capped at 0.12 (the frame is frozen and the pose fixed, so
+ * it repeats); with no warp it is 0 by construction. 0.5 px leaves a margin of more than 2.5x.
+ */
+const RAGGED_MIN_PX = 0.5;
+
 /** The street look, Toronto: the plaque edge, grain, mounds, a real scrub, rings, a germ, foam, tufts, the skyline and the budget. */
 async function cabStreetChecks(page, label) {
   await page.evaluate(driverSource());
@@ -3283,7 +3290,19 @@ async function cabStreetChecks(page, label) {
   const [lOn, rOn, lOff, rOff] = [wander(eOn, 'lo'), wander(eOn, 'hi'), wander(eOff, 'lo'), wander(eOff, 'hi')];
   const ragOn = (lOn.mean + rOn.mean) / 2;
   const ragOff = (lOff.mean + rOff.mean) / 2;
-  check(`${label}: the plaque edge is ragged from the seat: the strip's swept edges wander about their own smooth line more with the patch than without (same frame, detail ${gScrub.detailDrawn})`, eOn.length >= 20 && eOff.length >= 20 && ragOn >= ragOff * 2 && ragOn - ragOff >= 0.2, `mean wander ${ragOn.toFixed(2)} px vs ${ragOff.toFixed(2)} px (edges ${lOn.mean.toFixed(2)}/${rOn.mean.toFixed(2)} vs ${lOff.mean.toFixed(2)}/${rOff.mean.toFixed(2)}) over ${eOn.length}/${eOff.length} steps along ${alongX ? 'x' : 'y'}`);
+  // The patch's own raggedness: on the same frame and pose, at each step both pictures have, how far the
+  // patched edge sits from the unpatched one; its spread about its median (a steady shift taken out) is
+  // what the warp adds, whatever the unpatched edge does.
+  const offAt = new Map(eOff.map((r) => [r.s, r]));
+  const both = eOn.filter((r) => offAt.has(r.s));
+  const spreadOf = (key) => {
+    const d = both.map((r) => r[key] - offAt.get(r.s)[key]);
+    if (d.length === 0) return 0;
+    const med = d.slice().sort((x, y) => x - y)[d.length >> 1];
+    return d.reduce((a, v) => a + Math.abs(v - med), 0) / d.length;
+  };
+  const ragDiff = (spreadOf('lo') + spreadOf('hi')) / 2;
+  check(`${label}: the plaque edge is ragged from the seat: on one frame and pose, the strip's swept edges with the patch wander from where they are without it (by at least ${RAGGED_MIN_PX} px about their median shift; detail ${gScrub.detailDrawn})`, both.length >= 20 && ragDiff >= RAGGED_MIN_PX, `mean spread of the on-minus-off edge series ${ragDiff.toFixed(2)} px over ${both.length} steps along ${alongX ? 'x' : 'y'}; wander about their own smooth line ${ragOn.toFixed(2)} px on vs ${ragOff.toFixed(2)} px off (edges ${lOn.mean.toFixed(2)}/${rOn.mean.toFixed(2)} vs ${lOff.mean.toFixed(2)}/${rOff.mean.toFixed(2)})`);
   // Grain: the clean alley at (32, 16), 2-6 m ahead (a narrow street, so spots every 0.25 m): the luminance spread along each row of a small box
   // round each clean spot (a straight-line trend removed), patch on against off, one frozen frame.
   await setHead(page, { ...CAB_HEAD, pitch: -0.5 });
