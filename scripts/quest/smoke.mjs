@@ -685,6 +685,39 @@ async function maxChange(page, pngA, pngB, rects) {
   );
 }
 
+/** The median single-pixel colour change inside each box between two screenshots. */
+async function medianChange(page, pngA, pngB, rects) {
+  return page.evaluate(
+    async ({ a, b, rects }) => {
+      const load = async (b64) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${b64}`;
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = img.width;
+        c.height = img.height;
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0);
+        return { d: g.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height };
+      };
+      const A = await load(a);
+      const B = await load(b);
+      return rects.map((r) => {
+        const all = [];
+        for (let y = Math.max(0, Math.floor(r.y0)); y < Math.min(A.h, Math.ceil(r.y1)); y++) {
+          for (let x = Math.max(0, Math.floor(r.x0)); x < Math.min(A.w, Math.ceil(r.x1)); x++) {
+            const i = (y * A.w + x) * 4;
+            all.push(Math.abs(A.d[i] - B.d[i]) + Math.abs(A.d[i + 1] - B.d[i + 1]) + Math.abs(A.d[i + 2] - B.d[i + 2]));
+          }
+        }
+        all.sort((p, q) => p - q);
+        return all.length ? all[Math.floor(all.length / 2)] : 0;
+      });
+    },
+    { a: Buffer.from(pngA).toString('base64'), b: Buffer.from(pngB).toString('base64'), rects },
+  );
+}
+
 /** A board point (x, z) on its surface, lifted `lift` units. */
 const surface = async (page, x, z, lift = 0) => ({ x, y: (await q2(page, ({ x, z }) => window.__MOUTHLIFE_QUEST__.terrainY(x, z), { x, z })) + lift, z });
 
@@ -924,13 +957,14 @@ async function waveCheck(page, label, button, type, effect, shot, hand = 'right'
   const r = effect === 'disclose' ? fx.radius * 0.5 : Math.max(0, fx.radius - 0.8);
   const inside = [];
   for (const [dx, dz] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) inside.push(await surface(page, at.x + dx * r, at.z + dz * r));
-  // Far outside: three points 18 units away (on the side with more board), judged by their median, as
-  // a germ wandering through one of them is play, not the wave.
+  // Far outside: five points 18 units away (on the side with more board). Germs keep wandering while
+  // the wave spreads, so each far patch is judged by the median change of its pixels (a germ crossing
+  // part of a patch is play, not the wave) and the five patches by their median.
   const side = at.x > 32 ? -1 : 1;
   const far = [];
-  for (const dz of [-4, 0, 4]) far.push(await surface(page, at.x + side * 18, Math.min(26, Math.max(6, at.z + dz))));
+  for (const dz of [-6, -3, 0, 3, 6]) far.push(await surface(page, at.x + side * 18, Math.min(26, Math.max(6, at.z + dz))));
   const boxes = await eyePx(page, [...inside, ...far]);
-  const changes = await boxChange(page, before, after, boxes.map((p) => box(p, 2)));
+  const changes = (await boxChange(page, before, after, boxes.slice(0, 4).map((p) => box(p, 2)))).concat(await medianChange(page, before, after, boxes.slice(4).map((p) => box(p, 2))));
   const inMean = changes.slice(0, 4).reduce((a, b) => a + b, 0) / 4;
   const farChanges = changes.slice(4);
   check(`${label}: on screen, the board changes inside the wave and not far outside it`, inMean >= 30 && median(farChanges) <= 15, `inside ${changes.slice(0, 4).join(', ')} (mean ${inMean.toFixed(0)}); far ${farChanges.join(', ')}`);
