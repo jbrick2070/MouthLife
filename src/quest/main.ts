@@ -8,7 +8,7 @@ import { CELL_SIZE } from '../config/gameConfig';
 import { cityChoice, cityChoices } from './cities';
 import { buildMadeWorld, TABLE } from './madeWorld';
 import { applyRigPose, fitTable, previewFraming, standFor, type RigFit, type Vec3 } from './rig';
-import { QuestStage } from './stage/QuestStage';
+import { QuestStage, type MountedCity } from './stage/QuestStage';
 import { FUTURE_CITY } from './testCity';
 import {
   buttonModel,
@@ -317,24 +317,33 @@ for (const c of CITIES) cityPicker.add(new Option(c.label, c.id));
 /**
  * Mounts a city (disposing the last one), sizes the table and fits the rig to it, frames the preview
  * on it and compiles its shaders now, so its first frame (in the headset too) does not hitch. A city
- * that fails to build leaves the last one, its fit and the picker as they were.
+ * that fails to build leaves the last one, its fit and the picker as they were; a failed prewarm
+ * after a good mount keeps the new city, its fit and the picker.
  */
 function showCity(id: string): void {
   const choice = CITIES.find((c) => c.id === id) ?? CITIES[0];
+  let city: MountedCity;
   try {
-    const city = stage.mount(choice.cartridge);
-    fit = fitTable(city.boardBox, TABLE.height);
-    world.sizeTable(fit.table.width, fit.table.depth);
-    applyRig();
-    const framing = previewFraming(fit, city.boardBox, city.skylineBox, previewCamera.fov, previewCamera.aspect);
-    previewTarget.set(framing.target.x, framing.target.y, framing.target.z);
-    orbit.distance = framing.distance;
-    placePreviewCamera();
-    cityPicker.value = choice.id;
-    if (!state.contextLost) renderer.compile(scene, renderer.xr.isPresenting ? xrCamera : previewCamera);
+    city = stage.mount(choice.cartridge);
   } catch (err) {
     report(err);
     cityPicker.value = stage.city?.cartridge.id ?? '';
+    return;
+  }
+  // The new city is mounted: fit the table and rig to it at once, so nothing after can leave them stale.
+  fit = fitTable(city.boardBox, TABLE.height);
+  world.sizeTable(fit.table.width, fit.table.depth);
+  applyRig();
+  const framing = previewFraming(fit, city.boardBox, city.skylineBox, previewCamera.fov, previewCamera.aspect);
+  previewTarget.set(framing.target.x, framing.target.y, framing.target.z);
+  orbit.distance = framing.distance;
+  placePreviewCamera();
+  cityPicker.value = choice.id;
+  // A failed shader prewarm is reported, but the mounted city, its fit and the picker stay as they are.
+  try {
+    if (!state.contextLost) renderer.compile(scene, renderer.xr.isPresenting ? xrCamera : previewCamera);
+  } catch (err) {
+    report(err);
   }
 }
 cityPicker.addEventListener('change', () => showCity(cityPicker.value));
