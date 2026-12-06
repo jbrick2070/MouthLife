@@ -1673,7 +1673,7 @@ function checkBuildFiles(dir, { hookExpected }) {
   check(`${BUILD.dir}/: made-up test city ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withTestCity.length > 0 : withTestCity.length === 0, withTestCity.join(' '));
   check(`${BUILD.dir}/: test hook ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withHook.length > 0 : withHook.length === 0, withHook.join(' '));
   // What the hook drives (main.ts's TEST_HOOKS statements) goes with it.
-  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks/;
+  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark/;
   const withTestOnly = files.filter((f) => testOnly.test(bytes[f] ?? ''));
   check(
     `${BUILD.dir}/: test-only code (hideFloss, throwFrame, throwOnce, frameLog, xrOccluded, holdSim, placeProbe, smartZipMouth) ${hookExpected ? 'present' : 'absent'}`,
@@ -3410,31 +3410,51 @@ async function cabStreetChecks(page, label) {
   await q2(page, () => window.__questDriver.stop());
   const sparks = await q2(page, () => window.__MOUTHLIFE_QUEST__.liveSparks());
   const eyeF = (await bothEyes(page, [{ x: 0, y: 0, z: 0 }]))[0].eye;
-  // One spark to look at from 3 m and from 0.5 m: the one with the clearest line beyond it.
+  // One foam spark (the scrub's big soft ones, not a pop's small burst sparks) looked at from 3 m, 1 m and
+  // 0.5 m, drawn alone: every other spark and mote is left out of both pictures of each pair, so nothing
+  // else can cross the pixel measured, and the pair is that spark against no sparks at all, at one
+  // pinned moment. The side to look from is one whose line to the spark meets nothing solid at 3 m.
+  const foam = sparks.filter((p) => p.size >= 0.5 && p.y > eyeF.y - 1.2);
   const clearance = (p) => Math.min(Infinity, ...sparks.filter((o) => o !== p).map((o) => Math.hypot(o.x - p.x, o.y - p.y, o.z - p.z)));
-  const pick = sparks.filter((p) => p.y > (eyeF.y - 1.2)).sort((a, b) => clearance(b) - clearance(a))[0];
+  const pick = foam.sort((a, b) => clearance(b) - clearance(a))[0];
   if (pick && sparks.length >= 5) {
     // The head leaves the seat to look at one spark: the lean fade would black the view, so it is left out.
     await q2(page, () => window.__MOUTHLIFE_QUEST__.hideOverlay(true));
-    const lookFrom = async (dist) => {
-      // The head `dist` metres from the spark, level with it, on the side of the cab's right.
-      const fwd = (await cabState(page)).cab.forward;
-      const side = { x: -fwd.z, z: fwd.x };
-      const head = { x: pick.x + side.x * dist, y: pick.y, z: pick.z + side.z * dist };
+    await q2(page, (slot) => window.__MOUTHLIFE_QUEST__.soloSpark(slot), pick.slot);
+    const fwd = (await cabState(page)).cab.forward;
+    const refP = await q2(page, (p) => window.__MOUTHLIFE_QUEST__.refFromCartridge(p), pick);
+    const headAt = async (dir, dist) => {
+      const head = { x: pick.x + dir.x * dist, y: pick.y, z: pick.z + dir.z * dist };
       const ref = await q2(page, (p) => window.__MOUTHLIFE_QUEST__.refFromCartridge(p), head);
-      const refP = await q2(page, (p) => window.__MOUTHLIFE_QUEST__.refFromCartridge(p), pick);
       const d = { x: refP.x - ref.x, y: refP.y - ref.y, z: refP.z - ref.z };
       await setHead(page, { x: ref.x, y: ref.y, z: ref.z, yaw: Math.atan2(-d.x, -d.z), pitch: Math.atan2(d.y, Math.hypot(d.x, d.z)) }, 4);
+    };
+    let dir = null;
+    for (const cand of [{ x: -fwd.z, z: fwd.x }, { x: fwd.z, z: -fwd.x }, { x: -fwd.x, z: -fwd.z }, { x: fwd.x, z: fwd.z }]) {
+      await headAt(cand, 3);
+      const [hit] = await q2(page, (p) => window.__MOUTHLIFE_QUEST__.xrFirstHit(p, 0), [pick]);
+      if (hit === null) {
+        dir = cand;
+        break;
+      }
+    }
+    const lookFrom = async (dist) => {
+      await headAt(dir, dist);
       const [px] = await eyePx(page, [pick]);
       const shown = await shotAfter(page, `q3b-spark-${dist}m`);
       const hidden = await shotAfter(page, `q3b-spark-${dist}m-hidden`, () => window.__MOUTHLIFE_QUEST__.hideLayer('sparks', true));
       await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('sparks', false));
-      return diffIn(shown, hidden, box(px, dist < 1 ? 8 : 3), 1).max;
+      const d = diffIn(shown, hidden, wholeOf(shown), 1);
+      // Its change at its own pixel box, and anywhere in the picture (only it differs between the two).
+      return { at: diffIn(shown, hidden, box(px, dist < 1 ? 8 : 3), 1).max, anywhere: d.max, px };
     };
-    const at3 = await lookFrom(3);
-    const at1 = await lookFrom(1);
-    const at05 = await lookFrom(0.5);
-    check(`${label}: foam: a spark 3 m off is seen; within 1 m of the eye it is faded (0.5 m: under a third of its 3 m change)`, at3 >= 30 && at05 <= at3 / 3, `max change at its pixel: 3 m ${at3}, 1 m ${at1}, 0.5 m ${at05}; ${sparks.length} sparks live`);
+    if (dir) {
+      const at3 = await lookFrom(3);
+      const at1 = await lookFrom(1);
+      const at05 = await lookFrom(0.5);
+      check(`${label}: foam: one spark drawn alone, 3 m off, is seen; within 1 m of the eye it is faded (0.5 m: under a third of its 3 m change, anywhere in the picture)`, at3.at >= 30 && at05.anywhere <= at3.at / 3, `max change at its pixel: 3 m ${at3.at}, 1 m ${at1.at}, 0.5 m ${at05.at} (anywhere: ${at3.anywhere}, ${at1.anywhere}, ${at05.anywhere}); spark size ${pick.size.toFixed(2)}, ${sparks.length} sparks live, looked at from ${dir.x.toFixed(2)},${dir.z.toFixed(2)}`);
+    } else check(`${label}: foam: a clear line to one spark from 3 m on some side`, false, JSON.stringify(pick));
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.soloSpark(null));
   } else check(`${label}: sparks live while scrubbing at Full`, false, `${sparks.length} sparks`);
   await q2(page, () => window.__MOUTHLIFE_QUEST__.hideOverlay(false));
   await setHead(page, CAB_HEAD);

@@ -247,8 +247,10 @@ export interface QuestTestHook {
   readonly drawBudget: { calls: number; triangles: number; programs: number };
   /** Test only: hides one of the cab's Q3b layers (or shows it again), for with-and-without pictures of one frame. */
   hideLayer(name: QuestTestLayer, on: boolean): void;
-  /** Live burst and spark particles (not ambient motes): position (cartridge units) and size. */
-  liveSparks(): { x: number; y: number; z: number; size: number }[];
+  /** Live burst and spark particles (not ambient motes): their slot, position (cartridge units) and size. */
+  liveSparks(): { slot: number; x: number; y: number; z: number; size: number }[];
+  /** Test only: draws only the particle in this slot (every other spark and mote left out), or all again (null). */
+  soloSpark(slot: number | null): void;
 }
 
 /** The layers the test hook can hide. */
@@ -558,6 +560,8 @@ const q3bLog = {
   moundPops: [] as { cell: number; x: number; z: number; xrFrame: number }[],
   /** Layers hidden by hideLayer, each with the visibility it had when hidden (given back on show). */
   hidden: new Map<string, { objects: THREE.Object3D[]; was: boolean[] }>(),
+  /** The one particle slot drawn (soloSpark), or null for all. */
+  soloSpark: null as number | null,
 };
 const collar = new THREE.Vector3();
 const drawnEye = new THREE.Vector3();
@@ -1128,6 +1132,13 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       if (TEST_HOOKS) {
         if (held.hideFloss) (stage.entities as unknown as { flossMesh: THREE.Object3D }).flossMesh.visible = false;
         for (const h of q3bLog.hidden.values()) for (const o of h.objects) o.visible = false;
+        if (q3bLog.soloSpark !== null) {
+          // The batch rewrites every live particle's matrix each frame; this frame, all but one are emptied.
+          const inst = (stage.entities as unknown as { particleInst: THREE.InstancedMesh }).particleInst;
+          const empty = new THREE.Matrix4().makeScale(0, 0, 0);
+          for (let i = 0; i < inst.count; i++) if (i !== q3bLog.soloSpark) inst.setMatrixAt(i, empty);
+          inst.instanceMatrix.needsUpdate = true;
+        }
       }
     } else {
       shell.setOverlay(0, 0);
@@ -1888,7 +1899,14 @@ if (TEST_HOOKS) {
     },
     liveSparks() {
       const slots = (stage.entities as unknown as { particles: { active: boolean; ambient: boolean; x: number; y: number; z: number; size: number }[] }).particles;
-      return slots.filter((p) => p.active && !p.ambient).map((p) => ({ x: p.x, y: p.y, z: p.z, size: p.size }));
+      const out: { slot: number; x: number; y: number; z: number; size: number }[] = [];
+      slots.forEach((p, slot) => {
+        if (p.active && !p.ambient) out.push({ slot, x: p.x, y: p.y, z: p.z, size: p.size });
+      });
+      return out;
+    },
+    soloSpark(slot: number | null) {
+      q3bLog.soloSpark = slot;
     },
   });
   Object.defineProperty(window, '__MOUTHLIFE_QUEST__', { value: hook, configurable: false, writable: false });
