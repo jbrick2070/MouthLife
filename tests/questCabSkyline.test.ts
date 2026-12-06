@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { skylinePropAnchors } from '../src/config/citySkylineGeometry';
 import { cityArtForHost } from '../src/config/citySkylines';
 import { sampleTerrainHeight } from '../src/engine/physics/CollisionSystem';
 import { CitySkylineBackdrop } from '../src/engine/render/CitySkylineBackdrop';
@@ -28,10 +29,10 @@ function* vertices(meshes: readonly THREE.Mesh[]): Generator<THREE.Vector3> {
  * The skyline's height seen from an eye: the top of the blocks in 2-degree bins over the 80 degrees
  * facing north, at its 80th percentile (degrees above level).
  */
-function skylineHeightDeg(sky: CabSkyline, eye: THREE.Vector3): number {
+function skylineHeightDeg(sky: CabSkyline, eye: THREE.Vector3, isProp: (v: THREE.Vector3) => boolean): number {
   const bins = new Map<number, number>();
   for (const v of vertices(sky.blocks.map((b) => b.mesh))) {
-    if (v.z > 0) continue; // roadside props on the board
+    if (isProp(v)) continue; // roadside props on the board
     const dz = eye.z - v.z;
     const dx = v.x - eye.x;
     const az = (Math.atan2(dx, dz) * 180) / Math.PI;
@@ -44,6 +45,17 @@ function skylineHeightDeg(sky: CabSkyline, eye: THREE.Vector3): number {
   return tops[Math.floor(tops.length * 0.8)];
 }
 
+/**
+ * A roadside prop's vertex: props share the blocks' plain mesh but stand on the board at their anchors
+ * (src/config/citySkylineGeometry.ts), a prop's depth deep and a few units wide. Everything else in the
+ * block meshes is skyline and must stand north of the board's edge (z <= 0), so a block that crosses
+ * the edge is caught, not skipped.
+ */
+function propVertexTest(c: WorldCartridge): (v: THREE.Vector3) => boolean {
+  const anchors = skylinePropAnchors(c.worldWidth, c.worldDepth);
+  return (v) => anchors.some((a) => Math.abs(v.z - a.z) <= CAB_SKYLINE_PLACE.propDepth && Math.abs(v.x - a.x) <= 4);
+}
+
 const middleEye = (c: WorldCartridge) => new THREE.Vector3(c.worldWidth / 2, sampleTerrainHeight(c, c.worldWidth / 2, c.worldDepth / 2) + 1, c.worldDepth / 2);
 
 describe('cab skyline', () => {
@@ -52,12 +64,20 @@ describe('cab skyline', () => {
       const backdrop = new CitySkylineBackdrop(c);
       const sky = new CabSkyline(c, backdrop);
 
+      const isProp = propVertexTest(c);
+
       it('stands its blocks in two depth rows north of the board', () => {
         const P = CAB_SKYLINE_PLACE;
         let front = 0;
         let back = 0;
+        let props = 0;
         for (const v of vertices(sky.blocks.map((b) => b.mesh))) {
-          if (v.z > 0) continue;
+          if (isProp(v)) {
+            props++;
+            continue;
+          }
+          // Not a prop: north of the board's edge, every vertex of it.
+          expect(v.z, `a skyline block vertex at x ${v.x.toFixed(2)} crosses the board's north edge`).toBeLessThanOrEqual(0);
           const inBack = v.z >= P.backRowZ - 1e-6 && v.z < P.frontRowZ;
           const inFront = v.z >= P.frontRowZ - 1e-6 && v.z < 0;
           expect(inBack || inFront, `z ${v.z}`).toBe(true);
@@ -66,10 +86,12 @@ describe('cab skyline', () => {
         }
         expect(back).toBeGreaterThan(50);
         expect(front).toBeGreaterThan(50);
+        // The props were found (every city with a drawing has them), so the test above is not vacuous.
+        if (cityArtForHost(c.hostId)!.prop.some((p) => !p.light)) expect(props).toBeGreaterThan(0);
       });
 
       it('stands 25-40 degrees high from the middle of the board', () => {
-        const deg = skylineHeightDeg(sky, middleEye(c));
+        const deg = skylineHeightDeg(sky, middleEye(c), isProp);
         expect(deg).toBeGreaterThanOrEqual(25);
         expect(deg).toBeLessThanOrEqual(40);
       });
