@@ -354,6 +354,8 @@ export class QuestStage {
     this.unmount();
     this.noShadow.dispose();
     this.closeUp.dispose();
+    // The mounds' geometry, material and instance buffers (it leaves the entities group as it goes).
+    this.mounds.dispose();
     this.entities.dispose();
     const seen = new Set<{ dispose(): void }>();
     for (const g of [this.entities.arcadeEntitiesGroup, this.entities.sharedFxGroup]) {

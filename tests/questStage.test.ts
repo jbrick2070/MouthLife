@@ -247,4 +247,17 @@ describe('QuestStage', () => {
     expect(own.city).toBeNull();
     expect(own.root.children).toEqual([]);
   });
+
+  it('dispose() disposes the plaque mounds: geometry, material and the instanced mesh, out of the scene', () => {
+    const own = new QuestStage();
+    own.mount(PLAYABLE_CARTRIDGES.world_1, createDefaultSave());
+    const mesh = own.mounds.mesh;
+    const seen: string[] = [];
+    mesh.geometry.addEventListener('dispose', () => seen.push('geometry'));
+    (mesh.material as THREE.Material).addEventListener('dispose', () => seen.push('material'));
+    mesh.addEventListener('dispose', () => seen.push('mesh'));
+    own.dispose();
+    expect(seen.sort()).toEqual(['geometry', 'material', 'mesh']);
+    expect(mesh.parent).toBeNull();
+  });
 });
