@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { FLOSS_COOLDOWN_SEC } from '../src/config/gameConfig';
+import { FLOSS_COOLDOWN_SEC, FLOSS_ZIP_ASSIST_ENTRY_DIST } from '../src/config/gameConfig';
 import { EventBus } from '../src/engine/EventBus';
 import { sampleTerrainHeight } from '../src/engine/physics/CollisionSystem';
 import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { WorldSession, type SessionInputCommand } from '../src/engine/sim/WorldSession';
 import type { WorldCartridge } from '../src/engine/types';
-import { AIM_REACH_M, aimWalls, reticleFor, streetHit, type AimRay } from '../src/quest/cockpit/reticle';
+import { AIM_REACH_M, aimWalls, flossStepCommand, reticleFor, streetHit, type AimRay } from '../src/quest/cockpit/reticle';
+import { CAB_SPEED_MPS, driveMagnitude } from '../src/quest/input/mapping';
+import { CAB_METRES_PER_UNIT } from '../src/quest/rig';
 import { QuestInput, XR_BUTTON, type PadLike } from '../src/quest/input/QuestInput';
 import type { Vec3 } from '../src/quest/rig';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
@@ -145,5 +147,79 @@ describe('the floss reticle', () => {
     input.sampleFrame({ ...frame([]), flossAim: { x: 31, z: 10.5 } });
     input.sampleFrame({ ...frame([XR_BUTTON.primary]), flossAim: { x: 31, z: 10.5 } });
     expect(input.command().aimWorldPos).toEqual({ x: 31, z: 10.5 });
+  });
+
+  it('A latches the aim and destination the reticle showed on the frame it went down', () => {
+    const pad = (pressed: number[] = []): PadLike => ({ axes: [0, 0, 0, 0], buttons: Array.from({ length: 7 }, (_v, i) => ({ pressed: pressed.includes(i), value: pressed.includes(i) ? 1 : 0 })) });
+    const input = new QuestInput();
+    input.setView('cab');
+    const frame = (pressed: number[], flossAim: { x: number; z: number } | null, flossDest: { x: number; z: number } | null) => ({ left: pad(), right: pad(pressed), keys: null, head: null, boardCentre: { x: 32, y: 0, z: 16 }, aim: flossAim, flossAim, flossDest, cabHeading: 0 });
+    input.sampleFrame(frame([], { x: 31, z: 10.5 }, { x: 33.8, z: 10.5 }));
+    input.sampleFrame(frame([XR_BUTTON.primary], { x: 31, z: 10.5 }, { x: 33.8, z: 10.5 }));
+    // A frame with no sim step: the press waits, and the next frame's reticle (gone) does not change it.
+    input.sampleFrame(frame([XR_BUTTON.primary], null, null));
+    const c = input.command();
+    expect(c.fireFlossRequested).toBe(true);
+    expect(c.aimWorldPos).toEqual({ x: 31, z: 10.5 });
+    expect(input.firedFlossDest).toEqual({ x: 33.8, z: 10.5 });
+    // The next step carries no press, and the stick aim is this frame's again.
+    const c2 = input.command();
+    expect(c2.fireFlossRequested).toBe(false);
+    expect(c2.aimWorldPos).toBeNull();
+    expect(input.firedFlossDest).toBeNull();
+  });
+
+  it('A at Full near the entry distance: the zip lands exactly where the reticle showed, or the aim is dropped', () => {
+    // Driving away from the north alley's west mouth at Full, from just inside the assist entry distance
+    // to just outside it, with the ray down the alley. The sim fires the floss after it moves HYDRA-1 in
+    // the step, so without the hold the step could leave the entry distance and miss the shown zip.
+    const full = driveMagnitude(CAB_SPEED_MPS.full, CAB_METRES_PER_UNIT);
+    const perStep = (full * 9.2) / 60;
+    let shown = 0;
+    let differedWithoutHold = 0;
+    let westmost = Infinity;
+    // From the mouth west past the entry distance, a quarter of a Full step apart.
+    for (let x = MOUTH.x; x >= MOUTH.x - FLOSS_ZIP_ASSIST_ENTRY_DIST - 1; x -= perStep / 4) {
+      const at = { x, z: MOUTH.z };
+      const r = reticleFor(base(TORONTO, rayTo(TORONTO, at, { x: 31.0, z: 10.5 }), at));
+      if (!r.shown) continue;
+      shown++;
+      westmost = Math.min(westmost, x);
+      // Drive west (away from the mouth) at Full, A pressed, the reticle's aim and destination latched.
+      const cmd: SessionInputCommand = { ...IDLE, moveX: -full, moveZ: 0, aimWorldPos: r.aim, fireFlossRequested: true };
+      const s = session(TORONTO, at);
+      const step = flossStepCommand(cmd, r.dest, { cartridge: TORONTO, probe: s.probePos, flossCooldown: s.flossCooldown, zipping: s.probeZip !== null, knockedBack: false });
+      expect(step.kept).toBe(true);
+      s.step(1 / 60, step.command);
+      expect(s.probeZip).not.toBeNull();
+      expect(s.probeZip!.to).toEqual(r.dest);
+      // The same press without the hold (the old way): the step moves first, and near the boundary the
+      // zip is missed or lands elsewhere.
+      const old = session(TORONTO, at);
+      old.step(1 / 60, cmd);
+      if (!old.probeZip || old.probeZip.to.x !== r.dest!.x || old.probeZip.to.z !== r.dest!.z) differedWithoutHold++;
+    }
+    expect(shown).toBeGreaterThan(5);
+    // The reticle stops showing at the entry distance, inside the swept span.
+    expect(westmost).toBeGreaterThan(MOUTH.x - FLOSS_ZIP_ASSIST_ENTRY_DIST - 1 + perStep);
+    expect(differedWithoutHold).toBeGreaterThan(0);
+  });
+
+  it('A with a latched aim that no longer zips there (knocked back, on cooldown or zipping): the aim is dropped', () => {
+    const at = MOUTH;
+    const r = reticleFor(base(TORONTO, rayTo(TORONTO, at, { x: 31.0, z: 10.5 }), at));
+    expect(r.shown).toBe(true);
+    const cmd: SessionInputCommand = { ...IDLE, moveX: 0.5, aimWorldPos: r.aim, fireFlossRequested: true };
+    const ctx = { cartridge: TORONTO, probe: at, flossCooldown: 0, zipping: false, knockedBack: false };
+    expect(flossStepCommand(cmd, r.dest, ctx)).toEqual({ command: { ...cmd, moveX: 0, moveZ: 0 }, kept: true });
+    for (const bad of [{ knockedBack: true }, { flossCooldown: 0.2 }, { zipping: true }, { probe: { x: 20, z: 16 } }]) {
+      const out = flossStepCommand(cmd, r.dest, { ...ctx, ...bad });
+      expect(out.kept).toBe(false);
+      expect(out.command).toEqual({ ...cmd, aimWorldPos: null });
+    }
+    // A press with no aim, no press, or no latched destination: the command goes as it is.
+    expect(flossStepCommand({ ...cmd, aimWorldPos: null }, null, ctx)).toEqual({ command: { ...cmd, aimWorldPos: null }, kept: null });
+    expect(flossStepCommand({ ...cmd, fireFlossRequested: false }, r.dest, ctx)).toEqual({ command: { ...cmd, fireFlossRequested: false }, kept: null });
+    expect(flossStepCommand(cmd, null, ctx)).toEqual({ command: cmd, kept: null });
   });
 });

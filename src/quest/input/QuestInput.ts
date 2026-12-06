@@ -74,6 +74,8 @@ export interface InputSample {
    * showed; null otherwise, so the sim's smart aim decides). Defaults to `aim`.
    */
   flossAim?: Vec2 | null;
+  /** Where the reticle showed `flossAim`'s zip landing (latched with it when A goes down), or null. */
+  flossDest?: Vec2 | null;
   /** The cab's heading (sim convention, radians); used in the cab view. */
   cabHeading?: number;
 }
@@ -128,6 +130,11 @@ export class QuestInput {
   private scrub = false;
   private aim: Vec2 | null = null;
   private flossAim: Vec2 | null = null;
+  private flossDest: Vec2 | null = null;
+  /** The floss press waiting for a step: the aim and destination of the frame it went down on. */
+  private flossLatch: { aim: Vec2 | null; dest: Vec2 | null } | null = null;
+  /** The destination the last command's floss press was latched with (null: no press, or no reticle). */
+  firedFlossDest: Vec2 | null = null;
   private readonly pending: Record<AnyPress, boolean> = { floss: false, surge: false, scan: false, map: false, snapLeft: false, snapRight: false };
   /** Each source's last levels per binding ("action:index"), or null while the source is absent. */
   private readonly prev: Record<Source, Map<string, boolean> | null> = { left: null, right: null, keys: null };
@@ -204,6 +211,7 @@ export class QuestInput {
   /** Reads one frame of input. Ignored while paused. */
   sampleFrame(s: InputSample): void {
     if (this.paused) return;
+    const flossWaiting = this.pending.floss;
     // Presses: a rising edge on any binding of any present source.
     this.edges('left', s.left ? this.padLevels('left', s.left) : null);
     this.edges('right', s.right ? this.padLevels('right', s.right) : null);
@@ -228,6 +236,10 @@ export class QuestInput {
     this.aim = s.aim ? { x: s.aim.x, z: s.aim.z } : null;
     const flossAim = s.flossAim === undefined ? s.aim : s.flossAim;
     this.flossAim = flossAim ? { x: flossAim.x, z: flossAim.z } : null;
+    this.flossDest = s.flossDest ? { x: s.flossDest.x, z: s.flossDest.z } : null;
+    // A floss press keeps the aim (and the reticle's destination) of the frame it went down on, however
+    // many frames pass before a step takes it.
+    if (this.pending.floss && !flossWaiting) this.flossLatch = { aim: this.flossAim, dest: this.flossDest };
     if (this.view === 'cab') {
       this.full = live('full');
       this.heading = s.cabHeading ?? this.heading;
@@ -263,7 +275,10 @@ export class QuestInput {
       const r = this.ramp.step(pushed, dt);
       move = { moveX: this.lastDrive.moveX * r, moveZ: this.lastDrive.moveZ * r };
     }
-    const aim = this.pending.floss ? this.flossAim : this.aim;
+    const latch = this.pending.floss ? (this.flossLatch ?? { aim: this.flossAim, dest: this.flossDest }) : null;
+    const aim = latch ? latch.aim : this.aim;
+    this.firedFlossDest = latch?.aim && latch.dest ? { ...latch.dest } : null;
+    if (latch) this.flossLatch = null;
     const cmd: SessionInputCommand = {
       moveX: move.moveX,
       moveZ: move.moveZ,
@@ -297,6 +312,9 @@ export class QuestInput {
     this.full = false;
     this.aim = null;
     this.flossAim = null;
+    this.flossDest = null;
+    this.flossLatch = null;
+    this.firedFlossDest = null;
     this.steer.release();
     for (const a of [...PRESS_ACTIONS, ...VIEW_PRESSES]) this.pending[a] = false;
     // Buttons still down when input comes back are not new presses.

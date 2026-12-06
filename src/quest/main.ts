@@ -8,7 +8,7 @@
 // table and back on the same live run. Nothing here talks to a network.
 
 import * as THREE from 'three';
-import { CELL_SIZE, FLOSS_ZIP_ASSIST_ENTRY_DIST, PROBE_MOVE_SPEED } from '../config/gameConfig';
+import { CELL_SIZE, FLOSS_ZIP_ASSIST_ENTRY_DIST, PROBE_KNOCKBACK_SEC, PROBE_MOVE_SPEED } from '../config/gameConfig';
 import { EventBus } from '../engine/EventBus';
 import { findNearestZipMouth, sampleTerrainHeight } from '../engine/physics/CollisionSystem';
 import { uiTranslator } from '../i18n/uiTranslator';
@@ -18,7 +18,7 @@ import type { WorldSession } from '../engine/sim/WorldSession';
 import { CabMotion } from './cockpit/cabMotion';
 import { CabShell, type GlassMode } from './cockpit/CabShell';
 import { ease, leanFade, vignetteTarget, VIGNETTE_TIME_CONSTANT_SEC } from './cockpit/comfort';
-import { AIM_REACH_M, aimWalls, reticleFor, type AimRay, type Reticle } from './cockpit/reticle';
+import { AIM_REACH_M, aimWalls, flossStepCommand, reticleFor, type AimRay, type Reticle } from './cockpit/reticle';
 import { startView, ViewSwitch } from './cockpit/viewSwitch';
 import { aimOnBoard, headInCartridge, rayInCartridge } from './input/aim';
 import { KeyboardControls } from './input/keyboard';
@@ -232,6 +232,8 @@ export interface QuestCabState {
   blink: { phase: string; level: number; reason: string | null };
   /** Zip and knock arrivals so far (this run's cab). */
   arrivals: { reason: string; x: number; z: number }[];
+  /** Floss presses whose latched reticle destination the step kept, and those dropped for the smart aim. */
+  floss: { kept: number; dropped: number };
   /** The last knock's counted displacement, metres. */
   lastKnockM: number;
   /** The head's distance from the calibrated eye, metres, and the overlay (vignette strength, fade, clear angle). */
@@ -472,6 +474,8 @@ const cab = {
   walls: [] as AABB2D[],
   /** The germ that bumped HYDRA-1 during the step being run (`mutans:bumped`), or null. */
   bump: null as { x: number; z: number } | null,
+  /** The sim time a germ's knock-back ends (it moves HYDRA-1 on every step until then). */
+  knockUntilSec: -Infinity,
   /** The seat last frame and the speed it gave (for the vignette), or null after a fresh seat. */
   lastSeat: null as { x: number; z: number } | null,
   lastSpeedMps: 0,
@@ -480,6 +484,9 @@ const cab = {
 const cabLog = {
   frames: [] as { x: number; z: number; eyeY: number; terrainY: number; clearM: number; level: number }[],
   shown: null as { x: number; z: number } | null,
+  /** Floss presses whose latched destination the step kept, and those it dropped for the smart aim. */
+  flossKept: 0,
+  flossDropped: 0,
 };
 const collar = new THREE.Vector3();
 
@@ -767,10 +774,14 @@ function showCity(id: string): void {
   if (TEST_HOOKS) {
     cabLog.frames.length = 0;
     cabLog.shown = null;
+    cabLog.flossKept = cabLog.flossDropped = 0;
   }
   cab.bump = null;
+  cab.knockUntilSec = -Infinity;
   city.bus.on('mutans:bumped', (e) => {
     cab.bump = { x: e.pos.x, z: e.pos.z };
+    // The knock moves HYDRA-1 on the steps that follow, for PROBE_KNOCKBACK_SEC of sim time.
+    cab.knockUntilSec = session.getElapsedSec() + PROBE_KNOCKBACK_SEC;
   });
   const view = startView(reducedMotionQuery.matches, state.mode === 'immersive-ar');
   viewSwitch.set(view);
@@ -885,6 +896,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     // when the reticle showed where it zips (else none, and the sim's smart aim decides).
     let aim = pads.aim;
     let flossAim: { x: number; z: number } | null | undefined;
+    let flossDest: { x: number; z: number } | null = null;
     if (inCab) {
       cab.ray = pads.ray;
       const r = reticleFor({
@@ -902,10 +914,11 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       }
       aim = r.aim;
       flossAim = r.shown ? r.aim : null;
+      flossDest = r.shown ? r.dest : null;
     }
     // At the table, forward is the head's (or the preview camera's) bearing to the board.
     const head = presenting ? pads.head : toVec(previewCam().getWorldPosition(eye));
-    clock.sample({ left: pads.left, right: pads.right, keys: keyboard.levels(), head, boardCentre, aim, flossAim, cabHeading: cab.heading });
+    clock.sample({ left: pads.left, right: pads.right, keys: keyboard.levels(), head, boardCentre, aim, flossAim, flossDest, cabHeading: cab.heading });
     // View actions, once a frame: a snap turns the cab about the seat; Y (M) starts the map switch,
     // and from then on every held control must come back to rest before it acts.
     const acts = input.takeViewActions();
@@ -920,8 +933,19 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         if (TEST_HOOKS) {
           if (held.sim) return;
         }
-        const cmd = take();
+        // A floss press latched with the reticle's destination fires from the reticle's own pose (this
+        // step holds still), and keeps its aim only if the zip from here lands there (flossStepCommand).
+        const step = flossStepCommand(take(), input.firedFlossDest, {
+          cartridge: city.cartridge,
+          probe: session.probePos,
+          flossCooldown: session.flossCooldown,
+          zipping: session.probeZip !== null,
+          knockedBack: session.getElapsedSec() < cab.knockUntilSec - 1e-9,
+        });
+        const cmd = step.command;
         if (TEST_HOOKS) {
+          if (step.kept === true) cabLog.flossKept++;
+          if (step.kept === false) cabLog.flossDropped++;
           lastCommand = cmd;
           if (cmd.fireFlossRequested) {
             taken.floss++;
@@ -1546,6 +1570,7 @@ if (TEST_HOOKS) {
         snapDeg: cab.snapDeg,
         blink: { phase: cab.motion.phase, level: cab.motion.level, reason: cab.motion.reason },
         arrivals: cab.motion.arrivals.map((a) => ({ ...a })),
+        floss: { kept: cabLog.flossKept, dropped: cabLog.flossDropped },
         lastKnockM: cab.motion.lastKnockM,
         lean: cab.lean,
         overlay: { ...shell.overlayState },

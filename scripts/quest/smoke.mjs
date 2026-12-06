@@ -2372,8 +2372,8 @@ async function cabZipChecks(page, label) {
   const a = arrivals[0];
   check(
     `${label}: A with the reticle zips, and the cab arrives once at the destination the reticle showed`,
-    ev?.payload.zipped && arrivals.length === 1 && a.reason === 'zip' && Math.hypot(a.x - r.dest.x, a.z - r.dest.z) < 1e-3 && Math.hypot(ev.payload.to.x - r.dest.x, ev.payload.to.z - r.dest.z) < 1e-6 && after.input.lastFlossAim && Math.hypot(after.input.lastFlossAim.x - r.aim.x, after.input.lastFlossAim.z - r.aim.z) < 0.3,
-    `arrivals ${JSON.stringify(arrivals)}, zip to ${ev ? `(${ev.payload.to.x.toFixed(3)}, ${ev.payload.to.z.toFixed(3)})` : '-'}, shown (${r.dest.x.toFixed(3)}, ${r.dest.z.toFixed(3)}), press aim ${JSON.stringify(after.input.lastFlossAim)}`,
+    ev?.payload.zipped && arrivals.length === 1 && a.reason === 'zip' && Math.hypot(a.x - r.dest.x, a.z - r.dest.z) < 1e-3 && Math.hypot(ev.payload.to.x - r.dest.x, ev.payload.to.z - r.dest.z) < 1e-6 && after.input.lastFlossAim && Math.hypot(after.input.lastFlossAim.x - r.aim.x, after.input.lastFlossAim.z - r.aim.z) < 0.3 && after.cab.floss.kept === before.cab.floss.kept + 1 && after.cab.floss.dropped === before.cab.floss.dropped,
+    `the press's latched destination kept ${after.cab.floss.kept - before.cab.floss.kept}, dropped ${after.cab.floss.dropped - before.cab.floss.dropped}; arrivals ${JSON.stringify(arrivals)}, zip to ${ev ? `(${ev.payload.to.x.toFixed(3)}, ${ev.payload.to.z.toFixed(3)})` : '-'}, shown (${r.dest.x.toFixed(3)}, ${r.dest.z.toFixed(3)}), press aim ${JSON.stringify(after.input.lastFlossAim)}`,
   );
   const log = after.cab.eyeLog;
   const jump = log.findIndex((e, i) => i > 0 && Math.hypot(e.x - log[i - 1].x, e.z - log[i - 1].z) > 1);
