@@ -126,6 +126,7 @@ export class QuestStage {
   streetDetail = true;
   /** The view drawn now: the cab (true) or the table. */
   private cabView = false;
+  private cullingOn = false;
   /**
    * A 1x1 depth texture standing in for the sun's shadow map, which Q1 does not draw. The shaders
    * skip the lookup while uSunShadow.x is 0, but WebGL still requires a depth texture with
@@ -183,8 +184,12 @@ export class QuestStage {
     return { hull, dome };
   }
 
-  /** In the cab the outside hull and dome are not drawn; at the table they are. */
-  setCabView(cab: boolean): void {
+  /**
+   * The view: in the cab the outside hull and dome are not drawn, the close-up looks and the solid
+   * skyline are, and the city's static meshes are frustum-culled (`culling`, on by default there); at
+   * the table none of that, and nothing is culled (see build()).
+   */
+  setCabView(cab: boolean, culling = cab): void {
     const { hull, dome } = this.probeShell();
     if (hull) hull.visible = !cab;
     if (dome) dome.visible = !cab;
@@ -196,6 +201,26 @@ export class QuestStage {
       city.skyline.group.visible = !cab;
       city.cabSkyline.group.visible = cab;
     }
+    this.setCulling(cab && culling);
+  }
+
+  /** Whether the city's static meshes are frustum-culled now. */
+  get culling(): boolean {
+    return this.cullingOn;
+  }
+
+  /**
+   * Frustum culling for the city's static meshes (board, gum, both skylines). In the cab the rig's scale
+   * is one, so three.js's XR culling frustum is right and the street behind the head is skipped. The
+   * entity batches stay unculled: their instances move every frame and their bounds are not refreshed
+   * (EntityBatchRenderer.makeInst); the mounds, colony rings and dome shells keep their own bounds and
+   * are culled in both views (hidden at the table anyway).
+   */
+  setCulling(on: boolean): void {
+    this.cullingOn = on;
+    this.mounted?.group.traverse((o) => {
+      o.frustumCulled = on;
+    });
   }
 
   /**
@@ -223,7 +248,7 @@ export class QuestStage {
     this.mounds.setPalette(cartridge.palette.pellicleSlimeHex, cartridge.palette.matureBiofilmHex);
     this.mounted = city;
     this.entities.arcadeEntitiesGroup.visible = true;
-    this.setCabView(this.cabView);
+    this.setCabView(this.cabView, this.cullingOn || !this.cabView);
     return city;
   }
 

@@ -51,7 +51,9 @@ import {
 import { QuestRun, type QuestMissionReport, type RunEvent } from './run';
 import { loadQuestSave, pageStorage } from './save';
 import { QuestStage, type MountedCity } from './stage/QuestStage';
+import { MOUND_CAP } from './stage/mounds';
 import { FUTURE_CITY } from './testCity';
+import { beginXrSession, DEFAULT_GRAPHICS, nextDetail, nextFramebufferScale, type QuestGraphics } from './xrGraphics';
 import {
   buttonModel,
   describeError,
@@ -207,14 +209,42 @@ export interface QuestTestHook {
   readonly dash: QuestDashState | null;
   /** Test only: puts HYDRA-1 at (x, z) facing `headingRad` with the cab seated there facing the same way. */
   placeCab(x: number, z: number, headingRad: number): void;
-  /** Test only: the comfort options (glass, base speed, snap angle, metres per unit). */
-  setComfort(c: { glass?: GlassMode; base?: 'cruise' | 'gentle'; snapDeg?: number; metresPerUnit?: number }): void;
+  /** Test only: the comfort options (glass, base speed, snap angle, metres per unit) and the graphics settings. */
+  setComfort(c: { glass?: GlassMode; base?: 'cruise' | 'gentle'; snapDeg?: number; metresPerUnit?: number } & Partial<QuestGraphics>): void;
   /** The rig's yaw (0 at the table; the cab's turn in the cab). */
   readonly rigYaw: number;
   /** Cab-frame points (metres, the calibrated eye at the origin, forward −z) in cartridge units. */
   cabToWorld(points: readonly Vec3[]): Vec3[];
   /** A cartridge point in the reference space (metres) through the rig as it is now (to aim the emulated controllers). */
   refFromCartridge(p: Vec3): Vec3;
+
+  // ---- Q3b: the street look ----
+  /** The graphics settings, three.js's foveation now, and the cab's shader detail as last drawn. */
+  readonly graphicsSettings: QuestGraphics & { xrFoveation: number; detailDrawn: number };
+  /** Test only: the enamel's street detail patch on (the default) or off, to compare pictures at one detail. */
+  setStreetPatch(on: boolean): void;
+  /** The plaque mounds: those drawn (cell and cartridge position), the count, the most ever drawn, the cap, and the pops logged. */
+  readonly moundState: { drawn: { cell: number; x: number; z: number }[]; count: number; maxCount: number; cap: number; visible: boolean; pops: { cell: number; x: number; z: number; xrFrame: number }[] };
+  /** Live burst and spark particles within `r` (flat, cartridge units) of (x, z). */
+  burstsNear(x: number, z: number, r: number): number;
+  /** The close-up pass: whether its cab looks are in, the colony rings and dome shells drawn, and the domes' footprints. */
+  readonly closeUpState: { cab: boolean; rings: { x: number; z: number; radius: number }[]; domes: { cx: number; cz: number; radius: number; fade: number }[]; nearFade: number[] };
+  /** HYDRA-1's bristle tufts as drawn: each tuft's root and tip (cartridge units). */
+  tuftPoints(): { root: Vec3; tip: Vec3 }[];
+  /** The mounted run's germs (S. mutans): their positions. */
+  germSpots(): { x: number; z: number }[];
+  /** Test only: puts germ `i` at (x, z), standing still. */
+  placeGerm(i: number, x: number, z: number): void;
+  /** The cab skyline's light meshes: authored district, step (−1 the smooth dial), current level, and up to `max` points each (cartridge units). */
+  cabSkylineLights(max?: number): { district: number; step: number; level: number; points: Vec3[] }[];
+  /** The cab skyline's blocks: authored district (−1 city-wide) and their world box. */
+  cabSkylineBlocks(): { district: number; min: Vec3; max: Vec3 }[];
+  /** Whether the city's static meshes are culled now, and how many of them are set to be. */
+  readonly cullingState: { on: boolean; culled: number; meshes: number };
+  /** Test only: culling forced off (true), or back to the view's own setting (false), for culled-vs-unculled pictures. */
+  forceNoCulling(on: boolean): void;
+  /** The last XR frame's draw calls and triangles (both eyes), and the renderer's shader programs. */
+  readonly drawBudget: { calls: number; triangles: number; programs: number };
 }
 
 export interface QuestCabState {
@@ -400,6 +430,15 @@ window.addEventListener('pagehide', () => saves.flushIfChanged());
 const clock = new PlayClock();
 const input = clock.input;
 const keyboard = new KeyboardControls(window);
+// The graphics settings' keyboard preview (no menu yet): G cycles the cab's shader detail (now), V the
+// framebuffer scale (from the next session).
+window.addEventListener('keydown', (e) => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  const el = e.target as HTMLElement | null;
+  if (el && typeof el.tagName === 'string' && /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(el.tagName)) return;
+  if (e.code === 'KeyG') cab.graphics.detail = nextDetail(cab.graphics.detail);
+  else if (e.code === 'KeyV') cab.graphics.framebufferScale = nextFramebufferScale(cab.graphics.framebufferScale);
+});
 const t = (english: string) => uiTranslator.t(english);
 /** Reduce Motion: a city starts at the table instead of in the cab. */
 const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -483,7 +522,17 @@ const cab = {
   /** The seat last frame and the speed it gave (for the vignette), or null after a fresh seat. */
   lastSeat: null as { x: number; z: number } | null,
   lastSpeedMps: 0,
+  /** The graphics settings (xrGraphics.ts): foveation and framebuffer scale for the next session, the cab's detail now. */
+  graphics: { ...DEFAULT_GRAPHICS } as QuestGraphics,
 };
+
+/**
+ * Whether the cab may frustum-cull the city: at the shipped scale the rig is unscaled and three.js's XR
+ * culling frustum is right; at any other (a test-only comfort scale) it mixes units, as at the table.
+ */
+function cabCulls(): boolean {
+  return cab.metresPerUnit === CAB_METRES_PER_UNIT;
+}
 /** Test hooks only: the last 600 cab frames, and the last destination the reticle showed (kept after it hides). */
 const cabLog = {
   frames: [] as { x: number; z: number; eyeY: number; terrainY: number; clearM: number; level: number }[],
@@ -496,6 +545,10 @@ const cabLog = {
   /** Floss presses whose latched destination the step kept, and those it dropped for the smart aim. */
   flossKept: 0,
   flossDropped: 0,
+};
+/** Test hooks only: the mounds that popped (their cells scrubbed clean while shown), the last 64. */
+const q3bLog = {
+  moundPops: [] as { cell: number; x: number; z: number; xrFrame: number }[],
 };
 const collar = new THREE.Vector3();
 const drawnEye = new THREE.Vector3();
@@ -541,7 +594,7 @@ function applyView(view: View, fromSwitch: boolean): void {
   const inCab = view === 'cab';
   input.setView(view);
   if (fromSwitch) input.holdUntilNeutral();
-  stage.setCabView(inCab);
+  stage.setCabView(inCab, cabCulls());
   world.table.visible = !inCab;
   panel.mesh.visible = !inCab && panel.model !== null;
   cabFrame.visible = inCab;
@@ -698,7 +751,8 @@ async function startSession(mode: QuestMode): Promise<void> {
     cab.needsCalib = viewSwitch.view === 'cab';
     applyRig();
     applyLook(mode);
-    await renderer.xr.setSession(session);
+    // The framebuffer scale and foveation go to three.js before the session: it builds the layer with them.
+    await beginXrSession(renderer.xr, session, cab.graphics);
     // The session may have ended while three.js was setting up (headset taken off, system menu).
     if (renderer.xr.getSession() === session && state.mode === mode) {
       setStatus(mode === 'immersive-vr' ? 'In VR.' : 'In passthrough.');
@@ -821,7 +875,7 @@ const eye = new THREE.Vector3();
 const headInRoom = new THREE.Vector3();
 const boardCentre = new THREE.Vector3();
 let lastTimeMs: number | null = null;
-const counts = { preview: 0, xr: 0 };
+const counts = { preview: 0, xr: 0, xrTris: 0 };
 
 interface Controllers {
   left: PadLike | null;
@@ -1048,7 +1102,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         room.updateWorldMatrix(true, false);
         panel.faceToward(room.worldToLocal(headInRoom.copy(eye)), rawDt);
       }
-      stage.update({
+      const staged = stage.update({
         nowSec: renderNowSec,
         frameDt,
         eye,
@@ -1056,7 +1110,12 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         view: viewSwitch.view,
         reducedMotion: reducedMotionQuery.matches,
         scrubbing: city.session.isRunning() && !simHeld && input.scrubHeld,
+        cabDetail: cab.graphics.detail,
       });
+      if (TEST_HOOKS) {
+        for (const p of staged.moundPops) q3bLog.moundPops.push({ ...p, xrFrame: state.xrFrames });
+        if (q3bLog.moundPops.length > 64) q3bLog.moundPops.splice(0, q3bLog.moundPops.length - 64);
+      }
       if (TEST_HOOKS) {
         if (held.hideFloss) (stage.entities as unknown as { flossMesh: THREE.Object3D }).flossMesh.visible = false;
       }
@@ -1077,7 +1136,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           if (cabLog.drawn.length > 600) cabLog.drawn.shift();
         }
       }
+      // renderer.info is reset once a frame and then counts both eyes: these are stereo-frame totals.
       counts.xr = renderer.info.render.calls;
+      counts.xrTris = renderer.info.render.triangles;
     } else {
       if (!state.contextLost) state.frames++; // frames counts pictures actually drawn
       renderer.render(scene, camera);
@@ -1652,7 +1713,10 @@ if (TEST_HOOKS) {
       cabLog.drawn.length = 0;
       cab.motion.place({ x, z });
     },
-    setComfort(c: { glass?: GlassMode; base?: 'cruise' | 'gentle'; snapDeg?: number; metresPerUnit?: number }) {
+    setComfort(c: { glass?: GlassMode; base?: 'cruise' | 'gentle'; snapDeg?: number; metresPerUnit?: number } & Partial<QuestGraphics>) {
+      if (c.foveation !== undefined) cab.graphics.foveation = c.foveation;
+      if (c.framebufferScale !== undefined) cab.graphics.framebufferScale = c.framebufferScale;
+      if (c.detail !== undefined) cab.graphics.detail = c.detail;
       if (c.glass) shell.setGlass(c.glass);
       if (c.base) input.drive.base = c.base;
       if (c.snapDeg) cab.snapDeg = c.snapDeg;
@@ -1663,6 +1727,7 @@ if (TEST_HOOKS) {
         if (s) cab.motion.place(s.probePos);
         cab.eyeY = null;
         cab.lastSeat = null;
+        if (viewSwitch.view === 'cab') stage.setCulling(cabCulls());
       }
     },
     get rigYaw() {
@@ -1675,6 +1740,101 @@ if (TEST_HOOKS) {
     refFromCartridge(p: Vec3) {
       rig.updateMatrixWorld(true);
       return v3(rig.worldToLocal(new THREE.Vector3(p.x, p.y, p.z)));
+    },
+    get graphicsSettings() {
+      const detailDrawn = (stage.city?.enamel.material.uniforms.uDetail.value as number | undefined) ?? -1;
+      return { ...cab.graphics, xrFoveation: renderer.xr.getFoveation() ?? -1, detailDrawn };
+    },
+    setStreetPatch(on: boolean) {
+      stage.streetDetail = on;
+    },
+    get moundState() {
+      const m = stage.mounds;
+      return { drawn: m.drawn, count: m.mesh.count, maxCount: m.maxCount, cap: MOUND_CAP, visible: m.mesh.visible, pops: q3bLog.moundPops.map((p) => ({ ...p })) };
+    },
+    burstsNear(x: number, z: number, r: number) {
+      const slots = (stage.entities as unknown as { particles: { active: boolean; ambient: boolean; x: number; z: number }[] }).particles;
+      return slots.filter((p) => p.active && !p.ambient && Math.hypot(p.x - x, p.z - z) <= r).length;
+    },
+    get closeUpState() {
+      const c = stage.closeUp;
+      const defs = stage.city?.cartridge.epsDomes ?? [];
+      return {
+        cab: c.inCab,
+        rings: c.drawnState.rings.map((r) => ({ ...r })),
+        domes: defs.slice(0, 8).map((d, i) => ({ cx: d.cx, cz: d.cz, radius: d.radius, fade: c.drawnState.domeFades[i] ?? 0 })),
+        nearFade: c.near.value.toArray(),
+      };
+    },
+    tuftPoints() {
+      const tufts = (stage.entities as unknown as { bristleTuftInst: THREE.InstancedMesh }).bristleTuftInst;
+      tufts.updateWorldMatrix(true, false);
+      const geo = tufts.geometry;
+      geo.computeBoundingBox();
+      const box = geo.boundingBox!;
+      const m = new THREE.Matrix4();
+      const out: { root: Vec3; tip: Vec3 }[] = [];
+      for (let i = 0; i < tufts.count; i++) {
+        tufts.getMatrixAt(i, m);
+        m.premultiply(tufts.matrixWorld);
+        out.push({ root: v3(new THREE.Vector3(0, box.min.y, 0).applyMatrix4(m)), tip: v3(new THREE.Vector3(0, box.max.y, 0).applyMatrix4(m)) });
+      }
+      return out;
+    },
+    germSpots() {
+      return (stage.city?.session.mutans ?? []).map((g) => ({ x: g.pos.x, z: g.pos.z }));
+    },
+    placeGerm(i: number, x: number, z: number) {
+      const g = stage.city?.session.mutans[i];
+      if (!g) return;
+      g.pos.x = x;
+      g.pos.z = z;
+      g.vel.x = 0;
+      g.vel.z = 0;
+    },
+    cabSkylineLights(max = 240) {
+      const sky = stage.city?.cabSkyline;
+      if (!sky) return [];
+      sky.group.updateMatrixWorld(true);
+      const p = new THREE.Vector3();
+      return sky.lights.map((l) => {
+        const pos = l.mesh.geometry.getAttribute('position');
+        // Triangle middles (a light's corners sit on its edges, where a neighbour may cover them).
+        const tris = Math.floor(pos.count / 3);
+        const stride = Math.max(1, Math.ceil(tris / max));
+        const points: Vec3[] = [];
+        for (let t = 0; t < tris; t += stride) {
+          const c = new THREE.Vector3();
+          for (let k = 0; k < 3; k++) c.add(p.fromBufferAttribute(pos, t * 3 + k));
+          points.push(v3(c.multiplyScalar(1 / 3).applyMatrix4(l.mesh.matrixWorld)));
+        }
+        return { district: l.district, step: l.step, level: (l.mesh.material as THREE.MeshBasicMaterial).color.r, points };
+      });
+    },
+    cabSkylineBlocks() {
+      const sky = stage.city?.cabSkyline;
+      if (!sky) return [];
+      sky.group.updateMatrixWorld(true);
+      return sky.blocks.map((b) => {
+        const box = new THREE.Box3().setFromObject(b.mesh);
+        return { district: b.district, min: v3(box.min), max: v3(box.max) };
+      });
+    },
+    get cullingState() {
+      let culled = 0;
+      let meshes = 0;
+      stage.city?.group.traverse((o) => {
+        if (!(o as THREE.Mesh).isMesh) return;
+        meshes++;
+        if (o.frustumCulled) culled++;
+      });
+      return { on: stage.culling, culled, meshes };
+    },
+    forceNoCulling(on: boolean) {
+      stage.setCulling(on ? false : viewSwitch.view === 'cab' && cabCulls());
+    },
+    get drawBudget() {
+      return { calls: counts.xr, triangles: counts.xrTris, programs: renderer.info.programs?.length ?? 0 };
     },
   });
   Object.defineProperty(window, '__MOUTHLIFE_QUEST__', { value: hook, configurable: false, writable: false });
