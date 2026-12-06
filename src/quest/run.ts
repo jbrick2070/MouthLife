@@ -116,6 +116,8 @@ export class QuestRun {
     private readonly saves: SaveSystem,
     saveBus: EventBus,
     private readonly now: () => number = () => Date.now(),
+    /** Keep the event log the test hook reads (dev and test builds; the shipping build passes false). */
+    private readonly logEvents = true,
   ) {
     saveBus.on('upgrade:unlocked', ({ upgradeId }) => {
       if (this.cartridge && !this.upgrades.includes(upgradeId)) this.upgrades.push(upgradeId);
@@ -138,7 +140,7 @@ export class QuestRun {
         this.upgrades.length = 0;
       }),
     );
-    for (const type of LOGGED) {
+    for (const type of this.logEvents ? LOGGED : []) {
       this.stop.push(
         bus.on(type, (payload) => {
           this.events.push({ type, simSec: this.simSec(), payload });
