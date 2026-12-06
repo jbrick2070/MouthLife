@@ -1376,8 +1376,14 @@ Android's default icon, against Wear OS quality items WO-V6 (launcher icon and n
 start-up icon matches the launcher icon). The watch now carries the phone's launcher icon, round icon
 and adaptive layers, copied byte for byte (a test keeps them equal), and the check requires both.
 
-**On the real bundle** (`:wear:bundleRelease` at this slice's head, unsigned): see the lane report for
-the output; it passes with W = 1000000 and fails with W = 1000001. The phone guard on a phone test
+**On the real bundle** (`:wear:bundleRelease` at this slice's head, unsigned, 7.2 MB): with W = 1000000
+it prints `Wear OS check, org.mouthlife.plaque versionCode 1000001 (1.1.0), min 30, target 36,
+permissions [android.permission.VIBRATE, android.permission.FOREGROUND_SERVICE,
+android.permission.WAKE_LOCK, android.permission.POST_NOTIFICATIONS,
+org.mouthlife.plaque.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION], 1 dex` and `OK`; with W = 1000001 it
+fails ("not above 1000001"); with W = 6 it exits 2; on the phone bundle it fails (`base/assets/public`,
+the band, the phone's manifest), and the phone check fails on the watch bundle (no web files). Its only
+native code is androidx's `libandroidx.graphics.path.so`, for four ABIs including arm64-v8a. The phone guard on a phone test
 bundle from the same head passes with N = 5 (the phone's code at this head is still 6; the bump to 7
 comes with the next phone build).
 
