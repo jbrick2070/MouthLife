@@ -455,9 +455,7 @@ const cab = {
   lean: 0,
   pose: null as CabRigPose | null,
   look: { yaw: 0, pitch: -0.22 },
-  eyeLog: [] as { x: number; z: number; eyeY: number; terrainY: number; clearM: number; level: number }[],
   reticle: null as Reticle | null,
-  lastShown: null as { x: number; z: number } | null,
   ray: null as AimRay | null,
   walls: [] as AABB2D[],
   /** The germ that bumped HYDRA-1 during the step being run (`mutans:bumped`), or null. */
@@ -465,6 +463,11 @@ const cab = {
   /** The seat last frame and the speed it gave (for the vignette), or null after a fresh seat. */
   lastSeat: null as { x: number; z: number } | null,
   lastSpeedMps: 0,
+};
+/** Test hooks only: the last 600 cab frames, and the last destination the reticle showed (kept after it hides). */
+const cabLog = {
+  frames: [] as { x: number; z: number; eyeY: number; terrainY: number; clearM: number; level: number }[],
+  shown: null as { x: number; z: number } | null,
 };
 const collar = new THREE.Vector3();
 
@@ -750,8 +753,10 @@ function showCity(id: string): void {
   cab.walls = aimWalls(city.cartridge);
   cab.heading = session.probeFacingRad;
   cab.motion = new CabMotion(cab.metresPerUnit);
-  cab.eyeLog.length = 0;
-  cab.lastShown = null;
+  if (TEST_HOOKS) {
+    cabLog.frames.length = 0;
+    cabLog.shown = null;
+  }
   cab.bump = null;
   city.bus.on('mutans:bumped', (e) => {
     cab.bump = { x: e.pos.x, z: e.pos.z };
@@ -881,7 +886,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         zipping: session.probeZip !== null,
       });
       cab.reticle = r;
-      if (r.shown && r.dest) cab.lastShown = { ...r.dest };
+      if (TEST_HOOKS) {
+        if (r.shown && r.dest) cabLog.shown = { ...r.dest };
+      }
       aim = r.aim;
       flossAim = r.shown ? r.aim : null;
     }
@@ -1049,8 +1056,8 @@ function seatCab(city: MountedCity, dt: number): void {
   const fullMps = Math.min(CAB_SPEED_MPS.full, PROBE_MOVE_SPEED * cab.metresPerUnit);
   cab.vignette = ease(cab.vignette, vignetteTarget(speedMps, CAB_SPEED_MPS.cruise, fullMps), dt, VIGNETTE_TIME_CONSTANT_SEC);
   if (TEST_HOOKS) {
-    cab.eyeLog.push({ x: f.seat.x, z: f.seat.z, eyeY: cab.eyeY, terrainY, clearM: (cab.eyeY - terrainY) * cab.metresPerUnit, level: f.level });
-    if (cab.eyeLog.length > 600) cab.eyeLog.shift();
+    cabLog.frames.push({ x: f.seat.x, z: f.seat.z, eyeY: cab.eyeY, terrainY, clearM: (cab.eyeY - terrainY) * cab.metresPerUnit, level: f.level });
+    if (cabLog.frames.length > 600) cabLog.frames.shift();
   }
 }
 
@@ -1506,7 +1513,7 @@ if (TEST_HOOKS) {
         lastKnockM: cab.motion.lastKnockM,
         lean: cab.lean,
         overlay: { ...shell.overlayState },
-        eyeLog: cab.eyeLog.map((e) => ({ ...e })),
+        eyeLog: cabLog.frames.map((e) => ({ ...e })),
       };
     },
     get reticle() {
@@ -1518,7 +1525,7 @@ if (TEST_HOOKS) {
         reason: r.reason,
         aim: r.aim ? { ...r.aim } : null,
         dest: r.dest ? { ...r.dest } : null,
-        lastShown: cab.lastShown ? { ...cab.lastShown } : null,
+        lastShown: cabLog.shown ? { ...cabLog.shown } : null,
         ray: ray ? { origin: { ...ray.origin }, direction: { ...ray.direction } } : null,
       };
     },
@@ -1548,7 +1555,7 @@ if (TEST_HOOKS) {
       input.setCabHeading(headingRad);
       cab.eyeY = null;
       cab.lastSeat = null;
-      cab.eyeLog.length = 0;
+      cabLog.frames.length = 0;
       cab.motion.place({ x, z });
     },
     setComfort(c: { glass?: GlassMode; base?: 'cruise' | 'gentle'; snapDeg?: number; metresPerUnit?: number }) {
