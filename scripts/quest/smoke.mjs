@@ -3476,6 +3476,9 @@ async function cabStreetChecks(page, label) {
   const ratios = [];
   for (const t0 of tufts) {
     // A tuft's foot hangs into the enamel (the brush pressed onto it): measure the part above the ground.
+    // The ground height g under its root cuts it at k (0..0.9 of the way from root to tip), so the 1.5x
+    // below is for the visible part, from the ground to the tip, not for the whole tuft's geometry
+    // (which is taller still: its hidden foot is not counted).
     const g = (await surface(page, t0.root.x, t0.root.z)).y;
     const k = Math.max(0, Math.min(0.9, (g - t0.root.y) / (t0.tip.y - t0.root.y)));
     // Its width where it is measured, halfway up the part above the ground (the tuft tapers to its tip).
