@@ -126,7 +126,9 @@ export class CabShell {
     const pod = lambert(HYDRA_COLORS.pod);
     const spool = lambert(HYDRA_COLORS.spool, 0.35);
     const neck = lambert(HYDRA_COLORS.neck, 0.25);
-    const collar = lambert(HYDRA_COLORS.collar, 0.3);
+    // The collar where the boom meets the brush head, in the trim's light cyan: in HYDRA-1's own dark
+    // collar colour it read from the seat as a dark ring round the brush head.
+    const collar = lambert(HYDRA_COLORS.trim, 0.4);
     const g = this.group;
     const D = DASH_SHELF;
 

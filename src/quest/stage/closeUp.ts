@@ -1,0 +1,478 @@
+// The entity close-up pass for the cab (docs/quest-cockpit.md §1, "Three readable distances"): the flat
+// game's entities are tuned for a camera a few units off, so from the seat a few of them misread. This
+// changes only how they are drawn, Quest-side; the sim's positions, radii and rules are untouched, and
+// the table draws exactly as before.
+//
+// - Near fade: germs, colonies, crystals, springs, beacons, bridges, auras and acid pools dissolve (a
+//   dithered fade, per fragment) as they come within CAB_NEAR_FADE_M of the eye, measured flat, so
+//   nothing cuts into the cab's shell. The shell is drawn first and opaque, and none of it is further
+//   than about a metre from the eye, so a fragment that could land on it is always inside the fade.
+//   The batches' own materials are patched once, before their first compile, behind a uniform that is
+//   off at the table.
+// - Sparks and motes: in the cab they are small, round, soft discs that face the eye (in place of
+//   faceted icosahedra) and fade out within about a metre of it.
+// - Bristles: taller, slimmer tufts, so they read as tufts from the seat, not stubs.
+// - HYDRA-1's own contact shadow is left off the enamel in the cab (the seat is inside it).
+// - Colonies: a glowing ring about two metres across on the ground round each colony still to restore.
+// - Aurora's slime domes: a greenhouse-size translucent shell over each dome, which opens where the sim
+//   has cleared the dome's armour (it reads the plaque grid's armour channel, so a floss cut opens it
+//   along the cut's own strip) and fades away as the eye comes up to it, so it is never half drawn
+//   round the eye.
+
+import * as THREE from 'three';
+import { pickColonyBeaconTint } from '../../engine/render/landmarkContrast';
+import type { EntityBatchRenderer } from '../../engine/render/EntityBatchRenderer';
+import type { WorldSession } from '../../engine/sim/WorldSession';
+import type { EpsDomeDef, WorldCartridge } from '../../engine/types';
+import { occurrences, patchShaderSource } from './streetShader';
+
+/** World entities fade out within this flat distance of the eye (metres): gone at `hidden`, whole at `full`. */
+export const CAB_NEAR_FADE_M = { hidden: 1.15, full: 1.6 } as const;
+/** Sparks and motes are drawn this much smaller in the cab, as round discs. */
+export const CAB_PARTICLE_SCALE = 0.55;
+/** Sparks and motes fade out within this distance of the eye (metres). */
+export const CAB_PARTICLE_FADE_M = { hidden: 0.4, full: 1.3 } as const;
+/** A colony's ground ring, outer diameter (metres). */
+export const COLONY_RING_DIAMETER_M = 2;
+/** A dome's shell is whole while the eye is this far outside its rim, and gone this close (metres). */
+export const DOME_FADE_M = { full: 1.5, hidden: 0.3 } as const;
+/** The dome shells are this tall for their radius (a low greenhouse). */
+export const DOME_HEIGHT_RATIO = 0.8;
+
+/** How much of a world entity is drawn at this flat distance from the eye (metres): 0 to 1. */
+export function nearFade(distM: number, hidden: number = CAB_NEAR_FADE_M.hidden, full: number = CAB_NEAR_FADE_M.full): number {
+  return Math.min(1, Math.max(0, (distM - hidden) / (full - hidden)));
+}
+
+/** How much of a dome's shell is drawn with the eye this far (flat, metres) from its centre. */
+export function domeShellFade(eyeDistM: number, radiusM: number): number {
+  const t = Math.min(1, Math.max(0, (eyeDistM - radiusM - DOME_FADE_M.hidden) / (DOME_FADE_M.full - DOME_FADE_M.hidden)));
+  return t * t * (3 - 2 * t);
+}
+
+/** The near-fade GLSL every patched entity shader shares. uQuestNear: on, metres per unit, hidden, full. */
+const NEAR_FADE_GLSL = /* glsl */ `
+  uniform vec4 uQuestNear;
+  float questNearFade(vec3 wp) {
+    if (uQuestNear.x < 0.5) return 1.0;
+    float d = length(wp.xz - cameraPosition.xz) * uQuestNear.y;
+    return clamp((d - uQuestNear.z) / (uQuestNear.w - uQuestNear.z), 0.0, 1.0);
+  }
+  // Interleaved gradient noise: a screen-space dither for the opaque fade.
+  float questDither() {
+    return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  }
+`;
+
+/** The near-fade patch for the lit entity shaders (their fragment shader has `vWorldPos` and one `void main() {`). */
+export const NEAR_FADE_PATCH = [
+  {
+    name: 'near fade',
+    anchor: 'void main() {',
+    before: `${NEAR_FADE_GLSL}\n  `,
+    after: /* glsl */ `
+    // Quest cab: dissolve as the eye comes close (closeUp.ts).
+    if (questNearFade(vWorldPos) <= questDither()) discard;`,
+  },
+] as const;
+
+type ShaderLike = { vertexShader: string; fragmentShader: string; uniforms: Record<string, THREE.IUniform> };
+
+/** The private batches this pass reads (EntityBatchRenderer keeps them private; a cast reaches them). */
+interface EntityInternals {
+  bristleTuftInst: THREE.InstancedMesh;
+  bridgeInst: THREE.InstancedMesh;
+  mutansInst: THREE.InstancedMesh;
+  mutansAuraInst: THREE.InstancedMesh;
+  siteInst: THREE.InstancedMesh;
+  siteHaloInst: THREE.InstancedMesh;
+  sucroseInst: THREE.InstancedMesh;
+  shardInst: THREE.InstancedMesh;
+  springInst: THREE.InstancedMesh;
+  beaconInst: THREE.InstancedMesh;
+  acidPoolInst: THREE.InstancedMesh;
+  shadowInst: THREE.InstancedMesh;
+  particleInst: THREE.InstancedMesh;
+}
+
+/** The batch names whose materials take the near fade, lit (shader patch) or basic (compile hook). */
+export const NEAR_FADE_LIT = ['bridgeInst', 'mutansInst', 'siteInst', 'siteHaloInst', 'sucroseInst', 'springInst', 'beaconInst'] as const;
+export const NEAR_FADE_BASIC = ['mutansAuraInst', 'acidPoolInst', 'shadowInst'] as const;
+
+const PARTICLE_VERT = /* glsl */ `
+  uniform vec4 uQuestNear;
+  uniform float uParticleScale;
+  uniform vec2 uParticleFade;
+  varying vec2 vQ;
+  varying vec3 vCol;
+  varying float vFade;
+  void main() {
+    vec3 centre = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    // The slot's size (its matrix's scale) times the flat game's icosahedron radius, smaller in the cab.
+    float s = length((modelMatrix * instanceMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz) * 0.22 * uParticleScale;
+    vec4 mv = viewMatrix * vec4(centre, 1.0);
+    mv.xy += position.xy * 2.0 * s;
+    gl_Position = projectionMatrix * mv;
+    vQ = position.xy * 2.0;
+    #ifdef USE_INSTANCING_COLOR
+      vCol = instanceColor;
+    #else
+      vCol = vec3(1.0);
+    #endif
+    float d = distance(cameraPosition, centre) * uQuestNear.y;
+    vFade = clamp((d - uParticleFade.x) / (uParticleFade.y - uParticleFade.x), 0.0, 1.0);
+  }
+`;
+
+const PARTICLE_FRAG = /* glsl */ `
+  varying vec2 vQ;
+  varying vec3 vCol;
+  varying float vFade;
+  void main() {
+    float r2 = dot(vQ, vQ);
+    if (r2 >= 1.0 || vFade <= 0.0) discard;
+    float a = pow(1.0 - r2, 1.5) * vFade * 0.9;
+    gl_FragColor = linearToOutputTexel(vec4(vCol * (1.0 + 0.35 * (1.0 - r2)), a));
+  }
+`;
+
+const RING_VERT = /* glsl */ `
+  varying vec3 vWorldPos;
+  varying vec3 vCol;
+  varying vec2 vUv;
+  void main() {
+    vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+    vWorldPos = wp.xyz;
+    vUv = uv;
+    #ifdef USE_INSTANCING_COLOR
+      vCol = instanceColor;
+    #else
+      vCol = vec3(1.0);
+    #endif
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const RING_FRAG = /* glsl */ `
+  ${NEAR_FADE_GLSL}
+  uniform float uTime;
+  varying vec3 vWorldPos;
+  varying vec3 vCol;
+  varying vec2 vUv;
+  void main() {
+    // RingGeometry's uv runs across the band; a soft glowing band, brightest in its middle.
+    float across = clamp(length(vUv - 0.5) * 2.0, 0.0, 1.0);
+    float band = smoothstep(0.86, 0.93, across) * (1.0 - smoothstep(0.95, 1.0, across));
+    float pulse = 0.82 + 0.18 * sin(uTime * 3.0 + vWorldPos.x * 0.7 + vWorldPos.z * 0.5);
+    float f = questNearFade(vWorldPos);
+    gl_FragColor = linearToOutputTexel(vec4(vCol * band * pulse * f * 1.4, 1.0));
+  }
+`;
+
+const DOME_VERT = /* glsl */ `
+  attribute float aFade;
+  varying vec3 vWorldPos;
+  varying vec3 vWorldNormal;
+  varying vec3 vLocal;
+  varying float vFade;
+  void main() {
+    vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+    vWorldPos = wp.xyz;
+    vWorldNormal = normalize(mat3(modelMatrix * instanceMatrix) * normal);
+    vLocal = position;
+    vFade = aFade;
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const DOME_FRAG = /* glsl */ `
+  uniform sampler2D uSurfaceTex;
+  uniform vec2 uWorldSize;
+  uniform vec3 uEpsDomeTint;
+  uniform float uTime;
+  varying vec3 vWorldPos;
+  varying vec3 vWorldNormal;
+  varying vec3 vLocal;
+  varying float vFade;
+  void main() {
+    if (vFade <= 0.001) discard;
+    // The armour under this point of the shell: where the sim has cleared it (a floss cut, a surge),
+    // the shell is open.
+    vec2 uv = clamp(vWorldPos.xz / uWorldSize, vec2(0.001), vec2(0.999));
+    float armour = texture2D(uSurfaceTex, uv).b;
+    if (armour < 0.5) discard;
+    vec3 N = normalize(vWorldNormal) * (gl_FrontFacing ? 1.0 : -1.0);
+    vec3 V = normalize(cameraPosition - vWorldPos);
+    float fres = pow(1.0 - abs(dot(N, V)), 2.2);
+    // Aurora bands drifting over the shell, in the dome's own tint.
+    float band = 0.5 + 0.5 * sin(vLocal.y * 9.0 + atan(vLocal.z, vLocal.x) * 3.0 + uTime * 0.6);
+    vec3 col = mix(uEpsDomeTint * 1.3 + vec3(0.1, 0.12, 0.25), vec3(0.45, 0.95, 0.78), band * 0.45);
+    // Greenhouse ribs: meridians and two rings.
+    float lon = fract(atan(vLocal.z, vLocal.x) / 6.2831853 * 16.0);
+    float lat = fract(vLocal.y * 3.0);
+    float rib = max(1.0 - smoothstep(0.0, 0.04, min(lon, 1.0 - lon)), 1.0 - smoothstep(0.0, 0.05, min(lat, 1.0 - lat)));
+    // A bright lip where the shell has been cut.
+    float lip = 1.0 - smoothstep(0.5, 0.62, armour);
+    float a = (0.16 + 0.5 * fres + 0.28 * rib + 0.6 * lip) * vFade;
+    col += vec3(0.7, 1.0, 0.9) * (rib * 0.35 + lip * 1.2);
+    gl_FragColor = linearToOutputTexel(vec4(col, clamp(a, 0.0, 0.9)));
+  }
+`;
+
+/** Adds the near fade to a basic (built-in) material through its compile hook (a fixed, cache-keyed variant). */
+function hookBasicNearFade(material: THREE.Material, near: THREE.IUniform<THREE.Vector4>, additive: boolean): void {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uQuestNear = near;
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', 'varying vec3 vQuestWorld;\nvoid main() {')
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+  vec4 questWp = vec4(transformed, 1.0);
+  #ifdef USE_INSTANCING
+    questWp = instanceMatrix * questWp;
+  #endif
+  vQuestWorld = (modelMatrix * questWp).xyz;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', `varying vec3 vQuestWorld;\n${NEAR_FADE_GLSL}\nvoid main() {`)
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n  ${additive ? 'gl_FragColor.rgb' : 'gl_FragColor.a'} *= questNearFade(vQuestWorld);`);
+  };
+  material.customProgramCacheKey = () => `quest-near-fade-${additive ? 'add' : 'alpha'}`;
+  material.needsUpdate = true;
+}
+
+export interface CloseUpFrame {
+  cab: boolean;
+  metresPerUnit: number;
+  /** The eye, cartridge units. */
+  eye: { x: number; z: number };
+  session: WorldSession;
+  cartridge: WorldCartridge;
+  terrainY(x: number, z: number): number;
+  nowSec: number;
+  reducedMotion: boolean;
+}
+
+export class CabCloseUp {
+  /** The near fade's settings, shared by every patched material: on, metres per unit, hidden, full. */
+  readonly near: THREE.IUniform<THREE.Vector4> = { value: new THREE.Vector4(0, 1, CAB_NEAR_FADE_M.hidden, CAB_NEAR_FADE_M.full) };
+  /** The colonies' ground rings (cab only). */
+  readonly rings: THREE.InstancedMesh;
+  /** Aurora's dome shells (cab only; none for a city without domes). */
+  readonly domes: THREE.InstancedMesh;
+  private readonly fx: EntityInternals;
+  private readonly table: { particleGeo: THREE.BufferGeometry; particleMat: THREE.Material | THREE.Material[]; tuftGeo: THREE.BufferGeometry };
+  private readonly cabParticleGeo: THREE.PlaneGeometry;
+  private readonly cabParticleMat: THREE.ShaderMaterial;
+  private readonly cabTuftGeo: THREE.CylinderGeometry;
+  private readonly ringMat: THREE.ShaderMaterial;
+  private readonly domeMat: THREE.ShaderMaterial;
+  private readonly domeFade: THREE.InstancedBufferAttribute;
+  private domeDefs: readonly EpsDomeDef[] = [];
+  private readonly time = { value: 0 };
+  private readonly dummy = new THREE.Object3D();
+  private readonly color = new THREE.Color();
+  private cab = false;
+  /** What the pass drew last frame (for the test hooks): ring centres and outer radius, and each dome's fade. */
+  readonly drawnState = { rings: [] as { x: number; z: number; radius: number }[], domeFades: [] as number[] };
+
+  constructor(entities: EntityBatchRenderer) {
+    this.fx = entities as unknown as EntityInternals;
+    const fx = this.fx;
+    for (const key of NEAR_FADE_LIT) {
+      const m = fx[key].material as THREE.ShaderMaterial;
+      // sucroseInst and shardInst share one material: patch it once.
+      if (m.fragmentShader.includes('questNearFade')) continue;
+      m.fragmentShader = patchShaderSource(m.fragmentShader, NEAR_FADE_PATCH);
+      m.uniforms.uQuestNear = this.near;
+      m.needsUpdate = true;
+    }
+    for (const key of NEAR_FADE_BASIC) {
+      const m = fx[key].material as THREE.Material;
+      hookBasicNearFade(m, this.near, m.blending === THREE.AdditiveBlending);
+    }
+
+    this.table = { particleGeo: fx.particleInst.geometry, particleMat: fx.particleInst.material, tuftGeo: fx.bristleTuftInst.geometry };
+    this.cabParticleGeo = new THREE.PlaneGeometry(1, 1);
+    this.cabParticleMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uQuestNear: this.near,
+        uParticleScale: { value: CAB_PARTICLE_SCALE },
+        uParticleFade: { value: new THREE.Vector2(CAB_PARTICLE_FADE_M.hidden, CAB_PARTICLE_FADE_M.full) },
+      },
+      vertexShader: PARTICLE_VERT,
+      fragmentShader: PARTICLE_FRAG,
+      transparent: true,
+      depthWrite: false,
+    });
+    // Taller and slimmer than the flat game's tuft, rising above its root as well as hanging below it.
+    this.cabTuftGeo = new THREE.CylinderGeometry(0.024, 0.04, 0.46, 6, 1);
+    this.cabTuftGeo.translate(0, -0.08, 0);
+
+    const ringGeo = new THREE.RingGeometry(0.8, 1.0, 64, 1);
+    ringGeo.rotateX(-Math.PI / 2);
+    this.ringMat = new THREE.ShaderMaterial({
+      uniforms: { uQuestNear: this.near, uTime: this.time },
+      vertexShader: RING_VERT,
+      fragmentShader: RING_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    this.rings = new THREE.InstancedMesh(ringGeo, this.ringMat, 16);
+    this.rings.name = 'quest-colony-rings';
+    this.rings.count = 0;
+    this.rings.visible = false;
+    this.rings.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.rings.setColorAt(0, this.color.setHex(0xffffff));
+
+    const domeGeo = new THREE.SphereGeometry(1, 40, 14, 0, Math.PI * 2, 0, Math.PI / 2);
+    this.domeFade = new THREE.InstancedBufferAttribute(new Float32Array(8), 1);
+    this.domeFade.setUsage(THREE.DynamicDrawUsage);
+    domeGeo.setAttribute('aFade', this.domeFade);
+    this.domeMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uSurfaceTex: { value: null },
+        uWorldSize: { value: new THREE.Vector2(64, 32) },
+        uEpsDomeTint: { value: new THREE.Color(0x4338ca) },
+        uTime: this.time,
+      },
+      vertexShader: DOME_VERT,
+      fragmentShader: DOME_FRAG,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.domes = new THREE.InstancedMesh(domeGeo, this.domeMat, 8);
+    this.domes.name = 'quest-dome-shells';
+    this.domes.count = 0;
+    this.domes.visible = false;
+    // Both batches keep their bounds true to what they draw (rings: every frame they are placed; domes:
+    // once per city, they never move), so the cab may cull them.
+    this.rings.frustumCulled = true;
+    this.domes.frustumCulled = true;
+  }
+
+  /** The meshes the pass adds: put them in the entities group. */
+  get meshes(): THREE.Object3D[] {
+    return [this.rings, this.domes];
+  }
+
+  /**
+   * A new city: the dome shells read its enamel's plaque grid (the same uniform objects, so every
+   * upload reaches them) and stand over its domes.
+   */
+  mount(cartridge: WorldCartridge, enamelUniforms: Record<string, THREE.IUniform>): void {
+    const u = this.domeMat.uniforms;
+    u.uSurfaceTex = enamelUniforms.uSurfaceTex;
+    u.uWorldSize = enamelUniforms.uWorldSize;
+    u.uEpsDomeTint = enamelUniforms.uEpsDomeTint;
+    this.domeDefs = (cartridge.epsDomes ?? []).slice(0, 8);
+    this.domes.count = 0;
+    this.rings.count = 0;
+  }
+
+  /** Swaps the cab's looks in or the table's back (exactly the batches' own geometry and materials). */
+  setCab(cab: boolean): void {
+    this.cab = cab;
+    const fx = this.fx;
+    this.near.value.x = cab ? 1 : 0;
+    fx.particleInst.geometry = cab ? this.cabParticleGeo : this.table.particleGeo;
+    fx.particleInst.material = cab ? this.cabParticleMat : this.table.particleMat;
+    fx.bristleTuftInst.geometry = cab ? this.cabTuftGeo : this.table.tuftGeo;
+    if (!cab) {
+      this.rings.visible = false;
+      this.domes.visible = false;
+      this.drawnState.rings.length = 0;
+      this.drawnState.domeFades.length = 0;
+    }
+  }
+
+  get inCab(): boolean {
+    return this.cab;
+  }
+
+  /** One frame, after the entity batch's own update: the cab's rings and domes. */
+  update(f: CloseUpFrame): void {
+    if (f.cab !== this.cab) this.setCab(f.cab);
+    if (!f.cab) return;
+    this.near.value.y = f.metresPerUnit;
+    this.time.value = f.reducedMotion ? 0 : f.nowSec;
+    const unit = 1 / f.metresPerUnit;
+
+    // Colony rings: one per colony still to restore, on the ground round it.
+    const tint = pickColonyBeaconTint(f.cartridge.palette);
+    const ringR = (COLONY_RING_DIAMETER_M / 2) * unit;
+    let n = 0;
+    this.drawnState.rings.length = 0;
+    for (const site of f.session.sites) {
+      if (site.restored || n >= 16) continue;
+      this.dummy.position.set(site.pos.x, f.terrainY(site.pos.x, site.pos.z) + 0.04 * unit, site.pos.z);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.setScalar(ringR);
+      this.dummy.updateMatrix();
+      this.rings.setMatrixAt(n, this.dummy.matrix);
+      this.rings.setColorAt(n, this.color.setHex(tint));
+      this.drawnState.rings.push({ x: site.pos.x, z: site.pos.z, radius: ringR });
+      n++;
+    }
+    this.rings.count = n;
+    this.rings.visible = n > 0;
+    this.rings.instanceMatrix.needsUpdate = true;
+    if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
+    if (n > 0) this.rings.computeBoundingSphere();
+
+    // Dome shells: whole at a distance, gone as the eye comes up to the rim; open where the armour is cleared.
+    const defs = this.domeDefs;
+    const placed = this.domes.count !== defs.length;
+    this.drawnState.domeFades.length = 0;
+    let any = false;
+    for (let i = 0; i < defs.length; i++) {
+      const d = defs[i];
+      if (placed) {
+        this.dummy.position.set(d.cx, f.terrainY(d.cx, d.cz) - 0.1, d.cz);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.set(d.radius, d.radius * DOME_HEIGHT_RATIO, d.radius);
+        this.dummy.updateMatrix();
+        this.domes.setMatrixAt(i, this.dummy.matrix);
+      }
+      const fade = domeShellFade(Math.hypot(f.eye.x - d.cx, f.eye.z - d.cz) * f.metresPerUnit, d.radius * f.metresPerUnit);
+      this.domeFade.setX(i, fade);
+      this.drawnState.domeFades.push(fade);
+      if (fade > 0) any = true;
+    }
+    if (placed) {
+      this.domes.count = defs.length;
+      this.domes.instanceMatrix.needsUpdate = true;
+      if (defs.length > 0) this.domes.computeBoundingSphere();
+    }
+    this.domeFade.needsUpdate = true;
+    this.domes.visible = any;
+  }
+
+  /** The contact shadows to draw on the enamel: in the cab, without HYDRA-1's own (always the first). */
+  contactShadows(all: readonly THREE.Vector3[], count: number): { list: readonly THREE.Vector3[]; count: number } {
+    if (!this.cab || count === 0) return { list: all, count };
+    return { list: all.slice(1, count), count: count - 1 };
+  }
+
+  dispose(): void {
+    this.setCab(false);
+    this.cabParticleGeo.dispose();
+    this.cabParticleMat.dispose();
+    this.cabTuftGeo.dispose();
+    this.rings.geometry.dispose();
+    this.ringMat.dispose();
+    this.rings.dispose();
+    this.domes.geometry.dispose();
+    this.domeMat.dispose();
+    this.domes.dispose();
+  }
+}
+
+/** For the anchor guard: each patched lit shader has the anchor once. */
+export function nearFadeAnchorCount(material: ShaderLike): number {
+  return occurrences(material.fragmentShader, NEAR_FADE_PATCH[0].anchor);
+}

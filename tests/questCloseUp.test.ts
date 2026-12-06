@@ -1,0 +1,166 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
+import { EntityBatchRenderer } from '../src/engine/render/EntityBatchRenderer';
+import {
+  CAB_NEAR_FADE_M,
+  CabCloseUp,
+  COLONY_RING_DIAMETER_M,
+  domeShellFade,
+  DOME_FADE_M,
+  NEAR_FADE_BASIC,
+  NEAR_FADE_LIT,
+  NEAR_FADE_PATCH,
+  nearFade,
+} from '../src/quest/stage/closeUp';
+import { occurrences } from '../src/quest/stage/streetShader';
+import { QuestStage } from '../src/quest/stage/QuestStage';
+import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
+
+// Quest slice Q3b: the entity close-up pass (src/quest/stage/closeUp.ts). The near-fade maths, the
+// patches reaching the batches' own materials, the cab looks swapping in and the table's exact
+// geometry and materials coming back, and the colony rings and dome shells.
+
+type Internals = Record<string, THREE.InstancedMesh>;
+
+describe('near fade maths', () => {
+  it('hides everything within the cab radius and draws everything past the fade', () => {
+    expect(nearFade(0)).toBe(0);
+    expect(nearFade(0.5)).toBe(0); // a germ half a metre from the seat
+    expect(nearFade(CAB_NEAR_FADE_M.hidden)).toBe(0);
+    expect(nearFade((CAB_NEAR_FADE_M.hidden + CAB_NEAR_FADE_M.full) / 2)).toBeCloseTo(0.5);
+    expect(nearFade(CAB_NEAR_FADE_M.full)).toBe(1);
+    expect(nearFade(5)).toBe(1); // normal range: whole
+    // The cab's shell reaches about 0.9 m from the eye; the fade has fully hidden a fragment before that.
+    expect(CAB_NEAR_FADE_M.hidden).toBeGreaterThan(0.9);
+  });
+
+  it('fades a dome shell out before the eye reaches its rim, and draws it whole from a distance', () => {
+    const r = 3;
+    expect(domeShellFade(r + DOME_FADE_M.full + 1, r)).toBe(1);
+    expect(domeShellFade(r + DOME_FADE_M.full, r)).toBe(1);
+    expect(domeShellFade(r + DOME_FADE_M.hidden, r)).toBe(0);
+    expect(domeShellFade(r, r)).toBe(0);
+    expect(domeShellFade(0, r)).toBe(0); // inside the footprint
+    const mid = domeShellFade(r + (DOME_FADE_M.full + DOME_FADE_M.hidden) / 2, r);
+    expect(mid).toBeGreaterThan(0.3);
+    expect(mid).toBeLessThan(0.7);
+    // The eye (1 m up) meets a shell of this height inside the rim, well after the fade has ended.
+    expect(DOME_FADE_M.hidden).toBeGreaterThan(0);
+  });
+});
+
+describe('the close-up pass on an entity batch', () => {
+  it('patches each faded batch material once, at its anchor, behind a switch that is off at the table', () => {
+    const fx = new EntityBatchRenderer();
+    const before = new Map<string, string>();
+    for (const k of NEAR_FADE_LIT) {
+      const m = (fx as unknown as Internals)[k].material as THREE.ShaderMaterial;
+      expect(occurrences(m.fragmentShader, NEAR_FADE_PATCH[0].anchor), k).toBe(1);
+      before.set(k, m.fragmentShader);
+    }
+    const pass = new CabCloseUp(fx);
+    for (const k of NEAR_FADE_LIT) {
+      const m = (fx as unknown as Internals)[k].material as THREE.ShaderMaterial;
+      expect(occurrences(m.fragmentShader, 'questNearFade(vWorldPos) <= questDither()'), k).toBe(1);
+      expect(m.fragmentShader.replace(NEAR_FADE_PATCH[0].before, '').replace(NEAR_FADE_PATCH[0].after, ''), k).toBe(before.get(k));
+      expect(m.uniforms.uQuestNear).toBe(pass.near);
+    }
+    for (const k of NEAR_FADE_BASIC) {
+      const m = (fx as unknown as Internals)[k].material as THREE.Material;
+      expect(m.customProgramCacheKey(), k).toMatch(/^quest-near-fade-/);
+    }
+    expect(pass.near.value.x).toBe(0);
+    pass.setCab(true);
+    expect(pass.near.value.x).toBe(1);
+    pass.setCab(false);
+    expect(pass.near.value.x).toBe(0);
+  });
+
+  it('swaps in the cab sparks and tufts, and puts back the batch’s very own geometry and material at the table', () => {
+    const fx = new EntityBatchRenderer();
+    const i = fx as unknown as Internals;
+    const table = { pg: i.particleInst.geometry, pm: i.particleInst.material, tg: i.bristleTuftInst.geometry };
+    const pass = new CabCloseUp(fx);
+    pass.setCab(true);
+    expect(i.particleInst.geometry).not.toBe(table.pg);
+    expect(i.particleInst.material).not.toBe(table.pm);
+    expect(i.bristleTuftInst.geometry).not.toBe(table.tg);
+    // The cab's tuft is taller for its width than the flat game's.
+    const box = (g: THREE.BufferGeometry) => (g.computeBoundingBox(), g.boundingBox!);
+    const aspect = (g: THREE.BufferGeometry) => {
+      const b = box(g);
+      return (b.max.y - b.min.y) / (b.max.x - b.min.x);
+    };
+    expect(aspect(i.bristleTuftInst.geometry)).toBeGreaterThan(aspect(table.tg) * 1.4);
+    pass.setCab(false);
+    expect(i.particleInst.geometry).toBe(table.pg);
+    expect(i.particleInst.material).toBe(table.pm);
+    expect(i.bristleTuftInst.geometry).toBe(table.tg);
+  });
+
+  it('leaves HYDRA-1’s own contact shadow off the enamel in the cab only', () => {
+    const pass = new CabCloseUp(new EntityBatchRenderer());
+    const spots = [new THREE.Vector3(1, 1, 1), new THREE.Vector3(2, 2, 2), new THREE.Vector3(3, 3, 3)];
+    expect(pass.contactShadows(spots, 3)).toEqual({ list: spots, count: 3 });
+    pass.setCab(true);
+    const cab = pass.contactShadows(spots, 3);
+    expect(cab.count).toBe(2);
+    expect(cab.list[0]).toBe(spots[1]);
+  });
+});
+
+describe('colony rings and dome shells in a mounted city', () => {
+  it('rings each colony still to restore, two metres across, only in the cab', () => {
+    const stage = new QuestStage();
+    const city = stage.mount(PLAYABLE_CARTRIDGES.world_1, createDefaultSave());
+    const frame = { nowSec: 0, frameDt: 0, eye: { x: 30, y: 1, z: 20 }, metresPerUnit: 1, reducedMotion: false };
+    stage.update({ ...frame, view: 'table' });
+    expect(stage.closeUp.rings.visible).toBe(false);
+    stage.setCabView(true);
+    stage.update({ ...frame, view: 'cab' });
+    const open = city.session.sites.filter((s) => !s.restored);
+    expect(open.length).toBeGreaterThan(0);
+    expect(stage.closeUp.rings.count).toBe(Math.min(16, open.length));
+    for (const r of stage.closeUp.drawnState.rings) expect(r.radius * 2).toBeCloseTo(COLONY_RING_DIAMETER_M);
+    expect(stage.closeUp.rings.visible).toBe(true);
+    // At another scale the ring is still two metres across.
+    stage.update({ ...frame, view: 'cab', metresPerUnit: 0.8 });
+    for (const r of stage.closeUp.drawnState.rings) expect(r.radius * 2 * 0.8).toBeCloseTo(COLONY_RING_DIAMETER_M);
+    stage.setCabView(false);
+    stage.update({ ...frame, view: 'table' });
+    expect(stage.closeUp.rings.visible).toBe(false);
+    stage.dispose();
+  });
+
+  it('stands a shell over each of Aurora’s domes that reads the enamel’s own grid, fading as the eye comes up to it', () => {
+    const stage = new QuestStage();
+    const aurora = Object.values(PLAYABLE_CARTRIDGES).find((c) => (c.epsDomes?.length ?? 0) > 0)!;
+    expect(aurora).toBeTruthy();
+    const city = stage.mount(aurora, createDefaultSave());
+    const domes = stage.closeUp.domes;
+    const mat = domes.material as THREE.ShaderMaterial;
+    expect(mat.uniforms.uSurfaceTex).toBe(city.enamel.material.uniforms.uSurfaceTex);
+    expect(mat.uniforms.uWorldSize).toBe(city.enamel.material.uniforms.uWorldSize);
+    stage.setCabView(true);
+    const d = aurora.epsDomes![0];
+    const at = (x: number, z: number) => stage.update({ nowSec: 0, frameDt: 0, eye: { x, y: 1, z }, metresPerUnit: 1, view: 'cab', reducedMotion: false });
+    at(d.cx, d.cz + d.radius + 6);
+    expect(domes.count).toBe(aurora.epsDomes!.length);
+    expect(stage.closeUp.drawnState.domeFades[0]).toBe(1);
+    expect(domes.visible).toBe(true);
+    // The shell stands over the dome, as wide as its footprint.
+    const m = new THREE.Matrix4();
+    domes.getMatrixAt(0, m);
+    const p = new THREE.Vector3();
+    const s = new THREE.Vector3();
+    m.decompose(p, new THREE.Quaternion(), s);
+    expect(p.x).toBeCloseTo(d.cx);
+    expect(p.z).toBeCloseTo(d.cz);
+    expect(s.x).toBeCloseTo(d.radius);
+    at(d.cx, d.cz);
+    expect(stage.closeUp.drawnState.domeFades[0]).toBe(0);
+    expect(domes.boundingSphere).toBeTruthy();
+    stage.dispose();
+  });
+});

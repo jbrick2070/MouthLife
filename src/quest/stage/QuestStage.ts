@@ -35,6 +35,7 @@ import type { MouthLifeSaveV2, WorldCartridge } from '../../engine/types';
 import type { Box3Like, Vec3 } from '../rig';
 import { sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
 import { moundPopBurst, wireBursts } from './bursts';
+import { CabCloseUp } from './closeUp';
 import { PlaqueMounds } from './mounds';
 import { cockpitDepthCue } from './cockpitLook';
 import { applyStreetPatch, setStreetScale, type StreetUniforms } from './streetShader';
@@ -111,6 +112,8 @@ export class QuestStage {
   readonly entities = new EntityBatchRenderer();
   /** The cab's low plaque mounds (one instanced draw, in the entities group; hidden at the table). */
   readonly mounds = new PlaqueMounds();
+  /** The entity close-up pass for the cab (closeUp.ts): patched before anything is compiled. */
+  readonly closeUp: CabCloseUp;
   private mounted: MountedCity | null = null;
   private readonly sealStartSec: number[] = [];
   private foam: FoamSample[] = [];
@@ -148,6 +151,8 @@ export class QuestStage {
     }
     // The mounds keep their own bounds true every frame they change (mounds.ts), so they may be culled.
     this.mounds.mesh.frustumCulled = true;
+    this.closeUp = new CabCloseUp(this.entities);
+    arcadeEntitiesGroup.add(...this.closeUp.meshes);
   }
 
   get city(): MountedCity | null {
@@ -178,6 +183,7 @@ export class QuestStage {
     const { hull, dome } = this.probeShell();
     if (hull) hull.visible = !cab;
     if (dome) dome.visible = !cab;
+    this.closeUp.setCab(cab);
   }
 
   /**
@@ -201,6 +207,7 @@ export class QuestStage {
     this.foam = [];
     this.foamCursor = 0;
     this.mounds.reset();
+    this.closeUp.mount(cartridge, city.enamel.material.uniforms);
     this.mounds.setPalette(cartridge.palette.pellicleSlimeHex, cartridge.palette.matureBiofilmHex);
     this.mounted = city;
     this.entities.arcadeEntitiesGroup.visible = true;
@@ -301,6 +308,7 @@ export class QuestStage {
   dispose(): void {
     this.unmount();
     this.noShadow.dispose();
+    this.closeUp.dispose();
     this.entities.dispose();
     const seen = new Set<{ dispose(): void }>();
     for (const g of [this.entities.arcadeEntitiesGroup, this.entities.sharedFxGroup]) {
@@ -376,11 +384,23 @@ export class QuestStage {
       reducedMotion: frame.reducedMotion,
       companionVisible: false,
     });
-    enamel.setContactShadows(this.entities.contactShadows, this.entities.contactShadowCount);
+    const ground = (x: number, z: number) => sampleTerrainHeight(cartridge, x, z);
+    // The cab's close-up looks, over the batch's own update (rings, domes, the near fade's scale).
+    this.closeUp.update({
+      cab: frame.view === 'cab',
+      metresPerUnit: frame.metresPerUnit,
+      eye: frame.eye,
+      session,
+      cartridge,
+      terrainY: ground,
+      nowSec,
+      reducedMotion: frame.reducedMotion,
+    });
+    const shadows = this.closeUp.contactShadows(this.entities.contactShadows, this.entities.contactShadowCount);
+    enamel.setContactShadows(shadows.list, shadows.count);
     enamel.setRinseWash(0, 0);
 
     // The cab's plaque mounds near the eye; one shown mound scrubbed clean pops once, at its cell.
-    const ground = (x: number, z: number) => sampleTerrainHeight(cartridge, x, z);
     result.moundPops = this.mounds.update({
       grid: session.grid,
       eye: frame.eye,
