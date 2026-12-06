@@ -143,10 +143,15 @@ export function moundPops(
   return out;
 }
 
-/** A mound's footprint radius and height (metres) for a cell's density: low lumps, about two thirds as tall as wide. */
-export function moundSize(density: number): { radius: number; height: number } {
+/**
+ * A mound's footprint radius and height (metres) for a cell's density: low lumps, about two thirds as
+ * tall as wide. Written into `out` (the frame passes its own scratch object, so nothing is allocated).
+ */
+export function moundSize(density: number, out: { radius: number; height: number } = { radius: 0, height: 0 }): { radius: number; height: number } {
   const t = Math.max(0, Math.min(1, density));
-  return { radius: 0.1 + 0.12 * t, height: 0.065 + 0.095 * t };
+  out.radius = 0.1 + 0.12 * t;
+  out.height = 0.065 + 0.095 * t;
+  return out;
 }
 
 /**
@@ -165,11 +170,15 @@ const smooth01 = (a: number, b: number, x: number) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
-export function moundLook(distM: number, edgeM: number): { fade: number; scale: number } {
-  const fade = 1 - smooth01(edgeM - MOUND_FADE_IN_M, edgeM, distM);
+export function moundLook(distM: number, edgeM: number, out: { fade: number; scale: number } = { fade: 0, scale: 0 }): { fade: number; scale: number } {
   const near = MOUND_NEAR_SCALE + (1 - MOUND_NEAR_SCALE) * smooth01(MOUND_NEAR_SCALE_M[0], MOUND_NEAR_SCALE_M[1], distM);
-  return { fade, scale: near * smooth01(MOUND_NEAR_FADE_M.hidden, MOUND_NEAR_FADE_M.full, distM) };
+  out.fade = 1 - smooth01(edgeM - MOUND_FADE_IN_M, edgeM, distM);
+  out.scale = near * smooth01(MOUND_NEAR_FADE_M.hidden, MOUND_NEAR_FADE_M.full, distM);
+  return out;
 }
+
+/** What update() hands back at the table: always this one empty list. */
+const NO_POPS: { cell: number; x: number; z: number }[] = [];
 
 /**
  * A unit lump: a smooth bell (height 1, foot radius 1) whose foot meets the ground tangentially, so it
@@ -286,6 +295,9 @@ export class PlaqueMounds {
   private readonly pops: { cell: number; x: number; z: number }[] = [];
   private readonly popPool: { cell: number; x: number; z: number }[] = [];
   private readonly dummy = new THREE.Object3D();
+  /** Scratch for each mound's size and look (update() writes them for every mound; nothing new per mound). */
+  private readonly size = { radius: 0, height: 0 };
+  private readonly lookNow = { fade: 0, scale: 0 };
   /** The most mounds ever drawn at once (for the test hook). */
   maxCount = 0;
 
@@ -346,12 +358,16 @@ export class PlaqueMounds {
     return [...this.shown].map(([cell, p]) => ({ cell, x: p.x, z: p.z }));
   }
 
-  /** One frame: the pops (cells scrubbed clean while shown) are returned for the caller to burst. */
+  /**
+   * One frame: the pops (cells scrubbed clean while shown) are returned for the caller to burst. It
+   * allocates nothing: the sites, pops, maps and per-mound scratch are reused, the list returned is the
+   * pooled pop list (or, at the table, one shared empty list), and each mound's distance is measured once.
+   */
   update(f: MoundFrame): { cell: number; x: number; z: number }[] {
     if (!f.inCab) {
       this.mesh.visible = false;
       if (this.shown.size > 0) this.reset();
-      return [];
+      return NO_POPS;
     }
     const radius = MOUND_RADIUS_M / f.metresPerUnit;
     const pops = moundPops(f.grid, this.shown, f.eye, radius, this.pops, this.popPool);
@@ -363,16 +379,24 @@ export class PlaqueMounds {
     // The outer edge the mounds fade in toward: 12 m, or the farthest one kept where the cap stops short.
     let edgeM = MOUND_RADIUS_M;
     if (sites.length >= MOUND_CAP) {
-      let far = 0;
-      for (let i = 0; i < sites.length; i++) far = Math.max(far, Math.hypot(sites[i].x - f.eye.x, sites[i].z - f.eye.z));
-      edgeM = Math.min(edgeM, far * f.metresPerUnit);
+      // The farthest kept mound, by squared distance (one square root, after the loop).
+      let far2 = 0;
+      for (let i = 0; i < sites.length; i++) {
+        const dx = sites[i].x - f.eye.x;
+        const dz = sites[i].z - f.eye.z;
+        far2 = Math.max(far2, dx * dx + dz * dz);
+      }
+      edgeM = Math.min(edgeM, Math.sqrt(far2) * f.metresPerUnit);
     }
     const look = this.look.array as Float32Array;
+    const size = this.size;
+    const lk = this.lookNow;
     for (let i = 0; i < sites.length; i++) {
       const s = sites[i];
-      const size = moundSize(s.density);
-      const { fade, scale: near } = moundLook(Math.hypot(s.x - f.eye.x, s.z - f.eye.z) * f.metresPerUnit, edgeM);
-      const k = near * scale;
+      moundSize(s.density, size);
+      moundLook(Math.hypot(s.x - f.eye.x, s.z - f.eye.z) * f.metresPerUnit, edgeM, lk);
+      const fade = lk.fade;
+      const k = lk.scale * scale;
       this.dummy.position.set(s.x, f.terrainY(s.x, s.z) - 0.01 * scale, s.z);
       this.dummy.rotation.set(0, (s.cell % 7) * 0.9, 0);
       this.dummy.scale.set(size.radius * k * (1 + (s.cell % 3) * 0.12), size.height * k, size.radius * k);

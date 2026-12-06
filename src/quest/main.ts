@@ -252,6 +252,8 @@ export interface QuestTestHook {
   liveSparks(): { slot: number; x: number; y: number; z: number; size: number }[];
   /** Test only: draws only the particle in this slot (every other spark and mote left out), or all again (null). */
   soloSpark(slot: number | null): void;
+  /** Test only: leaves bristle tuft `i` out of the picture (every other tuft drawn), or all drawn again (null). */
+  hideTuft(i: number | null): void;
   /** One near-faded entity batch's drawn instances: index, centre (cartridge units), largest scale and the heading of its local x axis on the ground (rad, 0 = east; a bridge's length); none while the batch is hidden. */
   entitySpots(name: QuestFadeBatch): { i: number; x: number; y: number; z: number; size: number; axis: number }[];
   /** Test only: the cab's sparks and motes drawn without their near fade (false) or with it again (true); the cab must be on. */
@@ -569,6 +571,8 @@ const q3bLog = {
   hidden: new Map<string, { objects: THREE.Object3D[]; was: boolean[] }>(),
   /** The one particle slot drawn (soloSpark), or null for all. */
   soloSpark: null as number | null,
+  /** The one bristle tuft left out (hideTuft), or null for none. */
+  hiddenTuft: null as number | null,
   /** The cab sparks' near fade while sparkNearFade(false) has it off, to give back. */
   sparkFade: null as THREE.Vector2 | null,
 };
@@ -1147,6 +1151,12 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           const empty = new THREE.Matrix4().makeScale(0, 0, 0);
           for (let i = 0; i < inst.count; i++) if (i !== q3bLog.soloSpark) inst.setMatrixAt(i, empty);
           inst.instanceMatrix.needsUpdate = true;
+        }
+        if (q3bLog.hiddenTuft !== null) {
+          // The batch rewrites the tufts' matrices each frame; this frame, the one is emptied.
+          const tufts = (stage.entities as unknown as { bristleTuftInst: THREE.InstancedMesh }).bristleTuftInst;
+          tufts.setMatrixAt(q3bLog.hiddenTuft, new THREE.Matrix4().makeScale(0, 0, 0));
+          tufts.instanceMatrix.needsUpdate = true;
         }
       }
     } else {
@@ -1933,6 +1943,9 @@ if (TEST_HOOKS) {
         if (p.active && !p.ambient) out.push({ slot, x: p.x, y: p.y, z: p.z, size: p.size });
       });
       return out;
+    },
+    hideTuft(i: number | null) {
+      q3bLog.hiddenTuft = i;
     },
     soloSpark(slot: number | null) {
       q3bLog.soloSpark = slot;

@@ -156,6 +156,25 @@ describe('QuestStage', () => {
     expect(stage.city).toBeNull();
   });
 
+  it('unmounting lets go of the last city’s session, cartridge and grid held by the reused frames', () => {
+    const city = stage.mount(PLAYABLE_CARTRIDGES.world_1, createDefaultSave());
+    const fit = fitFor(city);
+    stage.update({ nowSec: 1, frameDt: 0.02, eye: roomToCartridge(fit, seatedEye(fit)), metresPerUnit: fit.metresPerUnit, reducedMotion: false });
+    const frames = stage as unknown as {
+      entityFrame: { session: unknown };
+      closeUpFrame: { session: unknown; cartridge: unknown };
+      moundFrame: { grid: unknown };
+    };
+    expect(frames.entityFrame.session).toBeTruthy();
+    expect(frames.closeUpFrame.cartridge).toBeTruthy();
+    expect(frames.moundFrame.grid).toBeTruthy();
+    stage.unmount();
+    expect(frames.entityFrame.session).toBeNull();
+    expect(frames.closeUpFrame.session).toBeNull();
+    expect(frames.closeUpFrame.cartridge).toBeNull();
+    expect(frames.moundFrame.grid).toBeNull();
+  });
+
   it('a city with no skyline drawing mounts, updates, measures and switches away cleanly', () => {
     const city = stage.mount(FUTURE_CITY, createDefaultSave());
     expect(city.skyline.group.children).toEqual([]);

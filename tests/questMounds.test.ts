@@ -192,6 +192,37 @@ describe('mound frames allocate nothing new', () => {
     expect(pops2).toHaveLength(2);
     expect(objs.slice(0, 2)).toEqual(expect.arrayContaining([pops2[0]]));
   });
+
+  it('fills the size and look out-parameters in place, measures each mound once, and hands back one empty list at the table', () => {
+    const size = { radius: 0, height: 0 };
+    expect(moundSize(0.8, size)).toBe(size);
+    expect(size.radius).toBeCloseTo(moundSize(0.8).radius, 9);
+    const look = { fade: 0, scale: 0 };
+    expect(moundLook(3, 12, look)).toBe(look);
+    expect(look.scale).toBeCloseTo(moundLook(3, 12).scale, 9);
+    const g = grid(0.8);
+    const m = new PlaqueMounds();
+    const f = { grid: g, eye: { x: 30, z: 20 }, metresPerUnit: 1, terrainY: flat, inCab: true };
+    m.update(f);
+    const n = m.mesh.count;
+    expect(n).toBeGreaterThan(100);
+    // One distance per drawn mound, not two (the cap edge is worked out from squared distances).
+    const realHypot = Math.hypot;
+    let calls = 0;
+    Math.hypot = (...a: number[]) => { calls++; return realHypot(...a); };
+    try {
+      m.update(f);
+    } finally {
+      Math.hypot = realHypot;
+    }
+    expect(calls).toBeLessThanOrEqual(m.mesh.count);
+    expect(m.mesh.count).toBe(n);
+    const table = { ...f, inCab: false };
+    const a = m.update(table);
+    const b = m.update(table);
+    expect(a).toHaveLength(0);
+    expect(b).toBe(a);
+  });
 });
 
 describe('mound look', () => {

@@ -355,6 +355,11 @@ export class QuestStage {
     this.mounted?.dispose();
     this.mounted = null;
     this.entities.arcadeEntitiesGroup.visible = false;
+    // The reused frame objects drop the old city's session, cartridge and grid, so they can be freed.
+    this.entityFrame.session = null as unknown as WorldSession;
+    this.closeUpFrame.session = null as unknown as WorldSession;
+    this.closeUpFrame.cartridge = null as unknown as WorldCartridge;
+    this.moundFrame.grid = null as unknown as MoundGrid;
   }
 
   /**
