@@ -35,6 +35,7 @@ import type { MouthLifeSaveV2, WorldCartridge } from '../../engine/types';
 import type { Box3Like, Vec3 } from '../rig';
 import { sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
 import { moundPopBurst, wireBursts } from './bursts';
+import { CabSkyline } from './cabSkyline';
 import { CabCloseUp } from './closeUp';
 import { PlaqueMounds } from './mounds';
 import { cockpitDepthCue } from './cockpitLook';
@@ -51,6 +52,8 @@ export interface MountedCity {
   /** The stage group (board, gum, and the skyline inside it): always at identity. */
   readonly group: THREE.Group;
   readonly skyline: CitySkylineBackdrop;
+  /** The cab's solid skyline (cabSkyline.ts), drawn with the backdrop's own materials; empty without art. */
+  readonly cabSkyline: CabSkyline;
   /** Enamel and every gingiva material: the ones that read the oral lighting uniforms. */
   readonly materials: readonly THREE.ShaderMaterial[];
   /** The street detail patch's own uniforms on the enamel (streetShader.ts). */
@@ -121,6 +124,8 @@ export class QuestStage {
   private foamEmitTimer = 0;
   /** The enamel's street detail in the cab (a test toggle turns it off to compare pictures). */
   streetDetail = true;
+  /** The view drawn now: the cab (true) or the table. */
+  private cabView = false;
   /**
    * A 1x1 depth texture standing in for the sun's shadow map, which Q1 does not draw. The shaders
    * skip the lookup while uSunShadow.x is 0, but WebGL still requires a depth texture with
@@ -184,6 +189,13 @@ export class QuestStage {
     if (hull) hull.visible = !cab;
     if (dome) dome.visible = !cab;
     this.closeUp.setCab(cab);
+    this.cabView = cab;
+    const city = this.mounted;
+    if (city) {
+      // The cab's solid skyline in place of the flat backdrop (whose update still drives the lights).
+      city.skyline.group.visible = !cab;
+      city.cabSkyline.group.visible = cab;
+    }
   }
 
   /**
@@ -211,6 +223,7 @@ export class QuestStage {
     this.mounds.setPalette(cartridge.palette.pellicleSlimeHex, cartridge.palette.matureBiofilmHex);
     this.mounted = city;
     this.entities.arcadeEntitiesGroup.visible = true;
+    this.setCabView(this.cabView);
     return city;
   }
 
@@ -251,6 +264,11 @@ export class QuestStage {
     skyline.group.userData[NO_SUN_SHADOW] = true;
     const skyBox = new THREE.Box3().setFromObject(skyline.group);
     stage.group.add(skyline.group);
+    const cabSkyline = new CabSkyline(cartridge, skyline);
+    owned.push(cabSkyline);
+    cabSkyline.group.userData[NO_SUN_SHADOW] = true;
+    cabSkyline.group.visible = false;
+    stage.group.add(cabSkyline.group);
     // three.js builds an XR frame's culling frustum from both eyes' positions in world units but
     // their near planes in metres, which goes wrong under the rig's 30-60x scale and culls the whole
     // board. The city is a handful of draws that are always in view, so it is never culled.
@@ -278,6 +296,7 @@ export class QuestStage {
       enamel,
       group: stage.group,
       skyline,
+      cabSkyline,
       materials,
       street,
       boardBox,
@@ -287,6 +306,7 @@ export class QuestStage {
         session.setRunning(false);
         bus.clearAll();
         root.remove(stage.group);
+        cabSkyline.dispose();
         skyline.dispose();
         stage.dispose();
         enamel.dispose();
@@ -335,6 +355,7 @@ export class QuestStage {
     const { session, enamel, cartridge } = city;
     const { nowSec, frameDt } = frame;
     city.skyline.update(frameDt, nowSec, session, frame.reducedMotion);
+    city.cabSkyline.update(nowSec, frame.reducedMotion);
     if (session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode)) enamel.markTextureNeedsUpdate();
 
     // SceneManager.renderFrame 765-783: the waves' progress and strength from the session.
