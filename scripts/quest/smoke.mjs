@@ -1,4 +1,4 @@
-// Browser smoke check for MouthLife for Quest (slices Q0 and Q1, docs/quest-plan.md §3.5). Not part of
+// Browser smoke check for MouthLife for Quest (slices Q0, Q1 and Q2, docs/quest-plan.md §3.5). Not part of
 // `npm test`: it needs Playwright, which is not a dependency of the game (see the top of
 // scripts/ms-store/browser.mjs).
 //
@@ -30,6 +30,24 @@
 // the session shows the board, not the sky, where the left eye projects its centre.
 // Q1, without the hook (dist): the picker takes the pointer and every city draws a table that differs
 // from the sky and from the city before it.
+// The Q1 rendering rounds hold the sim (the hook's holdSim), so nothing plays while they look.
+//
+// Q2, with the hook (dev and dist-test): in a VR session on a fresh, held Toronto run, the emulated
+// right controller's own target ray aims at a known off-centre board point; B at an empty meter is
+// taken by the sim and fires nothing; the left trigger and X each disclose (the event at HYDRA-1, the
+// shader's wave from the same origin, dye on screen inside the wave and none far outside); one patch
+// is driven to with the brush off, scrubbed at rest, and checked in the sim and on screen with HYDRA-1
+// driven clear and its foam gone (a control patch stays as it was); a fresh run is swept with the
+// emulated stick and right trigger (the autopilot of tests/questDrive.test.ts, run in the page, only
+// moving the controllers) until zone 1 seals, and the goal line ("Restore 10 colonies" to "Restore 7"),
+// zone bar segment 1 and zone 1's skyline lights change on screen (segment 3 and zone 2's lights as
+// controls); a Floss Zip with no aim point through the north alley zips, its beam's ends are the sim's
+// endpoints and its pixels lie along the shader's curve (not beside it), and HYDRA-1 lands at the far
+// mouth; B at a full meter fires the Surge (event, origin, the ring on screen); the save holds only
+// `mouthlife_quest_` keys. In the preview, W and D drive HYDRA-1 away from the camera and to its
+// right, R discloses and Q at an empty meter does nothing, and the panel in German (a longer line)
+// fits its card. Dist (no hook): W and D held change screen regions taller and wider than they are
+// across, and no key held changes far less.
 //
 // Deliberate deviations from the Q0 brief, agreed in review:
 // - The published build has no test hook, so --dist judges drawing from a screenshot: the table's
@@ -298,6 +316,8 @@ async function boardRect(page, cartridge) {
 
 /** Every city in the picker, with the hook: identity, drawing, visible plaque, then GPU memory. */
 async function cityRounds(page, label, expectCities) {
+  // Rendering checks, not play: the sim is held so every city is looked at in its starting state.
+  await page.evaluate(() => window.__MOUTHLIFE_QUEST__.holdSim(true));
   await checkPickerTakesPointer(page, label);
   const ids = await page.evaluate(() => window.__MOUTHLIFE_QUEST__.cities);
   check(`${label}: picker lists every registry city and the test city`, JSON.stringify(ids) === JSON.stringify(expectCities), ids.join(' '));
@@ -378,6 +398,7 @@ const skylineWorld = (x, y) => ({ x, y: -0.35 + y * Math.cos(0.5), z: 2.2 - y * 
 
 /** Toronto from the front, at 45 degrees and from behind: the skyline draws and holds still. */
 async function viewRounds(page, label) {
+  await page.evaluate(() => window.__MOUTHLIFE_QUEST__.holdSim(true));
   await pickCity(page, 'world_1');
   if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__.cityId === 'world_1', null, `${label}: Toronto mounted for the views`))) return;
   await settle(page, 6);
@@ -467,6 +488,739 @@ async function vrCityChecks(page, label, previewCalls) {
   const at = { x: ((L.ndc[0].x + 1) / 2) * VIEWPORT.width, y: ((1 - L.ndc[0].y) / 2) * VIEWPORT.height };
   const [centre, sky] = await measure(page, png, [box(at, 4), { x0: 400, y0: 10, x1: 560, y1: 40 }]);
   check(`${label}: IWER's view shows the board at its centre's projection`, colourDistance(centre.mean, sky.mean) >= 60, `rgb(${centre.mean}) vs sky rgb(${sky.mean})`);
+}
+
+// ---- Q2: driving HYDRA-1 (the hook in dev and the test build; a screenshot check in the published build) ----
+
+/** The scripted driver shared with tests/questDrive.test.ts, as page script (its exports dropped). */
+const AUTOPILOT_SRC = readFileSync(join(ROOT, 'scripts/quest/autopilot.mjs'), 'utf8').replace(/^export /gm, '');
+
+/**
+ * In-page: the autopilot and a driver that sets the emulated controllers every animation frame from
+ * the hook's probe position, as a player's thumb would: the left stick toward a point or along a
+ * zone sweep, the right trigger held when scrubbing. Only the controllers move; the game reads them.
+ */
+function driverSource() {
+  return `(() => {
+    ${AUTOPILOT_SRC}
+    const q = () => window.__MOUTHLIFE_QUEST__;
+    const dev = () => window.__MOUTHLIFE_IWER__;
+    const clamp = (v) => Math.max(-1, Math.min(1, v));
+    let job = null;
+    const set = (x, y, scrub) => {
+      dev().controllers.left.updateAxes('thumbstick', clamp(x), clamp(y));
+      dev().controllers.right.updateButtonValue('trigger', scrub ? 1 : 0);
+    };
+    const tick = () => {
+      if (job) {
+        const s = q().sim;
+        const forward = q().input.latchedForward ?? { x: 0, z: -1 };
+        let stick = { x: 0, y: 0 };
+        if (s && s.running && !s.held.sim && !s.zipping) {
+          if (job.kind === 'goto') {
+            const d = Math.hypot(job.target.x - s.probe.x, job.target.z - s.probe.z);
+            if (d < job.reach) job.arrived = true;
+            else {
+              // Ease off near the point (past the 0.18 dead zone), so HYDRA-1 stops on it.
+              const k = 0.2 + 0.8 * Math.min(1, d / 1.4);
+              const full = stickToward(s.probe, job.target, forward);
+              stick = { x: full.x * k, y: full.y * k };
+            }
+          } else {
+            stick = job.sweeper.stick(s.probe, forward);
+          }
+        }
+        set(stick.x, stick.y, job.scrub);
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    window.__questDriver = {
+      goto(target, { scrub = false, reach = 0.3 } = {}) {
+        job = { kind: 'goto', target, scrub, reach, arrived: false };
+      },
+      sweep(cartridge, zone, { scrub = true } = {}) {
+        const grid = () => q().densityGrid();
+        job = { kind: 'sweep', scrub, sweeper: new ZoneSweeper(cartridge, zone, grid, { spacing: 1.2, margin: 0.6 }) };
+      },
+      stop() {
+        job = null;
+        set(0, 0, false);
+      },
+      get arrived() {
+        return job?.arrived ?? false;
+      },
+    };
+  })()`;
+}
+
+/** The cartridge fields the autopilot reads (zone bounds, playable boxes, helper sites). */
+const autopilotCartridge = (page) =>
+  page.evaluate(() => window.__MOUTHLIFE_QUEST__.autopilotCartridge());
+
+const q2 = (page, fn, arg) => page.evaluate(fn, arg);
+const sim = (page) => q2(page, () => window.__MOUTHLIFE_QUEST__.sim);
+const events = (page) => q2(page, () => window.__MOUTHLIFE_QUEST__.events);
+
+/** Waits until `n` more XR frames have been drawn. */
+async function xrFrames(page, n = 3) {
+  const start = await q2(page, () => window.__MOUTHLIFE_QUEST__.xrFrames);
+  await page.waitForFunction((m) => window.__MOUTHLIFE_QUEST__.xrFrames >= m, start + n, { timeout: 20000, polling: 'raf' });
+}
+
+/** Presses and lets go of one emulated controller button, held for a few XR frames. */
+async function press(page, hand, id) {
+  await q2(page, ({ hand, id }) => window.__MOUTHLIFE_IWER__.controllers[hand].updateButtonValue(id, 1), { hand, id });
+  await xrFrames(page, 3);
+  await q2(page, ({ hand, id }) => window.__MOUTHLIFE_IWER__.controllers[hand].updateButtonValue(id, 0), { hand, id });
+  await xrFrames(page, 3);
+}
+
+/** Polls `cond(page)` (node side) every 100 ms until true or `ms` pass. */
+async function until(cond, ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await cond()) return true;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return false;
+}
+
+/** Cartridge points to pixels in the left eye's view (what IWER shows on the page). */
+async function eyePx(page, pts) {
+  const eyes = await q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrEyes(pts), pts);
+  return eyes[0].ndc.map((n) => ({ x: ((n.x + 1) / 2) * VIEWPORT.width, y: ((1 - n.y) / 2) * VIEWPORT.height, inView: Math.abs(n.x) <= 1 && Math.abs(n.y) <= 1 && n.z > -1 && n.z < 1 }));
+}
+
+/** The pixel box of a set of cartridge points in the left eye, shrunk by `inset` pixels. */
+async function eyeBox(page, pts, inset = 0) {
+  const px = await eyePx(page, pts);
+  const xs = px.map((p) => p.x);
+  const ys = px.map((p) => p.y);
+  return { x0: Math.min(...xs) + inset, y0: Math.min(...ys) + inset, x1: Math.max(...xs) - inset, y1: Math.max(...ys) - inset, inView: px.every((p) => p.inView) };
+}
+
+/** A box on the world panel (fractions u, v) as cartridge points: its four corners. */
+function panelPoints(corners, b) {
+  const [tl, tr, br, bl] = corners;
+  const at = (u, v) => {
+    const top = { x: tl.x + (tr.x - tl.x) * u, y: tl.y + (tr.y - tl.y) * u, z: tl.z + (tr.z - tl.z) * u };
+    const bot = { x: bl.x + (br.x - bl.x) * u, y: bl.y + (br.y - bl.y) * u, z: bl.z + (br.z - bl.z) * u };
+    return { x: top.x + (bot.x - top.x) * v, y: top.y + (bot.y - top.y) * v, z: top.z + (bot.z - top.z) * v };
+  };
+  return [at(b.u0, b.v0), at(b.u1, b.v0), at(b.u1, b.v1), at(b.u0, b.v1)];
+}
+
+/** The skyline lights' pixel boxes in the left eye, by zone (a light belongs to the zone its centre's x is in). */
+async function skylineBoxes(page, zones) {
+  const lights = await q2(page, () => window.__MOUTHLIFE_QUEST__.skylineLights());
+  const out = zones.map(() => []);
+  for (const l of lights) {
+    const cx = (l.min.x + l.max.x) / 2;
+    const zi = zones.findIndex((z) => cx >= z.minX && cx < z.maxX);
+    if (zi < 0) continue;
+    const corners = [];
+    for (const x of [l.min.x, l.max.x]) for (const y of [l.min.y, l.max.y]) for (const z of [l.min.z, l.max.z]) corners.push({ x, y, z });
+    const b = await eyeBox(page, corners);
+    if (b.inView && b.x1 - b.x0 >= 1 && b.y1 - b.y0 >= 1) out[zi].push({ ...b, level: l.level });
+  }
+  return out;
+}
+
+/** Mean colour change of each box between two screenshots (sum of channel differences). */
+async function boxChange(page, pngA, pngB, rects) {
+  const a = await measure(page, pngA, rects);
+  const b = await measure(page, pngB, rects);
+  return rects.map((_r, i) => colourDistance(a[i].mean, b[i].mean));
+}
+
+/** The largest single-pixel colour change inside each box between two screenshots. */
+async function maxChange(page, pngA, pngB, rects) {
+  return page.evaluate(
+    async ({ a, b, rects }) => {
+      const load = async (b64) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${b64}`;
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = img.width;
+        c.height = img.height;
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0);
+        return { d: g.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height };
+      };
+      const A = await load(a);
+      const B = await load(b);
+      return rects.map((r) => {
+        let best = 0;
+        for (let y = Math.max(0, Math.floor(r.y0)); y < Math.min(A.h, Math.ceil(r.y1)); y++) {
+          for (let x = Math.max(0, Math.floor(r.x0)); x < Math.min(A.w, Math.ceil(r.x1)); x++) {
+            const i = (y * A.w + x) * 4;
+            best = Math.max(best, Math.abs(A.d[i] - B.d[i]) + Math.abs(A.d[i + 1] - B.d[i + 1]) + Math.abs(A.d[i + 2] - B.d[i + 2]));
+          }
+        }
+        return best;
+      });
+    },
+    { a: Buffer.from(pngA).toString('base64'), b: Buffer.from(pngB).toString('base64'), rects },
+  );
+}
+
+/** A board point (x, z) on its surface, lifted `lift` units. */
+const surface = async (page, x, z, lift = 0) => ({ x, y: (await q2(page, ({ x, z }) => window.__MOUTHLIFE_QUEST__.terrainY(x, z), { x, z })) + lift, z });
+
+/** The floss filament's centre line, as FLOSS_VERT bends it (EntityBatchRenderer.ts), at t in (0, 1). */
+function flossPoint(f, t) {
+  const ab = { x: f.b.x - f.a.x, y: f.b.y - f.a.y, z: f.b.z - f.a.z };
+  const len = Math.hypot(ab.x, ab.y, ab.z);
+  const dir = { x: ab.x / len, y: ab.y / len, z: ab.z / len };
+  // side = normalize(cross(dir, up))
+  const sx = -dir.z;
+  const sz = dir.x;
+  const sl = Math.hypot(sx, sz) || 1;
+  const c = Math.sin(Math.PI * t);
+  return { x: f.a.x + ab.x * t + (sx / sl) * c * f.bend, y: f.a.y + ab.y * t + c * 0.22, z: f.a.z + ab.z * t + (sz / sl) * c * f.bend };
+}
+
+/**
+ * In a VR session on a fresh Toronto run (sim held, nothing played yet): the right controller's real
+ * target ray aims where it points; B at an empty meter does nothing; the left trigger discloses
+ * (event, rendered origin, the dye on screen); one patch is scrubbed clean (sim and screen, HYDRA-1
+ * driven clear first); then a fresh run is swept with the stick and the trigger until the first zone
+ * seals, and the zone bar, the goal line and that zone's skyline lights change on screen (the next
+ * zone's lights as the control); X discloses; a Floss Zip through the north alley draws its beam
+ * between the sim's endpoints and lands HYDRA-1 at the far mouth; B at a full meter fires the Surge
+ * (event, rendered origin, the ring on screen).
+ */
+async function vrPlayRound(page, label) {
+  await page.evaluate(driverSource());
+  const cart = await autopilotCartridge(page);
+  const zones = cart.districts.map((d) => d.bounds);
+  const h0 = await sim(page);
+  check(`${label}: fresh Toronto run, held, untouched`, h0.held.sim && h0.simSec === 0 && h0.sealed.every((s) => !s), `simSec ${h0.simSec} sealed ${h0.sealed}`);
+
+  // Aim: the right controller's own target ray (IWER's targetRaySpace), at an off-centre point.
+  const s0 = await q2(page, () => ({ fit: window.__MOUTHLIFE_QUEST__.fit, stand: window.__MOUTHLIFE_QUEST__.stand }));
+  const aimAt = { x: 14.5, z: 22.5 };
+  const room = cartridgeToRoomPt(s0.fit, { x: aimAt.x, y: h0.probe.y, z: aimAt.z });
+  const ref = { x: room.x - s0.stand.x, y: room.y - s0.stand.y, z: room.z - s0.stand.z };
+  await q2(page, ({ ref }) => {
+    const c = window.__MOUTHLIFE_IWER__.controllers.right;
+    const o = { x: 0.25, y: 0.95, z: -0.2 };
+    c.position.set(o.x, o.y, o.z);
+    const d = [ref.x - o.x, ref.y - o.y, ref.z - o.z];
+    const len = Math.hypot(...d);
+    const t = d.map((v) => v / len);
+    // The rotation taking the ray's −z onto t: axis (−z) × t, w = 1 + (−z)·t.
+    const cross = [t[1], -t[0], 0];
+    const w = 1 - t[2];
+    const n = Math.hypot(cross[0], cross[1], cross[2], w);
+    c.quaternion.set(cross[0] / n, cross[1] / n, cross[2] / n, w / n);
+  }, { ref });
+  await xrFrames(page, 4);
+  const aim = (await q2(page, () => window.__MOUTHLIFE_QUEST__.input)).aim;
+  check(`${label}: right controller's target ray aims at its board point (${aimAt.x}, ${aimAt.z})`, !!aim && Math.hypot(aim.x - aimAt.x, aim.z - aimAt.z) < 0.01, aim ? `aim (${aim.x.toFixed(3)}, ${aim.z.toFixed(3)})` : 'no aim');
+  // Back to the default pose (pointing level, past the board): no aim, so floss uses the sim's smart aim.
+  await q2(page, () => {
+    const c = window.__MOUTHLIFE_IWER__.controllers.right;
+    c.position.set(0.25, 1.5, -0.4);
+    c.quaternion.set(0, 0, 0, 1);
+  });
+  await xrFrames(page, 4);
+  check(`${label}: a ray that misses the board gives no aim`, (await q2(page, () => window.__MOUTHLIFE_QUEST__.input)).aim === null);
+
+  // B at an empty meter: the press reaches the sim, which does nothing with it.
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
+  const takenBefore = (await q2(page, () => window.__MOUTHLIFE_QUEST__.input)).taken;
+  await press(page, 'right', 'b-button');
+  await page.waitForTimeout(500);
+  const afterB = await q2(page, () => ({ taken: window.__MOUTHLIFE_QUEST__.input.taken, events: window.__MOUTHLIFE_QUEST__.events, meter: window.__MOUTHLIFE_QUEST__.sim.surgeMeter }));
+  check(
+    `${label}: B at an empty meter is taken by the sim and fires nothing`,
+    afterB.taken.surge === takenBefore.surge + 1 && !afterB.events.some((e) => e.type === 'rinse:surged'),
+    `surge presses ${takenBefore.surge} -> ${afterB.taken.surge}, meter ${afterB.meter.toFixed(1)}, rinse events ${afterB.events.filter((e) => e.type === 'rinse:surged').length}`,
+  );
+
+  // Disclose with the left trigger: the event, the shader's origin, and the dye on screen.
+  await discloseCheck(page, `${label}: Disclose (left trigger)`, 'left', 'trigger', 'disclose-trigger');
+
+  // Scrub one patch.
+  await scrubPatchCheck(page, label);
+
+  // A fresh run, swept until the first zone seals.
+  await q2(page, () => {
+    window.__questDriver.stop();
+    window.__MOUTHLIFE_QUEST__.holdSim(true);
+    window.__MOUTHLIFE_QUEST__.restartRun();
+  });
+  await xrFrames(page, 6);
+  const fresh = await sim(page);
+  const panel0 = await q2(page, () => window.__MOUTHLIFE_QUEST__.panel);
+  check(`${label}: goal line before the seal`, panel0.goalEnglish === 'Restore 10 colonies — scrub glowing rings!' && panel0.visible, panel0.goalEnglish);
+  const segBoxes = await Promise.all(panel0.boxes.segments.map((b) => eyeBox(page, panelPoints(panel0.corners, b), 2)));
+  const goalBox = await eyeBox(page, panelPoints(panel0.corners, panel0.boxes.goal), 2);
+  const lights0 = await skylineBoxes(page, zones);
+  check(`${label}: the panel and zones 1 and 2's skyline lights are in view`, segBoxes.every((b) => b.inView) && goalBox.inView && lights0[0].length > 0 && lights0[1].length > 0, `lights ${lights0.map((l) => l.length).join('/')}`);
+  const beforeSeal = await shoot(page, 'drive-before-seal');
+  await q2(page, ({ cart }) => {
+    window.__MOUTHLIFE_QUEST__.holdOn('district:sealed');
+    window.__questDriver.sweep(cart, 0, { scrub: true });
+    window.__MOUTHLIFE_QUEST__.holdSim(false);
+  }, { cart });
+  const driveStart = Date.now();
+  const sealed = await until(async () => (await sim(page)).held.sim, 240000);
+  await q2(page, () => window.__questDriver.stop());
+  const h1 = await sim(page);
+  const sealEvents = (await events(page)).filter((e) => e.type === 'district:sealed');
+  check(
+    `${label}: the sweep seals zone 1 (district:sealed)`,
+    sealed && sealEvents.length === 1 && sealEvents[0].payload.districtIdx === 0 && h1.sealed[0] && !h1.sealed[1],
+    `${h1.simSec.toFixed(1)} s of sim time, ${((Date.now() - driveStart) / 1000).toFixed(0)} s of browser time, from simSec ${fresh.simSec}; sealed ${h1.sealed}`,
+  );
+  // The panel redraws and the skyline dials ease while the sim stays held.
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdVisuals(false));
+  await page.waitForTimeout(2500);
+  const panel1 = await q2(page, () => window.__MOUTHLIFE_QUEST__.panel);
+  const afterSeal = await shoot(page, 'drive-after-seal');
+  check(`${label}: goal line after the seal`, panel1.goalEnglish === 'Restore 7 colonies — scrub glowing rings!', panel1.goalEnglish);
+  check(`${label}: zone bar segment 1 sealed, the others not`, panel1.segments[0].sealed && !panel1.segments[1].sealed && !panel1.segments[2].sealed);
+  const [seg1, seg2, seg3] = await boxChange(page, beforeSeal, afterSeal, segBoxes);
+  check(`${label}: on screen, zone bar segment 1 changes (gold, check mark) and segment 3 does not`, seg1 >= 60 && seg3 <= 12, `segment changes ${seg1}, ${seg2}, ${seg3}`);
+  const [goalChange] = await boxChange(page, beforeSeal, afterSeal, [goalBox]);
+  const goalSpread = await measure(page, afterSeal, [goalBox]);
+  check(`${label}: on screen, the goal line changes ("10" to "7")`, goalChange >= 1 && goalSpread[0].spread >= 40, `goal box change ${goalChange}, text contrast ${goalSpread[0].spread}`);
+  const lightsAfter = await q2(page, () => window.__MOUTHLIFE_QUEST__.skylineLights());
+  const zoneLevel = (zi) => {
+    const own = lightsAfter.filter((l) => {
+      const cx = (l.min.x + l.max.x) / 2;
+      return cx >= zones[zi].minX && cx < zones[zi].maxX;
+    });
+    return own.reduce((a, l) => a + l.level, 0) / Math.max(1, own.length);
+  };
+  check(`${label}: zone 1's skyline lights at full, zone 2's still low`, zoneLevel(0) > 0.9 && zoneLevel(1) < 0.5, `levels ${zoneLevel(0).toFixed(2)} / ${zoneLevel(1).toFixed(2)}`);
+  const light1 = await boxChange(page, beforeSeal, afterSeal, lights0[0]);
+  const light2 = await boxChange(page, beforeSeal, afterSeal, lights0[1]);
+  const mean = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+  check(`${label}: on screen, zone 1's skyline lights brighten; zone 2's do not`, mean(light1) >= 40 && mean(light2) <= 12, `mean change ${mean(light1).toFixed(0)} (${light1.length} lights) vs ${mean(light2).toFixed(0)} (${light2.length})`);
+
+  // X: the other Disclose binding, from inside zone 2 (the sealed zone has no plaque left to dye).
+  await q2(page, () => {
+    window.__questDriver.goto({ x: 26.5, z: 16 }, { scrub: false, reach: 0.4 });
+    window.__MOUTHLIFE_QUEST__.holdVisuals(false);
+    window.__MOUTHLIFE_QUEST__.holdSim(false);
+  });
+  await until(() => q2(page, () => window.__questDriver.arrived), 20000);
+  await q2(page, () => window.__questDriver.stop());
+  await discloseCheck(page, `${label}: Disclose (X)`, 'left', 'x-button', 'disclose-x');
+
+  // Floss Zip through the north alley.
+  await flossZipCheck(page, label);
+
+  // B at a full meter: Surge.
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
+  if ((await sim(page)).surgeMeter < 100) {
+    await q2(page, ({ cart }) => window.__questDriver.sweep(cart, 1, { scrub: true }), { cart });
+    await until(async () => (await sim(page)).surgeMeter >= 100, 60000);
+    await q2(page, () => window.__questDriver.stop());
+  }
+  const meter = (await sim(page)).surgeMeter;
+  check(`${label}: the Surge meter is full`, meter >= 100, `meter ${meter.toFixed(1)}`);
+  await waveCheck(page, `${label}: Surge (B at a full meter)`, 'b-button', 'rinse:surged', 'rinse', 'surge-b');
+
+  const save = await q2(page, () => window.__MOUTHLIFE_QUEST__.save);
+  check(`${label}: the save writes only mouthlife_quest_ keys`, save.keys.length > 0 && save.keys.every((k) => k.startsWith('mouthlife_quest_')), save.keys.join(' '));
+}
+
+/** Room metres from cartridge units through a fit (rig.ts cartridgeToRoom). */
+const cartridgeToRoomPt = (fit, p) => ({
+  x: (p.x - fit.anchor.x) * fit.metresPerUnit,
+  y: fit.tableHeight + (p.y - fit.anchor.y) * fit.metresPerUnit,
+  z: (p.z - fit.anchor.z) * fit.metresPerUnit,
+});
+
+/** A Disclose press: the event at HYDRA-1, the shader's wave from the same origin, and dye on screen. */
+async function discloseCheck(page, label, hand, button, shot) {
+  await waveCheck(page, label, button, 'disclose:pulsed', 'disclose', shot, hand);
+}
+
+/**
+ * Presses `button` with the sim running and holds everything straight after the step that emits
+ * `type`; then lets the sim run on a little so the wave spreads, holds again, and checks the event's
+ * origin, the shader's origin and radius, and the colour change on screen inside the wave against a
+ * patch far outside it.
+ */
+async function waveCheck(page, label, button, type, effect, shot, hand = 'right') {
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
+  await xrFrames(page, 3);
+  const before = await shoot(page, `${shot}-before`);
+  await q2(page, (type) => {
+    window.__MOUTHLIFE_QUEST__.holdOn(type);
+    window.__MOUTHLIFE_QUEST__.holdSim(false);
+  }, type);
+  await press(page, hand, button);
+  const fired = await until(async () => (await sim(page)).held.sim, 5000);
+  const ev = (await events(page)).filter((e) => e.type === type).at(-1);
+  if (!fired || !ev) {
+    check(`${label}: ${type} fires`, false);
+    return;
+  }
+  const at = ev.payload.origin;
+  const probe = (await sim(page)).probe;
+  check(`${label}: ${type} fires at HYDRA-1`, Math.hypot(at.x - probe.x, at.z - probe.z) < 0.5, `origin (${at.x.toFixed(2)}, ${at.z.toFixed(2)}), probe (${probe.x.toFixed(2)}, ${probe.z.toFixed(2)})`);
+  // Let it spread (Disclose grows slowly, the rinse ring fast), then hold the sim and the render clock.
+  const spreadSec = effect === 'disclose' ? 1.2 : 0.45;
+  const t0 = (await sim(page)).simSec;
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.holdVisuals(false);
+    window.__MOUTHLIFE_QUEST__.holdSim(false);
+  });
+  await until(async () => (await sim(page)).simSec >= t0 + spreadSec, 8000);
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.holdSim(true);
+    window.__MOUTHLIFE_QUEST__.holdVisuals(true);
+  });
+  await xrFrames(page, 3);
+  const fx = (await q2(page, () => window.__MOUTHLIFE_QUEST__.effects))[effect];
+  check(
+    `${label}: the shader draws the wave from the event's origin`,
+    Math.hypot(fx.x - at.x, fx.z - at.z) < 1e-3 && fx.strength > 0 && fx.radius > 1,
+    `uniform origin (${fx.x.toFixed(2)}, ${fx.z.toFixed(2)}), radius ${fx.radius.toFixed(2)}, strength ${fx.strength.toFixed(2)}`,
+  );
+  const after = await shoot(page, `${shot}-after`);
+  // Disclose dyes everything inside its radius; the rinse is a ring at its radius.
+  const r = effect === 'disclose' ? fx.radius * 0.5 : Math.max(0, fx.radius - 0.8);
+  const inside = [];
+  for (const [dx, dz] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) inside.push(await surface(page, at.x + dx * r, at.z + dz * r));
+  // Far outside: three points 18 units away (on the side with more board), judged by their median, as
+  // a germ wandering through one of them is play, not the wave.
+  const side = at.x > 32 ? -1 : 1;
+  const far = [];
+  for (const dz of [-4, 0, 4]) far.push(await surface(page, at.x + side * 18, Math.min(26, Math.max(6, at.z + dz))));
+  const boxes = await eyePx(page, [...inside, ...far]);
+  const changes = await boxChange(page, before, after, boxes.map((p) => box(p, 2)));
+  const inMean = changes.slice(0, 4).reduce((a, b) => a + b, 0) / 4;
+  const farChanges = changes.slice(4);
+  check(`${label}: on screen, the board changes inside the wave and not far outside it`, inMean >= 30 && median(farChanges) <= 15, `inside ${changes.slice(0, 4).join(', ')} (mean ${inMean.toFixed(0)}); far ${farChanges.join(', ')}`);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdVisuals(false));
+}
+
+/** Puts the emulated head 0.3 m south of and 0.26 m above board point (x, z), looking down at it. */
+async function leanOver(page, x, z) {
+  const s = await q2(page, () => ({ fit: window.__MOUTHLIFE_QUEST__.fit, stand: window.__MOUTHLIFE_QUEST__.stand }));
+  const y = (await surface(page, x, z)).y;
+  const room = cartridgeToRoomPt(s.fit, { x, y, z });
+  const at = { x: room.x - s.stand.x, y: room.y - s.stand.y + 0.26, z: room.z - s.stand.z + 0.3 };
+  const pitch = -Math.atan2(0.26, 0.3);
+  await q2(page, ({ at, pitch }) => {
+    const d = window.__MOUTHLIFE_IWER__;
+    d.position.set(at.x, at.y, at.z);
+    d.quaternion.set(Math.sin(pitch / 2), 0, 0, Math.cos(pitch / 2));
+  }, { at, pitch });
+  await xrFrames(page, 6);
+}
+
+/** Back to the seated pose the VR round started in. */
+async function sitBack(page) {
+  await q2(page, ({ height, pitch }) => {
+    const d = window.__MOUTHLIFE_IWER__;
+    d.position.set(0, height, 0);
+    d.quaternion.set(Math.sin(pitch / 2), 0, 0, Math.cos(pitch / 2));
+  }, SEATED);
+  await xrFrames(page, 4);
+}
+
+const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
+
+/**
+ * Drives to a plaque-covered patch with the brush off, scrubs it at rest, drives clear, compares.
+ * The head leans in over the patch for the pictures (the seated view puts a patch on a few pixels).
+ */
+async function scrubPatchCheck(page, label) {
+  // A patch in the first zone away from the start and the helper sites, and control patches around it.
+  const target = { x: 13.5, z: 15.5 };
+  const controls = [
+    { x: 16.5, z: 19 },
+    { x: 17, z: 12.5 },
+    { x: 11, z: 19.5 },
+  ];
+  // Let the Disclose wave from the last check finish first: its dye would colour the before picture.
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
+  await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.effects)).disclose.strength === 0, 10000);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
+  await leanOver(page, target.x, target.z);
+  const dens = (p) => q2(page, (p) => window.__MOUTHLIFE_QUEST__.density(p.x, p.z), p);
+  const d0 = await dens(target);
+  const c0 = await Promise.all(controls.map(dens));
+  const pts = [await surface(page, target.x, target.z)];
+  for (const c of controls) pts.push(await surface(page, c.x, c.z));
+  const px = await eyePx(page, pts);
+  const before = await shoot(page, 'scrub-before');
+  await q2(page, ({ target }) => {
+    window.__questDriver.goto(target, { scrub: false, reach: 0.3 });
+    window.__MOUTHLIFE_QUEST__.holdSim(false);
+  }, { target });
+  await until(() => q2(page, () => window.__questDriver.arrived), 20000);
+  // Scrub at rest for a second and a half of sim time.
+  await q2(page, ({ target }) => window.__questDriver.goto(target, { scrub: true, reach: 99 }), { target });
+  const t0 = (await sim(page)).simSec;
+  await until(async () => (await sim(page)).simSec >= t0 + 1.5, 10000);
+  const d1 = await dens(target);
+  // Drive clear (brush off) so HYDRA-1's hull and foam are nowhere near the patch, and let the foam go.
+  const away = { x: 8.5, z: 15.5 };
+  await q2(page, ({ away }) => window.__questDriver.goto(away, { scrub: false, reach: 0.4 }), { away });
+  await until(() => q2(page, () => window.__questDriver.arrived), 20000);
+  // The foam laid while scrubbing shows for 2.4 s of render time.
+  await page.waitForTimeout(2800);
+  await q2(page, () => {
+    window.__questDriver.stop();
+    window.__MOUTHLIFE_QUEST__.holdSim(true);
+  });
+  await xrFrames(page, 3);
+  const h = await sim(page);
+  const fx = await q2(page, () => window.__MOUTHLIFE_QUEST__.effects);
+  const after = await shoot(page, 'scrub-after');
+  const [patch, ...ctrl] = await boxChange(page, before, after, px.map((p) => box(p, 4)));
+  const d2 = await dens(target);
+  const c2 = await Promise.all(controls.map(dens));
+  await sitBack(page);
+  check(
+    `${label}: scrubbing a patch cleans it in the sim`,
+    d0 >= 0.4 && d1 <= 0.1,
+    `density at (${target.x}, ${target.z}) ${d0.toFixed(2)} -> ${d1.toFixed(2)} (scrubbed), ${d2.toFixed(2)} later; controls ${c0.map((v) => v.toFixed(2))} -> ${c2.map((v) => v.toFixed(2))}`,
+  );
+  check(
+    `${label}: the same patch changes on screen, HYDRA-1 clear of it, the control patches do not`,
+    px.every((p) => p.inView) && patch >= 40 && median(ctrl) <= 15 && Math.hypot(h.probe.x - target.x, h.probe.z - target.z) > 4 && fx.foam === 0,
+    `patch change ${patch}, controls ${ctrl.join(', ')}; HYDRA-1 ${Math.hypot(h.probe.x - target.x, h.probe.z - target.z).toFixed(1)} units away, foam ${fx.foam}`,
+  );
+}
+
+/**
+ * Floss with no aim point near the north alley's west mouth: a zip, its beam on screen, the far mouth.
+ * The beam's pixels are found exactly by drawing the held frame with and without the filament.
+ */
+async function flossZipCheck(page, label) {
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
+  // Up to the mouth from the west, so HYDRA-1 heads east into it.
+  for (const target of [{ x: 26.5, z: 14 }, { x: 26.5, z: 10.5 }, { x: 28.8, z: 10.5 }]) {
+    await q2(page, ({ target }) => window.__questDriver.goto(target, { scrub: false, reach: 0.35 }), { target });
+    await until(() => q2(page, () => window.__questDriver.arrived), 20000);
+  }
+  await q2(page, () => {
+    window.__questDriver.stop();
+    window.__MOUTHLIFE_QUEST__.holdOn('floss:sliced');
+  });
+  // Lean in over the alley (the stick rests, so nothing is steered by it).
+  await leanOver(page, 31.2, 10.5);
+  await press(page, 'right', 'a-button');
+  await until(async () => (await sim(page)).held.sim, 5000);
+  await xrFrames(page, 3);
+  const ev = (await events(page)).filter((e) => e.type === 'floss:sliced').at(-1);
+  if (!ev) {
+    check(`${label}: A flosses`, false);
+    await sitBack(page);
+    return;
+  }
+  const p = ev.payload;
+  check(`${label}: A flosses with no aim point and zips (floss:sliced.zipped)`, p.zipped === true, `from (${p.from.x.toFixed(2)}, ${p.from.z.toFixed(2)}) to (${p.to.x.toFixed(2)}, ${p.to.z.toFixed(2)}), zipped ${p.zipped}`);
+  const f = (await q2(page, () => window.__MOUTHLIFE_QUEST__.effects)).floss;
+  check(
+    `${label}: the beam's ends are the sim's endpoints, at the terrain height + 0.55`,
+    f.visible && Math.hypot(f.a.x - p.from.x, f.a.z - p.from.z) < 1e-3 && Math.hypot(f.b.x - p.to.x, f.b.z - p.to.z) < 1e-3 &&
+      Math.abs(f.a.y - ((await surface(page, p.from.x, p.from.z)).y + 0.55)) < 1e-3,
+    `a (${f.a.x.toFixed(2)}, ${f.a.y.toFixed(2)}, ${f.a.z.toFixed(2)}) b (${f.b.x.toFixed(2)}, ${f.b.y.toFixed(2)}, ${f.b.z.toFixed(2)}) bend ${f.bend.toFixed(2)}`,
+  );
+  // The same held frame with and without the filament: what differs is the beam and nothing else.
+  const withBeam = await shoot(page, 'floss-beam');
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.hideFloss(true));
+  await xrFrames(page, 3);
+  const without = await shoot(page, 'floss-hidden');
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.hideFloss(false));
+  const curve = Array.from({ length: 41 }, (_v, i) => flossPoint(f, i / 40));
+  const curvePx = await eyePx(page, curve);
+  const ts = [0.2, 0.35, 0.5, 0.65, 0.8];
+  const samples = ts.map((t) => curvePx[Math.round(t * 40)]);
+  const hits = await maxChange(page, without, withBeam, samples.map((q) => box(q, 2)));
+  const beamPx = await changedPixels(page, without, withBeam, 60);
+  const distToCurve = (q) => {
+    let best = Infinity;
+    for (let i = 0; i < curvePx.length - 1; i++) {
+      const a = curvePx[i];
+      const b = curvePx[i + 1];
+      const vx = b.x - a.x;
+      const vy = b.y - a.y;
+      const t = Math.max(0, Math.min(1, ((q.x - a.x) * vx + (q.y - a.y) * vy) / (vx * vx + vy * vy || 1)));
+      best = Math.min(best, Math.hypot(q.x - a.x - vx * t, q.y - a.y - vy * t));
+    }
+    return best;
+  };
+  // The filament is 0.32 units wide: allow its half-width on screen plus a pixel or two.
+  const unitPx = Math.hypot(curvePx[40].x - curvePx[0].x, curvePx[40].y - curvePx[0].y) / Math.hypot(f.b.x - f.a.x, f.b.z - f.a.z);
+  const slack = 0.3 * unitPx + 2.5;
+  const far = beamPx.filter((q) => distToCurve(q) > slack).length;
+  check(
+    `${label}: on screen, the beam lies along the curve between the endpoints, and nowhere else`,
+    curvePx.every((q) => q.inView) && hits.filter((c) => c >= 80).length >= 4 && beamPx.length > 30 && far <= beamPx.length * 0.02,
+    `samples along the curve change ${hits.join(', ')}; ${beamPx.length} beam pixels, ${far} more than ${slack.toFixed(1)} px from the curve (${unitPx.toFixed(1)} px per unit)`,
+  );
+  // Let the zip run: HYDRA-1 arrives at the far mouth.
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.holdVisuals(false);
+    window.__MOUTHLIFE_QUEST__.holdSim(false);
+  });
+  await until(async () => !(await sim(page)).zipping, 5000);
+  await sitBack(page);
+  const h = await sim(page);
+  check(`${label}: the zip lands HYDRA-1 at the far mouth`, Math.hypot(h.probe.x - p.to.x, h.probe.z - p.to.z) < 0.6, `probe (${h.probe.x.toFixed(2)}, ${h.probe.z.toFixed(2)}), mouth (${p.to.x}, ${p.to.z})`);
+}
+
+/** Every pixel whose colour differs by at least `min` (summed channels) between two screenshots. */
+async function changedPixels(page, pngA, pngB, min) {
+  return page.evaluate(
+    async ({ a, b, min }) => {
+      const load = async (b64) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${b64}`;
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = img.width;
+        c.height = img.height;
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0);
+        return { d: g.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height };
+      };
+      const A = await load(a);
+      const B = await load(b);
+      const out = [];
+      for (let y = 0; y < A.h; y++) {
+        for (let x = 0; x < A.w; x++) {
+          const i = (y * A.w + x) * 4;
+          if (Math.abs(A.d[i] - B.d[i]) + Math.abs(A.d[i + 1] - B.d[i + 1]) + Math.abs(A.d[i + 2] - B.d[i + 2]) >= min) out.push({ x: x + 0.5, y: y + 0.5 });
+        }
+      }
+      return out;
+    },
+    { a: Buffer.from(pngA).toString('base64'), b: Buffer.from(pngB).toString('base64'), min },
+  );
+}
+
+/**
+ * The preview with the keyboard (dev and the test build): W drives HYDRA-1 away from the camera
+ * (north), D to its right (east); R discloses and Q at an empty meter does nothing; then the panel
+ * in German, fitted and not cut.
+ */
+async function keyboardRound(page, label) {
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.holdSim(true);
+    window.__MOUTHLIFE_QUEST__.restartRun();
+  });
+  await settle(page, 4);
+  await page.locator('#quest-canvas').click({ position: { x: 480, y: 560 } });
+  const drive = async (key, ms) => {
+    const a = (await sim(page)).probe;
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
+    await page.keyboard.down(key);
+    await page.waitForTimeout(ms);
+    await page.keyboard.up(key);
+    await page.waitForTimeout(150);
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
+    const b = (await sim(page)).probe;
+    return { dx: b.x - a.x, dz: b.z - a.z };
+  };
+  const w = await drive('KeyW', 500);
+  check(`${label}: W drives HYDRA-1 north (away from the camera)`, w.dz < -1 && Math.abs(w.dx) < Math.abs(w.dz) * 0.2, `moved (${w.dx.toFixed(2)}, ${w.dz.toFixed(2)})`);
+  const d = await drive('KeyD', 500);
+  check(`${label}: D drives HYDRA-1 east (to the camera's right)`, d.dx > 1 && Math.abs(d.dz) < d.dx * 0.2, `moved (${d.dx.toFixed(2)}, ${d.dz.toFixed(2)})`);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
+  await page.keyboard.press('KeyR');
+  await page.keyboard.press('KeyQ');
+  await page.waitForTimeout(500);
+  const ev = await events(page);
+  check(`${label}: R discloses; Q at an empty meter does nothing`, ev.some((e) => e.type === 'disclose:pulsed') && !ev.some((e) => e.type === 'rinse:surged'), ev.map((e) => e.type).join(' '));
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
+
+  // The panel in German: a longer line, fitted to the card, never cut.
+  const en = await q2(page, () => window.__MOUTHLIFE_QUEST__.panel);
+  const lang = await q2(page, () => window.__MOUTHLIFE_QUEST__.setLanguage('de'));
+  await settle(page, 6);
+  const de = await q2(page, () => window.__MOUTHLIFE_QUEST__.panel);
+  await shoot(page, 'panel-de');
+  check(
+    `${label}: the panel in German (a longer line) fits its card`,
+    lang === 'de' && de.language === 'de' && de.goal !== de.goalEnglish && de.goal.length > en.goal.length && de.widestPx <= de.maxPx && de.lines.join(' ').replace(/\s+/g, ' ') === de.goal.replace(/\s+/g, ' '),
+    `"${de.goal}" in ${de.lines.length} line(s) at ${de.fontPx}px, widest ${Math.round(de.widestPx)} of ${de.maxPx}px (English "${en.goal}" at ${en.fontPx}px)`,
+  );
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.setLanguage('en'));
+}
+
+/**
+ * The published build, no hook: the keyboard drives HYDRA-1 visibly. A screenshot diff while W is
+ * held changes a region taller than wide (HYDRA-1 travels up the screen), while D is held one wider
+ * than tall, and with no key held the picture stays far quieter than either.
+ */
+async function distKeyboardRound(page, label) {
+  await pickCity(page, 'world_1');
+  await page.waitForTimeout(1200);
+  await page.locator('#quest-canvas').click({ position: { x: 480, y: 560 } });
+  const still = async () => page.locator('#quest-canvas').screenshot({ type: 'png' });
+  const diffBox = (a, b) =>
+    page.evaluate(
+      async ({ a, b }) => {
+        const load = async (b64) => {
+          const img = new Image();
+          img.src = `data:image/png;base64,${b64}`;
+          await img.decode();
+          const c = document.createElement('canvas');
+          c.width = img.width;
+          c.height = img.height;
+          const g = c.getContext('2d');
+          g.drawImage(img, 0, 0);
+          return { d: g.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height };
+        };
+        const A = await load(a);
+        const B = await load(b);
+        let x0 = Infinity;
+        let y0 = Infinity;
+        let x1 = -1;
+        let y1 = -1;
+        let n = 0;
+        for (let y = 0; y < A.h; y++) {
+          for (let x = 0; x < A.w; x++) {
+            const i = (y * A.w + x) * 4;
+            const diff = Math.abs(A.d[i] - B.d[i]) + Math.abs(A.d[i + 1] - B.d[i + 1]) + Math.abs(A.d[i + 2] - B.d[i + 2]);
+            if (diff < 90) continue;
+            n++;
+            x0 = Math.min(x0, x);
+            y0 = Math.min(y0, y);
+            x1 = Math.max(x1, x);
+            y1 = Math.max(y1, y);
+          }
+        }
+        return { n, w: x1 - x0 + 1, h: y1 - y0 + 1, x0, y0 };
+      },
+      { a: Buffer.from(a).toString('base64'), b: Buffer.from(b).toString('base64') },
+    );
+  const held = async (key, ms) => {
+    const a = await still();
+    await page.keyboard.down(key);
+    await page.waitForTimeout(ms);
+    await page.keyboard.up(key);
+    await page.waitForTimeout(400);
+    const b = await still();
+    return { a, b, box: await diffBox(a, b) };
+  };
+  const idle = await held('Shift', 700); // no game key
+  const w = await held('KeyW', 700);
+  const d = await held('KeyD', 700);
+  if (SHOTS) {
+    writeFileSync(join(SHOTS, 'dist-keys-start.png'), w.a);
+    writeFileSync(join(SHOTS, 'dist-keys-after-w.png'), w.b);
+    writeFileSync(join(SHOTS, 'dist-keys-after-d.png'), d.b);
+  }
+  const fmt = (r) => `${r.n} px changed in ${r.w}x${r.h} at (${r.x0}, ${r.y0})`;
+  check(`${label}: with no key held the picture is quiet`, idle.box.n < Math.min(w.box.n, d.box.n) / 4, fmt(idle.box));
+  check(`${label}: W moves HYDRA-1 up the screen (a tall change)`, w.box.n > 150 && w.box.h > w.box.w, fmt(w.box));
+  check(`${label}: D moves HYDRA-1 across the screen (a wide change)`, d.box.n > 150 && d.box.w > d.box.h, fmt(d.box));
 }
 
 /** Without the hook (the published build): the picker works and every city draws. */
@@ -592,6 +1346,13 @@ async function emulatedRounds(page, label) {
     d.position.set(0, height, 0);
     d.quaternion.set(Math.sin(pitch / 2), 0, 0, Math.cos(pitch / 2));
   }, SEATED);
+  // A fresh Toronto run, held: the preview's and the session's draw counts compare like with like, and
+  // the play round starts from untouched Toronto.
+  await page.evaluate(() => {
+    window.__MOUTHLIFE_QUEST__.holdSim(true);
+    window.__MOUTHLIFE_QUEST__.restartRun();
+  });
+  await settle(page, 6);
   const previewCalls = await page.evaluate(() => window.__MOUTHLIFE_QUEST__.previewCalls);
   await sessionRound(page, {
     mode: 'immersive-vr',
@@ -599,7 +1360,10 @@ async function emulatedRounds(page, label) {
     exitLabel: 'Exit VR',
     enterLabel: 'Enter VR',
     label: `${label} VR`,
-    inSession: () => vrCityChecks(page, `${label} VR Toronto`, previewCalls),
+    inSession: async () => {
+      await vrCityChecks(page, `${label} VR Toronto`, previewCalls);
+      await vrPlayRound(page, `${label} VR play`);
+    },
   });
   if (ar) {
     await sessionRound(page, { mode: 'immersive-ar', button: '#quest-enter-ar', exitLabel: 'Exit passthrough', enterLabel: 'Passthrough', label: `${label} passthrough` });
@@ -644,6 +1408,13 @@ async function runDev(browser, url) {
     await ctx.close();
   }
   {
+    const { ctx, page, errors, offDevice } = await openPage(browser, url, { still: true });
+    await waitFor(page, () => (window.__MOUTHLIFE_QUEST__?.frames ?? 0) > 10, null, 'keyboard: preview draws');
+    await keyboardRound(page, 'keyboard');
+    checkClean('keyboard', errors, offDevice);
+    await ctx.close();
+  }
+  {
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { still: true });
     await emulatedRounds(page, 'IWER');
     checkClean('IWER', errors, offDevice);
@@ -662,6 +1433,13 @@ async function runDist(browser, url) {
   await distCityRounds(page, 'dist');
   checkClean('dist', errors, offDevice);
   await ctx.close();
+  {
+    const { ctx, page, errors, offDevice } = await openPage(browser, url, { still: true });
+    await page.waitForTimeout(2500);
+    await distKeyboardRound(page, 'dist keyboard');
+    checkClean('dist keyboard', errors, offDevice);
+    await ctx.close();
+  }
 }
 
 async function runDistTest(browser, url) {
@@ -682,6 +1460,13 @@ async function runDistTest(browser, url) {
     await cityRounds(page, 'dist-test cities', CITY_IDS);
     await viewRounds(page, 'dist-test Toronto');
     checkClean('dist-test cities and views', errors, offDevice);
+    await ctx.close();
+  }
+  {
+    const { ctx, page, errors, offDevice } = await openPage(browser, url, { still: true });
+    await waitFor(page, () => (window.__MOUTHLIFE_QUEST__?.frames ?? 0) > 10, null, 'dist-test keyboard: preview draws');
+    await keyboardRound(page, 'dist-test keyboard');
+    checkClean('dist-test keyboard', errors, offDevice);
     await ctx.close();
   }
   {
