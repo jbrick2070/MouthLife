@@ -73,7 +73,7 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
       float qgx = QS_GRAIN(qp + vec2(0.03, 0.0)) - qsGrain;
       float qgz = QS_GRAIN(qp + vec2(0.0, 0.03)) - qsGrain;
       float qRim = cleanEdge * (1.0 - smoothstep(0.16, 0.42, rawPlaque));
-      N = safeUnit(N - vec3(qgx, 0.0, qgz) * (0.3 * (1.0 - plaqueMask) + 3.0 * qRim) * qsGround);
+      N = safeUnit(N - vec3(qgx, 0.0, qgz) * (0.5 * (1.0 - plaqueMask) + 3.0 * qRim) * qsGround);
     }
     `,
   },
@@ -82,7 +82,7 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
     anchor: 'vec3 baseColor = mix(cleanEnamel, plaqueLit, plaqueMask);',
     before: /* glsl */ `// Quest: enamel grain in the colour (and a little in the film).
     if (qsGround > 0.0) {
-      cleanEnamel *= 1.0 + (qsGrain - 0.5) * 0.14 * qsGround;
+      cleanEnamel *= 1.0 + (qsGrain - 0.5) * 0.34 * qsGround;
       plaqueLit *= 1.0 + (qsGrain - 0.5) * 0.1 * qsGround;
     }
     `,
