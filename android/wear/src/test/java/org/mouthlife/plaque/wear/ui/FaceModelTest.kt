@@ -96,7 +96,7 @@ class FaceModelTest {
         assertEquals(MouthMode.Brushing(BrushQuadrant.UPPER_RIGHT, BrushSurface.OUTER_CHEEK, 0, null), m.mouth)
         assertEquals("TOP RIGHT, Outside. 1 / 4, 1:56", m.spoken)
         assertEquals("TOP RIGHT, Outside. 1 / 4", m.cue)
-        assertEquals("1:56", m.timeSpoken)
+        assertNull("a running clock is not read under TalkBack's focus (§7)", m.timeSpoken)
         assertTrue(m.zoomed)
         assertEquals(4, m.brushTooth)
     }

@@ -566,8 +566,9 @@ private fun ActiveFace(state: WatchFaceState, screen: WearScreen, onAction: (Fac
     val r = requireNotNull(state.ritual)
     val phase = r.phase
 
-    // the stage time (gold while paused) and, while brushing, the quarter
-    Box(Modifier.place(l.timer).clearAndSetSemantics { contentDescription = m.timeSpoken }) {
+    // the stage time (gold while paused) and, while brushing, the quarter; TalkBack meets it only
+    // while it stands still, never ticking under its focus
+    Box(Modifier.place(l.timer).clearAndSetSemantics { m.timeSpoken?.let { contentDescription = it } }) {
         FitText(
             m.clock, l.timerSize, if (m.paused) WatchLook.gold else WatchLook.text,
             Modifier.align(if (screen.round) Alignment.Center else Alignment.CenterStart), digits = true,

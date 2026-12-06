@@ -90,7 +90,7 @@ export interface EraseIdentity {
 export interface EraseJournalView {
   cutoffMs: number;
   lastN: number;
-  entries: readonly { id: string; answer?: WatchAnswer }[];
+  entries: readonly { id: string; answer?: WatchAnswer; terminal?: true }[];
 }
 
 /**
@@ -109,9 +109,13 @@ export function eraseIdentityFor(
   const cutoffMs = Math.max(Math.floor(nowMs), save.localWatchEraseCutoffMs ?? 0, journal?.cutoffMs ?? 0);
   const answers: LocalWatchAnswer[] = (save.localWatchAnswers ?? []).map((a) => ({ id: a.id, ions: a.ions, stamp: a.stamp, full: a.full }));
   const have = new Set(answers.map((a) => a.id));
-  // The save's stored answer wins; for an id it does not hold, the journal's (state table E2).
+  // The save's stored answer wins; for an id it does not hold, the journal's. A new erase reads the
+  // snapshot from before the journal takes it, so every answered entry is about to turn T(a) and is
+  // carried (T1, T4). Erased again with the journal's id (rule 3, E2/E4), the journal has already
+  // applied the erase: only its terminal answers are carried, and a brush paid after the erase whose
+  // payment a rollback lost is settled again into the fresh save, once (N9; W6 review).
   for (const e of journal?.entries ?? []) {
-    if (e.answer && !have.has(e.id)) {
+    if (e.answer && (id === undefined || e.terminal) && !have.has(e.id)) {
       have.add(e.id);
       answers.push({ id: e.id, ions: e.answer.ions, stamp: e.answer.stamp, full: e.answer.full });
     }
