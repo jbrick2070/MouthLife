@@ -1629,6 +1629,13 @@ async function sessionRound(page, { mode, button, exitLabel, enterLabel, label, 
 async function contextLossRound(page, label) {
   const status = () => page.locator('#quest-status').textContent();
   const before = await status();
+  // Nothing moves across the loss (sim and render clock held), so the pictures before and after can
+  // only differ by what the restore got wrong.
+  await page.evaluate(() => {
+    window.__MOUTHLIFE_QUEST__.holdSim(true);
+    window.__MOUTHLIFE_QUEST__.holdVisuals(true);
+  });
+  await settle(page, 3);
   const pictureBefore = await shoot(page, 'context-before');
   await page.evaluate(() => {
     window.__questLoseContext = document.getElementById('quest-canvas').getContext('webgl2').getExtension('WEBGL_lose_context');
@@ -1652,6 +1659,10 @@ async function contextLossRound(page, label) {
     const changes = await boxChange(page, pictureBefore, pictureAfter, regions);
     check(`${label}: after restore the picture matches the one before the loss`, Math.max(...changes) <= 30 && median(changes) <= 10, `region changes ${changes.join(', ')}`);
   }
+  await page.evaluate(() => {
+    window.__MOUTHLIFE_QUEST__.holdVisuals(false);
+    window.__MOUTHLIFE_QUEST__.holdSim(false);
+  });
 }
 
 /** A frame that throws (the hook's throwOnce): reported on the status line and the hook, and the loop carries on. */
