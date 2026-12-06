@@ -1673,7 +1673,7 @@ function checkBuildFiles(dir, { hookExpected }) {
   check(`${BUILD.dir}/: made-up test city ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withTestCity.length > 0 : withTestCity.length === 0, withTestCity.join(' '));
   check(`${BUILD.dir}/: test hook ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withHook.length > 0 : withHook.length === 0, withHook.join(' '));
   // What the hook drives (main.ts's TEST_HOOKS statements) goes with it.
-  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots/;
+  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade/;
   const withTestOnly = files.filter((f) => testOnly.test(bytes[f] ?? ''));
   check(
     `${BUILD.dir}/: test-only code (hideFloss, throwFrame, throwOnce, frameLog, xrOccluded, holdSim, placeProbe, smartZipMouth) ${hookExpected ? 'present' : 'absent'}`,
@@ -3565,12 +3565,15 @@ async function cabStreetChecks(page, label) {
         break;
       }
     }
-    const lookFrom = async (dist) => {
+    const lookFrom = async (dist, unfaded = false) => {
       await headAt(dir, dist);
       const [px] = await eyePx(page, [pick]);
-      const shown = await shotAfter(page, `q3b-spark-${dist}m`);
-      const hidden = await shotAfter(page, `q3b-spark-${dist}m-hidden`, () => window.__MOUTHLIFE_QUEST__.hideLayer('sparks', true));
+      const tag = `${dist}m${unfaded ? '-unfaded' : ''}`;
+      if (unfaded) await q2(page, () => window.__MOUTHLIFE_QUEST__.sparkNearFade(false));
+      const shown = await shotAfter(page, `q3b-spark-${tag}`);
+      const hidden = await shotAfter(page, `q3b-spark-${tag}-hidden`, () => window.__MOUTHLIFE_QUEST__.hideLayer('sparks', true));
       await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('sparks', false));
+      if (unfaded) await q2(page, () => window.__MOUTHLIFE_QUEST__.sparkNearFade(true));
       const d = diffIn(shown, hidden, wholeOf(shown), 1);
       // Its change at its own pixel box, and anywhere in the picture (only it differs between the two).
       return { at: diffIn(shown, hidden, box(px, dist < 1 ? 8 : 3), 1).max, anywhere: d.max, px };
@@ -3579,7 +3582,11 @@ async function cabStreetChecks(page, label) {
       const at3 = await lookFrom(3);
       const at1 = await lookFrom(1);
       const at05 = await lookFrom(0.5);
-      check(`${label}: foam: one spark drawn alone, 3 m off, is seen; within 1 m of the eye it is faded (0.5 m: under a third of its 3 m change, anywhere in the picture)`, at3.at >= 30 && at05.anywhere <= at3.at / 3, `max change at its pixel: 3 m ${at3.at}, 1 m ${at1.at}, 0.5 m ${at05.at} (anywhere: ${at3.anywhere}, ${at1.anywhere}, ${at05.anywhere}); spark size ${pick.size.toFixed(2)}, ${sparks.length} sparks live, looked at from ${dir.x.toFixed(2)},${dir.z.toFixed(2)}`);
+      // The fade's own measure: the same spark from the same 0.5 m with the near fade off. (Against the
+      // 3 m picture it was not steady: there the spark is a dot of about 4 px, so its peak change is a
+      // blend with the pixels round it, 55 to 209 over runs, and a third of that a moving bar.)
+      const at05Off = await lookFrom(0.5, true);
+      check(`${label}: foam: one spark drawn alone, 3 m off, is seen; within 1 m of the eye it is faded (0.5 m: under a third of its change there with the near fade off, anywhere in the picture)`, at3.at >= 30 && at05Off.anywhere >= 30 && at05.anywhere <= at05Off.anywhere / 3, `max change at its pixel: 3 m ${at3.at}, 1 m ${at1.at}, 0.5 m ${at05.at}, 0.5 m with no near fade ${at05Off.at} (anywhere: ${at3.anywhere}, ${at1.anywhere}, ${at05.anywhere}, ${at05Off.anywhere}); spark size ${pick.size.toFixed(2)}, ${sparks.length} sparks live, looked at from ${dir.x.toFixed(2)},${dir.z.toFixed(2)}`);
     } else check(`${label}: foam: a clear line to one spark from 3 m on some side`, false, JSON.stringify(pick));
     await q2(page, () => window.__MOUTHLIFE_QUEST__.soloSpark(null));
   } else check(`${label}: sparks live while scrubbing at Full`, false, `${sparks.length} sparks`);

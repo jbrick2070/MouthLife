@@ -254,6 +254,8 @@ export interface QuestTestHook {
   soloSpark(slot: number | null): void;
   /** One near-faded entity batch's drawn instances: index, centre (cartridge units), largest scale and the heading of its local x axis on the ground (rad, 0 = east; a bridge's length); none while the batch is hidden. */
   entitySpots(name: QuestFadeBatch): { i: number; x: number; y: number; z: number; size: number; axis: number }[];
+  /** Test only: the cab's sparks and motes drawn without their near fade (false) or with it again (true); the cab must be on. */
+  sparkNearFade(on: boolean): void;
 }
 
 /** The entity batches the cab's near fade patches (closeUp.ts): each can be hidden and its instances read. */
@@ -567,6 +569,8 @@ const q3bLog = {
   hidden: new Map<string, { objects: THREE.Object3D[]; was: boolean[] }>(),
   /** The one particle slot drawn (soloSpark), or null for all. */
   soloSpark: null as number | null,
+  /** The cab sparks' near fade while sparkNearFade(false) has it off, to give back. */
+  sparkFade: null as THREE.Vector2 | null,
 };
 const collar = new THREE.Vector3();
 const drawnEye = new THREE.Vector3();
@@ -1932,6 +1936,17 @@ if (TEST_HOOKS) {
     },
     soloSpark(slot: number | null) {
       q3bLog.soloSpark = slot;
+    },
+    sparkNearFade(on: boolean) {
+      const mat = (stage.entities as unknown as { particleInst: THREE.InstancedMesh }).particleInst.material as THREE.ShaderMaterial;
+      const fade = mat.uniforms?.uParticleFade?.value as THREE.Vector2 | undefined;
+      if (!fade) throw new Error('sparkNearFade: the cab particle material is not on');
+      if (!on && !q3bLog.sparkFade) q3bLog.sparkFade = fade.clone();
+      // Faded from 0 to 0.0001 m: whole everywhere the eye can be.
+      if (on && q3bLog.sparkFade) {
+        fade.copy(q3bLog.sparkFade);
+        q3bLog.sparkFade = null;
+      } else if (!on) fade.set(0, 0.0001);
     },
   });
   Object.defineProperty(window, '__MOUTHLIFE_QUEST__', { value: hook, configurable: false, writable: false });
