@@ -16,9 +16,27 @@ export interface PanelBox {
   v1: number;
 }
 
-const FONT = 'system-ui, -apple-system, "Segoe UI", "Noto Sans", "Noto Sans CJK JP", "Hiragino Sans", sans-serif';
+/** The panels' typeface (the dash's too): the system UI face, with CJK faces named for Japanese and Chinese. */
+export const PANEL_FONT = 'system-ui, -apple-system, "Segoe UI", "Noto Sans", "Noto Sans CJK JP", "Hiragino Sans", sans-serif';
 const BAR = { x: 32, y: 26, w: 960, h: 64, gap: 10 };
 const TEXT = { x: 32, y: 112, w: 960, h: 128 };
+
+/** The zone bar's place on a canvas (pixels) and the gap between its segments. */
+export interface BarRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  gap: number;
+}
+
+/** A text box on a canvas, pixels. */
+export interface TextRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 
 export interface PanelPlacement {
   x: number;
@@ -128,86 +146,24 @@ export class WorldPanel {
   private draw(model: PanelModel): void {
     const g = this.g;
     g.clearRect(0, 0, PANEL.px, PANEL.py);
-    // The card: deep night blue, a soft rim.
-    roundRect(g, 4, 4, PANEL.px - 8, PANEL.py - 8, 28);
-    g.fillStyle = 'rgba(8, 20, 38, 0.92)';
-    g.fill();
-    g.lineWidth = 4;
-    g.strokeStyle = 'rgba(125, 211, 252, 0.55)';
-    g.stroke();
-
-    // The zone bar: one segment per zone, as wide as its zone.
-    const n = model.segments.length;
-    const usable = BAR.w - BAR.gap * Math.max(0, n - 1);
-    let x = BAR.x;
-    for (const seg of model.segments) {
-      const w = usable * seg.width;
-      roundRect(g, x, BAR.y, w, BAR.h, 14);
-      g.fillStyle = 'rgba(30, 58, 92, 0.95)';
-      g.fill();
-      if (seg.fill > 0) {
-        g.save();
-        roundRect(g, x, BAR.y, w, BAR.h, 14);
-        g.clip();
-        g.fillStyle = seg.sealed ? '#facc15' : '#2dd4bf';
-        g.fillRect(x, BAR.y, w * seg.fill, BAR.h);
-        g.restore();
-      }
-      if (seg.sealed) {
-        // A drawn check mark (no font needed).
-        g.strokeStyle = '#3b2a05';
-        g.lineWidth = 9;
-        g.lineCap = 'round';
-        g.lineJoin = 'round';
-        const cx = x + w / 2;
-        const cy = BAR.y + BAR.h / 2;
-        g.beginPath();
-        g.moveTo(cx - 20, cy + 1);
-        g.lineTo(cx - 6, cy + 15);
-        g.lineTo(cx + 22, cy - 15);
-        g.stroke();
-      }
-      if (seg.here) {
-        roundRect(g, x - 5, BAR.y - 5, w + 10, BAR.h + 10, 18);
-        g.lineWidth = 5;
-        g.strokeStyle = '#f8fafc';
-        g.stroke();
-      }
-      x += w + BAR.gap;
-    }
-
+    drawCard(g, PANEL.px, PANEL.py);
+    drawZoneBar(g, model.segments, BAR);
     // The goal line, fitted to the card (shrunk, then on two lines; never cut).
-    const measure = (text: string, px: number) => {
-      g.font = `600 ${px}px ${FONT}`;
+    this.fit = fitGoalText(panelText(model.goal), TEXT.w, (text, px) => {
+      g.font = `600 ${px}px ${PANEL_FONT}`;
       return g.measureText(text).width;
-    };
-    this.fit = fitGoalText(panelText(model.goal), TEXT.w, measure);
-    g.font = `600 ${this.fit.fontPx}px ${FONT}`;
-    g.fillStyle = '#f1f5f9';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    const lineH = this.fit.fontPx * 1.2;
-    const top = TEXT.y + TEXT.h / 2 - (lineH * (this.fit.lines.length - 1)) / 2;
-    this.fit.lines.forEach((line, i) => g.fillText(line, PANEL.px / 2, top + i * lineH));
+    });
+    drawGoalLines(g, this.fit, TEXT);
   }
 
   /** Where the zone bar's segments and the goal line sit, as fractions of the panel (for the test hook). */
   boxes(): { segments: PanelBox[]; goal: PanelBox } {
-    const segs = this.model?.segments ?? [];
-    const usable = BAR.w - BAR.gap * Math.max(0, segs.length - 1);
-    let x = BAR.x;
-    const segments = segs.map((seg) => {
-      const w = usable * seg.width;
-      const b = { u0: x / PANEL.px, v0: BAR.y / PANEL.py, u1: (x + w) / PANEL.px, v1: (BAR.y + BAR.h) / PANEL.py };
-      x += w + BAR.gap;
-      return b;
-    });
-    return { segments, goal: { u0: TEXT.x / PANEL.px, v0: TEXT.y / PANEL.py, u1: (TEXT.x + TEXT.w) / PANEL.px, v1: (TEXT.y + TEXT.h) / PANEL.py } };
+    return { segments: barBoxes(this.model?.segments ?? [], BAR, PANEL.px, PANEL.py), goal: rectBox(TEXT, PANEL.px, PANEL.py) };
   }
 
   /** The goal line's drawn width at its fitted size (widest line), pixels. */
   widestLinePx(): number {
-    this.g.font = `600 ${this.fit.fontPx}px ${FONT}`;
+    this.g.font = `600 ${this.fit.fontPx}px ${PANEL_FONT}`;
     return Math.max(0, ...this.fit.lines.map((l) => this.g.measureText(l).width));
   }
 
@@ -218,7 +174,89 @@ export class WorldPanel {
   }
 }
 
-function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+
+/** The card behind a panel: deep night blue, a soft rim. */
+export function drawCard(g: CanvasRenderingContext2D, w: number, h: number): void {
+  roundRect(g, 4, 4, w - 8, h - 8, 28);
+  g.fillStyle = 'rgba(8, 20, 38, 0.92)';
+  g.fill();
+  g.lineWidth = 4;
+  g.strokeStyle = 'rgba(125, 211, 252, 0.55)';
+  g.stroke();
+}
+
+/** The zone bar: one segment per zone, as wide as its zone (filled teal, gold with a check once sealed, ringed where HYDRA-1 is). */
+export function drawZoneBar(g: CanvasRenderingContext2D, segments: PanelModel['segments'], bar: BarRect): void {
+  const n = segments.length;
+  const usable = bar.w - bar.gap * Math.max(0, n - 1);
+  const k = bar.h / 64; // the check mark and rims are drawn for a 64-pixel bar
+  let x = bar.x;
+  for (const seg of segments) {
+    const w = usable * seg.width;
+    roundRect(g, x, bar.y, w, bar.h, 14 * k);
+    g.fillStyle = 'rgba(30, 58, 92, 0.95)';
+    g.fill();
+    if (seg.fill > 0) {
+      g.save();
+      roundRect(g, x, bar.y, w, bar.h, 14 * k);
+      g.clip();
+      g.fillStyle = seg.sealed ? '#facc15' : '#2dd4bf';
+      g.fillRect(x, bar.y, w * seg.fill, bar.h);
+      g.restore();
+    }
+    if (seg.sealed) {
+      // A drawn check mark (no font needed).
+      g.strokeStyle = '#3b2a05';
+      g.lineWidth = 9 * k;
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      const cx = x + w / 2;
+      const cy = bar.y + bar.h / 2;
+      g.beginPath();
+      g.moveTo(cx - 20 * k, cy + 1 * k);
+      g.lineTo(cx - 6 * k, cy + 15 * k);
+      g.lineTo(cx + 22 * k, cy - 15 * k);
+      g.stroke();
+    }
+    if (seg.here) {
+      roundRect(g, x - 5 * k, bar.y - 5 * k, w + 10 * k, bar.h + 10 * k, 18 * k);
+      g.lineWidth = 5 * k;
+      g.strokeStyle = '#f8fafc';
+      g.stroke();
+    }
+    x += w + bar.gap;
+  }
+}
+
+/** Draws fitted goal lines centred in a text box. */
+export function drawGoalLines(g: CanvasRenderingContext2D, fit: TextFit, rect: TextRect): void {
+  g.font = `600 ${fit.fontPx}px ${PANEL_FONT}`;
+  g.fillStyle = '#f1f5f9';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  const lineH = fit.fontPx * 1.2;
+  const top = rect.y + rect.h / 2 - (lineH * (fit.lines.length - 1)) / 2;
+  fit.lines.forEach((line, i) => g.fillText(line, rect.x + rect.w / 2, top + i * lineH));
+}
+
+/** The zone bar's segments as fractions of a canvas (u from the left, v from the top). */
+export function barBoxes(segments: PanelModel['segments'], bar: BarRect, px: number, py: number): PanelBox[] {
+  const usable = bar.w - bar.gap * Math.max(0, segments.length - 1);
+  let x = bar.x;
+  return segments.map((seg) => {
+    const w = usable * seg.width;
+    const b = { u0: x / px, v0: bar.y / py, u1: (x + w) / px, v1: (bar.y + bar.h) / py };
+    x += w + bar.gap;
+    return b;
+  });
+}
+
+/** A text box as fractions of a canvas. */
+export function rectBox(r: TextRect, px: number, py: number): PanelBox {
+  return { u0: r.x / px, v0: r.y / py, u1: (r.x + r.w) / px, v1: (r.y + r.h) / py };
+}
+
+export function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   const rr = Math.max(0, Math.min(r, w / 2, h / 2));
   g.beginPath();
   g.moveTo(x + rr, y);
