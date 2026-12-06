@@ -23,6 +23,18 @@ class FakeLayer {
   }
 }
 
+/** The projection-layer path (the Quest browser has XRWebGLBinding with createProjectionLayer). */
+class FakeBinding {
+  static made: Array<{ init: XRProjectionLayerInit; layer: { textureWidth: number; textureHeight: number; ignoreDepthValues: boolean; fixedFoveation: number | undefined } }> = [];
+  constructor(_session: unknown, _gl: unknown) {}
+  createProjectionLayer(init: XRProjectionLayerInit) {
+    const s = init.scaleFactor ?? 1;
+    const layer = { textureWidth: Math.round(1832 * s), textureHeight: Math.round(1920 * s), ignoreDepthValues: false, fixedFoveation: 0 as number | undefined };
+    FakeBinding.made.push({ init, layer });
+    return layer;
+  }
+}
+
 function fakeSession() {
   return {
     addEventListener: vi.fn(),
@@ -48,11 +60,12 @@ function fakeRenderer() {
   };
 }
 
-const fakeGl = { getContextAttributes: () => ({ xrCompatible: true, antialias: true, depth: true, stencil: false, alpha: true }) };
+const fakeGl = { getContextAttributes: () => ({ xrCompatible: true, antialias: true, depth: true, stencil: false, alpha: true }), RGBA8: 0x8058, DEPTH_COMPONENT24: 0x81a6, DEPTH24_STENCIL8: 0x88f0 };
 
 afterEach(() => {
   vi.unstubAllGlobals();
   FakeLayer.made = [];
+  FakeBinding.made = [];
 });
 
 describe('graphics settings at session start', () => {
@@ -65,6 +78,20 @@ describe('graphics settings at session start', () => {
     expect(FakeLayer.made[0].init.framebufferScaleFactor).toBe(0.9);
     expect(FakeLayer.made[0].layer.fixedFoveation).toBe(0.5);
     expect(xr.getFoveation()).toBe(0.5);
+  });
+
+  it('builds a projection layer with the chosen scale and foveation where the browser has WebXR Layers', async () => {
+    vi.stubGlobal('XRWebGLLayer', FakeLayer);
+    vi.stubGlobal('XRWebGLBinding', FakeBinding);
+    const xr = new WebXRManager(fakeRenderer() as never, fakeGl as never);
+    const session = fakeSession();
+    await beginXrSession(xr, session, { foveation: 0.5, framebufferScale: 0.9, detail: 1 });
+    // three.js took the layers path, not the plain WebGL layer.
+    expect(FakeLayer.made).toHaveLength(0);
+    expect(FakeBinding.made).toHaveLength(1);
+    expect(FakeBinding.made[0].init.scaleFactor).toBe(0.9);
+    expect(FakeBinding.made[0].layer.fixedFoveation).toBe(0.5);
+    expect(session.updateRenderState).toHaveBeenCalledWith({ layers: [FakeBinding.made[0].layer] });
   });
 
   it('defaults to full scale and high foveation', async () => {
