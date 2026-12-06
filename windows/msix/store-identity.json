@@ -22,13 +22,13 @@
       "packageFamilyName": "MouthLife.MsixScratch_kr4wvfjbyyp6y"
     },
     "store": {
-      "purpose": "Microsoft Store candidate. Copied exactly from Partner Center > Apps and games > MouthLife (Store ID 9NLDHDVWDRL7) > Product identity on 2026-12-05: Package/Identity/Name, Package/Identity/Publisher, Package/Properties/PublisherDisplayName, the reserved app name, and Package Family Name (PFN).",
-      "name": "Fluxxuuss.MouthLife",
+      "purpose": "Microsoft Store candidate. Copied exactly from Partner Center > Apps and games > MouthLife: Brush & Play (Store ID 9PJQC97W6XFQ, product type MSIX or PWA game) > Product identity on 2026-12-06: Package/Identity/Name, Package/Identity/Publisher, Package/Properties/PublisherDisplayName, the reserved game name, and Package Family Name (PFN). It replaces the app product 9NLDHDVWDRL7, which certification refused under policy 10.1.21 because a game sat in an app category.",
+      "name": "Fluxxuuss.MouthLifeBrushPlay",
       "publisher": "CN=AD3CC3A6-B1BD-42E3-837E-9A5147EE1AAE",
       "publisherDisplayName": "Jeffrey A Brick",
-      "displayName": "MouthLife",
+      "displayName": "MouthLife: Brush & Play",
       "version": "1.0.0.0",
-      "packageFamilyName": "Fluxxuuss.MouthLife_nd3weheqf7a06"
+      "packageFamilyName": "Fluxxuuss.MouthLifeBrushPlay_nd3weheqf7a06"
     }
   }
 }
