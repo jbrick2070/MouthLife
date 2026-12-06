@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { EventBus } from '../src/engine/EventBus';
 import { SaveSystem } from '../src/engine/persistence/SaveSystem';
@@ -61,5 +64,27 @@ describe('the Quest save', () => {
     const s = saves.getSave();
     s.fluorideIons = 9;
     expect(() => saves.save(s, 1_700_000_000_100)).not.toThrow();
+  });
+});
+
+describe('Quest storage keys in the source', () => {
+  /** Every .ts file under src/quest/. */
+  const files = (dir: string): string[] =>
+    readdirSync(dir).flatMap((name) => {
+      const path = join(dir, name);
+      return statSync(path).isDirectory() ? files(path) : path.endsWith('.ts') ? [path] : [];
+    });
+
+  it('names no storage key but the Quest prefix (in save.ts), quoted any way', () => {
+    // The web Erase Save (tests/eraseSave.test.ts) lists the web's quoted `mouthlife…` keys; the Quest's
+    // own keys all live under QUEST_KEY_PREFIX, which the web never writes and its erase never clears
+    // (Quest erase lands with Q9, docs/quest-plan.md §7). Nothing else under src/quest/ may name a key.
+    const root = fileURLToPath(new URL('../src/quest/', import.meta.url));
+    const found: string[] = [];
+    for (const path of files(root)) {
+      for (const m of readFileSync(path, 'utf8').matchAll(/['"`](mouthlife[._][A-Za-z0-9._-]*)['"`]/g)) found.push(`${path.slice(root.length)}: ${m[1]}`);
+    }
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.every((f) => f === `save.ts: ${QUEST_KEY_PREFIX}`)).toBe(true);
   });
 });

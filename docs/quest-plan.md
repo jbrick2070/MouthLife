@@ -260,3 +260,12 @@ size; every language the apps ship.
 - O2. Whether Pulp Rescue gets Ride inside in the first release (its 90-second clock at cab speed).
 - O3. Practice reward balance (badges agreed; whether practice also pays ions or boosts a city run).
 - O4. VR music from the owner (loops until then).
+- O5. The Quest's language. The world panel translates through the shared `uiTranslator`, and the
+  Quest build ships its nine locale packs, but nothing in the Quest sets the language yet: a headset
+  shows English until the Q9 settings add a language choice (today only the test hook calls
+  `setLanguage`).
+- O6. Erasing the Quest save. The Quest keeps its save under `mouthlife_quest_…` keys
+  (`src/quest/save.ts`). The web's Erase Save never touches them (they are not web keys, and
+  `tests/eraseSave.test.ts` lists only the web's), so on a shared origin the web cannot clear a Quest
+  save. The Quest's own erase lands with Q9. `tests/questSave.test.ts` checks that no other storage
+  key is named under `src/quest/`.
