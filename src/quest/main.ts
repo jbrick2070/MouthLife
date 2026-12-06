@@ -159,8 +159,8 @@ export interface QuestTestHook {
   terrainY(x: number, z: number): number | null;
   /** The mounted cartridge's zones, playable boxes and helper sites (what the smoke script's autopilot reads). */
   autopilotCartridge(): { districts: { bounds: { minX: number; maxX: number; minZ: number; maxZ: number } }[]; playableMaskBoxes: unknown[]; commensalSiteSpawns: unknown[] } | null;
-  /** The whole density grid (a copy), for the smoke script's driver. */
-  densityGrid(): { density: number[]; gridW: number; gridH: number; cellSize: number } | null;
+  /** The whole plaque grid (a copy), for the smoke script: each cell's density, whether it is paintable enamel (1) or not (0), the grid size and the cell size. */
+  densityGrid(): { density: number[]; paintable: number[]; gridW: number; gridH: number; cellSize: number } | null;
   /** Test only: stops (true) or restarts (false) sim stepping; rendering goes on. */
   holdSim(on: boolean): void;
   /** Test only: stops the render clock (effects stay at their current moment) or lets it run. */
@@ -1588,7 +1588,9 @@ if (TEST_HOOKS) {
     },
     densityGrid() {
       const grid = stage.city?.session.grid;
-      return grid ? { density: Array.from(grid.density), gridW: grid.gridW, gridH: grid.gridH, cellSize: CELL_SIZE } : null;
+      if (!grid) return null;
+      const paintable = Array.from({ length: grid.gridW * grid.gridH }, (_v, i) => (grid.rgbaBuffer[i * 4 + 3] === 0 ? 0 : 1));
+      return { density: Array.from(grid.density), paintable, gridW: grid.gridW, gridH: grid.gridH, cellSize: CELL_SIZE };
     },
     holdSim(on: boolean) {
       held.sim = on;

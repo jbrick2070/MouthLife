@@ -3109,6 +3109,13 @@ async function seenGround(page, { near, far, step = 0.5, filter = () => true, ma
  * it repeats); with no warp it is 0 by construction. 0.5 px leaves a margin of more than 2.5x.
  */
 const RAGGED_MIN_PX = 0.5;
+/**
+ * Grain: a spot counts as finer at this ratio of its texture on to off, and this share of the spots must.
+ * Measured on the wiped street from the seat: 88% of about 400 spots at x1.1 (90% at x1.05), and 88-94%
+ * from three other seats.
+ */
+const GRAIN_SPOT_RATIO = 1.1;
+const GRAIN_SPOT_SHARE = 0.75;
 
 /** The street look, Toronto: the plaque edge, grain, mounds, a real scrub, rings, a germ, foam, tufts, the skyline and the budget. */
 async function cabStreetChecks(page, label) {
@@ -3303,26 +3310,45 @@ async function cabStreetChecks(page, label) {
   };
   const ragDiff = (spreadOf('lo') + spreadOf('hi')) / 2;
   check(`${label}: the plaque edge is ragged from the seat: on one frame and pose, the strip's swept edges with the patch wander from where they are without it (by at least ${RAGGED_MIN_PX} px about their median shift; detail ${gScrub.detailDrawn})`, both.length >= 20 && ragDiff >= RAGGED_MIN_PX, `mean spread of the on-minus-off edge series ${ragDiff.toFixed(2)} px over ${both.length} steps along ${alongX ? 'x' : 'y'}; wander about their own smooth line ${ragOn.toFixed(2)} px on vs ${ragOff.toFixed(2)} px off (edges ${lOn.mean.toFixed(2)}/${rOn.mean.toFixed(2)} vs ${lOff.mean.toFixed(2)}/${rOff.mean.toFixed(2)})`);
-  // Grain: the clean alley at (32, 16), 2-6 m ahead (a narrow street, so spots every 0.25 m): the luminance spread along each row of a small box
-  // round each clean spot (a straight-line trend removed), patch on against off, one frozen frame.
+  // Grain: clean enamel 2-6 m ahead, spots every 0.25 m: the luminance spread along each row of a small
+  // box round each clean spot (a straight-line trend removed), patch on against off, one frozen frame.
+  // A fresh run has no clean enamel in view of the seat (the old alley's clean spots were off the paintable
+  // enamel), so the plaque is wiped for the measurement (a test fixture, sim held) and put back after;
+  // the pops' sparks are left out of both pictures. The seat looks north up the street from the start.
   await setHead(page, { ...CAB_HEAD, pitch: -0.5 });
-  await seatAt(page, 32, 16, -Math.PI / 2);
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.setPlaqueCleared(true);
+    window.__MOUTHLIFE_QUEST__.hideLayer('sparks', true);
+  });
+  await seatAt(page, TORONTO_START.x, TORONTO_START.z + 2, -Math.PI / 2);
   const gridE = await q2(page, () => window.__MOUTHLIFE_QUEST__.densityGrid());
-  const dirty = (x, z) => gridE.density[Math.floor(z / gridE.cellSize) * gridE.gridW + Math.floor(x / gridE.cellSize)] >= 0.1;
-  const cleanSpots = await seenGround(page, { near: 2, far: 6, step: 0.25, filter: (x, z) => [[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]].every(([dx, dz]) => !dirty(x + dx, z + dz)) });
+  const boardW = gridE.gridW * gridE.cellSize;
+  const boardD = gridE.gridH * gridE.cellSize;
+  const paintableAt = (x, z) => x >= 0 && z >= 0 && x < boardW && z < boardD && gridE.paintable[Math.floor(z / gridE.cellSize) * gridE.gridW + Math.floor(x / gridE.cellSize)] === 1;
+  const cleanSpots = await seenGround(page, { near: 2, far: 6, step: 0.25, filter: (x, z) => [[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]].every(([dx, dz]) => paintableAt(x + dx, z + dz)) });
+  const grainPose = { x: TORONTO_START.x, z: TORONTO_START.z + 2 };
   release = await freezeFrame(page);
-  const alleyOn = await shotAfter(page, 'q3b-grain-alley-patch-on');
-  const alleyOff = await shotAfter(page, 'q3b-grain-alley-patch-off', () => window.__MOUTHLIFE_QUEST__.setStreetPatch(false));
+  const alleyOn = await shotAfter(page, 'q3b-grain-street-patch-on');
+  const alleyOff = await shotAfter(page, 'q3b-grain-street-patch-off', () => window.__MOUTHLIFE_QUEST__.setStreetPatch(false));
   await q2(page, () => window.__MOUTHLIFE_QUEST__.setStreetPatch(true));
   await release();
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.setPlaqueCleared(false);
+    window.__MOUTHLIFE_QUEST__.hideLayer('sparks', false);
+  });
   const spread = (img, c) => {
     let t = 0;
     for (let y = Math.round(c.px.y) - 8; y <= Math.round(c.px.y) + 8; y++) t += rowVariation(img, { x0: c.px.x - 10, x1: c.px.x + 10, y0: y });
     return t / 17;
   };
-  const tOn = cleanSpots.reduce((a, c) => a + spread(alleyOn, c), 0) / Math.max(1, cleanSpots.length);
-  const tOff = cleanSpots.reduce((a, c) => a + spread(alleyOff, c), 0) / Math.max(1, cleanSpots.length);
-  check(`${label}: grain: clean enamel near the nose has more fine texture with the patch than without (same frame and detail)`, cleanSpots.length >= 5 && tOn >= tOff * 1.12, `luminance spread along rows (trend removed) ${tOn.toFixed(2)} vs ${tOff.toFixed(2)} (x${(tOn / Math.max(1e-9, tOff)).toFixed(2)}) round ${cleanSpots.length} clean spots 2-6 m out`);
+  const perOn = cleanSpots.map((c) => spread(alleyOn, c));
+  const perOff = cleanSpots.map((c) => spread(alleyOff, c));
+  const tOn = perOn.reduce((a, v) => a + v, 0) / Math.max(1, cleanSpots.length);
+  const tOff = perOff.reduce((a, v) => a + v, 0) / Math.max(1, cleanSpots.length);
+  // Not only on average: most spots, each on its own, have more texture with the patch.
+  const grainRatios = perOn.map((v, k) => v / Math.max(1e-9, perOff[k]));
+  const finer = grainRatios.filter((r) => r >= GRAIN_SPOT_RATIO).length;
+  check(`${label}: grain: clean enamel near the nose has more fine texture with the patch than without, on average and at ${Math.round(GRAIN_SPOT_SHARE * 100)}% of the spots each (same frame and detail)`, cleanSpots.length >= 8 && tOn >= tOff * 1.12 && finer >= cleanSpots.length * GRAIN_SPOT_SHARE, `luminance spread along rows (trend removed) ${tOn.toFixed(2)} vs ${tOff.toFixed(2)} (x${(tOn / Math.max(1e-9, tOff)).toFixed(2)}) round ${cleanSpots.length} clean spots 2-6 m out (seat ${grainPose.x.toFixed(1)}, ${grainPose.z.toFixed(1)}, plaque wiped); ${finer}/${cleanSpots.length} spots at x${GRAIN_SPOT_RATIO} or more (per spot x${Math.min(Infinity, ...grainRatios).toFixed(2)}-x${Math.max(0, ...grainRatios).toFixed(2)}, median x${(grainRatios.slice().sort((a, b) => a - b)[grainRatios.length >> 1] ?? 0).toFixed(2)})`);
   const [s0, s1, c0, c1] = [share(beforeScrub, strip), share(afterScrub, strip), share(beforeScrub, control), share(afterScrub, control)];
   const [e0, e1] = [edgeRow(beforeScrub, strip), edgeRow(afterScrub, strip)];
   check(`${label}: a real scrub clears the strip it drove (plaque share before vs after) and leaves a control strip 2.5 units over as it was`, s0 >= 0.6 && s1 <= 0.25 && Math.abs(c1 - c0) <= 0.1, `strip ${(s0 * 100).toFixed(0)}% -> ${(s1 * 100).toFixed(0)}%, control ${(c0 * 100).toFixed(0)}% -> ${(c1 * 100).toFixed(0)}%`);
