@@ -622,7 +622,10 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       }
       // The XR camera holds last frame's head pose; a frame late is well inside the depth cue's margin.
       camera.getWorldPosition(eye);
-      // The panel turns to face the player (room frame), wherever they stand round the table.
+      // The panel turns to face the player (room frame), wherever they stand round the table. The room's
+      // world matrix is brought up to date first: straight after a city change the rig has a new scale
+      // and stand, and the snap that follows a place() must use them, not the last city's.
+      room.updateWorldMatrix(true, false);
       panel.faceToward(room.worldToLocal(headInRoom.copy(eye)), rawDt);
       stage.update({
         nowSec: renderNowSec,
