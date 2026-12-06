@@ -18,6 +18,7 @@ import type { AABB2D } from '../engine/types';
 import type { WorldSession } from '../engine/sim/WorldSession';
 import { CabMotion, type CabArrival } from './cockpit/cabMotion';
 import { CabShell, type GlassMode } from './cockpit/CabShell';
+import { bezelRims, GAUGE_CARD, GOAL_CARD, partTriangles } from './cockpit/cabParts';
 import { flatMatcapPixels, LAMBERT_GLOW, matcapTexture, patchMatcap, type MatcapKind } from './cockpit/cabMaterials';
 import { ease, leanFade, vignetteTarget, VIGNETTE_TIME_CONSTANT_SEC } from './cockpit/comfort';
 import { AIM_REACH_M, aimWalls, flossStepCommand, reticleFor, type AimRay, type Reticle } from './cockpit/reticle';
@@ -256,6 +257,8 @@ export interface QuestTestHook {
    * ('lambert'), a deliberately flat matcap ('flat'), or as a mask (hull magenta, the rest black).
    */
   cabPaint(mode: 'paint' | 'lambert' | 'flat' | 'mask'): void;
+  /** Test only: the bezel's inner and outer rims round the goal card and the gauges (cartridge units; bottom left, bottom right, top right, top left). */
+  cabBezelRims(): { goal: { inner: Vec3[]; outer: Vec3[] }; gauge: { inner: Vec3[]; outer: Vec3[] } };
   /** Test only: the objects (name, material type, parent chain) whose current program is one of these ids. */
   programOwners(ids: number[]): { id: number; owners: string[] }[];
   /** Test only: reads the bound draw framebuffer and its samples during the next XR draw. */
@@ -279,7 +282,7 @@ export interface QuestTestHook {
 /** The entity batches the cab's near fade patches (closeUp.ts): each can be hidden and its instances read. */
 export type QuestFadeBatch = (typeof NEAR_FADE_LIT)[number] | (typeof NEAR_FADE_BASIC)[number];
 /** The layers the test hook can hide. */
-export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | QuestFadeBatch;
+export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | QuestFadeBatch;
 
 export interface QuestCabState {
   /** The seat's eye (cartridge units) and the cab's heading (sim convention) with its forward vector. */
@@ -592,6 +595,8 @@ const q3bLog = {
   /** The cab sparks' near fade while sparkNearFade(false) has it off, to give back. */
   sparkFade: null as THREE.Vector2 | null,
 };
+/** Test hooks only: the merged shell's layers while hidden (the white atlas standing in, the satin index as it was). */
+const layerLog = { white: null as THREE.DataTexture | null, bezel: null as Uint16Array | Uint32Array | null };
 /** Test hooks only: the cab parts' own paint while cabPaint() shows another, and what it made for that. */
 const paintLog = { originals: new Map<THREE.Mesh, THREE.Material>(), made: [] as { dispose(): void }[] };
 /** Test hooks only: what the XR draw had bound, read once on request (a sync read, so never every frame). */
@@ -1524,7 +1529,9 @@ if (TEST_HOOKS) {
         if (!hit) return null;
         let cabPart = false;
         for (let o: THREE.Object3D | null = hit.object; o; o = o.parent) if (o === shell.group) cabPart = true;
-        return { name: hit.object.name || hit.object.parent?.name || hit.object.type, cab: cabPart, gap: dist - hit.distance };
+        // The merged shell names the part its triangle came from.
+        const part = cabPart && hit.faceIndex != null ? shell.body.partOf(hit.object, hit.faceIndex) : null;
+        return { name: part ?? (hit.object.name || hit.object.parent?.name || hit.object.type), cab: cabPart, gap: dist - hit.distance };
       });
     },
     get sim() {
@@ -2022,7 +2029,8 @@ if (TEST_HOOKS) {
         const kind = m.name.replace('cab-paint-', '') as MatcapKind;
         let sub: THREE.Material;
         if (mode === 'lambert') {
-          sub = new THREE.MeshLambertMaterial({ color: m.color, vertexColors: m.vertexColors, map: m.map, emissive: m.vertexColors ? new THREE.Color(0x000000) : m.color.clone().multiplyScalar(LAMBERT_GLOW[kind]) });
+          // The old shell's self-glow: on the merged meshes the hull's (the mask measures hull pixels only).
+          sub = new THREE.MeshLambertMaterial({ color: m.color, vertexColors: m.vertexColors, map: m.map, emissive: (m.vertexColors ? hull.clone() : m.color.clone()).multiplyScalar(LAMBERT_GLOW[kind]) });
         } else if (mode === 'flat') {
           const f = new THREE.MeshMatcapMaterial({ matcap: flat, color: m.color, vertexColors: m.vertexColors, map: m.map });
           patchMatcap(f, shell.paint.tint, shell.paint.tintMix);
@@ -2039,6 +2047,11 @@ if (TEST_HOOKS) {
         paintLog.made.push(sub);
         mesh.material = sub;
       });
+    },
+    cabBezelRims() {
+      scene.updateMatrixWorld(true);
+      const world = (r: { inner: THREE.Vector3[]; outer: THREE.Vector3[] }) => ({ inner: r.inner.map((p) => v3(cabFrame.localToWorld(p))), outer: r.outer.map((p) => v3(cabFrame.localToWorld(p))) });
+      return { goal: world(bezelRims(GOAL_CARD)), gauge: world(bezelRims(GAUGE_CARD)) };
     },
     programOwners(ids: number[]) {
       const out = ids.map((id) => ({ id, owners: [] as string[] }));
@@ -2064,6 +2077,37 @@ if (TEST_HOOKS) {
       return msaaLog.read ? { ...msaaLog.read } : null;
     },
     hideLayer(name: QuestTestLayer, on: boolean) {
+      // The merged shell's layers are not objects of their own: the livery is the gloss paint's map (a
+      // white atlas stands in, so the program stays the same), the bezel and its rivets are triangle
+      // ranges of the satin mesh (folded to nothing, then given back).
+      if (name === 'cabLivery') {
+        const m = shell.body.meshes.gloss.material as THREE.MeshMatcapMaterial;
+        if (on && !layerLog.white) {
+          layerLog.white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
+          layerLog.white.colorSpace = THREE.SRGBColorSpace;
+          layerLog.white.needsUpdate = true;
+          m.map = layerLog.white;
+        } else if (!on && layerLog.white) {
+          m.map = shell.body.livery;
+          layerLog.white.dispose();
+          layerLog.white = null;
+        }
+        return;
+      }
+      if (name === 'cabBezel') {
+        const geo = shell.body.meshes.satin.geometry;
+        const index = geo.index!;
+        if (on && !layerLog.bezel) {
+          layerLog.bezel = (index.array as Uint16Array | Uint32Array).slice();
+          for (const [a, b] of partTriangles(shell.body.ranges.satin, ['cab-bezel', 'cab-rivet'])) for (let k = a * 3; k < b * 3; k++) index.array[k] = index.array[a * 3];
+          index.needsUpdate = true;
+        } else if (!on && layerLog.bezel) {
+          (index.array as Uint16Array | Uint32Array).set(layerLog.bezel);
+          layerLog.bezel = null;
+          index.needsUpdate = true;
+        }
+        return;
+      }
       const objects: THREE.Object3D[] = {
         mounds: [stage.mounds.mesh],
         rings: [stage.closeUp.rings],

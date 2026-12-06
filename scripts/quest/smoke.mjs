@@ -1675,7 +1675,7 @@ function checkBuildFiles(dir, { hookExpected }) {
   check(`${BUILD.dir}/: made-up test city ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withTestCity.length > 0 : withTestCity.length === 0, withTestCity.join(' '));
   check(`${BUILD.dir}/: test hook ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withHook.length > 0 : withHook.length === 0, withHook.join(' '));
   // What the hook drives (main.ts's TEST_HOOKS statements) goes with it.
-  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint/;
+  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint|cabLivery|cabBezel/;
   const withTestOnly = files.filter((f) => testOnly.test(bytes[f] ?? ''));
   check(
     `${BUILD.dir}/: test-only code (hideFloss, throwFrame, throwOnce, frameLog, xrOccluded, holdSim, placeProbe, smartZipMouth) ${hookExpected ? 'present' : 'absent'}`,
@@ -2589,9 +2589,9 @@ async function cabHillChecks(page, label) {
   const inView = ground.map((_g, i) => i).filter((i) => Math.abs(gNdc[i].x) < 0.95 && Math.abs(gNdc[i].y) < 0.95 && gNdc[i].z > -1 && gNdc[i].z < 1);
   const byCab = inView.filter((i) => gHits[i]?.cab);
   const seen = inView.filter((i) => !gHits[i]);
-  // Only the parts out in front (the nose, the boom and the brush head's collar, and the dash's shelf
-  // and sill below the view) may stand in front of the street; never a floor round the seat.
-  const FRONT = ['cab-nose', 'cab-boom', 'cab-collar', 'cab-spool', 'cab-dash', 'cab-dash-trim', 'cab-sill', 'cab-sill-trim'];
+  // Only the parts out in front (the nose, the boom and the brush head's collar, the dash's shelf and
+  // binnacle, and the sill below the view) may stand in front of the street; never a floor round the seat.
+  const FRONT = ['cab-nose', 'cab-boom', 'cab-collar', 'cab-spool', 'cab-dash', 'cab-dash-trim', 'cab-grip', 'cab-sill', 'cab-sill-trim', 'cab-binnacle', 'cab-bezel', 'cab-rivet', 'cab-binnacle-strut', 'cab-gauge-hood'];
   const cabNames = [...new Set(byCab.map((i) => gHits[i].name))];
   check(
     `${label}: on Aurora's hill, parked on the steepest climb: no floor in the cab, the street ahead and to the sides seen`,
@@ -4145,7 +4145,7 @@ async function onlyRound(page, label, job) {
 // ---- G1.2: the cab's paint, measured on its own surfaces ----
 
 /** The paint check: the hull's light spread (95th minus 5th percentile luminance) inside its eroded mask. */
-/** Measured on the pinned seat frame: paint 131.8, the old Lambert shading 8.6, a flat matcap 0. */
+/** Measured on the pinned seat frame (the merged shell, livery off): paint 138.9, the old Lambert shading 25.9, a flat matcap 0. */
 const PAINT_MIN_SPREAD = 40;
 /** Pixels a mask pixel must be from any non-mask pixel to count (no edge, trim or glyph pixels). */
 const PAINT_ERODE_PX = 3;
@@ -4198,7 +4198,12 @@ async function cabPaintChecks(page, label) {
   await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
   await setHead(page, { ...CAB_HEAD, pitch: -0.45 }, 4);
   const release = await freezeFrame(page);
-  await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('dash', true));
+  // The paint alone: the dash cards (they float over the shelf) and the livery (its seams and marks
+  // would spread the light even under a flat matcap) left out.
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.hideLayer('dash', true);
+    window.__MOUTHLIFE_QUEST__.hideLayer('cabLivery', true);
+  });
   const shots = {};
   try {
     for (const mode of ['mask', 'paint', 'lambert', 'flat']) shots[mode] = await shotAfter(page, `g1-paint-${mode}`, (m) => window.__MOUTHLIFE_QUEST__.cabPaint(m), mode);
@@ -4206,6 +4211,7 @@ async function cabPaintChecks(page, label) {
     await q2(page, () => {
       window.__MOUTHLIFE_QUEST__.cabPaint('paint');
       window.__MOUTHLIFE_QUEST__.hideLayer('dash', false);
+      window.__MOUTHLIFE_QUEST__.hideLayer('cabLivery', false);
     });
     await release();
   }
@@ -4222,6 +4228,145 @@ async function cabPaintChecks(page, label) {
   check(`${label}: the hull's own pixels are on screen (an eroded mask of at least 2000 pixels)`, mask.length >= 2000, detail);
   check(`${label}: the paint gives the hull light and shade: its spread is at least ${PAINT_MIN_SPREAD} and beats the old Lambert shading; a flat matcap fails the same test`, paint.spread >= PAINT_MIN_SPREAD && paint.spread > lambert.spread && flat.spread < PAINT_MIN_SPREAD && onOff > mask.length * 0.25, detail);
   check(`${label}: the painted hull is still HYDRA-1's blue (mean hue within 15° of the hull colour's)`, hueOff <= 15, `hue ${hue.toFixed(1)}° vs ${hullHue.toFixed(1)}°, mean rgb(${paint.mean.map((v) => v.toFixed(0))})`);
+}
+
+// ---- G1.3: the merged shell's livery and the dash binnacle ----
+
+/** The livery check: the median change over the shelf top's box with the livery on and off. */
+const LIVERY_MIN_MEDIAN = 12;
+/** A bezel edge counts as drawn when this share of its samples change by BEZEL_MIN_CHANGE or more. */
+const BEZEL_EDGE_SHARE = 0.6;
+const BEZEL_MIN_CHANGE = 30;
+
+/**
+ * Left eye (0) or right eye (1) NDC to a pixel of the side-by-side stereo picture. Project while the
+ * stereo picture is on: IWER then gives each eye its half of the page's aspect.
+ */
+const toStereoPx = (n, eye) => ({ x: eye * (VIEWPORT.width / 2) + ((n.x + 1) / 2) * (VIEWPORT.width / 2), y: ((1 - n.y) / 2) * VIEWPORT.height });
+const inStereoNdc = (n) => Math.abs(n.x) <= 0.98 && Math.abs(n.y) <= 0.98 && n.z > -1 && n.z < 1;
+
+/** The largest change in the 3 x 3 pixels round a point. */
+function nearChange(A, B, p) {
+  let best = 0;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const x = Math.round(p.x) + dx;
+      const y = Math.round(p.y) + dy;
+      if (x < 0 || y < 0 || x >= A.w || y >= A.h) continue;
+      best = Math.max(best, pxChange(A, B, (y * A.w + x) * 4));
+    }
+  }
+  return best;
+}
+
+/**
+ * The merged shell, on pinned frames from the seat: the livery on the shelf top (on and off, its median
+ * change over the shelf's box), and the bezel round each dash card in both eyes (the inner and outer
+ * rims projected per eye; along each edge seen, the band between them must change with the bezel off).
+ */
+async function cabBodyChecks(page, label) {
+  await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
+  // The livery: looking down at the shelf, the cards left out.
+  await setHead(page, { ...CAB_HEAD, pitch: -0.45 }, 4);
+  let release = await freezeFrame(page);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('dash', true));
+  let on;
+  let off;
+  try {
+    on = await shoot(page, 'g1-livery-on');
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('cabLivery', true));
+    await xrFrames(page, 3);
+    off = await shoot(page, 'g1-livery-off');
+  } finally {
+    await q2(page, () => {
+      window.__MOUTHLIFE_QUEST__.hideLayer('cabLivery', false);
+      window.__MOUTHLIFE_QUEST__.hideLayer('dash', false);
+    });
+    await release();
+  }
+  const shelfPts = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabToWorld([
+    { x: -0.4, y: -0.5, z: -0.38 },
+    { x: 0.4, y: -0.5, z: -0.38 },
+    { x: 0.4, y: -0.5, z: -0.28 },
+    { x: -0.4, y: -0.5, z: -0.28 },
+  ]));
+  const shelfBox = await eyeBox(page, shelfPts, 2);
+  const [liveryMedian] = await medianChange(page, on, off, [shelfBox]);
+  check(`${label}: the livery marks the shelf top (median change over the shelf's box at least ${LIVERY_MIN_MEDIAN}, livery on vs off)`, shelfBox.inView && liveryMedian >= LIVERY_MIN_MEDIAN, `median ${liveryMedian} over ${Math.round(shelfBox.x1 - shelfBox.x0)} x ${Math.round(shelfBox.y1 - shelfBox.y0)} px, in view ${shelfBox.inView}`);
+
+  // The bezel: both eyes side by side, at the seat's head pose, the cards left out (they draw over the
+  // shell, and the gauges overlap the goal card from the seat).
+  await setHead(page, CAB_HEAD, 4);
+  await q2(page, () => {
+    window.__MOUTHLIFE_IWER__.stereoEnabled = true;
+    window.__MOUTHLIFE_QUEST__.hideLayer('dash', true);
+  });
+  await xrFrames(page, 3);
+  release = await freezeFrame(page);
+  let bOn;
+  let bOff;
+  try {
+    bOn = await shotAfter(page, 'g1-bezel-on');
+    bOff = await shotAfter(page, 'g1-bezel-off', () => window.__MOUTHLIFE_QUEST__.hideLayer('cabBezel', true));
+  } finally {
+    await q2(page, () => {
+      window.__MOUTHLIFE_QUEST__.hideLayer('cabBezel', false);
+    });
+    await release();
+  }
+  const rims = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabBezelRims());
+  // Along each edge of each card: 9 points on the band between the rims (cartridge units).
+  const N = 9;
+  const lerp = (p, q, t) => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t, z: p.z + (q.z - p.z) * t });
+  const samples = [];
+  for (const [name, r] of [['goal', rims.goal], ['gauges', rims.gauge]]) {
+    ['bottom', 'right', 'top', 'left'].forEach((edge, k) => {
+      const k2 = (k + 1) % 4;
+      for (let s = 1; s <= N; s++) {
+        const t = s / (N + 1);
+        samples.push({ name, edge, p: lerp(lerp(r.inner[k], r.inner[k2], t), lerp(r.outer[k], r.outer[k2], t), 0.5) });
+      }
+    });
+  }
+  const eyes = await bothEyes(page, samples.map((x) => x.p));
+  // A sample another shell part stands in front of (the gauge hood over the gauges' top bar) is not seen.
+  const hits = [];
+  for (let eye = 0; eye < 2; eye++) hits.push(await q2(page, ({ pts, eye }) => window.__MOUTHLIFE_QUEST__.xrFirstHit(pts, eye), { pts: samples.map((x) => x.p), eye }));
+  await q2(page, () => {
+    window.__MOUTHLIFE_IWER__.stereoEnabled = false;
+    window.__MOUTHLIFE_QUEST__.hideLayer('dash', false);
+  });
+  await xrFrames(page, 3);
+  const notes = [];
+  const seen = [0, 0];
+  let failedEdges = 0;
+  for (let eye = 0; eye < 2; eye++) {
+    for (let e = 0; e < samples.length; e += N) {
+      let shown = 0;
+      let changed = 0;
+      for (let s = e; s < e + N; s++) {
+        const h = hits[eye][s];
+        if (!inStereoNdc(eyes[eye].ndc[s]) || (h && h.name !== 'cab-bezel' && h.name !== 'cab-rivet')) continue;
+        shown++;
+        if (nearChange(bOn, bOff, toStereoPx(eyes[eye].ndc[s], eye)) >= BEZEL_MIN_CHANGE) changed++;
+      }
+      const tag = `${samples[e].name} ${samples[e].edge} ${eye ? 'R' : 'L'}`;
+      if (shown < 5) {
+        notes.push(`${tag} not seen`);
+        continue;
+      }
+      seen[eye]++;
+      const short = changed / shown < BEZEL_EDGE_SHARE;
+      if (short) failedEdges++;
+      notes.push(`${tag} ${changed}/${shown}${short ? ' SHORT' : ''}`);
+    }
+  }
+  check(
+    `${label}: the bezel frames each dash card in both eyes: along every edge seen, the band between its rims changes with the bezel off`,
+    seen[0] >= 6 && seen[1] >= 6 && failedEdges === 0,
+    `${seen[0]} edges seen by the left eye, ${seen[1]} by the right; ${failedEdges} edges short of ${Math.round(BEZEL_EDGE_SHARE * 100)}% changed by ${BEZEL_MIN_CHANGE}+: ${notes.join(', ')}`,
+  );
+  await setHead(page, CAB_HEAD);
 }
 
 // ---- G1.1: the prewarm, proved on a fresh page ----
@@ -4432,6 +4577,7 @@ async function cabRounds(page, label) {
   await cabGraphicsChecks(page, `${label} VR graphics`);
   await cabParkedChecks(page, `${label} VR parked`);
   await cabPaintChecks(page, `${label} VR paint`);
+  await cabBodyChecks(page, `${label} VR shell`);
   await cabSteeringChecks(page, `${label} VR steering`);
   await cabZipChecks(page, `${label} VR zip`);
   await cabMapRoomChecks(page, `${label} VR map room`);
@@ -4548,7 +4694,7 @@ async function runDev(browser, url) {
     checkClean('prewarm', errors, offDevice);
     await ctx.close();
   }
-  const ONLY_JOBS = { budget: budgetChecks, shots: g1Shots, paint: cabPaintChecks };
+  const ONLY_JOBS = { budget: budgetChecks, shots: g1Shots, paint: cabPaintChecks, body: cabBodyChecks };
   if (ONLY_JOBS[ONLY]) {
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
     await onlyRound(page, ONLY, ONLY_JOBS[ONLY]);

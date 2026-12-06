@@ -1,0 +1,208 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { CabShell, DASH_SHELF } from '../src/quest/cockpit/CabShell';
+import { CabPaint } from '../src/quest/cockpit/cabMaterials';
+import { LIVERY_PX, LIVERY_UV, liveryPixels } from '../src/quest/cockpit/cabLivery';
+import { bezelRims, buildBinnacle, buildCabBody, buildFrame, buildShelf, buildTub, GOAL_CARD, joinPieces, partAt, partTriangles, type PiecesByKind } from '../src/quest/cockpit/cabParts';
+
+// Graphics sprint G1.3: the cab's static shell merged into one mesh per paint, still naming each part
+// by triangle; the dash binnacle round the cards, kept out of the bristles' sight line; the livery atlas.
+
+const D = DASH_SHELF;
+const allPieces = (): PiecesByKind => joinPieces(buildShelf(D), buildTub(), buildFrame(D), buildBinnacle(D));
+const deg = THREE.MathUtils.radToDeg;
+
+describe('the merged shell (G1.3)', () => {
+  it('is one mesh per paint, drawn first and never culled, with vertex colours and the livery on the gloss', () => {
+    const paint = new CabPaint();
+    const body = buildCabBody(allPieces(), paint, -10);
+    expect(body.group.children.length).toBe(3);
+    for (const kind of ['gloss', 'satin', 'rubber'] as const) {
+      const mesh = body.meshes[kind];
+      const m = mesh.material as THREE.MeshMatcapMaterial;
+      expect(mesh.renderOrder).toBe(-10);
+      expect(mesh.frustumCulled).toBe(false);
+      expect(paint.owns(m)).toBe(true);
+      expect(m.vertexColors).toBe(true);
+      expect(m.transparent).toBe(false);
+      expect(m.map).toBe(kind === 'gloss' ? body.livery : null);
+      for (const a of ['position', 'normal', 'uv', 'color']) expect(mesh.geometry.getAttribute(a)).toBeTruthy();
+      expect(mesh.geometry.groups.length).toBe(0);
+    }
+    body.dispose();
+    paint.dispose();
+  });
+
+  it('names every triangle of the merged geometry after the part it came from', () => {
+    const pieces = allPieces();
+    const expected: Record<string, string[]> = {};
+    for (const kind of ['gloss', 'satin', 'rubber'] as const) {
+      expected[kind] = [];
+      for (const p of pieces[kind]) {
+        const tris = (p.geometry.index ? p.geometry.index.count : p.geometry.getAttribute('position').count) / 3;
+        for (let t = 0; t < tris; t++) expected[kind].push(p.name);
+      }
+    }
+    const paint = new CabPaint();
+    const body = buildCabBody(pieces, paint, -10);
+    for (const kind of ['gloss', 'satin', 'rubber'] as const) {
+      const r = body.ranges[kind];
+      expect(r.triangles).toBe(body.meshes[kind].geometry.index!.count / 3);
+      expect(r.triangles).toBe(expected[kind].length);
+      for (let t = 0; t < r.triangles; t++) expect(partAt(r, t)).toBe(expected[kind][t]);
+      expect(partAt(r, -1)).toBeNull();
+      expect(partAt(r, r.triangles)).toBeNull();
+      expect(body.partOf(body.meshes[kind], 0)).toBe(expected[kind][0]);
+    }
+    expect(body.partOf(new THREE.Mesh(), 0)).toBeNull();
+    const bezel = partTriangles(body.ranges.satin, ['cab-bezel']);
+    expect(bezel.length).toBe(2);
+    for (const [a, b] of bezel) for (let t = a; t < b; t++) expect(partAt(body.ranges.satin, t)).toBe('cab-bezel');
+    body.dispose();
+    paint.dispose();
+  });
+
+  it('a ray from the seat that meets the merged shell names the part', () => {
+    const shell = new CabShell();
+    shell.group.updateMatrixWorld(true);
+    const ray = new THREE.Raycaster();
+    const name = (to: THREE.Vector3) => {
+      ray.set(new THREE.Vector3(), to.clone().normalize());
+      const hit = ray.intersectObject(shell.body.group, true)[0];
+      return hit ? shell.body.partOf(hit.object, hit.faceIndex!) : null;
+    };
+    // The bezel's bottom bar under the goal card, the shelf's top behind its front edge, a sill's top.
+    const { inner, outer } = bezelRims(GOAL_CARD);
+    expect(name(inner[0].clone().add(outer[0]).multiplyScalar(0.5).add(inner[1].clone().add(outer[1]).multiplyScalar(0.5)).multiplyScalar(0.5))).toBe('cab-bezel');
+    expect(name(new THREE.Vector3(0.3, D.topY, D.frontZ + 0.12))).toBe('cab-dash');
+    expect(name(new THREE.Vector3(-0.62, -0.5, 0.2))).toBe('cab-sill-trim');
+    shell.dispose();
+  });
+
+  it('keeps the binnacle out of the bristles\' sight line: in the brush\'s column, nothing below the goal card\'s bottom', () => {
+    // The far row of bristle tips is about 27.7° below the eye, within about 14° each side; the goal
+    // card leans back, its bottom edge about 24.7° down. Every point of the binnacle's surface (sampled
+    // across each triangle) within 16° each side stays above 26.5°.
+    const b = buildBinnacle(D);
+    let worst = 0;
+    let checked = 0;
+    const a = new THREE.Vector3();
+    const bb = new THREE.Vector3();
+    const c = new THREE.Vector3();
+    const p = new THREE.Vector3();
+    const N = 12;
+    for (const kind of ['gloss', 'satin', 'rubber'] as const) {
+      for (const piece of b[kind]) {
+        const g = piece.geometry;
+        const pos = g.getAttribute('position');
+        const idx = g.index;
+        const tris = (idx ? idx.count : pos.count) / 3;
+        for (let t = 0; t < tris; t++) {
+          const vi = (k: number) => (idx ? idx.getX(t * 3 + k) : t * 3 + k);
+          a.fromBufferAttribute(pos, vi(0));
+          bb.fromBufferAttribute(pos, vi(1));
+          c.fromBufferAttribute(pos, vi(2));
+          for (let i = 0; i <= N; i++) {
+            for (let j = 0; j <= N - i; j++) {
+              p.copy(a).multiplyScalar(1 - (i + j) / N).addScaledVector(bb, i / N).addScaledVector(c, j / N);
+              const az = deg(Math.atan2(p.x, -p.z));
+              if (Math.abs(az) >= 16) continue;
+              checked++;
+              worst = Math.max(worst, deg(Math.atan2(-p.y, Math.hypot(p.x, p.z))));
+            }
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(500);
+    expect(worst).toBeGreaterThan(24.7);
+    expect(worst).toBeLessThan(26.5);
+    // The struts stand out to the sides of the brush's column.
+    for (const strut of b.rubber) {
+      const pos = strut.geometry.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) expect(Math.abs(deg(Math.atan2(pos.getX(i), -pos.getZ(i))))).toBeGreaterThan(16);
+    }
+  });
+
+  it('disposes its geometry, the livery and the source pieces exactly once', () => {
+    const pieces = allPieces();
+    const counts = new Map<object, number>();
+    const watch = (r: THREE.EventDispatcher<{ dispose: object }>) => {
+      if (counts.has(r)) return;
+      counts.set(r, 0);
+      r.addEventListener('dispose', () => counts.set(r, counts.get(r)! + 1));
+    };
+    for (const k of ['gloss', 'satin', 'rubber'] as const) for (const p of pieces[k]) watch(p.geometry);
+    const paint = new CabPaint();
+    const body = buildCabBody(pieces, paint, -10);
+    const sources = counts.size;
+    for (const n of counts.values()) expect(n).toBe(1);
+    for (const m of Object.values(body.meshes)) watch(m.geometry);
+    watch(body.livery);
+    body.dispose();
+    body.dispose();
+    expect(counts.size).toBe(sources + 4);
+    for (const n of counts.values()) expect(n).toBe(1);
+    paint.dispose();
+  });
+
+  it('the shell owns its body: the CabShell disposes the merged geometry and livery once', () => {
+    const shell = new CabShell();
+    const counts = new Map<object, number>();
+    for (const r of [...Object.values(shell.body.meshes).map((m) => m.geometry), shell.body.livery] as THREE.EventDispatcher<{ dispose: object }>[]) {
+      counts.set(r, 0);
+      r.addEventListener('dispose', () => counts.set(r, counts.get(r)! + 1));
+    }
+    shell.dispose();
+    for (const n of counts.values()) expect(n).toBe(1);
+  });
+});
+
+describe('the livery atlas (G1.3)', () => {
+  const px = liveryPixels();
+  const at = (u: number, v: number) => px[(Math.floor(v * LIVERY_PX) * LIVERY_PX + Math.floor(u * LIVERY_PX)) * 4];
+
+  it('leaves every face but the shelf and sill tops as they were (a white corner)', () => {
+    expect(at(LIVERY_UV.neutral.u, LIVERY_UV.neutral.v)).toBe(255);
+    for (let k = 3; k < px.length; k += 4) expect(px[k]).toBe(255);
+  });
+
+  it('darkens the shelf top with seams and speckle, and keeps the chevrons and the stencil at full strength', () => {
+    const s = LIVERY_UV.shelf;
+    const counts = { seam: 0, mark: 0, ground: 0 };
+    for (let y = Math.round(s.v0 * LIVERY_PX); y < Math.round(s.v1 * LIVERY_PX); y++) {
+      for (let x = 0; x < LIVERY_PX; x++) {
+        const l = px[(y * LIVERY_PX + x) * 4];
+        if (l === 255) counts.mark++;
+        else if (l < 140) counts.seam++;
+        else counts.ground++;
+      }
+    }
+    expect(counts.seam).toBeGreaterThan(500);
+    expect(counts.mark).toBeGreaterThan(5000);
+    expect(counts.ground).toBeGreaterThan(counts.mark);
+  });
+
+  it('maps the shelf box\'s top face into the shelf region and every other vertex to the white corner', () => {
+    const paint = new CabPaint();
+    const body = buildCabBody(allPieces(), paint, -10);
+    const uv = body.meshes.gloss.geometry.getAttribute('uv');
+    const within = (u: number, v: number, r: { u0: number; v0: number; u1: number; v1: number }) => u >= r.u0 - 1e-6 && u <= r.u1 + 1e-6 && v >= r.v0 - 1e-6 && v <= r.v1 + 1e-6;
+    let shelf = 0;
+    let sill = 0;
+    let neutral = 0;
+    for (let i = 0; i < uv.count; i++) {
+      const u = uv.getX(i);
+      const v = uv.getY(i);
+      if (u === LIVERY_UV.neutral.u && v === LIVERY_UV.neutral.v) neutral++;
+      else if (v > LIVERY_UV.shelf.v0 + 1e-6 || u > LIVERY_UV.sill.u1 + 1e-6) shelf++;
+      else if (within(u, v, LIVERY_UV.sill) || within(u, v, LIVERY_UV.shelf)) sill++;
+    }
+    // One shelf top and two sill tops, four vertices each; nothing else reads the atlas.
+    expect(neutral).toBe(uv.count - 12);
+    expect(shelf + sill).toBe(12);
+    expect(shelf).toBeGreaterThanOrEqual(2);
+    body.dispose();
+    paint.dispose();
+  });
+});

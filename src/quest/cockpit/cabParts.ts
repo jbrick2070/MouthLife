@@ -1,0 +1,368 @@
+// G1.3: the cab's static parts as raw geometry, and the shell body merged from them.
+//
+// Each raw builder takes plain numbers and returns pieces by matcap kind (gloss paint, satin metal,
+// rubber), already in the cab's own frame (metres, the eye at the origin, forward −z), each with its
+// name and HYDRA-1 colour. A later GLB can replace one builder behind the same return type.
+// buildCabBody() merges the pieces into one geometry per kind (vertex colours keep each part's colour,
+// one livery atlas maps the shelf top and the sill tops, every other face reads its white corner), and
+// keeps a triangle-range → part lookup, so a ray that meets the merged shell still names the part.
+//
+// The dash binnacle sits just behind each floating card (DashPanel: 6 mm back, 12 mm larger round it)
+// with a satin bezel round it; the cards keep their depth test off and draw over it. The goal card leans
+// back (its bottom edge about 24.7° below the eye), so its frame ends about 25.4° down, over two degrees
+// above the far bristles' tips (about 27.7°). Its struts stand out to the sides of the brush's column.
+
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { HYDRA_COLORS } from '../../engine/render/EntityBatchRenderer';
+import { DASH, GAUGES, placeFacingEye } from '../panel/DashPanel';
+import type { CabPaint, MatcapKind } from './cabMaterials';
+import { LIVERY_UV, liveryTexture } from './cabLivery';
+
+/** One raw part: its name (what a ray that meets it reports), colour, geometry (cab frame) and livery region. */
+export interface CabPiece {
+  name: string;
+  color: number;
+  geometry: THREE.BufferGeometry;
+  /** The +y face of a box that reads this livery region (the rest reads the white corner). */
+  livery?: 'shelf' | 'sill';
+}
+export type PiecesByKind = Record<MatcapKind, CabPiece[]>;
+
+/** The dash shelf, as Q3a placed it (its top and front edge kept below the bristles' sight line). */
+export interface ShelfSpec {
+  topY: number;
+  frontZ: number;
+  backZ: number;
+  halfWidth: number;
+}
+
+/** How the binnacle frames a card: the back plate and bezel this much larger all round, this far back. */
+export const BINNACLE = { margin: 0.012, back: 0.006, plate: 0.012, lip: 0.01, lipInset: 0.002, lipProud: 0.004, rivet: 0.0045 } as const;
+/** The rounded front edge of the shelf (radius, metres). */
+export const SHELF_ROUND = 0.03;
+/** The colour of the grip-tape strip along the shelf's front. */
+export const GRIP_COLOR = 0x1f2937;
+
+const kinds = (): PiecesByKind => ({ gloss: [], satin: [], rubber: [] });
+
+function placed(geometry: THREE.BufferGeometry, pos: THREE.Vector3Like, rot: THREE.Euler | null = null, scale: THREE.Vector3Like | null = null): THREE.BufferGeometry {
+  const o = new THREE.Object3D();
+  o.position.set(pos.x, pos.y, pos.z);
+  if (rot) o.rotation.copy(rot);
+  if (scale) o.scale.set(scale.x, scale.y, scale.z);
+  o.updateMatrix();
+  return geometry.applyMatrix4(o.matrix);
+}
+
+/** A slim rod between two points (cab frame). */
+function rodGeometry(a: THREE.Vector3, b: THREE.Vector3, radius: number, segments = 10): THREE.BufferGeometry {
+  const len = a.distanceTo(b);
+  const g = new THREE.CylinderGeometry(radius, radius, len, segments);
+  const o = new THREE.Object3D();
+  o.position.copy(a).add(b).multiplyScalar(0.5);
+  o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+  o.updateMatrix();
+  return g.applyMatrix4(o.matrix);
+}
+
+/** The shelf: its slab with a rounded front edge (gloss), the trim strip (satin) and the grip tape (rubber). */
+export function buildShelf(D: ShelfSpec): PiecesByKind {
+  const out = kinds();
+  const R = SHELF_ROUND;
+  const depth = D.backZ - D.frontZ - R;
+  // The slab behind the round, its top the shelf's top; the round's top meets it and its front is the shelf's front edge.
+  out.gloss.push({ name: 'cab-dash', color: HYDRA_COLORS.hull, livery: 'shelf', geometry: placed(new THREE.BoxGeometry(D.halfWidth * 2, 2 * R, depth), { x: 0, y: D.topY - R, z: D.frontZ + R + depth / 2 }) });
+  const round = new THREE.CylinderGeometry(R, R, D.halfWidth * 2, 12, 1, false, Math.PI, Math.PI);
+  out.gloss.push({ name: 'cab-dash', color: HYDRA_COLORS.hull, geometry: placed(round, { x: 0, y: D.topY - R, z: D.frontZ + R }, new THREE.Euler(0, 0, Math.PI / 2)) });
+  out.satin.push({ name: 'cab-dash-trim', color: HYDRA_COLORS.trim, geometry: placed(new THREE.BoxGeometry(D.halfWidth * 2, 0.015, 0.02), { x: 0, y: D.topY + 0.004, z: D.frontZ + 0.01 }) });
+  out.rubber.push({ name: 'cab-grip', color: GRIP_COLOR, geometry: placed(new THREE.BoxGeometry(D.halfWidth * 2 - 0.12, 0.003, 0.035), { x: 0, y: D.topY + 0.0015, z: D.frontZ + 0.045 }) });
+  return out;
+}
+
+/** The tub: the sills with their trim, the side pods and floss spools, and the low nose. */
+export function buildTub(): PiecesByKind {
+  const out = kinds();
+  for (const side of [-1, 1]) {
+    out.gloss.push({ name: 'cab-sill', color: HYDRA_COLORS.hull, livery: 'sill', geometry: placed(new THREE.BoxGeometry(0.08, 0.1, 0.8), { x: side * 0.62, y: -0.56, z: 0 }) });
+    out.satin.push({ name: 'cab-sill-trim', color: HYDRA_COLORS.trim, geometry: placed(new THREE.BoxGeometry(0.085, 0.012, 0.8), { x: side * 0.62, y: -0.505, z: 0 }) });
+    out.gloss.push({ name: 'cab-pod', color: HYDRA_COLORS.pod, geometry: placed(new THREE.CapsuleGeometry(0.13, 0.5, 4, 12), { x: side * 0.82, y: -0.78, z: -0.05 }, new THREE.Euler(Math.PI / 2, 0, 0)) });
+    out.satin.push({ name: 'cab-spool', color: HYDRA_COLORS.spool, geometry: placed(new THREE.CylinderGeometry(0.075, 0.075, 0.07, 16), { x: side * 0.82, y: -0.6, z: -0.2 }, new THREE.Euler(0, 0, Math.PI / 2)) });
+  }
+  out.gloss.push({ name: 'cab-nose', color: HYDRA_COLORS.hull, geometry: placed(new THREE.SphereGeometry(0.3, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), { x: 0, y: -0.9, z: -0.28 }, null, { x: 1.15, y: 0.35, z: 1.4 }) });
+  return out;
+}
+
+/** The frame: two slim pillars from the shelf's corners up to the roof ring. */
+export function buildFrame(D: ShelfSpec, roofY = 0.4): PiecesByKind {
+  const out = kinds();
+  for (const side of [-1, 1]) {
+    out.rubber.push({ name: 'cab-pillar', color: HYDRA_COLORS.strut, geometry: rodGeometry(new THREE.Vector3(side * (D.halfWidth - 0.03), D.topY, D.frontZ + 0.03), new THREE.Vector3(side * 0.5, roofY, -0.3), 0.018) });
+  }
+  out.satin.push({ name: 'cab-roof-ring', color: HYDRA_COLORS.trim, geometry: placed(new THREE.TorusGeometry(0.58, 0.022, 8, 48), { x: 0, y: roofY, z: 0 }, new THREE.Euler(Math.PI / 2, 0, 0)) });
+  return out;
+}
+
+/** A card's frame on the dash: its placement (cab frame) and size (metres). */
+export interface CardSpec {
+  width: number;
+  height: number;
+  distance: number;
+  azimuthDeg: number;
+  belowDeg: number;
+  /** How far the frame reaches below the card (the margin elsewhere is BINNACLE.margin). */
+  bottomMargin: number;
+}
+export const GOAL_CARD: CardSpec = { width: DASH.width, height: DASH.height, distance: DASH.distance, azimuthDeg: 0, belowDeg: DASH.belowDeg, bottomMargin: BINNACLE.margin };
+export const GAUGE_CARD: CardSpec = { width: GAUGES.width, height: GAUGES.height, distance: DASH.distance, azimuthDeg: GAUGES.azimuthDeg, belowDeg: GAUGES.belowDeg, bottomMargin: BINNACLE.margin };
+
+/** A card's frame: half its width, its top and bottom edges (card frame) at the given margins. */
+function frameBox(card: CardSpec, inset: number | null): { hw: number; top: number; bottom: number } {
+  const side = inset ?? BINNACLE.margin;
+  return { hw: card.width / 2 + side, top: card.height / 2 + side, bottom: -(card.height / 2 + (inset ?? card.bottomMargin)) };
+}
+
+/** The card's own frame (x right, y up, +z toward the eye) as a matrix in the cab frame. */
+export function cardMatrix(card: CardSpec): THREE.Matrix4 {
+  const o = new THREE.Object3D();
+  placeFacingEye(o, card.distance, card.azimuthDeg, card.belowDeg);
+  o.updateMatrix();
+  return o.matrix.clone();
+}
+
+/** A card-frame point in the cab frame. */
+export function onCard(card: CardSpec, x: number, y: number, z: number): THREE.Vector3 {
+  return new THREE.Vector3(x, y, z).applyMatrix4(cardMatrix(card));
+}
+
+/**
+ * The bezel's inner and outer rims round a card (cab frame, corners in order: bottom left, bottom
+ * right, top right, top left), at the lip's front face.
+ */
+export function bezelRims(card: CardSpec): { inner: THREE.Vector3[]; outer: THREE.Vector3[] } {
+  const z = BINNACLE.lipProud;
+  const rect = (f: { hw: number; top: number; bottom: number }) => [onCard(card, -f.hw, f.bottom, z), onCard(card, f.hw, f.bottom, z), onCard(card, f.hw, f.top, z), onCard(card, -f.hw, f.top, z)];
+  return { inner: rect(frameBox(card, BINNACLE.lipInset)), outer: rect(frameBox(card, null)) };
+}
+
+/** The binnacle round one card: back plate (gloss), bezel lip (satin) and four rivets (satin). */
+function frameCard(card: CardSpec, out: PiecesByKind): void {
+  const B = BINNACLE;
+  const m = cardMatrix(card);
+  const o = frameBox(card, null);
+  const i = frameBox(card, B.lipInset);
+  const W = 2 * o.hw;
+  const H = o.top - o.bottom;
+  const midY = (o.top + o.bottom) / 2;
+  out.gloss.push({ name: 'cab-binnacle', color: HYDRA_COLORS.hull, geometry: new THREE.BoxGeometry(W, H, B.plate).translate(0, midY, -B.back - B.plate / 2).applyMatrix4(m) });
+  // The lip: four bars between the inner and outer rims, from the plate's face to just proud of the card.
+  const depth = B.back + B.lipProud;
+  const zc = (B.lipProud - B.back) / 2;
+  const side = o.hw - i.hw;
+  for (const [cx, cy, w, h] of [
+    [0, (o.bottom + i.bottom) / 2, W, i.bottom - o.bottom],
+    [0, (o.top + i.top) / 2, W, o.top - i.top],
+    [-(i.hw + side / 2), (i.top + i.bottom) / 2, side, i.top - i.bottom],
+    [i.hw + side / 2, (i.top + i.bottom) / 2, side, i.top - i.bottom],
+  ] as const) {
+    out.satin.push({ name: 'cab-bezel', color: HYDRA_COLORS.trim, geometry: new THREE.BoxGeometry(w, h, depth).translate(cx, cy, zc).applyMatrix4(m) });
+  }
+  // Four rivets on the lip's top corners and two low on its sides.
+  for (const sx of [-1, 1]) {
+    for (const y of [(o.top + i.top) / 2, i.bottom + 0.012]) {
+      const rivet = new THREE.SphereGeometry(B.rivet, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2);
+      out.satin.push({ name: 'cab-rivet', color: HYDRA_COLORS.trim, geometry: rivet.translate(sx * (i.hw + side / 2), y, B.lipProud).applyMatrix4(m) });
+    }
+  }
+}
+
+/** Where the binnacle's struts stand on the shelf (cab frame): out to the sides of the brush's column. */
+export function binnacleStruts(D: ShelfSpec): { from: THREE.Vector3; to: THREE.Vector3 }[] {
+  const B = BINNACLE;
+  const g = GOAL_CARD;
+  const gw = g.width / 2 + B.margin - 0.02;
+  const foot = (x: number) => new THREE.Vector3(x, D.topY, D.frontZ + 0.06);
+  const struts = [-1, 1].map((s) => ({ from: onCard(g, s * gw, -(g.height / 2 + g.bottomMargin), -B.back - B.plate / 2), to: foot(s * 0.29) }));
+  const c = GAUGE_CARD;
+  const top = onCard(c, 0, -(c.height / 2 + c.bottomMargin), -B.back - B.plate / 2);
+  struts.push({ from: top, to: foot(top.x) });
+  return struts;
+}
+
+/**
+ * The dash binnacle: a frame round the goal card and one round the gauges, a hood over the gauges (where
+ * the status jewels sit, G1.4), and slim struts down to the shelf.
+ */
+export function buildBinnacle(D: ShelfSpec): PiecesByKind {
+  const out = kinds();
+  frameCard(GOAL_CARD, out);
+  frameCard(GAUGE_CARD, out);
+  const c = GAUGE_CARD;
+  const hood = new THREE.BoxGeometry(c.width + 2 * BINNACLE.margin + 0.01, 0.006, 0.028)
+    .rotateX(THREE.MathUtils.degToRad(12))
+    .translate(0, c.height / 2 + BINNACLE.margin + 0.004, 0.012)
+    .applyMatrix4(cardMatrix(c));
+  out.gloss.push({ name: 'cab-gauge-hood', color: HYDRA_COLORS.hull, geometry: hood });
+  for (const s of binnacleStruts(D)) out.rubber.push({ name: 'cab-binnacle-strut', color: HYDRA_COLORS.strut, geometry: rodGeometry(s.from, s.to, 0.007, 8) });
+  return out;
+}
+
+/** The gauge hood's top face centre and its axes (cab frame), for lamps that sit on it. */
+export function gaugeHoodTop(): { centre: THREE.Vector3; right: THREE.Vector3; matrix: THREE.Matrix4 } {
+  const c = GAUGE_CARD;
+  const m = cardMatrix(c);
+  const local = new THREE.Matrix4().makeRotationX(THREE.MathUtils.degToRad(12)).setPosition(0, c.height / 2 + BINNACLE.margin + 0.004, 0.012);
+  const world = m.clone().multiply(local);
+  const centre = new THREE.Vector3(0, 0.003, 0).applyMatrix4(world);
+  const right = new THREE.Vector3(1, 0, 0).transformDirection(world);
+  return { centre, right, matrix: world };
+}
+
+/** Joins several builders' pieces, kind by kind. */
+export function joinPieces(...sets: PiecesByKind[]): PiecesByKind {
+  const out = kinds();
+  for (const s of sets) for (const k of Object.keys(out) as MatcapKind[]) out[k].push(...s[k]);
+  return out;
+}
+
+/** A merged geometry's parts: the name of each triangle range, in order. */
+export interface PartRanges {
+  names: string[];
+  /** The first triangle of each range; the last range runs to the end. */
+  starts: number[];
+  triangles: number;
+}
+
+/** The part a triangle of a merged geometry belongs to (binary search over the ranges). */
+export function partAt(ranges: PartRanges, triangle: number): string | null {
+  if (triangle < 0 || triangle >= ranges.triangles) return null;
+  let lo = 0;
+  let hi = ranges.starts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (ranges.starts[mid] <= triangle) lo = mid;
+    else hi = mid - 1;
+  }
+  return ranges.names[lo];
+}
+
+/** The triangle ranges [first, end) of the named parts in a merged geometry. */
+export function partTriangles(ranges: PartRanges, names: readonly string[]): [number, number][] {
+  const out: [number, number][] = [];
+  for (let k = 0; k < ranges.names.length; k++) {
+    if (names.includes(ranges.names[k])) out.push([ranges.starts[k], k + 1 < ranges.starts.length ? ranges.starts[k + 1] : ranges.triangles]);
+  }
+  return out;
+}
+
+const tmpColor = new THREE.Color();
+
+/** One piece made ready to merge: indexed, position/normal/uv only, its colour per vertex, its livery uvs. */
+function prepare(p: CabPiece): THREE.BufferGeometry {
+  let g = p.geometry;
+  if (!g.index) {
+    const idx = Array.from({ length: g.getAttribute('position').count }, (_v, i) => i);
+    g.setIndex(idx);
+  }
+  for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
+  const n = g.getAttribute('position').count;
+  if (!g.getAttribute('normal')) g.computeVertexNormals();
+  const uv = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    uv[i * 2] = LIVERY_UV.neutral.u;
+    uv[i * 2 + 1] = LIVERY_UV.neutral.v;
+  }
+  const src = g.getAttribute('uv');
+  if (p.livery && src) {
+    // A box's +y face is its third group of four vertices (px, nx, py, ny, pz, nz).
+    const r = LIVERY_UV[p.livery];
+    for (let i = 8; i < 12; i++) {
+      uv[i * 2] = r.u0 + src.getX(i) * (r.u1 - r.u0);
+      uv[i * 2 + 1] = r.v0 + src.getY(i) * (r.v1 - r.v0);
+    }
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  tmpColor.setHex(p.color);
+  const col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    col[i * 3] = tmpColor.r;
+    col[i * 3 + 1] = tmpColor.g;
+    col[i * 3 + 2] = tmpColor.b;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.clearGroups();
+  return g;
+}
+
+/** Merges one kind's pieces: one geometry, and the range of triangles each piece became. */
+export function mergePieces(pieces: CabPiece[]): { geometry: THREE.BufferGeometry; ranges: PartRanges } {
+  const ready = pieces.map(prepare);
+  const names: string[] = [];
+  const starts: number[] = [];
+  let t = 0;
+  for (let i = 0; i < ready.length; i++) {
+    if (names[names.length - 1] !== pieces[i].name) {
+      names.push(pieces[i].name);
+      starts.push(t);
+    }
+    t += ready[i].index!.count / 3;
+  }
+  const geometry = mergeGeometries(ready, false);
+  if (!geometry) throw new Error('cab body: the parts could not be merged');
+  // The sources are copied into the merged geometry: released here, once.
+  for (const g of ready) g.dispose();
+  geometry.computeBoundingSphere();
+  return { geometry, ranges: { names, starts, triangles: t } };
+}
+
+/** The static shell, merged: one mesh per matcap kind, each naming its parts by triangle. */
+export interface CabBody {
+  group: THREE.Group;
+  meshes: Record<MatcapKind, THREE.Mesh>;
+  ranges: Record<MatcapKind, PartRanges>;
+  /** The livery atlas (owned here) on the gloss paint's map. */
+  livery: THREE.DataTexture;
+  /** The part a ray met: the mesh it hit and the triangle. */
+  partOf(mesh: THREE.Object3D, triangle: number): string | null;
+  dispose(): void;
+}
+
+/**
+ * Merges the pieces into the shell body, drawn first (`renderOrder`), never culled (as the parts were),
+ * with the paint's three materials (vertex colours; the gloss with the livery as its map).
+ */
+export function buildCabBody(pieces: PiecesByKind, paint: CabPaint, renderOrder: number, anisotropy = 4): CabBody {
+  const group = new THREE.Group();
+  group.name = 'cab-body';
+  const livery = liveryTexture(anisotropy);
+  const meshes = {} as Record<MatcapKind, THREE.Mesh>;
+  const ranges = {} as Record<MatcapKind, PartRanges>;
+  for (const kind of ['gloss', 'satin', 'rubber'] as const) {
+    const merged = mergePieces(pieces[kind]);
+    const material = paint.material(kind, 0xffffff, { vertexColors: true, map: kind === 'gloss' ? livery : null });
+    const mesh = new THREE.Mesh(merged.geometry, material);
+    mesh.name = `cab-body-${kind}`;
+    mesh.renderOrder = renderOrder;
+    mesh.frustumCulled = false;
+    meshes[kind] = mesh;
+    ranges[kind] = merged.ranges;
+    group.add(mesh);
+  }
+  let disposed = false;
+  return {
+    group,
+    meshes,
+    ranges,
+    livery,
+    partOf(mesh, triangle) {
+      for (const k of ['gloss', 'satin', 'rubber'] as const) if (meshes[k] === mesh) return partAt(ranges[k], triangle);
+      return null;
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      for (const m of Object.values(meshes)) m.geometry.dispose();
+      livery.dispose();
+    },
+  };
+}

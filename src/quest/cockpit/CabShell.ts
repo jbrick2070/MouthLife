@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import { HYDRA_COLORS } from '../../engine/render/EntityBatchRenderer';
 import { CabPaint } from './cabMaterials';
+import { buildBinnacle, buildCabBody, buildFrame, buildShelf, buildTub, joinPieces, type CabBody } from './cabParts';
 import { vignetteInnerDeg } from './comfort';
 
 export type GlassMode = 'canopy' | 'porthole';
@@ -54,15 +55,6 @@ function part(geometry: THREE.BufferGeometry, material: THREE.Material, name: st
   mesh.name = name;
   mesh.renderOrder = SHELL_ORDER;
   mesh.frustumCulled = false;
-  return mesh;
-}
-
-/** A slim rod between two points (cab frame). */
-function rod(a: THREE.Vector3, b: THREE.Vector3, radius: number, material: THREE.Material, name: string): THREE.Mesh {
-  const len = a.distanceTo(b);
-  const mesh = part(new THREE.CylinderGeometry(radius, radius, len, 10), material, name);
-  mesh.position.copy(a).add(b).multiplyScalar(0.5);
-  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
   return mesh;
 }
 
@@ -114,6 +106,8 @@ export class CabShell {
   private readonly up = new THREE.Vector3(0, 1, 0);
   /** G1.2: the shell's matcap paint (its three matcaps, the city tint and every painted material). */
   readonly paint = new CabPaint();
+  /** G1.3: the static shell, merged (one mesh per paint; owns its geometry and the livery atlas). */
+  readonly body: CabBody;
   /** Scratch vectors for setBoom and showReticle, which run every frame and allocate nothing. */
   private readonly boomDir = new THREE.Vector3();
   private readonly reticleGround = new THREE.Vector3();
@@ -126,11 +120,6 @@ export class CabShell {
     // G1.2: gloss paint on the hull and pods, satin metal on the trim and spools, rubber on the struts
     // and the boom; each part keeps its HYDRA-1 colour.
     const paint = this.paint;
-    const hull = paint.material('gloss', HYDRA_COLORS.hull);
-    const trim = paint.material('satin', HYDRA_COLORS.trim);
-    const strut = paint.material('rubber', HYDRA_COLORS.strut);
-    const pod = paint.material('gloss', HYDRA_COLORS.pod);
-    const spool = paint.material('satin', HYDRA_COLORS.spool);
     const neck = paint.material('rubber', HYDRA_COLORS.neck);
     // The collar where the boom meets the brush head, in the trim's light cyan: in HYDRA-1's own dark
     // collar colour it read from the seat as a dark ring round the brush head.
@@ -138,42 +127,12 @@ export class CabShell {
     const g = this.group;
     const D = DASH_SHELF;
 
-    // The dash shelf, low and shallow, with a trim strip along its front edge.
-    const shelf = part(new THREE.BoxGeometry(D.halfWidth * 2, 0.06, D.backZ - D.frontZ), hull, 'cab-dash');
-    shelf.position.set(0, D.topY - 0.03, (D.frontZ + D.backZ) / 2);
-    const strip = part(new THREE.BoxGeometry(D.halfWidth * 2, 0.015, 0.02), trim, 'cab-dash-trim');
-    strip.position.set(0, D.topY + 0.004, D.frontZ + 0.01);
-    g.add(shelf, strip);
-
-    // The tub: its two sills and the low nose ahead and below the bristles' sight line.
-    for (const side of [-1, 1]) {
-      const sill = part(new THREE.BoxGeometry(0.08, 0.1, 0.8), hull, 'cab-sill');
-      sill.position.set(side * 0.62, -0.56, 0.0);
-      const sillTrim = part(new THREE.BoxGeometry(0.085, 0.012, 0.8), trim, 'cab-sill-trim');
-      sillTrim.position.set(side * 0.62, -0.505, 0.0);
-      // The side pods and their floss spools, low beside the seat.
-      const podMesh = part(new THREE.CapsuleGeometry(0.13, 0.5, 4, 12), pod, 'cab-pod');
-      podMesh.rotation.x = Math.PI / 2;
-      podMesh.position.set(side * 0.82, -0.78, -0.05);
-      const spoolMesh = part(new THREE.CylinderGeometry(0.075, 0.075, 0.07, 16), spool, 'cab-spool');
-      spoolMesh.rotation.z = Math.PI / 2;
-      spoolMesh.position.set(side * 0.82, -0.6, -0.2);
-      g.add(sill, sillTrim, podMesh, spoolMesh);
-    }
-    const nose = part(new THREE.SphereGeometry(0.3, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), hull, 'cab-nose');
-    nose.scale.set(1.15, 0.35, 1.4);
-    nose.position.set(0, -0.9, -0.28);
-    g.add(nose);
-
-    // Two slim pillars from the shelf's corners up to the roof ring.
-    const roofY = 0.4;
-    for (const side of [-1, 1]) {
-      g.add(rod(new THREE.Vector3(side * (D.halfWidth - 0.03), D.topY, D.frontZ + 0.03), new THREE.Vector3(side * 0.5, roofY, -0.3), 0.018, strut, 'cab-pillar'));
-    }
-    const ring = part(new THREE.TorusGeometry(0.58, 0.022, 8, 48), trim, 'cab-roof-ring');
-    ring.rotation.x = Math.PI / 2;
-    ring.position.set(0, roofY, 0.0);
-    g.add(ring);
+    // G1.3: the static shell (the dash shelf with its rounded edge, trim and grip tape; the tub's sills,
+    // pods, spools and nose; the pillars and roof ring; the dash binnacle round the cards) merged into one
+    // mesh per paint, drawn first and never culled, as the parts were. A ray that meets it still names
+    // the part (body.partOf).
+    this.body = buildCabBody(joinPieces(buildShelf(D), buildTub(), buildFrame(D), buildBinnacle(D)), paint, SHELL_ORDER);
+    g.add(this.body.group);
 
     // The boom and its collar: placed each frame by setBoom().
     this.boom = part(new THREE.CylinderGeometry(0.032, 0.04, 1, 10), neck, 'cab-boom');
@@ -363,6 +322,8 @@ export class CabShell {
     for (const root of [this.group, this.reticle]) {
       root.traverse((o) => {
         const mesh = o as THREE.Mesh;
+        // The merged body releases its own geometry and livery.
+        if (o.parent === this.body.group) return;
         if (mesh.geometry) seen.add(mesh.geometry);
         // The painted materials and their matcaps belong to the paint, which releases them once.
         const m = mesh.material as THREE.Material | undefined;
@@ -373,6 +334,7 @@ export class CabShell {
     this.overlay.removeFromParent();
     this.overlayMaterial.dispose();
     for (const r of seen) r.dispose();
+    this.body.dispose();
     this.paint.dispose();
   }
 }
