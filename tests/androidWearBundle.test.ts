@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -278,6 +278,22 @@ describe('the Wear OS listing text (store/google-play/wear.md)', () => {
       expect(md(), code).toContain(`(\`${code}\`)`);
     }
     expect(blocks()).toHaveLength(20);
+  });
+
+  it('has at least four Wear OS screenshots that meet Play\'s rules: 1:1, at least 384 px, 24-bit PNG, no alpha', () => {
+    const dir = join(ROOT, 'store/google-play/wear');
+    const shots = readdirSync(dir).filter((f) => f.endsWith('.png'));
+    expect(shots.length).toBeGreaterThanOrEqual(4);
+    expect(shots.length).toBeLessThanOrEqual(8);
+    for (const f of shots) {
+      const png = readFileSync(join(dir, f));
+      expect(png.subarray(12, 16).toString('ascii'), f).toBe('IHDR');
+      const [w, h, depth, colour] = [png.readUInt32BE(16), png.readUInt32BE(20), png[24], png[25]];
+      expect(w, f).toBe(h);
+      expect(w, f).toBeGreaterThanOrEqual(384);
+      expect([depth, colour], f).toEqual([8, 2]); // 8-bit RGB: no alpha channel
+      expect(md(), f).toContain(`\`${f}\``);
+    }
   });
 
   it('keeps each release note under Play\'s 500 characters, and every listing names Wear OS', () => {

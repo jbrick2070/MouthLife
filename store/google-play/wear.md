@@ -18,6 +18,29 @@ A possible replacement, for the owner to choose (with the Q5 privacy sentence): 
 no tracking, and no in-app purchases. Your game stays on your phone, and watch brushes go only to your
 phone."
 
+## Wear OS screenshots (`wear/`)
+
+Six screenshots, 454 × 454 (1:1, above Play's 384 × 384 minimum), 24-bit PNG with no alpha, the
+app's own screens only: no device frame, no added text, no mask (the corners outside the round
+screen are the emulator's own black). Captured on 5 December 2026 with `adb exec-out screencap` from
+the `org.mouthlife.plaque.wearqa` debug build of this commit's watch app on the Wear OS 6 emulator
+(`mouthlife-wear36-round`, large round), English, default text size; the alpha channel (fully opaque
+throughout) was dropped by a lossless rewrite. Each was looked at.
+
+| File | Screen |
+| --- | --- |
+| `1-ready.png` | Ready: the mouth, 2:00, brush → floss → rinse, Start |
+| `2-brushing.png` | Brushing, first quarter, "Inside", 1:35, 1/4 |
+| `3-floss-start-card.png` | The floss Start card (waits for a tap) |
+| `4-rinse-start-card.png` | The rinse Start card (waits for a tap) |
+| `5-done-reward.png` | Done after a full brush: "+100 F⁻ ★ All clean!" |
+| `6-brush-tile.png` | The Brush tile |
+
+The Done screen's answer came from the debug build's shell stand-in for the phone
+(`QaPhoneAckReceiver`, debug builds only) because only the watch emulator was running; it sent the
+answer the phone gave a full ritual in the paired run (W5b: 100 Fluoride Ions and a Habit Stamp), and
+the face drew it as it draws a real one. Upload them in this order; Play allows up to eight.
+
 ## English (`en-US`)
 
 Listing section:

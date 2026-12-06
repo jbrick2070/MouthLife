@@ -1442,8 +1442,26 @@ phone's closed test first or together with watch 1000001 on the Wear OS closed-t
 Wear OS only after a phone build with the receiver is in phone production. A watch whose phone is on 6
 says "Saved on watch" and keeps its brushes.
 
-**Play screenshots:** see below.
+**Play screenshots** (`store/google-play/wear/`, six, listed in `store/google-play/wear.md`): Ready,
+brushing, the floss and rinse Start cards, Done with "+100 F⁻ ★ All clean!", and the Brush tile;
+454 × 454, 24-bit PNG without alpha, app screens only, English, default text size, each looked at.
+Captured after W6's emulators had stopped (checked every 5 minutes; free at 16:12), on
+`mouthlife-wear36-round` (`emulator-5554`) alone, headless and muted, no wipe; only the
+`org.mouthlife.plaque.wearqa` debug build was installed (the notification permission granted with
+`pm grant` so no dialog showed), then the tile removed, the build uninstalled and the emulator shut
+down; language, text size, screen timeout and battery were the same before and after. The watch had
+the phone's last Data Items (Portuguese, voice off) from W6's paired run, so the shell's settings
+receiver set the coach language to English; the full ritual ran with each card started by its tap.
+With the phone not running, the Done answer came from a new debug-only shell stand-in
+(`QaPhoneAckReceiver`, `src/debug`, DUMP-guarded, tests `QaPhoneAckTest` 3, red run
+`logs/w8-red-run-qa-ack.log`) sending the answer the phone gave a full ritual in W5b (100, a stamp);
+it goes through `WatchRuntime.received` like a phone's answer, and the watch's next start deleted its
+brush item (diary: `brush item … deleted`), so nothing was left for the phone. Also seen there: the
+watch launcher shows the new MouthLife icon and name, and the launch shows that icon (WO-V6, WO-V15).
+**For the owner (WO-V13):** the faces' background is `#0D0A12` (measured on the captures), a very
+dark violet, not pure black; the Tile's is black. Google's checklist asks for black backgrounds;
+whether to change the faces' colour is a design call, not made here.
 
 **Still open:** signing, upload, the form factor, the Wear OS opt-in and review, and Q5's answer
-(owner); W6's emulator QA and W7's wrist; whether WO-V3 (swipe to close), WO-V14 (12 sp) and WO-V15
-(start-up icon) hold, which W6 can see on the emulator.
+(owner); W6's emulator QA and W7's wrist; whether WO-V3 (swipe to close) and WO-V14 (12 sp) hold,
+which W6 can see on the emulator; WO-V13 (the faces' near-black background, above).
