@@ -12,7 +12,7 @@ everywhere: [`AGENTS.md`](../AGENTS.md).
 | --- | --- |
 | Product | **A standalone Quest app** with its own Horizon Store listing, for Quest 3 and Quest 3S. Separate from the phone, Mac, web and Windows apps. |
 | Save | One save on the headset. **No Sync Codes, no backup file, no link to the other apps.** Uninstalling loses progress; accepted. |
-| City game | **Drive HYDRA-1.** Default: steer it around a tabletop city like a remote-control car. Option: **Ride inside** its cockpit. |
+| City game | **Ride inside HYDRA-1's cockpit** (owner, 2026-12-06: the tabletop alone was not immersive enough). The table is the **map room**: one button away, the same live run, and a full way to play (also the Reduce Motion start). The agreed cockpit design is [`docs/quest-cockpit.md`](quest-cockpit.md); it overrides §2 and the slice table in §4 wherever they differ. |
 | Reward | **Fly through each city's finale**, built from the existing 3D finale sequences. Fly is the default (most immersive); a still "lookouts" version is kept for comfort. Badges as well. |
 | Music | Loop the existing songs for now; the owner will compose VR music for this edition. |
 | World | A **made MouthLife world** by default (most immersive), with a passthrough option to see your room. The cities are real places: build their existing vector skyline outlines out into richer 3D as needed. |
@@ -24,6 +24,8 @@ everywhere: [`AGENTS.md`](../AGENTS.md).
 | Out | Windows PC VR, Budd or anything from Brush Up (unless GamesThatWork says yes in writing), the real 2-Min Brush, Health, watches, widgets. |
 
 ## 2. The experience
+
+> **Superseded in part (2026-12-06).** The cockpit is now the default view and the table is the map room; see [`docs/quest-cockpit.md`](quest-cockpit.md) §1–§4. "Driving a city" and "Ride inside" below describe the earlier table-first plan and stay here for the table's rules.
 
 ### Home
 
@@ -208,6 +210,8 @@ the flight stays in front of it. Plan:
   same session tested.
 
 ## 4. Slices
+
+> **Q3 onward is replaced** by the slice order in [`docs/quest-cockpit.md`](quest-cockpit.md) §6 (Q3a cockpit core, Q3b street look, Q3c session life, Q4 headset day in the cockpit, Q5 engine comparison from the seat, Q6 cockpit complete, Q7–Q10 as before). Q0–Q2 below are done.
 
 Each slice: acceptance checks written first, pre-code review, a separate coder, a Sonnet review of
 the exact diff, independent QA, then merge into `quest`. Desk slices need no headset. The engine
