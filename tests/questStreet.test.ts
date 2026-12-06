@@ -72,4 +72,15 @@ describe('enamel street patch: anchor guard', () => {
     const blocks = ENAMEL_STREET_PATCHES.slice(2).map((p) => `${p.before ?? ''}${p.after ?? ''}`);
     for (const b of blocks) expect(b).toMatch(/if \(qs(Near|Ground) > 0\.0\)/);
   });
+
+  it('warps only the plaque read, by at most half a cell, and reads the seal and armour unwarped', () => {
+    const ragged = ENAMEL_STREET_PATCHES.find((p) => p.name === 'ragged edge')!;
+    const decl = ENAMEL_STREET_PATCHES.find((p) => p.name === 'declarations')!.after!;
+    const max = Number(/#define QS_WARP_MAX ([\d.]+)/.exec(decl)![1]);
+    expect(max).toBeLessThanOrEqual(0.125);
+    expect(ragged.before).toContain('if (qWarpLen > QS_WARP_MAX) qWarp *= QS_WARP_MAX / qWarpLen;');
+    expect(ragged.after).toContain('surf.gba = texture2D(uSurfaceTex, qsTrueUv).gba;');
+    // The unwarped uv is kept before the warp touches it.
+    expect(ragged.before!.indexOf('vec2 qsTrueUv = uv;')).toBeLessThan(ragged.before!.indexOf('uv = clamp('));
+  });
 });

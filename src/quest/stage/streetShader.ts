@@ -3,8 +3,9 @@
 //
 // Under the nose the shared shader's plaque edge is the bilinear contour of 25 cm cells, smooth and
 // straight. Close to the eye the patch adds:
-// - a world-space noise warp of where the plaque grid is read, so the film's edge is ragged (lobes of
-//   10-20 cm) and still retreats exactly where the brush clears cells;
+// - a world-space noise warp of where the plaque (red) is read, at most 12 cm (half a cell), so the
+//   film's edge is ragged (lobes of 10-20 cm) and still retreats with the cells the brush clears, while
+//   the seal and armour stay exactly on their cells;
 // - a fine normal on the thin rim just inside the film, and a faint grain on clean enamel;
 // - enamel grain in the colour, and a wet, tight glint on clean enamel against a rough, dull film.
 // All of it fades out with distance from the eye (QUEST_STREET_NEAR_M) and is skipped entirely beyond
@@ -40,13 +41,20 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
   // Quest street detail (src/quest/stage/streetShader.ts): on (1) or off (0); full and none distances (units).
   uniform float uQuestStreet;
   uniform vec2 uQuestNear;
+  // The ragged edge's warp: its gain on the noise, and the most it moves the plaque read (units: 0.12, about half a cell).
+  #define QS_WARP_GAIN 0.3
+  #define QS_WARP_MAX 0.12
   #define QS_GRAIN(p) (valueNoise((p) * 9.0) * 0.6 + valueNoise((p) * 23.0 + vec2(3.7, 8.1)) * 0.4)`,
   },
   {
     name: 'ragged edge',
     anchor: 'vec4 surf = texture2D(uSurfaceTex, uv);',
     before: /* glsl */ `// Quest: near the eye, read the plaque grid through a world-space noise warp, so the film's edge is ragged.
+    // The warp moves the read by at most QS_WARP_MAX (half a 0.25 cell), so the edge stays within half a
+    // cell of where the brush cleared; and only the plaque (red) is read warped (here and in the edge's
+    // gradient taps, which use uv): the seal, armour and alpha are read back unwarped just below.
     float qsNear = 0.0;
+    vec2 qsTrueUv = uv;
     if (uQuestStreet > 0.5 && uDetail > 0 && uGlobalSmoothnessOverride < 0.0) {
       qsNear = 1.0 - smoothstep(uQuestNear.x, uQuestNear.y, distance(cameraPosition, vWorldPos));
     }
@@ -54,9 +62,14 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
       vec2 qp = vWorldPos.xz;
       vec2 qWarp = vec2(valueNoise(qp * 2.7 + vec2(7.3, 2.9)), valueNoise(qp * 2.7 + vec2(3.1, 9.4))) - 0.5;
       qWarp += (vec2(valueNoise(qp * 8.3 + vec2(1.7, 4.2)), valueNoise(qp * 8.3 + vec2(6.6, 0.8))) - 0.5) * 0.45;
-      uv = clamp((qp + qWarp * 0.36 * qsNear) / uWorldSize, vec2(0.001), vec2(0.999));
+      qWarp *= QS_WARP_GAIN * qsNear;
+      float qWarpLen = length(qWarp);
+      if (qWarpLen > QS_WARP_MAX) qWarp *= QS_WARP_MAX / qWarpLen;
+      uv = clamp((qp + qWarp) / uWorldSize, vec2(0.001), vec2(0.999));
     }
     `,
+    after: /* glsl */ `
+    if (qsNear > 0.0) surf.gba = texture2D(uSurfaceTex, qsTrueUv).gba;`,
   },
   {
     name: 'fine normal',
