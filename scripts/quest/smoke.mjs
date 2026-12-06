@@ -526,14 +526,24 @@ function driverSource() {
     const dev = () => window.__MOUTHLIFE_IWER__;
     const clamp = (v) => Math.max(-1, Math.min(1, v));
     let job = null;
-    const set = (x, y, scrub) => {
+    const set = (x, y, scrub, full = false) => {
       dev().controllers.left.updateAxes('thumbstick', clamp(x), clamp(y));
       dev().controllers.right.updateButtonValue('trigger', scrub ? 1 : 0);
+      dev().controllers.left.updateButtonValue('squeeze', full ? 1 : 0);
+    };
+    // In the cab (Q3a) the stick steers along the cab's heading, sideways at 60%: the driver steers by
+    // the cab's forward and pushes sideways 1/0.6 as far, so HYDRA-1 still heads for the point.
+    const forCab = (stick) => {
+      if (q().view !== 'cab') return stick;
+      const x = stick.x / 0.6;
+      const len = Math.hypot(x, stick.y);
+      const k = len > 1 ? 1 / len : 1;
+      return { x: x * k, y: stick.y * k };
     };
     const tick = () => {
       if (job) {
         const s = q().sim;
-        const forward = q().input.latchedForward ?? { x: 0, z: -1 };
+        const forward = q().view === 'cab' ? q().cab?.forward ?? { x: 1, z: 0 } : q().input.latchedForward ?? { x: 0, z: -1 };
         let stick = { x: 0, y: 0 };
         if (s && s.running && !s.held.sim && !s.zipping) {
           if (job.kind === 'goto') {
@@ -548,19 +558,20 @@ function driverSource() {
           } else {
             stick = job.sweeper.stick(s.probe, forward);
           }
+          stick = forCab(stick);
         }
-        set(stick.x, stick.y, job.scrub);
+        set(stick.x, stick.y, job.scrub, job.full);
       }
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
     window.__questDriver = {
-      goto(target, { scrub = false, reach = 0.3 } = {}) {
-        job = { kind: 'goto', target, scrub, reach, arrived: false };
+      goto(target, { scrub = false, reach = 0.3, full = false } = {}) {
+        job = { kind: 'goto', target, scrub, reach, full, arrived: false };
       },
-      sweep(cartridge, zone, { scrub = true } = {}) {
+      sweep(cartridge, zone, { scrub = true, full = false } = {}) {
         const grid = () => q().densityGrid();
-        job = { kind: 'sweep', scrub, sweeper: new ZoneSweeper(cartridge, zone, grid, { spacing: 1.2, margin: 0.6 }) };
+        job = { kind: 'sweep', scrub, full, sweeper: new ZoneSweeper(cartridge, zone, grid, { spacing: 1.2, margin: 0.6 }) };
       },
       stop() {
         job = null;
@@ -1612,7 +1623,7 @@ function checkBuildFiles(dir, { hookExpected }) {
   check(`${BUILD.dir}/: made-up test city ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withTestCity.length > 0 : withTestCity.length === 0, withTestCity.join(' '));
   check(`${BUILD.dir}/: test hook ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withHook.length > 0 : withHook.length === 0, withHook.join(' '));
   // What the hook drives (main.ts's TEST_HOOKS statements) goes with it.
-  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth/;
+  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints/;
   const withTestOnly = files.filter((f) => testOnly.test(bytes[f] ?? ''));
   check(
     `${BUILD.dir}/: test-only code (hideFloss, throwFrame, throwOnce, frameLog, xrOccluded, holdSim, placeProbe, smartZipMouth) ${hookExpected ? 'present' : 'absent'}`,
@@ -1753,6 +1764,744 @@ async function emulatedRounds(page, label) {
   }
 }
 
+// ---- Q3a: HYDRA-1's cab (a normal-motion page starts there; Reduce Motion starts at the table) ----
+
+/** The seated head for the cab: 1.2 m over the reference origin, facing −z, looking a little down. */
+const CAB_HEAD = { x: 0, y: 1.2, z: 0, yaw: 0, pitch: -0.25 };
+const TORONTO_START = { x: 7.5, z: 16 };
+const NORTH_MOUTH = { x: 28.48, z: 10.54 };
+const FAR_MOUTH = { x: 33.8, z: 10.5 };
+
+const cabState = (page) =>
+  q2(page, () => {
+    const q = window.__MOUTHLIFE_QUEST__;
+    return { view: q.view, cab: q.cab, sim: q.sim, input: q.input, reticle: q.reticle, mapSwitch: q.mapSwitch, sessionId: q.sessionId, rigYaw: q.rigYaw, dash: q.dash };
+  });
+
+/** The emulated head at a reference-space point (metres), turned by yaw then pitch. */
+async function setHead(page, { x, y, z, yaw = 0, pitch = 0 }, frames = 3) {
+  const [cy, sy, cp, sp] = [Math.cos(yaw / 2), Math.sin(yaw / 2), Math.cos(pitch / 2), Math.sin(pitch / 2)];
+  const q = { x: cy * sp, y: sy * cp, z: -sy * sp, w: cy * cp };
+  await q2(page, ({ x, y, z, q }) => {
+    const d = window.__MOUTHLIFE_IWER__;
+    d.position.set(x, y, z);
+    d.quaternion.set(q.x, q.y, q.z, q.w);
+  }, { x, y, z, q });
+  if (frames) await xrFrames(page, frames);
+}
+
+const padStick = (page, hand, x, y) => q2(page, ({ hand, x, y }) => window.__MOUTHLIFE_IWER__.controllers[hand].updateAxes('thumbstick', x, y), { hand, x, y });
+const padButton = (page, hand, id, v) => q2(page, ({ hand, id, v }) => window.__MOUTHLIFE_IWER__.controllers[hand].updateButtonValue(id, v), { hand, id, v });
+
+/** Points the right controller, held at `from` (reference metres), at a cartridge point. */
+async function aimRightAt(page, target, from = { x: 0.2, y: 0.95, z: -0.3 }) {
+  const ref = await q2(page, (p) => window.__MOUTHLIFE_QUEST__.refFromCartridge(p), target);
+  await q2(page, ({ ref, o }) => {
+    const c = window.__MOUTHLIFE_IWER__.controllers.right;
+    c.position.set(o.x, o.y, o.z);
+    const d = [ref.x - o.x, ref.y - o.y, ref.z - o.z];
+    const len = Math.hypot(...d);
+    const t = d.map((v) => v / len);
+    const cross = [t[1], -t[0], 0];
+    const w = 1 - t[2];
+    const n = Math.hypot(cross[0], cross[1], cross[2], w);
+    c.quaternion.set(cross[0] / n, cross[1] / n, cross[2] / n, w / n);
+  }, { ref, o: from });
+  await xrFrames(page, 4);
+}
+
+/** The right controller pointing a little up (no street within reach): no deliberate aim. */
+async function aimRightUp(page) {
+  await q2(page, () => {
+    const c = window.__MOUTHLIFE_IWER__.controllers.right;
+    c.position.set(0.25, 1.0, -0.3);
+    c.quaternion.set(Math.sin(0.15), 0, 0, Math.cos(0.15));
+  });
+  await xrFrames(page, 4);
+}
+
+/** Holds the sim and seats the cab at (x, z) facing `heading`. */
+async function seatAt(page, x, z, heading) {
+  await q2(page, ({ x, z, heading }) => {
+    window.__MOUTHLIFE_QUEST__.holdSim(true);
+    window.__MOUTHLIFE_QUEST__.placeCab(x, z, heading);
+  }, { x, z, heading });
+  await xrFrames(page, 4);
+}
+
+/** Both eyes' NDC for cartridge points. */
+const bothEyes = (page, pts) => q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrEyes(pts), pts);
+const inNdc = (n) => Math.abs(n.x) <= 1 && Math.abs(n.y) <= 1 && n.z > -1 && n.z < 1;
+const toPx = (n) => ({ x: ((n.x + 1) / 2) * VIEWPORT.width, y: ((1 - n.y) / 2) * VIEWPORT.height });
+
+/** The share of a screenshot's pixels (in `rect`, or all) darker than `lum`. */
+async function darkShare(page, png, lum, rect = null) {
+  return page.evaluate(
+    async ({ b64, lum, rect }) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${b64}`;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.width;
+      c.height = img.height;
+      const g = c.getContext('2d');
+      g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      const r = rect ?? { x0: 0, y0: 0, x1: c.width, y1: c.height };
+      let n = 0;
+      let dark = 0;
+      for (let y = Math.max(0, Math.floor(r.y0)); y < Math.min(c.height, r.y1); y++) {
+        for (let x = Math.max(0, Math.floor(r.x0)); x < Math.min(c.width, r.x1); x++) {
+          const i = (y * c.width + x) * 4;
+          n++;
+          if (0.3 * d[i] + 0.55 * d[i + 1] + 0.15 * d[i + 2] < lum) dark++;
+        }
+      }
+      return dark / Math.max(1, n);
+    },
+    { b64: Buffer.from(png).toString('base64'), lum, rect },
+  );
+}
+
+/** The preview's cab: W along the heading, Shift for Full, C snaps 30°, M to the table and back. */
+async function previewCabKeys(page, label) {
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.holdSim(true);
+    window.__MOUTHLIFE_QUEST__.restartRun();
+  });
+  await settle(page, 4);
+  await page.locator('#quest-canvas').click({ position: { x: 480, y: 300 } });
+  const drive = async (keys, ms) => {
+    const a = (await sim(page)).probe;
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
+    for (const k of keys) await page.keyboard.down(k);
+    await page.waitForTimeout(ms);
+    for (const k of [...keys].reverse()) await page.keyboard.up(k);
+    await page.waitForTimeout(200);
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
+    const b = (await sim(page)).probe;
+    return { dx: b.x - a.x, dz: b.z - a.z, d: Math.hypot(b.x - a.x, b.z - a.z) };
+  };
+  const h0 = (await cabState(page)).cab.heading;
+  const w = await drive(['KeyW'], 500);
+  const along = (m, h) => Math.abs(Math.atan2(m.dz, m.dx) - h);
+  check(`${label}: W drives along the cab's heading`, w.d > 1 && along(w, h0) < 0.1, `moved (${w.dx.toFixed(2)}, ${w.dz.toFixed(2)}), heading ${h0.toFixed(3)}`);
+  const full = await drive(['ShiftLeft', 'KeyW'], 500);
+  check(`${label}: Shift+W drives at Full (about twice Cruise)`, full.d > w.d * 1.6 && along(full, h0) < 0.1, `${full.d.toFixed(2)} vs ${w.d.toFixed(2)} units in 0.5 s`);
+  await page.keyboard.press('KeyC');
+  await settle(page, 4);
+  const h1 = (await cabState(page)).cab.heading;
+  check(`${label}: C snaps the cab 30° right, once`, Math.abs(h1 - h0 - Math.PI / 6) < 1e-9, `heading ${h0.toFixed(4)} -> ${h1.toFixed(4)}`);
+  const w2 = await drive(['KeyW'], 500);
+  check(`${label}: W then drives along the new heading`, w2.d > 1 && along(w2, h1) < 0.1, `moved (${w2.dx.toFixed(2)}, ${w2.dz.toFixed(2)})`);
+  await page.keyboard.press('KeyM');
+  const toTable = await until(async () => (await cabState(page)).view === 'table' && (await cabState(page)).mapSwitch.phase === 'idle', 3000);
+  await page.keyboard.press('KeyM');
+  const back = await until(async () => (await cabState(page)).view === 'cab' && (await cabState(page)).mapSwitch.phase === 'idle', 3000);
+  const h2 = (await cabState(page)).cab?.heading;
+  check(`${label}: M goes to the table and back, the cab's heading kept`, toTable && back && h2 === h1, `heading ${h2}`);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.restartRun());
+  await settle(page, 4);
+}
+
+/** Inside a VR session, Toronto parked in the cab: the seat, stereo, the shell and dash, what is ahead. */
+async function cabParkedChecks(page, label) {
+  const st = await cabState(page);
+  const ipd = await q2(page, () => window.__MOUTHLIFE_IWER__.ipd);
+  const c = st.cab;
+  check(`${label}: parked in the cab on Toronto's start`, st.view === 'cab' && !!c && Math.hypot(st.sim.probe.x - TORONTO_START.x, st.sim.probe.z - TORONTO_START.z) < 1e-6 && Math.abs(c.heading - st.sim.probe.facing) < 1e-9, c ? `seat (${c.seatEye.x.toFixed(2)}, ${c.seatEye.y.toFixed(2)}, ${c.seatEye.z.toFixed(2)}), heading ${c.heading}` : 'no cab');
+  if (!c) return;
+  check(`${label}: the seat is the head's pose at entry (calibrated)`, Math.hypot(c.calib.x - CAB_HEAD.x, c.calib.y - CAB_HEAD.y, c.calib.z - CAB_HEAD.z) < 1e-4 && Math.abs(c.calib.yaw - CAB_HEAD.yaw) < 1e-4, JSON.stringify(c.calib));
+  const ground = (await surface(page, st.sim.probe.x, st.sim.probe.z)).y;
+  const eyes = await bothEyes(page, [{ x: 0, y: 0, z: 0 }]);
+  const [L, R] = eyes;
+  const sep = Math.hypot(L.eye.x - R.eye.x, L.eye.y - R.eye.y, L.eye.z - R.eye.z) * c.metresPerUnit;
+  const mid = { x: (L.eye.x + R.eye.x) / 2, y: (L.eye.y + R.eye.y) / 2, z: (L.eye.z + R.eye.z) / 2 };
+  check(`${label}: stereo, the eyes the headset's IPD apart at the cab's scale`, eyes.length === 2 && Math.abs(sep - ipd) < 0.001, `${sep.toFixed(4)} m vs ${ipd} m at ${c.metresPerUnit} m/unit`);
+  check(
+    `${label}: the eyes sit on the seat, 1 m over the enamel under HYDRA-1`,
+    Math.hypot(mid.x - c.seatEye.x, mid.y - c.seatEye.y, mid.z - c.seatEye.z) < 0.01 && Math.abs((mid.y - ground) * c.metresPerUnit - 1) < 0.01,
+    `mid eye (${mid.x.toFixed(3)}, ${mid.y.toFixed(3)}, ${mid.z.toFixed(3)}), ground ${ground.toFixed(3)}`,
+  );
+  // The shell and the dash: the dash's corners, the dash shelf's front edge and the boom's collar in both eyes.
+  const shellPts = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabToWorld([
+    { x: 0, y: -0.5, z: -0.44 },
+    { x: -0.3, y: -0.5, z: -0.44 },
+    { x: 0.3, y: -0.5, z: -0.44 },
+  ]));
+  const dash = st.dash;
+  const shellEyes = await bothEyes(page, [...shellPts, ...dash.corners, ...dash.gaugeCorners]);
+  check(`${label}: the dash shelf, the dash panel and its gauges are in both eyes' views`, shellEyes.every((e) => e.ndc.every(inNdc)), shellEyes.map((e) => e.ndc.map((n) => `${n.x.toFixed(2)},${n.y.toFixed(2)}`).join(' ')).join(' | '));
+  const png = await shoot(page, 'cab-parked');
+  const shelfPx = toPx(shellEyes[0].ndc[0]);
+  const [shelf] = await measure(page, png, [box({ x: shelfPx.x, y: shelfPx.y - 3 }, 2)]);
+  check(`${label}: on screen, the dash shelf's trim (HYDRA-1's cyan) where its front edge projects`, shelf.mean[2] > shelf.mean[0] + 40 && shelf.mean[1] > 90, `rgb(${shelf.mean})`);
+  const dashPx = shellEyes[0].ndc.slice(3, 7).map(toPx);
+  const dashBox = { x0: Math.min(...dashPx.map((p) => p.x)), y0: Math.min(...dashPx.map((p) => p.y)), x1: Math.max(...dashPx.map((p) => p.x)), y1: Math.max(...dashPx.map((p) => p.y)) };
+  const goalBox = await eyeBox(page, panelPoints(dash.corners, dash.boxes.goal), 2);
+  const [goal] = await measure(page, png, [goalBox]);
+  check(`${label}: on screen, the dash's goal line has text contrast`, goal.spread >= 40, `spread ${goal.spread}`);
+  // What is ahead: the bristles just in front of their tufts, a plaque patch and the first colony, seen by both eyes.
+  const p = st.sim.probe;
+  const f = { x: Math.cos(p.facing), z: Math.sin(p.facing) };
+  const side = { x: -f.z, z: f.x };
+  // Just in front of the two outer tufts, a little over the enamel there.
+  const tufts = await Promise.all([-0.17, 0.17].map((o) => surface(page, p.x + f.x * 0.93 + side.x * o, p.z + f.z * 0.93 + side.z * o, 0.12)));
+  const grid = await q2(page, () => window.__MOUTHLIFE_QUEST__.densityGrid());
+  let patch = null;
+  for (let d = 3; d <= 9 && !patch; d += 0.5) {
+    for (const o of [0, -1, 1, -2, 2]) {
+      const x = p.x + f.x * d + side.x * o;
+      const z = p.z + f.z * d + side.z * o;
+      const gx = Math.floor(x / grid.cellSize);
+      const gz = Math.floor(z / grid.cellSize);
+      if (grid.density[gz * grid.gridW + gx] >= 0.4) {
+        patch = await surface(page, x, z, 0.03);
+        break;
+      }
+    }
+  }
+  const cart = await autopilotCartridge(page);
+  // The first colony through the glass: the nearest whose centre is in both eyes' views (Toronto's
+  // nearest site of all, (10.5, 10), is 63° to the left of the start heading, outside the view).
+  const sites = await Promise.all(cart.commensalSiteSpawns.map((s) => surface(page, s.pos.x, s.pos.z, 0.3)));
+  const siteEyes = await bothEyes(page, sites);
+  const colony = sites.filter((_s, i) => siteEyes.every((e) => inNdc(e.ndc[i]))).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0] ?? null;
+  const ahead = [...tufts, patch, colony].filter(Boolean);
+  // The first thing each eye meets on the way to each point: never the cab's shell, and nothing more
+  // than 1 unit short of the point (the near row of bristles stands in front of the far one; a
+  // colony's own dome and ring stand round its centre).
+  const hits = [await q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrFirstHit(pts, 0), ahead), await q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrFirstHit(pts, 1), ahead)];
+  const clear = hits.every((eye) => eye.every((h) => !h || (!h.cab && h.gap <= 1)));
+  const aheadEyes = await bothEyes(page, ahead);
+  const underDash = aheadEyes[0].ndc.map(toPx).map((q) => q.x >= dashBox.x0 && q.x <= dashBox.x1 && q.y >= dashBox.y0 && q.y <= dashBox.y1);
+  const names = (eye) => eye.map((h) => (h ? `${h.name}${h.cab ? ' (cab)' : ''} ${h.gap.toFixed(2)} short` : '-')).join(', ');
+  check(
+    `${label}: the bristles, a plaque patch and the first colony ahead are in view for both eyes; nothing of the cab or dash covers them`,
+    ahead.length === 4 && clear && aheadEyes.every((e) => e.ndc.every(inNdc)) && underDash.every((u) => !u),
+    `points ${ahead.map((a, i) => `(${a.x.toFixed(1)}, ${a.y.toFixed(2)}, ${a.z.toFixed(1)}) at ${aheadEyes[0].ndc[i].x.toFixed(2)},${aheadEyes[0].ndc[i].y.toFixed(2)}`).join(' ')}; first hits L [${names(hits[0])}] R [${names(hits[1])}]; under the dash ${underDash}`,
+  );
+}
+
+/** Looking hard left, the stick still drives along the cab; a flick snaps once; the stick follows the new heading. */
+async function cabSteeringChecks(page, label) {
+  await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
+  await setHead(page, { ...CAB_HEAD, yaw: 1.0 });
+  const drive = async (ms) => {
+    const a = (await sim(page)).probe;
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
+    await padStick(page, 'left', 0, -1);
+    await page.waitForTimeout(ms);
+    await padStick(page, 'left', 0, 0);
+    await xrFrames(page, 12);
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
+    const b = (await sim(page)).probe;
+    return { dx: b.x - a.x, dz: b.z - a.z, d: Math.hypot(b.x - a.x, b.z - a.z), dir: Math.atan2(b.z - a.z, b.x - a.x) };
+  };
+  const m1 = await drive(600);
+  check(`${label}: looking 57° left, the stick drives along the cab's heading (east), not the head's`, m1.d > 1 && Math.abs(m1.dir) < 0.08, `moved (${m1.dx.toFixed(2)}, ${m1.dz.toFixed(2)})`);
+  const before = await cabState(page);
+  await padStick(page, 'right', 1, 0);
+  await xrFrames(page, 10);
+  await padStick(page, 'right', 0, 0);
+  await xrFrames(page, 4);
+  const after = await cabState(page);
+  const turn = after.cab.heading - before.cab.heading;
+  check(`${label}: a held right flick snaps exactly once, 30° right`, Math.abs(turn - Math.PI / 6) < 1e-9 && Math.abs(after.rigYaw - before.rigYaw + Math.PI / 6) < 1e-9, `heading ${before.cab.heading.toFixed(4)} -> ${after.cab.heading.toFixed(4)}, rig yaw ${before.rigYaw.toFixed(4)} -> ${after.rigYaw.toFixed(4)}`);
+  const m2 = await drive(600);
+  check(`${label}: the stick then drives along the new heading`, m2.d > 1 && Math.abs(m2.dir - after.cab.heading) < 0.08, `moved (${m2.dx.toFixed(2)}, ${m2.dz.toFixed(2)}) at ${m2.dir.toFixed(3)} rad`);
+  await setHead(page, CAB_HEAD);
+}
+
+/** From the cab, a Full sweep with the trigger held seals zone 1: the dash's goal and zone bar, and the skyline lights. */
+async function cabSealChecks(page, label) {
+  await page.evaluate(driverSource());
+  const cart = await autopilotCartridge(page);
+  const zones = cart.districts.map((d) => d.bounds);
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.holdSim(true);
+    window.__MOUTHLIFE_QUEST__.restartRun();
+  });
+  await xrFrames(page, 6);
+  // A fixed pose for the before and after pictures: on zone 1's hill, looking north between zone 1's
+  // skyline (left) and zone 2's (right). Only light pixels the left eye sees unhidden in both pictures
+  // are measured (a colony restored by the seal grows and can stand in front of a light).
+  const POSE = { x: 12.5, z: 18, heading: -1.45 };
+  await setHead(page, { ...CAB_HEAD, pitch: -0.12 });
+  await seatAt(page, POSE.x, POSE.z, POSE.heading);
+  const dash0 = (await cabState(page)).dash;
+  check(`${label}: the dash's goal before the seal`, dash0.goal.includes('Restore 10 colonies'), dash0.goal);
+  const segBoxes = await Promise.all(dash0.boxes.segments.map((b) => eyeBox(page, panelPoints(dash0.corners, b), 2)));
+  const goalBox = await eyeBox(page, panelPoints(dash0.corners, dash0.boxes.goal), 2);
+  const lights0 = await seenLightPixels(page, zones);
+  check(`${label}: the dash and zones 1 and 2's skyline lights are in view from the cab`, segBoxes.every((b) => b.inView) && goalBox.inView && lights0[0].size >= 10 && lights0[1].size >= 10, `light pixels seen ${lights0.map((l) => l.size).join('/')}`);
+  const beforeSeal = await shoot(page, 'cab-before-seal');
+  // Drive: back to the start, a Full sweep with the trigger held, held on the seal.
+  await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
+  await setHead(page, CAB_HEAD);
+  await q2(page, ({ cart }) => {
+    window.__MOUTHLIFE_QUEST__.holdOn('district:sealed');
+    window.__questDriver.sweep(cart, 0, { scrub: true, full: true });
+    window.__MOUTHLIFE_QUEST__.holdSim(false);
+  }, { cart });
+  await page.waitForTimeout(1500);
+  const driving = await cabState(page);
+  await shoot(page, 'cab-driving');
+  check(`${label}: driving from the cab at Full, the vignette is on`, driving.input.tier === 'full' && driving.cab.overlay.vignette > 0.4, `tier ${driving.input.tier}, vignette ${driving.cab.overlay.vignette.toFixed(2)}`);
+  const t0 = Date.now();
+  const sealed = await until(async () => (await sim(page)).held.sim, 240000);
+  await q2(page, () => window.__questDriver.stop());
+  const h1 = await sim(page);
+  const sealEvents = (await events(page)).filter((e) => e.type === 'district:sealed');
+  check(`${label}: the cab's sweep seals zone 1`, sealed && sealEvents.length === 1 && sealEvents[0].payload.districtIdx === 0 && h1.sealed[0] && !h1.sealed[1], `${h1.simSec.toFixed(1)} s of sim time, ${((Date.now() - t0) / 1000).toFixed(0)} s of browser time`);
+  await setHead(page, { ...CAB_HEAD, pitch: -0.12 });
+  await seatAt(page, POSE.x, POSE.z, POSE.heading);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdVisuals(false));
+  await page.waitForTimeout(2500);
+  const dash1 = (await cabState(page)).dash;
+  const afterSeal = await shoot(page, 'cab-after-seal');
+  check(`${label}: the dash's goal after the seal`, dash1.goal.includes('Restore 7 colonies') && dash1.segments[0].sealed && !dash1.segments[1].sealed && !dash1.segments[2].sealed, dash1.goal);
+  const [seg1, seg2, seg3] = await boxChange(page, beforeSeal, afterSeal, segBoxes);
+  check(`${label}: on screen, the dash's zone segment 1 changes and segment 3 does not`, seg1 >= 60 && seg3 <= 12, `segment changes ${seg1}, ${seg2}, ${seg3}`);
+  const [segShare] = await colourShares(page, afterSeal, [segBoxes[0]], [GOLD, TEAL]);
+  check(`${label}: on screen, the dash's zone segment 1 is the seal's gold`, segShare[0] >= 0.5 && segShare[1] <= 0.05, `gold ${(segShare[0] * 100).toFixed(0)}%, teal ${(segShare[1] * 100).toFixed(0)}%`);
+  const goalPixels = (await changedPixels(page, beforeSeal, afterSeal, 60)).filter((q) => q.x >= goalBox.x0 && q.x <= goalBox.x1 && q.y >= goalBox.y0 && q.y <= goalBox.y1).length;
+  const goalSpread = await measure(page, afterSeal, [goalBox]);
+  check(`${label}: on screen, the dash's goal line changes ("10" to "7")`, goalPixels >= 100 && goalSpread[0].spread >= 40, `${goalPixels} goal box pixels change, contrast ${goalSpread[0].spread}`);
+  const lights1 = await seenLightPixels(page, zones);
+  const both = (z) => [...lights0[z]].filter(([k]) => lights1[z].has(k)).map(([, b]) => b);
+  const light1 = await boxChange(page, beforeSeal, afterSeal, both(0));
+  const light2 = await boxChange(page, beforeSeal, afterSeal, both(1));
+  const mean = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+  check(`${label}: on screen, zone 1's skyline lights brighten from the cab; zone 2's do not`, light1.length >= 10 && light2.length >= 10 && mean(light1) >= 40 && mean(light2) <= 12, `mean change ${mean(light1).toFixed(0)} (${light1.length}) vs ${mean(light2).toFixed(0)} (${light2.length})`);
+  await setHead(page, CAB_HEAD);
+}
+
+/**
+ * The skyline lights' pixels from the cab, by zone: points on each light mesh that the left eye sees
+ * unhidden (nothing more than 0.3 units short of the point), as 3-pixel boxes keyed by mesh and point.
+ * From the seat the lights are near and their merged meshes wide, so a whole-mesh box would not fit
+ * the view; these are the lights' own pixels.
+ */
+async function seenLightPixels(page, zones) {
+  const lights = await q2(page, () => window.__MOUTHLIFE_QUEST__.skylineLights());
+  const pts = await q2(page, () => window.__MOUTHLIFE_QUEST__.skylineLightPoints(240));
+  const flat = [];
+  pts.forEach((list, i) => {
+    const cx = (lights[i].min.x + lights[i].max.x) / 2;
+    const zi = zones.findIndex((z) => cx >= z.minX && cx < z.maxX);
+    if (zi >= 0) list.forEach((p, j) => flat.push({ p, zi, key: `${i}:${j}` }));
+  });
+  const ndc = (await bothEyes(page, flat.map((f) => f.p)))[0].ndc;
+  const hits = await q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrFirstHit(pts, 0), flat.map((f) => f.p));
+  const out = zones.map(() => new Map());
+  const seenPx = new Set();
+  flat.forEach((f, k) => {
+    const n = ndc[k];
+    if (Math.abs(n.x) > 0.97 || Math.abs(n.y) > 0.97 || n.z <= -1 || n.z >= 1) return;
+    if (hits[k] && hits[k].gap > 0.3) return;
+    const px = toPx(n);
+    const cell = `${Math.round(px.x / 3)},${Math.round(px.y / 3)}`;
+    if (seenPx.has(cell)) return;
+    seenPx.add(cell);
+    out[f.zi].set(f.key, box(px, 1));
+  });
+  return out;
+}
+
+/** The aimed zip: the reticle at the far mouth, A zips, the view blinks once and opens there; Y mid-zip; no-aim A. */
+async function cabZipChecks(page, label) {
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.holdSim(true);
+    window.__MOUTHLIFE_QUEST__.restartRun();
+  });
+  await xrFrames(page, 6);
+  await seatAt(page, NORTH_MOUTH.x, NORTH_MOUTH.z, 0);
+  const aimAt = await surface(page, 31.0, 10.5);
+  await aimRightAt(page, aimAt);
+  const r = (await cabState(page)).reticle;
+  check(`${label}: aimed down the north alley, the reticle shows its far mouth`, r?.shown && r.dest.x > FAR_MOUTH.x - 0.5, r ? `${r.reason}, dest ${r.dest ? `(${r.dest.x.toFixed(2)}, ${r.dest.z.toFixed(2)})` : '-'}` : 'none');
+  if (!r?.shown) return;
+  const png = await shoot(page, 'cab-reticle');
+  const destPt = await surface(page, r.dest.x, r.dest.z, 0.06);
+  const [destPx] = (await bothEyes(page, [destPt]))[0].ndc.map(toPx);
+  const [share] = await colourShares(page, png, [box(destPx, 3)], [[94, 234, 212]]);
+  const [destHit] = await q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrFirstHit(pts, 0), [destPt]);
+  check(`${label}: on screen, the reticle is drawn at its destination (seen even where the street there is hidden)`, share[0] >= 0.2, `${(share[0] * 100).toFixed(0)}% reticle-teal pixels at (${destPx.x.toFixed(0)}, ${destPx.y.toFixed(0)}); the eye's first hit toward it: ${destHit ? destHit.name : 'nothing'}`);
+  const before = await cabState(page);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
+  await press(page, 'right', 'a-button');
+  await until(async () => (await cabState(page)).cab.arrivals.length > before.cab.arrivals.length, 5000);
+  await page.waitForTimeout(600);
+  const after = await cabState(page);
+  const ev = (await events(page)).filter((e) => e.type === 'floss:sliced').at(-1);
+  const arrivals = after.cab.arrivals.slice(before.cab.arrivals.length);
+  const a = arrivals[0];
+  check(
+    `${label}: A with the reticle zips, and the cab arrives once at the destination the reticle showed`,
+    ev?.payload.zipped && arrivals.length === 1 && a.reason === 'zip' && Math.hypot(a.x - r.dest.x, a.z - r.dest.z) < 1e-3 && Math.hypot(ev.payload.to.x - r.dest.x, ev.payload.to.z - r.dest.z) < 1e-6 && after.input.lastFlossAim && Math.hypot(after.input.lastFlossAim.x - r.aim.x, after.input.lastFlossAim.z - r.aim.z) < 0.3,
+    `arrivals ${JSON.stringify(arrivals)}, zip to ${ev ? `(${ev.payload.to.x.toFixed(3)}, ${ev.payload.to.z.toFixed(3)})` : '-'}, shown (${r.dest.x.toFixed(3)}, ${r.dest.z.toFixed(3)}), press aim ${JSON.stringify(after.input.lastFlossAim)}`,
+  );
+  const log = after.cab.eyeLog;
+  const jump = log.findIndex((e, i) => i > 0 && Math.hypot(e.x - log[i - 1].x, e.z - log[i - 1].z) > 1);
+  check(
+    `${label}: the seat jumps only on a closed frame after a closed frame was drawn, and the view opens again`,
+    jump > 1 && log[jump].level === 1 && log[jump - 1].level === 1 && log.slice(0, jump).every((e, i, arr) => i === 0 || Math.hypot(e.x - arr[i - 1].x, e.z - arr[i - 1].z) < 0.2) && after.cab.blink.phase === 'open' && after.cab.blink.level === 0,
+    `jump at frame ${jump} (levels ${log[jump - 1]?.level}, ${log[jump]?.level}); blink now ${after.cab.blink.phase}`,
+  );
+  check(`${label}: the cab's heading is kept across the zip`, after.cab.heading === before.cab.heading, `${before.cab.heading} -> ${after.cab.heading}`);
+
+  // Y mid-zip: held on the slice, the view closes and stays closed; the head still tracks; Y to the
+  // table and back mid-zip; the landing is one arrival.
+  await seatAt(page, NORTH_MOUTH.x, NORTH_MOUTH.z, 0);
+  await xrFrames(page, 30); // the floss cooldown is over
+  await aimRightAt(page, aimAt);
+  const r2 = (await cabState(page)).reticle;
+  const n0 = (await cabState(page)).cab.arrivals.length;
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.holdOn('floss:sliced');
+    window.__MOUTHLIFE_QUEST__.holdSim(false);
+  });
+  await press(page, 'right', 'a-button');
+  await until(async () => (await sim(page)).held.sim, 5000);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdVisuals(false));
+  await xrFrames(page, 20);
+  const mid = await cabState(page);
+  check(`${label}: mid-zip (sim held), the view is closed`, mid.sim.zipping && mid.cab.blink.phase === 'closed' && mid.cab.blink.level === 1 && mid.cab.overlay.fade === 1, `zipping ${mid.sim.zipping}, blink ${mid.cab.blink.phase} ${mid.cab.blink.level}, fade ${mid.cab.overlay.fade}`);
+  const e0 = await bothEyes(page, [{ x: 0, y: 0, z: 0 }]);
+  await setHead(page, { ...CAB_HEAD, x: 0.1 });
+  const e1 = await bothEyes(page, [{ x: 0, y: 0, z: 0 }]);
+  const moved = Math.hypot(e1[0].eye.x - e0[0].eye.x, e1[0].eye.z - e0[0].eye.z) * mid.cab.metresPerUnit;
+  check(`${label}: the head still tracks while the view is closed`, Math.abs(moved - 0.1) < 0.005, `the eye moved ${moved.toFixed(4)} m for a 0.1 m head move`);
+  await setHead(page, CAB_HEAD);
+  await press(page, 'left', 'y-button');
+  const atTable = await until(async () => (await cabState(page)).view === 'table', 3000);
+  await press(page, 'left', 'y-button');
+  const backInCab = await until(async () => (await cabState(page)).view === 'cab', 3000);
+  const waiting = await cabState(page);
+  check(`${label}: Y mid-zip to the table and back: the cab waits closed until the landing`, atTable && backInCab && waiting.sim.zipping && waiting.cab.blink.phase === 'closed', `table ${atTable}, cab ${backInCab}, zipping ${waiting.sim.zipping}, blink ${waiting.cab.blink.phase}`);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
+  await until(async () => (await cabState(page)).cab.arrivals.length > waiting.cab.arrivals.length, 5000);
+  await page.waitForTimeout(800);
+  const landed = await cabState(page);
+  const arr2 = landed.cab.arrivals.slice(n0);
+  check(`${label}: the Y mid-zip landing is one arrival, at the shown destination, view open`, arr2.length === 1 && r2?.dest && Math.hypot(arr2[0].x - r2.dest.x, arr2[0].z - r2.dest.z) < 1e-3 && landed.cab.blink.phase === 'open', `arrivals ${JSON.stringify(arr2)}`);
+
+  // No deliberate aim: no reticle, and A carries no aim point (the smart aim zips from the mouth).
+  await seatAt(page, NORTH_MOUTH.x, NORTH_MOUTH.z, 0);
+  await xrFrames(page, 30);
+  await aimRightUp(page);
+  const r3 = (await cabState(page)).reticle;
+  const taken0 = (await cabState(page)).input.taken.floss;
+  const evN = (await events(page)).filter((e) => e.type === 'floss:sliced').length;
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
+  await press(page, 'right', 'a-button');
+  await page.waitForTimeout(800);
+  const s3 = await cabState(page);
+  const ev3 = (await events(page)).filter((e) => e.type === 'floss:sliced');
+  check(`${label}: no aim, no reticle: A takes no aim point to the sim, whose smart aim zips`, r3 && !r3.shown && r3.aim === null && s3.input.taken.floss === taken0 + 1 && s3.input.lastFlossAim === null && ev3.length === evN + 1 && ev3.at(-1).payload.zipped, `reticle ${r3?.reason}, press aim ${JSON.stringify(s3.input.lastFlossAim)}, zipped ${ev3.at(-1)?.payload.zipped}`);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
+}
+
+/** Y to the map room and back on the same run, every held control waiting for rest both ways. */
+async function cabMapRoomChecks(page, label) {
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.holdSim(true);
+    window.__MOUTHLIFE_QUEST__.restartRun();
+  });
+  await xrFrames(page, 6);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
+  await xrFrames(page, 6);
+  // A snap first, so the table must put its own orientation back.
+  await padStick(page, 'right', 1, 0);
+  await xrFrames(page, 4);
+  await padStick(page, 'right', 0, 0);
+  await xrFrames(page, 4);
+  const s0 = await cabState(page);
+  // Hold everything: stick forward, Full, scrub, and a snap flick (which snaps once now).
+  await padStick(page, 'left', 0, -1);
+  await padButton(page, 'left', 'squeeze', 1);
+  await padButton(page, 'right', 'trigger', 1);
+  await padStick(page, 'right', 1, 0);
+  await xrFrames(page, 10);
+  const held = await cabState(page);
+  const id0 = held.sessionId;
+  const simAt = [];
+  const t0 = Date.now();
+  simAt.push({ t: 0, s: held.sim.simSec });
+  await padButton(page, 'left', 'y-button', 1);
+  await xrFrames(page, 3);
+  await padButton(page, 'left', 'y-button', 0);
+  const reached = await until(async () => {
+    const s = await cabState(page);
+    simAt.push({ t: (Date.now() - t0) / 1000, s: s.sim.simSec });
+    return s.view === 'table';
+  }, 4000);
+  const t = await cabState(page);
+  const p1 = t.sim.probe;
+  await page.waitForTimeout(700);
+  const t2 = await cabState(page);
+  simAt.push({ t: (Date.now() - t0) / 1000, s: t2.sim.simSec });
+  const steady = simAt.every((x, i) => i === 0 || x.s >= simAt[i - 1].s);
+  const rate = (simAt.at(-1).s - simAt[0].s) / Math.max(0.001, simAt.at(-1).t);
+  check(`${label}: Y switches to the table; the table's own orientation is back`, reached && s0.rigYaw !== 0 && t.rigYaw === 0, `rig yaw before ${s0.rigYaw.toFixed(4)}, at the table ${t.rigYaw}`);
+  check(`${label}: across the switch the run steps on (sim time continuous), the same session`, steady && rate > 0.3 && t2.sessionId === id0 && t2.sim.running, `sim ${simAt[0].s.toFixed(2)} -> ${simAt.at(-1).s.toFixed(2)} s over ${simAt.at(-1).t.toFixed(2)} s of page time; session ${id0} -> ${t2.sessionId}`);
+  check(
+    `${label}: at the table, the stick, Full, scrub and snap held from the cab wait for rest`,
+    ['move', 'full', 'scrub', 'snap'].every((c) => t2.input.neutralWait.includes(c)) && Math.hypot(t2.sim.probe.x - p1.x, t2.sim.probe.z - p1.z) < 1e-6 && !t2.input.scrubHeld,
+    `waiting ${t2.input.neutralWait.join(',')}; moved ${Math.hypot(t2.sim.probe.x - p1.x, t2.sim.probe.z - p1.z).toFixed(4)}`,
+  );
+  // Let go of everything, push again: it drives at the table.
+  await padStick(page, 'left', 0, 0);
+  await padButton(page, 'left', 'squeeze', 0);
+  await padButton(page, 'right', 'trigger', 0);
+  await padStick(page, 'right', 0, 0);
+  await xrFrames(page, 4);
+  const p2 = (await sim(page)).probe;
+  await padStick(page, 'left', 0, -1);
+  await page.waitForTimeout(500);
+  const p3 = (await sim(page)).probe;
+  check(`${label}: once at rest and pushed again, the stick drives at the table`, (await cabState(page)).input.neutralWait.length === 0 && Math.hypot(p3.x - p2.x, p3.z - p2.z) > 0.5, `moved ${Math.hypot(p3.x - p2.x, p3.z - p2.z).toFixed(2)}`);
+  // Y back with the stick held: the cab, its heading kept, the stick waiting for rest.
+  await padButton(page, 'left', 'y-button', 1);
+  await xrFrames(page, 3);
+  await padButton(page, 'left', 'y-button', 0);
+  const backed = await until(async () => (await cabState(page)).view === 'cab', 4000);
+  const c1 = await cabState(page);
+  await page.waitForTimeout(600);
+  const c2 = await cabState(page);
+  check(
+    `${label}: Y back to the cab: HYDRA-1's spot, the saved heading, the held stick waiting`,
+    backed && c2.cab.heading === held.cab.heading && c2.input.neutralWait.includes('move') && Math.hypot(c2.sim.probe.x - c1.sim.probe.x, c2.sim.probe.z - c1.sim.probe.z) < 1e-6 && Math.hypot(c2.cab.seatEye.x - c2.sim.probe.x, c2.cab.seatEye.z - c2.sim.probe.z) < 1e-6 && c2.sessionId === id0,
+    `heading ${held.cab.heading.toFixed(4)} -> ${c2.cab.heading.toFixed(4)}, waiting ${c2.input.neutralWait.join(',')}`,
+  );
+  await padStick(page, 'left', 0, 0);
+  await xrFrames(page, 4);
+  const q0 = (await sim(page)).probe;
+  await padStick(page, 'left', 0, -1);
+  await page.waitForTimeout(500);
+  await padStick(page, 'left', 0, 0);
+  await xrFrames(page, 10);
+  const q1 = (await sim(page)).probe;
+  const dir = Math.atan2(q1.z - q0.z, q1.x - q0.x);
+  check(`${label}: then the stick drives along the cab's heading again`, Math.hypot(q1.x - q0.x, q1.z - q0.z) > 0.5 && Math.abs(dir - c2.cab.heading) < 0.1, `moved at ${dir.toFixed(3)} rad, heading ${c2.cab.heading.toFixed(3)}`);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
+  await shoot(page, 'cab-map-room-back');
+}
+
+/** Aurora: up and over its 2.3-high hill at Full; every drawn frame keeps the eye 0.8 m clear of the terrain under the seat. */
+async function cabHillChecks(page, label) {
+  await pickCity(page, 'world_5');
+  await until(async () => (await cabState(page)).view === 'cab' && (await q2(page, () => window.__MOUTHLIFE_QUEST__.cityId)) === 'world_5', 5000);
+  await xrFrames(page, 6);
+  await seatAt(page, 58, 10, Math.PI / 2);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
+  await padButton(page, 'left', 'squeeze', 1);
+  await padStick(page, 'left', 0, -1);
+  const crossed = await until(async () => (await sim(page)).probe.z >= 19, 15000);
+  await padStick(page, 'left', 0, 0);
+  await padButton(page, 'left', 'squeeze', 0);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
+  const log = (await cabState(page)).cab.eyeLog.filter((e) => Math.abs(e.x - 58) < 0.5 && e.z >= 10);
+  const minClear = Math.min(...log.map((e) => e.clearM));
+  const top = Math.max(...log.map((e) => e.terrainY));
+  check(`${label}: Aurora's hill at Full: up and over, the eye never under 0.8 m over the terrain below the seat`, crossed && log.length > 20 && top > 2.5 && minClear >= 0.8 - 1e-9, `${log.length} frames from z ${log[0]?.z.toFixed(2)} to ${log.at(-1)?.z.toFixed(2)}, terrain top ${top.toFixed(2)}, least clearance ${minClear.toFixed(3)} m`);
+  await pickCity(page, 'world_1');
+  await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.cityId)) === 'world_1', 5000);
+  await xrFrames(page, 6);
+}
+
+/** The vignette at rest, at Cruise and at Full from one head pose; the Porthole's still outside; the lean fade. */
+async function cabComfortChecks(page, label) {
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.holdSim(true);
+    window.__MOUTHLIFE_QUEST__.restartRun();
+  });
+  // East from (5, 16): open enamel for over 10 units (the first colony's dome is at x 19, the divider at 30.6).
+  await setHead(page, CAB_HEAD);
+  await seatAt(page, 5, 16, 0);
+  await xrFrames(page, 20);
+  const edge = (png) => Promise.all([
+    darkShare(page, png, 12, { x0: 0, y0: 0, x1: 96, y1: VIEWPORT.height }),
+    darkShare(page, png, 12, { x0: VIEWPORT.width - 96, y0: 0, x1: VIEWPORT.width, y1: VIEWPORT.height }),
+  ]).then(([a, b]) => (a + b) / 2);
+  /** Freezes the run and the picture as they are (the vignette keeps its strength), for a screenshot. */
+  const freeze = (on) => q2(page, (on) => {
+    window.__MOUTHLIFE_QUEST__.holdSim(on);
+    window.__MOUTHLIFE_QUEST__.holdVisuals(on);
+  }, on);
+  const rest = await cabState(page);
+  const restDark = await edge(await shoot(page, 'cab-comfort-rest'));
+  await padStick(page, 'left', 0, -1);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
+  await page.waitForTimeout(900);
+  await freeze(true);
+  await xrFrames(page, 3);
+  const cruise = await cabState(page);
+  const cruiseDark = await edge(await shoot(page, 'cab-comfort-cruise'));
+  await padButton(page, 'left', 'squeeze', 1);
+  await freeze(false);
+  await page.waitForTimeout(600);
+  await freeze(true);
+  await xrFrames(page, 3);
+  const full = await cabState(page);
+  const fullDark = await edge(await shoot(page, 'cab-comfort-full'));
+  await padStick(page, 'left', 0, 0);
+  await padButton(page, 'left', 'squeeze', 0);
+  await freeze(false);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
+  check(
+    `${label}: the vignette: none at rest, medium at Cruise, tighter at Full (and darker edges on screen)`,
+    rest.cab.overlay.vignette < 0.01 && Math.abs(cruise.cab.overlay.vignette - 0.5) < 0.08 && full.cab.overlay.vignette > 0.75 && full.cab.overlay.innerDeg < cruise.cab.overlay.innerDeg && restDark < cruiseDark && cruiseDark < fullDark,
+    `strength ${rest.cab.overlay.vignette.toFixed(2)} / ${cruise.cab.overlay.vignette.toFixed(2)} / ${full.cab.overlay.vignette.toFixed(2)}, clear ${cruise.cab.overlay.innerDeg.toFixed(0)}° / ${full.cab.overlay.innerDeg.toFixed(0)}°, dark edge share ${(restDark * 100).toFixed(0)}% / ${(cruiseDark * 100).toFixed(0)}% / ${(fullDark * 100).toFixed(0)}%; HYDRA-1 at x ${cruise.sim.probe.x.toFixed(1)} then ${full.sim.probe.x.toFixed(1)}`,
+  );
+  await xrFrames(page, 30);
+  const stopped = await cabState(page);
+  check(`${label}: held (or paused, or finished), the run is at rest and the vignette goes`, stopped.cab.overlay.vignette < 0.05, `strength ${stopped.cab.overlay.vignette.toFixed(3)}`);
+
+  // The Porthole: outside its window nothing changes while driving; through it, the street moves.
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.setComfort({ glass: 'porthole' }));
+  await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
+  await xrFrames(page, 6);
+  const still = await shoot(page, 'cab-porthole');
+  const centre = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabToWorld([{ x: 0, y: -Math.sin((15 * Math.PI) / 180) * 0.62, z: -Math.cos((15 * Math.PI) / 180) * 0.62 }]));
+  const [cPx] = (await bothEyes(page, centre))[0].ndc.map(toPx);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
+  await padStick(page, 'left', 0, -1);
+  await page.waitForTimeout(800);
+  const moving = await shoot(page, 'cab-porthole-driving');
+  const pv = await cabState(page);
+  await padStick(page, 'left', 0, 0);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
+  const outside = [{ x0: 0, y0: 0, x1: 160, y1: 110 }, { x0: VIEWPORT.width - 160, y0: 0, x1: VIEWPORT.width, y1: 110 }, { x0: 0, y0: VIEWPORT.height - 90, x1: 140, y1: VIEWPORT.height }];
+  const outMax = await maxChange(page, still, moving, outside);
+  const inside = await boxChange(page, still, moving, [{ x0: cPx.x - 50, y0: cPx.y - 120, x1: cPx.x + 50, y1: cPx.y - 50 }]);
+  check(`${label}: the Porthole: no vignette, nothing outside the window changes while driving, the street through it does`, pv.cab.glass === 'porthole' && pv.cab.overlay.vignette === 0 && outMax.every((m) => m <= 6) && inside[0] >= 15, `outside max change ${outMax.join(', ')}; inside change ${inside[0]}; window centre (${cPx.x.toFixed(0)}, ${cPx.y.toFixed(0)})`);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.setComfort({ glass: 'canopy' }));
+
+  // Leaning out of the seat: nothing at 0.38 m, fading just past 0.4 m, closed by 0.55 m.
+  await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
+  const lean = async (x) => {
+    await setHead(page, { ...CAB_HEAD, x }, 6);
+    return cabState(page);
+  };
+  const l1 = await lean(0.38);
+  const l2 = await lean(0.43);
+  const l3 = await lean(0.7);
+  const dark = await darkShare(page, await shoot(page, 'cab-lean-out'), 12);
+  await setHead(page, CAB_HEAD, 6);
+  check(
+    `${label}: the lean fade: none at 0.38 m, partly closed at 0.43 m, closed at 0.7 m`,
+    Math.abs(l1.cab.lean - 0.38) < 1e-3 && l1.cab.overlay.fade === 0 && l2.cab.overlay.fade > 0 && l2.cab.overlay.fade < 1 && l3.cab.overlay.fade === 1 && dark > 0.97,
+    `fade ${l1.cab.overlay.fade.toFixed(2)} / ${l2.cab.overlay.fade.toFixed(2)} / ${l3.cab.overlay.fade.toFixed(2)}; ${(dark * 100).toFixed(1)}% of the picture dark`,
+  );
+}
+
+/** The dash's goal line, wrapped in German and in Japanese: its drawn glyphs at least 14 mm (caps) and 18 mm (CJK). */
+async function cabDashTextChecks(page, label) {
+  await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
+  for (const lang of ['de', 'ja']) {
+    await q2(page, (l) => window.__MOUTHLIFE_QUEST__.setLanguage(l), lang);
+    await xrFrames(page, 12);
+    const d = (await cabState(page)).dash;
+    const g = d.glyphs;
+    const inkMm = g.inkRows.map((r) => ((r.bottom - r.top + 1) / g.pxPerMetre) * 1000);
+    const cjk = lang === 'ja';
+    check(
+      `${label}: the dash in ${lang}: ${d.lines.length} line(s) at ${d.fontPx}px, ${cjk ? 'CJK' : 'caps'} at least ${cjk ? 18 : 14} mm, fitted and not cut`,
+      d.lines.length >= (cjk ? 1 : 2) && (cjk ? g.cjkMm >= 18 : g.capMm >= 14) && inkMm.every((m) => m >= (cjk ? 18 : 14)) && d.widestPx <= d.maxPx && !d.overflow && d.lines.join('').replace(/\s/g, '') === d.goal.replace(/\s/g, ''),
+      `"${d.goal}": caps ${g.capMm.toFixed(1)} mm, CJK ${g.cjkMm.toFixed(1)} mm, drawn line heights ${inkMm.map((m) => m.toFixed(1)).join(', ')} mm, widest ${Math.round(d.widestPx)} of ${d.maxPx}px`,
+    );
+    if (lang === 'de') {
+      await setHead(page, { ...CAB_HEAD, pitch: -0.36 }, 6);
+      await shoot(page, 'cab-dash-closeup');
+      await setHead(page, CAB_HEAD, 4);
+    }
+  }
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.setLanguage('en'));
+  await xrFrames(page, 6);
+}
+
+/** The cab, in the preview and then in an emulated VR session (dev and the test build, normal motion). */
+async function cabRounds(page, label) {
+  if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label}: page ready`))) return;
+  const st = await cabState(page);
+  check(`${label}: a normal-motion page starts in the cab`, st.view === 'cab' && !!st.cab && Math.hypot(st.cab.seatEye.x - TORONTO_START.x, st.cab.seatEye.z - TORONTO_START.z) < 1e-6, `view ${st.view}`);
+  await previewCabKeys(page, `${label} preview keys`);
+  // A city with no skyline drawing, from the cab.
+  await pickCity(page, 'future_city');
+  await settle(page, 8);
+  const noArt = await picture(page);
+  await shoot(page, 'cab-no-art-city');
+  check(`${label}: the no-art city from the cab draws (many colours)`, (await cabState(page)).view === 'cab' && noArt.colours >= 8, `${noArt.colours} coarse colours`);
+  await pickCity(page, 'world_1');
+  await settle(page, 6);
+
+  await setHead(page, CAB_HEAD, 0);
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.holdSim(true);
+    window.__MOUTHLIFE_QUEST__.restartRun();
+  });
+  await settle(page, 6);
+  const start = await hook(page);
+  await page.locator('#quest-enter-vr').click();
+  const ok = await waitFor(page, (n) => window.__MOUTHLIFE_QUEST__.presenting && window.__MOUTHLIFE_QUEST__.xrFrames > n + 10, start.xrFrames, `${label} VR: session presents`);
+  if (!ok) return;
+  check(`${label} VR: session presents in the cab, stereo`, (await hook(page)).xrViews === 2 && (await cabState(page)).view === 'cab');
+  await cabParkedChecks(page, `${label} VR parked`);
+  await cabSteeringChecks(page, `${label} VR steering`);
+  await cabZipChecks(page, `${label} VR zip`);
+  await cabMapRoomChecks(page, `${label} VR map room`);
+  await cabComfortChecks(page, `${label} VR comfort`);
+  await cabDashTextChecks(page, `${label} VR dash`);
+  await cabHillChecks(page, `${label} VR hill`);
+  await cabSealChecks(page, `${label} VR seal`);
+  await q2(page, () => window.__questDriver?.stop());
+  // The table after Y (the screenshot the report asks for), then out of the session.
+  await press(page, 'left', 'y-button');
+  await until(async () => (await cabState(page)).view === 'table', 3000);
+  await xrFrames(page, 20);
+  await shoot(page, 'table-after-y');
+  await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
+  const ended = await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label} VR: session ends`);
+  check(`${label} VR: session ends, no error recorded`, ended && (await hook(page)).lastError === null, String((await hook(page)).lastError));
+}
+
+/**
+ * The published build, no hook, normal motion: it starts in the cab (a picture unlike the table's at
+ * Reduce Motion), W changes the view far more than idle frames do, and M goes to the table.
+ */
+async function distCockpitRound(browser, url, label) {
+  const still = await openPage(browser, url, { still: true });
+  await still.page.waitForTimeout(2500);
+  const tablePng = await shoot(still.page, 'dist-table');
+  checkClean(`${label} (table page)`, still.errors, still.offDevice);
+  await still.ctx.close();
+  const { ctx, page, errors, offDevice } = await openPage(browser, url);
+  await page.waitForTimeout(2500);
+  const cabPng = await shoot(page, 'dist-cab');
+  const regions = [];
+  for (let gy = 0; gy < 3; gy++) for (let gx = 0; gx < 4; gx++) regions.push({ x0: (gx * VIEWPORT.width) / 4, y0: (gy * VIEWPORT.height) / 3, x1: ((gx + 1) * VIEWPORT.width) / 4, y1: ((gy + 1) * VIEWPORT.height) / 3 });
+  const differ = await boxChange(page, tablePng, cabPng, regions);
+  check(`${label}: a normal-motion page opens in the cab, not at the table`, median(differ) >= 25, `region changes from the table's picture ${differ.join(', ')}`);
+  await page.locator('#quest-canvas').click({ position: { x: 480, y: 300 } });
+  const idleA = await shoot(page, 'dist-cab-idle-a');
+  await page.waitForTimeout(700);
+  const idleB = await shoot(page, 'dist-cab-idle-b');
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(700);
+  const driveB = await shoot(page, 'dist-cab-driving');
+  await page.keyboard.up('KeyW');
+  const idle = (await changedPixels(page, idleA, idleB, 60)).length;
+  const drive = (await changedPixels(page, idleB, driveB, 60)).length;
+  check(`${label}: W drives the cab: the view changes far more than in idle frames`, drive >= VIEWPORT.width * VIEWPORT.height * 0.08 && drive >= idle * 3, `${drive} pixels change driving vs ${idle} idle`);
+  await page.keyboard.press('KeyM');
+  await page.waitForTimeout(1500);
+  await checkPicture(page, `${label}: M goes to the table`);
+  checkClean(label, errors, offDevice);
+  await ctx.close();
+}
+
 function checkClean(label, errors, offDevice) {
   check(`${label}: no console or page errors`, errors.length === 0, errors.join(' | '));
   check(`${label}: no requests leave the device`, offDevice.length === 0, offDevice.join(' '));
@@ -1760,7 +2509,9 @@ function checkClean(label, errors, offDevice) {
 
 async function runDev(browser, url) {
   {
-    const { ctx, page, errors, offDevice } = await openPage(browser, url);
+    // Still (Reduce Motion): the city starts at the table, whose picture this round checks (Q3a: a
+    // normal-motion page starts in the cab; the cockpit rounds below check that).
+    const { ctx, page, errors, offDevice } = await openPage(browser, url, { still: true });
     if (await waitFor(page, () => (window.__MOUTHLIFE_QUEST__?.frames ?? 0) > 10, null, 'preview draws frames')) {
       check('preview draws frames', true, `frames=${(await hook(page)).frames}`);
     }
@@ -1804,11 +2555,19 @@ async function runDev(browser, url) {
     checkClean('IWER', errors, offDevice);
     await ctx.close();
   }
+  {
+    // Q3a: normal motion, so the city starts in HYDRA-1's cab.
+    const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`);
+    await cabRounds(page, 'cab');
+    checkClean('cab', errors, offDevice);
+    await ctx.close();
+  }
 }
 
 async function runDist(browser, url) {
   checkBuildFiles(join(ROOT, BUILD.dir), { hookExpected: false });
-  const { ctx, page, errors, offDevice } = await openPage(browser, url);
+  // Still: the table's picture and the picker (a normal-motion page starts in the cab: distCockpitRound).
+  const { ctx, page, errors, offDevice } = await openPage(browser, url, { still: true });
   await page.waitForTimeout(2500);
   check('dist: test hook is not in the page', await page.evaluate(() => window.__MOUTHLIFE_QUEST__ === undefined));
   await checkPicture(page, 'dist');
@@ -1824,12 +2583,14 @@ async function runDist(browser, url) {
     checkClean('dist keyboard', errors, offDevice);
     await ctx.close();
   }
+  await distCockpitRound(browser, url, 'dist cockpit');
 }
 
 async function runDistTest(browser, url) {
   checkBuildFiles(join(ROOT, BUILD.dir), { hookExpected: true });
   {
-    const { ctx, page, errors, offDevice } = await openPage(browser, url);
+    // Still: the table's picture (normal motion starts in the cab: the cockpit rounds check that).
+    const { ctx, page, errors, offDevice } = await openPage(browser, url, { still: true });
     if (await waitFor(page, () => (window.__MOUTHLIFE_QUEST__?.frames ?? 0) > 10, null, 'dist-test: preview draws frames')) {
       check('dist-test: preview draws frames', true);
     }
@@ -1858,6 +2619,12 @@ async function runDistTest(browser, url) {
     const { ctx, page, errors, offDevice } = await openPage(browser, url, { injectIwer: true, still: true });
     await emulatedRounds(page, 'dist-test IWER');
     checkClean('dist-test IWER', errors, offDevice);
+    await ctx.close();
+  }
+  {
+    const { ctx, page, errors, offDevice } = await openPage(browser, url, { injectIwer: true });
+    await cabRounds(page, 'dist-test cab');
+    checkClean('dist-test cab', errors, offDevice);
     await ctx.close();
   }
 }
