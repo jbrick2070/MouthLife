@@ -276,12 +276,25 @@ describe('the preview keyboard', () => {
     expect(kb.levels()).toMatchObject({ floss: false, surge: true, scan: true });
   });
 
+  it('the cockpit keys: Shift holds Full, Z and C snap-turn, M is the map room', () => {
+    const w = fakeWindow();
+    const kb = new KeyboardControls(w as unknown as Window);
+    expect(w.send('keydown', { code: 'ShiftLeft' })).toBe(true);
+    w.send('keydown', { code: 'KeyZ' });
+    w.send('keydown', { code: 'KeyM' });
+    expect(kb.levels()).toMatchObject({ full: true, snapLeft: true, snapRight: false, map: true });
+    w.send('keyup', { code: 'ShiftLeft' });
+    w.send('keydown', { code: 'KeyC' });
+    expect(kb.levels()).toMatchObject({ full: false, snapRight: true });
+  });
+
   it('leaves form controls and shortcuts alone, and lets go of everything on blur', () => {
     const w = fakeWindow();
     const kb = new KeyboardControls(w as unknown as Window);
     expect(w.send('keydown', { code: 'KeyW', target: { tagName: 'SELECT' } })).toBe(false);
     expect(w.send('keydown', { code: 'KeyR', metaKey: true })).toBe(false);
-    expect(w.send('keydown', { code: 'KeyZ' })).toBe(false);
+    // X is not a game key (Z and C snap-turn in the cab since Q3a).
+    expect(w.send('keydown', { code: 'KeyX' })).toBe(false);
     expect(kb.levels()).toMatchObject({ stickX: 0, stickY: 0, scan: false });
     w.send('keydown', { code: 'KeyS' });
     w.send('keydown', { code: 'Space' });

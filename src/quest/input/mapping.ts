@@ -5,6 +5,7 @@
 // "Forward" is the horizontal bearing from the head to the board's centre, latched when the stick
 // leaves its dead zone and held until it comes back, so glancing aside while driving never steers.
 
+import { PROBE_MOVE_SPEED } from '../../config/gameConfig';
 import { applyStickDeadzone } from '../../engine/GamepadInput';
 import type { Vec3 } from '../rig';
 
@@ -77,5 +78,92 @@ export class StickSteer {
   /** Lets go: the next push latches a fresh bearing. */
   release(): void {
     this.forward = null;
+  }
+}
+
+// ---- The cab (docs/quest-cockpit.md §2, §3) ----
+//
+// In the cab, forward is the cab's heading, which only the player turns (snap turns): the head can look
+// anywhere and HYDRA-1 still drives along the cab. Sideways is slower than forward or back. Speeds are
+// physical (metres a second at the cab's scale) and reach the sim as stick magnitude, capped at the
+// sim's own top speed (PROBE_MOVE_SPEED units a second, the magnitude 1 the sim clamps to).
+//
+// Expected travel per second of held stick after the ramp (forward; sideways is 60 % of it):
+//
+//   tier     m/s    0.8 m/unit            1.0 m/unit            1.25 m/unit
+//   Gentle   3.5    4.38 u/s (3.5 m/s)    3.50 u/s (3.5 m/s)    2.80 u/s (3.5 m/s)
+//   Cruise   4.5    5.63 u/s (4.5 m/s)    4.50 u/s (4.5 m/s)    3.60 u/s (4.5 m/s)
+//   Full     9.2    9.20 u/s (7.36 m/s,   9.20 u/s (9.2 m/s)    7.36 u/s (9.2 m/s)
+//                   saturated at the sim's top speed)
+
+/** Sideways stick travel counts this much (forward and back count in full). */
+export const CAB_STRAFE = 0.6;
+
+export type SpeedTier = 'gentle' | 'cruise' | 'full';
+
+/** The tiers' speeds, metres a second at the cab's scale. */
+export const CAB_SPEED_MPS: Readonly<Record<SpeedTier, number>> = { gentle: 3.5, cruise: 4.5, full: 9.2 };
+
+/** Seconds from rest to full speed (the stick's magnitude ramps up linearly). */
+export const CAB_RAMP_UP_SEC = 0.2;
+/** Seconds from full speed to a stop once the stick is let go (no coasting beyond it). */
+export const CAB_RAMP_DOWN_SEC = 0.1;
+
+/** The stick magnitude that drives at `mps` metres a second, capped at the sim's top speed (1). */
+export function driveMagnitude(mps: number, metresPerUnit: number): number {
+  return Math.min(1, mps / (metresPerUnit * PROBE_MOVE_SPEED));
+}
+
+/** The stick (past its dead zone) as a move along the cab's heading, sideways at CAB_STRAFE. */
+export function cabStick(stick: { x: number; y: number }, headingRad: number): Move {
+  return mapStick({ x: stick.x * CAB_STRAFE, y: stick.y }, { x: Math.cos(headingRad), z: Math.sin(headingRad) });
+}
+
+/**
+ * The start and stop ramp, advanced once per sim step: 0 at rest, 1 at speed. It rises over
+ * CAB_RAMP_UP_SEC while the stick is pushed and falls over CAB_RAMP_DOWN_SEC once it is let go.
+ */
+export class DriveRamp {
+  level = 0;
+
+  step(pushed: boolean, dt: number): number {
+    this.level = pushed ? Math.min(1, this.level + dt / CAB_RAMP_UP_SEC) : Math.max(0, this.level - dt / CAB_RAMP_DOWN_SEC);
+    return this.level;
+  }
+
+  stop(): void {
+    this.level = 0;
+  }
+}
+
+/** A snap turn's stick: a flick past this fires once... */
+export const SNAP_FLICK = 0.7;
+/** ...and the stick must come back inside this before the next one. */
+export const SNAP_REARM = 0.3;
+
+/** Turns the right stick's x into snap turns: one per flick, none while held. */
+export class SnapStick {
+  private armed = true;
+
+  /** −1 (left), 1 (right) or 0 for this frame's stick x. */
+  update(x: number): -1 | 0 | 1 {
+    if (!this.armed) {
+      if (Math.abs(x) < SNAP_REARM) this.armed = true;
+      return 0;
+    }
+    if (Math.abs(x) >= SNAP_FLICK) {
+      this.armed = false;
+      return x > 0 ? 1 : -1;
+    }
+    return 0;
+  }
+
+  /** The stick must come back to the middle before it can snap again. */
+  disarm(): void {
+    this.armed = false;
+  }
+
+  get isArmed(): boolean {
+    return this.armed;
   }
 }

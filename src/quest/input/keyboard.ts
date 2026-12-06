@@ -1,7 +1,9 @@
 // The preview's keyboard (no headset): the web game's default keys, read by physical position
 // (`KeyboardEvent.code`, AGENTS.md §12). WASD or the arrows move (relative to the preview camera's
-// bearing to the board, as the stick is to the head's); Space scrubs while held; E flosses, Q surges
-// (the rinse) and R discloses (Scan), as controlBindings' defaults bind them on the web.
+// bearing to the board at the table, along the cab's heading in the cab); Space scrubs while held; E
+// flosses, Q surges (the rinse) and R discloses (Scan), as controlBindings' defaults bind them on the
+// web. The cockpit's own keys (no web twin): Shift held drives at Full (the left grip), Z and C snap-turn
+// left and right (the right stick), and M goes to the map room and back (Y).
 
 import type { KeyLevels } from './QuestInput';
 
@@ -15,8 +17,9 @@ const MOVE: Record<string, [number, number]> = {
   KeyD: [1, 0],
   ArrowRight: [1, 0],
 };
-const PRESS = { floss: 'KeyE', surge: 'KeyQ', scan: 'KeyR' } as const;
-const GAME_KEYS = new Set([...Object.keys(MOVE), 'Space', ...Object.values(PRESS)]);
+const PRESS = { floss: 'KeyE', surge: 'KeyQ', scan: 'KeyR', snapLeft: 'KeyZ', snapRight: 'KeyC', map: 'KeyM' } as const;
+const FULL = ['ShiftLeft', 'ShiftRight'];
+const GAME_KEYS = new Set([...Object.keys(MOVE), 'Space', ...FULL, ...Object.values(PRESS)]);
 
 /** Keys meant for a form control (the city picker, a button) are left to it. */
 function isControl(target: EventTarget | null): boolean {
@@ -68,6 +71,10 @@ export class KeyboardControls {
       floss: on(PRESS.floss),
       surge: on(PRESS.surge),
       scan: on(PRESS.scan),
+      full: FULL.some((code) => this.held.has(code)),
+      snapLeft: on(PRESS.snapLeft),
+      snapRight: on(PRESS.snapRight),
+      map: on(PRESS.map),
     };
     this.tapped.clear();
     return out;
