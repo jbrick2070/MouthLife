@@ -229,23 +229,30 @@ export interface QuestTestHook {
   burstsNear(x: number, z: number, r: number): number;
   /** The close-up pass: whether its cab looks are in, the colony rings and dome shells drawn, and the domes' footprints. */
   readonly closeUpState: { cab: boolean; rings: { x: number; z: number; radius: number }[]; domes: { cx: number; cz: number; radius: number; fade: number }[]; nearFade: number[] };
-  /** HYDRA-1's bristle tufts as drawn: each tuft's root and tip (cartridge units). */
-  tuftPoints(): { root: Vec3; tip: Vec3 }[];
+  /** HYDRA-1's bristle tufts as drawn: each tuft's root and tip, and its radius at each (cartridge units). */
+  tuftPoints(): { root: Vec3; tip: Vec3; radius: number; tipRadius: number }[];
   /** The mounted run's germs (S. mutans): their positions. */
   germSpots(): { x: number; z: number }[];
   /** Test only: puts germ `i` at (x, z), standing still. */
   placeGerm(i: number, x: number, z: number): void;
   /** The cab skyline's light meshes: authored district, step (−1 the smooth dial), current level, and up to `max` points each (cartridge units). */
   cabSkylineLights(max?: number): { district: number; step: number; level: number; points: Vec3[] }[];
-  /** The cab skyline's blocks: authored district (−1 city-wide) and their world box. */
-  cabSkylineBlocks(): { district: number; min: Vec3; max: Vec3 }[];
+  /** The cab skyline's blocks: authored district (−1 city-wide), their world box, and their highest point. */
+  cabSkylineBlocks(): { district: number; min: Vec3; max: Vec3; top: Vec3 }[];
   /** Whether the city's static meshes are culled now, and how many of them are set to be. */
   readonly cullingState: { on: boolean; culled: number; meshes: number };
   /** Test only: culling forced off (true), or back to the view's own setting (false), for culled-vs-unculled pictures. */
   forceNoCulling(on: boolean): void;
   /** The last XR frame's draw calls and triangles (both eyes), and the renderer's shader programs. */
   readonly drawBudget: { calls: number; triangles: number; programs: number };
+  /** Test only: hides one of the cab's Q3b layers (or shows it again), for with-and-without pictures of one frame. */
+  hideLayer(name: QuestTestLayer, on: boolean): void;
+  /** Live burst and spark particles (not ambient motes): position (cartridge units) and size. */
+  liveSparks(): { x: number; y: number; z: number; size: number }[];
 }
+
+/** The layers the test hook can hide. */
+export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts';
 
 export interface QuestCabState {
   /** The seat's eye (cartridge units) and the cab's heading (sim convention) with its forward vector. */
@@ -549,6 +556,8 @@ const cabLog = {
 /** Test hooks only: the mounds that popped (their cells scrubbed clean while shown), the last 64. */
 const q3bLog = {
   moundPops: [] as { cell: number; x: number; z: number; xrFrame: number }[],
+  /** Layers hidden by hideLayer, each with the visibility it had when hidden (given back on show). */
+  hidden: new Map<string, { objects: THREE.Object3D[]; was: boolean[] }>(),
 };
 const collar = new THREE.Vector3();
 const drawnEye = new THREE.Vector3();
@@ -1118,6 +1127,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       }
       if (TEST_HOOKS) {
         if (held.hideFloss) (stage.entities as unknown as { flossMesh: THREE.Object3D }).flossMesh.visible = false;
+        for (const h of q3bLog.hidden.values()) for (const o of h.objects) o.visible = false;
       }
     } else {
       shell.setOverlay(0, 0);
@@ -1773,11 +1783,24 @@ if (TEST_HOOKS) {
       geo.computeBoundingBox();
       const box = geo.boundingBox!;
       const m = new THREE.Matrix4();
-      const out: { root: Vec3; tip: Vec3 }[] = [];
+      const out: { root: Vec3; tip: Vec3; radius: number; tipRadius: number }[] = [];
+      // The tuft's radius at its two ends (it may taper), from the geometry's own end vertices.
+      const pos = geo.getAttribute('position');
+      let rRoot = 0;
+      let rTip = 0;
+      for (let k = 0; k < pos.count; k++) {
+        const r = Math.hypot(pos.getX(k), pos.getZ(k));
+        if (Math.abs(pos.getY(k) - box.min.y) < 1e-4) rRoot = Math.max(rRoot, r);
+        if (Math.abs(pos.getY(k) - box.max.y) < 1e-4) rTip = Math.max(rTip, r);
+      }
       for (let i = 0; i < tufts.count; i++) {
         tufts.getMatrixAt(i, m);
         m.premultiply(tufts.matrixWorld);
-        out.push({ root: v3(new THREE.Vector3(0, box.min.y, 0).applyMatrix4(m)), tip: v3(new THREE.Vector3(0, box.max.y, 0).applyMatrix4(m)) });
+        const root = new THREE.Vector3(0, box.min.y, 0).applyMatrix4(m);
+        const tip = new THREE.Vector3(0, box.max.y, 0).applyMatrix4(m);
+        const side = new THREE.Vector3(rRoot, box.min.y, 0).applyMatrix4(m);
+        const tipSide = new THREE.Vector3(rTip, box.max.y, 0).applyMatrix4(m);
+        out.push({ root: v3(root), tip: v3(tip), radius: side.distanceTo(root), tipRadius: tipSide.distanceTo(tip) });
       }
       return out;
     },
@@ -1817,7 +1840,14 @@ if (TEST_HOOKS) {
       sky.group.updateMatrixWorld(true);
       return sky.blocks.map((b) => {
         const box = new THREE.Box3().setFromObject(b.mesh);
-        return { district: b.district, min: v3(box.min), max: v3(box.max) };
+        const pos = b.mesh.geometry.getAttribute('position');
+        const top = new THREE.Vector3(0, -Infinity, 0);
+        const p = new THREE.Vector3();
+        for (let i = 0; i < pos.count; i++) {
+          p.fromBufferAttribute(pos, i).applyMatrix4(b.mesh.matrixWorld);
+          if (p.y > top.y) top.copy(p);
+        }
+        return { district: b.district, min: v3(box.min), max: v3(box.max), top: v3(top) };
       });
     },
     get cullingState() {
@@ -1835,6 +1865,26 @@ if (TEST_HOOKS) {
     },
     get drawBudget() {
       return { calls: counts.xr, triangles: counts.xrTris, programs: renderer.info.programs?.length ?? 0 };
+    },
+    hideLayer(name: QuestTestLayer, on: boolean) {
+      const objects: THREE.Object3D[] = {
+        mounds: [stage.mounds.mesh],
+        rings: [stage.closeUp.rings],
+        domes: [stage.closeUp.domes],
+        cabSkyline: stage.city ? [stage.city.cabSkyline.group] : [],
+        sparks: [(stage.entities as unknown as { particleInst: THREE.Object3D }).particleInst],
+        tufts: [(stage.entities as unknown as { bristleTuftInst: THREE.Object3D }).bristleTuftInst],
+      }[name];
+      const h = q3bLog.hidden.get(name);
+      if (on && !h) q3bLog.hidden.set(name, { objects, was: objects.map((o) => o.visible) });
+      if (!on && h) {
+        h.objects.forEach((o, i) => (o.visible = h.was[i]));
+        q3bLog.hidden.delete(name);
+      }
+    },
+    liveSparks() {
+      const slots = (stage.entities as unknown as { particles: { active: boolean; ambient: boolean; x: number; y: number; z: number; size: number }[] }).particles;
+      return slots.filter((p) => p.active && !p.ambient).map((p) => ({ x: p.x, y: p.y, z: p.z, size: p.size }));
     },
   });
   Object.defineProperty(window, '__MOUTHLIFE_QUEST__', { value: hook, configurable: false, writable: false });
