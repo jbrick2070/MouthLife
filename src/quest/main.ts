@@ -51,6 +51,7 @@ import {
 import { QuestRun, type QuestMissionReport, type RunEvent } from './run';
 import { loadQuestSave, pageStorage } from './save';
 import { QuestStage, type MountedCity } from './stage/QuestStage';
+import type { NEAR_FADE_BASIC, NEAR_FADE_LIT } from './stage/closeUp';
 import { MOUND_CAP } from './stage/mounds';
 import { FUTURE_CITY } from './testCity';
 import { beginXrSession, DEFAULT_GRAPHICS, nextDetail, nextFramebufferScale, type QuestGraphics } from './xrGraphics';
@@ -251,10 +252,14 @@ export interface QuestTestHook {
   liveSparks(): { slot: number; x: number; y: number; z: number; size: number }[];
   /** Test only: draws only the particle in this slot (every other spark and mote left out), or all again (null). */
   soloSpark(slot: number | null): void;
+  /** One near-faded entity batch's drawn instances: index, centre (cartridge units), largest scale and the heading of its local x axis on the ground (rad, 0 = east; a bridge's length); none while the batch is hidden. */
+  entitySpots(name: QuestFadeBatch): { i: number; x: number; y: number; z: number; size: number; axis: number }[];
 }
 
+/** The entity batches the cab's near fade patches (closeUp.ts): each can be hidden and its instances read. */
+export type QuestFadeBatch = (typeof NEAR_FADE_LIT)[number] | (typeof NEAR_FADE_BASIC)[number];
 /** The layers the test hook can hide. */
-export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts';
+export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | QuestFadeBatch;
 
 export interface QuestCabState {
   /** The seat's eye (cartridge units) and the cab's heading (sim convention) with its forward vector. */
@@ -1817,6 +1822,23 @@ if (TEST_HOOKS) {
       }
       return out;
     },
+    entitySpots(name: QuestFadeBatch) {
+      const inst = (stage.entities as unknown as Record<QuestFadeBatch, THREE.InstancedMesh>)[name];
+      const out: { i: number; x: number; y: number; z: number; size: number; axis: number }[] = [];
+      if (!inst?.isInstancedMesh || !inst.visible) return out;
+      const m = new THREE.Matrix4();
+      const p = new THREE.Vector3();
+      const q = new THREE.Quaternion();
+      const sc = new THREE.Vector3();
+      for (let i = 0; i < inst.count; i++) {
+        inst.getMatrixAt(i, m);
+        m.decompose(p, q, sc);
+        const size = Math.max(Math.abs(sc.x), Math.abs(sc.y), Math.abs(sc.z));
+        if (Math.abs(sc.x * sc.y * sc.z) < 1e-9) continue;
+        out.push({ i, x: p.x, y: p.y, z: p.z, size, axis: Math.atan2(m.elements[2], m.elements[0]) });
+      }
+      return out;
+    },
     germSpots() {
       return (stage.city?.session.mutans ?? []).map((g) => ({ x: g.pos.x, z: g.pos.z }));
     },
@@ -1891,7 +1913,8 @@ if (TEST_HOOKS) {
         cabSkyline: stage.city ? [stage.city.cabSkyline.group] : [],
         sparks: [(stage.entities as unknown as { particleInst: THREE.Object3D }).particleInst],
         tufts: [(stage.entities as unknown as { bristleTuftInst: THREE.Object3D }).bristleTuftInst],
-      }[name];
+        dash: [dash.panel, dash.gauges],
+      }[name as string] ?? [(stage.entities as unknown as Record<QuestFadeBatch, THREE.Object3D>)[name as QuestFadeBatch]];
       const h = q3bLog.hidden.get(name);
       if (on && !h) q3bLog.hidden.set(name, { objects, was: objects.map((o) => o.visible) });
       if (!on && h) {

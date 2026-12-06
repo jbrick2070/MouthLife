@@ -1673,7 +1673,7 @@ function checkBuildFiles(dir, { hookExpected }) {
   check(`${BUILD.dir}/: made-up test city ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withTestCity.length > 0 : withTestCity.length === 0, withTestCity.join(' '));
   check(`${BUILD.dir}/: test hook ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withHook.length > 0 : withHook.length === 0, withHook.join(' '));
   // What the hook drives (main.ts's TEST_HOOKS statements) goes with it.
-  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark/;
+  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots/;
   const withTestOnly = files.filter((f) => testOnly.test(bytes[f] ?? ''));
   check(
     `${BUILD.dir}/: test-only code (hideFloss, throwFrame, throwOnce, frameLog, xrOccluded, holdSim, placeProbe, smartZipMouth) ${hookExpected ? 'present' : 'absent'}`,
@@ -3103,6 +3103,74 @@ async function seenGround(page, { near, far, step = 0.5, filter = () => true, ma
   return seen.slice(0, max).map((p, k) => ({ ...p, px: px[k] }));
 }
 
+/** What each near-faded batch is, for check names. */
+const FADE_BATCH_WHAT = { siteInst: 'colony crystal', acidPoolInst: 'acid pool', bridgeInst: 'bridge', sucroseInst: 'sucrose crystal', springInst: 'spring', beaconInst: 'beacon', siteHaloInst: 'colony halo', mutansInst: 'germ', mutansAuraInst: 'germ glow', shadowInst: 'ground shadow' };
+
+/**
+ * For each batch: its instance nearest the cab (sim held), looked at from 5 m on the first side whose
+ * line to it meets nothing but itself, with and without its batch on one frozen frame. Returns one
+ * result per batch: absent (no instance drawn), or ok with the pixels changed round it.
+ */
+async function fadeBatchesAt5m(page, label, names) {
+  const out = [];
+  const start = (await bothEyes(page, [{ x: 0, y: 0, z: 0 }]))[0].eye;
+  // The dash panel floats mid-view in front of the cab: left out of every picture here (both of each pair).
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('dash', true));
+  for (const name of names) {
+    // Acid pools are dropped by germs as they roam (one each 7 s at most): the sim runs until one lies.
+    if (name === 'acidPoolInst' && (await q2(page, (n) => window.__MOUTHLIFE_QUEST__.entitySpots(n), name)).length === 0) {
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
+      await until(async () => (await q2(page, (n) => window.__MOUTHLIFE_QUEST__.entitySpots(n), name)).length > 0, 40000);
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
+      await xrFrames(page, 3);
+    }
+    const spots = await q2(page, (n) => window.__MOUTHLIFE_QUEST__.entitySpots(n), name);
+    if (spots.length === 0) {
+      out.push({ name, absent: true });
+      continue;
+    }
+    const what = FADE_BATCH_WHAT[name] ?? name;
+    const flat = name === 'acidPoolInst';
+    const sorted = spots.slice().sort((a, b) => flatDist(a, start) - flatDist(b, start));
+    let done = null;
+    for (const spot of sorted.slice(0, 4)) {
+      // An acid pool lies on the street: look at a point just above its middle.
+      const target = flat ? await surface(page, spot.x, spot.z, 0.03) : { x: spot.x, y: spot.y, z: spot.z };
+      // Broadside first: a bridge is a thin cord along its axis, nearly nothing end on.
+      const sides = [90, -90, 45, -45, 135, -135, 0, 180].map((deg) => spot.axis + (deg * Math.PI) / 180);
+      for (const a of sides) {
+        const back = { x: spot.x + 5 * Math.cos(a), z: spot.z + 5 * Math.sin(a) };
+        // The brush and the dash sit mid-cab and turn with it: the cab faces 0.6 rad left of the instance
+        // and the head turns 0.6 rad right, so the instance is mid-view and the cab's furniture left of it.
+        await seatAt(page, back.x, back.z, heading(back, spot) - FADE_LOOK_ASIDE);
+        const eye = (await bothEyes(page, [{ x: 0, y: 0, z: 0 }]))[0].eye;
+        const pitch = Math.atan2(target.y - eye.y, Math.hypot(target.x - eye.x, target.z - eye.z));
+        await setHead(page, { ...CAB_HEAD, yaw: -FADE_LOOK_ASIDE, pitch: Math.max(-0.6, Math.min(0.4, pitch)) }, 4);
+        const ndc = (await bothEyes(page, [target]))[0].ndc[0];
+        if (!(Math.abs(ndc.x) < 0.7 && Math.abs(ndc.y) < 0.7 && ndc.z < 1)) continue;
+        const [hit] = await q2(page, (p) => window.__MOUTHLIFE_QUEST__.xrFirstHit(p, 0), [target]);
+        // Nothing in the way, or only the instance itself (the ray meets its near side, within its own size).
+        if (hit !== null && (hit.cab || hit.gap > Math.max(0.6, spot.size * 1.5))) continue;
+        const [px] = await eyePx(page, [target]);
+        const release = await freezeFrame(page);
+        const shown = await shotAfter(page, `q3b-fade-${name}-5m`);
+        const hidden = await shotAfter(page, `q3b-fade-${name}-5m-hidden`, (n) => window.__MOUTHLIFE_QUEST__.hideLayer(n, true), name);
+        await q2(page, (n) => window.__MOUTHLIFE_QUEST__.hideLayer(n, false), name);
+        await release();
+        const d = diffIn(shown, hidden, box(px, 14), 20);
+        const flatDistance = Math.hypot(target.x - eye.x, target.z - eye.z);
+        done = { name, what, ok: d.count >= FADE_SEEN_PX, detail: `${d.count} pixels changed by more than 20 round (${px.x.toFixed(0)}, ${px.y.toFixed(0)}), ${flatDistance.toFixed(2)} m flat from the eye, instance ${spot.i} of ${spots.length}, size ${spot.size.toFixed(2)}${hit ? `, ray met its own near side ${hit.gap.toFixed(2)} short of the centre` : ''}` };
+        break;
+      }
+      if (done) break;
+    }
+    out.push(done ?? { name, what, ok: false, detail: `no side with a clear line to any of its ${spots.length} instances` });
+  }
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('dash', false));
+  await setHead(page, CAB_HEAD);
+  return out;
+}
+
 /**
  * The ragged edge: the on-minus-off edge series must spread at least this far about its median (px).
  * Measured 1.33 px in three runs with the warp capped at 0.12 (the frame is frozen and the pose fixed, so
@@ -3116,6 +3184,10 @@ const RAGGED_MIN_PX = 0.5;
  */
 const GRAIN_SPOT_RATIO = 1.1;
 const GRAIN_SPOT_SHARE = 0.75;
+/** A near-faded entity 5 m out must change at least this many pixels round its centre when hidden. */
+const FADE_SEEN_PX = 25;
+/** How far the cab faces aside of a near-faded entity looked at from 5 m (rad); the head turns back to it. */
+const FADE_LOOK_ASIDE = 0.6;
 
 /** The street look, Toronto: the plaque edge, grain, mounds, a real scrub, rings, a germ, foam, tufts, the skyline and the budget. */
 async function cabStreetChecks(page, label) {
@@ -3433,6 +3505,16 @@ async function cabStreetChecks(page, label) {
       check(`${label}: moved back out to 5 m, the germ is seen again`, again5 >= 60 && Math.abs(again5 - seen5) <= seen5 * 0.1, `${again5} pixels (first time ${seen5})`);
     } else check(`${label}: an open window 5 m out for the germ`, false, 'every bearing covered');
   } else check(`${label}: a germ spawns in Toronto within 30 s`, false, 'none');
+
+  // ---- The per-fragment near fade leaves the street's other entities whole at 5 m ----
+  // Each batch the near fade patches per fragment (closeUp.ts): one instance looked at from 5 m on a side
+  // whose line to it meets nothing else, the batch hidden and shown on one frozen frame; the instance must
+  // change the picture round its own pixel. Batches the city does not have are reported, not failed.
+  const fadeSeen = await fadeBatchesAt5m(page, label, ['siteInst', 'acidPoolInst', 'bridgeInst', 'sucroseInst', 'springInst', 'beaconInst']);
+  for (const r of fadeSeen) {
+    if (r.absent) console.log(`      (${label}: no ${r.name} in this city)`);
+    else check(`${label}: near fade: a ${r.what} 5 m out is drawn (hiding its batch changes the picture round it)`, r.ok, r.detail);
+  }
 
   // ---- Foam at Full; budget 2 (driving at Full) and 3 (a disclose with foam) ----
   await q2(page, () => {
