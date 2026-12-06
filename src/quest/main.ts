@@ -15,7 +15,7 @@ import { uiTranslator } from '../i18n/uiTranslator';
 import { cityChoice, cityChoices } from './cities';
 import type { AABB2D } from '../engine/types';
 import type { WorldSession } from '../engine/sim/WorldSession';
-import { CabMotion } from './cockpit/cabMotion';
+import { CabMotion, type CabArrival } from './cockpit/cabMotion';
 import { CabShell, type GlassMode } from './cockpit/CabShell';
 import { ease, leanFade, vignetteTarget, VIGNETTE_TIME_CONSTANT_SEC } from './cockpit/comfort';
 import { AIM_REACH_M, aimWalls, flossStepCommand, reticleFor, type AimRay, type Reticle } from './cockpit/reticle';
@@ -25,7 +25,8 @@ import { KeyboardControls } from './input/keyboard';
 import { CAB_SPEED_MPS, type SpeedTier } from './input/mapping';
 import type { HeldControl, PadLike, View } from './input/QuestInput';
 import { buildMadeWorld, TABLE } from './madeWorld';
-import { DashPanel, type GlyphMetrics } from './panel/DashPanel';
+import { DashPanel } from './panel/DashPanel';
+import { glyphMetrics, type GlyphMetrics } from './panel/dashGlyphs';
 import { gaugeModel, panelModel, type GaugeModel } from './panel/panelModel';
 import { PlayClock } from './playClock';
 import { PANEL, panelPlacement, WorldPanel, type PanelBox } from './panel/WorldPanel';
@@ -230,8 +231,9 @@ export interface QuestCabState {
   base: 'cruise' | 'gentle';
   snapDeg: number;
   blink: { phase: string; level: number; reason: string | null };
-  /** Zip and knock arrivals so far (this run's cab). */
+  /** The cab's last 16 zip and knock arrivals (this run), and how many there have been in all. */
   arrivals: { reason: string; x: number; z: number }[];
+  arrivalCount: number;
   /** Floss presses whose latched reticle destination the step kept, and those dropped for the smart aim. */
   floss: { kept: number; dropped: number };
   /** The last knock's counted displacement, metres. */
@@ -241,6 +243,8 @@ export interface QuestCabState {
   overlay: { vignette: number; fade: number; innerDeg: number };
   /** The last 600 cab frames: seat, eye height, terrain under the seat, the eye's clearance in metres, and the blink's level. */
   eyeLog: { x: number; z: number; eyeY: number; terrainY: number; clearM: number; level: number }[];
+  /** The last 600 XR frames' mid-eye as drawn (both XR cameras, cartridge units), the terrain under it and the clearance in metres. */
+  drawnEyes: { x: number; y: number; z: number; terrainY: number; clearM: number }[];
 }
 
 export interface QuestReticleState {
@@ -484,11 +488,18 @@ const cab = {
 const cabLog = {
   frames: [] as { x: number; z: number; eyeY: number; terrainY: number; clearM: number; level: number }[],
   shown: null as { x: number; z: number } | null,
+  /** The cab's arrivals (a zip or a big knock resolved): the last 16, and how many in all this run. */
+  arrivals: [] as CabArrival[],
+  arrivalCount: 0,
+  /** The last 600 XR frames' drawn mid-eye (cartridge units) and its clearance over the terrain under it. */
+  drawn: [] as { x: number; y: number; z: number; terrainY: number; clearM: number }[],
   /** Floss presses whose latched destination the step kept, and those it dropped for the smart aim. */
   flossKept: 0,
   flossDropped: 0,
 };
 const collar = new THREE.Vector3();
+const drawnEye = new THREE.Vector3();
+const drawnEyeR = new THREE.Vector3();
 
 function placeCabCamera(): void {
   cabCamera.rotation.set(cab.look.pitch, cab.look.yaw, 0, 'YXZ');
@@ -773,7 +784,10 @@ function showCity(id: string): void {
   cab.motion = new CabMotion(cab.metresPerUnit);
   if (TEST_HOOKS) {
     cabLog.frames.length = 0;
+    cabLog.drawn.length = 0;
     cabLog.shown = null;
+    cabLog.arrivals.length = 0;
+    cabLog.arrivalCount = 0;
     cabLog.flossKept = cabLog.flossDropped = 0;
   }
   cab.bump = null;
@@ -1053,6 +1067,16 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       state.xrFrames++;
       renderer.render(scene, xrCamera);
       state.xrViews = renderer.xr.getCamera().cameras.length;
+      if (TEST_HOOKS) {
+        // The eyes as this frame drew them (both XR cameras), and the terrain under their midpoint.
+        const [l, r] = renderer.xr.getCamera().cameras;
+        if (city && l && r && viewSwitch.view === 'cab') {
+          const mid = drawnEye.setFromMatrixPosition(l.matrixWorld).add(drawnEyeR.setFromMatrixPosition(r.matrixWorld)).multiplyScalar(0.5);
+          const terrainY = sampleTerrainHeight(city.cartridge, mid.x, mid.z);
+          cabLog.drawn.push({ x: mid.x, y: mid.y, z: mid.z, terrainY, clearM: (mid.y - terrainY) * cab.metresPerUnit });
+          if (cabLog.drawn.length > 600) cabLog.drawn.shift();
+        }
+      }
       counts.xr = renderer.info.render.calls;
     } else {
       if (!state.contextLost) state.frames++; // frames counts pictures actually drawn
@@ -1098,6 +1122,11 @@ function seatCab(city: MountedCity, dt: number): void {
   const fullMps = Math.min(CAB_SPEED_MPS.full, PROBE_MOVE_SPEED * cab.metresPerUnit);
   cab.vignette = ease(cab.vignette, vignetteTarget(speedMps, CAB_SPEED_MPS.cruise, fullMps), dt, VIGNETTE_TIME_CONSTANT_SEC);
   if (TEST_HOOKS) {
+    if (f.arrived) {
+      cabLog.arrivals.push({ ...f.arrived });
+      cabLog.arrivalCount++;
+      if (cabLog.arrivals.length > 16) cabLog.arrivals.shift();
+    }
     cabLog.frames.push({ x: f.seat.x, z: f.seat.z, eyeY: cab.eyeY, terrainY, clearM: (cab.eyeY - terrainY) * cab.metresPerUnit, level: f.level });
     if (cabLog.frames.length > 600) cabLog.frames.shift();
   }
@@ -1569,12 +1598,14 @@ if (TEST_HOOKS) {
         base: input.drive.base,
         snapDeg: cab.snapDeg,
         blink: { phase: cab.motion.phase, level: cab.motion.level, reason: cab.motion.reason },
-        arrivals: cab.motion.arrivals.map((a) => ({ ...a })),
+        arrivals: cabLog.arrivals.map((a) => ({ ...a })),
+        arrivalCount: cabLog.arrivalCount,
         floss: { kept: cabLog.flossKept, dropped: cabLog.flossDropped },
         lastKnockM: cab.motion.lastKnockM,
         lean: cab.lean,
         overlay: { ...shell.overlayState },
         eyeLog: cabLog.frames.map((e) => ({ ...e })),
+        drawnEyes: cabLog.drawn.map((e) => ({ ...e })),
       };
     },
     get reticle() {
@@ -1604,7 +1635,7 @@ if (TEST_HOOKS) {
         widestPx: w.widest,
         maxPx: w.max,
         overflow: dash.fit.overflow,
-        glyphs: dash.glyphMetrics(),
+        glyphs: glyphMetrics(dash.textContext, dash.fit),
         corners: cornersOf(dash.panel),
         gaugeCorners: cornersOf(dash.gauges),
         boxes: dash.boxes(),
@@ -1618,6 +1649,7 @@ if (TEST_HOOKS) {
       cab.eyeY = null;
       cab.lastSeat = null;
       cabLog.frames.length = 0;
+      cabLog.drawn.length = 0;
       cab.motion.place({ x, z });
     },
     setComfort(c: { glass?: GlassMode; base?: 'cruise' | 'gentle'; snapDeg?: number; metresPerUnit?: number }) {

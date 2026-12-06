@@ -17,7 +17,9 @@ export const GAUGES = { width: 0.21, height: 0.0788, px: 512, py: 192, azimuthDe
 export const DASH_TEXT_PX = { startPx: 60, minPx: 46, maxLines: 3 } as const;
 
 const BAR = { x: 22, y: 22, w: 980, h: 52, gap: 8 };
-const TEXT = { x: 22, y: 92, w: 980, h: 248 };
+/** The goal line's box on the dash canvas, pixels. */
+export const DASH_TEXT_BOX = { x: 22, y: 92, w: 980, h: 248 } as const;
+const TEXT = DASH_TEXT_BOX;
 /** The gauges' three dials (canvas pixels): Surge, floss, the city's meter. */
 const DIALS = [
   { cx: 96, cy: 96, r: 64 },
@@ -65,16 +67,6 @@ function panelMesh(width: number, height: number, texture: THREE.Texture, name: 
   return mesh;
 }
 
-export interface GlyphMetrics {
-  /** The goal line's size, pixels, and the canvas's pixels per metre. */
-  fontPx: number;
-  pxPerMetre: number;
-  /** The Latin cap height ("H") and a CJK glyph's height ("漢") at that size, millimetres. */
-  capMm: number;
-  cjkMm: number;
-  /** Each drawn line's inked rows on the canvas (top and bottom pixel, inclusive), as drawn. */
-  inkRows: { top: number; bottom: number }[];
-}
 
 export class DashPanel {
   readonly group = new THREE.Group();
@@ -196,45 +188,9 @@ export class DashPanel {
     return { widest: Math.max(0, ...this.fit.lines.map((l) => g.measureText(l).width)), max: TEXT.w };
   }
 
-  /** The goal line's glyph sizes as drawn (test hook: the 14 mm / 18 mm rule). */
-  glyphMetrics(): GlyphMetrics {
-    const g = this.text.g;
-    g.save();
-    g.font = `600 ${this.fit.fontPx}px ${PANEL_FONT}`;
-    // Measured from the alphabetic baseline: the cap height is the ascent of "H" above it.
-    g.textBaseline = 'alphabetic';
-    const pxPerMetre = DASH.px / DASH.width;
-    const h = g.measureText('H');
-    const k = g.measureText('漢');
-    g.restore();
-    // Inked rows of the drawn goal lines: rows inside the text box with a near-white text pixel.
-    const data = g.getImageData(TEXT.x, TEXT.y, TEXT.w, TEXT.h).data;
-    const lineH = this.fit.fontPx * 1.2;
-    const top0 = TEXT.h / 2 - (lineH * (this.fit.lines.length - 1)) / 2;
-    const inkRows = this.fit.lines.map((_l, i) => {
-      const lo = Math.max(0, Math.floor(top0 + i * lineH - lineH / 2));
-      const hi = Math.min(TEXT.h - 1, Math.ceil(top0 + i * lineH + lineH / 2));
-      let top = -1;
-      let bottom = -1;
-      for (let y = lo; y <= hi; y++) {
-        for (let x = 0; x < TEXT.w; x++) {
-          const j = (y * TEXT.w + x) * 4;
-          if (data[j] > 200 && data[j + 1] > 200 && data[j + 2] > 200) {
-            if (top < 0) top = y;
-            bottom = y;
-            break;
-          }
-        }
-      }
-      return { top: top + TEXT.y, bottom: bottom + TEXT.y };
-    });
-    return {
-      fontPx: this.fit.fontPx,
-      pxPerMetre,
-      capMm: (h.actualBoundingBoxAscent / pxPerMetre) * 1000,
-      cjkMm: ((k.actualBoundingBoxAscent + k.actualBoundingBoxDescent) / pxPerMetre) * 1000,
-      inkRows,
-    };
+  /** The goal line's canvas, as drawn (the test hook measures its glyphs: dashGlyphs.ts). */
+  get textContext(): CanvasRenderingContext2D {
+    return this.text.g;
   }
 
   dispose(): void {

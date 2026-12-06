@@ -1669,7 +1669,7 @@ function checkBuildFiles(dir, { hookExpected }) {
   check(`${BUILD.dir}/: made-up test city ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withTestCity.length > 0 : withTestCity.length === 0, withTestCity.join(' '));
   check(`${BUILD.dir}/: test hook ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withHook.length > 0 : withHook.length === 0, withHook.join(' '));
   // What the hook drives (main.ts's TEST_HOOKS statements) goes with it.
-  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay/;
+  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows/;
   const withTestOnly = files.filter((f) => testOnly.test(bytes[f] ?? ''));
   check(
     `${BUILD.dir}/: test-only code (hideFloss, throwFrame, throwOnce, frameLog, xrOccluded, holdSim, placeProbe, smartZipMouth) ${hookExpected ? 'present' : 'absent'}`,
@@ -2148,11 +2148,12 @@ async function cabParkedChecks(page, label) {
   const siteEyes = await bothEyes(page, sites);
   const colony = sites.filter((_s, i) => siteEyes.every((e) => inNdc(e.ndc[i]))).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0] ?? null;
   const ahead = [...tufts, patch, colony].filter(Boolean);
-  // The first thing each eye meets on the way to each point: never the cab's shell, and nothing more
-  // than 1 unit short of the point (the near row of bristles stands in front of the far one; a
-  // colony's own dome and ring stand round its centre).
+  // The first thing each eye meets on the way to each point: never the cab's shell, and for each point
+  // nothing more than its own allowance short of it: a bristle tuft and the plaque patch 0.25 units
+  // (the tuft's own tip round the point), the colony 0.6 (its own dome stands round its centre).
+  const allowance = [...tufts.map(() => 0.25), ...(patch ? [0.25] : []), ...(colony ? [0.6] : [])];
   const hits = [await q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrFirstHit(pts, 0), ahead), await q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrFirstHit(pts, 1), ahead)];
-  const clear = hits.every((eye) => eye.every((h) => !h || (!h.cab && h.gap <= 1)));
+  const clear = hits.every((eye) => eye.every((h, i) => !h || (!h.cab && h.gap <= allowance[i])));
   const aheadEyes = await bothEyes(page, ahead);
   const underDash = aheadEyes[0].ndc.map(toPx).map((q) => q.x >= dashBox.x0 && q.x <= dashBox.x1 && q.y >= dashBox.y0 && q.y <= dashBox.y1);
   const names = (eye) => eye.map((h) => (h ? `${h.name}${h.cab ? ' (cab)' : ''} ${h.gap.toFixed(2)} short` : '-')).join(', ');
@@ -2364,11 +2365,11 @@ async function cabZipChecks(page, label) {
   const before = await cabState(page);
   await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
   await press(page, 'right', 'a-button');
-  await until(async () => (await cabState(page)).cab.arrivals.length > before.cab.arrivals.length, 5000);
+  await until(async () => (await cabState(page)).cab.arrivalCount > before.cab.arrivalCount, 5000);
   await page.waitForTimeout(600);
   const after = await cabState(page);
   const ev = (await events(page)).filter((e) => e.type === 'floss:sliced').at(-1);
-  const arrivals = after.cab.arrivals.slice(before.cab.arrivals.length);
+  const arrivals = after.cab.arrivals.slice(after.cab.arrivals.length - (after.cab.arrivalCount - before.cab.arrivalCount));
   const a = arrivals[0];
   check(
     `${label}: A with the reticle zips, and the cab arrives once at the destination the reticle showed`,
@@ -2390,7 +2391,7 @@ async function cabZipChecks(page, label) {
   await xrFrames(page, 30); // the floss cooldown is over
   await aimRightAt(page, aimAt);
   const r2 = (await cabState(page)).reticle;
-  const n0 = (await cabState(page)).cab.arrivals.length;
+  const n0 = (await cabState(page)).cab.arrivalCount;
   await q2(page, () => {
     window.__MOUTHLIFE_QUEST__.holdOn('floss:sliced');
     window.__MOUTHLIFE_QUEST__.holdSim(false);
@@ -2414,10 +2415,10 @@ async function cabZipChecks(page, label) {
   const waiting = await cabState(page);
   check(`${label}: Y mid-zip to the table and back: the cab waits closed until the landing`, atTable && backInCab && waiting.sim.zipping && waiting.cab.blink.phase === 'closed', `table ${atTable}, cab ${backInCab}, zipping ${waiting.sim.zipping}, blink ${waiting.cab.blink.phase}`);
   await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
-  await until(async () => (await cabState(page)).cab.arrivals.length > waiting.cab.arrivals.length, 5000);
+  await until(async () => (await cabState(page)).cab.arrivalCount > waiting.cab.arrivalCount, 5000);
   await page.waitForTimeout(800);
   const landed = await cabState(page);
-  const arr2 = landed.cab.arrivals.slice(n0);
+  const arr2 = landed.cab.arrivals.slice(landed.cab.arrivals.length - (landed.cab.arrivalCount - n0));
   check(`${label}: the Y mid-zip landing is one arrival, at the shown destination, view open`, arr2.length === 1 && r2?.dest && Math.hypot(arr2[0].x - r2.dest.x, arr2[0].z - r2.dest.z) < 1e-3 && landed.cab.blink.phase === 'open', `arrivals ${JSON.stringify(arr2)}`);
 
   // No deliberate aim: no reticle, and A carries no aim point (the smart aim zips from the mouth).
@@ -2535,10 +2536,12 @@ async function cabHillChecks(page, label) {
   await padStick(page, 'left', 0, 0);
   await padButton(page, 'left', 'squeeze', 0);
   await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
-  const log = (await cabState(page)).cab.eyeLog.filter((e) => Math.abs(e.x - 58) < 0.5 && e.z >= 10);
-  const minClear = Math.min(...log.map((e) => e.clearM));
-  const top = Math.max(...log.map((e) => e.terrainY));
-  check(`${label}: Aurora's hill at Full: up and over, the eye never under 0.8 m over the terrain below the seat`, crossed && log.length > 20 && top > 2.5 && minClear >= 0.8 - 1e-9, `${log.length} frames from z ${log[0]?.z.toFixed(2)} to ${log.at(-1)?.z.toFixed(2)}, terrain top ${top.toFixed(2)}, least clearance ${minClear.toFixed(3)} m`);
+  // The clearance from the eyes as each XR frame drew them (the midpoint of both eye cameras), over the
+  // terrain under that midpoint.
+  const onHill = (await cabState(page)).cab.drawnEyes.filter((e) => Math.abs(e.x - 58) < 0.5 && e.z >= 10);
+  const minClear = Math.min(...onHill.map((e) => e.clearM));
+  const top = Math.max(...onHill.map((e) => e.terrainY));
+  check(`${label}: Aurora's hill at Full: up and over, the drawn eyes never under 0.8 m over the terrain below them`, crossed && onHill.length > 20 && top > 2.5 && minClear >= 0.8 - 1e-6, `${onHill.length} drawn frames from z ${onHill[0]?.z.toFixed(2)} to ${onHill.at(-1)?.z.toFixed(2)}, terrain top ${top.toFixed(2)}, least clearance ${minClear.toFixed(3)} m`);
   // One frame parked on the steepest part of the climb: no floor or other cab part between the eye and
   // the street just ahead and to either side (the old floor disc sat on the enamel and poked through).
   const zs = Array.from({ length: 37 }, (_v, i) => 10 + i * 0.25);

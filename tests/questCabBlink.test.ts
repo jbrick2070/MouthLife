@@ -4,7 +4,7 @@ import { EventBus } from '../src/engine/EventBus';
 import { sampleTerrainHeight } from '../src/engine/physics/CollisionSystem';
 import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { WorldSession, type SessionInputCommand } from '../src/engine/sim/WorldSession';
-import { CabMotion, KNOCK_BLINK_M, type CabStep, type XZ } from '../src/quest/cockpit/cabMotion';
+import { CabMotion, KNOCK_BLINK_M, type CabArrival, type CabStep, type XZ } from '../src/quest/cockpit/cabMotion';
 import { FixedStepLoop, QUEST_FIXED_DT } from '../src/quest/loop';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
@@ -34,7 +34,7 @@ function place(s: WorldSession, x: number, z: number, facing: number): void {
 /** Runs the real sim and the cab at 72 Hz; `cmdFor(step)` gives each step's command; `feed` says whether the cab hears steps (the cab view). */
 function drive(s: WorldSession, motion: CabMotion, frames: number, cmdFor: (step: number) => SessionInputCommand, feed: (frame: number) => boolean = () => true, onBump?: () => XZ | null) {
   const loop = new FixedStepLoop();
-  const out: { level: number; seat: XZ; probe: XZ; arrived: boolean; zipping: boolean }[] = [];
+  const out: { level: number; seat: XZ; probe: XZ; arrived: boolean; arrival: CabArrival | null; zipping: boolean }[] = [];
   let step = 0;
   let t = 0;
   for (let f = 0; f < frames; f++) {
@@ -46,7 +46,7 @@ function drive(s: WorldSession, motion: CabMotion, frames: number, cmdFor: (step
     });
     s.beginRenderInterpolation(lf.alpha);
     const fr = motion.frame(1 / 72, s.probePos);
-    out.push({ level: fr.level, seat: fr.seat, probe: { ...s.probePos }, arrived: fr.arrived !== null, zipping: s.probeZip !== null });
+    out.push({ level: fr.level, seat: fr.seat, probe: { ...s.probePos }, arrived: fr.arrived !== null, arrival: fr.arrived, zipping: s.probeZip !== null });
     s.endRenderInterpolation();
     t += 1000 / 72;
   }
@@ -70,7 +70,6 @@ describe('the zip blink', () => {
     expect(frames.some((f) => f.zipping)).toBe(true);
     const arrivals = frames.map((f, i) => (f.arrived ? i : -1)).filter((i) => i >= 0);
     expect(arrivals.length).toBe(1);
-    expect(motion.arrivals).toHaveLength(1);
     const a = arrivals[0];
     // The frame before the arrival was drawn fully closed; the arrival frame is still closed.
     expect(frames[a - 1].level).toBe(1);
@@ -81,7 +80,7 @@ describe('the zip blink', () => {
     expect(frames[a].zipping).toBe(false);
     expect(frames[a].seat).toEqual(frames[a].probe);
     expect(frames[a].seat.x).toBeGreaterThan(33.4);
-    expect(motion.arrivals[0]).toMatchObject({ reason: 'zip', x: frames[a].seat.x, z: frames[a].seat.z });
+    expect(frames[a].arrival).toMatchObject({ reason: 'zip', x: frames[a].seat.x, z: frames[a].seat.z });
     const after = frames.slice(a + 1);
     for (let i = 1; i < after.length; i++) expect(after[i].level).toBeLessThanOrEqual(after[i - 1].level);
     expect(after[after.length - 1].level).toBe(0);
@@ -100,7 +99,6 @@ describe('the zip blink', () => {
     back.enter(s.probePos, true);
     expect(back.phase).toBe('closed');
     const rest = drive(s, back, 40, () => IDLE);
-    expect(back.arrivals).toHaveLength(1);
     expect(rest.filter((f) => f.arrived)).toHaveLength(1);
     expect(rest[rest.length - 1].level).toBe(0);
   });
@@ -113,7 +111,7 @@ describe('the zip blink', () => {
     const back = new CabMotion();
     back.enter(s.probePos, false);
     const rest = drive(s, back, 10, () => IDLE);
-    expect(back.arrivals).toHaveLength(0);
+    expect(rest.filter((f) => f.arrived)).toHaveLength(0);
     expect(rest.every((f) => f.level === 0)).toBe(true);
   });
 });
@@ -126,7 +124,7 @@ describe('the knock-back blink', () => {
     motion.place(p);
     const steps = Math.round(PROBE_KNOCKBACK_SEC / QUEST_FIXED_DT);
     const step = (after: XZ, bumpedBy: XZ | null): CabStep => ({ before: p, after, commanded, zipping: false, bumpedBy, dt: QUEST_FIXED_DT });
-    const frames: { level: number; arrived: boolean }[] = [];
+    const frames: { level: number; arrived: boolean; arrival: CabArrival | null }[] = [];
     motion.onStep(step(p, { x: 9.5, z: 10 }));
     // The knock decays linearly, as the sim's impulse does; plus whatever the player's drive adds.
     const weights = Array.from({ length: steps }, (_v, i) => steps - i);
@@ -137,11 +135,11 @@ describe('the knock-back blink', () => {
       motion.onStep(step(after, null));
       p = after;
       const f = motion.frame(QUEST_FIXED_DT, p);
-      frames.push({ level: f.level, arrived: f.arrived !== null });
+      frames.push({ level: f.level, arrived: f.arrived !== null, arrival: f.arrived });
     }
     for (let i = 0; i < 30; i++) {
       const f = motion.frame(QUEST_FIXED_DT, p);
-      frames.push({ level: f.level, arrived: f.arrived !== null });
+      frames.push({ level: f.level, arrived: f.arrived !== null, arrival: f.arrived });
     }
     return { motion, frames };
   }
@@ -151,12 +149,11 @@ describe('the knock-back blink', () => {
       const under = knock(1.4, mpu);
       expect(under.motion.lastKnockM).toBeCloseTo(1.4, 9);
       expect(under.frames.every((f) => f.level === 0)).toBe(true);
-      expect(under.motion.arrivals).toHaveLength(0);
+      expect(under.frames.filter((f) => f.arrived)).toHaveLength(0);
       const over = knock(1.6, mpu);
       expect(over.motion.lastKnockM).toBeCloseTo(1.6, 9);
-      expect(over.motion.arrivals).toHaveLength(1);
-      expect(over.motion.arrivals[0].reason).toBe('knock');
       expect(over.frames.filter((f) => f.arrived)).toHaveLength(1);
+      expect(over.frames.find((f) => f.arrived)!.arrival!.reason).toBe('knock');
       expect(over.frames[over.frames.length - 1].level).toBe(0);
     });
   }
@@ -166,7 +163,7 @@ describe('the knock-back blink', () => {
     // 1.4 m of knock plus a Full drive the same way (9.2 u/s for 0.25 s, 2.3 units more): still no blink.
     const r = knock(1.4, mpu, { x: 1, z: 0 });
     expect(r.motion.lastKnockM).toBeCloseTo(1.4, 6);
-    expect(r.motion.arrivals).toHaveLength(0);
+    expect(r.frames.filter((f) => f.arrived)).toHaveLength(0);
   });
 
   /** A real germ bump in the sim, with a command for every step; returns the counted metres and arrivals. */
@@ -208,7 +205,7 @@ describe('the knock-back blink', () => {
       expect(r.bumped).toBe(1);
       expect(r.motion.lastKnockM / mpu).toBeCloseTo(8.5 * QUEST_FIXED_DT * 8, 2);
       expect(r.motion.lastKnockM).toBeLessThan(KNOCK_BLINK_M);
-      expect(r.motion.arrivals).toHaveLength(0);
+      expect(r.frames.filter((f) => f.arrived)).toHaveLength(0);
       expect(r.frames.every((f) => f.level === 0)).toBe(true);
     }
   });
@@ -218,7 +215,7 @@ describe('the knock-back blink', () => {
     const r = realBump(1.25, full);
     expect(r.bumped).toBe(1);
     expect(r.motion.lastKnockM).toBeLessThan(KNOCK_BLINK_M);
-    expect(r.motion.arrivals).toHaveLength(0);
+    expect(r.frames.filter((f) => f.arrived)).toHaveLength(0);
     const s = toronto();
     place(s, 7.5, 16, 0);
     const m = new CabMotion(1.25);

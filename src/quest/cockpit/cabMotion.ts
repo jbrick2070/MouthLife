@@ -70,8 +70,6 @@ export class CabMotion {
   private closedShown = false;
   private wasZipping = false;
   private knock: { dir: XZ; leftSec: number; shift: number } | null = null;
-  /** Arrivals so far (a zip or a big knock resolved), for the test hook. */
-  readonly arrivals: CabArrival[] = [];
   /** The last knock's counted displacement, metres (for the hook and tests). */
   lastKnockM = 0;
 
@@ -144,7 +142,6 @@ export class CabMotion {
         if (this.closedShown && this.resolved) {
           this.seat = { x: probe.x, z: probe.z };
           arrived = { reason: this.reason ?? 'zip', x: probe.x, z: probe.z };
-          this.arrivals.push(arrived);
           this.phase = 'opening';
           this.reason = null;
         }

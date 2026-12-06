@@ -179,14 +179,21 @@ describe('the eye floor over every hill at Full', () => {
             let z = hill.cz - d.z * (len / 2);
             let eye: number | null = null;
             let minClear = Infinity;
+            let minTarget = Infinity;
             for (let s = 0; s <= len; s += speed / 72) {
               const ground = sampleTerrainHeight(cartridge, x, z);
-              eye = cabEyeY(eye, ground, ground, 1 / 72, mpu);
+              // HYDRA-1's height 0.5 m under the terrain (as a sunk or lagging pose would be): the eye
+              // height alone would put the eye 0.5 m over the ground, so only the floor keeps it at 0.8 m.
+              const probeY = ground - 0.5 / mpu;
+              eye = cabEyeY(eye, probeY, ground, 1 / 72, mpu);
               minClear = Math.min(minClear, (eye - ground) * mpu);
+              minTarget = Math.min(minTarget, (probeY - ground) * mpu + CAB_EYE_HEIGHT_M);
               x += (d.x * speed) / 72;
               z += (d.z * speed) / 72;
             }
+            expect(minTarget).toBeLessThan(CAB_EYE_FLOOR_M - 0.2);
             expect(minClear).toBeGreaterThanOrEqual(CAB_EYE_FLOOR_M - 1e-9);
+            expect(minClear).toBeLessThan(CAB_EYE_FLOOR_M + 1e-6);
           }
         }
       }
