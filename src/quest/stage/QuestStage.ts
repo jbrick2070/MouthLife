@@ -243,9 +243,9 @@ export class QuestStage {
     this.sealStartSec.length = 0;
     this.foam = [];
     this.foamCursor = 0;
-    this.mounds.reset();
     this.closeUp.mount(cartridge, city.enamel.material.uniforms);
-    this.mounds.setPalette(cartridge.palette.pellicleSlimeHex, cartridge.palette.matureBiofilmHex);
+    // The mounds shade with this enamel's own palette, light, depth cue and dye (and forget the last city's).
+    this.mounds.mount(city.enamel.material.uniforms);
     this.mounted = city;
     this.entities.arcadeEntitiesGroup.visible = true;
     this.setCabView(this.cabView, this.cullingOn || !this.cabView);

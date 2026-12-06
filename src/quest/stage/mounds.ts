@@ -11,6 +11,7 @@
 
 import * as THREE from 'three';
 import { CELL_SIZE, CLEAN_THRESHOLD } from '../../config/gameConfig';
+import { ORAL_LIGHTING_GLSL } from '../../engine/render/OralLighting';
 
 /** At most this many mounds are drawn. */
 export const MOUND_CAP = 256;
@@ -118,11 +119,119 @@ export function moundPops(
   return pops;
 }
 
-/** A mound's footprint radius and height (metres) for a cell's density. */
+/** A mound's footprint radius and height (metres) for a cell's density: low lumps, about two thirds as tall as wide. */
 export function moundSize(density: number): { radius: number; height: number } {
   const t = Math.max(0, Math.min(1, density));
-  return { radius: 0.12 + 0.16 * t, height: 0.05 + 0.12 * t };
+  return { radius: 0.1 + 0.12 * t, height: 0.065 + 0.095 * t };
 }
+
+/**
+ * How a mound at a flat distance from the eye (metres) is drawn: `fade` (0..1, a dithered dissolve) and
+ * `scale` (of its size). It fades in over the last FADE_IN_M before the outer edge (12 m, or nearer
+ * where the cap stops short of it), so mounds never pop in. Near the nose it is drawn smaller (down to
+ * NEAR_SCALE at NEAR_SCALE_M[0]), so the nearest few do not loom over the sill, and within
+ * MOUND_NEAR_FADE_M of the eye (the street entities' near-fade distances) it sinks into the film, gone
+ * at the first figure: a smooth settle under the cab rather than a screen-door dissolve close up.
+ */
+export const MOUND_FADE_IN_M = 1.5;
+export const MOUND_NEAR_SCALE = 0.6;
+export const MOUND_NEAR_SCALE_M = [1.6, 4.5] as const;
+export const MOUND_NEAR_FADE_M = { hidden: 1.15, full: 1.6 } as const;
+const smooth01 = (a: number, b: number, x: number) => {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+export function moundLook(distM: number, edgeM: number): { fade: number; scale: number } {
+  const fade = 1 - smooth01(edgeM - MOUND_FADE_IN_M, edgeM, distM);
+  const near = MOUND_NEAR_SCALE + (1 - MOUND_NEAR_SCALE) * smooth01(MOUND_NEAR_SCALE_M[0], MOUND_NEAR_SCALE_M[1], distM);
+  return { fade, scale: near * smooth01(MOUND_NEAR_FADE_M.hidden, MOUND_NEAR_FADE_M.full, distM) };
+}
+
+/**
+ * A unit lump: a smooth bell (height 1, foot radius 1) whose foot meets the ground tangentially, so it
+ * reads as film heaped up rather than a disc laid on top. Its normals come from the true profile.
+ */
+function lumpGeometry(): THREE.LatheGeometry {
+  const pts: THREE.Vector2[] = [];
+  const N = 9;
+  for (let i = 0; i <= N; i++) {
+    const r = 1 - i / N;
+    pts.push(new THREE.Vector2(Math.max(r, 0.0001), (1 - r * r) ** 2));
+  }
+  return new THREE.LatheGeometry(pts, 18);
+}
+
+/** The enamel uniforms the mounds share (the same objects, so the city's palette, light and dye reach them). */
+const SHARED_UNIFORMS = ['uPellicleColor', 'uBiofilmColor', 'uEnamelBase', 'uDiveLook', 'uDepthCue', 'uHeadlamp', 'uDetail', 'uMotionTime', 'uSunShadowMap', 'uSunShadowMatrix', 'uSunShadow', 'uDiscloseOrigin', 'uDiscloseRadius', 'uDiscloseStrength'] as const;
+
+const MOUND_VERT = /* glsl */ `
+  attribute vec3 aMound; // density, fade, tint
+  varying vec3 vWorldPos;
+  varying vec3 vNormalW;
+  varying vec3 vMound;
+  void main() {
+    mat4 m = modelMatrix * instanceMatrix;
+    vec4 wp = m * vec4(position, 1.0);
+    // The normal through the inverse transpose of the instance's rotation and non-uniform scale.
+    mat3 m3 = mat3(m);
+    vec3 s2 = vec3(dot(m3[0], m3[0]), dot(m3[1], m3[1]), dot(m3[2], m3[2]));
+    vNormalW = normalize(m3 * (normal / max(s2, vec3(1e-8))));
+    vWorldPos = wp.xyz;
+    vMound = aMound;
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+// The enamel's own plaque shading (EnamelBiophysicsMaterial.ts: the film's albedo, coverage and lit
+// terms, its dull sheen, the depth cue, the disclosing dye and the film tone), on the lump's own normal:
+// a lump's top matches the film round it, its sunward side is brighter and its far side darker.
+const MOUND_FRAG = /* glsl */ `
+  uniform vec3 uPellicleColor;
+  uniform vec3 uBiofilmColor;
+  uniform vec3 uEnamelBase;
+  uniform vec2 uDiscloseOrigin;
+  uniform float uDiscloseRadius;
+  uniform float uDiscloseStrength;
+  ${ORAL_LIGHTING_GLSL}
+  varying vec3 vWorldPos;
+  varying vec3 vNormalW;
+  varying vec3 vMound;
+  float moundDither(vec2 p) {
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+  }
+  void main() {
+    float fade = vMound.y;
+    if (fade < 0.999 && fade <= moundDither(gl_FragCoord.xy)) discard;
+    float density = vMound.x;
+    vec3 N = safeUnit(vNormalW);
+    vec3 V = safeUnit(cameraPosition - vWorldPos);
+    vec3 L1 = keyLightDir(normalize(vec3(0.36, 0.86, 0.35)));
+    vec3 L2 = fillLightDir(normalize(vec3(-0.48, 0.62, -0.62)));
+    float NdotL1 = max(dot(N, L1), 0.0);
+    float wrapDiff = max(0.0, (dot(N, L1) + 0.45) / 1.45);
+    float fillDiff = max(0.0, (dot(N, L2) + 0.35) / 1.35) * 0.42;
+    if (uDiveLook > 0.5) fillDiff *= 1.0 + 0.9 * (1.0 - wrapDiff);
+    vec3 cleanEnamel = uEnamelBase * (0.34 + 0.6 * wrapDiff + fillDiff * 0.9);
+    if (uDiveLook > 0.5) cleanEnamel *= 0.84;
+    float matureBiofilm = smoothstep(0.52, 0.84, density);
+    float plaqueMask = mix(0.68, 0.98, smoothstep(0.18, 0.72, density));
+    vec3 slimeAlbedo = mix(uPellicleColor, uBiofilmColor * 0.84, matureBiofilm) * vMound.z;
+    vec3 plaqueLit = slimeAlbedo * (0.34 + 0.62 * NdotL1 + 0.20 * fillDiff
+      + uDiveLook * (0.07 + 0.3 * fillDiff * (1.0 - wrapDiff)));
+    vec3 c = mix(cleanEnamel, plaqueLit, plaqueMask);
+    c += vec3(0.94, 0.99, 1.0) * pow(max(dot(N, safeUnit(L1 + V)), 0.0), 9.0) * 0.14;
+    c = attenuateOralLight(c, vWorldPos);
+    if (uDiscloseStrength > 0.001) {
+      float distD = distance(vWorldPos.xz, uDiscloseOrigin);
+      float waveMask = 1.0 - smoothstep(uDiscloseRadius - 1.5, uDiscloseRadius + 0.5, distD);
+      float violetBlend = smoothstep(0.54, 0.80, density);
+      vec3 dyeColor = mix(vec3(1.0, 0.32, 0.66), vec3(0.54, 0.14, 0.96), violetBlend);
+      float dyeShade = clamp(0.70 + 0.34 * NdotL1 + 0.14 * fillDiff, 0.64, 1.12);
+      c = mix(c, dyeColor * dyeShade, smoothstep(0.10, 0.24, density) * waveMask * uDiscloseStrength * mix(0.58, 0.80, violetBlend));
+    }
+    gl_FragColor = vec4(filmTone(c), 1.0);
+  }
+`;
 
 export interface MoundFrame {
   grid: MoundGrid;
@@ -137,44 +246,59 @@ export interface MoundFrame {
 
 export class PlaqueMounds {
   readonly mesh: THREE.InstancedMesh;
-  private readonly material: THREE.MeshLambertMaterial;
+  private readonly material: THREE.ShaderMaterial;
+  /** Per instance: density, fade, tint. */
+  private readonly look: THREE.InstancedBufferAttribute;
   /** The cells drawn now, with where their mound stands. */
   private shown = new Map<number, { x: number; z: number }>();
   private readonly shownCells = new Set<number>();
   private readonly sites: MoundSite[] = [];
   private readonly dummy = new THREE.Object3D();
-  private readonly color = new THREE.Color();
-  private readonly film = new THREE.Color();
-  private readonly mature = new THREE.Color();
   /** The most mounds ever drawn at once (for the test hook). */
   maxCount = 0;
 
   constructor() {
-    // A low dome, its rim on the enamel; scaled per mound.
-    const geo = new THREE.SphereGeometry(1, 14, 5, 0, Math.PI * 2, 0, Math.PI / 2);
-    // A little of their own colour as glow, so they read as the same lit film as the enamel round them
-    // (which has its own lighting) rather than as dark holes in it.
-    this.material = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.32 });
-    // The glow takes each mound's own colour (built-in emissive ignores instance colours).
-    this.material.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= diffuseColor.rgb;');
+    const geo = lumpGeometry();
+    this.look = new THREE.InstancedBufferAttribute(new Float32Array(MOUND_CAP * 3), 3);
+    this.look.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aMound', this.look);
+    // Until a city mounts, the uniforms stand alone (the defaults of the enamel's own).
+    const uniforms: Record<string, THREE.IUniform> = {
+      uPellicleColor: { value: new THREE.Color(0xd9e35b) },
+      uBiofilmColor: { value: new THREE.Color(0x9aa83a) },
+      uEnamelBase: { value: new THREE.Color(0xf4f1e8) },
+      uDiveLook: { value: 0 },
+      uDepthCue: { value: new THREE.Vector2(1000, 0) },
+      uHeadlamp: { value: new THREE.Vector4() },
+      uDetail: { value: 1 },
+      uMotionTime: { value: 0 },
+      uSunShadowMap: { value: null },
+      uSunShadowMatrix: { value: new THREE.Matrix4() },
+      uSunShadow: { value: new THREE.Vector4() },
+      uDiscloseOrigin: { value: new THREE.Vector2() },
+      uDiscloseRadius: { value: 0 },
+      uDiscloseStrength: { value: 0 },
     };
-    this.material.customProgramCacheKey = () => 'quest-mound-glow';
+    this.material = new THREE.ShaderMaterial({ name: 'quest-plaque-mound', uniforms, vertexShader: MOUND_VERT, fragmentShader: MOUND_FRAG });
     this.mesh = new THREE.InstancedMesh(geo, this.material, MOUND_CAP);
     this.mesh.name = 'quest-plaque-mounds';
     this.mesh.count = 0;
     this.mesh.visible = false;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.mesh.setColorAt(0, this.color.setHex(0xffffff));
     // The bounding sphere is recomputed whenever the instances change (update()), so culling is right
     // without anything else refreshing it.
     this.mesh.frustumCulled = true;
   }
 
-  /** The film's colours (the city's palette): thin pellicle to mature biofilm. */
-  setPalette(pellicleHex: number, biofilmHex: number): void {
-    this.film.setHex(pellicleHex);
-    this.mature.setHex(biofilmHex);
+  /**
+   * A new city: the mounds take its enamel's palette, light, depth cue and dye uniforms (the same
+   * objects, so every change to them reaches the mounds as it reaches the street round them).
+   */
+  mount(enamelUniforms: Record<string, THREE.IUniform>): void {
+    for (const k of SHARED_UNIFORMS) if (enamelUniforms[k]) this.material.uniforms[k] = enamelUniforms[k];
+    // three.js keeps the uniform objects it bound with the compiled program: a new version rebinds them.
+    this.material.needsUpdate = true;
+    this.reset();
   }
 
   /** Forgets every shown mound without a pop (a new city or run). */
@@ -202,16 +326,28 @@ export class PlaqueMounds {
     const next = new Map<number, { x: number; z: number }>();
     this.shownCells.clear();
     const scale = 1 / f.metresPerUnit;
+    // The outer edge the mounds fade in toward: 12 m, or the farthest one kept where the cap stops short.
+    let edgeM = MOUND_RADIUS_M;
+    if (sites.length >= MOUND_CAP) {
+      let far = 0;
+      for (let i = 0; i < sites.length; i++) far = Math.max(far, Math.hypot(sites[i].x - f.eye.x, sites[i].z - f.eye.z));
+      edgeM = Math.min(edgeM, far * f.metresPerUnit);
+    }
+    const look = this.look.array as Float32Array;
     for (let i = 0; i < sites.length; i++) {
       const s = sites[i];
       const size = moundSize(s.density);
-      this.dummy.position.set(s.x, f.terrainY(s.x, s.z) - 0.01, s.z);
+      const { fade, scale: near } = moundLook(Math.hypot(s.x - f.eye.x, s.z - f.eye.z) * f.metresPerUnit, edgeM);
+      const k = near * scale;
+      this.dummy.position.set(s.x, f.terrainY(s.x, s.z) - 0.01 * scale, s.z);
       this.dummy.rotation.set(0, (s.cell % 7) * 0.9, 0);
-      this.dummy.scale.set(size.radius * scale * (1 + (s.cell % 3) * 0.12), size.height * scale, size.radius * scale);
+      this.dummy.scale.set(size.radius * k * (1 + (s.cell % 3) * 0.12), size.height * k, size.radius * k);
       this.dummy.updateMatrix();
       this.mesh.setMatrixAt(i, this.dummy.matrix);
-      const t = Math.max(0, Math.min(1, (s.density - 0.3) / 0.6));
-      this.mesh.setColorAt(i, this.color.copy(this.film).lerp(this.mature, 0.15 + 0.35 * t).multiplyScalar(0.95 + (s.cell % 5) * 0.03));
+      // The film's own grain averages 0.95 of its albedo (0.78 + 0.34 x mean noise); each lump varies about it.
+      look[i * 3] = s.density;
+      look[i * 3 + 1] = fade;
+      look[i * 3 + 2] = 0.9 + (s.cell % 5) * 0.025;
       next.set(s.cell, { x: s.x, z: s.z });
       this.shownCells.add(s.cell);
     }
@@ -219,7 +355,7 @@ export class PlaqueMounds {
     this.mesh.count = sites.length;
     this.maxCount = Math.max(this.maxCount, sites.length);
     this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    this.look.needsUpdate = true;
     this.mesh.visible = sites.length > 0;
     // Keep the bounds true to the instances drawn now (they change as the eye moves and cells clear).
     if (sites.length > 0) this.mesh.computeBoundingSphere();

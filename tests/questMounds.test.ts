@@ -1,10 +1,15 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CELL_SIZE, CLEAN_THRESHOLD } from '../src/config/gameConfig';
 import {
   MOUND_CAP,
+  MOUND_FADE_IN_M,
   MOUND_MIN_DENSITY,
+  MOUND_NEAR_SCALE,
   MOUND_RADIUS_M,
+  moundLook,
   moundPops,
+  moundSize,
   moundSitePoint,
   PlaqueMounds,
   selectMounds,
@@ -156,5 +161,72 @@ describe('mound pops', () => {
     m.update({ grid: g, eye: { x: 10, z: 20 }, metresPerUnit: 1, terrainY: (x) => x * 0.1, inCab: true });
     expect(Math.hypot(m.mesh.boundingSphere!.center.x - 10, m.mesh.boundingSphere!.center.z - 20)).toBeLessThan(2);
     expect(m.mesh.frustumCulled).toBe(true);
+  });
+});
+
+describe('mound look', () => {
+  it('is a low lump: about two thirds as tall as wide, no taller than 16 cm, no wider than 44 cm', () => {
+    for (const d of [0.4, 0.6, 0.8, 1]) {
+      const { radius, height } = moundSize(d);
+      expect(height / radius).toBeGreaterThan(0.5);
+      expect(height / radius).toBeLessThan(0.8);
+      expect(height).toBeLessThanOrEqual(0.16);
+      expect(radius * 2).toBeLessThanOrEqual(0.44);
+    }
+  });
+
+  it('fades in over the last 1.5 m before the outer edge, never popping, and sinks away by the eye', () => {
+    expect(MOUND_FADE_IN_M).toBeGreaterThanOrEqual(1);
+    expect(MOUND_FADE_IN_M).toBeLessThanOrEqual(2);
+    expect(moundLook(12, 12).fade).toBe(0);
+    expect(moundLook(12 - MOUND_FADE_IN_M, 12).fade).toBe(1);
+    // Smooth: no step bigger than a few percent per 5 cm across the fade.
+    let last = 0;
+    for (let d = 12; d >= 10; d -= 0.05) {
+      const f = moundLook(d, 12).fade;
+      expect(f - last).toBeLessThan(0.06);
+      expect(f).toBeGreaterThanOrEqual(last);
+      last = f;
+    }
+    // Where the cap stops short of 12 m, the fade follows that edge.
+    expect(moundLook(9, 9).fade).toBe(0);
+    expect(moundLook(7.4, 9).fade).toBe(1);
+    // By the eye (the street entities' near-fade distances) it sinks into the film, never dithered there.
+    expect(moundLook(1.1, 12).scale).toBe(0);
+    expect(moundLook(1.4, 12).scale).toBeGreaterThan(0);
+    expect(moundLook(1.4, 12).scale).toBeLessThan(MOUND_NEAR_SCALE);
+    expect(moundLook(1.1, 12).fade).toBe(1);
+  });
+
+  it('is drawn smaller near the nose, whole from 4.5 m', () => {
+    expect(moundLook(1.6, 12).scale).toBeCloseTo(MOUND_NEAR_SCALE, 6);
+    expect(moundLook(4.5, 12).scale).toBe(1);
+    expect(moundLook(3, 12).scale).toBeGreaterThan(MOUND_NEAR_SCALE);
+    expect(moundLook(3, 12).scale).toBeLessThan(1);
+  });
+
+  it('writes each mound’s density and fade, fading in toward the cap’s edge on solid film', () => {
+    const g = grid(0.8);
+    const m = new PlaqueMounds();
+    m.update({ grid: g, eye: { x: 30, z: 20 }, metresPerUnit: 1, terrainY: flat, inCab: true });
+    const look = m.mesh.geometry.getAttribute('aMound') as THREE.InstancedBufferAttribute;
+    expect(look.count).toBe(MOUND_CAP);
+    const fades = Array.from({ length: m.mesh.count }, (_v, i) => look.getY(i));
+    for (let i = 0; i < m.mesh.count; i++) expect(look.getX(i)).toBeCloseTo(0.8, 6);
+    // Solid film: the cap stops at about 9 m, and the farthest mounds kept are faded right out.
+    expect(Math.min(...fades)).toBeLessThan(0.05);
+    expect(fades.filter((f) => f === 1).length).toBeGreaterThan(100);
+  });
+
+  it('shares the mounted enamel’s palette, light and dye uniforms (the same objects)', () => {
+    const m = new PlaqueMounds();
+    const enamel: Record<string, THREE.IUniform> = { uPellicleColor: { value: new THREE.Color(1, 0, 0) }, uDiveLook: { value: 1 }, uDiscloseStrength: { value: 0.5 } };
+    m.mount(enamel);
+    const u = (m.mesh.material as THREE.ShaderMaterial).uniforms;
+    expect(u.uPellicleColor).toBe(enamel.uPellicleColor);
+    expect(u.uDiveLook).toBe(enamel.uDiveLook);
+    expect(u.uDiscloseStrength).toBe(enamel.uDiscloseStrength);
+    // Ones the enamel does not have keep the mound's own.
+    expect(u.uBiofilmColor.value).toBeInstanceOf(THREE.Color);
   });
 });
