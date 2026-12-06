@@ -35,6 +35,7 @@ import type { MouthLifeSaveV2, WorldCartridge } from '../../engine/types';
 import type { Box3Like, Vec3 } from '../rig';
 import { wireBursts } from './bursts';
 import { cockpitDepthCue } from './cockpitLook';
+import { applyStreetPatch, setStreetScale, type StreetUniforms } from './streetShader';
 import { depthCueFor, headlampFor, TABLE_DETAIL } from './tableLook';
 
 export interface MountedCity {
@@ -49,6 +50,8 @@ export interface MountedCity {
   readonly skyline: CitySkylineBackdrop;
   /** Enamel and every gingiva material: the ones that read the oral lighting uniforms. */
   readonly materials: readonly THREE.ShaderMaterial[];
+  /** The street detail patch's own uniforms on the enamel (streetShader.ts). */
+  readonly street: StreetUniforms;
   /** The board's drawn box (crowns, ridges, gum skirt), cartridge units. */
   readonly boardBox: Box3Like;
   /** The skyline's drawn box, or null for a city with no drawing. */
@@ -68,6 +71,8 @@ export interface StageFrame {
   reducedMotion: boolean;
   /** HYDRA-1 is scrubbing this frame (a live run, scrub held): foam and the fast bristles. */
   scrubbing?: boolean;
+  /** The cab's shader detail (the Quest setting, 0-2); the table always draws at TABLE_DETAIL. */
+  cabDetail?: number;
 }
 
 interface FoamSample {
@@ -101,6 +106,8 @@ export class QuestStage {
   private foam: FoamSample[] = [];
   private foamCursor = 0;
   private foamEmitTimer = 0;
+  /** The enamel's street detail in the cab (a test toggle turns it off to compare pictures). */
+  streetDetail = true;
   /**
    * A 1x1 depth texture standing in for the sun's shadow map, which Q1 does not draw. The shaders
    * skip the lookup while uSunShadow.x is 0, but WebGL still requires a depth texture with
@@ -208,6 +215,8 @@ export class QuestStage {
     );
     enamel.setCompanionOverride({ active: false });
     enamel.setHighlightedTooth(null);
+    // The cab's street detail, patched into this enamel's own shader source before its first compile.
+    const street = applyStreetPatch(enamel.material);
 
     const stage = buildCartridgeStageGroup(cartridge, enamel.material);
     owned.push(stage);
@@ -248,6 +257,7 @@ export class QuestStage {
       group: stage.group,
       skyline,
       materials,
+      street,
       boardBox,
       skylineBox: skyBox.isEmpty() ? null : plainBox(skyBox),
       dispose() {
@@ -353,12 +363,19 @@ export class QuestStage {
     enamel.setContactShadows(this.entities.contactShadows, this.entities.contactShadowCount);
     enamel.setRinseWash(0, 0);
 
-    const cue = frame.view === 'cab' ? cockpitDepthCue(frame.metresPerUnit) : depthCueFor(frame.eye, city.boardBox, frame.metresPerUnit);
+    const cab = frame.view === 'cab';
+    // The table keeps its look: medium detail and no street patch (its near distance is metres, and
+    // the giant's eye is a metre away, so it would be skipped anyway; the switch makes it certain).
+    const detail = cab ? (frame.cabDetail ?? TABLE_DETAIL) : TABLE_DETAIL;
+    city.street.uQuestStreet.value = cab && this.streetDetail ? 1 : 0;
+    setStreetScale(city.street, frame.metresPerUnit);
+    const cue = cab ? cockpitDepthCue(frame.metresPerUnit) : depthCueFor(frame.eye, city.boardBox, frame.metresPerUnit);
     const lamp = headlampFor(session.probePos, session.probeY, session.probeFacingRad);
     const motionTime = frame.reducedMotion ? 0 : nowSec;
     for (const m of city.materials) {
       const u = m.uniforms;
       u.uMotionTime.value = motionTime;
+      u.uDetail.value = detail;
       (u.uDepthCue.value as THREE.Vector2).set(cue.start, cue.density);
       (u.uHeadlamp.value as THREE.Vector4).set(...lamp);
     }
