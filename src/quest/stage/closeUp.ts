@@ -280,6 +280,30 @@ function hookBasicNearFade(material: THREE.Material, near: THREE.IUniform<THREE.
   material.needsUpdate = true;
 }
 
+const UP = new THREE.Vector3(0, 1, 0);
+
+/**
+ * Where a colony ring of outer radius `r` lies at (x, z): tilted to the ground's slope across it, and at
+ * the height that keeps its whole band (inner edge 0.8 r to outer edge r) on or above the ground, which
+ * may curve under a 2 m ring. `y` is the ring's centre height before its small lift; `normal` its up.
+ */
+export function colonyRingPose(terrainY: (x: number, z: number) => number, x: number, z: number, r: number): { y: number; normal: { x: number; y: number; z: number } } {
+  const y0 = terrainY(x, z);
+  const gx = (terrainY(x + r, z) - terrainY(x - r, z)) / (2 * r);
+  const gz = (terrainY(x, z + r) - terrainY(x, z - r)) / (2 * r);
+  let lift = 0;
+  for (const k of [0.8, 1]) {
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI) / 6;
+      const dx = Math.cos(a) * r * k;
+      const dz = Math.sin(a) * r * k;
+      lift = Math.max(lift, terrainY(x + dx, z + dz) - (y0 + gx * dx + gz * dz));
+    }
+  }
+  const len = Math.hypot(gx, 1, gz);
+  return { y: y0 + lift, normal: { x: -gx / len, y: 1 / len, z: -gz / len } };
+}
+
 export interface CloseUpFrame {
   cab: boolean;
   metresPerUnit: number;
@@ -311,6 +335,7 @@ export class CabCloseUp {
   private readonly time = { value: 0 };
   private readonly dummy = new THREE.Object3D();
   private readonly color = new THREE.Color();
+  private readonly tilt = new THREE.Vector3();
   private cab = false;
   /** What the pass drew last frame (for the test hooks): ring centres and outer radius, and each dome's fade. */
   /** The eye as of the last cab frame (cartridge units). */
@@ -454,8 +479,10 @@ export class CabCloseUp {
     this.drawnState.rings.length = 0;
     for (const site of f.session.sites) {
       if (site.restored || n >= 16) continue;
-      this.dummy.position.set(site.pos.x, f.terrainY(site.pos.x, site.pos.z) + 0.04 * unit, site.pos.z);
-      this.dummy.rotation.set(0, 0, 0);
+      // Laid on the ground's slope there and lifted clear of its curve, so no part of it sinks in.
+      const pose = colonyRingPose(f.terrainY, site.pos.x, site.pos.z, ringR);
+      this.dummy.position.set(site.pos.x, pose.y + 0.04 * unit, site.pos.z);
+      this.dummy.quaternion.setFromUnitVectors(UP, this.tilt.set(pose.normal.x, pose.normal.y, pose.normal.z));
       this.dummy.scale.setScalar(ringR);
       this.dummy.updateMatrix();
       this.rings.setMatrixAt(n, this.dummy.matrix);

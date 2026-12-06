@@ -7,6 +7,7 @@ import {
   CabCloseUp,
   type CloseUpFrame,
   COLONY_RING_DIAMETER_M,
+  colonyRingPose,
   domeShellFade,
   DOME_FADE_M,
   NEAR_FADE_BASIC,
@@ -17,6 +18,7 @@ import {
   NEAR_FADE_WHOLE_VERT_PATCH,
   nearFade,
 } from '../src/quest/stage/closeUp';
+import { sampleTerrainHeight } from '../src/engine/physics/CollisionSystem';
 import { occurrences } from '../src/quest/stage/streetShader';
 import { QuestStage } from '../src/quest/stage/QuestStage';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
@@ -185,6 +187,38 @@ describe('colony rings and dome shells in a mounted city', () => {
     stage.setCabView(false);
     stage.update({ ...frame, view: 'table' });
     expect(stage.closeUp.rings.visible).toBe(false);
+    stage.dispose();
+  });
+
+  it('lays each ring on the ground’s slope, lifted clear where the ground curves under it, so none of its band sinks in', () => {
+    const r = COLONY_RING_DIAMETER_M / 2;
+    const flat = colonyRingPose(() => 0.5, 3, 4, r);
+    expect(flat.y).toBe(0.5);
+    expect(flat.normal).toEqual({ x: -0, y: 1, z: -0 });
+    // A plane: tilted to it exactly, no lift.
+    const plane = (x: number, z: number) => 0.2 * x - 0.1 * z;
+    const p = colonyRingPose(plane, 3, 4, r);
+    expect(p.y).toBeCloseTo(plane(3, 4), 9);
+    expect(p.normal.x / p.normal.y).toBeCloseTo(-0.2, 9);
+    expect(p.normal.z / p.normal.y).toBeCloseTo(0.1, 9);
+    // A city's own ground at each colony: every point of the band is on or above it.
+    const stage = new QuestStage();
+    for (const cart of [PLAYABLE_CARTRIDGES.world_1, PLAYABLE_CARTRIDGES.world_5]) {
+      const city = stage.mount(cart, createDefaultSave());
+      const terrainY = (x: number, z: number) => sampleTerrainHeight(cart, x, z);
+      for (const site of city.session.sites) {
+        const pose = colonyRingPose(terrainY, site.pos.x, site.pos.z, r);
+        const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(pose.normal.x, pose.normal.y, pose.normal.z));
+        for (const k of [0.8, 0.9, 1]) {
+          for (let i = 0; i < 24; i++) {
+            const a = (i * Math.PI) / 12;
+            const v = new THREE.Vector3(Math.cos(a) * r * k, 0, Math.sin(a) * r * k).applyQuaternion(q);
+            const w = { x: site.pos.x + v.x, y: pose.y + v.y, z: site.pos.z + v.z };
+            expect(w.y).toBeGreaterThanOrEqual(terrainY(w.x, w.z) - 0.02);
+          }
+        }
+      }
+    }
     stage.dispose();
   });
 
