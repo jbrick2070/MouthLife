@@ -2,19 +2,25 @@
 // that draws a city correctly with no play running. A copy, not an extraction, so the web edition is
 // untouched; if the web route wins at Q5, a reviewed shared extraction replaces it. Copied from
 // src/engine/render/SceneManager.ts at the Q1 base (4f22df5):
-// - mount: mountCartridgeMesh, lines 531-563 (grid sync, bindGridBuffer, stage group, skyline);
-// - update: renderFrame's ARCADE / PULP_RESCUE branch, lines 752-807 (skyline update, grid upload,
-//   empty foam / ripples / splats, frame uniforms, district seals), contact shadows (875, none yet),
-//   the rinse wash (896, off);
+// - mount: mountCartridgeMesh, lines 531-563: grid sync, bindGridBuffer, the stage group, the skyline
+//   with its NO_SUN_SHADOW flag, added inside the stage group;
+// - update: renderFrame's ARCADE / PULP_RESCUE branch, lines 752-807: skyline update, companion
+//   override off, grid upload, empty foam / ripples / splats, frame uniforms, district seals; plus
+//   contact shadows (line 875, none until entities arrive) and the rinse wash (line 896, off);
 // - seals: syncDistrictSeals, lines 915-928;
-// - lighting: applySunUniforms (1027-1038, dive look on, no shadow map) and updateOralLighting
-//   (1040-1060) with the table view's own depth cue and headlamp (tableLook.ts).
-// Not copied: GlowPass, SunShadowPass, the camera rig and its juice, entities (Q2), the companion.
+// - lighting: applySunUniforms (1027-1038: the dive look on, with a stand-in shadow texture and
+//   shadows off) and updateOralLighting (1040-1060) with the table view's own depth cue and a parked
+//   headlamp (tableLook.ts), on the enamel and every gingiva material.
+// Deliberately omitted: the `--oral-sky` CSS colour on the canvas (the Quest draws its own sky);
+// prewarmShaders (main.ts compiles the scene with renderer.compile after each mount instead, without
+// the glow and shadow passes); GlowPass, SunShadowPass, the camera rig and its juice, the quality
+// governor, entities (Q2) and the companion arch.
 
 import * as THREE from 'three';
 import { EventBus } from '../../engine/EventBus';
 import { CitySkylineBackdrop } from '../../engine/render/CitySkylineBackdrop';
 import { buildCartridgeStageGroup } from '../../engine/render/CartridgeMeshBuilder';
+import { NO_SUN_SHADOW } from '../../engine/render/SunShadowPass';
 import { EnamelBiophysicsMaterial } from '../../engine/render/EnamelBiophysicsMaterial';
 import { createDefaultSave } from '../../engine/persistence/SaveSystem';
 import { WorldSession } from '../../engine/sim/WorldSession';
@@ -84,13 +90,35 @@ export class QuestStage {
     return this.mounted;
   }
 
-  /** Loads a cartridge at its starting state and shows it, disposing whatever was shown before. */
+  /**
+   * Loads a cartridge at its starting state and shows it. The new city is built in full first; only
+   * then is the last one disposed and replaced. If building throws, whatever was built is disposed,
+   * the last city stays mounted and the error is passed on.
+   */
   mount(cartridge: WorldCartridge): MountedCity {
+    const owned: Array<{ dispose(): void }> = [];
+    let city: MountedCity;
+    try {
+      city = this.build(cartridge, owned);
+    } catch (err) {
+      for (const o of owned.reverse()) o.dispose();
+      throw err;
+    }
     this.unmount();
+    this.root.add(city.group);
+    this.root.updateMatrixWorld(true);
+    this.sealStartSec.length = 0;
+    this.mounted = city;
+    return city;
+  }
+
+  /** Builds a city without showing it; everything disposable is pushed to `owned` as it is made. */
+  private build(cartridge: WorldCartridge, owned: Array<{ dispose(): void }>): MountedCity {
     const session = new WorldSession(new EventBus());
     session.loadCartridge(cartridge, createDefaultSave(), modeFor(cartridge));
 
     const enamel = new EnamelBiophysicsMaterial();
+    owned.push(enamel);
     session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode);
     enamel.bindGridBuffer(
       session.grid.rgbaBuffer,
@@ -105,9 +133,14 @@ export class QuestStage {
     enamel.setHighlightedTooth(null);
 
     const stage = buildCartridgeStageGroup(cartridge, enamel.material);
+    owned.push(stage);
     stage.group.name = `quest-city-${cartridge.id}`;
     const boardBox = plainBox(new THREE.Box3().setFromObject(stage.group));
     const skyline = new CitySkylineBackdrop(cartridge);
+    owned.push(skyline);
+    // As SceneManager: the skyline is a far-off painted backdrop and must not cast sun shadows (none
+    // are drawn yet; this keeps the flag right for when they are).
+    skyline.group.userData[NO_SUN_SHADOW] = true;
     const skyBox = new THREE.Box3().setFromObject(skyline.group);
     stage.group.add(skyline.group);
     // three.js builds an XR frame's culling frustum from both eyes' positions in world units but
@@ -116,8 +149,6 @@ export class QuestStage {
     stage.group.traverse((o) => {
       o.frustumCulled = false;
     });
-    this.root.add(stage.group);
-    this.root.updateMatrixWorld(true);
 
     const materials = [enamel.material, ...stage.gingivaMaterials];
     for (const m of materials) {
@@ -128,9 +159,8 @@ export class QuestStage {
       m.uniforms.uDetail.value = TABLE_DETAIL;
     }
 
-    this.sealStartSec.length = 0;
     const root = this.root;
-    const city: MountedCity = {
+    return {
       cartridge,
       session,
       enamel,
@@ -146,13 +176,17 @@ export class QuestStage {
         enamel.dispose();
       },
     };
-    this.mounted = city;
-    return city;
   }
 
   unmount(): void {
     this.mounted?.dispose();
     this.mounted = null;
+  }
+
+  /** Disposes the mounted city and everything the presenter owns (the stand-in shadow texture). */
+  dispose(): void {
+    this.unmount();
+    this.noShadow.dispose();
   }
 
   /** Per-frame glue: grid upload, frame uniforms, seals, skyline, lighting. No sim stepping (Q2). */
@@ -182,7 +216,7 @@ export class QuestStage {
     enamel.setRinseWash(0, 0);
 
     const cue = depthCueFor(frame.eye, city.boardBox, frame.metresPerUnit);
-    const lamp = headlampFor(session.probePos, session.probeY, session.probeFacingRad);
+    const lamp = headlampFor(session.probePos, session.probeY);
     const motionTime = frame.reducedMotion ? 0 : frame.nowSec;
     for (const m of city.materials) {
       const u = m.uniforms;
