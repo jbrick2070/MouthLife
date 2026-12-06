@@ -1623,7 +1623,7 @@ function checkBuildFiles(dir, { hookExpected }) {
   check(`${BUILD.dir}/: made-up test city ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withTestCity.length > 0 : withTestCity.length === 0, withTestCity.join(' '));
   check(`${BUILD.dir}/: test hook ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withHook.length > 0 : withHook.length === 0, withHook.join(' '));
   // What the hook drives (main.ts's TEST_HOOKS statements) goes with it.
-  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock/;
+  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay/;
   const withTestOnly = files.filter((f) => testOnly.test(bytes[f] ?? ''));
   check(
     `${BUILD.dir}/: test-only code (hideFloss, throwFrame, throwOnce, frameLog, xrOccluded, holdSim, placeProbe, smartZipMouth) ${hookExpected ? 'present' : 'absent'}`,
@@ -1834,6 +1834,106 @@ const bothEyes = (page, pts) => q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrE
 const inNdc = (n) => Math.abs(n.x) <= 1 && Math.abs(n.y) <= 1 && n.z > -1 && n.z < 1;
 const toPx = (n) => ({ x: ((n.x + 1) / 2) * VIEWPORT.width, y: ((1 - n.y) / 2) * VIEWPORT.height });
 
+/**
+ * For each rect: the share of its pixels that picture `on` shows at half the luminance of picture `off`
+ * or darker (the same frame with and without an overlay), among those not already dark in `off`.
+ */
+async function darkenedShares(page, on, off, rects) {
+  return page.evaluate(
+    async ({ a, b, rects }) => {
+      const load = async (b64) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${b64}`;
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = img.width;
+        c.height = img.height;
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0);
+        return { d: g.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height };
+      };
+      const A = await load(a);
+      const B = await load(b);
+      const lum = (d, i) => 0.3 * d[i] + 0.55 * d[i + 1] + 0.15 * d[i + 2];
+      return rects.map((r) => {
+        let n = 0;
+        let dark = 0;
+        for (let y = Math.max(0, Math.floor(r.y0)); y < Math.min(A.h, r.y1); y++) {
+          for (let x = Math.max(0, Math.floor(r.x0)); x < Math.min(A.w, r.x1); x++) {
+            const i = (y * A.w + x) * 4;
+            const lo = lum(B.d, i);
+            if (lo < 24) continue;
+            n++;
+            if (lum(A.d, i) <= lo * 0.5) dark++;
+          }
+        }
+        return dark / Math.max(1, n);
+      });
+    },
+    { a: Buffer.from(on).toString('base64'), b: Buffer.from(off).toString('base64'), rects },
+  );
+}
+
+/**
+ * What an overlay does to each screen pixel, for several looks: each look is the same frozen frame with
+ * the overlay (`on`) and without it (`off`). A pixel's darkening is 1 − on/off (where `off` is bright
+ * enough to measure), so it depends only on where the pixel is on screen, whatever the scene behind.
+ * Per look and rect: the mean darkening, and the mean difference from look 0's darkening at the same
+ * pixels (those measurable in both), with how many pixels that compared.
+ */
+async function overlayDarkening(page, shots, rects) {
+  return page.evaluate(
+    async ({ shots, rects }) => {
+      const load = async (b64) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${b64}`;
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = img.width;
+        c.height = img.height;
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0);
+        return { d: g.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height };
+      };
+      const lum = (d, i) => 0.3 * d[i] + 0.55 * d[i + 1] + 0.15 * d[i + 2];
+      const maps = [];
+      let w = 0;
+      let h = 0;
+      for (const s of shots) {
+        const A = await load(s.on);
+        const B = await load(s.off);
+        w = A.w;
+        h = A.h;
+        const m = new Float32Array(w * h).fill(NaN);
+        for (let p = 0; p < w * h; p++) {
+          const lo = lum(B.d, p * 4);
+          if (lo >= 40) m[p] = Math.max(0, Math.min(1, 1 - lum(A.d, p * 4) / lo));
+        }
+        maps.push(m);
+      }
+      return maps.map((m) => rects.map((r) => {
+        let n = 0;
+        let sum = 0;
+        let both = 0;
+        let diff = 0;
+        for (let y = Math.max(0, Math.floor(r.y0)); y < Math.min(h, r.y1); y++) {
+          for (let x = Math.max(0, Math.floor(r.x0)); x < Math.min(w, r.x1); x++) {
+            const p = y * w + x;
+            if (Number.isNaN(m[p])) continue;
+            n++;
+            sum += m[p];
+            if (Number.isNaN(maps[0][p])) continue;
+            both++;
+            diff += Math.abs(m[p] - maps[0][p]);
+          }
+        }
+        return { dark: sum / Math.max(1, n), diff: diff / Math.max(1, both), n: both };
+      }));
+    },
+    { shots: shots.map((s) => ({ on: Buffer.from(s.on).toString('base64'), off: Buffer.from(s.off).toString('base64') })), rects },
+  );
+}
+
 /** The share of a screenshot's pixels (in `rect`, or all) darker than `lum`. */
 async function darkShare(page, png, lum, rect = null) {
   return page.evaluate(
@@ -1888,6 +1988,40 @@ async function previewCabKeys(page, label) {
   check(`${label}: W drives along the cab's heading`, w.d > 1 && along(w, h0) < 0.1, `moved (${w.dx.toFixed(2)}, ${w.dz.toFixed(2)}), heading ${h0.toFixed(3)}`);
   const full = await drive(['ShiftLeft', 'KeyW'], 500);
   check(`${label}: Shift+W drives at Full (about twice Cruise)`, full.d > w.d * 1.6 && along(full, h0) < 0.1, `${full.d.toFixed(2)} vs ${w.d.toFixed(2)} units in 0.5 s`);
+  // The desktop preview while driving at Full: the vignette darkens only the window's edges; no dark wall
+  // stands over the cab view (the headset's overlay is not drawn here as well).
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
+  await page.keyboard.down('ShiftLeft');
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(500);
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.holdSim(true);
+    window.__MOUTHLIFE_QUEST__.holdVisuals(true);
+  });
+  await settle(page, 3);
+  const pv = await cabState(page);
+  const pvPng = await shoot(page, 'cab-preview-driving');
+  // The same frozen frame without the overlay: the difference is exactly what the overlay darkens.
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.hideOverlay(true));
+  await settle(page, 2);
+  const pvOff = await page.locator('#quest-canvas').screenshot({ type: 'png' });
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.hideOverlay(false));
+  await page.keyboard.up('KeyW');
+  await page.keyboard.up('ShiftLeft');
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdVisuals(false));
+  const W = VIEWPORT.width;
+  const H = VIEWPORT.height;
+  const [pvCentre, pvBand, pvLeft, pvRight] = await darkenedShares(page, pvPng, pvOff, [
+    { x0: W / 2 - 200, y0: H / 2 - 120, x1: W / 2 + 200, y1: H / 2 + 120 },
+    { x0: 120, y0: H / 2 - 40, x1: W - 120, y1: H / 2 + 40 },
+    { x0: 0, y0: 0, x1: 60, y1: H },
+    { x0: W - 60, y0: 0, x1: W, y1: H },
+  ]);
+  check(
+    `${label}: the desktop preview at Full: the vignette on the window's edges only, no dark wall over the cab view`,
+    pv.input.tier === 'full' && pv.cab.overlay.vignette > 0.4 && pvCentre <= 0.01 && pvBand <= 0.02 && pvLeft >= 0.3 && pvRight >= 0.3 && Math.abs(pvLeft - pvRight) <= 0.05,
+    `strength ${pv.cab.overlay.vignette.toFixed(2)}; share darkened by half or more: centre ${(pvCentre * 100).toFixed(1)}%, middle band ${(pvBand * 100).toFixed(1)}%, edges ${(pvLeft * 100).toFixed(0)}% / ${(pvRight * 100).toFixed(0)}%`,
+  );
   await page.keyboard.press('KeyC');
   await settle(page, 4);
   const h1 = (await cabState(page)).cab.heading;
@@ -2363,6 +2497,43 @@ async function cabComfortChecks(page, label) {
     window.__MOUTHLIFE_QUEST__.holdSim(on);
     window.__MOUTHLIFE_QUEST__.holdVisuals(on);
   }, on);
+  // The vignette is head-locked: with the head turned 60° and pitched, what it darkens at each point of
+  // the screen matches the head-forward case (the edges of the eye's view dark, the centre clear). Each
+  // look is taken twice on one frozen frame, with the overlay and without it (test hook hideOverlay), so
+  // a pixel's darkening is the overlay's alone, whatever the scene behind; a second, cab-locked overlay
+  // would darken the turned looks differently.
+  const LOOKS = [
+    { name: 'ahead', head: CAB_HEAD },
+    { name: 'left-down', head: { ...CAB_HEAD, yaw: (60 * Math.PI) / 180, pitch: -0.55 } },
+    { name: 'right-up', head: { ...CAB_HEAD, yaw: (-60 * Math.PI) / 180, pitch: 0.2 } },
+  ];
+  const W = VIEWPORT.width;
+  const H = VIEWPORT.height;
+  const REGIONS = {
+    left: { x0: 0, y0: 0, x1: 96, y1: H },
+    right: { x0: W - 96, y0: 0, x1: W, y1: H },
+    top: { x0: 0, y0: 0, x1: W, y1: 60 },
+    bottom: { x0: 0, y0: H - 60, x1: W, y1: H },
+    centre: { x0: W / 2 - 160, y0: H / 2 - 100, x1: W / 2 + 160, y1: H / 2 + 100 },
+  };
+  /** Each look's darkening per region (and its difference from ahead's); the head put back ahead after. */
+  const looks = async (tag) => {
+    const shots = [];
+    for (const l of LOOKS) {
+      await setHead(page, l.head, 3);
+      const on = await shoot(page, `cab-vignette-${tag}-${l.name}`);
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.hideOverlay(true));
+      await xrFrames(page, 2);
+      const off = await page.locator('#quest-canvas').screenshot({ type: 'png' });
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.hideOverlay(false));
+      await xrFrames(page, 2);
+      shots.push({ on, off });
+    }
+    await setHead(page, CAB_HEAD, 3);
+    const per = await overlayDarkening(page, shots, Object.values(REGIONS));
+    return Object.fromEntries(LOOKS.map((l, j) => [l.name, Object.fromEntries(Object.keys(REGIONS).map((k, i) => [k, per[j][i]]))]));
+  };
+  const fmt = (p, first) => Object.entries(p).map(([k, v]) => `${k} ${(v.dark * 100).toFixed(0)}%${first ? '' : ` (±${(v.diff * 100).toFixed(1)}% over ${v.n} px)`}`).join(' ');
   const rest = await cabState(page);
   const restDark = await edge(await shoot(page, 'cab-comfort-rest'));
   await padStick(page, 'left', 0, -1);
@@ -2372,6 +2543,8 @@ async function cabComfortChecks(page, label) {
   await xrFrames(page, 3);
   const cruise = await cabState(page);
   const cruiseDark = await edge(await shoot(page, 'cab-comfort-cruise'));
+  const cruiseLooks = await looks('cruise');
+  const cruiseAfter = await cabState(page);
   await padButton(page, 'left', 'squeeze', 1);
   await freeze(false);
   await page.waitForTimeout(600);
@@ -2379,6 +2552,8 @@ async function cabComfortChecks(page, label) {
   await xrFrames(page, 3);
   const full = await cabState(page);
   const fullDark = await edge(await shoot(page, 'cab-comfort-full'));
+  const fullLooks = await looks('full');
+  const fullAfter = await cabState(page);
   await padStick(page, 'left', 0, 0);
   await padButton(page, 'left', 'squeeze', 0);
   await freeze(false);
@@ -2388,6 +2563,20 @@ async function cabComfortChecks(page, label) {
     rest.cab.overlay.vignette < 0.01 && Math.abs(cruise.cab.overlay.vignette - 0.5) < 0.08 && full.cab.overlay.vignette > 0.75 && full.cab.overlay.innerDeg < cruise.cab.overlay.innerDeg && restDark < cruiseDark && cruiseDark < fullDark,
     `strength ${rest.cab.overlay.vignette.toFixed(2)} / ${cruise.cab.overlay.vignette.toFixed(2)} / ${full.cab.overlay.vignette.toFixed(2)}, clear ${cruise.cab.overlay.innerDeg.toFixed(0)}° / ${full.cab.overlay.innerDeg.toFixed(0)}°, dark edge share ${(restDark * 100).toFixed(0)}% / ${(cruiseDark * 100).toFixed(0)}% / ${(fullDark * 100).toFixed(0)}%; HYDRA-1 at x ${cruise.sim.probe.x.toFixed(1)} then ${full.sim.probe.x.toFixed(1)}`,
   );
+  for (const [tier, set, a, b] of [['Cruise', cruiseLooks, cruise, cruiseAfter], ['Full', fullLooks, full, fullAfter]]) {
+    const ahead = set.ahead;
+    // Per pixel, within 6% darkening: an 8-bit step is 2.5% at the darkest pixels measured, and a
+    // second, cab-locked vignette would add its own darkening, over 25% at the edges even at Cruise.
+    // Every region compares at least 500 pixels except the top strip, which in the head-forward look is
+    // mostly the dark roof ring and night sky (too dark to measure); it is held to the same 6% where
+    // 50 or more pixels compare.
+    const same = LOOKS.slice(1).every((l) => Object.entries(set[l.name]).every(([k, v]) => (k === 'top' ? v.n < 50 || v.diff <= 0.06 : v.n >= 500 && v.diff <= 0.06)));
+    check(
+      `${label}: at ${tier}, the vignette with the head turned 60° and pitched matches head-forward (edges dark, centre clear)`,
+      same && ahead.left.dark >= 0.2 && ahead.right.dark >= 0.2 && Math.abs(ahead.left.dark - ahead.right.dark) <= 0.1 && ahead.centre.dark <= 0.02 && Math.abs(a.cab.overlay.vignette - b.cab.overlay.vignette) < 1e-9,
+      `${LOOKS.map((l, j) => `${l.name}: ${fmt(set[l.name], j === 0)}`).join('; ')}; strength ${a.cab.overlay.vignette.toFixed(2)}`,
+    );
+  }
   await xrFrames(page, 30);
   const stopped = await cabState(page);
   check(`${label}: held (or paused, or finished), the run is at rest and the vignette goes`, stopped.cab.overlay.vignette < 0.05, `strength ${stopped.cab.overlay.vignette.toFixed(3)}`);

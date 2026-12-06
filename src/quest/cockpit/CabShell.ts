@@ -6,6 +6,8 @@
 // Everything here is in the cab's own frame: metres, the calibrated eye at the origin, forward −z.
 // Also here: the Porthole glass (a closed pod with one fixed round window), the head-locked overlay
 // that draws the vignette and every fade (blink, map, lean), and the floss reticle (cartridge units).
+// The overlay is one quad drawn in clip space: whatever camera or eye draws it, it covers that view
+// exactly and measures angles from that view's own axis, so it can never be left in another view.
 // Colours are HYDRA-1's own (HYDRA_COLORS). Five-point stars only, never four-point sparkles.
 
 import * as THREE from 'three';
@@ -49,9 +51,13 @@ function rod(a: THREE.Vector3, b: THREE.Vector3, radius: number, material: THREE
 const OVERLAY_VERT = /* glsl */ `
   varying vec2 vTan;
   void main() {
-    // The plane sits 1 m ahead of the camera, so x and y are the tangents of the angle off-centre.
-    vTan = position.xy;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    // The quad's corners are the view's corners in clip space. Back through this view's projection,
+    // each corner's direction gives the tangents of its angle off the view's axis (an eye's view may be
+    // off-centre); tangents vary linearly across a perspective view, so the interpolation is exact.
+    vec4 v = inverse(projectionMatrix) * vec4(position.xy, 1.0, 1.0);
+    vec3 d = v.xyz / v.w;
+    vTan = d.xy / -d.z;
+    gl_Position = vec4(position.xy, 0.0, 1.0);
   }
 `;
 const OVERLAY_FRAG = /* glsl */ `
@@ -77,7 +83,8 @@ export class CabShell {
   /** The Porthole's closed pod with its window (hidden for the Canopy). */
   readonly pod = new THREE.Group();
   private readonly overlayMaterial: THREE.ShaderMaterial;
-  private readonly overlays: THREE.Mesh[] = [];
+  /** The vignette and fade overlay (clip space): add it once, anywhere in the scene. */
+  readonly overlay: THREE.Mesh;
   private glassMode: GlassMode = 'canopy';
   /** What the overlay draws now (for the test hook). */
   readonly overlayState = { vignette: 0, fade: 0, innerDeg: 90 };
@@ -147,7 +154,7 @@ export class CabShell {
     g.add(this.pod);
     this.pod.visible = false;
 
-    // The head-locked overlay's material: shared by one overlay per camera.
+    // The head-locked overlay: one clip-space quad, drawn last by whichever camera (or eye) renders.
     this.overlayMaterial = new THREE.ShaderMaterial({
       uniforms: { uVignette: { value: 0 }, uInnerTan: { value: 1 }, uOuterTan: { value: 2 }, uFade: { value: 0 } },
       vertexShader: OVERLAY_VERT,
@@ -157,6 +164,11 @@ export class CabShell {
       depthWrite: false,
       toneMapped: false,
     });
+    this.overlay = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.overlayMaterial);
+    this.overlay.name = 'cab-overlay';
+    this.overlay.renderOrder = 1000;
+    this.overlay.frustumCulled = false;
+    this.overlay.visible = false;
 
     this.buildReticle();
   }
@@ -235,18 +247,6 @@ export class CabShell {
     this.collar.quaternion.copy(this.boom.quaternion);
   }
 
-  /** A head-locked overlay for one camera: add it to that camera (it sits 1 m ahead, covering the view). */
-  makeOverlay(): THREE.Mesh {
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), this.overlayMaterial);
-    mesh.name = 'cab-overlay';
-    mesh.position.z = -1;
-    mesh.renderOrder = 1000;
-    mesh.frustumCulled = false;
-    mesh.visible = false;
-    this.overlays.push(mesh);
-    return mesh;
-  }
-
   /**
    * The overlay this frame: the vignette's strength (0 none, 0.5 medium, 1 tight; the Canopy only) and
    * the fade over the whole view (the largest of the blink, the map switch and the lean).
@@ -263,8 +263,7 @@ export class CabShell {
     this.overlayState.vignette = v;
     this.overlayState.fade = f;
     this.overlayState.innerDeg = inner;
-    const on = v > 0.001 || f > 0.001;
-    for (const o of this.overlays) o.visible = on;
+    this.overlay.visible = v > 0.001 || f > 0.001;
   }
 
   /** Shows the reticle at a destination (cartridge units, on the surface), or hides it. */
@@ -282,10 +281,8 @@ export class CabShell {
         if (mesh.material) seen.add(mesh.material as THREE.Material);
       });
     }
-    for (const o of this.overlays) {
-      o.geometry.dispose();
-      o.removeFromParent();
-    }
+    this.overlay.geometry.dispose();
+    this.overlay.removeFromParent();
     this.overlayMaterial.dispose();
     for (const r of seen) r.dispose();
   }

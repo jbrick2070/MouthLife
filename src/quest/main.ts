@@ -178,6 +178,8 @@ export interface QuestTestHook {
   restartRun(): void;
   /** Test only: leaves the floss filament out of the picture (to see exactly which pixels it covers). */
   hideFloss(on: boolean): void;
+  /** Test only: leaves the vignette and fade overlay out of the picture (its state still updates), to see exactly what it darkens. */
+  hideOverlay(on: boolean): void;
   /** The last 240 frames that ran the clock: the XR frame count then, the sim steps taken, paused or not. */
   readonly frameLog: readonly { xrFrame: number; steps: number; paused: boolean }[];
   /** Test only: puts HYDRA-1 at cartridge (x, z) facing `facingRad` (0 = east), at rest, nothing to blend from. */
@@ -394,7 +396,7 @@ const t = (english: string) => uiTranslator.t(english);
 /** Reduce Motion: a city starts at the table instead of in the cab. */
 const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 /** Test hooks: sim stepping and the render clock can be held (dev and test builds only). */
-const held = { sim: false, visuals: false, on: null as string | null, hideFloss: false, throwFrame: false, visualAt: null as number | null };
+const held = { sim: false, visuals: false, on: null as string | null, hideFloss: false, hideOverlay: false, throwFrame: false, visualAt: null as number | null };
 /** The render clock the effects read (seconds); it stands still while the test hook holds the visuals. */
 let renderNowSec = 0;
 let stepsTaken = 0;
@@ -443,11 +445,10 @@ cabFrame.add(shell.group);
 const dash = new DashPanel(renderer.capabilities.getMaxAnisotropy());
 cabFrame.add(dash.group);
 scene.add(shell.reticle);
-xrCamera.add(shell.makeOverlay());
+scene.add(shell.overlay);
 // The preview's cab camera sits on the seat eye; dragging looks round.
 const cabCamera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, FAR_CAB_M);
 cabFrame.add(cabCamera);
-cabCamera.add(shell.makeOverlay());
 const viewSwitch = new ViewSwitch('table');
 const cab = {
   metresPerUnit: CAB_METRES_PER_UNIT,
@@ -545,7 +546,6 @@ function applyView(view: View, fromSwitch: boolean): void {
 // The preview camera lives in the room too (metres; its near and far planes are in metres).
 const previewCamera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.05, 100);
 room.add(previewCamera);
-previewCamera.add(shell.makeOverlay());
 const previewTarget = new THREE.Vector3(0, TABLE.height, 0);
 const orbit = { yaw: 0, pitch: 0.55, distance: 1.9 };
 
@@ -988,6 +988,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       // One fade over the view: the largest of the map switch, the blink and the lean.
       const fade = Math.max(viewSwitch.level, inCab ? Math.max(cab.motion.level, leanFade(cab.lean)) : 0);
       shell.setOverlay(inCab ? cab.vignette : 0, fade);
+      if (TEST_HOOKS) {
+        if (held.hideOverlay) shell.overlay.visible = false;
+      }
       if (panelClock >= PANEL_REFRESH_SEC) {
         panelClock = 0;
         const model = panelModel(city.session, city.mode, t);
@@ -1464,6 +1467,9 @@ if (TEST_HOOKS) {
     },
     hideFloss(on: boolean) {
       held.hideFloss = on;
+    },
+    hideOverlay(on: boolean) {
+      held.hideOverlay = on;
     },
     get frameLog() {
       return frameLog.map((f) => ({ ...f }));
