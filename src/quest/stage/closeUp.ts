@@ -437,6 +437,9 @@ export class CabCloseUp {
     u.uSurfaceTex = enamelUniforms.uSurfaceTex;
     u.uWorldSize = enamelUniforms.uWorldSize;
     u.uEpsDomeTint = enamelUniforms.uEpsDomeTint;
+    // three.js keeps the uniform objects it bound with the compiled program: a new version makes it bind
+    // these (the same program, no recompile), so a second city's domes do not read the first city's grid.
+    this.domeMat.needsUpdate = true;
     this.domeDefs = (cartridge.epsDomes ?? []).slice(0, 8);
     this.domes.count = 0;
     this.rings.count = 0;
