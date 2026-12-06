@@ -4,8 +4,8 @@
 // the table draws exactly as before.
 //
 // - Near fade: germs, colonies, crystals, springs, beacons, bridges, auras and acid pools dissolve (a
-//   dithered fade, per fragment) as they come within CAB_NEAR_FADE_M of the eye, measured flat, so
-//   nothing cuts into the cab's shell. The shell is drawn first and opaque, and none of it is further
+//   dithered fade, per fragment; a germ's glow and the ground shadows fade whole, by their centre) as
+//   they come within CAB_NEAR_FADE_M of the eye, measured flat, so nothing cuts into the cab's shell. The shell is drawn first and opaque, and none of it is further
 //   than about a metre from the eye, so a fragment that could land on it is always inside the fade.
 //   The batches' own materials are patched once, before their first compile, behind a uniform that is
 //   off at the table.
@@ -98,6 +98,12 @@ interface EntityInternals {
 /** The batch names whose materials take the near fade, lit (shader patch) or basic (compile hook). */
 export const NEAR_FADE_LIT = ['bridgeInst', 'mutansInst', 'siteInst', 'siteHaloInst', 'sucroseInst', 'springInst', 'beaconInst'] as const;
 export const NEAR_FADE_BASIC = ['mutansAuraInst', 'acidPoolInst', 'shadowInst'] as const;
+/**
+ * Of those, the ones that fade whole, by their instance's centre: a germ's glow and an entity's ground
+ * shadow belong to their owner and go with it (a per-fragment fade would leave a ring of glow round the
+ * cab). An acid pool is a patch of street and keeps the per-fragment fade: only the part by the eye goes.
+ */
+export const NEAR_FADE_WHOLE: readonly string[] = ['mutansAuraInst', 'shadowInst'];
 
 const PARTICLE_VERT = /* glsl */ `
   uniform vec4 uQuestNear;
@@ -220,7 +226,7 @@ const DOME_FRAG = /* glsl */ `
 `;
 
 /** Adds the near fade to a basic (built-in) material through its compile hook (a fixed, cache-keyed variant). */
-function hookBasicNearFade(material: THREE.Material, near: THREE.IUniform<THREE.Vector4>, additive: boolean): void {
+function hookBasicNearFade(material: THREE.Material, near: THREE.IUniform<THREE.Vector4>, additive: boolean, whole: boolean): void {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uQuestNear = near;
     shader.vertexShader = shader.vertexShader
@@ -228,7 +234,7 @@ function hookBasicNearFade(material: THREE.Material, near: THREE.IUniform<THREE.
       .replace(
         '#include <project_vertex>',
         `#include <project_vertex>
-  vec4 questWp = vec4(transformed, 1.0);
+  vec4 questWp = vec4(${whole ? 'vec3(0.0)' : 'transformed'}, 1.0);
   #ifdef USE_INSTANCING
     questWp = instanceMatrix * questWp;
   #endif
@@ -238,7 +244,7 @@ function hookBasicNearFade(material: THREE.Material, near: THREE.IUniform<THREE.
       .replace('void main() {', `varying vec3 vQuestWorld;\n${NEAR_FADE_GLSL}\nvoid main() {`)
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n  ${additive ? 'gl_FragColor.rgb' : 'gl_FragColor.a'} *= questNearFade(vQuestWorld);`);
   };
-  material.customProgramCacheKey = () => `quest-near-fade-${additive ? 'add' : 'alpha'}`;
+  material.customProgramCacheKey = () => `quest-near-fade-${additive ? 'add' : 'alpha'}-${whole ? 'whole' : 'fragment'}`;
   material.needsUpdate = true;
 }
 
@@ -290,7 +296,7 @@ export class CabCloseUp {
     }
     for (const key of NEAR_FADE_BASIC) {
       const m = fx[key].material as THREE.Material;
-      hookBasicNearFade(m, this.near, m.blending === THREE.AdditiveBlending);
+      hookBasicNearFade(m, this.near, m.blending === THREE.AdditiveBlending, NEAR_FADE_WHOLE.includes(key));
     }
 
     this.table = { particleGeo: fx.particleInst.geometry, particleMat: fx.particleInst.material, tuftGeo: fx.bristleTuftInst.geometry };

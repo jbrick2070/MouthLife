@@ -69,6 +69,12 @@ describe('the close-up pass on an entity batch', () => {
     for (const k of NEAR_FADE_BASIC) {
       const m = (fx as unknown as Internals)[k].material as THREE.Material;
       expect(m.customProgramCacheKey(), k).toMatch(/^quest-near-fade-/);
+      // A germ's glow and the ground shadows fade whole, by their instance's centre; an acid pool per fragment.
+      const shader = { uniforms: {}, vertexShader: 'void main() {\n#include <project_vertex>\n}', fragmentShader: 'void main() {\n#include <opaque_fragment>\n}' };
+      m.onBeforeCompile(shader as never, null as never);
+      const whole = k !== 'acidPoolInst';
+      expect(shader.vertexShader, k).toContain(whole ? 'vec4 questWp = vec4(vec3(0.0), 1.0);' : 'vec4 questWp = vec4(transformed, 1.0);');
+      expect(m.customProgramCacheKey(), k).toContain(whole ? '-whole' : '-fragment');
     }
     expect(pass.near.value.x).toBe(0);
     pass.setCab(true);
