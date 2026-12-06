@@ -1,20 +1,25 @@
-// The Quest stage presenter (docs/quest-plan.md §3.3): the least of SceneManager's per-frame glue
-// that draws a city correctly with no play running. A copy, not an extraction, so the web edition is
-// untouched; if the web route wins at Q5, a reviewed shared extraction replaces it. Copied from
-// src/engine/render/SceneManager.ts at the Q1 base (4f22df5):
+// The Quest stage presenter (docs/quest-plan.md §3.3): the part of SceneManager's per-frame glue that
+// draws a city in play. A copy, not an extraction, so the web edition is untouched; if the web route
+// wins at Q5, a reviewed shared extraction replaces it. Copied from src/engine/render/SceneManager.ts
+// at the Q1 base (4f22df5):
 // - mount: mountCartridgeMesh, lines 531-563: grid sync, bindGridBuffer, the stage group, the skyline
-//   with its NO_SUN_SHADOW flag, added inside the stage group;
+//   with its NO_SUN_SHADOW flag, added inside the stage group; the foam trail reset (551-552);
+// - entities (Q2): the constructor's lines 394-397 (one EntityBatchRenderer for the presenter's life,
+//   its groups in the scene, no sun shadow from the effects) and renderFrame's 865-877 and 892
+//   (entity update, contact shadows, arcade group shown while a city is mounted);
 // - update: renderFrame's ARCADE / PULP_RESCUE branch, lines 752-807: skyline update, companion
-//   override off, grid upload, empty foam / ripples / splats, frame uniforms, district seals; plus
-//   contact shadows (line 875, none until entities arrive) and the rinse wash (line 896, off);
+//   override off, grid upload, Disclose and rinse waves from the session, the foam trail ahead of a
+//   scrubbing HYDRA-1, empty ripples and splats, frame uniforms, district seals; and the rinse wash
+//   (line 896, off: it is the Brush-Along's);
 // - seals: syncDistrictSeals, lines 915-928;
 // - lighting: applySunUniforms (1027-1038: the dive look on, with a stand-in shadow texture and
-//   shadows off) and updateOralLighting (1040-1060) with the table view's own depth cue and a parked
-//   headlamp (tableLook.ts), on the enamel and every gingiva material.
+//   shadows off) and updateOralLighting (1040-1060): HYDRA-1's headlamp from the probe (Q2), with the
+//   table view's own depth cue (tableLook.ts), on the enamel and every gingiva material;
+// - bursts: src/main.ts's particle bursts on the sim's events (bursts.ts names the lines).
 // Deliberately omitted: the `--oral-sky` CSS colour on the canvas (the Quest draws its own sky);
 // prewarmShaders (main.ts compiles the scene with renderer.compile after each mount instead, without
-// the glow and shadow passes); GlowPass, SunShadowPass, the camera rig and its juice, the quality
-// governor, entities (Q2) and the companion arch.
+// the glow and shadow passes); GlowPass, SunShadowPass, the camera rig and its juice (never applied to
+// a head), the quality governor (the medium tier is fixed) and the companion arch.
 
 import * as THREE from 'three';
 import { EventBus } from '../../engine/EventBus';
@@ -22,15 +27,20 @@ import { CitySkylineBackdrop } from '../../engine/render/CitySkylineBackdrop';
 import { buildCartridgeStageGroup } from '../../engine/render/CartridgeMeshBuilder';
 import { NO_SUN_SHADOW } from '../../engine/render/SunShadowPass';
 import { EnamelBiophysicsMaterial } from '../../engine/render/EnamelBiophysicsMaterial';
-import { createDefaultSave } from '../../engine/persistence/SaveSystem';
+import { EntityBatchRenderer } from '../../engine/render/EntityBatchRenderer';
+import { DISCLOSE_DURATION_SEC, DISCLOSE_WAVE_RADIUS, RINSE_WAVE_DURATION_SEC } from '../../config/gameConfig';
 import { WorldSession } from '../../engine/sim/WorldSession';
-import type { WorldCartridge } from '../../engine/types';
+import type { MouthLifeSaveV2, WorldCartridge } from '../../engine/types';
 import type { Box3Like, Vec3 } from '../rig';
+import { wireBursts } from './bursts';
 import { depthCueFor, headlampFor, TABLE_DETAIL } from './tableLook';
 
 export interface MountedCity {
   readonly cartridge: WorldCartridge;
+  /** This run's own event bus: a fresh one per mount, so nothing hears an old city's events. */
+  readonly bus: EventBus;
   readonly session: WorldSession;
+  readonly mode: 'ARCADE' | 'PULP_RESCUE';
   readonly enamel: EnamelBiophysicsMaterial;
   /** The stage group (board, gum, and the skyline inside it): always at identity. */
   readonly group: THREE.Group;
@@ -52,6 +62,15 @@ export interface StageFrame {
   /** Metres per cartridge unit at the table (RigFit.metresPerUnit). */
   metresPerUnit: number;
   reducedMotion: boolean;
+  /** HYDRA-1 is scrubbing this frame (a live run, scrub held): foam and the fast bristles. */
+  scrubbing?: boolean;
+}
+
+interface FoamSample {
+  x: number;
+  z: number;
+  t: number;
+  s: number;
 }
 
 const plainBox = (b: THREE.Box3): Box3Like => ({
@@ -67,8 +86,17 @@ export function modeFor(cartridge: WorldCartridge): 'ARCADE' | 'PULP_RESCUE' {
 export class QuestStage {
   /** Parent of the mounted city; never moved, so the city's world matrix is identity. */
   readonly root = new THREE.Group();
+  /**
+   * HYDRA-1, the entities and the effects, for the presenter's whole life (one batch across city
+   * changes, as SceneManager keeps one): add `entities.arcadeEntitiesGroup` and
+   * `entities.sharedFxGroup` to the scene at identity.
+   */
+  readonly entities = new EntityBatchRenderer();
   private mounted: MountedCity | null = null;
   private readonly sealStartSec: number[] = [];
+  private foam: FoamSample[] = [];
+  private foamCursor = 0;
+  private foamEmitTimer = 0;
   /**
    * A 1x1 depth texture standing in for the sun's shadow map, which Q1 does not draw. The shaders
    * skip the lookup while uSunShadow.x is 0, but WebGL still requires a depth texture with
@@ -84,6 +112,18 @@ export class QuestStage {
 
   constructor() {
     this.root.name = 'quest-stage';
+    const { arcadeEntitiesGroup, sharedFxGroup } = this.entities;
+    arcadeEntitiesGroup.name = 'quest-entities';
+    sharedFxGroup.name = 'quest-effects';
+    // Drifting motes and sparks are light, not solid things: they cast no shadow.
+    sharedFxGroup.userData[NO_SUN_SHADOW] = true;
+    arcadeEntitiesGroup.visible = false;
+    // Never culled under the scaled rig (see build()): three.js's XR frustum mixes units.
+    for (const g of [arcadeEntitiesGroup, sharedFxGroup]) {
+      g.traverse((o) => {
+        o.frustumCulled = false;
+      });
+    }
   }
 
   get city(): MountedCity | null {
@@ -95,11 +135,11 @@ export class QuestStage {
    * then is the last one disposed and replaced. If building throws, whatever was built is disposed,
    * the last city stays mounted and the error is passed on.
    */
-  mount(cartridge: WorldCartridge): MountedCity {
+  mount(cartridge: WorldCartridge, save: MouthLifeSaveV2): MountedCity {
     const owned: Array<{ dispose(): void }> = [];
     let city: MountedCity;
     try {
-      city = this.build(cartridge, owned);
+      city = this.build(cartridge, save, owned);
     } catch (err) {
       for (const o of owned.reverse()) o.dispose();
       throw err;
@@ -108,14 +148,21 @@ export class QuestStage {
     this.root.add(city.group);
     this.root.updateMatrixWorld(true);
     this.sealStartSec.length = 0;
+    this.foam = [];
+    this.foamCursor = 0;
     this.mounted = city;
+    this.entities.arcadeEntitiesGroup.visible = true;
     return city;
   }
 
   /** Builds a city without showing it; everything disposable is pushed to `owned` as it is made. */
-  private build(cartridge: WorldCartridge, owned: Array<{ dispose(): void }>): MountedCity {
-    const session = new WorldSession(new EventBus());
-    session.loadCartridge(cartridge, createDefaultSave(), modeFor(cartridge));
+  private build(cartridge: WorldCartridge, save: MouthLifeSaveV2, owned: Array<{ dispose(): void }>): MountedCity {
+    const bus = new EventBus();
+    const mode = modeFor(cartridge);
+    const session = new WorldSession(bus);
+    // The player's own save: equipped upgrades, Overdrive runs and supply beacons count, as on the web.
+    session.loadCartridge(cartridge, save, mode);
+    owned.push({ dispose: () => session.setRunning(false) });
 
     const enamel = new EnamelBiophysicsMaterial();
     owned.push(enamel);
@@ -160,9 +207,13 @@ export class QuestStage {
     }
 
     const root = this.root;
+    const unwire = wireBursts(bus, this.entities, session);
+    owned.push({ dispose: unwire });
     return {
       cartridge,
+      bus,
       session,
+      mode,
       enamel,
       group: stage.group,
       skyline,
@@ -170,6 +221,9 @@ export class QuestStage {
       boardBox,
       skylineBox: skyBox.isEmpty() ? null : plainBox(skyBox),
       dispose() {
+        unwire();
+        session.setRunning(false);
+        bus.clearAll();
         root.remove(stage.group);
         skyline.dispose();
         stage.dispose();
@@ -181,43 +235,97 @@ export class QuestStage {
   unmount(): void {
     this.mounted?.dispose();
     this.mounted = null;
+    this.entities.arcadeEntitiesGroup.visible = false;
   }
 
-  /** Disposes the mounted city and everything the presenter owns (the stand-in shadow texture). */
+  /**
+   * Disposes the mounted city and everything the presenter owns: the stand-in shadow texture and the
+   * entity batch (whose own dispose() releases only two of its resources, so its geometries and
+   * materials are released here too).
+   */
   dispose(): void {
     this.unmount();
     this.noShadow.dispose();
+    this.entities.dispose();
+    const seen = new Set<{ dispose(): void }>();
+    for (const g of [this.entities.arcadeEntitiesGroup, this.entities.sharedFxGroup]) {
+      g.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.geometry) seen.add(mesh.geometry);
+        const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+        for (const m of mats) seen.add(m);
+      });
+      g.removeFromParent();
+    }
+    for (const r of seen) r.dispose();
   }
 
-  /** Per-frame glue: grid upload, frame uniforms, seals, skyline, lighting. No sim stepping (Q2). */
+  /**
+   * Per-frame glue: grid upload, waves, foam, frame uniforms, seals, skyline, entities, lighting. Call
+   * between the session's beginRenderInterpolation and endRenderInterpolation, so HYDRA-1, its lamp
+   * and its foam are drawn where it is between the last two steps.
+   */
   update(frame: StageFrame): void {
     const city = this.mounted;
     if (!city) return;
     const { session, enamel, cartridge } = city;
-    city.skyline.update(frame.frameDt, frame.nowSec, session, frame.reducedMotion);
+    const { nowSec, frameDt } = frame;
+    city.skyline.update(frameDt, nowSec, session, frame.reducedMotion);
     if (session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode)) enamel.markTextureNeedsUpdate();
-    enamel.setFoamSamples([]);
+
+    // SceneManager.renderFrame 765-783: the waves' progress and strength from the session.
+    const discProg = session.discloseActiveRemaining > 0 ? 1 - session.discloseActiveRemaining / DISCLOSE_DURATION_SEC : 0;
+    const discStrength = session.discloseActiveRemaining > 0 ? Math.min(1, session.discloseActiveRemaining * 1.4) : 0;
+    const rinseProg = session.rinseWaveRemaining > 0 ? 1 - session.rinseWaveRemaining / RINSE_WAVE_DURATION_SEC : 0;
+    const rinseStrength = session.rinseWaveRemaining > 0 ? session.rinseWaveRemaining : 0;
+
+    // 785-797: a bubbling foam trail just ahead of the sonic head while scrubbing.
+    const scrubbing = frame.scrubbing === true;
+    this.foamEmitTimer -= frameDt;
+    if (scrubbing && this.foamEmitTimer <= 0) {
+      this.foamEmitTimer = 0.09;
+      this.foam[this.foamCursor] = {
+        x: session.probePos.x + Math.cos(session.probeFacingRad) * 0.9,
+        z: session.probePos.z + Math.sin(session.probeFacingRad) * 0.9,
+        t: nowSec,
+        s: 1,
+      };
+      this.foamCursor = (this.foamCursor + 1) % 12;
+    }
+    enamel.setFoamSamples(this.foam);
     enamel.setRipples([]);
     enamel.setSplats([]);
     enamel.updateFrameUniforms({
-      nowSec: frame.nowSec,
-      discloseOriginX: 0,
-      discloseOriginZ: 0,
-      discloseRadius: 0,
-      discloseStrength: 0,
-      rinseOriginX: 0,
-      rinseOriginZ: 0,
-      rinseRadius: 0,
-      rinseStrength: 0,
+      nowSec,
+      discloseOriginX: session.discloseOrigin.x,
+      discloseOriginZ: session.discloseOrigin.z,
+      discloseRadius: discProg * DISCLOSE_WAVE_RADIUS,
+      discloseStrength: discStrength,
+      rinseOriginX: session.rinseWaveOrigin.x,
+      rinseOriginZ: session.rinseWaveOrigin.z,
+      rinseRadius: rinseProg * session.rinseWaveRadius,
+      rinseStrength,
       bufferedRinse: session.hasBicarbRinseUpgrade,
     });
-    this.syncDistrictSeals(frame.nowSec, frame.reducedMotion);
-    enamel.setContactShadows([], 0);
+    this.syncDistrictSeals(nowSec, frame.reducedMotion);
+
+    // 865-877: HYDRA-1 and the entities, and their soft contact shadows on the enamel.
+    this.entities.update({
+      dt: frameDt,
+      nowSec,
+      mode: city.mode,
+      session,
+      scrubbingActive: scrubbing,
+      companionSmoothness: 0,
+      reducedMotion: frame.reducedMotion,
+      companionVisible: false,
+    });
+    enamel.setContactShadows(this.entities.contactShadows, this.entities.contactShadowCount);
     enamel.setRinseWash(0, 0);
 
     const cue = depthCueFor(frame.eye, city.boardBox, frame.metresPerUnit);
-    const lamp = headlampFor(session.probePos, session.probeY);
-    const motionTime = frame.reducedMotion ? 0 : frame.nowSec;
+    const lamp = headlampFor(session.probePos, session.probeY, session.probeFacingRad);
+    const motionTime = frame.reducedMotion ? 0 : nowSec;
     for (const m of city.materials) {
       const u = m.uniforms;
       u.uMotionTime.value = motionTime;

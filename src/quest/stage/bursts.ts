@@ -1,0 +1,61 @@
+// Particle bursts on the sim's events, as the web game spawns them in src/main.ts (at f671895):
+// spring:triggered 482-494, mutans:popped 586-598, floss:sliced 607-617, rinse:surged 619-630,
+// disclose:pulsed 632-642, site:restored 644-655, district:sealed 657-669, sucrose:shattered 671-676,
+// stephan:buffered 682-691, eps:deflected 697-709, eps:cracked 711-724, fluorapatite:infused 726-737,
+// beacon:collected 757-768. Same positions, counts, speeds and colours. Left out: the sounds, the
+// hit-stop and controller rumble of `punch` (no head-locked juice on the Quest; haptics come later),
+// and the beacon's save write (run.ts takes the beacon from the save).
+
+import type { EventBus } from '../../engine/EventBus';
+import { sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
+import type { EntityBatchRenderer } from '../../engine/render/EntityBatchRenderer';
+import type { WorldSession } from '../../engine/sim/WorldSession';
+
+/** Subscribes the bursts to a run's bus; returns the function that unsubscribes them. */
+export function wireBursts(bus: EventBus, fx: EntityBatchRenderer, session: WorldSession): () => void {
+  const ground = (x: number, z: number, fallback: number) => (session.cartridge ? sampleTerrainHeight(session.cartridge, x, z) : fallback);
+  const off = [
+    bus.on('spring:triggered', ({ pos }) => {
+      fx.spawnBurst({ x: pos.x, y: session.probeY + 0.55, z: pos.z, count: 10, speed: 3.1, colorHex: 0x67e8f9, size: 0.36, life: 0.55 });
+    }),
+    bus.on('mutans:popped', ({ pos }) => {
+      fx.spawnBurst({ x: pos.x, y: session.probeY + 0.5, z: pos.z, count: 6, speed: 2.2, colorHex: 0xbef264, size: 0.35, life: 0.4 });
+    }),
+    bus.on('floss:sliced', ({ to, zipped }) => {
+      fx.spawnBurst({ x: to.x, y: session.probeY + 0.6, z: to.z, count: zipped ? 16 : 9, speed: 4.5, colorHex: 0x67e8f9 });
+    }),
+    bus.on('rinse:surged', ({ origin }) => {
+      fx.spawnBurst({ x: origin.x, y: session.probeY + 0.7, z: origin.z, count: 28, speed: 6.2, colorHex: 0x2dd4bf, life: 0.9 });
+    }),
+    bus.on('disclose:pulsed', ({ origin }) => {
+      fx.spawnBurst({ x: origin.x, y: session.probeY + 0.6, z: origin.z, count: 14, speed: 5.0, colorHex: 0xf472b6 });
+    }),
+    bus.on('site:restored', ({ pos }) => {
+      fx.spawnBurst({ x: pos.x, y: 1.5, z: pos.z, count: 18, speed: 4.2, colorHex: 0x5eead4 });
+    }),
+    bus.on('district:sealed', () => {
+      fx.spawnBurst({ x: session.probePos.x, y: session.probeY + 0.8, z: session.probePos.z, count: 36, speed: 7.5, colorHex: 0x5eead4, life: 1.0 });
+    }),
+    bus.on('sucrose:shattered', ({ pos }) => {
+      fx.spawnShatter(pos.x, ground(pos.x, pos.z, 0.5), pos.z, 12);
+    }),
+    bus.on('stephan:buffered', ({ pos }) => {
+      fx.spawnBurst({ x: pos.x, y: session.probeY + 0.6, z: pos.z, count: 16, speed: 3.8, colorHex: 0x38bdf8 });
+    }),
+    bus.on('eps:deflected', ({ pos }) => {
+      fx.spawnBurst({ x: pos.x, y: session.probeY + 0.5, z: pos.z, count: 8, speed: 2.8, colorHex: 0xa78bfa, size: 0.35, life: 0.4 });
+    }),
+    bus.on('eps:cracked', ({ pos, via }) => {
+      fx.spawnBurst({ x: pos.x, y: ground(pos.x, pos.z, 0.6) + 0.6, z: pos.z, count: via === 'rinse' ? 24 : 18, speed: 5.2, colorHex: 0x34d399, life: 0.75 });
+    }),
+    bus.on('fluorapatite:infused', ({ pos }) => {
+      fx.spawnBurst({ x: pos.x, y: session.probeY + 0.65, z: pos.z, count: 20, speed: 4.4, colorHex: 0x2dd4bf, life: 0.8 });
+    }),
+    bus.on('beacon:collected', ({ pos }) => {
+      fx.spawnBurst({ x: pos.x, y: 1.4, z: pos.z, count: 16, speed: 4.0, colorHex: 0xfde047 });
+    }),
+  ];
+  return () => {
+    for (const o of off) o();
+  };
+}

@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import type { WorldCartridge } from '../src/engine/types';
 import { FUTURE_CITY } from '../src/quest/testCity';
 import { TABLE } from '../src/quest/madeWorld';
 import { cartridgeToRoom, fitTable, roomToCartridge, standFor, type RigFit, type Vec3 } from '../src/quest/rig';
-import { DEPTH_CUE_MARGIN_M, depthCueFor, headlampFor, PARKED_LAMP_DEPTH, TABLE_DETAIL } from '../src/quest/stage/tableLook';
+import { DEPTH_CUE_MARGIN_M, depthCueFor, headlampFor, TABLE_DETAIL } from '../src/quest/stage/tableLook';
 import { modeFor, QuestStage, type MountedCity } from '../src/quest/stage/QuestStage';
 import { NO_SUN_SHADOW } from '../src/engine/render/SunShadowPass';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
@@ -44,7 +45,7 @@ describe('QuestStage', () => {
   for (const cartridge of CITIES) {
     describe(cartridge.id, () => {
       it('mounts at identity, in the right play mode, with its starting plaque on the grid', () => {
-        const city = stage.mount(cartridge);
+        const city = stage.mount(cartridge, createDefaultSave());
         scene.updateMatrixWorld(true);
         expect(stage.root.children).toEqual([city.group]);
         for (let o: THREE.Object3D | null = city.group; o; o = o.parent) expect(o.matrixWorld.equals(identity)).toBe(true);
@@ -61,7 +62,7 @@ describe('QuestStage', () => {
         expect(Math.max(...city.session.grid.rgbaBuffer.filter((_v, i) => i % 4 === 0))).toBeGreaterThan(100);
       });
 
-      it('after a frame from the seated eye: no fog on the board or the table, the lamp parked, the dive look', () => {
+      it('after a frame from the seated eye: no fog on the board or the table, the lamp on HYDRA-1, the dive look', () => {
         const city = stage.city!;
         const fit = fitFor(city);
         const eye = roomToCartridge(fit, seatedEye(fit));
@@ -78,8 +79,9 @@ describe('QuestStage', () => {
             farTable = Math.max(farTable, Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z));
           }
         const session = city.session;
-        // Until HYDRA-1 drives (Q2) the lamp is parked under the probe, far below the board.
-        const lamp = [session.probePos.x, session.probeY - PARKED_LAMP_DEPTH, session.probePos.z, 1];
+        // HYDRA-1's headlamp, from the probe (SceneManager.updateOralLighting's arcade placement).
+        const f = session.probeFacingRad;
+        const lamp = [session.probePos.x + Math.cos(f) * 0.95, session.probeY + 1.35, session.probePos.z + Math.sin(f) * 0.95, 1];
         // Enamel and every gingiva material the stage returned.
         expect(city.materials.length).toBeGreaterThanOrEqual(2);
         for (const m of city.materials) {
@@ -96,10 +98,12 @@ describe('QuestStage', () => {
           expect(u.uDetail.value).toBe(TABLE_DETAIL);
           expect(u.uMotionTime.value).toBe(3);
         }
-        expect(headlampFor(session.probePos, session.probeY)).toEqual(lamp);
-        // Its 3.4-unit range (w = 1) reaches nothing drawn: no fixed hot spot at the spawn.
-        expect(city.boardBox.min.y - lamp[1]).toBeGreaterThan(100 * 3.4);
-        // Under the probe, on the board, in cartridge units.
+        expect(headlampFor(session.probePos, session.probeY, session.probeFacingRad)).toEqual(lamp);
+        // HYDRA-1's own lamp, as the flat game places it: 0.95 ahead of the probe and 1.35 above it (w = 1).
+        expect(Math.hypot(lamp[0] - session.probePos.x, lamp[2] - session.probePos.z)).toBeCloseTo(0.95, 9);
+        expect(lamp[1]).toBeCloseTo(session.probeY + 1.35, 9);
+        expect(lamp[3]).toBe(1);
+        // On the board, in cartridge units.
         expect(lamp[0]).toBeGreaterThan(0);
         expect(lamp[0]).toBeLessThan(city.cartridge.worldWidth);
         expect(lamp[2]).toBeGreaterThan(0);
@@ -136,13 +140,13 @@ describe('QuestStage', () => {
   }
 
   it('switching city disposes every geometry, material and texture of the last one', () => {
-    let previous = stage.mount(CITIES[CITIES.length - 1]);
+    let previous = stage.mount(CITIES[CITIES.length - 1], createDefaultSave());
     for (const next of CITIES) {
       const owned = resources(previous);
       expect(owned.length).toBeGreaterThan(3);
       let disposed = 0;
       for (const r of owned) r.addEventListener('dispose', () => disposed++);
-      const city = stage.mount(next);
+      const city = stage.mount(next, createDefaultSave());
       expect(disposed).toBe(owned.length);
       expect(stage.root.children).toEqual([city.group]);
       previous = city;
@@ -153,7 +157,7 @@ describe('QuestStage', () => {
   });
 
   it('a city with no skyline drawing mounts, updates, measures and switches away cleanly', () => {
-    const city = stage.mount(FUTURE_CITY);
+    const city = stage.mount(FUTURE_CITY, createDefaultSave());
     expect(city.skyline.group.children).toEqual([]);
     expect(city.skylineBox).toBeNull();
     expect(city.boardBox.max.x).toBeGreaterThan(FUTURE_CITY.worldWidth);
@@ -161,13 +165,13 @@ describe('QuestStage', () => {
     expect(() =>
       stage.update({ nowSec: 1, frameDt: 0.02, eye: roomToCartridge(fit, seatedEye(fit)), metresPerUnit: fit.metresPerUnit, reducedMotion: false }),
     ).not.toThrow();
-    expect(() => stage.mount(PLAYABLE_CARTRIDGES.world_1)).not.toThrow();
+    expect(() => stage.mount(PLAYABLE_CARTRIDGES.world_1, createDefaultSave())).not.toThrow();
     expect(stage.city!.skylineBox).not.toBeNull();
     stage.unmount();
   });
 
   it('a city that fails to build leaves the last one mounted and leaks nothing it had built', () => {
-    const before = stage.mount(PLAYABLE_CARTRIDGES.world_1);
+    const before = stage.mount(PLAYABLE_CARTRIDGES.world_1, createDefaultSave());
     const children = [...stage.root.children];
     // The skyline reads the host id after the enamel and the stage group are built.
     const broken = { ...FUTURE_CITY } as WorldCartridge;
@@ -206,7 +210,7 @@ describe('QuestStage', () => {
     let hi: ReturnType<typeof probe>;
     try {
       lo = probe();
-      expect(() => stage.mount(broken)).toThrow('no host');
+      expect(() => stage.mount(broken, createDefaultSave())).toThrow('no host');
       hi = probe();
     } finally {
       spies.forEach(([proto], i) => (proto.dispose = originals[i] as never));
@@ -232,7 +236,7 @@ describe('QuestStage', () => {
 
   it('dispose() disposes the mounted city and the stand-in shadow texture', () => {
     const own = new QuestStage();
-    const city = own.mount(PLAYABLE_CARTRIDGES.pulp_rescue);
+    const city = own.mount(PLAYABLE_CARTRIDGES.pulp_rescue, createDefaultSave());
     const shadow = city.materials[0].uniforms.uSunShadowMap.value as THREE.DepthTexture;
     expect(shadow).toBeInstanceOf(THREE.DepthTexture);
     const all = [...resources(city), shadow];

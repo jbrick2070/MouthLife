@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { CELL_SIZE } from '../src/config/gameConfig';
 import { CellFlag, type WorldCartridge } from '../src/engine/types';
 import { FUTURE_CITY } from '../src/quest/testCity';
@@ -30,7 +31,7 @@ const CITIES: WorldCartridge[] = [...Object.values(PLAYABLE_CARTRIDGES), FUTURE_
 
 function measured(cartridge: WorldCartridge) {
   const stage = new QuestStage();
-  const city = stage.mount(cartridge);
+  const city = stage.mount(cartridge, createDefaultSave());
   const out = { board: city.boardBox, skyline: city.skylineBox, grid: city.session.grid };
   stage.unmount();
   return out;
