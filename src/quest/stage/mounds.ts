@@ -49,16 +49,23 @@ function hash01(a: number, b: number, salt: number): number {
 }
 
 /** The world point of the lattice site (i, j): its block's middle, jittered up to ±0.35 m. */
-export function moundSitePoint(i: number, j: number): { x: number; z: number } {
+export function moundSitePoint(i: number, j: number, out: { x: number; z: number } = { x: 0, z: 0 }): { x: number; z: number } {
   const block = MOUND_SPACING_CELLS * CELL_SIZE;
-  return { x: (i + 0.5) * block + (hash01(i, j, 1) - 0.5) * 0.7, z: (j + 0.5) * block + (hash01(i, j, 2) - 0.5) * 0.7 };
+  out.x = (i + 0.5) * block + (hash01(i, j, 1) - 0.5) * 0.7;
+  out.z = (j + 0.5) * block + (hash01(i, j, 2) - 0.5) * 0.7;
+  return out;
 }
+const sitePoint = { x: 0, z: 0 };
+
+let sortEyeX = 0;
+let sortEyeZ = 0;
+const nearerFirst = (a: MoundSite, b: MoundSite) => (a.x - sortEyeX) ** 2 + (a.z - sortEyeZ) ** 2 - ((b.x - sortEyeX) ** 2 + (b.z - sortEyeZ) ** 2);
 
 /**
  * The mounds to draw for an eye at (x, z) (cartridge units): dirty sites within the radius, nearest
  * first, at most `cap`. `shown` holds the cells drawn last time: those stay until their cell is clean
- * (hysteresis), new ones need MOUND_MIN_DENSITY. `out` is filled and returned (no allocation per frame
- * beyond it).
+ * (hysteresis), new ones need MOUND_MIN_DENSITY. `out` is filled and returned, its site objects taken
+ * from `pool` (kept by the caller from frame to frame, so a frame allocates no new sites).
  */
 export function selectMounds(
   grid: MoundGrid,
@@ -67,8 +74,10 @@ export function selectMounds(
   shown: ReadonlySet<number>,
   cap = MOUND_CAP,
   out: MoundSite[] = [],
+  pool: MoundSite[] = [],
 ): MoundSite[] {
   out.length = 0;
+  let n = 0;
   const block = MOUND_SPACING_CELLS * CELL_SIZE;
   const blocksW = Math.ceil(grid.gridW / MOUND_SPACING_CELLS);
   const blocksH = Math.ceil(grid.gridH / MOUND_SPACING_CELLS);
@@ -79,7 +88,7 @@ export function selectMounds(
   const r2 = radius * radius;
   for (let j = j0; j <= j1; j++) {
     for (let i = i0; i <= i1; i++) {
-      const p = moundSitePoint(i, j);
+      const p = moundSitePoint(i, j, sitePoint);
       const dx = p.x - eye.x;
       const dz = p.z - eye.z;
       if (dx * dx + dz * dz > r2) continue;
@@ -90,11 +99,19 @@ export function selectMounds(
       if (grid.rgbaBuffer[cell * 4 + 3] === 0) continue;
       const d = grid.density[cell];
       if (d < (shown.has(cell) ? MOUND_CLEAN_DENSITY : MOUND_MIN_DENSITY)) continue;
-      out.push({ cell, x: p.x, z: p.z, density: d });
+      const site = pool[n] ?? (pool[n] = { cell: 0, x: 0, z: 0, density: 0 });
+      site.cell = cell;
+      site.x = p.x;
+      site.z = p.z;
+      site.density = d;
+      out.push(site);
+      n++;
     }
   }
   if (out.length > cap) {
-    out.sort((a, b) => (a.x - eye.x) ** 2 + (a.z - eye.z) ** 2 - ((b.x - eye.x) ** 2 + (b.z - eye.z) ** 2));
+    sortEyeX = eye.x;
+    sortEyeZ = eye.z;
+    out.sort(nearerFirst);
     out.length = cap;
   }
   return out;
@@ -109,14 +126,21 @@ export function moundPops(
   shownBefore: ReadonlyMap<number, { x: number; z: number }>,
   eye: { x: number; z: number },
   radius: number,
+  out: { cell: number; x: number; z: number }[] = [],
+  pool: { cell: number; x: number; z: number }[] = [],
 ): { cell: number; x: number; z: number }[] {
-  const pops: { cell: number; x: number; z: number }[] = [];
+  out.length = 0;
   const r2 = radius * radius;
-  for (const [cell, p] of shownBefore) {
-    if ((p.x - eye.x) ** 2 + (p.z - eye.z) ** 2 > r2) continue;
-    if (grid.density[cell] < MOUND_CLEAN_DENSITY) pops.push({ cell, x: p.x, z: p.z });
-  }
-  return pops;
+  shownBefore.forEach((p, cell) => {
+    if ((p.x - eye.x) ** 2 + (p.z - eye.z) ** 2 > r2) return;
+    if (grid.density[cell] >= MOUND_CLEAN_DENSITY) return;
+    const pop = pool[out.length] ?? (pool[out.length] = { cell: 0, x: 0, z: 0 });
+    pop.cell = cell;
+    pop.x = p.x;
+    pop.z = p.z;
+    out.push(pop);
+  });
+  return out;
 }
 
 /** A mound's footprint radius and height (metres) for a cell's density: low lumps, about two thirds as tall as wide. */
@@ -249,10 +273,18 @@ export class PlaqueMounds {
   private readonly material: THREE.ShaderMaterial;
   /** Per instance: density, fade, tint. */
   private readonly look: THREE.InstancedBufferAttribute;
-  /** The cells drawn now, with where their mound stands. */
+  /**
+   * The cells drawn now, with where their mound stands (the site objects themselves), and last frame's
+   * map, kept to be refilled: the two swap every frame, so no map or position object is made per frame.
+   */
   private shown = new Map<number, { x: number; z: number }>();
+  private spare = new Map<number, { x: number; z: number }>();
   private readonly shownCells = new Set<number>();
   private readonly sites: MoundSite[] = [];
+  /** The site objects, reused every frame (last frame's are read for its pops before they are refilled). */
+  private readonly sitePool: MoundSite[] = [];
+  private readonly pops: { cell: number; x: number; z: number }[] = [];
+  private readonly popPool: { cell: number; x: number; z: number }[] = [];
   private readonly dummy = new THREE.Object3D();
   /** The most mounds ever drawn at once (for the test hook). */
   maxCount = 0;
@@ -304,6 +336,7 @@ export class PlaqueMounds {
   /** Forgets every shown mound without a pop (a new city or run). */
   reset(): void {
     this.shown.clear();
+    this.spare.clear();
     this.shownCells.clear();
     this.mesh.count = 0;
   }
@@ -321,9 +354,10 @@ export class PlaqueMounds {
       return [];
     }
     const radius = MOUND_RADIUS_M / f.metresPerUnit;
-    const pops = moundPops(f.grid, this.shown, f.eye, radius);
-    const sites = selectMounds(f.grid, f.eye, radius, this.shownCells, MOUND_CAP, this.sites);
-    const next = new Map<number, { x: number; z: number }>();
+    const pops = moundPops(f.grid, this.shown, f.eye, radius, this.pops, this.popPool);
+    const sites = selectMounds(f.grid, f.eye, radius, this.shownCells, MOUND_CAP, this.sites, this.sitePool);
+    const next = this.spare;
+    next.clear();
     this.shownCells.clear();
     const scale = 1 / f.metresPerUnit;
     // The outer edge the mounds fade in toward: 12 m, or the farthest one kept where the cap stops short.
@@ -348,9 +382,10 @@ export class PlaqueMounds {
       look[i * 3] = s.density;
       look[i * 3 + 1] = fade;
       look[i * 3 + 2] = 0.9 + (s.cell % 5) * 0.025;
-      next.set(s.cell, { x: s.x, z: s.z });
+      next.set(s.cell, s);
       this.shownCells.add(s.cell);
     }
+    this.spare = this.shown;
     this.shown = next;
     this.mesh.count = sites.length;
     this.maxCount = Math.max(this.maxCount, sites.length);

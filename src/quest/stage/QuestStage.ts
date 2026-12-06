@@ -36,8 +36,8 @@ import type { Box3Like, Vec3 } from '../rig';
 import { sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
 import { moundPopBurst, wireBursts } from './bursts';
 import { CabSkyline } from './cabSkyline';
-import { CabCloseUp } from './closeUp';
-import { PlaqueMounds } from './mounds';
+import { CabCloseUp, type CloseUpFrame } from './closeUp';
+import { PlaqueMounds, type MoundFrame, type MoundGrid } from './mounds';
 import { cockpitDepthCue } from './cockpitLook';
 import { applyStreetPatch, setStreetScale, type StreetUniforms } from './streetShader';
 import { depthCueFor, headlampFor, TABLE_DETAIL } from './tableLook';
@@ -99,6 +99,11 @@ const plainBox = (b: THREE.Box3): Box3Like => ({
   max: { x: b.max.x, y: b.max.y, z: b.max.z },
 });
 
+/** Shared empty lists (a frame with nothing to hand on allocates nothing). */
+const NO_POPS: { cell: number; x: number; z: number }[] = [];
+const NO_RIPPLES: ReadonlyArray<{ x: number; y: number; z: number; t: number }> = [];
+const NO_SPLATS: ReadonlyArray<{ x: number; y: number; z: number; amount: number }> = [];
+
 /** The play mode a cartridge loads in (Pulp Rescue has its own). */
 export function modeFor(cartridge: WorldCartridge): 'ARCADE' | 'PULP_RESCUE' {
   return cartridge.id === 'pulp_rescue' ? 'PULP_RESCUE' : 'ARCADE';
@@ -118,6 +123,13 @@ export class QuestStage {
   /** The entity close-up pass for the cab (closeUp.ts): patched before anything is compiled. */
   readonly closeUp: CabCloseUp;
   private mounted: MountedCity | null = null;
+  /** Reused every frame (update() allocates nothing per frame): its result and the frames it hands on. */
+  private readonly frameResult: StageFrameResult = { moundPops: [] };
+  private readonly ground = (x: number, z: number): number => (this.mounted ? sampleTerrainHeight(this.mounted.cartridge, x, z) : 0);
+  private readonly entityFrame: Parameters<EntityBatchRenderer['update']>[0] = { dt: 0, nowSec: 0, mode: 'ARCADE', session: null as unknown as WorldSession, scrubbingActive: false, companionSmoothness: 0, reducedMotion: false, companionVisible: false };
+  private readonly enamelFrame: Parameters<EnamelBiophysicsMaterial['updateFrameUniforms']>[0] = { nowSec: 0, discloseOriginX: 0, discloseOriginZ: 0, discloseRadius: 0, discloseStrength: 0, rinseOriginX: 0, rinseOriginZ: 0, rinseRadius: 0, rinseStrength: 0, bufferedRinse: false };
+  private readonly closeUpFrame: CloseUpFrame = { cab: false, metresPerUnit: 1, eye: { x: 0, z: 0 }, session: null as unknown as WorldSession, cartridge: null as unknown as WorldCartridge, terrainY: this.ground, nowSec: 0, reducedMotion: false };
+  private readonly moundFrame: MoundFrame = { grid: null as unknown as MoundGrid, eye: { x: 0, z: 0 }, metresPerUnit: 1, terrainY: this.ground, inCab: false };
   private readonly sealStartSec: number[] = [];
   private foam: FoamSample[] = [];
   private foamCursor = 0;
@@ -376,7 +388,8 @@ export class QuestStage {
    * and its foam are drawn where it is between the last two steps.
    */
   update(frame: StageFrame): StageFrameResult {
-    const result: StageFrameResult = { moundPops: [] };
+    const result = this.frameResult;
+    result.moundPops = NO_POPS;
     const city = this.mounted;
     if (!city) return result;
     const { session, enamel, cartridge } = city;
@@ -396,67 +409,62 @@ export class QuestStage {
     this.foamEmitTimer -= frameDt;
     if (scrubbing && this.foamEmitTimer <= 0) {
       this.foamEmitTimer = 0.09;
-      this.foam[this.foamCursor] = {
-        x: session.probePos.x + Math.cos(session.probeFacingRad) * 0.9,
-        z: session.probePos.z + Math.sin(session.probeFacingRad) * 0.9,
-        t: nowSec,
-        s: 1,
-      };
+      const f = this.foam[this.foamCursor] ?? (this.foam[this.foamCursor] = { x: 0, z: 0, t: 0, s: 0 });
+      f.x = session.probePos.x + Math.cos(session.probeFacingRad) * 0.9;
+      f.z = session.probePos.z + Math.sin(session.probeFacingRad) * 0.9;
+      f.t = nowSec;
+      f.s = 1;
       this.foamCursor = (this.foamCursor + 1) % 12;
     }
     enamel.setFoamSamples(this.foam);
-    enamel.setRipples([]);
-    enamel.setSplats([]);
-    enamel.updateFrameUniforms({
-      nowSec,
-      discloseOriginX: session.discloseOrigin.x,
-      discloseOriginZ: session.discloseOrigin.z,
-      discloseRadius: discProg * DISCLOSE_WAVE_RADIUS,
-      discloseStrength: discStrength,
-      rinseOriginX: session.rinseWaveOrigin.x,
-      rinseOriginZ: session.rinseWaveOrigin.z,
-      rinseRadius: rinseProg * session.rinseWaveRadius,
-      rinseStrength,
-      bufferedRinse: session.hasBicarbRinseUpgrade,
-    });
+    enamel.setRipples(NO_RIPPLES);
+    enamel.setSplats(NO_SPLATS);
+    const ef = this.enamelFrame;
+    ef.nowSec = nowSec;
+    ef.discloseOriginX = session.discloseOrigin.x;
+    ef.discloseOriginZ = session.discloseOrigin.z;
+    ef.discloseRadius = discProg * DISCLOSE_WAVE_RADIUS;
+    ef.discloseStrength = discStrength;
+    ef.rinseOriginX = session.rinseWaveOrigin.x;
+    ef.rinseOriginZ = session.rinseWaveOrigin.z;
+    ef.rinseRadius = rinseProg * session.rinseWaveRadius;
+    ef.rinseStrength = rinseStrength;
+    ef.bufferedRinse = session.hasBicarbRinseUpgrade;
+    enamel.updateFrameUniforms(ef);
     this.syncDistrictSeals(nowSec, frame.reducedMotion);
 
     // 865-877: HYDRA-1 and the entities, and their soft contact shadows on the enamel.
-    this.entities.update({
-      dt: frameDt,
-      nowSec,
-      mode: city.mode,
-      session,
-      scrubbingActive: scrubbing,
-      companionSmoothness: 0,
-      reducedMotion: frame.reducedMotion,
-      companionVisible: false,
-    });
-    const ground = (x: number, z: number) => sampleTerrainHeight(cartridge, x, z);
+    const xf = this.entityFrame;
+    xf.dt = frameDt;
+    xf.nowSec = nowSec;
+    xf.mode = city.mode;
+    xf.session = session;
+    xf.scrubbingActive = scrubbing;
+    xf.reducedMotion = frame.reducedMotion;
+    this.entities.update(xf);
+    const ground = this.ground;
     // The cab's close-up looks, over the batch's own update (rings, domes, the near fade's scale).
-    this.closeUp.update({
-      cab: frame.view === 'cab',
-      metresPerUnit: frame.metresPerUnit,
-      eye: frame.eye,
-      session,
-      cartridge,
-      terrainY: ground,
-      nowSec,
-      reducedMotion: frame.reducedMotion,
-    });
+    const cf = this.closeUpFrame;
+    cf.cab = frame.view === 'cab';
+    cf.metresPerUnit = frame.metresPerUnit;
+    cf.eye = frame.eye;
+    cf.session = session;
+    cf.cartridge = cartridge;
+    cf.nowSec = nowSec;
+    cf.reducedMotion = frame.reducedMotion;
+    this.closeUp.update(cf);
     const shadows = this.closeUp.contactShadows(this.entities.contactShadows, this.entities.contactShadowCount);
     enamel.setContactShadows(shadows.list, shadows.count);
     this.closeUp.fadeContactShadows(enamel.material.uniforms.uContactShadows.value as THREE.Vector4[]);
     enamel.setRinseWash(0, 0);
 
     // The cab's plaque mounds near the eye; one shown mound scrubbed clean pops once, at its cell.
-    result.moundPops = this.mounds.update({
-      grid: session.grid,
-      eye: frame.eye,
-      metresPerUnit: frame.metresPerUnit,
-      terrainY: ground,
-      inCab: frame.view === 'cab',
-    });
+    const mf = this.moundFrame;
+    mf.grid = session.grid;
+    mf.eye = frame.eye;
+    mf.metresPerUnit = frame.metresPerUnit;
+    mf.inCab = frame.view === 'cab';
+    result.moundPops = this.mounds.update(mf);
     for (const p of result.moundPops) moundPopBurst(this.entities, p.x, ground(p.x, p.z), p.z, cartridge.palette.matureBiofilmHex);
 
     const cab = frame.view === 'cab';

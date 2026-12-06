@@ -14,6 +14,7 @@ import {
   PlaqueMounds,
   selectMounds,
   type MoundGrid,
+  type MoundSite,
 } from '../src/quest/stage/mounds';
 
 // Quest slice Q3b: low plaque mounds in the cab (src/quest/stage/mounds.ts). Placement: dirty cells
@@ -161,6 +162,35 @@ describe('mound pops', () => {
     m.update({ grid: g, eye: { x: 10, z: 20 }, metresPerUnit: 1, terrainY: (x) => x * 0.1, inCab: true });
     expect(Math.hypot(m.mesh.boundingSphere!.center.x - 10, m.mesh.boundingSphere!.center.z - 20)).toBeLessThan(2);
     expect(m.mesh.frustumCulled).toBe(true);
+  });
+});
+
+describe('mound frames allocate nothing new', () => {
+  it('reuses its site objects and pop objects from frame to frame', () => {
+    const g = grid(0.8);
+    const pool: MoundSite[] = [];
+    const out: MoundSite[] = [];
+    const first = new Set(selectMounds(g, { x: 30, z: 20 }, MOUND_RADIUS_M, new Set(), MOUND_CAP, out, pool));
+    const made = pool.length;
+    const second = selectMounds(g, { x: 30.4, z: 20.2 }, MOUND_RADIUS_M, new Set(), MOUND_CAP, out, pool);
+    expect(second).toBe(out);
+    // The second frame took its sites from the pool (a few new ones at most for a site that came in).
+    expect(pool.length).toBeLessThanOrEqual(made + 30);
+    const pooled = new Set(pool);
+    expect(second.every((s) => pooled.has(s))).toBe(true);
+    expect(second.filter((s) => first.has(s)).length).toBeGreaterThan(0);
+    const m = new PlaqueMounds();
+    const f = { grid: g, eye: { x: 30, z: 20 }, metresPerUnit: 1, terrainY: flat, inCab: true };
+    m.update(f);
+    for (const s of m.drawn.slice(0, 3)) g.density[s.cell] = 0;
+    const pops1 = m.update(f);
+    expect(pops1).toHaveLength(3);
+    const objs = [...pops1];
+    for (const s of m.drawn.slice(0, 2)) g.density[s.cell] = 0;
+    const pops2 = m.update(f);
+    expect(pops2).toBe(pops1);
+    expect(pops2).toHaveLength(2);
+    expect(objs.slice(0, 2)).toEqual(expect.arrayContaining([pops2[0]]));
   });
 });
 

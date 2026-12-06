@@ -287,12 +287,23 @@ const UP = new THREE.Vector3(0, 1, 0);
  * the height that keeps its whole band (inner edge 0.8 r to outer edge r) on or above the ground, which
  * may curve under a 2 m ring. `y` is the ring's centre height before its small lift; `normal` its up.
  */
-export function colonyRingPose(terrainY: (x: number, z: number) => number, x: number, z: number, r: number): { y: number; normal: { x: number; y: number; z: number } } {
+export interface ColonyRingPose {
+  y: number;
+  normal: { x: number; y: number; z: number };
+}
+export function colonyRingPose(
+  terrainY: (x: number, z: number) => number,
+  x: number,
+  z: number,
+  r: number,
+  out: ColonyRingPose = { y: 0, normal: { x: 0, y: 1, z: 0 } },
+): ColonyRingPose {
   const y0 = terrainY(x, z);
   const gx = (terrainY(x + r, z) - terrainY(x - r, z)) / (2 * r);
   const gz = (terrainY(x, z + r) - terrainY(x, z - r)) / (2 * r);
   let lift = 0;
-  for (const k of [0.8, 1]) {
+  for (let ki = 0; ki < 2; ki++) {
+    const k = ki === 0 ? 0.8 : 1;
     for (let i = 0; i < 12; i++) {
       const a = (i * Math.PI) / 6;
       const dx = Math.cos(a) * r * k;
@@ -301,7 +312,11 @@ export function colonyRingPose(terrainY: (x: number, z: number) => number, x: nu
     }
   }
   const len = Math.hypot(gx, 1, gz);
-  return { y: y0 + lift, normal: { x: -gx / len, y: 1 / len, z: -gz / len } };
+  out.y = y0 + lift;
+  out.normal.x = -gx / len;
+  out.normal.y = 1 / len;
+  out.normal.z = -gz / len;
+  return out;
 }
 
 export interface CloseUpFrame {
@@ -337,10 +352,15 @@ export class CabCloseUp {
   private readonly color = new THREE.Color();
   private readonly tilt = new THREE.Vector3();
   private cab = false;
-  /** What the pass drew last frame (for the test hooks): ring centres and outer radius, and each dome's fade. */
   /** The eye as of the last cab frame (cartridge units). */
   private readonly eye = { x: 0, z: 0 };
-  readonly drawnState = { rings: [] as { x: number; z: number; radius: number }[], domeFades: [] as number[] };
+  /** The rings drawn last frame: centre x, z per ring (cartridge units), and their outer radius. */
+  private readonly ringCentres = new Float32Array(16 * 2);
+  private ringRadius = 0;
+  /** Reused every frame: a ring's pose, and the contact shadows handed to the enamel. */
+  private readonly pose: ColonyRingPose = { y: 0, normal: { x: 0, y: 1, z: 0 } };
+  private readonly shadowList: THREE.Vector3[] = [];
+  private readonly shadowsOut: { list: readonly THREE.Vector3[]; count: number } = { list: this.shadowList, count: 0 };
 
   constructor(entities: EntityBatchRenderer) {
     this.fx = entities as unknown as EntityInternals;
@@ -456,9 +476,19 @@ export class CabCloseUp {
     if (!cab) {
       this.rings.visible = false;
       this.domes.visible = false;
-      this.drawnState.rings.length = 0;
-      this.drawnState.domeFades.length = 0;
+      this.rings.count = 0;
     }
+  }
+
+  /**
+   * What the pass drew last frame, for the test hooks only (built when asked; the frame itself keeps it
+   * in fixed arrays): ring centres and outer radius, and each dome's fade.
+   */
+  get drawnState(): { rings: { x: number; z: number; radius: number }[]; domeFades: number[] } {
+    if (!this.cab) return { rings: [], domeFades: [] };
+    const rings = Array.from({ length: this.rings.count }, (_v, i) => ({ x: this.ringCentres[i * 2], z: this.ringCentres[i * 2 + 1], radius: this.ringRadius }));
+    const domeFades = Array.from({ length: this.domeDefs.length }, (_v, i) => this.domeFade.getX(i));
+    return { rings, domeFades };
   }
 
   get inCab(): boolean {
@@ -479,18 +509,21 @@ export class CabCloseUp {
     const tint = pickColonyBeaconTint(f.cartridge.palette);
     const ringR = (COLONY_RING_DIAMETER_M / 2) * unit;
     let n = 0;
-    this.drawnState.rings.length = 0;
-    for (const site of f.session.sites) {
+    this.ringRadius = ringR;
+    const sites = f.session.sites;
+    for (let si = 0; si < sites.length; si++) {
+      const site = sites[si];
       if (site.restored || n >= 16) continue;
       // Laid on the ground's slope there and lifted clear of its curve, so no part of it sinks in.
-      const pose = colonyRingPose(f.terrainY, site.pos.x, site.pos.z, ringR);
+      const pose = colonyRingPose(f.terrainY, site.pos.x, site.pos.z, ringR, this.pose);
       this.dummy.position.set(site.pos.x, pose.y + 0.04 * unit, site.pos.z);
       this.dummy.quaternion.setFromUnitVectors(UP, this.tilt.set(pose.normal.x, pose.normal.y, pose.normal.z));
       this.dummy.scale.setScalar(ringR);
       this.dummy.updateMatrix();
       this.rings.setMatrixAt(n, this.dummy.matrix);
       this.rings.setColorAt(n, this.color.setHex(tint));
-      this.drawnState.rings.push({ x: site.pos.x, z: site.pos.z, radius: ringR });
+      this.ringCentres[n * 2] = site.pos.x;
+      this.ringCentres[n * 2 + 1] = site.pos.z;
       n++;
     }
     this.rings.count = n;
@@ -502,7 +535,6 @@ export class CabCloseUp {
     // Dome shells: whole at a distance, gone as the eye comes up to the rim; open where the armour is cleared.
     const defs = this.domeDefs;
     const placed = this.domes.count !== defs.length;
-    this.drawnState.domeFades.length = 0;
     let any = false;
     for (let i = 0; i < defs.length; i++) {
       const d = defs[i];
@@ -515,7 +547,6 @@ export class CabCloseUp {
       }
       const fade = domeShellFade(Math.hypot(f.eye.x - d.cx, f.eye.z - d.cz) * f.metresPerUnit, d.radius * f.metresPerUnit);
       this.domeFade.setX(i, fade);
-      this.drawnState.domeFades.push(fade);
       if (fade > 0) any = true;
     }
     if (placed) {
@@ -529,8 +560,19 @@ export class CabCloseUp {
 
   /** The contact shadows to draw on the enamel: in the cab, without HYDRA-1's own (always the first). */
   contactShadows(all: readonly THREE.Vector3[], count: number): { list: readonly THREE.Vector3[]; count: number } {
-    if (!this.cab || count === 0) return { list: all, count };
-    return { list: all.slice(1, count), count: count - 1 };
+    const out = this.shadowsOut;
+    if (!this.cab || count === 0) {
+      out.list = all;
+      out.count = count;
+      return out;
+    }
+    // The same vectors, one along, in a list kept from frame to frame (no copy, no new array).
+    const list = this.shadowList;
+    for (let i = 1; i < count; i++) list[i - 1] = all[i];
+    if (list.length > count - 1) list.length = count - 1;
+    out.list = list;
+    out.count = count - 1;
+    return out;
   }
 
   /**

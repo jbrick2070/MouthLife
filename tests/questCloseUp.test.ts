@@ -131,6 +131,11 @@ describe('the close-up pass on an entity batch', () => {
     const cab = pass.contactShadows(spots, 3);
     expect(cab.count).toBe(2);
     expect(cab.list[0]).toBe(spots[1]);
+    // Frame to frame the same result and list objects are handed back (no new array per frame).
+    const again = pass.contactShadows(spots, 3);
+    expect(again).toBe(cab);
+    expect(again.list).toBe(cab.list);
+    expect(again.list.slice(0, again.count)).toEqual([spots[1], spots[2]]);
   });
 
   it('fades a creature’s ground shadow with it as it nears the eye, in the cab only', () => {
