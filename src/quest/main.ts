@@ -111,7 +111,10 @@ export interface QuestTestHook {
   holdSim(on: boolean): void;
   /** Test only: stops the render clock (effects stay at their current moment) or lets it run. */
   holdVisuals(on: boolean): void;
-  /** Test only: holds the sim and the render clock straight after the step that emits `type`. */
+  /**
+   * Test only: holds the sim and the render clock straight after the step that emits `type`, or, for
+   * `zip:ended`, the step where a Floss Zip lands HYDRA-1.
+   */
   holdOn(type: string): void;
   /** Test only: a fresh run of the mounted city from the Quest save. */
   restartRun(): void;
@@ -586,12 +589,18 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           if (cmd.fireDiscloseRequested) taken.scan++;
         }
         let seen = 0;
-        if (TEST_HOOKS) seen = run.eventCount;
+        let wasZipping = false;
+        if (TEST_HOOKS) {
+          seen = run.eventCount;
+          wasZipping = session.probeZip !== null;
+        }
         session.step(dt, cmd);
         if (TEST_HOOKS) {
           stepsTaken++;
           const fresh = run.eventCount - seen;
-          if (held.on && fresh > 0 && run.events.slice(-fresh).some((e) => e.type === held.on)) {
+          // 'zip:ended' is not a bus event: it is the step where a Floss Zip lands HYDRA-1.
+          const zipEnded = held.on === 'zip:ended' && wasZipping && session.probeZip === null;
+          if (zipEnded || (held.on && fresh > 0 && run.events.slice(-fresh).some((e) => e.type === held.on))) {
             held.on = null;
             held.sim = held.visuals = true;
           }

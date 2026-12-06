@@ -1300,15 +1300,18 @@ async function flossZipCheck(page, label) {
     curvePx.every((q) => q.inView) && seen.length >= 8 && seen.some((k) => sampleIdx[k] < 20) && seen.some((k) => sampleIdx[k] > 20) && missing.length === 0 && beamPx.length > 30 && far <= beamPx.length * 0.02,
     `${seen.length} of ${sampleIdx.length} samples in sight, ${missing.length} with no beam pixel within ${slack.toFixed(1)} px (t, px to the nearest beam pixel: ${sampleIdx.map((_i, k) => fmtSample(k)).join('; ')}); ${beamPx.length} beam pixels, ${far} further than that from the curve (${unitPx.toFixed(1)} px per unit)`,
   );
-  // Let the zip run: HYDRA-1 arrives at the far mouth.
+  // Let the zip run, held again on the step it lands HYDRA-1 (where it is read, before anything after
+  // the landing can move it).
   await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.holdOn('zip:ended');
     window.__MOUTHLIFE_QUEST__.holdVisuals(false);
     window.__MOUTHLIFE_QUEST__.holdSim(false);
   });
-  await until(async () => !(await sim(page)).zipping, 5000);
-  await sitBack(page);
+  await until(async () => (await sim(page)).held.sim, 5000);
   const h = await sim(page);
-  check(`${label}: the zip lands HYDRA-1 at the far mouth`, Math.hypot(h.probe.x - p.to.x, h.probe.z - p.to.z) < 0.6, `probe (${h.probe.x.toFixed(2)}, ${h.probe.z.toFixed(2)}), mouth (${p.to.x}, ${p.to.z})`);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdVisuals(false));
+  await sitBack(page);
+  check(`${label}: the zip lands HYDRA-1 at the far mouth`, !h.zipping && Math.hypot(h.probe.x - p.to.x, h.probe.z - p.to.z) < 0.6, `probe (${h.probe.x.toFixed(2)}, ${h.probe.z.toFixed(2)}), mouth (${p.to.x}, ${p.to.z})`);
 }
 
 /** Every pixel whose colour differs by at least `min` (summed channels) between two screenshots. */
