@@ -1574,6 +1574,14 @@ function checkBuildFiles(dir, { hookExpected }) {
   const withTestCity = files.filter((f) => (bytes[f] ?? '').includes('future_host'));
   check(`${BUILD.dir}/: made-up test city ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withTestCity.length > 0 : withTestCity.length === 0, withTestCity.join(' '));
   check(`${BUILD.dir}/: test hook ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withHook.length > 0 : withHook.length === 0, withHook.join(' '));
+  // What the hook drives (main.ts's TEST_HOOKS statements) goes with it.
+  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth/;
+  const withTestOnly = files.filter((f) => testOnly.test(bytes[f] ?? ''));
+  check(
+    `${BUILD.dir}/: test-only code (hideFloss, throwFrame, throwOnce, frameLog, xrOccluded, holdSim, placeProbe, smartZipMouth) ${hookExpected ? 'present' : 'absent'}`,
+    hookExpected ? withTestOnly.length > 0 : withTestOnly.length === 0,
+    withTestOnly.map((f) => `${f}: ${[...new Set((bytes[f].match(new RegExp(testOnly.source, 'g')) ?? []))].join(',')}`).join(' '),
+  );
   const web = new Set(readdirSync(join(ROOT, 'public')));
   const copied = files.filter((f) => !f.includes('/') && web.has(f));
   check(`${BUILD.dir}/: nothing copied from public/`, copied.length === 0, copied.join(' '));
