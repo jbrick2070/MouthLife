@@ -121,7 +121,7 @@ export function moundPops(
 /** A mound's footprint radius and height (metres) for a cell's density. */
 export function moundSize(density: number): { radius: number; height: number } {
   const t = Math.max(0, Math.min(1, density));
-  return { radius: 0.16 + 0.2 * t, height: 0.035 + 0.09 * t };
+  return { radius: 0.12 + 0.16 * t, height: 0.05 + 0.12 * t };
 }
 
 export interface MoundFrame {
@@ -152,7 +152,14 @@ export class PlaqueMounds {
   constructor() {
     // A low dome, its rim on the enamel; scaled per mound.
     const geo = new THREE.SphereGeometry(1, 14, 5, 0, Math.PI * 2, 0, Math.PI / 2);
-    this.material = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    // A little of their own colour as glow, so they read as the same lit film as the enamel round them
+    // (which has its own lighting) rather than as dark holes in it.
+    this.material = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.32 });
+    // The glow takes each mound's own colour (built-in emissive ignores instance colours).
+    this.material.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= diffuseColor.rgb;');
+    };
+    this.material.customProgramCacheKey = () => 'quest-mound-glow';
     this.mesh = new THREE.InstancedMesh(geo, this.material, MOUND_CAP);
     this.mesh.name = 'quest-plaque-mounds';
     this.mesh.count = 0;
@@ -204,7 +211,7 @@ export class PlaqueMounds {
       this.dummy.updateMatrix();
       this.mesh.setMatrixAt(i, this.dummy.matrix);
       const t = Math.max(0, Math.min(1, (s.density - 0.3) / 0.6));
-      this.mesh.setColorAt(i, this.color.copy(this.film).lerp(this.mature, t).multiplyScalar(0.92 + (s.cell % 5) * 0.03));
+      this.mesh.setColorAt(i, this.color.copy(this.film).lerp(this.mature, 0.15 + 0.35 * t).multiplyScalar(0.95 + (s.cell % 5) * 0.03));
       next.set(s.cell, { x: s.x, z: s.z });
       this.shownCells.add(s.cell);
     }

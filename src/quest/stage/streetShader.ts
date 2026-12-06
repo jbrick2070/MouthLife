@@ -40,7 +40,7 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
   // Quest street detail (src/quest/stage/streetShader.ts): on (1) or off (0); full and none distances (units).
   uniform float uQuestStreet;
   uniform vec2 uQuestNear;
-  #define QS_GRAIN(p) (valueNoise((p) * 23.0) * 0.6 + valueNoise((p) * 61.0 + vec2(3.7, 8.1)) * 0.4)`,
+  #define QS_GRAIN(p) (valueNoise((p) * 9.0) * 0.6 + valueNoise((p) * 23.0 + vec2(3.7, 8.1)) * 0.4)`,
   },
   {
     name: 'ragged edge',
@@ -61,15 +61,19 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
   {
     name: 'fine normal',
     anchor: 'vec3 L1 = keyLightDir(normalize(vec3(0.36, 0.86, 0.35)));',
-    before: /* glsl */ `// Quest: a fine normal on the rim just inside the film, and a faint grain on clean enamel.
+    before: /* glsl */ `// Quest: a fine normal on the rim just inside the film, and a faint grain on clean enamel. Only on
+    // the street's floor and gentle slopes (qsGround): the grain is laid out flat (xz), so on a crown's
+    // steep wall it would streak.
     float qsGrain = 0.5;
+    float qsGround = 0.0;
     if (qsNear > 0.0) {
+      qsGround = qsNear * smoothstep(0.55, 0.85, N.y);
       vec2 qp = vWorldPos.xz;
       qsGrain = QS_GRAIN(qp);
-      float qgx = QS_GRAIN(qp + vec2(0.02, 0.0)) - qsGrain;
-      float qgz = QS_GRAIN(qp + vec2(0.0, 0.02)) - qsGrain;
+      float qgx = QS_GRAIN(qp + vec2(0.03, 0.0)) - qsGrain;
+      float qgz = QS_GRAIN(qp + vec2(0.0, 0.03)) - qsGrain;
       float qRim = cleanEdge * (1.0 - smoothstep(0.16, 0.42, rawPlaque));
-      N = safeUnit(N - vec3(qgx, 0.0, qgz) * (0.7 * (1.0 - plaqueMask) + 5.0 * qRim) * qsNear);
+      N = safeUnit(N - vec3(qgx, 0.0, qgz) * (0.3 * (1.0 - plaqueMask) + 3.0 * qRim) * qsGround);
     }
     `,
   },
@@ -77,9 +81,9 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
     name: 'grain',
     anchor: 'vec3 baseColor = mix(cleanEnamel, plaqueLit, plaqueMask);',
     before: /* glsl */ `// Quest: enamel grain in the colour (and a little in the film).
-    if (qsNear > 0.0) {
-      cleanEnamel *= 1.0 + (qsGrain - 0.5) * 0.22 * qsNear;
-      plaqueLit *= 1.0 + (qsGrain - 0.5) * 0.12 * qsNear;
+    if (qsGround > 0.0) {
+      cleanEnamel *= 1.0 + (qsGrain - 0.5) * 0.14 * qsGround;
+      plaqueLit *= 1.0 + (qsGrain - 0.5) * 0.1 * qsGround;
     }
     `,
   },
@@ -88,10 +92,10 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
     anchor: 'float spec = mix(cleanSpec1 + cleanSpec2 + cleanSpecBounce + cleanSheen, dullSpec, plaqueMask);',
     after: /* glsl */ `
     // Quest: clean enamel is wet and glassy (a tight glint broken by the grain); film is rough and dull.
-    if (qsNear > 0.0) {
-      float qsClean = pow(max(dot(N, H1), 0.0), 160.0) * (0.5 + 0.9 * qsGrain) + cleanSheen * 0.6;
+    if (qsGround > 0.0) {
+      float qsClean = pow(max(dot(N, H1), 0.0), 120.0) * (0.35 + 0.6 * qsGrain) + cleanSheen * 0.4;
       float qsFilm = pow(max(dot(N, H1), 0.0), 5.0) * 0.05;
-      spec = mix(spec, mix(spec + qsClean, qsFilm, plaqueMask), qsNear);
+      spec = mix(spec, mix(spec + qsClean, qsFilm, plaqueMask), qsGround);
     }`,
   },
 ];

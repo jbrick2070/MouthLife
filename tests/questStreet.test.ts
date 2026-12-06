@@ -70,6 +70,6 @@ describe('enamel street patch: anchor guard', () => {
     expect(patched).toContain('if (uQuestStreet > 0.5 && uDetail > 0 && uGlobalSmoothnessOverride < 0.0)');
     // Every Quest block after the gate is behind qsNear > 0.0.
     const blocks = ENAMEL_STREET_PATCHES.slice(2).map((p) => `${p.before ?? ''}${p.after ?? ''}`);
-    for (const b of blocks) expect(b).toContain('if (qsNear > 0.0)');
+    for (const b of blocks) expect(b).toMatch(/if \(qs(Near|Ground) > 0\.0\)/);
   });
 });
