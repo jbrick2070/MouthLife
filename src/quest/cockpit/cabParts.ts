@@ -73,10 +73,15 @@ export function buildShelf(D: ShelfSpec): PiecesByKind {
   const depth = D.backZ - D.frontZ - R;
   // The slab behind the round, its top the shelf's top; the round's top meets it and its front is the shelf's front edge.
   out.gloss.push({ name: 'cab-dash', color: HYDRA_COLORS.hull, livery: 'shelf', geometry: placed(new THREE.BoxGeometry(D.halfWidth * 2, 2 * R, depth), { x: 0, y: D.topY - R, z: D.frontZ + R + depth / 2 }) });
-  const round = new THREE.CylinderGeometry(R, R, D.halfWidth * 2, 12, 1, false, Math.PI, Math.PI);
+  // The round is the front half of a cylinder along x: a cylinder's vertex is (r sin θ, y, r cos θ), so
+  // θ from π/2 to 3π/2 is the half with z <= 0 (forward), and the turn about z stands its axis along x.
+  // It spans the slab's full height (2R), its top meets the slab's top and its front is the shelf's front.
+  const round = new THREE.CylinderGeometry(R, R, D.halfWidth * 2, 12, 1, false, Math.PI / 2, Math.PI);
   out.gloss.push({ name: 'cab-dash', color: HYDRA_COLORS.hull, geometry: placed(round, { x: 0, y: D.topY - R, z: D.frontZ + R }, new THREE.Euler(0, 0, Math.PI / 2)) });
-  out.satin.push({ name: 'cab-dash-trim', color: HYDRA_COLORS.trim, geometry: placed(new THREE.BoxGeometry(D.halfWidth * 2, 0.015, 0.02), { x: 0, y: D.topY + 0.004, z: D.frontZ + 0.01 }) });
-  out.rubber.push({ name: 'cab-grip', color: GRIP_COLOR, geometry: placed(new THREE.BoxGeometry(D.halfWidth * 2 - 0.12, 0.003, 0.035), { x: 0, y: D.topY + 0.0015, z: D.frontZ + 0.045 }) });
+  // The trim strip sits along the crest, where the round meets the slab's top (sunk a little into both).
+  out.satin.push({ name: 'cab-dash-trim', color: HYDRA_COLORS.trim, geometry: placed(new THREE.BoxGeometry(D.halfWidth * 2, 0.015, 0.02), { x: 0, y: D.topY + 0.004, z: D.frontZ + R }) });
+  // The grip tape lies on the slab's top, just behind the trim.
+  out.rubber.push({ name: 'cab-grip', color: GRIP_COLOR, geometry: placed(new THREE.BoxGeometry(D.halfWidth * 2 - 0.12, 0.003, 0.035), { x: 0, y: D.topY + 0.0015, z: D.frontZ + R + 0.03 }) });
   return out;
 }
 

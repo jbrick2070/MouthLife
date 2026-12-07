@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CabShell, DASH_SHELF } from '../src/quest/cockpit/CabShell';
 import { CabPaint } from '../src/quest/cockpit/cabMaterials';
 import { LIVERY_PX, LIVERY_UV, liveryPixels } from '../src/quest/cockpit/cabLivery';
-import { bezelRims, buildBinnacle, buildCabBody, buildFrame, buildShelf, buildTub, GOAL_CARD, joinPieces, partAt, partTriangles, type PiecesByKind } from '../src/quest/cockpit/cabParts';
+import { bezelRims, buildBinnacle, buildCabBody, buildFrame, buildShelf, buildTub, GOAL_CARD, joinPieces, partAt, partTriangles, SHELF_ROUND, type PiecesByKind } from '../src/quest/cockpit/cabParts';
 
 // Graphics sprint G1.3: the cab's static shell merged into one mesh per paint, still naming each part
 // by triangle; the dash binnacle round the cards, kept out of the bristles' sight line; the livery atlas.
@@ -155,6 +155,53 @@ describe('the merged shell (G1.3)', () => {
     }
     shell.dispose();
     for (const n of counts.values()) expect(n).toBe(1);
+  });
+});
+
+describe('the shelf\'s rounded front edge (G1 fix)', () => {
+  const shelf = buildShelf(D);
+  const R = SHELF_ROUND;
+  const boxOf = (g: THREE.BufferGeometry) => {
+    g.computeBoundingBox();
+    return g.boundingBox!;
+  };
+  // The slab is the box with the livery; the round is the other gloss piece.
+  const slab = shelf.gloss.find((p) => p.livery === 'shelf')!;
+  const round = shelf.gloss.find((p) => p.name === 'cab-dash' && p !== slab)!;
+  const trim = shelf.satin.find((p) => p.name === 'cab-dash-trim')!;
+  const grip = shelf.rubber.find((p) => p.name === 'cab-grip')!;
+
+  it('is the front half of the cylinder: its top is the shelf top and its front is the shelf front', () => {
+    const b = boxOf(round.geometry);
+    expect(Math.abs(b.max.y - D.topY)).toBeLessThan(0.001);
+    expect(Math.abs(b.min.z - D.frontZ)).toBeLessThan(0.001);
+    // It spans the slab's height and reaches back exactly to the slab's front face.
+    const s = boxOf(slab.geometry);
+    expect(Math.abs(b.min.y - s.min.y)).toBeLessThan(0.001);
+    expect(Math.abs(b.max.z - s.min.z)).toBeLessThan(0.001);
+    expect(Math.abs(s.max.y - D.topY)).toBeLessThan(0.001);
+    // Its middle height is at the shelf front, and its points at the shelf top are at the slab's front face.
+    const pos = round.geometry.getAttribute('position');
+    const v = new THREE.Vector3();
+    let midFront = Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i);
+      if (Math.abs(v.y - (D.topY - R)) < 1e-6) midFront = Math.min(midFront, v.z);
+      if (Math.abs(v.y - D.topY) < 1e-6) expect(Math.abs(v.z - (D.frontZ + R))).toBeLessThan(0.001);
+    }
+    expect(Math.abs(midFront - D.frontZ)).toBeLessThan(0.001);
+  });
+
+  it('carries the trim on its crest and the grip tape on the slab, nothing in front of the shelf', () => {
+    const t = boxOf(trim.geometry);
+    const surfaceY = (z: number) => D.topY - R + Math.sqrt(Math.max(0, R * R - (z - (D.frontZ + R)) ** 2));
+    // The trim's underside is at or below the round's surface across its depth: it rests on the edge.
+    for (const z of [t.min.z, (t.min.z + t.max.z) / 2, Math.min(t.max.z, D.frontZ + R)]) expect(t.min.y).toBeLessThanOrEqual(surfaceY(z) + 1e-6);
+    expect(t.min.z).toBeGreaterThanOrEqual(D.frontZ - 1e-6);
+    const g = boxOf(grip.geometry);
+    expect(Math.abs(g.min.y - D.topY)).toBeLessThan(0.001);
+    expect(g.min.z).toBeGreaterThanOrEqual(D.frontZ + R - 1e-6);
+    expect(g.min.z).toBeGreaterThanOrEqual(t.max.z - 1e-6);
   });
 });
 

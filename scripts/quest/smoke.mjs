@@ -2110,11 +2110,12 @@ async function cabParkedChecks(page, label) {
     Math.hypot(mid.x - c.seatEye.x, mid.y - c.seatEye.y, mid.z - c.seatEye.z) < 0.01 && Math.abs((mid.y - ground) * c.metresPerUnit - 1) < 0.01,
     `mid eye (${mid.x.toFixed(3)}, ${mid.y.toFixed(3)}, ${mid.z.toFixed(3)}), ground ${ground.toFixed(3)}`,
   );
-  // The shell and the dash: the dash's corners, the dash shelf's front edge and the boom's collar in both eyes.
+  // The shell and the dash: the dash shelf's trim line and the dash's corners in both eyes. The trim runs
+  // along the crest of the shelf's rounded front edge (DASH_SHELF topY, frontZ + SHELF_ROUND 0.03).
   const shellPts = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabToWorld([
-    { x: 0, y: -0.5, z: -0.44 },
-    { x: -0.3, y: -0.5, z: -0.44 },
-    { x: 0.3, y: -0.5, z: -0.44 },
+    { x: 0, y: -0.5, z: -0.41 },
+    { x: -0.3, y: -0.5, z: -0.41 },
+    { x: 0.3, y: -0.5, z: -0.41 },
   ]));
   const dash = st.dash;
   const shellEyes = await bothEyes(page, [...shellPts, ...dash.corners, ...dash.gaugeCorners]);
@@ -2122,7 +2123,7 @@ async function cabParkedChecks(page, label) {
   const png = await shoot(page, 'cab-parked');
   const shelfPx = toPx(shellEyes[0].ndc[0]);
   const [shelf] = await measure(page, png, [box({ x: shelfPx.x, y: shelfPx.y - 3 }, 2)]);
-  check(`${label}: on screen, the dash shelf's trim (HYDRA-1's cyan) where its front edge projects`, shelf.mean[2] > shelf.mean[0] + 40 && shelf.mean[1] > 90, `rgb(${shelf.mean})`);
+  check(`${label}: on screen, the dash shelf's trim (HYDRA-1's cyan) along the crest of its rounded front edge`, shelf.mean[2] > shelf.mean[0] + 40 && shelf.mean[1] > 90, `rgb(${shelf.mean})`);
   const dashPx = shellEyes[0].ndc.slice(3, 7).map(toPx);
   const dashBox = { x0: Math.min(...dashPx.map((p) => p.x)), y0: Math.min(...dashPx.map((p) => p.y)), x1: Math.max(...dashPx.map((p) => p.x)), y1: Math.max(...dashPx.map((p) => p.y)) };
   const goalBox = await eyeBox(page, panelPoints(dash.corners, dash.boxes.goal), 2);
