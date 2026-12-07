@@ -17,9 +17,9 @@ import { cityChoice, cityChoices } from './cities';
 import type { AABB2D } from '../engine/types';
 import type { WorldSession } from '../engine/sim/WorldSession';
 import { CabMotion, type CabArrival } from './cockpit/cabMotion';
-import { CabShell, type GlassMode } from './cockpit/CabShell';
+import { CabShell, DASH_SHELF, type GlassMode } from './cockpit/CabShell';
 import { LAMPS, starOutline } from './cockpit/cabLamps';
-import { bezelRims, GAUGE_CARD, GOAL_CARD, partTriangles } from './cockpit/cabParts';
+import { bezelRims, binnacleStruts, GAUGE_CARD, GOAL_CARD, partTriangles, STRUT_RADIUS } from './cockpit/cabParts';
 import { flatMatcapPixels, LAMBERT_GLOW, matcapTexture, patchMatcap, type MatcapKind } from './cockpit/cabMaterials';
 import { ease, leanFade, vignetteTarget, VIGNETTE_TIME_CONSTANT_SEC } from './cockpit/comfort';
 import { AIM_REACH_M, aimWalls, flossStepCommand, reticleFor, type AimRay, type Reticle } from './cockpit/reticle';
@@ -285,6 +285,13 @@ export interface QuestTestHook {
   hideLayer(name: QuestTestLayer, on: boolean): void;
   /** Live burst and spark particles (not ambient motes): their slot, position (cartridge units) and size. */
   liveSparks(): { slot: number; x: number; y: number; z: number; size: number }[];
+  /**
+   * G1 fix: the bristles' sweep fan (the translucent field round the tufts) as world points across its
+   * surface, at its widest while scrubbing (the fan wobbles out to 1.16 of its length), for clearance checks.
+   */
+  bristleFieldPoints(): Vec3[];
+  /** G1 fix: each binnacle strut's axis ends (world) and its rod's radius (cartridge units). */
+  binnacleStrutAxes(): { from: Vec3; to: Vec3; radius: number }[];
   /** Test only: draws only the particle in this slot (every other spark and mote left out), or all again (null). */
   soloSpark(slot: number | null): void;
   /** Test only: leaves bristle tuft `i` out of the picture (every other tuft drawn), or all drawn again (null). */
@@ -2217,6 +2224,45 @@ if (TEST_HOOKS) {
       slots.forEach((p, slot) => {
         if (p.active && !p.ambient) out.push({ slot, x: p.x, y: p.y, z: p.z, size: p.size });
       });
+      return out;
+    },
+    binnacleStrutAxes() {
+      scene.updateMatrixWorld(true);
+      const scale = cabFrame.getWorldScale(new THREE.Vector3()).x;
+      return binnacleStruts(DASH_SHELF).map(({ from, to }) => ({ from: v3(cabFrame.localToWorld(from.clone())), to: v3(cabFrame.localToWorld(to.clone())), radius: STRUT_RADIUS * scale }));
+    },
+    bristleFieldPoints() {
+      const arc = (stage.entities as unknown as { bristleArcMesh: THREE.Mesh }).bristleArcMesh;
+      arc.updateWorldMatrix(true, false);
+      const parent = arc.parent ? arc.parent.matrixWorld : new THREE.Matrix4();
+      const widest = new THREE.Matrix4().compose(arc.position, arc.quaternion, new THREE.Vector3(arc.scale.x, arc.scale.y, 1.16));
+      const m = parent.clone().multiply(widest);
+      // Points across the fan's surface (not only its outline): a check keeps the ones an eye can see.
+      // The fan is a flat ring sector (RingGeometry turned flat): its radii and angles from its vertices.
+      const pos = arc.geometry.getAttribute('position');
+      const p = new THREE.Vector3();
+      let rMin = Infinity;
+      let rMax = 0;
+      let aMin = Infinity;
+      let aMax = -Infinity;
+      for (let i = 0; i < pos.count; i++) {
+        p.fromBufferAttribute(pos, i);
+        const r = Math.hypot(p.x, p.z);
+        rMin = Math.min(rMin, r);
+        rMax = Math.max(rMax, r);
+        const a = Math.atan2(p.z, p.x);
+        aMin = Math.min(aMin, a);
+        aMax = Math.max(aMax, a);
+      }
+      const y = pos.getY(0);
+      const out: Vec3[] = [];
+      for (let i = 0; i <= 10; i++) {
+        for (let j = 0; j <= 24; j++) {
+          const r = rMin + ((rMax - rMin) * i) / 10;
+          const a = aMin + ((aMax - aMin) * j) / 24;
+          out.push(v3(p.set(Math.cos(a) * r, y, Math.sin(a) * r).applyMatrix4(m)));
+        }
+      }
       return out;
     },
     hideTuft(i: number | null) {

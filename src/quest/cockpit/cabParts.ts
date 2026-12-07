@@ -181,22 +181,42 @@ function frameCard(card: CardSpec, out: PiecesByKind): void {
   }
 }
 
-/** Where the binnacle's struts stand on the shelf (cab frame): out to the sides of the brush's column. */
+/** The binnacle struts' radius (metres). */
+export const STRUT_RADIUS = 0.007;
+/** How high up the pillars the binnacle's side struts meet them (cab frame y, metres). */
+export const STRUT_PILLAR_Y = -0.02;
+
+/** A point on a pillar (side −1 or 1) at height y (cab frame): the pillars run from the shelf's corners to the roof ring. */
+export function pillarAt(D: ShelfSpec, side: number, y: number, roofY = 0.4): THREE.Vector3 {
+  const foot = new THREE.Vector3(side * (D.halfWidth - 0.03), D.topY, D.frontZ + 0.03);
+  const top = new THREE.Vector3(side * 0.5, roofY, -0.3);
+  return foot.lerp(top, (y - D.topY) / (roofY - D.topY));
+}
+
+/**
+ * The binnacle's struts (cab frame). The cards hang between the pillars: a bracket from the goal card's
+ * left side and one from the gauges card's right side, each from the upper part of its frame's back (so
+ * leaning in, the root stays behind the card), run out to the pillar on that side well above the shelf. Every strut stays out to the sides of the cards and above the
+ * bristles' field below them, at the seat and leaning in: nothing crosses the bristles' view.
+ */
 export function binnacleStruts(D: ShelfSpec): { from: THREE.Vector3; to: THREE.Vector3 }[] {
   const B = BINNACLE;
   const g = GOAL_CARD;
-  const gw = g.width / 2 + B.margin - 0.02;
-  const foot = (x: number) => new THREE.Vector3(x, D.topY, D.frontZ + 0.06);
-  const struts = [-1, 1].map((s) => ({ from: onCard(g, s * gw, -(g.height / 2 + g.bottomMargin), -B.back - B.plate / 2), to: foot(s * 0.29) }));
   const c = GAUGE_CARD;
-  const top = onCard(c, 0, -(c.height / 2 + c.bottomMargin), -B.back - B.plate / 2);
-  struts.push({ from: top, to: foot(top.x) });
-  return struts;
+  const back = -B.back - B.plate / 2;
+  const goalSide = g.width / 2 + B.margin - 0.006;
+  const gaugeSide = c.width / 2 + B.margin - 0.006;
+  return [
+    { from: onCard(g, -goalSide, g.height / 2 - 0.02, back), to: pillarAt(D, -1, STRUT_PILLAR_Y) },
+    { from: onCard(c, gaugeSide, c.height / 2 - 0.02, back), to: pillarAt(D, 1, STRUT_PILLAR_Y) },
+    // No strut between the cards: any rod there crosses the bristles' field at a lean (G1 fix), and
+    // the two frames already meet where the gauges card overlaps the goal card.
+  ];
 }
 
 /**
  * The dash binnacle: a frame round the goal card and one round the gauges, a hood over the gauges (where
- * the status jewels sit, G1.4), and slim struts down to the shelf.
+ * the status jewels sit, G1.4), and slim struts out to the pillars.
  */
 export function buildBinnacle(D: ShelfSpec): PiecesByKind {
   const out = kinds();
@@ -208,7 +228,7 @@ export function buildBinnacle(D: ShelfSpec): PiecesByKind {
     .translate(0, c.height / 2 + BINNACLE.margin + 0.004, 0.012)
     .applyMatrix4(cardMatrix(c));
   out.gloss.push({ name: 'cab-gauge-hood', color: HYDRA_COLORS.hull, geometry: hood });
-  for (const s of binnacleStruts(D)) out.rubber.push({ name: 'cab-binnacle-strut', color: HYDRA_COLORS.strut, geometry: rodGeometry(s.from, s.to, 0.007, 8) });
+  for (const s of binnacleStruts(D)) out.rubber.push({ name: 'cab-binnacle-strut', color: HYDRA_COLORS.strut, geometry: rodGeometry(s.from, s.to, STRUT_RADIUS, 8) });
   return out;
 }
 

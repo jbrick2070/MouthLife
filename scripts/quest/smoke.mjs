@@ -1675,7 +1675,7 @@ function checkBuildFiles(dir, { hookExpected }) {
   check(`${BUILD.dir}/: made-up test city ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withTestCity.length > 0 : withTestCity.length === 0, withTestCity.join(' '));
   check(`${BUILD.dir}/: test hook ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withHook.length > 0 : withHook.length === 0, withHook.join(' '));
   // What the hook drives (main.ts's TEST_HOOKS statements) goes with it.
-  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint|cabLivery|cabBezel|lampState|lampFlash|setSurge|haloFootprint|cabLamps|cabHalos|controlState|controlPoints|cabControls/;
+  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint|cabLivery|cabBezel|lampState|lampFlash|setSurge|haloFootprint|cabLamps|cabHalos|controlState|controlPoints|cabControls|bristleFieldPoints|binnacleStrutAxes/;
   const withTestOnly = files.filter((f) => testOnly.test(bytes[f] ?? ''));
   check(
     `${BUILD.dir}/: test-only code (hideFloss, throwFrame, throwOnce, frameLog, xrOccluded, holdSim, placeProbe, smartZipMouth) ${hookExpected ? 'present' : 'absent'}`,
@@ -4390,8 +4390,119 @@ async function cabBodyChecks(page, label) {
     seen[0] >= 6 && seen[1] >= 6 && failedEdges === 0,
     `${seen[0]} edges seen by the left eye, ${seen[1]} by the right; ${failedEdges} edges short of ${Math.round(BEZEL_EDGE_SHARE * 100)}% changed by ${BEZEL_MIN_CHANGE}+: ${notes.join(', ')}`,
   );
+  // G1 fix: the binnacle's struts stay out of the bristles' field: in both eyes, at the seat and at a
+  // lean either way, no strut's projected outline meets the outline of the tufts' sweep fan (the
+  // translucent field round them, at its widest while scrubbing) or of any tuft.
+  const strutNotes = [];
+  const strutOverlaps = [];
+  for (const [name, head] of [
+    ['the seat', CAB_HEAD],
+    ['a lean right', { ...CAB_HEAD, z: CAB_HEAD.z - 0.3, x: 0.12, pitch: -0.35 }],
+    ['a lean left', { ...CAB_HEAD, z: CAB_HEAD.z - 0.3, x: -0.12, pitch: -0.35 }],
+  ]) {
+    await setHead(page, head, 4);
+    const r = await strutClearance(page);
+    strutOverlaps.push(...r.overlaps.map((o) => `${name}: ${o}`));
+    strutNotes.push(`${name}: closest ${r.closest.map((c, e) => `${e ? 'R' : 'L'} ${c.toFixed(0)} px`).join(', ')} (fan points seen ${r.seen.join('/')} of ${FAN_POINTS})`);
+  }
+  check(`${label}: the binnacle's struts stay outside the bristles' field (the sweep fan at its widest, and every tuft) in both eyes, at the seat and at a lean either way`, strutOverlaps.length === 0, strutOverlaps.length ? strutOverlaps.join('; ') : strutNotes.join('; '));
   await setHead(page, CAB_HEAD);
 }
+
+/**
+ * The binnacle struts against the bristles' field in both eyes at the current head pose. The field is
+ * the tufts' sweep fan (at its widest while scrubbing) as the eye sees it: its points in view, not behind
+ * the cab's shell, not under a dash card (the cards draw over everything). A strut is sampled along its
+ * axis; a sample counts where the eye sees it: in view, not under a card, not behind another part of
+ * the shell. Returns every seen strut sample inside the field's outline or a tuft's silhouette, and per
+ * eye the smallest gap in pixels from a seen strut sample to the field's outline.
+ */
+const FAN_POINTS = 11 * 25;
+async function strutClearance(page) {
+  const st = await cabState(page);
+  const struts = await q2(page, () => window.__MOUTHLIFE_QUEST__.binnacleStrutAxes());
+  const fieldAll = await q2(page, () => window.__MOUTHLIFE_QUEST__.bristleFieldPoints());
+  const tufts = await q2(page, () => window.__MOUTHLIFE_QUEST__.tuftPoints());
+  const [o, ox] = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabToWorld([{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }]));
+  const l = Math.hypot(ox.x - o.x, ox.y - o.y, ox.z - o.z);
+  const R = { x: (ox.x - o.x) / l, y: (ox.y - o.y) / l, z: (ox.z - o.z) / l };
+  const side = (p, r, k) => ({ x: p.x + R.x * r * k, y: p.y + R.y * r * k, z: p.z + R.z * r * k });
+  const sil = tufts.map((t) => [side(t.root, t.radius, -1), side(t.root, t.radius, 1), side(t.tip, t.tipRadius, 1), side(t.tip, t.tipRadius, -1)]);
+  const samples = struts.flatMap((s, i) => Array.from({ length: 41 }, (_v, k) => ({ i, p: { x: s.from.x + ((s.to.x - s.from.x) * k) / 40, y: s.from.y + ((s.to.y - s.from.y) * k) / 40, z: s.from.z + ((s.to.z - s.from.z) * k) / 40 } })));
+  const pts = [...samples.map((s) => s.p), ...fieldAll, ...sil.flat(), ...st.dash.corners, ...st.dash.gaugeCorners];
+  const eyes = await bothEyes(page, pts);
+  const hits = await q2(page, (p) => [0, 1].map((e) => window.__MOUTHLIFE_QUEST__.xrFirstHit(p, e)), [...samples.map((s) => s.p), ...fieldAll]);
+  const radius = struts[0]?.radius ?? 0;
+  const overlaps = [];
+  const closest = [];
+  const seen = [];
+  for (let e = 0; e < 2; e++) {
+    const ndc = eyes[e].ndc;
+    const px = ndc.map(toPx);
+    const nS = samples.length;
+    const nF = fieldAll.length;
+    const off = nS + nF;
+    const silHulls = sil.map((_t, j) => hull(px.slice(off + j * 4, off + j * 4 + 4)));
+    const cards = [hull(px.slice(off + sil.length * 4, off + sil.length * 4 + 4)), hull(px.slice(off + sil.length * 4 + 4, off + sil.length * 4 + 8))];
+    const underCard = (q) => cards.some((c) => insideConvex(c, q));
+    const fieldPx = [];
+    for (let k = 0; k < nF; k++) {
+      const h = hits[e][nS + k];
+      if (inNdc(ndc[nS + k]) && (h === null || !h.cab) && !underCard(px[nS + k])) fieldPx.push(px[nS + k]);
+    }
+    seen.push(fieldPx.length);
+    if (fieldPx.length < 3) {
+      overlaps.push(`${e ? 'R' : 'L'}: the sweep fan not seen (${fieldPx.length} points)`);
+      closest.push(NaN);
+      continue;
+    }
+    const fieldHull = hull(fieldPx);
+    let near = Infinity;
+    for (let k = 0; k < nS; k++) {
+      const h = hits[e][k];
+      // Seen: in view, not under a card, and the eye's ray meets nothing of the shell before the strut itself.
+      const hidden = h !== null && h.cab && h.name !== 'cab-binnacle-strut' && h.gap > radius * 2;
+      if (!inNdc(ndc[k]) || underCard(px[k]) || hidden) continue;
+      const q = px[k];
+      if (insideConvex(fieldHull, q)) overlaps.push(`${e ? 'R' : 'L'} strut ${samples[k].i} over the sweep fan at (${q.x.toFixed(0)}, ${q.y.toFixed(0)})`);
+      silHulls.forEach((t, j) => insideConvex(t, q) && overlaps.push(`${e ? 'R' : 'L'} strut ${samples[k].i} over tuft ${j}`));
+      near = Math.min(near, distToPoly(fieldHull, q));
+    }
+    closest.push(near);
+  }
+  // One line per strut and eye is enough to read.
+  return { overlaps: [...new Set(overlaps.map((x) => x.replace(/ at \(.*\)$/, '')))].map((x) => overlaps.find((y) => y.startsWith(x))), closest, seen };
+}
+
+/** Whether a point lies inside a convex polygon (either winding). */
+function insideConvex(poly, q) {
+  let sign = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const c = (b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x);
+    if (c === 0) continue;
+    if (sign === 0) sign = Math.sign(c);
+    else if (Math.sign(c) !== sign) return false;
+  }
+  return true;
+}
+
+/** A point's distance to a convex polygon's outline (0 inside). */
+function distToPoly(poly, p) {
+  if (insideConvex(poly, p)) return 0;
+  let best = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const q = poly[i];
+    const r = poly[(i + 1) % poly.length];
+    const dx = r.x - q.x;
+    const dy = r.y - q.y;
+    const t = Math.max(0, Math.min(1, ((p.x - q.x) * dx + (p.y - q.y) * dy) / (dx * dx + dy * dy || 1)));
+    best = Math.min(best, Math.hypot(p.x - (q.x + dx * t), p.y - (q.y + dy * t)));
+  }
+  return best;
+}
+
 
 // ---- G1.4: HYDRA-1's lamps: the antenna star, the halos, the jewels ----
 
