@@ -3085,8 +3085,13 @@ async function cabGraphicsChecks(page, label) {
   await xrFrames(page, 3);
   const msaa = await q2(page, () => window.__MOUTHLIFE_QUEST__.xrMsaa);
   const askedAa = msaa && msaa.contextAntialias === true && (msaa.path === 'projection layer' || (inits?.length && inits[inits.length - 1].antialias !== false && msaa.layerAntialias === true));
-  const seenSamples = msaa ? msaa.samples : 0;
-  const msaaText = msaa ? `${msaa.path}, context antialias ${msaa.contextAntialias}, layer antialias ${msaa.layerAntialias}, drawn into ${msaa.framebuffer} with SAMPLES ${msaa.samples}: ${seenSamples >= 4 ? `${seenSamples} samples seen during the XR draw` : 'MSAA configured, effective samples unverified under IWER'}` : 'not read';
+  // Under IWER the base layer's framebuffer is the page canvas's own (the default framebuffer), so its
+  // SAMPLES is the canvas context's antialias, not a headset layer's: the effective headset samples
+  // stay unverified. Only a drawn-into framebuffer of the session's own could say more.
+  const own = msaa && msaa.framebuffer !== 'default';
+  const msaaText = msaa
+    ? `${msaa.path}, context antialias ${msaa.contextAntialias}, layer antialias ${msaa.layerAntialias}: ${own ? `drawn into the session's ${msaa.framebuffer} framebuffer with SAMPLES ${msaa.samples}` : `MSAA configured; effective headset samples unverified under IWER (default framebuffer, canvas context AA reads ${msaa.samples})`}`
+    : 'not read';
   msaaReport.push({ label, text: msaaText });
   check(`${label}: MSAA asked for on the session's layer path (effective samples reported, not passed on)`, Boolean(askedAa), msaaText);
   check(`${label}: high fixed foveation handed to three.js, the cab drawn at detail 1`, g.foveation === 1 && g.xrFoveation === 1 && g.detail === 1 && g.detailDrawn === 1, JSON.stringify(g));
