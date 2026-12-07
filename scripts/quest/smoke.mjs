@@ -5340,13 +5340,19 @@ async function main() {
   for (const r of prewarmReport) console.log(`\nPrewarm (${r.label}): ${r.afterMount} programs after the session's prewarm, ${r.afterTour} after the tour; ${r.steps.map((x) => `${x.name} ${x.links}/${x.uploads}/${x.fresh}`).join(', ')} (links/first uploads/new programs)`);
   for (const m of msaaReport) console.log(`MSAA (${m.label}): ${m.text}`);
   for (const r of starReport) console.log(`Star (${r.label}): ${r.text}`);
-  // G1.0: the hard budget, in every run with the hook that reaches the cab's budget round.
-  if (RUN !== 'dist' && (!ONLY || ONLY === 'budget')) {
-    const seen = BUDGET_POSES.map((p) => budgetRows.find((b) => b.pose === p));
-    check(`budget: all four pinned rows read (${BUDGET_POSES.join(', ')})`, seen.every(Boolean), `${budgetRows.length} rows`);
-    for (const b of seen.filter(Boolean)) {
+  // G1.0: the hard budget, in every run with the hook. The runs that reach the cab's budget round (a full
+  // run, --only budget, --only cab) must read all four pinned rows; --only street and the other blocks
+  // read none. Every row read, in any run, is held to the budget.
+  if (RUN !== 'dist') {
+    const expected = !ONLY || ONLY === 'budget' || ONLY === 'cab' ? BUDGET_POSES : [];
+    if (expected.length) {
+      const seen = expected.map((p) => budgetRows.find((b) => b.pose === p));
+      check(`budget: all ${expected.length} pinned rows read (${expected.join(', ')})`, seen.every(Boolean), `${budgetRows.length} rows`);
+    }
+    for (const b of budgetRows) {
       check(`budget: ${b.pose}: at most ${BUDGET_MAX.calls} calls and ${BUDGET_MAX.triangles} triangles per stereo frame`, b.calls <= BUDGET_MAX.calls && b.triangles <= BUDGET_MAX.triangles, `${b.calls} calls, ${b.triangles} triangles, ${b.mounds} mounds`);
     }
+    if (!expected.length && !budgetRows.length) console.log(`(budget: --only ${ONLY} reads no budget rows; none expected)`);
   }
   const failed = results.filter((r) => !r.ok);
   // A run of one block (--only) is not the check: it prints PARTIAL, never PASS, though it still exits 0
