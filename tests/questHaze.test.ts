@@ -15,6 +15,7 @@ import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
 const TORONTO = PLAYABLE_CARTRIDGES.world_1;
 const sky = new CabSkyline(TORONTO, new CitySkylineBackdrop(TORONTO));
+const src = { footFaces: sky.footFaces, baseY: CAB_SKYLINE_PLACE.baseY, skyZ: CAB_SKYLINE_PLACE.skyZ, skyTops: sky.skyTops };
 
 /** The seats closest to Toronto's skyline the smoke measures (eye, cartridge units). */
 const CLOSE_EYES = [
@@ -248,6 +249,34 @@ describe('horizon haze: the mesh', () => {
     const before = pos.getY(0);
     haze.update(CLOSE_EYES[1]);
     expect(pos.getY(0)).not.toBeCloseTo(before, 3);
+    haze.dispose();
+  });
+
+  it('lays its strips out in place each frame: the same strip, column and height objects, the heights a fresh layout gives', () => {
+    const haze = buildHorizonHaze(sky, TORONTO.palette.skyHorizonHex);
+    const strips = haze.strips;
+    const columns = strips.map((st) => st.columns);
+    const cols = strips.flatMap((st) => st.columns);
+    const ys = cols.map((c) => c.y);
+    const pos = haze.mesh.geometry.getAttribute('position');
+    for (const eye of [START_EYE, ...CLOSE_EYES]) {
+      haze.update(eye);
+      // The allocating form (a new layout every frame, as hazeStrips gives) fails each of these.
+      expect(haze.strips).toBe(strips);
+      strips.forEach((st, i) => expect(st.columns).toBe(columns[i]));
+      haze.strips.flatMap((st) => st.columns).forEach((c, i) => {
+        expect(c).toBe(cols[i]);
+        expect(c.y).toBe(ys[i]);
+      });
+      const fresh = hazeStrips(src, eye).flatMap((st) => st.columns);
+      expect(fresh).toHaveLength(cols.length);
+      fresh.forEach((c, i) => {
+        for (let r = 0; r < 3; r++) {
+          expect(cols[i].y[r]).toBeCloseTo(c.y[r], 9);
+          expect(pos.getY(i * 3 + r)).toBeCloseTo(c.y[r], 4);
+        }
+      });
+    }
     haze.dispose();
   });
 

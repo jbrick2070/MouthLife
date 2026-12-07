@@ -106,37 +106,51 @@ export function footColumns(faces: HazeSource['footFaces']): { x: number; z: num
 }
 
 /**
- * The strips for an eye (pure: the mesh and the tests share it): the foot band along the blocks' faces,
- * and an edge for each district sky (a city whose drawing has no district skies gets the foot band
- * alone). Empty without a drawing.
+ * The strips' shape (pure): the foot band along the blocks' faces (its columns from footColumns, worked
+ * out once per city) and an edge for each district sky (a city whose drawing has no district skies gets
+ * the foot band alone). Empty without a drawing. Heights are zero until layOutStrips fills them.
  */
-export function hazeStrips(src: HazeSource, eye: Vec3): HazeStrip[] {
-  const foot = footColumns(src.footFaces);
+export function stripShape(src: HazeSource, foot: ReadonlyArray<{ x: number; z: number }> = footColumns(src.footFaces)): HazeStrip[] {
   if (foot.length === 0) return [];
-  const H = HAZE;
-  const out: HazeStrip[] = [];
-  out.push({
-    kind: 'foot',
-    district: -1,
-    columns: foot.map(({ x, z }) => {
-      const d = Math.max(0.5, Math.hypot(x - eye.x, z - eye.z));
-      const e = elevationTo(eye, d, src.baseY);
-      return { x, z, y: [heightAt(eye, d, e - H.footBelow), heightAt(eye, d, e + H.footHold), heightAt(eye, d, e + H.footHold + H.footAbove)] };
-    }),
-  });
-  const sz = src.skyZ + H.lift;
-  for (const t of src.skyTops) {
-    out.push({
-      kind: 'edge',
-      district: t.district,
-      columns: columnsAcross(t.x0, t.x1, H.edgeStep).map((x) => {
-        const d = Math.max(0.5, Math.hypot(x - eye.x, sz - eye.z));
-        const e = elevationTo(eye, d, t.y);
-        return { x, z: sz, y: [heightAt(eye, d, e - H.edgeBelow), t.y, heightAt(eye, d, e + H.edgeAbove)] };
-      }),
-    });
-  }
+  const out: HazeStrip[] = [{ kind: 'foot', district: -1, columns: foot.map(({ x, z }) => ({ x, z, y: [0, 0, 0] })) }];
+  const sz = src.skyZ + HAZE.lift;
+  for (const t of src.skyTops) out.push({ kind: 'edge', district: t.district, columns: columnsAcross(t.x0, t.x1, HAZE.edgeStep).map((x) => ({ x, z: sz, y: [0, 0, 0] })) });
   return out;
+}
+
+/**
+ * Fills a shape's heights for an eye, in place (no allocation: the mesh calls it every frame). The foot
+ * band from a little under the feet to over them; each sky edge from under its district sky's top edge
+ * (`src.skyTops` in the shape's order) to over it.
+ */
+export function layOutStrips(src: HazeSource, strips: HazeStrip[], eye: Vec3): HazeStrip[] {
+  const H = HAZE;
+  let edge = 0;
+  for (let si = 0; si < strips.length; si++) {
+    const s = strips[si];
+    const top = s.kind === 'edge' ? src.skyTops[edge++].y : 0;
+    for (let ci = 0; ci < s.columns.length; ci++) {
+      const c = s.columns[ci];
+      const d = Math.max(0.5, Math.hypot(c.x - eye.x, c.z - eye.z));
+      if (s.kind === 'foot') {
+        const e = elevationTo(eye, d, src.baseY);
+        c.y[0] = heightAt(eye, d, e - H.footBelow);
+        c.y[1] = heightAt(eye, d, e + H.footHold);
+        c.y[2] = heightAt(eye, d, e + H.footHold + H.footAbove);
+      } else {
+        const e = elevationTo(eye, d, top);
+        c.y[0] = heightAt(eye, d, e - H.edgeBelow);
+        c.y[1] = top;
+        c.y[2] = heightAt(eye, d, e + H.edgeAbove);
+      }
+    }
+  }
+  return strips;
+}
+
+/** The strips for an eye (pure: a new shape, laid out; the tests use it, the mesh lays out its own shape in place). */
+export function hazeStrips(src: HazeSource, eye: Vec3): HazeStrip[] {
+  return layOutStrips(src, stripShape(src), eye);
 }
 
 /** Each row's opacity (bottom, line, top), eased in the fragment: the foot band is opaque under the feet and to just over them, and fades out above; the sky edge fades in to the top edge and out over it. */
@@ -171,7 +185,12 @@ export interface HorizonHaze {
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   /** The strips as last laid out (world units). */
   strips: HazeStrip[];
-  /** Lays the strips out for the eye (cartridge units) and takes each district sky's light level from its dial. */
+  /**
+   * Lays the strips out for the eye (cartridge units) and takes each district sky's light level from its
+   * dial. One eye lays them out for both XR eyes: the other eye is about 3 cm away at cab scale, which
+   * moves a strip's edge by far less than its 0.4° margins (the smoke measures both eyes). Allocates
+   * nothing: the shape is fixed per city and the heights are written in place.
+   */
   update(eye: Vec3): void;
   dispose(): void;
 }
@@ -194,8 +213,9 @@ export function buildHorizonHaze(skyline: CabSkyline, skyHorizonHex: number): Ho
   });
   material.name = 'quest-horizon-haze';
 
-  // The layout's shape (its strips and columns) never changes; only the heights do.
-  const first = hazeStrips(src, { x: 0, y: 0, z: 1e3 });
+  // The layout's shape (its strips and columns, from the faces alone) is worked out once; each update
+  // only lays its heights out again, in place.
+  const first = layOutStrips(src, stripShape(src), { x: 0, y: 0, z: 1e3 });
   const count = first.reduce((n, s) => n + s.columns.length * 3, 0);
   const positions = new Float32Array(count * 3);
   const alpha = new Float32Array(count);
@@ -240,10 +260,12 @@ export function buildHorizonHaze(skyline: CabSkyline, skyHorizonHex: number): Ho
     mesh,
     strips: first,
     update(eye) {
-      const strips = hazeStrips(src, eye);
+      const strips = layOutStrips(src, first, eye);
       let w = 0;
-      for (const s of strips) {
-        for (const c of s.columns) {
+      for (let si = 0; si < strips.length; si++) {
+        const s = strips[si];
+        for (let ci = 0; ci < s.columns.length; ci++) {
+          const c = s.columns[ci];
           for (let r = 0; r < 3; r++) {
             positions[w++] = c.x;
             positions[w++] = c.y[r];
@@ -252,13 +274,13 @@ export function buildHorizonHaze(skyline: CabSkyline, skyHorizonHex: number): Ho
         }
       }
       posAttr.needsUpdate = true;
-      for (const t of skyline.skyTops) {
+      for (let i = 0; i < skyline.skyTops.length; i++) {
+        const t = skyline.skyTops[i];
         if (t.district >= HAZE_MAX_DISTRICTS) continue;
         const dial = dials.get(t.district);
         tops[t.district].copy(t.color);
         if (dial) tops[t.district].multiply(dial);
       }
-      haze.strips = strips;
     },
     dispose() {
       geometry.dispose();
