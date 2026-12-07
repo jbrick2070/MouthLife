@@ -343,6 +343,9 @@ export class QuestStage {
     });
 
     // The cab's gum walls (G2.4), patched into the gum bed's own gingiva shader before its first compile.
+    // The board has exactly one gingiva material (CartridgeMeshBuilder); a second would draw unpatched
+    // far gum the smoke's gum mask could miss, so building stops instead.
+    if (stage.gingivaMaterials.length !== 1) throw new Error(`QuestStage: the gum walls patch expects one gingiva material, the board has ${stage.gingivaMaterials.length}`);
     const gumMaterial = stage.gingivaMaterials[0];
     const gum = applyGumPatch(gumMaterial);
 

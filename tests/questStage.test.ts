@@ -60,6 +60,9 @@ describe('QuestStage', () => {
         const tex = city.enamel.material.uniforms.uSurfaceTex.value as THREE.DataTexture;
         expect(tex.image.data).toBe(city.session.grid.rgbaBuffer);
         expect(Math.max(...city.session.grid.rgbaBuffer.filter((_v, i) => i % 4 === 0))).toBeGreaterThan(100);
+        // G2.4: the board has one gingiva material, and it carries the gum walls patch (a second would draw unpatched gum).
+        expect(city.materials).toHaveLength(2);
+        expect(city.materials[1].uniforms.uQuestGum).toBe(city.gum.uQuestGum);
       });
 
       it('after a frame from the seated eye: no fog on the board or the table, the lamp on HYDRA-1, the dive look', () => {
