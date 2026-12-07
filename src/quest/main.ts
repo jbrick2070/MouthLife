@@ -327,12 +327,24 @@ export interface QuestTestHook {
   cabSkyStarList(): { x: number; y: number; z: number; sizeDeg: number; bright: number }[];
   /** Test only: in the cab, the table's (G1) sky in place of the cab's (true), or the cab's again (false): the controls that must fail. */
   oldSkyInCab(on: boolean): void;
+  /**
+   * G2.2: the haze as drawn: whether it is shown, its strips as last laid out (per column: x, z and the
+   * bottom, line and top heights, world units), the sky edges' colours now (sRGB hex, by district) and
+   * the foot band's.
+   */
+  readonly hazeState: { shown: boolean; strips: { kind: 'foot' | 'edge'; district: number; columns: { x: number; z: number; y: [number, number, number] }[] }[]; edgeColors: number[]; footColor: number };
+  /**
+   * Test only: every skyline light dial of the mounted city (the district skies' included) set to
+   * `level` (0..1); with the effects held (holdVisuals) it stays there, so the sky's dark and bright
+   * levels can be pictured without cleaning the city.
+   */
+  setSkyDials(level: number): void;
 }
 
 /** The entity batches the cab's near fade patches (closeUp.ts): each can be hidden and its instances read. */
 export type QuestFadeBatch = (typeof NEAR_FADE_LIT)[number] | (typeof NEAR_FADE_BASIC)[number];
 /** The layers the test hook can hide. */
-export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | 'cabLamps' | 'cabHalos' | 'cabControls' | 'gumSurface' | 'ridgeSurface' | 'cabSkyDome' | 'cabSkyStars' | 'cabSkyArt' | QuestFadeBatch;
+export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | 'cabLamps' | 'cabHalos' | 'cabControls' | 'gumSurface' | 'ridgeSurface' | 'cabSkyDome' | 'cabSkyStars' | 'cabSkyArt' | 'skyHaze' | QuestFadeBatch;
 
 export interface QuestCabState {
   /** The seat's eye (cartridge units) and the cab's heading (sim convention) with its forward vector. */
@@ -2295,6 +2307,7 @@ if (TEST_HOOKS) {
         cabSkyDome: [cabSky.dome],
         cabSkyStars: [cabSky.stars],
         cabSkyArt: [cabSky.art],
+        skyHaze: stage.city ? [stage.city.haze.mesh] : [],
       }[name as string] ?? [(stage.entities as unknown as Record<QuestFadeBatch, THREE.Object3D>)[name as QuestFadeBatch]];
       const h = q3bLog.hidden.get(name);
       if (on && !h) q3bLog.hidden.set(name, { objects, was: objects.map((o) => o.visible) });
@@ -2350,6 +2363,18 @@ if (TEST_HOOKS) {
         out.push({ x: p.x, y: p.y, z: p.z, sizeDeg: cabSky.starSizesDeg[i], bright });
       }
       return out;
+    },
+    get hazeState() {
+      const h = stage.city?.haze;
+      if (!h) return { shown: false, strips: [], edgeColors: [], footColor: 0 };
+      let shown = h.mesh.visible;
+      for (let o: THREE.Object3D | null = h.mesh.parent; o; o = o.parent) if (!o.visible) shown = false;
+      const u = h.mesh.material.uniforms;
+      return { shown, strips: h.strips.map((s) => ({ ...s, columns: s.columns.map((c) => ({ ...c, y: [...c.y] as [number, number, number] })) })), edgeColors: (u.uTop.value as THREE.Color[]).map((c) => c.getHex()), footColor: (u.uGlow.value as THREE.Color).getHex() };
+    },
+    setSkyDials(level: number) {
+      const backdrop = stage.city?.skyline as unknown as { dials: { level: number }[] } | undefined;
+      for (const d of backdrop?.dials ?? []) d.level = level;
     },
     oldSkyInCab(on: boolean) {
       world.tableSky.visible = on;

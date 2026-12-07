@@ -1683,7 +1683,7 @@ function checkBuildFiles(dir, { hookExpected }) {
   check(`${BUILD.dir}/: made-up test city ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withTestCity.length > 0 : withTestCity.length === 0, withTestCity.join(' '));
   check(`${BUILD.dir}/: test hook ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withHook.length > 0 : withHook.length === 0, withHook.join(' '));
   // What the hook drives (main.ts's TEST_HOOKS statements) goes with it.
-  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint|cabLivery|cabBezel|lampState|lampFlash|setSurge|haloFootprint|cabLamps|cabHalos|controlState|controlPoints|cabControls|xrLineHits|sparkSlot|bristleFieldPoints|binnacleStrutAxes|setGumPatch|gumSurface|ridgeSurface|cabSkyDome|cabSkyStars|cabSkyArt|cabSkyState|cabSkyStarList|oldSkyInCab/;
+  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint|cabLivery|cabBezel|lampState|lampFlash|setSurge|haloFootprint|cabLamps|cabHalos|controlState|controlPoints|cabControls|xrLineHits|sparkSlot|bristleFieldPoints|binnacleStrutAxes|setGumPatch|gumSurface|ridgeSurface|cabSkyDome|cabSkyStars|cabSkyArt|cabSkyState|cabSkyStarList|oldSkyInCab|skyHaze|hazeState|setSkyDials/;
   const withTestOnly = files.filter((f) => testOnly.test(bytes[f] ?? ''));
   check(
     `${BUILD.dir}/: test-only code (hideFloss, throwFrame, throwOnce, frameLog, xrOccluded, holdSim, placeProbe, smartZipMouth) ${hookExpected ? 'present' : 'absent'}`,
@@ -1829,7 +1829,8 @@ async function emulatedRounds(page, label) {
       label: `${label} passthrough`,
       inSession: async () => {
         const s = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabSkyState);
-        check(`${label} passthrough: neither sky is drawn (the room shows through)`, !s.shown && !s.tableShown, JSON.stringify({ shown: s.shown, tableShown: s.tableShown }));
+        const h = await q2(page, () => window.__MOUTHLIFE_QUEST__.hazeState);
+        check(`${label} passthrough: neither sky nor the haze is drawn (the room shows through)`, !s.shown && !s.tableShown && !h.shown, JSON.stringify({ shown: s.shown, tableShown: s.tableShown, haze: h.shown }));
       },
     });
   }
@@ -4308,7 +4309,7 @@ async function g1Shots(page) {
 }
 
 /** G2: the materials whose programs the session's prewarm must have linked (each sprint item adds its own). */
-const G2_PROGRAM_MATERIALS = ['quest-cab-sky-dome', 'quest-cab-sky-stars', 'quest-cab-sky-art'];
+const G2_PROGRAM_MATERIALS = ['quest-cab-sky-dome', 'quest-cab-sky-stars', 'quest-cab-sky-art', 'quest-horizon-haze'];
 
 /** G2: the render clock every G2 picture pair and reference is pinned at (seconds). */
 const G2_CLOCK = 100;
@@ -4891,6 +4892,240 @@ async function cabSkyChecks(page, label) {
   await unpin(page);
 }
 
+// ---- G2.2: the horizon haze ----
+
+/** A tower's foot: the largest step between vertically adjacent pixels over its bottom 12 rows (and the row under it) must be under .on with the haze, over .off without it (the art plan's numbers). */
+const HAZE_FOOT_STEP = { on: 60, off: 120, rows: 12 };
+/** The sky's top edge: the largest step within .rows of it, with the haze, at most .share of the step without it. */
+const HAZE_EDGE_STEP = { share: 0.5, rows: 6, off: 40 };
+/** Feet and sky-edge columns needed per eye, at least this many pixels apart. */
+const HAZE_MIN_SAMPLES = 4;
+const HAZE_SAMPLE_GAP_PX = 8;
+/** The haze any column of the view crosses (degrees). */
+const HAZE_COLUMN_MAX_DEG = 6;
+/** The strips' summed projected area (overlap counted twice), at most this share of an eye. */
+const HAZE_AREA_MAX = 0.08;
+/** The cab skyline's feet (CAB_SKYLINE_PLACE.baseY, cartridge units). */
+const SKYLINE_BASE_Y = -0.6;
+/** The two dial levels the sky edge is pictured at. */
+const HAZE_DIAL_LEVELS = { dark: 0.12, bright: 1 };
+/** The seats facing north: the start, the closest reachable to the skyline, and on high ground. */
+const HAZE_POSES = [
+  { name: 'start', x: 7.5, z: 16 },
+  { name: 'closest', x: 32, z: 5.5 },
+  { name: 'high', x: 49, z: 8.75 },
+];
+
+/** The largest step between vertically adjacent pixels in rows y0..y1 of columns x-1..x+1 (the middle of the three). */
+function verticalStep(img, x, y0, y1) {
+  const steps = [];
+  for (let cx = Math.round(x) - 1; cx <= Math.round(x) + 1; cx++) {
+    let m = 0;
+    for (let y = Math.max(0, Math.round(y0)); y < Math.min(img.h - 1, Math.round(y1)); y++) {
+      const i = (y * img.w + cx) * 4;
+      const j = ((y + 1) * img.w + cx) * 4;
+      m = Math.max(m, Math.abs(img.d[i] - img.d[j]) + Math.abs(img.d[i + 1] - img.d[j + 1]) + Math.abs(img.d[i + 2] - img.d[j + 2]));
+    }
+    steps.push(m);
+  }
+  return steps.sort((a, b) => a - b)[1];
+}
+
+async function hazeChecks(page, label) {
+  await freshCity(page, 'world_1');
+  const hs = () => q2(page, () => window.__MOUTHLIFE_QUEST__.hazeState);
+  const layer = (name, on) => q2(page, ({ name, on }) => window.__MOUTHLIFE_QUEST__.hideLayer(name, on), { name, on });
+  const firstHit = (pts, eye) => q2(page, ({ pts, eye }) => window.__MOUTHLIFE_QUEST__.xrFirstHit(pts, eye), { pts, eye });
+  const size = page.viewportSize();
+  const toPx = (n, eye) => ({ x: eye * (size.width / 2) + ((n.x + 1) / 2) * (size.width / 2), y: ((1 - n.y) / 2) * size.height, inView: Math.abs(n.x) <= 0.95 && Math.abs(n.y) <= 0.95 && n.z > -1 && n.z < 1 });
+  const h0 = await hs();
+  check(`${label}: in the cab the haze is drawn, a foot band and an edge per district sky`, h0.shown && h0.strips[0]?.kind === 'foot' && h0.strips.filter((s) => s.kind === 'edge').length >= 2, `shown ${h0.shown}, strips ${h0.strips.map((s) => s.kind).join(',')}`);
+  await q2(page, () => {
+    window.__MOUTHLIFE_IWER__.stereoEnabled = true;
+  });
+
+  // ---- Per pose: the worst column of haze (degrees from the eye) and the strips' summed area on screen, both eyes ----
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const spans = [];
+  for (const pose of HAZE_POSES) {
+    await pinnedAtClock(page, { ...CAB_HEAD, pitch: 0.05 }, { x: pose.x, z: pose.z, heading: headingFor(0) });
+    const h = await hs();
+    const verts = h.strips.flatMap((s) => s.columns.flatMap((c) => [0, 1, 2].map((r) => ({ x: c.x, y: c.y[r], z: c.z }))));
+    const eyes = await bothEyes(page, verts);
+    for (const [k, e] of eyes.entries()) {
+      // The column span: at each x across the foot band, the union of every strip's bottom-to-top angle from this eye.
+      const foot = h.strips[0].columns;
+      let worst = 0;
+      let worstX = 0;
+      for (let x = foot[0].x; x <= foot[foot.length - 1].x; x += 0.25) {
+        const iv = [];
+        for (const s of h.strips) {
+          const cs = s.columns;
+          if (x < cs[0].x || x > cs[cs.length - 1].x) continue;
+          const i = Math.max(1, cs.findIndex((c) => c.x >= x));
+          const t = cs[i].x === cs[i - 1].x ? 0 : (x - cs[i - 1].x) / (cs[i].x - cs[i - 1].x);
+          const el = (r) => elevationOf(sub3({ x, y: lerp(cs[i - 1].y[r], cs[i].y[r], t), z: lerp(cs[i - 1].z, cs[i].z, t) }, e.eye));
+          iv.push([el(0), el(2)]);
+        }
+        iv.sort((a, b) => a[0] - b[0]);
+        let sum = 0;
+        let end = -Infinity;
+        for (const [lo, hi] of iv) {
+          if (hi <= end) continue;
+          sum += hi - Math.max(lo, end);
+          end = hi;
+        }
+        if (sum > worst) [worst, worstX] = [sum, x];
+      }
+      // The area: each quad of each strip on screen (vertices in front of the eye; clipped to the eye's viewport by sampling).
+      let area = 0;
+      let v = 0;
+      const eyeW = size.width / 2;
+      const inEye = (p) => ({ x: Math.min(eyeW, Math.max(0, p.x - k * eyeW)), y: Math.min(size.height, Math.max(0, p.y)) });
+      for (const s of h.strips) {
+        for (let ci = 0; ci < s.columns.length; ci++, v += 3) {
+          if (ci === 0) continue;
+          for (let r = 0; r < 2; r++) {
+            const ids = [v - 3 + r, v + r, v + r + 1, v - 3 + r + 1];
+            const ns = ids.map((id) => e.ndc[id]);
+            if (ns.some((n) => n.z <= -1 || n.z >= 1)) continue;
+            const ps = ns.map((n) => inEye(toPx(n, k)));
+            let a = 0;
+            for (let q = 0; q < 4; q++) a += ps[q].x * ps[(q + 1) % 4].y - ps[(q + 1) % 4].x * ps[q].y;
+            area += Math.abs(a) / 2;
+          }
+        }
+      }
+      spans.push({ pose: pose.name, eye: k, worst, worstX, share: area / (eyeW * size.height) });
+    }
+    await shoot(page, `g2-haze-${pose.name}`);
+    await unpin(page);
+  }
+  check(
+    `${label}: facing north at the start, the closest seat and on high ground, no column of either eye crosses more than ${HAZE_COLUMN_MAX_DEG} degrees of haze, and the strips' summed area (overlap counted twice) is at most ${HAZE_AREA_MAX * 100}% of the eye`,
+    spans.length === HAZE_POSES.length * 2 && spans.every((s) => s.worst <= HAZE_COLUMN_MAX_DEG && s.worst > 2 && s.share <= HAZE_AREA_MAX && s.share > 0),
+    spans.map((s) => `${s.pose} eye ${s.eye}: worst ${s.worst.toFixed(2)}° at x ${s.worstX.toFixed(1)}, area ${(s.share * 100).toFixed(2)}%`).join('; '),
+  );
+
+  // ---- Tower feet, from high ground (the feet clear of the kerb), both eyes: hard without the haze, soft with it ----
+  const feetPose = { x: 49, z: 8.75, heading: headingFor(0) };
+  await pinnedAtClock(page, { ...CAB_HEAD, pitch: 0.05 }, feetPose);
+  const footStrip = (await hs()).strips[0];
+  const baseY = SKYLINE_BASE_Y;
+  // Aims behind the back row, so each ray meets the first block face in its way; props stand south of every face.
+  const probeZ = -10.5;
+  const frontZ = Math.max(...footStrip.columns.map((c) => c.z));
+  const xs = [];
+  for (let x = footStrip.columns[0].x; x <= footStrip.columns[footStrip.columns.length - 1].x; x += 0.4) xs.push(x);
+  const feetOn = await shotAfter(page, 'g2-haze-feet');
+  const feetOff = await shotAfter(page, 'g2-haze-feet-hidden', () => window.__MOUTHLIFE_QUEST__.hideLayer('skyHaze', true));
+  const feet = [];
+  for (const k of [0, 1]) {
+    const eye = (await bothEyes(page, [{ x: 0, y: 0, z: 0 }]))[k].eye;
+    const aims = xs.map((x) => ({ x, y: baseY + 0.25, z: probeZ }));
+    const hits = await firstHit(aims, k);
+    // Where each aim first meets a skyline block: that face's foot, just under it.
+    const cands = [];
+    hits.forEach((hit, i) => {
+      if (!hit || !hit.name.startsWith('cab-skyline-') || hit.name.includes('light') || hit.name.includes('sky:')) return;
+      const a = aims[i];
+      const d = sub3(a, eye);
+      const len = Math.hypot(d.x, d.y, d.z);
+      const at = { x: a.x - (d.x / len) * hit.gap, z: a.z - (d.z / len) * hit.gap };
+      // Roadside props share the blocks' mesh but stand on the board, south of the skyline's nearest face.
+      if (at.z > frontZ) return;
+      cands.push({ top: { x: at.x, y: baseY + 0.25, z: at.z + 0.01 }, foot: { x: at.x, y: baseY + 0.02, z: at.z + 0.01 }, base: { x: at.x, y: baseY, z: at.z + 0.01 } });
+    });
+    // The foot and the rows round it must be clear: nothing in front at the foot, 12 rows up, or 3 rows under it.
+    const ndcs = (await bothEyes(page, cands.flatMap((c) => [c.base, { ...c.base, y: c.base.y + 1 }])))[k].ndc;
+    const rowsUp = cands.map((c, i) => {
+      const perUnit = Math.abs(toPx(ndcs[2 * i], k).y - toPx(ndcs[2 * i + 1], k).y);
+      return { up: (HAZE_FOOT_STEP.rows + 1) / Math.max(1e-3, perUnit), down: 3 / Math.max(1e-3, perUnit) };
+    });
+    const clear = await firstHit(cands.flatMap((c, i) => [c.foot, { ...c.base, y: c.base.y + rowsUp[i].up }, { ...c.base, y: c.base.y - rowsUp[i].down }]), k);
+    const seen = [];
+    cands.forEach((c, i) => {
+      if (clear.slice(3 * i, 3 * i + 3).some((h) => h && h.gap > 0.05)) return;
+      const p = toPx(ndcs[2 * i], k);
+      if (!p.inView || seen.some((q) => Math.abs(q.x - p.x) < HAZE_SAMPLE_GAP_PX)) return;
+      const off = verticalStep(feetOff, p.x, p.y - HAZE_FOOT_STEP.rows, p.y + 1);
+      if (off <= HAZE_FOOT_STEP.off) return;
+      seen.push({ eye: k, x: p.x, y: p.y, off, on: verticalStep(feetOn, p.x, p.y - HAZE_FOOT_STEP.rows, p.y + 1) });
+    });
+    feet.push(...seen);
+  }
+  await layer('skyHaze', false);
+  const perEye = [0, 1].map((k) => feet.filter((f) => f.eye === k));
+  check(
+    `${label}: at least ${HAZE_MIN_SAMPLES} visible tower feet in each eye step over ${HAZE_FOOT_STEP.off} in their bottom ${HAZE_FOOT_STEP.rows} rows with the haze hidden, and every one under ${HAZE_FOOT_STEP.on} with it`,
+    perEye.every((f) => f.length >= HAZE_MIN_SAMPLES && f.every((q) => q.on < HAZE_FOOT_STEP.on)),
+    perEye.map((f, k) => `eye ${k}: ${f.map((q) => `(${q.x.toFixed(0)},${q.y.toFixed(0)}) ${q.off}->${q.on}`).join(' ')}`).join('; '),
+  );
+  await unpin(page);
+
+  // ---- The sky's top edge, at a dark and a bright district level, both eyes ----
+  const edgePose = { x: TORONTO_START.x, z: TORONTO_START.z, heading: headingFor(0) };
+  const edgeRows = [];
+  const levelPics = {};
+  for (const [levelName, level] of Object.entries(HAZE_DIAL_LEVELS)) {
+    await pinnedAtClock(page, { ...CAB_HEAD, pitch: 0.5 }, edgePose);
+    await q2(page, (l) => window.__MOUTHLIFE_QUEST__.setSkyDials(l), level);
+    // The stars and the sky art left out: a star just over the edge is a step of its own.
+    await layer('cabSkyStars', true);
+    await layer('cabSkyArt', true);
+    await xrFrames(page, 4);
+    const h = await hs();
+    const on = await shotAfter(page, `g2-haze-edge-${levelName}`);
+    const off = await shotAfter(page, `g2-haze-edge-${levelName}-hidden`, () => window.__MOUTHLIFE_QUEST__.hideLayer('skyHaze', true));
+    await layer('skyHaze', false);
+    levelPics[levelName] = off;
+    const pts = h.strips.filter((s) => s.kind === 'edge').flatMap((s) => {
+      const out = [];
+      for (let x = s.columns[0].x; x <= s.columns[s.columns.length - 1].x; x += 0.5) out.push({ x, y: s.columns[0].y[1], z: s.columns[0].z, district: s.district });
+      return out;
+    });
+    for (const k of [0, 1]) {
+      // Clear of anything in front just under and just over the edge.
+      const under = await firstHit(pts.map((p) => ({ x: p.x, y: p.y - 0.4, z: p.z + 0.02 })), k);
+      const over = await firstHit(pts.map((p) => ({ x: p.x, y: p.y + 0.6, z: p.z + 0.02 })), k);
+      const ndc = (await bothEyes(page, pts))[k].ndc;
+      const seen = [];
+      pts.forEach((p, i) => {
+        if ((under[i] && under[i].gap > 0.05) || (over[i] && over[i].gap > 0.05)) return;
+        const q = toPx(ndc[i], k);
+        if (!q.inView || seen.some((s) => Math.abs(s.x - q.x) < HAZE_SAMPLE_GAP_PX)) return;
+        const o = verticalStep(off, q.x, q.y - HAZE_EDGE_STEP.rows, q.y + HAZE_EDGE_STEP.rows);
+        if (o < HAZE_EDGE_STEP.off) return;
+        seen.push({ eye: k, x: q.x, y: q.y, district: p.district, off: o, on: verticalStep(on, q.x, q.y - HAZE_EDGE_STEP.rows, q.y + HAZE_EDGE_STEP.rows) });
+      });
+      edgeRows.push({ level: levelName, eye: k, seen, colors: h.edgeColors.slice(0, 3) });
+    }
+    await layer('cabSkyStars', false);
+    await layer('cabSkyArt', false);
+    await unpin(page);
+  }
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdVisuals(false));
+  const levelDiff = diffIn(levelPics.dark, levelPics.bright, { x0: 0, y0: 0, x1: size.width, y1: size.height }, 30).count;
+  check(
+    `${label}: the district skies' top edge, at a dark and a bright level (the pictures differ), in both eyes: at least ${HAZE_MIN_SAMPLES} visible columns, each step with the haze at most ${HAZE_EDGE_STEP.share} of the step without it`,
+    levelDiff > 1000 && edgeRows.length === 4 && edgeRows.every((r) => r.seen.length >= HAZE_MIN_SAMPLES && r.seen.every((s) => s.on <= HAZE_EDGE_STEP.share * s.off)),
+    `levels differ at ${levelDiff} px; ` + edgeRows.map((r) => `${r.level} eye ${r.eye} (edge colours ${r.colors.map((c) => `#${c.toString(16).padStart(6, '0')}`).join(',')}): ${r.seen.length} columns, worst ${r.seen.reduce((w, s) => Math.max(w, s.on / s.off), 0).toFixed(2)} of the step without; ${r.seen.filter((s) => s.on > HAZE_EDGE_STEP.share * s.off).map((s) => `over at (${s.x.toFixed(0)},${s.y.toFixed(0)}) district ${s.district}: ${s.off}->${s.on}`).join(' ') || r.seen.slice(0, 6).map((s) => `${s.off}->${s.on}`).join(' ')}`).join('; '),
+  );
+
+  // ---- The layer changes the picture; the haze is hidden at the table ----
+  await pinnedAtClock(page, { ...CAB_HEAD, pitch: 0.05 }, feetPose);
+  const a = await shotAfter(page, 'g2-haze-layer-on');
+  const b = await shotAfter(page, 'g2-haze-layer-hidden', () => window.__MOUTHLIFE_QUEST__.hideLayer('skyHaze', true));
+  await layer('skyHaze', false);
+  const layerDiff = diffIn(a, b, { x0: 0, y0: 0, x1: size.width, y1: size.height }, 30).count;
+  await unpin(page);
+  await q2(page, () => {
+    window.__MOUTHLIFE_IWER__.stereoEnabled = false;
+  });
+  await xrFrames(page, 3);
+  check(`${label}: hiding the haze layer changes the picture`, layerDiff > 0, `${layerDiff} px`);
+}
+
 /** The largest change in the 5 x 5 pixels round a point. */
 function maxChangeAt(A, B, p) {
   let best = 0;
@@ -5031,6 +5266,8 @@ function compareFingerprint(ref, now, tol = 2) {
 async function tableSkyCheck(page, label) {
   const s = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabSkyState);
   check(`${label}: at the table the table's sky is drawn and the cab's is not`, s.tableShown && !s.shown, JSON.stringify({ shown: s.shown, tableShown: s.tableShown }));
+  const h = await q2(page, () => window.__MOUTHLIFE_QUEST__.hazeState);
+  check(`${label}: at the table the cab's horizon haze is not drawn`, !h.shown, JSON.stringify({ shown: h.shown }));
 }
 
 async function tableRefRound(browser, url, { injectIwer = false } = {}) {
@@ -6133,6 +6370,7 @@ async function cabRounds(page, label) {
   await cabStreetChecks(page, `${label} VR street`);
   await gumChecks(page, `${label} VR gum`);
   await cabSkyChecks(page, `${label} VR sky`);
+  await hazeChecks(page, `${label} VR haze`);
   await budgetChecks(page, `${label} VR budget`);
   await cabSealChecks(page, `${label} VR seal`);
   await q2(page, () => window.__questDriver?.stop());
@@ -6243,7 +6481,7 @@ async function runDev(browser, url) {
     await ctx.close();
   }
   if (!ONLY || ONLY === 'tableref') await tableRefRound(browser, url);
-  const ONLY_JOBS = { sky: cabSkyChecks, gum: gumChecks, budget: budgetChecks, shots: g1Shots, g2shots: g2Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks };
+  const ONLY_JOBS = { haze: hazeChecks, sky: cabSkyChecks, gum: gumChecks, budget: budgetChecks, shots: g1Shots, g2shots: g2Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks };
   if (ONLY_JOBS[ONLY]) {
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
     await onlyRound(page, ONLY, ONLY_JOBS[ONLY]);

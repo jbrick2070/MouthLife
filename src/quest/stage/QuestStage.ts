@@ -36,6 +36,7 @@ import type { Box3Like, Vec3 } from '../rig';
 import { sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
 import { moundPopBurst, wireBursts } from './bursts';
 import { CabSkyline } from './cabSkyline';
+import { buildHorizonHaze, type HorizonHaze } from './horizonHaze';
 import { CabCloseUp, type CloseUpFrame } from './closeUp';
 import { PlaqueMounds, type MoundFrame, type MoundGrid } from './mounds';
 import { cockpitDepthCue } from './cockpitLook';
@@ -55,6 +56,8 @@ export interface MountedCity {
   readonly skyline: CitySkylineBackdrop;
   /** The cab's solid skyline (cabSkyline.ts), drawn with the backdrop's own materials; empty without art. */
   readonly cabSkyline: CabSkyline;
+  /** G2.2: the haze at the cab skyline's feet and over its skies' top edges (horizonHaze.ts); shown in the cab only. */
+  readonly haze: HorizonHaze;
   /** Enamel and every gingiva material: the ones that read the oral lighting uniforms. */
   readonly materials: readonly THREE.ShaderMaterial[];
   /** The street detail patch's own uniforms on the enamel (streetShader.ts). */
@@ -220,6 +223,7 @@ export class QuestStage {
       // The cab's solid skyline in place of the flat backdrop (whose update still drives the lights).
       city.skyline.group.visible = !cab;
       city.cabSkyline.group.visible = cab;
+      city.haze.mesh.visible = cab && city.haze.strips.length > 0;
     }
     this.setCulling(cab && culling);
   }
@@ -314,6 +318,11 @@ export class QuestStage {
     cabSkyline.group.userData[NO_SUN_SHADOW] = true;
     cabSkyline.group.visible = false;
     stage.group.add(cabSkyline.group);
+    // Beside the skyline's group, not in it: the skyline's own checks see the blocks alone.
+    const haze = buildHorizonHaze(cabSkyline, cartridge.palette.skyHorizonHex);
+    owned.push(haze);
+    haze.mesh.userData[NO_SUN_SHADOW] = true;
+    stage.group.add(haze.mesh);
     // three.js builds an XR frame's culling frustum from both eyes' positions in world units but
     // their near planes in metres, which goes wrong under the rig's 30-60x scale and culls the whole
     // board. The city is a handful of draws that are always in view, so it is never culled.
@@ -351,6 +360,7 @@ export class QuestStage {
       group: stage.group,
       skyline,
       cabSkyline,
+      haze,
       materials,
       street,
       gum,
@@ -363,6 +373,7 @@ export class QuestStage {
         session.setRunning(false);
         bus.clearAll();
         root.remove(stage.group);
+        haze.dispose();
         cabSkyline.dispose();
         skyline.dispose();
         stage.dispose();
@@ -421,6 +432,8 @@ export class QuestStage {
     const { nowSec, frameDt } = frame;
     city.skyline.update(frameDt, nowSec, session, frame.reducedMotion);
     city.cabSkyline.update(nowSec, frame.reducedMotion);
+    // The haze after the skyline's dials have moved this frame, laid out for this eye.
+    if (this.cabView) city.haze.update(frame.eye);
     if (session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode)) enamel.markTextureNeedsUpdate();
 
     // SceneManager.renderFrame 765-783: the waves' progress and strength from the session.
