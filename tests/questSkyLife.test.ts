@@ -120,6 +120,23 @@ describe('beacons: in the cab’s halo batch', () => {
     lamps.dispose();
   });
 
+  /** The beacons as the halo batch draws them: each lit slot's middle and radius brought into the world, and its strength. */
+  const drawnBeacons = (lamps: CabLamps) => {
+    lamps.group.updateWorldMatrix(true, false);
+    const scale = lamps.group.matrixWorld.getMaxScaleOnAxis();
+    const m = new THREE.Matrix4();
+    const c = new THREE.Color();
+    const out: { centre: THREE.Vector3; radius: number; strength: number }[] = [];
+    for (let k = 0; k < BEACON_SLOTS; k++) {
+      lamps.halos.getMatrixAt(LAMP_ORDER.length + k, m);
+      const radius = new THREE.Vector3().setFromMatrixScale(m).x;
+      if (radius === 0) continue;
+      lamps.halos.getColorAt(LAMP_ORDER.length + k, c);
+      out.push({ centre: new THREE.Vector3().setFromMatrixPosition(m).applyMatrix4(lamps.group.matrixWorld), radius: radius * scale, strength: Math.max(c.r, c.g, c.b) });
+    }
+    return out;
+  };
+
   it('keeps each beacon at its world place in whatever frame the cab is, capped in angle from the eye, the spare slots dark', () => {
     const lamps = new CabLamps();
     const rig = new THREE.Group();
@@ -132,7 +149,7 @@ describe('beacons: in the cab’s halo batch', () => {
     const list = [beacon(20, 18, -3, 0.3, 1), beacon(40, 10, -6, 0.3, 0.5), beacon(8, 4, -2, 50, 0.2)];
     lamps.setBeacons(list, 2, eye, BEACON.maxDeg);
     lamps.update(0, true);
-    const st = lamps.beaconState();
+    const st = drawnBeacons(lamps);
     expect(st).toHaveLength(2);
     for (const [k, b] of st.entries()) {
       expect(b.centre.distanceTo(list[k].centre)).toBeLessThan(1e-4);
@@ -142,7 +159,7 @@ describe('beacons: in the cab’s halo batch', () => {
     // The third is left out; then given, its huge radius is held to the cap.
     lamps.setBeacons(list, 3, eye, BEACON.maxDeg);
     lamps.update(0, true);
-    const big = lamps.beaconState()[2];
+    const big = drawnBeacons(lamps)[2];
     const across = 2 * THREE.MathUtils.radToDeg(Math.atan(big.radius / big.centre.distanceTo(eye)));
     expect(across).toBeCloseTo(BEACON.maxDeg, 4);
     expect(BEACON.maxDeg).toBeLessThanOrEqual(4);
@@ -152,7 +169,7 @@ describe('beacons: in the cab’s halo batch', () => {
     rig.updateMatrixWorld(true);
     lamps.setBeacons(list, 3, eye.set(30, 1.6, 8), BEACON.maxDeg);
     lamps.update(0, true);
-    for (const [k, b] of lamps.beaconState().entries()) expect(b.centre.distanceTo(list[k].centre)).toBeLessThan(1e-4);
+    for (const [k, b] of drawnBeacons(lamps).entries()) expect(b.centre.distanceTo(list[k].centre)).toBeLessThan(1e-4);
     // Spare slots draw nothing.
     const m = new THREE.Matrix4();
     const s = new THREE.Vector3();
@@ -224,7 +241,6 @@ describe('searchlights', () => {
     lights.update(12, false);
     BEAMS.forEach((spec, b) => {
       const { foot, tip } = beamAxis(spec, W, 12, false);
-      expect(lights.beams[b]).toEqual({ foot, tip, width: spec.width });
       expect([pos.getX(b * 3), pos.getY(b * 3), pos.getZ(b * 3)]).toEqual([foot.x, foot.y, foot.z].map(Math.fround));
       expect([pos.getX(b * 3 + 1), pos.getY(b * 3 + 1), pos.getZ(b * 3 + 1)]).toEqual([tip.x, tip.y, tip.z].map(Math.fround));
     });

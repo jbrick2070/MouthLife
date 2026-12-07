@@ -190,8 +190,6 @@ export interface CabSky {
   stars: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
   art: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   atlas: THREE.CanvasTexture;
-  /** The round stars' angles (degrees) and directions (group units), for the test hook. */
-  starSizesDeg: Float32Array;
   /** The horizon glow for a city (its palette's sky horizon colour). */
   setCity(skyHorizonHex: number): void;
   /** Turns the sky to city bearings against the cab's yaw (the rig's yaw about +y). */
@@ -310,7 +308,6 @@ export function buildCabSky(makeCanvas: (w: number, h: number) => HTMLCanvasElem
     stars,
     art,
     atlas,
-    starSizesDeg: sizes,
     setCity(skyHorizonHex) {
       const s = skyStops(skyHorizonHex);
       (domeMat.uniforms.uHorizon.value as THREE.Color).setHex(s.horizon);

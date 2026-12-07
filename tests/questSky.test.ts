@@ -162,8 +162,9 @@ describe('cab sky objects (cabSky.ts)', () => {
 
   it('has 1200 round stars sized between the angles, and their sizes in the clamp', () => {
     expect(sky.stars.geometry.getAttribute('position').count).toBe(CAB_STAR_COUNT);
-    expect(sky.starSizesDeg.length).toBe(CAB_STAR_COUNT);
-    for (const d of sky.starSizesDeg) {
+    const sizes = sky.stars.geometry.getAttribute('aSizeDeg').array as Float32Array;
+    expect(sizes.length).toBe(CAB_STAR_COUNT);
+    for (const d of sizes) {
       expect(d).toBeGreaterThanOrEqual(STAR_DEG.min);
       expect(d).toBeLessThanOrEqual(STAR_DEG.max);
     }

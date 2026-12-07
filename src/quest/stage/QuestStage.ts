@@ -71,9 +71,6 @@ export interface MountedCity {
   readonly street: StreetUniforms;
   /** The gum walls patch's own uniforms on the gum bed's gingiva (gumShader.ts). */
   readonly gum: GumUniforms;
-  /** The gum bed and the contact ridges (the board's raised enamel strips), for tests that pick out their pixels. */
-  readonly gumBed: THREE.Mesh;
-  readonly ridges: THREE.Mesh | null;
   /** The board's drawn box (crowns, ridges, gum skirt), cartridge units. */
   readonly boardBox: Box3Like;
   /** The skyline's drawn box, or null for a city with no drawing. */
@@ -348,11 +345,6 @@ export class QuestStage {
     // The cab's gum walls (G2.4), patched into the gum bed's own gingiva shader before its first compile.
     const gumMaterial = stage.gingivaMaterials[0];
     const gum = applyGumPatch(gumMaterial);
-    const meshes = stage.group.children.filter((o): o is THREE.Mesh => (o as THREE.Mesh).isMesh);
-    const gumBed = meshes.find((m) => m.material === gumMaterial)!;
-    // The ridges are the enamel mesh added just before the gum bed (CartridgeMeshBuilder), when the board has walls.
-    const before = meshes[meshes.indexOf(gumBed) - 1];
-    const ridges = before && before.material === enamel.material ? before : null;
 
     const materials = [enamel.material, ...stage.gingivaMaterials];
     for (const m of materials) {
@@ -381,8 +373,6 @@ export class QuestStage {
       materials,
       street,
       gum,
-      gumBed,
-      ridges,
       boardBox,
       skylineBox: skyBox.isEmpty() ? null : plainBox(skyBox),
       dispose() {

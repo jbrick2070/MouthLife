@@ -259,9 +259,12 @@ export class CabLamps {
   private readonly s = new THREE.Vector3();
   private readonly q = new THREE.Quaternion();
   private readonly haloColor = new THREE.Color();
-  /** G2.3: the beacons as last given (world), and how many of the slots they fill. */
-  private readonly beacons: BeaconHalo[] = Array.from({ length: BEACON_SLOTS }, () => ({ centre: new THREE.Vector3(), radius: 0, color: new THREE.Color() }));
-  private beaconCount = 0;
+  /**
+   * G2.3: the beacons as drawn (the cab's frame: middle, radius, colour times strength), and how many of
+   * the slots they fill (set by setBeacons; the test hook only reads them, bringing them into the world).
+   */
+  readonly beacons: readonly BeaconHalo[] = Array.from({ length: BEACON_SLOTS }, () => ({ centre: new THREE.Vector3(), radius: 0, color: new THREE.Color() }));
+  beaconCount = 0;
   private readonly eyeLocal = new THREE.Vector3();
   private readonly inverse = new THREE.Matrix4();
 
@@ -367,13 +370,6 @@ export class CabLamps {
       b.radius = Math.min(beacons[k].radius / scale, b.centre.distanceTo(this.eyeLocal) * tan);
       b.color.copy(beacons[k].color);
     }
-  }
-
-  /** G2.3: the beacons as drawn (world middle and radius, colour as hex times strength), for the test hook. */
-  beaconState(): { centre: THREE.Vector3; radius: number; strength: number }[] {
-    this.group.updateWorldMatrix(true, false);
-    const scale = this.group.matrixWorld.getMaxScaleOnAxis();
-    return this.beacons.slice(0, this.beaconCount).map((b) => ({ centre: this.group.localToWorld(b.centre.clone()), radius: b.radius * scale, strength: Math.max(b.color.r, b.color.g, b.color.b) }));
   }
 
   /** The lamps this frame: the star's pulse and flash, the jewels from the gauges, the halos to match. */

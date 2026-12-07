@@ -58,7 +58,7 @@ import { QuestStage, type MountedCity } from './stage/QuestStage';
 import type { NEAR_FADE_BASIC, NEAR_FADE_LIT } from './stage/closeUp';
 import { buildCabSky, skyArtItems } from './stage/cabSky';
 import { skyColourAt } from './stage/skyLook';
-import { BEACON, beaconStrength } from './stage/skyLife';
+import { BEACON, BEAMS, beaconStrength } from './stage/skyLife';
 import { MOUND_CAP } from './stage/mounds';
 import { instancedStandIn, prewarm, type PrewarmResult } from './stage/prewarm';
 import { FUTURE_CITY } from './testCity';
@@ -671,7 +671,10 @@ const q3bLog = {
 /** Test hooks only: the merged shell's layers while hidden (the white atlas standing in, the satin index as it was). */
 const layerLog = { white: null as THREE.DataTexture | null, bezel: null as Uint16Array | Uint32Array | null };
 /** G2.3, test only: the beacons left out, and the ribbon's colour while it is left out (gone from a store build with the hooks). */
-const testLayers = TEST_HOOKS ? { beaconsOff: false, ribbon: null as THREE.Color | null } : null;
+let testLayers: { beaconsOff: boolean; ribbon: THREE.Color | null } | null = null;
+if (TEST_HOOKS) {
+  testLayers = { beaconsOff: false, ribbon: null };
+}
 /** Test hooks only: the cab parts' own paint while cabPaint() shows another, and what it made for that. */
 const paintLog = { originals: new Map<THREE.Mesh, THREE.Material>(), made: [] as { dispose(): void }[] };
 /** Test hooks only: what the XR draw had bound, read once on request (a sync read, so never every frame). */
@@ -1449,6 +1452,18 @@ if (TEST_HOOKS) {
   /** Every skyline light mesh of a mounted city, found when first asked (their levels start below 1). */
   const lightsOf = new WeakMap<object, THREE.Mesh[]>();
   const v3 = (v: THREE.Vector3): Vec3 => ({ x: v.x, y: v.y, z: v.z });
+  /**
+   * The mounted city's gum bed (the mesh drawn with its one gingiva material, materials[1]) and contact
+   * ridges (the enamel mesh added just before it, CartridgeMeshBuilder, when the board has walls).
+   */
+  const gumMeshes = (): { bed: THREE.Mesh[]; ridges: THREE.Mesh[] } => {
+    const c = stage.city;
+    if (!c) return { bed: [], ridges: [] };
+    const meshes = c.group.children.filter((o): o is THREE.Mesh => (o as THREE.Mesh).isMesh);
+    const at = meshes.findIndex((m) => m.material === c.materials[1]);
+    const before = meshes[at - 1];
+    return { bed: at >= 0 ? [meshes[at]] : [], ridges: before && before.material === c.materials[0] ? [before] : [] };
+  };
   /** An id per WorldSession object: the same run keeps its id, a new mount gets the next. */
   const sessionIds = new WeakMap<WorldSession, number>();
   let nextSessionId = 1;
@@ -2354,8 +2369,8 @@ if (TEST_HOOKS) {
         cabLamps: [shell.lamps.emissive],
         cabHalos: [shell.lamps.halos],
         cabControls: [shell.controls.group],
-        gumSurface: stage.city ? [stage.city.gumBed] : [],
-        ridgeSurface: stage.city?.ridges ? [stage.city.ridges] : [],
+        gumSurface: gumMeshes().bed,
+        ridgeSurface: gumMeshes().ridges,
         cabSkyDome: [cabSky.dome],
         cabSkyStars: [cabSky.stars],
         cabSkyArt: [cabSky.art],
@@ -2405,6 +2420,7 @@ if (TEST_HOOKS) {
       scene.updateMatrixWorld(true);
       const pos = cabSky.stars.geometry.getAttribute('position');
       const phase = cabSky.stars.geometry.getAttribute('aPhase');
+      const sizes = cabSky.stars.geometry.getAttribute('aSizeDeg');
       const u = cabSky.stars.material.uniforms;
       const p = new THREE.Vector3();
       const out: { x: number; y: number; z: number; sizeDeg: number; bright: number }[] = [];
@@ -2413,7 +2429,7 @@ if (TEST_HOOKS) {
         const a = phase.getX(i);
         const f = a * 7.31 - Math.floor(a * 7.31);
         const bright = 1 + (u.uTwinkle.value as number) * Math.sin((u.uTime.value as number) * (0.6 + 0.8 * f) + a);
-        out.push({ x: p.x, y: p.y, z: p.z, sizeDeg: cabSky.starSizesDeg[i], bright });
+        out.push({ x: p.x, y: p.y, z: p.z, sizeDeg: sizes.getX(i), bright });
       }
       return out;
     },
@@ -2430,12 +2446,19 @@ if (TEST_HOOKS) {
       if (!c) return { beacons: [], beams: [], beamsShown: false, reducedMotion: reducedMotionQuery.matches };
       c.group.updateWorldMatrix(true, false);
       const world = (p: Vec3) => v3(new THREE.Vector3(p.x, p.y, p.z).applyMatrix4(c.group.matrixWorld));
-      const drawn = shell.lamps.beaconState();
+      // The beams as laid out in their mesh: per beam, its foot then its tip's corners (on the axis; the shader spreads them).
+      const beamPos = c.searchlights.mesh.geometry.getAttribute('position');
+      const beamVertex = (i: number): Vec3 => ({ x: beamPos.getX(i), y: beamPos.getY(i), z: beamPos.getZ(i) });
+      // The beacons as the halo batch draws them (the cab's frame), brought back into the world here.
+      const lamps = shell.lamps;
+      lamps.group.updateWorldMatrix(true, false);
+      const cabScale = lamps.group.matrixWorld.getMaxScaleOnAxis();
+      const drawn = lamps.beacons.slice(0, lamps.beaconCount).map((b) => ({ centre: lamps.group.localToWorld(b.centre.clone()), radius: b.radius * cabScale, strength: Math.max(b.color.r, b.color.g, b.color.b) }));
       let shown = c.searchlights.mesh.visible;
       for (let o: THREE.Object3D | null = c.searchlights.mesh.parent; o; o = o.parent) if (!o.visible) shown = false;
       return {
         beacons: drawn.map((b, i) => ({ centre: v3(b.centre), radius: b.radius, strength: b.strength, anchor: world(c.beacons[i].centre), phase: c.beacons[i].phase })),
-        beams: c.searchlights.beams.map((b) => ({ foot: world(b.foot), tip: world(b.tip), width: b.width })),
+        beams: BEAMS.map((spec, b) => ({ foot: world(beamVertex(b * 3)), tip: world(beamVertex(b * 3 + 1)), width: spec.width })),
         beamsShown: shown,
         reducedMotion: reducedMotionQuery.matches,
       };

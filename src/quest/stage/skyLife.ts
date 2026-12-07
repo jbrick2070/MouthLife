@@ -148,8 +148,6 @@ const BEAM_FRAG = /* glsl */ `
 export interface Searchlights {
   /** The two beams: one mesh, hidden until the cab shows it. */
   mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
-  /** The beams as last laid out: foot, tip (cartridge units) and width at the tip. */
-  beams: { foot: Vec3; tip: Vec3; width: number }[];
   /** Lays the beams out for a time (seconds). */
   update(timeSec: number, reducedMotion: boolean): void;
   dispose(): void;
@@ -191,9 +189,8 @@ export function buildSearchlights(worldWidth: number): Searchlights {
 
   const lights: Searchlights = {
     mesh,
-    beams: [],
     update(timeSec, reducedMotion) {
-      lights.beams = BEAMS.map((spec, b) => {
+      BEAMS.forEach((spec, b) => {
         const { foot, tip } = beamAxis(spec, worldWidth, timeSec, reducedMotion);
         const d = { x: tip.x - foot.x, y: tip.y - foot.y, z: tip.z - foot.z };
         const verts = [foot, tip, tip];
@@ -206,7 +203,6 @@ export function buildSearchlights(worldWidth: number): Searchlights {
           axis[i + 1] = d.y;
           axis[i + 2] = d.z;
         }
-        return { foot, tip, width: spec.width };
       });
       posAttr.needsUpdate = true;
       axisAttr.needsUpdate = true;
