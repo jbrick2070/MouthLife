@@ -4470,51 +4470,103 @@ async function cabBodyChecks(page, label) {
     `${seen[0]} edges seen by the left eye, ${seen[1]} by the right; ${failedEdges} edges short of ${Math.round(BEZEL_EDGE_SHARE * 100)}% changed by ${BEZEL_MIN_CHANGE}+: ${notes.join(', ')}`,
   );
   // G1 fix: the binnacle's struts stay out of the bristles' field: in both eyes, at the seat and at a
-  // lean either way, no strut's projected outline meets the outline of the tufts' sweep fan (the
-  // translucent field round them, at its widest while scrubbing) or of any tuft.
-  const strutNotes = [];
+  // lean either way, no strut sample lies over the base brush's sweep fan (at the scrub's peak) or any
+  // tuft, and every seen sample keeps STRUT_MIN_GAP_PX from the fan. The frame is frozen and every
+  // hook read in one pinned state; HYDRA-1 hovers (its bob, sin(6.5 t) x 0.08, carries the fan and the
+  // tufts), so the clearance is the least over the bob at rest and at both extremes. The widest fan
+  // (Bass with overdrive) is measured and printed too but not gated: it spreads past both cards' outer
+  // corners and behind the gauges card, so no strut from the frames can clear it without moving them.
   const strutOverlaps = [];
-  for (const [name, head] of [
-    ['the seat', CAB_HEAD],
-    ['a lean right', { ...CAB_HEAD, z: CAB_HEAD.z - 0.3, x: 0.12, pitch: -0.35 }],
-    ['a lean left', { ...CAB_HEAD, z: CAB_HEAD.z - 0.3, x: -0.12, pitch: -0.35 }],
-  ]) {
-    await setHead(page, head, 4);
-    const r = await strutClearance(page);
-    strutOverlaps.push(...r.overlaps.map((o) => `${name}: ${o}`));
-    strutNotes.push(`${name}: closest ${r.closest.map((c, e) => `${e ? 'R' : 'L'} ${c.toFixed(0)} px`).join(', ')} (fan points seen ${r.seen.join('/')} of ${FAN_POINTS})`);
+  const strutShort = [];
+  const strutFails = [];
+  const now = await q2(page, () => {
+    const q = window.__MOUTHLIFE_QUEST__;
+    const t = q.pinVisualClock(null);
+    q.pinVisualClock(t);
+    return t;
+  });
+  const bobPeriod = (2 * Math.PI) / 6.5;
+  const bobBase = Math.ceil((now + 1) / bobPeriod) * bobPeriod;
+  release = await freezeFrame(page);
+  try {
+    for (const fan of STRUT_FANS) {
+      for (const [phase, dt] of STRUT_BOB_PHASES) {
+        await q2(page, (t) => window.__MOUTHLIFE_QUEST__.pinVisualClock(t), bobBase + dt);
+        await xrFrames(page, 4);
+        for (const [pose, head, minSeen] of STRUT_POSES) {
+          await setHead(page, head, 4);
+          const r = await strutClearance(page, fan);
+          r.eyes.forEach((e, k) => {
+            const eye = k ? 'R' : 'L';
+            strutReport.push({ label, fan, phase, pose, eye, ...e, fanY: r.fanY });
+            if (fan !== 'base') return;
+            for (const o of e.overlaps) strutOverlaps.push(`${fan} fan, ${pose}, ${phase}: ${eye} ${o}`);
+            if (e.overlaps.length === 0 && e.near.d < STRUT_MIN_GAP_PX) strutOverlaps.push(`${fan} fan, ${pose}, ${phase}: ${eye} strut ${e.near.strut} sample ${e.near.k} at ${e.near.d.toFixed(0)} px from the fan (at least ${STRUT_MIN_GAP_PX})`);
+            // No vacuous pass: at the seat each strut shows at least 8 samples; at a lean, the strut on the
+            // side leaned to shows at least 8 (the far one may leave the view).
+            e.seen.forEach((n, i) => n < minSeen[i] && strutShort.push(`${fan} fan, ${pose}, ${phase}: ${eye} strut ${i} seen at ${n} of ${STRUT_SAMPLES} samples (at least ${minSeen[i]})`));
+            if (e.fieldSeen < 3) strutFails.push(`${fan} fan, ${pose}, ${phase}: ${eye} the fan not seen (${e.fieldSeen} points)`);
+          });
+        }
+      }
+    }
+  } finally {
+    await release();
   }
-  check(`${label}: the binnacle's struts stay outside the bristles' field (the sweep fan at its widest, and every tuft) in both eyes, at the seat and at a lean either way`, strutOverlaps.length === 0, strutOverlaps.length ? strutOverlaps.join('; ') : strutNotes.join('; '));
+  const worst = (fan, pose) => Math.min(...strutReport.filter((r) => r.label === label && r.fan === fan && r.pose === pose).map((r) => r.near.d));
+  const summary = STRUT_POSES.map(([pose]) => `${pose} ${worst('base', pose).toFixed(0)} px`).join(', ');
+  const widest = strutReport.filter((r) => r.label === label && r.fan === 'widest');
+  const widestOver = widest.filter((r) => r.overlaps.length > 0).length;
+  console.log(`NOTE  ${label}: the widest sweep fan (Bass with overdrive, not gated): struts over it in ${widestOver} of ${widest.length} pose x phase x eye rows; least gap ${STRUT_POSES.map(([pose]) => `${pose} ${worst('widest', pose).toFixed(0)} px`).join(', ')}`);
+  check(
+    `${label}: the binnacle's struts stay ${STRUT_MIN_GAP_PX}+ px clear of the bristles' field (the base brush's sweep fan at the scrub's peak, and every tuft) in both eyes, at the seat and at a lean either way, over HYDRA-1's hover bob, each strut seen`,
+    strutOverlaps.length === 0 && strutShort.length === 0 && strutFails.length === 0,
+    [...strutOverlaps, ...strutShort, ...strutFails].join('; ') || `least gap to the base fan over the bob, both eyes: ${summary}`,
+  );
   await setHead(page, CAB_HEAD);
 }
 
+/** The strut clearance round's fans, bob phases (render-clock offsets from a bob rest) and head poses (with the least samples struts 0 and 1 must show per eye). */
+const STRUT_FANS = ['base', 'widest'];
+const STRUT_BOB_PHASES = [['at rest', 0], ['bobbed up', Math.PI / 13], ['bobbed down', (3 * Math.PI) / 13]];
+const STRUT_POSES = [
+  ['the seat', CAB_HEAD, [8, 8]],
+  ['a lean right', { ...CAB_HEAD, z: CAB_HEAD.z - 0.3, x: 0.12, pitch: -0.35 }, [0, 8]],
+  ['a lean left', { ...CAB_HEAD, z: CAB_HEAD.z - 0.3, x: -0.12, pitch: -0.35 }, [8, 0]],
+];
+const STRUT_SAMPLES = 41;
+/** The least gap (px, 960 x 600 per eye) between a seen strut sample and the base fan's outline. */
+const STRUT_MIN_GAP_PX = 40;
+/** Every row of the strut clearance round (printed after the run). */
+const strutReport = [];
+
 /**
  * The binnacle struts against the bristles' field in both eyes at the current head pose. The field is
- * the tufts' sweep fan (at its widest while scrubbing) as the eye sees it: its points in view, not behind
- * the cab's shell, not under a dash card (the cards draw over everything). A strut is sampled along its
- * axis; a sample counts where the eye sees it: in view, not under a card, not behind another part of
- * the shell. Returns every seen strut sample inside the field's outline or a tuft's silhouette, and per
- * eye the smallest gap in pixels from a seen strut sample to the field's outline.
+ * the tufts' sweep fan (`fan`: 'base' or 'widest', at the scrub's peak) as the eye sees it: its points in
+ * view, not behind the cab's shell, not under a dash card (the cards draw over everything). A strut is
+ * sampled along its axis (sample 0 at the card, the last at the pillar); a sample counts where the eye
+ * sees it: in view, not under a card, not behind another part of the shell. Per eye: every seen strut
+ * sample inside the field's outline or a tuft's silhouette, how many samples of each strut are seen, and
+ * the closest seen sample to the field's outline (its gap in pixels, strut, sample and pixel).
  */
 const FAN_POINTS = 11 * 25;
-async function strutClearance(page) {
+async function strutClearance(page, fan) {
   const st = await cabState(page);
   const struts = await q2(page, () => window.__MOUTHLIFE_QUEST__.binnacleStrutAxes());
-  const fieldAll = await q2(page, () => window.__MOUTHLIFE_QUEST__.bristleFieldPoints());
+  const fieldAll = await q2(page, (f) => window.__MOUTHLIFE_QUEST__.bristleFieldPoints(f), fan);
   const tufts = await q2(page, () => window.__MOUTHLIFE_QUEST__.tuftPoints());
   const [o, ox] = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabToWorld([{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }]));
   const l = Math.hypot(ox.x - o.x, ox.y - o.y, ox.z - o.z);
   const R = { x: (ox.x - o.x) / l, y: (ox.y - o.y) / l, z: (ox.z - o.z) / l };
   const side = (p, r, k) => ({ x: p.x + R.x * r * k, y: p.y + R.y * r * k, z: p.z + R.z * r * k });
   const sil = tufts.map((t) => [side(t.root, t.radius, -1), side(t.root, t.radius, 1), side(t.tip, t.tipRadius, 1), side(t.tip, t.tipRadius, -1)]);
-  const samples = struts.flatMap((s, i) => Array.from({ length: 41 }, (_v, k) => ({ i, p: { x: s.from.x + ((s.to.x - s.from.x) * k) / 40, y: s.from.y + ((s.to.y - s.from.y) * k) / 40, z: s.from.z + ((s.to.z - s.from.z) * k) / 40 } })));
+  const last = STRUT_SAMPLES - 1;
+  const samples = struts.flatMap((s, i) => Array.from({ length: STRUT_SAMPLES }, (_v, k) => ({ i, k, p: { x: s.from.x + ((s.to.x - s.from.x) * k) / last, y: s.from.y + ((s.to.y - s.from.y) * k) / last, z: s.from.z + ((s.to.z - s.from.z) * k) / last } })));
   const pts = [...samples.map((s) => s.p), ...fieldAll, ...sil.flat(), ...st.dash.corners, ...st.dash.gaugeCorners];
   const eyes = await bothEyes(page, pts);
   const hits = await q2(page, (p) => [0, 1].map((e) => window.__MOUTHLIFE_QUEST__.xrFirstHit(p, e)), [...samples.map((s) => s.p), ...fieldAll]);
   const radius = struts[0]?.radius ?? 0;
-  const overlaps = [];
-  const closest = [];
-  const seen = [];
+  const out = [];
   for (let e = 0; e < 2; e++) {
     const ndc = eyes[e].ndc;
     const px = ndc.map(toPx);
@@ -4529,28 +4581,27 @@ async function strutClearance(page) {
       const h = hits[e][nS + k];
       if (inNdc(ndc[nS + k]) && (h === null || !h.cab) && !underCard(px[nS + k])) fieldPx.push(px[nS + k]);
     }
-    seen.push(fieldPx.length);
-    if (fieldPx.length < 3) {
-      overlaps.push(`${e ? 'R' : 'L'}: the sweep fan not seen (${fieldPx.length} points)`);
-      closest.push(NaN);
-      continue;
-    }
+    const res = { fieldSeen: fieldPx.length, seen: struts.map(() => 0), overlaps: [], near: { d: Infinity, strut: -1, k: -1, x: NaN, y: NaN } };
+    out.push(res);
+    if (fieldPx.length < 3) continue;
     const fieldHull = hull(fieldPx);
-    let near = Infinity;
     for (let k = 0; k < nS; k++) {
       const h = hits[e][k];
       // Seen: in view, not under a card, and the eye's ray meets nothing of the shell before the strut itself.
       const hidden = h !== null && h.cab && h.name !== 'cab-binnacle-strut' && h.gap > radius * 2;
       if (!inNdc(ndc[k]) || underCard(px[k]) || hidden) continue;
       const q = px[k];
-      if (insideConvex(fieldHull, q)) overlaps.push(`${e ? 'R' : 'L'} strut ${samples[k].i} over the sweep fan at (${q.x.toFixed(0)}, ${q.y.toFixed(0)})`);
-      silHulls.forEach((t, j) => insideConvex(t, q) && overlaps.push(`${e ? 'R' : 'L'} strut ${samples[k].i} over tuft ${j}`));
-      near = Math.min(near, distToPoly(fieldHull, q));
+      res.seen[samples[k].i]++;
+      if (insideConvex(fieldHull, q)) res.overlaps.push(`strut ${samples[k].i} sample ${samples[k].k} over the sweep fan at (${q.x.toFixed(0)}, ${q.y.toFixed(0)})`);
+      silHulls.forEach((t, j) => insideConvex(t, q) && res.overlaps.push(`strut ${samples[k].i} sample ${samples[k].k} over tuft ${j}`));
+      const d = distToPoly(fieldHull, q);
+      if (d < res.near.d) res.near = { d, strut: samples[k].i, k: samples[k].k, x: q.x, y: q.y };
     }
-    closest.push(near);
+    // One line per strut is enough to read.
+    res.overlaps = res.overlaps.filter((x, i, all) => all.findIndex((y) => y.split(' sample ')[0] === x.split(' sample ')[0]) === i);
   }
-  // One line per strut and eye is enough to read.
-  return { overlaps: [...new Set(overlaps.map((x) => x.replace(/ at \(.*\)$/, '')))].map((x) => overlaps.find((y) => y.startsWith(x))), closest, seen };
+  const fanY = fieldAll.reduce((sum, p) => sum + p.y, 0) / Math.max(1, fieldAll.length);
+  return { eyes: out, fanY };
 }
 
 /** Whether a point lies inside a convex polygon (either winding). */
@@ -5412,6 +5463,10 @@ async function main() {
   for (const r of prewarmReport) console.log(`\nPrewarm (${r.label}): ${r.afterMount} programs after the session's prewarm, ${r.afterTour} after the tour; ${r.steps.map((x) => `${x.name} ${x.links}/${x.uploads}/${x.fresh}`).join(', ')} (links/first uploads/new programs)`);
   for (const m of msaaReport) console.log(`MSAA (${m.label}): ${m.text}`);
   for (const r of starReport) console.log(`Star (${r.label}): ${r.text}`);
+  if (strutReport.length) {
+    console.log('Strut clearance (least gap in px from a seen strut sample to the sweep fan outline; sample 0 at the card, 40 at the pillar):');
+    for (const r of strutReport) console.log(`  ${r.label} | ${r.fan} fan | ${r.pose} | ${r.phase} | ${r.eye}: ${Number.isFinite(r.near.d) ? `${r.near.d.toFixed(0)} px at strut ${r.near.strut} sample ${r.near.k} (${r.near.x.toFixed(0)}, ${r.near.y.toFixed(0)})` : 'none seen'}; seen ${r.seen.join('/')} of ${STRUT_SAMPLES}; fan points seen ${r.fieldSeen}; fan y ${r.fanY.toFixed(3)}`);
+  }
   // G1.0: the hard budget, in every run with the hook. The runs that reach the cab's budget round (a full
   // run, --only budget, --only cab) must read all four pinned rows; --only street and the other blocks
   // read none. Every row read, in any run, is held to the budget.

@@ -1,9 +1,11 @@
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CabShell, DASH_SHELF } from '../src/quest/cockpit/CabShell';
 import { CabPaint } from '../src/quest/cockpit/cabMaterials';
 import { LIVERY_PX, LIVERY_UV, liveryPixels } from '../src/quest/cockpit/cabLivery';
-import { bezelRims, buildBinnacle, buildCabBody, buildFrame, buildShelf, buildTub, GOAL_CARD, joinPieces, partAt, partTriangles, SHELF_ROUND, type PiecesByKind } from '../src/quest/cockpit/cabParts';
+import { BRUSH_BASE_ARC_RAD, BRUSH_BASS_ARC_RAD } from '../src/config/gameConfig';
+import { bezelRims, BINNACLE, binnacleStruts, buildBinnacle, buildCabBody, buildFrame, buildShelf, buildTub, GAUGE_CARD, GOAL_CARD, joinPieces, onCard, partAt, pillarAt, partTriangles, SHELF_ROUND, SWEEP_FAN_REACH, type PiecesByKind } from '../src/quest/cockpit/cabParts';
 
 // Graphics sprint G1.3: the cab's static shell merged into one mesh per paint, still naming each part
 // by triangle; the dash binnacle round the cards, kept out of the bristles' sight line; the livery atlas.
@@ -117,11 +119,21 @@ describe('the merged shell (G1.3)', () => {
     expect(checked).toBeGreaterThan(500);
     expect(worst).toBeGreaterThan(24.7);
     expect(worst).toBeLessThan(26.5);
-    // The struts stand out to the sides of the brush's column.
+    // Within the brush's column, a strut sits no lower than the goal frame's top edge: the goal strut
+    // leaves from that edge (G1 fix 2), and the gauges strut stands out to the side.
+    const below = (v: THREE.Vector3) => deg(Math.atan2(-v.y, Math.hypot(v.x, v.z)));
+    const frameTop = below(onCard(GOAL_CARD, 0, GOAL_CARD.height / 2 + BINNACLE.margin, 0));
+    let inColumn = 0;
     for (const strut of b.rubber) {
       const pos = strut.geometry.getAttribute('position');
-      for (let i = 0; i < pos.count; i++) expect(Math.abs(deg(Math.atan2(pos.getX(i), -pos.getZ(i))))).toBeGreaterThan(16);
+      for (let i = 0; i < pos.count; i++) {
+        const v = new THREE.Vector3().fromBufferAttribute(pos, i);
+        if (Math.abs(deg(Math.atan2(v.x, -v.z))) >= 16) continue;
+        inColumn++;
+        expect(below(v)).toBeLessThan(frameTop + 0.5);
+      }
     }
+    expect(inColumn).toBeGreaterThan(0);
   });
 
   it('disposes its geometry, the livery and the source pieces exactly once', () => {
@@ -251,5 +263,98 @@ describe('the livery atlas (G1.3)', () => {
     expect(shelf).toBeGreaterThanOrEqual(2);
     body.dispose();
     paint.dispose();
+  });
+});
+
+// G1 fix 2: the struts against the bristles' sweep fan, in three frames the smoke's strut round recorded
+// (Quest 3 eyes, 960 x 600 px each): the seat at rest (right eye), and the leans right and left with
+// HYDRA-1 bobbed up (left eye): the worst frame of each pose for the struts below. `clip` takes a cab-frame
+// point to that eye's clip space (column-major); `fan` is the outline of the fan's points that eye sees
+// (base brush at the scrub's peak), and `cards` the two dash cards' outlines, which draw over everything.
+type Px = readonly [number, number];
+const STRUT_FRAMES: { pose: string; phase: string; eye: string; clip: number[]; fan: Px[]; cards: Px[][] }[] = [
+  { pose: 'the seat', phase: 'at rest', eye: 'R', clip: [0.625, 0, 0, 0, 0, 0.968912, -0.247481, -0.247404, 0, -0.247404, -0.969215, -0.968912, -0.0196875, 0, -0.100016, 0], fan: [[300, 364], [317, 361], [333, 359], [348, 357], [363, 355], [528, 366], [541, 367], [555, 368], [569, 369], [584, 371], [598, 373], [614, 375], [629, 378], [645, 381], [643, 391], [622, 498], [539, 508], [398, 508], [316, 498], [310, 450], [303, 391]], cards: [[[359, 301], [574, 301], [562, 355], [374, 355]], [[559, 332], [665, 349], [659, 376], [560, 357]]] },
+  { pose: 'a lean right', phase: 'bobbed up', eye: 'L', clip: [0.625, 0, 0, 0, 0, 0.939373, -0.343005, -0.342898, 0, -0.342898, -0.939666, -0.939373, -0.0553125, -0.102869, -0.381916, -0.281812], fan: [[217, 552], [231, 470], [248, 369], [613, 337], [631, 340], [650, 343], [670, 346], [668, 383], [655, 552], [609, 596], [252, 596]], cards: [[[234, 326], [597, 326], [573, 396], [286, 396]], [[570, 408], [571, 378], [768, 429], [741, 460]]] },
+  { pose: 'a lean left', phase: 'bobbed up', eye: 'L', clip: [0.625, 0, 0, 0, 0, 0.939373, -0.343005, -0.342898, 0, -0.342898, -0.939666, -0.939373, 0.0946875, -0.102869, -0.381916, -0.281812], fan: [[303, 346], [323, 343], [342, 340], [360, 337], [378, 335], [395, 333], [719, 413], [746, 442], [754, 470], [763, 506], [775, 552], [744, 596], [386, 596], [337, 552], [323, 470], [305, 357]], cards: [[[408, 326], [772, 326], [710, 396], [424, 396]], [[725, 408], [744, 378], [988, 429], [932, 460]]] },
+];
+
+/** Whether q lies inside the convex polygon (either winding). */
+function insidePoly(poly: readonly Px[], q: Px): boolean {
+  let sign = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const [ax, ay] = poly[i];
+    const [bx, by] = poly[(i + 1) % poly.length];
+    const c = (bx - ax) * (q[1] - ay) - (by - ay) * (q[0] - ax);
+    if (c === 0) continue;
+    if (sign === 0) sign = Math.sign(c);
+    else if (Math.sign(c) !== sign) return false;
+  }
+  return true;
+}
+
+/** The least gap (px) from any seen strut sample to the fan's outline in a frame (0: over the fan), and the samples seen per strut. */
+function strutGap(struts: { from: THREE.Vector3; to: THREE.Vector3 }[], f: (typeof STRUT_FRAMES)[number]): { gap: number; seen: number[] } {
+  const m = new THREE.Matrix4().fromArray(f.clip);
+  let gap = Infinity;
+  const seen = struts.map(() => 0);
+  struts.forEach((s, i) => {
+    for (let k = 0; k <= 40; k++) {
+      const n = s.from.clone().lerp(s.to, k / 40).applyMatrix4(m);
+      if (Math.abs(n.x) > 1 || Math.abs(n.y) > 1 || Math.abs(n.z) >= 1) continue;
+      const q: Px = [((n.x + 1) / 2) * 960, ((1 - n.y) / 2) * 600];
+      if (f.cards.some((c) => insidePoly(c, q))) continue;
+      seen[i]++;
+      if (insidePoly(f.fan, q)) gap = 0;
+      for (let j = 0; j < f.fan.length; j++) {
+        const [ax, ay] = f.fan[j];
+        const [bx, by] = f.fan[(j + 1) % f.fan.length];
+        const dx = bx - ax;
+        const dy = by - ay;
+        const t = Math.max(0, Math.min(1, ((q[0] - ax) * dx + (q[1] - ay) * dy) / (dx * dx + dy * dy)));
+        gap = Math.min(gap, Math.hypot(q[0] - ax - t * dx, q[1] - ay - t * dy));
+      }
+    }
+  });
+  return { gap, seen };
+}
+
+describe('the binnacle struts against the sweep fan (G1 fix 2)', () => {
+  it('keeps at least 40 px from the fan in every recorded frame, the strut on the side leaned to seen', () => {
+    const struts = binnacleStruts(D);
+    for (const f of STRUT_FRAMES) {
+      const { gap, seen } = strutGap(struts, f);
+      expect(gap, `${f.pose}, ${f.phase}, ${f.eye}`).toBeGreaterThanOrEqual(40);
+      // No vacuous pass: the strut on the near side (both at the seat) shows at least 8 samples.
+      if (f.pose !== 'a lean right') expect(seen[0]).toBeGreaterThanOrEqual(8);
+      if (f.pose !== 'a lean left') expect(seen[1]).toBeGreaterThanOrEqual(8);
+    }
+  });
+
+  it('fails the round-1 struts (roots on the frames\' sides, pillar ends at y −0.02) at a lean left', () => {
+    const back = -BINNACLE.back - BINNACLE.plate / 2;
+    const side = (w: number) => w / 2 + BINNACLE.margin - 0.006;
+    const old = [
+      { from: onCard(GOAL_CARD, -side(GOAL_CARD.width), GOAL_CARD.height / 2 - 0.02, back), to: pillarAt(D, -1, -0.02) },
+      { from: onCard(GAUGE_CARD, side(GAUGE_CARD.width), GAUGE_CARD.height / 2 - 0.02, back), to: pillarAt(D, 1, -0.02) },
+    ];
+    const lean = STRUT_FRAMES.find((f) => f.pose === 'a lean left')!;
+    expect(strutGap(old, lean).gap).toBeLessThan(10);
+    // And a strut laid across the fan reads as over it (0 px).
+    const across = [{ from: new THREE.Vector3(-0.2, -0.75, -1.2), to: new THREE.Vector3(0.2, -0.75, -1.2) }];
+    expect(strutGap(across, lean).gap).toBe(0);
+  });
+
+  it('measures against the widest fan the renderer can draw (SWEEP_FAN_REACH matches EntityBatchRenderer)', () => {
+    const src = readFileSync(new URL('../src/engine/render/EntityBatchRenderer.ts', import.meta.url), 'utf8');
+    expect(src).toContain(`session.overdriveActive ? ${SWEEP_FAN_REACH.overdrive} : 1.0`);
+    expect(src).toContain('session.hasBassUpgrade ? BRUSH_BASS_ARC_RAD / BRUSH_BASE_ARC_RAD : 1.0');
+    expect(SWEEP_FAN_REACH.bassArc).toBe(BRUSH_BASS_ARC_RAD / BRUSH_BASE_ARC_RAD);
+    const wobble = src.match(/scrubbingActive \? ([\d.]+) \+ Math\.sin\(motionTime \* 36\) \* ([\d.]+) : ([\d.]+)/);
+    expect(wobble).not.toBeNull();
+    const [base, amp, idle] = wobble!.slice(1).map(Number);
+    expect(SWEEP_FAN_REACH.scrubPeak).toBeCloseTo(base + amp, 10);
+    expect(SWEEP_FAN_REACH.scrubPeak).toBeGreaterThan(idle);
+    // The fan's length is overdrive over zipStretch, its width overdrive × arc × wobble.
+    expect(src).toMatch(/bristleArcMesh\.scale\.set\(\s*overdriveScale \/ zipStretch,\s*1,\s*overdriveScale \* arcScale \* \(scrubbingActive/);
   });
 });

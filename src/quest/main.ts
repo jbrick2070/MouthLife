@@ -19,7 +19,7 @@ import type { WorldSession } from '../engine/sim/WorldSession';
 import { CabMotion, type CabArrival } from './cockpit/cabMotion';
 import { CabShell, DASH_SHELF, type GlassMode } from './cockpit/CabShell';
 import { LAMPS, starOutline } from './cockpit/cabLamps';
-import { bezelRims, binnacleStruts, GAUGE_CARD, GOAL_CARD, partTriangles, STRUT_RADIUS } from './cockpit/cabParts';
+import { bezelRims, binnacleStruts, GAUGE_CARD, GOAL_CARD, partTriangles, STRUT_RADIUS, SWEEP_FAN_REACH } from './cockpit/cabParts';
 import { flatMatcapPixels, LAMBERT_GLOW, matcapTexture, patchMatcap, type MatcapKind } from './cockpit/cabMaterials';
 import { ease, leanFade, vignetteTarget, VIGNETTE_TIME_CONSTANT_SEC } from './cockpit/comfort';
 import { AIM_REACH_M, aimWalls, flossStepCommand, reticleFor, type AimRay, type Reticle } from './cockpit/reticle';
@@ -294,9 +294,10 @@ export interface QuestTestHook {
   liveSparks(): { slot: number; x: number; y: number; z: number; size: number }[];
   /**
    * G1 fix: the bristles' sweep fan (the translucent field round the tufts) as world points across its
-   * surface, at its widest while scrubbing (the fan wobbles out to 1.16 of its length), for clearance checks.
+   * surface, at its widest while scrubbing (SWEEP_FAN_REACH): the base brush's, or with `widest` the
+   * Bass upgrade's arc and overdrive as well, for clearance checks.
    */
-  bristleFieldPoints(): Vec3[];
+  bristleFieldPoints(fan?: 'base' | 'widest'): Vec3[];
   /** G1 fix: each binnacle strut's axis ends (world) and its rod's radius (cartridge units). */
   binnacleStrutAxes(): { from: Vec3; to: Vec3; radius: number }[];
   /** G1 fix: one particle slot as last drawn: whether the batch is shown, its count, and the slot's matrix position and scale. */
@@ -2280,11 +2281,15 @@ if (TEST_HOOKS) {
       const scale = cabFrame.getWorldScale(new THREE.Vector3()).x;
       return binnacleStruts(DASH_SHELF).map(({ from, to }) => ({ from: v3(cabFrame.localToWorld(from.clone())), to: v3(cabFrame.localToWorld(to.clone())), radius: STRUT_RADIUS * scale }));
     },
-    bristleFieldPoints() {
+    bristleFieldPoints(fan: 'base' | 'widest' = 'base') {
       const arc = (stage.entities as unknown as { bristleArcMesh: THREE.Mesh }).bristleArcMesh;
       arc.updateWorldMatrix(true, false);
       const parent = arc.parent ? arc.parent.matrixWorld : new THREE.Matrix4();
-      const widest = new THREE.Matrix4().compose(arc.position, arc.quaternion, new THREE.Vector3(arc.scale.x, arc.scale.y, 1.16));
+      // The fan's length (x) and width (z) at the scrub's peak wobble: the base brush, or the widest a
+      // player can have (the Bass upgrade's wider arc and overdrive together).
+      const F = SWEEP_FAN_REACH;
+      const scale = fan === 'widest' ? new THREE.Vector3(F.overdrive, 1, F.overdrive * F.bassArc * F.scrubPeak) : new THREE.Vector3(1, 1, F.scrubPeak);
+      const widest = new THREE.Matrix4().compose(arc.position, arc.quaternion, scale);
       const m = parent.clone().multiply(widest);
       // Points across the fan's surface (not only its outline): a check keeps the ones an eye can see.
       // The fan is a flat ring sector (RingGeometry turned flat): its radii and angles from its vertices.

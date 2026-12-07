@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { HYDRA_COLORS } from '../../engine/render/EntityBatchRenderer';
+import { BRUSH_BASE_ARC_RAD, BRUSH_BASS_ARC_RAD } from '../../config/gameConfig';
 import { DASH, GAUGES, placeFacingEye } from '../panel/DashPanel';
 import type { CabPaint, MatcapKind } from './cabMaterials';
 import { LIVERY_UV, liveryTexture } from './cabLivery';
@@ -183,8 +184,22 @@ function frameCard(card: CardSpec, out: PiecesByKind): void {
 
 /** The binnacle struts' radius (metres). */
 export const STRUT_RADIUS = 0.007;
+/**
+ * How far the bristles' sweep fan (EntityBatchRenderer's bristleArcMesh) can reach, as scales of its
+ * base geometry: overdrive scales its length and width by 1.25, the Bass upgrade widens its arc from
+ * 95° to 130°, and while scrubbing its width wobbles up to 1.08 + 0.08. tests/questCabParts.test.ts
+ * checks these against the renderer's source. The binnacle's struts must clear the widest of them.
+ */
+export const SWEEP_FAN_REACH = { overdrive: 1.25, bassArc: BRUSH_BASS_ARC_RAD / BRUSH_BASE_ARC_RAD, scrubPeak: 1.16 } as const;
 /** How high up the pillars the binnacle's side struts meet them (cab frame y, metres). */
-export const STRUT_PILLAR_Y = -0.02;
+export const STRUT_PILLAR_Y = 0.1;
+/**
+ * How far in from its frame's top outer corner, along the frame's top edge, each strut leaves its card
+ * (metres). The gauges strut leaves from the corner itself. The goal strut leaves well in from it: at a
+ * lean left, the fan's far edge shows just past the goal frame's outer corner, level with its top, so a
+ * root at that corner sits about 18 px from the fan; 0.15 m in it sits about 44 px from it.
+ */
+export const STRUT_ROOT_IN = { goal: 0.15, gauges: 0 } as const;
 
 /** A point on a pillar (side −1 or 1) at height y (cab frame): the pillars run from the shelf's corners to the roof ring. */
 export function pillarAt(D: ShelfSpec, side: number, y: number, roofY = 0.4): THREE.Vector3 {
@@ -194,10 +209,12 @@ export function pillarAt(D: ShelfSpec, side: number, y: number, roofY = 0.4): TH
 }
 
 /**
- * The binnacle's struts (cab frame). The cards hang between the pillars: a bracket from the goal card's
- * left side and one from the gauges card's right side, each from the upper part of its frame's back (so
- * leaning in, the root stays behind the card), run out to the pillar on that side well above the shelf. Every strut stays out to the sides of the cards and above the
- * bristles' field below them, at the seat and leaning in: nothing crosses the bristles' view.
+ * The binnacle's struts (cab frame). The cards hang between the pillars: one strut from the goal frame
+ * and one from the gauges frame, each from the top edge of its frame's back plate (the gauges one at its
+ * outer corner, the goal one STRUT_ROOT_IN.goal in from it), out to the pillar on that side at
+ * STRUT_PILLAR_Y. The fan's far edge runs behind the cards, so the closest a strut comes to the bristles'
+ * field is where it leaves its frame; a pillar end lower than about 0.08 brings the strut's middle
+ * closer still at a lean left. Nothing crosses the bristles' view at the seat or leaning in.
  */
 export function binnacleStruts(D: ShelfSpec): { from: THREE.Vector3; to: THREE.Vector3 }[] {
   const B = BINNACLE;
@@ -207,8 +224,8 @@ export function binnacleStruts(D: ShelfSpec): { from: THREE.Vector3; to: THREE.V
   const goalSide = g.width / 2 + B.margin - 0.006;
   const gaugeSide = c.width / 2 + B.margin - 0.006;
   return [
-    { from: onCard(g, -goalSide, g.height / 2 - 0.02, back), to: pillarAt(D, -1, STRUT_PILLAR_Y) },
-    { from: onCard(c, gaugeSide, c.height / 2 - 0.02, back), to: pillarAt(D, 1, STRUT_PILLAR_Y) },
+    { from: onCard(g, -goalSide + STRUT_ROOT_IN.goal, g.height / 2 + B.margin - 0.006, back), to: pillarAt(D, -1, STRUT_PILLAR_Y) },
+    { from: onCard(c, gaugeSide - STRUT_ROOT_IN.gauges, c.height / 2 + B.margin - 0.006, back), to: pillarAt(D, 1, STRUT_PILLAR_Y) },
     // No strut between the cards: any rod there crosses the bristles' field at a lean (G1 fix), and
     // the two frames already meet where the gauges card overlaps the goal card.
   ];
