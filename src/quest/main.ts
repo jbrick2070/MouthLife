@@ -236,6 +236,8 @@ export interface QuestTestHook {
   readonly graphicsSettings: QuestGraphics & { xrFoveation: number; detailDrawn: number };
   /** Test only: the enamel's street detail patch on (the default) or off, to compare pictures at one detail. */
   setStreetPatch(on: boolean): void;
+  /** Test only: the gum walls patch on (the default) or off, to compare pictures at one detail. */
+  setGumPatch(on: boolean): void;
   /** The plaque mounds: those drawn (cell and cartridge position), the count, the most ever drawn, the cap, and the pops logged. */
   readonly moundState: { drawn: { cell: number; x: number; z: number }[]; count: number; maxCount: number; cap: number; visible: boolean; pops: { cell: number; x: number; z: number; xrFrame: number }[] };
   /** Live burst and spark particles within `r` (flat, cartridge units) of (x, z). */
@@ -315,7 +317,7 @@ export interface QuestTestHook {
 /** The entity batches the cab's near fade patches (closeUp.ts): each can be hidden and its instances read. */
 export type QuestFadeBatch = (typeof NEAR_FADE_LIT)[number] | (typeof NEAR_FADE_BASIC)[number];
 /** The layers the test hook can hide. */
-export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | 'cabLamps' | 'cabHalos' | 'cabControls' | QuestFadeBatch;
+export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | 'cabLamps' | 'cabHalos' | 'cabControls' | 'gumSurface' | 'ridgeSurface' | QuestFadeBatch;
 
 export interface QuestCabState {
   /** The seat's eye (cartridge units) and the cab's heading (sim convention) with its forward vector. */
@@ -1961,6 +1963,9 @@ if (TEST_HOOKS) {
     setStreetPatch(on: boolean) {
       stage.streetDetail = on;
     },
+    setGumPatch(on: boolean) {
+      stage.gumDetail = on;
+    },
     get moundState() {
       const m = stage.mounds;
       return { drawn: m.drawn, count: m.mesh.count, maxCount: m.maxCount, cap: MOUND_CAP, visible: m.mesh.visible, pops: q3bLog.moundPops.map((p) => ({ ...p })) };
@@ -2260,6 +2265,8 @@ if (TEST_HOOKS) {
         cabLamps: [shell.lamps.emissive],
         cabHalos: [shell.lamps.halos],
         cabControls: [shell.controls.group],
+        gumSurface: stage.city ? [stage.city.gumBed] : [],
+        ridgeSurface: stage.city?.ridges ? [stage.city.ridges] : [],
       }[name as string] ?? [(stage.entities as unknown as Record<QuestFadeBatch, THREE.Object3D>)[name as QuestFadeBatch]];
       const h = q3bLog.hidden.get(name);
       if (on && !h) q3bLog.hidden.set(name, { objects, was: objects.map((o) => o.visible) });

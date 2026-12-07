@@ -39,6 +39,7 @@ import { CabSkyline } from './cabSkyline';
 import { CabCloseUp, type CloseUpFrame } from './closeUp';
 import { PlaqueMounds, type MoundFrame, type MoundGrid } from './mounds';
 import { cockpitDepthCue } from './cockpitLook';
+import { applyGumPatch, setGumScale, type GumUniforms } from './gumShader';
 import { applyStreetPatch, setStreetScale, type StreetUniforms } from './streetShader';
 import { depthCueFor, headlampFor, TABLE_DETAIL } from './tableLook';
 
@@ -58,6 +59,11 @@ export interface MountedCity {
   readonly materials: readonly THREE.ShaderMaterial[];
   /** The street detail patch's own uniforms on the enamel (streetShader.ts). */
   readonly street: StreetUniforms;
+  /** The gum walls patch's own uniforms on the gum bed's gingiva (gumShader.ts). */
+  readonly gum: GumUniforms;
+  /** The gum bed and the contact ridges (the board's raised enamel strips), for tests that pick out their pixels. */
+  readonly gumBed: THREE.Mesh;
+  readonly ridges: THREE.Mesh | null;
   /** The board's drawn box (crowns, ridges, gum skirt), cartridge units. */
   readonly boardBox: Box3Like;
   /** The skyline's drawn box, or null for a city with no drawing. */
@@ -136,6 +142,8 @@ export class QuestStage {
   private foamEmitTimer = 0;
   /** The enamel's street detail in the cab (a test toggle turns it off to compare pictures). */
   streetDetail = true;
+  /** The gum walls patch in the cab (a test toggle turns it off to compare pictures). */
+  gumDetail = true;
   /** The view drawn now: the cab (true) or the table. */
   private cabView = false;
   private cullingOn = false;
@@ -313,6 +321,15 @@ export class QuestStage {
       o.frustumCulled = false;
     });
 
+    // The cab's gum walls (G2.4), patched into the gum bed's own gingiva shader before its first compile.
+    const gumMaterial = stage.gingivaMaterials[0];
+    const gum = applyGumPatch(gumMaterial);
+    const meshes = stage.group.children.filter((o): o is THREE.Mesh => (o as THREE.Mesh).isMesh);
+    const gumBed = meshes.find((m) => m.material === gumMaterial)!;
+    // The ridges are the enamel mesh added just before the gum bed (CartridgeMeshBuilder), when the board has walls.
+    const before = meshes[meshes.indexOf(gumBed) - 1];
+    const ridges = before && before.material === enamel.material ? before : null;
+
     const materials = [enamel.material, ...stage.gingivaMaterials];
     for (const m of materials) {
       // The dive look: the far-side key light and fill, and film-style tone, without its shadow map.
@@ -336,6 +353,9 @@ export class QuestStage {
       cabSkyline,
       materials,
       street,
+      gum,
+      gumBed,
+      ridges,
       boardBox,
       skylineBox: skyBox.isEmpty() ? null : plainBox(skyBox),
       dispose() {
@@ -478,6 +498,9 @@ export class QuestStage {
     const detail = cab ? (frame.cabDetail ?? TABLE_DETAIL) : TABLE_DETAIL;
     city.street.uQuestStreet.value = cab && this.streetDetail ? 1 : 0;
     setStreetScale(city.street, frame.metresPerUnit);
+    // The gum walls share the cab switch: the table always takes the shared shader's own path.
+    city.gum.uQuestGum.value = cab && this.gumDetail ? 1 : 0;
+    setGumScale(city.gum, frame.metresPerUnit);
     const cue = cab ? cockpitDepthCue(frame.metresPerUnit) : depthCueFor(frame.eye, city.boardBox, frame.metresPerUnit);
     const lamp = headlampFor(session.probePos, session.probeY, session.probeFacingRad);
     const motionTime = frame.reducedMotion ? 0 : nowSec;

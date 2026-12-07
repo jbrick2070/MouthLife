@@ -1683,7 +1683,7 @@ function checkBuildFiles(dir, { hookExpected }) {
   check(`${BUILD.dir}/: made-up test city ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withTestCity.length > 0 : withTestCity.length === 0, withTestCity.join(' '));
   check(`${BUILD.dir}/: test hook ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withHook.length > 0 : withHook.length === 0, withHook.join(' '));
   // What the hook drives (main.ts's TEST_HOOKS statements) goes with it.
-  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint|cabLivery|cabBezel|lampState|lampFlash|setSurge|haloFootprint|cabLamps|cabHalos|controlState|controlPoints|cabControls|xrLineHits|sparkSlot|bristleFieldPoints|binnacleStrutAxes/;
+  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint|cabLivery|cabBezel|lampState|lampFlash|setSurge|haloFootprint|cabLamps|cabHalos|controlState|controlPoints|cabControls|xrLineHits|sparkSlot|bristleFieldPoints|binnacleStrutAxes|setGumPatch|gumSurface|ridgeSurface/;
   const withTestOnly = files.filter((f) => testOnly.test(bytes[f] ?? ''));
   check(
     `${BUILD.dir}/: test-only code (hideFloss, throwFrame, throwOnce, frameLog, xrOccluded, holdSim, placeProbe, smartZipMouth) ${hookExpected ? 'present' : 'absent'}`,
@@ -4326,6 +4326,181 @@ async function pinnedAtClock(page, head, pose, sec = G2_CLOCK) {
   await xrFrames(page, 6);
 }
 
+// ---- G2.4: the gum walls, calm at distance and textured near ----
+
+/** The pixel indices where two pictures differ by at least `min`, each with every pixel within `erode` also differing. */
+function diffMask(A, B, min, erode, r = { x0: 0, y0: 0, x1: A.w, y1: A.h }) {
+  const { w, h } = A;
+  const on = new Uint8Array(w * h);
+  for (let k = 0; k < w * h; k++) on[k] = pxChange(A, B, k * 4) >= min ? 1 : 0;
+  const keep = [];
+  for (let y = Math.max(erode, Math.ceil(r.y0)); y < Math.min(h - erode, Math.floor(r.y1)); y++) {
+    for (let x = Math.max(erode, Math.ceil(r.x0)); x < Math.min(w - erode, Math.floor(r.x1)); x++) {
+      if (!on[y * w + x]) continue;
+      let all = true;
+      for (let dy = -erode; dy <= erode && all; dy++) for (let dx = -erode; dx <= erode && all; dx++) if (!on[(y + dy) * w + x + dx]) all = false;
+      if (all) keep.push((y * w + x) * 4);
+    }
+  }
+  return keep;
+}
+
+/** Per-pixel change between two pictures over a mask: the count, the median, the 90th percentile and the share changed by at least `min`. */
+function maskChange(A, B, mask, min = GUM_CHANGED) {
+  const all = mask.map((i) => pxChange(A, B, i)).sort((p, q) => p - q);
+  const at = (f) => (all.length ? all[Math.min(all.length - 1, Math.floor(all.length * f))] : 0);
+  return { n: all.length, median: at(0.5), p90: at(0.9), p99: at(0.99), count: all.filter((c) => c >= min).length, changed: all.length ? all.filter((c) => c >= min).length / all.length : 0, max: all.length ? all[all.length - 1] : 0 };
+}
+
+/** Fine detail over a mask: the mean absolute 4-neighbour Laplacian of luminance. */
+function maskDetail(img, mask) {
+  if (!mask.length) return 0;
+  const row = img.w * 4;
+  let t = 0;
+  for (const i of mask) t += Math.abs(4 * lumAt(img, i) - lumAt(img, i - 4) - lumAt(img, i + 4) - lumAt(img, i - row) - lumAt(img, i + row));
+  return t / mask.length;
+}
+
+/** A pixel counts as changed by the head shift at this channel-sum change. */
+const GUM_CHANGED = 12;
+/** The gum mask: pixels the gum bed's hiding changes by at least this, eroded by GUM_ERODE_PX. */
+const GUM_MASK_MIN = 30;
+const GUM_ERODE_PX = 1;
+/** The head shift (metres, sideways in the room) and the far and near poses (cartridge units; the cab is 1 m a unit). */
+const GUM_SHIFT_M = 0.002;
+/** A seated sway, the supporting pair: ten times the shift. */
+const GUM_SWAY_M = 0.02;
+/**
+ * The shimmer gates, calibrated on the pinned frame (every run reads the same numbers). At the
+ * emulator's 5.2 px/deg a 2 mm shift moves the far kerb by about 0.04 px, so the median pixel changes
+ * by 0 either way (the plan's median gates, off > 20 and on < 8, cannot be read at this scale); the
+ * shimmer is a sparse set of glinting pixels, so it is counted. Measured: off 25 pixels changed (of
+ * 4222), max 69, p99 9; on 0, max 11, p99 1. Gates: off at least 10 changed and a max of 40 or more; on
+ * at most 2 changed and a max under 24, and a lower p99. The 20 mm sway: off 452 changed, on 136 (0.30).
+ */
+const GUM_SHIMMER = { offCount: 10, offMax: 40, onCount: 2, onMax: 24, swayShare: 0.5 };
+/** Eroded far gum pixels needed (measured 4222). */
+const GUM_FAR_MIN_PX = 1500;
+/** Near: gum pixels needed, the folds' median change (the plan's 6; measured 15) and the fine detail kept (measured 0.96). */
+const GUM_NEAR = { minPx: 20000, foldMedian: 6, detailKept: 0.85 };
+const GUM_FAR_HEAD = { ...CAB_HEAD, pitch: -0.12 };
+const GUM_NEAR_HEAD = { ...CAB_HEAD, pitch: -0.3 };
+
+/**
+ * G2.4. Which surface shimmers, and the patch's effect on it: at the far pose (Toronto's start, facing
+ * east: the north kerb 17-30 m off, the east kerb 53 m) two frames with the head moved 2 mm sideways,
+ * orientation, sim, lights and the render clock held, patch off and on, inside the gum bed's eroded
+ * visible mask (the pixels its hiding changes), and the same over the contact ridges' mask; then at 2 m
+ * from the north kerb, the patch on and off (the folds) and the fine detail kept.
+ */
+async function gumChecks(page, label) {
+  await freshCity(page, 'world_1');
+  const layer = (name, on) => q2(page, ({ name, on }) => window.__MOUTHLIFE_QUEST__.hideLayer(name, on), { name, on });
+  const patch = (on) => q2(page, (on) => window.__MOUTHLIFE_QUEST__.setGumPatch(on), on);
+  const shiftPair = async (head, tag, by = GUM_SHIFT_M) => {
+    await setHead(page, head);
+    const a = await shotAfter(page, `g2-gum-${tag}-a`);
+    const eyeA = (await bothEyes(page, [{ x: 0, y: 0, z: 0 }]))[0];
+    await setHead(page, { ...head, x: head.x + by });
+    const b = await shotAfter(page, `g2-gum-${tag}-b`);
+    const eyeB = (await bothEyes(page, [{ x: 0, y: 0, z: 0 }]))[0];
+    await setHead(page, head);
+    return { a, b, moved: Math.hypot(eyeB.eye.x - eyeA.eye.x, eyeB.eye.y - eyeA.eye.y, eyeB.eye.z - eyeA.eye.z) };
+  };
+
+  // ---- Far: the shimmer ----
+  await pinnedAtClock(page, GUM_FAR_HEAD, { x: TORONTO_START.x, z: TORONTO_START.z, heading: 0 });
+  const eye = (await bothEyes(page, [{ x: 0, y: 0, z: 0 }]))[0].eye;
+  // A point 1 km ahead: a turn of the head would move it; 2 mm of travel moves it by 2e-6 rad.
+  const ahead = { x: eye.x + 1000, y: eye.y, z: eye.z };
+  const ndcAt = async () => (await bothEyes(page, [ahead]))[0].ndc[0];
+  const base = await shotAfter(page, 'g2-gum-far');
+  const again = await shotAfter(page, 'g2-gum-far-again');
+  const noGum = await shotAfter(page, 'g2-gum-far-hidden', () => window.__MOUTHLIFE_QUEST__.hideLayer('gumSurface', true));
+  await layer('gumSurface', false);
+  const noRidge = await shotAfter(page, 'g2-gum-far-ridges-hidden', () => window.__MOUTHLIFE_QUEST__.hideLayer('ridgeSurface', true));
+  await layer('ridgeSurface', false);
+  await xrFrames(page, 3);
+  const corners = (x0, x1, z0, z1, y0 = -1.2, y1 = 1.6) => {
+    const out = [];
+    for (const x of [x0, x1]) for (const y of [y0, y1]) for (const z of [z0, z1]) out.push({ x, y, z });
+    return out;
+  };
+  // Every gum point in these boxes is 14 m or more from the eye (the patch's far field, where it skips the stipple and glint).
+  const northBox = await eyeBox(page, corners(18, 40, 2.5, 5.2));
+  const eastBox = await eyeBox(page, corners(59, 64, 5, 27));
+  const farMask = [...diffMask(base, noGum, GUM_MASK_MIN, GUM_ERODE_PX, northBox), ...diffMask(base, noGum, GUM_MASK_MIN, GUM_ERODE_PX, eastBox)];
+  const ridgeMask = diffMask(base, noRidge, GUM_MASK_MIN, GUM_ERODE_PX);
+  const n0 = await ndcAt();
+  await patch(false);
+  const off = await shiftPair(GUM_FAR_HEAD, 'far-off');
+  await patch(true);
+  const on = await shiftPair(GUM_FAR_HEAD, 'far-on');
+  const n1 = await ndcAt();
+  const control = maskChange(base, again, farMask);
+  const sOff = maskChange(off.a, off.b, farMask);
+  const sOn = maskChange(on.a, on.b, farMask);
+  const rOff = maskChange(off.a, off.b, ridgeMask);
+  const rOn = maskChange(on.a, on.b, ridgeMask);
+  const look = maskChange(off.a, on.a, farMask);
+  await patch(false);
+  const off20 = await shiftPair(GUM_FAR_HEAD, 'far-off-20', GUM_SWAY_M);
+  await patch(true);
+  const on20 = await shiftPair(GUM_FAR_HEAD, 'far-on-20', GUM_SWAY_M);
+  const s20Off = maskChange(off20.a, off20.b, farMask);
+  const s20On = maskChange(on20.a, on20.b, farMask);
+  const fmt = (m) => `n ${m.n}, median ${m.median}, p90 ${m.p90}, p99 ${m.p99}, changed ${m.count} (${(m.changed * 100).toFixed(2)}%), max ${m.max}`;
+  const moved = [off.moved, on.moved];
+  const drift = Math.hypot(n1.x - n0.x, n1.y - n0.y);
+  check(
+    `${label}: the head shift moves the eye ${GUM_SHIFT_M * 1000} mm with its orientation held, and the same pose twice reads exactly 0`,
+    moved.every((m) => Math.abs(m - GUM_SHIFT_M) <= GUM_SHIFT_M * 0.02) && drift <= 1e-6 && control.max === 0,
+    `eye moved ${moved.map((m) => m.toFixed(5)).join(' / ')} units; a point 1 km ahead drifts ${drift.toExponential(1)} NDC; control ${fmt(control)}`,
+  );
+  check(
+    `${label}: the far gum (14 m and out) is in view, and it is the gingiva that sparkles: the patch changes its look`,
+    farMask.length >= GUM_FAR_MIN_PX && look.count >= farMask.length * 0.05,
+    `${farMask.length} eroded gum pixels; patch off vs on, one pose: ${fmt(look)}`,
+  );
+  check(
+    `${label}: unpatched, the far gum shimmers under a ${GUM_SHIFT_M * 1000} mm head shift; patched it holds still`,
+    sOff.count >= GUM_SHIMMER.offCount && sOff.max >= GUM_SHIMMER.offMax && sOn.count <= GUM_SHIMMER.onCount && sOn.max < GUM_SHIMMER.onMax && sOn.p99 < sOff.p99,
+    `off: ${fmt(sOff)}; on: ${fmt(sOn)}`,
+  );
+  check(
+    `${label}: under a ${GUM_SWAY_M * 1000} mm sway the patched far gum changes on under ${GUM_SHIMMER.swayShare * 100}% as many pixels as the unpatched`,
+    s20Off.count > 0 && s20On.count <= s20Off.count * GUM_SHIMMER.swayShare,
+    `off: ${fmt(s20Off)}; on: ${fmt(s20On)}`,
+  );
+  // The contact ridges are enamel: the gum patch leaves them as they were (their own shimmer is printed for the record).
+  check(`${label}: the contact ridges (enamel) are in view and untouched by the gum patch`, ridgeMask.length >= 500 && rOn.count === rOff.count && rOn.max === rOff.max, `${ridgeMask.length} eroded ridge pixels; ${GUM_SHIFT_M * 1000} mm shift, patch off: ${fmt(rOff)}; on: ${fmt(rOn)}`);
+  console.log(`      G2.4 far shimmer (${GUM_SHIFT_M * 1000} mm): gum off ${fmt(sOff)} | gum on ${fmt(sOn)} | ridges ${fmt(rOff)}`);
+  console.log(`      G2.4 far sway (${GUM_SWAY_M * 1000} mm): gum off ${fmt(s20Off)} | gum on ${fmt(s20On)} | ridges ${fmt(maskChange(off20.a, off20.b, ridgeMask))}`);
+  await unpin(page);
+
+  // ---- Near: 2 m from the north kerb's crest (z 4.5), the folds ----
+  await pinnedAtClock(page, GUM_NEAR_HEAD, { x: 12, z: 7.5, heading: -Math.PI / 2 });
+  const seat = (await bothEyes(page, [{ x: 0, y: 0, z: 0 }]))[0].eye;
+  await pinnedAtClock(page, GUM_NEAR_HEAD, { x: 12, z: 7.5 - (seat.z - 6.5), heading: -Math.PI / 2 });
+  const nearEye = (await bothEyes(page, [{ x: 0, y: 0, z: 0 }]))[0].eye;
+  const nOn = await shotAfter(page, 'g2-gum-near-on');
+  const nOff = await shotAfter(page, 'g2-gum-near-off', () => window.__MOUTHLIFE_QUEST__.setGumPatch(false));
+  const nHidden = await shotAfter(page, 'g2-gum-near-hidden', () => window.__MOUTHLIFE_QUEST__.hideLayer('gumSurface', true));
+  await layer('gumSurface', false);
+  await patch(true);
+  await xrFrames(page, 3);
+  const nearBox = await eyeBox(page, corners(nearEye.x - 3, nearEye.x + 3, 3.2, 5.4));
+  const nearMask = diffMask(nOff, nHidden, GUM_MASK_MIN, GUM_ERODE_PX, nearBox);
+  const folds = maskChange(nOn, nOff, nearMask);
+  const detail = { on: maskDetail(nOn, nearMask), off: maskDetail(nOff, nearMask) };
+  check(
+    `${label}: 2 m from the kerb the patch adds the folds (median change >= ${GUM_NEAR.foldMedian}) and keeps the stipple's fine detail`,
+    Math.abs(nearEye.z - 6.5) < 0.01 && nearMask.length >= GUM_NEAR.minPx && folds.median >= GUM_NEAR.foldMedian && detail.on >= detail.off * GUM_NEAR.detailKept,
+    `eye ${nearEye.z.toFixed(2)} (crest at 4.5); ${nearMask.length} gum pixels; patch on vs off ${fmt(folds)}; fine detail on ${detail.on.toFixed(2)}, off ${detail.off.toFixed(2)}`,
+  );
+  await unpin(page);
+}
+
 /**
  * The G2 seat pictures (--only g2shots, with --shots): the same poses before and after the sprint, each
  * on a frame frozen at G2_CLOCK. Only hooks that existed before G2 are used, so the G1 head takes them too.
@@ -5530,6 +5705,7 @@ async function cabRounds(page, label) {
   await cabDashTextChecks(page, `${label} VR dash`);
   await cabHillChecks(page, `${label} VR hill`);
   await cabStreetChecks(page, `${label} VR street`);
+  await gumChecks(page, `${label} VR gum`);
   await budgetChecks(page, `${label} VR budget`);
   await cabSealChecks(page, `${label} VR seal`);
   await q2(page, () => window.__questDriver?.stop());
@@ -5640,7 +5816,7 @@ async function runDev(browser, url) {
     await ctx.close();
   }
   if (ONLY === 'tableref') await tableRefRound(browser, url);
-  const ONLY_JOBS = { budget: budgetChecks, shots: g1Shots, g2shots: g2Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks };
+  const ONLY_JOBS = { gum: gumChecks, budget: budgetChecks, shots: g1Shots, g2shots: g2Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks };
   if (ONLY_JOBS[ONLY]) {
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
     await onlyRound(page, ONLY, ONLY_JOBS[ONLY]);
