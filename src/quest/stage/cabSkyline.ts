@@ -204,15 +204,12 @@ export class CabSkyline {
   /** Every block mesh with its authored district (−1 for the city-wide buildings mesh). */
   readonly blocks: Array<{ mesh: THREE.Mesh; district: number }> = [];
   /**
-   * G2.2, for the haze at the skyline's feet and over the district skies' top edges: the standing
-   * blocks' front faces at their feet (each one's x range and front z, cartridge units; the board side
-   * is +z), and each district sky's top edge (x range and y) with its colour there (linear, before the
-   * district's dial). Both empty without a drawing.
+   * G2.2, for the haze at the skyline's feet: the standing blocks' front faces at their feet (each one's
+   * x range and front z, cartridge units; the board side is +z). Empty without a drawing.
    */
   readonly footFaces: Array<{ x0: number; x1: number; z: number }> = [];
   /** G2.3: every standing block's roof (the moving groups left out), for the beacons. Empty without a drawing. */
   readonly roofs: SkylineRoof[] = [];
-  readonly skyTops: Array<{ x0: number; x1: number; y: number; district: number; color: THREE.Color }> = [];
   private readonly moving: Array<{ motion: SkylineMotion; node: THREE.Group; rest: THREE.Vector3 }> = [];
   private readonly geometries: THREE.BufferGeometry[] = [];
 
@@ -347,22 +344,13 @@ export class CabSkyline {
           this.roofs.push({ x: rx, y: ry, z: (rowOf(p.order).back + frontOf(p.order)) / 2, district: districtOf(p.cx), order: p.order });
         }
       } else if (p.topColor !== null && p.group === 0) {
+        // The district skies (drawn in the cab by skyGlow.ts, as light on the dome).
         addFlat(bucket(k), p, map, P.skyZ, origin);
-        // The district sky's top edge: its highest piece (the skies are stacked bands, flat on top).
-        const b = piecesBox(p);
-        const district = districtOf(p.cx);
-        const [x0, y] = map(b.minX, b.maxY);
-        const [x1] = map(b.maxX, b.maxY);
-        const at = this.skyTops.findIndex((t) => t.district === district);
-        const top = { x0, x1, y, district, color: shade(p, b.maxY, new THREE.Color()) };
-        if (at < 0) this.skyTops.push(top);
-        else if (y > this.skyTops[at].y) this.skyTops[at] = top;
       } else {
         const host = hostOrder(i);
         addFlat(bucket(k), p, map, frontOf(host) + P.lightLift + (p.order - host) * 0.002, origin);
       }
     });
-    this.skyTops.sort((a, b) => a.x0 - b.x0);
     // Props: upright at their anchors, at the drawing's own size (they are street furniture).
     anchors.forEach((anchor, ai) => {
       const district = skylineDistrictIndex(districts, anchor.x);

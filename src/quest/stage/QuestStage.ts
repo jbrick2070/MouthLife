@@ -37,6 +37,7 @@ import { sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
 import { moundPopBurst, wireBursts } from './bursts';
 import { CabSkyline } from './cabSkyline';
 import { buildHorizonHaze, type HorizonHaze } from './horizonHaze';
+import { buildSkyGlow, type SkyGlow } from './skyGlow';
 import { beaconAnchors, buildSearchlights, type BeaconAnchor, type Searchlights } from './skyLife';
 import { CabCloseUp, type CloseUpFrame } from './closeUp';
 import { PlaqueMounds, type MoundFrame, type MoundGrid } from './mounds';
@@ -57,8 +58,10 @@ export interface MountedCity {
   readonly skyline: CitySkylineBackdrop;
   /** The cab's solid skyline (cabSkyline.ts), drawn with the backdrop's own materials; empty without art. */
   readonly cabSkyline: CabSkyline;
-  /** G2.2: the haze at the cab skyline's feet and over its skies' top edges (horizonHaze.ts); shown in the cab only. */
+  /** G2.2: the haze at the cab skyline's feet (horizonHaze.ts); shown in the cab only. */
   readonly haze: HorizonHaze;
+  /** G2 fix: the district skies as light added to the cab's dome (skyGlow.ts), in place of the cab skyline's opaque skies; cab only. */
+  readonly skyGlow: SkyGlow;
   /**
    * G2.3: the skyline's beacons (skyLife.ts; cartridge units, on its tallest roofs or at fixed anchors
    * without a drawing; drawn in the cab's halo batch) and its two searchlight beams (one mesh); cab only.
@@ -228,6 +231,7 @@ export class QuestStage {
       city.skyline.group.visible = !cab;
       city.cabSkyline.group.visible = cab;
       city.haze.mesh.visible = cab && city.haze.strips.length > 0;
+      city.skyGlow.mesh.visible = cab && city.skyGlow.mesh.geometry.hasAttribute('position');
       city.searchlights.mesh.visible = cab;
     }
     this.setCulling(cab && culling);
@@ -324,6 +328,10 @@ export class QuestStage {
     cabSkyline.group.visible = false;
     stage.group.add(cabSkyline.group);
     // Beside the skyline's group, not in it: the skyline's own checks see the blocks alone.
+    const skyGlow = buildSkyGlow(cabSkyline);
+    owned.push(skyGlow);
+    skyGlow.mesh.userData[NO_SUN_SHADOW] = true;
+    stage.group.add(skyGlow.mesh);
     const haze = buildHorizonHaze(cabSkyline, cartridge.palette.skyHorizonHex);
     owned.push(haze);
     haze.mesh.userData[NO_SUN_SHADOW] = true;
@@ -370,6 +378,7 @@ export class QuestStage {
       group: stage.group,
       skyline,
       cabSkyline,
+      skyGlow,
       haze,
       beacons,
       searchlights,
@@ -383,6 +392,7 @@ export class QuestStage {
         session.setRunning(false);
         bus.clearAll();
         root.remove(stage.group);
+        skyGlow.dispose();
         haze.dispose();
         searchlights.dispose();
         cabSkyline.dispose();
@@ -443,7 +453,8 @@ export class QuestStage {
     const { nowSec, frameDt } = frame;
     city.skyline.update(frameDt, nowSec, session, frame.reducedMotion);
     city.cabSkyline.update(nowSec, frame.reducedMotion);
-    // The haze after the skyline's dials have moved this frame, laid out for this eye.
+    // The glow and the haze after the skyline's dials have moved this frame (the haze laid out for this eye).
+    if (this.cabView) city.skyGlow.update();
     if (this.cabView) city.haze.update(frame.eye);
     if (this.cabView) city.searchlights.update(nowSec, frame.reducedMotion);
     if (session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode)) enamel.markTextureNeedsUpdate();

@@ -1,23 +1,22 @@
 // G2.2: horizon haze and skyline grounding (docs/quest-cockpit.md §1, far). The cab skyline's blocks
-// stand on nothing: their feet end in a hard line, and each district's flat sky ends in a straight top
-// edge against the dome. The skyline's materials are the backdrop's own (they drive the window lights)
-// and are not touched; this adds one mesh of soft strips instead:
-// - the foot band: just in front of the standing blocks' front faces (CabSkyline.footFaces, the real
-//   face depths, not a row's back plane), following them: at each x it stands before the frontmost face
-//   there, and where a nearer face gives way to a deeper one it slants back across the gap on the deeper
-//   side, so the nearer block's side wall is covered from the side that sees it. It runs from a little
-//   under the feet to a few degrees over them, in the city's horizon glow (the dome's own colour there,
-//   so under the feet it is the dome itself), opaque to just over the feet and fading out upward, so
-//   the towers rise out of a glow instead of ending in a line;
-// - the sky edges: just in front of each district sky (its opaque, depth-writing band), from a little
-//   under its top edge (clear, so the band shows through) to the edge (the band's own top colour at its
-//   district's light level, read from the district's dial each frame, so it covers the seam with the
-//   same colour) and fading out over the dome above it.
+// stand on nothing: their feet end in a hard line. The skyline's materials are the backdrop's own (they
+// drive the window lights) and are not touched; this adds one mesh, the foot band: just in front of the
+// standing blocks' front faces (CabSkyline.footFaces, the real face depths, not a row's back plane),
+// following them: at each x it stands before the frontmost face there, and where a nearer face gives way
+// to a deeper one it slants back across the gap on the deeper side, so the nearer block's side wall is
+// covered from the side that sees it. It runs from a little under the feet to a few degrees over them,
+// in the city's horizon glow (the dome's own colour there, so under the feet it is the dome itself),
+// opaque to just over the feet and fading out upward, so the towers rise out of a glow instead of ending
+// in a line.
 // The fade is eased (smoothstep of the rows' interpolated opacity): the XR framebuffer blends in linear
-// light, where a straight fade from an opaque dark glow still shows a step in its first rows.
-// Both are sized in degrees from the eye (their heights are recomputed each frame from the eye's place),
-// so a column of the view never crosses more than HAZE_MAX_COLUMN_DEG of haze, however close the seat
-// is to the skyline. One draw, alpha-blended, depth-tested, writing no depth; hidden at the table.
+// light, where a straight fade from an opaque glow still shows a step in its first rows.
+// It is sized in degrees from the eye (its heights are recomputed each frame from the eye's place), so a
+// column of the view never crosses more than HAZE_MAX_COLUMN_DEG of haze, however close the seat is to
+// the skyline. One draw, alpha-blended, depth-tested, writing no depth; hidden at the table.
+//
+// G2 fix: the strips that covered the district skies' top edges are gone with those edges: the district
+// skies are now light added to the dome (skyGlow.ts), whose black tops add nothing, so there is no seam
+// left to cover, and an edge strip in that black would have drawn a dark line over the dome.
 
 import * as THREE from 'three';
 import type { Vec3 } from '../rig';
@@ -25,30 +24,23 @@ import { CAB_SKYLINE_PLACE, type CabSkyline } from './cabSkyline';
 import { horizonGlow } from './skyLook';
 
 /**
- * The strips' angular heights (degrees from the eye): the foot band reaches .footBelow under the
- * blocks' feet, holds opaque .footHold over them and fades out over .footAbove more; the sky edge
- * starts .edgeBelow under the sky's top edge and fades out .edgeAbove over it. How far in front of the
- * faces they stand, the columns' spacing (the sky edges, farther off, half as close) and the foot
- * band's slant across a step in depth (units).
+ * The foot band's angular heights (degrees from the eye): it reaches .footBelow under the blocks' feet,
+ * holds opaque .footHold over them and fades out over .footAbove more. How far in front of the faces it
+ * stands, the columns' spacing and its slant across a step in depth (units).
  */
-export const HAZE = { footBelow: 0.4, footHold: 0.3, footAbove: 2.6, edgeBelow: 0.4, edgeAbove: 1.8, lift: 0.1, columnStep: 3, edgeStep: 6, slant: 0.3 } as const;
-/** The most haze one column of the view can cross (the foot band and a sky edge together). */
-export const HAZE_MAX_COLUMN_DEG = HAZE.footBelow + HAZE.footHold + HAZE.footAbove + HAZE.edgeBelow + HAZE.edgeAbove;
-/** Districts a city can have (the sky edges' colours are one uniform each). */
-export const HAZE_MAX_DISTRICTS = 6;
+export const HAZE = { footBelow: 0.4, footHold: 0.3, footAbove: 2.6, lift: 0.1, columnStep: 3, slant: 0.3 } as const;
+/** The most haze one column of the view can cross. */
+export const HAZE_MAX_COLUMN_DEG = HAZE.footBelow + HAZE.footHold + HAZE.footAbove;
 
-/** What the haze is laid out from: the standing blocks' front faces, their feet, the sky plane and the skies' top edges. */
+/** What the haze is laid out from: the standing blocks' front faces and their feet. */
 export interface HazeSource {
   footFaces: ReadonlyArray<{ x0: number; x1: number; z: number }>;
   baseY: number;
-  skyZ: number;
-  skyTops: ReadonlyArray<{ x0: number; x1: number; y: number; district: number }>;
 }
 
-/** One strip: its kind (the foot band, or district `d`'s sky edge), and per column its x, z and three heights (bottom, line, top: opaque from bottom to line). */
+/** One strip (the foot band), and per column its x, z and three heights (bottom, line, top: opaque from bottom to line). */
 export interface HazeStrip {
-  kind: 'foot' | 'edge';
-  district: number;
+  kind: 'foot';
   columns: { x: number; z: number; y: [number, number, number] }[];
 }
 
@@ -105,44 +97,24 @@ export function footColumns(faces: HazeSource['footFaces']): { x: number; z: num
   return out;
 }
 
-/**
- * The strips' shape (pure): the foot band along the blocks' faces (its columns from footColumns, worked
- * out once per city) and an edge for each district sky (a city whose drawing has no district skies gets
- * the foot band alone). Empty without a drawing. Heights are zero until layOutStrips fills them.
- */
+/** The strips' shape (pure): the foot band along the blocks' faces (its columns from footColumns, worked out once per city); empty without a drawing. Heights are zero until layOutStrips fills them. */
 export function stripShape(src: HazeSource, foot: ReadonlyArray<{ x: number; z: number }> = footColumns(src.footFaces)): HazeStrip[] {
   if (foot.length === 0) return [];
-  const out: HazeStrip[] = [{ kind: 'foot', district: -1, columns: foot.map(({ x, z }) => ({ x, z, y: [0, 0, 0] })) }];
-  const sz = src.skyZ + HAZE.lift;
-  for (const t of src.skyTops) out.push({ kind: 'edge', district: t.district, columns: columnsAcross(t.x0, t.x1, HAZE.edgeStep).map((x) => ({ x, z: sz, y: [0, 0, 0] })) });
-  return out;
+  return [{ kind: 'foot', columns: foot.map(({ x, z }) => ({ x, z, y: [0, 0, 0] })) }];
 }
 
-/**
- * Fills a shape's heights for an eye, in place (no allocation: the mesh calls it every frame). The foot
- * band from a little under the feet to over them; each sky edge from under its district sky's top edge
- * (`src.skyTops` in the shape's order) to over it.
- */
+/** Fills a shape's heights for an eye, in place (no allocation: the mesh calls it every frame): from a little under the feet to over them. */
 export function layOutStrips(src: HazeSource, strips: HazeStrip[], eye: Vec3): HazeStrip[] {
   const H = HAZE;
-  let edge = 0;
   for (let si = 0; si < strips.length; si++) {
     const s = strips[si];
-    const top = s.kind === 'edge' ? src.skyTops[edge++].y : 0;
     for (let ci = 0; ci < s.columns.length; ci++) {
       const c = s.columns[ci];
       const d = Math.max(0.5, Math.hypot(c.x - eye.x, c.z - eye.z));
-      if (s.kind === 'foot') {
-        const e = elevationTo(eye, d, src.baseY);
-        c.y[0] = heightAt(eye, d, e - H.footBelow);
-        c.y[1] = heightAt(eye, d, e + H.footHold);
-        c.y[2] = heightAt(eye, d, e + H.footHold + H.footAbove);
-      } else {
-        const e = elevationTo(eye, d, top);
-        c.y[0] = heightAt(eye, d, e - H.edgeBelow);
-        c.y[1] = top;
-        c.y[2] = heightAt(eye, d, e + H.edgeAbove);
-      }
+      const e = elevationTo(eye, d, src.baseY);
+      c.y[0] = heightAt(eye, d, e - H.footBelow);
+      c.y[1] = heightAt(eye, d, e + H.footHold);
+      c.y[2] = heightAt(eye, d, e + H.footHold + H.footAbove);
     }
   }
   return strips;
@@ -153,29 +125,27 @@ export function hazeStrips(src: HazeSource, eye: Vec3): HazeStrip[] {
   return layOutStrips(src, stripShape(src), eye);
 }
 
-/** Each row's opacity (bottom, line, top), eased in the fragment: the foot band is opaque under the feet and to just over them, and fades out above; the sky edge fades in to the top edge and out over it. */
-export const HAZE_ROW_ALPHA = { foot: [1, 1, 0], edge: [0, 1, 0] } as const;
+/**
+ * Each row's opacity (bottom, line, top), eased in the fragment: opaque under the feet and to just over them, fading out above.
+ * (The G2 fix tried 0.6 at the feet, as Neon item 1 suggested: the smoke's foot gate, under 60 with the haze, read 93 at
+ * Toronto's tower feet, so the feet stay opaque.)
+ */
+export const HAZE_ROW_ALPHA = { foot: [1, 1, 0] } as const;
 
 const VERT = /* glsl */ `
   attribute float aAlpha;
-  attribute float aKind;
-  uniform vec3 uGlow;
-  uniform vec3 uTop[${HAZE_MAX_DISTRICTS}];
-  varying vec3 vColor;
   varying float vAlpha;
   void main() {
-    int k = int(aKind + 0.5);
-    vColor = k == 0 ? uGlow : uTop[k - 1];
     vAlpha = aAlpha;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `;
 
 const FRAG = /* glsl */ `
-  varying vec3 vColor;
+  uniform vec3 uGlow;
   varying float vAlpha;
   void main() {
-    gl_FragColor = vec4(vColor, smoothstep(0.0, 1.0, vAlpha));
+    gl_FragColor = vec4(uGlow, smoothstep(0.0, 1.0, vAlpha));
     #include <colorspace_fragment>
   }
 `;
@@ -186,8 +156,7 @@ export interface HorizonHaze {
   /** The strips as last laid out (world units). */
   strips: HazeStrip[];
   /**
-   * Lays the strips out for the eye (cartridge units) and takes each district sky's light level from its
-   * dial. One eye lays them out for both XR eyes: the other eye is about 3 cm away at cab scale, which
+   * Lays the strips out for the eye (cartridge units). One eye lays them out for both XR eyes: the other eye is about 3 cm away at cab scale, which
    * moves a strip's edge by far less than its 0.4° margins (the smoke measures both eyes). Allocates
    * nothing: the shape is fixed per city and the heights are written in place.
    */
@@ -195,17 +164,12 @@ export interface HorizonHaze {
   dispose(): void;
 }
 
-/**
- * Builds the haze for a mounted city's cab skyline, in the city's horizon glow. The sky edges take each
- * district sky's top colour times its dial's colour (the backdrop's material: its light level and
- * twinkle) every update.
- */
+/** Builds the haze for a mounted city's cab skyline, in the city's horizon glow. */
 export function buildHorizonHaze(skyline: CabSkyline, skyHorizonHex: number): HorizonHaze {
-  const src: HazeSource = { footFaces: skyline.footFaces, baseY: CAB_SKYLINE_PLACE.baseY, skyZ: CAB_SKYLINE_PLACE.skyZ, skyTops: skyline.skyTops };
+  const src: HazeSource = { footFaces: skyline.footFaces, baseY: CAB_SKYLINE_PLACE.baseY };
   const glow = new THREE.Color(horizonGlow(skyHorizonHex));
-  const tops = Array.from({ length: HAZE_MAX_DISTRICTS }, () => new THREE.Color(0, 0, 0));
   const material = new THREE.ShaderMaterial({
-    uniforms: { uGlow: { value: glow }, uTop: { value: tops } },
+    uniforms: { uGlow: { value: glow } },
     vertexShader: VERT,
     fragmentShader: FRAG,
     transparent: true,
@@ -219,16 +183,12 @@ export function buildHorizonHaze(skyline: CabSkyline, skyHorizonHex: number): Ho
   const count = first.reduce((n, s) => n + s.columns.length * 3, 0);
   const positions = new Float32Array(count * 3);
   const alpha = new Float32Array(count);
-  const kind = new Float32Array(count);
   const index: number[] = [];
   let v = 0;
   for (const s of first) {
     const rows = HAZE_ROW_ALPHA[s.kind];
     s.columns.forEach((_c, i) => {
-      for (let r = 0; r < 3; r++) {
-        alpha[v + r] = rows[r];
-        kind[v + r] = s.kind === 'foot' ? 0 : Math.min(HAZE_MAX_DISTRICTS, s.district + 1);
-      }
+      for (let r = 0; r < 3; r++) alpha[v + r] = rows[r];
       if (i > 0) {
         for (let r = 0; r < 2; r++) {
           // Column i-1 and i, rows r and r+1, wound to face +z (the seat's side).
@@ -245,16 +205,12 @@ export function buildHorizonHaze(skyline: CabSkyline, skyHorizonHex: number): Ho
   posAttr.setUsage(THREE.DynamicDrawUsage);
   geometry.setAttribute('position', posAttr);
   geometry.setAttribute('aAlpha', new THREE.BufferAttribute(alpha, 1));
-  geometry.setAttribute('aKind', new THREE.BufferAttribute(kind, 1));
   if (index.length) geometry.setIndex(index);
   // Bounds round everything the strips can cover from any seat (they move every frame).
-  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(32, 10, CAB_SKYLINE_PLACE.skyZ / 2), 200);
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(32, 10, CAB_SKYLINE_PLACE.backRowZ / 2), 200);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = 'quest-horizon-haze';
   mesh.visible = false;
-
-  const dials = new Map<number, THREE.Color>();
-  for (const l of skyline.lights) if (l.step === -1 && l.group === -1) dials.set(l.district, (l.mesh.material as THREE.MeshBasicMaterial).color);
 
   const haze: HorizonHaze = {
     mesh,
@@ -274,13 +230,6 @@ export function buildHorizonHaze(skyline: CabSkyline, skyHorizonHex: number): Ho
         }
       }
       posAttr.needsUpdate = true;
-      for (let i = 0; i < skyline.skyTops.length; i++) {
-        const t = skyline.skyTops[i];
-        if (t.district >= HAZE_MAX_DISTRICTS) continue;
-        const dial = dials.get(t.district);
-        tops[t.district].copy(t.color);
-        if (dial) tops[t.district].multiply(dial);
-      }
     },
     dispose() {
       geometry.dispose();

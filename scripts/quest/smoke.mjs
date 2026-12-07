@@ -1683,7 +1683,7 @@ function checkBuildFiles(dir, { hookExpected }) {
   check(`${BUILD.dir}/: made-up test city ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withTestCity.length > 0 : withTestCity.length === 0, withTestCity.join(' '));
   check(`${BUILD.dir}/: test hook ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withHook.length > 0 : withHook.length === 0, withHook.join(' '));
   // What the hook drives (main.ts's TEST_HOOKS statements) goes with it.
-  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint|cabLivery|cabBezel|lampState|lampFlash|setSurge|haloFootprint|cabLamps|cabHalos|controlState|controlPoints|cabControls|xrLineHits|sparkSlot|bristleFieldPoints|binnacleStrutAxes|setGumPatch|gumSurface|ridgeSurface|cabSkyDome|cabSkyStars|cabSkyArt|cabSkyState|cabSkyStarList|oldSkyInCab|skyHaze|hazeState|setSkyDials|skyBeacons|skyBeams|skyRibbon|skyLifeState|testLayers|beaconsOff|beaconState|gumBed|gumMeshes|starSizesDeg|\bbeams\b/;
+  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint|cabLivery|cabBezel|lampState|lampFlash|setSurge|haloFootprint|cabLamps|cabHalos|controlState|controlPoints|cabControls|xrLineHits|sparkSlot|bristleFieldPoints|binnacleStrutAxes|setGumPatch|gumSurface|ridgeSurface|cabSkyDome|cabSkyStars|cabSkyArt|cabSkyState|cabSkyStarList|oldSkyInCab|skyHaze|hazeState|setSkyDials|skyBeacons|skyBeams|skyRibbon|skyLifeState|testLayers|beaconsOff|beaconState|gumBed|gumMeshes|starSizesDeg|\bbeams\b|districtGlow|skyGlowState/;
   const withTestOnly = files.filter((f) => testOnly.test(bytes[f] ?? ''));
   check(
     `${BUILD.dir}/: test-only code (hideFloss, throwFrame, throwOnce, frameLog, xrOccluded, holdSim, placeProbe, smartZipMouth) ${hookExpected ? 'present' : 'absent'}`,
@@ -4309,7 +4309,7 @@ async function g1Shots(page) {
 }
 
 /** G2: the materials whose programs the session's prewarm must have linked (each sprint item adds its own). */
-const G2_PROGRAM_MATERIALS = ['quest-cab-sky-dome', 'quest-cab-sky-stars', 'quest-cab-sky-art', 'quest-horizon-haze', 'quest-searchlights'];
+const G2_PROGRAM_MATERIALS = ['quest-cab-sky-dome', 'quest-cab-sky-stars', 'quest-cab-sky-art', 'quest-horizon-haze', 'quest-sky-glow', 'quest-searchlights'];
 
 /** G2: the render clock every G2 picture pair and reference is pinned at (seconds). */
 const G2_CLOCK = 100;
@@ -4902,8 +4902,12 @@ async function cabSkyChecks(page, label) {
 
 /** A tower's foot: the largest step between vertically adjacent pixels over its bottom 12 rows (and the row under it) must be under .on with the haze, over .off without it (the art plan's numbers). */
 const HAZE_FOOT_STEP = { on: 60, off: 120, rows: 12 };
-/** The sky's top edge: the largest step within .rows of it, with the haze, at most .share of the step without it. */
-const HAZE_EDGE_STEP = { share: 0.5, rows: 6, off: 40 };
+/**
+ * G2 fix: the district glow's top edge (the old opaque skies' seam, which the haze's edge strips used to
+ * cover): the largest vertical step within .rows of it, with the glow, at most .slack over the same step
+ * with the glow left out (the dome alone). The old opaque skies' black top edge stepped 40 or more there.
+ */
+const GLOW_EDGE_STEP = { slack: 6, rows: 6 };
 /** Feet and sky-edge columns needed per eye, at least this many pixels apart. */
 const HAZE_MIN_SAMPLES = 4;
 const HAZE_SAMPLE_GAP_PX = 8;
@@ -4945,7 +4949,12 @@ async function hazeChecks(page, label) {
   const size = page.viewportSize();
   const toPx = (n, eye) => ({ x: eye * (size.width / 2) + ((n.x + 1) / 2) * (size.width / 2), y: ((1 - n.y) / 2) * size.height, inView: Math.abs(n.x) <= 0.95 && Math.abs(n.y) <= 0.95 && n.z > -1 && n.z < 1 });
   const h0 = await hs();
-  check(`${label}: in the cab the haze is drawn, a foot band and an edge per district sky`, h0.shown && h0.strips[0]?.kind === 'foot' && h0.strips.filter((s) => s.kind === 'edge').length >= 2, `shown ${h0.shown}, strips ${h0.strips.map((s) => s.kind).join(',')}`);
+  const g0 = await q2(page, () => window.__MOUTHLIFE_QUEST__.skyGlowState);
+  check(
+    `${label}: in the cab the haze is drawn (the foot band) and the district skies glow (one top edge per district)`,
+    h0.shown && h0.strips.length === 1 && h0.strips[0].kind === 'foot' && g0.shown && g0.tops.length >= 2,
+    `haze shown ${h0.shown}, strips ${h0.strips.map((s) => s.kind).join(',')}; glow shown ${g0.shown}, ${g0.tops.length} top edges`,
+  );
   await q2(page, () => {
     window.__MOUTHLIFE_IWER__.stereoEnabled = true;
   });
@@ -5069,7 +5078,7 @@ async function hazeChecks(page, label) {
   );
   await unpin(page);
 
-  // ---- The sky's top edge, at a dark and a bright district level, both eyes ----
+  // ---- The district glow's top edge, at a dark and a bright district level, both eyes: no step over the dome's own ----
   const edgePose = { x: TORONTO_START.x, z: TORONTO_START.z, heading: headingFor(0) };
   const edgeRows = [];
   const levelPics = {};
@@ -5080,31 +5089,30 @@ async function hazeChecks(page, label) {
     await layer('cabSkyStars', true);
     await layer('cabSkyArt', true);
     await xrFrames(page, 4);
-    const h = await hs();
-    const on = await shotAfter(page, `g2-haze-edge-${levelName}`);
-    const off = await shotAfter(page, `g2-haze-edge-${levelName}-hidden`, () => window.__MOUTHLIFE_QUEST__.hideLayer('skyHaze', true));
-    await layer('skyHaze', false);
-    levelPics[levelName] = off;
-    const pts = h.strips.filter((s) => s.kind === 'edge').flatMap((s) => {
+    const g = await q2(page, () => window.__MOUTHLIFE_QUEST__.skyGlowState);
+    const on = await shotAfter(page, `g2-glow-edge-${levelName}`);
+    const off = await shotAfter(page, `g2-glow-edge-${levelName}-hidden`, () => window.__MOUTHLIFE_QUEST__.hideLayer('districtGlow', true));
+    await layer('districtGlow', false);
+    levelPics[levelName] = on;
+    const pts = g.tops.flatMap((t) => {
       const out = [];
-      for (let x = s.columns[0].x; x <= s.columns[s.columns.length - 1].x; x += 0.5) out.push({ x, y: s.columns[0].y[1], z: s.columns[0].z, district: s.district });
+      for (let x = t.x0; x <= t.x1; x += 0.5) out.push({ x, y: t.y, z: t.z, district: t.district });
       return out;
     });
     for (const k of [0, 1]) {
       // Clear of anything in front just under and just over the edge.
-      const under = await firstHit(pts.map((p) => ({ x: p.x, y: p.y - 0.4, z: p.z + 0.02 })), k);
-      const over = await firstHit(pts.map((p) => ({ x: p.x, y: p.y + 0.6, z: p.z + 0.02 })), k);
+      const under = await firstHit(pts.map((p) => ({ x: p.x, y: p.y - 0.4, z: p.z })), k);
+      const over = await firstHit(pts.map((p) => ({ x: p.x, y: p.y + 0.6, z: p.z })), k);
       const ndc = (await bothEyes(page, pts))[k].ndc;
       const seen = [];
       pts.forEach((p, i) => {
         if ((under[i] && under[i].gap > 0.05) || (over[i] && over[i].gap > 0.05)) return;
         const q = toPx(ndc[i], k);
         if (!q.inView || seen.some((s) => Math.abs(s.x - q.x) < HAZE_SAMPLE_GAP_PX)) return;
-        const o = verticalStep(off, q.x, q.y - HAZE_EDGE_STEP.rows, q.y + HAZE_EDGE_STEP.rows);
-        if (o < HAZE_EDGE_STEP.off) return;
-        seen.push({ eye: k, x: q.x, y: q.y, district: p.district, off: o, on: verticalStep(on, q.x, q.y - HAZE_EDGE_STEP.rows, q.y + HAZE_EDGE_STEP.rows) });
+        const o = verticalStep(off, q.x, q.y - GLOW_EDGE_STEP.rows, q.y + GLOW_EDGE_STEP.rows);
+        seen.push({ eye: k, x: q.x, y: q.y, district: p.district, off: o, on: verticalStep(on, q.x, q.y - GLOW_EDGE_STEP.rows, q.y + GLOW_EDGE_STEP.rows) });
       });
-      edgeRows.push({ level: levelName, eye: k, seen, colors: h.edgeColors.slice(0, 3) });
+      edgeRows.push({ level: levelName, eye: k, seen, dials: g.dials.slice(0, 3) });
     }
     await layer('cabSkyStars', false);
     await layer('cabSkyArt', false);
@@ -5113,9 +5121,9 @@ async function hazeChecks(page, label) {
   await q2(page, () => window.__MOUTHLIFE_QUEST__.holdVisuals(false));
   const levelDiff = diffIn(levelPics.dark, levelPics.bright, { x0: 0, y0: 0, x1: size.width, y1: size.height }, 30).count;
   check(
-    `${label}: the district skies' top edge, at a dark and a bright level (the pictures differ), in both eyes: at least ${HAZE_MIN_SAMPLES} visible columns, each step with the haze at most ${HAZE_EDGE_STEP.share} of the step without it`,
-    levelDiff > 1000 && edgeRows.length === 4 && edgeRows.every((r) => r.seen.length >= HAZE_MIN_SAMPLES && r.seen.every((s) => s.on <= HAZE_EDGE_STEP.share * s.off)),
-    `levels differ at ${levelDiff} px; ` + edgeRows.map((r) => `${r.level} eye ${r.eye} (edge colours ${r.colors.map((c) => `#${c.toString(16).padStart(6, '0')}`).join(',')}): ${r.seen.length} columns, worst ${r.seen.reduce((w, s) => Math.max(w, s.on / s.off), 0).toFixed(2)} of the step without; ${r.seen.filter((s) => s.on > HAZE_EDGE_STEP.share * s.off).map((s) => `over at (${s.x.toFixed(0)},${s.y.toFixed(0)}) district ${s.district}: ${s.off}->${s.on}`).join(' ') || r.seen.slice(0, 6).map((s) => `${s.off}->${s.on}`).join(' ')}`).join('; '),
+    `${label}: the district glow's top edge, at a dark and a bright level (the pictures differ), in both eyes: at least ${HAZE_MIN_SAMPLES} visible columns, each step with the glow at most ${GLOW_EDGE_STEP.slack} over the dome's own step there`,
+    levelDiff > 1000 && edgeRows.length === 4 && edgeRows.every((r) => r.seen.length >= HAZE_MIN_SAMPLES && r.seen.every((s) => s.on <= s.off + GLOW_EDGE_STEP.slack)),
+    `levels differ at ${levelDiff} px; ` + edgeRows.map((r) => `${r.level} eye ${r.eye} (dials ${r.dials.map((d) => d.toFixed(2)).join(',')}): ${r.seen.length} columns, worst ${r.seen.reduce((w, s) => Math.max(w, s.on - s.off), -Infinity).toFixed(0)} over the dome's step; ${r.seen.filter((s) => s.on > s.off + GLOW_EDGE_STEP.slack).map((s) => `over at (${s.x.toFixed(0)},${s.y.toFixed(0)}) district ${s.district}: ${s.off}->${s.on}`).join(' ') || r.seen.slice(0, 6).map((s) => `${s.off}->${s.on}`).join(' ')}`).join('; '),
   );
 
   // ---- The layer changes the picture; the haze is hidden at the table ----
@@ -5124,12 +5132,147 @@ async function hazeChecks(page, label) {
   const b = await shotAfter(page, 'g2-haze-layer-hidden', () => window.__MOUTHLIFE_QUEST__.hideLayer('skyHaze', true));
   await layer('skyHaze', false);
   const layerDiff = diffIn(a, b, { x0: 0, y0: 0, x1: size.width, y1: size.height }, 30).count;
+  const c = await shotAfter(page, 'g2-glow-layer-on');
+  const d = await shotAfter(page, 'g2-glow-layer-hidden', () => window.__MOUTHLIFE_QUEST__.hideLayer('districtGlow', true));
+  await layer('districtGlow', false);
+  const glowDiff = diffIn(c, d, { x0: 0, y0: 0, x1: size.width, y1: size.height }, 30).count;
   await unpin(page);
   await q2(page, () => {
     window.__MOUTHLIFE_IWER__.stereoEnabled = false;
   });
   await xrFrames(page, 3);
   check(`${label}: hiding the haze layer changes the picture`, layerDiff > 0, `${layerDiff} px`);
+  check(`${label}: hiding the district glow layer changes the picture`, glowDiff > 0, `${glowDiff} px`);
+}
+
+// ---- G2 fix: no dark band between the skyline and the sky (Neon item 1) ----
+
+/**
+ * The luminance trough gate: in each clear column of the view, from just over the skyline's roofs up to
+ * TROUGH_TOP_DEG above the horizon, the profile is binned by TROUGH_BIN_DEG of elevation; its darkest
+ * bin may sit at most TROUGH_MAX (luminance, 0..255) below the lesser of the brightest bin under it
+ * and the brightest bin over it (a band darker than both its neighbours is a trough).
+ */
+const TROUGH_MAX = 6;
+/**
+ * The brief's 30°, raised to 45°: from Tokyo's landmark seat (the closest pose) the district skies' top
+ * edge stands about 41° up, so a 30° profile would stop inside the band it looks for. The dome alone
+ * darkens steadily up to there (skyLook.ts), and the ribbon (a band by design, from about 41° up) is left
+ * out of these pictures.
+ */
+const TROUGH_TOP_DEG = 45;
+const TROUGH_BIN_DEG = 1;
+const TROUGH_STEP_DEG = 0.5;
+/** Clear columns needed per pose and level, and the bins each must have. */
+const TROUGH_MIN_COLUMNS = 6;
+const TROUGH_MIN_BINS = 12;
+
+/**
+ * One pose's columns (left eye, mono): for azimuths across the view, rays at TROUGH_STEP_DEG steps of
+ * elevation; a sample is sky when nothing depth-writing stands in front of a point far out along it, or
+ * only a district sky (the layer under test); the cab's own parts (and half a degree round them) are left
+ * out (and a degree round them); anything else (a block, the gum walls) is ground, and the profile starts
+ * 0.75° over the highest.
+ */
+async function troughColumns(page, img) {
+  const { eye } = (await bothEyes(page, []))[0];
+  const dirAt = (az, el) => ({ x: eye.x + 200 * Math.sin(az * DEG) * Math.cos(el * DEG), y: eye.y + 200 * Math.sin(el * DEG), z: eye.z - 200 * Math.cos(az * DEG) * Math.cos(el * DEG) });
+  // Azimuths whose top point is well inside the eye (each sample is then kept only if it is inside too).
+  const azs = [];
+  for (let az = -180; az < 180; az += 1) azs.push(az);
+  const ends = (await bothEyes(page, azs.map((az) => dirAt(az, TROUGH_TOP_DEG))))[0].ndc;
+  const inside = (n) => Math.abs(n.x) <= 0.9 && Math.abs(n.y) <= 0.95 && n.z > -1 && n.z < 1;
+  const cols = azs.filter((_a, i) => inside(ends[i]));
+  const els = [];
+  for (let el = -4; el <= TROUGH_TOP_DEG + 1e-9; el += TROUGH_STEP_DEG) els.push(el);
+  const pts = cols.flatMap((az) => els.map((el) => dirAt(az, el)));
+  const hits = await q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrFirstHit(pts, 0), pts);
+  const ndc = (await bothEyes(page, pts))[0].ndc;
+  const out = [];
+  cols.forEach((az, ci) => {
+    const samples = els.map((el, k) => {
+      const j = ci * els.length + k;
+      const h = hits[j];
+      const kind = !h ? 'sky' : h.cab ? 'cab' : h.name.startsWith('cab-skyline-sky:') ? 'sky' : 'ground';
+      return { el, kind, px: toPx(ndc[j]), seen: inside(ndc[j]) };
+    });
+    const ground = samples.filter((q) => q.kind === 'ground').reduce((m, q) => Math.max(m, q.el), -Infinity);
+    const cabEls = samples.filter((q) => q.kind === 'cab').map((q) => q.el);
+    const start = (Number.isFinite(ground) ? ground : -4) + 0.75;
+    const bins = new Map();
+    for (const q of samples) {
+      if (!q.seen || q.kind !== 'sky' || q.el < start || cabEls.some((c) => Math.abs(c - q.el) <= 1)) continue;
+      // The median of the 3 x 3 pixels round the sample (an edge the ray just missed does not pull it).
+      const ls = [];
+      eachPx(img, box({ x: Math.round(q.px.x), y: Math.round(q.px.y) }, 1), (_x, _y, i) => ls.push(lumAt(img, i)));
+      const b = Math.floor((q.el - start) / TROUGH_BIN_DEG);
+      const e = bins.get(b) ?? { el: start + (b + 0.5) * TROUGH_BIN_DEG, sum: 0, n: 0 };
+      e.sum += median(ls);
+      e.n++;
+      bins.set(b, e);
+    }
+    const prof = [...bins.entries()].sort((a, b) => a[0] - b[0]).map(([, e]) => ({ el: e.el, lum: e.sum / e.n }));
+    if (prof.length < TROUGH_MIN_BINS || prof[prof.length - 1].el < TROUGH_TOP_DEG - 3) return;
+    let m = 0;
+    for (let i = 1; i < prof.length; i++) if (prof[i].lum < prof[m].lum) m = i;
+    const below = Math.max(-Infinity, ...prof.slice(0, m).map((p) => p.lum));
+    const above = Math.max(-Infinity, ...prof.slice(m + 1).map((p) => p.lum));
+    const depth = Number.isFinite(below) && Number.isFinite(above) ? Math.min(below, above) - prof[m].lum : 0;
+    out.push({ az, start, depth, minEl: prof[m].el, min: prof[m].lum, below, above, bins: prof.length });
+  });
+  return out;
+}
+
+/** The poses: Toronto looking up and facing north (the G2 pictures' poses), Tokyo facing its landmark, and the city with no drawing. */
+async function troughPoses(page) {
+  const north = -Math.PI / 2;
+  const tokyo = async () => {
+    const blocks = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabSkylineBlocks());
+    const tallest = blocks.slice().sort((a, b) => b.top.y - a.top.y)[0];
+    const from = { x: tallest.top.x, z: 6.5 };
+    return { head: { ...CAB_HEAD, pitch: 0.25 }, pose: { ...from, heading: heading(from, { x: tallest.top.x, z: tallest.top.z }) } };
+  };
+  const noArt = async () => {
+    const s = await sim(page);
+    return { head: { ...CAB_HEAD, pitch: 0.1 }, pose: { x: s.probe.x, z: s.probe.z, heading: north } };
+  };
+  return [
+    { city: 'world_1', name: 'Toronto sky up', at: async () => ({ head: { ...CAB_HEAD, pitch: 0.8 }, pose: { ...TORONTO_START, heading: north } }) },
+    { city: 'world_1', name: 'Toronto north', at: async () => ({ head: { ...CAB_HEAD, pitch: 0.15 }, pose: { x: 24, z: 7, heading: north } }) },
+    { city: 'world_3', name: 'Tokyo landmark', at: tokyo },
+    { city: 'future_city', name: 'no-art city', at: noArt },
+  ];
+}
+
+async function troughChecks(page, label) {
+  const layer = (name, on) => q2(page, ({ name, on }) => window.__MOUTHLIFE_QUEST__.hideLayer(name, on), { name, on });
+  // Left out of the pictures: the stars, the moon and feature stars, the beams, the beacons and the cab's
+  // halos (bright points of their own), and the ribbon (a band by design).
+  const out = ['cabSkyStars', 'cabSkyArt', 'skyBeams', 'skyBeacons', 'cabHalos', 'skyRibbon'];
+  const rows = [];
+  for (const p of await troughPoses(page)) {
+    await freshCity(page, p.city);
+    const { head, pose } = await p.at();
+    for (const [levelName, level] of Object.entries(HAZE_DIAL_LEVELS)) {
+      await pinnedAtClock(page, head, pose);
+      await q2(page, (l) => window.__MOUTHLIFE_QUEST__.setSkyDials(l), level);
+      for (const n of out) await layer(n, true);
+      await xrFrames(page, 4);
+      const img = await shotAfter(page, `g2-trough-${p.name.replace(/ /g, '-')}-${levelName}`);
+      const cols = await troughColumns(page, img);
+      for (const n of out) await layer(n, false);
+      await unpin(page);
+      const worst = cols.reduce((w, c) => (c.depth > (w?.depth ?? -Infinity) ? c : w), null);
+      rows.push({ name: p.name, level: levelName, cols: cols.length, worst, median: median(cols.map((c) => c.depth)) });
+    }
+  }
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdVisuals(false));
+  const fmt = (r) => (r.worst ? `${r.name} ${r.level}: ${r.cols} columns, worst ${r.worst.depth.toFixed(1)} at bearing ${r.worst.az}° (darkest ${r.worst.min.toFixed(1)} at ${r.worst.minEl.toFixed(1)}°, under it ${r.worst.below.toFixed(1)}, over it ${r.worst.above.toFixed(1)}, from ${r.worst.start.toFixed(1)}°), median ${r.median.toFixed(1)}` : `${r.name} ${r.level}: no clear column`);
+  check(
+    `${label}: from the roofs to ${TROUGH_TOP_DEG}° up (ribbon left out), no band of the sky sits more than ${TROUGH_MAX} below both its neighbours (Toronto up and north, Tokyo, the no-art city; dark and bright district levels; at least ${TROUGH_MIN_COLUMNS} clear columns each)`,
+    rows.length === 8 && rows.every((r) => r.cols >= TROUGH_MIN_COLUMNS && r.worst.depth <= TROUGH_MAX),
+    rows.map(fmt).join('; '),
+  );
 }
 
 // ---- G2.3: skyline life, beacons and searchlights ----
@@ -5462,6 +5605,7 @@ async function fillLedger(page, label) {
     const lamps = await q2(page, () => window.__MOUTHLIFE_QUEST__.lampState);
     const life = await q2(page, () => window.__MOUTHLIFE_QUEST__.skyLifeState);
     const haze = await q2(page, () => window.__MOUTHLIFE_QUEST__.hazeState);
+    const glowState = await q2(page, () => window.__MOUTHLIFE_QUEST__.skyGlowState);
     const eye0 = sky.eyes[0];
     const W = eye0.viewport.w;
     const H = eye0.viewport.h;
@@ -5522,14 +5666,18 @@ async function fillLedger(page, label) {
         for (let r = 0; r < 2; r++) hz += share([vi - 3 + r, vi + r, vi + r + 1, vi - 3 + r + 1].map((id) => hn[id]));
       }
     }
-    rows.push({ view: v.name, W, H, ppd, stars: inView.length, starShare: starPx / (W * H), starShareHs: starPxHs / ((HEADSET_PX_PER_DEG / ppd) ** 2 * W * H), art, artCount: sky.art.length, lampHalo, lampCount: Object.keys(lamps.halos).length, beaconHalo, beaconCount: life.beacons.length, beams, haze: hz });
+    // District glow (G2 fix): each of its triangles (it replaced the opaque district sky boards, which covered the same area).
+    let glow = 0;
+    const gn = (await ndcOf(glowState.triangles.flat())).ndc;
+    for (let t = 0; t < glowState.triangles.length; t++) glow += share([gn[t * 3], gn[t * 3 + 1], gn[t * 3 + 2]]);
+    rows.push({ view: v.name, W, H, ppd, stars: inView.length, starShare: starPx / (W * H), starShareHs: starPxHs / ((HEADSET_PX_PER_DEG / ppd) ** 2 * W * H), art, artCount: sky.art.length, lampHalo, lampCount: Object.keys(lamps.halos).length, beaconHalo, beaconCount: life.beacons.length, beams, haze: hz, glow, glowTris: glowState.triangles.length });
     await unpin(page);
   }
   const pct = (x) => `${(x * 100).toFixed(2)}%`;
   console.log(`G2 fill ledger, Toronto cab, left eye (shares of the eye; the emulator's eye is ${rows[0]?.W} x ${rows[0]?.H} px at ${rows[0]?.ppd.toFixed(1)} px/deg):`);
   for (const r of rows) {
-    const total = r.starShare + r.art + r.lampHalo + r.beaconHalo + r.beams + r.haze;
-    console.log(`  ${r.view.padEnd(6)} stars ${String(r.stars).padStart(4)}/${CAB_STAR_COUNT_SMOKE} sprites ${pct(r.starShare)} (at ${HEADSET_PX_PER_DEG} px/deg ${pct(r.starShareHs)}) | art ${r.artCount} quads ${pct(r.art)} | halos ${r.lampCount} lamps ${pct(r.lampHalo)} + ${r.beaconCount} beacons ${pct(r.beaconHalo)} | beams 2 triangles ${pct(r.beams)} | haze ${pct(r.haze)} | total ${pct(total)}`);
+    const total = r.starShare + r.art + r.lampHalo + r.beaconHalo + r.beams + r.haze + r.glow;
+    console.log(`  ${r.view.padEnd(6)} stars ${String(r.stars).padStart(4)}/${CAB_STAR_COUNT_SMOKE} sprites ${pct(r.starShare)} (at ${HEADSET_PX_PER_DEG} px/deg ${pct(r.starShareHs)}) | art ${r.artCount} quads ${pct(r.art)} | halos ${r.lampCount} lamps ${pct(r.lampHalo)} + ${r.beaconCount} beacons ${pct(r.beaconHalo)} | beams 2 triangles ${pct(r.beams)} | haze ${pct(r.haze)} | district glow ${r.glowTris} triangles ${pct(r.glow)} | total ${pct(total)}`);
   }
   check(`${label}: the fill ledger is read at the upward and north-facing views`, rows.length === 2 && rows.every((r) => r.stars > 0 && r.haze >= 0), rows.map((r) => r.view).join(', '));
 }
@@ -6779,6 +6927,7 @@ async function cabRounds(page, label) {
   await gumChecks(page, `${label} VR gum`);
   await cabSkyChecks(page, `${label} VR sky`);
   await hazeChecks(page, `${label} VR haze`);
+  await troughChecks(page, `${label} VR trough`);
   await skyLifeChecks(page, `${label} VR sky life`);
   await budgetChecks(page, `${label} VR budget`);
   await cabSealChecks(page, `${label} VR seal`);
@@ -6891,7 +7040,7 @@ async function runDev(browser, url) {
   }
   if (!ONLY || ONLY === 'tableref') await tableRefRound(browser, url);
   if (!ONLY || ONLY === 'still') await stillSkyRound(browser, url);
-  const ONLY_JOBS = { fill: fillLedger, life: skyLifeChecks, haze: hazeChecks, sky: cabSkyChecks, gum: gumChecks, budget: budgetChecks, shots: g1Shots, g2shots: g2Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks };
+  const ONLY_JOBS = { trough: troughChecks, fill: fillLedger, life: skyLifeChecks, haze: hazeChecks, sky: cabSkyChecks, gum: gumChecks, budget: budgetChecks, shots: g1Shots, g2shots: g2Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks };
   if (ONLY_JOBS[ONLY]) {
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
     await onlyRound(page, ONLY, ONLY_JOBS[ONLY]);

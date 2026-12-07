@@ -330,10 +330,14 @@ export interface QuestTestHook {
   oldSkyInCab(on: boolean): void;
   /**
    * G2.2: the haze as drawn: whether it is shown, its strips as last laid out (per column: x, z and the
-   * bottom, line and top heights, world units), the sky edges' colours now (sRGB hex, by district) and
-   * the foot band's.
+   * bottom, line and top heights, world units) and the foot band's colour (sRGB hex).
    */
-  readonly hazeState: { shown: boolean; strips: { kind: 'foot' | 'edge'; district: number; columns: { x: number; z: number; y: [number, number, number] }[] }[]; edgeColors: number[]; footColor: number };
+  readonly hazeState: { shown: boolean; strips: { kind: 'foot'; columns: { x: number; z: number; y: [number, number, number] }[] }[]; footColor: number };
+  /**
+   * G2 fix: the district skies' glow as drawn: whether it is shown, each district's top edge (x range,
+   * y and z, world units, from the glow's own geometry) and its dial now (linear, the red channel).
+   */
+  readonly skyGlowState: { shown: boolean; tops: { district: number; x0: number; x1: number; y: number; z: number }[]; dials: number[]; triangles: Vec3[][] };
   /**
    * Test only: every skyline light dial of the mounted city (the district skies' included) set to
    * `level` (0..1); with the effects held (holdVisuals) it stays there, so the sky's dark and bright
@@ -351,7 +355,7 @@ export interface QuestTestHook {
 /** The entity batches the cab's near fade patches (closeUp.ts): each can be hidden and its instances read. */
 export type QuestFadeBatch = (typeof NEAR_FADE_LIT)[number] | (typeof NEAR_FADE_BASIC)[number];
 /** The layers the test hook can hide. */
-export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | 'cabLamps' | 'cabHalos' | 'cabControls' | 'gumSurface' | 'ridgeSurface' | 'cabSkyDome' | 'cabSkyStars' | 'cabSkyArt' | 'skyHaze' | 'skyBeacons' | 'skyBeams' | 'skyRibbon' | QuestFadeBatch;
+export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | 'cabLamps' | 'cabHalos' | 'cabControls' | 'gumSurface' | 'ridgeSurface' | 'cabSkyDome' | 'cabSkyStars' | 'cabSkyArt' | 'skyHaze' | 'districtGlow' | 'skyBeacons' | 'skyBeams' | 'skyRibbon' | QuestFadeBatch;
 
 export interface QuestCabState {
   /** The seat's eye (cartridge units) and the cab's heading (sim convention) with its forward vector. */
@@ -2375,6 +2379,7 @@ if (TEST_HOOKS) {
         cabSkyStars: [cabSky.stars],
         cabSkyArt: [cabSky.art],
         skyHaze: stage.city ? [stage.city.haze.mesh] : [],
+        districtGlow: stage.city ? [stage.city.skyGlow.mesh] : [],
         skyBeams: stage.city ? [stage.city.searchlights.mesh] : [],
       }[name as string] ?? [(stage.entities as unknown as Record<QuestFadeBatch, THREE.Object3D>)[name as QuestFadeBatch]];
       const h = q3bLog.hidden.get(name);
@@ -2435,11 +2440,36 @@ if (TEST_HOOKS) {
     },
     get hazeState() {
       const h = stage.city?.haze;
-      if (!h) return { shown: false, strips: [], edgeColors: [], footColor: 0 };
+      if (!h) return { shown: false, strips: [], footColor: 0 };
       let shown = h.mesh.visible;
       for (let o: THREE.Object3D | null = h.mesh.parent; o; o = o.parent) if (!o.visible) shown = false;
       const u = h.mesh.material.uniforms;
-      return { shown, strips: h.strips.map((s) => ({ ...s, columns: s.columns.map((c) => ({ ...c, y: [...c.y] as [number, number, number] })) })), edgeColors: (u.uTop.value as THREE.Color[]).map((c) => c.getHex()), footColor: (u.uGlow.value as THREE.Color).getHex() };
+      return { shown, strips: h.strips.map((s) => ({ ...s, columns: s.columns.map((c) => ({ ...c, y: [...c.y] as [number, number, number] })) })), footColor: (u.uGlow.value as THREE.Color).getHex() };
+    },
+    get skyGlowState() {
+      const g = stage.city?.skyGlow;
+      if (!g) return { shown: false, tops: [], dials: [], triangles: [] };
+      let shown = g.mesh.visible;
+      for (let o: THREE.Object3D | null = g.mesh.parent; o; o = o.parent) if (!o.visible) shown = false;
+      g.mesh.updateWorldMatrix(true, false);
+      const pos = g.mesh.geometry.getAttribute('position');
+      const district = g.mesh.geometry.getAttribute('aDistrict');
+      const tops = new Map<number, { district: number; x0: number; x1: number; y: number; z: number }>();
+      const triangles: Vec3[][] = [];
+      const p = new THREE.Vector3();
+      for (let i = 0; i < (pos?.count ?? 0); i++) {
+        p.fromBufferAttribute(pos, i).applyMatrix4(g.mesh.matrixWorld);
+        if (i % 3 === 0) triangles.push([]);
+        triangles[triangles.length - 1].push({ x: p.x, y: p.y, z: p.z });
+        const d = district.getX(i);
+        const t = tops.get(d);
+        if (!t || p.y > t.y + 1e-6) tops.set(d, { district: d, x0: p.x, x1: p.x, y: p.y, z: p.z });
+        else if (Math.abs(p.y - t.y) <= 1e-6) {
+          t.x0 = Math.min(t.x0, p.x);
+          t.x1 = Math.max(t.x1, p.x);
+        }
+      }
+      return { shown, tops: [...tops.values()].sort((a, b) => a.x0 - b.x0), dials: g.dials.map((c) => c.r), triangles };
     },
     get skyLifeState() {
       const c = stage.city;
