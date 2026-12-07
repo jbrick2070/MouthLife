@@ -3570,12 +3570,18 @@ async function cabStreetChecks(page, label) {
   const foam = sparks.filter((p) => p.size >= 0.5 && p.y > eyeF.y - 1.2);
   const clearance = (p) => Math.min(Infinity, ...sparks.filter((o) => o !== p).map((o) => Math.hypot(o.x - p.x, o.y - p.y, o.z - p.z)));
   // Candidates, the most isolated first. A spark can be boxed in (under the cab, by a colony, against a
-  // slope), so each is tried from eight bearings, level and from 30° above, until one line from 3 m to it
-  // meets nothing solid; the next candidate is tried if none does.
+  // slope), so each is tried from eight bearings, level and from 30° above, until the lines from 3 m to
+  // its middle and round its disc meet nothing solid; the next candidate is tried if none does.
   const candidates = foam.sort((a, b) => clearance(b) - clearance(a)).slice(0, 6);
   if (candidates.length > 0 && sparks.length >= 5) {
     // The head leaves the seat to look at one spark: the lean fade would black the view, so it is left out.
-    await q2(page, () => window.__MOUTHLIFE_QUEST__.hideOverlay(true));
+    // The dash cards float over everything (no depth test), and a line through a card's face passes its
+    // frame without meeting anything solid: from out of the seat a card can stand over the spark. They
+    // are left out of every picture here, so the spark is judged on the spark.
+    await q2(page, () => {
+      window.__MOUTHLIFE_QUEST__.hideOverlay(true);
+      window.__MOUTHLIFE_QUEST__.hideLayer('dash', true);
+    });
     const fwd = (await cabState(page)).cab.forward;
     let pick = null;
     let refP = null;
@@ -3597,8 +3603,17 @@ async function cabStreetChecks(page, label) {
       for (const d of dirs) {
         tried++;
         await headAt(d, 3);
-        const [hit] = await q2(page, (p) => window.__MOUTHLIFE_QUEST__.xrFirstHit(p, 0), [pick]);
-        if (hit === null) {
+        // The whole spark, not only its middle, must be in the clear: with its middle in the open, most of
+        // a 4 px dot can still be behind an edge (the street, a rail of the cab), and then it barely
+        // changes the picture from 3 m. Its middle and four points round it, across the line of sight,
+        // inside its disc (the spark is an icosahedron of radius 0.22 × size at birth, shrinking with age).
+        const len = Math.hypot(d.z, d.x) || 1;
+        const R = { x: -d.z / len, y: 0, z: d.x / len };
+        const U = { x: d.y * R.z - d.z * R.y, y: d.z * R.x - d.x * R.z, z: d.x * R.y - d.y * R.x };
+        const r = pick.size * 0.15;
+        const disc = [pick, ...[R, U].flatMap((v) => [1, -1].map((k) => ({ x: pick.x + v.x * r * k, y: pick.y + v.y * r * k, z: pick.z + v.z * r * k })))];
+        const hits = await q2(page, (p) => window.__MOUTHLIFE_QUEST__.xrFirstHit(p, 0), disc);
+        if (hits.every((h) => h === null)) {
           dir = d;
           break;
         }
@@ -3636,7 +3651,10 @@ async function cabStreetChecks(page, label) {
     } else check(`${label}: foam: a clear line from 3 m to one of the ${candidates.length} most isolated foam sparks, from some side`, false, `${tried} lines tried; ${JSON.stringify(candidates)}`);
     await q2(page, () => window.__MOUTHLIFE_QUEST__.soloSpark(null));
   } else check(`${label}: sparks live while scrubbing at Full`, false, `${sparks.length} sparks, ${foam.length} foam`);
-  await q2(page, () => window.__MOUTHLIFE_QUEST__.hideOverlay(false));
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.hideOverlay(false);
+    window.__MOUTHLIFE_QUEST__.hideLayer('dash', false);
+  });
   await setHead(page, CAB_HEAD);
   await release();
   await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
