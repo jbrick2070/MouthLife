@@ -2816,6 +2816,8 @@ const budgetRows = [];
 /** G1.1: each prewarm tour's program counts and steps, and what the XR draw had bound (MSAA). */
 const prewarmReport = [];
 const msaaReport = [];
+/** G1 fix: the antenna star's size from the seat, per eye (printed after the run). */
+const starReport = [];
 
 /** A screenshot's pixels in Node: RGBA bytes, row by row. */
 async function rgba(page, png) {
@@ -4589,10 +4591,13 @@ async function cabLampChecks(page, label) {
   let haloOn;
   let haloOff;
   let troughPng;
+  let glowOn;
   await q2(page, () => window.__MOUTHLIFE_QUEST__.holdVisuals(true));
   try {
     await shoot(page, 'g1-lamps-up');
-    // The star alone (the halos left out), then neither; the halos alone (the lamps left out), then neither.
+    // The star and its halo together (for the glow between its arms), then the star alone (the halos
+    // left out), then neither; the halos alone (the lamps left out), then neither.
+    glowOn = await rgba(page, await pinnedAt(page, 'g1-star-glow', peak));
     await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('cabHalos', true));
     starOn = await pinnedAt(page, 'g1-star-on', peak);
     troughPng = await pinnedAt(page, 'g1-star-trough', trough);
@@ -4612,6 +4617,42 @@ async function cabLampChecks(page, label) {
   const [pulseChange] = await maxChange(page, starOn, troughPng, [box]);
   check(`${label}: the antenna's five-point star from the seat: its box at least ${STAR_MIN_SHARE * 100}% HYDRA-1's teal, a change of ${STAR_MIN_CHANGE}+ with the lamps off`, box.inView && teal >= STAR_MIN_SHARE && starChange >= STAR_MIN_CHANGE, `teal ${(teal * 100).toFixed(0)}% of a ${Math.round(box.x1 - box.x0)} x ${Math.round(box.y1 - box.y0)} px box, max change ${starChange}`);
   check(`${label}: the star pulses (its peak and its trough differ)`, pulseChange >= 20, `max change ${pulseChange}`);
+  // The star's halo is smaller than the star, so it shows in the five notches between the arms: a point
+  // out from each notch, halfway to the halo's rim, changes with the halos off (the lamps on in both).
+  {
+    const sc = star.centre;
+    const notches = st0.starOutline.filter((_p, i) => i % 2 === 1).map((p) => {
+      const v = { x: p.x - sc.x, y: p.y - sc.y, z: p.z - sc.z };
+      const rin = Math.hypot(v.x, v.y, v.z);
+      const k = (rin + star.radius) / 2 / rin;
+      return { x: sc.x + v.x * k, y: sc.y + v.y * k, z: sc.z + v.z * k };
+    });
+    const npx = (await eyePx(page, notches)).filter((p) => p.inView);
+    const starOnPx = await rgba(page, starOn);
+    const glowing = npx.filter((p) => nearChange(glowOn, starOnPx, p) >= HALO_MIN_CHANGE).length;
+    check(`${label}: the star's halo glows in the notches between its arms (a point out from at least 4 of the 5 changes by ${HALO_MIN_CHANGE}+ with the halos off, the star shown)`, npx.length === 5 && glowing >= 4, `${glowing} of ${npx.length} notches; changes ${npx.map((p) => nearChange(glowOn, starOnPx, p)).join(', ')}`);
+  }
+  // Its size from the seat, per eye: glancing up (this pose) and looking straight up.
+  const starPx = async () => {
+    const eyes = await bothEyes(page, st0.starOutline);
+    return eyes.map((e) => {
+      const px = e.ndc.map(toPx);
+      const xs = px.map((p) => p.x);
+      const ys = px.map((p) => p.y);
+      const inView = e.ndc.every((n) => Math.abs(n.x) <= 1 && Math.abs(n.y) <= 1 && n.z < 1);
+      return { w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys), inView };
+    });
+  };
+  const glance = await starPx();
+  await setHead(page, { ...CAB_HEAD, pitch: 1.5 }, 4);
+  const straight = await starPx();
+  await setHead(page, UP, 4);
+  const fmtPx = (r) => r.map((e, i) => `${i ? 'R' : 'L'} ${e.w.toFixed(0)} x ${e.h.toFixed(0)} px${e.inView ? '' : ' (not wholly in view)'}`).join(', ');
+  const eyeS = (await bothEyes(page, [star.centre]))[0].eye;
+  const tipS = st0.starOutline[0];
+  const starDeg = (2 * 180 / Math.PI) * Math.atan(Math.hypot(tipS.x - star.centre.x, tipS.y - star.centre.y, tipS.z - star.centre.z) / Math.hypot(star.centre.x - eyeS.x, star.centre.y - eyeS.y, star.centre.z - eyeS.z));
+  starReport.push({ label, text: `antenna star ${starDeg.toFixed(1)}° across; glancing up (pitch 0.55): ${fmtPx(glance)}; looking straight up (pitch 1.5): ${fmtPx(straight)} (canvas ${VIEWPORT.width} x ${VIEWPORT.height})` });
+  check(`${label}: glancing up, the antenna star is at least 24 px across in each eye (canvas ${VIEWPORT.width} wide)`, glance.every((e) => e.inView && e.w >= 24), fmtPx(glance));
   const starRing = await haloRingShare(page, star, haloOn, haloOff);
   // The lenses' halos from the seat's head pose, the lamps left out.
   await setHead(page, CAB_HEAD, 4);
@@ -5290,6 +5331,7 @@ async function main() {
   }
   for (const r of prewarmReport) console.log(`\nPrewarm (${r.label}): ${r.afterMount} programs after the session's prewarm, ${r.afterTour} after the tour; ${r.steps.map((x) => `${x.name} ${x.links}/${x.uploads}/${x.fresh}`).join(', ')} (links/first uploads/new programs)`);
   for (const m of msaaReport) console.log(`MSAA (${m.label}): ${m.text}`);
+  for (const r of starReport) console.log(`Star (${r.label}): ${r.text}`);
   // G1.0: the hard budget, in every run with the hook that reaches the cab's budget round.
   if (RUN !== 'dist' && (!ONLY || ONLY === 'budget')) {
     const seen = BUDGET_POSES.map((p) => budgetRows.find((b) => b.pose === p));

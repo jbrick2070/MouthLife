@@ -27,14 +27,25 @@ export const LAMPS = {
   pod: { x: 0.3, y: -0.78, z: -0.7, radius: 0.03, length: 0.06, lens: 0.026 },
   /** Where each pod's arm leaves the nose. */
   arm: { x: 0.2, y: -0.85, z: -0.555, radius: 0.008 },
-  /** The antenna: its foot on the roof ring's front, its height, and the star on top (radii, depth). */
-  antenna: { y: 0.4, z: -0.58, height: 0.06, radius: 0.004, outer: 0.024, inner: 0.011, depth: 0.008 },
+  /**
+   * The antenna: its foot on the roof ring's front, its height, and the star on top (radii, depth). The
+   * mast lifts the star clear of the ring into the sky; the star is about 5° across from the seat, its
+   * arms broad (inner radius near half the outer) so it reads as a star at a glance, and its 3.9° halo
+   * shows as a glow between its arms.
+   */
+  antenna: { y: 0.4, z: -0.58, height: 0.09, radius: 0.0045, outer: 0.034, inner: 0.016, depth: 0.01 },
   /** The jewels on the gauge hood: their radius and spacing. */
   jewel: { radius: 0.0075, spacing: 0.055 },
 } as const;
 
 /** The halos' diameters from the calibrated eye, degrees (the guard is 4°). */
-export const HALO_DEG = { lens: 3.8, star: 3.8, jewel: 2.4 } as const;
+export const HALO_DEG = { lens: 3.8, star: 3.9, jewel: 2.4 } as const;
+/**
+ * Each halo's falloff: its strength at a distance d (0 at the middle, 1 at the rim) is f^tail, f a smooth
+ * step from 1 to 0. The star's is 0.5 (a long tail, so the glow still shows in the notches between its
+ * arms, the star itself being larger than its halo); the rest keep the tighter 2.
+ */
+export const HALO_TAIL: Record<'lens' | 'star' | 'jewel', number> = { lens: 2, star: 0.5, jewel: 2 };
 /** The star's slow pulse, and how long the gold flash lasts. */
 export const STAR_PULSE = { base: 0.85, swing: 0.15, speed: 1.6 } as const;
 export const FLASH_SEC = 1;
@@ -177,11 +188,14 @@ export function jewelLooks(g: GaugeModel | null, out: [LampLook, LampLook, LampL
 }
 
 const HALO_VERT = /* glsl */ `
+  attribute float aTail;
   varying vec2 vUv;
   varying vec3 vColor;
+  varying float vTail;
   void main() {
     vUv = uv;
     vColor = instanceColor;
+    vTail = aTail;
     // An eye-facing quad: the instance's centre in view space, the corners offset in the view's plane by
     // the instance's radius (its scale), scaled as the cab frame is.
     vec4 centre = modelViewMatrix * vec4(instanceMatrix[3].xyz, 1.0);
@@ -192,10 +206,11 @@ const HALO_VERT = /* glsl */ `
 const HALO_FRAG = /* glsl */ `
   varying vec2 vUv;
   varying vec3 vColor;
+  varying float vTail;
   void main() {
     float d = length(vUv * 2.0 - 1.0);
     float a = 1.0 - smoothstep(0.0, 1.0, d);
-    gl_FragColor = vec4(vColor, a * a);
+    gl_FragColor = vec4(vColor, pow(a, vTail));
     #include <colorspace_fragment>
   }
 `;
@@ -267,7 +282,10 @@ export class CabLamps {
       toneMapped: false,
     });
     haloMaterial.name = 'cab-halos';
-    this.halos = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2), haloMaterial, LAMP_ORDER.length);
+    const quad = new THREE.PlaneGeometry(2, 2);
+    const kind = (name: LampName) => (name.startsWith('lens') ? 'lens' : name === 'star' ? 'star' : 'jewel');
+    quad.setAttribute('aTail', new THREE.InstancedBufferAttribute(new Float32Array(LAMP_ORDER.map((n) => HALO_TAIL[kind(n)])), 1));
+    this.halos = new THREE.InstancedMesh(quad, haloMaterial, LAMP_ORDER.length);
     this.halos.name = 'cab-halos';
     this.halos.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(LAMP_ORDER.length * 3), 3);
     this.halos.instanceColor.setUsage(THREE.DynamicDrawUsage);

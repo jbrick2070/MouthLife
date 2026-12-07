@@ -3,7 +3,7 @@ import { join, relative } from 'node:path';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CabShell } from '../src/quest/cockpit/CabShell';
-import { CabLamps, FLASH_SEC, lampCentres, HALO_DEG, jewelLooks, LAMP_COLORS, LAMP_ORDER, LAMPS, lampPieces, STAR_PULSE, starGeometry, starLook, type LampLook } from '../src/quest/cockpit/cabLamps';
+import { CabLamps, FLASH_SEC, lampCentres, HALO_DEG, HALO_TAIL, jewelLooks, LAMP_COLORS, LAMP_ORDER, LAMPS, lampPieces, STAR_PULSE, starGeometry, starLook, type LampLook } from '../src/quest/cockpit/cabLamps';
 import { fivePointStar } from '../src/quest/cockpit/fivePointStar';
 import type { GaugeModel } from '../src/quest/panel/panelModel';
 
@@ -174,7 +174,7 @@ describe('the lamps\' meshes (G1.4)', () => {
     lamps.dispose();
   });
 
-  it('each halo is at most 4° across from the seat; the lenses\' and the star\'s at 3.8°, the jewels\' smaller', () => {
+  it('each halo is at most 4° across from the seat (lenses 3.8°, star 3.9°, the jewels smaller)', () => {
     const lamps = new CabLamps();
     lamps.setGauges({ surge: 1, flossReady: true, flossCharge: 1, city: { kind: 'acid', left: 1 } }, 0);
     lamps.update(0, true);
@@ -184,8 +184,35 @@ describe('the lamps\' meshes (G1.4)', () => {
       expect(h.radius).toBeGreaterThan(0);
       const across = 2 * deg(Math.atan(h.radius / h.centre.length()));
       expect(across).toBeLessThanOrEqual(4);
-      expect(across).toBeLessThanOrEqual((name.startsWith('jewel') ? HALO_DEG.jewel : HALO_DEG.lens) + 1e-9);
+      expect(across).toBeLessThanOrEqual((name.startsWith('jewel') ? HALO_DEG.jewel : name === 'star' ? HALO_DEG.star : HALO_DEG.lens) + 1e-9);
     }
+    lamps.dispose();
+  });
+
+  it('the antenna star reads at a glance (about 5° across, broad arms) and its halo glows in the notches between its arms', () => {
+    const lamps = new CabLamps();
+    lamps.update(0, true);
+    const st = lamps.state();
+    const h = st.halos.star;
+    const d = h.centre.length();
+    const N = LAMPS.antenna;
+    const starDeg = 2 * deg(Math.atan(N.outer / d));
+    expect(starDeg).toBeGreaterThan(4.5);
+    expect(N.inner / N.outer).toBeGreaterThanOrEqual(0.45);
+    // The star is larger than its halo, so the halo shows only outside the star: in the notches, from the
+    // inner radius out to its rim. That band is at least a third of the halo's radius...
+    expect(h.radius).toBeGreaterThan(N.inner);
+    expect((h.radius - N.inner) / h.radius).toBeGreaterThan(1 / 3);
+    // ...and with the star's long tail (f^0.5) the glow halfway across it is still a fifth of full or more.
+    const mid = (N.inner + h.radius) / 2 / h.radius;
+    const f = 1 - mid * mid * (3 - 2 * mid);
+    expect(f ** HALO_TAIL.star).toBeGreaterThanOrEqual(0.2);
+    expect(f ** HALO_TAIL.lens).toBeLessThan(f ** HALO_TAIL.star);
+    // The tail reaches the shader per instance, in the lamps' order.
+    const tail = lamps.halos.geometry.getAttribute('aTail') as THREE.InstancedBufferAttribute;
+    expect(tail.count).toBe(LAMP_ORDER.length);
+    expect(tail.getX(LAMP_ORDER.indexOf('star'))).toBe(HALO_TAIL.star);
+    expect(tail.getX(LAMP_ORDER.indexOf('lens-left'))).toBe(HALO_TAIL.lens);
     lamps.dispose();
   });
 
