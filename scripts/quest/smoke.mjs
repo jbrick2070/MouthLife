@@ -3292,16 +3292,30 @@ const SPARK_BACKDROP_EVEN_SHARE = 0.9;
 const SPARK_MIN_SCALE = 0.09;
 /**
  * Seen from 3 m: the summed change over a 9 x 9 box round its pixel (phase-invariant: wherever the dot
- * of 2 to 4 px falls between pixels, its light lands in the box) must reach this floor, and its largest
- * change anywhere SPARK_ANYWHERE_MIN. The box's sum goes as the backdrop contrast times the dot's area:
- * over 7 street runs (G1 fix 2) energy / (mean central contrast x scale^2) read 164.5 to 170.5 (contrast
- * 518 to 623, scale 0.117 to 0.128, energy 1330 to 1487; every control 0). The worst case the rules let
- * through, contrast 120 at scale 0.09, so predicts 164.5 x 120 x 0.09^2 = 160: half of that, rounded
- * down to 75, keeps a 2.1x margin there (the runs themselves sat at 17.7x or more). The control (two
+ * of 2 to 4 px falls between pixels, its light lands in the box) must reach SPARK_ENERGY_FLOOR, and its
+ * largest change anywhere SPARK_ANYWHERE_MIN. Both floors are set the same way: a constant k read from
+ * every calibration run, the worst k taken, extrapolated to the worst corner the rules let through
+ * (backdrop contrast SPARK_BACKDROP_CONTRAST = 120 at scale SPARK_MIN_SCALE = 0.09), then halved (2x
+ * margin there).
+ *
+ * The data: 15 runs. G1 fix 1's 8 runs (scale 0.108 to 0.362, contrast 150 to 448) and G1 fix 2's 7
+ * (scale 0.117 to 0.128, contrast 518 to 623); every control 0.
+ *
+ * Energy goes as contrast times the dot's area (scale^2): k_E = energy / (contrast x scale^2) reads
+ * 119.5 to 221.9 over the first 8 runs, with no trend across a 3.4x range of scale (11x of area: 0.278
+ * reads 173.7, 0.362 reads 165.3, the 0.11-0.12 runs 119.5 to 221.9), and 164.5 to 170.5 over the
+ * last 7. So the scale^2 model holds where it is extrapolated from, and the worst k_E is 119.5 (a teal
+ * spark on green, whose summed channel contrast overstates what it changes). Corner: 119.5 x 120 x
+ * 0.09^2 = 116.2; half, rounded down: 58 (every run so far sat at 351 or more, 6x).
+ *
+ * The largest change saturates once the dot covers a pixel (k_A = anywhere / (contrast x scale^2) falls
+ * to 11.6 and 6.6 at scale 0.278 and 0.362), so below scale 0.13 the area model is the conservative way
+ * down: k_A over the 13 unsaturated runs (scale 0.108 to 0.128) reads 35.5 to 84.7, worst 35.5. Corner:
+ * 35.5 x 120 x 0.09^2 = 34.5; half, rounded down: 17 (every run so far sat at 168 or more, 9.9x). The control (two
  * pictures with the spark left out) reads exactly 0 and is printed as a sanity line, not judged.
  */
-const SPARK_ENERGY_FLOOR = 75;
-const SPARK_ANYWHERE_MIN = 60;
+const SPARK_ENERGY_FLOOR = 58;
+const SPARK_ANYWHERE_MIN = 17;
 
 /** The street look, Toronto: the plaque edge, grain, mounds, a real scrub, rings, a germ, foam, tufts, the skyline and the budget. */
 async function cabStreetChecks(page, label) {
@@ -4586,7 +4600,14 @@ const STRUT_POSES = [
   ['a lean left', { ...CAB_HEAD, z: CAB_HEAD.z - 0.3, x: -0.12, pitch: -0.35 }, [8, 0]],
 ];
 const STRUT_SAMPLES = 41;
-/** The least gap (px, 960 x 600 per eye) between a seen strut sample and the base fan's outline. */
+/**
+ * The least gap (px, 960 x 600 per eye) between a seen strut sample and the base fan's outline. Set from
+ * the measured worst case, not ahead of it: 43 px (a lean right, bobbed up, left eye), deterministic under
+ * the pinned clock and pose (identical over 6 runs), rounded down to 40. The fan's outline is the hull of
+ * its seen points, which is never smaller than the real sector, so the gap it gives is conservative. The
+ * widest fan (the Bass upgrade with overdrive) overlaps the struts and is printed, not judged: a
+ * documented deviation, on the headset-day list.
+ */
 const STRUT_MIN_GAP_PX = 40;
 /** Every row of the strut clearance round (printed after the run). */
 const strutReport = [];
