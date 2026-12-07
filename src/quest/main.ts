@@ -191,7 +191,8 @@ export interface QuestTestHook {
   /** Test only: leaves the vignette and fade overlay out of the picture (its state still updates), to see exactly what it darkens. */
   hideOverlay(on: boolean): void;
   /** The last 240 frames that ran the clock: the XR frame count then, the sim steps taken, paused or not. */
-  readonly frameLog: readonly { xrFrame: number; steps: number; paused: boolean }[];
+  /** The last 240 frames: the XR frame count, the sim steps taken, paused, the frame's timestamp (ms) and its clamped time (s). */
+  readonly frameLog: readonly { xrFrame: number; steps: number; paused: boolean; timeMs: number; frameDt: number }[];
   /** Test only: puts HYDRA-1 at cartridge (x, z) facing `facingRad` (0 = east), at rest, nothing to blend from. */
   placeProbe(x: number, z: number, facingRad: number): void;
   /** The alley mouth the floss's smart aim would pick from HYDRA-1's spot now (WorldSession.findSmartFlossDirection), or null. */
@@ -509,7 +510,7 @@ const held = { sim: false, visuals: false, on: null as string | null, hideFloss:
 let renderNowSec = 0;
 let stepsTaken = 0;
 /** Test hooks: the sim steps each recent frame took, and whether the run was paused then. */
-const frameLog: { xrFrame: number; steps: number; paused: boolean }[] = [];
+const frameLog: { xrFrame: number; steps: number; paused: boolean; timeMs: number; frameDt: number }[] = [];
 let lastCommand: unknown = null;
 /** Presses the sim has taken, per action (for the test hook). */
 const taken = { floss: 0, surge: 0, scan: 0 };
@@ -1196,7 +1197,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       alpha = lf.alpha;
       if (TEST_HOOKS) {
         if (held.sim) alpha = 1;
-        frameLog.push({ xrFrame: state.xrFrames, steps: lf.steps, paused: clock.isPaused });
+        frameLog.push({ xrFrame: state.xrFrames, steps: lf.steps, paused: clock.isPaused, timeMs, frameDt: lf.frameDt });
         if (frameLog.length > 240) frameLog.shift();
       }
     }

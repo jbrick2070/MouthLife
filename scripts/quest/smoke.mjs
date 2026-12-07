@@ -62,6 +62,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join, relative } from 'node:path';
+import { burstFrames } from './frameBurst.mjs';
 import { loadPlaywright, ROOT } from '../ms-store/browser.mjs';
 import { ALLOWED_QUEST_FILES, TEXT_FILE } from './allowedFiles.mjs';
 
@@ -1227,16 +1228,21 @@ async function pauseCheck(page, label) {
   await page.waitForTimeout(1000);
   const r1 = await sim(page);
   const wall = (Date.now() - t0) / 1000;
-  // The frames since the pause: the first one back takes no step (the clock counts from zero) and none
-  // takes more than a frame's worth (at 30-40 frames a second, one or two steps; three with jitter).
+  // The frames since the pause: the first one back takes no step (the clock counts from zero), and no
+  // frame takes more steps than its own real time owes. A frame's real time is the gap between its
+  // timestamp and the last frame's (the XR frame's own clock, not the loop's): a frame of dt owes at most
+  // ceil(dt / step) steps, plus one for the part step carried in. A slow host frame of 33 ms may take 3
+  // or 4 steps; a catch-up burst (time spent paused counted back in) takes more than its dt owes.
   const log = (await q2(page, () => window.__MOUTHLIFE_QUEST__.frameLog)).filter((f) => f.xrFrame >= xrAtPause);
   const firstBack = log.findIndex((f, i) => !f.paused && i > 0 && log[i - 1].paused);
   const back = firstBack >= 0 ? log.slice(firstBack) : [];
   const most = Math.max(0, ...back.map((f) => f.steps));
+  const burst = burstFrames(back);
+  const worst = back.slice(1).reduce((w, f, i) => (f.steps > (w?.steps ?? -1) ? { steps: f.steps, dtMs: f.timeMs - back[i].timeMs } : w), null);
   check(
-    `${label}: back in focus: no burst of steps or time jump, then the sim runs on at the real rate`,
-    resumed && firstBack > 0 && back[0].steps === 0 && most <= 3 && log.slice(0, firstBack).every((f) => f.steps === 0) && r1.simSec > r0.simSec + 0.3 && r1.simSec - r0.simSec <= wall + 0.1,
-    `first frame back ${back.length ? back[0].steps : '-'} steps, most in a frame since ${most} (${back.length} frames); ${(r1.simSec - r0.simSec).toFixed(2)} s of sim time in ${wall.toFixed(2)} s`,
+    `${label}: back in focus: no burst of steps or time jump (no frame takes more steps than its real time owes), then the sim runs on at the real rate`,
+    resumed && firstBack > 0 && back.length > 10 && back[0].steps === 0 && burst.length === 0 && log.slice(0, firstBack).every((f) => f.steps === 0) && r1.simSec > r0.simSec + 0.3 && r1.simSec - r0.simSec <= wall + 0.1,
+    `first frame back ${back.length ? back[0].steps : '-'} steps; most in a frame since ${most}${worst ? ` (in ${worst.dtMs.toFixed(1)} ms)` : ''} over ${back.length} frames; frames over what their time owes: ${burst.map((b) => `${b.steps} steps in ${b.dtMs.toFixed(1)} ms`).join(', ') || 'none'}; ${(r1.simSec - r0.simSec).toFixed(2)} s of sim time in ${wall.toFixed(2)} s`,
   );
   await dev(() => {
     window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, 0);
