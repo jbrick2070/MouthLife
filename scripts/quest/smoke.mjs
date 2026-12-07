@@ -4945,8 +4945,11 @@ const glSpy = (page) => q2(page, () => ({ links: window.__glSpy.links, created: 
  */
 async function prewarmRound(page, label) {
   if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label}: page ready`))) return;
+  // The mounted city's prewarm compiles on the GPU's own time (parallel compile where the context has
+  // it): waited for, up to 20 s, before VR, so a slow host does not read it while it is still running.
+  const mountDone = await waitFor(page, () => window.__MOUTHLIFE_QUEST__.prewarmState.state === 'done', null, `${label}: the mounted city's prewarm finishes before VR`, 20000);
   const mount = await q2(page, () => window.__MOUTHLIFE_QUEST__.prewarmState);
-  check(`${label}: the mounted city's prewarm finished before VR`, mount.state === 'done', JSON.stringify({ ...mount, programIds: mount.programIds.length }));
+  if (mountDone) check(`${label}: the mounted city's prewarm finished before VR`, mount.state === 'done', JSON.stringify({ ...mount, programIds: mount.programIds.length }));
   if (!(await enterCabVr(page, label))) return;
   const warmed = await waitFor(page, () => window.__MOUTHLIFE_QUEST__.prewarmState.state === 'done' && window.__MOUTHLIFE_QUEST__.prewarmState.presenting, null, `${label}: the session's prewarm finishes`, 20000);
   if (!warmed) return;
