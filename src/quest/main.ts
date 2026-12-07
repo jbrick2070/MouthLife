@@ -56,6 +56,8 @@ import { QuestRun, type QuestMissionReport, type RunEvent } from './run';
 import { loadQuestSave, pageStorage } from './save';
 import { QuestStage, type MountedCity } from './stage/QuestStage';
 import type { NEAR_FADE_BASIC, NEAR_FADE_LIT } from './stage/closeUp';
+import { buildCabSky, skyArtItems } from './stage/cabSky';
+import { skyColourAt } from './stage/skyLook';
 import { MOUND_CAP } from './stage/mounds';
 import { instancedStandIn, prewarm, type PrewarmResult } from './stage/prewarm';
 import { FUTURE_CITY } from './testCity';
@@ -312,12 +314,25 @@ export interface QuestTestHook {
   entitySpots(name: QuestFadeBatch): { i: number; x: number; y: number; z: number; size: number; axis: number }[];
   /** Test only: the cab's sparks and motes drawn without their near fade (false) or with it again (true); the cab must be on. */
   sparkNearFade(on: boolean): void;
+
+  // ---- G2: the cab's sky ----
+  /**
+   * The cab's sky as drawn: whether it (and the table's) is shown, its yaw and horizon colour (sRGB),
+   * the gradient's expected colours (sRGB) at a few elevations for the mounted city, whether its atlas
+   * is on the GPU, the moon's and feature stars' quads (world centres and corners), and each eye's viewport and
+   * projection focal term (projectionMatrix[5]).
+   */
+  readonly cabSkyState: { shown: boolean; tableShown: boolean; yaw: number; horizon: number; expected: { el: number; hex: number }[]; atlasUploaded: boolean; art: { name: string; centre: Vec3; corners: Vec3[]; size: number }[]; eyes: { viewport: { x: number; y: number; w: number; h: number }; p11: number }[] };
+  /** The round stars: world positions, angles across (degrees) and their twinkle's brightness factor now (as the shader has it). */
+  cabSkyStarList(): { x: number; y: number; z: number; sizeDeg: number; bright: number }[];
+  /** Test only: in the cab, the table's (G1) sky in place of the cab's (true), or the cab's again (false): the controls that must fail. */
+  oldSkyInCab(on: boolean): void;
 }
 
 /** The entity batches the cab's near fade patches (closeUp.ts): each can be hidden and its instances read. */
 export type QuestFadeBatch = (typeof NEAR_FADE_LIT)[number] | (typeof NEAR_FADE_BASIC)[number];
 /** The layers the test hook can hide. */
-export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | 'cabLamps' | 'cabHalos' | 'cabControls' | 'gumSurface' | 'ridgeSurface' | QuestFadeBatch;
+export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | 'cabLamps' | 'cabHalos' | 'cabControls' | 'gumSurface' | 'ridgeSurface' | 'cabSkyDome' | 'cabSkyStars' | 'cabSkyArt' | QuestFadeBatch;
 
 export interface QuestCabState {
   /** The seat's eye (cartridge units) and the cab's heading (sim convention) with its forward vector. */
@@ -539,6 +554,10 @@ const room = new THREE.Group();
 room.name = 'quest-room';
 rig.add(room);
 const world = buildMadeWorld(room);
+// G2.1: the cab's own sky, beside the table's in the made world's sky (hidden with it in passthrough,
+// scaled with it past the skyline); only one of the two is shown.
+const cabSky = buildCabSky();
+world.sky.add(cabSky.group);
 const panel = new WorldPanel();
 room.add(panel.mesh);
 // Near plane 5 cm (the cab's dash and pillars are close); far planes in metres.
@@ -708,6 +727,8 @@ function applyView(view: View, fromSwitch: boolean): void {
   panel.mesh.visible = !inCab && panel.model !== null;
   cabFrame.visible = inCab;
   world.sky.scale.setScalar(inCab ? SKY_SCALE_CAB : 1);
+  world.tableSky.visible = !inCab;
+  cabSky.group.visible = inCab;
   xrCamera.far = inCab ? FAR_CAB_M : FAR_TABLE_M;
   xrCamera.updateProjectionMatrix();
   shell.showReticle(null, seatEye);
@@ -947,6 +968,7 @@ function showCity(id: string): void {
   // Motion or in passthrough).
   cab.walls = aimWalls(city.cartridge);
   shell.setCity(city.cartridge.palette.skyHorizonHex);
+  cabSky.setCity(city.cartridge.palette.skyHorizonHex);
   cab.heading = session.probeFacingRad;
   cab.motion = new CabMotion(cab.metresPerUnit);
   if (TEST_HOOKS) {
@@ -1233,6 +1255,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       const inCab = viewSwitch.view === 'cab';
       if (inCab) seatCab(city, frameDt);
       if (inCab) shell.lamps.update(renderNowSec, reducedMotionQuery.matches);
+      // The cab's sky hangs in city bearings (turned against the cab's yaw), on the render clock.
+      if (inCab && cab.pose) cabSky.setYaw(cab.pose.yaw);
+      if (inCab) cabSky.update(renderNowSec, reducedMotionQuery.matches);
       // G1.5: the stick and the lever follow the input on real frame time (a held picture still settles them).
       if (inCab) shell.controls.update(rawDt, input.stickHeld, input.scrubHeld);
       // One fade over the view: the largest of the map switch, the blink and the lean.
@@ -2267,6 +2292,9 @@ if (TEST_HOOKS) {
         cabControls: [shell.controls.group],
         gumSurface: stage.city ? [stage.city.gumBed] : [],
         ridgeSurface: stage.city?.ridges ? [stage.city.ridges] : [],
+        cabSkyDome: [cabSky.dome],
+        cabSkyStars: [cabSky.stars],
+        cabSkyArt: [cabSky.art],
       }[name as string] ?? [(stage.entities as unknown as Record<QuestFadeBatch, THREE.Object3D>)[name as QuestFadeBatch]];
       const h = q3bLog.hidden.get(name);
       if (on && !h) q3bLog.hidden.set(name, { objects, was: objects.map((o) => o.visible) });
@@ -2282,6 +2310,50 @@ if (TEST_HOOKS) {
         if (p.active && !p.ambient) out.push({ slot, x: p.x, y: p.y, z: p.z, size: p.size });
       });
       return out;
+    },
+    get cabSkyState() {
+      scene.updateMatrixWorld(true);
+      const m = new THREE.Matrix4();
+      const items = skyArtItems();
+      const art = items.map((it, k) => {
+        cabSky.art.getMatrixAt(k, m);
+        m.premultiply(cabSky.art.matrixWorld);
+        const at = (x: number, y: number) => v3(new THREE.Vector3(x, y, 0).applyMatrix4(m));
+        return { name: it.name, centre: at(0, 0), corners: [at(-0.5, 0.5), at(0.5, 0.5), at(0.5, -0.5), at(-0.5, -0.5)], size: it.size };
+      });
+      const eyes = renderer.xr.getCamera().cameras.map((c) => {
+        const vp = (c as THREE.PerspectiveCamera & { viewport?: THREE.Vector4 }).viewport;
+        return { viewport: vp ? { x: vp.x, y: vp.y, w: vp.z, h: vp.w } : { x: 0, y: 0, w: 0, h: 0 }, p11: c.projectionMatrix.elements[5] };
+      });
+      const horizon = (cabSky.dome.material.uniforms.uHorizon.value as THREE.Color).getHex();
+      let shown = cabSky.group.visible && world.sky.visible;
+      let tableShown = world.tableSky.visible && world.sky.visible;
+      for (let o: THREE.Object3D | null = world.sky.parent; o; o = o.parent) if (!o.visible) shown = tableShown = false;
+      // The gradient's own colours (skyLook.ts, ribbon left out) for this city at a few elevations.
+      const hex = stage.city?.cartridge.palette.skyHorizonHex ?? 0x14304a;
+      const expected = [0, 4, 5, 25, 30, 60].map((el) => ({ el, hex: skyColourAt(hex, el) }));
+      const atlasUploaded = (renderer.properties.get(cabSky.atlas) as { __webglInit?: boolean }).__webglInit === true;
+      return { shown, tableShown, yaw: cabSky.group.rotation.y, horizon, expected, atlasUploaded, art, eyes };
+    },
+    cabSkyStarList() {
+      scene.updateMatrixWorld(true);
+      const pos = cabSky.stars.geometry.getAttribute('position');
+      const phase = cabSky.stars.geometry.getAttribute('aPhase');
+      const u = cabSky.stars.material.uniforms;
+      const p = new THREE.Vector3();
+      const out: { x: number; y: number; z: number; sizeDeg: number; bright: number }[] = [];
+      for (let i = 0; i < pos.count; i++) {
+        p.fromBufferAttribute(pos, i).applyMatrix4(cabSky.stars.matrixWorld);
+        const a = phase.getX(i);
+        const f = a * 7.31 - Math.floor(a * 7.31);
+        const bright = 1 + (u.uTwinkle.value as number) * Math.sin((u.uTime.value as number) * (0.6 + 0.8 * f) + a);
+        out.push({ x: p.x, y: p.y, z: p.z, sizeDeg: cabSky.starSizesDeg[i], bright });
+      }
+      return out;
+    },
+    oldSkyInCab(on: boolean) {
+      world.tableSky.visible = on;
+      cabSky.group.visible = !on;
     },
     binnacleStrutAxes() {
       scene.updateMatrixWorld(true);

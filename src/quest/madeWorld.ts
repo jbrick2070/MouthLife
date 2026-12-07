@@ -14,6 +14,8 @@ export const TABLE = { height: 0.74, width: 1.2, depth: 0.8, thickness: 0.04 } a
 export interface MadeWorld {
   /** Everything that belongs to the made world; hidden in passthrough. */
   sky: THREE.Group;
+  /** The table's own night sky (the dome and its stars), inside `sky`; the cab draws its own instead (stage/cabSky.ts). */
+  tableSky: THREE.Group;
   table: THREE.Group;
   /** Resizes the table top (metres), keeping a leg under each corner. */
   sizeTable(width: number, depth: number): void;
@@ -125,7 +127,10 @@ function buildTable(): { table: THREE.Group; size(width: number, depth: number):
 export function buildMadeWorld(room: THREE.Object3D): MadeWorld {
   const sky = new THREE.Group();
   sky.name = 'quest-sky';
-  sky.add(buildDome(40), buildStars(38, 1200));
+  const tableSky = new THREE.Group();
+  tableSky.name = 'quest-table-sky';
+  tableSky.add(buildDome(40), buildStars(38, 1200));
+  sky.add(tableSky);
   // Never culled, like everything round the rig (see QuestStage.mount).
   sky.traverse((o) => {
     o.frustumCulled = false;
@@ -145,5 +150,5 @@ export function buildMadeWorld(room: THREE.Object3D): MadeWorld {
   key.position.set(1.5, 3, 2);
   room.add(key, key.target);
 
-  return { sky, table, sizeTable: size };
+  return { sky, tableSky, table, sizeTable: size };
 }

@@ -1683,7 +1683,7 @@ function checkBuildFiles(dir, { hookExpected }) {
   check(`${BUILD.dir}/: made-up test city ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withTestCity.length > 0 : withTestCity.length === 0, withTestCity.join(' '));
   check(`${BUILD.dir}/: test hook ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withHook.length > 0 : withHook.length === 0, withHook.join(' '));
   // What the hook drives (main.ts's TEST_HOOKS statements) goes with it.
-  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint|cabLivery|cabBezel|lampState|lampFlash|setSurge|haloFootprint|cabLamps|cabHalos|controlState|controlPoints|cabControls|xrLineHits|sparkSlot|bristleFieldPoints|binnacleStrutAxes|setGumPatch|gumSurface|ridgeSurface/;
+  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint|cabLivery|cabBezel|lampState|lampFlash|setSurge|haloFootprint|cabLamps|cabHalos|controlState|controlPoints|cabControls|xrLineHits|sparkSlot|bristleFieldPoints|binnacleStrutAxes|setGumPatch|gumSurface|ridgeSurface|cabSkyDome|cabSkyStars|cabSkyArt|cabSkyState|cabSkyStarList|oldSkyInCab/;
   const withTestOnly = files.filter((f) => testOnly.test(bytes[f] ?? ''));
   check(
     `${BUILD.dir}/: test-only code (hideFloss, throwFrame, throwOnce, frameLog, xrOccluded, holdSim, placeProbe, smartZipMouth) ${hookExpected ? 'present' : 'absent'}`,
@@ -1821,7 +1821,17 @@ async function emulatedRounds(page, label) {
     },
   });
   if (ar) {
-    await sessionRound(page, { mode: 'immersive-ar', button: '#quest-enter-ar', exitLabel: 'Exit passthrough', enterLabel: 'Passthrough', label: `${label} passthrough` });
+    await sessionRound(page, {
+      mode: 'immersive-ar',
+      button: '#quest-enter-ar',
+      exitLabel: 'Exit passthrough',
+      enterLabel: 'Passthrough',
+      label: `${label} passthrough`,
+      inSession: async () => {
+        const s = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabSkyState);
+        check(`${label} passthrough: neither sky is drawn (the room shows through)`, !s.shown && !s.tableShown, JSON.stringify({ shown: s.shown, tableShown: s.tableShown }));
+      },
+    });
   }
 }
 
@@ -4297,6 +4307,9 @@ async function g1Shots(page) {
   await fresh('world_1');
 }
 
+/** G2: the materials whose programs the session's prewarm must have linked (each sprint item adds its own). */
+const G2_PROGRAM_MATERIALS = ['quest-cab-sky-dome', 'quest-cab-sky-stars', 'quest-cab-sky-art'];
+
 /** G2: the render clock every G2 picture pair and reference is pinned at (seconds). */
 const G2_CLOCK = 100;
 
@@ -4501,6 +4514,392 @@ async function gumChecks(page, label) {
   await unpin(page);
 }
 
+// ---- G2.1: the cab's sky ----
+
+const DEG = Math.PI / 180;
+/** A direction in city bearings (degrees from north toward east, and elevation): north is -z, east +x. */
+const bearingDir = (az, el) => ({ x: Math.sin(az * DEG) * Math.cos(el * DEG), y: Math.sin(el * DEG), z: -Math.cos(az * DEG) * Math.cos(el * DEG) });
+/** The cab heading (sim convention: atan2(z, x)) that faces a bearing. */
+const headingFor = (az) => Math.atan2(-Math.cos(az * DEG), Math.sin(az * DEG));
+const bearingOf = (d) => Math.atan2(d.x, -d.z) / DEG;
+const elevationOf = (d) => Math.atan2(d.y, Math.hypot(d.x, d.z)) / DEG;
+const sub3 = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+const hexRgb = (h) => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
+const rgbDist = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+/** The round star's profile integral J = the integral of a(r)^2 r dr over 0..1 (a = smoothstep(1, 0.2, r), cabSky.ts STAR_FRAG). */
+const STAR_J = (() => {
+  let j = 0;
+  const n = 20000;
+  for (let k = 0; k < n; k++) {
+    const r = (k + 0.5) / n;
+    const t = Math.min(1, Math.max(0, (r - 1) / (0.2 - 1)));
+    const a = t * t * (3 - 2 * t);
+    j += a * a * r * (1 / n);
+  }
+  return j;
+})();
+/** The round stars' colour (cabSky.ts STAR_FRAG), 0..1. */
+const STAR_RGB = [0.8, 0.86, 0.94];
+/** The mid stop's hue band (teal-blue) and the gradient's tolerance against skyLook's own colours (channel sum). */
+const SKY_MID_HUE = { min: 182, max: 202 };
+const SKY_COLOUR_TOL = 24;
+/** IWER's vertical field of view for a wanted pixels per degree at a viewport height. */
+const fovyFor = (ppd, vpH) => 2 * Math.atan((vpH / 2) * DEG / ppd);
+const STAR_PPD = 22;
+/** A star's measured side against its nominal one (or the clamp's), as a share. */
+const STAR_SIZE_TOL = 0.15;
+
+/** IWER's 4x multisample positions in a pixel (the standard pattern): a point sprite covers a pixel by the share of these inside its square. */
+const MSAA4 = [[0.375, 0.125], [0.875, 0.375], [0.125, 0.625], [0.625, 0.875]];
+const starAlpha = (d) => {
+  const t = Math.min(1, Math.max(0, (d - 1) / (0.2 - 1)));
+  return t * t * (3 - 2 * t);
+};
+/**
+ * A point sprite's summed change (channel sums) as the rasteriser draws it: a square of side `size`
+ * centred at `c` (pixels), each pixel covered by the share of its samples inside the square, shaded once
+ * at its centre (STAR_FRAG: the colour times a^2, additive, each channel held to what the background
+ * leaves of 255).
+ */
+function spriteEnergy(c, size, bright, bg) {
+  const h = size / 2;
+  let e = 0;
+  for (let y = Math.floor(c.y - h) - 1; y <= Math.ceil(c.y + h) + 1; y++) {
+    for (let x = Math.floor(c.x - h) - 1; x <= Math.ceil(c.x + h) + 1; x++) {
+      const cov = MSAA4.filter(([sx, sy]) => Math.abs(x + sx - c.x) <= h && Math.abs(y + sy - c.y) <= h).length / 4;
+      if (!cov) continue;
+      const d = Math.hypot(x + 0.5 - c.x, y + 0.5 - c.y) / h;
+      const a2 = starAlpha(d) ** 2;
+      for (let ch = 0; ch < 3; ch++) e += cov * Math.min(255 - bg[ch], 255 * STAR_RGB[ch] * bright * a2);
+    }
+  }
+  return e;
+}
+
+/**
+ * A star's drawn size (pixels) from its stars-on and stars-off pictures round its projected centre: its
+ * footprint's summed change, matched to spriteEnergy's (bisection on the side; the energy rises with it).
+ */
+function starSize(on, off, c, bright, r = 16) {
+  const rect = box({ x: Math.round(c.x), y: Math.round(c.y) }, r);
+  let e = 0;
+  let peak = 0;
+  let lit = 0;
+  eachPx(on, rect, (_x, _y, i) => {
+    const d = pxChange(on, off, i);
+    e += d;
+    peak = Math.max(peak, d);
+    if (d >= 8) lit++;
+  });
+  const bg = meanIn(off, box({ x: Math.round(c.x), y: Math.round(c.y) }, 1));
+  let lo = 0.5;
+  let hi = 40;
+  for (let k = 0; k < 40; k++) {
+    const m = (lo + hi) / 2;
+    if (spriteEnergy(c, m, bright, bg) < e) lo = m;
+    else hi = m;
+  }
+  return { size: (lo + hi) / 2, energy: e, peak, lit };
+}
+
+/**
+ * G2.1. The cab's sky in the cab and the table's at the table; the gradient falls from the horizon up
+ * (facing south, the skyline behind), its middle is teal-blue and its horizon the city's own (the G1
+ * dome, shown in its place, fails both); the moon is a filled cream disc and a feature star has five
+ * points; round stars measure their angle times each eye's pixels per degree at two viewport sizes, and
+ * the clamp holds at both ends; the moon keeps its bearing to Toronto's tower through a snap turn; each
+ * of the three layers changes the picture.
+ */
+async function cabSkyChecks(page, label) {
+  await freshCity(page, 'world_1');
+  const st = () => q2(page, () => window.__MOUTHLIFE_QUEST__.cabSkyState);
+  const layer = (name, on) => q2(page, ({ name, on }) => window.__MOUTHLIFE_QUEST__.hideLayer(name, on), { name, on });
+  const occluded = (pts) => q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrOccluded(pts), pts);
+  const eyeAt = async () => (await bothEyes(page, [{ x: 0, y: 0, z: 0 }]))[0].eye;
+  const s0 = await st();
+  check(`${label}: in the cab the cab's sky is drawn and the table's is not`, s0.shown && !s0.tableShown, JSON.stringify({ shown: s0.shown, tableShown: s0.tableShown }));
+
+  // ---- The gradient, facing south (the skyline behind): 5, 25 and 60 degrees up, each at the view's centre ----
+  const south = 180;
+  const GRAD_POSE = { x: TORONTO_START.x, z: TORONTO_START.z, heading: headingFor(south) };
+  await pinnedAtClock(page, { ...CAB_HEAD, pitch: 0 }, GRAD_POSE);
+  await layer('cabSkyStars', true);
+  await layer('cabSkyArt', true);
+  const sampleAt = async (el, name) => {
+    await setHead(page, { ...CAB_HEAD, pitch: el * DEG });
+    const eye = await eyeAt();
+    const d = bearingDir(south, el);
+    const pt = { x: eye.x + d.x * 150, y: eye.y + d.y * 150, z: eye.z + d.z * 150 };
+    const [hidden] = await occluded([pt]);
+    const [px] = await eyePx(page, [pt]);
+    const img = await shotAfter(page, name);
+    return { el, hidden, px, rgb: meanIn(img, box({ x: Math.round(px.x), y: Math.round(px.y) }, 4)).map(Math.round) };
+  };
+  const grad = [];
+  for (const el of [5, 25, 60]) grad.push(await sampleAt(el, `g2-sky-grad-${el}`));
+  const mid = await sampleAt(30, 'g2-sky-mid');
+  const want = (el, s = s0) => hexRgb(s.expected.find((e) => e.el === el).hex);
+  const sums = grad.map((g) => g.rgb[0] + g.rgb[1] + g.rgb[2]);
+  check(
+    `${label}: facing south the sky falls in brightness from 5 to 25 to 60 degrees up, the 5-degree sample at least 40 over the 60, and matches the gradient's colours`,
+    grad.every((g) => !g.hidden) && sums[0] > sums[1] && sums[1] > sums[2] && sums[0] - sums[2] >= 40 && rgbDist(grad[0].rgb, want(5)) <= SKY_COLOUR_TOL && rgbDist(grad[1].rgb, want(25)) <= SKY_COLOUR_TOL,
+    grad.map((g) => `${g.el}°: rgb(${g.rgb}) sum ${g.rgb[0] + g.rgb[1] + g.rgb[2]} want rgb(${want(g.el)})${g.hidden ? ' HIDDEN' : ''}`).join('; '),
+  );
+  const midHue = hueOf(mid.rgb);
+  // The control: the G1 dome in the cab's place, the same sample.
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.oldSkyInCab(true));
+  const midOld = await sampleAt(30, 'g2-sky-mid-g1-control');
+  const lowOld = await sampleAt(5, 'g2-sky-grad-5-g1-control');
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.oldSkyInCab(false));
+  const oldHue = hueOf(midOld.rgb);
+  check(
+    `${label}: the sky's middle (30 degrees up) is teal-blue (hue ${SKY_MID_HUE.min}-${SKY_MID_HUE.max}); the G1 dome there, the control, is not`,
+    !mid.hidden && midHue >= SKY_MID_HUE.min && midHue <= SKY_MID_HUE.max && !(oldHue >= SKY_MID_HUE.min && oldHue <= SKY_MID_HUE.max),
+    `cab sky rgb(${mid.rgb}) hue ${midHue.toFixed(1)}; G1 dome rgb(${midOld.rgb}) hue ${oldHue.toFixed(1)}`,
+  );
+  await layer('cabSkyStars', false);
+  await layer('cabSkyArt', false);
+  await unpin(page);
+
+  // ---- The city's horizon: Tokyo's glow 4 degrees up, facing south; Toronto's for comparison; the G1 dome fails ----
+  const torontoLow = want(4);
+  await freshCity(page, 'world_3');
+  const tokyo = await st();
+  const tProbe = (await sim(page)).probe;
+  await pinnedAtClock(page, { ...CAB_HEAD, pitch: 0 }, { x: tProbe.x, z: tProbe.z, heading: headingFor(south) });
+  await layer('cabSkyStars', true);
+  await layer('cabSkyArt', true);
+  const tLow = await sampleAt(4, 'g2-sky-tokyo-horizon');
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.oldSkyInCab(true));
+  const tOld = await sampleAt(4, 'g2-sky-tokyo-horizon-g1-control');
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.oldSkyInCab(false));
+  await layer('cabSkyStars', false);
+  await layer('cabSkyArt', false);
+  const tWant = want(4, tokyo);
+  check(
+    `${label}: Tokyo's horizon glows in Tokyo's colour (within ${SKY_COLOUR_TOL} of it, far from Toronto's); the G1 dome there, the control, is not`,
+    !tLow.hidden && rgbDist(tLow.rgb, tWant) <= SKY_COLOUR_TOL && rgbDist(tLow.rgb, torontoLow) > 80 && rgbDist(tOld.rgb, tWant) > 80,
+    `Tokyo rgb(${tLow.rgb}) want rgb(${tWant}); Toronto's rgb(${torontoLow}); G1 dome rgb(${tOld.rgb})`,
+  );
+  await unpin(page);
+  await freshCity(page, 'world_1');
+
+  // ---- The moon: a filled cream disc (the art left out to find its pixels) ----
+  const ART_SEAT = { x: 12, z: 25 };
+  const ART_LOOK_OFFSET = 20;
+  const artShots = async (item, name) => {
+    // The cab faces 20 degrees right of the item and the head turns back to it, so the antenna's star is
+    // not in front of it.
+    await pinnedAtClock(page, { ...CAB_HEAD, yaw: ART_LOOK_OFFSET * DEG, pitch: item.el * DEG }, { ...ART_SEAT, heading: headingFor(item.az + ART_LOOK_OFFSET) });
+    const s = await st();
+    const a = s.art.find((x) => x.name === item.name);
+    const hidden = (await occluded([a.centre, ...a.corners])).some(Boolean);
+    const px = await eyePx(page, [a.centre, ...a.corners]);
+    const on = await shotAfter(page, name);
+    const off = await shotAfter(page, `${name}-art-hidden`, () => window.__MOUTHLIFE_QUEST__.hideLayer('cabSkyArt', true));
+    await layer('cabSkyArt', false);
+    await unpin(page);
+    return { a, hidden, c: px[0], corners: px.slice(1), on, off };
+  };
+  const moon = await artShots({ name: 'moon', az: 24, el: 44 }, 'g2-sky-moon');
+  {
+    const xs = moon.corners.map((p) => p.x);
+    const ys = moon.corners.map((p) => p.y);
+    const r = { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+    let n = 0;
+    let lit = 0;
+    let max = 0;
+    eachPx(moon.on, r, (_x, _y, i) => {
+      n++;
+      const d = pxChange(moon.on, moon.off, i);
+      max = Math.max(max, d);
+      if (d >= 60) lit++;
+    });
+    const centre = meanIn(moon.on, box({ x: Math.round(moon.c.x), y: Math.round(moon.c.y) }, 2)).map(Math.round);
+    const cornerMax = Math.max(...moon.corners.map((p) => maxChangeAt(moon.on, moon.off, { x: p.x + Math.sign(moon.c.x - p.x) * 2, y: p.y + Math.sign(moon.c.y - p.y) * 2 })));
+    const fill = lit / Math.max(1, n);
+    check(
+      `${label}: the moon is a filled cream disc (lit share of its square near pi 0.44^2 = 0.61, its corners clear, on/off max change >= 150)`,
+      !moon.hidden && n >= 600 && fill >= 0.45 && fill <= 0.75 && cornerMax < 40 && max >= 150 && centre[0] >= 200 && centre[0] >= centre[1] && centre[1] >= centre[2],
+      `${n} px square, ${(fill * 100).toFixed(1)}% lit, corners ${cornerMax}, max ${max}, centre rgb(${centre})${moon.hidden ? ', OCCLUDED' : ''}`,
+    );
+  }
+
+  // ---- A feature star, close up (IWER's field narrowed to about 22 px a degree): five points ----
+  const devFovy = await q2(page, () => window.__MOUTHLIFE_IWER__.fovy);
+  const setFovy = async (f) => {
+    await q2(page, (f) => {
+      window.__MOUTHLIFE_IWER__.fovy = f;
+    }, f);
+    await xrFrames(page, 3);
+  };
+  await setFovy(fovyFor(STAR_PPD, VIEWPORT.height));
+  const big = await artShots({ name: 'star-0', az: -38, el: 58 }, 'g2-sky-feature-star');
+  {
+    const top = { x: (big.corners[0].x + big.corners[1].x) / 2, y: (big.corners[0].y + big.corners[1].y) / 2 };
+    const half = Math.hypot(top.x - big.c.x, top.y - big.c.y);
+    const R = 0.44 * 2 * half;
+    const up = Math.atan2(top.y - big.c.y, top.x - big.c.x);
+    const at = (ang, rr) => ({ x: big.c.x + Math.cos(ang) * rr, y: big.c.y + Math.sin(ang) * rr });
+    const tips = [0, 1, 2, 3, 4].map((k) => maxChangeAt(big.on, big.off, at(up + k * 72 * DEG, 0.72 * R)));
+    const notches = [0, 1, 2, 3, 4].map((k) => maxChangeAt(big.on, big.off, at(up + (k * 72 + 36) * DEG, 0.72 * R)));
+    const xs = big.corners.map((p) => p.x);
+    const ys = big.corners.map((p) => p.y);
+    let n = 0;
+    let lit = 0;
+    eachPx(big.on, { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) }, (_x, _y, i) => {
+      n++;
+      if (pxChange(big.on, big.off, i) >= 60) lit++;
+    });
+    const fill = lit / Math.max(1, n);
+    check(
+      `${label}: a feature star has five points: lit at its five tips, clear in the five notches between them, filling about a quarter of its square`,
+      !big.hidden && R >= 15 && tips.every((t) => t >= 100) && notches.every((t) => t < 40) && fill >= 0.17 && fill <= 0.4,
+      `outer radius ${R.toFixed(1)} px; tips ${tips.join(',')}; notches ${notches.join(',')}; ${(fill * 100).toFixed(1)}% of ${n} px lit${big.hidden ? ', OCCLUDED' : ''}`,
+    );
+  }
+
+  // ---- Round stars sized in degrees: each eye's own viewport and projection, at two viewport sizes ----
+  await q2(page, () => {
+    window.__MOUTHLIFE_IWER__.stereoEnabled = true;
+  });
+  const stars = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabSkyStarList());
+  await pinnedAtClock(page, { ...CAB_HEAD, pitch: 0.6 }, { ...ART_SEAT, heading: headingFor(0) });
+  const seatEye = await eyeAt();
+  const artDirs = (await st()).art.map((a) => sub3(a.centre, seatEye));
+  const angle = (u, v) => Math.acos(Math.min(1, (u.x * v.x + u.y * v.y + u.z * v.z) / (Math.hypot(u.x, u.y, u.z) * Math.hypot(v.x, v.y, v.z)))) / DEG;
+  const dirs = stars.map((s) => sub3(s, seatEye));
+  /** Isolated stars of an angle range, 25-70 degrees up, clear of the art and of every other star by `gap` degrees, unoccluded. */
+  const pick = async (minDeg, maxDeg, gap) => {
+    const cands = [];
+    stars.forEach((s, i) => {
+      if (s.sizeDeg < minDeg || s.sizeDeg > maxDeg) return;
+      const el = elevationOf(dirs[i]);
+      if (el < 25 || el > 70) return;
+      if (artDirs.some((a) => angle(a, dirs[i]) < 6)) return;
+      let near = 180;
+      dirs.forEach((d, j) => {
+        if (j !== i) near = Math.min(near, angle(d, dirs[i]));
+      });
+      if (near >= gap) cands.push({ i, near });
+    });
+    cands.sort((a, b) => b.near - a.near);
+    for (const c of cands.slice(0, 12)) if (!(await occluded([stars[c.i]]))[0]) return c.i;
+    return -1;
+  };
+  const measureStar = async (i, name) => {
+    const d = dirs[i];
+    await pinnedAtClock(page, { ...CAB_HEAD, pitch: elevationOf(d) * DEG }, { ...ART_SEAT, heading: headingFor(bearingOf(d)) });
+    const size = page.viewportSize();
+    const s = await st();
+    const ndc = (await bothEyes(page, [stars[i]])).map((e) => e.ndc[0]);
+    const bright = (await q2(page, (i) => window.__MOUTHLIFE_QUEST__.cabSkyStarList()[i].bright, i));
+    const on = await shotAfter(page, name);
+    const off = await shotAfter(page, `${name}-stars-hidden`, () => window.__MOUTHLIFE_QUEST__.hideLayer('cabSkyStars', true));
+    await layer('cabSkyStars', false);
+    await unpin(page);
+    return ndc.map((n, eye) => {
+      const px = { x: eye * (size.width / 2) + ((n.x + 1) / 2) * (size.width / 2), y: ((1 - n.y) / 2) * size.height };
+      const ppd = (s.eyes[eye].viewport.h / 2) * s.eyes[eye].p11 * DEG;
+      return { eye, ppd, vpH: s.eyes[eye].viewport.h, nominal: stars[i].sizeDeg * ppd, ...starSize(on, off, px, bright) };
+    });
+  };
+  const fmtStar = (m) => `eye ${m.eye}: viewport ${m.vpH} px high, ${m.ppd.toFixed(2)} px/deg, nominal ${m.nominal.toFixed(2)} px, measured ${m.size.toFixed(2)} px (energy ${m.energy}, peak ${m.peak}, ${m.lit} px lit)`;
+  await setFovy(fovyFor(STAR_PPD, VIEWPORT.height));
+  const mid1 = await pick(0.24, 0.34, 2);
+  const at1 = mid1 >= 0 ? await measureStar(mid1, 'g2-sky-star-scale-1.0') : [];
+  // A 0.9 framebuffer scale: the same projection on eye viewports 0.9 times the size. IWER sizes the
+  // eyes from the canvas's drawing buffer, set from the window as the session starts; the window and
+  // the buffer go to 0.9 together, so the page shows the buffer pixel for pixel.
+  const sizeCanvas = async (w, h) => {
+    await page.setViewportSize({ width: w, height: h });
+    await q2(page, ({ w, h }) => {
+      const c = document.getElementById('quest-canvas');
+      c.width = w;
+      c.height = h;
+    }, { w, h });
+    await xrFrames(page, 8);
+  };
+  await sizeCanvas(Math.round(VIEWPORT.width * 0.9), Math.round(VIEWPORT.height * 0.9));
+  const at09 = mid1 >= 0 ? await measureStar(mid1, 'g2-sky-star-scale-0.9') : [];
+  await sizeCanvas(VIEWPORT.width, VIEWPORT.height);
+  const sizeOk = (m) => Math.abs(m.size / m.nominal - 1) <= STAR_SIZE_TOL && m.nominal > 2.5 && m.nominal < 8.5;
+  check(
+    `${label}: an isolated round star measures its angle times each eye's pixels per degree (within ${STAR_SIZE_TOL * 100}%), at viewport scale 1.0 and 0.9, in both eyes`,
+    mid1 >= 0 && at1.length === 2 && at09.length === 2 && [...at1, ...at09].every(sizeOk) && at09.every((m, k) => Math.abs(m.vpH / at1[k].vpH - 0.9) < 0.01),
+    `star ${mid1} (${stars[mid1]?.sizeDeg.toFixed(3)}°); 1.0: ${at1.map(fmtStar).join('; ')}; 0.9: ${at09.map(fmtStar).join('; ')}`,
+  );
+  const ratios = at1.map((m, k) => ({ size: at09[k]?.size / m.size, energy: at09[k]?.energy / m.energy }));
+  check(
+    `${label}: at scale 0.9 the star is 0.9 times as wide (energy 0.81 times), in both eyes`,
+    ratios.length === 2 && ratios.every((r) => Math.abs(r.size - 0.9) <= 0.06 && Math.abs(r.energy - 0.81) <= 0.1),
+    ratios.map((r, eye) => `eye ${eye}: size ${r.size?.toFixed(3)}, energy ${r.energy?.toFixed(3)}`).join('; '),
+  );
+  // The clamp: the 2 px floor at IWER's own field (5.2 px/deg: a 0.1-degree star would be half a pixel), and the 9 px ceiling at 60 px/deg.
+  await setFovy(devFovy);
+  const small = await pick(0.1, 0.14, 2);
+  const lo = small >= 0 ? await measureStar(small, 'g2-sky-star-floor') : [];
+  await setFovy(fovyFor(60, VIEWPORT.height));
+  const large = await pick(0.32, 0.42, 1.2);
+  const hi = large >= 0 ? await measureStar(large, 'g2-sky-star-ceiling') : [];
+  await setFovy(devFovy);
+  check(
+    `${label}: the clamp holds: a star under 2 px drawn at the 2 px floor, and one over 9 px at the 9 px ceiling (within ${STAR_SIZE_TOL * 100}%), in both eyes`,
+    lo.length === 2 && hi.length === 2 && lo.every((m) => m.nominal < 1 && Math.abs(m.size / 2 - 1) <= STAR_SIZE_TOL && m.peak >= 30) && hi.every((m) => m.nominal > 15 && Math.abs(m.size / 9 - 1) <= STAR_SIZE_TOL),
+    `floor: star ${small}: ${lo.map(fmtStar).join('; ')}; ceiling: star ${large}: ${hi.map(fmtStar).join('; ')}`,
+  );
+  await q2(page, () => {
+    window.__MOUTHLIFE_IWER__.stereoEnabled = false;
+  });
+  await xrFrames(page, 3);
+
+  // ---- City north: the moon keeps its bearing (and its angle to Toronto's tower) through a snap turn ----
+  await pinnedAtClock(page, CAB_HEAD, { ...TORONTO_START, heading: headingFor(0) });
+  const tower = await q2(page, () => {
+    const b = window.__MOUTHLIFE_QUEST__.cabSkylineBlocks();
+    return b.reduce((a, x) => (x.top.y > a.top.y ? x : a), b[0]);
+  });
+  const moonView = async () => {
+    const eye = await eyeAt();
+    const m = sub3((await st()).art.find((a) => a.name === 'moon').centre, eye);
+    const t = sub3(tower.top, eye);
+    return { bearing: bearingOf(m), elevation: elevationOf(m), toTower: angle(m, t), yaw: (await st()).yaw, rigYaw: (await cabState(page)).rigYaw };
+  };
+  const mv0 = await moonView();
+  await padStick(page, 'right', 1, 0);
+  await xrFrames(page, 10);
+  await padStick(page, 'right', 0, 0);
+  await xrFrames(page, 6);
+  const mv1 = await moonView();
+  check(
+    `${label}: the moon hangs at bearing 24 degrees (north-north-east), 44 up, and keeps its bearing and its angle to Toronto's tower through a snap turn`,
+    Math.abs(mv0.bearing - 24) < 0.5 && Math.abs(mv0.elevation - 44) < 1.5 && Math.abs(mv1.bearing - mv0.bearing) < 0.05 && Math.abs(mv1.toTower - mv0.toTower) < 0.05 && Math.abs(mv1.rigYaw - mv0.rigYaw) > 0.5,
+    `before: bearing ${mv0.bearing.toFixed(3)}°, ${mv0.elevation.toFixed(2)}° up, ${mv0.toTower.toFixed(3)}° from the tower top, rig yaw ${mv0.rigYaw.toFixed(3)}; after: ${mv1.bearing.toFixed(3)}°, ${mv1.elevation.toFixed(2)}°, ${mv1.toTower.toFixed(3)}°, rig yaw ${mv1.rigYaw.toFixed(3)}`,
+  );
+  await unpin(page);
+
+  // ---- Each new layer changes the picture (looking up) ----
+  await pinnedAtClock(page, { ...CAB_HEAD, pitch: 0.8 }, { ...TORONTO_START, heading: headingFor(0) });
+  const upOn = await shotAfter(page, 'g2-sky-layers-on');
+  const diffs = {};
+  for (const name of ['cabSkyDome', 'cabSkyStars', 'cabSkyArt']) {
+    const off = await shotAfter(page, `g2-sky-layer-${name}-hidden`, (n) => window.__MOUTHLIFE_QUEST__.hideLayer(n, true), name);
+    await layer(name, false);
+    diffs[name] = diffIn(upOn, off, { x0: 0, y0: 0, x1: VIEWPORT.width, y1: VIEWPORT.height }, 30).count;
+  }
+  check(`${label}: hiding each new sky layer (dome, stars, art) changes the picture`, Object.values(diffs).every((n) => n > 0), JSON.stringify(diffs));
+  await unpin(page);
+}
+
+/** The largest change in the 5 x 5 pixels round a point. */
+function maxChangeAt(A, B, p) {
+  let best = 0;
+  eachPx(A, box({ x: Math.round(p.x), y: Math.round(p.y) }, 2), (_x, _y, i) => {
+    best = Math.max(best, pxChange(A, B, i));
+  });
+  return best;
+}
+
 /**
  * The G2 seat pictures (--only g2shots, with --shots): the same poses before and after the sprint, each
  * on a frame frozen at G2_CLOCK. Only hooks that existed before G2 are used, so the G1 head takes them too.
@@ -4628,12 +5027,20 @@ function compareFingerprint(ref, now, tol = 2) {
 }
 
 /** `--only tableref`: the table's pictures on both paths, written with --write-table-ref (the G1 head), else checked. */
-async function tableRefRound(browser, url) {
+/** G2.1: at the table the table's own sky is drawn and the cab's is not. */
+async function tableSkyCheck(page, label) {
+  const s = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabSkyState);
+  check(`${label}: at the table the table's sky is drawn and the cab's is not`, s.tableShown && !s.shown, JSON.stringify({ shown: s.shown, tableShown: s.tableShown }));
+}
+
+async function tableRefRound(browser, url, { injectIwer = false } = {}) {
+  // Dev pages load IWER with ?iwer=1; the built test page has it injected.
+  const vrUrl = injectIwer ? url : `${url}?iwer=1`;
   const ref = existsSync(TABLE_REF_FILE) ? JSON.parse(readFileSync(TABLE_REF_FILE, 'utf8')) : null;
   const got = {};
   {
     // Direct: a Reduce Motion page starts at the table, in VR too.
-    const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { still: true });
+    const { ctx, page, errors, offDevice } = await openPage(browser, vrUrl, { still: true, injectIwer });
     if ((await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, 'tableref: page ready')) && (await enterCabVr(page, 'tableref direct'))) {
       await q2(page, () => {
         window.__MOUTHLIFE_QUEST__.holdSim(true);
@@ -4642,13 +5049,14 @@ async function tableRefRound(browser, url) {
       await xrFrames(page, 8);
       check('tableref: a Reduce Motion page enters VR at the table', (await cabState(page)).view === 'table');
       got.direct = await tableShots(page, 'g2-table-direct');
+      if (!WRITE_TABLE_REF) await tableSkyCheck(page, 'tableref direct');
     }
     checkClean('tableref direct', errors, offDevice);
     await ctx.close();
   }
   {
     // After Y: a normal page starts in the cab.
-    const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`);
+    const { ctx, page, errors, offDevice } = await openPage(browser, vrUrl, { injectIwer });
     if ((await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, 'tableref: page ready')) && (await enterCabVr(page, 'tableref after Y'))) {
       await q2(page, () => {
         window.__MOUTHLIFE_QUEST__.holdSim(true);
@@ -4659,6 +5067,7 @@ async function tableRefRound(browser, url) {
       const atTable = await until(async () => (await cabState(page)).view === 'table', 3000);
       check('tableref: a normal page goes from the cab to the table by Y', atTable);
       got.afterY = await tableShots(page, 'g2-table-after-y');
+      if (!WRITE_TABLE_REF) await tableSkyCheck(page, 'tableref after Y');
       check('tableref: still at the table after its pictures', (await cabState(page)).view === 'table');
     }
     checkClean('tableref after Y', errors, offDevice);
@@ -5545,6 +5954,11 @@ async function prewarmRound(page, label) {
   await page.evaluate(driverSource());
   const cart = await autopilotCartridge(page);
   const afterMount = await glSpy(page);
+  // G2: the sprint's programs and its atlas are already there, so the tour's zero-new check covers them.
+  const g2Owners = (await q2(page, (ids) => window.__MOUTHLIFE_QUEST__.programOwners(ids), afterMount.programs)).flatMap((o) => o.owners);
+  const g2Need = G2_PROGRAM_MATERIALS.filter((n) => !g2Owners.some((o) => o.includes(` ${n} on `)));
+  const g2Atlas = (await q2(page, () => window.__MOUTHLIFE_QUEST__.cabSkyState)).atlasUploaded;
+  check(`${label}: after the session's prewarm the G2 programs (${G2_PROGRAM_MATERIALS.join(', ')}) are linked and the sky atlas is on the GPU`, g2Need.length === 0 && g2Atlas, `missing ${JSON.stringify(g2Need)}; atlas ${g2Atlas}`);
   const steps = [];
   let last = afterMount;
   const step = async (name, act) => {
@@ -5596,6 +6010,18 @@ async function prewarmRound(page, label) {
     const ok = (await cabState(page)).cab.glass === 'porthole';
     await q2(page, () => window.__MOUTHLIFE_QUEST__.setComfort({ glass: 'canopy' }));
     return ok;
+  });
+  await step('look up at the sky', async () => {
+    await seatAt(page, TORONTO_START.x, TORONTO_START.z, Math.PI / 2);
+    await setHead(page, { ...CAB_HEAD, pitch: 0.9 });
+    return (await q2(page, () => window.__MOUTHLIFE_QUEST__.cabSkyState)).shown;
+  });
+  await step('face the skyline', async () => {
+    await seatAt(page, 24, 7, -Math.PI / 2);
+    await setHead(page, { ...CAB_HEAD, pitch: 0.15 });
+    await xrFrames(page, 6);
+    await setHead(page, CAB_HEAD);
+    return (await cabState(page)).view === 'cab';
   });
   await step('Y to the table and back', async () => {
     await press(page, 'left', 'y-button');
@@ -5706,6 +6132,7 @@ async function cabRounds(page, label) {
   await cabHillChecks(page, `${label} VR hill`);
   await cabStreetChecks(page, `${label} VR street`);
   await gumChecks(page, `${label} VR gum`);
+  await cabSkyChecks(page, `${label} VR sky`);
   await budgetChecks(page, `${label} VR budget`);
   await cabSealChecks(page, `${label} VR seal`);
   await q2(page, () => window.__questDriver?.stop());
@@ -5815,8 +6242,8 @@ async function runDev(browser, url) {
     checkClean('prewarm', errors, offDevice);
     await ctx.close();
   }
-  if (ONLY === 'tableref') await tableRefRound(browser, url);
-  const ONLY_JOBS = { gum: gumChecks, budget: budgetChecks, shots: g1Shots, g2shots: g2Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks };
+  if (!ONLY || ONLY === 'tableref') await tableRefRound(browser, url);
+  const ONLY_JOBS = { sky: cabSkyChecks, gum: gumChecks, budget: budgetChecks, shots: g1Shots, g2shots: g2Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks };
   if (ONLY_JOBS[ONLY]) {
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
     await onlyRound(page, ONLY, ONLY_JOBS[ONLY]);
@@ -5895,6 +6322,7 @@ async function runDistTest(browser, url) {
     checkClean('dist-test prewarm', errors, offDevice);
     await ctx.close();
   }
+  await tableRefRound(browser, url, { injectIwer: true });
   {
     const { ctx, page, errors, offDevice } = await openPage(browser, url, { injectIwer: true, spyLayer: true });
     await cabRounds(page, 'dist-test cab');
