@@ -7,10 +7,14 @@
 //   batch (CabLamps.setBeacons, G1.4): no draw of their own. That batch rides the cab, so each frame the
 //   beacons' world places are brought into the cab's frame, and they stay on their roofs through a snap
 //   turn or a drive.
-// - Beams: two long thin additive triangles in one mesh (one draw), from the ground behind the back row
-//   up past the skyline, turned to face the eye about their own axis in the vertex shader, fading along
-//   their length and across. They stand in front of the district skies and behind every block, so the
-//   towers hide their feet. Each is under 2° wide at its tip from anywhere on the board.
+// - Beams: two tapered soft quads in one mesh (one draw), from the ground behind the back row up past
+//   the skyline, turned to face the eye about their own axis in the vertex shader, fading along their
+//   length and across (pow(across, 1.35), soft to the edges). They stand in front of the district skies
+//   and behind every block, so the towers hide their feet. (G2 fix, Neon item 5: they were one triangle
+//   each, zero wide at the foot with an across² falloff, and read as 1 px wires: 3-4 px across in the
+//   smoke's cross-section; now 10-12 px at its pinned pose.) The plan held them under 2° wide at the tip;
+//   a soft band that reads at all is wider than that at the tip, where it has faded out: the tip is
+//   under 5° from anywhere on the board, the foot under 2°.
 // - A city with no drawing gets fixed anchors (BARE_ANCHORS): low beacons and the same two beams, so the
 //   bare city has a far layer too.
 //
@@ -30,7 +34,7 @@ import { CAB_SKYLINE_PLACE, tallestRoofs, type CabSkyline } from './cabSkyline';
 export const BEACON = {
   perDistrict: 2,
   max: 8,
-  radius: 0.3,
+  radius: 0.55,
   maxDeg: 3,
   lift: 0.8,
   color: 0xff3b30,
@@ -49,7 +53,7 @@ export interface BeaconAnchor {
 
 /**
  * A beam: its foot (x as a share of the board's width, z and y cartridge units), its length, its width at
- * the tip (units), its resting tilt across (degrees, toward +x) and how far it swings either side of it,
+ * the foot and at the tip (units), its resting tilt across (degrees, toward +x) and how far it swings either side of it,
  * the swing's period (seconds) and phase (a share of it), and how far it leans back from the board (degrees).
  */
 export interface BeamSpec {
@@ -57,6 +61,7 @@ export interface BeamSpec {
   z: number;
   y: number;
   length: number;
+  base: number;
   width: number;
   tilt: number;
   swing: number;
@@ -66,11 +71,14 @@ export interface BeamSpec {
 }
 
 export const BEAMS: readonly [BeamSpec, BeamSpec] = [
-  { xShare: 0.3, z: -11, y: CAB_SKYLINE_PLACE.baseY, length: 34, width: 1, tilt: -10, swing: 22, period: 26, phase: 0, lean: 8 },
-  { xShare: 0.74, z: -11.5, y: CAB_SKYLINE_PLACE.baseY, length: 34, width: 1, tilt: 12, swing: 20, period: 34, phase: 0.4, lean: 7 },
+  { xShare: 0.3, z: -11, y: CAB_SKYLINE_PLACE.baseY, length: 34, base: 0.35, width: 2.4, tilt: -10, swing: 22, period: 26, phase: 0, lean: 8 },
+  { xShare: 0.74, z: -11.5, y: CAB_SKYLINE_PLACE.baseY, length: 34, base: 0.35, width: 2.4, tilt: 12, swing: 20, period: 34, phase: 0.4, lean: 7 },
 ];
-/** The beams' colour (linear additive, sRGB hex) and their opacity at the foot (fading to 0 at the tip). */
-export const BEAM_LOOK = { color: 0xd8ecff, alpha: 0.45 } as const;
+/**
+ * The beams' colour (linear additive, sRGB hex) and their opacity at the foot (fading to 0 at the tip). G2 had raised it to
+ * 0.45 for the thin triangles; the quads read without that (the smoke's cross-sections 10-11 px at 0.32), so it is back.
+ */
+export const BEAM_LOOK = { color: 0xd8ecff, alpha: 0.32 } as const;
 
 /** The anchors for a city with no drawing: beacons low on the far horizon (x as a share of the board's width). */
 export const BARE_ANCHORS: ReadonlyArray<{ xShare: number; y: number; z: number }> = [
@@ -103,31 +111,47 @@ export function beamTilt(spec: BeamSpec, timeSec: number, reducedMotion: boolean
   return spec.tilt + spec.swing * Math.sin(2 * Math.PI * (t / spec.period + spec.phase));
 }
 
-/** A beam's foot and tip now (cartridge units). */
-export function beamAxis(spec: BeamSpec, worldWidth: number, timeSec: number, reducedMotion: boolean): { foot: Vec3; tip: Vec3 } {
-  const foot = { x: spec.xShare * worldWidth, y: spec.y, z: spec.z };
+/** A beam's foot and tip now (cartridge units), written into `foot` and `tip`. */
+export function beamAxisInto(spec: BeamSpec, worldWidth: number, timeSec: number, reducedMotion: boolean, foot: Vec3, tip: Vec3): void {
+  foot.x = spec.xShare * worldWidth;
+  foot.y = spec.y;
+  foot.z = spec.z;
   const a = beamTilt(spec, timeSec, reducedMotion) * D2R;
   const l = spec.lean * D2R;
   const L = spec.length;
-  return { foot, tip: { x: foot.x + L * Math.sin(a) * Math.cos(l), y: foot.y + L * Math.cos(a) * Math.cos(l), z: foot.z - L * Math.sin(l) } };
+  tip.x = foot.x + L * Math.sin(a) * Math.cos(l);
+  tip.y = foot.y + L * Math.cos(a) * Math.cos(l);
+  tip.z = foot.z - L * Math.sin(l);
+}
+
+/** A beam's foot and tip now (cartridge units). */
+export function beamAxis(spec: BeamSpec, worldWidth: number, timeSec: number, reducedMotion: boolean): { foot: Vec3; tip: Vec3 } {
+  const out = { foot: { x: 0, y: 0, z: 0 }, tip: { x: 0, y: 0, z: 0 } };
+  beamAxisInto(spec, worldWidth, timeSec, reducedMotion, out.foot, out.tip);
+  return out;
 }
 
 const BEAM_VERT = /* glsl */ `
   attribute vec3 aAxis;
   attribute float aSide;
   attribute float aAlong;
-  uniform float uWidth;
-  varying float vSide;
+  attribute float aWidth;
+  varying float vSideW;
+  varying float vWidth;
   varying float vAlong;
   void main() {
-    vSide = aSide;
+    // Across the beam as side times width, and the width, both straight-line in the world over each
+    // triangle: their ratio is the true share across at every fragment, with no crease at the quad's
+    // diagonal (a plain side would bend there, as the quad is a trapezoid).
+    vSideW = aSide * aWidth;
+    vWidth = aWidth;
     vAlong = aAlong;
-    // Turned about the beam's own axis to face the eye: the tip's corners go out across the axis, in
-    // the plane facing the eye.
+    // Turned about the beam's own axis to face the eye: each end's two corners go out across the axis,
+    // in the plane facing the eye.
     vec4 world = modelMatrix * vec4(position, 1.0);
     vec3 axis = normalize(mat3(modelMatrix) * aAxis);
     vec3 across = normalize(cross(axis, world.xyz - cameraPosition));
-    world.xyz += across * (0.5 * uWidth * aSide * aAlong);
+    world.xyz += across * (0.5 * aWidth * aSide);
     gl_Position = projectionMatrix * viewMatrix * world;
   }
 `;
@@ -135,12 +159,13 @@ const BEAM_VERT = /* glsl */ `
 const BEAM_FRAG = /* glsl */ `
   uniform vec3 uColor;
   uniform float uAlpha;
-  varying float vSide;
+  varying float vSideW;
+  varying float vWidth;
   varying float vAlong;
   void main() {
-    // vSide runs -along..+along across the beam; the middle is brightest, the edges and the tip clear.
-    float across = vAlong > 0.0 ? 1.0 - abs(vSide) / vAlong : 1.0;
-    gl_FragColor = vec4(uColor, uAlpha * (1.0 - vAlong) * across * across);
+    // The middle is brightest, soft out to the edges; clear at the tip.
+    float across = 1.0 - min(1.0, abs(vSideW) / vWidth);
+    gl_FragColor = vec4(uColor, uAlpha * (1.0 - vAlong) * pow(across, 1.35));
     #include <colorspace_fragment>
   }
 `;
@@ -153,14 +178,19 @@ export interface Searchlights {
   dispose(): void;
 }
 
+/** Corners per beam: the foot's two, then the tip's two (BEAM_CORNER_ALONG and BEAM_CORNER_SIDE give each one's end and side). */
+export const BEAM_CORNERS = 4;
+export const BEAM_CORNER_ALONG = [0, 0, 1, 1] as const;
+export const BEAM_CORNER_SIDE = [-1, 1, -1, 1] as const;
+
 /** The two searchlight beams for a city (on the board's width), one draw. */
 export function buildSearchlights(worldWidth: number): Searchlights {
-  const n = BEAMS.length * 3;
+  const n = BEAMS.length * BEAM_CORNERS;
   const positions = new Float32Array(n * 3);
   const axis = new Float32Array(n * 3);
-  // Per beam: the foot (no width), then the tip's two corners.
-  const side = new Float32Array(BEAMS.flatMap(() => [0, -1, 1]));
-  const along = new Float32Array(BEAMS.flatMap(() => [0, 1, 1]));
+  const side = new Float32Array(BEAMS.flatMap(() => [...BEAM_CORNER_SIDE]));
+  const along = new Float32Array(BEAMS.flatMap(() => [...BEAM_CORNER_ALONG]));
+  const width = new Float32Array(BEAMS.flatMap((b) => BEAM_CORNER_ALONG.map((a) => (a === 0 ? b.base : b.width))));
   const geometry = new THREE.BufferGeometry();
   const posAttr = new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage);
   const axisAttr = new THREE.BufferAttribute(axis, 3).setUsage(THREE.DynamicDrawUsage);
@@ -168,10 +198,13 @@ export function buildSearchlights(worldWidth: number): Searchlights {
   geometry.setAttribute('aAxis', axisAttr);
   geometry.setAttribute('aSide', new THREE.BufferAttribute(side, 1));
   geometry.setAttribute('aAlong', new THREE.BufferAttribute(along, 1));
+  geometry.setAttribute('aWidth', new THREE.BufferAttribute(width, 1));
+  // Two triangles per beam: foot left, foot right, tip left; tip left, foot right, tip right.
+  geometry.setIndex(BEAMS.flatMap((_b, k) => [0, 1, 2, 2, 1, 3].map((c) => k * BEAM_CORNERS + c)));
   // Round everything a beam can sweep through.
   geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(worldWidth / 2, 12, -12), 80);
   const material = new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Color(BEAM_LOOK.color) }, uAlpha: { value: BEAM_LOOK.alpha }, uWidth: { value: BEAMS[0].width } },
+    uniforms: { uColor: { value: new THREE.Color(BEAM_LOOK.color) }, uAlpha: { value: BEAM_LOOK.alpha } },
     vertexShader: BEAM_VERT,
     fragmentShader: BEAM_FRAG,
     transparent: true,
@@ -187,23 +220,25 @@ export function buildSearchlights(worldWidth: number): Searchlights {
   // After the haze (which they stand in front of at the sky's edge), before the cab's halos.
   mesh.renderOrder = -0.25;
 
+  // Scratch for the per-frame layout (no allocation per frame).
+  const foot = { x: 0, y: 0, z: 0 };
+  const tip = { x: 0, y: 0, z: 0 };
   const lights: Searchlights = {
     mesh,
     update(timeSec, reducedMotion) {
-      BEAMS.forEach((spec, b) => {
-        const { foot, tip } = beamAxis(spec, worldWidth, timeSec, reducedMotion);
-        const d = { x: tip.x - foot.x, y: tip.y - foot.y, z: tip.z - foot.z };
-        const verts = [foot, tip, tip];
-        for (let k = 0; k < 3; k++) {
-          const i = (b * 3 + k) * 3;
-          positions[i] = verts[k].x;
-          positions[i + 1] = verts[k].y;
-          positions[i + 2] = verts[k].z;
-          axis[i] = d.x;
-          axis[i + 1] = d.y;
-          axis[i + 2] = d.z;
+      for (let b = 0; b < BEAMS.length; b++) {
+        beamAxisInto(BEAMS[b], worldWidth, timeSec, reducedMotion, foot, tip);
+        for (let k = 0; k < BEAM_CORNERS; k++) {
+          const at = BEAM_CORNER_ALONG[k] === 0 ? foot : tip;
+          const i = (b * BEAM_CORNERS + k) * 3;
+          positions[i] = at.x;
+          positions[i + 1] = at.y;
+          positions[i + 2] = at.z;
+          axis[i] = tip.x - foot.x;
+          axis[i + 1] = tip.y - foot.y;
+          axis[i + 2] = tip.z - foot.z;
         }
-      });
+      }
       posAttr.needsUpdate = true;
       axisAttr.needsUpdate = true;
     },

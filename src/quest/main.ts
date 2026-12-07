@@ -58,7 +58,7 @@ import { QuestStage, type MountedCity } from './stage/QuestStage';
 import type { NEAR_FADE_BASIC, NEAR_FADE_LIT } from './stage/closeUp';
 import { buildCabSky, skyArtItems } from './stage/cabSky';
 import { skyColourAt } from './stage/skyLook';
-import { BEACON, BEAMS, beaconStrength } from './stage/skyLife';
+import { BEACON, BEAM_CORNERS, BEAMS, beaconStrength } from './stage/skyLife';
 import { MOUND_CAP } from './stage/mounds';
 import { instancedStandIn, prewarm, type PrewarmResult } from './stage/prewarm';
 import { FUTURE_CITY } from './testCity';
@@ -347,9 +347,9 @@ export interface QuestTestHook {
   /**
    * G2.3: the skyline's life as drawn: each beacon's middle (world, read back from the cab's halo batch),
    * radius and strength now, with the anchor it stands at (world) and its blink's phase; the beams' feet and tips (world) and
-   * width at the tip, and whether they are shown; whether Reduce Motion holds them.
+   * widths at the foot and the tip, and whether they are shown; whether Reduce Motion holds them.
    */
-  readonly skyLifeState: { beacons: { centre: Vec3; radius: number; strength: number; anchor: Vec3; phase: number }[]; beams: { foot: Vec3; tip: Vec3; width: number }[]; beamsShown: boolean; reducedMotion: boolean };
+  readonly skyLifeState: { beacons: { centre: Vec3; radius: number; strength: number; anchor: Vec3; phase: number }[]; beams: { foot: Vec3; tip: Vec3; base: number; width: number }[]; beamsShown: boolean; reducedMotion: boolean };
 }
 
 /** The entity batches the cab's near fade patches (closeUp.ts): each can be hidden and its instances read. */
@@ -2488,7 +2488,7 @@ if (TEST_HOOKS) {
       for (let o: THREE.Object3D | null = c.searchlights.mesh.parent; o; o = o.parent) if (!o.visible) shown = false;
       return {
         beacons: drawn.map((b, i) => ({ centre: v3(b.centre), radius: b.radius, strength: b.strength, anchor: world(c.beacons[i].centre), phase: c.beacons[i].phase })),
-        beams: BEAMS.map((spec, b) => ({ foot: world(beamVertex(b * 3)), tip: world(beamVertex(b * 3 + 1)), width: spec.width })),
+        beams: BEAMS.map((spec, b) => ({ foot: world(beamVertex(b * BEAM_CORNERS)), tip: world(beamVertex(b * BEAM_CORNERS + 2)), base: spec.base, width: spec.width })),
         beamsShown: shown,
         reducedMotion: reducedMotionQuery.matches,
       };

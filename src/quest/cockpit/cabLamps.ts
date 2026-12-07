@@ -52,6 +52,12 @@ export const HALO_DEG = { lens: 3.8, star: 3.9, jewel: 2.4 } as const;
  * arms, the star itself being larger than its halo); the rest keep the tighter 2.
  */
 export const HALO_TAIL: Record<'lens' | 'star' | 'jewel' | 'beacon', number> = { lens: 2, star: 0.5, jewel: 2, beacon: 1.2 };
+/**
+ * G2 fix (Neon item 5): the beacons' hot core (the lamps have none, by a per-instance aCore of 0): its colour
+ * (linear, times the halo's brightest channel) and the halo's falloff (1 at the middle, 0 at the rim) over
+ * which it blends in from the red.
+ */
+export const HALO_CORE = { color: [1.0, 0.92, 0.85], from: 0.7, to: 0.95 } as const;
 /** G2.3: the halo batch's instances after the lamps, for the skyline's beacons. */
 export const BEACON_SLOTS = 8;
 /** A beacon as the stage gives it: its middle and radius (world), its colour (linear) times its strength. */
@@ -203,13 +209,16 @@ export function jewelLooks(g: GaugeModel | null, out: [LampLook, LampLook, LampL
 
 const HALO_VERT = /* glsl */ `
   attribute float aTail;
+  attribute float aCore;
   varying vec2 vUv;
   varying vec3 vColor;
   varying float vTail;
+  varying float vCore;
   void main() {
     vUv = uv;
     vColor = instanceColor;
     vTail = aTail;
+    vCore = aCore;
     // An eye-facing quad: the instance's centre in view space, the corners offset in the view's plane by
     // the instance's radius (its scale), scaled as the cab frame is.
     vec4 centre = modelViewMatrix * vec4(instanceMatrix[3].xyz, 1.0);
@@ -221,10 +230,15 @@ const HALO_FRAG = /* glsl */ `
   varying vec2 vUv;
   varying vec3 vColor;
   varying float vTail;
+  varying float vCore;
   void main() {
     float d = length(vUv * 2.0 - 1.0);
     float a = 1.0 - smoothstep(0.0, 1.0, d);
-    gl_FragColor = vec4(vColor, pow(a, vTail));
+    // G2 fix: a beacon's hot core, white-amber at its brightest channel's strength, in the middle of its
+    // red (HALO_CORE). The lamps' aCore is 0, so mix gives their colour exactly, as G1 accepted it.
+    float s = max(vColor.r, max(vColor.g, vColor.b));
+    vec3 color = mix(vColor, vec3(${HALO_CORE.color.map((c) => c.toFixed(2)).join(', ')}) * s, vCore * smoothstep(${HALO_CORE.from.toFixed(2)}, ${HALO_CORE.to.toFixed(2)}, a));
+    gl_FragColor = vec4(color, pow(a, vTail));
     #include <colorspace_fragment>
   }
 `;
@@ -312,6 +326,8 @@ export class CabLamps {
     const slots = LAMP_ORDER.length + BEACON_SLOTS;
     const tails = [...LAMP_ORDER.map((n) => HALO_TAIL[kind(n)]), ...Array.from({ length: BEACON_SLOTS }, () => HALO_TAIL.beacon)];
     quad.setAttribute('aTail', new THREE.InstancedBufferAttribute(new Float32Array(tails), 1));
+    const cores = [...LAMP_ORDER.map(() => 0), ...Array.from({ length: BEACON_SLOTS }, () => 1)];
+    quad.setAttribute('aCore', new THREE.InstancedBufferAttribute(new Float32Array(cores), 1));
     this.halos = new THREE.InstancedMesh(quad, haloMaterial, slots);
     this.halos.name = 'cab-halos';
     this.halos.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(slots * 3), 3);

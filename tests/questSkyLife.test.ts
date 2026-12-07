@@ -2,17 +2,17 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { cityArtForHost } from '../src/config/citySkylines';
 import { CitySkylineBackdrop } from '../src/engine/render/CitySkylineBackdrop';
-import { BEACON_SLOTS, CabLamps, HALO_TAIL, LAMP_ORDER, type BeaconHalo } from '../src/quest/cockpit/cabLamps';
+import { BEACON_SLOTS, CabLamps, HALO_CORE, HALO_TAIL, LAMP_ORDER, type BeaconHalo } from '../src/quest/cockpit/cabLamps';
 import { CAB_SKYLINE_PLACE, CabSkyline, tallestRoofs, type SkylineRoof } from '../src/quest/stage/cabSkyline';
-import { BARE_ANCHORS, BEACON, BEAMS, beaconAnchors, beaconStrength, beamAxis, beamTilt, buildSearchlights } from '../src/quest/stage/skyLife';
+import { BARE_ANCHORS, BEACON, BEAM_CORNER_ALONG, BEAM_CORNER_SIDE, BEAM_CORNERS, BEAM_LOOK, BEAMS, beaconAnchors, beaconStrength, beamAxis, beamAxisInto, beamTilt, buildSearchlights } from '../src/quest/stage/skyLife';
 import { FUTURE_CITY } from '../src/quest/testCity';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
 // Quest graphics sprint G2.3: skyline life (src/quest/stage/skyLife.ts). Beacons on the tallest roofs
 // (Toronto's tower first, on its authored side), blinking, steady under Reduce Motion, drawn in the cab's
 // halo batch and kept on their roofs whatever the cab's frame; two searchlight beams behind the blocks,
-// in front of the skies, thin from anywhere on the board, still under Reduce Motion. Fixed anchors for
-// a city with no drawing.
+// in front of the skies, tapered soft quads, still under Reduce Motion. Fixed anchors for a city with no
+// drawing. (G2 fix, Neon item 5: the beams are quads, the beacons have a hot core.)
 
 const TORONTO = PLAYABLE_CARTRIDGES.world_1;
 const torontoSky = new CabSkyline(TORONTO, new CitySkylineBackdrop(TORONTO));
@@ -120,6 +120,21 @@ describe('beacons: in the cab’s halo batch', () => {
     lamps.dispose();
   });
 
+  it('gives the beacons a hot core and the six lamps none (their halos as G1 accepted them)', () => {
+    const lamps = new CabLamps();
+    const core = lamps.halos.geometry.getAttribute('aCore') as THREE.InstancedBufferAttribute;
+    expect(core.count).toBe(LAMP_ORDER.length + BEACON_SLOTS);
+    for (let k = 0; k < LAMP_ORDER.length; k++) expect(core.getX(k)).toBe(0);
+    for (let k = 0; k < BEACON_SLOTS; k++) expect(core.getX(LAMP_ORDER.length + k)).toBe(1);
+    // With aCore 0 the core's mix gives the halo's own colour exactly; the core is white-amber, brightest in the middle.
+    const frag = (lamps.halos.material as THREE.ShaderMaterial).fragmentShader;
+    expect(frag).toContain('vec3 color = mix(vColor, vec3(1.00, 0.92, 0.85) * s, vCore * smoothstep(0.70, 0.95, a));');
+    expect(frag).toContain('gl_FragColor = vec4(color, pow(a, vTail));');
+    expect(HALO_CORE.color[0]).toBe(1);
+    expect(HALO_CORE.to).toBeGreaterThan(HALO_CORE.from);
+    lamps.dispose();
+  });
+
   /** The beacons as the halo batch draws them: each lit slot's middle and radius brought into the world, and its strength. */
   const drawnBeacons = (lamps: CabLamps) => {
     lamps.group.updateWorldMatrix(true, false);
@@ -154,6 +169,7 @@ describe('beacons: in the cab’s halo batch', () => {
     for (const [k, b] of st.entries()) {
       expect(b.centre.distanceTo(list[k].centre)).toBeLessThan(1e-4);
       expect(b.radius).toBeCloseTo(0.3, 4);
+      expect(BEACON.radius).toBe(0.55);
       expect(b.strength).toBeCloseTo([1, 0.5][k], 6);
     }
     // The third is left out; then given, its huge radius is held to the cap.
@@ -182,6 +198,29 @@ describe('beacons: in the cab’s halo batch', () => {
 });
 
 describe('searchlights', () => {
+  it('lay out each frame in place: beamAxisInto fills the given foot and tip, and update writes its own arrays', () => {
+    const W0 = TORONTO.worldWidth;
+    const foot = { x: 0, y: 0, z: 0 };
+    const tip = { x: 0, y: 0, z: 0 };
+    // The allocating form (a new foot and tip returned) leaves these at their zeros.
+    beamAxisInto(BEAMS[1], W0, 7.5, false, foot, tip);
+    expect({ foot, tip }).toEqual(beamAxis(BEAMS[1], W0, 7.5, false));
+    const lights = buildSearchlights(W0);
+    const g = lights.mesh.geometry;
+    const attrs = ['position', 'aAxis'].map((n) => g.getAttribute(n) as THREE.BufferAttribute);
+    const arrays = attrs.map((a) => a.array);
+    for (const t of [3, 9.25, 40]) {
+      lights.update(t, false);
+      attrs.forEach((a, i) => {
+        expect(g.getAttribute(['position', 'aAxis'][i])).toBe(a);
+        expect(a.array).toBe(arrays[i]);
+      });
+      const want = beamAxis(BEAMS[0], W0, t, false);
+      expect(attrs[0].getY(2)).toBeCloseTo(want.tip.y, 4);
+    }
+    lights.dispose();
+  });
+
   const W = TORONTO.worldWidth;
   const times = Array.from({ length: 60 }, (_v, i) => i * 1.7);
 
@@ -198,20 +237,28 @@ describe('searchlights', () => {
     }
   });
 
-  it('are under 2° wide at the tip from anywhere on the board', () => {
+  it('taper from a narrow foot to a tip under 5° wide from anywhere on the board, where they have faded out', () => {
+    // G2 fix: the plan's "under 2°" thin triangle read as a 1 px wire; the quads widen to BEAMS[].width at
+    // the tip, where their opacity is 0 (the smoke measures the soft band 8-24 px across mid-sky).
     let worst = 0;
     for (const spec of BEAMS) {
+      expect(spec.base).toBeLessThan(spec.width);
+      expect(spec.width).toBeLessThanOrEqual(3.4);
       for (const t of times) {
-        const { tip } = beamAxis(spec, W, t, false);
+        const { foot, tip } = beamAxis(spec, W, t, false);
         for (let x = 0; x <= W; x += 4) {
           for (let z = 0; z <= TORONTO.worldDepth; z += 4) {
-            const d = Math.hypot(tip.x - x, tip.y - 1, tip.z - z);
-            worst = Math.max(worst, 2 * THREE.MathUtils.radToDeg(Math.atan(spec.width / 2 / d)));
+            worst = Math.max(worst, 2 * THREE.MathUtils.radToDeg(Math.atan(spec.width / 2 / Math.hypot(tip.x - x, tip.y - 1, tip.z - z))));
+            // The foot is under 2° from anywhere (and behind the blocks).
+            expect(2 * THREE.MathUtils.radToDeg(Math.atan(spec.base / 2 / Math.hypot(foot.x - x, foot.y - 1, foot.z - z)))).toBeLessThan(2);
           }
         }
       }
     }
-    expect(worst).toBeLessThan(2);
+    expect(worst).toBeLessThan(5);
+    const frag = buildSearchlights(W).mesh.material.fragmentShader;
+    expect(frag).toContain('uAlpha * (1.0 - vAlong) * pow(across, 1.35)');
+    expect(BEAM_LOOK.alpha).toBe(0.32);
   });
 
   it('sweep with motion and stand still at their resting tilt under Reduce Motion', () => {
@@ -236,13 +283,23 @@ describe('searchlights', () => {
     expect(m.depthTest).toBe(true);
     expect(m.side).toBe(THREE.DoubleSide);
     expect(m.forceSinglePass).toBe(true);
-    const pos = lights.mesh.geometry.getAttribute('position');
-    expect(pos.count).toBe(6);
+    const g = lights.mesh.geometry;
+    const pos = g.getAttribute('position');
+    expect(pos.count).toBe(BEAMS.length * BEAM_CORNERS);
+    // Two triangles per beam (one draw for both), each corner with its end, side and width.
+    expect(Array.from(g.getIndex()!.array)).toEqual(BEAMS.flatMap((_b, k) => [0, 1, 2, 2, 1, 3].map((c) => k * BEAM_CORNERS + c)));
     lights.update(12, false);
     BEAMS.forEach((spec, b) => {
       const { foot, tip } = beamAxis(spec, W, 12, false);
-      expect([pos.getX(b * 3), pos.getY(b * 3), pos.getZ(b * 3)]).toEqual([foot.x, foot.y, foot.z].map(Math.fround));
-      expect([pos.getX(b * 3 + 1), pos.getY(b * 3 + 1), pos.getZ(b * 3 + 1)]).toEqual([tip.x, tip.y, tip.z].map(Math.fround));
+      for (let k = 0; k < BEAM_CORNERS; k++) {
+        const v = b * BEAM_CORNERS + k;
+        const at = BEAM_CORNER_ALONG[k] === 0 ? foot : tip;
+        expect([pos.getX(v), pos.getY(v), pos.getZ(v)]).toEqual([at.x, at.y, at.z].map(Math.fround));
+        expect(g.getAttribute('aAlong').getX(v)).toBe(BEAM_CORNER_ALONG[k]);
+        expect(g.getAttribute('aSide').getX(v)).toBe(BEAM_CORNER_SIDE[k]);
+        expect(g.getAttribute('aWidth').getX(v)).toBeCloseTo(BEAM_CORNER_ALONG[k] === 0 ? spec.base : spec.width, 6);
+        expect(g.getAttribute('aAxis').getX(v)).toBeCloseTo(tip.x - foot.x, 4);
+      }
     });
     const parent = new THREE.Group();
     parent.add(lights.mesh);

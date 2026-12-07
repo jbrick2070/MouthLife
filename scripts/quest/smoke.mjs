@@ -5283,9 +5283,20 @@ const BEACON_BLINK_MIN = 120;
 const BEACON_LAYER_MIN = 60;
 /** The beacons' blink period (BEACON.period, seconds), for choosing on and off moments. */
 const BEACON_PERIOD = 2.4;
-/** A beam's visible samples: their mean change with the beams left out; its occluded ones: the most any changes. */
-const BEAM_SEEN_MIN = 20;
+/** A lit beacon's hot core: the pixel at its middle at least this bright (r, g, b). */
+const BEACON_CORE_MIN = [240, 200, 180];
+/** A beam's occluded samples: the most any changes with the beams left out. */
 const BEAM_HIDDEN_MAX = 3;
+/**
+ * A beam's cross-section (G2 fix, replacing a max-in-box reading that passed a 1 px wire): across the beam's
+ * line on screen at each open-sky sample, the run of pixels round its brightest that change by at least
+ * BEAM_EDGE_MIN with the beams left out; the median run must be BEAM_WIDTH_PX wide, and fall off from the
+ * brightest on both sides (no step back up of more than BEAM_BELL_SLACK).
+ */
+const BEAM_WIDTH_PX = { min: 8, max: 24 };
+const BEAM_EDGE_MIN = 8;
+const BEAM_BELL_SLACK = 8;
+const BEAM_WALK_PX = 20;
 /** Samples a beam must show of each kind, at least this many pixels from the other beam. */
 const BEAM_MIN_SAMPLES = 4;
 const BEAM_MIN_OCCLUDED = 2;
@@ -5307,6 +5318,44 @@ const beaconOnAt = (phase, from) => (Math.ceil(from / BEACON_PERIOD + phase) - p
 async function pxDisc(page, centre, radius) {
   const [c, u] = await eyePx(page, [centre, { x: centre.x, y: centre.y + radius, z: centre.z }]);
   return { x: c.x, y: c.y, r: Math.max(2, Math.abs(c.y - u.y)), inView: c.inView };
+}
+
+/** The brightest pixel in the 3 x 3 round a point, by its least share of BEACON_CORE_MIN: its colour and that share. */
+function hotCore(img, p) {
+  let best = { rgb: [0, 0, 0], share: -1 };
+  eachPx(img, box({ x: Math.round(p.x), y: Math.round(p.y) }, 1), (_x, _y, i) => {
+    const rgb = [img.d[i], img.d[i + 1], img.d[i + 2]];
+    const share = Math.min(...rgb.map((v, k) => v / BEACON_CORE_MIN[k]));
+    if (share > best.share) best = { rgb, share };
+  });
+  return best;
+}
+
+/**
+ * A beam's cross-section at pixel `p`, the beam running toward pixel `q`: walking across the line (BEAM_WALK_PX
+ * each way), the run of pixels round the brightest within 3 px of `p` whose change from `off` is at least
+ * BEAM_EDGE_MIN; its width (px), its peak, and whether it falls off from the peak on both sides.
+ */
+function beamCrossSection(on, off, p, q) {
+  const l = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+  const n = { x: -(q.y - p.y) / l, y: (q.x - p.x) / l };
+  const prof = [];
+  for (let k = -BEAM_WALK_PX; k <= BEAM_WALK_PX; k++) {
+    const x = Math.round(p.x + n.x * k);
+    const y = Math.round(p.y + n.y * k);
+    prof.push(x < 0 || y < 0 || x >= on.w || y >= on.h ? 0 : pxChange(on, off, (y * on.w + x) * 4));
+  }
+  let peak = BEAM_WALK_PX;
+  for (let k = BEAM_WALK_PX - 3; k <= BEAM_WALK_PX + 3; k++) if (prof[k] > prof[peak]) peak = k;
+  if (prof[peak] < BEAM_EDGE_MIN) return { width: 0, peak: prof[peak], bell: false };
+  let lo = peak;
+  let hi = peak;
+  while (lo > 0 && prof[lo - 1] >= BEAM_EDGE_MIN) lo--;
+  while (hi < prof.length - 1 && prof[hi + 1] >= BEAM_EDGE_MIN) hi++;
+  let bell = lo > 0 && hi < prof.length - 1;
+  for (let k = peak; k > lo; k--) if (prof[k - 1] > prof[k] + BEAM_BELL_SLACK) bell = false;
+  for (let k = peak; k < hi; k++) if (prof[k + 1] > prof[k] + BEAM_BELL_SLACK) bell = false;
+  return { width: hi - lo + 1, peak: prof[peak], bell };
 }
 
 /** The largest change in a disc's box. */
@@ -5355,12 +5404,17 @@ async function skyLifeChecks(page, label) {
     await pinAt(on + BEACON_PERIOD / 2);
     const offPic = await shotAfter(page, `g2-life-beacon-${k}-off`);
     const sOff = (await life()).beacons[k].strength;
-    blinks.push({ k, px: d, blink: maxChangeIn(onPic, offPic, d), own: maxChangeIn(onPic, noBeacons, d), sOn, sOff });
+    blinks.push({ k, px: d, blink: maxChangeIn(onPic, offPic, d), own: maxChangeIn(onPic, noBeacons, d), sOn, sOff, core: hotCore(onPic, d) });
   }
   check(
     `${label}: every beacon in view blinks in its own box (on vs off at least ${BEACON_BLINK_MIN}), and the light there is the beacon's (with it left out at least ${BEACON_LAYER_MIN})`,
     blinks.length >= 2 && blinks.every((b) => b.blink >= BEACON_BLINK_MIN && b.own >= BEACON_LAYER_MIN),
     blinks.map((b) => `beacon ${b.k} at (${b.px.x.toFixed(0)},${b.px.y.toFixed(0)}) r ${b.px.r.toFixed(1)} px: blink ${b.blink} (strength ${b.sOn.toFixed(2)} -> ${b.sOff.toFixed(2)}), own ${b.own}`).join('; ') || 'none in view',
+  );
+  check(
+    `${label}: every lit beacon in view has a hot core: a pixel at its middle of at least (${BEACON_CORE_MIN.join(', ')})`,
+    blinks.length >= 2 && blinks.every((b) => b.core.share >= 1),
+    blinks.map((b) => `beacon ${b.k}: (${b.core.rgb.join(',')})`).join('; ') || 'none in view',
   );
 
   // ---- A roof beacon stays on its roof through a snap turn and a drive ----
@@ -5462,30 +5516,37 @@ async function skyLifeChecks(page, label) {
     const seen = samplesA[bi].filter((q) => q.px.inView && !q.blocked && other(q, samplesA));
     const hidden = inside(samplesA[bi]).filter((q) => other(q, samplesA));
     const seenB = samplesB[bi].filter((q) => q.px.inView && !q.blocked && other(q, samplesB));
+    // Each open-sky sample's cross-section, across the beam's line toward the next sample along it.
+    const sections = (samples, pic) => samples[bi].flatMap((q, i) => (seen.includes(q) || seenB.includes(q)) && samples[bi][i + 1] ? [beamCrossSection(pic.on, pic.off, q.px, samples[bi][i + 1].px)] : []);
+    const cutsA = sections(samplesA, A);
+    const cutsB = sections(samplesB, B);
     beamRows.push({
       bi,
       tA,
       tB,
       seen: seen.length,
-      seenMean: mean(seen.map((q) => maxChangeAt(A.on, A.off, q.px))),
+      cutsA,
+      widthA: median(cutsA.map((c) => c.width)),
+      bellA: cutsA.filter((c) => c.bell).length,
       hidden: hidden.length,
       hiddenMax: Math.max(0, ...hidden.map((q) => maxChangeAt(A.on, A.off, q.px))),
       seenB: seenB.length,
-      seenBMean: mean(seenB.map((q) => maxChangeAt(B.on, B.off, q.px))),
+      widthB: median(cutsB.map((c) => c.width)),
       turn: Math.abs(tilt(B.s.beams[bi]) - tilt(A.s.beams[bi])),
       moved: mean(seen.map((q) => maxChangeAt(A.on, B.on, q.px))),
     });
   }
   for (const r of beamRows) {
+    const wide = (w) => w >= BEAM_WIDTH_PX.min && w <= BEAM_WIDTH_PX.max;
     check(
-      `${label}: beam ${r.bi + 1} shows in the sky (at least ${BEAM_MIN_SAMPLES} samples, mean change at least ${BEAM_SEEN_MIN} with the beams left out) and not through the towers (at least ${BEAM_MIN_OCCLUDED} samples well behind a block, none changing more than ${BEAM_HIDDEN_MAX})`,
-      r.seen >= BEAM_MIN_SAMPLES && r.seenMean >= BEAM_SEEN_MIN && r.hidden >= BEAM_MIN_OCCLUDED && r.hiddenMax <= BEAM_HIDDEN_MAX,
-      `at ${r.tA} s: ${r.seen} samples seen, mean ${r.seenMean.toFixed(1)}; ${r.hidden} behind a block, worst ${r.hiddenMax}`,
+      `${label}: beam ${r.bi + 1} shows in the sky as a soft band, not a wire (at least ${BEAM_MIN_SAMPLES} samples; across the beam the median run changing at least ${BEAM_EDGE_MIN} is ${BEAM_WIDTH_PX.min}-${BEAM_WIDTH_PX.max} px, most falling off from the middle on both sides) and not through the towers (at least ${BEAM_MIN_OCCLUDED} samples well behind a block, none changing more than ${BEAM_HIDDEN_MAX})`,
+      r.seen >= BEAM_MIN_SAMPLES && r.cutsA.length >= BEAM_MIN_SAMPLES && wide(r.widthA) && r.bellA * 2 > r.cutsA.length && r.hidden >= BEAM_MIN_OCCLUDED && r.hiddenMax <= BEAM_HIDDEN_MAX,
+      `at ${r.tA} s: ${r.seen} samples seen, cross-sections ${r.cutsA.map((c) => `${c.width}${c.bell ? '' : '!'}/${c.peak}`).join(' ')} (width/peak, ! not a bell), median ${r.widthA} px; ${r.hidden} behind a block, worst ${r.hiddenMax}`,
     );
     check(
-      `${label}: beam ${r.bi + 1} moves between two moments (at least ${BEAM_GAP_SEC} s apart): it turns at least ${BEAM_TURN_MIN_DEG}°, its first footprint changes (mean at least ${BEAM_MOVE_MIN}) and it shows at the second phase too`,
-      r.turn >= BEAM_TURN_MIN_DEG && r.moved >= BEAM_MOVE_MIN && r.seenB >= BEAM_MIN_SAMPLES && r.seenBMean >= BEAM_SEEN_MIN,
-      `${r.tA} s to ${r.tB} s: turned ${r.turn.toFixed(1)}°, footprint change ${r.moved.toFixed(1)}, ${r.seenB} samples seen at the second phase (mean ${r.seenBMean.toFixed(1)})`,
+      `${label}: beam ${r.bi + 1} moves between two moments (at least ${BEAM_GAP_SEC} s apart): it turns at least ${BEAM_TURN_MIN_DEG}°, its first footprint changes (mean at least ${BEAM_MOVE_MIN}) and it shows at the second phase too (its median cross-section ${BEAM_WIDTH_PX.min}-${BEAM_WIDTH_PX.max} px)`,
+      r.turn >= BEAM_TURN_MIN_DEG && r.moved >= BEAM_MOVE_MIN && r.seenB >= BEAM_MIN_SAMPLES && wide(r.widthB),
+      `${r.tA} s to ${r.tB} s: turned ${r.turn.toFixed(1)}°, footprint change ${r.moved.toFixed(1)}, ${r.seenB} samples seen at the second phase (median cross-section ${r.widthB} px)`,
     );
   }
 
@@ -5518,9 +5579,12 @@ async function lifeMotionCheck(page, label, still) {
       await pinnedAtClock(page, { ...CAB_HEAD, pitch: 0.55 }, LIFE_POSE, t);
       const on = await shotAfter(page, `g2-life-${still ? 'still' : 'motion'}-${name}-${i + 1}`);
       const off = await shotAfter(page, `g2-life-${still ? 'still' : 'motion'}-${name}-${i + 1}-left-out`, (n) => window.__MOUTHLIFE_QUEST__.hideLayer(n, true), lay);
+      // The beacons' footprint is small (12 px): a second picture with them still left out stands for a
+      // broken variant that draws no beacons, whose footprint must come to 0 (G2 fix, should-fix 2).
+      const again = name === 'beacons' ? await shotAfter(page, `g2-life-${still ? 'still' : 'motion'}-${name}-${i + 1}-left-out-again`) : null;
       await layer(lay, false);
       await unpin(page);
-      pics.push({ on, off });
+      pics.push({ on, off, again });
     }
     // The footprint: pixels the part changes by at least `min` at either moment.
     const min = 8;
@@ -5540,19 +5604,29 @@ async function lifeMotionCheck(page, label, still) {
       for (const i of foot) if (pxChange(pics[k].on, pics[k].off, i) >= min) n++;
       return n;
     });
-    rows.push({ name, need: parts.find((p) => p[0] === name)[2], foot: foot.length, own, maxD, changed });
+    // The broken variant (beacons only): the same footprint, measured with the part left out of the "on" pictures too.
+    let broken = null;
+    if (pics[0].again) {
+      broken = 0;
+      eachPx(pics[0].on, wholeOf(pics[0].on), (_x, _y, i) => {
+        if (pxChange(pics[0].again, pics[0].off, i) >= min || pxChange(pics[1].again, pics[1].off, i) >= min) broken++;
+      });
+    }
+    rows.push({ name, need: parts.find((p) => p[0] === name)[2], foot: foot.length, own, maxD, changed, broken });
   }
+  const brokenOk = rows.every((r) => r.broken === null || r.broken === 0);
+  const brokenNote = rows.filter((r) => r.broken !== null).map((r) => `; ${r.name} left out of both: footprint ${r.broken} px (a variant drawing none fails the ${r.need} px need)`).join('');
   if (still) {
     check(
       `${label}: under Reduce Motion the ribbon, the twinkle, the beacons and the beams each show (a footprint at both moments) and stay identical between two moments ${(t2 - t1).toFixed(1)} s apart`,
-      rows.every((r) => r.own.every((n) => n >= r.need) && r.maxD === 0),
-      rows.map((r) => `${r.name}: footprint ${r.own.join('/')} px, largest change between the moments ${r.maxD}`).join('; '),
+      rows.every((r) => r.own.every((n) => n >= r.need) && r.maxD === 0) && brokenOk,
+      rows.map((r) => `${r.name}: footprint ${r.own.join('/')} px, largest change between the moments ${r.maxD}`).join('; ') + brokenNote,
     );
   } else {
     check(
       `${label}: with motion on, the ribbon, the twinkle, the beacons and the beams each change between two moments ${(t2 - t1).toFixed(1)} s apart (in their own footprints)`,
-      rows.every((r) => r.own.some((n) => n >= r.need) && r.changed >= r.need),
-      rows.map((r) => `${r.name}: footprint ${r.own.join('/')} px, ${r.changed} px change between the moments (largest ${r.maxD})`).join('; '),
+      rows.every((r) => r.own.some((n) => n >= r.need) && r.changed >= r.need) && brokenOk,
+      rows.map((r) => `${r.name}: footprint ${r.own.join('/')} px, ${r.changed} px change between the moments (largest ${r.maxD})`).join('; ') + brokenNote,
     );
   }
 }
@@ -5644,15 +5718,17 @@ async function fillLedger(page, label) {
     for (const h of Object.values(lamps.halos)) lampHalo += await disc(h.centre, h.radius);
     let beaconHalo = 0;
     for (const b of life.beacons) beaconHalo += await disc(b.centre, b.radius);
-    // Beams: the foot and the tip's two corners, turned to face the eye as the shader does.
+    // Beams: each a quad, its foot's and tip's two corners turned to face the eye as the shader does.
     let beams = 0;
     for (const b of life.beams) {
       const ax = sub3(b.tip, b.foot);
-      const to = sub3(b.tip, eye);
-      const c = { x: ax.y * to.z - ax.z * to.y, y: ax.z * to.x - ax.x * to.z, z: ax.x * to.y - ax.y * to.x };
-      const l = Math.hypot(c.x, c.y, c.z) || 1;
-      const h = b.width / 2 / l;
-      const corners = [b.foot, { x: b.tip.x - c.x * h, y: b.tip.y - c.y * h, z: b.tip.z - c.z * h }, { x: b.tip.x + c.x * h, y: b.tip.y + c.y * h, z: b.tip.z + c.z * h }];
+      const corner = (at, width, sign) => {
+        const to = sub3(at, eye);
+        const c = { x: ax.y * to.z - ax.z * to.y, y: ax.z * to.x - ax.x * to.z, z: ax.x * to.y - ax.y * to.x };
+        const h = (sign * width) / 2 / (Math.hypot(c.x, c.y, c.z) || 1);
+        return { x: at.x + c.x * h, y: at.y + c.y * h, z: at.z + c.z * h };
+      };
+      const corners = [corner(b.foot, b.base, -1), corner(b.foot, b.base, 1), corner(b.tip, b.width, 1), corner(b.tip, b.width, -1)];
       beams += share((await ndcOf(corners)).ndc);
     }
     // Haze: each quad of each strip (overlap counted twice).
@@ -5677,7 +5753,7 @@ async function fillLedger(page, label) {
   console.log(`G2 fill ledger, Toronto cab, left eye (shares of the eye; the emulator's eye is ${rows[0]?.W} x ${rows[0]?.H} px at ${rows[0]?.ppd.toFixed(1)} px/deg):`);
   for (const r of rows) {
     const total = r.starShare + r.art + r.lampHalo + r.beaconHalo + r.beams + r.haze + r.glow;
-    console.log(`  ${r.view.padEnd(6)} stars ${String(r.stars).padStart(4)}/${CAB_STAR_COUNT_SMOKE} sprites ${pct(r.starShare)} (at ${HEADSET_PX_PER_DEG} px/deg ${pct(r.starShareHs)}) | art ${r.artCount} quads ${pct(r.art)} | halos ${r.lampCount} lamps ${pct(r.lampHalo)} + ${r.beaconCount} beacons ${pct(r.beaconHalo)} | beams 2 triangles ${pct(r.beams)} | haze ${pct(r.haze)} | district glow ${r.glowTris} triangles ${pct(r.glow)} | total ${pct(total)}`);
+    console.log(`  ${r.view.padEnd(6)} stars ${String(r.stars).padStart(4)}/${CAB_STAR_COUNT_SMOKE} sprites ${pct(r.starShare)} (at ${HEADSET_PX_PER_DEG} px/deg ${pct(r.starShareHs)}) | art ${r.artCount} quads ${pct(r.art)} | halos ${r.lampCount} lamps ${pct(r.lampHalo)} + ${r.beaconCount} beacons ${pct(r.beaconHalo)} | beams 2 quads ${pct(r.beams)} | haze ${pct(r.haze)} | district glow ${r.glowTris} triangles ${pct(r.glow)} | total ${pct(total)}`);
   }
   check(`${label}: the fill ledger is read at the upward and north-facing views`, rows.length === 2 && rows.every((r) => r.stars > 0 && r.haze >= 0), rows.map((r) => r.view).join(', '));
 }
