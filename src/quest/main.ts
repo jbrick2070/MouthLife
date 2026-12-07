@@ -669,7 +669,9 @@ const q3bLog = {
   sparkFade: null as THREE.Vector2 | null,
 };
 /** Test hooks only: the merged shell's layers while hidden (the white atlas standing in, the satin index as it was). */
-const layerLog = { white: null as THREE.DataTexture | null, bezel: null as Uint16Array | Uint32Array | null, beaconsOff: false, ribbon: null as THREE.Color | null };
+const layerLog = { white: null as THREE.DataTexture | null, bezel: null as Uint16Array | Uint32Array | null };
+/** G2.3, test only: the beacons left out, and the ribbon's colour while it is left out (gone from a store build with the hooks). */
+const testLayers = TEST_HOOKS ? { beaconsOff: false, ribbon: null as THREE.Color | null } : null;
 /** Test hooks only: the cab parts' own paint while cabPaint() shows another, and what it made for that. */
 const paintLog = { originals: new Map<THREE.Mesh, THREE.Material>(), made: [] as { dispose(): void }[] };
 /** Test hooks only: what the XR draw had bound, read once on request (a sync read, so never every frame). */
@@ -1077,7 +1079,7 @@ function syncBeacons(): void {
     const scale = city.group.matrixWorld.getMaxScaleOnAxis();
     count = Math.min(BEACON_SLOTS, city.beacons.length);
     if (TEST_HOOKS) {
-      if (layerLog.beaconsOff) count = 0;
+      if (testLayers!.beaconsOff) count = 0;
     }
     for (let k = 0; k < count; k++) {
       const b = city.beacons[k];
@@ -2326,18 +2328,18 @@ if (TEST_HOOKS) {
       }
       // The beacons are instances of the cab's halo batch: left out of it, not hidden with it.
       if (name === 'skyBeacons') {
-        layerLog.beaconsOff = on;
+        testLayers!.beaconsOff = on;
         return;
       }
       // The ribbon is a term of the dome's shader: its colour goes to black (the program stays the same).
       if (name === 'skyRibbon') {
         const c = cabSky.dome.material.uniforms.uRibbonColor.value as THREE.Color;
-        if (on && !layerLog.ribbon) {
-          layerLog.ribbon = c.clone();
+        if (on && !testLayers!.ribbon) {
+          testLayers!.ribbon = c.clone();
           c.setRGB(0, 0, 0);
-        } else if (!on && layerLog.ribbon) {
-          c.copy(layerLog.ribbon);
-          layerLog.ribbon = null;
+        } else if (!on && testLayers!.ribbon) {
+          c.copy(testLayers!.ribbon);
+          testLayers!.ribbon = null;
         }
         return;
       }
