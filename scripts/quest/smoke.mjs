@@ -4151,9 +4151,15 @@ async function cabCityLookChecks(page, label) {
 /** The stereo budget every hook-enabled run must keep (docs/quest-cockpit.md's Q5 budget, as a stereo total). */
 const BUDGET_MAX = { calls: 120, triangles: 250000 };
 /** The four budget poses, in the order printed. */
-const BUDGET_POSES = ['parked at spawn', 'driving at Full', 'a disclose with foam', 'facing the skyline'];
+const BUDGET_POSES = ['parked at spawn', 'driving at Full', 'a disclose with foam', 'facing the skyline', 'closest to the haze'];
 /** Where the two driving rows are read from: the cab placed here once its frame is frozen (Toronto, east). */
 const BUDGET_DRIVE_POSE = { x: 10.5, z: 16, heading: 0 };
+/**
+ * G2: the closest the cab comes to the skyline's haze: the playable street's north edge (every city's
+ * playable boxes start at z = 5) at the board's middle, facing north, the head level.
+ */
+const HAZE_NEAR_POSE = { x: 32, z: 5.5, heading: -Math.PI / 2 };
+const HAZE_NEAR_HEAD = { ...CAB_HEAD, pitch: 0 };
 
 /** Holds the sim and the effects, pins the render clock where it is, seats the cab, draws a few frames. */
 async function pinnedPose(page, head, pose) {
@@ -4183,10 +4189,11 @@ async function unpin(page) {
 }
 
 /**
- * The four budget rows, each read with the cab placed by placeCab, the sim held and the render clock
+ * The five budget rows, each read with the cab placed by placeCab, the sim held and the render clock
  * pinned: parked on Toronto's start; after 1.5 s of a Full scrubbing sweep (its foam and the vignette
- * frozen as they were, the cab placed at BUDGET_DRIVE_POSE); the same a moment after a Disclose; and
- * facing the skyline from the board's middle. Each row also records the mounds drawn.
+ * frozen as they were, the cab placed at BUDGET_DRIVE_POSE); the same a moment after a Disclose;
+ * facing the skyline from the board's middle; and (G2) at HAZE_NEAR_POSE, the closest the street comes
+ * to the skyline. Each row also records the mounds drawn.
  */
 async function budgetChecks(page, label) {
   await page.evaluate(driverSource());
@@ -4216,6 +4223,9 @@ async function budgetChecks(page, label) {
   await unpin(page);
   await pinnedPose(page, { ...CAB_HEAD, pitch: 0.3 }, { x: 32, z: 16, heading: -Math.PI / 2 });
   await budgetRow(page, BUDGET_POSES[3]);
+  await unpin(page);
+  await pinnedPose(page, HAZE_NEAR_HEAD, HAZE_NEAR_POSE);
+  await budgetRow(page, BUDGET_POSES[4]);
   await unpin(page);
   await setHead(page, CAB_HEAD);
   await q2(page, () => {
@@ -4285,6 +4295,211 @@ async function g1Shots(page) {
   const noArt = await sim(page);
   await still('g1-no-art-city', CAB_HEAD, { x: noArt.probe.x, z: noArt.probe.z, heading: noArt.probe.facing });
   await fresh('world_1');
+}
+
+/** G2: the render clock every G2 picture pair and reference is pinned at (seconds). */
+const G2_CLOCK = 100;
+
+/** A fresh, held run of `city` (picked if it is not the mounted one). */
+async function freshCity(page, city) {
+  if ((await q2(page, () => window.__MOUTHLIFE_QUEST__.cityId)) !== city) {
+    await pickCity(page, city);
+    await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.cityId)) === city, 5000);
+  }
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.holdSim(true);
+    window.__MOUTHLIFE_QUEST__.restartRun();
+  });
+  await xrFrames(page, 8);
+}
+
+/** Holds the sim and the effects, pins the render clock at `sec`, seats the cab and lets it settle. */
+async function pinnedAtClock(page, head, pose, sec = G2_CLOCK) {
+  await q2(page, (sec) => {
+    const q = window.__MOUTHLIFE_QUEST__;
+    q.holdSim(true);
+    q.holdVisuals(true);
+    q.pinVisualClock(sec);
+  }, sec);
+  await setHead(page, head, 0);
+  await seatAt(page, pose.x, pose.z, pose.heading);
+  await xrFrames(page, 6);
+}
+
+/**
+ * The G2 seat pictures (--only g2shots, with --shots): the same poses before and after the sprint, each
+ * on a frame frozen at G2_CLOCK. Only hooks that existed before G2 are used, so the G1 head takes them too.
+ */
+async function g2Shots(page) {
+  const still = async (name, head, pose) => {
+    await pinnedAtClock(page, head, pose);
+    await shoot(page, name);
+    await unpin(page);
+  };
+  const north = -Math.PI / 2;
+  await freshCity(page, 'world_1');
+  await still('g2-sky-up', { ...CAB_HEAD, pitch: 0.8 }, { ...TORONTO_START, heading: north });
+  await still('g2-toronto-north', { ...CAB_HEAD, pitch: 0.15 }, { x: 24, z: 7, heading: north });
+  await still('g2-gum-far', { ...CAB_HEAD, pitch: -0.12 }, { ...TORONTO_START, heading: 0 });
+  await freshCity(page, 'world_3');
+  const blocks = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabSkylineBlocks());
+  const tallest = blocks.slice().sort((a, b) => b.top.y - a.top.y)[0];
+  // From the street's north edge in front of it, so the board's crowns do not stand in the way.
+  const from = { x: tallest.top.x, z: 6.5 };
+  await still('g2-tokyo-landmark', { ...CAB_HEAD, pitch: 0.25 }, { ...from, heading: heading(from, { x: tallest.top.x, z: tallest.top.z }) });
+  await freshCity(page, 'world_5');
+  const aurora = await sim(page);
+  await still('g2-aurora', CAB_HEAD, { x: aurora.probe.x, z: aurora.probe.z, heading: aurora.probe.facing });
+  await freshCity(page, 'future_city');
+  const noArt = await sim(page);
+  await still('g2-no-art-city', { ...CAB_HEAD, pitch: 0.1 }, { x: noArt.probe.x, z: noArt.probe.z, heading: north });
+  await freshCity(page, 'world_1');
+  await pinnedAtClock(page, CAB_HEAD, { ...TORONTO_START, heading: 0 });
+  await press(page, 'left', 'y-button');
+  await until(async () => (await cabState(page)).view === 'table', 3000);
+  await xrFrames(page, 40);
+  await shoot(page, 'g2-table-after-y');
+  await unpin(page);
+  await press(page, 'left', 'y-button');
+  await until(async () => (await cabState(page)).view === 'cab', 3000);
+  await xrFrames(page, 10);
+}
+
+// ---- G2: the map room against the accepted G1 table ----
+
+/** The accepted G1 table's pictures (scripts/quest/g1TableReference.json), written once at the G1 head. */
+const TABLE_REF_FILE = join(ROOT, 'scripts/quest/g1TableReference.json');
+const WRITE_TABLE_REF = process.argv.includes('--write-table-ref');
+/** The table's two pictures: looking down at the city, and up at the stars (the head at the seat, metres). */
+const TABLE_REF_HEADS = { table: { x: 0, y: 1.2, z: 0, pitch: -0.5 }, up: { x: 0, y: 1.2, z: 0, pitch: 1.25 } };
+/** The fingerprint's block (pixels) and what makes a pixel a star: its channels over its block's mean by this much, summed. */
+const TABLE_REF_BLOCK = 16;
+const TABLE_REF_STAR = 45;
+
+/**
+ * A picture's fingerprint: each 16 x 16 block's mean colour (rounded), and (with `stars`, for the view up
+ * at the sky) every pixel that stands out from its block's mean by TABLE_REF_STAR or more, with its colour.
+ */
+function tableFingerprint(img, withStars) {
+  const B = TABLE_REF_BLOCK;
+  const bw = Math.ceil(img.w / B);
+  const bh = Math.ceil(img.h / B);
+  const means = new Uint8Array(bw * bh * 3);
+  const stars = [];
+  for (let by = 0; by < bh; by++) {
+    for (let bx = 0; bx < bw; bx++) {
+      const r = { x0: bx * B, y0: by * B, x1: (bx + 1) * B, y1: (by + 1) * B };
+      const m = meanIn(img, r);
+      for (let k = 0; k < 3; k++) means[(by * bw + bx) * 3 + k] = Math.round(m[k]);
+      const ms = m[0] + m[1] + m[2];
+      eachPx(img, r, (x, y, i) => {
+        if (withStars && img.d[i] + img.d[i + 1] + img.d[i + 2] - ms >= TABLE_REF_STAR) stars.push([x, y, img.d[i], img.d[i + 1], img.d[i + 2]]);
+      });
+    }
+  }
+  return { w: img.w, h: img.h, block: B, means: Buffer.from(means).toString('base64'), stars };
+}
+
+/**
+ * The table's two pinned pictures on the page's current path to it (a Reduce Motion page enters at the
+ * table; a normal one comes by Y; the caller starts the run afresh first, as a restart puts a normal page
+ * back in the cab): the sim held, the render clock at G2_CLOCK, the panel settled.
+ * Returns each picture's fingerprint and the stereo draw calls then.
+ */
+async function tableShots(page, prefix) {
+  const out = {};
+  await q2(page, (sec) => {
+    const q = window.__MOUTHLIFE_QUEST__;
+    q.holdSim(true);
+    q.holdVisuals(true);
+    q.pinVisualClock(sec);
+  }, G2_CLOCK);
+  for (const [name, head] of Object.entries(TABLE_REF_HEADS)) {
+    await setHead(page, head, 0);
+    await xrFrames(page, 20);
+    await panelSettled(page);
+    await xrFrames(page, 6);
+    const img = await rgba(page, await shoot(page, `${prefix}-${name}`));
+    out[name] = { ...tableFingerprint(img, name === 'up'), calls: (await budgetNow(page)).calls };
+  }
+  await unpin(page);
+  return out;
+}
+
+/**
+ * Compares a fingerprint with its G1 reference: every block's mean within `tol` per channel, every
+ * reference star pixel still there (its colour within 3 x tol summed) and no star pixel the reference
+ * lacks; the draw calls the same.
+ */
+function compareFingerprint(ref, now, tol = 2) {
+  const a = Buffer.from(ref.means, 'base64');
+  const b = Buffer.from(now.means, 'base64');
+  let worst = 0;
+  let blocks = 0;
+  for (let i = 0; i < a.length; i++) {
+    const d = Math.abs(a[i] - b[i]);
+    worst = Math.max(worst, d);
+    if (d > tol) blocks++;
+  }
+  const key = (p) => `${p[0]},${p[1]}`;
+  const nowStars = new Map(now.stars.map((p) => [key(p), p]));
+  const refStars = new Set(ref.stars.map(key));
+  const lost = ref.stars.filter((p) => {
+    const q = nowStars.get(key(p));
+    return !q || Math.abs(p[2] - q[2]) + Math.abs(p[3] - q[3]) + Math.abs(p[4] - q[4]) > 3 * tol;
+  }).length;
+  const added = now.stars.filter((p) => !refStars.has(key(p))).length;
+  return { ok: a.length === b.length && blocks === 0 && lost === 0 && added === 0 && ref.calls === now.calls, worst, blocks, lost, added, stars: ref.stars.length, calls: `${ref.calls} -> ${now.calls}` };
+}
+
+/** `--only tableref`: the table's pictures on both paths, written with --write-table-ref (the G1 head), else checked. */
+async function tableRefRound(browser, url) {
+  const ref = existsSync(TABLE_REF_FILE) ? JSON.parse(readFileSync(TABLE_REF_FILE, 'utf8')) : null;
+  const got = {};
+  {
+    // Direct: a Reduce Motion page starts at the table, in VR too.
+    const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { still: true });
+    if ((await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, 'tableref: page ready')) && (await enterCabVr(page, 'tableref direct'))) {
+      await q2(page, () => {
+        window.__MOUTHLIFE_QUEST__.holdSim(true);
+        window.__MOUTHLIFE_QUEST__.restartRun();
+      });
+      await xrFrames(page, 8);
+      check('tableref: a Reduce Motion page enters VR at the table', (await cabState(page)).view === 'table');
+      got.direct = await tableShots(page, 'g2-table-direct');
+    }
+    checkClean('tableref direct', errors, offDevice);
+    await ctx.close();
+  }
+  {
+    // After Y: a normal page starts in the cab.
+    const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`);
+    if ((await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, 'tableref: page ready')) && (await enterCabVr(page, 'tableref after Y'))) {
+      await q2(page, () => {
+        window.__MOUTHLIFE_QUEST__.holdSim(true);
+        window.__MOUTHLIFE_QUEST__.restartRun();
+      });
+      await xrFrames(page, 8);
+      await press(page, 'left', 'y-button');
+      const atTable = await until(async () => (await cabState(page)).view === 'table', 3000);
+      check('tableref: a normal page goes from the cab to the table by Y', atTable);
+      got.afterY = await tableShots(page, 'g2-table-after-y');
+      check('tableref: still at the table after its pictures', (await cabState(page)).view === 'table');
+    }
+    checkClean('tableref after Y', errors, offDevice);
+    await ctx.close();
+  }
+  if (WRITE_TABLE_REF) {
+    writeFileSync(TABLE_REF_FILE, `${JSON.stringify({ note: 'The accepted G1 table (Quest graphics sprint G1, cdf8c81): see tableFingerprint in smoke.mjs.', clock: G2_CLOCK, heads: TABLE_REF_HEADS, ...got })}\n`);
+    console.log(`      (wrote ${relative(ROOT, TABLE_REF_FILE)}: ${Object.keys(got).join(', ')})`);
+    return;
+  }
+  for (const path of ['direct', 'afterY']) {
+    for (const view of ['table', 'up']) {
+      const c = ref?.[path]?.[view] && got[path]?.[view] ? compareFingerprint(ref[path][view], got[path][view]) : null;
+      check(`tableref: the ${path === 'direct' ? 'table entered directly' : 'table after Y'}, ${view === 'up' ? 'looking up at the stars' : 'looking at the city'}, matches the accepted G1 picture`, !!c?.ok, c ? JSON.stringify(c) : 'not read');
+    }
+  }
 }
 
 /** Opens the cab page's VR session from a fresh Toronto run (the framebuffer scale chosen first). */
@@ -5424,7 +5639,8 @@ async function runDev(browser, url) {
     checkClean('prewarm', errors, offDevice);
     await ctx.close();
   }
-  const ONLY_JOBS = { budget: budgetChecks, shots: g1Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks };
+  if (ONLY === 'tableref') await tableRefRound(browser, url);
+  const ONLY_JOBS = { budget: budgetChecks, shots: g1Shots, g2shots: g2Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks };
   if (ONLY_JOBS[ONLY]) {
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
     await onlyRound(page, ONLY, ONLY_JOBS[ONLY]);
