@@ -3718,7 +3718,9 @@ async function cabStreetChecks(page, label) {
       const axis = [0.15, 0.35, 0.55, 0.75, 0.95].map((f) => ({ x: t.root.x + (t.tip.x - t.root.x) * f, y: t.root.y + (t.tip.y - t.root.y) * f, z: t.root.z + (t.tip.z - t.root.z) * f }));
       const axisPx = await eyePx(page, axis);
       const hits = await q2(page, (p) => window.__MOUTHLIFE_QUEST__.xrFirstHit(p, 0), axis);
-      const seenAt = axis.filter((_p, j) => axisPx[j].inView && (hits[j] === null || hits[j].gap <= t.radius * 1.8));
+      // The ray's first hit must be this tuft itself (the tufts' mesh, this instance) within its width:
+      // a neighbour or the handle just in front does not make it open.
+      const seenAt = axis.filter((_p, j) => axisPx[j].inView && (hits[j] === null || (hits[j].tuft && hits[j].instance === i && hits[j].gap <= t.radius * 1.8)));
       if (seenAt.length === 0) continue;
       open++;
       // Drawn: this one tuft left out of the same pinned frame changes the picture inside its silhouette's box.

@@ -121,9 +121,10 @@ export interface QuestTestHook {
   xrOccluded(points: readonly Vec3[], eye?: number): boolean[];
   /**
    * Q3a: the first depth-writing mesh between an XR eye and each point (null: nothing): its name, whether
-   * it is part of the cab's shell, and how far short of the point it is (cartridge units).
+   * it is part of the cab's shell, how far short of the point it is (cartridge units), the instance hit
+   * (instanced meshes; null otherwise) and whether it is the bristle tufts.
    */
-  xrFirstHit(points: readonly Vec3[], eye?: number): ({ name: string; cab: boolean; gap: number } | null)[];
+  xrFirstHit(points: readonly Vec3[], eye?: number): ({ name: string; cab: boolean; gap: number; instance: number | null; tuft: boolean } | null)[];
 
   // ---- Q2: play ----
   /** The mounted run's sim state. */
@@ -1563,7 +1564,9 @@ if (TEST_HOOKS) {
         for (let o: THREE.Object3D | null = hit.object; o; o = o.parent) if (o === shell.group) cabPart = true;
         // The merged shell names the part its triangle came from.
         const part = cabPart && hit.faceIndex != null ? shell.body.partOf(hit.object, hit.faceIndex) : null;
-        return { name: part ?? (hit.object.name || hit.object.parent?.name || hit.object.type), cab: cabPart, gap: dist - hit.distance };
+        // G1 fix: an instanced hit says which instance (a bristle tuft's index, for the tuft round).
+        const tufts = (stage.entities as unknown as { bristleTuftInst: THREE.Object3D }).bristleTuftInst;
+        return { name: part ?? (hit.object.name || hit.object.parent?.name || hit.object.type), cab: cabPart, gap: dist - hit.distance, instance: hit.instanceId ?? null, tuft: hit.object === tufts };
       });
     },
     get sim() {
