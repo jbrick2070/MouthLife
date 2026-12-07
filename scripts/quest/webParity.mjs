@@ -5,7 +5,8 @@
 // 1. Production assets: `npm run build` at the base commit (in a temporary worktree, removed after)
 //    and here at HEAD. The dist/ file lists must match apart from the commit-stamped index-*.js, and
 //    every file's bytes must match once the embedded revision stamp (and the index file's hashed name
-//    that it changes) is normalised.
+//    that it changes) is normalised. The base is built with HEAD's stamp (its source-archive marker),
+//    since the minifier's choice of short names follows the stamp's characters.
 // 2. Pixels: `npm run build:test` at both (the web's own test build, with window.__MOUTHLIFE_DEBUG__),
 //    each loaded in the same headless Chromium and software GL backend as the Quest smoke, at one
 //    viewport, with the same synthetic save, Math.random seeded, no audio device, and Playwright's clock
@@ -280,6 +281,10 @@ async function main() {
     // package.json and the lockfile are the same at both (shared files are untouched), so the base
     // checkout borrows this checkout's node_modules.
     symlinkSync(join(ROOT, 'node_modules'), join(baseTree, 'node_modules'), 'dir');
+    // The base is built with HEAD's revision stamp (the source-archive marker vite.config.ts reads first).
+    // The minifier picks its short names by how often each character occurs in the chunk, so two stamps
+    // with different letters rename locals all through index-*.js even when the source is the same.
+    writeFileSync(join(baseTree, '.git-archive-revision'), `${run('git', ['rev-parse', 'HEAD'], ROOT).trim()}\n`);
     const revs = [rev12(baseTree), rev12(ROOT)];
     buildBoth(baseTree, work, 'base');
     buildBoth(ROOT, work, 'head');
