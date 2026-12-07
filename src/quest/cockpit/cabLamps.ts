@@ -234,6 +234,8 @@ export class CabLamps {
   private readonly centres = lampCentres();
   private readonly radii: Record<LampName, number>;
   private readonly looks: Record<LampName, LampLook>;
+  /** The three jewels' looks, held as one tuple so a frame passes it without building an array. */
+  private readonly jewelTrio: [LampLook, LampLook, LampLook];
   private readonly lastHex: Record<LampName, number>;
   private gauges: GaugeModel | null = null;
   private flashAtSec = -Infinity;
@@ -303,6 +305,7 @@ export class CabLamps {
       this.looks[name] = { color: new THREE.Color(), halo: 0 };
       this.lastHex[name] = -1;
     }
+    this.jewelTrio = [this.looks['jewel-surge'], this.looks['jewel-floss'], this.looks['jewel-city']];
     // The lenses' halos sit just ahead of the domes, so the domes never hide their middles.
     for (const name of ['lens-left', 'lens-right'] as const) this.centres[name].z -= LAMPS.pod.lens + 0.01;
     for (const name of ['lens-left', 'lens-right'] as const) {
@@ -329,7 +332,7 @@ export class CabLamps {
   update(nowSec: number, reducedMotion: boolean): void {
     const L = this.looks;
     starLook(nowSec, reducedMotion, this.flashAtSec, L.star);
-    jewelLooks(this.gauges, [L['jewel-surge'], L['jewel-floss'], L['jewel-city']]);
+    jewelLooks(this.gauges, this.jewelTrio);
     const colour = this.emissive.geometry.getAttribute('color') as THREE.BufferAttribute;
     let dirty = false;
     for (let k = 0; k < LAMP_ORDER.length; k++) {

@@ -2107,7 +2107,8 @@ if (TEST_HOOKS) {
       const of = (m: THREE.Mesh) => {
         const pos = m.geometry.getAttribute('position');
         const out: Vec3[] = [];
-        for (let i = 0; i < pos.count; i += 4) out.push(v3(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld)));
+        // Every vertex: the clearance hulls are the whole silhouette, not a sample of it.
+        for (let i = 0; i < pos.count; i++) out.push(v3(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld)));
         return out;
       };
       return { stick: of(shell.controls.stick), lever: of(shell.controls.lever) };

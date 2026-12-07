@@ -79,6 +79,9 @@ describe('the five-point star (G1.4)', () => {
     expect(stars.map((s) => s.name)).toEqual(['reticle-star']);
     // The antenna star lives in the lamps' merged mesh: its outline is checked above. Any other star
     // must come through fivePointStar(): no Quest source builds a THREE.Shape by hand.
+    // This grep is only a tripwire: a star built from a plain BufferGeometry or a Path would slip past
+    // it. The real guard is the outline tests above (ten points, alternating radii, five tips 72° apart)
+    // on the helper, the antenna's geometry and the reticle's.
     const root = join(__dirname, '..', 'src', 'quest');
     const files: string[] = [];
     const walk = (d: string) => {

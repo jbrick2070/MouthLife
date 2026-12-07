@@ -31,13 +31,15 @@ export const CONTROLS = {
 /** The glove's colour: HYDRA-1's trim. */
 export const GLOVE_COLOR = HYDRA_COLORS.trim;
 
-/** The stick's tilt for a thumbstick reading (x right, y down = pulled back), radians about x and z. */
-export function stickTilt(x: number, y: number): { rx: number; rz: number } {
+/** The stick's tilt for a thumbstick reading (x right, y down = pulled back), radians about x and z, written into `out`. */
+export function stickTilt(x: number, y: number, out: { rx: number; rz: number }): { rx: number; rz: number } {
   const k = THREE.MathUtils.degToRad(CONTROLS.stickTiltDeg);
   const cx = Math.max(-1, Math.min(1, x));
   const cy = Math.max(-1, Math.min(1, y));
   // Pushed forward (y = −1) tips the top ahead (−z): a negative turn about x. Right tips it to +x.
-  return { rx: cy * k, rz: -cx * k };
+  out.rx = cy * k;
+  out.rz = -cx * k;
+  return out;
 }
 
 /** The lever's angle about x for a pull level (0 at rest, 1 at its stop), radians. */
@@ -133,6 +135,8 @@ export class CabControls {
   readonly stick: THREE.Mesh;
   readonly lever: THREE.Mesh;
   private readonly tilt = { x: 0, y: 0 };
+  /** The stick's turn this frame (scratch, so a frame builds no object). */
+  private readonly tiltNow = { rx: 0, rz: 0 };
   private pull = 0;
   private disposed = false;
 
@@ -165,7 +169,7 @@ export class CabControls {
   }
 
   private apply(): void {
-    const t = stickTilt(this.tilt.x, this.tilt.y);
+    const t = stickTilt(this.tilt.x, this.tilt.y, this.tiltNow);
     this.stick.rotation.set(t.rx, 0, t.rz);
     this.lever.rotation.set(leverAngle(this.pull), 0, 0);
   }

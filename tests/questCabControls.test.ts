@@ -12,14 +12,14 @@ const deg = THREE.MathUtils.radToDeg;
 
 describe('the controls\' mapping (G1.5)', () => {
   it('the stick stands upright at rest and tips 18° at full travel, ahead when pushed forward', () => {
-    expect(stickTilt(0, 0)).toEqual({ rx: 0, rz: -0 });
-    const fwd = stickTilt(0, -1);
+    expect(stickTilt(0, 0, { rx: 0, rz: 0 })).toEqual({ rx: 0, rz: -0 });
+    const fwd = stickTilt(0, -1, { rx: 0, rz: 0 });
     expect(deg(fwd.rx)).toBeCloseTo(-18, 9);
     // Tipped ahead: the knob (up the stick) moves toward −z.
     expect(new THREE.Vector3(0, 1, 0).applyEuler(new THREE.Euler(fwd.rx, 0, fwd.rz)).z).toBeLessThan(0);
-    const right = stickTilt(1, 0);
+    const right = stickTilt(1, 0, { rx: 0, rz: 0 });
     expect(new THREE.Vector3(0, 1, 0).applyEuler(new THREE.Euler(right.rx, 0, right.rz)).x).toBeGreaterThan(0);
-    expect(deg(stickTilt(5, -5).rx)).toBeCloseTo(-18, 9);
+    expect(deg(stickTilt(5, -5, { rx: 0, rz: 0 }).rx)).toBeCloseTo(-18, 9);
   });
 
   it('the lever leans ahead at rest and comes back toward the seat at its stop', () => {
@@ -120,5 +120,27 @@ describe('what the controls read (G1.5)', () => {
     input.sampleFrame(sample({ left: null, right: null }));
     expect(input.stickHeld).toEqual({ x: 0, y: 0 });
     expect(input.scrubHeld).toBe(false);
+  });
+
+  it('a pause lets go of the stick and scrub, so the stick and lever go back to rest while paused', () => {
+    const input = new QuestInput();
+    input.setView('cab');
+    const held = sample({ left: pad([0, 0, 0, -1]), right: pad([0, 0, 0, 0], [XR_BUTTON.trigger]) });
+    input.sampleFrame(held);
+    const c = new CabControls(new THREE.MeshBasicMaterial(), -10);
+    for (let i = 0; i < 20; i++) c.update(1 / 60, input.stickHeld, input.scrubHeld);
+    expect(c.state().lever.level).toBeGreaterThan(0.99);
+    expect(c.state().stickDeg.x).toBeLessThan(-17);
+    input.pause();
+    // While paused nothing is read (the controls still held), and what the frame passes on is at rest.
+    for (let i = 0; i < 20; i++) {
+      input.sampleFrame(held);
+      c.update(1 / 60, input.stickHeld, input.scrubHeld);
+    }
+    expect(input.stickHeld).toEqual({ x: 0, y: 0 });
+    expect(input.scrubHeld).toBe(false);
+    expect(c.state().lever.level).toBeLessThan(0.01);
+    expect(Math.abs(c.state().stickDeg.x)).toBeLessThan(0.2);
+    c.dispose();
   });
 });
