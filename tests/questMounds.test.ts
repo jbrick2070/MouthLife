@@ -32,6 +32,10 @@ function grid(density: number, w = 240, h = 160): MoundGrid & { density: Float32
 const cellAt = (g: MoundGrid, x: number, z: number) => Math.floor(z / CELL_SIZE) * g.gridW + Math.floor(x / CELL_SIZE);
 const flat = () => 0.5;
 
+
+const sizeOut = () => ({ radius: 0, height: 0 });
+const lookOut = () => ({ fade: 0, scale: 0 });
+
 describe('mound placement', () => {
   const eye = { x: 30, z: 20 };
 
@@ -196,10 +200,10 @@ describe('mound frames allocate nothing new', () => {
   it('fills the size and look out-parameters in place, measures each mound once, and hands back one empty list at the table', () => {
     const size = { radius: 0, height: 0 };
     expect(moundSize(0.8, size)).toBe(size);
-    expect(size.radius).toBeCloseTo(moundSize(0.8).radius, 9);
+    expect(size.radius).toBeCloseTo(moundSize(0.8, sizeOut()).radius, 9);
     const look = { fade: 0, scale: 0 };
     expect(moundLook(3, 12, look)).toBe(look);
-    expect(look.scale).toBeCloseTo(moundLook(3, 12).scale, 9);
+    expect(look.scale).toBeCloseTo(moundLook(3, 12, lookOut()).scale, 9);
     const g = grid(0.8);
     const m = new PlaqueMounds();
     const f = { grid: g, eye: { x: 30, z: 20 }, metresPerUnit: 1, terrainY: flat, inCab: true };
@@ -217,6 +221,26 @@ describe('mound frames allocate nothing new', () => {
     }
     expect(calls).toBeLessThanOrEqual(m.mesh.count);
     expect(m.mesh.count).toBe(n);
+    // The frame writes into its own two scratch objects: the same objects after every update, holding
+    // the last drawn mound's size and look (an update that made its own would leave these stale).
+    const scratch = m as unknown as { size: { radius: number; height: number }; lookNow: { fade: number; scale: number } };
+    const sizeObj = scratch.size;
+    const lookObj = scratch.lookNow;
+    g.density[m.drawn[0].cell] = 0.35;
+    m.update({ ...f, eye: { x: 31, z: 20 } });
+    expect(scratch.size).toBe(sizeObj);
+    expect(scratch.lookNow).toBe(lookObj);
+    // The drawn list keeps the frame's order: its last entry is the mound written last.
+    const drawn = m.drawn;
+    const last = drawn[drawn.length - 1];
+    const want = moundSize(g.density[last.cell], sizeOut());
+    expect(sizeObj.radius).toBe(want.radius);
+    expect(sizeObj.height).toBe(want.height);
+    const far = Math.sqrt(Math.max(...drawn.map((d) => (d.x - 31) ** 2 + (d.z - 20) ** 2)));
+    const edge = drawn.length >= MOUND_CAP ? Math.min(MOUND_RADIUS_M, far) : MOUND_RADIUS_M;
+    const wantLook = moundLook(Math.hypot(last.x - 31, last.z - 20), edge, lookOut());
+    expect(lookObj.fade).toBe(wantLook.fade);
+    expect(lookObj.scale).toBe(wantLook.scale);
     const table = { ...f, inCab: false };
     const a = m.update(table);
     const b = m.update(table);
@@ -241,7 +265,7 @@ describe('mound look', () => {
 
   it('is a low lump: about two thirds as tall as wide, no taller than 16 cm, no wider than 44 cm', () => {
     for (const d of [0.4, 0.6, 0.8, 1]) {
-      const { radius, height } = moundSize(d);
+      const { radius, height } = moundSize(d, sizeOut());
       expect(height / radius).toBeGreaterThan(0.5);
       expect(height / radius).toBeLessThan(0.8);
       expect(height).toBeLessThanOrEqual(0.16);
@@ -252,31 +276,31 @@ describe('mound look', () => {
   it('fades in over the last 1.5 m before the outer edge, never popping, and sinks away by the eye', () => {
     expect(MOUND_FADE_IN_M).toBeGreaterThanOrEqual(1);
     expect(MOUND_FADE_IN_M).toBeLessThanOrEqual(2);
-    expect(moundLook(12, 12).fade).toBe(0);
-    expect(moundLook(12 - MOUND_FADE_IN_M, 12).fade).toBe(1);
+    expect(moundLook(12, 12, lookOut()).fade).toBe(0);
+    expect(moundLook(12 - MOUND_FADE_IN_M, 12, lookOut()).fade).toBe(1);
     // Smooth: no step bigger than a few percent per 5 cm across the fade.
     let last = 0;
     for (let d = 12; d >= 10; d -= 0.05) {
-      const f = moundLook(d, 12).fade;
+      const f = moundLook(d, 12, lookOut()).fade;
       expect(f - last).toBeLessThan(0.06);
       expect(f).toBeGreaterThanOrEqual(last);
       last = f;
     }
     // Where the cap stops short of 12 m, the fade follows that edge.
-    expect(moundLook(9, 9).fade).toBe(0);
-    expect(moundLook(7.4, 9).fade).toBe(1);
+    expect(moundLook(9, 9, lookOut()).fade).toBe(0);
+    expect(moundLook(7.4, 9, lookOut()).fade).toBe(1);
     // By the eye (the street entities' near-fade distances) it sinks into the film, never dithered there.
-    expect(moundLook(1.1, 12).scale).toBe(0);
-    expect(moundLook(1.4, 12).scale).toBeGreaterThan(0);
-    expect(moundLook(1.4, 12).scale).toBeLessThan(MOUND_NEAR_SCALE);
-    expect(moundLook(1.1, 12).fade).toBe(1);
+    expect(moundLook(1.1, 12, lookOut()).scale).toBe(0);
+    expect(moundLook(1.4, 12, lookOut()).scale).toBeGreaterThan(0);
+    expect(moundLook(1.4, 12, lookOut()).scale).toBeLessThan(MOUND_NEAR_SCALE);
+    expect(moundLook(1.1, 12, lookOut()).fade).toBe(1);
   });
 
   it('is drawn smaller near the nose, whole from 4.5 m', () => {
-    expect(moundLook(1.6, 12).scale).toBeCloseTo(MOUND_NEAR_SCALE, 6);
-    expect(moundLook(4.5, 12).scale).toBe(1);
-    expect(moundLook(3, 12).scale).toBeGreaterThan(MOUND_NEAR_SCALE);
-    expect(moundLook(3, 12).scale).toBeLessThan(1);
+    expect(moundLook(1.6, 12, lookOut()).scale).toBeCloseTo(MOUND_NEAR_SCALE, 6);
+    expect(moundLook(4.5, 12, lookOut()).scale).toBe(1);
+    expect(moundLook(3, 12, lookOut()).scale).toBeGreaterThan(MOUND_NEAR_SCALE);
+    expect(moundLook(3, 12, lookOut()).scale).toBeLessThan(1);
   });
 
   it('writes each mound’s density and fade, fading in toward the cap’s edge on solid film', () => {

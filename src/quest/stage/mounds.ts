@@ -145,9 +145,10 @@ export function moundPops(
 
 /**
  * A mound's footprint radius and height (metres) for a cell's density: low lumps, about two thirds as
- * tall as wide. Written into `out` (the frame passes its own scratch object, so nothing is allocated).
+ * tall as wide. Written into `out`, which is required: the frame passes its own scratch object, so
+ * nothing is allocated per mound.
  */
-export function moundSize(density: number, out: { radius: number; height: number } = { radius: 0, height: 0 }): { radius: number; height: number } {
+export function moundSize(density: number, out: { radius: number; height: number }): { radius: number; height: number } {
   const t = Math.max(0, Math.min(1, density));
   out.radius = 0.1 + 0.12 * t;
   out.height = 0.065 + 0.095 * t;
@@ -170,7 +171,7 @@ const smooth01 = (a: number, b: number, x: number) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
-export function moundLook(distM: number, edgeM: number, out: { fade: number; scale: number } = { fade: 0, scale: 0 }): { fade: number; scale: number } {
+export function moundLook(distM: number, edgeM: number, out: { fade: number; scale: number }): { fade: number; scale: number } {
   const near = MOUND_NEAR_SCALE + (1 - MOUND_NEAR_SCALE) * smooth01(MOUND_NEAR_SCALE_M[0], MOUND_NEAR_SCALE_M[1], distM);
   out.fade = 1 - smooth01(edgeM - MOUND_FADE_IN_M, edgeM, distM);
   out.scale = near * smooth01(MOUND_NEAR_FADE_M.hidden, MOUND_NEAR_FADE_M.full, distM);
