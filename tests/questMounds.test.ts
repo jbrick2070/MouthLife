@@ -32,7 +32,6 @@ function grid(density: number, w = 240, h = 160): MoundGrid & { density: Float32
 const cellAt = (g: MoundGrid, x: number, z: number) => Math.floor(z / CELL_SIZE) * g.gridW + Math.floor(x / CELL_SIZE);
 const flat = () => 0.5;
 
-
 const sizeOut = () => ({ radius: 0, height: 0 });
 const lookOut = () => ({ fade: 0, scale: 0 });
 
@@ -222,23 +221,29 @@ describe('mound frames allocate nothing new', () => {
     expect(calls).toBeLessThanOrEqual(m.mesh.count);
     expect(m.mesh.count).toBe(n);
     // The frame writes into its own two scratch objects: the same objects after every update, holding
-    // the last drawn mound's size and look (an update that made its own would leave these stale).
+    // the last drawn mound's size and look. The last drawn cell is changed (0.8 -> 0.35), so its size
+    // differs from what the scratch held before: the allocating form (each mound measured into a new
+    // object, `moundSize(d, { radius: 0, height: 0 })`) fails here, the scratch left at its zeros from
+    // construction (G1 fix 2, tried on that form: "expected +0 to be 0.1419999992847").
     const scratch = m as unknown as { size: { radius: number; height: number }; lookNow: { fade: number; scale: number } };
     const sizeObj = scratch.size;
     const lookObj = scratch.lookNow;
-    g.density[m.drawn[0].cell] = 0.35;
-    m.update({ ...f, eye: { x: 31, z: 20 } });
+    const lastCell = m.drawn[m.drawn.length - 1].cell;
+    g.density[lastCell] = 0.35;
+    m.update(f);
     expect(scratch.size).toBe(sizeObj);
     expect(scratch.lookNow).toBe(lookObj);
-    // The drawn list keeps the frame's order: its last entry is the mound written last.
+    // The drawn list keeps the frame's order: its last entry is the mound written last, the one changed.
     const drawn = m.drawn;
     const last = drawn[drawn.length - 1];
+    expect(last.cell).toBe(lastCell);
     const want = moundSize(g.density[last.cell], sizeOut());
+    expect(want.radius).not.toBeCloseTo(moundSize(0.8, sizeOut()).radius, 3);
     expect(sizeObj.radius).toBe(want.radius);
     expect(sizeObj.height).toBe(want.height);
-    const far = Math.sqrt(Math.max(...drawn.map((d) => (d.x - 31) ** 2 + (d.z - 20) ** 2)));
+    const far = Math.sqrt(Math.max(...drawn.map((d) => (d.x - 30) ** 2 + (d.z - 20) ** 2)));
     const edge = drawn.length >= MOUND_CAP ? Math.min(MOUND_RADIUS_M, far) : MOUND_RADIUS_M;
-    const wantLook = moundLook(Math.hypot(last.x - 31, last.z - 20), edge, lookOut());
+    const wantLook = moundLook(Math.hypot(last.x - 30, last.z - 20), edge, lookOut());
     expect(lookObj.fade).toBe(wantLook.fade);
     expect(lookObj.scale).toBe(wantLook.scale);
     const table = { ...f, inCab: false };
