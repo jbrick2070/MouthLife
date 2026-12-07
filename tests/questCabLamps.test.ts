@@ -179,6 +179,13 @@ describe('the lamps\' meshes (G1.4)', () => {
     lamps.setGauges({ surge: 1, flossReady: true, flossCharge: 1, city: { kind: 'acid', left: 1 } }, 0);
     lamps.update(0, true);
     const st = lamps.state();
+    // Unlit, a halo still reports its full radius (the smoke's 4° guard reads the worst case, not 0).
+    const dark = new CabLamps();
+    dark.update(0, true);
+    const ds = dark.state();
+    expect(ds.halos['jewel-surge'].strength).toBe(0);
+    for (const name of LAMP_ORDER) expect(ds.halos[name].radius).toBe(st.halos[name].radius);
+    dark.dispose();
     for (const name of LAMP_ORDER) {
       const h = st.halos[name];
       expect(h.radius).toBeGreaterThan(0);

@@ -218,6 +218,7 @@ const HALO_FRAG = /* glsl */ `
 /** What the lamps show now (for the test hook): each lamp's colour (sRGB hex) and halo, the flashes so far. */
 export interface LampState {
   colors: Record<LampName, number>;
+  /** Each halo: its centre, its full radius whether lit or not (the size it draws at when lit), and how strongly it shows now (0: not drawn). */
   halos: Record<LampName, { centre: THREE.Vector3; radius: number; strength: number }>;
   flashAtSec: number;
   flashes: number;
@@ -357,7 +358,7 @@ export class CabLamps {
     const halos = {} as LampState['halos'];
     for (const name of LAMP_ORDER) {
       colors[name] = this.looks[name].color.getHex();
-      halos[name] = { centre: this.centres[name].clone(), radius: this.looks[name].halo > 0 ? this.radii[name] : 0, strength: this.looks[name].halo };
+      halos[name] = { centre: this.centres[name].clone(), radius: this.radii[name], strength: this.looks[name].halo };
     }
     return { colors, halos, flashAtSec: this.flashAtSec, flashes: this.flashes };
   }
