@@ -5429,6 +5429,105 @@ async function stillSkyRound(browser, url, { injectIwer = false } = {}) {
   await ctx.close();
 }
 
+/** The headset's pixels per degree at the eye's middle, for the fill ledger's estimate (Quest 3S: about 1830 x 1920 per eye over about 96° x 90°). */
+const HEADSET_PX_PER_DEG = 20;
+/** The cab's round stars (CAB_STAR_COUNT). */
+const CAB_STAR_COUNT_SMOKE = 1200;
+
+/**
+ * G2 fill ledger (--only fill): the blended rectangles the cab's sky draws in the left eye at the worst
+ * upward and north-facing views, as a share of the eye: the round stars' point sprites (each a whole
+ * square of fragments, soft corners included), the art's quads, the halo quads (the six lamps and the
+ * beacons), the beams' triangles and the haze's strips. Shares are the emulator's; the stars, whose
+ * sprites are held to 2..9 px, are also given at the headset's pixels per degree.
+ */
+async function fillLedger(page, label) {
+  await freshCity(page, 'world_1');
+  const north = -Math.PI / 2;
+  const views = [
+    { name: 'up', head: { ...CAB_HEAD, pitch: 0.8 }, pose: { ...TORONTO_START, heading: north } },
+    { name: 'north', head: { ...CAB_HEAD, pitch: 0.15 }, pose: { x: 24, z: 7, heading: north } },
+  ];
+  const rows = [];
+  for (const v of views) {
+    await pinnedAtClock(page, v.head, v.pose);
+    const sky = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabSkyState);
+    const starList = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabSkyStarList());
+    const lamps = await q2(page, () => window.__MOUTHLIFE_QUEST__.lampState);
+    const life = await q2(page, () => window.__MOUTHLIFE_QUEST__.skyLifeState);
+    const haze = await q2(page, () => window.__MOUTHLIFE_QUEST__.hazeState);
+    const eye0 = sky.eyes[0];
+    const W = eye0.viewport.w;
+    const H = eye0.viewport.h;
+    const ppd = (H / 2) * eye0.p11 * (Math.PI / 180);
+    const ndcOf = async (pts) => (await bothEyes(page, pts))[0];
+    const { eye } = await ndcOf([]);
+    const front = (n) => n.z > -1 && n.z < 1;
+    const clip = (n) => ({ x: Math.max(-1, Math.min(1, n.x)), y: Math.max(-1, Math.min(1, n.y)) });
+    // A polygon's share of the eye (NDC area / 4), its corners clamped to the eye: none counted if any is behind the eye.
+    const share = (ns) => {
+      if (!ns.every(front)) return 0;
+      const ps = ns.map(clip);
+      let a = 0;
+      for (let q = 0; q < ps.length; q++) a += ps[q].x * ps[(q + 1) % ps.length].y - ps[(q + 1) % ps.length].x * ps[q].y;
+      return Math.abs(a) / 2 / 4;
+    };
+    // Stars: each in view a square of its own size (pixels).
+    const sNdc = (await ndcOf(starList.map((p) => ({ x: p.x, y: p.y, z: p.z })))).ndc;
+    const inView = starList.filter((_p, i) => front(sNdc[i]) && Math.abs(sNdc[i].x) <= 1 && Math.abs(sNdc[i].y) <= 1);
+    const px = (deg, d) => Math.min(9, Math.max(2, deg * d));
+    const starPx = inView.reduce((a, p) => a + px(p.sizeDeg, ppd) ** 2, 0);
+    const starPxHs = inView.reduce((a, p) => a + px(p.sizeDeg, HEADSET_PX_PER_DEG) ** 2, 0);
+    // Art: each quad.
+    let art = 0;
+    for (const it of sky.art) art += share((await ndcOf(it.corners)).ndc);
+    // Halos: a square of side twice the radius, facing the eye (lamps and beacons).
+    const disc = async (c, r) => {
+      const d = sub3(c, eye);
+      const dist = Math.hypot(d.x, d.y, d.z);
+      const n = (await ndcOf([c])).ndc[0];
+      if (!front(n)) return 0;
+      const side = ((2 * r) / dist) * (180 / Math.PI) * ppd;
+      return (side * side) / (W * H);
+    };
+    let lampHalo = 0;
+    for (const h of Object.values(lamps.halos)) lampHalo += await disc(h.centre, h.radius);
+    let beaconHalo = 0;
+    for (const b of life.beacons) beaconHalo += await disc(b.centre, b.radius);
+    // Beams: the foot and the tip's two corners, turned to face the eye as the shader does.
+    let beams = 0;
+    for (const b of life.beams) {
+      const ax = sub3(b.tip, b.foot);
+      const to = sub3(b.tip, eye);
+      const c = { x: ax.y * to.z - ax.z * to.y, y: ax.z * to.x - ax.x * to.z, z: ax.x * to.y - ax.y * to.x };
+      const l = Math.hypot(c.x, c.y, c.z) || 1;
+      const h = b.width / 2 / l;
+      const corners = [b.foot, { x: b.tip.x - c.x * h, y: b.tip.y - c.y * h, z: b.tip.z - c.z * h }, { x: b.tip.x + c.x * h, y: b.tip.y + c.y * h, z: b.tip.z + c.z * h }];
+      beams += share((await ndcOf(corners)).ndc);
+    }
+    // Haze: each quad of each strip (overlap counted twice).
+    let hz = 0;
+    const hv = haze.strips.flatMap((st) => st.columns.flatMap((c) => [0, 1, 2].map((r) => ({ x: c.x, y: c.y[r], z: c.z }))));
+    const hn = (await ndcOf(hv)).ndc;
+    let vi = 0;
+    for (const st of haze.strips) {
+      for (let ci = 0; ci < st.columns.length; ci++, vi += 3) {
+        if (ci === 0) continue;
+        for (let r = 0; r < 2; r++) hz += share([vi - 3 + r, vi + r, vi + r + 1, vi - 3 + r + 1].map((id) => hn[id]));
+      }
+    }
+    rows.push({ view: v.name, W, H, ppd, stars: inView.length, starShare: starPx / (W * H), starShareHs: starPxHs / ((HEADSET_PX_PER_DEG / ppd) ** 2 * W * H), art, artCount: sky.art.length, lampHalo, lampCount: Object.keys(lamps.halos).length, beaconHalo, beaconCount: life.beacons.length, beams, haze: hz });
+    await unpin(page);
+  }
+  const pct = (x) => `${(x * 100).toFixed(2)}%`;
+  console.log(`G2 fill ledger, Toronto cab, left eye (shares of the eye; the emulator's eye is ${rows[0]?.W} x ${rows[0]?.H} px at ${rows[0]?.ppd.toFixed(1)} px/deg):`);
+  for (const r of rows) {
+    const total = r.starShare + r.art + r.lampHalo + r.beaconHalo + r.beams + r.haze;
+    console.log(`  ${r.view.padEnd(6)} stars ${String(r.stars).padStart(4)}/${CAB_STAR_COUNT_SMOKE} sprites ${pct(r.starShare)} (at ${HEADSET_PX_PER_DEG} px/deg ${pct(r.starShareHs)}) | art ${r.artCount} quads ${pct(r.art)} | halos ${r.lampCount} lamps ${pct(r.lampHalo)} + ${r.beaconCount} beacons ${pct(r.beaconHalo)} | beams 2 triangles ${pct(r.beams)} | haze ${pct(r.haze)} | total ${pct(total)}`);
+  }
+  check(`${label}: the fill ledger is read at the upward and north-facing views`, rows.length === 2 && rows.every((r) => r.stars > 0 && r.haze >= 0), rows.map((r) => r.view).join(', '));
+}
+
 /** The largest change in the 5 x 5 pixels round a point. */
 function maxChangeAt(A, B, p) {
   let best = 0;
@@ -6786,7 +6885,7 @@ async function runDev(browser, url) {
   }
   if (!ONLY || ONLY === 'tableref') await tableRefRound(browser, url);
   if (!ONLY || ONLY === 'still') await stillSkyRound(browser, url);
-  const ONLY_JOBS = { life: skyLifeChecks, haze: hazeChecks, sky: cabSkyChecks, gum: gumChecks, budget: budgetChecks, shots: g1Shots, g2shots: g2Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks };
+  const ONLY_JOBS = { fill: fillLedger, life: skyLifeChecks, haze: hazeChecks, sky: cabSkyChecks, gum: gumChecks, budget: budgetChecks, shots: g1Shots, g2shots: g2Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks };
   if (ONLY_JOBS[ONLY]) {
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
     await onlyRound(page, ONLY, ONLY_JOBS[ONLY]);
