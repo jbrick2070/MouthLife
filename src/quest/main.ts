@@ -18,7 +18,7 @@ import type { AABB2D } from '../engine/types';
 import type { WorldSession } from '../engine/sim/WorldSession';
 import { CabMotion, type CabArrival } from './cockpit/cabMotion';
 import { CabShell, DASH_SHELF, type GlassMode } from './cockpit/CabShell';
-import { LAMPS, starOutline } from './cockpit/cabLamps';
+import { BEACON_SLOTS, LAMPS, starOutline, type BeaconHalo } from './cockpit/cabLamps';
 import { bezelRims, binnacleStruts, GAUGE_CARD, GOAL_CARD, partTriangles, STRUT_RADIUS, SWEEP_FAN_REACH } from './cockpit/cabParts';
 import { flatMatcapPixels, LAMBERT_GLOW, matcapTexture, patchMatcap, type MatcapKind } from './cockpit/cabMaterials';
 import { ease, leanFade, vignetteTarget, VIGNETTE_TIME_CONSTANT_SEC } from './cockpit/comfort';
@@ -58,6 +58,7 @@ import { QuestStage, type MountedCity } from './stage/QuestStage';
 import type { NEAR_FADE_BASIC, NEAR_FADE_LIT } from './stage/closeUp';
 import { buildCabSky, skyArtItems } from './stage/cabSky';
 import { skyColourAt } from './stage/skyLook';
+import { BEACON, beaconStrength } from './stage/skyLife';
 import { MOUND_CAP } from './stage/mounds';
 import { instancedStandIn, prewarm, type PrewarmResult } from './stage/prewarm';
 import { FUTURE_CITY } from './testCity';
@@ -339,12 +340,18 @@ export interface QuestTestHook {
    * levels can be pictured without cleaning the city.
    */
   setSkyDials(level: number): void;
+  /**
+   * G2.3: the skyline's life as drawn: each beacon's middle (world, read back from the cab's halo batch),
+   * radius and strength now, with the anchor it stands at (world) and its blink's phase; the beams' feet and tips (world) and
+   * width at the tip, and whether they are shown; whether Reduce Motion holds them.
+   */
+  readonly skyLifeState: { beacons: { centre: Vec3; radius: number; strength: number; anchor: Vec3; phase: number }[]; beams: { foot: Vec3; tip: Vec3; width: number }[]; beamsShown: boolean; reducedMotion: boolean };
 }
 
 /** The entity batches the cab's near fade patches (closeUp.ts): each can be hidden and its instances read. */
 export type QuestFadeBatch = (typeof NEAR_FADE_LIT)[number] | (typeof NEAR_FADE_BASIC)[number];
 /** The layers the test hook can hide. */
-export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | 'cabLamps' | 'cabHalos' | 'cabControls' | 'gumSurface' | 'ridgeSurface' | 'cabSkyDome' | 'cabSkyStars' | 'cabSkyArt' | 'skyHaze' | QuestFadeBatch;
+export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | 'cabLamps' | 'cabHalos' | 'cabControls' | 'gumSurface' | 'ridgeSurface' | 'cabSkyDome' | 'cabSkyStars' | 'cabSkyArt' | 'skyHaze' | 'skyBeacons' | 'skyBeams' | 'skyRibbon' | QuestFadeBatch;
 
 export interface QuestCabState {
   /** The seat's eye (cartridge units) and the cab's heading (sim convention) with its forward vector. */
@@ -662,7 +669,7 @@ const q3bLog = {
   sparkFade: null as THREE.Vector2 | null,
 };
 /** Test hooks only: the merged shell's layers while hidden (the white atlas standing in, the satin index as it was). */
-const layerLog = { white: null as THREE.DataTexture | null, bezel: null as Uint16Array | Uint32Array | null };
+const layerLog = { white: null as THREE.DataTexture | null, bezel: null as Uint16Array | Uint32Array | null, beaconsOff: false, ribbon: null as THREE.Color | null };
 /** Test hooks only: the cab parts' own paint while cabPaint() shows another, and what it made for that. */
 const paintLog = { originals: new Map<THREE.Mesh, THREE.Material>(), made: [] as { dispose(): void }[] };
 /** Test hooks only: what the XR draw had bound, read once on request (a sync read, so never every frame). */
@@ -1057,6 +1064,31 @@ cityPicker.addEventListener('change', () => showCity(cityPicker.value));
 showCity(CITIES[0].id);
 
 const eye = new THREE.Vector3();
+/** G2.3: the beacons handed to the cab's halo batch each frame (reused). */
+const beaconHalos: BeaconHalo[] = Array.from({ length: BEACON_SLOTS }, () => ({ centre: new THREE.Vector3(), radius: 0, color: new THREE.Color() }));
+const beaconRed = new THREE.Color(BEACON.color);
+
+/** G2.3: the mounted city's beacons, blinking on the render clock, into the cab's halo batch (after the cab has moved this frame). */
+function syncBeacons(): void {
+  const city = stage.city;
+  let count = 0;
+  if (city) {
+    city.group.updateWorldMatrix(true, false);
+    const scale = city.group.matrixWorld.getMaxScaleOnAxis();
+    count = Math.min(BEACON_SLOTS, city.beacons.length);
+    if (TEST_HOOKS) {
+      if (layerLog.beaconsOff) count = 0;
+    }
+    for (let k = 0; k < count; k++) {
+      const b = city.beacons[k];
+      const h = beaconHalos[k];
+      h.centre.set(b.centre.x, b.centre.y, b.centre.z).applyMatrix4(city.group.matrixWorld);
+      h.radius = BEACON.radius * scale;
+      h.color.copy(beaconRed).multiplyScalar(beaconStrength(b.phase, renderNowSec, reducedMotionQuery.matches));
+    }
+  }
+  shell.lamps.setBeacons(beaconHalos, count, eye, BEACON.maxDeg);
+}
 const headInRoom = new THREE.Vector3();
 const boardCentre = new THREE.Vector3();
 let lastTimeMs: number | null = null;
@@ -1266,6 +1298,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     if (city && fit) {
       const inCab = viewSwitch.view === 'cab';
       if (inCab) seatCab(city, frameDt);
+      if (inCab) syncBeacons();
       if (inCab) shell.lamps.update(renderNowSec, reducedMotionQuery.matches);
       // The cab's sky hangs in city bearings (turned against the cab's yaw), on the render clock.
       if (inCab && cab.pose) cabSky.setYaw(cab.pose.yaw);
@@ -2291,6 +2324,23 @@ if (TEST_HOOKS) {
         }
         return;
       }
+      // The beacons are instances of the cab's halo batch: left out of it, not hidden with it.
+      if (name === 'skyBeacons') {
+        layerLog.beaconsOff = on;
+        return;
+      }
+      // The ribbon is a term of the dome's shader: its colour goes to black (the program stays the same).
+      if (name === 'skyRibbon') {
+        const c = cabSky.dome.material.uniforms.uRibbonColor.value as THREE.Color;
+        if (on && !layerLog.ribbon) {
+          layerLog.ribbon = c.clone();
+          c.setRGB(0, 0, 0);
+        } else if (!on && layerLog.ribbon) {
+          c.copy(layerLog.ribbon);
+          layerLog.ribbon = null;
+        }
+        return;
+      }
       const objects: THREE.Object3D[] = {
         mounds: [stage.mounds.mesh],
         rings: [stage.closeUp.rings],
@@ -2308,6 +2358,7 @@ if (TEST_HOOKS) {
         cabSkyStars: [cabSky.stars],
         cabSkyArt: [cabSky.art],
         skyHaze: stage.city ? [stage.city.haze.mesh] : [],
+        skyBeams: stage.city ? [stage.city.searchlights.mesh] : [],
       }[name as string] ?? [(stage.entities as unknown as Record<QuestFadeBatch, THREE.Object3D>)[name as QuestFadeBatch]];
       const h = q3bLog.hidden.get(name);
       if (on && !h) q3bLog.hidden.set(name, { objects, was: objects.map((o) => o.visible) });
@@ -2371,6 +2422,21 @@ if (TEST_HOOKS) {
       for (let o: THREE.Object3D | null = h.mesh.parent; o; o = o.parent) if (!o.visible) shown = false;
       const u = h.mesh.material.uniforms;
       return { shown, strips: h.strips.map((s) => ({ ...s, columns: s.columns.map((c) => ({ ...c, y: [...c.y] as [number, number, number] })) })), edgeColors: (u.uTop.value as THREE.Color[]).map((c) => c.getHex()), footColor: (u.uGlow.value as THREE.Color).getHex() };
+    },
+    get skyLifeState() {
+      const c = stage.city;
+      if (!c) return { beacons: [], beams: [], beamsShown: false, reducedMotion: reducedMotionQuery.matches };
+      c.group.updateWorldMatrix(true, false);
+      const world = (p: Vec3) => v3(new THREE.Vector3(p.x, p.y, p.z).applyMatrix4(c.group.matrixWorld));
+      const drawn = shell.lamps.beaconState();
+      let shown = c.searchlights.mesh.visible;
+      for (let o: THREE.Object3D | null = c.searchlights.mesh.parent; o; o = o.parent) if (!o.visible) shown = false;
+      return {
+        beacons: drawn.map((b, i) => ({ centre: v3(b.centre), radius: b.radius, strength: b.strength, anchor: world(c.beacons[i].centre), phase: c.beacons[i].phase })),
+        beams: c.searchlights.beams.map((b) => ({ foot: world(b.foot), tip: world(b.tip), width: b.width })),
+        beamsShown: shown,
+        reducedMotion: reducedMotionQuery.matches,
+      };
     },
     setSkyDials(level: number) {
       const backdrop = stage.city?.skyline as unknown as { dials: { level: number }[] } | undefined;

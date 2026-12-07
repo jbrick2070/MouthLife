@@ -37,6 +37,7 @@ import { sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
 import { moundPopBurst, wireBursts } from './bursts';
 import { CabSkyline } from './cabSkyline';
 import { buildHorizonHaze, type HorizonHaze } from './horizonHaze';
+import { beaconAnchors, buildSearchlights, type BeaconAnchor, type Searchlights } from './skyLife';
 import { CabCloseUp, type CloseUpFrame } from './closeUp';
 import { PlaqueMounds, type MoundFrame, type MoundGrid } from './mounds';
 import { cockpitDepthCue } from './cockpitLook';
@@ -58,6 +59,12 @@ export interface MountedCity {
   readonly cabSkyline: CabSkyline;
   /** G2.2: the haze at the cab skyline's feet and over its skies' top edges (horizonHaze.ts); shown in the cab only. */
   readonly haze: HorizonHaze;
+  /**
+   * G2.3: the skyline's beacons (skyLife.ts; cartridge units, on its tallest roofs or at fixed anchors
+   * without a drawing; drawn in the cab's halo batch) and its two searchlight beams (one mesh); cab only.
+   */
+  readonly beacons: readonly BeaconAnchor[];
+  readonly searchlights: Searchlights;
   /** Enamel and every gingiva material: the ones that read the oral lighting uniforms. */
   readonly materials: readonly THREE.ShaderMaterial[];
   /** The street detail patch's own uniforms on the enamel (streetShader.ts). */
@@ -224,6 +231,7 @@ export class QuestStage {
       city.skyline.group.visible = !cab;
       city.cabSkyline.group.visible = cab;
       city.haze.mesh.visible = cab && city.haze.strips.length > 0;
+      city.searchlights.mesh.visible = cab;
     }
     this.setCulling(cab && culling);
   }
@@ -322,7 +330,14 @@ export class QuestStage {
     const haze = buildHorizonHaze(cabSkyline, cartridge.palette.skyHorizonHex);
     owned.push(haze);
     haze.mesh.userData[NO_SUN_SHADOW] = true;
+    // The far haze before the beams and the cab's halos (all blended, none writing depth).
+    haze.mesh.renderOrder = -0.5;
     stage.group.add(haze.mesh);
+    const beacons = beaconAnchors(cabSkyline, cartridge);
+    const searchlights = buildSearchlights(cartridge.worldWidth);
+    owned.push(searchlights);
+    searchlights.mesh.userData[NO_SUN_SHADOW] = true;
+    stage.group.add(searchlights.mesh);
     // three.js builds an XR frame's culling frustum from both eyes' positions in world units but
     // their near planes in metres, which goes wrong under the rig's 30-60x scale and culls the whole
     // board. The city is a handful of draws that are always in view, so it is never culled.
@@ -361,6 +376,8 @@ export class QuestStage {
       skyline,
       cabSkyline,
       haze,
+      beacons,
+      searchlights,
       materials,
       street,
       gum,
@@ -374,6 +391,7 @@ export class QuestStage {
         bus.clearAll();
         root.remove(stage.group);
         haze.dispose();
+        searchlights.dispose();
         cabSkyline.dispose();
         skyline.dispose();
         stage.dispose();
@@ -434,6 +452,7 @@ export class QuestStage {
     city.cabSkyline.update(nowSec, frame.reducedMotion);
     // The haze after the skyline's dials have moved this frame, laid out for this eye.
     if (this.cabView) city.haze.update(frame.eye);
+    if (this.cabView) city.searchlights.update(nowSec, frame.reducedMotion);
     if (session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode)) enamel.markTextureNeedsUpdate();
 
     // SceneManager.renderFrame 765-783: the waves' progress and strength from the session.

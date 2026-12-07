@@ -1683,7 +1683,7 @@ function checkBuildFiles(dir, { hookExpected }) {
   check(`${BUILD.dir}/: made-up test city ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withTestCity.length > 0 : withTestCity.length === 0, withTestCity.join(' '));
   check(`${BUILD.dir}/: test hook ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withHook.length > 0 : withHook.length === 0, withHook.join(' '));
   // What the hook drives (main.ts's TEST_HOOKS statements) goes with it.
-  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint|cabLivery|cabBezel|lampState|lampFlash|setSurge|haloFootprint|cabLamps|cabHalos|controlState|controlPoints|cabControls|xrLineHits|sparkSlot|bristleFieldPoints|binnacleStrutAxes|setGumPatch|gumSurface|ridgeSurface|cabSkyDome|cabSkyStars|cabSkyArt|cabSkyState|cabSkyStarList|oldSkyInCab|skyHaze|hazeState|setSkyDials/;
+  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint|cabLivery|cabBezel|lampState|lampFlash|setSurge|haloFootprint|cabLamps|cabHalos|controlState|controlPoints|cabControls|xrLineHits|sparkSlot|bristleFieldPoints|binnacleStrutAxes|setGumPatch|gumSurface|ridgeSurface|cabSkyDome|cabSkyStars|cabSkyArt|cabSkyState|cabSkyStarList|oldSkyInCab|skyHaze|hazeState|setSkyDials|skyBeacons|skyBeams|skyRibbon|skyLifeState/;
   const withTestOnly = files.filter((f) => testOnly.test(bytes[f] ?? ''));
   check(
     `${BUILD.dir}/: test-only code (hideFloss, throwFrame, throwOnce, frameLog, xrOccluded, holdSim, placeProbe, smartZipMouth) ${hookExpected ? 'present' : 'absent'}`,
@@ -4309,7 +4309,7 @@ async function g1Shots(page) {
 }
 
 /** G2: the materials whose programs the session's prewarm must have linked (each sprint item adds its own). */
-const G2_PROGRAM_MATERIALS = ['quest-cab-sky-dome', 'quest-cab-sky-stars', 'quest-cab-sky-art', 'quest-horizon-haze'];
+const G2_PROGRAM_MATERIALS = ['quest-cab-sky-dome', 'quest-cab-sky-stars', 'quest-cab-sky-art', 'quest-horizon-haze', 'quest-searchlights'];
 
 /** G2: the render clock every G2 picture pair and reference is pinned at (seconds). */
 const G2_CLOCK = 100;
@@ -5124,6 +5124,309 @@ async function hazeChecks(page, label) {
   });
   await xrFrames(page, 3);
   check(`${label}: hiding the haze layer changes the picture`, layerDiff > 0, `${layerDiff} px`);
+}
+
+// ---- G2.3: skyline life, beacons and searchlights ----
+
+/** A visible beacon's box: the largest change between its on and off moments (the art plan's 120). */
+const BEACON_BLINK_MIN = 120;
+/** A beacon's own pixels: the largest change in its box with the beacons left out. */
+const BEACON_LAYER_MIN = 60;
+/** The beacons' blink period (BEACON.period, seconds), for choosing on and off moments. */
+const BEACON_PERIOD = 2.4;
+/** A beam's visible samples: their mean change with the beams left out; its occluded ones: the most any changes. */
+const BEAM_SEEN_MIN = 20;
+const BEAM_HIDDEN_MAX = 3;
+/** Samples a beam must show of each kind, at least this many pixels from the other beam. */
+const BEAM_MIN_SAMPLES = 4;
+const BEAM_MIN_OCCLUDED = 2;
+const BEAM_APART_PX = 24;
+/** Between the two phases: each beam turns at least this much (degrees) and its first footprint changes by this much (mean). */
+const BEAM_TURN_MIN_DEG = 8;
+const BEAM_MOVE_MIN = 20;
+/** The moments for a beam's pictures are chosen from this many seconds after G2_CLOCK, at least BEAM_GAP_SEC apart. */
+const BEAM_SEARCH_SEC = 30;
+const BEAM_GAP_SEC = 4;
+/** Where skyline life is pictured: Toronto's start facing north, looking up over the skyline. */
+const LIFE_HEAD = { ...CAB_HEAD, pitch: 0.45 };
+const LIFE_POSE = { x: TORONTO_START.x, z: TORONTO_START.z, heading: headingFor(0) };
+
+/** The next moment at or after `from` when a beacon of this phase is at its brightest. */
+const beaconOnAt = (phase, from) => (Math.ceil(from / BEACON_PERIOD + phase) - phase) * BEACON_PERIOD;
+
+/** A world point's pixel and pixel radius (for a world radius) in the left eye. */
+async function pxDisc(page, centre, radius) {
+  const [c, u] = await eyePx(page, [centre, { x: centre.x, y: centre.y + radius, z: centre.z }]);
+  return { x: c.x, y: c.y, r: Math.max(2, Math.abs(c.y - u.y)), inView: c.inView };
+}
+
+/** The largest change in a disc's box. */
+function maxChangeIn(A, B, d) {
+  let m = 0;
+  eachPx(A, box({ x: Math.round(d.x), y: Math.round(d.y) }, Math.ceil(d.r)), (_x, _y, i) => {
+    m = Math.max(m, pxChange(A, B, i));
+  });
+  return m;
+}
+
+async function skyLifeChecks(page, label) {
+  await freshCity(page, 'world_1');
+  const life = () => q2(page, () => window.__MOUTHLIFE_QUEST__.skyLifeState);
+  const layer = (name, on) => q2(page, ({ name, on }) => window.__MOUTHLIFE_QUEST__.hideLayer(name, on), { name, on });
+  const firstHit = (pts) => q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrFirstHit(pts, 0), pts);
+  const pinAt = async (sec) => {
+    await q2(page, (sec) => {
+      const q = window.__MOUTHLIFE_QUEST__;
+      q.holdSim(true);
+      q.holdVisuals(true);
+      q.pinVisualClock(sec);
+    }, sec);
+    await xrFrames(page, 4);
+  };
+
+  // ---- Beacons: each visible one blinks in its own box (the beams left out) ----
+  await pinnedAtClock(page, LIFE_HEAD, LIFE_POSE);
+  const s0 = await life();
+  await layer('skyBeams', true);
+  check(`${label}: in the cab the beams are shown and Toronto's beacons stand on their roofs (drawn where their anchors are)`, s0.beamsShown && s0.beacons.length >= 3 && s0.beacons.every((b) => Math.hypot(b.centre.x - b.anchor.x, b.centre.y - b.anchor.y, b.centre.z - b.anchor.z) < 1e-3), `${s0.beacons.length} beacons; beams shown ${s0.beamsShown}`);
+  const hits = await firstHit(s0.beacons.map((b) => b.centre));
+  const discs = [];
+  for (const [k, b] of s0.beacons.entries()) {
+    const d = await pxDisc(page, b.centre, b.radius);
+    if (d.inView && !(hits[k] && hits[k].gap > 0.05)) discs.push({ k, d, phase: b.phase });
+  }
+  const blinks = [];
+  for (const { k, d, phase } of discs) {
+    const on = beaconOnAt(phase, G2_CLOCK);
+    await pinAt(on);
+    const onPic = await shotAfter(page, `g2-life-beacon-${k}-on`);
+    const sOn = (await life()).beacons[k].strength;
+    const noBeacons = await shotAfter(page, `g2-life-beacon-${k}-left-out`, () => window.__MOUTHLIFE_QUEST__.hideLayer('skyBeacons', true));
+    await layer('skyBeacons', false);
+    await pinAt(on + BEACON_PERIOD / 2);
+    const offPic = await shotAfter(page, `g2-life-beacon-${k}-off`);
+    const sOff = (await life()).beacons[k].strength;
+    blinks.push({ k, px: d, blink: maxChangeIn(onPic, offPic, d), own: maxChangeIn(onPic, noBeacons, d), sOn, sOff });
+  }
+  check(
+    `${label}: every beacon in view blinks in its own box (on vs off at least ${BEACON_BLINK_MIN}), and the light there is the beacon's (with it left out at least ${BEACON_LAYER_MIN})`,
+    blinks.length >= 2 && blinks.every((b) => b.blink >= BEACON_BLINK_MIN && b.own >= BEACON_LAYER_MIN),
+    blinks.map((b) => `beacon ${b.k} at (${b.px.x.toFixed(0)},${b.px.y.toFixed(0)}) r ${b.px.r.toFixed(1)} px: blink ${b.blink} (strength ${b.sOn.toFixed(2)} -> ${b.sOff.toFixed(2)}), own ${b.own}`).join('; ') || 'none in view',
+  );
+
+  // ---- A roof beacon stays on its roof through a snap turn and a drive ----
+  const first = discs[0]?.k ?? 0;
+  const attached = async (name) => {
+    const s = await life();
+    const b = s.beacons[first];
+    const on = beaconOnAt(b.phase, G2_CLOCK);
+    await pinAt(on);
+    const d = await pxDisc(page, b.centre, b.radius);
+    const withB = await shotAfter(page, `g2-life-attached-${name}`);
+    const without = await shotAfter(page, `g2-life-attached-${name}-left-out`, () => window.__MOUTHLIFE_QUEST__.hideLayer('skyBeacons', true));
+    await layer('skyBeacons', false);
+    return { off: Math.hypot(b.centre.x - b.anchor.x, b.centre.y - b.anchor.y, b.centre.z - b.anchor.z), anchor: b.anchor, own: d.inView ? maxChangeIn(withB, without, d) : 0, d, rigYaw: (await cabState(page)).rigYaw, seat: (await cabState(page)).cab.seatEye };
+  };
+  const a0 = await attached('before');
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.holdVisuals(false);
+    window.__MOUTHLIFE_QUEST__.pinVisualClock(null);
+  });
+  await padStick(page, 'right', -1, 0);
+  await xrFrames(page, 10);
+  await padStick(page, 'right', 0, 0);
+  await xrFrames(page, 6);
+  await setHead(page, { ...LIFE_HEAD, yaw: -Math.PI / 6 });
+  const a1 = await attached('after-snap');
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.holdVisuals(false);
+    window.__MOUTHLIFE_QUEST__.pinVisualClock(null);
+    window.__MOUTHLIFE_QUEST__.holdSim(false);
+  });
+  await padStick(page, 'left', 0, -1);
+  await page.waitForTimeout(500);
+  await padStick(page, 'left', 0, 0);
+  await xrFrames(page, 12);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
+  const a2 = await attached('after-drive');
+  const moved = Math.hypot(a2.seat.x - a1.seat.x, a2.seat.z - a1.seat.z);
+  const anchorMoved = Math.max(...[a1, a2].map((a) => Math.hypot(a.anchor.x - a0.anchor.x, a.anchor.y - a0.anchor.y, a.anchor.z - a0.anchor.z)));
+  check(
+    `${label}: beacon ${first} stays on its roof (drawn within 0.001 units of its anchor, its own light in its box) through a snap turn and a drive`,
+    [a0, a1, a2].every((a) => a.off < 1e-3 && a.own >= BEACON_LAYER_MIN) && anchorMoved < 1e-6 && Math.abs(a1.rigYaw - a0.rigYaw) > 0.4 && moved > 0.5,
+    [['before', a0], ['after the snap', a1], ['after the drive', a2]].map(([n, a]) => `${n}: ${a.off.toExponential(1)} off, own ${a.own} at (${a.d.x.toFixed(0)},${a.d.y.toFixed(0)}), rig yaw ${a.rigYaw.toFixed(3)}`).join('; ') + `; drove ${moved.toFixed(2)} units`,
+  );
+  await unpin(page);
+  await layer('skyBeams', false);
+
+  // ---- Each beam: a footprint in the sky, hidden behind the towers, and moving between two phases ----
+  // Each is pictured from the start's row straight in front of its foot, facing north, so it is in view whichever way it leans
+  // (from the start itself the farther beam lines up with the skyline's rows and hides behind them).
+  const beamPics = async (sec, name) => {
+    await pinAt(sec);
+    const s = await life();
+    const on = await shotAfter(page, `g2-life-beams-${name}`);
+    const off = await shotAfter(page, `g2-life-beams-${name}-left-out`, () => window.__MOUTHLIFE_QUEST__.hideLayer('skyBeams', true));
+    await layer('skyBeams', false);
+    return { s, on, off };
+  };
+  const lerp3 = (p, q, t) => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t, z: p.z + (q.z - p.z) * t });
+  const sampleBeams = async (s) => {
+    const all = s.beams.map((b) => Array.from({ length: 44 }, (_v, i) => lerp3(b.foot, b.tip, 0.04 + i * 0.02)));
+    const px = await eyePx(page, all.flat());
+    const hit = await firstHit(all.flat());
+    return all.map((pts, bi) =>
+      pts.map((p, i) => {
+        const j = bi * pts.length + i;
+        return { p, px: px[j], occluded: !!hit[j] && hit[j].gap > 0.05 && hit[j].name.startsWith('cab-skyline'), blocked: !!hit[j] && hit[j].gap > 0.05 };
+      }),
+    );
+  };
+  // Behind a block: a sample whose neighbours along the beam are behind it too (so its 5 x 5 box is clear of the block's edge).
+  const inside = (samples) => samples.filter((q, i) => q.px.inView && q.occluded && samples[i - 1]?.occluded && samples[i + 1]?.occluded);
+  const tilt = (b) => (Math.atan2(b.tip.x - b.foot.x, b.tip.y - b.foot.y) * 180) / Math.PI;
+  const mean = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
+  const beamRows = [];
+  for (const [bi, beam] of s0.beams.entries()) {
+    await pinnedAtClock(page, LIFE_HEAD, { ...LIFE_POSE, x: beam.foot.x });
+    await layer('skyBeacons', true);
+    const other = (q, samples) => samples[1 - bi].filter((o) => o.px.inView).every((o) => Math.hypot(o.px.x - q.px.x, o.px.y - q.px.y) >= BEAM_APART_PX);
+    // Two moments for the pictures, from where the beam stands at each second (no pictures yet): the first with
+    // enough of it in the open sky and behind a block, the second at least BEAM_GAP_SEC later with it turned and still in the open.
+    const plan = [];
+    for (let k = 0; k <= BEAM_SEARCH_SEC; k++) {
+      await pinAt(G2_CLOCK + k);
+      const st = await life();
+      const sm = await sampleBeams(st);
+      plan.push({ t: G2_CLOCK + k, tilt: tilt(st.beams[bi]), open: sm[bi].filter((q) => q.px.inView && !q.blocked && other(q, sm)).length, behind: inside(sm[bi]).filter((q) => other(q, sm)).length });
+    }
+    const pa = plan.find((c) => c.open >= 2 * BEAM_MIN_SAMPLES && c.behind >= BEAM_MIN_OCCLUDED) ?? plan[0];
+    const pb = plan.find((c) => c.t >= pa.t + BEAM_GAP_SEC && c.open >= 2 * BEAM_MIN_SAMPLES && Math.abs(c.tilt - pa.tilt) >= 1.5 * BEAM_TURN_MIN_DEG) ?? plan[plan.length - 1];
+    const tA = pa.t;
+    const tB = pb.t;
+    const A = await beamPics(tA, `${bi + 1}-a`);
+    const B = await beamPics(tB, `${bi + 1}-b`);
+    await layer('skyBeacons', false);
+    await unpin(page);
+    const samplesA = await sampleBeams(A.s);
+    const samplesB = await sampleBeams(B.s);
+    const seen = samplesA[bi].filter((q) => q.px.inView && !q.blocked && other(q, samplesA));
+    const hidden = inside(samplesA[bi]).filter((q) => other(q, samplesA));
+    const seenB = samplesB[bi].filter((q) => q.px.inView && !q.blocked && other(q, samplesB));
+    beamRows.push({
+      bi,
+      tA,
+      tB,
+      seen: seen.length,
+      seenMean: mean(seen.map((q) => maxChangeAt(A.on, A.off, q.px))),
+      hidden: hidden.length,
+      hiddenMax: Math.max(0, ...hidden.map((q) => maxChangeAt(A.on, A.off, q.px))),
+      seenB: seenB.length,
+      seenBMean: mean(seenB.map((q) => maxChangeAt(B.on, B.off, q.px))),
+      turn: Math.abs(tilt(B.s.beams[bi]) - tilt(A.s.beams[bi])),
+      moved: mean(seen.map((q) => maxChangeAt(A.on, B.on, q.px))),
+    });
+  }
+  for (const r of beamRows) {
+    check(
+      `${label}: beam ${r.bi + 1} shows in the sky (at least ${BEAM_MIN_SAMPLES} samples, mean change at least ${BEAM_SEEN_MIN} with the beams left out) and not through the towers (at least ${BEAM_MIN_OCCLUDED} samples well behind a block, none changing more than ${BEAM_HIDDEN_MAX})`,
+      r.seen >= BEAM_MIN_SAMPLES && r.seenMean >= BEAM_SEEN_MIN && r.hidden >= BEAM_MIN_OCCLUDED && r.hiddenMax <= BEAM_HIDDEN_MAX,
+      `at ${r.tA} s: ${r.seen} samples seen, mean ${r.seenMean.toFixed(1)}; ${r.hidden} behind a block, worst ${r.hiddenMax}`,
+    );
+    check(
+      `${label}: beam ${r.bi + 1} moves between two moments (at least ${BEAM_GAP_SEC} s apart): it turns at least ${BEAM_TURN_MIN_DEG}°, its first footprint changes (mean at least ${BEAM_MOVE_MIN}) and it shows at the second phase too`,
+      r.turn >= BEAM_TURN_MIN_DEG && r.moved >= BEAM_MOVE_MIN && r.seenB >= BEAM_MIN_SAMPLES && r.seenBMean >= BEAM_SEEN_MIN,
+      `${r.tA} s to ${r.tB} s: turned ${r.turn.toFixed(1)}°, footprint change ${r.moved.toFixed(1)}, ${r.seenB} samples seen at the second phase (mean ${r.seenBMean.toFixed(1)})`,
+    );
+  }
+
+  // ---- Reduce Motion's opposite: with motion on, each moving part changes between two moments ----
+  await lifeMotionCheck(page, label, false);
+}
+
+/**
+ * The moving parts of the cab's sky, pictured at two moments (the render clock pinned): the ribbon, the
+ * stars' twinkle, the beacons and the beams, each by its own footprint (the pixels that change when it
+ * is left out). Under Reduce Motion each must be visible and identical at both; with motion, each must change.
+ */
+async function lifeMotionCheck(page, label, still) {
+  const layer = (name, on) => q2(page, ({ name, on }) => window.__MOUTHLIFE_QUEST__.hideLayer(name, on), { name, on });
+  const s = await q2(page, () => window.__MOUTHLIFE_QUEST__.skyLifeState);
+  const t1 = beaconOnAt(s.beacons[0]?.phase ?? 0, G2_CLOCK);
+  // Ten and a half blinks later: the beacons off again, the ribbon, twinkle and beams well moved on.
+  const t2 = t1 + 10.5 * BEACON_PERIOD;
+  const parts = [
+    ['ribbon', 'skyRibbon', 6],
+    ['twinkle', 'cabSkyStars', 20],
+    // Only beacon 0 is sure to be on at the first moment and off at the second: its disc is a few pixels across.
+    ['beacons', 'skyBeacons', 12],
+    ['beams', 'skyBeams', 30],
+  ];
+  const rows = [];
+  for (const [name, lay] of parts) {
+    const pics = [];
+    for (const [i, t] of [t1, t2].entries()) {
+      await pinnedAtClock(page, { ...CAB_HEAD, pitch: 0.55 }, LIFE_POSE, t);
+      const on = await shotAfter(page, `g2-life-${still ? 'still' : 'motion'}-${name}-${i + 1}`);
+      const off = await shotAfter(page, `g2-life-${still ? 'still' : 'motion'}-${name}-${i + 1}-left-out`, (n) => window.__MOUTHLIFE_QUEST__.hideLayer(n, true), lay);
+      await layer(lay, false);
+      await unpin(page);
+      pics.push({ on, off });
+    }
+    // The footprint: pixels the part changes by at least `min` at either moment.
+    const min = 8;
+    const foot = [];
+    eachPx(pics[0].on, wholeOf(pics[0].on), (_x, _y, i) => {
+      if (pxChange(pics[0].on, pics[0].off, i) >= min || pxChange(pics[1].on, pics[1].off, i) >= min) foot.push(i);
+    });
+    let maxD = 0;
+    let changed = 0;
+    for (const i of foot) {
+      const d = pxChange(pics[0].on, pics[1].on, i);
+      maxD = Math.max(maxD, d);
+      if (d >= min) changed++;
+    }
+    const own = [0, 1].map((k) => {
+      let n = 0;
+      for (const i of foot) if (pxChange(pics[k].on, pics[k].off, i) >= min) n++;
+      return n;
+    });
+    rows.push({ name, need: parts.find((p) => p[0] === name)[2], foot: foot.length, own, maxD, changed });
+  }
+  if (still) {
+    check(
+      `${label}: under Reduce Motion the ribbon, the twinkle, the beacons and the beams each show (a footprint at both moments) and stay identical between two moments ${(t2 - t1).toFixed(1)} s apart`,
+      rows.every((r) => r.own.every((n) => n >= r.need) && r.maxD === 0),
+      rows.map((r) => `${r.name}: footprint ${r.own.join('/')} px, largest change between the moments ${r.maxD}`).join('; '),
+    );
+  } else {
+    check(
+      `${label}: with motion on, the ribbon, the twinkle, the beacons and the beams each change between two moments ${(t2 - t1).toFixed(1)} s apart (in their own footprints)`,
+      rows.every((r) => r.own.some((n) => n >= r.need) && r.changed >= r.need),
+      rows.map((r) => `${r.name}: footprint ${r.own.join('/')} px, ${r.changed} px change between the moments (largest ${r.maxD})`).join('; '),
+    );
+  }
+}
+
+/** G2.3: Reduce Motion on its own page: into VR at the table, Y into the cab, then the sky's moving parts held still. */
+async function stillSkyRound(browser, url, { injectIwer = false } = {}) {
+  const vrUrl = injectIwer ? url : `${url}?iwer=1`;
+  const { ctx, page, errors, offDevice } = await openPage(browser, vrUrl, { still: true, injectIwer });
+  if ((await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, 'still sky: page ready')) && (await enterCabVr(page, 'still sky'))) {
+    await q2(page, () => {
+      window.__MOUTHLIFE_QUEST__.holdSim(true);
+      window.__MOUTHLIFE_QUEST__.restartRun();
+    });
+    await xrFrames(page, 8);
+    const atTable = (await cabState(page)).view === 'table';
+    await press(page, 'left', 'y-button');
+    const inCab = await until(async () => (await cabState(page)).view === 'cab', 3000);
+    const s = await q2(page, () => window.__MOUTHLIFE_QUEST__.skyLifeState);
+    check('still sky: a Reduce Motion page enters VR at the table and Y takes it into the cab, Reduce Motion on', atTable && inCab && s.reducedMotion, JSON.stringify({ atTable, inCab, reducedMotion: s.reducedMotion }));
+    if (inCab) await lifeMotionCheck(page, 'still sky', true);
+  }
+  checkClean('still sky', errors, offDevice);
+  await ctx.close();
 }
 
 /** The largest change in the 5 x 5 pixels round a point. */
@@ -6371,6 +6674,7 @@ async function cabRounds(page, label) {
   await gumChecks(page, `${label} VR gum`);
   await cabSkyChecks(page, `${label} VR sky`);
   await hazeChecks(page, `${label} VR haze`);
+  await skyLifeChecks(page, `${label} VR sky life`);
   await budgetChecks(page, `${label} VR budget`);
   await cabSealChecks(page, `${label} VR seal`);
   await q2(page, () => window.__questDriver?.stop());
@@ -6481,7 +6785,8 @@ async function runDev(browser, url) {
     await ctx.close();
   }
   if (!ONLY || ONLY === 'tableref') await tableRefRound(browser, url);
-  const ONLY_JOBS = { haze: hazeChecks, sky: cabSkyChecks, gum: gumChecks, budget: budgetChecks, shots: g1Shots, g2shots: g2Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks };
+  if (!ONLY || ONLY === 'still') await stillSkyRound(browser, url);
+  const ONLY_JOBS = { life: skyLifeChecks, haze: hazeChecks, sky: cabSkyChecks, gum: gumChecks, budget: budgetChecks, shots: g1Shots, g2shots: g2Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks };
   if (ONLY_JOBS[ONLY]) {
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
     await onlyRound(page, ONLY, ONLY_JOBS[ONLY]);
@@ -6561,6 +6866,7 @@ async function runDistTest(browser, url) {
     await ctx.close();
   }
   await tableRefRound(browser, url, { injectIwer: true });
+  await stillSkyRound(browser, url, { injectIwer: true });
   {
     const { ctx, page, errors, offDevice } = await openPage(browser, url, { injectIwer: true, spyLayer: true });
     await cabRounds(page, 'dist-test cab');

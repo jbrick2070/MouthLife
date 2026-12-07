@@ -9,6 +9,10 @@
 // round falloff: additive, depth-tested, never writing depth, each at most 4° across from the seat. No
 // bloom pass.
 //
+// G2.3: the halo batch also carries the skyline's beacons (BEACON_SLOTS spare instances after the six
+// lamps): the stage gives their world places each frame (setBeacons), brought into the cab's frame here,
+// so they cost no draw of their own and stay on their roofs however the cab moves.
+//
 // The star pulses slowly (0.85 + 0.15 sin(1.6 t)), held at 1 under Reduce Motion; it turns gold for a
 // second when a district seals and when Surge fills (a colour change, so Reduce Motion keeps it). The
 // jewels read the same GaugeModel the dash draws: no new read of the sim.
@@ -47,7 +51,15 @@ export const HALO_DEG = { lens: 3.8, star: 3.9, jewel: 2.4 } as const;
  * step from 1 to 0. The star's is 0.5 (a long tail, so the glow still shows in the notches between its
  * arms, the star itself being larger than its halo); the rest keep the tighter 2.
  */
-export const HALO_TAIL: Record<'lens' | 'star' | 'jewel', number> = { lens: 2, star: 0.5, jewel: 2 };
+export const HALO_TAIL: Record<'lens' | 'star' | 'jewel' | 'beacon', number> = { lens: 2, star: 0.5, jewel: 2, beacon: 1.2 };
+/** G2.3: the halo batch's instances after the lamps, for the skyline's beacons. */
+export const BEACON_SLOTS = 8;
+/** A beacon as the stage gives it: its middle and radius (world), its colour (linear) times its strength. */
+export interface BeaconHalo {
+  centre: THREE.Vector3;
+  radius: number;
+  color: THREE.Color;
+}
 /** The star's slow pulse, and how long the gold flash lasts. */
 export const STAR_PULSE = { base: 0.85, swing: 0.15, speed: 1.6 } as const;
 export const FLASH_SEC = 1;
@@ -230,7 +242,7 @@ export class CabLamps {
   readonly group = new THREE.Group();
   /** The lenses, the star and the jewels: one emissive mesh, one colour range per lamp. */
   readonly emissive: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
-  /** The six halos: one instanced draw. */
+  /** The six halos and the beacons' slots: one instanced draw. */
   readonly halos: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private readonly ranges: Record<LampName, { start: number; count: number }>;
   private readonly centres = lampCentres();
@@ -247,6 +259,11 @@ export class CabLamps {
   private readonly s = new THREE.Vector3();
   private readonly q = new THREE.Quaternion();
   private readonly haloColor = new THREE.Color();
+  /** G2.3: the beacons as last given (world), and how many of the slots they fill. */
+  private readonly beacons: BeaconHalo[] = Array.from({ length: BEACON_SLOTS }, () => ({ centre: new THREE.Vector3(), radius: 0, color: new THREE.Color() }));
+  private beaconCount = 0;
+  private readonly eyeLocal = new THREE.Vector3();
+  private readonly inverse = new THREE.Matrix4();
 
   constructor(renderOrder = -10) {
     this.group.name = 'cab-lamps';
@@ -289,10 +306,12 @@ export class CabLamps {
     haloMaterial.name = 'cab-halos';
     const quad = new THREE.PlaneGeometry(2, 2);
     const kind = (name: LampName) => (name.startsWith('lens') ? 'lens' : name === 'star' ? 'star' : 'jewel');
-    quad.setAttribute('aTail', new THREE.InstancedBufferAttribute(new Float32Array(LAMP_ORDER.map((n) => HALO_TAIL[kind(n)])), 1));
-    this.halos = new THREE.InstancedMesh(quad, haloMaterial, LAMP_ORDER.length);
+    const slots = LAMP_ORDER.length + BEACON_SLOTS;
+    const tails = [...LAMP_ORDER.map((n) => HALO_TAIL[kind(n)]), ...Array.from({ length: BEACON_SLOTS }, () => HALO_TAIL.beacon)];
+    quad.setAttribute('aTail', new THREE.InstancedBufferAttribute(new Float32Array(tails), 1));
+    this.halos = new THREE.InstancedMesh(quad, haloMaterial, slots);
     this.halos.name = 'cab-halos';
-    this.halos.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(LAMP_ORDER.length * 3), 3);
+    this.halos.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(slots * 3), 3);
     this.halos.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.halos.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.halos.frustumCulled = false;
@@ -330,6 +349,33 @@ export class CabLamps {
     this.flashes++;
   }
 
+  /**
+   * G2.3: the skyline's beacons this frame (the first `count` of `beacons`, world: middle, radius, colour
+   * times strength; at most BEACON_SLOTS, the rest dark), each drawn at most `maxDeg` across from the eye (world). Brought into
+   * the cab's frame now, so call it once the cab has moved this frame; update() then draws them.
+   */
+  setBeacons(beacons: readonly BeaconHalo[], count: number, eye: THREE.Vector3, maxDeg: number): void {
+    this.group.updateWorldMatrix(true, false);
+    this.inverse.copy(this.group.matrixWorld).invert();
+    const scale = this.group.matrixWorld.getMaxScaleOnAxis();
+    this.eyeLocal.copy(eye).applyMatrix4(this.inverse);
+    const tan = Math.tan(THREE.MathUtils.degToRad(maxDeg / 2));
+    this.beaconCount = Math.min(BEACON_SLOTS, count, beacons.length);
+    for (let k = 0; k < this.beaconCount; k++) {
+      const b = this.beacons[k];
+      b.centre.copy(beacons[k].centre).applyMatrix4(this.inverse);
+      b.radius = Math.min(beacons[k].radius / scale, b.centre.distanceTo(this.eyeLocal) * tan);
+      b.color.copy(beacons[k].color);
+    }
+  }
+
+  /** G2.3: the beacons as drawn (world middle and radius, colour as hex times strength), for the test hook. */
+  beaconState(): { centre: THREE.Vector3; radius: number; strength: number }[] {
+    this.group.updateWorldMatrix(true, false);
+    const scale = this.group.matrixWorld.getMaxScaleOnAxis();
+    return this.beacons.slice(0, this.beaconCount).map((b) => ({ centre: this.group.localToWorld(b.centre.clone()), radius: b.radius * scale, strength: Math.max(b.color.r, b.color.g, b.color.b) }));
+  }
+
   /** The lamps this frame: the star's pulse and flash, the jewels from the gauges, the halos to match. */
   update(nowSec: number, reducedMotion: boolean): void {
     const L = this.looks;
@@ -351,6 +397,13 @@ export class CabLamps {
       this.m.compose(this.centres[name], this.q, this.s.setScalar(r));
       this.halos.setMatrixAt(k, this.m);
       this.halos.setColorAt(k, this.haloColor.copy(look.color).multiplyScalar(look.halo));
+    }
+    for (let k = 0; k < BEACON_SLOTS; k++) {
+      const b = this.beacons[k];
+      const lit = k < this.beaconCount;
+      this.m.compose(b.centre, this.q, this.s.setScalar(lit ? b.radius : 0));
+      this.halos.setMatrixAt(LAMP_ORDER.length + k, this.m);
+      this.halos.setColorAt(LAMP_ORDER.length + k, lit ? b.color : this.haloColor.setRGB(0, 0, 0));
     }
     if (dirty) colour.needsUpdate = true;
     this.halos.instanceMatrix.needsUpdate = true;

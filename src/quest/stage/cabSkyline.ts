@@ -171,6 +171,32 @@ function addBlock(
 /** The vertex count of a flat bucket the backdrop builds from these pieces. */
 const vertexCount = (pieces: SkylinePiece[]) => pieces.reduce((n, p) => n + p.tris.length / 2, 0);
 
+/** A standing block's roof: the middle of its top edge (cartridge units), its district, and its drawing order. */
+export interface SkylineRoof {
+  x: number;
+  y: number;
+  z: number;
+  district: number;
+  order: number;
+}
+
+/**
+ * G2.3: the roofs the beacons stand on (pure): the `perDistrict` tallest of each district, then the
+ * tallest first across the city (equal heights keep the drawing's order). Toronto's tower comes first.
+ */
+export function tallestRoofs(roofs: readonly SkylineRoof[], perDistrict: number): SkylineRoof[] {
+  const byHeight = [...roofs].sort((a, b) => b.y - a.y || a.order - b.order);
+  const taken = new Map<number, number>();
+  const out: SkylineRoof[] = [];
+  for (const r of byHeight) {
+    const n = taken.get(r.district) ?? 0;
+    if (n >= perDistrict) continue;
+    taken.set(r.district, n + 1);
+    out.push(r);
+  }
+  return out;
+}
+
 export class CabSkyline {
   readonly group = new THREE.Group();
   /** The light meshes with their authored district and step (the test hooks sample them). */
@@ -184,6 +210,8 @@ export class CabSkyline {
    * district's dial). Both empty without a drawing.
    */
   readonly footFaces: Array<{ x0: number; x1: number; z: number }> = [];
+  /** G2.3: every standing block's roof (the moving groups left out), for the beacons. Empty without a drawing. */
+  readonly roofs: SkylineRoof[] = [];
   readonly skyTops: Array<{ x0: number; x1: number; y: number; district: number; color: THREE.Color }> = [];
   private readonly moving: Array<{ motion: SkylineMotion; node: THREE.Group; rest: THREE.Vector3 }> = [];
   private readonly geometries: THREE.BufferGeometry[] = [];
@@ -306,6 +334,18 @@ export class CabSkyline {
         const [bx0, by] = map(b.minX, b.minY);
         const [bx1] = map(b.maxX, b.minY);
         if (p.group === 0 && by <= P.baseY + 0.3) this.footFaces.push({ x0: Math.min(bx0, bx1), x1: Math.max(bx0, bx1), z: frontOf(p.order) });
+        if (p.group === 0) {
+          // The roof: the middle of the outline's highest points, halfway through the block's depth.
+          let sum = 0;
+          let n = 0;
+          for (let t = 0; t < p.tris.length; t += 2) {
+            if (p.tris[t + 1] < b.maxY - 1e-6) continue;
+            sum += p.tris[t];
+            n++;
+          }
+          const [rx, ry] = map(sum / Math.max(1, n), b.maxY);
+          this.roofs.push({ x: rx, y: ry, z: (rowOf(p.order).back + frontOf(p.order)) / 2, district: districtOf(p.cx), order: p.order });
+        }
       } else if (p.topColor !== null && p.group === 0) {
         addFlat(bucket(k), p, map, P.skyZ, origin);
         // The district sky's top edge: its highest piece (the skies are stacked bands, flat on top).

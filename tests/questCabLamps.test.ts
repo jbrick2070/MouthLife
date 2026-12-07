@@ -3,7 +3,7 @@ import { join, relative } from 'node:path';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CabShell } from '../src/quest/cockpit/CabShell';
-import { CabLamps, FLASH_SEC, lampCentres, HALO_DEG, HALO_TAIL, jewelLooks, LAMP_COLORS, LAMP_ORDER, LAMPS, lampPieces, STAR_PULSE, starGeometry, starLook, type LampLook } from '../src/quest/cockpit/cabLamps';
+import { BEACON_SLOTS, CabLamps, FLASH_SEC, lampCentres, HALO_DEG, HALO_TAIL, jewelLooks, LAMP_COLORS, LAMP_ORDER, LAMPS, lampPieces, STAR_PULSE, starGeometry, starLook, type LampLook } from '../src/quest/cockpit/cabLamps';
 import { fivePointStar } from '../src/quest/cockpit/fivePointStar';
 import type { GaugeModel } from '../src/quest/panel/panelModel';
 
@@ -159,7 +159,7 @@ describe('the lamps\' meshes (G1.4)', () => {
     expect(lamps.emissive.material.toneMapped).toBe(false);
     expect(lamps.emissive.material.transparent).toBe(false);
     const h = lamps.halos.material;
-    expect(lamps.halos.count).toBe(6);
+    expect(lamps.halos.count).toBe(LAMP_ORDER.length + BEACON_SLOTS);
     expect(h.blending).toBe(THREE.AdditiveBlending);
     expect(h.depthTest).toBe(true);
     expect(h.depthWrite).toBe(false);
@@ -220,7 +220,7 @@ describe('the lamps\' meshes (G1.4)', () => {
     expect(f ** HALO_TAIL.lens).toBeLessThan(f ** HALO_TAIL.star);
     // The tail reaches the shader per instance, in the lamps' order.
     const tail = lamps.halos.geometry.getAttribute('aTail') as THREE.InstancedBufferAttribute;
-    expect(tail.count).toBe(LAMP_ORDER.length);
+    expect(tail.count).toBe(LAMP_ORDER.length + BEACON_SLOTS);
     expect(tail.getX(LAMP_ORDER.indexOf('star'))).toBe(HALO_TAIL.star);
     expect(tail.getX(LAMP_ORDER.indexOf('lens-left'))).toBe(HALO_TAIL.lens);
     lamps.dispose();
