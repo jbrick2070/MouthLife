@@ -125,6 +125,11 @@ export interface QuestTestHook {
    * (instanced meshes; null otherwise) and whether it is the bristle tufts.
    */
   xrFirstHit(points: readonly Vec3[], eye?: number): ({ name: string; cab: boolean; gap: number; instance: number | null; tuft: boolean } | null)[];
+  /**
+   * G1 fix: every shown mesh between an XR eye and each point, solid or not (blended layers included),
+   * nearest first: its name, whether it writes depth, whether it blends, and how far short of the point.
+   */
+  xrLineHits(points: readonly Vec3[], eye?: number): { name: string; solid: boolean; blended: boolean; gap: number }[][];
 
   // ---- Q2: play ----
   /** The mounted run's sim state. */
@@ -294,6 +299,8 @@ export interface QuestTestHook {
   bristleFieldPoints(): Vec3[];
   /** G1 fix: each binnacle strut's axis ends (world) and its rod's radius (cartridge units). */
   binnacleStrutAxes(): { from: Vec3; to: Vec3; radius: number }[];
+  /** G1 fix: one particle slot as last drawn: whether the batch is shown, its count, and the slot's matrix position and scale. */
+  sparkSlot(slot: number): { shown: boolean; count: number; x: number; y: number; z: number; scale: number; active: boolean; color: string };
   /** Test only: draws only the particle in this slot (every other spark and mote left out), or all again (null). */
   soloSpark(slot: number | null): void;
   /** Test only: leaves bristle tuft `i` out of the picture (every other tuft drawn), or all drawn again (null). */
@@ -1570,6 +1577,43 @@ if (TEST_HOOKS) {
         return { name: part ?? (hit.object.name || hit.object.parent?.name || hit.object.type), cab: cabPart, gap: dist - hit.distance, instance: hit.instanceId ?? null, tuft: hit.object === tufts };
       });
     },
+    xrLineHits(points: readonly Vec3[], eyeIndex = 0) {
+      const cam = renderer.xr.getCamera().cameras[eyeIndex];
+      if (!cam) return points.map(() => []);
+      scene.updateMatrixWorld(true);
+      const from = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
+      const shown = (o: THREE.Object3D | null): boolean => {
+        for (; o; o = o.parent) if (!o.visible) return false;
+        return true;
+      };
+      const mats = (m: THREE.Material | THREE.Material[]) => (Array.isArray(m) ? m : [m]).filter((x) => x.visible);
+      scene.traverse((o) => {
+        const inst = o as THREE.InstancedMesh;
+        if (inst.isInstancedMesh) {
+          inst.computeBoundingSphere();
+          inst.computeBoundingBox();
+        }
+      });
+      const ray = new THREE.Raycaster();
+      return points.map((p) => {
+        const to = new THREE.Vector3(p.x, p.y, p.z);
+        const dist = from.distanceTo(to);
+        ray.set(from, to.clone().sub(from).normalize());
+        ray.far = dist * 0.995;
+        return ray
+          .intersectObject(scene, true)
+          .filter((h) => (h.object as THREE.Mesh).isMesh && shown(h.object) && mats((h.object as THREE.Mesh).material).length > 0)
+          .map((h) => {
+            const m = mats((h.object as THREE.Mesh).material);
+            return {
+              name: h.object.name || h.object.parent?.name || h.object.type,
+              solid: m.some((x) => x.depthWrite && x.depthTest),
+              blended: m.some((x) => x.transparent || x.blending !== THREE.NormalBlending),
+              gap: dist - h.distance,
+            };
+          });
+      });
+    },
     get sim() {
       const city = stage.city;
       if (!city) return null;
@@ -2269,6 +2313,20 @@ if (TEST_HOOKS) {
         }
       }
       return out;
+    },
+    sparkSlot(slot: number) {
+      const ents = stage.entities as unknown as { particleInst: THREE.InstancedMesh; particles: { active: boolean }[] };
+      const inst = ents.particleInst;
+      const m = new THREE.Matrix4();
+      inst.getMatrixAt(slot, m);
+      const pos = new THREE.Vector3();
+      const scl = new THREE.Vector3();
+      m.decompose(pos, new THREE.Quaternion(), scl);
+      let shown = true;
+      for (let o: THREE.Object3D | null = inst; o; o = o.parent) if (!o.visible) shown = false;
+      const color = new THREE.Color(1, 1, 1);
+      if (inst.instanceColor) inst.getColorAt(slot, color);
+      return { shown, count: inst.count, x: pos.x, y: pos.y, z: pos.z, scale: scl.x, active: Boolean(ents.particles[slot]?.active), color: `#${color.getHexString()}` };
     },
     hideTuft(i: number | null) {
       q3bLog.hiddenTuft = i;

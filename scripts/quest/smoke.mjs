@@ -1681,7 +1681,7 @@ function checkBuildFiles(dir, { hookExpected }) {
   check(`${BUILD.dir}/: made-up test city ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withTestCity.length > 0 : withTestCity.length === 0, withTestCity.join(' '));
   check(`${BUILD.dir}/: test hook ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withHook.length > 0 : withHook.length === 0, withHook.join(' '));
   // What the hook drives (main.ts's TEST_HOOKS statements) goes with it.
-  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint|cabLivery|cabBezel|lampState|lampFlash|setSurge|haloFootprint|cabLamps|cabHalos|controlState|controlPoints|cabControls|bristleFieldPoints|binnacleStrutAxes/;
+  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint|cabLivery|cabBezel|lampState|lampFlash|setSurge|haloFootprint|cabLamps|cabHalos|controlState|controlPoints|cabControls|xrLineHits|sparkSlot|bristleFieldPoints|binnacleStrutAxes/;
   const withTestOnly = files.filter((f) => testOnly.test(bytes[f] ?? ''));
   check(
     `${BUILD.dir}/: test-only code (hideFloss, throwFrame, throwOnce, frameLog, xrOccluded, holdSim, placeProbe, smartZipMouth) ${hookExpected ? 'present' : 'absent'}`,
@@ -2858,6 +2858,26 @@ function eachPx(img, r, fn) {
 /** The colour change at a pixel: the sum of its channels' differences. */
 const pxChange = (A, B, i) => Math.abs(A.d[i] - B.d[i]) + Math.abs(A.d[i + 1] - B.d[i + 1]) + Math.abs(A.d[i + 2] - B.d[i + 2]);
 
+/** The mean colour (r, g, b) of a picture over a pixel box. */
+function meanIn(img, r) {
+  const sum = [0, 0, 0];
+  let n = 0;
+  eachPx(img, r, (_x, _y, i) => {
+    for (let k = 0; k < 3; k++) sum[k] += img.d[i + k];
+    n++;
+  });
+  return sum.map((v) => v / Math.max(1, n));
+}
+
+/** In a rect: the summed change of every pixel (each pixel's channel differences added). */
+function sumChange(A, B, r) {
+  let sum = 0;
+  eachPx(A, r, (_x, _y, i) => {
+    sum += pxChange(A, B, i);
+  });
+  return sum;
+}
+
 /** In a rect: the largest change, the pixels changed by at least `min`, their bounds, and the pixel count. */
 function diffIn(A, B, r, min = 30) {
   let max = 0;
@@ -3227,6 +3247,23 @@ const GRAIN_SPOT_SHARE = 0.75;
 const FADE_SEEN_PX = 25;
 /** How far the cab faces aside of a near-faded entity looked at from 5 m (rad); the head turns back to it. */
 const FADE_LOOK_ASIDE = 0.6;
+
+/**
+ * The lone foam spark from 3 m (G1 fix round). Its backdrop, sparks left out, must differ from the
+ * spark's own colour by at least this much (the three channel differences added) before a side is
+ * looked from: a white spark on the Rogers Centre's white roof changes almost nothing.
+ */
+const SPARK_BACKDROP_CONTRAST = 120;
+/**
+ * Seen from 3 m: the summed change over a 9 x 9 box round its pixel (phase-invariant: wherever the dot
+ * of 2 to 4 px falls between pixels, its light lands in the box) must reach this floor, and its largest
+ * change anywhere must reach SPARK_ANYWHERE_MIN and three times the control's (two pictures with the
+ * spark left out, which differ by nothing). Calibrated over 8 street runs with the backdrop rule: the
+ * box summed 351 to 5850 with the spark on (worst 351, 2.3x this floor) and 0 in every control; the
+ * largest change anywhere 168 to 294 (worst 2.8x SPARK_ANYWHERE_MIN), the controls' 0.
+ */
+const SPARK_ENERGY_FLOOR = 150;
+const SPARK_ANYWHERE_MIN = 60;
 
 /** The street look, Toronto: the plaque edge, grain, mounds, a real scrub, rings, a germ, foam, tufts, the skyline and the budget. */
 async function cabStreetChecks(page, label) {
@@ -3611,6 +3648,7 @@ async function cabStreetChecks(page, label) {
     for (const up of [0, Math.PI / 6]) for (const b of bearings) dirs.push({ x: Math.cos(b) * Math.cos(up), y: Math.sin(up), z: Math.sin(b) * Math.cos(up) });
     let dir = null;
     let tried = 0;
+    const backdrops = [];
     for (const cand of candidates) {
       pick = cand;
       refP = await q2(page, (p) => window.__MOUTHLIFE_QUEST__.refFromCartridge(p), pick);
@@ -3627,7 +3665,21 @@ async function cabStreetChecks(page, label) {
         const r = pick.size * 0.15;
         const disc = [pick, ...[R, U].flatMap((v) => [1, -1].map((k) => ({ x: pick.x + v.x * r * k, y: pick.y + v.y * r * k, z: pick.z + v.z * r * k })))];
         const hits = await q2(page, (p) => window.__MOUTHLIFE_QUEST__.xrFirstHit(p, 0), disc);
-        if (hits.every((h) => h === null)) {
+        if (!hits.every((h) => h === null)) continue;
+        // The spark must also stand out from what is behind it. Foam sparks are white or pale cyan, and
+        // from 3 m a spark is a dot of a few pixels: against the white of the Rogers Centre's roof (or a
+        // white tower) it changes the picture by about as little as nothing (G1 QA: 21 at 3 m, though
+        // 107 at 1 m, where the larger dot spills past the roof's edge). So the backdrop round its pixel,
+        // sparks left out, must differ from the spark's own colour by SPARK_BACKDROP_CONTRAST.
+        const [bpx] = await eyePx(page, [pick]);
+        const backdrop = await shotAfter(page, `q3b-spark-backdrop-${tried}`, () => window.__MOUTHLIFE_QUEST__.hideLayer('sparks', true));
+        await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('sparks', false));
+        const { color } = await q2(page, (i) => window.__MOUTHLIFE_QUEST__.sparkSlot(i), pick.slot);
+        const own = [1, 3, 5].map((k) => parseInt(color.slice(k, k + 2), 16));
+        const behind = meanIn(backdrop, box(bpx, 4));
+        const contrast = own.reduce((sum, v, k) => sum + Math.abs(v - behind[k]), 0);
+        backdrops.push(`${tried}: ${color} on ${behind.map((v) => v.toFixed(0)).join(',')} (${contrast.toFixed(0)})`);
+        if (contrast >= SPARK_BACKDROP_CONTRAST) {
           dir = d;
           break;
         }
@@ -3635,34 +3687,46 @@ async function cabStreetChecks(page, label) {
       if (dir) break;
     }
     if (dir) await q2(page, (slot) => window.__MOUTHLIFE_QUEST__.soloSpark(slot), pick.slot);
-    const lookFrom = async (dist, unfaded = false) => {
+    const lookFrom = async (dist, unfaded = false, control = false) => {
       await headAt(dir, dist);
       const [px] = await eyePx(page, [pick]);
       const tag = `${dist}m${unfaded ? '-unfaded' : ''}`;
       let shown;
       let hidden;
+      let hidden2 = null;
       if (unfaded) await q2(page, () => window.__MOUTHLIFE_QUEST__.sparkNearFade(false));
       try {
         shown = await shotAfter(page, `q3b-spark-${tag}`);
         hidden = await shotAfter(page, `q3b-spark-${tag}-hidden`, () => window.__MOUTHLIFE_QUEST__.hideLayer('sparks', true));
+        // The control: a second picture with the spark still left out (what two pictures of no spark differ by).
+        if (control) hidden2 = await shotAfter(page, `q3b-spark-${tag}-hidden-again`);
       } finally {
         await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('sparks', false));
         if (unfaded) await q2(page, () => window.__MOUTHLIFE_QUEST__.sparkNearFade(true));
       }
       const d = diffIn(shown, hidden, wholeOf(shown), 1);
+      // Phase-invariant: the summed change over a 9 x 9 box round its pixel (a 4 px dot's light lands in
+      // the box wherever it falls between pixels), and over the whole picture.
+      const energy = sumChange(shown, hidden, box(px, 4));
+      const whole = sumChange(shown, hidden, wholeOf(shown));
+      const ctrl = hidden2 ? { energy: sumChange(hidden, hidden2, box(px, 4)), whole: sumChange(hidden, hidden2, wholeOf(shown)), max: diffIn(hidden, hidden2, wholeOf(shown), 1).max } : null;
+      const slot = await q2(page, (i) => window.__MOUTHLIFE_QUEST__.sparkSlot(i), pick.slot);
+      const [line] = await q2(page, (p) => window.__MOUTHLIFE_QUEST__.xrLineHits(p, 0), [pick]);
+      const bg = meanIn(hidden, box(px, 4)).map((v) => v.toFixed(0)).join(',');
+      const diag = `slot ${slot.active ? 'live' : 'dead'} ${slot.shown ? 'shown' : 'hidden'} ${slot.color} on rgb ${bg} scale ${slot.scale.toFixed(3)} at ${slot.x.toFixed(2)},${slot.y.toFixed(2)},${slot.z.toFixed(2)} of ${slot.count}; px ${px.x.toFixed(0)},${px.y.toFixed(0)}${px.inView ? "" : " (out of view)"}; on the line: ${line.filter((h) => h.gap > 0.02).map((h) => `${h.name}${h.solid ? '' : '(not solid)'}${h.blended ? '(blended)' : ''}@${h.gap.toFixed(2)}`).join(' ') || 'nothing'}`;
       // Its change at its own pixel box, and anywhere in the picture (only it differs between the two).
-      return { at: diffIn(shown, hidden, box(px, dist < 1 ? 8 : 3), 1).max, anywhere: d.max, px };
+      return { at: diffIn(shown, hidden, box(px, dist < 1 ? 8 : 3), 1).max, anywhere: d.max, energy, whole, ctrl, px, diag };
     };
     if (dir) {
-      const at3 = await lookFrom(3);
+      const at3 = await lookFrom(3, false, true);
       const at1 = await lookFrom(1);
       const at05 = await lookFrom(0.5);
       // The fade's own measure: the same spark from the same 0.5 m with the near fade off. (Against the
       // 3 m picture it was not steady: there the spark is a dot of about 4 px, so its peak change is a
       // blend with the pixels round it, 55 to 209 over runs, and a third of that a moving bar.)
       const at05Off = await lookFrom(0.5, true);
-      check(`${label}: foam: one spark drawn alone, 3 m off, is seen; within 1 m of the eye it is faded (0.5 m: under a third of its change there with the near fade off, anywhere in the picture)`, at3.at >= 30 && at05Off.anywhere >= 30 && at05.anywhere <= at05Off.anywhere / 3, `max change at its pixel: 3 m ${at3.at}, 1 m ${at1.at}, 0.5 m ${at05.at}, 0.5 m with no near fade ${at05Off.at} (anywhere: ${at3.anywhere}, ${at1.anywhere}, ${at05.anywhere}, ${at05Off.anywhere}); spark size ${pick.size.toFixed(2)}, ${sparks.length} sparks live, candidate ${candidates.indexOf(pick) + 1} of ${candidates.length}, looked at from ${dir.x.toFixed(2)},${dir.y.toFixed(2)},${dir.z.toFixed(2)} (${tried} lines tried)`);
-    } else check(`${label}: foam: a clear line from 3 m to one of the ${candidates.length} most isolated foam sparks, from some side`, false, `${tried} lines tried; ${JSON.stringify(candidates)}`);
+      check(`${label}: foam: one spark drawn alone, 3 m off against a backdrop it stands out from, is seen (its summed change in a 9 x 9 box at least ${SPARK_ENERGY_FLOOR}, its largest anywhere at least ${SPARK_ANYWHERE_MIN} and 3x the control's); within 1 m of the eye it is faded (0.5 m: under a third of its change there with the near fade off, anywhere in the picture)`, at3.energy >= SPARK_ENERGY_FLOOR && at3.anywhere >= SPARK_ANYWHERE_MIN && at3.anywhere >= 3 * at3.ctrl.max && at05Off.anywhere >= 30 && at05.anywhere <= at05Off.anywhere / 3, `backdrops tried ${backdrops.join('; ')}; max change at its pixel: 3 m ${at3.at}, 1 m ${at1.at}, 0.5 m ${at05.at}, 0.5 m with no near fade ${at05Off.at} (anywhere: ${at3.anywhere}, ${at1.anywhere}, ${at05.anywhere}, ${at05Off.anywhere}); spark size ${pick.size.toFixed(2)}, ${sparks.length} sparks live, candidate ${candidates.indexOf(pick) + 1} of ${candidates.length}, looked at from ${dir.x.toFixed(2)},${dir.y.toFixed(2)},${dir.z.toFixed(2)} (${tried} lines tried); 3 m: ${at3.diag}; 1 m: ${at1.diag}; summed in its 9 x 9 box: 3 m ${at3.energy} (control ${at3.ctrl.energy}, whole control ${at3.ctrl.whole}, control max ${at3.ctrl.max}), 1 m ${at1.energy}; whole picture: 3 m ${at3.whole}, 0.5 m ${at05.whole}, 0.5 m no fade ${at05Off.whole}`);
+    } else check(`${label}: foam: a clear line from 3 m to one of the ${candidates.length} most isolated foam sparks, from some side, against a backdrop it stands out from`, false, `${tried} lines tried; backdrops ${backdrops.join('; ') || 'none (no clear line)'}; ${JSON.stringify(candidates)}`);
     await q2(page, () => window.__MOUTHLIFE_QUEST__.soloSpark(null));
   } else check(`${label}: sparks live while scrubbing at Full`, false, `${sparks.length} sparks, ${foam.length} foam`);
   await q2(page, () => {
