@@ -4411,6 +4411,11 @@ async function gumChecks(page, label) {
   await freshCity(page, 'world_1');
   const layer = (name, on) => q2(page, ({ name, on }) => window.__MOUTHLIFE_QUEST__.hideLayer(name, on), { name, on });
   const patch = (on) => q2(page, (on) => window.__MOUTHLIFE_QUEST__.setGumPatch(on), on);
+  // The particles (the drifting motes round HYDRA-1 and any burst sparks) are left out of every picture
+  // here. Held with the visuals, the motes stand wherever the wall clock left them, often at eye height
+  // 8 m off, which is right over the far kerb; a 2 mm shift moves their edges by up to ~45 (seen once in
+  // a full dev run: 11 changed pixels, max 47, with the patch on). They are not the gum.
+  await layer('sparks', true);
   const shiftPair = async (head, tag, by = GUM_SHIFT_M) => {
     await setHead(page, head);
     const a = await shotAfter(page, `g2-gum-${tag}-a`);
@@ -4513,6 +4518,7 @@ async function gumChecks(page, label) {
     `eye ${nearEye.z.toFixed(2)} (crest at 4.5); ${nearMask.length} gum pixels; patch on vs off ${fmt(folds)}; fine detail on ${detail.on.toFixed(2)}, off ${detail.off.toFixed(2)}`,
   );
   await unpin(page);
+  await layer('sparks', false);
 }
 
 // ---- G2.1: the cab's sky ----
