@@ -4831,6 +4831,9 @@ async function cabLampChecks(page, label) {
   const tipS = st0.starOutline[0];
   const starDeg = (2 * 180 / Math.PI) * Math.atan(Math.hypot(tipS.x - star.centre.x, tipS.y - star.centre.y, tipS.z - star.centre.z) / Math.hypot(star.centre.x - eyeS.x, star.centre.y - eyeS.y, star.centre.z - eyeS.z));
   starReport.push({ label, text: `antenna star ${starDeg.toFixed(1)}° across; glancing up (pitch 0.55): ${fmtPx(glance)}; looking straight up (pitch 1.5): ${fmtPx(straight)} (canvas ${VIEWPORT.width} x ${VIEWPORT.height})` });
+  // The 24 px gate is set for this 960 px wide eye: the star's projected width is analytic (its outer
+  // radius over its distance, through the eye's projection), so it moves only with LAMPS.antenna or the
+  // canvas. G1 fix 2 grew the star 8.8% (26 px -> 28 px glancing up, 37 x 49 px looking straight up).
   check(`${label}: glancing up, the antenna star is at least 24 px across in each eye (canvas ${VIEWPORT.width} wide)`, glance.every((e) => e.inView && e.w >= 24), fmtPx(glance));
   const starRing = await haloRingShare(page, star, haloOn, haloOff);
   // The lenses' halos from the seat's head pose, the lamps left out.

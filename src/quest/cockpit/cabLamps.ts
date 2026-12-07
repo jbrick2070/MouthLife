@@ -29,11 +29,13 @@ export const LAMPS = {
   arm: { x: 0.2, y: -0.85, z: -0.555, radius: 0.008 },
   /**
    * The antenna: its foot on the roof ring's front, its height, and the star on top (radii, depth). The
-   * mast lifts the star clear of the ring into the sky; the star is about 5° across from the seat, its
+   * mast lifts the star clear of the ring into the sky; the star is about 5.5° across from the seat, its
    * arms broad (inner radius near half the outer) so it reads as a star at a glance, and its 3.9° halo
-   * shows as a glow between its arms.
+   * (smaller than the star) shows as a glow in the notches between its arms, not as a ring round it.
+   * G1 fix 2: outer 0.034 -> 0.037 (+8.8%), inner kept at 0.47 of it, so that glancing up it projects
+   * 28 px across against the smoke's 24 px gate on a 960 px wide eye (26 px before, an 8% margin).
    */
-  antenna: { y: 0.4, z: -0.58, height: 0.09, radius: 0.0045, outer: 0.034, inner: 0.016, depth: 0.01 },
+  antenna: { y: 0.4, z: -0.58, height: 0.09, radius: 0.0045, outer: 0.037, inner: 0.0174, depth: 0.01 },
   /** The jewels on the gauge hood: their radius and spacing. */
   jewel: { radius: 0.0075, spacing: 0.055 },
 } as const;
