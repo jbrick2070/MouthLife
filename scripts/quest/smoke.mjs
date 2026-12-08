@@ -5283,7 +5283,11 @@ const BEACON_BLINK_MIN = 120;
 const BEACON_LAYER_MIN = 60;
 /** The beacons' blink period (BEACON.period, seconds), for choosing on and off moments. */
 const BEACON_PERIOD = 2.4;
-/** A lit beacon's hot core: the pixel at its middle at least this bright (r, g, b). */
+/**
+ * A lit beacon's hot core: the pixel at its middle at least this bright (r, g, b); and, so that a white roof
+ * or lit window behind it can't pass for the core, the same pixel with the beacons left out falls short of
+ * it in at least one channel.
+ */
 const BEACON_CORE_MIN = [240, 200, 180];
 /** A beam's occluded samples: the most any changes with the beams left out. */
 const BEAM_HIDDEN_MAX = 3;
@@ -5404,7 +5408,7 @@ async function skyLifeChecks(page, label) {
     await pinAt(on + BEACON_PERIOD / 2);
     const offPic = await shotAfter(page, `g2-life-beacon-${k}-off`);
     const sOff = (await life()).beacons[k].strength;
-    blinks.push({ k, px: d, blink: maxChangeIn(onPic, offPic, d), own: maxChangeIn(onPic, noBeacons, d), sOn, sOff, core: hotCore(onPic, d) });
+    blinks.push({ k, px: d, blink: maxChangeIn(onPic, offPic, d), own: maxChangeIn(onPic, noBeacons, d), sOn, sOff, core: hotCore(onPic, d), coreLeftOut: hotCore(noBeacons, d) });
   }
   check(
     `${label}: every beacon in view blinks in its own box (on vs off at least ${BEACON_BLINK_MIN}), and the light there is the beacon's (with it left out at least ${BEACON_LAYER_MIN})`,
@@ -5412,9 +5416,9 @@ async function skyLifeChecks(page, label) {
     blinks.map((b) => `beacon ${b.k} at (${b.px.x.toFixed(0)},${b.px.y.toFixed(0)}) r ${b.px.r.toFixed(1)} px: blink ${b.blink} (strength ${b.sOn.toFixed(2)} -> ${b.sOff.toFixed(2)}), own ${b.own}`).join('; ') || 'none in view',
   );
   check(
-    `${label}: every lit beacon in view has a hot core: a pixel at its middle of at least (${BEACON_CORE_MIN.join(', ')})`,
-    blinks.length >= 2 && blinks.every((b) => b.core.share >= 1),
-    blinks.map((b) => `beacon ${b.k}: (${b.core.rgb.join(',')})`).join('; ') || 'none in view',
+    `${label}: every lit beacon in view has a hot core: a pixel at its middle of at least (${BEACON_CORE_MIN.join(', ')}), which the same pixels with the beacons left out fall short of`,
+    blinks.length >= 2 && blinks.every((b) => b.core.share >= 1 && b.coreLeftOut.share < 1),
+    blinks.map((b) => `beacon ${b.k}: lit (${b.core.rgb.join(',')}), left out (${b.coreLeftOut.rgb.join(',')})`).join('; ') || 'none in view',
   );
 
   // ---- A roof beacon stays on its roof through a snap turn and a drive ----
