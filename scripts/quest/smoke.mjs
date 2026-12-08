@@ -7016,12 +7016,12 @@ async function g3Shots(page) {
   await shoot(page, 'g3-gate-sealed');
   if (g3) await q2(page, (d) => window.__MOUTHLIFE_QUEST__.sealFixture(d, false), gate.district);
   await unpin(page);
-  // Crumbs, and a crumb's pop with its glints.
+  // Crumbs, and a crumb's pop with its glints: looking along Toronto's south margin band straight at crumb-0 (7.37, 25.57).
   await freshCity(page, 'world_1');
-  await still('g3-crumbs', { ...CAB_HEAD, pitch: -0.35 }, G3_SHOT_CRUMB_POSE);
+  await still('g3-crumbs', { ...CAB_HEAD, pitch: -0.1 }, G3_SHOT_CRUMB_POSE);
   if (g3) {
     const st = await propState(page);
-    const near = st.crumbs.slice().sort((a, b) => flatDist(a, G3_SHOT_CRUMB_POSE) - flatDist(b, G3_SHOT_CRUMB_POSE))[0];
+    const near = st.crumbs.slice().sort((a, b) => flatDist(a, G3_SHOT_CRUMB_TARGET) - flatDist(b, G3_SHOT_CRUMB_TARGET))[0];
     if (near) {
       await q2(page, (cell) => window.__MOUTHLIFE_QUEST__.setPlaqueCell(cell, 0), near.cell);
       await xrFrames(page, 2);
@@ -7043,10 +7043,12 @@ async function g3Shots(page) {
   await still('g3-no-art-ring', { ...CAB_HEAD, pitch: 0.12 }, { x: noArt.probe.x, z: noArt.probe.z, heading: -Math.PI / 2 });
   await unpin(page);
   await freshCity(page, 'world_1');
-  await pinnedAtClock(page, CAB_HEAD, { ...TORONTO_START, heading: 0 });
+  await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
   await press(page, 'left', 'y-button');
   await until(async () => (await cabState(page)).view === 'table', 3000);
+  await setHead(page, TABLE_REF_HEADS.table);
   await xrFrames(page, 40);
+  await pinClock(page, G2_CLOCK);
   await shoot(page, 'g3-table-after-y');
   await unpin(page);
   await press(page, 'left', 'y-button');
@@ -7055,7 +7057,8 @@ async function g3Shots(page) {
 }
 /** The G3 picture poses the G2 head cannot ask for (it has no prop hooks): the same numbers G3 works out. */
 const G3_SHOT_GATE_POSE = { x: 13.75, z: 16, heading: 0 };
-const G3_SHOT_CRUMB_POSE = { x: 10.5, z: 17.5, heading: 0 };
+const G3_SHOT_CRUMB_TARGET = { x: 7.37, z: 25.57 };
+const G3_SHOT_CRUMB_POSE = { x: 10.9, z: 23.2, heading: Math.atan2(25.57 - 23.2, 7.37 - 10.9) };
 
 // ---- G2: the map room against the accepted G1 table ----
 
