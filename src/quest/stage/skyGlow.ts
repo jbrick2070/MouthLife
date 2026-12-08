@@ -53,7 +53,7 @@ const FRAG = /* glsl */ `
   varying float vX;
   varying float vBelowTop;
   void main() {
-    float fade = smoothstep(uEnds.x, uEnds.x + uFeather, vX) * smoothstep(uEnds.y, uEnds.y - uFeather, vX) * smoothstep(0.0, uTopFeather, vBelowTop);
+    float fade = smoothstep(uEnds.x, uEnds.x + uFeather, vX) * (1.0 - smoothstep(uEnds.y - uFeather, uEnds.y, vX)) * smoothstep(0.0, uTopFeather, vBelowTop);
     gl_FragColor = vec4(vColor * fade, 1.0);
     #include <colorspace_fragment>
   }
