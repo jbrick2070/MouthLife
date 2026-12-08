@@ -4906,6 +4906,14 @@ const HAZE_FOOT_STEP = { on: 60, off: 120, rows: 12 };
  * G2 fix: the district glow's top edge (the old opaque skies' seam, which the haze's edge strips used to
  * cover): the largest vertical step within .rows of it, with the glow, at most .slack over the same step
  * with the glow left out (the dome alone). The old opaque skies' black top edge stepped 40 or more there.
+ * Why a trim that adds under 1 level per channel can read 5 here (G3 carry-over, measured at 6319cff): the step
+ * is |dR| + |dG| + |dB| between two rows, each channel rounded to 8 bits on its own. Over the dome, a row
+ * that gains g < 1 level from the glow (in linear light the trim's cut adds even less, as the dome isn't
+ * black) can move its rounded channel by up to g + 1 against the row above (the rounding of both rows adds
+ * up to 1), so the summed step can grow by up to 3 * (g + 1) < 6 over the dome's own. 5 is that rounding
+ * bound, not a seam; slack 6 is the bound itself. The trimmed band itself changed by at most 1 level (the
+ * before/after pictures: rows 260-400 of 600, 8,862 px at 1, none over; the frame's 115 px over 2, max 80,
+ * are 6 small sprites low on the roof at rows 420-461 that moved between the two runs; …/g2/fill.log).
  */
 const GLOW_EDGE_STEP = { slack: 6, rows: 6 };
 /** Feet and sky-edge columns needed per eye, at least this many pixels apart. */

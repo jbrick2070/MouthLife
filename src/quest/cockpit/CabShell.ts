@@ -19,7 +19,7 @@ import { CabControls, controlPieces } from './cabControls';
 import { CabLamps, lampPieces } from './cabLamps';
 import { buildBinnacle, buildCabBody, buildFrame, buildShelf, buildTub, joinPieces, type CabBody } from './cabParts';
 import { fivePointStarShape } from './fivePointStar';
-import { vignetteInnerDeg } from './comfort';
+import { vignetteInnerDeg, vignetteTans } from './comfort';
 
 export type GlassMode = 'canopy' | 'porthole';
 
@@ -262,8 +262,7 @@ export class CabShell {
     const inner = v > 0.001 ? vignetteInnerDeg(v) : 90;
     const u = this.overlayMaterial.uniforms;
     u.uVignette.value = v > 0.001 ? 1 : 0;
-    u.uInnerTan.value = Math.tan(THREE.MathUtils.degToRad(Math.min(80, inner)));
-    u.uOuterTan.value = Math.tan(THREE.MathUtils.degToRad(Math.min(88, inner + 18)));
+    [u.uInnerTan.value, u.uOuterTan.value] = vignetteTans(inner);
     u.uFade.value = f;
     this.overlayState.vignette = v;
     this.overlayState.fade = f;

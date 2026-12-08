@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { HALO_CORE } from '../src/quest/cockpit/cabLamps';
+import { vignetteInnerDeg, vignetteTans } from '../src/quest/cockpit/comfort';
 import { QUEST_GUM_M } from '../src/quest/stage/gumShader';
 import { SKY_BANDS } from '../src/quest/stage/skyLook';
 import { QUEST_STREET_NEAR_M } from '../src/quest/stage/streetShader';
@@ -120,7 +121,7 @@ const key = (c: Call) => `${c.file}: smoothstep(${c.edge0}, ${c.edge1}, …)`;
 /** The calls whose edges aren't both literals, each looked at: why its first edge is the lower. */
 const UNDECIDED: Record<string, string> = {
   'src/quest/cockpit/cabLamps.ts: smoothstep(${HALO_CORE.from.toFixed(2)}, ${HALO_CORE.to.toFixed(2)}, …)': 'HALO_CORE.from < HALO_CORE.to (checked below)',
-  'src/quest/cockpit/CabShell.ts: smoothstep(uInnerTan, uOuterTan, …)': 'uOuterTan = tan(min(88°, inner + 18°)) with inner ≤ 80°, so above uInnerTan = tan(inner)',
+  'src/quest/cockpit/CabShell.ts: smoothstep(uInnerTan, uOuterTan, …)': 'both come from vignetteTans (checked below over every strength and the 90° off value)',
   'src/quest/stage/cabSky.ts: smoothstep(${SKY_BANDS.horizon0.toFixed(3)}, ${SKY_BANDS.horizon1.toFixed(3)}, …)': 'SKY_BANDS rise (checked below)',
   'src/quest/stage/cabSky.ts: smoothstep(${SKY_BANDS.mid0.toFixed(3)}, ${SKY_BANDS.mid1.toFixed(3)}, …)': 'SKY_BANDS rise (checked below)',
   'src/quest/stage/gumShader.ts: smoothstep(uQuestGumNear.z, uQuestGumNear.w, …)': 'QUEST_GUM_M.fade < QUEST_GUM_M.none, both over the same metres per unit (checked below)',
@@ -158,6 +159,12 @@ describe('Quest shader smoothstep edges', () => {
     expect(QUEST_GUM_M.foldFull).toBeLessThan(QUEST_GUM_M.fold);
     expect(QUEST_GUM_M.fade).toBeLessThan(QUEST_GUM_M.none);
     expect(QUEST_STREET_NEAR_M.full).toBeLessThan(QUEST_STREET_NEAR_M.none);
+    // CabShell's vignette: every strength the overlay takes (its own inner angle), the 90° it uses when off, and a sweep past both caps.
+    const inners = [90, ...Array.from({ length: 101 }, (_, i) => vignetteInnerDeg(i / 100)), ...Array.from({ length: 181 }, (_, i) => i)];
+    for (const inner of inners) {
+      const [lo, hi] = vignetteTans(inner);
+      expect(Number.isFinite(hi) && lo < hi, `inner ${inner}°: ${lo} < ${hi}`).toBe(true);
+    }
   });
 
   it('catches a reversed pair, and reads only the strings (the scanner itself, on made-up lines)', () => {

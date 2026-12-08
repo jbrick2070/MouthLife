@@ -125,6 +125,8 @@ function brightestAt(tris: readonly Corner[][], y: number): number {
  * adds that much.
  */
 function glowTrimHeight(tris: readonly Corner[][], top: number): number {
+  // Up to GLOW_TOP_FEATHER / TRIM_SEARCH_STEP (600) steps, each lerping a few corners: this runs once per
+  // district sky when a city is built, never per frame.
   let cut = top;
   for (let y = top; y > top - GLOW_TOP_FEATHER; y -= TRIM_SEARCH_STEP) {
     if (screenLevels(brightestAt(tris, y) * smoothstep(0, GLOW_TOP_FEATHER, top - y)) >= GLOW_TRIM_LEVEL) break;
