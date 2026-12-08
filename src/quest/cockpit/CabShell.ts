@@ -207,7 +207,7 @@ export class CabShell {
     // a destination a few metres ahead, or where the street falls away, can sit behind the dash panel
     // from the seat. Only the fades and the vignette (1000) cover it.
     const teal = new THREE.MeshBasicMaterial({ color: RETICLE.color, transparent: true, opacity: 0.95, depthWrite: false, depthTest: false, side: THREE.DoubleSide, toneMapped: false });
-    const halo = new THREE.MeshBasicMaterial({ color: RETICLE.halo, transparent: true, opacity: 0.8, depthWrite: false, depthTest: false, side: THREE.DoubleSide, toneMapped: false });
+    const halo = new THREE.MeshBasicMaterial({ color: RETICLE.halo, transparent: true, opacity: 0.88, depthWrite: false, depthTest: false, side: THREE.DoubleSide, toneMapped: false });
     // On the street: a flat ring round the destination (cartridge units).
     const ground = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.42, 40), teal);
     ground.rotation.x = -Math.PI / 2;

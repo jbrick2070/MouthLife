@@ -3345,14 +3345,17 @@ async function cabStreetChecks(page, label) {
   await xrFrames(page, 4);
   await shoot(page, 'q3b-cab-parked-toronto');
 
-  // ---- The far field: the street patch changes nothing 14 m and further out (patch on and off, one frozen frame) ----
+  // ---- The far field: the near street patch (5-12 m) changes nothing 14 m and further out (G3.1's whole-street ambient held at 'g2' so this isolates Q3b's near detail) ----
   await setHead(page, { ...CAB_HEAD, pitch: -0.05 });
   await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
   const farField = await seenGround(page, { near: 14, far: 34, step: 2 });
   let release = await freezeFrame(page);
-  const farOn = await shotAfter(page, 'q3b-far-patch-on');
+  const farOn = await shotAfter(page, 'q3b-far-patch-on', () => window.__MOUTHLIFE_QUEST__.lightPoolLook('g2'));
   const farOff = await shotAfter(page, 'q3b-far-patch-off', () => window.__MOUTHLIFE_QUEST__.setStreetPatch(false));
-  await q2(page, () => window.__MOUTHLIFE_QUEST__.setStreetPatch(true));
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.setStreetPatch(true);
+    window.__MOUTHLIFE_QUEST__.lightPoolLook('pool');
+  });
   await release();
   const farD = farField.map((c) => diffIn(farOn, farOff, box(c.px, 2), 1).max);
   const nearField = await seenGround(page, { near: 2, far: 5, step: 0.5 });
@@ -4678,12 +4681,16 @@ async function cabSkyChecks(page, label) {
   await pinnedAtClock(page, { ...CAB_HEAD, pitch: 0 }, { x: tProbe.x, z: tProbe.z, heading: headingFor(south) });
   await layer('cabSkyStars', true);
   await layer('cabSkyArt', true);
+  await layer('g3Batch', true);
+  await layer('g3Bulbs', true);
   const tLow = await sampleAt(4, 'g2-sky-tokyo-horizon');
   await q2(page, () => window.__MOUTHLIFE_QUEST__.oldSkyInCab(true));
   const tOld = await sampleAt(4, 'g2-sky-tokyo-horizon-g1-control');
   await q2(page, () => window.__MOUTHLIFE_QUEST__.oldSkyInCab(false));
   await layer('cabSkyStars', false);
   await layer('cabSkyArt', false);
+  await layer('g3Batch', false);
+  await layer('g3Bulbs', false);
   const tWant = want(4, tokyo);
   check(
     `${label}: Tokyo's horizon glows in Tokyo's colour (within ${SKY_COLOUR_TOL} of it, far from Toronto's); the G1 dome there, the control, is not`,
