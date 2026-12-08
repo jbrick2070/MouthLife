@@ -16,14 +16,14 @@ export const BUBBLE_SLOTS = 32;
 export const MOTE_BOX_M = 16;
 export const MOTE_HEIGHT_M = [0.25, 3.2] as const;
 /** Each mote's angle across (degrees, least and most), and the drawn size's clamp (pixels across). */
-export const MOTE_DEG = [0.16, 0.3] as const;
+export const MOTE_DEG = [0.25, 0.48] as const;
 export const MOTE_PX = [1.5, 6.5] as const;
 /** Drift speed (metres a second, at most, each axis; mostly sideways, a slow rise). */
 export const MOTE_DRIFT = { side: 0.12, rise: 0.05 } as const;
 /** Faded out over these flat distances from the eye: near (hidden, full) and toward the box's edge (full, hidden). */
 export const MOTE_FADE_M = { near: [0.6, 1.4], far: [5.5, 7.8] } as const;
 /** Brightness outside and (added) inside the light pool's lobes. */
-export const MOTE_GLOW = { base: 0.55, pool: 0.7 } as const;
+export const MOTE_GLOW = { base: 0.65, pool: 0.85 } as const;
 /** Bubbles: per pop, how long they live (s), how high they rise (m), their size (degrees). */
 export const BUBBLE = { perPop: 4, lifeSec: 1.6, rise: 0.7, deg: 0.42 } as const;
 export const MOTE_COLOR = 0xdff7f2;
@@ -127,10 +127,9 @@ export interface MoteFrame {
 export class AmbientMotes {
   readonly points: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
   readonly material: THREE.ShaderMaterial;
-  private readonly mote: THREE.BufferAttribute;
-  private readonly kind: THREE.BufferAttribute;
+  readonly mote: THREE.BufferAttribute;
+  readonly kind: THREE.BufferAttribute;
   private nextBubble = 0;
-  private readonly bubbles: Array<{ x: number; y: number; z: number; birthSec: number }> = [];
 
   constructor() {
     const mote = new Float32Array(MOTE_CAP * 4);
@@ -193,7 +192,6 @@ export class AmbientMotes {
       const r = (0.12 + 0.1 * (k % 2)) / metresPerUnit;
       this.mote.setXYZ(slot, x + Math.cos(a) * r, groundY + 0.05 / metresPerUnit, z + Math.sin(a) * r);
       this.kind.setY(slot, nowSec + k * 0.08);
-      this.bubbles[slot - motes] = { x, y: groundY, z, birthSec: nowSec + k * 0.08 };
     }
     this.mote.needsUpdate = true;
     this.kind.needsUpdate = true;
@@ -211,37 +209,37 @@ export class AmbientMotes {
     (u.uQuestLamp.value as THREE.Vector4).copy(lamp);
   }
 
-  /**
-   * Where each point is drawn now (cartridge units) and its angle across (degrees) and strength, as the
-   * shader places it, for the test hook. Bubbles not alive are left out.
-   */
-  drawn(eye: { x: number; z: number }, nowSec: number): Array<{ kind: 'mote' | 'bubble'; x: number; y: number; z: number; deg: number }> {
-    const u = this.material.uniforms;
-    const box = u.uBox.value as THREE.Vector4;
-    const out: Array<{ kind: 'mote' | 'bubble'; x: number; y: number; z: number; deg: number }> = [];
-    const m = this.mote.array as Float32Array;
-    const k = this.kind.array as Float32Array;
-    const mod = (a: number, n: number) => a - n * Math.floor(a / n);
-    for (let i = 0; i < MOTE_CAP; i++) {
-      const deg = THREE.MathUtils.radToDeg(m[i * 4 + 3]);
-      if (k[i * 4] < 0.5) {
-        const dx = m[i * 4] + (k[i * 4 + 2] * nowSec) / box.w;
-        const dy = m[i * 4 + 1] + (MOTE_DRIFT.rise * 0.5 * nowSec) / box.w;
-        const dz = m[i * 4 + 2] + (k[i * 4 + 3] * nowSec) / box.w;
-        const half = box.x / 2;
-        out.push({ kind: 'mote', x: eye.x + mod(dx - eye.x + half, box.x) - half, y: box.y + mod(dy - box.y, box.z - box.y), z: eye.z + mod(dz - eye.z + half, box.x) - half, deg });
-      } else {
-        const age = (nowSec - k[i * 4 + 1]) / BUBBLE.lifeSec;
-        if (age < 0 || age > 1) continue;
-        out.push({ kind: 'bubble', x: m[i * 4], y: m[i * 4 + 1] + (age * BUBBLE.rise) / box.w, z: m[i * 4 + 2], deg });
-      }
-    }
-    return out;
-  }
-
   dispose(): void {
     this.points.removeFromParent();
     this.points.geometry.dispose();
     this.material.dispose();
   }
+}
+
+/**
+ * Test-only helper (standalone so Vite tree-shakes it out of the shipping Quest build when called
+ * only inside `if (TEST_HOOKS)`): where each point is drawn now (cartridge units) and its angle across
+ * (degrees), as the shader places it. Bubbles not alive are left out.
+ */
+export function drawnMotes(motes: AmbientMotes, eye: { x: number; z: number }, nowSec: number): Array<{ kind: 'mote' | 'bubble'; x: number; y: number; z: number; deg: number }> {
+  const box = motes.material.uniforms.uBox.value as THREE.Vector4;
+  const out: Array<{ kind: 'mote' | 'bubble'; x: number; y: number; z: number; deg: number }> = [];
+  const m = motes.mote.array as Float32Array;
+  const k = motes.kind.array as Float32Array;
+  const mod = (a: number, n: number) => a - n * Math.floor(a / n);
+  for (let i = 0; i < MOTE_CAP; i++) {
+    const deg = THREE.MathUtils.radToDeg(m[i * 4 + 3]);
+    if (k[i * 4] < 0.5) {
+      const dx = m[i * 4] + (k[i * 4 + 2] * nowSec) / box.w;
+      const dy = m[i * 4 + 1] + (MOTE_DRIFT.rise * 0.5 * nowSec) / box.w;
+      const dz = m[i * 4 + 2] + (k[i * 4 + 3] * nowSec) / box.w;
+      const half = box.x / 2;
+      out.push({ kind: 'mote', x: eye.x + mod(dx - eye.x + half, box.x) - half, y: box.y + mod(dy - box.y, box.z - box.y), z: eye.z + mod(dz - eye.z + half, box.x) - half, deg });
+    } else {
+      const age = (nowSec - k[i * 4 + 1]) / BUBBLE.lifeSec;
+      if (age < 0 || age > 1) continue;
+      out.push({ kind: 'bubble', x: m[i * 4], y: m[i * 4 + 1] + (age * BUBBLE.rise) / box.w, z: m[i * 4 + 2], deg });
+    }
+  }
+  return out;
 }

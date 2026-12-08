@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { AmbientMotes, BUBBLE, BUBBLE_SLOTS, MOTE_BOX_M, MOTE_CAP, MOTE_DEG, MOTE_HEIGHT_M, MOTE_PX, type MoteFrame } from '../src/quest/stage/ambientMotes';
+import { AmbientMotes, BUBBLE, BUBBLE_SLOTS, drawnMotes, MOTE_BOX_M, MOTE_CAP, MOTE_DEG, MOTE_GLOW, MOTE_HEIGHT_M, MOTE_PX, type MoteFrame } from '../src/quest/stage/ambientMotes';
 
 // G3.3: the cab's ambient motes and fresh-clean bubbles (src/quest/stage/ambientMotes.ts): one draw of
 // at most MOTE_CAP points round the eye, in the cab only, none under Reduce Motion or at the table.
@@ -35,7 +35,7 @@ describe('G3.3 ambient motes', () => {
     const f = frame();
     m.update(f, lamp);
     for (const t of [10, 37.5, 200]) {
-      const pts = m.drawn(f.eye, t).filter((p) => p.kind === 'mote');
+      const pts = drawnMotes(m, f.eye, t).filter((p) => p.kind === 'mote');
       expect(pts.length).toBe(MOTE_CAP - BUBBLE_SLOTS);
       for (const p of pts) {
         expect(Math.abs(p.x - f.eye.x)).toBeLessThanOrEqual(MOTE_BOX_M / 2 + 1e-6);
@@ -46,9 +46,11 @@ describe('G3.3 ambient motes', () => {
         expect(p.deg).toBeLessThanOrEqual(MOTE_DEG[1] + 1e-6);
       }
     }
-    // The point size is clamped in pixels too (the 7 px gate's margin).
+    // The point size is clamped in pixels too (the 7 px gate's margin), and motes brighten inside the headlamp lobes.
     expect(MOTE_PX[1]).toBeLessThanOrEqual(7);
     expect(m.material.vertexShader).toContain('clamp(');
+    expect(m.material.vertexShader).toContain('poolAt(p.xz)');
+    expect(MOTE_GLOW.pool).toBeGreaterThan(MOTE_GLOW.base);
     m.dispose();
   });
 
@@ -56,15 +58,15 @@ describe('G3.3 ambient motes', () => {
     const m = new AmbientMotes();
     m.update(frame(), lamp);
     for (let k = 0; k < 20; k++) m.bubblesAt(20 + k * 0.1, 0, 17, 10, 1);
-    const live = m.drawn({ x: 20, z: 16 }, 10.5);
+    const live = drawnMotes(m, { x: 20, z: 16 }, 10.5);
     expect(live.length).toBeLessThanOrEqual(MOTE_CAP);
     expect(live.filter((p) => p.kind === 'bubble').length).toBe(BUBBLE_SLOTS);
     // Gone once their life is over.
-    expect(m.drawn({ x: 20, z: 16 }, 10 + BUBBLE.lifeSec + 1).filter((p) => p.kind === 'bubble')).toHaveLength(0);
+    expect(drawnMotes(m, { x: 20, z: 16 }, 10 + BUBBLE.lifeSec + 1).filter((p) => p.kind === 'bubble')).toHaveLength(0);
     // Not added where the motes are not shown (the table, Reduce Motion).
     m.update(frame({ reducedMotion: true }), lamp);
     m.bubblesAt(20, 0, 17, 30, 1);
-    expect(m.drawn({ x: 20, z: 16 }, 30.2).filter((p) => p.kind === 'bubble')).toHaveLength(0);
+    expect(drawnMotes(m, { x: 20, z: 16 }, 30.2).filter((p) => p.kind === 'bubble')).toHaveLength(0);
     m.dispose();
   });
 });

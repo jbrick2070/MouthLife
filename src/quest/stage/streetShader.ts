@@ -54,9 +54,9 @@ export const QUEST_POOL = {
   side: 0.45,
   reach: [-1.4, 0.6, 3.5, 9.0],
   width: [0.32, 0.08],
-  lift: 0.5,
-  tint: [1.0, 0.88, 0.7],
-  kick: 0.22,
+  lift: 0.62,
+  tint: [1.0, 0.87, 0.66],
+  kick: 0.24,
 } as const;
 /** A GLSL vec3 literal. */
 const glslVec3 = (v: readonly number[]) => `vec3(${v.map((x) => x.toFixed(3)).join(', ')})`;
@@ -151,7 +151,7 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
     after: /* glsl */ `
     // Quest G3.1: in the cab's street (detail on), the boom lamp's lift comes back out; the whole street
     // is a little cooler and dimmer, and two warm lobes ahead of the seat follow the cab's heading.
-    if (uQuestStreet > 0.5 && uDetail > 0 && uGlobalSmoothnessOverride < 0.0 && uQuestLook.x > 0.5) {
+    if (uQuestStreet > 0.5 && uDetail > 0 && uGlobalSmoothnessOverride < 0.0 && uQuestLook.x > 0.1) {
       vec2 qf = uQuestLamp.zw;
       vec2 qd = (vWorldPos.xz - uQuestLamp.xy) * uQuestLook.w;
       float qa = dot(qd, qf) - ${QUEST_POOL.ahead.toFixed(2)};
@@ -161,7 +161,7 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
       float qL = exp(-pow((qs - ${QUEST_POOL.side.toFixed(2)}) / qw, 2.0)) + exp(-pow((qs + ${QUEST_POOL.side.toFixed(2)}) / qw, 2.0));
       qsPoolV = qAlong * min(qL, 1.2) * uQuestLook.y * clamp(N.y, 0.0, 1.0);
       baseColor = qsUnlit * (1.0 + ${glslVec3(QUEST_POOL.tint)} * ${QUEST_POOL.lift.toFixed(2)} * qsPoolV);
-      qsPoolOn = 1.0;
+      qsPoolOn = uQuestLook.x > 0.5 ? 1.0 : 0.0;
     }`,
   },
   {
@@ -243,13 +243,13 @@ export function setStreetScale(u: StreetUniforms, metresPerUnit: number): void {
   u.uQuestLook.value.w = metresPerUnit;
 }
 
-/** G3.1: the light pool's look: 'g2' (the accepted G2 lighting), 'ambient' (the cooler street, no boom lift, no lobes) or 'pool' (with the lobes). */
-export type LightPool = 'g2' | 'ambient' | 'pool';
+/** G3.1: the light pool's look: 'g2' (accepted G2 lighting), 'control' (boom lift suppressed, no ambient/lobes), 'ambient' (cooler street, no lobes) or 'pool' (with lobes). */
+export type LightPool = 'g2' | 'control' | 'ambient' | 'pool';
 
 /** G3.1: the cab's seat (cartridge units) and heading (sim convention: 0 east, π/2 south) for the pool, and its look. */
 export function setStreetLamp(u: StreetUniforms, seat: { x: number; z: number; heading: number }, pool: LightPool, quietPlaque: boolean): void {
   u.uQuestLamp.value.set(seat.x, seat.z, Math.cos(seat.heading), Math.sin(seat.heading));
-  u.uQuestLook.value.x = pool === 'g2' ? 0 : 1;
+  u.uQuestLook.value.x = pool === 'g2' ? 0 : pool === 'control' ? 0.25 : 1;
   u.uQuestLook.value.y = pool === 'pool' ? 1 : 0;
   u.uQuestLook.value.z = quietPlaque ? 1 : 0;
 }

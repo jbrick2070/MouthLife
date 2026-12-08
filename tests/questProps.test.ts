@@ -15,7 +15,8 @@ import { PROP_ROUTES, routeDistance, routeFor } from '../src/quest/stage/propRou
 import { decodeProp, loadPropAssets, PROP_ASSET_NAMES, PROP_MAX_MATERIALS, PROP_MAX_TRIANGLES, type PropAssetName, type PropAssets } from '../src/quest/stage/propAssets';
 import { FOOTPRINT, GATE_STAR, groundFromGrid, KIT_CLEARANCE_M, LANDMARK_BOUNDS, LANDMARKS, landmarkProblems, placeProps, PYLON_COUNT, type CityProps, type LandmarkAsset, type PropGround } from '../src/quest/stage/propPlacement';
 import { starPropGeometry, STAR_INNER } from '../src/quest/stage/propShapes';
-import { CRUMB_CAP, CRUMB_SHOW_DENSITY, StreetProps } from '../src/quest/stage/streetProps';
+import { COLONY_RING_DIAMETER_M } from '../src/quest/stage/closeUp';
+import { batchTriangles, CRUMB_CAP, CRUMB_SHOW_DENSITY, drawnCrumbs, omitBatchObject, StreetProps } from '../src/quest/stage/streetProps';
 import { convert, CONVERTER_VERSION, decodeMlp, MAX_TRIANGLES } from '../scripts/quest/convertProps.mjs';
 
 const CITIES: WorldCartridge[] = [...Object.values(PLAYABLE_CARTRIDGES), FUTURE_CITY];
@@ -286,12 +287,24 @@ describe('G3.2 placement', () => {
     }
   }, 120000);
 
-  it('kit props keep 1.2 m from the route (each gate pillar on its own) and stand where they should', () => {
+  it('kit props keep 1.2 m from the route, spawns, colony rings and domes, clear alley mouths and walls, and stand where they should', () => {
+    const colRingR = COLONY_RING_DIAMETER_M / 2;
     for (const c of CITIES) {
       const p = placed.get(c.id)!;
       const ground = GROUNDS.get(c.id)!;
+      const spawns = [c.probeSpawn, ...c.sucroseSpawns.map((s) => s.pos), ...c.salivaSprings, ...c.beaconDropSlots];
+      const alleys = c.interdentalAlleys.flatMap((a) => [a.endpointA, a.endpointB]);
+      const walls = [...c.wallBoxes, ...buildAlleyWalls(c)];
+      const checkCircle = (tag: string, x: number, z: number, r: number) => {
+        expect(routeDistance(p.route, x, z) - r, `${tag} route`).toBeGreaterThanOrEqual(KIT_CLEARANCE_M - 1e-6);
+        for (const s of spawns) expect(Math.hypot(x - s.x, z - s.z) - r, `${tag} spawn`).toBeGreaterThanOrEqual(KIT_CLEARANCE_M - 1e-6);
+        for (const s of c.commensalSiteSpawns) expect(Math.hypot(x - s.pos.x, z - s.pos.z) - r - colRingR, `${tag} colony`).toBeGreaterThanOrEqual(KIT_CLEARANCE_M - 1e-6);
+        for (const d of c.epsDomes ?? []) expect(Math.hypot(x - d.cx, z - d.cz) - r - d.radius, `${tag} dome`).toBeGreaterThanOrEqual(KIT_CLEARANCE_M - 1e-6);
+        for (const e of alleys) expect(Math.hypot(x - e.x, z - e.z) - r, `${tag} alley`).toBeGreaterThanOrEqual(FLOSS_ZIP_ENTRY_DIST - 1e-6);
+        for (const w of walls) expect(circleIntersectsAABB(x, z, r, w), `${tag} wall`).toBe(false);
+      };
       for (const l of p.lamps) {
-        expect(routeDistance(p.route, l.x, l.z) - FOOTPRINT.lampRadius * l.scale, `${c.id} ${l.id}`).toBeGreaterThanOrEqual(KIT_CLEARANCE_M - 1e-6);
+        checkCircle(`${c.id} ${l.id}`, l.x, l.z, FOOTPRINT.lampRadius * l.scale);
         expect(l.district, `${c.id} ${l.id}`).toBeGreaterThanOrEqual(0);
       }
       for (const g of p.gates) {
@@ -299,13 +312,13 @@ describe('G3.2 placement', () => {
         for (const s of [1, -1]) {
           const px = g.x + across.x * FOOTPRINT.gatePillarX * g.scale * s;
           const pz = g.z + across.z * FOOTPRINT.gatePillarX * g.scale * s;
-          expect(routeDistance(p.route, px, pz) - FOOTPRINT.gatePillarRadius * g.scale, `${c.id} ${g.id}`).toBeGreaterThanOrEqual(KIT_CLEARANCE_M - 1e-6);
+          checkCircle(`${c.id} ${g.id}`, px, pz, FOOTPRINT.gatePillarRadius * g.scale);
         }
         // The route passes through its opening.
         expect(routeDistance(p.route, g.x, g.z), `${c.id} ${g.id}`).toBeLessThan(1e-6);
       }
       for (const k of p.crumbs) {
-        expect(routeDistance(p.route, k.x, k.z) - FOOTPRINT.crumbRadius * k.scale, `${c.id} ${k.id}`).toBeGreaterThanOrEqual(KIT_CLEARANCE_M - 1e-6);
+        checkCircle(`${c.id} ${k.id}`, k.x, k.z, FOOTPRINT.crumbRadius * k.scale);
         expect(ground.density(k.x, k.z), `${c.id} ${k.id}`).toBeGreaterThanOrEqual(0.7);
         expect(k.scale).toBeGreaterThanOrEqual(2.2);
         expect(k.scale).toBeLessThanOrEqual(2.5);
@@ -341,13 +354,13 @@ describe('G3.2 the drawn props', () => {
     const c = PLAYABLE_CARTRIDGES.world_1 ?? CITIES[0];
     const props = new StreetProps(c, ASSETS, placed.get(c.id)!, shared());
     const total = props.objects.reduce((a, o) => a + o.count, 0) / 3;
-    expect(props.batchTriangles).toBe(total);
+    expect(batchTriangles(props)).toBe(total);
     expect(props.objects.some((o) => o.kind === 'landmark')).toBe(true);
     const ids = new Set(props.objects.map((o) => o.id));
     expect(ids.size).toBe(props.objects.length);
     const lm = props.objects.find((o) => o.kind === 'landmark')!;
-    expect(props.omit('landmark')).toBe(true);
-    expect(props.batchTriangles).toBe(total - lm.count / 3);
+    expect(omitBatchObject(props, 'landmark')).toBe(true);
+    expect(batchTriangles(props)).toBe(total - lm.count / 3);
     // The rest are drawn as they were: the active indices are the full spans of every other object, in order.
     const index = props.batch!.geometry.getIndex()!.array;
     let at = 0;
@@ -355,9 +368,9 @@ describe('G3.2 the drawn props', () => {
     for (const o of full) at += o.count;
     expect(props.batch!.geometry.drawRange.count).toBe(at);
     expect(index.length).toBeGreaterThanOrEqual(at);
-    expect(props.omit('nothing-here')).toBe(false);
-    expect(props.omit(null)).toBe(true);
-    expect(props.batchTriangles).toBe(total);
+    expect(omitBatchObject(props, 'nothing-here')).toBe(false);
+    expect(omitBatchObject(props, null)).toBe(true);
+    expect(batchTriangles(props)).toBe(total);
     props.dispose();
   });
 
@@ -412,10 +425,10 @@ describe('G3.2 the drawn props', () => {
     const eye = { x: k.x, y: 1, z: k.z + 2 };
     const frame = (e = eye) => ({ nowSec: 1, eye: e, reducedMotion: false, grid, sealStartSec: [], metresPerUnit: 1 });
     expect(props.update(frame())).toHaveLength(0);
-    expect(props.drawnCrumbs.some((d) => d.id === k.id)).toBe(true);
+    expect(drawnCrumbs(props).some((d) => d.id === k.id)).toBe(true);
     // Out of range: hidden, no pop.
     expect(props.update(frame({ x: k.x + 100, y: 1, z: k.z }))).toHaveLength(0);
-    expect(props.drawnCrumbs.some((d) => d.id === k.id)).toBe(false);
+    expect(drawnCrumbs(props).some((d) => d.id === k.id)).toBe(false);
     props.update(frame());
     // Scrubbed clean while shown: one pop at its cell, and it is gone.
     const cell = Math.floor(k.z / CELL_SIZE) * W + Math.floor(k.x / CELL_SIZE);
@@ -423,7 +436,7 @@ describe('G3.2 the drawn props', () => {
     const pops = props.update(frame()).slice();
     expect(pops.map((q) => q.id)).toEqual([k.id]);
     expect(pops[0].cell).toBe(cell);
-    expect(props.drawnCrumbs.some((d) => d.id === k.id)).toBe(false);
+    expect(drawnCrumbs(props).some((d) => d.id === k.id)).toBe(false);
     expect(props.update(frame())).toHaveLength(0);
     // Leaving the cab (the city going) hides them all without a pop.
     density.fill(1);
@@ -454,12 +467,12 @@ describe('G3.2 crumb cap', () => {
     // The nearest 12 not dirty enough to show (but not clean): the next CRUMB_CAP are shown.
     for (const k of crumbs.slice(0, 12)) density[cellOf(k)] = CRUMB_SHOW_DENSITY - 0.1;
     expect(props.update(frame())).toHaveLength(0);
-    const first = new Set(props.drawnCrumbs.filter((d) => d.kind === 'crumbCubes').map((d) => d.id));
+    const first = new Set(drawnCrumbs(props).filter((d) => d.kind === 'crumbCubes').map((d) => d.id));
     expect(first.size).toBe(CRUMB_CAP);
     // The near ones turn dirty: they take the cap, the farthest shown are pushed out, their cells still dirty.
     for (const k of crumbs.slice(0, 12)) density[cellOf(k)] = 1;
     expect(props.update(frame())).toHaveLength(0);
-    const now = new Set(props.drawnCrumbs.filter((d) => d.kind === 'crumbCubes').map((d) => d.id));
+    const now = new Set(drawnCrumbs(props).filter((d) => d.kind === 'crumbCubes').map((d) => d.id));
     expect(now.size).toBe(CRUMB_CAP);
     const evicted = [...first].filter((id) => !now.has(id));
     expect(evicted.length).toBe(12);

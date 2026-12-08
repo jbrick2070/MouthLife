@@ -396,5 +396,38 @@ describe('G3.4 mound variety and the far sink', () => {
     const frag = (m.mesh.material as THREE.ShaderMaterial).fragmentShader;
     expect(frag).not.toMatch(/discard/);
     expect(frag).toContain(`mix(${MOUND_COLLAR.dark.toFixed(2)}, 1.0, smoothstep(0.0, ${MOUND_COLLAR.top.toFixed(2)}, vLumpY))`);
+    expect(m.mesh.count).toBe(256); // cap-limited edge
+
+    // Ordinary edge (under the 256 cap: sparse strip near the board's corner, so edgeM stays at MOUND_RADIUS_M = 12 m).
+    const ord = grid(0);
+    for (let x = 0; x < 16; x++) {
+      for (let z = 0; z < 4; z++) {
+        const gx = Math.floor(x / 0.25);
+        const gz = Math.floor(z / 0.25);
+        for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 4; dx++) ord.density[(gz + dy) * ord.gridW + (gx + dx)] = 0.8;
+      }
+    }
+    const mOrd = new PlaqueMounds();
+    mOrd.update({ grid: ord, eye: { x: 1, z: 1 }, metresPerUnit: 1, terrainY: flat, inCab: true });
+    expect(mOrd.mesh.count).toBeGreaterThan(10);
+    expect(mOrd.mesh.count).toBeLessThan(256);
+    const ordLook = mOrd.mesh.geometry.getAttribute('aMound') as THREE.InstancedBufferAttribute;
+    let sawFade = false;
+    for (let i = 0; i < mOrd.mesh.count; i++) {
+      mOrd.mesh.getMatrixAt(i, mat);
+      mat.decompose(pos, q, scale);
+      const d = Math.hypot(pos.x - 1, pos.z - 1);
+      const expected = moundLook(d, MOUND_RADIUS_M, lookOut());
+      expect(ordLook.getY(i)).toBeCloseTo(expected.fade, 5);
+      if (d > MOUND_RADIUS_M - 1.5 && d < MOUND_RADIUS_M - 0.1) {
+        sawFade = true;
+        expect(expected.fade).toBeGreaterThan(0);
+        expect(expected.fade).toBeLessThan(1);
+        expect(scale.z).toBeCloseTo(size.radius * expected.fade, 4);
+      }
+    }
+    expect(sawFade).toBe(true);
+    m.dispose();
+    mOrd.dispose();
   });
 });

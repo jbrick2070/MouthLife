@@ -73,9 +73,9 @@ describe('enamel street patch: anchor guard', () => {
     const blocks = ENAMEL_STREET_PATCHES.slice(2).filter((p) => p.name !== 'light pool' && p.name !== 'pool ambient').map((p) => `${p.before ?? ''}${p.after ?? ''}`);
     for (const b of blocks) expect(b).toMatch(/if \(qs(Near|Ground) > 0\.0\)/);
     const pool = ENAMEL_STREET_PATCHES.find((p) => p.name === 'light pool')!;
-    expect(pool.after).toContain('if (uQuestStreet > 0.5 && uDetail > 0 && uGlobalSmoothnessOverride < 0.0 && uQuestLook.x > 0.5)');
+    expect(pool.after).toContain('if (uQuestStreet > 0.5 && uDetail > 0 && uGlobalSmoothnessOverride < 0.0 && uQuestLook.x > 0.1)');
     expect(pool.before!.replace(/\/\/.*$/gm, '').trim()).toBe('vec3 qsUnlit = baseColor;');
-    expect(pool.after).toContain('qsPoolOn = 1.0;');
+    expect(pool.after).toContain('qsPoolOn = uQuestLook.x > 0.5 ? 1.0 : 0.0;');
     // The pool's ambient is on the finished colour, only where the pool's gate set qsPoolOn.
     const ambient = ENAMEL_STREET_PATCHES.find((p) => p.name === 'pool ambient')!;
     expect(ambient.anchor).toBe('gl_FragColor = vec4(filmTone(baseColor), 1.0);');
@@ -99,6 +99,8 @@ describe('enamel street patch: anchor guard', () => {
     expect([u.uQuestLook.value.x, u.uQuestLook.value.y, u.uQuestLook.value.z]).toEqual([1, 0, 0]);
     setStreetLamp(u, { x: 3, z: 4, heading: 0 }, 'g2', true);
     expect([u.uQuestLook.value.x, u.uQuestLook.value.y, u.uQuestLook.value.z]).toEqual([0, 0, 1]);
+    setStreetLamp(u, { x: 3, z: 4, heading: 0 }, 'control', true);
+    expect([u.uQuestLook.value.x, u.uQuestLook.value.y, u.uQuestLook.value.z]).toEqual([0.25, 0, 1]);
     setStreetScale(u, 0.5);
     expect(u.uQuestLook.value.w).toBe(0.5);
     // The ambient change is about 10% dimmer by luminance, and cooler (blue kept most).

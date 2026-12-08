@@ -250,6 +250,7 @@ export function propMatcapTexture(pixels: () => Uint8Array, make: (p: Uint8Array
 const tmpM = new THREE.Matrix4();
 const tmpQ = new THREE.Quaternion();
 const tmpV = new THREE.Vector3();
+const tmpN = new THREE.Vector3();
 const tmpS = new THREE.Vector3();
 const tmpC = new THREE.Color();
 const UP = new THREE.Vector3(0, 1, 0);
@@ -289,11 +290,9 @@ export class StreetProps {
   readonly lit: boolean[];
   readonly bulbCentres: THREE.Vector3[];
   /** Crumbs shown now (placed index), and the pops the last update() returned. */
-  private shownCrumbs = new Set<number>();
+  shownCrumbs = new Set<number>();
+  private spareCrumbs = new Set<number>();
   private readonly pops: CrumbPop[] = [];
-  /** The full index array of the static batch, and the active one drawn (omit() compacts it). */
-  private readonly fullIndex: Uint16Array | Uint32Array | null = null;
-  private omitted: string | null = null;
   private readonly shadowSlots: number;
   private readonly staticShadowCount: number;
   /** Seal glints still to fire: lamp index and when. */
@@ -301,8 +300,8 @@ export class StreetProps {
   private sealSeen: (number | undefined)[] = [];
   private starsDirty = true;
   private hoverBase = 0;
-  /** The most crumbs shown at once (both shapes; the hook reads it). */
-  maxCrumbs = 0;
+  private readonly litIdx: number[] = [];
+  private readonly crumbPickPool: Array<{ i: number; d2: number }> = [];
 
   constructor(
     readonly cartridge: WorldCartridge,
@@ -336,7 +335,6 @@ export class StreetProps {
     if (lm && lmGeo && !(lm.hoverY! > 0)) parts.push({ geo: lmGeo, matrix: propMatrix(lm), p: lm });
     if (parts.length > 0) {
       const merged = this.merge(parts);
-      this.fullIndex = (merged.getIndex()!.array as Uint16Array | Uint32Array).slice();
       this.batch = new THREE.Mesh(merged, this.material);
       this.batch.name = 'quest-prop-batch';
       this.group.add(this.batch);
@@ -526,36 +524,6 @@ export class StreetProps {
     return g;
   }
 
-  /** Draws every placed object but `id` (null: all of them): the active index range is compacted, so the triangles submitted drop with it. */
-  omit(id: string | null): boolean {
-    if (!this.batch || !this.fullIndex) return id === null;
-    if (id !== null && !this.objects.some((o) => o.id === id)) return false;
-    this.omitted = id;
-    const index = this.batch.geometry.getIndex()!;
-    const out = index.array as Uint16Array | Uint32Array;
-    let n = 0;
-    for (const o of this.objects) {
-      if (o.id === id) continue;
-      out.set(this.fullIndex.subarray(o.start, o.start + o.count), n);
-      n += o.count;
-    }
-    this.batch.geometry.setDrawRange(0, n);
-    index.needsUpdate = true;
-    return true;
-  }
-
-  get omittedId(): string | null {
-    return this.omitted;
-  }
-
-  /** The triangles the static batch submits now (per eye). */
-  get batchTriangles(): number {
-    if (!this.batch) return 0;
-    const r = this.batch.geometry.drawRange;
-    const n = this.batch.geometry.getIndex()!.count;
-    return Math.min(n, r.count === Infinity ? n : r.count) / 3;
-  }
-
   /** In the cab or not (hidden at the table). */
   setCab(cab: boolean, metresPerUnit: number): void {
     this.group.visible = cab;
@@ -569,7 +537,8 @@ export class StreetProps {
     for (let k = 0; k < count; k++) {
       const a = (k / count) * Math.PI * 2 + 0.6;
       const r = k === 0 ? 0 : spread;
-      const lift = GLINT.liftMin + ((GLINT.liftMax - GLINT.liftMin) * ((k * 7) % count)) / Math.max(1, count - 1);
+      // The middle hero star floats highest so it reads clearly over the popped cell; the outer ring varies below it.
+      const lift = k === 0 ? GLINT.liftMax : GLINT.liftMin + ((GLINT.liftMax - 0.07 - GLINT.liftMin) * ((k * 7) % Math.max(1, count - 1))) / Math.max(1, count - 2);
       this.addGlint({ owner, group: 'glint', billboard: true, birthSec: nowSec, lifeSec: GLINT.lifeSec, x: x + Math.cos(a) * r, y: groundY + lift, z: z + Math.sin(a) * r, radius: GLINT.radius * (k === 0 ? 1.15 : 0.85), color });
     }
   }
@@ -650,6 +619,7 @@ export class StreetProps {
       }
     }
     if (bulbsDirty && this.bulbs.instanceColor) this.bulbs.instanceColor.needsUpdate = true;
+    if (f.reducedMotion) this.pending.length = 0;
     // The seal's glints run from lamp to lamp.
     if (this.pending.length) {
       const due = this.pending.filter((p) => f.nowSec >= p.atSec);
@@ -729,11 +699,13 @@ export class StreetProps {
       if (d2 <= r2 && cell >= 0 && f.grid.density[cell] < CLEAN_THRESHOLD) this.pops.push({ id: c.id, cell, x: c.x, y: c.y, z: c.z });
     }
     // Shown now: in range, dirty enough (hysteresis), nearest CRUMB_CAP per shape.
-    const next = new Set<number>();
+    const next = this.spareCrumbs;
+    next.clear();
     let shadowN = this.staticShadowCount;
     for (const kind of ['crumbCubes', 'crumbSweet'] as const) {
       const pick = this.crumbPick;
       pick.length = 0;
+      let poolN = 0;
       for (let i = 0; i < crumbs.length; i++) {
         const c = crumbs[i];
         if (c.kind !== kind) continue;
@@ -743,7 +715,11 @@ export class StreetProps {
         if (cell < 0) continue;
         const d = f.grid.density[cell];
         if (d < (this.shownCrumbs.has(i) ? CLEAN_THRESHOLD : CRUMB_SHOW_DENSITY)) continue;
-        pick.push({ i, d2 });
+        const entry = this.crumbPickPool[poolN] ?? (this.crumbPickPool[poolN] = { i: 0, d2: 0 });
+        entry.i = i;
+        entry.d2 = d2;
+        pick.push(entry);
+        poolN++;
       }
       if (pick.length > CRUMB_CAP) {
         pick.sort((a, b) => a.d2 - b.d2);
@@ -755,7 +731,7 @@ export class StreetProps {
         mesh.setMatrixAt(k, crumbMatrix(c, tmpM));
         next.add(pick[k].i);
         const s = 0.24 * c.scale;
-        this.shadows.setMatrixAt(shadowN++, tmpM.compose(tmpV.set(c.x, c.y + SHADOW.lift, c.z), tmpQ.setFromUnitVectors(UP, tmpS.set(c.normal.x, c.normal.y, c.normal.z)), tmpS.set(s, 1, s)));
+        this.shadows.setMatrixAt(shadowN++, tmpM.compose(tmpV.set(c.x, c.y + SHADOW.lift, c.z), tmpQ.setFromUnitVectors(UP, tmpN.set(c.normal.x, c.normal.y, c.normal.z)), tmpS.set(s, 1, s)));
       }
       mesh.count = pick.length;
       mesh.visible = pick.length > 0;
@@ -766,23 +742,16 @@ export class StreetProps {
     this.shadows.visible = shadowN > 0;
     this.shadows.instanceMatrix.needsUpdate = true;
     if (shadowN > 0) this.shadows.computeBoundingSphere();
+    this.spareCrumbs = this.shownCrumbs;
     this.shownCrumbs = next;
-    this.maxCrumbs = Math.max(this.maxCrumbs, next.size);
-  }
-
-  /** The crumbs drawn now (placed index, id and where). */
-  get drawnCrumbs(): Array<{ id: string; kind: string; x: number; y: number; z: number }> {
-    return [...this.shownCrumbs].map((i) => {
-      const c = this.placed.crumbs[i];
-      return { id: c.id, kind: c.kind, x: c.x, y: c.y, z: c.z };
-    });
   }
 
   /** Lit bulbs as halos for the cab's halo batch (world centres), nearest first, at most `max`. */
   litHalos(eye: THREE.Vector3, max: number, out: Array<{ centre: THREE.Vector3; radius: number; color: THREE.Color }>): number {
     if (!this.group.visible) return 0;
-    const idx: number[] = [];
-    for (let i = 0; i < this.lit.length; i++) if (this.lit[i] && this.omitted !== this.placed.lamps[i].id) idx.push(i);
+    const idx = this.litIdx;
+    idx.length = 0;
+    for (let i = 0; i < this.lit.length; i++) if (this.lit[i]) idx.push(i);
     idx.sort((a, b) => this.bulbCentres[a].distanceToSquared(eye) - this.bulbCentres[b].distanceToSquared(eye));
     const n = Math.min(max, idx.length, out.length);
     for (let k = 0; k < n; k++) {
@@ -814,6 +783,56 @@ export class StreetProps {
     this.stars.dispose();
     for (const m of this.materials) m.dispose();
   }
+}
+
+/**
+ * Test-only helpers (standalone so Vite tree-shakes them out of the shipping Quest build when called
+ * only inside `if (TEST_HOOKS)`). Each batch's original index array is snapshotted lazily on first omit.
+ */
+const omitState = new WeakMap<StreetProps, { fullIndex: Uint16Array | Uint32Array; omitted: string | null }>();
+
+/** Draws every placed object of `props.batch` except `id` (null: all), compacting the active index range. */
+export function omitBatchObject(props: StreetProps, id: string | null): boolean {
+  if (!props.batch) return id === null;
+  if (id !== null && !props.objects.some((o) => o.id === id)) return false;
+  const index = props.batch.geometry.getIndex()!;
+  let st = omitState.get(props);
+  if (!st) {
+    st = { fullIndex: (index.array as Uint16Array | Uint32Array).slice(), omitted: null };
+    omitState.set(props, st);
+  }
+  st.omitted = id;
+  const out = index.array as Uint16Array | Uint32Array;
+  let n = 0;
+  for (const o of props.objects) {
+    if (o.id === id) continue;
+    out.set(st.fullIndex.subarray(o.start, o.start + o.count), n);
+    n += o.count;
+  }
+  props.batch.geometry.setDrawRange(0, n);
+  index.needsUpdate = true;
+  return true;
+}
+
+/** The placed object currently omitted from `props.batch`, or null. */
+export function omittedBatchId(props: StreetProps): string | null {
+  return omitState.get(props)?.omitted ?? null;
+}
+
+/** The triangles `props.batch` submits now (per eye). */
+export function batchTriangles(props: StreetProps): number {
+  if (!props.batch) return 0;
+  const r = props.batch.geometry.drawRange;
+  const n = props.batch.geometry.getIndex()!.count;
+  return Math.min(n, r.count === Infinity ? n : r.count) / 3;
+}
+
+/** The crumbs `props` is drawing now (id, kind and world position). */
+export function drawnCrumbs(props: StreetProps): Array<{ id: string; kind: string; x: number; y: number; z: number }> {
+  return [...props.shownCrumbs].map((i) => {
+    const c = props.placed.crumbs[i];
+    return { id: c.id, kind: c.kind, x: c.x, y: c.y, z: c.z };
+  });
 }
 
 /** Kit shapes in use, for the ledger: kind and triangles per instance. */

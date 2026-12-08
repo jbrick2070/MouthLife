@@ -62,8 +62,8 @@ import { BEACON, BEAM_CORNERS, BEAMS, beaconStrength } from './stage/skyLife';
 import { MOUND_CAP } from './stage/mounds';
 import { loadPropAssets, propAssetsNow } from './stage/propAssets';
 import { GATE_STAR, landmarkCorners } from './stage/propPlacement';
-import { propMatrix, STAR_CAP } from './stage/streetProps';
-import { MOTE_CAP } from './stage/ambientMotes';
+import { batchTriangles, drawnCrumbs, omitBatchObject, omittedBatchId, propMatrix, STAR_CAP } from './stage/streetProps';
+import { drawnMotes, MOTE_CAP } from './stage/ambientMotes';
 import { instancedStandIn, prewarm, type PrewarmResult } from './stage/prewarm';
 import { FUTURE_CITY } from './testCity';
 import { beginXrSession, DEFAULT_GRAPHICS, nextDetail, nextFramebufferScale, type QuestGraphics } from './xrGraphics';
@@ -367,9 +367,9 @@ export interface QuestTestHook {
    */
   sealFixture(district: number, on: boolean): void;
   /** Test only: sets one plaque cell's density (the sim held), so a crumb or mound on it crosses the real clean threshold. */
-  setCellDensity(cell: number, density: number): void;
+  setPlaqueCell(cell: number, density: number): void;
   /** Test only: the cab street's light pool: 'g2' (A, the accepted G2 lighting), 'ambient' (B) or 'pool' (C, as shipped). */
-  lightPoolLook(look: 'g2' | 'ambient' | 'pool'): void;
+  lightPoolLook(look: 'g2' | 'control' | 'ambient' | 'pool'): void;
   /** Test only: the near street's quieter dense plaque on (as shipped) or off. */
   quietPlaqueLook(on: boolean): void;
   /** G3.3: the ambient motes and bubbles as drawn: shown, the cap, and each live point (cartridge units, degrees across). */
@@ -397,7 +397,7 @@ export interface QuestPropState {
 /** The entity batches the cab's near fade patches (closeUp.ts): each can be hidden and its instances read. */
 export type QuestFadeBatch = (typeof NEAR_FADE_LIT)[number] | (typeof NEAR_FADE_BASIC)[number];
 /** The layers the test hook can hide. */
-export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | 'cabLamps' | 'cabHalos' | 'cabControls' | 'gumSurface' | 'ridgeSurface' | 'cabSkyDome' | 'cabSkyStars' | 'cabSkyArt' | 'skyHaze' | 'districtGlow' | 'skyBeacons' | 'skyBeams' | 'skyRibbon' | 'g3Batch' | 'g3Hover' | 'g3Bulbs' | 'g3Crumbs' | 'g3Shadows' | 'g3Stars' | 'g3KerbHalos' | 'g3Motes' | QuestFadeBatch;
+export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | 'cabLamps' | 'cabHalos' | 'cabControls' | 'gumSurface' | 'ridgeSurface' | 'cabSkyDome' | 'cabSkyStars' | 'cabSkyArt' | 'skyHaze' | 'districtGlow' | 'skyBeacons' | 'skyBeams' | 'skyRibbon' | 'g3Batch' | 'g3Hover' | 'g3Bulbs' | 'g3Crumbs' | 'g3Shadows' | 'g3Stars' | 'g3KerbHalos' | 'g3Motes' | 'wakeRings' | QuestFadeBatch;
 
 export interface QuestCabState {
   /** The seat's eye (cartridge units) and the cab's heading (sim convention) with its forward vector. */
@@ -2491,6 +2491,7 @@ if (TEST_HOOKS) {
         g3Shadows: propMeshes((p) => [p.shadows]),
         g3Stars: propMeshes((p) => [p.stars]),
         g3Motes: [stage.motes.points],
+        wakeRings: [(stage.entities as unknown as { wakeRingInst: THREE.Object3D }).wakeRingInst],
       }[name as string] ?? [(stage.entities as unknown as Record<QuestFadeBatch, THREE.Object3D>)[name as QuestFadeBatch]];
       const h = q3bLog.hidden.get(name);
       if (on && !h) q3bLog.hidden.set(name, { objects, was: objects.map((o) => o.visible) });
@@ -2704,8 +2705,8 @@ if (TEST_HOOKS) {
       const lm = P.landmark;
       return {
         shown: p.group.visible,
-        batchTriangles: p.batchTriangles,
-        omitted: p.omittedId,
+        batchTriangles: batchTriangles(p),
+        omitted: omittedBatchId(p),
         objects: p.objects.map((o) => {
           const c = new THREE.Vector3().setFromMatrixPosition(o.matrix);
           return { id: o.id, kind: o.kind, district: o.district, triangles: o.count / 3, centre: v3(c), top: c.y };
@@ -2714,7 +2715,7 @@ if (TEST_HOOKS) {
         gates: P.gates.map((g) => ({ id: g.id, district: g.district, x: g.x, z: g.z, yaw: g.yaw, scale: g.scale, front: gateStar(g, GATE_STAR.z + 0.01, 0), rear: gateStar(g, GATE_STAR.rearZ - 0.01, Math.PI) })),
         landmark: lm ? { id: lm.id, asset: lm.asset!, x: lm.x, y: lm.y + (lm.hoverY ?? 0), z: lm.z, yaw: lm.yaw, scale: lm.scale, hover: p.hover !== null, corners: landmarkCorners({ asset: lm.asset!, x: lm.x, z: lm.z, yaw: lm.yaw, scale: lm.scale } as Parameters<typeof landmarkCorners>[0]).map(([x, z]) => world(x, lm.y, z)) } : null,
         pylons: P.pylons.map((y) => ({ id: y.id, gold: y.gold === true, x: y.x, z: y.z, height: y.height ?? 0 })),
-        crumbs: p.drawnCrumbs.map((c) => {
+        crumbs: drawnCrumbs(p).map((c) => {
           const gx = Math.floor(c.x / CELL_SIZE);
           const gz = Math.floor(c.z / CELL_SIZE);
           return { ...c, cell: gz * city.session.grid.gridW + gx };
@@ -2727,7 +2728,7 @@ if (TEST_HOOKS) {
       };
     },
     omitProp(id: string | null) {
-      return stage.city?.props?.omit(id) ?? false;
+      return stage.city?.props ? omitBatchObject(stage.city.props, id) : false;
     },
     sealFixture(district: number, on: boolean) {
       const session = stage.city?.session;
@@ -2736,17 +2737,17 @@ if (TEST_HOOKS) {
     },
     get moteState() {
       const shown = stage.motes.points.visible;
-      return { shown, cap: MOTE_CAP, points: shown ? stage.motes.drawn(eye, renderNowSec) : [] };
+      return { shown, cap: MOTE_CAP, points: shown ? drawnMotes(stage.motes, eye, renderNowSec) : [] };
     },
-    lightPoolLook(look: 'g2' | 'ambient' | 'pool') {
+    lightPoolLook(look: 'g2' | 'control' | 'ambient' | 'pool') {
       stage.lightPool = look;
     },
     quietPlaqueLook(on: boolean) {
       stage.quietPlaque = on;
     },
-    setCellDensity(cell: number, density: number) {
+    setPlaqueCell(cell: number, density: number) {
       const grid = stage.city?.session.grid;
-      if (!grid || cell < 0 || cell >= grid.density.length) throw new Error(`setCellDensity: no cell ${cell}`);
+      if (!grid || cell < 0 || cell >= grid.density.length) throw new Error(`setPlaqueCell: no cell ${cell}`);
       grid.density[cell] = density;
       grid.textureDirty = true;
     },

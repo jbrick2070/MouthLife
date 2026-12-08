@@ -100,8 +100,8 @@ export const LANDMARKS: Readonly<Record<string, LandmarkSpot>> = {
   world_2: { asset: 'neworleans_riverboat', x: 6, z: 20.5, yaw: 1.3, pitch: 0, hoverY: 0, scale: 0.55 },
   // By the south kerb, 30° to the shore street.
   world_4: { asset: 'accra_canoe', x: 23.5, z: 25, yaw: -0.52, pitch: 0, hoverY: 0, scale: 0.5 },
-  // Over the cupola deck's south side, hovering 3 m up.
-  world_5: { asset: 'aurora_satellite', x: 18, z: 24.5, yaw: -0.4, pitch: 0.12, hoverY: 3, scale: 0.6 },
+  // Over the cupola deck's south side, hovering 3 m up, face turned north toward the route.
+  world_5: { asset: 'aurora_satellite', x: 18, z: 24.5, yaw: Math.PI - 0.4, pitch: 0.12, hoverY: 3, scale: 0.6 },
 };
 
 export type PropKind = 'lamp' | 'gate' | 'crumbCubes' | 'crumbSweet' | 'pylon' | 'landmark';
