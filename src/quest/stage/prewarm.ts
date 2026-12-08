@@ -11,9 +11,14 @@
 
 import * as THREE from 'three';
 
+/** The renderer's parts a prewarm uses: compile, its per-material state (each material's program), and texture upload. */
+export type PrewarmRenderer = Pick<THREE.WebGLRenderer, 'compile' | 'initTexture'> & {
+  properties: { get(material: THREE.Material): unknown };
+};
+
 /** What one prewarm does: the scene and camera it compiles for, and when it is out of date. */
 export interface PrewarmJob {
-  renderer: Pick<THREE.WebGLRenderer, 'compileAsync' | 'initTexture'>;
+  renderer: PrewarmRenderer;
   scene: THREE.Object3D;
   camera: THREE.Camera;
   /**
@@ -79,6 +84,29 @@ export function textureReady(t: THREE.Texture): boolean {
 }
 
 /**
+ * three.js r174's compileAsync, made safe for a city that goes while it waits: compiles `scene` (lit by
+ * `target`, if given) and polls every 10 ms until each material's program is ready. compileAsync reads
+ * `currentProgram.isReady()` of every material it compiled, but a material disposed meanwhile (the city
+ * changed during a parallel compile) has no program left, and the throw inside its timer was a page error
+ * (seen once in the smoke's city-hopping G2 pictures). Here a material with no program has nothing to wait
+ * for, and a stale job stops waiting.
+ */
+export function compileAndWait(renderer: PrewarmRenderer, scene: THREE.Object3D, camera: THREE.Camera, target: THREE.Scene | null, current: () => boolean): Promise<void> {
+  const materials = renderer.compile(scene, camera, target);
+  return new Promise((resolve) => {
+    const check = () => {
+      for (const m of materials) {
+        const program = (renderer.properties.get(m) as { currentProgram?: { isReady(): boolean } }).currentProgram;
+        if (!program || program.isReady()) materials.delete(m);
+      }
+      if (materials.size === 0 || !current()) resolve();
+      else setTimeout(check, 10);
+    };
+    check();
+  });
+}
+
+/**
  * Compiles every program the scene (and the job's stand-ins) will need for `camera`, waits for them to
  * be ready (parallel compile where the browser has it), then uploads every ready texture. Returns
  * 'stale' as soon as the job is out of date; a stale job uploads nothing.
@@ -91,8 +119,8 @@ export async function prewarm(job: PrewarmJob): Promise<PrewarmResult> {
     if (stand) for (const o of stand.objects) group.add(o);
     // The stand-ins compile with the scene's lights (targetScene), outside the scene. The scene's own
     // compile is synchronous, so this await can never leave anything shown or hidden in between.
-    const waits: Promise<unknown>[] = [renderer.compileAsync(scene, camera)];
-    if (stand && stand.objects.length > 0) waits.push(renderer.compileAsync(group, camera, scene as THREE.Scene));
+    const waits: Promise<unknown>[] = [compileAndWait(renderer, scene, camera, null, job.current)];
+    if (stand && stand.objects.length > 0) waits.push(compileAndWait(renderer, group, camera, scene as THREE.Scene, job.current));
     await Promise.all(waits);
     if (!job.current()) return 'stale';
     const textures = materialTextures(scene);

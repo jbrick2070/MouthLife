@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { instancedStandIn, materialTextures, prewarm, textureReady } from '../src/quest/stage/prewarm';
+import { compileAndWait, instancedStandIn, materialTextures, prewarm, textureReady } from '../src/quest/stage/prewarm';
 
 // G1.1 (src/quest/stage/prewarm.ts): the city's programs compiled and its textures uploaded before
 // they are first seen. Nothing is made visible to do it; stand-ins for later looks compile against the
@@ -19,13 +19,14 @@ function fakeRenderer(onCompile?: () => void) {
   return {
     compiled,
     uploaded,
-    compileAsync(scene: THREE.Object3D, _camera: THREE.Camera, target: THREE.Object3D | null = null) {
+    compile(scene: THREE.Object3D, _camera: THREE.Camera, target: THREE.Scene | null = null) {
       const visible: boolean[] = [];
       scene.traverse((o) => visible.push(o.visible));
       compiled.push({ scene, target, visible });
       onCompile?.();
-      return Promise.resolve(scene);
+      return new Set<THREE.Material>();
     },
+    properties: { get: () => ({}) },
     initTexture(t: THREE.Texture) {
       uploaded.push(t);
     },
@@ -90,6 +91,25 @@ describe('the prewarm', () => {
     expect(result).toBe('stale');
     expect(r.uploaded).toHaveLength(0);
     expect(disposed).toBe(1);
+  });
+
+  it('waits for each compiled program to be ready, and not for a material disposed meanwhile (no program left)', async () => {
+    const [slow, gone] = [new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial()];
+    let polls = 0;
+    const state = new Map<THREE.Material, { currentProgram?: { isReady(): boolean } }>([
+      [slow, { currentProgram: { isReady: () => ++polls >= 3 } }],
+      // three.js forgets a disposed material's state: a fresh, empty one comes back (compileAsync threw here).
+      [gone, {}],
+    ]);
+    const r = { compile: () => new Set<THREE.Material>([slow, gone]), properties: { get: (m: THREE.Material) => state.get(m)! }, initTexture: () => undefined };
+    await compileAndWait(r, new THREE.Scene(), new THREE.PerspectiveCamera(), null, () => true);
+    expect(polls).toBe(3);
+    // A stale job stops waiting at the next poll.
+    let live = true;
+    const never = { compile: () => new Set<THREE.Material>([slow]), properties: { get: () => ({ currentProgram: { isReady: () => false } }) }, initTexture: () => undefined };
+    const done = compileAndWait(never, new THREE.Scene(), new THREE.PerspectiveCamera(), null, () => live);
+    live = false;
+    await done;
   });
 
   it('knows a ready texture: painted, sized, not a render target', () => {
