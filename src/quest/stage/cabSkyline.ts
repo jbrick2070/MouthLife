@@ -56,6 +56,25 @@ export const CAB_SKYLINE_PLACE = {
   propDepth: 0.12,
 } as const;
 
+/**
+ * G3 (Neon 8): the blocks' depth, baked into their vertex colours (Quest only; the backdrop's borrowed
+ * materials already read vertex colours and are left as they are): a vertical facade gradient (each
+ * block's colour times `foot` at its foot, rising to `top` at its top) and the back row lerped `backMix`
+ * of the way toward the city's horizon glow, so it reads as further away.
+ */
+export const CAB_SKYLINE_DEPTH = { foot: 0.8, top: 1.04, backMix: 0.22 } as const;
+
+/** A block's colour tone at drawing height y (in place). */
+type Tone = (c: THREE.Color, y: number) => void;
+
+/** CAB_SKYLINE_DEPTH on one colour (in place): `t` is the height up the block (0 foot, 1 top), `back` the back row. */
+export function skylineTone(c: THREE.Color, t: number, back: boolean, horizon: THREE.Color): THREE.Color {
+  const D = CAB_SKYLINE_DEPTH;
+  c.multiplyScalar(D.foot + (D.top - D.foot) * Math.max(0, Math.min(1, t)));
+  if (back) c.lerp(horizon, D.backMix);
+  return c;
+}
+
 interface Bucket {
   positions: number[];
   colors: number[];
@@ -125,11 +144,12 @@ function outline(tris: number[]): Array<[number, number, number, number]> {
 }
 
 /** A flat piece at depth z (lights, skies): its triangles as drawn. */
-function addFlat(b: Bucket, piece: SkylinePiece, map: (x: number, y: number) => [number, number], z: number, origin: THREE.Vector3): void {
+function addFlat(b: Bucket, piece: SkylinePiece, map: (x: number, y: number) => [number, number], z: number, origin: THREE.Vector3, tone?: Tone): void {
   for (let i = 0; i < piece.tris.length; i += 2) {
     const [X, Y] = map(piece.tris[i], piece.tris[i + 1]);
     b.positions.push(X - origin.x, Y - origin.y, z - origin.z);
     shade(piece, piece.tris[i + 1], foot);
+    tone?.(foot, piece.tris[i + 1]);
     b.colors.push(foot.r, foot.g, foot.b);
   }
 }
@@ -142,8 +162,9 @@ function addBlock(
   zBack: number,
   zFront: number,
   origin: THREE.Vector3,
+  tone?: Tone,
 ): void {
-  addFlat(b, piece, map, zFront, origin);
+  addFlat(b, piece, map, zFront, origin, tone);
   for (const [ax, ay, bx, by] of outline(piece.tris)) {
     const [AX, AY] = map(ax, ay);
     const [BX, BY] = map(bx, by);
@@ -151,15 +172,18 @@ function addBlock(
     // Roofs and ledges (flat edges) catch the sky's light; upright walls are in shade.
     const flatness = Math.abs(BX - AX) / len;
     const k = 0.58 + 0.5 * flatness;
-    const ca = shade(piece, ay, foot).multiplyScalar(k).clone();
+    const ca = shade(piece, ay, foot).multiplyScalar(k);
+    tone?.(ca, ay);
+    const cA = ca.clone();
     const cb = shade(piece, by, foot).multiplyScalar(k);
+    tone?.(cb, by);
     const quad: Array<[number, number, number, THREE.Color]> = [
-      [AX, AY, zFront, ca],
+      [AX, AY, zFront, cA],
       [BX, BY, zFront, cb],
       [BX, BY, zBack, cb],
-      [AX, AY, zFront, ca],
+      [AX, AY, zFront, cA],
       [BX, BY, zBack, cb],
-      [AX, AY, zBack, ca],
+      [AX, AY, zBack, cA],
     ];
     for (const [x, y, z, c] of quad) {
       b.positions.push(x - origin.x, y - origin.y, z - origin.z);
@@ -305,6 +329,16 @@ export class CabSkyline {
       return p.order;
     };
 
+    // G3: each block's facade gradient, and the back row toward the horizon glow.
+    const horizon = new THREE.Color(cartridge.palette.skyHorizonHex);
+    const toneOf = (p: SkylinePiece): Tone => {
+      const span = skylinePieceSpanY(p);
+      const back = rowOf(p.order).back === P.backRowZ;
+      return (c, y) => {
+        skylineTone(c, (y - span.minY) / Math.max(1e-6, span.maxY - span.minY), back, horizon);
+      };
+    };
+
     // 3. The cab's own buckets, keyed as the backdrop's, so each gets that bucket's material.
     const cab = new Map<BucketKey, Bucket>();
     const bucket = (k: BucketKey) => {
@@ -324,7 +358,7 @@ export class CabSkyline {
       const k = keyOf(p, i);
       const origin = p.group > 0 ? rests[p.group - 1] : zero;
       if (!p.light) {
-        addBlock(bucket(k), p, map, rowOf(p.order).back, frontOf(p.order), origin);
+        addBlock(bucket(k), p, map, rowOf(p.order).back, frontOf(p.order), origin, toneOf(p));
         // A standing block's front face, where its foot is (the moving groups and anything above the
         // feet left out): the haze's foot band runs along these.
         const b = piecesBox(p);

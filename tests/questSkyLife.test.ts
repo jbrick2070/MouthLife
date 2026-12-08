@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { cityArtForHost } from '../src/config/citySkylines';
 import { CitySkylineBackdrop } from '../src/engine/render/CitySkylineBackdrop';
-import { BEACON_SLOTS, CabLamps, HALO_CORE, HALO_TAIL, LAMP_ORDER, type BeaconHalo } from '../src/quest/cockpit/cabLamps';
+import { BEACON_SLOTS, KERB_HALO_SLOTS, CabLamps, HALO_CORE, HALO_TAIL, LAMP_ORDER, type BeaconHalo } from '../src/quest/cockpit/cabLamps';
 import { CAB_SKYLINE_PLACE, CabSkyline, tallestRoofs, type SkylineRoof } from '../src/quest/stage/cabSkyline';
 import { BARE_ANCHORS, BEACON, BEAM_CORNER_ALONG, BEAM_CORNER_SIDE, BEAM_CORNERS, BEAM_LOOK, BEAMS, beaconAnchors, beaconStrength, beamAxis, beamAxisInto, beamTilt, buildSearchlights } from '../src/quest/stage/skyLife';
 import { FUTURE_CITY } from '../src/quest/testCity';
@@ -113,9 +113,9 @@ describe('beacons: in the cab’s halo batch', () => {
 
   it('adds the beacon slots after the six lamps, with their own falloff', () => {
     const lamps = new CabLamps();
-    expect(lamps.halos.count).toBe(LAMP_ORDER.length + BEACON_SLOTS);
+    expect(lamps.halos.count).toBe(LAMP_ORDER.length + BEACON_SLOTS + KERB_HALO_SLOTS);
     const tail = lamps.halos.geometry.getAttribute('aTail') as THREE.InstancedBufferAttribute;
-    expect(tail.count).toBe(LAMP_ORDER.length + BEACON_SLOTS);
+    expect(tail.count).toBe(LAMP_ORDER.length + BEACON_SLOTS + KERB_HALO_SLOTS);
     for (let k = 0; k < BEACON_SLOTS; k++) expect(tail.getX(LAMP_ORDER.length + k)).toBeCloseTo(HALO_TAIL.beacon, 6);
     lamps.dispose();
   });
@@ -123,7 +123,7 @@ describe('beacons: in the cab’s halo batch', () => {
   it('gives the beacons a hot core and the six lamps none (their halos as G1 accepted them)', () => {
     const lamps = new CabLamps();
     const core = lamps.halos.geometry.getAttribute('aCore') as THREE.InstancedBufferAttribute;
-    expect(core.count).toBe(LAMP_ORDER.length + BEACON_SLOTS);
+    expect(core.count).toBe(LAMP_ORDER.length + BEACON_SLOTS + KERB_HALO_SLOTS);
     for (let k = 0; k < LAMP_ORDER.length; k++) expect(core.getX(k)).toBe(0);
     for (let k = 0; k < BEACON_SLOTS; k++) expect(core.getX(LAMP_ORDER.length + k)).toBe(1);
     // With aCore 0 the core's mix gives the halo's own colour exactly; the core is white-amber, brightest in the middle.

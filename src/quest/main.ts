@@ -18,7 +18,7 @@ import type { AABB2D } from '../engine/types';
 import type { WorldSession } from '../engine/sim/WorldSession';
 import { CabMotion, type CabArrival } from './cockpit/cabMotion';
 import { CabShell, DASH_SHELF, type GlassMode } from './cockpit/CabShell';
-import { BEACON_SLOTS, LAMPS, starOutline, type BeaconHalo } from './cockpit/cabLamps';
+import { BEACON_SLOTS, HALO_KERB_MAX_DEG, KERB_HALO_SLOTS, LAMPS, starOutline, type BeaconHalo } from './cockpit/cabLamps';
 import { bezelRims, binnacleStruts, GAUGE_CARD, GOAL_CARD, partTriangles, STRUT_RADIUS, SWEEP_FAN_REACH } from './cockpit/cabParts';
 import { flatMatcapPixels, LAMBERT_GLOW, matcapTexture, patchMatcap, type MatcapKind } from './cockpit/cabMaterials';
 import { ease, leanFade, vignetteTarget, VIGNETTE_TIME_CONSTANT_SEC } from './cockpit/comfort';
@@ -60,6 +60,10 @@ import { buildCabSky, skyArtItems } from './stage/cabSky';
 import { skyColourAt } from './stage/skyLook';
 import { BEACON, BEAM_CORNERS, BEAMS, beaconStrength } from './stage/skyLife';
 import { MOUND_CAP } from './stage/mounds';
+import { loadPropAssets, propAssetsNow } from './stage/propAssets';
+import { GATE_STAR, landmarkCorners } from './stage/propPlacement';
+import { propMatrix, STAR_CAP } from './stage/streetProps';
+import { MOTE_CAP } from './stage/ambientMotes';
 import { instancedStandIn, prewarm, type PrewarmResult } from './stage/prewarm';
 import { FUTURE_CITY } from './testCity';
 import { beginXrSession, DEFAULT_GRAPHICS, nextDetail, nextFramebufferScale, type QuestGraphics } from './xrGraphics';
@@ -350,12 +354,50 @@ export interface QuestTestHook {
    * widths at the foot and the tip, and whether they are shown; whether Reduce Motion holds them.
    */
   readonly skyLifeState: { beacons: { centre: Vec3; radius: number; strength: number; anchor: Vec3; phase: number }[]; beams: { foot: Vec3; tip: Vec3; base: number; width: number }[]; beamsShown: boolean; reducedMotion: boolean };
+
+  // ---- G3: things in the street ----
+  /** The mounted city's street props as placed and drawn (cartridge units; null before the prop files are decoded). */
+  readonly propState: QuestPropState | null;
+  /** Test only: leaves exactly one placed object of the static batch out (by id), or none (null); false for an unknown id. */
+  omitProp(id: string | null): boolean;
+  /**
+   * Test only (a held-sim fixture): marks a district sealed (true) or not in the sim's own seal list, as a
+   * finished sweep would, without the sweep or its event: the stage's seal edge and the props' seal
+   * response follow on the next frame.
+   */
+  sealFixture(district: number, on: boolean): void;
+  /** Test only: sets one plaque cell's density (the sim held), so a crumb or mound on it crosses the real clean threshold. */
+  setCellDensity(cell: number, density: number): void;
+  /** Test only: the cab street's light pool: 'g2' (A, the accepted G2 lighting), 'ambient' (B) or 'pool' (C, as shipped). */
+  lightPoolLook(look: 'g2' | 'ambient' | 'pool'): void;
+  /** Test only: the near street's quieter dense plaque on (as shipped) or off. */
+  quietPlaqueLook(on: boolean): void;
+  /** G3.3: the ambient motes and bubbles as drawn: shown, the cap, and each live point (cartridge units, degrees across). */
+  readonly moteState: { shown: boolean; cap: number; points: { kind: 'mote' | 'bubble'; x: number; y: number; z: number; deg: number }[] };
+}
+
+/** G3.2: the street props as the test hook reports them. */
+export interface QuestPropState {
+  shown: boolean;
+  batchTriangles: number;
+  omitted: string | null;
+  objects: { id: string; kind: string; district: number; triangles: number; centre: Vec3; top: number }[];
+  lamps: { id: string; district: number; lit: boolean; bulb: Vec3; bulbRadius: number }[];
+  gates: { id: string; district: number; x: number; z: number; yaw: number; scale: number; front: { centre: Vec3; normal: Vec3; radius: number }; rear: { centre: Vec3; normal: Vec3; radius: number } }[];
+  landmark: { id: string; asset: string; x: number; y: number; z: number; yaw: number; scale: number; hover: boolean; corners: Vec3[] } | null;
+  pylons: { id: string; gold: boolean; x: number; z: number; height: number }[];
+  crumbs: { id: string; kind: string; cell: number; x: number; y: number; z: number }[];
+  placedCrumbs: number;
+  crumbPops: number;
+  stars: { owner: string; group: string; billboard: boolean; birthSec: number; lifeSec: number; x: number; y: number; z: number; radius: number }[];
+  kerbHalos: number;
+  draws: Record<string, { visible: boolean; count: number; triangles: number }>;
 }
 
 /** The entity batches the cab's near fade patches (closeUp.ts): each can be hidden and its instances read. */
 export type QuestFadeBatch = (typeof NEAR_FADE_LIT)[number] | (typeof NEAR_FADE_BASIC)[number];
 /** The layers the test hook can hide. */
-export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | 'cabLamps' | 'cabHalos' | 'cabControls' | 'gumSurface' | 'ridgeSurface' | 'cabSkyDome' | 'cabSkyStars' | 'cabSkyArt' | 'skyHaze' | 'districtGlow' | 'skyBeacons' | 'skyBeams' | 'skyRibbon' | QuestFadeBatch;
+export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | 'cabLamps' | 'cabHalos' | 'cabControls' | 'gumSurface' | 'ridgeSurface' | 'cabSkyDome' | 'cabSkyStars' | 'cabSkyArt' | 'skyHaze' | 'districtGlow' | 'skyBeacons' | 'skyBeams' | 'skyRibbon' | 'g3Batch' | 'g3Hover' | 'g3Bulbs' | 'g3Crumbs' | 'g3Shadows' | 'g3Stars' | 'g3KerbHalos' | 'g3Motes' | QuestFadeBatch;
 
 export interface QuestCabState {
   /** The seat's eye (cartridge units) and the cab's heading (sim convention) with its forward vector. */
@@ -675,9 +717,9 @@ const q3bLog = {
 /** Test hooks only: the merged shell's layers while hidden (the white atlas standing in, the satin index as it was). */
 const layerLog = { white: null as THREE.DataTexture | null, bezel: null as Uint16Array | Uint32Array | null };
 /** G2.3, test only: the beacons left out, and the ribbon's colour while it is left out (gone from a store build with the hooks). */
-let testLayers: { beaconsOff: boolean; ribbon: THREE.Color | null } | null = null;
+let testLayers: { beaconsOff: boolean; ribbon: THREE.Color | null; kerbHalosOff: boolean; crumbPops: number } | null = null;
 if (TEST_HOOKS) {
-  testLayers = { beaconsOff: false, ribbon: null };
+  testLayers = { beaconsOff: false, ribbon: null, kerbHalosOff: false, crumbPops: 0 };
 }
 /** Test hooks only: the cab parts' own paint while cabPaint() shows another, and what it made for that. */
 const paintLog = { originals: new Map<THREE.Mesh, THREE.Material>(), made: [] as { dispose(): void }[] };
@@ -1046,6 +1088,27 @@ function startPrewarm(): void {
   const presenting = renderer.xr.isPresenting;
   prewarmRun.state = 'running';
   prewarmRun.presenting = presenting;
+  // G3.2: the street props are part of what is compiled, so the prop files are decoded first (once for
+  // the page); a city mounted before they were gets its props now. A newer prewarm or another city
+  // makes this wait stale: that one waits on the same files.
+  if (!city.props) {
+    const assets = propAssetsNow();
+    if (assets) stage.attachProps(assets);
+    else {
+      loadPropAssets().then(
+        (loaded) => {
+          if (gen !== prewarmRun.gen || stage.city !== city || state.contextLost) return;
+          stage.attachProps(loaded);
+          startPrewarm();
+        },
+        (err) => {
+          if (gen === prewarmRun.gen) prewarmRun.state = 'failed';
+          report(err);
+        },
+      );
+      return;
+    }
+  }
   // The panels' canvases are painted now, hidden, so their first upload is of what they will show.
   const model = panelModel(city.session, city.mode, t);
   dash.paint(model, gaugeModel(city.session, city.mode));
@@ -1097,6 +1160,34 @@ function syncBeacons(): void {
     }
   }
   shell.lamps.setBeacons(beaconHalos, count, eye, BEACON.maxDeg);
+  // G3.2: the lit kerb bulbs nearest the seat get small halos in the same batch.
+  let kerbCount = 0;
+  if (city?.props) {
+    const toCity = kerbInverse.copy(city.group.matrixWorld).invert();
+    const scale = city.group.matrixWorld.getMaxScaleOnAxis();
+    kerbCount = city.props.litHalos(kerbEye.copy(eye).applyMatrix4(toCity), KERB_HALO_SLOTS, kerbHalos);
+    if (TEST_HOOKS) {
+      if (testLayers!.kerbHalosOff) kerbCount = 0;
+    }
+    for (let k = 0; k < kerbCount; k++) {
+      kerbHalos[k].centre.applyMatrix4(city.group.matrixWorld);
+      kerbHalos[k].radius *= scale;
+    }
+  }
+  shell.lamps.setKerbHalos(kerbHalos, kerbCount, eye, HALO_KERB_MAX_DEG);
+}
+const kerbHalos: BeaconHalo[] = Array.from({ length: KERB_HALO_SLOTS }, () => ({ centre: new THREE.Vector3(), radius: 0, color: new THREE.Color() }));
+const kerbInverse = new THREE.Matrix4();
+const kerbEye = new THREE.Vector3();
+/** G3.1: the cab's seat and heading for the stage's light pool (reused). */
+const seatNow = { x: 0, z: 0, heading: 0 };
+const seatPos = new THREE.Vector3();
+function stageSeat(): { x: number; z: number; heading: number } {
+  cabFrame.getWorldPosition(seatPos);
+  seatNow.x = seatPos.x;
+  seatNow.z = seatPos.z;
+  seatNow.heading = cab.heading;
+  return seatNow;
 }
 const headInRoom = new THREE.Vector3();
 const boardCentre = new THREE.Vector3();
@@ -1348,10 +1439,12 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         reducedMotion: reducedMotionQuery.matches,
         scrubbing: city.session.isRunning() && !simHeld && input.scrubHeld,
         cabDetail: cab.graphics.detail,
+        seat: stageSeat(),
       });
       if (TEST_HOOKS) {
         for (const p of staged.moundPops) q3bLog.moundPops.push({ ...p, xrFrame: state.xrFrames });
         if (q3bLog.moundPops.length > 64) q3bLog.moundPops.splice(0, q3bLog.moundPops.length - 64);
+        testLayers!.crumbPops += staged.crumbPops.length;
       }
       if (TEST_HOOKS) {
         if (held.hideFloss) (stage.entities as unknown as { flossMesh: THREE.Object3D }).flossMesh.visible = false;
@@ -1467,6 +1560,11 @@ if (TEST_HOOKS) {
     const at = meshes.findIndex((m) => m.material === c.materials[1]);
     const before = meshes[at - 1];
     return { bed: at >= 0 ? [meshes[at]] : [], ridges: before && before.material === c.materials[0] ? [before] : [] };
+  };
+  /** G3.2: some of the mounted city's prop meshes (none before its props are built). */
+  const propMeshes = (pick: (p: NonNullable<MountedCity['props']>) => Array<THREE.Object3D | null>): THREE.Object3D[] => {
+    const p = stage.city?.props;
+    return p ? pick(p).filter((o): o is THREE.Object3D => o !== null) : [];
   };
   /** An id per WorldSession object: the same run keeps its id, a new mount gets the next. */
   const sessionIds = new WeakMap<WorldSession, number>();
@@ -2350,6 +2448,11 @@ if (TEST_HOOKS) {
         testLayers!.beaconsOff = on;
         return;
       }
+      // G3.2: the kerb bulbs' halos are instances of the same halo batch.
+      if (name === 'g3KerbHalos') {
+        testLayers!.kerbHalosOff = on;
+        return;
+      }
       // The ribbon is a term of the dome's shader: its colour goes to black (the program stays the same).
       if (name === 'skyRibbon') {
         const c = cabSky.dome.material.uniforms.uRibbonColor.value as THREE.Color;
@@ -2381,6 +2484,13 @@ if (TEST_HOOKS) {
         skyHaze: stage.city ? [stage.city.haze.mesh] : [],
         districtGlow: stage.city ? [stage.city.skyGlow.mesh] : [],
         skyBeams: stage.city ? [stage.city.searchlights.mesh] : [],
+        g3Batch: propMeshes((p) => [p.batch]),
+        g3Hover: propMeshes((p) => [p.hover]),
+        g3Bulbs: propMeshes((p) => [p.bulbs]),
+        g3Crumbs: propMeshes((p) => [p.crumbMeshes.crumbCubes, p.crumbMeshes.crumbSweet]),
+        g3Shadows: propMeshes((p) => [p.shadows]),
+        g3Stars: propMeshes((p) => [p.stars]),
+        g3Motes: [stage.motes.points],
       }[name as string] ?? [(stage.entities as unknown as Record<QuestFadeBatch, THREE.Object3D>)[name as QuestFadeBatch]];
       const h = q3bLog.hidden.get(name);
       if (on && !h) q3bLog.hidden.set(name, { objects, was: objects.map((o) => o.visible) });
@@ -2574,6 +2684,71 @@ if (TEST_HOOKS) {
         fade.copy(q3bLog.sparkFade);
         q3bLog.sparkFade = null;
       } else if (!on) fade.set(0, 0.0001);
+    },
+    get propState() {
+      const city = stage.city;
+      const p = city?.props;
+      if (!city || !p) return null;
+      const P = p.placed;
+      const world = (x: number, y: number, z: number) => v3(new THREE.Vector3(x, y, z));
+      const starAt = (m: THREE.Matrix4, r: number) => ({ centre: v3(new THREE.Vector3().setFromMatrixPosition(m)), normal: v3(new THREE.Vector3(0, 0, 1).transformDirection(m)), radius: r });
+      const gateStar = (g: (typeof P.gates)[number], z: number, turn: number) =>
+        starAt(propMatrix(g).multiply(new THREE.Matrix4().compose(new THREE.Vector3(GATE_STAR.x, GATE_STAR.y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), turn), new THREE.Vector3(1, 1, 1))), GATE_STAR.radius * g.scale);
+      const draw = (m: THREE.Mesh | null) => {
+        if (!m) return { visible: false, count: 0, triangles: 0 };
+        const inst = (m as THREE.InstancedMesh).isInstancedMesh ? (m as THREE.InstancedMesh).count : 1;
+        const idx = m.geometry.index ? m.geometry.index.count : m.geometry.getAttribute('position').count;
+        const range = Math.min(idx, m.geometry.drawRange.count);
+        return { visible: m.visible && p.group.visible, count: inst, triangles: (range / 3) * inst };
+      };
+      const lm = P.landmark;
+      return {
+        shown: p.group.visible,
+        batchTriangles: p.batchTriangles,
+        omitted: p.omittedId,
+        objects: p.objects.map((o) => {
+          const c = new THREE.Vector3().setFromMatrixPosition(o.matrix);
+          return { id: o.id, kind: o.kind, district: o.district, triangles: o.count / 3, centre: v3(c), top: c.y };
+        }),
+        lamps: P.lamps.map((l, i) => ({ id: l.id, district: l.district, lit: p.lit[i], bulb: v3(p.bulbCentres[i]), bulbRadius: 0.19 * l.scale })),
+        gates: P.gates.map((g) => ({ id: g.id, district: g.district, x: g.x, z: g.z, yaw: g.yaw, scale: g.scale, front: gateStar(g, GATE_STAR.z + 0.01, 0), rear: gateStar(g, GATE_STAR.rearZ - 0.01, Math.PI) })),
+        landmark: lm ? { id: lm.id, asset: lm.asset!, x: lm.x, y: lm.y + (lm.hoverY ?? 0), z: lm.z, yaw: lm.yaw, scale: lm.scale, hover: p.hover !== null, corners: landmarkCorners({ asset: lm.asset!, x: lm.x, z: lm.z, yaw: lm.yaw, scale: lm.scale } as Parameters<typeof landmarkCorners>[0]).map(([x, z]) => world(x, lm.y, z)) } : null,
+        pylons: P.pylons.map((y) => ({ id: y.id, gold: y.gold === true, x: y.x, z: y.z, height: y.height ?? 0 })),
+        crumbs: p.drawnCrumbs.map((c) => {
+          const gx = Math.floor(c.x / CELL_SIZE);
+          const gz = Math.floor(c.z / CELL_SIZE);
+          return { ...c, cell: gz * city.session.grid.gridW + gx };
+        }),
+        placedCrumbs: P.crumbs.length,
+        crumbPops: testLayers!.crumbPops,
+        stars: p.live.slice(0, STAR_CAP).map((t) => ({ owner: t.owner, group: t.group, billboard: t.billboard, birthSec: t.birthSec, lifeSec: t.lifeSec, x: t.x, y: t.y, z: t.z, radius: t.radius })),
+        kerbHalos: shell.lamps.kerbCount,
+        draws: { batch: draw(p.batch), hover: draw(p.hover), bulbs: draw(p.bulbs), crumbCubes: draw(p.crumbMeshes.crumbCubes), crumbSweet: draw(p.crumbMeshes.crumbSweet), shadows: draw(p.shadows), stars: draw(p.stars) },
+      };
+    },
+    omitProp(id: string | null) {
+      return stage.city?.props?.omit(id) ?? false;
+    },
+    sealFixture(district: number, on: boolean) {
+      const session = stage.city?.session;
+      if (!session || district < 0 || district >= session.sealedDistricts.length) throw new Error(`sealFixture: no district ${district}`);
+      session.sealedDistricts[district] = on;
+    },
+    get moteState() {
+      const shown = stage.motes.points.visible;
+      return { shown, cap: MOTE_CAP, points: shown ? stage.motes.drawn(eye, renderNowSec) : [] };
+    },
+    lightPoolLook(look: 'g2' | 'ambient' | 'pool') {
+      stage.lightPool = look;
+    },
+    quietPlaqueLook(on: boolean) {
+      stage.quietPlaque = on;
+    },
+    setCellDensity(cell: number, density: number) {
+      const grid = stage.city?.session.grid;
+      if (!grid || cell < 0 || cell >= grid.density.length) throw new Error(`setCellDensity: no cell ${cell}`);
+      grid.density[cell] = density;
+      grid.textureDirty = true;
     },
   });
   Object.defineProperty(window, '__MOUTHLIFE_QUEST__', { value: hook, configurable: false, writable: false });

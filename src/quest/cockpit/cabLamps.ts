@@ -13,6 +13,9 @@
 // lamps): the stage gives their world places each frame (setBeacons), brought into the cab's frame here,
 // so they cost no draw of their own and stay on their roofs however the cab moves.
 //
+// G3.2: after the beacons, KERB_HALO_SLOTS more for the lit kerb lamps' bulbs nearest the seat (small,
+// warm, at most HALO_KERB_MAX_DEG across), given the same way (setKerbHalos): no draw of their own either.
+//
 // The star pulses slowly (0.85 + 0.15 sin(1.6 t)), held at 1 under Reduce Motion; it turns gold for a
 // second when a district seals and when Surge fills (a colour change, so Reduce Motion keeps it). The
 // jewels read the same GaugeModel the dash draws: no new read of the sim.
@@ -51,7 +54,7 @@ export const HALO_DEG = { lens: 3.8, star: 3.9, jewel: 2.4 } as const;
  * step from 1 to 0. The star's is 0.5 (a long tail, so the glow still shows in the notches between its
  * arms, the star itself being larger than its halo); the rest keep the tighter 2.
  */
-export const HALO_TAIL: Record<'lens' | 'star' | 'jewel' | 'beacon', number> = { lens: 2, star: 0.5, jewel: 2, beacon: 1.2 };
+export const HALO_TAIL: Record<'lens' | 'star' | 'jewel' | 'beacon' | 'kerb', number> = { lens: 2, star: 0.5, jewel: 2, beacon: 1.2, kerb: 2 };
 /**
  * G2 fix (Neon item 5): the beacons' hot core (the lamps have none, by a per-instance aCore of 0): its colour
  * (linear, times the halo's brightest channel) and the halo's falloff (1 at the middle, 0 at the rim) over
@@ -60,6 +63,9 @@ export const HALO_TAIL: Record<'lens' | 'star' | 'jewel' | 'beacon', number> = {
 export const HALO_CORE = { color: [1.0, 0.92, 0.85], from: 0.7, to: 0.95 } as const;
 /** G2.3: the halo batch's instances after the lamps, for the skyline's beacons. */
 export const BEACON_SLOTS = 8;
+/** G3.2: the halo batch's instances after the beacons, for the lit kerb lamps nearest the seat, and their largest size across. */
+export const KERB_HALO_SLOTS = 8;
+export const HALO_KERB_MAX_DEG = 4;
 /** A beacon as the stage gives it: its middle and radius (world), its colour (linear) times its strength. */
 export interface BeaconHalo {
   centre: THREE.Vector3;
@@ -279,6 +285,9 @@ export class CabLamps {
    */
   readonly beacons: readonly BeaconHalo[] = Array.from({ length: BEACON_SLOTS }, () => ({ centre: new THREE.Vector3(), radius: 0, color: new THREE.Color() }));
   beaconCount = 0;
+  /** G3.2: the lit kerb bulbs' halos as drawn (the cab's frame), and how many slots they fill (setKerbHalos). */
+  readonly kerbHalos: readonly BeaconHalo[] = Array.from({ length: KERB_HALO_SLOTS }, () => ({ centre: new THREE.Vector3(), radius: 0, color: new THREE.Color() }));
+  kerbCount = 0;
   private readonly eyeLocal = new THREE.Vector3();
   private readonly inverse = new THREE.Matrix4();
 
@@ -323,10 +332,10 @@ export class CabLamps {
     haloMaterial.name = 'cab-halos';
     const quad = new THREE.PlaneGeometry(2, 2);
     const kind = (name: LampName) => (name.startsWith('lens') ? 'lens' : name === 'star' ? 'star' : 'jewel');
-    const slots = LAMP_ORDER.length + BEACON_SLOTS;
-    const tails = [...LAMP_ORDER.map((n) => HALO_TAIL[kind(n)]), ...Array.from({ length: BEACON_SLOTS }, () => HALO_TAIL.beacon)];
+    const slots = LAMP_ORDER.length + BEACON_SLOTS + KERB_HALO_SLOTS;
+    const tails = [...LAMP_ORDER.map((n) => HALO_TAIL[kind(n)]), ...Array.from({ length: BEACON_SLOTS }, () => HALO_TAIL.beacon), ...Array.from({ length: KERB_HALO_SLOTS }, () => HALO_TAIL.kerb)];
     quad.setAttribute('aTail', new THREE.InstancedBufferAttribute(new Float32Array(tails), 1));
-    const cores = [...LAMP_ORDER.map(() => 0), ...Array.from({ length: BEACON_SLOTS }, () => 1)];
+    const cores = [...LAMP_ORDER.map(() => 0), ...Array.from({ length: BEACON_SLOTS }, () => 1), ...Array.from({ length: KERB_HALO_SLOTS }, () => 0)];
     quad.setAttribute('aCore', new THREE.InstancedBufferAttribute(new Float32Array(cores), 1));
     this.halos = new THREE.InstancedMesh(quad, haloMaterial, slots);
     this.halos.name = 'cab-halos';
@@ -374,18 +383,31 @@ export class CabLamps {
    * the cab's frame now, so call it once the cab has moved this frame; update() then draws them.
    */
   setBeacons(beacons: readonly BeaconHalo[], count: number, eye: THREE.Vector3, maxDeg: number): void {
+    this.beaconCount = this.toCab(beacons, Math.min(BEACON_SLOTS, count, beacons.length), eye, maxDeg, this.beacons);
+  }
+
+  /**
+   * G3.2: the lit kerb bulbs' halos this frame (world, as setBeacons takes them; at most KERB_HALO_SLOTS,
+   * the rest dark), each at most `maxDeg` across from the eye.
+   */
+  setKerbHalos(halos: readonly BeaconHalo[], count: number, eye: THREE.Vector3, maxDeg: number): void {
+    this.kerbCount = this.toCab(halos, Math.min(KERB_HALO_SLOTS, count, halos.length), eye, maxDeg, this.kerbHalos);
+  }
+
+  /** World halos into the cab's frame (`out`), each capped at `maxDeg` across from the eye; returns `count`. */
+  private toCab(src: readonly BeaconHalo[], count: number, eye: THREE.Vector3, maxDeg: number, out: readonly BeaconHalo[]): number {
     this.group.updateWorldMatrix(true, false);
     this.inverse.copy(this.group.matrixWorld).invert();
     const scale = this.group.matrixWorld.getMaxScaleOnAxis();
     this.eyeLocal.copy(eye).applyMatrix4(this.inverse);
     const tan = Math.tan(THREE.MathUtils.degToRad(maxDeg / 2));
-    this.beaconCount = Math.min(BEACON_SLOTS, count, beacons.length);
-    for (let k = 0; k < this.beaconCount; k++) {
-      const b = this.beacons[k];
-      b.centre.copy(beacons[k].centre).applyMatrix4(this.inverse);
-      b.radius = Math.min(beacons[k].radius / scale, b.centre.distanceTo(this.eyeLocal) * tan);
-      b.color.copy(beacons[k].color);
+    for (let k = 0; k < count; k++) {
+      const b = out[k];
+      b.centre.copy(src[k].centre).applyMatrix4(this.inverse);
+      b.radius = Math.min(src[k].radius / scale, b.centre.distanceTo(this.eyeLocal) * tan);
+      b.color.copy(src[k].color);
     }
+    return count;
   }
 
   /** The lamps this frame: the star's pulse and flash, the jewels from the gauges, the halos to match. */
@@ -416,6 +438,14 @@ export class CabLamps {
       this.m.compose(b.centre, this.q, this.s.setScalar(lit ? b.radius : 0));
       this.halos.setMatrixAt(LAMP_ORDER.length + k, this.m);
       this.halos.setColorAt(LAMP_ORDER.length + k, lit ? b.color : this.haloColor.setRGB(0, 0, 0));
+    }
+    for (let k = 0; k < KERB_HALO_SLOTS; k++) {
+      const b = this.kerbHalos[k];
+      const lit = k < this.kerbCount;
+      const slot = LAMP_ORDER.length + BEACON_SLOTS + k;
+      this.m.compose(b.centre, this.q, this.s.setScalar(lit ? b.radius : 0));
+      this.halos.setMatrixAt(slot, this.m);
+      this.halos.setColorAt(slot, lit ? b.color : this.haloColor.setRGB(0, 0, 0));
     }
     if (dirty) colour.needsUpdate = true;
     this.halos.instanceMatrix.needsUpdate = true;

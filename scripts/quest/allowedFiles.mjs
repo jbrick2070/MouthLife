@@ -9,6 +9,9 @@ export const ALLOWED_QUEST_FILES = [
   // exactly the web edition's languages, nothing else.
   /^assets\/(de|es|fr|ja|ko|pt|zh|zh-HK|zh-Hant)-[A-Za-z0-9_-]{8}\.js$/,
   /^music\/[^/]+\.(m4a|mp3|aac|wav|ogg)$/,
+  // G3.2: the street props' compact files (scripts/quest/convertProps.mjs; src/quest/stage/propAssets.ts).
+  // The bulb's is small enough for Vite to inline into the script, so it may not appear on its own.
+  /^assets\/(kerb_lamp|kerb_lamp_bulb|district_gate|sugar_cubes|wrapped_sweet|toronto_watertower|tokyo_vending|neworleans_riverboat|accra_canoe|aurora_satellite)-[A-Za-z0-9_-]{8}\.mlp$/,
 ];
 
 /** Files whose bytes are text worth scanning for banned names (never the audio). */

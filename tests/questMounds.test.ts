@@ -7,7 +7,11 @@ import {
   MOUND_MIN_DENSITY,
   MOUND_NEAR_SCALE,
   MOUND_RADIUS_M,
+  MOUND_COLLAR,
+  MOUND_HEIGHT,
+  MOUND_SQUASH,
   moundLook,
+  moundShape,
   moundPops,
   moundSize,
   moundSitePoint,
@@ -331,5 +335,66 @@ describe('mound look', () => {
     expect(u.uDiscloseStrength).toBe(enamel.uDiscloseStrength);
     // Ones the enamel does not have keep the mound's own.
     expect(u.uBiofilmColor.value).toBeInstanceOf(THREE.Color);
+  });
+});
+
+describe('G3.4 mound variety and the far sink', () => {
+  it('gives each cell its own squash and height in range, the same every time', () => {
+    const out = { squash: 0, height: 0 };
+    const sq: number[] = [];
+    const ht: number[] = [];
+    for (let cell = 0; cell < 4000; cell += 7) {
+      moundShape(cell, out);
+      expect(out.squash).toBeGreaterThanOrEqual(MOUND_SQUASH[0]);
+      expect(out.squash).toBeLessThanOrEqual(MOUND_SQUASH[1]);
+      expect(out.height).toBeGreaterThanOrEqual(MOUND_HEIGHT[0]);
+      expect(out.height).toBeLessThanOrEqual(MOUND_HEIGHT[1]);
+      sq.push(out.squash);
+      ht.push(out.height);
+      expect(moundShape(cell, { squash: 0, height: 0 })).toEqual(out);
+    }
+    // Spread over the ranges, not bunched.
+    expect(Math.max(...sq) - Math.min(...sq)).toBeGreaterThan((MOUND_SQUASH[1] - MOUND_SQUASH[0]) * 0.8);
+    expect(Math.max(...ht) - Math.min(...ht)).toBeGreaterThan((MOUND_HEIGHT[1] - MOUND_HEIGHT[0]) * 0.8);
+  });
+
+  it('sinks the far mounds (radius and height times the fade) with no discard left in the shader, and darkens the foot', () => {
+    const g = grid(0.8);
+    const m = new PlaqueMounds();
+    const eye = { x: 30, z: 20 };
+    m.update({ grid: g, eye, metresPerUnit: 1, terrainY: flat, inCab: true });
+    const look = m.mesh.geometry.getAttribute('aMound') as THREE.InstancedBufferAttribute;
+    const mat = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    const scale = new THREE.Vector3();
+    const size = sizeOut();
+    const shape = { squash: 0, height: 0 };
+    const drawn = m.drawn;
+    for (let i = 0; i < m.mesh.count; i++) {
+      m.mesh.getMatrixAt(i, mat);
+      mat.decompose(pos, q, scale);
+      const fade = look.getY(i);
+      const site = drawn.find((s) => Math.abs(s.x - pos.x) < 1e-3 && Math.abs(s.z - pos.z) < 1e-3)!;
+      const d = Math.hypot(site.x - eye.x, site.z - eye.z);
+      const k = moundLook(d, 12, lookOut()).scale;
+      moundSize(0.8, size);
+      moundShape(site.cell, shape);
+      // Past the near scale's reach, the drawn size is the full size times the fade and the cell's shape.
+      if (d > 4.5) {
+        expect(k).toBe(1);
+        expect(scale.y).toBeCloseTo(size.height * fade * shape.height, 5);
+        expect(scale.z).toBeCloseTo(size.radius * fade, 5);
+        expect(scale.x).toBeCloseTo(size.radius * fade * shape.squash, 5);
+      }
+    }
+    // The farthest kept are sunk right down (the fade is about 0 at the cap's edge).
+    const far = Array.from({ length: m.mesh.count }, (_v, i) => i).sort((a, b) => look.getY(a) - look.getY(b))[0];
+    m.mesh.getMatrixAt(far, mat);
+    mat.decompose(pos, q, scale);
+    expect(scale.y).toBeLessThan(size.height * 0.05 * MOUND_HEIGHT[1]);
+    const frag = (m.mesh.material as THREE.ShaderMaterial).fragmentShader;
+    expect(frag).not.toMatch(/discard/);
+    expect(frag).toContain(`mix(${MOUND_COLLAR.dark.toFixed(2)}, 1.0, smoothstep(0.0, ${MOUND_COLLAR.top.toFixed(2)}, vLumpY))`);
   });
 });

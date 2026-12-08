@@ -156,9 +156,10 @@ export function moundSize(density: number, out: { radius: number; height: number
 }
 
 /**
- * How a mound at a flat distance from the eye (metres) is drawn: `fade` (0..1, a dithered dissolve) and
- * `scale` (of its size). It fades in over the last FADE_IN_M before the outer edge (12 m, or nearer
- * where the cap stops short of it), so mounds never pop in. Near the nose it is drawn smaller (down to
+ * How a mound at a flat distance from the eye (metres) is drawn: `fade` (0..1) and `scale` (of its
+ * size). It fades in over the last FADE_IN_M before the outer edge (12 m, or nearer where the cap stops
+ * short of it), so mounds never pop in: G3.4, by sinking (update() multiplies its radius and height by
+ * the fade), no longer by a dithered dissolve, so there is no screen door and no discard. Near the nose it is drawn smaller (down to
  * NEAR_SCALE at NEAR_SCALE_M[0]), so the nearest few do not loom over the sill, and within
  * MOUND_NEAR_FADE_M of the eye (the street entities' near-fade distances) it sinks into the film, gone
  * at the first figure: a smooth settle under the cab rather than a screen-door dissolve close up.
@@ -175,6 +176,21 @@ export function moundLook(distM: number, edgeM: number, out: { fade: number; sca
   const near = MOUND_NEAR_SCALE + (1 - MOUND_NEAR_SCALE) * smooth01(MOUND_NEAR_SCALE_M[0], MOUND_NEAR_SCALE_M[1], distM);
   out.fade = 1 - smooth01(edgeM - MOUND_FADE_IN_M, edgeM, distM);
   out.scale = near * smooth01(MOUND_NEAR_FADE_M.hidden, MOUND_NEAR_FADE_M.full, distM);
+  return out;
+}
+
+/**
+ * G3.4 (Neon 6.2): each mound's own shape, from its cell: its squash (footprint x against z) and its
+ * height against moundSize's, in these ranges; and the dark contact collar round its foot (the darkest
+ * at the foot, gone by the second figure of the lump's height).
+ */
+export const MOUND_SQUASH = [0.75, 1.35] as const;
+export const MOUND_HEIGHT = [0.65, 1.35] as const;
+export const MOUND_COLLAR = { dark: 0.7, top: 0.22 } as const;
+/** A cell's squash and height factors (stable for the cell). */
+export function moundShape(cell: number, out: { squash: number; height: number }): { squash: number; height: number } {
+  out.squash = MOUND_SQUASH[0] + (MOUND_SQUASH[1] - MOUND_SQUASH[0]) * hash01(cell, 17, 3);
+  out.height = MOUND_HEIGHT[0] + (MOUND_HEIGHT[1] - MOUND_HEIGHT[0]) * hash01(cell, 29, 5);
   return out;
 }
 
@@ -201,7 +217,9 @@ const MOUND_VERT = /* glsl */ `
   varying vec3 vWorldPos;
   varying vec3 vNormalW;
   varying vec3 vMound;
+  varying float vLumpY;
   void main() {
+    vLumpY = position.y;
     mat4 m = modelMatrix * instanceMatrix;
     vec4 wp = m * vec4(position, 1.0);
     // The normal through the inverse transpose of the instance's rotation and non-uniform scale.
@@ -228,12 +246,8 @@ const MOUND_FRAG = /* glsl */ `
   varying vec3 vWorldPos;
   varying vec3 vNormalW;
   varying vec3 vMound;
-  float moundDither(vec2 p) {
-    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
-  }
+  varying float vLumpY;
   void main() {
-    float fade = vMound.y;
-    if (fade < 0.999 && fade <= moundDither(gl_FragCoord.xy)) discard;
     float density = vMound.x;
     vec3 N = safeUnit(vNormalW);
     vec3 V = safeUnit(cameraPosition - vWorldPos);
@@ -251,6 +265,8 @@ const MOUND_FRAG = /* glsl */ `
     vec3 plaqueLit = slimeAlbedo * (0.34 + 0.62 * NdotL1 + 0.20 * fillDiff
       + uDiveLook * (0.07 + 0.3 * fillDiff * (1.0 - wrapDiff)));
     vec3 c = mix(cleanEnamel, plaqueLit, plaqueMask);
+    // G3.4: a dark contact collar round the foot, so a lump sits in the film rather than on it.
+    c *= mix(${MOUND_COLLAR.dark.toFixed(2)}, 1.0, smoothstep(0.0, ${MOUND_COLLAR.top.toFixed(2)}, vLumpY));
     c += vec3(0.94, 0.99, 1.0) * pow(max(dot(N, safeUnit(L1 + V)), 0.0), 9.0) * 0.14;
     c = attenuateOralLight(c, vWorldPos);
     if (uDiscloseStrength > 0.001) {
@@ -297,6 +313,7 @@ export class PlaqueMounds {
   /** Scratch for each mound's size and look (update() writes them for every mound; nothing new per mound). */
   private readonly size = { radius: 0, height: 0 };
   private readonly lookNow = { fade: 0, scale: 0 };
+  private readonly shapeNow = { squash: 1, height: 1 };
   /** The most mounds ever drawn at once (for the test hook). */
   maxCount = 0;
 
@@ -395,10 +412,12 @@ export class PlaqueMounds {
       moundSize(s.density, size);
       moundLook(Math.hypot(s.x - f.eye.x, s.z - f.eye.z) * f.metresPerUnit, edgeM, lk);
       const fade = lk.fade;
-      const k = lk.scale * scale;
+      // G3.4: far mounds sink (radius and height times the fade) instead of dissolving.
+      const k = lk.scale * fade * scale;
+      const shape = moundShape(s.cell, this.shapeNow);
       this.dummy.position.set(s.x, f.terrainY(s.x, s.z) - 0.01 * scale, s.z);
       this.dummy.rotation.set(0, (s.cell % 7) * 0.9, 0);
-      this.dummy.scale.set(size.radius * k * (1 + (s.cell % 3) * 0.12), size.height * k, size.radius * k);
+      this.dummy.scale.set(size.radius * k * shape.squash, size.height * k * shape.height, size.radius * k);
       this.dummy.updateMatrix();
       this.mesh.setMatrixAt(i, this.dummy.matrix);
       // The film's own grain averages 0.95 of its albedo (0.78 + 0.34 x mean noise); each lump varies about it.

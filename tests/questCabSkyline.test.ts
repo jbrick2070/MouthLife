@@ -5,7 +5,7 @@ import { cityArtForHost } from '../src/config/citySkylines';
 import { sampleTerrainHeight } from '../src/engine/physics/CollisionSystem';
 import { CitySkylineBackdrop } from '../src/engine/render/CitySkylineBackdrop';
 import type { WorldCartridge } from '../src/engine/types';
-import { CAB_SKYLINE_PLACE, CAB_SKYLINE_SCALE, CabSkyline } from '../src/quest/stage/cabSkyline';
+import { CAB_SKYLINE_DEPTH, CAB_SKYLINE_PLACE, CAB_SKYLINE_SCALE, CabSkyline, skylineTone } from '../src/quest/stage/cabSkyline';
 import { FUTURE_CITY } from '../src/quest/testCity';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
@@ -158,5 +158,53 @@ describe('cab skyline', () => {
     const backdrop = new CitySkylineBackdrop(c);
     (backdrop.group.children[0] as THREE.Mesh).geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0], 3));
     expect(() => new CabSkyline(c, backdrop)).toThrow(/Cab skyline/);
+  });
+});
+
+describe('G3 cab skyline depth', () => {
+  it('shades each block from its foot to its top, and lerps the back row toward the horizon', () => {
+    const horizon = new THREE.Color(0.2, 0.4, 0.9);
+    const c = () => new THREE.Color(0.5, 0.5, 0.5);
+    expect(skylineTone(c(), 0, false, horizon).r).toBeCloseTo(0.5 * CAB_SKYLINE_DEPTH.foot, 6);
+    expect(skylineTone(c(), 1, false, horizon).r).toBeCloseTo(0.5 * CAB_SKYLINE_DEPTH.top, 6);
+    expect(skylineTone(c(), 2, false, horizon).r).toBeCloseTo(0.5 * CAB_SKYLINE_DEPTH.top, 6);
+    const back = skylineTone(c(), 1, true, horizon);
+    const front = skylineTone(c(), 1, false, horizon);
+    expect(back.b - front.b).toBeCloseTo((horizon.b - front.b) * CAB_SKYLINE_DEPTH.backMix, 6);
+    expect(CAB_SKYLINE_DEPTH.backMix).toBeCloseTo(0.22, 6);
+  });
+
+  it('bakes the gradient into the blocks: in Toronto, each block mesh is darker at its feet than at its tops', () => {
+    const c = PLAYABLE_CARTRIDGES.world_1;
+    const sky = new CabSkyline(c, new CitySkylineBackdrop(c));
+    let checked = 0;
+    for (const { mesh } of sky.blocks) {
+      const col = mesh.geometry.getAttribute('color');
+      const pos = mesh.geometry.getAttribute('position');
+      if (!col || pos.count < 8) continue;
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (let i = 0; i < pos.count; i++) {
+        lo = Math.min(lo, pos.getY(i));
+        hi = Math.max(hi, pos.getY(i));
+      }
+      const band = (from: number, to: number) => {
+        let t = 0;
+        let n = 0;
+        for (let i = 0; i < pos.count; i++) {
+          const f = (pos.getY(i) - lo) / Math.max(1e-6, hi - lo);
+          if (f < from || f > to) continue;
+          t += col.getX(i) + col.getY(i) + col.getZ(i);
+          n++;
+        }
+        return n ? t / n : NaN;
+      };
+      const foot = band(0, 0.1);
+      const top = band(0.9, 1);
+      if (Number.isNaN(foot) || Number.isNaN(top)) continue;
+      expect(top).toBeGreaterThan(foot);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(0);
   });
 });

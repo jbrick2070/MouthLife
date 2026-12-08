@@ -12,6 +12,15 @@
 // it, at uDetail 0, and while uQuestStreet is 0, so the far field and the table cost nothing extra and
 // draw exactly as the unpatched shader.
 //
+// G3.1, the cab's light pool (uQuestLook.x on, uDetail > 0, the cab's street only): the boom-locked
+// headlamp lift (OralLighting's headlamp(), which follows HYDRA-1's sim facing) is taken back out, the
+// whole street is QUEST_POOL.ambient (about 10% cooler and dimmer, applied to the finished colour so the
+// change is the same near and far), and two warm forward lobes ±0.45 m
+// across the cab's right axis, from 2.2 m ahead of the seat, follow the cab's seat and heading
+// (uQuestLamp), with a soft specular kick on clean enamel inside them. uQuestLook.y scales the lobes (0:
+// the ambient change alone). Quieter dense plaque (uQuestLook.z): full plaque 12-18% darker on the near
+// street's floor (qsGround), with a low-frequency variation, independent of the pool.
+//
 // The patch replaces marked anchor lines: exact substrings of the shared shader, kept here. Each anchor
 // stays in the patched source, with the Quest's lines before or after it, so taking those out gives the
 // shared source back byte for byte (tests/questStreet.test.ts checks that, and fails if a later edit to
@@ -33,6 +42,27 @@ export interface ShaderAnchorPatch {
 /** Full street detail up to this far from the eye; none past the second figure (metres). */
 export const QUEST_STREET_NEAR_M = { full: 5, none: 12 } as const;
 
+/**
+ * G3.1: the cab's light pool. The street outside it, as a multiplier on the lit colour (linear; about 10%
+ * dimmer by luminance and cooler); the lobes' offsets from the seat (metres: ahead, either side across);
+ * the lobes' reach ahead (fade-in start and end, fade-out start and end, metres past `ahead`); their
+ * width (metres at the start, growth per metre); their warm lift at the middle; the clean-enamel kick.
+ */
+export const QUEST_POOL = {
+  ambient: [0.87, 0.9, 0.95],
+  ahead: 2.2,
+  side: 0.45,
+  reach: [-1.4, 0.6, 3.5, 9.0],
+  width: [0.32, 0.08],
+  lift: 0.5,
+  tint: [1.0, 0.88, 0.7],
+  kick: 0.22,
+} as const;
+/** A GLSL vec3 literal. */
+const glslVec3 = (v: readonly number[]) => `vec3(${v.map((x) => x.toFixed(3)).join(', ')})`;
+/** G3.1/G3.4: quieter dense plaque: the darkening at full plaque (its least and most, by the variation) and the plaque range it fades in over. */
+export const QUEST_DENSE_PLAQUE = { least: 0.12, most: 0.18, from: 0.35, to: 0.85, scale: 0.45 } as const;
+
 export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
   {
     name: 'declarations',
@@ -44,7 +74,10 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
   // The ragged edge's warp: its gain on the noise, and the most it moves the plaque read (units: 0.12, about half a cell).
   #define QS_WARP_GAIN 0.3
   #define QS_WARP_MAX 0.12
-  #define QS_GRAIN(p) (valueNoise((p) * 9.0) * 0.6 + valueNoise((p) * 23.0 + vec2(3.7, 8.1)) * 0.4)`,
+  #define QS_GRAIN(p) (valueNoise((p) * 9.0) * 0.6 + valueNoise((p) * 23.0 + vec2(3.7, 8.1)) * 0.4)
+  // G3.1: the cab's seat (x, z) and forward (x, z); the pool on, its lobes' gain, dense plaque on, metres per unit.
+  uniform vec4 uQuestLamp;
+  uniform vec4 uQuestLook;`,
   },
   {
     name: 'ragged edge',
@@ -97,8 +130,39 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
     if (qsGround > 0.0) {
       cleanEnamel *= 1.0 + (qsGrain - 0.5) * 0.34 * qsGround;
       plaqueLit *= 1.0 + (qsGrain - 0.5) * 0.1 * qsGround;
+      // G3: quieter dense plaque, once, with a slow variation across the street (dirty cells only).
+      if (uQuestLook.z > 0.5) {
+        float qsDense = qsGround * smoothstep(${QUEST_DENSE_PLAQUE.from.toFixed(2)}, ${QUEST_DENSE_PLAQUE.to.toFixed(2)}, rawPlaque);
+        float qsSlow = valueNoise(vWorldPos.xz * ${QUEST_DENSE_PLAQUE.scale.toFixed(2)} + vec2(5.3, 1.9));
+        plaqueLit *= 1.0 - qsDense * mix(${QUEST_DENSE_PLAQUE.least.toFixed(2)}, ${QUEST_DENSE_PLAQUE.most.toFixed(2)}, qsSlow);
+      }
     }
+    // G3.1: the lit colour before the boom lamp's lift (the cab's pool replaces it, below).
+    float qsPoolV = 0.0;
+    float qsPoolOn = 0.0;
     `,
+  },
+  {
+    name: 'light pool',
+    anchor: 'baseColor *= 1.0 + headlamp(vWorldPos, N);',
+    before: /* glsl */ `// Quest G3.1: keep the colour without the boom lamp's lift, for the cab's pool.
+    vec3 qsUnlit = baseColor;
+    `,
+    after: /* glsl */ `
+    // Quest G3.1: in the cab's street (detail on), the boom lamp's lift comes back out; the whole street
+    // is a little cooler and dimmer, and two warm lobes ahead of the seat follow the cab's heading.
+    if (uQuestStreet > 0.5 && uDetail > 0 && uGlobalSmoothnessOverride < 0.0 && uQuestLook.x > 0.5) {
+      vec2 qf = uQuestLamp.zw;
+      vec2 qd = (vWorldPos.xz - uQuestLamp.xy) * uQuestLook.w;
+      float qa = dot(qd, qf) - ${QUEST_POOL.ahead.toFixed(2)};
+      float qs = dot(qd, vec2(-qf.y, qf.x));
+      float qw = ${QUEST_POOL.width[0].toFixed(2)} + ${QUEST_POOL.width[1].toFixed(2)} * max(qa, 0.0);
+      float qAlong = smoothstep(${QUEST_POOL.reach[0].toFixed(2)}, ${QUEST_POOL.reach[1].toFixed(2)}, qa) * (1.0 - smoothstep(${QUEST_POOL.reach[2].toFixed(2)}, ${QUEST_POOL.reach[3].toFixed(2)}, qa));
+      float qL = exp(-pow((qs - ${QUEST_POOL.side.toFixed(2)}) / qw, 2.0)) + exp(-pow((qs + ${QUEST_POOL.side.toFixed(2)}) / qw, 2.0));
+      qsPoolV = qAlong * min(qL, 1.2) * uQuestLook.y * clamp(N.y, 0.0, 1.0);
+      baseColor = qsUnlit * (1.0 + ${glslVec3(QUEST_POOL.tint)} * ${QUEST_POOL.lift.toFixed(2)} * qsPoolV);
+      qsPoolOn = 1.0;
+    }`,
   },
   {
     name: 'film and enamel specular',
@@ -109,7 +173,18 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
       float qsClean = pow(max(dot(N, H1), 0.0), 120.0) * (0.35 + 0.6 * qsGrain) + cleanSheen * 0.4;
       float qsFilm = pow(max(dot(N, H1), 0.0), 5.0) * 0.05;
       spec = mix(spec, mix(spec + qsClean, qsFilm, plaqueMask), qsGround);
-    }`,
+    }
+    // Quest G3.1: a soft wet kick on clean enamel inside the pool.
+    if (qsPoolV > 0.0) spec += pow(max(dot(N, H1), 0.0), 24.0) * ${QUEST_POOL.kick.toFixed(2)} * qsPoolV * (1.0 - plaqueMask);`,
+  },
+  {
+    name: 'pool ambient',
+    anchor: 'gl_FragColor = vec4(filmTone(baseColor), 1.0);',
+    // On the final colour, after the specular, sheen and depth cue are added, so the street's change is
+    // the same ratio near and far (applied any earlier, the later additive terms dilute it with distance).
+    before: /* glsl */ `// Quest G3.1: the cab street's cooler, dimmer ambient, on the finished colour.
+    if (qsPoolOn > 0.5) baseColor *= ${glslVec3(QUEST_POOL.ambient)};
+    `,
   },
 ];
 
@@ -138,6 +213,10 @@ export function patchShaderSource(source: string, patches: readonly ShaderAnchor
 export interface StreetUniforms {
   uQuestStreet: THREE.IUniform<number>;
   uQuestNear: THREE.IUniform<THREE.Vector2>;
+  /** G3.1: the cab's seat (x, z, cartridge units) and its forward (x, z). */
+  uQuestLamp: THREE.IUniform<THREE.Vector4>;
+  /** G3.1: the pool on (1), its lobes' gain, quieter dense plaque on (1), metres per unit. */
+  uQuestLook: THREE.IUniform<THREE.Vector4>;
 }
 
 /**
@@ -150,6 +229,8 @@ export function applyStreetPatch(material: THREE.ShaderMaterial): StreetUniforms
   const u: StreetUniforms = {
     uQuestStreet: { value: 1 },
     uQuestNear: { value: new THREE.Vector2(QUEST_STREET_NEAR_M.full, QUEST_STREET_NEAR_M.none) },
+    uQuestLamp: { value: new THREE.Vector4(0, 0, 1, 0) },
+    uQuestLook: { value: new THREE.Vector4(1, 1, 1, 1) },
   };
   Object.assign(material.uniforms, u);
   material.needsUpdate = true;
@@ -159,4 +240,16 @@ export function applyStreetPatch(material: THREE.ShaderMaterial): StreetUniforms
 /** Sets the patch's distances for the view's scale (metres per cartridge unit). */
 export function setStreetScale(u: StreetUniforms, metresPerUnit: number): void {
   u.uQuestNear.value.set(QUEST_STREET_NEAR_M.full / metresPerUnit, QUEST_STREET_NEAR_M.none / metresPerUnit);
+  u.uQuestLook.value.w = metresPerUnit;
+}
+
+/** G3.1: the light pool's look: 'g2' (the accepted G2 lighting), 'ambient' (the cooler street, no boom lift, no lobes) or 'pool' (with the lobes). */
+export type LightPool = 'g2' | 'ambient' | 'pool';
+
+/** G3.1: the cab's seat (cartridge units) and heading (sim convention: 0 east, π/2 south) for the pool, and its look. */
+export function setStreetLamp(u: StreetUniforms, seat: { x: number; z: number; heading: number }, pool: LightPool, quietPlaque: boolean): void {
+  u.uQuestLamp.value.set(seat.x, seat.z, Math.cos(seat.heading), Math.sin(seat.heading));
+  u.uQuestLook.value.x = pool === 'g2' ? 0 : 1;
+  u.uQuestLook.value.y = pool === 'pool' ? 1 : 0;
+  u.uQuestLook.value.z = quietPlaque ? 1 : 0;
 }

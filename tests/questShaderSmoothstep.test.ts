@@ -5,7 +5,10 @@ import { HALO_CORE } from '../src/quest/cockpit/cabLamps';
 import { vignetteInnerDeg, vignetteTans } from '../src/quest/cockpit/comfort';
 import { QUEST_GUM_M } from '../src/quest/stage/gumShader';
 import { SKY_BANDS } from '../src/quest/stage/skyLook';
-import { QUEST_STREET_NEAR_M } from '../src/quest/stage/streetShader';
+import { QUEST_DENSE_PLAQUE, QUEST_POOL, QUEST_STREET_NEAR_M } from '../src/quest/stage/streetShader';
+import { MOTE_FADE_M } from '../src/quest/stage/ambientMotes';
+import { MOUND_COLLAR } from '../src/quest/stage/mounds';
+import { GLINT } from '../src/quest/stage/streetProps';
 
 // G2 fix round 2: GLSL leaves smoothstep(edge0, edge1, x) undefined when edge0 >= edge1. Most drivers
 // return the mirrored curve, but the Quest's GPU is the one nobody can test here, and a driver may give 0
@@ -131,6 +134,16 @@ const UNDECIDED: Record<string, string> = {
   'src/quest/stage/skyGlow.ts: smoothstep(uEnds.x, uEnds.x + uFeather, …)': 'uFeather (GLOW_FEATHER) is positive',
   'src/quest/stage/skyGlow.ts: smoothstep(uEnds.y - uFeather, uEnds.y, …)': 'uFeather (GLOW_FEATHER) is positive',
   'src/quest/stage/skyGlow.ts: smoothstep(0.0, uTopFeather, …)': 'uTopFeather (GLOW_TOP_FEATHER) is positive',
+  'src/quest/stage/ambientMotes.ts: smoothstep(${QUEST_POOL.reach[0].toFixed(2)}, ${QUEST_POOL.reach[1].toFixed(2)}, …)': 'QUEST_POOL.reach rises (checked below)',
+  'src/quest/stage/ambientMotes.ts: smoothstep(${QUEST_POOL.reach[2].toFixed(2)}, ${QUEST_POOL.reach[3].toFixed(2)}, …)': 'QUEST_POOL.reach rises (checked below)',
+  'src/quest/stage/streetShader.ts: smoothstep(${QUEST_POOL.reach[0].toFixed(2)}, ${QUEST_POOL.reach[1].toFixed(2)}, …)': 'QUEST_POOL.reach rises (checked below)',
+  'src/quest/stage/streetShader.ts: smoothstep(${QUEST_POOL.reach[2].toFixed(2)}, ${QUEST_POOL.reach[3].toFixed(2)}, …)': 'QUEST_POOL.reach rises (checked below)',
+  'src/quest/stage/ambientMotes.ts: smoothstep(${MOTE_FADE_M.near[0].toFixed(2)}, ${MOTE_FADE_M.near[1].toFixed(2)}, …)': 'MOTE_FADE_M.near rises (checked below)',
+  'src/quest/stage/ambientMotes.ts: smoothstep(${MOTE_FADE_M.far[0].toFixed(2)}, ${MOTE_FADE_M.far[1].toFixed(2)}, …)': 'MOTE_FADE_M.far rises (checked below)',
+  'src/quest/stage/mounds.ts: smoothstep(0.0, ${MOUND_COLLAR.top.toFixed(2)}, …)': 'MOUND_COLLAR.top is positive (checked below)',
+  'src/quest/stage/streetProps.ts: smoothstep(0.0, uGrow, …)': 'uGrow (GLINT.grow) is positive (checked below)',
+  'src/quest/stage/streetProps.ts: smoothstep(aStar.z * 0.55, aStar.z, …)': 'only inside `if (aStar.z > 0.0)`: 0.55 of a positive life, under it',
+  'src/quest/stage/streetShader.ts: smoothstep(${QUEST_DENSE_PLAQUE.from.toFixed(2)}, ${QUEST_DENSE_PLAQUE.to.toFixed(2)}, …)': 'QUEST_DENSE_PLAQUE.from < .to (checked below)',
 };
 
 describe('Quest shader smoothstep edges', () => {
@@ -159,6 +172,12 @@ describe('Quest shader smoothstep edges', () => {
     expect(QUEST_GUM_M.foldFull).toBeLessThan(QUEST_GUM_M.fold);
     expect(QUEST_GUM_M.fade).toBeLessThan(QUEST_GUM_M.none);
     expect(QUEST_STREET_NEAR_M.full).toBeLessThan(QUEST_STREET_NEAR_M.none);
+    for (let i = 1; i < QUEST_POOL.reach.length; i++) expect(QUEST_POOL.reach[i - 1]).toBeLessThan(QUEST_POOL.reach[i]);
+    expect(MOTE_FADE_M.near[0]).toBeLessThan(MOTE_FADE_M.near[1]);
+    expect(MOTE_FADE_M.far[0]).toBeLessThan(MOTE_FADE_M.far[1]);
+    expect(MOUND_COLLAR.top).toBeGreaterThan(0);
+    expect(GLINT.grow).toBeGreaterThan(0);
+    expect(QUEST_DENSE_PLAQUE.from).toBeLessThan(QUEST_DENSE_PLAQUE.to);
     // CabShell's vignette: every strength the overlay takes (its own inner angle), the 90° it uses when off, and a sweep past both caps.
     const inners = [90, ...Array.from({ length: 101 }, (_, i) => vignetteInnerDeg(i / 100)), ...Array.from({ length: 181 }, (_, i) => i)];
     for (const inner of inners) {
