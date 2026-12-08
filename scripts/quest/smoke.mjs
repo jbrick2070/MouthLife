@@ -5656,6 +5656,12 @@ async function stillSkyRound(browser, url, { injectIwer = false } = {}) {
 const HEADSET_PX_PER_DEG = 20;
 /** The cab's round stars (CAB_STAR_COUNT). */
 const CAB_STAR_COUNT_SMOKE = 1200;
+/**
+ * G2 fix round 2: the district glow's share of the left eye at the two ledger views, at most (the largest
+ * blended layer by far). Set from the trimmed glow's measurement (up 35.92%, north 41.37%; untrimmed they
+ * were 36.56% and 42.25%) with 15% headroom.
+ */
+const GLOW_FILL_MAX = { up: 0.413, north: 0.476 };
 
 /**
  * G2 fill ledger (--only fill): the blended rectangles the cab's sky draws in the left eye at the worst
@@ -5756,6 +5762,11 @@ async function fillLedger(page, label) {
     console.log(`  ${r.view.padEnd(6)} stars ${String(r.stars).padStart(4)}/${CAB_STAR_COUNT_SMOKE} sprites ${pct(r.starShare)} (at ${HEADSET_PX_PER_DEG} px/deg ${pct(r.starShareHs)}) | art ${r.artCount} quads ${pct(r.art)} | halos ${r.lampCount} lamps ${pct(r.lampHalo)} + ${r.beaconCount} beacons ${pct(r.beaconHalo)} | beams 2 quads ${pct(r.beams)} | haze ${pct(r.haze)} | district glow ${r.glowTris} triangles ${pct(r.glow)} | total ${pct(total)}`);
   }
   check(`${label}: the fill ledger is read at the upward and north-facing views`, rows.length === 2 && rows.every((r) => r.stars > 0 && r.haze >= 0), rows.map((r) => r.view).join(', '));
+  check(
+    `${label}: the district glow covers at most ${pct(GLOW_FILL_MAX.up)} of the eye looking up and ${pct(GLOW_FILL_MAX.north)} facing north`,
+    rows.length === 2 && rows.every((r) => r.glowTris > 0 && r.glow <= GLOW_FILL_MAX[r.view]),
+    rows.map((r) => `${r.view} ${pct(r.glow)} (${r.glowTris} triangles)`).join(', '),
+  );
 }
 
 /** The largest change in the 5 x 5 pixels round a point. */

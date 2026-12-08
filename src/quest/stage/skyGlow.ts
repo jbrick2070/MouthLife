@@ -20,6 +20,12 @@
 // One draw for all districts, depth-tested, writing no depth, behind the haze and the beams.
 // The glow stands in the cab skyline group's parent, beside the group (QuestStage puts it there), so the
 // sky meshes are taken in that frame: their whole chain, the group's own transform included.
+//
+// The glow is the largest blended layer the cab draws, so each district's sky is cut off where it adds
+// less than GLOW_TRIM_LEVEL (of 255, in any channel, on screen) even at its brightest dial: its top rows,
+// deep blue falling to black times the top feather. The screen's sRGB curve is steep near black, so that
+// is only the top half unit or so (6 units down, the feather's foot, a sealed sky still adds about 100);
+// the cut keeps each kept triangle's colours exactly, and the fade still runs from the district's own top.
 
 import * as THREE from 'three';
 import type { CabSkyline } from './cabSkyline';
@@ -30,6 +36,10 @@ export const GLOW_MAX_DISTRICTS = 6;
 export const GLOW_FEATHER = 24;
 /** How far down from each district sky's top the glow also fades on a smoothstep (cartridge units). */
 export const GLOW_TOP_FEATHER = 6;
+/** A district sky's glow is cut off above the height where it adds less than this (levels of 255, any channel, on screen) at its brightest dial. */
+export const GLOW_TRIM_LEVEL = 1;
+/** The step (cartridge units) the cut is searched down in from each district sky's top. */
+const TRIM_SEARCH_STEP = 0.01;
 
 const VERT = /* glsl */ `
   attribute vec3 aColor;
@@ -71,6 +81,78 @@ export interface SkyGlow {
   dispose(): void;
 }
 
+/** A linear colour channel as the screen shows it, in levels of 255 (sRGB). */
+function screenLevels(linear: number): number {
+  return 255 * (linear <= 0.0031308 ? 12.92 * linear : 1.055 * Math.pow(linear, 1 / 2.4) - 0.055);
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+/** One corner of a district sky's triangle: where it stands (in the glow's frame) and its colour (linear). */
+interface Corner {
+  p: THREE.Vector3;
+  c: [number, number, number];
+}
+
+const lerpCorner = (a: Corner, b: Corner, t: number): Corner => ({
+  p: a.p.clone().lerp(b.p, t),
+  c: [a.c[0] + (b.c[0] - a.c[0]) * t, a.c[1] + (b.c[1] - a.c[1]) * t, a.c[2] + (b.c[2] - a.c[2]) * t],
+});
+
+/** The brightest channel any of these triangles has along height y (each triangle's colour is flat-interpolated, so it is at an edge). */
+function brightestAt(tris: readonly Corner[][], y: number): number {
+  let best = 0;
+  for (const t of tris) {
+    for (let k = 0; k < 3; k++) {
+      const a = t[k];
+      const b = t[(k + 1) % 3];
+      const lo = Math.min(a.p.y, b.p.y);
+      const hi = Math.max(a.p.y, b.p.y);
+      if (y < lo - 1e-9 || y > hi + 1e-9) continue;
+      const c = hi - lo < 1e-9 ? a.c.map((v, i) => Math.max(v, b.c[i])) : lerpCorner(a, b, (y - a.p.y) / (b.p.y - a.p.y)).c;
+      best = Math.max(best, ...c);
+    }
+  }
+  return best;
+}
+
+/**
+ * The height above which a district sky adds less than GLOW_TRIM_LEVEL at its brightest dial (1): from its
+ * top down, the colour there times the top feather, as the screen shows it. Its top when even the top row
+ * adds that much.
+ */
+function glowTrimHeight(tris: readonly Corner[][], top: number): number {
+  let cut = top;
+  for (let y = top; y > top - GLOW_TOP_FEATHER; y -= TRIM_SEARCH_STEP) {
+    if (screenLevels(brightestAt(tris, y) * smoothstep(0, GLOW_TOP_FEATHER, top - y)) >= GLOW_TRIM_LEVEL) break;
+    cut = y;
+  }
+  return cut;
+}
+
+/** The part of a triangle at or under height y, as triangles (winding kept; colours interpolated along the cut edges). */
+function clipUnder(t: readonly Corner[], y: number): Corner[][] {
+  const out: Corner[] = [];
+  for (let k = 0; k < 3; k++) {
+    const a = t[k];
+    const b = t[(k + 1) % 3];
+    const aIn = a.p.y <= y;
+    const bIn = b.p.y <= y;
+    if (aIn) out.push(a);
+    if (aIn !== bIn) out.push(lerpCorner(a, b, (y - a.p.y) / (b.p.y - a.p.y)));
+  }
+  const tris: Corner[][] = [];
+  for (let k = 1; k + 1 < out.length; k++) {
+    const tri = [out[0], out[k], out[k + 1]];
+    const area = new THREE.Vector3().subVectors(tri[1].p, tri[0].p).cross(new THREE.Vector3().subVectors(tri[2].p, tri[0].p)).length();
+    if (area > 1e-9) tris.push(tri);
+  }
+  return tris;
+}
+
 /** The glow for a mounted city's cab skyline, from its district sky meshes (which it stops drawing). It belongs in the cab skyline group's parent. */
 export function buildSkyGlow(skyline: CabSkyline): SkyGlow {
   const skies = skyline.lights.filter((l) => l.step === -1 && l.group === -1 && l.district < GLOW_MAX_DISTRICTS);
@@ -80,7 +162,6 @@ export function buildSkyGlow(skyline: CabSkyline): SkyGlow {
   const tops: number[] = [];
   let x0 = Infinity;
   let x1 = -Infinity;
-  const p = new THREE.Vector3();
   // Each sky mesh's whole chain, the cab skyline group's own transform included, into the group's parent's frame.
   skyline.group.updateWorldMatrix(true, true);
   const fromWorld = new THREE.Matrix4();
@@ -92,16 +173,24 @@ export function buildSkyGlow(skyline: CabSkyline): SkyGlow {
     const pos = src.getAttribute('position');
     const col = src.getAttribute('color');
     toGlow.multiplyMatrices(fromWorld, l.mesh.matrixWorld);
-    let top = -Infinity;
-    for (let i = 0; i < pos.count; i++) top = Math.max(top, p.fromBufferAttribute(pos, i).applyMatrix4(toGlow).y);
-    for (let i = 0; i < pos.count; i++) {
-      tops.push(top);
-      p.fromBufferAttribute(pos, i).applyMatrix4(toGlow);
-      positions.push(p.x, p.y, p.z);
-      colors.push(col.getX(i), col.getY(i), col.getZ(i));
-      district.push(l.district);
-      x0 = Math.min(x0, p.x);
-      x1 = Math.max(x1, p.x);
+    const tris: Corner[][] = [];
+    for (let i = 0; i + 2 < pos.count; i += 3) {
+      tris.push([0, 1, 2].map((k) => ({ p: new THREE.Vector3().fromBufferAttribute(pos, i + k).applyMatrix4(toGlow), c: [col.getX(i + k), col.getY(i + k), col.getZ(i + k)] as [number, number, number] })));
+    }
+    const top = tris.reduce((m, t) => Math.max(m, ...t.map((v) => v.p.y)), -Infinity);
+    const cut = glowTrimHeight(tris, top);
+    for (const t of tris) {
+      for (const kept of clipUnder(t, cut)) {
+        for (const v of kept) {
+          // The fade runs from the district's own top, not the cut, so every kept pixel is as it was.
+          tops.push(top);
+          positions.push(v.p.x, v.p.y, v.p.z);
+          colors.push(v.c[0], v.c[1], v.c[2]);
+          district.push(l.district);
+          x0 = Math.min(x0, v.p.x);
+          x1 = Math.max(x1, v.p.x);
+        }
+      }
     }
     l.mesh.visible = false;
   }
