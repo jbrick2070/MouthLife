@@ -1683,7 +1683,7 @@ function checkBuildFiles(dir, { hookExpected }) {
   check(`${BUILD.dir}/: made-up test city ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withTestCity.length > 0 : withTestCity.length === 0, withTestCity.join(' '));
   check(`${BUILD.dir}/: test hook ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withHook.length > 0 : withHook.length === 0, withHook.join(' '));
   // What the hook drives (main.ts's TEST_HOOKS statements) goes with it.
-  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint|cabLivery|cabBezel|lampState|lampFlash|setSurge|haloFootprint|cabLamps|cabHalos|controlState|controlPoints|cabControls|xrLineHits|sparkSlot|bristleFieldPoints|binnacleStrutAxes|setGumPatch|gumSurface|ridgeSurface|cabSkyDome|cabSkyStars|cabSkyArt|cabSkyState|cabSkyStarList|oldSkyInCab|skyHaze|hazeState|setSkyDials|skyBeacons|skyBeams|skyRibbon|skyLifeState|testLayers|beaconsOff|beaconState|gumBed|gumMeshes|starSizesDeg|\bbeams\b|districtGlow|skyGlowState|propState|omitProp|sealFixture|setCellDensity|lightPoolLook|quietPlaqueLook|moteState|kerbHalosOff|\bg3[A-Z]\w*/;
+  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint|cabLivery|cabBezel|lampState|lampFlash|setSurge|haloFootprint|cabLamps|cabHalos|controlState|controlPoints|cabControls|xrLineHits|sparkSlot|bristleFieldPoints|binnacleStrutAxes|setGumPatch|gumSurface|ridgeSurface|cabSkyDome|cabSkyStars|cabSkyArt|cabSkyState|cabSkyStarList|oldSkyInCab|skyHaze|hazeState|setSkyDials|skyBeacons|skyBeams|skyRibbon|skyLifeState|testLayers|beaconsOff|beaconState|gumBed|gumMeshes|starSizesDeg|\bbeams\b|districtGlow|skyGlowState|propState|omitProp|sealFixture|setPlaqueCell|lightPoolLook|quietPlaqueLook|moteState|kerbHalosOff|g3Batch|g3Hover|g3Bulbs|g3Crumbs|g3Shadows|g3Stars|g3KerbHalos|g3Motes|wakeRings|omitBatchObject|omittedBatchId|batchTriangles|drawnCrumbs|drawnMotes/;
   const withTestOnly = files.filter((f) => testOnly.test(bytes[f] ?? ''));
   check(
     `${BUILD.dir}/: test-only code (hideFloss, throwFrame, throwOnce, frameLog, xrOccluded, holdSim, placeProbe, smartZipMouth) ${hookExpected ? 'present' : 'absent'}`,
@@ -5849,10 +5849,10 @@ const G3_PROGRAM_MATERIALS = ['quest-prop', 'quest-prop-glow', 'quest-prop-shado
  * worked out from propRoutes.ts and LANDMARKS; heading towards the landmark).
  */
 const LANDMARK_POSES = {
-  world_1: { x: 28.76, z: 11.94, heading: 1.845 },
+  world_1: { x: 15.5, z: 16, heading: 0.644 },
   world_2: { x: 17.9, z: 21.25, heading: -3.079 },
   world_3: { x: 24.5, z: 19.5, heading: 0.519 },
-  world_4: { x: 12.75, z: 19.6, heading: 0.466 },
+  world_4: { x: 18, z: 19.6, heading: 0.776 },
   world_5: { x: 14.89, z: 12.89, heading: 1.309 },
 };
 const LANDMARK_HEAD = { ...CAB_HEAD, pitch: 0.12 };
@@ -5888,8 +5888,8 @@ const POOL_LIFT = { centre: 1.08, side: 1.03 };
 const POOL_AMBIENT = [0.84, 0.96];
 /** The rebound: at 4, 13 and 20 m off-axis, the ratio C/A may rise with distance by at most this. */
 const POOL_REBOUND_SLACK = 0.02;
-/** Where the rebound is read from: Toronto's board middle, looking west along its southern street. */
-const REBOUND_SEAT = { x: 24, z: 22, heading: Math.PI };
+/** Where the rebound is read from: Toronto's north-west avenue looking east (4, 13 and 20 m stay flat-to-uphill, clear of hills, walls, colonies and gums). */
+const REBOUND_SEAT = { x: 4.5, z: 9, heading: 0 };
 /** The quieter dense plaque: full plaque's luminance near the seat drops this much (1 - quiet over loud). */
 const QUIET_DROP = [0.06, 0.2];
 /**
@@ -6054,6 +6054,27 @@ async function g3Checks(page, label) {
     return { before, after, back: q.propState.batchTriangles };
   }, s0.objects[0].id);
   check(`${label}: omitting one placed object takes exactly its triangles out of the submitted batch, and they come back`, omitted.before - omitted.after === s0.objects[0].triangles && omitted.back === omitted.before, JSON.stringify({ ...omitted, own: s0.objects[0].triangles }));
+  // Parked Toronto on/off diff and bristles sightline: props read clearly from the seat, and none stand in the bristles' box.
+  {
+    await pinnedAtClock(page, CAB_HEAD, { ...TORONTO_START, heading: 0 });
+    await quietStreet(page, true);
+    const pOn = await shotAfter(page, 'g3-parked-props-on');
+    const propLayers = ['g3Batch', 'g3Bulbs', 'g3Crumbs', 'g3Shadows'];
+    for (const n of propLayers) await layerOn(page, n, false);
+    const pOff = await shotAfter(page, 'g3-parked-props-off');
+    for (const n of propLayers) await layerOn(page, n, true);
+    const tufts = await q2(page, () => window.__MOUTHLIFE_QUEST__.tuftPoints());
+    const bBox = await eyeBox(page, tufts.flatMap((t) => [t.root, t.tip]));
+    await quietStreet(page, false);
+    await unpin(page);
+    const whole = diffIn(pOn, pOff, wholeOf(pOn), 30);
+    const inBristles = diffIn(pOn, pOff, bBox, 12);
+    check(
+      `${label}: at the parked Toronto pose, props change at least 400 px (max 100+) and put 0 pixels inside the bristles' box`,
+      whole.count >= 400 && whole.max >= 100 && inBristles.count === 0,
+      `whole ${whole.count} px (max ${whole.max}); bristles box ${inBristles.count} px (max ${inBristles.max})`,
+    );
+  }
 
   // ---- Each landmark: its own silhouette in both eyes, only it left out ----
   await q2(page, () => {
@@ -6090,7 +6111,23 @@ async function g3Checks(page, label) {
   {
     await freshCity(page, 'future_city');
     const st = await propState(page);
-    check(`${label}: the no-art city has its 16 pylons (one gold, with its finial star) and no landmark`, !!st && st.pylons.length === 16 && st.pylons.filter((p) => p.gold).length === 1 && !st.landmark && st.stars.some((s) => s.group === 'finial'), st ? `${st.pylons.length} pylons, ${st.pylons.filter((p) => p.gold).length} gold, landmark ${st.landmark}, finial ${st.stars.filter((s) => s.group === 'finial').length}` : 'none');
+    const noArtSim = await sim(page);
+    await pinnedAtClock(page, { ...CAB_HEAD, pitch: 0.12 }, { x: noArtSim.probe.x, z: noArtSim.probe.z, heading: -Math.PI / 2 });
+    await quietStreet(page, true, ['g3Stars']);
+    const nOn = await shotAfter(page, 'g3-no-art-on');
+    await layerOn(page, 'g3Batch', false);
+    await layerOn(page, 'g3Stars', false);
+    const nOff = await shotAfter(page, 'g3-no-art-off');
+    await layerOn(page, 'g3Batch', true);
+    await layerOn(page, 'g3Stars', true);
+    await quietStreet(page, false);
+    await unpin(page);
+    const nDiff = diffIn(nOn, nOff, wholeOf(nOn), 30);
+    check(
+      `${label}: the no-art city has its 16 pylons (one gold, with its finial star), no landmark, and draws 400+ px facing north`,
+      !!st && st.pylons.length === 16 && st.pylons.filter((p) => p.gold).length === 1 && !st.landmark && st.stars.some((s) => s.group === 'finial') && nDiff.count >= 400 && nDiff.max >= 100,
+      st ? `${st.pylons.length} pylons, ${st.pylons.filter((p) => p.gold).length} gold, landmark ${st.landmark}, finial ${st.stars.filter((s) => s.group === 'finial').length}; north diff ${nDiff.count} px (max ${nDiff.max})` : 'none',
+    );
   }
 
   // ---- The seal: bulbs by district, the earned gate's star, glints lamp to lamp ----
@@ -6230,11 +6267,19 @@ async function crumbChecks(page, label) {
   for (const c of near.slice(0, 8)) {
     for (const a of [...across, 0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
       const from = { x: c.x + Math.cos(a) * 4, z: c.z + Math.sin(a) * 4 };
-      await pinnedAtClock(page, { ...CAB_HEAD, pitch: -0.2 }, { ...from, heading: heading(from, c) });
-      const p = (await eyePx(page, [c]))[0];
-      const [hit] = await q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrFirstHit(pts, 0), [{ x: c.x, y: c.y + 0.1, z: c.z }]);
+      // Pitch gently down (-0.08) so both the crumb and its lifted hero glint (+0.45 m) sit cleanly in the open windshield above the binnacle and struts.
+      await pinnedAtClock(page, { ...CAB_HEAD, pitch: -0.08 }, { ...from, heading: heading(from, c) });
+      const checkPts = [
+        { x: c.x, y: c.y + 0.1, z: c.z },
+        { x: c.x, y: c.y + 0.45, z: c.z },
+        { x: c.x, y: c.y + 0.22, z: c.z },
+        { x: c.x, y: c.y + 0.68, z: c.z },
+      ];
+      const ps = await eyePx(page, checkPts);
+      const hits = await q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrFirstHit(pts, 0), checkPts);
       const still = (await propState(page)).crumbs.some((x) => x.id === c.id);
-      if (p.inView && still && !(hit && hit.gap > 0.05 && !String(hit.name).startsWith('quest-prop'))) {
+      const clear = ps.every((p) => p.inView) && hits.every((hit) => !(hit && hit.gap > 0.05 && !String(hit.name).startsWith('quest-prop')));
+      if (still && clear) {
         pick = { c, from };
         break;
       }
@@ -6255,7 +6300,7 @@ async function crumbChecks(page, label) {
   const pops0 = (await propState(page)).crumbPops;
   const shown = await shotAfter(page, 'g3-crumb-before');
   // The real clean threshold: the cell wiped, the frame at T sees it clean and pops it.
-  await q2(page, (cell) => window.__MOUTHLIFE_QUEST__.setCellDensity(cell, 0), c.cell);
+  await q2(page, (cell) => window.__MOUTHLIFE_QUEST__.setPlaqueCell(cell, 0), c.cell);
   await xrFrames(page, 2);
   const sPop = await propState(page);
   const popped = sPop.crumbPops - pops0;
@@ -6293,7 +6338,7 @@ async function crumbChecks(page, label) {
   if (other) {
     await q2(page, ({ cell }) => {
       const q = window.__MOUTHLIFE_QUEST__;
-      q.setCellDensity(cell, 0);
+      q.setPlaqueCell(cell, 0);
       q.placeCab(60, 16, 0);
     }, { cell: other.cell });
     await xrFrames(page, 4);
@@ -6360,10 +6405,10 @@ async function crumbChecks(page, label) {
   check(`${label}: a lamp's contact shadow darkens the ring round its foot (at least ${SHADOW_RING_SHARE * 100}% of ring pixels, at two head heights, so no z-fighting)`, shares.every((s) => s.n2 >= 10 && s.share >= SHADOW_RING_SHARE), shares.map((s) => `${s.n}: ${(s.share * 100).toFixed(0)}% of ${s.n2}`).join('; '));
 }
 
-/** The pool's three renders A ('g2'), B ('ambient') and C ('pool') at one frozen pose. */
-async function poolRenders(page, name) {
+/** The pool's pinned renders (A 'g2', B 'ambient', C 'pool', plus optional 'control' without boom lift or ambient) at one frozen pose. */
+async function poolRenders(page, name, looks = ['g2', 'ambient', 'pool']) {
   const out = {};
-  for (const look of ['g2', 'ambient', 'pool']) out[look] = await shotAfter(page, `g3-pool-${name}-${look}`, (look) => window.__MOUTHLIFE_QUEST__.lightPoolLook(look), look);
+  for (const look of looks) out[look] = await shotAfter(page, `g3-pool-${name}-${look}`, (look) => window.__MOUTHLIFE_QUEST__.lightPoolLook(look), look);
   return out;
 }
 
@@ -6377,7 +6422,9 @@ async function poolChecks(page, label) {
   await q2(page, () => window.__MOUTHLIFE_QUEST__.setPlaqueCleared(true));
   await pinnedAtClock(page, head, seat);
   await quietStreet(page, true);
-  for (const n of ['g3Crumbs', 'g3Shadows', 'g3Batch', 'g3Bulbs', 'tufts']) await layerOn(page, n, false);
+  // Hide props, tufts, mounds, wake rings and the depthTest:false dash cards so enamel luminance is read directly without overlays.
+  const poolHidden = ['g3Crumbs', 'g3Shadows', 'g3Batch', 'g3Bulbs', 'tufts', 'wakeRings', 'mounds', 'dash'];
+  for (const n of poolHidden) await layerOn(page, n, false);
   const r0 = await poolRenders(page, 'east');
   // Inside the pool 3-6 m ahead: a lobe's middle (the lobes stand ±0.45 m across) or between them, where
   // they overlap (at 4 m the two together still give about 0.8 of one lobe's peak), the first box that
@@ -6409,35 +6456,51 @@ async function poolChecks(page, label) {
   const coolerB = mB[2] / Math.max(1, mB[0]) > mA[2] / Math.max(1, mA[0]);
   const ab = diffIn(r0.g2, r0.ambient, wide, 6).count;
   check(`${label}: B against A: the cab street is ${POOL_AMBIENT[0]}-${POOL_AMBIENT[1]} as bright off the pool and cooler (blue over red up), and differs across the street`, amb >= POOL_AMBIENT[0] && amb <= POOL_AMBIENT[1] && coolerB && ab > 1000, `side ratio ${amb.toFixed(3)}; blue/red ${(mA[2] / mA[0]).toFixed(3)} -> ${(mB[2] / mB[0]).toFixed(3)}; ${ab} px changed by 6+ below the horizon`);
-  // A 90-degree snap with the boom fixed: the cab turned south, the probe (and its boom headlamp) still facing east.
+  // A 90-degree snap with the boom fixed: from (7.5, 11) where both east (0) and south (+PI/2) rise onto the
+  // north-facing (unclipped) flank of the incisor crown above the binnacle, snap the cab south while keeping
+  // the probe (and its boom headlamp) facing east.
+  const snapSeat = { x: 7.5, z: 11 };
+  const snapAt = (h, d, l) => ({ x: snapSeat.x + Math.cos(h) * d - Math.sin(h) * l, z: snapSeat.z + Math.sin(h) * d + Math.cos(h) * l });
   await q2(page, ({ x, z }) => {
     const q = window.__MOUTHLIFE_QUEST__;
     q.placeCab(x, z, Math.PI / 2);
     q.placeProbe(x, z, 0);
-  }, seat);
+  }, snapSeat);
   await xrFrames(page, 4);
   const facing = (await sim(page)).probe.facing;
   const r1 = await poolRenders(page, 'snapped');
-  const newC = await lobeBox(Math.PI / 2);
+  const snapLobeBox = async (h) => {
+    let first = null;
+    for (const [d, l] of [[4, -0.45], [4, 0.45], [4.5, 0], [4, 0], [5, -0.45], [5, 0.45], [3.5, -0.45], [3.5, 0.45], [5, 0], [6, -0.45], [6, 0.45], [6, 0]]) {
+      const b = await groundBox(page, ...Object.values(snapAt(h, d, l)), 0.15);
+      first ??= { ...b, d, l };
+      if (b.inView && !b.hidden) return { ...b, d, l };
+    }
+    return first;
+  };
+  const newC = await snapLobeBox(Math.PI / 2);
   const nLift = ratio(r1.pool, r1.ambient, newC);
-  const oldC = await groundBox(page, ...Object.values(at(0, centre.d ?? 4, centre.l ?? -0.45)), 0.15);
-  const oLift = oldC.inView ? ratio(r1.pool, r1.ambient, oldC) : 1;
+  // Turn the head 90 degrees left (facing east, along the fixed boom) to prove the boom's direction does NOT lift.
+  await setHead(page, { ...head, yaw: Math.PI / 2 });
+  const r1Boom = await poolRenders(page, 'snapped-boom');
+  const oldC = await snapLobeBox(0);
+  const oLift = oldC.inView ? ratio(r1Boom.pool, r1Boom.ambient, oldC) : 99;
+  await setHead(page, head);
   check(
     `${label}: after a 90-degree snap with the boom fixed (probe still facing east), the pool follows the cab's seat and heading: its new middle lifts ${POOL_LIFT.centre}x or more, the boom's direction does not`,
-    Math.abs(facing) < 1e-6 && !newC.hidden && nLift >= POOL_LIFT.centre && oLift <= POOL_LIFT.side,
-    `probe facing ${facing.toFixed(3)}; new middle ${nLift.toFixed(3)}; east box ${oldC.inView ? oLift.toFixed(3) : 'out of view'}`,
+    Math.abs(facing) < 1e-6 && !newC.hidden && nLift >= POOL_LIFT.centre && oldC.inView && !oldC.hidden && oLift <= POOL_LIFT.side,
+    `probe facing ${facing.toFixed(3)}; new middle (${newC.d}m,${newC.l}m${newC.hidden ? ' HIDDEN:' + newC.name : ''}) ${nLift.toFixed(3)}; east box (${oldC.d}m,${oldC.l}m${oldC.hidden ? ' HIDDEN:' + oldC.name : ''}) ${oldC.inView ? oLift.toFixed(3) : 'out of view'}`,
   );
   await seatAt(page, seat.x, seat.z, seat.heading);
   // The rebound: off-axis boxes at 4, 13 and 20 m, C over A, wiped and dirty enamel.
   // An off-axis line whose ground at 4, 13 and 20 m is paintable and seen from the seat (nothing in front of it):
-  // from the board's middle looking west along the southern street (the start's street has the boom and
-  // the germs on its middle line, and crowns beside it, in the way at 13-20 m).
+  // from east-of-middle looking west along the southern street, well off-axis (2.5-3.5 m) so neither the pool nor the old boom headlamp hits 4 m.
   const rb = REBOUND_SEAT;
   const atR = (d, l) => ({ x: rb.x + Math.cos(rb.heading) * d - Math.sin(rb.heading) * l, z: rb.z + Math.sin(rb.heading) * d + Math.cos(rb.heading) * l });
   await seatAt(page, rb.x, rb.z, rb.heading);
   await setHead(page, { ...CAB_HEAD, pitch: -0.15 });
   let lateral = null;
-  for (const l of [-2, 2, -2.5, 2.5, -1.5, 1.5, -3, 3, -3.5, 3.5, -1.25, 1.25]) {
+  for (const l of [-2.2, -2.5, -2.0, 2.2, 2.5, 2.0, -2.8, 2.8]) {
     if (![4, 13, 20].every((d) => paintable(atR(d, l).x, atR(d, l).z))) continue;
     const pts = await Promise.all([4, 13, 20].map((d) => surface(page, atR(d, l).x, atR(d, l).z, 0.01)));
     const hs = await q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrFirstHit(pts, 0), pts);
@@ -6451,29 +6514,31 @@ async function poolChecks(page, label) {
   for (const [enamel, cleared] of [['wiped', true], ['dirty', false]]) {
     await q2(page, (c) => window.__MOUTHLIFE_QUEST__.setPlaqueCleared(c), cleared);
     await xrFrames(page, 3);
-    const r = await poolRenders(page, `rebound-${enamel}`);
+    // Compare C ('pool') against matched un-dimmed 'control' (same material/slope, boom lift suppressed, no ambient dim)
+    // so the old boom headlamp's inverse-square falloff at 4 m does not mask whether the cab ambient rebounds at 13-20 m.
+    const r = await poolRenders(page, `rebound-${enamel}`, ['control', 'pool']);
     const vals = [];
     for (const d of [4, 13, 20]) {
-      const b = await groundBox(page, ...Object.values(atR(d, lateral ?? 2)), 0.25);
-      vals.push({ d, v: ratio(r.pool, r.g2, b), hidden: b.hidden || !b.inView });
+      const b = await groundBox(page, ...Object.values(atR(d, lateral ?? -2.2)), 0.25);
+      vals.push({ d, v: ratio(r.pool, r.control, b), hidden: b.hidden || !b.inView });
     }
     rebound.push({ enamel, vals });
   }
   check(
-    `${label}: no rebound: off-axis at 4, 13 and 20 m, the street's change (C over A) never rises with distance by more than ${POOL_REBOUND_SLACK}, wiped and dirty`,
+    `${label}: no rebound: off-axis at 4, 13 and 20 m, the street's ambient change (C over matched no-boom control) never rises with distance by more than ${POOL_REBOUND_SLACK}, wiped and dirty`,
     lateral !== null && rebound.every((r) => r.vals.every((v) => !v.hidden) && r.vals[1].v <= r.vals[0].v + POOL_REBOUND_SLACK && r.vals[2].v <= r.vals[1].v + POOL_REBOUND_SLACK),
     `lateral ${lateral} m; ` + rebound.map((r) => `${r.enamel}: ${r.vals.map((v) => `${v.d} m ${v.v.toFixed(3)}${v.hidden ? ' HIDDEN' : ''}`).join(', ')}`).join('; '),
   );
-  // Detail off keeps the accepted path: the three renders match exactly.
+  // Detail off keeps the accepted path: all four looks match exactly.
   await q2(page, () => window.__MOUTHLIFE_QUEST__.setPlaqueCleared(true));
   await q2(page, () => window.__MOUTHLIFE_QUEST__.setComfort({ detail: 0 }));
   await xrFrames(page, 4);
-  const r2 = await poolRenders(page, 'detail-off');
+  const r2 = await poolRenders(page, 'detail-off', ['g2', 'control', 'ambient', 'pool']);
   await q2(page, () => window.__MOUTHLIFE_QUEST__.setComfort({ detail: 1 }));
-  const offDiff = Math.max(diffIn(r2.g2, r2.pool, wholeOf(r2.g2), 1).max, diffIn(r2.g2, r2.ambient, wholeOf(r2.g2), 1).max);
+  const offDiff = Math.max(diffIn(r2.g2, r2.pool, wholeOf(r2.g2), 1).max, diffIn(r2.g2, r2.ambient, wholeOf(r2.g2), 1).max, diffIn(r2.g2, r2.control, wholeOf(r2.g2), 1).max);
   check(`${label}: with the cab's detail off the street takes its accepted path: A, B and C are the same picture`, offDiff === 0, `max channel-sum change ${offDiff}`);
   await q2(page, () => window.__MOUTHLIFE_QUEST__.lightPoolLook('pool'));
-  for (const n of ['g3Crumbs', 'g3Shadows', 'g3Batch', 'g3Bulbs', 'tufts']) await layerOn(page, n, true);
+  for (const n of poolHidden) await layerOn(page, n, true);
   await quietStreet(page, false);
   await q2(page, () => window.__MOUTHLIFE_QUEST__.setPlaqueCleared(false));
   await unpin(page);
@@ -6514,20 +6579,33 @@ async function plaqueChecks(page, label) {
     await freshCity(page, city);
     const s = await sim(page);
     const grid = await q2(page, () => window.__MOUTHLIFE_QUEST__.densityGrid());
+    const cu = await q2(page, () => window.__MOUTHLIFE_QUEST__.closeUpState);
     const gw = grid.gridW * grid.cellSize;
     const gh = grid.gridH * grid.cellSize;
     const paintable = (x, z) => x >= 0 && z >= 0 && x < gw && z < gh && grid.paintable[Math.floor(z / grid.cellSize) * grid.gridW + Math.floor(x / grid.cellSize)] === 1;
+    // Stay off Aurora's EPS domes (their rigid blue armor covers the plaque under them).
+    const clearOfDomes = (x, z) => cu.domes.every((dome) => Math.hypot(x - dome.cx, z - dome.cz) > dome.radius + 1.0);
     const cands = [];
     for (let x = 1; x < gw; x += 1) for (let z = 1; z < gh; z += 1) for (const h of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
       const fw = { x: Math.cos(h), z: Math.sin(h) };
       let ok = paintable(x, z);
-      for (let d = 1.5; d <= 12 && ok; d += 0.5) for (let l = -1.75; l <= 1.75 && ok; l += 0.5) if (!paintable(x + fw.x * d - fw.z * l, z + fw.z * d + fw.x * l)) ok = false;
+      for (let d = 1.5; d <= 12 && ok; d += 0.5) for (let l = -1.75; l <= 1.75 && ok; l += 0.5) {
+        const px = x + fw.x * d - fw.z * l;
+        const pz = z + fw.z * d + fw.x * l;
+        if (!paintable(px, pz) || !clearOfDomes(px, pz)) ok = false;
+      }
       if (ok) cands.push({ x, z, heading: h, dist: Math.hypot(x - s.probe.x, z - s.probe.z) });
     }
     cands.sort((p, q) => p.dist - q.dist);
-    for (const n of ['g3Crumbs', 'g3Shadows', 'mounds']) await layerOn(page, n, false);
+    // Spread tries across distinct spots (>= 2.5 m apart per heading) so a steep hill near spawn doesn't consume all 40 tries.
+    const spread = [];
+    for (const c of cands) {
+      if (!spread.some((k) => k.heading === c.heading && Math.hypot(k.x - c.x, k.z - c.z) < 2.5)) spread.push(c);
+    }
+    const plaqueHidden = ['g3Crumbs', 'g3Shadows', 'g3Batch', 'g3Bulbs', 'mounds', 'wakeRings', 'dash', 'springInst', 'domes', 'siteInst', 'siteHaloInst', 'sucroseInst'];
+    for (const n of plaqueHidden) await layerOn(page, n, false);
     let seat = null;
-    for (const c of cands.slice(0, 40)) {
+    for (const c of spread.slice(0, 40)) {
       const fw = { x: Math.cos(c.heading), z: Math.sin(c.heading) };
       const seen = new Map();
       for (const pitch of [-0.3, -0.12]) {
@@ -6545,7 +6623,7 @@ async function plaqueChecks(page, label) {
       }
     }
     if (!seat) {
-      for (const n of ['g3Crumbs', 'g3Shadows', 'mounds']) await layerOn(page, n, true);
+      for (const n of plaqueHidden) await layerOn(page, n, true);
       await unpin(page);
       rows.push({ city, drops: PLAQUE_D.map((d) => ({ d, drop: NaN })), seat: null });
       continue;
@@ -6561,7 +6639,7 @@ async function plaqueChecks(page, label) {
           const z = seat.z + fw.z * d + rt.z * l;
           const gx = Math.floor(x / g.cellSize);
           const gz = Math.floor(z / g.cellSize);
-          if (gx >= 0 && gz >= 0 && gx < g.gridW && gz < g.gridH) q.setCellDensity(gz * g.gridW + gx, 1);
+          if (gx >= 0 && gz >= 0 && gx < g.gridW && gz < g.gridH) q.setPlaqueCell(gz * g.gridW + gx, 1);
         }
       }
     }, { seat, fw, rt });
@@ -6583,7 +6661,7 @@ async function plaqueChecks(page, label) {
       }
       await quietStreet(page, false);
     }
-    for (const n of ['g3Crumbs', 'g3Shadows', 'mounds']) await layerOn(page, n, true);
+    for (const n of plaqueHidden) await layerOn(page, n, true);
     await unpin(page);
     rows.push({ city, drops, seat });
   }
@@ -6616,8 +6694,12 @@ async function plaqueChecks(page, label) {
         for (const pitch of [-0.4, -0.15]) {
           const from = { x: ring.x + Math.cos(back) * (ring.radius + 5), z: ring.z + Math.sin(back) * (ring.radius + 5) };
           if (!onBoard(from)) continue;
-          await pinnedAtClock(page, { ...CAB_HEAD, pitch }, { ...from, heading: heading(from, ring) });
+          // Angle the cab 0.42 rad right and look 0.42 rad left through the open windshield past the binnacle housing
+          // so the entire colony ring and its surrounding plaque are read directly instead of clipped by the binnacle.
+          await pinnedAtClock(page, { ...CAB_HEAD, pitch, yaw: 0.42 }, { ...from, heading: heading(from, ring) + 0.42 });
           await quietStreet(page, true);
+          await layerOn(page, 'dash', false);
+          await layerOn(page, 'wakeRings', false);
           const qOn = await shotAfter(page, `g3-rim-${city}-quiet`);
           const qOff = await shotAfter(page, `g3-rim-${city}-quiet-no-rim`, (layer) => window.__MOUTHLIFE_QUEST__.hideLayer(layer, true), ring.layer);
           await layerOn(page, ring.layer, true);
@@ -6626,6 +6708,8 @@ async function plaqueChecks(page, label) {
             found = { ring, from, pitch, qOn, mask };
             break;
           }
+          await layerOn(page, 'dash', true);
+          await layerOn(page, 'wakeRings', true);
           await quietStreet(page, false);
         }
         if (found) break;
@@ -6640,6 +6724,8 @@ async function plaqueChecks(page, label) {
     const { ring, qOn, mask } = found;
     const lOn = await shotAfter(page, `g3-rim-${city}-loud`, () => window.__MOUTHLIFE_QUEST__.quietPlaqueLook(false));
     await q2(page, () => window.__MOUTHLIFE_QUEST__.quietPlaqueLook(true));
+    await layerOn(page, 'dash', true);
+    await layerOn(page, 'wakeRings', true);
     await quietStreet(page, false);
     await unpin(page);
     // Ring pixels, and the surround: within 6 px of a ring pixel, not a ring pixel, in the lower half.
@@ -6795,7 +6881,7 @@ async function moteChecks(page, label) {
   const st = await propState(page);
   const c = st.crumbs[0];
   if (c) {
-    await q2(page, (cell) => window.__MOUTHLIFE_QUEST__.setCellDensity(cell, 0), c.cell);
+    await q2(page, (cell) => window.__MOUTHLIFE_QUEST__.setPlaqueCell(cell, 0), c.cell);
     await xrFrames(page, 2);
   }
   const ms = await q2(page, () => window.__MOUTHLIFE_QUEST__.moteState);
@@ -6937,7 +7023,7 @@ async function g3Shots(page) {
     const st = await propState(page);
     const near = st.crumbs.slice().sort((a, b) => flatDist(a, G3_SHOT_CRUMB_POSE) - flatDist(b, G3_SHOT_CRUMB_POSE))[0];
     if (near) {
-      await q2(page, (cell) => window.__MOUTHLIFE_QUEST__.setCellDensity(cell, 0), near.cell);
+      await q2(page, (cell) => window.__MOUTHLIFE_QUEST__.setPlaqueCell(cell, 0), near.cell);
       await xrFrames(page, 2);
       await pinClock(page, G2_CLOCK + 0.12);
     }
@@ -6970,69 +7056,6 @@ async function g3Shots(page) {
 /** The G3 picture poses the G2 head cannot ask for (it has no prop hooks): the same numbers G3 works out. */
 const G3_SHOT_GATE_POSE = { x: 13.75, z: 16, heading: 0 };
 const G3_SHOT_CRUMB_POSE = { x: 10.5, z: 17.5, heading: 0 };
-
-
-/** Scratch: G3 probe (removed before commit). */
-async function g3Probe(page, label) {
-  for (const city of ['world_1', 'world_5']) {
-    await freshCity(page, city);
-    const s = await sim(page);
-    const grid = await q2(page, () => window.__MOUTHLIFE_QUEST__.densityGrid());
-    const W = grid.gridW * grid.cellSize;
-    const H = grid.gridH * grid.cellSize;
-    const paintable = (x, z) => x >= 0 && z >= 0 && x < W && z < H && grid.paintable[Math.floor(z / grid.cellSize) * grid.gridW + Math.floor(x / grid.cellSize)] === 1;
-    console.log(`PROBE ${city} grid ${grid.gridW}x${grid.gridH} cell ${grid.cellSize}; probe (${s.probe.x.toFixed(2)}, ${s.probe.z.toFixed(2)}) facing ${s.probe.facing.toFixed(3)}`);
-    const cands = [];
-    for (let x = 1; x < W; x += 1) for (let z = 1; z < H; z += 1) for (const h of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
-      const at = (d, l) => ({ x: x + Math.cos(h) * d - Math.sin(h) * l, z: z + Math.sin(h) * d + Math.cos(h) * l });
-      let ok = paintable(x, z);
-      for (let d = 1.5; d <= 12 && ok; d += 0.5) for (let l = -1.75; l <= 1.75 && ok; l += 0.5) if (!paintable(at(d, l).x, at(d, l).z)) ok = false;
-      if (ok) cands.push({ x, z, h, dist: Math.hypot(x - s.probe.x, z - s.probe.z) });
-    }
-    cands.sort((a, b) => a.dist - b.dist);
-    console.log(`PROBE ${city} strip candidates ${cands.length}: ${JSON.stringify(cands.slice(0, 12).map((c) => [c.x, c.z, +c.h.toFixed(3)]))}`);
-    let tried = 0;
-    for (const c of cands) {
-      if (tried++ >= 25) break;
-      const at = (d, l) => ({ x: c.x + Math.cos(c.h) * d - Math.sin(c.h) * l, z: c.z + Math.sin(c.h) * d + Math.cos(c.h) * l });
-      const res = [];
-      for (const pitch of [-0.3, -0.12]) {
-        await pinnedAtClock(page, { ...CAB_HEAD, pitch }, { x: c.x, z: c.z, heading: c.h });
-        for (const d of [3, 4.5, 8, 11.5]) for (const l of [-1.5, -1, 1, 1.5]) {
-          const b = await groundBox(page, at(d, l).x, at(d, l).z, 0.2);
-          res.push({ pitch, d, l, ok: b.inView && !b.hidden, name: b.hidden ? b.name : b.inView ? '' : 'out' });
-        }
-      }
-      const okD = [3, 4.5, 8, 11.5].map((d) => res.filter((r) => r.d === d && r.ok).length);
-      console.log(`PROBE ${city} seat (${c.x}, ${c.z}, ${c.h.toFixed(3)}) seen per d ${okD.join('/')}; hidden by ${[...new Set(res.filter((r) => !r.ok).map((r) => r.name))].join(',')}`);
-      if (okD.every((n) => n >= 2)) break;
-    }
-    await unpin(page);
-  }
-  // Aurora's rims.
-  await freshCity(page, 'world_5');
-  const s = await sim(page);
-  const cu = await q2(page, () => window.__MOUTHLIFE_QUEST__.closeUpState);
-  console.log(`PROBE aurora closeUp ${JSON.stringify(cu).slice(0, 1500)}`);
-  for (const d of cu.domes.slice(0, 4)) {
-    for (const back of [Math.atan2(s.probe.z - d.cz, s.probe.x - d.cx), Math.PI / 2, 0, Math.PI, -Math.PI / 2]) {
-      const from = { x: d.cx + Math.cos(back) * (d.radius + 5), z: d.cz + Math.sin(back) * (d.radius + 5) };
-      for (const pitch of [-0.4, -0.15]) {
-        await pinnedAtClock(page, { ...CAB_HEAD, pitch }, { ...from, heading: heading(from, { x: d.cx, z: d.cz }) });
-        await quietStreet(page, true);
-        const on = await shotAfter(page, null);
-        const off = await shotAfter(page, null, () => window.__MOUTHLIFE_QUEST__.hideLayer('domes', true));
-        await layerOn(page, 'domes', true);
-        const cuNow = await q2(page, () => window.__MOUTHLIFE_QUEST__.closeUpState);
-        const low = changeMask(on, off, { x0: 0, y0: on.h * 0.4, x1: on.w, y1: on.h }, 40).m.reduce((t, v) => t + (v ? 1 : 0), 0);
-        const all = changeMask(on, off, { x0: 0, y0: 0, x1: on.w, y1: on.h }, 40).m.reduce((t, v) => t + (v ? 1 : 0), 0);
-        console.log(`PROBE aurora dome (${d.cx.toFixed(1)}, ${d.cz.toFixed(1)}) r ${d.radius.toFixed(2)} from (${from.x.toFixed(1)}, ${from.z.toFixed(1)}) pitch ${pitch}: low ${low} px, all ${all} px; fades ${JSON.stringify(cuNow.domes.map((x) => +x.fade.toFixed(2)))}; rings ${cuNow.rings.length}`);
-        await quietStreet(page, false);
-      }
-    }
-  }
-  await unpin(page);
-}
 
 // ---- G2: the map room against the accepted G1 table ----
 
@@ -8158,7 +8181,7 @@ async function prewarmRound(page, label) {
     const st = await propState(page);
     const c = st?.crumbs[0];
     if (!c) return false;
-    await q2(page, (cell) => window.__MOUTHLIFE_QUEST__.setCellDensity(cell, 0), c.cell);
+    await q2(page, (cell) => window.__MOUTHLIFE_QUEST__.setPlaqueCell(cell, 0), c.cell);
     return until(async () => (await propState(page)).crumbPops > st.crumbPops, 3000);
   });
   await step('a burst (mounds scrubbed clean)', async () => {
@@ -8375,7 +8398,7 @@ async function runDev(browser, url) {
   }
   if (!ONLY || ONLY === 'tableref') await tableRefRound(browser, url);
   if (!ONLY || ONLY === 'still') await stillSkyRound(browser, url);
-  const ONLY_JOBS = { trough: troughChecks, fill: fillLedger, life: skyLifeChecks, haze: hazeChecks, sky: cabSkyChecks, gum: gumChecks, budget: budgetChecks, shots: g1Shots, g2shots: g2Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks, g3: g3Checks, g3shots: g3Shots, g3probe: g3Probe, g3mounds: g3MoundBaseline };
+  const ONLY_JOBS = { trough: troughChecks, fill: fillLedger, life: skyLifeChecks, haze: hazeChecks, sky: cabSkyChecks, gum: gumChecks, budget: budgetChecks, shots: g1Shots, g2shots: g2Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks, g3: g3Checks, g3shots: g3Shots, g3mounds: g3MoundBaseline };
   if (ONLY_JOBS[ONLY]) {
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
     await onlyRound(page, ONLY, ONLY_JOBS[ONLY]);
