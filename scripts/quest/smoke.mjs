@@ -5263,11 +5263,20 @@ async function troughChecks(page, label) {
       for (const n of out) await layer(n, false);
       await unpin(page);
       const worst = cols.reduce((w, c) => (c.depth > (w?.depth ?? -Infinity) ? c : w), null);
-      rows.push({ name: p.name, level: levelName, cols: cols.length, worst, median: median(cols.map((c) => c.depth)) });
+      const tied = worst ? cols.filter((c) => c.depth === worst.depth).length : 0;
+      rows.push({ name: p.name, level: levelName, cols: cols.length, worst, tied, over3: cols.filter((c) => c.depth > 3).length, median: median(cols.map((c) => c.depth)) });
     }
   }
   await q2(page, () => window.__MOUTHLIFE_QUEST__.holdVisuals(false));
-  const fmt = (r) => (r.worst ? `${r.name} ${r.level}: ${r.cols} columns, worst ${r.worst.depth.toFixed(1)} at bearing ${r.worst.az}° (darkest ${r.worst.min.toFixed(1)} at ${r.worst.minEl.toFixed(1)}°, under it ${r.worst.below.toFixed(1)}, over it ${r.worst.above.toFixed(1)}, from ${r.worst.start.toFixed(1)}°), median ${r.median.toFixed(1)}` : `${r.name} ${r.level}: no clear column`);
+  // The deepest trough and its column; when several columns share it (every column 0.0 when the profile only
+  // darkens upward, its darkest bin at the top), how many, so a tie isn't read as the dark and bright levels matching.
+  const fmt = (r) => {
+    if (!r.worst) return `${r.name} ${r.level}: no clear column`;
+    const w = r.worst;
+    const lum = (v) => (Number.isFinite(v) ? v.toFixed(1) : 'none');
+    const where = `darkest ${w.min.toFixed(1)} at ${w.minEl.toFixed(1)}°, brightest under it ${lum(w.below)}, over it ${lum(w.above)}`;
+    return `${r.name} ${r.level}: ${r.cols} columns, max depth ${w.depth.toFixed(1)} at bearing ${w.az}°${r.tied > 1 ? ` (shared by ${r.tied} columns; the first)` : ''} (${where}, from ${w.start.toFixed(1)}°), ${r.over3} columns over 3, median ${r.median.toFixed(1)}`;
+  };
   check(
     `${label}: from the roofs to ${TROUGH_TOP_DEG}° up (ribbon left out), no band of the sky sits more than ${TROUGH_MAX} below both its neighbours (Toronto up and north, Tokyo, the no-art city; dark and bright district levels; at least ${TROUGH_MIN_COLUMNS} clear columns each)`,
     rows.length === 8 && rows.every((r) => r.cols >= TROUGH_MIN_COLUMNS && r.worst.depth <= TROUGH_MAX),
