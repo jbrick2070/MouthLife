@@ -18,6 +18,8 @@
 // GLOW_FEATHER units. The opaque sky meshes stay in the cab skyline (they are
 // its district lights' handles, and their material is the dial this reads) but are no longer drawn.
 // One draw for all districts, depth-tested, writing no depth, behind the haze and the beams.
+// The glow stands in the cab skyline group's parent, beside the group (QuestStage puts it there), so the
+// sky meshes are taken in that frame: their whole chain, the group's own transform included.
 
 import * as THREE from 'three';
 import type { CabSkyline } from './cabSkyline';
@@ -69,7 +71,7 @@ export interface SkyGlow {
   dispose(): void;
 }
 
-/** The glow for a mounted city's cab skyline, from its district sky meshes (which it stops drawing). */
+/** The glow for a mounted city's cab skyline, from its district sky meshes (which it stops drawing). It belongs in the cab skyline group's parent. */
 export function buildSkyGlow(skyline: CabSkyline): SkyGlow {
   const skies = skyline.lights.filter((l) => l.step === -1 && l.group === -1 && l.district < GLOW_MAX_DISTRICTS);
   const positions: number[] = [];
@@ -79,19 +81,22 @@ export function buildSkyGlow(skyline: CabSkyline): SkyGlow {
   let x0 = Infinity;
   let x1 = -Infinity;
   const p = new THREE.Vector3();
-  skyline.group.updateMatrixWorld(true);
+  // Each sky mesh's whole chain, the cab skyline group's own transform included, into the group's parent's frame.
+  skyline.group.updateWorldMatrix(true, true);
+  const fromWorld = new THREE.Matrix4();
+  if (skyline.group.parent) fromWorld.copy(skyline.group.parent.matrixWorld).invert();
+  const toGlow = new THREE.Matrix4();
   for (const l of skies) {
     // Drawn as a plain triangle list, so an indexed piece is unrolled first.
     const src = l.mesh.geometry.index ? l.mesh.geometry.toNonIndexed() : l.mesh.geometry;
     const pos = src.getAttribute('position');
     const col = src.getAttribute('color');
-    // The sky meshes sit at the cab skyline's origin; their matrix is taken anyway, so the glow stands exactly where they did.
-    l.mesh.updateMatrix();
+    toGlow.multiplyMatrices(fromWorld, l.mesh.matrixWorld);
     let top = -Infinity;
-    for (let i = 0; i < pos.count; i++) top = Math.max(top, p.fromBufferAttribute(pos, i).applyMatrix4(l.mesh.matrix).y);
+    for (let i = 0; i < pos.count; i++) top = Math.max(top, p.fromBufferAttribute(pos, i).applyMatrix4(toGlow).y);
     for (let i = 0; i < pos.count; i++) {
       tops.push(top);
-      p.fromBufferAttribute(pos, i).applyMatrix4(l.mesh.matrix);
+      p.fromBufferAttribute(pos, i).applyMatrix4(toGlow);
       positions.push(p.x, p.y, p.z);
       colors.push(col.getX(i), col.getY(i), col.getZ(i));
       district.push(l.district);

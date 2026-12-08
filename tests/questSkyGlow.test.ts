@@ -66,6 +66,34 @@ describe('district sky glow', () => {
     glow.dispose();
   });
 
+  it('stands where the sky meshes do in the cab skyline group’s parent, the group’s own transform included', () => {
+    const plain = new CabSkyline(TORONTO, new CitySkylineBackdrop(TORONTO));
+    const flat = buildSkyGlow(plain);
+    const moved = new CabSkyline(TORONTO, new CitySkylineBackdrop(TORONTO));
+    // A transform that keeps up as up (so the cut is the same), and a parent with any transform at all.
+    moved.group.position.set(3, -2, 5);
+    moved.group.rotation.y = 0.4;
+    const parent = new THREE.Group();
+    parent.position.set(-7, 1, 2);
+    parent.rotation.set(0.3, -0.2, 0.1);
+    parent.scale.setScalar(1.7);
+    parent.add(moved.group);
+    const glow = buildSkyGlow(moved);
+    moved.group.updateMatrix();
+    const a = flat.mesh.geometry.getAttribute('position');
+    const b = glow.mesh.geometry.getAttribute('position');
+    expect(b.count).toBe(a.count);
+    const p = new THREE.Vector3();
+    for (let i = 0; i < a.count; i++) {
+      p.fromBufferAttribute(a, i).applyMatrix4(moved.group.matrix);
+      expect(b.getX(i)).toBeCloseTo(p.x, 4);
+      expect(b.getY(i)).toBeCloseTo(p.y, 4);
+      expect(b.getZ(i)).toBeCloseTo(p.z, 4);
+    }
+    flat.dispose();
+    glow.dispose();
+  });
+
   it('is additive, depth-tested, writes no depth, draws before the haze, and stays hidden until the cab shows it', () => {
     const glow = buildSkyGlow(new CabSkyline(TORONTO, new CitySkylineBackdrop(TORONTO)));
     const m = glow.mesh.material;
