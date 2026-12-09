@@ -50,6 +50,8 @@ describe('G3.3 ambient motes', () => {
     expect(MOTE_PX[1]).toBeLessThanOrEqual(7);
     expect(m.material.vertexShader).toContain('clamp(');
     expect(m.material.vertexShader).toContain('poolAt(p.xz)');
+    // Portable GLSL ES §8.2: no pow() on signed offsets inside poolAt.
+    expect(m.material.vertexShader).not.toContain('pow(');
     expect(MOTE_GLOW.pool).toBeGreaterThan(MOTE_GLOW.base);
     m.dispose();
   });
@@ -67,6 +69,12 @@ describe('G3.3 ambient motes', () => {
     m.update(frame({ reducedMotion: true }), lamp);
     m.bubblesAt(20, 0, 17, 30, 1);
     expect(drawnMotes(m, { x: 20, z: 16 }, 30.2).filter((p) => p.kind === 'bubble')).toHaveLength(0);
+    // resetBubbles() clears prior-city bubbles immediately on city replacement.
+    m.update(frame({ reducedMotion: false }), lamp);
+    m.bubblesAt(20, 0, 17, 40, 1);
+    expect(drawnMotes(m, { x: 20, z: 16 }, 40.3).filter((p) => p.kind === 'bubble').length).toBeGreaterThan(0);
+    m.resetBubbles();
+    expect(drawnMotes(m, { x: 20, z: 16 }, 40.3).filter((p) => p.kind === 'bubble')).toHaveLength(0);
     m.dispose();
   });
 });

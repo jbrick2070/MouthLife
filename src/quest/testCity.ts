@@ -3,6 +3,16 @@
 
 import type { WorldCartridge } from '../engine/types';
 import { pulpRescueCartridge } from '../worlds/pulpRescueCartridge';
+import type { PropRoute } from './stage/propRoutes';
+
+/** Route for the synthetic test city; registered only in development and test builds (if TEST_HOOKS). */
+export const FUTURE_CITY_ROUTE: PropRoute = {
+  points: [
+    { x: 8, z: 20 },
+    { x: 40, z: 20 },
+  ],
+  zips: [],
+};
 
 /** A 48 x 40 stage hosted by a city with no skyline drawing and no finale. Never shipped. */
 export const FUTURE_CITY: WorldCartridge = {

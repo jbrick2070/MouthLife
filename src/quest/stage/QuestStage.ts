@@ -43,7 +43,7 @@ import { CabCloseUp, type CloseUpFrame } from './closeUp';
 import { PlaqueMounds, type MoundFrame, type MoundGrid } from './mounds';
 import { cockpitDepthCue } from './cockpitLook';
 import { applyGumPatch, setGumScale, type GumUniforms } from './gumShader';
-import { applyStreetPatch, setStreetLamp, setStreetScale, type LightPool, type StreetUniforms } from './streetShader';
+import { applyStreetPatch, setStreetLamp, setStreetScale, type StreetUniforms } from './streetShader';
 import { depthCueFor, headlampFor, TABLE_DETAIL } from './tableLook';
 import { CELL_SIZE } from '../../config/gameConfig';
 import { matcapPixels, matcapTexture, paintTint } from '../cockpit/cabMaterials';
@@ -173,12 +173,10 @@ export class QuestStage {
   private foamEmitTimer = 0;
   /** The enamel's street detail in the cab (a test toggle turns it off to compare pictures). */
   streetDetail = true;
-  /** G3.1: the cab street's light pool ('pool': the twin lobes; 'ambient' and 'g2' are the checks' controls). */
-  lightPool: LightPool = 'pool';
-  /** G3: the near street's quieter dense plaque. */
-  quietPlaque = true;
   /** The gum walls patch in the cab (a test toggle turns it off to compare pictures). */
   gumDetail = true;
+  /** Reused set of cells popped as crumbs this frame so overlapping mound+crumb cells emit one payoff. */
+  private readonly poppedCrumbCells = new Set<number>();
   /** The view drawn now: the cab (true) or the table. */
   private cabView = false;
   private cullingOn = false;
@@ -304,6 +302,7 @@ export class QuestStage {
     this.root.add(city.group);
     this.root.updateMatrixWorld(true);
     this.sealStartSec.length = 0;
+    this.motes.resetBubbles();
     this.foam = [];
     this.foamCursor = 0;
     this.closeUp.mount(cartridge, city.enamel.material.uniforms);
@@ -583,23 +582,12 @@ export class QuestStage {
     this.closeUp.fadeContactShadows(enamel.material.uniforms.uContactShadows.value as THREE.Vector4[]);
     enamel.setRinseWash(0, 0);
 
-    // The cab's plaque mounds near the eye; one shown mound scrubbed clean pops once, at its cell.
-    const mf = this.moundFrame;
-    mf.grid = session.grid;
-    mf.eye = frame.eye;
-    mf.metresPerUnit = frame.metresPerUnit;
-    mf.inCab = frame.view === 'cab';
-    result.moundPops = this.mounds.update(mf);
-    for (const p of result.moundPops) {
-      moundPopBurst(this.entities, p.x, ground(p.x, p.z), p.z, cartridge.palette.matureBiofilmHex);
-      // G3.4: mint-white glints on the popped cell (still under Reduce Motion: they do not travel), and
-      // G3.3's fresh-clean bubbles.
-      city.props?.glintsAt(`mound-${p.cell}`, p.x, ground(p.x, p.z), p.z, GLINT_COLORS.mound, nowSec);
-      this.motes.bubblesAt(p.x, ground(p.x, p.z), p.z, nowSec, frame.metresPerUnit);
-    }
     // G3.2: the street props; a crumb scrubbed clean pops like a mound, with sugar-gold glints.
+    // Run crumbs before emitting mound payoffs so any cell that holds both a mound and a crumb emits
+    // exactly one burst, one glint group and one bubble group (preserving the sugar-gold crumb payoff).
     this.lastMetresPerUnit = frame.metresPerUnit;
     result.crumbPops = NO_CRUMB_POPS;
+    this.poppedCrumbCells.clear();
     if (city.props) {
       city.props.setCab(frame.view === 'cab', frame.metresPerUnit);
       const pf = this.propFrame;
@@ -611,10 +599,25 @@ export class QuestStage {
       pf.metresPerUnit = frame.metresPerUnit;
       result.crumbPops = city.props.update(pf);
       for (const p of result.crumbPops) {
+        this.poppedCrumbCells.add(p.cell);
         moundPopBurst(this.entities, p.x, p.y, p.z, GLINT_COLORS.crumb);
         city.props.glintsAt(p.id, p.x, p.y, p.z, GLINT_COLORS.crumb, nowSec);
         this.motes.bubblesAt(p.x, p.y, p.z, nowSec, frame.metresPerUnit);
       }
+    }
+    // The cab's plaque mounds near the eye; one shown mound scrubbed clean pops once, at its cell.
+    const mf = this.moundFrame;
+    mf.grid = session.grid;
+    mf.eye = frame.eye;
+    mf.metresPerUnit = frame.metresPerUnit;
+    mf.inCab = frame.view === 'cab';
+    result.moundPops = this.mounds.update(mf);
+    for (const p of result.moundPops) {
+      if (this.poppedCrumbCells.has(p.cell)) continue;
+      moundPopBurst(this.entities, p.x, ground(p.x, p.z), p.z, cartridge.palette.matureBiofilmHex);
+      // G3.4: mint-white glints on the popped cell (static under Reduce Motion), and G3.3's fresh-clean bubbles.
+      city.props?.glintsAt(`mound-${p.cell}`, p.x, ground(p.x, p.z), p.z, GLINT_COLORS.mound, nowSec);
+      this.motes.bubblesAt(p.x, ground(p.x, p.z), p.z, nowSec, frame.metresPerUnit);
     }
 
     const cab = frame.view === 'cab';
@@ -623,7 +626,7 @@ export class QuestStage {
     const detail = cab ? (frame.cabDetail ?? TABLE_DETAIL) : TABLE_DETAIL;
     city.street.uQuestStreet.value = cab && this.streetDetail ? 1 : 0;
     setStreetScale(city.street, frame.metresPerUnit);
-    setStreetLamp(city.street, frame.seat ?? { x: frame.eye.x, z: frame.eye.z, heading: session.probeFacingRad }, this.lightPool, this.quietPlaque);
+    setStreetLamp(city.street, frame.seat ?? { x: frame.eye.x, z: frame.eye.z, heading: session.probeFacingRad });
     const mo = this.moteFrame;
     mo.nowSec = nowSec;
     mo.eye = frame.eye;

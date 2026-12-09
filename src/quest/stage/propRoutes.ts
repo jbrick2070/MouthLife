@@ -17,29 +17,35 @@ export interface PropRoute {
 
 const p = (x: number, z: number): Vec2 => ({ x, z });
 
-/** The authored routes, by cartridge id. */
+/** The authored routes for shipped cities, by cartridge id. */
 export const PROP_ROUTES: Readonly<Record<string, PropRoute>> = {
   // Toronto: east along the middle, zip through the premolar wall's north alley, then the south side of
   // the molar crevice's stubs to the far end.
   world_1: { points: [p(7.5, 16), p(27.5, 16), p(29.2, 10.5), p(34.8, 10.5), p(40, 20.5), p(57, 20.5)], zips: [2] },
-  // New Orleans: west from the spawn, zip the north silk alley, round the levee wall's north end, zip
-  // the south silk alley, then on west toward the bayou crevice.
-  world_2: { points: [p(56.5, 16), p(44.8, 10), p(39.2, 10), p(32, 8), p(26, 14), p(24.8, 22), p(19.2, 22), p(14, 19)], zips: [1, 5] },
+  // New Orleans: west from the spawn through the east gate before the north silk alley, round the middle
+  // ridge, zip the south silk alley, then west through the west gate toward the bayou crevice.
+  world_2: { points: [p(56.5, 16), p(48, 10), p(44.8, 10), p(39.2, 10), p(32, 8), p(26, 14), p(24.8, 22), p(19.2, 22), p(19, 19), p(16, 17)], zips: [2, 6] },
   // Tokyo: out from the spawn to the south half's street, west to the end, then back east to the far end.
   world_3: { points: [p(32, 21.5), p(32, 19.5), p(6, 19.5), p(58, 19.5)], zips: [] },
-  // Accra: the south shore street, west to east, close under the shore wall.
-  world_4: { points: [p(7.5, 22.5), p(10, 19.6), p(58, 19.6)], zips: [] },
-  // Aurora: west along the north corridor round the walled core, then down the west deck.
-  world_5: { points: [p(56, 8.5), p(44.5, 7.4), p(20, 7.4), p(12, 16), p(8, 22)], zips: [] },
+  // Accra: the south shore street, west to east, clear of the shore wall and canoe with wide gate crossings.
+  world_4: { points: [p(7.5, 22.5), p(10, 19.6), p(28, 19.6), p(31.5, 22.5), p(34, 22.5), p(36, 19.6), p(40, 22), p(44, 22), p(48, 19.6), p(58, 19.6)], zips: [] },
+  // Aurora: west from spawn across the east border (x = 45) at z = 9.2, along the north ring, then diagonally
+  // across the west border (x = 19) near z = 10.2 and down the west deck.
+  world_5: { points: [p(56, 8.5), p(47.5, 9.5), p(43.5, 9.0), p(43, 7.4), p(20.2, 7.4), p(17.5, 11.0), p(12, 16), p(8, 22)], zips: [] },
   // Pulp Rescue: round the fissure vent's stubs and a loop of the crown.
   pulp_rescue: { points: [p(8, 16), p(11, 19.5), p(21, 19.5), p(25, 12), p(16, 8.5), p(8, 12)], zips: [] },
-  // The synthetic no-art city (test builds): straight across both districts.
-  future_city: { points: [p(8, 20), p(40, 20)], zips: [] },
 };
+
+const extraRoutes = new Map<string, PropRoute>();
+
+/** Test-only helper (tree-shaken out of shipping builds when called only inside `if (TEST_HOOKS)`). */
+export function registerTestRoute(id: string, route: PropRoute): void {
+  extraRoutes.set(id, route);
+}
 
 /** A city's route: its authored one, or (a cartridge without one) a stub at its spawn. */
 export function routeFor(cartridge: WorldCartridge): PropRoute {
-  return PROP_ROUTES[cartridge.id] ?? { points: [cartridge.probeSpawn, cartridge.probeSpawn], zips: [] };
+  return PROP_ROUTES[cartridge.id] ?? extraRoutes.get(cartridge.id) ?? { points: [cartridge.probeSpawn, cartridge.probeSpawn], zips: [] };
 }
 
 /** The distance from (x, z) to the segment a-b. */

@@ -16,14 +16,14 @@ export const BUBBLE_SLOTS = 32;
 export const MOTE_BOX_M = 16;
 export const MOTE_HEIGHT_M = [0.25, 3.2] as const;
 /** Each mote's angle across (degrees, least and most), and the drawn size's clamp (pixels across). */
-export const MOTE_DEG = [0.25, 0.48] as const;
+export const MOTE_DEG = [0.3, 0.54] as const;
 export const MOTE_PX = [1.5, 6.5] as const;
 /** Drift speed (metres a second, at most, each axis; mostly sideways, a slow rise). */
 export const MOTE_DRIFT = { side: 0.12, rise: 0.05 } as const;
 /** Faded out over these flat distances from the eye: near (hidden, full) and toward the box's edge (full, hidden). */
 export const MOTE_FADE_M = { near: [0.6, 1.4], far: [5.5, 7.8] } as const;
 /** Brightness outside and (added) inside the light pool's lobes. */
-export const MOTE_GLOW = { base: 0.65, pool: 0.85 } as const;
+export const MOTE_GLOW = { base: 0.78, pool: 0.96 } as const;
 /** Bubbles: per pop, how long they live (s), how high they rise (m), their size (degrees). */
 export const BUBBLE = { perPop: 4, lifeSec: 1.6, rise: 0.7, deg: 0.42 } as const;
 export const MOTE_COLOR = 0xdff7f2;
@@ -47,7 +47,9 @@ const VERT = /* glsl */ `
     float qs = dot(qd, vec2(-qf.y, qf.x));
     float qw = ${QUEST_POOL.width[0].toFixed(2)} + ${QUEST_POOL.width[1].toFixed(2)} * max(qa, 0.0);
     float along = smoothstep(${QUEST_POOL.reach[0].toFixed(2)}, ${QUEST_POOL.reach[1].toFixed(2)}, qa) * (1.0 - smoothstep(${QUEST_POOL.reach[2].toFixed(2)}, ${QUEST_POOL.reach[3].toFixed(2)}, qa));
-    return along * min(1.0, exp(-pow((qs - ${QUEST_POOL.side.toFixed(2)}) / qw, 2.0)) + exp(-pow((qs + ${QUEST_POOL.side.toFixed(2)}) / qw, 2.0)));
+    float qd1 = (qs - ${QUEST_POOL.side.toFixed(2)}) / qw;
+    float qd2 = (qs + ${QUEST_POOL.side.toFixed(2)}) / qw;
+    return along * min(1.0, exp(-(qd1 * qd1)) + exp(-(qd2 * qd2)));
   }
   void main() {
     vKind = aKind.x;
@@ -180,6 +182,14 @@ export class AmbientMotes {
       renderer.getCurrentViewport(viewport);
       this.material.uniforms.uPxPerRad.value = (camera.projectionMatrix.elements[5] * viewport.w) / 2;
     };
+  }
+
+  /** Clears all fresh-clean bubble slots (called on city mount/replace so prior-city bubbles never carry over). */
+  resetBubbles(): void {
+    const motes = MOTE_CAP - BUBBLE_SLOTS;
+    for (let i = motes; i < MOTE_CAP; i++) this.kind.setY(i, -1e6);
+    this.nextBubble = 0;
+    this.kind.needsUpdate = true;
   }
 
   /** Bubbles from a cell scrubbed clean at (x, groundY, z), born now (cartridge units). */

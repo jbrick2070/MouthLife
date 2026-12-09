@@ -429,37 +429,74 @@ export function placeProps(c: WorldCartridge, ground: PropGround, hasArt: boolea
     taken.push({ x: spot.x, z: spot.z, r });
   }
 
-  // Gates: the first driven crossing of each district border.
+  // Gates: at the first crossing of each district border. Prefer the exact border on a driven segment;
+  // if a wall, alley zip, spawn or basin blocks the border itself, search outward along the driven route
+  // approaching/leaving that crossing for the nearest legal spot whose pillars keep all clearances.
   const gates: PlacedProp[] = [];
   const gs = PROP_SCALE.gate;
   const pillarR = FOOTPRINT.gatePillarRadius * gs;
   const pillarX = FOOTPRINT.gatePillarX * gs;
+  const gateAt = (segIdx: number, t: number, entered: number): { gate: PlacedProp; pillars: Array<[number, number]> } | null => {
+    const a = route.points[segIdx];
+    const b = route.points[segIdx + 1];
+    const len = Math.hypot(b.x - a.x, b.z - a.z);
+    if (len < 1e-6) return null;
+    const x = a.x + (b.x - a.x) * t;
+    const z = a.z + (b.z - a.z) * t;
+    const dir = { x: (b.x - a.x) / len, z: (b.z - a.z) / len };
+    // The gate's local +z runs along the route; its pillars stand at ±x, across it.
+    const yaw = Math.atan2(dir.x, dir.z);
+    const across = { x: Math.cos(yaw), z: -Math.sin(yaw) };
+    const pillars: Array<[number, number]> = [
+      [x + across.x * pillarX, z + across.z * pillarX],
+      [x - across.x * pillarX, z - across.z * pillarX],
+    ];
+    const fine = pillars.every(([px, pz]) => circleProblem(o, px, pz, pillarR, KIT_CLEARANCE_M) === null && cleanUnder(ground, px, pz, pillarR) && !overlaps(taken, px, pz, pillarR));
+    if (!fine) return null;
+    return { gate: { id: `gate-${gates.length}`, kind: 'gate', district: entered, x, y: footY(ground, pillars), z, yaw, pitch: 0, scale: gs, normal: { x: 0, y: 1, z: 0 } }, pillars };
+  };
+  const segLen = (k: number) => Math.hypot(route.points[k + 1].x - route.points[k].x, route.points[k + 1].z - route.points[k].z);
   for (let d = 0; d + 1 < c.districts.length; d++) {
     const border = c.districts[d].bounds.maxX;
     if (Math.abs(c.districts[d + 1].bounds.minX - border) > 1e-6) continue;
     const pts = route.points;
+    let best: { dist: number; hit: { gate: PlacedProp; pillars: Array<[number, number]> } } | null = null;
+    const better = (segIdx: number, t: number, entered: number): typeof best => {
+      if (t < 0 || t > 1 || route.zips.includes(segIdx)) return null;
+      const x = pts[segIdx].x + (pts[segIdx + 1].x - pts[segIdx].x) * t;
+      const dist = Math.abs(x - border);
+      if (dist > 8.5 || (best && dist >= best.dist - 1e-6)) return null;
+      const hit = gateAt(segIdx, t, entered);
+      return hit ? { dist, hit } : null;
+    };
     for (let i = 0; i + 1 < pts.length; i++) {
       const a = pts[i];
       const b = pts[i + 1];
-      if (route.zips.includes(i) || (a.x - border) * (b.x - border) >= 0) continue;
-      const t = (border - a.x) / (b.x - a.x);
-      const x = border;
-      const z = a.z + (b.z - a.z) * t;
-      const len = Math.hypot(b.x - a.x, b.z - a.z);
-      const dir = { x: (b.x - a.x) / len, z: (b.z - a.z) / len };
-      // The gate's local +z runs along the route; its pillars stand at ±x, across it.
-      const yaw = Math.atan2(dir.x, dir.z);
-      const across = { x: Math.cos(yaw), z: -Math.sin(yaw) };
-      const pillars: Array<[number, number]> = [
-        [x + across.x * pillarX, z + across.z * pillarX],
-        [x - across.x * pillarX, z - across.z * pillarX],
-      ];
-      const fine = pillars.every(([px, pz]) => circleProblem(o, px, pz, pillarR, KIT_CLEARANCE_M) === null && cleanUnder(ground, px, pz, pillarR) && !overlaps(taken, px, pz, pillarR));
-      if (!fine) continue;
-      const entered = dir.x > 0 ? d + 1 : d;
-      gates.push({ id: `gate-${gates.length}`, kind: 'gate', district: entered, x, y: footY(ground, pillars), z, yaw, pitch: 0, scale: gs, normal: { x: 0, y: 1, z: 0 } });
-      for (const [px, pz] of pillars) taken.push({ x: px, z: pz, r: pillarR });
+      if ((a.x - border) * (b.x - border) >= 0) continue;
+      const entered = b.x > a.x ? d + 1 : d;
+      if (!route.zips.includes(i)) {
+        const t0 = (border - a.x) / (b.x - a.x);
+        const exact = better(i, t0, entered);
+        if (exact) {
+          best = exact;
+          if (best.dist < 1e-6) break;
+        }
+      }
+      // Search driven segments near this crossing (closest to the district border wins).
+      for (const seg of [i, i + 1, i - 1, i + 2, i - 2]) {
+        if (seg < 0 || seg + 1 >= pts.length || route.zips.includes(seg)) continue;
+        const len = segLen(seg);
+        const steps = Math.max(1, Math.ceil(len / 0.25));
+        for (let s = 0; s <= steps; s++) {
+          const cand = better(seg, s / steps, entered);
+          if (cand) best = cand;
+        }
+      }
       break;
+    }
+    if (best) {
+      gates.push(best.hit.gate);
+      for (const [px, pz] of best.hit.pillars) taken.push({ x: px, z: pz, r: pillarR });
     }
   }
 

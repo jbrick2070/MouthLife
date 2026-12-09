@@ -9,25 +9,30 @@ import { buildAlleyWalls, buildGumWalls, circleIntersectsAABB, sampleTerrainHeig
 import { WorldSession } from '../src/engine/sim/WorldSession';
 import type { WorldCartridge } from '../src/engine/types';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
-import { FUTURE_CITY } from '../src/quest/testCity';
-import { modeFor } from '../src/quest/stage/QuestStage';
-import { PROP_ROUTES, routeDistance, routeFor } from '../src/quest/stage/propRoutes';
+import { FUTURE_CITY, FUTURE_CITY_ROUTE } from '../src/quest/testCity';
+import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
+import { modeFor, QuestStage } from '../src/quest/stage/QuestStage';
+import { PROP_ROUTES, registerTestRoute, routeDistance, routeFor } from '../src/quest/stage/propRoutes';
 import { decodeProp, loadPropAssets, PROP_ASSET_NAMES, PROP_MAX_MATERIALS, PROP_MAX_TRIANGLES, type PropAssetName, type PropAssets } from '../src/quest/stage/propAssets';
 import { FOOTPRINT, GATE_STAR, groundFromGrid, KIT_CLEARANCE_M, LANDMARK_BOUNDS, LANDMARKS, landmarkProblems, placeProps, PYLON_COUNT, type CityProps, type LandmarkAsset, type PropGround } from '../src/quest/stage/propPlacement';
 import { starPropGeometry, STAR_INNER } from '../src/quest/stage/propShapes';
 import { COLONY_RING_DIAMETER_M } from '../src/quest/stage/closeUp';
-import { batchTriangles, CRUMB_CAP, CRUMB_SHOW_DENSITY, drawnCrumbs, omitBatchObject, StreetProps } from '../src/quest/stage/streetProps';
+import { batchTriangles, CRUMB_CAP, CRUMB_SHOW_DENSITY, drawnCrumbs, GLINT_COLORS, omitBatchObject, PROP_KIT_RANGE_M, StreetProps } from '../src/quest/stage/streetProps';
+import { drawnMotes } from '../src/quest/stage/ambientMotes';
 import { convert, CONVERTER_VERSION, decodeMlp, MAX_TRIANGLES } from '../scripts/quest/convertProps.mjs';
 
-const CITIES: WorldCartridge[] = [...Object.values(PLAYABLE_CARTRIDGES), FUTURE_CITY];
+registerTestRoute(FUTURE_CITY.id, FUTURE_CITY_ROUTE);
+const SHIPPED_CITIES: WorldCartridge[] = Object.values(PLAYABLE_CARTRIDGES);
+const CITIES: WorldCartridge[] = [...SHIPPED_CITIES, FUTURE_CITY];
 
 /** The walls HYDRA-1 meets in a session (WorldSession: the cartridge's, the alley walls and the gum walls). */
 const sessionWalls = (c: WorldCartridge) => [...c.wallBoxes, ...buildAlleyWalls(c), ...buildGumWalls(c)];
 
 describe('G3.2 routes', () => {
-  it('every shipped cartridge and the synthetic city has an authored route from its spawn', () => {
+  it('every shipped cartridge has an authored route in PROP_ROUTES, and the synthetic route stays out of PROP_ROUTES', () => {
+    expect(PROP_ROUTES[FUTURE_CITY.id]).toBeUndefined();
+    for (const c of SHIPPED_CITIES) expect(PROP_ROUTES[c.id], c.id).toBeDefined();
     for (const c of CITIES) {
-      expect(PROP_ROUTES[c.id], c.id).toBeDefined();
       const r = routeFor(c);
       expect(r.points[0], c.id).toEqual(c.probeSpawn);
       expect(r.points.length, c.id).toBeGreaterThanOrEqual(2);
@@ -325,6 +330,22 @@ describe('G3.2 placement', () => {
       }
     }
   });
+
+  it('every campaign city places gates on its district crossings with distinct entered districts', () => {
+    const expected: Record<string, number[]> = {
+      world_1: [1, 2],
+      world_2: [0, 1],
+      world_3: [0, 2],
+      world_4: [1, 2],
+      world_5: [0, 1],
+      pulp_rescue: [],
+      future_city: [1],
+    };
+    for (const c of CITIES) {
+      const districts = placed.get(c.id)!.gates.map((g) => g.district).sort((a, b) => a - b);
+      expect(districts, c.id).toEqual(expected[c.id]);
+    }
+  });
 });
 
 describe('G3.2 the drawn props', () => {
@@ -374,7 +395,7 @@ describe('G3.2 the drawn props', () => {
     props.dispose();
   });
 
-  it('a seal lights only that district’s bulbs and stars only its gate; Reduce Motion lights them at once', () => {
+  it('a seal lights only that district’s bulbs and stars only its gate; Reduce Motion lights them at once and stops an active seal immediately', () => {
     const c = PLAYABLE_CARTRIDGES.world_3 ?? CITIES[0];
     const p = placed.get(c.id)!;
     expect(p.gates.length).toBeGreaterThan(0);
@@ -382,7 +403,8 @@ describe('G3.2 the drawn props', () => {
     props.setCab(true, 1);
     const grid = { gridW: 1, gridH: 1, density: [1], rgbaBuffer: [0, 0, 0, 255] };
     const d = p.gates[0].district;
-    const frame = (t: number, rm: boolean) => ({ nowSec: t, eye: { x: 0, y: 1, z: 0 }, reducedMotion: rm, grid, sealStartSec: Object.assign([], { [d]: 10 }), metresPerUnit: 1 });
+    const eye = { x: p.gates[0].x, y: 1, z: p.gates[0].z };
+    const frame = (t: number, rm: boolean) => ({ nowSec: t, eye, reducedMotion: rm, grid, sealStartSec: Object.assign([], { [d]: 10 }), metresPerUnit: 1 });
     props.update(frame(10, false));
     const inD = p.lamps.map((l, i) => [l, i] as const).filter(([l]) => l.district === d);
     const notD = p.lamps.map((l, i) => [l, i] as const).filter(([l]) => l.district !== d);
@@ -401,7 +423,24 @@ describe('G3.2 the drawn props', () => {
     for (const o of glintOwners) expect(inD.some(([l]) => l.id === o)).toBe(true);
     for (const s of props.live.filter((s) => s.group === 'glint')) expect(s.billboard).toBe(true);
     props.dispose();
-    // Reduce Motion: every bulb in the district at once, the gate's star, no glints.
+    // Toggling Reduce Motion ON mid-seal immediately purges live travelling seal glints while keeping bulbs lit and gate star visible.
+    const mid = new StreetProps(c, ASSETS, p, shared());
+    mid.setCab(true, 1);
+    mid.update(frame(10, false));
+    expect(mid.live.filter((s) => s.group === 'glint').length).toBe(1);
+    expect(mid.starMaterial.uniforms.uStill.value).toBe(0);
+    mid.update(frame(10.1, true));
+    expect(inD.every(([, i]) => mid.lit[i])).toBe(true);
+    expect(mid.live.filter((s) => s.group === 'gate')).toHaveLength(2);
+    expect(mid.live.filter((s) => s.group === 'glint')).toHaveLength(0);
+    expect(mid.starMaterial.uniforms.uStill.value).toBe(1);
+    // Cleaning glints while Reduce Motion is active are held still in the shader (uStill = 1).
+    mid.glintsAt('mound-1', eye.x, 0, eye.z, GLINT_COLORS.mound, 10.1);
+    mid.update(frame(10.2, true));
+    expect(mid.live.filter((s) => s.group === 'glint')).toHaveLength(4);
+    expect(mid.starMaterial.uniforms.uStill.value).toBe(1);
+    mid.dispose();
+    // Reduce Motion from the start: every bulb in the district at once, the gate's star, no glints.
     const still = new StreetProps(c, ASSETS, p, shared());
     still.setCab(true, 1);
     still.update(frame(10, true));
@@ -410,6 +449,33 @@ describe('G3.2 the drawn props', () => {
     still.update(frame(12, true));
     expect(still.live.filter((s) => s.group === 'glint')).toHaveLength(0);
     still.dispose();
+  });
+
+  it('submits static kit props (lamps and gates) within 24 m with 1 m exit hysteresis while keeping landmarks always submitted', () => {
+    const c = PLAYABLE_CARTRIDGES.world_1 ?? CITIES[0];
+    const p = placed.get(c.id)!;
+    const props = new StreetProps(c, ASSETS, p, shared());
+    props.setCab(true, 1);
+    const grid = { gridW: 1, gridH: 1, density: [1], rgbaBuffer: [0, 0, 0, 255] };
+    const fullTris = props.objects.reduce((a, o) => a + o.count, 0) / 3;
+    props.update({ nowSec: 1, eye: { x: c.probeSpawn.x, y: 1, z: c.probeSpawn.z }, reducedMotion: false, grid, sealStartSec: [], metresPerUnit: 1 });
+    const farLamps = props.objects.filter((o) => o.kind === 'lamp' && Math.hypot(o.x - c.probeSpawn.x, o.z - c.probeSpawn.z) > PROP_KIT_RANGE_M);
+    expect(farLamps.length).toBeGreaterThan(0);
+    expect(farLamps.every((o) => !o.inRange)).toBe(true);
+    const lm = props.objects.find((o) => o.kind === 'landmark')!;
+    expect(lm.inRange).toBe(true);
+    const inRangeTris = props.objects.filter((o) => o.inRange).reduce((a, o) => a + o.count, 0) / 3;
+    expect(batchTriangles(props)).toBe(inRangeTris);
+    expect(batchTriangles(props)).toBeLessThan(fullTris);
+    // Hysteresis: a lamp that enters within 24 m stays submitted at 24.5 m, and drops past 25 m.
+    const probeLamp = props.objects.find((o) => o.kind === 'lamp')!;
+    props.update({ nowSec: 2, eye: { x: probeLamp.x + 23.5, y: 1, z: probeLamp.z }, reducedMotion: false, grid, sealStartSec: [], metresPerUnit: 1 });
+    expect(probeLamp.inRange).toBe(true);
+    props.update({ nowSec: 3, eye: { x: probeLamp.x + 24.5, y: 1, z: probeLamp.z }, reducedMotion: false, grid, sealStartSec: [], metresPerUnit: 1 });
+    expect(probeLamp.inRange).toBe(true);
+    props.update({ nowSec: 4, eye: { x: probeLamp.x + 25.5, y: 1, z: probeLamp.z }, reducedMotion: false, grid, sealStartSec: [], metresPerUnit: 1 });
+    expect(probeLamp.inRange).toBe(false);
+    props.dispose();
   });
 
   it('a crumb pops only when its cell is scrubbed clean while shown; range, cap and city changes pop nothing', () => {
@@ -478,5 +544,52 @@ describe('G3.2 crumb cap', () => {
     expect(evicted.length).toBe(12);
     expect(props.update(frame())).toHaveLength(0);
     props.dispose();
+  });
+});
+
+describe('G3 QuestStage payoffs and city replacement', () => {
+  it('deduplicates cleaning payoffs when a crumb and a mound share a cell, and clears bubbles on city replacement', async () => {
+    const fetchLocal = (url: string) => {
+      const name = PROP_ASSET_NAMES.find((n) => url.includes(n) && !(n === 'kerb_lamp' && url.includes('kerb_lamp_bulb')))!;
+      const b = fileOf(name);
+      return Promise.resolve(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer);
+    };
+    await loadPropAssets(fetchLocal);
+    const stage = new QuestStage();
+    const tokyo = PLAYABLE_CARTRIDGES.world_3;
+    const city = stage.mount(tokyo, createDefaultSave());
+    // Find a crumb in Tokyo that shares a cell with a mound site (cell 8658).
+    const grid = city.session.grid;
+    const crumb = city.props!.placed.crumbs.find((k) => {
+      const cell = Math.floor(k.z / CELL_SIZE) * grid.gridW + Math.floor(k.x / CELL_SIZE);
+      return cell === 8658;
+    });
+    expect(crumb).toBeDefined();
+    const eye = { x: crumb!.x, y: 1.2, z: crumb!.z + 2 };
+    const step = (nowSec: number) =>
+      stage.update({ frameDt: 0.016, nowSec, view: 'cab', eye, seat: { x: eye.x, z: eye.z, heading: 0 }, metresPerUnit: 1, reducedMotion: false });
+    step(10);
+    // Confirm both the crumb and a mound are shown on cell 8658 before cleaning.
+    expect(drawnCrumbs(city.props!).some((d) => d.id === crumb!.id)).toBe(true);
+    expect(stage.mounds.drawn.some((m) => m.cell === 8658)).toBe(true);
+    const bursts: Array<{ x: number; z: number; count: number; colorHex: number }> = [];
+    const orig = stage.entities.spawnBurst.bind(stage.entities);
+    stage.entities.spawnBurst = (params) => {
+      bursts.push({ x: params.x, z: params.z, count: params.count, colorHex: params.colorHex });
+      orig(params);
+    };
+    grid.density[8658] = 0.05;
+    step(10.05);
+    // Exactly one burst (sugar-gold crumb payoff), one glint group (4 glints), and one bubble group (4 bubbles).
+    expect(bursts).toHaveLength(1);
+    expect(bursts[0].colorHex).toBe(GLINT_COLORS.crumb);
+    const glints = city.props!.live.filter((s) => s.group === 'glint');
+    expect(glints).toHaveLength(4);
+    expect(glints.every((g) => g.owner === crumb!.id && g.color === GLINT_COLORS.crumb)).toBe(true);
+    expect(drawnMotes(stage.motes, eye, 10.35).filter((p) => p.kind === 'bubble')).toHaveLength(4);
+    // Mounting a new city clears prior-city fresh-clean bubbles immediately.
+    stage.mount(PLAYABLE_CARTRIDGES.world_1, createDefaultSave());
+    expect(drawnMotes(stage.motes, eye, 10.35).filter((p) => p.kind === 'bubble')).toHaveLength(0);
+    stage.dispose();
   });
 });

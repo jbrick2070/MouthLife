@@ -411,6 +411,7 @@ export class CabCloseUp {
     });
     this.rings = new THREE.InstancedMesh(ringGeo, this.ringMat, 16);
     this.rings.name = 'quest-colony-rings';
+    this.rings.renderOrder = 0.25;
     this.rings.count = 0;
     this.rings.visible = false;
     this.rings.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

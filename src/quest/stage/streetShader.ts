@@ -151,15 +151,22 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
     after: /* glsl */ `
     // Quest G3.1: in the cab's street (detail on), the boom lamp's lift comes back out; the whole street
     // is a little cooler and dimmer, and two warm lobes ahead of the seat follow the cab's heading.
+    // Restrict the twin-lobe exponentials to their near-field coverage, and use d*d (GLSL ES leaves pow undefined for negative bases).
     if (uQuestStreet > 0.5 && uDetail > 0 && uGlobalSmoothnessOverride < 0.0 && uQuestLook.x > 0.1) {
       vec2 qf = uQuestLamp.zw;
       vec2 qd = (vWorldPos.xz - uQuestLamp.xy) * uQuestLook.w;
       float qa = dot(qd, qf) - ${QUEST_POOL.ahead.toFixed(2)};
-      float qs = dot(qd, vec2(-qf.y, qf.x));
-      float qw = ${QUEST_POOL.width[0].toFixed(2)} + ${QUEST_POOL.width[1].toFixed(2)} * max(qa, 0.0);
-      float qAlong = smoothstep(${QUEST_POOL.reach[0].toFixed(2)}, ${QUEST_POOL.reach[1].toFixed(2)}, qa) * (1.0 - smoothstep(${QUEST_POOL.reach[2].toFixed(2)}, ${QUEST_POOL.reach[3].toFixed(2)}, qa));
-      float qL = exp(-pow((qs - ${QUEST_POOL.side.toFixed(2)}) / qw, 2.0)) + exp(-pow((qs + ${QUEST_POOL.side.toFixed(2)}) / qw, 2.0));
-      qsPoolV = qAlong * min(qL, 1.2) * uQuestLook.y * clamp(N.y, 0.0, 1.0);
+      if (uQuestLook.y > 0.0 && qa > ${QUEST_POOL.reach[0].toFixed(2)} && qa < ${QUEST_POOL.reach[3].toFixed(2)}) {
+        float qs = dot(qd, vec2(-qf.y, qf.x));
+        float qw = ${QUEST_POOL.width[0].toFixed(2)} + ${QUEST_POOL.width[1].toFixed(2)} * max(qa, 0.0);
+        if (abs(qs) < ${QUEST_POOL.side.toFixed(2)} + 3.0 * qw) {
+          float qAlong = smoothstep(${QUEST_POOL.reach[0].toFixed(2)}, ${QUEST_POOL.reach[1].toFixed(2)}, qa) * (1.0 - smoothstep(${QUEST_POOL.reach[2].toFixed(2)}, ${QUEST_POOL.reach[3].toFixed(2)}, qa));
+          float qd1 = (qs - ${QUEST_POOL.side.toFixed(2)}) / qw;
+          float qd2 = (qs + ${QUEST_POOL.side.toFixed(2)}) / qw;
+          float qL = exp(-(qd1 * qd1)) + exp(-(qd2 * qd2));
+          qsPoolV = qAlong * min(qL, 1.2) * uQuestLook.y * clamp(N.y, 0.0, 1.0);
+        }
+      }
       baseColor = qsUnlit * (1.0 + ${glslVec3(QUEST_POOL.tint)} * ${QUEST_POOL.lift.toFixed(2)} * qsPoolV);
       qsPoolOn = uQuestLook.x > 0.5 ? 1.0 : 0.0;
     }`,
@@ -243,12 +250,19 @@ export function setStreetScale(u: StreetUniforms, metresPerUnit: number): void {
   u.uQuestLook.value.w = metresPerUnit;
 }
 
-/** G3.1: the light pool's look: 'g2' (accepted G2 lighting), 'control' (boom lift suppressed, no ambient/lobes), 'ambient' (cooler street, no lobes) or 'pool' (with lobes). */
-export type LightPool = 'g2' | 'control' | 'ambient' | 'pool';
-
-/** G3.1: the cab's seat (cartridge units) and heading (sim convention: 0 east, π/2 south) for the pool, and its look. */
-export function setStreetLamp(u: StreetUniforms, seat: { x: number; z: number; heading: number }, pool: LightPool, quietPlaque: boolean): void {
+/** G3.1: the cab's seat (cartridge units) and heading (sim convention: 0 east, π/2 south) for the shipped light pool and quieter dense plaque. */
+export function setStreetLamp(u: StreetUniforms, seat: { x: number; z: number; heading: number }): void {
   u.uQuestLamp.value.set(seat.x, seat.z, Math.cos(seat.heading), Math.sin(seat.heading));
+  u.uQuestLook.value.x = 1;
+  u.uQuestLook.value.y = 1;
+  u.uQuestLook.value.z = 1;
+}
+
+/** Test-only helper (tree-shaken out of shipping Quest builds when called only inside `if (TEST_HOOKS)`). */
+export type TestLightPool = 'g2' | 'control' | 'ambient' | 'pool';
+
+/** Test-only helper: overrides uQuestLook for A/B/C/control and quiet-plaque comparison renders. */
+export function setStreetLookForTest(u: StreetUniforms, pool: TestLightPool, quietPlaque: boolean): void {
   u.uQuestLook.value.x = pool === 'g2' ? 0 : pool === 'control' ? 0.25 : 1;
   u.uQuestLook.value.y = pool === 'pool' ? 1 : 0;
   u.uQuestLook.value.z = quietPlaque ? 1 : 0;

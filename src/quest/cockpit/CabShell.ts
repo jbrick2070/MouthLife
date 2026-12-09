@@ -120,6 +120,7 @@ export class CabShell {
   private readonly reticleGround = new THREE.Vector3();
   private readonly reticleMarker = new THREE.Vector3();
   private readonly reticleLocal = new THREE.Vector3();
+  private readonly vignetteSpan: [number, number] = [0, 0];
 
   constructor() {
     this.group.name = 'quest-cab';
@@ -262,7 +263,9 @@ export class CabShell {
     const inner = v > 0.001 ? vignetteInnerDeg(v) : 90;
     const u = this.overlayMaterial.uniforms;
     u.uVignette.value = v > 0.001 ? 1 : 0;
-    [u.uInnerTan.value, u.uOuterTan.value] = vignetteTans(inner);
+    const span = vignetteTans(inner, this.vignetteSpan);
+    u.uInnerTan.value = span[0];
+    u.uOuterTan.value = span[1];
     u.uFade.value = f;
     this.overlayState.vignette = v;
     this.overlayState.fade = f;

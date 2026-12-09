@@ -143,6 +143,7 @@ const UNDECIDED: Record<string, string> = {
   'src/quest/stage/mounds.ts: smoothstep(0.0, ${MOUND_COLLAR.top.toFixed(2)}, …)': 'MOUND_COLLAR.top is positive (checked below)',
   'src/quest/stage/streetProps.ts: smoothstep(0.0, uGrow, …)': 'uGrow (GLINT.grow) is positive (checked below)',
   'src/quest/stage/streetProps.ts: smoothstep(aStar.z * 0.55, aStar.z, …)': 'only inside `if (aStar.z > 0.0)`: 0.55 of a positive life, under it',
+  'src/quest/stage/streetProps.ts: smoothstep(aStar.z * 0.45, aStar.z, …)': 'only inside `if (aStar.z > 0.0)`: 0.45 of a positive life, under it',
   'src/quest/stage/streetShader.ts: smoothstep(${QUEST_DENSE_PLAQUE.from.toFixed(2)}, ${QUEST_DENSE_PLAQUE.to.toFixed(2)}, …)': 'QUEST_DENSE_PLAQUE.from < .to (checked below)',
 };
 

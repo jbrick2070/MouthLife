@@ -62,10 +62,12 @@ import { BEACON, BEAM_CORNERS, BEAMS, beaconStrength } from './stage/skyLife';
 import { MOUND_CAP } from './stage/mounds';
 import { loadPropAssets, propAssetsNow } from './stage/propAssets';
 import { GATE_STAR, landmarkCorners } from './stage/propPlacement';
+import { registerTestRoute } from './stage/propRoutes';
+import { setStreetLookForTest, type TestLightPool } from './stage/streetShader';
 import { batchTriangles, drawnCrumbs, omitBatchObject, omittedBatchId, propMatrix, STAR_CAP } from './stage/streetProps';
 import { drawnMotes, MOTE_CAP } from './stage/ambientMotes';
 import { instancedStandIn, prewarm, type PrewarmResult } from './stage/prewarm';
-import { FUTURE_CITY } from './testCity';
+import { FUTURE_CITY, FUTURE_CITY_ROUTE } from './testCity';
 import { beginXrSession, DEFAULT_GRAPHICS, nextDetail, nextFramebufferScale, type QuestGraphics } from './xrGraphics';
 import {
   buttonModel,
@@ -365,13 +367,17 @@ export interface QuestTestHook {
    * finished sweep would, without the sweep or its event: the stage's seal edge and the props' seal
    * response follow on the next frame.
    */
-  sealFixture(district: number, on: boolean): void;
+  sealFixture(district: number, on: boolean, withBurst?: boolean): void;
   /** Test only: sets one plaque cell's density (the sim held), so a crumb or mound on it crosses the real clean threshold. */
   setPlaqueCell(cell: number, density: number): void;
-  /** Test only: the cab street's light pool: 'g2' (A, the accepted G2 lighting), 'ambient' (B) or 'pool' (C, as shipped). */
-  lightPoolLook(look: 'g2' | 'control' | 'ambient' | 'pool'): void;
+  /** Test only: the cab street's light pool: 'g2' (A, accepted G2 lighting), 'control' (no boom/ambient), 'ambient' (B) or 'pool' (C, as shipped). */
+  lightPoolLook(look: TestLightPool): void;
   /** Test only: the near street's quieter dense plaque on (as shipped) or off. */
   quietPlaqueLook(on: boolean): void;
+  /** Test only: bursts spawned through EntityBatchRenderer.spawnBurst within `radius` of (x, z) since the last clearBurstLog(). */
+  burstEventsNear(x: number, z: number, radius: number): { x: number; y: number; z: number; count: number; colorHex: number }[];
+  /** Test only: clears the recorded spawnBurst log. */
+  clearBurstLog(): void;
   /** G3.3: the ambient motes and bubbles as drawn: shown, the cap, and each live point (cartridge units, degrees across). */
   readonly moteState: { shown: boolean; cap: number; points: { kind: 'mote' | 'bubble'; x: number; y: number; z: number; deg: number }[] };
 }
@@ -381,8 +387,8 @@ export interface QuestPropState {
   shown: boolean;
   batchTriangles: number;
   omitted: string | null;
-  objects: { id: string; kind: string; district: number; triangles: number; centre: Vec3; top: number }[];
-  lamps: { id: string; district: number; lit: boolean; bulb: Vec3; bulbRadius: number }[];
+  objects: { id: string; kind: string; district: number; triangles: number; inRange: boolean; centre: Vec3; top: number }[];
+  lamps: { id: string; district: number; lit: boolean; inRange: boolean; bulb: Vec3; bulbRadius: number }[];
   gates: { id: string; district: number; x: number; z: number; yaw: number; scale: number; front: { centre: Vec3; normal: Vec3; radius: number }; rear: { centre: Vec3; normal: Vec3; radius: number } }[];
   landmark: { id: string; asset: string; x: number; y: number; z: number; yaw: number; scale: number; hover: boolean; corners: Vec3[] } | null;
   pylons: { id: string; gold: boolean; x: number; z: number; height: number }[];
@@ -717,9 +723,15 @@ const q3bLog = {
 /** Test hooks only: the merged shell's layers while hidden (the white atlas standing in, the satin index as it was). */
 const layerLog = { white: null as THREE.DataTexture | null, bezel: null as Uint16Array | Uint32Array | null };
 /** G2.3, test only: the beacons left out, and the ribbon's colour while it is left out (gone from a store build with the hooks). */
-let testLayers: { beaconsOff: boolean; ribbon: THREE.Color | null; kerbHalosOff: boolean; crumbPops: number } | null = null;
+let testLayers: { beaconsOff: boolean; ribbon: THREE.Color | null; kerbHalosOff: boolean; crumbPops: number; lightPool: TestLightPool; quietPlaque: boolean; burstLog: { x: number; y: number; z: number; count: number; colorHex: number }[] } | null = null;
 if (TEST_HOOKS) {
-  testLayers = { beaconsOff: false, ribbon: null, kerbHalosOff: false, crumbPops: 0 };
+  testLayers = { beaconsOff: false, ribbon: null, kerbHalosOff: false, crumbPops: 0, lightPool: 'pool', quietPlaque: true, burstLog: [] };
+  const origSpawnBurst = stage.entities.spawnBurst.bind(stage.entities);
+  stage.entities.spawnBurst = (params) => {
+    testLayers!.burstLog.push({ x: params.x, y: params.y, z: params.z, count: params.count, colorHex: params.colorHex });
+    if (testLayers!.burstLog.length > 128) testLayers!.burstLog.splice(0, testLayers!.burstLog.length - 128);
+    origSpawnBurst(params);
+  };
 }
 /** Test hooks only: the cab parts' own paint while cabPaint() shows another, and what it made for that. */
 const paintLog = { originals: new Map<THREE.Mesh, THREE.Material>(), made: [] as { dispose(): void }[] };
@@ -1007,7 +1019,10 @@ arButton.addEventListener('click', () => onButton('immersive-ar'));
 // test builds also list a made-up future city with no skyline drawing.
 const cityPicker = document.getElementById('quest-city') as HTMLSelectElement;
 const CITIES = cityChoices();
-if (TEST_HOOKS) CITIES.push(cityChoice(FUTURE_CITY.id, FUTURE_CITY));
+if (TEST_HOOKS) {
+  CITIES.push(cityChoice(FUTURE_CITY.id, FUTURE_CITY));
+  registerTestRoute(FUTURE_CITY.id, FUTURE_CITY_ROUTE);
+}
 for (const c of CITIES) cityPicker.add(new Option(c.label, c.id));
 
 /**
@@ -1442,6 +1457,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         seat: stageSeat(),
       });
       if (TEST_HOOKS) {
+        if (testLayers!.lightPool !== 'pool' || !testLayers!.quietPlaque) {
+          setStreetLookForTest(city.street, testLayers!.lightPool, testLayers!.quietPlaque);
+        }
         for (const p of staged.moundPops) q3bLog.moundPops.push({ ...p, xrFrame: state.xrFrames });
         if (q3bLog.moundPops.length > 64) q3bLog.moundPops.splice(0, q3bLog.moundPops.length - 64);
         testLayers!.crumbPops += staged.crumbPops.length;
@@ -2709,9 +2727,9 @@ if (TEST_HOOKS) {
         omitted: omittedBatchId(p),
         objects: p.objects.map((o) => {
           const c = new THREE.Vector3().setFromMatrixPosition(o.matrix);
-          return { id: o.id, kind: o.kind, district: o.district, triangles: o.count / 3, centre: v3(c), top: c.y };
+          return { id: o.id, kind: o.kind, district: o.district, triangles: o.count / 3, inRange: o.inRange, centre: v3(c), top: c.y };
         }),
-        lamps: P.lamps.map((l, i) => ({ id: l.id, district: l.district, lit: p.lit[i], bulb: v3(p.bulbCentres[i]), bulbRadius: 0.19 * l.scale })),
+        lamps: P.lamps.map((l, i) => ({ id: l.id, district: l.district, lit: p.lit[i], inRange: p.objects.find((o) => o.id === l.id)?.inRange ?? true, bulb: v3(p.bulbCentres[i]), bulbRadius: 0.19 * l.scale })),
         gates: P.gates.map((g) => ({ id: g.id, district: g.district, x: g.x, z: g.z, yaw: g.yaw, scale: g.scale, front: gateStar(g, GATE_STAR.z + 0.01, 0), rear: gateStar(g, GATE_STAR.rearZ - 0.01, Math.PI) })),
         landmark: lm ? { id: lm.id, asset: lm.asset!, x: lm.x, y: lm.y + (lm.hoverY ?? 0), z: lm.z, yaw: lm.yaw, scale: lm.scale, hover: p.hover !== null, corners: landmarkCorners({ asset: lm.asset!, x: lm.x, z: lm.z, yaw: lm.yaw, scale: lm.scale } as Parameters<typeof landmarkCorners>[0]).map(([x, z]) => world(x, lm.y, z)) } : null,
         pylons: P.pylons.map((y) => ({ id: y.id, gold: y.gold === true, x: y.x, z: y.z, height: y.height ?? 0 })),
@@ -2722,7 +2740,10 @@ if (TEST_HOOKS) {
         }),
         placedCrumbs: P.crumbs.length,
         crumbPops: testLayers!.crumbPops,
-        stars: p.live.slice(0, STAR_CAP).map((t) => ({ owner: t.owner, group: t.group, billboard: t.billboard, birthSec: t.birthSec, lifeSec: t.lifeSec, x: t.x, y: t.y, z: t.z, radius: t.radius })),
+        stars: p.live
+          .filter((t) => t.batchIndex === undefined || p.objects[t.batchIndex].inRange)
+          .slice(0, STAR_CAP)
+          .map((t) => ({ owner: t.owner, group: t.group, billboard: t.billboard, birthSec: t.birthSec, lifeSec: t.lifeSec, x: t.x, y: t.y, z: t.z, radius: t.radius })),
         kerbHalos: shell.lamps.kerbCount,
         draws: { batch: draw(p.batch), hover: draw(p.hover), bulbs: draw(p.bulbs), crumbCubes: draw(p.crumbMeshes.crumbCubes), crumbSweet: draw(p.crumbMeshes.crumbSweet), shadows: draw(p.shadows), stars: draw(p.stars) },
       };
@@ -2730,20 +2751,31 @@ if (TEST_HOOKS) {
     omitProp(id: string | null) {
       return stage.city?.props ? omitBatchObject(stage.city.props, id) : false;
     },
-    sealFixture(district: number, on: boolean) {
-      const session = stage.city?.session;
-      if (!session || district < 0 || district >= session.sealedDistricts.length) throw new Error(`sealFixture: no district ${district}`);
+    sealFixture(district: number, on: boolean, withBurst = false) {
+      const city = stage.city;
+      const session = city?.session;
+      if (!city || !session || district < 0 || district >= session.sealedDistricts.length) throw new Error(`sealFixture: no district ${district}`);
       session.sealedDistricts[district] = on;
+      panelClock = PANEL_REFRESH_SEC;
+      if (on && withBurst) {
+        city.bus.emit('district:sealed', { districtIdx: district, districtName: city.cartridge.districts[district].name, worldCleanRatio: session.grid.getWorldCleanRatio() });
+      }
     },
     get moteState() {
       const shown = stage.motes.points.visible;
       return { shown, cap: MOTE_CAP, points: shown ? drawnMotes(stage.motes, eye, renderNowSec) : [] };
     },
-    lightPoolLook(look: 'g2' | 'control' | 'ambient' | 'pool') {
-      stage.lightPool = look;
+    lightPoolLook(look: TestLightPool) {
+      testLayers!.lightPool = look;
     },
     quietPlaqueLook(on: boolean) {
-      stage.quietPlaque = on;
+      testLayers!.quietPlaque = on;
+    },
+    burstEventsNear(x: number, z: number, radius: number) {
+      return testLayers!.burstLog.filter((b) => Math.hypot(b.x - x, b.z - z) <= radius);
+    },
+    clearBurstLog() {
+      testLayers!.burstLog.length = 0;
     },
     setPlaqueCell(cell: number, density: number) {
       const grid = stage.city?.session.grid;

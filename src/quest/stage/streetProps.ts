@@ -26,8 +26,12 @@ import { sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
 import type { WorldCartridge } from '../../engine/types';
 import type { PropAssets } from './propAssets';
 import { GATE_STAR, type CityProps, type PlacedProp } from './propPlacement';
-import { propGeometry, pylonGeometry, shadowDiscGeometry, starPropGeometry, type ShapeKind } from './propShapes';
+import { pylonGeometry, shadowDiscGeometry, shapeFor, starPropGeometry, type ShapeKind } from './propShapes';
 import { CAB_NEAR_FADE_M } from './closeUp';
+
+/** Static kit props (lamps and gates) submitted within this distance of the eye (metres, with 1 m exit hysteresis). */
+export const PROP_KIT_RANGE_M = 24;
+const PROP_KIT_EXIT_M = 25;
 
 /** Crumbs drawn per shape, nearest first, and how far out (metres). */
 export const CRUMB_CAP = 24;
@@ -144,23 +148,34 @@ const SHADOW_FRAG = /* glsl */ `
 `;
 
 // The shared star: per instance aStar = (billboard 0/1, birth time, life: 0 for ever). A billboard turns
-// to face the eye (its outline is never seen edge-on); a glint grows in over GLINT.grow s and shrinks out
-// by the end of its life.
+// to face the eye (its outline is never seen edge-on); under normal motion a glint grows in over GLINT.grow s
+// and fades/shrinks out by the end of its life; under Reduce Motion (uStill > 0.5) a live glint holds still.
 const STAR_VERT = /* glsl */ `
   attribute vec3 aStar;
   uniform float uTime;
   uniform float uGrow;
+  uniform float uStill;
   varying vec3 vNormalV;
   varying vec3 vWorld;
   varying vec3 vColor;
+  varying float vAlpha;
   void main() {
     vColor = instanceColor;
     mat4 m = modelMatrix * instanceMatrix;
     float k = 1.0;
+    float a = 1.0;
     if (aStar.z > 0.0) {
       float age = uTime - aStar.y;
-      k = smoothstep(0.0, uGrow, age) * (1.0 - smoothstep(aStar.z * 0.55, aStar.z, age));
+      if (uStill > 0.5) {
+        k = age >= 0.0 && age < aStar.z ? 1.0 : 0.0;
+        a = k;
+      } else {
+        float enter = smoothstep(0.0, uGrow, age);
+        k = enter * (1.0 - smoothstep(aStar.z * 0.55, aStar.z, age));
+        a = enter * (1.0 - smoothstep(aStar.z * 0.45, aStar.z, age));
+      }
     }
+    vAlpha = a;
     vec4 wp;
     if (aStar.x > 0.5) {
       vec3 centre = (m * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
@@ -183,13 +198,15 @@ const STAR_FRAG = /* glsl */ `
   varying vec3 vNormalV;
   varying vec3 vWorld;
   varying vec3 vColor;
+  varying float vAlpha;
   void main() {
+    if (vAlpha <= 0.001) discard;
     vec3 n = normalize(vNormalV);
     float face = abs(n.z);
     vec3 c = vColor * (0.78 + 0.32 * face);
     float beyond = max(0.0, distance(cameraPosition, vWorld) - uDepthCue.x);
     c = mix(vec3(0.045, 0.095, 0.145), c, exp2(-beyond * uDepthCue.y));
-    gl_FragColor = vec4(c, 1.0);
+    gl_FragColor = vec4(c, vAlpha);
     #include <colorspace_fragment>
   }
 `;
@@ -199,6 +216,9 @@ export interface BatchObject {
   id: string;
   kind: PlacedProp['kind'];
   district: number;
+  x: number;
+  z: number;
+  inRange: boolean;
   /** Its span in the full index array. */
   start: number;
   count: number;
@@ -217,6 +237,10 @@ export interface LiveStar {
   z: number;
   radius: number;
   color: number;
+  /** True for travelling seal glints along kerb lamps (purged immediately when Reduce Motion is enabled). */
+  seal?: boolean;
+  /** Batch object index for gate stars (hidden whenever their parent gate is outside PROP_KIT_RANGE_M). */
+  batchIndex?: number;
   /** A gate star's full transform (billboards use only the centre and radius). */
   matrix?: THREE.Matrix4;
 }
@@ -249,29 +273,34 @@ export function propMatcapTexture(pixels: () => Uint8Array, make: (p: Uint8Array
 
 const tmpM = new THREE.Matrix4();
 const tmpQ = new THREE.Quaternion();
+const tmpQ2 = new THREE.Quaternion();
+const tmpE = new THREE.Euler(0, 0, 0, 'YXZ');
 const tmpV = new THREE.Vector3();
 const tmpN = new THREE.Vector3();
 const tmpS = new THREE.Vector3();
 const tmpC = new THREE.Color();
 const UP = new THREE.Vector3(0, 1, 0);
+const ZERO_MAT = new THREE.Matrix4().makeScale(0, 0, 0);
 
 /** A placed prop's transform: foot at (x, y + hover, z), yaw about +y, then pitch about its x, scale. */
 export function propMatrix(p: PlacedProp, out = new THREE.Matrix4()): THREE.Matrix4 {
-  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(p.pitch, p.yaw, 0, 'YXZ'));
-  return out.compose(new THREE.Vector3(p.x, p.y + (p.hoverY ?? 0), p.z), q, new THREE.Vector3(p.scale, p.scale, p.scale));
+  tmpE.set(p.pitch, p.yaw, 0, 'YXZ');
+  tmpQ.setFromEuler(tmpE);
+  return out.compose(tmpV.set(p.x, p.y + (p.hoverY ?? 0), p.z), tmpQ, tmpS.set(p.scale, p.scale, p.scale));
 }
 
 /** A crumb's transform: tilted to the ground's normal, turned by its yaw about that normal. */
 export function crumbMatrix(p: PlacedProp, out = new THREE.Matrix4()): THREE.Matrix4 {
-  const tilt = new THREE.Quaternion().setFromUnitVectors(UP, tmpV.set(p.normal.x, p.normal.y, p.normal.z));
-  const turn = new THREE.Quaternion().setFromAxisAngle(UP, p.yaw);
-  return out.compose(new THREE.Vector3(p.x, p.y - 0.01, p.z), tilt.multiply(turn), new THREE.Vector3(p.scale, p.scale, p.scale));
+  tmpQ.setFromUnitVectors(UP, tmpN.set(p.normal.x, p.normal.y, p.normal.z));
+  tmpQ2.setFromAxisAngle(UP, p.yaw);
+  return out.compose(tmpV.set(p.x, p.y - 0.01, p.z), tmpQ.multiply(tmpQ2), tmpS.set(p.scale, p.scale, p.scale));
 }
 
 export class StreetProps {
   readonly group = new THREE.Group();
   readonly placed: CityProps;
   readonly batch: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> | null;
+  readonly fullIndex: Uint16Array | Uint32Array | null;
   readonly objects: BatchObject[] = [];
   readonly hover: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> | null;
   readonly bulbs: THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
@@ -289,6 +318,13 @@ export class StreetProps {
   /** The bulbs lit now (lamp index), and each lamp's bulb centre (world). */
   readonly lit: boolean[];
   readonly bulbCentres: THREE.Vector3[];
+  private readonly lampMatrices: THREE.Matrix4[];
+  private readonly lampBatchIndex: number[];
+  private readonly gateBatchIndex: number[];
+  private readonly staticShadowMatrices: THREE.Matrix4[];
+  private readonly staticShadowObjIndex: number[];
+  private readonly crumbMatrices: THREE.Matrix4[];
+  private readonly crumbShadowMatrices: THREE.Matrix4[];
   /** Crumbs shown now (placed index), and the pops the last update() returned. */
   shownCrumbs = new Set<number>();
   private spareCrumbs = new Set<number>();
@@ -302,6 +338,7 @@ export class StreetProps {
   private hoverBase = 0;
   private readonly litIdx: number[] = [];
   private readonly crumbPickPool: Array<{ i: number; d2: number }> = [];
+  private rangeInitialized = false;
 
   constructor(
     readonly cartridge: WorldCartridge,
@@ -322,23 +359,37 @@ export class StreetProps {
     this.material = new THREE.ShaderMaterial({ name: 'quest-prop', uniforms: uniforms(), vertexShader: PROP_VERT, fragmentShader: PROP_FRAG, side: THREE.DoubleSide });
     this.glowMaterial = new THREE.ShaderMaterial({ name: 'quest-prop-glow', uniforms: uniforms(), vertexShader: PROP_VERT, fragmentShader: PROP_FRAG, defines: { PROP_GLOW: '' } });
 
-    // ---- The static batch ----
+    // ---- The static batch (all shapes built through shapeFor / pylonGeometry) ----
     const parts: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4; p: PlacedProp }> = [];
-    const lampGeo = propGeometry(assets.kerb_lamp, placed.lamps[0]?.scale ?? 1);
-    for (const p of placed.lamps) parts.push({ geo: lampGeo, matrix: propMatrix(p), p });
+    const lampGeo = shapeFor('lamp', assets, placed.lamps[0]?.scale ?? 1);
+    this.lampBatchIndex = [];
+    for (const p of placed.lamps) {
+      this.lampBatchIndex.push(parts.length);
+      parts.push({ geo: lampGeo, matrix: propMatrix(p), p });
+    }
     const gateGeo = placed.gates.length ? this.gateGeometry(assets) : null;
-    for (const p of placed.gates) parts.push({ geo: gateGeo!, matrix: propMatrix(p), p });
+    this.gateBatchIndex = [];
+    for (const p of placed.gates) {
+      this.gateBatchIndex.push(parts.length);
+      parts.push({ geo: gateGeo!, matrix: propMatrix(p), p });
+    }
     const pylonGeos = placed.pylons.map((p) => pylonGeometry(p.height ?? 6, p.gold === true));
     placed.pylons.forEach((p, i) => parts.push({ geo: pylonGeos[i], matrix: propMatrix(p), p }));
     const lm = placed.landmark;
-    const lmGeo = lm ? propGeometry(assets[lm.asset!], lm.scale) : null;
-    if (lm && lmGeo && !(lm.hoverY! > 0)) parts.push({ geo: lmGeo, matrix: propMatrix(lm), p: lm });
+    const lmGeo = lm ? shapeFor(lm.asset!, assets, lm.scale) : null;
+    let lmBatchIndex = -1;
+    if (lm && lmGeo && !(lm.hoverY! > 0)) {
+      lmBatchIndex = parts.length;
+      parts.push({ geo: lmGeo, matrix: propMatrix(lm), p: lm });
+    }
     if (parts.length > 0) {
       const merged = this.merge(parts);
+      this.fullIndex = (merged.getIndex()!.array as Uint16Array | Uint32Array).slice();
       this.batch = new THREE.Mesh(merged, this.material);
       this.batch.name = 'quest-prop-batch';
       this.group.add(this.batch);
     } else {
+      this.fullIndex = null;
       this.batch = null;
     }
     lampGeo.dispose();
@@ -360,14 +411,17 @@ export class StreetProps {
 
     // ---- The bulbs ----
     const nLamps = placed.lamps.length;
-    this.bulbs = new THREE.InstancedMesh(propGeometry(assets.kerb_lamp_bulb), this.glowMaterial, Math.max(1, nLamps));
+    this.bulbs = new THREE.InstancedMesh(shapeFor('bulb', assets), this.glowMaterial, Math.max(1, nLamps));
     this.bulbs.name = 'quest-prop-bulbs';
     this.bulbs.count = nLamps;
+    this.bulbs.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.bulbs.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, nLamps) * 3), 3);
     this.bulbs.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.lit = placed.lamps.map(() => false);
+    this.lampMatrices = [];
     this.bulbCentres = placed.lamps.map((p, i) => {
       const m = propMatrix(p);
+      this.lampMatrices.push(m);
       this.bulbs.setMatrixAt(i, m);
       this.bulbs.setColorAt(i, tmpC.setHex(BULB_COLORS.unlit));
       return new THREE.Vector3(0, (assets.kerb_lamp_bulb.min[1] + assets.kerb_lamp_bulb.max[1]) / 2, 0).applyMatrix4(m);
@@ -382,9 +436,9 @@ export class StreetProps {
       return seen[p.district];
     });
 
-    // ---- The crumbs ----
-    const crumb = (kind: 'crumbCubes' | 'crumbSweet', asset: 'sugar_cubes' | 'wrapped_sweet') => {
-      const mesh = new THREE.InstancedMesh(propGeometry(assets[asset], 2.35), this.material, CRUMB_CAP);
+    // ---- The crumbs (static transforms cached once at mount: zero per-frame allocations) ----
+    const crumb = (kind: 'crumbCubes' | 'crumbSweet') => {
+      const mesh = new THREE.InstancedMesh(shapeFor(kind, assets, 2.35), this.material, CRUMB_CAP);
       mesh.name = `quest-prop-${kind}`;
       mesh.count = 0;
       mesh.visible = false;
@@ -392,7 +446,13 @@ export class StreetProps {
       this.group.add(mesh);
       return mesh;
     };
-    this.crumbMeshes = { crumbCubes: crumb('crumbCubes', 'sugar_cubes'), crumbSweet: crumb('crumbSweet', 'wrapped_sweet') };
+    this.crumbMeshes = { crumbCubes: crumb('crumbCubes'), crumbSweet: crumb('crumbSweet') };
+    this.crumbMatrices = placed.crumbs.map((c) => crumbMatrix(c));
+    this.crumbShadowMatrices = placed.crumbs.map((c) => {
+      const s = 0.24 * c.scale;
+      tmpQ.setFromUnitVectors(UP, tmpN.set(c.normal.x, c.normal.y, c.normal.z));
+      return new THREE.Matrix4().compose(tmpV.set(c.x, c.y + SHADOW.lift, c.z), tmpQ, tmpS.set(s, 1, s));
+    });
 
     // ---- The contact shadows: static ones first, then a slot per drawn crumb ----
     this.shadowMaterial = new THREE.ShaderMaterial({
@@ -409,19 +469,29 @@ export class StreetProps {
       side: THREE.DoubleSide,
     });
     const statics: THREE.Matrix4[] = [];
+    const staticOwners: number[] = [];
     const disc = (x: number, z: number, rx: number, rz: number, yaw: number) => {
       const y = this.terrainY(x, z) + SHADOW.lift;
       return new THREE.Matrix4().compose(tmpV.set(x, y, z), tmpQ.setFromAxisAngle(UP, yaw), tmpS.set(rx, 1, rz));
     };
-    for (const p of placed.lamps) statics.push(disc(p.x, p.z, 0.42 * p.scale, 0.42 * p.scale, 0));
-    for (const p of placed.gates) {
+    placed.lamps.forEach((p, i) => {
+      statics.push(disc(p.x, p.z, 0.42 * p.scale, 0.42 * p.scale, 0));
+      staticOwners.push(this.lampBatchIndex[i]);
+    });
+    placed.gates.forEach((p, i) => {
       const across = { x: Math.cos(p.yaw), z: -Math.sin(p.yaw) };
-      for (const s of [1, -1]) statics.push(disc(p.x + across.x * 1.31 * p.scale * s, p.z + across.z * 1.31 * p.scale * s, 0.75 * p.scale, 0.75 * p.scale, p.yaw));
-    }
+      for (const s of [1, -1]) {
+        statics.push(disc(p.x + across.x * 1.31 * p.scale * s, p.z + across.z * 1.31 * p.scale * s, 0.75 * p.scale, 0.75 * p.scale, p.yaw));
+        staticOwners.push(this.gateBatchIndex[i]);
+      }
+    });
     if (lm && !(lm.hoverY! > 0)) {
       const b = assets[lm.asset!];
       statics.push(disc(lm.x, lm.z, ((b.max[0] - b.min[0]) / 2) * lm.scale * 1.12, ((b.max[2] - b.min[2]) / 2) * lm.scale * 1.12, lm.yaw));
+      staticOwners.push(lmBatchIndex);
     }
+    this.staticShadowMatrices = statics;
+    this.staticShadowObjIndex = staticOwners;
     this.staticShadowCount = statics.length;
     this.shadowSlots = statics.length + CRUMB_CAP * 2;
     this.shadows = new THREE.InstancedMesh(shadowDiscGeometry(), this.shadowMaterial, this.shadowSlots);
@@ -438,9 +508,12 @@ export class StreetProps {
     // ---- The stars ----
     this.starMaterial = new THREE.ShaderMaterial({
       name: 'quest-prop-star',
-      uniforms: { uTime: { value: 0 }, uGrow: { value: GLINT.grow }, uDepthCue: shared.depthCue },
+      uniforms: { uTime: { value: 0 }, uGrow: { value: GLINT.grow }, uStill: { value: 0 }, uDepthCue: shared.depthCue },
       vertexShader: STAR_VERT,
       fragmentShader: STAR_FRAG,
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
       side: THREE.DoubleSide,
     });
     const starGeo = starPropGeometry();
@@ -466,7 +539,7 @@ export class StreetProps {
 
   /** The gate's geometry with its banner tinted the district colour (the mask), at the gate's scale. */
   private gateGeometry(assets: PropAssets): THREE.BufferGeometry {
-    const g = propGeometry(assets.district_gate, this.placed.gates[0].scale);
+    const g = shapeFor('gate', assets, this.placed.gates[0].scale);
     const col = g.getAttribute('aColor') as THREE.BufferAttribute;
     const mask = g.getAttribute('aMask') as THREE.BufferAttribute | undefined;
     const tint = new THREE.Color(BANNER_TINT.color);
@@ -511,7 +584,7 @@ export class StreetProps {
         col.set([C.getX(i), C.getY(i), C.getZ(i)], (v0 + i) * 3);
       }
       for (let k = 0; k < I.count; k++) index[i0 + k] = I.getX(k) + v0;
-      this.objects.push({ id: p.id, kind: p.kind, district: p.district, start: i0, count: I.count, matrix: matrix.clone() });
+      this.objects.push({ id: p.id, kind: p.kind, district: p.district, x: p.x, z: p.z, inRange: true, start: i0, count: I.count, matrix: matrix.clone() });
       v0 += P.count;
       i0 += I.count;
     }
@@ -544,14 +617,70 @@ export class StreetProps {
   }
 
   private addGlint(s: LiveStar): void {
-    const glints = this.live.filter((l) => l.group === 'glint');
-    if (glints.length >= GLINT_POOL) {
-      // The oldest glint makes way.
-      const oldest = glints.reduce((a, b) => (b.birthSec < a.birthSec ? b : a));
-      this.live.splice(this.live.indexOf(oldest), 1);
+    let glintCount = 0;
+    let oldestIdx = -1;
+    let oldestBirth = Infinity;
+    for (let i = 0; i < this.live.length; i++) {
+      const l = this.live[i];
+      if (l.group === 'glint') {
+        glintCount++;
+        if (l.birthSec < oldestBirth) {
+          oldestBirth = l.birthSec;
+          oldestIdx = i;
+        }
+      }
     }
+    if (glintCount >= GLINT_POOL && oldestIdx >= 0) this.live.splice(oldestIdx, 1);
     this.live.push(s);
     this.starsDirty = true;
+  }
+
+  /** Compacts the active index spans of all in-range batch objects (minus optional `omitId`) into the batch index buffer. */
+  compactBatch(omitId: string | null = null): void {
+    if (!this.batch || !this.fullIndex) return;
+    const index = this.batch.geometry.getIndex()!;
+    const out = index.array as Uint16Array | Uint32Array;
+    let n = 0;
+    for (let i = 0; i < this.objects.length; i++) {
+      const o = this.objects[i];
+      if (!o.inRange || o.id === omitId) continue;
+      out.set(this.fullIndex.subarray(o.start, o.start + o.count), n);
+      n += o.count;
+    }
+    this.batch.geometry.setDrawRange(0, n);
+    index.needsUpdate = true;
+  }
+
+  /** Static kit props (lamps and gates) stay submitted within PROP_KIT_RANGE_M (with 1 m exit hysteresis); landmarks and pylons always draw. */
+  private updateKitRange(f: PropFrame): void {
+    const enter2 = (PROP_KIT_RANGE_M / f.metresPerUnit) ** 2;
+    const exit2 = (PROP_KIT_EXIT_M / f.metresPerUnit) ** 2;
+    let changed = !this.rangeInitialized;
+    for (let i = 0; i < this.objects.length; i++) {
+      const o = this.objects[i];
+      if (o.kind !== 'lamp' && o.kind !== 'gate') continue;
+      const d2 = (o.x - f.eye.x) ** 2 + (o.z - f.eye.z) ** 2;
+      const want = !this.rangeInitialized ? d2 <= enter2 : o.inRange ? d2 <= exit2 : d2 <= enter2;
+      if (want !== o.inRange) {
+        o.inRange = want;
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    this.rangeInitialized = true;
+    this.compactBatch(null);
+    this.starsDirty = true;
+    for (let i = 0; i < this.lampBatchIndex.length; i++) {
+      const on = this.objects[this.lampBatchIndex[i]].inRange;
+      this.bulbs.setMatrixAt(i, on ? this.lampMatrices[i] : ZERO_MAT);
+    }
+    if (this.lampBatchIndex.length > 0) this.bulbs.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < this.staticShadowCount; i++) {
+      const oi = this.staticShadowObjIndex[i];
+      const on = oi < 0 || this.objects[oi].inRange;
+      this.shadows.setMatrixAt(i, on ? this.staticShadowMatrices[i] : ZERO_MAT);
+    }
+    if (this.staticShadowCount > 0) this.shadows.instanceMatrix.needsUpdate = true;
   }
 
   /**
@@ -564,6 +693,7 @@ export class StreetProps {
       if (this.shownCrumbs.size > 0) this.resetCrumbs();
       return this.pops;
     }
+    this.updateKitRange(f);
     this.updateSeals(f);
     this.updateCrumbs(f);
     // Expired glints go.
@@ -575,6 +705,7 @@ export class StreetProps {
       }
     }
     this.starMaterial.uniforms.uTime.value = f.nowSec;
+    this.starMaterial.uniforms.uStill.value = f.reducedMotion ? 1 : 0;
     if (this.starsDirty) this.writeStars();
     // Every frame, not only when the stars change: a layer hidden and shown again (the test hook) comes back as it should be.
     this.stars.visible = this.stars.count > 0;
@@ -595,10 +726,14 @@ export class StreetProps {
         this.sealSeen[d] = start;
         // Gate stars: on with the seal, off if it is ever lifted.
         for (let i = this.live.length - 1; i >= 0; i--) if (this.live[i].group === 'gate' && this.live[i].owner.endsWith(`@${d}`)) this.live.splice(i, 1);
-        this.pending = this.pending.filter((p) => lamps[p.lamp].district !== d);
+        let w = 0;
+        for (let i = 0; i < this.pending.length; i++) {
+          if (lamps[this.pending[i].lamp].district !== d) this.pending[w++] = this.pending[i];
+        }
+        this.pending.length = w;
         if (start !== undefined) {
-          this.placed.gates.forEach((g) => {
-            if (g.district === d) this.addGateStars(g);
+          this.placed.gates.forEach((g, gi) => {
+            if (g.district === d) this.addGateStars(g, this.gateBatchIndex[gi]);
           });
           if (!f.reducedMotion) {
             lamps.forEach((l, i) => {
@@ -619,21 +754,34 @@ export class StreetProps {
       }
     }
     if (bulbsDirty && this.bulbs.instanceColor) this.bulbs.instanceColor.needsUpdate = true;
-    if (f.reducedMotion) this.pending.length = 0;
-    // The seal's glints run from lamp to lamp.
-    if (this.pending.length) {
-      const due = this.pending.filter((p) => f.nowSec >= p.atSec);
-      if (due.length) {
-        this.pending = this.pending.filter((p) => f.nowSec < p.atSec);
-        for (const p of due) {
-          const c = this.bulbCentres[p.lamp];
-          this.addGlint({ owner: lamps[p.lamp].id, group: 'glint', billboard: true, birthSec: p.atSec, lifeSec: GLINT.lifeSec, x: c.x, y: c.y + 0.35, z: c.z, radius: GLINT.radius * 1.2, color: GLINT_COLORS.seal });
+    if (f.reducedMotion) {
+      this.pending.length = 0;
+      for (let i = this.live.length - 1; i >= 0; i--) {
+        if (this.live[i].seal) {
+          this.live.splice(i, 1);
+          this.starsDirty = true;
         }
       }
     }
+    // The seal's glints run from lamp to lamp (compact pending in place: zero per-frame allocations).
+    if (this.pending.length) {
+      let w = 0;
+      for (let i = 0; i < this.pending.length; i++) {
+        const p = this.pending[i];
+        if (f.nowSec >= p.atSec) {
+          if (this.objects[this.lampBatchIndex[p.lamp]].inRange) {
+            const c = this.bulbCentres[p.lamp];
+            this.addGlint({ owner: lamps[p.lamp].id, group: 'glint', seal: true, billboard: true, birthSec: p.atSec, lifeSec: GLINT.lifeSec, x: c.x, y: c.y + 0.35, z: c.z, radius: GLINT.radius * 1.2, color: GLINT_COLORS.seal });
+          }
+        } else {
+          this.pending[w++] = p;
+        }
+      }
+      this.pending.length = w;
+    }
   }
 
-  private addGateStars(g: PlacedProp): void {
+  private addGateStars(g: PlacedProp, batchIndex: number): void {
     const gm = propMatrix(g);
     // Front star on the keystone's front face (+z, 1 cm out), rear star on its back face (turned to -z).
     for (const [z, turn, tag] of [
@@ -643,20 +791,22 @@ export class StreetProps {
       const local = new THREE.Matrix4().compose(tmpV.set(GATE_STAR.x, GATE_STAR.y, z), tmpQ.setFromAxisAngle(UP, turn), tmpS.setScalar(GATE_STAR.radius));
       const m = new THREE.Matrix4().multiplyMatrices(gm, local);
       const c = new THREE.Vector3().setFromMatrixPosition(m);
-      this.live.unshift({ owner: `${g.id}:${tag}@${g.district}`, group: 'gate', billboard: false, birthSec: 0, lifeSec: 0, x: c.x, y: c.y, z: c.z, radius: GATE_STAR.radius * g.scale, color: GATE_STAR_COLOR, matrix: m });
+      this.live.unshift({ owner: `${g.id}:${tag}@${g.district}`, group: 'gate', billboard: false, birthSec: 0, lifeSec: 0, x: c.x, y: c.y, z: c.z, radius: GATE_STAR.radius * g.scale, color: GATE_STAR_COLOR, batchIndex, matrix: m });
     }
   }
 
   private writeStars(): void {
     this.starsDirty = false;
     const aStar = this.stars.geometry.getAttribute('aStar') as THREE.InstancedBufferAttribute;
-    const n = Math.min(STAR_CAP, this.live.length);
-    for (let i = 0; i < n; i++) {
+    let n = 0;
+    for (let i = 0; i < this.live.length && n < STAR_CAP; i++) {
       const s = this.live[i];
-      if (s.matrix) this.stars.setMatrixAt(i, s.matrix);
-      else this.stars.setMatrixAt(i, tmpM.compose(tmpV.set(s.x, s.y, s.z), tmpQ.identity(), tmpS.setScalar(s.radius)));
-      this.stars.setColorAt(i, tmpC.setHex(s.color));
-      aStar.setXYZ(i, s.billboard ? 1 : 0, s.birthSec, s.lifeSec);
+      if (s.batchIndex !== undefined && !this.objects[s.batchIndex].inRange) continue;
+      if (s.matrix) this.stars.setMatrixAt(n, s.matrix);
+      else this.stars.setMatrixAt(n, tmpM.compose(tmpV.set(s.x, s.y, s.z), tmpQ.identity(), tmpS.setScalar(s.radius)));
+      this.stars.setColorAt(n, tmpC.setHex(s.color));
+      aStar.setXYZ(n, s.billboard ? 1 : 0, s.birthSec, s.lifeSec);
+      n++;
     }
     this.stars.count = n;
     this.stars.visible = n > 0;
@@ -727,11 +877,10 @@ export class StreetProps {
       }
       const mesh = this.crumbMeshes[kind];
       for (let k = 0; k < pick.length; k++) {
-        const c = crumbs[pick[k].i];
-        mesh.setMatrixAt(k, crumbMatrix(c, tmpM));
-        next.add(pick[k].i);
-        const s = 0.24 * c.scale;
-        this.shadows.setMatrixAt(shadowN++, tmpM.compose(tmpV.set(c.x, c.y + SHADOW.lift, c.z), tmpQ.setFromUnitVectors(UP, tmpN.set(c.normal.x, c.normal.y, c.normal.z)), tmpS.set(s, 1, s)));
+        const idx = pick[k].i;
+        mesh.setMatrixAt(k, this.crumbMatrices[idx]);
+        next.add(idx);
+        this.shadows.setMatrixAt(shadowN++, this.crumbShadowMatrices[idx]);
       }
       mesh.count = pick.length;
       mesh.visible = pick.length > 0;
@@ -751,12 +900,12 @@ export class StreetProps {
     if (!this.group.visible) return 0;
     const idx = this.litIdx;
     idx.length = 0;
-    for (let i = 0; i < this.lit.length; i++) if (this.lit[i]) idx.push(i);
+    for (let i = 0; i < this.lit.length; i++) if (this.lit[i] && this.objects[this.lampBatchIndex[i]].inRange) idx.push(i);
     idx.sort((a, b) => this.bulbCentres[a].distanceToSquared(eye) - this.bulbCentres[b].distanceToSquared(eye));
     const n = Math.min(max, idx.length, out.length);
     for (let k = 0; k < n; k++) {
       out[k].centre.copy(this.bulbCentres[idx[k]]);
-      out[k].radius = 0.32 * this.placed.lamps[idx[k]].scale;
+      out[k].radius = 0.42 * this.placed.lamps[idx[k]].scale;
       out[k].color.setHex(BULB_COLORS.lit).multiplyScalar(0.55);
     }
     return n;
@@ -789,34 +938,20 @@ export class StreetProps {
  * Test-only helpers (standalone so Vite tree-shakes them out of the shipping Quest build when called
  * only inside `if (TEST_HOOKS)`). Each batch's original index array is snapshotted lazily on first omit.
  */
-const omitState = new WeakMap<StreetProps, { fullIndex: Uint16Array | Uint32Array; omitted: string | null }>();
+const omitState = new WeakMap<StreetProps, string | null>();
 
-/** Draws every placed object of `props.batch` except `id` (null: all), compacting the active index range. */
+/** Draws every in-range placed object of `props.batch` except `id` (null: all in-range), compacting the active index range. */
 export function omitBatchObject(props: StreetProps, id: string | null): boolean {
   if (!props.batch) return id === null;
   if (id !== null && !props.objects.some((o) => o.id === id)) return false;
-  const index = props.batch.geometry.getIndex()!;
-  let st = omitState.get(props);
-  if (!st) {
-    st = { fullIndex: (index.array as Uint16Array | Uint32Array).slice(), omitted: null };
-    omitState.set(props, st);
-  }
-  st.omitted = id;
-  const out = index.array as Uint16Array | Uint32Array;
-  let n = 0;
-  for (const o of props.objects) {
-    if (o.id === id) continue;
-    out.set(st.fullIndex.subarray(o.start, o.start + o.count), n);
-    n += o.count;
-  }
-  props.batch.geometry.setDrawRange(0, n);
-  index.needsUpdate = true;
+  omitState.set(props, id);
+  props.compactBatch(id);
   return true;
 }
 
 /** The placed object currently omitted from `props.batch`, or null. */
 export function omittedBatchId(props: StreetProps): string | null {
-  return omitState.get(props)?.omitted ?? null;
+  return omitState.get(props) ?? null;
 }
 
 /** The triangles `props.batch` submits now (per eye). */

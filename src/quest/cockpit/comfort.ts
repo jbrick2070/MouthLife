@@ -37,10 +37,13 @@ export function vignetteInnerDeg(strength: number): number {
 /**
  * The vignette overlay's smoothstep edges for a clear half-angle (degrees): the tangents of the inner edge
  * (capped at 80°) and the outer edge (18° further, capped at 88°). The inner is always the smaller.
+ * Pass `out` on hot paths to avoid allocating a tuple per frame.
  */
-export function vignetteTans(innerDeg: number): [number, number] {
+export function vignetteTans(innerDeg: number, out: [number, number] = [0, 0]): [number, number] {
   const rad = (deg: number) => (deg * Math.PI) / 180;
-  return [Math.tan(rad(Math.min(80, innerDeg))), Math.tan(rad(Math.min(88, innerDeg + 18)))];
+  out[0] = Math.tan(rad(Math.min(80, innerDeg)));
+  out[1] = Math.tan(rad(Math.min(88, innerDeg + 18)));
+  return out;
 }
 
 /** One frame of easing a value toward a target. */

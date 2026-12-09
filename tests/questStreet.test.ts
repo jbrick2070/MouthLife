@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { EnamelBiophysicsMaterial } from '../src/engine/render/EnamelBiophysicsMaterial';
-import { applyStreetPatch, ENAMEL_STREET_PATCHES, occurrences, patchShaderSource, QUEST_DENSE_PLAQUE, QUEST_POOL, QUEST_STREET_NEAR_M, setStreetLamp, setStreetScale } from '../src/quest/stage/streetShader';
+import { applyStreetPatch, ENAMEL_STREET_PATCHES, occurrences, patchShaderSource, QUEST_DENSE_PLAQUE, QUEST_POOL, QUEST_STREET_NEAR_M, setStreetLamp, setStreetLookForTest, setStreetScale } from '../src/quest/stage/streetShader';
 
 // Quest slice Q3b: the street detail patch (src/quest/stage/streetShader.ts). The anchor guard: every
 // anchor is in the shared enamel shader exactly once (on each material's own expanded source, the
@@ -84,23 +84,28 @@ describe('enamel street patch: anchor guard', () => {
     // The pool's spec kick and the dense plaque are behind qsPoolV (0 off the pool) and qsGround.
     expect(ENAMEL_STREET_PATCHES.find((p) => p.name === 'film and enamel specular')!.after).toContain('if (qsPoolV > 0.0) spec +=');
     expect(ENAMEL_STREET_PATCHES.find((p) => p.name === 'grain')!.before).toMatch(/if \(qsGround > 0\.0\) \{[\s\S]*if \(uQuestLook\.z > 0\.5\)/);
+    // Portable GLSL ES §8.2: no pow() on signed offsets, and the twin-lobe exponentials stay restricted to their near-field coverage.
+    expect(pool.after).not.toContain('pow(');
+    expect(pool.after).toContain('qa > -1.40 && qa < 9.00');
   });
 
-  it('G3.1: the pool follows the seat and heading given, and its looks set only its switches', () => {
+  it('G3.1: the pool follows the seat and heading given, and test looks set only their switches', () => {
     const e = new EnamelBiophysicsMaterial();
     const u = applyStreetPatch(e.material);
-    setStreetLamp(u, { x: 3, z: 4, heading: Math.PI / 2 }, 'pool', true);
+    setStreetLamp(u, { x: 3, z: 4, heading: Math.PI / 2 });
     expect(u.uQuestLamp.value.x).toBe(3);
     expect(u.uQuestLamp.value.y).toBe(4);
     expect(u.uQuestLamp.value.z).toBeCloseTo(0, 9);
     expect(u.uQuestLamp.value.w).toBeCloseTo(1, 9);
     expect([u.uQuestLook.value.x, u.uQuestLook.value.y, u.uQuestLook.value.z]).toEqual([1, 1, 1]);
-    setStreetLamp(u, { x: 3, z: 4, heading: 0 }, 'ambient', false);
+    setStreetLookForTest(u, 'ambient', false);
     expect([u.uQuestLook.value.x, u.uQuestLook.value.y, u.uQuestLook.value.z]).toEqual([1, 0, 0]);
-    setStreetLamp(u, { x: 3, z: 4, heading: 0 }, 'g2', true);
+    setStreetLookForTest(u, 'g2', true);
     expect([u.uQuestLook.value.x, u.uQuestLook.value.y, u.uQuestLook.value.z]).toEqual([0, 0, 1]);
-    setStreetLamp(u, { x: 3, z: 4, heading: 0 }, 'control', true);
+    setStreetLookForTest(u, 'control', true);
     expect([u.uQuestLook.value.x, u.uQuestLook.value.y, u.uQuestLook.value.z]).toEqual([0.25, 0, 1]);
+    setStreetLookForTest(u, 'pool', true);
+    expect([u.uQuestLook.value.x, u.uQuestLook.value.y, u.uQuestLook.value.z]).toEqual([1, 1, 1]);
     setStreetScale(u, 0.5);
     expect(u.uQuestLook.value.w).toBe(0.5);
     // The ambient change is about 10% dimmer by luminance, and cooler (blue kept most).
