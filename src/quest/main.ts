@@ -271,7 +271,7 @@ export interface QuestTestHook {
   cabSkylineLights(max?: number): { district: number; step: number; level: number; points: Vec3[] }[];
   /** The cab skyline's blocks: authored district (−1 city-wide), their world box, and their highest point. */
   cabSkylineBlocks(): { district: number; min: Vec3; max: Vec3; top: Vec3 }[];
-  /** Whether the city's static meshes are culled now, how many of them are set to be, and how many of the three self-bounded batches (mounds, rings, domes) are. */
+  /** Whether the city's static meshes are culled now, how many of them are set to be, and how many of the four self-bounded batches (mounds, rings, columns, domes) are. */
   readonly cullingState: { on: boolean; culled: number; meshes: number; selfCulled: number };
   /** Test only: culling forced off (true), the self-bounded batches included, or back to the view's own setting (false), for culled-vs-unculled pictures. */
   forceNoCulling(on: boolean): void;

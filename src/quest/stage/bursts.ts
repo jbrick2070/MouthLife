@@ -6,6 +6,7 @@
 // hit-stop and controller rumble of `punch` (no head-locked juice on the Quest; haptics come later),
 // and the beacon's save write (run.ts takes the beacon from the save).
 
+import * as THREE from 'three';
 import type { EventBus } from '../../engine/EventBus';
 import { sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
 import type { EntityBatchRenderer } from '../../engine/render/EntityBatchRenderer';
@@ -20,15 +21,29 @@ export function moundPopBurst(fx: EntityBatchRenderer, x: number, groundY: numbe
 }
 
 interface FleckSlot {
+  active: boolean;
+  ambient: boolean;
+  still: boolean;
+  x: number;
+  y: number;
+  z: number;
   vx: number;
   vy: number;
   vz: number;
-  still: boolean;
+  age: number;
+  life: number;
+  size: number;
+  r: number;
+  g: number;
+  b: number;
 }
+
+const fleckColor = new THREE.Color();
 
 /**
  * G4.2: one biofilm-coloured fleck flung backward off the brush head while plaque is actively
- * coming off (`bite > 0.3`). Uses the existing `particleInst` pool (zero new draw calls).
+ * coming off (`bite > 0.3`). Writes directly into the existing `particleInst` pool (zero extra draw
+ * calls, and isolated from `spawnBurst` so mound/crumb/seal burst logs never count scrub flecks).
  */
 export function scrubFleckBurst(
   fx: EntityBatchRenderer,
@@ -39,24 +54,40 @@ export function scrubFleckBurst(
   colorHex: number,
   phaseIndex: number,
 ): void {
+  const internal = fx as unknown as {
+    particles?: FleckSlot[];
+    particleCursor?: number;
+    activeParticleCap?: number;
+    reducedMotion?: boolean;
+  };
+  if (!internal.particles || internal.particleCursor === undefined || !internal.activeParticleCap) return;
+  if (internal.reducedMotion) return;
+  const cap = Math.max(1, internal.activeParticleCap);
+  const idx = internal.particleCursor % cap;
+  internal.particleCursor = (internal.particleCursor + 1) % cap;
+  const slot = internal.particles[idx];
+  if (!slot) return;
   const cos = Math.cos(facingRad);
   const sin = Math.sin(facingRad);
   const lateral = (((phaseIndex * 37) % 11) / 10 - 0.5) * 0.42;
-  const x = probeX + cos * 1.12 - sin * lateral;
-  const z = probeZ + sin * 1.12 + cos * lateral;
-  fx.spawnBurst({ x, y: groundY + 0.14, z, count: 1, speed: 1.5, colorHex, size: 0.17, life: 0.38, upward: 0.7 });
-  const internal = fx as unknown as { particles?: FleckSlot[]; particleCursor?: number; activeParticleCap?: number };
-  if (internal.particles && internal.particleCursor !== undefined && internal.activeParticleCap) {
-    const cap = Math.max(1, internal.activeParticleCap);
-    const slot = internal.particles[(internal.particleCursor - 1 + cap) % cap];
-    if (slot && !slot.still) {
-      const backSpd = 1.65 + ((phaseIndex * 13) % 7) * 0.12;
-      const sideSpd = lateral * 1.4;
-      slot.vx = -cos * backSpd - sin * sideSpd;
-      slot.vz = -sin * backSpd + cos * sideSpd;
-      slot.vy = 0.85 + ((phaseIndex * 7) % 5) * 0.1;
-    }
-  }
+  const backSpd = 1.65 + ((phaseIndex * 13) % 7) * 0.12;
+  const sideSpd = lateral * 1.4;
+  fleckColor.setHex(colorHex);
+  slot.active = true;
+  slot.ambient = false;
+  slot.still = false;
+  slot.x = probeX + cos * 1.12 - sin * lateral;
+  slot.y = groundY + 0.14;
+  slot.z = probeZ + sin * 1.12 + cos * lateral;
+  slot.vx = -cos * backSpd - sin * sideSpd;
+  slot.vy = 0.85 + ((phaseIndex * 7) % 5) * 0.1;
+  slot.vz = -sin * backSpd + cos * sideSpd;
+  slot.age = 0;
+  slot.life = 0.38;
+  slot.size = 0.17;
+  slot.r = fleckColor.r;
+  slot.g = fleckColor.g;
+  slot.b = fleckColor.b;
 }
 
 /** Subscribes the bursts to a run's bus; returns the function that unsubscribes them. */

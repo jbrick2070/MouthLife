@@ -3107,7 +3107,7 @@ async function cabCullingChecks(page, label) {
       if (offState.on || offState.culled !== 0 || offState.selfCulled !== 0) selfUnculled = false;
       const callsOff = (await budgetNow(page)).calls;
       await q2(page, () => window.__MOUTHLIFE_QUEST__.forceNoCulling(false));
-      if ((await cs()).selfCulled !== 3) selfUnculled = false;
+      if ((await cs()).selfCulled !== 4) selfUnculled = false;
       const halves = [
         { x0: 0, y0: 0, x1: on.w / 2, y1: on.h },
         { x0: on.w / 2, y0: 0, x1: on.w, y1: on.h },
