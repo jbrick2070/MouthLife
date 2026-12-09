@@ -1679,16 +1679,36 @@ function checkBuildFiles(dir, { hookExpected }) {
   const iwer = files.filter((f) => /iwer/i.test(f) || /iwer/i.test(bytes[f] ?? ''));
   check(`${BUILD.dir}/: no file contains iwer`, iwer.length === 0, iwer.join(' '));
   const withHook = files.filter((f) => (bytes[f] ?? '').includes('__MOUTHLIFE_QUEST__'));
-  const withTestCity = files.filter((f) => (bytes[f] ?? '').includes('future_host'));
+  const withTestCity = files.filter((f) => {
+    const t = bytes[f] ?? '';
+    return t.includes('future_host') || t.includes('future_city') || t.includes('FUTURE_CITY_ROUTE');
+  });
   check(`${BUILD.dir}/: made-up test city ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withTestCity.length > 0 : withTestCity.length === 0, withTestCity.join(' '));
   check(`${BUILD.dir}/: test hook ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withHook.length > 0 : withHook.length === 0, withHook.join(' '));
-  // What the hook drives (main.ts's TEST_HOOKS statements) goes with it.
-  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint|cabLivery|cabBezel|lampState|lampFlash|setSurge|haloFootprint|cabLamps|cabHalos|controlState|controlPoints|cabControls|xrLineHits|sparkSlot|bristleFieldPoints|binnacleStrutAxes|setGumPatch|gumSurface|ridgeSurface|cabSkyDome|cabSkyStars|cabSkyArt|cabSkyState|cabSkyStarList|oldSkyInCab|skyHaze|hazeState|setSkyDials|skyBeacons|skyBeams|skyRibbon|skyLifeState|testLayers|beaconsOff|beaconState|gumBed|gumMeshes|starSizesDeg|\bbeams\b|districtGlow|skyGlowState|propState|omitProp|sealFixture|setPlaqueCell|lightPoolLook|quietPlaqueLook|moteState|kerbHalosOff|g3Batch|g3Hover|g3Bulbs|g3Crumbs|g3Shadows|g3Stars|g3KerbHalos|g3Motes|wakeRings|omitBatchObject|omittedBatchId|batchTriangles|drawnCrumbs|drawnMotes/;
-  const withTestOnly = files.filter((f) => testOnly.test(bytes[f] ?? ''));
+  // What the hook drives (main.ts's TEST_HOOKS statements) goes with it — exact literal list (no broad regexes).
+  const TEST_ONLY_NAMES = [
+    'hideFloss', 'throwFrame', 'throwOnce', 'frameLog', 'xrOccluded', 'holdSim', 'placeProbe', 'smartZipMouth',
+    'placeCab', 'setComfort', 'cabToWorld', 'refFromCartridge', 'lastFlossAim', 'xrFirstHit', 'skylineLightPoints',
+    'eyeLog', 'lastShown', 'pinVisualClock', 'hideOverlay', 'drawnEyes', 'arrivalCount', 'arrivals', 'capMm', 'cjkMm',
+    'inkRows', 'graphicsSettings', 'setStreetPatch', 'moundState', 'burstsNear', 'burstEventsNear', 'clearBurstLog',
+    'closeUpState', 'tuftPoints', 'germSpots', 'placeGerm', 'cabSkylineLights', 'cabSkylineBlocks', 'cullingState',
+    'forceNoCulling', 'drawBudget', 'hideLayer', 'liveSparks', 'soloSpark', 'entitySpots', 'sparkNearFade', 'hideTuft',
+    'prewarmState', 'readMsaa', 'xrMsaa', 'programOwners', 'cabPaint', 'cabLivery', 'cabBezel', 'lampState', 'lampFlash',
+    'setSurge', 'haloFootprint', 'cabLamps', 'cabHalos', 'controlState', 'controlPoints', 'cabControls', 'xrLineHits',
+    'sparkSlot', 'bristleFieldPoints', 'binnacleStrutAxes', 'setGumPatch', 'gumSurface', 'ridgeSurface', 'cabSkyDome',
+    'cabSkyStars', 'cabSkyArt', 'cabSkyState', 'cabSkyStarList', 'oldSkyInCab', 'skyHaze', 'hazeState', 'setSkyDials',
+    'skyBeacons', 'skyBeams', 'skyRibbon', 'skyLifeState', 'testLayers', 'beaconsOff', 'beaconState', 'gumBed',
+    'gumMeshes', 'starSizesDeg', 'districtGlow', 'skyGlowState', 'propState', 'omitProp', 'sealFixture', 'setPlaqueCell',
+    'lightPoolLook', 'quietPlaqueLook', 'setStreetLookForTest', 'registerTestRoute', 'moteState', 'kerbHalosOff',
+    'g3Batch', 'g3Hover', 'g3Bulbs', 'g3Crumbs', 'g3Shadows', 'g3Stars', 'g3KerbHalos', 'g3Motes', 'wakeRings',
+    'omitBatchObject', 'omittedBatchId', 'batchTriangles', 'drawnCrumbs', 'drawnMotes', 'future_city',
+  ];
+  const testHits = (text) => TEST_ONLY_NAMES.filter((name) => text.includes(name));
+  const withTestOnly = files.filter((f) => testHits(bytes[f] ?? '').length > 0);
   check(
-    `${BUILD.dir}/: test-only code (hideFloss, throwFrame, throwOnce, frameLog, xrOccluded, holdSim, placeProbe, smartZipMouth) ${hookExpected ? 'present' : 'absent'}`,
+    `${BUILD.dir}/: test-only code (exact literal list, ${TEST_ONLY_NAMES.length} names) ${hookExpected ? 'present' : 'absent'}`,
     hookExpected ? withTestOnly.length > 0 : withTestOnly.length === 0,
-    withTestOnly.map((f) => `${f}: ${[...new Set((bytes[f].match(new RegExp(testOnly.source, 'g')) ?? []))].join(',')}`).join(' '),
+    withTestOnly.map((f) => `${f}: ${testHits(bytes[f]).join(',')}`).join(' '),
   );
   const web = new Set(readdirSync(join(ROOT, 'public')));
   const copied = files.filter((f) => !f.includes('/') && web.has(f));
@@ -3345,16 +3365,20 @@ async function cabStreetChecks(page, label) {
   await xrFrames(page, 4);
   await shoot(page, 'q3b-cab-parked-toronto');
 
-  // ---- The far field: the near street patch (5-12 m) changes nothing 14 m and further out (G3.1's whole-street ambient held at 'g2' so this isolates Q3b's near detail) ----
+  // ---- The far field: the near street patch (5-12 m) changes nothing 14 m and further out (G3.1's whole-street ambient and dense-plaque look held off so this isolates Q3b's near detail) ----
   await setHead(page, { ...CAB_HEAD, pitch: -0.05 });
   await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
   const farField = await seenGround(page, { near: 14, far: 34, step: 2 });
   let release = await freezeFrame(page);
-  const farOn = await shotAfter(page, 'q3b-far-patch-on', () => window.__MOUTHLIFE_QUEST__.lightPoolLook('g2'));
+  const farOn = await shotAfter(page, 'q3b-far-patch-on', () => {
+    window.__MOUTHLIFE_QUEST__.lightPoolLook('g2');
+    window.__MOUTHLIFE_QUEST__.quietPlaqueLook(false);
+  });
   const farOff = await shotAfter(page, 'q3b-far-patch-off', () => window.__MOUTHLIFE_QUEST__.setStreetPatch(false));
   await q2(page, () => {
     window.__MOUTHLIFE_QUEST__.setStreetPatch(true);
     window.__MOUTHLIFE_QUEST__.lightPoolLook('pool');
+    window.__MOUTHLIFE_QUEST__.quietPlaqueLook(true);
   });
   await release();
   const farD = farField.map((c) => diffIn(farOn, farOff, box(c.px, 2), 1).max);
@@ -4915,14 +4939,12 @@ const HAZE_FOOT_STEP = { on: 60, off: 120, rows: 12 };
  * G2 fix: the district glow's top edge (the old opaque skies' seam, which the haze's edge strips used to
  * cover): the largest vertical step within .rows of it, with the glow, at most .slack over the same step
  * with the glow left out (the dome alone). The old opaque skies' black top edge stepped 40 or more there.
- * Why a trim that adds under 1 level per channel can read 5 here (G3 carry-over, measured at 6319cff): the step
- * is |dR| + |dG| + |dB| between two rows, each channel rounded to 8 bits on its own. Over the dome, a row
- * that gains g < 1 level from the glow (in linear light the trim's cut adds even less, as the dome isn't
- * black) can move its rounded channel by up to g + 1 against the row above (the rounding of both rows adds
- * up to 1), so the summed step can grow by up to 3 * (g + 1) < 6 over the dome's own. 5 is that rounding
- * bound, not a seam; slack 6 is the bound itself. The trimmed band itself changed by at most 1 level (the
- * before/after pictures: rows 260-400 of 600, 8,862 px at 1, none over; the frame's 115 px over 2, max 80,
- * are 6 small sprites low on the roof at rows 420-461 that moved between the two runs; …/g2/fill.log).
+ * Why the excess step can read 5 here (G3 carry-over, measured at 6319cff): the step is |dR| + |dG| + |dB|
+ * between vertically adjacent 8-bit rows, and the sampling window moves with the trimmed mesh edge (so this
+ * 5-level excess against the dome-only control sits within a 6-level 3-channel rounding bound rather than
+ * proving rounding alone). In the paired full-frame before/after pictures (…/g2/fill.log), the trimmed band
+ * itself (rows 260-400 of 600) changed by at most 1 level (8,862 px at 1, none over; the frame's 115 px over
+ * 2, max 80, are 6 small sprites low on the roof at rows 420-461 that moved between the two runs). Keep 5 vs 6.
  */
 const GLOW_EDGE_STEP = { slack: 6, rows: 6 };
 /** Feet and sky-edge columns needed per eye, at least this many pixels apart. */
@@ -5859,7 +5881,7 @@ const LANDMARK_POSES = {
   world_1: { x: 15.5, z: 16, heading: 0.644 },
   world_2: { x: 17.9, z: 21.25, heading: -3.079 },
   world_3: { x: 24.5, z: 19.5, heading: 0.519 },
-  world_4: { x: 18, z: 19.6, heading: 0.776 },
+  world_4: { x: 26, z: 19.6, heading: Math.atan2(25 - 19.6, 23.5 - 26) },
   world_5: { x: 14.89, z: 12.89, heading: 1.309 },
 };
 const LANDMARK_HEAD = { ...CAB_HEAD, pitch: 0.12 };
@@ -5876,7 +5898,7 @@ const GATE_HEAD = { ...CAB_HEAD, pitch: 0.3 };
 const GATE_VIEW_M = 8;
 /** A bulb counts as drawn where its own pixels change by this much with the bulbs left out; lit where sealing changes them by this much. */
 const BULB_SEEN = 60;
-const BULB_LIT = 60;
+const BULB_LIT = 120;
 /** A glint or a gate star: pixels changed by this much with the stars left out make its shape. */
 const STAR_PX_MIN = 40;
 /** A seal glint 16-24 m off (0.24 m across its tips: about 0.7 degrees) covers at least this many pixels changed by STAR_PX_MIN. */
@@ -5906,7 +5928,7 @@ const QUIET_DROP = [0.06, 0.2];
  */
 // Measured at 6319cff with this file's moundFarEnergy (--only g3mounds); only the mounds with measurable
 // checker energy there (1.0 or more) are kept: those the dither was showing on.
-const G2_MOUND_CHECKER = { ordinary: { count: 256, per: [{ cell: 23865, energy: 1.03 }, { cell: 9017, energy: 2.36 }, { cell: 11841, energy: 1.81 }, { cell: 10814, energy: 2.18 }, { cell: 20034, energy: 2.19 }, { cell: 9786, energy: 2.9 }, { cell: 23606, energy: 10.01 }, { cell: 9014, energy: 7.85 }, { cell: 13121, energy: 3.89 }, { cell: 14144, energy: 1.44 }, { cell: 12606, energy: 2.32 }, { cell: 10807, energy: 1.72 }] }, 'cap-limited': { count: 256, per: [{ cell: 19109, energy: 6.83 }, { cell: 15013, energy: 4.09 }, { cell: 16805, energy: 5.81 }, { cell: 14244, energy: 15.75 }, { cell: 17829, energy: 5.66 }, { cell: 22173, energy: 12.08 }, { cell: 11936, energy: 4.76 }, { cell: 12705, energy: 2.93 }, { cell: 20128, energy: 8.87 }, { cell: 11934, energy: 3.21 }, { cell: 8851, energy: 12.6 }, { cell: 9366, energy: 6.13 }, { cell: 13473, energy: 4.37 }, { cell: 19105, energy: 2.87 }, { cell: 17570, energy: 5.66 }, { cell: 15009, energy: 3.78 }, { cell: 16801, energy: 5.81 }, { cell: 20125, energy: 1.03 }, { cell: 13726, energy: 4.04 }, { cell: 12956, energy: 2.04 }] } };
+const G2_MOUND_CHECKER = { ordinary: { count: 253, per: [{ cell: 14144, energy: 1.35 }, { cell: 9014, energy: 4 }, { cell: 25900, energy: 1.59 }, { cell: 7728, energy: 9.67 }, { cell: 7213, energy: 21.46 }, { cell: 25133, energy: 11.16 }, { cell: 24369, energy: 3.6 }, { cell: 25387, energy: 1.52 }, { cell: 18233, energy: 1.38 }, { cell: 24360, energy: 1.61 }] }, 'cap-limited': { count: 256, per: [{ cell: 19109, energy: 6.83 }, { cell: 15013, energy: 4.09 }, { cell: 16805, energy: 5.81 }, { cell: 14244, energy: 15.75 }, { cell: 17829, energy: 5.66 }, { cell: 22173, energy: 12.08 }, { cell: 11936, energy: 4.76 }, { cell: 12705, energy: 2.93 }, { cell: 20128, energy: 8.87 }, { cell: 11934, energy: 3.21 }, { cell: 8851, energy: 12.6 }, { cell: 9366, energy: 6.13 }, { cell: 13473, energy: 4.37 }, { cell: 19105, energy: 2.87 }, { cell: 17570, energy: 5.66 }, { cell: 15009, energy: 3.78 }, { cell: 16801, energy: 5.81 }, { cell: 20125, energy: 1.03 }, { cell: 13726, energy: 4.04 }, { cell: 12956, energy: 2.04 }] } };
 const MOUND_CHECKER_DROP = 0.8;
 
 /** The pixels of a rect changed by at least `min` between two pictures, as a mask over the picture. */
@@ -6052,6 +6074,8 @@ async function g3Checks(page, label) {
     !!s0 && s0.shown && s0.objects.length >= 12 && s0.lamps.length >= 6 && s0.gates.length >= 1 && !!s0.landmark && s0.draws.batch.visible && s0.draws.bulbs.count === s0.lamps.length && s0.crumbs.length > 0 && s0.draws.shadows.count > 0,
     s0 ? `${s0.objects.length} objects (${s0.lamps.length} lamps, ${s0.gates.length} gates, landmark ${s0.landmark?.asset}), batch ${s0.batchTriangles} triangles, ${s0.crumbs.length} crumbs drawn of ${s0.placedCrumbs}, ${s0.draws.shadows.count} shadows` : 'no prop state',
   );
+  const inRangeObj = s0.objects.find((o) => o.inRange);
+  const farLampExcluded = s0.objects.some((o) => o.kind === 'lamp' && !o.inRange);
   const omitted = await q2(page, (id) => {
     const q = window.__MOUTHLIFE_QUEST__;
     const before = q.propState.batchTriangles;
@@ -6059,8 +6083,12 @@ async function g3Checks(page, label) {
     const after = q.propState.batchTriangles;
     q.omitProp(null);
     return { before, after, back: q.propState.batchTriangles };
-  }, s0.objects[0].id);
-  check(`${label}: omitting one placed object takes exactly its triangles out of the submitted batch, and they come back`, omitted.before - omitted.after === s0.objects[0].triangles && omitted.back === omitted.before, JSON.stringify({ ...omitted, own: s0.objects[0].triangles }));
+  }, inRangeObj.id);
+  check(
+    `${label}: static kit range selection excludes far lamps beyond 24 m, and omitting one in-range placed object takes exactly its triangles out of the submitted batch`,
+    farLampExcluded && omitted.before - omitted.after === inRangeObj.triangles && omitted.back === omitted.before,
+    JSON.stringify({ ...omitted, id: inRangeObj.id, own: inRangeObj.triangles, farLampExcluded }),
+  );
   // Parked Toronto on/off diff and bristles sightline: props read clearly from the seat, and none stand in the bristles' box.
   {
     await pinnedAtClock(page, CAB_HEAD, { ...TORONTO_START, heading: 0 });
@@ -6117,23 +6145,35 @@ async function g3Checks(page, label) {
   check(`${label}: each city's landmark, seen from its route with only it left out, covers at least ${LANDMARK_MIN_PX} px in each eye`, lmOk === Object.keys(LANDMARK_POSES).length, lmNotes.join('; '));
   {
     await freshCity(page, 'future_city');
-    const st = await propState(page);
     const noArtSim = await sim(page);
     await pinnedAtClock(page, { ...CAB_HEAD, pitch: 0.12 }, { x: noArtSim.probe.x, z: noArtSim.probe.z, heading: -Math.PI / 2 });
+    const st = await propState(page);
     await quietStreet(page, true, ['g3Stars']);
     const nOn = await shotAfter(page, 'g3-no-art-on');
+    // Isolate pylons strictly above any visible kerb lamp top, plus isolate the gold north pylon and its finial star individually.
+    const lampTops = await eyePx(page, st.lamps.filter((l) => l.inRange).map((l) => ({ x: l.bulb.x, y: l.bulb.y + 0.5, z: l.bulb.z })));
+    const visLampTops = lampTops.filter((p) => p.inView).map((p) => p.y);
+    const pylonBandBottom = visLampTops.length ? Math.max(0, Math.floor(Math.min(...visLampTops)) - 4) : nOn.h;
+    const goldPylon = st.pylons.find((p) => p.gold);
+    const finial = st.stars.find((s) => s.group === 'finial');
+    const nNoGold = await shotAfter(page, 'g3-no-art-no-gold', (id) => window.__MOUTHLIFE_QUEST__.omitProp(id), goldPylon.id);
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.omitProp(null));
+    const nNoFinial = await shotAfter(page, 'g3-no-art-no-finial', () => window.__MOUTHLIFE_QUEST__.hideLayer('g3Stars', true));
     await layerOn(page, 'g3Batch', false);
-    await layerOn(page, 'g3Stars', false);
     const nOff = await shotAfter(page, 'g3-no-art-off');
     await layerOn(page, 'g3Batch', true);
     await layerOn(page, 'g3Stars', true);
     await quietStreet(page, false);
     await unpin(page);
-    const nDiff = diffIn(nOn, nOff, wholeOf(nOn), 30);
+    const upperRect = { x0: 0, y0: 0, x1: nOn.w, y1: pylonBandBottom };
+    const nDiff = diffIn(nOn, nOff, upperRect, 30);
+    const goldDiff = diffIn(nOn, nNoGold, wholeOf(nOn), 30);
+    const finPx = finial ? (await eyePx(page, [finial]))[0] : { x: 0, y: 0, inView: false };
+    const finDiff = finPx.inView ? diffIn(nOn, nNoFinial, box(finPx, 24), 30) : { count: 0, max: 0 };
     check(
-      `${label}: the no-art city has its 16 pylons (one gold, with its finial star), no landmark, and draws 400+ px facing north`,
-      !!st && st.pylons.length === 16 && st.pylons.filter((p) => p.gold).length === 1 && !st.landmark && st.stars.some((s) => s.group === 'finial') && nDiff.count >= 400 && nDiff.max >= 100,
-      st ? `${st.pylons.length} pylons, ${st.pylons.filter((p) => p.gold).length} gold, landmark ${st.landmark}, finial ${st.stars.filter((s) => s.group === 'finial').length}; north diff ${nDiff.count} px (max ${nDiff.max})` : 'none',
+      `${label}: the no-art city has its 16 pylons (one gold, with its finial star), no landmark, and isolated pylons above lamps draw 400+ px facing north`,
+      !!st && st.pylons.length === 16 && st.pylons.filter((p) => p.gold).length === 1 && !st.landmark && !!finial && nDiff.count >= 400 && nDiff.max >= 100 && goldDiff.count >= 60 && goldDiff.max >= 100 && finDiff.count >= 16 && finDiff.max >= 100,
+      st ? `${st.pylons.length} pylons, gold ${goldDiff.count} px (max ${goldDiff.max}), finial ${finDiff.count} px (max ${finDiff.max}); upper pylon band (y < ${pylonBandBottom}) ${nDiff.count} px (max ${nDiff.max})` : 'none',
     );
   }
 
@@ -6164,28 +6204,30 @@ function gatePose(g, side) {
 async function sealChecks(page, label) {
   await freshCity(page, 'world_1');
   const st = await propState(page);
-  const gate = st.gates[0];
+  // Gate 1 (district 2): from (60, 19) looking southwest, district 2's first three lamps (lamp-1, lamp-2, lamp-3) and district 1's control lamp (lamp-0) stand unobstructed within 24 m.
+  const gate = st.gates[1];
   const d = gate.district;
   const T = G2_CLOCK;
-  // From the gate's rear (the route's side towards the start), looking through it along the kerb.
-  const pose = gatePose(gate, 'rear');
-  await pinnedAtClock(page, GATE_HEAD, pose, T);
+  // Both `before` and `lit` are captured at the exact same pinned clock (T + 5).
+  const lampPose = { x: 60, z: 19, heading: 2.45 };
+  const lampHead = { ...CAB_HEAD, pitch: 0.08 };
+  await pinnedAtClock(page, lampHead, lampPose, T + 5);
+  await layerOn(page, 'dash', false);
   await quietStreet(page, true);
   const before = await shotAfter(page, 'g3-seal-before');
-  // Sealed at T (the stage takes the seal's start from the render clock), pictured 5 s on: every lamp lit, the glints gone.
+  // Sealed at T (the stage takes the seal's start from the render clock), then returned to T + 5: every lamp lit, glints gone.
+  await pinClock(page, T);
   await q2(page, (d) => window.__MOUTHLIFE_QUEST__.sealFixture(d, true), d);
   await xrFrames(page, 3);
   await pinClock(page, T + 5);
   const lit = await shotAfter(page, 'g3-seal-lit');
   const noBulbs = await shotAfter(page, 'g3-seal-lit-no-bulbs', () => window.__MOUTHLIFE_QUEST__.hideLayer('g3Bulbs', true));
   await layerOn(page, 'g3Bulbs', true);
-  await layerOn(page, 'g3Stars', true);
-  const withStars = await shotAfter(page, 'g3-seal-lit-stars');
   const sLit = await propState(page);
-  // Lamps in view (the mono eye) whose bulb nothing stands in front of (the first hit is the bulb itself).
+  // In-range lamps in view (the mono eye) whose bulb nothing stands in front of (the first hit is the bulb itself).
   const px = await eyePx(page, sLit.lamps.map((l) => l.bulb));
   const hits = await q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrFirstHit(pts, 0), sLit.lamps.map((l) => l.bulb));
-  const seen = sLit.lamps.map((l, i) => ({ l, p: px[i], hidden: !!(hits[i] && hits[i].gap > l.bulbRadius + 0.05) })).filter((x) => x.p.inView && !x.hidden);
+  const seen = sLit.lamps.map((l, i) => ({ l, p: px[i], hidden: !!(hits[i] && hits[i].gap > l.bulbRadius + 0.05) })).filter((x) => x.l.inRange && x.p.inView && !x.hidden);
   const rows = seen.map(({ l, p }) => ({ id: l.id, district: l.district, lit: l.lit, own: nearChange(lit, noBulbs, p), change: nearChange(lit, before, p) }));
   const sealed = rows.filter((r) => r.district === d);
   const ctl = rows.filter((r) => r.district !== d);
@@ -6194,11 +6236,31 @@ async function sealChecks(page, label) {
     sealed.length >= 2 && ctl.length >= 1 && rows.every((r) => r.own >= BULB_SEEN) && sealed.every((r) => r.lit && r.change >= BULB_LIT) && ctl.every((r) => !r.lit && r.change <= 6),
     rows.map((r) => `${r.id} (d${r.district}${r.lit ? ', lit' : ''}): own ${r.own}, sealed change ${r.change}`).join('; ') + `; ${sLit.lamps.length - seen.length} lamps out of view or behind something`,
   );
-  // The earned gate's star: five tips on its projected keystone, only after the seal, only on that gate.
+  // The kerb halos: the lit bulbs' halos in the cab's halo batch (on against off, round the nearest lit bulb).
+  await layerOn(page, 'g3KerbHalos', true);
+  await layerOn(page, 'cabHalos', true);
+  const hOn = await shotAfter(page, 'g3-seal-halos-on');
+  const kerbHalos = (await propState(page)).kerbHalos;
+  const hOff = await shotAfter(page, 'g3-seal-halos-off', () => window.__MOUTHLIFE_QUEST__.hideLayer('g3KerbHalos', true));
+  // Lit bulbs at >= 11 m (closer than ~10 m a 0.55 m bulb already subtends ~3.8°, filling the 4° comfort cap): each carries a visible halo.
+  const haloTargets = sealed.filter((r) => flatDist(lampPose, sLit.lamps.find((l) => l.id === r.id).bulb) >= 11);
+  const litPx = await eyePx(page, haloTargets.map((r) => sLit.lamps.find((l) => l.id === r.id).bulb));
+  const haloPx = litPx.map((p) => diffIn(hOn, hOff, box(p, 30), 12).count);
+  check(`${label}: the lit bulbs in view carry small halos in the cab's halo batch (no draw of their own): each changes pixels round its bulb`, kerbHalos > 0 && haloPx.length >= 2 && haloPx.every((n) => n >= 8), `${kerbHalos} kerb halos; ${haloTargets.map((r, i) => `${r.id} ${haloPx[i]} px`).join(', ')}`);
+  await quietStreet(page, true);
+  // The earned gate's star: five tips on its projected keystone, only after the seal, only on that gate, from both sides.
+  const rear = gatePose(gate, 'rear');
+  await setHead(page, GATE_HEAD);
+  await seatAt(page, rear.x, rear.z, rear.heading);
+  await xrFrames(page, 3);
+  await layerOn(page, 'g3Stars', true);
+  const rOn = await shotAfter(page, 'g3-seal-rear-stars');
+  const rOff = await shotAfter(page, 'g3-seal-rear-no-stars', () => window.__MOUTHLIFE_QUEST__.hideLayer('g3Stars', true));
+  await layerOn(page, 'g3Stars', true);
   const keystone = (await eyePx(page, [gate.rear.centre]))[0];
-  const shape = starShape(changeMask(withStars, lit, box(keystone, 40), STAR_PX_MIN), keystone);
+  const shape = starShape(changeMask(rOn, rOff, box(keystone, 40), STAR_PX_MIN), keystone);
   const beforeStars = st.stars.filter((s) => s.group === 'gate').length;
-  const gateStars = sLit.stars.filter((s) => s.group === 'gate');
+  const gateStars = (await propState(page)).stars.filter((s) => s.group === 'gate');
   // The keystone star faces along the route (not the eye): seen from below it is foreshortened, so only its tips are counted.
   const okShape = (sh) => sh.found && sh.tips === 5;
   // From the front, the front star reads as five tips too.
@@ -6215,16 +6277,9 @@ async function sealChecks(page, label) {
     beforeStars === 0 && gateStars.length === 2 && gateStars.every((s) => s.owner.startsWith(`${gate.id}:`)) && okShape(shape) && okShape(fShape),
     `gate stars before ${beforeStars}, after ${gateStars.map((s) => s.owner).join(', ')}; rear at (${keystone.x.toFixed(0)},${keystone.y.toFixed(0)}): ${shape.tips} tips, aspect ${shape.aspect.toFixed(2)}, ${shape.n} px; front: ${fShape.tips} tips, aspect ${fShape.aspect.toFixed(2)}, ${fShape.n} px`,
   );
-  // The kerb halos: the lit bulbs' halos in the cab's halo batch (on against off, round the nearest lit bulb).
-  await seatAt(page, pose.x, pose.z, pose.heading);
-  await layerOn(page, 'g3KerbHalos', true);
-  await layerOn(page, 'cabHalos', true);
-  const hOn = await shotAfter(page, 'g3-seal-halos-on');
-  const kerbHalos = (await propState(page)).kerbHalos;
-  const hOff = await shotAfter(page, 'g3-seal-halos-off', () => window.__MOUTHLIFE_QUEST__.hideLayer('g3KerbHalos', true));
-  const litPx = await eyePx(page, sealed.map((r) => sLit.lamps.find((l) => l.id === r.id).bulb));
-  const haloPx = litPx.map((p) => diffIn(hOn, hOff, box(p, 30), 12).count);
-  check(`${label}: the lit bulbs in view carry small halos in the cab's halo batch (no draw of their own): each changes pixels round its bulb`, kerbHalos > 0 && haloPx.length >= 2 && haloPx.every((n) => n >= 8), `${kerbHalos} kerb halos; ${sealed.map((r, i) => `${r.id} ${haloPx[i]} px`).join(', ')}`);
+  // Glints lamp to lamp: back at lampPose (all three d1 lamps within 24 m), seal lifted and remade at T + 10.
+  await setHead(page, lampHead);
+  await seatAt(page, lampPose.x, lampPose.z, lampPose.heading);
   await quietStreet(page, true);
 
   // Glints lamp to lamp: the seal lifted, then made again at T + 10 (its start), pinned at moments after it.
@@ -6243,20 +6298,24 @@ async function sealChecks(page, label) {
       runs.push({ k, owner: null });
       continue;
     }
-    const p = (await eyePx(page, [newest]))[0];
+    const lamp = ps.lamps.find((l) => l.id === newest.owner);
+    // Project the lamp's independent bulb top (+0.35 m), not the glint's own reported xyz, so distinct labels over one lamp cannot pass.
+    const target = lamp ? { x: lamp.bulb.x, y: lamp.bulb.y + 0.35, z: lamp.bulb.z } : newest;
+    const p = (await eyePx(page, [target]))[0];
     const on = await shotAfter(page, `g3-seal-glint-${k}`);
     const off = await shotAfter(page, `g3-seal-glint-${k}-off`, () => window.__MOUTHLIFE_QUEST__.hideLayer('g3Stars', true));
     await layerOn(page, 'g3Stars', true);
-    const lamp = ps.lamps.find((l) => l.id === newest.owner);
-    runs.push({ k, owner: newest.owner, district: lamp?.district, inView: p.inView, px: p.inView ? changeMask(on, off, box(p, 30), STAR_PX_MIN).n : 0 });
+    runs.push({ k, owner: newest.owner, district: lamp?.district, bulb: lamp?.bulb, nearLamp: !!lamp && flatDist(newest, lamp.bulb) < 0.05, inView: p.inView, px: p.inView ? changeMask(on, off, box(p, 24), STAR_PX_MIN).n : 0 });
   }
   const owners = runs.map((r) => r.owner);
+  const distinctBulbs = runs.every((r, i) => runs.every((q, j) => i === j || (r.bulb && q.bulb && flatDist(r.bulb, q.bulb) > 1)));
   check(
-    `${label}: the seal's glints run lamp to lamp: at 0.1, 0.25 and 0.4 s the newest glint stands at a different lamp of the sealed district, drawn where it is`,
-    runs.every((r) => r.owner && r.district === d) && new Set(owners).size === 3 && runs.filter((r) => r.inView).every((r) => r.px >= GLINT_FAR_PX) && runs.filter((r) => r.inView).length >= 2,
+    `${label}: the seal's glints run lamp to lamp: at 0.1, 0.25 and 0.4 s the newest glint stands at an independently projected distinct lamp of the sealed district`,
+    runs.every((r) => r.owner && r.district === d && r.nearLamp) && new Set(owners).size === 3 && distinctBulbs && runs.filter((r) => r.inView).every((r) => r.px >= GLINT_FAR_PX) && runs.filter((r) => r.inView).length >= 2,
     runs.map((r) => `${r.k}: ${r.owner ?? 'none'} (d${r.district}) ${r.inView ? `${r.px} px` : 'out of view'}`).join('; '),
   );
   await q2(page, (d) => window.__MOUTHLIFE_QUEST__.sealFixture(d, false), d);
+  await layerOn(page, 'dash', true);
   await quietStreet(page, false);
   await layerOn(page, 'g3Stars', true);
   await unpin(page);
@@ -6268,7 +6327,18 @@ async function crumbChecks(page, label) {
   // crumb at 0.6 + k·π/2 rad (streetProps glintsAt), so the seats tried first look across that ring at
   // 45° to every spoke, where no outer glint stands in front of the middle one.
   const st = await propState(page);
-  const near = st.crumbs.slice().sort((a, b) => flatDist(a, TORONTO_START) - flatDist(b, TORONTO_START));
+  const ms0 = await q2(page, () => window.__MOUTHLIFE_QUEST__.moundState);
+  // Prefer a drawn crumb near start that has no neighboring mound right beside it (so a real-brush scrub isolates its star silhouette cleanly).
+  const near = st.crumbs
+    .slice()
+    .sort((a, b) => {
+      const ma = Math.min(99, ...ms0.drawn.map((m) => flatDist(a, m)));
+      const mb = Math.min(99, ...ms0.drawn.map((m) => flatDist(b, m)));
+      const aClear = ma >= 0.9 ? 0 : 1;
+      const bClear = mb >= 0.9 ? 0 : 1;
+      if (aClear !== bClear) return aClear - bClear;
+      return flatDist(a, TORONTO_START) - flatDist(b, TORONTO_START);
+    });
   let pick = null;
   const across = [0, 1, 2, 3].map((k) => 0.6 + Math.PI / 4 + (k * Math.PI) / 2);
   for (const c of near.slice(0, 8)) {
@@ -6306,8 +6376,26 @@ async function crumbChecks(page, label) {
   await layerOn(page, 'g3Stars', true);
   const pops0 = (await propState(page)).crumbPops;
   const shown = await shotAfter(page, 'g3-crumb-before');
-  // The real clean threshold: the cell wiped, the frame at T sees it clean and pops it.
-  await q2(page, (cell) => window.__MOUTHLIFE_QUEST__.setPlaqueCell(cell, 0), c.cell);
+  // Pre-weaken only c's cell to 0.25 (still dirty > CLEAN_THRESHOLD 0.12 and still drawn) so the real brush finishes crossing CLEAN_THRESHOLD in a couple frames without popping neighboring mounds into the star silhouette box.
+  const dxFrom = pick.from.x - c.x;
+  const dzFrom = pick.from.z - c.z;
+  const dFrom = Math.hypot(dxFrom, dzFrom) || 1;
+  await q2(page, ({ cell, x, z, h }) => {
+    const q = window.__MOUTHLIFE_QUEST__;
+    q.setPlaqueCell(cell, 0.25);
+    q.clearBurstLog();
+    q.placeCab(x, z, h);
+    q.holdSim(false);
+    window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('trigger', 1);
+  }, { cell: c.cell, x: c.x + (dxFrom / dFrom) * 1.35, z: c.z + (dzFrom / dFrom) * 1.35, h: heading(pick.from, c) });
+  await until(async () => (await propState(page)).crumbPops > pops0, 6000);
+  const crumbBursts = await q2(page, ({ x, z }) => {
+    window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('trigger', 0);
+    const q = window.__MOUTHLIFE_QUEST__;
+    q.holdSim(true);
+    return { events: q.burstEventsNear(x, z, 0.15), live: q.liveSparks().filter((s) => Math.abs(s.size - 0.18) < 1e-6 && Math.hypot(s.x - x, s.z - z) <= 0.8).length };
+  }, c);
+  await seatAt(page, pick.from.x, pick.from.z, heading(pick.from, c));
   await xrFrames(page, 2);
   const sPop = await propState(page);
   const popped = sPop.crumbPops - pops0;
@@ -6327,17 +6415,120 @@ async function crumbChecks(page, label) {
   const left06 = s06.stars.filter((s) => s.group === 'glint' && s.owner === c.id).length;
   const gone = diffIn(at06, at06off, box(gp, 30), STAR_PX_MIN).count;
   const crumbGone = !s06.crumbs.some((x) => x.id === c.id) && diffIn(shown, at06off, box((await eyePx(page, [c]))[0], 12), 30).count > 0;
+  const oneCrumbBurst = crumbBursts.events.length === 1 && crumbBursts.events[0].count === 7 && crumbBursts.events[0].colorHex === 0xffe588 && crumbBursts.live >= 4;
   check(
-    `${label}: a dirty crumb scrubbed through the real clean threshold pops once at its cell, and goes`,
-    popped === 1 && crumbGone && glints.length >= 1,
-    `pops ${popped}; crumb ${c.id} at (${c.x.toFixed(2)}, ${c.z.toFixed(2)}) on cell ${c.cell}, seen from (${pick.from.x.toFixed(2)}, ${pick.from.z.toFixed(2)}), gone ${crumbGone}; ${glints.length} glints on it`,
+    `${label}: a dirty crumb scrubbed with the real brush pops once through a single sugar-gold burst at its cell, and goes`,
+    popped === 1 && crumbGone && glints.length === 4 && oneCrumbBurst,
+    `pops ${popped}; crumb ${c.id} at (${c.x.toFixed(2)}, ${c.z.toFixed(2)}) cell ${c.cell}, gone ${crumbGone}; ${glints.length} glints; bursts ${JSON.stringify(crumbBursts.events)} (live ${crumbBursts.live})`,
   );
   check(
     `${label}: the crumb's glint is a camera-facing five-point star at +0.1 s (box ${STAR_ASPECT[0]}-${STAR_ASPECT[1]} wide over tall, five tips) and gone by +0.6 s`,
     gp.inView && shape.found && shape.tips === 5 && shape.aspect >= STAR_ASPECT[0] && shape.aspect <= STAR_ASPECT[1] && left06 === 0 && gone === 0,
     `at (${gp.x.toFixed(0)},${gp.y.toFixed(0)}): ${shape.tips} tips, aspect ${shape.aspect.toFixed(2)}, ${shape.n} px, outer ${shape.radius?.toFixed(1)} px; at 0.6 s ${left06} glints, ${gone} px`,
   );
-  await layerOn(page, 'dash', true);
+  // Mound scrub glints (G3.4): scrub a non-crumb mounded cell with the real brush, check >=3 mint glints and >=120 max pixel change at +0.1 s, and expiry at +0.6 s.
+  {
+    await freshCity(page, 'world_1');
+    await pinnedAtClock(page, { ...CAB_HEAD, pitch: -0.08 }, { x: TORONTO_START.x, z: TORONTO_START.z, heading: 0 }, T);
+    await layerOn(page, 'dash', false);
+    await quietStreet(page, true);
+    await layerOn(page, 'g3Stars', true);
+    const psM = await propState(page);
+    const msM = await q2(page, () => window.__MOUTHLIFE_QUEST__.moundState);
+    const crumbCells = new Set(psM.crumbs.map((k) => k.cell));
+    const mCand = msM.drawn.find((m) => !crumbCells.has(m.cell) && flatDist(m, TORONTO_START) >= 3 && flatDist(m, TORONTO_START) <= 9 && m.x > TORONTO_START.x + 1);
+    let mGlints = [];
+    let mMax01 = 0;
+    let mLeft06 = -1;
+    let mPx06 = -1;
+    let mBurstCount = 0;
+    if (mCand) {
+      const mPops0 = msM.pops.length;
+      const viewFrom = { x: mCand.x - 4, z: mCand.z };
+      await q2(page, ({ x, z }) => {
+        const q = window.__MOUTHLIFE_QUEST__;
+        q.clearBurstLog();
+        q.placeCab(x - 0.5, z, 0);
+        q.holdSim(false);
+        window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('trigger', 1);
+      }, mCand);
+      await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.moundState.pops)).slice(mPops0).some((p) => p.cell === mCand.cell), 6000);
+      mBurstCount = await q2(page, ({ x, z }) => {
+        window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('trigger', 0);
+        const q = window.__MOUTHLIFE_QUEST__;
+        q.holdSim(true);
+        return q.burstEventsNear(x, z, 0.5).length;
+      }, mCand);
+      await seatAt(page, viewFrom.x, viewFrom.z, heading(viewFrom, mCand));
+      await pinClock(page, T + 0.1);
+      mGlints = (await propState(page)).stars.filter((s) => s.group === 'glint' && s.owner === `mound-${mCand.cell}`);
+      const mOn = await shotAfter(page, 'g3-mound-glint-0.1s');
+      const mOff = await shotAfter(page, 'g3-mound-glint-0.1s-off', () => window.__MOUTHLIFE_QUEST__.hideLayer('g3Stars', true));
+      await layerOn(page, 'g3Stars', true);
+      const mPts = await eyePx(page, mGlints);
+      for (const mp of mPts) if (mp.inView) mMax01 = Math.max(mMax01, diffIn(mOn, mOff, box(mp, 24), 1).max);
+      await pinClock(page, T + 0.6);
+      mLeft06 = (await propState(page)).stars.filter((s) => s.group === 'glint' && s.owner === `mound-${mCand.cell}`).length;
+      const m06On = await shotAfter(page, 'g3-mound-glint-0.6s');
+      const m06Off = await shotAfter(page, 'g3-mound-glint-0.6s-off', () => window.__MOUTHLIFE_QUEST__.hideLayer('g3Stars', true));
+      await layerOn(page, 'g3Stars', true);
+      mPx06 = 0;
+      for (const mp of mPts) if (mp.inView) mPx06 += diffIn(m06On, m06Off, box(mp, 24), STAR_PX_MIN).count;
+    }
+    await layerOn(page, 'dash', true);
+    await quietStreet(page, false);
+    check(
+      `${label}: scrubbing a non-crumb mound pops one burst and shows >=3 mint glints (max change >=120 at +0.1 s), gone by +0.6 s`,
+      !!mCand && mBurstCount === 1 && mGlints.length >= 3 && mMax01 >= 120 && mLeft06 === 0 && mPx06 === 0,
+      mCand ? `mound cell ${mCand.cell}: bursts ${mBurstCount}, ${mGlints.length} glints at +0.1 s (max change ${mMax01}), at +0.6 s ${mLeft06} glints (${mPx06} px)` : 'no non-crumb mound found',
+    );
+  }
+  // Overlapping crumb + mound deduplication (Tokyo cell 8658): one burst, four sugar-gold glints, four bubbles — no duplication.
+  {
+    await freshCity(page, 'world_3');
+    const tokSpot = await q2(page, () => {
+      const g = window.__MOUTHLIFE_QUEST__.densityGrid();
+      const gx = 8658 % g.gridW;
+      const gz = Math.floor(8658 / g.gridW);
+      return { x: (gx + 0.5) * g.cellSize, z: (gz + 0.5) * g.cellSize };
+    });
+    await pinnedAtClock(page, CAB_HEAD, { x: tokSpot.x - 1.2, z: tokSpot.z, heading: 0 }, T);
+    const psO = await propState(page);
+    const msO = await q2(page, () => window.__MOUTHLIFE_QUEST__.moundState);
+    const over = psO.crumbs.find((k) => k.cell === 8658) ?? null;
+    const bothShown = !!over && msO.drawn.some((m) => m.cell === 8658);
+    let overRes = null;
+    if (over) {
+      const popsBefore = psO.crumbPops;
+      await q2(page, () => {
+        const q = window.__MOUTHLIFE_QUEST__;
+        q.clearBurstLog();
+        q.holdSim(false);
+        window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('trigger', 1);
+      });
+      await until(async () => (await propState(page)).crumbPops > popsBefore, 6000);
+      const burstsAt = await q2(page, ({ x, z }) => {
+        window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('trigger', 0);
+        const q = window.__MOUTHLIFE_QUEST__;
+        q.holdSim(true);
+        return q.burstEventsNear(x, z, 0.15);
+      }, over);
+      await pinClock(page, T + 0.25);
+      const psAfter = await propState(page);
+      const msAfter = await q2(page, () => window.__MOUTHLIFE_QUEST__.moteState);
+      const crumbGlints = psAfter.stars.filter((s) => s.group === 'glint' && s.owner === over.id);
+      const dupMoundGlints = psAfter.stars.filter((s) => s.group === 'glint' && s.owner === 'mound-8658');
+      const cellBubbles = msAfter.points.filter((p) => p.kind === 'bubble' && flatDist(p, over) <= 0.45);
+      overRes = { burstsAt, crumbGlints, dupMoundGlints, cellBubbles, owner: over.id };
+    }
+    check(
+      `${label}: an overlapping crumb+mound cell (Tokyo 8658) emits exactly one sugar-gold burst, four crumb glints and four bubbles (no duplication)`,
+      bothShown && !!overRes && overRes.burstsAt.length === 1 && overRes.burstsAt[0].colorHex === 0xffe588 && overRes.crumbGlints.length === 4 && overRes.dupMoundGlints.length === 0 && overRes.cellBubbles.length === 4,
+      overRes ? `bothShown ${bothShown}; bursts ${JSON.stringify(overRes.burstsAt)}; crumb glints ${overRes.crumbGlints.length}, dup mound glints ${overRes.dupMoundGlints.length}; bubbles ${overRes.cellBubbles.length}` : 'Tokyo cell 8658 crumb not found',
+    );
+  }
+  await freshCity(page, 'world_1');
+  await pinnedAtClock(page, { ...CAB_HEAD, pitch: -0.08 }, { ...pick.from, heading: heading(pick.from, c) }, T);
   // Range exit: a drawn crumb's cell wiped in the same frame the cab leaves its range: no pop.
   const st2 = await propState(page);
   const other = st2.crumbs.find((x) => x.id !== c.id);
@@ -6432,7 +6623,7 @@ async function poolChecks(page, label) {
   // Hide props, tufts, mounds, wake rings and the depthTest:false dash cards so enamel luminance is read directly without overlays.
   const poolHidden = ['g3Crumbs', 'g3Shadows', 'g3Batch', 'g3Bulbs', 'tufts', 'wakeRings', 'mounds', 'dash'];
   for (const n of poolHidden) await layerOn(page, n, false);
-  const r0 = await poolRenders(page, 'east');
+  const r0 = await poolRenders(page, 'east', ['g2', 'control', 'ambient', 'pool']);
   // Inside the pool 3-6 m ahead: a lobe's middle (the lobes stand ±0.45 m across) or between them, where
   // they overlap (at 4 m the two together still give about 0.8 of one lobe's peak), the first box that
   // neither the boom nor the binnacle strut hides; and the street 2.6 m out either side.
@@ -6455,14 +6646,30 @@ async function poolChecks(page, label) {
     !centre.hidden && sides.every((s) => !s.hidden) && cLift >= POOL_LIFT.centre && sLift.every((v) => v <= POOL_LIFT.side),
     `lobe at ${centre.d} m, ${centre.l} m across: ${cLift.toFixed(3)}${centre.hidden ? ' (HIDDEN by ' + centre.name + ')' : ''}; sides ${sLift.map((v) => v.toFixed(3)).join(', ')}${sides.some((s) => s.hidden) ? ' (a side HIDDEN)' : ''}`,
   );
-  // A against B: the ambient change (cooler, about 10% dimmer) across the street, the boom's lift gone.
+  // A against B: the ambient change (cooler, about 10% dimmer) across the street, AND the original boom headlamp's lift suppressed inside its footprint.
   const wide = { x0: 0, y0: VIEWPORT.height * 0.55, x1: VIEWPORT.width, y1: VIEWPORT.height };
   const amb = ratio(r0.ambient, r0.g2, sides[0]);
   const mA = meanIn(r0.g2, sides[0]);
   const mB = meanIn(r0.ambient, sides[0]);
   const coolerB = mB[2] / Math.max(1, mB[0]) > mA[2] / Math.max(1, mA[0]);
   const ab = diffIn(r0.g2, r0.ambient, wide, 6).count;
-  check(`${label}: B against A: the cab street is ${POOL_AMBIENT[0]}-${POOL_AMBIENT[1]} as bright off the pool and cooler (blue over red up), and differs across the street`, amb >= POOL_AMBIENT[0] && amb <= POOL_AMBIENT[1] && coolerB && ab > 1000, `side ratio ${amb.toFixed(3)}; blue/red ${(mA[2] / mA[0]).toFixed(3)} -> ${(mB[2] / mB[0]).toFixed(3)}; ${ab} px changed by 6+ below the horizon`);
+  // Original boom headlamp sits 0.95 m ahead of probe (3.4 m radius): sample an unobstructed spot within 3.6 m of it (beside the nose or right ahead).
+  let boomBox = null;
+  for (const [d, l] of [[2.6, -1.2], [2.6, 1.2], [2.8, -1.1], [2.8, 1.1], [3.0, -1.0], [3.0, 1.0], [3.2, -0.9], [3.2, 0.9], [3.5, 0], [4.0, 0], [4.5, 0]]) {
+    const b = await groundBox(page, ...Object.values(at(0, d, l)), 0.15);
+    if (b.inView && !b.hidden) {
+      boomBox = { ...b, d, l };
+      break;
+    }
+  }
+  const boomCtrl = boomBox ? ratio(r0.control, r0.g2, boomBox) : 1;
+  const boomRatio = boomBox ? ratio(r0.ambient, r0.g2, boomBox) : 1;
+  const boomSuppressed = !!boomBox && boomCtrl <= 0.97 && boomRatio <= amb - 0.02;
+  check(
+    `${label}: B against A: the cab street is ${POOL_AMBIENT[0]}-${POOL_AMBIENT[1]} as bright off the pool and cooler (blue over red up), and the old boom headlamp lift is suppressed`,
+    amb >= POOL_AMBIENT[0] && amb <= POOL_AMBIENT[1] && coolerB && ab > 1000 && boomSuppressed,
+    `side ratio ${amb.toFixed(3)}; boom footprint (${boomBox ? `${boomBox.d}m,${boomBox.l}m` : 'none'}) control/g2 ${boomCtrl.toFixed(3)}, B/A ${boomRatio.toFixed(3)}; blue/red ${(mA[2] / mA[0]).toFixed(3)} -> ${(mB[2] / mB[0]).toFixed(3)}; ${ab} px changed by 6+ below the horizon`,
+  );
   // A 90-degree snap with the boom fixed: from (7.5, 11) where both east (0) and south (+PI/2) rise onto the
   // north-facing (unclipped) flank of the incisor crown above the binnacle, snap the cab south while keeping
   // the probe (and its boom headlamp) facing east.
@@ -6674,8 +6881,8 @@ async function plaqueChecks(page, label) {
   }
   const near = (r) => r.drops.filter((x) => x.d <= 4.5);
   check(
-    `${label}: the quieter dense plaque darkens full plaque near the seat by ${QUIET_DROP[0] * 100}-${QUIET_DROP[1] * 100}%, less at 8 m and less again at 11.5 m (the 5-12 m band), in Toronto and Aurora`,
-    rows.every((r) => near(r).every((x) => x.drop >= QUIET_DROP[0] && x.drop <= QUIET_DROP[1]) && r.drops[2].drop <= r.drops[1].drop + 0.005 && r.drops[3].drop <= r.drops[2].drop + 0.005),
+    `${label}: the quieter dense plaque darkens full plaque near the seat by ${QUIET_DROP[0] * 100}-${QUIET_DROP[1] * 100}% and falls off measurably at 8 m and again to <=2% at 11.5 m, in Toronto and Aurora`,
+    rows.every((r) => near(r).every((x) => x.drop >= QUIET_DROP[0] && x.drop <= QUIET_DROP[1]) && r.drops[2].drop <= Math.max(r.drops[0].drop, r.drops[1].drop) - 0.04 && r.drops[2].drop < r.drops[1].drop && r.drops[3].drop <= r.drops[2].drop - 0.02 && r.drops[3].drop <= 0.02),
     rows.map((r) => `${r.city}${r.seat ? ` from (${r.seat.x}, ${r.seat.z}) heading ${r.seat.heading.toFixed(2)}` : ' (no clear strip found)'}: ${r.drops.map((x) => `${x.d} m ${Number.isNaN(x.drop) ? 'unseen' : (x.drop * 100).toFixed(1) + '%'}`).join(', ')}`).join('; '),
   );
   // Colony rims against their surround: the cab's colony rings (their own pixels, rings on against off)
@@ -6710,9 +6917,23 @@ async function plaqueChecks(page, label) {
           const qOn = await shotAfter(page, `g3-rim-${city}-quiet`);
           const qOff = await shotAfter(page, `g3-rim-${city}-quiet-no-rim`, (layer) => window.__MOUTHLIFE_QUEST__.hideLayer(layer, true), ring.layer);
           await layerOn(page, ring.layer, true);
-          const mask = changeMask(qOn, qOff, { x0: 0, y0: qOn.h * 0.4, x1: qOn.w, y1: qOn.h }, 40);
-          if (mask.m.reduce((t, v) => t + (v ? 1 : 0), 0) >= 40) {
-            found = { ring, from, pitch, qOn, mask };
+          // Restrict measurement strictly to the named ring/dome's own projected bounding box so no other colony can satisfy the mask.
+          const rimPts = [];
+          for (let k = 0; k < 8; k++) {
+            const a = (k / 8) * Math.PI * 2;
+            rimPts.push(await surface(page, ring.x + Math.cos(a) * ring.radius, ring.z + Math.sin(a) * ring.radius, 0.05));
+          }
+          if (ring.layer === 'domes') rimPts.push(await surface(page, ring.x, ring.z, ring.radius));
+          const ringRect = await eyeBox(page, rimPts, -14);
+          const clippedRect = {
+            x0: Math.max(0, Math.floor(ringRect.x0)),
+            y0: Math.max(Math.floor(qOn.h * 0.4), Math.floor(ringRect.y0)),
+            x1: Math.min(qOn.w, Math.ceil(ringRect.x1)),
+            y1: Math.min(qOn.h, Math.ceil(ringRect.y1)),
+          };
+          const mask = changeMask(qOn, qOff, clippedRect, 40);
+          if (mask.n >= 40) {
+            found = { ring, from, pitch, qOn, mask, rect: clippedRect };
             break;
           }
           await layerOn(page, 'dash', true);
@@ -6818,9 +7039,9 @@ async function moundFarEnergy(page, name, pose, head) {
   return { name, count: ms.count, edge, band: band.length, per, mean: per.length ? per.reduce((t, v) => t + v.energy, 0) / per.length : 0 };
 }
 
-/** The far mound poses: an ordinary edge (Toronto's start, east) and a cap-limited one (256 mounds drawn, looking down the board). */
+/** The far mound poses: an ordinary uncapped edge (Toronto's western start edge, 253 < 256 mounds, 12.0 m edge) and a cap-limited one (256 mounds drawn, looking down the board). */
 const MOUND_FAR_POSES = [
-  { name: 'ordinary', city: 'world_1', pose: { x: TORONTO_START.x, z: TORONTO_START.z, heading: 0 }, head: { ...CAB_HEAD, pitch: -0.08 } },
+  { name: 'ordinary', city: 'world_1', pose: { x: 4.5, z: 16, heading: 0 }, head: { ...CAB_HEAD, pitch: -0.08 } },
   { name: 'cap-limited', city: 'world_1', pose: { x: 32, z: 16, heading: 0 }, head: { ...CAB_HEAD, pitch: -0.08 } },
 ];
 
@@ -6836,7 +7057,8 @@ async function moundSinkChecks(page, label) {
     return;
   }
   const notes = [];
-  let ok = rows.length === MOUND_FAR_POSES.length && rows[1].count === rows[1].cap;
+  const preconditions = rows.length === MOUND_FAR_POSES.length && rows[0].count < rows[0].cap && rows[0].edge >= 11.0 && rows[1].count === rows[1].cap && rows[1].edge < 11.0;
+  let ok = preconditions;
   for (const r of rows) {
     const g2 = G2_MOUND_CHECKER[r.name];
     // Mounds G2 measured with real checker energy, matched by cell.
@@ -6845,9 +7067,9 @@ async function moundSinkChecks(page, label) {
     const after = same.reduce((t, p) => t + p.energy, 0);
     const drop = before > 0 ? 1 - after / before : 0;
     if (!(same.length >= 3 && drop > MOUND_CHECKER_DROP && r.count === g2.count)) ok = false;
-    notes.push(`${r.name}: ${same.length} mounds matched, energy ${before.toFixed(1)} -> ${after.toFixed(1)} (${(drop * 100).toFixed(0)}% off), mounds ${g2.count} -> ${r.count}`);
+    notes.push(`${r.name}: ${same.length} mounds matched (edge ${r.edge.toFixed(1)} m, ${r.count}/${r.cap}), energy ${before.toFixed(1)} -> ${after.toFixed(1)} (${(drop * 100).toFixed(0)}% off)`);
   }
-  check(`${label}: the far mounds sink instead of dithering: the screen-door checker energy of the same far mounds drops by more than ${MOUND_CHECKER_DROP * 100}% against G2, at an ordinary and a cap-limited edge, the mound counts unchanged`, ok, notes.join('; '));
+  check(`${label}: the far mounds sink instead of dithering: the screen-door checker energy of the same far mounds drops by more than ${MOUND_CHECKER_DROP * 100}% against G2, at an ordinary uncapped edge and a cap-limited edge, the mound counts unchanged`, ok, notes.join('; '));
 }
 
 /** The far mounds' checker energy at the poses, printed as JSON (--only g3mounds; old hooks only, so the G2 head runs it too). */
@@ -6864,72 +7086,105 @@ async function g3MoundBaseline(page) {
 async function moteChecks(page, label) {
   await freshCity(page, 'world_1');
   const seat = { x: TORONTO_START.x, z: TORONTO_START.z, heading: 0 };
-  const phase = async (sec, k) => {
-    await pinnedAtClock(page, CAB_HEAD, seat, sec);
-    await layerOn(page, 'sparks', false);
-    const ms = await q2(page, () => window.__MOUTHLIFE_QUEST__.moteState);
-    const on = await shotAfter(page, `g3-motes-${k}-on`);
-    const off = await shotAfter(page, `g3-motes-${k}-off`, () => window.__MOUTHLIFE_QUEST__.hideLayer('g3Motes', true));
-    await layerOn(page, 'g3Motes', true);
-    await layerOn(page, 'sparks', true);
-    return { ms, mask: changeMask(on, off, wholeOf(on), MOTE_PX.changed) };
-  };
-  const a = await phase(G2_CLOCK, 'a');
-  const b = await phase(G2_CLOCK + 1.5, 'b');
-  let moving = 0;
-  for (let k = 0; k < a.mask.m.length; k++) if (a.mask.m[k] !== b.mask.m[k]) moving++;
-  const widest = Math.max(0, ...[a, b].flatMap((p) => blobsOf(p.mask).map((x) => Math.max(x.x1 - x.x0, x.y1 - x.y0))));
+  // Measure coverage, motion and widest blob separately in each eye (L and R) in stereo.
+  await q2(page, () => {
+    window.__MOUTHLIFE_IWER__.stereoEnabled = true;
+  });
+  let eyes = [];
+  let ms0 = null;
+  try {
+    const phase = async (sec, k) => {
+      await pinnedAtClock(page, CAB_HEAD, seat, sec);
+      await layerOn(page, 'sparks', false);
+      const ms = await q2(page, () => window.__MOUTHLIFE_QUEST__.moteState);
+      const on = await shotAfter(page, `g3-motes-${k}-on`);
+      const off = await shotAfter(page, `g3-motes-${k}-off`, () => window.__MOUTHLIFE_QUEST__.hideLayer('g3Motes', true));
+      await layerOn(page, 'g3Motes', true);
+      await layerOn(page, 'sparks', true);
+      return { ms, masks: [0, 1].map((e) => changeMask(on, off, eyeHalf(on, e), MOTE_PX.changed)) };
+    };
+    const a = await phase(G2_CLOCK, 'a');
+    const b = await phase(G2_CLOCK + 1.5, 'b');
+    ms0 = a.ms;
+    eyes = [0, 1].map((e) => {
+      let moving = 0;
+      for (let k = 0; k < a.masks[e].m.length; k++) if (a.masks[e].m[k] !== b.masks[e].m[k]) moving++;
+      const widest = Math.max(0, ...[a.masks[e], b.masks[e]].flatMap((m) => blobsOf(m).map((x) => Math.max(x.x1 - x.x0, x.y1 - x.y0))));
+      return { eye: e === 0 ? 'L' : 'R', na: a.masks[e].n, nb: b.masks[e].n, moving, widest };
+    });
+  } finally {
+    await q2(page, () => {
+      window.__MOUTHLIFE_IWER__.stereoEnabled = false;
+    });
+  }
   check(
-    `${label}: motes in the cab, at the smoke's eye resolution: ${MOTE_PX.min}-${MOTE_PX.max} pixels changed by them, ${MOTE_PX.moving}+ moving between two pinned phases, none wider than ${MOTE_PX.diameter} px`,
-    a.ms.shown && [a, b].every((p) => p.mask.n >= MOTE_PX.min && p.mask.n <= MOTE_PX.max) && moving >= MOTE_PX.moving && widest <= MOTE_PX.diameter,
-    `${a.ms.points.length} motes live (cap ${a.ms.cap}); changed ${a.mask.n} and ${b.mask.n} px; moving ${moving} px; widest blob ${widest} px`,
+    `${label}: motes in the cab, per eye in stereo: ${MOTE_PX.min}-${MOTE_PX.max} pixels changed by them, ${MOTE_PX.moving}+ moving between two pinned phases, none wider than ${MOTE_PX.diameter} px`,
+    !!ms0?.shown && eyes.length === 2 && eyes.every((e) => e.na >= MOTE_PX.min && e.na <= MOTE_PX.max && e.nb >= MOTE_PX.min && e.nb <= MOTE_PX.max && e.moving >= MOTE_PX.moving && e.widest <= MOTE_PX.diameter),
+    `${ms0?.points.length ?? 0} motes live (cap ${ms0?.cap ?? 0}); ` + eyes.map((e) => `${e.eye}: ${e.na}/${e.nb} px, moving ${e.moving} px, widest ${e.widest} px`).join('; '),
   );
-  // Fresh-clean bubbles stay inside the cap: a crumb popped, the motes counted.
+  // Fresh-clean bubbles: pop a crumb in view at T, advance to positive age T + 0.35 s, verify cap AND visible rising bubble pixels.
   const st = await propState(page);
-  const c = st.crumbs[0];
+  const c = st.crumbs.slice().sort((a, b) => flatDist(a, TORONTO_START) - flatDist(b, TORONTO_START))[0];
+  let bubbles = 0;
+  let totalPts = 0;
+  let cap = 220;
+  let bubblePx = 0;
   if (c) {
+    const viewFrom = { x: c.x - 4, z: c.z };
+    const T = G2_CLOCK;
+    await pinnedAtClock(page, { ...CAB_HEAD, pitch: -0.05 }, { ...viewFrom, heading: heading(viewFrom, c) }, T);
+    await layerOn(page, 'dash', false);
+    await layerOn(page, 'sparks', false);
     await q2(page, (cell) => window.__MOUTHLIFE_QUEST__.setPlaqueCell(cell, 0), c.cell);
     await xrFrames(page, 2);
+    // Positive bubble age (+0.35 s): shader alpha > 0 and bubbles have risen visibly off the enamel.
+    await pinClock(page, T + 0.35);
+    const ms = await q2(page, () => window.__MOUTHLIFE_QUEST__.moteState);
+    const bPts = ms.points.filter((p) => p.kind === 'bubble');
+    bubbles = bPts.length;
+    totalPts = ms.points.length;
+    cap = ms.cap;
+    const bOn = await shotAfter(page, 'g3-bubbles-on');
+    const bOff = await shotAfter(page, 'g3-bubbles-off', () => window.__MOUTHLIFE_QUEST__.hideLayer('g3Motes', true));
+    await layerOn(page, 'g3Motes', true);
+    await layerOn(page, 'dash', true);
+    await layerOn(page, 'sparks', true);
+    const projected = await eyePx(page, bPts);
+    for (const bp of projected) if (bp.inView) bubblePx += diffIn(bOn, bOff, box(bp, 14), MOTE_PX.changed).count;
   }
-  const ms = await q2(page, () => window.__MOUTHLIFE_QUEST__.moteState);
-  const bubbles = ms.points.filter((p) => p.kind === 'bubble').length;
-  check(`${label}: a fresh clean adds bubbles, and motes and bubbles together stay inside the ${ms.cap}-point cap`, !!c && bubbles > 0 && ms.points.length <= ms.cap, `${bubbles} bubbles, ${ms.points.length} points`);
+  check(
+    `${label}: a fresh clean adds rising bubbles visible at positive age (+0.35 s), and motes and bubbles together stay inside the ${cap}-point cap`,
+    !!c && bubbles > 0 && totalPts <= cap && bubblePx >= 4,
+    `${bubbles} bubbles (${bubblePx} visible px at +0.35 s), ${totalPts}/${cap} points`,
+  );
   await unpin(page);
 }
 
-/** Reduce Motion: the cab entered from the table under it; the seal static (bulbs lit, gate star shown, no glints), no motes. */
+/** Reduce Motion: cab entered from table under RM, AND toggling RM ON mid-seal immediately stops live travelling glints while keeping visible bulbs lit and gate star shown. */
 async function g3StillChecks(page, label) {
-  await freshCity(page, 'world_1');
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  try {
-    await press(page, 'left', 'y-button');
-    await until(async () => (await cabState(page)).view === 'table', 3000);
-    await xrFrames(page, 10);
-    await press(page, 'left', 'y-button');
-    const inCab = await until(async () => (await cabState(page)).view === 'cab', 3000);
-    await xrFrames(page, 10);
-    const st = await propState(page);
-    const gate = st.gates[0];
-    const T = G2_CLOCK;
-    await pinnedAtClock(page, GATE_HEAD, gatePose(gate, 'front'), T);
-    await layerOn(page, 'sparks', false);
-    await q2(page, (d) => window.__MOUTHLIFE_QUEST__.sealFixture(d, true), gate.district);
-    await xrFrames(page, 3);
+  const measureStill = async (tag, gate, T, phases) => {
     const rows = [];
-    for (const sec of [T + 0.1, T + 1.3]) {
+    for (const sec of phases) {
       await pinClock(page, sec);
       const s = await propState(page);
       const ms = await q2(page, () => window.__MOUTHLIFE_QUEST__.moteState);
-      const on = await shotAfter(page, `g3-still-${sec - T}`);
-      const noMotes = await shotAfter(page, `g3-still-${sec - T}-no-motes`, () => window.__MOUTHLIFE_QUEST__.hideLayer('g3Motes', true));
+      const on = await shotAfter(page, `g3-still-${tag}-${(sec - T).toFixed(2)}`);
+      const noBulbs = await shotAfter(page, `g3-still-${tag}-${(sec - T).toFixed(2)}-no-bulbs`, () => window.__MOUTHLIFE_QUEST__.hideLayer('g3Bulbs', true));
+      await layerOn(page, 'g3Bulbs', true);
+      const noMotes = await shotAfter(page, `g3-still-${tag}-${(sec - T).toFixed(2)}-no-motes`, () => window.__MOUTHLIFE_QUEST__.hideLayer('g3Motes', true));
       await layerOn(page, 'g3Motes', true);
-      const noStars = await shotAfter(page, `g3-still-${sec - T}-no-stars`, () => window.__MOUTHLIFE_QUEST__.hideLayer('g3Stars', true));
+      const noStars = await shotAfter(page, `g3-still-${tag}-${(sec - T).toFixed(2)}-no-stars`, () => window.__MOUTHLIFE_QUEST__.hideLayer('g3Stars', true));
       await layerOn(page, 'g3Stars', true);
-      const kp = (await eyePx(page, [gate.front.centre]))[0];
+      const kp = (await eyePx(page, [gate.rear.centre]))[0];
+      const dLamps = s.lamps.filter((l) => l.district === gate.district && l.inRange);
+      const lPx = await eyePx(page, dLamps.map((l) => l.bulb));
+      const lHits = await q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrFirstHit(pts, 0), dLamps.map((l) => l.bulb));
+      const visLit = dLamps.filter((l, i) => l.lit && lPx[i].inView && !(lHits[i] && lHits[i].gap > l.bulbRadius + 0.05) && nearChange(on, noBulbs, lPx[i]) >= BULB_SEEN).length;
       const budget = await budgetNow(page);
       rows.push({
         sec: sec - T,
-        lit: s.lamps.filter((l) => l.district === gate.district).every((l) => l.lit),
+        litAll: s.lamps.filter((l) => l.district === gate.district).every((l) => l.lit),
+        visLit,
         glints: s.stars.filter((x) => x.group === 'glint').length,
         gateStars: s.stars.filter((x) => x.group === 'gate').length,
         starPx: changeMask(on, noStars, box(kp, 40), STAR_PX_MIN).n,
@@ -6940,11 +7195,51 @@ async function g3StillChecks(page, label) {
         on,
       });
     }
-    const still = diffIn(rows[0].on, rows[1].on, wholeOf(rows[0].on), 1).count;
+    return { rows, still: diffIn(rows[0].on, rows[1].on, wholeOf(rows[0].on), 1).count };
+  };
+
+  await freshCity(page, 'world_1');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  try {
+    await press(page, 'left', 'y-button');
+    await until(async () => (await cabState(page)).view === 'table', 3000);
+    await xrFrames(page, 10);
+    await press(page, 'left', 'y-button');
+    const inCab = await until(async () => (await cabState(page)).view === 'cab', 3000);
+    await xrFrames(page, 30);
+    const st = await propState(page);
+    const gate = st.gates[0];
+    const T = G2_CLOCK;
+    await pinnedAtClock(page, GATE_HEAD, gatePose(gate, 'rear'), T);
+    await layerOn(page, 'sparks', false);
+    await q2(page, (d) => {
+      const q = window.__MOUTHLIFE_QUEST__;
+      q.sealFixture(d, true);
+      q.setSkyDials(1);
+    }, gate.district);
+    await xrFrames(page, 6);
+    // Both phases lie inside the cab antenna star's 1 s gold flash (and span the 0.45 s normal-motion seal cascade) so Reduce Motion holds 0 px diff.
+    const { rows, still } = await measureStill('start', gate, T, [T + 0.1, T + 0.8]);
     check(
-      `${label}: under Reduce Motion (the cab entered from the table) a seal is static: its bulbs lit at once, the gate star shown, no glints; no motes drawn at two phases`,
-      inCab && rows.every((r) => r.lit && r.glints === 0 && r.gateStars === 2 && r.starPx >= 20 && r.motes === 0 && !r.moteShown && r.motePx === 0),
-      rows.map((r) => `${r.sec.toFixed(1)} s: lit ${r.lit}, glints ${r.glints}, gate stars ${r.gateStars} (${r.starPx} px), motes ${r.motes} (shown ${r.moteShown}, ${r.motePx} px)`).join('; ') + `; the two phases differ in ${still} px`,
+      `${label}: under Reduce Motion (cab entered from table) a seal is static: visible bulbs lit at once, gate star shown, no glints, no motes, within 120 calls`,
+      inCab && still === 0 && rows.every((r) => r.litAll && r.visLit >= 1 && r.glints === 0 && r.gateStars === 2 && r.starPx >= 20 && r.motes === 0 && !r.moteShown && r.motePx === 0 && r.calls <= 120),
+      rows.map((r) => `${r.sec.toFixed(1)} s: visLit ${r.visLit}, glints ${r.glints}, gate stars ${r.gateStars} (${r.starPx} px), motes ${r.motes} (${r.motePx} px), calls ${r.calls}`).join('; ') + `; diff ${still} px`,
+    );
+    await q2(page, (d) => window.__MOUTHLIFE_QUEST__.sealFixture(d, false), gate.district);
+    // Mid-seal Reduce Motion toggle: start seal under normal motion (live glint active), then turn Reduce Motion ON.
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await pinClock(page, T + 20);
+    await q2(page, (d) => window.__MOUTHLIFE_QUEST__.sealFixture(d, true), gate.district);
+    await xrFrames(page, 3);
+    await pinClock(page, T + 20.35);
+    const midActiveGlints = (await propState(page)).stars.filter((x) => x.group === 'glint').length;
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await xrFrames(page, 3);
+    const mid = await measureStill('mid', gate, T + 20, [T + 20.4, T + 21.0]);
+    check(
+      `${label}: enabling Reduce Motion mid-seal immediately stops live travelling glints while keeping visible bulbs lit, gate star shown, and zero motes`,
+      midActiveGlints >= 1 && mid.still === 0 && mid.rows.every((r) => r.litAll && r.visLit >= 1 && r.glints === 0 && r.gateStars === 2 && r.starPx >= 20 && r.motes === 0 && !r.moteShown && r.motePx === 0 && r.calls <= 120),
+      `before toggle ${midActiveGlints} live glints; after: ` + mid.rows.map((r) => `${r.sec.toFixed(2)} s: visLit ${r.visLit}, glints ${r.glints}, gate stars ${r.gateStars} (${r.starPx} px), motes ${r.motes}, calls ${r.calls}`).join('; ') + `; diff ${mid.still} px`,
     );
     await q2(page, (d) => window.__MOUTHLIFE_QUEST__.sealFixture(d, false), gate.district);
     await layerOn(page, 'sparks', true);
@@ -6956,8 +7251,9 @@ async function g3StillChecks(page, label) {
 
 /**
  * The sixth budget row: a dense route pose with props in view (lamps, a gate, crumbs, the landmark's
- * bearing) and seal effects active: every district sealed at the pinned clock, read 0.3 s on (bulbs
- * lighting, the gate stars up, glints running from lamp to lamp, the kerb halos on).
+ * bearing) and real seal effects active: Toronto's 3 districts sealed with their real district:sealed
+ * burst at the pinned clock, read 0.3 s on (bulbs lighting, gate stars up, glints running lamp to lamp,
+ * kerb halos on, live seal burst sparks, and the shared star draw confirmed at 1 draw per eye in stereo).
  */
 const DENSE_SEAL_POSE = { x: 20.5, z: 16, heading: 0 };
 async function denseSealRow(page) {
@@ -6965,29 +7261,42 @@ async function denseSealRow(page) {
   await pinnedAtClock(page, { ...CAB_HEAD, pitch: 0 }, DENSE_SEAL_POSE, T);
   await q2(page, () => {
     const q = window.__MOUTHLIFE_QUEST__;
-    for (let d = 0; d < 4; d++) {
-      try {
-        q.sealFixture(d, true);
-      } catch {
-        // A city with fewer districts.
-      }
-    }
+    q.clearBurstLog();
+    for (let d = 0; d < 3; d++) q.sealFixture(d, true, true);
   });
   await xrFrames(page, 3);
   await pinClock(page, T + 0.3);
   const ps = await propState(page);
+  const sparks = (await q2(page, () => window.__MOUTHLIFE_QUEST__.liveSparks())).length;
+  // Measure shared-star draw call count in stereo: must submit exactly 1 draw per eye (2 stereo calls).
+  await q2(page, () => {
+    window.__MOUTHLIFE_IWER__.stereoEnabled = true;
+  });
+  await xrFrames(page, 3);
+  const bOn = await budgetNow(page);
+  await layerOn(page, 'g3Stars', false);
+  await xrFrames(page, 3);
+  const bNoStars = await budgetNow(page);
+  await layerOn(page, 'g3Stars', true);
+  await xrFrames(page, 3);
+  await q2(page, () => {
+    window.__MOUTHLIFE_IWER__.stereoEnabled = false;
+  });
+  const starStereoCalls = bOn.calls - bNoStars.calls;
+  const glints = ps.stars.filter((s) => s.group === 'glint').length;
+  const gateStars = ps.stars.filter((s) => s.group === 'gate').length;
+  const litBulbs = ps.lamps.filter((l) => l.lit).length;
+  check(
+    `budget (dense route + active seal): real seal effects are submitted (glints, gate stars, lit bulbs, crumbs, kerb halos, burst sparks) and shared stars submit once per eye`,
+    glints > 0 && gateStars > 0 && litBulbs > 0 && ps.crumbs.length > 0 && ps.kerbHalos > 0 && sparks > 0 && ps.draws.stars.visible && starStereoCalls === 2,
+    `${glints} glints, ${gateStars} gate stars, ${litBulbs} bulbs lit, ${ps.crumbs.length} crumbs, ${ps.kerbHalos} kerb halos, ${sparks} burst sparks, shared star stereo calls ${starStereoCalls}`,
+  );
   await budgetRow(page, BUDGET_POSES[5]);
   const row = budgetRows[budgetRows.length - 1];
-  row.note = `${ps.stars.filter((s) => s.group === 'glint').length} glints, ${ps.stars.filter((s) => s.group === 'gate').length} gate stars, ${ps.lamps.filter((l) => l.lit).length} bulbs lit, ${ps.crumbs.length} crumbs, ${ps.kerbHalos} kerb halos`;
+  row.note = `${glints} glints, ${gateStars} gate stars, ${litBulbs} bulbs lit, ${ps.crumbs.length} crumbs, ${ps.kerbHalos} kerb halos, ${sparks} sparks, stars ${starStereoCalls} calls`;
   await q2(page, () => {
     const q = window.__MOUTHLIFE_QUEST__;
-    for (let d = 0; d < 4; d++) {
-      try {
-        q.sealFixture(d, false);
-      } catch {
-        // As above.
-      }
-    }
+    for (let d = 0; d < 3; d++) q.sealFixture(d, false);
   });
   await unpin(page);
 }
@@ -7023,9 +7332,9 @@ async function g3Shots(page) {
   await shoot(page, 'g3-gate-sealed');
   if (g3) await q2(page, (d) => window.__MOUTHLIFE_QUEST__.sealFixture(d, false), gate.district);
   await unpin(page);
-  // Crumbs, and a crumb's pop with its glints: looking along Toronto's south margin band straight at crumb-0 (7.37, 25.57).
+  // Crumbs, and a crumb's pop with its glints: looking along Toronto's south margin band straight at crumb-0 (7.37, 25.57) from 5.1 m so the star clears the dashboard.
   await freshCity(page, 'world_1');
-  await still('g3-crumbs', { ...CAB_HEAD, pitch: -0.1 }, G3_SHOT_CRUMB_POSE);
+  await still('g3-crumbs', { ...CAB_HEAD, pitch: -0.06 }, G3_SHOT_CRUMB_POSE);
   if (g3) {
     const st = await propState(page);
     const near = st.crumbs.slice().sort((a, b) => flatDist(a, G3_SHOT_CRUMB_TARGET) - flatDist(b, G3_SHOT_CRUMB_TARGET))[0];
@@ -7037,10 +7346,10 @@ async function g3Shots(page) {
   }
   await shoot(page, 'g3-crumb-pop');
   await unpin(page);
-  // The headlamp pool on wiped enamel, the motes, the no-art ring, the table after Y.
+  // The headlamp pool on wiped enamel (Toronto's open north-west avenue so both warm twin lobes show clearly above the dashboard), the motes, the no-art ring, the table after Y.
   await freshCity(page, 'world_1');
   await q2(page, () => window.__MOUTHLIFE_QUEST__.setPlaqueCleared(true));
-  await still('g3-headlamp-pool', { ...CAB_HEAD, pitch: -0.45 }, { x: TORONTO_START.x, z: TORONTO_START.z, heading: 0 });
+  await still('g3-headlamp-pool', { ...CAB_HEAD, pitch: -0.22 }, { x: 4.5, z: 9, heading: 0 });
   await q2(page, () => window.__MOUTHLIFE_QUEST__.setPlaqueCleared(false));
   await unpin(page);
   await still('g3-motes', CAB_HEAD, { x: TORONTO_START.x, z: TORONTO_START.z, heading: 0 });
@@ -7049,14 +7358,17 @@ async function g3Shots(page) {
   const noArt = await sim(page);
   await still('g3-no-art-ring', { ...CAB_HEAD, pitch: 0.12 }, { x: noArt.probe.x, z: noArt.probe.z, heading: -Math.PI / 2 });
   await unpin(page);
+  // Table after Y: hide ambient sparks so the G2 before and G3 after table captures match pixel-for-pixel (0 px diff).
   await freshCity(page, 'world_1');
   await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
+  await layerOn(page, 'sparks', false);
   await press(page, 'left', 'y-button');
   await until(async () => (await cabState(page)).view === 'table', 3000);
   await setHead(page, TABLE_REF_HEADS.table);
   await xrFrames(page, 40);
   await pinClock(page, G2_CLOCK);
   await shoot(page, 'g3-table-after-y');
+  await layerOn(page, 'sparks', true);
   await unpin(page);
   await press(page, 'left', 'y-button');
   await until(async () => (await cabState(page)).view === 'cab', 3000);
@@ -7065,7 +7377,7 @@ async function g3Shots(page) {
 /** The G3 picture poses the G2 head cannot ask for (it has no prop hooks): the same numbers G3 works out. */
 const G3_SHOT_GATE_POSE = { x: 13.75, z: 16, heading: 0 };
 const G3_SHOT_CRUMB_TARGET = { x: 7.37, z: 25.57 };
-const G3_SHOT_CRUMB_POSE = { x: 10.9, z: 23.2, heading: Math.atan2(25.57 - 23.2, 7.37 - 10.9) };
+const G3_SHOT_CRUMB_POSE = { x: 11.7, z: 22.8, heading: Math.atan2(25.57 - 22.8, 7.37 - 11.7) };
 
 // ---- G2: the map room against the accepted G1 table ----
 
