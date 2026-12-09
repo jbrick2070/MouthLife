@@ -484,7 +484,7 @@ export function placeProps(c: WorldCartridge, ground: PropGround, hasArt: boolea
           for (let s = 0; s <= steps; s++) {
             const t = s / steps;
             const gx = pts[seg].x + (pts[seg + 1].x - pts[seg].x) * t;
-            if (gx < bounds.minX - 1e-6 || gx > bounds.maxX + 1e-6) continue;
+            if (gx <= bounds.minX + 1e-6 || gx >= bounds.maxX - 1e-6) continue;
             const dist = Math.abs(gx - border);
             if (dist > 5.0 || (best && dist >= best.dist - 1e-6)) continue;
             const hit = gateAt(seg, t, entered);

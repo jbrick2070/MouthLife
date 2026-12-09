@@ -29,8 +29,8 @@ export const PROP_ROUTES: Readonly<Record<string, PropRoute>> = {
   // Tokyo: out from the spawn to the south half's street, west to the end, then back east to the far end.
   world_3: { points: [p(32, 21.5), p(32, 19.5), p(6, 19.5), p(58, 19.5)], zips: [] },
   // Accra: the south shore street, west to east, crossing border 0 right on x = 24 at (24, 20.8) and border 1
-  // right on x = 42 at (42, 21), keeping wide clearance from the canoe and shore wall.
-  world_4: { points: [p(7.5, 22.5), p(10, 19.6), p(19.0, 19.6), p(22.2, 22.3), p(25.8, 19.3), p(28, 19.6), p(38, 19.6), p(40, 22.25), p(44, 22.25), p(48, 19.6), p(58, 19.6)], zips: [] },
+  // right on x = 42 at (42, 22.25); the approach past the canoe (38.9, 26, yaw 0) runs at 27.9° (25-35° brief).
+  world_4: { points: [p(7.5, 22.5), p(10, 19.6), p(19.0, 19.6), p(22.2, 22.3), p(25.8, 19.3), p(28, 19.6), p(35.5, 19.6), p(40.5, 22.25), p(44, 22.25), p(48, 19.6), p(58, 19.6)], zips: [] },
   // Aurora: west from spawn crossing border 1 right on x = 45 at (45, 8.5), along the north ring, then crossing
   // border 0 right on x = 19 at (19, 9.80) and down the west deck.
   world_5: { points: [p(56, 8.5), p(42, 8.5), p(39, 7.4), p(23.8, 7.4), p(14.2, 12.2), p(12, 16), p(8, 22)], zips: [] },

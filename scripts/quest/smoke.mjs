@@ -5882,7 +5882,7 @@ const LANDMARK_POSES = {
   world_1: { x: 15.5, z: 16, heading: 0.644 },
   world_2: { x: 17.9, z: 21.25, heading: -3.079 },
   world_3: { x: 24.5, z: 19.5, heading: 0.519 },
-  world_4: { x: 40.8, z: 22.25, heading: Math.atan2(26 - 22.25, 38.9 - 40.8) },
+  world_4: { x: 39.8, z: 21.88, heading: Math.atan2(26 - 21.88, 38.9 - 39.8) },
   world_5: { x: 14.89, z: 12.89, heading: 1.309 },
 };
 const LANDMARK_HEAD = { ...CAB_HEAD, pitch: 0.12 };
@@ -6467,21 +6467,47 @@ async function crumbChecks(page, label) {
       const mOff = await shotAfter(page, 'g3-mound-glint-0.1s-off', () => window.__MOUTHLIFE_QUEST__.hideLayer('g3Stars', true));
       await layerOn(page, 'g3Stars', true);
       const mPts = await eyePx(page, mGlints);
-      // Verify at least 3 distinct projected glints (>= 8 px apart) each draw >= 120 max change in their own tight box with mint colour (not sugar-gold).
+      // Match each projected glint to a DISTINCT connected component of >=120-changed pixels and verify mint hue (g-r >= 15 and b-r >= 15, rejecting both pure white and sugar-gold).
+      const moundMask = changeMask(mOn, mOff, wholeOf(mOn), 120);
+      const blobs = blobsOf(moundMask);
+      const usedBlobs = new Set();
       for (const mp of mPts) {
         if (!mp.inView) continue;
+        let bestIdx = -1;
+        let bestDist = Infinity;
+        for (let bi = 0; bi < blobs.length; bi++) {
+          if (usedBlobs.has(bi)) continue;
+          const b = blobs[bi];
+          const dx = mp.x < b.x0 ? b.x0 - mp.x : mp.x > b.x1 ? mp.x - b.x1 : 0;
+          const dy = mp.y < b.y0 ? b.y0 - mp.y : mp.y > b.y1 ? mp.y - b.y1 : 0;
+          const dist = Math.hypot(dx, dy);
+          if (dist <= 14 && dist < bestDist) {
+            bestDist = dist;
+            bestIdx = bi;
+          }
+        }
+        if (bestIdx < 0) continue;
+        const b = blobs[bestIdx];
         let peak = 0;
         let peakRgb = [0, 0, 0];
-        eachPx(mOn, box(mp, 10), (_x, _y, i) => {
+        let mintPx = 0;
+        eachPx(mOn, { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 }, (x, y, i) => {
+          if (!moundMask.m[y * mOn.w + x]) return;
           const d = pxChange(mOn, mOff, i);
-          if (d > peak) {
-            peak = d;
-            peakRgb = [mOn.d[i], mOn.d[i + 1], mOn.d[i + 2]];
+          const r = mOn.d[i];
+          const g = mOn.d[i + 1];
+          const bl = mOn.d[i + 2];
+          if (g >= 170 && bl >= 170 && g - r >= 15 && bl - r >= 15) {
+            mintPx++;
+            if (d > peak) {
+              peak = d;
+              peakRgb = [r, g, bl];
+            }
           }
         });
-        const isMint = peakRgb[1] >= 170 && peakRgb[2] >= 170 && peakRgb[2] >= peakRgb[0] - 30;
-        if (peak >= 120 && isMint && mDistinctMint.every((prev) => Math.hypot(prev.x - mp.x, prev.y - mp.y) >= 8)) {
-          mDistinctMint.push({ x: mp.x, y: mp.y, peak, rgb: peakRgb });
+        if (mintPx > 0 && peak >= 120) {
+          usedBlobs.add(bestIdx);
+          mDistinctMint.push({ blob: bestIdx, n: b.n, mintPx, peak, rgb: peakRgb });
         }
       }
       await pinClock(page, T + 0.6);
@@ -7264,7 +7290,8 @@ async function g3StillChecks(page, label) {
     await pinClock(page, T + 20);
     await q2(page, (d) => window.__MOUTHLIFE_QUEST__.sealFixture(d, true, true), gate.district);
     await xrFrames(page, 2);
-    // Unhold visuals inside one page evaluation so CDP round-trip latency cannot burn through the sparks' 1.0 s lifetime.
+    // Unhold visuals inside one page evaluation, then re-hold BEFORE reading sp1 so sp1 captures the exact
+    // last normal-motion particle positions with zero frames slipping in before the Reduce Motion toggle.
     const normalSample = await page.evaluate(
       (sec) =>
         new Promise((resolve) => {
@@ -7272,12 +7299,16 @@ async function g3StillChecks(page, label) {
           q.pinVisualClock(sec);
           const sp0 = q.liveSparks();
           const start = q.xrFrames;
+          let heldAt = -1;
           q.holdVisuals(false);
           const wait = () => {
-            if (q.xrFrames >= start + 2) {
+            if (heldAt < 0 && q.xrFrames >= start + 2) {
+              q.holdVisuals(true);
+              heldAt = q.xrFrames;
+            }
+            if (heldAt >= 0 && q.xrFrames >= heldAt + 1) {
               const sp1 = q.liveSparks();
               const glints = q.propState.stars.filter((x) => x.group === 'glint').length;
-              q.holdVisuals(true);
               resolve({ sp0, sp1, glints });
               return;
             }
@@ -7288,20 +7319,22 @@ async function g3StillChecks(page, label) {
       T + 20.35,
     );
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    // Release visuals across 1 freeze frame + 3 live frames under Reduce Motion (all still inside the sparks' 1.0 s life).
+    // Release visuals across 4 live frames under Reduce Motion (comparing directly against pre-toggle sp1 proves
+    // the very first RM frame itself froze every live seal burst particle before particle integration).
     const rmSample = await page.evaluate(
       () =>
         new Promise((resolve) => {
           const q = window.__MOUTHLIFE_QUEST__;
           const start = q.xrFrames;
-          let spRm0 = null;
+          let heldAt = -1;
           q.holdVisuals(false);
           const wait = () => {
-            if (spRm0 === null && q.xrFrames >= start + 1) spRm0 = q.liveSparks();
-            if (spRm0 !== null && q.xrFrames >= start + 4) {
-              const spRm1 = q.liveSparks();
+            if (heldAt < 0 && q.xrFrames >= start + 4) {
               q.holdVisuals(true);
-              resolve({ spRm0, spRm1 });
+              heldAt = q.xrFrames;
+            }
+            if (heldAt >= 0 && q.xrFrames >= heldAt + 1) {
+              resolve({ spRm1: q.liveSparks() });
               return;
             }
             requestAnimationFrame(wait);
@@ -7309,25 +7342,35 @@ async function g3StillChecks(page, label) {
           requestAnimationFrame(wait);
         }),
     );
-    const maxDisp = (a, b) => {
+    const dispStats = (a, b) => {
       const bySlot = new Map(a.map((p) => [p.slot, p]));
-      let m = 0;
+      let max = 0;
+      let matched = 0;
       for (const p of b) {
         const q = bySlot.get(p.slot);
-        if (q) m = Math.max(m, Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z));
+        if (q) {
+          matched++;
+          max = Math.max(max, Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z));
+        }
       }
-      return m;
+      return { max, matched };
     };
     const { sp0, sp1, glints: midActiveGlints } = normalSample;
-    const { spRm0, spRm1 } = rmSample;
-    const travelNormal = maxDisp(sp0, sp1);
-    const travelAfterRm = maxDisp(spRm0, spRm1);
-    // Pin two timestamps inside the 1 s flash with sparks STILL visible: 0 px diff.
+    const { spRm1 } = rmSample;
+    const normalStats = dispStats(sp0, sp1);
+    const acrossRmStats = dispStats(sp1, spRm1);
+    // Pin two timestamps inside the 1 s flash with sparks STILL visible: 0 px diff, AND confirm a positive
+    // spark-only pixel diff at the pinned pose so frozen seal sparks are proven visibly rendered.
     const mid = await measureStill('mid', gate, T + 20, [T + 20.4, T + 20.9]);
+    await pinClock(page, T + 20.4);
+    const midWithSparks = await shotAfter(page, 'g3-still-mid-sparks-on');
+    const midNoSparks = await shotAfter(page, 'g3-still-mid-sparks-off', () => window.__MOUTHLIFE_QUEST__.hideLayer('sparks', true));
+    await layerOn(page, 'sparks', true);
+    const midSparkPx = diffIn(midWithSparks, midNoSparks, wholeOf(midWithSparks), 12).count;
     check(
       `${label}: enabling Reduce Motion mid-seal on a real seal event immediately stops live burst particles and travelling glints while keeping visible bulbs lit, gate star shown, and zero motes`,
-      midActiveGlints >= 1 && sp0.length >= 20 && travelNormal > 0.05 && spRm1.length >= 20 && travelAfterRm === 0 && mid.still === 0 && mid.rows.every((r) => r.litAll && r.visLit >= 1 && r.glints === 0 && r.gateStars === 2 && r.starPx >= 20 && r.motes === 0 && !r.moteShown && r.motePx === 0 && r.calls <= 120),
-      `before toggle ${midActiveGlints} glints, ${sp0.length} sparks travelling ${travelNormal.toFixed(3)} m; after RM ${spRm1.length} sparks travelling ${travelAfterRm.toFixed(4)} m; ` + mid.rows.map((r) => `${r.sec.toFixed(2)} s: visLit ${r.visLit}, glints ${r.glints}, gate stars ${r.gateStars} (${r.starPx} px), motes ${r.motes}, calls ${r.calls}`).join('; ') + `; diff ${mid.still} px`,
+      midActiveGlints >= 1 && normalStats.matched >= 20 && normalStats.max > 0.05 && acrossRmStats.matched >= 20 && acrossRmStats.max === 0 && midSparkPx >= 20 && mid.still === 0 && mid.rows.every((r) => r.litAll && r.visLit >= 1 && r.glints === 0 && r.gateStars === 2 && r.starPx >= 20 && r.motes === 0 && !r.moteShown && r.motePx === 0 && r.calls <= 120),
+      `before toggle ${midActiveGlints} glints, ${normalStats.matched} sparks travelling ${normalStats.max.toFixed(3)} m; across RM toggle ${acrossRmStats.matched} matched sparks travelling ${acrossRmStats.max.toFixed(4)} m (${midSparkPx} rendered spark px); ` + mid.rows.map((r) => `${r.sec.toFixed(2)} s: visLit ${r.visLit}, glints ${r.glints}, gate stars ${r.gateStars} (${r.starPx} px), motes ${r.motes}, calls ${r.calls}`).join('; ') + `; diff ${mid.still} px`,
     );
     await q2(page, (d) => window.__MOUTHLIFE_QUEST__.sealFixture(d, false), gate.district);
     await unpin(page);

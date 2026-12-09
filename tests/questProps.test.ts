@@ -289,6 +289,36 @@ describe('G3.2 placement', () => {
       const lm = placed.get(c.id)!.landmark;
       expect(lm?.asset, c.id).toBe(spot.asset);
       expect(ASSETS[spot.asset].indexCount / 3, c.id).toBeLessThanOrEqual(PROP_MAX_TRIANGLES);
+      if (c.id === 'world_4') {
+        // G3 brief: Accra's canoe sits 25-35° to the route segment alongside it.
+        const r = routeFor(c);
+        let bestSeg = 0;
+        let bestD = Infinity;
+        for (let i = 0; i + 1 < r.points.length; i++) {
+          const a = r.points[i];
+          const b = r.points[i + 1];
+          const dx = b.x - a.x;
+          const dz = b.z - a.z;
+          const len2 = dx * dx + dz * dz || 1;
+          const t = Math.max(0, Math.min(1, ((spot.x - a.x) * dx + (spot.z - a.z) * dz) / len2));
+          const d = Math.hypot(spot.x - (a.x + dx * t), spot.z - (a.z + dz * t));
+          if (d < bestD) {
+            bestD = d;
+            bestSeg = i;
+          }
+        }
+        const a = r.points[bestSeg];
+        const b = r.points[bestSeg + 1];
+        const segLen = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+        const rdx = (b.x - a.x) / segLen;
+        const rdz = (b.z - a.z) / segLen;
+        // Canoe local +x axis in world space: (cos(yaw), -sin(yaw)).
+        const cdx = Math.cos(spot.yaw);
+        const cdz = -Math.sin(spot.yaw);
+        const deg = (Math.acos(Math.min(1, Math.abs(rdx * cdx + rdz * cdz))) * 180) / Math.PI;
+        expect(deg, 'world_4 canoe route angle (deg)').toBeGreaterThanOrEqual(25);
+        expect(deg, 'world_4 canoe route angle (deg)').toBeLessThanOrEqual(35);
+      }
     }
   }, 120000);
 
@@ -349,17 +379,32 @@ describe('G3.2 placement', () => {
       const gates = placed.get(c.id)!.gates;
       const districts = gates.map((g) => g.district).sort((a, b) => a - b);
       expect(districts, c.id).toEqual(expected[c.id]);
-      const borders = [];
-      for (let d = 0; d + 1 < c.districts.length; d++) borders.push(c.districts[d].bounds.maxX);
+      // Map each entered district to its OWN actual border crossing along the authored route.
+      const route = routeFor(c);
+      const crossingByDistrict = new Map<number, number>();
+      for (let d = 0; d + 1 < c.districts.length; d++) {
+        const border = c.districts[d].bounds.maxX;
+        if (Math.abs(c.districts[d + 1].bounds.minX - border) > 1e-6) continue;
+        for (let i = 0; i + 1 < route.points.length; i++) {
+          const a = route.points[i];
+          const b = route.points[i + 1];
+          if ((a.x - border) * (b.x - border) >= 0) continue;
+          const entered = b.x > a.x ? d + 1 : d;
+          crossingByDistrict.set(entered, border);
+          break;
+        }
+      }
       for (const g of gates) {
         const bounds = c.districts[g.district].bounds;
-        const nearestBorder = Math.min(...borders.map((bx) => Math.abs(g.x - bx)));
+        const ownBorder = crossingByDistrict.get(g.district);
+        expect(ownBorder, `${c.id} ${g.id} own border`).toBeDefined();
         if (walledZipCities.has(c.id)) {
-          expect(g.x, `${c.id} ${g.id} inside d${g.district}`).toBeGreaterThanOrEqual(bounds.minX - 1e-6);
-          expect(g.x, `${c.id} ${g.id} inside d${g.district}`).toBeLessThanOrEqual(bounds.maxX + 1e-6);
-          expect(nearestBorder, `${c.id} ${g.id} near border`).toBeLessThanOrEqual(5.0);
+          // Strict interior of the entered district, within 5.0 m of its OWN crossing border.
+          expect(g.x, `${c.id} ${g.id} strictly inside d${g.district}`).toBeGreaterThan(bounds.minX + 1e-6);
+          expect(g.x, `${c.id} ${g.id} strictly inside d${g.district}`).toBeLessThan(bounds.maxX - 1e-6);
+          expect(Math.abs(g.x - ownBorder!), `${c.id} ${g.id} near own border ${ownBorder}`).toBeLessThanOrEqual(5.0);
         } else {
-          expect(nearestBorder, `${c.id} ${g.id} exact border`).toBeLessThan(0.01);
+          expect(Math.abs(g.x - ownBorder!), `${c.id} ${g.id} exact own border ${ownBorder}`).toBeLessThan(0.01);
         }
       }
     }
@@ -641,12 +686,18 @@ describe('G3 QuestStage payoffs and city replacement', () => {
     }));
     expect(normalTravel).toBeGreaterThan(0.05);
     expect(city.props!.live.filter((s) => s.group === 'glint').length).toBeGreaterThanOrEqual(1);
-    // Flip Reduce Motion ON on the next frame: every live burst particle freezes in place (0 m travel) and glints purge.
+    // Flip Reduce Motion ON on the next frame: every live burst particle freezes BEFORE particle integration
+    // (0 m travel on the VERY FIRST RM frame itself, and 0 m on subsequent RM frames) and glints purge.
     step(10.032, true);
     const atRm = snap();
     expect(atRm.length).toBe(36);
     expect(atRm.every((p) => p.still)).toBe(true);
     expect(city.props!.live.filter((s) => s.group === 'glint')).toHaveLength(0);
+    const firstRmTravel = Math.max(...atRm.map((p) => {
+      const prev = afterNormal.find((q) => q.i === p.i)!;
+      return Math.hypot(p.x - prev.x, p.y - prev.y, p.z - prev.z);
+    }));
+    expect(firstRmTravel).toBe(0);
     step(10.048, true);
     step(10.064, true);
     const afterRm = snap();
