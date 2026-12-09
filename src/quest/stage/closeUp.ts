@@ -25,6 +25,17 @@ import { pickColonyBeaconTint } from '../../engine/render/landmarkContrast';
 import type { EntityBatchRenderer } from '../../engine/render/EntityBatchRenderer';
 import type { WorldSession } from '../../engine/sim/WorldSession';
 import type { EpsDomeDef, WorldCartridge } from '../../engine/types';
+import {
+  sampleTuftLoads,
+  TUFT_BITE_FLEX,
+  TUFT_BUZZ_AMP,
+  TUFT_BUZZ_HZ,
+  TUFT_FLEX_LIMIT,
+  TUFT_LOAD_FLEX,
+  TUFT_SPLAY_SCALE,
+  tuftGroupOf,
+  tuftLocalOffset,
+} from '../scrubFeel';
 import { occurrences, patchShaderSource } from './streetShader';
 
 /** World entities fade out within this flat distance of the eye (metres): gone at `hidden`, whole at `full`. */
@@ -104,6 +115,40 @@ export const NEAR_FADE_WHOLE_PATCH = [
     after: /* glsl */ `
     // Quest cab: dissolve whole as the eye comes close (closeUp.ts).
     if (questNearFade(vQuestCentre) <= questDither()) discard;`,
+  },
+] as const;
+
+/** Cab tuft geometry Y extents (root fixed at top +0.15, tip at bottom -0.31). */
+export const CAB_TUFT_Y = { root: 0.15, tip: -0.31, height: 0.46 } as const;
+
+/**
+ * G4.2: vertex shader patch for HYDRA-1's bristle tufts (applied once before prewarm).
+ * Physical root (`aTipWeight == 0`) stays strictly fixed; loaded / biting tips flex backward and
+ * splay outward (capped at TUFT_FLEX_LIMIT) with a 30 Hz buzz scaled by `bite`. Disabled at the
+ * table (`uTuftFeedback.x < 0.5`) and displacement-free under Reduce Motion (`uTuftFeedback.w > 0.5`).
+ */
+export const TUFT_FEEDBACK_VERT_PATCH = [
+  {
+    name: 'tuft feedback decl',
+    anchor: 'void main() {',
+    before: /* glsl */ `attribute float aTipWeight;
+  attribute float aTuftLoad;
+  uniform vec4 uTuftFeedback;
+  `,
+  },
+  {
+    name: 'tuft feedback bend',
+    anchor: 'vec4 localPos = vec4(position, 1.0);',
+    after: /* glsl */ `
+    // Quest cab G4.2: loaded tuft flex + bite buzz, anchored at physical root (aTipWeight == 0).
+    if (uTuftFeedback.x > 0.5 && uTuftFeedback.w < 0.5) {
+      float w = aTipWeight * aTipWeight;
+      float flex = clamp(aTuftLoad * ${TUFT_LOAD_FLEX.toFixed(4)} + uTuftFeedback.y * ${TUFT_BITE_FLEX.toFixed(4)}, 0.0, ${TUFT_FLEX_LIMIT.toFixed(4)});
+      float buzz = sin(uTuftFeedback.z * ${(TUFT_BUZZ_HZ * Math.PI * 2).toFixed(5)} + float(gl_InstanceID) * 2.1) * ${TUFT_BUZZ_AMP.toFixed(4)} * uTuftFeedback.y;
+      float side = instanceMatrix[3].z > 0.01 ? 1.0 : (instanceMatrix[3].z < -0.01 ? -1.0 : 0.0);
+      localPos.x -= w * flex;
+      localPos.z += w * (side * flex * ${TUFT_SPLAY_SCALE.toFixed(4)} + buzz);
+    }`,
   },
 ] as const;
 
@@ -329,11 +374,19 @@ export interface CloseUpFrame {
   terrainY(x: number, z: number): number;
   nowSec: number;
   reducedMotion: boolean;
+  /** G4.2: true while brush is actively scrubbing (drives 3-group tuft plaque sampling). */
+  scrubbing?: boolean;
+  /** G4.2: smoothed scrub-bite envelope [0..1] from newly cleaned cells (drives buzz/splay). */
+  bite?: number;
 }
 
 export class CabCloseUp {
   /** The near fade's settings, shared by every patched material: on, metres per unit, hidden, full. */
   readonly near: THREE.IUniform<THREE.Vector4> = { value: new THREE.Vector4(0, 1, CAB_NEAR_FADE_M.hidden, CAB_NEAR_FADE_M.full) };
+  /** G4.2: tuft feedback uniform (enabled01, bite01, motionTimeSec, reducedMotion01). */
+  readonly tuftFeedback: THREE.IUniform<THREE.Vector4> = { value: new THREE.Vector4(0, 0, 0, 0) };
+  /** G4.2: toggleable so desk tests can disable ONLY the new tuft feedback on the same grid. */
+  tuftFeedbackEnabled = true;
   /** The colonies' ground rings (cab only). */
   readonly rings: THREE.InstancedMesh;
   /** Aurora's dome shells (cab only; none for a city without domes). */
@@ -343,6 +396,13 @@ export class CabCloseUp {
   private readonly cabParticleGeo: THREE.PlaneGeometry;
   private readonly cabParticleMat: THREE.ShaderMaterial;
   private readonly cabTuftGeo: THREE.CylinderGeometry;
+  private readonly tuftLoadAttr: THREE.InstancedBufferAttribute;
+  private readonly tuftLoads: [number, number, number] = [0, 0, 0];
+  private tuftTintDirty = false;
+  private readonly tuftBaseColor = new THREE.Color();
+  private readonly tuftLoadedColor = new THREE.Color();
+  private readonly tuftMat = new THREE.Matrix4();
+  private readonly tuftVec = new THREE.Vector3();
   private readonly ringMat: THREE.ShaderMaterial;
   private readonly domeMat: THREE.ShaderMaterial;
   private readonly domeFade: THREE.InstancedBufferAttribute;
@@ -395,8 +455,30 @@ export class CabCloseUp {
       depthWrite: false,
     });
     // Taller and slimmer than the flat game's tuft, rising above its root as well as hanging below it.
-    this.cabTuftGeo = new THREE.CylinderGeometry(0.024, 0.04, 0.46, 6, 1);
+    this.cabTuftGeo = new THREE.CylinderGeometry(0.024, 0.04, CAB_TUFT_Y.height, 6, 1);
     this.cabTuftGeo.translate(0, -0.08, 0);
+    // G4.2: aTipWeight = 0 at root (y = +0.15), 1 at tip (y = -0.31), plus per-instance aTuftLoad.
+    const cabPos = this.cabTuftGeo.getAttribute('position');
+    const tipWeights = new Float32Array(cabPos.count);
+    for (let i = 0; i < cabPos.count; i++) {
+      tipWeights[i] = Math.max(0, Math.min(1, (CAB_TUFT_Y.root - cabPos.getY(i)) / CAB_TUFT_Y.height));
+    }
+    this.cabTuftGeo.setAttribute('aTipWeight', new THREE.BufferAttribute(tipWeights, 1));
+    this.tuftLoadAttr = new THREE.InstancedBufferAttribute(new Float32Array(21), 1);
+    this.tuftLoadAttr.setUsage(THREE.DynamicDrawUsage);
+    this.cabTuftGeo.setAttribute('aTuftLoad', this.tuftLoadAttr);
+    // Keep table tuft geometry attribute-compatible with the patched tuft shader (all zeros -> no-op).
+    const tablePos = this.table.tuftGeo.getAttribute('position');
+    if (tablePos && !this.table.tuftGeo.getAttribute('aTipWeight')) {
+      this.table.tuftGeo.setAttribute('aTipWeight', new THREE.BufferAttribute(new Float32Array(tablePos.count), 1));
+      this.table.tuftGeo.setAttribute('aTuftLoad', new THREE.InstancedBufferAttribute(new Float32Array(21), 1));
+    }
+    const tuftMat = fx.bristleTuftInst.material as THREE.ShaderMaterial;
+    if (!tuftMat.vertexShader.includes('uTuftFeedback')) {
+      tuftMat.vertexShader = patchShaderSource(tuftMat.vertexShader, TUFT_FEEDBACK_VERT_PATCH);
+      tuftMat.uniforms.uTuftFeedback = this.tuftFeedback;
+      tuftMat.needsUpdate = true;
+    }
 
     const ringGeo = new THREE.RingGeometry(0.8, 1.0, 64, 1);
     ringGeo.rotateX(-Math.PI / 2);
@@ -493,7 +575,73 @@ export class CabCloseUp {
       this.rings.visible = false;
       this.domes.visible = false;
       this.rings.count = 0;
+      this.resetTuftFeedback();
     }
+  }
+
+  private resetTuftFeedback(): void {
+    this.tuftLoads[0] = 0;
+    this.tuftLoads[1] = 0;
+    this.tuftLoads[2] = 0;
+    this.tuftFeedback.value.set(0, 0, 0, 0);
+    for (let i = 0; i < 21; i++) this.tuftLoadAttr.setX(i, 0);
+    this.tuftLoadAttr.needsUpdate = true;
+    if (this.tuftTintDirty) {
+      for (let i = 0; i < 21; i++) {
+        this.fx.bristleTuftInst.setColorAt(i, this.tuftBaseColor.setHex(i % 3 === 1 ? 0x5eead4 : 0xf0fdfa));
+      }
+      if (this.fx.bristleTuftInst.instanceColor) this.fx.bristleTuftInst.instanceColor.needsUpdate = true;
+      this.tuftTintDirty = false;
+    }
+  }
+
+  /** G4.2: last sampled lateral tuft-group loads [left, middle, right] in [0..1]. */
+  get currentTuftLoads(): readonly [number, number, number] {
+    return this.tuftLoads;
+  }
+
+  /**
+   * G4.2 (for tests/hooks): exact world-space root & tip positions for all 21 tufts using the same
+   * displacement formula as TUFT_FEEDBACK_VERT_PATCH, plus each tuft's group, load, and sRGB tint.
+   */
+  tuftPoseWorld(): Array<{
+    index: number;
+    group: 0 | 1 | 2;
+    load: number;
+    colorHex: number;
+    root: { x: number; y: number; z: number };
+    tip: { x: number; y: number; z: number };
+  }> {
+    const tufts = this.fx.bristleTuftInst;
+    tufts.updateWorldMatrix(true, false);
+    const enabled = this.tuftFeedback.value.x > 0.5;
+    const bite = this.tuftFeedback.value.y;
+    const nowSec = this.tuftFeedback.value.z;
+    const reduced = this.tuftFeedback.value.w > 0.5;
+    const out: Array<{
+      index: number;
+      group: 0 | 1 | 2;
+      load: number;
+      colorHex: number;
+      root: { x: number; y: number; z: number };
+      tip: { x: number; y: number; z: number };
+    }> = [];
+    for (let i = 0; i < 21; i++) {
+      tufts.getMatrixAt(i, this.tuftMat);
+      const group = tuftGroupOf(i);
+      const load = enabled ? this.tuftLoadAttr.getX(i) : 0;
+      const zInst = this.tuftMat.elements[14];
+      const side = zInst > 0.01 ? 1 : zInst < -0.01 ? -1 : 0;
+      const off = enabled ? tuftLocalOffset(1, load, bite, side, nowSec, i, reduced) : { dx: 0, dz: 0 };
+      const rootV = this.tuftVec.set(0, CAB_TUFT_Y.root, 0).applyMatrix4(this.tuftMat).applyMatrix4(tufts.matrixWorld);
+      const root = { x: rootV.x, y: rootV.y, z: rootV.z };
+      const tipV = this.tuftVec.set(off.dx, CAB_TUFT_Y.tip, off.dz).applyMatrix4(this.tuftMat).applyMatrix4(tufts.matrixWorld);
+      const tip = { x: tipV.x, y: tipV.y, z: tipV.z };
+      if (tufts.instanceColor) tufts.getColorAt(i, this.tuftBaseColor);
+      else this.tuftBaseColor.setHex(i % 3 === 1 ? 0x5eead4 : 0xf0fdfa);
+      out.push({ index: i, group, load, colorHex: this.tuftBaseColor.getHex(), root, tip });
+    }
+    return out;
   }
 
   /**
@@ -520,6 +668,27 @@ export class CabCloseUp {
     this.near.value.y = f.metresPerUnit;
     this.time.value = f.reducedMotion ? 0 : f.nowSec;
     const unit = 1 / f.metresPerUnit;
+
+    // G4.2: tuft plaque load + flex/buzz override, strictly AFTER entities.update() writes matrices.
+    if (this.tuftFeedbackEnabled) {
+      const scrubbing = f.scrubbing === true;
+      const bite = scrubbing ? Math.max(0, Math.min(1, f.bite ?? 0)) : 0;
+      sampleTuftLoads(f.session.grid, f.session.probePos, f.session.probeFacingRad, scrubbing, this.tuftLoads);
+      this.tuftLoadedColor.setHex(f.cartridge.palette.matureBiofilmHex).multiplyScalar(0.55);
+      for (let i = 0; i < 21; i++) {
+        const load = this.tuftLoads[tuftGroupOf(i)];
+        this.tuftLoadAttr.setX(i, load);
+        this.tuftBaseColor.setHex(i % 3 === 1 ? 0x5eead4 : 0xf0fdfa);
+        if (load > 0) this.tuftBaseColor.lerp(this.tuftLoadedColor, load * 0.72);
+        this.fx.bristleTuftInst.setColorAt(i, this.tuftBaseColor);
+      }
+      this.tuftLoadAttr.needsUpdate = true;
+      if (this.fx.bristleTuftInst.instanceColor) this.fx.bristleTuftInst.instanceColor.needsUpdate = true;
+      this.tuftTintDirty = true;
+      this.tuftFeedback.value.set(1, bite, f.reducedMotion ? 0 : f.nowSec, f.reducedMotion ? 1 : 0);
+    } else {
+      this.resetTuftFeedback();
+    }
 
     // Colony rings: one per colony still to restore, on the ground round it.
     const tint = pickColonyBeaconTint(f.cartridge.palette);
@@ -620,4 +789,9 @@ export class CabCloseUp {
 /** For the anchor guard: each patched lit shader has the anchor once. */
 export function nearFadeAnchorCount(material: ShaderLike): number {
   return occurrences(material.fragmentShader, NEAR_FADE_PATCH[0].anchor);
+}
+
+/** G4.2 anchor guard: tuft feedback vertex anchors appear exactly once on unpatched LIT_PROP_VERT. */
+export function tuftFeedbackAnchorCounts(vertexShader: string): number[] {
+  return TUFT_FEEDBACK_VERT_PATCH.map((p) => occurrences(vertexShader, p.anchor));
 }

@@ -56,6 +56,8 @@ import {
   type Vec3,
 } from './rig';
 import { CabAudioController, createQuestSoundEngine } from './cabAudio';
+import { ScrubFeel } from './scrubFeel';
+import { scrubFleckBurst } from './stage/bursts';
 import { exitedStatus, RecenterFade, reentryView, SessionLife, sessionLifeSnapshot, type SessionLifeSnapshot, type SessionVisibility } from './sessionLife';
 import { QuestRun, type QuestMissionReport, type RunEvent } from './run';
 import { loadQuestSave, pageStorage } from './save';
@@ -608,6 +610,8 @@ const run = new QuestRun(saves, saveBus, undefined, TEST_HOOKS);
 // G4.1: One SoundEngine for the Quest page, synth-only, Quest-prefixed storage, gated by SessionLife.
 const soundEngine = createQuestSoundEngine();
 const cabAudio = new CabAudioController(soundEngine);
+/** G4.2: scrub-bite envelope and throttled fleck emitter (isolated from mound bursts & glints). */
+const scrubFeel = new ScrubFeel();
 const soundMuteBtn = document.getElementById('quest-sound-mute') as HTMLButtonElement | null;
 const musicVolInput = document.getElementById('quest-music-vol') as HTMLInputElement | null;
 const sfxVolInput = document.getElementById('quest-sfx-vol') as HTMLInputElement | null;
@@ -640,6 +644,7 @@ let attachedRefSpace: XRReferenceSpace | null = null;
 
 function syncPause(): void {
   clock.setPaused(life.isPaused);
+  if (life.isPaused) scrubFeel.reset();
   cabAudio.setLive(life.isPresenting && !life.isPaused);
 }
 
@@ -1199,6 +1204,8 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
   const session = city.session;
   run.attach(city.bus, city.cartridge, () => session.getElapsedSec());
   cabAudio.attach(city.bus, session, city.mode, city.cartridge.id);
+  scrubFeel.reset();
+  shell.lamps.setSynergy(session.scoring.getSynergyMultiplier());
   life.onNewRun();
   syncPause();
   clock.restart();
@@ -1587,7 +1594,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         cabAudio.beginStep();
         session.step(dt, cmd);
         const brushEligible = session.isRunning() && cmd.scrubHeld && session.probeZip === null;
-        cabAudio.afterStep({
+        const newlyCleaned = cabAudio.afterStep({
           dt,
           session,
           mode: city.mode,
@@ -1595,6 +1602,19 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           listenerPos: head ?? session.probePos,
           headRight,
         });
+        // G4.2: bite envelope + throttled biofilm flecks flung backward off the brush head.
+        if (scrubFeel.step(dt, brushEligible, newlyCleaned, reducedMotionQuery.matches)) {
+          const groundY = sampleTerrainHeight(city.cartridge, session.probePos.x, session.probePos.z);
+          scrubFleckBurst(
+            stage.entities,
+            session.probePos.x,
+            groundY,
+            session.probePos.z,
+            session.probeFacingRad,
+            city.cartridge.palette.matureBiofilmHex,
+            scrubFeel.fleckCount,
+          );
+        }
         // The cab reads every step: a zip or a big knock-back blinks instead of sliding.
         if (viewSwitch.view === 'cab') {
           cab.motion.onStep({
@@ -1651,8 +1671,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       // The cab's sky hangs in city bearings (turned against the cab's yaw), on the render clock.
       if (inCab && cab.pose) cabSky.setYaw(cab.pose.yaw);
       if (inCab) cabSky.update(renderNowSec, reducedMotionQuery.matches);
-      // G1.5: the stick and the lever follow the input on real frame time (a held picture still settles them).
-      if (inCab) shell.controls.update(rawDt, input.stickHeld, input.scrubHeld);
+      // G1.5 + G4.2: the stick and the lever follow the input on real frame time; lever rattles with scrub bite.
+      if (inCab) shell.controls.update(rawDt, input.stickHeld, input.scrubHeld, scrubFeel.bite, renderNowSec, reducedMotionQuery.matches);
       // One fade over the view: the largest of the map switch, recenter comfort fade, blink and lean.
       // Hold recenterFade closed until the newly calibrated pose has been captured and drawn once.
       const calibReady = !(inCab ? cab.needsCalib : tablePose.needsCalib);
@@ -1668,10 +1688,11 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         const notice = life.pauseNotice;
         const model = notice ? { ...rawModel, goal: t(notice), goalEnglish: notice } : rawModel;
         if (inCab) {
-          // The gauges the dash draws, and the jewels that mirror them (G1.4): one read of the sim.
+          // The gauges the dash draws, and the jewels that mirror them (G1.4 + G4.2 synergy): one read of the sim.
           const gauges = gaugeModel(city.session, city.mode);
           dash.show(model, gauges);
           shell.lamps.setGauges(gauges, renderNowSec);
+          shell.lamps.setSynergy(city.session.scoring.getSynergyMultiplier());
         } else panel.show(model);
       }
       // The XR camera holds last frame's head pose; a frame late is well inside the depth cue's margin.
@@ -1690,7 +1711,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         metresPerUnit: inCab ? cab.metresPerUnit : fit.metresPerUnit,
         view: viewSwitch.view,
         reducedMotion: reducedMotionQuery.matches,
-        scrubbing: city.session.isRunning() && !simHeld && input.scrubHeld,
+        scrubbing: city.session.isRunning() && !simHeld && input.scrubHeld && city.session.probeZip === null,
+        bite: scrubFeel.bite,
         cabDetail: cab.graphics.detail,
         seat: stageSeat(),
       });

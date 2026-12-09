@@ -19,6 +19,46 @@ export function moundPopBurst(fx: EntityBatchRenderer, x: number, groundY: numbe
   fx.spawnBurst({ x, y: groundY + 0.12, z, count: 7, speed: 1.6, colorHex, size: 0.18, life: 0.45 });
 }
 
+interface FleckSlot {
+  vx: number;
+  vy: number;
+  vz: number;
+  still: boolean;
+}
+
+/**
+ * G4.2: one biofilm-coloured fleck flung backward off the brush head while plaque is actively
+ * coming off (`bite > 0.3`). Uses the existing `particleInst` pool (zero new draw calls).
+ */
+export function scrubFleckBurst(
+  fx: EntityBatchRenderer,
+  probeX: number,
+  groundY: number,
+  probeZ: number,
+  facingRad: number,
+  colorHex: number,
+  phaseIndex: number,
+): void {
+  const cos = Math.cos(facingRad);
+  const sin = Math.sin(facingRad);
+  const lateral = (((phaseIndex * 37) % 11) / 10 - 0.5) * 0.42;
+  const x = probeX + cos * 1.12 - sin * lateral;
+  const z = probeZ + sin * 1.12 + cos * lateral;
+  fx.spawnBurst({ x, y: groundY + 0.14, z, count: 1, speed: 1.5, colorHex, size: 0.17, life: 0.38, upward: 0.7 });
+  const internal = fx as unknown as { particles?: FleckSlot[]; particleCursor?: number; activeParticleCap?: number };
+  if (internal.particles && internal.particleCursor !== undefined && internal.activeParticleCap) {
+    const cap = Math.max(1, internal.activeParticleCap);
+    const slot = internal.particles[(internal.particleCursor - 1 + cap) % cap];
+    if (slot && !slot.still) {
+      const backSpd = 1.65 + ((phaseIndex * 13) % 7) * 0.12;
+      const sideSpd = lateral * 1.4;
+      slot.vx = -cos * backSpd - sin * sideSpd;
+      slot.vz = -sin * backSpd + cos * sideSpd;
+      slot.vy = 0.85 + ((phaseIndex * 7) % 5) * 0.1;
+    }
+  }
+}
+
 /** Subscribes the bursts to a run's bus; returns the function that unsubscribes them. */
 export function wireBursts(bus: EventBus, fx: EntityBatchRenderer, session: WorldSession): () => void {
   const ground = (x: number, z: number, fallback: number) => (session.cartridge ? sampleTerrainHeight(session.cartridge, x, z) : fallback);

@@ -106,6 +106,8 @@ export interface StageFrame {
   reducedMotion: boolean;
   /** HYDRA-1 is scrubbing this frame (a live run, scrub held): foam and the fast bristles. */
   scrubbing?: boolean;
+  /** G4.2: smoothed scrub-bite envelope [0..1] from newly cleaned plaque cells. */
+  bite?: number;
   /** The cab's shader detail (the Quest setting, 0-2); the table always draws at TABLE_DETAIL. */
   cabDetail?: number;
   /** G3.1: the cab's seat (cartridge units) and heading (sim convention), which the light pool follows. */
@@ -590,6 +592,8 @@ export class QuestStage {
     cf.cartridge = cartridge;
     cf.nowSec = nowSec;
     cf.reducedMotion = frame.reducedMotion;
+    cf.scrubbing = scrubbing;
+    cf.bite = frame.bite ?? 0;
     this.closeUp.update(cf);
     const shadows = this.closeUp.contactShadows(this.entities.contactShadows, this.entities.contactShadowCount);
     enamel.setContactShadows(shadows.list, shadows.count);

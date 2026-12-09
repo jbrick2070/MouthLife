@@ -24,8 +24,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { HYDRA_COLORS } from '../../engine/render/EntityBatchRenderer';
 import type { GaugeModel } from '../panel/panelModel';
+import { SYNERGY_LIGHT_COUNT, synergyLitCount } from '../scrubFeel';
 import type { PiecesByKind } from './cabParts';
-import { gaugeHoodTop } from './cabParts';
+import { BINNACLE, GOAL_CARD, gaugeHoodTop, onCard } from './cabParts';
 import { fivePointStar, fivePointStarShape } from './fivePointStar';
 
 /** Where the lamps sit (cab frame, metres) and how big they are. */
@@ -47,10 +48,12 @@ export const LAMPS = {
   jewel: { radius: 0.0075, spacing: 0.055 },
   /** Q3c.3: small amber tight-space cap pip beside the three jewels on the gauge hood's left end. */
   cap: { radius: 0.0062, offset: -1.72 },
+  /** G4.2: five synergy lights along the right half of the binnacle's top edge (zero extra draws). */
+  synergy: { radius: 0.0065, startX: 0.095, spacing: 0.032, liftY: 0.0055, z: 0.002 },
 } as const;
 
 /** The halos' diameters from the calibrated eye, degrees (the guard is 4°). */
-export const HALO_DEG = { lens: 3.8, star: 3.9, jewel: 2.4, cap: 1.2 } as const;
+export const HALO_DEG = { lens: 3.8, star: 3.9, jewel: 2.4, cap: 1.2, syn: 1.6 } as const;
 /**
  * Each halo's falloff: its strength at a distance d (0 at the middle, 1 at the rim) is f^tail, f a smooth
  * step from 1 to 0. The star's is 0.5 (a long tail, so the glow still shows in the notches between its
@@ -87,11 +90,27 @@ export const LAMP_COLORS = {
   acid: 0xf59e0b,
   rescue: 0xfb7185,
   cap: 0xf59e0b,
+  synLow: 0x2dd4bf,
+  synMid: 0x5eead4,
+  synMax: 0xfacc15,
   socket: 0x1e3a5c,
 } as const;
 
+/** G4.2: the five synergy hood lamp names in order. */
+export const SYNERGY_LAMP_NAMES = ['jewel-syn-0', 'jewel-syn-1', 'jewel-syn-2', 'jewel-syn-3', 'jewel-syn-4'] as const;
+export type SynergyLampName = (typeof SYNERGY_LAMP_NAMES)[number];
+
 /** The lamps' order in the emissive mesh and in the halo batch. */
-export const LAMP_ORDER = ['lens-left', 'lens-right', 'star', 'jewel-surge', 'jewel-floss', 'jewel-city', 'jewel-cap'] as const;
+export const LAMP_ORDER = [
+  'lens-left',
+  'lens-right',
+  'star',
+  'jewel-surge',
+  'jewel-floss',
+  'jewel-city',
+  'jewel-cap',
+  ...SYNERGY_LAMP_NAMES,
+] as const;
 export type LampName = (typeof LAMP_ORDER)[number];
 
 const kinds = (): PiecesByKind => ({ gloss: [], satin: [], rubber: [] });
@@ -129,6 +148,9 @@ export function lampCentres(): Record<LampName, THREE.Vector3> {
   const up = new THREE.Vector3(0, 1, 0).transformDirection(hood.matrix);
   // Each jewel sits on the hood, a third of it sunk in.
   const jewel = (k: number, r: number = LAMPS.jewel.radius) => hood.centre.clone().addScaledVector(hood.right, k * LAMPS.jewel.spacing).addScaledVector(up, r * 0.35);
+  const S = LAMPS.synergy;
+  const synY = GOAL_CARD.height / 2 + BINNACLE.margin + S.liftY;
+  const syn = (k: number) => onCard(GOAL_CARD, S.startX + k * S.spacing, synY, S.z);
   return {
     'lens-left': new THREE.Vector3(-P.x, P.y, P.z - P.length / 2),
     'lens-right': new THREE.Vector3(P.x, P.y, P.z - P.length / 2),
@@ -137,6 +159,11 @@ export function lampCentres(): Record<LampName, THREE.Vector3> {
     'jewel-floss': jewel(0),
     'jewel-city': jewel(1),
     'jewel-cap': jewel(LAMPS.cap.offset, LAMPS.cap.radius),
+    'jewel-syn-0': syn(0),
+    'jewel-syn-1': syn(1),
+    'jewel-syn-2': syn(2),
+    'jewel-syn-3': syn(3),
+    'jewel-syn-4': syn(4),
   };
 }
 
@@ -167,7 +194,7 @@ export function starOutline(): THREE.Vector3[] {
 function lampGeometries(): Record<LampName, THREE.BufferGeometry> {
   const c = lampCentres();
   const lens = (p: THREE.Vector3) => new THREE.SphereGeometry(LAMPS.pod.lens, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(-Math.PI / 2).translate(p.x, p.y, p.z);
-  const jewel = (p: THREE.Vector3, r: number = LAMPS.jewel.radius) => new THREE.SphereGeometry(r, 10, 6).translate(p.x, p.y, p.z);
+  const jewel = (p: THREE.Vector3, r: number = LAMPS.jewel.radius, ws = 10, hs = 6) => new THREE.SphereGeometry(r, ws, hs).translate(p.x, p.y, p.z);
   return {
     'lens-left': lens(c['lens-left']),
     'lens-right': lens(c['lens-right']),
@@ -176,6 +203,11 @@ function lampGeometries(): Record<LampName, THREE.BufferGeometry> {
     'jewel-floss': jewel(c['jewel-floss']),
     'jewel-city': jewel(c['jewel-city']),
     'jewel-cap': jewel(c['jewel-cap'], LAMPS.cap.radius),
+    'jewel-syn-0': jewel(c['jewel-syn-0'], LAMPS.synergy.radius, 8, 5),
+    'jewel-syn-1': jewel(c['jewel-syn-1'], LAMPS.synergy.radius, 8, 5),
+    'jewel-syn-2': jewel(c['jewel-syn-2'], LAMPS.synergy.radius, 8, 5),
+    'jewel-syn-3': jewel(c['jewel-syn-3'], LAMPS.synergy.radius, 8, 5),
+    'jewel-syn-4': jewel(c['jewel-syn-4'], LAMPS.synergy.radius, 8, 5),
   };
 }
 
@@ -228,6 +260,32 @@ export function capLook(capped: boolean, out: LampLook): LampLook {
     out.halo = 0;
   }
   return out;
+}
+
+/**
+ * G4.2: five synergy lights driven from the sim's synergy multiplier (`synergyLitCount`).
+ * Static colour and halo under Reduce Motion (count still updates identically).
+ */
+export function synergyLooks(
+  multiplier: number,
+  nowSec: number,
+  reducedMotion: boolean,
+  out: readonly LampLook[],
+): number {
+  const lit = synergyLitCount(multiplier);
+  const pulse = reducedMotion ? 1 : 0.92 + 0.08 * Math.sin(nowSec * 3.2);
+  for (let i = 0; i < SYNERGY_LIGHT_COUNT; i++) {
+    const o = out[i];
+    if (i < lit) {
+      const hex = lit >= SYNERGY_LIGHT_COUNT || i === SYNERGY_LIGHT_COUNT - 1 ? LAMP_COLORS.synMax : i >= 3 ? LAMP_COLORS.synMid : LAMP_COLORS.synLow;
+      o.color.setHex(hex).multiplyScalar(pulse);
+      o.halo = (lit >= SYNERGY_LIGHT_COUNT ? 0.72 : 0.56) * pulse;
+    } else {
+      o.color.setHex(LAMP_COLORS.socket);
+      o.halo = 0;
+    }
+  }
+  return lit;
 }
 
 const HALO_VERT = /* glsl */ `
@@ -287,9 +345,13 @@ export class CabLamps {
   private readonly looks: Record<LampName, LampLook>;
   /** The three jewels' looks, held as one tuple so a frame passes it without building an array. */
   private readonly jewelTrio: [LampLook, LampLook, LampLook];
+  /** G4.2: the five synergy hood lamps' looks (reused). */
+  private readonly synergyRow: readonly LampLook[];
   private readonly lastHex: Record<LampName, number>;
   private gauges: GaugeModel | null = null;
   private speedCapped = false;
+  private synergyMultiplier = 1;
+  private synergyLit = 0;
   private flashAtSec = -Infinity;
   private flashes = 0;
   private disposed = false;
@@ -367,12 +429,21 @@ export class CabLamps {
     this.looks = {} as Record<LampName, LampLook>;
     this.lastHex = {} as Record<LampName, number>;
     for (const name of LAMP_ORDER) {
-      const deg = name.startsWith('lens') ? HALO_DEG.lens : name === 'star' ? HALO_DEG.star : name === 'jewel-cap' ? HALO_DEG.cap : HALO_DEG.jewel;
+      const deg = name.startsWith('lens')
+        ? HALO_DEG.lens
+        : name === 'star'
+          ? HALO_DEG.star
+          : name === 'jewel-cap'
+            ? HALO_DEG.cap
+            : name.startsWith('jewel-syn-')
+              ? HALO_DEG.syn
+              : HALO_DEG.jewel;
       this.radii[name] = this.centres[name].length() * tan(deg);
       this.looks[name] = { color: new THREE.Color(), halo: 0 };
       this.lastHex[name] = -1;
     }
     this.jewelTrio = [this.looks['jewel-surge'], this.looks['jewel-floss'], this.looks['jewel-city']];
+    this.synergyRow = SYNERGY_LAMP_NAMES.map((n) => this.looks[n]);
     // The lenses' halos sit just ahead of the domes, so the domes never hide their middles.
     for (const name of ['lens-left', 'lens-right'] as const) this.centres[name].z -= LAMPS.pod.lens + 0.01;
     for (const name of ['lens-left', 'lens-right'] as const) {
@@ -392,6 +463,16 @@ export class CabLamps {
   /** Q3c.3: whether Full speed is currently eased/capped in a tight space (lights the amber pip). */
   setSpeedCapped(capped: boolean): void {
     this.speedCapped = capped;
+  }
+
+  /** G4.2: the sim's synergy multiplier (`session.scoring.getSynergyMultiplier()`). */
+  setSynergy(multiplier: number): void {
+    this.synergyMultiplier = multiplier;
+  }
+
+  /** G4.2: current number of lit synergy hood lights (0..5). */
+  get synergyLitCount(): number {
+    return this.synergyLit;
   }
 
   /** Turns the star gold for a second from now (a district sealed, Surge full). */
@@ -439,6 +520,7 @@ export class CabLamps {
     starLook(nowSec, reducedMotion, this.flashAtSec, L.star);
     jewelLooks(this.gauges, this.jewelTrio);
     capLook(this.speedCapped, L['jewel-cap']);
+    this.synergyLit = synergyLooks(this.synergyMultiplier, nowSec, reducedMotion, this.synergyRow);
     const colour = this.emissive.geometry.getAttribute('color') as THREE.BufferAttribute;
     let dirty = false;
     for (let k = 0; k < LAMP_ORDER.length; k++) {

@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { HYDRA_COLORS } from '../../engine/render/EntityBatchRenderer';
+import { leverRattleRad } from '../scrubFeel';
 import type { PiecesByKind } from './cabParts';
 import { ease } from './comfort';
 
@@ -138,6 +139,7 @@ export class CabControls {
   /** The stick's turn this frame (scratch, so a frame builds no object). */
   private readonly tiltNow = { rx: 0, rz: 0 };
   private pull = 0;
+  private rattleRad = 0;
   private disposed = false;
 
   /** `material`: the shell's rubber paint (vertex colours); shared, so the paint disposes it. */
@@ -159,19 +161,30 @@ export class CabControls {
     this.apply();
   }
 
-  /** One frame: the stick eases toward the thumbstick, the lever toward held (1) or rest (0). */
-  update(dt: number, stick: Readonly<{ x: number; y: number }>, scrubbing: boolean): void {
+  /**
+   * One frame: the stick eases toward the thumbstick, the lever toward held (1) or rest (0), and
+   * while plaque is coming off (`bite > 0`, normal motion) the lever rattles gently at 25 Hz (±1.5°).
+   */
+  update(
+    dt: number,
+    stick: Readonly<{ x: number; y: number }>,
+    scrubbing: boolean,
+    bite = 0,
+    nowSec = 0,
+    reducedMotion = false,
+  ): void {
     const tc = CONTROLS.settleSec / 3;
     this.tilt.x = ease(this.tilt.x, stick.x, dt, tc);
     this.tilt.y = ease(this.tilt.y, stick.y, dt, tc);
     this.pull = ease(this.pull, scrubbing ? 1 : 0, dt, tc);
+    this.rattleRad = leverRattleRad(bite, nowSec, scrubbing, reducedMotion);
     this.apply();
   }
 
   private apply(): void {
     const t = stickTilt(this.tilt.x, this.tilt.y, this.tiltNow);
     this.stick.rotation.set(t.rx, 0, t.rz);
-    this.lever.rotation.set(leverAngle(this.pull), 0, 0);
+    this.lever.rotation.set(leverAngle(this.pull) + this.rattleRad, 0, 0);
   }
 
   state(): ControlState {
