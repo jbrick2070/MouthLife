@@ -96,29 +96,6 @@ export class SessionLife {
     return this.isBlurred ? BLURRED_PAUSE_LINE : null;
   }
 
-  /** Active pause reasons in fixed order (for diagnostics and tests). */
-  get pauseReasons(): PauseReason[] {
-    const out: PauseReason[] = [];
-    if (this.starting) out.push('starting');
-    if (this.exited) out.push('exited');
-    if (this.awaitingPose) out.push('awaiting-pose');
-    if (this.presenting && this.visibility !== 'visible') out.push('visibility');
-    return out;
-  }
-
-  snapshot(): SessionLifeSnapshot {
-    return {
-      presenting: this.presenting,
-      starting: this.starting,
-      exited: this.exited,
-      awaitingPose: this.awaitingPose,
-      visibility: this.visibility,
-      paused: this.isPaused,
-      blurred: this.isBlurred,
-      reasons: this.pauseReasons,
-    };
-  }
-
   /** Enter VR / Passthrough clicked: pause while requesting and setting up the session. */
   onStartRequest(): void {
     this.starting = true;
@@ -205,10 +182,17 @@ export class RecenterFade {
     this.closedShown = false;
   }
 
-  /** Advances one render frame (`dt` seconds) and returns the fade level in [0, 1]. */
-  frame(dt: number): number {
+  /**
+   * Advances one render frame (`dt` seconds) and returns the fade level in [0, 1].
+   * While `calibrated` is false (e.g. a tracking gap returning null viewer pose after 'reset'), the fade
+   * stays closed at 1 so the jump is never exposed before the newly calibrated pose has been drawn once.
+   */
+  frame(dt: number, calibrated = true): number {
     if (this.phase === 'closed') {
-      if (this.closedShown) {
+      if (!calibrated) {
+        this.level = 1;
+        this.closedShown = false;
+      } else if (this.closedShown) {
         this.phase = 'in';
         this.level = Math.max(0, 1 - Math.max(0, dt) / MAP_FADE_SEC);
         if (this.level <= 0) this.phase = 'idle';
@@ -222,4 +206,28 @@ export class RecenterFade {
     }
     return this.level;
   }
+}
+
+/** Test/diagnostic helper (tree-shaken from shipping builds when only called under `if (TEST_HOOKS)`). */
+export function sessionLifePauseReasons(life: SessionLife): PauseReason[] {
+  const out: PauseReason[] = [];
+  if (life.isStarting) out.push('starting');
+  if (life.isExited) out.push('exited');
+  if (life.isAwaitingPose) out.push('awaiting-pose');
+  if (life.isPresenting && life.visibilityState !== 'visible') out.push('visibility');
+  return out;
+}
+
+/** Test/diagnostic snapshot (tree-shaken from shipping builds when only called under `if (TEST_HOOKS)`). */
+export function sessionLifeSnapshot(life: SessionLife): SessionLifeSnapshot {
+  return {
+    presenting: life.isPresenting,
+    starting: life.isStarting,
+    exited: life.isExited,
+    awaitingPose: life.isAwaitingPose,
+    visibility: life.visibilityState,
+    paused: life.isPaused,
+    blurred: life.isBlurred,
+    reasons: sessionLifePauseReasons(life),
+  };
 }

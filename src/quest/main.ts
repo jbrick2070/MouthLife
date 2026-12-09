@@ -55,7 +55,7 @@ import {
   type TableCalibration,
   type Vec3,
 } from './rig';
-import { exitedStatus, RecenterFade, reentryView, SessionLife, type SessionLifeSnapshot, type SessionVisibility } from './sessionLife';
+import { exitedStatus, RecenterFade, reentryView, SessionLife, sessionLifeSnapshot, type SessionLifeSnapshot, type SessionVisibility } from './sessionLife';
 import { QuestRun, type QuestMissionReport, type RunEvent } from './run';
 import { loadQuestSave, pageStorage } from './save';
 import { QuestStage, type MountedCity } from './stage/QuestStage';
@@ -396,6 +396,8 @@ export interface QuestTestHook {
   readonly tablePoseState: { calib: TableCalibration; boardCentre: Vec3 | null; rigYaw: number };
   /** Test only: makes the next navigator.xr.requestSession reject once with a DOMException of `name`. */
   failNextSession(name?: string): void;
+  /** Test only: simulates a tracking gap (null getViewerPose) during XR frames. */
+  holdViewerPose(on: boolean): void;
   /** Q3c.3: tight-space detector and cap ramp state (test hook). */
   readonly tightSpaceState: { capped: boolean; capActive: boolean; capLevel: number; effectiveMps: number; passages: number; walkablePassages: number };
   /** Test only: mounts a synthetic walkable-corridor stage (2.4 u gap, 1.1 u free width) for Full->Cruise->Full speed checks. */
@@ -620,7 +622,7 @@ function syncPause(): void {
 }
 
 function onReferenceSpaceReset(): void {
-  recenterCount++;
+  if (TEST_HOOKS) recenterCount++;
   recenterFade.trigger();
   if (viewSwitch.view === 'cab') {
     cab.needsCalib = true;
@@ -658,7 +660,7 @@ const t = (english: string) => uiTranslator.t(english);
 /** Reduce Motion: a city starts at the table instead of in the cab. */
 const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 /** Test hooks: sim stepping and the render clock can be held (dev and test builds only). */
-const held = { sim: false, visuals: false, on: null as string | null, hideFloss: false, hideOverlay: false, throwFrame: false, visualAt: null as number | null, failNextSession: null as string | null };
+const held = { sim: false, visuals: false, on: null as string | null, hideFloss: false, hideOverlay: false, throwFrame: false, visualAt: null as number | null, failNextSession: null as string | null, nullViewer: false };
 /** The render clock the effects read (seconds); it stands still while the test hook holds the visuals. */
 let renderNowSec = 0;
 let stepsTaken = 0;
@@ -1348,19 +1350,46 @@ interface Controllers {
   viewer: CabCalibration | null;
 }
 
-/** The handed controllers' gamepads and the right one's aim this frame (a session only). */
-function readControllers(frame: XRFrame | null, space: XRReferenceSpace | null, city: MountedCity): Controllers {
-  const out: Controllers = { left: null, right: null, head: null, aim: null, ray: null, viewer: null };
+interface ViewerSample {
+  pose: XRViewerPose;
+  calib: CabCalibration;
+}
+
+/** Reads the reference-space viewer pose before any rig calibration (independent of `rig.matrixWorld`). */
+function readViewer(frame: XRFrame | null, space: XRReferenceSpace | null): ViewerSample | null {
+  if (TEST_HOOKS) {
+    if (held.nullViewer) return null;
+  }
+  if (!frame || !space) return null;
+  const pose = frame.getViewerPose(space);
+  if (!pose) return null;
+  const m = pose.transform.matrix;
+  const p = pose.transform.position;
+  return { pose, calib: { x: p.x, y: p.y, z: p.z, yaw: yawOf({ x: -m[8], y: -m[9], z: -m[10] }) } };
+}
+
+/** Syncs the cab rig matrix immediately upon calibration so controller rays on this frame use the new rig. */
+function syncCabRigForCalib(city: MountedCity): void {
+  const s = city.session;
+  const seat = cab.motion.currentSeat ?? s.probePos;
+  const terrainY = sampleTerrainHeight(city.cartridge, seat.x, seat.z);
+  cab.eyeY = cabEyeY(null, s.probeY, terrainY, 0, cab.metresPerUnit);
+  cab.pose = cabRigPose({ x: seat.x, y: cab.eyeY, z: seat.z }, cab.heading, cab.calib, cab.metresPerUnit);
+  applyCabPose(rig, room, cab.pose);
+  cabFrame.position.set(cab.calib.x, cab.calib.y, cab.calib.z);
+  cabFrame.rotation.set(0, cab.calib.yaw, 0);
+  rig.updateMatrixWorld(true);
+}
+
+/** The handed controllers' gamepads and the right one's aim this frame (a session only, after rig calibration). */
+function readControllers(frame: XRFrame | null, space: XRReferenceSpace | null, city: MountedCity, viewer: ViewerSample | null): Controllers {
+  const out: Controllers = { left: null, right: null, head: null, aim: null, ray: null, viewer: viewer ? viewer.calib : null };
   const session = renderer.xr.getSession();
   if (!frame || !space || !session) return out;
   rig.updateMatrixWorld();
   const rigWorld = rig.matrixWorld.elements;
-  const viewer = frame.getViewerPose(space);
   if (viewer) {
-    out.head = headInCartridge(rigWorld, viewer.transform.matrix);
-    const m = viewer.transform.matrix;
-    const p = viewer.transform.position;
-    out.viewer = { x: p.x, y: p.y, z: p.z, yaw: yawOf({ x: -m[8], y: -m[9], z: -m[10] }) };
+    out.head = headInCartridge(rigWorld, viewer.pose.transform.matrix);
   }
   for (const source of session.inputSources) {
     if (!source.gamepad || source.gamepad.mapping !== 'xr-standard') continue;
@@ -1408,23 +1437,28 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     const { session } = city;
     const c = city.boardBox;
     boardCentre.set((c.min.x + c.max.x) / 2, (c.min.y + c.max.y) / 2, (c.min.z + c.max.z) / 2);
-    // Input: the controllers in a session, the keyboard always (the preview's, or a desk's beside IWER).
-    const pads: Controllers = presenting
-      ? readControllers(frame, renderer.xr.getReferenceSpace(), city)
-      : { left: null, right: null, head: null, aim: null, ray: null, viewer: null };
     const inCab = viewSwitch.view === 'cab';
-    // A headset's first cab/table frame (or after recenter) takes the head, as it is now, as its calibration.
-    if (presenting && pads.viewer) {
+    const refSpace = presenting ? renderer.xr.getReferenceSpace() : null;
+    const viewer = presenting ? readViewer(frame, refSpace) : null;
+    // Calibrate only once the session is ready, visible, and tracked — BEFORE transforming controllers
+    // through `rig`, so reset/entry frames never use a stale rig for aim or table forward bearing, and a
+    // blurred frame or tracking gap never consumes calibration early.
+    if (presenting && viewer && !life.isStarting && life.visibilityState === 'visible') {
       if (inCab && cab.needsCalib) {
-        cab.calib = { ...pads.viewer };
+        cab.calib = { ...viewer.calib };
         cab.needsCalib = false;
+        syncCabRigForCalib(city);
       } else if (!inCab && tablePose.needsCalib) {
-        tablePose.calib = { ...pads.viewer };
+        tablePose.calib = { ...viewer.calib };
         tablePose.needsCalib = false;
         applyRig();
         panel.place(panelPlacement(fit.table, city.skylineBox ? cartridgeToRoom(fit, city.skylineBox.max).y : null));
       }
     }
+    // Input: the controllers in a session (transformed against the already-calibrated rig), keyboard always.
+    const pads: Controllers = presenting
+      ? readControllers(frame, refSpace, city, viewer)
+      : { left: null, right: null, head: null, aim: null, ray: null, viewer: null };
     // Q3c.1: resume from startup/exit only once the new session is ready, visible, and has a pose.
     // syncPause() resets the loop clock (0 steps on this first frame) and engages the neutral gate.
     if (presenting && life.onPresentingFrame(pads.viewer !== null)) {
@@ -1567,7 +1601,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       // G1.5: the stick and the lever follow the input on real frame time (a held picture still settles them).
       if (inCab) shell.controls.update(rawDt, input.stickHeld, input.scrubHeld);
       // One fade over the view: the largest of the map switch, recenter comfort fade, blink and lean.
-      const recenterLevel = recenterFade.frame(frameDt);
+      // Hold recenterFade closed until the newly calibrated pose has been captured and drawn once.
+      const calibReady = !(inCab ? cab.needsCalib : tablePose.needsCalib);
+      const recenterLevel = recenterFade.frame(frameDt, calibReady);
       const fade = Math.max(viewSwitch.level, recenterLevel, inCab ? Math.max(cab.motion.level, leanFade(cab.lean)) : 0);
       shell.setOverlay(inCab ? cab.vignette : 0, fade);
       if (TEST_HOOKS) {
@@ -2958,7 +2994,7 @@ if (TEST_HOOKS) {
       grid.textureDirty = true;
     },
     get sessionLifeState() {
-      return life.snapshot();
+      return sessionLifeSnapshot(life);
     },
     get recenterState() {
       return { count: recenterCount, phase: recenterFade.phase, level: recenterFade.level, attached: attachedRefSpace !== null };
@@ -2973,6 +3009,9 @@ if (TEST_HOOKS) {
     },
     failNextSession(name = 'NotAllowedError') {
       held.failNextSession = name;
+    },
+    holdViewerPose(on: boolean) {
+      held.nullViewer = on;
     },
     get tightSpaceState() {
       return {

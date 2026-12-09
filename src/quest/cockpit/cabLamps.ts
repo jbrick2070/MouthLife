@@ -50,7 +50,7 @@ export const LAMPS = {
 } as const;
 
 /** The halos' diameters from the calibrated eye, degrees (the guard is 4°). */
-export const HALO_DEG = { lens: 3.8, star: 3.9, jewel: 2.3, cap: 1.35 } as const;
+export const HALO_DEG = { lens: 3.8, star: 3.9, jewel: 2.4, cap: 1.2 } as const;
 /**
  * Each halo's falloff: its strength at a distance d (0 at the middle, 1 at the rim) is f^tail, f a smooth
  * step from 1 to 0. The star's is 0.5 (a long tail, so the glow still shows in the notches between its

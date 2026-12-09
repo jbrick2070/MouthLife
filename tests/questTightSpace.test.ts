@@ -274,5 +274,20 @@ describe('Q3c.3 SpeedCapRamp and real WorldSession corridor speed check', () => 
     expect(tok.update({ x: 12.0, z: 16.3 })).toBe(true); // approached south mouth within 1.0 u
     expect(tok.update({ x: 12.0, z: 12.45 })).toBe(true); // landed at north exit mouth (0.55 u from gap)
     expect(tok.update({ x: 12.0, z: 10.8 })).toBe(false); // 2.20 u clear of north exit -> released!
+
+    // Thin-wall U-turn (Astra Should-Fix 1): approaching a thin-wall corridor mouth engages the cap, then
+    // turning around the outer corner onto the exterior flank must release promptly (not stay capped behind the wall).
+    const thinWalls = [
+      { minX: 16, maxX: 28, minZ: 18.2, maxZ: 18.8 }, // 0.6 u thin wall
+      { minX: 16, maxX: 28, minZ: 21.2, maxZ: 21.8 },
+    ];
+    const thinDet = new TightSpaceDetector(thinWalls);
+    expect(thinDet.passages).toHaveLength(1);
+    expect(thinDet.reset({ x: 15.3, z: 20.0 })).toBe(true); // at west mouth (0.7 u, clear sightline) -> engaged
+    // U-turn around the north-west corner onto the exterior of the north wall (z = 17.5, x = 17..27):
+    // within 2 u of the interior passage box, yet separated by the solid thin wall -> must release!
+    for (let x = 17; x <= 27; x += 2) {
+      expect(thinDet.update({ x, z: 17.5 }), `exterior flank at x=${x}`).toBe(false);
+    }
   });
 });

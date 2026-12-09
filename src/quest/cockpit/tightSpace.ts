@@ -194,6 +194,7 @@ export class TightSpaceDetector {
   readonly walls: readonly AABB2D[];
   readonly passages: readonly NarrowPassage[];
   private capped = false;
+  private activeIdx = -1;
 
   constructor(walls: readonly AABB2D[]) {
     this.walls = walls;
@@ -211,34 +212,44 @@ export class TightSpaceDetector {
   /** Resets hysteresis (city mount or teleport setup), then evaluates `probe` if given. */
   reset(probe?: { x: number; z: number }): boolean {
     this.capped = false;
+    this.activeIdx = -1;
     return probe ? this.update(probe) : false;
   }
 
-  /** Evaluates HYDRA-1's position against all narrow passages with enter/exit hysteresis. */
+  private findEntry(probe: { x: number; z: number }): number {
+    for (let i = 0; i < this.passages.length; i++) {
+      const p = this.passages[i];
+      const { dist, nx, nz } = nearestOnBox(probe.x, probe.z, p);
+      if (dist <= TIGHT_ENTER_MARGIN && !segmentBlockedByWalls(probe.x, probe.z, nx, nz, this.walls)) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  /** Evaluates HYDRA-1's position against all narrow passages with enter/exit hysteresis and sightline eligibility. */
   update(probe: { x: number; z: number }): boolean {
     if (this.passages.length === 0) {
       this.capped = false;
+      this.activeIdx = -1;
       return false;
     }
     if (!this.capped) {
-      for (const p of this.passages) {
-        const { dist, nx, nz } = nearestOnBox(probe.x, probe.z, p);
-        if (dist <= TIGHT_ENTER_MARGIN && !segmentBlockedByWalls(probe.x, probe.z, nx, nz, this.walls)) {
-          this.capped = true;
-          break;
-        }
-      }
-    } else {
-      let stay = false;
-      for (const p of this.passages) {
-        const { dist } = nearestOnBox(probe.x, probe.z, p);
-        if (dist <= TIGHT_EXIT_MARGIN) {
-          stay = true;
-          break;
-        }
-      }
-      this.capped = stay;
+      this.activeIdx = this.findEntry(probe);
+      this.capped = this.activeIdx >= 0;
+      return this.capped;
     }
+    // Retain the cap only while the engaged passage stays within exit margin with unobstructed sightline
+    // (so a U-turn around the exterior of a thin wall releases promptly), or if another passage qualifies for entry.
+    const active = this.passages[this.activeIdx];
+    if (active) {
+      const { dist, nx, nz } = nearestOnBox(probe.x, probe.z, active);
+      if (dist <= TIGHT_EXIT_MARGIN && !segmentBlockedByWalls(probe.x, probe.z, nx, nz, this.walls)) {
+        return true;
+      }
+    }
+    this.activeIdx = this.findEntry(probe);
+    this.capped = this.activeIdx >= 0;
     return this.capped;
   }
 }

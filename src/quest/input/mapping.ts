@@ -88,7 +88,8 @@ export class StickSteer {
 // physical (metres a second at the cab's scale) and reach the sim as stick magnitude, capped at the
 // sim's own top speed (PROBE_MOVE_SPEED units a second, the magnitude 1 the sim clamps to).
 //
-// Expected travel per second of held stick after the ramp (forward; sideways is 60 % of it):
+// Expected travel per second of held stick after the ramp (forward; sideways is max(60%, CAB_MIN_LATERAL_CMD)
+// so sideways sweeps in acid stay >= PROBE_SWEEP_SPEED_THRESHOLD * 1.1 = 1.65 u/s at every tier and scale):
 //
 //   tier     m/s    0.8 m/unit            1.0 m/unit            1.25 m/unit
 //   Gentle   3.5    4.38 u/s (3.5 m/s)    3.50 u/s (3.5 m/s)    2.80 u/s (3.5 m/s)
@@ -129,11 +130,6 @@ export function driveMagnitude(mps: number, metresPerUnit: number): number {
  */
 export function cabLateralMagnitude(forwardK: number): number {
   return Math.max(CAB_STRAFE * forwardK, CAB_MIN_LATERAL_CMD);
-}
-
-/** The stick (past its dead zone) as a move along the cab's heading, sideways at CAB_STRAFE. */
-export function cabStick(stick: { x: number; y: number }, headingRad: number): Move {
-  return mapStick({ x: stick.x * CAB_STRAFE, y: stick.y }, { x: Math.cos(headingRad), z: Math.sin(headingRad) });
 }
 
 /**

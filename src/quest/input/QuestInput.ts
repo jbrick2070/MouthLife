@@ -275,10 +275,6 @@ export class QuestInput {
   sampleFrame(s: InputSample): void {
     if (this.paused) return;
     const flossWaiting = this.pending.floss;
-    // Presses: a rising edge on any binding of any present source.
-    this.edges('left', s.left ? this.padLevels('left', s.left) : null);
-    this.edges('right', s.right ? this.padLevels('right', s.right) : null);
-    this.edges('keys', s.keys ? keyPressLevels(s.keys) : null);
 
     this.lastPresent.left = s.left !== null;
     this.lastPresent.right = s.right !== null;
@@ -313,6 +309,12 @@ export class QuestInput {
       if (!keyFullRaw) this.blockedBySource.keys.delete('full');
       if (!keySnapRaw) this.blockedBySource.keys.delete('snap');
     }
+
+    // Presses: a rising edge on any binding of any present source (checked after neutral-gate updates so
+    // keyboard snap keys stay gated until both Z and C have returned to neutral).
+    this.edges('left', s.left ? this.padLevels('left', s.left) : null);
+    this.edges('right', s.right ? this.padLevels('right', s.right) : null);
+    this.edges('keys', s.keys ? keyPressLevels(s.keys) : null);
 
     const leftStickLive = s.left !== null && !this.blockedBySource.left.has('move') ? leftStick : { x: 0, y: 0 };
     const keyStickLive = s.keys !== null && !this.blockedBySource.keys.has('move') ? { x: s.keys.stickX, y: s.keys.stickY } : { x: 0, y: 0 };
@@ -430,8 +432,13 @@ export class QuestInput {
     this.prev[source] = levels;
     // A source that has just appeared (or reappeared) only sets its baseline.
     if (!levels || !before) return;
+    const blockKeySnap = source === 'keys' && this.blockedBySource.keys.has('snap');
     for (const [key, down] of levels) {
-      if (down && before.get(key) === false) this.pending[key.slice(0, key.indexOf(':')) as AnyPress] = true;
+      if (down && before.get(key) === false) {
+        const action = key.slice(0, key.indexOf(':')) as AnyPress;
+        if (blockKeySnap && (action === 'snapLeft' || action === 'snapRight')) continue;
+        this.pending[action] = true;
+      }
     }
   }
 }

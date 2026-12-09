@@ -75,6 +75,11 @@ export class CabMotion {
 
   constructor(private readonly metresPerUnit = CAB_METRES_PER_UNIT) {}
 
+  /** Current seat position (world XZ), or null before enter()/place(). */
+  get currentSeat(): XZ | null {
+    return this.seat ? { ...this.seat } : null;
+  }
+
   /** Seats the cab on HYDRA-1 (a city starts, or the player comes back from the table). Mid-zip, it waits closed. */
   enter(probe: XZ, zipping: boolean): void {
     this.seat = { x: probe.x, z: probe.z };

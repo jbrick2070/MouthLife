@@ -579,6 +579,7 @@ function driverSource() {
     const dev = () => window.__MOUTHLIFE_IWER__;
     const clamp = (v) => Math.max(-1, Math.min(1, v));
     let job = null;
+    let pausedJob = null;
     const set = (x, y, scrub, full = false) => {
       dev().controllers.left.updateAxes('thumbstick', clamp(x), clamp(y));
       dev().controllers.right.updateButtonValue('trigger', scrub ? 1 : 0);
@@ -626,8 +627,20 @@ function driverSource() {
         const grid = () => q().densityGrid();
         job = { kind: 'sweep', scrub, full, sweeper: new ZoneSweeper(cartridge, zone, grid, { spacing: 1.2, margin: 0.6 }) };
       },
+      pause() {
+        pausedJob = job;
+        job = null;
+        set(0, 0, false);
+      },
+      resume() {
+        if (pausedJob) {
+          job = pausedJob;
+          pausedJob = null;
+        }
+      },
       stop() {
         job = null;
+        pausedJob = null;
         set(0, 0, false);
       },
       get arrived() {
@@ -1703,7 +1716,7 @@ function checkBuildFiles(dir, { hookExpected }) {
     'hideRim', 'g3Bubbles', 'setBubblesHiddenForTest',
     'g3Batch', 'g3Hover', 'g3Bulbs', 'g3Crumbs', 'g3Shadows', 'g3Stars', 'g3KerbHalos', 'g3Motes', 'wakeRings',
     'omitBatchObject', 'omittedBatchId', 'batchTriangles', 'drawnCrumbs', 'drawnMotes', 'future_city',
-    'failNextSession', 'sessionLifeState', 'recenterState', 'tablePoseState', 'tightSpaceState', 'mountCorridorFixture',
+    'failNextSession', 'holdViewerPose', 'sessionLifeState', 'sessionLifeSnapshot', 'sessionLifePauseReasons', 'recenterState', 'tablePoseState', 'tightSpaceState', 'mountCorridorFixture',
   ];
   const testHits = (text) => TEST_ONLY_NAMES.filter((name) => text.includes(name));
   const withTestOnly = files.filter((f) => testHits(bytes[f] ?? '').length > 0);
@@ -9007,13 +9020,14 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
       `cleared=${JSON.stringify(clearedWait)}, moved=${Math.hypot(afterReact.probe.x - beforeReact.probe.x, afterReact.probe.z - beforeReact.probe.z).toFixed(2)}, tier=${afterReact.input.tier}, dHead=${(afterReact.heading - beforeReact.heading).toFixed(2)}`,
     );
 
-    // 2. Reference-space recenter (cab AND table) via real IWER recenter().
+    // 2. Reference-space recenter (cab, >200 ms tracking gap, and table with unheld input on the reset frame).
     await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
     await seatAt(page, 24, 15, 0.5236);
     await setHead(page, { x: 0.35, y: 1.48, z: -0.25, yaw: 0.55, pitch: 0 }, 6);
     const cabBeforeRec = await q2(page, () => ({
       rec: window.__MOUTHLIFE_QUEST__.recenterState,
       cab: window.__MOUTHLIFE_QUEST__.cab,
+      drawnCount: window.__MOUTHLIFE_QUEST__.cab.drawnEyes.length,
     }));
     const cabRecSample = await page.evaluate(
       () =>
@@ -9039,19 +9053,40 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
           requestAnimationFrame(tick);
         }),
     );
+    const recDrawn = cabRecSample.cab.drawnEyes.slice(cabBeforeRec.drawnCount);
+    const minRecClearM = recDrawn.length > 0 ? Math.min(...recDrawn.map((d) => d.clearM)) : 0;
     const lastDrawn = cabRecSample.cab.drawnEyes[cabRecSample.cab.drawnEyes.length - 1];
     check(
-      `${label}: cab recenter via IWER recenter() runs comfort fade without switching view, preserves cab heading, restores seat calibration, and keeps >= 0.8 m floor`,
+      `${label}: cab recenter via IWER recenter() closes fade to 1 without switching view, preserves cab heading, restores seat calibration, and keeps >= 0.80 m floor on every drawn frame`,
       cabBeforeRec.cab.lean > 0.15 &&
         cabRecSample.rec.attached && cabRecSample.rec.count === cabBeforeRec.rec.count + 1 &&
-        cabRecSample.peak >= 0.5 && cabRecSample.rec.phase === 'idle' && cabRecSample.rec.level === 0 &&
+        cabRecSample.peak === 1 && cabRecSample.rec.phase === 'idle' && cabRecSample.rec.level === 0 &&
         !cabRecSample.viewChanged && !cabRecSample.mapMoved &&
         Math.abs(cabRecSample.cab.heading - cabBeforeRec.cab.heading) < 1e-6 &&
-        cabRecSample.cab.lean < 0.03 && (lastDrawn?.clearM ?? 0) >= 0.78,
-      `lean ${cabBeforeRec.cab.lean.toFixed(3)}->${cabRecSample.cab.lean.toFixed(3)}, count ${cabBeforeRec.rec.count}->${cabRecSample.rec.count}, peak=${cabRecSample.peak.toFixed(2)}, clearM=${lastDrawn?.clearM?.toFixed(2)}, viewChanged=${cabRecSample.viewChanged}`,
+        cabRecSample.cab.lean < 0.03 && recDrawn.length > 5 && minRecClearM >= 0.8 - 1e-3 && (lastDrawn?.clearM ?? 0) >= 0.8 - 1e-3,
+      `lean ${cabBeforeRec.cab.lean.toFixed(3)}->${cabRecSample.cab.lean.toFixed(3)}, count ${cabBeforeRec.rec.count}->${cabRecSample.rec.count}, peak=${cabRecSample.peak.toFixed(2)}, minClearM=${minRecClearM.toFixed(3)}, lastClearM=${lastDrawn?.clearM?.toFixed(3)}, viewChanged=${cabRecSample.viewChanged}`,
     );
 
-    // Table recenter: switch to table from a displaced, turned head so tablePose.calib captures it, then recenter().
+    // Tracking gap (>200 ms null getViewerPose) during recenter: fade MUST stay closed at 1 until tracking returns and calibrates.
+    await setHead(page, { x: 0.3, y: 1.5, z: -0.2, yaw: 0.45, pitch: 0 }, 5);
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.holdViewerPose(true));
+    await dev(page, () => window.__MOUTHLIFE_IWER__.recenter());
+    await page.waitForTimeout(260);
+    const duringGap = await q2(page, () => ({ rec: window.__MOUTHLIFE_QUEST__.recenterState, overlay: window.__MOUTHLIFE_QUEST__.cab.overlay }));
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.holdViewerPose(false));
+    const gapOpened = await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.recenterState)).phase === 'idle', 3000);
+    const afterGap = await q2(page, () => ({ rec: window.__MOUTHLIFE_QUEST__.recenterState, cab: window.__MOUTHLIFE_QUEST__.cab }));
+    const gapLastClear = afterGap.cab.drawnEyes[afterGap.cab.drawnEyes.length - 1]?.clearM ?? 0;
+    check(
+      `${label}: recenter fade stays closed at 1 across a 260 ms tracking gap (>150 ms) and opens cleanly once calibrated`,
+      duringGap.rec.phase === 'closed' && duringGap.rec.level === 1 && duringGap.overlay.fade === 1 &&
+        gapOpened && afterGap.rec.level === 0 && afterGap.cab.lean < 0.03 && gapLastClear >= 0.8 - 1e-3,
+      `duringGap=${JSON.stringify(duringGap)}, opened=${gapOpened}, afterLean=${afterGap.cab.lean.toFixed(3)}, clearM=${gapLastClear.toFixed(3)}`,
+    );
+
+    // Table recenter with UNHELD sim: switch to table from a displaced, turned head so tablePose.calib captures it,
+    // then recenter() while pushing left stick forward on the reset frame to prove input uses the recalibrated rig.
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
     await setHead(page, { x: 0.45, y: 1.42, z: -0.35, yaw: 0.55, pitch: 0 }, 5);
     await press(page, 'left', 'y-button');
     await until(async () => (await cabState(page)).view === 'table' && (await cabState(page)).mapSwitch.phase === 'idle', 4000);
@@ -9065,6 +9100,8 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
           let mapMoved = false;
           let frames = 0;
           window.__MOUTHLIFE_IWER__.recenter();
+          // Push left stick forward on the reset frame itself: must latch the NEW recalibrated forward bearing (north, z < -0.95), not the old rotated rig!
+          window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, -1);
           const tick = () => {
             const q = window.__MOUTHLIFE_QUEST__;
             const r = q.recenterState;
@@ -9073,7 +9110,9 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
             if (q.mapSwitch.phase !== 'idle') mapMoved = true;
             frames++;
             if ((frames > 25 && r.phase === 'idle' && r.level === 0) || frames > 120) {
-              resolve({ peak, viewChanged, mapMoved, rec: r, tbl: q.tablePoseState });
+              const latched = q.input.latchedForward;
+              window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, 0);
+              resolve({ peak, viewChanged, mapMoved, rec: r, tbl: q.tablePoseState, latched });
             } else {
               requestAnimationFrame(tick);
             }
@@ -9081,14 +9120,16 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
           requestAnimationFrame(tick);
         }),
     );
+    await xrFrames(page, 4);
     check(
-      `${label}: table recenter via IWER recenter() updates table calibration & rigYaw under comfort fade without changing view`,
+      `${label}: table recenter via IWER recenter() updates table calibration & rigYaw under fade (peak 1) without changing view, and reset-frame stick latches the recalibrated bearing`,
       Math.hypot(tblBefore.tbl.calib.x, tblBefore.tbl.calib.z) > 0.3 && Math.abs(tblBefore.tbl.rigYaw) > 0.4 &&
         tblRecSample.rec.count === tblBefore.rec.count + 1 &&
-        tblRecSample.peak >= 0.5 && tblRecSample.rec.phase === 'idle' && tblRecSample.rec.level === 0 &&
+        tblRecSample.peak === 1 && tblRecSample.rec.phase === 'idle' && tblRecSample.rec.level === 0 &&
         !tblRecSample.viewChanged && !tblRecSample.mapMoved &&
-        Math.hypot(tblRecSample.tbl.calib.x, tblRecSample.tbl.calib.z) < 0.05 && Math.abs(tblRecSample.tbl.rigYaw) < 0.05,
-      `calib (${tblBefore.tbl.calib.x.toFixed(2)},${tblBefore.tbl.calib.z.toFixed(2)})->(${tblRecSample.tbl.calib.x.toFixed(2)},${tblRecSample.tbl.calib.z.toFixed(2)}), rigYaw ${tblBefore.tbl.rigYaw.toFixed(2)}->${tblRecSample.tbl.rigYaw.toFixed(2)}, peak=${tblRecSample.peak.toFixed(2)}`,
+        Math.hypot(tblRecSample.tbl.calib.x, tblRecSample.tbl.calib.z) < 0.05 && Math.abs(tblRecSample.tbl.rigYaw) < 0.05 &&
+        Boolean(tblRecSample.latched) && tblRecSample.latched.z < -0.95 && Math.abs(tblRecSample.latched.x) < 0.15,
+      `calib (${tblBefore.tbl.calib.x.toFixed(2)},${tblBefore.tbl.calib.z.toFixed(2)})->(${tblRecSample.tbl.calib.x.toFixed(2)},${tblRecSample.tbl.calib.z.toFixed(2)}), rigYaw ${tblBefore.tbl.rigYaw.toFixed(2)}->${tblRecSample.tbl.rigYaw.toFixed(2)}, peak=${tblRecSample.peak.toFixed(2)}, latched=${JSON.stringify(tblRecSample.latched)}`,
     );
     await press(page, 'left', 'y-button');
     await until(async () => (await cabState(page)).view === 'cab' && (await cabState(page)).mapSwitch.phase === 'idle', 4000);
@@ -9240,54 +9281,82 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
       JSON.stringify(corrLog),
     );
 
-    // Rendered amber pip check + stereo draw budget while pip is lit (exact same pose: Cruise vs Full inside corridor).
+    // Rendered amber pip check with Full grip HELD in BOTH uncapped (open space) and capped (inside corridor) states,
+    // plus matched stereo draw-call comparison proving 0 extra draw calls when lit.
     const GAUGE_LOOK = { ...CAB_HEAD, yaw: -0.42, pitch: -0.32 };
     await setHead(page, GAUGE_LOOK, 4);
-    await placeLive(page, 22.0, 20.0, 0);
-    await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('squeeze', 0));
-    await xrFrames(page, 10);
+    await placeLive(page, 10.0, 20.0, 0);
+    await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('squeeze', 1));
+    await xrFrames(page, 12);
     await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
     await xrFrames(page, 4);
-    const pipOffState = await q2(page, () => window.__MOUTHLIFE_QUEST__.lampState);
-    const capBox = await eyeBox(page, await facingRing(page, pipOffState.halos['jewel-cap'].centre, 0.0062 * 1.15, 12), 0);
+    const pipOffState = await q2(page, () => ({ lamps: window.__MOUTHLIFE_QUEST__.lampState, ts: window.__MOUTHLIFE_QUEST__.tightSpaceState, tier: window.__MOUTHLIFE_QUEST__.input.tier }));
+    const capBoxOff = await eyeBox(page, await facingRing(page, pipOffState.lamps.halos['jewel-cap'].centre, 0.0062 * 1.15, 12), 0);
     const pipOffPng = await shoot(page, 'q3c-cap-off');
-    await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
-    await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('squeeze', 1));
+    await q2(page, () => {
+      window.__MOUTHLIFE_IWER__.stereoEnabled = true;
+    });
+    await xrFrames(page, 4);
+    const pipBudgetOff = await budgetNow(page);
+    await q2(page, () => {
+      window.__MOUTHLIFE_IWER__.stereoEnabled = false;
+    });
+
+    // Move into tight corridor WITH Full grip STILL HELD -> pip lights amber, 0 extra draw calls!
+    await placeLive(page, 22.0, 20.0, 0);
     await xrFrames(page, 14);
     await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
     await xrFrames(page, 4);
-    const pipOnState = await q2(page, () => window.__MOUTHLIFE_QUEST__.lampState);
+    const pipOnState = await q2(page, () => ({ lamps: window.__MOUTHLIFE_QUEST__.lampState, ts: window.__MOUTHLIFE_QUEST__.tightSpaceState, tier: window.__MOUTHLIFE_QUEST__.input.tier }));
+    const capBoxOn = await eyeBox(page, await facingRing(page, pipOnState.lamps.halos['jewel-cap'].centre, 0.0062 * 1.15, 12), 0);
     const pipOnPng = await shoot(page, 'q3c-cap-on');
     await q2(page, () => {
       window.__MOUTHLIFE_IWER__.stereoEnabled = true;
     });
     await xrFrames(page, 4);
-    const pipBudget = await budgetNow(page);
+    const pipBudgetOn = await budgetNow(page);
     await q2(page, () => {
       window.__MOUTHLIFE_IWER__.stereoEnabled = false;
     });
     await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('squeeze', 0));
     const pipOffImg = await rgba(page, pipOffPng);
     const pipOnImg = await rgba(page, pipOnPng);
-    const pipDiff = diffIn(pipOffImg, pipOnImg, capBox, 40);
+    const wBox = Math.min(Math.round(capBoxOff.x1 - capBoxOff.x0), Math.round(capBoxOn.x1 - capBoxOn.x0));
+    const hBox = Math.min(Math.round(capBoxOff.y1 - capBoxOff.y0), Math.round(capBoxOn.y1 - capBoxOn.y0));
+    const x0Off = Math.floor(capBoxOff.x0);
+    const y0Off = Math.floor(capBoxOff.y0);
+    const x0On = Math.floor(capBoxOn.x0);
+    const y0On = Math.floor(capBoxOn.y0);
+    let pipDiffMax = 0;
+    let pipChanged = 0;
     let amberDeltaPx = 0;
     let amberCoreBefore = 0;
     let amberCoreAfter = 0;
-    eachPx(pipOnImg, capBox, (_x, _y, i) => {
-      const dr = pipOnImg.d[i] - pipOffImg.d[i];
-      const dg = pipOnImg.d[i + 1] - pipOffImg.d[i + 1];
-      const db = pipOnImg.d[i + 2] - pipOffImg.d[i + 2];
-      if (dr >= 25 && dg >= 12 && dr > dg && dg > db + 8) amberDeltaPx++;
-      if (pipOffImg.d[i] >= 160 && pipOffImg.d[i + 1] >= 80 && pipOffImg.d[i] - pipOffImg.d[i + 2] >= 60) amberCoreBefore++;
-      if (pipOnImg.d[i] >= 160 && pipOnImg.d[i + 1] >= 80 && pipOnImg.d[i] - pipOnImg.d[i + 2] >= 60) amberCoreAfter++;
-    });
+    for (let dy = 0; dy < hBox; dy++) {
+      for (let dx = 0; dx < wBox; dx++) {
+        const iOff = ((y0Off + dy) * pipOffImg.w + (x0Off + dx)) * 4;
+        const iOn = ((y0On + dy) * pipOnImg.w + (x0On + dx)) * 4;
+        const dr = pipOnImg.d[iOn] - pipOffImg.d[iOff];
+        const dg = pipOnImg.d[iOn + 1] - pipOffImg.d[iOff + 1];
+        const db = pipOnImg.d[iOn + 2] - pipOffImg.d[iOff + 2];
+        const mag = Math.abs(dr) + Math.abs(dg) + Math.abs(db);
+        if (mag > pipDiffMax) pipDiffMax = mag;
+        if (mag >= 40) pipChanged++;
+        if (dr >= 25 && dg >= 12 && dr > dg && dg > db + 8) amberDeltaPx++;
+        if (pipOffImg.d[iOff] >= 160 && pipOffImg.d[iOff + 1] >= 80 && pipOffImg.d[iOff] - pipOffImg.d[iOff + 2] >= 60) amberCoreBefore++;
+        if (pipOnImg.d[iOn] >= 160 && pipOnImg.d[iOn + 1] >= 80 && pipOnImg.d[iOn] - pipOnImg.d[iOn + 2] >= 60) amberCoreAfter++;
+      }
+    }
     check(
-      `${label}: speed-cap amber pip lights on screen inside tight space (0 extra draw calls; stereo within budget)`,
-      capBox.inView && pipOffState.colors['jewel-cap'] !== 0xf59e0b && pipOnState.colors['jewel-cap'] === 0xf59e0b &&
-        pipOnState.halos['jewel-cap'].strength > 0.5 && pipDiff.max >= 200 && pipDiff.count >= 10 &&
-        amberDeltaPx >= 8 && amberCoreBefore === 0 && amberCoreAfter >= 2 &&
-        pipBudget.calls <= BUDGET_MAX.calls && pipBudget.triangles <= BUDGET_MAX.triangles,
-      `box=${Math.round(capBox.x1 - capBox.x0)}x${Math.round(capBox.y1 - capBox.y0)}, diffMax=${pipDiff.max}, changed=${pipDiff.count}, amberDelta=${amberDeltaPx}, core=${amberCoreBefore}->${amberCoreAfter}, halo=${pipOnState.halos['jewel-cap'].strength.toFixed(2)}, stereo=${pipBudget.calls} calls / ${pipBudget.triangles} tris`,
+      `${label}: speed-cap amber pip lights on screen with Full held in both uncapped and capped states (0 extra stereo calls)`,
+      capBoxOff.inView && capBoxOn.inView &&
+        pipOffState.tier === 'full' && !pipOffState.ts.capActive &&
+        pipOnState.tier === 'full' && pipOnState.ts.capActive &&
+        pipOffState.lamps.colors['jewel-cap'] !== 0xf59e0b && pipOffState.lamps.halos['jewel-cap'].strength === 0 &&
+        pipOnState.lamps.colors['jewel-cap'] === 0xf59e0b && pipOnState.lamps.halos['jewel-cap'].strength > 0.5 &&
+        pipDiffMax >= 200 && pipChanged >= 10 && amberDeltaPx >= 6 && amberCoreBefore === 0 && amberCoreAfter >= 2 &&
+        pipBudgetOn.calls === pipBudgetOff.calls && pipBudgetOn.calls <= BUDGET_MAX.calls && pipBudgetOn.triangles <= BUDGET_MAX.triangles,
+      `box=${wBox}x${hBox}, diffMax=${pipDiffMax}, changed=${pipChanged}, amberDelta=${amberDeltaPx}, core=${amberCoreBefore}->${amberCoreAfter}, calls=${pipBudgetOff.calls}->${pipBudgetOn.calls} (tris ${pipBudgetOn.triangles})`,
     );
     await setHead(page, CAB_HEAD);
 
@@ -9370,14 +9439,27 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
       `status="${afterRefuse.status}", exited=${afterRefuse.life.exited}, zipping=${afterRefuse.sim.zipping}`,
     );
 
-    // Re-enter VR (Cycle 1): same sessionId, preserved heading, in-flight zip finishes with exactly 1 arrival!
+    // Re-enter VR (Cycle 1) starting blurred with head displaced -> move head while blurred -> become visible:
+    // proves initial calibration is NOT consumed during blurred startup, and in-flight zip lands at exact (33.8, 10.5)!
+    await setHead(page, { x: 0.35, y: 1.48, z: -0.25, yaw: 0.5, pitch: 0 }, 0);
+    await dev(page, () => window.__MOUTHLIFE_IWER__.updateVisibilityState('visible-blurred'));
     const xrBeforeRe1 = (await hook(page)).xrFrames;
     await page.locator('#quest-enter-vr').click();
+    await waitFor(
+      page,
+      (n) => window.__MOUTHLIFE_QUEST__.presenting && window.__MOUTHLIFE_QUEST__.xrFrames > n + 4,
+      xrBeforeRe1,
+      `${label}: cycle 1 entered blurred`,
+    );
+    const blurredRe1 = await q2(page, () => ({ life: window.__MOUTHLIFE_QUEST__.sessionLifeState, sim: window.__MOUTHLIFE_QUEST__.sim }));
+    // Move head to neutral pose WHILE still blurred, then return visibility to visible.
+    await setHead(page, CAB_HEAD, 3);
+    await dev(page, () => window.__MOUTHLIFE_IWER__.updateVisibilityState('visible'));
     const reentered1 = await waitFor(
       page,
-      (n) => window.__MOUTHLIFE_QUEST__.presenting && window.__MOUTHLIFE_QUEST__.xrFrames > n + 3 && !window.__MOUTHLIFE_QUEST__.sim.paused,
-      xrBeforeRe1,
-      `${label}: cycle 1 re-entered`,
+      () => window.__MOUTHLIFE_QUEST__.presenting && !window.__MOUTHLIFE_QUEST__.sim.paused,
+      null,
+      `${label}: cycle 1 visible and unpaused`,
     );
     const landed1 = await until(async () => !(await sim(page)).zipping, 4000);
     await xrFrames(page, 6);
@@ -9389,14 +9471,23 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
       life: window.__MOUTHLIFE_QUEST__.sessionLifeState,
     }));
     check(
-      `${label}: cycle 1 re-entry keeps cab view, sessionId & heading, and finishes the in-flight zip with exactly 1 landing`,
-      reentered1 && landed1 && afterLand1.view === 'cab' && afterLand1.sessionId === zipExitSnap.sessionId &&
+      `${label}: cycle 1 blurred re-entry defers calibration until visible, keeps cab view/sessionId/heading, and lands zip at exact (33.8, 10.5) with 1 arrival`,
+      blurredRe1.life.paused && blurredRe1.life.blurred && blurredRe1.sim.zipping &&
+        reentered1 && landed1 && afterLand1.view === 'cab' && afterLand1.sessionId === zipExitSnap.sessionId &&
         !afterLand1.life.exited && Math.abs(afterLand1.cab.heading - zipExitSnap.heading) < 1e-6 &&
-        afterLand1.sim.probe.x > 33.0 && afterLand1.cab.arrivalCount === zipExitSnap.arrivals + 1,
-      `sid ${zipExitSnap.sessionId}->${afterLand1.sessionId}, heading ${zipExitSnap.heading.toFixed(3)}->${afterLand1.cab.heading.toFixed(3)}, x=${afterLand1.sim.probe.x.toFixed(2)}, arrivals ${zipExitSnap.arrivals}->${afterLand1.cab.arrivalCount}`,
+        afterLand1.cab.lean < 0.03 &&
+        Math.abs(afterLand1.cab.calib.x) < 0.05 && Math.abs(afterLand1.cab.calib.z) < 0.05 &&
+        Math.abs(afterLand1.sim.probe.x - 33.8) <= 0.15 && Math.abs(afterLand1.sim.probe.z - 10.5) <= 0.15 &&
+        afterLand1.cab.arrivalCount === zipExitSnap.arrivals + 1,
+      `sid ${zipExitSnap.sessionId}->${afterLand1.sessionId}, calib=(${afterLand1.cab.calib.x.toFixed(2)},${afterLand1.cab.calib.z.toFixed(2)}), lean=${afterLand1.cab.lean.toFixed(3)}, pos=(${afterLand1.sim.probe.x.toFixed(2)},${afterLand1.sim.probe.z.toFixed(2)}), arrivals ${zipExitSnap.arrivals}->${afterLand1.cab.arrivalCount}`,
     );
 
     // 5b. Exit & re-entry Cycle 2 (same page): cross real mission:complete award boundary after an exit+re-entry!
+    const readPersistedSave = (p) =>
+      q2(p, () => {
+        const key = Object.keys(window.localStorage).find((k) => k.startsWith('mouthlife_quest_') && k.includes('save'));
+        return key ? { key, raw: JSON.parse(window.localStorage.getItem(key) ?? 'null') } : null;
+      });
     await page.evaluate(driverSource());
     const cart = await autopilotCartridge(page);
     await q2(page, () => {
@@ -9413,7 +9504,7 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
     }, { cart });
     const midClean = await until(async () => (await sim(page)).districtClean[0] >= 0.45, 90000);
     const snap2 = await page.evaluate(() => {
-      window.__questDriver.stop();
+      window.__questDriver.pause();
       const q = window.__MOUTHLIFE_QUEST__;
       const snap = {
         sessionId: q.sessionId,
@@ -9441,20 +9532,21 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
       xrBeforeRe2,
       `${label}: cycle 2 re-entered`,
     );
-    await q2(page, ({ cart }) => {
-      window.__questDriver.sweep(cart, 0, { scrub: true, full: true });
-    }, { cart });
+    await q2(page, () => window.__questDriver.resume());
     const won1 = await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.report)) !== null, 180000);
     await q2(page, () => window.__questDriver.stop());
     await xrFrames(page, 4);
+    const persisted1 = await readPersistedSave(page);
     interruptedSave = await q2(page, () => ({
       before: null,
       after: window.__MOUTHLIFE_QUEST__.save,
+      persisted: null,
       report: window.__MOUTHLIFE_QUEST__.report,
       completeCount: window.__MOUTHLIFE_QUEST__.events.filter((e) => e.type === 'mission:complete').length,
       sessionId: window.__MOUTHLIFE_QUEST__.sessionId,
     }));
     interruptedSave.before = saveBefore1;
+    interruptedSave.persisted = persisted1;
     check(
       `${label}: cycle 2 exit+re-entry keeps same sessionId and crosses real mission:complete exactly once`,
       midClean && exited2 && parked2.life.exited && parked2.sim.simSec === parked2a && parked2.report === null &&
@@ -9487,36 +9579,47 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
       const won2 = await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.report)) !== null, 180000);
       await q2(page, () => window.__questDriver.stop());
       await xrFrames(page, 4);
+      const persisted2 = await q2(page, () => {
+        const key = Object.keys(window.localStorage).find((k) => k.startsWith('mouthlife_quest_') && k.includes('save'));
+        return key ? { key, raw: JSON.parse(window.localStorage.getItem(key) ?? 'null') } : null;
+      });
       const base = await q2(page, () => ({
         after: window.__MOUTHLIFE_QUEST__.save,
         report: window.__MOUTHLIFE_QUEST__.report,
         completeCount: window.__MOUTHLIFE_QUEST__.events.filter((e) => e.type === 'mission:complete').length,
       }));
-      const dInt = {
-        ions: interruptedSave.after.fluorideIons - interruptedSave.before.fluorideIons,
-        stamps: interruptedSave.after.totalBrushStamps - interruptedSave.before.totalBrushStamps,
-        clears: interruptedSave.after.worlds.world_1.timesCleared - interruptedSave.before.worlds.world_1.timesCleared,
-        w1Done: interruptedSave.after.worlds.world_1.completed,
-        w2Open: interruptedSave.after.worlds.world_2.unlocked,
-      };
-      const dBase = {
-        ions: base.after.fluorideIons - saveBefore2.fluorideIons,
-        stamps: base.after.totalBrushStamps - saveBefore2.totalBrushStamps,
-        clears: base.after.worlds.world_1.timesCleared - saveBefore2.worlds.world_1.timesCleared,
-        w1Done: base.after.worlds.world_1.completed,
-        w2Open: base.after.worlds.world_2.unlocked,
-      };
+      const p1 = interruptedSave.persisted?.raw;
+      const p2 = persisted2?.raw;
+      const dInt = p1
+        ? {
+            ions: p1.fluorideIons - interruptedSave.before.fluorideIons,
+            stamps: p1.totalBrushStamps - interruptedSave.before.totalBrushStamps,
+            clears: p1.worlds.world_1.timesCleared - interruptedSave.before.worlds.world_1.timesCleared,
+            w1Done: p1.worlds.world_1.completed,
+            w2Open: p1.worlds.world_2.unlocked,
+          }
+        : null;
+      const dBase = p2
+        ? {
+            ions: p2.fluorideIons - saveBefore2.fluorideIons,
+            stamps: p2.totalBrushStamps - saveBefore2.totalBrushStamps,
+            clears: p2.worlds.world_1.timesCleared - saveBefore2.worlds.world_1.timesCleared,
+            w1Done: p2.worlds.world_1.completed,
+            w2Open: p2.worlds.world_2.unlocked,
+          }
+        : null;
       check(
-        `${label}: persisted Quest save delta across exit+re-entry matches uninterrupted baseline (no lost or doubled award)`,
-        won2 && base.completeCount === 1 &&
+        `${label}: reloaded localStorage Quest save delta across exit+re-entry matches uninterrupted baseline exactly (no lost or doubled award)`,
+        won2 && base.completeCount === 1 && Boolean(dInt && dBase) &&
+          p1.fluorideIons === interruptedSave.after.fluorideIons && p2.fluorideIons === base.after.fluorideIons &&
           dInt.ions === interruptedSave.report.breakdown.ionsEarned &&
           dBase.ions === base.report.breakdown.ionsEarned &&
-          Math.abs(dInt.ions - dBase.ions) <= 1 &&
+          dInt.ions === dBase.ions &&
           dInt.stamps === dBase.stamps && dInt.stamps === 1 &&
           dInt.clears === dBase.clears && dInt.clears === 1 &&
           dInt.w1Done === dBase.w1Done && dInt.w1Done === true &&
           dInt.w2Open === dBase.w2Open && dInt.w2Open === true,
-        `interrupted=${JSON.stringify(dInt)} (earned ${interruptedSave.report.breakdown.ionsEarned}) vs uninterrupted=${JSON.stringify(dBase)} (earned ${base.report?.breakdown?.ionsEarned})`,
+        `key=${interruptedSave.persisted?.key}, interrupted=${JSON.stringify(dInt)} (earned ${interruptedSave.report.breakdown.ionsEarned}) vs uninterrupted=${JSON.stringify(dBase)} (earned ${base.report?.breakdown?.ionsEarned})`,
       );
       await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
       await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label} baseline: ends`);

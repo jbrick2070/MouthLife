@@ -17,7 +17,15 @@ import {
   type TableCalibration,
   type Vec3,
 } from '../src/quest/rig';
-import { BLURRED_PAUSE_LINE, exitedStatus, RecenterFade, reentryView, SessionLife } from '../src/quest/sessionLife';
+import {
+  BLURRED_PAUSE_LINE,
+  exitedStatus,
+  RecenterFade,
+  reentryView,
+  SessionLife,
+  sessionLifePauseReasons,
+  sessionLifeSnapshot,
+} from '../src/quest/sessionLife';
 
 const pad = (axes: number[] = [0, 0, 0, 0], down: number[] = []): PadLike => ({
   axes,
@@ -34,7 +42,7 @@ describe('Q3c.1 SessionLife pause state machine', () => {
 
     life.onStartRequest();
     expect(life.isPaused).toBe(true);
-    expect(life.pauseReasons).toEqual(['starting']);
+    expect(sessionLifePauseReasons(life)).toEqual(['starting']);
 
     life.onSessionCreated('visible');
     expect(life.isPaused).toBe(true);
@@ -42,14 +50,15 @@ describe('Q3c.1 SessionLife pause state machine', () => {
 
     life.onSessionReady();
     expect(life.isPaused).toBe(true);
-    expect(life.pauseReasons).toEqual(['awaiting-pose']);
+    expect(sessionLifePauseReasons(life)).toEqual(['awaiting-pose']);
     expect(life.onPresentingFrame(false)).toBe(false); // no viewer pose yet
     expect(life.isPaused).toBe(true);
 
     // First visible frame with a viewer pose unparks the run.
     expect(life.onPresentingFrame(true)).toBe(true);
     expect(life.isPaused).toBe(false);
-    expect(life.pauseReasons).toEqual([]);
+    expect(sessionLifePauseReasons(life)).toEqual([]);
+    expect(sessionLifeSnapshot(life).paused).toBe(false);
   });
 
   it('pauses on visible-blurred (with dash pause notice) and hidden (no dash notice), resumes cleanly on visible', () => {
@@ -85,7 +94,7 @@ describe('Q3c.1 SessionLife pause state machine', () => {
     life.onSessionEnd();
     expect(life.isExited).toBe(true);
     expect(life.isPaused).toBe(true);
-    expect(life.pauseReasons).toEqual(['exited']);
+    expect(sessionLifePauseReasons(life)).toEqual(['exited']);
 
     // Second requestSession fails: run stays parked (not lost or resumed).
     life.onStartRequest();
@@ -93,7 +102,7 @@ describe('Q3c.1 SessionLife pause state machine', () => {
     life.onStartFailed();
     expect(life.isExited).toBe(true);
     expect(life.isPaused).toBe(true);
-    expect(life.pauseReasons).toEqual(['exited']);
+    expect(sessionLifePauseReasons(life)).toEqual(['exited']);
 
     // Retry succeeds, starting blurred: stays paused until visible + pose.
     life.onStartRequest();
@@ -154,6 +163,24 @@ describe('Q3c.1 RecenterFade (150 ms comfort fade without Y)', () => {
     const openAt = levels.findIndex((l) => l === 0);
     expect((openAt + 1) * dt).toBeGreaterThanOrEqual(MAP_FADE_SEC - 1e-9);
     expect((openAt + 1) * dt).toBeLessThanOrEqual(MAP_FADE_SEC + dt + 1e-9);
+  });
+
+  it('stays closed across a >150 ms tracking gap (calibrated=false) until the calibrated pose is drawn once', () => {
+    const fade = new RecenterFade();
+    fade.trigger();
+    const dt = 1 / 60;
+    // 18 frames = 300 ms (> 2x MAP_FADE_SEC) with no viewer pose: fade MUST remain fully closed at 1.
+    for (let i = 0; i < 18; i++) {
+      expect(fade.frame(dt, false)).toBe(1);
+      expect(fade.phase).toBe('closed');
+    }
+    // Tracking returns and calibrates: first calibrated frame draws fully covered at 1, then eases open.
+    expect(fade.frame(dt, true)).toBe(1);
+    expect(fade.phase).toBe('closed');
+    const next = fade.frame(dt, true);
+    expect(next).toBeLessThan(1);
+    expect(next).toBeGreaterThan(0.8);
+    expect(fade.phase).toBe('in');
   });
 });
 
@@ -276,5 +303,50 @@ describe('Q3c.1 Neutral gate across pause/resume with absent controllers', () =>
     expect(cmds[0].moveX).toBeGreaterThan(0);
     expect(cmds[0].scrubHeld).toBe(true);
     expect(cmds.filter((c) => c.fireFlossRequested)).toHaveLength(1);
+  });
+
+  it('gates keyboard snap keys until BOTH Z and C return to neutral (Astra repro: hold Z across resume, press C)', () => {
+    const input = new QuestInput();
+    input.setView('cab');
+    const mk = (snapLeft: boolean, snapRight: boolean): InputSample => ({
+      left: null,
+      right: null,
+      keys: { ...NO_KEYS, snapLeft, snapRight },
+      head: null,
+      boardCentre: CENTRE,
+      aim: null,
+      cabHeading: 0,
+    });
+
+    // Hold Z before and across pause/resume.
+    input.sampleFrame(mk(true, false));
+    input.takeViewActions();
+    input.pause();
+    input.resume();
+    input.holdUntilNeutral();
+
+    // Frame 1: Z still held -> neutralWait has 'snap', no turn.
+    input.sampleFrame(mk(true, false));
+    expect(input.neutralWait).toContain('snap');
+    expect(input.takeViewActions().snap).toBe(0);
+
+    // Frame 2: press C while Z is STILL held -> must stay gated (snap === 0)!
+    input.sampleFrame(mk(true, true));
+    expect(input.neutralWait).toContain('snap');
+    expect(input.takeViewActions().snap).toBe(0);
+
+    // Frame 3: release Z while keeping C held -> still not returned to neutral!
+    input.sampleFrame(mk(false, true));
+    expect(input.neutralWait).toContain('snap');
+    expect(input.takeViewActions().snap).toBe(0);
+
+    // Frame 4: release both -> neutral gate clears cleanly with no phantom snap.
+    input.sampleFrame(mk(false, false));
+    expect(input.neutralWait).not.toContain('snap');
+    expect(input.takeViewActions().snap).toBe(0);
+
+    // Frame 5: fresh press of C now turns cab cleanly!
+    input.sampleFrame(mk(false, true));
+    expect(input.takeViewActions().snap).toBe(1);
   });
 });

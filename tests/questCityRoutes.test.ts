@@ -12,11 +12,12 @@ import { playableBounds, sampleTerrainHeight } from '../src/engine/physics/Colli
 import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { WorldSession } from '../src/engine/sim/WorldSession';
 import { CellFlag, type WorldCartridge } from '../src/engine/types';
+import { AIM_REACH_M, aimWalls, flossStepCommand, reticleFor, type AimRay } from '../src/quest/cockpit/reticle';
 import { TightSpaceDetector } from '../src/quest/cockpit/tightSpace';
 import { type SpeedTier } from '../src/quest/input/mapping';
 import { QuestInput, XR_BUTTON, type PadLike } from '../src/quest/input/QuestInput';
 import { QUEST_FIXED_DT } from '../src/quest/loop';
-import { wrapAngle } from '../src/quest/rig';
+import { CAB_METRES_PER_UNIT, wrapAngle } from '../src/quest/rig';
 import { modeFor } from '../src/quest/stage/QuestStage';
 import { FUTURE_CITY } from '../src/quest/testCity';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
@@ -47,37 +48,39 @@ interface WallSlideSpec {
   start: { x: number; z: number };
   heading: number;
   wallKind: 'interior' | 'gum';
+  /** Which world axis is normal to the wall face (blocked motion), so tests prove real wall contact. */
+  normalAxis: 'x' | 'z';
 }
 
 /** Deterministic open-acid & wall-sliding segment per city (every wall is a real collision wall in that cartridge). */
 const CITY_SEGMENTS: Record<string, { openStart: { x: number; z: number }; slide: WallSlideSpec }> = {
   world_1: {
     openStart: { x: 10, z: 16 },
-    slide: { segment: 'central divider west face (x=30.59)', start: { x: 29.85, z: 19.2 }, heading: -Math.PI / 4, wallKind: 'interior' },
+    slide: { segment: 'central divider west face (x=30.59)', start: { x: 29.85, z: 19.2 }, heading: -Math.PI / 4, wallKind: 'interior', normalAxis: 'x' },
   },
   world_2: {
     openStart: { x: 54, z: 16 },
-    slide: { segment: 'east divider east face (x=43.41)', start: { x: 44.15, z: 22.0 }, heading: (-3 * Math.PI) / 4, wallKind: 'interior' },
+    slide: { segment: 'east divider east face (x=43.41)', start: { x: 44.15, z: 22.0 }, heading: (-3 * Math.PI) / 4, wallKind: 'interior', normalAxis: 'x' },
   },
   world_3: {
     openStart: { x: 26, z: 21 },
-    slide: { segment: 'crossing wall south face (z=15.66)', start: { x: 20.0, z: 16.4 }, heading: -Math.PI / 4, wallKind: 'interior' },
+    slide: { segment: 'crossing wall south face (z=15.66)', start: { x: 20.0, z: 16.4 }, heading: -Math.PI / 4, wallKind: 'interior', normalAxis: 'z' },
   },
   world_4: {
     openStart: { x: 12, z: 22 },
-    slide: { segment: 'shore wall south face (z=17.91)', start: { x: 22.0, z: 18.65 }, heading: -Math.PI / 4, wallKind: 'interior' },
+    slide: { segment: 'shore wall south face (z=17.91)', start: { x: 22.0, z: 18.65 }, heading: -Math.PI / 4, wallKind: 'interior', normalAxis: 'z' },
   },
   world_5: {
     openStart: { x: 52, z: 10 },
-    slide: { segment: 'core east wall east face (x=43.0)', start: { x: 43.75, z: 18.0 }, heading: (-3 * Math.PI) / 4, wallKind: 'interior' },
+    slide: { segment: 'core east wall east face (x=43.0)', start: { x: 43.75, z: 18.0 }, heading: (-3 * Math.PI) / 4, wallKind: 'interior', normalAxis: 'x' },
   },
   pulp_rescue: {
     openStart: { x: 10, z: 16 },
-    slide: { segment: 'north gum boundary (z=4.0)', start: { x: 10.0, z: 4.75 }, heading: -Math.PI / 4, wallKind: 'gum' },
+    slide: { segment: 'north gum boundary (z=4.0)', start: { x: 10.0, z: 4.75 }, heading: -Math.PI / 4, wallKind: 'gum', normalAxis: 'z' },
   },
   future_city: {
     openStart: { x: 12, z: 20 },
-    slide: { segment: 'north gum boundary (z=5.0)', start: { x: 12.0, z: 5.75 }, heading: -Math.PI / 4, wallKind: 'gum' },
+    slide: { segment: 'north gum boundary (z=5.0)', start: { x: 12.0, z: 5.75 }, heading: -Math.PI / 4, wallKind: 'gum', normalAxis: 'z' },
   },
 };
 
@@ -89,10 +92,16 @@ function placeProbe(s: WorldSession, x: number, z: number): void {
   p.prevProbeZ = z;
 }
 
-/** Cab input driver that steers along real 30-degree snap headings and cab-frame stick inputs. */
+/**
+ * Cab input driver wired through the EXACT production cab controls (`QuestInput`, 30-degree snap headings,
+ * `TightSpaceDetector`, 6 m `reticleFor` ray aim, and `flossStepCommand` step validation).
+ * Never injects arbitrary world aim coordinates: non-zip Floss casts always send `flossAim: null`, relying
+ * strictly on production smart-aim / probe facing just like `src/quest/main.ts`.
+ */
 class CabPilot {
   readonly input = new QuestInput();
   readonly tight: TightSpaceDetector;
+  readonly walls;
   heading: number;
   private snapRest = false;
   private flossPulse = false;
@@ -106,13 +115,14 @@ class CabPilot {
     this.heading = initialHeading;
     this.input.setCabHeading(this.heading);
     this.tight = TightSpaceDetector.forCartridge(cartridge);
+    this.walls = aimWalls(cartridge);
   }
 
-  /** Steps `session` by one QUEST_FIXED_DT steering toward `target` (or stopping if null). */
+  /** Steps `session` by one QUEST_FIXED_DT using production cab reticle + flossStepCommand. */
   stepToward(
     session: WorldSession,
     target: { x: number; z: number } | null,
-    opts: { scrub?: boolean; floss?: boolean; surge?: boolean; aim?: { x: number; z: number } | null } = {},
+    opts: { scrub?: boolean; floss?: boolean; surge?: boolean; pointRayAt?: { x: number; z: number } | null } = {},
   ): void {
     const pos = session.probePos;
     let stickX = 0;
@@ -148,6 +158,31 @@ class CabPilot {
       }
     }
 
+    // Production cab right-controller ray (from seat height ~1.0 m above probe to street target, 6 m reach).
+    let ray: AimRay | null = null;
+    if (opts.pointRayAt) {
+      const origin = { x: pos.x, y: session.probeY + 1.0, z: pos.z };
+      const ty = sampleTerrainHeight(session.cartridge, opts.pointRayAt.x, opts.pointRayAt.z);
+      const rdx = opts.pointRayAt.x - origin.x;
+      const rdy = ty - origin.y;
+      const rdz = opts.pointRayAt.z - origin.z;
+      const rLen = Math.hypot(rdx, rdy, rdz);
+      if (rLen > 1e-4) {
+        ray = { origin, direction: { x: rdx / rLen, y: rdy / rLen, z: rdz / rLen } };
+      }
+    }
+    const ret = reticleFor({
+      cartridge: session.cartridge,
+      walls: this.walls,
+      ray,
+      reach: AIM_REACH_M / CAB_METRES_PER_UNIT,
+      probe: pos,
+      flossCooldown: session.flossCooldown,
+      zipping: session.probeZip !== null,
+    });
+    const flossAim = ret.shown ? ret.aim : null;
+    const flossDest = ret.shown ? ret.dest : null;
+
     const leftDown = this.full ? [XR_BUTTON.squeeze] : [];
     const rightDown: number[] = [];
     if (opts.scrub) rightDown.push(XR_BUTTON.trigger);
@@ -171,7 +206,9 @@ class CabPilot {
       keys: null,
       head: null,
       boardCentre: { x: session.cartridge.worldWidth / 2, y: 0, z: session.cartridge.worldDepth / 2 },
-      aim: opts.aim ?? null,
+      aim: ret.aim,
+      flossAim,
+      flossDest,
       cabHeading: this.heading,
     });
     const acts = this.input.takeViewActions();
@@ -179,7 +216,14 @@ class CabPilot {
       this.heading = wrapAngle(this.heading + acts.snap * SNAP_RAD);
       this.input.setCabHeading(this.heading);
     }
-    session.step(QUEST_FIXED_DT, this.input.command(QUEST_FIXED_DT));
+    const step = flossStepCommand(this.input.command(QUEST_FIXED_DT), this.input.firedFlossDest, {
+      cartridge: session.cartridge,
+      probe: pos,
+      flossCooldown: session.flossCooldown,
+      zipping: session.probeZip !== null,
+      knockedBack: false,
+    });
+    session.step(QUEST_FIXED_DT, step.command);
   }
 }
 
@@ -552,13 +596,16 @@ function driveCityToWin(cartridge: WorldCartridge, tier: SpeedTier, maxSimSec: n
 
     let target: { x: number; z: number } | null = null;
     let floss = false;
-    let aim: { x: number; z: number } | null = null;
+    let pointRayAt: { x: number; z: number } | null = null;
     let scrub = true;
+    const nearArmor =
+      cartridge.epsDomes?.some((d) => room.inRoom(d.cx, d.cz) && Math.hypot(d.cx - pos.x, d.cz - pos.z) <= 8.0 && session.grid.isEpsArmoredAt(d.cx, d.cz)) ?? false;
     const surge =
       session.surgeMeter >= SURGE_MAX &&
-      (cartridge.id === 'pulp_rescue'
-        ? dirtyCountNear(session, pos.x, pos.z, 8.5) >= 20
-        : dirtyCountNear(session, pos.x, pos.z, 7.5) >= 45 || session.chemistry.getStephanTimerSec() > 0 || sweepIdx >= roomSweep.length);
+      (nearArmor ||
+        (cartridge.id === 'pulp_rescue'
+          ? dirtyCountNear(session, pos.x, pos.z, 8.5) >= 20
+          : dirtyCountNear(session, pos.x, pos.z, 7.5) >= 45 || session.chemistry.getStephanTimerSec() > 0 || sweepIdx >= roomSweep.length));
 
     if (nudgeTicks > 0 && nudgeTarget) {
       nudgeTicks--;
@@ -573,7 +620,12 @@ function driveCityToWin(cartridge: WorldCartridge, tier: SpeedTier, maxSimSec: n
         target = beacon.pos;
       }
 
-      // 1. Armored EPS domes in this room (World 5): slice center & flanking armored cells open with Floss.
+      const nearAlleyMouth = cartridge.interdentalAlleys.some(
+        (a) => Math.hypot(pos.x - a.endpointA.x, pos.z - a.endpointA.z) < 2.4 || Math.hypot(pos.x - a.endpointB.x, pos.z - a.endpointB.z) < 2.4,
+      );
+
+      // 1. Armored EPS domes in this room (World 5): steer toward each armored point so probeFacingRad aligns,
+      //    then fire production cab Floss with NO explicit world aim (`flossAim: null`, smart-aim / facing).
       if (!target && !room.crystalsOnly && cartridge.epsDomes) {
         let armorPt: { x: number; z: number } | null = null;
         for (const d of cartridge.epsDomes) {
@@ -594,9 +646,10 @@ function driveCityToWin(cartridge: WorldCartridge, tier: SpeedTier, maxSimSec: n
         }
         if (armorPt) {
           target = armorPt;
-          if (Math.hypot(pos.x - armorPt.x, pos.z - armorPt.z) <= 3.6 && session.flossCooldown <= 0) {
+          const dist = Math.hypot(pos.x - armorPt.x, pos.z - armorPt.z);
+          const aligned = dist > 0.2 && Math.abs(wrapAngle(Math.atan2(armorPt.z - pos.z, armorPt.x - pos.x) - session.probeFacingRad)) < 0.25;
+          if (dist <= 3.6 && aligned && !nearAlleyMouth && session.flossCooldown <= 0) {
             floss = true;
-            aim = armorPt;
           }
         }
       }
@@ -614,21 +667,19 @@ function driveCityToWin(cartridge: WorldCartridge, tier: SpeedTier, maxSimSec: n
         }
       }
 
-      // 3. Intact sugar crystals in this room: shatter with Floss (in Pulp Rescue, snipe in passing without detouring off lanes).
+      // 3. Intact sugar crystals in this room: shatter with production cab Floss (`flossAim: null`, smart-aim).
       if (!target && cartridge.id !== 'pulp_rescue') {
         const crystal = session.sucroseCrystals.find((c) => c.intact && room.inRoom(c.pos.x, c.pos.z));
         if (crystal) {
           target = crystal.pos;
-          if (Math.hypot(pos.x - crystal.pos.x, pos.z - crystal.pos.z) <= 3.4 && session.flossCooldown <= 0) {
+          if (Math.hypot(pos.x - crystal.pos.x, pos.z - crystal.pos.z) <= 3.4 && !nearAlleyMouth && session.flossCooldown <= 0) {
             floss = true;
-            aim = { ...crystal.pos };
           }
         }
-      } else if (cartridge.id === 'pulp_rescue' && session.flossCooldown <= 0) {
+      } else if (cartridge.id === 'pulp_rescue' && !nearAlleyMouth && session.flossCooldown <= 0) {
         const nearCrystal = session.sucroseCrystals.find((c) => c.intact && Math.hypot(pos.x - c.pos.x, pos.z - c.pos.z) <= 3.8);
         if (nearCrystal) {
           floss = true;
-          aim = { ...nearCrystal.pos };
         }
       }
 
@@ -685,19 +736,19 @@ function driveCityToWin(cartridge: WorldCartridge, tier: SpeedTier, maxSimSec: n
         }
       }
 
-      // 7. Room finished -> move to exit alley mouth and Floss-zip to the next room!
+      // 7. Room finished -> move to exit alley mouth, point the 6 m reticle ray at the far mouth, and Floss-zip!
       if (!target && room.exitZip) {
         target = room.exitZip.entry;
         scrub = false;
         if (Math.hypot(pos.x - room.exitZip.entry.x, pos.z - room.exitZip.entry.z) <= 1.2 && session.flossCooldown <= 0) {
           floss = true;
-          aim = room.exitZip.exit;
+          pointRayAt = room.exitZip.exit;
         }
       }
     }
 
     if (target) target = steerAroundObstacle(cartridge, pos, target);
-    pilot.stepToward(session, target, { scrub, floss, surge, aim });
+    pilot.stepToward(session, target, { scrub, floss, surge, pointRayAt });
   }
 
   return {
@@ -738,13 +789,15 @@ describe('Q3c.4 per-city timed mechanics and Gentle completion check', () => {
       expect(spec, `missing segment spec for ${id}`).toBeDefined();
 
       for (const tier of TIERS) {
+        let acidSpeed = 0;
         // A) Sideways sweep in a real acid pool with real QuestInput + TightSpaceDetector.
         {
           const session = new WorldSession(new EventBus());
           session.loadCartridge(cartridge, createDefaultSave(), mode);
           session.mutans = [];
           placeProbe(session, spec.openStart.x, spec.openStart.z);
-          session.acidPools.push({ id: 9001, pos: { ...spec.openStart }, radius: 12, remainingSec: 60 });
+          const pool = { id: 9001, pos: { ...spec.openStart }, radius: 12, remainingSec: 60 };
+          session.acidPools.push(pool);
           const input = new QuestInput();
           input.drive.base = tier === 'gentle' ? 'gentle' : 'cruise';
           input.setView('cab');
@@ -752,18 +805,25 @@ describe('Q3c.4 per-city timed mechanics and Gentle completion check', () => {
           input.resetTightSpace(tight.reset(session.probePos));
           const left = pad([0, 0, 1, 0], tier === 'full' ? [XR_BUTTON.squeeze] : []); // full right strafe
           const right = pad([0, 0, 0, 0], [XR_BUTTON.trigger]);
+          const settledSpeeds: number[] = [];
+          let inAcidStart = false;
           for (let i = 0; i < 30; i++) {
             input.setTightSpace(tight.update(session.probePos));
             input.sampleFrame({ left, right, keys: null, head: null, boardCentre: { x: cartridge.worldWidth / 2, y: 0, z: cartridge.worldDepth / 2 }, aim: null, cabHeading: -Math.PI / 2 });
             session.step(QUEST_FIXED_DT, input.command(QUEST_FIXED_DT));
+            if (i === 15) inAcidStart = Math.hypot(session.probePos.x - pool.pos.x, session.probePos.z - pool.pos.z) <= pool.radius;
+            if (i >= 15) settledSpeeds.push(session.probeSpeed);
           }
+          const inAcidEnd = Math.hypot(session.probePos.x - pool.pos.x, session.probePos.z - pool.pos.z) <= pool.radius;
+          acidSpeed = Math.min(...settledSpeeds);
+          expect(inAcidStart && inAcidEnd, `${id} tier=${tier}: probe must remain inside acid pool across settled window`).toBe(true);
           expect(
-            session.probeSpeed,
-            `${id} (${mode}) tier=${tier} segment="open acid strafe" t=${session.getElapsedSec().toFixed(2)}s measured=${session.probeSpeed.toFixed(3)} u/s`,
+            acidSpeed,
+            `${id} (${mode}) tier=${tier} segment="open acid strafe" t=${session.getElapsedSec().toFixed(2)}s measured=${acidSpeed.toFixed(3)} u/s`,
           ).toBeGreaterThanOrEqual(PROBE_SWEEP_SPEED_THRESHOLD);
         }
 
-        // B) Wall-sliding sweep at 45 degrees along a real collision wall in this city.
+        // B) Wall-sliding sweep at 45 degrees along a real collision wall in this city (proving normal blockage + tangent slide).
         {
           const session = new WorldSession(new EventBus());
           session.loadCartridge(cartridge, createDefaultSave(), mode);
@@ -776,16 +836,28 @@ describe('Q3c.4 per-city timed mechanics and Gentle completion check', () => {
           input.resetTightSpace(tight.reset(session.probePos));
           const left = pad([0, 0, 0, -1], tier === 'full' ? [XR_BUTTON.squeeze] : []);
           const right = pad([0, 0, 0, 0], [XR_BUTTON.trigger]);
+          let winStart = { x: 0, z: 0 };
+          const settledSpeeds: number[] = [];
           for (let i = 0; i < 30; i++) {
             input.setTightSpace(tight.update(session.probePos));
             input.sampleFrame({ left, right, keys: null, head: null, boardCentre: { x: cartridge.worldWidth / 2, y: 0, z: cartridge.worldDepth / 2 }, aim: null, cabHeading: spec.slide.heading });
             session.step(QUEST_FIXED_DT, input.command(QUEST_FIXED_DT));
+            if (i === 15) winStart = { ...session.probePos };
+            if (i >= 16) settledSpeeds.push(session.probeSpeed);
           }
+          const winEnd = session.probePos;
+          const dx = Math.abs(winEnd.x - winStart.x);
+          const dz = Math.abs(winEnd.z - winStart.z);
+          const normalTravel = spec.slide.normalAxis === 'x' ? dx : dz;
+          const tangentTravel = spec.slide.normalAxis === 'x' ? dz : dx;
+          const wallSpeed = Math.min(...settledSpeeds);
+          expect(normalTravel, `${id} tier=${tier}: wall must block normal motion (${spec.slide.segment})`).toBeLessThan(0.05);
+          expect(tangentTravel, `${id} tier=${tier}: probe must slide positively along wall (${spec.slide.segment})`).toBeGreaterThan(0.5);
           expect(
-            session.probeSpeed,
-            `${id} (${mode}) tier=${tier} segment="wall slide: ${spec.slide.segment}" t=${session.getElapsedSec().toFixed(2)}s measured=${session.probeSpeed.toFixed(3)} u/s`,
+            wallSpeed,
+            `${id} (${mode}) tier=${tier} segment="wall slide: ${spec.slide.segment}" t=${session.getElapsedSec().toFixed(2)}s measured=${wallSpeed.toFixed(3)} u/s`,
           ).toBeGreaterThanOrEqual(PROBE_SWEEP_SPEED_THRESHOLD);
-          ledger.push(`${id.padEnd(11)} ${tier.padEnd(6)} wall=${spec.slide.wallKind.padEnd(8)} speed=${session.probeSpeed.toFixed(2)} u/s (${spec.slide.segment})`);
+          ledger.push(`${id.padEnd(11)} ${tier.padEnd(6)} acid=${acidSpeed.toFixed(2)} u/s  wall=${spec.slide.wallKind.padEnd(8)} slide=${wallSpeed.toFixed(2)} u/s (n=${normalTravel.toFixed(3)}, t=${tangentTravel.toFixed(2)}, ${spec.slide.segment})`);
         }
       }
     }
@@ -839,10 +911,10 @@ describe('Q3c.4 per-city timed mechanics and Gentle completion check', () => {
         const crystal = session.sucroseCrystals.find((c) => c.intact && room.inRoom(c.pos.x, c.pos.z));
         if (crystal) {
           const inRange = Math.hypot(pos.x - crystal.pos.x, pos.z - crystal.pos.z) <= 3.4 && session.flossCooldown <= 0;
-          pilot.stepToward(session, crystal.pos, { scrub: true, floss: inRange, aim: inRange ? crystal.pos : null });
+          pilot.stepToward(session, crystal.pos, { scrub: true, floss: inRange });
         } else if (room.exitZip) {
           const near = Math.hypot(pos.x - room.exitZip.entry.x, pos.z - room.exitZip.entry.z) <= 1.2 && session.flossCooldown <= 0;
-          pilot.stepToward(session, room.exitZip.entry, { scrub: false, floss: near, aim: near ? room.exitZip.exit : null });
+          pilot.stepToward(session, room.exitZip.entry, { scrub: false, floss: near, pointRayAt: near ? room.exitZip.exit : null });
         }
       }
       expect(shattered, `world_3 tier=${tier}: shattered all 4 sugar crystals`).toBe(cartridge.sucroseSpawns.length);
