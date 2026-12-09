@@ -624,6 +624,7 @@ function syncPause(): void {
 function onReferenceSpaceReset(): void {
   if (TEST_HOOKS) recenterCount++;
   recenterFade.trigger();
+  input.releaseAll();
   if (viewSwitch.view === 'cab') {
     cab.needsCalib = true;
     cab.eyeY = null;
@@ -1455,10 +1456,14 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         panel.place(panelPlacement(fit.table, city.skylineBox ? cartridgeToRoom(fit, city.skylineBox.max).y : null));
       }
     }
+    const calibPending = presenting && (inCab ? cab.needsCalib : tablePose.needsCalib);
     // Input: the controllers in a session (transformed against the already-calibrated rig), keyboard always.
-    const pads: Controllers = presenting
-      ? readControllers(frame, refSpace, city, viewer)
-      : { left: null, right: null, head: null, aim: null, ray: null, viewer: null };
+    // While reset/entry calibration is still pending (e.g. a tracking gap with null viewer pose), defer
+    // pose-dependent input so stale rig transforms or TableSteer's fallback bearing are never latched.
+    const pads: Controllers =
+      presenting && !calibPending
+        ? readControllers(frame, refSpace, city, viewer)
+        : { left: null, right: null, head: null, aim: null, ray: null, viewer: viewer ? viewer.calib : null };
     // Q3c.1: resume from startup/exit only once the new session is ready, visible, and has a pose.
     // syncPause() resets the loop clock (0 steps on this first frame) and engages the neutral gate.
     if (presenting && life.onPresentingFrame(pads.viewer !== null)) {
@@ -1466,7 +1471,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       panelClock = PANEL_REFRESH_SEC;
     }
     const v = pads.viewer;
-    cab.lean = inCab && v ? Math.hypot(v.x - cab.calib.x, v.y - cab.calib.y, v.z - cab.calib.z) : 0;
+    cab.lean = inCab && v && !calibPending ? Math.hypot(v.x - cab.calib.x, v.y - cab.calib.y, v.z - cab.calib.z) : 0;
     // The cab aims with the right controller's ray on the street; a floss press carries that aim only
     // when the reticle showed where it zips (else none, and the sim's smart aim decides).
     let aim = pads.aim;
@@ -1493,7 +1498,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     }
     // At the table, forward is the head's (or the preview camera's) bearing to the board.
     const head = presenting ? pads.head : toVec(previewCam().getWorldPosition(eye));
-    clock.sample({ left: pads.left, right: pads.right, keys: keyboard.levels(), head, boardCentre, aim, flossAim, flossDest, cabHeading: cab.heading });
+    if (!calibPending) {
+      clock.sample({ left: pads.left, right: pads.right, keys: keyboard.levels(), head, boardCentre, aim, flossAim, flossDest, cabHeading: cab.heading });
+    }
     // View actions, once a frame: a snap turns the cab about the seat; Y (M) starts the map switch,
     // and from then on every held control must come back to rest before it acts.
     const acts = input.takeViewActions();

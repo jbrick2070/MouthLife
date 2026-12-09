@@ -1716,7 +1716,7 @@ function checkBuildFiles(dir, { hookExpected }) {
     'hideRim', 'g3Bubbles', 'setBubblesHiddenForTest',
     'g3Batch', 'g3Hover', 'g3Bulbs', 'g3Crumbs', 'g3Shadows', 'g3Stars', 'g3KerbHalos', 'g3Motes', 'wakeRings',
     'omitBatchObject', 'omittedBatchId', 'batchTriangles', 'drawnCrumbs', 'drawnMotes', 'future_city',
-    'failNextSession', 'holdViewerPose', 'sessionLifeState', 'sessionLifeSnapshot', 'sessionLifePauseReasons', 'recenterState', 'tablePoseState', 'tightSpaceState', 'mountCorridorFixture',
+    'failNextSession', 'holdViewerPose', 'sessionLifeState', 'sessionLifeSnapshot', 'sessionLifePauseReasons', 'awaiting-pose', 'recenterState', 'tablePoseState', 'tightSpaceState', 'mountCorridorFixture',
   ];
   const testHits = (text) => TEST_ONLY_NAMES.filter((name) => text.includes(name));
   const withTestOnly = files.filter((f) => testHits(bytes[f] ?? '').length > 0);
@@ -1724,6 +1724,12 @@ function checkBuildFiles(dir, { hookExpected }) {
     `${BUILD.dir}/: test-only code (exact literal list, ${TEST_ONLY_NAMES.length} names) ${hookExpected ? 'present' : 'absent'}`,
     hookExpected ? withTestOnly.length > 0 : withTestOnly.length === 0,
     withTestOnly.map((f) => `${f}: ${testHits(bytes[f]).join(',')}`).join(' '),
+  );
+  const withDiagLiteral = files.filter((f) => (bytes[f] ?? '').includes('awaiting-pose'));
+  check(
+    `${BUILD.dir}/: session-life diagnostic literal ('awaiting-pose') ${hookExpected ? 'present' : 'absent'}`,
+    hookExpected ? withDiagLiteral.length > 0 : withDiagLiteral.length === 0,
+    withDiagLiteral.join(' '),
   );
   const web = new Set(readdirSync(join(ROOT, 'public')));
   const copied = files.filter((f) => !f.includes('/') && web.has(f));
@@ -9067,31 +9073,58 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
       `lean ${cabBeforeRec.cab.lean.toFixed(3)}->${cabRecSample.cab.lean.toFixed(3)}, count ${cabBeforeRec.rec.count}->${cabRecSample.rec.count}, peak=${cabRecSample.peak.toFixed(2)}, minClearM=${minRecClearM.toFixed(3)}, lastClearM=${lastDrawn?.clearM?.toFixed(3)}, viewChanged=${cabRecSample.viewChanged}`,
     );
 
-    // Tracking gap (>200 ms null getViewerPose) during recenter: fade MUST stay closed at 1 until tracking returns and calibrates.
+    // Tracking gap (>200 ms null getViewerPose) during recenter: fade MUST stay closed at 1 until tracking returns and calibrates,
+    // and every drawn frame from tracking recovery onward must honor the >= 0.80 m terrain floor.
     await setHead(page, { x: 0.3, y: 1.5, z: -0.2, yaw: 0.45, pitch: 0 }, 5);
     await q2(page, () => window.__MOUTHLIFE_QUEST__.holdViewerPose(true));
     await dev(page, () => window.__MOUTHLIFE_IWER__.recenter());
     await page.waitForTimeout(260);
-    const duringGap = await q2(page, () => ({ rec: window.__MOUTHLIFE_QUEST__.recenterState, overlay: window.__MOUTHLIFE_QUEST__.cab.overlay }));
+    const duringGap = await q2(page, () => ({
+      rec: window.__MOUTHLIFE_QUEST__.recenterState,
+      overlay: window.__MOUTHLIFE_QUEST__.cab.overlay,
+      drawnStart: window.__MOUTHLIFE_QUEST__.cab.drawnEyes.length,
+    }));
     await q2(page, () => window.__MOUTHLIFE_QUEST__.holdViewerPose(false));
     const gapOpened = await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.recenterState)).phase === 'idle', 3000);
+    await xrFrames(page, 6);
     const afterGap = await q2(page, () => ({ rec: window.__MOUTHLIFE_QUEST__.recenterState, cab: window.__MOUTHLIFE_QUEST__.cab }));
-    const gapLastClear = afterGap.cab.drawnEyes[afterGap.cab.drawnEyes.length - 1]?.clearM ?? 0;
+    const gapDrawn = afterGap.cab.drawnEyes.slice(duringGap.drawnStart);
+    const gapMinClear = gapDrawn.length > 0 ? Math.min(...gapDrawn.map((d) => d.clearM)) : 0;
     check(
-      `${label}: recenter fade stays closed at 1 across a 260 ms tracking gap (>150 ms) and opens cleanly once calibrated`,
+      `${label}: recenter fade stays closed at 1 across a 260 ms tracking gap (>150 ms) and keeps >= 0.80 m floor on every recovery frame`,
       duringGap.rec.phase === 'closed' && duringGap.rec.level === 1 && duringGap.overlay.fade === 1 &&
-        gapOpened && afterGap.rec.level === 0 && afterGap.cab.lean < 0.03 && gapLastClear >= 0.8 - 1e-3,
-      `duringGap=${JSON.stringify(duringGap)}, opened=${gapOpened}, afterLean=${afterGap.cab.lean.toFixed(3)}, clearM=${gapLastClear.toFixed(3)}`,
+        gapOpened && afterGap.rec.level === 0 && afterGap.cab.lean < 0.03 &&
+        gapDrawn.length > 5 && gapMinClear >= 0.8 - 1e-3,
+      `duringGap=${JSON.stringify({ rec: duringGap.rec, fade: duringGap.overlay.fade })}, opened=${gapOpened}, afterLean=${afterGap.cab.lean.toFixed(3)}, recoveryFrames=${gapDrawn.length}, minClearM=${gapMinClear.toFixed(3)}`,
     );
 
-    // Table recenter with UNHELD sim: switch to table from a displaced, turned head so tablePose.calib captures it,
-    // then recenter() while pushing left stick forward on the reset frame to prove input uses the recalibrated rig.
+    // Table recenter with UNHELD sim AND stick held across a null-pose tracking gap:
+    // First establish a sideways (west) fallback bearing before reset, then recenter with null pose while pushing forward:
+    // input MUST defer during the gap (latchedForward === null) and latch exact north {x:0, z:-1} on tracking recovery!
     await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
     await setHead(page, { x: 0.45, y: 1.42, z: -0.35, yaw: 0.55, pitch: 0 }, 5);
     await press(page, 'left', 'y-button');
     await until(async () => (await cabState(page)).view === 'table' && (await cabState(page)).mapSwitch.phase === 'idle', 4000);
     await xrFrames(page, 6);
+    // Walk/turn east of the board and push stick once so TableSteer's internal fallback `last` is west (-1, 0), not north!
+    await setHead(page, { x: 2.0, y: 1.5, z: -0.7, yaw: 1.57, pitch: 0 }, 4);
+    await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, -1));
+    await xrFrames(page, 4);
+    const preResetLatched = (await q2(page, () => window.__MOUTHLIFE_QUEST__.input)).latchedForward;
+    await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, 0));
+    await xrFrames(page, 3);
     const tblBefore = await q2(page, () => ({ rec: window.__MOUTHLIFE_QUEST__.recenterState, tbl: window.__MOUTHLIFE_QUEST__.tablePoseState }));
+    // Trigger recenter with a 180 ms tracking gap while holding stick forward continuously across recovery!
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.holdViewerPose(true));
+    await dev(page, () => {
+      window.__MOUTHLIFE_IWER__.recenter();
+      window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, -1);
+    });
+    await page.waitForTimeout(180);
+    const tblDuringGap = await q2(page, () => ({
+      rec: window.__MOUTHLIFE_QUEST__.recenterState,
+      latched: window.__MOUTHLIFE_QUEST__.input.latchedForward,
+    }));
     const tblRecSample = await page.evaluate(
       () =>
         new Promise((resolve) => {
@@ -9099,9 +9132,7 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
           let viewChanged = false;
           let mapMoved = false;
           let frames = 0;
-          window.__MOUTHLIFE_IWER__.recenter();
-          // Push left stick forward on the reset frame itself: must latch the NEW recalibrated forward bearing (north, z < -0.95), not the old rotated rig!
-          window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, -1);
+          window.__MOUTHLIFE_QUEST__.holdViewerPose(false);
           const tick = () => {
             const q = window.__MOUTHLIFE_QUEST__;
             const r = q.recenterState;
@@ -9122,20 +9153,24 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
     );
     await xrFrames(page, 4);
     check(
-      `${label}: table recenter via IWER recenter() updates table calibration & rigYaw under fade (peak 1) without changing view, and reset-frame stick latches the recalibrated bearing`,
+      `${label}: table recenter defers stick across a null-pose gap (no stale west latch), updates calib & rigYaw under fade (peak 1), and latches exact north on recovery`,
       Math.hypot(tblBefore.tbl.calib.x, tblBefore.tbl.calib.z) > 0.3 && Math.abs(tblBefore.tbl.rigYaw) > 0.4 &&
+        Boolean(preResetLatched) && Math.abs(preResetLatched.x) > 0.4 &&
+        tblDuringGap.rec.phase === 'closed' && tblDuringGap.rec.level === 1 && tblDuringGap.latched === null &&
         tblRecSample.rec.count === tblBefore.rec.count + 1 &&
         tblRecSample.peak === 1 && tblRecSample.rec.phase === 'idle' && tblRecSample.rec.level === 0 &&
         !tblRecSample.viewChanged && !tblRecSample.mapMoved &&
         Math.hypot(tblRecSample.tbl.calib.x, tblRecSample.tbl.calib.z) < 0.05 && Math.abs(tblRecSample.tbl.rigYaw) < 0.05 &&
         Boolean(tblRecSample.latched) && tblRecSample.latched.z < -0.95 && Math.abs(tblRecSample.latched.x) < 0.15,
-      `calib (${tblBefore.tbl.calib.x.toFixed(2)},${tblBefore.tbl.calib.z.toFixed(2)})->(${tblRecSample.tbl.calib.x.toFixed(2)},${tblRecSample.tbl.calib.z.toFixed(2)}), rigYaw ${tblBefore.tbl.rigYaw.toFixed(2)}->${tblRecSample.tbl.rigYaw.toFixed(2)}, peak=${tblRecSample.peak.toFixed(2)}, latched=${JSON.stringify(tblRecSample.latched)}`,
+      `preLatched=${JSON.stringify(preResetLatched)}, gapLatched=${JSON.stringify(tblDuringGap.latched)}, calib (${tblBefore.tbl.calib.x.toFixed(2)},${tblBefore.tbl.calib.z.toFixed(2)})->(${tblRecSample.tbl.calib.x.toFixed(2)},${tblRecSample.tbl.calib.z.toFixed(2)}), rigYaw ${tblBefore.tbl.rigYaw.toFixed(2)}->${tblRecSample.tbl.rigYaw.toFixed(2)}, recoveredLatched=${JSON.stringify(tblRecSample.latched)}`,
     );
     await press(page, 'left', 'y-button');
     await until(async () => (await cabState(page)).view === 'cab' && (await cabState(page)).mapSwitch.phase === 'idle', 4000);
     await setHead(page, CAB_HEAD);
 
-    // 3. Real-input drive per tier (Gentle, Cruise, Full) in IWER.
+    // 3. Real-input drive per tier (Gentle, Cruise, Full) in IWER on a fresh run (no stray acid pools at (10,16)).
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.restartRun());
+    await xrFrames(page, 4);
     const tierSpeeds = {};
     for (const [tier, base, sq] of [
       ['gentle', 'gentle', 0],
@@ -9451,9 +9486,14 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
       xrBeforeRe1,
       `${label}: cycle 1 entered blurred`,
     );
-    const blurredRe1 = await q2(page, () => ({ life: window.__MOUTHLIFE_QUEST__.sessionLifeState, sim: window.__MOUTHLIFE_QUEST__.sim }));
+    const blurredRe1 = await q2(page, () => ({
+      life: window.__MOUTHLIFE_QUEST__.sessionLifeState,
+      sim: window.__MOUTHLIFE_QUEST__.sim,
+      drawnStart: window.__MOUTHLIFE_QUEST__.cab.drawnEyes.length,
+    }));
     // Move head to neutral pose WHILE still blurred, then return visibility to visible.
     await setHead(page, CAB_HEAD, 3);
+    const visDrawnStart = await q2(page, () => window.__MOUTHLIFE_QUEST__.cab.drawnEyes.length);
     await dev(page, () => window.__MOUTHLIFE_IWER__.updateVisibilityState('visible'));
     const reentered1 = await waitFor(
       page,
@@ -9470,16 +9510,19 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
       sim: window.__MOUTHLIFE_QUEST__.sim,
       life: window.__MOUTHLIFE_QUEST__.sessionLifeState,
     }));
+    const visDrawn = afterLand1.cab.drawnEyes.slice(visDrawnStart);
+    const visMinClear = visDrawn.length > 0 ? Math.min(...visDrawn.map((d) => d.clearM)) : 0;
     check(
-      `${label}: cycle 1 blurred re-entry defers calibration until visible, keeps cab view/sessionId/heading, and lands zip at exact (33.8, 10.5) with 1 arrival`,
+      `${label}: cycle 1 blurred re-entry defers calibration until visible, keeps >= 0.80 m floor on every visible frame, keeps cab view/sessionId/heading, and lands zip at exact (33.8, 10.5) with 1 arrival`,
       blurredRe1.life.paused && blurredRe1.life.blurred && blurredRe1.sim.zipping &&
         reentered1 && landed1 && afterLand1.view === 'cab' && afterLand1.sessionId === zipExitSnap.sessionId &&
         !afterLand1.life.exited && Math.abs(afterLand1.cab.heading - zipExitSnap.heading) < 1e-6 &&
         afterLand1.cab.lean < 0.03 &&
+        visDrawn.length > 5 && visMinClear >= 0.8 - 1e-3 &&
         Math.abs(afterLand1.cab.calib.x) < 0.05 && Math.abs(afterLand1.cab.calib.z) < 0.05 &&
         Math.abs(afterLand1.sim.probe.x - 33.8) <= 0.15 && Math.abs(afterLand1.sim.probe.z - 10.5) <= 0.15 &&
         afterLand1.cab.arrivalCount === zipExitSnap.arrivals + 1,
-      `sid ${zipExitSnap.sessionId}->${afterLand1.sessionId}, calib=(${afterLand1.cab.calib.x.toFixed(2)},${afterLand1.cab.calib.z.toFixed(2)}), lean=${afterLand1.cab.lean.toFixed(3)}, pos=(${afterLand1.sim.probe.x.toFixed(2)},${afterLand1.sim.probe.z.toFixed(2)}), arrivals ${zipExitSnap.arrivals}->${afterLand1.cab.arrivalCount}`,
+      `sid ${zipExitSnap.sessionId}->${afterLand1.sessionId}, calib=(${afterLand1.cab.calib.x.toFixed(2)},${afterLand1.cab.calib.z.toFixed(2)}), lean=${afterLand1.cab.lean.toFixed(3)}, visFrames=${visDrawn.length}, minClearM=${visMinClear.toFixed(3)}, pos=(${afterLand1.sim.probe.x.toFixed(2)},${afterLand1.sim.probe.z.toFixed(2)}), arrivals ${zipExitSnap.arrivals}->${afterLand1.cab.arrivalCount}`,
     );
 
     // 5b. Exit & re-entry Cycle 2 (same page): cross real mission:complete award boundary after an exit+re-entry!
