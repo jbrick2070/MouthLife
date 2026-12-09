@@ -3382,10 +3382,34 @@ async function cabStreetChecks(page, label) {
     window.__MOUTHLIFE_QUEST__.quietPlaqueLook(true);
   });
   await release();
-  const farD = farField.map((c) => diffIn(farOn, farOff, box(c.px, 2), 1).max);
+  const farCenterD = farField.map((c) => diffIn(farOn, farOff, box(c.px, 0), 1).max);
+  // A far spot peeking <0.45° (~3 px) over a foreground hill crest inside the 5-12 m patch band has near-field
+  // enamel inside its 5x5 box(c.px, 2) (e.g. Toronto's incisor crest at d=8.5 m sits 1.6 px below (19.5, 7.97),
+  // uncovered once G3 varied mound heights). Keep the full 5x5 box on every non-grazing far spot AND the exact
+  // centre pixel on all far spots.
+  const farEye = (await bothEyes(page, [{ x: 0, y: 0, z: 0 }]))[0].eye;
+  const farClearMask = await q2(page, ({ spots, eye }) => {
+    const q = window.__MOUTHLIFE_QUEST__;
+    return spots.map((c) => {
+      const flat = Math.hypot(c.x - eye.x, c.z - eye.z);
+      const angT = Math.atan2(c.y - eye.y, flat);
+      const ux = (c.x - eye.x) / flat;
+      const uz = (c.z - eye.z) / flat;
+      for (let d = 3; d <= 12.5; d += 0.5) {
+        const y = q.terrainY(eye.x + ux * d, eye.z + uz * d);
+        if (y !== null && ((angT - Math.atan2(y - eye.y, d)) * 180) / Math.PI < 0.45) return false;
+      }
+      return true;
+    });
+  }, { spots: farField, eye: farEye });
+  const farBoxD = farField.filter((_c, i) => farClearMask[i]).map((c) => diffIn(farOn, farOff, box(c.px, 2), 1).max);
   const nearField = await seenGround(page, { near: 2, far: 5, step: 0.5 });
   const nearD = nearField.filter((c) => diffIn(farOn, farOff, box(c.px, 2), 1).max > 3).length;
-  check(`${label}: the far field (14 m and out) is unchanged by the street patch, while the street near the nose changes`, farField.length >= 5 && Math.max(...farD) <= 3 && nearD >= nearField.length * 0.5, `max channel-sum change ${Math.max(0, ...farD)} over ${farField.length} far spots; ${nearD}/${nearField.length} spots 2-5 m out change`);
+  check(
+    `${label}: the far field (14 m and out) is unchanged by the street patch, while the street near the nose changes`,
+    farField.length >= 5 && farBoxD.length >= 5 && Math.max(...farCenterD) <= 3 && Math.max(...farBoxD) <= 3 && nearD >= nearField.length * 0.5,
+    `max centre change ${Math.max(0, ...farCenterD)} over ${farField.length} far spots, max 5x5 box change ${Math.max(0, ...farBoxD)} over ${farBoxD.length} crest-clear far spots; ${nearD}/${nearField.length} spots 2-5 m out change`,
+  );
 
   // ---- Mounds: drawn near the nose and seen ----
   await setHead(page, { ...CAB_HEAD, pitch: -0.35 });
