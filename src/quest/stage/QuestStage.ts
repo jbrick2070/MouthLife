@@ -558,6 +558,20 @@ export class QuestStage {
     this.syncDistrictSeals(nowSec, frame.reducedMotion);
 
     // 865-877: HYDRA-1 and the entities, and their soft contact shadows on the enamel.
+    // Under Reduce Motion, stop travel immediately on any already-live burst particles (e.g. a real seal burst
+    // emitted just before Reduce Motion was enabled) so nothing keeps flying after the toggle.
+    if (frame.reducedMotion) {
+      const slots = (this.entities as unknown as { particles: { active: boolean; ambient: boolean; still: boolean; vx: number; vy: number; vz: number }[] }).particles;
+      for (let i = 0; i < slots.length; i++) {
+        const p = slots[i];
+        if (p.active && !p.ambient && !p.still) {
+          p.vx = 0;
+          p.vy = 0;
+          p.vz = 0;
+          p.still = true;
+        }
+      }
+    }
     const xf = this.entityFrame;
     xf.dt = frameDt;
     xf.nowSec = nowSec;

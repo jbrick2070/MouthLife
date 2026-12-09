@@ -22,16 +22,18 @@ export const PROP_ROUTES: Readonly<Record<string, PropRoute>> = {
   // Toronto: east along the middle, zip through the premolar wall's north alley, then the south side of
   // the molar crevice's stubs to the far end.
   world_1: { points: [p(7.5, 16), p(27.5, 16), p(29.2, 10.5), p(34.8, 10.5), p(40, 20.5), p(57, 20.5)], zips: [2] },
-  // New Orleans: west from the spawn through the east gate before the north silk alley, round the middle
-  // ridge, zip the south silk alley, then west through the west gate toward the bayou crevice.
-  world_2: { points: [p(56.5, 16), p(48, 10), p(44.8, 10), p(39.2, 10), p(32, 8), p(26, 14), p(24.8, 22), p(19.2, 22), p(19, 19), p(16, 17)], zips: [2, 6] },
+  // New Orleans: west from the spawn through the north silk alley into district 1 (welcomed by the east gate
+  // right inside district 1), round the middle ridge, through the south silk alley into district 0 (welcomed by
+  // the west gate right inside district 0).
+  world_2: { points: [p(56.5, 16), p(48, 10), p(44.8, 10), p(39.2, 10), p(39.4, 14.5), p(37.5, 17.8), p(35.5, 23.5), p(25, 23.5), p(24.8, 22), p(19.2, 22), p(19.8, 18.0), p(15.2, 13.4)], zips: [2, 8] },
   // Tokyo: out from the spawn to the south half's street, west to the end, then back east to the far end.
   world_3: { points: [p(32, 21.5), p(32, 19.5), p(6, 19.5), p(58, 19.5)], zips: [] },
-  // Accra: the south shore street, west to east, clear of the shore wall and canoe with wide gate crossings.
-  world_4: { points: [p(7.5, 22.5), p(10, 19.6), p(28, 19.6), p(31.5, 22.5), p(34, 22.5), p(36, 19.6), p(40, 22), p(44, 22), p(48, 19.6), p(58, 19.6)], zips: [] },
-  // Aurora: west from spawn across the east border (x = 45) at z = 9.2, along the north ring, then diagonally
-  // across the west border (x = 19) near z = 10.2 and down the west deck.
-  world_5: { points: [p(56, 8.5), p(47.5, 9.5), p(43.5, 9.0), p(43, 7.4), p(20.2, 7.4), p(17.5, 11.0), p(12, 16), p(8, 22)], zips: [] },
+  // Accra: the south shore street, west to east, crossing border 0 right on x = 24 at (24, 20.8) and border 1
+  // right on x = 42 at (42, 21), keeping wide clearance from the canoe and shore wall.
+  world_4: { points: [p(7.5, 22.5), p(10, 19.6), p(19.0, 19.6), p(22.2, 22.3), p(25.8, 19.3), p(28, 19.6), p(38, 19.6), p(40, 22.25), p(44, 22.25), p(48, 19.6), p(58, 19.6)], zips: [] },
+  // Aurora: west from spawn crossing border 1 right on x = 45 at (45, 8.5), along the north ring, then crossing
+  // border 0 right on x = 19 at (19, 9.80) and down the west deck.
+  world_5: { points: [p(56, 8.5), p(42, 8.5), p(39, 7.4), p(23.8, 7.4), p(14.2, 12.2), p(12, 16), p(8, 22)], zips: [] },
   // Pulp Rescue: round the fissure vent's stubs and a loop of the crown.
   pulp_rescue: { points: [p(8, 16), p(11, 19.5), p(21, 19.5), p(25, 12), p(16, 8.5), p(8, 12)], zips: [] },
 };

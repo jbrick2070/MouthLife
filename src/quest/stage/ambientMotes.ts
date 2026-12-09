@@ -253,3 +253,31 @@ export function drawnMotes(motes: AmbientMotes, eye: { x: number; z: number }, n
   }
   return out;
 }
+
+const savedBubblesForTest = new WeakMap<AmbientMotes, Float32Array>();
+
+/**
+ * Test-only helper (tree-shaken out of shipping Quest builds when called only inside `if (TEST_HOOKS)`):
+ * hides or restores only the fresh-clean bubble slots while leaving all ambient motes visible at the same clock.
+ */
+export function setBubblesHiddenForTest(motes: AmbientMotes, hide: boolean): void {
+  const first = MOTE_CAP - BUBBLE_SLOTS;
+  if (hide) {
+    if (!savedBubblesForTest.has(motes)) {
+      const saved = new Float32Array(BUBBLE_SLOTS);
+      for (let k = 0; k < BUBBLE_SLOTS; k++) {
+        saved[k] = motes.kind.getY(first + k);
+        motes.kind.setY(first + k, -1e6);
+      }
+      savedBubblesForTest.set(motes, saved);
+      motes.kind.needsUpdate = true;
+    }
+  } else {
+    const saved = savedBubblesForTest.get(motes);
+    if (saved) {
+      for (let k = 0; k < BUBBLE_SLOTS; k++) motes.kind.setY(first + k, saved[k]);
+      savedBubblesForTest.delete(motes);
+      motes.kind.needsUpdate = true;
+    }
+  }
+}

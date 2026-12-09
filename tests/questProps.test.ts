@@ -331,7 +331,7 @@ describe('G3.2 placement', () => {
     }
   });
 
-  it('every campaign city places gates on its district crossings with distinct entered districts', () => {
+  it('every campaign city places gates on its district crossings with distinct entered districts and legal border positions', () => {
     const expected: Record<string, number[]> = {
       world_1: [1, 2],
       world_2: [0, 1],
@@ -341,9 +341,27 @@ describe('G3.2 placement', () => {
       pulp_rescue: [],
       future_city: [1],
     };
+    // Cities whose route drives across every district border place every gate right on the border (0.00 m);
+    // New Orleans crosses both walled borders via Floss alleys, so its gates stand strictly inside the entered
+    // district right past the alley exit (<= 5.0 m from the border).
+    const walledZipCities = new Set(['world_2']);
     for (const c of CITIES) {
-      const districts = placed.get(c.id)!.gates.map((g) => g.district).sort((a, b) => a - b);
+      const gates = placed.get(c.id)!.gates;
+      const districts = gates.map((g) => g.district).sort((a, b) => a - b);
       expect(districts, c.id).toEqual(expected[c.id]);
+      const borders = [];
+      for (let d = 0; d + 1 < c.districts.length; d++) borders.push(c.districts[d].bounds.maxX);
+      for (const g of gates) {
+        const bounds = c.districts[g.district].bounds;
+        const nearestBorder = Math.min(...borders.map((bx) => Math.abs(g.x - bx)));
+        if (walledZipCities.has(c.id)) {
+          expect(g.x, `${c.id} ${g.id} inside d${g.district}`).toBeGreaterThanOrEqual(bounds.minX - 1e-6);
+          expect(g.x, `${c.id} ${g.id} inside d${g.district}`).toBeLessThanOrEqual(bounds.maxX + 1e-6);
+          expect(nearestBorder, `${c.id} ${g.id} near border`).toBeLessThanOrEqual(5.0);
+        } else {
+          expect(nearestBorder, `${c.id} ${g.id} exact border`).toBeLessThan(0.01);
+        }
+      }
     }
   });
 });
@@ -590,6 +608,54 @@ describe('G3 QuestStage payoffs and city replacement', () => {
     // Mounting a new city clears prior-city fresh-clean bubbles immediately.
     stage.mount(PLAYABLE_CARTRIDGES.world_1, createDefaultSave());
     expect(drawnMotes(stage.motes, eye, 10.35).filter((p) => p.kind === 'bubble')).toHaveLength(0);
+    stage.dispose();
+  });
+
+  it('enabling Reduce Motion mid-seal immediately stops travel on already-live seal burst particles and purges seal glints', async () => {
+    const fetchLocal = (url: string) => {
+      const name = PROP_ASSET_NAMES.find((n) => url.includes(n) && !(n === 'kerb_lamp' && url.includes('kerb_lamp_bulb')))!;
+      const b = fileOf(name);
+      return Promise.resolve(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer);
+    };
+    await loadPropAssets(fetchLocal);
+    const stage = new QuestStage();
+    const toronto = PLAYABLE_CARTRIDGES.world_1;
+    const city = stage.mount(toronto, createDefaultSave());
+    const gate = city.props!.placed.gates[0];
+    const eye = { x: gate.x, y: 1.2, z: gate.z };
+    const step = (nowSec: number, reducedMotion: boolean) =>
+      stage.update({ frameDt: 0.016, nowSec, view: 'cab', eye, seat: { x: eye.x, z: eye.z, heading: 0 }, metresPerUnit: 1, reducedMotion });
+    step(10, false);
+    // Real district:sealed event under normal motion spawns 36 flying burst particles and starts seal glints.
+    city.session.sealedDistricts[gate.district] = true;
+    city.bus.emit('district:sealed', { districtIdx: gate.district, districtName: toronto.districts[gate.district].name, worldCleanRatio: 0.5 });
+    const slots = (stage.entities as unknown as { particles: { active: boolean; ambient: boolean; still: boolean; x: number; y: number; z: number }[] }).particles;
+    const snap = () => slots.map((p, i) => (p.active && !p.ambient ? { i, x: p.x, y: p.y, z: p.z, still: p.still } : null)).filter((x): x is { i: number; x: number; y: number; z: number; still: boolean } => x !== null);
+    const beforeNormal = snap();
+    expect(beforeNormal).toHaveLength(36);
+    step(10.016, false);
+    const afterNormal = snap();
+    const normalTravel = Math.max(...afterNormal.map((p) => {
+      const prev = beforeNormal.find((q) => q.i === p.i)!;
+      return Math.hypot(p.x - prev.x, p.y - prev.y, p.z - prev.z);
+    }));
+    expect(normalTravel).toBeGreaterThan(0.05);
+    expect(city.props!.live.filter((s) => s.group === 'glint').length).toBeGreaterThanOrEqual(1);
+    // Flip Reduce Motion ON on the next frame: every live burst particle freezes in place (0 m travel) and glints purge.
+    step(10.032, true);
+    const atRm = snap();
+    expect(atRm.length).toBe(36);
+    expect(atRm.every((p) => p.still)).toBe(true);
+    expect(city.props!.live.filter((s) => s.group === 'glint')).toHaveLength(0);
+    step(10.048, true);
+    step(10.064, true);
+    const afterRm = snap();
+    expect(afterRm.length).toBe(36);
+    const rmTravel = Math.max(...afterRm.map((p) => {
+      const prev = atRm.find((q) => q.i === p.i)!;
+      return Math.hypot(p.x - prev.x, p.y - prev.y, p.z - prev.z);
+    }));
+    expect(rmTravel).toBe(0);
     stage.dispose();
   });
 });

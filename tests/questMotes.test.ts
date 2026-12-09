@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { AmbientMotes, BUBBLE, BUBBLE_SLOTS, drawnMotes, MOTE_BOX_M, MOTE_CAP, MOTE_DEG, MOTE_GLOW, MOTE_HEIGHT_M, MOTE_PX, type MoteFrame } from '../src/quest/stage/ambientMotes';
+import { AmbientMotes, BUBBLE, BUBBLE_SLOTS, drawnMotes, MOTE_BOX_M, MOTE_CAP, MOTE_DEG, MOTE_GLOW, MOTE_HEIGHT_M, MOTE_PX, setBubblesHiddenForTest, type MoteFrame } from '../src/quest/stage/ambientMotes';
 
 // G3.3: the cab's ambient motes and fresh-clean bubbles (src/quest/stage/ambientMotes.ts): one draw of
 // at most MOTE_CAP points round the eye, in the cab only, none under Reduce Motion or at the table.
@@ -75,6 +75,18 @@ describe('G3.3 ambient motes', () => {
     expect(drawnMotes(m, { x: 20, z: 16 }, 40.3).filter((p) => p.kind === 'bubble').length).toBeGreaterThan(0);
     m.resetBubbles();
     expect(drawnMotes(m, { x: 20, z: 16 }, 40.3).filter((p) => p.kind === 'bubble')).toHaveLength(0);
+    // Test-only bubble isolation hides only the bubble slots while keeping all ambient motes drawn at the same clock.
+    m.bubblesAt(20, 0, 17, 50, 1);
+    const beforeHide = drawnMotes(m, { x: 20, z: 16 }, 50.35);
+    expect(beforeHide.filter((p) => p.kind === 'mote')).toHaveLength(MOTE_CAP - BUBBLE_SLOTS);
+    expect(beforeHide.filter((p) => p.kind === 'bubble')).toHaveLength(BUBBLE.perPop);
+    setBubblesHiddenForTest(m, true);
+    const whileHidden = drawnMotes(m, { x: 20, z: 16 }, 50.35);
+    expect(whileHidden.filter((p) => p.kind === 'mote')).toHaveLength(MOTE_CAP - BUBBLE_SLOTS);
+    expect(whileHidden.filter((p) => p.kind === 'bubble')).toHaveLength(0);
+    setBubblesHiddenForTest(m, false);
+    const afterRestore = drawnMotes(m, { x: 20, z: 16 }, 50.35);
+    expect(afterRestore.filter((p) => p.kind === 'bubble')).toHaveLength(BUBBLE.perPop);
     m.dispose();
   });
 });

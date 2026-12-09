@@ -1699,7 +1699,8 @@ function checkBuildFiles(dir, { hookExpected }) {
     'cabSkyStars', 'cabSkyArt', 'cabSkyState', 'cabSkyStarList', 'oldSkyInCab', 'skyHaze', 'hazeState', 'setSkyDials',
     'skyBeacons', 'skyBeams', 'skyRibbon', 'skyLifeState', 'testLayers', 'beaconsOff', 'beaconState', 'gumBed',
     'gumMeshes', 'starSizesDeg', 'districtGlow', 'skyGlowState', 'propState', 'omitProp', 'sealFixture', 'setPlaqueCell',
-    'lightPoolLook', 'quietPlaqueLook', 'setStreetLookForTest', 'registerTestRoute', 'moteState', 'kerbHalosOff',
+    'lightPool', 'quietPlaque', 'lightPoolLook', 'quietPlaqueLook', 'setStreetLookForTest', 'registerTestRoute', 'moteState', 'kerbHalosOff',
+    'hideRim', 'g3Bubbles', 'setBubblesHiddenForTest',
     'g3Batch', 'g3Hover', 'g3Bulbs', 'g3Crumbs', 'g3Shadows', 'g3Stars', 'g3KerbHalos', 'g3Motes', 'wakeRings',
     'omitBatchObject', 'omittedBatchId', 'batchTriangles', 'drawnCrumbs', 'drawnMotes', 'future_city',
   ];
@@ -5881,7 +5882,7 @@ const LANDMARK_POSES = {
   world_1: { x: 15.5, z: 16, heading: 0.644 },
   world_2: { x: 17.9, z: 21.25, heading: -3.079 },
   world_3: { x: 24.5, z: 19.5, heading: 0.519 },
-  world_4: { x: 26, z: 19.6, heading: Math.atan2(25 - 19.6, 23.5 - 26) },
+  world_4: { x: 40.8, z: 22.25, heading: Math.atan2(26 - 22.25, 38.9 - 40.8) },
   world_5: { x: 14.89, z: 12.89, heading: 1.309 },
 };
 const LANDMARK_HEAD = { ...CAB_HEAD, pitch: 0.12 };
@@ -6311,7 +6312,7 @@ async function sealChecks(page, label) {
   const distinctBulbs = runs.every((r, i) => runs.every((q, j) => i === j || (r.bulb && q.bulb && flatDist(r.bulb, q.bulb) > 1)));
   check(
     `${label}: the seal's glints run lamp to lamp: at 0.1, 0.25 and 0.4 s the newest glint stands at an independently projected distinct lamp of the sealed district`,
-    runs.every((r) => r.owner && r.district === d && r.nearLamp) && new Set(owners).size === 3 && distinctBulbs && runs.filter((r) => r.inView).every((r) => r.px >= GLINT_FAR_PX) && runs.filter((r) => r.inView).length >= 2,
+    runs.every((r) => r.owner && r.district === d && r.nearLamp && r.inView && r.px >= GLINT_FAR_PX) && new Set(owners).size === 3 && distinctBulbs,
     runs.map((r) => `${r.k}: ${r.owner ?? 'none'} (d${r.district}) ${r.inView ? `${r.px} px` : 'out of view'}`).join('; '),
   );
   await q2(page, (d) => window.__MOUTHLIFE_QUEST__.sealFixture(d, false), d);
@@ -6438,7 +6439,7 @@ async function crumbChecks(page, label) {
     const crumbCells = new Set(psM.crumbs.map((k) => k.cell));
     const mCand = msM.drawn.find((m) => !crumbCells.has(m.cell) && flatDist(m, TORONTO_START) >= 3 && flatDist(m, TORONTO_START) <= 9 && m.x > TORONTO_START.x + 1);
     let mGlints = [];
-    let mMax01 = 0;
+    let mDistinctMint = [];
     let mLeft06 = -1;
     let mPx06 = -1;
     let mBurstCount = 0;
@@ -6466,7 +6467,23 @@ async function crumbChecks(page, label) {
       const mOff = await shotAfter(page, 'g3-mound-glint-0.1s-off', () => window.__MOUTHLIFE_QUEST__.hideLayer('g3Stars', true));
       await layerOn(page, 'g3Stars', true);
       const mPts = await eyePx(page, mGlints);
-      for (const mp of mPts) if (mp.inView) mMax01 = Math.max(mMax01, diffIn(mOn, mOff, box(mp, 24), 1).max);
+      // Verify at least 3 distinct projected glints (>= 8 px apart) each draw >= 120 max change in their own tight box with mint colour (not sugar-gold).
+      for (const mp of mPts) {
+        if (!mp.inView) continue;
+        let peak = 0;
+        let peakRgb = [0, 0, 0];
+        eachPx(mOn, box(mp, 10), (_x, _y, i) => {
+          const d = pxChange(mOn, mOff, i);
+          if (d > peak) {
+            peak = d;
+            peakRgb = [mOn.d[i], mOn.d[i + 1], mOn.d[i + 2]];
+          }
+        });
+        const isMint = peakRgb[1] >= 170 && peakRgb[2] >= 170 && peakRgb[2] >= peakRgb[0] - 30;
+        if (peak >= 120 && isMint && mDistinctMint.every((prev) => Math.hypot(prev.x - mp.x, prev.y - mp.y) >= 8)) {
+          mDistinctMint.push({ x: mp.x, y: mp.y, peak, rgb: peakRgb });
+        }
+      }
       await pinClock(page, T + 0.6);
       mLeft06 = (await propState(page)).stars.filter((s) => s.group === 'glint' && s.owner === `mound-${mCand.cell}`).length;
       const m06On = await shotAfter(page, 'g3-mound-glint-0.6s');
@@ -6478,9 +6495,9 @@ async function crumbChecks(page, label) {
     await layerOn(page, 'dash', true);
     await quietStreet(page, false);
     check(
-      `${label}: scrubbing a non-crumb mound pops one burst and shows >=3 mint glints (max change >=120 at +0.1 s), gone by +0.6 s`,
-      !!mCand && mBurstCount === 1 && mGlints.length >= 3 && mMax01 >= 120 && mLeft06 === 0 && mPx06 === 0,
-      mCand ? `mound cell ${mCand.cell}: bursts ${mBurstCount}, ${mGlints.length} glints at +0.1 s (max change ${mMax01}), at +0.6 s ${mLeft06} glints (${mPx06} px)` : 'no non-crumb mound found',
+      `${label}: scrubbing a non-crumb mound pops one burst and shows >=3 distinct visible mint glints (each >=120 change at +0.1 s), gone by +0.6 s`,
+      !!mCand && mBurstCount === 1 && mGlints.length >= 3 && mDistinctMint.length >= 3 && mLeft06 === 0 && mPx06 === 0,
+      mCand ? `mound cell ${mCand.cell}: bursts ${mBurstCount}, ${mDistinctMint.length}/${mGlints.length} distinct visible mint glints (${mDistinctMint.map((g) => `Δ${g.peak} rgb(${g.rgb.join(',')})`).join(', ')}), at +0.6 s ${mLeft06} glints (${mPx06} px)` : 'no non-crumb mound found',
     );
   }
   // Overlapping crumb + mound deduplication (Tokyo cell 8658): one burst, four sugar-gold glints, four bubbles — no duplication.
@@ -6899,7 +6916,7 @@ async function plaqueChecks(page, label) {
     // start's side first, then from the other sides, at a lower and then a higher look (a dome's shell
     // stands up from the street; from some sides a nearer dome or crown is in front of it).
     const cu = await q2(page, () => window.__MOUTHLIFE_QUEST__.closeUpState);
-    const rims0 = [...cu.rings.map((r) => ({ ...r, layer: 'rings' })), ...cu.domes.map((d) => ({ x: d.cx, z: d.cz, radius: d.radius, layer: 'domes' }))];
+    const rims0 = [...cu.rings.map((r, index) => ({ ...r, layer: 'rings', index })), ...cu.domes.map((d, index) => ({ x: d.cx, z: d.cz, radius: d.radius, layer: 'domes', index }))];
     const nearest = rims0.sort((p, q) => flatDist(p, s.probe) - flatDist(q, s.probe)).slice(0, 3);
     let found = null;
     for (const ring of nearest) {
@@ -6915,8 +6932,10 @@ async function plaqueChecks(page, label) {
           await layerOn(page, 'dash', false);
           await layerOn(page, 'wakeRings', false);
           const qOn = await shotAfter(page, `g3-rim-${city}-quiet`);
-          const qOff = await shotAfter(page, `g3-rim-${city}-quiet-no-rim`, (layer) => window.__MOUTHLIFE_QUEST__.hideLayer(layer, true), ring.layer);
-          await layerOn(page, ring.layer, true);
+          // Toggle ONLY the single selected ring/dome instance (never the whole rings/domes batch).
+          const qOff = await shotAfter(page, `g3-rim-${city}-quiet-no-rim`, ({ layer, index }) => window.__MOUTHLIFE_QUEST__.hideRim(layer, index, true), { layer: ring.layer, index: ring.index });
+          await q2(page, ({ layer, index }) => window.__MOUTHLIFE_QUEST__.hideRim(layer, index, false), { layer: ring.layer, index: ring.index });
+          await xrFrames(page, 2);
           // Restrict measurement strictly to the named ring/dome's own projected bounding box so no other colony can satisfy the mask.
           const rimPts = [];
           for (let k = 0; k < 8; k++) {
@@ -7122,13 +7141,14 @@ async function moteChecks(page, label) {
     !!ms0?.shown && eyes.length === 2 && eyes.every((e) => e.na >= MOTE_PX.min && e.na <= MOTE_PX.max && e.nb >= MOTE_PX.min && e.nb <= MOTE_PX.max && e.moving >= MOTE_PX.moving && e.widest <= MOTE_PX.diameter),
     `${ms0?.points.length ?? 0} motes live (cap ${ms0?.cap ?? 0}); ` + eyes.map((e) => `${e.eye}: ${e.na}/${e.nb} px, moving ${e.moving} px, widest ${e.widest} px`).join('; '),
   );
-  // Fresh-clean bubbles: pop a crumb in view at T, advance to positive age T + 0.35 s, verify cap AND visible rising bubble pixels.
+  // Fresh-clean bubbles: pop a crumb in view at T, advance to positive age T + 0.35 s, toggle ONLY bubbles at the same clock (all 188 ambient motes stay drawn) and count unique changed pixels over a deduplicated union mask.
   const st = await propState(page);
   const c = st.crumbs.slice().sort((a, b) => flatDist(a, TORONTO_START) - flatDist(b, TORONTO_START))[0];
   let bubbles = 0;
   let totalPts = 0;
   let cap = 220;
   let bubblePx = 0;
+  let motesKept = 0;
   if (c) {
     const viewFrom = { x: c.x - 4, z: c.z };
     const T = G2_CLOCK;
@@ -7145,17 +7165,28 @@ async function moteChecks(page, label) {
     totalPts = ms.points.length;
     cap = ms.cap;
     const bOn = await shotAfter(page, 'g3-bubbles-on');
-    const bOff = await shotAfter(page, 'g3-bubbles-off', () => window.__MOUTHLIFE_QUEST__.hideLayer('g3Motes', true));
-    await layerOn(page, 'g3Motes', true);
+    const bOff = await shotAfter(page, 'g3-bubbles-off', () => window.__MOUTHLIFE_QUEST__.hideLayer('g3Bubbles', true));
+    motesKept = (await q2(page, () => window.__MOUTHLIFE_QUEST__.moteState)).points.filter((p) => p.kind === 'mote').length;
+    await layerOn(page, 'g3Bubbles', true);
     await layerOn(page, 'dash', true);
     await layerOn(page, 'sparks', true);
     const projected = await eyePx(page, bPts);
-    for (const bp of projected) if (bp.inView) bubblePx += diffIn(bOn, bOff, box(bp, 14), MOTE_PX.changed).count;
+    const seen = new Uint8Array(bOn.w * bOn.h);
+    for (const bp of projected) {
+      if (!bp.inView) continue;
+      eachPx(bOn, box(bp, 14), (x, y, i) => {
+        const k = y * bOn.w + x;
+        if (!seen[k] && pxChange(bOn, bOff, i) >= MOTE_PX.changed) {
+          seen[k] = 1;
+          bubblePx++;
+        }
+      });
+    }
   }
   check(
-    `${label}: a fresh clean adds rising bubbles visible at positive age (+0.35 s), and motes and bubbles together stay inside the ${cap}-point cap`,
-    !!c && bubbles > 0 && totalPts <= cap && bubblePx >= 4,
-    `${bubbles} bubbles (${bubblePx} visible px at +0.35 s), ${totalPts}/${cap} points`,
+    `${label}: a fresh clean adds rising bubbles visible at positive age (+0.35 s, bubble-only toggle with ambient motes kept), and motes and bubbles together stay inside the ${cap}-point cap`,
+    !!c && bubbles > 0 && motesKept === 188 && totalPts <= cap && bubblePx >= 4,
+    `${bubbles} bubbles (${bubblePx} unique visible px at +0.35 s, ${motesKept} ambient motes kept), ${totalPts}/${cap} points`,
   );
   await unpin(page);
 }
@@ -7211,38 +7242,94 @@ async function g3StillChecks(page, label) {
     const gate = st.gates[0];
     const T = G2_CLOCK;
     await pinnedAtClock(page, GATE_HEAD, gatePose(gate, 'rear'), T);
-    await layerOn(page, 'sparks', false);
+    // Keep sparks visible and fire the real district:sealed event under Reduce Motion.
+    await layerOn(page, 'sparks', true);
     await q2(page, (d) => {
       const q = window.__MOUTHLIFE_QUEST__;
-      q.sealFixture(d, true);
+      q.sealFixture(d, true, true);
       q.setSkyDials(1);
     }, gate.district);
     await xrFrames(page, 6);
     // Both phases lie inside the cab antenna star's 1 s gold flash (and span the 0.45 s normal-motion seal cascade) so Reduce Motion holds 0 px diff.
     const { rows, still } = await measureStill('start', gate, T, [T + 0.1, T + 0.8]);
     check(
-      `${label}: under Reduce Motion (cab entered from table) a seal is static: visible bulbs lit at once, gate star shown, no glints, no motes, within 120 calls`,
+      `${label}: under Reduce Motion (cab entered from table) a real seal is static: visible bulbs lit at once, gate star shown, no glints, no motes, within 120 calls`,
       inCab && still === 0 && rows.every((r) => r.litAll && r.visLit >= 1 && r.glints === 0 && r.gateStars === 2 && r.starPx >= 20 && r.motes === 0 && !r.moteShown && r.motePx === 0 && r.calls <= 120),
       rows.map((r) => `${r.sec.toFixed(1)} s: visLit ${r.visLit}, glints ${r.glints}, gate stars ${r.gateStars} (${r.starPx} px), motes ${r.motes} (${r.motePx} px), calls ${r.calls}`).join('; ') + `; diff ${still} px`,
     );
     await q2(page, (d) => window.__MOUTHLIFE_QUEST__.sealFixture(d, false), gate.district);
-    // Mid-seal Reduce Motion toggle: start seal under normal motion (live glint active), then turn Reduce Motion ON.
+    // Mid-seal Reduce Motion toggle on a real district:sealed event with sparks VISIBLE:
+    // confirm live burst particles actively travel under normal motion, then freeze immediately (0.000 m travel) once Reduce Motion turns ON.
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await pinClock(page, T + 20);
-    await q2(page, (d) => window.__MOUTHLIFE_QUEST__.sealFixture(d, true), gate.district);
-    await xrFrames(page, 3);
-    await pinClock(page, T + 20.35);
-    const midActiveGlints = (await propState(page)).stars.filter((x) => x.group === 'glint').length;
+    await q2(page, (d) => window.__MOUTHLIFE_QUEST__.sealFixture(d, true, true), gate.district);
+    await xrFrames(page, 2);
+    // Unhold visuals inside one page evaluation so CDP round-trip latency cannot burn through the sparks' 1.0 s lifetime.
+    const normalSample = await page.evaluate(
+      (sec) =>
+        new Promise((resolve) => {
+          const q = window.__MOUTHLIFE_QUEST__;
+          q.pinVisualClock(sec);
+          const sp0 = q.liveSparks();
+          const start = q.xrFrames;
+          q.holdVisuals(false);
+          const wait = () => {
+            if (q.xrFrames >= start + 2) {
+              const sp1 = q.liveSparks();
+              const glints = q.propState.stars.filter((x) => x.group === 'glint').length;
+              q.holdVisuals(true);
+              resolve({ sp0, sp1, glints });
+              return;
+            }
+            requestAnimationFrame(wait);
+          };
+          requestAnimationFrame(wait);
+        }),
+      T + 20.35,
+    );
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await xrFrames(page, 3);
-    const mid = await measureStill('mid', gate, T + 20, [T + 20.4, T + 21.0]);
+    // Release visuals across 1 freeze frame + 3 live frames under Reduce Motion (all still inside the sparks' 1.0 s life).
+    const rmSample = await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const q = window.__MOUTHLIFE_QUEST__;
+          const start = q.xrFrames;
+          let spRm0 = null;
+          q.holdVisuals(false);
+          const wait = () => {
+            if (spRm0 === null && q.xrFrames >= start + 1) spRm0 = q.liveSparks();
+            if (spRm0 !== null && q.xrFrames >= start + 4) {
+              const spRm1 = q.liveSparks();
+              q.holdVisuals(true);
+              resolve({ spRm0, spRm1 });
+              return;
+            }
+            requestAnimationFrame(wait);
+          };
+          requestAnimationFrame(wait);
+        }),
+    );
+    const maxDisp = (a, b) => {
+      const bySlot = new Map(a.map((p) => [p.slot, p]));
+      let m = 0;
+      for (const p of b) {
+        const q = bySlot.get(p.slot);
+        if (q) m = Math.max(m, Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z));
+      }
+      return m;
+    };
+    const { sp0, sp1, glints: midActiveGlints } = normalSample;
+    const { spRm0, spRm1 } = rmSample;
+    const travelNormal = maxDisp(sp0, sp1);
+    const travelAfterRm = maxDisp(spRm0, spRm1);
+    // Pin two timestamps inside the 1 s flash with sparks STILL visible: 0 px diff.
+    const mid = await measureStill('mid', gate, T + 20, [T + 20.4, T + 20.9]);
     check(
-      `${label}: enabling Reduce Motion mid-seal immediately stops live travelling glints while keeping visible bulbs lit, gate star shown, and zero motes`,
-      midActiveGlints >= 1 && mid.still === 0 && mid.rows.every((r) => r.litAll && r.visLit >= 1 && r.glints === 0 && r.gateStars === 2 && r.starPx >= 20 && r.motes === 0 && !r.moteShown && r.motePx === 0 && r.calls <= 120),
-      `before toggle ${midActiveGlints} live glints; after: ` + mid.rows.map((r) => `${r.sec.toFixed(2)} s: visLit ${r.visLit}, glints ${r.glints}, gate stars ${r.gateStars} (${r.starPx} px), motes ${r.motes}, calls ${r.calls}`).join('; ') + `; diff ${mid.still} px`,
+      `${label}: enabling Reduce Motion mid-seal on a real seal event immediately stops live burst particles and travelling glints while keeping visible bulbs lit, gate star shown, and zero motes`,
+      midActiveGlints >= 1 && sp0.length >= 20 && travelNormal > 0.05 && spRm1.length >= 20 && travelAfterRm === 0 && mid.still === 0 && mid.rows.every((r) => r.litAll && r.visLit >= 1 && r.glints === 0 && r.gateStars === 2 && r.starPx >= 20 && r.motes === 0 && !r.moteShown && r.motePx === 0 && r.calls <= 120),
+      `before toggle ${midActiveGlints} glints, ${sp0.length} sparks travelling ${travelNormal.toFixed(3)} m; after RM ${spRm1.length} sparks travelling ${travelAfterRm.toFixed(4)} m; ` + mid.rows.map((r) => `${r.sec.toFixed(2)} s: visLit ${r.visLit}, glints ${r.glints}, gate stars ${r.gateStars} (${r.starPx} px), motes ${r.motes}, calls ${r.calls}`).join('; ') + `; diff ${mid.still} px`,
     );
     await q2(page, (d) => window.__MOUTHLIFE_QUEST__.sealFixture(d, false), gate.district);
-    await layerOn(page, 'sparks', true);
     await unpin(page);
   } finally {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -7267,6 +7354,7 @@ async function denseSealRow(page) {
   await xrFrames(page, 3);
   await pinClock(page, T + 0.3);
   const ps = await propState(page);
+  const sealBursts = await q2(page, () => window.__MOUTHLIFE_QUEST__.burstEventsNear(20.5, 16, 1.0).filter((b) => b.count === 36));
   const sparks = (await q2(page, () => window.__MOUTHLIFE_QUEST__.liveSparks())).length;
   // Measure shared-star draw call count in stereo: must submit exactly 1 draw per eye (2 stereo calls).
   await q2(page, () => {
@@ -7274,6 +7362,7 @@ async function denseSealRow(page) {
   });
   await xrFrames(page, 3);
   const bOn = await budgetNow(page);
+  const mCount = await q2(page, () => window.__MOUTHLIFE_QUEST__.moundState.count);
   await layerOn(page, 'g3Stars', false);
   await xrFrames(page, 3);
   const bNoStars = await budgetNow(page);
@@ -7287,13 +7376,17 @@ async function denseSealRow(page) {
   const gateStars = ps.stars.filter((s) => s.group === 'gate').length;
   const litBulbs = ps.lamps.filter((l) => l.lit).length;
   check(
-    `budget (dense route + active seal): real seal effects are submitted (glints, gate stars, lit bulbs, crumbs, kerb halos, burst sparks) and shared stars submit once per eye`,
-    glints > 0 && gateStars > 0 && litBulbs > 0 && ps.crumbs.length > 0 && ps.kerbHalos > 0 && sparks > 0 && ps.draws.stars.visible && starStereoCalls === 2,
-    `${glints} glints, ${gateStars} gate stars, ${litBulbs} bulbs lit, ${ps.crumbs.length} crumbs, ${ps.kerbHalos} kerb halos, ${sparks} burst sparks, shared star stereo calls ${starStereoCalls}`,
+    `budget (dense route + active seal): three real 36-spark seal events and all seal effects are submitted (glints, gate stars, lit bulbs, crumbs, kerb halos, burst sparks) and shared stars submit once per eye`,
+    sealBursts.length === 3 && glints > 0 && gateStars > 0 && litBulbs > 0 && ps.crumbs.length > 0 && ps.kerbHalos > 0 && sparks >= 100 && ps.draws.stars.visible && starStereoCalls === 2,
+    `${sealBursts.length}x36 seal bursts, ${glints} glints, ${gateStars} gate stars, ${litBulbs} bulbs lit, ${ps.crumbs.length} crumbs, ${ps.kerbHalos} kerb halos, ${sparks} live sparks, shared star stereo calls ${starStereoCalls}`,
   );
-  await budgetRow(page, BUDGET_POSES[5]);
-  const row = budgetRows[budgetRows.length - 1];
-  row.note = `${glints} glints, ${gateStars} gate stars, ${litBulbs} bulbs lit, ${ps.crumbs.length} crumbs, ${ps.kerbHalos} kerb halos, ${sparks} sparks, stars ${starStereoCalls} calls`;
+  // Record the exact stereo-on budget sample directly into budgetRows.
+  budgetRows.push({
+    pose: BUDGET_POSES[5],
+    ...bOn,
+    mounds: mCount,
+    note: `${sealBursts.length}x36 seal bursts, ${glints} glints, ${gateStars} gate stars, ${litBulbs} bulbs lit, ${ps.crumbs.length} crumbs, ${ps.kerbHalos} kerb halos, ${sparks} sparks, stars ${starStereoCalls} calls`,
+  });
   await q2(page, () => {
     const q = window.__MOUTHLIFE_QUEST__;
     for (let d = 0; d < 3; d++) q.sealFixture(d, false);

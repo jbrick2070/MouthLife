@@ -65,7 +65,7 @@ import { GATE_STAR, landmarkCorners } from './stage/propPlacement';
 import { registerTestRoute } from './stage/propRoutes';
 import { setStreetLookForTest, type TestLightPool } from './stage/streetShader';
 import { batchTriangles, drawnCrumbs, omitBatchObject, omittedBatchId, propMatrix, STAR_CAP } from './stage/streetProps';
-import { drawnMotes, MOTE_CAP } from './stage/ambientMotes';
+import { drawnMotes, MOTE_CAP, setBubblesHiddenForTest } from './stage/ambientMotes';
 import { instancedStandIn, prewarm, type PrewarmResult } from './stage/prewarm';
 import { FUTURE_CITY, FUTURE_CITY_ROUTE } from './testCity';
 import { beginXrSession, DEFAULT_GRAPHICS, nextDetail, nextFramebufferScale, type QuestGraphics } from './xrGraphics';
@@ -374,6 +374,8 @@ export interface QuestTestHook {
   lightPoolLook(look: TestLightPool): void;
   /** Test only: the near street's quieter dense plaque on (as shipped) or off. */
   quietPlaqueLook(on: boolean): void;
+  /** Test only: hides or restores a single colony ring or dome instance without touching other instances. */
+  hideRim(kind: 'rings' | 'domes', index: number, hide: boolean): void;
   /** Test only: bursts spawned through EntityBatchRenderer.spawnBurst within `radius` of (x, z) since the last clearBurstLog(). */
   burstEventsNear(x: number, z: number, radius: number): { x: number; y: number; z: number; count: number; colorHex: number }[];
   /** Test only: clears the recorded spawnBurst log. */
@@ -403,7 +405,7 @@ export interface QuestPropState {
 /** The entity batches the cab's near fade patches (closeUp.ts): each can be hidden and its instances read. */
 export type QuestFadeBatch = (typeof NEAR_FADE_LIT)[number] | (typeof NEAR_FADE_BASIC)[number];
 /** The layers the test hook can hide. */
-export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | 'cabLamps' | 'cabHalos' | 'cabControls' | 'gumSurface' | 'ridgeSurface' | 'cabSkyDome' | 'cabSkyStars' | 'cabSkyArt' | 'skyHaze' | 'districtGlow' | 'skyBeacons' | 'skyBeams' | 'skyRibbon' | 'g3Batch' | 'g3Hover' | 'g3Bulbs' | 'g3Crumbs' | 'g3Shadows' | 'g3Stars' | 'g3KerbHalos' | 'g3Motes' | 'wakeRings' | QuestFadeBatch;
+export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | 'cabLamps' | 'cabHalos' | 'cabControls' | 'gumSurface' | 'ridgeSurface' | 'cabSkyDome' | 'cabSkyStars' | 'cabSkyArt' | 'skyHaze' | 'districtGlow' | 'skyBeacons' | 'skyBeams' | 'skyRibbon' | 'g3Batch' | 'g3Hover' | 'g3Bulbs' | 'g3Crumbs' | 'g3Shadows' | 'g3Stars' | 'g3KerbHalos' | 'g3Motes' | 'g3Bubbles' | 'wakeRings' | QuestFadeBatch;
 
 export interface QuestCabState {
   /** The seat's eye (cartridge units) and the cab's heading (sim convention) with its forward vector. */
@@ -723,9 +725,9 @@ const q3bLog = {
 /** Test hooks only: the merged shell's layers while hidden (the white atlas standing in, the satin index as it was). */
 const layerLog = { white: null as THREE.DataTexture | null, bezel: null as Uint16Array | Uint32Array | null };
 /** G2.3, test only: the beacons left out, and the ribbon's colour while it is left out (gone from a store build with the hooks). */
-let testLayers: { beaconsOff: boolean; ribbon: THREE.Color | null; kerbHalosOff: boolean; crumbPops: number; lightPool: TestLightPool; quietPlaque: boolean; burstLog: { x: number; y: number; z: number; count: number; colorHex: number }[] } | null = null;
+let testLayers: { beaconsOff: boolean; ribbon: THREE.Color | null; kerbHalosOff: boolean; crumbPops: number; lightPool: TestLightPool; quietPlaque: boolean; hiddenRim: { kind: 'rings' | 'domes'; index: number } | null; burstLog: { x: number; y: number; z: number; count: number; colorHex: number }[] } | null = null;
 if (TEST_HOOKS) {
-  testLayers = { beaconsOff: false, ribbon: null, kerbHalosOff: false, crumbPops: 0, lightPool: 'pool', quietPlaque: true, burstLog: [] };
+  testLayers = { beaconsOff: false, ribbon: null, kerbHalosOff: false, crumbPops: 0, lightPool: 'pool', quietPlaque: true, hiddenRim: null, burstLog: [] };
   const origSpawnBurst = stage.entities.spawnBurst.bind(stage.entities);
   stage.entities.spawnBurst = (params) => {
     testLayers!.burstLog.push({ x: params.x, y: params.y, z: params.z, count: params.count, colorHex: params.colorHex });
@@ -1473,6 +1475,21 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           const empty = new THREE.Matrix4().makeScale(0, 0, 0);
           for (let i = 0; i < inst.count; i++) if (i !== q3bLog.soloSpark) inst.setMatrixAt(i, empty);
           inst.instanceMatrix.needsUpdate = true;
+        }
+        if (testLayers!.hiddenRim !== null) {
+          const hr = testLayers!.hiddenRim;
+          if (hr.kind === 'rings') {
+            if (hr.index >= 0 && hr.index < stage.closeUp.rings.count) {
+              stage.closeUp.rings.setMatrixAt(hr.index, new THREE.Matrix4().makeScale(0, 0, 0));
+              stage.closeUp.rings.instanceMatrix.needsUpdate = true;
+            }
+          } else {
+            const fade = stage.closeUp.domes.geometry.getAttribute('aFade') as THREE.InstancedBufferAttribute | undefined;
+            if (fade && hr.index >= 0 && hr.index < fade.count) {
+              fade.setX(hr.index, 0);
+              fade.needsUpdate = true;
+            }
+          }
         }
         if (q3bLog.hiddenTuft !== null) {
           // The batch rewrites the tufts' matrices each frame; this frame, the one is emptied.
@@ -2471,6 +2488,11 @@ if (TEST_HOOKS) {
         testLayers!.kerbHalosOff = on;
         return;
       }
+      // G3.3: fresh-clean bubbles share the mote point batch; hide only the bubble slots while keeping all motes drawn.
+      if (name === 'g3Bubbles') {
+        setBubblesHiddenForTest(stage.motes, on);
+        return;
+      }
       // The ribbon is a term of the dome's shader: its colour goes to black (the program stays the same).
       if (name === 'skyRibbon') {
         const c = cabSky.dome.material.uniforms.uRibbonColor.value as THREE.Color;
@@ -2770,6 +2792,9 @@ if (TEST_HOOKS) {
     },
     quietPlaqueLook(on: boolean) {
       testLayers!.quietPlaque = on;
+    },
+    hideRim(kind: 'rings' | 'domes', index: number, hide: boolean) {
+      testLayers!.hiddenRim = hide ? { kind, index } : null;
     },
     burstEventsNear(x: number, z: number, radius: number) {
       return testLayers!.burstLog.filter((b) => Math.hypot(b.x - x, b.z - z) <= radius);

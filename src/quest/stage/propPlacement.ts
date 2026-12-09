@@ -98,8 +98,8 @@ export const LANDMARKS: Readonly<Record<string, LandmarkSpot>> = {
   world_3: { asset: 'tokyo_vending', x: 35, z: 25.5, yaw: Math.PI, pitch: 0, hoverY: 0, scale: 0.8 },
   // On the levee's west kerb, three-quarters broadside to the last leg of the route.
   world_2: { asset: 'neworleans_riverboat', x: 6, z: 20.5, yaw: 1.3, pitch: 0, hoverY: 0, scale: 0.55 },
-  // By the south kerb, 30° to the shore street.
-  world_4: { asset: 'accra_canoe', x: 23.5, z: 25, yaw: -0.52, pitch: 0, hoverY: 0, scale: 0.5 },
+  // By the south kerb in district 1, broadside to the shore street, clear of the x = 24 and x = 42 gate crossings.
+  world_4: { asset: 'accra_canoe', x: 38.9, z: 26, yaw: 0, pitch: 0, hoverY: 0, scale: 0.5 },
   // Over the cupola deck's south side, hovering 3 m up, face turned north toward the route.
   world_5: { asset: 'aurora_satellite', x: 18, z: 24.5, yaw: Math.PI - 0.4, pitch: 0.12, hoverY: 3, scale: 0.6 },
 };
@@ -418,16 +418,18 @@ export function placeProps(c: WorldCartridge, ground: PropGround, hasArt: boolea
   const o = obstaclesFor(c, route);
   const taken: Taken[] = [];
 
-  // The landmark first (its spot is authored); kit props keep clear of its footprint.
+  // The landmark first (its spot is authored); kit props keep clear of its actual polygon footprint.
   let landmark: PlacedProp | null = null;
+  let landmarkPoly: Array<[number, number]> | null = null;
   const spot = hasArt ? LANDMARKS[c.id] : undefined;
   if (spot && landmarkProblems(c, ground, spot, route).length === 0) {
     const poly = landmarkCorners(spot);
     const y = spot.hoverY > 0 ? ground.terrainY(spot.x, spot.z) : footY(ground, polygonSamples(poly));
     landmark = { id: 'landmark', kind: 'landmark', district: districtAt(c, spot.x, spot.z), x: spot.x, y, z: spot.z, yaw: spot.yaw, pitch: spot.pitch, scale: spot.scale, normal: { x: 0, y: 1, z: 0 }, asset: spot.asset, hoverY: spot.hoverY };
-    const r = Math.max(...poly.map(([x, z]) => Math.hypot(x - spot.x, z - spot.z)));
-    taken.push({ x: spot.x, z: spot.z, r });
+    landmarkPoly = poly;
   }
+  const takenOrLandmark = (x: number, z: number, r: number) =>
+    overlaps(taken, x, z, r) || (landmarkPoly !== null && polygonDistance(x, z, landmarkPoly) < r + 0.3);
 
   // Gates: at the first crossing of each district border. Prefer the exact border on a driven segment;
   // if a wall, alley zip, spawn or basin blocks the border itself, search outward along the driven route
@@ -451,7 +453,7 @@ export function placeProps(c: WorldCartridge, ground: PropGround, hasArt: boolea
       [x + across.x * pillarX, z + across.z * pillarX],
       [x - across.x * pillarX, z - across.z * pillarX],
     ];
-    const fine = pillars.every(([px, pz]) => circleProblem(o, px, pz, pillarR, KIT_CLEARANCE_M) === null && cleanUnder(ground, px, pz, pillarR) && !overlaps(taken, px, pz, pillarR));
+    const fine = pillars.every(([px, pz]) => circleProblem(o, px, pz, pillarR, KIT_CLEARANCE_M) === null && cleanUnder(ground, px, pz, pillarR) && !takenOrLandmark(px, pz, pillarR));
     if (!fine) return null;
     return { gate: { id: `gate-${gates.length}`, kind: 'gate', district: entered, x, y: footY(ground, pillars), z, yaw, pitch: 0, scale: gs, normal: { x: 0, y: 1, z: 0 } }, pillars };
   };
@@ -461,35 +463,33 @@ export function placeProps(c: WorldCartridge, ground: PropGround, hasArt: boolea
     if (Math.abs(c.districts[d + 1].bounds.minX - border) > 1e-6) continue;
     const pts = route.points;
     let best: { dist: number; hit: { gate: PlacedProp; pillars: Array<[number, number]> } } | null = null;
-    const better = (segIdx: number, t: number, entered: number): typeof best => {
-      if (t < 0 || t > 1 || route.zips.includes(segIdx)) return null;
-      const x = pts[segIdx].x + (pts[segIdx + 1].x - pts[segIdx].x) * t;
-      const dist = Math.abs(x - border);
-      if (dist > 8.5 || (best && dist >= best.dist - 1e-6)) return null;
-      const hit = gateAt(segIdx, t, entered);
-      return hit ? { dist, hit } : null;
-    };
     for (let i = 0; i + 1 < pts.length; i++) {
       const a = pts[i];
       const b = pts[i + 1];
       if ((a.x - border) * (b.x - border) >= 0) continue;
       const entered = b.x > a.x ? d + 1 : d;
       if (!route.zips.includes(i)) {
+        // Driven border crossing: the gate stands right on the district border (no off-border fallback).
         const t0 = (border - a.x) / (b.x - a.x);
-        const exact = better(i, t0, entered);
-        if (exact) {
-          best = exact;
-          if (best.dist < 1e-6) break;
-        }
-      }
-      // Search driven segments near this crossing (closest to the district border wins).
-      for (const seg of [i, i + 1, i - 1, i + 2, i - 2]) {
-        if (seg < 0 || seg + 1 >= pts.length || route.zips.includes(seg)) continue;
-        const len = segLen(seg);
-        const steps = Math.max(1, Math.ceil(len / 0.25));
-        for (let s = 0; s <= steps; s++) {
-          const cand = better(seg, s / steps, entered);
-          if (cand) best = cand;
+        const hit = gateAt(i, t0, entered);
+        if (hit) best = { dist: 0, hit };
+      } else {
+        // Walled floss-zip border (e.g. New Orleans): place the gate on the first legal driven spot past
+        // the alley exit, strictly inside the entered district and within 5.0 m of the border.
+        const bounds = c.districts[entered].bounds;
+        for (const seg of [i + 1, i + 2, i + 3]) {
+          if (seg < 0 || seg + 1 >= pts.length || route.zips.includes(seg)) continue;
+          const len = segLen(seg);
+          const steps = Math.max(1, Math.ceil(len / 0.25));
+          for (let s = 0; s <= steps; s++) {
+            const t = s / steps;
+            const gx = pts[seg].x + (pts[seg + 1].x - pts[seg].x) * t;
+            if (gx < bounds.minX - 1e-6 || gx > bounds.maxX + 1e-6) continue;
+            const dist = Math.abs(gx - border);
+            if (dist > 5.0 || (best && dist >= best.dist - 1e-6)) continue;
+            const hit = gateAt(seg, t, entered);
+            if (hit) best = { dist, hit };
+          }
         }
       }
       break;
@@ -512,7 +512,7 @@ export function placeProps(c: WorldCartridge, ground: PropGround, hasArt: boolea
       const t = (start + k * LAMP_SPACING_M) / len;
       const x = line.a.x + (line.b.x - line.a.x) * t;
       const z = line.a.z + (line.b.z - line.a.z) * t;
-      if (circleProblem(o, x, z, lampR, KIT_CLEARANCE_M) || !cleanUnder(ground, x, z, lampR) || overlaps(taken, x, z, lampR) || overlaps(lamps.map((l) => ({ x: l.x, z: l.z, r: lampR })), x, z, lampR)) continue;
+      if (circleProblem(o, x, z, lampR, KIT_CLEARANCE_M) || !cleanUnder(ground, x, z, lampR) || takenOrLandmark(x, z, lampR) || overlaps(lamps.map((l) => ({ x: l.x, z: l.z, r: lampR })), x, z, lampR)) continue;
       const district = districtAt(c, x, z);
       if (district < 0) continue;
       lamps.push({ id: '', kind: 'lamp', district, x, y: ground.terrainY(x, z), z, yaw: Math.atan2(line.face.x, line.face.z), pitch: 0, scale: PROP_SCALE.lamp, normal: { x: 0, y: 1, z: 0 } });
@@ -543,7 +543,7 @@ export function placeProps(c: WorldCartridge, ground: PropGround, hasArt: boolea
       const scale = PROP_SCALE.crumbMin + (PROP_SCALE.crumbMax - PROP_SCALE.crumbMin) * propHash(bi, k, 13);
       const r = FOOTPRINT.crumbRadius * scale;
       if (!ground.paintable(x, z) || ground.density(x, z) < DIRTY_DENSITY) continue;
-      if (circleProblem(o, x, z, r, KIT_CLEARANCE_M) || overlaps(taken, x, z, r)) continue;
+      if (circleProblem(o, x, z, r, KIT_CLEARANCE_M) || takenOrLandmark(x, z, r)) continue;
       const district = districtAt(c, x, z);
       if (district < 0) continue;
       const kind: PropKind = propHash(bi, k, 14) < 0.55 ? 'crumbCubes' : 'crumbSweet';
