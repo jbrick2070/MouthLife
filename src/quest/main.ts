@@ -893,7 +893,7 @@ function applyView(view: View, fromSwitch: boolean): void {
     if (city) cab.motion.enter(city.session.probePos, city.session.probeZip !== null);
     input.setCabHeading(cab.heading);
   } else {
-    if (fromSwitch || !renderer.xr.isPresenting) {
+    if (!renderer.xr.isPresenting) {
       tablePose.calib = { ...DEFAULT_TABLE_CALIB };
       tablePose.needsCalib = false;
     } else {

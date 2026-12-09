@@ -8339,11 +8339,11 @@ async function cabLampChecks(page, label) {
   // The halo guard from the seat, and the closest lean's areas.
   const seat = await q2(page, () => [0, 1].map((e) => window.__MOUTHLIFE_QUEST__.haloFootprint(e)));
   const widest = Math.max(...seat.flat().map((h) => h.deg));
-  check(`${label}: every halo is at most ${HALO_MAX_DEG}° across from either eye at the seat`, seat.every((e) => e.length === 6) && widest <= HALO_MAX_DEG, seat.map((e, i) => `${i ? 'R' : 'L'} ${e.map((h) => `${h.name} ${h.deg.toFixed(2)}°`).join(', ')}`).join('; '));
+  check(`${label}: every halo is at most ${HALO_MAX_DEG}° across from either eye at the seat`, seat.every((e) => e.length === 7) && widest <= HALO_MAX_DEG, seat.map((e, i) => `${i ? 'R' : 'L'} ${e.map((h) => `${h.name} ${h.deg.toFixed(2)}°`).join(', ')}`).join('; '));
   await setHead(page, { ...CAB_HEAD, z: CAB_HEAD.z - 0.4, pitch: -0.45 }, 6);
   const lean = await q2(page, () => [0, 1].map((e) => window.__MOUTHLIFE_QUEST__.haloFootprint(e)));
   const leanArea = lean.map((e) => e.reduce((s, h) => s + h.area, 0));
-  check(`${label}: at the closest lean (0.4 m ahead), the six halos together cover under 1% of each eye`, leanArea.every((a) => a < 0.01), `left ${(leanArea[0] * 100).toFixed(3)}%, right ${(leanArea[1] * 100).toFixed(3)}% of the eye; widest ${Math.max(...lean.flat().map((h) => h.deg)).toFixed(2)}°`);
+  check(`${label}: at the closest lean (0.4 m ahead), the seven halos together cover under 1% of each eye`, leanArea.every((a) => a < 0.01), `left ${(leanArea[0] * 100).toFixed(3)}%, right ${(leanArea[1] * 100).toFixed(3)}% of the eye; widest ${Math.max(...lean.flat().map((h) => h.deg)).toFixed(2)}°`);
   // The jewels: Surge from empty to full through the sim; the jewel's box from teal to gold.
   const GAUGE_LOOK = { ...CAB_HEAD, yaw: -0.42, pitch: -0.32 };
   await setHead(page, GAUGE_LOOK, 4);
@@ -8844,6 +8844,689 @@ async function cabRounds(page, label) {
 }
 
 /**
+ * Q3c: session life (visibility blur/hidden + neutral gate + drawn controls, cab & table reference-space
+ * recenter via IWER recenter(), two consecutive same-page exit/re-entry cycles including refused second
+ * requestSession, mid-zip single-landing continuity, and real mission:complete persisted Quest save delta
+ * compared against an uninterrupted baseline), real-input Gentle/Cruise/Full speeds, and tight-space ease
+ * (real Toronto/Tokyo alleys, synthetic walkable corridor Full->Cruise->Full, rendered amber pip & budget).
+ */
+async function q3cRound(browser, url, { injectIwer = false } = {}) {
+  const label = injectIwer ? 'dist-test Q3c' : 'Q3c';
+  const vrUrl = injectIwer ? url : `${url}?iwer=1`;
+  const dev = (page, fn, arg) => q2(page, fn, arg);
+  /** Seats the cab at (x, z, heading) while keeping the sim running (unlike seatAt, which holds the sim). */
+  const placeLive = async (page, x, z, heading) => {
+    await q2(page, ({ x, z, heading }) => {
+      window.__MOUTHLIFE_QUEST__.placeCab(x, z, heading);
+      window.__MOUTHLIFE_QUEST__.holdSim(false);
+    }, { x, z, heading });
+    await xrFrames(page, 4);
+  };
+  let interruptedSave = null;
+
+  // ---- Page 1: visibility, recenter, speeds, tight-space ease, amber pip, and two exit/re-entry cycles ----
+  {
+    const { ctx, page, errors, offDevice } = await openPage(browser, vrUrl, { injectIwer, spyLayer: true });
+    if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label}: page ready`))) {
+      await ctx.close();
+      return;
+    }
+    if (!(await enterCabVr(page, label))) {
+      await ctx.close();
+      return;
+    }
+
+    // 1. Visibility blur & hidden + neutral gate + drawn controls easing back to rest.
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.restartRun());
+    await setHead(page, CAB_HEAD);
+    await placeLive(page, 12, 16, 0);
+    await dev(page, () => {
+      const c = window.__MOUTHLIFE_IWER__.controllers;
+      c.left.updateAxes('thumbstick', 0, -1);
+      c.left.updateButtonValue('squeeze', 1);
+      c.right.updateButtonValue('trigger', 1);
+      c.right.updateAxes('thumbstick', 1, 0);
+    });
+    await xrFrames(page, 14);
+    const driving = await q2(page, () => ({
+      sim: window.__MOUTHLIFE_QUEST__.sim,
+      input: window.__MOUTHLIFE_QUEST__.input,
+      ctrl: window.__MOUTHLIFE_QUEST__.controlState,
+      cab: window.__MOUTHLIFE_QUEST__.cab,
+      life: window.__MOUTHLIFE_QUEST__.sessionLifeState,
+    }));
+    await dev(page, () => window.__MOUTHLIFE_IWER__.updateVisibilityState('visible-blurred'));
+    const pausedBlur = await until(async () => (await sim(page)).paused, 3000);
+    await xrFrames(page, 4);
+    const b0 = await q2(page, () => ({
+      sim: window.__MOUTHLIFE_QUEST__.sim,
+      xr: window.__MOUTHLIFE_QUEST__.xrFrames,
+      dash: window.__MOUTHLIFE_QUEST__.dash,
+      life: window.__MOUTHLIFE_QUEST__.sessionLifeState,
+    }));
+    await page.waitForTimeout(550);
+    const b1 = await q2(page, () => ({
+      sim: window.__MOUTHLIFE_QUEST__.sim,
+      xr: window.__MOUTHLIFE_QUEST__.xrFrames,
+      ctrl: window.__MOUTHLIFE_QUEST__.controlState,
+      dash: window.__MOUTHLIFE_QUEST__.dash,
+      life: window.__MOUTHLIFE_QUEST__.sessionLifeState,
+      input: window.__MOUTHLIFE_QUEST__.input,
+    }));
+    const stickRest = Math.hypot(b1.ctrl.stickDeg.x, b1.ctrl.stickDeg.z);
+    check(
+      `${label}: visible-blurred pauses sim (0 steps), shows Paused on dash, and eases drawn stick/lever back to rest`,
+      driving.sim.steps > 0 && driving.input.scrubHeld && driving.ctrl.lever.level > 0.3 &&
+        pausedBlur && b1.life.paused && b1.life.blurred && b1.dash?.goal === 'Paused' &&
+        b1.xr > b0.xr + 5 && b1.sim.steps === b0.sim.steps && b1.sim.simSec === b0.sim.simSec &&
+        b1.sim.probe.x === b0.sim.probe.x && b1.sim.probe.z === b0.sim.probe.z &&
+        !b1.input.scrubHeld && stickRest < 2.0 && b1.ctrl.lever.level < 0.05,
+      `driving=(steps=${driving.sim.steps},scrub=${driving.input.scrubHeld},lever=${driving.ctrl.lever.level.toFixed(2)}), dash="${b1.dash?.goal}", steps ${b0.sim.steps}->${b1.sim.steps}, stickDeg=${stickRest.toFixed(2)}, lever=${b1.ctrl.lever.level.toFixed(3)}`,
+    );
+    await dev(page, () => window.__MOUTHLIFE_IWER__.updateVisibilityState('hidden'));
+    await page.waitForTimeout(300);
+    const hid = await q2(page, () => ({ sim: window.__MOUTHLIFE_QUEST__.sim, life: window.__MOUTHLIFE_QUEST__.sessionLifeState }));
+    check(
+      `${label}: hidden visibility keeps run paused with 0 steps`,
+      hid.life.visibility === 'hidden' && hid.life.paused && hid.sim.paused && hid.sim.steps === b1.sim.steps && hid.sim.simSec === b1.sim.simSec,
+      JSON.stringify({ vis: hid.life.visibility, lifePaused: hid.life.paused, simPaused: hid.sim.paused, steps: hid.sim.steps }),
+    );
+    // Re-assert buttons while hidden (IWER clears buttons silently on hidden, keeping axes deflected) so all 4 held controls are active on return to visible.
+    await dev(page, () => {
+      const c = window.__MOUTHLIFE_IWER__.controllers;
+      c.left.updateAxes('thumbstick', 0, -1);
+      c.left.updateButtonValue('squeeze', 1);
+      c.right.updateButtonValue('trigger', 1);
+      c.right.updateAxes('thumbstick', 1, 0);
+    });
+    const xrBeforeResume = (await hook(page)).xrFrames;
+    const headBeforeResume = (await cabState(page)).cab.heading;
+    const probeBeforeResume = hid.sim.probe;
+    // Return to visible WITH stick, grip, scrub, and right-stick snap STILL HELD.
+    await dev(page, () => window.__MOUTHLIFE_IWER__.updateVisibilityState('visible'));
+    const resumedVis = await until(async () => !(await sim(page)).paused, 3000);
+    await xrFrames(page, 12);
+    const stillHeld = await q2(page, () => ({
+      sim: window.__MOUTHLIFE_QUEST__.sim,
+      input: window.__MOUTHLIFE_QUEST__.input,
+      cab: window.__MOUTHLIFE_QUEST__.cab,
+      dash: window.__MOUTHLIFE_QUEST__.dash,
+      log: window.__MOUTHLIFE_QUEST__.frameLog.filter((f) => f.xrFrame >= 0),
+    }));
+    const backFrames = stillHeld.log.filter((f) => f.xrFrame >= xrBeforeResume);
+    const firstBackIdx = backFrames.findIndex((f, i) => !f.paused && i > 0 && backFrames[i - 1].paused);
+    const firstBackSteps = firstBackIdx >= 0 ? backFrames[firstBackIdx].steps : -1;
+    check(
+      `${label}: back to visible with controls held: first frame takes 0 steps, neutral gate blocks movement/scrub/snap/full, dash clears Paused`,
+      resumedVis && firstBackSteps === 0 &&
+        ['move', 'full', 'scrub', 'snap'].every((c) => stillHeld.input.neutralWait.includes(c)) &&
+        !stillHeld.input.scrubHeld &&
+        Math.hypot(stillHeld.sim.probe.x - probeBeforeResume.x, stillHeld.sim.probe.z - probeBeforeResume.z) < 0.01 &&
+        Math.abs(stillHeld.cab.heading - headBeforeResume) < 1e-6 &&
+        stillHeld.dash?.goal !== 'Paused',
+      `firstBackSteps=${firstBackSteps}, neutralWait=${JSON.stringify(stillHeld.input.neutralWait)}, moved=${Math.hypot(stillHeld.sim.probe.x - probeBeforeResume.x, stillHeld.sim.probe.z - probeBeforeResume.z).toFixed(3)}, dash="${stillHeld.dash?.goal}"`,
+    );
+    // Release everything to neutral, confirm neutralWait clears, then re-actuate and confirm controls work again.
+    await dev(page, () => {
+      const c = window.__MOUTHLIFE_IWER__.controllers;
+      c.left.updateAxes('thumbstick', 0, 0);
+      c.left.updateButtonValue('squeeze', 0);
+      c.right.updateButtonValue('trigger', 0);
+      c.right.updateAxes('thumbstick', 0, 0);
+    });
+    await xrFrames(page, 6);
+    const clearedWait = (await q2(page, () => window.__MOUTHLIFE_QUEST__.input)).neutralWait;
+    const beforeReact = await q2(page, () => ({ probe: window.__MOUTHLIFE_QUEST__.sim.probe, heading: window.__MOUTHLIFE_QUEST__.cab.heading }));
+    await dev(page, () => {
+      const c = window.__MOUTHLIFE_IWER__.controllers;
+      c.left.updateAxes('thumbstick', 0, -1);
+      c.left.updateButtonValue('squeeze', 1);
+      c.right.updateButtonValue('trigger', 1);
+      c.right.updateAxes('thumbstick', 1, 0);
+    });
+    await xrFrames(page, 14);
+    const afterReact = await q2(page, () => ({
+      probe: window.__MOUTHLIFE_QUEST__.sim.probe,
+      input: window.__MOUTHLIFE_QUEST__.input,
+      heading: window.__MOUTHLIFE_QUEST__.cab.heading,
+    }));
+    await dev(page, () => {
+      const c = window.__MOUTHLIFE_IWER__.controllers;
+      c.left.updateAxes('thumbstick', 0, 0);
+      c.left.updateButtonValue('squeeze', 0);
+      c.right.updateButtonValue('trigger', 0);
+      c.right.updateAxes('thumbstick', 0, 0);
+    });
+    await xrFrames(page, 4);
+    check(
+      `${label}: releasing controls clears neutral gate and re-actuating restores drive, scrub, Full grip, and snap turn`,
+      clearedWait.length === 0 &&
+        Math.hypot(afterReact.probe.x - beforeReact.probe.x, afterReact.probe.z - beforeReact.probe.z) > 0.3 &&
+        afterReact.input.scrubHeld && afterReact.input.tier === 'full' &&
+        Math.abs(afterReact.heading - beforeReact.heading) > 0.1,
+      `cleared=${JSON.stringify(clearedWait)}, moved=${Math.hypot(afterReact.probe.x - beforeReact.probe.x, afterReact.probe.z - beforeReact.probe.z).toFixed(2)}, tier=${afterReact.input.tier}, dHead=${(afterReact.heading - beforeReact.heading).toFixed(2)}`,
+    );
+
+    // 2. Reference-space recenter (cab AND table) via real IWER recenter().
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
+    await seatAt(page, 24, 15, 0.5236);
+    await setHead(page, { x: 0.35, y: 1.48, z: -0.25, yaw: 0.55, pitch: 0 }, 6);
+    const cabBeforeRec = await q2(page, () => ({
+      rec: window.__MOUTHLIFE_QUEST__.recenterState,
+      cab: window.__MOUTHLIFE_QUEST__.cab,
+    }));
+    const cabRecSample = await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          let peak = 0;
+          let viewChanged = false;
+          let mapMoved = false;
+          let frames = 0;
+          window.__MOUTHLIFE_IWER__.recenter();
+          const tick = () => {
+            const q = window.__MOUTHLIFE_QUEST__;
+            const r = q.recenterState;
+            if (r.level > peak) peak = r.level;
+            if (q.view !== 'cab') viewChanged = true;
+            if (q.mapSwitch.phase !== 'idle') mapMoved = true;
+            frames++;
+            if ((frames > 25 && r.phase === 'idle' && r.level === 0) || frames > 120) {
+              resolve({ peak, viewChanged, mapMoved, frames, rec: r, cab: q.cab });
+            } else {
+              requestAnimationFrame(tick);
+            }
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    const lastDrawn = cabRecSample.cab.drawnEyes[cabRecSample.cab.drawnEyes.length - 1];
+    check(
+      `${label}: cab recenter via IWER recenter() runs comfort fade without switching view, preserves cab heading, restores seat calibration, and keeps >= 0.8 m floor`,
+      cabBeforeRec.cab.lean > 0.15 &&
+        cabRecSample.rec.attached && cabRecSample.rec.count === cabBeforeRec.rec.count + 1 &&
+        cabRecSample.peak >= 0.5 && cabRecSample.rec.phase === 'idle' && cabRecSample.rec.level === 0 &&
+        !cabRecSample.viewChanged && !cabRecSample.mapMoved &&
+        Math.abs(cabRecSample.cab.heading - cabBeforeRec.cab.heading) < 1e-6 &&
+        cabRecSample.cab.lean < 0.03 && (lastDrawn?.clearM ?? 0) >= 0.78,
+      `lean ${cabBeforeRec.cab.lean.toFixed(3)}->${cabRecSample.cab.lean.toFixed(3)}, count ${cabBeforeRec.rec.count}->${cabRecSample.rec.count}, peak=${cabRecSample.peak.toFixed(2)}, clearM=${lastDrawn?.clearM?.toFixed(2)}, viewChanged=${cabRecSample.viewChanged}`,
+    );
+
+    // Table recenter: switch to table from a displaced, turned head so tablePose.calib captures it, then recenter().
+    await setHead(page, { x: 0.45, y: 1.42, z: -0.35, yaw: 0.55, pitch: 0 }, 5);
+    await press(page, 'left', 'y-button');
+    await until(async () => (await cabState(page)).view === 'table' && (await cabState(page)).mapSwitch.phase === 'idle', 4000);
+    await xrFrames(page, 6);
+    const tblBefore = await q2(page, () => ({ rec: window.__MOUTHLIFE_QUEST__.recenterState, tbl: window.__MOUTHLIFE_QUEST__.tablePoseState }));
+    const tblRecSample = await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          let peak = 0;
+          let viewChanged = false;
+          let mapMoved = false;
+          let frames = 0;
+          window.__MOUTHLIFE_IWER__.recenter();
+          const tick = () => {
+            const q = window.__MOUTHLIFE_QUEST__;
+            const r = q.recenterState;
+            if (r.level > peak) peak = r.level;
+            if (q.view !== 'table') viewChanged = true;
+            if (q.mapSwitch.phase !== 'idle') mapMoved = true;
+            frames++;
+            if ((frames > 25 && r.phase === 'idle' && r.level === 0) || frames > 120) {
+              resolve({ peak, viewChanged, mapMoved, rec: r, tbl: q.tablePoseState });
+            } else {
+              requestAnimationFrame(tick);
+            }
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    check(
+      `${label}: table recenter via IWER recenter() updates table calibration & rigYaw under comfort fade without changing view`,
+      Math.hypot(tblBefore.tbl.calib.x, tblBefore.tbl.calib.z) > 0.3 && Math.abs(tblBefore.tbl.rigYaw) > 0.4 &&
+        tblRecSample.rec.count === tblBefore.rec.count + 1 &&
+        tblRecSample.peak >= 0.5 && tblRecSample.rec.phase === 'idle' && tblRecSample.rec.level === 0 &&
+        !tblRecSample.viewChanged && !tblRecSample.mapMoved &&
+        Math.hypot(tblRecSample.tbl.calib.x, tblRecSample.tbl.calib.z) < 0.05 && Math.abs(tblRecSample.tbl.rigYaw) < 0.05,
+      `calib (${tblBefore.tbl.calib.x.toFixed(2)},${tblBefore.tbl.calib.z.toFixed(2)})->(${tblRecSample.tbl.calib.x.toFixed(2)},${tblRecSample.tbl.calib.z.toFixed(2)}), rigYaw ${tblBefore.tbl.rigYaw.toFixed(2)}->${tblRecSample.tbl.rigYaw.toFixed(2)}, peak=${tblRecSample.peak.toFixed(2)}`,
+    );
+    await press(page, 'left', 'y-button');
+    await until(async () => (await cabState(page)).view === 'cab' && (await cabState(page)).mapSwitch.phase === 'idle', 4000);
+    await setHead(page, CAB_HEAD);
+
+    // 3. Real-input drive per tier (Gentle, Cruise, Full) in IWER.
+    const tierSpeeds = {};
+    for (const [tier, base, sq] of [
+      ['gentle', 'gentle', 0],
+      ['cruise', 'cruise', 0],
+      ['full', 'cruise', 1],
+    ]) {
+      await placeLive(page, 10, 16, 0);
+      await q2(page, (b) => window.__MOUTHLIFE_QUEST__.setComfort({ base: b }), base);
+      await dev(page, (sq) => {
+        const c = window.__MOUTHLIFE_IWER__.controllers;
+        c.left.updateAxes('thumbstick', 0, -1);
+        c.left.updateButtonValue('squeeze', sq);
+      }, sq);
+      await xrFrames(page, 22);
+      tierSpeeds[tier] = (await sim(page)).probeSpeed;
+      await dev(page, () => {
+        const c = window.__MOUTHLIFE_IWER__.controllers;
+        c.left.updateAxes('thumbstick', 0, 0);
+        c.left.updateButtonValue('squeeze', 0);
+      });
+      await xrFrames(page, 4);
+    }
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.setComfort({ base: 'cruise' }));
+    check(
+      `${label}: real-input drive speeds match Gentle (~3.5), Cruise (~4.5), and Full (~9.2 u/s) in IWER`,
+      tierSpeeds.gentle >= 3.1 && tierSpeeds.gentle <= 3.9 &&
+        tierSpeeds.cruise >= 4.0 && tierSpeeds.cruise <= 5.0 &&
+        tierSpeeds.full >= 8.2 && tierSpeeds.full <= 9.6,
+      `gentle=${tierSpeeds.gentle.toFixed(2)}, cruise=${tierSpeeds.cruise.toFixed(2)}, full=${tierSpeeds.full.toFixed(2)} u/s`,
+    );
+
+    // 4a. Tight-space ease on real Toronto north alley and Tokyo west crossing gap (engage -> zip -> exit release).
+    await placeLive(page, 27.6, 10.5, 0);
+    await dev(page, () => {
+      const c = window.__MOUTHLIFE_IWER__.controllers;
+      c.left.updateAxes('thumbstick', 0, -1);
+      c.left.updateButtonValue('squeeze', 1);
+    });
+    const torEngaged = await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.tightSpaceState)).capActive, 4000);
+    await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, 0));
+    await aimRightAt(page, { x: 33.8, y: 0.5, z: 10.5 });
+    await press(page, 'right', 'a-button');
+    const torZipped = await until(async () => {
+      const s = await sim(page);
+      return !s.zipping && s.probe.x > 33.0;
+    }, 4000);
+    await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, -1));
+    const torReleased = await until(async () => !(await q2(page, () => window.__MOUTHLIFE_QUEST__.tightSpaceState)).capped, 4000);
+    await dev(page, () => {
+      const c = window.__MOUTHLIFE_IWER__.controllers;
+      c.left.updateAxes('thumbstick', 0, 0);
+      c.left.updateButtonValue('squeeze', 0);
+    });
+    check(
+      `${label}: Toronto north alley engages tight-space cap on approach, zips cleanly, and releases past 2 u exit margin`,
+      torEngaged && torZipped && torReleased,
+      `engaged=${torEngaged}, zipped=${torZipped}, released=${torReleased}`,
+    );
+
+    await pickCity(page, 'world_3');
+    await xrFrames(page, 8);
+    await placeLive(page, 12.0, 18.6, -Math.PI / 2);
+    await dev(page, () => {
+      const c = window.__MOUTHLIFE_IWER__.controllers;
+      c.left.updateAxes('thumbstick', 0, -1);
+      c.left.updateButtonValue('squeeze', 1);
+    });
+    const tokEngaged = await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.tightSpaceState)).capActive, 4000);
+    await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, 0));
+    await aimRightAt(page, { x: 12.0, y: 0.5, z: 12.0 });
+    await press(page, 'right', 'a-button');
+    const tokZipped = await until(async () => {
+      const s = await sim(page);
+      return !s.zipping && s.probe.z < 12.6;
+    }, 4000);
+    await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, -1));
+    const tokReleased = await until(async () => !(await q2(page, () => window.__MOUTHLIFE_QUEST__.tightSpaceState)).capped, 4000);
+    await dev(page, () => {
+      const c = window.__MOUTHLIFE_IWER__.controllers;
+      c.left.updateAxes('thumbstick', 0, 0);
+      c.left.updateButtonValue('squeeze', 0);
+    });
+    check(
+      `${label}: Tokyo west crossing gap engages tight-space cap on approach, zips north, and releases past 2 u exit margin`,
+      tokEngaged && tokZipped && tokReleased,
+      `engaged=${tokEngaged}, zipped=${tokZipped}, released=${tokReleased}`,
+    );
+
+    // 4b. Walkable corridor fixture (mountCorridorFixture): Full->Cruise->Full settled speeds + rendered amber pip + budget.
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.mountCorridorFixture());
+    await xrFrames(page, 6);
+    await placeLive(page, 9.5, 20.0, 0);
+    const fixMeta = await q2(page, () => window.__MOUTHLIFE_QUEST__.tightSpaceState);
+    await dev(page, () => {
+      const c = window.__MOUTHLIFE_IWER__.controllers;
+      c.left.updateAxes('thumbstick', 0, -1);
+      c.left.updateButtonValue('squeeze', 1);
+    });
+    const corrLog = await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          let beforeSpeed = 0;
+          let insideSpeed = 0;
+          let insideSamples = 0;
+          let afterSpeed = 0;
+          let enterTransitions = 0;
+          let exitTransitions = 0;
+          let prevCapped = false;
+          const t0 = performance.now();
+          const tick = () => {
+            const q = window.__MOUTHLIFE_QUEST__;
+            const x = q.sim.probe.x;
+            const spd = q.sim.probeSpeed;
+            const ts = q.tightSpaceState;
+            if (ts.capped && !prevCapped) enterTransitions++;
+            if (!ts.capped && prevCapped) exitTransitions++;
+            prevCapped = ts.capped;
+            if (x >= 12.0 && x <= 14.3 && !ts.capped) beforeSpeed = Math.max(beforeSpeed, spd);
+            if (x >= 18.5 && x <= 26.0 && ts.capped && ts.capLevel >= 0.99) {
+              insideSpeed += spd;
+              insideSamples++;
+            }
+            if (x >= 32.5 && !ts.capped && ts.capLevel <= 0.01) afterSpeed = Math.max(afterSpeed, spd);
+            if (x >= 35.5 || performance.now() - t0 > 12000) {
+              resolve({ beforeSpeed, insideSpeed: insideSamples > 0 ? insideSpeed / insideSamples : 0, insideSamples, afterSpeed, enterTransitions, exitTransitions, finalX: x });
+            } else {
+              requestAnimationFrame(tick);
+            }
+          };
+          requestAnimationFrame(tick);
+        }),
+    );
+    await dev(page, () => {
+      const c = window.__MOUTHLIFE_IWER__.controllers;
+      c.left.updateAxes('thumbstick', 0, 0);
+      c.left.updateButtonValue('squeeze', 0);
+    });
+    check(
+      `${label}: walkable corridor fixture eases Full -> Cruise (4.5 +/- 5%) inside and returns to Full after exit with 1 enter/1 exit transition`,
+      fixMeta.walkablePassages === 1 && corrLog.enterTransitions === 1 && corrLog.exitTransitions === 1 &&
+        corrLog.beforeSpeed >= 8.2 && corrLog.insideSamples >= 5 &&
+        corrLog.insideSpeed >= 4.27 && corrLog.insideSpeed <= 4.73 && corrLog.afterSpeed >= 8.2,
+      JSON.stringify(corrLog),
+    );
+
+    // Rendered amber pip check + stereo draw budget while pip is lit (exact same pose: Cruise vs Full inside corridor).
+    const GAUGE_LOOK = { ...CAB_HEAD, yaw: -0.42, pitch: -0.32 };
+    await setHead(page, GAUGE_LOOK, 4);
+    await placeLive(page, 22.0, 20.0, 0);
+    await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('squeeze', 0));
+    await xrFrames(page, 10);
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
+    await xrFrames(page, 4);
+    const pipOffState = await q2(page, () => window.__MOUTHLIFE_QUEST__.lampState);
+    const capBox = await eyeBox(page, await facingRing(page, pipOffState.halos['jewel-cap'].centre, 0.0062 * 1.15, 12), 0);
+    const pipOffPng = await shoot(page, 'q3c-cap-off');
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
+    await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('squeeze', 1));
+    await xrFrames(page, 14);
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
+    await xrFrames(page, 4);
+    const pipOnState = await q2(page, () => window.__MOUTHLIFE_QUEST__.lampState);
+    const pipOnPng = await shoot(page, 'q3c-cap-on');
+    await q2(page, () => {
+      window.__MOUTHLIFE_IWER__.stereoEnabled = true;
+    });
+    await xrFrames(page, 4);
+    const pipBudget = await budgetNow(page);
+    await q2(page, () => {
+      window.__MOUTHLIFE_IWER__.stereoEnabled = false;
+    });
+    await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('squeeze', 0));
+    const pipOffImg = await rgba(page, pipOffPng);
+    const pipOnImg = await rgba(page, pipOnPng);
+    const pipDiff = diffIn(pipOffImg, pipOnImg, capBox, 40);
+    let amberDeltaPx = 0;
+    let amberCoreBefore = 0;
+    let amberCoreAfter = 0;
+    eachPx(pipOnImg, capBox, (_x, _y, i) => {
+      const dr = pipOnImg.d[i] - pipOffImg.d[i];
+      const dg = pipOnImg.d[i + 1] - pipOffImg.d[i + 1];
+      const db = pipOnImg.d[i + 2] - pipOffImg.d[i + 2];
+      if (dr >= 25 && dg >= 12 && dr > dg && dg > db + 8) amberDeltaPx++;
+      if (pipOffImg.d[i] >= 160 && pipOffImg.d[i + 1] >= 80 && pipOffImg.d[i] - pipOffImg.d[i + 2] >= 60) amberCoreBefore++;
+      if (pipOnImg.d[i] >= 160 && pipOnImg.d[i + 1] >= 80 && pipOnImg.d[i] - pipOnImg.d[i + 2] >= 60) amberCoreAfter++;
+    });
+    check(
+      `${label}: speed-cap amber pip lights on screen inside tight space (0 extra draw calls; stereo within budget)`,
+      capBox.inView && pipOffState.colors['jewel-cap'] !== 0xf59e0b && pipOnState.colors['jewel-cap'] === 0xf59e0b &&
+        pipOnState.halos['jewel-cap'].strength > 0.5 && pipDiff.max >= 200 && pipDiff.count >= 10 &&
+        amberDeltaPx >= 8 && amberCoreBefore === 0 && amberCoreAfter >= 2 &&
+        pipBudget.calls <= BUDGET_MAX.calls && pipBudget.triangles <= BUDGET_MAX.triangles,
+      `box=${Math.round(capBox.x1 - capBox.x0)}x${Math.round(capBox.y1 - capBox.y0)}, diffMax=${pipDiff.max}, changed=${pipDiff.count}, amberDelta=${amberDeltaPx}, core=${amberCoreBefore}->${amberCoreAfter}, halo=${pipOnState.halos['jewel-cap'].strength.toFixed(2)}, stereo=${pipBudget.calls} calls / ${pipBudget.triangles} tris`,
+    );
+    await setHead(page, CAB_HEAD);
+
+    // 5a. Exit & re-entry Cycle 1: mid-zip continuity + refused second requestSession.
+    await pickCity(page, 'world_1');
+    await xrFrames(page, 8);
+    await placeLive(page, 29.8, 10.5, 0.5236);
+    await aimRightAt(page, { x: 33.8, y: 0.5, z: 10.5 });
+    const zipExitSnap = await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const c = window.__MOUTHLIFE_IWER__.controllers.right;
+          c.updateButtonValue('a-button', 1);
+          const t0 = performance.now();
+          const watch = () => {
+            const q = window.__MOUTHLIFE_QUEST__;
+            if (q.sim.zipping) {
+              c.updateButtonValue('a-button', 0);
+              const snap = {
+                sessionId: q.sessionId,
+                simSec: q.sim.simSec,
+                heading: q.cab.heading,
+                arrivals: q.cab.arrivalCount,
+                zipping: q.sim.zipping,
+              };
+              window.__MOUTHLIFE_IWER__.activeSession.end();
+              resolve(snap);
+              return;
+            }
+            if (performance.now() - t0 > 4000) {
+              c.updateButtonValue('a-button', 0);
+              resolve(null);
+              return;
+            }
+            requestAnimationFrame(watch);
+          };
+          requestAnimationFrame(watch);
+        }),
+    );
+    const exited1 = await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label}: cycle 1 exited`);
+    const prev0 = await q2(page, () => ({ frames: window.__MOUTHLIFE_QUEST__.frames, sim: window.__MOUTHLIFE_QUEST__.sim }));
+    await page.waitForTimeout(500);
+    const prev1 = await q2(page, () => ({
+      frames: window.__MOUTHLIFE_QUEST__.frames,
+      sim: window.__MOUTHLIFE_QUEST__.sim,
+      life: window.__MOUTHLIFE_QUEST__.sessionLifeState,
+      sessionId: window.__MOUTHLIFE_QUEST__.sessionId,
+      status: document.querySelector('#quest-status')?.textContent ?? '',
+    }));
+    check(
+      `${label}: cycle 1 exit parks mid-zip run (preview keeps rendering, sim frozen, zip & sessionId kept, status shows Run paused)`,
+      Boolean(zipExitSnap?.zipping) && exited1 && prev1.frames > prev0.frames + 5 &&
+        prev1.life.exited && prev1.sim.paused && prev1.sim.zipping &&
+        prev1.sim.simSec === zipExitSnap.simSec && prev1.sessionId === zipExitSnap.sessionId &&
+        prev1.status.includes('Run paused'),
+      `frames ${prev0.frames}->${prev1.frames}, simSec ${zipExitSnap?.simSec?.toFixed(3)}->${prev1.sim.simSec.toFixed(3)}, zipping=${prev1.sim.zipping}, status="${prev1.status}"`,
+    );
+
+    // Refused second requestSession keeps run parked and recovers cleanly.
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.failNextSession('NotAllowedError'));
+    await page.locator('#quest-enter-vr').click();
+    const refused = await waitFor(
+      page,
+      () => window.__MOUTHLIFE_QUEST__.lastError !== null && !window.__MOUTHLIFE_QUEST__.sessionLifeState.starting,
+      null,
+      `${label}: refused requestSession handled`,
+    );
+    const afterRefuse = await q2(page, () => ({
+      presenting: window.__MOUTHLIFE_QUEST__.presenting,
+      life: window.__MOUTHLIFE_QUEST__.sessionLifeState,
+      sim: window.__MOUTHLIFE_QUEST__.sim,
+      sessionId: window.__MOUTHLIFE_QUEST__.sessionId,
+      status: document.querySelector('#quest-status')?.textContent ?? '',
+    }));
+    check(
+      `${label}: refused second requestSession records friendly error and leaves parked mid-zip run untouched`,
+      refused && !afterRefuse.presenting && afterRefuse.life.exited && afterRefuse.sim.paused &&
+        afterRefuse.sim.zipping && afterRefuse.sim.simSec === zipExitSnap.simSec &&
+        afterRefuse.sessionId === zipExitSnap.sessionId && afterRefuse.status.includes('Run paused.'),
+      `status="${afterRefuse.status}", exited=${afterRefuse.life.exited}, zipping=${afterRefuse.sim.zipping}`,
+    );
+
+    // Re-enter VR (Cycle 1): same sessionId, preserved heading, in-flight zip finishes with exactly 1 arrival!
+    const xrBeforeRe1 = (await hook(page)).xrFrames;
+    await page.locator('#quest-enter-vr').click();
+    const reentered1 = await waitFor(
+      page,
+      (n) => window.__MOUTHLIFE_QUEST__.presenting && window.__MOUTHLIFE_QUEST__.xrFrames > n + 3 && !window.__MOUTHLIFE_QUEST__.sim.paused,
+      xrBeforeRe1,
+      `${label}: cycle 1 re-entered`,
+    );
+    const landed1 = await until(async () => !(await sim(page)).zipping, 4000);
+    await xrFrames(page, 6);
+    const afterLand1 = await q2(page, () => ({
+      view: window.__MOUTHLIFE_QUEST__.view,
+      sessionId: window.__MOUTHLIFE_QUEST__.sessionId,
+      cab: window.__MOUTHLIFE_QUEST__.cab,
+      sim: window.__MOUTHLIFE_QUEST__.sim,
+      life: window.__MOUTHLIFE_QUEST__.sessionLifeState,
+    }));
+    check(
+      `${label}: cycle 1 re-entry keeps cab view, sessionId & heading, and finishes the in-flight zip with exactly 1 landing`,
+      reentered1 && landed1 && afterLand1.view === 'cab' && afterLand1.sessionId === zipExitSnap.sessionId &&
+        !afterLand1.life.exited && Math.abs(afterLand1.cab.heading - zipExitSnap.heading) < 1e-6 &&
+        afterLand1.sim.probe.x > 33.0 && afterLand1.cab.arrivalCount === zipExitSnap.arrivals + 1,
+      `sid ${zipExitSnap.sessionId}->${afterLand1.sessionId}, heading ${zipExitSnap.heading.toFixed(3)}->${afterLand1.cab.heading.toFixed(3)}, x=${afterLand1.sim.probe.x.toFixed(2)}, arrivals ${zipExitSnap.arrivals}->${afterLand1.cab.arrivalCount}`,
+    );
+
+    // 5b. Exit & re-entry Cycle 2 (same page): cross real mission:complete award boundary after an exit+re-entry!
+    await page.evaluate(driverSource());
+    const cart = await autopilotCartridge(page);
+    await q2(page, () => {
+      window.__MOUTHLIFE_QUEST__.holdSim(true);
+      window.__MOUTHLIFE_QUEST__.restartRun();
+      window.__MOUTHLIFE_QUEST__.sealFixture(1, true, false);
+      window.__MOUTHLIFE_QUEST__.sealFixture(2, true, false);
+    });
+    await xrFrames(page, 4);
+    const saveBefore1 = await q2(page, () => window.__MOUTHLIFE_QUEST__.save);
+    await q2(page, ({ cart }) => {
+      window.__questDriver.sweep(cart, 0, { scrub: true, full: true });
+      window.__MOUTHLIFE_QUEST__.holdSim(false);
+    }, { cart });
+    const midClean = await until(async () => (await sim(page)).districtClean[0] >= 0.45, 90000);
+    const snap2 = await page.evaluate(() => {
+      window.__questDriver.stop();
+      const q = window.__MOUTHLIFE_QUEST__;
+      const snap = {
+        sessionId: q.sessionId,
+        simSec: q.sim.simSec,
+        report: q.report,
+        ions: q.save.fluorideIons,
+      };
+      window.__MOUTHLIFE_IWER__.activeSession.end();
+      return snap;
+    });
+    const exited2 = await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label}: cycle 2 exited`);
+    const parked2a = await q2(page, () => window.__MOUTHLIFE_QUEST__.sim.simSec);
+    await page.waitForTimeout(300);
+    const parked2 = await q2(page, () => ({
+      life: window.__MOUTHLIFE_QUEST__.sessionLifeState,
+      sim: window.__MOUTHLIFE_QUEST__.sim,
+      report: window.__MOUTHLIFE_QUEST__.report,
+      ions: window.__MOUTHLIFE_QUEST__.save.fluorideIons,
+    }));
+    const xrBeforeRe2 = (await hook(page)).xrFrames;
+    await page.locator('#quest-enter-vr').click();
+    const reentered2 = await waitFor(
+      page,
+      (n) => window.__MOUTHLIFE_QUEST__.presenting && window.__MOUTHLIFE_QUEST__.xrFrames > n + 3 && !window.__MOUTHLIFE_QUEST__.sim.paused,
+      xrBeforeRe2,
+      `${label}: cycle 2 re-entered`,
+    );
+    await q2(page, ({ cart }) => {
+      window.__questDriver.sweep(cart, 0, { scrub: true, full: true });
+    }, { cart });
+    const won1 = await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.report)) !== null, 180000);
+    await q2(page, () => window.__questDriver.stop());
+    await xrFrames(page, 4);
+    interruptedSave = await q2(page, () => ({
+      before: null,
+      after: window.__MOUTHLIFE_QUEST__.save,
+      report: window.__MOUTHLIFE_QUEST__.report,
+      completeCount: window.__MOUTHLIFE_QUEST__.events.filter((e) => e.type === 'mission:complete').length,
+      sessionId: window.__MOUTHLIFE_QUEST__.sessionId,
+    }));
+    interruptedSave.before = saveBefore1;
+    check(
+      `${label}: cycle 2 exit+re-entry keeps same sessionId and crosses real mission:complete exactly once`,
+      midClean && exited2 && parked2.life.exited && parked2.sim.simSec === parked2a && parked2.report === null &&
+        reentered2 && won1 && interruptedSave.sessionId === snap2.sessionId &&
+        interruptedSave.report?.won === true && interruptedSave.completeCount === 1,
+      `sid ${snap2.sessionId}->${interruptedSave.sessionId}, parkedSec ${parked2a.toFixed(3)}->${parked2.sim.simSec.toFixed(3)}, won=${interruptedSave.report?.won}, completeEvents=${interruptedSave.completeCount}, ions ${saveBefore1.fluorideIons}->${interruptedSave.after.fluorideIons}`,
+    );
+    await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
+    await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label}: page 1 session ends`);
+    checkClean(`${label} (interrupted)`, errors, offDevice);
+    await ctx.close();
+  }
+
+  // ---- Page 2: fresh uninterrupted baseline crossing the same mission:complete award boundary ----
+  if (interruptedSave?.report?.won) {
+    const { ctx, page, errors, offDevice } = await openPage(browser, vrUrl, { injectIwer, spyLayer: true });
+    if ((await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label} baseline: ready`)) &&
+        (await enterCabVr(page, `${label} baseline`))) {
+      await page.evaluate(driverSource());
+      const cart = await autopilotCartridge(page);
+      await q2(page, ({ cart }) => {
+        window.__MOUTHLIFE_QUEST__.holdSim(true);
+        window.__MOUTHLIFE_QUEST__.restartRun();
+        window.__MOUTHLIFE_QUEST__.sealFixture(1, true, false);
+        window.__MOUTHLIFE_QUEST__.sealFixture(2, true, false);
+        window.__questDriver.sweep(cart, 0, { scrub: true, full: true });
+        window.__MOUTHLIFE_QUEST__.holdSim(false);
+      }, { cart });
+      const saveBefore2 = await q2(page, () => window.__MOUTHLIFE_QUEST__.save);
+      const won2 = await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.report)) !== null, 180000);
+      await q2(page, () => window.__questDriver.stop());
+      await xrFrames(page, 4);
+      const base = await q2(page, () => ({
+        after: window.__MOUTHLIFE_QUEST__.save,
+        report: window.__MOUTHLIFE_QUEST__.report,
+        completeCount: window.__MOUTHLIFE_QUEST__.events.filter((e) => e.type === 'mission:complete').length,
+      }));
+      const dInt = {
+        ions: interruptedSave.after.fluorideIons - interruptedSave.before.fluorideIons,
+        stamps: interruptedSave.after.totalBrushStamps - interruptedSave.before.totalBrushStamps,
+        clears: interruptedSave.after.worlds.world_1.timesCleared - interruptedSave.before.worlds.world_1.timesCleared,
+        w1Done: interruptedSave.after.worlds.world_1.completed,
+        w2Open: interruptedSave.after.worlds.world_2.unlocked,
+      };
+      const dBase = {
+        ions: base.after.fluorideIons - saveBefore2.fluorideIons,
+        stamps: base.after.totalBrushStamps - saveBefore2.totalBrushStamps,
+        clears: base.after.worlds.world_1.timesCleared - saveBefore2.worlds.world_1.timesCleared,
+        w1Done: base.after.worlds.world_1.completed,
+        w2Open: base.after.worlds.world_2.unlocked,
+      };
+      check(
+        `${label}: persisted Quest save delta across exit+re-entry matches uninterrupted baseline (no lost or doubled award)`,
+        won2 && base.completeCount === 1 &&
+          dInt.ions === interruptedSave.report.breakdown.ionsEarned &&
+          dBase.ions === base.report.breakdown.ionsEarned &&
+          Math.abs(dInt.ions - dBase.ions) <= 1 &&
+          dInt.stamps === dBase.stamps && dInt.stamps === 1 &&
+          dInt.clears === dBase.clears && dInt.clears === 1 &&
+          dInt.w1Done === dBase.w1Done && dInt.w1Done === true &&
+          dInt.w2Open === dBase.w2Open && dInt.w2Open === true,
+        `interrupted=${JSON.stringify(dInt)} (earned ${interruptedSave.report.breakdown.ionsEarned}) vs uninterrupted=${JSON.stringify(dBase)} (earned ${base.report?.breakdown?.ionsEarned})`,
+      );
+      await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
+      await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label} baseline: ends`);
+    }
+    checkClean(`${label} (baseline)`, errors, offDevice);
+    await ctx.close();
+  }
+}
+
+/**
  * The published build, no hook, normal motion: it starts in the cab (a picture unlike the table's at
  * Reduce Motion), W changes the view far more than idle frames do, and M goes to the table.
  */
@@ -8940,6 +9623,7 @@ async function runDev(browser, url) {
   }
   if (!ONLY || ONLY === 'tableref') await tableRefRound(browser, url);
   if (!ONLY || ONLY === 'still') await stillSkyRound(browser, url);
+  if (!ONLY || ONLY === 'q3c') await q3cRound(browser, url);
   const ONLY_JOBS = { trough: troughChecks, fill: fillLedger, life: skyLifeChecks, haze: hazeChecks, sky: cabSkyChecks, gum: gumChecks, budget: budgetChecks, shots: g1Shots, g2shots: g2Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks, g3: g3Checks, g3shots: g3Shots, g3mounds: g3MoundBaseline };
   if (ONLY_JOBS[ONLY]) {
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
@@ -9021,6 +9705,7 @@ async function runDistTest(browser, url) {
   }
   await tableRefRound(browser, url, { injectIwer: true });
   await stillSkyRound(browser, url, { injectIwer: true });
+  await q3cRound(browser, url, { injectIwer: true });
   {
     const { ctx, page, errors, offDevice } = await openPage(browser, url, { injectIwer: true, spyLayer: true });
     await cabRounds(page, 'dist-test cab');
