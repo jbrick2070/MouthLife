@@ -32,15 +32,14 @@ public class MainActivity extends BridgeActivity {
         publishGamepadWindowFocus(hasWindowFocus());
 
         // Edge-to-edge layout across system bars and display cutouts; Capacitor's SystemBars plugin
-        // injects --safe-area-inset-* CSS variables and sets dark bar appearance.
+        // injects --safe-area-inset-* CSS variables and sets dark bar appearance. On API 35+,
+        // edge-to-edge and LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS are enforced by the system.
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            WindowManager.LayoutParams lp = getWindow().getAttributes();
-            lp.layoutInDisplayCutoutMode =
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
-                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-            getWindow().setAttributes(lp);
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM
+        ) {
+            configureLegacyDisplayCutoutMode();
         }
 
         if (getBridge() != null && getBridge().getWebView() != null) {
@@ -50,6 +49,16 @@ public class MainActivity extends BridgeActivity {
             webView.getSettings().setMediaPlaybackRequiresUserGesture(false);
             getBridge().setWebViewClient(new MouthLifeWebViewClient(getBridge(), getAssets()));
         }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void configureLegacyDisplayCutoutMode() {
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.layoutInDisplayCutoutMode =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        getWindow().setAttributes(lp);
     }
 
     @Override
@@ -128,6 +137,7 @@ public class MainActivity extends BridgeActivity {
             }
 
             AssetFileDescriptor afd = null;
+            InputStream raw = null;
             try {
                 afd = assets.openFd("public/music/" + fileName);
                 long totalLength = afd.getLength();
@@ -169,10 +179,11 @@ public class MainActivity extends BridgeActivity {
                 long start = bounds[0];
                 long end = bounds[1];
                 long contentLength = end - start + 1;
-                InputStream raw = afd.createInputStream();
+                raw = afd.createInputStream();
                 afd = null; // Ownership transferred to AutoCloseInputStream.
                 skipFully(raw, start);
                 InputStream bounded = new BoundedInputStream(raw, contentLength);
+                raw = null; // Ownership transferred to WebResourceResponse's bounded stream.
 
                 Map<String, String> headers = new HashMap<>();
                 headers.put("Accept-Ranges", "bytes");
@@ -185,6 +196,13 @@ public class MainActivity extends BridgeActivity {
                 return new WebResourceResponse(mimeType, null, 206, "Partial Content", headers, bounded);
             } catch (IOException ex) {
                 Log.w("MouthLifeMusic", "Failed to open asset public/music/" + fileName, ex);
+                if (raw != null) {
+                    try {
+                        raw.close();
+                    } catch (IOException ignored) {
+                        // Ignore close failure.
+                    }
+                }
                 if (afd != null) {
                     try {
                         afd.close();
