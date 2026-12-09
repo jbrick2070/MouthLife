@@ -23,7 +23,7 @@
 import type { SessionInputCommand } from '../../engine/sim/WorldSession';
 import { QUEST_FIXED_DT } from '../loop';
 import { CAB_METRES_PER_UNIT, type Vec3 } from '../rig';
-import { CAB_SPEED_MPS, cabStick, deadZoned, DriveRamp, driveMagnitude, SNAP_REARM, SnapStick, StickSteer, type Move, type SpeedTier, type Vec2 } from './mapping';
+import { cabDrive, CAB_SPEED_MPS, deadZoned, DriveRamp, driveMagnitude, SNAP_REARM, SnapStick, StickSteer, type Move, type SpeedTier, type Vec2 } from './mapping';
 
 export interface PadButtonLike {
   readonly pressed: boolean;
@@ -328,9 +328,8 @@ export class QuestInput {
     if (this.view === 'cab') {
       const pushed = this.stick.x !== 0 || this.stick.y !== 0;
       if (pushed) {
-        const m = cabStick(this.stick, this.heading);
         const k = driveMagnitude(CAB_SPEED_MPS[this.speedTier], this.drive.metresPerUnit);
-        this.lastDrive = { moveX: m.moveX * k, moveZ: m.moveZ * k };
+        this.lastDrive = cabDrive(this.stick, this.heading, k);
       }
       const r = this.ramp.step(pushed, dt);
       move = { moveX: this.lastDrive.moveX * r, moveZ: this.lastDrive.moveZ * r };

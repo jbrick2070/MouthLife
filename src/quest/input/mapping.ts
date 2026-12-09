@@ -5,7 +5,7 @@
 // "Forward" is the horizontal bearing from the head to the board's centre, latched when the stick
 // leaves its dead zone and held until it comes back, so glancing aside while driving never steers.
 
-import { PROBE_MOVE_SPEED } from '../../config/gameConfig';
+import { ACID_POOL_SLOW_MULT, PROBE_MOVE_SPEED, PROBE_SWEEP_SPEED_THRESHOLD } from '../../config/gameConfig';
 import { applyStickDeadzone } from '../../engine/GamepadInput';
 import type { Vec3 } from '../rig';
 
@@ -96,8 +96,17 @@ export class StickSteer {
 //   Full     9.2    9.20 u/s (7.36 m/s,   9.20 u/s (9.2 m/s)    7.36 u/s (9.2 m/s)
 //                   saturated at the sim's top speed)
 
-/** Sideways stick travel counts this much (forward and back count in full). */
+/** Sideways stick travel counts this much (forward and back count in full), subject to the acid sweep floor below. */
 export const CAB_STRAFE = 0.6;
+
+/**
+ * Q3c.2 (owner decision): moving sideways in an acid pool must stay at least 10% above the sim's
+ * moving-sweep threshold (PROBE_SWEEP_SPEED_THRESHOLD * 1.1 = 1.65 u/s) at every tier and scale,
+ * derived directly from the imported sim constants.
+ */
+export const CAB_ACID_SWEEP_MARGIN = 1.1;
+export const CAB_MIN_LATERAL_CMD =
+  (PROBE_SWEEP_SPEED_THRESHOLD * CAB_ACID_SWEEP_MARGIN) / (PROBE_MOVE_SPEED * ACID_POOL_SLOW_MULT);
 
 export type SpeedTier = 'gentle' | 'cruise' | 'full';
 
@@ -114,9 +123,32 @@ export function driveMagnitude(mps: number, metresPerUnit: number): number {
   return Math.min(1, mps / (metresPerUnit * PROBE_MOVE_SPEED));
 }
 
+/**
+ * The lateral command magnitude for a cab drive whose forward magnitude is `forwardK`: the greater of
+ * `CAB_STRAFE * forwardK` and the acid-clearing floor `CAB_MIN_LATERAL_CMD`.
+ */
+export function cabLateralMagnitude(forwardK: number): number {
+  return Math.max(CAB_STRAFE * forwardK, CAB_MIN_LATERAL_CMD);
+}
+
 /** The stick (past its dead zone) as a move along the cab's heading, sideways at CAB_STRAFE. */
 export function cabStick(stick: { x: number; y: number }, headingRad: number): Move {
   return mapStick({ x: stick.x * CAB_STRAFE, y: stick.y }, { x: Math.cos(headingRad), z: Math.sin(headingRad) });
+}
+
+/**
+ * Q3c.2: cab stick (past its dead zone) turned into a sim move command before the drive ramp.
+ * Forward uses `forwardK`; sideways uses `lateralK` (at least `CAB_MIN_LATERAL_CMD`), both scaled by
+ * analog deflection so neutral stays exact zero and diagonals stay smooth.
+ */
+export function cabDrive(
+  stick: { x: number; y: number },
+  headingRad: number,
+  forwardK: number,
+  lateralK = cabLateralMagnitude(forwardK),
+): Move {
+  if (stick.x === 0 && stick.y === 0) return { moveX: 0, moveZ: 0 };
+  return mapStick({ x: stick.x * lateralK, y: stick.y * forwardK }, { x: Math.cos(headingRad), z: Math.sin(headingRad) });
 }
 
 /**
