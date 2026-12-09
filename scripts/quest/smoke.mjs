@@ -8924,6 +8924,7 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
       life: window.__MOUTHLIFE_QUEST__.sessionLifeState,
     }));
     await page.waitForTimeout(550);
+    await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.xrFrames)) > b0.xr + 5, 3000);
     const b1 = await q2(page, () => ({
       sim: window.__MOUTHLIFE_QUEST__.sim,
       xr: window.__MOUTHLIFE_QUEST__.xrFrames,
@@ -9434,6 +9435,7 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
     const exited1 = await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label}: cycle 1 exited`);
     const prev0 = await q2(page, () => ({ frames: window.__MOUTHLIFE_QUEST__.frames, sim: window.__MOUTHLIFE_QUEST__.sim }));
     await page.waitForTimeout(500);
+    await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.frames)) > prev0.frames + 5, 3000);
     const prev1 = await q2(page, () => ({
       frames: window.__MOUTHLIFE_QUEST__.frames,
       sim: window.__MOUTHLIFE_QUEST__.sim,
