@@ -7358,25 +7358,35 @@ async function g3StillChecks(page, label) {
     );
     // Flip Reduce Motion ON while holdVisuals is FALSE (live frameDt > 0 on the very first RM frame!).
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    // Let 3 live RM frames (frameDt > 0) run after the toggle, then re-hold visuals and read spRm1.
+    // Await the queued matchMedia 'change' snapshot, then let 3 live RM frames (frameDt > 0) run from its recorded xrFrames.
     const rmSample = await page.evaluate(
       () =>
         new Promise((resolve) => {
           const q = window.__MOUTHLIFE_QUEST__;
-          const tok = window.__g3RmToggle;
-          const toggleFrame = tok ? tok.xrFrames : q.xrFrames;
+          const startWait = q.xrFrames;
           let heldAt = -1;
           const wait = () => {
-            if (heldAt < 0 && q.xrFrames >= toggleFrame + 3) {
+            const tok = window.__g3RmToggle;
+            if (!tok) {
+              if (q.xrFrames >= startWait + 12) {
+                q.holdVisuals(true);
+                delete window.__g3RmToggle;
+                resolve({ fired: false, spAtToggle: [], glintsAtToggle: 0, rmLiveFrames: 0, spRm1: q.liveSparks() });
+                return;
+              }
+              requestAnimationFrame(wait);
+              return;
+            }
+            if (heldAt < 0 && q.xrFrames >= tok.xrFrames + 3) {
               q.holdVisuals(true);
               heldAt = q.xrFrames;
             }
             if (heldAt >= 0 && q.xrFrames >= heldAt + 1) {
               const out = {
-                fired: Boolean(tok),
-                spAtToggle: tok ? tok.spAtToggle : [],
-                glintsAtToggle: tok ? tok.glints : 0,
-                rmLiveFrames: heldAt - toggleFrame,
+                fired: true,
+                spAtToggle: tok.spAtToggle,
+                glintsAtToggle: tok.glints,
+                rmLiveFrames: heldAt - tok.xrFrames,
                 spRm1: q.liveSparks(),
               };
               delete window.__g3RmToggle;
