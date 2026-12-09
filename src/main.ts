@@ -111,7 +111,7 @@ function bootstrapMouthLife(): void {
   const saveSys = new SaveSystem(bus);
   const initialSave = saveSys.load(Date.now());
   CompanionArchSim.reconcileOfflineElapsed(initialSave.companion, Date.now());
-  saveSys.save(initialSave, Date.now());
+  saveSys.flushIfChanged(Date.now());
 
   // Another tab saved or erased: merge its save in (never just the newer revision number, H01).
   window.addEventListener('storage', (ev) => {
