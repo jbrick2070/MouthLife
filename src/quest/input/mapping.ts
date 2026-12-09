@@ -168,6 +168,24 @@ export class DriveRamp {
   }
 }
 
+/**
+ * Q3c.3: fixed-step tight-space cap transition, separate from DriveRamp so Full eases smoothly down to
+ * Cruise on entry (CAB_RAMP_DOWN_SEC = 0.1 s) and back up to Full on exit (CAB_RAMP_UP_SEC = 0.2 s)
+ * while the stick and grip stay held. 0 = uncapped Full, 1 = capped at Cruise.
+ */
+export class SpeedCapRamp {
+  level = 0;
+
+  step(capped: boolean, dt: number): number {
+    this.level = capped ? Math.min(1, this.level + dt / CAB_RAMP_DOWN_SEC) : Math.max(0, this.level - dt / CAB_RAMP_UP_SEC);
+    return this.level;
+  }
+
+  set(capped: boolean): void {
+    this.level = capped ? 1 : 0;
+  }
+}
+
 /** A snap turn's stick: a flick past this fires once... */
 export const SNAP_FLICK = 0.7;
 /** ...and the stick must come back inside this before the next one. */

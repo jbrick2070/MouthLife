@@ -23,7 +23,7 @@
 import type { SessionInputCommand } from '../../engine/sim/WorldSession';
 import { QUEST_FIXED_DT } from '../loop';
 import { CAB_METRES_PER_UNIT, type Vec3 } from '../rig';
-import { cabDrive, CAB_SPEED_MPS, deadZoned, DriveRamp, driveMagnitude, SNAP_REARM, SnapStick, StickSteer, type Move, type SpeedTier, type Vec2 } from './mapping';
+import { cabDrive, CAB_SPEED_MPS, deadZoned, DriveRamp, driveMagnitude, SNAP_REARM, SnapStick, SpeedCapRamp, StickSteer, type Move, type SpeedTier, type Vec2 } from './mapping';
 
 export interface PadButtonLike {
   readonly pressed: boolean;
@@ -119,7 +119,9 @@ export interface DriveSettings {
 export class QuestInput {
   private readonly steer = new StickSteer();
   private readonly ramp = new DriveRamp();
+  private readonly capRamp = new SpeedCapRamp();
   private readonly snapStick = new SnapStick();
+  private tightSpace = false;
   private view: View = 'table';
   private stick = { x: 0, y: 0 };
   private heading = 0;
@@ -196,6 +198,38 @@ export class QuestInput {
   /** The start and stop ramp (0 at rest, 1 at speed). */
   get rampLevel(): number {
     return this.ramp.level;
+  }
+
+  /** Q3c.3: whether HYDRA-1 is currently inside a tight-space cap zone. */
+  get isTightSpace(): boolean {
+    return this.tightSpace;
+  }
+
+  /** Q3c.3: tight-space cap transition level (0 = Full uncapped, 1 = capped at Cruise). */
+  get capLevel(): number {
+    return this.capRamp.level;
+  }
+
+  /** Q3c.3: true while Full is requested in the cab and eased/capped by a tight space (drives the amber pip). */
+  get speedCapped(): boolean {
+    return this.view === 'cab' && this.full && (this.tightSpace || this.capRamp.level > 1e-4);
+  }
+
+  /** Q3c.3: requested cab speed (m/s) after tight-space easing (Gentle and Cruise are unaffected). */
+  get effectiveSpeedMps(): number {
+    if (!this.full) return CAB_SPEED_MPS[this.drive.base];
+    return CAB_SPEED_MPS.full + (CAB_SPEED_MPS.cruise - CAB_SPEED_MPS.full) * this.capRamp.level;
+  }
+
+  /** Q3c.3: updates whether HYDRA-1 is in a tight space (fed once per sim step from TightSpaceDetector). */
+  setTightSpace(capped: boolean): void {
+    this.tightSpace = capped;
+  }
+
+  /** Q3c.3: snaps the tight-space cap transition to settled state (city mount or teleport setup). */
+  resetTightSpace(capped = false): void {
+    this.tightSpace = capped;
+    this.capRamp.set(capped);
   }
 
   /** Held controls still waiting to come back to rest, in a fixed order. */
@@ -326,9 +360,11 @@ export class QuestInput {
   command(dt: number = QUEST_FIXED_DT): SessionInputCommand {
     let move = this.move;
     if (this.view === 'cab') {
+      // Q3c.3: advance the tight-space cap transition independently of the start/stop ramp.
+      this.capRamp.step(this.tightSpace, dt);
       const pushed = this.stick.x !== 0 || this.stick.y !== 0;
       if (pushed) {
-        const k = driveMagnitude(CAB_SPEED_MPS[this.speedTier], this.drive.metresPerUnit);
+        const k = driveMagnitude(this.effectiveSpeedMps, this.drive.metresPerUnit);
         this.lastDrive = cabDrive(this.stick, this.heading, k);
       }
       const r = this.ramp.step(pushed, dt);

@@ -45,10 +45,12 @@ export const LAMPS = {
   antenna: { y: 0.4, z: -0.58, height: 0.09, radius: 0.0045, outer: 0.037, inner: 0.0174, depth: 0.01 },
   /** The jewels on the gauge hood: their radius and spacing. */
   jewel: { radius: 0.0075, spacing: 0.055 },
+  /** Q3c.3: small amber tight-space cap pip beside the three jewels on the gauge hood's left end. */
+  cap: { radius: 0.0062, offset: -1.72 },
 } as const;
 
 /** The halos' diameters from the calibrated eye, degrees (the guard is 4°). */
-export const HALO_DEG = { lens: 3.8, star: 3.9, jewel: 2.4 } as const;
+export const HALO_DEG = { lens: 3.8, star: 3.9, jewel: 2.4, cap: 2.0 } as const;
 /**
  * Each halo's falloff: its strength at a distance d (0 at the middle, 1 at the rim) is f^tail, f a smooth
  * step from 1 to 0. The star's is 0.5 (a long tail, so the glow still shows in the notches between its
@@ -84,11 +86,12 @@ export const LAMP_COLORS = {
   floss: 0xfbbf24,
   acid: 0xf59e0b,
   rescue: 0xfb7185,
+  cap: 0xf59e0b,
   socket: 0x1e3a5c,
 } as const;
 
 /** The lamps' order in the emissive mesh and in the halo batch. */
-export const LAMP_ORDER = ['lens-left', 'lens-right', 'star', 'jewel-surge', 'jewel-floss', 'jewel-city'] as const;
+export const LAMP_ORDER = ['lens-left', 'lens-right', 'star', 'jewel-surge', 'jewel-floss', 'jewel-city', 'jewel-cap'] as const;
 export type LampName = (typeof LAMP_ORDER)[number];
 
 const kinds = (): PiecesByKind => ({ gloss: [], satin: [], rubber: [] });
@@ -125,7 +128,7 @@ export function lampCentres(): Record<LampName, THREE.Vector3> {
   const hood = gaugeHoodTop();
   const up = new THREE.Vector3(0, 1, 0).transformDirection(hood.matrix);
   // Each jewel sits on the hood, a third of it sunk in.
-  const jewel = (k: number) => hood.centre.clone().addScaledVector(hood.right, k * LAMPS.jewel.spacing).addScaledVector(up, LAMPS.jewel.radius * 0.35);
+  const jewel = (k: number, r: number = LAMPS.jewel.radius) => hood.centre.clone().addScaledVector(hood.right, k * LAMPS.jewel.spacing).addScaledVector(up, r * 0.35);
   return {
     'lens-left': new THREE.Vector3(-P.x, P.y, P.z - P.length / 2),
     'lens-right': new THREE.Vector3(P.x, P.y, P.z - P.length / 2),
@@ -133,6 +136,7 @@ export function lampCentres(): Record<LampName, THREE.Vector3> {
     'jewel-surge': jewel(-1),
     'jewel-floss': jewel(0),
     'jewel-city': jewel(1),
+    'jewel-cap': jewel(LAMPS.cap.offset, LAMPS.cap.radius),
   };
 }
 
@@ -163,7 +167,7 @@ export function starOutline(): THREE.Vector3[] {
 function lampGeometries(): Record<LampName, THREE.BufferGeometry> {
   const c = lampCentres();
   const lens = (p: THREE.Vector3) => new THREE.SphereGeometry(LAMPS.pod.lens, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(-Math.PI / 2).translate(p.x, p.y, p.z);
-  const jewel = (p: THREE.Vector3) => new THREE.SphereGeometry(LAMPS.jewel.radius, 10, 6).translate(p.x, p.y, p.z);
+  const jewel = (p: THREE.Vector3, r: number = LAMPS.jewel.radius) => new THREE.SphereGeometry(r, 10, 6).translate(p.x, p.y, p.z);
   return {
     'lens-left': lens(c['lens-left']),
     'lens-right': lens(c['lens-right']),
@@ -171,6 +175,7 @@ function lampGeometries(): Record<LampName, THREE.BufferGeometry> {
     'jewel-surge': jewel(c['jewel-surge']),
     'jewel-floss': jewel(c['jewel-floss']),
     'jewel-city': jewel(c['jewel-city']),
+    'jewel-cap': jewel(c['jewel-cap'], LAMPS.cap.radius),
   };
 }
 
@@ -209,6 +214,18 @@ export function jewelLooks(g: GaugeModel | null, out: [LampLook, LampLook, LampL
   } else {
     city.color.setHex(LAMP_COLORS.socket);
     city.halo = 0;
+  }
+  return out;
+}
+
+/** Q3c.3: small amber pip beside the three jewels, lit while Full is capped down to Cruise in a tight space. */
+export function capLook(capped: boolean, out: LampLook): LampLook {
+  if (capped) {
+    out.color.setHex(LAMP_COLORS.cap);
+    out.halo = 0.65;
+  } else {
+    out.color.setHex(LAMP_COLORS.socket);
+    out.halo = 0;
   }
   return out;
 }
@@ -272,6 +289,7 @@ export class CabLamps {
   private readonly jewelTrio: [LampLook, LampLook, LampLook];
   private readonly lastHex: Record<LampName, number>;
   private gauges: GaugeModel | null = null;
+  private speedCapped = false;
   private flashAtSec = -Infinity;
   private flashes = 0;
   private disposed = false;
@@ -349,7 +367,7 @@ export class CabLamps {
     this.looks = {} as Record<LampName, LampLook>;
     this.lastHex = {} as Record<LampName, number>;
     for (const name of LAMP_ORDER) {
-      const deg = name.startsWith('lens') ? HALO_DEG.lens : name === 'star' ? HALO_DEG.star : HALO_DEG.jewel;
+      const deg = name.startsWith('lens') ? HALO_DEG.lens : name === 'star' ? HALO_DEG.star : name === 'jewel-cap' ? HALO_DEG.cap : HALO_DEG.jewel;
       this.radii[name] = this.centres[name].length() * tan(deg);
       this.looks[name] = { color: new THREE.Color(), halo: 0 };
       this.lastHex[name] = -1;
@@ -369,6 +387,11 @@ export class CabLamps {
   setGauges(g: GaugeModel | null, nowSec: number): void {
     if (g && g.surge >= 1 && (this.gauges?.surge ?? 0) < 1 && this.gauges !== null) this.flash(nowSec);
     this.gauges = g;
+  }
+
+  /** Q3c.3: whether Full speed is currently eased/capped in a tight space (lights the amber pip). */
+  setSpeedCapped(capped: boolean): void {
+    this.speedCapped = capped;
   }
 
   /** Turns the star gold for a second from now (a district sealed, Surge full). */
@@ -415,6 +438,7 @@ export class CabLamps {
     const L = this.looks;
     starLook(nowSec, reducedMotion, this.flashAtSec, L.star);
     jewelLooks(this.gauges, this.jewelTrio);
+    capLook(this.speedCapped, L['jewel-cap']);
     const colour = this.emissive.geometry.getAttribute('color') as THREE.BufferAttribute;
     let dirty = false;
     for (let k = 0; k < LAMP_ORDER.length; k++) {

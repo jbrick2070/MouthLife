@@ -23,6 +23,7 @@ import { bezelRims, binnacleStruts, GAUGE_CARD, GOAL_CARD, partTriangles, STRUT_
 import { flatMatcapPixels, LAMBERT_GLOW, matcapTexture, patchMatcap, type MatcapKind } from './cockpit/cabMaterials';
 import { ease, leanFade, vignetteTarget, VIGNETTE_TIME_CONSTANT_SEC } from './cockpit/comfort';
 import { AIM_REACH_M, aimWalls, flossStepCommand, reticleFor, type AimRay, type Reticle } from './cockpit/reticle';
+import { TightSpaceDetector } from './cockpit/tightSpace';
 import { startView, ViewSwitch } from './cockpit/viewSwitch';
 import { aimOnBoard, headInCartridge, rayInCartridge } from './input/aim';
 import { KeyboardControls } from './input/keyboard';
@@ -395,6 +396,10 @@ export interface QuestTestHook {
   readonly tablePoseState: { calib: TableCalibration; boardCentre: Vec3 | null; rigYaw: number };
   /** Test only: makes the next navigator.xr.requestSession reject once with a DOMException of `name`. */
   failNextSession(name?: string): void;
+  /** Q3c.3: tight-space detector and cap ramp state (test hook). */
+  readonly tightSpaceState: { capped: boolean; capActive: boolean; capLevel: number; effectiveMps: number; passages: number; walkablePassages: number };
+  /** Test only: mounts a synthetic walkable-corridor stage (2.4 u gap, 1.1 u free width) for Full->Cruise->Full speed checks. */
+  mountCorridorFixture(): void;
 }
 
 /** G3.2: the street props as the test hook reports them. */
@@ -484,6 +489,7 @@ export interface QuestSimState {
   running: boolean;
   simSec: number;
   probe: { x: number; y: number; z: number; facing: number };
+  probeSpeed: number;
   zipping: boolean;
   sealed: boolean[];
   districtClean: number[];
@@ -728,6 +734,8 @@ const cab = {
   reticle: null as Reticle | null,
   ray: null as AimRay | null,
   walls: [] as AABB2D[],
+  /** Q3c.3: narrow-passage detector built from the cartridge's full collision wall set (incl. gum walls). */
+  tightSpace: new TightSpaceDetector([]),
   /** The germ that bumped HYDRA-1 during the step being run (`mutans:bumped`), or null. */
   bump: null as { x: number; z: number } | null,
   /** The sim time a germ's knock-back ends (it moves HYDRA-1 on every step until then). */
@@ -1142,6 +1150,10 @@ for (const c of CITIES) cityPicker.add(new Option(c.label, c.id));
  */
 function showCity(id: string): void {
   const choice = CITIES.find((c) => c.id === id) ?? CITIES[0];
+  mountChoice(choice);
+}
+
+function mountChoice(choice: (typeof CITIES)[number]): void {
   let city: MountedCity;
   try {
     city = stage.mount(choice.cartridge, saves.getSave());
@@ -1166,6 +1178,8 @@ function showCity(id: string): void {
   // The cab: parked on HYDRA-1's start, facing its heading (in normal motion; the table under Reduce
   // Motion or in passthrough).
   cab.walls = aimWalls(city.cartridge);
+  cab.tightSpace = TightSpaceDetector.forCartridge(city.cartridge);
+  input.resetTightSpace(cab.tightSpace.reset(session.probePos));
   shell.setCity(city.cartridge.palette.skyHorizonHex);
   cabSky.setCity(city.cartridge.palette.skyHorizonHex);
   cab.heading = session.probeFacingRad;
@@ -1460,6 +1474,10 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         if (TEST_HOOKS) {
           if (held.sim) return;
         }
+        // Q3c.3: update tight-space cap state from HYDRA-1's position before taking this fixed step's command.
+        if (viewSwitch.view === 'cab') {
+          input.setTightSpace(cab.tightSpace.update(session.probePos));
+        }
         // A floss press latched with the reticle's destination fires from the reticle's own pose (this
         // step holds still), and keeps its aim only if the zip from here lands there (flossStepCommand).
         const step = flossStepCommand(take(), input.firedFlossDest, {
@@ -1541,6 +1559,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       const inCab = viewSwitch.view === 'cab';
       if (inCab) seatCab(city, frameDt);
       if (inCab) syncBeacons();
+      if (inCab) shell.lamps.setSpeedCapped(input.speedCapped);
       if (inCab) shell.lamps.update(renderNowSec, reducedMotionQuery.matches);
       // The cab's sky hangs in city bearings (turned against the cab's yaw), on the render clock.
       if (inCab && cab.pose) cabSky.setYaw(cab.pose.yaw);
@@ -1977,6 +1996,7 @@ if (TEST_HOOKS) {
         running: s.isRunning(),
         simSec: s.getElapsedSec(),
         probe: { x: s.probePos.x, y: s.probeY, z: s.probePos.z, facing: s.probeFacingRad },
+        probeSpeed: s.probeSpeed,
         zipping: s.probeZip !== null,
         sealed: city.cartridge.districts.map((_d, i) => Boolean(s.sealedDistricts[i])),
         districtClean: city.cartridge.districts.map((_d, i) => s.grid.getDistrictCleanRatio(i)),
@@ -2279,6 +2299,7 @@ if (TEST_HOOKS) {
       cabLog.frames.length = 0;
       cabLog.drawn.length = 0;
       cab.motion.place({ x, z });
+      input.resetTightSpace(cab.tightSpace.reset({ x, z }));
     },
     setComfort(c: { glass?: GlassMode; base?: 'cruise' | 'gentle'; snapDeg?: number; metresPerUnit?: number } & Partial<QuestGraphics>) {
       if (c.foveation !== undefined) cab.graphics.foveation = c.foveation;
@@ -2952,6 +2973,30 @@ if (TEST_HOOKS) {
     },
     failNextSession(name = 'NotAllowedError') {
       held.failNextSession = name;
+    },
+    get tightSpaceState() {
+      return {
+        capped: cab.tightSpace.isCapped,
+        capActive: input.speedCapped,
+        capLevel: input.capLevel,
+        effectiveMps: input.effectiveSpeedMps,
+        passages: cab.tightSpace.passages.length,
+        walkablePassages: cab.tightSpace.passages.filter((p) => p.walkable).length,
+      };
+    },
+    mountCorridorFixture() {
+      // Synthetic walkable corridor (2.4 u gap = 1.1 u free width < 1.5 u, 12 u long, east-west along z=20)
+      // mounted through the real QuestStage + WorldSession collision pipeline for Q3c.3 smoke verification.
+      const corridorCartridge = {
+        ...FUTURE_CITY,
+        id: 'future_city',
+        wallBoxes: [
+          { minX: 16, maxX: 28, minZ: 16.8, maxZ: 18.8 },
+          { minX: 16, maxX: 28, minZ: 21.2, maxZ: 23.2 },
+        ],
+        probeSpawn: { x: 8, z: 20 },
+      };
+      mountChoice(cityChoice(corridorCartridge.id, corridorCartridge));
     },
   });
   Object.defineProperty(window, '__MOUTHLIFE_QUEST__', { value: hook, configurable: false, writable: false });
