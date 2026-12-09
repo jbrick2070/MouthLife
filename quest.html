@@ -62,8 +62,16 @@
       #quest-buttons button[hidden] {
         display: none;
       }
-      #quest-city-label {
-        /* The bar ignores the pointer so the canvas can be dragged; the picker takes it back. */
+      #quest-settings {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        align-items: center;
+        gap: 8px;
+      }
+      #quest-city-label,
+      #quest-sound {
+        /* The bar ignores the pointer so the canvas can be dragged; the controls take it back. */
         pointer-events: auto;
         display: flex;
         align-items: center;
@@ -72,6 +80,25 @@
         border-radius: 999px;
         background: rgba(10, 24, 44, 0.85);
         font-size: 14px;
+      }
+      #quest-sound-mute {
+        padding: 4px 10px;
+        border: 1px solid rgba(232, 240, 255, 0.5);
+        border-radius: 999px;
+        background: #0a182c;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+      #quest-sound label {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      #quest-sound input[type='range'] {
+        width: 72px;
+        accent-color: #67e8f9;
+        cursor: pointer;
       }
       #quest-city {
         pointer-events: auto;
@@ -95,7 +122,14 @@
   <body>
     <canvas id="quest-canvas" aria-label="MouthLife for Quest 3D view"></canvas>
     <div id="quest-bar">
-      <label id="quest-city-label" for="quest-city">City <select id="quest-city"></select></label>
+      <div id="quest-settings">
+        <label id="quest-city-label" for="quest-city">City <select id="quest-city"></select></label>
+        <div id="quest-sound" role="group" aria-label="Sound settings">
+          <button id="quest-sound-mute" type="button" aria-pressed="false">Sound: On</button>
+          <label for="quest-music-vol">Music <input id="quest-music-vol" type="range" min="0" max="100" step="1" value="35" /></label>
+          <label for="quest-sfx-vol">Effects <input id="quest-sfx-vol" type="range" min="0" max="100" step="1" value="64" /></label>
+        </div>
+      </div>
       <div id="quest-buttons">
         <button id="quest-enter-vr" type="button" hidden>Enter VR</button>
         <button id="quest-enter-ar" type="button" hidden>Passthrough</button>

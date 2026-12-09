@@ -40,9 +40,28 @@ export function poseForward(pose: Mat4): Vec3 {
   return { x: -pose[8], y: -pose[9], z: -pose[10] };
 }
 
+/** A pose's right direction: the pose's +x axis (WebXR convention). */
+export function poseRight(pose: Mat4): Vec3 {
+  return { x: pose[0], y: pose[1], z: pose[2] };
+}
+
 /** The head (a viewer pose in reference space) in cartridge units. */
 export function headInCartridge(rigWorld: Mat4, viewerPose: Mat4): Vec3 {
   return transformPoint(rigWorld, poseOrigin(viewerPose));
+}
+
+/** The head's right direction (a viewer pose in reference space) in cartridge units (normalised). */
+export function headRightInCartridge(rigWorld: Mat4, viewerPose: Mat4): Vec3 {
+  return transformDirection(rigWorld, poseRight(viewerPose));
+}
+
+/** A world-space transform's +x right direction, normalised (drops uniform scale). */
+export function worldRightOf(matrixWorld: Mat4): Vec3 {
+  const x = matrixWorld[0];
+  const y = matrixWorld[1];
+  const z = matrixWorld[2];
+  const len = Math.hypot(x, y, z) || 1;
+  return { x: x / len, y: y / len, z: z / len };
 }
 
 export interface Ray {

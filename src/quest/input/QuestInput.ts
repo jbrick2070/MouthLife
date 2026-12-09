@@ -37,8 +37,8 @@ export interface PadLike {
 }
 
 export type PressAction = 'floss' | 'surge' | 'scan';
-/** Presses main.ts takes once per render frame (they act on the view, not the sim). */
-type ViewPress = 'map' | 'snapLeft' | 'snapRight';
+/** Presses main.ts takes once per render frame (they act on the view or cab settings, not the sim). */
+type ViewPress = 'map' | 'snapLeft' | 'snapRight' | 'mute';
 type AnyPress = PressAction | ViewPress;
 
 export type View = 'cab' | 'table';
@@ -57,6 +57,7 @@ export interface KeyLevels {
   snapLeft?: boolean;
   snapRight?: boolean;
   map?: boolean;
+  mute?: boolean;
 }
 
 export interface InputSample {
@@ -83,13 +84,13 @@ export interface InputSample {
 /** xr-standard button indices. */
 export const XR_BUTTON = { trigger: 0, squeeze: 1, thumbstick: 3, primary: 4, secondary: 5 } as const;
 
-/** Which controller buttons fire which press (both Disclose bindings on the left hand; Y is the map). */
+/** Which controller buttons fire which press (both Disclose bindings on the left hand; Y is the map; right stick click toggles sound). */
 const PAD_PRESSES: Record<'left' | 'right', Partial<Record<AnyPress, readonly number[]>>> = {
   left: { scan: [XR_BUTTON.trigger, XR_BUTTON.primary], map: [XR_BUTTON.secondary] },
-  right: { floss: [XR_BUTTON.primary], surge: [XR_BUTTON.secondary] },
+  right: { floss: [XR_BUTTON.primary], surge: [XR_BUTTON.secondary], mute: [XR_BUTTON.thumbstick] },
 };
 const PRESS_ACTIONS: readonly PressAction[] = ['floss', 'surge', 'scan'];
-const VIEW_PRESSES: readonly ViewPress[] = ['map', 'snapLeft', 'snapRight'];
+const VIEW_PRESSES: readonly ViewPress[] = ['map', 'snapLeft', 'snapRight', 'mute'];
 
 /** The held controls that must come back to rest after a view change. */
 export type HeldControl = 'move' | 'snap' | 'scrub' | 'full';
@@ -137,7 +138,7 @@ export class QuestInput {
   private flossLatch: { aim: Vec2 | null; dest: Vec2 | null } | null = null;
   /** The destination the last command's floss press was latched with (null: no press, or no reticle). */
   firedFlossDest: Vec2 | null = null;
-  private readonly pending: Record<AnyPress, boolean> = { floss: false, surge: false, scan: false, map: false, snapLeft: false, snapRight: false };
+  private readonly pending: Record<AnyPress, boolean> = { floss: false, surge: false, scan: false, map: false, snapLeft: false, snapRight: false, mute: false };
   /** Each source's last levels per binding ("action:index"), or null while the source is absent. */
   private readonly prev: Record<Source, Map<string, boolean> | null> = { left: null, right: null, keys: null };
   /**
@@ -350,12 +351,12 @@ export class QuestInput {
     }
   }
 
-  /** This frame's view actions, each taken once: a snap turn (−1, 0, 1; the cab only) and the map button. */
-  takeViewActions(): { snap: -1 | 0 | 1; map: boolean } {
-    const { snapLeft, snapRight, map } = this.pending;
+  /** This frame's view actions, each taken once: a snap turn (−1, 0, 1; the cab only), map, and VR sound mute. */
+  takeViewActions(): { snap: -1 | 0 | 1; map: boolean; mute: boolean } {
+    const { snapLeft, snapRight, map, mute } = this.pending;
     const snap: -1 | 0 | 1 = this.view !== 'cab' || snapLeft === snapRight ? 0 : snapRight ? 1 : -1;
     for (const p of VIEW_PRESSES) this.pending[p] = false;
-    return { snap, map };
+    return { snap, map, mute };
   }
 
   /** The command for one sim step (`dt` seconds): presses are taken by the first step that reads them. */
@@ -451,5 +452,6 @@ function keyPressLevels(k: KeyLevels): Map<string, boolean> {
     ['map:k', k.map ?? false],
     ['snapLeft:k', k.snapLeft ?? false],
     ['snapRight:k', k.snapRight ?? false],
+    ['mute:k', k.mute ?? false],
   ]);
 }

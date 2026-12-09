@@ -1,0 +1,420 @@
+// G4.1: The cab has a voice (Fable idea 1 + Astra idea 3).
+// Thin Quest-side wrapper around the shared SoundEngine:
+// - Uses Quest's prefixed storage (`mouthlife_quest_…`) with Quest starting defaults (master 0.6,
+//   music 0.35, SFX 0.64) and synth music only (zero bundled recordings).
+// - Enforces ONE live-run gate (`life.isPresenting && !life.isPaused`): pauses/suspends cleanly on
+//   blur, hidden, exit, and refused re-entry; stops scrub, drops queued cues, and resets germ
+//   approach history on every transition so nothing replays on return.
+// - Collects `actuator:scrub` synchronously per sim step and feeds `updateScrub` on every active
+//   scrub step (clean passes included, gated on real brush eligibility).
+// - Routes approaching unstunned germs through `playGermApproach(pan)` panned against the viewer's
+//   head right axis in cartridge space.
+
+import type { EventBus } from '../engine/EventBus';
+import type { AppMode } from '../engine/types';
+import { SoundEngine, type ScrubState } from '../engine/audio/SoundEngine';
+import {
+  AUDIO_DEFAULTS_VERSION,
+  AUDIO_PREFS_KEY,
+  DEFAULT_AUDIO_PREFS,
+  synergyRankIndex,
+  type AudioPrefs,
+} from '../engine/audio/musicTheory';
+import type { StorageLike } from '../engine/persistence/SaveSystem';
+import type { WorldSession } from '../engine/sim/WorldSession';
+import { GermApproachTracker, type GermApproachConfig } from './germApproach';
+import type { Vec3 } from './rig';
+import { memoryStorage, pageStorage, prefixedStorage } from './save';
+
+/** Starting Quest levels (g4-brief.md §8): master 0.6, music 0.35, SFX ≤ 0.7 (engine default 0.64). */
+export const QUEST_AUDIO_DEFAULTS = {
+  masterGain: 0.6,
+  musicVolume: 0.35,
+  sfxVolume: Math.min(0.7, DEFAULT_AUDIO_PREFS.sfxVolume),
+} as const;
+
+/** Narrow interface over SoundEngine so vitest can pass a recorder or a real SoundEngine. */
+export interface CabSound {
+  unlockOnGesture(): void;
+  setAppBackgrounded(backgrounded: boolean): void;
+  setPaused(paused: boolean): void;
+  setAmbientMode(mode: AppMode): void;
+  setWorldContext(worldId: string): void;
+  setAcidTension(on: boolean): void;
+  setUrgency(on: boolean): void;
+  updateScrub(state: ScrubState): void;
+  stopScrub(): void;
+  playSiteRestored(): void;
+  playDistrictSealed(): void;
+  playFlossSnap(targetsHit: number, zipped: boolean, ribbon?: boolean): void;
+  playIonRinseWave(buffered?: boolean): void;
+  playSurgeReady(): void;
+  playDisclosePulse(): void;
+  playMutansBoing(): void;
+  playMutansPop(): void;
+  playGermApproach(pan: number): void;
+  playSalivaSpring(): void;
+  playCrystalShatter(): void;
+  playAcidSip(): void;
+  playAcidWarn(): void;
+  playGumTender(): void;
+  playEpsDeflect(): void;
+  playEpsCrack(): void;
+  playFluorapatiteInfuse(): void;
+  playErosionWash(): void;
+  playSynergyRankUp(rankIdx: number): void;
+  playSmoothBaskSparkle(): void;
+  playMissionEnd(won: boolean): void;
+  isMuted(): boolean;
+  setMuted(muted: boolean): void;
+  getMusicVolume(): number;
+  setMusicVolume(v: number): void;
+  getSfxVolume(): number;
+  setSfxVolume(v: number): void;
+  getPrefs(): AudioPrefs;
+  getDebugInfo(): Record<string, unknown>;
+}
+
+/**
+ * Quest-prefixed storage for audio preferences: never reads or writes web keys, and supplies
+ * Quest's starting defaults (music 0.35, SFX 0.64) until the player saves a preference.
+ */
+export function questAudioStorage(base: StorageLike | null = pageStorage()): StorageLike {
+  const prefixed = prefixedStorage(base ?? memoryStorage());
+  return {
+    getItem: (key) => {
+      const raw = prefixed.getItem(key);
+      if (raw !== null || key !== AUDIO_PREFS_KEY) return raw;
+      return JSON.stringify({
+        muted: false,
+        musicVolume: QUEST_AUDIO_DEFAULTS.musicVolume,
+        sfxVolume: QUEST_AUDIO_DEFAULTS.sfxVolume,
+        defaultsVersion: AUDIO_DEFAULTS_VERSION,
+      });
+    },
+    setItem: (key, value) => prefixed.setItem(key, value),
+    removeItem: (key) => prefixed.removeItem?.(key),
+  };
+}
+
+/** Builds the Quest page's single SoundEngine: synth-only, Quest-prefixed storage, XR hidden-doc safe. */
+export function createQuestSoundEngine(baseStorage: StorageLike | null = pageStorage()): SoundEngine {
+  const engine = new SoundEngine(questAudioStorage(baseStorage), {
+    disableRecordings: true,
+    ignoreDocumentHidden: true,
+    masterGain: QUEST_AUDIO_DEFAULTS.masterGain,
+  });
+  // Keep audio gated silent until a live XR run begins.
+  engine.setAppBackgrounded(true);
+  return engine;
+}
+
+export interface CabAudioCounters {
+  scrubSteps: number;
+  scrubDirtySteps: number;
+  scrubCleanSteps: number;
+  siteRestored: number;
+  districtSealed: number;
+  floss: number;
+  rinse: number;
+  surgeReady: number;
+  disclose: number;
+  mutansBumped: number;
+  mutansPopped: number;
+  germApproach: number;
+  spring: number;
+  crystal: number;
+  acidSip: number;
+  acidWarn: number;
+  gumTender: number;
+  epsDeflect: number;
+  epsCrack: number;
+  fluorapatite: number;
+  erosion: number;
+  synergyRank: number;
+  beacon: number;
+  missionEnd: number;
+  lastGermPan: number | null;
+}
+
+function emptyCounters(): CabAudioCounters {
+  return {
+    scrubSteps: 0,
+    scrubDirtySteps: 0,
+    scrubCleanSteps: 0,
+    siteRestored: 0,
+    districtSealed: 0,
+    floss: 0,
+    rinse: 0,
+    surgeReady: 0,
+    disclose: 0,
+    mutansBumped: 0,
+    mutansPopped: 0,
+    germApproach: 0,
+    spring: 0,
+    crystal: 0,
+    acidSip: 0,
+    acidWarn: 0,
+    gumTender: 0,
+    epsDeflect: 0,
+    epsCrack: 0,
+    fluorapatite: 0,
+    erosion: 0,
+    synergyRank: 0,
+    beacon: 0,
+    missionEnd: 0,
+    lastGermPan: null,
+  };
+}
+
+export interface CabAudioStepInput {
+  dt: number;
+  session: WorldSession;
+  mode: AppMode;
+  /** True when the brush was genuinely eligible to scrub on this step (held, running, not zipping). */
+  brushEligible: boolean;
+  /** Listener XZ position in cartridge space (head when available, else probe). */
+  listenerPos: { readonly x: number; readonly z: number };
+  /** Viewer's right axis in cartridge space (for head-relative germ pan). */
+  headRight: Vec3;
+}
+
+/**
+ * Wires one mounted city's EventBus and fixed-step sim loop to a CabSound, guarded by one
+ * live-run gate (`setLive`) and a head-relative germ approach tracker.
+ */
+export class CabAudioController {
+  readonly sound: CabSound;
+  readonly germTracker: GermApproachTracker;
+  private live = false;
+  private unsubs: Array<() => void> = [];
+  private stepNewlyCleaned = 0;
+  private lastSynergyRank = -1;
+  readonly counters: CabAudioCounters = emptyCounters();
+
+  constructor(sound: CabSound, germConfig?: Partial<GermApproachConfig>) {
+    this.sound = sound;
+    this.germTracker = new GermApproachTracker(germConfig);
+    this.sound.setAppBackgrounded(true);
+  }
+
+  get isLive(): boolean {
+    return this.live;
+  }
+
+  /** The `newlyCleaned` cells reported by `actuator:scrub` during the most recent sim step. */
+  get lastStepNewlyCleaned(): number {
+    return this.stepNewlyCleaned;
+  }
+
+  /**
+   * Synchronously unlocks Web Audio inside the trusted Enter VR / Passthrough click before the first
+   * `await`. Playback stays gated (`appBackgrounded = true`) until `setLive(true)` opens the gate.
+   */
+  unlockOnGesture(): void {
+    this.sound.unlockOnGesture();
+  }
+
+  /**
+   * Single live-run gate (`life.isPresenting && !life.isPaused`).
+   * Every transition stops scrub, discards pending step cues, and resets germ approach history so
+   * nothing queued before or during a pause/blur/exit/refused re-entry ever replays on return.
+   */
+  setLive(live: boolean): void {
+    const changed = live !== this.live;
+    this.live = live;
+    if (!live) {
+      this.stepNewlyCleaned = 0;
+      this.germTracker.reset();
+      this.sound.stopScrub();
+      this.sound.setPaused(true);
+      this.sound.setAppBackgrounded(true);
+      return;
+    }
+    if (changed) {
+      this.stepNewlyCleaned = 0;
+      this.germTracker.reset();
+      this.sound.setPaused(false);
+      this.sound.setAppBackgrounded(false);
+    }
+  }
+
+  /** Detaches all event subscriptions from the previous city bus. */
+  detach(): void {
+    for (const off of this.unsubs) off();
+    this.unsubs = [];
+    this.stepNewlyCleaned = 0;
+    this.lastSynergyRank = -1;
+    this.germTracker.reset();
+    this.sound.stopScrub();
+  }
+
+  /**
+   * Subscribes to a newly mounted city's bus, configures ambient mode + world context on the sound
+   * engine, and detaches any prior city's listeners cleanly.
+   */
+  attach(bus: EventBus, session: WorldSession, mode: AppMode, worldId: string): void {
+    this.detach();
+    this.sound.setAmbientMode(mode);
+    this.sound.setWorldContext(worldId);
+    this.lastSynergyRank = synergyRankIndex(session.scoring.getSynergyMultiplier());
+
+    this.unsubs.push(
+      bus.on('actuator:scrub', ({ newlyCleaned, acidWarn }) => {
+        this.stepNewlyCleaned += newlyCleaned;
+        if (acidWarn && this.live) {
+          this.counters.acidWarn++;
+          this.sound.playAcidWarn();
+        }
+      }),
+      bus.on('site:restored', () => {
+        if (!this.live) return;
+        this.counters.siteRestored++;
+        this.sound.playSiteRestored();
+      }),
+      bus.on('district:sealed', () => {
+        if (!this.live) return;
+        this.counters.districtSealed++;
+        this.sound.playDistrictSealed();
+      }),
+      bus.on('floss:sliced', ({ targetsHit, zipped, epsCellsCracked }) => {
+        if (!this.live) return;
+        this.counters.floss++;
+        this.sound.playFlossSnap(targetsHit + (epsCellsCracked > 0 ? 1 : 0), zipped, session.hasPtfeFlossUpgrade);
+      }),
+      bus.on('rinse:surged', () => {
+        if (!this.live) return;
+        this.counters.rinse++;
+        this.sound.playIonRinseWave(session.hasBicarbRinseUpgrade);
+      }),
+      bus.on('surge:ready', () => {
+        if (!this.live) return;
+        this.counters.surgeReady++;
+        this.sound.playSurgeReady();
+      }),
+      bus.on('disclose:pulsed', () => {
+        if (!this.live) return;
+        this.counters.disclose++;
+        this.sound.playDisclosePulse();
+      }),
+      bus.on('mutans:bumped', () => {
+        if (!this.live) return;
+        this.counters.mutansBumped++;
+        this.sound.playMutansBoing();
+      }),
+      bus.on('mutans:popped', () => {
+        if (!this.live) return;
+        this.counters.mutansPopped++;
+        this.sound.playMutansPop();
+      }),
+      bus.on('spring:triggered', () => {
+        if (!this.live) return;
+        this.counters.spring++;
+        this.sound.playSalivaSpring();
+      }),
+      bus.on('sucrose:shattered', () => {
+        if (!this.live) return;
+        this.counters.crystal++;
+        this.sound.playCrystalShatter();
+      }),
+      bus.on('stephan:sip', () => {
+        if (!this.live) return;
+        this.counters.acidSip++;
+        this.sound.playAcidSip();
+      }),
+      bus.on('gum:tender', () => {
+        if (!this.live) return;
+        this.counters.gumTender++;
+        this.sound.playGumTender();
+      }),
+      bus.on('eps:deflected', () => {
+        if (!this.live) return;
+        this.counters.epsDeflect++;
+        this.sound.playEpsDeflect();
+      }),
+      bus.on('eps:cracked', () => {
+        if (!this.live) return;
+        this.counters.epsCrack++;
+        this.sound.playEpsCrack();
+      }),
+      bus.on('fluorapatite:infused', () => {
+        if (!this.live) return;
+        this.counters.fluorapatite++;
+        this.sound.playFluorapatiteInfuse();
+      }),
+      bus.on('erosion:wash', () => {
+        if (!this.live) return;
+        this.counters.erosion++;
+        this.sound.playErosionWash();
+      }),
+      bus.on('beacon:collected', () => {
+        if (!this.live) return;
+        this.counters.beacon++;
+        this.sound.playSmoothBaskSparkle();
+      }),
+      bus.on('mission:complete', ({ won }) => {
+        this.sound.stopScrub();
+        if (!this.live) return;
+        this.counters.missionEnd++;
+        this.sound.playMissionEnd(won);
+      }),
+    );
+  }
+
+  /** Call immediately BEFORE `session.step(dt, cmd)` so this step collects its own scrub count. */
+  beginStep(): void {
+    this.stepNewlyCleaned = 0;
+  }
+
+  /**
+   * Call immediately AFTER `session.step(dt, cmd)`.
+   * Feeds `updateScrub` on every active eligible scrub step (clean passes included), updates
+   * synergy/urgency/acid tension, and checks for head-relative approaching germs.
+   * Returns `newlyCleaned` for this step so G4.2 (`ScrubFeel`) can share the exact same read.
+   */
+  afterStep(s: CabAudioStepInput): number {
+    const newlyCleaned = s.brushEligible ? this.stepNewlyCleaned : 0;
+    if (!this.live) {
+      this.sound.stopScrub();
+      return newlyCleaned;
+    }
+
+    const active = s.brushEligible;
+    this.sound.updateScrub({
+      active,
+      probeSpeed: s.session.probeSpeed,
+      newlyCleaned,
+      cleanRatio: s.session.grid.getWorldCleanRatio(),
+      brush: s.session.hasHydroSonicUpgrade ? 'hydro-sonic' : s.session.hasBassUpgrade ? 'bass' : undefined,
+    });
+    if (active) {
+      this.counters.scrubSteps++;
+      if (newlyCleaned > 0) this.counters.scrubDirtySteps++;
+      else this.counters.scrubCleanSteps++;
+    }
+
+    const rank = synergyRankIndex(s.session.scoring.getSynergyMultiplier());
+    if (rank > this.lastSynergyRank && rank >= 0) {
+      this.counters.synergyRank++;
+      this.sound.playSynergyRankUp(rank);
+    }
+    this.lastSynergyRank = rank;
+
+    this.sound.setUrgency(s.mode === 'PULP_RESCUE' && s.session.getRemainingRescueSec() <= 20);
+    this.sound.setAcidTension(
+      s.mode === 'ARCADE' && s.session.hasStephanClock() && s.session.chemistry.getStephanTimerSec() > 0,
+    );
+
+    const approach = this.germTracker.update(s.dt, s.session.mutans, s.session.probePos, s.listenerPos, s.headRight);
+    if (approach) {
+      this.counters.germApproach++;
+      this.counters.lastGermPan = approach.pan;
+      this.sound.playGermApproach(approach.pan);
+    }
+    return newlyCleaned;
+  }
+
+  resetCounters(): void {
+    Object.assign(this.counters, emptyCounters());
+  }
+}

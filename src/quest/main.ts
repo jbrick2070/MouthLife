@@ -25,7 +25,7 @@ import { ease, leanFade, vignetteTarget, VIGNETTE_TIME_CONSTANT_SEC } from './co
 import { AIM_REACH_M, aimWalls, flossStepCommand, reticleFor, type AimRay, type Reticle } from './cockpit/reticle';
 import { TightSpaceDetector } from './cockpit/tightSpace';
 import { startView, ViewSwitch } from './cockpit/viewSwitch';
-import { aimOnBoard, headInCartridge, rayInCartridge } from './input/aim';
+import { aimOnBoard, headInCartridge, headRightInCartridge, rayInCartridge, worldRightOf } from './input/aim';
 import { KeyboardControls } from './input/keyboard';
 import { CAB_SPEED_MPS, type SpeedTier } from './input/mapping';
 import type { HeldControl, PadLike, View } from './input/QuestInput';
@@ -55,6 +55,7 @@ import {
   type TableCalibration,
   type Vec3,
 } from './rig';
+import { CabAudioController, createQuestSoundEngine } from './cabAudio';
 import { exitedStatus, RecenterFade, reentryView, SessionLife, sessionLifeSnapshot, type SessionLifeSnapshot, type SessionVisibility } from './sessionLife';
 import { QuestRun, type QuestMissionReport, type RunEvent } from './run';
 import { loadQuestSave, pageStorage } from './save';
@@ -604,6 +605,26 @@ scene.add(stage.root, stage.entities.arcadeEntitiesGroup, stage.entities.sharedF
 const saveBus = new EventBus();
 const saves = loadQuestSave(saveBus);
 const run = new QuestRun(saves, saveBus, undefined, TEST_HOOKS);
+// G4.1: One SoundEngine for the Quest page, synth-only, Quest-prefixed storage, gated by SessionLife.
+const soundEngine = createQuestSoundEngine();
+const cabAudio = new CabAudioController(soundEngine);
+const soundMuteBtn = document.getElementById('quest-sound-mute') as HTMLButtonElement | null;
+const musicVolInput = document.getElementById('quest-music-vol') as HTMLInputElement | null;
+const sfxVolInput = document.getElementById('quest-sfx-vol') as HTMLInputElement | null;
+function syncAudioControls(): void {
+  const prefs = soundEngine.getPrefs();
+  if (soundMuteBtn) {
+    soundMuteBtn.textContent = prefs.muted ? 'Sound: Off' : 'Sound: On';
+    soundMuteBtn.setAttribute('aria-pressed', String(prefs.muted));
+  }
+  if (musicVolInput) musicVolInput.value = String(Math.round(prefs.musicVolume * 100));
+  if (sfxVolInput) sfxVolInput.value = String(Math.round(prefs.sfxVolume * 100));
+}
+soundEngine.onPrefsChanged = () => syncAudioControls();
+syncAudioControls();
+soundMuteBtn?.addEventListener('click', () => soundEngine.setMuted(!soundEngine.isMuted()));
+musicVolInput?.addEventListener('input', () => soundEngine.setMusicVolume(Number(musicVolInput.value) / 100));
+sfxVolInput?.addEventListener('input', () => soundEngine.setSfxVolume(Number(sfxVolInput.value) / 100));
 // Page hide: write only what the store lacks (SaveSystem.flushIfChanged).
 window.addEventListener('pagehide', () => saves.flushIfChanged());
 
@@ -619,6 +640,7 @@ let attachedRefSpace: XRReferenceSpace | null = null;
 
 function syncPause(): void {
   clock.setPaused(life.isPaused);
+  cabAudio.setLive(life.isPresenting && !life.isPaused);
 }
 
 function onReferenceSpaceReset(): void {
@@ -656,6 +678,7 @@ window.addEventListener('keydown', (e) => {
   if (el && typeof el.tagName === 'string' && /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(el.tagName)) return;
   if (e.code === 'KeyG') cab.graphics.detail = nextDetail(cab.graphics.detail);
   else if (e.code === 'KeyV') cab.graphics.framebufferScale = nextFramebufferScale(cab.graphics.framebufferScale);
+  else if (e.code === 'KeyN') soundEngine.setMuted(!soundEngine.isMuted());
 });
 const t = (english: string) => uiTranslator.t(english);
 /** Reduce Motion: a city starts at the table instead of in the cab. */
@@ -1130,6 +1153,9 @@ function onButton(mode: QuestMode): void {
     renderer.xr.getSession()?.end().catch(report);
     return;
   }
+  // G4.1: unlock Web Audio synchronously inside the trusted click before the first `await`.
+  // Playback stays gated silent until entry succeeds and a visible posed frame opens the live-run gate.
+  cabAudio.unlockOnGesture();
   void startSession(mode);
 }
 vrButton.addEventListener('click', () => onButton('immersive-vr'));
@@ -1172,6 +1198,7 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
   // Its run writes to the Quest save from now on (one subscription per run), and starts from rest.
   const session = city.session;
   run.attach(city.bus, city.cartridge, () => session.getElapsedSec());
+  cabAudio.attach(city.bus, session, city.mode, city.cartridge.id);
   life.onNewRun();
   syncPause();
   clock.restart();
@@ -1344,6 +1371,8 @@ interface Controllers {
   left: PadLike | null;
   right: PadLike | null;
   head: Vec3 | null;
+  /** Viewer's right axis in cartridge units (for head-relative spatial germ cues). */
+  headRight: Vec3 | null;
   aim: { x: number; z: number } | null;
   /** The right controller's ray in cartridge units (the cab's aim), or null. */
   ray: AimRay | null;
@@ -1384,13 +1413,14 @@ function syncCabRigForCalib(city: MountedCity): void {
 
 /** The handed controllers' gamepads and the right one's aim this frame (a session only, after rig calibration). */
 function readControllers(frame: XRFrame | null, space: XRReferenceSpace | null, city: MountedCity, viewer: ViewerSample | null): Controllers {
-  const out: Controllers = { left: null, right: null, head: null, aim: null, ray: null, viewer: viewer ? viewer.calib : null };
+  const out: Controllers = { left: null, right: null, head: null, headRight: null, aim: null, ray: null, viewer: viewer ? viewer.calib : null };
   const session = renderer.xr.getSession();
   if (!frame || !space || !session) return out;
   rig.updateMatrixWorld();
   const rigWorld = rig.matrixWorld.elements;
   if (viewer) {
     out.head = headInCartridge(rigWorld, viewer.pose.transform.matrix);
+    out.headRight = headRightInCartridge(rigWorld, viewer.pose.transform.matrix);
   }
   for (const source of session.inputSources) {
     if (!source.gamepad || source.gamepad.mapping !== 'xr-standard') continue;
@@ -1463,7 +1493,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     const pads: Controllers =
       presenting && !calibPending
         ? readControllers(frame, refSpace, city, viewer)
-        : { left: null, right: null, head: null, aim: null, ray: null, viewer: viewer ? viewer.calib : null };
+        : { left: null, right: null, head: null, headRight: null, aim: null, ray: null, viewer: viewer ? viewer.calib : null };
     // Q3c.1: resume from startup/exit only once the new session is ready, visible, and has a pose.
     // syncPause() resets the loop clock (0 steps on this first frame) and engages the neutral gate.
     if (presenting && life.onPresentingFrame(pads.viewer !== null)) {
@@ -1497,13 +1527,19 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       flossDest = r.shown ? r.dest : null;
     }
     // At the table, forward is the head's (or the preview camera's) bearing to the board.
-    const head = presenting ? pads.head : toVec(previewCam().getWorldPosition(eye));
+    const cam = previewCam();
+    if (!presenting) cam.updateMatrixWorld();
+    const head = presenting ? pads.head : toVec(cam.getWorldPosition(eye));
+    const headRight: Vec3 = presenting
+      ? (pads.headRight ?? { x: -Math.sin(cab.heading), y: 0, z: Math.cos(cab.heading) })
+      : worldRightOf(cam.matrixWorld.elements);
     if (!calibPending) {
       clock.sample({ left: pads.left, right: pads.right, keys: keyboard.levels(), head, boardCentre, aim, flossAim, flossDest, cabHeading: cab.heading });
     }
     // View actions, once a frame: a snap turns the cab about the seat; Y (M) starts the map switch,
     // and from then on every held control must come back to rest before it acts.
     const acts = input.takeViewActions();
+    if (acts.mute) soundEngine.setMuted(!soundEngine.isMuted());
     if (acts.snap !== 0 && inCab && !viewSwitch.switching) {
       cab.heading = wrapAngle(cab.heading + acts.snap * THREE.MathUtils.degToRad(cab.snapDeg));
       input.setCabHeading(cab.heading);
@@ -1548,7 +1584,17 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         }
         const before = { x: session.probePos.x, z: session.probePos.z };
         cab.bump = null;
+        cabAudio.beginStep();
         session.step(dt, cmd);
+        const brushEligible = session.isRunning() && cmd.scrubHeld && session.probeZip === null;
+        cabAudio.afterStep({
+          dt,
+          session,
+          mode: city.mode,
+          brushEligible,
+          listenerPos: head ?? session.probePos,
+          headRight,
+        });
         // The cab reads every step: a zip or a big knock-back blinks instead of sliding.
         if (viewSwitch.view === 'cab') {
           cab.motion.onStep({
