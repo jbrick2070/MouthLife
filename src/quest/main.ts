@@ -56,6 +56,7 @@ import {
   type Vec3,
 } from './rig';
 import { CabAudioController, createQuestSoundEngine } from './cabAudio';
+import { DirtyPatchCache, nextGoal, type GoalTarget } from './guide';
 import { ScrubFeel } from './scrubFeel';
 import { scrubFleckBurst } from './stage/bursts';
 import { exitedStatus, RecenterFade, reentryView, SessionLife, sessionLifeSnapshot, type SessionLifeSnapshot, type SessionVisibility } from './sessionLife';
@@ -612,6 +613,11 @@ const soundEngine = createQuestSoundEngine();
 const cabAudio = new CabAudioController(soundEngine);
 /** G4.2: scrub-bite envelope and throttled fleck emitter (isolated from mound bursts & glints). */
 const scrubFeel = new ScrubFeel();
+/** G4.3: coarse cached dirty-patch finder & latest goal target for the binnacle needle. */
+const dirtyCache = new DirtyPatchCache();
+let dirtyCacheDistrictCursor = 0;
+let lastGoal: GoalTarget | null = null;
+let lastGoalBinId: number | null = null;
 const soundMuteBtn = document.getElementById('quest-sound-mute') as HTMLButtonElement | null;
 const musicVolInput = document.getElementById('quest-music-vol') as HTMLInputElement | null;
 const sfxVolInput = document.getElementById('quest-sfx-vol') as HTMLInputElement | null;
@@ -1205,6 +1211,10 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
   run.attach(city.bus, city.cartridge, () => session.getElapsedSec());
   cabAudio.attach(city.bus, session, city.mode, city.cartridge.id);
   scrubFeel.reset();
+  dirtyCache.mount(session.grid, city.cartridge.districts, true);
+  dirtyCacheDistrictCursor = 0;
+  lastGoal = null;
+  lastGoalBinId = null;
   shell.lamps.setSynergy(session.scoring.getSynergyMultiplier());
   life.onNewRun();
   syncPause();
@@ -1666,8 +1676,13 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       const inCab = viewSwitch.view === 'cab';
       if (inCab) seatCab(city, frameDt);
       if (inCab) syncBeacons();
-      if (inCab) shell.lamps.setSpeedCapped(input.speedCapped);
-      if (inCab) shell.lamps.update(renderNowSec, reducedMotionQuery.matches);
+      if (inCab) {
+        lastGoal = nextGoal(city.session, cab.heading, dirtyCache, lastGoalBinId);
+        lastGoalBinId = lastGoal?.kind === 'dirt' ? (lastGoal.binId ?? null) : null;
+        shell.lamps.setGoalNeedle(lastGoal ? lastGoal.relBearingRad : null, lastGoal?.nearlySealed ?? false);
+        shell.lamps.setSpeedCapped(input.speedCapped);
+        shell.lamps.update(renderNowSec, reducedMotionQuery.matches, frameDt);
+      }
       // The cab's sky hangs in city bearings (turned against the cab's yaw), on the render clock.
       if (inCab && cab.pose) cabSky.setYaw(cab.pose.yaw);
       if (inCab) cabSky.update(renderNowSec, reducedMotionQuery.matches);
@@ -1684,6 +1699,12 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       }
       if (panelClock >= PANEL_REFRESH_SEC) {
         panelClock = 0;
+        // G4.3: refresh one district's coarse dirty bins per 10 Hz tick (bounded work).
+        const nDist = city.cartridge.districts.length;
+        if (nDist > 0) {
+          dirtyCache.refreshDistrict(city.session.grid, dirtyCacheDistrictCursor % nDist);
+          dirtyCacheDistrictCursor = (dirtyCacheDistrictCursor + 1) % nDist;
+        }
         const rawModel = panelModel(city.session, city.mode, t);
         const notice = life.pauseNotice;
         const model = notice ? { ...rawModel, goal: t(notice), goalEnglish: notice } : rawModel;

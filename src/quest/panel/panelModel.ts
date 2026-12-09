@@ -111,23 +111,23 @@ export interface DashTextFit extends TextFit {
 
 /**
  * Fits the goal line on the cab's dash, where text must stay at least `minPx` (the size that keeps the
- * Latin cap height at 14 mm and CJK glyphs at 18 mm there): one line, shrinking from `startPx` to
- * `minPx`; else two balanced lines, shrinking the same way; else wrapped at `minPx` onto up to
- * `maxLines` lines (at spaces, or anywhere for scripts without them and for a word wider than the
- * line). Text is never cut and never drawn below `minPx`.
+ * Latin cap height at 14 mm and CJK glyphs at 18 mm there): at each size from `startPx` down to
+ * `minPx`, tries one line first and then two balanced lines before stepping down (G4 larger goal text);
+ * else wraps at `minPx` onto up to `maxLines` lines (at spaces, or anywhere for scripts without them
+ * and for a word wider than the line). Text is never cut and never drawn below `minPx`.
  */
 export function fitDashText(
   text: string,
   maxWidth: number,
   measure: (text: string, px: number) => number,
-  { startPx = 60, minPx = 46, maxLines = 3 } = {},
+  { startPx = 68, minPx = 46, maxLines = 3 } = {},
 ): DashTextFit {
   for (let px = startPx; px >= minPx; px -= 2) {
     if (measure(text, px) <= maxWidth) return { fontPx: px, lines: [text], overflow: false };
-  }
-  for (let px = startPx; px >= minPx; px -= 2) {
     const halves = splitInTwo(text, (s) => measure(s, px));
-    if (halves.length === 2 && halves.every((h) => measure(h, px) <= maxWidth)) return { fontPx: px, lines: halves, overflow: false };
+    if (halves.length === 2 && halves.every((h) => measure(h, px) <= maxWidth)) {
+      return { fontPx: px, lines: halves, overflow: false };
+    }
   }
   const lines = wrapLines(text, maxWidth, (s) => measure(s, minPx));
   return { fontPx: minPx, lines, overflow: lines.length > maxLines || lines.some((l) => measure(l, minPx) > maxWidth) };

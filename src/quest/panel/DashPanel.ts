@@ -13,8 +13,8 @@ import { barBoxes, drawCard, drawGoalLines, drawZoneBar, PANEL_FONT, panelText, 
 export const DASH = { width: 0.5, height: 0.172, px: 1024, py: 352, distance: 0.75, belowDeg: 20 } as const;
 /** The gauges' panel, to the right of the dash panel. */
 export const GAUGES = { width: 0.21, height: 0.0788, px: 512, py: 192, azimuthDeg: 27, belowDeg: 22 } as const;
-/** The goal line's sizes on the dash, pixels (46 px keeps caps at 15 mm and CJK at 19 mm at 2048 px a metre). */
-export const DASH_TEXT_PX = { startPx: 60, minPx: 46, maxLines: 3 } as const;
+/** The goal line's sizes on the dash, pixels (46 px keeps caps at 15 mm and CJK at 19 mm at 2048 px a metre; G4 starts at 68 px trying 2 balanced lines at each size). */
+export const DASH_TEXT_PX = { startPx: 68, minPx: 46, maxLines: 3 } as const;
 
 const BAR = { x: 22, y: 22, w: 980, h: 52, gap: 8 };
 /** The goal line's box on the dash canvas, pixels. */

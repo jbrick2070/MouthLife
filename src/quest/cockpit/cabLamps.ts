@@ -24,9 +24,11 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { HYDRA_COLORS } from '../../engine/render/EntityBatchRenderer';
 import type { GaugeModel } from '../panel/panelModel';
+import { wrapAngle } from '../rig';
 import { SYNERGY_LIGHT_COUNT, synergyLitCount } from '../scrubFeel';
 import type { PiecesByKind } from './cabParts';
-import { BINNACLE, GOAL_CARD, gaugeHoodTop, onCard } from './cabParts';
+import { BINNACLE, GOAL_CARD, cardMatrix, gaugeHoodTop, onCard } from './cabParts';
+import { ease } from './comfort';
 import { fivePointStar, fivePointStarShape } from './fivePointStar';
 
 /** Where the lamps sit (cab frame, metres) and how big they are. */
@@ -50,6 +52,8 @@ export const LAMPS = {
   cap: { radius: 0.0062, offset: -1.72 },
   /** G4.2: five synergy lights along the right half of the binnacle's top edge (zero extra draws). */
   synergy: { radius: 0.0065, startX: 0.095, spacing: 0.032, liftY: 0.0055, z: 0.002 },
+  /** G4.3: binnacle goal needle at top-centre of the goal card bezel (embedded in emissive mesh: 0 draws). */
+  needle: { liftY: 0.022, z: 0.008, tipLen: 0.017, tailLen: 0.011, wingX: 0.011, notchY: -0.003, timeConstantSec: 0.06 },
 } as const;
 
 /** The halos' diameters from the calibrated eye, degrees (the guard is 4°). */
@@ -324,6 +328,28 @@ const HALO_FRAG = /* glsl */ `
   }
 `;
 
+/** G4.3: binnacle goal needle vertex layout in needle-local 2D (x right, y up = ahead): 2 triangles (6 verts). */
+const NEEDLE_LOCAL_VERTS: readonly (readonly [number, number])[] = [
+  // Left wing: tip -> left tail -> centre notch
+  [0, LAMPS.needle.tipLen],
+  [-LAMPS.needle.wingX, -LAMPS.needle.tailLen],
+  [0, LAMPS.needle.notchY],
+  // Right wing: tip -> centre notch -> right tail
+  [0, LAMPS.needle.tipLen],
+  [0, LAMPS.needle.notchY],
+  [LAMPS.needle.wingX, -LAMPS.needle.tailLen],
+];
+
+export interface NeedleState {
+  visible: boolean;
+  targetRad: number | null;
+  shownRad: number;
+  nearlySealed: boolean;
+  colorHex: number;
+  pivotCab: THREE.Vector3;
+  tipCab: THREE.Vector3;
+}
+
 /** What the lamps show now (for the test hook): each lamp's colour (sRGB hex) and halo, the flashes so far. */
 export interface LampState {
   colors: Record<LampName, number>;
@@ -331,6 +357,7 @@ export interface LampState {
   halos: Record<LampName, { centre: THREE.Vector3; radius: number; strength: number }>;
   flashAtSec: number;
   flashes: number;
+  needle: NeedleState;
 }
 
 export class CabLamps {
@@ -352,6 +379,21 @@ export class CabLamps {
   private speedCapped = false;
   private synergyMultiplier = 1;
   private synergyLit = 0;
+  /** G4.3: goal needle embedded in `emissive` (0 extra draw calls). */
+  private readonly needleRange: { start: number; count: number };
+  private readonly needlePivot: THREE.Vector3;
+  private readonly needleRight: THREE.Vector3;
+  private readonly needleUp: THREE.Vector3;
+  private needleTargetRad: number | null = null;
+  private needleShownRad = 0;
+  private needleHasAngle = false;
+  private needleNearlySealed = false;
+  private needleLayerVisible = true;
+  private needleLastHex = -1;
+  private needleLastAngle = Number.NaN;
+  private needleLastVisible = false;
+  private readonly needleColor = new THREE.Color();
+  private readonly needleV = new THREE.Vector3();
   private flashAtSec = -Infinity;
   private flashes = 0;
   private disposed = false;
@@ -389,12 +431,33 @@ export class CabLamps {
       start += count;
       ready.push(g);
     }
+    // G4.3: append the 6-vertex binnacle goal needle inside the same emissive mesh (0 extra draw calls).
+    const N = LAMPS.needle;
+    const goalM = cardMatrix(GOAL_CARD);
+    this.needlePivot = onCard(GOAL_CARD, 0, GOAL_CARD.height / 2 + BINNACLE.margin + N.liftY, N.z);
+    this.needleRight = new THREE.Vector3(1, 0, 0).transformDirection(goalM);
+    this.needleUp = new THREE.Vector3(0, 1, 0).transformDirection(goalM);
+    const needleGeo = new THREE.BufferGeometry();
+    const nCount = NEEDLE_LOCAL_VERTS.length;
+    const nPos = new Float32Array(nCount * 3);
+    for (let i = 0; i < nCount; i++) {
+      nPos[i * 3] = this.needlePivot.x;
+      nPos[i * 3 + 1] = this.needlePivot.y;
+      nPos[i * 3 + 2] = this.needlePivot.z;
+    }
+    needleGeo.setAttribute('position', new THREE.BufferAttribute(nPos, 3));
+    needleGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(nCount * 3), 3));
+    this.needleRange = { start, count: nCount };
+    start += nCount;
+    ready.push(needleGeo);
+
     const merged = mergeGeometries(ready, false);
     for (const g of ready) g.dispose();
     if (!merged) throw new Error('cab lamps: the lamps could not be merged');
+    (merged.getAttribute('position') as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
     (merged.getAttribute('color') as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
     merged.computeBoundingSphere();
-    this.emissive = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }));
+    this.emissive = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, side: THREE.DoubleSide }));
     this.emissive.name = 'cab-lamp-lenses';
     this.emissive.material.name = 'cab-lamps';
     this.emissive.renderOrder = renderOrder;
@@ -475,6 +538,21 @@ export class CabLamps {
     return this.synergyLit;
   }
 
+  /**
+   * G4.3: updates the binnacle goal needle's cab-relative target bearing (`relBearingRad`, 0 = ahead,
+   * +pi/2 = right, -pi/2 = left; `null` hides the needle) and whether the current district is nearly
+   * sealed (gold highlight).
+   */
+  setGoalNeedle(relBearingRad: number | null, nearlySealed: boolean): void {
+    this.needleTargetRad = relBearingRad;
+    this.needleNearlySealed = nearlySealed;
+  }
+
+  /** G4.3: hides/shows the needle layer independently of target (for guide on/off picture checks). */
+  setNeedleVisible(visible: boolean): void {
+    this.needleLayerVisible = visible;
+  }
+
   /** Turns the star gold for a second from now (a district sealed, Surge full). */
   flash(nowSec: number): void {
     this.flashAtSec = nowSec;
@@ -514,15 +592,17 @@ export class CabLamps {
     return count;
   }
 
-  /** The lamps this frame: the star's pulse and flash, the jewels from the gauges, the halos to match. */
-  update(nowSec: number, reducedMotion: boolean): void {
+  /** The lamps this frame: the star's pulse and flash, the jewels from the gauges, the goal needle, and the halos. */
+  update(nowSec: number, reducedMotion: boolean, dt = 0): void {
     const L = this.looks;
     starLook(nowSec, reducedMotion, this.flashAtSec, L.star);
     jewelLooks(this.gauges, this.jewelTrio);
     capLook(this.speedCapped, L['jewel-cap']);
     this.synergyLit = synergyLooks(this.synergyMultiplier, nowSec, reducedMotion, this.synergyRow);
+    const pos = this.emissive.geometry.getAttribute('position') as THREE.BufferAttribute;
     const colour = this.emissive.geometry.getAttribute('color') as THREE.BufferAttribute;
     let dirty = false;
+    let posDirty = false;
     for (let k = 0; k < LAMP_ORDER.length; k++) {
       const name = LAMP_ORDER[k];
       const look = L[name];
@@ -538,6 +618,53 @@ export class CabLamps {
       this.halos.setMatrixAt(k, this.m);
       this.halos.setColorAt(k, this.haloColor.copy(look.color).multiplyScalar(look.halo));
     }
+
+    // G4.3: update binnacle goal needle (eased shortest-arc in normal motion; instant jump under Reduce Motion).
+    const showNeedle = this.needleLayerVisible && this.needleTargetRad !== null;
+    if (showNeedle && this.needleTargetRad !== null) {
+      if (reducedMotion || !this.needleHasAngle || dt <= 0) {
+        this.needleShownRad = this.needleTargetRad;
+        this.needleHasAngle = true;
+      } else {
+        const delta = wrapAngle(this.needleTargetRad - this.needleShownRad);
+        this.needleShownRad = wrapAngle(this.needleShownRad + ease(0, delta, dt, LAMPS.needle.timeConstantSec));
+      }
+    } else if (this.needleTargetRad === null) {
+      this.needleHasAngle = false;
+    }
+    const needleHex = this.needleNearlySealed ? LAMP_COLORS.gold : LAMP_COLORS.star;
+    if (showNeedle !== this.needleLastVisible || (showNeedle && Math.abs(this.needleShownRad - this.needleLastAngle) > 1e-5)) {
+      this.needleLastVisible = showNeedle;
+      this.needleLastAngle = this.needleShownRad;
+      const { start, count } = this.needleRange;
+      if (!showNeedle) {
+        for (let i = 0; i < count; i++) {
+          pos.setXYZ(start + i, this.needlePivot.x, this.needlePivot.y, this.needlePivot.z);
+        }
+      } else {
+        const c = Math.cos(this.needleShownRad);
+        const s = Math.sin(this.needleShownRad);
+        for (let i = 0; i < count; i++) {
+          const [lx, ly] = NEEDLE_LOCAL_VERTS[i];
+          // Clockwise turn by relBearingRad in card (right, up): 0 = up (+ahead), +pi/2 = right.
+          const rx = lx * c + ly * s;
+          const ry = -lx * s + ly * c;
+          this.needleV.copy(this.needlePivot).addScaledVector(this.needleRight, rx).addScaledVector(this.needleUp, ry);
+          pos.setXYZ(start + i, this.needleV.x, this.needleV.y, this.needleV.z);
+        }
+      }
+      posDirty = true;
+    }
+    if (needleHex !== this.needleLastHex) {
+      this.needleLastHex = needleHex;
+      this.needleColor.setHex(needleHex);
+      const { start, count } = this.needleRange;
+      for (let i = 0; i < count; i++) {
+        colour.setXYZ(start + i, this.needleColor.r, this.needleColor.g, this.needleColor.b);
+      }
+      dirty = true;
+    }
+
     for (let k = 0; k < BEACON_SLOTS; k++) {
       const b = this.beacons[k];
       const lit = k < this.beaconCount;
@@ -553,6 +680,7 @@ export class CabLamps {
       this.halos.setMatrixAt(slot, this.m);
       this.halos.setColorAt(slot, lit ? b.color : this.haloColor.setRGB(0, 0, 0));
     }
+    if (posDirty) pos.needsUpdate = true;
     if (dirty) colour.needsUpdate = true;
     this.halos.instanceMatrix.needsUpdate = true;
     this.halos.instanceColor!.needsUpdate = true;
@@ -566,7 +694,28 @@ export class CabLamps {
       colors[name] = this.looks[name].color.getHex();
       halos[name] = { centre: this.centres[name].clone(), radius: this.radii[name], strength: this.looks[name].halo };
     }
-    return { colors, halos, flashAtSec: this.flashAtSec, flashes: this.flashes };
+    const visible = this.needleLayerVisible && this.needleTargetRad !== null;
+    const c = Math.cos(this.needleShownRad);
+    const s = Math.sin(this.needleShownRad);
+    const tipCab = this.needlePivot
+      .clone()
+      .addScaledVector(this.needleRight, LAMPS.needle.tipLen * s)
+      .addScaledVector(this.needleUp, LAMPS.needle.tipLen * c);
+    return {
+      colors,
+      halos,
+      flashAtSec: this.flashAtSec,
+      flashes: this.flashes,
+      needle: {
+        visible,
+        targetRad: this.needleTargetRad,
+        shownRad: this.needleShownRad,
+        nearlySealed: this.needleNearlySealed,
+        colorHex: this.needleNearlySealed ? LAMP_COLORS.gold : LAMP_COLORS.star,
+        pivotCab: this.needlePivot.clone(),
+        tipCab,
+      },
+    };
   }
 
   dispose(): void {

@@ -25,6 +25,8 @@ import { pickColonyBeaconTint } from '../../engine/render/landmarkContrast';
 import type { EntityBatchRenderer } from '../../engine/render/EntityBatchRenderer';
 import type { WorldSession } from '../../engine/sim/WorldSession';
 import type { EpsDomeDef, WorldCartridge } from '../../engine/types';
+import { zoneIndexAt } from '../../ui/hudHelpers';
+import { ColonySectorSampler } from '../colonySectors';
 import {
   sampleTuftLoads,
   TUFT_BITE_FLEX,
@@ -46,6 +48,13 @@ export const CAB_PARTICLE_SCALE = 0.55;
 export const CAB_PARTICLE_FADE_M = { hidden: 0.4, full: 1.3 } as const;
 /** A colony's ground ring, outer diameter (metres). */
 export const COLONY_RING_DIAMETER_M = 2;
+/** G4.3: colony light columns — thin vertical shafts over open colonies in the current district. */
+export const COLUMN_CAP = 8;
+export const COLUMN_WIDTH_M = 0.25;
+export const COLUMN_HEIGHT_M = 6.0;
+export const COLUMN_MAX_DIST_M = 40;
+/** Max angular width (radians) per column (~0.985° <= 1° fill guard). */
+export const COLUMN_MAX_WIDTH_TAN = 0.0172;
 /** A dome's shell is whole while the eye is this far outside its rim, and gone this close (metres). */
 export const DOME_FADE_M = { full: 1.5, hidden: 0.3 } as const;
 /** The dome shells are this tall for their radius (a low greenhouse). */
@@ -220,12 +229,18 @@ const PARTICLE_FRAG = /* glsl */ `
 `;
 
 const RING_VERT = /* glsl */ `
+  attribute vec4 aSectors;
   varying vec3 vWorldPos;
   varying vec3 vCol;
   varying vec2 vUv;
+  varying vec2 vRingOffset;
+  varying vec4 vSectors;
   void main() {
     vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+    vec3 centre = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
     vWorldPos = wp.xyz;
+    vRingOffset = wp.xz - centre.xz;
+    vSectors = aSectors;
     vUv = uv;
     #ifdef USE_INSTANCING_COLOR
       vCol = instanceColor;
@@ -242,13 +257,68 @@ const RING_FRAG = /* glsl */ `
   varying vec3 vWorldPos;
   varying vec3 vCol;
   varying vec2 vUv;
+  varying vec2 vRingOffset;
+  varying vec4 vSectors;
   void main() {
     // RingGeometry's uv runs across the band; a soft glowing band, brightest in its middle.
     float across = clamp(length(vUv - 0.5) * 2.0, 0.0, 1.0);
     float band = smoothstep(0.86, 0.93, across) * (1.0 - smoothstep(0.95, 1.0, across));
     float pulse = 0.82 + 0.18 * sin(uTime * 3.0 + vWorldPos.x * 0.7 + vWorldPos.z * 0.5);
     float f = questNearFade(vWorldPos);
-    gl_FragColor = linearToOutputTexel(vec4(vCol * band * pulse * f * 1.4, 1.0));
+    // G4.3: four world-aligned quadrant sectors (0=E +X, 1=S +Z, 2=W -X, 3=N -Z).
+    // Dirty side (> 0.15) stays solid and bright; clean side becomes clearly dashed.
+    float dirt = abs(vRingOffset.x) >= abs(vRingOffset.y)
+      ? (vRingOffset.x >= 0.0 ? vSectors.x : vSectors.z)
+      : (vRingOffset.y >= 0.0 ? vSectors.y : vSectors.w);
+    float ang = atan(vRingOffset.y, vRingOffset.x);
+    float dash = step(0.54, fract(ang / 6.2831853 * 24.0));
+    float sectorMask = dirt > 0.15 ? 1.0 : dash * 0.5;
+    gl_FragColor = linearToOutputTexel(vec4(vCol * band * pulse * f * sectorMask * 1.4, 1.0));
+  }
+`;
+
+const COLUMN_VERT = /* glsl */ `
+  uniform vec4 uQuestNear;
+  varying vec2 vUv;
+  varying vec3 vCol;
+  varying float vDistM;
+  void main() {
+    vec3 base = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    float wRaw = length((modelMatrix * instanceMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
+    float h = length((modelMatrix * instanceMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+    vec2 toCam = cameraPosition.xz - base.xz;
+    float dHoriz = length(toCam);
+    // Keep angular width <= 1° at every distance while staying thin (0.25 m) at mid-range.
+    float w = min(wRaw, dHoriz * ${COLUMN_MAX_WIDTH_TAN.toFixed(4)});
+    vec2 fwd = dHoriz > 1e-4 ? toCam / dHoriz : vec2(0.0, 1.0);
+    vec2 right = vec2(-fwd.y, fwd.x);
+    vec3 wp = base + vec3(right.x * position.x * w, position.y * h, right.y * position.x * w);
+    vUv = uv;
+    vDistM = dHoriz * uQuestNear.y;
+    #ifdef USE_INSTANCING_COLOR
+      vCol = instanceColor;
+    #else
+      vCol = vec3(1.0);
+    #endif
+    gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+  }
+`;
+
+const COLUMN_FRAG = /* glsl */ `
+  uniform float uTime;
+  varying vec2 vUv;
+  varying vec3 vCol;
+  varying float vDistM;
+  void main() {
+    float across = max(0.0, 1.0 - abs(vUv.x * 2.0 - 1.0));
+    float core = pow(across, 1.6);
+    float foot = smoothstep(0.0, 0.06, vUv.y);
+    float tip = pow(max(0.0, 1.0 - vUv.y), 1.45);
+    float nearFade = smoothstep(2.2, 5.5, vDistM);
+    float shimmer = uTime > 0.0 ? (0.9 + 0.1 * sin(uTime * 1.8 - vUv.y * 5.0)) : 1.0;
+    float strength = core * foot * tip * nearFade * shimmer * 0.72;
+    if (strength <= 0.002) discard;
+    gl_FragColor = linearToOutputTexel(vec4(vCol * strength, 1.0));
   }
 `;
 
@@ -389,8 +459,19 @@ export class CabCloseUp {
   tuftFeedbackEnabled = true;
   /** The colonies' ground rings (cab only). */
   readonly rings: THREE.InstancedMesh;
+  /** G4.3: soft thin light columns over open colonies in the current district (cab only). */
+  readonly columns: THREE.InstancedMesh;
+  /** G4.3: toggleable for guide-layer on/off verification. */
+  columnsVisible = true;
   /** Aurora's dome shells (cab only; none for a city without domes). */
   readonly domes: THREE.InstancedMesh;
+  /** G4.3: mount-cached 4 Hz directional colony sector sampler. */
+  readonly sectorSampler = new ColonySectorSampler();
+  private sectorsMountedFor: WorldSession | null = null;
+  private readonly ringSectorsAttr: THREE.InstancedBufferAttribute;
+  private readonly columnMat: THREE.ShaderMaterial;
+  private readonly columnMeta: Array<{ siteId: string; x: number; y: number; z: number; width: number; height: number }> = [];
+  private readonly ringSiteIds: string[] = [];
   private readonly fx: EntityInternals;
   private readonly table: { particleGeo: THREE.BufferGeometry; particleMat: THREE.Material | THREE.Material[]; tuftGeo: THREE.BufferGeometry };
   private readonly cabParticleGeo: THREE.PlaneGeometry;
@@ -482,6 +563,9 @@ export class CabCloseUp {
 
     const ringGeo = new THREE.RingGeometry(0.8, 1.0, 64, 1);
     ringGeo.rotateX(-Math.PI / 2);
+    this.ringSectorsAttr = new THREE.InstancedBufferAttribute(new Float32Array(16 * 4), 4);
+    this.ringSectorsAttr.setUsage(THREE.DynamicDrawUsage);
+    ringGeo.setAttribute('aSectors', this.ringSectorsAttr);
     this.ringMat = new THREE.ShaderMaterial({
       uniforms: { uQuestNear: this.near, uTime: this.time },
       vertexShader: RING_VERT,
@@ -498,6 +582,28 @@ export class CabCloseUp {
     this.rings.visible = false;
     this.rings.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.rings.setColorAt(0, this.color.setHex(0xffffff));
+
+    // G4.3: soft vertical light columns over open colonies in the current district (one instanced draw).
+    const colGeo = new THREE.PlaneGeometry(1, 1);
+    colGeo.translate(0, 0.5, 0);
+    this.columnMat = new THREE.ShaderMaterial({
+      uniforms: { uQuestNear: this.near, uTime: this.time },
+      vertexShader: COLUMN_VERT,
+      fragmentShader: COLUMN_FRAG,
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    this.columns = new THREE.InstancedMesh(colGeo, this.columnMat, COLUMN_CAP);
+    this.columns.name = 'quest-colony-columns';
+    this.columns.renderOrder = 0.26;
+    this.columns.count = 0;
+    this.columns.visible = false;
+    this.columns.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.columns.setColorAt(0, this.color.setHex(0xffffff));
+    this.columns.frustumCulled = true;
 
     const domeGeo = new THREE.SphereGeometry(1, 40, 14, 0, Math.PI * 2, 0, Math.PI / 2);
     this.domeFade = new THREE.InstancedBufferAttribute(new Float32Array(8), 1);
@@ -528,14 +634,14 @@ export class CabCloseUp {
 
   /** The meshes the pass adds: put them in the entities group. */
   get meshes(): THREE.Object3D[] {
-    return [this.rings, this.domes];
+    return [this.rings, this.columns, this.domes];
   }
 
   /**
    * A new city: the dome shells read its enamel's plaque grid (the same uniform objects, so every
-   * upload reaches them) and stand over its domes.
+   * upload reaches them) and stand over its domes, and the colony sector cache builds once.
    */
-  mount(cartridge: WorldCartridge, enamelUniforms: Record<string, THREE.IUniform>): void {
+  mount(cartridge: WorldCartridge, enamelUniforms: Record<string, THREE.IUniform>, session?: WorldSession): void {
     const u = this.domeMat.uniforms;
     u.uSurfaceTex = enamelUniforms.uSurfaceTex;
     u.uWorldSize = enamelUniforms.uWorldSize;
@@ -546,6 +652,15 @@ export class CabCloseUp {
     this.domeDefs = (cartridge.epsDomes ?? []).slice(0, 8);
     this.domes.count = 0;
     this.rings.count = 0;
+    this.columns.count = 0;
+    this.columnMeta.length = 0;
+    this.ringSiteIds.length = 0;
+    if (session) {
+      this.sectorSampler.mount(session.grid, session.sites);
+      this.sectorsMountedFor = session;
+    } else {
+      this.sectorsMountedFor = null;
+    }
   }
 
   /**
@@ -573,8 +688,12 @@ export class CabCloseUp {
     fx.bristleTuftInst.geometry = cab ? this.cabTuftGeo : this.table.tuftGeo;
     if (!cab) {
       this.rings.visible = false;
+      this.columns.visible = false;
       this.domes.visible = false;
       this.rings.count = 0;
+      this.columns.count = 0;
+      this.columnMeta.length = 0;
+      this.ringSiteIds.length = 0;
       this.resetTuftFeedback();
     }
   }
@@ -646,13 +765,45 @@ export class CabCloseUp {
 
   /**
    * What the pass drew last frame, for the test hooks only (built when asked; the frame itself keeps it
-   * in fixed arrays): ring centres and outer radius, and each dome's fade.
+   * in fixed arrays): ring centres, outer radius, and 4 sector dirt levels; light columns; dome fades.
    */
-  get drawnState(): { rings: { x: number; z: number; radius: number }[]; domeFades: number[] } {
-    if (!this.cab) return { rings: [], domeFades: [] };
-    const rings = Array.from({ length: this.rings.count }, (_v, i) => ({ x: this.ringCentres[i * 2], z: this.ringCentres[i * 2 + 1], radius: this.ringRadius }));
+  get drawnState(): {
+    rings: { siteId: string; x: number; z: number; radius: number; sectors: [number, number, number, number] }[];
+    columns: { siteId: string; x: number; y: number; z: number; width: number; height: number }[];
+    domeFades: number[];
+    sectorCellsLastTick: number;
+    sectorCellsMaxTick: number;
+  } {
+    if (!this.cab) {
+      return {
+        rings: [],
+        columns: [],
+        domeFades: [],
+        sectorCellsLastTick: this.sectorSampler.cellsVisitedLastTick,
+        sectorCellsMaxTick: this.sectorSampler.maxCellsPerTick,
+      };
+    }
+    const rings = Array.from({ length: this.rings.count }, (_v, i) => ({
+      siteId: this.ringSiteIds[i] ?? '',
+      x: this.ringCentres[i * 2],
+      z: this.ringCentres[i * 2 + 1],
+      radius: this.ringRadius,
+      sectors: [
+        this.ringSectorsAttr.getX(i),
+        this.ringSectorsAttr.getY(i),
+        this.ringSectorsAttr.getZ(i),
+        this.ringSectorsAttr.getW(i),
+      ] as [number, number, number, number],
+    }));
+    const columns = this.columnMeta.map((c) => ({ ...c }));
     const domeFades = Array.from({ length: this.domeDefs.length }, (_v, i) => this.domeFade.getX(i));
-    return { rings, domeFades };
+    return {
+      rings,
+      columns,
+      domeFades,
+      sectorCellsLastTick: this.sectorSampler.cellsVisitedLastTick,
+      sectorCellsMaxTick: this.sectorSampler.maxCellsPerTick,
+    };
   }
 
   get inCab(): boolean {
@@ -670,7 +821,7 @@ export class CabCloseUp {
     const unit = 1 / f.metresPerUnit;
 
     // G4.2: tuft plaque load + flex/buzz override, strictly AFTER entities.update() writes matrices.
-    if (this.tuftFeedbackEnabled) {
+    if (this.tuftFeedbackEnabled && f.session.grid && f.session.probePos) {
       const scrubbing = f.scrubbing === true;
       const bite = scrubbing ? Math.max(0, Math.min(1, f.bite ?? 0)) : 0;
       sampleTuftLoads(f.session.grid, f.session.probePos, f.session.probeFacingRad, scrubbing, this.tuftLoads);
@@ -690,11 +841,20 @@ export class CabCloseUp {
       this.resetTuftFeedback();
     }
 
-    // Colony rings: one per colony still to restore, on the ground round it.
+    // Colony rings: one per colony still to restore, on the ground round it, with 4 Hz world-aligned sectors.
+    if (f.session.grid) {
+      if (this.sectorsMountedFor !== f.session) {
+        this.sectorSampler.mount(f.session.grid, f.session.sites);
+        this.sectorsMountedFor = f.session;
+      } else {
+        this.sectorSampler.sample(f.session.grid, f.session.sites, f.nowSec);
+      }
+    }
     const tint = pickColonyBeaconTint(f.cartridge.palette);
     const ringR = (COLONY_RING_DIAMETER_M / 2) * unit;
     let n = 0;
     this.ringRadius = ringR;
+    this.ringSiteIds.length = 0;
     const sites = f.session.sites;
     for (let si = 0; si < sites.length; si++) {
       const site = sites[si];
@@ -707,15 +867,64 @@ export class CabCloseUp {
       this.dummy.updateMatrix();
       this.rings.setMatrixAt(n, this.dummy.matrix);
       this.rings.setColorAt(n, this.color.setHex(tint));
+      // Keyed by site index `si` so instance compaction after another site restores keeps this site's sectors.
+      const sec = this.sectorSampler.sectorsForSite(si);
+      this.ringSectorsAttr.setXYZW(n, sec[0], sec[1], sec[2], sec[3]);
       this.ringCentres[n * 2] = site.pos.x;
       this.ringCentres[n * 2 + 1] = site.pos.z;
+      this.ringSiteIds.push(site.id);
       n++;
     }
     this.rings.count = n;
     this.rings.visible = n > 0;
     this.rings.instanceMatrix.needsUpdate = true;
+    this.ringSectorsAttr.needsUpdate = true;
     if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
     if (n > 0) this.rings.computeBoundingSphere();
+
+    // G4.3: soft vertical light columns over open colonies in the current unsealed district within 40 m.
+    const hereDistrict =
+      f.session.probePos && f.cartridge.districts?.length
+        ? zoneIndexAt(f.session.probePos.x, f.session.probePos.z, f.cartridge.districts)
+        : -1;
+    const maxDistUnits = COLUMN_MAX_DIST_M * unit;
+    const colW = COLUMN_WIDTH_M * unit;
+    const colH = COLUMN_HEIGHT_M * unit;
+    this.columnMeta.length = 0;
+    if (this.columnsVisible && hereDistrict >= 0 && !f.session.sealedDistricts?.[hereDistrict]) {
+      // Collect candidates in current district within range, sorted nearest-first, capped at COLUMN_CAP (8).
+      const candidates: Array<{ site: (typeof sites)[number]; dist: number }> = [];
+      for (let si = 0; si < sites.length; si++) {
+        const site = sites[si];
+        if (site.restored || site.districtIdx !== hereDistrict) continue;
+        const dist = Math.hypot(site.pos.x - f.eye.x, site.pos.z - f.eye.z);
+        if (dist > maxDistUnits) continue;
+        candidates.push({ site, dist });
+      }
+      if (candidates.length > COLUMN_CAP) {
+        candidates.sort((a, b) => a.dist - b.dist || a.site.id.localeCompare(b.site.id));
+        candidates.length = COLUMN_CAP;
+      }
+      for (let ci = 0; ci < candidates.length; ci++) {
+        const site = candidates[ci].site;
+        const groundY = f.terrainY(site.pos.x, site.pos.z);
+        this.dummy.position.set(site.pos.x, groundY + 0.05 * unit, site.pos.z);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.set(colW, colH, colW);
+        this.dummy.updateMatrix();
+        this.columns.setMatrixAt(ci, this.dummy.matrix);
+        this.columns.setColorAt(ci, this.color.setHex(tint));
+        this.columnMeta.push({ siteId: site.id, x: site.pos.x, y: groundY + 0.05 * unit, z: site.pos.z, width: colW, height: colH });
+      }
+      this.columns.count = candidates.length;
+      this.columns.visible = candidates.length > 0;
+      this.columns.instanceMatrix.needsUpdate = true;
+      if (this.columns.instanceColor) this.columns.instanceColor.needsUpdate = true;
+      if (candidates.length > 0) this.columns.computeBoundingSphere();
+    } else {
+      this.columns.count = 0;
+      this.columns.visible = false;
+    }
 
     // Dome shells: whole at a distance, gone as the eye comes up to the rim; open where the armour is cleared.
     const defs = this.domeDefs;
@@ -780,6 +989,9 @@ export class CabCloseUp {
     this.rings.geometry.dispose();
     this.ringMat.dispose();
     this.rings.dispose();
+    this.columns.geometry.dispose();
+    this.columnMat.dispose();
+    this.columns.dispose();
     this.domes.geometry.dispose();
     this.domeMat.dispose();
     this.domes.dispose();

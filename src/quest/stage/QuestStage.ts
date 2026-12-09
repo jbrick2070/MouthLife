@@ -307,7 +307,7 @@ export class QuestStage {
     this.motes.resetBubbles();
     this.foam = [];
     this.foamCursor = 0;
-    this.closeUp.mount(cartridge, city.enamel.material.uniforms);
+    this.closeUp.mount(cartridge, city.enamel.material.uniforms, city.session);
     // The mounds shade with this enamel's own palette, light, depth cue and dye (and forget the last city's).
     this.mounds.mount(city.enamel.material.uniforms);
     this.mounted = city;
