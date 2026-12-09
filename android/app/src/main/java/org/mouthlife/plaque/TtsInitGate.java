@@ -53,6 +53,15 @@ final class TtsInitGate<T> {
         return new ReadyAction<>(engine, status);
     }
 
+    /** Detaches an engine whose initialization failed so it can be shut down immediately. */
+    T clearFailedEngine(T failed) {
+        if (failed != null && engine == failed) {
+            engine = null;
+            return failed;
+        }
+        return null;
+    }
+
     /** Marks teardown and returns any attached engine so the caller can stop/shutdown it. */
     T destroy() {
         destroyed = true;

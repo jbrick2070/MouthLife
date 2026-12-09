@@ -86,14 +86,18 @@ export function readAndroidAppVersion(): Promise<{ version: string; build: strin
 /**
  * Opens an approved outbound URL (only called after the grown-up gate passes).
  * On Android native, hands it to the phone's browser via ACTION_VIEW; on web, uses window.open.
+ * Resolves false only when the native intent could not be started (e.g. restricted profile or no browser).
  */
-export function openExternalUrl(href: string): void {
+export function openExternalUrl(href: string): Promise<boolean> {
   const bridge = getNativeBridge();
   if (bridge) {
-    void bridge.openExternalUrl({ url: href }).catch(() => {});
-    return;
+    return bridge
+      .openExternalUrl({ url: href })
+      .then(() => true)
+      .catch(() => false);
   }
   window.open(href, '_blank', 'noopener,noreferrer');
+  return Promise.resolve(true);
 }
 
 /** Keeps the screen awake via native FLAG_KEEP_SCREEN_ON during brushing and finales. */

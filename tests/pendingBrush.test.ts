@@ -964,6 +964,14 @@ describe('the next start pays what the last visit left', () => {
     expect(d.note()).toBeNull();
     expect(locks.requests).toEqual([]);
     expect(await promise).toMatchObject({ ionsAwarded: 50, stampAwarded: true });
+
+    // A throwing listener during sync native recovery resolves null instead of aborting bootstrap.
+    d.stored.set(PENDING_BRUSH_KEY, JSON.stringify(note('native-sync-throw', { brushedSec: 45, fullBrush: false })));
+    d.bus.on('pacer:complete', () => {
+      throw new Error('listener boom');
+    });
+    await expect(recoverPendingBrush(d.saveSys, d.bus)).resolves.toBeNull();
+    expect(d.note()).toBeNull();
   });
 
   it('main.ts pays it before Home is put up (source text)', () => {

@@ -75,8 +75,8 @@ TEMPORIZADOR DE CEPILLADO DE 2 MINUTOS MANOS LIBRES
 • Pasos opcionales de hilo dental (45 segundos) y enjuague con flúor (60 segundos, para mayores de 6 años).
 
 CONVIERTE CADA CEPILLADO EN UN JUEGO 3D
-• Pilota HYDRA-1 por cinco ciudades dentales en 3D inspiradas en Toronto, Nueva Orleans, Tokio, Acra y la Estación Aurora, además de misiones de Rescate Pulpar.
-• Limpia la placa, usa el hilo dental para cruzar espacios estrechos, activa la Ola de Flúor y reúne las cinco piezas del premio Brillo Estelar.
+• Pilota HYDRA-1 por cinco ciudades dentales en 3D inspiradas en Toronto, Nueva Orleans, Tokio, Acra y la Estación Aurora, además de misiones de Rescate de pulpa.
+• Limpia la placa, usa el hilo dental para cruzar espacios estrechos, activa el Impulso de flúor y reúne las cinco piezas del premio Brillo de Estrellas.
 • Explora un mapa interactivo de los 32 dientes y aprende ciencia dental real con explicaciones claras.
 
 PENSADO PARA FAMILIAS, SIN PRESIÓN Y 100% PRIVADO
@@ -102,8 +102,8 @@ Nota: MouthLife es un temporizador y juego educativo. No sustituye el consejo ni
 • 45秒のY字フロスと60秒のフッ素うがいステップ（6歳以上向け・製品の表示に従ってください）は設定でいつでもオン・オフできます。
 
 毎日の歯みがきが3Dゲームのごほうびに
-• トロント、ニューオーリンズ、東京、アクラ、オーロラ宇宙ステーションをモチーフにした5つの3D歯の街と、歯髄レスキューを探検。
-• HYDRA-1で歯垢をみがき、フロスで歯のすき間を移動し、フッ素ウェーブで街をピカピカにして5つのパーツを集めましょう。
+• トロント、ニューオーリンズ、東京、アクラ、オーロラ宇宙ステーションをモチーフにした5つの3D歯の街と、歯の神経レスキューを探検。
+• HYDRA-1で歯垢をみがき、フロスで歯のすき間を移動し、フッ素サージで街をピカピカにして「星のきらめき」の5つのパーツを集めましょう。
 • 32本の歯の図鑑や、歯の構造（エナメル質・象牙質・歯髄）も楽しく学べます。
 
 家族に安心・完全オフライン設計
@@ -129,7 +129,7 @@ FREIHÄNDIGER 2-MINUTEN-PUTZ-TIMER AM WASCHBECKEN
 
 JEDES PUTZEN SCHALTET 3D-ZAHNSTÄDTE FREI
 • Steuere HYDRA-1 durch fünf 3D-Städte (Toronto, New Orleans, Tokio, Accra und Raumstation Aurora) sowie die Zahnmark-Rettung.
-• Entferne Zahnbelag, gleite mit Zahnseide durch schmale Lücken, versiegle Bezirke mit Fluorid und sammle alle fünf Teile des Sternenfunkelns.
+• Entferne Zahnbelag, gleite mit Zahnseide durch schmale Lücken, versiegle Bezirke mit Fluorid-Schub und sammle alle fünf Teile des Sternenglanzes.
 • Entdecke echte Zahngesundheit mit der interaktiven 32-Zähne-Karte, Zahnaufbau-Ansicht und einem entspannten Quiz.
 
 FAMILIENFREUNDLICH, OHNE DRUCK UND 100 % OFFLINE
@@ -154,8 +154,8 @@ MINUTEUR DE BROSSAGE 2 MINUTES MAINS LIBRES
 • Étapes optionnelles de fil dentaire (45 s) et de bain de bouche fluoré (60 s, dès 6 ans selon l'étiquette du produit), réglables dans les paramètres.
 
 EXPLOREZ 5 VILLES DENTAIRES EN 3D
-• Pilotez HYDRA-1 à travers Toronto, La Nouvelle-Orléans, Tokyo, Accra et Station Aurora, ainsi que les missions Sauvetage Pulpaire.
-• Nettoyez la plaque, traversez les espaces étroits au fil dentaire, protégez les quartiers au fluor et assemblez l'Éclat Stellaire.
+• Pilotez HYDRA-1 à travers Toronto, La Nouvelle-Orléans, Tokyo, Accra et Station Aurora, ainsi que les missions Secours pulpe.
+• Nettoyez la plaque, traversez les espaces étroits au fil dentaire, protégez les quartiers avec la Vague de fluor et assemblez l'Éclat d'étoiles.
 • Découvrez la science dentaire grâce à la carte interactive des 32 dents et à la coupe anatomique de la dent.
 
 CONÇU POUR LES FAMILLES, SANS PRESSION ET 100 % HORS LIGNE
@@ -180,8 +180,8 @@ CRONÔMETRO DE ESCOVAÇÃO DE 2 MINUTOS SEM USAR AS MÃOS
 • Etapas opcionais de fio dental (45 s) e enxaguante com flúor (60 s, para maiores de 6 anos seguindo o rótulo), fáceis de ativar ou desativar nas Configurações.
 
 TRANSFORME CADA ESCOVAÇÃO EM UM JOGO 3D
-• Pilote o HYDRA-1 por cinco cidades dentais em 3D inspiradas em Toronto, Nova Orleans, Tóquio, Acra e Estação Aurora, além das missões de Resgate Pulpar.
-• Limpe a placa, atravesse espaços estreitos com fio dental, sele distritos com flúor e monte todas as cinco peças do Brilho Estelar.
+• Pilote o HYDRA-1 por cinco cidades dentais em 3D inspiradas em Toronto, Nova Orleans, Tóquio, Acra e Estação Aurora, além das missões de Resgate da Polpa.
+• Limpe a placa, atravesse espaços estreitos com fio dental, sele distritos com Pulso de Flúor e monte todas as cinco peças do Brilho das Estrelas.
 • Explore o mapa interativo dos 32 dentes e aprenda ciência bucal real com explicações simples.
 
 FEITO PARA FAMÍLIAS, SEM PRESSÃO E 100% OFFLINE
@@ -207,8 +207,8 @@ Aviso: MouthLife é um jogo educativo e cronômetro de escovação e não substi
 • 45초 치실 가이드와 60초 불소 가글 단계(만 6세 이상, 제품 라벨 기준)는 설정에서 언제든 켜고 끌 수 있어요.
 
 매일의 양치가 3D 치아 도시 모험으로
-• 토론토, 뉴올리언스, 도쿄, 아크라, 오로라 우주 정거장에서 영감을 받은 5개의 3D 치아 도시와 치수 구조 미션을 탐험하세요.
-• HYDRA-1을 조종해 플라크를 닦아내고, 치실로 좁은 틈을 건너고, 불소 웨이브로 구역을 보호하며 별빛 반짝임 5조각을 완성하세요.
+• 토론토, 뉴올리언스, 도쿄, 아크라, 오로라 우주 정거장에서 영감을 받은 5개의 3D 치아 도시와 치수 구출 미션을 탐험하세요.
+• HYDRA-1을 조종해 플라크를 닦아내고, 치실로 좁은 틈을 건너고, 불소 파동으로 구역을 보호하며 별빛 반짝이 5조각을 완성하세요.
 • 32개 치아 도감과 치아 단면 구조(법랑질·상아질·치수)를 쉽고 재미있게 배울 수 있어요.
 
 가족을 위한 안심 설계, 100% 오프라인
@@ -235,7 +235,7 @@ Aviso: MouthLife é um jogo educativo e cronômetro de escovação e não substi
 
 把每天刷牙变成 3D 口腔城市冒险
 • 驾驶 HYDRA-1 探索灵感源自多伦多、新奥尔良、东京、阿克拉和极光空间站的 5 座 3D 牙齿城市，以及牙髓救援关卡。
-• 清扫牙菌斑、用牙线穿越牙缝、释放含氟浪潮守护街区，集齐星光闪耀奖杯的 5 块组件。
+• 清扫牙菌斑、用牙线穿越牙缝、释放氟力爆发守护街区，集齐星光闪闪的 5 块组件。
 • 通过互动 32 颗牙齿图谱与牙齿剖面结构（牙釉质、牙本质、牙髓），轻松了解真实护牙科学。
 
 专为家庭打造，零压力、完全离线隐私保护
@@ -262,7 +262,7 @@ Aviso: MouthLife é um jogo educativo e cronômetro de escovação e não substi
 
 把每天刷牙變成 3D 牙齒城市冒險
 • 駕駛 HYDRA-1 探索靈感來自多倫多、紐奧良、東京、阿克拉與極光太空站的 5 座 3D 牙齒城市，以及牙髓救援任務。
-• 清除牙菌斑、使用牙線穿梭牙縫、啟動含氟浪潮守護街區，並蒐集星光閃耀獎盃的 5 個部位。
+• 清除牙菌斑、使用牙線穿梭牙縫、啟動氟力爆發守護街區，並蒐集星光閃閃的 5 個部位。
 • 透過互動式 32 顆牙齒圖表與牙齒剖面介紹（琺瑯質、象牙質、牙髓），輕鬆認識口腔科學。
 
 專為家庭設計，無壓力且完全離線保護隱私
@@ -289,7 +289,7 @@ Aviso: MouthLife é um jogo educativo e cronômetro de escovação e não substi
 
 將每日刷牙化作 3D 牙齒城市大冒險
 • 駕駛 HYDRA-1 探索靈感源自多倫多、新奧爾良、東京、阿克拉及極光太空站的 5 個 3D 牙齒城市，加上牙髓救援關卡。
-• 清潔牙菌膜、以牙線穿梭牙縫、發動含氟浪潮守護社區，集齊星光閃耀獎盃的 5 個部分。
+• 清潔牙菌膜、以牙線穿梭牙縫、發動氟力爆發守護社區，集齊星光閃閃的 5 個部分。
 • 瀏覽互動 32 隻牙齒圖鑑與牙齒結構剖面（琺瑯質、象牙質、牙髓），輕鬆認識口腔健康知識。
 
 專為家庭打造，零壓力、百分百離線私隱保障
@@ -340,7 +340,7 @@ Use these answers in Google Play Console when applying for Production Access. Un
 > 4. Shipped the 1.1.0 controls and localization improvements (live How to Play keycaps, Android gamepad window-focus gating, Traditional Chinese Taiwan and Hong Kong Cantonese support, and privacy page updates) and rewrote the Google Play Store listing across all 10 supported markets.
 
 ### 9) How did you decide that your app is ready for production?
-> The closed test completed with zero crashes or critical bugs across devices and SDK levels, all 109 automated test suites (4,012 passing tests) and Android JUnit tests pass, both i18n catalog checks pass across all 10 languages, R8 release bundling (`:app:bundleRelease`, targetSdk 36, minSdk 24) passes `verifyReleaseWebAssets` and `scripts/android-check-bundle.mjs --min-version-code 6` with zero native `.so` alignment issues and zero diagnostic markers, and an isolated release-asset build was re-verified on a physical Pixel 8a running Android 17.
+> The closed test completed with zero crashes or critical bugs across devices and SDK levels, all 109 automated test suites (4,013 passing tests) and Android JUnit tests pass, both i18n catalog checks pass across all 10 languages, R8 release bundling (`:app:bundleRelease`, targetSdk 36, minSdk 24) passes `verifyReleaseWebAssets` and `scripts/android-check-bundle.mjs --min-version-code 6` with zero native `.so` alignment issues and zero diagnostic markers, and an isolated release-asset build was re-verified on a physical Pixel 8a running Android 17.
 
 ### 10) What did you do differently this time?
 > We combined structured 14-day multi-device closed testing with automated Gradle and bundle-level release verification (`verifyReleaseWebAssets` and `android-check-bundle.mjs`), independent code review, and real physical Pixel hardware checks, verifying every piece of tester feedback against Android 16 platform conventions and Families policy before promoting to production.

@@ -25,7 +25,10 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -44,6 +47,7 @@ public class MouthLifePlugin extends Plugin {
     private final Object ttsLock = new Object();
     private final TtsInitGate<TextToSpeech> ttsGate = new TtsInitGate<>();
     private boolean ttsReady = false;
+    private List<Voice> cachedLocalVoices = Collections.emptyList();
     private OnBackPressedCallback backCallback;
 
     // Accessed on the Capacitor task queue, alongside listener registration and snapshot calls.
@@ -69,37 +73,52 @@ public class MouthLifePlugin extends Plugin {
         Context appCtx = getContext().getApplicationContext();
         TextToSpeech instance = new TextToSpeech(appCtx, status -> {
             JSObject payload = null;
+            TextToSpeech failedEngine = null;
             synchronized (ttsLock) {
                 TtsInitGate.ReadyAction<TextToSpeech> action = ttsGate.onInit(status);
                 if (action != null) {
                     payload = applyTtsInitLocked(action);
+                    if (action.status != TextToSpeech.SUCCESS) {
+                        failedEngine = ttsGate.clearFailedEngine(action.engine);
+                    }
                 }
+            }
+            if (failedEngine != null) {
+                shutdownTtsQuietly(failedEngine);
             }
             if (payload != null) {
                 notifyListeners("ttsReady", payload, true);
             }
         });
         JSObject deferredPayload = null;
-        boolean shutdownImmediately = false;
+        TextToSpeech engineToShutdown = null;
         synchronized (ttsLock) {
             if (ttsGate.isDestroyed()) {
-                shutdownImmediately = true;
+                engineToShutdown = instance;
             } else {
                 TtsInitGate.ReadyAction<TextToSpeech> action = ttsGate.attachEngine(instance);
                 if (action != null) {
                     deferredPayload = applyTtsInitLocked(action);
+                    if (action.status != TextToSpeech.SUCCESS) {
+                        engineToShutdown = ttsGate.clearFailedEngine(action.engine);
+                    }
                 }
             }
         }
-        if (shutdownImmediately) {
-            try {
-                instance.stop();
-                instance.shutdown();
-            } catch (Exception ignored) {
-                // Ignore shutdown errors on teardown.
-            }
-        } else if (deferredPayload != null) {
+        if (engineToShutdown != null) {
+            shutdownTtsQuietly(engineToShutdown);
+        }
+        if (deferredPayload != null) {
             notifyListeners("ttsReady", deferredPayload, true);
+        }
+    }
+
+    private static void shutdownTtsQuietly(TextToSpeech engine) {
+        try {
+            engine.stop();
+            engine.shutdown();
+        } catch (Exception ignored) {
+            // Ignore shutdown errors on failed init or teardown.
         }
     }
 
@@ -135,6 +154,7 @@ public class MouthLifePlugin extends Plugin {
                     emitTtsUtterance(utteranceId, "stop");
                 }
             });
+            refreshLocalVoicesLocked(action.engine);
             for (String tag : collectLocalLanguageTagsLocked()) {
                 langs.put(tag);
             }
@@ -163,21 +183,34 @@ public class MouthLifePlugin extends Plugin {
         return true;
     }
 
+    private void refreshLocalVoicesLocked(TextToSpeech engine) {
+        List<Voice> local = new ArrayList<>();
+        if (engine != null && ttsReady) {
+            try {
+                Set<Voice> voices = engine.getVoices();
+                if (voices != null) {
+                    for (Voice v : voices) {
+                        if (isLocalVoice(v)) {
+                            local.add(v);
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+                // Some stripped-down OEM engines throw if TTS data isn't installed yet.
+            }
+        }
+        cachedLocalVoices = local;
+    }
+
     private Set<String> collectLocalLanguageTagsLocked() {
         Set<String> tags = new LinkedHashSet<>();
         TextToSpeech engine = ttsGate.currentEngine();
         if (engine == null || !ttsReady) return tags;
-        try {
-            Set<Voice> voices = engine.getVoices();
-            if (voices != null) {
-                for (Voice v : voices) {
-                    if (isLocalVoice(v)) {
-                        tags.add(v.getLocale().toLanguageTag());
-                    }
-                }
-            }
-        } catch (Exception ignored) {
-            // Some stripped-down OEM engines throw if TTS data isn't installed yet.
+        if (cachedLocalVoices.isEmpty()) {
+            refreshLocalVoicesLocked(engine);
+        }
+        for (Voice v : cachedLocalVoices) {
+            tags.add(v.getLocale().toLanguageTag());
         }
         return tags;
     }
@@ -185,28 +218,25 @@ public class MouthLifePlugin extends Plugin {
     private Voice pickBestLocalVoiceLocked(String bcp47) {
         TextToSpeech engine = ttsGate.currentEngine();
         if (engine == null || !ttsReady || bcp47 == null || bcp47.isEmpty()) return null;
+        if (cachedLocalVoices.isEmpty()) {
+            refreshLocalVoicesLocked(engine);
+        }
+        if (cachedLocalVoices.isEmpty()) return null;
         String want = bcp47.toLowerCase(Locale.ROOT).replace('_', '-');
         Voice best = null;
         int bestScore = 0;
         int bestQuality = -1;
-        try {
-            Set<Voice> voices = engine.getVoices();
-            if (voices == null) return null;
-            for (Voice v : voices) {
-                if (!isLocalVoice(v)) continue;
-                String tag = v.getLocale().toLanguageTag().toLowerCase(Locale.ROOT).replace('_', '-');
-                // exact locale, then the same speech (for Chinese: Mandarin or Cantonese), then quality
-                int score = VoiceMatch.score(tag, want);
-                if (score == 0) continue;
-                int quality = v.getQuality();
-                if (score > bestScore || (score == bestScore && quality > bestQuality)) {
-                    best = v;
-                    bestScore = score;
-                    bestQuality = quality;
-                }
+        for (Voice v : cachedLocalVoices) {
+            String tag = v.getLocale().toLanguageTag().toLowerCase(Locale.ROOT).replace('_', '-');
+            // exact locale, then the same speech (for Chinese: Mandarin or Cantonese), then quality
+            int score = VoiceMatch.score(tag, want);
+            if (score == 0) continue;
+            int quality = v.getQuality();
+            if (score > bestScore || (score == bestScore && quality > bestQuality)) {
+                best = v;
+                bestScore = score;
+                bestQuality = quality;
             }
-        } catch (Exception ignored) {
-            return null;
         }
         return best;
     }
@@ -489,13 +519,9 @@ public class MouthLifePlugin extends Plugin {
         synchronized (ttsLock) {
             TextToSpeech old = ttsGate.destroy();
             ttsReady = false;
+            cachedLocalVoices = Collections.emptyList();
             if (old != null) {
-                try {
-                    old.stop();
-                    old.shutdown();
-                } catch (Exception ignored) {
-                    // Ignore shutdown errors on teardown.
-                }
+                shutdownTtsQuietly(old);
             }
         }
         if (backCallback != null) {

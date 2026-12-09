@@ -335,5 +335,9 @@ export function recoverPendingBrush(saveSys: SaveSystem, bus: EventBus, nowMs?: 
   } catch {
     // The browser refused to be asked: as without Web Locks.
   }
-  return Promise.resolve(payNote(saveSys, bus, nowMs));
+  try {
+    return Promise.resolve(payNote(saveSys, bus, nowMs));
+  } catch {
+    return Promise.resolve(null);
+  }
 }

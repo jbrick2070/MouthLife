@@ -36,6 +36,9 @@ public class TtsInitGateTest {
         assertNotNull(action);
         assertEquals("tts-engine", action.engine);
         assertEquals(-1, action.status);
+        assertEquals("tts-engine", gate.clearFailedEngine(action.engine));
+        assertNull(gate.currentEngine());
+        assertNull(gate.clearFailedEngine(action.engine));
     }
 
     @Test

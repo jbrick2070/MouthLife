@@ -1637,7 +1637,7 @@ export class CompanionHubOverlay implements OverlayView {
                 <button type="button" id="btn-rate-app" class="btn btn-sm">⭐ Rate on Google Play</button>
                 <button type="button" id="btn-share-app" class="btn btn-sm">📤 Share MouthLife</button>
               </div>
-              <div id="settings-share-feedback" role="status" aria-live="polite" hidden style="font-size:0.72rem;color:#99f6e4;margin-top:6px;"></div>
+              <div id="settings-share-feedback" role="status" aria-live="polite" style="font-size:0.72rem;color:#99f6e4;margin-top:4px;"></div>
             </div>`
                 : ''
             }
@@ -2577,36 +2577,39 @@ export class CompanionHubOverlay implements OverlayView {
     this.container.querySelector<HTMLInputElement>('#rng-sfx')?.addEventListener('input', (e) => {
       this.actions.setSfxVolume?.(Number((e.target as HTMLInputElement).value) / 100);
     });
+    const setGrownUpFeedback = (msg: string) => {
+      const el = this.container?.querySelector<HTMLElement>('#settings-share-feedback');
+      if (el && el.isConnected) {
+        el.textContent = msg;
+      }
+    };
+
     this.container.querySelector('#btn-rate-app')?.addEventListener('click', () => {
       syncPendingName();
+      setGrownUpFeedback('');
       this.actions.onPlayUiTap();
       askGrownUp(() => {
-        openExternalUrl(GOOGLE_PLAY_STORE_URL);
+        void openExternalUrl(GOOGLE_PLAY_STORE_URL).then((opened) => {
+          if (!opened) setGrownUpFeedback('Could not open Google Play on this device.');
+        });
       }, 'Opens Google Play.');
     });
 
     this.container.querySelector('#btn-share-app')?.addEventListener('click', () => {
       syncPendingName();
+      setGrownUpFeedback('');
       this.actions.onPlayUiTap();
       askGrownUp(() => {
         const shareText = `${uiTranslator.t('MouthLife: 2-Minute Brushing Timer & 3D Tooth Game (free, offline, no ads)')}\n${GOOGLE_PLAY_STORE_URL}`;
-        const shareTitle = uiTranslator.t('Share MouthLife');
-        void shareNativeText(shareText, shareTitle).then((shared) => {
+        void shareNativeText(shareText, 'MouthLife').then((shared) => {
           if (shared) return;
-          const showFeedback = (msg: string) => {
-            const el = this.container?.querySelector<HTMLElement>('#settings-share-feedback');
-            if (el && el.isConnected) {
-              el.textContent = msg;
-              el.hidden = false;
-            }
-          };
           if (navigator.clipboard?.writeText) {
             navigator.clipboard
               .writeText(shareText)
-              .then(() => showFeedback('Link copied to clipboard!'))
-              .catch(() => showFeedback('Could not open share sheet on this device.'));
+              .then(() => setGrownUpFeedback('Link copied to clipboard!'))
+              .catch(() => setGrownUpFeedback('Could not open share sheet on this device.'));
           } else {
-            showFeedback('Could not open share sheet on this device.');
+            setGrownUpFeedback('Could not open share sheet on this device.');
           }
         });
       }, 'Opens the share sheet.');
