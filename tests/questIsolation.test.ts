@@ -239,6 +239,18 @@ describe('vite.config.ts', () => {
   for (const mode of ['production', 'development', 'test-build']) {
     it(`leaves the web build unchanged in ${mode} mode`, () => {
       const config = configFor(mode);
+      const musicPlugin = config.plugins?.find(
+        (p): p is Plugin => Boolean(p && typeof p === 'object' && 'name' in p && p.name === 'mouthlife-bundled-music')
+      );
+      expect(musicPlugin).toBeDefined();
+      const load = typeof musicPlugin?.load === 'function' ? musicPlugin.load : null;
+      const loaded = load?.call({} as never, '\0virtual:bundled-music') as string | undefined;
+      expect(loaded).toBeDefined();
+      expect(loaded).not.toBe('export const BUNDLED_MUSIC_FILES = [];');
+      const emitted: unknown[] = [];
+      const gen = typeof musicPlugin?.generateBundle === 'function' ? musicPlugin.generateBundle : null;
+      gen?.call({ emitFile: (f: unknown) => emitted.push(f) } as never, {} as never, {} as never, false);
+      expect(emitted.length).toBeGreaterThan(0);
       expect(config.build?.rollupOptions?.input).toBeUndefined();
       expect(config.build?.outDir).toBeUndefined();
       expect(config.publicDir).toBeUndefined();

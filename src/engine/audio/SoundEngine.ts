@@ -202,9 +202,14 @@ export class SoundEngine {
     }
   }
 
+  /** Quest-only live-run hidden gate (default web instances keep pre-G4 behavior). */
+  private get gatedHidden(): boolean {
+    return this.ignoreDocumentHidden && this.hidden;
+  }
+
   /** Suspend or resume audio when the native app moves to/from the background. */
   setAppBackgrounded(backgrounded: boolean): void {
-    if (this.appBackgrounded === backgrounded && (!backgrounded || this.ctx?.state !== 'running')) return;
+    if (this.appBackgrounded === backgrounded && (!this.ignoreDocumentHidden || !backgrounded || this.ctx?.state !== 'running')) return;
     this.appBackgrounded = backgrounded;
     this.syncHiddenState();
   }
@@ -320,7 +325,7 @@ export class SoundEngine {
     this.musicFilter.type = 'lowpass';
     this.musicFilter.frequency.value = Math.min(18000, nyquist);
     this.musicBus = ctx.createGain();
-    this.musicBus.gain.value = this.hidden ? FLOOR : this.prefs.musicVolume * MUSIC_SCALE;
+    this.musicBus.gain.value = this.gatedHidden ? FLOOR : this.prefs.musicVolume * MUSIC_SCALE;
     this.musicBus.connect(this.musicFilter);
     this.musicFilter.connect(this.masterGain);
 
@@ -542,14 +547,14 @@ export class SoundEngine {
     this.prefs.muted = muted;
     this.persist();
     if (!this.ctx || !this.masterGain) {
-      if (!muted && !this.hidden) this.unlockOnGesture();
+      if (!muted && !this.gatedHidden) this.unlockOnGesture();
       return;
     }
     const now = this.ctx.currentTime;
     this.masterGain.gain.setTargetAtTime(muted ? FLOOR : this.masterCeiling, now, 0.04);
     if (muted) {
       this.scrubGain?.gain.setTargetAtTime(0, now, 0.03);
-    } else if (!this.hidden) {
+    } else if (!this.gatedHidden) {
       this.unlockOnGesture();
       this.applyPlaybackState();
       this.playUiTap();
@@ -921,13 +926,13 @@ export class SoundEngine {
     return true;
   }
 
-  /** Runs `fn(t)` once audio is live (resumes suspended contexts), skipping when hidden, muted or sfxVolume=0. */
+  /** Runs `fn(t)` once audio is live (resumes suspended contexts), skipping when gated-hidden, muted or sfxVolume=0. */
   private run(fn: (out: VoiceOut, t: number) => void): void {
-    if (this.hidden || this.prefs.muted || this.prefs.sfxVolume <= 0.001) return;
+    if (this.gatedHidden || this.prefs.muted || this.prefs.sfxVolume <= 0.001) return;
     this.unlockOnGesture();
     if (!this.ctx || !this.sfxOut) return;
     const go = () => {
-      if (this.hidden || !this.ctx || !this.sfxOut || this.prefs.muted || this.prefs.sfxVolume <= 0.001) return;
+      if (this.gatedHidden || !this.ctx || !this.sfxOut || this.prefs.muted || this.prefs.sfxVolume <= 0.001) return;
       fn(this.sfxOut, this.ctx.currentTime + 0.01);
     };
     if (this.isContextSuspendedOrInterrupted(this.ctx)) this.ctx.resume().then(go).catch(() => {});

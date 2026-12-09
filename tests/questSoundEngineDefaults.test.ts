@@ -4,6 +4,7 @@ import { SoundEngine } from '../src/engine/audio/SoundEngine';
 
 interface FakeParam {
   value: number;
+  writes: number[];
   setValueAtTime: ReturnType<typeof vi.fn>;
   linearRampToValueAtTime: ReturnType<typeof vi.fn>;
   exponentialRampToValueAtTime: ReturnType<typeof vi.fn>;
@@ -11,19 +12,28 @@ interface FakeParam {
 }
 
 function makeParam(initial = 0): FakeParam {
+  let cur = initial;
+  const writes: number[] = [];
   const p: FakeParam = {
-    value: initial,
+    get value() {
+      return cur;
+    },
+    set value(v: number) {
+      cur = v;
+      writes.push(v);
+    },
+    writes,
     setValueAtTime: vi.fn((v: number) => {
-      p.value = v;
+      cur = v;
     }),
     linearRampToValueAtTime: vi.fn((v: number) => {
-      p.value = v;
+      cur = v;
     }),
     exponentialRampToValueAtTime: vi.fn((v: number) => {
-      p.value = v;
+      cur = v;
     }),
     setTargetAtTime: vi.fn((v: number) => {
-      p.value = v;
+      cur = v;
     }),
   };
   return p;
@@ -226,5 +236,32 @@ describe('SoundEngine web defaults and G4 narrow options', () => {
 
     engine.playGermApproach(0);
     expect(ctx.panners[ctx.panners.length - 1].pan.value).toBe(0);
+  });
+
+  it('preserves pre-G4 web behavior on hidden tabs (run, setMuted, musicBus init, idempotent setAppBackgrounded)', () => {
+    const { contexts } = installFakeAudioEnv(true);
+    const engine = new SoundEngine(makeMemoryStorage());
+    engine.bindGlobalUnlockListeners();
+    expect(engine.getDebugInfo().hidden).toBe(true);
+
+    // On default web SoundEngine (ignoreDocumentHidden=false), unmuting still unlocks, musicBus starts at musicVolume * MUSIC_SCALE,
+    // and SFX run() still reaches unlockOnGesture / oscillators rather than silently dropping under Quest's live gate.
+    engine.setMuted(false);
+    expect(contexts).toHaveLength(1);
+    const ctx = contexts[0];
+    // musicBus is created right after masterGain (gains[0] = masterGain, gains[1] = musicBus).
+    // Its constructor assignment preserves pre-G4 web initialization (musicVolume * MUSIC_SCALE, not FLOOR).
+    expect(ctx.gains[1].gain.writes[0]).toBeGreaterThan(0.01);
+
+    const oscBefore = ctx.oscillators.length;
+    engine.playDistrictSealed();
+    expect(ctx.oscillators.length).toBeGreaterThan(oscBefore);
+
+    // Repeating setAppBackgrounded(true) on web stays a strict no-op when appBackgrounded is already true.
+    engine.setAppBackgrounded(true);
+    const suspendsAfterFirst = ctx.suspend.mock.calls.length;
+    ctx.state = 'running';
+    engine.setAppBackgrounded(true);
+    expect(ctx.suspend.mock.calls.length).toBe(suspendsAfterFirst);
   });
 });
