@@ -3,10 +3,12 @@
 // from the outside, on the built game:
 //
 // 1. Production assets: `npm run build` at the base commit (in a temporary worktree, removed after)
-//    and here at HEAD. The dist/ file lists must match apart from the commit-stamped index-*.js, and
-//    every file's bytes must match once the embedded revision stamp (and the index file's hashed name
-//    that it changes) is normalised. The base is built with HEAD's stamp (its source-archive marker),
-//    since the minifier's choice of short names follows the stamp's characters.
+//    and here at HEAD. The dist/ file lists must match apart from the commit-stamped index-*.js,
+//    every non-index file's bytes must match d9c7b17 byte for byte, the only shared web source file
+//    touched since d9c7b17 must be src/engine/audio/SoundEngine.ts (authorized narrow G4.0 edit),
+//    and the index-*.js chunk itself must match the G4.0 rebaseline commit (`--index-base`) byte for
+//    byte once the embedded revision stamp is normalised. The bases are built with HEAD's stamp (its
+//    source-archive marker), since the minifier's choice of short names follows the stamp's characters.
 // 2. Pixels: `npm run build:test` at both (the web's own test build, with window.__MOUTHLIFE_DEBUG__),
 //    each loaded in the same headless Chromium and software GL backend as the Quest smoke, at one
 //    viewport, with the same synthetic save, Math.random seeded, no audio device, and Playwright's clock
@@ -29,6 +31,8 @@ import { loadPlaywright, ROOT } from '../ms-store/browser.mjs';
 
 const arg = (name, fallback = null) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback);
 const BASE = arg('--base', 'd9c7b17');
+const INDEX_BASE = arg('--index-base', 'c5268b6');
+const ALLOWED_SHARED_DIFF = ['src/engine/audio/SoundEngine.ts'];
 const SHOTS = arg('--shots');
 const KEEP = process.argv.includes('--keep');
 const CHROMIUM_ARGS = ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
@@ -71,8 +75,9 @@ function buildBoth(cwd, into, name) {
 }
 
 /** Production assets: the same files, byte for byte, once the revision stamp is normalised. */
-function compareAssets(baseDir, headDir, revs) {
+function compareAssets(baseDir, indexBaseDir, headDir, revs, indexRevs) {
   const indexName = /index-[A-Za-z0-9_-]+\.js/g;
+  const isIndex = (f) => /index-[A-Za-z0-9_-]+\.js$/.test(f);
   const norm = (f) => f.replace(indexName, 'index-*.js');
   const baseFiles = listFiles(baseDir);
   const headFiles = listFiles(headDir);
@@ -84,17 +89,41 @@ function compareAssets(baseDir, headDir, revs) {
   const headByNorm = new Map(headFiles.map((f) => [norm(f), f]));
   const pairs = baseFiles.filter((f) => headByNorm.has(norm(f))).map((f) => [f, headByNorm.get(norm(f))]);
   const stamped = pairs.filter(([a, b]) => a !== b).map(([a, b]) => `${a} / ${b}`);
-  check(`dist/ file lists match apart from the stamped index-*.js (${baseFiles.length} files)`, onlyBase.length === 0 && onlyHead.length === 0 && stamped.length <= 1 && pairs.every(([a, b]) => a === b || /index-[A-Za-z0-9_-]+\.js$/.test(a)), `only at base: ${onlyBase.join(' ') || '-'}; only at HEAD: ${onlyHead.join(' ') || '-'}; names that differ: ${stamped.join(' ') || 'none'}`);
-  const differ = [];
+  check(`dist/ file lists match apart from the stamped index-*.js (${baseFiles.length} files)`, onlyBase.length === 0 && onlyHead.length === 0 && stamped.length <= 1 && pairs.every(([a, b]) => a === b || isIndex(a)), `only at base: ${onlyBase.join(' ') || '-'}; only at HEAD: ${onlyHead.join(' ') || '-'}; names that differ: ${stamped.join(' ') || 'none'}`);
+
+  const sharedChanged = run('git', ['diff', '--name-only', `${BASE}..HEAD`, '--', 'src/', 'public/', 'index.html'], ROOT)
+    .split('\n')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0 && !s.startsWith('src/quest/'));
+  const unexpectedShared = sharedChanged.filter((f) => !ALLOWED_SHARED_DIFF.includes(f));
+  check(`only authorized shared web files changed since ${BASE}`, unexpectedShared.length === 0, `changed: ${sharedChanged.join(', ') || 'none'}`);
+
+  const differNonIndex = [];
+  const differIndex = [];
+  const indexBaseByNorm = new Map(listFiles(indexBaseDir).map((f) => [norm(f), f]));
   for (const [fa, fb] of pairs) {
+    if (isIndex(fa)) {
+      const fia = indexBaseByNorm.get(norm(fa));
+      if (!fia) {
+        differIndex.push(fa);
+        continue;
+      }
+      const a = readFileSync(join(indexBaseDir, fia));
+      const b = readFileSync(join(headDir, fb));
+      const fix = (buf) => indexRevs.reduce((s, r) => s.split(r).join('REVISION'), buf.toString('utf8')).replace(indexName, 'index-*.js');
+      if (fix(a) !== fix(b)) differIndex.push(fb);
+      continue;
+    }
     const a = readFileSync(join(baseDir, fa));
     const b = readFileSync(join(headDir, fb));
     if (TEXT.test(fa)) {
       const fix = (buf) => revs.reduce((s, r) => s.split(r).join('REVISION'), buf.toString('utf8')).replace(indexName, 'index-*.js');
-      if (fix(a) !== fix(b)) differ.push(fa);
-    } else if (!a.equals(b)) differ.push(fa);
+      if (fix(a) !== fix(b)) differNonIndex.push(fa);
+    } else if (!a.equals(b)) differNonIndex.push(fa);
   }
-  check(`every dist/ file's bytes match, the revision stamp normalised`, differ.length === 0, differ.length ? `differ: ${differ.join(' ')}` : `${pairs.length} files compared (revisions ${revs.join(' / ')})`);
+  const nonIndexCount = pairs.filter(([fa]) => !isIndex(fa)).length;
+  check(`all ${nonIndexCount} non-index dist/ files match ${BASE} byte for byte, revision normalised`, differNonIndex.length === 0, differNonIndex.length ? `differ: ${differNonIndex.join(' ')}` : `${nonIndexCount} files compared (revisions ${revs.join(' / ')})`);
+  check(`index-*.js chunk matches G4.0 audio rebaseline (${INDEX_BASE}) byte for byte, revision normalised`, differIndex.length === 0, differIndex.length ? `differ: ${differIndex.join(' ')}` : `1 chunk compared (revisions ${indexRevs.join(' / ')})`);
 }
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.wasm': 'application/wasm' };
@@ -273,10 +302,12 @@ function colours(a) {
 async function main() {
   const work = mkdtempSync(join(tmpdir(), 'mouthlife-parity-'));
   const baseTree = join(work, 'base');
+  const indexTree = INDEX_BASE === BASE ? baseTree : join(work, 'index-base');
   let browser = null;
   const servers = [];
   try {
-    console.log(`Web parity: ${BASE} against HEAD (${rev12(ROOT)})`);
+    console.log(`Web parity: ${BASE} (index chunk rebaseline ${INDEX_BASE}) against HEAD (${rev12(ROOT)})`);
+    const headFullSha = run('git', ['rev-parse', 'HEAD'], ROOT).trim();
     run('git', ['worktree', 'add', '--detach', baseTree, BASE], ROOT);
     // package.json and the lockfile are the same at both (shared files are untouched), so the base
     // checkout borrows this checkout's node_modules.
@@ -284,11 +315,24 @@ async function main() {
     // The base is built with HEAD's revision stamp (the source-archive marker vite.config.ts reads first).
     // The minifier picks its short names by how often each character occurs in the chunk, so two stamps
     // with different letters rename locals all through index-*.js even when the source is the same.
-    writeFileSync(join(baseTree, '.git-archive-revision'), `${run('git', ['rev-parse', 'HEAD'], ROOT).trim()}\n`);
+    writeFileSync(join(baseTree, '.git-archive-revision'), `${headFullSha}\n`);
     const revs = [rev12(baseTree), rev12(ROOT)];
     buildBoth(baseTree, work, 'base');
+    let indexBaseProd = join(work, 'base-prod');
+    let indexRevs = revs;
+    if (indexTree !== baseTree) {
+      run('git', ['worktree', 'add', '--detach', indexTree, INDEX_BASE], ROOT);
+      symlinkSync(join(ROOT, 'node_modules'), join(indexTree, 'node_modules'), 'dir');
+      writeFileSync(join(indexTree, '.git-archive-revision'), `${headFullSha}\n`);
+      const t0 = Date.now();
+      run('npm', ['run', 'build'], indexTree);
+      indexBaseProd = join(work, 'index-base-prod');
+      cpSync(join(indexTree, 'dist'), indexBaseProd, { recursive: true });
+      console.log(`      built index-base prod (${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+      indexRevs = [rev12(indexTree), rev12(ROOT)];
+    }
     buildBoth(ROOT, work, 'head');
-    compareAssets(join(work, 'base-prod'), join(work, 'head-prod'), revs);
+    compareAssets(join(work, 'base-prod'), indexBaseProd, join(work, 'head-prod'), revs, indexRevs);
 
     const { chromium } = loadPlaywright();
     browser = await chromium.launch({ headless: true, args: CHROMIUM_ARGS });
@@ -318,6 +362,13 @@ async function main() {
       run('git', ['worktree', 'remove', '--force', baseTree], ROOT);
     } catch (e) {
       console.error(`could not remove the base worktree: ${e.message}`);
+    }
+    if (indexTree !== baseTree) {
+      try {
+        run('git', ['worktree', 'remove', '--force', indexTree], ROOT);
+      } catch (e) {
+        console.error(`could not remove the index-base worktree: ${e.message}`);
+      }
     }
     if (!KEEP) rmSync(work, { recursive: true, force: true });
     else console.log(`      kept ${work}`);
