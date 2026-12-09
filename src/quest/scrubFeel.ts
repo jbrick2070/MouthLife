@@ -134,10 +134,11 @@ export function tuftLocalOffset(
   instanceId: number,
   reducedMotion: boolean,
 ): { dx: number; dz: number } {
-  if (reducedMotion || tipWeight <= 0) return { dx: 0, dz: 0 };
+  if (reducedMotion || tipWeight <= 0 || tuftLoad <= 0) return { dx: 0, dz: 0 };
   const w = tipWeight * tipWeight;
-  const flex = Math.max(0, Math.min(TUFT_FLEX_LIMIT, tuftLoad * TUFT_LOAD_FLEX + bite * TUFT_BITE_FLEX));
-  const buzz = Math.sin(nowSec * TUFT_BUZZ_HZ * Math.PI * 2 + instanceId * 2.1) * TUFT_BUZZ_AMP * bite;
+  const load = Math.max(0, Math.min(1, tuftLoad));
+  const flex = Math.max(0, Math.min(TUFT_FLEX_LIMIT, load * (TUFT_LOAD_FLEX + bite * TUFT_BITE_FLEX)));
+  const buzz = Math.sin(nowSec * TUFT_BUZZ_HZ * Math.PI * 2 + instanceId * 2.1) * TUFT_BUZZ_AMP * load * bite;
   return {
     dx: -w * flex,
     dz: w * (sideSign * flex * TUFT_SPLAY_SCALE + buzz),

@@ -14,7 +14,7 @@ import { HYDRA_COLORS } from '../engine/render/EntityBatchRenderer';
 import { findNearestZipMouth, sampleTerrainHeight } from '../engine/physics/CollisionSystem';
 import { uiTranslator } from '../i18n/uiTranslator';
 import { cityChoice, cityChoices } from './cities';
-import type { AABB2D } from '../engine/types';
+import { CellFlag, type AABB2D } from '../engine/types';
 import type { WorldSession } from '../engine/sim/WorldSession';
 import { CabMotion, type CabArrival } from './cockpit/cabMotion';
 import { CabShell, DASH_SHELF, type GlassMode } from './cockpit/CabShell';
@@ -63,7 +63,7 @@ import { exitedStatus, RecenterFade, reentryView, SessionLife, sessionLifeSnapsh
 import { QuestRun, type QuestMissionReport, type RunEvent } from './run';
 import { loadQuestSave, pageStorage } from './save';
 import { QuestStage, type MountedCity } from './stage/QuestStage';
-import type { NEAR_FADE_BASIC, NEAR_FADE_LIT } from './stage/closeUp';
+import { readTuftPoseWorld, type NEAR_FADE_BASIC, type NEAR_FADE_LIT } from './stage/closeUp';
 import { buildCabSky, skyArtItems } from './stage/cabSky';
 import { skyColourAt } from './stage/skyLook';
 import { BEACON, BEAM_CORNERS, BEAMS, beaconStrength } from './stage/skyLife';
@@ -406,6 +406,41 @@ export interface QuestTestHook {
   readonly tightSpaceState: { capped: boolean; capActive: boolean; capLevel: number; effectiveMps: number; passages: number; walkablePassages: number };
   /** Test only: mounts a synthetic walkable-corridor stage (2.4 u gap, 1.1 u free width) for Full->Cruise->Full speed checks. */
   mountCorridorFixture(): void;
+
+  // ---- G4: feel and guidance ----
+  /** G4.1: live-run audio gate, SoundEngine debug state, and per-cue counters. */
+  readonly audioState: { live: boolean; debug: Record<string, unknown>; counters: Record<string, number | null> };
+  /** Test only: clears G4.1 per-cue audio counters. */
+  resetAudioCounters(): void;
+  /** G4.2: scrub-bite envelope, isolated scrub fleck count, lateral tuft loads, synergy multiplier & lit hood count. */
+  readonly scrubFeelState: { bite: number; fleckCount: number; loads: [number, number, number]; synergyMultiplier: number; synergyLit: number; tuftFeedbackEnabled: boolean };
+  /** Test only: enables/disables ONLY the G4.2 tuft feedback on the same grid (control proof). */
+  toggleTuftFeedback(on: boolean): void;
+  /** Test only: forces scrub tuft sampling (and optional bite) during a frozen-pose check. */
+  forceScrubSample(on: boolean, bite?: number | null): void;
+  /** G4.2: world-space root & tip positions, group, load, and tint for all 21 tufts. */
+  tuftPoseWorld(): { index: number; group: 0 | 1 | 2; load: number; colorHex: number; root: Vec3; tip: Vec3 }[];
+  /** Test only: records a productive brush/floss/rinse action on the real ScoringEngine for synergy checks. */
+  pulseSynergyTool(kind: 'brush' | 'floss' | 'rinse'): void;
+  /** Test only: advances the real ScoringEngine idle decay clock by `dt` seconds. */
+  stepScoring(dt: number): void;
+  /** G4.3: next-goal target, binnacle needle (world pivot & tip), visible light columns, and 4-sector colony rings. */
+  readonly guideState: {
+    goal: GoalTarget | null;
+    needle: { visible: boolean; targetRad: number | null; shownRad: number; nearlySealed: boolean; colorHex: number; pivot: Vec3; tip: Vec3 };
+    columns: { siteId: string; x: number; y: number; z: number; width: number; height: number }[];
+    rings: { siteId: string; x: number; z: number; radius: number; sectors: [number, number, number, number] }[];
+    sectorCellsLastTick: number;
+    sectorCellsMaxTick: number;
+  };
+  /** Test only: sets a colony's restored flag directly (for between-tick compaction checks). */
+  setColonyRestored(siteIdx: number, restored: boolean): void;
+  /** Test only: forces an immediate 4 Hz colony sector sample on the mounted grid. */
+  sampleColonySectorsNow(): void;
+  /** Test only: paints all paintable cells inside [x0..x1, z0..z1] to `density` and marks grid dirty. */
+  paintPlaqueRect(x0: number, z0: number, x1: number, z1: number, density: number): void;
+  /** Test only: places germ `i` at (x, z) with velocity (vx, vz) and unstunned for spatial approach checks. */
+  setGermMoving(i: number, x: number, z: number, vx: number, vz: number): void;
 }
 
 /** G3.2: the street props as the test hook reports them. */
@@ -429,7 +464,7 @@ export interface QuestPropState {
 /** The entity batches the cab's near fade patches (closeUp.ts): each can be hidden and its instances read. */
 export type QuestFadeBatch = (typeof NEAR_FADE_LIT)[number] | (typeof NEAR_FADE_BASIC)[number];
 /** The layers the test hook can hide. */
-export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | 'cabLamps' | 'cabHalos' | 'cabControls' | 'gumSurface' | 'ridgeSurface' | 'cabSkyDome' | 'cabSkyStars' | 'cabSkyArt' | 'skyHaze' | 'districtGlow' | 'skyBeacons' | 'skyBeams' | 'skyRibbon' | 'g3Batch' | 'g3Hover' | 'g3Bulbs' | 'g3Crumbs' | 'g3Shadows' | 'g3Stars' | 'g3KerbHalos' | 'g3Motes' | 'g3Bubbles' | 'wakeRings' | QuestFadeBatch;
+export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | 'cabLamps' | 'cabHalos' | 'cabControls' | 'gumSurface' | 'ridgeSurface' | 'cabSkyDome' | 'cabSkyStars' | 'cabSkyArt' | 'skyHaze' | 'districtGlow' | 'skyBeacons' | 'skyBeams' | 'skyRibbon' | 'g3Batch' | 'g3Hover' | 'g3Bulbs' | 'g3Crumbs' | 'g3Shadows' | 'g3Stars' | 'g3KerbHalos' | 'g3Motes' | 'g3Bubbles' | 'wakeRings' | 'g4Columns' | 'g4Needle' | QuestFadeBatch;
 
 export interface QuestCabState {
   /** The seat's eye (cartridge units) and the cab's heading (sim convention) with its forward vector. */
@@ -695,7 +730,7 @@ const t = (english: string) => uiTranslator.t(english);
 /** Reduce Motion: a city starts at the table instead of in the cab. */
 const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 /** Test hooks: sim stepping and the render clock can be held (dev and test builds only). */
-const held = { sim: false, visuals: false, on: null as string | null, hideFloss: false, hideOverlay: false, throwFrame: false, visualAt: null as number | null, failNextSession: null as string | null, nullViewer: false };
+const held = { sim: false, visuals: false, on: null as string | null, hideFloss: false, hideOverlay: false, throwFrame: false, visualAt: null as number | null, failNextSession: null as string | null, nullViewer: false, forceScrub: false, forceBite: null as number | null };
 /** The render clock the effects read (seconds); it stands still while the test hook holds the visuals. */
 let renderNowSec = 0;
 let stepsTaken = 0;
@@ -1687,7 +1722,13 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       if (inCab && cab.pose) cabSky.setYaw(cab.pose.yaw);
       if (inCab) cabSky.update(renderNowSec, reducedMotionQuery.matches);
       // G1.5 + G4.2: the stick and the lever follow the input on real frame time; lever rattles with scrub bite.
-      if (inCab) shell.controls.update(rawDt, input.stickHeld, input.scrubHeld, scrubFeel.bite, renderNowSec, reducedMotionQuery.matches);
+      let scrubForStage = city.session.isRunning() && !simHeld && input.scrubHeld && city.session.probeZip === null;
+      let biteForStage = scrubFeel.bite;
+      if (TEST_HOOKS) {
+        if (held.forceScrub) scrubForStage = true;
+        if (held.forceBite !== null) biteForStage = held.forceBite;
+      }
+      if (inCab) shell.controls.update(rawDt, input.stickHeld, input.scrubHeld || scrubForStage, biteForStage, renderNowSec, reducedMotionQuery.matches);
       // One fade over the view: the largest of the map switch, recenter comfort fade, blink and lean.
       // Hold recenterFade closed until the newly calibrated pose has been captured and drawn once.
       const calibReady = !(inCab ? cab.needsCalib : tablePose.needsCalib);
@@ -1732,8 +1773,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         metresPerUnit: inCab ? cab.metresPerUnit : fit.metresPerUnit,
         view: viewSwitch.view,
         reducedMotion: reducedMotionQuery.matches,
-        scrubbing: city.session.isRunning() && !simHeld && input.scrubHeld && city.session.probeZip === null,
-        bite: scrubFeel.bite,
+        scrubbing: scrubForStage,
+        bite: biteForStage,
         cabDetail: cab.graphics.detail,
         seat: stageSeat(),
       });
@@ -2774,6 +2815,15 @@ if (TEST_HOOKS) {
         setBubblesHiddenForTest(stage.motes, on);
         return;
       }
+      // G4.3: colony light columns and binnacle goal needle layer toggles (for on/off picture checks).
+      if (name === 'g4Columns') {
+        stage.closeUp.columnsVisible = !on;
+        return;
+      }
+      if (name === 'g4Needle') {
+        shell.lamps.setNeedleVisible(!on);
+        return;
+      }
       // The ribbon is a term of the dome's shader: its colour goes to black (the program stays the same).
       if (name === 'skyRibbon') {
         const c = cabSky.dome.material.uniforms.uRibbonColor.value as THREE.Color;
@@ -3132,6 +3182,126 @@ if (TEST_HOOKS) {
         probeSpawn: { x: 8, z: 20 },
       };
       mountChoice(cityChoice(corridorCartridge.id, corridorCartridge));
+    },
+    get audioState() {
+      return {
+        live: cabAudio.isLive,
+        debug: soundEngine.getDebugInfo(),
+        counters: { ...cabAudio.counters },
+      };
+    },
+    resetAudioCounters() {
+      cabAudio.resetCounters();
+    },
+    get scrubFeelState() {
+      const l = stage.closeUp.currentTuftLoads;
+      return {
+        bite: scrubFeel.bite,
+        fleckCount: scrubFeel.fleckCount,
+        loads: [l[0], l[1], l[2]] as [number, number, number],
+        synergyMultiplier: stage.city?.session.scoring.getSynergyMultiplier() ?? 1,
+        synergyLit: shell.lamps.synergyLitCount,
+        tuftFeedbackEnabled: stage.closeUp.tuftFeedbackEnabled,
+      };
+    },
+    toggleTuftFeedback(on: boolean) {
+      stage.closeUp.tuftFeedbackEnabled = on;
+    },
+    forceScrubSample(on: boolean, bite: number | null = null) {
+      held.forceScrub = on;
+      held.forceBite = bite;
+    },
+    tuftPoseWorld() {
+      scene.updateMatrixWorld(true);
+      return readTuftPoseWorld(stage.closeUp);
+    },
+    pulseSynergyTool(kind: 'brush' | 'floss' | 'rinse') {
+      const s = stage.city?.session;
+      if (!s) return;
+      if (kind === 'brush') s.scoring.recordSweepingCellsCleaned(8, true);
+      else if (kind === 'floss') s.scoring.recordFlossSlice(1, 5);
+      else s.scoring.recordIonRinseSeal(15);
+      shell.lamps.setSynergy(s.scoring.getSynergyMultiplier());
+      panelClock = PANEL_REFRESH_SEC;
+    },
+    stepScoring(dt: number) {
+      const s = stage.city?.session;
+      if (!s) return;
+      s.scoring.step(dt);
+      shell.lamps.setSynergy(s.scoring.getSynergyMultiplier());
+      panelClock = PANEL_REFRESH_SEC;
+    },
+    get guideState() {
+      scene.updateMatrixWorld(true);
+      const ns = shell.lamps.state().needle;
+      const ds = stage.closeUp.drawnState;
+      return {
+        goal: lastGoal ? { ...lastGoal } : null,
+        needle: {
+          visible: ns.visible,
+          targetRad: ns.targetRad,
+          shownRad: ns.shownRad,
+          nearlySealed: ns.nearlySealed,
+          colorHex: ns.colorHex,
+          pivot: v3(cabFrame.localToWorld(ns.pivotCab.clone())),
+          tip: v3(cabFrame.localToWorld(ns.tipCab.clone())),
+        },
+        columns: ds.columns,
+        rings: ds.rings,
+        sectorCellsLastTick: ds.sectorCellsLastTick,
+        sectorCellsMaxTick: ds.sectorCellsMaxTick,
+      };
+    },
+    setColonyRestored(siteIdx: number, restored: boolean) {
+      const site = stage.city?.session.sites[siteIdx];
+      if (!site) throw new Error(`setColonyRestored: no site ${siteIdx}`);
+      site.restored = restored;
+      panelClock = PANEL_REFRESH_SEC;
+    },
+    sampleColonySectorsNow() {
+      const s = stage.city?.session;
+      if (!s) return;
+      stage.closeUp.sectorSampler.sample(s.grid, s.sites, renderNowSec, true);
+    },
+    paintPlaqueRect(x0: number, z0: number, x1: number, z1: number, density: number) {
+      const grid = stage.city?.session.grid;
+      if (!grid) return;
+      const setCell = (grid as unknown as { setCellDensity(idx: number, v: number): boolean }).setCellDensity.bind(grid);
+      const minGx = Math.max(0, Math.floor(Math.min(x0, x1) / CELL_SIZE));
+      const maxGx = Math.min(grid.gridW - 1, Math.floor(Math.max(x0, x1) / CELL_SIZE));
+      const minGz = Math.max(0, Math.floor(Math.min(z0, z1) / CELL_SIZE));
+      const maxGz = Math.min(grid.gridH - 1, Math.floor(Math.max(z0, z1) / CELL_SIZE));
+      for (let gz = minGz; gz <= maxGz; gz++) {
+        for (let gx = minGx; gx <= maxGx; gx++) {
+          const idx = gz * grid.gridW + gx;
+          if ((grid.flags[idx] & CellFlag.PAINTABLE) !== 0) setCell(idx, density);
+        }
+      }
+      grid.textureDirty = true;
+    },
+    setGermMoving(i: number, x: number, z: number, vx: number, vz: number) {
+      const s = stage.city?.session;
+      if (!s) return;
+      let g = s.mutans[i];
+      if (!g) {
+        g = {
+          id: 9000 + i,
+          pos: { x, z },
+          vel: { x: vx, z: vz },
+          hopPhase: 0,
+          hp: 2,
+          stunRemaining: 0,
+          acidDropCooldown: 99,
+          parentSucroseId: 'test',
+        };
+        s.mutans[i] = g;
+      } else {
+        g.pos.x = x;
+        g.pos.z = z;
+        g.vel.x = vx;
+        g.vel.z = vz;
+        g.stunRemaining = 0;
+      }
     },
   });
   Object.defineProperty(window, '__MOUTHLIFE_QUEST__', { value: hook, configurable: false, writable: false });

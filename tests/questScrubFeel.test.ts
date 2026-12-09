@@ -35,7 +35,7 @@ import {
   tuftLocalOffset,
   type TuftSampleGrid,
 } from '../src/quest/scrubFeel';
-import { CabCloseUp, TUFT_FEEDBACK_VERT_PATCH, tuftFeedbackAnchorCounts } from '../src/quest/stage/closeUp';
+import { CabCloseUp, readTuftPoseWorld, TUFT_FEEDBACK_VERT_PATCH, tuftFeedbackAnchorCounts } from '../src/quest/stage/closeUp';
 import { patchShaderSource } from '../src/quest/stage/streetShader';
 
 function makeSplitGrid(worldW: number, worldH: number, isDirtyCell: (wx: number, wz: number) => boolean, paintable = true): TuftSampleGrid {
@@ -130,8 +130,9 @@ describe('G4.2 ScrubFeel envelope and isolated fleck throttle', () => {
     expect(feel.fleckCount).toBe(0);
   });
 
-  it('caps tip flex and produces exact zero displacement at root or under Reduce Motion', () => {
+  it('caps tip flex and produces exact zero displacement at root, on clean enamel, or under Reduce Motion', () => {
     expect(tuftLocalOffset(0, 1, 1, 1, 0.25, 3, false)).toEqual({ dx: 0, dz: 0 });
+    expect(tuftLocalOffset(1, 0, 1, 1, 0.25, 3, false)).toEqual({ dx: 0, dz: 0 });
     expect(tuftLocalOffset(1, 1, 1, 1, 0.25, 3, true)).toEqual({ dx: 0, dz: 0 });
     const peak = tuftLocalOffset(1, 1, 1, 1, 0, 0, false);
     expect(Math.abs(peak.dx)).toBeLessThanOrEqual(TUFT_FLEX_LIMIT + 1e-6);
@@ -197,7 +198,7 @@ describe('G4.2 CabCloseUp tuft shader patch, root anchor, tint-only Reduce Motio
         scrubbing,
         bite,
       });
-      return closeUp.tuftPoseWorld();
+      return readTuftPoseWorld(closeUp);
     };
 
     // Baseline with feedback disabled on the EXACT same dirty grid and pose.

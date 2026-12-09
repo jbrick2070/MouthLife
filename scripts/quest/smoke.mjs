@@ -129,7 +129,7 @@ function INSTALL_IWER() {
 }
 
 /** Opens a page that records every console error, page error and off-device request. */
-async function openPage(browser, url, { injectIwer = false, still = false, spyLayer = false, spyGl = false } = {}) {
+async function openPage(browser, url, { injectIwer = false, still = false, spyLayer = false, spyGl = false, spyAudio = false } = {}) {
   // `still`: Reduce Motion, so the skyline rests and the shaders' motion clock stops (pictures repeat).
   const ctx = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, serviceWorkers: 'block', reducedMotion: still ? 'reduce' : 'no-preference' });
   const page = await ctx.newPage();
@@ -137,12 +137,15 @@ async function openPage(browser, url, { injectIwer = false, still = false, spyLa
   if (spyLayer) await page.addInitScript(SPY_XR_LAYER);
   // G1.1: a spy on the WebGL2 context's program links and first texture uploads.
   if (spyGl) await page.addInitScript(SPY_GL);
+  // G4.1: a spy on AudioContext.prototype.createStereoPanner so desk checks read real panner values.
+  if (spyAudio) await page.addInitScript(SPY_AUDIO);
   if (injectIwer) {
     await page.addInitScript({ path: IWER_UMD });
     await page.addInitScript(INSTALL_IWER);
   }
   const errors = [];
   const offDevice = [];
+  const musicRequests = [];
   page.on('console', (m) => {
     // WebGL reports a failed draw (a shader or texture mismatch) as a warning, not an error.
     if (m.type() === 'error' || /GL_INVALID|WebGL:/.test(m.text())) errors.push(`console: ${m.text()}`);
@@ -152,9 +155,13 @@ async function openPage(browser, url, { injectIwer = false, still = false, spyLa
   page.on('request', (r) => {
     const u = r.url();
     if (!u.startsWith(origin) && !u.startsWith('data:') && !u.startsWith('blob:')) offDevice.push(u);
+    if (/\/music\/|\.(m4a|mp3|aac|wav|ogg)(\?|$)/i.test(u)) {
+      musicRequests.push(u);
+      errors.push(`unexpected recording request: ${u}`);
+    }
   });
   await page.goto(url);
-  return { ctx, page, errors, offDevice };
+  return { ctx, page, errors, offDevice, musicRequests };
 }
 
 const hook = (page) =>
@@ -1684,7 +1691,10 @@ function listFiles(dir) {
 function checkBuildFiles(dir, { hookExpected }) {
   const files = listFiles(dir).map((p) => relative(dir, p));
   const unexpected = files.filter((f) => !ALLOWED_QUEST_FILES.some((re) => re.test(f)));
-  check(`${BUILD.dir}/: only the page, its icon, its scripts and the music`, unexpected.length === 0, unexpected.join(' '));
+  check(`${BUILD.dir}/: only the page, its icon, its scripts, language packs and props`, unexpected.length === 0, unexpected.join(' '));
+  const recordings = files.filter((f) => f.startsWith('music/') || /\.(m4a|mp3|aac|wav|ogg)$/i.test(f));
+  const recordingBytes = recordings.reduce((acc, f) => acc + statSync(join(dir, f)).size, 0);
+  check(`${BUILD.dir}/: zero bundled recording files and bytes`, recordings.length === 0 && recordingBytes === 0, `${recordings.length} files, ${recordingBytes} bytes`);
   const banned = files.filter((f) => /(^|\/)(sw\.js|manifest\.webmanifest)$/i.test(f));
   check(`${BUILD.dir}/: no sw.js or manifest.webmanifest`, banned.length === 0, banned.join(' '));
   // Every text file's contents (scripts, page, icon); audio bytes could match by chance.
@@ -1717,6 +1727,7 @@ function checkBuildFiles(dir, { hookExpected }) {
     'g3Batch', 'g3Hover', 'g3Bulbs', 'g3Crumbs', 'g3Shadows', 'g3Stars', 'g3KerbHalos', 'g3Motes', 'wakeRings',
     'omitBatchObject', 'omittedBatchId', 'batchTriangles', 'drawnCrumbs', 'drawnMotes', 'future_city',
     'failNextSession', 'holdViewerPose', 'sessionLifeState', 'sessionLifeSnapshot', 'sessionLifePauseReasons', 'awaiting-pose', 'recenterState', 'tablePoseState', 'tightSpaceState', 'mountCorridorFixture',
+    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite',
   ];
   const testHits = (text) => TEST_ONLY_NAMES.filter((name) => text.includes(name));
   const withTestOnly = files.filter((f) => testHits(bytes[f] ?? '').length > 0);
@@ -4236,7 +4247,7 @@ async function cabCityLookChecks(page, label) {
 /** The stereo budget every hook-enabled run must keep (docs/quest-cockpit.md's Q5 budget, as a stereo total). */
 const BUDGET_MAX = { calls: 120, triangles: 250000 };
 /** The budget poses, in the order printed (G3 adds the sixth: a dense route with props and an active seal). */
-const BUDGET_POSES = ['parked at spawn', 'driving at Full', 'a disclose with foam', 'facing the skyline', 'closest to the haze', 'dense route + seal'];
+const BUDGET_POSES = ['parked at spawn', 'driving at Full', 'a disclose with foam', 'facing the skyline', 'closest to the haze', 'dense route + seal', 'all columns visible'];
 /** Where the two driving rows are read from: the cab placed here once its frame is frozen (Toronto, east). */
 const BUDGET_DRIVE_POSE = { x: 10.5, z: 16, heading: 0 };
 /**
@@ -4314,6 +4325,8 @@ async function budgetChecks(page, label) {
   await unpin(page);
   // G3: the sixth row, props in view and a seal's effects running.
   await denseSealRow(page);
+  // G4: the seventh row, every open colony column in District 0 visible at once + projected coverage in both eyes.
+  await allColumnsRow(page);
   await setHead(page, CAB_HEAD);
   await q2(page, () => {
     window.__MOUTHLIFE_QUEST__.holdSim(true);
@@ -7541,6 +7554,87 @@ async function denseSealRow(page) {
 }
 
 /**
+ * G4: the seventh budget row — Toronto District 2 (4 open molar colonies, the city's densest single district)
+ * viewed from its west edge so all 4 light columns are in view in both eyes at once, measuring stereo calls,
+ * triangles, per-eye projected column coverage, and angular width <= 1.0 deg.
+ */
+const G4_ALL_COLS_POSE = { x: 42.5, z: 5.5, heading: Math.atan2(16.0 - 5.5, 53.5 - 42.5) };
+const G4_ALL_COLS_HEAD = { ...CAB_HEAD, pitch: 0.06 };
+
+async function allColumnsRow(page) {
+  await freshCity(page, 'world_1');
+  await pinnedAtClock(page, G4_ALL_COLS_HEAD, G4_ALL_COLS_POSE, G2_CLOCK);
+  await q2(page, () => {
+    window.__MOUTHLIFE_IWER__.stereoEnabled = true;
+  });
+  await xrFrames(page, 4);
+  const gs = await q2(page, () => window.__MOUTHLIFE_QUEST__.guideState);
+  const bOn = await budgetNow(page);
+  const mCount = await q2(page, () => window.__MOUTHLIFE_QUEST__.moundState.count);
+  const pngOn = await rgba(page, await shoot(page, 'g4-budget-columns-on'));
+  await layerOn(page, 'g4Columns', false);
+  await xrFrames(page, 3);
+  const bOff = await budgetNow(page);
+  const pngOff = await rgba(page, await shoot(page, 'g4-budget-columns-off'));
+  await layerOn(page, 'g4Columns', true);
+  await xrFrames(page, 2);
+  // Check visibility and angular width of every submitted column in both eyes while stereo is active.
+  const pts = gs.columns.flatMap((c) => [
+    { x: c.x, y: c.y + c.height * 0.2, z: c.z },
+    { x: c.x, y: c.y + c.height * 0.55, z: c.z },
+  ]);
+  const eyes = pts.length ? await bothEyes(page, pts) : [];
+  await q2(page, () => {
+    window.__MOUTHLIFE_IWER__.stereoEnabled = false;
+  });
+  const colStereoCalls = bOn.calls - bOff.calls;
+  const halfW = Math.floor(pngOn.w / 2);
+  const eyeArea = halfW * pngOn.h;
+  let covL = 0;
+  let covR = 0;
+  for (let y = 0; y < pngOn.h; y++) {
+    for (let x = 0; x < pngOn.w; x++) {
+      const k = (y * pngOn.w + x) * 4;
+      if (pxChange(pngOn, pngOff, k) >= 8) {
+        if (x < halfW) covL++;
+        else covR++;
+      }
+    }
+  }
+  const pctL = (covL / eyeArea) * 100;
+  const pctR = (covR / eyeArea) * 100;
+  let allSeenBothEyes = gs.columns.length === 4;
+  let maxDeg = 0;
+  for (let i = 0; i < gs.columns.length; i++) {
+    const c = gs.columns[i];
+    for (let e = 0; e < 2; e++) {
+      const n0 = eyes[e]?.ndc[i * 2];
+      const n1 = eyes[e]?.ndc[i * 2 + 1];
+      if (!n0 || !n1 || (!inStereoNdc(n0) && !inStereoNdc(n1))) allSeenBothEyes = false;
+      const eye = eyes[e]?.eye;
+      if (eye) {
+        const dHoriz = Math.hypot(c.x - eye.x, c.z - eye.z);
+        const effW = Math.min(c.width, dHoriz * 0.0172);
+        const deg = (2 * 180 / Math.PI) * Math.atan((effW * 0.5) / Math.max(1e-4, dHoriz));
+        if (deg > maxDeg) maxDeg = deg;
+      }
+    }
+  }
+  check(
+    `budget (all columns visible): all 4 District 2 columns in view in both eyes, <= 1.0 deg wide, 1 stereo draw/eye, projected coverage measured`,
+    gs.columns.length === 4 && allSeenBothEyes && maxDeg <= 1.01 && colStereoCalls === 2 && covL >= 100 && covR >= 100,
+    `${gs.columns.length} cols, allSeen=${allSeenBothEyes}, maxDeg=${maxDeg.toFixed(2)} deg, stereoCalls=+${colStereoCalls}, eyeCover L=${pctL.toFixed(2)}% (${covL} px) / R=${pctR.toFixed(2)}% (${covR} px)`,
+  );
+  budgetRows.push({
+    pose: BUDGET_POSES[6],
+    ...bOn,
+    mounds: mCount,
+    note: `${gs.columns.length} cols, max ${maxDeg.toFixed(2)} deg, eye cover L ${pctL.toFixed(2)}% / R ${pctR.toFixed(2)}%, cols +${colStereoCalls} calls`,
+  });
+  await unpin(page);
+}
+
+/**
  * The G3 seat pictures (--only g3shots, with --shots): the same poses before and after the sprint, each
  * on a frozen frame. Hooks G3 added are used only where they exist, so the G2 head takes the same poses.
  */
@@ -8358,11 +8452,11 @@ async function cabLampChecks(page, label) {
   // The halo guard from the seat, and the closest lean's areas.
   const seat = await q2(page, () => [0, 1].map((e) => window.__MOUTHLIFE_QUEST__.haloFootprint(e)));
   const widest = Math.max(...seat.flat().map((h) => h.deg));
-  check(`${label}: every halo is at most ${HALO_MAX_DEG}° across from either eye at the seat`, seat.every((e) => e.length === 7) && widest <= HALO_MAX_DEG, seat.map((e, i) => `${i ? 'R' : 'L'} ${e.map((h) => `${h.name} ${h.deg.toFixed(2)}°`).join(', ')}`).join('; '));
+  check(`${label}: every halo is at most ${HALO_MAX_DEG}° across from either eye at the seat`, seat.every((e) => e.length === 12) && widest <= HALO_MAX_DEG, seat.map((e, i) => `${i ? 'R' : 'L'} ${e.map((h) => `${h.name} ${h.deg.toFixed(2)}°`).join(', ')}`).join('; '));
   await setHead(page, { ...CAB_HEAD, z: CAB_HEAD.z - 0.4, pitch: -0.45 }, 6);
   const lean = await q2(page, () => [0, 1].map((e) => window.__MOUTHLIFE_QUEST__.haloFootprint(e)));
   const leanArea = lean.map((e) => e.reduce((s, h) => s + h.area, 0));
-  check(`${label}: at the closest lean (0.4 m ahead), the seven halos together cover under 1% of each eye`, leanArea.every((a) => a < 0.01), `left ${(leanArea[0] * 100).toFixed(3)}%, right ${(leanArea[1] * 100).toFixed(3)}% of the eye; widest ${Math.max(...lean.flat().map((h) => h.deg)).toFixed(2)}°`);
+  check(`${label}: at the closest lean (0.4 m ahead), the twelve halos together cover under 1% of each eye`, leanArea.every((a) => a < 0.01), `left ${(leanArea[0] * 100).toFixed(3)}%, right ${(leanArea[1] * 100).toFixed(3)}% of the eye; widest ${Math.max(...lean.flat().map((h) => h.deg)).toFixed(2)}°`);
   // The jewels: Surge from empty to full through the sim; the jewel's box from teal to gold.
   const GAUGE_LOOK = { ...CAB_HEAD, yaw: -0.42, pitch: -0.32 };
   await setHead(page, GAUGE_LOOK, 4);
@@ -8642,6 +8736,9 @@ async function prewarmRound(page, label) {
   check(`${label}: after the session's prewarm the G2 programs (${G2_PROGRAM_MATERIALS.join(', ')}) are linked and the sky atlas is on the GPU`, g2Need.length === 0 && g2Atlas, `missing ${JSON.stringify(g2Need)}; atlas ${g2Atlas}`);
   const g3Need = G3_PROGRAM_MATERIALS.filter((n) => !g2Owners.some((o) => o.includes(` ${n} on `)));
   check(`${label}: after the session's prewarm the G3 programs (${G3_PROGRAM_MATERIALS.join(', ')}) are linked`, g3Need.length === 0, `missing ${JSON.stringify(g3Need)}`);
+  const G4_PROGRAM_MATERIALS = ['quest-colony-columns'];
+  const g4Need = G4_PROGRAM_MATERIALS.filter((n) => !g2Owners.some((o) => o.includes(` ${n} on `)));
+  check(`${label}: after the session's prewarm the G4 programs (${G4_PROGRAM_MATERIALS.join(', ')}) are linked`, g4Need.length === 0, `missing ${JSON.stringify(g4Need)}`);
   const steps = [];
   let last = afterMount;
   const step = async (name, act) => {
@@ -8745,14 +8842,33 @@ async function prewarmRound(page, label) {
     await q2(page, (cell) => window.__MOUTHLIFE_QUEST__.setPlaqueCell(cell, 0), c.cell);
     return until(async () => (await propState(page)).crumbPops > st.crumbPops, 3000);
   });
-  await step('a burst (mounds scrubbed clean)', async () => {
+  await step('G4 needle, columns and ring sectors', async () => {
+    await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
+    await xrFrames(page, 6);
+    const gs = await q2(page, () => window.__MOUTHLIFE_QUEST__.guideState);
+    return (
+      gs.needle.visible &&
+      gs.columns.length > 0 &&
+      gs.rings.length > 0 &&
+      gs.rings.some((r) => r.sectors.some((v) => v > 0.1))
+    );
+  });
+  await step('a burst (mounds scrubbed clean) + G4 scrub flecks & loaded tufts', async () => {
     const pops0 = (await q2(page, () => window.__MOUTHLIFE_QUEST__.moundState)).pops.length;
+    const flecks0 = (await q2(page, () => window.__MOUTHLIFE_QUEST__.scrubFeelState)).fleckCount;
     await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
     await q2(page, ({ cart }) => {
       window.__questDriver.sweep(cart, 0, { scrub: true, full: true });
       window.__MOUTHLIFE_QUEST__.holdSim(false);
     }, { cart });
-    const ok = await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.moundState)).pops.length > pops0, 30000);
+    const ok = await until(
+      async () => {
+        const m = await q2(page, () => window.__MOUTHLIFE_QUEST__.moundState);
+        const sf = await q2(page, () => window.__MOUTHLIFE_QUEST__.scrubFeelState);
+        return m.pops.length > pops0 && sf.fleckCount > flecks0;
+      },
+      30000,
+    );
     await page.waitForTimeout(500);
     return ok;
   });
@@ -8779,6 +8895,27 @@ async function prewarmRound(page, label) {
   for (const s of steps.filter((x) => x.fresh > 0 || x.uploads > 0)) console.log(`      (${label}: ${s.name}: new programs ${JSON.stringify(s.freshNames)}; first uploads ${JSON.stringify(s.uploadSizes)} from ${JSON.stringify(s.uploadStacks)})`);
   await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
   await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label} VR: session ends`);
+}
+
+/** G4.1: records StereoPannerNode instances created on the page's AudioContext so desk checks inspect real signed pan values. */
+function SPY_AUDIO() {
+  window.__g4Panners = [];
+  const Ctor = window.AudioContext || window.webkitAudioContext;
+  if (!Ctor || !Ctor.prototype || typeof Ctor.prototype.createStereoPanner !== 'function') return;
+  const orig = Ctor.prototype.createStereoPanner;
+  Ctor.prototype.createStereoPanner = function (...args) {
+    const node = orig.apply(this, args);
+    const entry = { node, setValues: [] };
+    if (node && node.pan && typeof node.pan.setValueAtTime === 'function') {
+      const origSet = node.pan.setValueAtTime.bind(node.pan);
+      node.pan.setValueAtTime = (v, t) => {
+        entry.setValues.push(v);
+        return origSet(v, t);
+      };
+    }
+    window.__g4Panners.push(entry);
+    return node;
+  };
 }
 
 /** Wraps XRWebGLLayer (native or the emulator's) so the smoke can see the options each session layer was made with. */
@@ -9674,6 +9811,770 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
   }
 }
 
+/** Paints a rectangle of plaque using G4's paintPlaqueRect when present, or pre-G4 densityGrid+setPlaqueCell for before shots. */
+async function paintRectCompat(page, x0, z0, x1, z1, density) {
+  await q2(
+    page,
+    ({ x0, z0, x1, z1, density }) => {
+      const q = window.__MOUTHLIFE_QUEST__;
+      if (typeof q.paintPlaqueRect === 'function') {
+        q.paintPlaqueRect(x0, z0, x1, z1, density);
+        return;
+      }
+      const dg = q.densityGrid();
+      if (!dg) return;
+      const minGx = Math.max(0, Math.floor(Math.min(x0, x1) / dg.cellSize));
+      const maxGx = Math.min(dg.gridW - 1, Math.floor(Math.max(x0, x1) / dg.cellSize));
+      const minGz = Math.max(0, Math.floor(Math.min(z0, z1) / dg.cellSize));
+      const maxGz = Math.min(dg.gridH - 1, Math.floor(Math.max(z0, z1) / dg.cellSize));
+      for (let gz = minGz; gz <= maxGz; gz++) {
+        for (let gx = minGx; gx <= maxGx; gx++) {
+          const idx = gz * dg.gridW + gx;
+          if (dg.paintable[idx]) q.setPlaqueCell(idx, density);
+        }
+      }
+    },
+    { x0, z0, x1, z1, density },
+  );
+}
+
+/**
+ * G4 seat pictures (--only g4shots, with --shots): all 6 before/after shot pairs from identical poses.
+ * Uses only pre-G4 hooks when G4 hooks are absent so ea5fbb0 produces matching before pictures.
+ */
+async function g4Shots(page) {
+  const has = (name) => q2(page, (name) => name in window.__MOUTHLIFE_QUEST__, name);
+  const g4 = await has('guideState');
+
+  // 1. Brush straddling a dirty edge, both halves (frozen pose, facing East at (18, 16), looking down at brush).
+  await freshCity(page, 'world_1');
+  const brushPose = { x: 18, z: 16, heading: 0 };
+  const brushHead = { ...CAB_HEAD, pitch: -0.45 };
+  await pinnedAtClock(page, brushHead, brushPose, G2_CLOCK);
+  await paintRectCompat(page, 15, 13, 21, 16, 0.9);
+  await paintRectCompat(page, 15, 16, 21, 19, 0.0);
+  if (g4) await q2(page, () => window.__MOUTHLIFE_QUEST__.forceScrubSample(true, 0.78));
+  await xrFrames(page, 6);
+  await shoot(page, 'g4-brush-left-dirty');
+  await paintRectCompat(page, 15, 13, 21, 16, 0.0);
+  await paintRectCompat(page, 15, 16, 21, 19, 0.9);
+  await xrFrames(page, 6);
+  await shoot(page, 'g4-brush-right-dirty');
+  if (g4) await q2(page, () => window.__MOUTHLIFE_QUEST__.forceScrubSample(false, null));
+  await unpin(page);
+
+  // 2. Synergy hood lights empty vs full (also showcases the larger 68 px 2-line goal text & binnacle needle).
+  await freshCity(page, 'world_1');
+  const synPose = { ...TORONTO_START, heading: 0 };
+  const synHead = { ...CAB_HEAD, pitch: -0.34 };
+  await pinnedAtClock(page, synHead, synPose, G2_CLOCK);
+  await xrFrames(page, 6);
+  await shoot(page, 'g4-synergy-empty');
+  if (g4) {
+    await q2(page, () => {
+      const q = window.__MOUTHLIFE_QUEST__;
+      const seq = ['brush', 'floss', 'rinse', 'brush', 'floss', 'rinse', 'brush', 'floss', 'rinse'];
+      for (const k of seq) q.pulseSynergyTool(k);
+    });
+    await xrFrames(page, 6);
+  }
+  await shoot(page, 'g4-synergy-full');
+  await unpin(page);
+
+  // 3. Colony ring with one dirty side (Colony 0 at (10.5, 10.0), East dirty & S/W/N clean, close view past binnacle).
+  await freshCity(page, 'world_1');
+  await paintRectCompat(page, 8.0, 7.5, 13.0, 12.5, 0.0);
+  await paintRectCompat(page, 10.6, 8.8, 12.8, 11.2, 0.92);
+  if (g4) await q2(page, () => window.__MOUTHLIFE_QUEST__.sampleColonySectorsNow());
+  await pinnedAtClock(page, { ...CAB_HEAD, pitch: -0.22, yaw: 0.58 }, { x: 10.5, z: 14.4, heading: -Math.PI / 2 + 0.58 }, G2_CLOCK);
+  await xrFrames(page, 6);
+  await shoot(page, 'g4-ring-one-dirty-side');
+  await unpin(page);
+
+  // 4. Light columns across a district (District 2, all 4 molar columns in view).
+  await freshCity(page, 'world_1');
+  await pinnedAtClock(page, G4_ALL_COLS_HEAD, G4_ALL_COLS_POSE, G2_CLOCK);
+  await xrFrames(page, 6);
+  await shoot(page, 'g4-columns-district');
+  await unpin(page);
+
+  // 5. Binnacle needle before and after a 90 deg right snap turn (3 x 30 deg snaps).
+  await freshCity(page, 'world_1');
+  const needleHead = { ...CAB_HEAD, pitch: -0.22 };
+  await seatAt(page, 6.0, 16.0, 0);
+  await setHead(page, needleHead, 12);
+  await pinnedAtClock(page, needleHead, { x: 6.0, z: 16.0, heading: 0 }, G2_CLOCK);
+  await xrFrames(page, 6);
+  await shoot(page, 'g4-needle-before-snap');
+  await unpin(page);
+  await seatAt(page, 6.0, 16.0, Math.PI / 2);
+  await setHead(page, needleHead, 20);
+  await pinnedAtClock(page, needleHead, { x: 6.0, z: 16.0, heading: Math.PI / 2 }, G2_CLOCK);
+  await xrFrames(page, 6);
+  await shoot(page, 'g4-needle-after-snap');
+  await unpin(page);
+
+  // 6. No-art synthetic city (future_city) in District 1 looking toward open colony (34, 20) showing needle, ring, column and larger goal text.
+  await freshCity(page, 'future_city');
+  await pinnedAtClock(page, { ...CAB_HEAD, pitch: -0.15 }, { x: 26, z: 20, heading: 0 }, G2_CLOCK);
+  await xrFrames(page, 6);
+  await shoot(page, 'g4-no-art-city');
+  await unpin(page);
+  await freshCity(page, 'world_1');
+}
+
+/**
+ * G4: Feel and guidance (sound & live-run gate, head-relative germ pan, settings persistence & web isolation,
+ * brush tuft response in both eyes, isolated scrub flecks, 5 synergy hood lamps, Reduce Motion, 4-sector
+ * colony rings & compaction, light columns, binnacle goal needle, and larger 68 px 2-line goal text).
+ */
+async function g4Round(browser, url, { injectIwer = false } = {}) {
+  const label = injectIwer ? 'dist-test G4' : 'G4';
+  const vrUrl = injectIwer ? url : `${url}?iwer=1`;
+  const dev = (page, fn, arg) => q2(page, fn, arg);
+
+  // ---- G4.1: Audio, live-run gate, hidden-doc XR, real seal, head-relative germ pan, settings & web isolation ----
+  {
+    const { ctx, page, errors, offDevice, musicRequests } = await openPage(browser, vrUrl, { injectIwer, spyLayer: true, spyAudio: true });
+    const webPrefsSeed = JSON.stringify({ muted: false, musicVolume: 0.81, sfxVolume: 0.92 });
+    if (await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label} audio: ready`)) {
+      // Seed pre-existing web preference before Quest touches anything; verify it is never overwritten.
+      await page.evaluate((raw) => window.localStorage.setItem('mouthlife.audioPrefs', raw), webPrefsSeed);
+
+      // Pre-entry: AudioContext uninitialized, 0 recordings, starting defaults in engine & DOM.
+      const pre = await q2(page, () => ({
+        audio: window.__MOUTHLIFE_QUEST__.audioState,
+        muteText: document.querySelector('#quest-sound-mute')?.textContent ?? '',
+        musicVal: Number(document.querySelector('#quest-music-vol')?.value ?? -1),
+        sfxVal: Number(document.querySelector('#quest-sfx-vol')?.value ?? -1),
+      }));
+      check(
+        `${label}: pre-entry audio is uninitialized, zero bundled tracks/requests, starting levels 0.35/0.64 unmuted`,
+        pre.audio.debug.ctxState === 'uninitialized' && pre.audio.debug.bundledTracks === 0 && !pre.audio.live &&
+          Math.abs(pre.audio.debug.musicVolume - 0.35) < 0.01 && Math.abs(pre.audio.debug.sfxVolume - 0.64) < 0.01 &&
+          !pre.audio.debug.muted && pre.muteText.includes('On') &&
+          Math.abs(pre.musicVal - 35) <= 1 && Math.abs(pre.sfxVal - 64) <= 1 && musicRequests.length === 0,
+        `ctx=${pre.audio.debug.ctxState}, tracks=${pre.audio.debug.bundledTracks}, vol=(${pre.audio.debug.musicVolume}, ${pre.audio.debug.sfxVolume}), dom=(${pre.muteText}, ${pre.musicVal}, ${pre.sfxVal}), musicReqs=${musicRequests.length}`,
+      );
+
+      if (await enterCabVr(page, `${label} audio`)) {
+        await xrFrames(page, 6);
+        const post = await q2(page, () => window.__MOUTHLIFE_QUEST__.audioState);
+        check(
+          `${label}: Enter VR synchronously unlocks AudioContext to running and opens live-run gate with 0 bundled tracks`,
+          post.debug.ctxState === 'running' && post.live && !post.debug.paused && !post.debug.hidden && post.debug.bundledTracks === 0 && musicRequests.length === 0,
+          `ctx=${post.debug.ctxState}, live=${post.live}, paused=${post.debug.paused}, hidden=${post.debug.hidden}, tracks=${post.debug.bundledTracks}`,
+        );
+
+        // Visible XR session while document reports hidden must stay live!
+        await page.evaluate(() => {
+          Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        await xrFrames(page, 6);
+        const hiddenDoc = await q2(page, () => window.__MOUTHLIFE_QUEST__.audioState);
+        await page.evaluate(() => {
+          delete document.visibilityState;
+          document.dispatchEvent(new Event('visibilitychange'));
+        });
+        check(
+          `${label}: visible XR session stays live and unhidden even when document.visibilityState reports hidden`,
+          hiddenDoc.live && !hiddenDoc.debug.hidden && hiddenDoc.debug.ctxState === 'running',
+          `live=${hiddenDoc.live}, engineHidden=${hiddenDoc.debug.hidden}, ctx=${hiddenDoc.debug.ctxState}`,
+        );
+
+        // Blur pause silences audio and discards pending cues with zero replay on return.
+        await q2(page, () => {
+          window.__MOUTHLIFE_QUEST__.holdSim(true);
+          window.__MOUTHLIFE_QUEST__.restartRun();
+          window.__MOUTHLIFE_QUEST__.placeCab(13.5, 15.5, 0);
+          window.__MOUTHLIFE_QUEST__.paintPlaqueRect(10, 12, 17, 19, 0.85);
+          window.__MOUTHLIFE_QUEST__.resetAudioCounters();
+          window.__MOUTHLIFE_QUEST__.holdSim(false);
+        });
+        await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('trigger', 1));
+        await xrFrames(page, 14);
+        const preBlur = await q2(page, () => window.__MOUTHLIFE_QUEST__.audioState);
+        await dev(page, () => window.__MOUTHLIFE_IWER__.updateVisibilityState('visible-blurred'));
+        await until(async () => (await sim(page)).paused, 3000);
+        await q2(page, () => window.__MOUTHLIFE_QUEST__.resetAudioCounters());
+        await page.waitForTimeout(350);
+        const duringBlur = await q2(page, () => window.__MOUTHLIFE_QUEST__.audioState);
+        await dev(page, () => {
+          window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('trigger', 0);
+          window.__MOUTHLIFE_IWER__.updateVisibilityState('visible');
+        });
+        await until(async () => !(await sim(page)).paused, 3000);
+        await xrFrames(page, 10);
+        const afterReturn = await q2(page, () => window.__MOUTHLIFE_QUEST__.audioState);
+        check(
+          `${label}: blur closes live-run gate and stops scrub; return resumes live with zero queued replay`,
+          preBlur.counters.scrubDirtySteps > 0 &&
+            !duringBlur.live && duringBlur.debug.paused && duringBlur.debug.hidden &&
+            duringBlur.counters.scrubDirtySteps === 0 && duringBlur.counters.scrubCleanSteps === 0 &&
+            afterReturn.live && !afterReturn.debug.paused &&
+            afterReturn.counters.scrubDirtySteps === 0 && afterReturn.counters.scrubCleanSteps === 0 && afterReturn.counters.scrubSteps === 0,
+          `preBlur dirty=${preBlur.counters.scrubDirtySteps}/steps=${preBlur.counters.scrubSteps}; blur live=${duringBlur.live}/dirty=${duringBlur.counters.scrubDirtySteps}; return live=${afterReturn.live}/dirty=${afterReturn.counters.scrubDirtySteps}/clean=${afterReturn.counters.scrubCleanSteps}`,
+        );
+
+        // Clean enamel vs dirty enamel scrub routing (chime only on newlyCleaned > 0).
+        await q2(page, () => {
+          window.__MOUTHLIFE_QUEST__.holdSim(true);
+          window.__MOUTHLIFE_QUEST__.placeCab(13.5, 15.5, 0);
+          window.__MOUTHLIFE_QUEST__.paintPlaqueRect(9, 11, 18, 20, 0.0);
+          window.__MOUTHLIFE_QUEST__.resetAudioCounters();
+          window.__MOUTHLIFE_QUEST__.holdSim(false);
+        });
+        await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('trigger', 1));
+        await xrFrames(page, 18);
+        await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('trigger', 0));
+        await xrFrames(page, 4);
+        const cleanAud = await q2(page, () => window.__MOUTHLIFE_QUEST__.audioState.counters);
+        await q2(page, () => {
+          window.__MOUTHLIFE_QUEST__.holdSim(true);
+          window.__MOUTHLIFE_QUEST__.paintPlaqueRect(9, 11, 18, 20, 0.85);
+          window.__MOUTHLIFE_QUEST__.resetAudioCounters();
+          window.__MOUTHLIFE_QUEST__.holdSim(false);
+        });
+        await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('trigger', 1));
+        await xrFrames(page, 18);
+        await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('trigger', 0));
+        await xrFrames(page, 4);
+        const dirtyAud = await q2(page, () => window.__MOUTHLIFE_QUEST__.audioState.counters);
+        check(
+          `${label}: scrub audio distinguishes clean enamel (no dirty step) from dirty biofilm (newlyCleaned > 0)`,
+          cleanAud.scrubCleanSteps > 0 && cleanAud.scrubDirtySteps === 0 &&
+            dirtyAud.scrubDirtySteps > 0,
+          `clean=(clean:${cleanAud.scrubCleanSteps}, dirty:${cleanAud.scrubDirtySteps}); dirty=(clean:${dirtyAud.scrubCleanSteps}, dirty:${dirtyAud.scrubDirtySteps})`,
+        );
+
+        // Real district:sealed event (> 0) matched 1:1 with audio seal cue.
+        await q2(page, () => {
+          window.__MOUTHLIFE_QUEST__.holdSim(true);
+          window.__MOUTHLIFE_QUEST__.restartRun();
+          // Wipe District 0 clean, then leave a dirty patch directly inside HYDRA-1's forward brush sweep over Colony 0 (10.5, 10.0).
+          window.__MOUTHLIFE_QUEST__.paintPlaqueRect(2.5, 4.5, 22.0, 27.5, 0.0);
+          window.__MOUTHLIFE_QUEST__.paintPlaqueRect(10.0, 9.3, 11.4, 10.7, 0.85);
+          window.__MOUTHLIFE_QUEST__.placeCab(9.4, 10.0, 0);
+          window.__MOUTHLIFE_QUEST__.resetAudioCounters();
+          window.__MOUTHLIFE_QUEST__.holdSim(false);
+        });
+        await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('trigger', 1));
+        const sealedNow = await until(
+          async () => (await events(page)).some((e) => e.type === 'district:sealed'),
+          10000,
+        );
+        await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('trigger', 0));
+        await xrFrames(page, 4);
+        const sealEvCount = (await events(page)).filter((e) => e.type === 'district:sealed').length;
+        const sealAud = await q2(page, () => window.__MOUTHLIFE_QUEST__.audioState.counters);
+        check(
+          `${label}: real district seal produces positive seal count matched 1:1 by audio districtSealed cue`,
+          sealedNow && sealEvCount >= 1 && sealAud.districtSealed === sealEvCount && sealAud.siteRestored >= 1,
+          `events=${sealEvCount}, audio.districtSealed=${sealAud.districtSealed}, siteRestored=${sealAud.siteRestored}`,
+        );
+
+        // Head-relative germ approach pan: cab fixed at (18, 16, heading 0), identical germ from South (+Z), head yaw 0 vs PI.
+        const runApproach = async (headYaw) => {
+          await q2(page, () => {
+            window.__MOUTHLIFE_QUEST__.holdSim(true);
+            window.__MOUTHLIFE_QUEST__.restartRun();
+            window.__MOUTHLIFE_QUEST__.placeCab(18, 16, 0);
+            window.__MOUTHLIFE_QUEST__.resetAudioCounters();
+          });
+          await setHead(page, { ...CAB_HEAD, yaw: headYaw }, 4);
+          const pStart = await page.evaluate(() => window.__g4Panners.length);
+          await q2(page, () => {
+            window.__MOUTHLIFE_QUEST__.setGermMoving(0, 18, 21.8, 0, -2.5);
+            window.__MOUTHLIFE_QUEST__.holdSim(false);
+          });
+          const fired = await until(
+            async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.audioState.counters.germApproach)) >= 1,
+            5000,
+          );
+          await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
+          const info = await page.evaluate((s) => {
+            const pans = window.__g4Panners.slice(s).map((e) => ({
+              val: e.node.pan.value,
+              set: e.setValues,
+            }));
+            return {
+              pans,
+              lastGermPan: window.__MOUTHLIFE_QUEST__.audioState.counters.lastGermPan,
+              count: window.__MOUTHLIFE_QUEST__.audioState.counters.germApproach,
+            };
+          }, pStart);
+          return { fired, ...info };
+        };
+        const appEast = await runApproach(0);
+        const appWest = await runApproach(Math.PI);
+        await setHead(page, CAB_HEAD, 4);
+        // Ambient music voices only pan within |pan| <= 0.35; our lateral germ approach sets pan.value & setValueAtTime to ~+/-1.0.
+        const germPanOf = (app) => app.pans.filter((p) => p.set.some((v) => Math.abs(v) > 0.5)).at(-1)?.val ?? NaN;
+        const realPanEast = germPanOf(appEast);
+        const realPanWest = germPanOf(appWest);
+        check(
+          `${label}: germ approach reads real StereoPannerNode signed pan and reverses sign when head turns 180 deg (cab fixed)`,
+          appEast.fired && appWest.fired && Number.isFinite(realPanEast) && Number.isFinite(realPanWest) &&
+            realPanEast > 0.5 && realPanWest < -0.5 &&
+            Math.abs(realPanEast - appEast.lastGermPan) < 0.02 && Math.abs(realPanWest - appWest.lastGermPan) < 0.02,
+          `yaw=0 panner=${realPanEast.toFixed(3)} (tracker ${appEast.lastGermPan?.toFixed(3)}), yaw=PI panner=${realPanWest.toFixed(3)} (tracker ${appWest.lastGermPan?.toFixed(3)})`,
+        );
+
+        // VR right thumbstick click toggles mute on and off.
+        const muteBefore = (await q2(page, () => window.__MOUTHLIFE_QUEST__.audioState.debug.muted));
+        await press(page, 'right', 'thumbstick');
+        await xrFrames(page, 4);
+        const muteMid = (await q2(page, () => window.__MOUTHLIFE_QUEST__.audioState.debug.muted));
+        await press(page, 'right', 'thumbstick');
+        await xrFrames(page, 4);
+        const muteAfter = (await q2(page, () => window.__MOUTHLIFE_QUEST__.audioState.debug.muted));
+        check(
+          `${label}: VR right thumbstick click toggles mute on and back off`,
+          !muteBefore && muteMid && !muteAfter,
+          `${muteBefore} -> ${muteMid} -> ${muteAfter}`,
+        );
+
+        await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
+        await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label} audio: session ends`);
+      }
+
+      // Settings persistence via #quest-sound across reload, leaving web mouthlife.audioPrefs untouched!
+      await page.locator('#quest-sound-mute').click();
+      await page.locator('#quest-music-vol').evaluate((el) => {
+        el.value = '22';
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await page.locator('#quest-sfx-vol').evaluate((el) => {
+        el.value = '51';
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await page.reload();
+      await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.frames > 10, null, `${label} audio: reloaded`);
+      const reloaded = await q2(page, () => ({
+        debug: window.__MOUTHLIFE_QUEST__.audioState.debug,
+        webRaw: window.localStorage.getItem('mouthlife.audioPrefs'),
+        muteText: document.querySelector('#quest-sound-mute')?.textContent ?? '',
+        musicVal: Number(document.querySelector('#quest-music-vol')?.value ?? -1),
+        sfxVal: Number(document.querySelector('#quest-sfx-vol')?.value ?? -1),
+      }));
+      check(
+        `${label}: Quest mute and volumes persist across reload while pre-existing web mouthlife.audioPrefs is untouched`,
+        reloaded.debug.muted === true &&
+          Math.abs(reloaded.debug.musicVolume - 0.22) < 0.01 &&
+          Math.abs(reloaded.debug.sfxVolume - 0.51) < 0.01 &&
+          reloaded.muteText.includes('Off') &&
+          Math.abs(reloaded.musicVal - 22) <= 1 && Math.abs(reloaded.sfxVal - 51) <= 1 &&
+          reloaded.webRaw === webPrefsSeed && musicRequests.length === 0,
+        `reloaded=(muted:${reloaded.debug.muted}, music:${reloaded.debug.musicVolume}, sfx:${reloaded.debug.sfxVolume}, dom:${reloaded.musicVal}/${reloaded.sfxVal}), webPrefsIntact=${reloaded.webRaw === webPrefsSeed}, musicReqs=${musicRequests.length}`,
+      );
+    }
+    checkClean(`${label} audio`, errors, offDevice);
+    await ctx.close();
+  }
+
+  // ---- G4.2 & G4.3: Brush tufts (both eyes), flecks, synergy lamps, rings+compaction, columns, needle, larger goal text ----
+  {
+    const { ctx, page, errors, offDevice, musicRequests } = await openPage(browser, vrUrl, { injectIwer, spyLayer: true });
+    if (
+      (await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label} visuals: ready`)) &&
+      (await enterCabVr(page, `${label} visuals`))
+    ) {
+      // G4.2a: Frozen-pose dirty-half swap on tufts in BOTH eyes (roots stay pinned, loaded tips shift and swap sides).
+      await freshCity(page, 'world_1');
+      const brushPose = { x: 18, z: 16, heading: 0 };
+      const brushHead = { ...CAB_HEAD, pitch: -0.45 };
+      await pinnedAtClock(page, brushHead, brushPose, G2_CLOCK);
+      await q2(page, () => {
+        window.__MOUTHLIFE_IWER__.stereoEnabled = true;
+        window.__MOUTHLIFE_QUEST__.forceScrubSample(true, 0.78);
+      });
+      const measureTuftSide = async (sideTag, northDens, southDens) => {
+        await paintRectCompat(page, 15, 13, 21, 16, northDens);
+        await paintRectCompat(page, 15, 16, 21, 19, southDens);
+        await xrFrames(page, 4);
+        const sf = await q2(page, () => window.__MOUTHLIFE_QUEST__.scrubFeelState);
+        const onPose = await q2(page, () => window.__MOUTHLIFE_QUEST__.tuftPoseWorld());
+        const pngOn = await rgba(page, await shoot(page, `g4-tuft-${sideTag}-on`));
+        await q2(page, () => window.__MOUTHLIFE_QUEST__.toggleTuftFeedback(false));
+        await xrFrames(page, 4);
+        const offPose = await q2(page, () => window.__MOUTHLIFE_QUEST__.tuftPoseWorld());
+        const pngOff = await rgba(page, await shoot(page, `g4-tuft-${sideTag}-off`));
+        await q2(page, () => window.__MOUTHLIFE_QUEST__.toggleTuftFeedback(true));
+        await xrFrames(page, 2);
+        const ptsOn = onPose.flatMap((t) => [t.root, t.tip]);
+        const ptsOff = offPose.flatMap((t) => [t.root, t.tip]);
+        const eyesOn = await bothEyes(page, ptsOn);
+        const eyesOff = await bothEyes(page, ptsOff);
+        let maxRootPx = 0;
+        const tipShift = [
+          [0, 0, 0],
+          [0, 0, 0],
+        ];
+        const pixDiff = [
+          [0, 0, 0],
+          [0, 0, 0],
+        ];
+        for (let eye = 0; eye < 2; eye++) {
+          for (let i = 0; i < onPose.length; i++) {
+            const g = onPose[i].group;
+            const rOn = toStereoPx(eyesOn[eye].ndc[i * 2], eye);
+            const rOff = toStereoPx(eyesOff[eye].ndc[i * 2], eye);
+            const tOn = toStereoPx(eyesOn[eye].ndc[i * 2 + 1], eye);
+            const tOff = toStereoPx(eyesOff[eye].ndc[i * 2 + 1], eye);
+            maxRootPx = Math.max(maxRootPx, Math.hypot(rOn.x - rOff.x, rOn.y - rOff.y));
+            const ts = Math.hypot(tOn.x - tOff.x, tOn.y - tOff.y);
+            if (ts > tipShift[eye][g]) tipShift[eye][g] = ts;
+            // Measure pixel change at the outermost rows' unflexed tip positions (row 0 = i 0..2, row 6 = i 18..20)
+            // so adjacent middle rows cannot overlap the clean outer row's pixel box.
+            const isOuter = i < 3 || i >= 18;
+            if (isOuter && inStereoNdc(eyesOff[eye].ndc[i * 2 + 1])) {
+              const b = box({ x: Math.round(tOff.x), y: Math.round(tOff.y) }, 7);
+              const d = diffIn(pngOn, pngOff, b, 14).count;
+              pixDiff[eye][g] += d;
+            }
+          }
+        }
+        return { sf, maxRootPx, tipShift, pixDiff };
+      };
+      const sideA = await measureTuftSide('left-dirty', 0.9, 0.0);
+      const sideB = await measureTuftSide('right-dirty', 0.0, 0.9);
+      await q2(page, () => {
+        window.__MOUTHLIFE_QUEST__.forceScrubSample(false, null);
+        window.__MOUTHLIFE_IWER__.stereoEnabled = false;
+      });
+      await unpin(page);
+      check(
+        `${label}: frozen-pose dirty-half swap flexes loaded tuft tips in both eyes with pinned roots (0 px root shift) and swaps cleanly`,
+        sideA.sf.loads[0] > 0.5 && sideA.sf.loads[2] < 0.1 &&
+          sideB.sf.loads[2] > 0.5 && sideB.sf.loads[0] < 0.1 &&
+          sideA.maxRootPx < 0.05 && sideB.maxRootPx < 0.05 &&
+          sideA.tipShift[0][0] >= 1.2 && sideA.tipShift[1][0] >= 1.2 && sideA.tipShift[0][2] < 0.05 && sideA.tipShift[1][2] < 0.05 &&
+          sideB.tipShift[0][2] >= 1.2 && sideB.tipShift[1][2] >= 1.2 && sideB.tipShift[0][0] < 0.05 && sideB.tipShift[1][0] < 0.05 &&
+          sideA.pixDiff[0][0] > sideA.pixDiff[0][2] && sideA.pixDiff[1][0] > sideA.pixDiff[1][2] &&
+          sideB.pixDiff[0][2] > sideB.pixDiff[0][0] && sideB.pixDiff[1][2] > sideB.pixDiff[1][0],
+        `sideA loads=${sideA.sf.loads.map((v) => v.toFixed(2))} root=${sideA.maxRootPx.toFixed(3)}px tipL=[${sideA.tipShift[0].map((v) => v.toFixed(1))}] tipR=[${sideA.tipShift[1].map((v) => v.toFixed(1))}] pixL=[${sideA.pixDiff[0]}] pixR=[${sideA.pixDiff[1]}]; sideB loads=${sideB.sf.loads.map((v) => v.toFixed(2))} tipL=[${sideB.tipShift[0].map((v) => v.toFixed(1))}] tipR=[${sideB.tipShift[1].map((v) => v.toFixed(1))}] pixL=[${sideB.pixDiff[0]}] pixR=[${sideB.pixDiff[1]}]`,
+      );
+
+      // G4.2b: Isolated scrub flecks: 0 on clean enamel, 1..14 (capped <= 6/s) over ~2 s of dirty brushing.
+      await freshCity(page, 'world_1');
+      await q2(page, () => {
+        window.__MOUTHLIFE_QUEST__.placeCab(12.0, 16.0, 0);
+        window.__MOUTHLIFE_QUEST__.paintPlaqueRect(8, 12, 21, 20, 0.0);
+        window.__MOUTHLIFE_QUEST__.holdSim(false);
+      });
+      const f0 = (await q2(page, () => window.__MOUTHLIFE_QUEST__.scrubFeelState)).fleckCount;
+      await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('trigger', 1));
+      await page.waitForTimeout(1600);
+      await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('trigger', 0));
+      const fClean = (await q2(page, () => window.__MOUTHLIFE_QUEST__.scrubFeelState)).fleckCount - f0;
+
+      await q2(page, () => {
+        window.__MOUTHLIFE_QUEST__.holdSim(true);
+        window.__MOUTHLIFE_QUEST__.placeCab(10.0, 16.0, 0);
+        window.__MOUTHLIFE_QUEST__.paintPlaqueRect(8, 12, 21, 20, 0.9);
+        window.__MOUTHLIFE_QUEST__.holdSim(false);
+      });
+      const f1 = (await q2(page, () => window.__MOUTHLIFE_QUEST__.scrubFeelState)).fleckCount;
+      await dev(page, () => {
+        const c = window.__MOUTHLIFE_IWER__.controllers;
+        c.left.updateAxes('thumbstick', 0, -0.5);
+        c.right.updateButtonValue('trigger', 1);
+      });
+      const simT0 = (await sim(page)).simSec;
+      await until(async () => (await sim(page)).simSec >= simT0 + 2.0, 10000);
+      await dev(page, () => {
+        const c = window.__MOUTHLIFE_IWER__.controllers;
+        c.left.updateAxes('thumbstick', 0, 0);
+        c.right.updateButtonValue('trigger', 0);
+      });
+      const simDt = (await sim(page)).simSec - simT0;
+      const fDirty = (await q2(page, () => window.__MOUTHLIFE_QUEST__.scrubFeelState)).fleckCount - f1;
+      const fleckRate = fDirty / Math.max(0.1, simDt);
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
+      check(
+        `${label}: scrub flecks stay 0 on clean enamel and emit <= 6/s while actively scrubbing biofilm`,
+        fClean === 0 && fDirty >= 4 && fleckRate <= 6.5,
+        `clean=${fClean}, dirty=${fDirty} over ${simDt.toFixed(2)}s (${fleckRate.toFixed(2)}/s)`,
+      );
+
+      // G4.2c: Synergy hood lights: 0 at mount, 0 on brush-only, 5 on alternation with rendered pixels, decays to 0.
+      await freshCity(page, 'world_1');
+      await pinnedAtClock(page, { ...CAB_HEAD, pitch: -0.34 }, { ...TORONTO_START, heading: 0 }, G2_CLOCK);
+      const synMount = (await q2(page, () => window.__MOUTHLIFE_QUEST__.scrubFeelState)).synergyLit;
+      await q2(page, () => {
+        for (let i = 0; i < 6; i++) window.__MOUTHLIFE_QUEST__.pulseSynergyTool('brush');
+      });
+      await xrFrames(page, 4);
+      const synBrush = (await q2(page, () => window.__MOUTHLIFE_QUEST__.scrubFeelState)).synergyLit;
+      const pngSyn0 = await rgba(page, await shoot(page, 'g4-syn-check-0'));
+      await q2(page, () => {
+        const seq = ['brush', 'floss', 'rinse', 'brush', 'floss', 'rinse', 'brush', 'floss', 'rinse'];
+        for (const k of seq) window.__MOUTHLIFE_QUEST__.pulseSynergyTool(k);
+      });
+      await xrFrames(page, 5);
+      const synFull = await q2(page, () => window.__MOUTHLIFE_QUEST__.scrubFeelState);
+      const pngSyn5 = await rgba(page, await shoot(page, 'g4-syn-check-5'));
+      const lamps = await lampState(page);
+      const synPts = [0, 1, 2, 3, 4].map((i) => lamps.halos[`jewel-syn-${i}`].centre);
+      const synBox = await eyeBox(page, synPts, -12);
+      const synDiff = diffIn(pngSyn0, pngSyn5, synBox, 35);
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.stepScoring(18));
+      await xrFrames(page, 5);
+      const synDecayed = (await q2(page, () => window.__MOUTHLIFE_QUEST__.scrubFeelState)).synergyLit;
+      await unpin(page);
+      check(
+        `${label}: 5 synergy hood lamps stay 0 on mount & brush-only, light all 5 on alternation with rendered pixel change, and decay back to 0`,
+        synMount === 0 && synBrush === 0 && synFull.synergyLit === 5 && synFull.synergyMultiplier >= 2.95 &&
+          synBox.inView && synDiff.count >= 25 && synDecayed === 0,
+        `mount=${synMount}, brushOnly=${synBrush}, full=${synFull.synergyLit} (${synFull.synergyMultiplier.toFixed(2)}x), diffPx=${synDiff.count}, decayed=${synDecayed}`,
+      );
+
+      // G4.3a: 4-sector colony rings (one dirty side solid vs dashed clean, world-locked, compaction across restoration between ticks).
+      await freshCity(page, 'world_1');
+      await paintRectCompat(page, 8.0, 7.5, 13.0, 12.5, 0.0);
+      await paintRectCompat(page, 10.6, 8.8, 12.8, 11.2, 0.92); // Colony 0 East (+X) dirty
+      await paintRectCompat(page, 12.0, 20.0, 17.0, 25.0, 0.0);
+      await paintRectCompat(page, 12.2, 21.3, 14.4, 23.7, 0.92); // Colony 1 West (-X) dirty
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.sampleColonySectorsNow());
+      await pinnedAtClock(page, { ...CAB_HEAD, pitch: -0.22, yaw: 0.58 }, { x: 10.5, z: 14.4, heading: -Math.PI / 2 + 0.58 }, G2_CLOCK);
+      await xrFrames(page, 4);
+      const gs0 = await q2(page, () => window.__MOUTHLIFE_QUEST__.guideState);
+      const ringOnPng = await rgba(page, await shoot(page, 'g4-ring-check-on'));
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.hideRim('rings', 0, true));
+      await xrFrames(page, 3);
+      const ringOffPng = await rgba(page, await shoot(page, 'g4-ring-check-off'));
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.hideRim('rings', 0, false));
+      await xrFrames(page, 2);
+      // Compare East (+X, solid dirty) arc vs West (-X, dashed clean) arc of Colony 0 ring on screen.
+      const ringR = gs0.rings[0]?.radius ?? 0.8;
+      const eastArcPts = [];
+      const westArcPts = [];
+      for (let k = -6; k <= 6; k++) {
+        const a = (k / 7) * 0.62;
+        eastArcPts.push(await surface(page, 10.5 + Math.cos(a) * ringR * 0.94, 10.0 + Math.sin(a) * ringR * 0.94, 0.04));
+        westArcPts.push(await surface(page, 10.5 - Math.cos(a) * ringR * 0.94, 10.0 + Math.sin(a) * ringR * 0.94, 0.04));
+      }
+      const eastPx = await eyePx(page, eastArcPts);
+      const westPx = await eyePx(page, westArcPts);
+      const arcBright = (pts) =>
+        pts.reduce((acc, p) => {
+          if (!p.inView) return acc;
+          let s = 0;
+          eachPx(ringOnPng, box({ x: Math.round(p.x), y: Math.round(p.y) }, 4), (_x, _y, i) => {
+            const c = pxChange(ringOnPng, ringOffPng, i);
+            if (c >= 6) s += c;
+          });
+          return acc + s;
+        }, 0);
+      const eastSum = arcBright(eastPx);
+      const westSum = arcBright(westPx);
+      // Snap cab 90 deg and verify East sector stays world-locked on Colony 0; then restore Colony 0 while clock is pinned
+      // (zero 4 Hz sampler ticks) and confirm surviving Colony 1 compacts into slot 0 keeping its own West-dirty sectors!
+      await seatAt(page, 16.0, 10.0, Math.PI);
+      await xrFrames(page, 4);
+      const gsSnapped = await q2(page, () => window.__MOUTHLIFE_QUEST__.guideState);
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.setColonyRestored(0, true));
+      await xrFrames(page, 3);
+      const gsCompacted = await q2(page, () => window.__MOUTHLIFE_QUEST__.guideState);
+      await unpin(page);
+      const r0 = gs0.rings[0];
+      const r1 = gs0.rings[1];
+      const rComp = gsCompacted.rings[0];
+      check(
+        `${label}: colony rings show solid dirty vs dashed clean world-locked sectors and survive compaction between 4 Hz ticks`,
+        r0?.siteId === 'site_d0_1' && r0.sectors[0] > 0.5 && r0.sectors[2] < 0.1 &&
+          r1?.siteId === 'site_d0_2' && r1.sectors[2] > 0.5 && r1.sectors[0] < 0.1 &&
+          eastSum > westSum * 1.25 && westSum > 0 &&
+          gsSnapped.rings[0]?.sectors[0] > 0.5 && gsSnapped.rings[0]?.sectors[2] < 0.1 &&
+          rComp?.siteId === 'site_d0_2' && rComp.sectors[2] > 0.5 && rComp.sectors[0] < 0.1 &&
+          gs0.sectorCellsMaxTick <= 2500,
+        `r0=${r0?.sectors.map((v) => v.toFixed(2))}, eastSum=${eastSum} vs westSum=${westSum}, compacted=${rComp?.siteId}:${rComp?.sectors.map((v) => v.toFixed(2))}, maxCells/tick=${gs0.sectorCellsMaxTick}`,
+      );
+
+      // G4.3b: Light columns drop cleanly when a colony restores.
+      await freshCity(page, 'world_1');
+      await pinnedAtClock(page, G4_ALL_COLS_HEAD, G4_ALL_COLS_POSE, G2_CLOCK);
+      const col4 = (await q2(page, () => window.__MOUTHLIFE_QUEST__.guideState)).columns.length;
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.setColonyRestored(6, true));
+      await xrFrames(page, 3);
+      const col3 = (await q2(page, () => window.__MOUTHLIFE_QUEST__.guideState)).columns.length;
+      await unpin(page);
+      check(
+        `${label}: restoring a colony immediately removes its light column`,
+        col4 === 4 && col3 === 3,
+        `columns ${col4} -> ${col3}`,
+      );
+
+      // G4.3c: Binnacle needle (snap right 3x30 deg changes angle by -90 deg & moves pixels, head yaw invariant,
+      // local colonies done -> dirty patch fallback, no-art future_city points at open colony).
+      await freshCity(page, 'world_1');
+      const needleHead = { ...CAB_HEAD, pitch: -0.22 };
+      await seatAt(page, 6.0, 16.0, 0);
+      await setHead(page, needleHead, 16);
+      const n0 = (await q2(page, () => window.__MOUTHLIFE_QUEST__.guideState)).needle;
+      // Head yaw +0.85 rad leaves cab-relative targetRad invariant!
+      await setHead(page, { ...needleHead, yaw: 0.85 }, 6);
+      const nYawed = (await q2(page, () => window.__MOUTHLIFE_QUEST__.guideState)).needle;
+      await setHead(page, needleHead, 6);
+      const nBox = await eyeBox(page, [n0.pivot, n0.tip], -20);
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.holdVisuals(true));
+      const pngN0 = await rgba(page, await shoot(page, 'g4-needle-on'));
+      await layerOn(page, 'g4Needle', false);
+      await xrFrames(page, 3);
+      const pngNOff = await rgba(page, await shoot(page, 'g4-needle-off'));
+      await layerOn(page, 'g4Needle', true);
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.holdVisuals(false));
+      const needleLayerDiff = diffIn(pngN0, pngNOff, nBox, 25).count;
+      // Snap right 30 deg x 3 = +90 deg cab heading -> cab-relative bearing shifts by -90 deg.
+      for (let k = 0; k < 3; k++) {
+        await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateAxes('thumbstick', 0.95, 0));
+        await xrFrames(page, 4);
+        await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateAxes('thumbstick', 0, 0));
+        await xrFrames(page, 4);
+      }
+      await xrFrames(page, 24);
+      const n1 = (await q2(page, () => window.__MOUTHLIFE_QUEST__.guideState)).needle;
+      const pngN1 = await rgba(page, await shoot(page, 'g4-needle-snapped'));
+      const nBoxFull = await eyeBox(page, [n0.pivot, n0.tip, n1.tip], -20);
+      const needleSnapDiff = diffIn(pngN0, pngN1, nBoxFull, 25).count;
+      const wrapDiff = (a, b) => {
+        let d = a - b;
+        while (d > Math.PI) d -= Math.PI * 2;
+        while (d < -Math.PI) d += Math.PI * 2;
+        return d;
+      };
+      const deltaRad = wrapDiff(n1.targetRad, n0.targetRad);
+      // Restore all 3 local D0 colonies while D0 is still dirty -> falls back to dirty-patch target!
+      await q2(page, () => {
+        window.__MOUTHLIFE_QUEST__.setColonyRestored(0, true);
+        window.__MOUTHLIFE_QUEST__.setColonyRestored(1, true);
+        window.__MOUTHLIFE_QUEST__.setColonyRestored(2, true);
+      });
+      await page.waitForTimeout(450);
+      await xrFrames(page, 6);
+      const gDirt = await q2(page, () => window.__MOUTHLIFE_QUEST__.guideState);
+      // Synthetic no-art city (future_city):
+      // - at spawn (8, 20) in District 0 (no local colonies, dirty south margin z=33.5), targets 'dirt';
+      // - in District 1 at (26, 20) facing North (-PI/2), points East (+PI/2) within 10 deg of open colony (34, 20).
+      await freshCity(page, 'future_city');
+      const fcSim = await sim(page);
+      await seatAt(page, fcSim.probe.x, fcSim.probe.z, fcSim.probe.facing);
+      await page.waitForTimeout(350);
+      await xrFrames(page, 6);
+      const gFcDirt = await q2(page, () => window.__MOUTHLIFE_QUEST__.guideState);
+      await seatAt(page, 26, 20, -Math.PI / 2);
+      await xrFrames(page, 12);
+      const gFc = await q2(page, () => window.__MOUTHLIFE_QUEST__.guideState);
+      const fcWant = wrapDiff(Math.atan2(20 - 20, 34 - 26), -Math.PI / 2);
+      const fcErr = Math.abs(wrapDiff(gFc.needle.targetRad, fcWant));
+      check(
+        `${label}: binnacle needle tracks cab snaps (-90 deg), ignores head yaw, falls back to dirty patches, and aims in future_city`,
+        n0.visible && Math.abs(wrapDiff(nYawed.targetRad, n0.targetRad)) < 0.01 &&
+          Math.abs(deltaRad + Math.PI / 2) < 0.06 && needleLayerDiff >= 40 && needleSnapDiff >= 40 &&
+          gDirt.goal?.kind === 'dirt' && gDirt.needle.visible &&
+          gFcDirt.needle.visible && gFcDirt.goal?.kind === 'dirt' &&
+          gFc.needle.visible && gFc.goal?.kind === 'colony' && fcErr < 0.17,
+        `n0=${n0.targetRad.toFixed(2)}, yawDelta=${Math.abs(wrapDiff(nYawed.targetRad, n0.targetRad)).toFixed(4)}, snapDelta=${deltaRad.toFixed(2)}, layerPx=${needleLayerDiff}, snapPx=${needleSnapDiff}, dirtKind=${gDirt.goal?.kind}, fcDirt=${gFcDirt.goal?.kind}, fcErr=${(fcErr * 180 / Math.PI).toFixed(1)} deg`,
+      );
+
+      // G4.3d (G2 Astra add-on): Larger goal text (68 px 2 balanced lines on Toronto, >= +25% cap height over 52 px baseline, de & ja minima).
+      await freshCity(page, 'world_1');
+      await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.setLanguage('en'));
+      await xrFrames(page, 8);
+      const dEn = (await cabState(page)).dash;
+      // Prior 1-line Toronto English goal fitted at 48-52 px (<= 52 px -> cap height <= 17.5 mm); 68 px gives >= +30% cap height.
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.setLanguage('de'));
+      await xrFrames(page, 8);
+      const dDe = (await cabState(page)).dash;
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.setLanguage('ja'));
+      await xrFrames(page, 8);
+      const dJa = (await cabState(page)).dash;
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.setLanguage('en'));
+      await xrFrames(page, 4);
+      const priorEnCapMm = dEn.glyphs.capMm * (52 / Math.max(1, dEn.fontPx));
+      const capGain = dEn.glyphs.capMm / Math.max(1e-3, priorEnCapMm);
+      check(
+        `${label}: larger goal text fits Toronto en at 68 px on 2 balanced lines (+${((capGain - 1) * 100).toFixed(0)}% >= +25%) and keeps de/ja unclipped above 14/18 mm`,
+        dEn.fontPx === 68 && dEn.lines.length === 2 && !dEn.overflow && dEn.widestPx <= dEn.maxPx &&
+          capGain >= 1.25 && dEn.glyphs.capMm >= 14 &&
+          !dDe.overflow && dDe.widestPx <= dDe.maxPx && dDe.glyphs.capMm >= 14 &&
+          !dJa.overflow && dJa.widestPx <= dJa.maxPx && dJa.glyphs.cjkMm >= 18 &&
+          musicRequests.length === 0,
+        `en=${dEn.fontPx}px (${dEn.lines.length}L, cap ${dEn.glyphs.capMm.toFixed(1)} mm, +${((capGain - 1) * 100).toFixed(0)}%), de=${dDe.fontPx}px (${dDe.lines.length}L, cap ${dDe.glyphs.capMm.toFixed(1)} mm), ja=${dJa.fontPx}px (${dJa.lines.length}L, CJK ${dJa.glyphs.cjkMm.toFixed(1)} mm)`,
+      );
+
+      await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
+      await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label} visuals: session ends`);
+    }
+    checkClean(`${label} visuals`, errors, offDevice);
+    await ctx.close();
+  }
+
+  // ---- G4 Reduce Motion: advancing visual clock -> tint-only tufts (0 displacement), strictly still lever, live synergy count ----
+  {
+    const { ctx, page, errors, offDevice } = await openPage(browser, vrUrl, { injectIwer, still: true, spyLayer: true });
+    if (await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label} still: ready`)) {
+      await page.locator('#quest-enter-vr').click();
+      await waitFor(page, () => window.__MOUTHLIFE_QUEST__.presenting && window.__MOUTHLIFE_QUEST__.xrFrames > 6, null, `${label} still: VR`);
+      // Reduce Motion opens at table; mount fresh city first, THEN press Y to enter cab.
+      await freshCity(page, 'world_1');
+      await press(page, 'left', 'y-button');
+      await until(async () => (await cabState(page)).view === 'cab' && (await cabState(page)).mapSwitch.phase === 'idle', 4000);
+      await pinnedAtClock(page, { ...CAB_HEAD, pitch: -0.45 }, { x: 18, z: 16, heading: 0 }, 10.0);
+      await paintRectCompat(page, 15, 13, 21, 16, 0.9);
+      await paintRectCompat(page, 15, 16, 21, 19, 0.0);
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.forceScrubSample(true, 0.85));
+      await xrFrames(page, 4);
+      const rm1 = await q2(page, () => ({
+        tufts: window.__MOUTHLIFE_QUEST__.tuftPoseWorld(),
+        lever: window.__MOUTHLIFE_QUEST__.controlState.lever.deg,
+      }));
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.pinVisualClock(11.37));
+      await xrFrames(page, 4);
+      const rm2 = await q2(page, () => ({
+        tufts: window.__MOUTHLIFE_QUEST__.tuftPoseWorld(),
+        lever: window.__MOUTHLIFE_QUEST__.controlState.lever.deg,
+      }));
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.toggleTuftFeedback(false));
+      await xrFrames(page, 4);
+      const rmOff = await q2(page, () => window.__MOUTHLIFE_QUEST__.tuftPoseWorld());
+      await q2(page, () => {
+        window.__MOUTHLIFE_QUEST__.toggleTuftFeedback(true);
+        window.__MOUTHLIFE_QUEST__.forceScrubSample(false, null);
+      });
+      // Compare tip displacement vs feedback-off and color tint difference on loaded vs unloaded groups.
+      let maxDisp = 0;
+      for (let i = 0; i < rm1.tufts.length; i++) {
+        const a = rm1.tufts[i].tip;
+        const b = rmOff[i].tip;
+        const c = rm2.tufts[i].tip;
+        maxDisp = Math.max(maxDisp, Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z), Math.hypot(c.x - b.x, c.y - b.y, c.z - b.z));
+      }
+      const loadedTint = rm1.tufts.find((t) => t.group === 0)?.colorHex;
+      const cleanTint = rm1.tufts.find((t) => t.group === 2)?.colorHex;
+      // Synergy count still updates under Reduce Motion.
+      await q2(page, () => {
+        const seq = ['brush', 'floss', 'rinse', 'brush', 'floss', 'rinse', 'brush', 'floss', 'rinse'];
+        for (const k of seq) window.__MOUTHLIFE_QUEST__.pulseSynergyTool(k);
+      });
+      await xrFrames(page, 4);
+      const rmSyn = (await q2(page, () => window.__MOUTHLIFE_QUEST__.scrubFeelState)).synergyLit;
+      await unpin(page);
+      check(
+        `${label}: Reduce Motion keeps tufts tint-only (0 displacement), lever strictly still across advancing clock, and synergy count live`,
+        maxDisp < 1e-5 && loadedTint !== cleanTint && Math.abs(rm1.lever - rm2.lever) < 1e-6 && rmSyn === 5,
+        `maxTipDisp=${maxDisp.toFixed(6)}, tint=${loadedTint?.toString(16)} vs ${cleanTint?.toString(16)}, lever=${rm1.lever.toFixed(4)}->${rm2.lever.toFixed(4)}, syn=${rmSyn}`,
+      );
+      await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
+      await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label} still: ends`);
+    }
+    checkClean(`${label} still`, errors, offDevice);
+    await ctx.close();
+  }
+}
+
 /**
  * The published build, no hook, normal motion: it starts in the cab (a picture unlike the table's at
  * Reduce Motion), W changes the view far more than idle frames do, and M goes to the table.
@@ -9772,7 +10673,8 @@ async function runDev(browser, url) {
   if (!ONLY || ONLY === 'tableref') await tableRefRound(browser, url);
   if (!ONLY || ONLY === 'still') await stillSkyRound(browser, url);
   if (!ONLY || ONLY === 'q3c') await q3cRound(browser, url);
-  const ONLY_JOBS = { trough: troughChecks, fill: fillLedger, life: skyLifeChecks, haze: hazeChecks, sky: cabSkyChecks, gum: gumChecks, budget: budgetChecks, shots: g1Shots, g2shots: g2Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks, g3: g3Checks, g3shots: g3Shots, g3mounds: g3MoundBaseline };
+  if (!ONLY || ONLY === 'g4') await g4Round(browser, url);
+  const ONLY_JOBS = { trough: troughChecks, fill: fillLedger, life: skyLifeChecks, haze: hazeChecks, sky: cabSkyChecks, gum: gumChecks, budget: budgetChecks, shots: g1Shots, g2shots: g2Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks, g3: g3Checks, g3shots: g3Shots, g3mounds: g3MoundBaseline, g4shots: g4Shots };
   if (ONLY_JOBS[ONLY]) {
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
     await onlyRound(page, ONLY, ONLY_JOBS[ONLY]);
@@ -9854,6 +10756,7 @@ async function runDistTest(browser, url) {
   await tableRefRound(browser, url, { injectIwer: true });
   await stillSkyRound(browser, url, { injectIwer: true });
   await q3cRound(browser, url, { injectIwer: true });
+  await g4Round(browser, url, { injectIwer: true });
   {
     const { ctx, page, errors, offDevice } = await openPage(browser, url, { injectIwer: true, spyLayer: true });
     await cabRounds(page, 'dist-test cab');

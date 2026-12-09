@@ -150,10 +150,12 @@ export const TUFT_FEEDBACK_VERT_PATCH = [
     anchor: 'vec4 localPos = vec4(position, 1.0);',
     after: /* glsl */ `
     // Quest cab G4.2: loaded tuft flex + bite buzz, anchored at physical root (aTipWeight == 0).
-    if (uTuftFeedback.x > 0.5 && uTuftFeedback.w < 0.5) {
+    if (uTuftFeedback.x > 0.5 && uTuftFeedback.w < 0.5 && aTuftLoad > 0.0) {
       float w = aTipWeight * aTipWeight;
-      float flex = clamp(aTuftLoad * ${TUFT_LOAD_FLEX.toFixed(4)} + uTuftFeedback.y * ${TUFT_BITE_FLEX.toFixed(4)}, 0.0, ${TUFT_FLEX_LIMIT.toFixed(4)});
-      float buzz = sin(uTuftFeedback.z * ${(TUFT_BUZZ_HZ * Math.PI * 2).toFixed(5)} + float(gl_InstanceID) * 2.1) * ${TUFT_BUZZ_AMP.toFixed(4)} * uTuftFeedback.y;
+      float load = clamp(aTuftLoad, 0.0, 1.0);
+      float bite = clamp(uTuftFeedback.y, 0.0, 1.0);
+      float flex = clamp(load * (${TUFT_LOAD_FLEX.toFixed(4)} + bite * ${TUFT_BITE_FLEX.toFixed(4)}), 0.0, ${TUFT_FLEX_LIMIT.toFixed(4)});
+      float buzz = sin(uTuftFeedback.z * ${(TUFT_BUZZ_HZ * Math.PI * 2).toFixed(5)} + float(gl_InstanceID) * 2.1) * ${TUFT_BUZZ_AMP.toFixed(4)} * load * bite;
       float side = instanceMatrix[3].z > 0.01 ? 1.0 : (instanceMatrix[3].z < -0.01 ? -1.0 : 0.0);
       localPos.x -= w * flex;
       localPos.z += w * (side * flex * ${TUFT_SPLAY_SCALE.toFixed(4)} + buzz);
@@ -271,8 +273,8 @@ const RING_FRAG = /* glsl */ `
       ? (vRingOffset.x >= 0.0 ? vSectors.x : vSectors.z)
       : (vRingOffset.y >= 0.0 ? vSectors.y : vSectors.w);
     float ang = atan(vRingOffset.y, vRingOffset.x);
-    float dash = step(0.54, fract(ang / 6.2831853 * 24.0));
-    float sectorMask = dirt > 0.15 ? 1.0 : dash * 0.5;
+    float dash = step(0.45, fract(ang / 6.2831853 * 16.0));
+    float sectorMask = dirt > 0.15 ? 1.0 : dash * 0.72;
     gl_FragColor = linearToOutputTexel(vec4(vCol * band * pulse * f * sectorMask * 1.4, 1.0));
   }
 `;
@@ -482,8 +484,6 @@ export class CabCloseUp {
   private tuftTintDirty = false;
   private readonly tuftBaseColor = new THREE.Color();
   private readonly tuftLoadedColor = new THREE.Color();
-  private readonly tuftMat = new THREE.Matrix4();
-  private readonly tuftVec = new THREE.Vector3();
   private readonly ringMat: THREE.ShaderMaterial;
   private readonly domeMat: THREE.ShaderMaterial;
   private readonly domeFade: THREE.InstancedBufferAttribute;
@@ -596,6 +596,7 @@ export class CabCloseUp {
       blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide,
     });
+    this.columnMat.name = 'quest-colony-columns';
     this.columns = new THREE.InstancedMesh(colGeo, this.columnMat, COLUMN_CAP);
     this.columns.name = 'quest-colony-columns';
     this.columns.renderOrder = 0.26;
@@ -719,48 +720,9 @@ export class CabCloseUp {
     return this.tuftLoads;
   }
 
-  /**
-   * G4.2 (for tests/hooks): exact world-space root & tip positions for all 21 tufts using the same
-   * displacement formula as TUFT_FEEDBACK_VERT_PATCH, plus each tuft's group, load, and sRGB tint.
-   */
-  tuftPoseWorld(): Array<{
-    index: number;
-    group: 0 | 1 | 2;
-    load: number;
-    colorHex: number;
-    root: { x: number; y: number; z: number };
-    tip: { x: number; y: number; z: number };
-  }> {
-    const tufts = this.fx.bristleTuftInst;
-    tufts.updateWorldMatrix(true, false);
-    const enabled = this.tuftFeedback.value.x > 0.5;
-    const bite = this.tuftFeedback.value.y;
-    const nowSec = this.tuftFeedback.value.z;
-    const reduced = this.tuftFeedback.value.w > 0.5;
-    const out: Array<{
-      index: number;
-      group: 0 | 1 | 2;
-      load: number;
-      colorHex: number;
-      root: { x: number; y: number; z: number };
-      tip: { x: number; y: number; z: number };
-    }> = [];
-    for (let i = 0; i < 21; i++) {
-      tufts.getMatrixAt(i, this.tuftMat);
-      const group = tuftGroupOf(i);
-      const load = enabled ? this.tuftLoadAttr.getX(i) : 0;
-      const zInst = this.tuftMat.elements[14];
-      const side = zInst > 0.01 ? 1 : zInst < -0.01 ? -1 : 0;
-      const off = enabled ? tuftLocalOffset(1, load, bite, side, nowSec, i, reduced) : { dx: 0, dz: 0 };
-      const rootV = this.tuftVec.set(0, CAB_TUFT_Y.root, 0).applyMatrix4(this.tuftMat).applyMatrix4(tufts.matrixWorld);
-      const root = { x: rootV.x, y: rootV.y, z: rootV.z };
-      const tipV = this.tuftVec.set(off.dx, CAB_TUFT_Y.tip, off.dz).applyMatrix4(this.tuftMat).applyMatrix4(tufts.matrixWorld);
-      const tip = { x: tipV.x, y: tipV.y, z: tipV.z };
-      if (tufts.instanceColor) tufts.getColorAt(i, this.tuftBaseColor);
-      else this.tuftBaseColor.setHex(i % 3 === 1 ? 0x5eead4 : 0xf0fdfa);
-      out.push({ index: i, group, load, colorHex: this.tuftBaseColor.getHex(), root, tip });
-    }
-    return out;
+  /** Internal refs for standalone test helper `readTuftPoseWorld` (tree-shaken from shipping build). */
+  get tuftInternals(): { inst: THREE.InstancedMesh; loads: THREE.InstancedBufferAttribute; feedback: THREE.Vector4 } {
+    return { inst: this.fx.bristleTuftInst, loads: this.tuftLoadAttr, feedback: this.tuftFeedback.value };
   }
 
   /**
@@ -1006,4 +968,52 @@ export function nearFadeAnchorCount(material: ShaderLike): number {
 /** G4.2 anchor guard: tuft feedback vertex anchors appear exactly once on unpatched LIT_PROP_VERT. */
 export function tuftFeedbackAnchorCounts(vertexShader: string): number[] {
   return TUFT_FEEDBACK_VERT_PATCH.map((p) => occurrences(vertexShader, p.anchor));
+}
+
+/**
+ * G4.2 test/diagnostic helper (tree-shaken from shipping builds when only called under `if (TEST_HOOKS)`):
+ * exact world-space root & tip positions for all 21 tufts using the same displacement formula as
+ * TUFT_FEEDBACK_VERT_PATCH, plus each tuft's group, load, and sRGB tint.
+ */
+export function readTuftPoseWorld(closeUp: CabCloseUp): Array<{
+  index: number;
+  group: 0 | 1 | 2;
+  load: number;
+  colorHex: number;
+  root: { x: number; y: number; z: number };
+  tip: { x: number; y: number; z: number };
+}> {
+  const { inst: tufts, loads, feedback } = closeUp.tuftInternals;
+  tufts.updateWorldMatrix(true, false);
+  const enabled = feedback.x > 0.5;
+  const bite = feedback.y;
+  const nowSec = feedback.z;
+  const reduced = feedback.w > 0.5;
+  const mat = new THREE.Matrix4();
+  const vec = new THREE.Vector3();
+  const col = new THREE.Color();
+  const out: Array<{
+    index: number;
+    group: 0 | 1 | 2;
+    load: number;
+    colorHex: number;
+    root: { x: number; y: number; z: number };
+    tip: { x: number; y: number; z: number };
+  }> = [];
+  for (let i = 0; i < 21; i++) {
+    tufts.getMatrixAt(i, mat);
+    const group = tuftGroupOf(i);
+    const load = enabled ? loads.getX(i) : 0;
+    const zInst = mat.elements[14];
+    const side = zInst > 0.01 ? 1 : zInst < -0.01 ? -1 : 0;
+    const off = enabled ? tuftLocalOffset(1, load, bite, side, nowSec, i, reduced) : { dx: 0, dz: 0 };
+    const rootV = vec.set(0, CAB_TUFT_Y.root, 0).applyMatrix4(mat).applyMatrix4(tufts.matrixWorld);
+    const root = { x: rootV.x, y: rootV.y, z: rootV.z };
+    const tipV = vec.set(off.dx, CAB_TUFT_Y.tip, off.dz).applyMatrix4(mat).applyMatrix4(tufts.matrixWorld);
+    const tip = { x: tipV.x, y: tipV.y, z: tipV.z };
+    if (tufts.instanceColor) tufts.getColorAt(i, col);
+    else col.setHex(i % 3 === 1 ? 0x5eead4 : 0xf0fdfa);
+    out.push({ index: i, group, load, colorHex: col.getHex(), root, tip });
+  }
+  return out;
 }

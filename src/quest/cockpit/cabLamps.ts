@@ -53,11 +53,11 @@ export const LAMPS = {
   /** G4.2: five synergy lights along the right half of the binnacle's top edge (zero extra draws). */
   synergy: { radius: 0.0065, startX: 0.095, spacing: 0.032, liftY: 0.0055, z: 0.002 },
   /** G4.3: binnacle goal needle at top-centre of the goal card bezel (embedded in emissive mesh: 0 draws). */
-  needle: { liftY: 0.022, z: 0.008, tipLen: 0.017, tailLen: 0.011, wingX: 0.011, notchY: -0.003, timeConstantSec: 0.06 },
+  needle: { liftY: 0.024, z: 0.008, tipLen: 0.02, tailLen: 0.012, wingX: 0.013, notchY: -0.003, timeConstantSec: 0.06 },
 } as const;
 
-/** The halos' diameters from the calibrated eye, degrees (the guard is 4°). */
-export const HALO_DEG = { lens: 3.8, star: 3.9, jewel: 2.4, cap: 1.2, syn: 1.6 } as const;
+/** The halos' diameters from the calibrated eye, degrees (the guard is 4°; syn stays tight so 12 halos stay < 1% at closest lean). */
+export const HALO_DEG = { lens: 3.8, star: 3.9, jewel: 2.4, cap: 1.2, syn: 0.3 } as const;
 /**
  * Each halo's falloff: its strength at a distance d (0 at the middle, 1 at the rim) is f^tail, f a smooth
  * step from 1 to 0. The star's is 0.5 (a long tail, so the glow still shows in the notches between its
