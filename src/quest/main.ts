@@ -41,6 +41,7 @@ import {
   cabEyeY,
   cabRigPose,
   cartridgeToRoom,
+  DEFAULT_TABLE_CALIB,
   fitTable,
   headingVector,
   previewFraming,
@@ -50,8 +51,10 @@ import {
   type CabCalibration,
   type CabRigPose,
   type RigFit,
+  type TableCalibration,
   type Vec3,
 } from './rig';
+import { exitedStatus, RecenterFade, reentryView, SessionLife, type SessionLifeSnapshot, type SessionVisibility } from './sessionLife';
 import { QuestRun, type QuestMissionReport, type RunEvent } from './run';
 import { loadQuestSave, pageStorage } from './save';
 import { QuestStage, type MountedCity } from './stage/QuestStage';
@@ -382,6 +385,16 @@ export interface QuestTestHook {
   clearBurstLog(): void;
   /** G3.3: the ambient motes and bubbles as drawn: shown, the cap, and each live point (cartridge units, degrees across). */
   readonly moteState: { shown: boolean; cap: number; points: { kind: 'mote' | 'bubble'; x: number; y: number; z: number; deg: number }[] };
+
+  // ---- Q3c: session life ----
+  /** Q3c.1: session lifecycle pause state (exited, starting, awaitingPose, visibility, reasons). */
+  readonly sessionLifeState: SessionLifeSnapshot;
+  /** Q3c.1: reference-space recenter count and comfort fade phase/level (independent of Y). */
+  readonly recenterState: { count: number; phase: 'idle' | 'closed' | 'in'; level: number; attached: boolean };
+  /** Q3c.1: table calibration and board pose in cartridge/reference space (for table recenter checks). */
+  readonly tablePoseState: { calib: TableCalibration; boardCentre: Vec3 | null; rigYaw: number };
+  /** Test only: makes the next navigator.xr.requestSession reject once with a DOMException of `name`. */
+  failNextSession(name?: string): void;
 }
 
 /** G3.2: the street props as the test hook reports them. */
@@ -553,7 +566,7 @@ function setStatus(text: string): void {
 /** Records a problem for the hook and the status line without throwing. */
 function report(err: unknown): void {
   state.lastError = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
-  setStatus(describeError(err));
+  setStatus(life.isExited ? exitedStatus(state.support, err) : describeError(err));
 }
 
 /** three.js r174 is WebGL2 only: its constructor throws where WebGL2 is missing. */
@@ -589,6 +602,42 @@ window.addEventListener('pagehide', () => saves.flushIfChanged());
 /** The run's fixed-step clock and its input, paused and resumed together. */
 const clock = new PlayClock();
 const input = clock.input;
+/** Q3c.1: dedicated session-life pause state (visibility, startup, exit, awaiting pose) and recenter fade. */
+const life = new SessionLife();
+const recenterFade = new RecenterFade();
+let recenterCount = 0;
+let activeSession: XRSession | null = null;
+let attachedRefSpace: XRReferenceSpace | null = null;
+
+function syncPause(): void {
+  clock.setPaused(life.isPaused);
+}
+
+function onReferenceSpaceReset(): void {
+  recenterCount++;
+  recenterFade.trigger();
+  if (viewSwitch.view === 'cab') {
+    cab.needsCalib = true;
+    cab.eyeY = null;
+    cab.lastSeat = null;
+  } else {
+    tablePose.needsCalib = true;
+  }
+}
+
+function detachReferenceSpace(): void {
+  if (attachedRefSpace) {
+    attachedRefSpace.removeEventListener('reset', onReferenceSpaceReset);
+    attachedRefSpace = null;
+  }
+}
+
+function attachReferenceSpace(space: XRReferenceSpace | null): void {
+  detachReferenceSpace();
+  if (!space) return;
+  attachedRefSpace = space;
+  space.addEventListener('reset', onReferenceSpaceReset);
+}
 const keyboard = new KeyboardControls(window);
 // The graphics settings' keyboard preview (no menu yet): G cycles the cab's shader detail (now), V the
 // framebuffer scale (from the next session).
@@ -603,7 +652,7 @@ const t = (english: string) => uiTranslator.t(english);
 /** Reduce Motion: a city starts at the table instead of in the cab. */
 const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 /** Test hooks: sim stepping and the render clock can be held (dev and test builds only). */
-const held = { sim: false, visuals: false, on: null as string | null, hideFloss: false, hideOverlay: false, throwFrame: false, visualAt: null as number | null };
+const held = { sim: false, visuals: false, on: null as string | null, hideFloss: false, hideOverlay: false, throwFrame: false, visualAt: null as number | null, failNextSession: null as string | null };
 /** The render clock the effects read (seconds); it stands still while the test hook holds the visuals. */
 let renderNowSec = 0;
 let stepsTaken = 0;
@@ -773,6 +822,11 @@ placeCabCamera();
 let fit: RigFit | null = null;
 /** The rig's height above the made world's floor (0 on local-floor, the eye height on local). */
 let rigHeight = 0;
+/** Q3c.1: the head calibration the table pose is fitted to (default origin in preview / normal start; updated on table entry or recenter). */
+const tablePose = {
+  calib: { ...DEFAULT_TABLE_CALIB } as TableCalibration,
+  needsCalib: false,
+};
 
 /** Where the rig stands in the room: south of the table, looking north; y is the rig height. */
 function currentStand(): Vec3 {
@@ -786,9 +840,12 @@ function currentStand(): Vec3 {
 function applyRig(): void {
   if (viewSwitch.view === 'cab') return;
   const stand = currentStand();
-  rig.rotation.set(0, 0, 0);
-  if (fit) applyRigPose(rig, room, fit, stand);
-  else room.position.set(-stand.x, -stand.y, -stand.z);
+  if (fit) applyRigPose(rig, room, fit, stand, tablePose.calib);
+  else {
+    rig.rotation.set(0, 0, 0);
+    room.position.set(-stand.x, -stand.y, -stand.z);
+    room.rotation.set(0, 0, 0);
+  }
 }
 
 /** The camera the preview draws through: the seat's in the cab, the orbiting one at the table. */
@@ -828,6 +885,12 @@ function applyView(view: View, fromSwitch: boolean): void {
     if (city) cab.motion.enter(city.session.probePos, city.session.probeZip !== null);
     input.setCabHeading(cab.heading);
   } else {
+    if (fromSwitch || !renderer.xr.isPresenting) {
+      tablePose.calib = { ...DEFAULT_TABLE_CALIB };
+      tablePose.needsCalib = false;
+    } else {
+      tablePose.needsCalib = true;
+    }
     applyRig();
   }
 }
@@ -941,46 +1004,79 @@ async function startSession(mode: QuestMode): Promise<void> {
   if (!xr || state.starting || state.mode) return;
   state.starting = true;
   state.lastError = null;
+  life.onStartRequest();
+  syncPause();
   refreshButtons();
   setStatus(mode === 'immersive-vr' ? 'Starting VR…' : 'Starting passthrough…');
   let session: XRSession | null = null;
   try {
+    if (TEST_HOOKS) {
+      if (held.failNextSession !== null) {
+        const errName = held.failNextSession;
+        held.failNextSession = null;
+        throw new DOMException('Injected requestSession rejection', errName);
+      }
+    }
     // Requested straight from the click, so the browser sees the user gesture.
     session = await xr.requestSession(mode, sessionInit());
-    // From here on an 'end' event always follows, and onSessionEnd tidies up.
-    session.addEventListener('end', onSessionEnd, { once: true });
-    // The headset's system menu or taking it off: the run pauses, and picks up with no time jump.
     const started = session;
-    started.addEventListener('visibilitychange', () => clock.setPaused(started.visibilityState !== 'visible'));
+    activeSession = started;
+    life.onSessionCreated(started.visibilityState as SessionVisibility);
+    syncPause();
+    // From here on an 'end' event always follows, and onSessionEnd tidies up.
+    started.addEventListener('end', () => onSessionEnd(started), { once: true });
+    // The headset's system menu or taking it off: the run pauses, and picks up with no time jump.
+    started.addEventListener('visibilitychange', () => {
+      if (activeSession !== started) return;
+      life.onVisibilityChange(started.visibilityState as SessionVisibility);
+      syncPause();
+      panelClock = PANEL_REFRESH_SEC;
+    });
     state.mode = mode;
     // The XR frame's clock replaces window rAF's: count from zero, holding nothing.
     clock.restart();
-    const space = referenceSpaceFor(session.enabledFeatures);
+    const space = referenceSpaceFor(started.enabledFeatures);
     renderer.xr.setReferenceSpaceType(space.type);
     rigHeight = space.rigHeight;
-    // Passthrough is the table's only (until Q6); in VR the cab takes the head as its seat.
-    if (mode === 'immersive-ar' && viewSwitch.view === 'cab') {
-      viewSwitch.set('table');
-      applyView('table', false);
+    // Q3c.1 re-entry view policy: passthrough and Reduce Motion select the table; normal VR keeps the
+    // player's current view (cab stays cab with preserved heading and live WorldSession; table stays table).
+    const targetView = reentryView(viewSwitch.view, reducedMotionQuery.matches, mode);
+    if (targetView !== viewSwitch.view) {
+      viewSwitch.set(targetView);
+      applyView(targetView, false);
+    } else if (targetView === 'cab') {
+      cab.needsCalib = true;
+      cab.eyeY = null;
+      cab.lastSeat = null;
+      if (stage.city) cab.motion.enter(stage.city.session.probePos, stage.city.session.probeZip !== null);
+      input.setCabHeading(cab.heading);
     }
-    cab.needsCalib = viewSwitch.view === 'cab';
-    applyRig();
+    if (viewSwitch.view === 'table') {
+      tablePose.needsCalib = true;
+      applyRig();
+    }
     applyLook(mode);
     // The framebuffer scale and foveation go to three.js before the session: it builds the layer with them.
-    await beginXrSession(renderer.xr, session, cab.graphics);
-    // The session's own target and cameras now exist: warm the city against them.
-    if (renderer.xr.getSession() === session) startPrewarm();
+    await beginXrSession(renderer.xr, started, cab.graphics);
     // The session may have ended while three.js was setting up (headset taken off, system menu).
-    if (renderer.xr.getSession() === session && state.mode === mode) {
+    if (renderer.xr.getSession() === started && activeSession === started && state.mode === mode) {
+      attachReferenceSpace(renderer.xr.getReferenceSpace());
+      life.onSessionReady();
+      syncPause();
+      // The session's own target and cameras now exist: warm the city against them.
+      startPrewarm();
       setStatus(mode === 'immersive-vr' ? 'In VR.' : 'In passthrough.');
     }
   } catch (err) {
-    report(err);
     if (session) {
       // Never leave a session open that the page cannot draw into. If it has already ended, its
       // 'end' event has run onSessionEnd and end() rejects harmlessly.
+      report(err);
       session.end().catch(() => undefined);
     } else {
+      life.onStartFailed();
+      syncPause();
+      report(err);
       state.mode = null;
       applyLook(null);
     }
@@ -990,20 +1086,31 @@ async function startSession(mode: QuestMode): Promise<void> {
   }
 }
 
-function onSessionEnd(): void {
+function onSessionEnd(ended?: XRSession): void {
+  if (ended && activeSession && ended !== activeSession) return;
   const hadError = state.lastError !== null;
+  activeSession = null;
+  detachReferenceSpace();
+  recenterFade.reset();
+  if (viewSwitch.switching) viewSwitch.set(viewSwitch.view);
   state.mode = null;
-  clock.setPaused(false);
+  // Q3c.1: ending a session parks the live run in its own exited pause state (same WorldSession, rescue
+  // clock, zip and cab heading kept) while the desktop preview keeps rendering.
+  life.onSessionEnd();
+  syncPause();
   clock.restart();
   rigHeight = 0;
-  // Back in the preview, the cab's seat is the preview's own.
+  // Back in the preview, the cab's and table's calibration return to preview defaults (cab.heading kept).
   cab.calib = { ...PREVIEW_CALIB };
   cab.needsCalib = false;
   cab.eyeY = null;
   cab.lastSeat = null;
+  tablePose.calib = { ...DEFAULT_TABLE_CALIB };
+  tablePose.needsCalib = false;
   applyRig();
   applyLook(null);
-  if (!hadError) setStatus(idleStatus(state.support));
+  panelClock = PANEL_REFRESH_SEC;
+  if (!hadError) setStatus(exitedStatus(state.support));
   refreshButtons();
 }
 
@@ -1050,7 +1157,12 @@ function showCity(id: string): void {
   // Its run writes to the Quest save from now on (one subscription per run), and starts from rest.
   const session = city.session;
   run.attach(city.bus, city.cartridge, () => session.getElapsedSec());
+  life.onNewRun();
+  syncPause();
   clock.restart();
+  recenterFade.reset();
+  tablePose.calib = { ...DEFAULT_TABLE_CALIB };
+  tablePose.needsCalib = false;
   // The cab: parked on HYDRA-1's start, facing its heading (in normal motion; the table under Reduce
   // Motion or in passthrough).
   cab.walls = aimWalls(city.cartridge);
@@ -1287,10 +1399,23 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       ? readControllers(frame, renderer.xr.getReferenceSpace(), city)
       : { left: null, right: null, head: null, aim: null, ray: null, viewer: null };
     const inCab = viewSwitch.view === 'cab';
-    // A headset's first cab frame takes the head, as it is now, as the seat.
-    if (inCab && presenting && cab.needsCalib && pads.viewer) {
-      cab.calib = { ...pads.viewer };
-      cab.needsCalib = false;
+    // A headset's first cab/table frame (or after recenter) takes the head, as it is now, as its calibration.
+    if (presenting && pads.viewer) {
+      if (inCab && cab.needsCalib) {
+        cab.calib = { ...pads.viewer };
+        cab.needsCalib = false;
+      } else if (!inCab && tablePose.needsCalib) {
+        tablePose.calib = { ...pads.viewer };
+        tablePose.needsCalib = false;
+        applyRig();
+        panel.place(panelPlacement(fit.table, city.skylineBox ? cartridgeToRoom(fit, city.skylineBox.max).y : null));
+      }
+    }
+    // Q3c.1: resume from startup/exit only once the new session is ready, visible, and has a pose.
+    // syncPause() resets the loop clock (0 steps on this first frame) and engages the neutral gate.
+    if (presenting && life.onPresentingFrame(pads.viewer !== null)) {
+      syncPause();
+      panelClock = PANEL_REFRESH_SEC;
     }
     const v = pads.viewer;
     cab.lean = inCab && v ? Math.hypot(v.x - cab.calib.x, v.y - cab.calib.y, v.z - cab.calib.z) : 0;
@@ -1422,15 +1547,18 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       if (inCab) cabSky.update(renderNowSec, reducedMotionQuery.matches);
       // G1.5: the stick and the lever follow the input on real frame time (a held picture still settles them).
       if (inCab) shell.controls.update(rawDt, input.stickHeld, input.scrubHeld);
-      // One fade over the view: the largest of the map switch, the blink and the lean.
-      const fade = Math.max(viewSwitch.level, inCab ? Math.max(cab.motion.level, leanFade(cab.lean)) : 0);
+      // One fade over the view: the largest of the map switch, recenter comfort fade, blink and lean.
+      const recenterLevel = recenterFade.frame(frameDt);
+      const fade = Math.max(viewSwitch.level, recenterLevel, inCab ? Math.max(cab.motion.level, leanFade(cab.lean)) : 0);
       shell.setOverlay(inCab ? cab.vignette : 0, fade);
       if (TEST_HOOKS) {
         if (held.hideOverlay) shell.overlay.visible = false;
       }
       if (panelClock >= PANEL_REFRESH_SEC) {
         panelClock = 0;
-        const model = panelModel(city.session, city.mode, t);
+        const rawModel = panelModel(city.session, city.mode, t);
+        const notice = life.pauseNotice;
+        const model = notice ? { ...rawModel, goal: t(notice), goalEnglish: notice } : rawModel;
         if (inCab) {
           // The gauges the dash draws, and the jewels that mirror them (G1.4): one read of the sim.
           const gauges = gaugeModel(city.session, city.mode);
@@ -2807,6 +2935,23 @@ if (TEST_HOOKS) {
       if (!grid || cell < 0 || cell >= grid.density.length) throw new Error(`setPlaqueCell: no cell ${cell}`);
       grid.density[cell] = density;
       grid.textureDirty = true;
+    },
+    get sessionLifeState() {
+      return life.snapshot();
+    },
+    get recenterState() {
+      return { count: recenterCount, phase: recenterFade.phase, level: recenterFade.level, attached: attachedRefSpace !== null };
+    },
+    get tablePoseState() {
+      const c = stage.city?.boardBox;
+      return {
+        calib: { ...tablePose.calib },
+        boardCentre: c ? { x: (c.min.x + c.max.x) / 2, y: (c.min.y + c.max.y) / 2, z: (c.min.z + c.max.z) / 2 } : null,
+        rigYaw: rig.rotation.y,
+      };
+    },
+    failNextSession(name = 'NotAllowedError') {
+      held.failNextSession = name;
     },
   });
   Object.defineProperty(window, '__MOUTHLIFE_QUEST__', { value: hook, configurable: false, writable: false });

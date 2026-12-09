@@ -1703,6 +1703,7 @@ function checkBuildFiles(dir, { hookExpected }) {
     'hideRim', 'g3Bubbles', 'setBubblesHiddenForTest',
     'g3Batch', 'g3Hover', 'g3Bulbs', 'g3Crumbs', 'g3Shadows', 'g3Stars', 'g3KerbHalos', 'g3Motes', 'wakeRings',
     'omitBatchObject', 'omittedBatchId', 'batchTriangles', 'drawnCrumbs', 'drawnMotes', 'future_city',
+    'failNextSession', 'sessionLifeState', 'recenterState', 'tablePoseState',
   ];
   const testHits = (text) => TEST_ONLY_NAMES.filter((name) => text.includes(name));
   const withTestOnly = files.filter((f) => testHits(bytes[f] ?? '').length > 0);

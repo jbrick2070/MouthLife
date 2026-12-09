@@ -103,22 +103,76 @@ export function rigPose(fit: RigFit, standAt: Vec3): { position: Vec3; scale: nu
   return { position: roomToCartridge(fit, standAt), scale: fit.scale };
 }
 
-/** The slice of a three.js Object3D the pose needs (kept structural so this file stays three-free). */
+/** The slice of a three.js Object3D the rig/table pose needs (kept structural so this file stays three-free). */
 interface Placeable {
   position: { set(x: number, y: number, z: number): unknown };
   scale: { setScalar(s: number): unknown };
+  rotation?: { set(x: number, y: number, z: number): unknown };
+}
+
+/** Where the head stood (reference space, metres) and faced (yaw about y; 0 faces −z) when the table was fitted. */
+export interface TableCalibration {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
+export const DEFAULT_TABLE_CALIB: Readonly<TableCalibration> = { x: 0, y: 0, z: 0, yaw: 0 };
+
+export interface TableRigPose {
+  rigPosition: Vec3;
+  rigYaw: number;
+  rigScale: number;
+  roomPosition: Vec3;
+  roomYaw: number;
+}
+
+/**
+ * The rig and room transforms for the table view fitted to `calib` (reference space): the player at
+ * `(calib.x, *, calib.z)` facing `calib.yaw` stands at `stand` looking north across the board's centre,
+ * while the room (wooden table, floor, sky) stays locked at exact identity alignment over the city.
+ * At DEFAULT_TABLE_CALIB (0, 0, 0, 0) this matches `applyRigPose` bit for bit.
+ */
+export function tableRigPose(fit: RigFit, stand: Vec3, calib: TableCalibration = DEFAULT_TABLE_CALIB): TableRigPose {
+  const rigYaw = calib.yaw === 0 ? 0 : -calib.yaw;
+  const c = Math.cos(rigYaw);
+  const s = Math.sin(rigYaw);
+  const base = roomToCartridge(fit, stand);
+  const kx = fit.scale * calib.x;
+  const kz = fit.scale * calib.z;
+  // Ry(rigYaw) * (kx, 0, kz) = (c*kx + s*kz, 0, -s*kx + c*kz)
+  const rigPosition: Vec3 = {
+    x: base.x - (c * kx + s * kz),
+    y: base.y,
+    z: base.z - (-s * kx + c * kz),
+  };
+  // room inside rig counter-rotates by +calib.yaw so room points still land at exact roomToCartridge(fit, q).
+  const cr = Math.cos(calib.yaw);
+  const sr = Math.sin(calib.yaw);
+  const rx = -stand.x;
+  const rz = -stand.z;
+  const roomPosition: Vec3 = {
+    x: (calib.x + (cr * rx + sr * rz)) || 0,
+    y: (-stand.y) || 0,
+    z: (calib.z + (-sr * rx + cr * rz)) || 0,
+  };
+  return { rigPosition, rigYaw, rigScale: fit.scale, roomPosition, roomYaw: calib.yaw || 0 };
 }
 
 /**
  * Poses the rig (the cameras' parent) and the room inside it: the rig at the stand's cartridge
  * position with the fit's scale, the room offset by minus the stand so its table top lands on the
- * anchor. The one place main.ts and the tests set this up.
+ * anchor. With a non-zero `calib` (after a table recenter or off-origin entry), places the table in
+ * front of the calibrated head while keeping the city at identity.
  */
-export function applyRigPose(rig: Placeable, room: Placeable, fit: RigFit, stand: Vec3): void {
-  const pose = rigPose(fit, stand);
-  rig.position.set(pose.position.x, pose.position.y, pose.position.z);
-  rig.scale.setScalar(pose.scale);
-  room.position.set(-stand.x, -stand.y, -stand.z);
+export function applyRigPose(rig: Placeable, room: Placeable, fit: RigFit, stand: Vec3, calib: TableCalibration = DEFAULT_TABLE_CALIB): void {
+  const pose = tableRigPose(fit, stand, calib);
+  rig.position.set(pose.rigPosition.x, pose.rigPosition.y, pose.rigPosition.z);
+  rig.rotation?.set(0, pose.rigYaw, 0);
+  rig.scale.setScalar(pose.rigScale);
+  room.position.set(pose.roomPosition.x, pose.roomPosition.y, pose.roomPosition.z);
+  room.rotation?.set(0, pose.roomYaw, 0);
 }
 
 export interface GridCell {
@@ -290,6 +344,7 @@ export function applyCabPose(rig: Turnable, room: Placeable, pose: CabRigPose): 
   rig.rotation.set(0, pose.yaw, 0);
   rig.scale.setScalar(pose.scale);
   room.position.set(0, 0, 0);
+  room.rotation?.set(0, 0, 0);
 }
 
 /**

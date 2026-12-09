@@ -23,7 +23,7 @@
 import type { SessionInputCommand } from '../../engine/sim/WorldSession';
 import { QUEST_FIXED_DT } from '../loop';
 import { CAB_METRES_PER_UNIT, type Vec3 } from '../rig';
-import { CAB_SPEED_MPS, cabStick, deadZoned, DriveRamp, driveMagnitude, SnapStick, StickSteer, type Move, type SpeedTier, type Vec2 } from './mapping';
+import { CAB_SPEED_MPS, cabStick, deadZoned, DriveRamp, driveMagnitude, SNAP_REARM, SnapStick, StickSteer, type Move, type SpeedTier, type Vec2 } from './mapping';
 
 export interface PadButtonLike {
   readonly pressed: boolean;
@@ -138,8 +138,20 @@ export class QuestInput {
   private readonly pending: Record<AnyPress, boolean> = { floss: false, surge: false, scan: false, map: false, snapLeft: false, snapRight: false };
   /** Each source's last levels per binding ("action:index"), or null while the source is absent. */
   private readonly prev: Record<Source, Map<string, boolean> | null> = { left: null, right: null, keys: null };
-  /** Held controls waiting to come back to rest before they act (after a view change). */
-  private readonly blocked = new Set<HeldControl>();
+  /**
+   * Held controls waiting to come back to rest per source (after a view change, pause resume, or re-entry).
+   * Tracking per source keeps a controller that is initially absent blocked until it actually appears and
+   * returns to neutral, while letting present sources unblock independently.
+   */
+  private readonly blockedBySource: { left: Set<'move' | 'full'>; right: Set<'scrub' | 'snap'>; keys: Set<HeldControl> } = {
+    left: new Set(),
+    right: new Set(),
+    keys: new Set(),
+  };
+  /** True while holdUntilNeutral() has not yet seen any present input source at all. */
+  private neutralAwaitingAnySource = false;
+  /** Which sources were present on the most recent sampleFrame (for reporting neutralWait). */
+  private lastPresent: Record<Source, boolean> = { left: false, right: false, keys: false };
   private paused = false;
   readonly drive: DriveSettings = { base: 'cruise', metresPerUnit: CAB_METRES_PER_UNIT };
 
@@ -188,7 +200,12 @@ export class QuestInput {
 
   /** Held controls still waiting to come back to rest, in a fixed order. */
   get neutralWait(): HeldControl[] {
-    return HELD_CONTROLS.filter((c) => this.blocked.has(c));
+    if (this.neutralAwaitingAnySource) return [...HELD_CONTROLS];
+    const active = new Set<HeldControl>();
+    if (this.lastPresent.left) for (const c of this.blockedBySource.left) active.add(c);
+    if (this.lastPresent.right) for (const c of this.blockedBySource.right) active.add(c);
+    if (this.lastPresent.keys) for (const c of this.blockedBySource.keys) active.add(c);
+    return HELD_CONTROLS.filter((c) => active.has(c));
   }
 
   /** Which way the sticks steer. Changing it lets go of everything held. */
@@ -204,12 +221,19 @@ export class QuestInput {
   }
 
   /**
-   * After a view change: let go, and make every held control (stick, triggers, grip, snap) come back to
-   * rest before it acts again. Buttons already down are never new presses (releaseAll's baseline).
+   * After a view change, pause resume, or session re-entry: let go, and make every held control (stick,
+   * triggers, grip, snap) come back to rest before it acts again — including controllers that are absent
+   * on the first frame back and appear later already held. Buttons already down are never new presses
+   * (releaseAll's baseline).
    */
   holdUntilNeutral(): void {
     this.releaseAll();
-    for (const c of HELD_CONTROLS) this.blocked.add(c);
+    this.blockedBySource.left.add('move');
+    this.blockedBySource.left.add('full');
+    this.blockedBySource.right.add('scrub');
+    this.blockedBySource.right.add('snap');
+    for (const c of HELD_CONTROLS) this.blockedBySource.keys.add(c);
+    this.neutralAwaitingAnySource = true;
     this.snapStick.disarm();
   }
 
@@ -222,22 +246,51 @@ export class QuestInput {
     this.edges('right', s.right ? this.padLevels('right', s.right) : null);
     this.edges('keys', s.keys ? keyPressLevels(s.keys) : null);
 
-    // Held: read fresh, so a lost source holds nothing.
-    let stick = thumbstick(s.left);
-    if (stick.x === 0 && stick.y === 0 && s.keys) stick = { x: s.keys.stickX, y: s.keys.stickY };
-    const snapX = s.right?.axes[2] ?? 0;
-    const raw: Record<HeldControl, boolean> = {
-      move: stick.x !== 0 || stick.y !== 0,
-      scrub: buttonDown(s.right, XR_BUTTON.trigger) || (s.keys?.scrub ?? false),
-      full: buttonDown(s.left, XR_BUTTON.squeeze) || (s.keys?.full ?? false),
-      snap: Math.abs(snapX) >= 0.3,
-    };
-    // A control waiting for rest counts as at rest until it gets there.
-    for (const c of HELD_CONTROLS) if (this.blocked.has(c) && !raw[c]) this.blocked.delete(c);
-    const live = (c: HeldControl) => raw[c] && !this.blocked.has(c);
+    this.lastPresent.left = s.left !== null;
+    this.lastPresent.right = s.right !== null;
+    this.lastPresent.keys = s.keys !== null;
+    if (s.left !== null || s.right !== null || s.keys !== null) this.neutralAwaitingAnySource = false;
 
-    this.scrub = live('scrub');
-    this.stick = live('move') ? stick : { x: 0, y: 0 };
+    // Held: read fresh per present source; a control waiting for rest clears only when its own source is
+    // present AND at rest, so an absent controller that appears later already held stays gated.
+    const leftStick = thumbstick(s.left);
+    const leftMoveRaw = leftStick.x !== 0 || leftStick.y !== 0;
+    const leftFullRaw = buttonDown(s.left, XR_BUTTON.squeeze);
+    if (s.left !== null) {
+      if (!leftMoveRaw) this.blockedBySource.left.delete('move');
+      if (!leftFullRaw) this.blockedBySource.left.delete('full');
+    }
+
+    const snapX = s.right?.axes[2] ?? 0;
+    const rightScrubRaw = buttonDown(s.right, XR_BUTTON.trigger);
+    const rightSnapRaw = Math.abs(snapX) >= SNAP_REARM;
+    if (s.right !== null) {
+      if (!rightScrubRaw) this.blockedBySource.right.delete('scrub');
+      if (!rightSnapRaw) this.blockedBySource.right.delete('snap');
+    }
+
+    const keyMoveRaw = !!s.keys && (s.keys.stickX !== 0 || s.keys.stickY !== 0);
+    const keyScrubRaw = s.keys?.scrub ?? false;
+    const keyFullRaw = s.keys?.full ?? false;
+    const keySnapRaw = (s.keys?.snapLeft ?? false) || (s.keys?.snapRight ?? false);
+    if (s.keys !== null) {
+      if (!keyMoveRaw) this.blockedBySource.keys.delete('move');
+      if (!keyScrubRaw) this.blockedBySource.keys.delete('scrub');
+      if (!keyFullRaw) this.blockedBySource.keys.delete('full');
+      if (!keySnapRaw) this.blockedBySource.keys.delete('snap');
+    }
+
+    const leftStickLive = s.left !== null && !this.blockedBySource.left.has('move') ? leftStick : { x: 0, y: 0 };
+    const keyStickLive = s.keys !== null && !this.blockedBySource.keys.has('move') ? { x: s.keys.stickX, y: s.keys.stickY } : { x: 0, y: 0 };
+    const stick = leftStickLive.x !== 0 || leftStickLive.y !== 0 ? leftStickLive : keyStickLive;
+
+    const leftFullLive = s.left !== null && leftFullRaw && !this.blockedBySource.left.has('full');
+    const keyFullLive = s.keys !== null && keyFullRaw && !this.blockedBySource.keys.has('full');
+    const rightScrubLive = s.right !== null && rightScrubRaw && !this.blockedBySource.right.has('scrub');
+    const keyScrubLive = s.keys !== null && keyScrubRaw && !this.blockedBySource.keys.has('scrub');
+
+    this.scrub = rightScrubLive || keyScrubLive;
+    this.stick = stick;
     this.aim = s.aim ? { x: s.aim.x, z: s.aim.z } : null;
     const flossAim = s.flossAim === undefined ? s.aim : s.flossAim;
     this.flossAim = flossAim ? { x: flossAim.x, z: flossAim.z } : null;
@@ -246,11 +299,13 @@ export class QuestInput {
     // many frames pass before a step takes it.
     if (this.pending.floss && !flossWaiting) this.flossLatch = { aim: this.flossAim, dest: this.flossDest };
     if (this.view === 'cab') {
-      this.full = live('full');
+      this.full = leftFullLive || keyFullLive;
       this.heading = s.cabHeading ?? this.heading;
       this.steer.release();
       // The right stick snaps once per flick (SnapStick keeps its own come-back-to-rest rule).
-      const snap = this.blocked.has('snap') ? 0 : this.snapStick.update(snapX);
+      // Only update SnapStick when the right controller is present and unblocked so an absent controller
+      // cannot silently re-arm it.
+      const snap = s.right !== null && !this.blockedBySource.right.has('snap') ? this.snapStick.update(snapX) : 0;
       if (snap < 0) this.pending.snapLeft = true;
       if (snap > 0) this.pending.snapRight = true;
     } else {

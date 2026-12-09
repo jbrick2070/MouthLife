@@ -24,6 +24,8 @@ export class PlayClock {
     } else {
       this.loop.resume();
       this.input.resume();
+      // Q3c.1: coming back from pause requires every held control to return to neutral before acting.
+      this.input.holdUntilNeutral();
     }
   }
 

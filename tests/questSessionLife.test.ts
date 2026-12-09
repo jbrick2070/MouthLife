@@ -1,0 +1,280 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { MAP_FADE_SEC } from '../src/quest/cockpit/viewSwitch';
+import { headInCartridge } from '../src/quest/input/aim';
+import { QuestInput, XR_BUTTON, type InputSample, type KeyLevels, type PadLike } from '../src/quest/input/QuestInput';
+import { PlayClock } from '../src/quest/playClock';
+import {
+  applyCabPose,
+  applyRigPose,
+  cabRigPose,
+  cartridgeToRoom,
+  DEFAULT_TABLE_CALIB,
+  fitTable,
+  roomToCartridge,
+  standFor,
+  tableRigPose,
+  type TableCalibration,
+  type Vec3,
+} from '../src/quest/rig';
+import { BLURRED_PAUSE_LINE, exitedStatus, RecenterFade, reentryView, SessionLife } from '../src/quest/sessionLife';
+
+const pad = (axes: number[] = [0, 0, 0, 0], down: number[] = []): PadLike => ({
+  axes,
+  buttons: Array.from({ length: 7 }, (_v, i) => ({ pressed: down.includes(i), value: down.includes(i) ? 1 : 0 })),
+});
+const CENTRE: Vec3 = { x: 32, y: 0, z: 16 };
+const NO_KEYS: KeyLevels = { stickX: 0, stickY: 0, scrub: false, floss: false, surge: false, scan: false };
+
+describe('Q3c.1 SessionLife pause state machine', () => {
+  it('starts unpaused in desktop preview, parks through startup until ready + visible + pose', () => {
+    const life = new SessionLife();
+    expect(life.isPaused).toBe(false);
+    expect(life.pauseNotice).toBeNull();
+
+    life.onStartRequest();
+    expect(life.isPaused).toBe(true);
+    expect(life.pauseReasons).toEqual(['starting']);
+
+    life.onSessionCreated('visible');
+    expect(life.isPaused).toBe(true);
+    expect(life.onPresentingFrame(true)).toBe(false); // still starting (beginXrSession in progress)
+
+    life.onSessionReady();
+    expect(life.isPaused).toBe(true);
+    expect(life.pauseReasons).toEqual(['awaiting-pose']);
+    expect(life.onPresentingFrame(false)).toBe(false); // no viewer pose yet
+    expect(life.isPaused).toBe(true);
+
+    // First visible frame with a viewer pose unparks the run.
+    expect(life.onPresentingFrame(true)).toBe(true);
+    expect(life.isPaused).toBe(false);
+    expect(life.pauseReasons).toEqual([]);
+  });
+
+  it('pauses on visible-blurred (with dash pause notice) and hidden (no dash notice), resumes cleanly on visible', () => {
+    const life = new SessionLife();
+    life.onStartRequest();
+    life.onSessionCreated('visible');
+    life.onSessionReady();
+    life.onPresentingFrame(true);
+
+    life.onVisibilityChange('visible-blurred');
+    expect(life.isPaused).toBe(true);
+    expect(life.isBlurred).toBe(true);
+    expect(life.pauseNotice).toBe(BLURRED_PAUSE_LINE);
+
+    life.onVisibilityChange('hidden');
+    expect(life.isPaused).toBe(true);
+    expect(life.isBlurred).toBe(false);
+    expect(life.pauseNotice).toBeNull();
+
+    life.onVisibilityChange('visible');
+    expect(life.isPaused).toBe(false);
+    expect(life.pauseNotice).toBeNull();
+  });
+
+  it('keeps the run parked across session exit, refused second requestSession, and setup until new visible pose arrives', () => {
+    const life = new SessionLife();
+    life.onStartRequest();
+    life.onSessionCreated('visible');
+    life.onSessionReady();
+    life.onPresentingFrame(true);
+
+    // Exit session: parked in its own exited pause state.
+    life.onSessionEnd();
+    expect(life.isExited).toBe(true);
+    expect(life.isPaused).toBe(true);
+    expect(life.pauseReasons).toEqual(['exited']);
+
+    // Second requestSession fails: run stays parked (not lost or resumed).
+    life.onStartRequest();
+    expect(life.isPaused).toBe(true);
+    life.onStartFailed();
+    expect(life.isExited).toBe(true);
+    expect(life.isPaused).toBe(true);
+    expect(life.pauseReasons).toEqual(['exited']);
+
+    // Retry succeeds, starting blurred: stays paused until visible + pose.
+    life.onStartRequest();
+    life.onSessionCreated('visible-blurred');
+    life.onSessionReady();
+    expect(life.onPresentingFrame(true)).toBe(false);
+    expect(life.isPaused).toBe(true);
+
+    life.onVisibilityChange('visible');
+    expect(life.onPresentingFrame(false)).toBe(false);
+    expect(life.isPaused).toBe(true);
+
+    expect(life.onPresentingFrame(true)).toBe(true);
+    expect(life.isExited).toBe(false);
+    expect(life.isPaused).toBe(false);
+  });
+
+  it('re-entry view policy keeps cab in normal VR, keeps table if chosen or under Reduce Motion, and uses table in passthrough', () => {
+    expect(reentryView('cab', false, 'immersive-vr')).toBe('cab');
+    expect(reentryView('table', false, 'immersive-vr')).toBe('table');
+    expect(reentryView('cab', true, 'immersive-vr')).toBe('table');
+    expect(reentryView('cab', false, 'immersive-ar')).toBe('table');
+    expect(reentryView('table', false, 'immersive-ar')).toBe('table');
+  });
+
+  it('exitedStatus reports paused state and friendly error when re-entry fails', () => {
+    expect(exitedStatus({ vr: true, ar: true })).toContain('Run paused');
+    expect(exitedStatus({ vr: true, ar: false })).toContain('Enter VR');
+    const err = new DOMException('refused', 'NotAllowedError');
+    const msg = exitedStatus({ vr: true, ar: false }, err);
+    expect(msg).toMatch(/^Run paused\./);
+    expect(msg).toContain('did not allow');
+  });
+});
+
+describe('Q3c.1 RecenterFade (150 ms comfort fade without Y)', () => {
+  it('covers the reset frame at level 1, then fades smoothly to 0 over MAP_FADE_SEC', () => {
+    const fade = new RecenterFade();
+    expect(fade.active).toBe(false);
+    expect(fade.level).toBe(0);
+
+    fade.trigger();
+    expect(fade.active).toBe(true);
+    // First frame stays fully closed (covers the instant reference-space shift).
+    expect(fade.frame(1 / 72)).toBe(1);
+    expect(fade.phase).toBe('closed');
+
+    // Subsequent frames fade smoothly from 1 to 0 over MAP_FADE_SEC (0.15 s).
+    const dt = 1 / 72;
+    const levels: number[] = [];
+    for (let i = 0; i < 20; i++) levels.push(fade.frame(dt));
+    expect(levels[0]).toBeLessThan(1);
+    expect(levels[0]).toBeGreaterThan(0.8);
+    for (let i = 1; i < levels.length; i++) expect(levels[i]).toBeLessThanOrEqual(levels[i - 1]);
+    expect(levels.at(-1)).toBe(0);
+    expect(fade.phase).toBe('idle');
+    // Roughly MAP_FADE_SEC / dt (~11 frames) to open.
+    const openAt = levels.findIndex((l) => l === 0);
+    expect((openAt + 1) * dt).toBeGreaterThanOrEqual(MAP_FADE_SEC - 1e-9);
+    expect((openAt + 1) * dt).toBeLessThanOrEqual(MAP_FADE_SEC + dt + 1e-9);
+  });
+});
+
+describe('Q3c.1 Table recenter rig maths', () => {
+  const board = { min: { x: 0, y: 0, z: 0 }, max: { x: 64, y: 3, z: 32 } };
+  const fit = fitTable(board, 0.74);
+
+  it('at default origin calibration matches the uncalibrated rig pose bit for bit', () => {
+    const stand = standFor(fit, 0);
+    const pose = tableRigPose(fit, stand, DEFAULT_TABLE_CALIB);
+    expect(pose.rigYaw).toBe(0);
+    expect(pose.roomYaw).toBe(0);
+    expect(pose.rigPosition).toEqual(roomToCartridge(fit, stand));
+    expect(pose.roomPosition).toEqual({ x: 0, y: 0, z: -stand.z });
+  });
+
+  it('fits the table in front of a displaced, turned head while keeping room/board locked to cartridge identity', () => {
+    const stand = standFor(fit, 0);
+    const calib: TableCalibration = { x: 0.55, y: 1.35, z: -0.4, yaw: 0.65 };
+    const rig = new THREE.Group();
+    const room = new THREE.Group();
+    rig.add(room);
+    applyRigPose(rig, room, fit, stand, calib);
+    rig.updateMatrixWorld(true);
+
+    // 1. Every room point (the table surface corners) still lands at exact roomToCartridge(fit, q).
+    for (const q of [
+      { x: 0, y: fit.tableHeight, z: 0 },
+      { x: 0.4, y: fit.tableHeight, z: -0.25 },
+      { x: -0.35, y: 0, z: 0.3 },
+    ]) {
+      const world = new THREE.Vector3(q.x, q.y, q.z).applyMatrix4(room.matrixWorld);
+      const want = roomToCartridge(fit, q);
+      expect(world.x).toBeCloseTo(want.x, 6);
+      expect(world.y).toBeCloseTo(want.y, 6);
+      expect(world.z).toBeCloseTo(want.z, 6);
+    }
+
+    // 2. The calibrated head in reference space lands at `stand` in cartridge space, looking straight north (-z).
+    const viewerMat = new THREE.Matrix4().makeRotationY(calib.yaw).setPosition(calib.x, calib.y, calib.z);
+    const headWorld = headInCartridge(rig.matrixWorld.elements, viewerMat.elements);
+    const wantHead = roomToCartridge(fit, { x: stand.x, y: calib.y, z: stand.z });
+    expect(headWorld.x).toBeCloseTo(wantHead.x, 6);
+    expect(headWorld.y).toBeCloseTo(wantHead.y, 6);
+    expect(headWorld.z).toBeCloseTo(wantHead.z, 6);
+
+    const headFwd = new THREE.Vector3(0, 0, -1).applyMatrix4(new THREE.Matrix4().extractRotation(viewerMat)).applyMatrix4(new THREE.Matrix4().extractRotation(rig.matrixWorld));
+    expect(headFwd.x).toBeCloseTo(0, 6);
+    expect(headFwd.z).toBeCloseTo(-1, 6);
+
+    // 3. Switching back to cab clears room.rotation cleanly.
+    const cabPose = cabRigPose({ x: 10, y: 1.5, z: 16 }, 0, { x: 0, y: 1.2, z: 0, yaw: 0 }, 1);
+    applyCabPose(rig, room, cabPose);
+    expect(room.rotation.y).toBe(0);
+    expect(cartridgeToRoom(fit, roomToCartridge(fit, { x: 0, y: 0.74, z: 0 })).y).toBeCloseTo(0.74, 6);
+  });
+});
+
+describe('Q3c.1 Neutral gate across pause/resume with absent controllers', () => {
+  it('blocks held stick, grip, scrub and snap even when controllers are absent on the first resumed frames', () => {
+    const clock = new PlayClock();
+    clock.input.setView('cab');
+    const heldAll: InputSample = {
+      left: pad([0, 0, 0, -1], [XR_BUTTON.squeeze]),
+      right: pad([0, 0, 1, 0], [XR_BUTTON.trigger, XR_BUTTON.primary]),
+      keys: NO_KEYS,
+      head: { x: 10, y: 1, z: 16 },
+      boardCentre: CENTRE,
+      aim: null,
+      cabHeading: 0,
+    };
+
+    // Active before pause.
+    clock.sample(heldAll);
+    clock.frame(0, (_dt, take) => take());
+    clock.frame(20, (_dt, take) => take());
+    expect(clock.input.scrubHeld).toBe(true);
+    expect(clock.input.speedTier).toBe('full');
+
+    // Pause -> everything cleared.
+    clock.setPaused(true);
+    expect(clock.input.scrubHeld).toBe(false);
+    expect(clock.input.stickHeld).toEqual({ x: 0, y: 0 });
+
+    // Resume -> neutral gate engaged; first frames have controllers ABSENT (left/right null, desktop keys neutral).
+    clock.setPaused(false);
+    for (let i = 0; i < 5; i++) {
+      clock.sample({ left: null, right: null, keys: NO_KEYS, head: null, boardCentre: CENTRE, aim: null, cabHeading: 0 });
+      clock.frame(1000 + i * 20, (_dt, take) => {
+        const c = take();
+        expect([c.moveX, c.moveZ, c.scrubHeld]).toEqual([0, 0, false]);
+      });
+    }
+
+    // Controllers now appear STILL HELD: all four held controls must remain blocked!
+    for (let i = 0; i < 5; i++) {
+      clock.sample(heldAll);
+      expect(clock.input.neutralWait.sort()).toEqual(['full', 'move', 'scrub', 'snap']);
+      expect(clock.input.takeViewActions().snap).toBe(0);
+      clock.frame(1200 + i * 20, (_dt, take) => {
+        const c = take();
+        expect([c.moveX, c.moveZ, c.scrubHeld, c.fireFlossRequested]).toEqual([0, 0, false, false]);
+      });
+      expect(clock.input.speedTier).toBe('cruise');
+    }
+
+    // Release controllers to neutral -> neutralWait clears.
+    clock.sample({ left: pad(), right: pad(), keys: NO_KEYS, head: { x: 10, y: 1, z: 16 }, boardCentre: CENTRE, aim: null, cabHeading: 0 });
+    expect(clock.input.neutralWait).toEqual([]);
+
+    // Re-actuate -> all four act cleanly again.
+    clock.sample(heldAll);
+    expect(clock.input.takeViewActions().snap).toBe(1);
+    expect(clock.input.speedTier).toBe('full');
+    const cmds: ReturnType<QuestInput['command']>[] = [];
+    clock.frame(1300, (_dt, take) => {
+      cmds.push(take());
+    });
+    expect(cmds.length).toBeGreaterThan(0);
+    expect(cmds[0].moveX).toBeGreaterThan(0);
+    expect(cmds[0].scrubHeld).toBe(true);
+    expect(cmds.filter((c) => c.fireFlossRequested)).toHaveLength(1);
+  });
+});
