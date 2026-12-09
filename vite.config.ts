@@ -28,7 +28,7 @@ function listMusicFiles(): string[] {
     .sort();
 }
 
-function bundledMusic(): Plugin {
+function bundledMusic(enabled = true): Plugin {
   const VIRTUAL_ID = 'virtual:bundled-music';
   const RESOLVED_ID = '\0' + VIRTUAL_ID;
   return {
@@ -38,9 +38,10 @@ function bundledMusic(): Plugin {
     },
     load(id) {
       if (id !== RESOLVED_ID) return null;
-      return `export const BUNDLED_MUSIC_FILES = ${JSON.stringify(listMusicFiles())};`;
+      return `export const BUNDLED_MUSIC_FILES = ${JSON.stringify(enabled ? listMusicFiles() : [])};`;
     },
     configureServer(server) {
+      if (!enabled) return;
       server.middlewares.use('/music', (req, res, next) => {
         const name = decodeURIComponent((req.url ?? '/').split('?')[0].replace(/^\/+/, ''));
         if (!name || /[\\/]/.test(name) || name.includes('..')) return next();
@@ -77,6 +78,7 @@ function bundledMusic(): Plugin {
       });
     },
     generateBundle() {
+      if (!enabled) return;
       for (const f of listMusicFiles()) {
         this.emitFile({ type: 'asset', fileName: `music/${f}`, source: readFileSync(resolve(MUSIC_DIR, f)) });
       }
@@ -125,7 +127,7 @@ function questOutDir(mode: string): string | null {
 
 export default defineConfig(({ mode }) => ({
   base: './',
-  plugins: [bundledMusic()],
+  plugins: [bundledMusic(questOutDir(mode) === null)],
   ...(questOutDir(mode) ? { publicDir: 'public-quest' } : {}),
   define: {
     ...(mode === 'test-build' || mode === 'quest-test' ? { 'import.meta.env.VITE_TEST_BUILD': JSON.stringify('1') } : {}),

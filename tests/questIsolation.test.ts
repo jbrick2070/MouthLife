@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, relative, resolve } from 'node:path';
-import type { ConfigEnv, UserConfig } from 'vite';
+import type { ConfigEnv, Plugin, UserConfig } from 'vite';
 import { describe, expect, it } from 'vitest';
 import viteConfig from '../vite.config';
 import { ALLOWED_QUEST_FILES, TEXT_FILE } from '../scripts/quest/allowedFiles.mjs';
@@ -193,8 +193,22 @@ describe('vite.config.ts', () => {
     expect(config.build?.rollupOptions?.input).toBe(join(ROOT, 'quest.html'));
     expect(config.build?.outDir).toBe('dist-quest');
     expect(config.publicDir).toBe('public-quest');
-    // The music plugin and the version defines stay in the Quest build.
-    expect(config.plugins?.some((p) => p && typeof p === 'object' && 'name' in p && p.name === 'mouthlife-bundled-music')).toBe(true);
+    // The music plugin stays present for the virtual module, but returns an empty list and emits
+    // no recordings in Quest modes (G4.1 synth music only).
+    const musicPlugin = config.plugins?.find(
+      (p): p is Plugin => Boolean(p && typeof p === 'object' && 'name' in p && p.name === 'mouthlife-bundled-music')
+    );
+    expect(musicPlugin).toBeDefined();
+    const load = typeof musicPlugin?.load === 'function' ? musicPlugin.load : null;
+    expect(load?.call({} as never, '\0virtual:bundled-music')).toBe('export const BUNDLED_MUSIC_FILES = [];');
+    const emitted: unknown[] = [];
+    const gen = typeof musicPlugin?.generateBundle === 'function' ? musicPlugin.generateBundle : null;
+    gen?.call({ emitFile: (f: unknown) => emitted.push(f) } as never, {} as never, {} as never, false);
+    expect(emitted).toEqual([]);
+    const middlewares: unknown[] = [];
+    const cfgSrv = typeof musicPlugin?.configureServer === 'function' ? musicPlugin.configureServer : null;
+    cfgSrv?.call({} as never, { middlewares: { use: (...a: unknown[]) => middlewares.push(a) } } as never);
+    expect(middlewares).toEqual([]);
     expect(config.define).toHaveProperty(['import.meta.env.VITE_APP_VERSION']);
     expect(config.define).toHaveProperty(['import.meta.env.VITE_APP_REVISION']);
     // The test hook is compiled in only under VITE_TEST_BUILD: the published Quest build never has it.
@@ -207,6 +221,15 @@ describe('vite.config.ts', () => {
     expect(config.build?.outDir).toBe('dist-quest-test');
     expect(config.publicDir).toBe('public-quest');
     expect(config.define).toHaveProperty(['import.meta.env.VITE_TEST_BUILD'], JSON.stringify('1'));
+    const musicPlugin = config.plugins?.find(
+      (p): p is Plugin => Boolean(p && typeof p === 'object' && 'name' in p && p.name === 'mouthlife-bundled-music')
+    );
+    const load = typeof musicPlugin?.load === 'function' ? musicPlugin.load : null;
+    expect(load?.call({} as never, '\0virtual:bundled-music')).toBe('export const BUNDLED_MUSIC_FILES = [];');
+    const emitted: unknown[] = [];
+    const gen = typeof musicPlugin?.generateBundle === 'function' ? musicPlugin.generateBundle : null;
+    gen?.call({ emitFile: (f: unknown) => emitted.push(f) } as never, {} as never, {} as never, false);
+    expect(emitted).toEqual([]);
   });
 
   it('the Quest dev server uses public-quest/ too', () => {
@@ -253,8 +276,9 @@ it('the smoke script checks builds against the same shared allow-list', () => {
 describe.skipIf(!existsSync(join(DIST_QUEST, 'quest.html')))('dist-quest/ (skipped when absent: run npm run build:quest)', () => {
   const files = existsSync(DIST_QUEST) ? listFiles(DIST_QUEST).map((p) => relative(DIST_QUEST, p)) : [];
 
-  it('holds only the page, its icon, its two scripts and the music', () => {
+  it('holds only the page, its icon, its scripts, language packs and props (zero bundled recordings)', () => {
     expect(files.filter((f) => !ALLOWED_QUEST_FILES.some((re) => re.test(f)))).toEqual([]);
+    expect(files.filter((f) => f.startsWith('music/'))).toEqual([]);
     expect(files).not.toContain('sw.js');
     expect(files).not.toContain('manifest.webmanifest');
   });
