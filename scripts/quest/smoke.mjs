@@ -3382,7 +3382,9 @@ async function cabStreetChecks(page, label) {
     window.__MOUTHLIFE_QUEST__.quietPlaqueLook(true);
   });
   await release();
-  const farCenterD = farField.map((c) => diffIn(farOn, farOff, box(c.px, 0), 1).max);
+  // Floor fractional projected coordinates before building pixel boxes so radius 0 reads exactly 1 pixel and radius 2 reads 25 pixels (5x5).
+  const farPx = (p) => ({ x: Math.floor(p.x), y: Math.floor(p.y) });
+  const farCenterD = farField.map((c) => diffIn(farOn, farOff, box(farPx(c.px), 0), 1).max);
   // A far spot peeking <0.45° (~3 px) over a foreground hill crest inside the 5-12 m patch band has near-field
   // enamel inside its 5x5 box(c.px, 2) (e.g. Toronto's incisor crest at d=8.5 m sits 1.6 px below (19.5, 7.97),
   // uncovered once G3 varied mound heights). Keep the full 5x5 box on every non-grazing far spot AND the exact
@@ -3402,7 +3404,7 @@ async function cabStreetChecks(page, label) {
       return true;
     });
   }, { spots: farField, eye: farEye });
-  const farBoxD = farField.filter((_c, i) => farClearMask[i]).map((c) => diffIn(farOn, farOff, box(c.px, 2), 1).max);
+  const farBoxD = farField.filter((_c, i) => farClearMask[i]).map((c) => diffIn(farOn, farOff, box(farPx(c.px), 2), 1).max);
   const nearField = await seenGround(page, { near: 2, far: 5, step: 0.5 });
   const nearD = nearField.filter((c) => diffIn(farOn, farOff, box(c.px, 2), 1).max > 3).length;
   check(
