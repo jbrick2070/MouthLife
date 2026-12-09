@@ -84,20 +84,23 @@ export function fitGoalText(
   return { fontPx: minPx, lines: halves };
 }
 
-/** Splits text into two lines of about equal width: at the space nearest the middle, else mid-string. */
+/** Splits text into two lines of about equal width: at the space nearest the middle (preferring breaks after em-dash). */
 function splitInTwo(text: string, width: (s: string) => number): string[] {
   const chars = [...text];
   let best: [string, string] | null = null;
-  let bestDiff = Infinity;
+  let bestScore = Infinity;
   const hasSpace = text.includes(' ');
+  const fullW = width(text);
   for (let i = 1; i < chars.length; i++) {
     if (hasSpace && chars[i] !== ' ') continue;
     const a = chars.slice(0, i).join('').trimEnd();
     const b = chars.slice(i).join('').trimStart();
     if (!a || !b) continue;
-    const diff = Math.abs(width(a) - width(b));
-    if (diff < bestDiff) {
-      bestDiff = diff;
+    // Prefer keeping punctuation like an em-dash attached to the end of line 1 rather than leading line 2.
+    const leadingDashPenalty = b.startsWith('—') || b.startsWith('–') ? fullW * 0.25 : 0;
+    const score = Math.abs(width(a) - width(b)) + leadingDashPenalty;
+    if (score < bestScore) {
+      bestScore = score;
       best = [a, b];
     }
   }

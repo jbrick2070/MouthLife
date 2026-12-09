@@ -5,7 +5,7 @@ import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { WorldSession } from '../src/engine/sim/WorldSession';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 import { CabLamps, LAMP_COLORS } from '../src/quest/cockpit/cabLamps';
-import { DirtyPatchCache, nextGoal } from '../src/quest/guide';
+import { createGoalTargetScratch, DirtyPatchCache, nextGoal } from '../src/quest/guide';
 import { DASH, DASH_TEXT_PX } from '../src/quest/panel/DashPanel';
 import { fitDashText } from '../src/quest/panel/panelModel';
 import { FUTURE_CITY } from '../src/quest/testCity';
@@ -154,7 +154,7 @@ describe('G4.3 CabLamps binnacle needle & larger goal text (fitDashText)', () =>
     lamps.update(0.1, false, 1 / 60);
     const s0 = lamps.state().needle;
     expect(s0.visible).toBe(true);
-    expect(s0.colorHex).toBe(LAMP_COLORS.star);
+    expect(s0.colorHex).toBe(LAMP_COLORS.needle);
     const downDeg = (v: { x: number; y: number; z: number }) =>
       (Math.atan2(-v.y, Math.hypot(v.x, v.z)) * 180) / Math.PI;
     expect(downDeg(s0.pivotCab)).toBeLessThan(20);
@@ -187,8 +187,23 @@ describe('G4.3 CabLamps binnacle needle & larger goal text (fitDashText)', () =>
     expect(toronto.overflow).toBe(false);
     expect(toronto.lines).toHaveLength(2);
     expect(toronto.fontPx).toBe(68);
+    expect(toronto.lines[1].startsWith('—')).toBe(false);
+    // Em-dash wrap preference: keep '—' attached to line 1 on future_city too.
+    const fcGoal = fitDashText('1 helper colony left — follow ➤ Colony!', 980, measure, DASH_TEXT_PX);
+    expect(fcGoal.overflow).toBe(false);
+    expect(fcGoal.lines).toHaveLength(2);
+    expect(fcGoal.lines[1].startsWith('—')).toBe(false);
     // >= +25% increase over previous single-line ~48 px fit (68 / 48 = +41.7%)
     expect(toronto.fontPx / 48).toBeGreaterThanOrEqual(1.25);
+
+    // Zero-allocation scratch path returns the exact scratch object.
+    const scratch = createGoalTargetScratch();
+    const bus = new EventBus();
+    const session = new WorldSession(bus);
+    session.loadCartridge(PLAYABLE_CARTRIDGES.world_1, createDefaultSave(), 'ARCADE');
+    const out = nextGoal(session, 0, null, null, scratch);
+    expect(out).toBe(scratch);
+    expect(out?.kind).toBe('colony');
 
     const longGoals = [
       'Stelle 10 Kolonien wieder her — schrubbe die leuchtenden Ringe und fädle durch die Gassen!',

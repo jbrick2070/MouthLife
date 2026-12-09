@@ -58,10 +58,17 @@ export function headRelativePan(
  * Tracks approaching S. mutans germs using successive distances to HYDRA-1, with enter/exit
  * hysteresis, stun reset, nearest-germ selection among competing approaches, and a group cooldown.
  */
+interface TrackEntry {
+  dist: number;
+  cued: boolean;
+  seenGen: number;
+}
+
 export class GermApproachTracker {
   private readonly cfg: GermApproachConfig;
-  private readonly prevDist = new Map<number, number>();
-  private readonly cued = new Set<number>();
+  private readonly entries = new Map<number, TrackEntry>();
+  private readonly pruneIds: number[] = [];
+  private seenGen = 0;
   private cooldownRemaining = 0;
 
   constructor(config: Partial<GermApproachConfig> = {}) {
@@ -70,8 +77,9 @@ export class GermApproachTracker {
 
   /** Clears all approach history and cooldown (pause, blur, exit, return, city remount). */
   reset(): void {
-    this.prevDist.clear();
-    this.cued.clear();
+    this.entries.clear();
+    this.pruneIds.length = 0;
+    this.seenGen = 0;
     this.cooldownRemaining = 0;
   }
 
@@ -82,6 +90,7 @@ export class GermApproachTracker {
   /**
    * Advances one sim step (`dt` seconds). Returns a cue for the nearest closing, unstunned,
    * currently armed germ within `enterDist` when the global cooldown is ready, or `null`.
+   * Zero steady-state allocations per sim step.
    */
   update(
     dt: number,
@@ -95,51 +104,62 @@ export class GermApproachTracker {
       this.cooldownRemaining = Math.max(0, this.cooldownRemaining - dt);
     }
 
-    const seen = new Set<number>();
-    let best: { germ: GermLike; dist: number } | null = null;
+    const gen = ++this.seenGen;
+    let bestGerm: GermLike | null = null;
+    let bestEntry: TrackEntry | null = null;
+    let bestDist = Infinity;
 
-    for (const g of germs) {
-      seen.add(g.id);
+    for (let i = 0; i < germs.length; i++) {
+      const g = germs[i];
       if (g.stunRemaining > 0) {
         // A stunned germ is harmless and re-arms once it recovers.
-        this.prevDist.delete(g.id);
-        this.cued.delete(g.id);
+        this.entries.delete(g.id);
         continue;
       }
       const dist = Math.hypot(g.pos.x - probePos.x, g.pos.z - probePos.z);
-      const prev = this.prevDist.get(g.id);
-      this.prevDist.set(g.id, dist);
+      let entry = this.entries.get(g.id);
+      if (!entry) {
+        entry = { dist, cued: false, seenGen: gen };
+        this.entries.set(g.id, entry);
+        continue;
+      }
+      const prev = entry.dist;
+      entry.dist = dist;
+      entry.seenGen = gen;
 
       if (dist >= this.cfg.exitDist) {
-        this.cued.delete(g.id);
+        entry.cued = false;
       }
 
-      if (prev === undefined || this.cued.has(g.id)) continue;
+      if (entry.cued) continue;
       if (dist > this.cfg.enterDist || dist < 1e-4) continue;
       const closingSpeed = (prev - dist) / dt;
       if (closingSpeed < this.cfg.minClosingSpeed) continue;
 
-      if (!best || dist < best.dist - 1e-9 || (Math.abs(dist - best.dist) <= 1e-9 && g.id < best.germ.id)) {
-        best = { germ: g, dist };
+      if (!bestGerm || dist < bestDist - 1e-9 || (Math.abs(dist - bestDist) <= 1e-9 && g.id < bestGerm.id)) {
+        bestGerm = g;
+        bestEntry = entry;
+        bestDist = dist;
       }
     }
 
-    // Prune popped / removed germs so stale IDs never linger.
-    for (const id of this.prevDist.keys()) {
-      if (!seen.has(id)) {
-        this.prevDist.delete(id);
-        this.cued.delete(id);
-      }
+    // Prune popped / removed germs without allocating a Set or iterator array.
+    if (this.entries.size > germs.length) {
+      this.pruneIds.length = 0;
+      this.entries.forEach((entry, id) => {
+        if (entry.seenGen !== gen) this.pruneIds.push(id);
+      });
+      for (let i = 0; i < this.pruneIds.length; i++) this.entries.delete(this.pruneIds[i]);
     }
 
-    if (!best || this.cooldownRemaining > 0) return null;
+    if (!bestGerm || !bestEntry || this.cooldownRemaining > 0) return null;
 
-    this.cued.add(best.germ.id);
+    bestEntry.cued = true;
     this.cooldownRemaining = this.cfg.cooldownSec;
     return {
-      germId: best.germ.id,
-      dist: best.dist,
-      pan: headRelativePan(listenerPos, best.germ.pos, headRight),
+      germId: bestGerm.id,
+      dist: bestDist,
+      pan: headRelativePan(listenerPos, bestGerm.pos, headRight),
     };
   }
 }

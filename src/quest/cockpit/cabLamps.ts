@@ -53,7 +53,7 @@ export const LAMPS = {
   /** G4.2: five synergy lights along the right half of the binnacle's top edge (zero extra draws). */
   synergy: { radius: 0.0065, startX: 0.095, spacing: 0.032, liftY: 0.0055, z: 0.002 },
   /** G4.3: binnacle goal needle at top-centre of the goal card bezel (embedded in emissive mesh: 0 draws). */
-  needle: { liftY: 0.024, z: 0.008, tipLen: 0.02, tailLen: 0.012, wingX: 0.013, notchY: -0.003, timeConstantSec: 0.06 },
+  needle: { liftY: 0.027, z: 0.009, tipLen: 0.021, tailLen: 0.012, wingX: 0.0135, notchY: -0.003, timeConstantSec: 0.06 },
 } as const;
 
 /** The halos' diameters from the calibrated eye, degrees (the guard is 4°; syn stays tight so 12 halos stay < 1% at closest lean). */
@@ -97,6 +97,7 @@ export const LAMP_COLORS = {
   synLow: 0x2dd4bf,
   synMid: 0x5eead4,
   synMax: 0xfacc15,
+  needle: 0xa7f3d0,
   socket: 0x1e3a5c,
 } as const;
 
@@ -632,7 +633,7 @@ export class CabLamps {
     } else if (this.needleTargetRad === null) {
       this.needleHasAngle = false;
     }
-    const needleHex = this.needleNearlySealed ? LAMP_COLORS.gold : LAMP_COLORS.star;
+    const needleHex = this.needleNearlySealed ? LAMP_COLORS.gold : LAMP_COLORS.needle;
     if (showNeedle !== this.needleLastVisible || (showNeedle && Math.abs(this.needleShownRad - this.needleLastAngle) > 1e-5)) {
       this.needleLastVisible = showNeedle;
       this.needleLastAngle = this.needleShownRad;
@@ -711,7 +712,7 @@ export class CabLamps {
         targetRad: this.needleTargetRad,
         shownRad: this.needleShownRad,
         nearlySealed: this.needleNearlySealed,
-        colorHex: this.needleNearlySealed ? LAMP_COLORS.gold : LAMP_COLORS.star,
+        colorHex: this.needleNearlySealed ? LAMP_COLORS.gold : LAMP_COLORS.needle,
         pivotCab: this.needlePivot.clone(),
         tipCab,
       },

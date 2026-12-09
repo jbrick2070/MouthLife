@@ -14,7 +14,7 @@ import { HYDRA_COLORS } from '../engine/render/EntityBatchRenderer';
 import { findNearestZipMouth, sampleTerrainHeight } from '../engine/physics/CollisionSystem';
 import { uiTranslator } from '../i18n/uiTranslator';
 import { cityChoice, cityChoices } from './cities';
-import { CellFlag, type AABB2D } from '../engine/types';
+import { CellFlag, type AABB2D, type AppMode } from '../engine/types';
 import type { WorldSession } from '../engine/sim/WorldSession';
 import { CabMotion, type CabArrival } from './cockpit/cabMotion';
 import { CabShell, DASH_SHELF, type GlassMode } from './cockpit/CabShell';
@@ -55,8 +55,8 @@ import {
   type TableCalibration,
   type Vec3,
 } from './rig';
-import { CabAudioController, createQuestSoundEngine } from './cabAudio';
-import { DirtyPatchCache, nextGoal, type GoalTarget } from './guide';
+import { CabAudioController, createQuestSoundEngine, type CabAudioStepInput } from './cabAudio';
+import { createGoalTargetScratch, DirtyPatchCache, nextGoal, type GoalTarget } from './guide';
 import { ScrubFeel } from './scrubFeel';
 import { scrubFleckBurst } from './stage/bursts';
 import { exitedStatus, RecenterFade, reentryView, SessionLife, sessionLifeSnapshot, type SessionLifeSnapshot, type SessionVisibility } from './sessionLife';
@@ -653,6 +653,20 @@ const dirtyCache = new DirtyPatchCache();
 let dirtyCacheDistrictCursor = 0;
 let lastGoal: GoalTarget | null = null;
 let lastGoalBinId: number | null = null;
+/** Pre-allocated hot-loop scratch objects (zero per-frame/per-step heap allocations in drawFrame). */
+const goalTargetScratch = createGoalTargetScratch();
+const headRightScratch = { x: 1, y: 0, z: 0 };
+const audioStepScratch: CabAudioStepInput = {
+  dt: 0,
+  session: null as unknown as WorldSession,
+  mode: 'ARCADE' as AppMode,
+  brushEligible: false,
+  listenerPos: { x: 0, z: 0 },
+  headRight: headRightScratch,
+};
+/** Brief in-VR confirmation banner on the dash when muting/unmuting from the controller. */
+let muteNoticeText: string | null = null;
+let muteNoticeUntilMs = 0;
 const soundMuteBtn = document.getElementById('quest-sound-mute') as HTMLButtonElement | null;
 const musicVolInput = document.getElementById('quest-music-vol') as HTMLInputElement | null;
 const sfxVolInput = document.getElementById('quest-sfx-vol') as HTMLInputElement | null;
@@ -1472,7 +1486,7 @@ function readControllers(frame: XRFrame | null, space: XRReferenceSpace | null, 
   const rigWorld = rig.matrixWorld.elements;
   if (viewer) {
     out.head = headInCartridge(rigWorld, viewer.pose.transform.matrix);
-    out.headRight = headRightInCartridge(rigWorld, viewer.pose.transform.matrix);
+    out.headRight = headRightInCartridge(rigWorld, viewer.pose.transform.matrix, headRightScratch);
   }
   for (const source of session.inputSources) {
     if (!source.gamepad || source.gamepad.mapping !== 'xr-standard') continue;
@@ -1582,16 +1596,32 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     const cam = previewCam();
     if (!presenting) cam.updateMatrixWorld();
     const head = presenting ? pads.head : toVec(cam.getWorldPosition(eye));
-    const headRight: Vec3 = presenting
-      ? (pads.headRight ?? { x: -Math.sin(cab.heading), y: 0, z: Math.cos(cab.heading) })
-      : worldRightOf(cam.matrixWorld.elements);
+    let headRight: Vec3;
+    if (presenting) {
+      if (pads.headRight) {
+        headRight = pads.headRight;
+      } else {
+        headRightScratch.x = -Math.sin(cab.heading);
+        headRightScratch.y = 0;
+        headRightScratch.z = Math.cos(cab.heading);
+        headRight = headRightScratch;
+      }
+    } else {
+      headRight = worldRightOf(cam.matrixWorld.elements, headRightScratch);
+    }
     if (!calibPending) {
       clock.sample({ left: pads.left, right: pads.right, keys: keyboard.levels(), head, boardCentre, aim, flossAim, flossDest, cabHeading: cab.heading });
     }
     // View actions, once a frame: a snap turns the cab about the seat; Y (M) starts the map switch,
     // and from then on every held control must come back to rest before it acts.
     const acts = input.takeViewActions();
-    if (acts.mute) soundEngine.setMuted(!soundEngine.isMuted());
+    if (acts.mute) {
+      const nextMuted = !soundEngine.isMuted();
+      soundEngine.setMuted(nextMuted);
+      muteNoticeText = nextMuted ? 'Sound muted' : 'Sound on';
+      muteNoticeUntilMs = timeMs + 1500;
+      panelClock = PANEL_REFRESH_SEC;
+    }
     if (acts.snap !== 0 && inCab && !viewSwitch.switching) {
       cab.heading = wrapAngle(cab.heading + acts.snap * THREE.MathUtils.degToRad(cab.snapDeg));
       input.setCabHeading(cab.heading);
@@ -1639,14 +1669,13 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         cabAudio.beginStep();
         session.step(dt, cmd);
         const brushEligible = session.isRunning() && cmd.scrubHeld && session.probeZip === null;
-        const newlyCleaned = cabAudio.afterStep({
-          dt,
-          session,
-          mode: city.mode,
-          brushEligible,
-          listenerPos: head ?? session.probePos,
-          headRight,
-        });
+        audioStepScratch.dt = dt;
+        audioStepScratch.session = session;
+        audioStepScratch.mode = city.mode;
+        audioStepScratch.brushEligible = brushEligible;
+        audioStepScratch.listenerPos = head ?? session.probePos;
+        audioStepScratch.headRight = headRight;
+        const newlyCleaned = cabAudio.afterStep(audioStepScratch);
         // G4.2: bite envelope + throttled biofilm flecks flung backward off the brush head.
         if (scrubFeel.step(dt, brushEligible, newlyCleaned, reducedMotionQuery.matches)) {
           const groundY = sampleTerrainHeight(city.cartridge, session.probePos.x, session.probePos.z);
@@ -1712,7 +1741,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       if (inCab) seatCab(city, frameDt);
       if (inCab) syncBeacons();
       if (inCab) {
-        lastGoal = nextGoal(city.session, cab.heading, dirtyCache, lastGoalBinId);
+        lastGoal = nextGoal(city.session, cab.heading, dirtyCache, lastGoalBinId, goalTargetScratch);
         lastGoalBinId = lastGoal?.kind === 'dirt' ? (lastGoal.binId ?? null) : null;
         shell.lamps.setGoalNeedle(lastGoal ? lastGoal.relBearingRad : null, lastGoal?.nearlySealed ?? false);
         shell.lamps.setSpeedCapped(input.speedCapped);
@@ -1747,7 +1776,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           dirtyCacheDistrictCursor = (dirtyCacheDistrictCursor + 1) % nDist;
         }
         const rawModel = panelModel(city.session, city.mode, t);
-        const notice = life.pauseNotice;
+        if (muteNoticeText && timeMs >= muteNoticeUntilMs) muteNoticeText = null;
+        const notice = life.pauseNotice ?? muteNoticeText;
         const model = notice ? { ...rawModel, goal: t(notice), goalEnglish: notice } : rawModel;
         if (inCab) {
           // The gauges the dash draws, and the jewels that mirror them (G1.4 + G4.2 synergy): one read of the sim.

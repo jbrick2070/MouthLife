@@ -51,6 +51,7 @@ export interface DirtyPatchTarget {
  * membership; individual districts are refreshed in bounded O(district paintable cells) ticks.
  */
 export class DirtyPatchCache {
+  private readonly patchScratch: DirtyPatchTarget = { binId: -1, x: 0, z: 0, dirtyCells: 0 };
   private binsByDistrict: CoarseBin[][] = [];
   private ready: boolean[] = [];
 
@@ -141,11 +142,13 @@ export class DirtyPatchCache {
    * Returns the nearest dirty paintable coarse bin in `districtIdx` to `from`, with stable tie-break
    * by smaller `binId` and mild hysteresis when `prevBinId` is still dirty.
    * Returns `undefined` if `districtIdx` is not ready yet, or `null` if no dirty paintable cells exist.
+   * Pass `out` to avoid per-frame allocations in the cab hot loop.
    */
   nearestDirtyPatch(
     districtIdx: number,
     from: { readonly x: number; readonly z: number },
     prevBinId: number | null = null,
+    out?: { binId: number; x: number; z: number; dirtyCells: number },
   ): DirtyPatchTarget | null | undefined {
     if (!this.isReady(districtIdx)) return undefined;
     const bins = this.binsByDistrict[districtIdx];
@@ -174,30 +177,62 @@ export class DirtyPatchCache {
     if (prev && prevDist <= bestDist + DIRTY_BIN_HYSTERESIS) {
       best = prev;
     }
+    if (out) {
+      out.binId = best.id;
+      out.x = best.cx;
+      out.z = best.cz;
+      out.dirtyCells = best.dirtyCount;
+      return out;
+    }
     return { binId: best.id, x: best.cx, z: best.cz, dirtyCells: best.dirtyCount };
+  }
+
+  /** Reuses an internal scratch object for zero-allocation queries inside `nextGoal`. */
+  nearestDirtyPatchScratch(
+    districtIdx: number,
+    from: { readonly x: number; readonly z: number },
+    prevBinId: number | null = null,
+  ): DirtyPatchTarget | null | undefined {
+    return this.nearestDirtyPatch(districtIdx, from, prevBinId, this.patchScratch as { binId: number; x: number; z: number; dirtyCells: number });
   }
 }
 
 export type GoalTargetKind = 'colony' | 'dirt' | 'district';
 
 export interface GoalTarget {
-  readonly kind: GoalTargetKind;
+  kind: GoalTargetKind;
   /** Target world X (cartridge units). */
-  readonly x: number;
+  x: number;
   /** Target world Z (cartridge units). */
-  readonly z: number;
+  z: number;
   /** World bearing from probe to target (`atan2(dz, dx)`, sim convention). */
-  readonly worldBearingRad: number;
+  worldBearingRad: number;
   /** Cab-relative bearing in (-pi, pi]: 0 = ahead, +pi/2 = right, -pi/2 = left, pi = behind. */
-  readonly relBearingRad: number;
+  relBearingRad: number;
   /** True when the current unsealed district is within 3% of DISTRICT_SEAL_CLEAN_RATIO. */
-  readonly nearlySealed: boolean;
-  readonly districtIdx: number;
-  readonly siteId?: string;
-  readonly binId?: number;
+  nearlySealed: boolean;
+  districtIdx: number;
+  siteId?: string;
+  binId?: number;
 }
 
-function makeTarget(
+/** Allocates a reusable GoalTarget scratch object for zero-allocation cab frames. */
+export function createGoalTargetScratch(): GoalTarget {
+  return {
+    kind: 'colony',
+    x: 0,
+    z: 0,
+    worldBearingRad: 0,
+    relBearingRad: 0,
+    nearlySealed: false,
+    districtIdx: 0,
+    siteId: undefined,
+    binId: undefined,
+  };
+}
+
+function writeTarget(
+  out: GoalTarget | undefined,
   kind: GoalTargetKind,
   x: number,
   z: number,
@@ -205,11 +240,24 @@ function makeTarget(
   cabHeading: number,
   nearlySealed: boolean,
   districtIdx: number,
-  extra: { siteId?: string; binId?: number } = {},
+  siteId: string | undefined,
+  binId: number | undefined,
 ): GoalTarget {
   const worldBearingRad = Math.atan2(z - probePos.z, x - probePos.x);
   const relBearingRad = wrapAngle(worldBearingRad - cabHeading);
-  return { kind, x, z, worldBearingRad, relBearingRad, nearlySealed, districtIdx, ...extra };
+  if (out) {
+    out.kind = kind;
+    out.x = x;
+    out.z = z;
+    out.worldBearingRad = worldBearingRad;
+    out.relBearingRad = relBearingRad;
+    out.nearlySealed = nearlySealed;
+    out.districtIdx = districtIdx;
+    out.siteId = siteId;
+    out.binId = binId;
+    return out;
+  }
+  return { kind, x, z, worldBearingRad, relBearingRad, nearlySealed, districtIdx, siteId, binId };
 }
 
 /**
@@ -219,17 +267,26 @@ function makeTarget(
  *   3. A defined point in the nearest other unsealed district;
  *   4. `null` once every district is sealed.
  * Cab-relative bearing depends ONLY on world bearing and `cabHeading` (invariant to viewer head yaw).
+ * Pass a pre-allocated `out` scratch target to run with zero heap allocations per frame.
  */
 export function nextGoal(
   session: Pick<WorldSession, 'cartridge' | 'probePos' | 'sites' | 'sealedDistricts' | 'grid'>,
   cabHeading: number,
   dirtyCache: DirtyPatchCache | null,
   prevBinId: number | null = null,
+  out?: GoalTarget,
 ): GoalTarget | null {
   const districts = session.cartridge.districts;
-  if (districts.length === 0) return null;
+  const distCount = districts.length;
+  if (distCount === 0) return null;
   const sealed = session.sealedDistricts;
-  const anyUnsealed = districts.some((_d, i) => !sealed[i]);
+  let anyUnsealed = false;
+  for (let i = 0; i < distCount; i++) {
+    if (!sealed[i]) {
+      anyUnsealed = true;
+      break;
+    }
+  }
   if (!anyUnsealed) return null;
 
   const probe = session.probePos;
@@ -240,58 +297,65 @@ export function nextGoal(
 
   if (hereUnsealed) {
     // 1. Nearest open colony in the current unsealed district.
-    let bestSite: { id: string; x: number; z: number; dist: number } | null = null;
+    let bestSiteId: string | undefined;
+    let bestSiteX = 0;
+    let bestSiteZ = 0;
+    let bestSiteDist = Infinity;
     for (let i = 0; i < session.sites.length; i++) {
       const s = session.sites[i];
       if (s.restored || s.districtIdx !== here) continue;
       const dist = Math.hypot(s.pos.x - probe.x, s.pos.z - probe.z);
       if (
-        !bestSite ||
-        dist < bestSite.dist - 1e-6 ||
-        (Math.abs(dist - bestSite.dist) <= 1e-6 && s.id.localeCompare(bestSite.id) < 0)
+        bestSiteId === undefined ||
+        dist < bestSiteDist - 1e-6 ||
+        (Math.abs(dist - bestSiteDist) <= 1e-6 && s.id.localeCompare(bestSiteId) < 0)
       ) {
-        bestSite = { id: s.id, x: s.pos.x, z: s.pos.z, dist };
+        bestSiteId = s.id;
+        bestSiteX = s.pos.x;
+        bestSiteZ = s.pos.z;
+        bestSiteDist = dist;
       }
     }
-    if (bestSite) {
-      return makeTarget('colony', bestSite.x, bestSite.z, probe, cabHeading, nearlySealed, here, {
-        siteId: bestSite.id,
-      });
+    if (bestSiteId !== undefined) {
+      return writeTarget(out, 'colony', bestSiteX, bestSiteZ, probe, cabHeading, nearlySealed, here, bestSiteId, undefined);
     }
 
     // 2. Nearest dirty paintable patch in the current unsealed district.
     if (!dirtyCache) return null;
-    const patch = dirtyCache.nearestDirtyPatch(here, probe, prevBinId);
+    const patch = dirtyCache.nearestDirtyPatchScratch(here, probe, prevBinId);
     if (patch === undefined) return null; // deferred search not ready yet: hide needle, keep cleanup line
     if (patch !== null) {
-      return makeTarget('dirt', patch.x, patch.z, probe, cabHeading, nearlySealed, here, {
-        binId: patch.binId,
-      });
+      return writeTarget(out, 'dirt', patch.x, patch.z, probe, cabHeading, nearlySealed, here, undefined, patch.binId);
     }
   }
 
   // 3. A defined point in the nearest other unsealed district.
-  let bestDistTarget: { districtIdx: number; x: number; z: number; dist: number } | null = null;
-  for (let di = 0; di < districts.length; di++) {
+  let bestDistrictIdx = -1;
+  let bestDistrictX = 0;
+  let bestDistrictZ = 0;
+  let bestDistrictDist = Infinity;
+  for (let di = 0; di < distCount; di++) {
     if (sealed[di] || di === here) continue;
     // Defined point for district `di`: nearest open colony in `di`, else nearest dirty bin, else bounds centre.
-    let tx: number | null = null;
-    let tz: number | null = null;
+    let hasTx = false;
+    let tx = 0;
+    let tz = 0;
     let siteBestDist = Infinity;
     let siteBestId = '';
     for (let i = 0; i < session.sites.length; i++) {
       const s = session.sites[i];
       if (s.restored || s.districtIdx !== di) continue;
       const d = Math.hypot(s.pos.x - probe.x, s.pos.z - probe.z);
-      if (d < siteBestDist - 1e-6 || (Math.abs(d - siteBestDist) <= 1e-6 && s.id.localeCompare(siteBestId) < 0)) {
+      if (!hasTx || d < siteBestDist - 1e-6 || (Math.abs(d - siteBestDist) <= 1e-6 && s.id.localeCompare(siteBestId) < 0)) {
+        hasTx = true;
         siteBestDist = d;
         siteBestId = s.id;
         tx = s.pos.x;
         tz = s.pos.z;
       }
     }
-    if (tx === null || tz === null) {
-      const patch = dirtyCache?.nearestDirtyPatch(di, probe, null);
+    if (!hasTx) {
+      const patch = dirtyCache?.nearestDirtyPatchScratch(di, probe, null);
       if (patch) {
         tx = patch.x;
         tz = patch.z;
@@ -303,14 +367,17 @@ export function nextGoal(
     }
     const dist = Math.hypot(tx - probe.x, tz - probe.z);
     if (
-      !bestDistTarget ||
-      dist < bestDistTarget.dist - 1e-6 ||
-      (Math.abs(dist - bestDistTarget.dist) <= 1e-6 && di < bestDistTarget.districtIdx)
+      bestDistrictIdx < 0 ||
+      dist < bestDistrictDist - 1e-6 ||
+      (Math.abs(dist - bestDistrictDist) <= 1e-6 && di < bestDistrictIdx)
     ) {
-      bestDistTarget = { districtIdx: di, x: tx, z: tz, dist };
+      bestDistrictIdx = di;
+      bestDistrictX = tx;
+      bestDistrictZ = tz;
+      bestDistrictDist = dist;
     }
   }
 
-  if (!bestDistTarget) return null;
-  return makeTarget('district', bestDistTarget.x, bestDistTarget.z, probe, cabHeading, false, bestDistTarget.districtIdx);
+  if (bestDistrictIdx < 0) return null;
+  return writeTarget(out, 'district', bestDistrictX, bestDistrictZ, probe, cabHeading, false, bestDistrictIdx, undefined, undefined);
 }

@@ -287,21 +287,42 @@ describe('G4.1 CabAudioController: real WorldSession scrub, events, and remount 
 });
 
 describe('G4.1 GermApproachTracker: approach, head-yaw pan, retreat, stun, competing germs, cooldown, re-arm', () => {
-  it('reverses stereo pan sign when head yaw reverses while cab and germ stay fixed', () => {
+  it('reverses stereo pan sign when head yaw reverses while cab and germ stay fixed (with absolute head-right sign checks)', () => {
     const listener = { x: 20, z: 16 };
     const germWest = { x: 17, z: 16 };
-    // Facing north (-z): head right is east (+x) -> west germ is left (-1).
-    expect(headRelativePan(listener, germWest, { x: 1, y: 0, z: 0 })).toBeCloseTo(-1, 6);
-    // Head rotated 180° (facing south +z): head right is west (-x) -> west germ is right (+1).
-    expect(headRelativePan(listener, germWest, { x: -1, y: 0, z: 0 })).toBeCloseTo(1, 6);
 
-    // Also verify headRightInCartridge through a rotated rig and viewer pose.
-    const rig = new THREE.Matrix4().makeRotationY(Math.PI / 2); // rig rotated 90° CCW
-    const viewerForward = new THREE.Matrix4().identity();
-    const viewerReversed = new THREE.Matrix4().makeRotationY(Math.PI);
-    const r1 = headRightInCartridge(rig.elements, viewerForward.elements);
-    const r2 = headRightInCartridge(rig.elements, viewerReversed.elements);
-    expect(r1.x * r2.x + r1.z * r2.z).toBeCloseTo(-1, 6);
+    // Absolute headRightInCartridge orientation checks:
+    // 1. Identity rig + identity viewer (facing -Z) -> right is +X (1, 0, 0).
+    const identity = new THREE.Matrix4().identity();
+    const rightId = headRightInCartridge(identity.elements, identity.elements);
+    expect(rightId.x).toBeCloseTo(1, 6);
+    expect(rightId.y).toBeCloseTo(0, 6);
+    expect(rightId.z).toBeCloseTo(0, 6);
+
+    // 2. Identity rig + viewer rotated +90 deg CCW around Y (facing west -X) -> right is north (0, 0, -1).
+    const viewerWest = new THREE.Matrix4().makeRotationY(Math.PI / 2);
+    const rightWest = headRightInCartridge(identity.elements, viewerWest.elements);
+    expect(rightWest.x).toBeCloseTo(0, 6);
+    expect(rightWest.y).toBeCloseTo(0, 6);
+    expect(rightWest.z).toBeCloseTo(-1, 6);
+
+    // 3. Identity rig + viewer rotated 180 deg (facing south +Z) -> right is west (-1, 0, 0).
+    const viewerSouth = new THREE.Matrix4().makeRotationY(Math.PI);
+    const rightSouth = headRightInCartridge(identity.elements, viewerSouth.elements);
+    expect(rightSouth.x).toBeCloseTo(-1, 6);
+    expect(rightSouth.z).toBeCloseTo(0, 6);
+
+    // Drive pan reversal from the real headRightInCartridge vectors:
+    // Facing north (-Z, right = +X) -> west germ is left (-1); facing south (+Z, right = -X) -> west germ is right (+1).
+    expect(headRelativePan(listener, germWest, rightId)).toBeCloseTo(-1, 6);
+    expect(headRelativePan(listener, germWest, rightSouth)).toBeCloseTo(1, 6);
+
+    // Rotated rig (90 deg CCW) with forward vs 180-deg reversed viewer pose.
+    const rig = new THREE.Matrix4().makeRotationY(Math.PI / 2);
+    const r1 = headRightInCartridge(rig.elements, identity.elements);
+    const r2 = headRightInCartridge(rig.elements, viewerSouth.elements);
+    expect(r1.z).toBeCloseTo(-1, 6);
+    expect(r2.z).toBeCloseTo(1, 6);
   });
 
   it('covers approach, hysteresis retreat, stun re-arm, competing germs, and global cooldown', () => {
@@ -490,11 +511,15 @@ describe('G4.1 Real SoundEngine integration: live-run gate, hidden-doc XR, real 
     expect(engine.getDebugInfo().hidden).toBe(true);
     expect(engine.getDebugInfo().sequencerRunning).toBe(false);
 
-    // Refused requestSession: suspends context and stays silent.
+    // Refused requestSession: suspends context once, then repeated idle setLive(false) is strictly idempotent.
     life.onStartFailed();
     syncLive();
-    expect(contexts[0].suspend).toHaveBeenCalled();
+    const suspendsAfterRefusal = contexts[0].suspend.mock.calls.length;
+    expect(suspendsAfterRefusal).toBe(1);
     expect(engine.getDebugInfo().hidden).toBe(true);
+    syncLive();
+    syncLive();
+    expect(contexts[0].suspend.mock.calls.length).toBe(suspendsAfterRefusal);
 
     // Successful entry + visible posed frame while document.visibilityState === 'hidden':
     ctrl.unlockOnGesture();
@@ -526,12 +551,14 @@ describe('G4.1 Real SoundEngine integration: live-run gate, hidden-doc XR, real 
         parentSucroseId: 's',
       });
     };
-    // Head facing north -> right = +X -> west germ gives negative pan on real StereoPannerNode.
+    // Head facing north -> real headRightInCartridge(identity, identity) = +X -> west germ gives negative pan.
+    const rigMat = new THREE.Matrix4().identity();
+    const headNorth = headRightInCartridge(rigMat.elements, new THREE.Matrix4().identity().elements);
     placeGerm(probe.x - 4.2);
-    ctrl.afterStep({ dt: 0.1, session, mode: 'ARCADE', brushEligible: false, listenerPos: probe, headRight: { x: 1, y: 0, z: 0 } });
+    ctrl.afterStep({ dt: 0.1, session, mode: 'ARCADE', brushEligible: false, listenerPos: probe, headRight: headNorth });
     placeGerm(probe.x - 3.6);
     const pannersBefore1 = ctx.panners.length;
-    ctrl.afterStep({ dt: 0.1, session, mode: 'ARCADE', brushEligible: false, listenerPos: probe, headRight: { x: 1, y: 0, z: 0 } });
+    ctrl.afterStep({ dt: 0.1, session, mode: 'ARCADE', brushEligible: false, listenerPos: probe, headRight: headNorth });
     expect(ctx.panners.length).toBe(pannersBefore1 + 1);
     const panNorth = ctx.panners[ctx.panners.length - 1].pan.value;
     expect(panNorth).toBeLessThan(-0.9);

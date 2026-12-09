@@ -26,7 +26,7 @@ import { GermApproachTracker, type GermApproachConfig } from './germApproach';
 import type { Vec3 } from './rig';
 import { memoryStorage, pageStorage, prefixedStorage } from './save';
 
-/** Starting Quest levels (g4-brief.md §8): master 0.6, music 0.35, SFX ≤ 0.7 (engine default 0.64). */
+/** Starting Quest levels (g4-brief.md §8): master 0.6, music 0.35, SFX 0.64 (engine default, already below the 0.7 cap). */
 export const QUEST_AUDIO_DEFAULTS = {
   masterGain: 0.6,
   musicVolume: 0.35,
@@ -187,6 +187,7 @@ export class CabAudioController {
   readonly sound: CabSound;
   readonly germTracker: GermApproachTracker;
   private live = false;
+  private needsPark = false;
   private unsubs: Array<() => void> = [];
   private stepNewlyCleaned = 0;
   private lastSynergyRank = -1;
@@ -209,21 +210,25 @@ export class CabAudioController {
 
   /**
    * Synchronously unlocks Web Audio inside the trusted Enter VR / Passthrough click before the first
-   * `await`. Playback stays gated (`appBackgrounded = true`) until `setLive(true)` opens the gate.
+   * `await`. Playback stays gated (`appBackgrounded = true`) until `setLive(true)` opens the gate;
+   * marks `needsPark` so a refused entry immediately re-parks the unlocked context.
    */
   unlockOnGesture(): void {
+    this.needsPark = true;
     this.sound.unlockOnGesture();
   }
 
   /**
-   * Single live-run gate (`life.isPresenting && !life.isPaused`).
-   * Every transition stops scrub, discards pending step cues, and resets germ approach history so
-   * nothing queued before or during a pause/blur/exit/refused re-entry ever replays on return.
+   * Single live-run gate (`life.isPresenting && !life.isPaused`), idempotent on steady-state calls.
+   * Every active transition (or post-unlock park on refused entry) stops scrub, discards pending
+   * step cues, and resets germ approach history so nothing queued ever replays on return.
    */
   setLive(live: boolean): void {
     const changed = live !== this.live;
     this.live = live;
     if (!live) {
+      if (!changed && !this.needsPark) return;
+      this.needsPark = false;
       this.stepNewlyCleaned = 0;
       this.germTracker.reset();
       this.sound.stopScrub();
@@ -232,6 +237,7 @@ export class CabAudioController {
       return;
     }
     if (changed) {
+      this.needsPark = true;
       this.stepNewlyCleaned = 0;
       this.germTracker.reset();
       this.sound.setPaused(false);

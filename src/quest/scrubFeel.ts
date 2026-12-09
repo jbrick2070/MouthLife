@@ -7,7 +7,7 @@
 // - Scrub fleck throttle (<= 6 flecks/s while `bite > 0.3`), tracked in an isolated counter.
 // - Five synergy display thresholds derived directly from imported SYNERGY_MIN and SYNERGY_MAX.
 
-import { CELL_SIZE, CLEAN_THRESHOLD, SYNERGY_MAX, SYNERGY_MIN } from '../config/gameConfig';
+import { CELL_SIZE, CLEAN_THRESHOLD, SYNERGY_MAX, SYNERGY_MIN, SYNERGY_STEP } from '../config/gameConfig';
 import { CellFlag } from '../engine/types';
 
 /** Tuft rest offsets in HYDRA-1 probe-local coordinates (matches EntityBatchRenderer.ts:619-622). */
@@ -64,7 +64,7 @@ export function sampleTuftLoads(
   const cos = Math.cos(probeFacingRad);
   const sin = Math.sin(probeFacingRad);
   const invCell = 1 / CELL_SIZE;
-  // Float32Array stores CLEAN_THRESHOLD (0.15) as fround(0.15) = 0.15000000596; compare in float32.
+  // Float32Array stores CLEAN_THRESHOLD (0.10) as fround(0.10) = 0.10000000149; compare in float32.
   const cleanThresh = Math.fround(CLEAN_THRESHOLD);
   const span = Math.max(1e-4, TUFT_FULL_LOAD_DENSITY - cleanThresh);
 
@@ -156,18 +156,17 @@ export function leverRattleRad(bite: number, nowSec: number, scrubbing: boolean,
 }
 
 /**
- * Five synergy hood-light thresholds derived over imported SYNERGY_MIN (1.0) and SYNERGY_MAX (3.0):
- * 0 lights at SYNERGY_MIN (or continuous brush-only), 1 light on the first productive tool switch
- * (1.25x), scaling through 3 lights at 2.0x and 5 lights at SYNERGY_MAX (3.0x).
+ * Five synergy hood-light thresholds derived directly from imported SYNERGY_MIN (1.0), SYNERGY_STEP (0.25),
+ * and SYNERGY_MAX (3.0): 0 lights at SYNERGY_MIN (or brush-only), 1 on the first switch (1.25x),
+ * 2 at 1.5x (rank 1), 3 at 2.0x (rank 2), 4 at 2.5x (rank 3), and 5 at SYNERGY_MAX (3.0x, rank 4).
  */
 export const SYNERGY_LIGHT_COUNT = 5;
-const SYNERGY_SPAN = SYNERGY_MAX - SYNERGY_MIN;
 export const SYNERGY_LIGHT_THRESHOLDS: readonly number[] = [
-  SYNERGY_MIN + SYNERGY_SPAN * 0.125, // 1.25x
-  SYNERGY_MIN + SYNERGY_SPAN * 0.325, // 1.65x
-  SYNERGY_MIN + SYNERGY_SPAN * 0.5,   // 2.00x
-  SYNERGY_MIN + SYNERGY_SPAN * 0.75,  // 2.50x
-  SYNERGY_MIN + SYNERGY_SPAN * 0.975, // 2.95x
+  SYNERGY_MIN + SYNERGY_STEP,     // 1.25x (first tool switch)
+  SYNERGY_MIN + SYNERGY_STEP * 2, // 1.50x (aligns with synergy chime rank 1)
+  SYNERGY_MIN + SYNERGY_STEP * 4, // 2.00x (aligns with synergy chime rank 2)
+  SYNERGY_MIN + SYNERGY_STEP * 6, // 2.50x (aligns with synergy chime rank 3)
+  SYNERGY_MAX,                    // 3.00x (aligns with synergy chime rank 4)
 ];
 
 /** Number of synergy hood lights lit (0..5) for the sim's synergy multiplier. */
@@ -219,7 +218,8 @@ export class ScrubFeel {
     if (this.fleckCooldown > 0) {
       this.fleckCooldown = Math.max(0, this.fleckCooldown - dt);
     }
-    if (!reducedMotion && scrubbing && this.biteLevel > SCRUB_FLECK_MIN_BITE && this.fleckCooldown <= 1e-9) {
+    // Gate on `biting` (newlyCleaned > 0) as well as bite > 0.3 so a clean pass during the release tail never emits a fleck.
+    if (!reducedMotion && biting && this.biteLevel > SCRUB_FLECK_MIN_BITE && this.fleckCooldown <= 1e-9) {
       this.fleckCooldown = SCRUB_FLECK_INTERVAL_SEC;
       this.emittedFlecks++;
       return true;

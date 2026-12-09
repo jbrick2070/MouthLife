@@ -472,7 +472,13 @@ export class CabCloseUp {
   private sectorsMountedFor: WorldSession | null = null;
   private readonly ringSectorsAttr: THREE.InstancedBufferAttribute;
   private readonly columnMat: THREE.ShaderMaterial;
-  private readonly columnMeta: Array<{ siteId: string; x: number; y: number; z: number; width: number; height: number }> = [];
+  // Pre-allocated scratch buffers for zero-allocation column selection and drawnState inspection.
+  private readonly columnSiteIds: string[] = new Array<string>(COLUMN_CAP).fill('');
+  private readonly columnCoords = new Float32Array(COLUMN_CAP * 3);
+  private readonly columnCandIdx = new Int16Array(COLUMN_CAP);
+  private readonly columnCandDist = new Float32Array(COLUMN_CAP);
+  private columnDrawnWidth = 0;
+  private columnDrawnHeight = 0;
   private readonly ringSiteIds: string[] = [];
   private readonly fx: EntityInternals;
   private readonly table: { particleGeo: THREE.BufferGeometry; particleMat: THREE.Material | THREE.Material[]; tuftGeo: THREE.BufferGeometry };
@@ -654,7 +660,6 @@ export class CabCloseUp {
     this.domes.count = 0;
     this.rings.count = 0;
     this.columns.count = 0;
-    this.columnMeta.length = 0;
     this.ringSiteIds.length = 0;
     if (session) {
       this.sectorSampler.mount(session.grid, session.sites);
@@ -693,7 +698,6 @@ export class CabCloseUp {
       this.domes.visible = false;
       this.rings.count = 0;
       this.columns.count = 0;
-      this.columnMeta.length = 0;
       this.ringSiteIds.length = 0;
       this.resetTuftFeedback();
     }
@@ -757,7 +761,14 @@ export class CabCloseUp {
         this.ringSectorsAttr.getW(i),
       ] as [number, number, number, number],
     }));
-    const columns = this.columnMeta.map((c) => ({ ...c }));
+    const columns = Array.from({ length: this.columns.count }, (_v, i) => ({
+      siteId: this.columnSiteIds[i] ?? '',
+      x: this.columnCoords[i * 3],
+      y: this.columnCoords[i * 3 + 1],
+      z: this.columnCoords[i * 3 + 2],
+      width: this.columnDrawnWidth,
+      height: this.columnDrawnHeight,
+    }));
     const domeFades = Array.from({ length: this.domeDefs.length }, (_v, i) => this.domeFade.getX(i));
     return {
       rings,
@@ -786,19 +797,23 @@ export class CabCloseUp {
     if (this.tuftFeedbackEnabled && f.session.grid && f.session.probePos) {
       const scrubbing = f.scrubbing === true;
       const bite = scrubbing ? Math.max(0, Math.min(1, f.bite ?? 0)) : 0;
-      sampleTuftLoads(f.session.grid, f.session.probePos, f.session.probeFacingRad, scrubbing, this.tuftLoads);
-      this.tuftLoadedColor.setHex(f.cartridge.palette.matureBiofilmHex).multiplyScalar(0.55);
-      for (let i = 0; i < 21; i++) {
-        const load = this.tuftLoads[tuftGroupOf(i)];
-        this.tuftLoadAttr.setX(i, load);
-        this.tuftBaseColor.setHex(i % 3 === 1 ? 0x5eead4 : 0xf0fdfa);
-        if (load > 0) this.tuftBaseColor.lerp(this.tuftLoadedColor, load * 0.72);
-        this.fx.bristleTuftInst.setColorAt(i, this.tuftBaseColor);
+      if (scrubbing) {
+        sampleTuftLoads(f.session.grid, f.session.probePos, f.session.probeFacingRad, true, this.tuftLoads);
+        this.tuftLoadedColor.setHex(f.cartridge.palette.matureBiofilmHex).multiplyScalar(0.55);
+        for (let i = 0; i < 21; i++) {
+          const load = this.tuftLoads[tuftGroupOf(i)];
+          this.tuftLoadAttr.setX(i, load);
+          this.tuftBaseColor.setHex(i % 3 === 1 ? 0x5eead4 : 0xf0fdfa);
+          if (load > 0) this.tuftBaseColor.lerp(this.tuftLoadedColor, load * 0.72);
+          this.fx.bristleTuftInst.setColorAt(i, this.tuftBaseColor);
+        }
+        this.tuftLoadAttr.needsUpdate = true;
+        if (this.fx.bristleTuftInst.instanceColor) this.fx.bristleTuftInst.instanceColor.needsUpdate = true;
+        this.tuftTintDirty = true;
+        this.tuftFeedback.value.set(1, bite, f.reducedMotion ? 0 : f.nowSec, f.reducedMotion ? 1 : 0);
+      } else {
+        if (this.tuftTintDirty) this.resetTuftFeedback();
       }
-      this.tuftLoadAttr.needsUpdate = true;
-      if (this.fx.bristleTuftInst.instanceColor) this.fx.bristleTuftInst.instanceColor.needsUpdate = true;
-      this.tuftTintDirty = true;
-      this.tuftFeedback.value.set(1, bite, f.reducedMotion ? 0 : f.nowSec, f.reducedMotion ? 1 : 0);
     } else {
       this.resetTuftFeedback();
     }
@@ -845,6 +860,7 @@ export class CabCloseUp {
     if (n > 0) this.rings.computeBoundingSphere();
 
     // G4.3: soft vertical light columns over open colonies in the current unsealed district within 40 m.
+    // Zero per-frame heap allocations: maintain up to COLUMN_CAP (8) nearest sites in pre-allocated typed arrays.
     const hereDistrict =
       f.session.probePos && f.cartridge.districts?.length
         ? zoneIndexAt(f.session.probePos.x, f.session.probePos.z, f.cartridge.districts)
@@ -852,37 +868,73 @@ export class CabCloseUp {
     const maxDistUnits = COLUMN_MAX_DIST_M * unit;
     const colW = COLUMN_WIDTH_M * unit;
     const colH = COLUMN_HEIGHT_M * unit;
-    this.columnMeta.length = 0;
+    this.columnDrawnWidth = colW;
+    this.columnDrawnHeight = colH;
     if (this.columnsVisible && hereDistrict >= 0 && !f.session.sealedDistricts?.[hereDistrict]) {
-      // Collect candidates in current district within range, sorted nearest-first, capped at COLUMN_CAP (8).
-      const candidates: Array<{ site: (typeof sites)[number]; dist: number }> = [];
+      let candCount = 0;
       for (let si = 0; si < sites.length; si++) {
         const site = sites[si];
         if (site.restored || site.districtIdx !== hereDistrict) continue;
         const dist = Math.hypot(site.pos.x - f.eye.x, site.pos.z - f.eye.z);
         if (dist > maxDistUnits) continue;
-        candidates.push({ site, dist });
+        // Insertion-keep top COLUMN_CAP nearest sites (stable tie-break by site.id).
+        if (candCount < COLUMN_CAP) {
+          let pos = candCount++;
+          while (
+            pos > 0 &&
+            (dist < this.columnCandDist[pos - 1] - 1e-6 ||
+              (Math.abs(dist - this.columnCandDist[pos - 1]) <= 1e-6 &&
+                site.id.localeCompare(sites[this.columnCandIdx[pos - 1]].id) < 0))
+          ) {
+            this.columnCandIdx[pos] = this.columnCandIdx[pos - 1];
+            this.columnCandDist[pos] = this.columnCandDist[pos - 1];
+            pos--;
+          }
+          this.columnCandIdx[pos] = si;
+          this.columnCandDist[pos] = dist;
+        } else {
+          const last = COLUMN_CAP - 1;
+          if (
+            dist < this.columnCandDist[last] - 1e-6 ||
+            (Math.abs(dist - this.columnCandDist[last]) <= 1e-6 &&
+              site.id.localeCompare(sites[this.columnCandIdx[last]].id) < 0)
+          ) {
+            let pos = last;
+            while (
+              pos > 0 &&
+              (dist < this.columnCandDist[pos - 1] - 1e-6 ||
+                (Math.abs(dist - this.columnCandDist[pos - 1]) <= 1e-6 &&
+                  site.id.localeCompare(sites[this.columnCandIdx[pos - 1]].id) < 0))
+            ) {
+              this.columnCandIdx[pos] = this.columnCandIdx[pos - 1];
+              this.columnCandDist[pos] = this.columnCandDist[pos - 1];
+              pos--;
+            }
+            this.columnCandIdx[pos] = si;
+            this.columnCandDist[pos] = dist;
+          }
+        }
       }
-      if (candidates.length > COLUMN_CAP) {
-        candidates.sort((a, b) => a.dist - b.dist || a.site.id.localeCompare(b.site.id));
-        candidates.length = COLUMN_CAP;
-      }
-      for (let ci = 0; ci < candidates.length; ci++) {
-        const site = candidates[ci].site;
+      for (let ci = 0; ci < candCount; ci++) {
+        const site = sites[this.columnCandIdx[ci]];
         const groundY = f.terrainY(site.pos.x, site.pos.z);
-        this.dummy.position.set(site.pos.x, groundY + 0.05 * unit, site.pos.z);
+        const cy = groundY + 0.05 * unit;
+        this.dummy.position.set(site.pos.x, cy, site.pos.z);
         this.dummy.rotation.set(0, 0, 0);
         this.dummy.scale.set(colW, colH, colW);
         this.dummy.updateMatrix();
         this.columns.setMatrixAt(ci, this.dummy.matrix);
         this.columns.setColorAt(ci, this.color.setHex(tint));
-        this.columnMeta.push({ siteId: site.id, x: site.pos.x, y: groundY + 0.05 * unit, z: site.pos.z, width: colW, height: colH });
+        this.columnSiteIds[ci] = site.id;
+        this.columnCoords[ci * 3] = site.pos.x;
+        this.columnCoords[ci * 3 + 1] = cy;
+        this.columnCoords[ci * 3 + 2] = site.pos.z;
       }
-      this.columns.count = candidates.length;
-      this.columns.visible = candidates.length > 0;
+      this.columns.count = candCount;
+      this.columns.visible = candCount > 0;
       this.columns.instanceMatrix.needsUpdate = true;
       if (this.columns.instanceColor) this.columns.instanceColor.needsUpdate = true;
-      if (candidates.length > 0) this.columns.computeBoundingSphere();
+      if (candCount > 0) this.columns.computeBoundingSphere();
     } else {
       this.columns.count = 0;
       this.columns.visible = false;

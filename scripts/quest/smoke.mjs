@@ -10121,18 +10121,25 @@ async function g4Round(browser, url, { injectIwer = false } = {}) {
           `yaw=0 panner=${realPanEast.toFixed(3)} (tracker ${appEast.lastGermPan?.toFixed(3)}), yaw=PI panner=${realPanWest.toFixed(3)} (tracker ${appWest.lastGermPan?.toFixed(3)})`,
         );
 
-        // VR right thumbstick click toggles mute on and off.
+        // VR right thumbstick click toggles mute on and back off, and shows transient dash feedback in VR.
         const muteBefore = (await q2(page, () => window.__MOUTHLIFE_QUEST__.audioState.debug.muted));
         await press(page, 'right', 'thumbstick');
         await xrFrames(page, 4);
-        const muteMid = (await q2(page, () => window.__MOUTHLIFE_QUEST__.audioState.debug.muted));
+        const muteMid = await q2(page, () => ({
+          muted: window.__MOUTHLIFE_QUEST__.audioState.debug.muted,
+          dashGoal: window.__MOUTHLIFE_QUEST__.dash?.goal ?? '',
+        }));
         await press(page, 'right', 'thumbstick');
         await xrFrames(page, 4);
-        const muteAfter = (await q2(page, () => window.__MOUTHLIFE_QUEST__.audioState.debug.muted));
+        const muteAfter = await q2(page, () => ({
+          muted: window.__MOUTHLIFE_QUEST__.audioState.debug.muted,
+          dashGoal: window.__MOUTHLIFE_QUEST__.dash?.goal ?? '',
+        }));
         check(
-          `${label}: VR right thumbstick click toggles mute on and back off`,
-          !muteBefore && muteMid && !muteAfter,
-          `${muteBefore} -> ${muteMid} -> ${muteAfter}`,
+          `${label}: VR right thumbstick click toggles mute on and back off with visible dash confirmation`,
+          !muteBefore && muteMid.muted && !muteAfter.muted &&
+            muteMid.dashGoal.includes('muted') && muteAfter.dashGoal.includes('Sound on'),
+          `${muteBefore} -> ${muteMid.muted} ("${muteMid.dashGoal}") -> ${muteAfter.muted} ("${muteAfter.dashGoal}")`,
         );
 
         await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
@@ -10478,31 +10485,43 @@ async function g4Round(browser, url, { injectIwer = false } = {}) {
         `n0=${n0.targetRad.toFixed(2)}, yawDelta=${Math.abs(wrapDiff(nYawed.targetRad, n0.targetRad)).toFixed(4)}, snapDelta=${deltaRad.toFixed(2)}, layerPx=${needleLayerDiff}, snapPx=${needleSnapDiff}, dirtKind=${gDirt.goal?.kind}, fcDirt=${gFcDirt.goal?.kind}, fcErr=${(fcErr * 180 / Math.PI).toFixed(1)} deg`,
       );
 
-      // G4.3d (G2 Astra add-on): Larger goal text (68 px 2 balanced lines on Toronto, >= +25% cap height over 52 px baseline, de & ja minima).
+      // G4.3d (G2 Astra add-on): Larger goal text on real canvas measureText:
+      // - Toronto English cap height >= +25% over the pinned pre-G4 ea5fbb0 baseline (48 px single-line -> 16.5 mm cap height);
+      // - German (de) and Japanese (ja) checked on BOTH Toronto and Aurora (world_5, the longest EPS-dome goal lines in de/ja)
+      //   for zero clipping/overflow and physical glyph heights >= 14 mm Latin / >= 18 mm CJK.
+      const PRE_G4_TORONTO_CAP_MM = 16.5;
       await freshCity(page, 'world_1');
       await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
       await q2(page, () => window.__MOUTHLIFE_QUEST__.setLanguage('en'));
       await xrFrames(page, 8);
       const dEn = (await cabState(page)).dash;
-      // Prior 1-line Toronto English goal fitted at 48-52 px (<= 52 px -> cap height <= 17.5 mm); 68 px gives >= +30% cap height.
       await q2(page, () => window.__MOUTHLIFE_QUEST__.setLanguage('de'));
       await xrFrames(page, 8);
       const dDe = (await cabState(page)).dash;
       await q2(page, () => window.__MOUTHLIFE_QUEST__.setLanguage('ja'));
       await xrFrames(page, 8);
       const dJa = (await cabState(page)).dash;
+      // Also exercise Aurora (world_5) — longer dome-goal wording — in German (longest Latin) and Japanese (longest CJK).
+      await freshCity(page, 'world_5');
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.setLanguage('de'));
+      await xrFrames(page, 8);
+      const dAuDe = (await cabState(page)).dash;
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.setLanguage('ja'));
+      await xrFrames(page, 8);
+      const dAuJa = (await cabState(page)).dash;
       await q2(page, () => window.__MOUTHLIFE_QUEST__.setLanguage('en'));
       await xrFrames(page, 4);
-      const priorEnCapMm = dEn.glyphs.capMm * (52 / Math.max(1, dEn.fontPx));
-      const capGain = dEn.glyphs.capMm / Math.max(1e-3, priorEnCapMm);
+      const capGain = dEn.glyphs.capMm / PRE_G4_TORONTO_CAP_MM;
+      const fitsClean = (d, minMm, isCjk) =>
+        !d.overflow && d.widestPx <= d.maxPx && (isCjk ? d.glyphs.cjkMm >= minMm : d.glyphs.capMm >= minMm) &&
+        d.lines.join('').replace(/\s/g, '') === d.goal.replace(/\s/g, '');
       check(
-        `${label}: larger goal text fits Toronto en at 68 px on 2 balanced lines (+${((capGain - 1) * 100).toFixed(0)}% >= +25%) and keeps de/ja unclipped above 14/18 mm`,
-        dEn.fontPx === 68 && dEn.lines.length === 2 && !dEn.overflow && dEn.widestPx <= dEn.maxPx &&
-          capGain >= 1.25 && dEn.glyphs.capMm >= 14 &&
-          !dDe.overflow && dDe.widestPx <= dDe.maxPx && dDe.glyphs.capMm >= 14 &&
-          !dJa.overflow && dJa.widestPx <= dJa.maxPx && dJa.glyphs.cjkMm >= 18 &&
+        `${label}: larger goal text grows Toronto cap height by +${((capGain - 1) * 100).toFixed(0)}% vs pinned ${PRE_G4_TORONTO_CAP_MM} mm baseline (>= +25%) and fits Toronto & Aurora de/ja unclipped above 14/18 mm`,
+        dEn.fontPx === 68 && dEn.lines.length === 2 && fitsClean(dEn, 14, false) && capGain >= 1.25 &&
+          fitsClean(dDe, 14, false) && fitsClean(dJa, 18, true) &&
+          fitsClean(dAuDe, 14, false) && fitsClean(dAuJa, 18, true) &&
           musicRequests.length === 0,
-        `en=${dEn.fontPx}px (${dEn.lines.length}L, cap ${dEn.glyphs.capMm.toFixed(1)} mm, +${((capGain - 1) * 100).toFixed(0)}%), de=${dDe.fontPx}px (${dDe.lines.length}L, cap ${dDe.glyphs.capMm.toFixed(1)} mm), ja=${dJa.fontPx}px (${dJa.lines.length}L, CJK ${dJa.glyphs.cjkMm.toFixed(1)} mm)`,
+        `en=${dEn.fontPx}px (${dEn.lines.length}L, cap ${dEn.glyphs.capMm.toFixed(1)} mm vs ${PRE_G4_TORONTO_CAP_MM} mm = +${((capGain - 1) * 100).toFixed(0)}%), torDe=${dDe.fontPx}px/${dDe.glyphs.capMm.toFixed(1)}mm, torJa=${dJa.fontPx}px/${dJa.glyphs.cjkMm.toFixed(1)}mm, aurDe=${dAuDe.fontPx}px(${dAuDe.lines.length}L)/${dAuDe.glyphs.capMm.toFixed(1)}mm, aurJa=${dAuJa.fontPx}px(${dAuJa.lines.length}L)/${dAuJa.glyphs.cjkMm.toFixed(1)}mm`,
       );
 
       await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());

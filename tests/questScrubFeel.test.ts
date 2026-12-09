@@ -32,9 +32,11 @@ import {
   SYNERGY_LIGHT_THRESHOLDS,
   synergyLitCount,
   TUFT_FLEX_LIMIT,
+  TUFT_LOCAL_OFFSETS,
   tuftLocalOffset,
   type TuftSampleGrid,
 } from '../src/quest/scrubFeel';
+import { scrubFleckBurst } from '../src/quest/stage/bursts';
 import { CabCloseUp, readTuftPoseWorld, TUFT_FEEDBACK_VERT_PATCH, tuftFeedbackAnchorCounts } from '../src/quest/stage/closeUp';
 import { patchShaderSource } from '../src/quest/stage/streetShader';
 
@@ -111,15 +113,30 @@ describe('G4.2 ScrubFeel envelope and isolated fleck throttle', () => {
     for (let i = 0; i < 12; i++) feel.step(dt, true, 0, false);
     expect(feel.bite).toBeLessThan(0.05);
 
-    // Fleck rate cap over 2 seconds of active plaque cleaning: >= 4 and <= 12 (6/s * 2s).
-    feel.reset();
-    let fired = 0;
-    for (let i = 0; i < 120; i++) {
-      if (feel.step(dt, true, 4, false)) fired++;
+    // Fleck rate cap across 1/60, 1/72, and 1/90 s steps: strictly <= 6 flecks in EVERY sliding 1.0 s window.
+    for (const stepDt of [1 / 60, 1 / 72, 1 / 90]) {
+      feel.reset();
+      const emitTimes: number[] = [];
+      const steps = Math.round(3.0 / stepDt);
+      for (let i = 0; i < steps; i++) {
+        const tSec = i * stepDt;
+        if (feel.step(stepDt, true, 4, false)) emitTimes.push(tSec);
+      }
+      expect(emitTimes.length).toBe(feel.fleckCount);
+      expect(emitTimes.length).toBeGreaterThanOrEqual(12);
+      for (let i = 0; i < emitTimes.length; i++) {
+        let inWindow = 0;
+        for (let j = i; j < emitTimes.length && emitTimes[j] - emitTimes[i] < 1.0 - 1e-6; j++) inWindow++;
+        expect(inWindow, `dt=${stepDt} at t=${emitTimes[i].toFixed(3)}`).toBeLessThanOrEqual(6);
+      }
     }
-    expect(fired).toBe(feel.fleckCount);
-    expect(fired).toBeGreaterThanOrEqual(8);
-    expect(fired).toBeLessThanOrEqual(13);
+
+    // Clean pass right inside the 0.18 s release tail (bite > 0.3, newlyCleaned === 0) NEVER emits a fleck.
+    feel.reset();
+    for (let i = 0; i < 4; i++) feel.step(dt, true, 4, false); // bite = 1.0
+    for (let i = 0; i < 12; i++) {
+      expect(feel.step(dt, true, 0, false)).toBe(false);
+    }
 
     // Reduce Motion: bite envelope still tracks cleaning, but 0 flecks fly.
     feel.reset();
@@ -128,6 +145,35 @@ describe('G4.2 ScrubFeel envelope and isolated fleck throttle', () => {
     }
     expect(feel.bite).toBe(1);
     expect(feel.fleckCount).toBe(0);
+  });
+
+  it('scrubFleckBurst flings flecks backward off the brush head and TUFT_LOCAL_OFFSETS match EntityBatchRenderer', () => {
+    const entities = new EntityBatchRenderer();
+    const internal = entities as unknown as {
+      particles: Array<{ active: boolean; vx: number; vy: number; vz: number }>;
+      particleCursor: number;
+      activeParticleCap: number;
+      tuftRest: Array<{ x: number; z: number }>;
+    };
+
+    // TUFT_LOCAL_OFFSETS match EntityBatchRenderer's actual 21 tuftRest positions exactly.
+    expect(internal.tuftRest).toHaveLength(TUFT_LOCAL_OFFSETS.length);
+    for (let i = 0; i < TUFT_LOCAL_OFFSETS.length; i++) {
+      expect(TUFT_LOCAL_OFFSETS[i].x).toBeCloseTo(internal.tuftRest[i].x, 6);
+      expect(TUFT_LOCAL_OFFSETS[i].z).toBeCloseTo(internal.tuftRest[i].z, 6);
+    }
+
+    // scrubFleckBurst sets backward velocity opposite probeFacingRad across multiple headings.
+    for (const [k, facing] of [0, Math.PI / 2, -Math.PI / 3, Math.PI].entries()) {
+      scrubFleckBurst(entities, 20, 0.5, 16, facing, 0x9aa32e, k);
+      const slot = (internal.particleCursor - 1 + internal.activeParticleCap) % internal.activeParticleCap;
+      const p = internal.particles[slot];
+      expect(p.active).toBe(true);
+      const fwdDot = p.vx * Math.cos(facing) + p.vz * Math.sin(facing);
+      expect(fwdDot).toBeLessThan(-0.5);
+      expect(p.vy).toBeGreaterThan(0);
+    }
+    entities.dispose();
   });
 
   it('caps tip flex and produces exact zero displacement at root, on clean enamel, or under Reduce Motion', () => {

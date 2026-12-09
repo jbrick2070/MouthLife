@@ -21,12 +21,18 @@ export function transformPoint(m: Mat4, p: Vec3): Vec3 {
   };
 }
 
-/** `m * (d, 0)`, normalised (the rig's uniform scale drops out). */
-export function transformDirection(m: Mat4, d: Vec3): Vec3 {
+/** `m * (d, 0)`, normalised (the rig's uniform scale drops out). Optional `out` avoids per-frame allocations. */
+export function transformDirection(m: Mat4, d: Vec3, out?: { x: number; y: number; z: number }): Vec3 {
   const x = m[0] * d.x + m[4] * d.y + m[8] * d.z;
   const y = m[1] * d.x + m[5] * d.y + m[9] * d.z;
   const z = m[2] * d.x + m[6] * d.y + m[10] * d.z;
   const len = Math.hypot(x, y, z) || 1;
+  if (out) {
+    out.x = x / len;
+    out.y = y / len;
+    out.z = z / len;
+    return out;
+  }
   return { x: x / len, y: y / len, z: z / len };
 }
 
@@ -51,16 +57,35 @@ export function headInCartridge(rigWorld: Mat4, viewerPose: Mat4): Vec3 {
 }
 
 /** The head's right direction (a viewer pose in reference space) in cartridge units (normalised). */
-export function headRightInCartridge(rigWorld: Mat4, viewerPose: Mat4): Vec3 {
-  return transformDirection(rigWorld, poseRight(viewerPose));
+export function headRightInCartridge(rigWorld: Mat4, viewerPose: Mat4, out?: { x: number; y: number; z: number }): Vec3 {
+  const rx = viewerPose[0];
+  const ry = viewerPose[1];
+  const rz = viewerPose[2];
+  const x = rigWorld[0] * rx + rigWorld[4] * ry + rigWorld[8] * rz;
+  const y = rigWorld[1] * rx + rigWorld[5] * ry + rigWorld[9] * rz;
+  const z = rigWorld[2] * rx + rigWorld[6] * ry + rigWorld[10] * rz;
+  const len = Math.hypot(x, y, z) || 1;
+  if (out) {
+    out.x = x / len;
+    out.y = y / len;
+    out.z = z / len;
+    return out;
+  }
+  return { x: x / len, y: y / len, z: z / len };
 }
 
 /** A world-space transform's +x right direction, normalised (drops uniform scale). */
-export function worldRightOf(matrixWorld: Mat4): Vec3 {
+export function worldRightOf(matrixWorld: Mat4, out?: { x: number; y: number; z: number }): Vec3 {
   const x = matrixWorld[0];
   const y = matrixWorld[1];
   const z = matrixWorld[2];
   const len = Math.hypot(x, y, z) || 1;
+  if (out) {
+    out.x = x / len;
+    out.y = y / len;
+    out.z = z / len;
+    return out;
+  }
   return { x: x / len, y: y / len, z: z / len };
 }
 

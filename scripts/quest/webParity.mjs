@@ -31,7 +31,7 @@ import { loadPlaywright, ROOT } from '../ms-store/browser.mjs';
 
 const arg = (name, fallback = null) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback);
 const BASE = arg('--base', 'd9c7b17');
-const INDEX_BASE = arg('--index-base', 'c5268b6');
+const INDEX_BASE = arg('--index-base', '59f2a66');
 const ALLOWED_SHARED_DIFF = ['src/engine/audio/SoundEngine.ts'];
 const SHOTS = arg('--shots');
 const KEEP = process.argv.includes('--keep');
