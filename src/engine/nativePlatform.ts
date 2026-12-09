@@ -123,9 +123,9 @@ export function setNativeBackIntercept(enabled: boolean): void {
 }
 
 /**
- * Opens Android's share sheet with plain text (ACTION_SEND through the system chooser): a test
- * build's diary, which the tester then sends where they choose. `title` heads the sheet and is the
- * subject an email app takes. False outside the Android app or when no sheet opened.
+ * Opens Android's share sheet with plain text (ACTION_SEND through the system chooser), used by the
+ * grown-up-gated Share button in Settings and by a test build's diary. `title` heads the sheet and
+ * is the subject an email app takes. False outside the Android app or when no sheet opened.
  */
 export function shareNativeText(text: string, title: string): Promise<boolean> {
   const bridge = getNativeBridge();

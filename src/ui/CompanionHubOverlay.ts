@@ -39,7 +39,7 @@ import { DisposerBag, type EventBus } from '../engine/EventBus';
 import type { GamepadSnapshot } from '../engine/GamepadInput';
 import { isModalDialogOpen } from '../engine/InputManager';
 import { readMenuGamepad } from '../engine/pauseMenuGamepad';
-import { isNativeAndroid, isNativeApp, readAndroidAppVersion } from '../engine/nativePlatform';
+import { isNativeAndroid, isNativeApp, openExternalUrl, readAndroidAppVersion, shareNativeText } from '../engine/nativePlatform';
 import {
   clearHasSeenBrushIntro,
   clearIncludeRinse,
@@ -94,6 +94,8 @@ type ActiveModal = 'none' | 'profile' | 'lab' | 'history' | 'sync' | 'charity' |
 
 const FOCUSABLE_SEL =
   'a[href], button:not([disabled]), summary, input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+const GOOGLE_PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=org.mouthlife.plaque';
 
 /** A tooth's name in the player's language, for quiz lines that carry it inside a longer sentence. */
 const toothName = (t: { clinicalName: string }): string => uiTranslator.t(t.clinicalName);
@@ -1627,6 +1629,18 @@ export class CompanionHubOverlay implements OverlayView {
                 <input type="range" id="rng-sfx" aria-label="SFX Volume" min="0" max="100" value="${Math.round((this.actions.getSfxVolume?.() ?? 0.85) * 100)}" />
               </label>
             </div>
+            ${
+              isNativeAndroid()
+                ? `<div style="font-size:0.78rem;color:var(--text-muted);margin-top:10px;">For grown-ups</div>
+            <div style="margin-top:6px;background:rgba(4,16,28,0.68);border:1px solid rgba(148,184,204,0.2);border-radius:10px;padding:8px 10px;">
+              <div class="row-wrap" style="gap:8px;">
+                <button type="button" id="btn-rate-app" class="btn btn-sm">⭐ Rate on Google Play</button>
+                <button type="button" id="btn-share-app" class="btn btn-sm">📤 Share MouthLife</button>
+              </div>
+              <div id="settings-share-feedback" role="status" aria-live="polite" hidden style="font-size:0.72rem;color:#99f6e4;margin-top:6px;"></div>
+            </div>`
+                : ''
+            }
             <div style="margin-top:14px;text-align:right;">
               <button type="button" id="btn-save-profile" class="btn btn-primary">Save Player</button>
             </div>
@@ -2563,6 +2577,41 @@ export class CompanionHubOverlay implements OverlayView {
     this.container.querySelector<HTMLInputElement>('#rng-sfx')?.addEventListener('input', (e) => {
       this.actions.setSfxVolume?.(Number((e.target as HTMLInputElement).value) / 100);
     });
+    this.container.querySelector('#btn-rate-app')?.addEventListener('click', () => {
+      syncPendingName();
+      this.actions.onPlayUiTap();
+      askGrownUp(() => {
+        openExternalUrl(GOOGLE_PLAY_STORE_URL);
+      }, 'Opens Google Play.');
+    });
+
+    this.container.querySelector('#btn-share-app')?.addEventListener('click', () => {
+      syncPendingName();
+      this.actions.onPlayUiTap();
+      askGrownUp(() => {
+        const shareText = `${uiTranslator.t('MouthLife: 2-Minute Brushing Timer & 3D Tooth Game (free, offline, no ads)')}\n${GOOGLE_PLAY_STORE_URL}`;
+        const shareTitle = uiTranslator.t('Share MouthLife');
+        void shareNativeText(shareText, shareTitle).then((shared) => {
+          if (shared) return;
+          const showFeedback = (msg: string) => {
+            const el = this.container?.querySelector<HTMLElement>('#settings-share-feedback');
+            if (el && el.isConnected) {
+              el.textContent = msg;
+              el.hidden = false;
+            }
+          };
+          if (navigator.clipboard?.writeText) {
+            navigator.clipboard
+              .writeText(shareText)
+              .then(() => showFeedback('Link copied to clipboard!'))
+              .catch(() => showFeedback('Could not open share sheet on this device.'));
+          } else {
+            showFeedback('Could not open share sheet on this device.');
+          }
+        });
+      }, 'Opens the share sheet.');
+    });
+
     this.container.querySelector('#btn-save-profile')?.addEventListener('click', () => {
       const inp = this.container?.querySelector<HTMLInputElement>('#inp-host-name');
       const cleaned = truncateDisplayName(inp?.value.trim() ?? '') || 'Explorer';

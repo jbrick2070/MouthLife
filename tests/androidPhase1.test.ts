@@ -114,4 +114,30 @@ describe('Android Phase 1 Capacitor packaging & privacy invariants', () => {
     expect(sound.toggleMute()).toBe(false);
     expect(sound.isMuted()).toBe(false);
   });
+
+  it('offers Rate and Share in Android Settings only, strictly behind the grown-up gate and without Play Review SDKs', () => {
+    const hub = read('src/ui/CompanionHubOverlay.ts');
+    expect(hub).toContain("const GOOGLE_PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=org.mouthlife.plaque';");
+    expect(hub).toMatch(/isNativeAndroid\(\)[\s\S]*?id="btn-rate-app"[\s\S]*?id="btn-share-app"[\s\S]*?id="settings-share-feedback"/);
+    expect(hub).toMatch(/#btn-rate-app[\s\S]*?askGrownUp\(\(\) => \{\s*openExternalUrl\(GOOGLE_PLAY_STORE_URL\);/);
+    expect(hub).toMatch(/#btn-share-app[\s\S]*?askGrownUp\(\(\) => \{[\s\S]*?shareNativeText\([\s\S]*?Link copied to clipboard!/);
+
+    const appGradle = read('android/app/build.gradle');
+    expect(appGradle).not.toContain('play:review');
+  });
+
+  it('hardens TTS initialization, external URL launch, music range cleanup, and API 35+ styles', () => {
+    const plugin = read('android/app/src/main/java/org/mouthlife/plaque/MouthLifePlugin.java');
+    expect(plugin).toContain('TtsInitGate<TextToSpeech>');
+    expect(plugin).toMatch(/openExternalUrl\(PluginCall call\)[\s\S]*?if \(getActivity\(\) == null\)[\s\S]*?catch \(RuntimeException ex\)/);
+
+    const activity = read('android/app/src/main/java/org/mouthlife/plaque/MainActivity.java');
+    expect(activity).toContain('Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM');
+    expect(activity).toMatch(/if \(raw != null\)[\s\S]*?raw\.close\(\);/);
+
+    const stylesV35 = read('android/app/src/main/res/values-v35/styles.xml');
+    expect(stylesV35).toContain('AppTheme.NoActionBar');
+    expect(stylesV35).not.toContain('statusBarColor');
+    expect(stylesV35).not.toContain('navigationBarColor');
+  });
 });
