@@ -71,7 +71,7 @@ const SHOTS = process.argv.includes('--shots') ? process.argv[process.argv.index
 /** `--only cab` or `--only iwer`: the dev run's cab or IWER block alone (for working on one; a full run is the check). */
 const ONLY = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
 const BUILD = { dist: { dir: 'dist-quest', mode: 'quest', npm: 'build:quest' }, 'dist-test': { dir: 'dist-quest-test', mode: 'quest-test', npm: 'build:quest:test' } }[RUN];
-const CHROMIUM_ARGS = ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+const CHROMIUM_ARGS = ['--mute-audio', '--disable-audio-output', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
 const VIEWPORT = { width: 960, height: 600 };
 const RESIZED = { width: 800, height: 500 };
 const IWER_UMD = join(ROOT, 'node_modules/iwer/build/iwer.min.js');
