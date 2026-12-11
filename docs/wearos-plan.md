@@ -1548,7 +1548,7 @@ inexact; a replacement is suggested there.
 
 **2026-12-11:** the owner approved the privacy sentence below; it is now in `public/privacy.html`, and the page's header names Windows and Wear OS. The Play Data safety answer must match it (option 1 below matches the sentence) and is picked on the day the form is filled in.
 
-`public/privacy.html` is **not** edited. What is true of Google's watch connection
+*(Superseded by the 2026-12-11 note above: the sentence is now in `public/privacy.html`.)* What is true of Google's watch connection
 ([Data Layer overview](https://developer.android.com/training/wearables/data/overview), read
 2026-12-05): the Data Layer is part of Google Play services; with a Bluetooth connection the two
 devices use one encrypted Bluetooth channel; otherwise data goes over Wi-Fi or mobile data through a
@@ -1566,8 +1566,8 @@ same way (§3.3, §19).
 > end-to-end encrypted. The phone sends back your reward and its language, voice and rinse settings
 > the same way. MouthLife sends brushes nowhere else and keeps no copy anywhere else.
 
-The owner may also want the page's header ("Applies to Web, iOS & Android builds (including iPadOS,
-macOS & watchOS)") to name Wear OS, and to re-read its "100% On-Device" badge against the relay.
+Done 2026-12-11: the header names Windows and Wear OS, the badge reads "No MouthLife Servers", and
+section 2 is "Storage on Your Own Devices"; the in-app notice names the watch link too.
 
 **Play Data safety** (one form per package, so the phone's form covers the watch app;
 [Data safety help](https://support.google.com/googleplay/android-developer/answer/10787469), read

@@ -720,7 +720,7 @@ struct PrivacyPolicyView: View {
 
     private let sections: [(String, String)] = [
         ("No personal data", "MouthLife does not collect, send, rent or sell any personal data, analytics, device identifiers, location or usage data. There are no accounts, no tracking and no advertising."),
-        ("Everything stays on this device", "Progress, Habit Stamps and settings are saved only on this device. A Sync Code or backup file is made on the device, and only you can copy it to your other devices. All saved data can be erased at any time with Erase Save. On iPhone and iPad, you can choose to save each brush to Apple Health; MouthLife never reads health data."),
+        ("Saved on your own devices", "Progress, Habit Stamps and settings are saved only on this device. A Sync Code or backup file is made on the device, and only you can copy it to your other devices. A paired Apple Watch or Wear OS watch sends brushes only to MouthLife on your phone, through Apple's or Google's own watch connection. All saved data can be erased at any time with Erase Save. On iPhone and iPad, you can choose to save each brush to Apple Health; MouthLife never reads health data."),
         ("Not medical advice", "MouthLife is an educational game and a 2-minute brushing timer. It is not a substitute for advice, diagnosis or treatment from a dentist. Ask a dentist or dental hygienist about your oral health."),
         ("Charity links", "The charity pages are optional and open only after a grown-up answers a question. MouthLife is not affiliated with these charities, takes no fee and never handles donations; each website has its own policies."),
     ]

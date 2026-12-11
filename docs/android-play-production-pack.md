@@ -1,6 +1,6 @@
 # MouthLife — Google Play Production Pack (ASO Listings & Production Access Answers)
 
-Prepared from the Testers Community ASO Report, Testers Feedback Report, and Production Access Questionnaire for `org.mouthlife.plaque` (`versionName 1.1.0`, `versionCode 7`).
+Prepared from the Testers Community ASO Report, Testers Feedback Report, and Production Access Questionnaire for `org.mouthlife.plaque` (`versionName 1.1.0`, `versionCode 8`; 7 was replaced on the closed track on 2026-12-11).
 
 > Note: Per repo privacy rules (`docs/android-plan.md`), no personal developer email appears here. Enter your developer contact email directly in Google Play Console.
 
@@ -305,7 +305,7 @@ Aviso: MouthLife é um jogo educativo e cronômetro de escovação e não substi
 
 ## 3. Google Play Production Access Questionnaire (Honest, Specific Answers)
 
-Use these answers in Google Play Console when applying for Production Access. Unlike the generic Testers Community draft (which falsely claims WebView screens were replaced with native screens and an exit confirmation dialog was added), every statement below accurately matches MouthLife's actual architecture, testing, and production release `1.1.0 (versionCode 7)`.
+Use these answers in Google Play Console when applying for Production Access. Unlike the generic Testers Community draft (which falsely claims WebView screens were replaced with native screens and an exit confirmation dialog was added), every statement below accurately matches MouthLife's actual architecture, testing, and production release `1.1.0 (versionCode 8)`.
 
 ### 1) How did you recruit users for your closed test?
 > We recruited testers through a paid Android testing community (Testers Community) for structured 14-day multi-device closed testing, alongside direct personal and family testing on physical Android hardware (including a Pixel phone) to validate daily brushing-timer use, offline audio, and 3D gameplay.
@@ -333,7 +333,7 @@ Use these answers in Google Play Console when applying for Production Access. Un
 > Select: **1,000 - 10,000** (realistic for an independent free kids/family app; or `10k - 100k` if you prefer).
 
 ### 8) What changes did you make to your app based on what you learned during your closed test?
-> Based on closed-test feedback, we prepared production release 1.1.0 (versionCode 7) with the following verified changes:
+> Based on closed-test feedback, we prepared production release 1.1.0 (versionCode 8) with the following verified changes:
 > 1. Built and verified the release bundle in strict production mode using automated release guards (`android/app/web-assets-guard.gradle`, `scripts/android-sync.mjs`, and `scripts/android-check-bundle.mjs`), stripping the closed-test "TEST BUILD" badge, "Share test diary" button, and debug hooks, and confirming zero diagnostic markers in the production AAB.
 > 2. Added a "For grown-ups" section in Android Settings with "Rate on Google Play" and "Share MouthLife" buttons, both guarded behind the app's multiplication grown-up gate with zero Play Review SDKs and zero network permissions, localized across all 10 supported languages and regional variants.
 > 3. Hardened Android native reliability for production: eliminated a TextToSpeech initialization race on fast OEM engines, guarded external URL intents against detached activities and restricted profiles, fixed a byte-range music asset stream close path, settled interrupted brushing rewards synchronously on native cold start, added API 35+ edge-to-edge style cleanup, and expanded Android JUnit tests.
@@ -351,9 +351,9 @@ Use these answers in Google Play Console when applying for Production Access. Un
 ## 4. Production Upload Checklist (Owner Steps in Android Studio / Play Console)
 
 1. **Sign the production AAB** (never store keystore passwords in repo):
-   - Open `android/` from the verified release commit in Android Studio -> **Build -> Generate Signed App Bundle / APK -> Android App Bundle** -> select your backed-up Play upload key -> build `release` (`versionCode 7`, `versionName 1.1.0`).
-   - Unsigned verification build already verified clean with `npm run android:check-bundle -- android/app/build/outputs/bundle/release/app-release.aab --min-version-code 6`.
+   - Already done: `mouthlife-1.1.0-v8-7bbd138-signed.aab` (versionCode 8, versionName 1.1.0, commit `7bbd138`) was signed with the upload key on 2026-12-11 (jarsigner, upload certificate SHA-256 `A8:F2:CE:…:44`) and is in the Closed testing - Alpha track. Reuse it, or promote that release; do not rebuild unless the code changes, and then raise versionCode above 8.
+   - Its unsigned twin passed `npm run android:check-bundle -- <aab> --min-version-code 8` (revision `7bbd138ee0e7`, zero markers).
 2. **Update Store Listing in Play Console:**
    - Paste the new **Title**, **Short Description**, and **Full Description** from Section 1 (plus the 9 localized listings from Section 2).
 3. **Upload AAB & Submit Production Access:**
-   - Upload the signed `versionCode 7` AAB and submit the Production Access Questionnaire using Section 3.
+   - Promote the closed-track release 8 (or upload the signed `versionCode 8` AAB) and submit the Production Access Questionnaire using Section 3.
