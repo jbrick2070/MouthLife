@@ -351,7 +351,7 @@ Use these answers in Google Play Console when applying for Production Access. Un
 ## 4. Production Upload Checklist (Owner Steps in Android Studio / Play Console)
 
 1. **Sign the production AAB** (never store keystore passwords in repo):
-   - Already done: `mouthlife-1.1.0-v9-<commit>-signed.aab` (versionCode 9, versionName 1.1.0) was signed with the upload key on 2026-12-11 (jarsigner, upload certificate SHA-256 `A8:F2:CE:…:44`) and is in the Closed testing - Alpha track. Reuse it, or promote that release; do not rebuild unless the code changes, and then raise versionCode above 9.
+   - Already done: `mouthlife-1.1.0-v9-fcea1a1-signed.aab` (commit `fcea1a1`) (versionCode 9, versionName 1.1.0) was signed with the upload key on 2026-12-11 (jarsigner, upload certificate SHA-256 `A8:F2:CE:…:44`) and is in the Closed testing - Alpha track. Reuse it, or promote that release; do not rebuild unless the code changes, and then raise versionCode above 9.
    - Its unsigned twin passed `npm run android:check-bundle -- <aab> --min-version-code 9` (zero markers).
 2. **Update Store Listing in Play Console:**
    - Paste the new **Title**, **Short Description**, and **Full Description** from Section 1 (plus the 9 localized listings from Section 2).
