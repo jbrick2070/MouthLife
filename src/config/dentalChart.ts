@@ -493,7 +493,7 @@ export function buildSpotQuizQuestion(
     return {
       targetUniversal: n,
       difficulty: 'full',
-      prompt: `Can you tap the ${nameOf(t)} (${t.commonNickname}) — #${t.universal} / FDI ${t.fdi}?`,
+      prompt: `Can you tap the ${nameOf(t)} (${t.commonNickname}) - #${t.universal} / FDI ${t.fdi}?`,
     };
   }
   if (style === 1) {
@@ -540,7 +540,7 @@ export function judgeSpotQuizAnswer(
     correct: false,
     nextStreak: 0,
     bestStreak,
-    message: `Close! That one is ${nameOf(tapped)} (#${tapped.universal}). Try again — you’ve got this!`,
+    message: `Close! That one is ${nameOf(tapped)} (#${tapped.universal}). Try again, you’ve got this!`,
   };
 }
 

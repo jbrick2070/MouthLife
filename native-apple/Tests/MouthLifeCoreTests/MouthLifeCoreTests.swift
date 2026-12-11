@@ -831,7 +831,7 @@ final class MouthLifeCoreTests: XCTestCase {
     func testL10nMatcherTranslatesExactPatternsNamesAndIconPrefixes() {
         let m = L10nMatcher(catalog: [
             "Save Player": "Guardar jugador",
-            "Restore {0} colonies — scrub glowing rings!": "¡Recupera {0} colonias: frota los anillos!",
+            "Restore {0} colonies, scrub glowing rings!": "¡Recupera {0} colonias: frota los anillos!",
             "{0} Treat: {1} (+{2} Ions)": "{0} Golosina: {1} (+{2} iones)",
             "Sites {0}/{1}": "Sitios {0}/{1}",
             "Sites 0/{0}": "Sitios 0/{0}",
@@ -840,14 +840,14 @@ final class MouthLifeCoreTests: XCTestCase {
             "Plaque City": "Ciudad Placa"
         ])
         XCTAssertEqual(m.translate("Save Player"), "Guardar jugador")
-        XCTAssertEqual(m.translate("Restore 10 colonies — scrub glowing rings!"), "¡Recupera 10 colonias: frota los anillos!")
+        XCTAssertEqual(m.translate("Restore 10 colonies, scrub glowing rings!"), "¡Recupera 10 colonias: frota los anillos!")
         XCTAssertEqual(m.translate("☕ Treat: Maple Oat Cortado (+5 Ions)"), "☕ Golosina: Maple Oat Cortado (+5 iones)")
         XCTAssertEqual(m.translate("Sites 0/10"), "Sitios 0/10")
         XCTAssertEqual(m.translate("Sites 3/10"), "Sitios 3/10")
         XCTAssertEqual(m.translate("45%"), "45%")
         XCTAssertEqual(m.translate("0:15 / 4:30"), "0:15 / 4:30")
         XCTAssertEqual(m.translate("Dive (W1): Plaque City"), "Inmersión (W1): Ciudad Placa")
-        XCTAssertEqual(m.translate("🎯 Restore 10 colonies — scrub glowing rings!"), "🎯 ¡Recupera 10 colonias: frota los anillos!")
+        XCTAssertEqual(m.translate("🎯 Restore 10 colonies, scrub glowing rings!"), "🎯 ¡Recupera 10 colonias: frota los anillos!")
         XCTAssertEqual(m.translate("Something new"), "Something new")
 
         // Known text in a slot that carries the spaces round it (web twin in tests/i18n.test.ts).

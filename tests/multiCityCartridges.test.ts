@@ -401,7 +401,7 @@ describe('Multi-City Cartridge Registry', () => {
   });
 });
 
-describe('World 2 — Crescent Sulcus (1819 Parmly & 1948 Bass gumIrritation)', () => {
+describe('World 2 - Crescent Sulcus (1819 Parmly & 1948 Bass gumIrritation)', () => {
   it('heavy stationary scrubbing inflames the sulcus until tender lockout, while moving sweeps stay gentle', () => {
     const { bus, session } = makeSession(crescentSulcusCartridge);
     expect(session.hasSulcusCare()).toBe(true);
@@ -489,7 +489,7 @@ describe('World 2 — Crescent Sulcus (1819 Parmly & 1948 Bass gumIrritation)', 
   });
 });
 
-describe('World 3 — Neon Acid Clock (1940 Stephan Curve localPh)', () => {
+describe('World 3 - Neon Acid Clock (1940 Stephan Curve localPh)', () => {
   it('sweet sips plunge plaque pH below 5.5, acid-shield brushing, and springs/rinse buffer the clock', () => {
     const { bus, session } = makeSession(neonAcidClockCartridge);
     expect(session.hasStephanClock()).toBe(true);
@@ -559,7 +559,7 @@ describe('World 3 — Neon Acid Clock (1940 Stephan Curve localPh)', () => {
   });
 });
 
-describe('World 4 — Fluorapatite Coast (Hibiscus Erosion & Miswak/1901–1945 F⁻ Conversion)', () => {
+describe('World 4 - Fluorapatite Coast (Hibiscus Erosion & Miswak/1901–1945 F⁻ Conversion)', () => {
   it('hibiscus pH 4.95 basins shield unsealed Hydroxyapatite, while Miswak-Saliva F⁻ infusion converts enamel to Fluorapatite and scrubs cleanly', () => {
     const { bus, session } = makeSession(fluorapatiteCoastCartridge);
     expect(session.hasErosionChallenge()).toBe(true);
@@ -625,7 +625,7 @@ describe('World 4 — Fluorapatite Coast (Hibiscus Erosion & Miswak/1901–1945 
   });
 });
 
-describe('World 5 — Quorum Dome (1973 Skylab & 1978 EPS Biofilm Armor)', () => {
+describe('World 5 - Quorum Dome (1973 Skylab & 1978 EPS Biofilm Armor)', () => {
   it('EPS domes deflect raw Sonic Bristles until fractured by Polymer Floss or Fluoride Surge', () => {
     const { bus, session } = makeSession(orbitalBiofilmDomeCartridge);
     expect(session.hasEpsDomes()).toBe(true);

@@ -168,7 +168,7 @@ public struct MissionReportView: View {
                             .foregroundStyle(MLTheme.mintClean)
                         ForEach(newlyUnlockedUpgradeIds, id: \.self) { id in
                             if let upg = UpgradeCatalog.get(id) {
-                                Text(L10n.t("⚡ \(upg.name) — \(upg.tagline)"))
+                                Text(L10n.t("⚡ \(upg.name) - \(upg.tagline)"))
                                     .font(.system(.caption, design: .rounded, weight: .semibold))
                                     .foregroundStyle(MLTheme.textPrimary)
                             }

@@ -29,7 +29,7 @@ final class DentalChartQuizL10nTests: XCTestCase {
         XCTAssertEqual(full.difficulty, .full)
         XCTAssertEqual(
             L10n.t(full.prompt),
-            "¿Puedes tocar el 1.er molar superior derecho (Molar de los seis años) — #3 / FDI 16?"
+            "¿Puedes tocar el 1.er molar superior derecho (Molar de los seis años) - #3 / FDI 16?"
         )
 
         let right = DentalChart.gradeSpotAnswer(targetUniversal: 3, tappedUniversal: 3, localize: L10n.t)

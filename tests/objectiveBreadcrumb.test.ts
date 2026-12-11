@@ -31,7 +31,7 @@ const base: ObjectiveInput = {
 describe('compactObjectiveBreadcrumb (the phone HUD line)', () => {
   it('keeps just the goal for the colony lines, which were cut off mid-word on phones', () => {
     expect(compactObjectiveBreadcrumb(base)).toBe('Restore 3 colonies');
-    expect(compactObjectiveBreadcrumb({ ...base, sitesLeftOpen: 1 })).toBe('1 colony left — follow ➤');
+    expect(compactObjectiveBreadcrumb({ ...base, sitesLeftOpen: 1 })).toBe('1 colony left, follow ➤');
   });
   it('leaves every other goal exactly as the full line', () => {
     const domes = { ...base, domesRemaining: true };
@@ -177,8 +177,8 @@ describe('goal lines without keyboard hints (touch screens and the native app)',
 
   it('the rescue line is one sentence with its numbers, so it translates whole', () => {
     const rescue: ObjectiveInput = { ...base, mode: 'PULP_RESCUE', worldCleanRatio: 0.73, rescueRemainingSec: 39.2 };
-    expect(computeObjectiveBreadcrumb(rescue)).toBe('Pulp: 12% more • 40s left — scrub!');
-    expect(computeObjectiveBreadcrumb({ ...rescue, rescueRemainingSec: undefined })).toBe('Pulp: 12% more — scrub!');
+    expect(computeObjectiveBreadcrumb(rescue)).toBe('Pulp: 12% more • 40s left, scrub!');
+    expect(computeObjectiveBreadcrumb({ ...rescue, rescueRemainingSec: undefined })).toBe('Pulp: 12% more, scrub!');
     expect(computeObjectiveBreadcrumb({ ...rescue, worldCleanRatio: 0.9 })).toBe('Patching… the pulp is safe!');
   });
 });

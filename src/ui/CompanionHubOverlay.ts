@@ -2053,7 +2053,7 @@ export class CompanionHubOverlay implements OverlayView {
                     class="tooth-cell cat-${t.category} ${t.isWisdomTooth ? 'is-wisdom' : ''} ${isSel ? 'selected' : ''}"
                     data-tooth-num="${t.universal}"
                     aria-pressed="${isSel ? 'true' : 'false'}"
-                    aria-label="${escapeHtml(uiTranslator.t(t.clinicalName))} — US #${t.universal}, FDI ${t.fdi}, Palmer ${t.palmer}"
+                    aria-label="${escapeHtml(uiTranslator.t(t.clinicalName))} - US #${t.universal}, FDI ${t.fdi}, Palmer ${t.palmer}"
                     title="${escapeHtml(uiTranslator.t(t.clinicalName))} (${escapeHtml(t.commonNickname)})"
                   >
                     <span class="tooth-cell-code">${escapeHtml(badge)}</span>
@@ -2127,7 +2127,7 @@ export class CompanionHubOverlay implements OverlayView {
           ${this.chartTab === 'quiz' ? this.buildQuizCardHtml() : ''}
 
           <div style="font-size:0.72rem;font-weight:700;color:#99f6e4;text-align:center;margin-bottom:4px;">
-            ▲ UPPER ARCH (MAXILLARY) — Tap Any Tooth to Hear &amp; Inspect
+            ▲ UPPER ARCH (MAXILLARY) - Tap Any Tooth to Hear &amp; Inspect
           </div>
           <div class="dental-arch-cross">
             ${renderQuadBox(q1)}
@@ -2141,7 +2141,7 @@ export class CompanionHubOverlay implements OverlayView {
             ${renderQuadBox(q3)}
           </div>
           <div style="font-size:0.72rem;font-weight:700;color:#99f6e4;text-align:center;margin-bottom:8px;">
-            ▼ LOWER ARCH (MANDIBULAR) — <span style="color:#67e8f9;">CI/LI Incisors</span> • <span style="color:#fde68a;">C Canine</span> • <span style="color:#93c5fd;">1P/2P Premolars</span> • <span style="color:#d8b4fe;">1M–3M Molars</span>
+            ▼ LOWER ARCH (MANDIBULAR) - <span style="color:#67e8f9;">CI/LI Incisors</span> • <span style="color:#fde68a;">C Canine</span> • <span style="color:#93c5fd;">1P/2P Premolars</span> • <span style="color:#d8b4fe;">1M–3M Molars</span>
           </div>
 
           ${this.chartTab === 'chart' ? `
@@ -2314,7 +2314,7 @@ export class CompanionHubOverlay implements OverlayView {
       } else if (res.ionsGranted > 0) {
         this.statusBanner = `Enjoyed ${homeCity.signatureTreat.name}! +${res.ionsGranted} Ions (Smoothness ${Math.round(save.companion.smoothnessIndex)}%)`;
       } else {
-        this.statusBanner = `Enjoyed ${homeCity.signatureTreat.name}! (Hourly Ion bonus 3/3 reached — watch acid load!)`;
+        this.statusBanner = `Enjoyed ${homeCity.signatureTreat.name}! (Hourly Ion bonus 3/3 reached, watch acid load!)`;
       }
       this.saveSys.save(save);
       this.bus.emit('companion:updated', { state: save.companion });
