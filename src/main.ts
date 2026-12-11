@@ -849,7 +849,7 @@ function bootstrapMouthLife(): void {
 
     sound.playOrbitalDive();
     switchMode(mode);
-    sceneMgr.beginDiveTransition(cartridge.probeSpawn.x, cartridge.probeSpawn.z, () => {
+    sceneMgr.beginDiveTransition(cartridge.probeSpawn.x, cartridge.probeSpawn.z, cartridge.worldWidth, cartridge.worldDepth, () => {
       // Dive complete — input automatically ungated!
     });
   }

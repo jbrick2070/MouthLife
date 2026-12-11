@@ -656,7 +656,7 @@ export class SceneManager {
    * Executes the 1.35s bounded Powers-of-Ten dive from 3D Orbital Earth into the Dental Arch!
    * Under Reduce Motion it is a cut instead (diveProgress01).
    */
-  beginDiveTransition(targetProbeX: number, targetProbeZ: number, onComplete: () => void): void {
+  beginDiveTransition(targetProbeX: number, targetProbeZ: number, stageWidth: number, stageDepth: number, onComplete: () => void): void {
     this.diveActive = true;
     this.diveElapsed = 0;
     this.diveSwapped = false;
@@ -676,7 +676,7 @@ export class SceneManager {
 
     // The dive ends exactly where the stage camera stands, so there is nothing to glide afterwards.
     {
-      const endCam = stageCamera(targetProbeX, targetProbeZ, isPortrait(this.camera.aspect));
+      const endCam = stageCamera(targetProbeX, targetProbeZ, isPortrait(this.camera.aspect), stageWidth, stageDepth);
       this.diveEndPos.set(endCam.pos.x, endCam.pos.y, endCam.pos.z);
       this.diveEndLook.set(endCam.look.x, endCam.look.y, endCam.look.z);
     }

@@ -320,7 +320,7 @@ describe('The camera cuts to a new screen (as in the app); the dive into a city 
       earthBackdrop: { rootGroup: { visible: false }, setCosmicIntroState: () => undefined },
       syncStageVisibility: rig.syncStageVisibility,
     };
-    SceneManager.prototype.beginDiveTransition.call(scene as unknown as SceneManager, 10, 12, arrived);
+    SceneManager.prototype.beginDiveTransition.call(scene as unknown as SceneManager, 10, 12, 64, 32, arrived);
     return { scene, arrived };
   }
 

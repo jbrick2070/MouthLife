@@ -81,7 +81,7 @@ import {
 } from './controlLabels';
 import { legendScheme } from '../engine/controls/controlLegend';
 import { webKeyLabels } from '../engine/controls/webKeyLabels';
-import { HOME_ICON_SVG } from './homeIcon';
+import { HOME_ICON_SVG, PAUSE_ICON_SVG } from './homeIcon';
 
 /** Must match the compact HUD media query in styles/main.css. */
 const COMPACT_HUD_QUERY = '(max-width: 700px), (orientation: landscape) and (max-height: 520px)';
@@ -570,11 +570,11 @@ export class TelemetryHudOverlay implements OverlayView {
             <button
               type="button"
               id="btn-hud-pause"
-              class="btn btn-sm btn-icon"
+              class="btn btn-sm btn-icon btn-pause"
               aria-label="${pauseButtonLabel(this.legend)}"
               aria-expanded="false"
               title="${pauseButtonLabel(this.legend)}"
-            >⏸</button>
+            >${PAUSE_ICON_SVG}</button>
             <button type="button" id="btn-hud-exit" class="btn btn-sm btn-home" aria-label="Exit to Hub" title="Exit to Hub">${HOME_ICON_SVG}<span class="btn-home-label">Hub</span></button>
           </div>
         </div>

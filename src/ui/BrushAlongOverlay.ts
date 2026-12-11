@@ -52,7 +52,7 @@ import {
 import type { SaveSystem } from '../engine/persistence/SaveSystem';
 import type { OverlayView } from '../engine/types';
 import { uiTranslator } from '../i18n/uiTranslator';
-import { HOME_ICON_SVG } from './homeIcon';
+import { HOME_ICON_SVG, PAUSE_ICON_SVG, PLAY_ICON_SVG } from './homeIcon';
 import { currentLegendContext, muteButtonLabel } from './controlLabels';
 
 // Same preference names as the native app (it keeps these outside the save too).
@@ -1161,7 +1161,7 @@ export class BrushAlongOverlay implements OverlayView {
     const paused = this.clock.isPacerPaused();
     const button = this.$<HTMLButtonElement>('#btn-pacer-pause');
     if (button) {
-      button.textContent = paused ? '▶' : '⏸';
+      button.innerHTML = paused ? PLAY_ICON_SVG : PAUSE_ICON_SVG;
       button.setAttribute('aria-pressed', String(paused));
       button.setAttribute('aria-label', paused ? 'Resume pacer (Space)' : 'Pause pacer (Space)');
     }
@@ -1338,7 +1338,7 @@ export class BrushAlongOverlay implements OverlayView {
           <button type="button" id="btn-pacer-voice" class="btn btn-sm btn-icon" title="Voice coach on / off"></button>
           <select id="sel-pacer-lang" class="pacer-lang-select" aria-label="Coach language">${langOptions}</select>
           ${this.buildMuteBtnHtml()}
-          ${waiting ? '' : '<button type="button" id="btn-pacer-pause" class="btn btn-sm btn-icon" title="Pause / Resume (Space)"></button>'}
+          ${waiting ? '' : '<button type="button" id="btn-pacer-pause" class="btn btn-sm btn-icon btn-pause" title="Pause / Resume (Space)"></button>'}
         </div>
       </div>
 
