@@ -189,6 +189,9 @@ export class InputManager {
   private pauseMenuDirectionHeld = false;
   private pauseMenuWasCovered = false;
   private dispatchingGamepadPause = false;
+  /** The sample being played pressed a button the table gives to Pause. */
+  private padPausePressed = false;
+  private padGestureMs = Number.NEGATIVE_INFINITY;
   /**
    * Keys, mouse buttons and the controller go through the controls table (DESIGN §2.5–2.8): the
    * resolver turns presses of physical tokens into actions, and each fixed step takes what it
@@ -491,10 +494,11 @@ export class InputManager {
   /**
    * The immediate actions a press returned (§2.5). toggleAutoScrub stores the flipped mode and resets
    * only scrub (never a let-go, F5); pause, Mute and Full screen are acted on where they always were
-   * (the HUD's and main's key handlers, the controller's pause edge), and the Controls action is
+   * (the HUD's and main's key handlers, the controller's poll), and the Controls action is
    * handed to the HUD (takeControlsOverlayRequest).
    */
   private actOn(actions: readonly ImmediateAction[], token: string): void {
+    if (actions.includes('pause') && token.startsWith('p:')) this.padPausePressed = true;
     if (actions.includes('controlsOverlay')) this.controlsOverlayRequest = token.startsWith('p:') ? 'pad' : 'kbm';
     if (!actions.includes('toggleAutoScrub')) return;
     // DESIGN-212 §2.2a: RB (a p: token) toggles the controller's mode; a key or mouse button bound to it, the keyboard's.
@@ -600,6 +604,8 @@ export class InputManager {
     });
 
     window.addEventListener('keyup', (e) => {
+      // macOS browsers send no keyup for a key let go of while Command is down, so it would stay held.
+      if (e.key === 'Meta') this.resolver.letGoLane('dom');
       const token = keyToken(e.code);
       if (token) this.resolver.release(token, 'dom');
     });
@@ -948,6 +954,7 @@ export class InputManager {
     this.rawPadState = GAMEPAD_IDLE;
     this.padState = GAMEPAD_IDLE;
     for (let i = 0; i < 16; i++) if ((this.padMask & (1 << i)) !== 0) this.resolver.release(padToken(i), 'pad');
+    this.resolver.clearPadLatch();
     this.padMask = 0;
   }
 
@@ -998,6 +1005,19 @@ export class InputManager {
     this.pauseMenuDirectionHeld = readPauseMenuGamepad(true, this.rawPadState).directionHeld;
   }
 
+  /** A controller press or stick push counts as a gesture (it may start the audio): each press, and twice a second while held. */
+  private padGesture(snap: GamepadSnapshot): void {
+    const now = nowMs();
+    if (!snap.anyInput) this.padGestureMs = Number.NEGATIVE_INFINITY;
+    else if (
+      snap.confirmPressed || snap.backPressed || snap.flossPressed || snap.rinsePressed || snap.pausePressed ||
+      now - this.padGestureMs >= 500
+    ) {
+      this.padGestureMs = now;
+      this.onUserGesture?.();
+    }
+  }
+
   private dispatchGamepadPause(command?: PauseMenuGamepadCommand): void {
     this.dispatchingGamepadPause = true;
     try {
@@ -1034,9 +1054,11 @@ export class InputManager {
   /**
    * The controller plays this sample: buttons that went down are pressed, then those that went up
    * are released, so a hand-off within one sample (A to RT, X to RB) stays one hold. A sample that
-   * opens Pause keeps its holds but not its edges.
+   * opens Pause keeps its holds but not its edges. Returns whether it asks for Pause: a press of a
+   * button the table gives to Pause, or Start while the table gives it to nothing else.
    */
-  private padLaneLive(snap: GamepadSnapshot, dropEdges: boolean): void {
+  private padLaneLive(snap: GamepadSnapshot): boolean {
+    this.padPausePressed = false;
     const prev = this.padMask;
     const next = snap.buttons;
     this.resolver.setPaused(false);
@@ -1049,13 +1071,16 @@ export class InputManager {
       if ((next & bit) === 0 && (prev & bit) !== 0) this.resolver.release(padToken(i), 'pad');
     }
     this.padMask = next;
-    if (dropEdges) this.resolver.dropEdges('pad');
+    const startAction = this.resolver.action(padToken(9));
+    const pauses = this.padPausePressed || (snap.pausePressed && (!startAction || startAction === 'pause'));
+    if (pauses) this.resolver.dropEdges('pad');
     this.padState = {
       stickX: this.padStickLatched ? 0 : snap.stickX,
       stickZ: this.padStickLatched ? 0 : snap.stickZ,
       aimX: this.padAimLatched ? 0 : snap.aimX,
       aimZ: this.padAimLatched ? 0 : snap.aimZ,
     };
+    return pauses;
   }
 
   /** Split out so tests can feed a snapshot without a real controller. */
@@ -1071,7 +1096,7 @@ export class InputManager {
       this.padLaneOff(snap);
       this.pauseMenuWasCovered = true;
       this.pauseMenuDirectionHeld = readPauseMenuGamepad(true, snap).directionHeld;
-      if (snap.anyInput) this.onUserGesture?.();
+      this.padGesture(snap);
       return;
     }
 
@@ -1080,13 +1105,13 @@ export class InputManager {
     if (mode === 'ARCADE' && this.arcadeFinaleActiveGetter()) {
       // Keep polling the owned controller for edge history and the next screen's release latches.
       this.padLaneOff(snap);
-      if (snap.anyInput) this.onUserGesture?.();
+      this.padGesture(snap);
       this.onArcadeFinaleGamepadSample?.(snap);
       return;
     }
     if (mode === 'COSMIC_INTRO' || mode === 'HUB' || mode === 'REPORT') {
       this.padLaneOff(snap);
-      if (snap.anyInput) this.onUserGesture?.();
+      this.padGesture(snap);
       const onMenuSample = mode === 'HUB' ? this.onHomeGamepadSample
         : mode === 'REPORT' ? this.onMissionReportGamepadSample : this.onCosmicIntroGamepadSample;
       onMenuSample?.(snap);
@@ -1100,15 +1125,16 @@ export class InputManager {
     this.pauseMenuWasCovered = pauseMenuCovered;
     // A held control may have exposed the controller or been pressed while the app was away; only a
     // stage plays the controller (the 2-Min Brush reads Start alone).
+    let pauses = snap.pausePressed;
     if (paused || snap.baseline || (mode !== 'ARCADE' && mode !== 'PULP_RESCUE')) this.padLaneOff(snap);
-    else this.padLaneLive(snap, snap.pausePressed);
+    else pauses = this.padLaneLive(snap);
     if (paused) {
       this.clearPendingAbilities();
       // Track held inputs behind the topmost overlay. Its dismissal is not a fresh menu press.
       const menuSample = pauseMenuUncovered ? { ...snap, baseline: true } : snap;
       const menu = readPauseMenuGamepad(this.pauseMenuDirectionHeld, menuSample);
       this.pauseMenuDirectionHeld = menu.directionHeld;
-      if (snap.anyInput) this.onUserGesture?.();
+      this.padGesture(snap);
       if (!pauseMenuCovered && menu.command) {
         if (this.onPauseMenuCommand) this.dispatchGamepadPause(menu.command);
         else if (snap.pausePressed) this.dispatchGamepadPause();
@@ -1116,9 +1142,9 @@ export class InputManager {
       return;
     }
     if (!snap.connected) return;
-    if (snap.anyInput) this.onUserGesture?.();
-    // Start can synchronously open the card. Menu actions from this sample stay in gameplay.
-    if (!pauseMenuCovered && !pauseMenuUncovered && snap.pausePressed) this.dispatchGamepadPause();
+    this.padGesture(snap);
+    // Pause can synchronously open the card. Menu actions from this sample stay in gameplay.
+    if (!pauseMenuCovered && !pauseMenuUncovered && pauses) this.dispatchGamepadPause();
   }
 
   isGamepadConnected(): boolean {

@@ -157,7 +157,12 @@ function bootstrapMouthLife(): void {
     return;
   }
   // Later failures (a shader on its first draw, or a context that never came back) are terminal.
-  bus.on('webgl:failed', () => mountGraphicsFailureCard());
+  bus.on('webgl:failed', () => {
+    if ((currentMode === 'ARCADE' || currentMode === 'PULP_RESCUE') && activeTelemetryHud && !activeTelemetryHud.isPaused()) {
+      activeTelemetryHud.setPaused(true);
+    }
+    mountGraphicsFailureCard();
+  });
   // Graphics quality is automatic: the game watches its own frame rate and adjusts. The manual
   // picker was removed, so a fixed choice saved earlier goes back to automatic.
   if (saveSys.getSave().qualityPreference !== 'auto') saveSys.setQualityPreference('auto');
@@ -1262,7 +1267,8 @@ function bootstrapMouthLife(): void {
         return;
       }
       if ((currentMode === 'ARCADE' || currentMode === 'PULP_RESCUE') && activeTelemetryHud) {
-        activeTelemetryHud.setPaused(!activeTelemetryHud.isPaused());
+        // The graphics-failure card is final: the stage behind it stays paused.
+        if (!isGraphicsFailureCardOpen()) activeTelemetryHud.setPaused(!activeTelemetryHud.isPaused());
         syncBackIntercept();
         return;
       }

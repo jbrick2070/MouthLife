@@ -233,6 +233,29 @@ describe('Pause controller gameplay boundaries', () => {
     expect(command()).toMatchObject({ moveX: 1, scrubHeld: true, fireDiscloseRequested: true });
   });
 
+  it('a button given to Pause pauses; Start given to something else does that instead', () => {
+    const input = makeInput();
+    let sample = pad();
+    vi.stubGlobal('navigator', { getGamepads: () => [sample] });
+    input.setHooks({ onUserGesture: () => {}, onOrbitDrag: () => {}, getMode: () => 'ARCADE' });
+    const paused = vi.fn();
+    input.onPauseRequested = paused;
+    const table = new Map([['p:4', 'pause'], ['p:9', 'scan']]);
+    const resolver = (input as unknown as { resolver: { action(t: string): string | undefined; press(t: string, l: string, f: boolean): string[] } }).resolver;
+    vi.spyOn(resolver, 'action').mockImplementation((t) => table.get(t));
+    vi.spyOn(resolver, 'press').mockImplementation((t) => (table.get(t) === 'pause' ? ['pause'] : []));
+    input.pollGamepad();
+    sample = pad([9]);
+    input.pollGamepad();
+    expect(paused).not.toHaveBeenCalled();
+    sample = pad();
+    input.pollGamepad();
+    sample = pad([4]);
+    input.pollGamepad();
+    input.pollGamepad();
+    expect(paused).toHaveBeenCalledOnce();
+  });
+
   it('screen changes clear published controls and baseline the first sample before a restart', () => {
     const input = makeInput();
     const camera = new PerspectiveCamera();

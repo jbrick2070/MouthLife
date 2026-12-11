@@ -199,14 +199,14 @@ export class SoundEngine {
       }
       return;
     }
-    if (this.gestureReceived && this.ctx && this.isContextSuspendedOrInterrupted(this.ctx)) {
-      this.ctx
-        .resume()
+    // Asked for even when the state still reads 'running': the suspend() of a moment ago may not have landed.
+    if (this.gestureReceived && this.ctx) {
+      void this.ctx
+        .resume?.()
         .then(() => this.applyPlaybackState())
         .catch(() => {});
-    } else {
-      this.applyPlaybackState();
     }
+    this.applyPlaybackState();
   }
 
   private isContextSuspendedOrInterrupted(ctx: AudioContext): boolean {
@@ -529,6 +529,7 @@ export class SoundEngine {
     this.masterGain.gain.setTargetAtTime(muted ? FLOOR : MASTER_GAIN, now, 0.04);
     if (muted) {
       this.scrubGain?.gain.setTargetAtTime(0, now, 0.03);
+      this.applyPlaybackState();
     } else {
       this.unlockOnGesture();
       this.applyPlaybackState();
@@ -765,7 +766,7 @@ export class SoundEngine {
     this.seq.notesMuted = trackLive && (isNativeApp() || (this.trackDeck?.isAudible() ?? false));
     if (wantMusic) {
       this.seq.start();
-    } else if (silent) {
+    } else if (silent || this.prefs.muted) {
       this.seq.stop();
     }
   }

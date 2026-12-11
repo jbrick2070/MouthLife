@@ -223,6 +223,8 @@ public struct ControlResolver: Sendable {
                 held[token] = rest
             }
         }
+        // a scrub the controller tapped on ends with it: nothing is left to tap it off
+        if lane == .pad { padLatch = false }
         dropEdges(lane: lane)
     }
 

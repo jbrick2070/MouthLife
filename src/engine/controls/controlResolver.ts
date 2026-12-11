@@ -246,7 +246,13 @@ export class ControlResolver {
         this.scrubSuppressed.delete(token);
       }
     }
+    if (lane === 'pad') this.clearPadLatch();
     this.dropEdges(lane);
+  }
+
+  /** A scrub the controller tapped on ends with it: nothing is left to tap it off. */
+  clearPadLatch(): void {
+    this.toggleLatch.pad = false;
   }
 
   /** The edges only this lane raised or joined since the last publish are dropped; its holds stay. */

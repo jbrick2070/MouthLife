@@ -196,9 +196,9 @@ fun SmileMouth(dimmed: Boolean, modifier: Modifier = Modifier) {
  * the whole mouth (0) to close on [focus] (1).
  */
 @Composable
-fun MouthMap(mode: MouthMode, dimmed: Boolean, focus: BrushQuadrant?, zoom: Float, modifier: Modifier = Modifier) {
+fun MouthMap(mode: MouthMode, dimmed: Boolean, focus: BrushQuadrant?, zoom: () -> Float, modifier: Modifier = Modifier) {
     Canvas(modifier) {
-        withCamera(focus, zoom) {
+        withCamera(focus, zoom()) {
             val w = size.width.toDouble()
             val h = size.height.toDouble()
             val u = MouthGeometry.unit(w, h)
@@ -403,14 +403,14 @@ private fun DrawScope.drawGroove(t: Tooth, outline: Path, u: Double) {
  * from above on the chewing tops. It follows the mouth's camera.
  */
 @Composable
-fun MouthPacer(quadrant: BrushQuadrant, surface: BrushSurface, position: Float, focus: BrushQuadrant?, zoom: Float, dimmed: Boolean, modifier: Modifier = Modifier) {
+fun MouthPacer(quadrant: BrushQuadrant, surface: BrushSurface, position: () -> Float, focus: BrushQuadrant?, zoom: () -> Float, dimmed: Boolean, modifier: Modifier = Modifier) {
     Canvas(modifier) {
-        withCamera(focus, zoom) {
+        withCamera(focus, zoom()) {
             val w = size.width.toDouble()
             val h = size.height.toDouble()
             val u = MouthGeometry.unit(w, h)
             val teeth = MouthGeometry.teeth(quadrant, w, h)
-            val p = min((teeth.size - 1).toDouble(), max(0.0, position.toDouble()))
+            val p = min((teeth.size - 1).toDouble(), max(0.0, position().toDouble()))
             val i0 = floor(p).toInt()
             val i1 = min(teeth.size - 1, i0 + 1)
             val f = p - i0
@@ -490,14 +490,14 @@ fun MouthPacer(quadrant: BrushQuadrant, surface: BrushSurface, position: Float, 
 
 /** The floss pick on the arch being flossed, at gap [position] (0 back right ... 6 middle ... 12 back left). */
 @Composable
-fun FlossPacer(upper: Boolean, position: Float, dimmed: Boolean, modifier: Modifier = Modifier) {
+fun FlossPacer(upper: Boolean, position: () -> Float, dimmed: Boolean, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         val w = size.width.toDouble()
         val h = size.height.toDouble()
         val u = MouthGeometry.unit(w, h)
         val gaps = MouthGeometry.flossGapsInOrder(upper, w, h)
         if (gaps.size != 13) return@Canvas
-        val p = min(12.0, max(0.0, position.toDouble()))
+        val p = min(12.0, max(0.0, position().toDouble()))
         val i0 = floor(p).toInt()
         val i1 = min(12, i0 + 1)
         val f = p - i0

@@ -140,6 +140,10 @@ function dollyPose(pose: CameraPose, dolly: number, outPos: THREE.Vector3, outLo
   );
 }
 
+/** The camera step's working vectors, so a frame allocates none. */
+const SCRATCH_POS = new THREE.Vector3();
+const SCRATCH_LOOK = new THREE.Vector3();
+
 export class SceneManager {
   readonly scene = new THREE.Scene();
   readonly camera: THREE.PerspectiveCamera;
@@ -910,12 +914,17 @@ export class SceneManager {
   }
 
   private readonly sealStartSec: number[] = [];
+  private readonly sealAges: number[] = [-1, -1, -1, -1];
+  private readonly sealBounds: WorldSession['cartridge']['districts'][number]['bounds'][] = [];
 
   /** Drives the on-surface district seal sweep and the steady gold boundary afterwards. */
   private syncDistrictSeals(nowSec: number, session: WorldSession): void {
     const districts = session.cartridge.districts;
-    const ages: number[] = [];
+    const ages = this.sealAges;
+    const bounds = this.sealBounds;
+    bounds.length = 0;
     for (let i = 0; i < 4; i++) {
+      if (districts[i]) bounds.push(districts[i].bounds);
       if (districts[i] && session.sealedDistricts[i]) {
         if (this.sealStartSec[i] === undefined) this.sealStartSec[i] = nowSec;
         ages[i] = this.reducedMotion ? 99 : Math.max(0, nowSec - this.sealStartSec[i]);
@@ -924,7 +933,7 @@ export class SceneManager {
         ages[i] = -1;
       }
     }
-    this.enamelMat.setDistrictSeals(districts.map((d) => d.bounds), ages);
+    this.enamelMat.setDistrictSeals(bounds, ages);
   }
 
   /** Finds the free vertical band between the top header/callout and the bottom deck/pacer card. */
@@ -1161,8 +1170,8 @@ export class SceneManager {
       return;
     }
 
-    const desiredPos = new THREE.Vector3();
-    const desiredLook = new THREE.Vector3();
+    const desiredPos = SCRATCH_POS.set(0, 0, 0);
+    const desiredLook = SCRATCH_LOOK.set(0, 0, 0);
     // Portrait framing below the app's cut-off (a foldable's near-square inner screen is landscape).
     const portraitView = isPortrait(this.camera.aspect);
 

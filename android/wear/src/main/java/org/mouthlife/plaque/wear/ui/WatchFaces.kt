@@ -2,6 +2,7 @@ package org.mouthlife.plaque.wear.ui
 
 import android.graphics.Paint
 import android.graphics.Typeface
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -583,7 +584,10 @@ private fun ActiveFace(state: WatchFaceState, screen: WearScreen, onAction: (Fac
     val zoom by animateFloatAsState(if (m.zoomed) 1f else 0f, move, label = "camera")
     val glide = if (dim || state.reduceMotion) snap() else tween<Float>(300)
     val tooth by animateFloatAsState((m.brushTooth ?: 0).toFloat(), glide, label = "brush")
-    val gap by animateFloatAsState((m.floss?.contact ?: 0).toFloat(), glide, label = "floss")
+    // the pick jumps to the other arch, glides gap to gap along one
+    val contact = (m.floss?.contact ?: 0).toFloat()
+    val gap = remember(m.floss?.upper) { Animatable(contact) }
+    LaunchedEffect(gap, contact, glide) { gap.animateTo(contact, glide) }
     Box(
         Modifier.place(l.mouth)
             .clipToBounds()
@@ -595,13 +599,14 @@ private fun ActiveFace(state: WatchFaceState, screen: WearScreen, onAction: (Fac
                 liveRegion = LiveRegionMode.Polite
             },
     ) {
-        MouthMap(m.mouth, dim, focus, zoom, Modifier.fillMaxSize())
+        // read while drawing, so a glide redraws the brush and not the whole face; the mouth keeps its
+        // own layer, so it is not drawn again under the gliding brush
+        MouthMap(m.mouth, dim, focus, { zoom }, Modifier.fillMaxSize().graphicsLayer())
         if (brushing) {
-            MouthPacer(phase.quadrant, phase.surface, tooth, focus, zoom, dim, Modifier.fillMaxSize())
+            MouthPacer(phase.quadrant, phase.surface, { tooth }, focus, { zoom }, dim, Modifier.fillMaxSize())
         }
         m.floss?.let { f ->
-            // the pick jumps to the other arch, glides gap to gap along one
-            FlossPacer(f.upper, if (f.upper == phase.flossIsUpper) gap else f.contact.toFloat(), dim, Modifier.fillMaxSize())
+            FlossPacer(f.upper, { gap.value }, dim, Modifier.fillMaxSize())
         }
     }
     // the big 3-2-1, for the eyes only: the wrist and the voice carry it, so TalkBack does not read it

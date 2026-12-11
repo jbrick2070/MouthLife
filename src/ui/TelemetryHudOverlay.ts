@@ -81,6 +81,7 @@ import {
 } from './controlLabels';
 import { legendScheme } from '../engine/controls/controlLegend';
 import { webKeyLabels } from '../engine/controls/webKeyLabels';
+import { isGraphicsFailureCardOpen } from './graphicsFailureCard';
 import { HOME_ICON_SVG, PAUSE_ICON_SVG } from './homeIcon';
 
 /** Must match the compact HUD media query in styles/main.css. */
@@ -212,6 +213,8 @@ export class TelemetryHudOverlay implements OverlayView {
   private coachingShown = false;
   private lastSurgeReady = false;
   private keyHandler = (e: KeyboardEvent): void => {
+    // The graphics-failure card is on top and final: its keys are its own, and the stage stays paused.
+    if (isGraphicsFailureCardOpen()) return;
     if (e.isTrusted) this.clearControllerPauseFocus();
     if (this.paused && e.key === 'Tab' && this.pauseSheetEl) {
       const sheet = this.pauseSheetEl.querySelector<HTMLElement>('.modal-sheet');

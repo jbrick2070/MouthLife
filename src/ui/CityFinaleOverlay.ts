@@ -700,6 +700,8 @@ export class CityFinaleOverlay implements OverlayView {
         } else stage.dispose();
       } catch (err) {
         console.warn('[finale] 3D stage unavailable, drawing the 2D show', err);
+        // A stage that threw half-built never reached its own dispose(): let its WebGL context go.
+        this.canvas3d.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
         this.stage3d = null;
       }
       if (!this.stage3d) {
