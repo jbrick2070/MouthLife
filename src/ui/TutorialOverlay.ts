@@ -15,6 +15,7 @@ import { readMenuGamepad } from '../engine/pauseMenuGamepad';
 import { uiTranslator } from '../i18n/uiTranslator';
 import { currentLegendContext, type LegendContext, tutorialKeycaps, webScrubMode, webSwapSticks } from './controlLabels';
 import { isCompactViewport, isEditableEventTarget } from './hudHelpers';
+import { FLOSS_ICON_SVG, PAUSE_ICON_SVG, SCAN_ICON_SVG, SURGE_ICON_SVG } from './homeIcon';
 
 /**
  * The How to Play guide: one card at a time.
@@ -140,10 +141,10 @@ function keycapsHtml(keys: readonly string[]): string {
 /** A small copy of the real on-screen button, for players who tap or click (also the Controls screen's picture). */
 export function tutorialButtonReplicaHtml(action: TutorialButtonAction): string {
   if (action === 'move') return '<span class="tut-btn tut-btn-pad"><span class="tut-btn-knob"></span></span>';
-  if (action === 'floss') return '<span class="tut-btn tut-btn-floss">🧵</span>';
-  if (action === 'surge') return '<span class="tut-btn tut-btn-pill">🌊</span>';
-  if (action === 'scan') return '<span class="tut-btn tut-btn-pill">🔍</span>';
-  return '<span class="tut-btn tut-btn-pill">⏸</span>';
+  if (action === 'floss') return `<span class="tut-btn tut-btn-floss">${FLOSS_ICON_SVG}</span>`;
+  if (action === 'surge') return `<span class="tut-btn tut-btn-pill">${SURGE_ICON_SVG}</span>`;
+  if (action === 'scan') return `<span class="tut-btn tut-btn-pill">${SCAN_ICON_SVG}</span>`;
+  return `<span class="tut-btn tut-btn-pill tut-btn-pause">${PAUSE_ICON_SVG}</span>`;
 }
 
 /**

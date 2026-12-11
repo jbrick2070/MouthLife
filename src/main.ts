@@ -814,7 +814,6 @@ function bootstrapMouthLife(): void {
       breakdown,
       unlockedHistoryNoteId,
       bonusRescueIons,
-      parTimeSec: cart.parTimeSec,
       worldTitle: cart.title,
       hostCityLabel: hostLabel,
       newBest: mode === 'ARCADE' && won && breakdown.totalScore > prevBest,

@@ -197,7 +197,7 @@ const KEPT: Record<string, string> = {
   'mouthlife.audioPrefs': 'sound: mute and the two volume sliders',
   'mouthlife.voiceCoach.enabled': 'the spoken coach, on or off',
   'mouthlife.voiceCoach.language': 'the language of the screens and the coach',
-  'mouthlife.reduceMotion': 'Less Camera Shake',
+  'mouthlife.reduceMotion': 'Less Camera Motion',
   'mouthlife.pointerSteer': 'how the player steers: drag on the tooth or the thumb pad',
   // the controls settings, kept like the other comfort settings (controls design Q4, owner's yes 4 December 2026)
   'mouthlife.controls.v1': 'the controls settings: Scrub automatically while moving',
@@ -540,21 +540,20 @@ describe('Erase Save: the steps of the button', () => {
 describe('Erase Save: what the privacy page says about it', () => {
   it('says where the erase is in each edition, and that comfort settings stay', () => {
     const page = readFileSync(join(ROOT, 'public/privacy.html'), 'utf8').replace(/\s+/g, ' ');
-    expect(page).toContain('The saved game can be erased at any time.');
     expect(page).toContain(
-      'In the web game it is under <strong>☁️ Sync</strong> (Erase Save); in the app it is in <strong>Settings</strong>.'
+      'The saved game can be erased at any time, with Erase Save in <strong>Settings</strong> (in the web game and on Android: <strong>Profile &amp; Settings</strong>).'
     );
     expect(page).toContain('Comfort settings such as sound and language are kept.');
     // the old sentence put it in a Sync menu in both editions, and promised more than is erased
     expect(page).not.toContain('erase all local save data');
-    // the button the page names is the one in the Sync sheet
+    // the button the page names is the one in Profile & Settings
     expect(ERASE_SAVE_LABEL).toBe('🔄 Erase Save');
   });
 
   it('the in-app notice says it in words true on every edition', () => {
     const notice = PRIVACY_NOTICE_SECTIONS.map(([, body]) => body).join(' ');
     expect(notice).toContain('All saved data can be erased at any time with Erase Save.');
-    // the old sentence put it in Settings, which is not where the web game has it
+    // it names the button, not a place: the sheet is called "Profile & Settings" in the web game
     expect(notice).not.toContain('in Settings.');
   });
 });
@@ -567,10 +566,12 @@ interface HubInside {
   lastTouchedCrownIdx: number | null;
   quizBest: number;
   eraseSteps: EraseSaveSteps;
+  container: unknown;
+  render(): void;
   closeActiveModal(): void;
 }
 
-describe('Erase Save: the button in the Sync sheet', () => {
+describe('Erase Save: the button in Profile & Settings', () => {
   let storage: Storage;
   const gateMock = vi.mocked(askGrownUp);
 
@@ -587,8 +588,8 @@ describe('Erase Save: the button in the Sync sheet', () => {
     vi.unstubAllGlobals();
   });
 
-  /** The real Home screen object with the Sync sheet "open". It is never drawn: there is no page here. */
-  function hubWithSyncSheetOpen(extra: Record<string, unknown> = {}) {
+  /** The real Home screen object with Profile & Settings "open". It is never drawn: there is no page here. */
+  function hubWithSettingsOpen(extra: Record<string, unknown> = {}) {
     const { saveSys, gate } = playedDevice(storage);
     const bus = new EventBus();
     const onSaveErased = vi.fn();
@@ -600,7 +601,7 @@ describe('Erase Save: the button in the Sync sheet', () => {
       saveSys,
       actions as unknown as ConstructorParameters<typeof CompanionHubOverlay>[2]
     ) as unknown as HubInside;
-    hub.activeModal = 'sync';
+    hub.activeModal = 'profile';
     hub.selectedCityId = 'tokyo';
     hub.lastTouchedCrownIdx = 4;
     hub.quizBest = 7;
@@ -611,7 +612,7 @@ describe('Erase Save: the button in the Sync sheet', () => {
   const answerRight = (): void => gateMock.mock.calls[gateMock.mock.calls.length - 1][0]();
 
   it('asks the grown-up question first, with the button\'s own words as the note', () => {
-    const { hub, saveSys } = hubWithSyncSheetOpen();
+    const { hub, saveSys } = hubWithSettingsOpen();
     hub.eraseSteps.tap();
     expect(gateMock).toHaveBeenCalledTimes(1);
     expect(gateMock.mock.calls[0][1]).toBe('🔄 Erase Save');
@@ -620,7 +621,7 @@ describe('Erase Save: the button in the Sync sheet', () => {
   });
 
   it('erases on the second tap and shows Home as a first launch would, with no reload', () => {
-    const { hub, saveSys, gate, onSaveErased, companionUpdates } = hubWithSyncSheetOpen();
+    const { hub, saveSys, gate, onSaveErased, companionUpdates } = hubWithSettingsOpen();
     hub.eraseSteps.tap();
     answerRight();
     expect(hub.eraseSteps.label()).toBe('⚠️ Tap Again to Erase');
@@ -646,6 +647,24 @@ describe('Erase Save: the button in the Sync sheet', () => {
     expect(readReminders().on).toBe(false);
   });
 
+  it('does not save the name still in the sheet\'s box over the fresh save', () => {
+    const { hub, saveSys } = hubWithSettingsOpen();
+    const nameBox = { value: 'Old Player' };
+    hub.render = () => undefined; // nothing is drawn here
+    hub.container = { querySelector: (sel: string) => (sel === '#inp-host-name' ? nameBox : null) };
+    // closing the sheet any other way keeps what was typed
+    hub.closeActiveModal();
+    expect(saveSys.getSave().playerProfile.displayName).toBe('Old Player');
+
+    hub.activeModal = 'profile';
+    hub.eraseSteps.tap();
+    answerRight();
+    vi.advanceTimersByTime(ERASE_SETTLE_MS);
+    hub.eraseSteps.tap();
+    expect(hub.activeModal).toBe('none');
+    expect(saveSys.getSave().playerProfile.displayName).toBe('Explorer');
+  });
+
   it('on the Android app with the watch journal, erases through the journal first, then shows Home fresh (W5a)', async () => {
     // the watch settlement's erase: the journal takes the boundary, then the whole erase runs
     let finish!: (landed: boolean) => void;
@@ -661,7 +680,7 @@ describe('Erase Save: the button in the Sync sheet', () => {
           };
         })
     );
-    const { hub, saveSys, gate, onSaveErased } = hubWithSyncSheetOpen({ eraseSave });
+    const { hub, saveSys, gate, onSaveErased } = hubWithSettingsOpen({ eraseSave });
     hub.eraseSteps.tap();
     answerRight();
     vi.advanceTimersByTime(ERASE_SETTLE_MS);
@@ -680,7 +699,7 @@ describe('Erase Save: the button in the Sync sheet', () => {
   });
 
   it('does not arm the button when the answer comes after the sheet has closed', () => {
-    const { hub, saveSys } = hubWithSyncSheetOpen();
+    const { hub, saveSys } = hubWithSettingsOpen();
     hub.eraseSteps.tap();
     hub.closeActiveModal();
     answerRight();
@@ -689,13 +708,13 @@ describe('Erase Save: the button in the Sync sheet', () => {
   });
 
   it('puts the button back when the sheet closes, so reopening it starts from the question', () => {
-    const { hub, saveSys } = hubWithSyncSheetOpen();
+    const { hub, saveSys } = hubWithSettingsOpen();
     hub.eraseSteps.tap();
     answerRight();
     expect(hub.eraseSteps.isArmed()).toBe(true);
 
     hub.closeActiveModal();
-    hub.activeModal = 'sync'; // opened again
+    hub.activeModal = 'profile'; // opened again
     vi.advanceTimersByTime(ERASE_SETTLE_MS);
     hub.eraseSteps.tap();
 

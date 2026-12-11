@@ -36,6 +36,7 @@ import { tokenLabel } from './controlLabels';
 import { isCustomized, PRESET_CHOICES, presetTokens, refusalTemplate, rowCustomized } from './controlsRemap';
 import { leftShiftToggleLabel, leftShiftWarningHtml, SHIFT_WARN, SHIFT_WARN_WINDOWS } from './controlsUi';
 import { tutorialButtonReplicaHtml, tutorialImageUrl } from './TutorialOverlay';
+import { FLOSS_ICON_SVG, STEER_ICON_SVG } from './homeIcon';
 
 /** Which menu controls the footer shows: the keyboard's, the controller's, or none (touch). */
 export type ControlsFooter = 'keys' | 'pad' | null;
@@ -465,7 +466,7 @@ function touchPictureHtml(): string {
     tutorialButtonReplicaHtml('scan'),
     tutorialButtonReplicaHtml('pause'),
     null,
-    '<span class="tut-btn tut-btn-pill controls-zip-pill">🧵</span>',
+    `<span class="tut-btn tut-btn-pill controls-zip-pill">${FLOSS_ICON_SVG}</span>`,
   ];
   const callouts = replica
     .map((pic, i) => `<span class="controls-callout controls-callout-${i + 1}">${pic ?? ''}<span class="controls-callout-n">${i + 1}</span></span>`)
@@ -544,7 +545,7 @@ function optionsHtml(m: ControlsScreenModel, t: (s: string) => string): string {
     if (o === 'steer') {
       return `<div class="controls-option">
               <span id="controls-steer-label">Drag on the tooth to steer</span>
-              <button type="button" id="btn-controls-steer" aria-pressed="${m.steer}" aria-describedby="controls-steer-label" class="btn btn-sm${m.steer ? ' btn-primary' : ''}">${m.steer ? '🎯 Steer: ON' : '🎯 Steer: OFF'}</button>
+              <button type="button" id="btn-controls-steer" aria-pressed="${m.steer}" aria-describedby="controls-steer-label" class="btn btn-sm${m.steer ? ' btn-primary' : ''}">${STEER_ICON_SVG}<span>${m.steer ? 'Steer: ON' : 'Steer: OFF'}</span></button>
             </div>`;
     }
     return `<div class="controls-option controls-option-stack">

@@ -90,6 +90,20 @@ import { hasSeenTouch } from './touchSeen';
 import { FINALE_WORLD_IDS, prizeMolarIconSvg } from './CityFinaleOverlay';
 import { molarFinishForGrade, type MolarFinish } from '../config/cityFinale';
 import { currentLegendContext, muteButtonLabel } from './controlLabels';
+import {
+  ALMANAC_ICON_SVG,
+  ATLAS_ICON_SVG,
+  GAMEPAD_ICON_SVG,
+  HEART_ICON_SVG,
+  HELP_ICON_SVG,
+  INTRO_ICON_SVG,
+  muteLabelHtml,
+  SETTINGS_ICON_SVG,
+  SOUND_OFF_ICON_SVG,
+  SOUND_ON_ICON_SVG,
+  SYNC_ICON_SVG,
+  UPGRADES_ICON_SVG,
+} from './homeIcon';
 
 type ActiveModal = 'none' | 'profile' | 'lab' | 'history' | 'sync' | 'charity' | 'chart';
 
@@ -260,12 +274,12 @@ export class CompanionHubOverlay implements OverlayView {
   private selectedLayer: ToothLayerInfo['id'] = 'enamel';
   private selectedUniversalTooth = 3;
   private lastTouchedCrownIdx: number | null = null;
-  /** The Erase Save button in the Sync sheet: the grown-up question first, then a second tap. */
+  /** The Erase Save button in Profile & Settings: the grown-up question first, then a second tap. */
   private readonly eraseSteps = new EraseSaveSteps({
     askGrownUp: (onPass) =>
       askGrownUp(() => {
         // An answer that comes after the sheet has closed arms nothing.
-        if (this.activeModal === 'sync') onPass();
+        if (this.activeModal === 'profile') onPass();
       }, ERASE_SAVE_LABEL),
     erase: () => this.eraseEverything(),
     onLabelChanged: () => this.syncEraseButton(),
@@ -476,12 +490,12 @@ export class CompanionHubOverlay implements OverlayView {
     const muted = this.actions.isMuted();
     const topBtn = this.container.querySelector<HTMLButtonElement>('#btn-toggle-mute');
     if (topBtn) {
-      topBtn.textContent = muted ? '🔇' : '🔊';
+      topBtn.innerHTML = muted ? SOUND_OFF_ICON_SVG : SOUND_ON_ICON_SVG;
       topBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
     }
     const modalBtn = this.container.querySelector<HTMLButtonElement>('#btn-modal-mute');
     if (modalBtn) {
-      modalBtn.textContent = muted ? '🔇 Muted' : '🔊 On';
+      modalBtn.innerHTML = muteLabelHtml(muted);
       modalBtn.setAttribute('aria-pressed', muted ? 'true' : 'false');
       modalBtn.classList.toggle('btn-primary', !muted);
     }
@@ -491,7 +505,7 @@ export class CompanionHubOverlay implements OverlayView {
     const btn = this.container?.querySelector<HTMLButtonElement>('#btn-toggle-reduce-motion');
     if (!btn) return;
     const on = Boolean(this.actions.isReducedMotion?.());
-    btn.textContent = on ? '✓ Reduced Shake: ON' : 'Reduced Shake: OFF';
+    btn.textContent = on ? '✓ On' : 'Off';
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     btn.classList.toggle('btn-primary', on);
   }
@@ -594,9 +608,9 @@ export class CompanionHubOverlay implements OverlayView {
     this.container?.querySelector<HTMLElement>('#btn-close-modal')?.focus();
   }
 
-  private closeActiveModal(): void {
+  private closeActiveModal(keepTypedName = true): void {
     const closingModal = this.activeModal;
-    if (closingModal === 'profile') {
+    if (closingModal === 'profile' && keepTypedName && !this.erasingViaWatch) {
       const inp = this.container?.querySelector<HTMLInputElement>('#inp-host-name');
       if (inp) {
         const save = this.saveSys.getSave();
@@ -625,7 +639,7 @@ export class CompanionHubOverlay implements OverlayView {
 
   /**
    * Writes the Erase Save button's words and colour in place. The sheet is not redrawn for this:
-   * a redraw would move the button under the finger and wipe a code being pasted beside it.
+   * a redraw would move the button under the finger.
    */
   private syncEraseButton(): void {
     const btn = this.container?.querySelector<HTMLButtonElement>('#btn-reset-save');
@@ -681,7 +695,8 @@ export class CompanionHubOverlay implements OverlayView {
     // A first launch offers How to Play on Home, so a fresh start does too.
     this.actions.tutorialGate?.enterHome();
     this.statusBanner = 'Save erased. You are starting fresh!';
-    this.closeActiveModal();
+    // The sheet's name box still holds the old player's name: closing must not save it again.
+    this.closeActiveModal(false);
   }
 
   private refreshLabUpgrade(upgradeId: string): void {
@@ -1118,7 +1133,7 @@ export class CompanionHubOverlay implements OverlayView {
               aria-pressed="${muted ? 'true' : 'false'}"
               title="${muteButtonLabel(currentLegendContext())}"
             >
-              ${muted ? '🔇' : '🔊'}
+              ${muted ? SOUND_OFF_ICON_SVG : SOUND_ON_ICON_SVG}
             </button>
             <button
               type="button"
@@ -1136,7 +1151,7 @@ export class CompanionHubOverlay implements OverlayView {
               aria-label="Controls"
               title="Controls"
             >
-              <span aria-hidden="true">🎮</span><span class="mob-hide">Controls</span>
+              ${GAMEPAD_ICON_SVG}<span class="mob-hide">Controls</span>
             </button>
           </div>
         </div>
@@ -1195,7 +1210,7 @@ export class CompanionHubOverlay implements OverlayView {
             class="btn btn-icon hub-help-btn hub-help-fab ui-interactive"
             aria-label="Controls"
             title="Controls"
-          ><span aria-hidden="true">🎮</span></button>
+          >${GAMEPAD_ICON_SVG}</button>
           <button
             type="button"
             id="btn-open-tutorial-compact"
@@ -1288,7 +1303,7 @@ export class CompanionHubOverlay implements OverlayView {
             id="btn-toggle-hub-drawer"
             class="btn btn-sm hub-drawer-toggle${affordableLabCount > 0 && !this.mobileDrawerOpen ? ' has-badge' : ''}"
             aria-expanded="${this.mobileDrawerOpen ? 'true' : 'false'}"
-            aria-label="Toggle Treats, Lab, Chart, and Sync Menu"
+            aria-label="Menu"
           >${this.mobileDrawerOpen ? '▾ Less' : affordableLabCount > 0 ? `▴ More • ${affordableLabCount}` : '▴ More'}</button>
         </div>
       </div>
@@ -1300,14 +1315,15 @@ export class CompanionHubOverlay implements OverlayView {
           </button>
 
           <div class="row-wrap">
-            <button type="button" id="btn-open-lab" class="btn btn-sm${affordableLabCount > 0 ? ' btn-gold' : ''}">🔬 Lab${affordableLabCount > 0 ? ` (${affordableLabCount})` : ''}</button>
-            <button type="button" id="btn-open-history" class="btn btn-sm">📜 History</button>
-            <button type="button" id="btn-open-chart" class="btn btn-sm" title="Tooth Number Chart (all 32 teeth)">🦷 Chart</button>
-            <button type="button" id="btn-open-sync" class="btn btn-sm">☁️ Sync</button>
-            <button type="button" id="btn-replay-cosmic" class="btn btn-sm" title="Replay the Star Story Intro">✦ Cosmic</button>
-            <button type="button" id="btn-open-tutorial-menu" class="btn btn-sm">❓ ${TUTORIAL_COPY.buttonLabel}</button>
-            <button type="button" id="btn-open-controls-menu" class="btn btn-sm"><span aria-hidden="true">🎮</span> Controls</button>
-            <button type="button" id="btn-open-charity" class="btn btn-sm btn-charity-pill" title="Liked MouthLife? Help SmileOnU give free dental care">💛 SmileOnU</button>
+            <button type="button" id="btn-open-lab" class="btn btn-sm${affordableLabCount > 0 ? ' btn-gold' : ''}">${UPGRADES_ICON_SVG}<span>Upgrades</span>${affordableLabCount > 0 ? `<span>(${affordableLabCount})</span>` : ''}</button>
+            <button type="button" id="btn-open-history" class="btn btn-sm">${ALMANAC_ICON_SVG}<span>Almanac</span></button>
+            <button type="button" id="btn-open-chart" class="btn btn-sm" title="Tooth Number Chart (all 32 teeth)">${ATLAS_ICON_SVG}<span>32-Tooth Atlas</span></button>
+            <button type="button" id="btn-open-sync" class="btn btn-sm">${SYNC_ICON_SVG}<span>Sync</span></button>
+            <button type="button" id="btn-replay-cosmic" class="btn btn-sm" title="Replay the Star Story Intro">${INTRO_ICON_SVG}<span>Cosmic Intro</span></button>
+            <button type="button" id="btn-open-tutorial-menu" class="btn btn-sm">${HELP_ICON_SVG}<span>${TUTORIAL_COPY.buttonLabel}</span></button>
+            <button type="button" id="btn-open-controls-menu" class="btn btn-sm">${GAMEPAD_ICON_SVG}<span>Controls</span></button>
+            <button type="button" id="btn-open-charity" class="btn btn-sm btn-charity-pill" title="Liked MouthLife? Help SmileOnU give free dental care">${HEART_ICON_SVG}<span>SmileOnU</span></button>
+            <button type="button" id="btn-open-settings" class="btn btn-sm">${SETTINGS_ICON_SVG}<span>Profile & Settings</span></button>
           </div>
         </div>
       </div>
@@ -1344,8 +1360,8 @@ export class CompanionHubOverlay implements OverlayView {
             ${cleared}/5 Worlds Cleared • ${save.unlockedHistoryNotes.length}/${HISTORICAL_FIELD_NOTES.length} Field Notes • ${save.unlockedUpgrades.length}/${UPGRADE_CATALOG.length} Lab Upgrades${cleared >= campaignIds.length ? ' • 🛰️ Campaign Mastered!' : ''}
           </div>
           <div class="row-wrap">
-            <button type="button" id="btn-open-chart" class="btn btn-sm" title="Tooth Number Chart">🦷 Chart</button>
-            <button type="button" id="btn-open-charity" class="btn btn-sm btn-charity-pill" title="Liked MouthLife? Help SmileOnU give free dental care around the world">💛 SmileOnU</button>
+            <button type="button" id="btn-open-chart" class="btn btn-sm" title="Tooth Number Chart">${ATLAS_ICON_SVG}<span>32-Tooth Atlas</span></button>
+            <button type="button" id="btn-open-charity" class="btn btn-sm btn-charity-pill" title="Liked MouthLife? Help SmileOnU give free dental care around the world">${HEART_ICON_SVG}<span>SmileOnU</span></button>
           </div>
         </div>
       </div>
@@ -1405,7 +1421,7 @@ export class CompanionHubOverlay implements OverlayView {
                   <span class="mob-hide">🚀 Dive Into ${escapeHtml(city.city)} →</span><span class="mob-only">🚀 Dive →</span>
                 </button>`
               : `<button type="button" id="btn-open-history" class="btn btn-sm">
-                  <span class="mob-hide">📜 Read ${escapeHtml(city.city)} Dental History</span><span class="mob-only">📜 History</span>
+                  ${ALMANAC_ICON_SVG}<span>Almanac</span>
                 </button>`
           }
           <button
@@ -1508,8 +1524,8 @@ export class CompanionHubOverlay implements OverlayView {
         <div class="modal-backdrop" id="modal-bg">
           <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="hub-modal-title" onclick="event.stopPropagation()">
             <div class="row-between modal-header-sticky" style="margin-bottom:10px;">
-              <h3 id="hub-modal-title" style="margin:0;font-size:1rem;">🧑🏽‍🚀 Your Player & Skin Tone</h3>
-              <button type="button" id="btn-close-modal" class="btn btn-sm" aria-label="Close Dialog">✕ Close</button>
+              <h3 id="hub-modal-title" style="margin:0;font-size:1rem;">Profile & Settings</h3>
+              <button type="button" id="btn-close-modal" class="btn btn-sm">Done</button>
             </div>
             <p id="settings-app-version" dir="ltr" data-no-translate hidden style="margin:0 0 10px;font-size:0.75rem;color:var(--text-muted);user-select:text;"></p>
             <label for="inp-host-name" style="font-size:0.78rem;color:var(--text-muted);display:block;margin-bottom:4px;">Display Name</label>
@@ -1564,14 +1580,15 @@ export class CompanionHubOverlay implements OverlayView {
               <button type="button" id="btn-open-controls-settings" class="btn btn-sm">Controls</button>
             </div>
             <div class="row-between" style="margin-top:6px;background:rgba(4,16,28,0.68);border:1px solid rgba(148,184,204,0.2);border-radius:10px;padding:8px 10px;">
-              <span style="font-size:0.78rem;color:#e0f2fe;">Less Camera Shake</span>
+              <span id="lbl-camera-motion" style="font-size:0.78rem;color:#e0f2fe;">Less Camera Motion</span>
               <button
                 type="button"
                 id="btn-toggle-reduce-motion"
+                aria-labelledby="lbl-camera-motion"
                 aria-pressed="${reduced ? 'true' : 'false'}"
                 class="btn btn-sm ${reduced ? 'btn-primary' : ''}"
               >
-                ${reduced ? '✓ Reduced Shake: ON' : 'Reduced Shake: OFF'}
+                ${reduced ? '✓ On' : 'Off'}
               </button>
             </div>
             <div class="row-between" style="margin-top:6px;background:rgba(4,16,28,0.68);border:1px solid rgba(148,184,204,0.2);border-radius:10px;padding:8px 10px;gap:8px;">
@@ -1659,7 +1676,7 @@ export class CompanionHubOverlay implements OverlayView {
                   aria-pressed="${muted ? 'true' : 'false'}"
                   class="btn btn-sm ${muted ? '' : 'btn-primary'}"
                 >
-                  ${muted ? '🔇 Muted' : '🔊 On'}
+                  ${muteLabelHtml(muted)}
                 </button>
               </div>
               <label class="audio-slider-row"><span>Music</span>
@@ -1681,8 +1698,8 @@ export class CompanionHubOverlay implements OverlayView {
             </div>`
                 : ''
             }
-            <div style="margin-top:14px;text-align:right;">
-              <button type="button" id="btn-save-profile" class="btn btn-primary">Save Player</button>
+            <div class="row-wrap" style="margin-top:14px;border-top:1px solid rgba(94,234,212,0.16);padding-top:10px;">
+              <button type="button" id="btn-reset-save" class="btn btn-sm" style="${this.eraseSteps.isArmed() ? 'border-color:#fb7185;color:#fecdd3;' : ''}">${this.eraseSteps.label()}</button>
             </div>
           </div>
         </div>
@@ -1694,8 +1711,8 @@ export class CompanionHubOverlay implements OverlayView {
         <div class="modal-backdrop" id="modal-bg">
           <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="hub-modal-title" onclick="event.stopPropagation()">
             <div class="row-between modal-header-sticky" style="margin-bottom:10px;">
-              <h3 id="hub-modal-title" style="margin:0;font-size:1rem;">🔬 Biophysical Actuator Lab (${save.fluorideIons} Ions)</h3>
-              <button type="button" id="btn-close-modal" class="btn btn-sm" aria-label="Close Dialog">✕ Close</button>
+              <h3 id="hub-modal-title" style="margin:0;font-size:1rem;"><span>HYDRA-1 Upgrade Lab</span> <span>(✦ ${save.fluorideIons})</span></h3>
+              <button type="button" id="btn-close-modal" class="btn btn-sm">Done</button>
             </div>
             <div style="display:flex;flex-direction:column;gap:10px;">
               ${UPGRADE_CATALOG.map((u) => {
@@ -1746,8 +1763,8 @@ export class CompanionHubOverlay implements OverlayView {
         <div class="modal-backdrop" id="modal-bg">
           <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="hub-modal-title" onclick="event.stopPropagation()">
             <div class="row-between modal-header-sticky" style="margin-bottom:10px;">
-              <h3 id="hub-modal-title" style="margin:0;font-size:1rem;">📜 Tooth History Book</h3>
-              <button type="button" id="btn-close-modal" class="btn btn-sm" aria-label="Close Dialog">✕ Close</button>
+              <h3 id="hub-modal-title" style="margin:0;font-size:1rem;">History Almanac</h3>
+              <button type="button" id="btn-close-modal" class="btn btn-sm">Done</button>
             </div>
             <div style="display:flex;flex-direction:column;gap:10px;">
               ${HISTORICAL_FIELD_NOTES.map((n) => {
@@ -1783,7 +1800,7 @@ export class CompanionHubOverlay implements OverlayView {
           <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="hub-modal-title" onclick="event.stopPropagation()">
             <div class="row-between modal-header-sticky" style="margin-bottom:10px;">
               <h3 id="hub-modal-title" style="margin:0;font-size:1rem;">💛 Liked MouthLife? Help Real Smiles!</h3>
-              <button type="button" id="btn-close-modal" class="btn btn-sm" aria-label="Close Dialog">✕ Close</button>
+              <button type="button" id="btn-close-modal" class="btn btn-sm">Done</button>
             </div>
 
             <div style="background:rgba(4,16,28,0.84);border:1px solid rgba(251,191,36,0.42);border-radius:12px;padding:11px 12px;margin-bottom:10px;">
@@ -1950,7 +1967,7 @@ export class CompanionHubOverlay implements OverlayView {
         <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="hub-modal-title" onclick="event.stopPropagation()">
           <div class="row-between modal-header-sticky" style="margin-bottom:10px;">
             <h3 id="hub-modal-title" style="margin:0;font-size:1rem;">☁️ Move Your Save (No Sign-Up)</h3>
-            <button type="button" id="btn-close-modal" class="btn btn-sm" aria-label="Close Dialog">✕ Close</button>
+            <button type="button" id="btn-close-modal" class="btn btn-sm">Done</button>
           </div>
           <p style="font-size:0.78rem;color:var(--text-muted);margin-top:0;">
             ${isNativeApp()
@@ -1965,7 +1982,7 @@ export class CompanionHubOverlay implements OverlayView {
             style="width:100%;border-radius:10px;border:1px solid var(--glass-border);background:#041320;color:#99f6e4;font-size:1rem;padding:8px;"
           >${escapeHtml(syncCode)}</textarea>
           <div class="row-wrap" style="margin:8px 0 12px 0;">
-            <button type="button" id="btn-copy-sync" class="btn btn-primary btn-sm">📋 Copy ML2 Code</button>
+            <button type="button" id="btn-copy-sync" class="btn btn-primary btn-sm">Copy Current ML2: Code</button>
             ${isNativeApp() ? '' : '<button type="button" id="btn-download-json" class="btn btn-sm">💾 Download .mouthlife.json</button>'}
             <button type="button" id="btn-open-backup" class="btn btn-sm">📂 Open Backup File</button>
             <input type="file" id="file-open-backup" ${isNativeApp() ? '' : 'accept=".json,application/json"'} hidden />
@@ -1981,12 +1998,11 @@ export class CompanionHubOverlay implements OverlayView {
           <div class="row-between" style="margin-top:10px;flex-wrap:wrap;gap:8px;border-top:1px solid rgba(94,234,212,0.16);padding-top:10px;">
             <div class="row-wrap" style="gap:6px;">
               ${privacyNoticeButtonHtml()}
-              <button type="button" id="btn-reset-save" class="btn btn-sm" style="${this.eraseSteps.isArmed() ? 'border-color:#fb7185;color:#fecdd3;' : ''}">${this.eraseSteps.label()}</button>
               ${diary.shareButtonHtml()}
             </div>
             <div class="row-wrap" style="gap:6px;">
               <button type="button" id="btn-paste-sync" class="btn btn-sm">📋 Paste</button>
-              <button type="button" id="btn-apply-sync" class="btn btn-gold btn-sm">Import & Merge</button>
+              <button type="button" id="btn-apply-sync" class="btn btn-gold btn-sm">Apply Sync Code</button>
             </div>
           </div>
         </div>
@@ -2118,7 +2134,7 @@ export class CompanionHubOverlay implements OverlayView {
         <div class="modal-sheet modal-sheet-wide" role="dialog" aria-modal="true" aria-labelledby="hub-modal-title" onclick="event.stopPropagation()">
           <div class="row-between modal-header-sticky" style="margin-bottom:8px;">
             <h3 id="hub-modal-title" style="margin:0;font-size:1rem;">🦷 How Dentists Number Teeth (32-Tooth Chart)</h3>
-            <button type="button" id="btn-close-modal" class="btn btn-sm" aria-label="Close Dialog">✕ Close</button>
+            <button type="button" id="btn-close-modal" class="btn btn-sm">Done</button>
           </div>
 
           <div class="seg-tabs" role="tablist" aria-label="Chart Sections" style="margin-bottom:8px;">
@@ -2379,6 +2395,10 @@ export class CompanionHubOverlay implements OverlayView {
     this.container.querySelector('#btn-open-profile')?.addEventListener('click', () => {
       this.actions.onPlayUiTap();
       this.openModal('profile', '#btn-open-profile');
+    });
+    this.container.querySelector('#btn-open-settings')?.addEventListener('click', () => {
+      this.actions.onPlayUiTap();
+      this.openModal('profile', '#btn-open-settings');
     });
     this.container.querySelector('#btn-open-lab')?.addEventListener('click', () => {
       this.actions.onPlayUiTap();
@@ -2653,14 +2673,6 @@ export class CompanionHubOverlay implements OverlayView {
           }
         });
       }, 'Opens the share sheet.');
-    });
-
-    this.container.querySelector('#btn-save-profile')?.addEventListener('click', () => {
-      const inp = this.container?.querySelector<HTMLInputElement>('#inp-host-name');
-      const cleaned = truncateDisplayName(inp?.value.trim() ?? '') || 'Explorer';
-      save.playerProfile.displayName = cleaned;
-      this.saveSys.save(save);
-      this.closeActiveModal();
     });
 
     // Upgrade Lab handlers

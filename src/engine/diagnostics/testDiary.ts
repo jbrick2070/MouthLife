@@ -500,7 +500,7 @@ function installShareTrigger(): void {
 }
 
 /**
- * "Share test diary" and a small TEST BUILD mark, for the Sync sheet beside Erase Save; nothing at
+ * "Share test diary" and a small TEST BUILD mark, for the Sync sheet; nothing at
  * all in a release build. English and left alone by the page translator, as on native.
  */
 export function shareButtonHtml(): string {

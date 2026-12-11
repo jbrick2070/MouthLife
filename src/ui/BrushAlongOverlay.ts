@@ -52,7 +52,16 @@ import {
 import type { SaveSystem } from '../engine/persistence/SaveSystem';
 import type { OverlayView } from '../engine/types';
 import { uiTranslator } from '../i18n/uiTranslator';
-import { HOME_ICON_SVG, PAUSE_ICON_SVG, PLAY_ICON_SVG } from './homeIcon';
+import {
+  DONE_ICON_SVG,
+  DROP_ICON_SVG,
+  HOME_ICON_SVG,
+  PAUSE_ICON_SVG,
+  PLAY_ICON_SVG,
+  RESUME_ICON_SVG,
+  SOUND_OFF_ICON_SVG,
+  SOUND_ON_ICON_SVG,
+} from './homeIcon';
 import { currentLegendContext, muteButtonLabel } from './controlLabels';
 
 // Same preference names as the native app (it keeps these outside the save too).
@@ -980,6 +989,12 @@ export class BrushAlongOverlay implements OverlayView {
     if (el && el.textContent !== text) el.textContent = text;
   }
 
+  /** A button's drawn icon with its label from the copy table (our own words, no markup) beside it. */
+  private setIconText(sel: string, icon: string, text: string): void {
+    const el = this.$(sel);
+    if (el) el.innerHTML = `${icon}<span>${text}</span>`;
+  }
+
   private updateLive(phase: BrushPhaseState): void {
     if (!this.container || this.view !== 'running') return;
     const paused = this.clock.isPacerPaused();
@@ -1139,11 +1154,12 @@ export class BrushAlongOverlay implements OverlayView {
     }
   }
 
+  /** The summary's mute button. While brushing there is none: the speaker there is the voice coach. */
   private syncMuteUi(): void {
     const b = this.$<HTMLButtonElement>('#btn-pacer-mute');
     if (!b) return;
     const muted = this.callbacks.isMuted?.() ?? false;
-    b.textContent = muted ? '🔇' : '🔊';
+    b.innerHTML = muted ? SOUND_OFF_ICON_SVG : SOUND_ON_ICON_SVG;
     b.setAttribute('aria-pressed', muted ? 'true' : 'false');
   }
 
@@ -1151,7 +1167,7 @@ export class BrushAlongOverlay implements OverlayView {
     const b = this.$<HTMLButtonElement>('#btn-pacer-voice');
     if (!b) return;
     const on = this.voice.isEnabled() && this.voice.isSupported();
-    b.textContent = on ? '🗣️' : '🤐';
+    b.innerHTML = on ? SOUND_ON_ICON_SVG : SOUND_OFF_ICON_SVG;
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
     b.setAttribute('aria-label', on ? 'Voice Coach On' : 'Voice Coach Off');
     b.classList.toggle('is-off', !on);
@@ -1178,7 +1194,7 @@ export class BrushAlongOverlay implements OverlayView {
 
   private buildMuteBtnHtml(): string {
     const muted = this.callbacks.isMuted?.() ?? false;
-    return `<button type="button" id="btn-pacer-mute" class="btn btn-sm btn-icon" aria-label="${muteButtonLabel(currentLegendContext())}" aria-pressed="${muted ? 'true' : 'false'}" title="${muteButtonLabel(currentLegendContext())}">${muted ? '🔇' : '🔊'}</button>`;
+    return `<button type="button" id="btn-pacer-mute" class="btn btn-sm btn-icon" aria-label="${muteButtonLabel(currentLegendContext())}" aria-pressed="${muted ? 'true' : 'false'}" title="${muteButtonLabel(currentLegendContext())}">${muted ? SOUND_OFF_ICON_SVG : SOUND_ON_ICON_SVG}</button>`;
   }
 
   private bindMuteBtn(): void {
@@ -1334,10 +1350,9 @@ export class BrushAlongOverlay implements OverlayView {
     this.container.innerHTML = `
       <div class="hub-top-bar glass-card ui-interactive row-between pacer-utility-bar">
         <button type="button" id="btn-pacer-exit" class="btn btn-sm btn-home" aria-label="Exit to Hub">${HOME_ICON_SVG}<span>Hub</span></button>
-        <div class="row-wrap" style="flex-wrap:nowrap;flex-shrink:0;">
+        <div class="pacer-bar-tools">
           <button type="button" id="btn-pacer-voice" class="btn btn-sm btn-icon" title="Voice coach on / off"></button>
           <select id="sel-pacer-lang" class="pacer-lang-select" aria-label="Coach language">${langOptions}</select>
-          ${this.buildMuteBtnHtml()}
           ${waiting ? '' : '<button type="button" id="btn-pacer-pause" class="btn btn-sm btn-icon btn-pause" title="Pause / Resume (Space)"></button>'}
         </div>
       </div>
@@ -1355,7 +1370,7 @@ export class BrushAlongOverlay implements OverlayView {
             <div id="pacer-subbar" class="clean-progress-outer pacer-subbar" aria-hidden="true">
               <div id="pacer-progress-bar" class="clean-progress-inner" style="width:0%;"></div>
             </div>
-            <button type="button" id="btn-pacer-resume" class="btn btn-sm pacer-resume" hidden>▶ Resume</button>
+            <button type="button" id="btn-pacer-resume" class="btn btn-sm pacer-resume" hidden>${RESUME_ICON_SVG}<span>Resume</span></button>
           </div>
         </div>
         <div class="pacer-banner">${this.bannerHtml(stage)}</div>
@@ -1373,16 +1388,15 @@ export class BrushAlongOverlay implements OverlayView {
     // Button labels come from the copy table; set as text so punctuation never becomes markup.
     const labels = this.$<HTMLTemplateElement>('#tpl-labels')?.dataset ?? {};
     const label = (key: string): string => decodeURIComponent(labels[key] ?? '');
-    this.setText('#btn-pacer-to-rinse', `💧 ${label('rinse')}`);
+    this.setIconText('#btn-pacer-to-rinse', DROP_ICON_SVG, label('rinse'));
     this.setText('#btn-pacer-done-floss', label('done'));
     this.setText('#btn-pacer-skip-floss', label('skip'));
-    this.setText('#btn-pacer-done-rinse', `✔ ${label('done')}`);
+    this.setIconText('#btn-pacer-done-rinse', DONE_ICON_SVG, label('done'));
     this.setText('#btn-pacer-skip-rinse', label('skip'));
     this.setText('#btn-pacer-start-floss', label('start'));
     this.setText('#btn-pacer-start-rinse', label('start'));
     this.setText('#btn-pacer-skip-wait', label('skip'));
 
-    this.bindMuteBtn();
     this.$('#btn-pacer-exit')?.addEventListener('click', () => this.exitToHub());
     this.$('#btn-pacer-pause')?.addEventListener('click', () => this.togglePause());
     this.$('#btn-pacer-resume')?.addEventListener('click', () => this.togglePause());

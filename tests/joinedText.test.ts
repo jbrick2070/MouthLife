@@ -184,7 +184,6 @@ function reportHtml(over: Partial<MissionReportData>): string {
     },
     unlockedHistoryNoteId: null,
     bonusRescueIons: 0,
-    parTimeSec: 180,
     worldTitle: 'Plaque City',
     ...over,
   };
@@ -335,11 +334,12 @@ describe.each(['de', 'ja'] as const)('text joined from parts is shown in the pla
     const city = shown(reportHtml({ unlockedHistoryNoteId: '1498_beijing_1683_delft' }));
     const rescue = shown(reportHtml({ mode: 'PULP_RESCUE', worldId: 'pulp_rescue', bonusRescueIons: 30 }));
 
-    expect(city).toContain(`${tr('Par')} 1:23/3:00`);
-    expect(rescue).toContain(`${tr('Time')} 1:23/3:00`);
+    const time = tr('Par Time ({0})').replace('{0}', '1:23');
+    expect(city).toContain(time);
+    expect(rescue).toContain(time);
     expect(city).toContain(`${tr('Total Score:')} 8500 (${tr('95% Clean')})`);
     expect(city).toContain(`${tr(note?.yearLabel ?? '')} • ${tr(lesson.focusTeethBadge)}`);
-    for (const english of ['Par 1:23', 'Time 1:23', '95% Clean', note?.yearLabel ?? '?', lesson.focusTeethBadge]) {
+    for (const english of ['Par Time (1:23)', '95% Clean', note?.yearLabel ?? '?', lesson.focusTeethBadge]) {
       expect(`${city} ${rescue}`).not.toContain(english);
     }
   });
@@ -394,7 +394,7 @@ describe('text joined from parts still reads the same in English', () => {
     );
 
     const report = shownText(reportHtml({ unlockedHistoryNoteId: '1498_beijing_1683_delft' }), asWritten);
-    expect(report).toContain('Par 1:23/3:00');
+    expect(report).toContain('Par Time (1:23)');
     expect(report).toContain('Total Score: 8500 (95% Clean)');
     expect(report).toContain('1498 Beijing & 1683 Delft • Teeth #8–#9, #4–#5 & #3 (FDI 11–21, 15–14 & 16)');
 

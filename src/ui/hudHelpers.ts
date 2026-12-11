@@ -584,7 +584,7 @@ export function shortCityName(city: string): string {
 
 /**
  * Counts how many locked Lab upgrades the player can currently afford with Fluoride Ions,
- * surfacing a subtle badge on the collapsed mobile `▴ More` / `🔬 Lab` buttons.
+ * surfacing a subtle badge on the collapsed mobile `▴ More` / Upgrades buttons.
  */
 export function countAffordableLockedUpgrades(
   fluorideIons: number,

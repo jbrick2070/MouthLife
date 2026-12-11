@@ -84,7 +84,7 @@ number (in TestFlight it shows beside the version, for example "1.0.1 (14)").
 3. **Other languages:** the tooth chart counts roots properly (German "3 Wurzeln"), tooth names read
    naturally ("1. Backenzahn oben rechts"), and choosing String Floss in Settings gives String Floss
    instructions, not Floss Pick ones.
-4. **Erase Save in the browser and on Android** (in ☁️ Sync) now asks the grown-up question first,
+4. **Erase Save in the browser and on Android** (in Profile & Settings) now asks the grown-up question first,
    then needs a second tap, and puts everything back as on a first launch.
 5. **Apple Watch:** a brush on the watch shows in Apple Health at the time you brushed (not when
    floss and rinse ended), and the watch stays quiet when the phone's voice coach is off.
@@ -120,7 +120,7 @@ number (in TestFlight it shows beside the version, for example "1.0.1 (14)").
    should say the rinse can be turned on in Settings.
 3. **If the app ever stops answering:** wait a moment, then close it and open it again, and send
    us its test diary. On iPhone, iPad and Mac: Settings, "Share test diary" near the bottom (under
-   Erase Save). In the Android test app: More, Sync, "Share test diary" (beside Erase Save, marked
+   Erase Save). In the Android test app: More, Sync, "Share test diary" (marked
    TEST BUILD). It says which screen the app was on and holds no personal details. The public
    browser page keeps no diary: there, tell us what you were doing and on which screen.
 

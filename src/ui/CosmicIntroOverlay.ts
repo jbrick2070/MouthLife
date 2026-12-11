@@ -4,6 +4,7 @@ import { readMenuGamepad } from '../engine/pauseMenuGamepad';
 import type { OverlayView } from '../engine/types';
 import { isEditableEventTarget } from './hudHelpers';
 import { currentLegendContext, muteButtonLabel } from './controlLabels';
+import { SOUND_OFF_ICON_SVG, SOUND_ON_ICON_SVG } from './homeIcon';
 
 const PRIMARY_ACTION = '#btn-next-beat, #btn-finish-cosmic';
 const INTRO_CONTROLLER_TARGETS = [
@@ -264,7 +265,7 @@ export class CosmicIntroOverlay implements OverlayView {
     const btn = this.container?.querySelector<HTMLButtonElement>('#btn-cosmic-mute');
     if (!btn) return;
     const muted = this.callbacks.isMuted();
-    btn.textContent = muted ? '🔇' : '🔊';
+    btn.innerHTML = muted ? SOUND_OFF_ICON_SVG : SOUND_ON_ICON_SVG;
     btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
   }
 
@@ -372,9 +373,9 @@ export class CosmicIntroOverlay implements OverlayView {
             aria-pressed="${this.callbacks.isMuted() ? 'true' : 'false'}"
             title="${muteButtonLabel(currentLegendContext())}"
           >
-            ${this.callbacks.isMuted() ? '🔇' : '🔊'}
+            ${this.callbacks.isMuted() ? SOUND_OFF_ICON_SVG : SOUND_ON_ICON_SVG}
           </button>
-          <button type="button" id="btn-skip-cosmic" class="btn btn-sm">Skip →</button>
+          <button type="button" id="btn-skip-cosmic" class="btn btn-sm">Skip Intro</button>
         </div>
       </div>
 
@@ -420,7 +421,7 @@ export class CosmicIntroOverlay implements OverlayView {
             id="${isLast ? 'btn-finish-cosmic' : 'btn-next-beat'}"
             class="btn btn-primary"
           >
-            ${isLast ? 'Enter MouthLife ✦' : 'Next Beat →'}
+            ${isLast ? 'Get Started' : '<span>Next</span> <span aria-hidden="true">→</span>'}
           </button>
         </div>
       </div>
@@ -492,7 +493,7 @@ export class CosmicIntroOverlay implements OverlayView {
         <div id="restore-status" role="alert" style="min-height:1.1em;margin-top:6px;font-size:0.76rem;color:#fca5a5;"></div>
         <div class="row-wrap" style="justify-content:flex-end;gap:6px;margin-top:8px;">
           <button type="button" id="btn-restore-paste" class="btn btn-sm">📋 Paste</button>
-          <button type="button" id="btn-restore-apply" class="btn btn-gold btn-sm">Import & Merge</button>
+          <button type="button" id="btn-restore-apply" class="btn btn-gold btn-sm">Apply Sync Code</button>
         </div>
       </div>`;
     this.container.appendChild(sheet);

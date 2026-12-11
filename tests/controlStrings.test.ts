@@ -285,7 +285,7 @@ const RETIRED_STRINGS: readonly string[] = [
 ];
 
 /** Existing strings the screen reuses (translated before this slice). */
-const REUSED = ['Done', 'How to play', 'Move', 'Floss', 'Surge', 'Pause', 'Full screen', '🎯 Steer: ON', '🎯 Steer: OFF', 'Left-Handed', 'Space', 'Esc', 'Enter', 'Tab', 'Escape', 'Menu', 'Options', 'L-Stick'];
+const REUSED = ['Done', 'How to play', 'Move', 'Floss', 'Surge', 'Pause', 'Full screen', 'Steer: ON', 'Steer: OFF', 'Left-Handed', 'Space', 'Esc', 'Enter', 'Tab', 'Escape', 'Menu', 'Options', 'L-Stick'];
 
 /** Words that really are the same in a language (checked by hand). */
 const SAME_IN: Record<string, readonly string[]> = {

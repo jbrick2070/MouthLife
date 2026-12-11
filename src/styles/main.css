@@ -351,6 +351,12 @@ textarea:focus-visible {
   flex: none;
 }
 
+/* Beside words, the icon is a little smaller; on its own it fills an icon button. */
+.btn:not(.btn-icon):not(.btn-home) > .home-ico {
+  width: 15px;
+  height: 15px;
+}
+
 .btn-icon {
   min-width: 40px;
   min-height: 40px;
@@ -544,8 +550,28 @@ textarea:focus-visible {
 
 .shield-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
+}
+
+/* The score's four parts have full names ("Gentle Brushing & Combos"): two columns, and they wrap. */
+.report-pillars {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.report-pillars .mini-meter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.report-pillars .mini-meter-label {
+  margin-bottom: 0;
+}
+.report-pillars .mini-meter-label > span:first-child {
+  flex-shrink: 1;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .mini-meter {
@@ -831,7 +857,7 @@ textarea:focus-visible {
 .cosmic-restore-link {
   margin-top: 10px;
   padding: 6px 2px;
-  min-height: 36px;
+  min-height: 40px;
   background: none;
   border: none;
   color: #7dd3fc;
@@ -912,6 +938,37 @@ textarea:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+/* Home, then Pause, at the top left on every screen, as in the native app. */
+.hud-nav {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+.hud-telemetry-pills {
+  flex: 1 1 0;
+  min-width: 0;
+}
+#hud-clean-pct {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#hud-clean-pct.reached {
+  color: #5eead4;
+}
+.act-icon .home-ico {
+  display: block;
+}
+.scan-wait {
+  font-variant-numeric: tabular-nums;
+}
+/* Scan counting down to its next use. */
+#btn-mob-scan[aria-disabled='true'],
+#btn-desk-scan[aria-disabled='true'] {
+  color: var(--text-muted);
+  cursor: default;
 }
 
 .hud-world-title {
@@ -1775,6 +1832,8 @@ textarea:focus-visible {
   color: #e2e8f0;
 }
 .pause-fka-why > summary {
+  min-height: 40px;
+  align-content: center;
   cursor: pointer;
   margin-top: 4px;
   color: #99f6e4;
@@ -1840,16 +1899,17 @@ textarea:focus-visible {
   /* 1. Arcade & Pulp Rescue HUD: ultra-slim top bar + single-row bottom-right thumb pills */
   .hud-top {
     display: grid;
-    grid-template-columns: 40px 40px minmax(0, 1fr) auto auto;
+    grid-template-columns: 40px 40px minmax(0, 1fr) auto;
+    grid-template-rows: 1fr 1fr;
     align-items: center;
-    gap: 5px;
+    gap: 0 5px;
     padding: 3px 6px 6px 6px;
     position: relative;
     overflow: hidden;
     border-radius: 13px;
     background: rgba(5, 20, 32, 0.74);
   }
-  .hud-top-row, .hud-telemetry-pills, .hud-action-pills, .hud-progress-row {
+  .hud-top-row, .hud-nav, .hud-telemetry-pills, .hud-action-pills, .hud-progress-row {
     display: contents;
   }
   .hud-world-title, #hud-ph, #hud-sites, #hud-mechanic, #hud-score,
@@ -1858,7 +1918,7 @@ textarea:focus-visible {
     display: none !important;
   }
   /* The house stays, as an icon, so the main menu is always one look away. */
-  #btn-hud-exit { grid-column: 1; grid-row: 1; width: 40px; min-width: 40px; height: 40px; min-height: 40px; padding: 0; }
+  #btn-hud-exit { grid-column: 1; grid-row: 1 / -1; width: 40px; min-width: 40px; height: 40px; min-height: 40px; padding: 0; }
   #btn-hud-exit .btn-home-label { display: none; }
   #hud-clean-progress {
     display: block !important;
@@ -1884,7 +1944,7 @@ textarea:focus-visible {
   }
   .hud-objective {
     grid-column: 3;
-    grid-row: 1;
+    grid-row: 1 / -1;
     min-width: 0;
     margin: 0;
     font-size: 0.68rem;
@@ -1895,12 +1955,14 @@ textarea:focus-visible {
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
-  #hud-timer { grid-column: 4; grid-row: 1; white-space: nowrap; font-size: 0.62rem; padding: 2px 5px; }
+  /* The timer over how clean the stage is and must get: side by side they left the goal no room. */
+  #hud-timer { grid-column: 4; grid-row: 1; justify-self: end; white-space: nowrap; font-size: 0.62rem; padding: 1px 5px; }
   /* A new player's first city: the coach's line gets the par timer's room, so it fits in every language. */
   .hud-top.coaching #hud-timer { display: none; }
-  #hud-clean-pct { grid-column: 5; grid-row: 1; min-width: 0 !important; white-space: nowrap; font-size: 0.66rem !important; }
+  .hud-top.coaching #hud-clean-pct { grid-row: 1 / -1; }
+  #hud-clean-pct { grid-column: 4; grid-row: 2; justify-self: end; min-width: 0 !important; white-space: nowrap; font-size: 0.66rem !important; }
   /* Pause sits beside the house, where the app has it. */
-  #btn-hud-pause { grid-column: 2; grid-row: 1; width: 40px; min-width: 40px; height: 40px; min-height: 40px; padding: 0; }
+  #btn-hud-pause { grid-column: 2; grid-row: 1 / -1; width: 40px; min-width: 40px; height: 40px; min-height: 40px; padding: 0; }
 
   .hud-toast {
     margin-top: 4px;
@@ -1965,9 +2027,9 @@ textarea:focus-visible {
     min-height: 70px;
     background: radial-gradient(circle, rgba(16, 78, 98, 0.86), rgba(6, 24, 38, 0.9));
   }
-  .act-icon {
-    font-size: 0.98rem;
-    line-height: 1;
+  .act-icon .home-ico {
+    width: 19px;
+    height: 19px;
   }
   .act-label {
     max-width: 88%;
@@ -2023,7 +2085,7 @@ textarea:focus-visible {
     display: contents;
   }
   .companion-hub .hub-claim-pill {
-    min-height: 0;
+    min-height: 40px;
     padding: 5px 7px;
     font-size: 0.74rem;
   }
@@ -2226,6 +2288,16 @@ textarea:focus-visible {
   .brush-along-shell .hub-center-callout {
     display: none;
   }
+  .pacer-card .pacer-head {
+    gap: 4px;
+  }
+  .pacer-card .pacer-compass {
+    gap: 3px;
+  }
+  .pacer-card .pacer-resume {
+    gap: 4px;
+    padding-inline: 5px;
+  }
   .brush-along-shell .cosmic-card {
     max-height: 42dvh;
     padding: 9px 12px;
@@ -2348,11 +2420,13 @@ textarea:focus-visible {
   }
   .pause-audio-grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    /* minmax(0, ...): a slider's own width must not push its column past the box */
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 8px;
     padding: 4px 8px;
   }
   .pause-audio-grid .audio-slider-row {
+    min-width: 0;
     gap: 5px;
     font-size: 0.68rem;
   }
@@ -2850,8 +2924,24 @@ textarea:focus-visible {
 .pacer-utility-bar .btn.is-off {
   opacity: 0.6;
 }
+.pacer-utility-bar > .btn-home {
+  flex: none;
+}
+/* Voice, language and Pause: in a narrow column the language menu gives way, never a button. */
+.pacer-bar-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+.pacer-bar-tools > .btn {
+  flex: none;
+}
 .pacer-lang-select {
-  min-height: 32px;
+  flex: 0 1 132px;
+  min-width: 0;
+  min-height: 40px;
   max-width: 132px;
   padding: 4px 8px;
   border-radius: var(--radius-pill);
@@ -2957,7 +3047,9 @@ textarea:focus-visible {
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
-  min-width: 132px;
+  /* 132 px where there is room; a narrow landscape column gives it less, never past the card. */
+  flex: 0 1 132px;
+  min-width: min-content;
 }
 #pacer-clock {
   font-size: 2.75rem;
@@ -2979,7 +3071,7 @@ textarea:focus-visible {
 }
 .pacer-subbar {
   flex: none;
-  width: 132px;
+  width: 100%;
   height: 7px;
 }
 .pacer-subbar[hidden],
@@ -3102,6 +3194,8 @@ textarea:focus-visible {
   background: rgba(255, 255, 255, 0.08);
 }
 .pacer-chip {
+  min-width: 44px;
+  min-height: 40px;
   padding: 4px 9px;
   border: 0;
   border-radius: var(--radius-pill);
@@ -3470,6 +3564,7 @@ textarea:focus-visible {
   outline-offset: 2px;
 }
 .molar-pill {
+  min-height: 40px;
   display: inline-flex;
   align-items: center;
   gap: 4px;

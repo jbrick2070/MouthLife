@@ -1,6 +1,6 @@
 import { SMILE_ON_U_CHARITY } from '../config/charityInfo';
 import { getWorldDentalLesson } from '../config/dentalChart';
-import { HOME_ICON_SVG } from './homeIcon';
+import { HOME_ICON_SVG, SOUND_OFF_ICON_SVG, SOUND_ON_ICON_SVG } from './homeIcon';
 import { getHistoryNoteById } from '../config/hostsAndHistory';
 import { DisposerBag, type EventBus } from '../engine/EventBus';
 import type { GamepadSnapshot } from '../engine/GamepadInput';
@@ -17,7 +17,6 @@ export interface MissionReportData {
   breakdown: ScoreBreakdown;
   unlockedHistoryNoteId: string | null;
   bonusRescueIons: number;
-  parTimeSec?: number;
   worldTitle?: string;
   hostCityLabel?: string;
   newBest?: boolean;
@@ -255,7 +254,7 @@ export class MissionReportOverlay implements OverlayView {
     const btn = this.container?.querySelector<HTMLButtonElement>('#btn-report-mute');
     if (!btn) return;
     const muted = this.callbacks.isMuted?.() ?? false;
-    btn.textContent = muted ? '🔇' : '🔊';
+    btn.innerHTML = muted ? SOUND_OFF_ICON_SVG : SOUND_ON_ICON_SVG;
     btn.setAttribute('aria-pressed', muted ? 'true' : 'false');
   }
 
@@ -272,8 +271,8 @@ export class MissionReportOverlay implements OverlayView {
     const dentalLesson = getWorldDentalLesson(this.report.worldId, mode);
 
     // In the card below, a word that sits beside numbers or beside another line gets its own
-    // <span> ("Par", "95% Clean", the field note's date). The page is translated piece by piece,
-    // and a piece such as "Par 1:23/3:00" or "(95% Clean)" matches nothing in the language files.
+    // <span> ("Total Score:", "95% Clean", the field note's date). The page is translated piece by piece,
+    // and a piece such as "Total Score: 8500" or "(95% Clean)" matches nothing in the language files.
     const headline = esc(buildReportHeadline(this.report));
     // A city finished: its name, big and gold, with "✓ Arch restored" and the host city under it
     // ("it should be like hey wow you did it": the owner, 28 November).
@@ -298,7 +297,7 @@ export class MissionReportOverlay implements OverlayView {
     const upgrades = this.report.unlockedUpgradeNames ?? [];
     const nextDive =
       won && mode === 'ARCADE' && this.report.nextWorldId && this.report.nextWorldTitle
-        ? `<button type="button" id="btn-report-next" class="btn btn-primary" style="grid-column:1 / -1;">Next Dive: ${esc(this.report.nextWorldTitle)} →</button>`
+        ? `<button type="button" id="btn-report-next" class="btn btn-primary" style="grid-column:1 / -1;"><span>Next World</span> <span aria-hidden="true">→</span></button>`
         : '';
 
     const gradeLabel =
@@ -319,7 +318,7 @@ export class MissionReportOverlay implements OverlayView {
             aria-label="${muteButtonLabel(currentLegendContext())}"
             aria-pressed="${muted ? 'true' : 'false'}"
             title="${muteButtonLabel(currentLegendContext())}"
-          >${muted ? '🔇' : '🔊'}</button>
+          >${muted ? SOUND_OFF_ICON_SVG : SOUND_ON_ICON_SVG}</button>
         </div>
       </div>
 
@@ -343,25 +342,21 @@ export class MissionReportOverlay implements OverlayView {
               : ''
           }
 
-          <div class="shield-grid" style="margin:8px 0;">
+          <div class="shield-grid report-pillars" style="margin:8px 0;">
             <div class="mini-meter">
-              <div class="mini-meter-label"><span>Restoration</span></div>
+              <div class="mini-meter-label"><span>Surface Restoration</span></div>
               <strong id="report-pts-restoration" class="report-num" style="font-size:0.84rem;color:#5eead4;">${sampleScoreReveal(breakdown.restorationPts, 0, reduced)}</strong>
             </div>
             <div class="mini-meter">
-              <div class="mini-meter-label"><span>Technique</span></div>
+              <div class="mini-meter-label"><span>Gentle Brushing & Combos</span></div>
               <strong id="report-pts-technique" class="report-num" style="font-size:0.84rem;color:#38bdf8;">${sampleScoreReveal(breakdown.techniquePts, 0, reduced)}</strong>
             </div>
             <div class="mini-meter">
-              <div class="mini-meter-label"><span>Ecology</span></div>
+              <div class="mini-meter-label"><span>Helper Germs (${breakdown.sitesRestored}/${breakdown.sitesTotal})</span></div>
               <strong id="report-pts-ecology" class="report-num" style="font-size:0.84rem;color:#34d399;">${sampleScoreReveal(breakdown.ecologyPts, 0, reduced)}</strong>
             </div>
             <div class="mini-meter">
-              <div class="mini-meter-label"><span>${
-                this.report.parTimeSec && this.report.parTimeSec > 0
-                  ? `<span>${mode === 'PULP_RESCUE' ? 'Time' : 'Par'}</span> ${formatClock(breakdown.elapsedSec)}/${formatClock(this.report.parTimeSec)}`
-                  : 'Par Time'
-              }</span></div>
+              <div class="mini-meter-label"><span>Par Time (${formatClock(breakdown.elapsedSec)})</span></div>
               <strong id="report-pts-partime" class="report-num" style="font-size:0.84rem;color:#fbbf24;">${sampleScoreReveal(breakdown.parTimePts, 0, reduced)}</strong>
             </div>
           </div>
@@ -415,9 +410,9 @@ export class MissionReportOverlay implements OverlayView {
         </div>
 
         <div class="hub-actions-primary report-sticky-actions">
-          ${nextDive}
-          <button type="button" id="btn-report-replay" class="btn">↻ Replay Stage</button>
           <button type="button" id="btn-report-hub" class="btn btn-home" aria-label="Home">${HOME_ICON_SVG}<span>Home</span></button>
+          <button type="button" id="btn-report-replay" class="btn"><span aria-hidden="true">↺</span> <span>Replay</span></button>
+          ${nextDive}
         </div>
       </div>
     `;

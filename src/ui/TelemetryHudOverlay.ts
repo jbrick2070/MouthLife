@@ -12,7 +12,7 @@ import {
   type CoachStepId,
 } from '../config/firstCityCoach';
 import { uiTranslator } from '../i18n/uiTranslator';
-import { DISTRICT_SEAL_CLEAN_RATIO, GUM_TENDER_THRESHOLD, SURGE_MAX } from '../config/gameConfig';
+import { DISTRICT_SEAL_CLEAN_RATIO, GUM_TENDER_THRESHOLD, PULP_RESCUE_WIN_CLEAN_RATIO, SURGE_MAX } from '../config/gameConfig';
 import { findNearestZipMouth, sampleTerrainHeight } from '../engine/physics/CollisionSystem';
 import * as diary from '../engine/diagnostics/testDiary';
 import { DisposerBag, type EventBus } from '../engine/EventBus';
@@ -82,13 +82,33 @@ import {
 import { legendScheme } from '../engine/controls/controlLegend';
 import { webKeyLabels } from '../engine/controls/webKeyLabels';
 import { isGraphicsFailureCardOpen } from './graphicsFailureCard';
-import { HOME_ICON_SVG, PAUSE_ICON_SVG } from './homeIcon';
+import {
+  FLOSS_ICON_SVG,
+  HOME_ICON_SVG,
+  leadIconHtml,
+  muteLabelHtml,
+  PAUSE_ICON_SVG,
+  PLAY_ICON_SVG,
+  SCAN_ICON_SVG,
+  SOUND_OFF_ICON_SVG,
+  SOUND_ON_ICON_SVG,
+  STEER_ICON_SVG,
+  SURGE_ICON_SVG,
+} from './homeIcon';
 
 /** Must match the compact HUD media query in styles/main.css. */
 const COMPACT_HUD_QUERY = '(max-width: 700px), (orientation: landscape) and (max-height: 520px)';
 
 const FOCUSABLE_SEL =
   'button:not([disabled]), summary, input:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** Scan at rest: the round button's icon and label (a longer one on wide touch screens). */
+const SCAN_IDLE_HTML = `<span class="act-icon">${SCAN_ICON_SVG}</span> <span class="act-label mob-hide">Dye Scan</span><span class="act-label mob-only">SCAN</span>`;
+
+const steerLabelHtml = (on: boolean): string => `${STEER_ICON_SVG}<span>${on ? 'Steer: ON' : 'Steer: OFF'}</span>`;
+/** The pause card's "Less Camera Motion", with its state in words: never colour alone. */
+const cameraMotionLabelHtml = (on: boolean): string =>
+  `<span>Less Camera Motion</span> <strong>${on ? '✓ On' : 'Off'}</strong>`;
 
 /**
  * Every Pause button and toggle a controller can reach, in the sheet's order. The Mac's Full Keyboard
@@ -172,6 +192,10 @@ export class TelemetryHudOverlay implements OverlayView {
   private calloutLayer: HTMLElement | null = null;
   private callouts: WorldCallout[] = [];
   private zipPromptEl: HTMLElement | null = null;
+  /** What the Zip prompt and the hotkey bar's Surge and Scan say now: they are redrawn only when it changes. */
+  private zipTextShown = '';
+  private surgeDeskTextShown = '';
+  private scanDeskTextShown = '';
   private zipScreenBox = { cx: 0, cy: 0, halfW: 0, halfH: 0, active: false };
   private frameOccupiedBoxes: ScreenBox[] = [];
   private steerHaloEl: HTMLElement | null = null;
@@ -462,12 +486,12 @@ export class TelemetryHudOverlay implements OverlayView {
   private syncMuteLabels(): void {
     const muted = this.audio?.isMuted() ?? false;
     if (this.muteBtnEl) {
-      this.muteBtnEl.textContent = muted ? '🔇' : '🔊';
+      this.muteBtnEl.innerHTML = muted ? SOUND_OFF_ICON_SVG : SOUND_ON_ICON_SVG;
       this.muteBtnEl.setAttribute('aria-pressed', muted ? 'true' : 'false');
     }
     const sheetMute = this.container?.querySelector<HTMLButtonElement>('#btn-pause-mute');
     if (sheetMute) {
-      sheetMute.textContent = muted ? '🔇 Muted' : '🔊 Sound On';
+      sheetMute.innerHTML = muteLabelHtml(muted);
       sheetMute.setAttribute('aria-pressed', muted ? 'true' : 'false');
       sheetMute.classList.toggle('btn-primary', !muted);
     }
@@ -477,7 +501,7 @@ export class TelemetryHudOverlay implements OverlayView {
     const on = this.audio?.isReducedMotion() ?? this.sceneMgr.isReducedMotion();
     const sheetShake = this.container?.querySelector<HTMLButtonElement>('#btn-pause-shake');
     if (sheetShake) {
-      sheetShake.textContent = on ? '✓ Reduced Shake: ON' : 'Reduced Shake: OFF';
+      sheetShake.innerHTML = cameraMotionLabelHtml(on);
       sheetShake.setAttribute('aria-pressed', on ? 'true' : 'false');
       sheetShake.classList.toggle('btn-primary', on);
     }
@@ -541,6 +565,17 @@ export class TelemetryHudOverlay implements OverlayView {
     this.container.innerHTML = `
       <div class="hud-top glass-card ui-interactive${zoneSegments ? ' has-zone-bar' : ''}">
         <div class="row-between hud-top-row">
+          <div class="hud-nav">
+            <button type="button" id="btn-hud-exit" class="btn btn-sm btn-home" aria-label="Exit to Hub" title="Exit to Hub">${HOME_ICON_SVG}<span class="btn-home-label">Hub</span></button>
+            <button
+              type="button"
+              id="btn-hud-pause"
+              class="btn btn-sm btn-icon btn-pause"
+              aria-label="${pauseButtonLabel(this.legend)}"
+              aria-expanded="false"
+              title="${pauseButtonLabel(this.legend)}"
+            >${PAUSE_ICON_SVG}</button>
+          </div>
           <div class="row-wrap hud-telemetry-pills">
             <strong class="hud-world-title">${titleLabel}</strong>
             <span id="hud-ph" class="pill-badge">✓ pH 7.0</span>
@@ -560,7 +595,7 @@ export class TelemetryHudOverlay implements OverlayView {
               aria-pressed="${this.input.isPointerSteerEnabled() ? 'true' : 'false'}"
               title="Turn drag-to-steer on or off"
             >
-              ${this.input.isPointerSteerEnabled() ? '🎯 Steer: ON' : '🎯 Steer: OFF'}
+              ${steerLabelHtml(this.input.isPointerSteerEnabled())}
             </button>
             <button
               type="button"
@@ -569,21 +604,12 @@ export class TelemetryHudOverlay implements OverlayView {
               aria-label="${muteButtonLabel(this.legend)}"
               aria-pressed="${(this.audio?.isMuted() ?? false) ? 'true' : 'false'}"
               title="${muteButtonLabel(this.legend)}"
-            >${this.audio?.isMuted() ? '🔇' : '🔊'}</button>
-            <button
-              type="button"
-              id="btn-hud-pause"
-              class="btn btn-sm btn-icon btn-pause"
-              aria-label="${pauseButtonLabel(this.legend)}"
-              aria-expanded="false"
-              title="${pauseButtonLabel(this.legend)}"
-            >${PAUSE_ICON_SVG}</button>
-            <button type="button" id="btn-hud-exit" class="btn btn-sm btn-home" aria-label="Exit to Hub" title="Exit to Hub">${HOME_ICON_SVG}<span class="btn-home-label">Hub</span></button>
+            >${this.audio?.isMuted() ? SOUND_OFF_ICON_SVG : SOUND_ON_ICON_SVG}</button>
           </div>
         </div>
 
         <div class="row-between hud-progress-row">
-          <span id="hud-clean-pct" style="font-size:0.78rem;font-weight:700;min-width:64px;">0% Clean</span>
+          <span id="hud-clean-pct" style="font-size:0.78rem;font-weight:700;min-width:64px;">${this.cleanText(0)}</span>
           <div
             id="hud-clean-progress"
             class="clean-progress-outer${zoneSegments ? ' zone-bar' : ''}"
@@ -608,9 +634,9 @@ export class TelemetryHudOverlay implements OverlayView {
         <div class="desktop-hotkey-bar glass-card ui-interactive">
           <span class="pill-badge" id="hud-move-hint">${hudMoveHint(this.legend, this.legendScrubAuto() ? 'auto' : 'hold')}</span>
           <span class="pill-badge" id="hud-fullscreen-hint"${hudFullscreenHint(this.legend) === null ? ' hidden' : ''}>${hudFullscreenHint(this.legend) ?? ''}</span>
-          <button type="button" id="btn-desk-floss" class="btn btn-sm">${deskFlossText(this.legend)}</button>
-          <button type="button" id="btn-desk-surge" class="btn btn-sm">${deskSurgeText(this.legend, 0)}</button>
-          <button type="button" id="btn-desk-scan" class="btn btn-sm">${deskScanText(this.legend, 0)}</button>
+          <button type="button" id="btn-desk-floss" class="btn btn-sm">${leadIconHtml(deskFlossText(this.legend))}</button>
+          <button type="button" id="btn-desk-surge" class="btn btn-sm">${leadIconHtml(deskSurgeText(this.legend, 0))}</button>
+          <button type="button" id="btn-desk-scan" class="btn btn-sm">${leadIconHtml(deskScanText(this.legend, 0))}</button>
         </div>
 
         <div class="thumb-deck">
@@ -620,8 +646,8 @@ export class TelemetryHudOverlay implements OverlayView {
 
           <div class="actuator-cluster ui-interactive">
             <div class="row-wrap actuator-secondary-row">
-              <button type="button" id="btn-mob-scan" class="btn btn-sm" aria-labelledby="hud-scan-name" aria-describedby="hud-scan-description"><span class="act-icon">🔍</span> <span class="act-label mob-hide">Dye Scan</span><span class="act-label mob-only">SCAN</span></button>
-              <button type="button" id="btn-mob-surge" class="btn btn-sm" aria-label="Surge" aria-describedby="hud-surge-description">🌊 Surge 0%</button>
+              <button type="button" id="btn-mob-scan" class="btn btn-sm" aria-labelledby="hud-scan-name" aria-describedby="hud-scan-description">${SCAN_IDLE_HTML}</button>
+              <button type="button" id="btn-mob-surge" class="btn btn-sm" aria-label="Surge" aria-describedby="hud-surge-description">${SURGE_ICON_SVG}<span>Surge 0%</span></button>
               <span id="hud-scan-name" hidden>${this.scanNameShown}</span>
               <span id="hud-scan-description" hidden data-no-translate></span>
               <span id="hud-surge-description" hidden data-no-translate></span>
@@ -633,9 +659,10 @@ export class TelemetryHudOverlay implements OverlayView {
               aria-label="Floss and Floss Zip"
               title="Tap or drag to aim Floss"
             >
-              <span class="act-icon mob-only">🧵</span>
+              <span class="act-icon mob-only">${FLOSS_ICON_SVG}</span>
               <span class="act-label mob-only">FLOSS</span>
-              <span class="mob-hide">🧵 FLOSS</span>
+              <span class="act-icon mob-hide">${FLOSS_ICON_SVG}</span>
+              <span class="mob-hide">FLOSS</span>
               <span class="floss-sub" style="font-size:0.62rem;opacity:0.8;">TAP / AIM</span>
             </button>
           </div>
@@ -692,7 +719,8 @@ export class TelemetryHudOverlay implements OverlayView {
     }
     this.zipPromptEl = document.createElement('div');
     this.zipPromptEl.className = 'zip-prompt';
-    this.zipPromptEl.textContent = zipReadyText(this.legend);
+    this.zipTextShown = zipReadyText(this.legend);
+    this.zipPromptEl.innerHTML = leadIconHtml(this.zipTextShown);
     this.zipPromptEl.style.opacity = '0';
     this.zipPromptEl.setAttribute('role', 'button');
     this.zipPromptEl.setAttribute('aria-label', 'Zip floss through the gap between teeth');
@@ -863,8 +891,9 @@ export class TelemetryHudOverlay implements OverlayView {
     const show = Boolean(hint && hint.blockedToWalking);
     if (hint && show) {
       const wantText = formatZipPromptText(hint.inZipRange, this.isTouchUi(), zipReadyText(this.legend));
-      if (this.zipPromptEl.textContent !== wantText) {
-        this.zipPromptEl.textContent = wantText;
+      if (this.zipTextShown !== wantText) {
+        this.zipTextShown = wantText;
+        this.zipPromptEl.innerHTML = leadIconHtml(wantText);
       }
       const y = sampleTerrainHeight(cart, hint.entry.x, hint.entry.z) + 2.1;
       const sp = this.sceneMgr.worldToScreen(hint.entry.x, y, hint.entry.z);
@@ -900,6 +929,15 @@ export class TelemetryHudOverlay implements OverlayView {
     this.flossDeskBtnEl?.classList.toggle('zip-ready', ready);
   }
 
+  /** How clean the stage must get, in percent: every city zone seals at 90, the pulp rescue wins at 85. */
+  private cleanTargetPct(): number {
+    return Math.round((this.mode === 'PULP_RESCUE' ? PULP_RESCUE_WIN_CLEAN_RATIO : DISTRICT_SEAL_CLEAN_RATIO) * 100);
+  }
+
+  private cleanText(cleanPct: number): string {
+    return `${cleanPct}% / ${this.cleanTargetPct()}% CLEAN`;
+  }
+
   private formatQualityLabel(): string {
     const pref = this.saveSys.getSave().qualityPreference;
     const shortTier = (t: QualityTier) =>
@@ -912,11 +950,13 @@ export class TelemetryHudOverlay implements OverlayView {
   private bindControls(): void {
     if (!this.container) return;
 
-    this.container.querySelector('#btn-hud-exit')?.addEventListener('click', () => {
-      // On phones the house sits where a stray thumb can land, so it pauses first: the pause
-      // sheet offers the same bright "Exit to Hub" button beside Resume.
-      if (window.matchMedia(COMPACT_HUD_QUERY).matches) this.setPaused(true);
-      else this.onExitToHub();
+    // The house pauses first, on every screen size as in the native app: a stray tap never ends a
+    // dive, and the pause sheet offers the same bright "Exit to Hub" button.
+    const homeButton = this.container.querySelector<HTMLButtonElement>('#btn-hud-exit');
+    homeButton?.addEventListener('click', (event) => {
+      // Leave pointer focus out of the pause sheet's focus restoration (as for Pause below).
+      if (event.detail > 0 && document.activeElement === homeButton) homeButton.blur();
+      this.setPaused(true);
     });
     this.muteBtnEl?.addEventListener('click', () => this.toggleMuteUi());
     const pauseButton = this.pauseBtnEl;
@@ -959,7 +999,7 @@ export class TelemetryHudOverlay implements OverlayView {
       ?.addEventListener('click', () => this.input.triggerVirtualRinse());
     this.container
       .querySelector('#btn-desk-scan')
-      ?.addEventListener('click', () => this.input.triggerVirtualDisclose());
+      ?.addEventListener('click', () => this.fireScan());
 
     // Mobile buttons (respond immediately on multi-touch pointerdown as well as click/keyboard)
     const mobSurge = this.container.querySelector('#btn-mob-surge');
@@ -975,10 +1015,10 @@ export class TelemetryHudOverlay implements OverlayView {
     mobScan?.addEventListener('pointerdown', (e) => {
       if ((e as PointerEvent).pointerType !== 'mouse') {
         e.preventDefault();
-        this.input.triggerVirtualDisclose();
+        this.fireScan();
       }
     });
-    mobScan?.addEventListener('click', () => this.input.triggerVirtualDisclose());
+    mobScan?.addEventListener('click', () => this.fireScan());
 
     // Left thumbstick, the same as the native app's: the direction is measured from where the thumb
     // landed (so an off-centre touch does not lurch), the knob travels about a third of the ring,
@@ -1462,7 +1502,7 @@ export class TelemetryHudOverlay implements OverlayView {
       fullEl.textContent = full ?? '';
       fullEl.hidden = full === null;
     }
-    if (this.flossDeskBtnEl) this.flossDeskBtnEl.textContent = floss;
+    if (this.flossDeskBtnEl) this.flossDeskBtnEl.innerHTML = leadIconHtml(floss);
     for (const [el, label] of [[this.muteBtnEl, mute], [this.pauseBtnEl, pause]] as const) {
       el?.setAttribute('aria-label', label);
       el?.setAttribute('title', label);
@@ -1476,7 +1516,10 @@ export class TelemetryHudOverlay implements OverlayView {
     if (this.cleanBarEl) this.cleanBarEl.style.width = `${cleanPct}%`;
     this.refreshZoneBar();
     if (this.cleanOuterEl) this.cleanOuterEl.setAttribute('aria-valuenow', String(cleanPct));
-    if (this.cleanTextEl) this.cleanTextEl.textContent = `${cleanPct}% Clean`;
+    if (this.cleanTextEl) {
+      this.cleanTextEl.textContent = this.cleanText(cleanPct);
+      this.cleanTextEl.classList.toggle('reached', cleanPct >= this.cleanTargetPct());
+    }
 
     const avgPh = this.session.chemistry.getAveragePh();
     if (this.phBadgeEl) {
@@ -1537,12 +1580,13 @@ export class TelemetryHudOverlay implements OverlayView {
           this.mechanicBadgeEl.style.color = nextSip > 0 ? '#e9d5ff' : '#bae6fd';
         }
       } else if (this.session.hasSulcusCare()) {
+        // Comfort, as in the native app: 100% is a happy gum, and it falls where the brush presses.
         const gum = this.session.chemistry.getMaxGumIrritation();
-        const pct = Math.round((gum / GUM_TENDER_THRESHOLD) * 100);
-        const warn = gum >= GUM_TENDER_THRESHOLD * 0.7;
+        const pct = Math.round((1 - Math.min(1, gum)) * 100);
+        const warn = gum >= GUM_TENDER_THRESHOLD * 0.85;
+        const line = `Gum Comfort ${pct}% • Sweep Gently`;
         this.mechanicBadgeEl.style.display = '';
-        this.mechanicBadgeEl.textContent =
-          gum >= GUM_TENDER_THRESHOLD ? '⚠️ Gums Tender!' : `🩷 Gum ${Math.min(99, pct)}%`;
+        this.mechanicBadgeEl.textContent = warn ? `⚠️ ${line}` : line;
         this.mechanicBadgeEl.style.borderColor = warn ? '#f59e0b' : 'rgba(56, 189, 248, 0.35)';
         this.mechanicBadgeEl.style.color = warn ? '#fde68a' : '#e0f2fe';
       } else if (this.session.hasErosionChallenge()) {
@@ -1638,26 +1682,35 @@ export class TelemetryHudOverlay implements OverlayView {
         objEl.closest('.hud-top')?.classList.toggle('coaching', coaching);
       }
     }
-    const scanSec = Math.ceil(Math.max(0, this.session.discloseActiveRemaining));
-    const scanOn = scanSec > 0;
-    this.syncTouchAbilityDescriptions(scanSec, surgePct);
+    const scanOn = this.session.discloseActiveRemaining > 0;
+    // Scan rests until its cooldown ends (longer than the dye shows) and counts it down, as on iPhone.
+    const scanWait = this.scanWaitSec();
+    const scanWaitSec = Math.ceil(scanWait);
+    this.syncTouchAbilityDescriptions(scanWaitSec, surgePct);
     if (this.scanBtnEl) {
-      const scanHtml = scanOn
-        ? `<span class="act-icon">🔍</span> <span class="act-label">${scanSec}s</span>`
-        : '<span class="act-icon">🔍</span> <span class="act-label mob-hide">Dye Scan</span><span class="act-label mob-only">SCAN</span>';
+      const scanHtml = scanWait > 0
+        ? `<span class="act-icon">${SCAN_ICON_SVG}</span> <span class="act-label scan-wait">${scanWait.toFixed(1)}s</span>`
+        : SCAN_IDLE_HTML;
       if (this.scanHtmlShown !== scanHtml) {
         this.scanHtmlShown = scanHtml;
         this.scanBtnEl.innerHTML = scanHtml;
       }
-      this.scanBtnEl.classList.toggle('scan-active', scanOn);
-      this.scanBtnEl.classList.toggle('coach-pulse', this.coachStepShown === 'scan' && !scanOn);
-      this.scanBtnEl.setAttribute('aria-pressed', scanOn ? 'true' : 'false');
     }
     if (this.scanDeskBtnEl) {
-      this.scanDeskBtnEl.textContent = deskScanText(this.legend, scanOn ? scanSec : 0);
-      this.scanDeskBtnEl.classList.toggle('scan-active', scanOn);
-      this.scanDeskBtnEl.classList.toggle('coach-pulse', this.coachStepShown === 'scan' && !scanOn);
-      this.scanDeskBtnEl.setAttribute('aria-pressed', scanOn ? 'true' : 'false');
+      const text = deskScanText(this.legend, scanWaitSec);
+      if (this.scanDeskTextShown !== text) {
+        this.scanDeskTextShown = text;
+        this.scanDeskBtnEl.innerHTML = leadIconHtml(text);
+      }
+    }
+    for (const button of [this.scanBtnEl, this.scanDeskBtnEl]) {
+      if (!button) continue;
+      button.classList.toggle('scan-active', scanOn);
+      button.classList.toggle('coach-pulse', this.coachStepShown === 'scan' && scanWait <= 0);
+      button.setAttribute('aria-pressed', scanOn ? 'true' : 'false');
+      // aria-disabled, not `disabled`: a button that has just been pressed keeps the focus, and some
+      // browsers send no key presses at all while a disabled button holds it.
+      button.setAttribute('aria-disabled', scanWait > 0 ? 'true' : 'false');
     }
     if (scanOn) {
       this.maybeHint(
@@ -1681,17 +1734,24 @@ export class TelemetryHudOverlay implements OverlayView {
         const label = surgeReady ? 'SURGE!' : `${surgePct}%`;
         if (this.surgeLabelShown !== label) {
           this.surgeLabelShown = label;
-          this.surgeBtnEl.innerHTML = `<span class="act-icon">🌊</span> <span class="act-label">${label}</span>`;
+          this.surgeBtnEl.innerHTML = `<span class="act-icon">${SURGE_ICON_SVG}</span> <span class="act-label">${label}</span>`;
         }
       } else {
-        this.surgeLabelShown = '';
-        this.surgeBtnEl.textContent = surgeReady ? '🌊 SURGE READY!' : `🌊 Surge ${surgePct}%`;
+        const label = surgeReady ? 'SURGE READY!' : `Surge ${surgePct}%`;
+        if (this.surgeLabelShown !== label) {
+          this.surgeLabelShown = label;
+          this.surgeBtnEl.innerHTML = `${SURGE_ICON_SVG}<span>${label}</span>`;
+        }
       }
       this.surgeBtnEl.style.setProperty('--surge-pct', `${surgePct}%`);
       this.surgeBtnEl.className = surgeReady ? 'btn btn-primary btn-sm surge-meter-btn surge-ready' : 'btn btn-sm surge-meter-btn';
     }
     if (this.surgeDeskBtnEl) {
-      this.surgeDeskBtnEl.textContent = deskSurgeText(this.legend, surgeReady ? 'ready' : surgePct);
+      const text = deskSurgeText(this.legend, surgeReady ? 'ready' : surgePct);
+      if (this.surgeDeskTextShown !== text) {
+        this.surgeDeskTextShown = text;
+        this.surgeDeskBtnEl.innerHTML = leadIconHtml(text);
+      }
       this.surgeDeskBtnEl.style.setProperty('--surge-pct', `${surgePct}%`);
       this.surgeDeskBtnEl.className = surgeReady ? 'btn btn-primary btn-sm surge-meter-btn surge-ready' : 'btn btn-sm surge-meter-btn';
     }
@@ -1750,9 +1810,9 @@ export class TelemetryHudOverlay implements OverlayView {
     sheet.innerHTML = `
       <div class="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="pause-sheet-title">
         <div class="row-between modal-header-sticky" style="margin-bottom:6px;">
-          <h3 id="pause-sheet-title" style="margin:0;font-size:0.96rem;">⏸ Paused</h3>
+          <h3 id="pause-sheet-title" style="margin:0;font-size:0.96rem;">${this.session.cartridge.title}</h3>
           <div class="row-wrap">
-            <button type="button" id="btn-pause-resume" class="btn btn-sm btn-primary">▶ Resume</button>
+            <button type="button" id="btn-pause-resume" class="btn btn-sm btn-primary">${PLAY_ICON_SVG}<span>Resume</span></button>
             <button type="button" id="btn-pause-resume-x" class="btn btn-sm btn-icon" aria-label="Resume Game">✕</button>
           </div>
         </div>
@@ -1762,8 +1822,8 @@ export class TelemetryHudOverlay implements OverlayView {
           <button type="button" id="btn-pause-restart" class="btn btn-sm">↻ Restart Dive</button>
           <button type="button" id="btn-pause-exit" class="btn btn-sm btn-home">${HOME_ICON_SVG}<span>Exit to Hub</span></button>
           <button type="button" id="btn-pause-controls" class="btn btn-sm">Controls</button>
-          <button type="button" id="btn-pause-mute" aria-pressed="${muted ? 'true' : 'false'}" class="btn btn-sm ${muted ? '' : 'btn-primary'}">${muted ? '🔇 Muted' : '🔊 Sound On'}</button>
-          <button type="button" id="btn-pause-steer" aria-pressed="${steer ? 'true' : 'false'}" class="btn btn-sm ${steer ? 'btn-primary' : ''}">${steer ? '🎯 Steer: ON' : '🎯 Steer: OFF'}</button>
+          <button type="button" id="btn-pause-mute" aria-pressed="${muted ? 'true' : 'false'}" class="btn btn-sm ${muted ? '' : 'btn-primary'}">${muteLabelHtml(muted)}</button>
+          <button type="button" id="btn-pause-steer" aria-pressed="${steer ? 'true' : 'false'}" class="btn btn-sm ${steer ? 'btn-primary' : ''}">${steerLabelHtml(steer)}</button>
         </div>
         ${fkaLine}
         <div class="audio-block pause-audio-grid" style="margin-bottom:6px;">
@@ -1775,7 +1835,7 @@ export class TelemetryHudOverlay implements OverlayView {
           </label>
         </div>
         <div class="row-wrap" style="margin:0 0 6px 0;gap:6px;">
-          <button type="button" id="btn-pause-shake" aria-pressed="${reduced ? 'true' : 'false'}" class="btn btn-sm ${reduced ? 'btn-primary' : ''}">${reduced ? '✓ Reduced Shake: ON' : 'Reduced Shake: OFF'}</button>
+          <button type="button" id="btn-pause-shake" aria-pressed="${reduced ? 'true' : 'false'}" class="btn btn-sm ${reduced ? 'btn-primary' : ''}">${cameraMotionLabelHtml(reduced)}</button>
           <button type="button" id="btn-pause-quality" class="btn btn-sm" hidden style="display:none" aria-label="Change Graphics Quality">${this.formatQualityLabel()}</button>
         </div>
         <details id="pause-dental-lesson" class="report-lesson"${openLessonAttr}>
@@ -1846,14 +1906,14 @@ export class TelemetryHudOverlay implements OverlayView {
   private syncSteerUi(): void {
     const on = this.input.isPointerSteerEnabled();
     this.syncThumbPadVisibility();
-    const label = on ? '🎯 Steer: ON' : '🎯 Steer: OFF';
+    const label = steerLabelHtml(on);
     if (this.steerBtnEl) {
-      this.steerBtnEl.textContent = label;
+      this.steerBtnEl.innerHTML = label;
       this.steerBtnEl.setAttribute('aria-pressed', on ? 'true' : 'false');
     }
     const pauseSteer = this.pauseSheetEl?.querySelector<HTMLElement>('#btn-pause-steer');
     if (pauseSteer) {
-      pauseSteer.textContent = label;
+      pauseSteer.innerHTML = label;
       pauseSteer.setAttribute('aria-pressed', on ? 'true' : 'false');
       pauseSteer.classList.toggle('btn-primary', on);
     }
@@ -2036,6 +2096,16 @@ export class TelemetryHudOverlay implements OverlayView {
       const lesson = getWorldDentalLesson(this.session.cartridge.id, this.mode);
       summary.textContent = `🦷 ${uiTranslator.t(lesson.headline)} • ${uiTranslator.t(lesson.focusTeethBadge)}`;
     }
+  }
+
+  /** Seconds until Scan can fire again; 0 when it is ready. */
+  private scanWaitSec(): number {
+    return this.session.discloseCooldown > 0.05 ? this.session.discloseCooldown : 0;
+  }
+
+  /** The Scan buttons: nothing while they count down. */
+  private fireScan(): void {
+    if (this.scanWaitSec() === 0) this.input.triggerVirtualDisclose();
   }
 
   /** Keep the action names steady while the secondary status values change. */

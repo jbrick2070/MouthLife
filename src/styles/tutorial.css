@@ -347,6 +347,7 @@
 
 /* Small copies of the real on-screen buttons */
 .tut-btn {
+  color: #cffafe;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -373,6 +374,14 @@
   border-radius: 50%;
   background: radial-gradient(circle, rgba(16, 72, 92, 0.82), rgba(6, 24, 38, 0.9));
   border: 2px solid rgba(103, 232, 249, 0.55);
+}
+/* The Pause button as it looks on the stage: white, beside the house. */
+.tut-btn.tut-btn-pause {
+  min-width: 38px;
+  height: 38px;
+  background: #e8f1f6;
+  border-color: #ffffff;
+  color: #0b2a3d;
 }
 .tut-btn-pill {
   min-width: 44px;

@@ -176,8 +176,8 @@ describe('Controls screen markup (A36 roles, K1b layout)', () => {
   it('options per input: drag to steer on Touch, Left Shift with its warning on Keyboard & Mouse', () => {
     const touchOn = controlsScreenHtml(model({ env: touchEnv(), input: 'touch', steer: true }));
     expect(touchOn).toContain('<span id="controls-steer-label">Drag on the tooth to steer</span>');
-    expect(touchOn).toMatch(/id="btn-controls-steer" aria-pressed="true" aria-describedby="controls-steer-label"[^>]*>🎯 Steer: ON</);
-    expect(controlsScreenHtml(model({ env: touchEnv(), input: 'touch' }))).toMatch(/id="btn-controls-steer" aria-pressed="false"[^>]*>🎯 Steer: OFF</);
+    expect(touchOn).toMatch(/id="btn-controls-steer" aria-pressed="true" aria-describedby="controls-steer-label"[^>]*><svg class="home-ico".*?<\/svg><span>Steer: ON</);
+    expect(controlsScreenHtml(model({ env: touchEnv(), input: 'touch' }))).toMatch(/id="btn-controls-steer" aria-pressed="false"[^>]*><svg class="home-ico".*?<\/svg><span>Steer: OFF</);
     const kbm = controlsScreenHtml(model());
     expect(kbm).toMatch(/id="btn-controls-left-shift" aria-pressed="false"[^>]*>Also scrub with Left Shift: OFF</);
     expect(kbm).toMatch(/id="controls-shift-warn"[^>]* hidden>/);
