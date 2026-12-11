@@ -291,6 +291,11 @@ class WatchSession {
     private fun togglePause(now: Double): List<WatchSessionEffect> {
         val r = engine?.copy() ?: return emptyList()
         if (r.awaitingStart) return emptyList()
+        // a tap that lands as the ritual ends: nothing left to pause, and nothing to run
+        if (r.stage == WatchRitualStage.DONE) {
+            showControls = false
+            return listOf(WatchSessionEffect.Show)
+        }
         val cue = r.setPaused(!r.paused, now)
         engine = r
         val fx = mutableListOf<WatchSessionEffect>(WatchSessionEffect.Show)

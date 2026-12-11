@@ -57,6 +57,9 @@ class WatchMusic(
      * stays quiet, and the wearer's next step (a Start card, a Resume, a new brush) plays again.
      */
     private var lostForGood = false
+    /** The ritual is paused or on a Start card: no song is wanted now. */
+    private var resting = false
+
     /** After a song failed to start, the next try waits until this uptime. */
     private var retryAfter = 0.0
 
@@ -76,7 +79,8 @@ class WatchMusic(
         if (ritual == null || name == null) return stop(1.2)
         if (stage != ritual.stage || current == null) switchTo(ritual.stage, name, ritual.stageElapsed)
         val player = current ?: return
-        if (ritual.paused || ritual.awaitingStart) {
+        resting = ritual.paused || ritual.awaitingStart
+        if (resting) {
             if (player.playing) player.pause()
             // the wearer's Resume or Start tap is the next step: it may play again
             lostForGood = false
@@ -158,12 +162,20 @@ class WatchMusic(
     /** The system took the audio away (the player pauses) or gave it back (the next follow plays again). */
     fun interruption(began: Boolean, permanent: Boolean = false) {
         // a permanent loss never ends with the audio given back, so it does not wait for that
-        if (began && permanent) lostForGood = true else interrupted = began
+        if (began && permanent) {
+            lostForGood = true
+            interrupted = false
+        } else {
+            interrupted = began
+        }
         if (began) {
             current?.let { if (it.playing) it.pause() }
-            sessionActive = false
+            // after a short loss the system still keeps our place in line, so it has to be given up
+            // later (`release`), or the app we quieted would never get the audio back
+            if (permanent) sessionActive = false
         } else {
             retryAfter = 0.0
+            if (resting) release()
         }
     }
 
@@ -178,8 +190,11 @@ class WatchMusic(
 
     private fun release() {
         if (!sessionActive || current?.playing == true || fading.isNotEmpty() || speechActive()) return
+        // mid-ritual, keep the place in line: the system gives the audio back when the call ends
+        if (interrupted && stage != null) return
         out.release()
         sessionActive = false
+        interrupted = false
     }
 }
 

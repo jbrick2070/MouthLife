@@ -8456,6 +8456,61 @@
         },
         {
           "event" : {
+            "type" : "togglePause"
+          },
+          "expect" : {
+            "effects" : [
+              "show"
+            ],
+            "state" : {
+              "ack" : null,
+              "armed" : null,
+              "companionInstalled" : true,
+              "engine" : {
+                "brushedSec" : 31,
+                "brushingEndedAt" : 1800000036,
+                "completedAt" : 1800000036,
+                "floss" : "skipped",
+                "fullBrush" : false,
+                "includeRinse" : false,
+                "paused" : false,
+                "pausedAt" : null,
+                "rinse" : "notOffered",
+                "rinseSec" : 60,
+                "sessionId" : "6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40",
+                "stage" : "done",
+                "stageElapsed" : 0,
+                "stageEndedAt" : null,
+                "startedAt" : 1800000000,
+                "waitingSince" : null
+              },
+              "outbox" : [
+                {
+                  "at" : 1800000036,
+                  "brushAt" : 1800000036,
+                  "brushed" : 31,
+                  "floss" : "skipped",
+                  "id" : "6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40",
+                  "kind" : "brush",
+                  "rinse" : "notOffered",
+                  "rinseOffered" : false,
+                  "v" : 1
+                }
+              ],
+              "resumable" : null,
+              "settings" : {
+                "kind" : "settings",
+                "rev" : 1,
+                "rinse" : false,
+                "rinseSec" : 60
+              },
+              "showControls" : false
+            }
+          },
+          "now" : 1800000036
+        },
+        {
+          "event" : {
             "ack" : {
               "full" : false,
               "id" : "6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40",

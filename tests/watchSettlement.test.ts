@@ -133,6 +133,19 @@ describe('Q4 after an E5 retry at start (W6 review): the note still comes before
     world.check({ save: { answers: { B: 'tip5' } }, note: false, pays: { B: 1 } });
     await world.finalInvariants();
   }, 20_000);
+
+  it('a journal that never reads does not hold back the phone note', async () => {
+    const world = new World(FIXTURE.macros);
+    await world.run([
+      { use: 'fresh' },
+      { do: 'phoneBrush', id: 'P1', noteOnly: true },
+      { do: 'kill' },
+      { do: 'journal', fail: 'snapshot', times: 99 },
+      { do: 'start' },
+    ]);
+    world.check({ note: false });
+    expect(world.phonePaid).toBe(1);
+  }, 20_000);
 });
 
 describe('T4 at a new erase (W6 review): an answered entry the save lost is still carried', () => {

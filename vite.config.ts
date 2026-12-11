@@ -85,7 +85,9 @@ function bundledMusic(): Plugin {
 }
 
 /** Version and source revision of the web bundle, available offline from Settings. */
-const APP_VERSION: string = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
+// The Windows package names its own version (windows/msix/stage.cjs).
+const APP_VERSION: string = process.env.MOUTHLIFE_APP_VERSION ||
+  JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
 
 function sourceRevision(): string {
   // `git archive` writes the archived commit here (export-subst in .gitattributes), so a source

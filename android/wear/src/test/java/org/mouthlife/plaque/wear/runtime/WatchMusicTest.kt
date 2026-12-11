@@ -262,6 +262,36 @@ class WatchMusicTest {
     }
 
     @Test
+    fun aBrushThatEndsDuringACallGivesTheAudioBack() {
+        val r = ritual()
+        music.follow(r)
+        music.interruption(began = true)
+        music.releaseIfIdle()
+        assertEquals("mid-brush the place in line is kept", 0, out.releases)
+        music.stop(1.2)
+        assertEquals(1, out.releases)
+        // the next brush plays: nothing is left waiting for a focus that was given up
+        val next = ritual()
+        music.follow(next)
+        assertTrue(out.opened.last().playing)
+    }
+
+    @Test
+    fun aBrushPausedDuringACallGivesTheAudioBackWhenTheCallEnds() {
+        val r = ritual()
+        music.follow(r)
+        music.interruption(began = true)
+        r.setPaused(true, clock.wall)
+        music.follow(r)
+        assertEquals(0, out.releases)
+        music.interruption(began = false)
+        assertEquals(1, out.releases)
+        r.setPaused(false, clock.wall)
+        music.follow(r)
+        assertTrue(out.opened.single().playing)
+    }
+
+    @Test
     fun theSystemsFocusChangesMapToTheirKindOfInterruption() {
         assertEquals(MusicInterruption.PERMANENT, MusicInterruption.of(android.media.AudioManager.AUDIOFOCUS_LOSS))
         assertEquals(MusicInterruption.TRANSIENT, MusicInterruption.of(android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT))

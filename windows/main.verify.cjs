@@ -21,6 +21,8 @@ async function launch({ msix = true, downloads = 'D:\\Downloads', packageFamily 
   const loaded = [];
   let downloadLookups = 0;
   let requestHandler;
+  let checkPermission;
+  let requestPermission;
   const webContents = Object.assign(new EventEmitter(), {
     getURL: () => assets.startURL,
     setWindowOpenHandler: () => {},
@@ -50,8 +52,8 @@ async function launch({ msix = true, downloads = 'D:\\Downloads', packageFamily 
   const browserSession = Object.assign(new EventEmitter(), {
     protocol: { handle: () => {} },
     webRequest: { onBeforeRequest: (handler) => { requestHandler = handler; } },
-    setPermissionCheckHandler: () => {},
-    setPermissionRequestHandler: () => {},
+    setPermissionCheckHandler: (handler) => { checkPermission = handler; },
+    setPermissionRequestHandler: (handler) => { requestPermission = handler; },
   });
   const modules = {
     electron: {
@@ -94,6 +96,17 @@ async function launch({ msix = true, downloads = 'D:\\Downloads', packageFamily 
   return {
     directories, settings, exitCodes, loaded, webContents,
     downloadLookups: () => downloadLookups,
+    permission(name, url = assets.startURL) {
+      const replies = [];
+      requestPermission(null, name, (reply) => replies.push(reply), { requestingUrl: url });
+      assert.deepEqual(replies, [checkPermission(null, name, url)]);
+      return replies[0];
+    },
+    navigate(url, isMainFrame = true) {
+      let blocked = false;
+      webContents.emit('will-frame-navigate', { url, isMainFrame, preventDefault: () => { blocked = true; } });
+      return !blocked;
+    },
     request(url) {
       const replies = [];
       requestHandler({ url }, ({ cancel }) => replies.push(cancel));
@@ -114,6 +127,26 @@ async function launch({ msix = true, downloads = 'D:\\Downloads', packageFamily 
     },
   };
 }
+
+test('the game may copy, go full screen and keep the screen on, and nothing else', async () => {
+  const host = await launch();
+  for (const name of ['clipboard-sanitized-write', 'fullscreen', 'screen-wake-lock']) {
+    assert.equal(host.permission(name), true, name);
+    assert.equal(host.permission(name, 'https://example.com/'), false, name);
+  }
+  for (const name of ['clipboard-read', 'media', 'geolocation', 'notifications', 'openExternal']) {
+    assert.equal(host.permission(name), false, name);
+  }
+});
+
+test('only the game page itself may load again', async () => {
+  const host = await launch();
+  assert.equal(host.navigate(assets.startURL), true);
+  assert.equal(host.navigate(assets.startURL, false), false);
+  for (const url of ['https://example.com/', 'app://mouthlife/other.html', 'app://other/index.html', 'file:///C:/x.html']) {
+    assert.equal(host.navigate(url), false, url);
+  }
+});
 
 test('verified MSIX uses its LocalState profile and suggests an external Downloads directory', async () => {
   const host = await launch({ downloads: 'D:\\User Downloads' });

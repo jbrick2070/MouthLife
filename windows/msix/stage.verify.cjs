@@ -217,6 +217,15 @@ test('the Store profile cannot stage with placeholders and stages once filled', 
     /name/);
 });
 
+test('a test web build is never staged for the Store', (context) => {
+  for (const marker of ['data-share-test-diary', '__MOUTHLIFE_DEBUG__']) {
+    const { root, web } = fixture(context, { 'assets/app.js': `x("${marker}")` });
+    const outDir = path.join(root, 'out');
+    assert.throws(() => stageCandidate({ profileName: 'store', webDir: web, outDir, config: storeConfig() }), /test web build/);
+    assert.equal(fs.existsSync(outDir), false);
+  }
+});
+
 test('staging refuses unsafe output directories', (context) => {
   const { web } = fixture(context);
   for (const outDir of [path.parse(repository).root, repository, path.dirname(repository), path.join(repository, 'windows')]) {

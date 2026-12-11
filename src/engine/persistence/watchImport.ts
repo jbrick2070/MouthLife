@@ -234,10 +234,15 @@ export class WatchSettlement {
     // snapshot has not done it yet, and the note still comes before watch brushes (Q4; W6 review),
     // in this start's later passes or the next drain's.
     this.startWorkDone = false;
-    for (let pass = 0; pass < MAX_PASSES; pass++) {
-      const end = await this.onePass(!this.startWorkDone);
-      if (end === 'rerun') this.rerun = true;
-      if (end !== 'restart') return;
+    try {
+      await this.passes();
+    } finally {
+      // A journal that does not read must not cost the phone its own brush: the next brush would
+      // write over the one note. It is paid as any phone brush is, into a save that knows its erase
+      // lineage, and still before the watch brushes, which wait for the journal.
+      if (!this.startWorkDone && !this.erasing && !this.saveSys.watchEraseState(nowMs).unknown) {
+        await this.recoverPhoneBrush();
+      }
     }
   }
 

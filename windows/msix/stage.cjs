@@ -82,8 +82,10 @@ function copyWeb(webDir, target) {
 
 // Builds the web payload into outDir (a new temporary folder by default). build.cjs uses it for the
 // NSIS installer too.
-function buildWeb(outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mouthlife-msix-web-'))) {
+// `version` is the package's, so Settings names the version the Store shows.
+function buildWeb(outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mouthlife-msix-web-')), version = undefined) {
   const options = { cwd: repository, stdio: 'inherit' };
+  if (version) options.env = { ...process.env, MOUTHLIFE_APP_VERSION: version.split('.').slice(0, 3).join('.') };
   if (process.env.npm_execpath) {
     execFileSync(process.execPath, [process.env.npm_execpath, 'run', 'build', '--', '--outDir', outDir, '--emptyOutDir'], options);
   } else {
@@ -133,6 +135,14 @@ function packagingFiles(root = repository) {
     .map((file) => `windows/${file}`);
 }
 
+// What only a test web build carries; keep in step with scripts/android-check-bundle.mjs.
+const testBuildMarkers = ['data-share-test-diary', '__MOUTHLIFE_DEBUG__'];
+function findTestBuildMarkers(webDir) {
+  const scripts = listFiles(webDir).filter((file) => file.endsWith('.js'))
+    .map((file) => fs.readFileSync(path.join(webDir, ...file.split('/')), 'utf8'));
+  return testBuildMarkers.filter((marker) => scripts.some((text) => text.includes(marker)));
+}
+
 function stageCandidate({ profileName, version, webDir, outDir, config = identity.loadIdentityConfig() }) {
   // Validate everything before touching the output directory.
   identity.assertProfilesDistinct(config);
@@ -144,6 +154,9 @@ function stageCandidate({ profileName, version, webDir, outDir, config = identit
   const tiles = renderTiles(fs.readFileSync(path.join(repository, 'public', 'icon-512.png')));
   const webSecrets = findSecretLikeFiles(webDir);
   if (webSecrets.length) throw new Error(`Refusing to stage secret-looking files: ${webSecrets.join(', ')}`);
+
+  const testBuild = profile.store ? findTestBuildMarkers(webDir) : [];
+  if (testBuild.length) throw new Error(`Refusing to stage a test web build for the Store: ${testBuild.join(', ')}`);
 
   fs.rmSync(output, { recursive: true, force: true });
   const stage = path.join(output, 'stage');
@@ -211,10 +224,10 @@ function main() {
   // Check the identity before spending time on the web build.
   const config = identity.loadIdentityConfig();
   identity.assertProfilesDistinct(config);
-  identity.resolveProfile(config, options.profileName, { version: options.version });
+  const { version } = identity.resolveProfile(config, options.profileName, { version: options.version });
   let builtWeb;
   try {
-    if (!options.webDir) builtWeb = options.webDir = buildWeb();
+    if (!options.webDir) builtWeb = options.webDir = buildWeb(undefined, version);
     const inputs = stageCandidate(options);
     const output = path.resolve(options.outDir ?? path.join(windowsDir, '.build', 'msix', options.profileName));
     console.log(`${inputs.identity.packageFamilyName} ${inputs.identity.version} inputs ${inputs.inputsSHA256}`);

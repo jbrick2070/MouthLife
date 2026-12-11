@@ -1,6 +1,6 @@
 const { app, BrowserWindow, Menu, protocol, session, shell } = require('electron');
 const { spawnSync } = require('node:child_process');
-const { appendFileSync, mkdirSync, realpathSync, statSync } = require('node:fs');
+const { appendFileSync, mkdirSync, realpathSync, rmSync, statSync } = require('node:fs');
 const path = require('node:path');
 
 const { localAddress, serveAsset, startURL } = require('./assets.cjs');
@@ -75,6 +75,12 @@ if (!isMsix) {
 app.commandLine.appendSwitch('disable-background-networking');
 
 const logPath = path.join(profilePath, 'host-evidence.jsonl');
+try {
+  // The log stays on this PC and starts again once it is large.
+  if (statSync(logPath, { throwIfNoEntry: false })?.size > 262_144) rmSync(logPath, { force: true });
+} catch {
+  // Evidence is optional.
+}
 function record(event, fields = {}) {
   try {
     appendFileSync(logPath, JSON.stringify({ utc: new Date().toISOString(), event, ...fields }) + '\n');
@@ -120,11 +126,13 @@ function configureSession(browserSession) {
     done({ cancel: !permitted });
   });
 
-  // Sync Code copy can write. Clipboard reads and all other permissions stay denied.
+  // Sync Code copy can write, F is full screen, and the screen stays on during a brush or a finale.
+  // Clipboard reads and all other permissions stay denied.
+  const granted = new Set(['clipboard-sanitized-write', 'fullscreen', 'screen-wake-lock']);
   browserSession.setPermissionCheckHandler((_contents, permission, origin) =>
-    permission === 'clipboard-sanitized-write' && Boolean(localAddress(origin)));
+    granted.has(permission) && Boolean(localAddress(origin)));
   browserSession.setPermissionRequestHandler((_contents, permission, respond, details) =>
-    respond(permission === 'clipboard-sanitized-write' && Boolean(localAddress(details.requestingUrl))));
+    respond(granted.has(permission) && Boolean(localAddress(details.requestingUrl))));
   browserSession.on('will-download', (event, item, contents) => {
     const filename = 'backup.mouthlife.json';
     if (!localAddress(contents.getURL()) || !item.getURL().startsWith('blob:app://mouthlife/') ||
@@ -154,7 +162,10 @@ function createWindow() {
     },
   });
   const contents = window.webContents;
-  contents.on('will-frame-navigate', (event) => event.preventDefault());
+  // Only the game's own page may load again (Reload on the graphics-failure card).
+  contents.on('will-frame-navigate', (event) => {
+    if (!event.isMainFrame || event.url !== startURL) event.preventDefault();
+  });
   contents.on('will-redirect', (event) => event.preventDefault());
   contents.on('will-attach-webview', (event) => event.preventDefault());
   contents.setWindowOpenHandler(({ url, frameName, disposition, referrer }) => {

@@ -235,6 +235,11 @@ public struct WatchSession: Equatable, Sendable {
 
     private mutating func togglePause(now: Date) -> [WatchSessionEffect] {
         guard var r = engine, !r.awaitingStart else { return [] }
+        // a tap that lands as the ritual ends: nothing left to pause, and nothing to run
+        if r.stage == .done {
+            showControls = false
+            return [.show]
+        }
         let cue = r.setPaused(!r.paused, now: now)
         engine = r
         var fx: [WatchSessionEffect] = [.show]

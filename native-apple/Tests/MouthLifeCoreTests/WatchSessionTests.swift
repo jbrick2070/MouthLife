@@ -140,6 +140,16 @@ final class WatchSessionTests: XCTestCase {
         XCTAssertEqual(s.engine?.stage, .done)
     }
 
+    func testAPauseTapAsTheRitualEndsRunsNothing() {
+        var s = started()
+        let (now, _) = tick(&s, 25, from: t0)
+        _ = s.handle(.tapEnd, now: now)
+        _ = s.handle(.tapEnd, now: now)
+        XCTAssertEqual(s.engine?.stage, .done)
+        XCTAssertEqual(s.handle(.togglePause, now: now), [.show])
+        XCTAssertEqual(s.engine?.paused, false)
+    }
+
     func testPauseLetsTheRuntimeGoAndSavesACheckpoint() {
         var s = started()
         let (now, _) = tick(&s, 12, from: t0)

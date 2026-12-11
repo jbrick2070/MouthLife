@@ -569,6 +569,8 @@ enum WatchFixture {
         a.send(.openControls)
         a.send(.tapEnd)
         a.send(.tapEnd)
+        // a pause tap that lands as the ritual ends runs nothing
+        a.send(.togglePause)
         a.send(.ack(WatchBrushAck(sessionId: id.uuidString, ionsAwarded: 30, stampAwarded: true, fullReward: false)))
         a.send(.close)
         out.append(a.json)
