@@ -170,6 +170,9 @@ export class SceneManager {
 
   private companionArch!: CompanionArchBuild;
   private readonly glow = new GlowPass();
+  /** A touch screen is the main way in (phones, tablets): the stage skips the glow there. */
+  private readonly touchFirst =
+    typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
   private readonly sunShadow = new SunShadowPass();
   private readonly sunFocus = new THREE.Vector3();
   private readonly pacerRig = new PacerPropRig();
@@ -899,8 +902,7 @@ export class SceneManager {
     this.rinseWash01 += (washTarget - this.rinseWash01) * (1 - Math.exp(-4 * frameDt));
     this.enamelMat.setRinseWash(this.rinseWash01, pacer?.mouthwashProgress01 ?? 0);
     this.updateSunShadow(stageShown);
-    // Glow is skipped on the low tier, where every draw counts.
-    this.glow.strength = this.activeTier === 'low' ? 0 : this.activeTier === 'medium' ? 0.42 : 0.55;
+    this.glow.strength = GlowPass.strengthFor(this.activeTier, stageShown, this.touchFirst);
     this.glow.prepare(this.renderer, this.scene, this.camera);
     this.renderer.render(this.scene, this.camera);
     this.lastDrawCalls = this.renderer.info.render.calls;

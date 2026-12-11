@@ -290,6 +290,7 @@ export class TelemetryHudOverlay implements OverlayView {
     }
   };
   private resizeHandler = (): void => {
+    this.compactScreen = null;
     this.syncThumbPadVisibility();
     const label = this.touchScanLabel();
     if (this.scanNameEl && this.scanNameShown !== label) {
@@ -302,9 +303,47 @@ export class TelemetryHudOverlay implements OverlayView {
   /** The full goal line (with its how-to); a phone's HUD may show a short one, the pause card never. */
   private fullObjectiveText = '';
 
+  /**
+   * Read once per resize, not per call: the HUD asks several times every tenth of a second, right
+   * after writing styles, and reading the window's size then makes the browser lay the page out.
+   */
+  private compactScreen: boolean | null = null;
+
+  /**
+   * Where the top bar and the bottom deck are, read once at the start of each HUD frame, before the
+   * frame writes any styles. Reading them later, after a write, made the browser lay the whole page
+   * out again, several times a frame (a Pixel 8a, December 2026).
+   */
+  private frameBounds = { w: 1, h: 1, hudBottom: 0, deckTop: 1 };
+  /** Each floating label's size, read again only when its text or look changes. */
+  private readonly labelSizes = new WeakMap<HTMLElement, { key: string; w: number; h: number }>();
+
+  private measureFrameBounds(): void {
+    const b = this.frameBounds;
+    b.w = Math.max(1, window.innerWidth);
+    b.h = Math.max(1, window.innerHeight);
+    b.hudBottom = this.measureTopClearanceBottom();
+    b.deckTop = this.measureBottomDeckTop();
+  }
+
+  /** A label's size; it is measured (which may lay the page out) only when `key` changes. */
+  private labelSize(el: HTMLElement, key: string, fallbackW: number, fallbackH: number): { w: number; h: number } {
+    const known = this.labelSizes.get(el);
+    if (known && known.key === key) return known;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    if (w <= 0 || h <= 0) return { w: fallbackW, h: fallbackH };
+    const size = { key, w, h };
+    this.labelSizes.set(el, size);
+    return size;
+  }
+
   private isCompactScreen(): boolean {
     if (typeof window === 'undefined') return false;
-    return isCompactViewport(window.innerWidth, window.innerHeight);
+    if (this.compactScreen === null) {
+      this.compactScreen = isCompactViewport(window.innerWidth, window.innerHeight);
+    }
+    return this.compactScreen;
   }
 
   private touchScanLabel(): string {
@@ -784,9 +823,7 @@ export class TelemetryHudOverlay implements OverlayView {
 
   private tickCallouts(dt: number): void {
     const reduced = this.sceneMgr.isReducedMotion();
-    const w = Math.max(1, window.innerWidth);
-    const hudBottom = this.measureTopClearanceBottom();
-    const deckTop = this.measureBottomDeckTop();
+    const { w, hudBottom, deckTop } = this.frameBounds;
     const calloutBoxes: ScreenBox[] = [...this.frameOccupiedBoxes];
 
     for (const c of this.callouts) {
@@ -808,8 +845,7 @@ export class TelemetryHudOverlay implements OverlayView {
         c.el.style.opacity = '0';
         continue;
       }
-      const pillW = c.el.offsetWidth || 168;
-      const pillH = c.el.offsetHeight || 28;
+      const { w: pillW, h: pillH } = this.labelSize(c.el, `${c.el.className}|${c.el.textContent}`, 168, 28);
       const placed = placeWorldCallout({
         x: sp.x,
         bottomY: sp.y,
@@ -897,11 +933,9 @@ export class TelemetryHudOverlay implements OverlayView {
       }
       const y = sampleTerrainHeight(cart, hint.entry.x, hint.entry.z) + 2.1;
       const sp = this.sceneMgr.worldToScreen(hint.entry.x, y, hint.entry.z);
-      const w = Math.max(1, window.innerWidth);
-      const hudBottom = this.measureTopClearanceBottom();
-      const deckTop = this.measureBottomDeckTop();
-      const promptW = this.zipPromptEl.offsetWidth || 240;
-      const promptH = this.zipPromptEl.offsetHeight || 40;
+      const { w, hudBottom, deckTop } = this.frameBounds;
+      const zipKey = `${wantText}|${this.zipPromptEl.classList.contains('ready')}`;
+      const { w: promptW, h: promptH } = this.labelSize(this.zipPromptEl, zipKey, 240, 40);
       const halfW = Math.min(w * 0.46, promptW * 0.5);
       const clampedX = Math.max(halfW + 8, Math.min(w - halfW - 8, sp.x));
       const minBottomY = hudBottom + promptH + 8;
@@ -1368,6 +1402,7 @@ export class TelemetryHudOverlay implements OverlayView {
   }
 
   tickHud(frameDt: number, finaleActive = false): void {
+    this.measureFrameBounds();
     this.tickConnectionToasts(finaleActive);
     this.tickHoldOptions();
     this.tickControlsRequest(finaleActive);
@@ -2008,9 +2043,8 @@ export class TelemetryHudOverlay implements OverlayView {
   private tickWayfinders(): void {
     const cart = this.session.cartridge;
     const scanActive = this.session.discloseActiveRemaining > 0;
-    const w = Math.max(1, window.innerWidth);
-    const h = Math.max(1, window.innerHeight);
-    const maxSlots = isCompactViewport(w, h) ? 3 : MAX_WAYFINDERS;
+    const { w, h, hudBottom, deckTop } = this.frameBounds;
+    const maxSlots = this.isCompactScreen() ? 3 : MAX_WAYFINDERS;
     const targets = selectWayfinderTargets(
       {
         sites: this.session.sites,
@@ -2023,8 +2057,6 @@ export class TelemetryHudOverlay implements OverlayView {
       },
       maxSlots
     );
-    const hudBottom = this.measureTopClearanceBottom();
-    const deckTop = this.measureBottomDeckTop();
     const occupied: ScreenBox[] = [];
     if (this.zipScreenBox.active) {
       occupied.push(this.zipScreenBox);
@@ -2054,8 +2086,7 @@ export class TelemetryHudOverlay implements OverlayView {
         arrow.style.display = c.onScreen ? 'none' : '';
         arrow.style.transform = `rotate(${deg.toFixed(0)}deg)`;
       }
-      const pillW = slot.el.offsetWidth || 84;
-      const pillH = slot.el.offsetHeight || 22;
+      const { w: pillW, h: pillH } = this.labelSize(slot.el, `${t.kind}|${c.onScreen}`, 84, 22);
       const halfW = Math.min(w * 0.45, pillW * 0.5);
       const halfH = pillH * 0.5;
       const clampedX = Math.max(halfW + 6, Math.min(w - halfW - 6, c.x));

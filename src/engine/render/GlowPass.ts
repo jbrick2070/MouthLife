@@ -53,6 +53,17 @@ const COMPOSITE_FRAG = /* glsl */ `
  * normal picture is never altered, only lit a little around its highlights.
  */
 export class GlowPass {
+  /**
+   * How strong the glow is on a level. Never on the low level, where every draw counts, and never
+   * on a stage on a touch screen: the glow draws the whole scene a second time, which on a phone
+   * (a Pixel 8a, December 2026) took a stage from 110 frames a second to 48, unevenly, and read
+   * as stutter. The native app's stage has no glow either; its bloom is only in the city finale.
+   */
+  static strengthFor(tier: 'low' | 'medium' | 'ultra', stageShown: boolean, touchFirst: boolean): number {
+    if (tier === 'low' || (stageShown && touchFirst)) return 0;
+    return tier === 'medium' ? 0.42 : 0.55;
+  }
+
   private sceneTarget: THREE.WebGLRenderTarget | null = null;
   private blurA: THREE.WebGLRenderTarget | null = null;
   private blurB: THREE.WebGLRenderTarget | null = null;
