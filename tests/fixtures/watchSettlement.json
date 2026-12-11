@@ -1,0 +1,4794 @@
+{
+ "version": 1,
+ "about": "Wear OS settlement fixtures (W2a), one per row of docs/wearos-settlement-state-table.md (agreed at ad48f6d), frozen before the settlement code was written. Read by tests/watchSettlement.test.ts, which runs the real SaveSystem, pendingBrush and watchImport against three-layer fakes (tests/helpers/watchWorld.ts): the journal file J, WebView storage as the process sees it (V) and as it is on disk (D, per key), and the Data Layer items DI. 'subject' says what a row exercises: 'page' is the product TypeScript; 'journal-spec' is the fake journal's behaviour, which W5's Java WatchJournal must match; 'watch-spec' is the fake watch's, which W4/W5's Kotlin carries. Steps and expectations are explained in tests/helpers/watchWorld.ts. Answers: full100 = {ions 100, stamp, full}, full75, full50, tip5 = {5, no stamp, not full}, zero. Erase ids: root, then e1, e2 in the order this run's erases made them.",
+ "macros": {
+  "fresh": [
+   {
+    "do": "start"
+   },
+   {
+    "do": "flush"
+   },
+   {
+    "do": "mark",
+    "as": "fresh"
+   }
+  ],
+  "paidA": [
+   {
+    "do": "watch",
+    "id": "A"
+   },
+   {
+    "do": "receive"
+   },
+   {
+    "do": "drain"
+   },
+   {
+    "do": "watchSync"
+   },
+   {
+    "do": "flush"
+   }
+  ],
+  "erased": [
+   {
+    "do": "erase"
+   },
+   {
+    "do": "flush"
+   }
+  ],
+  "afterEraseChecks": [
+   {
+    "do": "advance",
+    "sec": 600
+   },
+   {
+    "do": "start"
+   },
+   {
+    "do": "resend",
+    "id": "A"
+   },
+   {
+    "do": "watch",
+    "id": "N",
+    "atSec": -60,
+    "brushAtSec": -60
+   },
+   {
+    "do": "watch",
+    "id": "U",
+    "atSec": -900,
+    "brushAtSec": -900
+   },
+   {
+    "do": "receive"
+   },
+   {
+    "do": "drain"
+   }
+  ]
+ },
+ "rows": [
+  {
+   "id": "N0",
+   "section": "5",
+   "subject": "page",
+   "title": "Crash before the journal append: enumeration finds the item at the next start",
+   "variants": [
+    {
+     "name": "kill",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "watch",
+       "id": "A"
+      },
+      {
+       "do": "kill"
+      },
+      {
+       "do": "start"
+      }
+     ]
+    },
+    {
+     "name": "power loss",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "watch",
+       "id": "A"
+      },
+      {
+       "do": "powerLoss"
+      },
+      {
+       "do": "start"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1
+    },
+    "events": 1,
+    "save": {
+     "ions": 100,
+     "stamps": 1,
+     "answers": {
+      "A": "full100"
+     }
+    },
+    "journal": {
+     "A": {
+      "state": "answered",
+      "answer": "full100"
+     }
+    },
+    "ack": {
+     "A": "full100"
+    }
+   }
+  },
+  {
+   "id": "N1",
+   "section": "5",
+   "subject": "page",
+   "title": "Crash inside the append: the journal write is old or new, never a mix",
+   "variants": [
+    {
+     "name": "old",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "watch",
+       "id": "A"
+      },
+      {
+       "do": "receive",
+       "torn": true
+      },
+      {
+       "do": "check",
+       "journal": {
+        "A": {
+         "state": "none"
+        }
+       }
+      },
+      {
+       "do": "powerLoss"
+      },
+      {
+       "do": "start"
+      }
+     ]
+    },
+    {
+     "name": "new",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "watch",
+       "id": "A"
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "powerLoss"
+      },
+      {
+       "do": "start"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1
+    },
+    "save": {
+     "answers": {
+      "A": "full100"
+     }
+    },
+    "ack": {
+     "A": "full100"
+    }
+   }
+  },
+  {
+   "id": "N2",
+   "section": "5",
+   "subject": "page",
+   "title": "Appended, page not open yet: the watch waits; the next drain settles",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "watch",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "check",
+     "journal": {
+      "A": {
+       "state": "received"
+      }
+     },
+     "watch": {
+      "last": null
+     }
+    },
+    {
+     "do": "kill"
+    },
+    {
+     "do": "start"
+    },
+    {
+     "do": "watchSync"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1
+    },
+    "watch": {
+     "last": {
+      "id": "A",
+      "answer": "full100"
+     },
+     "outbox": []
+    },
+    "brushItem": {
+     "A": false
+    }
+   }
+  },
+  {
+   "id": "N3",
+   "section": "5",
+   "subject": "page",
+   "title": "C3, kill: the save write landed in V; the stored answer is used, nothing paid again, no second event",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "watch",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain",
+     "crash": "beforeAnswered"
+    },
+    {
+     "do": "start"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1
+    },
+    "events": 0,
+    "save": {
+     "ions": 100,
+     "answers": {
+      "A": "full100"
+     }
+    },
+    "journal": {
+     "A": {
+      "state": "answered",
+      "answer": "full100"
+     }
+    },
+    "ack": {
+     "A": "full100"
+    }
+   }
+  },
+  {
+   "id": "N4",
+   "section": "5",
+   "subject": "page",
+   "title": "C3, power loss with D = p: the first payment died with the write; paid once in the surviving save",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "watch",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain",
+     "crash": "beforeAnswered"
+    },
+    {
+     "do": "powerLoss"
+    },
+    {
+     "do": "start"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 2
+    },
+    "events": 1,
+    "save": {
+     "ions": 100,
+     "stamps": 1,
+     "answers": {
+      "A": "full100"
+     }
+    },
+    "ack": {
+     "A": "full100"
+    }
+   }
+  },
+  {
+   "id": "N5",
+   "section": "5",
+   "subject": "page",
+   "title": "C3, power loss with D = P: as N3",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "watch",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain",
+     "crash": "beforeAnswered"
+    },
+    {
+     "do": "flush"
+    },
+    {
+     "do": "powerLoss"
+    },
+    {
+     "do": "start"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1
+    },
+    "events": 0,
+    "save": {
+     "ions": 100,
+     "answers": {
+      "A": "full100"
+     }
+    },
+    "ack": {
+     "A": "full100"
+    }
+   }
+  },
+  {
+   "id": "N6",
+   "section": "5",
+   "subject": "page",
+   "title": "C4, kill (after the heap took the candidate; the same stored state as C3): as N3",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "watch",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain",
+     "crash": "beforeAnswered"
+    },
+    {
+     "do": "kill"
+    },
+    {
+     "do": "start"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1
+    },
+    "events": 0,
+    "save": {
+     "ions": 100
+    },
+    "ack": {
+     "A": "full100"
+    }
+   }
+  },
+  {
+   "id": "N7",
+   "section": "5",
+   "subject": "page",
+   "title": "C4, power loss with D = p: as N4",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "watch",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain",
+     "crash": "beforeAnswered"
+    },
+    {
+     "do": "powerLoss"
+    },
+    {
+     "do": "start"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 2
+    },
+    "save": {
+     "ions": 100,
+     "stamps": 1
+    },
+    "ack": {
+     "A": "full100"
+    }
+   }
+  },
+  {
+   "id": "N8",
+   "section": "5",
+   "subject": "page",
+   "title": "C5, kill: answered in the journal, the put lost; the own-ack reconcile puts it",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "watch",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain",
+     "crash": "afterAnswered"
+    },
+    {
+     "do": "check",
+     "ack": {
+      "A": null
+     }
+    },
+    {
+     "do": "start"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1
+    },
+    "save": {
+     "ions": 100
+    },
+    "journal": {
+     "A": {
+      "state": "answered",
+      "answer": "full100"
+     }
+    },
+    "ack": {
+     "A": "full100"
+    }
+   }
+  },
+  {
+   "id": "N9",
+   "section": "5",
+   "subject": "page",
+   "title": "C5, power loss with D = p: answer absent from the save, settled again, a second seq from the counter",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "watch",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain",
+     "crash": "afterAnswered"
+    },
+    {
+     "do": "powerLoss"
+    },
+    {
+     "do": "start"
+    },
+    {
+     "do": "watchSync"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 2
+    },
+    "events": 1,
+    "save": {
+     "ions": 100,
+     "stamps": 1,
+     "answers": {
+      "A": "full100"
+     }
+    },
+    "seqRaised": {
+     "A": true
+    },
+    "ack": {
+     "A": "full100"
+    },
+    "watch": {
+     "last": {
+      "id": "A",
+      "answer": "full100"
+     }
+    }
+   }
+  },
+  {
+   "id": "N10",
+   "section": "5",
+   "subject": "page",
+   "title": "C6, kill: nothing to do; the watch's own enumeration finds k1",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "watch",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain",
+     "crash": "afterPut"
+    },
+    {
+     "do": "start"
+    },
+    {
+     "do": "watchSync"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1
+    },
+    "watch": {
+     "last": {
+      "id": "A",
+      "answer": "full100"
+     }
+    }
+   }
+  },
+  {
+   "id": "N11",
+   "section": "5",
+   "subject": "page",
+   "title": "C6, power loss with D = p, after the watch applied k1: k2 replaces it (same id, higher seq)",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "watch",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain",
+     "crash": "afterPut"
+    },
+    {
+     "do": "watchSync"
+    },
+    {
+     "do": "powerLoss"
+    },
+    {
+     "do": "start"
+    },
+    {
+     "do": "watchSync"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 2
+    },
+    "save": {
+     "ions": 100,
+     "answers": {
+      "A": "full100"
+     }
+    },
+    "seqRaised": {
+     "A": true
+    },
+    "watch": {
+     "last": {
+      "id": "A",
+      "answer": "full100",
+      "seqIsJournal": true
+     }
+    }
+   }
+  },
+  {
+   "id": "N11b",
+   "section": "5",
+   "subject": "page",
+   "title": "C6, a restart that reads P from the OS cache, then a power loss: re-paid once",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "watch",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain",
+     "crash": "afterPut"
+    },
+    {
+     "do": "start"
+    },
+    {
+     "do": "check",
+     "pays": {
+      "A": 1
+     }
+    },
+    {
+     "do": "powerLoss"
+    },
+    {
+     "do": "start"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 2
+    },
+    "save": {
+     "ions": 100
+    },
+    "seqRaised": {
+     "A": true
+    },
+    "ack": {
+     "A": "full100"
+    }
+   }
+  },
+  {
+   "id": "N12",
+   "section": "5",
+   "subject": "page",
+   "title": "C7, the watch dies after saving its last result: the phone re-delivers once per pass, the watch retires A",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "watch",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain"
+    },
+    {
+     "do": "watchSync",
+     "crash": "afterLastResult"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "watchSync"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1
+    },
+    "seqRaised": {
+     "A": true
+    },
+    "watch": {
+     "last": {
+      "id": "A",
+      "answer": "full100"
+     },
+     "outbox": []
+    },
+    "brushItem": {
+     "A": false
+    }
+   }
+  },
+  {
+   "id": "N13",
+   "section": "5",
+   "subject": "page",
+   "title": "C9 then a power loss with D = p: re-paid, k2 put although the brush item is gone",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "watch",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain"
+    },
+    {
+     "do": "watchSync"
+    },
+    {
+     "do": "check",
+     "brushItem": {
+      "A": false
+     }
+    },
+    {
+     "do": "powerLoss"
+    },
+    {
+     "do": "start"
+    },
+    {
+     "do": "watchSync"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 2
+    },
+    "save": {
+     "ions": 100
+    },
+    "seqRaised": {
+     "A": true
+    },
+    "ack": {
+     "A": "full100"
+    },
+    "watch": {
+     "last": {
+      "id": "A",
+      "answer": "full100",
+      "seqIsJournal": true
+     }
+    }
+   }
+  },
+  {
+   "id": "N13b",
+   "section": "5",
+   "subject": "page",
+   "title": "After N13's A2 its put is lost and the item is gone: own-ack reconcile puts k2",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "watch",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain"
+    },
+    {
+     "do": "watchSync"
+    },
+    {
+     "do": "powerLoss"
+    },
+    {
+     "do": "start",
+     "crash": "afterAnswered"
+    },
+    {
+     "do": "check",
+     "ackSeqBehind": {
+      "A": true
+     }
+    },
+    {
+     "do": "start"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 2
+    },
+    "seqRaised": {
+     "A": true
+    },
+    "ack": {
+     "A": "full100"
+    }
+   }
+  },
+  {
+   "id": "N14",
+   "section": "5",
+   "subject": "page",
+   "title": "A second rollback after N13's re-pay: settled again (one payment per loss)",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "watch",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain"
+    },
+    {
+     "do": "watchSync"
+    },
+    {
+     "do": "powerLoss"
+    },
+    {
+     "do": "start"
+    },
+    {
+     "do": "powerLoss"
+    },
+    {
+     "do": "start"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 3
+    },
+    "save": {
+     "ions": 100,
+     "stamps": 1
+    },
+    "ack": {
+     "A": "full100"
+    }
+   }
+  },
+  {
+   "id": "N14b",
+   "section": "5",
+   "subject": "page",
+   "title": "The journal's answer differs from the save's stored answer: the save's is redelivered, nothing paid",
+   "variants": [
+    {
+     "name": "slots taken, then a1 back beside A2 (tip)",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "mark",
+       "as": "p"
+      },
+      {
+       "do": "watch",
+       "id": "A"
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "drain"
+      },
+      {
+       "do": "watchSync"
+      },
+      {
+       "do": "mark",
+       "as": "P1"
+      },
+      {
+       "do": "kill"
+      },
+      {
+       "do": "rollback",
+       "key": "save",
+       "to": "p"
+      },
+      {
+       "do": "journal",
+       "fail": "snapshot",
+       "times": 1
+      },
+      {
+       "do": "start"
+      },
+      {
+       "do": "phoneBrush",
+       "id": "P1"
+      },
+      {
+       "do": "phoneBrush",
+       "id": "P2"
+      },
+      {
+       "do": "drain"
+      },
+      {
+       "do": "check",
+       "journal": {
+        "A": {
+         "state": "answered",
+         "answer": "tip5"
+        }
+       }
+      },
+      {
+       "do": "kill"
+      },
+      {
+       "do": "rollback",
+       "key": "save",
+       "to": "P1"
+      },
+      {
+       "do": "start"
+      }
+     ]
+    },
+    {
+     "name": "terminal zero beside a stored non-zero answer",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "use": "paidA"
+      },
+      {
+       "do": "journalSet",
+       "id": "A",
+       "entry": {
+        "state": "terminal",
+        "answer": "zero"
+       }
+      },
+      {
+       "do": "start"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "journal": {
+     "A": {
+      "answer": "full100"
+     }
+    },
+    "save": {
+     "answers": {
+      "A": "full100"
+     }
+    },
+    "ack": {
+     "A": "full100"
+    }
+   }
+  },
+  {
+   "id": "N15",
+   "section": "5",
+   "subject": "journal-spec",
+   "title": "Retirement: 30 days from receivedAtSec, or the oldest of more than 200; its ack is deleted",
+   "variants": [
+    {
+     "name": "age",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "use": "paidA"
+      },
+      {
+       "do": "advance",
+       "days": 31
+      },
+      {
+       "do": "start"
+      }
+     ]
+    },
+    {
+     "name": "count",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "use": "paidA"
+      },
+      {
+       "do": "watchMany",
+       "count": 200,
+       "prefix": "B"
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "drain"
+      },
+      {
+       "do": "watchSync"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "journal": {
+     "A": {
+      "state": "none"
+     }
+    },
+    "ack": {
+     "A": null
+    },
+    "save": {
+     "answers": {
+      "A": "full100"
+     }
+    }
+   }
+  },
+  {
+   "id": "N16",
+   "section": "5",
+   "subject": "journal-spec",
+   "title": "One serial queue; a put reads the journal when it runs, so the item ends with the newest answer",
+   "variants": [
+    {
+     "name": "(a) a put already running, having read k1",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "holdQueue"
+      },
+      {
+       "do": "watch",
+       "id": "A"
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "drain"
+      },
+      {
+       "do": "queueStep",
+       "phase": "read"
+      },
+      {
+       "do": "journalAnswer",
+       "id": "A",
+       "answer": "tip5"
+      },
+      {
+       "do": "releaseQueue"
+      }
+     ]
+    },
+    {
+     "name": "(b) a put still waiting",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "holdQueue"
+      },
+      {
+       "do": "watch",
+       "id": "A"
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "drain"
+      },
+      {
+       "do": "journalAnswer",
+       "id": "A",
+       "answer": "tip5"
+      },
+      {
+       "do": "releaseQueue"
+      }
+     ]
+    }
+   ],
+   "final": false,
+   "expect": {
+    "ack": {
+     "A": "tip5"
+    }
+   }
+  },
+  {
+   "id": "N17",
+   "section": "5",
+   "subject": "watch-spec",
+   "title": "The watch dies between removing the outbox record and deleting its item: its reconcile deletes the item",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "watch",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain"
+    },
+    {
+     "do": "watchSync",
+     "crash": "beforeDelete"
+    },
+    {
+     "do": "check",
+     "brushItem": {
+      "A": true
+     },
+     "watch": {
+      "outbox": []
+     }
+    },
+    {
+     "do": "watchSync"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1
+    },
+    "brushItem": {
+     "A": false
+    }
+   }
+  },
+  {
+   "id": "N18",
+   "section": "5",
+   "subject": "journal-spec",
+   "title": "The phone retires A and dies before deleting the ack: own-ack reconcile deletes it",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "paidA"
+    },
+    {
+     "do": "advance",
+     "days": 31
+    },
+    {
+     "do": "retire",
+     "crash": "beforeDelete"
+    },
+    {
+     "do": "check",
+     "journal": {
+      "A": {
+       "state": "none"
+      }
+     },
+     "ack": {
+      "A": "full100"
+     }
+    },
+    {
+     "do": "start"
+    }
+   ],
+   "expect": {
+    "ack": {
+     "A": null
+    }
+   }
+  },
+  {
+   "id": "W1",
+   "section": "5",
+   "subject": "watch-spec",
+   "title": "An older brush's ack replayed after a newer brush's result leaves the last result alone",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "paidA"
+    },
+    {
+     "do": "advance",
+     "sec": 600
+    },
+    {
+     "do": "watch",
+     "id": "B",
+     "floss": "skipped"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain"
+    },
+    {
+     "do": "watchSync"
+    },
+    {
+     "do": "replayAck",
+     "id": "A"
+    },
+    {
+     "do": "watchSync"
+    }
+   ],
+   "expect": {
+    "watch": {
+     "last": {
+      "id": "B",
+      "answer": "full75"
+     }
+    }
+   }
+  },
+  {
+   "id": "G1",
+   "section": "6",
+   "subject": "page",
+   "title": "Persistence suspended (a newer version's save): refuse; nothing written or answered",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "storedSave",
+     "kind": "newer"
+    },
+    {
+     "do": "watch",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "start"
+    },
+    {
+     "do": "drain"
+    }
+   ],
+   "final": false,
+   "expect": {
+    "pays": {
+     "A": 0
+    },
+    "journal": {
+     "A": {
+      "state": "received"
+     }
+    },
+    "ack": {
+     "A": null
+    },
+    "brushItem": {
+     "A": true
+    },
+    "storedSaveUnchanged": true
+   }
+  },
+  {
+   "id": "G2",
+   "section": "6",
+   "subject": "page",
+   "title": "Memory fallback, or a localStorage that does not read back: refuse",
+   "variants": [
+    {
+     "name": "memory fallback",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "watch",
+       "id": "A"
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "kill"
+      },
+      {
+       "do": "start",
+       "storage": "memory"
+      },
+      {
+       "do": "drain"
+      }
+     ]
+    },
+    {
+     "name": "no read-back",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "watch",
+       "id": "A"
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "kill"
+      },
+      {
+       "do": "start",
+       "storage": "noReadBack"
+      },
+      {
+       "do": "drain"
+      }
+     ]
+    }
+   ],
+   "final": false,
+   "expect": {
+    "pays": {
+     "A": 0
+    },
+    "journal": {
+     "A": {
+      "state": "received"
+     }
+    },
+    "ack": {
+     "A": null
+    }
+   }
+  },
+  {
+   "id": "G3",
+   "section": "6",
+   "subject": "page",
+   "title": "The journal reads X: no append, reconcile, settle or answer; normal once it reads",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "journal",
+     "unreadable": true
+    },
+    {
+     "do": "watch",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "start"
+    },
+    {
+     "do": "drain"
+    },
+    {
+     "do": "check",
+     "pays": {
+      "A": 0
+     },
+     "save": {
+      "answers": {
+       "A": null
+      }
+     }
+    },
+    {
+     "do": "journal",
+     "unreadable": false
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1
+    },
+    "ack": {
+     "A": "full100"
+    }
+   }
+  },
+  {
+   "id": "G4",
+   "section": "6",
+   "subject": "page",
+   "title": "Between snapshot and commit the candidate's erase id or the generation changed: refused, re-read",
+   "variants": [
+    {
+     "name": "generation changed in this process",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "watch",
+       "id": "A"
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "drain",
+       "afterSnapshot": "generationBump"
+      },
+      {
+       "do": "check",
+       "pays": {
+        "A": 0
+       }
+      },
+      {
+       "do": "kill"
+      },
+      {
+       "do": "start"
+      }
+     ],
+     "expect": {
+      "pays": {
+       "A": 1
+      },
+      "ack": {
+       "A": "full100"
+      }
+     }
+    },
+    {
+     "name": "another tab erased",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "watch",
+       "id": "A"
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "drain",
+       "afterSnapshot": "otherTabErase"
+      },
+      {
+       "do": "drain"
+      }
+     ],
+     "expect": {
+      "pays": {
+       "A": 0
+      },
+      "journal": {
+       "A": {
+        "state": "terminal",
+        "answer": "zero"
+       }
+      },
+      "ack": {
+       "A": "zero"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "G5",
+   "section": "6",
+   "subject": "page",
+   "title": "The save's erase id is not the journal's, or the save is U: hold until reconciliation reaches rule 2",
+   "variants": [
+    {
+     "name": "unseen id (F?)",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "use": "paidA"
+      },
+      {
+       "do": "journal",
+       "fail": "erased",
+       "times": 2
+      },
+      {
+       "do": "erase"
+      },
+      {
+       "do": "advance",
+       "sec": 600
+      },
+      {
+       "do": "watch",
+       "id": "B"
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "drain"
+      },
+      {
+       "do": "check",
+       "pays": {
+        "B": 0
+       },
+       "journal": {
+        "B": {
+         "state": "received"
+        }
+       }
+      },
+      {
+       "do": "drain"
+      }
+     ],
+     "expect": {
+      "pays": {
+       "B": 1
+      },
+      "header": {
+       "eraseId": "e1"
+      },
+      "journal": {
+       "A": {
+        "state": "terminal",
+        "answer": "full100"
+       }
+      }
+     }
+    },
+    {
+     "name": "U not yet adopted",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "storedSave",
+       "kind": "damaged"
+      },
+      {
+       "do": "watch",
+       "id": "B"
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "saveWriteFails",
+       "times": 1,
+       "skip": 1
+      },
+      {
+       "do": "start"
+      },
+      {
+       "do": "check",
+       "pays": {
+        "B": 0
+       },
+       "save": {
+        "unknown": true
+       }
+      },
+      {
+       "do": "drain"
+      }
+     ],
+     "expect": {
+      "pays": {
+       "B": 1
+      },
+      "save": {
+       "unknown": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "G6",
+   "section": "6",
+   "subject": "page",
+   "title": "Overlapping drains are folded into one; each record settled once",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "watch",
+     "id": "A"
+    },
+    {
+     "do": "watch",
+     "id": "B"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain",
+     "overlap": 3
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1,
+     "B": 1
+    },
+    "events": 2,
+    "foldedDrains": true
+   }
+  },
+  {
+   "id": "G7",
+   "section": "6",
+   "subject": "page",
+   "title": "A phone brush and a watch drain share one settling flag; nobody waits, both paid once",
+   "variants": [
+    {
+     "name": "phone brush between watch records",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "watch",
+       "id": "A"
+      },
+      {
+       "do": "watch",
+       "id": "B"
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "drain",
+       "betweenRecords": "phoneBrush"
+      }
+     ],
+     "expect": {
+      "pays": {
+       "A": 1,
+       "B": 1
+      },
+      "phonePaid": 1,
+      "events": 3
+     }
+    },
+    {
+     "name": "phone brush meets the flag inside a watch settle: keeps its note",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "watch",
+       "id": "A"
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "drain",
+       "duringSettle": "phoneBrush"
+      },
+      {
+       "do": "check",
+       "note": true,
+       "phonePaid": 0
+      },
+      {
+       "do": "kill"
+      },
+      {
+       "do": "start"
+      }
+     ],
+     "expect": {
+      "pays": {
+       "A": 1
+      },
+      "phonePaid": 1,
+      "note": false
+     }
+    },
+    {
+     "name": "watch drain meets the flag inside a phone settle: drained again",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "watch",
+       "id": "A"
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "phoneBrush",
+       "id": "P",
+       "duringSettle": "drain"
+      },
+      {
+       "do": "drain"
+      }
+     ],
+     "expect": {
+      "pays": {
+       "A": 1
+      },
+      "phonePaid": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "G8",
+   "section": "6",
+   "subject": "page",
+   "title": "H03, one full slot left: A takes it, B gets a later brush's reward",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "phoneBrush",
+     "id": "P1"
+    },
+    {
+     "do": "watch",
+     "id": "A"
+    },
+    {
+     "do": "watch",
+     "id": "B"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain"
+    }
+   ],
+   "expect": {
+    "save": {
+     "answers": {
+      "A": "full100",
+      "B": "tip5"
+     }
+    },
+    "slots": {
+     "0": {
+      "full": 2,
+      "tips": 1
+     }
+    }
+   }
+  },
+  {
+   "id": "G9",
+   "section": "6",
+   "subject": "page",
+   "title": "G8 after a rollback lost both payments: answered entries re-paid first, in append order",
+   "variants": [
+    {
+     "name": "same slots",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "phoneBrush",
+       "id": "P1"
+      },
+      {
+       "do": "flush"
+      },
+      {
+       "do": "watch",
+       "id": "A"
+      },
+      {
+       "do": "watch",
+       "id": "B"
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "drain"
+      },
+      {
+       "do": "powerLoss"
+      },
+      {
+       "do": "start"
+      }
+     ],
+     "expect": {
+      "pays": {
+       "A": 2,
+       "B": 2
+      },
+      "save": {
+       "answers": {
+        "A": "full100",
+        "B": "tip5"
+       }
+      },
+      "seqRaised": {
+       "A": true,
+       "B": true
+      }
+     }
+    },
+    {
+     "name": "a phone note took the slot meanwhile",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "phoneBrush",
+       "id": "P1"
+      },
+      {
+       "do": "flush"
+      },
+      {
+       "do": "watch",
+       "id": "A"
+      },
+      {
+       "do": "watch",
+       "id": "B"
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "drain"
+      },
+      {
+       "do": "phoneBrush",
+       "id": "P2",
+       "noteOnly": true
+      },
+      {
+       "do": "flush",
+       "keys": [
+        "note"
+       ]
+      },
+      {
+       "do": "powerLoss"
+      },
+      {
+       "do": "start"
+      }
+     ],
+     "expect": {
+      "save": {
+       "answers": {
+        "A": "tip5",
+        "B": "tip5"
+       }
+      },
+      "journal": {
+       "A": {
+        "answer": "tip5"
+       }
+      },
+      "ack": {
+       "A": "tip5"
+      },
+      "slots": {
+       "0": {
+        "full": 2,
+        "tips": 2
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "G10",
+   "section": "6",
+   "subject": "page",
+   "title": "A rinse-on record while the phone has rinse off: paid as a brush with the rinse step off",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "setRinse",
+     "on": false
+    },
+    {
+     "do": "watch",
+     "id": "A",
+     "floss": "skipped",
+     "rinse": "timed"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain"
+    }
+   ],
+   "expect": {
+    "save": {
+     "answers": {
+      "A": "full50"
+     }
+    }
+   }
+  },
+  {
+   "id": "G11",
+   "section": "6",
+   "subject": "page",
+   "title": "Credited to the day brushed, unless in the future or more than two days old",
+   "variants": [
+    {
+     "name": "future",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "watch",
+       "id": "A",
+       "atSec": 7200,
+       "brushAtSec": 7000
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "drain"
+      }
+     ],
+     "expect": {
+      "slots": {
+       "0": {
+        "full": 1
+       }
+      }
+     }
+    },
+    {
+     "name": "three days old",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "watch",
+       "id": "A",
+       "atSec": -259200,
+       "brushAtSec": -259300
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "drain"
+      }
+     ],
+     "expect": {
+      "slots": {
+       "0": {
+        "full": 1
+       },
+       "-3": {
+        "full": 0
+       }
+      }
+     }
+    },
+    {
+     "name": "yesterday",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "watch",
+       "id": "A",
+       "atSec": -86400,
+       "brushAtSec": -86500
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "drain"
+      }
+     ],
+     "expect": {
+      "slots": {
+       "0": {
+        "full": 0
+       },
+       "-1": {
+        "full": 1
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "G12",
+   "section": "6",
+   "subject": "unit",
+   "check": "mergeConcurrentLocalFields",
+   "title": "Merge shape only: mergeConcurrentSaves keeps this device's local fields, joined by id"
+  },
+  {
+   "id": "G13",
+   "section": "6",
+   "subject": "page",
+   "title": "Erase between A's save write and the journal's handling of watchAnswered: either order ends in T(a1)",
+   "variants": [
+    {
+     "name": "watchAnswered reaches the journal first",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "watch",
+       "id": "A"
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "drain",
+       "afterAnswered": "erase"
+      }
+     ]
+    },
+    {
+     "name": "the erase reaches the journal first; the stale watchAnswered is refused",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "watch",
+       "id": "A"
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "drain",
+       "beforeAnswered": "erase"
+      },
+      {
+       "do": "check",
+       "refusedAnswered": 1
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1
+    },
+    "journal": {
+     "A": {
+      "state": "terminal",
+      "answer": "full100"
+     }
+    },
+    "save": {
+     "eraseId": "e1",
+     "ions": 0,
+     "answers": {
+      "A": "full100"
+     },
+     "fullBrushAt": {
+      "A": false
+     }
+    },
+    "ack": {
+     "A": "full100"
+    }
+   }
+  },
+  {
+   "id": "G13b",
+   "section": "6",
+   "subject": "page",
+   "title": "A settle during an erase is refused; a drain holding an older snapshot is refused at commit",
+   "variants": [
+    {
+     "name": "settle between the journal write and the fresh save",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "watch",
+       "id": "A"
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "erase",
+       "afterJournal": "drain"
+      },
+      {
+       "do": "drain"
+      }
+     ]
+    },
+    {
+     "name": "older snapshot resuming after the erase",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "watch",
+       "id": "A"
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "drain",
+       "afterSnapshot": "erase"
+      },
+      {
+       "do": "drain"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 0
+    },
+    "journal": {
+     "A": {
+      "state": "terminal",
+      "answer": "zero"
+     }
+    },
+    "ack": {
+     "A": "zero"
+    },
+    "save": {
+     "eraseId": "e1",
+     "ions": 0
+    }
+   }
+  },
+  {
+   "id": "G14",
+   "section": "6",
+   "subject": "page",
+   "title": "A resend after A1: stored answer, no payment; re-delivered with a journal-raised seq",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "paidA"
+    },
+    {
+     "do": "resend",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1
+    },
+    "seqRaised": {
+     "A": true
+    },
+    "ack": {
+     "A": "full100"
+    }
+   }
+  },
+  {
+   "id": "G15",
+   "section": "6",
+   "subject": "journal-spec",
+   "title": "A brush item from a phone node, or under another path, is ignored",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "item",
+     "path": "/mouthlife/brush/Z",
+     "from": "phone",
+     "id": "Z"
+    },
+    {
+     "do": "item",
+     "path": "/mouthlife/other/Y",
+     "from": "watch",
+     "id": "Y"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain"
+    }
+   ],
+   "expect": {
+    "journal": {
+     "Z": {
+      "state": "none"
+     },
+     "Y": {
+      "state": "none"
+     }
+    },
+    "pays": {
+     "Z": 0,
+     "Y": 0
+    }
+   }
+  },
+  {
+   "id": "G16",
+   "section": "6",
+   "subject": "journal-spec",
+   "title": "A record the codec rejects is not appended and gets no answer",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "item",
+     "path": "/mouthlife/brush/Q",
+     "from": "watch",
+     "id": "Q",
+     "dict": {
+      "floss": "bogus"
+     }
+    },
+    {
+     "do": "item",
+     "path": "/mouthlife/brush/R",
+     "from": "watch",
+     "id": "R",
+     "dict": {
+      "id": ""
+     }
+    },
+    {
+     "do": "item",
+     "path": "/mouthlife/brush/S",
+     "from": "watch",
+     "id": "S",
+     "dict": {
+      "id": "not-S"
+     }
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain"
+    }
+   ],
+   "expect": {
+    "journal": {
+     "Q": {
+      "state": "none"
+     },
+     "R": {
+      "state": "none"
+     },
+     "S": {
+      "state": "none"
+     }
+    },
+    "ack": {
+     "Q": null,
+     "R": null,
+     "S": null
+    }
+   }
+  },
+  {
+   "id": "G17",
+   "section": "6",
+   "subject": "page",
+   "title": "writeSave fails: nothing answered; the entry stays R and is retried",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "watch",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "saveWriteFails",
+     "times": 1
+    },
+    {
+     "do": "drain"
+    },
+    {
+     "do": "check",
+     "journal": {
+      "A": {
+       "state": "received"
+      }
+     },
+     "pays": {
+      "A": 0
+     }
+    },
+    {
+     "do": "drain"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1
+    },
+    "ack": {
+     "A": "full100"
+    }
+   }
+  },
+  {
+   "id": "G18",
+   "section": "6",
+   "subject": "page",
+   "title": "watchAnswered fails after the save write: the next drain stores and answers",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "watch",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "journal",
+     "fail": "answered",
+     "times": 1
+    },
+    {
+     "do": "drain"
+    },
+    {
+     "do": "check",
+     "journal": {
+      "A": {
+       "state": "received"
+      }
+     },
+     "save": {
+      "answers": {
+       "A": "full100"
+      }
+     }
+    },
+    {
+     "do": "drain"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1
+    },
+    "events": 1,
+    "journal": {
+     "A": {
+      "state": "answered",
+      "answer": "full100"
+     }
+    },
+    "ack": {
+     "A": "full100"
+    }
+   }
+  },
+  {
+   "id": "E1",
+   "section": "7",
+   "subject": "page",
+   "title": "Crash before step 2 finished: not erased, nothing half-erased",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "paidA"
+    },
+    {
+     "do": "erase",
+     "crash": "beforeJournal"
+    },
+    {
+     "do": "powerLoss"
+    },
+    {
+     "do": "start"
+    }
+   ],
+   "expect": {
+    "save": {
+     "eraseId": "root",
+     "ions": 100
+    },
+    "header": {
+     "eraseId": "root"
+    },
+    "journal": {
+     "A": {
+      "state": "answered"
+     }
+    }
+   }
+  },
+  {
+   "id": "E2",
+   "section": "7",
+   "subject": "page",
+   "title": "Crash after the journal took e1: rule 3 runs the whole erase again before Home",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "paidA"
+    },
+    {
+     "do": "erase",
+     "crash": "afterJournal"
+    },
+    {
+     "do": "powerLoss"
+    },
+    {
+     "do": "start"
+    }
+   ],
+   "expect": {
+    "save": {
+     "eraseId": "e1",
+     "ions": 0,
+     "answers": {
+      "A": "full100"
+     },
+     "fullBrushAt": {
+      "A": false
+     }
+    },
+    "header": {
+     "eraseId": "e1"
+    },
+    "journal": {
+     "A": {
+      "state": "terminal",
+      "answer": "full100"
+     }
+    },
+    "reErased": 1
+   }
+  },
+  {
+   "id": "E3",
+   "section": "7",
+   "subject": "page",
+   "title": "Crash after the fresh save (kill, V = F): ids equal, settle",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "paidA"
+    },
+    {
+     "do": "erase",
+     "crash": "afterSave"
+    },
+    {
+     "do": "kill"
+    },
+    {
+     "do": "start"
+    }
+   ],
+   "expect": {
+    "save": {
+     "eraseId": "e1",
+     "ions": 0
+    },
+    "header": {
+     "eraseId": "e1"
+    },
+    "reErased": 0
+   }
+  },
+  {
+   "id": "E4",
+   "section": "7",
+   "subject": "page",
+   "title": "Crash after the fresh save, power loss with D = O: as E2",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "paidA"
+    },
+    {
+     "do": "erase",
+     "crash": "afterSave"
+    },
+    {
+     "do": "powerLoss"
+    },
+    {
+     "do": "start"
+    }
+   ],
+   "expect": {
+    "save": {
+     "eraseId": "e1",
+     "ions": 0
+    },
+    "reErased": 1
+   }
+  },
+  {
+   "id": "E5",
+   "section": "7",
+   "subject": "page",
+   "title": "Step 2 failed, F? written: retried at every start and return; settlement held",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "paidA"
+    },
+    {
+     "do": "journal",
+     "fail": "erased",
+     "times": 99
+    },
+    {
+     "do": "erase"
+    },
+    {
+     "do": "flush"
+    },
+    {
+     "do": "start"
+    },
+    {
+     "do": "advance",
+     "sec": 600
+    },
+    {
+     "do": "watch",
+     "id": "B"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain"
+    }
+   ],
+   "final": false,
+   "expect": {
+    "header": {
+     "eraseId": "root"
+    },
+    "save": {
+     "eraseId": "e1",
+     "ions": 0
+    },
+    "journal": {
+     "B": {
+      "state": "received"
+     }
+    },
+    "pays": {
+     "B": 0
+    }
+   }
+  },
+  {
+   "id": "E6",
+   "section": "7",
+   "subject": "page",
+   "title": "E5, then the retry succeeds: J applies the retry boundary; settlement resumes",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "paidA"
+    },
+    {
+     "do": "journal",
+     "fail": "erased",
+     "times": 1
+    },
+    {
+     "do": "erase"
+    },
+    {
+     "do": "advance",
+     "sec": 600
+    },
+    {
+     "do": "watch",
+     "id": "B"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain"
+    }
+   ],
+   "expect": {
+    "header": {
+     "eraseId": "e1"
+    },
+    "journal": {
+     "A": {
+      "state": "terminal",
+      "answer": "full100"
+     },
+     "B": {
+      "state": "answered",
+      "answer": "full100"
+     }
+    },
+    "pays": {
+     "B": 1
+    },
+    "save": {
+     "eraseId": "e1",
+     "ions": 100
+    }
+   }
+  },
+  {
+   "id": "E7",
+   "section": "7",
+   "subject": "page",
+   "title": "E5, the retry succeeded, crash before anything else: ids equal, nothing to do",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "paidA"
+    },
+    {
+     "do": "journal",
+     "fail": "erased",
+     "times": 1
+    },
+    {
+     "do": "erase"
+    },
+    {
+     "do": "flush"
+    },
+    {
+     "do": "start",
+     "crash": "afterErased"
+    },
+    {
+     "do": "powerLoss"
+    },
+    {
+     "do": "start"
+    }
+   ],
+   "expect": {
+    "header": {
+     "eraseId": "e1"
+    },
+    "save": {
+     "eraseId": "e1",
+     "ions": 0
+    },
+    "reErased": 0
+   }
+  },
+  {
+   "id": "E8",
+   "section": "7",
+   "subject": "page",
+   "title": "E5, then F? rolled back: the erase did not happen; both stores agree",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "paidA"
+    },
+    {
+     "do": "journal",
+     "fail": "erased",
+     "times": 1
+    },
+    {
+     "do": "erase"
+    },
+    {
+     "do": "powerLoss"
+    },
+    {
+     "do": "start"
+    }
+   ],
+   "expect": {
+    "header": {
+     "eraseId": "root"
+    },
+    "save": {
+     "eraseId": "root",
+     "ions": 100
+    },
+    "journal": {
+     "A": {
+      "state": "answered"
+     }
+    }
+   }
+  },
+  {
+   "id": "E9",
+   "section": "7",
+   "subject": "page",
+   "title": "E5, play continues on the phone, the journal is fixed days later: progress kept, watch rewards released",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "paidA"
+    },
+    {
+     "do": "journal",
+     "fail": "erased",
+     "times": 99
+    },
+    {
+     "do": "erase"
+    },
+    {
+     "do": "phoneBrush",
+     "id": "P1"
+    },
+    {
+     "do": "advance",
+     "sec": 600
+    },
+    {
+     "do": "watch",
+     "id": "B"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain"
+    },
+    {
+     "do": "check",
+     "pays": {
+      "B": 0
+     }
+    },
+    {
+     "do": "advance",
+     "days": 3
+    },
+    {
+     "do": "journal",
+     "fail": "erased",
+     "times": 0
+    },
+    {
+     "do": "start"
+    }
+   ],
+   "expect": {
+    "header": {
+     "eraseId": "e1"
+    },
+    "journal": {
+     "A": {
+      "state": "terminal"
+     },
+     "B": {
+      "state": "answered"
+     }
+    },
+    "pays": {
+     "B": 1
+    },
+    "phonePaid": 1
+   }
+  },
+  {
+   "id": "E10",
+   "section": "7",
+   "subject": "page",
+   "title": "load ends unreadable with J at e1: adopt, bind the capture token, stamp the copy",
+   "variants": [
+    {
+     "name": "straight",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "use": "paidA"
+      },
+      {
+       "use": "erased"
+      },
+      {
+       "do": "storedSave",
+       "kind": "damaged"
+      },
+      {
+       "do": "start"
+      }
+     ]
+    },
+    {
+     "name": "kill before adoption",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "use": "paidA"
+      },
+      {
+       "use": "erased"
+      },
+      {
+       "do": "storedSave",
+       "kind": "damaged"
+      },
+      {
+       "do": "start",
+       "crash": "beforeAdopt"
+      },
+      {
+       "do": "check",
+       "save": {
+        "unknown": true,
+        "capture": true
+       }
+      },
+      {
+       "do": "start"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "save": {
+     "eraseId": "e1",
+     "unknown": false,
+     "capture": false
+    },
+    "copies": {
+     "unreadable": "lineage:e1"
+    }
+   }
+  },
+  {
+   "id": "E11",
+   "section": "7",
+   "subject": "page",
+   "title": "load ends new with J at e1: adopt, erase nothing, settle",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "paidA"
+    },
+    {
+     "use": "erased"
+    },
+    {
+     "do": "storedSave",
+     "kind": "missing"
+    },
+    {
+     "do": "start"
+    },
+    {
+     "do": "advance",
+     "sec": 600
+    },
+    {
+     "do": "watch",
+     "id": "B"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain"
+    }
+   ],
+   "expect": {
+    "save": {
+     "eraseId": "e1",
+     "unknown": false
+    },
+    "pays": {
+     "B": 1
+    }
+   }
+  },
+  {
+   "id": "E12",
+   "section": "7",
+   "subject": "page",
+   "title": "An old pending save back after a later successful erase: erased again",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "paidA"
+    },
+    {
+     "do": "journal",
+     "fail": "erased",
+     "times": 1
+    },
+    {
+     "do": "erase"
+    },
+    {
+     "do": "phoneBrush",
+     "id": "P1"
+    },
+    {
+     "do": "flush"
+    },
+    {
+     "do": "erase"
+    },
+    {
+     "do": "powerLoss"
+    },
+    {
+     "do": "start"
+    }
+   ],
+   "expect": {
+    "header": {
+     "eraseId": "e2",
+     "seen": [
+      "root",
+      "e1",
+      "e2"
+     ]
+    },
+    "save": {
+     "eraseId": "e2",
+     "ions": 0
+    },
+    "reErased": 1
+   }
+  },
+  {
+   "id": "E13",
+   "section": "7",
+   "subject": "page",
+   "title": "The journal write and the fresh save write both fail",
+   "variants": [
+    {
+     "name": "later writes store the fresh save",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "use": "paidA"
+      },
+      {
+       "do": "journal",
+       "fail": "erased",
+       "times": 1
+      },
+      {
+       "do": "saveWriteFails",
+       "times": 1
+      },
+      {
+       "do": "erase"
+      },
+      {
+       "do": "check",
+       "eraseResult": {
+        "journal": false,
+        "save": false
+       },
+       "storedSave": {
+        "eraseId": "root"
+       }
+      },
+      {
+       "do": "phoneBrush",
+       "id": "P1"
+      },
+      {
+       "do": "check",
+       "storedSave": {
+        "eraseId": "e1"
+       }
+      },
+      {
+       "do": "kill"
+      },
+      {
+       "do": "start"
+      }
+     ],
+     "expect": {
+      "header": {
+       "eraseId": "e1"
+      },
+      "save": {
+       "eraseId": "e1",
+       "ions": 75
+      }
+     }
+    },
+    {
+     "name": "a kill before any store: E8",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "use": "paidA"
+      },
+      {
+       "do": "journal",
+       "fail": "erased",
+       "times": 1
+      },
+      {
+       "do": "saveWriteFails",
+       "times": 1
+      },
+      {
+       "do": "erase"
+      },
+      {
+       "do": "kill"
+      },
+      {
+       "do": "start"
+      }
+     ],
+     "expect": {
+      "header": {
+       "eraseId": "root"
+      },
+      "save": {
+       "eraseId": "root",
+       "ions": 100
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "E14a",
+   "section": "7",
+   "subject": "page",
+   "title": "Save id unseen, cutoffs equal: ids decide, not cutoffs",
+   "variants": [
+    {
+     "name": "with upToN: the entry between the erases becomes terminal",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "use": "erased"
+      },
+      {
+       "do": "advance",
+       "sec": 400
+      },
+      {
+       "do": "watch",
+       "id": "B"
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "advance",
+       "sec": -1000
+      },
+      {
+       "do": "journal",
+       "fail": "erased",
+       "times": 1
+      },
+      {
+       "do": "erase"
+      },
+      {
+       "do": "check",
+       "save": {
+        "eraseId": "e2",
+        "cutoff": "e1"
+       }
+      },
+      {
+       "do": "drain"
+      }
+     ],
+     "expect": {
+      "header": {
+       "eraseId": "e2"
+      },
+      "journal": {
+       "B": {
+        "state": "terminal",
+        "answer": "zero"
+       }
+      },
+      "pays": {
+       "B": 0
+      }
+     }
+    },
+    {
+     "name": "without upToN: date test only, the entry is paid (stated limit)",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "use": "erased"
+      },
+      {
+       "do": "advance",
+       "sec": 400
+      },
+      {
+       "do": "watch",
+       "id": "B"
+      },
+      {
+       "do": "receive"
+      },
+      {
+       "do": "advance",
+       "sec": -1000
+      },
+      {
+       "do": "journal",
+       "unreadable": true
+      },
+      {
+       "do": "erase"
+      },
+      {
+       "do": "journal",
+       "unreadable": false
+      },
+      {
+       "do": "check",
+       "save": {
+        "eraseId": "e2",
+        "cutoff": "e1",
+        "upToN": false
+       }
+      },
+      {
+       "do": "drain"
+      }
+     ],
+     "expect": {
+      "header": {
+       "eraseId": "e2"
+      },
+      "journal": {
+       "B": {
+        "state": "answered",
+        "answer": "full100"
+       }
+      },
+      "pays": {
+       "B": 1
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "E14b",
+   "section": "7",
+   "subject": "page",
+   "title": "Save id seen and superseded, cutoffs equal: erased again",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "erased"
+    },
+    {
+     "do": "phoneBrush",
+     "id": "P1"
+    },
+    {
+     "do": "flush"
+    },
+    {
+     "do": "advance",
+     "sec": -100
+    },
+    {
+     "do": "erase"
+    },
+    {
+     "do": "powerLoss"
+    },
+    {
+     "do": "start"
+    }
+   ],
+   "expect": {
+    "header": {
+     "eraseId": "e2"
+    },
+    "save": {
+     "eraseId": "e2",
+     "ions": 0
+    },
+    "reErased": 1
+   }
+  },
+  {
+   "id": "E15",
+   "section": "7",
+   "subject": "page",
+   "title": "Astra r4-1: two erases while the journal is unreadable, the clock set back between: the cutoff never moves back",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "journal",
+     "unreadable": true
+    },
+    {
+     "do": "erase"
+    },
+    {
+     "do": "advance",
+     "sec": -100
+    },
+    {
+     "do": "erase"
+    },
+    {
+     "do": "check",
+     "save": {
+      "eraseId": "e2",
+      "cutoff": "e1",
+      "superseded": [
+       "root",
+       "e1"
+      ]
+     }
+    },
+    {
+     "do": "journal",
+     "unreadable": false
+    },
+    {
+     "do": "drain"
+    },
+    {
+     "do": "watch",
+     "id": "C",
+     "atSec": 50,
+     "brushAtSec": 50
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "check",
+     "journal": {
+      "C": {
+       "state": "unresolved"
+      }
+     }
+    },
+    {
+     "do": "drain"
+    }
+   ],
+   "expect": {
+    "header": {
+     "eraseId": "e2",
+     "seen": [
+      "root",
+      "e1",
+      "e2"
+     ],
+     "cutoff": "e1"
+    },
+    "journal": {
+     "C": {
+      "state": "terminal",
+      "answer": "zero"
+     }
+    },
+    "pays": {
+     "C": 0
+    },
+    "ack": {
+     "C": "zero"
+    }
+   }
+  },
+  {
+   "id": "E16",
+   "section": "7",
+   "subject": "page",
+   "title": "The pending phone note pays only into its own lineage",
+   "variants": [
+    {
+     "name": "(a) an old note beside F, clock set back: dropped",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "phoneBrush",
+       "id": "P1",
+       "noteOnly": true
+      },
+      {
+       "do": "flush"
+      },
+      {
+       "do": "erase"
+      },
+      {
+       "do": "flush",
+       "keys": [
+        "save",
+        "generation"
+       ]
+      },
+      {
+       "do": "powerLoss"
+      },
+      {
+       "do": "check",
+       "note": true
+      },
+      {
+       "do": "advance",
+       "sec": -3600
+      },
+      {
+       "do": "start"
+      }
+     ],
+     "expect": {
+      "save": {
+       "eraseId": "e1",
+       "ions": 0
+      },
+      "note": false,
+      "phonePaid": 0
+     }
+    },
+    {
+     "name": "(b) a note written after the erase: paid",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "use": "erased"
+      },
+      {
+       "do": "phoneBrush",
+       "id": "P1",
+       "noteOnly": true
+      },
+      {
+       "do": "kill"
+      },
+      {
+       "do": "start"
+      }
+     ],
+     "expect": {
+      "save": {
+       "eraseId": "e1",
+       "ions": 75
+      },
+      "note": false,
+      "phonePaid": 1
+     }
+    },
+    {
+     "name": "(c) a legacy note and a never-erased save: paid",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "do": "phoneBrush",
+       "id": "P1",
+       "noteOnly": true,
+       "legacy": true
+      },
+      {
+       "do": "kill"
+      },
+      {
+       "do": "start"
+      }
+     ],
+     "expect": {
+      "save": {
+       "eraseId": "root",
+       "ions": 75
+      },
+      "note": false,
+      "phonePaid": 1
+     }
+    },
+    {
+     "name": "(d) a legacy note beside an erased save: dropped",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "use": "erased"
+      },
+      {
+       "do": "phoneBrush",
+       "id": "P1",
+       "noteOnly": true,
+       "legacy": true
+      },
+      {
+       "do": "kill"
+      },
+      {
+       "do": "start"
+      }
+     ],
+     "expect": {
+      "save": {
+       "ions": 0
+      },
+      "note": false,
+      "phonePaid": 0
+     }
+    }
+   ]
+  },
+  {
+   "id": "E17",
+   "section": "7",
+   "subject": "page",
+   "title": "No copy of an erased save survives a start",
+   "variants": [
+    {
+     "name": "(a) pre-erase copies back beside F: legacy, lineage root, capture not bound",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "use": "erased"
+      },
+      {
+       "do": "copy",
+       "key": "unreadable",
+       "value": "legacy"
+      },
+      {
+       "do": "copy",
+       "key": "v1",
+       "value": "lineage:root"
+      },
+      {
+       "do": "kill"
+      },
+      {
+       "do": "start"
+      },
+      {
+       "do": "check",
+       "copies": {
+        "unreadable": null,
+        "v1": null
+       }
+      },
+      {
+       "do": "copy",
+       "key": "unreadable",
+       "value": "capture:T9"
+      },
+      {
+       "do": "kill"
+      },
+      {
+       "do": "start"
+      }
+     ],
+     "expect": {
+      "copies": {
+       "unreadable": null,
+       "v1": null
+      }
+     }
+    },
+    {
+     "name": "(b) a copy first kept after the erase, kill before adoption: kept, then removed by the next erase",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "use": "erased"
+      },
+      {
+       "do": "storedSave",
+       "kind": "damaged"
+      },
+      {
+       "do": "start",
+       "crash": "beforeAdopt"
+      },
+      {
+       "do": "start"
+      },
+      {
+       "do": "check",
+       "copies": {
+        "unreadable": "lineage:e1"
+       }
+      },
+      {
+       "do": "erase"
+      }
+     ],
+     "expect": {
+      "copies": {
+       "unreadable": null
+      },
+      "save": {
+       "eraseId": "e2"
+      }
+     }
+    },
+    {
+     "name": "(c) Astra r3-2: an old unstamped copy back, then the save turns unreadable: nothing captured, removed",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "use": "erased"
+      },
+      {
+       "do": "copy",
+       "key": "unreadable",
+       "value": "legacy"
+      },
+      {
+       "do": "storedSave",
+       "kind": "damaged"
+      },
+      {
+       "do": "start"
+      }
+     ],
+     "expect": {
+      "copies": {
+       "unreadable": null
+      },
+      "save": {
+       "eraseId": "e1",
+       "capture": false
+      }
+     }
+    },
+    {
+     "name": "(d) Astra r4-2: the token bound to e1, then erase e2 reaches J and the power fails: removed",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "use": "erased"
+      },
+      {
+       "do": "storedSave",
+       "kind": "damaged"
+      },
+      {
+       "do": "start",
+       "crash": "beforeAdopt"
+      },
+      {
+       "do": "flush"
+      },
+      {
+       "do": "start"
+      },
+      {
+       "do": "check",
+       "copies": {
+        "unreadable": "lineage:e1"
+       }
+      },
+      {
+       "do": "erase"
+      },
+      {
+       "do": "powerLoss"
+      },
+      {
+       "do": "check",
+       "storedSave": {
+        "unknown": true
+       }
+      },
+      {
+       "do": "start"
+      }
+     ],
+     "expect": {
+      "copies": {
+       "unreadable": null
+      },
+      "save": {
+       "eraseId": "e2"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "T1",
+   "section": "7",
+   "subject": "page",
+   "title": "An answered entry becomes T(a) at the erase: resend gets a, never re-paid after a rollback",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "paidA"
+    },
+    {
+     "use": "erased"
+    },
+    {
+     "do": "resend",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain"
+    },
+    {
+     "do": "powerLoss"
+    },
+    {
+     "do": "start"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1
+    },
+    "journal": {
+     "A": {
+      "state": "terminal",
+      "answer": "full100"
+     }
+    },
+    "ack": {
+     "A": "full100"
+    },
+    "journalHasRecord": {
+     "A": false
+    }
+   }
+  },
+  {
+   "id": "T2",
+   "section": "7",
+   "subject": "page",
+   "title": "R with its payment landed (answer passed in answers) becomes T(a)",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "watch",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "journal",
+     "fail": "answered",
+     "times": 1
+    },
+    {
+     "do": "drain"
+    },
+    {
+     "do": "check",
+     "journal": {
+      "A": {
+       "state": "received"
+      }
+     }
+    },
+    {
+     "do": "erase"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1
+    },
+    "journal": {
+     "A": {
+      "state": "terminal",
+      "answer": "full100"
+     }
+    },
+    "ack": {
+     "A": "full100"
+    }
+   }
+  },
+  {
+   "id": "T3",
+   "section": "7",
+   "subject": "page",
+   "title": "R with no payment becomes Tu; the next drain answers it with the save's answer, else zero",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "watch",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "erase"
+    },
+    {
+     "do": "check",
+     "journal": {
+      "A": {
+       "state": "unresolved"
+      }
+     },
+     "ack": {
+      "A": null
+     }
+    },
+    {
+     "do": "drain"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 0
+    },
+    "events": 0,
+    "journal": {
+     "A": {
+      "state": "terminal",
+      "answer": "zero"
+     }
+    },
+    "ack": {
+     "A": "zero"
+    },
+    "journalHasRecord": {
+     "A": false
+    }
+   }
+  },
+  {
+   "id": "T4",
+   "section": "7",
+   "subject": "page",
+   "title": "A full brush answered: F carries its answer without the reminder time; the reader counts nothing for it",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "paidA"
+    },
+    {
+     "do": "check",
+     "reminderTimes": 1,
+     "save": {
+      "fullBrushAt": {
+       "A": true
+      }
+     }
+    },
+    {
+     "use": "erased"
+    }
+   ],
+   "expect": {
+    "reminderTimes": 0,
+    "save": {
+     "answers": {
+      "A": "full100"
+     },
+     "fullBrushAt": {
+      "A": false
+     }
+    },
+    "journal": {
+     "A": {
+      "state": "terminal",
+      "answer": "full100"
+     }
+    }
+   }
+  },
+  {
+   "id": "A-E1",
+   "section": "7",
+   "subject": "page",
+   "title": "After E1: stored answer from O; new and unseen brushes pay into O",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "paidA"
+    },
+    {
+     "do": "erase",
+     "crash": "beforeJournal"
+    },
+    {
+     "do": "powerLoss"
+    },
+    {
+     "use": "afterEraseChecks"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1,
+     "N": 1,
+     "U": 1
+    },
+    "save": {
+     "eraseId": "root",
+     "answers": {
+      "A": "full100",
+      "N": "full100",
+      "U": "tip5"
+     }
+    }
+   }
+  },
+  {
+   "id": "A-E2",
+   "section": "7",
+   "subject": "page",
+   "title": "After E2, E3 and E4: terminal answer; new pays into F; unseen dated in (c0, c1] is Tu, answered zero",
+   "variants": [
+    {
+     "name": "E2",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "use": "paidA"
+      },
+      {
+       "do": "erase",
+       "crash": "afterJournal"
+      },
+      {
+       "do": "powerLoss"
+      },
+      {
+       "use": "afterEraseChecks"
+      }
+     ]
+    },
+    {
+     "name": "E3",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "use": "paidA"
+      },
+      {
+       "do": "erase",
+       "crash": "afterSave"
+      },
+      {
+       "do": "kill"
+      },
+      {
+       "use": "afterEraseChecks"
+      }
+     ]
+    },
+    {
+     "name": "E4",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "use": "paidA"
+      },
+      {
+       "do": "erase",
+       "crash": "afterSave"
+      },
+      {
+       "do": "powerLoss"
+      },
+      {
+       "use": "afterEraseChecks"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1,
+     "N": 1,
+     "U": 0
+    },
+    "save": {
+     "eraseId": "e1",
+     "ions": 100,
+     "answers": {
+      "A": "full100",
+      "N": "full100"
+     }
+    },
+    "journal": {
+     "A": {
+      "state": "terminal",
+      "answer": "full100"
+     },
+     "U": {
+      "state": "terminal",
+      "answer": "zero"
+     }
+    },
+    "ack": {
+     "A": "full100",
+     "U": "zero"
+    }
+   }
+  },
+  {
+   "id": "A-E5",
+   "section": "7",
+   "subject": "page",
+   "title": "After E5 (e1 unseen): everything held; when the retry lands the unseen brush is terminal by date",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "paidA"
+    },
+    {
+     "do": "journal",
+     "fail": "erased",
+     "times": 99
+    },
+    {
+     "do": "erase"
+    },
+    {
+     "use": "afterEraseChecks"
+    },
+    {
+     "do": "check",
+     "pays": {
+      "A": 1,
+      "N": 0,
+      "U": 0
+     },
+     "journal": {
+      "N": {
+       "state": "received"
+      },
+      "U": {
+       "state": "received"
+      }
+     }
+    },
+    {
+     "do": "journal",
+     "fail": "erased",
+     "times": 0
+    },
+    {
+     "do": "drain"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "N": 1,
+     "U": 0
+    },
+    "journal": {
+     "U": {
+      "state": "terminal",
+      "answer": "zero"
+     },
+     "A": {
+      "state": "terminal",
+      "answer": "full100"
+     }
+    },
+    "header": {
+     "eraseId": "e1"
+    }
+   }
+  },
+  {
+   "id": "A-E6",
+   "section": "7",
+   "subject": "page",
+   "title": "After E6 and E7: terminal answer; new pays into F; unseen is Tu, answered zero",
+   "variants": [
+    {
+     "name": "E6",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "use": "paidA"
+      },
+      {
+       "do": "journal",
+       "fail": "erased",
+       "times": 1
+      },
+      {
+       "do": "erase"
+      },
+      {
+       "do": "drain"
+      },
+      {
+       "use": "afterEraseChecks"
+      }
+     ]
+    },
+    {
+     "name": "E7",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "use": "paidA"
+      },
+      {
+       "do": "journal",
+       "fail": "erased",
+       "times": 1
+      },
+      {
+       "do": "erase"
+      },
+      {
+       "do": "flush"
+      },
+      {
+       "do": "start",
+       "crash": "afterErased"
+      },
+      {
+       "do": "powerLoss"
+      },
+      {
+       "use": "afterEraseChecks"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1,
+     "N": 1,
+     "U": 0
+    },
+    "journal": {
+     "A": {
+      "state": "terminal",
+      "answer": "full100"
+     },
+     "U": {
+      "state": "terminal",
+      "answer": "zero"
+     }
+    },
+    "save": {
+     "eraseId": "e1"
+    }
+   }
+  },
+  {
+   "id": "A-E8",
+   "section": "7",
+   "subject": "page",
+   "title": "After E8: stored answer from O; new and unseen pay into the restored save",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "paidA"
+    },
+    {
+     "do": "journal",
+     "fail": "erased",
+     "times": 1
+    },
+    {
+     "do": "erase"
+    },
+    {
+     "do": "powerLoss"
+    },
+    {
+     "use": "afterEraseChecks"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1,
+     "N": 1,
+     "U": 1
+    },
+    "save": {
+     "eraseId": "root"
+    },
+    "header": {
+     "eraseId": "root"
+    }
+   }
+  },
+  {
+   "id": "A-E10",
+   "section": "7",
+   "subject": "page",
+   "title": "After E10 and E11: terminal answer; new pays into the adopted save; unseen is Tu, answered zero",
+   "variants": [
+    {
+     "name": "E10",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "use": "paidA"
+      },
+      {
+       "use": "erased"
+      },
+      {
+       "do": "storedSave",
+       "kind": "damaged"
+      },
+      {
+       "use": "afterEraseChecks"
+      }
+     ]
+    },
+    {
+     "name": "E11",
+     "steps": [
+      {
+       "use": "fresh"
+      },
+      {
+       "use": "paidA"
+      },
+      {
+       "use": "erased"
+      },
+      {
+       "do": "storedSave",
+       "kind": "missing"
+      },
+      {
+       "use": "afterEraseChecks"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1,
+     "N": 1,
+     "U": 0
+    },
+    "journal": {
+     "A": {
+      "state": "terminal",
+      "answer": "full100"
+     },
+     "U": {
+      "state": "terminal",
+      "answer": "zero"
+     }
+    },
+    "ack": {
+     "A": "full100"
+    },
+    "save": {
+     "eraseId": "e1"
+    }
+   }
+  },
+  {
+   "id": "M1",
+   "section": "8",
+   "subject": "page",
+   "title": "201 settlements without a restart, then a reload through the real migrateSave: no answer J needs is lost, nothing paid twice",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "watchMany",
+     "count": 201,
+     "prefix": "M"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain"
+    },
+    {
+     "do": "watchSync"
+    },
+    {
+     "do": "flush"
+    },
+    {
+     "do": "powerLoss"
+    },
+    {
+     "do": "start"
+    }
+   ],
+   "expect": {
+    "paysEach": {
+     "prefix": "M",
+     "count": 201,
+     "pays": 1
+    },
+    "save": {
+     "answerCount": 201,
+     "answersCoverJournal": true
+    }
+   }
+  },
+  {
+   "id": "M2",
+   "section": "8",
+   "subject": "page",
+   "title": "A retired entry whose id is still among the save's newest 200 other answers: a resend is stored",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "paidA"
+    },
+    {
+     "do": "advance",
+     "days": 31
+    },
+    {
+     "do": "start"
+    },
+    {
+     "do": "check",
+     "journal": {
+      "A": {
+       "state": "none"
+      }
+     }
+    },
+    {
+     "do": "resend",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1
+    },
+    "journal": {
+     "A": {
+      "state": "answered",
+      "answer": "full100"
+     }
+    },
+    "ack": {
+     "A": "full100"
+    }
+   }
+  },
+  {
+   "id": "M3",
+   "section": "8",
+   "subject": "page",
+   "title": "The double-pay horizon (owner decision 2026-12-04: same as Apple's 200-id ledger)",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "paidA"
+    },
+    {
+     "do": "watchMany",
+     "count": 400,
+     "prefix": "M",
+     "spacingSec": 3600
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain"
+    },
+    {
+     "do": "watchSync"
+    },
+    {
+     "do": "advance",
+     "sec": 600
+    },
+    {
+     "do": "watch",
+     "id": "Z"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain"
+    },
+    {
+     "do": "watchSync"
+    },
+    {
+     "do": "check",
+     "journal": {
+      "A": {
+       "state": "none"
+      }
+     },
+     "save": {
+      "answers": {
+       "A": null
+      }
+     }
+    },
+    {
+     "do": "resend",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 2
+    }
+   }
+  },
+  {
+   "id": "M4",
+   "section": "8",
+   "subject": "journal-spec",
+   "title": "Retirement deletes the ack: the item count stays at or under 200",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "do": "watchMany",
+     "count": 201,
+     "prefix": "M"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "drain"
+    },
+    {
+     "do": "watchSync"
+    }
+   ],
+   "expect": {
+    "ackCount": 200
+   }
+  },
+  {
+   "id": "M5",
+   "section": "8",
+   "subject": "unit",
+   "check": "importKeepsLocalFields",
+   "title": "Merge or import of a save from another device keeps this device's local fields; Sync Code bytes unchanged"
+  },
+  {
+   "id": "M6",
+   "section": "8",
+   "subject": "page",
+   "title": "Paid, retired, erased, resent, phone closed 40 days: Tu is not retired by age and is answered with the stored answer",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "paidA"
+    },
+    {
+     "do": "advance",
+     "days": 31
+    },
+    {
+     "do": "start"
+    },
+    {
+     "use": "erased"
+    },
+    {
+     "do": "resend",
+     "id": "A"
+    },
+    {
+     "do": "receive"
+    },
+    {
+     "do": "check",
+     "journal": {
+      "A": {
+       "state": "unresolved"
+      }
+     }
+    },
+    {
+     "do": "kill"
+    },
+    {
+     "do": "advance",
+     "days": 40
+    },
+    {
+     "do": "start"
+    },
+    {
+     "do": "watchSync"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 1
+    },
+    "journal": {
+     "A": {
+      "state": "terminal",
+      "answer": "full100"
+     }
+    },
+    "ack": {
+     "A": "full100"
+    },
+    "watch": {
+     "last": {
+      "id": "A",
+      "answer": "full100"
+     }
+    }
+   }
+  },
+  {
+   "id": "RM1",
+   "section": "8",
+   "subject": "page",
+   "title": "A later-day re-pay: the surviving answer holds the paying day's time only; counted once",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "paidA"
+    },
+    {
+     "do": "mark",
+     "as": "P1"
+    },
+    {
+     "do": "kill"
+    },
+    {
+     "do": "rollback",
+     "key": "save",
+     "to": "fresh"
+    },
+    {
+     "do": "advance",
+     "days": 2
+    },
+    {
+     "do": "start"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 2
+    },
+    "reminderTimes": 1,
+    "reminderTimesOn": {
+     "0": 1
+    }
+   }
+  },
+  {
+   "id": "RM2",
+   "section": "8",
+   "subject": "page",
+   "title": "A same-date re-pay after a time-zone change: one answer per id, counted once",
+   "steps": [
+    {
+     "use": "fresh"
+    },
+    {
+     "use": "paidA"
+    },
+    {
+     "do": "kill"
+    },
+    {
+     "do": "rollback",
+     "key": "save",
+     "to": "fresh"
+    },
+    {
+     "do": "timeZone",
+     "tz": "America/Halifax"
+    },
+    {
+     "do": "start"
+    }
+   ],
+   "expect": {
+    "pays": {
+     "A": 2
+    },
+    "reminderTimes": 1,
+    "countedToday": 1
+   }
+  }
+ ]
+}

@@ -1,0 +1,58 @@
+{
+  "title": "MouthLife",
+  "shortDescription": "A calm 2-minute brushing timer with guided flossing, plus a 3D game where a tiny ship scrubs five cities clean. Play with keyboard and mouse, touch or an Xbox controller. No ads, no accounts, and nothing leaves your PC.",
+  "description": "MouthLife turns daily brushing into a calm, rewarding routine, with a 3D game to look forward to.\n\n2-MINUTE BRUSHING TIMER\n• Follow a guided 2-minute brush around all four quarters of your mouth (outside, chewing and inside surfaces), with a 3D mouth that shows where to brush next.\n• Gentle chimes and optional spoken cues keep you on track with any manual or electric toothbrush.\n• Carry on with a guided 45-second floss (pick or string) and an optional fluoride rinse for ages 6 and up. The rinse step is on by default and can be turned off in Settings.\n• Stopped early? It still counts as a good try, with no scolding and no streaks to lose.\n\n3D TOOTH-CLEANING GAME\n• Pilot HYDRA-1, a tiny tooth-cleaning ship, across five cities, from Toronto, New Orleans, Tokyo and Accra to Station Aurora in orbit.\n• Scrub away plaque, floss through tight gaps, wake helper germs and seal zones with Fluoride Surge.\n• Every city you clean ends in a fireworks show over its skyline and adds a bright white piece to Starlight Sparkle, a glowing tooth at the top of a crystal mountain.\n\nMADE FOR YOUR PC\n• Play with keyboard and mouse, a touch screen or an Xbox controller, and change any key or button in Controls.\n• The How to Play guide teaches the keys for the controls you use.\n• Go full screen with one key. Everything works offline.\n• Move your progress to and from MouthLife on your other devices with a Sync Code, or keep a backup file. No account needed.\n\nREAL DENTAL SCIENCE\n• Explore an interactive 32-tooth chart with a Spot That Tooth quiz, and a Tooth History Book from 1498 Beijing to Skylab.\n• Learn why tooth enamel is the hardest part of your body, how saliva and fluoride protect against acid, and why flossing reaches the sides of every tooth.\n\nPRIVATE AND KIND BY DESIGN\n• Free, with no ads, no accounts, no tracking and no in-app purchases. Everything stays on your PC.\n• Links to dental charities wait behind a quick math question.\n\nTEN LANGUAGES\n• English, Spanish, French, German, Japanese, Korean, Portuguese, Simplified Chinese, and Traditional Chinese for Taiwan and for Hong Kong.\n\nMouthLife is an educational game and brushing timer, not a medical tool.",
+  "features": [
+    "Guided 2-minute brush around all four quarters of your mouth",
+    "3D mouth that shows where to brush next",
+    "Gentle chimes and optional spoken cues",
+    "Guided 45-second floss with a pick or string",
+    "Optional fluoride rinse step for ages 6 and up",
+    "No scolding and no streaks to lose",
+    "3D game: pilot HYDRA-1 across five cities",
+    "Scrub plaque, floss tight gaps and fire a Fluoride Surge",
+    "A fireworks show over every city you clean",
+    "Build Starlight Sparkle, a glowing prize tooth",
+    "Play with keyboard and mouse, touch or an Xbox controller",
+    "Change any key or controller button",
+    "How to Play guide for the controls you use",
+    "Interactive 32-tooth chart with a Spot That Tooth quiz",
+    "Tooth History Book from 1498 Beijing to Skylab",
+    "Move progress between devices with a Sync Code",
+    "Works offline",
+    "No ads, accounts, tracking or in-app purchases",
+    "Ten languages"
+  ],
+  "searchTerms": [
+    "toothbrush timer",
+    "brushing teeth",
+    "dental game",
+    "flossing",
+    "oral health",
+    "tooth brushing habit",
+    "3D teeth game"
+  ],
+  "captions": {
+    "01-home": "Your 3D mouth at Home: start a 2-minute brush or dive into the next city.",
+    "02-brush": "The 2-minute brush shows where to brush and for how long, one quarter at a time.",
+    "03-floss": "A guided 45-second floss with a pick or string, then an optional fluoride rinse.",
+    "04-city": "Pilot HYDRA-1 and scrub the plaque away with keyboard and mouse, touch or an Xbox controller.",
+    "05-finale": "Every city you clean ends in a fireworks show over its skyline.",
+    "06-prize": "Each city adds a bright white piece to Starlight Sparkle, the prize tooth.",
+    "07-campaign": "Five cities on the Earth Campaign, from Toronto to Station Aurora in orbit.",
+    "08-tooth-chart": "Explore all 32 teeth in the interactive tooth chart, then try the Spot That Tooth quiz.",
+    "09-how-to-play": "The How to Play guide teaches the keys for the controls you use.",
+    "10-controls": "Change any key or controller button in Controls."
+  },
+  "trailerTitle": "MouthLife: brush, floss and play",
+  "copyright": "© 2026 Jeffrey A. Brick",
+  "developedBy": "Jeffrey A. Brick",
+  "minimumHardware": [
+    "Graphics with WebGL 2 support (DirectX 11 or newer)",
+    "Keyboard and mouse, or a touch screen"
+  ],
+  "recommendedHardware": [
+    "An Xbox controller or another standard game controller (optional)",
+    "Speakers or headphones for the music and brushing chimes"
+  ]
+}

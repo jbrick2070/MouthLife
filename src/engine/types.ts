@@ -249,6 +249,33 @@ export interface MouthLifeSaveV2 {
   unlockedHistoryNotes: string[];
   qualityPreference: 'auto' | QualityTier;
   worlds: Record<string, WorldRecord>;
+  // The local fields (docs/wearos-settlement-state-table.md §1): this device's own, never in a
+  // Sync Code or a backup file (`stripLocalFields`), kept from this device by every merge and
+  // import. Each is absent until it has a value, so a save without them is byte-for-byte as before.
+  /** The answers given to watch brushes, by session id, in the order they were given (newest last). */
+  localWatchAnswers?: LocalWatchAnswer[];
+  /** The Erase Save this save descends from; absent = root (never erased by this version). */
+  localEraseId?: string;
+  /** The erase ids this save's lineage replaced, newest last (at most 16). */
+  localEraseSuperseded?: string[];
+  /** Watch brushes dated at or before this (ms) earn nothing: the date test only. */
+  localWatchEraseCutoffMs?: number;
+  /** The journal's append bound when the erase was made; absent when the journal could not be read. */
+  localWatchEraseUpToN?: number;
+  /** A default save (load found no save, or an unreadable one) that has not adopted the journal's erase state. */
+  localWatchCutoffUnknown?: true;
+  /** The capture token of the kept copy this default save's `load` wrote. */
+  localKeptCopyCapture?: string;
+}
+
+/** The answer a watch brush got: the wire's `ions`, `stamp`, `full`, and the reminder time it adds. */
+export interface LocalWatchAnswer {
+  id: string;
+  ions: number;
+  stamp: boolean;
+  full: boolean;
+  /** Wall time (`wallClockMs`) for the reminders, present iff the record was a full brush. */
+  fullBrushAtMs?: number;
 }
 
 export interface UpgradeDef {

@@ -22,6 +22,7 @@ import {
   SAVE_V1_COPY_KEY,
   SaveSystem,
   type StorageLike,
+  readKeptCopy,
 } from '../src/engine/persistence/SaveSystem';
 import {
   CompanionHubOverlay,
@@ -85,7 +86,7 @@ describe('Erase Save: the save and the copies kept of older saves', () => {
     const sys = new SaveSystem(new EventBus(), storage);
     const save = sys.load(T0);
     // the save system kept the damaged bytes, and the version-1 copy is still there
-    expect(storage.getItem(SAVE_UNREADABLE_COPY_KEY)).toBe(DAMAGED);
+    expect(readKeptCopy(storage.getItem(SAVE_UNREADABLE_COPY_KEY))?.raw).toBe(DAMAGED);
     save.totalBrushStamps = 9;
     save.fluorideIons = 500;
     sys.save(save, T0 + 1);
@@ -110,7 +111,7 @@ describe('Erase Save: the save and the copies kept of older saves', () => {
     const storage = storageWithoutRemove({ [SAVE_STORAGE_KEY]: DAMAGED, [SAVE_V1_COPY_KEY]: V1_COPY });
     const sys = new SaveSystem(new EventBus(), storage);
     sys.load(T0);
-    expect(storage.getItem(SAVE_UNREADABLE_COPY_KEY)).toBe(DAMAGED);
+    expect(readKeptCopy(storage.getItem(SAVE_UNREADABLE_COPY_KEY))?.raw).toBe(DAMAGED);
 
     sys.eraseSaveAndKeptCopies(T0 + 100);
 
@@ -127,7 +128,7 @@ describe('Erase Save: the save and the copies kept of older saves', () => {
     const sys = new SaveSystem(new EventBus(), storage);
     sys.load(T0);
     expect(sys.isPersistenceSuspended()).toBe(true);
-    expect(storage.getItem(SAVE_UNREADABLE_COPY_KEY)).toBe(newer);
+    expect(readKeptCopy(storage.getItem(SAVE_UNREADABLE_COPY_KEY))?.raw).toBe(newer);
 
     sys.eraseSaveAndKeptCopies(T0 + 1);
 
@@ -187,6 +188,7 @@ function storageKeysInSource(): string[] {
     }
   };
   walk(join(ROOT, 'src'));
+  for (const key of Object.keys(TRANSIENT)) keys.delete(key);
   return [...keys].sort();
 }
 
@@ -202,6 +204,11 @@ const KEPT: Record<string, string> = {
 };
 
 /** Erased, and what erasing means for each. */
+/** Keys written and removed within one call: they never hold anything to keep or erase. */
+const TRANSIENT: Record<string, string> = {
+  'mouthlife.watch.storageProbe': 'the durable-storage write-and-read-back (SaveSystem.isOnDurableStorage)',
+};
+
 const ERASED: Record<string, string> = {
   mouthlife_save_v2: 'replaced by a brand-new save',
   mouthlife_save_generation: 'a new mark, which tells other open tabs to take the fresh save',
@@ -581,13 +588,13 @@ describe('Erase Save: the button in the Sync sheet', () => {
   });
 
   /** The real Home screen object with the Sync sheet "open". It is never drawn: there is no page here. */
-  function hubWithSyncSheetOpen() {
+  function hubWithSyncSheetOpen(extra: Record<string, unknown> = {}) {
     const { saveSys, gate } = playedDevice(storage);
     const bus = new EventBus();
     const onSaveErased = vi.fn();
     const companionUpdates: number[] = [];
     bus.on('companion:updated', ({ state }) => companionUpdates.push(state.pulpIntegrity));
-    const actions = { tutorialGate: gate, onSaveErased, onPlayUiTap: () => undefined };
+    const actions = { tutorialGate: gate, onSaveErased, onPlayUiTap: () => undefined, ...extra };
     const hub = new CompanionHubOverlay(
       bus,
       saveSys,
@@ -637,6 +644,39 @@ describe('Erase Save: the button in the Sync sheet', () => {
     expect(gate.isOfferVisible()).toBe(true);
     expect(readIncludeRinse()).toBe(true);
     expect(readReminders().on).toBe(false);
+  });
+
+  it('on the Android app with the watch journal, erases through the journal first, then shows Home fresh (W5a)', async () => {
+    // the watch settlement's erase: the journal takes the boundary, then the whole erase runs
+    let finish!: (landed: boolean) => void;
+    const order: string[] = [];
+    const eraseSave = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          order.push('journal');
+          finish = (landed) => {
+            eraseBackToFirstLaunch(saveSys, gate);
+            order.push('erased');
+            resolve(landed);
+          };
+        })
+    );
+    const { hub, saveSys, gate, onSaveErased } = hubWithSyncSheetOpen({ eraseSave });
+    hub.eraseSteps.tap();
+    answerRight();
+    vi.advanceTimersByTime(ERASE_SETTLE_MS);
+    hub.eraseSteps.tap();
+    expect(eraseSave).toHaveBeenCalledTimes(1);
+    // nothing of the old player is shown as gone until the erase has run
+    expect(onSaveErased).not.toHaveBeenCalled();
+    expect(hub.selectedCityId).toBe('tokyo');
+    finish(true);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(onSaveErased).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(['journal', 'erased']);
+    expect(saveSys.getSave().fluorideIons).toBe(0);
+    expect(hub.selectedCityId).toBe('toronto');
+    expect(hub.statusBanner).toBe('Save erased. You are starting fresh!');
   });
 
   it('does not arm the button when the answer comes after the sheet has closed', () => {

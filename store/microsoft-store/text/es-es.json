@@ -1,0 +1,58 @@
+{
+  "title": "MouthLife",
+  "shortDescription": "Un temporizador tranquilo de cepillado de 2 minutos con hilo dental guiado y un juego 3D donde una pequeña nave limpia cinco ciudades. Juega con teclado y ratón, pantalla táctil o mando Xbox. Sin anuncios ni cuentas, y nada sale de tu PC.",
+  "description": "MouthLife convierte el cepillado diario en una rutina tranquila y gratificante, con un juego 3D que te apetecerá jugar.\n\nTEMPORIZADOR DE CEPILLADO DE 2 MINUTOS\n• Sigue un cepillado guiado de 2 minutos por los cuatro cuadrantes de la boca (caras exteriores, de masticación e interiores), con una boca 3D que te muestra dónde cepillar a continuación.\n• Tonos suaves e indicaciones de voz opcionales te ayudan a seguir el ritmo con cualquier cepillo manual o eléctrico.\n• Continúa con 45 segundos guiados de hilo dental (portahilo o hilo) y un enjuague con flúor opcional a partir de los 6 años. El paso de enjuague viene activado de forma predeterminada y se puede desactivar en Ajustes.\n• ¿Has parado antes de tiempo? Aun así cuenta como un buen intento, sin regañinas ni rachas que perder.\n\nJUEGO 3D DE LIMPIEZA DENTAL\n• Pilota HYDRA-1, una diminuta nave de limpieza dental, por cinco ciudades, desde Toronto, Nueva Orleans, Tokio y Acra hasta la Estación Aurora en órbita.\n• Limpia la placa a fondo, pasa el hilo dental por los huecos estrechos, despierta a los gérmenes ayudantes y sella zonas con el Impulso de flúor.\n• Cada ciudad que limpias termina con un espectáculo de fuegos artificiales sobre su horizonte y añade una pieza blanca brillante a Brillo de Estrellas, un diente luminoso en la cima de una montaña de cristal.\n\nHECHO PARA TU PC\n• Juega con teclado y ratón, pantalla táctil o un mando Xbox, y cambia cualquier tecla o botón en Controles.\n• La guía de Cómo jugar te enseña las teclas de los controles que usas.\n• Pasa a pantalla completa con una sola tecla. Todo funciona sin conexión.\n• Transfiere tu progreso hacia y desde MouthLife en tus otros dispositivos con un Código de enlace, o guarda una copia de seguridad. No necesitas cuenta.\n\nCIENCIA DENTAL REAL\n• Explora un diagrama interactivo de 32 dientes con el cuestionario ¡Encuentra ese diente! y un Libro de historia dental, desde el Pekín de 1498 hasta Skylab.\n• Descubre por qué el esmalte dental es la parte más dura del cuerpo, cómo la saliva y el flúor protegen frente al ácido y por qué el hilo dental llega a los lados de cada diente.\n\nPRIVADO Y AMABLE POR DISEÑO\n• Gratis, sin anuncios, sin cuentas, sin rastreo y sin compras dentro de la aplicación. Todo se queda en tu PC.\n• Los enlaces a organizaciones benéficas dentales están protegidos por una breve operación matemática.\n\nDIEZ IDIOMAS\n• Inglés, español, francés, alemán, japonés, coreano, portugués, chino simplificado y chino tradicional para Taiwán y para Hong Kong.\n\nMouthLife es un juego educativo y un temporizador de cepillado, no una herramienta médica.",
+  "features": [
+    "Cepillado guiado de 2 minutos por los cuatro cuadrantes de la boca",
+    "Boca 3D que muestra dónde cepillar a continuación",
+    "Tonos suaves e indicaciones de voz opcionales",
+    "45 segundos guiados de hilo dental con portahilo o hilo",
+    "Paso opcional de enjuague con flúor a partir de los 6 años",
+    "Sin regañinas ni rachas que perder",
+    "Juego 3D: pilota HYDRA-1 por cinco ciudades",
+    "Limpia la placa, usa hilo en huecos estrechos y lanza un Impulso de flúor",
+    "Fuegos artificiales sobre cada ciudad que limpias",
+    "Construye Brillo de Estrellas, un diente trofeo luminoso",
+    "Juega con teclado y ratón, pantalla táctil o mando Xbox",
+    "Cambia cualquier tecla o botón del mando",
+    "Guía de Cómo jugar adaptada a los controles que usas",
+    "Diagrama interactivo de 32 dientes con el cuestionario ¡Encuentra ese diente!",
+    "Libro de historia dental, desde el Pekín de 1498 hasta Skylab",
+    "Pasa tu progreso entre dispositivos con un Código de enlace",
+    "Funciona sin conexión",
+    "Sin anuncios, cuentas, rastreo ni compras en la aplicación",
+    "Diez idiomas"
+  ],
+  "searchTerms": [
+    "temporizador cepillado",
+    "cepillarse los dientes",
+    "juego dental",
+    "hilo dental",
+    "salud bucodental",
+    "hábito de cepillado",
+    "juego de dientes 3D"
+  ],
+  "captions": {
+    "01-home": "Tu boca 3D en el inicio: empieza un cepillado de 2 minutos o lánzate a la siguiente ciudad.",
+    "02-brush": "El cepillado de 2 minutos te muestra dónde cepillar y durante cuánto tiempo, un cuadrante cada vez.",
+    "03-floss": "45 segundos guiados de hilo dental con portahilo o hilo, seguidos de un enjuague con flúor opcional.",
+    "04-city": "Pilota HYDRA-1 y limpia la placa con teclado y ratón, pantalla táctil o un mando Xbox.",
+    "05-finale": "Cada ciudad que limpias termina con un espectáculo de fuegos artificiales sobre su horizonte.",
+    "06-prize": "Cada ciudad añade una pieza blanca brillante a Brillo de Estrellas, el diente trofeo.",
+    "07-campaign": "Cinco ciudades en la Campaña Tierra, desde Toronto hasta la Estación Aurora en órbita.",
+    "08-tooth-chart": "Explora los 32 dientes en el diagrama dental interactivo y prueba el cuestionario ¡Encuentra ese diente!",
+    "09-how-to-play": "La guía de Cómo jugar te enseña las teclas de los controles que usas.",
+    "10-controls": "Cambia cualquier tecla o botón del mando en Controles."
+  },
+  "trailerTitle": "MouthLife: cepíllate, usa hilo dental y juega",
+  "copyright": "© 2026 Jeffrey A. Brick",
+  "developedBy": "Jeffrey A. Brick",
+  "minimumHardware": [
+    "Gráficos compatibles con WebGL 2 (DirectX 11 o posterior)",
+    "Teclado y ratón, o pantalla táctil"
+  ],
+  "recommendedHardware": [
+    "Un mando Xbox u otro mando de juegos estándar (opcional)",
+    "Altavoces o auriculares para la música y los tonos de cepillado"
+  ]
+}

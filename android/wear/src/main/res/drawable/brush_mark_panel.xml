@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The brush mark on its round panel, for the middle of the "Brush" Tile (W4b): the panel is
+     drawn here rather than as a rounded tile background, so every tile renderer draws the same
+     circle. The mark is brush_mark.xml at 62% of the panel. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#FF251A33"
+        android:pathData="M24,0a24,24 0,1 1,0 48a24,24 0,1 1,0 -48z" />
+    <group
+        android:translateX="9.12"
+        android:translateY="9.12"
+        android:scaleX="1.24"
+        android:scaleY="1.24">
+        <path
+            android:pathData="M3.6,20.4L16.8,7.2"
+            android:strokeColor="#FFFDB927"
+            android:strokeWidth="2.88"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M15.84,8.16L20.64,3.36"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="3.36"
+            android:strokeLineCap="round" />
+    </group>
+</vector>

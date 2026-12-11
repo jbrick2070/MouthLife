@@ -13,4 +13,6 @@ ext {
     androidxJunitVersion = '1.3.0'
     androidxEspressoCoreVersion = '3.7.0'
     cordovaAndroidVersion = '14.0.1'
+    // the watch transport (W5): the same pin as :wear (wear/versions.gradle, docs/wearos-plan.md §4)
+    playServicesWearableVersion = '20.0.1'
 }

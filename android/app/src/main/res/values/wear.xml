@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The capability the phone app advertises to a watch (docs/wearos-plan.md §3.1, W5): the watch
+     app tells "phone in reach with MouthLife" from "phone in reach without it" by it. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@array/android_wear_capabilities">
+    <string-array name="android_wear_capabilities" translatable="false">
+        <item>mouthlife_phone</item>
+    </string-array>
+</resources>

@@ -19,6 +19,28 @@ export const MOUTHWASH_STYLE_KEY = 'mouthlife.pacer.mouthwashDurationStyle';
  */
 let unsavedThisVisit: boolean | null = null;
 
+/**
+ * Told when a brushing-timer setting the watch follows changes on this page: the rinse step, its
+ * length (W5: the phone's settings go to the watch, docs/wearos-plan.md §3.3).
+ */
+const prefListeners = new Set<() => void>();
+
+export function onPacerPrefsChanged(listener: () => void): () => void {
+  prefListeners.add(listener);
+  return () => void prefListeners.delete(listener);
+}
+
+/** For the setting pages that write a pacer setting themselves (the rinse length in the brush). */
+export function notifyPacerPrefsChanged(): void {
+  for (const l of [...prefListeners]) {
+    try {
+      l();
+    } catch {
+      // a listener's failure is its own
+    }
+  }
+}
+
 export function readIncludeRinse(): boolean {
   if (unsavedThisVisit !== null) return unsavedThisVisit;
   try {
@@ -38,6 +60,8 @@ export function writeIncludeRinse(on: boolean): boolean {
   } catch {
     unsavedThisVisit = on;
     return false;
+  } finally {
+    notifyPacerPrefsChanged();
   }
 }
 
@@ -48,6 +72,8 @@ export function clearIncludeRinse(): void {
     unsavedThisVisit = null;
   } catch {
     unsavedThisVisit = true;
+  } finally {
+    notifyPacerPrefsChanged();
   }
 }
 

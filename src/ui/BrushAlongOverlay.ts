@@ -40,11 +40,12 @@ import {
   brushRewardDay,
   formatLocalDateKey,
 } from '../engine/persistence/HabitBank';
-import { readIncludeRinse, FLOSS_STYLE_KEY, MOUTHWASH_STYLE_KEY } from '../engine/persistence/pacerPrefs';
+import { readIncludeRinse, notifyPacerPrefsChanged, FLOSS_STYLE_KEY, MOUTHWASH_STYLE_KEY } from '../engine/persistence/pacerPrefs';
 import {
   clearPendingBrush,
   holdBrushLock,
   newBrushSessionId,
+  noteEraseId,
   settleBrush,
   writePendingBrush,
 } from '../engine/persistence/pendingBrush';
@@ -910,6 +911,7 @@ export class BrushAlongOverlay implements OverlayView {
       fullBrush: BrushCheckpoint.countsAsFull(brushedSec),
       flossDone: false,
       rinseStepOff: !this.includeRinse,
+      eraseId: noteEraseId(this.saveSys.getSave()),
     });
   }
 
@@ -925,6 +927,7 @@ export class BrushAlongOverlay implements OverlayView {
       fullBrush: this.fullBrush,
       flossDone: this.completedFloss,
       rinseStepOff: !this.includeRinse,
+      eraseId: noteEraseId(this.saveSys.getSave()),
     });
   }
 
@@ -1426,6 +1429,7 @@ export class BrushAlongOverlay implements OverlayView {
         if (style === this.mouthwashStyle) return;
         this.mouthwashStyle = style;
         writePref(MOUTHWASH_STYLE_KEY, style);
+        notifyPacerPrefsChanged();
         this.clock.setPacerMouthwashDurationSec(mouthwashDurationSec(style));
         this.render();
       });

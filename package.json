@@ -12,6 +12,7 @@
     "android:sync": "node scripts/android-sync.mjs",
     "android:sync:test": "node scripts/android-sync.mjs --test",
     "android:check-bundle": "node scripts/android-check-bundle.mjs",
+    "android:check-wear-bundle": "node scripts/android-check-wear-bundle.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",

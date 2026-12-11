@@ -1,0 +1,58 @@
+{
+  "title": "MouthLife",
+  "shortDescription": "Un minuteur de brossage calme de 2 minutes avec fil dentaire guidé, plus un jeu 3D où un petit vaisseau nettoie cinq villes. Joue au clavier et à la souris, au tactile ou à la manette Xbox. Sans pub, sans compte, et rien ne quitte ton PC.",
+  "description": "MouthLife transforme le brossage quotidien en une routine calme et gratifiante, avec un jeu 3D que tu auras hâte de retrouver.\n\nMINUTEUR DE BROSSAGE DE 2 MINUTES\n• Suis un brossage guidé de 2 minutes sur les quatre quarts de ta bouche (faces extérieures, de mastication et intérieures), avec une bouche 3D qui te montre où brosser ensuite.\n• Des carillons doux et des indications vocales facultatives t'accompagnent avec n'importe quelle brosse à dents manuelle ou électrique.\n• Poursuis avec un passage guidé de 45 secondes au fil dentaire (porte-fil ou fil) et un rinçage au fluor facultatif à partir de 6 ans. L'étape de rinçage est activée par défaut et peut être désactivée dans Réglages.\n• Tu as arrêté plus tôt ? Cela compte quand même comme un bon essai, sans reproche et sans série à perdre.\n\nJEU 3D DE NETTOYAGE DES DENTS\n• Pilote HYDRA-1, un minuscule vaisseau nettoyeur de dents, à travers cinq villes, de Toronto, La Nouvelle-Orléans, Tokyo et Accra jusqu'à Station Aurora en orbite.\n• Déloge la plaque dentaire, passe le fil dentaire dans les espaces étroits, réveille les microbes alliés et scelle les zones avec Vague de fluor.\n• Chaque ville que tu nettoies s'achève par un feu d'artifice au-dessus de son horizon et ajoute une pièce d'un blanc brillant à Éclat d'étoiles, une dent lumineuse au sommet d'une montagne de cristal.\n\nCONÇU POUR TON PC\n• Joue au clavier et à la souris, sur écran tactile ou avec une manette Xbox, et modifie n'importe quelle touche ou bouton dans Commandes.\n• Le guide Comment jouer t'indique les touches correspondant aux commandes que tu utilises.\n• Passe en plein écran avec une seule touche. Tout fonctionne hors ligne.\n• Transfère ta progression vers et depuis MouthLife sur tes autres appareils avec un Code synchro, ou conserve un fichier de sauvegarde. Aucun compte requis.\n\nDE LA VRAIE SCIENCE DENTAIRE\n• Explore un schéma interactif des 32 dents avec le quiz « Trouve cette dent ! » et le Livre d'histoire des dents, du Pékin de 1498 à Skylab.\n• Découvre pourquoi l'émail des dents est la partie la plus dure de ton corps, comment la salive et le fluor protègent contre l'acidité, et pourquoi le fil dentaire atteint les côtés de chaque dent.\n\nCONFIDENTIEL ET BIENVEILLANT PAR CONCEPTION\n• Gratuit, sans publicité, sans compte, sans suivi et sans achats intégrés. Tout reste sur ton PC.\n• Les liens vers des associations caritatives dentaires sont protégés par un petit calcul.\n\nDIX LANGUES\n• Anglais, espagnol, français, allemand, japonais, coréen, portugais, chinois simplifié, ainsi que chinois traditionnel pour Taïwan et pour Hong Kong.\n\nMouthLife est un jeu éducatif et un minuteur de brossage, pas un outil médical.",
+  "features": [
+    "Brossage guidé de 2 minutes sur les quatre quarts de ta bouche",
+    "Bouche 3D qui te montre où brosser ensuite",
+    "Carillons doux et indications vocales facultatives",
+    "Passage guidé de 45 secondes au fil dentaire (porte-fil ou fil)",
+    "Étape facultative de rinçage au fluor à partir de 6 ans",
+    "Sans reproche et sans série à perdre",
+    "Jeu 3D : pilote HYDRA-1 à travers cinq villes",
+    "Déloge la plaque, passe le fil dentaire dans les espaces étroits et lance une Vague de fluor",
+    "Un feu d'artifice au-dessus de chaque ville que tu nettoies",
+    "Construis Éclat d'étoiles, une dent récompense lumineuse",
+    "Joue au clavier et à la souris, au tactile ou à la manette Xbox",
+    "Modifie n'importe quelle touche ou bouton de manette",
+    "Guide Comment jouer adapté aux commandes que tu utilises",
+    "Schéma interactif des 32 dents avec le quiz « Trouve cette dent ! »",
+    "Livre d'histoire des dents, du Pékin de 1498 à Skylab",
+    "Transfère ta progression entre tes appareils avec un Code synchro",
+    "Fonctionne hors ligne",
+    "Sans publicité, compte, suivi ni achats intégrés",
+    "Dix langues"
+  ],
+  "searchTerms": [
+    "minuteur brossage dents",
+    "brossage des dents",
+    "jeu dentaire",
+    "fil dentaire",
+    "hygiène bucco-dentaire",
+    "routine brossage",
+    "jeu dents 3D"
+  ],
+  "captions": {
+    "01-home": "Ta bouche 3D à l'accueil : lance un brossage de 2 minutes ou plonge dans la ville suivante.",
+    "02-brush": "Le brossage de 2 minutes indique où brosser et pendant combien de temps, un quart à la fois.",
+    "03-floss": "Un passage guidé de 45 secondes au fil dentaire avec porte-fil ou fil, suivi d'un rinçage au fluor facultatif.",
+    "04-city": "Pilote HYDRA-1 et déloge la plaque dentaire au clavier et à la souris, au tactile ou à la manette Xbox.",
+    "05-finale": "Chaque ville que tu nettoies s'achève par un feu d'artifice au-dessus de son horizon.",
+    "06-prize": "Chaque ville ajoute une pièce d'un blanc brillant à Éclat d'étoiles, la dent récompense.",
+    "07-campaign": "Cinq villes dans la Campagne Terre, de Toronto jusqu'à Station Aurora en orbite.",
+    "08-tooth-chart": "Explore les 32 dents sur le schéma interactif des dents, puis essaie le quiz « Trouve cette dent ! ».",
+    "09-how-to-play": "Le guide Comment jouer t'indique les touches correspondant aux commandes que tu utilises.",
+    "10-controls": "Modifie n'importe quelle touche ou bouton de manette dans Commandes."
+  },
+  "trailerTitle": "MouthLife : brosse, passe le fil dentaire et joue",
+  "copyright": "© 2026 Jeffrey A. Brick",
+  "developedBy": "Jeffrey A. Brick",
+  "minimumHardware": [
+    "Carte graphique compatible WebGL 2 (DirectX 11 ou version ultérieure)",
+    "Clavier et souris, ou écran tactile"
+  ],
+  "recommendedHardware": [
+    "Une manette Xbox ou une autre manette de jeu standard (facultatif)",
+    "Haut-parleurs ou casque pour la musique et les carillons de brossage"
+  ]
+}

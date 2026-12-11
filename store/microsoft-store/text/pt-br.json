@@ -1,0 +1,58 @@
+{
+  "title": "MouthLife",
+  "shortDescription": "Um temporizador tranquilo de escovação de 2 minutos com fio dental guiado, além de um jogo 3D em que uma pequena nave limpa cinco cidades. Jogue com teclado e mouse, toque ou controle Xbox. Sem anúncios, sem contas e nada sai do seu PC.",
+  "description": "O MouthLife transforma a escovação diária em uma rotina tranquila e gratificante, com um jogo 3D para aproveitar depois.\n\nTEMPORIZADOR DE ESCOVAÇÃO DE 2 MINUTOS\n• Siga uma escovação guiada de 2 minutos pelos quatro quadrantes da boca (superfícies externa, de mastigação e interna), com uma boca 3D que mostra onde escovar em seguida.\n• Toques suaves e orientações faladas opcionais mantêm você no ritmo com qualquer escova manual ou elétrica.\n• Continue com 45 segundos guiados de fio dental (com haste ou fio) e um enxágue opcional com flúor a partir dos 6 anos. A etapa de enxágue vem ativada por padrão e pode ser desativada em Ajustes.\n• Parou antes do fim? Ainda conta como uma boa tentativa, sem broncas e sem sequências para perder.\n\nJOGO 3D DE LIMPEZA DOS DENTES\n• Pilote a HYDRA-1, uma pequena nave de limpeza dental, por cinco cidades, de Toronto, Nova Orleans, Tóquio e Acra até a Estação Aurora em órbita.\n• Remova a placa, passe fio dental em espaços apertados, acorde germes ajudantes e sele áreas com o Pulso de Flúor.\n• Cada cidade que você limpa termina com um show de fogos sobre o horizonte e adiciona uma peça branca brilhante ao Brilho das Estrelas, um dente luminoso no topo de uma montanha de cristal.\n\nFEITO PARA O SEU PC\n• Jogue com teclado e mouse, tela sensível ao toque ou controle Xbox, e altere qualquer tecla ou botão em Comandos.\n• O guia Como Jogar ensina as teclas de acordo com o controle que você usa.\n• Entre em tela cheia com uma tecla. Tudo funciona offline.\n• Leve seu progresso de e para o MouthLife em outros dispositivos com um Código de Sincronia, ou guarde um arquivo de backup. Não precisa de conta.\n\nCIÊNCIA ODONTOLÓGICA DE VERDADE\n• Explore um mapa interativo de 32 dentes com o quiz Ache Esse Dente! e o Livro de História dos Dentes, de Pequim em 1498 até a Skylab.\n• Descubra por que o esmalte dentário é a parte mais dura do corpo, como a saliva e o flúor protegem contra ácidos e por que o fio dental alcança as laterais de cada dente.\n\nPRIVADO E GENTIL POR NATUREZA\n• Gratuito, sem anúncios, sem contas, sem rastreamento e sem compras no aplicativo. Tudo fica no seu PC.\n• Links para instituições beneficentes de saúde bucal ficam atrás de uma pergunta rápida de matemática.\n\nDEZ IDIOMAS\n• Inglês, espanhol, francês, alemão, japonês, coreano, português, chinês simplificado e chinês tradicional para Taiwan e para Hong Kong.\n\nO MouthLife é um jogo educativo e temporizador de escovação, não uma ferramenta médica.",
+  "features": [
+    "Escovação guiada de 2 minutos pelos quatro quadrantes da boca",
+    "Boca 3D que mostra onde escovar em seguida",
+    "Toques suaves e orientações faladas opcionais",
+    "Fio dental guiado de 45 segundos (com haste ou fio)",
+    "Etapa opcional de enxágue com flúor a partir dos 6 anos",
+    "Sem broncas e sem sequências para perder",
+    "Jogo 3D: pilote a HYDRA-1 por cinco cidades",
+    "Remova a placa, passe fio em espaços apertados e dispare um Pulso de Flúor",
+    "Um show de fogos sobre cada cidade que você limpa",
+    "Construa o Brilho das Estrelas, um dente luminoso de prêmio",
+    "Jogue com teclado e mouse, toque ou controle Xbox",
+    "Altere qualquer tecla ou botão do controle",
+    "Guia Como Jogar adaptado ao controle que você usa",
+    "Mapa interativo de 32 dentes com o quiz Ache Esse Dente!",
+    "Livro de História dos Dentes, de Pequim em 1498 até a Skylab",
+    "Transfira o progresso entre dispositivos com Código de Sincronia",
+    "Funciona offline",
+    "Sem anúncios, contas, rastreamento ou compras no app",
+    "Dez idiomas"
+  ],
+  "searchTerms": [
+    "escovar os dentes",
+    "temporizador escovação",
+    "jogo de dentes 3D",
+    "fio dental",
+    "saúde bucal",
+    "higiene bucal",
+    "timer escovar dentes"
+  ],
+  "captions": {
+    "01-home": "Sua boca 3D na tela inicial: comece a escovação de 2 minutos ou vá para a próxima cidade.",
+    "02-brush": "A escovação de 2 minutos mostra onde escovar e por quanto tempo, um quadrante de cada vez.",
+    "03-floss": "45 segundos guiados de fio dental (com haste ou fio) e depois um enxágue opcional com flúor.",
+    "04-city": "Pilote a HYDRA-1 e remova a placa com teclado e mouse, toque ou controle Xbox.",
+    "05-finale": "Cada cidade que você limpa termina com um show de fogos sobre o horizonte.",
+    "06-prize": "Cada cidade adiciona uma peça branca brilhante ao Brilho das Estrelas, o dente de prêmio.",
+    "07-campaign": "Cinco cidades na Campanha na Terra, de Toronto até a Estação Aurora em órbita.",
+    "08-tooth-chart": "Explore os 32 dentes no mapa dental interativo e depois encare o quiz Ache Esse Dente!",
+    "09-how-to-play": "O guia Como Jogar ensina as teclas de acordo com o controle que você usa.",
+    "10-controls": "Altere qualquer tecla ou botão do controle em Comandos."
+  },
+  "trailerTitle": "MouthLife: escove, passe fio dental e jogue",
+  "copyright": "© 2026 Jeffrey A. Brick",
+  "developedBy": "Jeffrey A. Brick",
+  "minimumHardware": [
+    "Gráficos com suporte a WebGL 2 (DirectX 11 ou superior)",
+    "Teclado e mouse, ou tela sensível ao toque"
+  ],
+  "recommendedHardware": [
+    "Um controle Xbox ou outro controle de jogo padrão (opcional)",
+    "Alto-falantes ou fones de ouvido para a música e os toques de escovação"
+  ]
+}

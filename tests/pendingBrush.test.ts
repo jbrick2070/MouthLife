@@ -21,6 +21,7 @@ import {
   SAVE_STORAGE_KEY,
   SAVE_UNREADABLE_COPY_KEY,
   SaveSystem,
+  readKeptCopy,
 } from '../src/engine/persistence/SaveSystem';
 import type { AppEventMap } from '../src/engine/types';
 import { BrushAlongOverlay, type BrushAlongOptions } from '../src/ui/BrushAlongOverlay';
@@ -888,7 +889,7 @@ describe('the next start pays what the last visit left', () => {
     expect(d.note()?.sessionId).toBe(sessionId);
     expect(d.paidList()).not.toContain(sessionId);
     expect(storage.getItem(SAVE_STORAGE_KEY)).toBe(newerRaw);
-    expect(storage.getItem(SAVE_UNREADABLE_COPY_KEY)).toBe(newerRaw);
+    expect(readKeptCopy(storage.getItem(SAVE_UNREADABLE_COPY_KEY))?.raw).toBe(newerRaw);
   });
 
   it('a note that cannot be read is dropped', async () => {
@@ -976,7 +977,10 @@ describe('the next start pays what the last visit left', () => {
 
   it('main.ts pays it before Home is put up (source text)', () => {
     const main = read('src/main.ts');
-    expect(main).toMatch(/void recoverPendingBrush\(saveSys, bus\);\n\s*switchMode\(currentMode\);/);
+    // The watch settlement's start pays the note (after the erase reconciliation), before Home.
+    // (W5: through startWatchLink, which calls start() at once, before its first await)
+    expect(main).toMatch(/void startWatchLink\(\{\s*settlement: watchSettlement,[\s\S]*?\}\);\n[^\n]*\n\s*switchMode\(currentMode\);/);
+    expect(read('src/engine/persistence/watchImport.ts')).toContain('recoverPendingBrush(this.saveSys, this.bus)');
   });
 });
 

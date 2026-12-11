@@ -200,6 +200,10 @@ The watch plays the same 2-Min Brush songs (`brush_along` while brushing, `accra
 mono, 96 kbps). After replacing any of those three songs, run
 `MouthLifeWatch/Music/make-watch-music.sh` to remake them.
 
+The Wear OS watch app plays the same three cuts, copied byte for byte into
+`android/wear/src/main/res/raw` by `node scripts/wear-music.mjs --write` (run it after remaking
+them; `--check` and the Kotlin `MusicAssetsTest` fail while a copy differs).
+
 ## Bundled Audio Rights
 
-All 16 bundled `.m4a` tracks in `MouthLifeApp/Music/` (and the 3 trimmed Apple Watch copies in `MouthLifeWatch/Music/`) were created by the project owner under a paid commercial-use plan (Suno Premier, confirmed 2026-11-13) and remain all rights reserved (not covered by the repository's MIT source-code license; see the root [`README.md`](../../README.md)). Worth keeping outside this public repository: a receipt for the plan and the date each track was generated (Suno's library shows it).
+All 16 bundled `.m4a` tracks in `MouthLifeApp/Music/` (and the 3 trimmed Apple Watch copies in `MouthLifeWatch/Music/`, also shipped in the Wear OS app from `android/wear/src/main/res/raw/`) were created by the project owner under a paid commercial-use plan (Suno Premier, confirmed 2026-11-13) and remain all rights reserved (not covered by the repository's MIT source-code license; see the root [`README.md`](../../README.md)). Worth keeping outside this public repository: a receipt for the plan and the date each track was generated (Suno's library shows it).

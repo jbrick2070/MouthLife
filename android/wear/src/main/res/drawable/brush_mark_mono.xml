@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The brush mark in plain white (W4b): the complication's monochrome icon, its dimmed image and
+     the pickers' icon (a single-colour white picture, as Wear OS asks). The handle stops short of
+     the head so the two parts still read apart without colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M3.6,20.4L14.6,9.4"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.88"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M15.84,8.16L20.64,3.36"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="3.36"
+        android:strokeLineCap="round" />
+</vector>
