@@ -1544,7 +1544,9 @@ headless, read-only, worktree unchanged; one edit after: Japanese 歯磨き as t
 the owner: the current full description says "Nothing leaves your device", which the watch makes
 inexact; a replacement is suggested there.
 
-### For the owner: the privacy sentence and the Data safety answer (Q5, not decided here)
+### For the owner: the privacy sentence and the Data safety answer (Q5)
+
+**2026-12-11:** the owner approved the privacy sentence below; it is now in `public/privacy.html`, and the page's header names Windows and Wear OS. The Play Data safety answer must match it (option 1 below matches the sentence) and is picked on the day the form is filled in.
 
 `public/privacy.html` is **not** edited. What is true of Google's watch connection
 ([Data Layer overview](https://developer.android.com/training/wearables/data/overview), read

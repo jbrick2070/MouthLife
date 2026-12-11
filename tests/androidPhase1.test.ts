@@ -58,7 +58,7 @@ describe('Android Phase 1 Capacitor packaging & privacy invariants', () => {
     expect(hub).toContain("isNativeApp() ? '' : '<button type=\"button\" id=\"btn-download-json\"");
 
     const privacy = read('public/privacy.html');
-    expect(privacy).toContain('Applies to Web, iOS & Android builds');
+    expect(privacy).toContain('Applies to Web, Windows, iOS & Android builds');
   });
 
   it('enables media playback without user gesture and Range-safe local music serving in MainActivity', () => {
