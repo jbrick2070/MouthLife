@@ -17,6 +17,7 @@
 import { addingBrushTime, reminderTimeMs } from '../../config/brushDays';
 import * as diary from '../diagnostics/testDiary';
 import type { EventBus } from '../EventBus';
+import { isNativeApp } from '../nativePlatform';
 import { HabitBank, brushRewardDay } from './HabitBank';
 import type { SaveSystem } from './SaveSystem';
 import { ROOT_ERASE_ID, eraseIdOf, watchFullBrushTimes } from './watchLocal';
@@ -291,6 +292,9 @@ interface LockManagerLike {
 }
 
 function brushLocks(): LockManagerLike | null {
+  // Single-Activity native builds (Capacitor Android) have no sibling tabs sharing storage; skip
+  // async Web Locks so cold-start recovery settles synchronously before Home mounts.
+  if (isNativeApp()) return null;
   try {
     const locks = (globalThis.navigator as (Navigator & { locks?: LockManagerLike }) | undefined)?.locks;
     return locks && typeof locks.request === 'function' ? locks : null;
@@ -375,5 +379,9 @@ export function recoverPendingBrush(saveSys: SaveSystem, bus: EventBus, nowMs?: 
   } catch {
     // The browser refused to be asked: as without Web Locks.
   }
-  return Promise.resolve(payNote(saveSys, bus, nowMs));
+  try {
+    return Promise.resolve(payNote(saveSys, bus, nowMs));
+  } catch {
+    return Promise.resolve(null);
+  }
 }

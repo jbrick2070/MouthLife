@@ -5,7 +5,7 @@ import { WorldSession } from '../src/engine/sim/WorldSession';
 import { plaqueCityCartridge } from '../src/worlds/plaqueCityCartridge';
 import { SURGE_MAX } from '../src/config/gameConfig';
 
-describe('WorldSession — Plaque City Integration', () => {
+describe('WorldSession - Plaque City Integration', () => {
   it('bakes Plaque City, charges Surge, zaps bridges via Floss Zip, restores Commensal Sites, and seals all 3 districts', () => {
     const bus = new EventBus();
     const saveSys = new SaveSystem(bus);

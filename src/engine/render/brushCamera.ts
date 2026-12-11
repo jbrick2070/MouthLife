@@ -182,12 +182,15 @@ export const ARRIVAL_GYRO_LIFT_GAIN = 0.85;
 
 // ---------------------------------------------------------------- a city stage: from the south, never turns
 
-export const STAGE_HEIGHT_PORTRAIT = 24.0;
-export const STAGE_BACK_PORTRAIT = 16.0;
+export const STAGE_HEIGHT_PORTRAIT = 20.0;
+export const STAGE_BACK_PORTRAIT = 12.0;
 export const STAGE_HEIGHT_LANDSCAPE = 18.0;
 export const STAGE_BACK_LANDSCAPE = 12.2;
 export const STAGE_LOOK_Y = 0.6;
 export const STAGE_LOOK_AHEAD = -1.0;
+/** Upright: the camera stops following the ship this far from the north edge (z = 0, the skyline) and from the south edge (z = the stage's depth), so the tall picture never fills with the empty gum south of the stage. */
+export const STAGE_FOLLOW_NORTH_MARGIN = 10.0;
+export const STAGE_FOLLOW_SOUTH_MARGIN = 8.5;
 
 // ---------------------------------------------------------------- the score screen: circles the city stage
 
@@ -366,14 +369,14 @@ export function arrivalCamera(beat: number, yaw: number, portrait: boolean, para
 }
 
 /** A city stage, upright or sideways: south of the ship, looking down and a little ahead of it. */
-export function stageCamera(probeX: number, probeZ: number, portrait: boolean): CameraPose {
+export function stageCamera(probeX: number, probeZ: number, portrait: boolean, stageDepth = 32): CameraPose {
+  // Upright, the depth the camera follows is clamped (see STAGE_FOLLOW_NORTH_MARGIN).
+  const z = portrait
+    ? Math.min(Math.max(probeZ, STAGE_FOLLOW_NORTH_MARGIN), Math.max(STAGE_FOLLOW_NORTH_MARGIN, stageDepth - STAGE_FOLLOW_SOUTH_MARGIN))
+    : probeZ;
   return {
-    pos: vec3(
-      probeX,
-      portrait ? STAGE_HEIGHT_PORTRAIT : STAGE_HEIGHT_LANDSCAPE,
-      probeZ + (portrait ? STAGE_BACK_PORTRAIT : STAGE_BACK_LANDSCAPE)
-    ),
-    look: vec3(probeX, STAGE_LOOK_Y, probeZ + STAGE_LOOK_AHEAD),
+    pos: vec3(probeX, portrait ? STAGE_HEIGHT_PORTRAIT : STAGE_HEIGHT_LANDSCAPE, z + (portrait ? STAGE_BACK_PORTRAIT : STAGE_BACK_LANDSCAPE)),
+    look: vec3(probeX, STAGE_LOOK_Y, z + STAGE_LOOK_AHEAD),
   };
 }
 

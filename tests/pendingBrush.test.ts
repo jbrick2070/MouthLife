@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { Capacitor } from '@capacitor/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ClockController } from '../src/engine/ClockController';
 import { EventBus } from '../src/engine/EventBus';
@@ -44,6 +45,7 @@ const screens: BrushAlongOverlay[] = [];
 
 afterEach(() => {
   for (const screen of screens.splice(0)) screen.dispose();
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -950,6 +952,27 @@ describe('the next start pays what the last visit left', () => {
     d.screen().dispose(); // the screen goes
     await settle();
     expect(locks.held).toBeNull();
+  });
+
+  it('on native single-Activity builds, settles synchronously without async Web Locks', async () => {
+    vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true);
+    const locks = new FakeLocks();
+    const d = device({ locks });
+    d.stored.set(PENDING_BRUSH_KEY, JSON.stringify(note('native-sync-1', { brushedSec: 120, fullBrush: true })));
+    const promise = recoverPendingBrush(d.saveSys, d.bus);
+    // Settled immediately, before Home mounts and without awaiting a Web Locks callback.
+    expect(d.paid).toHaveLength(1);
+    expect(d.note()).toBeNull();
+    expect(locks.requests).toEqual([]);
+    expect(await promise).toMatchObject({ ionsAwarded: 50, stampAwarded: true });
+
+    // A throwing listener during sync native recovery resolves null instead of aborting bootstrap.
+    d.stored.set(PENDING_BRUSH_KEY, JSON.stringify(note('native-sync-throw', { brushedSec: 45, fullBrush: false })));
+    d.bus.on('pacer:complete', () => {
+      throw new Error('listener boom');
+    });
+    await expect(recoverPendingBrush(d.saveSys, d.bus)).resolves.toBeNull();
+    expect(d.note()).toBeNull();
   });
 
   it('main.ts pays it before Home is put up (source text)', () => {

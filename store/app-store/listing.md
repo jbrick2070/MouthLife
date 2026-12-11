@@ -6,9 +6,9 @@ Copy-paste ready for App Store Connect across **iOS, iPadOS, macOS, and watchOS*
 
 ## 1. App Information
 
-- **Name** (30 max — 9 chars):
+- **Name** (30 max - 9 chars):
   `MouthLife`
-- **Subtitle** (30 max — 27 chars):
+- **Subtitle** (30 max - 27 chars):
   `2-Min Brush Timer & 3D Game`
 - **Primary Category:** `Health & Fitness`
 - **Secondary Category:** `Games` ▸ `Family` (optional; note: leave **Made for Kids** unticked unless submitting specifically to the Kids Category)
@@ -46,13 +46,13 @@ A calm 2-minute brushing timer with guided flossing, an Apple Watch app, and a 3
 MouthLife turns daily brushing into a calm, rewarding routine.
 
 2-MINUTE BRUSHING TIMER
-• Follow a guided 2-minute brush across all four quarters of your mouth — outside, chewing, and inside surfaces — with a 3D mouth that matches what you see in the mirror.
+• Follow a guided 2-minute brush across all four quarters of your mouth (outside, chewing, and inside surfaces), with a 3D mouth that matches what you see in the mirror.
 • Works hands-free on the bathroom counter with any manual or electric toothbrush, guided by gentle chimes and minimal one-word voice cues.
 • Continue with a guided 45-second floss (pick or string) and an optional fluoride rinse for ages 6 and up. The rinse step is enabled by default and can be turned off in Settings. Both steps wait for a tap.
-• Stopped early? It still counts as a good try — with no scolding and no streaks to lose.
+• Stopped early? It still counts as a good try, with no scolding and no streaks to lose.
 
 3D TOOTH-CLEANING GAME
-• Pilot HYDRA-1, a tiny tooth-cleaning ship, across five cities — from Toronto, New Orleans, Tokyo, and Accra to Station Aurora in orbit.
+• Pilot HYDRA-1, a tiny tooth-cleaning ship, across five cities: from Toronto, New Orleans, Tokyo, and Accra to Station Aurora in orbit.
 • Scrub away plaque, floss tight gaps, wake helper germs, and seal zones with Fluoride Surge.
 • Every city you clean adds a bright white piece to Starlight Sparkle, a glowing tooth at the top of a crystal mountain.
 
@@ -64,7 +64,7 @@ BUILT FOR YOUR APPLE DEVICES
 • Works on iPhone, iPad, and Mac, with Home Screen and Lock Screen widgets for today’s brushes and your week at a glance.
 • Includes an Apple Watch app with wrist taps and Always On support so you can brush right from your wrist.
 • Optional morning and evening brush reminders, plus opt-in saving to Apple Health as Toothbrushing (MouthLife never reads data from Health).
-• Move progress between devices using a portable Sync Code — no account required.
+• Move progress between devices using a portable Sync Code, no account required.
 
 PRIVATE AND KIND BY DESIGN
 • Free with no ads, no accounts, no tracking, and no in-app purchases. Everything stays on your device.
@@ -116,7 +116,7 @@ All screenshots are already captured at exact App Store Connect dimensions from 
 
 - **Sign-in required:** Leave **unticked** (no accounts or login).
 - **Contact information:** Enter your first name, last name, phone number, and email directly in App Store Connect.
-- **Notes** (4000 max — 2201 chars, copy-paste block below):
+- **Notes** (4000 max - 2201 chars, copy-paste block below):
 
 ```text
 MouthLife requires no account, has no ads or in-app purchases, and works 100% offline.

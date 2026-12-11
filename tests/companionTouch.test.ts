@@ -14,7 +14,7 @@ const ANCHORS = [
   { x: 39, y: 2, z: 18 },
 ];
 
-describe('CompanionTouchSystem — touch-the-teeth Smooth Bask toy', () => {
+describe('CompanionTouchSystem, touch-the-teeth Smooth Bask toy', () => {
   it('plays rising glass-harp notes on smooth teeth and a squishy thud on fuzzy teeth', () => {
     const touch = new CompanionTouchSystem();
     const down = touch.registerTouch({ x: 30, y: 2, z: 22 }, 'down', 1.0, 96);

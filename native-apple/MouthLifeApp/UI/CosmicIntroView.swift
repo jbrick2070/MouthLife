@@ -33,7 +33,7 @@ public struct CosmicIntroView: View {
         ),
         BeatContent(
             kicker: "CRITICAL pH 5.5 • BIOPHYSICS PARADOX",
-            title: "Strong Against Force — Weak Against Acid",
+            title: "Strong Against Force - Weak Against Acid",
             body: "Even hard enamel melts when germs turn sugar into acid. Spit washes the acid away, and fluoride makes enamel much harder to melt.",
             mohsHighlight: false
         ),

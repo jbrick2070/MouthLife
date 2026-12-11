@@ -1,0 +1,1384 @@
+diff --git a/scripts/quest/smoke.mjs b/scripts/quest/smoke.mjs
+index a4c68ac..8d20068 100644
+--- a/scripts/quest/smoke.mjs
++++ b/scripts/quest/smoke.mjs
+@@ -128,12 +128,14 @@ function INSTALL_IWER() {
+ }
+ 
+ /** Opens a page that records every console error, page error and off-device request. */
+-async function openPage(browser, url, { injectIwer = false, still = false, spyLayer = false } = {}) {
++async function openPage(browser, url, { injectIwer = false, still = false, spyLayer = false, spyGl = false } = {}) {
+   // `still`: Reduce Motion, so the skyline rests and the shaders' motion clock stops (pictures repeat).
+   const ctx = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, serviceWorkers: 'block', reducedMotion: still ? 'reduce' : 'no-preference' });
+   const page = await ctx.newPage();
+   // Q3b: a spy on XRWebGLLayer, to see the framebuffer scale each session's layer is made with.
+   if (spyLayer) await page.addInitScript(SPY_XR_LAYER);
++  // G1.1: a spy on the WebGL2 context's program links and first texture uploads.
++  if (spyGl) await page.addInitScript(SPY_GL);
+   if (injectIwer) {
+     await page.addInitScript({ path: IWER_UMD });
+     await page.addInitScript(INSTALL_IWER);
+@@ -1673,7 +1675,7 @@ function checkBuildFiles(dir, { hookExpected }) {
+   check(`${BUILD.dir}/: made-up test city ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withTestCity.length > 0 : withTestCity.length === 0, withTestCity.join(' '));
+   check(`${BUILD.dir}/: test hook ${hookExpected ? 'present' : 'absent'}`, hookExpected ? withHook.length > 0 : withHook.length === 0, withHook.join(' '));
+   // What the hook drives (main.ts's TEST_HOOKS statements) goes with it.
+-  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade/;
++  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint|cabLivery|cabBezel|lampState|lampFlash|setSurge|haloFootprint|cabLamps|cabHalos|controlState|controlPoints|cabControls/;
+   const withTestOnly = files.filter((f) => testOnly.test(bytes[f] ?? ''));
+   check(
+     `${BUILD.dir}/: test-only code (hideFloss, throwFrame, throwOnce, frameLog, xrOccluded, holdSim, placeProbe, smartZipMouth) ${hookExpected ? 'present' : 'absent'}`,
+@@ -2250,6 +2252,7 @@ async function cabSealChecks(page, label) {
+   const lights0 = await seenLightPixels(page, zones);
+   check(`${label}: the dash and zones 1 and 2's skyline lights are in view from the cab`, segBoxes.every((b) => b.inView) && goalBox.inView && lights0[0].size >= 10 && lights0[1].size >= 10, `light pixels seen ${lights0.map((l) => l.size).join('/')} from (${POSE.x}, ${POSE.z}) heading ${POSE.heading.toFixed(2)}`);
+   const { png: beforeSeal, at: beforeAt } = await pinnedShot('cab-before-seal');
++  const flashesBefore = (await q2(page, () => window.__MOUTHLIFE_QUEST__.lampState)).flashes;
+   // Drive: back to the start, a Full sweep with the trigger held, held on the seal.
+   await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
+   await setHead(page, CAB_HEAD);
+@@ -2267,6 +2270,8 @@ async function cabSealChecks(page, label) {
+   await q2(page, () => window.__questDriver.stop());
+   const h1 = await sim(page);
+   const sealEvents = (await events(page)).filter((e) => e.type === 'district:sealed');
++  const flashesAfter = (await q2(page, () => window.__MOUTHLIFE_QUEST__.lampState)).flashes;
++  check(`${label}: the seal flashes the antenna star (G1.4)`, flashesAfter >= flashesBefore + 1, `flashes ${flashesBefore} -> ${flashesAfter}`);
+   check(`${label}: the cab's sweep seals zone 1`, sealed && sealEvents.length === 1 && sealEvents[0].payload.districtIdx === 0 && h1.sealed[0] && !h1.sealed[1], `${h1.simSec.toFixed(1)} s of sim time, ${((Date.now() - t0) / 1000).toFixed(0)} s of browser time`);
+   await setHead(page, { ...CAB_HEAD, pitch: -0.12 });
+   await seatAt(page, POSE.x, POSE.z, POSE.heading);
+@@ -2570,6 +2575,8 @@ async function cabHillChecks(page, label) {
+   await seatAt(page, 58, zs[steep], Math.PI / 2);
+   await xrFrames(page, 6);
+   await shoot(page, 'cab-aurora-hill');
++  const climb = await controlClearance(page);
++  check(`${label}: on the steepest climb, in both eyes the stick and the lever stay clear of every tuft, the contact patch and both cards (G1.5)`, climb.overlaps.length === 0 && climb.tufts > 0, climb.overlaps.length ? climb.overlaps.join('; ') : `${climb.tested} pairs over ${climb.tufts} tufts`);
+   const hs = await cabState(page);
+   const seat = hs.cab.seatEye;
+   const ground = [];
+@@ -2587,9 +2594,9 @@ async function cabHillChecks(page, label) {
+   const inView = ground.map((_g, i) => i).filter((i) => Math.abs(gNdc[i].x) < 0.95 && Math.abs(gNdc[i].y) < 0.95 && gNdc[i].z > -1 && gNdc[i].z < 1);
+   const byCab = inView.filter((i) => gHits[i]?.cab);
+   const seen = inView.filter((i) => !gHits[i]);
+-  // Only the parts out in front (the nose, the boom and the brush head's collar, and the dash's shelf
+-  // and sill below the view) may stand in front of the street; never a floor round the seat.
+-  const FRONT = ['cab-nose', 'cab-boom', 'cab-collar', 'cab-spool', 'cab-dash', 'cab-dash-trim', 'cab-sill', 'cab-sill-trim'];
++  // Only the parts out in front (the nose, the boom and the brush head's collar, the dash's shelf and
++  // binnacle, and the sill below the view) may stand in front of the street; never a floor round the seat.
++  const FRONT = ['cab-nose', 'cab-boom', 'cab-collar', 'cab-spool', 'cab-dash', 'cab-dash-trim', 'cab-grip', 'cab-sill', 'cab-sill-trim', 'cab-binnacle', 'cab-bezel', 'cab-rivet', 'cab-binnacle-strut', 'cab-gauge-hood', 'cab-headlamp', 'cab-headlamp-arm', 'cab-lamp-lenses', 'cab-stick', 'cab-lever', 'cab-stick-boot', 'cab-lever-boot'];
+   const cabNames = [...new Set(byCab.map((i) => gHits[i].name))];
+   check(
+     `${label}: on Aurora's hill, parked on the steepest climb: no floor in the cab, the street ahead and to the sides seen`,
+@@ -2805,6 +2812,9 @@ async function cabDashTextChecks(page, label) {
+ 
+ /** The draw budget measured in the Q3b rounds (printed at the end of a run). */
+ const budgetRows = [];
++/** G1.1: each prewarm tour's program counts and steps, and what the XR draw had bound (MSAA). */
++const prewarmReport = [];
++const msaaReport = [];
+ 
+ /** A screenshot's pixels in Node: RGBA bytes, row by row. */
+ async function rgba(page, png) {
+@@ -3007,7 +3017,7 @@ async function cabCullingChecks(page, label) {
+   check(`${label}: both eyes drawn side by side for the comparison`, darkHalves === 0, `${darkHalves} dark halves`);
+   check(`${label}: a frozen frame draws the same twice (max change ${repeat})`, repeat === 0, `max channel-sum change ${repeat}`);
+   check(`${label}: along a driven Full sweep, culled and unculled pictures match in both eyes, at four headings (the unculled picture unculls the mounds and colony rings too)`, worst === 0 && selfUnculled, `max channel-sum change ${worst}; ${notes.join('; ')}`);
+-  check(`${label}: the comparison had mounds and colony rings by the frustum's sides (where a stale bound would show)`, edgeMounds >= 20 && edgeRings >= 1, `${edgeMounds} mound and ${edgeRings} ring placements by an edge over 12 frames`);
++  check(`${label}: the comparison had mounds and colony rings by the frustum's sides (where a stale bound would show)`, edgeMounds >= 20 && edgeRings >= 6, `${edgeMounds} mound and ${edgeRings} ring placements by an edge over 12 frames`);
+   check(`${label}: culling skips draws (turned left, fewer draw calls culled than unculled)`, savedCalls > 0, `up to ${savedCalls} draw calls fewer`);
+   // Y to the table: nothing culled there, and no cab-only layers; Y back: culled again.
+   await press(page, 'left', 'y-button');
+@@ -3066,6 +3076,16 @@ async function cabGraphicsChecks(page, label) {
+   const inits = await page.evaluate(() => window.__q3bLayerInits ?? null);
+   const g = await q2(page, () => window.__MOUTHLIFE_QUEST__.graphicsSettings);
+   check(`${label}: the session's layer was made at the framebuffer scale chosen before it (0.9, not the default)`, Array.isArray(inits) && inits.length >= 1 && inits[inits.length - 1].framebufferScaleFactor === 0.9, JSON.stringify(inits));
++  // G1.1: MSAA. three.js asks for it (the context's antialias on the base layer path, a 4-sample target
++  // on the projection layer path); what the eyes are drawn into is read during one XR draw.
++  await q2(page, () => window.__MOUTHLIFE_QUEST__.readMsaa());
++  await xrFrames(page, 3);
++  const msaa = await q2(page, () => window.__MOUTHLIFE_QUEST__.xrMsaa);
++  const askedAa = msaa && msaa.contextAntialias === true && (msaa.path === 'projection layer' || (inits?.length && inits[inits.length - 1].antialias !== false && msaa.layerAntialias === true));
++  const seenSamples = msaa ? msaa.samples : 0;
++  const msaaText = msaa ? `${msaa.path}, context antialias ${msaa.contextAntialias}, layer antialias ${msaa.layerAntialias}, drawn into ${msaa.framebuffer} with SAMPLES ${msaa.samples}: ${seenSamples >= 4 ? `${seenSamples} samples seen during the XR draw` : 'MSAA configured, effective samples unverified under IWER'}` : 'not read';
++  msaaReport.push({ label, text: msaaText });
++  check(`${label}: MSAA asked for on the session's layer path (effective samples reported, not passed on)`, Boolean(askedAa), msaaText);
+   check(`${label}: high fixed foveation handed to three.js, the cab drawn at detail 1`, g.foveation === 1 && g.xrFoveation === 1 && g.detail === 1 && g.detailDrawn === 1, JSON.stringify(g));
+   await q2(page, () => window.__MOUTHLIFE_QUEST__.setComfort({ detail: 2 }));
+   await xrFrames(page, 3);
+@@ -3120,9 +3140,13 @@ async function fadeBatchesAt5m(page, label, names) {
+     // Acid pools are dropped by germs as they roam (one each 7 s at most): the sim runs until one lies.
+     if (name === 'acidPoolInst' && (await q2(page, (n) => window.__MOUTHLIFE_QUEST__.entitySpots(n), name)).length === 0) {
+       await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
+-      await until(async () => (await q2(page, (n) => window.__MOUTHLIFE_QUEST__.entitySpots(n), name)).length > 0, 40000);
++      const lay = await until(async () => (await q2(page, (n) => window.__MOUTHLIFE_QUEST__.entitySpots(n), name)).length > 0, 40000);
+       await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
+       await xrFrames(page, 3);
++      if (!lay) {
++        out.push({ name, what: FADE_BATCH_WHAT[name], ok: false, detail: 'no acid pool was laid in 40 s of running sim' });
++        continue;
++      }
+     }
+     const spots = await q2(page, (n) => window.__MOUTHLIFE_QUEST__.entitySpots(n), name);
+     if (spots.length === 0) {
+@@ -3174,7 +3198,8 @@ async function fadeBatchesAt5m(page, label, names) {
+ /**
+  * The ragged edge: the on-minus-off edge series must spread at least this far about its median (px).
+  * Measured 1.33 px in three runs with the warp capped at 0.12 (the frame is frozen and the pose fixed, so
+- * it repeats); with no warp it is 0 by construction. 0.5 px leaves a margin of more than 2.5x.
++ * it repeats). With no warp it would be near 0, not exactly 0: the grain and the rim colour still nudge
++ * the colour-threshold edge a little. 0.5 px leaves a margin of more than 2.5x.
+  */
+ const RAGGED_MIN_PX = 0.5;
+ /**
+@@ -3204,7 +3229,6 @@ async function cabStreetChecks(page, label) {
+   await setHead(page, CAB_HEAD);
+   await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
+   await xrFrames(page, 4);
+-  budgetRows.push({ pose: 'parked at spawn', ...(await budgetNow(page)) });
+   await shoot(page, 'q3b-cab-parked-toronto');
+ 
+   // ---- The far field: the street patch changes nothing 14 m and further out (patch on and off, one frozen frame) ----
+@@ -3510,11 +3534,15 @@ async function cabStreetChecks(page, label) {
+   // Each batch the near fade patches per fragment (closeUp.ts): one instance looked at from 5 m on a side
+   // whose line to it meets nothing else, the batch hidden and shown on one frozen frame; the instance must
+   // change the picture round its own pixel. Batches the city does not have are reported, not failed.
++  // Toronto always has colony crystals and germs (whose acid pools are waited for), so the check can't
++  // pass on an empty street: the colony crystal must be there, and at least four batches checked.
+   const fadeSeen = await fadeBatchesAt5m(page, label, ['siteInst', 'acidPoolInst', 'bridgeInst', 'sucroseInst', 'springInst', 'beaconInst']);
+   for (const r of fadeSeen) {
+     if (r.absent) console.log(`      (${label}: no ${r.name} in this city)`);
+     else check(`${label}: near fade: a ${r.what} 5 m out is drawn (hiding its batch changes the picture round it)`, r.ok, r.detail);
+   }
++  const fadeChecked = fadeSeen.filter((r) => !r.absent);
++  check(`${label}: near fade: the colony crystals are on the street, and at least 4 batches were checked`, fadeChecked.some((r) => r.name === 'siteInst') && fadeChecked.length >= 4, `checked: ${fadeChecked.map((r) => r.name).join(', ') || 'none'}; absent: ${fadeSeen.filter((r) => r.absent).map((r) => r.name).join(', ') || 'none'}`);
+ 
+   // ---- Foam at Full; budget 2 (driving at Full) and 3 (a disclose with foam) ----
+   await q2(page, () => {
+@@ -3528,11 +3556,9 @@ async function cabStreetChecks(page, label) {
+     window.__MOUTHLIFE_QUEST__.holdSim(false);
+   }, { cart });
+   await page.waitForTimeout(1500);
+-  budgetRows.push({ pose: 'driving at Full', ...(await budgetNow(page)) });
+   await shoot(page, 'q3b-foam-scrubbing-full');
+   await press(page, 'left', 'x-button');
+   await page.waitForTimeout(250);
+-  budgetRows.push({ pose: 'a disclose with foam', ...(await budgetNow(page)) });
+   release = await freezeFrame(page);
+   await q2(page, () => window.__questDriver.stop());
+   const sparks = await q2(page, () => window.__MOUTHLIFE_QUEST__.liveSparks());
+@@ -3543,37 +3569,72 @@ async function cabStreetChecks(page, label) {
+   // pinned moment. The side to look from is one whose line to the spark meets nothing solid at 3 m.
+   const foam = sparks.filter((p) => p.size >= 0.5 && p.y > eyeF.y - 1.2);
+   const clearance = (p) => Math.min(Infinity, ...sparks.filter((o) => o !== p).map((o) => Math.hypot(o.x - p.x, o.y - p.y, o.z - p.z)));
+-  const pick = foam.sort((a, b) => clearance(b) - clearance(a))[0];
+-  if (pick && sparks.length >= 5) {
++  // Candidates, the most isolated first. A spark can be boxed in (under the cab, by a colony, against a
++  // slope), so each is tried from eight bearings, level and from 30° above, until the lines from 3 m to
++  // its middle and round its disc meet nothing solid; the next candidate is tried if none does.
++  const candidates = foam.sort((a, b) => clearance(b) - clearance(a)).slice(0, 6);
++  if (candidates.length > 0 && sparks.length >= 5) {
+     // The head leaves the seat to look at one spark: the lean fade would black the view, so it is left out.
+-    await q2(page, () => window.__MOUTHLIFE_QUEST__.hideOverlay(true));
+-    await q2(page, (slot) => window.__MOUTHLIFE_QUEST__.soloSpark(slot), pick.slot);
++    // The dash cards float over everything (no depth test), and a line through a card's face passes its
++    // frame without meeting anything solid: from out of the seat a card can stand over the spark. They
++    // are left out of every picture here, so the spark is judged on the spark.
++    await q2(page, () => {
++      window.__MOUTHLIFE_QUEST__.hideOverlay(true);
++      window.__MOUTHLIFE_QUEST__.hideLayer('dash', true);
++    });
+     const fwd = (await cabState(page)).cab.forward;
+-    const refP = await q2(page, (p) => window.__MOUTHLIFE_QUEST__.refFromCartridge(p), pick);
++    let pick = null;
++    let refP = null;
+     const headAt = async (dir, dist) => {
+-      const head = { x: pick.x + dir.x * dist, y: pick.y, z: pick.z + dir.z * dist };
++      const head = { x: pick.x + dir.x * dist, y: pick.y + dir.y * dist, z: pick.z + dir.z * dist };
+       const ref = await q2(page, (p) => window.__MOUTHLIFE_QUEST__.refFromCartridge(p), head);
+       const d = { x: refP.x - ref.x, y: refP.y - ref.y, z: refP.z - ref.z };
+       await setHead(page, { x: ref.x, y: ref.y, z: ref.z, yaw: Math.atan2(-d.x, -d.z), pitch: Math.atan2(d.y, Math.hypot(d.x, d.z)) }, 4);
+     };
++    // Bearings round the cab's forward, side-on first (the cab's own furniture is ahead and behind).
++    const bearings = [90, -90, 45, -45, 135, -135, 180, 0].map((deg) => Math.atan2(fwd.z, fwd.x) + (deg * Math.PI) / 180);
++    const dirs = [];
++    for (const up of [0, Math.PI / 6]) for (const b of bearings) dirs.push({ x: Math.cos(b) * Math.cos(up), y: Math.sin(up), z: Math.sin(b) * Math.cos(up) });
+     let dir = null;
+-    for (const cand of [{ x: -fwd.z, z: fwd.x }, { x: fwd.z, z: -fwd.x }, { x: -fwd.x, z: -fwd.z }, { x: fwd.x, z: fwd.z }]) {
+-      await headAt(cand, 3);
+-      const [hit] = await q2(page, (p) => window.__MOUTHLIFE_QUEST__.xrFirstHit(p, 0), [pick]);
+-      if (hit === null) {
+-        dir = cand;
+-        break;
++    let tried = 0;
++    for (const cand of candidates) {
++      pick = cand;
++      refP = await q2(page, (p) => window.__MOUTHLIFE_QUEST__.refFromCartridge(p), pick);
++      for (const d of dirs) {
++        tried++;
++        await headAt(d, 3);
++        // The whole spark, not only its middle, must be in the clear: with its middle in the open, most of
++        // a 4 px dot can still be behind an edge (the street, a rail of the cab), and then it barely
++        // changes the picture from 3 m. Its middle and four points round it, across the line of sight,
++        // inside its disc (the spark is an icosahedron of radius 0.22 × size at birth, shrinking with age).
++        const len = Math.hypot(d.z, d.x) || 1;
++        const R = { x: -d.z / len, y: 0, z: d.x / len };
++        const U = { x: d.y * R.z - d.z * R.y, y: d.z * R.x - d.x * R.z, z: d.x * R.y - d.y * R.x };
++        const r = pick.size * 0.15;
++        const disc = [pick, ...[R, U].flatMap((v) => [1, -1].map((k) => ({ x: pick.x + v.x * r * k, y: pick.y + v.y * r * k, z: pick.z + v.z * r * k })))];
++        const hits = await q2(page, (p) => window.__MOUTHLIFE_QUEST__.xrFirstHit(p, 0), disc);
++        if (hits.every((h) => h === null)) {
++          dir = d;
++          break;
++        }
+       }
++      if (dir) break;
+     }
++    if (dir) await q2(page, (slot) => window.__MOUTHLIFE_QUEST__.soloSpark(slot), pick.slot);
+     const lookFrom = async (dist, unfaded = false) => {
+       await headAt(dir, dist);
+       const [px] = await eyePx(page, [pick]);
+       const tag = `${dist}m${unfaded ? '-unfaded' : ''}`;
++      let shown;
++      let hidden;
+       if (unfaded) await q2(page, () => window.__MOUTHLIFE_QUEST__.sparkNearFade(false));
+-      const shown = await shotAfter(page, `q3b-spark-${tag}`);
+-      const hidden = await shotAfter(page, `q3b-spark-${tag}-hidden`, () => window.__MOUTHLIFE_QUEST__.hideLayer('sparks', true));
+-      await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('sparks', false));
+-      if (unfaded) await q2(page, () => window.__MOUTHLIFE_QUEST__.sparkNearFade(true));
++      try {
++        shown = await shotAfter(page, `q3b-spark-${tag}`);
++        hidden = await shotAfter(page, `q3b-spark-${tag}-hidden`, () => window.__MOUTHLIFE_QUEST__.hideLayer('sparks', true));
++      } finally {
++        await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('sparks', false));
++        if (unfaded) await q2(page, () => window.__MOUTHLIFE_QUEST__.sparkNearFade(true));
++      }
+       const d = diffIn(shown, hidden, wholeOf(shown), 1);
+       // Its change at its own pixel box, and anywhere in the picture (only it differs between the two).
+       return { at: diffIn(shown, hidden, box(px, dist < 1 ? 8 : 3), 1).max, anywhere: d.max, px };
+@@ -3586,61 +3647,95 @@ async function cabStreetChecks(page, label) {
+       // 3 m picture it was not steady: there the spark is a dot of about 4 px, so its peak change is a
+       // blend with the pixels round it, 55 to 209 over runs, and a third of that a moving bar.)
+       const at05Off = await lookFrom(0.5, true);
+-      check(`${label}: foam: one spark drawn alone, 3 m off, is seen; within 1 m of the eye it is faded (0.5 m: under a third of its change there with the near fade off, anywhere in the picture)`, at3.at >= 30 && at05Off.anywhere >= 30 && at05.anywhere <= at05Off.anywhere / 3, `max change at its pixel: 3 m ${at3.at}, 1 m ${at1.at}, 0.5 m ${at05.at}, 0.5 m with no near fade ${at05Off.at} (anywhere: ${at3.anywhere}, ${at1.anywhere}, ${at05.anywhere}, ${at05Off.anywhere}); spark size ${pick.size.toFixed(2)}, ${sparks.length} sparks live, looked at from ${dir.x.toFixed(2)},${dir.z.toFixed(2)}`);
+-    } else check(`${label}: foam: a clear line to one spark from 3 m on some side`, false, JSON.stringify(pick));
++      check(`${label}: foam: one spark drawn alone, 3 m off, is seen; within 1 m of the eye it is faded (0.5 m: under a third of its change there with the near fade off, anywhere in the picture)`, at3.at >= 30 && at05Off.anywhere >= 30 && at05.anywhere <= at05Off.anywhere / 3, `max change at its pixel: 3 m ${at3.at}, 1 m ${at1.at}, 0.5 m ${at05.at}, 0.5 m with no near fade ${at05Off.at} (anywhere: ${at3.anywhere}, ${at1.anywhere}, ${at05.anywhere}, ${at05Off.anywhere}); spark size ${pick.size.toFixed(2)}, ${sparks.length} sparks live, candidate ${candidates.indexOf(pick) + 1} of ${candidates.length}, looked at from ${dir.x.toFixed(2)},${dir.y.toFixed(2)},${dir.z.toFixed(2)} (${tried} lines tried)`);
++    } else check(`${label}: foam: a clear line from 3 m to one of the ${candidates.length} most isolated foam sparks, from some side`, false, `${tried} lines tried; ${JSON.stringify(candidates)}`);
+     await q2(page, () => window.__MOUTHLIFE_QUEST__.soloSpark(null));
+-  } else check(`${label}: sparks live while scrubbing at Full`, false, `${sparks.length} sparks`);
+-  await q2(page, () => window.__MOUTHLIFE_QUEST__.hideOverlay(false));
++  } else check(`${label}: sparks live while scrubbing at Full`, false, `${sparks.length} sparks, ${foam.length} foam`);
++  await q2(page, () => {
++    window.__MOUTHLIFE_QUEST__.hideOverlay(false);
++    window.__MOUTHLIFE_QUEST__.hideLayer('dash', false);
++  });
+   await setHead(page, CAB_HEAD);
+   await release();
+   await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
+ 
+   // ---- The bristles from the seat: tufts, taller than wide on screen, and drawn ----
++  // HYDRA-1 bobs 8 cm on its hover (sin 6.5 t) and the tufts swing with the visual clock: unpinned, the
++  // part of each tuft above the street changed from run to run (height/width 1.6 to 4.2), and at the low
++  // point of the bob a back tuft could sink behind the front ones. The clock is pinned at a moment where
++  // the hover is at its rest height, so the pose is the same every run.
+   await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
+   await xrFrames(page, 4);
+   release = await freezeFrame(page);
+-  // Read while frozen: the tufts sway, so their points must be the drawn frame's.
++  const tuftNow = await q2(page, () => window.__MOUTHLIFE_QUEST__.pinVisualClock(null));
++  const tuftMoment = (Math.ceil((tuftNow + 60) * 6.5 / (2 * Math.PI)) * 2 * Math.PI) / 6.5;
++  await q2(page, (t) => window.__MOUTHLIFE_QUEST__.pinVisualClock(t), tuftMoment);
++  // The dash cards float over everything (no depth test): left out of every picture here, so a tuft is
++  // judged on whether the tufts themselves draw.
++  await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('dash', true));
++  await xrFrames(page, 3);
++  // Read while pinned: the tufts sway, so their points must be the drawn frame's.
+   const tufts = await q2(page, () => window.__MOUTHLIFE_QUEST__.tuftPoints());
+   const tuftPng = await shotAfter(page, 'q3b-tufts');
+-  const noTufts = await shotAfter(page, 'q3b-tufts-hidden', () => window.__MOUTHLIFE_QUEST__.hideLayer('tufts', true));
+-  await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('tufts', false));
+-  await release();
+   let tall = 0;
+   let lit = 0;
++  let open = 0;
++  const unlit = [];
+   const ratios = [];
+-  for (const t0 of tufts) {
+-    // A tuft's foot hangs into the enamel (the brush pressed onto it): measure the part above the ground.
+-    // The ground height g under its root cuts it at k (0..0.9 of the way from root to tip), so the 1.5x
+-    // below is for the visible part, from the ground to the tip, not for the whole tuft's geometry
+-    // (which is taller still: its hidden foot is not counted).
+-    const g = (await surface(page, t0.root.x, t0.root.z)).y;
+-    const k = Math.max(0, Math.min(0.9, (g - t0.root.y) / (t0.tip.y - t0.root.y)));
+-    // Its width where it is measured, halfway up the part above the ground (the tuft tapers to its tip).
+-    const radius = t0.radius + (t0.tipRadius - t0.radius) * ((k + 1) / 2);
+-    const t = { ...t0, radius, root: { x: t0.root.x + (t0.tip.x - t0.root.x) * k, y: t0.root.y + (t0.tip.y - t0.root.y) * k, z: t0.root.z + (t0.tip.z - t0.root.z) * k } };
+-    const mid = { x: (t.root.x + t.tip.x) / 2, y: (t.root.y + t.tip.y) / 2, z: (t.root.z + t.tip.z) / 2 };
+-    const eyeT = (await bothEyes(page, [mid]))[0].eye;
+-    const v = { x: mid.x - eyeT.x, z: mid.z - eyeT.z };
+-    const vl = Math.hypot(v.x, v.z) || 1;
+-    const side = { x: (-v.z / vl) * t.radius, z: (v.x / vl) * t.radius };
+-    const [r, tip, a, b] = await eyePx(page, [t.root, t.tip, { x: mid.x - side.x, y: mid.y, z: mid.z - side.z }, { x: mid.x + side.x, y: mid.y, z: mid.z + side.z }]);
+-    const h = Math.hypot(tip.x - r.x, tip.y - r.y);
+-    const w = Math.hypot(b.x - a.x, b.y - a.y);
+-    ratios.push(h / w);
+-    if (h / w >= 1.5) tall++;
+-    // Drawn: hiding the tufts changes the picture inside its silhouette's box (the brush's handle stands
+-    // in front of the middle column's centres, so not just at the middle).
+-    const xs = [r.x, tip.x, a.x, b.x];
+-    const ys = [r.y, tip.y];
+-    if (diffIn(tuftPng, noTufts, { x0: Math.round(Math.min(...xs)), x1: Math.round(Math.max(...xs)), y0: Math.round(Math.min(...ys)), y1: Math.round(Math.max(...ys)) }, 20).count >= 5) lit++;
++  try {
++    for (let i = 0; i < tufts.length; i++) {
++      const t0 = tufts[i];
++      // A tuft's foot hangs into the enamel (the brush pressed onto it): measure the part above the ground.
++      // The ground height g under its root cuts it at k (0..0.9 of the way from root to tip), so the 1.5x
++      // below is for the visible part, from the ground to the tip, not for the whole tuft's geometry
++      // (which is taller still: its hidden foot is not counted).
++      const g = (await surface(page, t0.root.x, t0.root.z)).y;
++      const k = Math.max(0, Math.min(0.9, (g - t0.root.y) / (t0.tip.y - t0.root.y)));
++      // Its width where it is measured, halfway up the part above the ground (the tuft tapers to its tip).
++      const radius = t0.radius + (t0.tipRadius - t0.radius) * ((k + 1) / 2);
++      const t = { ...t0, radius, root: { x: t0.root.x + (t0.tip.x - t0.root.x) * k, y: t0.root.y + (t0.tip.y - t0.root.y) * k, z: t0.root.z + (t0.tip.z - t0.root.z) * k } };
++      const mid = { x: (t.root.x + t.tip.x) / 2, y: (t.root.y + t.tip.y) / 2, z: (t.root.z + t.tip.z) / 2 };
++      const eyeT = (await bothEyes(page, [mid]))[0].eye;
++      const v = { x: mid.x - eyeT.x, z: mid.z - eyeT.z };
++      const vl = Math.hypot(v.x, v.z) || 1;
++      const side = { x: (-v.z / vl) * t.radius, z: (v.x / vl) * t.radius };
++      const [r, tip, a, b] = await eyePx(page, [t.root, t.tip, { x: mid.x - side.x, y: mid.y, z: mid.z - side.z }, { x: mid.x + side.x, y: mid.y, z: mid.z + side.z }]);
++      const h = Math.hypot(tip.x - r.x, tip.y - r.y);
++      const w = Math.hypot(b.x - a.x, b.y - a.y);
++      ratios.push(h / w);
++      if (h / w >= 1.5) tall++;
++      // Open to the eye: some point up its visible axis is on screen and the first thing the eye's ray
++      // meets there is this tuft's own near side (within its width), not another tuft, the handle or the
++      // street. A tuft wholly behind others is not counted either way.
++      const axis = [0.15, 0.35, 0.55, 0.75, 0.95].map((f) => ({ x: t.root.x + (t.tip.x - t.root.x) * f, y: t.root.y + (t.tip.y - t.root.y) * f, z: t.root.z + (t.tip.z - t.root.z) * f }));
++      const axisPx = await eyePx(page, axis);
++      const hits = await q2(page, (p) => window.__MOUTHLIFE_QUEST__.xrFirstHit(p, 0), axis);
++      const seenAt = axis.filter((_p, j) => axisPx[j].inView && (hits[j] === null || hits[j].gap <= t.radius * 1.8));
++      if (seenAt.length === 0) continue;
++      open++;
++      // Drawn: this one tuft left out of the same pinned frame changes the picture inside its silhouette's box.
++      const without = await shotAfter(page, `q3b-tuft-${i}-hidden`, (j) => window.__MOUTHLIFE_QUEST__.hideTuft(j), i);
++      await q2(page, () => window.__MOUTHLIFE_QUEST__.hideTuft(null));
++      const xs = [r.x, tip.x, a.x, b.x];
++      const ys = [r.y, tip.y];
++      const changed = diffIn(tuftPng, without, { x0: Math.round(Math.min(...xs)), x1: Math.round(Math.max(...xs)), y0: Math.round(Math.min(...ys)), y1: Math.round(Math.max(...ys)) }, 20).count;
++      if (changed >= 5) lit++;
++      else unlit.push(`${i} (${changed} px, ${seenAt.length} open points)`);
++    }
++  } finally {
++    await q2(page, () => {
++      window.__MOUTHLIFE_QUEST__.hideTuft(null);
++      window.__MOUTHLIFE_QUEST__.hideLayer('dash', false);
++    });
++    await release();
+   }
+-  check(`${label}: from the seat the bristles are tufts: each silhouette (above the ground) at least 1.5 times as tall as wide, and drawn`, tufts.length >= 8 && tall === tufts.length && lit === tufts.length, `${tall}/${tufts.length} tall (height/width ${Math.min(...ratios).toFixed(1)}-${Math.max(...ratios).toFixed(1)}), ${lit} change the picture in their silhouette box when hidden`);
++  check(`${label}: from the seat the bristles are tufts: each silhouette (above the ground) at least 1.5 times as tall as wide`, tufts.length >= 8 && tall === tufts.length, `${tall}/${tufts.length} tall (height/width ${Math.min(...ratios).toFixed(1)}-${Math.max(...ratios).toFixed(1)}), clock pinned at hover rest`);
++  check(`${label}: from the seat every tuft open to the eye is drawn (left out alone, it changes the picture in its silhouette box), and at least 12 are open`, open >= 12 && lit === open, `${lit}/${open} open tufts drawn (${tufts.length - open} wholly behind others or off screen)${unlit.length ? `; not drawn: ${unlit.join(', ')}` : ''}`);
+ 
+   // ---- The skyline from the board's middle, facing north: 25-40° high on screen, the tower north ----
+   await setHead(page, { ...CAB_HEAD, pitch: 0.3 });
+   await seatAt(page, 32, 16, -Math.PI / 2);
+   await xrFrames(page, 4);
+-  budgetRows.push({ pose: 'facing the skyline', ...(await budgetNow(page)) });
+   const sky = await skylineFromSeat(page, 'q3b-skyline-north-toronto');
+   check(`${label}: the solid skyline stands 25-40° high on screen from the board's middle (80th percentile of its top, 80° facing north)`, sky.p80 >= 25 && sky.p80 <= 40 && sky.columns >= 30, `${sky.p80.toFixed(1)}° over ${sky.columns} bearings (highest ${sky.top.el.toFixed(1)}° at ${sky.top.az}°)`);
+   check(`${label}: Toronto's tower (the skyline's highest point on screen) stands north, within 20°`, Math.abs(sky.top.az) <= 20, `highest at bearing ${sky.top.az}°`);
+@@ -3906,6 +4001,900 @@ async function cabCityLookChecks(page, label) {
+   await xrFrames(page, 6);
+ }
+ 
++// ---- G1: the draw budget, pinned ----
++
++/** The stereo budget every hook-enabled run must keep (docs/quest-cockpit.md's Q5 budget, as a stereo total). */
++const BUDGET_MAX = { calls: 120, triangles: 250000 };
++/** The four budget poses, in the order printed. */
++const BUDGET_POSES = ['parked at spawn', 'driving at Full', 'a disclose with foam', 'facing the skyline'];
++/** Where the two driving rows are read from: the cab placed here once its frame is frozen (Toronto, east). */
++const BUDGET_DRIVE_POSE = { x: 10.5, z: 16, heading: 0 };
++
++/** Holds the sim and the effects, pins the render clock where it is, seats the cab, draws a few frames. */
++async function pinnedPose(page, head, pose) {
++  await q2(page, () => {
++    const q = window.__MOUTHLIFE_QUEST__;
++    q.holdSim(true);
++    q.holdVisuals(true);
++    q.pinVisualClock(q.pinVisualClock(null));
++  });
++  await setHead(page, head, 0);
++  await seatAt(page, pose.x, pose.z, pose.heading);
++  await xrFrames(page, 4);
++}
++
++async function budgetRow(page, pose) {
++  const b = await budgetNow(page);
++  const m = await q2(page, () => window.__MOUTHLIFE_QUEST__.moundState.count);
++  budgetRows.push({ pose, ...b, mounds: m });
++}
++
++async function unpin(page) {
++  await q2(page, () => {
++    const q = window.__MOUTHLIFE_QUEST__;
++    q.holdVisuals(false);
++    q.pinVisualClock(null);
++  });
++}
++
++/**
++ * The four budget rows, each read with the cab placed by placeCab, the sim held and the render clock
++ * pinned: parked on Toronto's start; after 1.5 s of a Full scrubbing sweep (its foam and the vignette
++ * frozen as they were, the cab placed at BUDGET_DRIVE_POSE); the same a moment after a Disclose; and
++ * facing the skyline from the board's middle. Each row also records the mounds drawn.
++ */
++async function budgetChecks(page, label) {
++  await page.evaluate(driverSource());
++  const cart = await autopilotCartridge(page);
++  await q2(page, () => {
++    window.__MOUTHLIFE_QUEST__.holdSim(true);
++    window.__MOUTHLIFE_QUEST__.restartRun();
++  });
++  await xrFrames(page, 6);
++  await pinnedPose(page, CAB_HEAD, { ...TORONTO_START, heading: 0 });
++  await budgetRow(page, BUDGET_POSES[0]);
++  await unpin(page);
++  await q2(page, ({ cart }) => {
++    window.__questDriver.sweep(cart, 0, { scrub: true, full: true });
++    window.__MOUTHLIFE_QUEST__.holdSim(false);
++  }, { cart });
++  await page.waitForTimeout(1500);
++  await pinnedPose(page, CAB_HEAD, BUDGET_DRIVE_POSE);
++  await budgetRow(page, BUDGET_POSES[1]);
++  await unpin(page);
++  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
++  await press(page, 'left', 'x-button');
++  await page.waitForTimeout(250);
++  await pinnedPose(page, CAB_HEAD, BUDGET_DRIVE_POSE);
++  await budgetRow(page, BUDGET_POSES[2]);
++  await q2(page, () => window.__questDriver.stop());
++  await unpin(page);
++  await pinnedPose(page, { ...CAB_HEAD, pitch: 0.3 }, { x: 32, z: 16, heading: -Math.PI / 2 });
++  await budgetRow(page, BUDGET_POSES[3]);
++  await unpin(page);
++  await setHead(page, CAB_HEAD);
++  await q2(page, () => {
++    window.__MOUTHLIFE_QUEST__.holdSim(true);
++    window.__MOUTHLIFE_QUEST__.restartRun();
++  });
++  await xrFrames(page, 6);
++  console.log(`      (${label}: ${budgetRows.length} budget rows read, pinned)`);
++}
++
++/**
++ * The G1 seat pictures (--only shots, with --shots): the same poses before and after the sprint, each
++ * on a frozen frame. Only hooks that existed before G1 are used, so the start head can take them too.
++ */
++async function g1Shots(page) {
++  const fresh = async (city) => {
++    if ((await q2(page, () => window.__MOUTHLIFE_QUEST__.cityId)) !== city) {
++      await pickCity(page, city);
++      await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.cityId)) === city, 5000);
++    }
++    await q2(page, () => {
++      window.__MOUTHLIFE_QUEST__.holdSim(true);
++      window.__MOUTHLIFE_QUEST__.restartRun();
++    });
++    await xrFrames(page, 8);
++  };
++  const still = async (name, head, pose) => {
++    await pinnedPose(page, head, pose);
++    await xrFrames(page, 6);
++    await shoot(page, name);
++    await unpin(page);
++  };
++  const start = { ...TORONTO_START, heading: 0 };
++  await fresh('world_1');
++  await still('g1-cab-parked-toronto', CAB_HEAD, start);
++  await still('g1-dash-closeup', { ...CAB_HEAD, pitch: -0.42 }, start);
++  await still('g1-antenna-up', { ...CAB_HEAD, pitch: 0.75 }, start);
++  // The controls with the left stick neutral, then pushed forward with the trigger held (the cab held still).
++  await still('g1-gloves-neutral', { ...CAB_HEAD, pitch: -0.62 }, start);
++  await padStick(page, 'left', 0, -1);
++  await padButton(page, 'right', 'trigger', 1);
++  await xrFrames(page, 20);
++  await still('g1-gloves-pushed', { ...CAB_HEAD, pitch: -0.62 }, start);
++  await padStick(page, 'left', 0, 0);
++  await padButton(page, 'right', 'trigger', 0);
++  await xrFrames(page, 6);
++  // Surge filled by play (a scrubbing sweep), then the gauges from the seat.
++  await page.evaluate(driverSource());
++  const cart = await autopilotCartridge(page);
++  await q2(page, ({ cart }) => {
++    window.__questDriver.sweep(cart, 1, { scrub: true });
++    window.__MOUTHLIFE_QUEST__.holdSim(false);
++  }, { cart });
++  await until(async () => (await sim(page)).surgeMeter >= 100, 90000);
++  await q2(page, () => {
++    window.__questDriver.stop();
++    window.__MOUTHLIFE_QUEST__.holdSim(true);
++  });
++  await still('g1-surge-full', { ...CAB_HEAD, yaw: -0.3, pitch: -0.4 }, start);
++  await q2(page, () => window.__MOUTHLIFE_QUEST__.setComfort({ glass: 'porthole' }));
++  await still('g1-porthole', CAB_HEAD, start);
++  await q2(page, () => window.__MOUTHLIFE_QUEST__.setComfort({ glass: 'canopy' }));
++  await fresh('world_5');
++  const aurora = await sim(page);
++  await still('g1-cab-aurora', CAB_HEAD, { x: aurora.probe.x, z: aurora.probe.z, heading: aurora.probe.facing });
++  await fresh('future_city');
++  const noArt = await sim(page);
++  await still('g1-no-art-city', CAB_HEAD, { x: noArt.probe.x, z: noArt.probe.z, heading: noArt.probe.facing });
++  await fresh('world_1');
++}
++
++/** Opens the cab page's VR session from a fresh Toronto run (the framebuffer scale chosen first). */
++async function enterCabVr(page, label) {
++  await setHead(page, CAB_HEAD, 0);
++  await q2(page, () => {
++    window.__MOUTHLIFE_QUEST__.holdSim(true);
++    window.__MOUTHLIFE_QUEST__.restartRun();
++    window.__MOUTHLIFE_QUEST__.setComfort({ framebufferScale: 0.9 });
++  });
++  await settle(page, 6);
++  const start = await hook(page);
++  await page.locator('#quest-enter-vr').click();
++  return waitFor(page, (n) => window.__MOUTHLIFE_QUEST__.presenting && window.__MOUTHLIFE_QUEST__.xrFrames > n + 10, start.xrFrames, `${label} VR: session presents`);
++}
++
++/** `--only budget` and `--only shots`: a fresh cab page, straight into VR, then the one job. */
++async function onlyRound(page, label, job) {
++  if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label}: page ready`))) return;
++  if (!(await enterCabVr(page, label))) return;
++  await job(page, label);
++  await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
++  await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label} VR: session ends`);
++}
++
++// ---- G1.2: the cab's paint, measured on its own surfaces ----
++
++/** The paint check: the hull's light spread (95th minus 5th percentile luminance) inside its eroded mask. */
++/** Measured on the pinned seat frame (the merged shell, livery off): paint 138.9, the old Lambert shading 25.9, a flat matcap 0. */
++const PAINT_MIN_SPREAD = 40;
++/** Pixels a mask pixel must be from any non-mask pixel to count (no edge, trim or glyph pixels). */
++const PAINT_ERODE_PX = 3;
++
++/** The pixels of a picture that are the mask's magenta, each at least `erode` pixels inside it. */
++function erodedMask(img, erode) {
++  const { w, h, d } = img;
++  const on = new Uint8Array(w * h);
++  for (let k = 0; k < w * h; k++) on[k] = d[k * 4] > 200 && d[k * 4 + 1] < 60 && d[k * 4 + 2] > 200 ? 1 : 0;
++  const keep = [];
++  for (let y = erode; y < h - erode; y++) {
++    for (let x = erode; x < w - erode; x++) {
++      if (!on[y * w + x]) continue;
++      let all = true;
++      for (let dy = -erode; dy <= erode && all; dy++) for (let dx = -erode; dx <= erode && all; dx++) if (!on[(y + dy) * w + x + dx]) all = false;
++      if (all) keep.push((y * w + x) * 4);
++    }
++  }
++  return keep;
++}
++
++/** The luminance spread inside a mask: 95th minus 5th percentile, and the mean colour there. */
++function maskSpread(img, mask) {
++  const l = mask.map((i) => lumAt(img, i)).sort((a, b) => a - b);
++  const pct = (p) => l[Math.min(l.length - 1, Math.floor(p * l.length))];
++  const mean = [0, 1, 2].map((c) => mask.reduce((s, i) => s + img.d[i + c], 0) / Math.max(1, mask.length));
++  return { spread: pct(0.95) - pct(0.05), p5: pct(0.05), p95: pct(0.95), mean };
++}
++
++/** Hue of an rgb triple, degrees. */
++function hueOf([r, g, b]) {
++  const max = Math.max(r, g, b);
++  const min = Math.min(r, g, b);
++  if (max === min) return 0;
++  let h;
++  if (max === r) h = ((g - b) / (max - min)) % 6;
++  else if (max === g) h = (b - r) / (max - min) + 2;
++  else h = (r - g) / (max - min) + 4;
++  return (h * 60 + 360) % 360;
++}
++
++/**
++ * The paint job, on one pinned frame from the seat (the dash cards left out, they float over the
++ * shelf): the hull's own pixels (a magenta mask, eroded), and the light spread there with the matcap
++ * paint, with the old Lambert shading, and with a deliberately flat matcap. The paint must spread at
++ * least PAINT_MIN_SPREAD; the flat matcap must not (so the check can fail); the Lambert picture is the
++ * calibration it must beat. The paint stays HYDRA-1's blue.
++ */
++async function cabPaintChecks(page, label) {
++  await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
++  await setHead(page, { ...CAB_HEAD, pitch: -0.45 }, 4);
++  const release = await freezeFrame(page);
++  // The paint alone: the dash cards (they float over the shelf) and the livery (its seams and marks
++  // would spread the light even under a flat matcap) left out.
++  await q2(page, () => {
++    window.__MOUTHLIFE_QUEST__.hideLayer('dash', true);
++    window.__MOUTHLIFE_QUEST__.hideLayer('cabLivery', true);
++  });
++  const shots = {};
++  try {
++    for (const mode of ['mask', 'paint', 'lambert', 'flat']) shots[mode] = await shotAfter(page, `g1-paint-${mode}`, (m) => window.__MOUTHLIFE_QUEST__.cabPaint(m), mode);
++  } finally {
++    await q2(page, () => {
++      window.__MOUTHLIFE_QUEST__.cabPaint('paint');
++      window.__MOUTHLIFE_QUEST__.hideLayer('dash', false);
++      window.__MOUTHLIFE_QUEST__.hideLayer('cabLivery', false);
++    });
++    await release();
++  }
++  await setHead(page, CAB_HEAD);
++  const mask = erodedMask(shots.mask, PAINT_ERODE_PX);
++  const paint = maskSpread(shots.paint, mask);
++  const lambert = maskSpread(shots.lambert, mask);
++  const flat = maskSpread(shots.flat, mask);
++  const onOff = mask.filter((i) => pxChange(shots.paint, shots.lambert, i) >= 20).length;
++  const hullHue = hueOf([0x1e, 0x40, 0xaf]);
++  const hue = hueOf(paint.mean);
++  const hueOff = Math.min(Math.abs(hue - hullHue), 360 - Math.abs(hue - hullHue));
++  const detail = `mask ${mask.length} px (eroded ${PAINT_ERODE_PX}); spread p95-p5: paint ${paint.spread.toFixed(1)} (${paint.p5.toFixed(0)}-${paint.p95.toFixed(0)}), Lambert ${lambert.spread.toFixed(1)}, flat matcap ${flat.spread.toFixed(1)}; ${onOff} mask pixels change by 20+ paint vs Lambert`;
++  check(`${label}: the hull's own pixels are on screen (an eroded mask of at least 2000 pixels)`, mask.length >= 2000, detail);
++  check(`${label}: the paint gives the hull light and shade: its spread is at least ${PAINT_MIN_SPREAD} and beats the old Lambert shading; a flat matcap fails the same test`, paint.spread >= PAINT_MIN_SPREAD && paint.spread > lambert.spread && flat.spread < PAINT_MIN_SPREAD && onOff > mask.length * 0.25, detail);
++  check(`${label}: the painted hull is still HYDRA-1's blue (mean hue within 15° of the hull colour's)`, hueOff <= 15, `hue ${hue.toFixed(1)}° vs ${hullHue.toFixed(1)}°, mean rgb(${paint.mean.map((v) => v.toFixed(0))})`);
++}
++
++// ---- G1.3: the merged shell's livery and the dash binnacle ----
++
++/** The livery check: the median change over the shelf top's box with the livery on and off. */
++const LIVERY_MIN_MEDIAN = 12;
++/** A bezel edge counts as drawn when this share of its samples change by BEZEL_MIN_CHANGE or more. */
++const BEZEL_EDGE_SHARE = 0.6;
++const BEZEL_MIN_CHANGE = 30;
++
++/**
++ * Left eye (0) or right eye (1) NDC to a pixel of the side-by-side stereo picture. Project while the
++ * stereo picture is on: IWER then gives each eye its half of the page's aspect.
++ */
++const toStereoPx = (n, eye) => ({ x: eye * (VIEWPORT.width / 2) + ((n.x + 1) / 2) * (VIEWPORT.width / 2), y: ((1 - n.y) / 2) * VIEWPORT.height });
++const inStereoNdc = (n) => Math.abs(n.x) <= 0.98 && Math.abs(n.y) <= 0.98 && n.z > -1 && n.z < 1;
++
++/** The largest change in the 3 x 3 pixels round a point. */
++function nearChange(A, B, p) {
++  let best = 0;
++  for (let dy = -1; dy <= 1; dy++) {
++    for (let dx = -1; dx <= 1; dx++) {
++      const x = Math.round(p.x) + dx;
++      const y = Math.round(p.y) + dy;
++      if (x < 0 || y < 0 || x >= A.w || y >= A.h) continue;
++      best = Math.max(best, pxChange(A, B, (y * A.w + x) * 4));
++    }
++  }
++  return best;
++}
++
++/**
++ * The merged shell, on pinned frames from the seat: the livery on the shelf top (on and off, its median
++ * change over the shelf's box), and the bezel round each dash card in both eyes (the inner and outer
++ * rims projected per eye; along each edge seen, the band between them must change with the bezel off).
++ */
++async function cabBodyChecks(page, label) {
++  await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
++  // The livery: looking down at the shelf, the cards left out.
++  await setHead(page, { ...CAB_HEAD, pitch: -0.45 }, 4);
++  let release = await freezeFrame(page);
++  await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('dash', true));
++  let on;
++  let off;
++  try {
++    on = await shoot(page, 'g1-livery-on');
++    await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('cabLivery', true));
++    await xrFrames(page, 3);
++    off = await shoot(page, 'g1-livery-off');
++  } finally {
++    await q2(page, () => {
++      window.__MOUTHLIFE_QUEST__.hideLayer('cabLivery', false);
++      window.__MOUTHLIFE_QUEST__.hideLayer('dash', false);
++    });
++    await release();
++  }
++  const shelfPts = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabToWorld([
++    { x: -0.4, y: -0.5, z: -0.38 },
++    { x: 0.4, y: -0.5, z: -0.38 },
++    { x: 0.4, y: -0.5, z: -0.28 },
++    { x: -0.4, y: -0.5, z: -0.28 },
++  ]));
++  const shelfBox = await eyeBox(page, shelfPts, 2);
++  const [liveryMedian] = await medianChange(page, on, off, [shelfBox]);
++  check(`${label}: the livery marks the shelf top (median change over the shelf's box at least ${LIVERY_MIN_MEDIAN}, livery on vs off)`, shelfBox.inView && liveryMedian >= LIVERY_MIN_MEDIAN, `median ${liveryMedian} over ${Math.round(shelfBox.x1 - shelfBox.x0)} x ${Math.round(shelfBox.y1 - shelfBox.y0)} px, in view ${shelfBox.inView}`);
++
++  // The bezel: both eyes side by side, at the seat's head pose, the cards left out (they draw over the
++  // shell, and the gauges overlap the goal card from the seat).
++  await setHead(page, CAB_HEAD, 4);
++  await q2(page, () => {
++    window.__MOUTHLIFE_IWER__.stereoEnabled = true;
++    window.__MOUTHLIFE_QUEST__.hideLayer('dash', true);
++  });
++  await xrFrames(page, 3);
++  release = await freezeFrame(page);
++  let bOn;
++  let bOff;
++  try {
++    bOn = await shotAfter(page, 'g1-bezel-on');
++    bOff = await shotAfter(page, 'g1-bezel-off', () => window.__MOUTHLIFE_QUEST__.hideLayer('cabBezel', true));
++  } finally {
++    await q2(page, () => {
++      window.__MOUTHLIFE_QUEST__.hideLayer('cabBezel', false);
++    });
++    await release();
++  }
++  const rims = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabBezelRims());
++  // Along each edge of each card: 9 points on the band between the rims (cartridge units).
++  const N = 9;
++  const lerp = (p, q, t) => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t, z: p.z + (q.z - p.z) * t });
++  const samples = [];
++  for (const [name, r] of [['goal', rims.goal], ['gauges', rims.gauge]]) {
++    ['bottom', 'right', 'top', 'left'].forEach((edge, k) => {
++      const k2 = (k + 1) % 4;
++      for (let s = 1; s <= N; s++) {
++        const t = s / (N + 1);
++        samples.push({ name, edge, p: lerp(lerp(r.inner[k], r.inner[k2], t), lerp(r.outer[k], r.outer[k2], t), 0.5) });
++      }
++    });
++  }
++  const eyes = await bothEyes(page, samples.map((x) => x.p));
++  // A sample another shell part stands in front of (the gauge hood over the gauges' top bar) is not seen.
++  const hits = [];
++  for (let eye = 0; eye < 2; eye++) hits.push(await q2(page, ({ pts, eye }) => window.__MOUTHLIFE_QUEST__.xrFirstHit(pts, eye), { pts: samples.map((x) => x.p), eye }));
++  await q2(page, () => {
++    window.__MOUTHLIFE_IWER__.stereoEnabled = false;
++    window.__MOUTHLIFE_QUEST__.hideLayer('dash', false);
++  });
++  await xrFrames(page, 3);
++  const notes = [];
++  const seen = [0, 0];
++  let failedEdges = 0;
++  for (let eye = 0; eye < 2; eye++) {
++    for (let e = 0; e < samples.length; e += N) {
++      let shown = 0;
++      let changed = 0;
++      for (let s = e; s < e + N; s++) {
++        const h = hits[eye][s];
++        if (!inStereoNdc(eyes[eye].ndc[s]) || (h && h.name !== 'cab-bezel' && h.name !== 'cab-rivet')) continue;
++        shown++;
++        if (nearChange(bOn, bOff, toStereoPx(eyes[eye].ndc[s], eye)) >= BEZEL_MIN_CHANGE) changed++;
++      }
++      const tag = `${samples[e].name} ${samples[e].edge} ${eye ? 'R' : 'L'}`;
++      if (shown < 5) {
++        notes.push(`${tag} not seen`);
++        continue;
++      }
++      seen[eye]++;
++      const short = changed / shown < BEZEL_EDGE_SHARE;
++      if (short) failedEdges++;
++      notes.push(`${tag} ${changed}/${shown}${short ? ' SHORT' : ''}`);
++    }
++  }
++  check(
++    `${label}: the bezel frames each dash card in both eyes: along every edge seen, the band between its rims changes with the bezel off`,
++    seen[0] >= 6 && seen[1] >= 6 && failedEdges === 0,
++    `${seen[0]} edges seen by the left eye, ${seen[1]} by the right; ${failedEdges} edges short of ${Math.round(BEZEL_EDGE_SHARE * 100)}% changed by ${BEZEL_MIN_CHANGE}+: ${notes.join(', ')}`,
++  );
++  await setHead(page, CAB_HEAD);
++}
++
++// ---- G1.4: HYDRA-1's lamps: the antenna star, the halos, the jewels ----
++
++/** The star's colour (HYDRA-1's teal) and how much of its box it must fill, and its on/off change. */
++const STAR_MIN_SHARE = 0.25;
++const STAR_MIN_CHANGE = 150;
++/** A halo is seen when this share of the points on a ring at 60% of its radius change by HALO_MIN_CHANGE. */
++const HALO_RING_SHARE = 0.6;
++const HALO_MIN_CHANGE = 20;
++/** The halo guard: each at most this many degrees across from either eye at the seat. */
++const HALO_MAX_DEG = 4;
++
++/** A render-clock moment at the star's pulse peak (or trough) a little ahead of `now`. */
++function pulseMoment(now, peak = true) {
++  const period = (2 * Math.PI) / 1.6;
++  return Math.ceil((now + 30) / period) * period + (peak ? period / 4 : (3 * period) / 4);
++}
++
++/** A pinned picture at a render-clock moment (frames still run, so everything settles). */
++async function pinnedAt(page, name, moment) {
++  await q2(page, (t) => window.__MOUTHLIFE_QUEST__.pinVisualClock(t), moment);
++  await xrFrames(page, 4);
++  return shoot(page, name);
++}
++
++/** The lamps' halos in cartridge units, by name. */
++const lampState = (page) => q2(page, () => window.__MOUTHLIFE_QUEST__.lampState);
++
++/** Points on a ring round `centre` (cartridge units) facing the left eye, `radius` across its middle. */
++async function facingRing(page, centre, radius, n = 16) {
++  const eye = (await bothEyes(page, [centre]))[0].eye;
++  const d = { x: centre.x - eye.x, y: centre.y - eye.y, z: centre.z - eye.z };
++  const norm = (v) => {
++    const l = Math.hypot(v.x, v.y, v.z);
++    return { x: v.x / l, y: v.y / l, z: v.z / l };
++  };
++  const cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
++  const R = norm(cross(d, { x: 0, y: 1, z: 0 }));
++  const U = norm(cross(R, d));
++  const out = [];
++  for (let k = 0; k < n; k++) {
++    const a = (k / n) * Math.PI * 2;
++    const c = Math.cos(a) * radius;
++    const s = Math.sin(a) * radius;
++    out.push({ x: centre.x + R.x * c + U.x * s, y: centre.y + R.y * c + U.y * s, z: centre.z + R.z * c + U.z * s });
++  }
++  return out;
++}
++
++/** Points on a ring at `frac` of a halo's radius (a halo faces the eye). */
++const haloRing = (page, h, frac, n = 16) => facingRing(page, h.centre, h.radius * frac, n);
++
++/** The share of a halo's ring points (left eye, in view) whose pixels change by HALO_MIN_CHANGE between two pictures. */
++async function haloRingShare(page, h, on, off) {
++  const ring = await haloRing(page, h, 0.6);
++  const px = await eyePx(page, ring);
++  const shown = px.filter((p) => p.inView);
++  const changed = shown.filter((p) => nearChange(on, off, p) >= HALO_MIN_CHANGE).length;
++  return { share: shown.length ? changed / shown.length : 0, shown: shown.length };
++}
++
++/**
++ * The lamps from the seat, on pinned frames. The antenna star (looking up-forward, the halos left out):
++ * its box mostly HYDRA-1's teal at the pulse's peak, and a large change with the lamps off. The halos
++ * (a separate pair, the lamps on): a ring round the star's and each lens's middle changes with the halos
++ * off. The halo guard: each at most 4° across from either eye at the seat; the six's projected areas
++ * summed per eye at the closest lean (reported). The jewels: Surge set full through the sim, the Surge
++ * jewel turns from teal to gold (and the star flashes). Reduce Motion: the pulse holds still between two
++ * moments, a seal's flash still turns the star gold.
++ */
++async function cabLampChecks(page, label) {
++  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
++  await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
++  const UP = { ...CAB_HEAD, pitch: 0.55 };
++  await setHead(page, UP, 4);
++  const now = await q2(page, () => window.__MOUTHLIFE_QUEST__.pinVisualClock(null));
++  const peak = pulseMoment(now, true);
++  const trough = pulseMoment(now, false);
++  const st0 = await lampState(page);
++  const star = st0.halos.star;
++  const box = await eyeBox(page, st0.starOutline, 0);
++  let starOn;
++  let starOff;
++  let haloOn;
++  let haloOff;
++  let troughPng;
++  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdVisuals(true));
++  try {
++    await shoot(page, 'g1-lamps-up');
++    // The star alone (the halos left out), then neither; the halos alone (the lamps left out), then neither.
++    await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('cabHalos', true));
++    starOn = await pinnedAt(page, 'g1-star-on', peak);
++    troughPng = await pinnedAt(page, 'g1-star-trough', trough);
++    await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('cabLamps', true));
++    starOff = await pinnedAt(page, 'g1-star-off', peak);
++    haloOff = await rgba(page, starOff);
++    await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('cabHalos', false));
++    haloOn = await rgba(page, await pinnedAt(page, 'g1-halos-alone', peak));
++  } finally {
++    await q2(page, () => {
++      window.__MOUTHLIFE_QUEST__.hideLayer('cabLamps', false);
++      window.__MOUTHLIFE_QUEST__.hideLayer('cabHalos', false);
++    });
++  }
++  const [[teal]] = await colourShares(page, starOn, [box], [TEAL_RETICLE]);
++  const [starChange] = await maxChange(page, starOn, starOff, [box]);
++  const [pulseChange] = await maxChange(page, starOn, troughPng, [box]);
++  check(`${label}: the antenna's five-point star from the seat: its box at least ${STAR_MIN_SHARE * 100}% HYDRA-1's teal, a change of ${STAR_MIN_CHANGE}+ with the lamps off`, box.inView && teal >= STAR_MIN_SHARE && starChange >= STAR_MIN_CHANGE, `teal ${(teal * 100).toFixed(0)}% of a ${Math.round(box.x1 - box.x0)} x ${Math.round(box.y1 - box.y0)} px box, max change ${starChange}`);
++  check(`${label}: the star pulses (its peak and its trough differ)`, pulseChange >= 20, `max change ${pulseChange}`);
++  const starRing = await haloRingShare(page, star, haloOn, haloOff);
++  // The lenses' halos from the seat's head pose, the lamps left out.
++  await setHead(page, CAB_HEAD, 4);
++  await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('cabLamps', true));
++  const lensOn = await rgba(page, await pinnedAt(page, 'g1-halos-lens-on', peak));
++  await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('cabHalos', true));
++  const lensOff = await rgba(page, await pinnedAt(page, 'g1-halos-lens-off', peak));
++  await q2(page, () => {
++    window.__MOUTHLIFE_QUEST__.hideLayer('cabHalos', false);
++    window.__MOUTHLIFE_QUEST__.hideLayer('cabLamps', false);
++  });
++  const st1 = await lampState(page);
++  const lensL = await haloRingShare(page, st1.halos['lens-left'], lensOn, lensOff);
++  const lensR = await haloRingShare(page, st1.halos['lens-right'], lensOn, lensOff);
++  check(
++    `${label}: the halos glow round the star and both headlamp lenses on their own (the lamps left out, a ring at 60% of each halo's radius changes with the halos off)`,
++    [starRing, lensL, lensR].every((r) => r.shown >= 8 && r.share >= HALO_RING_SHARE),
++    `star ${(starRing.share * 100).toFixed(0)}% of ${starRing.shown}, left lens ${(lensL.share * 100).toFixed(0)}% of ${lensL.shown}, right lens ${(lensR.share * 100).toFixed(0)}% of ${lensR.shown}`,
++  );
++  // The halo guard from the seat, and the closest lean's areas.
++  const seat = await q2(page, () => [0, 1].map((e) => window.__MOUTHLIFE_QUEST__.haloFootprint(e)));
++  const widest = Math.max(...seat.flat().map((h) => h.deg));
++  check(`${label}: every halo is at most ${HALO_MAX_DEG}° across from either eye at the seat`, seat.every((e) => e.length === 6) && widest <= HALO_MAX_DEG, seat.map((e, i) => `${i ? 'R' : 'L'} ${e.map((h) => `${h.name} ${h.deg.toFixed(2)}°`).join(', ')}`).join('; '));
++  await setHead(page, { ...CAB_HEAD, z: CAB_HEAD.z - 0.4, pitch: -0.45 }, 6);
++  const lean = await q2(page, () => [0, 1].map((e) => window.__MOUTHLIFE_QUEST__.haloFootprint(e)));
++  const leanArea = lean.map((e) => e.reduce((s, h) => s + h.area, 0));
++  check(`${label}: at the closest lean (0.4 m ahead), the six halos together cover under 1% of each eye`, leanArea.every((a) => a < 0.01), `left ${(leanArea[0] * 100).toFixed(3)}%, right ${(leanArea[1] * 100).toFixed(3)}% of the eye; widest ${Math.max(...lean.flat().map((h) => h.deg)).toFixed(2)}°`);
++  // The jewels: Surge from empty to full through the sim; the jewel's box from teal to gold.
++  const GAUGE_LOOK = { ...CAB_HEAD, yaw: -0.42, pitch: -0.32 };
++  await setHead(page, GAUGE_LOOK, 4);
++  await q2(page, () => window.__MOUTHLIFE_QUEST__.setSurge(0));
++  await xrFrames(page, 8);
++  const st1j = await lampState(page);
++  const jBox = await eyeBox(page, await facingRing(page, st1j.halos['jewel-surge'].centre, st1j.sizes.jewel * 1.2, 12), 0);
++  const flashes0 = (await lampState(page)).flashes;
++  const empty = await pinnedAt(page, 'g1-jewels-empty', peak);
++  await q2(page, () => window.__MOUTHLIFE_QUEST__.setSurge(100));
++  await xrFrames(page, 8);
++  const st2 = await lampState(page);
++  const full = await pinnedAt(page, 'g1-jewels-full', peak);
++  const [[goldBefore, tealBefore]] = await colourShares(page, empty, [jBox], [GOLD, TEAL]);
++  const [[goldAfter]] = await colourShares(page, full, [jBox], [GOLD, TEAL]);
++  check(
++    `${label}: the Surge jewel mirrors the gauge: Surge full through the sim turns it gold (from teal), and the star flashes`,
++    jBox.inView && goldAfter >= 0.3 && goldBefore <= 0.05 && st2.colors['jewel-surge'] === 0xfacc15 && st2.flashes === flashes0 + 1,
++    `gold ${(goldBefore * 100).toFixed(0)}% -> ${(goldAfter * 100).toFixed(0)}% (teal before ${(tealBefore * 100).toFixed(0)}%) of a ${Math.round(jBox.x1 - jBox.x0)} x ${Math.round(jBox.y1 - jBox.y0)} px box; flashes ${flashes0} -> ${st2.flashes}`,
++  );
++  // Reduce Motion: the pulse holds; a seal's flash still turns the star gold.
++  await page.emulateMedia({ reducedMotion: 'reduce' });
++  await setHead(page, UP, 4);
++  await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('cabHalos', true));
++  let still1;
++  let still2;
++  let flashPng;
++  try {
++    // Well after the Surge's flash (pinned at the peak above), a peak and a trough moment.
++    const later = 10 * ((2 * Math.PI) / 1.6);
++    still1 = await pinnedAt(page, 'g1-star-still-1', peak + later);
++    still2 = await pinnedAt(page, 'g1-star-still-2', trough + later);
++    await q2(page, () => window.__MOUTHLIFE_QUEST__.lampFlash());
++    flashPng = await pinnedAt(page, 'g1-star-flash-still', trough + later + 0.5);
++  } finally {
++    await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('cabHalos', false));
++    await page.emulateMedia({ reducedMotion: 'no-preference' });
++  }
++  const [stillChange] = await maxChange(page, still1, still2, [box]);
++  const [[goldFlash]] = await colourShares(page, flashPng, [box], [GOLD]);
++  check(`${label}: under Reduce Motion the star's pulse holds (peak and trough moments the same) and a seal's flash still turns it gold`, stillChange === 0 && goldFlash >= STAR_MIN_SHARE, `max change ${stillChange}, gold ${(goldFlash * 100).toFixed(0)}% of the star's box`);
++  await q2(page, () => {
++    window.__MOUTHLIFE_QUEST__.pinVisualClock(null);
++    window.__MOUTHLIFE_QUEST__.holdVisuals(false);
++  });
++  await setHead(page, CAB_HEAD);
++}
++
++// ---- G1.5: the stick and the lever ----
++
++/** A convex hull (pixel points), counter-clockwise. */
++function hull(pts) {
++  const p = [...pts].sort((a, b) => a.x - b.x || a.y - b.y);
++  if (p.length < 3) return p;
++  const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
++  const lower = [];
++  for (const q of p) {
++    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], q) <= 0) lower.pop();
++    lower.push(q);
++  }
++  const upper = [];
++  for (const q of [...p].reverse()) {
++    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], q) <= 0) upper.pop();
++    upper.push(q);
++  }
++  return [...lower.slice(0, -1), ...upper.slice(0, -1)];
++}
++
++/** Whether two convex polygons (pixel points) overlap (separating axes). */
++function convexOverlap(A, B) {
++  for (const P of [A, B]) {
++    for (let i = 0; i < P.length; i++) {
++      const a = P[i];
++      const b = P[(i + 1) % P.length];
++      const n = { x: b.y - a.y, y: a.x - b.x };
++      const proj = (Q) => Q.map((q) => q.x * n.x + q.y * n.y);
++      const pa = proj(A);
++      const pb = proj(B);
++      if (Math.max(...pa) < Math.min(...pb) || Math.max(...pb) < Math.min(...pa)) return false;
++    }
++  }
++  return true;
++}
++
++/**
++ * The controls' clearance in both eyes at one pose (the cab held, the controls settled): the stick's and
++ * the lever's projected hulls must not meet any bristle tuft's silhouette, the patch where the tufts
++ * meet the street, or either card. Returns the overlaps found (empty when clear) and how much was tested.
++ */
++async function controlClearance(page) {
++  const st = await cabState(page);
++  const pts = await q2(page, () => window.__MOUTHLIFE_QUEST__.controlPoints());
++  const tufts = await q2(page, () => window.__MOUTHLIFE_QUEST__.tuftPoints());
++  const [o, ox] = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabToWorld([{ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }]));
++  const l = Math.hypot(ox.x - o.x, ox.y - o.y, ox.z - o.z);
++  const R = { x: (ox.x - o.x) / l, y: (ox.y - o.y) / l, z: (ox.z - o.z) / l };
++  const side = (p, r, s) => ({ x: p.x + R.x * r * s, y: p.y + R.y * r * s, z: p.z + R.z * r * s });
++  const silhouettes = tufts.map((t) => [side(t.root, t.radius, -1), side(t.root, t.radius, 1), side(t.tip, t.tipRadius, 1), side(t.tip, t.tipRadius, -1)]);
++  const patch = tufts.flatMap((t) => [side(t.root, t.radius * 1.5, -1), side(t.root, t.radius * 1.5, 1)]);
++  const groups = { stick: pts.stick, lever: pts.lever };
++  const all = [...pts.stick, ...pts.lever, ...silhouettes.flat(), ...patch, ...st.dash.corners, ...st.dash.gaugeCorners];
++  const eyes = await bothEyes(page, all);
++  const overlaps = [];
++  let tested = 0;
++  for (let e = 0; e < 2; e++) {
++    let k = 0;
++    const take = (n) => {
++      const px = eyes[e].ndc.slice(k, k + n).map(toPx);
++      k += n;
++      return px;
++    };
++    const stick = hull(take(groups.stick.length));
++    const lever = hull(take(groups.lever.length));
++    const sil = silhouettes.map(() => hull(take(4)));
++    const patchHull = hull(take(patch.length));
++    const goal = hull(take(4));
++    const gauges = hull(take(4));
++    const targets = [...sil.map((s, i) => [`tuft ${i}`, s]), ['contact patch', patchHull], ['goal card', goal], ['gauges card', gauges]];
++    for (const [cn, c] of [['stick', stick], ['lever', lever]]) {
++      for (const [tn, t] of targets) {
++        tested++;
++        if (convexOverlap(c, t)) overlaps.push(`${e ? 'R' : 'L'} ${cn} over ${tn}`);
++      }
++    }
++  }
++  return { overlaps, tested, tufts: tufts.length };
++}
++
++/** Lets the controls settle (they follow real frame time, so held visuals do not stop them). */
++async function settleControls(page) {
++  await xrFrames(page, 12);
++}
++
++/**
++ * The stick and the lever mirror the inputs with the cab held still: the stick tips 15°+ pushed
++ * forward and its box changes (neutral against pushed, same cab pose, so a stick not wired to the input
++ * cannot pass); the lever pulls with the scrub trigger, back to rest on release and when the right
++ * controller is lost. In both eyes at neutral, full stick on both axes, full trigger, grip and a lean,
++ * neither control meets a tuft's silhouette, the contact patch or a card.
++ */
++async function cabControlChecks(page, label) {
++  await q2(page, () => {
++    window.__MOUTHLIFE_QUEST__.holdSim(true);
++    window.__MOUTHLIFE_QUEST__.holdVisuals(true);
++  });
++  await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
++  const LOOK = { ...CAB_HEAD, pitch: -0.62 };
++  await setHead(page, LOOK, 4);
++  await settleControls(page);
++  const c0 = await q2(page, () => window.__MOUTHLIFE_QUEST__.controlState);
++  const pts = await q2(page, () => window.__MOUTHLIFE_QUEST__.controlPoints());
++  const stickBox = await eyeBox(page, pts.stick, -4);
++  const leverBox = await eyeBox(page, pts.lever, -4);
++  const neutral = await shoot(page, 'g1-controls-neutral');
++  await padStick(page, 'left', 0, -1);
++  await padButton(page, 'right', 'trigger', 1);
++  await settleControls(page);
++  const c1 = await q2(page, () => window.__MOUTHLIFE_QUEST__.controlState);
++  const pushed = await shoot(page, 'g1-controls-pushed');
++  const [stickChange, leverChange] = await maxChange(page, neutral, pushed, [stickBox, leverBox]);
++  const seatSame = await q2(page, () => window.__MOUTHLIFE_QUEST__.sim.probe);
++  check(
++    `${label}: the stick tips with the left stick (15°+ forward) and the lever pulls with scrub, each one's box changing (100+) with the cab held still`,
++    Math.abs(c0.stickDeg.x) < 0.5 && c1.stickDeg.x <= -15 && c0.lever.level < 0.05 && c1.lever.level > 0.95 && stickChange >= 100 && leverChange >= 100 && stickBox.inView && leverBox.inView && Math.hypot(seatSame.x - TORONTO_START.x, seatSame.z - TORONTO_START.z) < 1e-9,
++    `stick ${c0.stickDeg.x.toFixed(1)}° -> ${c1.stickDeg.x.toFixed(1)}°, lever ${c0.lever.level.toFixed(2)} -> ${c1.lever.level.toFixed(2)}; max change stick ${stickChange}, lever ${leverChange}`,
++  );
++  await padButton(page, 'right', 'trigger', 0);
++  await settleControls(page);
++  const released = (await q2(page, () => window.__MOUTHLIFE_QUEST__.controlState)).lever.level;
++  await padButton(page, 'right', 'trigger', 1);
++  await settleControls(page);
++  await q2(page, () => {
++    window.__MOUTHLIFE_IWER__.controllers.right.connected = false;
++  });
++  await settleControls(page);
++  const lost = (await q2(page, () => window.__MOUTHLIFE_QUEST__.controlState)).lever.level;
++  await q2(page, () => {
++    window.__MOUTHLIFE_IWER__.controllers.right.connected = true;
++  });
++  await padButton(page, 'right', 'trigger', 0);
++  await padStick(page, 'left', 0, 0);
++  await settleControls(page);
++  check(`${label}: the lever goes back to rest when scrub is let go, and when the right controller is lost`, released < 0.02 && lost < 0.02, `lever ${released.toFixed(3)} after release, ${lost.toFixed(3)} with the controller gone`);
++  // Clearance in both eyes.
++  const poses = [
++    ['neutral', async () => {}],
++    ['full stick ahead-right', async () => padStick(page, 'left', 1, -1)],
++    ['full stick back-left', async () => padStick(page, 'left', -1, 1)],
++    ['full trigger', async () => padButton(page, 'right', 'trigger', 1)],
++    ['grip', async () => padButton(page, 'left', 'squeeze', 1)],
++    ['a lean', async () => setHead(page, { ...CAB_HEAD, z: CAB_HEAD.z - 0.3, x: 0.12, pitch: -0.35 }, 4)],
++  ];
++  const notes = [];
++  let overlaps = [];
++  await setHead(page, CAB_HEAD, 4);
++  for (const [name, set] of poses) {
++    await set();
++    await settleControls(page);
++    const r = await controlClearance(page);
++    overlaps = overlaps.concat(r.overlaps.map((x) => `${name}: ${x}`));
++    notes.push(`${name} ${r.tested} pairs over ${r.tufts} tufts`);
++    await padStick(page, 'left', 0, 0);
++    await padButton(page, 'right', 'trigger', 0);
++    await padButton(page, 'left', 'squeeze', 0);
++    await setHead(page, CAB_HEAD, 2);
++  }
++  check(`${label}: in both eyes the stick and the lever stay clear of every tuft, the contact patch and both cards (neutral, full stick both ways, full trigger, grip, a lean)`, overlaps.length === 0, overlaps.length ? overlaps.join('; ') : notes.join('; '));
++  await settleControls(page);
++  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdVisuals(false));
++}
++
++// ---- G1.1: the prewarm, proved on a fresh page ----
++
++/**
++ * Counts, on the page's WebGL2 context, every program link and every texture's first upload (the first
++ * texImage/texStorage call on a texture object that has had none), with the names of what was bound.
++ * Installed before the page's scripts, so it sees the renderer's context from the start.
++ */
++function SPY_GL() {
++  const P = WebGL2RenderingContext.prototype;
++  const spy = { links: 0, created: 0, firstUploads: 0, uploads: [], allocated: new WeakSet(), bound: new Map(), unit: 0 };
++  window.__glSpy = spy;
++  const wrap = (name, after) => {
++    const orig = P[name];
++    P[name] = function (...args) {
++      const r = orig.apply(this, args);
++      after.call(this, args, r);
++      return r;
++    };
++  };
++  wrap('linkProgram', () => spy.links++);
++  wrap('createTexture', () => spy.created++);
++  wrap('activeTexture', ([unit]) => (spy.unit = unit));
++  wrap('bindTexture', ([target, tex]) => spy.bound.set(`${spy.unit}:${target}`, tex));
++  const upload = function (args) {
++    const target = args[0];
++    // A cube face's target names the cube map's binding.
++    const bindTarget = target >= 0x8515 && target <= 0x851a ? 0x8513 : target;
++    const tex = spy.bound.get(`${spy.unit}:${bindTarget}`);
++    if (!tex || spy.allocated.has(tex)) return;
++    spy.allocated.add(tex);
++    spy.firstUploads++;
++    // Its size: texStorage2D(target, levels, format, w, h); texImage2D(target, level, format, w, h, …) or (…, source).
++    const size = typeof args[3] === 'number' && typeof args[4] === 'number' ? `${args[3]}x${args[4]}` : args[5] && args[5].width ? `${args[5].width}x${args[5].height}` : '?';
++    spy.uploads.push({ at: window.__MOUTHLIFE_QUEST__?.xrFrames ?? -1, size, stack: new Error().stack.split('\n').slice(3, 9).map((l) => l.trim().replace(/\(http[^)]*\/([^/)]+)\)/, '($1)')).join(' < ') });
++    if (spy.uploads.length > 32) spy.uploads.shift();
++  };
++  for (const n of ['texImage2D', 'texStorage2D', 'texImage3D', 'texStorage3D', 'compressedTexImage2D']) wrap(n, upload);
++}
++
++const glSpy = (page) => q2(page, () => ({ links: window.__glSpy.links, created: window.__glSpy.created, firstUploads: window.__glSpy.firstUploads, programs: window.__MOUTHLIFE_QUEST__.prewarmState.programIds, names: window.__MOUTHLIFE_QUEST__.prewarmState.programNames }));
++
++/**
++ * The prewarm, on a fresh page no earlier round has warmed: in VR, once the session's prewarm reports
++ * done, each first use (the reticle, a blink, the Porthole, Y to the table and back, a burst, a
++ * disclose, a seal) must link no program, upload no texture for the first time, and add no program
++ * id. Endpoint counts alone could hide a compile and a release, so every step is checked.
++ */
++async function prewarmRound(page, label) {
++  if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label}: page ready`))) return;
++  const mount = await q2(page, () => window.__MOUTHLIFE_QUEST__.prewarmState);
++  check(`${label}: the mounted city's prewarm finished before VR`, mount.state === 'done', JSON.stringify({ ...mount, programIds: mount.programIds.length }));
++  if (!(await enterCabVr(page, label))) return;
++  const warmed = await waitFor(page, () => window.__MOUTHLIFE_QUEST__.prewarmState.state === 'done' && window.__MOUTHLIFE_QUEST__.prewarmState.presenting, null, `${label}: the session's prewarm finishes`, 20000);
++  if (!warmed) return;
++  await xrFrames(page, 20);
++  await page.evaluate(driverSource());
++  const cart = await autopilotCartridge(page);
++  const afterMount = await glSpy(page);
++  const steps = [];
++  let last = afterMount;
++  const step = async (name, act) => {
++    const ok = await act();
++    await xrFrames(page, 12);
++    const now = await glSpy(page);
++    const fresh = now.programs.filter((id) => !last.programs.includes(id));
++    const newUploads = now.firstUploads - last.firstUploads;
++    const owners = fresh.length > 0 ? await q2(page, (ids) => window.__MOUTHLIFE_QUEST__.programOwners(ids), fresh) : [];
++    if (owners.length) {
++      console.log(`      (${label}: ${name}: new programs' owners ${JSON.stringify(owners)})`);
++      // The closest program already there, by its cache key: what about the variant changed.
++      for (const id of fresh) {
++        const key = now.names[now.programs.indexOf(id)].split(',');
++        let best = null;
++        for (const [k, other] of last.names.entries()) {
++          const o = other.split(',');
++          const diff = key.map((v, j) => (v === o[j] ? null : `${j}: ${o[j]} -> ${v}`)).filter(Boolean);
++          if (o.length === key.length && (!best || diff.length < best.diff.length)) best = { id: last.programs[k], diff };
++        }
++        console.log(`      (${label}: ${name}: program ${id} differs from ${best?.id} at ${JSON.stringify(best?.diff.slice(0, 8))})`);
++      }
++    }
++    const uploads = newUploads > 0 ? await q2(page, (n) => window.__glSpy.uploads.slice(-n), Math.min(newUploads, 32)) : [];
++    steps.push({ name, ok, links: now.links - last.links, uploads: newUploads, created: now.created - last.created, fresh: fresh.length, freshNames: fresh.map((id) => now.names[now.programs.indexOf(id)]), uploadSizes: uploads.map((u) => u.size), uploadStacks: uploads.map((u) => u.stack) });
++    last = now;
++  };
++  // The fresh page's own city, as the session's prewarm left it (a restart would mount a new one).
++  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
++  await xrFrames(page, 6);
++  await step('reticle', async () => {
++    await seatAt(page, NORTH_MOUTH.x, NORTH_MOUTH.z, 0);
++    await aimRightAt(page, await surface(page, 31.0, 10.5));
++    return (await cabState(page)).reticle?.shown === true;
++  });
++  await step('blink (a zip)', async () => {
++    const before = (await cabState(page)).cab.arrivalCount;
++    await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
++    await press(page, 'right', 'a-button');
++    const ok = await until(async () => (await cabState(page)).cab.arrivalCount > before, 5000);
++    await page.waitForTimeout(600);
++    await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
++    return ok;
++  });
++  await aimRightUp(page);
++  await step('Porthole', async () => {
++    await q2(page, () => window.__MOUTHLIFE_QUEST__.setComfort({ glass: 'porthole' }));
++    await xrFrames(page, 10);
++    const ok = (await cabState(page)).cab.glass === 'porthole';
++    await q2(page, () => window.__MOUTHLIFE_QUEST__.setComfort({ glass: 'canopy' }));
++    return ok;
++  });
++  await step('Y to the table and back', async () => {
++    await press(page, 'left', 'y-button');
++    const atTable = await until(async () => (await cabState(page)).view === 'table', 3000);
++    await xrFrames(page, 20);
++    const mid = await glSpy(page);
++    const midFresh = mid.programs.filter((id) => !last.programs.includes(id));
++    if (midFresh.length) console.log(`      (${label}: at the table: new programs' owners ${JSON.stringify(await q2(page, (ids) => window.__MOUTHLIFE_QUEST__.programOwners(ids), midFresh))})`);
++    await press(page, 'left', 'y-button');
++    const back = await until(async () => (await cabState(page)).view === 'cab', 3000);
++    return atTable && back;
++  });
++  await step('a burst (mounds scrubbed clean)', async () => {
++    const pops0 = (await q2(page, () => window.__MOUTHLIFE_QUEST__.moundState)).pops.length;
++    await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
++    await q2(page, ({ cart }) => {
++      window.__questDriver.sweep(cart, 0, { scrub: true, full: true });
++      window.__MOUTHLIFE_QUEST__.holdSim(false);
++    }, { cart });
++    const ok = await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.moundState)).pops.length > pops0, 30000);
++    await page.waitForTimeout(500);
++    return ok;
++  });
++  await step('a disclose', async () => {
++    await press(page, 'left', 'x-button');
++    await page.waitForTimeout(400);
++    return (await events(page)).some((e) => e.type === 'disclose:pulsed');
++  });
++  await step('a seal', async () => {
++    await q2(page, () => window.__MOUTHLIFE_QUEST__.holdOn('district:sealed'));
++    const ok = await until(async () => (await events(page)).some((e) => e.type === 'district:sealed'), 150000);
++    // The sim holds on the seal; the seal's sweep plays on the render clock.
++    await page.waitForTimeout(2500);
++    return ok;
++  });
++  await q2(page, () => {
++    window.__questDriver.stop();
++    window.__MOUTHLIFE_QUEST__.holdSim(true);
++  });
++  const detail = steps.map((s) => `${s.name}${s.ok ? '' : ' (NOT DONE)'}: ${s.links} links, ${s.uploads} first uploads, ${s.fresh} new programs`).join('; ');
++  check(`${label}: every step of the tour happened`, steps.every((s) => s.ok), detail);
++  check(`${label}: after the prewarm, no first use links a program, uploads a texture for the first time or adds a program`, steps.every((s) => s.links === 0 && s.uploads === 0 && s.fresh === 0), `${detail}; programs after the session's prewarm ${afterMount.programs.length}, after the tour ${last.programs.length}`);
++  prewarmReport.push({ label, afterMount: afterMount.programs.length, afterTour: last.programs.length, steps });
++  for (const s of steps.filter((x) => x.fresh > 0 || x.uploads > 0)) console.log(`      (${label}: ${s.name}: new programs ${JSON.stringify(s.freshNames)}; first uploads ${JSON.stringify(s.uploadSizes)} from ${JSON.stringify(s.uploadStacks)})`);
++  await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
++  await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label} VR: session ends`);
++}
++
+ /** Wraps XRWebGLLayer (native or the emulator's) so the smoke can see the options each session layer was made with. */
+ function SPY_XR_LAYER() {
+   window.__q3bLayerInits = [];
+@@ -3944,23 +4933,22 @@ async function cabRounds(page, label) {
+   await pickCity(page, 'world_1');
+   await settle(page, 6);
+ 
+-  await setHead(page, CAB_HEAD, 0);
+-  await q2(page, () => {
+-    window.__MOUTHLIFE_QUEST__.holdSim(true);
+-    window.__MOUTHLIFE_QUEST__.restartRun();
+-    // Q3b: a framebuffer scale under the default, chosen before the session (the emulator draws at the canvas's size whatever it is).
+-    window.__MOUTHLIFE_QUEST__.setComfort({ framebufferScale: 0.9 });
+-  });
+-  await settle(page, 6);
+-  const start = await hook(page);
+-  await page.locator('#quest-enter-vr').click();
+-  const ok = await waitFor(page, (n) => window.__MOUTHLIFE_QUEST__.presenting && window.__MOUTHLIFE_QUEST__.xrFrames > n + 10, start.xrFrames, `${label} VR: session presents`);
+-  if (!ok) return;
++  // Q3b: a framebuffer scale under the default, chosen before the session (the emulator draws at the canvas's size whatever it is).
++  if (!(await enterCabVr(page, label))) return;
+   check(`${label} VR: session presents in the cab, stereo`, (await hook(page)).xrViews === 2 && (await cabState(page)).view === 'cab');
+   // Q3b: culling first, before anything calls xrFirstHit (which refreshes instanced bounds).
+   await cabCullingChecks(page, `${label} VR culling`);
++  if (ONLY === 'street') {
++    // A quick pass over the culling sweep and the street rounds alone, while working on them.
++    await cabStreetChecks(page, `${label} VR street`);
++    return;
++  }
+   await cabGraphicsChecks(page, `${label} VR graphics`);
+   await cabParkedChecks(page, `${label} VR parked`);
++  await cabPaintChecks(page, `${label} VR paint`);
++  await cabBodyChecks(page, `${label} VR shell`);
++  await cabLampChecks(page, `${label} VR lamps`);
++  await cabControlChecks(page, `${label} VR controls`);
+   await cabSteeringChecks(page, `${label} VR steering`);
+   await cabZipChecks(page, `${label} VR zip`);
+   await cabMapRoomChecks(page, `${label} VR map room`);
+@@ -3968,6 +4956,7 @@ async function cabRounds(page, label) {
+   await cabDashTextChecks(page, `${label} VR dash`);
+   await cabHillChecks(page, `${label} VR hill`);
+   await cabStreetChecks(page, `${label} VR street`);
++  await budgetChecks(page, `${label} VR budget`);
+   await cabSealChecks(page, `${label} VR seal`);
+   await q2(page, () => window.__questDriver?.stop());
+   await cabCityLookChecks(page, `${label} VR cities`);
+@@ -4069,7 +5058,21 @@ async function runDev(browser, url) {
+     checkClean('IWER', errors, offDevice);
+     await ctx.close();
+   }
+-  if (!ONLY || ONLY === 'cab') {
++  if (!ONLY || ONLY === 'prewarm') {
++    // Its own fresh page, before any other round has warmed an effect on it.
++    const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true, spyGl: true });
++    await prewarmRound(page, 'prewarm');
++    checkClean('prewarm', errors, offDevice);
++    await ctx.close();
++  }
++  const ONLY_JOBS = { budget: budgetChecks, shots: g1Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks };
++  if (ONLY_JOBS[ONLY]) {
++    const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
++    await onlyRound(page, ONLY, ONLY_JOBS[ONLY]);
++    checkClean(ONLY, errors, offDevice);
++    await ctx.close();
++  }
++  if (!ONLY || ONLY === 'cab' || ONLY === 'street') {
+     // Q3a: normal motion, so the city starts in HYDRA-1's cab.
+     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
+     await cabRounds(page, 'cab');
+@@ -4135,6 +5138,12 @@ async function runDistTest(browser, url) {
+     checkClean('dist-test IWER', errors, offDevice);
+     await ctx.close();
+   }
++  {
++    const { ctx, page, errors, offDevice } = await openPage(browser, url, { injectIwer: true, spyLayer: true, spyGl: true });
++    await prewarmRound(page, 'dist-test prewarm');
++    checkClean('dist-test prewarm', errors, offDevice);
++    await ctx.close();
++  }
+   {
+     const { ctx, page, errors, offDevice } = await openPage(browser, url, { injectIwer: true, spyLayer: true });
+     await cabRounds(page, 'dist-test cab');
+@@ -4164,7 +5173,17 @@ async function main() {
+       const eyeTris = Math.round(b.triangles / 2);
+       const over = (c, t) => c > 120 || t > 250000;
+       const note = over(eyeCalls, eyeTris) ? '  (over the Q5 budget of about 120 calls / 250k triangles even per eye)' : over(b.calls, b.triangles) ? '  (over the Q5 budget as a stereo total, within it per eye)' : '';
+-      console.log(`  ${b.pose.padEnd(22)} stereo: calls ${String(b.calls).padStart(4)}  triangles ${String(b.triangles).padStart(7)}  |  per eye: calls ${String(eyeCalls).padStart(4)}  triangles ${String(eyeTris).padStart(7)}  |  programs ${b.programs}${note}`);
++      console.log(`  ${b.pose.padEnd(22)} stereo: calls ${String(b.calls).padStart(4)}  triangles ${String(b.triangles).padStart(7)}  |  per eye: calls ${String(eyeCalls).padStart(4)}  triangles ${String(eyeTris).padStart(7)}  |  programs ${b.programs}  |  mounds ${b.mounds}${note}`);
++    }
++  }
++  for (const r of prewarmReport) console.log(`\nPrewarm (${r.label}): ${r.afterMount} programs after the session's prewarm, ${r.afterTour} after the tour; ${r.steps.map((x) => `${x.name} ${x.links}/${x.uploads}/${x.fresh}`).join(', ')} (links/first uploads/new programs)`);
++  for (const m of msaaReport) console.log(`MSAA (${m.label}): ${m.text}`);
++  // G1.0: the hard budget, in every run with the hook that reaches the cab's budget round.
++  if (RUN !== 'dist' && (!ONLY || ONLY === 'budget')) {
++    const seen = BUDGET_POSES.map((p) => budgetRows.find((b) => b.pose === p));
++    check(`budget: all four pinned rows read (${BUDGET_POSES.join(', ')})`, seen.every(Boolean), `${budgetRows.length} rows`);
++    for (const b of seen.filter(Boolean)) {
++      check(`budget: ${b.pose}: at most ${BUDGET_MAX.calls} calls and ${BUDGET_MAX.triangles} triangles per stereo frame`, b.calls <= BUDGET_MAX.calls && b.triangles <= BUDGET_MAX.triangles, `${b.calls} calls, ${b.triangles} triangles, ${b.mounds} mounds`);
+     }
+   }
+   const failed = results.filter((r) => !r.ok);

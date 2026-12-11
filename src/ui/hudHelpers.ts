@@ -323,20 +323,20 @@ export function computeObjectiveBreadcrumb(inp: ObjectiveInput, keys: boolean | 
     const target = inp.rescueTargetRatio ?? 0.85;
     const left = Math.max(0, Math.ceil((target - inp.worldCleanRatio) * 100));
     if (left <= 0) return 'Patching… the pulp is safe!';
-    if (inp.rescueRemainingSec === undefined) return `Pulp: ${left}% more — scrub!`;
+    if (inp.rescueRemainingSec === undefined) return `Pulp: ${left}% more, scrub!`;
     const secLeft = Math.max(0, Math.ceil(inp.rescueRemainingSec));
-    return `Pulp: ${left}% more • ${secLeft}s left — scrub!`;
+    return `Pulp: ${left}% more • ${secLeft}s left, scrub!`;
   }
   const seal = inp.sealRatio ?? 0.9;
   const openIdx: number[] = [];
   inp.sealed.forEach((s, i) => {
     if (!s) openIdx.push(i);
   });
-  if (inp.sealed.length > 0 && openIdx.length === 0) return '✨ All zones sealed — you did it!';
-  if ((inp.acidLockSec ?? 0) > 0) return `Acid clock ${Math.ceil(inp.acidLockSec!)}s — use Saliva Spring!`;
+  if (inp.sealed.length > 0 && openIdx.length === 0) return '✨ All zones sealed, you did it!';
+  if ((inp.acidLockSec ?? 0) > 0) return `Acid clock ${Math.ceil(inp.acidLockSec!)}s, use Saliva Spring!`;
   if (inp.domesRemaining) return k ? fillLabels('🛡️ Crack the dome: Floss [{0}] or Surge [{1}]!', [k.floss, k.surge]) : '🛡️ Crack the dome: Floss or Surge!';
-  if (inp.sitesLeftOpen === 1) return '1 helper colony left — follow ➤ Colony!';
-  if (inp.sitesLeftOpen > 1) return `Restore ${inp.sitesLeftOpen} colonies — scrub glowing rings!`;
+  if (inp.sitesLeftOpen === 1) return '1 helper colony left, follow ➤ Colony!';
+  if (inp.sitesLeftOpen > 1) return `Restore ${inp.sitesLeftOpen} colonies, scrub glowing rings!`;
   const worst = openIdx.reduce(
     (best, i) => (inp.districtClean[i] < inp.districtClean[best] ? i : best),
     openIdx[0] ?? 0
@@ -360,8 +360,8 @@ export function computeObjectiveBreadcrumb(inp: ObjectiveInput, keys: boolean | 
 export function compactObjectiveBreadcrumb(inp: ObjectiveInput, keys: boolean | ObjectiveKeys = true): string {
   const full = computeObjectiveBreadcrumb(inp, keys);
   const n = inp.sitesLeftOpen;
-  if (full === `Restore ${n} colonies — scrub glowing rings!`) return `Restore ${n} colonies`;
-  if (full === '1 helper colony left — follow ➤ Colony!') return '1 colony left — follow ➤';
+  if (full === `Restore ${n} colonies, scrub glowing rings!`) return `Restore ${n} colonies`;
+  if (full === '1 helper colony left, follow ➤ Colony!') return '1 colony left, follow ➤';
   return full;
 }
 
@@ -491,7 +491,7 @@ export function formatZipPromptText(
   if (compactViewport) {
     return inZipRange ? '🧵 Tap to Zip!' : '🦷 Closer to Zip';
   }
-  return inZipRange ? desktopReadyText : '🦷 Narrow Alley — Move Closer to Zip';
+  return inZipRange ? desktopReadyText : '🦷 Narrow Alley - Move Closer to Zip';
 }
 
 /**

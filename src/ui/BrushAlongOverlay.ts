@@ -1471,7 +1471,7 @@ export class BrushAlongOverlay implements OverlayView {
           ${
             rinse
               ? 'Spit out completely. No water, food or drink for 30 minutes so the fluoride stays on your teeth.'
-              : 'Spit out the extra foam, and don’t rinse with water right away — that keeps the fluoride on your teeth.'
+              : 'Spit out the extra foam, and don’t rinse with water right away. That keeps the fluoride on your teeth.'
           }
         </p>
         <div class="row-wrap" style="justify-content:center;margin-bottom:12px;">

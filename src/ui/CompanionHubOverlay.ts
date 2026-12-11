@@ -39,7 +39,7 @@ import { DisposerBag, type EventBus } from '../engine/EventBus';
 import type { GamepadSnapshot } from '../engine/GamepadInput';
 import { isModalDialogOpen } from '../engine/InputManager';
 import { readMenuGamepad } from '../engine/pauseMenuGamepad';
-import { isNativeAndroid, isNativeApp, readAndroidAppVersion } from '../engine/nativePlatform';
+import { isNativeAndroid, isNativeApp, openExternalUrl, readAndroidAppVersion, shareNativeText } from '../engine/nativePlatform';
 import {
   clearHasSeenBrushIntro,
   clearIncludeRinse,
@@ -95,6 +95,8 @@ type ActiveModal = 'none' | 'profile' | 'lab' | 'history' | 'sync' | 'charity' |
 
 const FOCUSABLE_SEL =
   'a[href], button:not([disabled]), summary, input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+const GOOGLE_PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=org.mouthlife.plaque';
 
 /** A tooth's name in the player's language, for quiz lines that carry it inside a longer sentence. */
 const toothName = (t: { clinicalName: string }): string => uiTranslator.t(t.clinicalName);
@@ -1667,6 +1669,18 @@ export class CompanionHubOverlay implements OverlayView {
                 <input type="range" id="rng-sfx" aria-label="SFX Volume" min="0" max="100" value="${Math.round((this.actions.getSfxVolume?.() ?? 0.85) * 100)}" />
               </label>
             </div>
+            ${
+              isNativeAndroid()
+                ? `<div style="font-size:0.78rem;color:var(--text-muted);margin-top:10px;">For grown-ups</div>
+            <div style="margin-top:6px;background:rgba(4,16,28,0.68);border:1px solid rgba(148,184,204,0.2);border-radius:10px;padding:8px 10px;">
+              <div class="row-wrap" style="gap:8px;">
+                <button type="button" id="btn-rate-app" class="btn btn-sm">⭐ Rate on Google Play</button>
+                <button type="button" id="btn-share-app" class="btn btn-sm">📤 Share MouthLife</button>
+              </div>
+              <div id="settings-share-feedback" role="status" aria-live="polite" style="font-size:0.72rem;color:#99f6e4;margin-top:4px;"></div>
+            </div>`
+                : ''
+            }
             <div style="margin-top:14px;text-align:right;">
               <button type="button" id="btn-save-profile" class="btn btn-primary">Save Player</button>
             </div>
@@ -2079,7 +2093,7 @@ export class CompanionHubOverlay implements OverlayView {
                     class="tooth-cell cat-${t.category} ${t.isWisdomTooth ? 'is-wisdom' : ''} ${isSel ? 'selected' : ''}"
                     data-tooth-num="${t.universal}"
                     aria-pressed="${isSel ? 'true' : 'false'}"
-                    aria-label="${escapeHtml(uiTranslator.t(t.clinicalName))} — US #${t.universal}, FDI ${t.fdi}, Palmer ${t.palmer}"
+                    aria-label="${escapeHtml(uiTranslator.t(t.clinicalName))} - US #${t.universal}, FDI ${t.fdi}, Palmer ${t.palmer}"
                     title="${escapeHtml(uiTranslator.t(t.clinicalName))} (${escapeHtml(t.commonNickname)})"
                   >
                     <span class="tooth-cell-code">${escapeHtml(badge)}</span>
@@ -2153,7 +2167,7 @@ export class CompanionHubOverlay implements OverlayView {
           ${this.chartTab === 'quiz' ? this.buildQuizCardHtml() : ''}
 
           <div style="font-size:0.72rem;font-weight:700;color:#99f6e4;text-align:center;margin-bottom:4px;">
-            ▲ UPPER ARCH (MAXILLARY) — Tap Any Tooth to Hear &amp; Inspect
+            ▲ UPPER ARCH (MAXILLARY) - Tap Any Tooth to Hear &amp; Inspect
           </div>
           <div class="dental-arch-cross">
             ${renderQuadBox(q1)}
@@ -2167,7 +2181,7 @@ export class CompanionHubOverlay implements OverlayView {
             ${renderQuadBox(q3)}
           </div>
           <div style="font-size:0.72rem;font-weight:700;color:#99f6e4;text-align:center;margin-bottom:8px;">
-            ▼ LOWER ARCH (MANDIBULAR) — <span style="color:#67e8f9;">CI/LI Incisors</span> • <span style="color:#fde68a;">C Canine</span> • <span style="color:#93c5fd;">1P/2P Premolars</span> • <span style="color:#d8b4fe;">1M–3M Molars</span>
+            ▼ LOWER ARCH (MANDIBULAR) - <span style="color:#67e8f9;">CI/LI Incisors</span> • <span style="color:#fde68a;">C Canine</span> • <span style="color:#93c5fd;">1P/2P Premolars</span> • <span style="color:#d8b4fe;">1M–3M Molars</span>
           </div>
 
           ${this.chartTab === 'chart' ? `
@@ -2340,7 +2354,7 @@ export class CompanionHubOverlay implements OverlayView {
       } else if (res.ionsGranted > 0) {
         this.statusBanner = `Enjoyed ${homeCity.signatureTreat.name}! +${res.ionsGranted} Ions (Smoothness ${Math.round(save.companion.smoothnessIndex)}%)`;
       } else {
-        this.statusBanner = `Enjoyed ${homeCity.signatureTreat.name}! (Hourly Ion bonus 3/3 reached — watch acid load!)`;
+        this.statusBanner = `Enjoyed ${homeCity.signatureTreat.name}! (Hourly Ion bonus 3/3 reached, watch acid load!)`;
       }
       this.saveSys.save(save);
       this.bus.emit('companion:updated', { state: save.companion });
@@ -2603,6 +2617,44 @@ export class CompanionHubOverlay implements OverlayView {
     this.container.querySelector<HTMLInputElement>('#rng-sfx')?.addEventListener('input', (e) => {
       this.actions.setSfxVolume?.(Number((e.target as HTMLInputElement).value) / 100);
     });
+    const setGrownUpFeedback = (msg: string) => {
+      const el = this.container?.querySelector<HTMLElement>('#settings-share-feedback');
+      if (el && el.isConnected) {
+        el.textContent = msg;
+      }
+    };
+
+    this.container.querySelector('#btn-rate-app')?.addEventListener('click', () => {
+      syncPendingName();
+      setGrownUpFeedback('');
+      this.actions.onPlayUiTap();
+      askGrownUp(() => {
+        void openExternalUrl(GOOGLE_PLAY_STORE_URL).then((opened) => {
+          if (!opened) setGrownUpFeedback('Could not open Google Play on this device.');
+        });
+      }, 'Opens Google Play.');
+    });
+
+    this.container.querySelector('#btn-share-app')?.addEventListener('click', () => {
+      syncPendingName();
+      setGrownUpFeedback('');
+      this.actions.onPlayUiTap();
+      askGrownUp(() => {
+        const shareText = `${uiTranslator.t('MouthLife: 2-Minute Brushing Timer & 3D Tooth Game (free, offline, no ads)')}\n${GOOGLE_PLAY_STORE_URL}`;
+        void shareNativeText(shareText, 'MouthLife').then((shared) => {
+          if (shared) return;
+          if (navigator.clipboard?.writeText) {
+            navigator.clipboard
+              .writeText(shareText)
+              .then(() => setGrownUpFeedback('Link copied to clipboard!'))
+              .catch(() => setGrownUpFeedback('Could not open share sheet on this device.'));
+          } else {
+            setGrownUpFeedback('Could not open share sheet on this device.');
+          }
+        });
+      }, 'Opens the share sheet.');
+    });
+
     this.container.querySelector('#btn-save-profile')?.addEventListener('click', () => {
       const inp = this.container?.querySelector<HTMLInputElement>('#inp-host-name');
       const cleaned = truncateDisplayName(inp?.value.trim() ?? '') || 'Explorer';

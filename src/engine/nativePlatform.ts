@@ -94,14 +94,18 @@ export function readAndroidAppVersion(): Promise<{ version: string; build: strin
 /**
  * Opens an approved outbound URL (only called after the grown-up gate passes).
  * On Android native, hands it to the phone's browser via ACTION_VIEW; on web, uses window.open.
+ * Resolves false only when the native intent could not be started (e.g. restricted profile or no browser).
  */
-export function openExternalUrl(href: string): void {
+export function openExternalUrl(href: string): Promise<boolean> {
   const bridge = getNativeBridge();
   if (bridge) {
-    void bridge.openExternalUrl({ url: href }).catch(() => {});
-    return;
+    return bridge
+      .openExternalUrl({ url: href })
+      .then(() => true)
+      .catch(() => false);
   }
   window.open(href, '_blank', 'noopener,noreferrer');
+  return Promise.resolve(true);
 }
 
 /** Keeps the screen awake via native FLAG_KEEP_SCREEN_ON during brushing and finales. */
@@ -131,9 +135,9 @@ export function setNativeBackIntercept(enabled: boolean): void {
 }
 
 /**
- * Opens Android's share sheet with plain text (ACTION_SEND through the system chooser): a test
- * build's diary, which the tester then sends where they choose. `title` heads the sheet and is the
- * subject an email app takes. False outside the Android app or when no sheet opened.
+ * Opens Android's share sheet with plain text (ACTION_SEND through the system chooser), used by the
+ * grown-up-gated Share button in Settings and by a test build's diary. `title` heads the sheet and
+ * is the subject an email app takes. False outside the Android app or when no sheet opened.
  */
 export function shareNativeText(text: string, title: string): Promise<boolean> {
   const bridge = getNativeBridge();

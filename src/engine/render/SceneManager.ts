@@ -1262,7 +1262,7 @@ export class SceneManager {
       dollyPose(pose, reportSide, desiredPos, desiredLook);
     } else {
       // ARCADE & PULP_RESCUE: south of the ship, looking down a little ahead of it; never turns.
-      const pose = stageCamera(session.probePos.x, session.probePos.z, portraitView);
+      const pose = stageCamera(session.probePos.x, session.probePos.z, portraitView, session.cartridge?.worldDepth ?? 32);
       desiredPos.set(pose.pos.x, pose.pos.y, pose.pos.z);
       desiredLook.set(pose.look.x, pose.look.y, pose.look.z);
     }

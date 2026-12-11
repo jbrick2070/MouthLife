@@ -1,0 +1,2953 @@
+Reading additional input from stdin...
+OpenAI Codex v0.173.0-alpha.4.1
+--------
+workdir: /private/tmp/mouthlife-quest
+model: gpt-6.2-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a24960-736c-7c82-83c2-1cbfc7736760
+--------
+user
+# Review: MouthLife for Meta Quest, final design and coding plan
+
+You are an independent reviewer. The repository with the plan is at `/private/tmp/mouthlife-quest`
+(branch `quest`). Read `docs/quest-plan.md` in full, then check it against the code it names
+(`src/engine/sim/WorldSession.ts`, `src/engine/render/SceneManager.ts`,
+`src/engine/render/CartridgeMeshBuilder.ts`, `src/engine/render/CitySkylineBackdrop.ts`,
+`src/engine/render/FinaleStage3D.ts`, `src/ui/CityFinaleOverlay.ts`, `src/worlds/`,
+`src/config/brushCoach.ts`, `vite.config.ts`, `package.json`, `AGENTS.md`). Do not change any file.
+
+Section 1 lists the owner's decisions. They are fixed: do not argue with them, only flag a real
+contradiction or a fact that makes one impossible.
+
+Review for:
+1. **Correctness against the code:** is the architecture in section 3 true to how these modules
+   work (for example, can `WorldSession` and `buildCartridgeStageGroup` really be used outside
+   `SceneManager`; what in `EnamelBiophysicsMaterial` or the skyline assumes the flat camera; what
+   `FinaleStage3D` really needs for Q6)?
+2. **The first three code slices, Q0 to Q2:** are their exits testable without a headset and
+   sufficient? What is missing (files, risks to the existing web build, test approach, whether to
+   use an XR emulator such as Meta's IWER in tests)? Name concrete files and functions.
+3. **WebXR on Quest facts** the plan relies on (say how sure you are).
+4. Anything in the design that would make the game worse or teach brushing wrongly.
+
+Reply in Markdown with: a verdict line (**AGREE**, **AGREE WITH CHANGES** or **DISAGREE**), then
+**Must fix before coding** (numbered, each with the plan section and the change), then **Should
+fix**, then **Notes**. Keep it under 1,500 words. Only list must-fixes that are real.
+
+Return the whole review as your final message.
+warning: Under-development features enabled: chronicle. Under-development features are incomplete and may behave unpredictably. To suppress this warning, set `suppress_unstable_features_warning = true` in /Users/jab/.codex/config.toml.
+codex
+I’ll read the plan in full, trace its claims through the named modules, and check the Quest-specific assumptions against primary documentation. I’ll keep the repository read-only.
+exec
+/bin/zsh -lc 'cat docs/quest-plan.md' in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+# MouthLife for Meta Quest: final design and coding plan
+
+Status, 5 December 2026: **design final, pending review; no Quest code yet.** Branch `quest`, cut
+from `codex/mouthlife-controls` at `0279eee`. Background: [XR research](xr-plan.md), the earlier
+trial outline in the owner's local `xr-implementation-plan.md`, and the three design rounds by Fable
+and Astra kept outside the repo (`reports/vr-design/` in the owner's checkout). Rules that hold
+everywhere: [`AGENTS.md`](../AGENTS.md).
+
+## 1. Owner decisions (fixed)
+
+| Topic | Decision |
+| --- | --- |
+| Product | **A standalone Quest app** with its own Horizon Store listing, for Quest 3 and Quest 3S. Separate from the phone, Mac, web and Windows apps. |
+| Save | One save on the headset. **No Sync Codes, no backup file, no link to the other apps.** Uninstalling loses progress; accepted. |
+| City game | **Drive HYDRA-1.** Default: steer it around a tabletop city like a remote-control car. Option: **Ride inside** its cockpit. |
+| Reward | **Fly through each city's finale**, built from the existing 3D finale sequences. Fly is the default (most immersive); a still "lookouts" version is kept for comfort. Badges as well. |
+| Music | Loop the existing songs for now; the owner will compose VR music for this edition. |
+| World | A **made MouthLife world** by default (most immersive), with a passthrough option to see your room. The cities are real places: build their existing vector skyline outlines out into richer 3D as needed. |
+| Cities | **Every city at launch** (all playable cartridges in `src/worlds/`), and any city added later plays in VR with no VR-specific work. |
+| Practice | Pick up a virtual toothbrush and **floss pick** and clean big virtual teeth, seated and dry, in the coach's order (brush, floss, rinse). Earns badges and rewards in the Quest save; called Practice everywhere. |
+| Real brushing | **None on the headset**, passthrough included. No camera images are used. |
+| Engine | Build first from the web code (`src/`, Three.js, WebXR). In the trial, build the same scene in **Unity (URP)** and judge both on a Quest 3S; if Unity looks visibly richer, use it and accept a third copy of the game rules. Unreal is out (its Lumen and Nanite do not run on standalone Quest). |
+| Age | Meta's standard age setting (10 and up); re-check Meta's rules when the listing is prepared. No other age wording. |
+| Out | Windows PC VR, Budd or anything from Brush Up (unless GamesThatWork says yes in writing), the real 2-Min Brush, Health, watches, widgets. |
+
+## 2. The experience
+
+### Home
+
+You sit (or stand) in a quiet MouthLife world under the opening's starry night. Home's companion
+mouth floats at chest height. Beside it: **Play cities** (the city models on a shelf, earned
+finale flights to fly again, the badge shelf) and **Practice**. A settings panel holds language,
+passthrough, comfort options, handedness, Reduce Motion and erase.
+
+### Driving a city (the default view)
+
+The chosen city appears on a low table in front of you, about a metre across, its skyline
+standing along the far edge as it does in the flat game. HYDRA-1 sits at its start point. You drive
+it like a remote-control car: the left stick (or a pointing hand) moves it, and **"forward" is
+away from you**, wherever you stand or lean round the table. Scrub, Floss Zip, rinse and Disclose
+are the existing actions on the controller buttons. The zone bar and one goal line float above
+the table edge; the helper spots, plaque, seals and skyline lights are the flat game's, seen in
+depth. Nothing moves your view: this is the comfortable way to play everything.
+
+Comfort rules for the table: the table never moves by itself; it can be grabbed and turned or
+raised by the player (two-hand grab or a settings slider); camera shake and zoom punch from
+`SceneManager` are never applied to the head.
+
+### Ride inside (option)
+
+Press Ride inside and the city grows around you: you sit in HYDRA-1's cab at its scale. Rules from
+both designers: the cab never rolls, pitches, bobs or shakes; turning is snap only (30° default,
+45° option); nothing moves until you push the stick; two steady speeds; a Floss Zip or knock-back
+is a short blink to the far side; the glass can be narrowed (Porthole) for comfort, and the real
+room or the starry world stays still around it. A small live model of the city on the dash shows
+where you are; lift it to return to the table at once, on the same run. In tight places the glass
+narrows and speed drops automatically (measured from the cartridge's walls at load).
+
+### The finale flight (the reward)
+
+When the last zone seals, the city grows around you and HYDRA-1 carries you along the existing
+finale: the wave of light across the skyline, the city's emblem drawn in sparks, the Starlight
+Sparkle and the climb up the crystal mountain, on the existing 30 s song and cue times (looped to
+cover a longer VR flight until the owner's VR music exists). The flight path is computed from the
+skyline bounds, district centres, emblem and mountain ledge, so every city and every future city
+gets one. The view is level and steady; you can look anywhere. "Lookouts" (still viewpoints that
+change on cue) is one button away and is the version Reduce Motion uses. Earned flights can be
+flown again from Home. The five-city ending follows the same rules.
+
+### Practice
+
+Seated, dry, at a workbench. The practice mouth (Home's companion mouth, about six times life
+size) turns so the teeth you are working on face you. The controller is the brush handle, then the
+floss pick; hands get a guided version. Plaque comes off where the bristles pass, the gumline
+clears fastest at about 45° with short strokes, pushing hard splays the bristles and blushes the
+gum (a picture of "gentle", not a measurement). Flossing with the pick: line up, ease through the
+contact, curve around one tooth, dip just under the gum edge, the neighbouring tooth, lift out.
+**See inside**: the model opens to show where the brush and pick actually reached, including the
+inside surfaces of back teeth. Modes: Free Brush and Free Floss (no clock), and the Practice
+Ritual on the coach's own timing (`src/config/brushCoach.ts`: two minutes by quadrant, the
+45-second floss step, the rinse). Rewards: badges for HYDRA-1's tools and the badge shelf; the
+detailed reward balance is settled at slice Q8 (open item O3). No streaks, missed days or
+notifications; nothing about how you brushed is stored beyond earned badges.
+
+### What play teaches
+
+| Value | Where | What the player feels |
+| --- | --- | --- |
+| Plaque builds up and must be swept off every surface | Driving, Practice | A dull patch turns pearly only where you pass. |
+| The gumline matters | Practice, New Orleans | The edge clears best with a tilted, short stroke. |
+| Between the teeth needs floss | Floss Zip, Practice | The brush cannot reach the gap; the pick can. |
+| Gentle beats hard | Practice | Pressing splays the bristles and blushes the gum. |
+| Two minutes, every surface | Practice Ritual, See inside | The reveal shows the surfaces you missed. |
+| Acid after snacks, saliva, fluoride, rinse | Tokyo, Accra, rinse | Existing city mechanics, unchanged. |
+
+## 3. Architecture (web route)
+
+- **A separate entry, not a mode of the web app.** `quest.html` and `src/quest/` (new). Built by
+  `vite build --mode quest` into `dist-quest/`; served by `npm run dev:quest`. The existing web
+  build, its output and its tests do not change, and nothing under `src/quest/` is imported by
+  `src/main.ts`.
+- **Shared, used as is:** `WorldSession` (renderer-free sim: `step(dt, SessionInputCommand)`),
+  cartridges and `worldRegistry.ts`, `buildCartridgeStageGroup`, `EnamelBiophysicsMaterial`,
+  `CitySkylineBackdrop`, scoring, chemistry, audio, translations (`src/i18n/`), the coach.
+- **New in `src/quest/`:** the XR renderer and loop (`renderer.xr`, `setAnimationLoop`, fixed sim
+  step), the made world (sky, table, lighting tuned for XR, no post passes at first), the board
+  transform (city ↔ table), controller and hand input mapped to `SessionInputCommand`, panels in
+  the world (menus, goal line, zone bar), the save (its own storage key, the existing save shape
+  where it fits, no import/export), Ride inside, the finale flight, Practice.
+- **Finale:** `FinaleStage3D` draws its own canvas with its own camera today. The flight needs its
+  scene drawn by the XR renderer with the head as the camera. Slice Q6 extracts the scene build and
+  the cue timeline from the screen camera (a shared change, reviewed for both editions) rather than
+  forking the finale.
+- **Not used:** the DOM overlays in `src/ui/` (rebuilt as world panels), `GlowPass` and
+  `SunShadowPass` at first (post passes are costly in stereo; add back only if the 3S budget
+  allows), Capacitor, the watch link, Sync Codes, the brush-along.
+- **Store packaging:** an installed PWA package for the Horizon Store (slice Q10), proven offline
+  and with local storage surviving updates.
+- **Unity route (if chosen after the trial):** cartridges, skylines, cue sheets and sim fixtures
+  exported once from the shared sources; the sim ported to C# against the TypeScript fixtures; new
+  cities enter through the importer. Planned separately if the trial picks it.
+
+## 4. Slices
+
+Each slice: acceptance checks written first, pre-code review, a separate coder, a Sonnet review of
+the exact diff, independent QA, then merge into `quest`. Desk slices need no headset.
+
+| # | Slice | Where | Exit |
+| --- | --- | --- | --- |
+| Q0 | **Quest build skeleton.** `quest.html`, `src/quest/main.ts`, `dev:quest` / `build:quest`, `dist-quest/` ignored. A WebGL2 renderer with XR enabled, an Enter VR button that appears only when `navigator.xr` supports `immersive-vr`, a desktop preview camera otherwise. | desk | `npm run build` output unchanged in file list; `build:quest` succeeds; `tsc` clean; all existing tests pass; a headless Chromium smoke test loads the preview with no console errors. |
+| Q1 | **Made world and tabletop city.** Starry sky dome, a table, XR lighting. Any cartridge mounted on the table from its extents (`boardTransform`), with its skyline. City picker in the preview. | desk | Unit tests: every cartridge in the registry fits the table (bounds, scale, skyline inside), world ↔ table round trip. Smoke test renders each city with no errors. |
+| Q2 | **Driving.** Fixed-step `WorldSession` loop; XR gamepad (and the desktop keyboard in preview) mapped to `SessionInputCommand`, "forward = away from the player" by head yaw; scrub, Floss Zip, rinse, Disclose; HYDRA-1 drawn on the table; the zone bar and goal line as a world panel. | desk | Unit tests for the input mapping (stick + head yaw → move vector, dead zone, button edges) and the loop (fixed step, max steps per frame). Preview: drive Toronto to a seal with the keyboard. |
+| Q3 | **Session life.** Recenter, exit, pause on XR `visibilitychange` and headset removal, resume without a jump, audio follows. | desk, then headset | Unit tests for pause/resume state. On headset: enter, exit, re-enter twice. |
+| Q4 | **Headset day 1–2** (owner unboxes the Quest). Private HTTPS preview to the Quest browser; table height and scale; first frame-time readings on Quest 3. | headset | Run log: versions, refresh rate, frame times, comfort notes. |
+| Q5 | **Ride inside** with the comfort rules, blink zips, tight-space narrowing, dash city model and return to table. | desk + headset | Comfort ladder tried by the owner; no roll/pitch/shake in code (test). |
+| Q6 | **Finale flight.** Shared extraction of the finale scene and cue timeline from its screen camera (both editions reviewed); flight path from city bounds; Fly and Lookouts; looping song; replay from Home. | desk + headset | Existing finale tests unchanged; new tests that every city yields a safe flight path; owner flies Toronto. |
+| Q7 | **Engine comparison.** The same Toronto "beauty corner" (enamel, lit waterfront, a flight passage) in WebXR and in a Unity URP slice, on a Quest 3S after a 15-minute warm-up. | headset | Frame times (72 fps target, 13.9 ms) and the owner's choice by eye. Decides the engine. |
+| Q8 | **Practice**: brush, floss pick, See inside, Free modes, Practice Ritual, badges. | desk + headset | Coach timing reused unchanged (test); practice never writes brushing records (test). |
+| Q9 | Every city through Ride inside and the flight; Home, settings, all languages, passthrough option, accessibility. | desk + headset | Full-campaign run on headset; translations complete. |
+| Q10 | Store package: installed offline, storage survives an update, Mixed Ages and age handling, listing, comfort rating. | headset | Store submission checklist. |
+
+Q4 onward needs the Quest. Q7 also needs a Quest 3S (borrow or buy). Comfort testing needs four
+to six testers of different ages, with their or their family's agreement.
+
+## 5. Accessibility
+
+Seated or standing; one hand or two; controllers or hands; left-handed swap; table height and
+distance adjustable; snap-turn size; Porthole glass; Lookouts for the finale; Reduce Motion stills
+the stardust and skyline motion as in the other editions; captions for spoken cues; panel text
+size; every language the apps ship.
+
+## 6. Risks
+
+| Risk | Test |
+| --- | --- |
+| The web build cannot hold 72 fps on a Quest 3S with a rich look | Q4 readings, Q7 comparison |
+| Ride inside makes people queasy | Q5 comfort ladder with testers; the table stays the default |
+| The flight's motion lowers the store comfort rating | Q6 and Q10; Lookouts kept; owner decides at Q10 |
+| Extracting the finale camera disturbs the shipping editions | Q6 is a shared change with the full review protocol and both editions' finale tests |
+| An installed web package loses its save on update | Q10 |
+| Hand tracking too imprecise for Practice | Q8: controllers are the default, hands guided |
+
+## 7. Open items
+
+- O1. Exact store comfort rating, decided at Q10 with the owner.
+- O2. Whether Pulp Rescue gets Ride inside in the first release (its 90-second clock at cab speed).
+- O3. Practice reward balance (badges agreed; whether practice also pays ions or boosts a city run).
+- O4. VR music from the owner (loops until then).
+
+exec
+/bin/zsh -lc "rg -n 'Quest|WebXR' /Users/jab/.codex/memories/MEMORY.md | head -8; git status -sb; wc -l src/engine/{sim/WorldSession,render/{SceneManager,CartridgeMeshBuilder,CitySkylineBackdrop,FinaleStage3D}}.ts src/ui/CityFinaleOverlay.ts AGENTS.md" in /private/tmp/mouthlife-quest
+ succeeded in 1224ms:
+113:- controls-sprint-plan.md, mobile controls, firstCityCoach, GamepadInput, navigator.getGamepads(), Xbox controller, Toronto, Windows installer, iDream, Quest 3, Agy, mouthlife-controls-implementation
+git: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
+git: error: couldn't create cache file '/tmp/xcrun_db-Nmqqi19q' (errno=Operation not permitted)
+2026-12-05 19:23:15.097 xcodebuild[4964:13084481]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-12-05 19:23:15.261 xcodebuild[4964:13084479] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+git: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
+git: error: couldn't create cache file '/tmp/xcrun_db-vrBmOq7h' (errno=Operation not permitted)
+2026-12-05 19:23:15.601 xcodebuild[4970:13084501]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-12-05 19:23:15.686 xcodebuild[4970:13084499] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+## quest...origin/codex/mouthlife-controls [ahead 1]
+    1348 src/engine/sim/WorldSession.ts
+    1435 src/engine/render/SceneManager.ts
+     898 src/engine/render/CartridgeMeshBuilder.ts
+     231 src/engine/render/CitySkylineBackdrop.ts
+    3329 src/engine/render/FinaleStage3D.ts
+    2413 src/ui/CityFinaleOverlay.ts
+     102 AGENTS.md
+    9756 total
+
+web search: 
+exec
+/bin/zsh -lc "cat vite.config.ts package.json tsconfig.json src/worlds/worldRegistry.ts; cat src/engine/render/CitySkylineBackdrop.ts; rg -n 'export|constructor|step\\(|window|document|localStorage|performance\\.|cameraPosition|gl_FragCoord|onBeforeCompile' src/engine/{sim/WorldSession,render/{EnamelBiophysicsMaterial,CartridgeMeshBuilder}}.ts" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+/// <reference types="vitest/config" />
+import { execFileSync } from 'node:child_process';
+import { createReadStream, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { extname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { defineConfig, type Plugin } from 'vite';
+import { configDefaults } from 'vitest/config';
+
+/**
+ * The web edition plays the same recordings the native app bundles, straight from the native
+ * Music folder, so nobody has to keep two copies of about 40 MB of audio in sync. In dev the folder is
+ * served as `music/` (with Range support, which <audio> needs to seek and loop); in a build the
+ * files are copied to `dist/music/`. The file list reaches the app as `virtual:bundled-music`.
+ */
+const MUSIC_DIR = fileURLToPath(new URL('./native-apple/MouthLifeApp/Music', import.meta.url));
+const MUSIC_TYPES: Record<string, string> = {
+  '.m4a': 'audio/mp4',
+  '.mp3': 'audio/mpeg',
+  '.aac': 'audio/aac',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+};
+
+function listMusicFiles(): string[] {
+  if (!existsSync(MUSIC_DIR)) return [];
+  return readdirSync(MUSIC_DIR)
+    .filter((f) => extname(f).toLowerCase() in MUSIC_TYPES)
+    .sort();
+}
+
+function bundledMusic(): Plugin {
+  const VIRTUAL_ID = 'virtual:bundled-music';
+  const RESOLVED_ID = '\0' + VIRTUAL_ID;
+  return {
+    name: 'mouthlife-bundled-music',
+    resolveId(id) {
+      return id === VIRTUAL_ID ? RESOLVED_ID : null;
+    },
+    load(id) {
+      if (id !== RESOLVED_ID) return null;
+      return `export const BUNDLED_MUSIC_FILES = ${JSON.stringify(listMusicFiles())};`;
+    },
+    configureServer(server) {
+      server.middlewares.use('/music', (req, res, next) => {
+        const name = decodeURIComponent((req.url ?? '/').split('?')[0].replace(/^\/+/, ''));
+        if (!name || /[\\/]/.test(name) || name.includes('..')) return next();
+        const type = MUSIC_TYPES[extname(name).toLowerCase()];
+        const file = resolve(MUSIC_DIR, name);
+        if (!type || !existsSync(file)) return next();
+        const size = statSync(file).size;
+        res.setHeader('Content-Type', type);
+        res.setHeader('Accept-Ranges', 'bytes');
+        res.setHeader('Cache-Control', 'no-cache');
+        const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
+        if (!range) {
+          res.statusCode = 200;
+          res.setHeader('Content-Length', String(size));
+          createReadStream(file).pipe(res);
+          return;
+        }
+        let start = range[1] ? Number(range[1]) : 0;
+        let end = range[2] ? Number(range[2]) : size - 1;
+        if (!range[1] && range[2]) {
+          start = Math.max(0, size - Number(range[2]));
+          end = size - 1;
+        }
+        if (start >= size || end >= size || start > end) {
+          res.statusCode = 416;
+          res.setHeader('Content-Range', `bytes */${size}`);
+          res.end();
+          return;
+        }
+        res.statusCode = 206;
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`);
+        res.setHeader('Content-Length', String(end - start + 1));
+        createReadStream(file, { start, end }).pipe(res);
+      });
+    },
+    generateBundle() {
+      for (const f of listMusicFiles()) {
+        this.emitFile({ type: 'asset', fileName: `music/${f}`, source: readFileSync(resolve(MUSIC_DIR, f)) });
+      }
+    },
+  };
+}
+
+/** Version and source revision of the web bundle, available offline from Settings. */
+const APP_VERSION: string = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
+
+function sourceRevision(): string {
+  // `git archive` writes the archived commit here (export-subst in .gitattributes), so a source
+  // archive embeds the same revision as the checkout it came from. A checkout keeps the placeholder.
+  try {
+    const archived = readFileSync(new URL('./.git-archive-revision', import.meta.url), 'utf8').trim();
+    if (/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(archived)) return archived.slice(0, 12);
+  } catch {
+    // No marker: fall back to Git.
+  }
+  try {
+    return execFileSync('git', ['rev-parse', '--short=12', 'HEAD'], {
+      cwd: fileURLToPath(new URL('./', import.meta.url)),
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {
+    // Source archives may be built without Git metadata.
+    return '';
+  }
+}
+
+export default defineConfig(({ mode }) => ({
+  base: './',
+  plugins: [bundledMusic()],
+  define: {
+    ...(mode === 'test-build' ? { 'import.meta.env.VITE_TEST_BUILD': JSON.stringify('1') } : {}),
+    'import.meta.env.VITE_APP_VERSION': JSON.stringify(APP_VERSION),
+    'import.meta.env.VITE_APP_REVISION': JSON.stringify(sourceRevision()),
+  },
+  server: {
+    port: 5173,
+    host: true,
+  },
+  test: {
+    // Agents work in copies of the repository under .claude/worktrees; their tests are not ours.
+    exclude: [...configDefaults.exclude, '**/.claude/**'],
+  },
+  build: {
+    target: 'es2022',
+    sourcemap: false,
+    chunkSizeWarningLimit: 600,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          three: ['three'],
+        },
+      },
+    },
+  },
+}));
+{
+  "name": "mouthlife-plaque-dimension",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "MouthLife: The Plaque Dimension — Mobile-first 3D biophysical dental arcade & Smooth Bask companion",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "build:test": "tsc --noEmit && vite build --mode test-build",
+    "android:sync": "node scripts/android-sync.mjs",
+    "android:sync:test": "node scripts/android-sync.mjs --test",
+    "android:check-bundle": "node scripts/android-check-bundle.mjs",
+    "android:check-wear-bundle": "node scripts/android-check-wear-bundle.mjs",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "i18n:extract": "node scripts/i18n-extract.mjs",
+    "i18n:translate": "node scripts/i18n-translate.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/core": "^8.6.3",
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3",
+    "@types/node": "^22.20.5",
+    "@types/three": "^0.174.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.7"
+  }
+}
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "useDefineForClassFields": true,
+    "module": "ESNext",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "isolatedModules": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": false,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  "include": ["src", "tests"]
+}
+import type { WorldCartridge } from '../engine/types';
+import { crescentSulcusCartridge } from './crescentSulcusCartridge';
+import { fluorapatiteCoastCartridge } from './fluorapatiteCoastCartridge';
+import { neonAcidClockCartridge } from './neonAcidClockCartridge';
+import { orbitalBiofilmDomeCartridge } from './orbitalBiofilmDomeCartridge';
+import { plaqueCityCartridge } from './plaqueCityCartridge';
+import { pulpRescueCartridge } from './pulpRescueCartridge';
+
+export const PLAYABLE_CARTRIDGES: Record<string, WorldCartridge> = {
+  world_1: plaqueCityCartridge,
+  world_2: crescentSulcusCartridge,
+  world_3: neonAcidClockCartridge,
+  world_4: fluorapatiteCoastCartridge,
+  world_5: orbitalBiofilmDomeCartridge,
+  pulp_rescue: pulpRescueCartridge,
+};
+
+export function isPlayableWorld(id: string): boolean {
+  return Object.prototype.hasOwnProperty.call(PLAYABLE_CARTRIDGES, id);
+}
+
+export function getCartridgeById(id: string): WorldCartridge {
+  return PLAYABLE_CARTRIDGES[id] ?? plaqueCityCartridge;
+}
+/**
+ * Draws a stage's city skyline (see config/citySkylineGeometry.ts): one flat-coloured mesh for the
+ * buildings, a sky per district that brightens smoothly, and that district's windows, signs and
+ * lamps in a few steps that switch on one after another as it gets clean. The city wakes up as the
+ * player cleans it. Groups the drawing marks as moving (a streetcar, clock hands, a blinking beacon)
+ * get their own small meshes so they can slide, turn or flash.
+ */
+import * as THREE from 'three';
+import { cityArtForHost } from '../../config/citySkylines';
+import {
+  SKYLINE_ART_WIDTH,
+  SKYLINE_LIGHT_STEPS,
+  SKYLINE_PLACE,
+  skylineDistrictIndex,
+  skylineLightLevel,
+  skylineLightStep,
+  skylineMotionPivot,
+  skylineMotionState,
+  skylinePieceSpanY,
+  skylinePoint,
+  skylinePropAnchors,
+  skylinePropPoint,
+  skylinePropStep,
+  skylineStepLevel,
+  type SkylineMotion,
+  type SkylinePiece,
+} from '../../config/citySkylineGeometry';
+import type { WorldCartridge } from '../types';
+
+interface Bucket {
+  positions: number[];
+  colors: number[];
+}
+
+/** What the backdrop needs from the running session each frame. */
+export interface SkylineProgressSource {
+  sealedDistricts: readonly boolean[];
+  grid: { getDistrictCleanRatio(districtIndex: number): number };
+}
+
+/** One dial: a material whose brightness eases toward a target. */
+interface LightDial {
+  material: THREE.MeshBasicMaterial;
+  district: number;
+  /** -1 for a district's smooth dial (sky, moving lights); else the step it switches on at. */
+  step: number;
+  level: number;
+}
+
+interface MovingGroup {
+  motion: SkylineMotion;
+  node: THREE.Group;
+  /** Where the node rests, in world space (its pivot, or the origin). */
+  rest: THREE.Vector3;
+  district: number;
+  /** A blinking group's own light material; null when its lights follow the district's. */
+  ownLight: THREE.MeshBasicMaterial | null;
+}
+
+type ToWorld = (x: number, y: number, order: number) => [number, number, number];
+
+const footColor = new THREE.Color();
+const topColor = new THREE.Color();
+/** The panorama leans back, so "turning" a group means turning about this, the plane's normal. */
+const PLANE_NORMAL = new THREE.Vector3(0, Math.sin(SKYLINE_PLACE.tiltRad), Math.cos(SKYLINE_PLACE.tiltRad));
+
+function emptyBucket(): Bucket {
+  return { positions: [], colors: [] };
+}
+
+function addPiece(bucket: Bucket, piece: SkylinePiece, toWorld: ToWorld, origin: THREE.Vector3 | null): void {
+  footColor.setHex(piece.color);
+  const shaded = piece.topColor !== null;
+  let minY = 0;
+  let spanY = 1;
+  if (shaded) {
+    topColor.setHex(piece.topColor as number);
+    const span = skylinePieceSpanY(piece);
+    minY = span.minY;
+    spanY = Math.max(1e-6, span.maxY - span.minY);
+  }
+  for (let i = 0; i < piece.tris.length; i += 2) {
+    const p = toWorld(piece.tris[i], piece.tris[i + 1], piece.order);
+    bucket.positions.push(p[0] - (origin?.x ?? 0), p[1] - (origin?.y ?? 0), p[2] - (origin?.z ?? 0));
+    if (shaded) {
+      const t = (piece.tris[i + 1] - minY) / spanY;
+      bucket.colors.push(
+        footColor.r + (topColor.r - footColor.r) * t,
+        footColor.g + (topColor.g - footColor.g) * t,
+        footColor.b + (topColor.b - footColor.b) * t
+      );
+    } else {
+      bucket.colors.push(footColor.r, footColor.g, footColor.b);
+    }
+  }
+}
+
+export class CitySkylineBackdrop {
+  readonly group = new THREE.Group();
+  private readonly dials: LightDial[] = [];
+  /** Each district's smooth dial, by district index. */
+  private readonly smooth: LightDial[] = [];
+  private readonly moving: MovingGroup[] = [];
+  private readonly disposables: Array<{ dispose(): void }> = [];
+
+  constructor(cartridge: WorldCartridge) {
+    this.group.name = 'CitySkyline';
+    const art = cityArtForHost(cartridge.hostId);
+    if (!art) return;
+
+    const districts = cartridge.districts;
+    const offsetX = (cartridge.worldWidth - SKYLINE_ART_WIDTH) * 0.5;
+    const districtOf = (drawingX: number) => skylineDistrictIndex(districts, drawingX + offsetX);
+    const panorama: ToWorld = (x, y, order) => skylinePoint(x, y, order, cartridge.worldWidth);
+
+    const base = emptyBucket();
+    const skies: Bucket[] = districts.map(() => emptyBucket());
+    const stepped: Bucket[][] = districts.map(() => Array.from({ length: SKYLINE_LIGHT_STEPS }, emptyBucket));
+    const groupBase = art.motions.map(() => emptyBucket());
+    const groupLights = art.motions.map(() => emptyBucket());
+
+    // Each moving group is built round its resting point, so turning or sliding it is one transform.
+    const rests = art.motions.map((motion, i) => {
+      const pivot = skylineMotionPivot(motion);
+      if (!pivot) return new THREE.Vector3();
+      const first = art.skyline.find((p) => p.group === i + 1);
+      return new THREE.Vector3(...skylinePoint(pivot.x, pivot.y, first?.order ?? 0, cartridge.worldWidth));
+    });
+
+    art.skyline.forEach((piece, index) => {
+      if (piece.group > 0) {
+        const g = piece.group - 1;
+        addPiece(piece.light ? groupLights[g] : groupBase[g], piece, panorama, rests[g]);
+      } else if (!piece.light) {
+        addPiece(base, piece, panorama, null);
+      } else if (piece.topColor !== null) {
+        addPiece(skies[districtOf(piece.cx)], piece, panorama, null);
+      } else {
+        addPiece(stepped[districtOf(piece.cx)][skylineLightStep(index)], piece, panorama, null);
+      }
+    });
+    skylinePropAnchors(cartridge.worldWidth, cartridge.worldDepth).forEach((anchor, anchorIndex) => {
+      const district = skylineDistrictIndex(districts, anchor.x);
+      const step = skylinePropStep(anchorIndex);
+      const stand: ToWorld = (x, y, order) =>
+        skylinePropPoint(anchor.mirrored ? -x : x, y, order, anchor.x, anchor.z);
+      for (const piece of art.prop) addPiece(piece.light ? stepped[district][step] : base, piece, stand, null);
+    });
+
+    const plain = this.makeMaterial(1);
+    this.addMesh(base, plain, this.group);
+    districts.forEach((_d, district) => {
+      const dial = this.makeDial(district, -1);
+      this.smooth.push(dial);
+      this.addMesh(skies[district], dial.material, this.group);
+      for (let step = 0; step < SKYLINE_LIGHT_STEPS; step++) {
+        if (stepped[district][step].positions.length === 0) continue;
+        this.addMesh(stepped[district][step], this.makeDial(district, step).material, this.group);
+      }
+    });
+
+    art.motions.forEach((motion, i) => {
+      const members = art.skyline.filter((p) => p.group === i + 1);
+      if (members.length === 0) return;
+      const district = districtOf(members.reduce((sum, p) => sum + p.cx, 0) / members.length);
+      const node = new THREE.Group();
+      node.position.copy(rests[i]);
+      this.addMesh(groupBase[i], plain, node);
+      const ownLight = motion.kind === 'blink' ? this.makeMaterial(this.smooth[district]?.level ?? 1) : null;
+      this.addMesh(groupLights[i], ownLight ?? this.smooth[district].material, node);
+      this.group.add(node);
+      this.moving.push({ motion, node, rest: rests[i], district, ownLight });
+    });
+  }
+
+  private makeDial(district: number, step: number): LightDial {
+    const level = step < 0 ? skylineLightLevel(0, false) : skylineStepLevel(0, false, step);
+    const dial: LightDial = { material: this.makeMaterial(level), district, step, level };
+    this.dials.push(dial);
+    return dial;
+  }
+
+  private makeMaterial(level: number): THREE.MeshBasicMaterial {
+    const material = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      color: new THREE.Color(level, level, level),
+      side: THREE.DoubleSide,
+      fog: false,
+      toneMapped: false,
+    });
+    this.disposables.push(material);
+    return material;
+  }
+
+  private addMesh(bucket: Bucket, material: THREE.Material, parent: THREE.Object3D): void {
+    if (bucket.positions.length === 0) return;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(bucket.positions, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(bucket.colors, 3));
+    this.disposables.push(geometry);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.frustumCulled = false;
+    parent.add(mesh);
+  }
+
+  /** Eases every dial toward where its district's progress puts it, and moves the groups that move. */
+  update(frameDt: number, nowSec: number, progress: SkylineProgressSource, reducedMotion: boolean): void {
+    // Skies glide; windows snap on quickly enough to be noticed.
+    const glide = 1 - Math.exp(-frameDt * 2.6);
+    const snap = 1 - Math.exp(-frameDt * 7);
+    for (const dial of this.dials) {
+      const ratio = progress.grid.getDistrictCleanRatio(dial.district);
+      const sealed = progress.sealedDistricts[dial.district] === true;
+      const target = dial.step < 0 ? skylineLightLevel(ratio, sealed) : skylineStepLevel(ratio, sealed, dial.step);
+      dial.level += (target - dial.level) * (dial.step < 0 ? glide : snap);
+      const twinkle = reducedMotion ? 1 : 1 + 0.05 * Math.sin(nowSec * 1.9 + dial.district * 2.1 + dial.step * 1.3);
+      dial.material.color.setScalar(Math.min(1, dial.level * twinkle));
+    }
+    for (const m of this.moving) {
+      const state = skylineMotionState(m.motion, reducedMotion ? null : nowSec);
+      m.node.position.set(m.rest.x + state.dx, m.rest.y, m.rest.z);
+      m.node.quaternion.setFromAxisAngle(PLANE_NORMAL, state.angleRad);
+      m.ownLight?.color.setScalar(Math.min(1, (this.smooth[m.district]?.level ?? 1) * state.glow));
+    }
+  }
+
+  dispose(): void {
+    for (const d of this.disposables) d.dispose();
+    this.group.clear();
+  }
+}
+src/engine/render/CartridgeMeshBuilder.ts:70:    vec3 V = safeUnit(cameraPosition - vWorldPos);
+src/engine/render/CartridgeMeshBuilder.ts:78:    float underBounce = max(0.0, (dot(N, L3) + 0.35) / 1.35) * 0.46 * (1.0 - smoothstep(-0.1, 0.35, N.y));
+src/engine/render/CartridgeMeshBuilder.ts:92:    float meniscus = smoothstep(0.55, 1.0, marginal) * (1.0 - smoothstep(0.0, 1.0, attached));
+src/engine/render/CartridgeMeshBuilder.ts:98:    float sparkle = smoothstep(0.62, 0.9, s2) * (0.6 + 0.4 * sin(uMotionTime * 2.3 + s1 * 18.0));
+src/engine/render/CartridgeMeshBuilder.ts:102:    float sulcus = smoothstep(0.30, 0.72, marginal) * (1.0 - smoothstep(0.64, 0.96, marginal));
+src/engine/render/CartridgeMeshBuilder.ts:113:export function createGingivaMaterial(hexColor = 0xe66c7e): THREE.ShaderMaterial {
+src/engine/render/CartridgeMeshBuilder.ts:130:export function mergeBufferGeometriesSimple(
+src/engine/render/CartridgeMeshBuilder.ts:177:function smoothstep(e0: number, e1: number, x: number): number {
+src/engine/render/CartridgeMeshBuilder.ts:185:export type ToothKind = 'centralIncisor' | 'lateralIncisor' | 'canine' | 'premolar' | 'molar';
+src/engine/render/CartridgeMeshBuilder.ts:187:export interface CrownSculptParams {
+src/engine/render/CartridgeMeshBuilder.ts:206:export function sculptCrownGeometry(p: CrownSculptParams): THREE.BufferGeometry {
+src/engine/render/CartridgeMeshBuilder.ts:230:    const neck = 0.7 + 0.3 * smoothstep(0.02, 0.42, h);
+src/engine/render/CartridgeMeshBuilder.ts:233:    const occl = smoothstep(0.5, 1.0, h);
+src/engine/render/CartridgeMeshBuilder.ts:247:    const t = smoothstep(0.32, 1.0, uy);
+src/engine/render/CartridgeMeshBuilder.ts:335:    const taper = 1 - 0.14 * smoothstep(0.45, 1.0, h);
+src/engine/render/CartridgeMeshBuilder.ts:344:    const t = smoothstep(0.25, 1.0, uy);
+src/engine/render/CartridgeMeshBuilder.ts:360:export function buildCartridgeStageGroup(
+src/engine/render/CartridgeMeshBuilder.ts:415:    edgeAo *= 1.0 - 0.3 * (1 - smoothstep(0.5, 1.8, marginDist));
+src/engine/render/CartridgeMeshBuilder.ts:468:    gCols[i * 3] = 0.96 - 0.44 * smoothstep(-0.45, 0.6, marginDist);
+src/engine/render/CartridgeMeshBuilder.ts:490:export interface CompanionToothFrame {
+src/engine/render/CartridgeMeshBuilder.ts:506:export const COMPANION_UPPER_MIRROR_Y = 3.2;
+src/engine/render/CartridgeMeshBuilder.ts:509:export const COMPANION_ARCH_ORIGIN = { x: 32, y: 0.4, z: 16 } as const;
+src/engine/render/CartridgeMeshBuilder.ts:511:export interface CompanionArchBuild {
+src/engine/render/CartridgeMeshBuilder.ts:628:export function buildCompanionArchGroup(
+src/engine/render/EnamelBiophysicsMaterial.ts:114:      float marginBias = 1.0 - smoothstep(0.0, 0.55, clamp(vVertColor.b, 0.0, 1.0));
+src/engine/render/EnamelBiophysicsMaterial.ts:125:        float splat = sp.w * (1.0 - smoothstep(rad * 0.45, rad, d));
+src/engine/render/EnamelBiophysicsMaterial.ts:144:    float cleanEdge = smoothstep(0.085, 0.135, rawPlaque);
+src/engine/render/EnamelBiophysicsMaterial.ts:145:    float matureBiofilm = smoothstep(0.52, 0.84, rawPlaque);
+src/engine/render/EnamelBiophysicsMaterial.ts:146:    float plaqueMask = cleanEdge * mix(0.68, 0.98, smoothstep(0.18, 0.72, rawPlaque));
+src/engine/render/EnamelBiophysicsMaterial.ts:149:    vec3 V = safeUnit(cameraPosition - vWorldPos);
+src/engine/render/EnamelBiophysicsMaterial.ts:201:    float cervical = 1.0 - smoothstep(0.06, 0.48, hFrac);
+src/engine/render/EnamelBiophysicsMaterial.ts:208:    float incisal = smoothstep(incisalStart, 0.95, hFrac);
+src/engine/render/EnamelBiophysicsMaterial.ts:221:    float perikFade = smoothstep(0.12, 0.35, hFrac) * (1.0 - smoothstep(0.88, 1.0, hFrac));
+src/engine/render/EnamelBiophysicsMaterial.ts:225:    float tip = smoothstep(0.75, 0.97, vVertColor.b);
+src/engine/render/EnamelBiophysicsMaterial.ts:229:    float neckGlow = 1.0 - smoothstep(0.18, 0.35, vVertColor.b);
+src/engine/render/EnamelBiophysicsMaterial.ts:259:        contactShade = max(contactShade, cs.w * (1.0 - smoothstep(cs.z * 0.25, cs.z, d)));
+src/engine/render/EnamelBiophysicsMaterial.ts:273:      float sulcusBand = smoothstep(0.03, 0.14, bVal);
+src/engine/render/EnamelBiophysicsMaterial.ts:274:      float sulcusEdge = smoothstep(0.035, 0.085, bVal) * (1.0 - smoothstep(0.085, 0.145, bVal));
+src/engine/render/EnamelBiophysicsMaterial.ts:275:      float inflamed = smoothstep(0.18, 0.65, bVal);
+src/engine/render/EnamelBiophysicsMaterial.ts:276:      float dash = 0.62 + 0.38 * step(0.0, sin(vWorldPos.x * 5.2));
+src/engine/render/EnamelBiophysicsMaterial.ts:285:      float acidCore = smoothstep(0.38, 0.64, unsealedAcid);
+src/engine/render/EnamelBiophysicsMaterial.ts:286:      float acidRim = smoothstep(0.36, 0.50, unsealedAcid) * (1.0 - smoothstep(0.52, 0.69, unsealedAcid));
+src/engine/render/EnamelBiophysicsMaterial.ts:295:      float qHex = smoothstep(0.12, 0.55, hexA);
+src/engine/render/EnamelBiophysicsMaterial.ts:296:      float domeCore = smoothstep(0.32, 0.90, bVal);
+src/engine/render/EnamelBiophysicsMaterial.ts:297:      float fractureRim = smoothstep(0.05, 0.42, bVal) * (1.0 - smoothstep(0.48, 0.88, bVal));
+src/engine/render/EnamelBiophysicsMaterial.ts:308:      float washBody = smoothstep(0.25, 0.85, washWave) * (1.0 - uRinseWash.z * 0.7);
+src/engine/render/EnamelBiophysicsMaterial.ts:334:    float collarMeniscus = (1.0 - smoothstep(0.04, 0.2, vVertColor.b)) * (1.0 - plaqueMask);
+src/engine/render/EnamelBiophysicsMaterial.ts:338:    float contourEdge = smoothstep(0.07, 0.105, rawPlaque) * (1.0 - smoothstep(0.115, 0.16, rawPlaque));
+src/engine/render/EnamelBiophysicsMaterial.ts:342:    float shimmerGate = (uGlobalSmoothnessOverride >= 0.0 ? smoothstep(0.84, 0.9, uGlobalSmoothnessOverride) : 1.0) * (1.0 - plaqueMask);
+src/engine/render/EnamelBiophysicsMaterial.ts:347:      float sparkle = smoothstep(0.84, 0.97, prism) * (0.55 + 0.45 * sin(uMotionTime * 3.2 + prism * 23.0));
+src/engine/render/EnamelBiophysicsMaterial.ts:359:      float fall = 1.0 - smoothstep(0.5, 2.1, d);
+src/engine/render/EnamelBiophysicsMaterial.ts:367:      float bubbles = smoothstep(0.5, 0.78, bub);
+src/engine/render/EnamelBiophysicsMaterial.ts:368:      float rimRing = smoothstep(0.62, 0.7, bub) * (1.0 - smoothstep(0.7, 0.78, bub));
+src/engine/render/EnamelBiophysicsMaterial.ts:381:      float ring = 1.0 - smoothstep(0.0, 0.32, abs(d - radius));
+src/engine/render/EnamelBiophysicsMaterial.ts:382:      float flash = (1.0 - smoothstep(0.0, 0.7, d)) * (1.0 - smoothstep(0.0, 0.25, age));
+src/engine/render/EnamelBiophysicsMaterial.ts:388:    float recess = 1.0 - smoothstep(0.08, 0.55, hFrac);
+src/engine/render/EnamelBiophysicsMaterial.ts:390:    float side = 1.0 - smoothstep(0.05, 0.78, upY);
+src/engine/render/EnamelBiophysicsMaterial.ts:399:      float waveMask = 1.0 - smoothstep(uDiscloseRadius - 1.5, uDiscloseRadius + 0.5, distD);
+src/engine/render/EnamelBiophysicsMaterial.ts:400:      float ringLine = smoothstep(uDiscloseRadius - 0.9, uDiscloseRadius - 0.2, distD) *
+src/engine/render/EnamelBiophysicsMaterial.ts:401:                       (1.0 - smoothstep(uDiscloseRadius - 0.2, uDiscloseRadius + 0.5, distD));
+src/engine/render/EnamelBiophysicsMaterial.ts:405:      float violetBlend = smoothstep(0.54, 0.80, rawPlaque);
+src/engine/render/EnamelBiophysicsMaterial.ts:410:      float dyeAmount = smoothstep(0.10, 0.24, rawPlaque) * waveMask * uDiscloseStrength;
+src/engine/render/EnamelBiophysicsMaterial.ts:418:      float rinseBand = smoothstep(uRinseRadius - 1.8, uRinseRadius - 0.3, distR) *
+src/engine/render/EnamelBiophysicsMaterial.ts:419:                        (1.0 - smoothstep(uRinseRadius - 0.3, uRinseRadius + 0.4, distR));
+src/engine/render/EnamelBiophysicsMaterial.ts:423:        float echo = 1.0 - smoothstep(0.14, 0.56, abs(distR - echoRadius));
+src/engine/render/EnamelBiophysicsMaterial.ts:424:        baseColor += vec3(0.68, 0.93, 1.0) * echo * smoothstep(0.0, 1.1, echoRadius) * uRinseStrength;
+src/engine/render/EnamelBiophysicsMaterial.ts:441:      float bevel = 1.0 - smoothstep(0.18, 0.64, abs(sd));
+src/engine/render/EnamelBiophysicsMaterial.ts:442:      float core = 1.0 - smoothstep(0.0, 0.30, abs(sd));
+src/engine/render/EnamelBiophysicsMaterial.ts:448:      float sweep = (1.0 - smoothstep(0.0, 2.3, abs(q.x - sweepX))) * (1.0 - step(1.5, age));
+src/engine/render/EnamelBiophysicsMaterial.ts:469:      vec3 selected = mix(mint, gold, smoothstep(0.07, 0.68, rim));
+src/engine/render/EnamelBiophysicsMaterial.ts:486:export class EnamelBiophysicsMaterial {
+src/engine/render/EnamelBiophysicsMaterial.ts:492:  constructor(initialGridW = 256, initialGridH = 128) {
+src/engine/sim/WorldSession.ts:89:export interface SessionInputCommand {
+src/engine/sim/WorldSession.ts:99:export class WorldSession {
+src/engine/sim/WorldSession.ts:179:  constructor(private readonly bus: EventBus) {
+src/engine/sim/WorldSession.ts:358:   * meter waits for the player's own Surge press. Read by the controls merge, not by step().
+src/engine/sim/WorldSession.ts:409:  step(dt: number, input: SessionInputCommand): void {
+src/engine/sim/WorldSession.ts:428:    this.chemistry.step(dt);
+src/engine/sim/WorldSession.ts:429:    this.scoring.step(dt);
+src/engine/sim/WorldSession.ts:1048:    // Fluoride-Bicarb surge neutralizes the Stephan acid window immediately
+
+exec
+/bin/zsh -lc "rg -n '"'^  (private |public |static )?(readonly )?[a-zA-Z_]+'"\\(' src/{engine/render/{SceneManager,FinaleStage3D},ui/CityFinaleOverlay}.ts; cat src/config/brushCoach.ts | head -170; ls src/worlds; rg -n 'finale|[Ss]tage.*[Tt]ap|45' AGENTS.md | cut -c1-250" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+src/engine/render/SceneManager.ts:246:  constructor(
+src/engine/render/SceneManager.ts:267:  private followSystemReducedMotion(): void {
+src/engine/render/SceneManager.ts:277:  private syncReducedMotionClass(): void {
+src/engine/render/SceneManager.ts:287:  static readInitialReducedMotion(): boolean {
+src/engine/render/SceneManager.ts:299:  isReducedMotion(): boolean {
+src/engine/render/SceneManager.ts:303:  setReducedMotion(reduced: boolean): void {
+src/engine/render/SceneManager.ts:322:  private bindJuiceEvents(): void {
+src/engine/render/SceneManager.ts:334:  addTrauma(amount: number, fovPunchDeg = 0): void {
+src/engine/render/SceneManager.ts:341:  getTrauma(): number {
+src/engine/render/SceneManager.ts:345:  attachCompanionTouch(touch: CompanionTouchSystem): void {
+src/engine/render/SceneManager.ts:349:  private initRenderer(): void {
+src/engine/render/SceneManager.ts:440:  prewarmShaders(): void {
+src/engine/render/SceneManager.ts:482:  private markGraphicsFailed(reason: GraphicsFailureReason): void {
+src/engine/render/SceneManager.ts:489:  handleResize(): void {
+src/engine/render/SceneManager.ts:509:  setQualityPreference(pref: 'auto' | QualityTier): void {
+src/engine/render/SceneManager.ts:516:  getActiveQualityTier(): QualityTier {
+src/engine/render/SceneManager.ts:520:  getLastDrawCalls(): number {
+src/engine/render/SceneManager.ts:524:  private applyQualityTier(tier: QualityTier, fps = 60): void {
+src/engine/render/SceneManager.ts:531:  mountCartridgeMesh(cartridge: WorldCartridge, session: WorldSession): void {
+src/engine/render/SceneManager.ts:568:  static showsStage(mode: AppMode): boolean {
+src/engine/render/SceneManager.ts:572:  setMode(mode: AppMode): void {
+src/engine/render/SceneManager.ts:586:  setHubFocus(focus: HubCameraFocus): void {
+src/engine/render/SceneManager.ts:592:  getHubFocus(): HubCameraFocus {
+src/engine/render/SceneManager.ts:596:  setCosmicBeat(beatIdx: number): void {
+src/engine/render/SceneManager.ts:603:  highlightCompanionTooth(index: number | null, holdSec = 4.2): void {
+src/engine/render/SceneManager.ts:610:  isCompanionOrbitOffCenter(): boolean {
+src/engine/render/SceneManager.ts:614:  resetCompanionOrbit(): void {
+src/engine/render/SceneManager.ts:622:  nudgeCosmicOrbit(dxPoints: number): void {
+src/engine/render/SceneManager.ts:627:  nudgeCompanionOrbit(dxPoints: number, dyPoints: number): void {
+src/engine/render/SceneManager.ts:635:  nudgeBrushOrbit(dxPoints: number, dyPoints: number): void {
+src/engine/render/SceneManager.ts:642:  setBrushOrbitHeld(held: boolean): void {
+src/engine/render/SceneManager.ts:646:  resetBrushOrbit(): void {
+src/engine/render/SceneManager.ts:651:  isTransitioning(): boolean {
+src/engine/render/SceneManager.ts:659:  beginDiveTransition(targetProbeX: number, targetProbeZ: number, onComplete: () => void): void {
+src/engine/render/SceneManager.ts:689:  private syncStageVisibility(): void {
+src/engine/render/SceneManager.ts:728:  renderFrame(params: {
+src/engine/render/SceneManager.ts:915:  private syncDistrictSeals(nowSec: number, session: WorldSession): void {
+src/engine/render/SceneManager.ts:931:  private measureHubBand(dt: number): void {
+src/engine/render/SceneManager.ts:980:  private applyHubViewShift(dt: number): void {
+src/engine/render/SceneManager.ts:1007:  private updateSunShadow(arcade: boolean): void {
+src/engine/render/SceneManager.ts:1027:  private applySunUniforms(arcade: boolean): void {
+src/engine/render/SceneManager.ts:1040:  private updateOralLighting(nowSec: number, arcade: boolean, session: WorldSession): void {
+src/engine/render/SceneManager.ts:1066:  private syncCompanionJaws(target: BrushCameraTarget | null): void {
+src/engine/render/SceneManager.ts:1100:  private brushAlongTarget(pacer: PacerVisualState | null, activeQuadrant: number): BrushCameraTarget {
+src/engine/render/SceneManager.ts:1125:  private updateCameraRig(
+src/engine/render/SceneManager.ts:1281:  private applyCameraJuice(dt: number, nowSec: number): void {
+src/engine/render/SceneManager.ts:1307:  worldToScreen(x: number, y: number, z: number): { x: number; y: number; visible: boolean } {
+src/engine/render/SceneManager.ts:1318:  isCompanionVisible(): boolean {
+src/engine/render/SceneManager.ts:1322:  getCompanionTeeth(): readonly CompanionToothFrame[] {
+src/engine/render/SceneManager.ts:1330:  raycastCompanionTeeth(ndcX: number, ndcY: number): CompanionRayHit | null {
+src/engine/render/SceneManager.ts:1378:  getCompanionSplatAnchors(): Array<{ x: number; y: number; z: number }> {
+src/engine/render/SceneManager.ts:1406:  pickCityAtScreen(clientX: number, clientY: number, radiusPx = 38): string | null {
+src/engine/render/SceneManager.ts:1431:  private stepQualityGovernor(dt: number): void {
+src/ui/CityFinaleOverlay.ts:301:  constructor(
+src/ui/CityFinaleOverlay.ts:310:  playing(): FinalePart | null {
+src/ui/CityFinaleOverlay.ts:315:  begin(): void {
+src/ui/CityFinaleOverlay.ts:321:  update(t: number): void {
+src/ui/CityFinaleOverlay.ts:326:  beginEnding(offsetSec: number): void {
+src/ui/CityFinaleOverlay.ts:332:  stop(): void {
+src/ui/CityFinaleOverlay.ts:337:  private start(part: FinalePart, offsetSec: number): void {
+src/ui/CityFinaleOverlay.ts:429:  private releaseControllerSkipFocus(): void {
+src/ui/CityFinaleOverlay.ts:439:  private getControllerSkipTarget(covered: boolean): HTMLButtonElement | null {
+src/ui/CityFinaleOverlay.ts:462:  handleGamepadSample(sample: GamepadSnapshot, covered: boolean): void {
+src/ui/CityFinaleOverlay.ts:481:  handleBackPress(): boolean {
+src/ui/CityFinaleOverlay.ts:506:  private toothOnScreen(at: number): { x: number; y: number; r: number } | null {
+src/ui/CityFinaleOverlay.ts:568:  setAppAway(away: boolean): void {
+src/ui/CityFinaleOverlay.ts:577:  private syncAway(): void {
+src/ui/CityFinaleOverlay.ts:597:  constructor(private readonly opts: CityFinaleOptions) {
+src/ui/CityFinaleOverlay.ts:641:  mount(root: HTMLElement): void {
+src/ui/CityFinaleOverlay.ts:756:  dispose(): void {
+src/ui/CityFinaleOverlay.ts:778:  setReducedMotion(reduced: boolean): void {
+src/ui/CityFinaleOverlay.ts:783:  private elapsed(): number {
+src/ui/CityFinaleOverlay.ts:787:  private skipAfter(): number {
+src/ui/CityFinaleOverlay.ts:793:  private skip(): void {
+src/ui/CityFinaleOverlay.ts:810:  private finish(): void {
+src/ui/CityFinaleOverlay.ts:818:  private tick(): void {
+src/ui/CityFinaleOverlay.ts:880:  private watchFrames(stage: FinaleStage3D, t: number): void {
+src/ui/CityFinaleOverlay.ts:906:  private noteFrames(): void {
+src/ui/CityFinaleOverlay.ts:914:  private coverAlpha(t: number): number {
+src/ui/CityFinaleOverlay.ts:918:  private resize(): void {
+src/ui/CityFinaleOverlay.ts:940:  private stageX(x: number): number {
+src/ui/CityFinaleOverlay.ts:944:  private stageY(y: number): number {
+src/ui/CityFinaleOverlay.ts:948:  private cityScale(viewW: number): number {
+src/ui/CityFinaleOverlay.ts:953:  private cityView(cx: number, viewW: number): { s: number; ox: number; oy: number } {
+src/ui/CityFinaleOverlay.ts:962:  private paintSky(ctx: CanvasRenderingContext2D, t: number, alpha = 1): void {
+src/ui/CityFinaleOverlay.ts:983:  private paintCity(
+src/ui/CityFinaleOverlay.ts:1035:  private paintEmblem(ctx: CanvasRenderingContext2D, city: CityInfo, sx: number, sy: number, radius: number, widthScale = 1, alpha = 1): void {
+src/ui/CityFinaleOverlay.ts:1049:  private paintPiece(
+src/ui/CityFinaleOverlay.ts:1098:  private paintMote(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, tint: number, alpha: number): void {
+src/ui/CityFinaleOverlay.ts:1116:  private paintSchool(ctx: CanvasRenderingContext2D, finish: MolarFinish, sx: number, sy: number, px: number, t: number, spread: number, alpha: number): void {
+src/ui/CityFinaleOverlay.ts:1135:  private paintToothSwarm(ctx: CanvasRenderingContext2D, sx: number, sy: number, px: number, t: number, spread: number, alpha: number, front: boolean): void {
+src/ui/CityFinaleOverlay.ts:1151:  private paintFinishGlow(ctx: CanvasRenderingContext2D, finish: MolarFinish, sx: number, sy: number, radius: number, alpha: number): void {
+src/ui/CityFinaleOverlay.ts:1156:  private paintGlow(ctx: CanvasRenderingContext2D, sx: number, sy: number, radius: number, color: string, alpha: number): void {
+src/ui/CityFinaleOverlay.ts:1170:  private paintMolar(
+src/ui/CityFinaleOverlay.ts:1253:  private paintProbe(ctx: CanvasRenderingContext2D, sx: number, sy: number, radius: number, alpha: number, t: number): void {
+src/ui/CityFinaleOverlay.ts:1288:  private paintSpark(ctx: CanvasRenderingContext2D, x: number, y: number, px: number, py: number, color: string, size: number, alpha: number): void {
+src/ui/CityFinaleOverlay.ts:1312:  private paintHost(ctx: CanvasRenderingContext2D, city: CityInfo, side: 'left' | 'right', rise: number, wave: number): { x: number; y: number } | null {
+src/ui/CityFinaleOverlay.ts:1406:  private drawCityFinale(ctx: CanvasRenderingContext2D, t: number): void {
+src/ui/CityFinaleOverlay.ts:1559:  private paintFlatWormhole(ctx: CanvasRenderingContext2D, t: number): void {
+src/ui/CityFinaleOverlay.ts:1584:  private paintWormholeWindow(
+src/ui/CityFinaleOverlay.ts:1662:  private paintBubbleRim(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, alpha: number): void {
+src/ui/CityFinaleOverlay.ts:1687:  private paintToothRing(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, spin: number, alpha: number): void {
+src/ui/CityFinaleOverlay.ts:1723:  private placeBubble(head: { x: number; y: number } | null, side: 'left' | 'right'): void {
+src/ui/CityFinaleOverlay.ts:1733:  private paintCityVeils(ctx: CanvasRenderingContext2D, t: number, flashStrength: number): void {
+src/ui/CityFinaleOverlay.ts:1764:  private paintMountain(ctx: CanvasRenderingContext2D, t: number): void {
+src/ui/CityFinaleOverlay.ts:1858:  private paintShow(ctx: CanvasRenderingContext2D, city: CityInfo, view: { s: number; ox: number; oy: number }, showT: number, dim: number, rm: boolean): void {
+src/ui/CityFinaleOverlay.ts:1940:  private paintRays(ctx: CanvasRenderingContext2D, sx: number, sy: number, radius: number, t: number): void {
+src/ui/CityFinaleOverlay.ts:1963:  private drawEnding(ctx: CanvasRenderingContext2D, t: number): void {
+src/ui/CityFinaleOverlay.ts:2126:  private paintEndingVeils(ctx: CanvasRenderingContext2D, t: number, flashStrength: number): void {
+src/ui/CityFinaleOverlay.ts:2152:  private paintHugArms(
+src/ui/CityFinaleOverlay.ts:2206:  private paintHearts(ctx: CanvasRenderingContext2D, x: number, y: number, u: number, t: number, amount: number): void {
+src/ui/CityFinaleOverlay.ts:2233:  private paintFaceAt(ctx: CanvasRenderingContext2D, x: number, y: number, u: number, alpha: number, wink: boolean, happy = false): void {
+src/ui/CityFinaleOverlay.ts:2282:  private updateText(t: number): void {
+src/engine/render/FinaleStage3D.ts:316:  constructor(art: CityArt, plan: CityFinalePlan) {
+src/engine/render/FinaleStage3D.ts:450:  private addPiece(b: ReliefBucket, piece: SkylinePiece, kind: number, cx: number, origin: THREE.Vector3 | null): void {
+src/engine/render/FinaleStage3D.ts:490:  private addProp(b: ReliefBucket, prop: readonly SkylinePiece[], x: number, row: number): void {
+src/engine/render/FinaleStage3D.ts:528:  update(t: number, reducedMotion: boolean, override: number, motionAll: number | null, burstA?: THREE.Vector4, burstB?: THREE.Vector4): void {
+src/engine/render/FinaleStage3D.ts:559:  dispose(): void {
+src/engine/render/FinaleStage3D.ts:772:  constructor(private readonly max: number) {
+src/engine/render/FinaleStage3D.ts:794:  begin(): void {
+src/engine/render/FinaleStage3D.ts:798:  add(x: number, y: number, z: number, c: THREE.Color, alpha: number, size: number): void {
+src/engine/render/FinaleStage3D.ts:811:  end(): void {
+src/engine/render/FinaleStage3D.ts:821:  dispose(): void {
+src/engine/render/FinaleStage3D.ts:899:  constructor(private readonly max: number) {
+src/engine/render/FinaleStage3D.ts:931:  begin(): void {
+src/engine/render/FinaleStage3D.ts:935:  add(x: number, y: number, z: number, px: number, py: number, pz: number, c: THREE.Color, alpha: number, halfWidth: number): void {
+src/engine/render/FinaleStage3D.ts:957:  end(): void {
+src/engine/render/FinaleStage3D.ts:970:  dispose(): void {
+src/engine/render/FinaleStage3D.ts:1256:  constructor(
+src/engine/render/FinaleStage3D.ts:1299:  set(time: number, spread: number, opacity: number): void {
+src/engine/render/FinaleStage3D.ts:1392:  track(body);
+src/engine/render/FinaleStage3D.ts:1393:  track(mat);
+src/engine/render/FinaleStage3D.ts:1396:  track(reliefMat);
+src/engine/render/FinaleStage3D.ts:1571:  constructor(
+src/engine/render/FinaleStage3D.ts:2190:  private relief(i: number): CityRelief | null {
+src/engine/render/FinaleStage3D.ts:2203:  private showOnly(index: number): CityRelief | null {
+src/engine/render/FinaleStage3D.ts:2213:  private setCamera(shot: { pos: Vec3; target: Vec3; fov: number }, w: number, h: number): void {
+src/engine/render/FinaleStage3D.ts:2245:  private setSky(index: number, aurora: number, t: number, override: number): void {
+src/engine/render/FinaleStage3D.ts:2272:  private coinGroup(index: number, finish: MolarFinish): THREE.Group {
+src/engine/render/FinaleStage3D.ts:2278:  private computeBurstFlash(plan: CityFinalePlan, showT: number, dim: number): void {
+src/engine/render/FinaleStage3D.ts:2305:  private clearShowProps(): void {
+src/engine/render/FinaleStage3D.ts:2312:  private drawShow(city: FinaleCity3D, showT: number, dim: number): void {
+src/engine/render/FinaleStage3D.ts:2386:  private placeFractal(index: number, t: number): void {
+src/engine/render/FinaleStage3D.ts:2411:  private placeProbe(t: number, mountainDy: number): void {
+src/engine/render/FinaleStage3D.ts:2458:  private placeMolar(
+src/engine/render/FinaleStage3D.ts:2521:  private placeMountain(t: number): number {
+src/engine/render/FinaleStage3D.ts:2643:  private resize(w: number, h: number): void {
+src/engine/render/FinaleStage3D.ts:2657:  private draw(): void {
+src/engine/render/FinaleStage3D.ts:2677:  private hideStage(): void {
+src/engine/render/FinaleStage3D.ts:2696:  private placeWormhole(t: number): void {
+src/engine/render/FinaleStage3D.ts:2732:  wormholeWindowOnScreen(t: number, w: number, h: number): { x: number; y: number; r: number; alpha: number; fill: number } | null {
+src/engine/render/FinaleStage3D.ts:2749:  renderCity(t: number, w: number, h: number): void {
+src/engine/render/FinaleStage3D.ts:2867:  renderEnding(t: number, w: number, h: number, allGold: boolean, scatterAge = Infinity): void {
+src/engine/render/FinaleStage3D.ts:3081:  private gpuPart(segment: StardustSegment): FinaleStardustGpu | null {
+src/engine/render/FinaleStage3D.ts:3086:  private updateStardust(segment: StardustSegment, t: number, w: number, h: number): void {
+src/engine/render/FinaleStage3D.ts:3118:  private fillStardustCamera(w: number, h: number): StardustCamera {
+src/engine/render/FinaleStage3D.ts:3140:  private updateTouch(segment: StardustSegment, t: number): StardustTouch | null {
+src/engine/render/FinaleStage3D.ts:3179:  stardustTouchStart(x: number, y: number, endingT: number): boolean {
+src/engine/render/FinaleStage3D.ts:3197:  stardustTouchMove(x: number, y: number): void {
+src/engine/render/FinaleStage3D.ts:3203:  stardustTouchEnd(): void {
+src/engine/render/FinaleStage3D.ts:3215:  latchStardust(): void {
+src/engine/render/FinaleStage3D.ts:3221:  stardustStatus(): FinaleStardustStatus {
+src/engine/render/FinaleStage3D.ts:3229:  stardustWorkMs(): number {
+src/engine/render/FinaleStage3D.ts:3240:  cuspBubblesOnScreen(w: number, h: number): { index: number; x: number; y: number; r: number }[] {
+src/engine/render/FinaleStage3D.ts:3260:  molarFaceOnScreen(w: number, h: number): { x: number; y: number; u: number } | null {
+src/engine/render/FinaleStage3D.ts:3277:  setReducedMotion(reduced: boolean): void {
+src/engine/render/FinaleStage3D.ts:3283:  dispose(): void {
+/**
+ * Hands-free Brush-Along coach: 3-stage timeline (2:00 brush → 0:45 floss → 1:00/0:30 fluoride rinse),
+ * glanceable headlines, a minimal spoken script (numbers and single words) in 8 languages, and the tilt-slosh model for the rinse stage.
+ * Each stage runs by itself once started; floss and the rinse each wait for a tap ("Start Flossing",
+ * "Start Rinse"), so there is time to put the brush down, and nobody is rushed without floss or rinse to hand.
+ *
+ * This is the web twin of `native-apple/Sources/MouthLifeCore/Config/BrushCoachSystem.swift`.
+ * Keep the two in lockstep: same timings, same indices, same copy.
+ */
+import {
+  BRUSH_ALONG_FLOSS_BONUS_SEC,
+  BRUSH_ALONG_MOUTHWASH_BONUS_SEC,
+  BRUSH_ALONG_MOUTHWASH_QUICK_SEC,
+  BRUSH_ALONG_TOTAL_SEC,
+} from './gameConfig';
+
+export type PacerStage = 'brushing' | 'flossBonus' | 'mouthwashBonus';
+export type FlossToolStyle = 'flossPick' | 'stringFloss';
+export type MouthwashDurationStyle = 'totalCare60s' | 'quick30s';
+
+export function mouthwashDurationSec(style: MouthwashDurationStyle): number {
+  return style === 'quick30s' ? BRUSH_ALONG_MOUTHWASH_QUICK_SEC : BRUSH_ALONG_MOUTHWASH_BONUS_SEC;
+}
+
+// ---------------------------------------------------------------- languages
+
+export type CoachLanguage = 'en' | 'es' | 'fr' | 'ja' | 'zh' | 'zh-Hant' | 'zh-HK' | 'ko' | 'pt' | 'de';
+
+/**
+ * Chinese comes three ways (owner, 4 December 2026): `zh` is Simplified (the code it always had,
+ * so saved choices keep working), `zh-Hant` is Traditional as written in Taiwan, `zh-HK` is
+ * Traditional as written in Hong Kong and Macau, spoken in Cantonese. The language is kept beside
+ * the save (`mouthlife.voiceCoach.language`), never inside the ML2: Sync Code.
+ */
+export const COACH_LANGUAGES: readonly CoachLanguage[] = ['en', 'es', 'fr', 'ja', 'zh', 'zh-Hant', 'zh-HK', 'ko', 'pt', 'de'];
+
+export const COACH_LANGUAGE_INFO: Record<
+  CoachLanguage,
+  { bcp47VoiceCode: string; flagEmoji: string; nativeName: string }
+> = {
+  en: { bcp47VoiceCode: 'en-US', flagEmoji: '🇺🇸', nativeName: 'English' },
+  es: { bcp47VoiceCode: 'es-MX', flagEmoji: '🇪🇸', nativeName: 'Español' },
+  fr: { bcp47VoiceCode: 'fr-CA', flagEmoji: '🇫🇷', nativeName: 'Français' },
+  ja: { bcp47VoiceCode: 'ja-JP', flagEmoji: '🇯🇵', nativeName: '日本語' },
+  // No flag for any Chinese entry: the name says which one it is.
+  zh: { bcp47VoiceCode: 'zh-CN', flagEmoji: '', nativeName: '简体中文' },
+  'zh-Hant': { bcp47VoiceCode: 'zh-TW', flagEmoji: '', nativeName: '繁體中文（台灣）' },
+  'zh-HK': { bcp47VoiceCode: 'zh-HK', flagEmoji: '', nativeName: '繁體中文（香港）' },
+  ko: { bcp47VoiceCode: 'ko-KR', flagEmoji: '🇰🇷', nativeName: '한국어' },
+  pt: { bcp47VoiceCode: 'pt-BR', flagEmoji: '🇧🇷', nativeName: 'Português' },
+  de: { bcp47VoiceCode: 'de-DE', flagEmoji: '🇩🇪', nativeName: 'Deutsch' },
+};
+
+export function isCoachLanguage(v: unknown): v is CoachLanguage {
+  return typeof v === 'string' && (COACH_LANGUAGES as readonly string[]).includes(v);
+}
+
+/**
+ * Which Chinese a language tag asks for: the script decides first (Hans or Hant), then the region
+ * (Hong Kong and Macau: zh-HK; Taiwan: zh-Hant; anywhere else: Simplified). Cantonese (`yue`) is
+ * zh-HK. Native twin: `CoachLanguage.chineseVariant(forTag:)`.
+ */
+export function chineseVariantOf(tag: string): CoachLanguage | null {
+  const parts = tag.toLowerCase().replace(/_/g, '-').split('-');
+  const primary = parts[0];
+  if (primary !== 'zh' && primary !== 'yue' && primary !== 'cmn') return null;
+  const script = parts.find((p, i) => i > 0 && p.length === 4);
+  const region = parts.find((p, i) => i > 0 && (p.length === 2 || /^\d{3}$/.test(p)));
+  if (script === 'hans') return 'zh';
+  if (primary === 'yue' || region === 'hk' || region === 'mo') return 'zh-HK';
+  if (script === 'hant' || region === 'tw') return 'zh-Hant';
+  return 'zh';
+}
+
+/** First supported language among the browser's preferred languages; English otherwise. */
+export function detectCoachLanguage(preferredLanguages: readonly string[]): CoachLanguage {
+  for (const tag of preferredLanguages) {
+    const chinese = chineseVariantOf(tag);
+    if (chinese) return chinese;
+    const primary = tag.toLowerCase().replace(/_/g, '-').split('-')[0];
+    for (const code of ['es', 'fr', 'ja', 'ko', 'pt', 'de', 'en'] as const) {
+      if (primary === code) return code;
+    }
+  }
+  return 'en';
+}
+
+// ---------------------------------------------------------------- timeline
+
+/** Body-locked quadrant index. Mirror view: Q1/Q4 (patient right) on screen-right, Q2/Q3 on screen-left. */
+export const BrushQuadrant = { upperRight: 0, upperLeft: 1, lowerLeft: 2, lowerRight: 3 } as const;
+export type BrushQuadrantIdx = 0 | 1 | 2 | 3;
+
+export const BrushSurface = { outerCheek: 0, chewingGrooves: 1, innerTongue: 2 } as const;
+export type BrushSurfaceIdx = 0 | 1 | 2;
+
+export function isUpperQuadrant(q: number): boolean {
+  return q === BrushQuadrant.upperRight || q === BrushQuadrant.upperLeft;
+}
+
+export function isPatientRightQuadrant(q: number): boolean {
+  return q === BrushQuadrant.upperRight || q === BrushQuadrant.lowerRight;
+}
+
+export interface BrushPhaseState {
+  stage: PacerStage;
+  quadrant: BrushQuadrantIdx;
+  surface: BrushSurfaceIdx;
+  /** 0..11 brushing, 12/13 floss upper/lower, 14..16 rinse steps. */
+  phaseIndex12: number;
+  phaseElapsedSec: number;
+  phaseDurationSec: number;
+  /** 3, 2 or 1 in the last 3 seconds before the next switch; null otherwise. */
+  countdownPip: 1 | 2 | 3 | null;
+  /** 0..1 ramp in the last 0.85s before a switch (rinse stage: overall seal progress). */
+  preEcho01: number;
+  /** Next quadrant when a quadrant boundary is within 0.85s, else -1. */
+  upcomingQuadrantIndex: number;
+  /** Bitmask of finished quadrants (0b1111 during floss and rinse). */
+  completedQuadrantsMask: number;
+  flossIsUpper: boolean;
+  flossContactIndex: number;
+  /** 0 = glide past the contact, 1 = lean on wall A, 2 = lean on wall B and lift. */
+  flossStepIndex: number;
+  /** 0 = pour and swish, 1 = pump between teeth, 2 = final swish. */
+  mouthwashStepIndex: number;
+  mouthwashProgress01: number;
+}
+
+const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+
+function pipFor(remainingSec: number): 1 | 2 | 3 | null {
+  if (remainingSec <= 3.0 && remainingSec > 0.05) {
+    return clamp(Math.ceil(remainingSec), 1, 3) as 1 | 2 | 3;
+  }
+  return null;
+}
+
+/**
+ * Single authoritative snapshot for a point on the cumulative session clock:
+ * 0..120 brushing, 120..165 floss, 165..(165 + rinse) fluoride rinse.
+ */
+export function evaluateBrushPhase(
+  elapsedSec: number,
+  stage: PacerStage,
+  mouthwashDurSec: number = BRUSH_ALONG_MOUTHWASH_BONUS_SEC
+): BrushPhaseState {
+  if (stage === 'mouthwashBonus') {
+    const mwStart = BRUSH_ALONG_TOTAL_SEC + BRUSH_ALONG_FLOSS_BONUS_SEC;
+    const mwTotal = Math.max(6.0, mouthwashDurSec);
+    const mwElapsed = Math.min(mwTotal - 0.001, Math.max(0, elapsedSec - mwStart));
+    const prog01 = clamp(mwElapsed / mwTotal, 0, 1);
+    const subDur = mwTotal / 3.0;
+    const stepIdx = clamp(Math.floor(mwElapsed / subDur), 0, 2);
+    const subElapsed = mwElapsed - stepIdx * subDur;
+    const remInSub = Math.max(0, subDur - subElapsed);
+    const sloshRight = Math.sin(mwElapsed * 2.4) >= 0;
+    return {
+      stage,
+      quadrant: sloshRight ? BrushQuadrant.upperRight : BrushQuadrant.upperLeft,
+      surface: BrushSurface.outerCheek,
+      phaseIndex12: 14 + stepIdx,
+      phaseElapsedSec: subElapsed,
+      phaseDurationSec: subDur,
+      countdownPip: pipFor(remInSub),
+      preEcho01: prog01,
+      upcomingQuadrantIndex: -1,
+      completedQuadrantsMask: 0b1111,
+      flossIsUpper: true,
+      flossContactIndex: 0,
+crescentSulcusCartridge.ts
+fluorapatiteCoastCartridge.ts
+neonAcidClockCartridge.ts
+orbitalBiofilmDomeCartridge.ts
+plaqueCityCartridge.ts
+pulpRescueCartridge.ts
+worldRegistry.ts
+16:   - Once **2-Min Brush** starts, each stage of the 3-stage ritual (`2:00` Brushing `+50 F⁻` → `0:45` 3D Y-Bow Floss Pick `+25 F⁻` → `1:00` Fluoride Rinse `+25 F⁻` = `+100 F⁻`) must run **100% hands-free and eyes-optional** when the phone sits unt
+28:   - Zero streak-loss shaming, `90-day` Saliva Stasis floor (`>= 45%` smoothness, zero offline shield damage), non-punitive `50%` Ca(OH)₂ Pulp Rescue timeout stabilization, `NSPrivacyTracking = false` in `PrivacyInfo.xcprivacy`, and external Safar
+38:   - Sealing a city's last zone plays its finale before the score (hush → rise → wave of light → blaze → show → the city's sign in sparks → the prize → the Starlight Sparkle → the climb → liftoff, exactly **30 s**, Skip after 1.5 s); sealing the f
+39:   - The climb shows how far up the mountain the campaign is (a ledge per city, the Starlight Sparkle on the peak, "2 more to the top", the next city). The story it tells (owner, 28 November): you climb the mountain and the starlight is at the top
+40:   - All timing, positions, brightness and notes are pure functions in `src/config/cityFinale.ts` with a Swift twin in `CityFinale.swift`; the generator embeds a checksum of the whole show and the Swift tests compare it. Change both files together
+41:   - The finale is filmed in 3D: `src/config/finale3d.ts` (Swift twin `Finale3D.swift`, checksum `expectedFinale3D`) lifts the 2D timeline into a world (camera path, 3D sparks that split, each city's fractal sign, the molar's crown and roots, the 
+43:   - Where the device can, the stardust is a GPU particle simulation instead (Sprint 11): Metal compute beside SceneKit in the app, WebGL2 float textures through three's `GPUComputationRenderer` on the web and Android. One shared spec, seeded and 
+74:    - Input must never stay held after the player has let go (Sprint 1 of `docs/beta-feedback-sprint-plan.md`). The stage's pause has one writer, `AppCoordinator.setArcadePaused`, fed by the pause card's own state, and it is switched off whenever 
+
+web search: site:developers.meta.com Horizon Meta Quest PWA WebXR store packaging immersive AR passthrough age groups PWA ...
+exec
+/bin/zsh -lc "rg -n 'export|constructor\\(|step\\(|window|document|consume|drain|Math.random' src/engine/sim/WorldSession.ts; rg -n 'uniform|worldPos|vUv|grid|normalMatrix' src/engine/render/EnamelBiophysicsMaterial.ts |head -100; rg -n 'buildCartridgeStageGroup|return \\{|add\\(|new CitySky|session\\.step|consume|InputCommand|new WorldSession|upload|enamel|skyline' src/engine/render/{CartridgeMeshBuilder,SceneManager}.ts | tail -135; rg -n 'export |constructor\\(|public |render\\(|new THREE.WebGLRenderer|camera\\.|project\\(|canvas|getContext|new FinaleStardust' src/engine/render/FinaleStage3D.ts | tail -110" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+89:export interface SessionInputCommand {
+99:export class WorldSession {
+179:  constructor(private readonly bus: EventBus) {
+358:   * meter waits for the player's own Surge press. Read by the controls merge, not by step().
+409:  step(dt: number, input: SessionInputCommand): void {
+428:    this.chemistry.step(dt);
+429:    this.scoring.step(dt);
+1048:    // Fluoride-Bicarb surge neutralizes the Stephan acid window immediately
+24:    vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+25:    vWorldPos = worldPosition.xyz;
+27:    gl_Position = projectionMatrix * viewMatrix * worldPosition;
+33:  uniform sampler2D uSurfaceTex;
+34:  uniform vec2 uWorldSize;
+35:  uniform float uTime;
+37:  uniform vec3 uEnamelBase;
+38:  uniform vec3 uPellicleColor;
+39:  uniform vec3 uBiofilmColor;
+40:  uniform vec3 uSulcusTint;
+41:  uniform vec3 uAcidWashTint;
+42:  uniform vec3 uEpsDomeTint;
+43:  uniform int uBChannelMode;
+45:  uniform vec2 uDiscloseOrigin;
+46:  uniform float uDiscloseRadius;
+47:  uniform float uDiscloseStrength;
+49:  uniform vec2 uRinseOrigin;
+50:  uniform float uRinseRadius;
+51:  uniform float uRinseStrength;
+52:  uniform bool uBufferedRinse;
+55:  uniform vec4 uDistrictBox[4];
+56:  uniform float uSealAge[4];
+58:  uniform float uGlobalSmoothnessOverride;
+59:  uniform float uGlobalFluorideGlow;
+60:  uniform float uAcidStress;
+61:  uniform int uActiveQuadrant;
+63:  uniform float uJawDim;
+65:  uniform float uHighlightedTooth;
+66:  uniform float uHighlightPulse;
+69:  uniform vec4 uFoam[12];
+71:  uniform vec4 uContactShadows[16];
+73:  uniform vec3 uRinseWash;
+75:  uniform vec4 uRipples[4];
+77:  uniform vec4 uSplats[6];
+111:      // Plaque settles first along cervical margins & interproximal patches, not uniformly
+130:    // Arcade stages: slope of the plaque layer from 4 neighbouring taps of the surface grid. It gives the
+501:      uniforms: {
+550:   * Builds a companion enamel material for the upper jaw that shares every live uniform object
+556:      uniforms: {
+557:        ...this.material.uniforms,
+572:    this.material.uniforms.uJawDim.value = Math.max(0, Math.min(1, dim01));
+577:    const u = this.material.uniforms;
+584:    gridW: number,
+585:    gridH: number
+589:      gridW,
+590:      gridH,
+605:    gridW: number,
+606:    gridH: number,
+613:    this.surfaceTexture = this.buildDataTexture(rgbaBuffer, gridW, gridH);
+614:    const u = this.material.uniforms;
+643:    const u = this.material.uniforms;
+679:    const u = this.material.uniforms;
+701:    const boxArr = this.material.uniforms.uDistrictBox.value as THREE.Vector4[];
+702:    const ageArr = this.material.uniforms.uSealAge.value as number[];
+712:    const arr = this.material.uniforms.uFoam.value as THREE.Vector4[];
+722:    (this.material.uniforms.uRinseWash.value as THREE.Vector3).set(
+731:    const arr = this.material.uniforms.uContactShadows.value as THREE.Vector4[];
+741:    const arr = this.material.uniforms.uRipples.value as THREE.Vector4[];
+751:    const arr = this.material.uniforms.uSplats.value as THREE.Vector4[];
+src/engine/render/CartridgeMeshBuilder.ts:91:    // Crisp saliva meniscus line pooled along the gingival crest where gum meets enamel
+src/engine/render/CartridgeMeshBuilder.ts:311: * Organically sculpted enamel cusp ridge for an interproximal contact wall (replaces boxy pillars).
+src/engine/render/CartridgeMeshBuilder.ts:360:export function buildCartridgeStageGroup(
+src/engine/render/CartridgeMeshBuilder.ts:362:  enamelMaterial: THREE.ShaderMaterial
+src/engine/render/CartridgeMeshBuilder.ts:417:    // Cavity AO near interproximal enamel walls
+src/engine/render/CartridgeMeshBuilder.ts:437:  group.add(new THREE.Mesh(crownGeo, enamelMaterial));
+src/engine/render/CartridgeMeshBuilder.ts:439:  // Sculpted rounded enamel contact ridges merged into 1 draw call
+src/engine/render/CartridgeMeshBuilder.ts:447:    group.add(new THREE.Mesh(mergedRidges, enamelMaterial));
+src/engine/render/CartridgeMeshBuilder.ts:476:  group.add(new THREE.Mesh(gumGeo, gumMat));
+src/engine/render/CartridgeMeshBuilder.ts:478:  return {
+src/engine/render/CartridgeMeshBuilder.ts:587:  return { x, z, tx: dx / len, tz: dz / len };
+src/engine/render/CartridgeMeshBuilder.ts:604:  return { ts, lens, total: acc };
+src/engine/render/CartridgeMeshBuilder.ts:626: * 1 merged enamel draw call + 1 sculpted gingiva draw call.
+src/engine/render/CartridgeMeshBuilder.ts:629:  enamelMaterial: THREE.ShaderMaterial,
+src/engine/render/CartridgeMeshBuilder.ts:708:  const teethMesh = new THREE.Mesh(mergedTeeth, enamelMaterial);
+src/engine/render/CartridgeMeshBuilder.ts:709:  group.add(teethMesh);
+src/engine/render/CartridgeMeshBuilder.ts:713:  group.add(new THREE.Mesh(gumGeo, gumMat));
+src/engine/render/CartridgeMeshBuilder.ts:731:      uniforms: { ...enamelMaterial.uniforms, uJawDim: { value: 1.0 } },
+src/engine/render/CartridgeMeshBuilder.ts:732:      vertexShader: enamelMaterial.vertexShader,
+src/engine/render/CartridgeMeshBuilder.ts:733:      fragmentShader: enamelMaterial.fragmentShader,
+src/engine/render/CartridgeMeshBuilder.ts:745:  upperGroup.add(new THREE.Mesh(upperTeethGeo, upperEnamelMat));
+src/engine/render/CartridgeMeshBuilder.ts:746:  upperGroup.add(new THREE.Mesh(upperGumGeo, upperGumMat));
+src/engine/render/CartridgeMeshBuilder.ts:753:  return {
+src/engine/render/CartridgeMeshBuilder.ts:862:        ao = 0.48; // sulcus shadow where enamel emerges
+src/engine/render/SceneManager.ts:23:  buildCartridgeStageGroup,
+src/engine/render/SceneManager.ts:161:  readonly enamelMat = new EnamelBiophysicsMaterial();
+src/engine/render/SceneManager.ts:163:  /** The stage's city skyline; rebuilt with each cartridge. */
+src/engine/render/SceneManager.ts:264:   * (RootContentView): switching it on (or off) applies at once, to the skyline, the finale and
+src/engine/render/SceneManager.ts:386:    this.scene.add(this.earthBackdrop.rootGroup);
+src/engine/render/SceneManager.ts:388:      this.enamelMat.material,
+src/engine/render/SceneManager.ts:389:      this.enamelMat.createUpperJawMaterial()
+src/engine/render/SceneManager.ts:391:    this.scene.add(this.companionArch.group);
+src/engine/render/SceneManager.ts:392:    this.scene.add(this.companionArch.upperGroup);
+src/engine/render/SceneManager.ts:393:    this.scene.add(this.pacerRig.group);
+src/engine/render/SceneManager.ts:394:    this.scene.add(this.entityBatch.arcadeEntitiesGroup);
+src/engine/render/SceneManager.ts:395:    this.scene.add(this.entityBatch.sharedFxGroup);
+src/engine/render/SceneManager.ts:402:      this.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), broken));
+src/engine/render/SceneManager.ts:417:      this.enamelMat.markTextureNeedsUpdate();
+src/engine/render/SceneManager.ts:541:    this.enamelMat.bindGridBuffer(
+src/engine/render/SceneManager.ts:553:    this.cartridgeStage = buildCartridgeStageGroup(cartridge, this.enamelMat.material);
+src/engine/render/SceneManager.ts:554:    this.citySkyline = new CitySkylineBackdrop(cartridge);
+src/engine/render/SceneManager.ts:555:    // The skyline is a far-off painted backdrop; it must not throw shadows across the gum.
+src/engine/render/SceneManager.ts:557:    this.cartridgeStage.group.add(this.citySkyline.group);
+src/engine/render/SceneManager.ts:559:    this.scene.add(this.cartridgeStage.group);
+src/engine/render/SceneManager.ts:712:      this.enamelMat?.setJawDim(1);
+src/engine/render/SceneManager.ts:748:    // Update EnamelBiophysicsMaterial mode & DataTexture upload
+src/engine/render/SceneManager.ts:756:      this.enamelMat.setCompanionOverride({ active: false });
+src/engine/render/SceneManager.ts:757:      this.enamelMat.setHighlightedTooth(null);
+src/engine/render/SceneManager.ts:759:        this.enamelMat.markTextureNeedsUpdate();
+src/engine/render/SceneManager.ts:791:      this.enamelMat.setFoamSamples(this.foamSamples);
+src/engine/render/SceneManager.ts:792:      this.enamelMat.setRipples([]);
+src/engine/render/SceneManager.ts:793:      this.enamelMat.setSplats([]);
+src/engine/render/SceneManager.ts:795:      this.enamelMat.updateFrameUniforms({
+src/engine/render/SceneManager.ts:810:      this.enamelMat.setDistrictSeals([], []);
+src/engine/render/SceneManager.ts:816:        (companion.enamelShield + companion.dentinShield + companion.pulpIntegrity) / 300;
+src/engine/render/SceneManager.ts:820:      this.enamelMat.setCompanionOverride({
+src/engine/render/SceneManager.ts:828:      this.enamelMat.setFoamSamples([]);
+src/engine/render/SceneManager.ts:836:          this.enamelMat.setHighlightedTooth(null);
+src/engine/render/SceneManager.ts:838:          this.enamelMat.setHighlightedTooth(this.highlightTooth, Math.min(fadeIn, fadeOut));
+src/engine/render/SceneManager.ts:841:        this.enamelMat.setHighlightedTooth(null);
+src/engine/render/SceneManager.ts:844:        this.enamelMat.setRipples(this.companionTouch.ripples);
+src/engine/render/SceneManager.ts:845:        this.enamelMat.setSplats(this.companionTouch.getRenderSplats());
+src/engine/render/SceneManager.ts:847:      this.enamelMat.updateFrameUniforms({
+src/engine/render/SceneManager.ts:875:    this.enamelMat.setContactShadows(
+src/engine/render/SceneManager.ts:896:    this.enamelMat.setRinseWash(this.rinseWash01, pacer?.mouthwashProgress01 ?? 0);
+src/engine/render/SceneManager.ts:927:    this.enamelMat.setDistrictSeals(districts.map((d) => d.bounds), ages);
+src/engine/render/SceneManager.ts:1035:    apply(this.enamelMat.material);
+src/engine/render/SceneManager.ts:1057:    update(this.enamelMat.material);
+src/engine/render/SceneManager.ts:1074:      this.enamelMat.setJawDim(1);
+src/engine/render/SceneManager.ts:1088:    this.enamelMat.setJawDim(lower.opacity);
+src/engine/render/SceneManager.ts:1311:    return {
+110:export interface FinaleCity3D {
+116:export interface FinaleLookOptions {
+122:export interface FinaleStardustOptions {
+128:export interface FinaleStardustStatus {
+316:  constructor(art: CityArt, plan: CityFinalePlan) {
+692:export function skyStops(art: CityArt | null): { colors: [number, number, number, number][]; heights: [number, number, number, number] } {
+772:  constructor(private readonly max: number) {
+899:  constructor(private readonly max: number) {
+1256:  constructor(
+1408:export class FinaleStage3D {
+1444:  /** The finger, handed in by the overlay: where it is on the canvas (CSS px), down or not, a tap waiting. */
+1519:  private readonly canvasEl: HTMLCanvasElement;
+1571:  constructor(
+1572:    canvas: HTMLCanvasElement,
+1583:      this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.quality !== 'low', alpha: false, powerPreference: 'high-performance' });
+1587:    canvas.addEventListener('webglcontextlost', this.onContextLost);
+1588:    this.canvasEl = canvas;
+1692:    const glowCanvas = document.createElement('canvas');
+1694:    const gc = glowCanvas.getContext('2d');
+1911:            const gpu = new FinaleStardustGpu(r, part, worldIndex, finishes, reducedMotion, stardust.tier, probe.type, pointScale, this.camera);
+2224:    this.camera.fov = vFov;
+2225:    this.camera.aspect = aspect;
+2226:    this.camera.position.set(
+2235:      const extra = ((this.camera.fov - shot.fov) * 0.2 * Math.PI) / 180;
+2239:    this.camera.lookAt(...aim);
+2240:    this.camera.updateProjectionMatrix();
+2241:    this.camera.updateMatrixWorld();
+2663:    const perUnit = buffer.y / (2 * Math.tan(((this.camera.fov * Math.PI) / 180) / 2));
+2673:    r.render(this.scene, this.camera);
+2737:    const view = c.clone().applyMatrix4(this.camera.matrixWorldInverse);
+2739:    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
+2740:    const p = c.clone().project(this.camera);
+2741:    const e = c.clone().addScaledVector(right, win.radius).project(this.camera);
+2947:      const half = Math.tan((this.camera.fov * Math.PI) / 360) * depth;
+2951:      this.camera.localToWorld(this.tmpP);
+3016:      u.uCamPos.value.copy(this.camera.position);
+3017:      u.uCamRot.value.setFromMatrix4(this.camera.matrixWorld);
+3018:      u.uTanHalf.value = Math.tan(((this.camera.fov * Math.PI) / 180) / 2);
+3019:      u.uAspect.value = this.camera.aspect;
+3120:    this.camera.updateMatrixWorld();
+3121:    const e = this.camera.matrixWorld.elements;
+3122:    cam.pos[0] = this.camera.position.x;
+3123:    cam.pos[1] = this.camera.position.y;
+3124:    cam.pos[2] = this.camera.position.z;
+3134:    cam.tanHalf = Math.tan(((this.camera.fov * Math.PI) / 180) / 2);
+3176:   * A finger goes down at (x, y) on the canvas (CSS px): true if it landed on the tooth's stardust
+3244:    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
+3250:      const p = c.clone().project(this.camera);
+3252:      const e = c.clone().addScaledVector(right, worldRadius).project(this.camera);
+3266:    const c = this.molar.localToWorld(local.clone()).project(this.camera);
+3267:    const side = this.molar.localToWorld(local.clone().add(new THREE.Vector3(1, 0, 0))).project(this.camera);
+3286:    this.canvasEl?.removeEventListener('webglcontextlost', this.onContextLost);
+3307:    // can push the game's own canvas out on a phone
+
+exec
+/bin/zsh -lc "sed -n '89,100p;179,251p;409,480p' src/engine/sim/WorldSession.ts; sed -n '15,31p;95,154p' src/engine/render/EnamelBiophysicsMaterial.ts; sed -n '526,571p;747,813p' src/engine/render/SceneManager.ts; rg -n 'session\\.(step|start|load)|new WorldSession|drain|sealDistrict|trySeal' src/main.ts; rg -n 'seal|interact' src/engine/sim/WorldSession.ts |head -50; rg -n 'duration|start|Skip|new FinaleStage3D|drawHost|drawFace|playSong|syncAway|drawCredit' src/ui/CityFinaleOverlay.ts |tail -65; ls scripts |rg 'smoke|browser|play|qa'; cat src/worlds/pulpRescueCartridge.ts |head -55; rg -n 'SKYLINE_PLACE|tiltRad|baseZ|depth' src/config/citySkylineGeometry.ts |head -24; rg -n 'export ' src/config/brushCoach.ts" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+export interface SessionInputCommand {
+  moveX: number; // -1..1
+  moveZ: number; // -1..1
+  scrubHeld: boolean;
+  aimWorldPos: Vec2 | null;
+  fireFlossRequested: boolean;
+  fireRinseRequested: boolean;
+  fireDiscloseRequested: boolean;
+}
+
+export class WorldSession {
+  cartridge!: WorldCartridge;
+  constructor(private readonly bus: EventBus) {
+    this.bus.on('mode:changed', ({ to }) => {
+      if (to !== 'ARCADE' && to !== 'PULP_RESCUE') {
+        this.running = false;
+      }
+    });
+  }
+
+  loadCartridge(
+    cartridge: WorldCartridge,
+    save: MouthLifeSaveV2,
+    mode: 'ARCADE' | 'PULP_RESCUE' = 'ARCADE'
+  ): void {
+    this.cartridge = cartridge;
+    this.activeMode = mode;
+    this.grid = new OralSurfaceGrid(cartridge.worldWidth, cartridge.worldDepth);
+    this.chemistry = new OralChemistrySim(
+      cartridge.worldWidth,
+      cartridge.worldDepth,
+      cartridge.baselinePh
+    );
+    this.grid.bakeFromCartridge(cartridge);
+    this.scoring.reset();
+
+    this.allCollisionWalls = [...cartridge.wallBoxes, ...buildAlleyWalls(cartridge), ...buildGumWalls(cartridge)];
+    this.sealedDistricts = new Array(cartridge.districts.length).fill(false);
+
+    this.probePos = { x: cartridge.probeSpawn.x, z: cartridge.probeSpawn.z };
+    this.probeY = sampleTerrainHeight(cartridge, this.probePos.x, this.probePos.z);
+    this.probeFacingRad = cartridge.probeSpawnFacingRad ?? 0;
+    this.probeSpeed = 0;
+    this.prevProbeX = this.probePos.x;
+    this.prevProbeZ = this.probePos.z;
+    this.prevProbeY = this.probeY;
+    this.probeZip = null;
+    this.knockbackTimer = 0;
+    this.knockbackVel = { x: 0, z: 0 };
+
+    const eq = save.equippedUpgrades;
+    this.hasBassUpgrade = eq.brush === 'angled_bass_array';
+    this.hasHydroSonicUpgrade = eq.brush === 'hydro_sonic_pulse';
+    this.hasPtfeFlossUpgrade = eq.floss === 'ptfe_ribbon_filament';
+    this.hasBicarbRinseUpgrade = eq.rinse === 'bicarb_buffer_jet';
+    this.overdriveActive = mode === 'ARCADE' && save.remineralizedOverdriveRuns > 0;
+
+    this.surgeMeter = this.overdriveActive ? SURGE_MAX : 0;
+    this.surgeFilledInPlay = false;
+    this.flossCooldown = 0;
+    this.discloseCooldown = 0;
+    this.discloseActiveRemaining = 0;
+    this.rinseWaveRemaining = 0;
+    this.flossBeamRemaining = 0;
+    this.flossBeamSegment = null;
+
+    this.sites = cartridge.commensalSiteSpawns.map((s) => ({
+      id: s.id,
+      pos: { x: s.pos.x, z: s.pos.z },
+      districtIdx: s.districtIdx,
+      restored: false,
+      localCleanRatio: this.grid.getAreaCleanRatio(s.pos.x, s.pos.z, SITE_RESTORE_RADIUS),
+    }));
+
+    this.sucroseCrystals = cartridge.sucroseSpawns.map((c) => ({
+      id: c.id,
+      pos: { x: c.pos.x, z: c.pos.z },
+      districtIdx: c.districtIdx,
+      hp: 4,
+      intact: true,
+      spawnTimer: 2.2,
+    }));
+
+    this.bridges = cartridge.biofilmBridges.map((b) => ({
+      id: b.id,
+  step(dt: number, input: SessionInputCommand): void {
+    // Recorded even when not running, so a paused or finished probe has no "previous" pose to blend from.
+    this.prevProbeX = this.probePos.x;
+    this.prevProbeZ = this.probePos.z;
+    this.prevProbeY = this.probeY;
+    this.framesSinceStep = 0;
+    if (!this.running || this.completed) return;
+
+    this.elapsedSec += dt;
+    this.flossCooldown = Math.max(0, this.flossCooldown - dt);
+    this.discloseCooldown = Math.max(0, this.discloseCooldown - dt);
+    this.discloseActiveRemaining = Math.max(0, this.discloseActiveRemaining - dt);
+    this.rinseWaveRemaining = Math.max(0, this.rinseWaveRemaining - dt);
+    this.flossBeamRemaining = Math.max(0, this.flossBeamRemaining - dt);
+
+    for (let i = 0; i < this.springCooldowns.length; i++) {
+      this.springCooldowns[i] = Math.max(0, this.springCooldowns[i] - dt);
+    }
+
+    this.chemistry.step(dt);
+    this.scoring.step(dt);
+    this.gumWarnCooldown = Math.max(0, this.gumWarnCooldown - dt);
+    this.fluorapatiteInfusionSec = Math.max(0, this.fluorapatiteInfusionSec - dt);
+    this.epsWarnCooldown = Math.max(0, this.epsWarnCooldown - dt);
+    this.stepStephanClock(dt);
+    this.stepErosionWash(dt);
+
+    // 1. Probe Movement or Capillary Tether-Zip
+    if (this.probeZip) {
+      const zipStep = stepCapillaryZip(this.probeZip, dt);
+      this.probePos = zipStep.pos;
+      this.probeSpeed = PROBE_MOVE_SPEED * 1.8;
+      if (zipStep.done) {
+        this.probeZip = null;
+      }
+    } else {
+      const prevX = this.probePos.x;
+      const prevZ = this.probePos.z;
+
+      const inAcidPool = this.acidPools.some(
+        (p) =>
+          Math.hypot(this.probePos.x - p.pos.x, this.probePos.z - p.pos.z) <= p.radius
+      );
+      const speedMult = inAcidPool ? ACID_POOL_SLOW_MULT : 1.0;
+
+      let mx = input.moveX;
+      let mz = input.moveZ;
+      const mLen = Math.hypot(mx, mz);
+      if (mLen > 1) {
+        mx /= mLen;
+        mz /= mLen;
+      }
+
+      let vx = mx * PROBE_MOVE_SPEED * speedMult;
+      let vz = mz * PROBE_MOVE_SPEED * speedMult;
+
+      if (this.knockbackTimer > 0) {
+        const kRatio = this.knockbackTimer / PROBE_KNOCKBACK_SEC;
+        vx += this.knockbackVel.x * kRatio;
+        vz += this.knockbackVel.z * kRatio;
+        this.knockbackTimer = Math.max(0, this.knockbackTimer - dt);
+      }
+
+      this.probePos = moveCircleWithSlide(
+        this.probePos,
+        { x: vx * dt, z: vz * dt },
+        PROBE_RADIUS,
+        this.cartridge.worldWidth,
+        this.cartridge.worldDepth,
+        this.allCollisionWalls
+      );
+
+  attribute float aToothId;
+  varying vec3 vWorldPos;
+  varying vec3 vWorldNormal;
+  varying vec3 vVertColor;
+  varying float vToothId;
+
+  void main() {
+    vVertColor = color;
+    vToothId = aToothId;
+    vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+    vWorldPos = worldPosition.xyz;
+    vWorldNormal = mat3(modelMatrix) * normal;
+    gl_Position = projectionMatrix * viewMatrix * worldPosition;
+  }
+`;
+
+const FRAGMENT_SHADER = /* glsl */ `
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
+
+  void main() {
+    vec2 uv = clamp(vWorldPos.xz / uWorldSize, vec2(0.001), vec2(0.999));
+    vec4 surf = texture2D(uSurfaceTex, uv);
+
+    float rawPlaque = surf.r;
+    float fluorideSeal = max(surf.g, uGlobalFluorideGlow);
+    float bVal = surf.b;
+
+    if (uGlobalSmoothnessOverride >= 0.0) {
+      // Plaque settles first along cervical margins & interproximal patches, not uniformly
+      float organicPatch = valueNoise(vWorldPos.xz * 0.9 + vWorldPos.y * 0.7 + vec2(1.7, 3.1));
+      float fuzz = clamp((0.92 - uGlobalSmoothnessOverride) / 0.75, 0.0, 1.0);
+      float marginBias = 1.0 - smoothstep(0.0, 0.55, clamp(vVertColor.b, 0.0, 1.0));
+      float coverage = fuzz * (0.3 + 0.7 * marginBias);
+      rawPlaque = clamp(coverage * (0.45 + 0.9 * organicPatch), 0.0, 1.0);
+
+      // Localized sticky sugar-plaque splats from Regional Treats (organic noisy blobs)
+      for (int i = 0; i < 6; i++) {
+        vec4 sp = uSplats[i];
+        if (sp.w <= 0.001) continue;
+        float d = distance(vWorldPos, sp.xyz);
+        float blob = valueNoise(vWorldPos.xz * 3.6 + vWorldPos.y * 2.1 + sp.xz * 1.7);
+        float rad = 0.85 + 0.55 * blob;
+        float splat = sp.w * (1.0 - smoothstep(rad * 0.45, rad, d));
+        rawPlaque = max(rawPlaque, splat * 0.92);
+      }
+    }
+
+    // Arcade stages: slope of the plaque layer from 4 neighbouring taps of the surface grid. It gives the
+    // biofilm real thickness (lit and shaded edges) and a soft contact shadow on the enamel beside it.
+    vec2 plaqueGrad = vec2(0.0);
+    if (uGlobalSmoothnessOverride < 0.0 && uDetail > 0) {
+      vec2 tap = vec2(0.32) / uWorldSize;
+      plaqueGrad = vec2(
+        texture2D(uSurfaceTex, uv + vec2(tap.x, 0.0)).r - texture2D(uSurfaceTex, uv - vec2(tap.x, 0.0)).r,
+        texture2D(uSurfaceTex, uv + vec2(0.0, tap.y)).r - texture2D(uSurfaceTex, uv - vec2(0.0, tap.y)).r
+      );
+    }
+    float plaqueEdge = clamp(length(plaqueGrad) * 2.2, 0.0, 1.0);
+
+    // Crisp liquid-to-glassy contour magnification right around CLEAN_THRESHOLD = 0.10,
+    // while keeping thin morning pellicle semi-translucent so enamel landmarks & scrubbing progress read clearly.
+    float cleanEdge = smoothstep(0.085, 0.135, rawPlaque);
+    float matureBiofilm = smoothstep(0.52, 0.84, rawPlaque);
+    float plaqueMask = cleanEdge * mix(0.68, 0.98, smoothstep(0.18, 0.72, rawPlaque));
+
+    // Procedural micro-bump normal perturbation ONLY where plaque exists
+    vec3 V = safeUnit(cameraPosition - vWorldPos);
+    vec2 plaqueUv = vWorldPos.xz + vec2(0.31, 0.58) * vWorldPos.y;
+    float n1 = 0.5;
+    float n2 = 0.5;
+    if (plaqueMask > 0.01) {
+      n1 = valueNoise(plaqueUv * 3.8);
+    this.entityBatch.setQualityTier(tier);
+    this.handleResize();
+    this.bus.emit('quality:changed', { tier, fps: Math.round(fps) });
+  }
+
+  mountCartridgeMesh(cartridge: WorldCartridge, session: WorldSession): void {
+    if (this.cartridgeStage) {
+      this.scene.remove(this.cartridgeStage.group);
+      this.cartridgeStage.dispose();
+      this.cartridgeStage = null;
+    }
+    this.citySkyline?.dispose();
+    this.citySkyline = null;
+
+    session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode);
+    this.enamelMat.bindGridBuffer(
+      session.grid.rgbaBuffer,
+      session.grid.gridW,
+      session.grid.gridH,
+      cartridge.worldWidth,
+      cartridge.worldDepth,
+      cartridge.palette,
+      cartridge.bChannelMode
+    );
+
+    this.foamSamples = [];
+    this.foamCursor = 0;
+    this.cartridgeStage = buildCartridgeStageGroup(cartridge, this.enamelMat.material);
+    this.citySkyline = new CitySkylineBackdrop(cartridge);
+    // The skyline is a far-off painted backdrop; it must not throw shadows across the gum.
+    this.citySkyline.group.userData[NO_SUN_SHADOW] = true;
+    this.cartridgeStage.group.add(this.citySkyline.group);
+    this.cartridgeStage.group.visible = SceneManager.showsStage(this.currentMode);
+    this.scene.add(this.cartridgeStage.group);
+    this.canvas.style.setProperty('--oral-sky', new THREE.Color(cartridge.palette.skyTopHex).getStyle());
+    this.prewarmShaders();
+  }
+
+  /**
+   * Whether a screen shows the city stage: while playing it, and on the score screen, which circles
+   * the stage just played (as the native app does).
+   */
+  static showsStage(mode: AppMode): boolean {
+    return mode === 'ARCADE' || mode === 'PULP_RESCUE' || mode === 'REPORT';
+  }
+
+
+    // Update EnamelBiophysicsMaterial mode & DataTexture upload
+    const isArcade =
+      this.currentMode === 'ARCADE' || this.currentMode === 'PULP_RESCUE';
+    // The stage is drawn while playing and on the score screen (which circles it).
+    const stageShown = SceneManager.showsStage(this.currentMode) && !!this.cartridgeStage;
+
+    if (stageShown && session.cartridge) {
+      this.citySkyline?.update(frameDt, nowSec, session, this.reducedMotion);
+      this.enamelMat.setCompanionOverride({ active: false });
+      this.enamelMat.setHighlightedTooth(null);
+      if (session.grid.syncRgbaBuffer(session.chemistry, session.cartridge.bChannelMode)) {
+        this.enamelMat.markTextureNeedsUpdate();
+      }
+
+      const discProg =
+        session.discloseActiveRemaining > 0
+          ? 1 - session.discloseActiveRemaining / DISCLOSE_DURATION_SEC
+          : 0;
+      const discStrength =
+        session.discloseActiveRemaining > 0
+          ? Math.min(1, session.discloseActiveRemaining * 1.4)
+          : 0;
+
+      const rinseProg =
+        session.rinseWaveRemaining > 0
+          ? 1 - session.rinseWaveRemaining / RINSE_WAVE_DURATION_SEC
+          : 0;
+      const rinseStrength =
+        session.rinseWaveRemaining > 0 ? session.rinseWaveRemaining : 0;
+
+      // Bubbling foam trail samples just ahead of the sonic head while scrubbing
+      this.foamEmitTimer -= frameDt;
+      if (params.scrubbingActive && this.foamEmitTimer <= 0) {
+        this.foamEmitTimer = 0.09;
+        const sample: FoamSample = {
+          x: session.probePos.x + Math.cos(session.probeFacingRad) * 0.9,
+          z: session.probePos.z + Math.sin(session.probeFacingRad) * 0.9,
+          t: nowSec,
+          s: 1,
+        };
+        this.foamSamples[this.foamCursor] = sample;
+        this.foamCursor = (this.foamCursor + 1) % 12;
+      }
+      this.enamelMat.setFoamSamples(this.foamSamples);
+      this.enamelMat.setRipples([]);
+      this.enamelMat.setSplats([]);
+
+      this.enamelMat.updateFrameUniforms({
+        nowSec,
+        discloseOriginX: session.discloseOrigin.x,
+        discloseOriginZ: session.discloseOrigin.z,
+        discloseRadius: discProg * DISCLOSE_WAVE_RADIUS,
+        discloseStrength: discStrength,
+        rinseOriginX: session.rinseWaveOrigin.x,
+        rinseOriginZ: session.rinseWaveOrigin.z,
+        rinseRadius: rinseProg * session.rinseWaveRadius,
+        rinseStrength,
+        bufferedRinse: session.hasBicarbRinseUpgrade,
+      });
+      this.syncDistrictSeals(nowSec, session);
+    } else {
+      // Companion Smooth Bask / Brush-Along shader override
+      this.enamelMat.setDistrictSeals([], []);
+      const smooth01 =
+        this.currentMode === 'BRUSH_ALONG'
+          ? 0.98
+147:  const session = new WorldSession(bus);
+847:    session.loadCartridge(cartridge, saveSys.getSave(), mode);
+1119:        session.step(fixedDt, cmd);
+156:  sealedDistricts: boolean[] = [];
+204:    this.sealedDistricts = new Array(cartridge.districts.length).fill(false);
+1020:      if (di >= 0 && this.sealedDistricts[di]) continue;
+1105:    const sealed = (res.cellsSealed ?? 0) + extraConverted;
+1106:    this.scoring.recordIonRinseSeal(sealed);
+1109:      cellsSealed: sealed,
+1117:      if (this.sealedDistricts[c.districtIdx]) {
+1247:      if (this.sealedDistricts[di]) continue;
+1254:        this.sealedDistricts[di] = true;
+1255:        this.grid.sealDistrict(di);
+1257:        this.bus.emit('district:sealed', {
+1279:      if (!this.sealedDistricts[di]) continue;
+1285:  /** Clears resident S. mutans, acid pools, and sucrose spawners when a crown seals in Fluorapatite. */
+1303:        this.bus.emit('mutans:popped', { pos: { x: p.x, z: p.z }, via: 'seal' });
+1311:      if (this.sealedDistricts.length > 0 && this.sealedDistricts.every(Boolean)) {
+1318:        this.grid.sealDistrict(0);
+123:  /** The game's quality tier as the show starts: the GPU stardust's tier is chosen from it, once. */
+130:   * A part of the show starts (or, with null, everything stops): play its song from `offsetSec`.
+265: * The show's score: the city's notes (if any), then the ending's (if any) shifted to start where the
+267: * ending also its lullaby, which starts where the song ends); a part without one (offline, still
+293: * be playing: the opening part's song at the start, and the ending's exactly once, the moment the
+294: * timeline crosses into the ending (late frames seek into it) or Skip jumps there. A part whose song
+314:  /** The show starts: the opening part's song. */
+316:    if (this.cityLength > 0) this.start('city', 0);
+325:  /** The ending starts (on time, or by Skip), `offsetSec` into it; only the first call counts. */
+329:    this.start('ending', Math.max(0, offsetSec));
+337:  private start(part: FinalePart, offsetSec: number): void {
+363:  private startMs = 0;
+376:  private controllerSkipTarget: HTMLButtonElement | null = null;
+377:  private controllerSkipOwned = false;
+429:  private releaseControllerSkipFocus(): void {
+430:    this.controllerSkipTarget?.classList.remove(CONTROLLER_SKIP_FOCUS);
+431:    this.controllerSkipOwned = false;
+434:  private readonly resetControllerSkip = (): void => {
+435:    this.releaseControllerSkipFocus();
+436:    this.controllerSkipTarget = null;
+439:  private getControllerSkipTarget(covered: boolean): HTMLButtonElement | null {
+464:    const skip = sample.connected ? this.getControllerSkipTarget(covered) : null;
+465:    if (skip !== this.controllerSkipTarget || sample.baseline) {
+466:      this.resetControllerSkip();
+467:      this.controllerSkipTarget = skip;
+471:    if (this.controllerSkipOwned && skip.ownerDocument.activeElement === skip) {
+475:    this.controllerSkipOwned = true;
+480:  /** Android Back button: skips the finale once Skip is available; otherwise consumes Back. */
+493:    if (e.isTrusted) this.releaseControllerSkipFocus();
+518:   * lands on the stardust is kept (pointer capture); Skip, the keyboard and Back are never touched.
+544:  /** Lets go of the stardust: on up, cancel, lost capture, blur, a hidden page, Skip and teardown. */
+562:      this.resetControllerSkip();
+564:    this.syncAway();
+572:      this.resetControllerSkip();
+574:    this.syncAway();
+577:  private syncAway(): void {
+584:    this.startMs += performance.now() - this.pausedAtMs;
+589:    if (e.isTrusted) this.releaseControllerSkipFocus();
+673:      <button type="button" class="btn btn-sm finale-skip" aria-label="Skip">Skip ›</button>
+686:        const stage = new FinaleStage3D(
+719:    window.addEventListener('blur', this.resetControllerSkip);
+723:    // clock starts, not on its first visible frame.
+734:    this.startMs = performance.now();
+736:    this.syncAway();
+758:    this.resetControllerSkip();
+764:    window.removeEventListener('blur', this.resetControllerSkip);
+784:    return ((this.pausedAtMs ?? performance.now()) - this.startMs) / 1000;
+792:  /** Skip jumps over the city's show to the ending, if there is one; otherwise ends. */
+796:    // Skip works only once it shows (a focused, still-hidden button must not end the show), and a
+801:      this.startMs = performance.now() - this.cityLength * 1000;
+813:    this.resetControllerSkip();
+844:    const canSkip = t >= this.skipAfter();
+845:    skipBtn?.classList.toggle('show', canSkip);
+846:    if (skipBtn) (skipBtn as HTMLButtonElement).disabled = !canSkip;
+913:  /** How much the show covers the game: fades in at the start, out at the very end. */
+import type { WorldCartridge } from '../engine/types';
+
+/**
+ * Compact 32u x 32u single-molar emergency cartridge for the 90s Pulp Rescue Scramble
+ * ("Avoid the Dreaded Root Canal!" — zero permadeath on timeout).
+ */
+export const pulpRescueCartridge: WorldCartridge = {
+  id: 'pulp_rescue',
+  title: 'Emergency Pulp Rescue!',
+  subtitle: 'Clean the Deep Groove & Seal It to Protect the Pulp!',
+  hostId: 'toronto',
+  historyNoteIds: [],
+  worldWidth: 32,
+  worldDepth: 32,
+  bChannelMode: 'localPh',
+  parTimeSec: 90,
+  basePellicleDensity: 0.56,
+  baselinePh: 6.4,
+  probeSpawn: { x: 8.0, z: 16.0 },
+  challengeBlurb:
+    '90 seconds: hit Saliva Springs, smash Sugar Crystals, and clean 85% before time runs out. You can’t lose the tooth!',
+  districts: [
+    {
+      id: 'deep_pulp_crown',
+      name: 'Deep Tooth Bowl',
+      subtitle: 'Smash Sugar, Stop Acid & Seal 85%!',
+      bounds: { minX: 3.5, maxX: 28.5, minZ: 3.5, maxZ: 28.5 },
+    },
+  ],
+  playableMaskBoxes: [{ minX: 4.0, maxX: 28.0, minZ: 4.0, maxZ: 28.0 }],
+  wallBoxes: [],
+  interdentalAlleys: [
+    {
+      id: 'rescue_fissure_vent',
+      endpointA: { x: 14.2, z: 16.0 },
+      endpointB: { x: 17.8, z: 16.0 },
+      width: 0.9,
+      wallThickness: 1.5,
+      bridgeId: 'rescue_bridge',
+    },
+  ],
+  marginBands: [
+    { a: { x: 6, z: 16 }, b: { x: 26, z: 16 }, radius: 1.5, initialDensity: 0.88 },
+    { a: { x: 16, z: 6 }, b: { x: 16, z: 26 }, radius: 1.5, initialDensity: 0.88 },
+  ],
+  heightCuspHills: [
+    { cx: 9.5, cz: 9.5, radius: 6.5, height: 2.2 },
+    { cx: 22.5, cz: 9.5, radius: 6.5, height: 2.2 },
+    { cx: 9.5, cz: 22.5, radius: 6.5, height: 2.2 },
+    { cx: 22.5, cz: 22.5, radius: 6.5, height: 2.2 },
+  ],
+  commensalSiteSpawns: [
+    { id: 'rescue_site_1', pos: { x: 10.0, z: 10.0 }, districtIdx: 0 },
+    { id: 'rescue_site_2', pos: { x: 22.0, z: 10.0 }, districtIdx: 0 },
+    { id: 'rescue_site_3', pos: { x: 22.0, z: 22.0 }, districtIdx: 0 },
+117:export const SKYLINE_PLACE = {
+118:  baseZ: 2.2,
+120:  tiltRad: 0.5,
+121:  /** Gap between paint layers, so later pieces win the depth test. */
+125:/** Roadside props: how far outside the stage's left and right edges, and where along its depth. */
+129:  depthFractions: [0.3, 0.47, 0.64, 0.81],
+463:  const c = Math.cos(SKYLINE_PLACE.tiltRad);
+464:  const s = Math.sin(SKYLINE_PLACE.tiltRad);
+465:  const lift = order * SKYLINE_PLACE.layerStep;
+468:    SKYLINE_PLACE.baseY + y * c + lift * s,
+469:    SKYLINE_PLACE.baseZ - y * s + lift * c,
+481:  const c = Math.cos(SKYLINE_PLACE.tiltRad);
+482:  const s = Math.sin(SKYLINE_PLACE.tiltRad);
+483:  const lift = order * SKYLINE_PLACE.layerStep;
+497:  for (const f of SKYLINE_PROP_PLACE.depthFractions) {
+17:export type PacerStage = 'brushing' | 'flossBonus' | 'mouthwashBonus';
+18:export type FlossToolStyle = 'flossPick' | 'stringFloss';
+19:export type MouthwashDurationStyle = 'totalCare60s' | 'quick30s';
+21:export function mouthwashDurationSec(style: MouthwashDurationStyle): number {
+27:export type CoachLanguage = 'en' | 'es' | 'fr' | 'ja' | 'zh' | 'zh-Hant' | 'zh-HK' | 'ko' | 'pt' | 'de';
+35:export const COACH_LANGUAGES: readonly CoachLanguage[] = ['en', 'es', 'fr', 'ja', 'zh', 'zh-Hant', 'zh-HK', 'ko', 'pt', 'de'];
+37:export const COACH_LANGUAGE_INFO: Record<
+54:export function isCoachLanguage(v: unknown): v is CoachLanguage {
+63:export function chineseVariantOf(tag: string): CoachLanguage | null {
+76:export function detectCoachLanguage(preferredLanguages: readonly string[]): CoachLanguage {
+91:export const BrushQuadrant = { upperRight: 0, upperLeft: 1, lowerLeft: 2, lowerRight: 3 } as const;
+92:export type BrushQuadrantIdx = 0 | 1 | 2 | 3;
+94:export const BrushSurface = { outerCheek: 0, chewingGrooves: 1, innerTongue: 2 } as const;
+95:export type BrushSurfaceIdx = 0 | 1 | 2;
+97:export function isUpperQuadrant(q: number): boolean {
+101:export function isPatientRightQuadrant(q: number): boolean {
+105:export interface BrushPhaseState {
+143:export function evaluateBrushPhase(
+247:export function pacerStageEndSec(stage: PacerStage, mouthwashDurSec: number): number {
+592:export type SpokenStageWord = 'floss' | 'rinse' | 'done';
+622:export const BrushCoachCopy = {
+754:export function deviceMotionSign(browserVendor: string | null | undefined): 1 | -1 {
+762:export function motionGravityG(sign: 1 | -1, includingGravity: number, userAccel: number): number {
+767:export function motionUserAccelG(sign: 1 | -1, userAccel: number): number {
+771:export interface GyroSloshSnapshot {
+788:export const GYRO_SLOSH_IDLE: Readonly<GyroSloshSnapshot> = Object.freeze({
+804:export interface GyroSloshInput {
+819:export class GyroSloshSim {
+
+exec
+/bin/zsh -lc "rg -n 'SceneManager|window|document|performance|localStorage|Math.random' src/engine/sim/{WorldSession,OralSurfaceGrid}.ts; rg -n 'vWorldPos|vec3 V |normalize\\(vec3' src/engine/render/EnamelBiophysicsMaterial.ts |tail -55; rg -n 'step\\(|loadCartridge\\(|new WorldSession|aimWorldPos' src/main.ts |tail -32; rg -n 'updateArcade|entityBatch|consumeDirty|dirty' src/engine/render/SceneManager.ts |tail -30; sed -n '477,489p' src/engine/render/CartridgeMeshBuilder.ts; sed -n '3279,3313p' src/engine/render/FinaleStage3D.ts; ls tests |rg -i 'gamepad|input|world|surface|session|cartridge|loop|seal';ls scripts |head -100; rg -n 'camera|view direction' src/engine/render/EnamelBiophysicsMaterial.ts; rg -n 'time|press|Skip|start' src/config/brushAlong* |head -18" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+rg: src/engine/sim/OralSurfaceGrid.ts: No such file or directory (os error 2)
+src/engine/sim/WorldSession.ts:1048:    // Fluoride-Bicarb surge neutralizes the Stephan acid window immediately
+16:  varying vec3 vWorldPos;
+25:    vWorldPos = worldPosition.xyz;
+79:  varying vec3 vWorldPos;
+103:    vec2 uv = clamp(vWorldPos.xz / uWorldSize, vec2(0.001), vec2(0.999));
+112:      float organicPatch = valueNoise(vWorldPos.xz * 0.9 + vWorldPos.y * 0.7 + vec2(1.7, 3.1));
+122:        float d = distance(vWorldPos, sp.xyz);
+123:        float blob = valueNoise(vWorldPos.xz * 3.6 + vWorldPos.y * 2.1 + sp.xz * 1.7);
+149:    vec3 V = safeUnit(cameraPosition - vWorldPos);
+150:    vec2 plaqueUv = vWorldPos.xz + vec2(0.31, 0.58) * vWorldPos.y;
+172:    vec3 L1 = keyLightDir(normalize(vec3(0.36, 0.86, 0.35)));
+173:    vec3 L2 = fillLightDir(normalize(vec3(-0.48, 0.62, -0.62)));
+184:    vec3 L3 = normalize(vec3(0.18, -0.78, 0.60));
+206:    float mamelonWave = 0.5 + 0.5 * sin(vWorldPos.x * 3.4 + vWorldPos.z * 0.9);
+220:    float perikBand = 0.5 + 0.5 * sin(vWorldPos.y * 58.0 + valueNoise(vWorldPos.xz * 2.3) * 3.2);
+234:      float hexShimmer = 0.5 + 0.5 * sin(vWorldPos.x * 5.2 + vWorldPos.z * 5.2 + uMotionTime * 2.1);
+258:        float d = distance(vWorldPos.xz, cs.xy + (uDiveLook > 0.5 ? vec2(0.1, 0.24) : vec2(-0.22, -0.2)));
+265:    baseColor *= 1.0 + headlamp(vWorldPos, N);
+276:      float dash = 0.62 + 0.38 * step(0.0, sin(vWorldPos.x * 5.2));
+287:      float wave = 0.5 + 0.5 * sin(vWorldPos.x * 3.4 + cos(vWorldPos.z * 3.1) * 1.8 - uMotionTime * 4.2);
+294:      float hexA = abs(sin(vWorldPos.x * 4.8) * cos(vWorldPos.z * 4.8));
+307:      float washWave = 0.5 + 0.5 * sin(vWorldPos.x * 0.55 - uMotionTime * 2.6 + vWorldPos.y * 1.4);
+310:      float sealShimmer = 0.5 + 0.5 * sin(vWorldPos.x * 4.0 + vWorldPos.y * 6.0 + uMotionTime * 3.0);
+316:      float stressPulse = 0.55 + 0.45 * sin(uMotionTime * 4.2 + vWorldPos.x * 0.4);
+344:      float perik = 0.5 + 0.5 * sin(dot(vWorldPos, vec3(0.35, 1.0, 0.22)) * 44.0 + valueNoise(vWorldPos.xz * 1.8) * 4.0);
+345:      float prism = valueNoise(vWorldPos.xz * 31.0 + vWorldPos.y * 17.0);
+358:      float d = distance(vWorldPos.xz, fm.xy);
+363:      vec2 q = vWorldPos.xz * 5.5 + vec2(uMotionTime * 0.35, -uMotionTime * 0.22);
+379:      float d = distance(vWorldPos, rp.xyz);
+393:    vec3 sunLit = sunShade(sunVisibility(vWorldPos, safeUnit(vWorldNormal)));
+394:    baseColor = attenuateOralLight(baseColor * ao * sunLit, vWorldPos);
+398:      float distD = distance(vWorldPos.xz, uDiscloseOrigin);
+417:      float distR = distance(vWorldPos.xz, uRinseOrigin);
+433:      vec2 q = vWorldPos.xz;
+147:  const session = new WorldSession(bus);
+847:    session.loadCartridge(cartridge, saveSys.getSave(), mode);
+1119:        session.step(fixedDt, cmd);
+1120:        // Sealing the last zone (or running out of time) ends the stage inside step(): the finale or
+1152:      touch.step(frameDt);
+165:  readonly entityBatch = new EntityBatchRenderer();
+394:    this.scene.add(this.entityBatch.arcadeEntitiesGroup);
+395:    this.scene.add(this.entityBatch.sharedFxGroup);
+397:    this.entityBatch.sharedFxGroup.userData[NO_SUN_SHADOW] = true;
+418:      this.entityBatch.markTexturesNeedsUpdate();
+526:    this.entityBatch.setQualityTier(tier);
+865:    this.entityBatch.update({
+876:      this.entityBatch.contactShadows,
+877:      isArcade ? this.entityBatch.contactShadowCount : 0
+892:    this.entityBatch.arcadeEntitiesGroup.visible = isArcade && !!this.cartridgeStage?.group.visible;
+
+  return {
+    group,
+    gingivaMaterials: [gumMat],
+    dispose: () => {
+      for (const d of disposables) d.dispose();
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pocket Smooth Bask Companion Arch
+// ---------------------------------------------------------------------------------------------
+    for (const g of this.gpuParts) g.setReducedMotion(reduced);
+    if (reduced) this.stardustTouchEnd();
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.canvasEl?.removeEventListener('webglcontextlost', this.onContextLost);
+    if (this.gpuParts) {
+      for (const g of this.gpuParts) g.dispose();
+      this.gpuParts.length = 0;
+    }
+    for (const r of this.reliefs.values()) r.dispose();
+    for (const d of this.disposables) d.dispose();
+    this.sparks.dispose();
+    this.streaks.dispose();
+    this.glow.dispose();
+    this.beads.dispose();
+    for (const f of this.fractals.values()) f.inst.dispose();
+    this.mountain.traverse((o) => {
+      if (o instanceof THREE.InstancedMesh) o.dispose();
+    });
+    // the wormhole's two rings of teeth hang straight off the scene, not under the mountain
+    this.wormholePorcelain.dispose();
+    this.wormholeAccent.dispose();
+    this.envTarget?.dispose();
+    this.env?.dispose();
+    // give the WebGL context back now, not whenever the garbage collector runs: two live contexts
+    // can push the game's own canvas out on a phone
+    this.renderer?.forceContextLoss();
+    this.renderer?.dispose();
+    this.renderer = null;
+  }
+}
+
+cartridgeNative.test.ts
+controlSessions.test.ts
+cosmicGamepad.test.ts
+finaleGamepad.test.ts
+gamepadAndHitStop.test.ts
+homeGamepad.test.ts
+inputAndLayoutReview.test.ts
+inputLetGo.test.ts
+multiCityCartridges.test.ts
+nativeGamepadWindowFocus.test.ts
+oralSurfaceGrid.test.ts
+pauseMenuGamepad.test.ts
+reportGamepad.test.ts
+tutorialGamepad.test.ts
+worldSession.test.ts
+android-check-bundle.mjs
+android-check-wear-bundle.mjs
+android-compare-bundles.mjs
+android-sync.mjs
+app-icon.swift
+cartridge-native.ts
+guide-shots
+i18n-extract.mjs
+i18n-native.mjs
+i18n-readability.mjs
+i18n-review.mjs
+i18n-translate.mjs
+i18n-wrap-swift.py
+ms-store
+ms-store-listing.mjs
+skyline-native.ts
+stage-map.ts
+stardust-shapes.ts
+wear-copy.mjs
+wear-music.mjs
+149:    vec3 V = safeUnit(cameraPosition - vWorldPos);
+327:    // From the high arcade camera the tight highlight almost never lines up, so cleaned enamel
+zsh:1: no matches found: src/config/brushAlong*
+
+web search: 
+exec
+/bin/zsh -lc "sed -n '1073,1149p' src/main.ts; sed -n '535,554p;748,769p' src/engine/render/SceneManager.ts; head -68 tests/worldSession.test.ts; rg -n 'aimWorldPos' src/engine/sim/WorldSession.ts; sed -n '836,911p' src/ui/CityFinaleOverlay.ts; rg -n 'hostId|worldIndex|CITY_ORDER' src/config/cityFinale.ts |head -30; ls -a |rg 'lock|modules|playwright'; rg -n 'reflected|z:|uv' src/engine/render/CartridgeMeshBuilder.ts |head -15; rg -n 'serviceWorker|cache.addAll' src/main.ts public/sw.js; rg -n 'function .*Light|uniform.*uDive|normalize\\(' src/engine/render/CartridgeMeshBuilder.ts |head -16" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+      });
+      activeMissionReport = report;
+      activeOverlay = report;
+    }
+
+    activeOverlay?.mount(uiRoot!);
+    // A stage must not start running on a page that is still zoomed in (see onZoomedIn above).
+    if ((next === 'ARCADE' || next === 'PULP_RESCUE') && zoomGuard.isZoomed()) activeTelemetryHud?.setPaused(true);
+
+    // Restore keyboard focus cleanly to the logical Hub trigger when returning from a mode/sheet.
+    if (next === 'HUB' && prev !== 'HUB') {
+      const fromRescue = prev === 'PULP_RESCUE' || (prev === 'REPORT' && lastReport?.mode === 'PULP_RESCUE');
+      const ids =
+        prev === 'BRUSH_ALONG'
+          ? ['#btn-start-brush-along', '#btn-launch-arcade']
+          : fromRescue
+            ? ['#btn-launch-rescue', '#btn-launch-arcade', '#btn-start-brush-along']
+            : ['#btn-launch-arcade', '#btn-start-brush-along'];
+      requestAnimationFrame(() => {
+        for (const sel of ids) {
+          const el = uiRoot?.querySelector<HTMLElement>(sel);
+          if (el) {
+            el.focus({ preventScroll: true });
+            break;
+          }
+        }
+      });
+    }
+  }
+
+  // Step 6: Bind Fixed-Step Simulation & Render Loop
+  clock.setCallbacks(
+    (fixedDt) => {
+      if (
+        (currentMode === 'ARCADE' || currentMode === 'PULP_RESCUE') &&
+        !finaleActive &&
+        !activeTelemetryHud?.isPaused()
+      ) {
+        const cmd = input.sampleSessionCommand(
+          sceneMgr.camera,
+          session.probePos,
+          session.probeY,
+          sceneMgr.isTransitioning(),
+          fixedDt,
+          { zipActive: session.probeZip !== null, surgeAutoReady: session.surgeAutoFireReady }
+        );
+        session.step(fixedDt, cmd);
+        // Sealing the last zone (or running out of time) ends the stage inside step(): the finale or
+        // the score is already up by now, so the brush must not start again.
+        const stageLive = scrubMayPlay({
+          mode: currentMode,
+          finale: finaleActive,
+          paused: activeTelemetryHud?.isPaused() ?? false,
+          hidden: false,
+          stageLive: session.isRunning(),
+        });
+        sound.updateScrub({
+          active: stageLive && cmd.scrubHeld && !sceneMgr.isTransitioning(),
+          probeSpeed: session.probeSpeed,
+          newlyCleaned: pendingNewlyCleaned,
+          cleanRatio: session.grid.getWorldCleanRatio(),
+          brush: session.hasBassUpgrade ? 'bass' : session.hasHydroSonicUpgrade ? 'hydro-sonic' : undefined,
+        });
+        pendingNewlyCleaned = 0;
+
+        const rank = synergyRankIndex(session.scoring.getSynergyMultiplier());
+        if (rank > lastSynergyRank && rank >= 0) sound.playSynergyRankUp(rank);
+        lastSynergyRank = rank;
+        sound.setUrgency(currentMode === 'PULP_RESCUE' && session.getRemainingRescueSec() <= 20);
+        sound.setAcidTension(
+          currentMode === 'ARCADE' &&
+            session.hasStephanClock() &&
+            session.chemistry.getStephanTimerSec() > 0
+        );
+      }
+    },
+    (frameDt, nowSec, simAlpha, rawFrameDt) => {
+      this.cartridgeStage = null;
+    }
+    this.citySkyline?.dispose();
+    this.citySkyline = null;
+
+    session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode);
+    this.enamelMat.bindGridBuffer(
+      session.grid.rgbaBuffer,
+      session.grid.gridW,
+      session.grid.gridH,
+      cartridge.worldWidth,
+      cartridge.worldDepth,
+      cartridge.palette,
+      cartridge.bChannelMode
+    );
+
+    this.foamSamples = [];
+    this.foamCursor = 0;
+    this.cartridgeStage = buildCartridgeStageGroup(cartridge, this.enamelMat.material);
+    this.citySkyline = new CitySkylineBackdrop(cartridge);
+    // Update EnamelBiophysicsMaterial mode & DataTexture upload
+    const isArcade =
+      this.currentMode === 'ARCADE' || this.currentMode === 'PULP_RESCUE';
+    // The stage is drawn while playing and on the score screen (which circles it).
+    const stageShown = SceneManager.showsStage(this.currentMode) && !!this.cartridgeStage;
+
+    if (stageShown && session.cartridge) {
+      this.citySkyline?.update(frameDt, nowSec, session, this.reducedMotion);
+      this.enamelMat.setCompanionOverride({ active: false });
+      this.enamelMat.setHighlightedTooth(null);
+      if (session.grid.syncRgbaBuffer(session.chemistry, session.cartridge.bChannelMode)) {
+        this.enamelMat.markTextureNeedsUpdate();
+      }
+
+      const discProg =
+        session.discloseActiveRemaining > 0
+          ? 1 - session.discloseActiveRemaining / DISCLOSE_DURATION_SEC
+          : 0;
+      const discStrength =
+        session.discloseActiveRemaining > 0
+          ? Math.min(1, session.discloseActiveRemaining * 1.4)
+          : 0;
+import { describe, expect, it } from 'vitest';
+import { EventBus } from '../src/engine/EventBus';
+import { SaveSystem } from '../src/engine/persistence/SaveSystem';
+import { WorldSession } from '../src/engine/sim/WorldSession';
+import { plaqueCityCartridge } from '../src/worlds/plaqueCityCartridge';
+import { SURGE_MAX } from '../src/config/gameConfig';
+
+describe('WorldSession — Plaque City Integration', () => {
+  it('bakes Plaque City, charges Surge, zaps bridges via Floss Zip, restores Commensal Sites, and seals all 3 districts', () => {
+    const bus = new EventBus();
+    const saveSys = new SaveSystem(bus);
+    const save = saveSys.load(1_700_000_000_000);
+    save.pendingSupplyBeacons = 4;
+    saveSys.save(save);
+
+    const session = new WorldSession(bus);
+    session.loadCartridge(plaqueCityCartridge, saveSys.getSave(), 'ARCADE');
+
+    expect(session.sites.length).toBe(10);
+    expect(session.beacons.length).toBe(4);
+    expect(session.grid.getWorldCleanRatio()).toBeLessThan(0.05);
+
+    // Move & scrub around spawn to verify Surge charging
+    for (let i = 0; i < 30; i++) {
+      session.step(1 / 60, {
+        moveX: 1,
+        moveZ: 0,
+        scrubHeld: true,
+        aimWorldPos: null,
+        fireFlossRequested: false,
+        fireRinseRequested: false,
+        fireDiscloseRequested: false,
+      });
+    }
+    expect(session.surgeMeter).toBeGreaterThan(0);
+
+    // Position HYDRA-1 at west mouth of Premolar North Alley (30.2, 10.5) & fire Floss East
+    session.probePos = { x: 29.6, z: 10.5 };
+    session.step(1 / 60, {
+      moveX: 0,
+      moveZ: 0,
+      scrubHeld: false,
+      aimWorldPos: { x: 34.0, z: 10.5 },
+      fireFlossRequested: true,
+      fireRinseRequested: false,
+      fireDiscloseRequested: false,
+    });
+    expect(session.probeZip).not.toBeNull();
+    const northBridge = session.bridges.find((b) => b.id === 'bridge_north');
+    expect(northBridge?.intact).toBe(false);
+
+    // Complete zip traversal across narrow interdental contact
+    for (let i = 0; i < 20; i++) {
+      session.step(1 / 60, {
+        moveX: 0,
+        moveZ: 0,
+        scrubHeld: false,
+        aimWorldPos: null,
+        fireFlossRequested: false,
+        fireRinseRequested: false,
+        fireDiscloseRequested: false,
+      });
+    }
+    expect(session.probeZip).toBeNull();
+    expect(session.probePos.x).toBeCloseTo(33.8, 2);
+
+    // Verify Commensal Site reactivation at >= 85% local clean & automatic District Remineralization Wave
+    const sealedEvents: number[] = [];
+93:  aimWorldPos: Vec2 | null;
+486:      } else if (input.aimWorldPos) {
+487:        const adx = input.aimWorldPos.x - this.probePos.x;
+488:        const adz = input.aimWorldPos.z - this.probePos.z;
+625:      this.fireFlossActuator(input.aimWorldPos);
+698:  private fireFlossActuator(aimWorldPos: Vec2 | null): void {
+703:    if (aimWorldPos) {
+704:      const dx = aimWorldPos.x - this.probePos.x;
+705:      const dz = aimWorldPos.z - this.probePos.z;
+728:    if (!zipCandidate && aimWorldPos) {
+754:          Boolean(aimWorldPos) &&
+
+    const cover = this.coverAlpha(t);
+    const isCovered = cover >= 0.999;
+    if (isCovered !== this.covered) {
+      this.covered = isCovered;
+      this.opts.onCovered?.(isCovered);
+    }
+    const skipBtn = this.shell?.querySelector<HTMLElement>('.finale-skip');
+    const canSkip = t >= this.skipAfter();
+    skipBtn?.classList.toggle('show', canSkip);
+    if (skipBtn) (skipBtn as HTMLButtonElement).disabled = !canSkip;
+
+    this.resize();
+    const ctx = this.ctx;
+    if (!ctx) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.canvas!.width, this.canvas!.height);
+    ctx.globalAlpha = 1;
+    if (this.canvas) this.canvas.style.opacity = cover.toFixed(3);
+    if (this.canvas3d) this.canvas3d.style.opacity = cover.toFixed(3);
+    const stage = this.stage3d;
+    const inCity = this.city && t < this.cityLength;
+    if (stage) {
+      if (inCity) stage.renderCity(t, this.w, this.h);
+      else stage.renderEnding(t - this.cityLength, this.w, this.h, this.allGold, t - this.cityLength - this.scatterAt);
+      this.watchFrames(stage, t);
+    }
+    // A shader that failed on this very draw (three reports it on first use): carry on with the
+    // 2D show from this same moment, so no black 3D frame is ever shown.
+    if (this.stage3d && !this.stage3d.ok) this.drop3DStage();
+    if (this.stage3d) {
+      if (inCity) this.drawCityOver3D(ctx, this.stage3d, t);
+      else this.drawEndingOver3D(ctx, this.stage3d, t - this.cityLength);
+    } else if (inCity) this.drawCityFinale(ctx, t);
+    else this.drawEnding(ctx, t - this.cityLength);
+    this.updateText(t);
+  }
+
+  /**
+   * The finale's own frame meter and kill switch: the gap since the last frame (a hidden page's gap
+   * is a break, never a pause), counted while the GPU stardust is on screen. Two pauses over 50 ms
+   * in one stretch, or 2% late frames in 10 s, put the rest of the show on the closed-form swarm.
+   * Plain numbers, nothing made per frame.
+   */
+  private watchFrames(stage: FinaleStage3D, t: number): void {
+    const now = performance.now();
+    const gapMs = this.lastFrameMs < 0 ? 0 : now - this.lastFrameMs;
+    this.lastFrameMs = now;
+    const visible = document.visibilityState === 'visible';
+    if (gapMs > 0 && gapMs < STARDUST_KILL_SWITCH.breakSec * 1000 && visible) {
+      if (this.framesFrom < 0) this.framesFrom = now;
+      this.frameCount++;
+      if (gapMs > this.usualGapMs * STARDUST_KILL_SWITCH.lateFactor) this.lateFrames++;
+      if (gapMs > STARDUST_KILL_SWITCH.stallSec * 1000) this.stallFrames++;
+      this.longestGapMs = Math.max(this.longestGapMs, gapMs);
+      this.usualGapMs += (Math.min(gapMs, this.usualGapMs * 2) - this.usualGapMs) * 0.02;
+    }
+    this.stardustMs = Math.max(this.stardustMs, stage.stardustWorkMs());
+    const onScreen = stage.stardustOnScreen && visible;
+    const forced = stardustDebug.latchAfterSec >= 0 && t >= stardustDebug.latchAfterSec && onScreen;
+    if (stardustKillSwitchFrame(this.killSwitch, gapMs / 1000, now / 1000, onScreen) || forced) {
+      if (forced) this.killSwitch.latched = true;
+      stage.latchStardust();
+      stardustDebug.status = stage.stardustStatus();
+      this.releaseStardust();
+      diary.stardustLatched(forced ? 'forced' : this.killSwitch.reason, t);
+    }
+  }
+
+  /** The finale's frame summary for the test diary, once, as it ends. */
+  private noteFrames(): void {
+    if (this.framesFrom < 0 || this.frameCount < 2) return;
+    const seconds = (this.lastFrameMs - this.framesFrom) / 1000;
+    diary.finaleFrames(seconds > 0 ? Math.round(this.frameCount / seconds) : 0, this.lateFrames, this.stallFrames, Math.round(this.longestGapMs), this.stardustMs);
+    this.framesFrom = -1;
+  }
+150:/** The campaign's host cities in order (WorldCartridge.hostId of world_1 .. world_5): piece 0 .. 4. */
+node_modules
+package-lock.json
+299:function signedDistToPlayableBoxes(boxes: readonly AABB2D[], x: number, z: number): number {
+509:export const COMPANION_ARCH_ORIGIN = { x: 32, y: 0.4, z: 16 } as const;
+581:function archPoint(t: number): { x: number; z: number; tx: number; tz: number } {
+587:  return { x, z, tx: dx / len, tz: dz / len };
+src/main.ts:1378:  'serviceWorker' in navigator &&
+src/main.ts:1382:    navigator.serviceWorker.register('./sw.js').catch(() => {
+src/main.ts:1391:      void navigator.serviceWorker.ready.then((reg) => {
+src/main.ts:1399:    navigator.serviceWorker.addEventListener('controllerchange', reportBundles);
+src/main.ts:1400:    navigator.serviceWorker.ready
+src/main.ts:1412:        if (navigator.serviceWorker.controller) warm();
+src/main.ts:1413:        else navigator.serviceWorker.addEventListener('controllerchange', warm, { once: true });
+71:    vec3 L = keyLightDir(normalize(vec3(0.35, 0.88, 0.35)));
+72:    vec3 L2 = fillLightDir(normalize(vec3(-0.5, 0.55, -0.6)));
+73:    vec3 L3 = normalize(vec3(0.16, -0.82, 0.55));
+
+web search: site:nhs.uk how to keep your teeth clean mouthwash straight after brushing fluoride ...
+exec
+/bin/zsh -lc "sed -n '319,350p' src/engine/render/EnamelBiophysicsMaterial.ts; rg -n 'class .*Clock|function zoneBarModel|function computeObjectiveBreadcrumb|function createDefaultSave|district:sealed' src |head -24; sed -n '151,164p' src/config/cityFinale.ts; ls public; sed -n '360,385p' src/engine/render/CartridgeMeshBuilder.ts; rg -n 'z \\*|worldPos' src/engine/render/CartridgeMeshBuilder.ts |head -22; head -100 src/engine/render/EntityBatchRenderer.ts |tail -66; rg -n 'fetch|index.html' public/sw.js | tail -25" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+
+    // Mirror-wet saliva dual-lobe specular on clean hydroxyapatite vs dull sheen on plaque
+    float cleanSpec1 = pow(max(dot(N, H1), 0.0), 92.0) * 0.92;
+    float cleanSpec2 = uDetail > 0 ? pow(max(dot(N, H2), 0.0), 34.0) * 0.32 : 0.0;
+    float cleanSpecBounce = uGlobalSmoothnessOverride >= 0.0
+      ? pow(max(dot(N, safeUnit(L3 + V)), 0.0), 64.0) * 0.45
+      : 0.0;
+    float dullSpec = pow(max(dot(N, H1), 0.0), 9.0) * 0.14;
+    // From the high arcade camera the tight highlight almost never lines up, so cleaned enamel
+    // also gets a broad wet sheen there; otherwise freshly scrubbed tooth reads as matte.
+    float cleanSheen = uGlobalSmoothnessOverride < 0.0 ? pow(max(dot(N, H1), 0.0), 10.0) * 0.26 : 0.0;
+    float spec = mix(cleanSpec1 + cleanSpec2 + cleanSpecBounce + cleanSheen, dullSpec, plaqueMask);
+    baseColor += vec3(0.94, 0.99, 1.0) * spec;
+
+    // Wet saliva meniscus glint pooled along the gingival collar (vVertColor.b near 0)
+    float collarMeniscus = (1.0 - smoothstep(0.04, 0.2, vVertColor.b)) * (1.0 - plaqueMask);
+    baseColor += vec3(0.85, 0.97, 1.0) * collarMeniscus * (0.08 + 0.5 * pow(max(dot(N, H1), 0.0), 26.0));
+
+    // Liquid contour meniscus rim right along the scrubbed plaque boundary!
+    float contourEdge = smoothstep(0.07, 0.105, rawPlaque) * (1.0 - smoothstep(0.115, 0.16, rawPlaque));
+    baseColor += vec3(0.55, 0.96, 0.92) * contourEdge * 0.42;
+
+    // Enamel prism / perikymata micro-shimmer on glassy clean enamel (smoothness >= 85%)
+    float shimmerGate = (uGlobalSmoothnessOverride >= 0.0 ? smoothstep(0.84, 0.9, uGlobalSmoothnessOverride) : 1.0) * (1.0 - plaqueMask);
+    if (uDetail > 1 && shimmerGate > 0.01) {
+      float perik = 0.5 + 0.5 * sin(dot(vWorldPos, vec3(0.35, 1.0, 0.22)) * 44.0 + valueNoise(vWorldPos.xz * 1.8) * 4.0);
+      float prism = valueNoise(vWorldPos.xz * 31.0 + vWorldPos.y * 17.0);
+      float glint = pow(max(dot(N, H1), 0.0), 20.0) + pow(max(dot(N, H2), 0.0), 26.0) * 0.5;
+      float sparkle = smoothstep(0.84, 0.97, prism) * (0.55 + 0.45 * sin(uMotionTime * 3.2 + prism * 23.0));
+      baseColor += vec3(0.78, 0.93, 1.0) * shimmerGate * (perik * glint * 0.16 + sparkle * (0.12 + glint * 0.9));
+    }
+
+src/engine/sim/WorldSession.ts:1257:        this.bus.emit('district:sealed', {
+src/engine/persistence/SaveSystem.ts:257:export function createDefaultSave(nowEpochMs = Date.now()): MouthLifeSaveV2 {
+src/engine/types.ts:412:  'district:sealed': {
+src/main.ts:657:  bus.on('district:sealed', () => {
+src/engine/ClockController.ts:18:export class ClockController {
+src/engine/render/SceneManager.ts:329:    this.bus.on('district:sealed', () => this.addTrauma(0.62, 7.5));
+src/ui/TelemetryHudOverlay.ts:1215:      this.bus.on('district:sealed', ({ districtName }) => {
+src/ui/hudHelpers.ts:320:export function computeObjectiveBreadcrumb(inp: ObjectiveInput, keys: boolean | ObjectiveKeys = true): string {
+src/ui/hudHelpers.ts:414:export function zoneBarModel(
+export const FINALE_HOST_IDS = ['toronto', 'new_orleans', 'tokyo', 'accra', 'orbit_aurora'] as const;
+
+function clamp(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+/** 0 at or before 0, 1 at or after 1, eased in between. */
+export function smooth01(x: number): number {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  return x * x * (3 - 2 * x);
+}
+
+function easeOutCubic(x: number): number {
+apple-touch-icon.png
+icon-192.png
+icon-512.png
+icon.svg
+manifest.webmanifest
+og-card.png
+privacy.html
+sw.js
+export function buildCartridgeStageGroup(
+  cartridge: WorldCartridge,
+  enamelMaterial: THREE.ShaderMaterial
+): { group: THREE.Group; dispose: () => void; gingivaMaterials: THREE.ShaderMaterial[] } {
+  const group = new THREE.Group();
+  const disposables: Array<{ dispose(): void }> = [];
+
+  const segX = Math.min(144, Math.round(cartridge.worldWidth * 2));
+  const segZ = Math.min(96, Math.round(cartridge.worldDepth * 2));
+
+  const crownGeo = new THREE.PlaneGeometry(cartridge.worldWidth, cartridge.worldDepth, segX, segZ);
+  crownGeo.rotateX(-Math.PI / 2);
+  crownGeo.translate(cartridge.worldWidth * 0.5, 0, cartridge.worldDepth * 0.5);
+
+  const pos = crownGeo.attributes.position;
+  const vertCount = pos.count;
+  const colors = new Float32Array(vertCount * 3);
+  const allWalls = [...cartridge.wallBoxes, ...buildAlleyWalls(cartridge)];
+  const seams = computeToothSeamsX(cartridge);
+
+  let maxHill = 0.25;
+  for (const h of cartridge.heightCuspHills) maxHill = Math.max(maxHill, 0.25 + h.height);
+
+  for (let i = 0; i < vertCount; i++) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+242:    if (z > 0) z *= 1 + 0.06 * Math.sin(Math.PI * h);
+243:    else z *= 1 + 0.1 * (1 - h) * (p.kind === 'molar' ? 0.4 : 1);
+256:      const cusp = Math.max(0, 1 - 1.25 * Math.abs(nx)) * Math.max(0, 1 - 0.6 * nz * nz);
+263:      const groove = Math.exp(-(nz * nz) / 0.035) * 0.22;
+277:        Math.exp(-(nz * nz) / 0.02) * (1 - Math.abs(nx) * 0.4);
+874:      positions[idx + 2] = ap.z + nz * off;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  age: number;
+  life: number;
+  size: number;
+  r: number;
+  g: number;
+  b: number;
+}
+
+interface ShardSlot {
+  active: boolean;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  rx: number;
+  ry: number;
+  spin: number;
+  age: number;
+  life: number;
+  size: number;
+  floorY: number;
+}
+
+const MAX_SHARDS = 48;
+
+// ---------------------------------------------------------------------------------------------
+// Shared single-pass lit prop shader (instancing + optional vertex colors, pearlescent
+// iridescence & emissive glow) — zero extra passes, zero shadow maps.
+// ---------------------------------------------------------------------------------------------
+const LIT_PROP_VERT = /* glsl */ `
+  #ifdef HYDRA_PARTS
+    attribute float aProbePart;
+    uniform float uRingSpin;
+    uniform float uCoreScale;
+    varying float vProbePart;
+
+    mat2 spinRing(float angle) {
+      return mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
+    }
+  #endif
+
+  varying vec3 vWorldNormal;
+  varying vec3 vWorldPos;
+  varying vec3 vInstColor;
+  void main() {
+    vInstColor = vec3(1.0);
+    #ifdef USE_INSTANCING_COLOR
+      vInstColor *= instanceColor;
+    #endif
+    #ifdef USE_COLOR
+      vInstColor *= color;
+    #endif
+
+    vec4 localPos = vec4(position, 1.0);
+    vec3 localNorm = normal;
+    #ifdef HYDRA_PARTS
+      vProbePart = aProbePart;
+      if (aProbePart == 3.0) {
+        localPos.xyz = position * uCoreScale + vec3(0.24, 0.30, 0.0);
+      } else if (aProbePart > 0.0) {
+11:  './index.html',
+21:// fetched without one, so a strict match misses it offline. These files are same-origin and their
+63:// True when every script and style file the page names is stored. `fetchMissing` is used only once
+66:function bundlesAreStored(cache, html, pageUrl, fetchMissing) {
+71:        return fetchMissing ? cache.add(u).then(() => true) : false;
+79:function storeShell(cache, key, res, fetchMissing) {
+90:    .then((html) => bundlesAreStored(cache, html, pageUrl, fetchMissing))
+113:  return fetch('./').then((res) => {
+116:    return storeShell(cache, './', res, true).then(() => storeShell(cache, './index.html', second));
+129:            fetch(u)
+204:self.addEventListener('fetch', (event) => {
+224:          return fetch(req).then((res) => {
+240:    fetch(req)
+249:        caches.match(req, MATCH).then((cached) => cached || (req.mode === 'navigate' ? caches.match('./index.html', MATCH) : Response.error()))
+
+exec
+/bin/zsh -lc "head -100 src/engine/ClockController.ts; rg -n 'camera|document|window|init\\(|bind' src/engine/render/EntityBatchRenderer.ts |tail -40; rg -n 'duration|BrushAlongStage|BRUSH_ALONG_STAGE_WAIT' src |rg 'WAIT_SEC' |head; rg -n 'Fallback|fallback|cityArtForHost|FINALE_HOST_IDS' src/config/{cityFinale,citySkylines}.ts |head -27; rg -n 'renderCity\\(|renderEnding\\(|scene =|renderer.setSize|renderer.setPixelRatio' src/engine/render/FinaleStage3D.ts; ls node_modules |rg 'playwright|puppeteer|iwer'; ls src/engine/render |rg 'Light|Shader'; rg -n 'HOLD|\\.length|sync' src/config/brushCoach.ts |head" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+import {
+  evaluateBrushPhase,
+  pacerStageEndSec,
+  type PacerStage,
+} from '../config/brushCoach';
+import {
+  BRUSH_ALONG_FLOSS_BONUS_SEC,
+  BRUSH_ALONG_MOUTHWASH_BONUS_SEC,
+  BRUSH_ALONG_TOTAL_SEC,
+} from '../config/gameConfig';
+import type { EventBus } from './EventBus';
+import { setNativeKeepScreenOn } from './nativePlatform';
+
+export const FIXED_DT = 1 / 60;
+const MAX_FRAME_DELTA_SEC = 0.1;
+const MAX_HIT_STOP_SEC = 0.09;
+
+export class ClockController {
+  private rafId: number | null = null;
+  private lastNowMs = 0;
+  private accumulatorSec = 0;
+  /** Seconds the simulation stays frozen to punctuate a big hit (rendering continues). */
+  private hitStopSec = 0;
+
+  private pacerActive = false;
+  private pacerPausedManual = false;
+  private pacerStage: PacerStage = 'brushing';
+  private pacerMouthwashDurationSec = BRUSH_ALONG_MOUTHWASH_BONUS_SEC;
+  /**
+   * Cumulative session clock on real time: 0..120 brushing, 120..165 floss, 165.. rinse. It keeps
+   * running while the tab is hidden or the phone is locked (H04); only the player's Pause and the
+   * wait between stages stop it. It may run past the current stage's end until the ritual notices
+   * (the phone was locked); that overflow says how long ago the stage really ended, and is dropped
+   * when the clock holds for the next stage: every stage starts at its own 0:00, on a tap.
+   */
+  private pacerRawSec = 0;
+  /**
+   * Brushing or floss has run its time and the next stage waits for a tap ("Start Flossing",
+   * "Start Rinse"): the clock holds at the stage's end and the screen may dim, as when paused.
+   */
+  private pacerWaiting = false;
+  /** Wall-clock time the tab was hidden, to count the time away when it comes back. */
+  private hiddenAtWallMs: number | null = null;
+  private lastEmittedDecisecond = -1;
+
+  private onSimFixedStep: ((dt: number) => void) | null = null;
+  private onRenderFrame: ((frameDt: number, nowSec: number, simAlpha: number, rawFrameDt: number) => void) | null = null;
+  private visibilityListenerBound = false;
+
+  constructor(private readonly bus: EventBus) {}
+
+  setCallbacks(
+    onSimFixedStep: (dt: number) => void,
+    onRenderFrame: (frameDt: number, nowSec: number, simAlpha: number, rawFrameDt: number) => void
+  ): void {
+    this.onSimFixedStep = onSimFixedStep;
+    this.onRenderFrame = onRenderFrame;
+  }
+
+  start(): void {
+    if (this.rafId !== null) return;
+    if (!this.visibilityListenerBound && typeof document !== 'undefined') {
+      this.visibilityListenerBound = true;
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') {
+          this.noteHidden(Date.now());
+        } else {
+          this.noteVisible(Date.now(), performance.now());
+        }
+      });
+    }
+    this.lastNowMs = performance.now();
+    const loop = (nowMs: number) => {
+      // Ask for the next frame before running this one. If anything in this frame fails (a browser
+      // refusing some feature, as in H07), the picture and the 2-minute brushing timer still go on.
+      this.rafId = requestAnimationFrame(loop);
+      this.tickFrame(nowMs);
+    };
+    this.rafId = requestAnimationFrame(loop);
+  }
+
+  /**
+   * Freeze the simulation for a few hundredths of a second so a big moment lands with weight.
+   * Capped so it can never feel like a hang; a second request extends to the longer of the two.
+   */
+  requestHitStop(seconds: number): void {
+    this.hitStopSec = Math.max(this.hitStopSec, Math.min(MAX_HIT_STOP_SEC, Math.max(0, seconds)));
+  }
+
+  stop(): void {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+  }
+
+  /** The tab was hidden or the phone locked: the session clock keeps going (H04). */
+  noteHidden(wallNowMs: number): void {
+    this.accumulatorSec = 0;
+    this.hiddenAtWallMs = wallNowMs;
+141:    vec3 V = normalize(cameraPosition - vWorldPos);
+189:    vec3 V = normalize(cameraPosition - vWorldPos);
+227:    vec3 toCam = normalize(cameraPosition - p);
+src/config/gameConfig.ts:146:export const BRUSH_ALONG_STAGE_WAIT_SEC = 600;
+src/config/brushResultCard.ts:12:import { BRUSH_ALONG_STAGE_WAIT_SEC } from './gameConfig';
+src/config/brushResultCard.ts:18: * Start card waits (`BRUSH_ALONG_STAGE_WAIT_SEC`). Past that the card is put away, so a brush long
+src/config/brushResultCard.ts:21:export const BRUSH_RESULT_FLOSS_OFFER_SEC = BRUSH_ALONG_STAGE_WAIT_SEC;
+src/ui/BrushAlongOverlay.ts:29:  BRUSH_ALONG_STAGE_WAIT_SEC,
+src/ui/BrushAlongOverlay.ts:166:  /** Wall-clock ms this card's wait began, for the safety finish after BRUSH_ALONG_STAGE_WAIT_SEC. */
+src/ui/BrushAlongOverlay.ts:640:   * The safety finish: a waiting card up for BRUSH_ALONG_STAGE_WAIT_SEC (wall clock, so time with the
+src/ui/BrushAlongOverlay.ts:646:    if (nowMs - this.stageWaitSinceMs < BRUSH_ALONG_STAGE_WAIT_SEC * 1000) return false;
+src/config/citySkylines.ts:24:export function cityArtForHost(hostId: string): CityArt | null {
+src/config/cityFinale.ts:151:export const FINALE_HOST_IDS = ['toronto', 'new_orleans', 'tokyo', 'accra', 'orbit_aurora'] as const;
+1465:  private readonly scene = new THREE.Scene();
+2749:  renderCity(t: number, w: number, h: number): void {
+2867:  renderEnding(t: number, w: number, h: number, allGold: boolean, scatterAge = Infinity): void {
+OralLighting.ts
+67:  const script = parts.find((p, i) => i > 0 && p.length === 4);
+68:  const region = parts.find((p, i) => i > 0 && (p.length === 2 || /^\d{3}$/.test(p)));
+
+exec
+/bin/zsh -lc "sed -n '99,133p;208,246p' src/engine/render/EntityBatchRenderer.ts; cat src/config/citySkylines.ts |head -50; sed -n '350,410p' src/engine/sim/WorldSession.ts; cat src/engine/render/OralLighting.ts |head -75; sed -n '142,155p;199,245p' src/config/brushCoach.ts" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+        localPos.xyz = position * uCoreScale + vec3(0.24, 0.30, 0.0);
+      } else if (aProbePart > 0.0) {
+        mat2 spin = spinRing(uRingSpin * (aProbePart == 1.0 ? 1.0 : -1.35));
+        localPos.yz = spin * localPos.yz;
+        localNorm.yz = spin * localNorm.yz;
+        localPos.xyz += vec3(-0.78, 0.02, 0.0);
+      }
+    #endif
+    #ifdef USE_INSTANCING
+      localPos = instanceMatrix * localPos;
+      localNorm = mat3(instanceMatrix) * localNorm;
+    #endif
+    vec4 wp = modelMatrix * localPos;
+    vWorldPos = wp.xyz;
+    vWorldNormal = normalize(mat3(modelMatrix) * localNorm);
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const LIT_PROP_FRAG = /* glsl */ `
+  #ifdef HYDRA_PARTS
+    uniform vec3 uCoreColor;
+    varying float vProbePart;
+  #endif
+
+  uniform vec3 uBaseColor;
+  uniform float uOpacity;
+  uniform float uIridescence;
+  uniform float uEmissive;
+  uniform float uTime;
+  varying vec3 vWorldNormal;
+  varying vec3 vWorldPos;
+  varying vec3 vInstColor;
+  void main() {
+    #ifdef HYDRA_PARTS
+
+// Taut glowing C-curve floss filament: a strip bent in the vertex shader (no per-frame geometry).
+const FLOSS_VERT = /* glsl */ `
+  uniform vec3 uA;
+  uniform vec3 uB;
+  uniform float uBend;
+  uniform float uWidth;
+  uniform float uTime;
+  varying float vSide;
+  varying float vT;
+  void main() {
+    float t = position.x + 0.5;
+    vec3 ab = uB - uA;
+    vec3 dir = normalize(ab);
+    vec3 side = normalize(cross(dir, vec3(0.0, 1.0, 0.0)));
+    float c = sin(3.14159 * t);
+    vec3 p = uA + ab * t + side * c * uBend;
+    p.y += c * 0.22 + sin(t * 46.0 - uTime * 38.0) * 0.018 * (1.0 - abs(uBend));
+    vec3 tangent = normalize(dir * length(ab) + side * cos(3.14159 * t) * 3.14159 * uBend);
+    vec3 toCam = normalize(cameraPosition - p);
+    vec3 wdir = normalize(cross(tangent, toCam));
+    p += wdir * position.y * uWidth;
+    vSide = position.y * 2.0;
+    vT = t;
+    gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  }
+`;
+const FLOSS_FRAG = /* glsl */ `
+  uniform float uOpacity;
+  uniform float uTime;
+  varying float vSide;
+  varying float vT;
+  void main() {
+    float core = exp(-pow(vSide * 3.2, 2.0));
+    float halo = exp(-pow(vSide * 1.3, 2.0)) * 0.45;
+    float pulse = 0.75 + 0.25 * sin(vT * 30.0 - uTime * 24.0);
+    vec3 col = mix(vec3(0.25, 0.85, 1.0), vec3(1.0), core) * (core + halo) * pulse;
+    gl_FragColor = vec4(col, uOpacity * (core + halo));
+  }
+/**
+ * The drawing for each host city, ready for the renderer. The geometry rules live in
+ * citySkylineGeometry.ts; the drawings themselves are the text files in ./skylines.
+ */
+import accraArt from './skylines/accra.txt?raw';
+import newOrleansArt from './skylines/new_orleans.txt?raw';
+import orbitAuroraArt from './skylines/orbit_aurora.txt?raw';
+import tokyoArt from './skylines/tokyo.txt?raw';
+import torontoArt from './skylines/toronto.txt?raw';
+import { parseCityArt, type CityArt } from './citySkylineGeometry';
+
+/** Raw drawings by host city id (WorldCartridge.hostId). */
+export const CITY_SKYLINE_TEXT: Readonly<Record<string, string>> = {
+  accra: accraArt,
+  new_orleans: newOrleansArt,
+  orbit_aurora: orbitAuroraArt,
+  tokyo: tokyoArt,
+  toronto: torontoArt,
+};
+
+const cache = new Map<string, CityArt>();
+
+/** The skyline for a host city, or null for a host with no drawing. */
+export function cityArtForHost(hostId: string): CityArt | null {
+  const text = CITY_SKYLINE_TEXT[hostId];
+  if (text === undefined) return null;
+  let art = cache.get(hostId);
+  if (!art) {
+    art = parseCityArt(text);
+    cache.set(hostId, art);
+  }
+  return art;
+}
+
+  getRemainingRescueSec(): number {
+    return Math.max(0, PULP_RESCUE_DURATION_SEC - this.elapsedSec);
+  }
+
+  /**
+   * Surge "Fire when full" may fire now (A8): the meter is full and it filled during play. Owner
+   * decision 2026-12-04: auto-fire never fires on a meter that starts full (Overdrive runs); that
+   * meter waits for the player's own Surge press. Read by the controls merge, not by step().
+   */
+  get surgeAutoFireReady(): boolean {
+    return this.surgeFilledInPlay && this.surgeMeter >= SURGE_MAX;
+  }
+
+  addSurge(delta: number): number {
+    if (delta <= 0) return 0;
+    const prev = this.surgeMeter;
+    this.surgeMeter = Math.min(SURGE_MAX, this.surgeMeter + delta);
+    if (prev < SURGE_MAX && this.surgeMeter >= SURGE_MAX) {
+      this.surgeFilledInPlay = true;
+      this.bus.emit('surge:ready', {});
+    }
+    return this.surgeMeter - prev;
+  }
+
+  /**
+   * Temporarily moves the probe to where it is `alpha` of the way from the previous sim step to the
+   * current one, so rendering is smooth on 120/144/240 Hz displays. Always pair with
+   * endRenderInterpolation(); the simulation itself never sees the blended pose.
+   */
+  beginRenderInterpolation(alpha: number): void {
+    if (this.simProbePos !== null) return;
+    // No sim step for several frames means the game is paused or in a menu: hold the true pose
+    // instead of sliding back and forth between two stale ones.
+    this.framesSinceStep += 1;
+    if (this.framesSinceStep > 8) {
+      this.prevProbeX = this.probePos.x;
+      this.prevProbeZ = this.probePos.z;
+      this.prevProbeY = this.probeY;
+      return;
+    }
+    const dx = this.probePos.x - this.prevProbeX;
+    const dz = this.probePos.z - this.prevProbeZ;
+    // A big jump is a spawn or teleport, not motion: draw it where it is.
+    if (alpha >= 1 || dx * dx + dz * dz > 4) return;
+    const a = Math.max(0, alpha);
+    this.simProbePos = this.probePos;
+    this.simProbeY = this.probeY;
+    this.probePos = { x: this.prevProbeX + dx * a, z: this.prevProbeZ + dz * a };
+    this.probeY = this.prevProbeY + (this.probeY - this.prevProbeY) * a;
+  }
+
+  endRenderInterpolation(): void {
+    if (this.simProbePos === null) return;
+    this.probePos = this.simProbePos;
+    this.probeY = this.simProbeY;
+    this.simProbePos = null;
+  }
+
+  step(dt: number, input: SessionInputCommand): void {
+    // Recorded even when not running, so a paused or finished probe has no "previous" pose to blend from.
+import * as THREE from 'three';
+
+/**
+ * A dive's sun. It sits low on the far side of the tooth, a little to the left, where the stage's
+ * dusk sky glows: shadows fall toward the player (where they can be seen, instead of hiding behind
+ * what cast them) and clean enamel catches a sheen. Points from the ground toward the sun.
+ */
+export const DIVE_KEY_DIRECTION = new THREE.Vector3(-0.25, 0.7, -0.67).normalize();
+/** A dive's soft fill light, from the camera's side, so near faces never go black. */
+export const DIVE_FILL_DIRECTION = new THREE.Vector3(0.4, 0.8, 0.45).normalize();
+
+const glslVec3 = (v: THREE.Vector3): string => `vec3(${v.x.toFixed(5)}, ${v.y.toFixed(5)}, ${v.z.toFixed(5)})`;
+
+/**
+ * The uniforms `ORAL_LIGHTING_GLSL` needs for a dive's look. Everything starts off, so a material
+ * that never hears from SceneManager draws exactly as it did before.
+ */
+export function createSunUniforms(): {
+  uSunShadowMap: { value: THREE.Texture | null };
+  uSunShadowMatrix: { value: THREE.Matrix4 };
+  uSunShadow: { value: THREE.Vector4 };
+  uDiveLook: { value: number };
+} {
+  return {
+    uSunShadowMap: { value: null },
+    uSunShadowMatrix: { value: new THREE.Matrix4() },
+    uSunShadow: { value: new THREE.Vector4(0, 0, 0, 0) },
+    uDiveLook: { value: 0 },
+  };
+}
+
+// Shared lighting for the enamel and gingiva passes. Colors match the dark oral backdrop.
+export const ORAL_LIGHTING_GLSL = /* glsl */ `
+  uniform vec4 uHeadlamp;
+  uniform vec2 uDepthCue;
+  uniform int uDetail;
+  uniform float uMotionTime;
+
+  // Sun shadows (see SunShadowPass.ts). uSunShadow = (darkness, one texel in uv, tap spread, depth bias).
+  uniform sampler2DShadow uSunShadowMap;
+  uniform mat4 uSunShadowMatrix;
+  uniform vec4 uSunShadow;
+  // 1 during a dive: the far-side sun and film-style colour. 0 everywhere else (nothing changes).
+  uniform float uDiveLook;
+
+  const vec3 DIVE_KEY_DIR = ${glslVec3(DIVE_KEY_DIRECTION)};
+  const vec3 DIVE_FILL_DIR = ${glslVec3(DIVE_FILL_DIRECTION)};
+
+  // The key and fill light directions: a dive's own, or the caller's usual ones elsewhere.
+  vec3 keyLightDir(vec3 elsewhere) {
+    return uDiveLook > 0.5 ? DIVE_KEY_DIR : elsewhere;
+  }
+  vec3 fillLightDir(vec3 elsewhere) {
+    return uDiveLook > 0.5 ? DIVE_FILL_DIR : elsewhere;
+  }
+
+  vec3 safeUnit(vec3 v) {
+    return v * inversesqrt(max(dot(v, v), 0.000001));
+  }
+
+  vec3 headlamp(vec3 p, vec3 n) {
+    vec3 toLight = mix(cameraPosition, uHeadlamp.xyz, uHeadlamp.w) - p;
+    float range = mix(22.0, 3.4, uHeadlamp.w);
+    float falloff = 1.0 / (1.0 + dot(toLight, toLight) / (range * range));
+    float facing = clamp(dot(n, safeUnit(toLight)), 0.0, 1.0);
+    vec3 tint = mix(vec3(0.18, 0.43, 0.62), vec3(1.0, 0.76, 0.50), falloff);
+    return tint * falloff * (0.12 + 0.44 * facing);
+  }
+
+  vec3 attenuateOralLight(vec3 color, vec3 p) {
+    float beyond = max(0.0, distance(cameraPosition, p) - uDepthCue.x);
+    float transmission = exp2(-beyond * uDepthCue.y);
+    return mix(vec3(0.045, 0.095, 0.145), color, transmission);
+  }
+
+ */
+export function evaluateBrushPhase(
+  elapsedSec: number,
+  stage: PacerStage,
+  mouthwashDurSec: number = BRUSH_ALONG_MOUTHWASH_BONUS_SEC
+): BrushPhaseState {
+  if (stage === 'mouthwashBonus') {
+    const mwStart = BRUSH_ALONG_TOTAL_SEC + BRUSH_ALONG_FLOSS_BONUS_SEC;
+    const mwTotal = Math.max(6.0, mouthwashDurSec);
+    const mwElapsed = Math.min(mwTotal - 0.001, Math.max(0, elapsedSec - mwStart));
+    const prog01 = clamp(mwElapsed / mwTotal, 0, 1);
+    const subDur = mwTotal / 3.0;
+    const stepIdx = clamp(Math.floor(mwElapsed / subDur), 0, 2);
+    const subElapsed = mwElapsed - stepIdx * subDur;
+      stage,
+      quadrant,
+      surface: BrushSurface.outerCheek,
+      phaseIndex12: isUpper ? 12 : 13,
+      phaseElapsedSec: archElapsed,
+      phaseDurationSec: halfDur,
+      countdownPip: pipFor(remInHalf),
+      preEcho01: preEcho,
+      upcomingQuadrantIndex: -1,
+      completedQuadrantsMask: 0b1111,
+      flossIsUpper: isUpper,
+      flossContactIndex: cIdx,
+      flossStepIndex: stepIdx,
+      mouthwashStepIndex: 0,
+      mouthwashProgress01: 0,
+    };
+  }
+
+  const clamped = Math.min(BRUSH_ALONG_TOTAL_SEC - 0.001, Math.max(0, elapsedSec));
+  const qRaw = clamp(Math.trunc(clamped / 30.0), 0, 3);
+  const qElapsed = clamped - qRaw * 30.0;
+  const sRaw = clamp(Math.trunc(qElapsed / 10.0), 0, 2);
+  const sElapsed = qElapsed - sRaw * 10.0;
+  const remSurface = Math.max(0, 10.0 - sElapsed);
+  const preEcho = remSurface < 0.85 ? clamp((0.85 - remSurface) / 0.85, 0, 1) : 0;
+  const upcomingQuad = sRaw === 2 && remSurface < 0.85 && qRaw < 3 ? qRaw + 1 : -1;
+  let completedMask = 0;
+  for (let i = 0; i < qRaw; i++) completedMask |= 1 << i;
+  return {
+    stage: 'brushing',
+    quadrant: qRaw as BrushQuadrantIdx,
+    surface: sRaw as BrushSurfaceIdx,
+    phaseIndex12: qRaw * 3 + sRaw,
+    phaseElapsedSec: sElapsed,
+    phaseDurationSec: 10.0,
+    countdownPip: pipFor(remSurface),
+    preEcho01: preEcho,
+    upcomingQuadrantIndex: upcomingQuad,
+    completedQuadrantsMask: completedMask,
+    flossIsUpper: true,
+    flossContactIndex: 0,
+    flossStepIndex: 0,
+    mouthwashStepIndex: 0,
+    mouthwashProgress01: 0,
+  };
+}
+
+
+web search: 
+web search: https://github.com/meta-quest/immersive-web-emulation-runtime
+codex
+**AGREE WITH CHANGES**
+
+## Must fix before coding
+
+1. **§3, Q1–Q2 — Separate cartridge coordinates from headset coordinates.** `EnamelBiophysicsMaterial` samples the plaque texture at `vWorldPos.xz / uWorldSize` *after* applying `modelMatrix`. Scaling a 64-unit city to one metre makes most of the board sample the same sliver of plaque. Moving or turning the table also displaces Disclose, rinse, foam and seal effects. Keep a cartridge-space position for simulation data and a world-space position for per-eye lighting. Audit the floss ribbon too: `FLOSS_VERT` projects its endpoints without the board’s model transform. Add a rendered test with two visibly different grid patches. After scaling, translating and rotating the table, scrubbing one patch must clean that same patch, and the floss beam must still meet its target. A coordinate round-trip test alone will pass with both shader bugs. [Enamel shader](/private/tmp/mouthlife-quest/src/engine/render/EnamelBiophysicsMaterial.ts:103) · [Floss shader](/private/tmp/mouthlife-quest/src/engine/render/EntityBatchRenderer.ts:210)
+
+2. **§3, Q1–Q2 — Assign ownership of the playable stage.** `WorldSession` works outside `SceneManager`. Its entry point is `new WorldSession(bus)` followed by `loadCartridge(cartridge, save, mode)` and `step()`. `createDefaultSave()` supplies a desk fixture. `buildCartridgeStageGroup()` is independently callable too, but returns terrain, ridges and gum. The Quest stage must also bind the initial grid texture, upload dirty changes, update effect uniforms and skyline progress, and draw HYDRA-1, helpers, hazards and action feedback. Reuse or adapt `EntityBatchRenderer` and the pure `zoneBarModel` and `computeObjectiveBreadcrumb` helpers. Make Q2’s Toronto exit observe `district:sealed` **and** the corresponding visible zone, skyline and goal change through player input. [Existing sim integration test](/private/tmp/mouthlife-quest/tests/worldSession.test.ts:9) · [Stage mounting](/private/tmp/mouthlife-quest/src/engine/render/SceneManager.ts:540) · [Frame updates](/private/tmp/mouthlife-quest/src/engine/render/SceneManager.ts:748)
+
+3. **§4, Q0 and Q2 — Exercise the immersive path before declaring the desk slices complete.** Keep the ordinary Chromium preview test. Add a pinned, test-only browser runner and Meta IWER fixture; `package.json` currently declares neither. Q0 should click Enter VR, receive an emulated stereo frame through `renderer.setAnimationLoop`, end the session and recover the preview. Q2 should read handed `XRInputSource.gamepad` samples, transform horizontal movement through the inverse board rotation, and map aim into cartridge space. Test opposite sides of a rotated table and a player looking down. Latch a button press across a frame with zero sim steps, consume it once across multiple steps, and clear held input on source loss. Keep the fixed-step arithmetic in Vitest. These exits are achievable without a headset. [Meta IWER]‌(https://github.com/meta-quest/immersive-web-emulation-runtime) · [WebXR gamepad mapping](https://www.w3.org/TR/2022/WD-webxr-gamepads-module-1-20220426/)
+
+4. **§§2–3, Q6 — Specify who owns the finale renderer, clock and missing visuals.** `FinaleStage3D` creates a renderer, changes its camera during `renderCity` and `renderEnding`, projects effects through that camera, and calls `forceContextLoss()` on disposal. Injecting the headset renderer into that lifecycle could terminate the XR session when a flight ends. Extract scene construction and time-driven updates, retain renderer ownership in each host, and move the flight rig while preserving tracked head pose. `CityFinaleOverlay` supplies the host, face, text, fades, Skip, pause and song transitions. Give those elements an XR implementation. Specify the boundary between the shared 30-second city show and any longer Quest-only flight or music loop, including the ending’s 60-second song cutoff and 72-second finish. Test exit and replay in the same XR session. [Renderer teardown](/private/tmp/mouthlife-quest/src/engine/render/FinaleStage3D.ts:3283) · [Overlay composition](/private/tmp/mouthlife-quest/src/ui/CityFinaleOverlay.ts:850) · [Finale timing contract](/private/tmp/mouthlife-quest/AGENTS.md:38)
+
+## Should fix
+
+- **Q0 — Verify build isolation in both directions.** In `vite.config.ts`, select `quest.html` and `dist-quest/` only for Quest mode and point `dev:quest` at that page. Build web, then Quest, and verify the first output survives and each HTML entry loads its intended bundle. Keep the bundled-music plugin. Give Quest an explicit manifest and offline scope before packaging. The current `public/sw.js` falls back to `index.html`, which could open the phone game from an offline Quest launch. [Vite configuration](/private/tmp/mouthlife-quest/vite.config.ts) · [Offline navigation](/private/tmp/mouthlife-quest/public/sw.js:249)
+
+- **Q1 — Fit and inspect the scenery actually drawn.** `CitySkylineBackdrop` uses double-sided, unlit triangles on a tilted plane with separated paint layers. Its roadside props extend beyond the cartridge width. Test the full mounted bounds and inspect front, oblique and rear views for disappearing silhouettes or flicker. Include all six registry entries: Pulp Rescue is 32×32, uses Toronto art, and needs `PULP_RESCUE` mode for its timer. Also test a synthetic future host: `cityArtForHost` can return `null`, and `FINALE_HOST_IDS` enumerates five hosts. Define a playable fallback without requiring a Quest-specific city edit. [Skyline placement](/private/tmp/mouthlife-quest/src/config/citySkylineGeometry.ts:117) · [World registry](/private/tmp/mouthlife-quest/src/worlds/worldRegistry.ts) · [Finale hosts](/private/tmp/mouthlife-quest/src/config/cityFinale.ts:150)
+
+- **Q4–Q7 — Move the engine decision earlier if a 3S is available.** A representative Toronto corner and a short flight passage are enough for the owner’s comparison. Completing the cockpit and full shared-finale extraction first puts substantial work ahead of that decision. Keep Fly as the default and make Lookouts selectable **before the first camera movement**, including on a player’s first seal.
+
+- **§2, Q8 — Keep the Practice order and correct what it implies.** Present rinse as a separate practice exercise, with a cue that real mouthwash is used at a different time from brushing. Reward the 45° angle at the gumline, allow chewing-surface strokes and vertical strokes inside the front teeth, and give floss credit for sliding gently along both tooth faces. `evaluateBrushPhase` supplies timing and target surfaces. “See inside” needs temporary per-surface contact data so it can show what the player actually reached. [Coach phases](/private/tmp/mouthlife-quest/src/config/brushCoach.ts:143) · [ADA brushing technique](https://www.mouthhealthy.org/all-topics-a-z/brushing-your-teeth/) · [NHS brushing, flossing and mouthwash guidance](https://www.nhs.uk/live-well/healthy-teeth-and-gums/how-to-keep-your-teeth-clean/)
+
+## Notes
+
+- **High confidence on WebXR behavior.** Use a secure context, feature-detect `immersive-vr`, request the browser session from a user gesture, and handle rejection. Quest passthrough uses a separately requested `immersive-ar` session with a transparent background; the compositor can show the room without giving MouthLife camera images. Preserve the run across that session switch. Pause on XR visibility loss and clear elapsed time on return. Headset removal behavior, comfort and sustained 72 Hz need physical verification. [WebXR Device API](https://www.w3.org/TR/webxr/) · [Meta passthrough guidance](https://developers.meta.com/vr/documentation/web/webxr-mixed-reality/)
+
+- **High confidence on the Store route; headset evidence still needed for storage.** Meta documents signed immersive PWA packages for Horizon Store distribution. Prove offline cold launch after initial caching, save retention across a signed update, and actual uninstall/reinstall behavior on the intended origin. Mixed Ages also has a launch-time age-category requirement for WebXR PWAs, so budget implementation time before listing review. This was a read-only review; no builds or headset tests were run. [Meta packaging guide](https://developers.meta.com/vr/documentation/web/pwa-packaging/) · [Meta WebXR PWA age handling](https://developers.meta.com/vr/documentation/web/ps-iap/)
+tokens used
+63,176
+**AGREE WITH CHANGES**
+
+## Must fix before coding
+
+1. **§3, Q1–Q2 — Separate cartridge coordinates from headset coordinates.** `EnamelBiophysicsMaterial` samples the plaque texture at `vWorldPos.xz / uWorldSize` *after* applying `modelMatrix`. Scaling a 64-unit city to one metre makes most of the board sample the same sliver of plaque. Moving or turning the table also displaces Disclose, rinse, foam and seal effects. Keep a cartridge-space position for simulation data and a world-space position for per-eye lighting. Audit the floss ribbon too: `FLOSS_VERT` projects its endpoints without the board’s model transform. Add a rendered test with two visibly different grid patches. After scaling, translating and rotating the table, scrubbing one patch must clean that same patch, and the floss beam must still meet its target. A coordinate round-trip test alone will pass with both shader bugs. [Enamel shader](/private/tmp/mouthlife-quest/src/engine/render/EnamelBiophysicsMaterial.ts:103) · [Floss shader](/private/tmp/mouthlife-quest/src/engine/render/EntityBatchRenderer.ts:210)
+
+2. **§3, Q1–Q2 — Assign ownership of the playable stage.** `WorldSession` works outside `SceneManager`. Its entry point is `new WorldSession(bus)` followed by `loadCartridge(cartridge, save, mode)` and `step()`. `createDefaultSave()` supplies a desk fixture. `buildCartridgeStageGroup()` is independently callable too, but returns terrain, ridges and gum. The Quest stage must also bind the initial grid texture, upload dirty changes, update effect uniforms and skyline progress, and draw HYDRA-1, helpers, hazards and action feedback. Reuse or adapt `EntityBatchRenderer` and the pure `zoneBarModel` and `computeObjectiveBreadcrumb` helpers. Make Q2’s Toronto exit observe `district:sealed` **and** the corresponding visible zone, skyline and goal change through player input. [Existing sim integration test](/private/tmp/mouthlife-quest/tests/worldSession.test.ts:9) · [Stage mounting](/private/tmp/mouthlife-quest/src/engine/render/SceneManager.ts:540) · [Frame updates](/private/tmp/mouthlife-quest/src/engine/render/SceneManager.ts:748)
+
+3. **§4, Q0 and Q2 — Exercise the immersive path before declaring the desk slices complete.** Keep the ordinary Chromium preview test. Add a pinned, test-only browser runner and Meta IWER fixture; `package.json` currently declares neither. Q0 should click Enter VR, receive an emulated stereo frame through `renderer.setAnimationLoop`, end the session and recover the preview. Q2 should read handed `XRInputSource.gamepad` samples, transform horizontal movement through the inverse board rotation, and map aim into cartridge space. Test opposite sides of a rotated table and a player looking down. Latch a button press across a frame with zero sim steps, consume it once across multiple steps, and clear held input on source loss. Keep the fixed-step arithmetic in Vitest. These exits are achievable without a headset. [Meta IWER]‌(https://github.com/meta-quest/immersive-web-emulation-runtime) · [WebXR gamepad mapping](https://www.w3.org/TR/2022/WD-webxr-gamepads-module-1-20220426/)
+
+4. **§§2–3, Q6 — Specify who owns the finale renderer, clock and missing visuals.** `FinaleStage3D` creates a renderer, changes its camera during `renderCity` and `renderEnding`, projects effects through that camera, and calls `forceContextLoss()` on disposal. Injecting the headset renderer into that lifecycle could terminate the XR session when a flight ends. Extract scene construction and time-driven updates, retain renderer ownership in each host, and move the flight rig while preserving tracked head pose. `CityFinaleOverlay` supplies the host, face, text, fades, Skip, pause and song transitions. Give those elements an XR implementation. Specify the boundary between the shared 30-second city show and any longer Quest-only flight or music loop, including the ending’s 60-second song cutoff and 72-second finish. Test exit and replay in the same XR session. [Renderer teardown](/private/tmp/mouthlife-quest/src/engine/render/FinaleStage3D.ts:3283) · [Overlay composition](/private/tmp/mouthlife-quest/src/ui/CityFinaleOverlay.ts:850) · [Finale timing contract](/private/tmp/mouthlife-quest/AGENTS.md:38)
+
+## Should fix
+
+- **Q0 — Verify build isolation in both directions.** In `vite.config.ts`, select `quest.html` and `dist-quest/` only for Quest mode and point `dev:quest` at that page. Build web, then Quest, and verify the first output survives and each HTML entry loads its intended bundle. Keep the bundled-music plugin. Give Quest an explicit manifest and offline scope before packaging. The current `public/sw.js` falls back to `index.html`, which could open the phone game from an offline Quest launch. [Vite configuration](/private/tmp/mouthlife-quest/vite.config.ts) · [Offline navigation](/private/tmp/mouthlife-quest/public/sw.js:249)
+
+- **Q1 — Fit and inspect the scenery actually drawn.** `CitySkylineBackdrop` uses double-sided, unlit triangles on a tilted plane with separated paint layers. Its roadside props extend beyond the cartridge width. Test the full mounted bounds and inspect front, oblique and rear views for disappearing silhouettes or flicker. Include all six registry entries: Pulp Rescue is 32×32, uses Toronto art, and needs `PULP_RESCUE` mode for its timer. Also test a synthetic future host: `cityArtForHost` can return `null`, and `FINALE_HOST_IDS` enumerates five hosts. Define a playable fallback without requiring a Quest-specific city edit. [Skyline placement](/private/tmp/mouthlife-quest/src/config/citySkylineGeometry.ts:117) · [World registry](/private/tmp/mouthlife-quest/src/worlds/worldRegistry.ts) · [Finale hosts](/private/tmp/mouthlife-quest/src/config/cityFinale.ts:150)
+
+- **Q4–Q7 — Move the engine decision earlier if a 3S is available.** A representative Toronto corner and a short flight passage are enough for the owner’s comparison. Completing the cockpit and full shared-finale extraction first puts substantial work ahead of that decision. Keep Fly as the default and make Lookouts selectable **before the first camera movement**, including on a player’s first seal.
+
+- **§2, Q8 — Keep the Practice order and correct what it implies.** Present rinse as a separate practice exercise, with a cue that real mouthwash is used at a different time from brushing. Reward the 45° angle at the gumline, allow chewing-surface strokes and vertical strokes inside the front teeth, and give floss credit for sliding gently along both tooth faces. `evaluateBrushPhase` supplies timing and target surfaces. “See inside” needs temporary per-surface contact data so it can show what the player actually reached. [Coach phases](/private/tmp/mouthlife-quest/src/config/brushCoach.ts:143) · [ADA brushing technique](https://www.mouthhealthy.org/all-topics-a-z/brushing-your-teeth/) · [NHS brushing, flossing and mouthwash guidance](https://www.nhs.uk/live-well/healthy-teeth-and-gums/how-to-keep-your-teeth-clean/)
+
+## Notes
+
+- **High confidence on WebXR behavior.** Use a secure context, feature-detect `immersive-vr`, request the browser session from a user gesture, and handle rejection. Quest passthrough uses a separately requested `immersive-ar` session with a transparent background; the compositor can show the room without giving MouthLife camera images. Preserve the run across that session switch. Pause on XR visibility loss and clear elapsed time on return. Headset removal behavior, comfort and sustained 72 Hz need physical verification. [WebXR Device API](https://www.w3.org/TR/webxr/) · [Meta passthrough guidance](https://developers.meta.com/vr/documentation/web/webxr-mixed-reality/)
+
+- **High confidence on the Store route; headset evidence still needed for storage.** Meta documents signed immersive PWA packages for Horizon Store distribution. Prove offline cold launch after initial caching, save retention across a signed update, and actual uninstall/reinstall behavior on the intended origin. Mixed Ages also has a launch-time age-category requirement for WebXR PWAs, so budget implementation time before listing review. This was a read-only review; no builds or headset tests were run. [Meta packaging guide](https://developers.meta.com/vr/documentation/web/pwa-packaging/) · [Meta WebXR PWA age handling](https://developers.meta.com/vr/documentation/web/ps-iap/)

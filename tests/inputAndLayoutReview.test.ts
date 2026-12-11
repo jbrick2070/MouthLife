@@ -50,7 +50,7 @@ describe('L05 Steer OFF shows the thumbstick on a desktop', () => {
   });
 
   it('still promises the pad that the stylesheet now shows', () => {
-    expect(read('src/ui/TelemetryHudOverlay.ts')).toContain('Thumb Pad ON — steer with the bottom-left pad');
+    expect(read('src/ui/TelemetryHudOverlay.ts')).toContain('Thumb Pad ON, steer with the bottom-left pad');
   });
 });
 

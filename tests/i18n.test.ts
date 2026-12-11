@@ -14,7 +14,7 @@ const slots = (s: string): string => (s.match(/\{\d+\}/g) ?? []).sort().join(','
 describe('screen translator matching', () => {
   const matcher = new CatalogMatcher({
     'Save Player': 'Guardar jugador',
-    'Restore {0} colonies — scrub glowing rings!': '¡Recupera {0} colonias: frota los anillos!',
+    'Restore {0} colonies, scrub glowing rings!': '¡Recupera {0} colonias: frota los anillos!',
     '{0} Treat: {1} (+{2} Ions)': '{0} Golosina: {1} (+{2} iones)',
     'Sites {0}/{1}': 'Sitios {0}/{1}',
     'Sites 0/{0}': 'Sitios 0/{0}',
@@ -30,7 +30,7 @@ describe('screen translator matching', () => {
   });
 
   it('fills numbers and names into slots, in any order', () => {
-    expect(matcher.translate('Restore 10 colonies — scrub glowing rings!')).toBe('¡Recupera 10 colonias: frota los anillos!');
+    expect(matcher.translate('Restore 10 colonies, scrub glowing rings!')).toBe('¡Recupera 10 colonias: frota los anillos!');
     expect(matcher.translate('☕ Treat: Maple Oat Cortado (+5 Ions)')).toBe('☕ Golosina: Maple Oat Cortado (+5 iones)');
   });
 
@@ -54,7 +54,7 @@ describe('screen translator matching', () => {
   });
 
   it('translates a known line that the screen prefixed with an icon', () => {
-    expect(matcher.translate('🎯 Restore 10 colonies — scrub glowing rings!')).toBe('🎯 ¡Recupera 10 colonias: frota los anillos!');
+    expect(matcher.translate('🎯 Restore 10 colonies, scrub glowing rings!')).toBe('🎯 ¡Recupera 10 colonias: frota los anillos!');
     expect(matcher.translate('✓ Save Player')).toBe('✓ Guardar jugador');
     expect(matcher.translate('🎯 Unknown goal')).toBe('🎯 Unknown goal');
   });

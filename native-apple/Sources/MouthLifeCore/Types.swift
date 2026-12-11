@@ -74,7 +74,7 @@ public enum MasteryGrade: String, Codable, CaseIterable, Sendable {
 
     public var displayLabel: String {
         switch self {
-        case .none: return "—"
+        case .none: return "-"
         case .c: return "GRADE C"
         case .b: return "GRADE B"
         case .a: return "GRADE A"

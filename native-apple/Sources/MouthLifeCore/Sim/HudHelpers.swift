@@ -635,25 +635,25 @@ public func computeObjectiveBreadcrumb(_ inp: ObjectiveInput, keys k: ObjectiveK
     if inp.mode == .pulpRescue {
         let left = max(0, Int(ceil((inp.rescueTargetRatio - inp.worldCleanRatio) * 100.0)))
         if left <= 0 { return "Patching… the pulp is safe!" }
-        guard let rem = inp.rescueRemainingSec else { return "Pulp: \(left)% more — scrub!" }
-        return "Pulp: \(left)% more • \(max(0, Int(ceil(rem))))s left — scrub!"
+        guard let rem = inp.rescueRemainingSec else { return "Pulp: \(left)% more, scrub!" }
+        return "Pulp: \(left)% more • \(max(0, Int(ceil(rem))))s left, scrub!"
     }
 
     let openIdx = inp.sealed.enumerated().compactMap { !$0.element ? $0.offset : nil }
     if !inp.sealed.isEmpty && openIdx.isEmpty {
-        return "✨ All zones sealed — you did it!"
+        return "✨ All zones sealed, you did it!"
     }
     if inp.acidLockSec > 0 {
-        return "Acid clock \(Int(ceil(inp.acidLockSec)))s — use Saliva Spring!"
+        return "Acid clock \(Int(ceil(inp.acidLockSec)))s, use Saliva Spring!"
     }
     if inp.domesRemaining {
         return k.map { ControlLegend.fillLabels("🛡️ Crack the dome: Floss [{0}] or Surge [{1}]!", [$0.floss, $0.surge]) } ?? "🛡️ Crack the dome: Floss or Surge!"
     }
     if inp.sitesLeftOpen == 1 {
-        return "1 helper colony left — follow ➤ Colony!"
+        return "1 helper colony left, follow ➤ Colony!"
     }
     if inp.sitesLeftOpen > 1 {
-        return "Restore \(inp.sitesLeftOpen) colonies — scrub glowing rings!"
+        return "Restore \(inp.sitesLeftOpen) colonies, scrub glowing rings!"
     }
 
     let worst = openIdx.reduce(openIdx.first ?? 0) { best, i in
@@ -739,8 +739,8 @@ public func compactObjectiveBreadcrumb(_ inp: ObjectiveInput, keys: Bool = true)
 public func compactObjectiveBreadcrumb(_ inp: ObjectiveInput, keys: ObjectiveKeys?) -> String {
     let full = computeObjectiveBreadcrumb(inp, keys: keys)
     let n = inp.sitesLeftOpen
-    if full == "Restore \(n) colonies — scrub glowing rings!" { return "Restore \(n) colonies" }
-    if full == "1 helper colony left — follow ➤ Colony!" { return "1 colony left — follow ➤" }
+    if full == "Restore \(n) colonies, scrub glowing rings!" { return "Restore \(n) colonies" }
+    if full == "1 helper colony left, follow ➤ Colony!" { return "1 colony left, follow ➤" }
     return full
 }
 
@@ -889,7 +889,7 @@ public func formatZipPromptText(
     if compactViewport {
         return inZipRange ? "🧵 Tap to Zip!" : "🦷 Closer to Zip"
     }
-    return inZipRange ? desktopReadyText : "🦷 Narrow Alley — Move Closer to Zip"
+    return inZipRange ? desktopReadyText : "🦷 Narrow Alley - Move Closer to Zip"
 }
 
 /// Compiled once: toasts are shortened many times a second while a HUD line is on screen.

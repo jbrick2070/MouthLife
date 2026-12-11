@@ -929,8 +929,8 @@ export class TelemetryHudOverlay implements OverlayView {
       this.syncSteerUi();
       this.showToast(
         next
-          ? '🎯 Touch Steer ON — drag on the tooth to scrub'
-          : '🕹️ Thumb Pad ON — steer with the bottom-left pad'
+          ? '🎯 Touch Steer ON, drag on the tooth to scrub'
+          : '🕹️ Thumb Pad ON, steer with the bottom-left pad'
       );
     });
 
@@ -1171,8 +1171,8 @@ export class TelemetryHudOverlay implements OverlayView {
       this.bus.on('eps:cracked', ({ pos, via }) => {
         this.showToast(
           via === 'rinse'
-            ? '💥 Surge broke the dome — scrub clean!'
-            : '💥 Floss cracked the dome — scrub clean!',
+            ? '💥 Surge broke the dome, scrub clean!'
+            : '💥 Floss cracked the dome, scrub clean!',
           2.8
         );
         if (via === 'rinse') {
@@ -1244,7 +1244,7 @@ export class TelemetryHudOverlay implements OverlayView {
           this.showToast(`🧵 Floss cut ${targetsHit} plaque bridge${targetsHit > 1 ? 's' : ''}!`);
           this.spawnCallout(`Severed ×${targetsHit}${surge > 0 ? ` +${surge} Surge` : ''}`, to, 'mint', 1.2);
         } else if (shouldHintFlossMiss(zipped, targetsHit, epsCellsCracked, this.zipScreenBox.active)) {
-          this.spawnCallout('No hit — aim at gem or alley', this.session.probePos, 'cyan', 1.35);
+          this.spawnCallout('No hit, aim at gem or alley', this.session.probePos, 'cyan', 1.35);
         }
       })
     );

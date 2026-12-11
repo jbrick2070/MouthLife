@@ -52,7 +52,7 @@ final class HudZoneBarTests: XCTestCase {
 
     func testThePhoneGoalLineKeepsJustTheGoal() {
         XCTAssertEqual(compactObjectiveBreadcrumb(input(sites: 10)), "Restore 10 colonies")
-        XCTAssertEqual(compactObjectiveBreadcrumb(input(sites: 1)), "1 colony left — follow ➤")
+        XCTAssertEqual(compactObjectiveBreadcrumb(input(sites: 1)), "1 colony left, follow ➤")
         // Every other goal is the full line.
         let others = [
             input(sites: 0),
@@ -101,13 +101,13 @@ final class HudZoneBarTests: XCTestCase {
 
         // all sealed
         snap.sealedDistricts = [true, true, true]
-        XCTAssertEqual(computeObjectiveBreadcrumb(snapshot: snap, cartridge: cart), "✨ All zones sealed — you did it!")
+        XCTAssertEqual(computeObjectiveBreadcrumb(snapshot: snap, cartridge: cart), "✨ All zones sealed, you did it!")
 
         // the acid clock (city 3) and the slime domes (city 5) come from the snapshot too
         let tokyo = WorldRegistry.world3
         var acid = WorldSession(cartridge: tokyo, save: SaveSystem.createDefaultSave(nowEpochMs: 1_700_000_000_000), mode: .arcade, events: EventBus()).makeSnapshot()
         acid.stephanTimerSec = 12.2
-        XCTAssertEqual(computeObjectiveBreadcrumb(snapshot: acid, cartridge: tokyo), "Acid clock 13s — use Saliva Spring!")
+        XCTAssertEqual(computeObjectiveBreadcrumb(snapshot: acid, cartridge: tokyo), "Acid clock 13s, use Saliva Spring!")
         // the same reading means nothing in a city without the clock
         var noClock = fresh
         noClock.stephanTimerSec = 12.2
@@ -132,9 +132,9 @@ final class HudZoneBarTests: XCTestCase {
         }
         // The rescue line is one sentence with its numbers, so it translates whole.
         var rescue = ObjectiveInput(mode: .pulpRescue, worldCleanRatio: 0.73, districtClean: [0.73], sealed: [false], sitesLeftOpen: 0, domesRemaining: false, surgeReady: false, rescueRemainingSec: 39.2)
-        XCTAssertEqual(computeObjectiveBreadcrumb(rescue), "Pulp: 12% more • 40s left — scrub!")
+        XCTAssertEqual(computeObjectiveBreadcrumb(rescue), "Pulp: 12% more • 40s left, scrub!")
         rescue.rescueRemainingSec = nil
-        XCTAssertEqual(computeObjectiveBreadcrumb(rescue), "Pulp: 12% more — scrub!")
+        XCTAssertEqual(computeObjectiveBreadcrumb(rescue), "Pulp: 12% more, scrub!")
         rescue.worldCleanRatio = 0.9
         XCTAssertEqual(computeObjectiveBreadcrumb(rescue), "Patching… the pulp is safe!")
     }

@@ -3,7 +3,7 @@
 
 import Foundation
 
-/// World 1 — Toronto Morning Arch ("Plaque City").
+/// World 1 - Toronto Morning Arch ("Plaque City").
 /// Honors 1498 Beijing hog-bristle toothbrush & 1683 Delft Antonie van Leeuwenhoek oral microscopy.
 public let world1AnteriorIncisors = WorldCartridge(
     id: "world_1",
@@ -136,7 +136,7 @@ public let world1AnteriorIncisors = WorldCartridge(
     challengeBlurb: "Sweep the morning film off all 3 zones, Floss-zip the narrow gaps, and fire Surge to seal the molar grooves!"
 )
 
-/// World 2 — New Orleans Evening Arch ("Crescent Sulcus").
+/// World 2 - New Orleans Evening Arch ("Crescent Sulcus").
 /// Honors Levi Spear Parmly's 1819 waxed-silk floss and Dr. Charles C. Bass's 1948 Tulane 45° sulcus method.
 public let world2PremolarAlley = WorldCartridge(
     id: "world_2",
@@ -278,7 +278,7 @@ public let world2PremolarAlley = WorldCartridge(
     challengeBlurb: "Sweep gently along the pink gumline. Scrubbing hard in one spot makes gums sore. Floss-zip the tight gaps!"
 )
 
-/// World 3 — Tokyo Studio Arch & 1940 Chicago pH Lab ("Neon Acid Clock").
+/// World 3 - Tokyo Studio Arch & 1940 Chicago pH Lab ("Neon Acid Clock").
 /// Honors Dr. Robert M. Stephan's 1940 pH electrode curve.
 public let world3FirstMolarCitadel = WorldCartridge(
     id: "world_3",
@@ -415,7 +415,7 @@ public let world3FirstMolarCitadel = WorldCartridge(
     challengeBlurb: "Every soda sip restarts the acid clock. Smash the sugar, hit Saliva springs, and fire Surge so it is safe to brush!"
 )
 
-/// World 4 — Accra Coastal Marathon Arch & 1901–1945 Colorado Springs / Grand Rapids Fluoride Trail ("Fluorapatite Coast").
+/// World 4 - Accra Coastal Marathon Arch & 1901–1945 Colorado Springs / Grand Rapids Fluoride Trail ("Fluorapatite Coast").
 public let world4FluorideFjord = WorldCartridge(
     id: "world_4",
     title: "Fluoride Coast",
@@ -556,7 +556,7 @@ public let world4FluorideFjord = WorldCartridge(
     challengeBlurb: "Tart hibiscus splashes turn the pools acid! Touch a Miswak spring or fire Surge to add fluoride. Fluoride enamel stands up to acid."
 )
 
-/// World 5 — Station Aurora 408 km LEO ("Quorum Dome").
+/// World 5 - Station Aurora 408 km LEO ("Quorum Dome").
 /// Honors NASA's 1973 Skylab oral microbiology studies & J.W. Costerton's 1978 EPS biofilm theory.
 public let world5WisdomFrontier = WorldCartridge(
     id: "world_5",
@@ -690,7 +690,7 @@ public let world5WisdomFrontier = WorldCartridge(
     challengeBlurb: "In space, slime domes block the brush! Cut them open with Floss or blast them with Surge, then sweep clean."
 )
 
-/// Compact 32u x 32u single-molar emergency cartridge for the 90s Pulp Rescue Scramble ("Avoid the Dreaded Root Canal!" — zero permadeath on timeout).
+/// Compact 32u x 32u single-molar emergency cartridge for the 90s Pulp Rescue Scramble ("Avoid the Dreaded Root Canal!", zero permadeath on timeout).
 public let pulpRescueStage = WorldCartridge(
     id: "pulp_rescue",
     title: "Emergency Pulp Rescue!",

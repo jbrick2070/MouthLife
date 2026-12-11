@@ -29,7 +29,10 @@ import org.mouthlife.plaque.watch.WatchBridge;
 import org.mouthlife.plaque.watch.WatchHub;
 import org.mouthlife.plaque.watch.WatchSync;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -38,9 +41,9 @@ import java.util.Set;
  * - On-device TextToSpeech for the hands-free brushing coach (strictly offline voices only)
  * - Android 16 predictive back (OnBackPressedCallback)
  * - FLAG_KEEP_SCREEN_ON during brushing and city finales
- * - Outbound ACTION_VIEW intents for charity links (only after the grown-up gate passes)
+ * - Outbound ACTION_VIEW intents for charity and store links (only after the grown-up gate passes)
  * - Subtle tactile haptics and app background/foreground lifecycle notifications
- * - The system share sheet for a test build's diary (plain text, sent only where the tester picks)
+ * - The system share sheet (plain text, sent only where the user picks)
  * - The watch journal (docs/wearos-plan.md §3.4 item 3): snapshot, answer, erase, kept-copy bind,
  *   settings push, and a `watchRecords` event; each call is one JSON string each way (WatchBridge)
  */
@@ -48,8 +51,9 @@ import java.util.Set;
 public class MouthLifePlugin extends Plugin {
 
     private final Object ttsLock = new Object();
-    private TextToSpeech tts;
+    private final TtsInitGate<TextToSpeech> ttsGate = new TtsInitGate<>();
     private boolean ttsReady = false;
+    private List<Voice> cachedLocalVoices = Collections.emptyList();
     private OnBackPressedCallback backCallback;
 
     // Accessed on the Capacitor task queue, alongside listener registration and snapshot calls.
@@ -82,50 +86,97 @@ public class MouthLifePlugin extends Plugin {
         // Warm up the system's on-device TextToSpeech engine.
         Context appCtx = getContext().getApplicationContext();
         TextToSpeech instance = new TextToSpeech(appCtx, status -> {
-            JSArray langs = new JSArray();
+            JSObject payload = null;
+            TextToSpeech failedEngine = null;
             synchronized (ttsLock) {
-                if (status == TextToSpeech.SUCCESS && tts != null) {
-                    ttsReady = true;
-                    tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                        @Override
-                        public void onStart(String utteranceId) {
-                            // Music is already ducked before speak() is called.
-                        }
-
-                        @Override
-                        public void onDone(String utteranceId) {
-                            emitTtsUtterance(utteranceId, "done");
-                        }
-
-                        @Override
-                        @SuppressWarnings("deprecation")
-                        public void onError(String utteranceId) {
-                            emitTtsUtterance(utteranceId, "error");
-                        }
-
-                        @Override
-                        public void onError(String utteranceId, int errorCode) {
-                            emitTtsUtterance(utteranceId, "error");
-                        }
-
-                        @Override
-                        public void onStop(String utteranceId, boolean interrupted) {
-                            emitTtsUtterance(utteranceId, "stop");
-                        }
-                    });
-                    for (String tag : collectLocalLanguageTagsLocked()) {
-                        langs.put(tag);
+                TtsInitGate.ReadyAction<TextToSpeech> action = ttsGate.onInit(status);
+                if (action != null) {
+                    payload = applyTtsInitLocked(action);
+                    if (action.status != TextToSpeech.SUCCESS) {
+                        failedEngine = ttsGate.clearFailedEngine(action.engine);
                     }
                 }
             }
-            JSObject payload = new JSObject();
-            payload.put("ready", status == TextToSpeech.SUCCESS);
-            payload.put("languages", langs);
-            notifyListeners("ttsReady", payload, true);
+            if (failedEngine != null) {
+                shutdownTtsQuietly(failedEngine);
+            }
+            if (payload != null) {
+                notifyListeners("ttsReady", payload, true);
+            }
         });
+        JSObject deferredPayload = null;
+        TextToSpeech engineToShutdown = null;
         synchronized (ttsLock) {
-            tts = instance;
+            if (ttsGate.isDestroyed()) {
+                engineToShutdown = instance;
+            } else {
+                TtsInitGate.ReadyAction<TextToSpeech> action = ttsGate.attachEngine(instance);
+                if (action != null) {
+                    deferredPayload = applyTtsInitLocked(action);
+                    if (action.status != TextToSpeech.SUCCESS) {
+                        engineToShutdown = ttsGate.clearFailedEngine(action.engine);
+                    }
+                }
+            }
         }
+        if (engineToShutdown != null) {
+            shutdownTtsQuietly(engineToShutdown);
+        }
+        if (deferredPayload != null) {
+            notifyListeners("ttsReady", deferredPayload, true);
+        }
+    }
+
+    private static void shutdownTtsQuietly(TextToSpeech engine) {
+        try {
+            engine.stop();
+            engine.shutdown();
+        } catch (Exception ignored) {
+            // Ignore shutdown errors on failed init or teardown.
+        }
+    }
+
+    private JSObject applyTtsInitLocked(TtsInitGate.ReadyAction<TextToSpeech> action) {
+        JSArray langs = new JSArray();
+        boolean ok = (action.status == TextToSpeech.SUCCESS && action.engine != null);
+        if (ok) {
+            ttsReady = true;
+            action.engine.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                @Override
+                public void onStart(String utteranceId) {
+                    // Music is already ducked before speak() is called.
+                }
+
+                @Override
+                public void onDone(String utteranceId) {
+                    emitTtsUtterance(utteranceId, "done");
+                }
+
+                @Override
+                @SuppressWarnings("deprecation")
+                public void onError(String utteranceId) {
+                    emitTtsUtterance(utteranceId, "error");
+                }
+
+                @Override
+                public void onError(String utteranceId, int errorCode) {
+                    emitTtsUtterance(utteranceId, "error");
+                }
+
+                @Override
+                public void onStop(String utteranceId, boolean interrupted) {
+                    emitTtsUtterance(utteranceId, "stop");
+                }
+            });
+            refreshLocalVoicesLocked(action.engine);
+            for (String tag : collectLocalLanguageTagsLocked()) {
+                langs.put(tag);
+            }
+        }
+        JSObject payload = new JSObject();
+        payload.put("ready", ok);
+        payload.put("languages", langs);
+        return payload;
     }
 
     private void emitTtsUtterance(String utteranceId, String state) {
@@ -146,57 +197,70 @@ public class MouthLifePlugin extends Plugin {
         return true;
     }
 
-    private Set<String> collectLocalLanguageTagsLocked() {
-        Set<String> tags = new LinkedHashSet<>();
-        if (tts == null || !ttsReady) return tags;
-        try {
-            Set<Voice> voices = tts.getVoices();
-            if (voices != null) {
-                for (Voice v : voices) {
-                    if (isLocalVoice(v)) {
-                        tags.add(v.getLocale().toLanguageTag());
+    private void refreshLocalVoicesLocked(TextToSpeech engine) {
+        List<Voice> local = new ArrayList<>();
+        if (engine != null && ttsReady) {
+            try {
+                Set<Voice> voices = engine.getVoices();
+                if (voices != null) {
+                    for (Voice v : voices) {
+                        if (isLocalVoice(v)) {
+                            local.add(v);
+                        }
                     }
                 }
+            } catch (Exception ignored) {
+                // Some stripped-down OEM engines throw if TTS data isn't installed yet.
             }
-        } catch (Exception ignored) {
-            // Some stripped-down OEM engines throw if TTS data isn't installed yet.
+        }
+        cachedLocalVoices = local;
+    }
+
+    private Set<String> collectLocalLanguageTagsLocked() {
+        Set<String> tags = new LinkedHashSet<>();
+        TextToSpeech engine = ttsGate.currentEngine();
+        if (engine == null || !ttsReady) return tags;
+        if (cachedLocalVoices.isEmpty()) {
+            refreshLocalVoicesLocked(engine);
+        }
+        for (Voice v : cachedLocalVoices) {
+            tags.add(v.getLocale().toLanguageTag());
         }
         return tags;
     }
 
     private Voice pickBestLocalVoiceLocked(String bcp47) {
-        if (tts == null || !ttsReady || bcp47 == null || bcp47.isEmpty()) return null;
+        TextToSpeech engine = ttsGate.currentEngine();
+        if (engine == null || !ttsReady || bcp47 == null || bcp47.isEmpty()) return null;
+        if (cachedLocalVoices.isEmpty()) {
+            refreshLocalVoicesLocked(engine);
+        }
+        if (cachedLocalVoices.isEmpty()) return null;
         String want = bcp47.toLowerCase(Locale.ROOT).replace('_', '-');
         Voice best = null;
         int bestScore = 0;
         int bestQuality = -1;
-        try {
-            Set<Voice> voices = tts.getVoices();
-            if (voices == null) return null;
-            for (Voice v : voices) {
-                if (!isLocalVoice(v)) continue;
-                String tag = v.getLocale().toLanguageTag().toLowerCase(Locale.ROOT).replace('_', '-');
-                // exact locale, then the same speech (for Chinese: Mandarin or Cantonese), then quality
-                int score = VoiceMatch.score(tag, want);
-                if (score == 0) continue;
-                int quality = v.getQuality();
-                if (score > bestScore || (score == bestScore && quality > bestQuality)) {
-                    best = v;
-                    bestScore = score;
-                    bestQuality = quality;
-                }
+        for (Voice v : cachedLocalVoices) {
+            String tag = v.getLocale().toLanguageTag().toLowerCase(Locale.ROOT).replace('_', '-');
+            // exact locale, then the same speech (for Chinese: Mandarin or Cantonese), then quality
+            int score = VoiceMatch.score(tag, want);
+            if (score == 0) continue;
+            int quality = v.getQuality();
+            if (score > bestScore || (score == bestScore && quality > bestQuality)) {
+                best = v;
+                bestScore = score;
+                bestQuality = quality;
             }
-        } catch (Exception ignored) {
-            return null;
         }
         return best;
     }
 
     private void stopTtsInternal() {
         synchronized (ttsLock) {
-            if (tts != null && ttsReady) {
+            TextToSpeech engine = ttsGate.currentEngine();
+            if (engine != null && ttsReady) {
                 try {
-                    tts.stop();
+                    engine.stop();
                 } catch (Exception ignored) {
                     // Best-effort silence on stop/pause.
                 }
@@ -250,16 +314,17 @@ public class MouthLifePlugin extends Plugin {
         boolean spoken = false;
         if (text != null && !text.isEmpty() && volume > 0.001f) {
             synchronized (ttsLock) {
+                TextToSpeech engine = ttsGate.currentEngine();
                 Voice voice = pickBestLocalVoiceLocked(lang);
-                if (tts != null && ttsReady && voice != null) {
+                if (engine != null && ttsReady && voice != null) {
                     try {
-                        tts.setVoice(voice);
-                        tts.setSpeechRate(rate);
-                        tts.setPitch(pitch);
+                        engine.setVoice(voice);
+                        engine.setSpeechRate(rate);
+                        engine.setPitch(pitch);
                         Bundle params = new Bundle();
                         params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume);
                         params.putString(TextToSpeech.Engine.KEY_FEATURE_NETWORK_SYNTHESIS, "false");
-                        int result = tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId);
+                        int result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId);
                         spoken = (result == TextToSpeech.SUCCESS);
                     } catch (Exception ignored) {
                         spoken = false;
@@ -309,6 +374,10 @@ public class MouthLifePlugin extends Plugin {
         }
         getBridge().executeOnMainThread(() -> {
             try {
+                if (getActivity() == null) {
+                    call.reject("The game is not on screen");
+                    return;
+                }
                 Intent intent = new Intent(Intent.ACTION_VIEW, uri);
                 intent.addCategory(Intent.CATEGORY_BROWSABLE);
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -316,14 +385,16 @@ public class MouthLifePlugin extends Plugin {
                 call.resolve();
             } catch (ActivityNotFoundException ex) {
                 call.reject("No browser installed to open external link");
+            } catch (RuntimeException ex) {
+                call.reject("Could not open external link");
             }
         });
     }
 
     /**
-     * Hands plain text to the system share sheet (ACTION_SEND through the chooser): a test build's
-     * diary, called only from "Share test diary". The tester picks where it goes; the app itself
-     * sends nothing and has no network permission.
+     * Hands plain text to the system share sheet (ACTION_SEND through the chooser), used by the
+     * grown-up-gated Share button in Settings and by a test build's diary. The user picks where it
+     * goes; the app itself sends nothing and has no network permission.
      */
     @PluginMethod
     public void shareText(PluginCall call) {
@@ -347,9 +418,9 @@ public class MouthLifePlugin extends Plugin {
             } catch (ActivityNotFoundException ex) {
                 call.reject("Nothing can share text on this device");
             } catch (RuntimeException ex) {
-                // Anything else (a diary too large to hand over, say) must not stop the game, and the
-                // page must hear back so its button comes back: it falls back to the clipboard.
-                call.reject("Could not share the diary");
+                // Anything else (a payload too large to hand over or a restricted profile) must not
+                // stop the game, and the page must hear back so it can fall back to the clipboard.
+                call.reject("Could not open share sheet");
             }
         });
     }
@@ -507,15 +578,11 @@ public class MouthLifePlugin extends Plugin {
         super.handleOnDestroy();
         if (watchHub != null) watchHub.sync.removeListener(watchRecordsListener);
         synchronized (ttsLock) {
-            if (tts != null) {
-                try {
-                    tts.stop();
-                    tts.shutdown();
-                } catch (Exception ignored) {
-                    // Ignore shutdown errors on teardown.
-                }
-                tts = null;
-                ttsReady = false;
+            TextToSpeech old = ttsGate.destroy();
+            ttsReady = false;
+            cachedLocalVoices = Collections.emptyList();
+            if (old != null) {
+                shutdownTtsQuietly(old);
             }
         }
         if (backCallback != null) {

@@ -122,7 +122,8 @@ export default defineConfig(({ mode }) => ({
   },
   test: {
     // Agents work in copies of the repository under .claude/worktrees; their tests are not ours.
-    exclude: [...configDefaults.exclude, '**/.claude/**'],
+    // Saved agent reports under reports/ are not tests either.
+    exclude: [...configDefaults.exclude, '**/.claude/**', 'reports/**'],
   },
   build: {
     target: 'es2022',

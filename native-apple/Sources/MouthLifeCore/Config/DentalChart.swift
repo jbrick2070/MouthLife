@@ -781,7 +781,7 @@ public enum DentalChart {
         case 0:
             return DentalSpotQuestion(
                 targetUniversal: tooth.universal,
-                prompt: "Can you tap the \(localize(tooth.clinicalName)) (\(localize(tooth.commonNickname))) — #\(tooth.universal) / FDI \(tooth.fdi)?",
+                prompt: "Can you tap the \(localize(tooth.clinicalName)) (\(localize(tooth.commonNickname))) - #\(tooth.universal) / FDI \(tooth.fdi)?",
                 difficulty: .full
             )
         case 1:
@@ -870,7 +870,7 @@ public enum DentalChart {
             correct: false,
             nextStreak: 0,
             bestStreak: bestStreak,
-            message: "Close! That one is \(localize(tapped.clinicalName)) (#\(tapped.universal)). Try again — you’ve got this!"
+            message: "Close! That one is \(localize(tapped.clinicalName)) (#\(tapped.universal)). Try again, you’ve got this!"
         )
     }
 

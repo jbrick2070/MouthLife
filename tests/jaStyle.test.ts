@@ -46,7 +46,7 @@ describe('Japanese reads as standard Japanese for all ages', () => {
   });
 
   it('the play path says 歯の神経 and 菌, not the textbook 歯髄 and 細菌', () => {
-    for (const english of ['Pulp', 'PULP RESCUED!', '🚨 90s Pulp Rescue!', 'Emergency Pulp Rescue!', 'Patching… the pulp is safe!', 'Pulp: {0}% more — scrub!']) {
+    for (const english of ['Pulp', 'PULP RESCUED!', '🚨 90s Pulp Rescue!', 'Emergency Pulp Rescue!', 'Patching… the pulp is safe!', 'Pulp: {0}% more, scrub!']) {
       expect(ja[english], english).toContain('歯の神経');
       expect(ja[english], english).not.toContain('歯髄');
     }

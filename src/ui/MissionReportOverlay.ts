@@ -71,7 +71,7 @@ export function buildReportHeadline(r: MissionReportData): string {
       ? '🎉 Tooth Saved! The pulp is safe!'
       : '🛡️ Safe Patch Applied';
   }
-  if (!r.won) return '🌱 Dive Done — Keep Healing!';
+  if (!r.won) return '🌱 Dive Done - Keep Healing!';
   const place = r.hostCityLabel ? ` • ${r.hostCityLabel}` : '';
   return `✨ ${r.worldTitle ?? 'Plaque City'} is clean${place}! Smooth Bask is back!`;
 }
@@ -334,12 +334,12 @@ export class MissionReportOverlay implements OverlayView {
           }
           ${
             this.report.campaignMastered
-              ? '<div id="badge-campaign-mastery" class="pill-badge" style="border-color:#5eead4;color:#99f6e4;margin-bottom:6px;display:inline-block;">🛰️ ALL 5 WORLDS CLEAN — You did it!</div>'
+              ? '<div id="badge-campaign-mastery" class="pill-badge" style="border-color:#5eead4;color:#99f6e4;margin-bottom:6px;display:inline-block;">🛰️ ALL 5 WORLDS CLEAN - You did it!</div>'
               : ''
           }
           ${
             upgrades.length
-              ? `<div id="report-upgrades" style="background:rgba(4,16,28,0.78);border:1px solid rgba(251,191,36,0.4);border-radius:10px;padding:7px 10px;margin-bottom:8px;font-size:0.76rem;color:#fde68a;">🔧 New Lab Upgrade: <strong>${upgrades.map(esc).join(', ')}</strong> — ready in the Bio-Actuator Lab!</div>`
+              ? `<div id="report-upgrades" style="background:rgba(4,16,28,0.78);border:1px solid rgba(251,191,36,0.4);border-radius:10px;padding:7px 10px;margin-bottom:8px;font-size:0.76rem;color:#fde68a;">🔧 New Lab Upgrade: <strong>${upgrades.map(esc).join(', ')}</strong>, ready in the Bio-Actuator Lab!</div>`
               : ''
           }
 

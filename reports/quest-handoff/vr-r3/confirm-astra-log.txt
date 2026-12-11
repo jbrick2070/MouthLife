@@ -1,0 +1,558 @@
+Reading additional input from stdin...
+OpenAI Codex v0.173.0-alpha.4.1
+--------
+workdir: /private/tmp/mouthlife-quest
+model: gpt-6.2-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a24965-46ca-7df3-a58c-52b25b527cda
+--------
+user
+You reviewed docs/quest-plan.md in this repository (branch quest) and returned AGREE WITH CHANGES with four must-fixes: (1) separate cartridge and headset coordinates, (2) assign ownership of the playable stage, (3) exercise the immersive path with IWER before declaring desk slices complete, (4) specify who owns the finale renderer, clock and missing visuals. The plan has been revised (diff below; read the whole current docs/quest-plan.md too). Confirm whether each must-fix is resolved. Reply with a verdict line (AGREE or STILL CHANGES NEEDED), then one line per must-fix (resolved / not, why), then any new must-fix the revision introduced. Under 400 words. Do not change files.
+
+diff --git a/docs/quest-plan.md b/docs/quest-plan.md
+index e4e6f64..2347c95 100644
+--- a/docs/quest-plan.md
++++ b/docs/quest-plan.md
+@@ -1,6 +1,6 @@
+ # MouthLife for Meta Quest: final design and coding plan
+ 
+-Status, 5 December 2026: **design final, pending review; no Quest code yet.** Branch `quest`, cut
++Status, 5 December 2026: **design final; reviewed by Astra and Fable (both agree with changes, folded into §3 and §4); coding starts at Q0.** Branch `quest`, cut
+ from `codex/mouthlife-controls` at `0279eee`. Background: [XR research](xr-plan.md), the earlier
+ trial outline in the owner's local `xr-implementation-plan.md`, and the three design rounds by Fable
+ and Astra kept outside the repo (`reports/vr-design/` in the owner's checkout). Rules that hold
+@@ -60,8 +60,9 @@ narrows and speed drops automatically (measured from the cartridge's walls at lo
+ 
+ When the last zone seals, the city grows around you and HYDRA-1 carries you along the existing
+ finale: the wave of light across the skyline, the city's emblem drawn in sparks, the Starlight
+-Sparkle and the climb up the crystal mountain, on the existing 30 s song and cue times (looped to
+-cover a longer VR flight until the owner's VR music exists). The flight path is computed from the
++Sparkle and the climb up the crystal mountain. The shared 30-second show and its cue times stay
++exactly as they are; the VR edition adds a lead-in before it and a glide after it, on a looped song
++until the owner's VR music exists (§3.6). The flight path is computed from the
+ skyline bounds, district centres, emblem and mountain ledge, so every city and every future city
+ gets one. The view is level and steady; you can look anywhere. "Lookouts" (still viewpoints that
+ change on cue) is one button away and is the version Reduce Motion uses. Earned flights can be
+@@ -79,7 +80,7 @@ contact, curve around one tooth, dip just under the gum edge, the neighbouring t
+ inside surfaces of back teeth. Modes: Free Brush and Free Floss (no clock), and the Practice
+ Ritual on the coach's own timing (`src/config/brushCoach.ts`: two minutes by quadrant, the
+ 45-second floss step, the rinse). Rewards: badges for HYDRA-1's tools and the badge shelf; the
+-detailed reward balance is settled at slice Q8 (open item O3). No streaks, missed days or
++detailed reward balance is settled at slice Q7 (open item O3). No streaks, missed days or
+ notifications; nothing about how you brushed is stored beyond earned badges.
+ 
+ ### What play teaches
+@@ -95,51 +96,133 @@ notifications; nothing about how you brushed is stored beyond earned badges.
+ 
+ ## 3. Architecture (web route)
+ 
+-- **A separate entry, not a mode of the web app.** `quest.html` and `src/quest/` (new). Built by
+-  `vite build --mode quest` into `dist-quest/`; served by `npm run dev:quest`. The existing web
+-  build, its output and its tests do not change, and nothing under `src/quest/` is imported by
+-  `src/main.ts`.
+-- **Shared, used as is:** `WorldSession` (renderer-free sim: `step(dt, SessionInputCommand)`),
+-  cartridges and `worldRegistry.ts`, `buildCartridgeStageGroup`, `EnamelBiophysicsMaterial`,
+-  `CitySkylineBackdrop`, scoring, chemistry, audio, translations (`src/i18n/`), the coach.
+-- **New in `src/quest/`:** the XR renderer and loop (`renderer.xr`, `setAnimationLoop`, fixed sim
+-  step), the made world (sky, table, lighting tuned for XR, no post passes at first), the board
+-  transform (city ↔ table), controller and hand input mapped to `SessionInputCommand`, panels in
+-  the world (menus, goal line, zone bar), the save (its own storage key, the existing save shape
+-  where it fits, no import/export), Ride inside, the finale flight, Practice.
+-- **Finale:** `FinaleStage3D` draws its own canvas with its own camera today. The flight needs its
+-  scene drawn by the XR renderer with the head as the camera. Slice Q6 extracts the scene build and
+-  the cue timeline from the screen camera (a shared change, reviewed for both editions) rather than
+-  forking the finale.
+-- **Not used:** the DOM overlays in `src/ui/` (rebuilt as world panels), `GlowPass` and
+-  `SunShadowPass` at first (post passes are costly in stereo; add back only if the 3S budget
+-  allows), Capacitor, the watch link, Sync Codes, the brush-along.
+-- **Store packaging:** an installed PWA package for the Horizon Store (slice Q10), proven offline
+-  and with local storage surviving updates.
+-- **Unity route (if chosen after the trial):** cartridges, skylines, cue sheets and sim fixtures
+-  exported once from the shared sources; the sim ported to C# against the TypeScript fixtures; new
+-  cities enter through the importer. Planned separately if the trial picks it.
++Revised after the pre-code reviews by Astra and Fable (both: agree with changes), 5 December.
++
++### 3.1 The city stays put; the player is scaled (the "rig")
++
++The stage shaders work in world space: `EnamelBiophysicsMaterial` reads plaque at
++`vWorldPos.xz / uWorldSize` after `modelMatrix`, and Disclose, rinse, foam, ripples, splats,
++contact shadows, zone boxes, headlamp, fog, the gingiva material and the `EntityBatchRenderer`
++shaders (the floss ribbon included) use world-space uniforms too. **So the city is never scaled
++or moved.** It sits at identity in cartridge units, exactly as in the flat game. The player's XR
++camera rig (the camera's parent group) carries the inverse board transform instead:
++
++- **Table view:** the rig is scaled up (about 64× for a one-metre table) and placed at the south
++  edge, so the player is a giant at the table. "Turn or raise the table" moves the rig around the
++  city, never the city.
++- **Ride inside:** the rig is at life scale in HYDRA-1's cab.
++- **Finale flight:** the rig rides the flight path (§3.6).
++
++The made world (sky, table top, panels) is built in the rig's or the city's frame as fits; hands
++and controllers follow the rig. No shared shader changes.
++
++### 3.2 A separate entry, kept apart from the web build
++
++- `quest.html` and `src/quest/` (new). `vite build --mode quest` sets
++  `build.rollupOptions.input = quest.html`, `build.outDir = dist-quest` and
++  `publicDir = public-quest` (so the web `sw.js`, manifest and `privacy.html` are not copied in;
++  the Quest gets its own manifest and offline scope at Q10). The music plugin stays in both modes.
++  `dev:quest` serves `quest.html`.
++- `tsconfig.json` already includes all of `src`, so `npm run build` type-checks `src/quest/` too;
++  that is wanted.
++- **Guards (vitest):** a test that walks static imports from `src/main.ts` and fails on reaching
++  `src/quest/`; after a Quest build, a check that `dist-quest/` has no web `sw.js` or web manifest
++  and that `dist/` still matches its file list.
++
++### 3.3 Shared code and what the Quest adds
++
++- **Used as is:** `WorldSession` (`new WorldSession(bus)`, `loadCartridge(cartridge, save, mode)`,
++  `step(dt, input)`, `beginRenderInterpolation`), cartridges and `worldRegistry.ts`,
++  `buildCartridgeStageGroup`, `EnamelBiophysicsMaterial`, `EntityBatchRenderer`,
++  `CitySkylineBackdrop`, the pure HUD helpers (`zoneBarModel`, `computeObjectiveBreadcrumb`),
++  scoring, chemistry, audio, `src/i18n/`, the coach.
++- **The stage presenter is duplicated in `src/quest/stage/` for now, not extracted.** The
++  per-frame glue in `SceneManager` (grid upload, `bindGridBuffer`, disclose, rinse, seal-age and
++  contact-shadow uniforms, skyline progress, entity updates) is private. Extracting it would change
++  shipping web code before the engine is chosen (Q5), and if Unity wins, the Quest web code is
++  throwaway. The Quest copy names its source lines; if the web route wins at Q5, a reviewed shared
++  extraction replaces the copy before Q9.
++- **New in `src/quest/`:** the XR renderer and loop (`renderer.xr`, `setAnimationLoop`, a fixed-step
++  accumulator of its own, because `ClockController` runs on window rAF and
++  `document.visibilitychange`, which do not run in an immersive session), the made world, the rig,
++  input, world panels, the save, the `mission:complete` handling that `main.ts` does on the web
++  (scoring and awards), Ride inside, the finale flight, Practice.
++- **Save:** `SaveSystem` through a prefixing `StorageLike` passed as `customStorage`, so the Quest
++  uses its own keys (`mouthlife_quest_…`); the same audit for `VoiceCoach`, hints and controls,
++  which write `window.localStorage` directly. A desk fixture comes from `createDefaultSave()`.
++- **Audio:** `SoundEngine` unlocks on DOM events that controllers do not send; resume it inside the
++  Enter VR click handler.
++- **Text:** world panels draw text to a canvas texture through the existing `t()` translations
++  (covers Japanese and Chinese). Quest-only strings live in a Quest namespace that the native apps
++  never load; `i18n-extract.mjs` learns `src/quest/` at Q9.
++- **Session modes:** `immersive-vr` (the made world, default) and `immersive-ar` (passthrough,
++  transparent background; no camera images reach the app). Switching keeps the run. Q0 feature-
++  detects both and requests from a user gesture.
++- **Not used:** the DOM overlays in `src/ui/`, `GlowPass` and `SunShadowPass` at first (if they
++  return, `renderer.xr.enabled = false` around their render-target passes), Capacitor, the watch
++  link, Sync Codes, the brush-along, the web service worker.
++
++### 3.4 Input
++
++- **Forward is the bearing from the head to the board centre**, latched when the stick leaves the
++  dead zone and held until it returns, so glancing aside never steers HYDRA-1. Aim rays are mapped
++  into cartridge space through the rig.
++- Handed `XRInputSource.gamepad` samples; button presses latch across frames with zero sim steps and
++  are consumed once across multiple steps; held input clears when a source is lost.
++- Surge is `fireRinseRequested` when the meter is full, as on the web.
++
++### 3.5 Testing without a headset
++
++- Pure logic in vitest (`npm test`): rig and board maths (a table point maps to the right grid cell
++  for every cartridge), the input mapping, the fixed-step loop, pause and resume.
++- Browser checks as a script, not part of `npm test`: Playwright from outside the repo through the
++  existing `scripts/ms-store/browser.mjs` pattern (`PLAYWRIGHT_DIR`), software WebGL, failing on any
++  console or shader error. **Meta's IWER** (Immersive Web Emulation Runtime, pinned `iwer@2.8.0`, a
++  dev dependency) emulates a Quest in that script and in `dev:quest` only; a check fails if it
++  reaches `dist-quest/`. With it, Q0 tests that a session starts, renders stereo frames, ends and
++  recovers; Q2 tests real `XRInputSource.gamepad` reads; Q3 tests `visibilitychange`.
++- A rendered check that scrubbing one grid patch cleans that patch, with the rig turned and scaled.
++
++### 3.6 Finale (Q8; larger than a camera swap)
++
++`FinaleStage3D` owns its renderer and PMREM environment, moves its camera in `renderCity` and
++`renderEnding`, projects effects through that camera (point sizes, the ray-marched fractal), uses
++`GlowPass` for its look, head-locks the molar during the credits, and calls `forceContextLoss()` on
++dispose (which would end an XR session). `CityFinaleOverlay` supplies the host, score text, fades,
++Skip, pause and song changes on a 2D canvas. The show is a diorama (relief bent at radius 70), so
++the flight stays in front of it. Plan:
++
++- Extract scene construction and the time-driven update from the camera; each host keeps its own
++  renderer; the Quest moves the rig along the flight and never calls `forceContextLoss()` on the XR
++  renderer. `finale3d.ts` and `cityFinale.ts` (Swift checksum twins) do not change.
++- **The 30-second show (60 s song / 72 s ending) stays exactly as AGENTS.md fixes it.** The Quest
++  adds a lead-in before it and a glide after it, on a looped song until the owner's VR music
++  exists; the shared show's timing is untouched.
++- XR versions of the host, text, fades, Skip and pause; nothing head-locked; Lookouts selectable
++  before the first camera movement, including on a player's first seal; exit and replay in the
++  same session tested.
+ 
+ ## 4. Slices
+ 
+ Each slice: acceptance checks written first, pre-code review, a separate coder, a Sonnet review of
+-the exact diff, independent QA, then merge into `quest`. Desk slices need no headset.
++the exact diff, independent QA, then merge into `quest`. Desk slices need no headset. The engine
++decision moves forward (Q5) so less work is built before it.
+ 
+ | # | Slice | Where | Exit |
+ | --- | --- | --- | --- |
+-| Q0 | **Quest build skeleton.** `quest.html`, `src/quest/main.ts`, `dev:quest` / `build:quest`, `dist-quest/` ignored. A WebGL2 renderer with XR enabled, an Enter VR button that appears only when `navigator.xr` supports `immersive-vr`, a desktop preview camera otherwise. | desk | `npm run build` output unchanged in file list; `build:quest` succeeds; `tsc` clean; all existing tests pass; a headless Chromium smoke test loads the preview with no console errors. |
+-| Q1 | **Made world and tabletop city.** Starry sky dome, a table, XR lighting. Any cartridge mounted on the table from its extents (`boardTransform`), with its skyline. City picker in the preview. | desk | Unit tests: every cartridge in the registry fits the table (bounds, scale, skyline inside), world ↔ table round trip. Smoke test renders each city with no errors. |
+-| Q2 | **Driving.** Fixed-step `WorldSession` loop; XR gamepad (and the desktop keyboard in preview) mapped to `SessionInputCommand`, "forward = away from the player" by head yaw; scrub, Floss Zip, rinse, Disclose; HYDRA-1 drawn on the table; the zone bar and goal line as a world panel. | desk | Unit tests for the input mapping (stick + head yaw → move vector, dead zone, button edges) and the loop (fixed step, max steps per frame). Preview: drive Toronto to a seal with the keyboard. |
+-| Q3 | **Session life.** Recenter, exit, pause on XR `visibilitychange` and headset removal, resume without a jump, audio follows. | desk, then headset | Unit tests for pause/resume state. On headset: enter, exit, re-enter twice. |
+-| Q4 | **Headset day 1–2** (owner unboxes the Quest). Private HTTPS preview to the Quest browser; table height and scale; first frame-time readings on Quest 3. | headset | Run log: versions, refresh rate, frame times, comfort notes. |
+-| Q5 | **Ride inside** with the comfort rules, blink zips, tight-space narrowing, dash city model and return to table. | desk + headset | Comfort ladder tried by the owner; no roll/pitch/shake in code (test). |
+-| Q6 | **Finale flight.** Shared extraction of the finale scene and cue timeline from its screen camera (both editions reviewed); flight path from city bounds; Fly and Lookouts; looping song; replay from Home. | desk + headset | Existing finale tests unchanged; new tests that every city yields a safe flight path; owner flies Toronto. |
+-| Q7 | **Engine comparison.** The same Toronto "beauty corner" (enamel, lit waterfront, a flight passage) in WebXR and in a Unity URP slice, on a Quest 3S after a 15-minute warm-up. | headset | Frame times (72 fps target, 13.9 ms) and the owner's choice by eye. Decides the engine. |
+-| Q8 | **Practice**: brush, floss pick, See inside, Free modes, Practice Ritual, badges. | desk + headset | Coach timing reused unchanged (test); practice never writes brushing records (test). |
+-| Q9 | Every city through Ride inside and the flight; Home, settings, all languages, passthrough option, accessibility. | desk + headset | Full-campaign run on headset; translations complete. |
+-| Q10 | Store package: installed offline, storage survives an update, Mixed Ages and age handling, listing, comfort rating. | headset | Store submission checklist. |
+-
+-Q4 onward needs the Quest. Q7 also needs a Quest 3S (borrow or buy). Comfort testing needs four
++| Q0 | **Quest build skeleton.** §3.2 isolation; `quest.html`, `src/quest/main.ts`, `dev:quest` / `build:quest`, `public-quest/`, `dist-quest/` ignored; WebGL2 renderer with XR enabled; Enter VR / passthrough buttons only where supported; desktop preview camera otherwise; IWER in dev and the browser script only. | desk | `tsc` clean; all existing tests pass; import-walk guard; `dist/` file list unchanged and `dist-quest/` has no web `sw.js`, manifest or IWER; browser script: preview loads with no errors, an emulated session starts, renders, ends and the preview recovers. |
++| Q1 | **Made world, rig and tabletop city.** Sky, table, XR lighting; any cartridge at identity with the rig fitted from its extents (Pulp Rescue's 32×32 board under Toronto's 64-wide skyline; a city with no art falls back cleanly); the Quest stage presenter (plaque visible); city picker in the preview. | desk | Unit tests: rig fit for all six cartridges plus a synthetic future one; table point → grid cell. Browser script: each city renders with plaque visible, no errors; front, oblique and rear views checked. |
++| Q2 | **Driving.** Fixed-step loop; §3.4 input (gamepad, keyboard in preview); scrub, Floss Zip, rinse, Disclose, Surge; HYDRA-1 and entities; zone bar and goal line as a world panel; Quest save keys; `mission:complete` handling. | desk | Unit tests for §3.4 (rotated table, opposite sides, looking down, latch/consume, source loss) and the loop. Browser script with IWER: drive Toronto to a seal through emulated gamepad input, observing `district:sealed` and the visible zone, skyline and goal change; scrubbing one patch cleans that patch. |
++| Q3 | **Session life.** Recenter, exit, pause on XR `visibilitychange`, no time jump on return, audio follows, VR ↔ passthrough switch keeps the run. | desk, then headset | Unit tests; IWER `visibilitychange`; on headset: enter, exit, re-enter twice. |
++| Q4 | **Headset day 1–2** (owner unboxes the Quest). HTTPS preview in the Quest browser; table height and scale; frame times on Quest 3 (`updateTargetFrameRate(72)` checked); storage behaviour (eviction, reinstall) checked early because the save depends on it. | headset | Run log. |
++| Q5 | **Engine comparison, early.** A Toronto "beauty corner" and a short flight passage in WebXR and in a Unity URP slice, Quest 3S after a 15-minute warm-up. | headset | Frame times (72 fps, 13.9 ms) and the owner's choice by eye. Decides the engine before Ride inside, Practice and the finale. |
++| Q6 | **Ride inside** with the comfort rules, blink zips, tight-space narrowing, dash city model, return to table. | desk + headset | Comfort ladder; no roll, pitch or shake in code (test). |
++| Q7 | **Practice**: brush and floss pick, See inside (temporary per-surface contact data), Free modes, Practice Ritual, badges. Mirror convention stated (the wearer's upper right is on their right, as in the coach); hand motion maps so a short real stroke is a short stroke on the model; rinse a separate exercise; a dental reviewer checks the animations. | desk + headset | Coach timing reused unchanged (test); practice never writes brushing records (test). |
++| Q8 | **Finale flight** per §3.6. | desk + headset | Existing finale tests unchanged on both editions; every city yields a safe flight path (test); owner flies Toronto. |
++| Q9 | Every city through Ride inside and the flight; Home, settings, all languages, accessibility; shared stage-presenter extraction if the web route won. | desk + headset | Full campaign on headset; translations complete. |
++| Q10 | Store package: own manifest and offline scope, installed offline, storage survives an update, Mixed Ages launch age-category handling, listing, comfort rating. | headset | Store submission checklist. |
++
++Q4 onward needs the Quest. Q5 also needs a Quest 3S (borrow or buy). Comfort testing needs four
+ to six testers of different ages, with their or their family's agreement.
+ 
+ ## 5. Accessibility
+@@ -153,12 +236,13 @@ size; every language the apps ship.
+ 
+ | Risk | Test |
+ | --- | --- |
+-| The web build cannot hold 72 fps on a Quest 3S with a rich look | Q4 readings, Q7 comparison |
+-| Ride inside makes people queasy | Q5 comfort ladder with testers; the table stays the default |
+-| The flight's motion lowers the store comfort rating | Q6 and Q10; Lookouts kept; owner decides at Q10 |
+-| Extracting the finale camera disturbs the shipping editions | Q6 is a shared change with the full review protocol and both editions' finale tests |
+-| An installed web package loses its save on update | Q10 |
+-| Hand tracking too imprecise for Practice | Q8: controllers are the default, hands guided |
++| The web build cannot hold 72 fps on a Quest 3S with a rich look | Q4 readings, Q5 comparison |
++| Ride inside makes people queasy | Q6 comfort ladder with testers; the table stays the default |
++| The flight's motion lowers the store comfort rating | Q8 and Q10; Lookouts kept; owner decides at Q10 |
++| Extracting the finale camera disturbs the shipping editions | Q8 is a shared change with the full review protocol and both editions' finale tests |
++| An installed web package loses its save on update or is evicted | Q4 (early check), Q10 |
++| Hand tracking too imprecise for Practice | Q7: controllers are the default, hands guided |
++| The stage presenter copy drifts from the web's | Copy names its source; shared extraction at Q9 if the web route wins |
+ 
+ ## 7. Open items
+ 
+warning: Under-development features enabled: chronicle. Under-development features are incomplete and may behave unpredictably. To suppress this warning, set `suppress_unstable_features_warning = true` in /Users/jab/.codex/config.toml.
+codex
+I’ll read the full plan on `quest` and check each must-fix against its design and acceptance criteria.
+exec
+/bin/zsh -lc "rg -in 'quest-plan|four must-fixes' /Users/jab/.codex/memories/MEMORY.md" in /private/tmp/mouthlife-quest
+ exited 1 in 0ms:
+exec
+/bin/zsh -lc 'git branch --show-current && cat -n docs/quest-plan.md' in /private/tmp/mouthlife-quest
+ succeeded in 985ms:
+git: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
+git: error: couldn't create cache file '/tmp/xcrun_db-7VcVOeK8' (errno=Operation not permitted)
+2026-12-05 19:28:29.018 xcodebuild[9401:13096588]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-12-05 19:28:29.099 xcodebuild[9401:13096586] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+git: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
+git: error: couldn't create cache file '/tmp/xcrun_db-XpKBzWPA' (errno=Operation not permitted)
+2026-12-05 19:28:29.389 xcodebuild[9403:13096597]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-12-05 19:28:29.472 xcodebuild[9403:13096595] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+quest
+     1	# MouthLife for Meta Quest: final design and coding plan
+     2	
+     3	Status, 5 December 2026: **design final; reviewed by Astra and Fable (both agree with changes, folded into §3 and §4); coding starts at Q0.** Branch `quest`, cut
+     4	from `codex/mouthlife-controls` at `0279eee`. Background: [XR research](xr-plan.md), the earlier
+     5	trial outline in the owner's local `xr-implementation-plan.md`, and the three design rounds by Fable
+     6	and Astra kept outside the repo (`reports/vr-design/` in the owner's checkout). Rules that hold
+     7	everywhere: [`AGENTS.md`](../AGENTS.md).
+     8	
+     9	## 1. Owner decisions (fixed)
+    10	
+    11	| Topic | Decision |
+    12	| --- | --- |
+    13	| Product | **A standalone Quest app** with its own Horizon Store listing, for Quest 3 and Quest 3S. Separate from the phone, Mac, web and Windows apps. |
+    14	| Save | One save on the headset. **No Sync Codes, no backup file, no link to the other apps.** Uninstalling loses progress; accepted. |
+    15	| City game | **Drive HYDRA-1.** Default: steer it around a tabletop city like a remote-control car. Option: **Ride inside** its cockpit. |
+    16	| Reward | **Fly through each city's finale**, built from the existing 3D finale sequences. Fly is the default (most immersive); a still "lookouts" version is kept for comfort. Badges as well. |
+    17	| Music | Loop the existing songs for now; the owner will compose VR music for this edition. |
+    18	| World | A **made MouthLife world** by default (most immersive), with a passthrough option to see your room. The cities are real places: build their existing vector skyline outlines out into richer 3D as needed. |
+    19	| Cities | **Every city at launch** (all playable cartridges in `src/worlds/`), and any city added later plays in VR with no VR-specific work. |
+    20	| Practice | Pick up a virtual toothbrush and **floss pick** and clean big virtual teeth, seated and dry, in the coach's order (brush, floss, rinse). Earns badges and rewards in the Quest save; called Practice everywhere. |
+    21	| Real brushing | **None on the headset**, passthrough included. No camera images are used. |
+    22	| Engine | Build first from the web code (`src/`, Three.js, WebXR). In the trial, build the same scene in **Unity (URP)** and judge both on a Quest 3S; if Unity looks visibly richer, use it and accept a third copy of the game rules. Unreal is out (its Lumen and Nanite do not run on standalone Quest). |
+    23	| Age | Meta's standard age setting (10 and up); re-check Meta's rules when the listing is prepared. No other age wording. |
+    24	| Out | Windows PC VR, Budd or anything from Brush Up (unless GamesThatWork says yes in writing), the real 2-Min Brush, Health, watches, widgets. |
+    25	
+    26	## 2. The experience
+    27	
+    28	### Home
+    29	
+    30	You sit (or stand) in a quiet MouthLife world under the opening's starry night. Home's companion
+    31	mouth floats at chest height. Beside it: **Play cities** (the city models on a shelf, earned
+    32	finale flights to fly again, the badge shelf) and **Practice**. A settings panel holds language,
+    33	passthrough, comfort options, handedness, Reduce Motion and erase.
+    34	
+    35	### Driving a city (the default view)
+    36	
+    37	The chosen city appears on a low table in front of you, about a metre across, its skyline
+    38	standing along the far edge as it does in the flat game. HYDRA-1 sits at its start point. You drive
+    39	it like a remote-control car: the left stick (or a pointing hand) moves it, and **"forward" is
+    40	away from you**, wherever you stand or lean round the table. Scrub, Floss Zip, rinse and Disclose
+    41	are the existing actions on the controller buttons. The zone bar and one goal line float above
+    42	the table edge; the helper spots, plaque, seals and skyline lights are the flat game's, seen in
+    43	depth. Nothing moves your view: this is the comfortable way to play everything.
+    44	
+    45	Comfort rules for the table: the table never moves by itself; it can be grabbed and turned or
+    46	raised by the player (two-hand grab or a settings slider); camera shake and zoom punch from
+    47	`SceneManager` are never applied to the head.
+    48	
+    49	### Ride inside (option)
+    50	
+    51	Press Ride inside and the city grows around you: you sit in HYDRA-1's cab at its scale. Rules from
+    52	both designers: the cab never rolls, pitches, bobs or shakes; turning is snap only (30° default,
+    53	45° option); nothing moves until you push the stick; two steady speeds; a Floss Zip or knock-back
+    54	is a short blink to the far side; the glass can be narrowed (Porthole) for comfort, and the real
+    55	room or the starry world stays still around it. A small live model of the city on the dash shows
+    56	where you are; lift it to return to the table at once, on the same run. In tight places the glass
+    57	narrows and speed drops automatically (measured from the cartridge's walls at load).
+    58	
+    59	### The finale flight (the reward)
+    60	
+    61	When the last zone seals, the city grows around you and HYDRA-1 carries you along the existing
+    62	finale: the wave of light across the skyline, the city's emblem drawn in sparks, the Starlight
+    63	Sparkle and the climb up the crystal mountain. The shared 30-second show and its cue times stay
+    64	exactly as they are; the VR edition adds a lead-in before it and a glide after it, on a looped song
+    65	until the owner's VR music exists (§3.6). The flight path is computed from the
+    66	skyline bounds, district centres, emblem and mountain ledge, so every city and every future city
+    67	gets one. The view is level and steady; you can look anywhere. "Lookouts" (still viewpoints that
+    68	change on cue) is one button away and is the version Reduce Motion uses. Earned flights can be
+    69	flown again from Home. The five-city ending follows the same rules.
+    70	
+    71	### Practice
+    72	
+    73	Seated, dry, at a workbench. The practice mouth (Home's companion mouth, about six times life
+    74	size) turns so the teeth you are working on face you. The controller is the brush handle, then the
+    75	floss pick; hands get a guided version. Plaque comes off where the bristles pass, the gumline
+    76	clears fastest at about 45° with short strokes, pushing hard splays the bristles and blushes the
+    77	gum (a picture of "gentle", not a measurement). Flossing with the pick: line up, ease through the
+    78	contact, curve around one tooth, dip just under the gum edge, the neighbouring tooth, lift out.
+    79	**See inside**: the model opens to show where the brush and pick actually reached, including the
+    80	inside surfaces of back teeth. Modes: Free Brush and Free Floss (no clock), and the Practice
+    81	Ritual on the coach's own timing (`src/config/brushCoach.ts`: two minutes by quadrant, the
+    82	45-second floss step, the rinse). Rewards: badges for HYDRA-1's tools and the badge shelf; the
+    83	detailed reward balance is settled at slice Q7 (open item O3). No streaks, missed days or
+    84	notifications; nothing about how you brushed is stored beyond earned badges.
+    85	
+    86	### What play teaches
+    87	
+    88	| Value | Where | What the player feels |
+    89	| --- | --- | --- |
+    90	| Plaque builds up and must be swept off every surface | Driving, Practice | A dull patch turns pearly only where you pass. |
+    91	| The gumline matters | Practice, New Orleans | The edge clears best with a tilted, short stroke. |
+    92	| Between the teeth needs floss | Floss Zip, Practice | The brush cannot reach the gap; the pick can. |
+    93	| Gentle beats hard | Practice | Pressing splays the bristles and blushes the gum. |
+    94	| Two minutes, every surface | Practice Ritual, See inside | The reveal shows the surfaces you missed. |
+    95	| Acid after snacks, saliva, fluoride, rinse | Tokyo, Accra, rinse | Existing city mechanics, unchanged. |
+    96	
+    97	## 3. Architecture (web route)
+    98	
+    99	Revised after the pre-code reviews by Astra and Fable (both: agree with changes), 5 December.
+   100	
+   101	### 3.1 The city stays put; the player is scaled (the "rig")
+   102	
+   103	The stage shaders work in world space: `EnamelBiophysicsMaterial` reads plaque at
+   104	`vWorldPos.xz / uWorldSize` after `modelMatrix`, and Disclose, rinse, foam, ripples, splats,
+   105	contact shadows, zone boxes, headlamp, fog, the gingiva material and the `EntityBatchRenderer`
+   106	shaders (the floss ribbon included) use world-space uniforms too. **So the city is never scaled
+   107	or moved.** It sits at identity in cartridge units, exactly as in the flat game. The player's XR
+   108	camera rig (the camera's parent group) carries the inverse board transform instead:
+   109	
+   110	- **Table view:** the rig is scaled up (about 64× for a one-metre table) and placed at the south
+   111	  edge, so the player is a giant at the table. "Turn or raise the table" moves the rig around the
+   112	  city, never the city.
+   113	- **Ride inside:** the rig is at life scale in HYDRA-1's cab.
+   114	- **Finale flight:** the rig rides the flight path (§3.6).
+   115	
+   116	The made world (sky, table top, panels) is built in the rig's or the city's frame as fits; hands
+   117	and controllers follow the rig. No shared shader changes.
+   118	
+   119	### 3.2 A separate entry, kept apart from the web build
+   120	
+   121	- `quest.html` and `src/quest/` (new). `vite build --mode quest` sets
+   122	  `build.rollupOptions.input = quest.html`, `build.outDir = dist-quest` and
+   123	  `publicDir = public-quest` (so the web `sw.js`, manifest and `privacy.html` are not copied in;
+   124	  the Quest gets its own manifest and offline scope at Q10). The music plugin stays in both modes.
+   125	  `dev:quest` serves `quest.html`.
+   126	- `tsconfig.json` already includes all of `src`, so `npm run build` type-checks `src/quest/` too;
+   127	  that is wanted.
+   128	- **Guards (vitest):** a test that walks static imports from `src/main.ts` and fails on reaching
+   129	  `src/quest/`; after a Quest build, a check that `dist-quest/` has no web `sw.js` or web manifest
+   130	  and that `dist/` still matches its file list.
+   131	
+   132	### 3.3 Shared code and what the Quest adds
+   133	
+   134	- **Used as is:** `WorldSession` (`new WorldSession(bus)`, `loadCartridge(cartridge, save, mode)`,
+   135	  `step(dt, input)`, `beginRenderInterpolation`), cartridges and `worldRegistry.ts`,
+   136	  `buildCartridgeStageGroup`, `EnamelBiophysicsMaterial`, `EntityBatchRenderer`,
+   137	  `CitySkylineBackdrop`, the pure HUD helpers (`zoneBarModel`, `computeObjectiveBreadcrumb`),
+   138	  scoring, chemistry, audio, `src/i18n/`, the coach.
+   139	- **The stage presenter is duplicated in `src/quest/stage/` for now, not extracted.** The
+   140	  per-frame glue in `SceneManager` (grid upload, `bindGridBuffer`, disclose, rinse, seal-age and
+   141	  contact-shadow uniforms, skyline progress, entity updates) is private. Extracting it would change
+   142	  shipping web code before the engine is chosen (Q5), and if Unity wins, the Quest web code is
+   143	  throwaway. The Quest copy names its source lines; if the web route wins at Q5, a reviewed shared
+   144	  extraction replaces the copy before Q9.
+   145	- **New in `src/quest/`:** the XR renderer and loop (`renderer.xr`, `setAnimationLoop`, a fixed-step
+   146	  accumulator of its own, because `ClockController` runs on window rAF and
+   147	  `document.visibilitychange`, which do not run in an immersive session), the made world, the rig,
+   148	  input, world panels, the save, the `mission:complete` handling that `main.ts` does on the web
+   149	  (scoring and awards), Ride inside, the finale flight, Practice.
+   150	- **Save:** `SaveSystem` through a prefixing `StorageLike` passed as `customStorage`, so the Quest
+   151	  uses its own keys (`mouthlife_quest_…`); the same audit for `VoiceCoach`, hints and controls,
+   152	  which write `window.localStorage` directly. A desk fixture comes from `createDefaultSave()`.
+   153	- **Audio:** `SoundEngine` unlocks on DOM events that controllers do not send; resume it inside the
+   154	  Enter VR click handler.
+   155	- **Text:** world panels draw text to a canvas texture through the existing `t()` translations
+   156	  (covers Japanese and Chinese). Quest-only strings live in a Quest namespace that the native apps
+   157	  never load; `i18n-extract.mjs` learns `src/quest/` at Q9.
+   158	- **Session modes:** `immersive-vr` (the made world, default) and `immersive-ar` (passthrough,
+   159	  transparent background; no camera images reach the app). Switching keeps the run. Q0 feature-
+   160	  detects both and requests from a user gesture.
+   161	- **Not used:** the DOM overlays in `src/ui/`, `GlowPass` and `SunShadowPass` at first (if they
+   162	  return, `renderer.xr.enabled = false` around their render-target passes), Capacitor, the watch
+   163	  link, Sync Codes, the brush-along, the web service worker.
+   164	
+   165	### 3.4 Input
+   166	
+   167	- **Forward is the bearing from the head to the board centre**, latched when the stick leaves the
+   168	  dead zone and held until it returns, so glancing aside never steers HYDRA-1. Aim rays are mapped
+   169	  into cartridge space through the rig.
+   170	- Handed `XRInputSource.gamepad` samples; button presses latch across frames with zero sim steps and
+   171	  are consumed once across multiple steps; held input clears when a source is lost.
+   172	- Surge is `fireRinseRequested` when the meter is full, as on the web.
+   173	
+   174	### 3.5 Testing without a headset
+   175	
+   176	- Pure logic in vitest (`npm test`): rig and board maths (a table point maps to the right grid cell
+   177	  for every cartridge), the input mapping, the fixed-step loop, pause and resume.
+   178	- Browser checks as a script, not part of `npm test`: Playwright from outside the repo through the
+   179	  existing `scripts/ms-store/browser.mjs` pattern (`PLAYWRIGHT_DIR`), software WebGL, failing on any
+   180	  console or shader error. **Meta's IWER** (Immersive Web Emulation Runtime, pinned `iwer@2.8.0`, a
+   181	  dev dependency) emulates a Quest in that script and in `dev:quest` only; a check fails if it
+   182	  reaches `dist-quest/`. With it, Q0 tests that a session starts, renders stereo frames, ends and
+   183	  recovers; Q2 tests real `XRInputSource.gamepad` reads; Q3 tests `visibilitychange`.
+   184	- A rendered check that scrubbing one grid patch cleans that patch, with the rig turned and scaled.
+   185	
+   186	### 3.6 Finale (Q8; larger than a camera swap)
+   187	
+   188	`FinaleStage3D` owns its renderer and PMREM environment, moves its camera in `renderCity` and
+   189	`renderEnding`, projects effects through that camera (point sizes, the ray-marched fractal), uses
+   190	`GlowPass` for its look, head-locks the molar during the credits, and calls `forceContextLoss()` on
+   191	dispose (which would end an XR session). `CityFinaleOverlay` supplies the host, score text, fades,
+   192	Skip, pause and song changes on a 2D canvas. The show is a diorama (relief bent at radius 70), so
+   193	the flight stays in front of it. Plan:
+   194	
+   195	- Extract scene construction and the time-driven update from the camera; each host keeps its own
+   196	  renderer; the Quest moves the rig along the flight and never calls `forceContextLoss()` on the XR
+   197	  renderer. `finale3d.ts` and `cityFinale.ts` (Swift checksum twins) do not change.
+   198	- **The 30-second show (60 s song / 72 s ending) stays exactly as AGENTS.md fixes it.** The Quest
+   199	  adds a lead-in before it and a glide after it, on a looped song until the owner's VR music
+   200	  exists; the shared show's timing is untouched.
+   201	- XR versions of the host, text, fades, Skip and pause; nothing head-locked; Lookouts selectable
+   202	  before the first camera movement, including on a player's first seal; exit and replay in the
+   203	  same session tested.
+   204	
+   205	## 4. Slices
+   206	
+   207	Each slice: acceptance checks written first, pre-code review, a separate coder, a Sonnet review of
+   208	the exact diff, independent QA, then merge into `quest`. Desk slices need no headset. The engine
+   209	decision moves forward (Q5) so less work is built before it.
+   210	
+   211	| # | Slice | Where | Exit |
+   212	| --- | --- | --- | --- |
+   213	| Q0 | **Quest build skeleton.** §3.2 isolation; `quest.html`, `src/quest/main.ts`, `dev:quest` / `build:quest`, `public-quest/`, `dist-quest/` ignored; WebGL2 renderer with XR enabled; Enter VR / passthrough buttons only where supported; desktop preview camera otherwise; IWER in dev and the browser script only. | desk | `tsc` clean; all existing tests pass; import-walk guard; `dist/` file list unchanged and `dist-quest/` has no web `sw.js`, manifest or IWER; browser script: preview loads with no errors, an emulated session starts, renders, ends and the preview recovers. |
+   214	| Q1 | **Made world, rig and tabletop city.** Sky, table, XR lighting; any cartridge at identity with the rig fitted from its extents (Pulp Rescue's 32×32 board under Toronto's 64-wide skyline; a city with no art falls back cleanly); the Quest stage presenter (plaque visible); city picker in the preview. | desk | Unit tests: rig fit for all six cartridges plus a synthetic future one; table point → grid cell. Browser script: each city renders with plaque visible, no errors; front, oblique and rear views checked. |
+   215	| Q2 | **Driving.** Fixed-step loop; §3.4 input (gamepad, keyboard in preview); scrub, Floss Zip, rinse, Disclose, Surge; HYDRA-1 and entities; zone bar and goal line as a world panel; Quest save keys; `mission:complete` handling. | desk | Unit tests for §3.4 (rotated table, opposite sides, looking down, latch/consume, source loss) and the loop. Browser script with IWER: drive Toronto to a seal through emulated gamepad input, observing `district:sealed` and the visible zone, skyline and goal change; scrubbing one patch cleans that patch. |
+   216	| Q3 | **Session life.** Recenter, exit, pause on XR `visibilitychange`, no time jump on return, audio follows, VR ↔ passthrough switch keeps the run. | desk, then headset | Unit tests; IWER `visibilitychange`; on headset: enter, exit, re-enter twice. |
+   217	| Q4 | **Headset day 1–2** (owner unboxes the Quest). HTTPS preview in the Quest browser; table height and scale; frame times on Quest 3 (`updateTargetFrameRate(72)` checked); storage behaviour (eviction, reinstall) checked early because the save depends on it. | headset | Run log. |
+   218	| Q5 | **Engine comparison, early.** A Toronto "beauty corner" and a short flight passage in WebXR and in a Unity URP slice, Quest 3S after a 15-minute warm-up. | headset | Frame times (72 fps, 13.9 ms) and the owner's choice by eye. Decides the engine before Ride inside, Practice and the finale. |
+   219	| Q6 | **Ride inside** with the comfort rules, blink zips, tight-space narrowing, dash city model, return to table. | desk + headset | Comfort ladder; no roll, pitch or shake in code (test). |
+   220	| Q7 | **Practice**: brush and floss pick, See inside (temporary per-surface contact data), Free modes, Practice Ritual, badges. Mirror convention stated (the wearer's upper right is on their right, as in the coach); hand motion maps so a short real stroke is a short stroke on the model; rinse a separate exercise; a dental reviewer checks the animations. | desk + headset | Coach timing reused unchanged (test); practice never writes brushing records (test). |
+   221	| Q8 | **Finale flight** per §3.6. | desk + headset | Existing finale tests unchanged on both editions; every city yields a safe flight path (test); owner flies Toronto. |
+   222	| Q9 | Every city through Ride inside and the flight; Home, settings, all languages, accessibility; shared stage-presenter extraction if the web route won. | desk + headset | Full campaign on headset; translations complete. |
+   223	| Q10 | Store package: own manifest and offline scope, installed offline, storage survives an update, Mixed Ages launch age-category handling, listing, comfort rating. | headset | Store submission checklist. |
+   224	
+   225	Q4 onward needs the Quest. Q5 also needs a Quest 3S (borrow or buy). Comfort testing needs four
+   226	to six testers of different ages, with their or their family's agreement.
+   227	
+   228	## 5. Accessibility
+   229	
+   230	Seated or standing; one hand or two; controllers or hands; left-handed swap; table height and
+   231	distance adjustable; snap-turn size; Porthole glass; Lookouts for the finale; Reduce Motion stills
+   232	the stardust and skyline motion as in the other editions; captions for spoken cues; panel text
+   233	size; every language the apps ship.
+   234	
+   235	## 6. Risks
+   236	
+   237	| Risk | Test |
+   238	| --- | --- |
+   239	| The web build cannot hold 72 fps on a Quest 3S with a rich look | Q4 readings, Q5 comparison |
+   240	| Ride inside makes people queasy | Q6 comfort ladder with testers; the table stays the default |
+   241	| The flight's motion lowers the store comfort rating | Q8 and Q10; Lookouts kept; owner decides at Q10 |
+   242	| Extracting the finale camera disturbs the shipping editions | Q8 is a shared change with the full review protocol and both editions' finale tests |
+   243	| An installed web package loses its save on update or is evicted | Q4 (early check), Q10 |
+   244	| Hand tracking too imprecise for Practice | Q7: controllers are the default, hands guided |
+   245	| The stage presenter copy drifts from the web's | Copy names its source; shared extraction at Q9 if the web route wins |
+   246	
+   247	## 7. Open items
+   248	
+   249	- O1. Exact store comfort rating, decided at Q10 with the owner.
+   250	- O2. Whether Pulp Rescue gets Ride inside in the first release (its 90-second clock at cab speed).
+   251	- O3. Practice reward balance (badges agreed; whether practice also pays ions or boosts a city run).
+   252	- O4. VR music from the owner (loops until then).
+
+exec
+/bin/zsh -lc "rg -n 'fireRinseRequested|district:sealed' src | head -45; rg -n 'draw.*(Face|Host)|syncAway|elapsed' src/ui/CityFinaleOverlay.ts | head -50" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+src/engine/InputManager.ts:1196:        fireRinseRequested: false,
+src/engine/InputManager.ts:1259:        fireRinseRequested: this.pendingRinse,
+src/engine/sim/WorldSession.ts:95:  fireRinseRequested: boolean;
+src/engine/sim/WorldSession.ts:629:    if (input.fireRinseRequested && this.surgeMeter >= SURGE_MAX) {
+src/engine/sim/WorldSession.ts:1257:        this.bus.emit('district:sealed', {
+src/engine/types.ts:412:  'district:sealed': {
+src/main.ts:657:  bus.on('district:sealed', () => {
+src/engine/controls/controlMerge.ts:47:  fireRinseRequested: boolean;
+src/engine/controls/controlMerge.ts:129:    fireRinseRequested: base.fireRinseRequested || mb.surgeFire || (mb.surgeAuto && env.surgeAutoReady === true),
+src/engine/render/SceneManager.ts:329:    this.bus.on('district:sealed', () => this.addTrauma(0.62, 7.5));
+src/ui/TelemetryHudOverlay.ts:1215:      this.bus.on('district:sealed', ({ districtName }) => {
+482:    if (this.elapsed() >= this.skipAfter()) {
+495:    const at = this.elapsed() - this.cityLength;
+523:    const at = this.elapsed() - this.cityLength;
+564:    this.syncAway();
+574:    this.syncAway();
+577:  private syncAway(): void {
+591:      if (this.elapsed() < this.skipAfter()) return;
+736:    this.syncAway();
+783:  private elapsed(): number {
+788:    const t = this.elapsed();
+795:    const t = this.elapsed();
+819:    const t = this.elapsed();
+1310:   * frame. The native app draws the same in FinalePainter.paintHost.
+
+codex
+STILL CHANGES NEEDED
+
+1. **Coordinates — resolved.** The city stays at identity in cartridge units. The inverse board transform lives on the headset rig, and the rendered scrub test checks that turning and scaling the rig still cleans the intended grid patch.
+2. **Playable stage — resolved.** The Quest presenter in `src/quest/stage/` owns the per-frame grid, material, entity and skyline updates. Q2 verifies the result through a seal that visibly changes the zone, skyline and goal.
+3. **Immersive desk testing — resolved.** Q0 requires IWER stereo rendering and recovery after session exit. Q2 drives Toronto to a seal through an emulated XR gamepad, and Q3 exercises session visibility changes.
+4. **Finale — not resolved.** §3.6 assigns the renderer and lists the XR visuals, but leaves the playback clock unassigned. Name the Quest component that owns elapsed show time, drives visuals and song cues, and pauses both on visibility loss. Q8 should verify that the lead-in hands off at cue zero and that the ending song yields to the lullaby at 60 seconds.
+
+**New must-fix — restore the Unity decision branch at Q5.** The revision removes the instruction to plan the Unity port separately. If Unity wins, Q8 still directs the team to extract the Three.js finale and Q10 still assumes a web package. Make Q6–Q10 conditional on a web win, or require a Unity-specific replacement plan before Q6 starts.
+tokens used
+41,683
+STILL CHANGES NEEDED
+
+1. **Coordinates — resolved.** The city stays at identity in cartridge units. The inverse board transform lives on the headset rig, and the rendered scrub test checks that turning and scaling the rig still cleans the intended grid patch.
+2. **Playable stage — resolved.** The Quest presenter in `src/quest/stage/` owns the per-frame grid, material, entity and skyline updates. Q2 verifies the result through a seal that visibly changes the zone, skyline and goal.
+3. **Immersive desk testing — resolved.** Q0 requires IWER stereo rendering and recovery after session exit. Q2 drives Toronto to a seal through an emulated XR gamepad, and Q3 exercises session visibility changes.
+4. **Finale — not resolved.** §3.6 assigns the renderer and lists the XR visuals, but leaves the playback clock unassigned. Name the Quest component that owns elapsed show time, drives visuals and song cues, and pauses both on visibility loss. Q8 should verify that the lead-in hands off at cue zero and that the ending song yields to the lullaby at 60 seconds.
+
+**New must-fix — restore the Unity decision branch at Q5.** The revision removes the instruction to plan the Unity port separately. If Unity wins, Q8 still directs the team to extract the Three.js finale and Q10 still assumes a web package. Make Q6–Q10 conditional on a web win, or require a Unity-specific replacement plan before Q6 starts.

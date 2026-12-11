@@ -1,0 +1,1544 @@
+Reading additional input from stdin...
+WARNING: This thread is configured to ask a human for approval. `codex exec` runs non-interactively and immediately rejects approval requests it receives.
+- To review requests yourself, run this turn from the TUI.
+- To change the thread's saved reviewer, pass `--config 'approvals_reviewer="auto_review"'` to `codex exec resume`.
+- To disable approval prompts for this and future turns, pass `--config 'approval_policy="never"'` to `codex exec resume`.
+OpenAI Codex v0.174.0-alpha.17
+--------
+workdir: /private/tmp/mouthlife-quest
+model: gpt-6.2-astra
+provider: openai
+approval: on-request
+sandbox: read-only
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a2549e-c015-7223-a615-352973c527d4
+--------
+user
+You are the pre-code reviewer for sprint G3 of MouthLife for Meta Quest (WebXR, three.js r174; worktree /private/tmp/mouthlife-quest, branch quest, head 6319cff, where G2 has landed). You already reviewed G3's brief once (/private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/vr-r3/g3-prereview-astra.md). Since then I appended three sections to /private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/vr-r3/g3-brief.md: 'Carry-over from G2's final re-review', and 'Changes from Astra's and Neon's look at the accepted G2 pictures' (items 1-4: draw-call ledger with one shared five-point star draw and merged static props, headlamp pool rebound and boom-headlamp suppression, quieter dense plaque, far mounds sink instead of discard). Review ONLY those appended sections against the code at 6319cff and against your earlier must-fixes (especially per-object visibility and seal checks that must fail on the wrong object, the gate's star anchor, banner tint mask, and the triangle-weighted cap). Are they correct, feasible, and consistent with the rest of the brief? Is Neon's +20 call tally right? Does merging static props break any earlier check, and how should the brief word it so it doesn't? Answer: GO / GO WITH CHANGES / NO-GO, then Must fix and Should fix with file:line. Read only.
+warning: Under-development features enabled: chronicle. Under-development features are incomplete and may behave unpredictably. To suppress this warning, set `suppress_unstable_features_warning = true` in /Users/jab/.codex/config.toml.
+codex
+I’ll check the appended sections against the earlier review and the code at `6319cff`, then trace the draw-call tally and the checks affected by merging props.
+exec
+/bin/zsh -lc 'cd /private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/vr-r3 && nl -ba g3-brief.md && nl -ba g3-prereview-astra.md' in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+     1	# Coding task: graphics sprint G3, "Things in the street" (with generated 3D props)
+     2	
+     3	You are the coder for graphics sprint G3 of MouthLife for Meta Quest, a WebXR app on three.js r174.
+     4	Work only in `/private/tmp/mouthlife-quest` (branch `quest`). Start from the head you find there; it
+     5	holds G1 (the cab) and G2 (the sky) after review and QA.
+     6	
+     7	**Why:** the owner is away today and asked for iterative graphics sprints: cooler, smoother, more
+     8	texture, **more models**. They offered their RTX 5080 PC, where we made game-ready 3D props
+     9	(concept picture → TRELLIS.2 → Blender). There is no headset testing, so every check is desk-side.
+    10	
+    11	Read first:
+    12	- `…/scratchpad/vr-r3/graphics-sprints-fable.md`:
+    13	  - §0 (the rules);
+    14	  - **§G3** (G3.1–G3.4, the spec);
+    15	  - §4 (budget);
+    16	  - **§5** (the GLB slot-in contract);
+    17	  - §6 (order: G3.2 placement → G3.2 renderer → G3.1 → G3.4 → G3.3);
+    18	- the G1 and G2 briefs (`…/vr-r3/g1-brief.md`, `g2-brief.md`) with their appended Astra changes:
+    19	  their conventions carry over;
+    20	- the props: `…/scratchpad/comfy3d/README.md` (Batch 2 section) and the vertex-colour GLBs in
+    21	  `…/scratchpad/comfy3d/batch2/game/`;
+    22	- the contact sheet `…/comfy3d/batch2/previews/threejs_r174_batch2_vc.png`.
+    23	
+    24	(`…` = `/private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d`)
+    25	
+    26	## Build
+    27	
+    28	1. **G3.2 street props, using the generated GLBs** as the shapes behind `propShapes.ts`'s
+    29	   `shapeFor(kind)`, under §5's contract:
+    30	   - one geometry per shape;
+    31	   - vertex colours shared under one matcap material;
+    32	   - one instanced draw per shape;
+    33	   - ≤5k triangles each.
+    34	
+    35	   | Kit item | GLB(s) | Notes |
+    36	   |---|---|---|
+    37	   | Kerb lamps | `kerb_lamp.glb` + `kerb_lamp_bulb.glb` | The bulbs are instances in the shared halo/emissive batch, and they light up district by district on a seal. |
+    38	   | District gates | `district_gate.glb` | The banner takes the district colour by tint. Add a five-point star from `fivePointStar()` on the keystone disc at (0, 3.437, 0.316) m, radius 0.24 m, facing +Z, once sealed. |
+    39	   | Crumbs | `sugar_cubes.glb`, `wrapped_sweet.glb` | On dirty ground; they pop through `bursts.ts` when cleaned, like mounds. |
+    40	   | No-art horizon ring | procedural | The plan's 16 pylons with one gold. Keep it procedural. |
+    41	   | Toothpaste blobs and bubbles | — | Optional; cut them first if the budget is tight. |
+    42	
+    43	   - **Shape count:** at most 5 instanced shapes in the kit. The plan's ledger cuts to 4 shapes to
+    44	     fit 120 calls.
+    45	   - **Instance triangles:** the GLBs are richer than the plan's ≤250-triangle shapes (lamp 394,
+    46	     gate 1,484, crumbs about 300 each). Recompute the triangle budget with real counts and cap the
+    47	     instances in range so every pose stays ≤250k stereo triangles. If needed, decimate further at
+    48	     load or in the conversion script, but keep the shapes readable.
+    49	2. **City landmarks (new; the "more models" ask).** One hero landmark per city, single instance,
+    50	   ≤5k triangles, real-ish size, placed at a fixed authored spot per city on clean ground near the
+    51	   gum wall, visible from the route, never on the driving line or within 3 m of a spawn or colony.
+    52	   No collision.
+    53	   - Toronto: `toronto_watertower.glb`.
+    54	   - Tokyo: `tokyo_vending.glb`.
+    55	   - New Orleans: `neworleans_riverboat.glb`.
+    56	   - Accra: `accra_canoe.glb` (a better version may replace this file during your sprint; load
+    57	     whatever is in `game/` when you copy).
+    58	   - Aurora (orbit): `aurora_satellite.glb`.
+    59	   - The no-art synthetic city gets none.
+    60	   - Cab view only; the table stays as it is.
+    61	3. **Asset pipeline:**
+    62	   - Copy the GLBs into the repo under `src/quest/assets/props/`. Add a no-dependency Node
+    63	     conversion script in `scripts/quest/` that turns each GLB into a compact binary: quantised
+    64	     positions and normals, uint8 colours, and an index buffer. Commit only the compact files, plus
+    65	     a `LICENSES.md` recording provenance:
+    66	     - TRELLIS.2: MIT, Comfy-Org repack of microsoft/TRELLIS.2-4B;
+    67	     - Z-Image-Turbo: Apache-2.0;
+    68	     - BiRefNet: MIT;
+    69	     - the DINOv3 encoder used at generation time: Meta DINOv3 License, no weights shipped.
+    70	
+    71	     Take the details from the comfy3d README.
+    72	   - **No new npm dependencies.** `package.json` is shared; don't change it. Load them through the
+    73	     Quest build only; the web build must not include them (check `dist/` stays byte-identical).
+    74	   - Report the total added bytes.
+    75	   - A vitest rejects any shape over 5k triangles or with more than one material, and checks that
+    76	     every city with art has its landmark placed per the rules.
+    77	4. **G3.1 headlamp light pool** in the existing enamel near-field branch, via the anchor patch:
+    78	   a few instructions, behind the cab detail setting.
+    79	5. **G3.4 clean glints:** five-point star glints on mound pops and crumb pops, and a ring of glints
+    80	   along the kerb lamps on a seal.
+    81	6. **G3.3 ambient motes and bubbles:** within the plan's caps, and off under Reduce Motion and at the
+    82	   table.
+    83	
+    84	## Rules
+    85	
+    86	Same as G1 and G2:
+    87	- Change only `src/quest/`, `scripts/quest/`, `quest.html` and `tests/quest*.test.ts`. New
+    88	  `src/quest/assets/` files are fine.
+    89	- No shared code changes. `webParity.mjs` must pass with `dist/` byte-identical.
+    90	- No post-processing.
+    91	- Five-point stars only.
+    92	- All-ages wording.
+    93	- Nothing leaves the device.
+    94	- Every new layer gets an on/off diff check.
+    95	- The hard budget gate (≤120 stereo calls, ≤250k stereo triangles) in all poses.
+    96	- No first-use program links or texture uploads after prewarm.
+    97	- Pinned clocks and poses.
+    98	- `if (TEST_HOOKS)` statements only, and add new test-only names to the testOnly list.
+    99	- One commit per item, each with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Don't push
+   100	  or merge.
+   101	- The owner's Mac is short on disk space. Delete your temporary worktrees, build output and large
+   102	  logs, and leave no servers or browsers running.
+   103	
+   104	## Exit
+   105	
+   106	- Same gates as G2:
+   107	  - tsc clean, and npm test passing;
+   108	  - both quest builds with 0 warnings;
+   109	  - no test-only names in `dist-quest`;
+   110	  - smoke dev, `--dist` and `--dist-test`, 3 consecutive passes each;
+   111	  - parity, 3 consecutive passes.
+   112	- Screenshots to `…/scratchpad/g3/`, each with a before picture from the same pose:
+   113	  - each city's landmark from the route;
+   114	  - kerb lamps before and after a seal;
+   115	  - a district gate sealed;
+   116	  - crumbs and a crumb pop with glints;
+   117	  - the headlamp pool;
+   118	  - motes;
+   119	  - the no-art horizon ring;
+   120	  - the table after Y.
+   121	- Report:
+   122	  - numbers against thresholds;
+   123	  - the budget before and after;
+   124	  - asset bytes;
+   125	  - deviations;
+   126	  - what you saw from the seat.
+   127	
+   128	---
+   129	
+   130	## Changes from Astra's pre-code review (binding; they override the plan and the text above)
+   131	
+   132	Astra's full review is at `…/scratchpad/vr-r3/g3-prereview-astra.md`; read it. All of its must-fix
+   133	and should-fix items are adopted. My decisions:
+   134	
+   135	1. **Budget from the accepted G2 build:**
+   136	   - Before editing, re-run the four budget pins (parked, Full, disclose with foam, skyline) plus
+   137	     G2's closest-haze pose at the G2 head, pose and sim pinned. Record calls, triangles, programs.
+   138	   - Write a triangle-weighted prop ledger (props × triangles × 2 eyes, plus each new draw) before
+   139	     coding, and keep the totals inside ≤120 stereo calls and ≤250k stereo triangles.
+   140	   - **The 78-triangle bulb gets its own budgeted draw** (one InstancedMesh for all bulbs). It does
+   141	     not share the quad-halo InstancedMesh.
+   142	   - Add a fifth gated row: a dense route pose with props in view and seal effects active. The gate
+   143	     fails on any missing row as well as any overage.
+   144	2. **Convert the real GLB accessors:**
+   145	   - Read component type, normalization, byte offset and stride. `COLOR_0` in these files is
+   146	     **normalized uint16 VEC4**, not float.
+   147	   - Preserve split corner vertices, linear colours and metric bounds through quantization.
+   148	   - Lamp and bulb share one transform. Carry the gate's local star anchor (0, 3.437, 0.316) m
+   149	     through placement.
+   150	   - Banner-only district tint uses a vertex mask; `instanceColor` would tint the whole gate.
+   151	   - The converter validates primitive count, indices, bounds and decoded colours against each
+   152	     source and fails on a mismatch.
+   153	   - The Accra canoe is the replacement: 5,000 triangles, 10 m along X. Use it in the ledger and
+   154	     its footprint in placement.
+   155	3. **A testable route (Quest-local):**
+   156	   - Author a reachable route polyline per city in `src/quest/`; shared `WorldCartridge` code
+   157	     doesn't change.
+   158	   - Clearance is measured to route **segments** from rotated footprints. The gate's pillars count
+   159	     individually, so its opening can span the route.
+   160	   - 1.2 m clearance for kit props and 3 m for landmarks, applied to occupied edges. Account for
+   161	     colony radii, sample the terrain and the clean/dirty cells, and keep alley mouths open.
+   162	   - Deterministic placement tests for every shipped cartridge and the synthetic city: ≥12 props;
+   163	     exactly 16 synthetic pylons; one gold north marker; zero synthetic landmarks.
+   164	4. **Checks that fail on the wrong object:**
+   165	   - Per landmark: a reachable driving pose, only that landmark toggled, and a minimum visible
+   166	     silhouette area in **both eyes**.
+   167	   - Seal: same pose, clock and state, each effect isolated. Visible bulbs in both the sealed and a
+   168	     control district. A five-tip star on the projected keystone only after sealing. Successive
+   169	     glints at distinct lamps in the sealed district. A whole-frame diff is not evidence (the
+   170	     existing seal burst alone would pass it).
+   171	5. **Crumb pop and light pool causes:**
+   172	   - Scrub a visible dirty crumb through the real clean threshold: it disappears, one burst at that
+   173	     cell, glints visible at +0.1 s, gone by +0.6 s. Range exit, cap eviction and city replacement
+   174	     produce zero pops.
+   175	   - Light pool: the control image keeps the existing headlamp and street grain. Toggle only the
+   176	     pool on wiped enamel, measure the centre and side boxes, then snap 90° with the boom fixed.
+   177	     The pool centre follows the cab seat and heading, not `probeFacingRad`. Check detail-off and
+   178	     the table output, and keep the shader anchor-restoration test.
+   179	6. **Motion limits in the cab:**
+   180	   - At a fixed eye resolution: 40–600 mote-changed pixels per eye, ≥30 moving pixels across two
+   181	     pinned phases, measured maximum diameter ≤7 px. Fresh-clean bubbles stay inside the same
+   182	     220-point cap.
+   183	   - Enter the cab explicitly under Reduce Motion: zero mote pixels and draws at both phases. The
+   184	     seal response there is static (bulbs lit, gate star shown, no glint travel); verify both stay
+   185	     visible.
+   186	   - The table, entered directly and via Y, matches the accepted G2 table images.
+   187	7. **Should-fix, adopted:**
+   188	   - The converter is a dependency-free Node script that reads an explicit external source dir.
+   189	     Commit only the selected compact files, imported with literal `?url` imports from
+   190	     `src/quest/`. No Vite or `package.json` changes.
+   191	   - Await decoding before XR prewarm, guard stale city loads, and exercise the first bulb, star,
+   192	     pop and seal in the fresh transition test. Report compact artifact bytes and emitted Quest
+   193	     bytes.
+   194	   - `LICENSES.md` per shipped file: compact filename, source GLB hash, concept and seed, converter
+   195	     version, upstream model and licence links. Include the Qwen3-4B encoder and the FLUX.1
+   196	     autoencoder. Say the payload is generated geometry and colours. For DINOv3, cite the licence
+   197	     revision for the weights and keep the release-review flag; don't add "Built with DINOv3"
+   198	     wording the reviewed §1(b) doesn't require.
+   199	
+   200	**Owner decision, 2026-12-06:** the owner cleared shipping the TRELLIS.2/DINOv3-made models. Still record the DINOv3 licence revision per file in `LICENSES.md`, but replace the "release-review flag" with a note "cleared by the owner, 2026-12-06".
+   201	
+   202	---
+   203	
+   204	## Changes from Neon's art review (adopted; verify every number against the code before using it)
+   205	
+   206	Neon (agy, gemini-4-neon-high) reviewed the G1 and G2 seat pictures, the props sheet and this brief.
+   207	The full notes are at `…/scratchpad/vr-r3/neon-graphics-1.md`; read items 2, 3, 4, 6, 7 and 8. Items
+   208	1 and 5 go to the G2 fix round, not here.
+   209	
+   210	Where a number below clashes with an Astra change above, Astra's measured rule wins. Report what you
+   211	chose.
+   212	
+   213	1. **Ground the props (Neon 2).**
+   214	   - One shared contact-shadow `InstancedMesh`: soft cool-slate ovals under every lamp, under each
+   215	     gate pillar, and under crumbs and grounded landmarks. Depth-tested, `depthWrite` false,
+   216	     polygon offset. Budget the draw.
+   217	   - The shared prop matcap carries a slight city tint, a subtle foot darkening, the cab's
+   218	     `uDepthCue` and the near-fade dither.
+   219	   - Check: a ring around the base is darker with shadows on, with no z-fighting.
+   220	2. **Scale and readability (Neon 3).**
+   221	   - Crumbs about 2.2–2.5× (they're smaller than the mounds today), tilted to the terrain normal
+   222	     with varied yaw.
+   223	   - Kerb lamps about 1.45× (about 2.3 m), so the bulbs clear the gum line. Unlit bulbs are a dim
+   224	     slate blue; sealed bulbs are a warm golden cream with small halos.
+   225	   - District gate about 1.35×. Its opening must still satisfy the measured route clearance with
+   226	     individual pillars.
+   227	   - The keystone star shows from both sides: one extruded `fivePointStar()` that reads from +Z and
+   228	     −Z.
+   229	   - Check that crumbs are at least 14 px tall at 6 m.
+   230	3. **Landmark staging per city (Neon 4).** Authored `{pos, yaw, pitch, hoverY}` per city, inside the
+   231	   measured route and clearance rules:
+   232	   - Aurora's satellite hovers about 2.5–3.5 m up with a slow bob (static under Reduce Motion).
+   233	   - The front of Tokyo's vending machine faces the route.
+   234	   - Accra's canoe is angled 25–35° to the route.
+   235	   - Toronto's water tower is staggered from the CN Tower's bearing.
+   236	   - The New Orleans riverboat is three-quarters broadside.
+   237	
+   238	   An optional 1-byte `aEmissive` vertex mask can lift windows and bays slightly at night, with no
+   239	   extra draws.
+   240	4. **Light pool (Neon 6.1).** Two forward headlight lobes at about ±0.45 m across the cab's right
+   241	   axis, driven from the cab seat and heading (as in Astra 5). Outside the pool, the cab near-field
+   242	   is about 10% cooler and dimmer, and there's a soft specular kick inside it on clean enamel.
+   243	   - Try moving `COCKPIT_DEPTH_CUE_START_M` from 25 to 18 m, and keep it only if the no-art city
+   244	     and the table still pass.
+   245	5. **Mound variety (Neon 6.2).** Per-instance squash 0.75–1.35 and height 0.65–1.35, plus a dark
+   246	   contact collar in `MOUND_FRAG`. No new draws, and mounds stay at ≤60 triangles each.
+   247	6. **Glints are billboarded five-point stars (Neon 7).**
+   248	   - Camera-facing, lifted 0.15–0.45 m, so they never foreshorten into slivers.
+   249	   - Mint-white for mound pops, sugar gold for crumb pops, fluoride gold for seal lamp-to-lamp.
+   250	   - Motes brighten inside the headlamp lobes.
+   251	   - Check: the glint's aspect ratio is 0.85–1.15 with 5 tips at +0.1 s.
+   252	7. **Skyline depth and the no-art ring (Neon 8).**
+   253	   - Bake a vertical facade gradient and a 22% back-row lerp toward the horizon glow into the cab
+   254	     skyline's vertex colours. Quest-only, and keep the borrowed materials.
+   255	   - The no-art ring has tapered pylons with a collar, deterministic heights of 4–9 m, and a gold
+   256	     five-point star finial on the north marker.
+   257	
+   258	## Carry-over from G2's final re-review (`g2-rereview2-sonnet.md`; do these first, small commits)
+   259	
+   260	G2 landed at 6319cff. The budget at that head is: parked 88/139,842, driving 90/139,846, disclose
+   261	96/147,282, skyline 102/147,522, closest haze 94/141,186; 42 programs. Use those as the G2 rows. The
+   262	district skies are now one additive glow (`skyGlow.ts`), and the haze is a foot band only.
+   263	
+   264	1. **Glow-edge margin.** The bright step at the glow's trimmed top edge reads 5 against a limit of 6
+   265	   (`GLOW_EDGE_STEP`, about smoke.mjs:4910), up from 3 before the trim.
+   266	   - Find out why a cut that adds under 1 level per channel reads 5 on the summed step.
+   267	   - Then either set `GLOW_TRIM_LEVEL` to 0.5 and re-measure, or explain the cause in a comment
+   268	     at the gate.
+   269	   - Don't raise the limit without a measured reason.
+   270	2. **Picture-diff number.** Record the maximum per-pixel before/after difference from the G2 glow
+   271	   trim in `…/scratchpad/g2/fill.log`; 1–2 levels are expected.
+   272	3. **Nits:** add a comment that the trim loop's 0.01-step allocation runs once per city build. Make
+   273	   the CabShell reason in the smoothstep test's `UNDECIDED` list assert something real, or say why it
+   274	   can't.
+   275	
+   276	## Changes from Astra's and Neon's look at the accepted G2 pictures (adopted; verify every number against the code)
+   277	
+   278	Their full notes: `…/scratchpad/vr-r3/g2-graphics-astra.md` and `g2-graphics-neon.md`. Only the items
+   279	that touch G3's own scope are here. The rest is queued for a later seat-polish sprint, so don't do
+   280	them now.
+   281	
+   282	1. **Draw calls (Neon 8).** G2's worst row is 102 stereo calls. Neon tallies G3 as specified at about
+   283	   +20 stereo calls, which gives 122 on the dense skyline + props + seal pose and breaks the gate.
+   284	   - Before coding, write the projected call ledger per new draw.
+   285	   - Then cut it:
+   286	     - **one instanced five-point star draw** shared by the clean glints, the gate keystone stars
+   287	       and the no-art pylon finial (a per-instance billboard flag, isolatable per group for the
+   288	       seal and glint checks);
+   289	     - **merge the static grounded props** (kerb lamps and gate, and the grounded landmark if it
+   290	       fits) into one per-city geometry under the shared matcap, baking the tint and emissive into
+   291	       vertex attributes. Keep a triangle-range part lookup (like `CabBody.partOf`) so the
+   292	       per-object visibility toggles still work. Crumbs stay instanced for their pops.
+   293	   - Target: the worst pose at or under 116 calls.
+   294	2. **The headlamp pool (Neon 9).**
+   295	   - Apply the "about 10% cooler outside the pool" across the whole cab street, not inside the
+   296	     5–12 m `qsNear` band. Otherwise the street darkens at 4–8 m and brightens again at 12–18 m.
+   297	   - Suppress the old boom-locked `headlamp()` lift in the cab street, so it doesn't fight the
+   298	     cab-locked twin-lobe pool after a snap turn. Keep the anchor line byte-exact for the
+   299	     restoration vitest.
+   300	   - Gate: luminance doesn't increase with distance at 4, 13 and 20 m in off-axis boxes, on both
+   301	     wiped and dirty enamel.
+   302	3. **Quieter dense plaque (Astra 4, Neon 9).** In the street shader's `grain` anchor, lower full-plaque
+   303	   luminance by about 12–18%, weighted by `qsGround` and `smoothstep(0.35, 0.85, rawPlaque)`, and add
+   304	   one low-frequency world-space variation on dirty cells. It must be independent of the headlamp.
+   305	   - Gate: colony-rim contrast against its surround improves in Toronto and Aurora.
+   306	   - The wiped-enamel control is unchanged, and the change fades smoothly through the 5–12 m band.
+   307	4. **Far mounds sink instead of dithering (Neon 5).** G3 already changes `MOUND_FRAG`, so also:
+   308	   - replace the far-fade `discard` dither with a height and radius sink over the fade distance,
+   309	     the way near mounds already sink;
+   310	   - remove that `discard`, which also helps early depth rejection on the Quest GPU.
+   311	   - Gate: the screen-door checker energy in a far kerb band drops by over 80%, and the mound
+   312	     counts and budget are unchanged.
+     1	GO WITH CHANGES
+     2	
+     3	## Must fix
+     4	
+     5	- **Set the prop budget from the accepted G2 build.** At the inspected `23337a8`, the recorded stereo calls/triangles were parked **98/266,452**, driving **102/214,696**, disclose with foam **104/257,004**, and skyline **112/274,140**. Three poses already exceed 250k, and the current smoke only prints overages. Re-run the same four pins plus G2’s closest-haze pose after G2 lands. Use a triangle-weighted cap. For example, 12 complete lamps, two gates, eight crumbs and the current Accra landmark add **30,128 stereo triangles** before stars or effects. Four opaque kit shapes, a landmark, motes and glints already cost **14 stereo calls** when all are visible. The 78-triangle bulb cannot share a quad halo’s `InstancedMesh` just by sharing its material. Budget its draw or explicitly replace its geometry. Fail on a missing row or exceeded limit, including a dense route pose with seal effects active. `q3bqa2/run-dev-3.log:257–260`, `scripts/quest/smoke.mjs:4158–4167`, `graphics-sprints-fable.md:442–457`, `g3-brief.md:37–51`.
+     6	- **Convert the actual GLB accessors and preserve their coordinate system.** The inspected files encode `COLOR_0` as normalized **uint16 VEC4**, despite the README saying float RGBA. Read component type, normalization, offsets and stride. Preserve split corner vertices, linear colours and metric bounds through quantization. Use the same transform for lamp and bulb, and carry the gate’s local star anchor through placement. A single vertex-colour matcap works for opaque shapes. Banner-only district tint needs a vertex mask because `instanceColor` multiplies the whole gate. Validate primitive count, indices, bounds and decoded colours against each source. The replacement Accra canoe arrived during review at **5,000 triangles, 10 m along X**, changing both the ledger and its placement footprint. `comfy3d/README.md:215–226,249–261,269–281`, `g3-brief.md:30–39,56–65`.
+     7	- **Define a testable route and measure clearance from geometry.** `WorldCartridge` supplies walls, alleys, districts and spawns but has no route centreline. Author a Quest-local reachable polyline per city. Test distance to its **segments** using rotated footprints, including the gate’s individual pillars so its opening can span the route. Apply the 1.2 m and landmark 3 m clearances to occupied edges, account for colony radii, sample terrain and clean/dirty cells, and preserve alley mouths. Run deterministic placement tests for every shipped cartridge and the synthetic city, including ≥12 props, exactly 16 synthetic pylons, one gold north marker and zero synthetic landmarks. `src/engine/types.ts:122–135`, `graphics-sprints-fable.md:362–399`, `g3-brief.md:49–60`.
+     8	- **Make visibility and seal checks fail on the wrong object.** For each landmark, pin a reachable driving pose and require a minimum visible silhouette area in **both eyes** with only that landmark toggled. For a real seal, compare the same pose, clock and state with each effect isolated. Require visible bulbs in both the sealed and control districts, a five-tip star on the projected keystone only after sealing, and successive glints at distinct lamps in the sealed district. The existing seal burst originates at the probe and discards the event payload. A whole-frame diff can pass on that burst alone. `src/quest/stage/bursts.ts:44–46`, `graphics-sprints-fable.md:391–399,419–435`, `g3-brief.md:112–120`.
+     9	- **Test the cause of a crumb pop and the source of the light pool.** Scrub a visible dirty crumb through the real clean threshold. Require its disappearance, one burst at that cell, visible glints at +0.1 s and expiry by +0.6 s. Range exit, cap eviction and city replacement must produce zero pops. For the pool, retain the existing headlamp and street grain in the control image. Toggle only the pool on wiped enamel, measure the centre and side boxes, then snap 90° with the boom fixed. Drive its centre from the cab seat and heading. The existing lamp follows `probeFacingRad`. Verify detail-off and table output and retain the shader anchor-restoration test. `src/quest/stage/mounds.ts:121–143`, `src/quest/stage/QuestStage.ts:461–477`, `src/quest/main.ts:1193–1200`, `src/quest/stage/streetShader.ts:56–65`, `graphics-sprints-fable.md:340–360`.
+    10	- **Prove motion limits in the cab.** At a fixed eye resolution, require 40–600 mote-changed pixels per eye, ≥30 moving pixels across two pinned phases, and a measured maximum diameter ≤7 px. Exercise fresh-clean bubbles within the same 220-point cap. Enter the cab explicitly under Reduce Motion and require zero mote pixels and draws at both phases. Specify a static seal response there and verify that lit bulbs and the earned gate star remain visible. Compare direct table entry and return via Y against the accepted G2 table. `graphics-sprints-fable.md:402–435`, `g2-brief.md:110–125`, `g3-brief.md:79–82`.
+    11	
+    12	## Should fix
+    13	
+    14	- **Keep conversion outside the build and loading inside the Quest entry.** A dependency-free Node converter can read an explicit external source directory. Commit only the selected compact files and import them with literal `?url` imports from `src/quest/`. Existing Quest build modes already isolate them without changes to Vite or `package.json`. Await decoding before XR prewarm, guard stale city loads, and exercise the first bulb, star, pop and seal in the fresh transition test. Report compact artifact bytes and emitted Quest bytes. Web parity already accounts for the embedded Git revision and resulting index hash. `quest.html:105`, `vite.config.ts:118–149`, `package.json:10–14`, `src/quest/main.ts:835–886`, `scripts/quest/webParity.mjs:5–8`.
+    15	- **Make `LICENSES.md` traceable to the assets actually shipped.** Record each compact filename, source GLB hash, selected concept/seed, conversion version and upstream model/license links. Include the Qwen3-4B encoder and FLUX.1 autoencoder listed in the generation inventory. Identify the shipped payload as generated geometry and colours. For DINOv3, cite the license revision applicable to the weights and retain the README’s release-review flag. Its “Built with DINOv3” wording does not appear in §1(b) of the upstream text reviewed. `comfy3d/README.md:109–132,249–265`, `g3-brief.md:61–74`. [Meta DINOv3 license](https://raw.githubusercontent.com/facebookresearch/dinov3/main/LICENSE.md)
+    16	
+
+exec
+/bin/zsh -lc "rg -n -i 'quest graphics|q3b|g3 brief' /Users/jab/.codex/memories/MEMORY.md | head -4" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+69:# Task Group: /Users/jab/MouthLife Quest graphics and VR development
+74:## Task 1: Continue Quest graphics, textures and models
+82:- MouthLife, Quest, VR, Q3b, graphics sprint, ComfyUI, 5080, plaque mounds, TRELLIS.2
+90:- Claude reported Q3b street-level visual fixes in review, including hidden mounds, rings and domes and more raised plaque mounds. A graphics sprint plan and ComfyUI small-prop trial were in progress; verify status and asset licensing. [Task 1] [skysight memory]
+
+exec
+/bin/zsh -lc 'git rev-parse --short HEAD && git branch --show-current' in /private/tmp/mouthlife-quest
+ succeeded in 3112ms:
+git: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
+git: error: couldn't create cache file '/tmp/xcrun_db-CwLixRox' (errno=Operation not permitted)
+2026-12-07 23:47:11.269 xcodebuild[95893:17172069]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-12-07 23:47:11.429 xcodebuild[95893:17172068] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+git: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
+git: error: couldn't create cache file '/tmp/xcrun_db-eNr5Z9cH' (errno=Operation not permitted)
+2026-12-07 23:47:11.844 xcodebuild[95897:17172083]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-12-07 23:47:11.977 xcodebuild[95897:17172082] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+6319cff
+git: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
+git: error: couldn't create cache file '/tmp/xcrun_db-pPxQB7N3' (errno=Operation not permitted)
+2026-12-07 23:47:12.880 xcodebuild[95924:17172160]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-12-07 23:47:13.013 xcodebuild[95924:17172159] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+git: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
+git: error: couldn't create cache file '/tmp/xcrun_db-qyXOKurC' (errno=Operation not permitted)
+2026-12-07 23:47:13.438 xcodebuild[95926:17172168]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-12-07 23:47:13.575 xcodebuild[95926:17172167] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+quest
+
+exec
+/bin/zsh -lc "nl -ba src/quest/stage/streetShader.ts; rg -n 'headlamp\\(|rawPlaque|qsGround|MOUND_FRAG|discard|fadeFar|partOf\\(|GLOW_TRIM_LEVEL|GLOW_EDGE_STEP|UNDECIDED' src/quest tests/quest* scripts/quest/smoke.mjs" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+     1	// Street detail for the enamel seen from the cab (docs/quest-cockpit.md §1, "Street detail"), patched
+     2	// into the Quest's own copy of the enamel shader, never the shared source: the web build never sees it.
+     3	//
+     4	// Under the nose the shared shader's plaque edge is the bilinear contour of 25 cm cells, smooth and
+     5	// straight. Close to the eye the patch adds:
+     6	// - a world-space noise warp of where the plaque (red) is read, at most 12 cm (half a cell), so the
+     7	//   film's edge is ragged (lobes of 10-20 cm) and still retreats with the cells the brush clears, while
+     8	//   the seal and armour stay exactly on their cells;
+     9	// - a fine normal on the thin rim just inside the film, and a faint grain on clean enamel;
+    10	// - enamel grain in the colour, and a wet, tight glint on clean enamel against a rough, dull film.
+    11	// All of it fades out with distance from the eye (QUEST_STREET_NEAR_M) and is skipped entirely beyond
+    12	// it, at uDetail 0, and while uQuestStreet is 0, so the far field and the table cost nothing extra and
+    13	// draw exactly as the unpatched shader.
+    14	//
+    15	// The patch replaces marked anchor lines: exact substrings of the shared shader, kept here. Each anchor
+    16	// stays in the patched source, with the Quest's lines before or after it, so taking those out gives the
+    17	// shared source back byte for byte (tests/questStreet.test.ts checks that, and fails if a later edit to
+    18	// the shared shader drops or duplicates an anchor).
+    19	
+    20	import * as THREE from 'three';
+    21	
+    22	export interface ShaderAnchorPatch {
+    23	  /** A short name for test messages. */
+    24	  name: string;
+    25	  /** The exact line of the shared shader the patch hangs on (kept in place). */
+    26	  anchor: string;
+    27	  /** Inserted just before the anchor. */
+    28	  before?: string;
+    29	  /** Inserted just after the anchor. */
+    30	  after?: string;
+    31	}
+    32	
+    33	/** Full street detail up to this far from the eye; none past the second figure (metres). */
+    34	export const QUEST_STREET_NEAR_M = { full: 5, none: 12 } as const;
+    35	
+    36	export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
+    37	  {
+    38	    name: 'declarations',
+    39	    anchor: 'uniform sampler2D uSurfaceTex;',
+    40	    after: /* glsl */ `
+    41	  // Quest street detail (src/quest/stage/streetShader.ts): on (1) or off (0); full and none distances (units).
+    42	  uniform float uQuestStreet;
+    43	  uniform vec2 uQuestNear;
+    44	  // The ragged edge's warp: its gain on the noise, and the most it moves the plaque read (units: 0.12, about half a cell).
+    45	  #define QS_WARP_GAIN 0.3
+    46	  #define QS_WARP_MAX 0.12
+    47	  #define QS_GRAIN(p) (valueNoise((p) * 9.0) * 0.6 + valueNoise((p) * 23.0 + vec2(3.7, 8.1)) * 0.4)`,
+    48	  },
+    49	  {
+    50	    name: 'ragged edge',
+    51	    anchor: 'vec4 surf = texture2D(uSurfaceTex, uv);',
+    52	    before: /* glsl */ `// Quest: near the eye, read the plaque grid through a world-space noise warp, so the film's edge is ragged.
+    53	    // The warp moves the read by at most QS_WARP_MAX (half a 0.25 cell), so the edge stays within half a
+    54	    // cell of where the brush cleared; and only the plaque (red) is read warped (here and in the edge's
+    55	    // gradient taps, which use uv): the seal, armour and alpha are read back unwarped just below.
+    56	    float qsNear = 0.0;
+    57	    vec2 qsTrueUv = uv;
+    58	    if (uQuestStreet > 0.5 && uDetail > 0 && uGlobalSmoothnessOverride < 0.0) {
+    59	      qsNear = 1.0 - smoothstep(uQuestNear.x, uQuestNear.y, distance(cameraPosition, vWorldPos));
+    60	    }
+    61	    if (qsNear > 0.0) {
+    62	      vec2 qp = vWorldPos.xz;
+    63	      vec2 qWarp = vec2(valueNoise(qp * 2.7 + vec2(7.3, 2.9)), valueNoise(qp * 2.7 + vec2(3.1, 9.4))) - 0.5;
+    64	      qWarp += (vec2(valueNoise(qp * 8.3 + vec2(1.7, 4.2)), valueNoise(qp * 8.3 + vec2(6.6, 0.8))) - 0.5) * 0.45;
+    65	      qWarp *= QS_WARP_GAIN * qsNear;
+    66	      float qWarpLen = length(qWarp);
+    67	      if (qWarpLen > QS_WARP_MAX) qWarp *= QS_WARP_MAX / qWarpLen;
+    68	      uv = clamp((qp + qWarp) / uWorldSize, vec2(0.001), vec2(0.999));
+    69	    }
+    70	    `,
+    71	    after: /* glsl */ `
+    72	    if (qsNear > 0.0) surf.gba = texture2D(uSurfaceTex, qsTrueUv).gba;`,
+    73	  },
+    74	  {
+    75	    name: 'fine normal',
+    76	    anchor: 'vec3 L1 = keyLightDir(normalize(vec3(0.36, 0.86, 0.35)));',
+    77	    before: /* glsl */ `// Quest: a fine normal on the rim just inside the film, and a faint grain on clean enamel. Only on
+    78	    // the street's floor and gentle slopes (qsGround): the grain is laid out flat (xz), so on a crown's
+    79	    // steep wall it would streak.
+    80	    float qsGrain = 0.5;
+    81	    float qsGround = 0.0;
+    82	    if (qsNear > 0.0) {
+    83	      qsGround = qsNear * smoothstep(0.55, 0.85, N.y);
+    84	      vec2 qp = vWorldPos.xz;
+    85	      qsGrain = QS_GRAIN(qp);
+    86	      float qgx = QS_GRAIN(qp + vec2(0.03, 0.0)) - qsGrain;
+    87	      float qgz = QS_GRAIN(qp + vec2(0.0, 0.03)) - qsGrain;
+    88	      float qRim = cleanEdge * (1.0 - smoothstep(0.16, 0.42, rawPlaque));
+    89	      N = safeUnit(N - vec3(qgx, 0.0, qgz) * (0.5 * (1.0 - plaqueMask) + 3.0 * qRim) * qsGround);
+    90	    }
+    91	    `,
+    92	  },
+    93	  {
+    94	    name: 'grain',
+    95	    anchor: 'vec3 baseColor = mix(cleanEnamel, plaqueLit, plaqueMask);',
+    96	    before: /* glsl */ `// Quest: enamel grain in the colour (and a little in the film).
+    97	    if (qsGround > 0.0) {
+    98	      cleanEnamel *= 1.0 + (qsGrain - 0.5) * 0.34 * qsGround;
+    99	      plaqueLit *= 1.0 + (qsGrain - 0.5) * 0.1 * qsGround;
+   100	    }
+   101	    `,
+   102	  },
+   103	  {
+   104	    name: 'film and enamel specular',
+   105	    anchor: 'float spec = mix(cleanSpec1 + cleanSpec2 + cleanSpecBounce + cleanSheen, dullSpec, plaqueMask);',
+   106	    after: /* glsl */ `
+   107	    // Quest: clean enamel is wet and glassy (a tight glint broken by the grain); film is rough and dull.
+   108	    if (qsGround > 0.0) {
+   109	      float qsClean = pow(max(dot(N, H1), 0.0), 120.0) * (0.35 + 0.6 * qsGrain) + cleanSheen * 0.4;
+   110	      float qsFilm = pow(max(dot(N, H1), 0.0), 5.0) * 0.05;
+   111	      spec = mix(spec, mix(spec + qsClean, qsFilm, plaqueMask), qsGround);
+   112	    }`,
+   113	  },
+   114	];
+   115	
+   116	/** How many times `needle` occurs in `haystack`. */
+   117	export function occurrences(haystack: string, needle: string): number {
+   118	  let n = 0;
+   119	  for (let i = haystack.indexOf(needle); i >= 0; i = haystack.indexOf(needle, i + needle.length)) n++;
+   120	  return n;
+   121	}
+   122	
+   123	/**
+   124	 * The shader with every patch applied. Throws, naming it, when an anchor is missing or appears more
+   125	 * than once (a shared shader edit moved it): the cab would silently lose its street detail otherwise.
+   126	 */
+   127	export function patchShaderSource(source: string, patches: readonly ShaderAnchorPatch[] = ENAMEL_STREET_PATCHES): string {
+   128	  let out = source;
+   129	  for (const p of patches) {
+   130	    const n = occurrences(out, p.anchor);
+   131	    if (n !== 1) throw new Error(`Quest street patch "${p.name}": its anchor appears ${n} times in the enamel shader (needs exactly 1)`);
+   132	    out = out.replace(p.anchor, () => `${p.before ?? ''}${p.anchor}${p.after ?? ''}`);
+   133	  }
+   134	  return out;
+   135	}
+   136	
+   137	/** The uniforms the patch reads; their objects are added beside the material's own (never replacing them). */
+   138	export interface StreetUniforms {
+   139	  uQuestStreet: THREE.IUniform<number>;
+   140	  uQuestNear: THREE.IUniform<THREE.Vector2>;
+   141	}
+   142	
+   143	/**
+   144	 * Patches a mounted enamel material in place, before its first compile: its fragment shader gets the
+   145	 * street detail and its uniforms gain the patch's two, alongside the shared uniform objects (which stay
+   146	 * the same objects, so everything that writes them still reaches this material). Returns the two.
+   147	 */
+   148	export function applyStreetPatch(material: THREE.ShaderMaterial): StreetUniforms {
+   149	  material.fragmentShader = patchShaderSource(material.fragmentShader);
+   150	  const u: StreetUniforms = {
+   151	    uQuestStreet: { value: 1 },
+   152	    uQuestNear: { value: new THREE.Vector2(QUEST_STREET_NEAR_M.full, QUEST_STREET_NEAR_M.none) },
+   153	  };
+   154	  Object.assign(material.uniforms, u);
+   155	  material.needsUpdate = true;
+   156	  return u;
+   157	}
+   158	
+   159	/** Sets the patch's distances for the view's scale (metres per cartridge unit). */
+   160	export function setStreetScale(u: StreetUniforms, metresPerUnit: number): void {
+   161	  u.uQuestNear.value.set(QUEST_STREET_NEAR_M.full / metresPerUnit, QUEST_STREET_NEAR_M.none / metresPerUnit);
+   162	}
+tests/questCabParts.test.ts:57:      expect(body.partOf(body.meshes[kind], 0)).toBe(expected[kind][0]);
+tests/questCabParts.test.ts:59:    expect(body.partOf(new THREE.Mesh(), 0)).toBeNull();
+tests/questCabParts.test.ts:74:      return hit ? shell.body.partOf(hit.object, hit.faceIndex!) : null;
+tests/questSkyGlow.test.ts:5:import { buildSkyGlow, GLOW_FEATHER, GLOW_MAX_DISTRICTS, GLOW_TOP_FEATHER, GLOW_TRIM_LEVEL } from '../src/quest/stage/skyGlow';
+tests/questSkyGlow.test.ts:88:  it('cuts each district sky off where it adds under GLOW_TRIM_LEVEL at its brightest dial, and only there', () => {
+tests/questSkyGlow.test.ts:103:        for (let y = cut + 0.005; y <= b.top; y += 0.01) expect(addedAt(b, y), `y ${y.toFixed(3)}`).toBeLessThan(GLOW_TRIM_LEVEL);
+tests/questSkyGlow.test.ts:104:        expect(addedAt(b, cut - 0.02)).toBeGreaterThanOrEqual(GLOW_TRIM_LEVEL);
+tests/questShaderSmoothstep.test.ts:121:const UNDECIDED: Record<string, string> = {
+tests/questShaderSmoothstep.test.ts:150:    const unknown = [...new Set(undecided.map(key))].filter((k) => !(k in UNDECIDED));
+tests/questShaderSmoothstep.test.ts:151:    expect(unknown, 'look at each new call, then add it to UNDECIDED with its reason').toEqual([]);
+src/quest/stage/streetShader.ts:78:    // the street's floor and gentle slopes (qsGround): the grain is laid out flat (xz), so on a crown's
+src/quest/stage/streetShader.ts:81:    float qsGround = 0.0;
+src/quest/stage/streetShader.ts:83:      qsGround = qsNear * smoothstep(0.55, 0.85, N.y);
+src/quest/stage/streetShader.ts:88:      float qRim = cleanEdge * (1.0 - smoothstep(0.16, 0.42, rawPlaque));
+src/quest/stage/streetShader.ts:89:      N = safeUnit(N - vec3(qgx, 0.0, qgz) * (0.5 * (1.0 - plaqueMask) + 3.0 * qRim) * qsGround);
+src/quest/stage/streetShader.ts:97:    if (qsGround > 0.0) {
+src/quest/stage/streetShader.ts:98:      cleanEnamel *= 1.0 + (qsGrain - 0.5) * 0.34 * qsGround;
+src/quest/stage/streetShader.ts:99:      plaqueLit *= 1.0 + (qsGrain - 0.5) * 0.1 * qsGround;
+src/quest/stage/streetShader.ts:108:    if (qsGround > 0.0) {
+src/quest/stage/streetShader.ts:111:      spec = mix(spec, mix(spec + qsClean, qsFilm, plaqueMask), qsGround);
+src/quest/stage/closeUp.ts:76:    if (questNearFade(vWorldPos) <= questDither()) discard;`,
+src/quest/stage/closeUp.ts:106:    if (questNearFade(vQuestCentre) <= questDither()) discard;`,
+src/quest/stage/closeUp.ts:171:    if (r2 >= 1.0 || vFade <= 0.0) discard;
+src/quest/stage/closeUp.ts:236:    if (vFade <= 0.001) discard;
+src/quest/stage/closeUp.ts:241:    if (armour < 0.5) discard;
+src/quest/stage/skyGlow.ts:25:// less than GLOW_TRIM_LEVEL (of 255, in any channel, on screen) even at its brightest dial: its top rows,
+src/quest/stage/skyGlow.ts:40:export const GLOW_TRIM_LEVEL = 1;
+src/quest/stage/skyGlow.ts:123: * The height above which a district sky adds less than GLOW_TRIM_LEVEL at its brightest dial (1): from its
+src/quest/stage/skyGlow.ts:130:    if (screenLevels(brightestAt(tris, y) * smoothstep(0, GLOW_TOP_FEATHER, top - y)) >= GLOW_TRIM_LEVEL) break;
+scripts/quest/smoke.mjs:4910:const GLOW_EDGE_STEP = { slack: 6, rows: 6 };
+scripts/quest/smoke.mjs:5112:        const o = verticalStep(off, q.x, q.y - GLOW_EDGE_STEP.rows, q.y + GLOW_EDGE_STEP.rows);
+scripts/quest/smoke.mjs:5113:        seen.push({ eye: k, x: q.x, y: q.y, district: p.district, off: o, on: verticalStep(on, q.x, q.y - GLOW_EDGE_STEP.rows, q.y + GLOW_EDGE_STEP.rows) });
+scripts/quest/smoke.mjs:5124:    `${label}: the district glow's top edge, at a dark and a bright level (the pictures differ), in both eyes: at least ${HAZE_MIN_SAMPLES} visible columns, each step with the glow at most ${GLOW_EDGE_STEP.slack} over the dome's own step there`,
+scripts/quest/smoke.mjs:5125:    levelDiff > 1000 && edgeRows.length === 4 && edgeRows.every((r) => r.seen.length >= HAZE_MIN_SAMPLES && r.seen.every((s) => s.on <= s.off + GLOW_EDGE_STEP.slack)),
+scripts/quest/smoke.mjs:5126:    `levels differ at ${levelDiff} px; ` + edgeRows.map((r) => `${r.level} eye ${r.eye} (dials ${r.dials.map((d) => d.toFixed(2)).join(',')}): ${r.seen.length} columns, worst ${r.seen.reduce((w, s) => Math.max(w, s.on - s.off), -Infinity).toFixed(0)} over the dome's step; ${r.seen.filter((s) => s.on > s.off + GLOW_EDGE_STEP.slack).map((s) => `over at (${s.x.toFixed(0)},${s.y.toFixed(0)}) district ${s.district}: ${s.off}->${s.on}`).join(' ') || r.seen.slice(0, 6).map((s) => `${s.off}->${s.on}`).join(' ')}`).join('; '),
+src/quest/stage/mounds.ts:220:const MOUND_FRAG = /* glsl */ `
+src/quest/stage/mounds.ts:236:    if (fade < 0.999 && fade <= moundDither(gl_FragCoord.xy)) discard;
+src/quest/stage/mounds.ts:325:    this.material = new THREE.ShaderMaterial({ name: 'quest-plaque-mound', uniforms, vertexShader: MOUND_VERT, fragmentShader: MOUND_FRAG });
+src/quest/main.ts:1668:        const part = cabPart && hit.faceIndex != null ? shell.body.partOf(hit.object, hit.faceIndex) : null;
+src/quest/cockpit/cabParts.ts:368:  partOf(mesh: THREE.Object3D, triangle: number): string | null;
+src/quest/cockpit/cabParts.ts:399:    partOf(mesh, triangle) {
+
+exec
+/bin/zsh -lc 'd=/private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad; nl -ba "$d/vr-r3/g2-graphics-neon.md" | tail -65; nl -ba "$d/vr-r3/g2-rereview2-sonnet.md" | tail -55; rg -n -i '"'halo|calls|pylon|glint' \""'$d/vr-r3/graphics-sprints-fable.md" | tail -50; ls "$d/g2"' in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+    83	- **Exact change:**
+    84	  1. In [cabSky.ts](file:///private/tmp/mouthlife-quest/src/quest/stage/cabSky.ts#L49-L71) (`DOME_FRAG`): give the aurora an asymmetric vertical skirt (`band > 0.0 ? band * 0.55 : band * 1.45`), vertical curtain rays (`0.65 + 0.35 * sin(az * 24.0 + sin(az * 7.0 + uTime * 0.12) * 2.5)`, still at `uTime = 0`), a mint-to-violet upper tint (`mix(uRibbonColor, vec3(0.32, 0.24, 0.85), smoothstep(0.0, 2.2, band))`), and a 1-line IGN dither `(fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0` before `#include <colorspace_fragment>` to eliminate gradient banding.
+    85	  2. In [cabSky.ts](file:///private/tmp/mouthlife-quest/src/quest/stage/cabSky.ts#L73-L96) (`STAR_VERT`/`STAR_FRAG`): pass `vBright *= smoothstep(0.04, 0.26, normalize(position).y)` to fade stars naturally into the horizon haze, and derive subtle warm/white/ice-blue star colour from `aPhase` (zero new attributes).
+    86	  3. In [cabSky.ts](file:///private/tmp/mouthlife-quest/src/quest/stage/cabSky.ts#L126-L158) (`paintSkyAtlas`) & [skyLook.ts](file:///private/tmp/mouthlife-quest/src/quest/stage/skyLook.ts#L124): draw the moon disc at `r = C * 0.31` with a soft warm radial lunar corona extending to `C * 0.49` (bumping `MOON.size` from `7.5` → `10.5` so the solid moon stays `~6.8°` while gaining a gentle halo), shift `MOON.azimuth` from `24` → **`36`** to clear the CN Tower spire, and zero-scale instance 0 of `cabSky.art` when mounting `tokyo` or `orbit_aurora` (or hide the skyline's 2D moon circle) so every city has exactly one moon.
+    87	- **Budget cost:** **0 extra stereo calls**, **0 extra stereo triangles**, ~+8 ALU ops on unoccluded sky dome pixels only.
+    88	- **Desk-side pixel check:** (a) In `g2-no-art-city`, star-on/off diff in the `0°–4°` elevation band above the gum kerb drops to `< 2` max change (stars extinguished at horizon); (b) in `g2-sky-up`, sampling a 4 px ring just outside the moon's solid disc shows a smooth halo (`+10` to `+40` over bare dome), and the aurora ribbon's upper half has a measurable blue/violet shift vs its lower emerald edge; (c) in `g2-toronto-north`, the moon's projected box has 0 overlap with the CN Tower's beacon halo.
+    89	
+    90	---
+    91	
+    92	### 7. Elevate cab interior craft: high-contrast livery & un-buried chevrons, two-tone gloves, pillar-to-roof joints, and a glowing antenna star core
+    93	*Not covered by G3.*
+    94	
+    95	- **What is wrong in the pictures:**
+    96	  1. In [g2-table-after-y.png](file:///private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/g2/g2-table-after-y.png) and [g2-aurora.png](file:///private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/g2/g2-aurora.png), the `HYDRA-1` stencil on the dash shelf is barely legible dark-blue-on-dark-blue because [cabLivery.ts](file:///private/tmp/mouthlife-quest/src/quest/cockpit/cabLivery.ts#L21-L23) only outputs monochrome brightness (`0.84` vs `1.0`) multiplied over dark royal blue (`0x1e40af`), and the **front hazard chevrons (`v: 0.82..0.97`) are completely hidden underneath the rubber grip strip (`cab-grip`)**!
+    97	  2. The two gloves ([cabControls.ts](file:///private/tmp/mouthlife-quest/src/quest/cockpit/cabControls.ts#L113-L124)) are uniform cyan balloon-like blobs (`GLOVE_COLOR` applied to all 4 capsules/spheres).
+    98	  3. In [g2-sky-up.png](file:///private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/g2/g2-sky-up.png) and [g2-life-beacon-0-on.png](file:///private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/g2/extra/g2-life-beacon-0-on.png), the dark A-pillars poke straight into the cyan roof ring with zero mounting brackets, and the five-point antenna star reads as a flat mint cutout.
+    99	- **Exact change:**
+   100	  1. In [cabParts.ts](file:///private/tmp/mouthlife-quest/src/quest/cockpit/cabParts.ts#L318-L334) (`prepare`) & [cabLivery.ts](file:///private/tmp/mouthlife-quest/src/quest/cockpit/cabLivery.ts#L48-L96): set vertex colour to `0xffffff` on the `+y` faces that use `livery: 'shelf' | 'sill'`, and paint `HYDRA_COLORS.hull` directly into those atlas regions so the **same 512² RGBA texture** can draw a crisp **pale-cyan (`#67e8f9`) `HYDRA-1` stencil**, thin cyan accent pinstripe, dark recessed panel grooves, and **visible chevrons shifted behind `cab-grip` to `v: 0.64..0.78`** (keeping `LIVERY_UV.neutral` pure white for every other gloss part).
+   101	  2. In [cabControls.ts](file:///private/tmp/mouthlife-quest/src/quest/cockpit/cabControls.ts#L76-L125): split `gloveGeometry` colours per part—deep navy cuff (`HYDRA_COLORS.hull`), darker teal palm (`0x0e7490`), bright cyan dorsal mitten (`HYDRA_COLORS.trim`), plus a slim cyan wrist ring and warm-gold thumb cap on the stick/lever top.
+   102	  3. In [cabParts.ts](file:///private/tmp/mouthlife-quest/src/quest/cockpit/cabParts.ts#L103-L110) (`buildFrame`): add 4 small satin collar sleeves where the A-pillars meet the roof ring and dash shelf corners plus a small antenna-base boss on the roof ring (all merged into `cab-body-satin`). In [cabLamps.ts](file:///private/tmp/mouthlife-quest/src/quest/cockpit/cabLamps.ts#L143-L147): shade the extruded five-point antenna star with a subtle radial vertex-colour gradient (brighter white-mint centre → saturated `#5eead4` tips; five-point outline unchanged).
+   103	- **Budget cost:** **0 extra stereo calls** (everything merges into existing `cab-body-*`, `cab-controls`, and `cab-lamp-lenses` draws), **~+460 stereo triangles**.
+   104	- **Desk-side pixel check:** In `g2-table-after-y` / `cab-dash-closeup`: (a) `HYDRA-1` stencil pixels exceed the surrounding shelf by `≥ 45` channel sum and the chevron band (`v: 0.64..0.78`) is unoccluded (`cabLivery` on/off median diff `≥ 20`); (b) each glove's projected box has ≥ 2 distinct colour clusters (navy cuff + cyan mitten) with luminance spread `≥ 50`; (c) pillar-to-roof collar sleeves show a satin highlight diff on `g2-sky-up`.
+   105	
+   106	---
+   107	
+   108	### 8. G3 brief change: prevent a 120-call budget overrun by unifying G3's five-point star draws and merging static street props
+   109	*What G3 should do differently before coding.*
+   110	
+   111	- **Why this matters:** G2's accepted worst pose (`skyline`) sits at **102 stereo calls** ([g3-brief.md](file:///private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/vr-r3/g3-brief.md#L260-L261)), leaving only **+18 stereo calls** (`+9` per eye) under the hard 120-call gate. Tallying G3's new draws as currently specified (`kerb_lamp` +2, `kerb_lamp_bulb` +2, `district_gate` +2, gate five-point star +2, `sugar_cubes` +2, `wrapped_sweet` +2, hero landmark +2, contact shadows +2, G3.4 clean glints +2, G3.3 ambient motes +2) totals **+20 stereo calls → 122 stereo calls**, breaching the 120-call gate on the dense skyline+props+seal pose.
+   112	- **Exact change to G3:**
+   113	  1. **Unify all G3 five-point stars into 1 `InstancedMesh` (`cleanGlints.ts`):** drive the G3.4 billboarded clean glints, the sealed district-gate double-sided keystone stars, and the no-art north pylon gold star finial from **one shared `fivePointStar()` geometry + shader** with a per-instance `aBillboard` attribute (`1.0` = view-aligned animated pop/seal glint, `0.0` = world-oriented static extruded star). Each group still supports independent scale-zero isolation for Astra #4's seal/glint checks. **Saves 2–4 stereo calls.**
+   114	  2. **Merge static grounded props (`kerb_lamp` + `district_gate`, and optionally the grounded city landmark) into 1 static per-city `BufferGeometry`** under the shared vertex-coloured toy-ceramic matcap material (baking banner district tint and `aEmissive` directly into vertex attributes at mount, keeping only Aurora's hovering satellite separate and keeping `sugar_cubes` + `wrapped_sweet` instanced for individual popping; preserve triangle-range part lookup like `CabBody.partOf` so isolated landmark/prop test toggles still work via index-range masking or a 1-draw landmark toggle). **Saves 2–4 stereo calls** and eliminates per-frame instance-matrix work for immobile kerb lamps and gates.
+   115	- **Budget cost:** **−4 to −6 stereo calls saved** relative to G3's brief (landing G3's worst pose safely at **114–116 stereo calls**), **0 extra triangles**.
+   116	- **Desk-side pixel check:** All 5 gated budget rows (including G3's new dense route + props + active seal row) assert `calls <= 118` and `triangles <= 250_000`, while Astra #4's isolated landmark silhouette check, double-sided sealed gate star check, and lamp-to-lamp glint checks all pass independently.
+   117	
+   118	---
+   119	
+   120	### 9. G3.1 brief change: fix the 12 m headlamp dark-ring rebound, disable the fighting boom-locked headlamp, and add mid-field street macro-variation
+   121	*What G3.1 should do differently; fixes flat neon-mint/yellow street expanses in [g2-aurora.png](file:///private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/g2/g2-aurora.png), [g2-gum-far.png](file:///private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/g2/g2-gum-far.png), and [g2-no-art-city.png](file:///private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/g2/g2-no-art-city.png).*
+   122	
+   123	- **What is wrong in the pictures & G3.1 design:**
+   124	  1. In [g2-aurora.png](file:///private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/g2/g2-aurora.png), the mint-green hill in front of the cab looks like an almost **featureless, uniformly lit pastel balloon**; in [g2-gum-far.png](file:///private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/g2/g2-gum-far.png) and [g2-no-art-city.png](file:///private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/g2/g2-no-art-city.png), mid-field plaque beyond `12 m` flattens into one uniform yellow/orange sheet.
+   125	  2. Two subtle bugs lurk in [g3-brief.md](file:///private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/vr-r3/g3-brief.md#L240-L244)'s G3.1 spec: (a) applying the "~10% cooler/dimmer outside the pool" inside `qsNear` (`5–12 m`, [streetShader.ts](file:///private/tmp/mouthlife-quest/src/quest/stage/streetShader.ts#L34)) causes the street to darken at `4–8 m` and then **brighten back up at `12–18 m`** before `COCKPIT_DEPTH_CUE_START_M = 18 m` takes over, producing an unnatural dark moat; (b) [QuestStage.ts](file:///private/tmp/mouthlife-quest/src/quest/stage/QuestStage.ts#L541) still feeds `probeFacingRad` into the shared `headlamp(vWorldPos, N)` ([EnamelBiophysicsMaterial.ts](file:///private/tmp/mouthlife-quest/src/engine/render/EnamelBiophysicsMaterial.ts#L265)), creating a **second warm blob locked to the boom** that fights Astra #5's cab-heading-locked twin-lobe pool after a 90° snap turn.
+   126	- **Exact change:** In [streetShader.ts](file:///private/tmp/mouthlife-quest/src/quest/stage/streetShader.ts):
+   127	  1. At the `baseColor *= 1.0 + headlamp(vWorldPos, N);` anchor: when `uQuestStreet > 0.5 && uDetail > 0`, **apply the ~10% cool ambient darkening across the entire cab street** (outside `qsNear`, so there is never a 12 m rebound ring), suppress the old `probeFacingRad` `headlamp()` boost (`baseColor /= 1.0 + headlamp(...)` or replace inside the anchor guard while keeping the anchor line verbatim for the byte-restoration vitest), and evaluate the **cab-seat twin-lobe headlight pool (`±0.45 m` along `uCabRight`, `2.2 m` along `uCabForward`)** plus clean-enamel specular kick inside `if (qsNear > 0.0)`.
+   128	  2. At the `float ao = clamp(vVertColor.r, ...)` anchor ([EnamelBiophysicsMaterial.ts](file:///private/tmp/mouthlife-quest/src/engine/render/EnamelBiophysicsMaterial.ts#L391)): when `uQuestStreet > 0.5 && uDetail > 0`, steepen the already-baked fissure/margin/wall AO slightly (`ao = pow(ao, 1.35)`) and add one cheap low-frequency world-space macro biofilm variation (`0.92 + 0.16 * valueNoise(vWorldPos.xz * 0.42)`) on dirty cells (`plaqueMask > 0.1`) so Aurora's mint hills and Toronto's yellow plains carry readable 3D topography and organic patchiness out to the horizon.
+   129	- **Budget cost:** **0 extra stereo calls**, **0 extra stereo triangles**, ~+4 ALU ops (1 `valueNoise` tap) on cab enamel pixels only (gated by `uQuestStreet` and `cabDetail`; table/web unchanged).
+   130	- **Desk-side pixel check:** (a) On wiped and dirty enamel, measure 3 off-axis boxes (`3 m` left/right of centre) at `4 m`, `13 m`, and `20 m`: luminance must remain **monotonically non-increasing** with distance (no 12 m rebound); (b) in Astra #5's 90° snap-turn check with fixed boom, the boom direction shows `< 5` brightness lift while the new cab heading shows `≥ 30` twin-lobe lift; (c) in [g2-aurora.png](file:///private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/g2/g2-aurora.png)'s hill pose, local luminance standard deviation across the green hill increases `≥ 35%` vs G2 with mean hue within `10°`.
+   131	
+   132	---
+   133	
+   134	### Summary Budget Impact (vs. Hard Cap: ≤ 120 Stereo Calls / ≤ 250k Stereo Triangles)
+   135	
+   136	| Item | Stereo Calls Delta (vs. G3 brief) | Stereo Triangles Delta | Key Risk / Note |
+   137	| --- | ---: | ---: | --- |
+   138	| 1. Feathered `bristleArcMesh` + collar yoke + tapered tufts | `0` | `+336` | Keep exact `RingGeometry` for `SWEEP_FAN_REACH` |
+   139	| 2. Lower binnacle struts + un-overlap Goal/Gauge cards | `0` | `+24` | Re-verify lean clearance in both eyes |
+   140	| 3. Skyline skirt + pushback + Aurora thin depth + drop 2D `@prop` + translucent tinted haze | `0` | `−200` to `+180` | Keeps foot-step gate `< 60` without opaque cyan shelf |
+   141	| 4. Fix near-gum zebra ripples & specular blowout | `0` | `0` | Keeps G2.4 near-detail (`≥ 6`) & far-shimmer (`< 8`) gates |
+   142	| 5. Height-sink far mounds (remove `discard`) + cab entity `uDepthCue` | `0` | `0` | Restores Adreno Early-Z on 256 mound instances |
+   143	| 6. Sky aurora rays + IGN dither + horizon star fade + lunar corona & 1-moon rule | `0` | `0` | Shift moon azimuth `24° → 36°` off CN Tower |
+   144	| 7. Colour livery & un-buried chevrons + two-tone gloves + pillar joints + star core | `0` | `+460` | Keep `LIVERY_UV.neutral` white for other gloss parts |
+   145	| 8. G3 brief: unify five-point star draws + merge static street props | **`−4` to `−6`** | `0` | Prevents 122-call overrun; lands G3 at `114–116` calls |
+   146	| 9. G3.1 brief: fix 12 m rebound + kill boom headlamp + mid-field macro AO/mottle | `0` | `0` | Anchor-restoration vitest stays byte-exact |
+   147	| **Combined delta vs. current G3 brief** | **`−4` to `−6` calls** | **`~+620` to `+1,000` tris** | **All poses stay ≤ 116 stereo calls & well under 250k tris** |
+     1	# G2 fix round 2 re-review (739d94a..6319cff, 6 commits) - Sonnet
+     2	
+     3	## Verdict: APPROVE (no must-fix; two should-fix, a few nits)
+     4	
+     5	Read-only review. I ran only vitest on questShaderSmoothstep, questPrewarm and questSkyGlow: 20/20 pass. I did not run the smoke. The "0 first-use links after prewarm" proof is the smoke's prewarmRound (smoke.mjs ~6836), which needs your QA gate result.
+     6	
+     7	## compileAndWait (prewarm.ts:94-108), against three r174 WebGLRenderer.compileAsync (1039-1097)
+     8	
+     9	- Same waiting semantics. `renderer.compile()` is synchronous and returns the same material Set. In getProgram, `materialProperties.currentProgram` is set unconditionally (WebGLRenderer.js:1746), so every material in the set has a program straight after compile(). The poll then calls `program.isReady()` on each, the same call three makes. With KHR_parallel_shader_compile, isReady is `getProgramParameter(COMPLETION_STATUS_KHR)`, so it waits for the real link. Without the extension, `programReady` is true from construction (WebGLProgram.js:1044), so isReady is true at once. That is also what three's code reaches, because its 10 ms "give them a chance" timeout only delays a check that is always true. Dropping that delay costs nothing: no link is skipped, and a first-use stall in that case was always possible.
+    10	- A material with no program is skipped. After compile() the only way a set member has no `currentProgram` is dispose(): `properties.remove` drops its state, so `get()` returns a fresh `{}`. A material that merely has not got a program yet cannot exist at the first poll, because compile() is synchronous and sets it. A disposed material has nothing to wait for. The test "disposed meanwhile (gone: {})" would throw in the old code and passes now.
+    11	- Stale stop. `!current()` resolves the wait while some programs may still be linking. `current` is `gen === run.gen && stage.city === city && !contextLost` (main.ts:1052). It goes false when the city is replaced, the context is lost, or a newer prewarm gen is issued.
+    12	  - After a city change, the old city's scene is gone, and nothing of it is drawn.
+    13	  - After a gen bump for the same city (for example an XR session starting), the newer job calls compile() on the same materials. That is a program-cache hit, so it polls the very same programs. Nothing is left that first use must link.
+    14	  - `prewarm()` returns 'stale' before any texture upload, and the `finally` still disposes the stand-ins. Nothing half-done.
+    15	- Timers. The loop is self-rescheduling and ends on empty set or stale. After a city dispose the next 10 ms poll sees `current()` false (or the program missing) and resolves, so no timer outlives that. Same as three, there is no cancel on a lost context with a never-ready program: `current()` includes `!contextLost`, so that one is covered too.
+    16	- The `current` argument is not checked before the first poll, only after it. Harmless.
+    17	- Public type `PrewarmRenderer` (adds `properties`, `compile`) is satisfied by the real renderer in main.ts:1054. tsc is claimed clean.
+    18	- Verdict on the out-of-brief change: justified (it fixes a real page error) and does not weaken the proof. Keep it.
+    19	
+    20	## Should fix
+    21	
+    22	1. Glow-edge margin is thin and unexplained. After: every one of the 38 columns in both eyes reads 0->5 at the bright level (limit 6, before 0->3). It is deterministic (pinned clock, software GL, identical per column), so it is not noise riding. But the trim claims to cut only where the glow adds under 1 level, and the new hard top edge measures 5 on a summed 3-channel step (verticalStep sums |dR|+|dG|+|dB|). Most likely the hard cut puts 1-2 levels in each of three channels into one row, where the old feather spread it over rows. Either that is the explanation, or the sRGB model in `screenLevels` differs from the shader (the dial can be above 1, `brightestAt` assumes 1). Fix: add one line to the GLOW_EDGE_STEP comment (smoke.mjs:4910) saying the bright step is 5 by the summed-channel metric (trim hard edge), so the next change sees why 6 is close; or raise the limit to 8 with that note; or lower `GLOW_TRIM_LEVEL` to 0.5 and re-measure (should bring it back to about 3).
+    23	2. The "pictures unchanged" claim: before/after pictures differ in 103848 vs 102955 px between dark and bright, which is fine, but the brief asked for a before/after picture diff. I only see the two pairs in S/g2/r2/pictures; I see no diff number in the logs. State the max per-pixel difference (should be 1-2 levels) in fill.log's round note.
+    24	
+    25	## Nits
+    26	
+    27	- skyGlow.ts brightestAt/lerpCorner allocate in a 0.01-step loop (up to 600 steps x triangles x 3). It stops at the first bright row, so it is small, and it runs once at city build. Fine; a one-line comment saying so is enough.
+    28	- questShaderSmoothstep.test.ts UNDECIDED: the CabShell reason ("uOuterTan = tan(min(88, inner+18)), inner <= 80") is asserted only by the string, not checked. Add an `expect` on the exported constants if they are exported; otherwise leave.
+    29	- The test is genuine: a new literal reversed pair fails (checked the scanner on made-up lines); a swapped non-literal pair changes its key and fails "unknown"; unparseable calls fail. Strings-only reading means a smoothstep built by string concatenation across two literals fails parse (good, loud). Dedupe by key means a second identical undecided call passes without a new look; acceptable.
+    30	- Glow triangles went 18 -> 21 (the clip splits triangles). The fill ceiling 41.3/47.6% vs measured 35.92/41.37% is 15% headroom as asked. The saving is only 0.6-0.9 points, so the trim barely moves the fill; the log note says that honestly. Say so in the commit body if not already.
+    31	
+    32	## Checked, fine
+    33	
+    34	- Three fixed smoothsteps are exactly `1.0 - smoothstep(low, high, x)` with the same pair swapped: skyGlow.ts:68, cabSky.ts:93, madeWorld.ts:86. madeWorld is outside src/quest/stage but inside src/quest.
+    35	- World bake: `updateWorldMatrix(true,true)` on the skyline group, `fromWorld = inverse(parent.matrixWorld)` (identity when no parent), `toGlow = fromWorld * mesh.matrixWorld`. The glow mesh sits in `stage.group` beside the skyline group (QuestStage.ts:331-336), which is the same frame as the skyline group's parent, so the bake lands exactly where the meshes stood. The test with a moved, rotated, scaled parent and a moved group covers it.
+    36	- The trim keeps each kept vertex's colour and `tops` (the district's own top), so the feather is unchanged for kept pixels; clipUnder keeps winding and interpolates colours linearly along cut edges, which equals the rasterised original.
+    37	- Beacon core gate now requires `b.coreLeftOut.share < 1`; prints both pixels. Trough log prints max depth, tie count and over-3 count. Both as claimed.
+    38	- No new test-only names in src; `GLOW_TRIM_LEVEL` is a shipping constant. Nothing changed outside src/quest, scripts/quest, tests.
+36:- The brief gives 98–112 calls and 145–173k triangles. The last smoke log I can see
+37:  (`q3b/smoke-cab-15.log:107-110`) prints 98–112 calls and **217k–274k** stereo triangles, three of
+38:  four poses over 250k. Whichever is current, triangles are the tight number, not calls. Every item
+40:- Calls: about 8–22 spare. The three sprints together add **+9 calls** in the cab (table below).
+51:- No post-processing pass. Halos are small additive quads; "bloom" is never a full-screen blur.
+81:  pose exceeds 250k stereo triangles or 120 calls (today it only prints a note, `smoke.mjs:4158`).
+124:- **Cost:** 0 calls, 0 triangles, fill slightly *down*. Three 128² textures.
+144:    That *frees* about 10 calls a frame, which pays for the rest of the plan.
+151:- **Cost:** about +1,200 triangles per eye; calls net −10 (16 parts → 3 merged + boom + collar).
+164:  - Budget: cab draw calls at "parked at spawn" ≤ the previous run's count minus 6.
+169:  - Two round headlamp housings on the nose with bright lenses; each lens has a soft round halo.
+176:  The star is the shared `fivePointStar()` shape, extruded 8 mm. Halos are **one instanced draw** of
+182:- **Cost:** +2 calls (emissive lenses merged into one mesh, halos one instanced draw), ~600
+194:  - Halo size guard: each halo's projected radius ≤ 4° (a number from the hook), so nobody later
+207:- **Cost:** +2 calls (two moving groups, each one merged mesh), ~900 triangles per eye.
+215:**G1 totals (cab):** calls about **−6 net** (−10 merge, +2 lamps, +2 controls), triangles about
+216:+2.7k per eye, minus the G1.0 reclaim. No new fill beyond six small halo quads.
+287:  are instances in the **same halo batch as G1.4** (world-space instances added to it), so no new
+290:- **Cost:** +2 calls (beams, flyer), ~150 triangles. Fill: beams are thin (under 2° wide), additive,
+304:  glint (`CartridgeMeshBuilder.ts:60-64, 96-99`); beyond about 8 m that noise is smaller than a
+309:  - fade the stipple amplitude and the 140-power glint to zero between 6 m and 14 m from the eye;
+312:  Anchors: `vec3 sp = vWorldPos * 9.5;` and `float glint = uDetail > 0 ? …`. A vitest fails if
+314:- **Cost:** 0 calls, 0 triangles. Fill: one extra noise within 6 m only; the far field gets
+315:  *cheaper* (glint and second noise skipped). Gum covers little of the view.
+324:**G2 totals:** +4 calls, about +250 triangles per eye, one flagged blended band (haze, ~4% of an
+348:  cab frame (they join the G1.4 halo material; +0 or +1 call).
+349:- **Cost:** 0–1 calls. Fill: about +6 instructions on near enamel pixels only. **Flag:** this touches
+374:  - **horizon ring for a no-art city:** 16 simple pylons with beacons on the far gum ridge, so
+375:    `q3b-no-art-city-from-cab.png` gets a far layer and a north marker (one taller, gold pylon).
+384:  Kerb-lamp bulbs and gate stars are instances in the shared halo batch.
+385:- **Cost:** +5 calls, at most 160 × 250 = 40k triangles per eye worst case; target **≤ 12k per eye**
+394:    props; the no-art city gets its 16 pylons with exactly one gold.
+399:  - Budget: every pose ≤ 120 calls and ≤ 250k stereo triangles (the hard check from G1.0).
+421:- **What changes:** when a mound pops or a patch goes clean, three or four **five-point** star glints
+431:- **Files:** `src/quest/stage/cleanGlints.ts` (new), `bursts.ts`, `QuestStage.ts`, tests.
+433:  clock 0.1 s after a mound pop; the hook lists ≥ 3 live glints at the popped cell, and their
+434:  projected boxes have max change ≥ 120 against the same frame with the `glints` layer hidden.
+435:  0.6 s later the hook lists 0. Vitest: the glint geometry has 10 outline vertices.
+437:**G3 totals:** +7 to +8 calls, about +13k triangles per eye worst case at the prop cap, two flagged
+438:blended items (motes, glints), one flagged shader item (light pool).
+444:| Sprint | Calls (per eye) | Triangles (per eye) | Blended fill added |
+447:| G1 cab | −6 net | +2.7k | 6 halo quads, < 1% |
+449:| G3 street | +7 to +8 | +13k at cap | motes < 0.5%, glints tiny; pool is in-shader |
+453:Stereo calls today are 98–112, so at face value the worst pose ("facing the skyline", 112) lands at
+466:3. **Halo batch** (G1.4, G2.3, G3.2 bulbs): many small additive quads. Guard: each ≤ 4°, total
+beams-beacons-52fc96f.log
+beams-beacons-fix.log
+before
+budget.log
+extra
+fill.log
+g2-aurora.png
+g2-gum-far.png
+g2-no-art-city.png
+g2-sky-up.png
+g2-table-after-y.png
+g2-tokyo-landmark.png
+g2-toronto-north.png
+logs
+logs-g2shots-fix.log
+qa-fix-builds.sh
+qa-fix.sh
+qa-fix2
+qa-fix2.sh
+qa.sh
+r1
+r2
+trough-52fc96f.log
+trough-fix.log
+
+exec
+/bin/zsh -lc "nl -ba src/quest/stage/mounds.ts | sed -n '12,62p;125,153p;176,256p;328,407p'; rg -n -i 'mound.*(fade|dither|far)|far.*mound|budgetRows|closest haze|skyline.*calls' tests/quest* scripts/quest/smoke.mjs | head -95" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+    12	import * as THREE from 'three';
+    13	import { CELL_SIZE, CLEAN_THRESHOLD } from '../../config/gameConfig';
+    14	import { ORAL_LIGHTING_GLSL } from '../../engine/render/OralLighting';
+    15	
+    16	/** At most this many mounds are drawn. */
+    17	export const MOUND_CAP = 256;
+    18	/** Only within this far of the eye (metres). */
+    19	export const MOUND_RADIUS_M = 12;
+    20	/** Mound sites are this many grid cells apart (4 cells: one metre). */
+    21	export const MOUND_SPACING_CELLS = 4;
+    22	/** A site starts to show a mound at this plaque density... */
+    23	export const MOUND_MIN_DENSITY = 0.4;
+    24	/** ...and a shown mound stays (shrinking) until its cell is clean (the sim's clean threshold). */
+    25	export const MOUND_CLEAN_DENSITY = CLEAN_THRESHOLD;
+    26	
+    27	/** The plaque grid as the mounds read it (a WorldSession's grid satisfies it). */
+    28	export interface MoundGrid {
+    29	  readonly gridW: number;
+    30	  readonly gridH: number;
+    31	  readonly density: ArrayLike<number>;
+    32	  /** Encoded RGBA of each cell; alpha 0 marks a cell that is not part of the paintable surface. */
+    33	  readonly rgbaBuffer: ArrayLike<number>;
+    34	}
+    35	
+    36	export interface MoundSite {
+    37	  /** The grid cell under the site (its id). */
+    38	  cell: number;
+    39	  x: number;
+    40	  z: number;
+    41	  density: number;
+    42	}
+    43	
+    44	/** A small, stable hash in [0, 1) for a lattice point. */
+    45	function hash01(a: number, b: number, salt: number): number {
+    46	  let h = Math.imul(a * 374761393 + b * 668265263 + salt * 2246822519, 1274126177) >>> 0;
+    47	  h = Math.imul(h ^ (h >>> 13), 1103515245) >>> 0;
+    48	  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+    49	}
+    50	
+    51	/** The world point of the lattice site (i, j): its block's middle, jittered up to ±0.35 m. */
+    52	export function moundSitePoint(i: number, j: number, out: { x: number; z: number } = { x: 0, z: 0 }): { x: number; z: number } {
+    53	  const block = MOUND_SPACING_CELLS * CELL_SIZE;
+    54	  out.x = (i + 0.5) * block + (hash01(i, j, 1) - 0.5) * 0.7;
+    55	  out.z = (j + 0.5) * block + (hash01(i, j, 2) - 0.5) * 0.7;
+    56	  return out;
+    57	}
+    58	const sitePoint = { x: 0, z: 0 };
+    59	
+    60	let sortEyeX = 0;
+    61	let sortEyeZ = 0;
+    62	const nearerFirst = (a: MoundSite, b: MoundSite) => (a.x - sortEyeX) ** 2 + (a.z - sortEyeZ) ** 2 - ((b.x - sortEyeX) ** 2 + (b.z - sortEyeZ) ** 2);
+   125	  grid: MoundGrid,
+   126	  shownBefore: ReadonlyMap<number, { x: number; z: number }>,
+   127	  eye: { x: number; z: number },
+   128	  radius: number,
+   129	  out: { cell: number; x: number; z: number }[] = [],
+   130	  pool: { cell: number; x: number; z: number }[] = [],
+   131	): { cell: number; x: number; z: number }[] {
+   132	  out.length = 0;
+   133	  const r2 = radius * radius;
+   134	  shownBefore.forEach((p, cell) => {
+   135	    if ((p.x - eye.x) ** 2 + (p.z - eye.z) ** 2 > r2) return;
+   136	    if (grid.density[cell] >= MOUND_CLEAN_DENSITY) return;
+   137	    const pop = pool[out.length] ?? (pool[out.length] = { cell: 0, x: 0, z: 0 });
+   138	    pop.cell = cell;
+   139	    pop.x = p.x;
+   140	    pop.z = p.z;
+   141	    out.push(pop);
+   142	  });
+   143	  return out;
+   144	}
+   145	
+   146	/**
+   147	 * A mound's footprint radius and height (metres) for a cell's density: low lumps, about two thirds as
+   148	 * tall as wide. Written into `out`, which is required: the frame passes its own scratch object, so
+   149	 * nothing is allocated per mound.
+   150	 */
+   151	export function moundSize(density: number, out: { radius: number; height: number }): { radius: number; height: number } {
+   152	  const t = Math.max(0, Math.min(1, density));
+   153	  out.radius = 0.1 + 0.12 * t;
+   176	  out.fade = 1 - smooth01(edgeM - MOUND_FADE_IN_M, edgeM, distM);
+   177	  out.scale = near * smooth01(MOUND_NEAR_FADE_M.hidden, MOUND_NEAR_FADE_M.full, distM);
+   178	  return out;
+   179	}
+   180	
+   181	/** What update() hands back at the table: always this one empty list. */
+   182	const NO_POPS: { cell: number; x: number; z: number }[] = [];
+   183	
+   184	/**
+   185	 * A unit lump: a smooth bell (height 1, foot radius 1) whose foot meets the ground tangentially, so it
+   186	 * reads as film heaped up rather than a disc laid on top. Its normals come from the true profile.
+   187	 */
+   188	function lumpGeometry(): THREE.LatheGeometry {
+   189	  // G1.0: 10 segments round and 4 profile points, 60 triangles a mound (it was 18 x 10, 324). Up to 256
+   190	  // are drawn per eye, most of them a few pixels high; the profile keeps the same low dome,
+   191	  // (1 - r²)² high at radius r, sampled where it bends.
+   192	  const pts = [1, 0.72, 0.38, 0].map((r) => new THREE.Vector2(Math.max(r, 0.0001), (1 - r * r) ** 2));
+   193	  return new THREE.LatheGeometry(pts, 10);
+   194	}
+   195	
+   196	/** The enamel uniforms the mounds share (the same objects, so the city's palette, light and dye reach them). */
+   197	const SHARED_UNIFORMS = ['uPellicleColor', 'uBiofilmColor', 'uEnamelBase', 'uDiveLook', 'uDepthCue', 'uHeadlamp', 'uDetail', 'uMotionTime', 'uSunShadowMap', 'uSunShadowMatrix', 'uSunShadow', 'uDiscloseOrigin', 'uDiscloseRadius', 'uDiscloseStrength'] as const;
+   198	
+   199	const MOUND_VERT = /* glsl */ `
+   200	  attribute vec3 aMound; // density, fade, tint
+   201	  varying vec3 vWorldPos;
+   202	  varying vec3 vNormalW;
+   203	  varying vec3 vMound;
+   204	  void main() {
+   205	    mat4 m = modelMatrix * instanceMatrix;
+   206	    vec4 wp = m * vec4(position, 1.0);
+   207	    // The normal through the inverse transpose of the instance's rotation and non-uniform scale.
+   208	    mat3 m3 = mat3(m);
+   209	    vec3 s2 = vec3(dot(m3[0], m3[0]), dot(m3[1], m3[1]), dot(m3[2], m3[2]));
+   210	    vNormalW = normalize(m3 * (normal / max(s2, vec3(1e-8))));
+   211	    vWorldPos = wp.xyz;
+   212	    vMound = aMound;
+   213	    gl_Position = projectionMatrix * viewMatrix * wp;
+   214	  }
+   215	`;
+   216	
+   217	// The enamel's own plaque shading (EnamelBiophysicsMaterial.ts: the film's albedo, coverage and lit
+   218	// terms, its dull sheen, the depth cue, the disclosing dye and the film tone), on the lump's own normal:
+   219	// a lump's top matches the film round it, its sunward side is brighter and its far side darker.
+   220	const MOUND_FRAG = /* glsl */ `
+   221	  uniform vec3 uPellicleColor;
+   222	  uniform vec3 uBiofilmColor;
+   223	  uniform vec3 uEnamelBase;
+   224	  uniform vec2 uDiscloseOrigin;
+   225	  uniform float uDiscloseRadius;
+   226	  uniform float uDiscloseStrength;
+   227	  ${ORAL_LIGHTING_GLSL}
+   228	  varying vec3 vWorldPos;
+   229	  varying vec3 vNormalW;
+   230	  varying vec3 vMound;
+   231	  float moundDither(vec2 p) {
+   232	    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+   233	  }
+   234	  void main() {
+   235	    float fade = vMound.y;
+   236	    if (fade < 0.999 && fade <= moundDither(gl_FragCoord.xy)) discard;
+   237	    float density = vMound.x;
+   238	    vec3 N = safeUnit(vNormalW);
+   239	    vec3 V = safeUnit(cameraPosition - vWorldPos);
+   240	    vec3 L1 = keyLightDir(normalize(vec3(0.36, 0.86, 0.35)));
+   241	    vec3 L2 = fillLightDir(normalize(vec3(-0.48, 0.62, -0.62)));
+   242	    float NdotL1 = max(dot(N, L1), 0.0);
+   243	    float wrapDiff = max(0.0, (dot(N, L1) + 0.45) / 1.45);
+   244	    float fillDiff = max(0.0, (dot(N, L2) + 0.35) / 1.35) * 0.42;
+   245	    if (uDiveLook > 0.5) fillDiff *= 1.0 + 0.9 * (1.0 - wrapDiff);
+   246	    vec3 cleanEnamel = uEnamelBase * (0.34 + 0.6 * wrapDiff + fillDiff * 0.9);
+   247	    if (uDiveLook > 0.5) cleanEnamel *= 0.84;
+   248	    float matureBiofilm = smoothstep(0.52, 0.84, density);
+   249	    float plaqueMask = mix(0.68, 0.98, smoothstep(0.18, 0.72, density));
+   250	    vec3 slimeAlbedo = mix(uPellicleColor, uBiofilmColor * 0.84, matureBiofilm) * vMound.z;
+   251	    vec3 plaqueLit = slimeAlbedo * (0.34 + 0.62 * NdotL1 + 0.20 * fillDiff
+   252	      + uDiveLook * (0.07 + 0.3 * fillDiff * (1.0 - wrapDiff)));
+   253	    vec3 c = mix(cleanEnamel, plaqueLit, plaqueMask);
+   254	    c += vec3(0.94, 0.99, 1.0) * pow(max(dot(N, safeUnit(L1 + V)), 0.0), 9.0) * 0.14;
+   255	    c = attenuateOralLight(c, vWorldPos);
+   256	    if (uDiscloseStrength > 0.001) {
+   328	    this.mesh.count = 0;
+   329	    this.mesh.visible = false;
+   330	    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+   331	    // The bounding sphere is recomputed whenever the instances change (update()), so culling is right
+   332	    // without anything else refreshing it.
+   333	    this.mesh.frustumCulled = true;
+   334	  }
+   335	
+   336	  /**
+   337	   * A new city: the mounds take its enamel's palette, light, depth cue and dye uniforms (the same
+   338	   * objects, so every change to them reaches the mounds as it reaches the street round them).
+   339	   */
+   340	  mount(enamelUniforms: Record<string, THREE.IUniform>): void {
+   341	    for (const k of SHARED_UNIFORMS) if (enamelUniforms[k]) this.material.uniforms[k] = enamelUniforms[k];
+   342	    // three.js keeps the uniform objects it bound with the compiled program: a new version rebinds them.
+   343	    this.material.needsUpdate = true;
+   344	    this.reset();
+   345	  }
+   346	
+   347	  /** Forgets every shown mound without a pop (a new city or run). */
+   348	  reset(): void {
+   349	    this.shown.clear();
+   350	    this.spare.clear();
+   351	    this.shownCells.clear();
+   352	    this.mesh.count = 0;
+   353	  }
+   354	
+   355	  /** The mounds now drawn (cell and position, cartridge units). */
+   356	  get drawn(): { cell: number; x: number; z: number }[] {
+   357	    return [...this.shown].map(([cell, p]) => ({ cell, x: p.x, z: p.z }));
+   358	  }
+   359	
+   360	  /**
+   361	   * One frame: the pops (cells scrubbed clean while shown) are returned for the caller to burst. It
+   362	   * allocates nothing: the sites, pops, maps and per-mound scratch are reused, the list returned is the
+   363	   * pooled pop list (or, at the table, one shared empty list), and each mound's distance is measured once.
+   364	   */
+   365	  update(f: MoundFrame): { cell: number; x: number; z: number }[] {
+   366	    if (!f.inCab) {
+   367	      this.mesh.visible = false;
+   368	      if (this.shown.size > 0) this.reset();
+   369	      return NO_POPS;
+   370	    }
+   371	    const radius = MOUND_RADIUS_M / f.metresPerUnit;
+   372	    const pops = moundPops(f.grid, this.shown, f.eye, radius, this.pops, this.popPool);
+   373	    const sites = selectMounds(f.grid, f.eye, radius, this.shownCells, MOUND_CAP, this.sites, this.sitePool);
+   374	    const next = this.spare;
+   375	    next.clear();
+   376	    this.shownCells.clear();
+   377	    const scale = 1 / f.metresPerUnit;
+   378	    // The outer edge the mounds fade in toward: 12 m, or the farthest one kept where the cap stops short.
+   379	    let edgeM = MOUND_RADIUS_M;
+   380	    if (sites.length >= MOUND_CAP) {
+   381	      // The farthest kept mound, by squared distance (one square root, after the loop).
+   382	      let far2 = 0;
+   383	      for (let i = 0; i < sites.length; i++) {
+   384	        const dx = sites[i].x - f.eye.x;
+   385	        const dz = sites[i].z - f.eye.z;
+   386	        far2 = Math.max(far2, dx * dx + dz * dz);
+   387	      }
+   388	      edgeM = Math.min(edgeM, Math.sqrt(far2) * f.metresPerUnit);
+   389	    }
+   390	    const look = this.look.array as Float32Array;
+   391	    const size = this.size;
+   392	    const lk = this.lookNow;
+   393	    for (let i = 0; i < sites.length; i++) {
+   394	      const s = sites[i];
+   395	      moundSize(s.density, size);
+   396	      moundLook(Math.hypot(s.x - f.eye.x, s.z - f.eye.z) * f.metresPerUnit, edgeM, lk);
+   397	      const fade = lk.fade;
+   398	      const k = lk.scale * scale;
+   399	      this.dummy.position.set(s.x, f.terrainY(s.x, s.z) - 0.01 * scale, s.z);
+   400	      this.dummy.rotation.set(0, (s.cell % 7) * 0.9, 0);
+   401	      this.dummy.scale.set(size.radius * k * (1 + (s.cell % 3) * 0.12), size.height * k, size.radius * k);
+   402	      this.dummy.updateMatrix();
+   403	      this.mesh.setMatrixAt(i, this.dummy.matrix);
+   404	      // The film's own grain averages 0.95 of its albedo (0.78 + 0.34 x mean noise); each lump varies about it.
+   405	      look[i * 3] = s.density;
+   406	      look[i * 3 + 1] = fade;
+   407	      look[i * 3 + 2] = 0.9 + (s.cell % 5) * 0.025;
+tests/questMounds.test.ts:6:  MOUND_FADE_IN_M,
+tests/questMounds.test.ts:119:    // At the cap: nearer dirt pushes far mounds out; they go without a pop.
+tests/questMounds.test.ts:245:    const edge = drawn.length >= MOUND_CAP ? Math.min(MOUND_RADIUS_M, far) : MOUND_RADIUS_M;
+tests/questMounds.test.ts:282:    expect(MOUND_FADE_IN_M).toBeGreaterThanOrEqual(1);
+tests/questMounds.test.ts:283:    expect(MOUND_FADE_IN_M).toBeLessThanOrEqual(2);
+tests/questMounds.test.ts:284:    expect(moundLook(12, 12, lookOut()).fade).toBe(0);
+tests/questMounds.test.ts:285:    expect(moundLook(12 - MOUND_FADE_IN_M, 12, lookOut()).fade).toBe(1);
+tests/questMounds.test.ts:289:      const f = moundLook(d, 12, lookOut()).fade;
+tests/questMounds.test.ts:295:    expect(moundLook(9, 9, lookOut()).fade).toBe(0);
+tests/questMounds.test.ts:296:    expect(moundLook(7.4, 9, lookOut()).fade).toBe(1);
+tests/questMounds.test.ts:301:    expect(moundLook(1.1, 12, lookOut()).fade).toBe(1);
+tests/questMounds.test.ts:311:  it('writes each mound’s density and fade, fading in toward the cap’s edge on solid film', () => {
+tests/questMounds.test.ts:319:    // Solid film: the cap stops at about 9 m, and the farthest mounds kept are faded right out.
+scripts/quest/smoke.mjs:1686:  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth|placeCab|setComfort|cabToWorld|refFromCartridge|lastFlossAim|xrFirstHit|skylineLightPoints|eyeLog|lastShown|pinVisualClock|hideOverlay|drawnEyes|arrivalCount|arrivals|capMm|cjkMm|inkRows|graphicsSettings|setStreetPatch|moundState|burstsNear|closeUpState|tuftPoints|germSpots|placeGerm|cabSkylineLights|cabSkylineBlocks|cullingState|forceNoCulling|drawBudget|hideLayer|liveSparks|soloSpark|entitySpots|sparkNearFade|hideTuft|prewarmState|readMsaa|xrMsaa|programOwners|cabPaint|cabLivery|cabBezel|lampState|lampFlash|setSurge|haloFootprint|cabLamps|cabHalos|controlState|controlPoints|cabControls|xrLineHits|sparkSlot|bristleFieldPoints|binnacleStrutAxes|setGumPatch|gumSurface|ridgeSurface|cabSkyDome|cabSkyStars|cabSkyArt|cabSkyState|cabSkyStarList|oldSkyInCab|skyHaze|hazeState|setSkyDials|skyBeacons|skyBeams|skyRibbon|skyLifeState|testLayers|beaconsOff|beaconState|gumBed|gumMeshes|starSizesDeg|\bbeams\b|districtGlow|skyGlowState/;
+scripts/quest/smoke.mjs:2834:const budgetRows = [];
+scripts/quest/smoke.mjs:4191:  budgetRows.push({ pose, ...b, mounds: m });
+scripts/quest/smoke.mjs:4247:  console.log(`      (${label}: ${budgetRows.length} budget rows read, pinned)`);
+scripts/quest/smoke.mjs:7244:  if (budgetRows.length) {
+scripts/quest/smoke.mjs:7248:    for (const b of budgetRows) {
+scripts/quest/smoke.mjs:7269:      const seen = expected.map((p) => budgetRows.find((b) => b.pose === p));
+scripts/quest/smoke.mjs:7270:      check(`budget: all ${expected.length} pinned rows read (${expected.join(', ')})`, seen.every(Boolean), `${budgetRows.length} rows`);
+scripts/quest/smoke.mjs:7272:    for (const b of budgetRows) {
+scripts/quest/smoke.mjs:7275:    if (!expected.length && !budgetRows.length) console.log(`(budget: --only ${ONLY} reads no budget rows; none expected)`);
+
+exec
+/bin/zsh -lc 'd=/private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad; tail -20 "$d/g2/budget.log"; tail -13 "$d/g2/fill.log"; ls -R "$d/g2/r2/pictures" | head -50; sed -n '"'340,388p' \""'$d/vr-r3/graphics-sprints-fable.md"; rg -n '"'headlamp\\(|uGlobalSmoothnessOverride|uDetail' src/engine/render/EnamelBiophysicsMaterial.ts; rg -n 'uQuestStreet|cabDetail|probeFacingRad' src/quest/stage/QuestStage.ts; rg -n 'halo|Halo' src/quest/cockpit/cabLamps.ts | tail -30; nl -ba tests/questShaderSmoothstep.test.ts | sed -n '118,160p'" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+MouthLife for Quest smoke (dev server): http://127.0.0.1:64222/quest.html
+      (budget: 5 budget rows read, pinned)
+Draw budget, Toronto cab (stereo: both eyes in one frame; per eye: half of that; programs: renderer-wide):
+  parked at spawn        stereo: calls   88  triangles  139842  |  per eye: calls   44  triangles   69921  |  programs 42  |  mounds 256
+  driving at Full        stereo: calls   90  triangles  139846  |  per eye: calls   45  triangles   69923  |  programs 42  |  mounds 256
+  a disclose with foam   stereo: calls   96  triangles  147282  |  per eye: calls   48  triangles   73641  |  programs 42  |  mounds 256
+  facing the skyline     stereo: calls  102  triangles  147522  |  per eye: calls   51  triangles   73761  |  programs 42  |  mounds 256
+  closest to the haze    stereo: calls   94  triangles  141186  |  per eye: calls   47  triangles   70593  |  programs 42  |  mounds 205
+MouthLife for Quest smoke (dev server): http://127.0.0.1:64246/quest.html
+G2 fill ledger, Toronto cab, left eye (shares of the eye; the emulator's eye is 960 x 600 px at 5.2 px/deg):
+  up     stars  401/1200 sprites 0.28% (at 20 px/deg 0.04%) | art 13 quads 0.45% | halos 6 lamps 0.15% + 6 beacons 0.11% | beams 2 quads 1.31% | haze 0.00% | district glow 21 triangles 35.92% | total 38.21%
+  north  stars  291/1200 sprites 0.20% (at 20 px/deg 0.03%) | art 13 quads 0.64% | halos 6 lamps 0.28% + 6 beacons 0.13% | beams 2 quads 2.92% | haze 4.35% | district glow 21 triangles 41.37% | total 49.90%
+(budget: --only fill reads no budget rows; none expected)
+(fix round 2 at 6319cff: district glow trimmed 36.56% -> 35.92% up, 42.25% -> 41.37% north; ceiling 41.3% / 47.6%)
+after2-g2-glow-edge-bright.png
+after2-g2-trough-Toronto-north-bright.png
+before-g2-glow-edge-bright.png
+before-g2-trough-Toronto-north-bright.png
+- **Technique:** the enamel shader already has a headlamp term driven by `uHeadlamp`
+  (`QuestStage.ts:477-484`, `tableLook.ts:39`). In the cab, add one more street anchor patch
+  (`streetShader.ts`; anchor `baseColor *= 1.0 + headlamp(vWorldPos, N);`, `EnamelBiophysicsMaterial.ts:265`, the only `headlamp(` call there; the vitest keeps it unique) that
+  multiplies the lamp's contribution by a soft oval mask centred 2.2 m ahead of the seat along the
+  cab's heading and tints it warm; gated by `uQuestStreet` and by the existing `qsNear` distance
+  test so the far field is untouched. **No decal quad and no extra pass**: the pool is a few
+  instructions inside pixels that are shaded anyway.
+  Cones: two thin additive quads from each lens toward the pool, vertex alpha fading to 0, in the
+  cab frame (they join the G1.4 halo material; +0 or +1 call).
+- **Cost:** 0–1 calls. Fill: about +6 instructions on near enamel pixels only. **Flag:** this touches
+  the costliest shader. It must sit inside the existing `if (qsNear > 0.0)` block, add no texture
+  read and no loop. If the Q4 headset day shows the enamel is the bottleneck, this is the first
+  thing to switch off (it is behind `cabDetail`, 0 disables it).
+- **Files:** `src/quest/stage/streetShader.ts`, `QuestStage.ts` (two uniforms: pool centre and cab
+  forward), `src/quest/cockpit/cabLamps.ts`, `tests/questStreet.test.ts`.
+- **Checks:** pinned parked frame on clean enamel (use the existing wipe hook used for
+  `plaque-*-wiped`): the box 2.2 m ahead must be **≥ 25 brighter (summed channels) than boxes at the
+  same distance 3 m to each side**, and the difference drops under 5 with `streetDetail` off
+  (`QuestStage.ts:138`). Turn the cab 90° (snap turn ×3): the bright box follows the cab heading,
+  not the boom. The anchor-restoration test (`questStreet.test.ts`) still gives the shared source
+  back byte for byte.
+
+### G3.2 Street props: one instanced kit, placed by rule
+
+- **What changes:** things stand in the street. Per city, a kit of small toy-like props placed
+  deterministically on clean ground, along the gum kerbs and at district borders:
+  - **kerb lamps:** short posts with a glowing bulb every 6 m along the gum wall (they light up, post
+    by post, in a sealed district: the street-level twin of the skyline windows);
+  - **district gates:** two posts and a banner arch where the route crosses a district border,
+    banner in the district's zone-bar colour, a five-point star on the keystone once sealed;
+  - **sugar crumbs and candy bits:** cubes, a wrapped sweet, a lollipop stick lying on dirty ground
+    (they vanish with the plaque, popping through `bursts.ts` like mounds);
+  - **toothpaste blobs and bubbles:** soft striped blobs on clean ground after a scrub pass (capped
+    ring buffer of 24, fading after 20 s);
+  - **horizon ring for a no-art city:** 16 simple pylons with beacons on the far gum ridge, so
+    `q3b-no-art-city-from-cab.png` gets a far layer and a north marker (one taller, gold pylon).
+- **Technique:** one `InstancedMesh` per prop shape, at most **5 shapes**, all sharing one matcap
+  material with `instanceColor`; each geometry ≤ 250 triangles; total instances capped at 160 in
+  view range (24 m), nearest-first with hysteresis, reusing the selection code pattern in
+  `mounds.ts` (`selectMounds`, pooled sites, bounds kept true so they can be frustum-culled,
+  `QuestStage.ts:170-171`). Placement is a pure function of the cartridge (districts, walls, terrain
+  sampler) and a seed, in a new pure module, so vitest can check it without a renderer. Props never
+  stand within 1.2 m of an entity spawn, a colony ring or the route's centre line, and they have no
+  collision (they are scenery; anything on the driving line is a crumb or blob the brush clears).
+  Kerb-lamp bulbs and gate stars are instances in the shared halo batch.
+- **Cost:** +5 calls, at most 160 × 250 = 40k triangles per eye worst case; target **≤ 12k per eye**
+  by keeping typical shapes near 80 triangles (posts, cubes) and only the gate at 250. This is the
+  plan's largest triangle item; G1.0's reclaim is what pays for it. Fill: opaque, small.
+- **Files:** `src/quest/stage/streetProps.ts` (new, renderer), `src/quest/stage/propPlacement.ts`
+58:  uniform float uGlobalSmoothnessOverride;
+110:    if (uGlobalSmoothnessOverride >= 0.0) {
+113:      float fuzz = clamp((0.92 - uGlobalSmoothnessOverride) / 0.75, 0.0, 1.0);
+133:    if (uGlobalSmoothnessOverride < 0.0 && uDetail > 0) {
+155:      if (uDetail > 0) {
+185:    float mirrorBounce = uGlobalSmoothnessOverride >= 0.0
+246:    if (uDetail > 0) {
+252:    if (uGlobalSmoothnessOverride < 0.0) {
+265:    baseColor *= 1.0 + headlamp(vWorldPos, N);
+322:    float cleanSpec2 = uDetail > 0 ? pow(max(dot(N, H2), 0.0), 34.0) * 0.32 : 0.0;
+323:    float cleanSpecBounce = uGlobalSmoothnessOverride >= 0.0
+329:    float cleanSheen = uGlobalSmoothnessOverride < 0.0 ? pow(max(dot(N, H1), 0.0), 10.0) * 0.26 : 0.0;
+342:    float shimmerGate = (uGlobalSmoothnessOverride >= 0.0 ? smoothstep(0.84, 0.9, uGlobalSmoothnessOverride) : 1.0) * (1.0 - plaqueMask);
+343:    if (uDetail > 1 && shimmerGate > 0.01) {
+353:    for (int i = 0; i < 12; i += (uDetail == 0 ? 2 : 1)) {
+389:    float upY = uGlobalSmoothnessOverride >= 0.0 ? abs(N.y) : N.y;
+508:        uDetail: { value: 1 },
+526:        uGlobalSmoothnessOverride: { value: -1 },
+654:      u.uGlobalSmoothnessOverride.value = -1;
+660:    u.uGlobalSmoothnessOverride.value = params.smoothness01 ?? 0.95;
+97:  cabDetail?: number;
+474:      f.x = session.probePos.x + Math.cos(session.probeFacingRad) * 0.9;
+475:      f.z = session.probePos.z + Math.sin(session.probeFacingRad) * 0.9;
+534:    const detail = cab ? (frame.cabDetail ?? TABLE_DETAIL) : TABLE_DETAIL;
+535:    city.street.uQuestStreet.value = cab && this.streetDetail ? 1 : 0;
+541:    const lamp = headlampFor(session.probePos, session.probeY, session.probeFacingRad);
+260:  readonly halos: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+275:  private readonly haloColor = new THREE.Color();
+280:  readonly beacons: readonly BeaconHalo[] = Array.from({ length: BEACON_SLOTS }, () => ({ centre: new THREE.Vector3(), radius: 0, color: new THREE.Color() }));
+314:    const haloMaterial = new THREE.ShaderMaterial({
+323:    haloMaterial.name = 'cab-halos';
+331:    this.halos = new THREE.InstancedMesh(quad, haloMaterial, slots);
+332:    this.halos.name = 'cab-halos';
+333:    this.halos.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(slots * 3), 3);
+334:    this.halos.instanceColor.setUsage(THREE.DynamicDrawUsage);
+335:    this.halos.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+336:    this.halos.frustumCulled = false;
+345:      this.looks[name] = { color: new THREE.Color(), halo: 0 };
+349:    // The lenses' halos sit just ahead of the domes, so the domes never hide their middles.
+353:      this.looks[name].halo = 0.55;
+355:    this.group.add(this.emissive, this.halos);
+376:  setBeacons(beacons: readonly BeaconHalo[], count: number, eye: THREE.Vector3, maxDeg: number): void {
+391:  /** The lamps this frame: the star's pulse and flash, the jewels from the gauges, the halos to match. */
+408:      const r = look.halo > 0 ? this.radii[name] : 0;
+410:      this.halos.setMatrixAt(k, this.m);
+411:      this.halos.setColorAt(k, this.haloColor.copy(look.color).multiplyScalar(look.halo));
+417:      this.halos.setMatrixAt(LAMP_ORDER.length + k, this.m);
+418:      this.halos.setColorAt(LAMP_ORDER.length + k, lit ? b.color : this.haloColor.setRGB(0, 0, 0));
+421:    this.halos.instanceMatrix.needsUpdate = true;
+422:    this.halos.instanceColor!.needsUpdate = true;
+428:    const halos = {} as LampState['halos'];
+431:      halos[name] = { centre: this.centres[name].clone(), radius: this.radii[name], strength: this.looks[name].halo };
+433:    return { colors, halos, flashAtSec: this.flashAtSec, flashes: this.flashes };
+441:    this.halos.geometry.dispose();
+442:    this.halos.material.dispose();
+443:    this.halos.dispose();
+   118	const key = (c: Call) => `${c.file}: smoothstep(${c.edge0}, ${c.edge1}, …)`;
+   119	
+   120	/** The calls whose edges aren't both literals, each looked at: why its first edge is the lower. */
+   121	const UNDECIDED: Record<string, string> = {
+   122	  'src/quest/cockpit/cabLamps.ts: smoothstep(${HALO_CORE.from.toFixed(2)}, ${HALO_CORE.to.toFixed(2)}, …)': 'HALO_CORE.from < HALO_CORE.to (checked below)',
+   123	  'src/quest/cockpit/CabShell.ts: smoothstep(uInnerTan, uOuterTan, …)': 'uOuterTan = tan(min(88°, inner + 18°)) with inner ≤ 80°, so above uInnerTan = tan(inner)',
+   124	  'src/quest/stage/cabSky.ts: smoothstep(${SKY_BANDS.horizon0.toFixed(3)}, ${SKY_BANDS.horizon1.toFixed(3)}, …)': 'SKY_BANDS rise (checked below)',
+   125	  'src/quest/stage/cabSky.ts: smoothstep(${SKY_BANDS.mid0.toFixed(3)}, ${SKY_BANDS.mid1.toFixed(3)}, …)': 'SKY_BANDS rise (checked below)',
+   126	  'src/quest/stage/gumShader.ts: smoothstep(uQuestGumNear.z, uQuestGumNear.w, …)': 'QUEST_GUM_M.fade < QUEST_GUM_M.none, both over the same metres per unit (checked below)',
+   127	  'src/quest/stage/gumShader.ts: smoothstep(uQuestGumNear.x, uQuestGumNear.y, …)': 'QUEST_GUM_M.foldFull < QUEST_GUM_M.fold (checked below)',
+   128	  'src/quest/stage/mounds.ts: smoothstep(uDiscloseRadius - 1.5, uDiscloseRadius + 0.5, …)': 'the same radius, 1.5 under and 0.5 over',
+   129	  'src/quest/stage/streetShader.ts: smoothstep(uQuestNear.x, uQuestNear.y, …)': 'QUEST_STREET_NEAR_M.full < QUEST_STREET_NEAR_M.none (checked below)',
+   130	  'src/quest/stage/skyGlow.ts: smoothstep(uEnds.x, uEnds.x + uFeather, …)': 'uFeather (GLOW_FEATHER) is positive',
+   131	  'src/quest/stage/skyGlow.ts: smoothstep(uEnds.y - uFeather, uEnds.y, …)': 'uFeather (GLOW_FEATHER) is positive',
+   132	  'src/quest/stage/skyGlow.ts: smoothstep(0.0, uTopFeather, …)': 'uTopFeather (GLOW_TOP_FEATHER) is positive',
+   133	};
+   134	
+   135	describe('Quest shader smoothstep edges', () => {
+   136	  it('finds the Quest shaders’ smoothstep calls', () => {
+   137	    expect(smoothstepCalls().length).toBeGreaterThanOrEqual(20);
+   138	  });
+   139	
+   140	  it('every smoothstep with two literal edges rises (edge0 < edge1); a falling curve is 1.0 - smoothstep(low, high, x)', () => {
+   141	    const literal = smoothstepCalls().filter((c) => LITERAL.test(c.edge0) && LITERAL.test(c.edge1));
+   142	    expect(literal.length).toBeGreaterThan(5);
+   143	    const falling = literal.filter((c) => !(Number(c.edge0) < Number(c.edge1))).map((c) => `${c.file}:${c.line} smoothstep(${c.edge0}, ${c.edge1}, …)`);
+   144	    expect(falling).toEqual([]);
+   145	  });
+   146	
+   147	  it('lists every call it can’t decide from the text, and each is one already looked at', () => {
+   148	    const undecided = smoothstepCalls().filter((c) => !(LITERAL.test(c.edge0) && LITERAL.test(c.edge1)));
+   149	    console.info(`smoothstep calls with edges that aren't both literals (${undecided.length}):\n` + undecided.map((c) => `  ${c.file}:${c.line} smoothstep(${c.edge0}, ${c.edge1}, …)`).join('\n'));
+   150	    const unknown = [...new Set(undecided.map(key))].filter((k) => !(k in UNDECIDED));
+   151	    expect(unknown, 'look at each new call, then add it to UNDECIDED with its reason').toEqual([]);
+   152	  });
+   153	
+   154	  it('the constants behind the listed calls rise', () => {
+   155	    expect(HALO_CORE.from).toBeLessThan(HALO_CORE.to);
+   156	    expect(SKY_BANDS.horizon0).toBeLessThan(SKY_BANDS.horizon1);
+   157	    expect(SKY_BANDS.mid0).toBeLessThan(SKY_BANDS.mid1);
+   158	    expect(QUEST_GUM_M.foldFull).toBeLessThan(QUEST_GUM_M.fold);
+   159	    expect(QUEST_GUM_M.fade).toBeLessThan(QUEST_GUM_M.none);
+   160	    expect(QUEST_STREET_NEAR_M.full).toBeLessThan(QUEST_STREET_NEAR_M.none);
+
+exec
+/bin/zsh -lc "rg -n 'headlamp\\(|uInnerTan|uOuterTan|vignette' src/engine/render/OralLighting.ts src/quest/cockpit/CabShell.ts; sed -n '7240,7279p' scripts/quest/smoke.mjs; sed -n '255,270p' src/quest/stage/mounds.ts; sed -n '164,180p' src/quest/stage/mounds.ts; rg -n -i 'gate|keystone|banner' /private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/comfy3d/README.md | tail -15; rg -n 'DEPTH_CUE_START|uHeadlamp|headlamp\\(' src/quest/stage/QuestStage.ts src/engine/render/OralLighting.ts src/quest" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+src/quest/cockpit/CabShell.ts:10:// that draws the vignette and every fade (blink, map, lean), and the floss reticle (cartridge units).
+src/quest/cockpit/CabShell.ts:22:import { vignetteInnerDeg } from './comfort';
+src/quest/cockpit/CabShell.ts:78:  uniform float uInnerTan;
+src/quest/cockpit/CabShell.ts:79:  uniform float uOuterTan;
+src/quest/cockpit/CabShell.ts:83:    float edge = uVignette > 0.0 ? smoothstep(uInnerTan, uOuterTan, length(vTan)) : 0.0;
+src/quest/cockpit/CabShell.ts:104:  /** The vignette and fade overlay (clip space): add it once, anywhere in the scene. */
+src/quest/cockpit/CabShell.ts:108:  readonly overlayState = { vignette: 0, fade: 0, innerDeg: 90 };
+src/quest/cockpit/CabShell.ts:162:      uniforms: { uVignette: { value: 0 }, uInnerTan: { value: 1 }, uOuterTan: { value: 2 }, uFade: { value: 0 } },
+src/quest/cockpit/CabShell.ts:208:    // from the seat. Only the fades and the vignette (1000) cover it.
+src/quest/cockpit/CabShell.ts:238:  /** Canopy (the open view, vignette while moving) or Porthole (a closed pod, one fixed window). */
+src/quest/cockpit/CabShell.ts:256:   * The overlay this frame: the vignette's strength (0 none, 0.5 medium, 1 tight; the Canopy only) and
+src/quest/cockpit/CabShell.ts:259:  setOverlay(vignette: number, fade: number): void {
+src/quest/cockpit/CabShell.ts:260:    const v = this.glassMode === 'canopy' ? Math.max(0, Math.min(1, vignette)) : 0;
+src/quest/cockpit/CabShell.ts:262:    const inner = v > 0.001 ? vignetteInnerDeg(v) : 90;
+src/quest/cockpit/CabShell.ts:265:    u.uInnerTan.value = Math.tan(THREE.MathUtils.degToRad(Math.min(80, inner)));
+src/quest/cockpit/CabShell.ts:266:    u.uOuterTan.value = Math.tan(THREE.MathUtils.degToRad(Math.min(88, inner + 18)));
+src/quest/cockpit/CabShell.ts:268:    this.overlayState.vignette = v;
+src/engine/render/OralLighting.ts:61:  vec3 headlamp(vec3 p, vec3 n) {
+  } finally {
+    await browser.close();
+    server.stop();
+  }
+  if (budgetRows.length) {
+    // docs/quest-cockpit.md's Q5 budget (about 120 draw calls and 250k triangles) does not say per eye or
+    // per stereo frame, so both are printed, labelled, and the note says which of them is over it.
+    console.log('\nDraw budget, Toronto cab (stereo: both eyes in one frame; per eye: half of that; programs: renderer-wide):');
+    for (const b of budgetRows) {
+      const eyeCalls = Math.round(b.calls / 2);
+      const eyeTris = Math.round(b.triangles / 2);
+      const over = (c, t) => c > 120 || t > 250000;
+      const note = over(eyeCalls, eyeTris) ? '  (over the Q5 budget of about 120 calls / 250k triangles even per eye)' : over(b.calls, b.triangles) ? '  (over the Q5 budget as a stereo total, within it per eye)' : '';
+      console.log(`  ${b.pose.padEnd(22)} stereo: calls ${String(b.calls).padStart(4)}  triangles ${String(b.triangles).padStart(7)}  |  per eye: calls ${String(eyeCalls).padStart(4)}  triangles ${String(eyeTris).padStart(7)}  |  programs ${b.programs}  |  mounds ${b.mounds}${note}`);
+    }
+  }
+  for (const r of prewarmReport) console.log(`\nPrewarm (${r.label}): ${r.afterMount} programs after the session's prewarm, ${r.afterTour} after the tour; ${r.steps.map((x) => `${x.name} ${x.links}/${x.uploads}/${x.fresh}`).join(', ')} (links/first uploads/new programs)`);
+  for (const m of msaaReport) console.log(`MSAA (${m.label}): ${m.text}`);
+  for (const r of starReport) console.log(`Star (${r.label}): ${r.text}`);
+  if (strutReport.length) {
+    console.log('Strut clearance (least gap in px from a seen strut sample to the sweep fan outline; sample 0 at the card, 40 at the pillar):');
+    for (const r of strutReport) console.log(`  ${r.label} | ${r.fan} fan | ${r.pose} | ${r.phase} | ${r.eye}: ${Number.isFinite(r.near.d) ? `${r.near.d.toFixed(0)} px at strut ${r.near.strut} sample ${r.near.k} (${r.near.x.toFixed(0)}, ${r.near.y.toFixed(0)})` : 'none seen'}; seen ${r.seen.join('/')} of ${STRUT_SAMPLES}; fan points seen ${r.fieldSeen}; fan y ${r.fanY.toFixed(3)}`);
+  }
+  // G1.0: the hard budget, in every run with the hook. The runs that reach the cab's budget round (a full
+  // run, --only budget, --only cab) must read all four pinned rows; --only street and the other blocks
+  // read none. Every row read, in any run, is held to the budget.
+  if (RUN !== 'dist') {
+    const expected = !ONLY || ONLY === 'budget' || ONLY === 'cab' ? BUDGET_POSES : [];
+    if (expected.length) {
+      const seen = expected.map((p) => budgetRows.find((b) => b.pose === p));
+      check(`budget: all ${expected.length} pinned rows read (${expected.join(', ')})`, seen.every(Boolean), `${budgetRows.length} rows`);
+    }
+    for (const b of budgetRows) {
+      check(`budget: ${b.pose}: at most ${BUDGET_MAX.calls} calls and ${BUDGET_MAX.triangles} triangles per stereo frame`, b.calls <= BUDGET_MAX.calls && b.triangles <= BUDGET_MAX.triangles, `${b.calls} calls, ${b.triangles} triangles, ${b.mounds} mounds`);
+    }
+    if (!expected.length && !budgetRows.length) console.log(`(budget: --only ${ONLY} reads no budget rows; none expected)`);
+  }
+  const failed = results.filter((r) => !r.ok);
+  // A run of one block (--only) is not the check: it prints PARTIAL, never PASS, though it still exits 0
+  // when every check it ran passed.
+    c = attenuateOralLight(c, vWorldPos);
+    if (uDiscloseStrength > 0.001) {
+      float distD = distance(vWorldPos.xz, uDiscloseOrigin);
+      float waveMask = 1.0 - smoothstep(uDiscloseRadius - 1.5, uDiscloseRadius + 0.5, distD);
+      float violetBlend = smoothstep(0.54, 0.80, density);
+      vec3 dyeColor = mix(vec3(1.0, 0.32, 0.66), vec3(0.54, 0.14, 0.96), violetBlend);
+      float dyeShade = clamp(0.70 + 0.34 * NdotL1 + 0.14 * fillDiff, 0.64, 1.12);
+      c = mix(c, dyeColor * dyeShade, smoothstep(0.10, 0.24, density) * waveMask * uDiscloseStrength * mix(0.58, 0.80, violetBlend));
+    }
+    gl_FragColor = vec4(filmTone(c), 1.0);
+  }
+`;
+
+export interface MoundFrame {
+  grid: MoundGrid;
+  /** The eye, cartridge units. */
+ * at the first figure: a smooth settle under the cab rather than a screen-door dissolve close up.
+ */
+export const MOUND_FADE_IN_M = 1.5;
+export const MOUND_NEAR_SCALE = 0.6;
+export const MOUND_NEAR_SCALE_M = [1.6, 4.5] as const;
+export const MOUND_NEAR_FADE_M = { hidden: 1.15, full: 1.6 } as const;
+const smooth01 = (a: number, b: number, x: number) => {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+export function moundLook(distM: number, edgeM: number, out: { fade: number; scale: number }): { fade: number; scale: number } {
+  const near = MOUND_NEAR_SCALE + (1 - MOUND_NEAR_SCALE) * smooth01(MOUND_NEAR_SCALE_M[0], MOUND_NEAR_SCALE_M[1], distM);
+  out.fade = 1 - smooth01(edgeM - MOUND_FADE_IN_M, edgeM, distM);
+  out.scale = near * smooth01(MOUND_NEAR_FADE_M.hidden, MOUND_NEAR_FADE_M.full, distM);
+  return out;
+}
+
+229:  - JPEG q90 base colour, 1024² for the landmarks and gate, 512² for the small props;
+239:    0.4 cm and the gate banner 2.1 cm.
+254:| District gate (`district_gate`) | `concept_gate_s31` | 75 s / 3k | **1,484** (1,500) | 3.74 × 3.75 × 1.15 | 107 KB | 155 KB |
+274:- **District gate keystone.** The round plaque at the top centre was flattened to a plane, before and after
+278:  - The banner is blank, with no text or logos.
+279:  - Gate scale: I fixed the height at 3.75 m. The width then came out at 3.74 m, because the generated arch is
+323:TRELLIS.2's voxel texture drifts away from the concept. It is over-saturated on some props (gate, germ) and
+335:| district_gate | 0.53 → 0.26 | 0.72 | 1.00 |
+344:The full numbers per prop (concept mean S/V, thickness before and after, keystone, palette) are in
+374:2. Concepts: `OUT_ROOT=$PWD/batch2 BATCH=b2_ python3 scripts/batch_concepts.py "lamp,gate,sugar,sweet,tokyo,neworleans,accra,aurora" "31,32,33"` (canoe redo: `"accra2" "41,42,43,44"`). Use `FETCH_ONLY=212,313,215` with `comfy_run.py mesh` to leave the raw mesh and textures on the 5080.
+385:   - `keystone` (gate);
+src/quest/stage/QuestStage.ts:548:      (u.uHeadlamp.value as THREE.Vector4).set(...lamp);
+src/engine/render/OralLighting.ts:34:  uniform vec4 uHeadlamp;
+src/engine/render/OralLighting.ts:61:  vec3 headlamp(vec3 p, vec3 n) {
+src/engine/render/OralLighting.ts:62:    vec3 toLight = mix(cameraPosition, uHeadlamp.xyz, uHeadlamp.w) - p;
+src/engine/render/OralLighting.ts:63:    float range = mix(22.0, 3.4, uHeadlamp.w);
+src/quest/stage/mounds.ts:197:const SHARED_UNIFORMS = ['uPellicleColor', 'uBiofilmColor', 'uEnamelBase', 'uDiveLook', 'uDepthCue', 'uHeadlamp', 'uDetail', 'uMotionTime', 'uSunShadowMap', 'uSunShadowMatrix', 'uSunShadow', 'uDiscloseOrigin', 'uDiscloseRadius', 'uDiscloseStrength'] as const;
+src/quest/stage/mounds.ts:315:      uHeadlamp: { value: new THREE.Vector4() },
+src/quest/stage/cockpitLook.ts:10:export const COCKPIT_DEPTH_CUE_START_M = 25;
+src/quest/stage/cockpitLook.ts:16:  return { start: COCKPIT_DEPTH_CUE_START_M / metresPerUnit, density: metresPerUnit / COCKPIT_DEPTH_CUE_HALF_M };
+src/quest/stage/QuestStage.ts:548:      (u.uHeadlamp.value as THREE.Vector4).set(...lamp);
+src/quest/stage/tableLook.ts:32: * `uHeadlamp` for the table view: HYDRA-1's own lamp, placed as SceneManager.updateOralLighting places
+src/quest/main.ts:1760:      const lamp = (u.uHeadlamp.value as THREE.Vector4).toArray() as [number, number, number, number];
+
+exec
+/bin/zsh -lc "python3 -B -c 'from PIL import Image,ImageChops; from pathlib import Path; d=Path(\"/private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/g2/r2/pictures\"); print([(p.name,ImageChops.difference(Image.open(p).convert(\"RGB\"),Image.open(p.with_name(p.name.replace(\"before-\",\"after2-\"))).convert(\"RGB\")).getextrema()) for p in d.glob(\"before-*.png\")])'; rg -n 'drawRange|partOf\\(' src/quest/cockpit/cabParts.ts; rg -n 'rawPlaque|headlamp\\(' src/engine/render/EnamelBiophysicsMaterial.ts; nl -ba /Users/jab/.codex/memories/MEMORY.md | sed -n '74,82p'" in /private/tmp/mouthlife-quest
+ succeeded in 1450ms:
+python3: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
+python3: error: couldn't create cache file '/tmp/xcrun_db-HBf17V0N' (errno=Operation not permitted)
+2026-12-07 23:47:46.196 xcodebuild[96008:17172646]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-12-07 23:47:46.328 xcodebuild[96008:17172645] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+python3: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
+python3: error: couldn't create cache file '/tmp/xcrun_db-29jiwqhy' (errno=Operation not permitted)
+2026-12-07 23:47:46.732 xcodebuild[96014:17172668]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-12-07 23:47:46.859 xcodebuild[96014:17172666] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+ModuleNotFoundError: No module named 'PIL'
+368:  partOf(mesh: THREE.Object3D, triangle: number): string | null;
+399:    partOf(mesh, triangle) {
+106:    float rawPlaque = surf.r;
+116:      rawPlaque = clamp(coverage * (0.45 + 0.9 * organicPatch), 0.0, 1.0);
+126:        rawPlaque = max(rawPlaque, splat * 0.92);
+144:    float cleanEdge = smoothstep(0.085, 0.135, rawPlaque);
+145:    float matureBiofilm = smoothstep(0.52, 0.84, rawPlaque);
+146:    float plaqueMask = cleanEdge * mix(0.68, 0.98, smoothstep(0.18, 0.72, rawPlaque));
+265:    baseColor *= 1.0 + headlamp(vWorldPos, N);
+338:    float contourEdge = smoothstep(0.07, 0.105, rawPlaque) * (1.0 - smoothstep(0.115, 0.16, rawPlaque));
+405:      float violetBlend = smoothstep(0.54, 0.80, rawPlaque);
+410:      float dyeAmount = smoothstep(0.10, 0.24, rawPlaque) * waveMask * uDiscloseStrength;
+    74	## Task 1: Continue Quest graphics, textures and models
+    75	
+    76	### rollout_summary_files
+    77	
+    78	- extensions/skysight/resources/2026-12-06T20-10-00-iXlr-10min-memory-summary.md (cwd=/Users/jab/MouthLife, rollout_path=unavailable, updated_at=2026-12-06T20:10:00Z; VR progress and user direction). [skysight memory]
+    79	
+    80	### keywords
+    81	
+    82	- MouthLife, Quest, VR, Q3b, graphics sprint, ComfyUI, 5080, plaque mounds, TRELLIS.2
+
+exec
+/bin/zsh -lc "command -v magick; rg -n 'pngjs|PNG' scripts/quest/smoke.mjs | head; d=/private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad; sed -n '274,280p' \""'$d/comfy3d/README.md"; sed -n '"'416,432p' \""'$d/vr-r3/graphics-sprints-fable.md"; rg -n '"'BUDGET_POSES|dither|mound.*fade' scripts/quest/smoke.mjs | tail -18; ls node_modules | rg 'png|playwright'; rg -n 'rim contrast|plaque' \""'$d/vr-r3/g2-graphics-astra.md" | tail -3' in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+228:/** Saves a screenshot when --shots was given; returns the PNG either way. */
+- **District gate keystone.** The round plaque at the top centre was flattened to a plane, before and after
+  decimation.
+  - Centre in glTF coordinates: **(0, 3.437, 0.316) m**. Radius **0.24 m**. Front face points to **+Z**.
+  - Put the five-point star there, facing +Z and offset about 1 cm forward.
+  - The banner is blank, with no text or logos.
+  - Gate scale: I fixed the height at 3.75 m. The width then came out at 3.74 m, because the generated arch is
+    nearly square. Stretching it to 4 m would distort the pillars. If 4 m wide matters more, scale X by 1.07 in
+  snowstorm). Hold the clock at t and t + 2 s: at least 30 of those pixels differ (they move).
+  Reduced motion: on/off diff is 0. Hook reports the largest mote's size ≤ 7 px.
+
+### G3.4 Cleaning payoff: a sparkle sweep that reads from the seat
+
+- **What changes:** when a mound pops or a patch goes clean, three or four **five-point** star glints
+  flash on the clean enamel and fade in 0.4 s, and a seal sends a ring of them racing along the
+  kerb lamps. The core loop's reward becomes visible at seat scale (today the pop is seven
+  film-coloured flecks, `bursts.ts:18-20`).
+- **Technique:** a 48-instance pool of ground-facing star quads (the shared `fivePointStar()` shape
+  as geometry, not a texture, so the outline is exact and MSAA-smooth), additive, scaled up then
+  down over its life in the vertex shader from a per-instance birth time. Spawned from the mound
+  pops `QuestStage.update` already returns (`QuestStage.ts:467-468`) and the `district:sealed` event
+  (`bursts.ts:44`).
+- **Cost:** +1 call, 48 × 8 triangles. Fill: tiny, short-lived.
+- **Files:** `src/quest/stage/cleanGlints.ts` (new), `bursts.ts`, `QuestStage.ts`, tests.
+- **Checks:** smoke, in the existing scrub round (`scrubPatchCheck`, `smoke.mjs:1251`): hold the
+4165:const BUDGET_POSES = ['parked at spawn', 'driving at Full', 'a disclose with foam', 'facing the skyline', 'closest to the haze'];
+4218:  await budgetRow(page, BUDGET_POSES[0]);
+4226:  await budgetRow(page, BUDGET_POSES[1]);
+4232:  await budgetRow(page, BUDGET_POSES[2]);
+4236:  await budgetRow(page, BUDGET_POSES[3]);
+4239:  await budgetRow(page, BUDGET_POSES[4]);
+7267:    const expected = !ONLY || ONLY === 'budget' || ONLY === 'cab' ? BUDGET_POSES : [];
+11:4. **Give dense plaque a quieter base value.** Toronto’s yellow in images 4 and 7 and Aurora’s mint in image 3 occupy much of the eye at nearly uniform brightness. Extra mounds will vary the silhouette, but the terrain between them will still compete with the colony rings and bristle tips. In the existing `grain` anchor in `src/quest/stage/streetShader.ts`, trial reducing `plaqueLit` luminance by 12–18% at full plaque coverage, weighted by `qsGround` and `smoothstep(0.35, 0.85, rawPlaque)`. Reuse `qsGrain` for slight variation. Keep this adjustment independent of the G3 headlamp so the material is legible with the lamp on or off. **Stereo cost:** +0 calls, +0 triangles, no extra texture or noise samples. **Pixel check:** pin the same Toronto and Aurora dirty patches with the lamp at a fixed state. Measure dirty-ground luminance, clean-ground luminance, and the contrast of a colony rim against its immediate surround. Accept if rim contrast improves in both cities, the wiped-enamel control matches, and the change fades smoothly through the existing 5–12 m detail band.
+
+exec
+/bin/zsh -lc "ls /opt/homebrew/bin | rg 'ffmpeg|python|convert|png|magick'; sed -n '235,256p' tests/questMounds.test.ts; rg -n 'function verticalStep' scripts/quest/smoke.mjs; rg -n 'fivePointStar\\(' src/quest | head; nl -ba src/quest/stage/skyGlow.ts | sed -n '98,134p'" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+ffmpeg
+libpng-config
+libpng16-config
+png-fix-itxt
+pngfix
+    expect(scratch.lookNow).toBe(lookObj);
+    // The drawn list keeps the frame's order: its last entry is the mound written last, the one changed.
+    const drawn = m.drawn;
+    const last = drawn[drawn.length - 1];
+    expect(last.cell).toBe(lastCell);
+    const want = moundSize(g.density[last.cell], sizeOut());
+    expect(want.radius).not.toBeCloseTo(moundSize(0.8, sizeOut()).radius, 3);
+    expect(sizeObj.radius).toBe(want.radius);
+    expect(sizeObj.height).toBe(want.height);
+    const far = Math.sqrt(Math.max(...drawn.map((d) => (d.x - 30) ** 2 + (d.z - 20) ** 2)));
+    const edge = drawn.length >= MOUND_CAP ? Math.min(MOUND_RADIUS_M, far) : MOUND_RADIUS_M;
+    const wantLook = moundLook(Math.hypot(last.x - 30, last.z - 20), edge, lookOut());
+    expect(lookObj.fade).toBe(wantLook.fade);
+    expect(lookObj.scale).toBe(wantLook.scale);
+    const table = { ...f, inCab: false };
+    const a = m.update(table);
+    const b = m.update(table);
+    expect(a).toHaveLength(0);
+    expect(b).toBe(a);
+  });
+});
+
+4930:function verticalStep(img, x, y0, y1) {
+src/quest/stage/cabSky.ts:12://   dome, from one 256 x 128 canvas atlas (the moon and a star drawn from the shared fivePointStar()
+src/quest/stage/cabSky.ts:161:  const pts = fivePointStar(C * 0.44, C * 0.2);
+src/quest/cockpit/fivePointStar.ts:8:export function fivePointStar(outer: number, inner: number): THREE.Vector2[] {
+src/quest/cockpit/fivePointStar.ts:20:  return new THREE.Shape(fivePointStar(outer, inner));
+src/quest/cockpit/cabLamps.ts:153:  return fivePointStar(N.outer, N.inner).map((p) => new THREE.Vector3(p.x, p.y, N.depth / 2).applyMatrix4(m));
+    98	}
+    99	
+   100	const lerpCorner = (a: Corner, b: Corner, t: number): Corner => ({
+   101	  p: a.p.clone().lerp(b.p, t),
+   102	  c: [a.c[0] + (b.c[0] - a.c[0]) * t, a.c[1] + (b.c[1] - a.c[1]) * t, a.c[2] + (b.c[2] - a.c[2]) * t],
+   103	});
+   104	
+   105	/** The brightest channel any of these triangles has along height y (each triangle's colour is flat-interpolated, so it is at an edge). */
+   106	function brightestAt(tris: readonly Corner[][], y: number): number {
+   107	  let best = 0;
+   108	  for (const t of tris) {
+   109	    for (let k = 0; k < 3; k++) {
+   110	      const a = t[k];
+   111	      const b = t[(k + 1) % 3];
+   112	      const lo = Math.min(a.p.y, b.p.y);
+   113	      const hi = Math.max(a.p.y, b.p.y);
+   114	      if (y < lo - 1e-9 || y > hi + 1e-9) continue;
+   115	      const c = hi - lo < 1e-9 ? a.c.map((v, i) => Math.max(v, b.c[i])) : lerpCorner(a, b, (y - a.p.y) / (b.p.y - a.p.y)).c;
+   116	      best = Math.max(best, ...c);
+   117	    }
+   118	  }
+   119	  return best;
+   120	}
+   121	
+   122	/**
+   123	 * The height above which a district sky adds less than GLOW_TRIM_LEVEL at its brightest dial (1): from its
+   124	 * top down, the colour there times the top feather, as the screen shows it. Its top when even the top row
+   125	 * adds that much.
+   126	 */
+   127	function glowTrimHeight(tris: readonly Corner[][], top: number): number {
+   128	  let cut = top;
+   129	  for (let y = top; y > top - GLOW_TOP_FEATHER; y -= TRIM_SEARCH_STEP) {
+   130	    if (screenLevels(brightestAt(tris, y) * smoothstep(0, GLOW_TOP_FEATHER, top - y)) >= GLOW_TRIM_LEVEL) break;
+   131	    cut = y;
+   132	  }
+   133	  return cut;
+   134	}
+
+exec
+/bin/zsh -lc "node -e 'const {execFileSync}=require(\"child_process\"), dir=\"/private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/g2/r2/pictures/\"; for(const n of [\"g2-glow-edge-bright\",\"g2-trough-Toronto-north-bright\"]){const [a,b]=[\"before-\",\"after2-\"].map(k=>execFileSync(\"/opt/homebrew/bin/ffmpeg\",[\"-v\",\"error\",\"-i\",dir+k+n+\".png\",\"-f\",\"rawvideo\",\"-pix_fmt\",\"rgb24\",\"pipe:1\"],{maxBuffer:64000000}));let max=0,sum=0;for(let i=0;i<a.length;i+=3){const v=[0,1,2].map(k=>Math.abs(a[i+k]-b[i+k]));max=Math.max(max,...v);sum=Math.max(sum,v[0]+v[1]+v[2])}console.log(n,max,sum)}'" in /private/tmp/mouthlife-quest
+ succeeded in 143ms:
+g2-glow-edge-bright 80 134
+g2-trough-Toronto-north-bright 1 1
+
+exec
+/bin/zsh -lc "node -e 'const {execFileSync:e}=require(\"child_process\"),dir=\"/private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/g2/r2/pictures/\",n=\"g2-glow-edge-bright.png\",w=require(\"fs\").readFileSync(dir+\"before-\"+n).readUInt32BE(16);const [a,b]=[\"before-\",\"after2-\"].map(k=>e(\"/opt/homebrew/bin/ffmpeg\",[\"-v\",\"error\",\"-i\",dir+k+n,\"-f\",\"rawvideo\",\"-pix_fmt\",\"rgb24\",\"pipe:1\"],{maxBuffer:64000000}));let count=0,x0=w,x1=0,y0=1e6,y1=0;for(let i=0;i<a.length;i+=3){if(Math.max(...[0,1,2].map(k=>Math.abs(a[i+k]-b[i+k])))<=2)continue;count++;const x=i/3%w,y=Math.floor(i/3/w);x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}console.log(w,count,x0,x1,y0,y1)' ; sed -n '5104,5119p' scripts/quest/smoke.mjs; nl -ba src/quest/stage/bursts.ts | sed -n '35,54p'" in /private/tmp/mouthlife-quest
+ succeeded in 11ms:
+960 115 156 932 422 464
+      const under = await firstHit(pts.map((p) => ({ x: p.x, y: p.y - 0.4, z: p.z })), k);
+      const over = await firstHit(pts.map((p) => ({ x: p.x, y: p.y + 0.6, z: p.z })), k);
+      const ndc = (await bothEyes(page, pts))[k].ndc;
+      const seen = [];
+      pts.forEach((p, i) => {
+        if ((under[i] && under[i].gap > 0.05) || (over[i] && over[i].gap > 0.05)) return;
+        const q = toPx(ndc[i], k);
+        if (!q.inView || seen.some((s) => Math.abs(s.x - q.x) < HAZE_SAMPLE_GAP_PX)) return;
+        const o = verticalStep(off, q.x, q.y - GLOW_EDGE_STEP.rows, q.y + GLOW_EDGE_STEP.rows);
+        seen.push({ eye: k, x: q.x, y: q.y, district: p.district, off: o, on: verticalStep(on, q.x, q.y - GLOW_EDGE_STEP.rows, q.y + GLOW_EDGE_STEP.rows) });
+      });
+      edgeRows.push({ level: levelName, eye: k, seen, dials: g.dials.slice(0, 3) });
+    }
+    await layer('cabSkyStars', false);
+    await layer('cabSkyArt', false);
+    await unpin(page);
+    35	    bus.on('rinse:surged', ({ origin }) => {
+    36	      fx.spawnBurst({ x: origin.x, y: session.probeY + 0.7, z: origin.z, count: 28, speed: 6.2, colorHex: 0x2dd4bf, life: 0.9 });
+    37	    }),
+    38	    bus.on('disclose:pulsed', ({ origin }) => {
+    39	      fx.spawnBurst({ x: origin.x, y: session.probeY + 0.6, z: origin.z, count: 14, speed: 5.0, colorHex: 0xf472b6 });
+    40	    }),
+    41	    bus.on('site:restored', ({ pos }) => {
+    42	      fx.spawnBurst({ x: pos.x, y: 1.5, z: pos.z, count: 18, speed: 4.2, colorHex: 0x5eead4 });
+    43	    }),
+    44	    bus.on('district:sealed', () => {
+    45	      fx.spawnBurst({ x: session.probePos.x, y: session.probeY + 0.8, z: session.probePos.z, count: 36, speed: 7.5, colorHex: 0x5eead4, life: 1.0 });
+    46	    }),
+    47	    bus.on('sucrose:shattered', ({ pos }) => {
+    48	      fx.spawnShatter(pos.x, ground(pos.x, pos.z, 0.5), pos.z, 12);
+    49	    }),
+    50	    bus.on('stephan:buffered', ({ pos }) => {
+    51	      fx.spawnBurst({ x: pos.x, y: session.probeY + 0.6, z: pos.z, count: 16, speed: 3.8, colorHex: 0x38bdf8 });
+    52	    }),
+    53	    bus.on('eps:deflected', ({ pos }) => {
+    54	      fx.spawnBurst({ x: pos.x, y: session.probeY + 0.5, z: pos.z, count: 8, speed: 2.8, colorHex: 0xa78bfa, size: 0.35, life: 0.4 });
+
+codex
+**GO WITH CHANGES**
+
+The appended changes are feasible at `quest` head `6319cff`. Neon’s **+20 stereo calls is correct for the ten draws listed**, assuming each submits once per eye. **122 is a projection.** The accepted skyline row measures 102 calls. The dense route with an active seal is a different pose and needs its own measurement.
+
+## Must fix
+
+1. **Correct the ledger and require six budget rows.** Neon counts lamp bodies, bulbs, gates, gate stars, both crumb shapes, one landmark, contact shadows, glints and motes. Sharing gate stars with glints saves 2 stereo calls in an art city. Merging lamp bodies and gates saves another 2, giving **118** from the 102 baseline. Including the grounded landmark saves another 2, giving **116**. Aurora’s hovering satellite stays separate. The no-art finial gives no additional saving on the Toronto row. Account separately for pylon bodies, any headlight cone or kerb halo that needs a new draw, and active seal effects. The existing halo batch has allocated slots. Also verify that the shared star material actually submits once per eye, especially if using transparent double-sided rendering. Keep 116 as a target and 120 as the hard limit. G2 already gates five named poses, so dense route + seal is the **sixth**. `g2-graphics-neon.md:111`, `g3-brief.md:142`, `g3-brief.md:282`, `graphics-sprints-fable.md:347`, `src/quest/cockpit/cabLamps.ts:331`, `scripts/quest/smoke.mjs:4165`, `scripts/quest/smoke.mjs:7267`.
+
+2. **Make the merge conditional on actual object isolation and triangle submission.** `CabBody.partOf` maps a hit triangle back to a part. It cannot hide that part. A whole-city mesh can also submit every baked triangle whenever its bounds intersect the frustum. Zero-scaling vertices or masking them in the shader still spends the triangle budget. I’d replace the merge instruction with this wording. `g3-brief.md:138`, `g3-brief.md:164`, `g3-brief.md:289`, `src/quest/cockpit/cabParts.ts:399`, `graphics-sprints-fable.md:378`.
+
+   > Merge static lamp bodies, gates and optionally a grounded landmark under one matcap. Retain each placed object’s stable ID, district, source-to-city transform and index span. Keep one active index buffer for the selected objects, or charge the entire submitted batch to the triangle-weighted cap. Preserve the specified range selection. A test hook must be able to omit exactly one placed object while all other geometry, shadows, effects, pose and clock stay fixed. Measure each landmark’s own visible silhouette in both eyes. Budget actual submitted indices and instance counts for both eyes, including bulbs and extruded stars.
+
+3. **Preserve the gate and seal checks through batching.** Bake district tint only on vertices selected by the banner mask. Keep the lamp body and bulb on the same transform, and keep bulb state district-addressable. Carry the gate’s **local** `(0, 3.437, 0.316) m` anchor, `0.24 m` radius and `+Z` face through the same scale, yaw and placement as the gate. The source specifies about 1 cm of forward clearance. A front-mounted extrusion can still be occluded by the gate from behind. Verify the five-tip silhouette from both approaches and provide a rear-facing surface at the rear face if needed, within the shared draw. Give star instances owner IDs as well as a billboard flag. Pin the seal and independently show that only the earned gate gains a star, a control district’s visible bulbs stay dim, and successive glints land on distinct lamps in the sealed district. Preserve the static star and bulbs under Reduce Motion. The existing seal burst is at the probe and can otherwise satisfy a broad image diff. `comfy3d/README.md:274`, `g3-brief.md:148`, `g3-brief.md:167`, `g3-brief.md:183`, `g3-brief.md:227`, `g3-brief.md:286`, `src/quest/stage/bursts.ts:44`.
+
+4. **Resolve the conflicting headlamp controls.** The earlier check keeps the boom lamp in its control image. The appendix suppresses it. Specify three pinned renders: **A** accepted G2 lighting, **B** cab ambient adjustment with the boom lift suppressed and twin lobes off, **C** identical to B with twin lobes on. Use C versus B to prove the pool follows the seat through a 90° snap with the boom fixed. Use A versus B to check suppression. Guard the original anchor locally so table and detail-off retain their existing path. For the 4/13/20 m rebound check, compare the off-axis ambient change against matched control samples on the same material and slope. Absolute luminance at three different ground points also measures normals, plaque and existing lighting. The current depth cue begins at **25 m**. `g3-brief.md:175`, `g3-brief.md:294`, `src/quest/stage/streetShader.ts:56`, `src/engine/render/EnamelBiophysicsMaterial.ts:265`, `src/quest/stage/QuestStage.ts:534`, `src/quest/stage/cockpitLook.ts:10`.
+
+## Should fix
+
+- **Record the actual glow-picture differences.** I compared the saved `before` and `after2` RGB pairs read-only. The Toronto north trough has a maximum absolute channel difference of **1**. The glow-edge picture reaches **80**, with **115 pixels** exceeding 2 and a maximum summed RGB difference of **134**. Record both full-frame results and measure the projected trim band separately before attributing the outliers to the trim. The smoke’s **5 against 6** is a different measurement: excess vertical summed-channel step over the dome-only control. Keep that gate. The trim-loop comment and a CabShell assertion against the actual overlay uniforms are both feasible. `g3-brief.md:264`, `g3-brief.md:270`, `scripts/quest/smoke.mjs:4930`, `scripts/quest/smoke.mjs:5125`, `src/quest/stage/skyGlow.ts:127`, `src/quest/cockpit/CabShell.ts:265`, `tests/questShaderSmoothstep.test.ts:123`.
+- **Define the dense-plaque comparison at the shader term it changes.** The `grain` anchor is the right location. `qsGround` already includes the 5–12 m fade and slope weighting. Apply the 12–18% trial reduction to `plaqueLit` once, keep any world-space variation inside that branch, and pin the lamp, colony rim and immediate surround for both city comparisons. Compare wiped enamel with only the plaque adjustment toggled, since the separate ambient change deliberately affects wiped enamel too. `g3-brief.md:302`, `src/quest/stage/streetShader.ts:83`, `src/quest/stage/streetShader.ts:94`.
+- **Specify the far sink at the instance transform.** Multiply radius and height by the existing far fade, which follows the farthest selected mound when the 256 cap pulls the edge inside 12 m. Preserve the near scale, selected cells and clean-pop logic. Check the written transforms at an ordinary and a cap-limited edge. For the 80% image gate, pin a band containing identified far mounds with measurable checker energy in G2 and isolate the mound contribution. Unchanged counts alone would also pass if every mound collapsed. Treat improved early depth rejection as a possible headset benefit. `g3-brief.md:307`, `src/quest/stage/mounds.ts:174`, `src/quest/stage/mounds.ts:235`, `src/quest/stage/mounds.ts:378`, `src/quest/stage/mounds.ts:396`, `tests/questMounds.test.ts:311`.
+
+I verified the five quoted baseline rows against the saved G2 budget log. This was a read-only review of the code, brief and saved evidence. I did not rerun smoke or measure a G3 frame. `g2/budget.log:4`.
+
+
+tokens used
+74,199
