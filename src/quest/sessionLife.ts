@@ -140,13 +140,17 @@ export class SessionLife {
     return true;
   }
 
-  /** XR session ended: keep the live run parked in its own exited state while preview renders. */
+  /**
+   * XR session ended: keep the live run parked in its own exited state while preview renders. A
+   * session that ended before its first visible posed frame (setup failed, or it ended while still
+   * starting) never ran, so it is a failed start: `exited` stays as it was, as in `onStartFailed`.
+   */
   onSessionEnd(): void {
+    this.exited = this.exited || (this.presenting && !this.awaitingPose);
     this.presenting = false;
     this.starting = false;
     this.awaitingPose = false;
     this.visibility = 'visible';
-    this.exited = true;
   }
 
   /** A brand-new city or run started in desktop preview (not in a session): clear parked-exit state. */

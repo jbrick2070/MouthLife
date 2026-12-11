@@ -61,7 +61,9 @@ import { ScrubFeel } from './scrubFeel';
 import { scrubFleckBurst } from './stage/bursts';
 import { exitedStatus, RecenterFade, reentryView, SessionLife, sessionLifeSnapshot, type SessionLifeSnapshot, type SessionVisibility } from './sessionLife';
 import { QuestRun, type QuestMissionReport, type RunEvent } from './run';
+import { eraseQuestSave, QuestEraseSteps } from './eraseSave';
 import { loadQuestSave, pageStorage } from './save';
+import { askGrownUp } from '../ui/parentGate';
 import { QuestStage, type MountedCity } from './stage/QuestStage';
 import { readTuftPoseWorld, type NEAR_FADE_BASIC, type NEAR_FADE_LIT } from './stage/closeUp';
 import { buildCabSky, skyArtItems } from './stage/cabSky';
@@ -686,6 +688,26 @@ musicVolInput?.addEventListener('input', () => soundEngine.setMusicVolume(Number
 sfxVolInput?.addEventListener('input', () => soundEngine.setSfxVolume(Number(sfxVolInput.value) / 100));
 // Page hide: write only what the store lacks (SaveSystem.flushIfChanged).
 window.addEventListener('pagehide', () => saves.flushIfChanged());
+// Erase Save (docs/quest-plan.md O6): the grown-up question, then a second tap. The mounted city is
+// mounted again on the fresh save, so the old run can never record into it.
+const eraseBtn = document.getElementById('quest-erase') as HTMLButtonElement | null;
+const eraseSteps = new QuestEraseSteps({
+  askGrownUp: (onPass) => askGrownUp(onPass),
+  erase: () => {
+    if (state.starting || state.mode) return;
+    eraseQuestSave(saves);
+    const current = CITIES.find((c) => c.id === stage.city?.cartridge.id) ?? CITIES[0];
+    mountChoice(current);
+    setStatus('Save erased.');
+  },
+  onLabelChanged: () => {
+    if (eraseBtn) eraseBtn.textContent = eraseSteps.label();
+  },
+});
+eraseBtn?.addEventListener('click', () => {
+  if (state.starting || state.mode) return;
+  eraseSteps.tap();
+});
 
 /** The run's fixed-step clock and its input, paused and resumed together. */
 const clock = new PlayClock();
@@ -1075,6 +1097,10 @@ canvas.addEventListener('webglcontextrestored', () => {
 });
 
 function refreshButtons(): void {
+  // Erase Save waits on the 2D page: none while a session starts or runs.
+  const inSession = state.starting || state.mode !== null;
+  if (eraseBtn) eraseBtn.disabled = inSession;
+  if (inSession) eraseSteps.putBack();
   const model = buttonModel(state.support, state.mode, state.starting);
   for (const [button, s] of [
     [vrButton, model.vr],
@@ -1213,6 +1239,8 @@ function onButton(mode: QuestMode): void {
     renderer.xr.getSession()?.end().catch(report);
     return;
   }
+  // startSession would refuse this click (no WebXR, or a session starting or running): leave audio parked.
+  if (!navigator.xr || state.starting || state.mode) return;
   // G4.1: unlock Web Audio synchronously inside the trusted click before the first `await`.
   // Playback stays gated silent until entry succeeds and a visible posed frame opens the live-run gate.
   cabAudio.unlockOnGesture();

@@ -81,6 +81,39 @@
         background: rgba(10, 24, 44, 0.85);
         font-size: 14px;
       }
+      #quest-erase {
+        pointer-events: auto;
+        padding: 6px 12px;
+        border: 1px solid rgba(232, 240, 255, 0.5);
+        border-radius: 999px;
+        background: rgba(10, 24, 44, 0.85);
+        color: inherit;
+        font: inherit;
+        font-size: 14px;
+        cursor: pointer;
+      }
+      #quest-erase:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      /* The grown-up question (src/ui/parentGate.ts) styles itself; these are the classes it borrows. */
+      .parent-gate .btn {
+        padding: 8px 12px;
+        border: 1px solid rgba(232, 240, 255, 0.5);
+        border-radius: 12px;
+        background: #0a182c;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+      }
       #quest-sound-mute {
         padding: 4px 10px;
         border: 1px solid rgba(232, 240, 255, 0.5);
@@ -129,6 +162,7 @@
           <label for="quest-music-vol">Music <input id="quest-music-vol" type="range" min="0" max="100" step="1" value="35" /></label>
           <label for="quest-sfx-vol">Effects <input id="quest-sfx-vol" type="range" min="0" max="100" step="1" value="64" /></label>
         </div>
+        <button id="quest-erase" type="button">Erase Save</button>
       </div>
       <div id="quest-buttons">
         <button id="quest-enter-vr" type="button" hidden>Enter VR</button>

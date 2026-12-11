@@ -268,8 +268,10 @@ size; every language the apps ship.
   Quest build ships its nine locale packs, but nothing in the Quest sets the language yet: a headset
   shows English until the Q9 settings add a language choice (today only the test hook calls
   `setLanguage`).
-- O6. Erasing the Quest save. The Quest keeps its save under `mouthlife_quest_…` keys
-  (`src/quest/save.ts`). The web's Erase Save never touches them (they are not web keys, and
-  `tests/eraseSave.test.ts` lists only the web's), so on a shared origin the web cannot clear a Quest
-  save. The Quest's own erase lands with Q9. `tests/questSave.test.ts` checks that no other storage
-  key is named under `src/quest/`.
+- O6. Erasing the Quest save. Done (2026-12-11): the Quest page has its own Erase Save
+  (`src/quest/eraseSave.ts`): the grown-up question, then a second tap, as on the web and in the app.
+  It erases the save and its kept copies under `mouthlife_quest_…` (`src/quest/save.ts`) and mounts
+  the city again on the fresh save; sound settings stay. The web's Erase Save still never touches
+  the Quest's keys, and the Quest's never touches the web's. `tests/questEraseSave.test.ts` checks
+  both; `tests/questSave.test.ts` checks that no other storage key is named under `src/quest/`.
+  A headset Home (Q9) may add the same erase inside VR.

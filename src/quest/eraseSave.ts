@@ -1,0 +1,82 @@
+// The Quest's Erase Save, on the 2D page (docs/quest-plan.md O6). The same steps as the web's Erase
+// Save (src/ui/CompanionHubOverlay.ts EraseSaveSteps) and the app's: tap → the grown-up question →
+// (right answer) "Tap Again to Erase" → tap → erase. Kept here rather than imported, so the Quest
+// bundle does not pull in the web's Home.
+//
+// What it erases: the Quest save and the copies kept of an unreadable or version-1 save, all under
+// QUEST_KEY_PREFIX (SaveSystem.eraseSaveAndKeptCopies through the prefixed storage). Sound settings
+// stay, as on the web. The web edition's keys are never touched.
+
+import type { SaveSystem } from '../engine/persistence/SaveSystem';
+
+export const QUEST_ERASE_LABEL = 'Erase Save';
+export const QUEST_ERASE_CONFIRM_LABEL = 'Tap Again to Erase';
+/** "Tap Again to Erase" waits this long for the second tap, then the button goes back. */
+export const QUEST_ERASE_CONFIRM_MS = 6000;
+/** A tap this soon after the grown-up's answer is the same tap landing on the button, not a second one. */
+export const QUEST_ERASE_SETTLE_MS = 600;
+
+/** Erases the Quest save on this headset: a brand-new save, nothing of the old one kept. */
+export function eraseQuestSave(saves: Pick<SaveSystem, 'eraseSaveAndKeptCopies'>, nowMs = Date.now()): void {
+  saves.eraseSaveAndKeptCopies(nowMs);
+}
+
+export class QuestEraseSteps {
+  private armed = false;
+  private settleUntilMs = 0;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(
+    private readonly hooks: {
+      /** Shows the grown-up question; calls `onPass` only after the right answer. */
+      askGrownUp: (onPass: () => void) => void;
+      /** Erases the save. Runs on the second tap and never before. */
+      erase: () => void;
+      /** The words on the button changed. */
+      onLabelChanged: () => void;
+    },
+    private readonly now: () => number = () => Date.now(),
+  ) {}
+
+  /** True while the button reads "Tap Again to Erase". */
+  isArmed(): boolean {
+    return this.armed;
+  }
+
+  /** The words on the button right now. */
+  label(): string {
+    return this.armed ? QUEST_ERASE_CONFIRM_LABEL : QUEST_ERASE_LABEL;
+  }
+
+  /** A tap on the button. */
+  tap(): void {
+    if (!this.armed) {
+      this.hooks.askGrownUp(() => this.arm());
+      return;
+    }
+    const t = this.now();
+    if (t < this.settleUntilMs) {
+      this.settleUntilMs = t + QUEST_ERASE_SETTLE_MS;
+      return;
+    }
+    this.putBack();
+    this.hooks.erase();
+  }
+
+  /** Back to "Erase Save": the wait ran out, a session started, or the erase is starting. */
+  putBack(): void {
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+    if (!this.armed) return;
+    this.armed = false;
+    this.hooks.onLabelChanged();
+  }
+
+  private arm(): void {
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.armed = true;
+    this.settleUntilMs = this.now() + QUEST_ERASE_SETTLE_MS;
+    this.timer = setTimeout(() => this.putBack(), QUEST_ERASE_CONFIRM_MS);
+    this.hooks.onLabelChanged();
+  }
+}

@@ -136,6 +136,38 @@ describe('Q3c.1 SessionLife pause state machine', () => {
     expect(msg).toMatch(/^Run paused\./);
     expect(msg).toContain('did not allow');
   });
+
+  it('a first session that ends before its first posed frame is a failed start, not a parked run', () => {
+    const life = new SessionLife();
+    // Setup throws after requestSession resolved: startSession ends the session, onSessionEnd runs.
+    life.onStartRequest();
+    life.onSessionCreated('visible');
+    life.onSessionEnd();
+    expect(life.isExited).toBe(false);
+    expect(life.isPaused).toBe(false);
+    expect(sessionLifePauseReasons(life)).toEqual([]);
+    // Ended after setup but before a visible pose: still never ran.
+    life.onStartRequest();
+    life.onSessionCreated('visible');
+    life.onSessionReady();
+    life.onSessionEnd();
+    expect(life.isExited).toBe(false);
+  });
+
+  it('a failed setup after a real session keeps the earlier run parked', () => {
+    const life = new SessionLife();
+    life.onStartRequest();
+    life.onSessionCreated('visible');
+    life.onSessionReady();
+    expect(life.onPresentingFrame(true)).toBe(true);
+    life.onSessionEnd();
+    expect(life.isExited).toBe(true);
+    life.onStartRequest();
+    life.onSessionCreated('visible');
+    life.onSessionEnd(); // setup failed this time
+    expect(life.isExited).toBe(true);
+    expect(sessionLifePauseReasons(life)).toEqual(['exited']);
+  });
 });
 
 describe('Q3c.1 RecenterFade (150 ms comfort fade without Y)', () => {

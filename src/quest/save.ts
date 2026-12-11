@@ -8,7 +8,8 @@ import { SaveSystem, type StorageLike } from '../engine/persistence/SaveSystem';
 
 // A template literal on purpose: tests/eraseSave.test.ts collects every quoted 'mouthlife…' string in
 // src/ as a web-edition key that the web's Erase Save must list. This is not one: it is the prefix of the
-// Quest edition's own keys, which the web edition never writes (the Quest's erase comes with Home, Q9).
+// Quest edition's own keys, which the web edition never writes and its Erase Save never clears. The
+// Quest erases them itself (src/quest/eraseSave.ts, the Erase Save button on the Quest page).
 export const QUEST_KEY_PREFIX = `mouthlife_quest_`;
 
 /** `base` seen through a key prefix: every read, write and removal goes to `prefix + key`. */
