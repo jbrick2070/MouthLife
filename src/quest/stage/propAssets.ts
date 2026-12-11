@@ -6,8 +6,12 @@
 //
 // Layout (little-endian; the converter's header comment has the reasons): a 48-byte header ("MLP1",
 // converter version, vertex count, index count, material count, flags, bounds min xyz, max xyz as
-// float32), uint16 positions quantized across the bounds, int8 normals, uint8 sRGB colours, an optional
+// float32), uint16 positions quantized across the bounds, int8 normals, uint8 sRGB colours, optional
+// uint16 UVs across 0..1 (flag bit 1; glTF's convention, v down from the picture's top row), an optional
 // uint8 mask per vertex (flag bit 0), padding to 2 bytes, uint16 indices.
+//
+// A textured prop (its file has UVs) also ships its base-colour picture as WebP (PROP_TEXTURE_URLS),
+// decoded once here to an ImageBitmap, unflipped; its vertex colours are white (the foot darkening only).
 
 import kerbLampUrl from '../assets/props/kerb_lamp.mlp?url';
 import kerbLampBulbUrl from '../assets/props/kerb_lamp_bulb.mlp?url';
@@ -19,6 +23,7 @@ import tokyoVendingUrl from '../assets/props/tokyo_vending.mlp?url';
 import neworleansRiverboatUrl from '../assets/props/neworleans_riverboat.mlp?url';
 import accraCanoeUrl from '../assets/props/accra_canoe.mlp?url';
 import auroraSatelliteUrl from '../assets/props/aurora_satellite.mlp?url';
+import tokyoVendingTextureUrl from '../assets/props/tokyo_vending.webp?url';
 
 export const PROP_ASSET_URLS = {
   kerb_lamp: kerbLampUrl,
@@ -36,9 +41,21 @@ export const PROP_ASSET_URLS = {
 export type PropAssetName = keyof typeof PROP_ASSET_URLS;
 export const PROP_ASSET_NAMES = Object.keys(PROP_ASSET_URLS) as PropAssetName[];
 
-/** The most triangles a shape may have, and its material count (the §5 slot-in contract). */
+/** The textured props' pictures (each file of these has UVs). */
+export const PROP_TEXTURE_URLS: Partial<Record<PropAssetName, string>> = {
+  tokyo_vending: tokyoVendingTextureUrl,
+};
+
+/** The most triangles a kit shape may have (lamps, gates and crumbs are drawn many times over), and the material count (the §5 slot-in contract). */
 export const PROP_MAX_TRIANGLES = 5000;
+/** A city's landmark is drawn once: its cap. */
+export const LANDMARK_MAX_TRIANGLES = 20000;
 export const PROP_MAX_MATERIALS = 1;
+const LANDMARK_ASSETS: ReadonlySet<PropAssetName> = new Set(['toronto_watertower', 'tokyo_vending', 'neworleans_riverboat', 'accra_canoe', 'aurora_satellite']);
+/** A shape's triangle cap (scripts/quest/convertProps.mjs PROPS holds the same). */
+export function propMaxTriangles(name: PropAssetName): number {
+  return LANDMARK_ASSETS.has(name) ? LANDMARK_MAX_TRIANGLES : PROP_MAX_TRIANGLES;
+}
 const HEADER_BYTES = 48;
 
 /** One decoded prop: metres, +y up, origin at the foot; colours linear. */
@@ -53,7 +70,11 @@ export interface PropMesh {
   colors: Float32Array;
   /** Per vertex, 0 or 255 (the gate's banner), or null. */
   mask: Uint8Array | null;
+  /** Per vertex u, v (0..1, v down from the picture's top row) for a textured prop, or null. */
+  uvs: Float32Array | null;
   indices: Uint16Array;
+  /** A textured prop's decoded picture (unflipped), once loadPropAssets() has it; null otherwise. */
+  texture?: ImageBitmap | null;
 }
 
 const toLinear = (s: number) => (s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4));
@@ -72,7 +93,8 @@ export function decodeProp(data: ArrayBuffer | ArrayBufferView, name = 'prop'): 
   const min: [number, number, number] = [dv.getFloat32(24, true), dv.getFloat32(28, true), dv.getFloat32(32, true)];
   const max: [number, number, number] = [dv.getFloat32(36, true), dv.getFloat32(40, true), dv.getFloat32(44, true)];
   const hasMask = (flags & 1) !== 0;
-  const body = HEADER_BYTES + n * 12 + (hasMask ? n : 0);
+  const hasUv = (flags & 2) !== 0;
+  const body = HEADER_BYTES + n * 12 + (hasUv ? n * 4 : 0) + (hasMask ? n : 0);
   const pad = body % 2;
   if (buf.byteLength !== body + pad + ni * 2) throw new Error(`props: ${name} is ${buf.byteLength} bytes, its header says ${body + pad + ni * 2}`);
   const positions = new Float32Array(n * 3);
@@ -85,6 +107,8 @@ export function decodeProp(data: ArrayBuffer | ArrayBufferView, name = 'prop'): 
   }
   for (let i = 0; i < n * 3; i++, o += 1) normals[i] = dv.getInt8(o) / 127;
   for (let i = 0; i < n * 3; i++, o += 1) colors[i] = SRGB_TO_LINEAR[buf[o]];
+  const uvs = hasUv ? new Float32Array(n * 2) : null;
+  if (uvs) for (let i = 0; i < n * 2; i++, o += 2) uvs[i] = dv.getUint16(o, true) / 65535;
   const mask = hasMask ? buf.slice(o, o + n) : null;
   o += hasMask ? n : 0;
   o += pad;
@@ -94,24 +118,38 @@ export function decodeProp(data: ArrayBuffer | ArrayBufferView, name = 'prop'): 
     if (v >= n) throw new Error(`props: ${name} index ${i} is ${v}, past its ${n} vertices`);
     indices[i] = v;
   }
-  return { vertexCount: n, indexCount: ni, materialCount, min, max, positions, normals, colors, mask, indices };
+  return { vertexCount: n, indexCount: ni, materialCount, min, max, positions, normals, colors, mask, uvs, indices };
 }
+
+/** Decodes a picture's bytes, unflipped (null where the platform has no decoder: tests under Node). */
+export type PropImageDecoder = ((bytes: ArrayBuffer, name: string) => Promise<ImageBitmap>) | null;
+const defaultDecoder: PropImageDecoder =
+  typeof createImageBitmap === 'function' ? (bytes) => createImageBitmap(new Blob([bytes], { type: 'image/webp' }), { imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }) : null;
 
 export type PropAssets = Readonly<Record<PropAssetName, PropMesh>>;
 
 let loading: Promise<PropAssets> | null = null;
 let loaded: PropAssets | null = null;
 
-/** Fetches and decodes every prop once (later calls share the same promise). */
+/** Fetches and decodes every prop once (later calls share the same promise), with the textured ones' pictures. */
 export function loadPropAssets(fetcher: (url: string) => Promise<ArrayBuffer> = (url) => fetch(url).then((r) => {
   if (!r.ok) throw new Error(`props: ${url} answered ${r.status}`);
   return r.arrayBuffer();
-})): Promise<PropAssets> {
+}), decodeImage: PropImageDecoder = defaultDecoder): Promise<PropAssets> {
   if (!loading) {
-    loading = Promise.all(PROP_ASSET_NAMES.map(async (name) => [name, decodeProp(await fetcher(PROP_ASSET_URLS[name]), name)] as const)).then((pairs) => {
+    loading = Promise.all(
+      PROP_ASSET_NAMES.map(async (name) => {
+        const mesh = decodeProp(await fetcher(PROP_ASSET_URLS[name]), name);
+        const url = PROP_TEXTURE_URLS[name];
+        if (url && !mesh.uvs) throw new Error(`props: ${name} has a picture but no UVs`);
+        if (!url && mesh.uvs) throw new Error(`props: ${name} has UVs but no picture`);
+        mesh.texture = url && decodeImage ? await decodeImage(await fetcher(url), name) : null;
+        return [name, mesh] as const;
+      }),
+    ).then((pairs) => {
       const out = Object.fromEntries(pairs) as Record<PropAssetName, PropMesh>;
       for (const [name, m] of pairs) {
-        if (m.indexCount / 3 > PROP_MAX_TRIANGLES || m.materialCount > PROP_MAX_MATERIALS) throw new Error(`props: ${name} breaks the shape contract (${m.indexCount / 3} triangles, ${m.materialCount} materials)`);
+        if (m.indexCount / 3 > propMaxTriangles(name) || m.materialCount > PROP_MAX_MATERIALS) throw new Error(`props: ${name} breaks the shape contract (${m.indexCount / 3} triangles, ${m.materialCount} materials)`);
       }
       loaded = out;
       return out;

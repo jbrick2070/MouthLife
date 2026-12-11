@@ -13,13 +13,13 @@ import { FUTURE_CITY, FUTURE_CITY_ROUTE } from '../src/quest/testCity';
 import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { modeFor, QuestStage } from '../src/quest/stage/QuestStage';
 import { PROP_ROUTES, registerTestRoute, routeDistance, routeFor } from '../src/quest/stage/propRoutes';
-import { decodeProp, loadPropAssets, PROP_ASSET_NAMES, PROP_MAX_MATERIALS, PROP_MAX_TRIANGLES, type PropAssetName, type PropAssets } from '../src/quest/stage/propAssets';
+import { decodeProp, LANDMARK_MAX_TRIANGLES, loadPropAssets, PROP_ASSET_NAMES, PROP_MAX_MATERIALS, PROP_MAX_TRIANGLES, PROP_TEXTURE_URLS, propMaxTriangles, type PropAssetName, type PropAssets } from '../src/quest/stage/propAssets';
 import { FOOTPRINT, GATE_STAR, groundFromGrid, KIT_CLEARANCE_M, LANDMARK_BOUNDS, LANDMARKS, landmarkProblems, placeProps, PYLON_COUNT, type CityProps, type LandmarkAsset, type PropGround } from '../src/quest/stage/propPlacement';
 import { starPropGeometry, STAR_INNER } from '../src/quest/stage/propShapes';
 import { COLONY_RING_DIAMETER_M } from '../src/quest/stage/closeUp';
 import { batchTriangles, CRUMB_CAP, CRUMB_SHOW_DENSITY, drawnCrumbs, GLINT_COLORS, omitBatchObject, PROP_KIT_RANGE_M, StreetProps } from '../src/quest/stage/streetProps';
 import { drawnMotes } from '../src/quest/stage/ambientMotes';
-import { convert, CONVERTER_VERSION, decodeMlp, MAX_TRIANGLES } from '../scripts/quest/convertProps.mjs';
+import { convert, CONVERTER_VERSION, decodeMlp, LANDMARK_MAX_TRIANGLES as CONVERTER_LANDMARK_MAX, MAX_TRIANGLES, PROPS } from '../scripts/quest/convertProps.mjs';
 
 registerTestRoute(FUTURE_CITY.id, FUTURE_CITY_ROUTE);
 const SHIPPED_CITIES: WorldCartridge[] = Object.values(PLAYABLE_CARTRIDGES);
@@ -98,11 +98,11 @@ const hasArt = (c: WorldCartridge) => c.id !== FUTURE_CITY.id;
 const placed = new Map<string, CityProps>(CITIES.map((c) => [c.id, placeProps(c, GROUNDS.get(c.id)!, hasArt(c))]));
 
 describe('G3.2 the compact prop files', () => {
-  it('every shipped shape decodes with at most 5,000 triangles and one material', () => {
+  it('every shipped shape decodes within its cap (5,000 triangles for kit shapes, 20,000 for a landmark) and one material', () => {
     for (const name of PROP_ASSET_NAMES) {
       const m = ASSETS[name];
       expect(m.indexCount % 3, name).toBe(0);
-      expect(m.indexCount / 3, name).toBeLessThanOrEqual(PROP_MAX_TRIANGLES);
+      expect(m.indexCount / 3, name).toBeLessThanOrEqual(propMaxTriangles(name));
       expect(m.materialCount, name).toBe(PROP_MAX_MATERIALS);
       // Metres, foot at y = 0 (the bulb shares the lamp's origin, on its top), colours linear 0..1, normals unit.
       if (name !== 'kerb_lamp_bulb') expect(m.min[1], name).toBeCloseTo(0, 3);
@@ -112,6 +112,28 @@ describe('G3.2 the compact prop files', () => {
       expect(Math.min(...m.colors), name).toBeGreaterThanOrEqual(0);
       expect(Math.max(...m.colors), name).toBeLessThanOrEqual(1);
     }
+    for (const name of ['kerb_lamp', 'kerb_lamp_bulb', 'district_gate', 'sugar_cubes', 'wrapped_sweet'] as const) expect(propMaxTriangles(name), name).toBe(PROP_MAX_TRIANGLES);
+    for (const name of ['toronto_watertower', 'tokyo_vending', 'neworleans_riverboat', 'accra_canoe', 'aurora_satellite'] as const) expect(propMaxTriangles(name), name).toBe(LANDMARK_MAX_TRIANGLES);
+  });
+
+  it('a textured shape has UVs inside 0..1, white colours and its picture beside it; every other shape has neither', () => {
+    for (const name of PROP_ASSET_NAMES) {
+      const m = ASSETS[name];
+      const url = PROP_TEXTURE_URLS[name];
+      expect(m.uvs !== null, name).toBe(url !== undefined);
+      expect(PROPS[name].texture === true, name).toBe(url !== undefined);
+      if (!m.uvs) continue;
+      expect(m.uvs.length, name).toBe(m.vertexCount * 2);
+      expect(Math.min(...m.uvs), name).toBeGreaterThanOrEqual(0);
+      expect(Math.max(...m.uvs), name).toBeLessThanOrEqual(1);
+      expect(Math.min(...m.colors), name).toBeCloseTo(1, 6);
+      // The picture: a WebP (RIFF....WEBP), small enough to ship.
+      const webp = readFileSync(join(PROP_DIR, `${name}.webp`));
+      expect(webp.toString('ascii', 0, 4), name).toBe('RIFF');
+      expect(webp.toString('ascii', 8, 12), name).toBe('WEBP');
+      expect(webp.length, name).toBeLessThan(400_000);
+    }
+    expect(Object.keys(PROP_TEXTURE_URLS).length).toBeGreaterThan(0);
   });
 
   it('the loader rejects a shape over 5,000 triangles or with more than one material, and a bad index', async () => {
@@ -188,8 +210,10 @@ describe('G3.2 the compact prop files', () => {
   });
 
   it('the converter round-trips its own output and refuses a GLB that breaks the contract', () => {
-    expect(CONVERTER_VERSION).toBe(1);
+    expect(CONVERTER_VERSION).toBe(2);
     expect(MAX_TRIANGLES).toBe(PROP_MAX_TRIANGLES);
+    expect(CONVERTER_LANDMARK_MAX).toBe(LANDMARK_MAX_TRIANGLES);
+    for (const name of PROP_ASSET_NAMES) expect(PROPS[name].cap, name).toBe(propMaxTriangles(name));
     for (const name of PROP_ASSET_NAMES) {
       const a = decodeMlp(fileOf(name), name);
       const b = ASSETS[name];
@@ -248,6 +272,27 @@ describe('G3.2 the compact prop files', () => {
     expect(() => convert(glb(twoMaterials, bin), 'materials')).toThrow();
     const badBounds = { ...base, accessors: [{ ...base.accessors[0], max: [2, 1, 0] }, ...base.accessors.slice(1)] };
     expect(() => convert(glb(badBounds, bin), 'bounds')).toThrow();
+    // Textured: TEXCOORD_0 in place of COLOR_0 and a base colour texture; the UVs round-trip, colours come out white.
+    const uvBin = Buffer.concat([pos, nor, Buffer.from(new Float32Array([0, 0, 1, 0, 0.25, 1]).buffer), idx]);
+    const textured = {
+      ...base,
+      buffers: [{ byteLength: uvBin.length }],
+      bufferViews: [base.bufferViews[0], base.bufferViews[1], { buffer: 0, byteOffset: 72, byteLength: 24 }, base.bufferViews[3]],
+      accessors: [base.accessors[0], base.accessors[1], { bufferView: 2, componentType: 5126, count: 3, type: 'VEC2' }, base.accessors[3]],
+      materials: [{ pbrMetallicRoughness: { baseColorTexture: { index: 0 } } }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2 }, indices: 3, material: 0, mode: 4 }] }],
+    };
+    const t = decodeMlp(convert(glb(textured, uvBin), 'tex', { texture: true }).buf, 'tex');
+    expect(Array.from(t.uvs!).map((v) => Math.round(v * 1e4) / 1e4)).toEqual([0, 0, 1, 0, 0.25, 1]);
+    expect(Array.from(t.colors)).toEqual(Array(9).fill(1));
+    expect(decodeProp(convert(glb(textured, uvBin), 'tex', { texture: true }).buf, 'tex').uvs).not.toBeNull();
+    // A textured prop without its texture, or with a UV past 1, or a vertex-colour GLB passed as textured, is refused.
+    expect(() => convert(glb({ ...textured, materials: [{}] }, uvBin), 'tex', { texture: true })).toThrow(/no base colour texture/);
+    const farUv = Buffer.concat([pos, nor, Buffer.from(new Float32Array([0, 0, 1.5, 0, 0.25, 1]).buffer), idx]);
+    expect(() => convert(glb(textured, farUv), 'tex', { texture: true })).toThrow(/out of 0\.\.1/);
+    expect(() => convert(glb(base, bin), 'tex', { texture: true })).toThrow(/attributes/);
+    // A landmark's cap is 20,000; a kit shape's 5,000 (the converter's per-prop cap).
+    expect(() => convert(glb(base, bin), 'ok', { cap: 0 })).toThrow(/over the 0 cap/);
   });
 });
 
@@ -288,7 +333,7 @@ describe('G3.2 placement', () => {
       expect(landmarkProblems(c, GROUNDS.get(c.id)!, spot), c.id).toEqual([]);
       const lm = placed.get(c.id)!.landmark;
       expect(lm?.asset, c.id).toBe(spot.asset);
-      expect(ASSETS[spot.asset].indexCount / 3, c.id).toBeLessThanOrEqual(PROP_MAX_TRIANGLES);
+      expect(ASSETS[spot.asset].indexCount / 3, c.id).toBeLessThanOrEqual(propMaxTriangles(spot.asset));
       if (c.id === 'world_4') {
         // G3 brief: Accra's canoe sits 25-35° to the route segment alongside it.
         const r = routeFor(c);

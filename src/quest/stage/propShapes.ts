@@ -1,5 +1,6 @@
 // G3.2: the street props' shapes (the plan's §5 slot: `shapeFor(kind)`). Each is one BufferGeometry
-// with position, normal and aColor (linear vertex colour, the subtle foot darkening baked in), one
+// with position, normal, aColor (linear vertex colour, the subtle foot darkening baked in) and aUv (the
+// textured landmark's picture coordinates; NO_UV, u < 0, on every untextured shape), one
 // material slot, origin at the foot, +y up, metres. The generated props come from their compact files
 // (propAssets.ts); the no-art city's pylons and every star are built here. Five instanced or merged
 // kit shapes at most: lamp (with its bulb as the bulbs' own draw), gate, sugar cubes, wrapped sweet;
@@ -23,6 +24,14 @@ const ASSET: Record<ShapeKind, keyof PropAssets> = {
   accra_canoe: 'accra_canoe',
   aurora_satellite: 'aurora_satellite',
 };
+
+/** aUv on an untextured shape: u below 0 tells the props' shader to leave the picture out. */
+export const NO_UV = -1;
+
+/** A geometry's aUv: the mesh's own UVs, or NO_UV on every vertex. */
+function uvAttribute(uvs: Float32Array | null, count: number): THREE.BufferAttribute {
+  return new THREE.BufferAttribute(uvs ? uvs.slice() : new Float32Array(count * 2).fill(NO_UV), 2);
+}
 
 /** The foot darkening: the lowest FOOT_M (metres, at the shape's own size) shade down to FOOT_SHADE. */
 export const FOOT_M = 0.3;
@@ -51,6 +60,7 @@ export function propGeometry(mesh: PropMesh, placedScale = 1): THREE.BufferGeome
     col[i * 3 + 2] *= k;
   }
   g.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
+  g.setAttribute('aUv', uvAttribute(mesh.uvs, mesh.vertexCount));
   if (mesh.mask) g.setAttribute('aMask', new THREE.BufferAttribute(Float32Array.from(mesh.mask, (m) => m / 255), 1));
   g.setIndex(new THREE.BufferAttribute(mesh.indices.slice(), 1));
   g.computeBoundingSphere();
@@ -120,6 +130,7 @@ export function pylonGeometry(height: number, gold: boolean): THREE.BufferGeomet
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('aColor', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('aUv', uvAttribute(null, pos.length / 3));
   g.setIndex(Array.from({ length: pos.length / 3 }, (_, i) => i));
   g.computeBoundingSphere();
   return g;

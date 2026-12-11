@@ -3,7 +3,9 @@
 //
 // - the static batch: every kerb lamp body, district gate, pylon and the grounded landmark merged into
 //   one geometry under the shared prop matcap, each object's district tint and foot darkening baked into
-//   its vertex colours. Each placed object keeps its stable id, district, transform and index span; the
+//   its vertex colours. A textured landmark (one whose file has UVs) also samples its picture, the batch's
+//   one map (uMap: the city's landmark picture, or one white texel; untextured shapes carry aUv u < 0 and
+//   skip it), so the batch stays one draw. Each placed object keeps its stable id, district, transform and index span; the
 //   batch draws one active index range, so a test hook can leave exactly one object out (omit()) and the
 //   triangles counted are the ones submitted;
 // - the bulbs: one InstancedMesh (one per lamp, on the lamp's own transform), dim slate until the
@@ -57,6 +59,8 @@ export const FINIAL = { color: 0xfacc15, radius: 0.45, lift: 0.6 } as const;
 export const BANNER_TINT = { color: 0x2dd4bf, mix: 0.82 } as const;
 /** The props' slight city tint (the cab paint's own hue of the city's horizon). */
 export const PROP_TINT_MIX = 0.08;
+/** The landmark picture's anisotropic filtering (the renderer clamps it to what the GPU has). */
+export const PROP_MAP_ANISOTROPY = 4;
 /** Contact shadows: colour (sRGB hex), darkness at the centre, and size against the footprint. */
 export const SHADOW = { color: 0x1c2733, strength: 0.42, lift: 0.015 } as const;
 /** Aurora's satellite bob: amplitude (metres) and period (seconds). */
@@ -64,7 +68,9 @@ export const HOVER_BOB = { amp: 0.18, periodSec: 6 } as const;
 
 const PROP_VERT = /* glsl */ `
   attribute vec3 aColor;
+  attribute vec2 aUv;
   varying vec3 vColor;
+  varying vec2 vUv;
   varying vec3 vWorld;
   varying vec3 vViewPos;
   varying vec3 vNormalV;
@@ -77,6 +83,7 @@ const PROP_VERT = /* glsl */ `
     vec4 vp = viewMatrix * wp;
     vNormalV = normalize(mat3(viewMatrix) * mat3(m) * normal);
     vColor = aColor;
+    vUv = aUv;
     #ifdef USE_INSTANCING_COLOR
       vColor = instanceColor;
     #endif
@@ -88,15 +95,19 @@ const PROP_VERT = /* glsl */ `
 
 // The cab paint's matcap look (cabMaterials.ts: sRGB light in rgb, a linear highlight in alpha), the
 // city's slight tint, the cab's depth cue (the enamel's own uDepthCue object, same fog colour as
-// OralLighting's attenuateOralLight) and the street entities' near-fade dither. Bulbs (PROP_GLOW) glow
-// in their instance colour instead.
+// OralLighting's attenuateOralLight) and the street entities' near-fade dither. A textured shape's
+// colour is its picture (linear: the map is sRGB) times its vertex colour (white with the foot darkening);
+// the picture is sampled on every fragment and kept or not by aUv's sign, so its mip level never comes
+// from a branch. Bulbs (PROP_GLOW) glow in their instance colour instead.
 const PROP_FRAG = /* glsl */ `
   uniform sampler2D uMatcap;
+  uniform sampler2D uMap;
   uniform vec3 uTint;
   uniform float uTintMix;
   uniform vec2 uDepthCue;
   uniform vec4 uQuestNear;
   varying vec3 vColor;
+  varying vec2 vUv;
   varying vec3 vWorld;
   varying vec3 vViewPos;
   varying vec3 vNormalV;
@@ -119,7 +130,9 @@ const PROP_FRAG = /* glsl */ `
     #ifdef PROP_GLOW
       vec3 c = vColor * (0.82 + 0.18 * max(dot(n, viewDir), 0.0)) + vColor * mc.a * 0.35;
     #else
-      vec3 c = vColor * mix(vec3(1.0), uTint, uTintMix) * mc.rgb + vec3(mc.a) * 0.35;
+      vec3 picture = texture2D(uMap, max(vUv, vec2(0.0))).rgb;
+      vec3 base = vColor * mix(vec3(1.0), picture, step(0.0, vUv.x));
+      vec3 c = base * mix(vec3(1.0), uTint, uTintMix) * mc.rgb + vec3(mc.a) * 0.35;
     #endif
     float beyond = max(0.0, distance(cameraPosition, vWorld) - uDepthCue.x);
     c = mix(vec3(0.045, 0.095, 0.145), c, exp2(-beyond * uDepthCue.y));
@@ -276,6 +289,29 @@ const tmpQ = new THREE.Quaternion();
 const tmpQ2 = new THREE.Quaternion();
 const tmpE = new THREE.Euler(0, 0, 0, 'YXZ');
 const tmpV = new THREE.Vector3();
+
+/** The batch's map when the city's landmark has no picture: one white texel (shared, never disposed). */
+const WHITE_MAP = (() => {
+  const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  t.name = 'quest-prop-map-white';
+  t.needsUpdate = true;
+  return t;
+})();
+
+/** A textured landmark's map: sRGB, unflipped (glTF UVs), mipmapped, clamped. */
+function landmarkMap(image: ImageBitmap, name: string): THREE.Texture {
+  const t = new THREE.Texture(image);
+  t.name = `quest-prop-map-${name}`;
+  t.flipY = false;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = PROP_MAP_ANISOTROPY;
+  t.needsUpdate = true;
+  return t;
+}
 const tmpN = new THREE.Vector3();
 const tmpS = new THREE.Vector3();
 const tmpC = new THREE.Color();
@@ -309,6 +345,8 @@ export class StreetProps {
   readonly stars: THREE.InstancedMesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   readonly material: THREE.ShaderMaterial;
   readonly glowMaterial: THREE.ShaderMaterial;
+  /** The city's landmark picture (the batch's uMap), or null (one white texel instead). */
+  readonly map: THREE.Texture | null;
   readonly starMaterial: THREE.ShaderMaterial;
   readonly shadowMaterial: THREE.ShaderMaterial;
   /** The live stars, in draw order (static ones first). */
@@ -349,7 +387,12 @@ export class StreetProps {
     this.placed = placed;
     this.group.name = 'quest-street-props';
     const near = { value: new THREE.Vector4(0, 1, CAB_NEAR_FADE_M.hidden, CAB_NEAR_FADE_M.full) };
+    const lmAsset = placed.landmark?.asset;
+    const lmImage = lmAsset ? assets[lmAsset].texture : null;
+    this.map = lmAsset && lmImage ? landmarkMap(lmImage, lmAsset) : null;
+    const map = { value: this.map ?? WHITE_MAP };
     const uniforms = () => ({
+      uMap: map,
       uMatcap: { value: shared.matcap },
       uTint: { value: shared.tint.clone() },
       uTintMix: { value: PROP_TINT_MIX },
@@ -566,6 +609,7 @@ export class StreetProps {
     const pos = new Float32Array(nv * 3);
     const nor = new Float32Array(nv * 3);
     const col = new Float32Array(nv * 3);
+    const uv = new Float32Array(nv * 2);
     const index = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
     const nm = new THREE.Matrix3();
     let v0 = 0;
@@ -574,6 +618,7 @@ export class StreetProps {
       const P = geo.getAttribute('position') as THREE.BufferAttribute;
       const N = geo.getAttribute('normal') as THREE.BufferAttribute;
       const C = geo.getAttribute('aColor') as THREE.BufferAttribute;
+      const U = geo.getAttribute('aUv') as THREE.BufferAttribute;
       const I = geo.getIndex()!;
       nm.getNormalMatrix(matrix);
       for (let i = 0; i < P.count; i++) {
@@ -582,6 +627,7 @@ export class StreetProps {
         tmpV.fromBufferAttribute(N, i).applyMatrix3(nm).normalize();
         nor.set([tmpV.x, tmpV.y, tmpV.z], (v0 + i) * 3);
         col.set([C.getX(i), C.getY(i), C.getZ(i)], (v0 + i) * 3);
+        uv.set([U.getX(i), U.getY(i)], (v0 + i) * 2);
       }
       for (let k = 0; k < I.count; k++) index[i0 + k] = I.getX(k) + v0;
       this.objects.push({ id: p.id, kind: p.kind, district: p.district, x: p.x, z: p.z, inRange: true, start: i0, count: I.count, matrix: matrix.clone() });
@@ -592,6 +638,7 @@ export class StreetProps {
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     g.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
+    g.setAttribute('aUv', new THREE.BufferAttribute(uv, 2));
     g.setIndex(new THREE.BufferAttribute(index, 1));
     g.computeBoundingSphere();
     return g;
@@ -931,6 +978,8 @@ export class StreetProps {
     this.stars.geometry.dispose();
     this.stars.dispose();
     for (const m of this.materials) m.dispose();
+    // The picture's GPU copy goes with the city; its decoded image stays with the prop assets.
+    this.map?.dispose();
   }
 }
 
