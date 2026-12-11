@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#050b16" />
+    <!-- A placeholder icon shipped with the page (Q10 brings the real one and a manifest). -->
+    <link rel="icon" type="image/svg+xml" href="/quest-icon.svg" />
+    <title>MouthLife for Quest</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #050b16;
+        color: #e8f0ff;
+        font: 16px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        overflow: hidden;
+      }
+      #quest-canvas {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        touch-action: none;
+        z-index: 0;
+      }
+      #quest-bar {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 24px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        pointer-events: none;
+        /* Above the canvas whatever the DOM order (an emulator may re-append the canvas). */
+        z-index: 1;
+      }
+      #quest-buttons {
+        display: flex;
+        gap: 12px;
+      }
+      #quest-buttons button {
+        pointer-events: auto;
+        min-width: 150px;
+        padding: 12px 22px;
+        border: 1px solid rgba(232, 240, 255, 0.5);
+        border-radius: 999px;
+        background: rgba(10, 24, 44, 0.85);
+        color: inherit;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      #quest-buttons button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      #quest-buttons button[hidden] {
+        display: none;
+      }
+      #quest-settings {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        align-items: center;
+        gap: 8px;
+      }
+      #quest-city-label,
+      #quest-sound {
+        /* The bar ignores the pointer so the canvas can be dragged; the controls take it back. */
+        pointer-events: auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        background: rgba(10, 24, 44, 0.85);
+        font-size: 14px;
+      }
+      #quest-erase {
+        pointer-events: auto;
+        padding: 6px 12px;
+        border: 1px solid rgba(232, 240, 255, 0.5);
+        border-radius: 999px;
+        background: rgba(10, 24, 44, 0.85);
+        color: inherit;
+        font: inherit;
+        font-size: 14px;
+        cursor: pointer;
+      }
+      #quest-erase:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      /* The grown-up question (src/ui/parentGate.ts) styles itself; these are the classes it borrows. */
+      .parent-gate .btn {
+        padding: 8px 12px;
+        border: 1px solid rgba(232, 240, 255, 0.5);
+        border-radius: 12px;
+        background: #0a182c;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+      }
+      #quest-sound-mute {
+        padding: 4px 10px;
+        border: 1px solid rgba(232, 240, 255, 0.5);
+        border-radius: 999px;
+        background: #0a182c;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+      #quest-sound label {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      #quest-sound input[type='range'] {
+        width: 72px;
+        accent-color: #67e8f9;
+        cursor: pointer;
+      }
+      #quest-city {
+        pointer-events: auto;
+        padding: 6px 10px;
+        border: 1px solid rgba(232, 240, 255, 0.5);
+        border-radius: 8px;
+        background: #0a182c;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+      #quest-status {
+        margin: 0;
+        padding: 4px 12px;
+        border-radius: 8px;
+        background: rgba(5, 11, 22, 0.7);
+        font-size: 14px;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="quest-canvas" aria-label="MouthLife for Quest 3D view"></canvas>
+    <div id="quest-bar">
+      <div id="quest-settings">
+        <label id="quest-city-label" for="quest-city">City <select id="quest-city"></select></label>
+        <div id="quest-sound" role="group" aria-label="Sound settings">
+          <button id="quest-sound-mute" type="button" aria-pressed="false">Sound: On</button>
+          <label for="quest-music-vol">Music <input id="quest-music-vol" type="range" min="0" max="100" step="1" value="35" /></label>
+          <label for="quest-sfx-vol">Effects <input id="quest-sfx-vol" type="range" min="0" max="100" step="1" value="64" /></label>
+        </div>
+        <button id="quest-erase" type="button">Erase Save</button>
+      </div>
+      <div id="quest-buttons">
+        <button id="quest-enter-vr" type="button" hidden>Enter VR</button>
+        <button id="quest-enter-ar" type="button" hidden>Passthrough</button>
+      </div>
+      <p id="quest-status" role="status" aria-live="polite"></p>
+    </div>
+    <script type="module" src="/src/quest/main.ts"></script>
+  </body>
+</html>

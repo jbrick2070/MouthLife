@@ -1,0 +1,1071 @@
+// The entity close-up pass for the cab (docs/quest-cockpit.md §1, "Three readable distances"): the flat
+// game's entities are tuned for a camera a few units off, so from the seat a few of them misread. This
+// changes only how they are drawn, Quest-side; the sim's positions, radii and rules are untouched, and
+// the table draws exactly as before.
+//
+// - Near fade: germs, colonies, crystals, springs, beacons, bridges, auras and acid pools dissolve (a
+//   dithered fade, per fragment; a germ's glow and the ground shadows fade whole, by their centre) as
+//   they come within CAB_NEAR_FADE_M of the eye, measured flat, so nothing cuts into the cab's shell. The shell is drawn first and opaque, and none of it is further
+//   than about a metre from the eye, so a fragment that could land on it is always inside the fade.
+//   The batches' own materials are patched once, before their first compile, behind a uniform that is
+//   off at the table.
+// - Sparks and motes: in the cab they are small, round, soft discs that face the eye (in place of
+//   faceted icosahedra) and fade out within about a metre of it.
+// - Bristles: taller, slimmer tufts, so they read as tufts from the seat, not stubs.
+// - HYDRA-1's own contact shadow is left off the enamel in the cab (the seat is inside it), and the
+//   creatures' contact shadows fade with them near the eye.
+// - Colonies: a glowing ring about two metres across on the ground round each colony still to restore.
+// - Aurora's slime domes: a greenhouse-size translucent shell over each dome, which opens where the sim
+//   has cleared the dome's armour (it reads the plaque grid's armour channel, so a floss cut opens it
+//   along the cut's own strip) and fades away as the eye comes up to it, so it is never half drawn
+//   round the eye.
+
+import * as THREE from 'three';
+import { pickColonyBeaconTint } from '../../engine/render/landmarkContrast';
+import type { EntityBatchRenderer } from '../../engine/render/EntityBatchRenderer';
+import type { WorldSession } from '../../engine/sim/WorldSession';
+import type { EpsDomeDef, WorldCartridge } from '../../engine/types';
+import { zoneIndexAt } from '../../ui/hudHelpers';
+import { ColonySectorSampler } from '../colonySectors';
+import {
+  sampleTuftLoads,
+  TUFT_BITE_FLEX,
+  TUFT_BUZZ_AMP,
+  TUFT_BUZZ_HZ,
+  TUFT_FLEX_LIMIT,
+  TUFT_LOAD_FLEX,
+  TUFT_SPLAY_SCALE,
+  tuftGroupOf,
+  tuftLocalOffset,
+} from '../scrubFeel';
+import { occurrences, patchShaderSource } from './streetShader';
+
+/** World entities fade out within this flat distance of the eye (metres): gone at `hidden`, whole at `full`. */
+export const CAB_NEAR_FADE_M = { hidden: 1.15, full: 1.6 } as const;
+/** Sparks and motes are drawn this much smaller in the cab, as round discs. */
+export const CAB_PARTICLE_SCALE = 0.55;
+/** Sparks and motes fade out within this distance of the eye (metres). */
+export const CAB_PARTICLE_FADE_M = { hidden: 0.4, full: 1.3 } as const;
+/** A colony's ground ring, outer diameter (metres). */
+export const COLONY_RING_DIAMETER_M = 2;
+/** G4.3: colony light columns — thin vertical shafts over open colonies in the current district. */
+export const COLUMN_CAP = 8;
+export const COLUMN_WIDTH_M = 0.25;
+export const COLUMN_HEIGHT_M = 6.0;
+export const COLUMN_MAX_DIST_M = 40;
+/** Max angular width (radians) per column (~0.985° <= 1° fill guard). */
+export const COLUMN_MAX_WIDTH_TAN = 0.0172;
+/** A dome's shell is whole while the eye is this far outside its rim, and gone this close (metres). */
+export const DOME_FADE_M = { full: 1.5, hidden: 0.3 } as const;
+/** The dome shells are this tall for their radius (a low greenhouse). */
+export const DOME_HEIGHT_RATIO = 0.8;
+
+/** How much of a world entity is drawn at this flat distance from the eye (metres): 0 to 1. */
+export function nearFade(distM: number, hidden: number = CAB_NEAR_FADE_M.hidden, full: number = CAB_NEAR_FADE_M.full): number {
+  return Math.min(1, Math.max(0, (distM - hidden) / (full - hidden)));
+}
+
+/** How much of a dome's shell is drawn with the eye this far (flat, metres) from its centre. */
+export function domeShellFade(eyeDistM: number, radiusM: number): number {
+  const t = Math.min(1, Math.max(0, (eyeDistM - radiusM - DOME_FADE_M.hidden) / (DOME_FADE_M.full - DOME_FADE_M.hidden)));
+  return t * t * (3 - 2 * t);
+}
+
+/** The near-fade GLSL every patched entity shader shares. uQuestNear: on, metres per unit, hidden, full. */
+const NEAR_FADE_GLSL = /* glsl */ `
+  uniform vec4 uQuestNear;
+  float questNearFade(vec3 wp) {
+    if (uQuestNear.x < 0.5) return 1.0;
+    float d = length(wp.xz - cameraPosition.xz) * uQuestNear.y;
+    return clamp((d - uQuestNear.z) / (uQuestNear.w - uQuestNear.z), 0.0, 1.0);
+  }
+  // Interleaved gradient noise: a screen-space dither for the opaque fade.
+  float questDither() {
+    return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  }
+`;
+
+/** The near-fade patch for the lit entity shaders (their fragment shader has `vWorldPos` and one `void main() {`). */
+export const NEAR_FADE_PATCH = [
+  {
+    name: 'near fade',
+    anchor: 'void main() {',
+    before: `${NEAR_FADE_GLSL}\n  `,
+    after: /* glsl */ `
+    // Quest cab: dissolve as the eye comes close (closeUp.ts).
+    if (questNearFade(vWorldPos) <= questDither()) discard;`,
+  },
+] as const;
+
+/**
+ * The whole-instance variant for a lit batch (the germ's body): the fade reads the instance's centre, so
+ * the germ dissolves as one; by its own surface, the far side of a germ by the eye would still leave a
+ * few dithered pixels just past the hidden distance. The vertex patch passes the centre on.
+ */
+export const NEAR_FADE_WHOLE_VERT_PATCH = [
+  {
+    name: 'near fade centre',
+    anchor: 'void main() {',
+    before: /* glsl */ `varying vec3 vQuestCentre;
+  `,
+    after: /* glsl */ `
+    // Quest cab: the instance's centre, for its whole fade (closeUp.ts).
+    vQuestCentre = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    #ifdef USE_INSTANCING
+      vQuestCentre = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    #endif`,
+  },
+] as const;
+export const NEAR_FADE_WHOLE_PATCH = [
+  {
+    name: 'near fade whole',
+    anchor: 'void main() {',
+    before: `varying vec3 vQuestCentre;\n${NEAR_FADE_GLSL}\n  `,
+    after: /* glsl */ `
+    // Quest cab: dissolve whole as the eye comes close (closeUp.ts).
+    if (questNearFade(vQuestCentre) <= questDither()) discard;`,
+  },
+] as const;
+
+/** Cab tuft geometry Y extents (root fixed at top +0.15, tip at bottom -0.31). */
+export const CAB_TUFT_Y = { root: 0.15, tip: -0.31, height: 0.46 } as const;
+
+/**
+ * G4.2: vertex shader patch for HYDRA-1's bristle tufts (applied once before prewarm).
+ * Physical root (`aTipWeight == 0`) stays strictly fixed; loaded / biting tips flex backward and
+ * splay outward (capped at TUFT_FLEX_LIMIT) with a 30 Hz buzz scaled by `bite`. Disabled at the
+ * table (`uTuftFeedback.x < 0.5`) and displacement-free under Reduce Motion (`uTuftFeedback.w > 0.5`).
+ */
+export const TUFT_FEEDBACK_VERT_PATCH = [
+  {
+    name: 'tuft feedback decl',
+    anchor: 'void main() {',
+    before: /* glsl */ `attribute float aTipWeight;
+  attribute float aTuftLoad;
+  uniform vec4 uTuftFeedback;
+  `,
+  },
+  {
+    name: 'tuft feedback bend',
+    anchor: 'vec4 localPos = vec4(position, 1.0);',
+    after: /* glsl */ `
+    // Quest cab G4.2: loaded tuft flex + bite buzz, anchored at physical root (aTipWeight == 0).
+    if (uTuftFeedback.x > 0.5 && uTuftFeedback.w < 0.5 && aTuftLoad > 0.0) {
+      float w = aTipWeight * aTipWeight;
+      float load = clamp(aTuftLoad, 0.0, 1.0);
+      float bite = clamp(uTuftFeedback.y, 0.0, 1.0);
+      float flex = clamp(load * (${TUFT_LOAD_FLEX.toFixed(4)} + bite * ${TUFT_BITE_FLEX.toFixed(4)}), 0.0, ${TUFT_FLEX_LIMIT.toFixed(4)});
+      float buzz = sin(uTuftFeedback.z * ${(TUFT_BUZZ_HZ * Math.PI * 2).toFixed(5)} + float(gl_InstanceID) * 2.1) * ${TUFT_BUZZ_AMP.toFixed(4)} * load * bite;
+      float side = instanceMatrix[3].z > 0.01 ? 1.0 : (instanceMatrix[3].z < -0.01 ? -1.0 : 0.0);
+      localPos.x -= w * flex;
+      localPos.z += w * (side * flex * ${TUFT_SPLAY_SCALE.toFixed(4)} + buzz);
+    }`,
+  },
+] as const;
+
+type ShaderLike = { vertexShader: string; fragmentShader: string; uniforms: Record<string, THREE.IUniform> };
+
+/** The private batches this pass reads (EntityBatchRenderer keeps them private; a cast reaches them). */
+interface EntityInternals {
+  bristleTuftInst: THREE.InstancedMesh;
+  bridgeInst: THREE.InstancedMesh;
+  mutansInst: THREE.InstancedMesh;
+  mutansAuraInst: THREE.InstancedMesh;
+  siteInst: THREE.InstancedMesh;
+  siteHaloInst: THREE.InstancedMesh;
+  sucroseInst: THREE.InstancedMesh;
+  shardInst: THREE.InstancedMesh;
+  springInst: THREE.InstancedMesh;
+  beaconInst: THREE.InstancedMesh;
+  acidPoolInst: THREE.InstancedMesh;
+  shadowInst: THREE.InstancedMesh;
+  particleInst: THREE.InstancedMesh;
+}
+
+/** The batch names whose materials take the near fade, lit (shader patch) or basic (compile hook). */
+export const NEAR_FADE_LIT = ['bridgeInst', 'mutansInst', 'siteInst', 'siteHaloInst', 'sucroseInst', 'springInst', 'beaconInst'] as const;
+export const NEAR_FADE_BASIC = ['mutansAuraInst', 'acidPoolInst', 'shadowInst'] as const;
+/**
+ * Of those, the ones that fade whole, by their instance's centre: a germ's body (its far side would
+ * otherwise linger past the hidden distance), its glow and an entity's ground shadow belong to their
+ * owner and go with it (a per-fragment fade would leave a ring of glow round the cab). An acid pool is
+ * a patch of street and keeps the per-fragment fade: only the part by the eye goes.
+ */
+export const NEAR_FADE_WHOLE: readonly string[] = ['mutansInst', 'mutansAuraInst', 'shadowInst'];
+
+const PARTICLE_VERT = /* glsl */ `
+  uniform vec4 uQuestNear;
+  uniform float uParticleScale;
+  uniform vec2 uParticleFade;
+  varying vec2 vQ;
+  varying vec3 vCol;
+  varying float vFade;
+  void main() {
+    vec3 centre = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    // The slot's size (its matrix's scale) times the flat game's icosahedron radius, smaller in the cab.
+    float s = length((modelMatrix * instanceMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz) * 0.22 * uParticleScale;
+    vec4 mv = viewMatrix * vec4(centre, 1.0);
+    mv.xy += position.xy * 2.0 * s;
+    gl_Position = projectionMatrix * mv;
+    vQ = position.xy * 2.0;
+    #ifdef USE_INSTANCING_COLOR
+      vCol = instanceColor;
+    #else
+      vCol = vec3(1.0);
+    #endif
+    float d = distance(cameraPosition, centre) * uQuestNear.y;
+    vFade = clamp((d - uParticleFade.x) / (uParticleFade.y - uParticleFade.x), 0.0, 1.0);
+  }
+`;
+
+const PARTICLE_FRAG = /* glsl */ `
+  varying vec2 vQ;
+  varying vec3 vCol;
+  varying float vFade;
+  void main() {
+    float r2 = dot(vQ, vQ);
+    if (r2 >= 1.0 || vFade <= 0.0) discard;
+    float a = pow(1.0 - r2, 1.5) * vFade * 0.9;
+    gl_FragColor = linearToOutputTexel(vec4(vCol * (1.0 + 0.35 * (1.0 - r2)), a));
+  }
+`;
+
+const RING_VERT = /* glsl */ `
+  attribute vec4 aSectors;
+  varying vec3 vWorldPos;
+  varying vec3 vCol;
+  varying vec2 vUv;
+  varying vec2 vRingOffset;
+  varying vec4 vSectors;
+  void main() {
+    vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+    vec3 centre = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    vWorldPos = wp.xyz;
+    vRingOffset = wp.xz - centre.xz;
+    vSectors = aSectors;
+    vUv = uv;
+    #ifdef USE_INSTANCING_COLOR
+      vCol = instanceColor;
+    #else
+      vCol = vec3(1.0);
+    #endif
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const RING_FRAG = /* glsl */ `
+  ${NEAR_FADE_GLSL}
+  uniform float uTime;
+  varying vec3 vWorldPos;
+  varying vec3 vCol;
+  varying vec2 vUv;
+  varying vec2 vRingOffset;
+  varying vec4 vSectors;
+  void main() {
+    // RingGeometry's uv runs across the band; a soft glowing band, brightest in its middle.
+    float across = clamp(length(vUv - 0.5) * 2.0, 0.0, 1.0);
+    float band = smoothstep(0.86, 0.93, across) * (1.0 - smoothstep(0.95, 1.0, across));
+    float pulse = 0.82 + 0.18 * sin(uTime * 3.0 + vWorldPos.x * 0.7 + vWorldPos.z * 0.5);
+    float f = questNearFade(vWorldPos);
+    // G4.3: four world-aligned quadrant sectors (0=E +X, 1=S +Z, 2=W -X, 3=N -Z).
+    // Dirty side (> 0.15) stays solid and bright; clean side becomes clearly dashed.
+    float dirt = abs(vRingOffset.x) >= abs(vRingOffset.y)
+      ? (vRingOffset.x >= 0.0 ? vSectors.x : vSectors.z)
+      : (vRingOffset.y >= 0.0 ? vSectors.y : vSectors.w);
+    float ang = atan(vRingOffset.y, vRingOffset.x);
+    float dash = step(0.45, fract(ang / 6.2831853 * 16.0));
+    float sectorMask = dirt > 0.15 ? 1.0 : dash * 0.72;
+    gl_FragColor = linearToOutputTexel(vec4(vCol * band * pulse * f * sectorMask * 1.4, 1.0));
+  }
+`;
+
+const COLUMN_VERT = /* glsl */ `
+  uniform vec4 uQuestNear;
+  varying vec2 vUv;
+  varying vec3 vCol;
+  varying float vDistM;
+  void main() {
+    vec3 base = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+    float wRaw = length((modelMatrix * instanceMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
+    float h = length((modelMatrix * instanceMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+    vec2 toCam = cameraPosition.xz - base.xz;
+    float dHoriz = length(toCam);
+    // Keep angular width <= 1° at every distance while staying thin (0.25 m) at mid-range.
+    float w = min(wRaw, dHoriz * ${COLUMN_MAX_WIDTH_TAN.toFixed(4)});
+    vec2 fwd = dHoriz > 1e-4 ? toCam / dHoriz : vec2(0.0, 1.0);
+    vec2 right = vec2(-fwd.y, fwd.x);
+    vec3 wp = base + vec3(right.x * position.x * w, position.y * h, right.y * position.x * w);
+    vUv = uv;
+    vDistM = dHoriz * uQuestNear.y;
+    #ifdef USE_INSTANCING_COLOR
+      vCol = instanceColor;
+    #else
+      vCol = vec3(1.0);
+    #endif
+    gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+  }
+`;
+
+const COLUMN_FRAG = /* glsl */ `
+  uniform float uTime;
+  varying vec2 vUv;
+  varying vec3 vCol;
+  varying float vDistM;
+  void main() {
+    float across = max(0.0, 1.0 - abs(vUv.x * 2.0 - 1.0));
+    float core = pow(across, 1.6);
+    float foot = smoothstep(0.0, 0.06, vUv.y);
+    float tip = pow(max(0.0, 1.0 - vUv.y), 1.45);
+    float nearFade = smoothstep(2.2, 5.5, vDistM);
+    float shimmer = uTime > 0.0 ? (0.9 + 0.1 * sin(uTime * 1.8 - vUv.y * 5.0)) : 1.0;
+    float strength = core * foot * tip * nearFade * shimmer * 0.72;
+    if (strength <= 0.002) discard;
+    gl_FragColor = linearToOutputTexel(vec4(vCol * strength, 1.0));
+  }
+`;
+
+const DOME_VERT = /* glsl */ `
+  attribute float aFade;
+  varying vec3 vWorldPos;
+  varying vec3 vWorldNormal;
+  varying vec3 vLocal;
+  varying float vFade;
+  void main() {
+    vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+    vWorldPos = wp.xyz;
+    vWorldNormal = normalize(mat3(modelMatrix * instanceMatrix) * normal);
+    vLocal = position;
+    vFade = aFade;
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const DOME_FRAG = /* glsl */ `
+  uniform sampler2D uSurfaceTex;
+  uniform vec2 uWorldSize;
+  uniform vec3 uEpsDomeTint;
+  uniform float uTime;
+  varying vec3 vWorldPos;
+  varying vec3 vWorldNormal;
+  varying vec3 vLocal;
+  varying float vFade;
+  void main() {
+    if (vFade <= 0.001) discard;
+    // The armour under this point of the shell: where the sim has cleared it (a floss cut, a surge),
+    // the shell is open.
+    vec2 uv = clamp(vWorldPos.xz / uWorldSize, vec2(0.001), vec2(0.999));
+    float armour = texture2D(uSurfaceTex, uv).b;
+    if (armour < 0.5) discard;
+    vec3 N = normalize(vWorldNormal) * (gl_FrontFacing ? 1.0 : -1.0);
+    vec3 V = normalize(cameraPosition - vWorldPos);
+    float fres = pow(1.0 - abs(dot(N, V)), 2.2);
+    // Aurora bands drifting over the shell, in the dome's own tint.
+    float band = 0.5 + 0.5 * sin(vLocal.y * 9.0 + atan(vLocal.z, vLocal.x) * 3.0 + uTime * 0.6);
+    vec3 col = mix(uEpsDomeTint * 1.3 + vec3(0.1, 0.12, 0.25), vec3(0.45, 0.95, 0.78), band * 0.45);
+    // Greenhouse ribs: meridians and two rings.
+    float lon = fract(atan(vLocal.z, vLocal.x) / 6.2831853 * 16.0);
+    float lat = fract(vLocal.y * 3.0);
+    float rib = max(1.0 - smoothstep(0.0, 0.04, min(lon, 1.0 - lon)), 1.0 - smoothstep(0.0, 0.05, min(lat, 1.0 - lat)));
+    // A bright lip where the shell has been cut.
+    float lip = 1.0 - smoothstep(0.5, 0.62, armour);
+    float a = (0.16 + 0.5 * fres + 0.28 * rib + 0.6 * lip) * vFade;
+    col += vec3(0.7, 1.0, 0.9) * (rib * 0.35 + lip * 1.2);
+    gl_FragColor = linearToOutputTexel(vec4(col, clamp(a, 0.0, 0.9)));
+  }
+`;
+
+/** Adds the near fade to a basic (built-in) material through its compile hook (a fixed, cache-keyed variant). */
+function hookBasicNearFade(material: THREE.Material, near: THREE.IUniform<THREE.Vector4>, additive: boolean, whole: boolean): void {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uQuestNear = near;
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', 'varying vec3 vQuestWorld;\nvoid main() {')
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+  vec4 questWp = vec4(${whole ? 'vec3(0.0)' : 'transformed'}, 1.0);
+  #ifdef USE_INSTANCING
+    questWp = instanceMatrix * questWp;
+  #endif
+  vQuestWorld = (modelMatrix * questWp).xyz;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', `varying vec3 vQuestWorld;\n${NEAR_FADE_GLSL}\nvoid main() {`)
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n  ${additive ? 'gl_FragColor.rgb' : 'gl_FragColor.a'} *= questNearFade(vQuestWorld);`);
+  };
+  material.customProgramCacheKey = () => `quest-near-fade-${additive ? 'add' : 'alpha'}-${whole ? 'whole' : 'fragment'}`;
+  material.needsUpdate = true;
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+
+/**
+ * Where a colony ring of outer radius `r` lies at (x, z): tilted to the ground's slope across it, and at
+ * the height that keeps its whole band (inner edge 0.8 r to outer edge r) on or above the ground, which
+ * may curve under a 2 m ring. `y` is the ring's centre height before its small lift; `normal` its up.
+ */
+export interface ColonyRingPose {
+  y: number;
+  normal: { x: number; y: number; z: number };
+}
+export function colonyRingPose(
+  terrainY: (x: number, z: number) => number,
+  x: number,
+  z: number,
+  r: number,
+  out: ColonyRingPose = { y: 0, normal: { x: 0, y: 1, z: 0 } },
+): ColonyRingPose {
+  const y0 = terrainY(x, z);
+  const gx = (terrainY(x + r, z) - terrainY(x - r, z)) / (2 * r);
+  const gz = (terrainY(x, z + r) - terrainY(x, z - r)) / (2 * r);
+  let lift = 0;
+  for (let ki = 0; ki < 2; ki++) {
+    const k = ki === 0 ? 0.8 : 1;
+    for (let i = 0; i < 12; i++) {
+      const a = (i * Math.PI) / 6;
+      const dx = Math.cos(a) * r * k;
+      const dz = Math.sin(a) * r * k;
+      lift = Math.max(lift, terrainY(x + dx, z + dz) - (y0 + gx * dx + gz * dz));
+    }
+  }
+  const len = Math.hypot(gx, 1, gz);
+  out.y = y0 + lift;
+  out.normal.x = -gx / len;
+  out.normal.y = 1 / len;
+  out.normal.z = -gz / len;
+  return out;
+}
+
+export interface CloseUpFrame {
+  cab: boolean;
+  metresPerUnit: number;
+  /** The eye, cartridge units. */
+  eye: { x: number; z: number };
+  session: WorldSession;
+  cartridge: WorldCartridge;
+  terrainY(x: number, z: number): number;
+  nowSec: number;
+  reducedMotion: boolean;
+  /** G4.2: true while brush is actively scrubbing (drives 3-group tuft plaque sampling). */
+  scrubbing?: boolean;
+  /** G4.2: smoothed scrub-bite envelope [0..1] from newly cleaned cells (drives buzz/splay). */
+  bite?: number;
+}
+
+export class CabCloseUp {
+  /** The near fade's settings, shared by every patched material: on, metres per unit, hidden, full. */
+  readonly near: THREE.IUniform<THREE.Vector4> = { value: new THREE.Vector4(0, 1, CAB_NEAR_FADE_M.hidden, CAB_NEAR_FADE_M.full) };
+  /** G4.2: tuft feedback uniform (enabled01, bite01, motionTimeSec, reducedMotion01). */
+  readonly tuftFeedback: THREE.IUniform<THREE.Vector4> = { value: new THREE.Vector4(0, 0, 0, 0) };
+  /** G4.2: toggleable so desk tests can disable ONLY the new tuft feedback on the same grid. */
+  tuftFeedbackEnabled = true;
+  /** The colonies' ground rings (cab only). */
+  readonly rings: THREE.InstancedMesh;
+  /** G4.3: soft thin light columns over open colonies in the current district (cab only). */
+  readonly columns: THREE.InstancedMesh;
+  /** G4.3: toggleable for guide-layer on/off verification. */
+  columnsVisible = true;
+  /** Aurora's dome shells (cab only; none for a city without domes). */
+  readonly domes: THREE.InstancedMesh;
+  /** G4.3: mount-cached 4 Hz directional colony sector sampler. */
+  readonly sectorSampler = new ColonySectorSampler();
+  private sectorsMountedFor: WorldSession | null = null;
+  private readonly ringSectorsAttr: THREE.InstancedBufferAttribute;
+  private readonly columnMat: THREE.ShaderMaterial;
+  // Pre-allocated scratch buffers for zero-allocation column selection and drawnState inspection.
+  private readonly columnSiteIds: string[] = new Array<string>(COLUMN_CAP).fill('');
+  private readonly columnCoords = new Float32Array(COLUMN_CAP * 3);
+  private readonly columnCandIdx = new Int16Array(COLUMN_CAP);
+  private readonly columnCandDist = new Float32Array(COLUMN_CAP);
+  private columnDrawnWidth = 0;
+  private columnDrawnHeight = 0;
+  private readonly ringSiteIds: string[] = [];
+  private readonly fx: EntityInternals;
+  private readonly table: { particleGeo: THREE.BufferGeometry; particleMat: THREE.Material | THREE.Material[]; tuftGeo: THREE.BufferGeometry };
+  private readonly cabParticleGeo: THREE.PlaneGeometry;
+  private readonly cabParticleMat: THREE.ShaderMaterial;
+  private readonly cabTuftGeo: THREE.CylinderGeometry;
+  private readonly tuftLoadAttr: THREE.InstancedBufferAttribute;
+  private readonly tuftLoads: [number, number, number] = [0, 0, 0];
+  private tuftTintDirty = false;
+  private readonly tuftBaseColor = new THREE.Color();
+  private readonly tuftLoadedColor = new THREE.Color();
+  private readonly ringMat: THREE.ShaderMaterial;
+  private readonly domeMat: THREE.ShaderMaterial;
+  private readonly domeFade: THREE.InstancedBufferAttribute;
+  private domeDefs: readonly EpsDomeDef[] = [];
+  private readonly time = { value: 0 };
+  private readonly dummy = new THREE.Object3D();
+  private readonly color = new THREE.Color();
+  private readonly tilt = new THREE.Vector3();
+  private cab = false;
+  /** The eye as of the last cab frame (cartridge units). */
+  private readonly eye = { x: 0, z: 0 };
+  /** The rings drawn last frame: centre x, z per ring (cartridge units), and their outer radius. */
+  private readonly ringCentres = new Float32Array(16 * 2);
+  private ringRadius = 0;
+  /** Reused every frame: a ring's pose, and the contact shadows handed to the enamel. */
+  private readonly pose: ColonyRingPose = { y: 0, normal: { x: 0, y: 1, z: 0 } };
+  private readonly shadowList: THREE.Vector3[] = [];
+  private readonly shadowsOut: { list: readonly THREE.Vector3[]; count: number } = { list: this.shadowList, count: 0 };
+
+  constructor(entities: EntityBatchRenderer) {
+    this.fx = entities as unknown as EntityInternals;
+    const fx = this.fx;
+    for (const key of NEAR_FADE_LIT) {
+      const m = fx[key].material as THREE.ShaderMaterial;
+      // sucroseInst and shardInst share one material: patch it once.
+      if (m.fragmentShader.includes('questNearFade')) continue;
+      if (NEAR_FADE_WHOLE.includes(key)) {
+        m.vertexShader = patchShaderSource(m.vertexShader, NEAR_FADE_WHOLE_VERT_PATCH);
+        m.fragmentShader = patchShaderSource(m.fragmentShader, NEAR_FADE_WHOLE_PATCH);
+      } else m.fragmentShader = patchShaderSource(m.fragmentShader, NEAR_FADE_PATCH);
+      m.uniforms.uQuestNear = this.near;
+      m.needsUpdate = true;
+    }
+    for (const key of NEAR_FADE_BASIC) {
+      const m = fx[key].material as THREE.Material;
+      hookBasicNearFade(m, this.near, m.blending === THREE.AdditiveBlending, NEAR_FADE_WHOLE.includes(key));
+    }
+
+    this.table = { particleGeo: fx.particleInst.geometry, particleMat: fx.particleInst.material, tuftGeo: fx.bristleTuftInst.geometry };
+    this.cabParticleGeo = new THREE.PlaneGeometry(1, 1);
+    this.cabParticleMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uQuestNear: this.near,
+        uParticleScale: { value: CAB_PARTICLE_SCALE },
+        uParticleFade: { value: new THREE.Vector2(CAB_PARTICLE_FADE_M.hidden, CAB_PARTICLE_FADE_M.full) },
+      },
+      vertexShader: PARTICLE_VERT,
+      fragmentShader: PARTICLE_FRAG,
+      transparent: true,
+      depthWrite: false,
+    });
+    // Taller and slimmer than the flat game's tuft, rising above its root as well as hanging below it.
+    this.cabTuftGeo = new THREE.CylinderGeometry(0.024, 0.04, CAB_TUFT_Y.height, 6, 1);
+    this.cabTuftGeo.translate(0, -0.08, 0);
+    // G4.2: aTipWeight = 0 at root (y = +0.15), 1 at tip (y = -0.31), plus per-instance aTuftLoad.
+    const cabPos = this.cabTuftGeo.getAttribute('position');
+    const tipWeights = new Float32Array(cabPos.count);
+    for (let i = 0; i < cabPos.count; i++) {
+      tipWeights[i] = Math.max(0, Math.min(1, (CAB_TUFT_Y.root - cabPos.getY(i)) / CAB_TUFT_Y.height));
+    }
+    this.cabTuftGeo.setAttribute('aTipWeight', new THREE.BufferAttribute(tipWeights, 1));
+    this.tuftLoadAttr = new THREE.InstancedBufferAttribute(new Float32Array(21), 1);
+    this.tuftLoadAttr.setUsage(THREE.DynamicDrawUsage);
+    this.cabTuftGeo.setAttribute('aTuftLoad', this.tuftLoadAttr);
+    // Keep table tuft geometry attribute-compatible with the patched tuft shader (all zeros -> no-op).
+    const tablePos = this.table.tuftGeo.getAttribute('position');
+    if (tablePos && !this.table.tuftGeo.getAttribute('aTipWeight')) {
+      this.table.tuftGeo.setAttribute('aTipWeight', new THREE.BufferAttribute(new Float32Array(tablePos.count), 1));
+      this.table.tuftGeo.setAttribute('aTuftLoad', new THREE.InstancedBufferAttribute(new Float32Array(21), 1));
+    }
+    const tuftMat = fx.bristleTuftInst.material as THREE.ShaderMaterial;
+    if (!tuftMat.vertexShader.includes('uTuftFeedback')) {
+      tuftMat.vertexShader = patchShaderSource(tuftMat.vertexShader, TUFT_FEEDBACK_VERT_PATCH);
+      tuftMat.uniforms.uTuftFeedback = this.tuftFeedback;
+      tuftMat.needsUpdate = true;
+    }
+
+    const ringGeo = new THREE.RingGeometry(0.8, 1.0, 64, 1);
+    ringGeo.rotateX(-Math.PI / 2);
+    this.ringSectorsAttr = new THREE.InstancedBufferAttribute(new Float32Array(16 * 4), 4);
+    this.ringSectorsAttr.setUsage(THREE.DynamicDrawUsage);
+    ringGeo.setAttribute('aSectors', this.ringSectorsAttr);
+    this.ringMat = new THREE.ShaderMaterial({
+      uniforms: { uQuestNear: this.near, uTime: this.time },
+      vertexShader: RING_VERT,
+      fragmentShader: RING_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    this.rings = new THREE.InstancedMesh(ringGeo, this.ringMat, 16);
+    this.rings.name = 'quest-colony-rings';
+    this.rings.renderOrder = 0.25;
+    this.rings.count = 0;
+    this.rings.visible = false;
+    this.rings.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.rings.setColorAt(0, this.color.setHex(0xffffff));
+
+    // G4.3: soft vertical light columns over open colonies in the current district (one instanced draw).
+    const colGeo = new THREE.PlaneGeometry(1, 1);
+    colGeo.translate(0, 0.5, 0);
+    this.columnMat = new THREE.ShaderMaterial({
+      uniforms: { uQuestNear: this.near, uTime: this.time },
+      vertexShader: COLUMN_VERT,
+      fragmentShader: COLUMN_FRAG,
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    this.columnMat.name = 'quest-colony-columns';
+    this.columns = new THREE.InstancedMesh(colGeo, this.columnMat, COLUMN_CAP);
+    this.columns.name = 'quest-colony-columns';
+    this.columns.renderOrder = 0.26;
+    this.columns.count = 0;
+    this.columns.visible = false;
+    this.columns.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.columns.setColorAt(0, this.color.setHex(0xffffff));
+    this.columns.frustumCulled = true;
+
+    const domeGeo = new THREE.SphereGeometry(1, 40, 14, 0, Math.PI * 2, 0, Math.PI / 2);
+    this.domeFade = new THREE.InstancedBufferAttribute(new Float32Array(8), 1);
+    this.domeFade.setUsage(THREE.DynamicDrawUsage);
+    domeGeo.setAttribute('aFade', this.domeFade);
+    this.domeMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uSurfaceTex: { value: null },
+        uWorldSize: { value: new THREE.Vector2(64, 32) },
+        uEpsDomeTint: { value: new THREE.Color(0x4338ca) },
+        uTime: this.time,
+      },
+      vertexShader: DOME_VERT,
+      fragmentShader: DOME_FRAG,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.domes = new THREE.InstancedMesh(domeGeo, this.domeMat, 8);
+    this.domes.name = 'quest-dome-shells';
+    this.domes.count = 0;
+    this.domes.visible = false;
+    // Both batches keep their bounds true to what they draw (rings: every frame they are placed; domes:
+    // once per city, they never move), so the cab may cull them.
+    this.rings.frustumCulled = true;
+    this.domes.frustumCulled = true;
+  }
+
+  /** The meshes the pass adds: put them in the entities group. */
+  get meshes(): THREE.Object3D[] {
+    return [this.rings, this.columns, this.domes];
+  }
+
+  /**
+   * A new city: the dome shells read its enamel's plaque grid (the same uniform objects, so every
+   * upload reaches them) and stand over its domes, and the colony sector cache builds once.
+   */
+  mount(cartridge: WorldCartridge, enamelUniforms: Record<string, THREE.IUniform>, session?: WorldSession): void {
+    const u = this.domeMat.uniforms;
+    u.uSurfaceTex = enamelUniforms.uSurfaceTex;
+    u.uWorldSize = enamelUniforms.uWorldSize;
+    u.uEpsDomeTint = enamelUniforms.uEpsDomeTint;
+    // three.js keeps the uniform objects it bound with the compiled program: a new version makes it bind
+    // these (the same program, no recompile), so a second city's domes do not read the first city's grid.
+    this.domeMat.needsUpdate = true;
+    this.domeDefs = (cartridge.epsDomes ?? []).slice(0, 8);
+    this.domes.count = 0;
+    this.rings.count = 0;
+    this.columns.count = 0;
+    this.ringSiteIds.length = 0;
+    if (session) {
+      this.sectorSampler.mount(session.grid, session.sites);
+      this.sectorsMountedFor = session;
+    } else {
+      this.sectorsMountedFor = null;
+    }
+  }
+
+  /**
+   * The look not drawn now (the table's particles while in the cab, the cab's at the table): the
+   * prewarm compiles a stand-in for it, so the first switch of view links no program.
+   */
+  get otherLooks(): { geometry: THREE.BufferGeometry; material: THREE.Material; instanceColor: boolean }[] {
+    const cab = this.cab;
+    return [
+      {
+        geometry: cab ? this.table.particleGeo : this.cabParticleGeo,
+        material: (cab ? this.table.particleMat : this.cabParticleMat) as THREE.Material,
+        instanceColor: this.fx.particleInst.instanceColor !== null,
+      },
+    ];
+  }
+
+  /** Swaps the cab's looks in or the table's back (exactly the batches' own geometry and materials). */
+  setCab(cab: boolean): void {
+    this.cab = cab;
+    const fx = this.fx;
+    this.near.value.x = cab ? 1 : 0;
+    fx.particleInst.geometry = cab ? this.cabParticleGeo : this.table.particleGeo;
+    fx.particleInst.material = cab ? this.cabParticleMat : this.table.particleMat;
+    fx.bristleTuftInst.geometry = cab ? this.cabTuftGeo : this.table.tuftGeo;
+    if (!cab) {
+      this.rings.visible = false;
+      this.columns.visible = false;
+      this.domes.visible = false;
+      this.rings.count = 0;
+      this.columns.count = 0;
+      this.ringSiteIds.length = 0;
+      this.resetTuftFeedback();
+    }
+  }
+
+  private resetTuftFeedback(): void {
+    this.tuftLoads[0] = 0;
+    this.tuftLoads[1] = 0;
+    this.tuftLoads[2] = 0;
+    this.tuftFeedback.value.set(0, 0, 0, 0);
+    for (let i = 0; i < 21; i++) this.tuftLoadAttr.setX(i, 0);
+    this.tuftLoadAttr.needsUpdate = true;
+    if (this.tuftTintDirty) {
+      for (let i = 0; i < 21; i++) {
+        this.fx.bristleTuftInst.setColorAt(i, this.tuftBaseColor.setHex(i % 3 === 1 ? 0x5eead4 : 0xf0fdfa));
+      }
+      if (this.fx.bristleTuftInst.instanceColor) this.fx.bristleTuftInst.instanceColor.needsUpdate = true;
+      this.tuftTintDirty = false;
+    }
+  }
+
+  /** G4.2: last sampled lateral tuft-group loads [left, middle, right] in [0..1]. */
+  get currentTuftLoads(): readonly [number, number, number] {
+    return this.tuftLoads;
+  }
+
+  /** Internal refs for standalone test helper `readTuftPoseWorld` (tree-shaken from shipping build). */
+  get tuftInternals(): { inst: THREE.InstancedMesh; loads: THREE.InstancedBufferAttribute; feedback: THREE.Vector4 } {
+    return { inst: this.fx.bristleTuftInst, loads: this.tuftLoadAttr, feedback: this.tuftFeedback.value };
+  }
+
+  /**
+   * What the pass drew last frame, for the test hooks only (built when asked; the frame itself keeps it
+   * in fixed arrays): ring centres, outer radius, and 4 sector dirt levels; light columns; dome fades.
+   */
+  get drawnState(): {
+    rings: { siteId: string; x: number; z: number; radius: number; sectors: [number, number, number, number] }[];
+    columns: { siteId: string; x: number; y: number; z: number; width: number; height: number }[];
+    domeFades: number[];
+    sectorCellsLastTick: number;
+    sectorCellsMaxTick: number;
+  } {
+    if (!this.cab) {
+      return {
+        rings: [],
+        columns: [],
+        domeFades: [],
+        sectorCellsLastTick: this.sectorSampler.cellsVisitedLastTick,
+        sectorCellsMaxTick: this.sectorSampler.maxCellsPerTick,
+      };
+    }
+    const rings = Array.from({ length: this.rings.count }, (_v, i) => ({
+      siteId: this.ringSiteIds[i] ?? '',
+      x: this.ringCentres[i * 2],
+      z: this.ringCentres[i * 2 + 1],
+      radius: this.ringRadius,
+      sectors: [
+        this.ringSectorsAttr.getX(i),
+        this.ringSectorsAttr.getY(i),
+        this.ringSectorsAttr.getZ(i),
+        this.ringSectorsAttr.getW(i),
+      ] as [number, number, number, number],
+    }));
+    const columns = Array.from({ length: this.columns.count }, (_v, i) => ({
+      siteId: this.columnSiteIds[i] ?? '',
+      x: this.columnCoords[i * 3],
+      y: this.columnCoords[i * 3 + 1],
+      z: this.columnCoords[i * 3 + 2],
+      width: this.columnDrawnWidth,
+      height: this.columnDrawnHeight,
+    }));
+    const domeFades = Array.from({ length: this.domeDefs.length }, (_v, i) => this.domeFade.getX(i));
+    return {
+      rings,
+      columns,
+      domeFades,
+      sectorCellsLastTick: this.sectorSampler.cellsVisitedLastTick,
+      sectorCellsMaxTick: this.sectorSampler.maxCellsPerTick,
+    };
+  }
+
+  get inCab(): boolean {
+    return this.cab;
+  }
+
+  /** One frame, after the entity batch's own update: the cab's rings and domes. */
+  update(f: CloseUpFrame): void {
+    if (f.cab !== this.cab) this.setCab(f.cab);
+    if (!f.cab) return;
+    this.eye.x = f.eye.x;
+    this.eye.z = f.eye.z;
+    this.near.value.y = f.metresPerUnit;
+    this.time.value = f.reducedMotion ? 0 : f.nowSec;
+    const unit = 1 / f.metresPerUnit;
+
+    // G4.2: tuft plaque load + flex/buzz override, strictly AFTER entities.update() writes matrices.
+    if (this.tuftFeedbackEnabled && f.session.grid && f.session.probePos) {
+      const scrubbing = f.scrubbing === true;
+      const bite = scrubbing ? Math.max(0, Math.min(1, f.bite ?? 0)) : 0;
+      if (scrubbing) {
+        sampleTuftLoads(f.session.grid, f.session.probePos, f.session.probeFacingRad, true, this.tuftLoads);
+        this.tuftLoadedColor.setHex(f.cartridge.palette.matureBiofilmHex).multiplyScalar(0.55);
+        for (let i = 0; i < 21; i++) {
+          const load = this.tuftLoads[tuftGroupOf(i)];
+          this.tuftLoadAttr.setX(i, load);
+          this.tuftBaseColor.setHex(i % 3 === 1 ? 0x5eead4 : 0xf0fdfa);
+          if (load > 0) this.tuftBaseColor.lerp(this.tuftLoadedColor, load * 0.72);
+          this.fx.bristleTuftInst.setColorAt(i, this.tuftBaseColor);
+        }
+        this.tuftLoadAttr.needsUpdate = true;
+        if (this.fx.bristleTuftInst.instanceColor) this.fx.bristleTuftInst.instanceColor.needsUpdate = true;
+        this.tuftTintDirty = true;
+        this.tuftFeedback.value.set(1, bite, f.reducedMotion ? 0 : f.nowSec, f.reducedMotion ? 1 : 0);
+      } else {
+        if (this.tuftTintDirty) this.resetTuftFeedback();
+      }
+    } else {
+      this.resetTuftFeedback();
+    }
+
+    // Colony rings: one per colony still to restore, on the ground round it, with 4 Hz world-aligned sectors.
+    if (f.session.grid) {
+      if (this.sectorsMountedFor !== f.session) {
+        this.sectorSampler.mount(f.session.grid, f.session.sites);
+        this.sectorsMountedFor = f.session;
+      } else {
+        this.sectorSampler.sample(f.session.grid, f.session.sites, f.nowSec);
+      }
+    }
+    const tint = pickColonyBeaconTint(f.cartridge.palette);
+    const ringR = (COLONY_RING_DIAMETER_M / 2) * unit;
+    let n = 0;
+    this.ringRadius = ringR;
+    this.ringSiteIds.length = 0;
+    const sites = f.session.sites;
+    for (let si = 0; si < sites.length; si++) {
+      const site = sites[si];
+      if (site.restored || n >= 16) continue;
+      // Laid on the ground's slope there and lifted clear of its curve, so no part of it sinks in.
+      const pose = colonyRingPose(f.terrainY, site.pos.x, site.pos.z, ringR, this.pose);
+      this.dummy.position.set(site.pos.x, pose.y + 0.04 * unit, site.pos.z);
+      this.dummy.quaternion.setFromUnitVectors(UP, this.tilt.set(pose.normal.x, pose.normal.y, pose.normal.z));
+      this.dummy.scale.setScalar(ringR);
+      this.dummy.updateMatrix();
+      this.rings.setMatrixAt(n, this.dummy.matrix);
+      this.rings.setColorAt(n, this.color.setHex(tint));
+      // Keyed by site index `si` so instance compaction after another site restores keeps this site's sectors.
+      const sec = this.sectorSampler.sectorsForSite(si);
+      this.ringSectorsAttr.setXYZW(n, sec[0], sec[1], sec[2], sec[3]);
+      this.ringCentres[n * 2] = site.pos.x;
+      this.ringCentres[n * 2 + 1] = site.pos.z;
+      this.ringSiteIds.push(site.id);
+      n++;
+    }
+    this.rings.count = n;
+    this.rings.visible = n > 0;
+    this.rings.instanceMatrix.needsUpdate = true;
+    this.ringSectorsAttr.needsUpdate = true;
+    if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
+    if (n > 0) this.rings.computeBoundingSphere();
+
+    // G4.3: soft vertical light columns over open colonies in the current unsealed district within 40 m.
+    // Zero per-frame heap allocations: maintain up to COLUMN_CAP (8) nearest sites in pre-allocated typed arrays.
+    const hereDistrict =
+      f.session.probePos && f.cartridge.districts?.length
+        ? zoneIndexAt(f.session.probePos.x, f.session.probePos.z, f.cartridge.districts)
+        : -1;
+    const maxDistUnits = COLUMN_MAX_DIST_M * unit;
+    const colW = COLUMN_WIDTH_M * unit;
+    const colH = COLUMN_HEIGHT_M * unit;
+    this.columnDrawnWidth = colW;
+    this.columnDrawnHeight = colH;
+    if (this.columnsVisible && hereDistrict >= 0 && !f.session.sealedDistricts?.[hereDistrict]) {
+      let candCount = 0;
+      for (let si = 0; si < sites.length; si++) {
+        const site = sites[si];
+        if (site.restored || site.districtIdx !== hereDistrict) continue;
+        const dist = Math.hypot(site.pos.x - f.eye.x, site.pos.z - f.eye.z);
+        if (dist > maxDistUnits) continue;
+        // Insertion-keep top COLUMN_CAP nearest sites (stable tie-break by site.id).
+        if (candCount < COLUMN_CAP) {
+          let pos = candCount++;
+          while (
+            pos > 0 &&
+            (dist < this.columnCandDist[pos - 1] - 1e-6 ||
+              (Math.abs(dist - this.columnCandDist[pos - 1]) <= 1e-6 &&
+                site.id.localeCompare(sites[this.columnCandIdx[pos - 1]].id) < 0))
+          ) {
+            this.columnCandIdx[pos] = this.columnCandIdx[pos - 1];
+            this.columnCandDist[pos] = this.columnCandDist[pos - 1];
+            pos--;
+          }
+          this.columnCandIdx[pos] = si;
+          this.columnCandDist[pos] = dist;
+        } else {
+          const last = COLUMN_CAP - 1;
+          if (
+            dist < this.columnCandDist[last] - 1e-6 ||
+            (Math.abs(dist - this.columnCandDist[last]) <= 1e-6 &&
+              site.id.localeCompare(sites[this.columnCandIdx[last]].id) < 0)
+          ) {
+            let pos = last;
+            while (
+              pos > 0 &&
+              (dist < this.columnCandDist[pos - 1] - 1e-6 ||
+                (Math.abs(dist - this.columnCandDist[pos - 1]) <= 1e-6 &&
+                  site.id.localeCompare(sites[this.columnCandIdx[pos - 1]].id) < 0))
+            ) {
+              this.columnCandIdx[pos] = this.columnCandIdx[pos - 1];
+              this.columnCandDist[pos] = this.columnCandDist[pos - 1];
+              pos--;
+            }
+            this.columnCandIdx[pos] = si;
+            this.columnCandDist[pos] = dist;
+          }
+        }
+      }
+      for (let ci = 0; ci < candCount; ci++) {
+        const site = sites[this.columnCandIdx[ci]];
+        const groundY = f.terrainY(site.pos.x, site.pos.z);
+        const cy = groundY + 0.05 * unit;
+        this.dummy.position.set(site.pos.x, cy, site.pos.z);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.set(colW, colH, colW);
+        this.dummy.updateMatrix();
+        this.columns.setMatrixAt(ci, this.dummy.matrix);
+        this.columns.setColorAt(ci, this.color.setHex(tint));
+        this.columnSiteIds[ci] = site.id;
+        this.columnCoords[ci * 3] = site.pos.x;
+        this.columnCoords[ci * 3 + 1] = cy;
+        this.columnCoords[ci * 3 + 2] = site.pos.z;
+      }
+      this.columns.count = candCount;
+      this.columns.visible = candCount > 0;
+      this.columns.instanceMatrix.needsUpdate = true;
+      if (this.columns.instanceColor) this.columns.instanceColor.needsUpdate = true;
+      if (candCount > 0) this.columns.computeBoundingSphere();
+    } else {
+      this.columns.count = 0;
+      this.columns.visible = false;
+    }
+
+    // Dome shells: whole at a distance, gone as the eye comes up to the rim; open where the armour is cleared.
+    const defs = this.domeDefs;
+    const placed = this.domes.count !== defs.length;
+    let any = false;
+    for (let i = 0; i < defs.length; i++) {
+      const d = defs[i];
+      if (placed) {
+        this.dummy.position.set(d.cx, f.terrainY(d.cx, d.cz) - 0.1, d.cz);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.set(d.radius, d.radius * DOME_HEIGHT_RATIO, d.radius);
+        this.dummy.updateMatrix();
+        this.domes.setMatrixAt(i, this.dummy.matrix);
+      }
+      const fade = domeShellFade(Math.hypot(f.eye.x - d.cx, f.eye.z - d.cz) * f.metresPerUnit, d.radius * f.metresPerUnit);
+      this.domeFade.setX(i, fade);
+      if (fade > 0) any = true;
+    }
+    if (placed) {
+      this.domes.count = defs.length;
+      this.domes.instanceMatrix.needsUpdate = true;
+      if (defs.length > 0) this.domes.computeBoundingSphere();
+    }
+    this.domeFade.needsUpdate = true;
+    this.domes.visible = any;
+  }
+
+  /** The contact shadows to draw on the enamel: in the cab, without HYDRA-1's own (always the first). */
+  contactShadows(all: readonly THREE.Vector3[], count: number): { list: readonly THREE.Vector3[]; count: number } {
+    const out = this.shadowsOut;
+    if (!this.cab || count === 0) {
+      out.list = all;
+      out.count = count;
+      return out;
+    }
+    // The same vectors, one along, in a list kept from frame to frame (no copy, no new array).
+    const list = this.shadowList;
+    for (let i = 1; i < count; i++) list[i - 1] = all[i];
+    if (list.length > count - 1) list.length = count - 1;
+    out.list = list;
+    out.count = count - 1;
+    return out;
+  }
+
+  /**
+   * In the cab, the enamel's contact shadow spots (x, z, radius, strength; after the enamel has written
+   * them) fade with their creature as it nears the eye, so a germ that has faded out leaves no shadow.
+   */
+  fadeContactShadows(spots: THREE.Vector4[]): void {
+    if (!this.cab) return;
+    for (const s of spots) {
+      if (s.w <= 0) continue;
+      s.w *= nearFade(Math.hypot(s.x - this.eye.x, s.y - this.eye.z) * this.near.value.y);
+    }
+  }
+
+  dispose(): void {
+    this.setCab(false);
+    this.cabParticleGeo.dispose();
+    this.cabParticleMat.dispose();
+    this.cabTuftGeo.dispose();
+    this.rings.geometry.dispose();
+    this.ringMat.dispose();
+    this.rings.dispose();
+    this.columns.geometry.dispose();
+    this.columnMat.dispose();
+    this.columns.dispose();
+    this.domes.geometry.dispose();
+    this.domeMat.dispose();
+    this.domes.dispose();
+  }
+}
+
+/** For the anchor guard: each patched lit shader has the anchor once. */
+export function nearFadeAnchorCount(material: ShaderLike): number {
+  return occurrences(material.fragmentShader, NEAR_FADE_PATCH[0].anchor);
+}
+
+/** G4.2 anchor guard: tuft feedback vertex anchors appear exactly once on unpatched LIT_PROP_VERT. */
+export function tuftFeedbackAnchorCounts(vertexShader: string): number[] {
+  return TUFT_FEEDBACK_VERT_PATCH.map((p) => occurrences(vertexShader, p.anchor));
+}
+
+/**
+ * G4.2 test/diagnostic helper (tree-shaken from shipping builds when only called under `if (TEST_HOOKS)`):
+ * exact world-space root & tip positions for all 21 tufts using the same displacement formula as
+ * TUFT_FEEDBACK_VERT_PATCH, plus each tuft's group, load, and sRGB tint.
+ */
+export function readTuftPoseWorld(closeUp: CabCloseUp): Array<{
+  index: number;
+  group: 0 | 1 | 2;
+  load: number;
+  colorHex: number;
+  root: { x: number; y: number; z: number };
+  tip: { x: number; y: number; z: number };
+}> {
+  const { inst: tufts, loads, feedback } = closeUp.tuftInternals;
+  tufts.updateWorldMatrix(true, false);
+  const enabled = feedback.x > 0.5;
+  const bite = feedback.y;
+  const nowSec = feedback.z;
+  const reduced = feedback.w > 0.5;
+  const mat = new THREE.Matrix4();
+  const vec = new THREE.Vector3();
+  const col = new THREE.Color();
+  const out: Array<{
+    index: number;
+    group: 0 | 1 | 2;
+    load: number;
+    colorHex: number;
+    root: { x: number; y: number; z: number };
+    tip: { x: number; y: number; z: number };
+  }> = [];
+  for (let i = 0; i < 21; i++) {
+    tufts.getMatrixAt(i, mat);
+    const group = tuftGroupOf(i);
+    const load = enabled ? loads.getX(i) : 0;
+    const zInst = mat.elements[14];
+    const side = zInst > 0.01 ? 1 : zInst < -0.01 ? -1 : 0;
+    const off = enabled ? tuftLocalOffset(1, load, bite, side, nowSec, i, reduced) : { dx: 0, dz: 0 };
+    const rootV = vec.set(0, CAB_TUFT_Y.root, 0).applyMatrix4(mat).applyMatrix4(tufts.matrixWorld);
+    const root = { x: rootV.x, y: rootV.y, z: rootV.z };
+    const tipV = vec.set(off.dx, CAB_TUFT_Y.tip, off.dz).applyMatrix4(mat).applyMatrix4(tufts.matrixWorld);
+    const tip = { x: tipV.x, y: tipV.y, z: tipV.z };
+    if (tufts.instanceColor) tufts.getColorAt(i, col);
+    else col.setHex(i % 3 === 1 ? 0x5eead4 : 0xf0fdfa);
+    out.push({ index: i, group, load, colorHex: col.getHex(), root, tip });
+  }
+  return out;
+}

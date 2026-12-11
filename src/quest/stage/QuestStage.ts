@@ -1,0 +1,692 @@
+// The Quest stage presenter (docs/quest-plan.md §3.3): the part of SceneManager's per-frame glue that
+// draws a city in play. A copy, not an extraction, so the web edition is untouched; if the web route
+// wins at Q5, a reviewed shared extraction replaces it. Copied from src/engine/render/SceneManager.ts
+// at the Q1 base (4f22df5):
+// - mount: mountCartridgeMesh, lines 531-563: grid sync, bindGridBuffer, the stage group, the skyline
+//   with its NO_SUN_SHADOW flag, added inside the stage group; the foam trail reset (551-552);
+// - entities (Q2): the constructor's lines 394-397 (one EntityBatchRenderer for the presenter's life,
+//   its groups in the scene, no sun shadow from the effects) and renderFrame's 865-877 and 892
+//   (entity update, contact shadows, arcade group shown while a city is mounted);
+// - update: renderFrame's ARCADE / PULP_RESCUE branch, lines 752-807: skyline update, companion
+//   override off, grid upload, Disclose and rinse waves from the session, the foam trail ahead of a
+//   scrubbing HYDRA-1, empty ripples and splats, frame uniforms, district seals; and the rinse wash
+//   (line 896, off: it is the Brush-Along's);
+// - seals: syncDistrictSeals, lines 915-928;
+// - lighting: applySunUniforms (1027-1038: the dive look on, with a stand-in shadow texture and
+//   shadows off) and updateOralLighting (1040-1060): HYDRA-1's headlamp from the probe (Q2), with the
+//   view's own depth cue (tableLook.ts at the table, cockpitLook.ts in the cab), on the enamel and
+//   every gingiva material;
+// - bursts: src/main.ts's particle bursts on the sim's events (bursts.ts names the lines).
+// Deliberately omitted: the `--oral-sky` CSS colour on the canvas (the Quest draws its own sky);
+// prewarmShaders (main.ts compiles the scene with renderer.compile after each mount instead, without
+// the glow and shadow passes); GlowPass, SunShadowPass, the camera rig and its juice (never applied to
+// a head), the quality governor (the medium tier is fixed) and the companion arch.
+
+import * as THREE from 'three';
+import { EventBus } from '../../engine/EventBus';
+import { CitySkylineBackdrop } from '../../engine/render/CitySkylineBackdrop';
+import { buildCartridgeStageGroup } from '../../engine/render/CartridgeMeshBuilder';
+import { NO_SUN_SHADOW } from '../../engine/render/SunShadowPass';
+import { EnamelBiophysicsMaterial } from '../../engine/render/EnamelBiophysicsMaterial';
+import { EntityBatchRenderer } from '../../engine/render/EntityBatchRenderer';
+import { DISCLOSE_DURATION_SEC, DISCLOSE_WAVE_RADIUS, RINSE_WAVE_DURATION_SEC } from '../../config/gameConfig';
+import { WorldSession } from '../../engine/sim/WorldSession';
+import type { MouthLifeSaveV2, WorldCartridge } from '../../engine/types';
+import type { Box3Like, Vec3 } from '../rig';
+import { sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
+import { moundPopBurst, wireBursts } from './bursts';
+import { CabSkyline } from './cabSkyline';
+import { buildHorizonHaze, type HorizonHaze } from './horizonHaze';
+import { buildSkyGlow, type SkyGlow } from './skyGlow';
+import { beaconAnchors, buildSearchlights, type BeaconAnchor, type Searchlights } from './skyLife';
+import { CabCloseUp, type CloseUpFrame } from './closeUp';
+import { PlaqueMounds, type MoundFrame, type MoundGrid } from './mounds';
+import { cockpitDepthCue } from './cockpitLook';
+import { applyGumPatch, setGumScale, type GumUniforms } from './gumShader';
+import { applyStreetPatch, setStreetLamp, setStreetScale, type StreetUniforms } from './streetShader';
+import { depthCueFor, headlampFor, TABLE_DETAIL } from './tableLook';
+import { CELL_SIZE } from '../../config/gameConfig';
+import { matcapPixels, matcapTexture, paintTint } from '../cockpit/cabMaterials';
+import { propAssetsNow, type PropAssets } from './propAssets';
+import { groundFromGrid, placeProps, type PropGround } from './propPlacement';
+import { GLINT_COLORS, propMatcapTexture, StreetProps, type PropFrame } from './streetProps';
+import { AmbientMotes, type MoteFrame } from './ambientMotes';
+
+export interface MountedCity {
+  readonly cartridge: WorldCartridge;
+  /** This run's own event bus: a fresh one per mount, so nothing hears an old city's events. */
+  readonly bus: EventBus;
+  readonly session: WorldSession;
+  readonly mode: 'ARCADE' | 'PULP_RESCUE';
+  readonly enamel: EnamelBiophysicsMaterial;
+  /** The stage group (board, gum, and the skyline inside it): always at identity. */
+  readonly group: THREE.Group;
+  readonly skyline: CitySkylineBackdrop;
+  /** The cab's solid skyline (cabSkyline.ts), drawn with the backdrop's own materials; empty without art. */
+  readonly cabSkyline: CabSkyline;
+  /** G2.2: the haze at the cab skyline's feet (horizonHaze.ts); shown in the cab only. */
+  readonly haze: HorizonHaze;
+  /** G2 fix: the district skies as light added to the cab's dome (skyGlow.ts), in place of the cab skyline's opaque skies; cab only. */
+  readonly skyGlow: SkyGlow;
+  /**
+   * G2.3: the skyline's beacons (skyLife.ts; cartridge units, on its tallest roofs or at fixed anchors
+   * without a drawing; drawn in the cab's halo batch) and its two searchlight beams (one mesh); cab only.
+   */
+  readonly beacons: readonly BeaconAnchor[];
+  readonly searchlights: Searchlights;
+  /** Enamel and every gingiva material: the ones that read the oral lighting uniforms. */
+  readonly materials: readonly THREE.ShaderMaterial[];
+  /** The street detail patch's own uniforms on the enamel (streetShader.ts). */
+  readonly street: StreetUniforms;
+  /** The gum walls patch's own uniforms on the gum bed's gingiva (gumShader.ts). */
+  readonly gum: GumUniforms;
+  /** The board's drawn box (crowns, ridges, gum skirt), cartridge units. */
+  readonly boardBox: Box3Like;
+  /** The skyline's drawn box, or null for a city with no drawing. */
+  readonly skylineBox: Box3Like | null;
+  /** G3.2: the ground at the city's start (terrain and starting plaque), which the props are placed on. */
+  readonly startGround: PropGround;
+  /**
+   * G3.2: the street props (streetProps.ts), cab only; null until the prop files are decoded (the first
+   * city can mount before they are: QuestStage.attachProps() adds them to it then).
+   */
+  props: StreetProps | null;
+  dispose(): void;
+}
+
+export interface StageFrame {
+  nowSec: number;
+  frameDt: number;
+  /** The eye in cartridge units (the camera's world position). */
+  eye: Vec3;
+  /** Metres per cartridge unit for the view (the table's RigFit.metresPerUnit, or the cab's). */
+  metresPerUnit: number;
+  /** The view being drawn: the cab uses cockpitLook's depth cue, the table tableLook's. */
+  view?: 'cab' | 'table';
+  reducedMotion: boolean;
+  /** HYDRA-1 is scrubbing this frame (a live run, scrub held): foam and the fast bristles. */
+  scrubbing?: boolean;
+  /** G4.2: smoothed scrub-bite envelope [0..1] from newly cleaned plaque cells. */
+  bite?: number;
+  /** The cab's shader detail (the Quest setting, 0-2); the table always draws at TABLE_DETAIL. */
+  cabDetail?: number;
+  /** G3.1: the cab's seat (cartridge units) and heading (sim convention), which the light pool follows. */
+  seat?: { x: number; z: number; heading: number };
+}
+
+/** What a frame did that the caller may want to know (the test hooks log it). */
+export interface StageFrameResult {
+  /** Mounds that popped this frame (their cells scrubbed clean while shown), cartridge units. */
+  moundPops: { cell: number; x: number; z: number }[];
+  /** G3.2: crumbs that popped this frame (their cells scrubbed clean while shown). */
+  crumbPops: { id: string; cell: number; x: number; y: number; z: number }[];
+}
+
+interface FoamSample {
+  x: number;
+  z: number;
+  t: number;
+  s: number;
+}
+
+const plainBox = (b: THREE.Box3): Box3Like => ({
+  min: { x: b.min.x, y: b.min.y, z: b.min.z },
+  max: { x: b.max.x, y: b.max.y, z: b.max.z },
+});
+
+/** Shared empty lists (a frame with nothing to hand on allocates nothing). */
+const NO_POPS: { cell: number; x: number; z: number }[] = [];
+const NO_CRUMB_POPS: StageFrameResult['crumbPops'] = [];
+const NO_RIPPLES: ReadonlyArray<{ x: number; y: number; z: number; t: number }> = [];
+const NO_SPLATS: ReadonlyArray<{ x: number; y: number; z: number; amount: number }> = [];
+
+/** The play mode a cartridge loads in (Pulp Rescue has its own). */
+export function modeFor(cartridge: WorldCartridge): 'ARCADE' | 'PULP_RESCUE' {
+  return cartridge.id === 'pulp_rescue' ? 'PULP_RESCUE' : 'ARCADE';
+}
+
+export class QuestStage {
+  /** Parent of the mounted city; never moved, so the city's world matrix is identity. */
+  readonly root = new THREE.Group();
+  /**
+   * HYDRA-1, the entities and the effects, for the presenter's whole life (one batch across city
+   * changes, as SceneManager keeps one): add `entities.arcadeEntitiesGroup` and
+   * `entities.sharedFxGroup` to the scene at identity.
+   */
+  readonly entities = new EntityBatchRenderer();
+  /** The cab's low plaque mounds (one instanced draw, in the entities group; hidden at the table). */
+  readonly mounds = new PlaqueMounds();
+  /** The entity close-up pass for the cab (closeUp.ts): patched before anything is compiled. */
+  readonly closeUp: CabCloseUp;
+  /** G3.3: the cab's ambient motes and fresh-clean bubbles (one draw; hidden at the table and under Reduce Motion). */
+  readonly motes = new AmbientMotes();
+  private readonly moteFrame: MoteFrame = { nowSec: 0, eye: { x: 0, y: 0, z: 0 }, groundY: 0, metresPerUnit: 1, cab: false, reducedMotion: false };
+  private mounted: MountedCity | null = null;
+  /** Reused every frame (update() allocates nothing per frame): its result and the frames it hands on. */
+  private readonly frameResult: StageFrameResult = { moundPops: [], crumbPops: [] };
+  private readonly ground = (x: number, z: number): number => (this.mounted ? sampleTerrainHeight(this.mounted.cartridge, x, z) : 0);
+  private readonly entityFrame: Parameters<EntityBatchRenderer['update']>[0] = { dt: 0, nowSec: 0, mode: 'ARCADE', session: null as unknown as WorldSession, scrubbingActive: false, companionSmoothness: 0, reducedMotion: false, companionVisible: false };
+  private readonly enamelFrame: Parameters<EnamelBiophysicsMaterial['updateFrameUniforms']>[0] = { nowSec: 0, discloseOriginX: 0, discloseOriginZ: 0, discloseRadius: 0, discloseStrength: 0, rinseOriginX: 0, rinseOriginZ: 0, rinseRadius: 0, rinseStrength: 0, bufferedRinse: false };
+  private readonly closeUpFrame: CloseUpFrame = { cab: false, metresPerUnit: 1, eye: { x: 0, z: 0 }, session: null as unknown as WorldSession, cartridge: null as unknown as WorldCartridge, terrainY: this.ground, nowSec: 0, reducedMotion: false };
+  private readonly moundFrame: MoundFrame = { grid: null as unknown as MoundGrid, eye: { x: 0, z: 0 }, metresPerUnit: 1, terrainY: this.ground, inCab: false };
+  private readonly sealStartSec: number[] = [];
+  private foam: FoamSample[] = [];
+  private foamCursor = 0;
+  private foamEmitTimer = 0;
+  /** The enamel's street detail in the cab (a test toggle turns it off to compare pictures). */
+  streetDetail = true;
+  /** The gum walls patch in the cab (a test toggle turns it off to compare pictures). */
+  gumDetail = true;
+  /** Reused set of cells popped as crumbs this frame so overlapping mound+crumb cells emit one payoff. */
+  private readonly poppedCrumbCells = new Set<number>();
+  /** The view drawn now: the cab (true) or the table. */
+  private cabView = false;
+  private cullingOn = false;
+  /** The view's metres per unit as last drawn (the props' near fade reads it). */
+  private lastMetresPerUnit = 1;
+  private readonly propFrame: PropFrame = { nowSec: 0, eye: { x: 0, y: 0, z: 0 }, reducedMotion: false, grid: null as unknown as PropFrame['grid'], sealStartSec: [], metresPerUnit: 1 };
+  /**
+   * A 1x1 depth texture standing in for the sun's shadow map, which Q1 does not draw. The shaders
+   * skip the lookup while uSunShadow.x is 0, but WebGL still requires a depth texture with
+   * comparison on the shadow sampler; three.js's own fallback is never uploaded, so it binds a plain
+   * texture and every draw fails ("Mismatch between texture format and sampler type").
+   */
+  private readonly noShadow = (() => {
+    const t = new THREE.DepthTexture(1, 1);
+    t.compareFunction = THREE.LessEqualCompare;
+    t.needsUpdate = true;
+    return t;
+  })();
+
+  constructor() {
+    this.root.name = 'quest-stage';
+    const { arcadeEntitiesGroup, sharedFxGroup } = this.entities;
+    arcadeEntitiesGroup.name = 'quest-entities';
+    sharedFxGroup.name = 'quest-effects';
+    // Drifting motes and sparks are light, not solid things: they cast no shadow.
+    sharedFxGroup.userData[NO_SUN_SHADOW] = true;
+    arcadeEntitiesGroup.visible = false;
+    arcadeEntitiesGroup.add(this.mounds.mesh);
+    // Never culled under the scaled rig (see build()): three.js's XR frustum mixes units.
+    for (const g of [arcadeEntitiesGroup, sharedFxGroup]) {
+      g.traverse((o) => {
+        o.frustumCulled = false;
+      });
+    }
+    // The mounds keep their own bounds true every frame they change (mounds.ts), so they may be culled.
+    this.mounds.mesh.frustumCulled = true;
+    this.closeUp = new CabCloseUp(this.entities);
+    arcadeEntitiesGroup.add(...this.closeUp.meshes);
+    arcadeEntitiesGroup.add(this.motes.points);
+  }
+
+  get city(): MountedCity | null {
+    return this.mounted;
+  }
+
+  /**
+   * HYDRA-1's outside hull and its glass dome, which the cab replaces from the seat (docs/quest-cockpit.md
+   * §1). The bristles and their sweep arc stay. EntityBatchRenderer keeps them in a private group: the
+   * hull is the mesh whose geometry carries `aProbePart`, the dome the one built on a SphereGeometry
+   * (tests/questStage.test.ts checks that both are found).
+   */
+  probeShell(): { hull: THREE.Mesh | null; dome: THREE.Mesh | null } {
+    const group = (this.entities as unknown as { probeGroup?: THREE.Group }).probeGroup;
+    let hull: THREE.Mesh | null = null;
+    let dome: THREE.Mesh | null = null;
+    for (const o of group?.children ?? []) {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || (mesh as unknown as THREE.InstancedMesh).isInstancedMesh) continue;
+      if (mesh.geometry.getAttribute('aProbePart')) hull = mesh;
+      else if (mesh.geometry.type === 'SphereGeometry') dome = mesh;
+    }
+    return { hull, dome };
+  }
+
+  /**
+   * The view: in the cab the outside hull and dome are not drawn, the close-up looks and the solid
+   * skyline are, and the city's static meshes are frustum-culled (`culling`, on by default there); at
+   * the table none of that, and nothing is culled (see build()).
+   */
+  setCabView(cab: boolean, culling = cab): void {
+    const { hull, dome } = this.probeShell();
+    if (hull) hull.visible = !cab;
+    if (dome) dome.visible = !cab;
+    this.closeUp.setCab(cab);
+    this.cabView = cab;
+    const city = this.mounted;
+    if (city) {
+      // The cab's solid skyline in place of the flat backdrop (whose update still drives the lights).
+      city.skyline.group.visible = !cab;
+      city.cabSkyline.group.visible = cab;
+      city.haze.mesh.visible = cab && city.haze.strips.length > 0;
+      city.skyGlow.mesh.visible = cab && city.skyGlow.mesh.geometry.hasAttribute('position');
+      city.searchlights.mesh.visible = cab;
+      city.props?.setCab(cab, this.lastMetresPerUnit);
+    }
+    this.setCulling(cab && culling);
+  }
+
+  /** Whether the city's static meshes are frustum-culled now. */
+  get culling(): boolean {
+    return this.cullingOn;
+  }
+
+  /**
+   * Frustum culling for the city's static meshes (board, gum, both skylines). In the cab the rig's scale
+   * is one, so three.js's XR culling frustum is right and the street behind the head is skipped. The
+   * entity batches stay unculled: their instances move every frame and their bounds are not refreshed
+   * (EntityBatchRenderer.makeInst); the mounds, colony rings and dome shells keep their own bounds and
+   * are culled in both views (hidden at the table anyway).
+   */
+  setCulling(on: boolean): void {
+    this.cullingOn = on;
+    this.mounted?.group.traverse((o) => {
+      o.frustumCulled = on;
+    });
+  }
+
+  /**
+   * Loads a cartridge at its starting state and shows it. The new city is built in full first; only
+   * then is the last one disposed and replaced. If building throws, whatever was built is disposed,
+   * the last city stays mounted and the error is passed on.
+   */
+  mount(cartridge: WorldCartridge, save: MouthLifeSaveV2): MountedCity {
+    const owned: Array<{ dispose(): void }> = [];
+    let city: MountedCity;
+    try {
+      city = this.build(cartridge, save, owned);
+    } catch (err) {
+      for (const o of owned.reverse()) o.dispose();
+      throw err;
+    }
+    this.unmount();
+    this.root.add(city.group);
+    this.root.updateMatrixWorld(true);
+    this.sealStartSec.length = 0;
+    this.motes.resetBubbles();
+    this.foam = [];
+    this.foamCursor = 0;
+    this.closeUp.mount(cartridge, city.enamel.material.uniforms, city.session);
+    // The mounds shade with this enamel's own palette, light, depth cue and dye (and forget the last city's).
+    this.mounds.mount(city.enamel.material.uniforms);
+    this.mounted = city;
+    this.entities.arcadeEntitiesGroup.visible = true;
+    const assets = propAssetsNow();
+    if (assets) this.attachProps(assets);
+    this.setCabView(this.cabView, this.cullingOn || !this.cabView);
+    return city;
+  }
+
+  /**
+   * G3.2: builds the mounted city's street props from the decoded prop files, if it has none yet (a city
+   * mounted before they were decoded gets them now; a later city builds them in mount()). Placed on the
+   * city's starting ground, so the same city always gets the same props. Returns them (or null with no city).
+   */
+  attachProps(assets: PropAssets): StreetProps | null {
+    const city = this.mounted;
+    if (!city) return null;
+    if (city.props) return city.props;
+    const placed = placeProps(city.cartridge, city.startGround, city.skylineBox !== null);
+    const props = new StreetProps(city.cartridge, assets, placed, {
+      matcap: propMatcapTexture(() => matcapPixels('gloss'), matcapTexture),
+      depthCue: city.enamel.material.uniforms.uDepthCue as THREE.IUniform<THREE.Vector2>,
+      tint: paintTint(city.cartridge.palette.skyHorizonHex),
+    });
+    city.group.add(props.group);
+    // Culled like the rest of the city in the cab (every prop mesh keeps its bounds true).
+    props.group.traverse((o) => {
+      o.frustumCulled = this.cullingOn;
+    });
+    city.props = props;
+    props.setCab(this.cabView, this.lastMetresPerUnit);
+    return props;
+  }
+
+  /** Builds a city without showing it; everything disposable is pushed to `owned` as it is made. */
+  private build(cartridge: WorldCartridge, save: MouthLifeSaveV2, owned: Array<{ dispose(): void }>): MountedCity {
+    const bus = new EventBus();
+    const mode = modeFor(cartridge);
+    const session = new WorldSession(bus);
+    // The player's own save: equipped upgrades, Overdrive runs and supply beacons count, as on the web.
+    session.loadCartridge(cartridge, save, mode);
+    owned.push({ dispose: () => session.setRunning(false) });
+
+    const enamel = new EnamelBiophysicsMaterial();
+    owned.push(enamel);
+    session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode);
+    enamel.bindGridBuffer(
+      session.grid.rgbaBuffer,
+      session.grid.gridW,
+      session.grid.gridH,
+      cartridge.worldWidth,
+      cartridge.worldDepth,
+      cartridge.palette,
+      cartridge.bChannelMode,
+    );
+    enamel.setCompanionOverride({ active: false });
+    enamel.setHighlightedTooth(null);
+    // The cab's street detail, patched into this enamel's own shader source before its first compile.
+    const street = applyStreetPatch(enamel.material);
+
+    const stage = buildCartridgeStageGroup(cartridge, enamel.material);
+    owned.push(stage);
+    stage.group.name = `quest-city-${cartridge.id}`;
+    const boardBox = plainBox(new THREE.Box3().setFromObject(stage.group));
+    const skyline = new CitySkylineBackdrop(cartridge);
+    owned.push(skyline);
+    // As SceneManager: the skyline is a far-off painted backdrop and must not cast sun shadows (none
+    // are drawn yet; this keeps the flag right for when they are).
+    skyline.group.userData[NO_SUN_SHADOW] = true;
+    const skyBox = new THREE.Box3().setFromObject(skyline.group);
+    stage.group.add(skyline.group);
+    const cabSkyline = new CabSkyline(cartridge, skyline);
+    owned.push(cabSkyline);
+    cabSkyline.group.userData[NO_SUN_SHADOW] = true;
+    cabSkyline.group.visible = false;
+    stage.group.add(cabSkyline.group);
+    // Beside the skyline's group, not in it: the skyline's own checks see the blocks alone.
+    const skyGlow = buildSkyGlow(cabSkyline);
+    owned.push(skyGlow);
+    skyGlow.mesh.userData[NO_SUN_SHADOW] = true;
+    stage.group.add(skyGlow.mesh);
+    const haze = buildHorizonHaze(cabSkyline, cartridge.palette.skyHorizonHex);
+    owned.push(haze);
+    haze.mesh.userData[NO_SUN_SHADOW] = true;
+    // The far haze before the beams and the cab's halos (all blended, none writing depth).
+    haze.mesh.renderOrder = -0.5;
+    stage.group.add(haze.mesh);
+    const beacons = beaconAnchors(cabSkyline, cartridge);
+    const searchlights = buildSearchlights(cartridge.worldWidth);
+    owned.push(searchlights);
+    searchlights.mesh.userData[NO_SUN_SHADOW] = true;
+    stage.group.add(searchlights.mesh);
+    // three.js builds an XR frame's culling frustum from both eyes' positions in world units but
+    // their near planes in metres, which goes wrong under the rig's 30-60x scale and culls the whole
+    // board. The city is a handful of draws that are always in view, so it is never culled.
+    stage.group.traverse((o) => {
+      o.frustumCulled = false;
+    });
+
+    // The cab's gum walls (G2.4), patched into the gum bed's own gingiva shader before its first compile.
+    // The board has exactly one gingiva material (CartridgeMeshBuilder); a second would draw unpatched
+    // far gum the smoke's gum mask could miss, so building stops instead.
+    if (stage.gingivaMaterials.length !== 1) throw new Error(`QuestStage: the gum walls patch expects one gingiva material, the board has ${stage.gingivaMaterials.length}`);
+    const gumMaterial = stage.gingivaMaterials[0];
+    const gum = applyGumPatch(gumMaterial);
+
+    const materials = [enamel.material, ...stage.gingivaMaterials];
+    for (const m of materials) {
+      // The dive look: the far-side key light and fill, and film-style tone, without its shadow map.
+      m.uniforms.uDiveLook.value = 1;
+      m.uniforms.uSunShadowMap.value = this.noShadow;
+      (m.uniforms.uSunShadow.value as THREE.Vector4).set(0, 0, 0, 0);
+      m.uniforms.uDetail.value = TABLE_DETAIL;
+    }
+
+    const startGround = groundFromGrid((x, z) => sampleTerrainHeight(cartridge, x, z), session.grid, CELL_SIZE);
+    const root = this.root;
+    const unwire = wireBursts(bus, this.entities, session);
+    owned.push({ dispose: unwire });
+    return {
+      cartridge,
+      bus,
+      session,
+      mode,
+      enamel,
+      group: stage.group,
+      skyline,
+      cabSkyline,
+      skyGlow,
+      haze,
+      beacons,
+      searchlights,
+      materials,
+      street,
+      gum,
+      boardBox,
+      skylineBox: skyBox.isEmpty() ? null : plainBox(skyBox),
+      startGround,
+      props: null,
+      dispose() {
+        this.props?.dispose();
+        this.props = null;
+        unwire();
+        session.setRunning(false);
+        bus.clearAll();
+        root.remove(stage.group);
+        skyGlow.dispose();
+        haze.dispose();
+        searchlights.dispose();
+        cabSkyline.dispose();
+        skyline.dispose();
+        stage.dispose();
+        enamel.dispose();
+      },
+    };
+  }
+
+  unmount(): void {
+    this.mounted?.dispose();
+    this.mounted = null;
+    this.entities.arcadeEntitiesGroup.visible = false;
+    // The reused frame objects drop the old city's session, cartridge and grid, so they can be freed.
+    this.entityFrame.session = null as unknown as WorldSession;
+    this.closeUpFrame.session = null as unknown as WorldSession;
+    this.closeUpFrame.cartridge = null as unknown as WorldCartridge;
+    this.moundFrame.grid = null as unknown as MoundGrid;
+  }
+
+  /**
+   * Disposes the mounted city and everything the presenter owns: the stand-in shadow texture and the
+   * entity batch (whose own dispose() releases only two of its resources, so its geometries and
+   * materials are released here too).
+   */
+  dispose(): void {
+    this.unmount();
+    this.noShadow.dispose();
+    this.closeUp.dispose();
+    this.motes.dispose();
+    // The mounds' geometry, material and instance buffers (it leaves the entities group as it goes).
+    this.mounds.dispose();
+    this.entities.dispose();
+    const seen = new Set<{ dispose(): void }>();
+    for (const g of [this.entities.arcadeEntitiesGroup, this.entities.sharedFxGroup]) {
+      g.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.geometry) seen.add(mesh.geometry);
+        const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+        for (const m of mats) seen.add(m);
+      });
+      g.removeFromParent();
+    }
+    for (const r of seen) r.dispose();
+  }
+
+  /**
+   * Per-frame glue: grid upload, waves, foam, frame uniforms, seals, skyline, entities, lighting. Call
+   * between the session's beginRenderInterpolation and endRenderInterpolation, so HYDRA-1, its lamp
+   * and its foam are drawn where it is between the last two steps.
+   */
+  update(frame: StageFrame): StageFrameResult {
+    const result = this.frameResult;
+    result.moundPops = NO_POPS;
+    result.crumbPops = NO_CRUMB_POPS;
+    const city = this.mounted;
+    if (!city) return result;
+    const { session, enamel, cartridge } = city;
+    const { nowSec, frameDt } = frame;
+    city.skyline.update(frameDt, nowSec, session, frame.reducedMotion);
+    city.cabSkyline.update(nowSec, frame.reducedMotion);
+    // The glow and the haze after the skyline's dials have moved this frame (the haze laid out for this eye).
+    if (this.cabView) city.skyGlow.update();
+    if (this.cabView) city.haze.update(frame.eye);
+    if (this.cabView) city.searchlights.update(nowSec, frame.reducedMotion);
+    if (session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode)) enamel.markTextureNeedsUpdate();
+
+    // SceneManager.renderFrame 765-783: the waves' progress and strength from the session.
+    const discProg = session.discloseActiveRemaining > 0 ? 1 - session.discloseActiveRemaining / DISCLOSE_DURATION_SEC : 0;
+    const discStrength = session.discloseActiveRemaining > 0 ? Math.min(1, session.discloseActiveRemaining * 1.4) : 0;
+    const rinseProg = session.rinseWaveRemaining > 0 ? 1 - session.rinseWaveRemaining / RINSE_WAVE_DURATION_SEC : 0;
+    const rinseStrength = session.rinseWaveRemaining > 0 ? session.rinseWaveRemaining : 0;
+
+    // 785-797: a bubbling foam trail just ahead of the sonic head while scrubbing.
+    const scrubbing = frame.scrubbing === true;
+    this.foamEmitTimer -= frameDt;
+    if (scrubbing && this.foamEmitTimer <= 0) {
+      this.foamEmitTimer = 0.09;
+      const f = this.foam[this.foamCursor] ?? (this.foam[this.foamCursor] = { x: 0, z: 0, t: 0, s: 0 });
+      f.x = session.probePos.x + Math.cos(session.probeFacingRad) * 0.9;
+      f.z = session.probePos.z + Math.sin(session.probeFacingRad) * 0.9;
+      f.t = nowSec;
+      f.s = 1;
+      this.foamCursor = (this.foamCursor + 1) % 12;
+    }
+    enamel.setFoamSamples(this.foam);
+    enamel.setRipples(NO_RIPPLES);
+    enamel.setSplats(NO_SPLATS);
+    const ef = this.enamelFrame;
+    ef.nowSec = nowSec;
+    ef.discloseOriginX = session.discloseOrigin.x;
+    ef.discloseOriginZ = session.discloseOrigin.z;
+    ef.discloseRadius = discProg * DISCLOSE_WAVE_RADIUS;
+    ef.discloseStrength = discStrength;
+    ef.rinseOriginX = session.rinseWaveOrigin.x;
+    ef.rinseOriginZ = session.rinseWaveOrigin.z;
+    ef.rinseRadius = rinseProg * session.rinseWaveRadius;
+    ef.rinseStrength = rinseStrength;
+    ef.bufferedRinse = session.hasBicarbRinseUpgrade;
+    enamel.updateFrameUniforms(ef);
+    this.syncDistrictSeals(nowSec, frame.reducedMotion);
+
+    // 865-877: HYDRA-1 and the entities, and their soft contact shadows on the enamel.
+    // Under Reduce Motion, stop travel immediately on any already-live burst particles (e.g. a real seal burst
+    // emitted just before Reduce Motion was enabled) so nothing keeps flying after the toggle.
+    if (frame.reducedMotion) {
+      const slots = (this.entities as unknown as { particles: { active: boolean; ambient: boolean; still: boolean; vx: number; vy: number; vz: number }[] }).particles;
+      for (let i = 0; i < slots.length; i++) {
+        const p = slots[i];
+        if (p.active && !p.ambient && !p.still) {
+          p.vx = 0;
+          p.vy = 0;
+          p.vz = 0;
+          p.still = true;
+        }
+      }
+    }
+    const xf = this.entityFrame;
+    xf.dt = frameDt;
+    xf.nowSec = nowSec;
+    xf.mode = city.mode;
+    xf.session = session;
+    xf.scrubbingActive = scrubbing;
+    xf.reducedMotion = frame.reducedMotion;
+    this.entities.update(xf);
+    const ground = this.ground;
+    // The cab's close-up looks, over the batch's own update (rings, domes, the near fade's scale).
+    const cf = this.closeUpFrame;
+    cf.cab = frame.view === 'cab';
+    cf.metresPerUnit = frame.metresPerUnit;
+    cf.eye = frame.eye;
+    cf.session = session;
+    cf.cartridge = cartridge;
+    cf.nowSec = nowSec;
+    cf.reducedMotion = frame.reducedMotion;
+    cf.scrubbing = scrubbing;
+    cf.bite = frame.bite ?? 0;
+    this.closeUp.update(cf);
+    const shadows = this.closeUp.contactShadows(this.entities.contactShadows, this.entities.contactShadowCount);
+    enamel.setContactShadows(shadows.list, shadows.count);
+    this.closeUp.fadeContactShadows(enamel.material.uniforms.uContactShadows.value as THREE.Vector4[]);
+    enamel.setRinseWash(0, 0);
+
+    // G3.2: the street props; a crumb scrubbed clean pops like a mound, with sugar-gold glints.
+    // Run crumbs before emitting mound payoffs so any cell that holds both a mound and a crumb emits
+    // exactly one burst, one glint group and one bubble group (preserving the sugar-gold crumb payoff).
+    this.lastMetresPerUnit = frame.metresPerUnit;
+    result.crumbPops = NO_CRUMB_POPS;
+    this.poppedCrumbCells.clear();
+    if (city.props) {
+      city.props.setCab(frame.view === 'cab', frame.metresPerUnit);
+      const pf = this.propFrame;
+      pf.nowSec = nowSec;
+      pf.eye = frame.eye;
+      pf.reducedMotion = frame.reducedMotion;
+      pf.grid = session.grid;
+      pf.sealStartSec = this.sealStartSec;
+      pf.metresPerUnit = frame.metresPerUnit;
+      result.crumbPops = city.props.update(pf);
+      for (const p of result.crumbPops) {
+        this.poppedCrumbCells.add(p.cell);
+        moundPopBurst(this.entities, p.x, p.y, p.z, GLINT_COLORS.crumb);
+        city.props.glintsAt(p.id, p.x, p.y, p.z, GLINT_COLORS.crumb, nowSec);
+        this.motes.bubblesAt(p.x, p.y, p.z, nowSec, frame.metresPerUnit);
+      }
+    }
+    // The cab's plaque mounds near the eye; one shown mound scrubbed clean pops once, at its cell.
+    const mf = this.moundFrame;
+    mf.grid = session.grid;
+    mf.eye = frame.eye;
+    mf.metresPerUnit = frame.metresPerUnit;
+    mf.inCab = frame.view === 'cab';
+    result.moundPops = this.mounds.update(mf);
+    for (const p of result.moundPops) {
+      if (this.poppedCrumbCells.has(p.cell)) continue;
+      moundPopBurst(this.entities, p.x, ground(p.x, p.z), p.z, cartridge.palette.matureBiofilmHex);
+      // G3.4: mint-white glints on the popped cell (static under Reduce Motion), and G3.3's fresh-clean bubbles.
+      city.props?.glintsAt(`mound-${p.cell}`, p.x, ground(p.x, p.z), p.z, GLINT_COLORS.mound, nowSec);
+      this.motes.bubblesAt(p.x, ground(p.x, p.z), p.z, nowSec, frame.metresPerUnit);
+    }
+
+    const cab = frame.view === 'cab';
+    // The table keeps its look: medium detail and no street patch (its near distance is metres, and
+    // the giant's eye is a metre away, so it would be skipped anyway; the switch makes it certain).
+    const detail = cab ? (frame.cabDetail ?? TABLE_DETAIL) : TABLE_DETAIL;
+    city.street.uQuestStreet.value = cab && this.streetDetail ? 1 : 0;
+    setStreetScale(city.street, frame.metresPerUnit);
+    setStreetLamp(city.street, frame.seat ?? { x: frame.eye.x, z: frame.eye.z, heading: session.probeFacingRad });
+    const mo = this.moteFrame;
+    mo.nowSec = nowSec;
+    mo.eye = frame.eye;
+    mo.groundY = ground(frame.eye.x, frame.eye.z);
+    mo.metresPerUnit = frame.metresPerUnit;
+    mo.cab = cab;
+    mo.reducedMotion = frame.reducedMotion;
+    this.motes.update(mo, city.street.uQuestLamp.value);
+    // The gum walls share the cab switch: the table always takes the shared shader's own path.
+    city.gum.uQuestGum.value = cab && this.gumDetail ? 1 : 0;
+    setGumScale(city.gum, frame.metresPerUnit);
+    const cue = cab ? cockpitDepthCue(frame.metresPerUnit) : depthCueFor(frame.eye, city.boardBox, frame.metresPerUnit);
+    const lamp = headlampFor(session.probePos, session.probeY, session.probeFacingRad);
+    const motionTime = frame.reducedMotion ? 0 : nowSec;
+    for (const m of city.materials) {
+      const u = m.uniforms;
+      u.uMotionTime.value = motionTime;
+      u.uDetail.value = detail;
+      (u.uDepthCue.value as THREE.Vector2).set(cue.start, cue.density);
+      (u.uHeadlamp.value as THREE.Vector4).set(...lamp);
+    }
+    return result;
+  }
+
+  /** The on-surface seal sweep and the steady gold edge afterwards (SceneManager.syncDistrictSeals). */
+  private syncDistrictSeals(nowSec: number, reducedMotion: boolean): void {
+    const city = this.mounted;
+    if (!city) return;
+    const districts = city.cartridge.districts;
+    const ages: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      if (districts[i] && city.session.sealedDistricts[i]) {
+        if (this.sealStartSec[i] === undefined) this.sealStartSec[i] = nowSec;
+        ages[i] = reducedMotion ? 99 : Math.max(0, nowSec - this.sealStartSec[i]);
+      } else {
+        delete this.sealStartSec[i];
+        ages[i] = -1;
+      }
+    }
+    city.enamel.setDistrictSeals(
+      districts.map((d) => d.bounds),
+      ages,
+    );
+  }
+}

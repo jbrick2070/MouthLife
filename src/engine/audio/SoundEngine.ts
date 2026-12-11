@@ -70,6 +70,15 @@ export interface ScrubState {
   brush?: 'bass' | 'hydro-sonic';
 }
 
+export interface SoundEngineOptions {
+  /** Skip bundled recordings (synth music only). Defaults to false (web behavior). */
+  disableRecordings?: boolean;
+  /** Ignore `document.visibilityState === 'hidden'` when deciding hidden mute (for visible XR sessions). */
+  ignoreDocumentHidden?: boolean;
+  /** Override master bus gain ceiling (0..1). Defaults to MASTER_GAIN (0.85). */
+  masterGain?: number;
+}
+
 /**
  * Public audio facade. Music = lookahead sequencer (MusicSequencer + SynthVoices),
  * SFX = harmonically quantized plucks/bells + ASMR foam scrubbing, all through one
@@ -87,6 +96,10 @@ export class SoundEngine {
   private awaitingFirstUserAudioStart = !isNativeApp();
   private firstUnlockGestureMs = Number.NEGATIVE_INFINITY;
   private prefs: AudioPrefs;
+  private readonly storage: Pick<Storage, 'getItem' | 'setItem'> | null | undefined;
+  private readonly bundledFiles: readonly string[];
+  private readonly ignoreDocumentHidden: boolean;
+  private readonly masterCeiling: number;
   onPrefsChanged: ((prefs: AudioPrefs) => void) | null = null;
 
   private masterGain: GainNode | null = null;
@@ -152,7 +165,14 @@ export class SoundEngine {
   /** Floss and rinse play their own recordings during Brush-Along. */
   private brushMusicStage: BrushMusicStage | null = null;
 
-  constructor(storage?: Pick<Storage, 'getItem' | 'setItem'> | null) {
+  constructor(storage?: Pick<Storage, 'getItem' | 'setItem'> | null, options?: SoundEngineOptions) {
+    this.storage = storage;
+    this.bundledFiles = options?.disableRecordings ? [] : BUNDLED_MUSIC_FILES;
+    this.ignoreDocumentHidden = options?.ignoreDocumentHidden === true;
+    this.masterCeiling =
+      options?.masterGain !== undefined && Number.isFinite(options.masterGain)
+        ? Math.max(FLOOR, Math.min(1, options.masterGain))
+        : MASTER_GAIN;
     this.prefs = loadAudioPrefs(storage);
   }
 
@@ -175,22 +195,27 @@ export class SoundEngine {
     window.addEventListener('click', unlock, { capture: true, passive: true });
     window.addEventListener('keydown', unlock, { capture: true, passive: true });
     if (typeof document !== 'undefined') {
-      this.hidden = this.appBackgrounded || document.visibilityState === 'hidden';
+      this.hidden = this.appBackgrounded || (!this.ignoreDocumentHidden && document.visibilityState === 'hidden');
       document.addEventListener('visibilitychange', () => {
         this.syncHiddenState();
       });
     }
   }
 
+  /** Quest-only live-run hidden gate (default web instances keep pre-G4 behavior). */
+  private get gatedHidden(): boolean {
+    return this.ignoreDocumentHidden && this.hidden;
+  }
+
   /** Suspend or resume audio when the native app moves to/from the background. */
   setAppBackgrounded(backgrounded: boolean): void {
-    if (this.appBackgrounded === backgrounded) return;
+    if (this.appBackgrounded === backgrounded && (!this.ignoreDocumentHidden || !backgrounded || this.ctx?.state !== 'running')) return;
     this.appBackgrounded = backgrounded;
     this.syncHiddenState();
   }
 
   private syncHiddenState(): void {
-    const docHidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    const docHidden = !this.ignoreDocumentHidden && typeof document !== 'undefined' && document.visibilityState === 'hidden';
     this.hidden = this.appBackgrounded || docHidden;
     if (this.hidden) {
       this.applyPlaybackState();
@@ -290,7 +315,7 @@ export class SoundEngine {
     hp.type = 'highpass';
     hp.frequency.value = 30;
     this.masterGain = ctx.createGain();
-    this.masterGain.gain.value = this.prefs.muted ? FLOOR : MASTER_GAIN;
+    this.masterGain.gain.value = this.prefs.muted ? FLOOR : this.masterCeiling;
     this.masterGain.connect(hp);
     hp.connect(lp);
     lp.connect(comp);
@@ -300,7 +325,7 @@ export class SoundEngine {
     this.musicFilter.type = 'lowpass';
     this.musicFilter.frequency.value = Math.min(18000, nyquist);
     this.musicBus = ctx.createGain();
-    this.musicBus.gain.value = this.prefs.musicVolume * MUSIC_SCALE;
+    this.musicBus.gain.value = this.gatedHidden ? FLOOR : this.prefs.musicVolume * MUSIC_SCALE;
     this.musicBus.connect(this.musicFilter);
     this.musicFilter.connect(this.masterGain);
 
@@ -312,7 +337,7 @@ export class SoundEngine {
       ctx,
       this.trackBus,
       `${import.meta.env.BASE_URL}music/`,
-      BUNDLED_MUSIC_FILES,
+      this.bundledFiles,
       this.openingTrack
     );
     this.openingTrack = null;
@@ -470,7 +495,7 @@ export class SoundEngine {
       ctxState: this.ctx?.state ?? 'uninitialized',
       theme: this.seq?.theme.id ?? null,
       recordedTrack: this.trackDeck?.activeFile() ?? null,
-      bundledTracks: BUNDLED_MUSIC_FILES.length,
+      bundledTracks: this.bundledFiles.length,
       sequencerRunning: this.seq?.isRunning() ?? false,
       stepsScheduled: this.seq?.stepsScheduled ?? 0,
       muted: this.prefs.muted,
@@ -491,7 +516,7 @@ export class SoundEngine {
   }
 
   private persist(): void {
-    saveAudioPrefs(this.prefs);
+    saveAudioPrefs(this.prefs, this.storage);
     this.onPrefsChanged?.({ ...this.prefs });
   }
 
@@ -522,15 +547,15 @@ export class SoundEngine {
     this.prefs.muted = muted;
     this.persist();
     if (!this.ctx || !this.masterGain) {
-      if (!muted) this.unlockOnGesture();
+      if (!muted && !this.gatedHidden) this.unlockOnGesture();
       return;
     }
     const now = this.ctx.currentTime;
-    this.masterGain.gain.setTargetAtTime(muted ? FLOOR : MASTER_GAIN, now, 0.04);
+    this.masterGain.gain.setTargetAtTime(muted ? FLOOR : this.masterCeiling, now, 0.04);
     if (muted) {
       this.scrubGain?.gain.setTargetAtTime(0, now, 0.03);
       this.applyPlaybackState();
-    } else {
+    } else if (!this.gatedHidden) {
       this.unlockOnGesture();
       this.applyPlaybackState();
       this.playUiTap();
@@ -589,7 +614,7 @@ export class SoundEngine {
 
   /** True when a finale's song (a city's 0..4, the ending's -1) is loaded and ready to play this moment (not merely bundled). */
   hasFinaleTrack(index: number): boolean {
-    const file = resolveFinaleTrack(index, BUNDLED_MUSIC_FILES);
+    const file = resolveFinaleTrack(index, this.bundledFiles);
     return file !== null && this.finaleDecoded.has(file);
   }
 
@@ -598,7 +623,7 @@ export class SoundEngine {
    * tap there is nothing to decode with yet: the song is remembered and loads on that tap.
    */
   preloadFinaleTrack(index: number): void {
-    const file = resolveFinaleTrack(index, BUNDLED_MUSIC_FILES);
+    const file = resolveFinaleTrack(index, this.bundledFiles);
     if (!file) return;
     if (this.ctx) void this.loadFinaleBuffer(file);
     else this.finaleWanted.add(file);
@@ -610,7 +635,7 @@ export class SoundEngine {
    * waits long and the synth score plays it instead. A song that arrives late is kept for next time.
    */
   prepareFinaleTrack(index: number, maxWaitMs: number): Promise<boolean> {
-    const file = resolveFinaleTrack(index, BUNDLED_MUSIC_FILES);
+    const file = resolveFinaleTrack(index, this.bundledFiles);
     if (!file || this.prefs.muted) return Promise.resolve(false);
     if (this.finaleDecoded.has(file)) return Promise.resolve(true);
     if (!this.ctx) {
@@ -664,7 +689,7 @@ export class SoundEngine {
    */
   playFinaleTrack(index: number, offsetSec: number): void {
     this.stopFinaleTrack(0.25);
-    const file = resolveFinaleTrack(index, BUNDLED_MUSIC_FILES);
+    const file = resolveFinaleTrack(index, this.bundledFiles);
     // only a song that is already loaded plays (the show decided on that when it began)
     if (!file || this.prefs.muted || !this.finaleDecoded.has(file)) return;
     this.unlockOnGesture();
@@ -799,7 +824,7 @@ export class SoundEngine {
     this.openingPreloadTried = true;
     if (this.prefs.muted || this.prefs.musicVolume <= 0.001) return;
     const theme = selectTheme({ mode: this.currentMode, worldId: this.worldId, hubGlobe: this.hubGlobe, pulpZero: this.pulpZero });
-    const file = resolveMusicTrack(theme, BUNDLED_MUSIC_FILES);
+    const file = resolveMusicTrack(theme, this.bundledFiles);
     if (file) this.openingTrack = preloadOpeningTrack(`${import.meta.env.BASE_URL}music/`, file);
   }
 
@@ -902,13 +927,13 @@ export class SoundEngine {
     return true;
   }
 
-  /** Runs `fn(t)` once audio is live (resumes suspended contexts), skipping when muted or sfxVolume=0. */
+  /** Runs `fn(t)` once audio is live (resumes suspended contexts), skipping when gated-hidden, muted or sfxVolume=0. */
   private run(fn: (out: VoiceOut, t: number) => void): void {
-    if (this.prefs.muted || this.prefs.sfxVolume <= 0.001) return;
+    if (this.gatedHidden || this.prefs.muted || this.prefs.sfxVolume <= 0.001) return;
     this.unlockOnGesture();
     if (!this.ctx || !this.sfxOut) return;
     const go = () => {
-      if (!this.ctx || !this.sfxOut || this.prefs.muted || this.prefs.sfxVolume <= 0.001) return;
+      if (this.gatedHidden || !this.ctx || !this.sfxOut || this.prefs.muted || this.prefs.sfxVolume <= 0.001) return;
       fn(this.sfxOut, this.ctx.currentTime + 0.01);
     };
     if (this.isContextSuspendedOrInterrupted(this.ctx)) this.ctx.resume().then(go).catch(() => {});
@@ -1243,6 +1268,26 @@ export class SoundEngine {
     this.run((o, t) => {
       for (let i = 0; i < 5; i++) this.bell(o, t + i * 0.045, this.harmonicMidi(i, 48), 0.45, (i - 2) * 0.15, 0.7);
       for (let i = 0; i < 3; i++) this.blip(o, t + i * 0.07, 400 + i * 120, 700 + i * 150, 0.05, 0.03);
+    });
+  }
+
+  /** Soft, playful two-note wood shuffle panned to an approaching germ's direction. */
+  playGermApproach(pan: number): void {
+    const p = Number.isFinite(pan) ? Math.max(-1, Math.min(1, pan)) : 0;
+    this.run((o, t) => {
+      let dest: AudioNode = o.dest;
+      if (typeof o.ctx.createStereoPanner === 'function') {
+        const panner = o.ctx.createStereoPanner();
+        panner.pan.value = p;
+        panner.pan.setValueAtTime(p, t);
+        panner.connect(o.dest);
+        dest = panner;
+      }
+      const pannedOut: VoiceOut = { ...o, dest };
+      const m1 = this.harmonicMidi(2, 48);
+      const m2 = this.harmonicMidi(4, 48);
+      marimba(pannedOut, t, midiToFreq(m1), 0.36 * sfxJitter(), 0, 0.16 * SFX_REVERB_SCALE, false, true);
+      marimba(pannedOut, t + 0.085, midiToFreq(m2), 0.32 * sfxJitter(), 0, 0.16 * SFX_REVERB_SCALE, false, true);
     });
   }
 

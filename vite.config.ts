@@ -28,7 +28,7 @@ function listMusicFiles(): string[] {
     .sort();
 }
 
-function bundledMusic(): Plugin {
+function bundledMusic(enabled = true): Plugin {
   const VIRTUAL_ID = 'virtual:bundled-music';
   const RESOLVED_ID = '\0' + VIRTUAL_ID;
   return {
@@ -38,9 +38,10 @@ function bundledMusic(): Plugin {
     },
     load(id) {
       if (id !== RESOLVED_ID) return null;
-      return `export const BUNDLED_MUSIC_FILES = ${JSON.stringify(listMusicFiles())};`;
+      return `export const BUNDLED_MUSIC_FILES = ${JSON.stringify(enabled ? listMusicFiles() : [])};`;
     },
     configureServer(server) {
+      if (!enabled) return;
       server.middlewares.use('/music', (req, res, next) => {
         const name = decodeURIComponent((req.url ?? '/').split('?')[0].replace(/^\/+/, ''));
         if (!name || /[\\/]/.test(name) || name.includes('..')) return next();
@@ -77,6 +78,7 @@ function bundledMusic(): Plugin {
       });
     },
     generateBundle() {
+      if (!enabled) return;
       for (const f of listMusicFiles()) {
         this.emitFile({ type: 'asset', fileName: `music/${f}`, source: readFileSync(resolve(MUSIC_DIR, f)) });
       }
@@ -110,11 +112,27 @@ function sourceRevision(): string {
   }
 }
 
+/**
+ * MouthLife for Quest (`--mode quest`, docs/quest-plan.md §3.2) builds its own page into its own
+ * folder from its own public folder, so the web's service worker, manifest and privacy page never
+ * reach it and `dist/` is never touched. `--mode quest-test` is the same page with the test hook,
+ * into `dist-quest-test/`, for the smoke script; the published `dist-quest/` never has the hook.
+ * Every other mode builds the web edition as before.
+ */
+const QUEST_HTML = fileURLToPath(new URL('./quest.html', import.meta.url));
+
+function questOutDir(mode: string): string | null {
+  if (mode === 'quest') return 'dist-quest';
+  if (mode === 'quest-test') return 'dist-quest-test';
+  return null;
+}
+
 export default defineConfig(({ mode }) => ({
   base: './',
-  plugins: [bundledMusic()],
+  plugins: [bundledMusic(questOutDir(mode) === null)],
+  ...(questOutDir(mode) ? { publicDir: 'public-quest' } : {}),
   define: {
-    ...(mode === 'test-build' ? { 'import.meta.env.VITE_TEST_BUILD': JSON.stringify('1') } : {}),
+    ...(mode === 'test-build' || mode === 'quest-test' ? { 'import.meta.env.VITE_TEST_BUILD': JSON.stringify('1') } : {}),
     'import.meta.env.VITE_APP_VERSION': JSON.stringify(APP_VERSION),
     'import.meta.env.VITE_APP_REVISION': JSON.stringify(sourceRevision()),
   },
@@ -128,10 +146,12 @@ export default defineConfig(({ mode }) => ({
     exclude: [...configDefaults.exclude, '**/.claude/**', 'reports/**'],
   },
   build: {
+    ...(questOutDir(mode) ? { outDir: questOutDir(mode)! } : {}),
     target: 'es2022',
     sourcemap: false,
     chunkSizeWarningLimit: 600,
     rollupOptions: {
+      ...(questOutDir(mode) ? { input: QUEST_HTML } : {}),
       output: {
         manualChunks: {
           three: ['three'],

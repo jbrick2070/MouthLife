@@ -1,0 +1,345 @@
+// G2.1: sky v2, the cab's own night sky (docs/quest-cockpit.md §1, far). The table keeps its sky
+// (madeWorld.ts) untouched: these objects are separate, drawn only in the cab, in place of it.
+//
+// - The dome: the same sphere, shaded by a small shader: a three-stop gradient from the view direction's
+//   height (the city's own horizon glow, a teal-blue middle, deep navy overhead) and a soft aurora-like
+//   ribbon from two sines of azimuth and time (no texture, no loop), drifting very slowly; still under
+//   Reduce Motion.
+// - The round stars: the same points, sized in degrees, not pixels: each eye's own pixels per degree
+//   (its viewport's height and its projection, read per eye as it is drawn) times the star's angle, held
+//   to 2..9 px; a slow ±15% twinkle on each, none under Reduce Motion.
+// - The art: a cratered moon and a dozen five-point stars, one instanced draw of textured quads on the
+//   dome, from one 256 x 128 canvas atlas (the moon and a star drawn from the shared fivePointStar()
+//   outline). They hang in city bearings (skyLook.ts): the group is turned against the cab's yaw, so the
+//   moon keeps its bearing to Toronto's tower through a snap turn.
+//
+// Everything is depth-tested and never writes depth; the dome is drawn after the cab (render order −2),
+// so the cab hides it, and the stars and art after the city's solid things.
+
+import * as THREE from 'three';
+import { fivePointStar } from '../cockpit/fivePointStar';
+import { bearingDirection, FEATURE_STARS, MOON, RIBBON, SKY_BANDS, skyStops, STAR_DEG, STAR_PX, twinkleAmplitude } from './skyLook';
+
+/** Sizes in the sky group's own units (it is scaled with the made world's sky). */
+export const CAB_SKY_RADIUS = { dome: 40, stars: 38, art: 36 } as const;
+export const CAB_STAR_COUNT = 1200;
+/** The atlas: two square cells side by side, the moon and the star. */
+export const SKY_ATLAS = { cell: 128, cells: 2 } as const;
+
+/** Deterministic pseudo-random numbers (the same sky on every load). */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const DOME_VERT = /* glsl */ `
+  varying vec3 vDir;
+  void main() {
+    vDir = position;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const DOME_FRAG = /* glsl */ `
+  uniform vec3 uHorizon;
+  uniform vec3 uMid;
+  uniform vec3 uZenith;
+  uniform vec3 uRibbonColor;
+  uniform float uTime;
+  varying vec3 vDir;
+  void main() {
+    vec3 d = normalize(vDir);
+    float y = d.y;
+    vec3 col = mix(uHorizon, uMid, smoothstep(${SKY_BANDS.horizon0.toFixed(3)}, ${SKY_BANDS.horizon1.toFixed(3)}, y));
+    col = mix(col, uZenith, smoothstep(${SKY_BANDS.mid0.toFixed(3)}, ${SKY_BANDS.mid1.toFixed(3)}, y));
+    // The ribbon: a soft band whose height swings with two sines of the azimuth, drifting with time.
+    float az = atan(d.x, -d.z);
+    float el = degrees(asin(clamp(y, -1.0, 1.0)));
+    float centre = ${RIBBON.elevation.toFixed(1)} + ${RIBBON.swing.toFixed(1)} * sin(2.0 * az + uTime * ${RIBBON.drift.toFixed(3)}) + ${RIBBON.swing2.toFixed(1)} * sin(3.0 * az - uTime * ${RIBBON.drift2.toFixed(3)});
+    float band = (el - centre) / ${RIBBON.width.toFixed(1)};
+    float glow = exp(-band * band) * (0.55 + 0.45 * sin(az * 1.5 + uTime * 0.05));
+    col += uRibbonColor * glow * ${RIBBON.strength.toFixed(2)};
+    gl_FragColor = vec4(col, 1.0);
+    #include <colorspace_fragment>
+  }
+`;
+
+const STAR_VERT = /* glsl */ `
+  attribute float aSizeDeg;
+  attribute float aPhase;
+  uniform float uHalfViewportH;
+  uniform float uTime;
+  uniform float uTwinkle;
+  varying float vBright;
+  void main() {
+    // Pixels per degree at this eye's middle: half its viewport's height times its projection's focal term.
+    float pxPerDeg = uHalfViewportH * projectionMatrix[1][1] * ${(Math.PI / 180).toFixed(8)};
+    gl_PointSize = clamp(aSizeDeg * pxPerDeg, ${STAR_PX.min.toFixed(1)}, ${STAR_PX.max.toFixed(1)});
+    vBright = 1.0 + uTwinkle * sin(uTime * (0.6 + 0.8 * fract(aPhase * 7.31)) + aPhase);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const STAR_FRAG = /* glsl */ `
+  varying float vBright;
+  void main() {
+    float d = length(gl_PointCoord - 0.5) * 2.0;
+    float a = 1.0 - smoothstep(0.2, 1.0, d);
+    gl_FragColor = vec4(vec3(0.8, 0.86, 0.94) * a * vBright, a);
+  }
+`;
+
+const ART_VERT = /* glsl */ `
+  attribute float aCell;
+  attribute float aPhase;
+  uniform float uTime;
+  uniform float uTwinkle;
+  varying vec2 vUv;
+  varying vec3 vColor;
+  void main() {
+    vUv = vec2((uv.x + aCell) / ${SKY_ATLAS.cells.toFixed(1)}, uv.y);
+    // The moon (cell 0) holds still; the stars twinkle softly.
+    float bright = aCell > 0.5 ? 1.0 + uTwinkle * sin(uTime * 0.7 + aPhase) : 1.0;
+    vColor = instanceColor * bright;
+    gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+  }
+`;
+
+const ART_FRAG = /* glsl */ `
+  uniform sampler2D uAtlas;
+  varying vec2 vUv;
+  varying vec3 vColor;
+  void main() {
+    vec4 t = texture2D(uAtlas, vUv);
+    gl_FragColor = vec4(t.rgb * vColor, t.a);
+    #include <colorspace_fragment>
+  }
+`;
+
+/** Paints the atlas: the moon (cratered, a soft rim) and a five-point star (the shared outline), white on clear. */
+export function paintSkyAtlas(ctx: CanvasRenderingContext2D): void {
+  const C = SKY_ATLAS.cell;
+  ctx.clearRect(0, 0, C * SKY_ATLAS.cells, C);
+  // The moon: a cream disc, lit from the upper left, with a few soft craters.
+  const cx = C / 2;
+  const r = C * 0.44;
+  const disc = ctx.createRadialGradient(cx - r * 0.3, cx - r * 0.35, r * 0.1, cx, cx, r);
+  disc.addColorStop(0, '#fffaf0');
+  disc.addColorStop(0.7, '#f1e8cf');
+  disc.addColorStop(1, '#d8cba8');
+  ctx.fillStyle = disc;
+  ctx.beginPath();
+  ctx.arc(cx, cx, r, 0, Math.PI * 2);
+  ctx.fill();
+  const craters: Array<[number, number, number]> = [
+    [-0.32, -0.12, 0.17],
+    [0.22, -0.3, 0.11],
+    [0.12, 0.26, 0.2],
+    [-0.18, 0.4, 0.09],
+    [0.42, 0.08, 0.08],
+  ];
+  for (const [dx, dy, rr] of craters) {
+    const x = cx + dx * r;
+    const y = cx + dy * r;
+    const g = ctx.createRadialGradient(x + rr * r * 0.25, y + rr * r * 0.25, 0, x, y, rr * r);
+    g.addColorStop(0, 'rgba(176, 160, 128, 0.85)');
+    g.addColorStop(0.8, 'rgba(196, 182, 150, 0.6)');
+    g.addColorStop(1, 'rgba(196, 182, 150, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, rr * r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // The star: the shared five-point outline, filled white, with a soft glow round it.
+  const sx = C + C / 2;
+  const pts = fivePointStar(C * 0.44, C * 0.2);
+  ctx.save();
+  ctx.shadowColor = 'rgba(255, 255, 255, 0.85)';
+  ctx.shadowBlur = C * 0.05;
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  pts.forEach((p, i) => (i === 0 ? ctx.moveTo(sx + p.x, cx - p.y) : ctx.lineTo(sx + p.x, cx - p.y)));
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+/** The moon's and the stars' quads: the cell, the colour, the bearing and the angle across. */
+export interface SkyArtItem {
+  name: string;
+  cell: 0 | 1;
+  color: number;
+  azimuth: number;
+  elevation: number;
+  size: number;
+}
+
+export function skyArtItems(): SkyArtItem[] {
+  return [{ name: 'moon', cell: 0, color: 0xffffff, ...MOON }, ...FEATURE_STARS.map((s, i) => ({ name: `star-${i}`, cell: 1 as const, ...s }))];
+}
+
+export interface CabSky {
+  group: THREE.Group;
+  dome: THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
+  stars: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  art: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+  atlas: THREE.CanvasTexture;
+  /** The horizon glow for a city (its palette's sky horizon colour). */
+  setCity(skyHorizonHex: number): void;
+  /** Turns the sky to city bearings against the cab's yaw (the rig's yaw about +y). */
+  setYaw(rigYaw: number): void;
+  /** The clocks: the ribbon's drift and the twinkles (still, and no twinkle, under Reduce Motion). */
+  update(nowSec: number, reducedMotion: boolean): void;
+  dispose(): void;
+}
+
+/** Builds the cab's sky (hidden until the cab shows it). `makeCanvas` gives the atlas's canvas (a test can pass its own). */
+export function buildCabSky(makeCanvas: (w: number, h: number) => HTMLCanvasElement | OffscreenCanvas = defaultCanvas): CabSky {
+  const group = new THREE.Group();
+  group.name = 'quest-cab-sky';
+
+  const stops = skyStops(0x14304a);
+  const domeMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uHorizon: { value: new THREE.Color(stops.horizon) },
+      uMid: { value: new THREE.Color(stops.mid) },
+      uZenith: { value: new THREE.Color(stops.zenith) },
+      uRibbonColor: { value: new THREE.Color(RIBBON.color) },
+      uTime: { value: 0 },
+    },
+    vertexShader: DOME_VERT,
+    fragmentShader: DOME_FRAG,
+    side: THREE.BackSide,
+    depthWrite: false,
+  });
+  domeMat.name = 'quest-cab-sky-dome';
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(CAB_SKY_RADIUS.dome, 32, 16), domeMat);
+  dome.name = 'quest-cab-sky-dome';
+  dome.renderOrder = -2;
+
+  const rand = mulberry32(20261207);
+  const positions = new Float32Array(CAB_STAR_COUNT * 3);
+  const sizes = new Float32Array(CAB_STAR_COUNT);
+  const phases = new Float32Array(CAB_STAR_COUNT);
+  const R = CAB_SKY_RADIUS.stars;
+  for (let i = 0; i < CAB_STAR_COUNT; i++) {
+    const y = -0.12 + rand() * 1.12;
+    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    const a = rand() * Math.PI * 2;
+    positions.set([Math.cos(a) * r * R, y * R, Math.sin(a) * r * R], i * 3);
+    sizes[i] = STAR_DEG.min + rand() * rand() * rand() * (STAR_DEG.max - STAR_DEG.min);
+    phases[i] = rand() * Math.PI * 2;
+  }
+  const starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  starGeo.setAttribute('aSizeDeg', new THREE.BufferAttribute(sizes, 1));
+  starGeo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+  starGeo.computeBoundingSphere();
+  const starMat = new THREE.ShaderMaterial({
+    uniforms: { uHalfViewportH: { value: 300 }, uTime: { value: 0 }, uTwinkle: { value: 0 } },
+    vertexShader: STAR_VERT,
+    fragmentShader: STAR_FRAG,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  starMat.name = 'quest-cab-sky-stars';
+  const stars = new THREE.Points(starGeo, starMat);
+  stars.name = 'quest-cab-sky-stars';
+  stars.renderOrder = -1;
+  // Each eye's own viewport, as it is drawn (both eyes in a session, the canvas in the preview).
+  const viewport = new THREE.Vector4();
+  stars.onBeforeRender = (renderer) => {
+    starMat.uniforms.uHalfViewportH.value = renderer.getCurrentViewport(viewport).w / 2;
+    // Sent before this eye's draw even when nothing else about the material changed since the last eye.
+    starMat.uniformsNeedUpdate = true;
+  };
+
+  const canvas = makeCanvas(SKY_ATLAS.cell * SKY_ATLAS.cells, SKY_ATLAS.cell);
+  paintSkyAtlas(canvas.getContext('2d') as CanvasRenderingContext2D);
+  const atlas = new THREE.CanvasTexture(canvas as HTMLCanvasElement);
+  atlas.colorSpace = THREE.SRGBColorSpace;
+  atlas.name = 'quest-sky-atlas';
+  const items = skyArtItems();
+  const quad = new THREE.PlaneGeometry(1, 1);
+  quad.setAttribute('aCell', new THREE.InstancedBufferAttribute(new Float32Array(items.map((i) => i.cell)), 1));
+  quad.setAttribute('aPhase', new THREE.InstancedBufferAttribute(new Float32Array(items.map((_i, k) => k * 2.399)), 1));
+  const artMat = new THREE.ShaderMaterial({
+    uniforms: { uAtlas: { value: atlas }, uTime: { value: 0 }, uTwinkle: { value: 0 } },
+    vertexShader: ART_VERT,
+    fragmentShader: ART_FRAG,
+    transparent: true,
+    depthWrite: false,
+  });
+  artMat.name = 'quest-cab-sky-art';
+  const art = new THREE.InstancedMesh(quad, artMat, items.length);
+  art.name = 'quest-cab-sky-art';
+  art.renderOrder = -1;
+  art.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(items.length * 3), 3);
+  const o = new THREE.Object3D();
+  const color = new THREE.Color();
+  const RA = CAB_SKY_RADIUS.art;
+  items.forEach((it, k) => {
+    const d = bearingDirection(it.azimuth, it.elevation);
+    o.position.set(d.x * RA, d.y * RA, d.z * RA);
+    o.lookAt(0, 0, 0);
+    o.scale.setScalar(2 * RA * Math.tan(THREE.MathUtils.degToRad(it.size / 2)));
+    o.updateMatrix();
+    art.setMatrixAt(k, o.matrix);
+    art.setColorAt(k, color.setHex(it.color));
+  });
+  art.computeBoundingSphere();
+
+  group.add(dome, stars, art);
+  group.traverse((obj) => {
+    obj.frustumCulled = false;
+  });
+  group.visible = false;
+
+  return {
+    group,
+    dome,
+    stars,
+    art,
+    atlas,
+    setCity(skyHorizonHex) {
+      const s = skyStops(skyHorizonHex);
+      (domeMat.uniforms.uHorizon.value as THREE.Color).setHex(s.horizon);
+    },
+    setYaw(rigYaw) {
+      group.rotation.set(0, -rigYaw, 0);
+    },
+    update(nowSec, reducedMotion) {
+      const t = reducedMotion ? 0 : nowSec;
+      domeMat.uniforms.uTime.value = t;
+      starMat.uniforms.uTime.value = t;
+      starMat.uniforms.uTwinkle.value = twinkleAmplitude('dots', reducedMotion);
+      artMat.uniforms.uTime.value = t;
+      artMat.uniforms.uTwinkle.value = twinkleAmplitude('feature', reducedMotion);
+    },
+    dispose() {
+      dome.geometry.dispose();
+      domeMat.dispose();
+      starGeo.dispose();
+      starMat.dispose();
+      quad.dispose();
+      artMat.dispose();
+      art.dispose();
+      atlas.dispose();
+      group.removeFromParent();
+    },
+  };
+}
+
+function defaultCanvas(w: number, h: number): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c;
+}
