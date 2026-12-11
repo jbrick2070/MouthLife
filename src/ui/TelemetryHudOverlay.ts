@@ -291,6 +291,7 @@ export class TelemetryHudOverlay implements OverlayView {
   };
   private resizeHandler = (): void => {
     this.compactScreen = null;
+    this.labelSizes = new WeakMap();
     this.syncThumbPadVisibility();
     const label = this.touchScanLabel();
     if (this.scanNameEl && this.scanNameShown !== label) {
@@ -315,8 +316,12 @@ export class TelemetryHudOverlay implements OverlayView {
    * out again, several times a frame (a Pixel 8a, December 2026).
    */
   private frameBounds = { w: 1, h: 1, hudBottom: 0, deckTop: 1 };
-  /** Each floating label's size, read again only when its text or look changes. */
-  private readonly labelSizes = new WeakMap<HTMLElement, { key: string; w: number; h: number }>();
+  /**
+   * Each floating label's size, read again only when its text or look changes. The key holds the
+   * label's text as shown, so a translation swapped in after the first read is measured again, and
+   * a resize forgets every size (a new screen can change the fonts).
+   */
+  private labelSizes = new WeakMap<HTMLElement, { key: string; w: number; h: number }>();
 
   private measureFrameBounds(): void {
     const b = this.frameBounds;
@@ -934,7 +939,7 @@ export class TelemetryHudOverlay implements OverlayView {
       const y = sampleTerrainHeight(cart, hint.entry.x, hint.entry.z) + 2.1;
       const sp = this.sceneMgr.worldToScreen(hint.entry.x, y, hint.entry.z);
       const { w, hudBottom, deckTop } = this.frameBounds;
-      const zipKey = `${wantText}|${this.zipPromptEl.classList.contains('ready')}`;
+      const zipKey = `${this.zipPromptEl.textContent}|${this.zipPromptEl.classList.contains('ready')}`;
       const { w: promptW, h: promptH } = this.labelSize(this.zipPromptEl, zipKey, 240, 40);
       const halfW = Math.min(w * 0.46, promptW * 0.5);
       const clampedX = Math.max(halfW + 8, Math.min(w - halfW - 8, sp.x));
@@ -2086,7 +2091,7 @@ export class TelemetryHudOverlay implements OverlayView {
         arrow.style.display = c.onScreen ? 'none' : '';
         arrow.style.transform = `rotate(${deg.toFixed(0)}deg)`;
       }
-      const { w: pillW, h: pillH } = this.labelSize(slot.el, `${t.kind}|${c.onScreen}`, 84, 22);
+      const { w: pillW, h: pillH } = this.labelSize(slot.el, `${slot.el.textContent}|${c.onScreen}`, 84, 22);
       const halfW = Math.min(w * 0.45, pillW * 0.5);
       const halfH = pillH * 0.5;
       const clampedX = Math.max(halfW + 6, Math.min(w - halfW - 6, c.x));

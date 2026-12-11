@@ -11,8 +11,8 @@
 import { bindBottomSheetSwipeClose } from './hudHelpers';
 
 export const PRIVACY_NOTICE_TITLE = 'Privacy Policy';
-export const PRIVACY_NOTICE_BADGE = 'Zero Sign-Up • Zero Tracking • 100% On-Device';
-export const PRIVACY_NOTICE_EFFECTIVE = 'Effective November 2026';
+export const PRIVACY_NOTICE_BADGE = 'Zero Sign-Up • Zero Tracking • No MouthLife Servers';
+export const PRIVACY_NOTICE_EFFECTIVE = 'Effective December 2026';
 export const PRIVACY_NOTICE_DONE = 'Done';
 /** The Sync sheet's button (native: a lock and "Privacy Policy"). */
 export const PRIVACY_NOTICE_BUTTON_LABEL = '🔒 Privacy Policy';

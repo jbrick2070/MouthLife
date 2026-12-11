@@ -170,9 +170,12 @@ export class SceneManager {
 
   private companionArch!: CompanionArchBuild;
   private readonly glow = new GlowPass();
-  /** A touch screen is the main way in (phones, tablets): the stage skips the glow there. */
-  private readonly touchFirst =
-    typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+  /**
+   * Whether a touch screen is the main way in (phones, tablets): the stage skips the glow there.
+   * Read live, so a convertible PC that turns into a tablet (or back) follows along.
+   */
+  private readonly touchFirstQuery =
+    typeof window !== 'undefined' ? (window.matchMedia?.('(pointer: coarse)') ?? null) : null;
   private readonly sunShadow = new SunShadowPass();
   private readonly sunFocus = new THREE.Vector3();
   private readonly pacerRig = new PacerPropRig();
@@ -902,7 +905,7 @@ export class SceneManager {
     this.rinseWash01 += (washTarget - this.rinseWash01) * (1 - Math.exp(-4 * frameDt));
     this.enamelMat.setRinseWash(this.rinseWash01, pacer?.mouthwashProgress01 ?? 0);
     this.updateSunShadow(stageShown);
-    this.glow.strength = GlowPass.strengthFor(this.activeTier, stageShown, this.touchFirst);
+    this.glow.strength = GlowPass.strengthFor(this.activeTier, stageShown, !!this.touchFirstQuery?.matches);
     this.glow.prepare(this.renderer, this.scene, this.camera);
     this.renderer.render(this.scene, this.camera);
     this.lastDrawCalls = this.renderer.info.render.calls;

@@ -729,7 +729,7 @@ struct PrivacyPolicyView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text(L10n.t("Zero Sign-Up • Zero Tracking • 100% On-Device"))
+                    Text(L10n.t("Zero Sign-Up • Zero Tracking • No MouthLife Servers"))
                         .font(.system(.footnote, design: .rounded, weight: .bold))
                         .foregroundStyle(MLTheme.mintClean)
                     ForEach(sections, id: \.0) { section in
@@ -743,7 +743,7 @@ struct PrivacyPolicyView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    Text(L10n.t("Effective November 2026"))
+                    Text(L10n.t("Effective December 2026"))
                         .font(.system(.caption2, design: .rounded))
                         .foregroundStyle(MLTheme.textMuted)
                 }
