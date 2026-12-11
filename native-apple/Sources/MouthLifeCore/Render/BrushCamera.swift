@@ -196,12 +196,17 @@ public enum BrushCamera {
 
     // MARK: A city stage (upright and sideways): looks down from the south, never turns
 
-    public static let stageHeightPortrait: Double = 24.0
-    public static let stageBackPortrait: Double = 16.0
+    public static let stageHeightPortrait: Double = 20.0
+    public static let stageBackPortrait: Double = 12.0
     public static let stageHeightLandscape: Double = 18.0
     public static let stageBackLandscape: Double = 12.2
     public static let stageLookY: Double = 0.6
     public static let stageLookAhead: Double = -1.0
+    /// Upright: the camera follows the ship's depth only between these, so the tall picture never
+    /// shows the empty gum past the south edge (the north edge has the skyline). From the south edge
+    /// in, and `stageFollowNorthMargin` short of the north edge.
+    public static let stageFollowSouthMin: Double = 10.0
+    public static let stageFollowNorthMargin: Double = 8.5
 
     // MARK: The score screen: circles the city stage
 
@@ -349,14 +354,18 @@ public enum BrushCamera {
     }
 
     /// A city stage, upright or sideways: south of the ship, looking down and a little ahead of it.
-    public static func stageCamera(probeX: Double, probeZ: Double, portrait: Bool) -> CameraPose {
-        CameraPose(
+    public static func stageCamera(probeX: Double, probeZ: Double, portrait: Bool, stageDepth: Double = 32.0) -> CameraPose {
+        // Upright, the depth the camera follows is clamped (see `stageFollowSouthMin`).
+        let z = portrait
+            ? clamp(probeZ, stageFollowSouthMin, max(stageFollowSouthMin, stageDepth - stageFollowNorthMargin))
+            : probeZ
+        return CameraPose(
             pos: SIMD3<Double>(
                 probeX,
                 portrait ? stageHeightPortrait : stageHeightLandscape,
-                probeZ + (portrait ? stageBackPortrait : stageBackLandscape)
+                z + (portrait ? stageBackPortrait : stageBackLandscape)
             ),
-            look: SIMD3<Double>(probeX, stageLookY, probeZ + stageLookAhead)
+            look: SIMD3<Double>(probeX, stageLookY, z + stageLookAhead)
         )
     }
 

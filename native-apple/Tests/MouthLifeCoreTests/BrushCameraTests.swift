@@ -455,8 +455,12 @@ final class BrushCameraTests: XCTestCase {
 
     func testStageAndScoreScreen() {
         let upright = BrushCamera.stageCamera(probeX: 10, probeZ: 12, portrait: true)
-        assertVec(upright.pos, SIMD3(10, 24, 28))
+        assertVec(upright.pos, SIMD3(10, 20, 24))
         assertVec(upright.look, SIMD3(10, 0.6, 11))
+        // upright, the followed depth stops 10 from the south edge and 8.5 short of the north edge
+        assertVec(BrushCamera.stageCamera(probeX: 10, probeZ: 2, portrait: true).look, SIMD3(10, 0.6, 9))
+        assertVec(BrushCamera.stageCamera(probeX: 10, probeZ: 31, portrait: true).look, SIMD3(10, 0.6, 22.5))
+        assertVec(BrushCamera.stageCamera(probeX: 10, probeZ: 2, portrait: false).look, SIMD3(10, 0.6, 1))
         let sideways = BrushCamera.stageCamera(probeX: 10, probeZ: 12, portrait: false)
         assertVec(sideways.pos, SIMD3(10, 18, 24.2))
         assertVec(sideways.look, SIMD3(10, 0.6, 11))
