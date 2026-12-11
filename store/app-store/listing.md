@@ -46,13 +46,13 @@ A calm 2-minute brushing timer with guided flossing, an Apple Watch app, and a 3
 MouthLife turns daily brushing into a calm, rewarding routine.
 
 2-MINUTE BRUSHING TIMER
-• Follow a guided 2-minute brush across all four quarters of your mouth, outside, chewing, and inside surfaces, with a 3D mouth that matches what you see in the mirror.
+• Follow a guided 2-minute brush across all four quarters of your mouth (outside, chewing, and inside surfaces), with a 3D mouth that matches what you see in the mirror.
 • Works hands-free on the bathroom counter with any manual or electric toothbrush, guided by gentle chimes and minimal one-word voice cues.
 • Continue with a guided 45-second floss (pick or string) and an optional fluoride rinse for ages 6 and up. The rinse step is enabled by default and can be turned off in Settings. Both steps wait for a tap.
 • Stopped early? It still counts as a good try, with no scolding and no streaks to lose.
 
 3D TOOTH-CLEANING GAME
-• Pilot HYDRA-1, a tiny tooth-cleaning ship, across five cities, from Toronto, New Orleans, Tokyo, and Accra to Station Aurora in orbit.
+• Pilot HYDRA-1, a tiny tooth-cleaning ship, across five cities: from Toronto, New Orleans, Tokyo, and Accra to Station Aurora in orbit.
 • Scrub away plaque, floss tight gaps, wake helper germs, and seal zones with Fluoride Surge.
 • Every city you clean adds a bright white piece to Starlight Sparkle, a glowing tooth at the top of a crystal mountain.
 

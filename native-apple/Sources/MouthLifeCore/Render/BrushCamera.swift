@@ -202,11 +202,11 @@ public enum BrushCamera {
     public static let stageBackLandscape: Double = 12.2
     public static let stageLookY: Double = 0.6
     public static let stageLookAhead: Double = -1.0
-    /// Upright: the camera follows the ship's depth only between these, so the tall picture never
-    /// shows the empty gum past the south edge (the north edge has the skyline). From the south edge
-    /// in, and `stageFollowNorthMargin` short of the north edge.
-    public static let stageFollowSouthMin: Double = 10.0
-    public static let stageFollowNorthMargin: Double = 8.5
+    /// Upright: the camera stops following the ship this far from the north edge (z = 0, the
+    /// skyline) and from the south edge (z = the stage's depth), so the tall picture never fills
+    /// with the empty gum south of the stage.
+    public static let stageFollowNorthMargin: Double = 10.0
+    public static let stageFollowSouthMargin: Double = 8.5
 
     // MARK: The score screen: circles the city stage
 
@@ -355,9 +355,9 @@ public enum BrushCamera {
 
     /// A city stage, upright or sideways: south of the ship, looking down and a little ahead of it.
     public static func stageCamera(probeX: Double, probeZ: Double, portrait: Bool, stageDepth: Double = 32.0) -> CameraPose {
-        // Upright, the depth the camera follows is clamped (see `stageFollowSouthMin`).
+        // Upright, the depth the camera follows is clamped (see `stageFollowNorthMargin`).
         let z = portrait
-            ? clamp(probeZ, stageFollowSouthMin, max(stageFollowSouthMin, stageDepth - stageFollowNorthMargin))
+            ? clamp(probeZ, stageFollowNorthMargin, max(stageFollowNorthMargin, stageDepth - stageFollowSouthMargin))
             : probeZ
         return CameraPose(
             pos: SIMD3<Double>(

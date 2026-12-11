@@ -505,7 +505,7 @@ describe('the other screens', () => {
     const upright = stageCamera(10, 12, true);
     closeVec(upright.pos, v(10, 20, 24));
     closeVec(upright.look, v(10, 0.6, 11));
-    // upright, the followed depth stops 10 from the south edge and 8.5 short of the north edge
+    // upright, the followed depth stops 10 from the north edge and 8.5 from the south edge
     closeVec(stageCamera(10, 2, true).look, v(10, 0.6, 9));
     closeVec(stageCamera(10, 31, true).look, v(10, 0.6, 22.5));
     closeVec(stageCamera(10, 2, false).look, v(10, 0.6, 1));
