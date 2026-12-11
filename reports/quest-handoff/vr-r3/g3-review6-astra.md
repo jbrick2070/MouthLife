@@ -1,0 +1,6 @@
+**APPROVE.** SG-6 closes the timing race from Review 5.
+
+The VM reproduced `fired=false` on `915791b` when the event arrived after sampling began. On `2fb067a`, the same schedule produced `fired=true`, three live XR frames counted from `tok.xrFrames`, and zero displacement across all 39 matched sparks. The sampler re-held visuals before reading the next frame. A missing event failed at frame 12, and an injected one-frame movement failed the displacement check. [Poll and timeout](/private/tmp/mouthlife-quest/scripts/quest/smoke.mjs:7369) · [Frame count and hold](/private/tmp/mouthlife-quest/scripts/quest/smoke.mjs:7380) · [Spark sample](/private/tmp/mouthlife-quest/scripts/quest/smoke.mjs:7390) · [SG-6 assertion](/private/tmp/mouthlife-quest/scripts/quest/smoke.mjs:7429)
+
+**Zero out-of-scope drift across `6319cff..2fb067a`.** All 40 changed paths stayed within the G3 allowlist. I rebuilt the production web edition at both revisions with the same revision stamp. All 63 output files matched byte-for-byte. Fix Round 5 changed only `scripts/quest/smoke.mjs` (+18/−8). The **32/32** browser result is from your run. [G3 scope](/Users/jab/MouthLife/reports/quest-handoff/vr-r3/g3-brief.md:87) · [Web parity criterion](/private/tmp/mouthlife-quest/scripts/quest/webParity.mjs:97)
+

@@ -1,0 +1,2876 @@
+Reading additional input from stdin...
+OpenAI Codex v0.173.0-alpha.4.1
+--------
+workdir: /private/tmp/mouthlife-quest
+model: gpt-6.2-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a24971-4e2c-7470-8a15-f963e73e89e4
+--------
+user
+Pre-code review of a coding brief for slice Q1 of MouthLife for Meta Quest. The repository is this worktree (branch quest, with slice Q0 done; plan in docs/quest-plan.md). Check the brief below against the actual code (SceneManager.renderFrame stage glue, EnamelBiophysicsMaterial, CartridgeMeshBuilder, CitySkylineBackdrop, OralLighting, OralSurfaceGrid, worldRegistry, cityArtForHost, src/quest/). Find only real problems: wrong assumptions about the code, missing steps the coder will hit, exits that can pass while the slice is broken, or risks to shipping code. Reply: verdict (GO / GO WITH CHANGES / NO-GO), then numbered must-fix items (with file:line evidence) and should-fix items. Under 700 words. Do not change files.
+
+=== BRIEF ===
+# Coding task: slice Q1, made world, rig and tabletop city
+
+You are the coder for slice Q1 of MouthLife for Meta Quest. Work only in the git worktree
+`/private/tmp/mouthlife-quest` (branch `quest`, which already has slice Q0: `quest.html`,
+`src/quest/`, `dev:quest` / `build:quest`, IWER in dev, `scripts/quest/smoke.mjs`). Read
+`docs/quest-plan.md` first, especially §3.1 (the rig), §3.3 (shared code, the Quest stage
+presenter), §3.5 (testing) and the Q1 row of §4, then `AGENTS.md`. Do not change shipping code
+outside `src/quest/`, `scripts/quest/` and new `tests/quest*.test.ts` files. If you believe a
+shared file must change, stop and say why instead.
+
+## Build
+
+1. **The city at identity.** Load any cartridge from `src/worlds/worldRegistry.ts` with a
+   `WorldSession` (`new WorldSession(bus)`, `loadCartridge(cartridge, createDefaultSave(), mode)`;
+   `PULP_RESCUE` mode for Pulp Rescue). Mount it with `buildCartridgeStageGroup`,
+   `EnamelBiophysicsMaterial` (bound to the session grid with `bindGridBuffer`) and
+   `CitySkylineBackdrop`, **never scaled, rotated or moved**: the city group's world matrix stays
+   identity (assert it in a test). No sim stepping yet (that is Q2); the plaque shown is the city's
+   starting state.
+2. **The Quest stage presenter** in `src/quest/stage/` (e.g. `QuestStage.ts`): a copy of the
+   minimum per-frame glue from `SceneManager` that makes the stage draw correctly with no play
+   running: grid upload (`syncRgbaBuffer` → `markTextureNeedsUpdate`), `updateFrameUniforms`, empty
+   foam/ripples/splats/district seals, skyline `update`, and the lighting the materials need. Name
+   the source lines it copies in a comment at the top (e.g. "after SceneManager.renderFrame, the
+   ARCADE branch, lines …"). Set its own `uDepthCue` and `uHeadlamp` for the giant-scale table view
+   so the city is **not fogged or flat** when seen from about a metre (in rig terms) away; do not
+   reuse the flat game's camera distances. No `GlowPass` / `SunShadowPass`.
+3. **The rig.** A pure module (e.g. `src/quest/rig.ts`) that computes, from a cartridge's extents
+   (`worldWidth`, `worldDepth`, playable bounds) and the skyline's drawn bounds, the rig transform
+   that makes the city appear as a table about 1.0 m across, sitting on the Q0 table top at its
+   height, with the player at the south edge looking north (the flat game's orientation). Provide
+   the inverse too: a point on the table in rig/room space → cartridge (x, z) → grid cell. Apply it
+   to the XR rig group from Q0 (the camera's parent) and to the preview camera so the preview shows
+   the same framing. The made world (sky dome, table) must look right at this scale: build it in the
+   frame that keeps it at its real-world size around the player (your choice; explain it).
+4. **City picker in the preview:** a small `<select>` (or buttons) in `quest.html` listing every
+   registry entry by its existing translated name if available (fall back to the id), switching the
+   mounted city with full disposal of the previous one (no leaked GPU resources: dispose geometries,
+   materials, textures).
+5. **A city with no art** (`cityArtForHost` returns `null`, or a future host not in
+   `FINALE_HOST_IDS`) must still mount and render with a plain skyline or none, without errors.
+6. Extend the dev/test hook with `{ cityId, cityIdentity: boolean }` or similar so the browser
+   script can confirm the mounted city and that its transform is identity.
+
+## Tests (vitest)
+
+- `tests/questRig.test.ts`: for **all six** registry cartridges plus a synthetic future cartridge
+  (unusual size, e.g. 48 × 40, no art): the fitted table is about 1.0 m across (state the
+  tolerance), the playable area lies within the table, the rig is a uniform scale (no shear), and
+  room point → cartridge → grid cell round-trips for corners, centre and a few interior points
+  (including the cell index the sim would use: check how `OralSurfaceGrid` maps x/z to cells and
+  match it). Pulp Rescue: 32 × 32 board under Toronto's 64-wide skyline — the board fits the
+  table; the skyline may extend beyond it; say so in the test.
+- `tests/questStage.test.ts` (no WebGL needed if you keep the logic pure): the presenter sets the
+  depth-cue start beyond the farthest table point from the seated eye, so nothing on the board is
+  fogged; the headlamp settings; the city group stays identity after mounting each city.
+
+## Browser script
+
+Extend `scripts/quest/smoke.mjs` (keep all Q0 checks):
+- For each city (switch with the picker): no console or shader errors; a screenshot with clearly
+  more than background colours on the table region; **plaque visible** (compare a screenshot region
+  over the board against the plain enamel colour, or read the grid's plaque coverage through the
+  hook and require a visible difference on screen — your choice, explain it); the hook reports the
+  city id and identity transform.
+- Views: front (default), oblique (orbit 45°) and rear (orbit 180°) for Toronto — no errors, the
+  skyline still draws (not vanished or flickering between two consecutive frames).
+- In an IWER VR session with Toronto mounted: frames render in stereo with the rig applied.
+- Save screenshots to the scratchpad folder
+  `/private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/q1/`
+  (one per city plus the three Toronto views).
+
+## Exit (run them yourself and paste trimmed output in your report)
+
+- `npx tsc --noEmit` clean; `npm test` all pass (Q0 ended at 4,268 passed, 1 skipped) plus yours.
+- `npm run build` succeeds and `dist/` file list unchanged (hashes aside); `npm run build:quest`
+  succeeds.
+- `PLAYWRIGHT_DIR=/private/tmp/pw node scripts/quest/smoke.mjs` and `--dist` both PASS.
+
+## Rules
+
+- Same as Q0: all-ages wording, no four-point sparkle shapes, nothing leaves the device, small
+  readable code, brief comments where intent is not obvious.
+- Commit on `quest` in small logical commits, each ending with
+  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Do not push or merge.
+- Keep the Mac quiet: headless browsers only, no simulators.
+
+Report: files changed, commands with trimmed output, screenshots' paths, what the city looks like
+from the table (honestly: does it read well at this scale?), anything you could not do, and any
+deviation from this brief.
+warning: Under-development features enabled: chronicle. Under-development features are incomplete and may behave unpredictably. To suppress this warning, set `suppress_unstable_features_warning = true` in /Users/jab/.codex/config.toml.
+codex
+I’ll trace how the flat game mounts and draws a city, then check whether the proposed tests would catch a broken Quest presentation.
+exec
+/bin/zsh -lc "rg -n 'Quest|quest' /Users/jab/.codex/memories/MEMORY.md | head -5" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+44:- During hands-on Mac and Watch QA, the user asked for steps and questions one at a time. [Task 1] [skysight memory]
+48:- For the Windows Store listing, the user requested screenshots, trailer and thumbnail, descriptions, features, tags, hero artwork and screenshot captions. [Task 3] [skysight memory]
+113:- controls-sprint-plan.md, mobile controls, firstCityCoach, GamepadInput, navigator.getGamepads(), Xbox controller, Toronto, Windows installer, iDream, Quest 3, Agy, mouthlife-controls-implementation
+163:- The user said keyboard controls felt unnatural and questioned why space did not fire; they wanted substantial thought about iOS, Android and iPad controls first, then Mac/Windows keyboard and controller improvements and a polished native Windows package, with VR later. [Task 1] [skysight memory]
+164:- The user wanted independent QA alongside major implementation decisions and mentioned Agy for advice; they requested continuing implementation, repository pushes and help with store steps when needed. [Task 1] [skysight memory]
+
+exec
+/bin/zsh -lc "rg --files | rg 'SceneManager|EnamelBiophysicsMaterial|CartridgeMeshBuilder|CitySkylineBackdrop|OralLighting|OralSurfaceGrid|worldRegistry|quest|WorldSession|cityArt'" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+src/engine/sim/WorldSession.ts
+src/engine/surface/OralSurfaceGrid.ts
+src/engine/render/SceneManager.ts
+src/engine/render/CartridgeMeshBuilder.ts
+src/engine/render/CitySkylineBackdrop.ts
+src/engine/render/EnamelBiophysicsMaterial.ts
+src/engine/render/OralLighting.ts
+src/quest/madeWorld.ts
+src/quest/iwerDev.ts
+src/quest/main.ts
+src/quest/xrSupport.ts
+src/worlds/worldRegistry.ts
+quest.html
+tests/questIsolation.test.ts
+scripts/quest/smoke.mjs
+tests/questXrSupport.test.ts
+native-apple/Sources/MouthLifeCore/Sim/WorldSession.swift
+native-apple/Sources/MouthLifeCore/Surface/OralSurfaceGrid.swift
+docs/quest-plan.md
+
+exec
+/bin/zsh -lc 'git status --short --branch; cat -n quest.html; cat -n scripts/quest/smoke.mjs' in /private/tmp/mouthlife-quest
+ succeeded in 1062ms:
+git: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
+git: error: couldn't create cache file '/tmp/xcrun_db-CpGtR4YO' (errno=Operation not permitted)
+2026-12-05 19:41:39.667 xcodebuild[23058:13133362]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-12-05 19:41:39.756 xcodebuild[23058:13133360] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+git: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
+git: error: couldn't create cache file '/tmp/xcrun_db-tv6rMUjg' (errno=Operation not permitted)
+2026-12-05 19:41:40.072 xcodebuild[23063:13133381]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-12-05 19:41:40.154 xcodebuild[23063:13133379] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+## quest...origin/codex/mouthlife-controls [ahead 6, behind 1]
+     1	<!DOCTYPE html>
+     2	<html lang="en">
+     3	  <head>
+     4	    <meta charset="UTF-8" />
+     5	    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+     6	    <meta name="theme-color" content="#050b16" />
+     7	    <!-- No icon request: nothing on this page asks for anything it does not ship. -->
+     8	    <link rel="icon" href="data:," />
+     9	    <title>MouthLife for Quest</title>
+    10	    <style>
+    11	      html,
+    12	      body {
+    13	        margin: 0;
+    14	        height: 100%;
+    15	        background: #050b16;
+    16	        color: #e8f0ff;
+    17	        font: 16px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    18	        overflow: hidden;
+    19	      }
+    20	      #quest-canvas {
+    21	        position: fixed;
+    22	        inset: 0;
+    23	        width: 100%;
+    24	        height: 100%;
+    25	        display: block;
+    26	        touch-action: none;
+    27	        z-index: 0;
+    28	      }
+    29	      #quest-bar {
+    30	        position: fixed;
+    31	        left: 0;
+    32	        right: 0;
+    33	        bottom: 24px;
+    34	        display: flex;
+    35	        flex-direction: column;
+    36	        align-items: center;
+    37	        gap: 10px;
+    38	        pointer-events: none;
+    39	        /* Above the canvas whatever the DOM order (an emulator may re-append the canvas). */
+    40	        z-index: 1;
+    41	      }
+    42	      #quest-buttons {
+    43	        display: flex;
+    44	        gap: 12px;
+    45	      }
+    46	      #quest-buttons button {
+    47	        pointer-events: auto;
+    48	        min-width: 150px;
+    49	        padding: 12px 22px;
+    50	        border: 1px solid rgba(232, 240, 255, 0.5);
+    51	        border-radius: 999px;
+    52	        background: rgba(10, 24, 44, 0.85);
+    53	        color: inherit;
+    54	        font: inherit;
+    55	        font-weight: 600;
+    56	        cursor: pointer;
+    57	      }
+    58	      #quest-buttons button:disabled {
+    59	        opacity: 0.5;
+    60	        cursor: default;
+    61	      }
+    62	      #quest-buttons button[hidden] {
+    63	        display: none;
+    64	      }
+    65	      #quest-status {
+    66	        margin: 0;
+    67	        padding: 4px 12px;
+    68	        border-radius: 8px;
+    69	        background: rgba(5, 11, 22, 0.7);
+    70	        font-size: 14px;
+    71	      }
+    72	    </style>
+    73	  </head>
+    74	  <body>
+    75	    <canvas id="quest-canvas" aria-label="MouthLife for Quest 3D view"></canvas>
+    76	    <div id="quest-bar">
+    77	      <div id="quest-buttons">
+    78	        <button id="quest-enter-vr" type="button" hidden>Enter VR</button>
+    79	        <button id="quest-enter-ar" type="button" hidden>Passthrough</button>
+    80	      </div>
+    81	      <p id="quest-status" role="status" aria-live="polite"></p>
+    82	    </div>
+    83	    <script type="module" src="/src/quest/main.ts"></script>
+    84	  </body>
+    85	</html>
+     1	// Browser smoke check for MouthLife for Quest (slice Q0, docs/quest-plan.md §3.5). Not part of
+     2	// `npm test`: it needs Playwright, which is not a dependency of the game (see the top of
+     3	// scripts/ms-store/browser.mjs).
+     4	//
+     5	//   PLAYWRIGHT_DIR=/tmp/pw node scripts/quest/smoke.mjs          # dev server: preview, then IWER
+     6	//   PLAYWRIGHT_DIR=/tmp/pw node scripts/quest/smoke.mjs --dist   # serves dist-quest/ (run build:quest first)
+     7	//
+     8	// Dev: the preview draws frames with no console or page errors; with `?iwer=1` the emulated Quest 3
+     9	// starts a VR session, renders stereo XR frames, ends it through the emulated device, and the preview
+    10	// resumes.
+    11	// Dist: the built page loads and draws (judged from a screenshot, since the test hook is not in a
+    12	// build), the hook is absent, and dist-quest/ holds no IWER, service worker or web manifest.
+    13	// Headless Chromium with software WebGL and muted audio: nothing appears on screen.
+    14	
+    15	import { spawn } from 'node:child_process';
+    16	import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+    17	import { createServer } from 'node:net';
+    18	import { join, relative } from 'node:path';
+    19	import { loadPlaywright, ROOT } from '../ms-store/browser.mjs';
+    20	
+    21	const DIST = process.argv.includes('--dist');
+    22	const DIST_DIR = join(ROOT, 'dist-quest');
+    23	const CHROMIUM_ARGS = ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+    24	
+    25	const results = [];
+    26	function check(name, ok, detail = '') {
+    27	  results.push({ name, ok, detail });
+    28	  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
+    29	}
+    30	
+    31	function freePort() {
+    32	  return new Promise((resolvePort, reject) => {
+    33	    const srv = createServer();
+    34	    srv.unref();
+    35	    srv.on('error', reject);
+    36	    srv.listen(0, '127.0.0.1', () => {
+    37	      const { port } = srv.address();
+    38	      srv.close(() => resolvePort(port));
+    39	    });
+    40	  });
+    41	}
+    42	
+    43	/** Starts `vite` (dev) or `vite preview` (dist) in quest mode on a free local port. */
+    44	async function startServer() {
+    45	  const port = await freePort();
+    46	  const args = DIST ? ['preview'] : [];
+    47	  args.push('--mode', 'quest', '--host', '127.0.0.1', '--port', String(port), '--strictPort');
+    48	  const child = spawn(join(ROOT, 'node_modules/.bin/vite'), args, { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+    49	  let log = '';
+    50	  child.stdout.on('data', (d) => (log += d));
+    51	  child.stderr.on('data', (d) => (log += d));
+    52	  const url = `http://127.0.0.1:${port}/quest.html`;
+    53	  for (let i = 0; i < 150; i++) {
+    54	    try {
+    55	      const r = await fetch(url);
+    56	      if (r.ok) return { url, stop: () => child.kill() };
+    57	    } catch {
+    58	      /* not up yet */
+    59	    }
+    60	    await new Promise((r) => setTimeout(r, 100));
+    61	  }
+    62	  child.kill();
+    63	  throw new Error(`vite did not answer on ${url}\n${log}`);
+    64	}
+    65	
+    66	/** Opens a page that records every console error and page error. */
+    67	async function openPage(browser, url) {
+    68	  const ctx = await browser.newContext({ viewport: { width: 960, height: 600 }, serviceWorkers: 'block' });
+    69	  const page = await ctx.newPage();
+    70	  const errors = [];
+    71	  const offDevice = [];
+    72	  page.on('console', (m) => {
+    73	    if (m.type() === 'error') errors.push(`console: ${m.text()}`);
+    74	  });
+    75	  page.on('pageerror', (e) => errors.push(`page: ${e.message}`));
+    76	  // Nothing may leave the device: every request must stay on this local server (or be inline).
+    77	  const origin = new URL(url).origin;
+    78	  page.on('request', (r) => {
+    79	    const u = r.url();
+    80	    if (!u.startsWith(origin) && !u.startsWith('data:') && !u.startsWith('blob:')) offDevice.push(u);
+    81	  });
+    82	  await page.goto(url);
+    83	  return { ctx, page, errors, offDevice };
+    84	}
+    85	
+    86	const hook = (page) => page.evaluate(() => {
+    87	  const h = window.__MOUTHLIFE_QUEST__;
+    88	  return h ? { frames: h.frames, xrFrames: h.xrFrames, xrViews: h.xrViews, presenting: h.presenting, mode: h.mode, support: h.support, lastError: h.lastError } : null;
+    89	});
+    90	
+    91	async function waitFor(page, fn, arg, what, timeout = 20000) {
+    92	  try {
+    93	    await page.waitForFunction(fn, arg, { timeout, polling: 100 });
+    94	    return true;
+    95	  } catch {
+    96	    check(what, false, `timed out; hook: ${JSON.stringify(await hook(page))}`);
+    97	    return false;
+    98	  }
+    99	}
+   100	
+   101	/** Counts coarse colours in a screenshot of the canvas: a drawn sky and table give many. */
+   102	async function distinctColours(page) {
+   103	  const png = await page.locator('#quest-canvas').screenshot({ type: 'png' });
+   104	  return page.evaluate(async (b64) => {
+   105	    const img = new Image();
+   106	    img.src = `data:image/png;base64,${b64}`;
+   107	    await img.decode();
+   108	    const c = document.createElement('canvas');
+   109	    c.width = img.width;
+   110	    c.height = img.height;
+   111	    const g = c.getContext('2d');
+   112	    g.drawImage(img, 0, 0);
+   113	    const d = g.getImageData(0, 0, c.width, c.height).data;
+   114	    const seen = new Set();
+   115	    for (let i = 0; i < d.length; i += 4 * 7) seen.add(((d[i] >> 4) << 8) | ((d[i + 1] >> 4) << 4) | (d[i + 2] >> 4));
+   116	    return seen.size;
+   117	  }, Buffer.from(png).toString('base64'));
+   118	}
+   119	
+   120	function listFiles(dir) {
+   121	  const out = [];
+   122	  for (const f of readdirSync(dir)) {
+   123	    const p = join(dir, f);
+   124	    if (statSync(p).isDirectory()) out.push(...listFiles(p));
+   125	    else out.push(p);
+   126	  }
+   127	  return out;
+   128	}
+   129	
+   130	async function runDev(browser, url) {
+   131	  // 1. Preview, no emulation.
+   132	  {
+   133	    const { ctx, page, errors, offDevice } = await openPage(browser, url);
+   134	    const ok = await waitFor(page, () => (window.__MOUTHLIFE_QUEST__?.frames ?? 0) > 10, null, 'preview draws frames');
+   135	    if (ok) check('preview draws frames', true, `frames=${(await hook(page)).frames}`);
+   136	    const colours = await distinctColours(page);
+   137	    check('preview picture shows the sky and table', colours >= 8, `${colours} coarse colours`);
+   138	    const h = await hook(page);
+   139	    check('hook is read-only', await page.evaluate(() => {
+   140	      const h = window.__MOUTHLIFE_QUEST__;
+   141	      try {
+   142	        h.frames = -1;
+   143	      } catch {
+   144	        /* frozen */
+   145	      }
+   146	      return h.frames !== -1 && Object.isFrozen(h);
+   147	    }));
+   148	    console.log(`      native support in headless Chromium: ${JSON.stringify(h?.support)}`);
+   149	    check('preview: no console or page errors', errors.length === 0, errors.join(' | '));
+   150	    check('preview: no requests leave the device', offDevice.length === 0, offDevice.join(' '));
+   151	    await ctx.close();
+   152	  }
+   153	
+   154	  // 2. Emulated Quest 3 through IWER (dev server only, `?iwer=1`).
+   155	  {
+   156	    const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`);
+   157	    if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true, null, 'IWER: Enter VR offered'))) return ctx.close();
+   158	    check('IWER: Enter VR offered', await page.locator('#quest-enter-vr').isVisible());
+   159	    const ar = (await hook(page)).support.ar;
+   160	    check('IWER: Passthrough button matches support', (await page.locator('#quest-enter-ar').isVisible()) === ar, `immersive-ar supported: ${ar}`);
+   161	    await waitFor(page, () => window.__MOUTHLIFE_QUEST__.frames > 10, null, 'IWER: preview draws before the session');
+   162	
+   163	    await page.locator('#quest-enter-vr').click();
+   164	    if (await waitFor(page, () => window.__MOUTHLIFE_QUEST__.presenting && window.__MOUTHLIFE_QUEST__.xrFrames > 10, null, 'IWER: session presents and renders')) {
+   165	      const h = await hook(page);
+   166	      check('IWER: session presents and renders', true, `xrFrames=${h.xrFrames}, mode=${h.mode}`);
+   167	      check('IWER: button reads Exit VR', (await page.locator('#quest-enter-vr').textContent()) === 'Exit VR');
+   168	      check('IWER: stereo (two eye views)', h.xrViews === 2, `views=${h.xrViews}`);
+   169	      const before = h.frames;
+   170	      // IWER covers the page with its own view while presenting, as a headset would; end the
+   171	      // session the way the headset's system menu would, through the emulated device.
+   172	      await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
+   173	      if (await waitFor(page, (n) => !window.__MOUTHLIFE_QUEST__.presenting && window.__MOUTHLIFE_QUEST__.frames > n + 10, before, 'IWER: session ends and the preview resumes')) {
+   174	        const after = await hook(page);
+   175	        check('IWER: session ends and the preview resumes', true, `frames ${before} -> ${after.frames}, lastError=${after.lastError}`);
+   176	        check('IWER: button reads Enter VR again', (await page.locator('#quest-enter-vr').textContent()) === 'Enter VR');
+   177	        check('IWER: no error recorded', after.lastError === null, String(after.lastError));
+   178	      }
+   179	    }
+   180	    // Passthrough the same way: it starts, renders, ends and hands back to the preview.
+   181	    if (ar) {
+   182	      const before = (await hook(page)).xrFrames;
+   183	      await page.locator('#quest-enter-ar').click();
+   184	      if (await waitFor(page, (n) => window.__MOUTHLIFE_QUEST__.mode === 'immersive-ar' && window.__MOUTHLIFE_QUEST__.xrFrames > n + 10, before, 'IWER: passthrough session renders')) {
+   185	        check('IWER: passthrough session renders', true, `xrFrames=${(await hook(page)).xrFrames}`);
+   186	        const frames = (await hook(page)).frames;
+   187	        await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
+   188	        if (await waitFor(page, (n) => !window.__MOUTHLIFE_QUEST__.presenting && window.__MOUTHLIFE_QUEST__.frames > n + 10, frames, 'IWER: passthrough ends and the preview resumes')) {
+   189	          check('IWER: passthrough ends and the preview resumes', true);
+   190	        }
+   191	      }
+   192	    }
+   193	    check('IWER: no console or page errors', errors.length === 0, errors.join(' | '));
+   194	    check('IWER: no requests leave the device', offDevice.length === 0, offDevice.join(' '));
+   195	    await ctx.close();
+   196	  }
+   197	}
+   198	
+   199	async function runDist(browser, url) {
+   200	  // Files first: the build must carry nothing from the web shell or the emulator.
+   201	  const files = listFiles(DIST_DIR).map((p) => relative(DIST_DIR, p));
+   202	  const banned = files.filter((f) => /(^|\/)(sw\.js|manifest\.webmanifest)$/i.test(f) || /iwer/i.test(f));
+   203	  check('dist-quest/: no sw.js, manifest.webmanifest or IWER file', banned.length === 0, banned.join(' '));
+   204	  // Every file's bytes, audio included (read as latin1 so any byte sequence is searchable).
+   205	  const mentions = files.filter((f) => /iwer/i.test(readFileSync(join(DIST_DIR, f), 'latin1')));
+   206	  check('dist-quest/: no file contains iwer', mentions.length === 0, mentions.join(' '));
+   207	  // Nothing from the web's public folder (service worker, manifest, privacy page, icons).
+   208	  const web = new Set(readdirSync(join(ROOT, 'public')));
+   209	  const copied = files.filter((f) => !f.includes('/') && web.has(f));
+   210	  check('dist-quest/: nothing copied from public/', copied.length === 0, copied.join(' '));
+   211	
+   212	  const { ctx, page, errors, offDevice } = await openPage(browser, url);
+   213	  await page.waitForTimeout(2500);
+   214	  check('dist: test hook is not in the build', await page.evaluate(() => window.__MOUTHLIFE_QUEST__ === undefined));
+   215	  const colours = await distinctColours(page);
+   216	  check('dist: page draws the sky and table', colours >= 8, `${colours} coarse colours`);
+   217	  const status = await page.locator('#quest-status').textContent();
+   218	  check('dist: status line filled in', Boolean(status && status.length > 0), status ?? '');
+   219	  check('dist: no console or page errors', errors.length === 0, errors.join(' | '));
+   220	  check('dist: no requests leave the device', offDevice.length === 0, offDevice.join(' '));
+   221	  await ctx.close();
+   222	}
+   223	
+   224	async function main() {
+   225	  if (DIST && !existsSync(join(DIST_DIR, 'quest.html'))) throw new Error('dist-quest/ has no build: run npm run build:quest first');
+   226	  const { chromium } = loadPlaywright();
+   227	  const server = await startServer();
+   228	  const browser = await chromium.launch({ headless: true, args: CHROMIUM_ARGS });
+   229	  try {
+   230	    console.log(`MouthLife for Quest smoke (${DIST ? 'dist-quest/' : 'dev server'}): ${server.url}`);
+   231	    await (DIST ? runDist(browser, server.url) : runDev(browser, server.url));
+   232	  } finally {
+   233	    await browser.close();
+   234	    server.stop();
+   235	  }
+   236	  const failed = results.filter((r) => !r.ok);
+   237	  console.log(`\n${failed.length === 0 ? 'PASS' : 'FAIL'}: ${results.length - failed.length}/${results.length} checks passed`);
+   238	  process.exit(failed.length === 0 && results.length > 0 ? 0 : 1);
+   239	}
+   240	
+   241	main().catch((e) => {
+   242	  console.error(`FAIL: ${e.stack ?? e}`);
+   243	  process.exit(1);
+   244	});
+
+exec
+/bin/zsh -lc "rg -n 'bindGrid|syncRgba|markTexture|updateFrameUniforms|Foam|Ripple|Splat|Seal|kyline|ight|buildCartridge|dispose|DepthCue|Headlamp' src/engine/render/SceneManager.ts" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+23:  buildCartridgeStageGroup,
+58:import { CitySkylineBackdrop } from './CitySkylineBackdrop';
+75:interface FoamSample {
+102: * How far the flight into a city has got: 0 above the Earth, 1 arrived over the teeth. Under
+103: * Reduce Motion there is no flight: the first frame is already the arrival, so the picture cuts
+163:  /** The stage's city skyline; rebuilt with each cartridge. */
+164:  private citySkyline: CitySkylineBackdrop | null = null;
+175:    dispose: () => void;
+189:  private foamSamples: FoamSample[] = [];
+216:  // Landscape phones: the hub deck becomes a right-hand column, so the arch shifts left instead.
+223:  private highlightTooth: number | null = null;
+224:  private highlightHoldSec = 0;
+225:  private highlightStartSec = -1;
+264:   * (RootContentView): switching it on (or off) applies at once, to the skyline, the finale and
+396:    // Drifting motes and sparks are light, not solid things: they cast no shadow.
+417:      this.enamelMat.markTextureNeedsUpdate();
+418:      this.entityBatch.markTexturesNeedsUpdate();
+492:    const h = Math.max(1, window.innerHeight);
+534:      this.cartridgeStage.dispose();
+537:    this.citySkyline?.dispose();
+538:    this.citySkyline = null;
+540:    session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode);
+541:    this.enamelMat.bindGridBuffer(
+553:    this.cartridgeStage = buildCartridgeStageGroup(cartridge, this.enamelMat.material);
+554:    this.citySkyline = new CitySkylineBackdrop(cartridge);
+555:    // The skyline is a far-off painted backdrop; it must not throw shadows across the gum.
+556:    this.citySkyline.group.userData[NO_SUN_SHADOW] = true;
+557:    this.cartridgeStage.group.add(this.citySkyline.group);
+603:  highlightCompanionTooth(index: number | null, holdSec = 4.2): void {
+604:    this.highlightTooth = index;
+605:    this.highlightHoldSec = holdSec;
+606:    this.highlightStartSec = -1; // stamped on the next frame
+755:      this.citySkyline?.update(frameDt, nowSec, session, this.reducedMotion);
+757:      this.enamelMat.setHighlightedTooth(null);
+758:      if (session.grid.syncRgbaBuffer(session.chemistry, session.cartridge.bChannelMode)) {
+759:        this.enamelMat.markTextureNeedsUpdate();
+782:        const sample: FoamSample = {
+791:      this.enamelMat.setFoamSamples(this.foamSamples);
+792:      this.enamelMat.setRipples([]);
+793:      this.enamelMat.setSplats([]);
+795:      this.enamelMat.updateFrameUniforms({
+807:      this.syncDistrictSeals(nowSec, session);
+810:      this.enamelMat.setDistrictSeals([], []);
+828:      this.enamelMat.setFoamSamples([]);
+829:      if (this.highlightTooth !== null) {
+830:        if (this.highlightStartSec < 0) this.highlightStartSec = nowSec;
+831:        const age = nowSec - this.highlightStartSec;
+833:        const fadeOut = Math.max(0, Math.min(1, (this.highlightHoldSec + 0.6 - age) / 0.6));
+834:        if (age > this.highlightHoldSec + 0.6) {
+835:          this.highlightTooth = null;
+836:          this.enamelMat.setHighlightedTooth(null);
+838:          this.enamelMat.setHighlightedTooth(this.highlightTooth, Math.min(fadeIn, fadeOut));
+841:        this.enamelMat.setHighlightedTooth(null);
+844:        this.enamelMat.setRipples(this.companionTouch.ripples);
+845:        this.enamelMat.setSplats(this.companionTouch.getRenderSplats());
+847:      this.enamelMat.updateFrameUniforms({
+889:    this.updateOralLighting(nowSec, stageShown, session);
+915:  private syncDistrictSeals(nowSec: number, session: WorldSession): void {
+927:    this.enamelMat.setDistrictSeals(districts.map((d) => d.bounds), ages);
+935:    const h = Math.max(1, window.innerHeight);
+945:    const side = deckRect && deckRect.height > 0 ? sideLayoutFraming(w, h, deckRect.left, deckRect.right) : null;
+967:      if (r.height > 0 && r.bottom < h * 0.4) top = Math.max(top, r.bottom);
+971:      if (r.height > 0 && r.top > h * 0.3) bottom = Math.min(bottom, r.top);
+975:    // Bias the free-band center slightly upward so foreground central incisors clear the bottom deck.
+997:    const h = Math.max(1, window.innerHeight);
+1040:  private updateOralLighting(nowSec: number, arcade: boolean, session: WorldSession): void {
+1049:      u.uDepthCue.value.set(fogStart, arcade ? 0.053 : 0.095);
+1050:      u.uHeadlamp.value.set(
+1154:        // The flight hands over to the stage's camera with the usual follow (the flight itself
+1213:        // width, so back off further to fit the arch height inside the band.
+1310:    const h = Math.max(1, window.innerHeight);
+1378:  getCompanionSplatAnchors(): Array<{ x: number; y: number; z: number }> {
+1381:    const h = window.innerHeight;
+
+exec
+/bin/zsh -lc "cat -n src/worlds/worldRegistry.ts; rg -n 'cityArtForHost|FINALE_HOST_IDS|Q1|3\\.1|3\\.3|3\\.5' docs/quest-plan.md src/config; cat -n src/quest/main.ts; cat -n src/quest/madeWorld.ts" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+     1	import type { WorldCartridge } from '../engine/types';
+     2	import { crescentSulcusCartridge } from './crescentSulcusCartridge';
+     3	import { fluorapatiteCoastCartridge } from './fluorapatiteCoastCartridge';
+     4	import { neonAcidClockCartridge } from './neonAcidClockCartridge';
+     5	import { orbitalBiofilmDomeCartridge } from './orbitalBiofilmDomeCartridge';
+     6	import { plaqueCityCartridge } from './plaqueCityCartridge';
+     7	import { pulpRescueCartridge } from './pulpRescueCartridge';
+     8	
+     9	export const PLAYABLE_CARTRIDGES: Record<string, WorldCartridge> = {
+    10	  world_1: plaqueCityCartridge,
+    11	  world_2: crescentSulcusCartridge,
+    12	  world_3: neonAcidClockCartridge,
+    13	  world_4: fluorapatiteCoastCartridge,
+    14	  world_5: orbitalBiofilmDomeCartridge,
+    15	  pulp_rescue: pulpRescueCartridge,
+    16	};
+    17	
+    18	export function isPlayableWorld(id: string): boolean {
+    19	  return Object.prototype.hasOwnProperty.call(PLAYABLE_CARTRIDGES, id);
+    20	}
+    21	
+    22	export function getCartridgeById(id: string): WorldCartridge {
+    23	  return PLAYABLE_CARTRIDGES[id] ?? plaqueCityCartridge;
+    24	}
+docs/quest-plan.md:101:### 3.1 The city stays put; the player is scaled (the "rig")
+docs/quest-plan.md:124:  the Quest gets its own manifest and offline scope at Q10). The music plugin stays in both modes.
+docs/quest-plan.md:132:### 3.3 Shared code and what the Quest adds
+docs/quest-plan.md:174:### 3.5 Testing without a headset
+docs/quest-plan.md:219:| Q1 | **Made world, rig and tabletop city.** Sky, table, XR lighting; any cartridge at identity with the rig fitted from its extents (Pulp Rescue's 32×32 board under Toronto's 64-wide skyline; a city with no art falls back cleanly); the Quest stage presenter (plaque visible); city picker in the preview. | desk | Unit tests: rig fit for all six cartridges plus a synthetic future one; table point → grid cell. Browser script: each city renders with plaque visible, no errors; front, oblique and rear views checked; the city is not fogged or flat from the seated view (the Quest presenter sets its own `uDepthCue` and `uHeadlamp` for the giant-scale rig). |
+docs/quest-plan.md:228:| Q10 | Store package: own manifest and offline scope, installed offline, storage survives an update, Mixed Ages launch age-category handling, listing, comfort rating. | headset | Store submission checklist. |
+docs/quest-plan.md:230:**Engine branch at Q5.** Q6 to Q10 as written assume the web route wins. If Unity wins, a Unity
+docs/quest-plan.md:232:importer for new cities, Unity versions of Q6 to Q10 and Unity store packaging) replaces them and
+docs/quest-plan.md:251:| The flight's motion lowers the store comfort rating | Q8 and Q10; Lookouts kept; owner decides at Q10 |
+docs/quest-plan.md:253:| An installed web package loses its save on update or is evicted | Q4 (early check), Q10 |
+docs/quest-plan.md:259:- O1. Exact store comfort rating, decided at Q10 with the owner.
+src/config/skylines/new_orleans.txt:20:P 13.4 2.85 21.6 2.85 20.6 3.55 18.8 3.85 16.2 3.85 14.4 3.55 #4c1d95
+src/config/skylines/new_orleans.txt:21:l 13.5 2.92 21.5 2.92 0.09 #fbbf24
+src/config/skylines/new_orleans.txt:31:L 60.5 1.45 62.85 3.15 0.08 #94a3b8
+src/config/skylines/new_orleans.txt:32:L 62.85 3.15 65.15 2.05 0.08 #94a3b8
+src/config/skylines/new_orleans.txt:33:L 65.15 2.05 67.45 3.15 0.08 #94a3b8
+src/config/skylines/new_orleans.txt:34:L 67.45 3.15 69.85 1.45 0.08 #94a3b8
+src/config/skylines/new_orleans.txt:35:L 62.85 1.45 62.85 3.15 0.07 #94a3b8
+src/config/skylines/new_orleans.txt:37:L 67.45 1.45 67.45 3.15 0.07 #94a3b8
+src/config/skylines/new_orleans.txt:49:P -6.3 1.3 -3.1 1.3 -4.7 2.2 #4a2f66
+src/config/skylines/new_orleans.txt:51:P -3.3 1.3 -0.1 1.3 -1.7 2.2 #4a2f66
+src/config/skylines/new_orleans.txt:53:P -0.1 1.3 3.1 1.3 1.5 2.2 #4a2f66
+src/config/skylines/new_orleans.txt:86:L 12.1 1.52 23.1 1.52 0.05 #94a3b8
+src/config/skylines/new_orleans.txt:118:R 28.6 0 6.8 3.1 #d6cfc2
+src/config/skylines/new_orleans.txt:121:R 28.7 3.1 1.4 1 #e7e0d0
+src/config/skylines/new_orleans.txt:122:R 33.9 3.1 1.4 1 #e7e0d0
+src/config/skylines/new_orleans.txt:132:C 32 3.55 0.34 #334155
+src/config/skylines/new_orleans.txt:133:c 32 3.55 0.25 #fef3c7
+src/config/skylines/new_orleans.txt:143:w 29.15 3.3 1 1 0.48 0.52 0 0 #fde68a
+src/config/skylines/new_orleans.txt:144:w 34.37 3.3 1 1 0.48 0.52 0 0 #fde68a
+src/config/skylines/new_orleans.txt:165:l 44.5 3.1 46.4 3.1 0.12 #fde047
+src/config/skylines/new_orleans.txt:166:p 46.4 2.88 47.05 2.65 47.05 3.55 46.4 3.32 #fde047
+src/config/skylines/new_orleans.txt:167:w 45 3.16 3 1 0.13 0.3 0.22 0 #fde047
+src/config/skylines/new_orleans.txt:187:R 52.1 3.52 0.48 0.16 #dc2626
+src/config/skylines/new_orleans.txt:188:R 52.8 3.52 0.48 0.16 #dc2626
+src/config/skylines/new_orleans.txt:233:burst 3.3 45 13.4 ring #fde047 #c084fc
+src/config/skylines/tokyo.txt:11:g -34 4.5 54 3.1 #1e1b4b #000000
+src/config/skylines/tokyo.txt:14:g 20 4.5 24 3.1 #1e1b4b #000000
+src/config/skylines/tokyo.txt:17:g 44 4.5 54 3.1 #451a03 #000000
+src/config/skylines/tokyo.txt:22:P 1.82 3.3 7.05 3.3 6 3.8 3 3.8 #f1f5f9
+src/config/skylines/tokyo.txt:23:P 1.82 3.3 3.3 3.3 2.55 2.78 #f1f5f9
+src/config/skylines/tokyo.txt:24:P 3.3 3.3 5.2 3.3 4.25 2.65 #f1f5f9
+src/config/skylines/tokyo.txt:25:P 5.2 3.3 7.05 3.3 6.15 2.82 #f1f5f9
+src/config/skylines/tokyo.txt:59:P 9.45 2.96 11.15 2.96 10.8 3.16 9.8 3.16 #1e293b
+src/config/skylines/tokyo.txt:60:L 10.3 3.16 10.3 3.95 0.07 #fbbf24
+src/config/skylines/tokyo.txt:65:R 13.3 0 2.2 3.1 #312e81
+src/config/skylines/tokyo.txt:68:R 13.55 0.45 1.7 0.48 #1e1b4b
+src/config/skylines/tokyo.txt:83:R 13.55 1.95 1.7 0.58 #1e1b4b
+src/config/skylines/tokyo.txt:93:P 23.9 0 24.9 0 23.95 1.45 23.35 1.45 #f97316
+src/config/skylines/tokyo.txt:97:P 22.22 1.81 23.78 1.81 23.58 2.65 22.42 2.65 #f97316
+src/config/skylines/tokyo.txt:98:P 22.42 2.65 23.58 2.65 23.42 3.35 22.58 3.35 #f8fafc
+src/config/skylines/tokyo.txt:99:R 22.42 3.35 1.16 0.3 #e2e8f0
+src/config/skylines/tokyo.txt:100:l 22.48 3.5 23.52 3.5 0.1 #fde047
+src/config/skylines/tokyo.txt:101:P 22.68 3.65 23.32 3.65 23.22 4.45 22.78 4.45 #f97316
+src/config/skylines/tokyo.txt:102:P 22.78 4.45 23.22 4.45 23.14 5.15 22.86 5.15 #f8fafc
+src/config/skylines/tokyo.txt:103:P 22.86 5.15 23.14 5.15 23.08 5.85 22.92 5.85 #f97316
+src/config/skylines/tokyo.txt:124:l 32.5 3.18 32.5 3.42 0.1 #fde047
+src/config/skylines/tokyo.txt:133:l 32.5 2.05 33.32 1.48 0.13 #f472b6
+src/config/skylines/tokyo.txt:181:R 48.4 0 4.2 3.1 #64748b
+src/config/skylines/tokyo.txt:182:R 49 3.1 3 1.05 #94a3b8
+src/config/skylines/tokyo.txt:189:R 53.1 0 2.8 3.35 #cbd5e1
+src/config/skylines/tokyo.txt:190:R 53.55 3.35 1.9 1.35 #e2e8f0
+src/config/skylines/tokyo.txt:191:P 53.55 4.7 55.45 4.7 54.5 5.6 #f8fafc
+src/config/skylines/orbit_aurora.txt:60:l 63.7 5.1 63.55 5.75 0.035 #93c5fd
+src/config/skylines/orbit_aurora.txt:61:l 63.55 5.75 63.4 6.4 0.035 #93c5fd
+src/config/skylines/orbit_aurora.txt:62:r 63.328 6.328 0.144 0.144 #f8fafc
+src/config/skylines/orbit_aurora.txt:80:P -24 -6 88 -6 88 -3.5 80 -1.87 72 -0.5 64 0.62 56 1.49 48 2.11 40 2.48 32 2.6 24 2.48 16 2.11 8 1.49 0 0.62 -8 -0.5 -16 -1.87 -24 -3.5 #1d4ed8
+src/config/skylines/orbit_aurora.txt:87:l -24 -3.5 -16 -1.87 0.14 #67e8f9
+src/config/skylines/orbit_aurora.txt:100:l 80 -1.87 88 -3.5 0.14 #67e8f9
+src/config/skylines/orbit_aurora.txt:117:R 11.2 3.55 32.6 0.16 #cbd5e1
+src/config/skylines/orbit_aurora.txt:124:l 12.45 2.18 12.45 3.38 0.06 #fef08a
+src/config/skylines/orbit_aurora.txt:126:l 14.65 2.18 14.65 3.38 0.06 #fef08a
+src/config/skylines/orbit_aurora.txt:128:l 16.85 2.18 16.85 3.38 0.06 #fef08a
+src/config/skylines/orbit_aurora.txt:136:l 38.25 2.18 38.25 3.38 0.06 #fef08a
+src/config/skylines/orbit_aurora.txt:138:l 40.45 2.18 40.45 3.38 0.06 #fef08a
+src/config/skylines/orbit_aurora.txt:140:l 42.65 2.18 42.65 3.38 0.06 #fef08a
+src/config/skylines/orbit_aurora.txt:151:R 23.2 3.15 1.2 0.96 #94a3b8
+src/config/skylines/orbit_aurora.txt:152:R 30.8 3.15 1.2 0.96 #94a3b8
+src/config/skylines/orbit_aurora.txt:154:p 20.32 3.14 21.68 3.14 21.42 2.8 20.58 2.8 #67e8f9
+src/config/skylines/orbit_aurora.txt:174:R 49.4 3.1 1.4 1.24 #f8fafc
+src/config/skylines/orbit_aurora.txt:176:R 56 3.16 0.55 1.12 #334155
+src/config/skylines/orbit_aurora.txt:177:R 56.55 3.3 2.05 0.84 #e2e8f0
+src/config/skylines/orbit_aurora.txt:181:w 51.3 3.52 3 1 0.38 0.38 0.85 0 #fde68a
+src/config/skylines/orbit_aurora.txt:182:P 58.6 3.52 60 3.32 60 4.12 58.6 3.92 #e2e8f0
+src/config/skylines/orbit_aurora.txt:184:P 61.4 3.58 61.95 3.42 61.95 4.02 61.4 3.86 #64748b
+src/config/skylines/orbit_aurora.txt:190:L 57.55 4.75 58.85 3.55 0.38 #2563eb
+src/config/skylines/orbit_aurora.txt:192:L 57.55 4.75 56.25 3.55 0.38 #2563eb
+src/config/skylines/accra.txt:38:A -3.55 2.35 0.95 0.17 30 150 #166534
+src/config/skylines/accra.txt:40:A -3.3 2.75 0.6 0.15 20 140 #14532d
+src/config/skylines/accra.txt:51:~sway 13.1 0.3 2.5 6.5
+src/config/skylines/accra.txt:52:L 13.1 0.3 13.6 2.9 0.16 #5b3a29
+src/config/skylines/accra.txt:69:R 16.58 3.38 0.84 0.58 #334155
+src/config/skylines/accra.txt:81:L 26.1 0 26.1 3.15 0.09 #cbd5e1
+src/config/skylines/accra.txt:87:R 29 0 6 3.55 #f5efe0
+src/config/skylines/accra.txt:90:R 28.65 3.35 6.7 0.5 #e7e0d0
+src/config/skylines/accra.txt:117:P 40.5 0 50.5 0 46.2 3.55 #7184c0
+src/config/skylines/accra.txt:118:P 45.1 2.65 47.55 2.65 46.2 3.55 #f8fafc
+src/config/skylines/accra.txt:120:P 62.6 3.35 65.05 3.35 63.8 4.15 #f8fafc
+src/config/skylines/accra.txt:127:~blink 3.3 0.7
+src/config/skylines/accra.txt:155:p 57.6 3.06 58.1 3.23 57.99 3.51 57.49 3.34 #fde047
+src/config/skylines/accra.txt:191:burst 3.3 40 12.4 ring #dc2626 #16a34a
+src/config/skylines/toronto.txt:17:h 53 0.2 3.3 #fef9c3
+src/config/skylines/toronto.txt:58:P 0.37 2.95 0.73 2.95 0.55 3.3 #dc2626
+src/config/skylines/toronto.txt:59:P 0.3 3.1 0.8 3.1 0.55 2.77 #dc2626
+src/config/skylines/toronto.txt:76:R 21.4 0 2 3.1 #1e3a5f
+src/config/skylines/toronto.txt:83:R 19.63 0.4 0.22 3.1 #334155
+src/config/skylines/toronto.txt:94:l 23.1 0.34 27.7 0.34 0.12 #fde68a
+src/config/skylines/toronto.txt:120:~blink 3.1 0.5
+src/config/stardustSim.ts:117:      [0, 1.7, 2.1, 0.6, 4.2, 3.3],
+src/config/dentalChart.ts:313:    title: 'Q1 • Upper Right (Maxillary Right)',
+src/config/cityFinale.ts:58:  showEnd: 13.5,
+src/config/cityFinale.ts:151:export const FINALE_HOST_IDS = ['toronto', 'new_orleans', 'tokyo', 'accra', 'orbit_aurora'] as const;
+src/config/cityFinale.ts:522:  { x: -0.15, y: 0.93, size: 0.65, phase: 3.1 },
+src/config/cityFinale.ts:783:  twinkleRate: 3.1,
+src/config/citySkylines.ts:24:export function cityArtForHost(hostId: string): CityArt | null {
+src/config/brushCoach.ts:90:/** Body-locked quadrant index. Mirror view: Q1/Q4 (patient right) on screen-right, Q2/Q3 on screen-left. */
+src/config/brushCoach.ts:190:    // Contacts 0..5 sit on the patient's right (Q1/Q4), 6..12 on the left (Q2/Q3).
+     1	// MouthLife for Meta Quest, slice Q0: the build skeleton. A WebGL2 renderer with WebXR enabled,
+     2	// the placeholder made world, a desktop preview when no headset session runs, and Enter VR /
+     3	// Passthrough buttons shown only where the browser supports them. Nothing here talks to a network.
+     4	
+     5	import * as THREE from 'three';
+     6	import { buildMadeWorld, TABLE } from './madeWorld';
+     7	import {
+     8	  buttonModel,
+     9	  describeError,
+    10	  detectSupport,
+    11	  idleStatus,
+    12	  referenceSpaceFor,
+    13	  sessionInit,
+    14	  type QuestMode,
+    15	  type XRSupport,
+    16	} from './xrSupport';
+    17	
+    18	/** Read-only state for the browser smoke script; exists only in dev and test builds. */
+    19	export interface QuestTestHook {
+    20	  readonly frames: number;
+    21	  readonly xrFrames: number;
+    22	  /** Eye views three.js rendered in the last XR frame (2 for a headset). */
+    23	  readonly xrViews: number;
+    24	  readonly presenting: boolean;
+    25	  readonly mode: QuestMode | null;
+    26	  readonly support: Readonly<XRSupport>;
+    27	  readonly lastError: string | null;
+    28	}
+    29	
+    30	declare global {
+    31	  interface Window {
+    32	    __MOUTHLIFE_QUEST__?: QuestTestHook;
+    33	  }
+    34	}
+    35	
+    36	const PREVIEW_CLEAR = 0x050b16;
+    37	
+    38	const state = {
+    39	  frames: 0,
+    40	  xrFrames: 0,
+    41	  xrViews: 0,
+    42	  mode: null as QuestMode | null,
+    43	  starting: false,
+    44	  support: { vr: false, ar: false } as XRSupport,
+    45	  lastError: null as string | null,
+    46	};
+    47	
+    48	const canvas = document.getElementById('quest-canvas') as HTMLCanvasElement;
+    49	const vrButton = document.getElementById('quest-enter-vr') as HTMLButtonElement;
+    50	const arButton = document.getElementById('quest-enter-ar') as HTMLButtonElement;
+    51	const statusLine = document.getElementById('quest-status') as HTMLElement;
+    52	
+    53	function setStatus(text: string): void {
+    54	  statusLine.textContent = text;
+    55	}
+    56	
+    57	/** Records a problem for the hook and the status line without throwing. */
+    58	function report(err: unknown): void {
+    59	  state.lastError = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+    60	  setStatus(describeError(err));
+    61	}
+    62	
+    63	/** three.js r174 is WebGL2 only: its constructor throws where WebGL2 is missing. */
+    64	function createRenderer(): THREE.WebGLRenderer {
+    65	  try {
+    66	    // alpha: true so passthrough can clear to transparent; the preview clears opaque.
+    67	    return new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+    68	  } catch (err) {
+    69	    setStatus('This browser cannot show 3D graphics.');
+    70	    throw err;
+    71	  }
+    72	}
+    73	
+    74	const renderer = createRenderer();
+    75	renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    76	renderer.setSize(window.innerWidth, window.innerHeight, false);
+    77	renderer.setClearColor(PREVIEW_CLEAR, 1);
+    78	renderer.xr.enabled = true;
+    79	
+    80	const scene = new THREE.Scene();
+    81	const world = buildMadeWorld(scene);
+    82	
+    83	// Two cameras, so a session never leaves its head pose on the preview view. The XR camera sits at
+    84	// the rig's origin; three.js places the eyes from the headset pose relative to its parent.
+    85	const rig = new THREE.Group();
+    86	rig.name = 'quest-rig';
+    87	const xrCamera = new THREE.PerspectiveCamera(70, 1, 0.05, 100);
+    88	rig.add(xrCamera);
+    89	rig.position.set(0, 0, TABLE.depth / 2 + 0.45);
+    90	scene.add(rig);
+    91	
+    92	const previewCamera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.05, 100);
+    93	const previewTarget = new THREE.Vector3(0, TABLE.height, 0);
+    94	const orbit = { yaw: 0, pitch: 0.55, distance: 1.9 };
+    95	
+    96	function placePreviewCamera(): void {
+    97	  const { yaw, pitch, distance } = orbit;
+    98	  previewCamera.position.set(
+    99	    previewTarget.x + Math.sin(yaw) * Math.cos(pitch) * distance,
+   100	    previewTarget.y + Math.sin(pitch) * distance,
+   101	    previewTarget.z + Math.cos(yaw) * Math.cos(pitch) * distance,
+   102	  );
+   103	  previewCamera.lookAt(previewTarget);
+   104	}
+   105	placePreviewCamera();
+   106	
+   107	// A simple drag-to-orbit for looking round the table in the preview.
+   108	let drag: { id: number; x: number; y: number } | null = null;
+   109	canvas.addEventListener('pointerdown', (e) => {
+   110	  drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+   111	  canvas.setPointerCapture(e.pointerId);
+   112	});
+   113	canvas.addEventListener('pointermove', (e) => {
+   114	  if (!drag || drag.id !== e.pointerId) return;
+   115	  orbit.yaw -= (e.clientX - drag.x) * 0.005;
+   116	  orbit.pitch = THREE.MathUtils.clamp(orbit.pitch + (e.clientY - drag.y) * 0.005, 0.1, 1.4);
+   117	  drag.x = e.clientX;
+   118	  drag.y = e.clientY;
+   119	  placePreviewCamera();
+   120	});
+   121	const endDrag = (e: PointerEvent) => {
+   122	  if (drag?.id === e.pointerId) drag = null;
+   123	};
+   124	canvas.addEventListener('pointerup', endDrag);
+   125	canvas.addEventListener('pointercancel', endDrag);
+   126	
+   127	window.addEventListener('resize', () => {
+   128	  if (renderer.xr.isPresenting) return; // the session owns the size while presenting
+   129	  previewCamera.aspect = window.innerWidth / window.innerHeight;
+   130	  previewCamera.updateProjectionMatrix();
+   131	  renderer.setSize(window.innerWidth, window.innerHeight, false);
+   132	});
+   133	
+   134	function refreshButtons(): void {
+   135	  const model = buttonModel(state.support, state.mode, state.starting);
+   136	  for (const [button, s] of [
+   137	    [vrButton, model.vr],
+   138	    [arButton, model.ar],
+   139	  ] as const) {
+   140	    button.hidden = !s.visible;
+   141	    button.disabled = !s.enabled;
+   142	    button.textContent = s.label;
+   143	  }
+   144	}
+   145	
+   146	/** Passthrough shows the room: no sky, transparent clear. The made world returns afterwards. */
+   147	function applyLook(mode: QuestMode | null): void {
+   148	  const passthrough = mode === 'immersive-ar';
+   149	  world.sky.visible = !passthrough;
+   150	  renderer.setClearColor(PREVIEW_CLEAR, passthrough ? 0 : 1);
+   151	}
+   152	
+   153	async function startSession(mode: QuestMode): Promise<void> {
+   154	  const xr = navigator.xr;
+   155	  if (!xr || state.starting || state.mode) return;
+   156	  state.starting = true;
+   157	  state.lastError = null;
+   158	  refreshButtons();
+   159	  setStatus(mode === 'immersive-vr' ? 'Starting VR…' : 'Starting passthrough…');
+   160	  let session: XRSession | null = null;
+   161	  try {
+   162	    // Requested straight from the click, so the browser sees the user gesture.
+   163	    session = await xr.requestSession(mode, sessionInit());
+   164	    renderer.xr.setReferenceSpaceType(referenceSpaceFor(session.enabledFeatures));
+   165	    session.addEventListener('end', onSessionEnd, { once: true });
+   166	    state.mode = mode;
+   167	    applyLook(mode);
+   168	    await renderer.xr.setSession(session);
+   169	    setStatus(mode === 'immersive-vr' ? 'In VR.' : 'In passthrough.');
+   170	  } catch (err) {
+   171	    report(err);
+   172	    if (session && state.mode) {
+   173	      // The session opened but three.js could not use it: close it; onSessionEnd tidies up.
+   174	      session.end().catch(() => undefined);
+   175	    } else {
+   176	      state.mode = null;
+   177	      applyLook(null);
+   178	    }
+   179	  } finally {
+   180	    state.starting = false;
+   181	    refreshButtons();
+   182	  }
+   183	}
+   184	
+   185	function onSessionEnd(): void {
+   186	  const hadError = state.lastError !== null;
+   187	  state.mode = null;
+   188	  applyLook(null);
+   189	  // three.js restores its own size and pixel ratio; match the preview camera to the window again.
+   190	  previewCamera.aspect = window.innerWidth / window.innerHeight;
+   191	  previewCamera.updateProjectionMatrix();
+   192	  if (!hadError) setStatus(idleStatus(state.support));
+   193	  refreshButtons();
+   194	}
+   195	
+   196	function onButton(mode: QuestMode): void {
+   197	  if (state.mode === mode) {
+   198	    renderer.xr.getSession()?.end().catch(report);
+   199	    return;
+   200	  }
+   201	  void startSession(mode);
+   202	}
+   203	vrButton.addEventListener('click', () => onButton('immersive-vr'));
+   204	arButton.addEventListener('click', () => onButton('immersive-ar'));
+   205	
+   206	// One loop for both: three.js drives it from the XR session while presenting, window rAF otherwise.
+   207	renderer.setAnimationLoop(() => {
+   208	  if (renderer.xr.isPresenting) {
+   209	    state.xrFrames++;
+   210	    renderer.render(scene, xrCamera);
+   211	    state.xrViews = renderer.xr.getCamera().cameras.length;
+   212	  } else {
+   213	    state.frames++;
+   214	    renderer.render(scene, previewCamera);
+   215	  }
+   216	});
+   217	
+   218	if (import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD) {
+   219	  const hook: QuestTestHook = Object.freeze({
+   220	    get frames() {
+   221	      return state.frames;
+   222	    },
+   223	    get xrFrames() {
+   224	      return state.xrFrames;
+   225	    },
+   226	    get xrViews() {
+   227	      return state.xrViews;
+   228	    },
+   229	    get presenting() {
+   230	      return renderer.xr.isPresenting;
+   231	    },
+   232	    get mode() {
+   233	      return state.mode;
+   234	    },
+   235	    get support() {
+   236	      return { ...state.support };
+   237	    },
+   238	    get lastError() {
+   239	      return state.lastError;
+   240	    },
+   241	  });
+   242	  Object.defineProperty(window, '__MOUTHLIFE_QUEST__', { value: hook, configurable: false, writable: false });
+   243	}
+   244	
+   245	async function boot(): Promise<void> {
+   246	  // Opt-in headset emulation for development only (`?iwer=1`); never part of a build.
+   247	  if (import.meta.env.DEV && new URLSearchParams(window.location.search).has('iwer')) {
+   248	    const { installEmulatedQuest } = await import('./iwerDev');
+   249	    installEmulatedQuest();
+   250	  }
+   251	  state.support = await detectSupport(navigator.xr);
+   252	  refreshButtons();
+   253	  setStatus(idleStatus(state.support));
+   254	}
+   255	
+   256	refreshButtons();
+   257	setStatus('Looking for a headset…');
+   258	boot().catch(report);
+     1	// The placeholder made world for slice Q0: a starry night dome and a table, in metres with the
+     2	// floor at y = 0 (the `local-floor` space). Q1 replaces the table top with the city.
+     3	
+     4	import * as THREE from 'three';
+     5	
+     6	/** Table top height and size in metres; the preview camera and Q1's rig fit to it. */
+     7	export const TABLE = { height: 0.74, width: 1.2, depth: 0.8, thickness: 0.04 } as const;
+     8	
+     9	export interface MadeWorld {
+    10	  /** Everything that belongs to the made world; hidden in passthrough. */
+    11	  sky: THREE.Group;
+    12	  table: THREE.Group;
+    13	}
+    14	
+    15	/** Deterministic pseudo-random numbers, so the sky is the same on every load. */
+    16	function mulberry32(seed: number): () => number {
+    17	  let a = seed >>> 0;
+    18	  return () => {
+    19	    a = (a + 0x6d2b79f5) >>> 0;
+    20	    let t = a;
+    21	    t = Math.imul(t ^ (t >>> 15), t | 1);
+    22	    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    23	    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    24	  };
+    25	}
+    26	
+    27	/** A night-blue gradient dome, darker overhead, drawn from inside. */
+    28	function buildDome(radius: number): THREE.Mesh {
+    29	  const geo = new THREE.SphereGeometry(radius, 32, 16);
+    30	  const pos = geo.getAttribute('position');
+    31	  const colors = new Float32Array(pos.count * 3);
+    32	  const horizon = new THREE.Color(0x14304a);
+    33	  const zenith = new THREE.Color(0x02060f);
+    34	  const c = new THREE.Color();
+    35	  for (let i = 0; i < pos.count; i++) {
+    36	    const h = THREE.MathUtils.clamp(pos.getY(i) / radius, -1, 1);
+    37	    c.copy(horizon).lerp(zenith, Math.max(0, h) ** 0.6);
+    38	    colors.set([c.r, c.g, c.b], i * 3);
+    39	  }
+    40	  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    41	  const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, depthWrite: false, fog: false });
+    42	  const dome = new THREE.Mesh(geo, mat);
+    43	  dome.name = 'quest-sky-dome';
+    44	  dome.renderOrder = -2;
+    45	  return dome;
+    46	}
+    47	
+    48	/** Round, soft star points (a radial falloff in the fragment shader; no pointed sparkle shapes). */
+    49	function buildStars(radius: number, count: number): THREE.Points {
+    50	  const rand = mulberry32(20261205);
+    51	  const positions = new Float32Array(count * 3);
+    52	  const sizes = new Float32Array(count);
+    53	  for (let i = 0; i < count; i++) {
+    54	    // Uniform on the upper part of the sphere, a little below the horizon too.
+    55	    const y = -0.15 + rand() * 1.15;
+    56	    const r = Math.sqrt(Math.max(0, 1 - y * y));
+    57	    const a = rand() * Math.PI * 2;
+    58	    positions.set([Math.cos(a) * r * radius, y * radius, Math.sin(a) * r * radius], i * 3);
+    59	    sizes[i] = 1.5 + rand() * rand() * 4;
+    60	  }
+    61	  const geo = new THREE.BufferGeometry();
+    62	  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    63	  geo.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
+    64	  const mat = new THREE.ShaderMaterial({
+    65	    transparent: true,
+    66	    depthWrite: false,
+    67	    blending: THREE.AdditiveBlending,
+    68	    vertexShader: /* glsl */ `
+    69	      attribute float size;
+    70	      void main() {
+    71	        gl_PointSize = size;
+    72	        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    73	      }`,
+    74	    fragmentShader: /* glsl */ `
+    75	      void main() {
+    76	        float d = length(gl_PointCoord - 0.5) * 2.0;
+    77	        float a = smoothstep(1.0, 0.2, d);
+    78	        gl_FragColor = vec4(vec3(0.85, 0.92, 1.0) * a, a);
+    79	      }`,
+    80	  });
+    81	  const stars = new THREE.Points(geo, mat);
+    82	  stars.name = 'quest-sky-stars';
+    83	  stars.renderOrder = -1;
+    84	  stars.frustumCulled = false;
+    85	  return stars;
+    86	}
+    87	
+    88	/** A plain wooden table: top and four legs, standing on the floor at the origin. */
+    89	function buildTable(): THREE.Group {
+    90	  const table = new THREE.Group();
+    91	  table.name = 'quest-table';
+    92	  const wood = new THREE.MeshStandardMaterial({ color: 0x8a5a3b, roughness: 0.7, metalness: 0 });
+    93	  const top = new THREE.Mesh(new THREE.BoxGeometry(TABLE.width, TABLE.thickness, TABLE.depth), wood);
+    94	  top.position.y = TABLE.height - TABLE.thickness / 2;
+    95	  top.name = 'quest-table-top';
+    96	  table.add(top);
+    97	  const legGeo = new THREE.BoxGeometry(0.05, TABLE.height - TABLE.thickness, 0.05);
+    98	  for (const sx of [-1, 1]) {
+    99	    for (const sz of [-1, 1]) {
+   100	      const leg = new THREE.Mesh(legGeo, wood);
+   101	      leg.position.set(sx * (TABLE.width / 2 - 0.06), (TABLE.height - TABLE.thickness) / 2, sz * (TABLE.depth / 2 - 0.06));
+   102	      table.add(leg);
+   103	    }
+   104	  }
+   105	  return table;
+   106	}
+   107	
+   108	/** Adds the made world and its lights to `scene`. */
+   109	export function buildMadeWorld(scene: THREE.Scene): MadeWorld {
+   110	  const sky = new THREE.Group();
+   111	  sky.name = 'quest-sky';
+   112	  sky.add(buildDome(40), buildStars(38, 1200));
+   113	  scene.add(sky);
+   114	
+   115	  const table = buildTable();
+   116	  scene.add(table);
+   117	
+   118	  scene.add(new THREE.HemisphereLight(0x9fb8ff, 0x2a1a10, 1.2));
+   119	  const key = new THREE.DirectionalLight(0xfff2e0, 1.6);
+   120	  key.position.set(1.5, 3, 2);
+   121	  scene.add(key);
+   122	
+   123	  return { sky, table };
+   124	}
+
+exec
+/bin/zsh -lc "rg -n 'export |constructor|dispose|uniform|DepthCue|Headlamp|cameraPosition|viewMatrix|worldPosition|side:|texture|position\\.set' src/engine/render/{EnamelBiophysicsMaterial,CartridgeMeshBuilder,CitySkylineBackdrop,OralLighting}.ts; rg -n 'loadCartridge|new OralSurface|plaque|worldTo|cellIndex|syncRgba' src/engine/{sim/WorldSession,surface/OralSurfaceGrid}.ts" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+src/engine/render/OralLighting.ts:8:export const DIVE_KEY_DIRECTION = new THREE.Vector3(-0.25, 0.7, -0.67).normalize();
+src/engine/render/OralLighting.ts:10:export const DIVE_FILL_DIRECTION = new THREE.Vector3(0.4, 0.8, 0.45).normalize();
+src/engine/render/OralLighting.ts:15: * The uniforms `ORAL_LIGHTING_GLSL` needs for a dive's look. Everything starts off, so a material
+src/engine/render/OralLighting.ts:18:export function createSunUniforms(): {
+src/engine/render/OralLighting.ts:33:export const ORAL_LIGHTING_GLSL = /* glsl */ `
+src/engine/render/OralLighting.ts:34:  uniform vec4 uHeadlamp;
+src/engine/render/OralLighting.ts:35:  uniform vec2 uDepthCue;
+src/engine/render/OralLighting.ts:36:  uniform int uDetail;
+src/engine/render/OralLighting.ts:37:  uniform float uMotionTime;
+src/engine/render/OralLighting.ts:40:  uniform sampler2DShadow uSunShadowMap;
+src/engine/render/OralLighting.ts:41:  uniform mat4 uSunShadowMatrix;
+src/engine/render/OralLighting.ts:42:  uniform vec4 uSunShadow;
+src/engine/render/OralLighting.ts:44:  uniform float uDiveLook;
+src/engine/render/OralLighting.ts:62:    vec3 toLight = mix(cameraPosition, uHeadlamp.xyz, uHeadlamp.w) - p;
+src/engine/render/OralLighting.ts:63:    float range = mix(22.0, 3.4, uHeadlamp.w);
+src/engine/render/OralLighting.ts:71:    float beyond = max(0.0, distance(cameraPosition, p) - uDepthCue.x);
+src/engine/render/OralLighting.ts:72:    float transmission = exp2(-beyond * uDepthCue.y);
+src/engine/render/OralLighting.ts:77:    return texture(uSunShadowMap, vec3(sc.xy + offset * (uSunShadow.y * uSunShadow.z), sc.z));
+src/engine/render/CitySkylineBackdrop.ts:36:export interface SkylineProgressSource {
+src/engine/render/CitySkylineBackdrop.ts:98:export class CitySkylineBackdrop {
+src/engine/render/CitySkylineBackdrop.ts:104:  private readonly disposables: Array<{ dispose(): void }> = [];
+src/engine/render/CitySkylineBackdrop.ts:106:  constructor(cartridge: WorldCartridge) {
+src/engine/render/CitySkylineBackdrop.ts:187:      side: THREE.DoubleSide,
+src/engine/render/CitySkylineBackdrop.ts:221:      m.node.position.set(m.rest.x + state.dx, m.rest.y, m.rest.z);
+src/engine/render/CitySkylineBackdrop.ts:227:  dispose(): void {
+src/engine/render/CitySkylineBackdrop.ts:228:    for (const d of this.disposables) d.dispose();
+src/engine/render/CartridgeMeshBuilder.ts:22:    gl_Position = projectionMatrix * viewMatrix * wp;
+src/engine/render/CartridgeMeshBuilder.ts:28:  uniform vec3 uGingivaColor;
+src/engine/render/CartridgeMeshBuilder.ts:29:  uniform float uJawDim;
+src/engine/render/CartridgeMeshBuilder.ts:70:    vec3 V = safeUnit(cameraPosition - vWorldPos);
+src/engine/render/CartridgeMeshBuilder.ts:113:export function createGingivaMaterial(hexColor = 0xe66c7e): THREE.ShaderMaterial {
+src/engine/render/CartridgeMeshBuilder.ts:116:    uniforms: {
+src/engine/render/CartridgeMeshBuilder.ts:120:      uHeadlamp: { value: new THREE.Vector4() },
+src/engine/render/CartridgeMeshBuilder.ts:121:      uDepthCue: { value: new THREE.Vector2(18, 0.085) },
+src/engine/render/CartridgeMeshBuilder.ts:130:export function mergeBufferGeometriesSimple(
+src/engine/render/CartridgeMeshBuilder.ts:166:    if (!geos.includes(g)) g.dispose();
+src/engine/render/CartridgeMeshBuilder.ts:185:export type ToothKind = 'centralIncisor' | 'lateralIncisor' | 'canine' | 'premolar' | 'molar';
+src/engine/render/CartridgeMeshBuilder.ts:187:export interface CrownSculptParams {
+src/engine/render/CartridgeMeshBuilder.ts:206:export function sculptCrownGeometry(p: CrownSculptParams): THREE.BufferGeometry {
+src/engine/render/CartridgeMeshBuilder.ts:360:export function buildCartridgeStageGroup(
+src/engine/render/CartridgeMeshBuilder.ts:363:): { group: THREE.Group; dispose: () => void; gingivaMaterials: THREE.ShaderMaterial[] } {
+src/engine/render/CartridgeMeshBuilder.ts:365:  const disposables: Array<{ dispose(): void }> = [];
+src/engine/render/CartridgeMeshBuilder.ts:445:    for (const g of ridgeGeos) g.dispose();
+src/engine/render/CartridgeMeshBuilder.ts:481:    dispose: () => {
+src/engine/render/CartridgeMeshBuilder.ts:482:      for (const d of disposables) d.dispose();
+src/engine/render/CartridgeMeshBuilder.ts:490:export interface CompanionToothFrame {
+src/engine/render/CartridgeMeshBuilder.ts:506:export const COMPANION_UPPER_MIRROR_Y = 3.2;
+src/engine/render/CartridgeMeshBuilder.ts:509:export const COMPANION_ARCH_ORIGIN = { x: 32, y: 0.4, z: 16 } as const;
+src/engine/render/CartridgeMeshBuilder.ts:511:export interface CompanionArchBuild {
+src/engine/render/CartridgeMeshBuilder.ts:524:  dispose: () => void;
+src/engine/render/CartridgeMeshBuilder.ts:628:export function buildCompanionArchGroup(
+src/engine/render/CartridgeMeshBuilder.ts:633:  group.position.set(COMPANION_ARCH_ORIGIN.x, COMPANION_ARCH_ORIGIN.y, COMPANION_ARCH_ORIGIN.z);
+src/engine/render/CartridgeMeshBuilder.ts:707:  for (const tg of toothGeos) tg.dispose();
+src/engine/render/CartridgeMeshBuilder.ts:731:      uniforms: { ...enamelMaterial.uniforms, uJawDim: { value: 1.0 } },
+src/engine/render/CartridgeMeshBuilder.ts:737:    uniforms: { ...gumMat.uniforms, uJawDim: { value: 1.0 } },
+src/engine/render/CartridgeMeshBuilder.ts:743:  upperGroup.position.set(COMPANION_ARCH_ORIGIN.x, COMPANION_ARCH_ORIGIN.y, COMPANION_ARCH_ORIGIN.z);
+src/engine/render/CartridgeMeshBuilder.ts:763:    dispose: () => {
+src/engine/render/CartridgeMeshBuilder.ts:764:      mergedTeeth.dispose();
+src/engine/render/CartridgeMeshBuilder.ts:765:      upperTeethGeo.dispose();
+src/engine/render/CartridgeMeshBuilder.ts:766:      gumGeo.dispose();
+src/engine/render/CartridgeMeshBuilder.ts:767:      upperGumGeo.dispose();
+src/engine/render/CartridgeMeshBuilder.ts:768:      gumMat.dispose();
+src/engine/render/CartridgeMeshBuilder.ts:769:      upperGumMat.dispose();
+src/engine/render/CartridgeMeshBuilder.ts:770:      if (ownedUpperEnamel) upperEnamelMat.dispose();
+src/engine/render/EnamelBiophysicsMaterial.ts:24:    vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+src/engine/render/EnamelBiophysicsMaterial.ts:25:    vWorldPos = worldPosition.xyz;
+src/engine/render/EnamelBiophysicsMaterial.ts:27:    gl_Position = projectionMatrix * viewMatrix * worldPosition;
+src/engine/render/EnamelBiophysicsMaterial.ts:33:  uniform sampler2D uSurfaceTex;
+src/engine/render/EnamelBiophysicsMaterial.ts:34:  uniform vec2 uWorldSize;
+src/engine/render/EnamelBiophysicsMaterial.ts:35:  uniform float uTime;
+src/engine/render/EnamelBiophysicsMaterial.ts:37:  uniform vec3 uEnamelBase;
+src/engine/render/EnamelBiophysicsMaterial.ts:38:  uniform vec3 uPellicleColor;
+src/engine/render/EnamelBiophysicsMaterial.ts:39:  uniform vec3 uBiofilmColor;
+src/engine/render/EnamelBiophysicsMaterial.ts:40:  uniform vec3 uSulcusTint;
+src/engine/render/EnamelBiophysicsMaterial.ts:41:  uniform vec3 uAcidWashTint;
+src/engine/render/EnamelBiophysicsMaterial.ts:42:  uniform vec3 uEpsDomeTint;
+src/engine/render/EnamelBiophysicsMaterial.ts:43:  uniform int uBChannelMode;
+src/engine/render/EnamelBiophysicsMaterial.ts:45:  uniform vec2 uDiscloseOrigin;
+src/engine/render/EnamelBiophysicsMaterial.ts:46:  uniform float uDiscloseRadius;
+src/engine/render/EnamelBiophysicsMaterial.ts:47:  uniform float uDiscloseStrength;
+src/engine/render/EnamelBiophysicsMaterial.ts:49:  uniform vec2 uRinseOrigin;
+src/engine/render/EnamelBiophysicsMaterial.ts:50:  uniform float uRinseRadius;
+src/engine/render/EnamelBiophysicsMaterial.ts:51:  uniform float uRinseStrength;
+src/engine/render/EnamelBiophysicsMaterial.ts:52:  uniform bool uBufferedRinse;
+src/engine/render/EnamelBiophysicsMaterial.ts:55:  uniform vec4 uDistrictBox[4];
+src/engine/render/EnamelBiophysicsMaterial.ts:56:  uniform float uSealAge[4];
+src/engine/render/EnamelBiophysicsMaterial.ts:58:  uniform float uGlobalSmoothnessOverride;
+src/engine/render/EnamelBiophysicsMaterial.ts:59:  uniform float uGlobalFluorideGlow;
+src/engine/render/EnamelBiophysicsMaterial.ts:60:  uniform float uAcidStress;
+src/engine/render/EnamelBiophysicsMaterial.ts:61:  uniform int uActiveQuadrant;
+src/engine/render/EnamelBiophysicsMaterial.ts:63:  uniform float uJawDim;
+src/engine/render/EnamelBiophysicsMaterial.ts:65:  uniform float uHighlightedTooth;
+src/engine/render/EnamelBiophysicsMaterial.ts:66:  uniform float uHighlightPulse;
+src/engine/render/EnamelBiophysicsMaterial.ts:69:  uniform vec4 uFoam[12];
+src/engine/render/EnamelBiophysicsMaterial.ts:71:  uniform vec4 uContactShadows[16];
+src/engine/render/EnamelBiophysicsMaterial.ts:73:  uniform vec3 uRinseWash;
+src/engine/render/EnamelBiophysicsMaterial.ts:75:  uniform vec4 uRipples[4];
+src/engine/render/EnamelBiophysicsMaterial.ts:77:  uniform vec4 uSplats[6];
+src/engine/render/EnamelBiophysicsMaterial.ts:84:  // Lightweight procedural hash & cellular value noise (zero extra texture fetches)
+src/engine/render/EnamelBiophysicsMaterial.ts:104:    vec4 surf = texture2D(uSurfaceTex, uv);
+src/engine/render/EnamelBiophysicsMaterial.ts:111:      // Plaque settles first along cervical margins & interproximal patches, not uniformly
+src/engine/render/EnamelBiophysicsMaterial.ts:136:        texture2D(uSurfaceTex, uv + vec2(tap.x, 0.0)).r - texture2D(uSurfaceTex, uv - vec2(tap.x, 0.0)).r,
+src/engine/render/EnamelBiophysicsMaterial.ts:137:        texture2D(uSurfaceTex, uv + vec2(0.0, tap.y)).r - texture2D(uSurfaceTex, uv - vec2(0.0, tap.y)).r
+src/engine/render/EnamelBiophysicsMaterial.ts:149:    vec3 V = safeUnit(cameraPosition - vWorldPos);
+src/engine/render/EnamelBiophysicsMaterial.ts:486:export class EnamelBiophysicsMaterial {
+src/engine/render/EnamelBiophysicsMaterial.ts:492:  constructor(initialGridW = 256, initialGridH = 128) {
+src/engine/render/EnamelBiophysicsMaterial.ts:501:      uniforms: {
+src/engine/render/EnamelBiophysicsMaterial.ts:506:        uHeadlamp: { value: new THREE.Vector4() },
+src/engine/render/EnamelBiophysicsMaterial.ts:507:        uDepthCue: { value: new THREE.Vector2(18, 0.085) },
+src/engine/render/EnamelBiophysicsMaterial.ts:550:   * Builds a companion enamel material for the upper jaw that shares every live uniform object
+src/engine/render/EnamelBiophysicsMaterial.ts:556:      uniforms: {
+src/engine/render/EnamelBiophysicsMaterial.ts:557:        ...this.material.uniforms,
+src/engine/render/EnamelBiophysicsMaterial.ts:572:    this.material.uniforms.uJawDim.value = Math.max(0, Math.min(1, dim01));
+src/engine/render/EnamelBiophysicsMaterial.ts:577:    const u = this.material.uniforms;
+src/engine/render/EnamelBiophysicsMaterial.ts:612:    this.surfaceTexture.dispose();
+src/engine/render/EnamelBiophysicsMaterial.ts:614:    const u = this.material.uniforms;
+src/engine/render/EnamelBiophysicsMaterial.ts:643:    const u = this.material.uniforms;
+src/engine/render/EnamelBiophysicsMaterial.ts:679:    const u = this.material.uniforms;
+src/engine/render/EnamelBiophysicsMaterial.ts:701:    const boxArr = this.material.uniforms.uDistrictBox.value as THREE.Vector4[];
+src/engine/render/EnamelBiophysicsMaterial.ts:702:    const ageArr = this.material.uniforms.uSealAge.value as number[];
+src/engine/render/EnamelBiophysicsMaterial.ts:712:    const arr = this.material.uniforms.uFoam.value as THREE.Vector4[];
+src/engine/render/EnamelBiophysicsMaterial.ts:722:    (this.material.uniforms.uRinseWash.value as THREE.Vector3).set(
+src/engine/render/EnamelBiophysicsMaterial.ts:731:    const arr = this.material.uniforms.uContactShadows.value as THREE.Vector4[];
+src/engine/render/EnamelBiophysicsMaterial.ts:741:    const arr = this.material.uniforms.uRipples.value as THREE.Vector4[];
+src/engine/render/EnamelBiophysicsMaterial.ts:751:    const arr = this.material.uniforms.uSplats.value as THREE.Vector4[];
+src/engine/render/EnamelBiophysicsMaterial.ts:759:  dispose(): void {
+src/engine/render/EnamelBiophysicsMaterial.ts:760:    this.surfaceTexture.dispose();
+src/engine/render/EnamelBiophysicsMaterial.ts:761:    this.material.dispose();
+src/engine/surface/OralSurfaceGrid.ts:678:  syncRgbaBuffer(chemistry: OralChemistrySim, bChannelMode: BChannelMode): boolean {
+src/engine/sim/WorldSession.ts:187:  loadCartridge(
+src/engine/sim/WorldSession.ts:194:    this.grid = new OralSurfaceGrid(cartridge.worldWidth, cartridge.worldDepth);
+
+exec
+/bin/zsh -lc "nl -ba src/engine/render/SceneManager.ts | sed -n '527,562p;752,770p;790,809p;1039,1084p'
+nl -ba src/engine/render/CartridgeMeshBuilder.ts | sed -n '360,489p'
+nl -ba src/engine/render/CitySkylineBackdrop.ts | sed -n '36,231p'
+nl -ba src/engine/render/OralLighting.ts | sed -n '14,100p'" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+   527	    this.handleResize();
+   528	    this.bus.emit('quality:changed', { tier, fps: Math.round(fps) });
+   529	  }
+   530	
+   531	  mountCartridgeMesh(cartridge: WorldCartridge, session: WorldSession): void {
+   532	    if (this.cartridgeStage) {
+   533	      this.scene.remove(this.cartridgeStage.group);
+   534	      this.cartridgeStage.dispose();
+   535	      this.cartridgeStage = null;
+   536	    }
+   537	    this.citySkyline?.dispose();
+   538	    this.citySkyline = null;
+   539	
+   540	    session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode);
+   541	    this.enamelMat.bindGridBuffer(
+   542	      session.grid.rgbaBuffer,
+   543	      session.grid.gridW,
+   544	      session.grid.gridH,
+   545	      cartridge.worldWidth,
+   546	      cartridge.worldDepth,
+   547	      cartridge.palette,
+   548	      cartridge.bChannelMode
+   549	    );
+   550	
+   551	    this.foamSamples = [];
+   552	    this.foamCursor = 0;
+   553	    this.cartridgeStage = buildCartridgeStageGroup(cartridge, this.enamelMat.material);
+   554	    this.citySkyline = new CitySkylineBackdrop(cartridge);
+   555	    // The skyline is a far-off painted backdrop; it must not throw shadows across the gum.
+   556	    this.citySkyline.group.userData[NO_SUN_SHADOW] = true;
+   557	    this.cartridgeStage.group.add(this.citySkyline.group);
+   558	    this.cartridgeStage.group.visible = SceneManager.showsStage(this.currentMode);
+   559	    this.scene.add(this.cartridgeStage.group);
+   560	    this.canvas.style.setProperty('--oral-sky', new THREE.Color(cartridge.palette.skyTopHex).getStyle());
+   561	    this.prewarmShaders();
+   562	  }
+   752	    const stageShown = SceneManager.showsStage(this.currentMode) && !!this.cartridgeStage;
+   753	
+   754	    if (stageShown && session.cartridge) {
+   755	      this.citySkyline?.update(frameDt, nowSec, session, this.reducedMotion);
+   756	      this.enamelMat.setCompanionOverride({ active: false });
+   757	      this.enamelMat.setHighlightedTooth(null);
+   758	      if (session.grid.syncRgbaBuffer(session.chemistry, session.cartridge.bChannelMode)) {
+   759	        this.enamelMat.markTextureNeedsUpdate();
+   760	      }
+   761	
+   762	      const discProg =
+   763	        session.discloseActiveRemaining > 0
+   764	          ? 1 - session.discloseActiveRemaining / DISCLOSE_DURATION_SEC
+   765	          : 0;
+   766	      const discStrength =
+   767	        session.discloseActiveRemaining > 0
+   768	          ? Math.min(1, session.discloseActiveRemaining * 1.4)
+   769	          : 0;
+   770	
+   790	      }
+   791	      this.enamelMat.setFoamSamples(this.foamSamples);
+   792	      this.enamelMat.setRipples([]);
+   793	      this.enamelMat.setSplats([]);
+   794	
+   795	      this.enamelMat.updateFrameUniforms({
+   796	        nowSec,
+   797	        discloseOriginX: session.discloseOrigin.x,
+   798	        discloseOriginZ: session.discloseOrigin.z,
+   799	        discloseRadius: discProg * DISCLOSE_WAVE_RADIUS,
+   800	        discloseStrength: discStrength,
+   801	        rinseOriginX: session.rinseWaveOrigin.x,
+   802	        rinseOriginZ: session.rinseWaveOrigin.z,
+   803	        rinseRadius: rinseProg * session.rinseWaveRadius,
+   804	        rinseStrength,
+   805	        bufferedRinse: session.hasBicarbRinseUpgrade,
+   806	      });
+   807	      this.syncDistrictSeals(nowSec, session);
+   808	    } else {
+   809	      // Companion Smooth Bask / Brush-Along shader override
+  1039	
+  1040	  private updateOralLighting(nowSec: number, arcade: boolean, session: WorldSession): void {
+  1041	    const detail = this.activeTier === 'low' ? 0 : this.activeTier === 'medium' ? 1 : 2;
+  1042	    const motionTime = this.reducedMotion ? 0 : nowSec;
+  1043	    // Keep portrait framing from dimming the entire arch as the camera backs up.
+  1044	    const fogStart = arcade ? 16 : Math.max(14, this.rigPos.distanceTo(this.currentLookAt) - 7);
+  1045	    const update = (material: THREE.ShaderMaterial) => {
+  1046	      const u = material.uniforms;
+  1047	      u.uDetail.value = detail;
+  1048	      u.uMotionTime.value = motionTime;
+  1049	      u.uDepthCue.value.set(fogStart, arcade ? 0.053 : 0.095);
+  1050	      u.uHeadlamp.value.set(
+  1051	        session.probePos.x + Math.cos(session.probeFacingRad) * 0.95,
+  1052	        session.probeY + 1.35,
+  1053	        session.probePos.z + Math.sin(session.probeFacingRad) * 0.95,
+  1054	        arcade ? 1 : 0
+  1055	      );
+  1056	    };
+  1057	    update(this.enamelMat.material);
+  1058	    update(this.companionArch.gingivaMaterial);
+  1059	    for (const material of this.cartridgeStage?.gingivaMaterials ?? []) update(material);
+  1060	  }
+  1061	
+  1062	  /**
+  1063	   * Positions, shows/hides, and dims the true 3D lower and upper dental arches for Brush-Along
+  1064	   * cutaway views (and resets them cleanly in every other mode).
+  1065	   */
+  1066	  private syncCompanionJaws(target: BrushCameraTarget | null): void {
+  1067	    const ox = COMPANION_ARCH_ORIGIN.x;
+  1068	    const oy = COMPANION_ARCH_ORIGIN.y;
+  1069	    const oz = COMPANION_ARCH_ORIGIN.z;
+  1070	    if (!target || this.currentMode !== 'BRUSH_ALONG' || this.diveActive) {
+  1071	      this.companionArch.group.position.set(ox, oy, oz);
+  1072	      this.companionArch.upperGroup.visible = false;
+  1073	      this.companionArch.upperGroup.position.set(ox, oy, oz);
+  1074	      this.enamelMat.setJawDim(1);
+  1075	      this.companionArch.gingivaMaterial.uniforms.uJawDim.value = 1;
+  1076	      this.companionArch.upperEnamelMaterial.uniforms.uJawDim.value = 1;
+  1077	      this.companionArch.upperGingivaMaterial.uniforms.uJawDim.value = 1;
+  1078	      return;
+  1079	    }
+  1080	
+  1081	    // The jaws as the shared camera places them; the browser shows "how solid" as a dimming.
+  1082	    const lower = target.lowerJaw;
+  1083	    const upper = target.upperJaw;
+  1084	    this.companionArch.group.visible = lower.visible;
+   360	export function buildCartridgeStageGroup(
+   361	  cartridge: WorldCartridge,
+   362	  enamelMaterial: THREE.ShaderMaterial
+   363	): { group: THREE.Group; dispose: () => void; gingivaMaterials: THREE.ShaderMaterial[] } {
+   364	  const group = new THREE.Group();
+   365	  const disposables: Array<{ dispose(): void }> = [];
+   366	
+   367	  const segX = Math.min(144, Math.round(cartridge.worldWidth * 2));
+   368	  const segZ = Math.min(96, Math.round(cartridge.worldDepth * 2));
+   369	
+   370	  const crownGeo = new THREE.PlaneGeometry(cartridge.worldWidth, cartridge.worldDepth, segX, segZ);
+   371	  crownGeo.rotateX(-Math.PI / 2);
+   372	  crownGeo.translate(cartridge.worldWidth * 0.5, 0, cartridge.worldDepth * 0.5);
+   373	
+   374	  const pos = crownGeo.attributes.position;
+   375	  const vertCount = pos.count;
+   376	  const colors = new Float32Array(vertCount * 3);
+   377	  const allWalls = [...cartridge.wallBoxes, ...buildAlleyWalls(cartridge)];
+   378	  const seams = computeToothSeamsX(cartridge);
+   379	
+   380	  let maxHill = 0.25;
+   381	  for (const h of cartridge.heightCuspHills) maxHill = Math.max(maxHill, 0.25 + h.height);
+   382	
+   383	  for (let i = 0; i < vertCount; i++) {
+   384	    const x = pos.getX(i);
+   385	    const z = pos.getZ(i);
+   386	
+   387	    let marginDist = signedDistToPlayableBoxes(cartridge.playableMaskBoxes, x, z);
+   388	    let y = sampleTerrainHeight(cartridge, x, z);
+   389	
+   390	    // Embrasure pinch: the crown outline necks in at each interproximal seam (scalloped arch)
+   391	    let seamProx = 0;
+   392	    for (const sx of seams) seamProx = Math.max(seamProx, Math.exp(-Math.pow((x - sx) / 1.5, 2)));
+   393	    if (marginDist < 2.2) marginDist -= 0.95 * seamProx;
+   394	
+   395	    // Carve anatomical fissure grooves along marginBands
+   396	    let fissureAo = 1.0;
+   397	    for (const band of cartridge.marginBands) {
+   398	      const dSq = distancePointToSegmentSq2D(x, z, band.a.x, band.a.z, band.b.x, band.b.z);
+   399	      const rSq = band.radius * band.radius;
+   400	      if (dSq < rSq) {
+   401	        const k = 1 - dSq / rSq;
+   402	        y -= 0.18 * k;
+   403	        fissureAo = Math.min(fissureAo, 1.0 - 0.37 * k);
+   404	      }
+   405	    }
+   406	
+   407	    // Rounded cervical bevel below the gingiva outside playable boxes
+   408	    let edgeAo = 1.0;
+   409	    if (marginDist < 0.8) {
+   410	      const t = Math.max(0, Math.min(1, (0.8 - marginDist) / 2.2));
+   411	      y -= t * t * 2.1;
+   412	      edgeAo = 1.0 - 0.32 * t;
+   413	    }
+   414	    // The crease where the crown tucks under the gum collar gathers shade: a soft band along the rim.
+   415	    edgeAo *= 1.0 - 0.3 * (1 - smoothstep(0.5, 1.8, marginDist));
+   416	
+   417	    // Cavity AO near interproximal enamel walls
+   418	    let wallAo = 1.0;
+   419	    for (const w of allWalls) {
+   420	      const cx = Math.max(w.minX, Math.min(x, w.maxX));
+   421	      const cz = Math.max(w.minZ, Math.min(z, w.maxZ));
+   422	      const d = Math.hypot(x - cx, z - cz);
+   423	      if (d < 1.3) wallAo = Math.min(wallAo, 0.46 + 0.54 * (d / 1.3));
+   424	    }
+   425	
+   426	    pos.setY(i, y);
+   427	    const ao = Math.max(0.33, fissureAo * edgeAo * wallAo);
+   428	    colors[i * 3] = ao;
+   429	    colors[i * 3 + 1] = -1; // not a Brush-Along quadrant tooth
+   430	    // Height fraction: cusp tips read pearly-translucent, fissures & cervical bevel dentin-warm
+   431	    colors[i * 3 + 2] = Math.max(0, Math.min(1, (y + 0.4) / (maxHill + 0.4)));
+   432	  }
+   433	
+   434	  crownGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+   435	  crownGeo.computeVertexNormals();
+   436	  disposables.push(crownGeo);
+   437	  group.add(new THREE.Mesh(crownGeo, enamelMaterial));
+   438	
+   439	  // Sculpted rounded enamel contact ridges merged into 1 draw call
+   440	  if (allWalls.length > 0) {
+   441	    const ridgeGeos = allWalls.map((w, idx) =>
+   442	      sculptContactRidge(w, sampleTerrainHeight(cartridge, (w.minX + w.maxX) * 0.5, (w.minZ + w.maxZ) * 0.5), idx * 1.7)
+   443	    );
+   444	    const mergedRidges = mergeBufferGeometriesSimple(ridgeGeos);
+   445	    for (const g of ridgeGeos) g.dispose();
+   446	    disposables.push(mergedRidges);
+   447	    group.add(new THREE.Mesh(mergedRidges, enamelMaterial));
+   448	  }
+   449	
+   450	  // Scalloped coral gingiva bed with interdental papillae at each tooth seam (1 draw call)
+   451	  const gumGeo = new THREE.PlaneGeometry(cartridge.worldWidth + 14, cartridge.worldDepth + 14, 96, 48);
+   452	  gumGeo.rotateX(-Math.PI / 2);
+   453	  gumGeo.translate(cartridge.worldWidth * 0.5, 0, cartridge.worldDepth * 0.5);
+   454	  const gPos = gumGeo.attributes.position;
+   455	  const gCols = new Float32Array(gPos.count * 3);
+   456	  for (let i = 0; i < gPos.count; i++) {
+   457	    const x = gPos.getX(i);
+   458	    const z = gPos.getZ(i);
+   459	    const marginDist = signedDistToPlayableBoxes(cartridge.playableMaskBoxes, x, z);
+   460	    let papilla = 0;
+   461	    for (const sx of seams) papilla = Math.max(papilla, Math.exp(-Math.pow((x - sx) / 1.35, 2)));
+   462	    const collar = Math.exp(-Math.pow((marginDist + 0.5) / 1.6, 2));
+   463	    const collarWave = collar * (0.62 + 0.75 * papilla);
+   464	    const outerFalloff = marginDist < -2.0 ? Math.max(-2.6, (marginDist + 2.0) * 0.28) : 0;
+   465	    const insideDip = marginDist > 0.6 ? -1.4 : 0;
+   466	    gPos.setY(i, -0.15 + collarWave + outerFalloff + insideDip);
+   467	    // Shade deepens down the collar's inner slope, darkest in the crease where it meets the crown.
+   468	    gCols[i * 3] = 0.96 - 0.44 * smoothstep(-0.45, 0.6, marginDist);
+   469	    gCols[i * 3 + 1] = Math.min(1, collar * (0.6 + 0.4 * papilla));
+   470	    gCols[i * 3 + 2] = 0;
+   471	  }
+   472	  gumGeo.setAttribute('color', new THREE.BufferAttribute(gCols, 3));
+   473	  gumGeo.computeVertexNormals();
+   474	  const gumMat = createGingivaMaterial(cartridge.palette.gingivaHex);
+   475	  disposables.push(gumGeo, gumMat);
+   476	  group.add(new THREE.Mesh(gumGeo, gumMat));
+   477	
+   478	  return {
+   479	    group,
+   480	    gingivaMaterials: [gumMat],
+   481	    dispose: () => {
+   482	      for (const d of disposables) d.dispose();
+   483	    },
+   484	  };
+   485	}
+   486	
+   487	// ---------------------------------------------------------------------------------------------
+   488	// Pocket Smooth Bask Companion Arch
+   489	// ---------------------------------------------------------------------------------------------
+    36	export interface SkylineProgressSource {
+    37	  sealedDistricts: readonly boolean[];
+    38	  grid: { getDistrictCleanRatio(districtIndex: number): number };
+    39	}
+    40	
+    41	/** One dial: a material whose brightness eases toward a target. */
+    42	interface LightDial {
+    43	  material: THREE.MeshBasicMaterial;
+    44	  district: number;
+    45	  /** -1 for a district's smooth dial (sky, moving lights); else the step it switches on at. */
+    46	  step: number;
+    47	  level: number;
+    48	}
+    49	
+    50	interface MovingGroup {
+    51	  motion: SkylineMotion;
+    52	  node: THREE.Group;
+    53	  /** Where the node rests, in world space (its pivot, or the origin). */
+    54	  rest: THREE.Vector3;
+    55	  district: number;
+    56	  /** A blinking group's own light material; null when its lights follow the district's. */
+    57	  ownLight: THREE.MeshBasicMaterial | null;
+    58	}
+    59	
+    60	type ToWorld = (x: number, y: number, order: number) => [number, number, number];
+    61	
+    62	const footColor = new THREE.Color();
+    63	const topColor = new THREE.Color();
+    64	/** The panorama leans back, so "turning" a group means turning about this, the plane's normal. */
+    65	const PLANE_NORMAL = new THREE.Vector3(0, Math.sin(SKYLINE_PLACE.tiltRad), Math.cos(SKYLINE_PLACE.tiltRad));
+    66	
+    67	function emptyBucket(): Bucket {
+    68	  return { positions: [], colors: [] };
+    69	}
+    70	
+    71	function addPiece(bucket: Bucket, piece: SkylinePiece, toWorld: ToWorld, origin: THREE.Vector3 | null): void {
+    72	  footColor.setHex(piece.color);
+    73	  const shaded = piece.topColor !== null;
+    74	  let minY = 0;
+    75	  let spanY = 1;
+    76	  if (shaded) {
+    77	    topColor.setHex(piece.topColor as number);
+    78	    const span = skylinePieceSpanY(piece);
+    79	    minY = span.minY;
+    80	    spanY = Math.max(1e-6, span.maxY - span.minY);
+    81	  }
+    82	  for (let i = 0; i < piece.tris.length; i += 2) {
+    83	    const p = toWorld(piece.tris[i], piece.tris[i + 1], piece.order);
+    84	    bucket.positions.push(p[0] - (origin?.x ?? 0), p[1] - (origin?.y ?? 0), p[2] - (origin?.z ?? 0));
+    85	    if (shaded) {
+    86	      const t = (piece.tris[i + 1] - minY) / spanY;
+    87	      bucket.colors.push(
+    88	        footColor.r + (topColor.r - footColor.r) * t,
+    89	        footColor.g + (topColor.g - footColor.g) * t,
+    90	        footColor.b + (topColor.b - footColor.b) * t
+    91	      );
+    92	    } else {
+    93	      bucket.colors.push(footColor.r, footColor.g, footColor.b);
+    94	    }
+    95	  }
+    96	}
+    97	
+    98	export class CitySkylineBackdrop {
+    99	  readonly group = new THREE.Group();
+   100	  private readonly dials: LightDial[] = [];
+   101	  /** Each district's smooth dial, by district index. */
+   102	  private readonly smooth: LightDial[] = [];
+   103	  private readonly moving: MovingGroup[] = [];
+   104	  private readonly disposables: Array<{ dispose(): void }> = [];
+   105	
+   106	  constructor(cartridge: WorldCartridge) {
+   107	    this.group.name = 'CitySkyline';
+   108	    const art = cityArtForHost(cartridge.hostId);
+   109	    if (!art) return;
+   110	
+   111	    const districts = cartridge.districts;
+   112	    const offsetX = (cartridge.worldWidth - SKYLINE_ART_WIDTH) * 0.5;
+   113	    const districtOf = (drawingX: number) => skylineDistrictIndex(districts, drawingX + offsetX);
+   114	    const panorama: ToWorld = (x, y, order) => skylinePoint(x, y, order, cartridge.worldWidth);
+   115	
+   116	    const base = emptyBucket();
+   117	    const skies: Bucket[] = districts.map(() => emptyBucket());
+   118	    const stepped: Bucket[][] = districts.map(() => Array.from({ length: SKYLINE_LIGHT_STEPS }, emptyBucket));
+   119	    const groupBase = art.motions.map(() => emptyBucket());
+   120	    const groupLights = art.motions.map(() => emptyBucket());
+   121	
+   122	    // Each moving group is built round its resting point, so turning or sliding it is one transform.
+   123	    const rests = art.motions.map((motion, i) => {
+   124	      const pivot = skylineMotionPivot(motion);
+   125	      if (!pivot) return new THREE.Vector3();
+   126	      const first = art.skyline.find((p) => p.group === i + 1);
+   127	      return new THREE.Vector3(...skylinePoint(pivot.x, pivot.y, first?.order ?? 0, cartridge.worldWidth));
+   128	    });
+   129	
+   130	    art.skyline.forEach((piece, index) => {
+   131	      if (piece.group > 0) {
+   132	        const g = piece.group - 1;
+   133	        addPiece(piece.light ? groupLights[g] : groupBase[g], piece, panorama, rests[g]);
+   134	      } else if (!piece.light) {
+   135	        addPiece(base, piece, panorama, null);
+   136	      } else if (piece.topColor !== null) {
+   137	        addPiece(skies[districtOf(piece.cx)], piece, panorama, null);
+   138	      } else {
+   139	        addPiece(stepped[districtOf(piece.cx)][skylineLightStep(index)], piece, panorama, null);
+   140	      }
+   141	    });
+   142	    skylinePropAnchors(cartridge.worldWidth, cartridge.worldDepth).forEach((anchor, anchorIndex) => {
+   143	      const district = skylineDistrictIndex(districts, anchor.x);
+   144	      const step = skylinePropStep(anchorIndex);
+   145	      const stand: ToWorld = (x, y, order) =>
+   146	        skylinePropPoint(anchor.mirrored ? -x : x, y, order, anchor.x, anchor.z);
+   147	      for (const piece of art.prop) addPiece(piece.light ? stepped[district][step] : base, piece, stand, null);
+   148	    });
+   149	
+   150	    const plain = this.makeMaterial(1);
+   151	    this.addMesh(base, plain, this.group);
+   152	    districts.forEach((_d, district) => {
+   153	      const dial = this.makeDial(district, -1);
+   154	      this.smooth.push(dial);
+   155	      this.addMesh(skies[district], dial.material, this.group);
+   156	      for (let step = 0; step < SKYLINE_LIGHT_STEPS; step++) {
+   157	        if (stepped[district][step].positions.length === 0) continue;
+   158	        this.addMesh(stepped[district][step], this.makeDial(district, step).material, this.group);
+   159	      }
+   160	    });
+   161	
+   162	    art.motions.forEach((motion, i) => {
+   163	      const members = art.skyline.filter((p) => p.group === i + 1);
+   164	      if (members.length === 0) return;
+   165	      const district = districtOf(members.reduce((sum, p) => sum + p.cx, 0) / members.length);
+   166	      const node = new THREE.Group();
+   167	      node.position.copy(rests[i]);
+   168	      this.addMesh(groupBase[i], plain, node);
+   169	      const ownLight = motion.kind === 'blink' ? this.makeMaterial(this.smooth[district]?.level ?? 1) : null;
+   170	      this.addMesh(groupLights[i], ownLight ?? this.smooth[district].material, node);
+   171	      this.group.add(node);
+   172	      this.moving.push({ motion, node, rest: rests[i], district, ownLight });
+   173	    });
+   174	  }
+   175	
+   176	  private makeDial(district: number, step: number): LightDial {
+   177	    const level = step < 0 ? skylineLightLevel(0, false) : skylineStepLevel(0, false, step);
+   178	    const dial: LightDial = { material: this.makeMaterial(level), district, step, level };
+   179	    this.dials.push(dial);
+   180	    return dial;
+   181	  }
+   182	
+   183	  private makeMaterial(level: number): THREE.MeshBasicMaterial {
+   184	    const material = new THREE.MeshBasicMaterial({
+   185	      vertexColors: true,
+   186	      color: new THREE.Color(level, level, level),
+   187	      side: THREE.DoubleSide,
+   188	      fog: false,
+   189	      toneMapped: false,
+   190	    });
+   191	    this.disposables.push(material);
+   192	    return material;
+   193	  }
+   194	
+   195	  private addMesh(bucket: Bucket, material: THREE.Material, parent: THREE.Object3D): void {
+   196	    if (bucket.positions.length === 0) return;
+   197	    const geometry = new THREE.BufferGeometry();
+   198	    geometry.setAttribute('position', new THREE.Float32BufferAttribute(bucket.positions, 3));
+   199	    geometry.setAttribute('color', new THREE.Float32BufferAttribute(bucket.colors, 3));
+   200	    this.disposables.push(geometry);
+   201	    const mesh = new THREE.Mesh(geometry, material);
+   202	    mesh.frustumCulled = false;
+   203	    parent.add(mesh);
+   204	  }
+   205	
+   206	  /** Eases every dial toward where its district's progress puts it, and moves the groups that move. */
+   207	  update(frameDt: number, nowSec: number, progress: SkylineProgressSource, reducedMotion: boolean): void {
+   208	    // Skies glide; windows snap on quickly enough to be noticed.
+   209	    const glide = 1 - Math.exp(-frameDt * 2.6);
+   210	    const snap = 1 - Math.exp(-frameDt * 7);
+   211	    for (const dial of this.dials) {
+   212	      const ratio = progress.grid.getDistrictCleanRatio(dial.district);
+   213	      const sealed = progress.sealedDistricts[dial.district] === true;
+   214	      const target = dial.step < 0 ? skylineLightLevel(ratio, sealed) : skylineStepLevel(ratio, sealed, dial.step);
+   215	      dial.level += (target - dial.level) * (dial.step < 0 ? glide : snap);
+   216	      const twinkle = reducedMotion ? 1 : 1 + 0.05 * Math.sin(nowSec * 1.9 + dial.district * 2.1 + dial.step * 1.3);
+   217	      dial.material.color.setScalar(Math.min(1, dial.level * twinkle));
+   218	    }
+   219	    for (const m of this.moving) {
+   220	      const state = skylineMotionState(m.motion, reducedMotion ? null : nowSec);
+   221	      m.node.position.set(m.rest.x + state.dx, m.rest.y, m.rest.z);
+   222	      m.node.quaternion.setFromAxisAngle(PLANE_NORMAL, state.angleRad);
+   223	      m.ownLight?.color.setScalar(Math.min(1, (this.smooth[m.district]?.level ?? 1) * state.glow));
+   224	    }
+   225	  }
+   226	
+   227	  dispose(): void {
+   228	    for (const d of this.disposables) d.dispose();
+   229	    this.group.clear();
+   230	  }
+   231	}
+    14	/**
+    15	 * The uniforms `ORAL_LIGHTING_GLSL` needs for a dive's look. Everything starts off, so a material
+    16	 * that never hears from SceneManager draws exactly as it did before.
+    17	 */
+    18	export function createSunUniforms(): {
+    19	  uSunShadowMap: { value: THREE.Texture | null };
+    20	  uSunShadowMatrix: { value: THREE.Matrix4 };
+    21	  uSunShadow: { value: THREE.Vector4 };
+    22	  uDiveLook: { value: number };
+    23	} {
+    24	  return {
+    25	    uSunShadowMap: { value: null },
+    26	    uSunShadowMatrix: { value: new THREE.Matrix4() },
+    27	    uSunShadow: { value: new THREE.Vector4(0, 0, 0, 0) },
+    28	    uDiveLook: { value: 0 },
+    29	  };
+    30	}
+    31	
+    32	// Shared lighting for the enamel and gingiva passes. Colors match the dark oral backdrop.
+    33	export const ORAL_LIGHTING_GLSL = /* glsl */ `
+    34	  uniform vec4 uHeadlamp;
+    35	  uniform vec2 uDepthCue;
+    36	  uniform int uDetail;
+    37	  uniform float uMotionTime;
+    38	
+    39	  // Sun shadows (see SunShadowPass.ts). uSunShadow = (darkness, one texel in uv, tap spread, depth bias).
+    40	  uniform sampler2DShadow uSunShadowMap;
+    41	  uniform mat4 uSunShadowMatrix;
+    42	  uniform vec4 uSunShadow;
+    43	  // 1 during a dive: the far-side sun and film-style colour. 0 everywhere else (nothing changes).
+    44	  uniform float uDiveLook;
+    45	
+    46	  const vec3 DIVE_KEY_DIR = ${glslVec3(DIVE_KEY_DIRECTION)};
+    47	  const vec3 DIVE_FILL_DIR = ${glslVec3(DIVE_FILL_DIRECTION)};
+    48	
+    49	  // The key and fill light directions: a dive's own, or the caller's usual ones elsewhere.
+    50	  vec3 keyLightDir(vec3 elsewhere) {
+    51	    return uDiveLook > 0.5 ? DIVE_KEY_DIR : elsewhere;
+    52	  }
+    53	  vec3 fillLightDir(vec3 elsewhere) {
+    54	    return uDiveLook > 0.5 ? DIVE_FILL_DIR : elsewhere;
+    55	  }
+    56	
+    57	  vec3 safeUnit(vec3 v) {
+    58	    return v * inversesqrt(max(dot(v, v), 0.000001));
+    59	  }
+    60	
+    61	  vec3 headlamp(vec3 p, vec3 n) {
+    62	    vec3 toLight = mix(cameraPosition, uHeadlamp.xyz, uHeadlamp.w) - p;
+    63	    float range = mix(22.0, 3.4, uHeadlamp.w);
+    64	    float falloff = 1.0 / (1.0 + dot(toLight, toLight) / (range * range));
+    65	    float facing = clamp(dot(n, safeUnit(toLight)), 0.0, 1.0);
+    66	    vec3 tint = mix(vec3(0.18, 0.43, 0.62), vec3(1.0, 0.76, 0.50), falloff);
+    67	    return tint * falloff * (0.12 + 0.44 * facing);
+    68	  }
+    69	
+    70	  vec3 attenuateOralLight(vec3 color, vec3 p) {
+    71	    float beyond = max(0.0, distance(cameraPosition, p) - uDepthCue.x);
+    72	    float transmission = exp2(-beyond * uDepthCue.y);
+    73	    return mix(vec3(0.045, 0.095, 0.145), color, transmission);
+    74	  }
+    75	
+    76	  float sunTap(vec3 sc, vec2 offset) {
+    77	    return texture(uSunShadowMap, vec3(sc.xy + offset * (uSunShadow.y * uSunShadow.z), sc.z));
+    78	  }
+    79	
+    80	  // How much direct sun reaches p: 1 = fully lit, 0 = in a cast shadow. n is the surface's true normal.
+    81	  float sunVisibility(vec3 p, vec3 n) {
+    82	    if (uSunShadow.x <= 0.0) return 1.0;
+    83	    float ndl = dot(n, DIVE_KEY_DIR);
+    84	    // A face turned away from the sun sits in its own soft shade, much lighter than a cast shadow.
+    85	    float selfShade = mix(0.6, 1.0, smoothstep(-0.05, 0.25, ndl));
+    86	    vec3 sc = (uSunShadowMatrix * vec4(p + n * 0.07, 1.0)).xyz;
+    87	    vec2 edge = min(sc.xy, 1.0 - sc.xy);
+    88	    // Only faces that look toward the sun take cast shadows (grazing faces would speckle), and the
+    89	    // shadows fade out at the edge of the mapped ground instead of ending in a line.
+    90	    float receives = smoothstep(0.03, 0.28, ndl) * smoothstep(0.0, 0.05, min(edge.x, edge.y)) * step(sc.z, 1.0);
+    91	    if (receives <= 0.0) return selfShade;
+    92	    sc.z -= uSunShadow.w;
+    93	    // Each tap is already smoothed by the GPU; four on a turned square give a soft, even edge.
+    94	    float lit = sunTap(sc, vec2(-0.75, -0.25)) + sunTap(sc, vec2(0.25, -0.75))
+    95	              + sunTap(sc, vec2(0.75, 0.25)) + sunTap(sc, vec2(-0.25, 0.75));
+    96	    if (uDetail > 1) {
+    97	      lit += sunTap(sc, vec2(-1.5, 0.9)) + sunTap(sc, vec2(0.9, 1.5))
+    98	           + sunTap(sc, vec2(1.5, -0.9)) + sunTap(sc, vec2(-0.9, -1.5));
+    99	      lit *= 0.125;
+   100	    } else {
+
+exec
+/bin/zsh -lc "nl -ba src/engine/sim/WorldSession.ts | sed -n '175,300p'
+nl -ba src/engine/surface/OralSurfaceGrid.ts | sed -n '1,168p;675,730p'
+nl -ba docs/quest-plan.md | sed -n '98,155p;174,193p'
+nl -ba src/config/citySkylines.ts | head -55
+rg -n 'function updateCamera|matrixWorldInverse|depthNear|depthFar|decompose' node_modules/three/src/renderers/webxr/WebXRManager.js
+rg -n 'worldWidth|hostId|districts|plaque|playableMask' src/worlds/pulpRescueCartridge.ts
+nl -ba src/engine/render/EnamelBiophysicsMaterial.ts | sed -n '99,125p;601,642p'" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+   175	  private epsWarnCooldown = 0;
+   176	
+   177	  private nextEntityId = 1;
+   178	
+   179	  constructor(private readonly bus: EventBus) {
+   180	    this.bus.on('mode:changed', ({ to }) => {
+   181	      if (to !== 'ARCADE' && to !== 'PULP_RESCUE') {
+   182	        this.running = false;
+   183	      }
+   184	    });
+   185	  }
+   186	
+   187	  loadCartridge(
+   188	    cartridge: WorldCartridge,
+   189	    save: MouthLifeSaveV2,
+   190	    mode: 'ARCADE' | 'PULP_RESCUE' = 'ARCADE'
+   191	  ): void {
+   192	    this.cartridge = cartridge;
+   193	    this.activeMode = mode;
+   194	    this.grid = new OralSurfaceGrid(cartridge.worldWidth, cartridge.worldDepth);
+   195	    this.chemistry = new OralChemistrySim(
+   196	      cartridge.worldWidth,
+   197	      cartridge.worldDepth,
+   198	      cartridge.baselinePh
+   199	    );
+   200	    this.grid.bakeFromCartridge(cartridge);
+   201	    this.scoring.reset();
+   202	
+   203	    this.allCollisionWalls = [...cartridge.wallBoxes, ...buildAlleyWalls(cartridge), ...buildGumWalls(cartridge)];
+   204	    this.sealedDistricts = new Array(cartridge.districts.length).fill(false);
+   205	
+   206	    this.probePos = { x: cartridge.probeSpawn.x, z: cartridge.probeSpawn.z };
+   207	    this.probeY = sampleTerrainHeight(cartridge, this.probePos.x, this.probePos.z);
+   208	    this.probeFacingRad = cartridge.probeSpawnFacingRad ?? 0;
+   209	    this.probeSpeed = 0;
+   210	    this.prevProbeX = this.probePos.x;
+   211	    this.prevProbeZ = this.probePos.z;
+   212	    this.prevProbeY = this.probeY;
+   213	    this.probeZip = null;
+   214	    this.knockbackTimer = 0;
+   215	    this.knockbackVel = { x: 0, z: 0 };
+   216	
+   217	    const eq = save.equippedUpgrades;
+   218	    this.hasBassUpgrade = eq.brush === 'angled_bass_array';
+   219	    this.hasHydroSonicUpgrade = eq.brush === 'hydro_sonic_pulse';
+   220	    this.hasPtfeFlossUpgrade = eq.floss === 'ptfe_ribbon_filament';
+   221	    this.hasBicarbRinseUpgrade = eq.rinse === 'bicarb_buffer_jet';
+   222	    this.overdriveActive = mode === 'ARCADE' && save.remineralizedOverdriveRuns > 0;
+   223	
+   224	    this.surgeMeter = this.overdriveActive ? SURGE_MAX : 0;
+   225	    this.surgeFilledInPlay = false;
+   226	    this.flossCooldown = 0;
+   227	    this.discloseCooldown = 0;
+   228	    this.discloseActiveRemaining = 0;
+   229	    this.rinseWaveRemaining = 0;
+   230	    this.flossBeamRemaining = 0;
+   231	    this.flossBeamSegment = null;
+   232	
+   233	    this.sites = cartridge.commensalSiteSpawns.map((s) => ({
+   234	      id: s.id,
+   235	      pos: { x: s.pos.x, z: s.pos.z },
+   236	      districtIdx: s.districtIdx,
+   237	      restored: false,
+   238	      localCleanRatio: this.grid.getAreaCleanRatio(s.pos.x, s.pos.z, SITE_RESTORE_RADIUS),
+   239	    }));
+   240	
+   241	    this.sucroseCrystals = cartridge.sucroseSpawns.map((c) => ({
+   242	      id: c.id,
+   243	      pos: { x: c.pos.x, z: c.pos.z },
+   244	      districtIdx: c.districtIdx,
+   245	      hp: 4,
+   246	      intact: true,
+   247	      spawnTimer: 2.2,
+   248	    }));
+   249	
+   250	    this.bridges = cartridge.biofilmBridges.map((b) => ({
+   251	      id: b.id,
+   252	      a: { x: b.a.x, z: b.a.z },
+   253	      b: { x: b.b.x, z: b.b.z },
+   254	      intact: b.intact,
+   255	    }));
+   256	
+   257	    const beaconCount =
+   258	      mode === 'ARCADE'
+   259	        ? Math.min(save.pendingSupplyBeacons, cartridge.beaconDropSlots.length)
+   260	        : 0;
+   261	    this.beacons = cartridge.beaconDropSlots.slice(0, beaconCount).map((pos, index) => ({
+   262	      index,
+   263	      pos: { x: pos.x, z: pos.z },
+   264	      collected: false,
+   265	    }));
+   266	
+   267	    this.mutans = [];
+   268	    this.acidPools = [];
+   269	    this.springCooldowns = new Array(cartridge.salivaSprings.length).fill(0);
+   270	
+   271	    if (mode === 'PULP_RESCUE') {
+   272	      // Seed central acidic hazard in Pulp Rescue so players experience Salivary Spring buffering!
+   273	      this.chemistry.applyAcidZone(16.0, 16.0, 4.5, 5.1);
+   274	    }
+   275	
+   276	    // First sweet sip arrives quickly so players feel the acid clock within the opening seconds
+   277	    this.stephanSipTimer = cartridge.stephanSipIntervalSec ? 6.0 : 0;
+   278	    this.stephanSipCount = 0;
+   279	    this.gumWarnCooldown = 0;
+   280	    this.erosionWashCount = 0;
+   281	    this.fluorapatiteInfusionSec = 0;
+   282	    this.epsWarnCooldown = 0;
+   283	    if (cartridge.erosionZones && cartridge.erosionZones.length > 0) {
+   284	      this.applyActiveErosionZones();
+   285	      this.erosionPulseTimer = cartridge.erosionPulseIntervalSec ?? HIBISCUS_DEFAULT_PULSE_SEC;
+   286	    } else {
+   287	      this.erosionPulseTimer = 0;
+   288	    }
+   289	
+   290	    this.elapsedSec = 0;
+   291	    this.completed = false;
+   292	    this.running = true;
+   293	  }
+   294	
+   295	  /** True when the loaded cartridge runs the 1940 Stephan Curve acid clock. */
+   296	  hasStephanClock(): boolean {
+   297	    return Boolean(this.cartridge?.stephanSipIntervalSec);
+   298	  }
+   299	
+   300	  /** True when the loaded cartridge has tart organic-acid erosion basins + Fluorapatite conversion (World 4). */
+     1	import {
+     2	  BASS_UPGRADE_MARGIN_BOOST,
+     3	  CELL_SIZE,
+     4	  CLEAN_THRESHOLD,
+     5	  CRITICAL_PH_FLUORAPATITE,
+     6	  CRITICAL_PH_HYDROXYAPATITE,
+     7	  EPS_CRACKED_SLURRY_CAP,
+     8	  EPS_FLOSS_CRACK_HALF_WIDTH,
+     9	  EPS_RINSE_BIOFILM_CHIP,
+    10	  GUM_TENDER_THRESHOLD,
+    11	  HYDROSONIC_MARGIN_BOOST,
+    12	  SULCUS_MOVING_IRRITATION_MULT,
+    13	  FLUORIDE_SEAL_RESOIL_MULT,
+    14	  MARGIN_BASE_PENALTY,
+    15	  RINSE_SLURRY_THRESHOLD,
+    16	  RINSE_THICK_BIOFILM_CHIP,
+    17	} from '../../config/gameConfig';
+    18	import { buildAlleyWalls } from '../physics/CollisionSystem';
+    19	import {
+    20	  type BChannelMode,
+    21	  type BrushApplyParams,
+    22	  CellFlag,
+    23	  type ToolApplyResult,
+    24	  type WorldCartridge,
+    25	} from '../types';
+    26	import type { OralChemistrySim } from './OralChemistrySim';
+    27	
+    28	function wrapAngleRad(angle: number): number {
+    29	  let a = angle;
+    30	  while (a > Math.PI) a -= Math.PI * 2;
+    31	  while (a < -Math.PI) a += Math.PI * 2;
+    32	  return a;
+    33	}
+    34	
+    35	export function distancePointToSegmentSq2D(
+    36	  px: number,
+    37	  pz: number,
+    38	  ax: number,
+    39	  az: number,
+    40	  bx: number,
+    41	  bz: number
+    42	): number {
+    43	  const vx = bx - ax;
+    44	  const vz = bz - az;
+    45	  const wx = px - ax;
+    46	  const wz = pz - az;
+    47	  const lenSq = vx * vx + vz * vz;
+    48	  if (lenSq <= 1e-8) {
+    49	    return wx * wx + wz * wz;
+    50	  }
+    51	  const t = Math.max(0, Math.min(1, (wx * vx + wz * vz) / lenSq));
+    52	  const projX = ax + t * vx;
+    53	  const projZ = az + t * vz;
+    54	  const dx = px - projX;
+    55	  const dz = pz - projZ;
+    56	  return dx * dx + dz * dz;
+    57	}
+    58	
+    59	export class OralSurfaceGrid {
+    60	  readonly worldWidth: number;
+    61	  readonly worldDepth: number;
+    62	  readonly gridW: number;
+    63	  readonly gridH: number;
+    64	  readonly cellCount: number;
+    65	
+    66	  readonly density: Float32Array;
+    67	  readonly flags: Uint8Array;
+    68	  readonly districtIdxMap: Int8Array; // -1 = none, 0..N-1 = district index
+    69	  readonly rgbaBuffer: Uint8Array;
+    70	
+    71	  private totalPaintableAll = 0;
+    72	  private cleanPaintableAll = 0;
+    73	  private totalPaintableByDistrict: number[] = [];
+    74	  private cleanPaintableByDistrict: number[] = [];
+    75	  private initialEpsCells = 0;
+    76	  private activeEpsCells = 0;
+    77	  private fluorideSealedCells = 0;
+    78	  textureDirty = true;
+    79	
+    80	  constructor(worldWidth: number, worldDepth: number) {
+    81	    this.worldWidth = worldWidth;
+    82	    this.worldDepth = worldDepth;
+    83	    this.gridW = Math.round(worldWidth / CELL_SIZE);
+    84	    this.gridH = Math.round(worldDepth / CELL_SIZE);
+    85	    this.cellCount = this.gridW * this.gridH;
+    86	
+    87	    this.density = new Float32Array(this.cellCount);
+    88	    this.flags = new Uint8Array(this.cellCount);
+    89	    this.districtIdxMap = new Int8Array(this.cellCount);
+    90	    this.districtIdxMap.fill(-1);
+    91	    this.rgbaBuffer = new Uint8Array(this.cellCount * 4);
+    92	  }
+    93	
+    94	  bakeFromCartridge(cartridge: WorldCartridge): void {
+    95	    this.density.fill(0);
+    96	    this.flags.fill(CellFlag.NONE);
+    97	    this.districtIdxMap.fill(-1);
+    98	
+    99	    const districtCount = cartridge.districts.length;
+   100	    const alleyWallBoxes = buildAlleyWalls(cartridge);
+   101	    this.totalPaintableAll = 0;
+   102	    this.cleanPaintableAll = 0;
+   103	    this.totalPaintableByDistrict = new Array(districtCount).fill(0);
+   104	    this.cleanPaintableByDistrict = new Array(districtCount).fill(0);
+   105	    this.initialEpsCells = 0;
+   106	    this.activeEpsCells = 0;
+   107	    this.fluorideSealedCells = 0;
+   108	
+   109	    for (let gz = 0; gz < this.gridH; gz++) {
+   110	      const wz = (gz + 0.5) * CELL_SIZE;
+   111	      for (let gx = 0; gx < this.gridW; gx++) {
+   112	        const wx = (gx + 0.5) * CELL_SIZE;
+   113	        const idx = gz * this.gridW + gx;
+   114	
+   115	        const inPlayable = cartridge.playableMaskBoxes.some(
+   116	          (b) => wx >= b.minX && wx <= b.maxX && wz >= b.minZ && wz <= b.maxZ
+   117	        );
+   118	        if (!inPlayable) continue;
+   119	
+   120	        const inSolidWall =
+   121	          cartridge.wallBoxes.some(
+   122	            (w) => wx >= w.minX && wx <= w.maxX && wz >= w.minZ && wz <= w.maxZ
+   123	          ) ||
+   124	          alleyWallBoxes.some(
+   125	            (w) => wx >= w.minX && wx <= w.maxX && wz >= w.minZ && wz <= w.maxZ
+   126	          );
+   127	        if (inSolidWall) continue;
+   128	
+   129	        let f = CellFlag.PAINTABLE;
+   130	        let d = cartridge.basePellicleDensity;
+   131	
+   132	        // Margin / fissure higher-density bands
+   133	        for (const band of cartridge.marginBands) {
+   134	          const distSq = distancePointToSegmentSq2D(
+   135	            wx,
+   136	            wz,
+   137	            band.a.x,
+   138	            band.a.z,
+   139	            band.b.x,
+   140	            band.b.z
+   141	          );
+   142	          if (distSq <= band.radius * band.radius) {
+   143	            f |= CellFlag.MARGIN_FISSURE;
+   144	            d = Math.max(d, band.initialDensity);
+   145	          }
+   146	        }
+   147	
+   148	        // Gingival sulcus margins (World 2): tender tissue that punishes heavy stationary scrubbing
+   149	        if (cartridge.sulcusBands) {
+   150	          for (const band of cartridge.sulcusBands) {
+   151	            const distSq = distancePointToSegmentSq2D(
+   152	              wx,
+   153	              wz,
+   154	              band.a.x,
+   155	              band.a.z,
+   156	              band.b.x,
+   157	              band.b.z
+   158	            );
+   159	            if (distSq <= band.radius * band.radius) {
+   160	              f |= CellFlag.SULCUS;
+   161	              d = Math.max(d, band.initialDensity);
+   162	            }
+   163	          }
+   164	        }
+   165	
+   166	        // Single-source Interdental Alley stamping from cartridge.interdentalAlleys[]
+   167	        for (const alley of cartridge.interdentalAlleys) {
+   168	          const halfW = alley.width * 0.5;
+   675	    return total === 0 ? 1 : clean / total;
+   676	  }
+   677	
+   678	  syncRgbaBuffer(chemistry: OralChemistrySim, bChannelMode: BChannelMode): boolean {
+   679	    const chemDirty = chemistry.consumeDirtyFlag();
+   680	    if (!this.textureDirty && !chemDirty) {
+   681	      return false;
+   682	    }
+   683	
+   684	    for (let idx = 0; idx < this.cellCount; idx++) {
+   685	      const base = idx * 4;
+   686	      const f = this.flags[idx];
+   687	      const paintable = (f & CellFlag.PAINTABLE) !== 0;
+   688	
+   689	      this.rgbaBuffer[base] = Math.round(this.density[idx] * 255);
+   690	      this.rgbaBuffer[base + 1] = (f & CellFlag.FLUORIDE_SEALED) !== 0 ? 255 : 0;
+   691	
+   692	      let bVal = 0;
+   693	      if (bChannelMode === 'marginDensity') {
+   694	        bVal = (f & CellFlag.MARGIN_FISSURE) !== 0 ? 220 : 0;
+   695	      } else if (bChannelMode === 'gumIrritation') {
+   696	        // Faint baseline glow marks the sulcus margin; inflammation flushes it coral-red
+   697	        const sulcusBase = (f & CellFlag.SULCUS) !== 0 ? 0.16 : 0;
+   698	        bVal = Math.round(Math.max(sulcusBase, chemistry.gumIrritation[idx]) * 255);
+   699	      } else if (bChannelMode === 'localPh') {
+   700	        const ph = chemistry.getCellPh(idx);
+   701	        const acidNorm = Math.max(0, Math.min(1, (6.5 - ph) / 2.2));
+   702	        bVal = Math.round(acidNorm * 255);
+   703	      } else if (bChannelMode === 'epsArmor') {
+   704	        bVal = (f & CellFlag.EPS_ARMOR) !== 0 ? 255 : 0;
+   705	      }
+   706	      this.rgbaBuffer[base + 2] = bVal;
+   707	      this.rgbaBuffer[base + 3] = paintable ? 255 : 0;
+   708	    }
+   709	
+   710	    this.textureDirty = false;
+   711	    return true;
+   712	  }
+   713	}
+    98	
+    99	Revised after the pre-code reviews by Astra and Fable (both: agree with changes), 5 December.
+   100	
+   101	### 3.1 The city stays put; the player is scaled (the "rig")
+   102	
+   103	The stage shaders work in world space: `EnamelBiophysicsMaterial` reads plaque at
+   104	`vWorldPos.xz / uWorldSize` after `modelMatrix`, and Disclose, rinse, foam, ripples, splats,
+   105	contact shadows, zone boxes, headlamp, fog, the gingiva material and the `EntityBatchRenderer`
+   106	shaders (the floss ribbon included) use world-space uniforms too. **So the city is never scaled
+   107	or moved.** It sits at identity in cartridge units, exactly as in the flat game. The player's XR
+   108	camera rig (the camera's parent group) carries the inverse board transform instead:
+   109	
+   110	- **Table view:** the rig is scaled up (about 64× for a one-metre table) and placed at the south
+   111	  edge, so the player is a giant at the table. "Turn or raise the table" moves the rig around the
+   112	  city, never the city.
+   113	- **Ride inside:** the rig is at life scale in HYDRA-1's cab.
+   114	- **Finale flight:** the rig rides the flight path (§3.6).
+   115	
+   116	The made world (sky, table top, panels) is built in the rig's or the city's frame as fits; hands
+   117	and controllers follow the rig. No shared shader changes.
+   118	
+   119	### 3.2 A separate entry, kept apart from the web build
+   120	
+   121	- `quest.html` and `src/quest/` (new). `vite build --mode quest` sets
+   122	  `build.rollupOptions.input = quest.html`, `build.outDir = dist-quest` and
+   123	  `publicDir = public-quest` (so the web `sw.js`, manifest and `privacy.html` are not copied in;
+   124	  the Quest gets its own manifest and offline scope at Q10). The music plugin stays in both modes.
+   125	  `dev:quest` serves `quest.html`.
+   126	- `tsconfig.json` already includes all of `src`, so `npm run build` type-checks `src/quest/` too;
+   127	  that is wanted.
+   128	- **Guards (vitest):** a test that walks static imports from `src/main.ts` and fails on reaching
+   129	  `src/quest/`; after a Quest build, a check that `dist-quest/` has no web `sw.js` or web manifest
+   130	  and that `dist/` still matches its file list.
+   131	
+   132	### 3.3 Shared code and what the Quest adds
+   133	
+   134	- **Used as is:** `WorldSession` (`new WorldSession(bus)`, `loadCartridge(cartridge, save, mode)`,
+   135	  `step(dt, input)`, `beginRenderInterpolation`), cartridges and `worldRegistry.ts`,
+   136	  `buildCartridgeStageGroup`, `EnamelBiophysicsMaterial`, `EntityBatchRenderer`,
+   137	  `CitySkylineBackdrop`, the pure HUD helpers (`zoneBarModel`, `computeObjectiveBreadcrumb`),
+   138	  scoring, chemistry, audio, `src/i18n/`, the coach.
+   139	- **The stage presenter is duplicated in `src/quest/stage/` for now, not extracted.** The
+   140	  per-frame glue in `SceneManager` (grid upload, `bindGridBuffer`, disclose, rinse, seal-age and
+   141	  contact-shadow uniforms, skyline progress, entity updates) is private. Extracting it would change
+   142	  shipping web code before the engine is chosen (Q5), and if Unity wins, the Quest web code is
+   143	  throwaway. The Quest copy names its source lines; if the web route wins at Q5, a reviewed shared
+   144	  extraction replaces the copy before Q9.
+   145	- **New in `src/quest/`:** the XR renderer and loop (`renderer.xr`, `setAnimationLoop`, a fixed-step
+   146	  accumulator of its own, because `ClockController` runs on window rAF and
+   147	  `document.visibilitychange`, which do not run in an immersive session), the made world, the rig,
+   148	  input, world panels, the save, the `mission:complete` handling that `main.ts` does on the web
+   149	  (scoring and awards), Ride inside, the finale flight, Practice.
+   150	- **Save:** `SaveSystem` through a prefixing `StorageLike` passed as `customStorage`, so the Quest
+   151	  uses its own keys (`mouthlife_quest_…`); the same audit for `VoiceCoach`, hints and controls,
+   152	  which write `window.localStorage` directly. A desk fixture comes from `createDefaultSave()`.
+   153	- **Audio:** `SoundEngine` unlocks on DOM events that controllers do not send; resume it inside the
+   154	  Enter VR click handler.
+   155	- **Text:** world panels draw text to a canvas texture through the existing `t()` translations
+   174	### 3.5 Testing without a headset
+   175	
+   176	- Pure logic in vitest (`npm test`): rig and board maths (a table point maps to the right grid cell
+   177	  for every cartridge), the input mapping, the fixed-step loop, pause and resume.
+   178	- Browser checks as a script, not part of `npm test`: Playwright from outside the repo through the
+   179	  existing `scripts/ms-store/browser.mjs` pattern (`PLAYWRIGHT_DIR`), software WebGL, failing on any
+   180	  console or shader error. **Meta's IWER** (Immersive Web Emulation Runtime, pinned `iwer@2.8.0`, a
+   181	  dev dependency) emulates a Quest in that script and in `dev:quest` only; a check fails if it
+   182	  reaches `dist-quest/`. With it, Q0 tests that a session starts, renders stereo frames, ends and
+   183	  recovers; Q2 tests real `XRInputSource.gamepad` reads; Q3 tests `visibilitychange`.
+   184	- A rendered check that scrubbing one grid patch cleans that patch, with the rig turned and scaled.
+   185	
+   186	### 3.6 Finale (Q8; larger than a camera swap)
+   187	
+   188	`FinaleStage3D` owns its renderer and PMREM environment, moves its camera in `renderCity` and
+   189	`renderEnding`, projects effects through that camera (point sizes, the ray-marched fractal), uses
+   190	`GlowPass` for its look, head-locks the molar during the credits, and calls `forceContextLoss()` on
+   191	dispose (which would end an XR session). `CityFinaleOverlay` supplies the host, score text, fades,
+   192	Skip, pause and song changes on a 2D canvas. The show is a diorama (relief bent at radius 70), so
+   193	the flight stays in front of it. Plan:
+     1	/**
+     2	 * The drawing for each host city, ready for the renderer. The geometry rules live in
+     3	 * citySkylineGeometry.ts; the drawings themselves are the text files in ./skylines.
+     4	 */
+     5	import accraArt from './skylines/accra.txt?raw';
+     6	import newOrleansArt from './skylines/new_orleans.txt?raw';
+     7	import orbitAuroraArt from './skylines/orbit_aurora.txt?raw';
+     8	import tokyoArt from './skylines/tokyo.txt?raw';
+     9	import torontoArt from './skylines/toronto.txt?raw';
+    10	import { parseCityArt, type CityArt } from './citySkylineGeometry';
+    11	
+    12	/** Raw drawings by host city id (WorldCartridge.hostId). */
+    13	export const CITY_SKYLINE_TEXT: Readonly<Record<string, string>> = {
+    14	  accra: accraArt,
+    15	  new_orleans: newOrleansArt,
+    16	  orbit_aurora: orbitAuroraArt,
+    17	  tokyo: tokyoArt,
+    18	  toronto: torontoArt,
+    19	};
+    20	
+    21	const cache = new Map<string, CityArt>();
+    22	
+    23	/** The skyline for a host city, or null for a host with no drawing. */
+    24	export function cityArtForHost(hostId: string): CityArt | null {
+    25	  const text = CITY_SKYLINE_TEXT[hostId];
+    26	  if (text === undefined) return null;
+    27	  let art = cache.get(hostId);
+    28	  if (!art) {
+    29	    art = parseCityArt(text);
+    30	    cache.set(hostId, art);
+    31	  }
+    32	  return art;
+    33	}
+502:			cameraL.matrixWorld.decompose( camera.position, camera.quaternion, camera.scale );
+506:			camera.matrixWorldInverse.copy( camera.matrixWorld ).invert();
+536:		function updateCamera( camera, parent ) {
+548:			camera.matrixWorldInverse.copy( camera.matrixWorld ).invert();
+556:			let depthNear = camera.near;
+557:			let depthFar = camera.far;
+561:				if ( depthSensing.depthNear > 0 ) depthNear = depthSensing.depthNear;
+562:				if ( depthSensing.depthFar > 0 ) depthFar = depthSensing.depthFar;
+566:			cameraXR.near = cameraR.near = cameraL.near = depthNear;
+567:			cameraXR.far = cameraR.far = cameraL.far = depthFar;
+574:					depthNear: cameraXR.near,
+575:					depthFar: cameraXR.far
+632:			camera.matrix.decompose( camera.position, camera.quaternion, camera.scale );
+770:					camera.matrix.decompose( camera.position, camera.quaternion, camera.scale );
+778:						cameraXR.matrix.decompose( cameraXR.position, cameraXR.quaternion, cameraXR.scale );
+11:  hostId: 'toronto',
+13:  worldWidth: 32,
+22:  districts: [
+30:  playableMaskBoxes: [{ minX: 4.0, maxX: 28.0, minZ: 4.0, maxZ: 28.0 }],
+    99	    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+   100	  }
+   101	
+   102	  void main() {
+   103	    vec2 uv = clamp(vWorldPos.xz / uWorldSize, vec2(0.001), vec2(0.999));
+   104	    vec4 surf = texture2D(uSurfaceTex, uv);
+   105	
+   106	    float rawPlaque = surf.r;
+   107	    float fluorideSeal = max(surf.g, uGlobalFluorideGlow);
+   108	    float bVal = surf.b;
+   109	
+   110	    if (uGlobalSmoothnessOverride >= 0.0) {
+   111	      // Plaque settles first along cervical margins & interproximal patches, not uniformly
+   112	      float organicPatch = valueNoise(vWorldPos.xz * 0.9 + vWorldPos.y * 0.7 + vec2(1.7, 3.1));
+   113	      float fuzz = clamp((0.92 - uGlobalSmoothnessOverride) / 0.75, 0.0, 1.0);
+   114	      float marginBias = 1.0 - smoothstep(0.0, 0.55, clamp(vVertColor.b, 0.0, 1.0));
+   115	      float coverage = fuzz * (0.3 + 0.7 * marginBias);
+   116	      rawPlaque = clamp(coverage * (0.45 + 0.9 * organicPatch), 0.0, 1.0);
+   117	
+   118	      // Localized sticky sugar-plaque splats from Regional Treats (organic noisy blobs)
+   119	      for (int i = 0; i < 6; i++) {
+   120	        vec4 sp = uSplats[i];
+   121	        if (sp.w <= 0.001) continue;
+   122	        float d = distance(vWorldPos, sp.xyz);
+   123	        float blob = valueNoise(vWorldPos.xz * 3.6 + vWorldPos.y * 2.1 + sp.xz * 1.7);
+   124	        float rad = 0.85 + 0.55 * blob;
+   125	        float splat = sp.w * (1.0 - smoothstep(rad * 0.45, rad, d));
+   601	  }
+   602	
+   603	  bindGridBuffer(
+   604	    rgbaBuffer: Uint8Array,
+   605	    gridW: number,
+   606	    gridH: number,
+   607	    worldWidth: number,
+   608	    worldDepth: number,
+   609	    palette: WorldVisualPalette,
+   610	    bChannelMode: BChannelMode
+   611	  ): void {
+   612	    this.surfaceTexture.dispose();
+   613	    this.surfaceTexture = this.buildDataTexture(rgbaBuffer, gridW, gridH);
+   614	    const u = this.material.uniforms;
+   615	    u.uSurfaceTex.value = this.surfaceTexture;
+   616	    (u.uWorldSize.value as THREE.Vector2).set(worldWidth, worldDepth);
+   617	    this.arcadePalette = {
+   618	      enamel: palette.enamelBaseHex,
+   619	      pellicle: palette.pellicleSlimeHex,
+   620	      biofilm: palette.matureBiofilmHex,
+   621	    };
+   622	    this.companionPaletteActive = false;
+   623	    (u.uEnamelBase.value as THREE.Color).setHex(palette.enamelBaseHex);
+   624	    (u.uPellicleColor.value as THREE.Color).setHex(palette.pellicleSlimeHex);
+   625	    (u.uBiofilmColor.value as THREE.Color).setHex(palette.matureBiofilmHex);
+   626	    (u.uSulcusTint.value as THREE.Color).setHex(pickSulcusTint(palette));
+   627	    (u.uAcidWashTint.value as THREE.Color).setHex(pickAcidWashTint(palette));
+   628	    (u.uEpsDomeTint.value as THREE.Color).setHex(pickEpsDomeTint(palette));
+   629	    u.uBChannelMode.value = B_MODE_INDEX[bChannelMode];
+   630	  }
+   631	
+   632	  markTextureNeedsUpdate(): void {
+   633	    this.surfaceTexture.needsUpdate = true;
+   634	  }
+   635	
+   636	  setCompanionOverride(params: {
+   637	    active: boolean;
+   638	    smoothness01?: number;
+   639	    fluorideGlow01?: number;
+   640	    acidStress01?: number;
+   641	    activeQuadrant?: number;
+   642	  }): void {
+
+exec
+/bin/zsh -lc "rg -n 'sunUniform|uSunShadowMap|DepthTexture|uDiveLook|fallback' src/engine/render/{SceneManager,SunShadowPass}.ts node_modules/three/src/renderers/webgl/WebGLUniforms.js
+rg -n 'hostId:|nameKey' src/engine/types* src/worlds/*Cartridge.ts
+rg -n 'Math.floor\\(.*CELL_SIZE|Math.round\\(.*CELL_SIZE' src/engine/surface/OralSurfaceGrid.ts
+nl -ba src/quest/main.ts | sed -n '120,194p'
+head -24 src/config/skylines/toronto.txt
+rg -n 'class Camera|matrixWorldInverse|scale' node_modules/three/src/cameras/Camera.js
+rg -n 'skylinePoint|layer|order' src/config/citySkylineGeometry.ts | tail -26
+cat -n tests/questIsolation.test.ts | head -100" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+src/engine/render/SunShadowPass.ts:63:  get texture(): THREE.DepthTexture | null {
+src/engine/render/SunShadowPass.ts:75:    const depth = new THREE.DepthTexture(size, size);
+src/engine/render/SceneManager.ts:1030:      u.uSunShadowMap.value = this.sunShadow.texture;
+src/engine/render/SceneManager.ts:1033:      u.uDiveLook.value = arcade ? 1 : 0;
+node_modules/three/src/renderers/webgl/WebGLUniforms.js:48:import { DepthTexture } from '../../textures/DepthTexture.js';
+node_modules/three/src/renderers/webgl/WebGLUniforms.js:53:const emptyShadowTexture = /*@__PURE__*/ new DepthTexture( 1, 1 );
+src/worlds/pulpRescueCartridge.ts:11:  hostId: 'toronto',
+src/worlds/plaqueCityCartridge.ts:7:  hostId: 'toronto',
+src/worlds/orbitalBiofilmDomeCartridge.ts:25:  hostId: 'orbit_aurora',
+src/worlds/neonAcidClockCartridge.ts:19:  hostId: 'tokyo',
+src/worlds/crescentSulcusCartridge.ts:18:  hostId: 'new_orleans',
+src/worlds/fluorapatiteCoastCartridge.ts:25:  hostId: 'accra',
+src/engine/types.ts:114:  hostId: string;
+83:    this.gridW = Math.round(worldWidth / CELL_SIZE);
+84:    this.gridH = Math.round(worldDepth / CELL_SIZE);
+283:    const minGx = Math.max(0, Math.floor((params.cx - params.radius) / CELL_SIZE));
+285:    const minGz = Math.max(0, Math.floor((params.cz - params.radius) / CELL_SIZE));
+390:    const minGx = Math.max(0, Math.floor((cx - radius) / CELL_SIZE));
+392:    const minGz = Math.max(0, Math.floor((cz - radius) / CELL_SIZE));
+417:    const gx = Math.floor(x / CELL_SIZE);
+418:    const gz = Math.floor(z / CELL_SIZE);
+425:    const gx = Math.floor(x / CELL_SIZE);
+426:    const gz = Math.floor(z / CELL_SIZE);
+433:    const gx = Math.floor(x / CELL_SIZE);
+434:    const gz = Math.floor(z / CELL_SIZE);
+471:    const minGx = Math.max(0, Math.floor(minX / CELL_SIZE));
+473:    const minGz = Math.max(0, Math.floor(minZ / CELL_SIZE));
+527:    const minGx = Math.max(0, Math.floor((cx - radius) / CELL_SIZE));
+529:    const minGz = Math.max(0, Math.floor((cz - radius) / CELL_SIZE));
+610:    const minGx = Math.max(0, Math.floor((cx - radius) / CELL_SIZE));
+612:    const minGz = Math.max(0, Math.floor((cz - radius) / CELL_SIZE));
+649:    const minGx = Math.max(0, Math.floor((cx - radius) / CELL_SIZE));
+651:    const minGz = Math.max(0, Math.floor((cz - radius) / CELL_SIZE));
+   120	});
+   121	const endDrag = (e: PointerEvent) => {
+   122	  if (drag?.id === e.pointerId) drag = null;
+   123	};
+   124	canvas.addEventListener('pointerup', endDrag);
+   125	canvas.addEventListener('pointercancel', endDrag);
+   126	
+   127	window.addEventListener('resize', () => {
+   128	  if (renderer.xr.isPresenting) return; // the session owns the size while presenting
+   129	  previewCamera.aspect = window.innerWidth / window.innerHeight;
+   130	  previewCamera.updateProjectionMatrix();
+   131	  renderer.setSize(window.innerWidth, window.innerHeight, false);
+   132	});
+   133	
+   134	function refreshButtons(): void {
+   135	  const model = buttonModel(state.support, state.mode, state.starting);
+   136	  for (const [button, s] of [
+   137	    [vrButton, model.vr],
+   138	    [arButton, model.ar],
+   139	  ] as const) {
+   140	    button.hidden = !s.visible;
+   141	    button.disabled = !s.enabled;
+   142	    button.textContent = s.label;
+   143	  }
+   144	}
+   145	
+   146	/** Passthrough shows the room: no sky, transparent clear. The made world returns afterwards. */
+   147	function applyLook(mode: QuestMode | null): void {
+   148	  const passthrough = mode === 'immersive-ar';
+   149	  world.sky.visible = !passthrough;
+   150	  renderer.setClearColor(PREVIEW_CLEAR, passthrough ? 0 : 1);
+   151	}
+   152	
+   153	async function startSession(mode: QuestMode): Promise<void> {
+   154	  const xr = navigator.xr;
+   155	  if (!xr || state.starting || state.mode) return;
+   156	  state.starting = true;
+   157	  state.lastError = null;
+   158	  refreshButtons();
+   159	  setStatus(mode === 'immersive-vr' ? 'Starting VR…' : 'Starting passthrough…');
+   160	  let session: XRSession | null = null;
+   161	  try {
+   162	    // Requested straight from the click, so the browser sees the user gesture.
+   163	    session = await xr.requestSession(mode, sessionInit());
+   164	    renderer.xr.setReferenceSpaceType(referenceSpaceFor(session.enabledFeatures));
+   165	    session.addEventListener('end', onSessionEnd, { once: true });
+   166	    state.mode = mode;
+   167	    applyLook(mode);
+   168	    await renderer.xr.setSession(session);
+   169	    setStatus(mode === 'immersive-vr' ? 'In VR.' : 'In passthrough.');
+   170	  } catch (err) {
+   171	    report(err);
+   172	    if (session && state.mode) {
+   173	      // The session opened but three.js could not use it: close it; onSessionEnd tidies up.
+   174	      session.end().catch(() => undefined);
+   175	    } else {
+   176	      state.mode = null;
+   177	      applyLook(null);
+   178	    }
+   179	  } finally {
+   180	    state.starting = false;
+   181	    refreshButtons();
+   182	  }
+   183	}
+   184	
+   185	function onSessionEnd(): void {
+   186	  const hadError = state.lastError !== null;
+   187	  state.mode = null;
+   188	  applyLook(null);
+   189	  // three.js restores its own size and pixel ratio; match the preview camera to the window again.
+   190	  previewCamera.aspect = window.innerWidth / window.innerHeight;
+   191	  previewCamera.updateProjectionMatrix();
+   192	  if (!hadError) setStatus(idleStatus(state.support));
+   193	  refreshButtons();
+   194	}
+; Toronto at sunrise: the CN Tower, City Hall's curved towers, the low stadium dome, the bank
+; towers, a red streetcar, and Lake Ontario out to the islands and their lighthouse.
+; Format: see src/config/citySkylineGeometry.ts. Capital letter = always shown, small letter = a light.
+@skyline
+; dawn sky: one strip per district, so the sky over each part of town brightens as it gets clean
+g -34 0 56 1.8 #fde68a #fb923c
+g -34 1.8 56 2.2 #fb923c #1e3a8a
+g -34 4 56 3.6 #1e3a8a #000000
+g 22 0 20 1.8 #fde68a #fb923c
+g 22 1.8 20 2.2 #fb923c #1e3a8a
+g 22 4 20 3.6 #1e3a8a #000000
+g 42 0 56 1.8 #fde68a #fb923c
+g 42 1.8 56 2.2 #fb923c #1e3a8a
+g 42 4 56 3.6 #1e3a8a #000000
+; sunrise over Lake Ontario, with its light on the water
+h 53 0.2 4.4 #fde68a
+h 53 0.2 3.3 #fef9c3
+R 45.5 0 24.5 0.55 #1d4ed8
+r 50.8 0.38 4.4 0.1 #fde047
+r 51.5 0.22 3 0.09 #fb923c
+r 52.2 0.08 1.6 0.08 #fef08a
+l 46.5 0.38 50.3 0.38 0.07 #7dd3fc
+l 56.5 0.25 60.4 0.25 0.07 #7dd3fc
+; sailboat, rocking
+12:class Camera extends Object3D {
+37:		this.matrixWorldInverse = new Matrix4();
+66:		this.matrixWorldInverse.copy( source.matrixWorldInverse );
+96:		this.matrixWorldInverse.copy( this.matrixWorld ).invert();
+104:		this.matrixWorldInverse.copy( this.matrixWorld ).invert();
+4: * Its lights (windows, neon, beacons) come on as the player cleans the district in front of them.
+55:  /** Paint order within its drawing: later pieces sit in front. */
+56:  order: number;
+121:  /** Gap between paint layers, so later pieces win the depth test. */
+122:  layerStep: 0.004,
+335:  let order = 0;
+349:      order = 0;
+390:      target.push({ light, color, order, cx: middleX(tris), tris, topColor, group });
+392:    order++;
+462:export function skylinePoint(x: number, y: number, order: number, worldWidth: number): [number, number, number] {
+465:  const lift = order * SKYLINE_PLACE.layerStep;
+477:  order: number,
+483:  const lift = order * SKYLINE_PLACE.layerStep;
+     1	import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+     2	import { dirname, join, relative, resolve } from 'node:path';
+     3	import type { ConfigEnv, UserConfig } from 'vite';
+     4	import { describe, expect, it } from 'vitest';
+     5	import viteConfig from '../vite.config';
+     6	
+     7	// Quest slice Q0 (docs/quest-plan.md §3.2): MouthLife for Quest is a separate entry. Nothing the
+     8	// web page loads may reach src/quest/, and the Quest build has its own input, output folder and
+     9	// public folder while every other mode builds exactly as before.
+    10	
+    11	const ROOT = resolve(__dirname, '..');
+    12	const QUEST_DIR = join(ROOT, 'src', 'quest');
+    13	const CODE = /\.(ts|tsx|js|mjs)$/;
+    14	
+    15	/** Every module specifier written in a source file: static, re-export, side-effect and dynamic. */
+    16	function specifiers(source: string): string[] {
+    17	  const out: string[] = [];
+    18	  const patterns = [
+    19	    /\b(?:import|export)\s[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]/g,
+    20	    /\bimport\s*['"]([^'"]+)['"]/g,
+    21	    /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+    22	  ];
+    23	  for (const re of patterns) for (const m of source.matchAll(re)) out.push(m[1]);
+    24	  return out;
+    25	}
+    26	
+    27	/** The quoted patterns of each `import.meta.glob(...)` call. */
+    28	function globPatterns(source: string): string[] {
+    29	  const out: string[] = [];
+    30	  for (const call of source.matchAll(/import\.meta\.glob(?:<[^>]*>)?\s*\(\s*(\[[^\]]*\]|['"][^'"]+['"])/g)) {
+    31	    for (const m of call[1].matchAll(/['"]([^'"]+)['"]/g)) out.push(m[1]);
+    32	  }
+    33	  return out;
+    34	}
+    35	
+    36	function resolveRelative(fromFile: string, spec: string): string | null {
+    37	  const base = resolve(dirname(fromFile), spec.split('?')[0]);
+    38	  for (const candidate of [base, `${base}.ts`, `${base}.tsx`, join(base, 'index.ts')]) {
+    39	    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
+    40	  }
+    41	  return null;
+    42	}
+    43	
+    44	/** Files a glob pattern (relative to `fromFile`) matches, with `*` and `[...]` classes. */
+    45	function expandGlob(fromFile: string, pattern: string): string[] {
+    46	  const abs = resolve(dirname(fromFile), pattern);
+    47	  const dir = dirname(abs);
+    48	  if (!existsSync(dir)) return [];
+    49	  const name = abs.slice(dir.length + 1);
+    50	  const re = new RegExp(`^${name.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '[^/]*')}$`);
+    51	  return readdirSync(dir)
+    52	    .filter((f) => re.test(f))
+    53	    .map((f) => join(dir, f));
+    54	}
+    55	
+    56	/** Walks every relative import reachable from `entry`; returns all files reached. */
+    57	function walk(entry: string): Set<string> {
+    58	  const seen = new Set<string>();
+    59	  const queue = [entry];
+    60	  while (queue.length) {
+    61	    const file = queue.pop()!;
+    62	    if (seen.has(file)) continue;
+    63	    seen.add(file);
+    64	    if (!CODE.test(file)) continue; // json, css, pictures: reached, but import nothing
+    65	    const source = readFileSync(file, 'utf8');
+    66	    for (const spec of specifiers(source)) {
+    67	      if (!spec.startsWith('.')) continue; // packages and virtual modules
+    68	      const target = resolveRelative(file, spec);
+    69	      if (!target) throw new Error(`${relative(ROOT, file)}: cannot resolve ${spec}`);
+    70	      queue.push(target);
+    71	    }
+    72	    for (const pattern of globPatterns(source)) {
+    73	      // A glob pointing into the Quest folder counts even if it matches nothing today.
+    74	      if (resolve(dirname(file), pattern).startsWith(QUEST_DIR + '/')) seen.add(resolve(dirname(file), pattern));
+    75	      queue.push(...expandGlob(file, pattern));
+    76	    }
+    77	  }
+    78	  return seen;
+    79	}
+    80	
+    81	const inQuest = (files: Set<string>) => [...files].filter((f) => f === QUEST_DIR || f.startsWith(QUEST_DIR + '/'));
+    82	
+    83	describe('the web entry never reaches the Quest code', () => {
+    84	  it('walks src/main.ts without touching src/quest/', () => {
+    85	    const reached = walk(join(ROOT, 'src', 'main.ts'));
+    86	    // The walk really follows the game (a broken walker would pass vacuously).
+    87	    expect(reached.size).toBeGreaterThan(100);
+    88	    expect(reached.has(join(ROOT, 'src', 'engine', 'EventBus.ts'))).toBe(true);
+    89	    expect(inQuest(reached).map((f) => relative(ROOT, f))).toEqual([]);
+    90	  });
+    91	
+    92	  it('the same walk does find Quest modules from the Quest entry', () => {
+    93	    const reached = walk(join(QUEST_DIR, 'main.ts'));
+    94	    expect(reached.has(join(QUEST_DIR, 'xrSupport.ts'))).toBe(true);
+    95	    expect(reached.has(join(QUEST_DIR, 'iwerDev.ts'))).toBe(true);
+    96	  });
+    97	
+    98	  it('only the dev-only module imports IWER, and main.ts loads it behind import.meta.env.DEV', () => {
+    99	    const importers: string[] = [];
+   100	    const scan = (dir: string) => {
+
+exec
+/bin/zsh -lc "nl -ba node_modules/three/src/renderers/webxr/WebXRManager.js | sed -n '464,520p;536,555p;579,612p'
+nl -ba src/engine/surface/OralSurfaceGrid.ts | sed -n '413,442p'
+nl -ba src/config/citySkylineGeometry.ts | sed -n '115,128p;460,474p'
+nl -ba src/engine/render/SceneManager.ts | sed -n '1013,1040p'
+cat -n src/quest/xrSupport.ts | rg -C3 'referenceSpaceFor'; nl -ba src/worlds/pulpRescueCartridge.ts | head -42
+rg -n 'displayName|worldName\\(' src/engine/types.ts src/worlds/pulpRescueCartridge.ts src/i18n src/ui | head -22" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+   464			 * Assumes 2 cameras that are parallel and share an X-axis, and that
+   465			 * the cameras' projection and world matrices have already been set.
+   466			 * And that near and far planes are identical for both cameras.
+   467			 * Visualization of this technique: https://computergraphics.stackexchange.com/a/4765
+   468			 *
+   469			 * @param {ArrayCamera} camera - The camera to update.
+   470			 * @param {PerspectiveCamera} cameraL - The left camera.
+   471			 * @param {PerspectiveCamera} cameraR - The right camera.
+   472			 */
+   473			function setProjectionFromUnion( camera, cameraL, cameraR ) {
+   474	
+   475				cameraLPos.setFromMatrixPosition( cameraL.matrixWorld );
+   476				cameraRPos.setFromMatrixPosition( cameraR.matrixWorld );
+   477	
+   478				const ipd = cameraLPos.distanceTo( cameraRPos );
+   479	
+   480				const projL = cameraL.projectionMatrix.elements;
+   481				const projR = cameraR.projectionMatrix.elements;
+   482	
+   483				// VR systems will have identical far and near planes, and
+   484				// most likely identical top and bottom frustum extents.
+   485				// Use the left camera for these values.
+   486				const near = projL[ 14 ] / ( projL[ 10 ] - 1 );
+   487				const far = projL[ 14 ] / ( projL[ 10 ] + 1 );
+   488				const topFov = ( projL[ 9 ] + 1 ) / projL[ 5 ];
+   489				const bottomFov = ( projL[ 9 ] - 1 ) / projL[ 5 ];
+   490	
+   491				const leftFov = ( projL[ 8 ] - 1 ) / projL[ 0 ];
+   492				const rightFov = ( projR[ 8 ] + 1 ) / projR[ 0 ];
+   493				const left = near * leftFov;
+   494				const right = near * rightFov;
+   495	
+   496				// Calculate the new camera's position offset from the
+   497				// left camera. xOffset should be roughly half `ipd`.
+   498				const zOffset = ipd / ( - leftFov + rightFov );
+   499				const xOffset = zOffset * - leftFov;
+   500	
+   501				// TODO: Better way to apply this offset?
+   502				cameraL.matrixWorld.decompose( camera.position, camera.quaternion, camera.scale );
+   503				camera.translateX( xOffset );
+   504				camera.translateZ( zOffset );
+   505				camera.matrixWorld.compose( camera.position, camera.quaternion, camera.scale );
+   506				camera.matrixWorldInverse.copy( camera.matrixWorld ).invert();
+   507	
+   508				// Check if the projection uses an infinite far plane.
+   509				if ( projL[ 10 ] === - 1.0 ) {
+   510	
+   511					// Use the projection matrix from the left eye.
+   512					// The camera offset is sufficient to include the view volumes
+   513					// of both eyes (assuming symmetric projections).
+   514					camera.projectionMatrix.copy( cameraL.projectionMatrix );
+   515					camera.projectionMatrixInverse.copy( cameraL.projectionMatrixInverse );
+   516	
+   517				} else {
+   518	
+   519					// Find the union of the frustum values of the cameras and scale
+   520					// the values so that the near plane's position does not change in world space,
+   536			function updateCamera( camera, parent ) {
+   537	
+   538				if ( parent === null ) {
+   539	
+   540					camera.matrixWorld.copy( camera.matrix );
+   541	
+   542				} else {
+   543	
+   544					camera.matrixWorld.multiplyMatrices( parent.matrixWorld, camera.matrix );
+   545	
+   546				}
+   547	
+   548				camera.matrixWorldInverse.copy( camera.matrixWorld ).invert();
+   549	
+   550			}
+   551	
+   552			this.updateCamera = function ( camera ) {
+   553	
+   554				if ( session === null ) return;
+   555	
+   579					_currentDepthFar = cameraXR.far;
+   580	
+   581				}
+   582	
+   583				cameraL.layers.mask = camera.layers.mask | 0b010;
+   584				cameraR.layers.mask = camera.layers.mask | 0b100;
+   585				cameraXR.layers.mask = cameraL.layers.mask | cameraR.layers.mask;
+   586	
+   587				const parent = camera.parent;
+   588				const cameras = cameraXR.cameras;
+   589	
+   590				updateCamera( cameraXR, parent );
+   591	
+   592				for ( let i = 0; i < cameras.length; i ++ ) {
+   593	
+   594					updateCamera( cameras[ i ], parent );
+   595	
+   596				}
+   597	
+   598				// update projection matrix for proper view frustum culling
+   599	
+   600				if ( cameras.length === 2 ) {
+   601	
+   602					setProjectionFromUnion( cameraXR, cameraL, cameraR );
+   603	
+   604				} else {
+   605	
+   606					// assume single camera setup (AR)
+   607	
+   608					cameraXR.projectionMatrix.copy( cameraL.projectionMatrix );
+   609	
+   610				}
+   611	
+   612				// update user camera and its children
+   413	  }
+   414	
+   415	  /** True when the cell at world (x, z) is a gingival sulcus margin cell. */
+   416	  isSulcusAt(x: number, z: number): boolean {
+   417	    const gx = Math.floor(x / CELL_SIZE);
+   418	    const gz = Math.floor(z / CELL_SIZE);
+   419	    if (gx < 0 || gz < 0 || gx >= this.gridW || gz >= this.gridH) return false;
+   420	    return (this.flags[gz * this.gridW + gx] & CellFlag.SULCUS) !== 0;
+   421	  }
+   422	
+   423	  /** True when the cell at world (x, z) is shielded by intact EPS biofilm armor. */
+   424	  isEpsArmoredAt(x: number, z: number): boolean {
+   425	    const gx = Math.floor(x / CELL_SIZE);
+   426	    const gz = Math.floor(z / CELL_SIZE);
+   427	    if (gx < 0 || gz < 0 || gx >= this.gridW || gz >= this.gridH) return false;
+   428	    return (this.flags[gz * this.gridW + gx] & CellFlag.EPS_ARMOR) !== 0;
+   429	  }
+   430	
+   431	  /** True when the cell at world (x, z) has been converted into acid-defying Fluorapatite. */
+   432	  isFluorideSealedAt(x: number, z: number): boolean {
+   433	    const gx = Math.floor(x / CELL_SIZE);
+   434	    const gz = Math.floor(z / CELL_SIZE);
+   435	    if (gx < 0 || gz < 0 || gx >= this.gridW || gz >= this.gridH) return false;
+   436	    return (this.flags[gz * this.gridW + gx] & CellFlag.FLUORIDE_SEALED) !== 0;
+   437	  }
+   438	
+   439	  getEpsArmorCount(): number {
+   440	    return this.activeEpsCells;
+   441	  }
+   442	
+   115	
+   116	/** Where the panorama stands: just behind the far gum line, leaning back to face the camera. */
+   117	export const SKYLINE_PLACE = {
+   118	  baseZ: 2.2,
+   119	  baseY: -0.35,
+   120	  tiltRad: 0.5,
+   121	  /** Gap between paint layers, so later pieces win the depth test. */
+   122	  layerStep: 0.004,
+   123	} as const;
+   124	
+   125	/** Roadside props: how far outside the stage's left and right edges, and where along its depth. */
+   126	export const SKYLINE_PROP_PLACE = {
+   127	  insetX: 0.6,
+   128	  baseY: -0.45,
+   460	
+   461	/** World position of a panorama point (x along the horizon, y up the drawing). */
+   462	export function skylinePoint(x: number, y: number, order: number, worldWidth: number): [number, number, number] {
+   463	  const c = Math.cos(SKYLINE_PLACE.tiltRad);
+   464	  const s = Math.sin(SKYLINE_PLACE.tiltRad);
+   465	  const lift = order * SKYLINE_PLACE.layerStep;
+   466	  return [
+   467	    x + (worldWidth - SKYLINE_ART_WIDTH) * 0.5,
+   468	    SKYLINE_PLACE.baseY + y * c + lift * s,
+   469	    SKYLINE_PLACE.baseZ - y * s + lift * c,
+   470	  ];
+   471	}
+   472	
+   473	/** World position of a prop point, for a prop standing at (anchorX, anchorZ). */
+   474	export function skylinePropPoint(
+  1013	        this.renderer,
+  1014	        this.scene,
+  1015	        this.sunFocus,
+  1016	        SUN_SHADOW_HALF_EXTENT,
+  1017	        SUN_SHADOW_MAP_SIZE[tier],
+  1018	        1,
+  1019	        tier === 'ultra' ? 1.8 : 1.6
+  1020	      );
+  1021	    } else {
+  1022	      this.sunShadow.disable();
+  1023	    }
+  1024	    this.applySunUniforms(arcade);
+  1025	  }
+  1026	
+  1027	  private applySunUniforms(arcade: boolean): void {
+  1028	    const apply = (material: THREE.ShaderMaterial) => {
+  1029	      const u = material.uniforms;
+  1030	      u.uSunShadowMap.value = this.sunShadow.texture;
+  1031	      (u.uSunShadowMatrix.value as THREE.Matrix4).copy(this.sunShadow.matrix);
+  1032	      (u.uSunShadow.value as THREE.Vector4).copy(this.sunShadow.params);
+  1033	      u.uDiveLook.value = arcade ? 1 : 0;
+  1034	    };
+  1035	    apply(this.enamelMat.material);
+  1036	    apply(this.companionArch.gingivaMaterial);
+  1037	    for (const material of this.cartridgeStage?.gingivaMaterials ?? []) apply(material);
+  1038	  }
+  1039	
+  1040	  private updateOralLighting(nowSec: number, arcade: boolean, session: WorldSession): void {
+    72	 * The reference space to use once a session has started: `local-floor` unless the session says it
+    73	 * was not granted (a browser that does not list `enabledFeatures` is trusted to have it).
+    74	 */
+    75	export function referenceSpaceFor(enabledFeatures: readonly string[] | undefined): 'local-floor' | 'local' {
+    76	  return enabledFeatures === undefined || enabledFeatures.includes('local-floor') ? 'local-floor' : 'local';
+    77	}
+    78	
+     1	import type { WorldCartridge } from '../engine/types';
+     2	
+     3	/**
+     4	 * Compact 32u x 32u single-molar emergency cartridge for the 90s Pulp Rescue Scramble
+     5	 * ("Avoid the Dreaded Root Canal!" — zero permadeath on timeout).
+     6	 */
+     7	export const pulpRescueCartridge: WorldCartridge = {
+     8	  id: 'pulp_rescue',
+     9	  title: 'Emergency Pulp Rescue!',
+    10	  subtitle: 'Clean the Deep Groove & Seal It to Protect the Pulp!',
+    11	  hostId: 'toronto',
+    12	  historyNoteIds: [],
+    13	  worldWidth: 32,
+    14	  worldDepth: 32,
+    15	  bChannelMode: 'localPh',
+    16	  parTimeSec: 90,
+    17	  basePellicleDensity: 0.56,
+    18	  baselinePh: 6.4,
+    19	  probeSpawn: { x: 8.0, z: 16.0 },
+    20	  challengeBlurb:
+    21	    '90 seconds: hit Saliva Springs, smash Sugar Crystals, and clean 85% before time runs out. You can’t lose the tooth!',
+    22	  districts: [
+    23	    {
+    24	      id: 'deep_pulp_crown',
+    25	      name: 'Deep Tooth Bowl',
+    26	      subtitle: 'Smash Sugar, Stop Acid & Seal 85%!',
+    27	      bounds: { minX: 3.5, maxX: 28.5, minZ: 3.5, maxZ: 28.5 },
+    28	    },
+    29	  ],
+    30	  playableMaskBoxes: [{ minX: 4.0, maxX: 28.0, minZ: 4.0, maxZ: 28.0 }],
+    31	  wallBoxes: [],
+    32	  interdentalAlleys: [
+    33	    {
+    34	      id: 'rescue_fissure_vent',
+    35	      endpointA: { x: 14.2, z: 16.0 },
+    36	      endpointB: { x: 17.8, z: 16.0 },
+    37	      width: 0.9,
+    38	      wallThickness: 1.5,
+    39	      bridgeId: 'rescue_bridge',
+    40	    },
+    41	  ],
+    42	  marginBands: [
+src/engine/types.ts:226:  displayName: string;
+src/ui/CompanionHubOverlay.ts:601:        const cleaned = truncateDisplayName(inp.value.trim()) || save.playerProfile.displayName || 'Explorer';
+src/ui/CompanionHubOverlay.ts:602:        if (cleaned !== save.playerProfile.displayName) {
+src/ui/CompanionHubOverlay.ts:603:          save.playerProfile.displayName = cleaned;
+src/ui/CompanionHubOverlay.ts:1101:          <button type="button" id="btn-open-profile" class="btn btn-sm hub-profile-btn" aria-label="Host Profile: ${escapeHtml(save.playerProfile.displayName)}" title="Customize Host & Skin Tone">
+src/ui/CompanionHubOverlay.ts:1103:            <span class="hub-profile-label"><span data-no-translate>${escapeHtml(save.playerProfile.displayName)}</span> • ${escapeHtml(homeCity.city)}</span>
+src/ui/CompanionHubOverlay.ts:1518:              value="${escapeHtml(save.playerProfile.displayName)}"
+src/ui/CompanionHubOverlay.ts:2492:        save.playerProfile.displayName = truncateDisplayName(inp.value.trim()) || save.playerProfile.displayName;
+src/ui/CompanionHubOverlay.ts:2609:      save.playerProfile.displayName = cleaned;
+
+codex
+**GO WITH CHANGES**
+
+### Must fix
+
+1. **Define what fits on the table.** Q0’s top is 1.2 × 0.8 m. A 32 × 32 Pulp Rescue board scaled to 1 m wide is also 1 m deep and overhangs. Its smaller playable mask would still pass the proposed containment test. Fit the full board against both table dimensions, allowing Pulp Rescue to be 0.8 m wide. Use skyline bounds separately for framing. Toronto’s nominal 64-unit drawing actually paints from x = −34 to 98. [madeWorld.ts:7](/private/tmp/mouthlife-quest/src/quest/madeWorld.ts:7) · [pulpRescueCartridge.ts:13](/private/tmp/mouthlife-quest/src/worlds/pulpRescueCartridge.ts:13) · [pulpRescueCartridge.ts:30](/private/tmp/mouthlife-quest/src/worlds/pulpRescueCartridge.ts:30) · [toronto.txt:6](/private/tmp/mouthlife-quest/src/config/skylines/toronto.txt:6)
+
+2. **Specify vertical clearance and camera framing.** Putting cartridge y = 0 flush with the wooden top buries much of the gingiva and the skyline foot. Place the tabletop below the intended visible geometry. Q0’s preview camera is unparented, orbits at 1.9 m and clips at 100 units. Scaling only its position puts the Toronto orbit about 122 units from its target. Transform the preview camera and target consistently and verify the board and dome survive clipping. [CartridgeMeshBuilder.ts:464](/private/tmp/mouthlife-quest/src/engine/render/CartridgeMeshBuilder.ts:464) · [citySkylineGeometry.ts:117](/private/tmp/mouthlife-quest/src/config/citySkylineGeometry.ts:117) · [main.ts:92](/private/tmp/mouthlife-quest/src/quest/main.ts:92)
+
+3. **Apply lighting to enamel and every returned gingiva material.** The flat game updates both, and enables `uDiveLook` separately from shadow rendering. The headlamp’s `w` blends position and selects a hard-coded 22-to-3.4-unit range. It is not an intensity control. Test the uniforms on the mounted materials in cartridge units and check visible relief from the seated view. [SceneManager.ts:1033](/private/tmp/mouthlife-quest/src/engine/render/SceneManager.ts:1033) · [SceneManager.ts:1045](/private/tmp/mouthlife-quest/src/engine/render/SceneManager.ts:1045) · [OralLighting.ts:61](/private/tmp/mouthlife-quest/src/engine/render/OralLighting.ts:61)
+
+4. **Make plaque and stereo checks falsifiable.** Clean enamel already varies with geometry and lighting. CPU coverage plus a multicoloured board can pass with a disconnected texture. In dev, compare the same projected enamel patch with its starting density and with density zero, holding camera and time fixed. In IWER, project known board points through each rendered eye and check framing and apparent size. Q0 counts two views even when both miss the city. Keep hook assertions dev-only and exercise the picker visually in `--dist`, which explicitly requires the hook to be absent. [EnamelBiophysicsMaterial.ts:103](/private/tmp/mouthlife-quest/src/engine/render/EnamelBiophysicsMaterial.ts:103) · [smoke.mjs:164](/private/tmp/mouthlife-quest/scripts/quest/smoke.mjs:164) · [smoke.mjs:214](/private/tmp/mouthlife-quest/scripts/quest/smoke.mjs:214)
+
+5. **Mount the synthetic no-art cartridge in the presenter test.** Passing synthetic extents to rig math never exercises the fallback. The shared backdrop already returns an empty group for missing art. Verify that mounting, updating, computing bounds and switching away all work with that empty group. Art availability comes from `cityArtForHost`, independently of finale membership. [CitySkylineBackdrop.ts:106](/private/tmp/mouthlife-quest/src/engine/render/CitySkylineBackdrop.ts:106) · [citySkylines.ts:24](/private/tmp/mouthlife-quest/src/config/citySkylines.ts:24)
+
+### Should fix
+
+1. **Define the grid-edge expectation.** Exact `worldWidth` or `worldDepth` is outside the grid. Test the final cell at its centre and the exact outer edge as a miss. Clamping silently disagrees with the sim. [OralSurfaceGrid.ts:416](/private/tmp/mouthlife-quest/src/engine/surface/OralSurfaceGrid.ts:416)
+
+2. **Define a rear-view landmark and freeze motion for the comparison.** The skyline is double-sided, but its opaque paint layers reverse depth order from behind. A stable sky strip can hide the landmark and still pass. Normal updates also intentionally twinkle and move. Specify the acceptable rear appearance and compare a landmark region at a fixed animation time. [CitySkylineBackdrop.ts:183](/private/tmp/mouthlife-quest/src/engine/render/CitySkylineBackdrop.ts:183) · [CitySkylineBackdrop.ts:215](/private/tmp/mouthlife-quest/src/engine/render/CitySkylineBackdrop.ts:215) · [citySkylineGeometry.ts:465](/private/tmp/mouthlife-quest/src/config/citySkylineGeometry.ts:465)
+
+3. **Explicitly allow the Quest-only `quest.html` edit.** Its picker also needs pointer events enabled. Q0 disables them on the bar and restores them only on buttons, so a `<select>` can pass programmatic selection while ignoring clicks. [quest.html:38](/private/tmp/mouthlife-quest/quest.html:38) · [quest.html:46](/private/tmp/mouthlife-quest/quest.html:46)
+tokens used
+60,952
+**GO WITH CHANGES**
+
+### Must fix
+
+1. **Define what fits on the table.** Q0’s top is 1.2 × 0.8 m. A 32 × 32 Pulp Rescue board scaled to 1 m wide is also 1 m deep and overhangs. Its smaller playable mask would still pass the proposed containment test. Fit the full board against both table dimensions, allowing Pulp Rescue to be 0.8 m wide. Use skyline bounds separately for framing. Toronto’s nominal 64-unit drawing actually paints from x = −34 to 98. [madeWorld.ts:7](/private/tmp/mouthlife-quest/src/quest/madeWorld.ts:7) · [pulpRescueCartridge.ts:13](/private/tmp/mouthlife-quest/src/worlds/pulpRescueCartridge.ts:13) · [pulpRescueCartridge.ts:30](/private/tmp/mouthlife-quest/src/worlds/pulpRescueCartridge.ts:30) · [toronto.txt:6](/private/tmp/mouthlife-quest/src/config/skylines/toronto.txt:6)
+
+2. **Specify vertical clearance and camera framing.** Putting cartridge y = 0 flush with the wooden top buries much of the gingiva and the skyline foot. Place the tabletop below the intended visible geometry. Q0’s preview camera is unparented, orbits at 1.9 m and clips at 100 units. Scaling only its position puts the Toronto orbit about 122 units from its target. Transform the preview camera and target consistently and verify the board and dome survive clipping. [CartridgeMeshBuilder.ts:464](/private/tmp/mouthlife-quest/src/engine/render/CartridgeMeshBuilder.ts:464) · [citySkylineGeometry.ts:117](/private/tmp/mouthlife-quest/src/config/citySkylineGeometry.ts:117) · [main.ts:92](/private/tmp/mouthlife-quest/src/quest/main.ts:92)
+
+3. **Apply lighting to enamel and every returned gingiva material.** The flat game updates both, and enables `uDiveLook` separately from shadow rendering. The headlamp’s `w` blends position and selects a hard-coded 22-to-3.4-unit range. It is not an intensity control. Test the uniforms on the mounted materials in cartridge units and check visible relief from the seated view. [SceneManager.ts:1033](/private/tmp/mouthlife-quest/src/engine/render/SceneManager.ts:1033) · [SceneManager.ts:1045](/private/tmp/mouthlife-quest/src/engine/render/SceneManager.ts:1045) · [OralLighting.ts:61](/private/tmp/mouthlife-quest/src/engine/render/OralLighting.ts:61)
+
+4. **Make plaque and stereo checks falsifiable.** Clean enamel already varies with geometry and lighting. CPU coverage plus a multicoloured board can pass with a disconnected texture. In dev, compare the same projected enamel patch with its starting density and with density zero, holding camera and time fixed. In IWER, project known board points through each rendered eye and check framing and apparent size. Q0 counts two views even when both miss the city. Keep hook assertions dev-only and exercise the picker visually in `--dist`, which explicitly requires the hook to be absent. [EnamelBiophysicsMaterial.ts:103](/private/tmp/mouthlife-quest/src/engine/render/EnamelBiophysicsMaterial.ts:103) · [smoke.mjs:164](/private/tmp/mouthlife-quest/scripts/quest/smoke.mjs:164) · [smoke.mjs:214](/private/tmp/mouthlife-quest/scripts/quest/smoke.mjs:214)
+
+5. **Mount the synthetic no-art cartridge in the presenter test.** Passing synthetic extents to rig math never exercises the fallback. The shared backdrop already returns an empty group for missing art. Verify that mounting, updating, computing bounds and switching away all work with that empty group. Art availability comes from `cityArtForHost`, independently of finale membership. [CitySkylineBackdrop.ts:106](/private/tmp/mouthlife-quest/src/engine/render/CitySkylineBackdrop.ts:106) · [citySkylines.ts:24](/private/tmp/mouthlife-quest/src/config/citySkylines.ts:24)
+
+### Should fix
+
+1. **Define the grid-edge expectation.** Exact `worldWidth` or `worldDepth` is outside the grid. Test the final cell at its centre and the exact outer edge as a miss. Clamping silently disagrees with the sim. [OralSurfaceGrid.ts:416](/private/tmp/mouthlife-quest/src/engine/surface/OralSurfaceGrid.ts:416)
+
+2. **Define a rear-view landmark and freeze motion for the comparison.** The skyline is double-sided, but its opaque paint layers reverse depth order from behind. A stable sky strip can hide the landmark and still pass. Normal updates also intentionally twinkle and move. Specify the acceptable rear appearance and compare a landmark region at a fixed animation time. [CitySkylineBackdrop.ts:183](/private/tmp/mouthlife-quest/src/engine/render/CitySkylineBackdrop.ts:183) · [CitySkylineBackdrop.ts:215](/private/tmp/mouthlife-quest/src/engine/render/CitySkylineBackdrop.ts:215) · [citySkylineGeometry.ts:465](/private/tmp/mouthlife-quest/src/config/citySkylineGeometry.ts:465)
+
+3. **Explicitly allow the Quest-only `quest.html` edit.** Its picker also needs pointer events enabled. Q0 disables them on the bar and restores them only on buttons, so a `<select>` can pass programmatic selection while ignoring clicks. [quest.html:38](/private/tmp/mouthlife-quest/quest.html:38) · [quest.html:46](/private/tmp/mouthlife-quest/quest.html:46)

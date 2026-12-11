@@ -1,0 +1,2839 @@
+Reading additional input from stdin...
+OpenAI Codex v0.173.0-alpha.4.1
+--------
+workdir: /private/tmp/mouthlife-quest
+model: gpt-6.2-astra
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: medium
+reasoning summaries: none
+session id: 01a24a26-754d-77a3-9e26-01056a9beb1d
+--------
+user
+You are the pre-code reviewer for slice Q3a (the cockpit core) of the MouthLife Quest app. Read the coding brief at /private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/vr-r3/q3a-brief.md. The agreed design it cites as docs/quest-cockpit.md is currently at /Users/jab/MouthLife/reports/vr-design/merged-design-r4.md; it will be copied into the worktree before coding starts. The code is in /private/tmp/mouthlife-quest (branch quest; Q0 to Q2 are done; a few Q2 test fixes are landing concurrently in scripts/quest/smoke.mjs and src/quest/panel/WorldPanel.ts). Check the brief against the real code for: wrong assumptions, missing acceptance checks, checks that could pass without proving their claim, scope that is too large for one slice, and conflicts with the design. Answer GO, GO WITH CHANGES, or NO GO, then list 'Must fix' and 'Should fix' items, each grounded in file:line. Keep it under 900 words.
+warning: Under-development features enabled: chronicle. Under-development features are incomplete and may behave unpredictably. To suppress this warning, set `suppress_unstable_features_warning = true` in /Users/jab/.codex/config.toml.
+codex
+I’ll trace the brief’s proposed cockpit behavior and acceptance checks through the agreed design, the Quest runtime, and the smoke harness.
+exec
+/bin/zsh -lc 'nl -ba /private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/vr-r3/q3a-brief.md' in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+     1	# Coding task: slice Q3a, the cockpit core
+     2	
+     3	You are the coder for slice Q3a of MouthLife for Meta Quest. Work only in the git worktree
+     4	`/private/tmp/mouthlife-quest` (branch `quest`). Q0–Q2 are done, reviewed and QA'd:
+     5	- a separate Quest build with IWER in dev and test only;
+     6	- the made world;
+     7	- the city at identity under a scaled table rig (`rig.ts`, `fitTable`, `applyRigPose`);
+     8	- `QuestStage` with entities and effects;
+     9	- a fixed-step loop and `playClock`;
+    10	- input (`QuestInput`, `mapping.ts`, `aim.ts`, keyboard);
+    11	- the world panel, the Quest save and the completion handler (`run.ts`);
+    12	- `scripts/quest/smoke.mjs` with dev / `--dist` / `--dist-test` modes and a hook gated by `TEST_HOOKS`.
+    13	
+    14	**The owner changed the design.** Riding inside HYDRA-1's cockpit is now the main way to play, and
+    15	the table becomes the map room. Read `docs/quest-cockpit.md` first; it is the agreed design (Fable
+    16	and Astra both signed off), and it overrides `docs/quest-plan.md` §2 wherever they differ. Then read
+    17	`docs/quest-plan.md` §3 and §4 and `AGENTS.md`. Only change code in `src/quest/`, `scripts/quest/`,
+    18	`quest.html` and new or changed `tests/quest*.test.ts` files. If a shared file must change, stop and
+    19	say why.
+    20	
+    21	## Build (cockpit-design §6, row Q3a)
+    22	
+    23	1. **Cab rig** (pure maths in `rig.ts`, unit-tested):
+    24	   - One constant, `CAB_METRES_PER_UNIT` (default 1.0; 0.8 and 1.25 must also work); the rig scale is
+    25	     1 / that constant.
+    26	   - The cab pose follows the *interpolated* probe position in x/z.
+    27	   - y is low-passed, with a hard floor: the eye is never less than 0.8 m (converted through the
+    28	     scale) above the terrain under the seat. Use the sim's own terrain sampler, never a copy.
+    29	   - The cab yaw belongs to the player. There is never roll or pitch.
+    30	   - Eye height is 1.0 m above the enamel. Recenter calibrates the current physical eye to the seat.
+    31	   - Snap turns pivot about the calibrated seat, once per flick.
+    32	2. **Cab-relative drive** (`mapping.ts` / `QuestInput.ts`):
+    33	   - The left stick drives through `mapStick` with the cab forward. Sideways movement is at 60%.
+    34	   - Speeds: Cruise 4.5, Full 9.2 while the left grip is held, and Gentle 3.5 as an option. All are in
+    35	     m/s at the chosen scale, delivered to the sim as stick magnitude (the sim's top speed is 9.2
+    36	     units/s).
+    37	   - A 0.2 s ramp up, stop within 0.1 s, no coasting.
+    38	   - The right stick snap-turns 30°, with 45° as an option. Snaps need a flick and a return to
+    39	     neutral.
+    40	   - Keep the table's head-to-board latch for table mode.
+    41	3. **The boom vs the cab:** the sim's `probeFacingRad` turns the brush boom, and the cab never turns
+    42	   by itself. No sim change.
+    43	4. **Glass and comfort:**
+    44	   - A plain, opaque cab shell (low dash, two slim pillars, roof ring, nose with the boom), drawn first.
+    45	     The pilot never sees the exterior hull.
+    46	   - Canopy is the default, with a medium vignette while moving (tighter at Full). Porthole (a fixed
+    47	     45° glass, with the world outside it still) is an option.
+    48	   - Leaning more than 0.4 m out of the seat fades the view.
+    49	   - Near clip is 5 cm in the cab.
+    50	5. **Zip and knock-back blink:**
+    51	   - When a zip or a knock-back of more than 1.5 m resolves, blink: close, move, reopen at the
+    52	     resolved position.
+    53	   - The cab heading and head tracking are kept.
+    54	   - Pressing Y mid-zip arrives once, in the chosen view.
+    55	6. **Dash:**
+    56	   - The existing `WorldPanel` content goes on a dash panel 0.75 m from the eye, 20° below the horizon.
+    57	     The table keeps its yawing panel.
+    58	   - Text-free gauges: Surge, floss ready, and the city meter where one exists.
+    59	   - Latin cap height at least 14 mm, CJK at least 18 mm; mipmaps and anisotropy on; long strings wrap.
+    60	7. **`cockpitLook`** beside `tableLook`: the headlamp as your headlights, and depth cue starting
+    61	   about 25 m out.
+    62	8. **Map room (Y):**
+    63	   - A 150 ms fade, then the table pose on the **same live run**.
+    64	   - Every control (stick, triggers, grip, snap) must return to neutral before it acts in the new
+    65	     view, in both directions.
+    66	   - Y again returns to the cab at HYDRA-1's position with the saved heading.
+    67	   - The sim keeps running; pause stays separate.
+    68	9. **Start:** a city starts parked in the cab at the cartridge start.
+    69	10. **Floss reticle:**
+    70	    - For controller-aimed zips only, built on the exported `tryStartCapillaryZip`, from the first
+    71	      visible street hit within 6 m (not the table's infinite plane).
+    72	    - With no deliberate aim, A uses smart aim (`aimWorldPos = null`), with no reticle yet.
+    73	    - Pressing A must do what the marker showed.
+    74	11. **Preview:** the desktop preview gets a cockpit camera and keys for snap turn, Full speed and map
+    75	    (say which keys).
+    76	12. **Hook:** extend the dev/test hook with the cab pose, mode (cab or table), glass mode, speed tier,
+    77	    blink state and neutral-wait state.
+    78	
+    79	## Tests (vitest)
+    80	
+    81	- **Rig:**
+    82	  - the cab pose at all three scales;
+    83	  - no roll or pitch, ever;
+    84	  - snap pivots about an off-origin seat and keeps a lean;
+    85	  - the interpolated probe position gives no sim-rate steps;
+    86	  - the eye floor over **every cartridge's hills at Full** (Station Aurora's 2.3-high, 5.5-radius hill
+    87	    at its start is the hard case).
+    88	- **Input:**
+    89	  - cab-relative steering while the head looks sideways;
+    90	  - speed tiers and the ramp;
+    91	  - the 60% strafe;
+    92	  - a snap needs a flick, and a held stick snaps once;
+    93	  - the neutral-wait across the map switch, in both directions.
+    94	- **Speeds against the game:** at Gentle, Cruise and Full, sweep speed stays above the sim's 1.5
+    95	  threshold on open enamel, in an acid pool (×0.70) and sliding along a wall. Use the real constants.
+    96	  If a speed fails, report it; don't change the speed.
+    97	- **Blink:**
+    98	  - a zip resolves to one arrival;
+    99	  - Y mid-zip arrives once;
+   100	  - the heading is kept.
+   101	- **Run:** the table round trip keeps the same session, clock, save and awards (no double completion).
+   102	
+   103	## Browser script
+   104	
+   105	Extend `smoke.mjs`, keeping every earlier check. Dev and `--dist-test` run with IWER.
+   106	
+   107	- **Parked in the Toronto cab:**
+   108	  - frames render in stereo;
+   109	  - the cab shell and dash are in view;
+   110	  - project known board points through the eye and check the brush tips and the patch ahead are
+   111	    visible.
+   112	- **Drive from inside:**
+   113	  - drive Toronto to its first seal from the cab with emulated gamepad input;
+   114	  - the goal and zone segment change on the **dash** panel (pixel checks as strong as Q2's);
+   115	  - the district lights change.
+   116	- **Steering independence:** look sideways and push forward; HYDRA-1 moves along the cab heading, not
+   117	  the gaze. Then snap and push again.
+   118	- **Zip:** an aimed zip shows the reticle, then zips, blinks and arrives once. Also press Y mid-zip.
+   119	- **Map room:** Y to the table and back, with a held stick ignored until neutral in both
+   120	  directions, on the same run (sim time continuous, same session id).
+   121	- **Eye floor:** drive across Aurora's start hill at Full; the eye never goes below the terrain.
+   122	- **`--dist`:** a visible cockpit check with no hook. The view from the seat differs clearly from the
+   123	  table view, and a keyboard drive changes the view.
+   124	- No console, page or WebGL errors. No off-device requests.
+   125	- Screenshots to `/private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/q3a/`:
+   126	  parked, driving, dash close-up, Porthole, the table after Y, and a no-art city from the cab.
+   127	
+   128	## Exit
+   129	
+   130	- `npx tsc --noEmit` clean; `npm test` all pass (Q2 ended at 4,436 passed, 1 skipped) plus yours.
+   131	- `npm run build`: `dist/` names unchanged. `build:quest` and `build:quest:test`: no warnings, and
+   132	  dist-quest has none of the test-only names.
+   133	- Smoke dev, `--dist` and `--dist-test`: **3 consecutive passes each**. Make start poses
+   134	  deterministic, so no check depends on how far a drive overshot.
+   135	
+   136	## Rules
+   137	
+   138	All-ages wording; no four-point sparkle shapes (five-point stars); nothing leaves the device; small
+   139	readable code with brief comments where intent is not obvious. Commit on `quest` in small logical
+   140	commits, each ending with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Don't push or
+   141	merge. Headless browsers only, no simulators.
+   142	
+   143	Report:
+   144	- files changed;
+   145	- commands with trimmed output;
+   146	- screenshot paths;
+   147	- honestly, how the cockpit reads from the seat (scale, what you can see, whether the ground is a
+   148	  blur; street detail is Q3b);
+   149	- anything you could not do;
+   150	- every deviation from this brief.
+
+exec
+/bin/zsh -lc 'nl -ba /Users/jab/MouthLife/reports/vr-design/merged-design-r4.md' in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+     1	# MouthLife Quest: cockpit first (merged round 4)
+     2	
+     3	Merged from `fable-design-r4.md` and `astra-design-r4.md`. This replaces the "table by default,
+     4	Ride inside optional" choice in `docs/quest-plan.md` §1–§2. On 2026-12-06 the owner decided that
+     5	riding inside HYDRA-1 is the main way to play, and the table becomes the map room. Everything else
+     6	in plan §1 still stands.
+     7	
+     8	## 1. Scale and the view from the seat
+     9	
+    10	- **Scale.** One cartridge unit is one metre. The cab rig has scale 1, set by one constant,
+    11	  `CAB_METRES_PER_UNIT`. On the first headset day (Q4), compare 0.8, 1.0 and 1.25 (0.8 is the comfort direction, slower flow; 1.25 is the bigger-city direction, 80 × 40 m). With 1.0, HYDRA-1 is a
+    12	  1.3 m single-seat pod and the city is 64 × 32 m. The plaque grid stays 256 × 128 cells of 0.25 m.
+    13	- **Eye height.** Eye 1.0 m above the enamel (tunable). Recenter calibrates the current eye to the
+    14	  seat, so seated and standing players get the same view. Keep the brush tips low enough in view
+    15	  that you can see the patch you are about to clean.
+    16	- **The cab.** A low dash, two slim front pillars, a roof ring, and the nose with the brush boom.
+    17	  The cab never rolls, pitches, bobs or shakes. It is opaque and drawn first, so it hides enamel
+    18	  pixels. Its colours carry over the exterior's deep-blue hull, side pods and floss spools. The
+    19	  pilot never sees the exterior hull.
+    20	- **The dash.**
+    21	  - The zone bar and the goal line (the existing `WorldPanel` / `panelModel`) sit on a panel
+    22	    0.75 m from the eye, 20° below the horizon.
+    23	  - Beside it are gauges with no text: Surge, floss ready, the city's own meter (acid clock,
+    24	    countdown) and a small flat map.
+    25	  - Text appears only on the dash. Latin cap height is at least 14 mm and CJK at least 18 mm, with
+    26	    mipmaps and anisotropy on, and long strings wrap to two lines.
+    27	- **Lighting.** The existing headlamp from the probe acts as your own headlights. A `cockpitLook`
+    28	  sits beside `tableLook`, with depth cue starting about 25 m out.
+    29	- **Three readable distances.**
+    30	  - Under the nose, plaque has a ragged edge that visibly retreats under the brush.
+    31	  - A few metres ahead, colonies are glowing rings about 2 m across, germs are knee-high critters
+    32	    with readable silhouettes, and domes are greenhouse-size shells that open along the floss cut.
+    33	  - At the horizon, the skyline is built out from each vector piece into boxes in two depth rows,
+    34	    about 3× scale, standing 25–40° high. Landmarks stay on their authored side, and the
+    35	    per-district window lights still come on as you clean. Toronto's tower lets you find north.
+    36	- **Street detail.**
+    37	  - A world-space noise edge and a fine normal on the plaque threshold.
+    38	  - Enamel grain, and a roughness difference between film and clean enamel.
+    39	  - One `InstancedMesh` of low plaque mounds on dirty cells within 12 m (capped, one draw call),
+    40	    which pop through `bursts.ts` when scrubbed.
+    41	  - All of it is done **Quest-side first**: the presenter replaces marked anchor lines in
+    42	    `fragmentShader` on both `EnamelBiophysicsMaterial` shader materials, and a vitest check fails if
+    43	    any anchor is missing, so a later web shader edit cannot silently drop the street detail. An edit to the shared shader is a last resort, and only
+    44	    with a stop-and-explain and a rendered proof that the web output is unchanged.
+    45	
+    46	## 2. Movement and comfort
+    47	
+    48	The owner asked for the most immersive experience, so the defaults lean immersive. Every comfort
+    49	option is one setting away and can be tried while parked.
+    50	
+    51	| Item | Default | Options |
+    52	| --- | --- | --- |
+    53	| Movement | Smooth; the cab frame is the rest frame | Table drive (no view motion) |
+    54	| Speed | **Cruise 4.5 m/s**; hold left grip for **Full 9.2 m/s** (the sim's speed) | Gentle 3.5 m/s (germs move 2.8, and scrub needs >1.5 even in an acid pool at ×0.70); Always Full; Full toggles on a grip press (Q6, one-handed and small-handed play) |
+    55	| Start / stop | 0.2 s ramp up (scales the stick magnitude), stop within 0.1 s, no coasting | Instant |
+    56	| Turning | **Snap 30°** on the right stick; the cab never turns by itself | 45° snap; smooth 60°/s |
+    57	| Glass | **Canopy** (full view past the cab), medium vignette while moving, tighter at Full | Porthole (fixed 45° glass, still world outside); vignette off/strong |
+    58	| Height | Low-passed for smoothness with a **hard floor**: the eye is never less than 0.8 m above the terrain under the seat (no fixed rate cap; Aurora's hills rise ~3–6 m/s). Never pitches. Tested over every cartridge's hills at Full. Q4 decides whether steep climbs need an automatic slow-down computed from the hills. | none |
+    59	| Floss Zip | 0.25 s tunnel with the view closed to a porthole; same cab heading after | Blink (Reduce Motion uses this) |
+    60	| Knock-back | The cab slides with a vignette pulse; blink if over 1.5 m | Always blink |
+    61	| Tight spaces | Full is capped to Cruise in narrow passages, with separate enter and exit distances (no pulsing) | none |
+    62	| Lean-out | Leaning more than 0.4 m out of the seat fades the view | none |
+    63	| Passthrough | In the cab, Porthole only (the real room is the rest frame) | none |
+    64	
+    65	Notes:
+    66	- Reduce Motion opens at the table.
+    67	- An automatic per-city check runs each city's timed mechanics at Gentle, Cruise and Full (including
+    68	  "sweep speed stays above 1.5 in an acid pool and along walls"), with the real strafe and
+    69	  narrow-passage caps (Tokyo's acid clock, Pulp Rescue's 90 s). A failure names the route or
+    70	  encounter for review. Full speed stays the player's explicit choice (grip or Always Full); no
+    71	  city silently changes its starting speed.
+    72	- Expect a Moderate comfort rating. Re-check Meta's current guidance and rating rules at Q10.
+    73	- If testers fail at Cruise, Gentle becomes the default before the cockpit loses its place.
+    74	
+    75	**Seat pivot and units.** Rig scale = 1 / `CAB_METRES_PER_UNIT` (1.25 at 0.8). Physical speeds,
+    76	reach and clearance convert through it. Snap turns pivot around the calibrated seat, once per flick.
+    77	Cab travel follows the *interpolated* probe position, so the view never steps at the sim rate. A
+    78	seated player who recenters off-origin, leans, looks sideways and snaps keeps the lean and does not
+    79	orbit the room origin.
+    80	
+    81	## 3. Controls
+    82	
+    83	The cab's yaw belongs to the player, and the sim's `probeFacingRad` belongs to the brush boom. The
+    84	boom swings toward the sim's working direction while the cab stays where you turned it. This needs
+    85	no sim change.
+    86	
+    87	| Control | Action |
+    88	| --- | --- |
+    89	| Left stick | Drive relative to the cab heading (`mapStick` with the cab forward); sideways at 60% |
+    90	| Right stick | Snap turn |
+    91	| Left grip (held) | Full speed |
+    92	| Right trigger (held) | Scrub; bristle motion, contact sound, haptics scaled by plaque removed |
+    93	| A | Floss Zip: smart aim by default (`aimWorldPos = null`). In Q3a the reticle shows only for controller-aimed zips, built on the exported `tryStartCapillaryZip`. A smart-aim reticle needs the sim's full decision (travel-heading fallback, crystal and bridge priority), which is private (`findSmartFlossDirection`); it comes in Q6 through a small reviewed read-only accessor on `WorldSession`, never a copy in `src/quest/`. Either way, pressing A does what the marker showed. Deliberate pointing within 6 m uses the first visible street hit, not the table's infinite plane, so it never aims through a crown or wall. At rest, the same ray turns the boom. |
+    94	| B | Rinse; Surge when full |
+    95	| X or left trigger | Disclose |
+    96	| Y | Map room (the table), also during a zip |
+    97	| Menu | Pause |
+    98	
+    99	- **Hands:** plain buttons do the work. Drawn gloves on a dash stick and lever mirror your inputs,
+   100	  and nothing has to be grabbed. An optional overhead hatch handle that opens the map comes at Q6.
+   101	
+   102	## 4. The table is the map room
+   103	
+   104	- A city starts **parked in the cab** at the cartridge start, with the first colony visible through
+   105	  the glass.
+   106	- Pressing Y (or later the hatch handle) does three things:
+   107	  - fades for 150 ms;
+   108	  - clears held input and requires every control (stick, triggers, grip, snap) to return to
+   109	    neutral before it acts in the new view, both into the table and back into the cab;
+   110	  - moves the rig to the built table pose (`fitTable`, `applyRigPose`), on the **same live run**
+   111	    (same session, rescue clock, zip in progress, awards and save).
+   112	- The table stays a full way to play, with the Q2 head-to-board steering.
+   113	- Pressing Y again restores the saved cab heading at HYDRA-1's current position, and driving waits
+   114	  for a neutral stick.
+   115	- The sim keeps running in both views. Pause is separate.
+   116	- The flat dash map (the grid drawn small at 4 Hz, with a heading arrow and zone outlines) answers
+   117	  "where is the dirt" without leaving the seat.
+   118	
+   119	## 5. What survives and what changes
+   120	
+   121	- **Survives:** `QuestStage` (city at identity), `loop.ts`, `run.ts`, `save.ts`, press latching and
+   122	  pause, `aim.ts`, `mapStick`, the panel drawing, `fitTable` and the table, the made world, IWER
+   123	  and the smoke script.
+   124	- **Changes:**
+   125	  - `rig.ts` gains a cab pose: scale 1, follows the probe in x/z, smoothed y, player yaw.
+   126	  - Input gains the cab forward, snap turn, grip, Y and the speed ramp.
+   127	  - The panel moves to the dash (the table keeps its yawing panel).
+   128	  - `cockpitLook` is added.
+   129	  - Near clip is 5 cm in the cab.
+   130	  - Culling is **on in the cab, off at the table**, toggled on the Y switch (Q3b, with the table
+   131	    round trip in the browser script).
+   132	
+   133	## 6. Slice order (replaces Q3–Q10 in plan §4)
+   134	
+   135	| # | Slice | Where |
+   136	| --- | --- | --- |
+   137	| Q3a | **Cockpit core:** cab pose, cab-relative drive, Cruise/Full and ramp, snap turn, vignette, Canopy and Porthole, **zip and knock-back blink** (cab heading and head tracking kept, reopen at the resolved position; Y mid-zip arrives once in the chosen view), plain cab shell, dash panel and gauges, `cockpitLook`, Y to the table and back on the same run. Tests: rig maths, no roll/pitch, steering while looking sideways, the latch, the neutral-stick return, the table round trip mid-zip, driving Toronto to a seal from inside under IWER. | desk |
+   138	| Q3b | **Street look v1:** plaque edge, grain, mounds, entity close-up pass, skyline depth v1 (two rows of boxes; fallback if it stalls: the flat backdrop pushed back and scaled, so Q4 is not blocked), cab culling on / table off, foveation and resolution settings. A rendered check that the web output is unchanged. A no-art city still reads. | desk |
+   139	| Q3c | **Session life, minimal:** pause on XR visibility change (no time jump, held input cleared), recenter resets eye height, exit and re-enter keeping the run. | desk |
+   140	| Q4 | **Owner's first headset day:** start seated in the Toronto cab; check fit and text while parked; **first, parked: from a natural seated posture you see the bristles touch a dirty patch, hear contact, watch that patch clear, and tell it from an already-clean pass**; drive, snap, zip, seal, go to the table and back; Canopy against Porthole; scale 0.8 / 1.0 / 1.25; Cruise against Full; standing recenter; frame times at street level; storage. Repeat in Tokyo and Aurora. Record comfort after each step. | headset |
+   141	| Q5 | **Engine comparison** from the cab seat on a warmed Quest 3S: the same Toronto route, a close-up scrub, a seal and a short flight, in WebXR and Unity URP. Budget 13.9 ms at 72 Hz, about 120 draw calls and 250k triangles. The owner chooses by eye, with the timings shown. | headset |
+   142	| Q6 | **Cockpit complete:** zip tunnel (blink is already in Q3a), knock-back, tight-space cap, full skyline extrusion, dash map, hand props and hatch, haptics, every comfort setting, passthrough Porthole, every city. Comfort ladder with 4–6 testers of different ages. | desk + headset |
+   143	| Q7 | Practice (brush and floss pick on big teeth). | as planned |
+   144	| Q8 | Finale flight and Lookouts (simpler: the cab rig is already at scale 1). | as planned |
+   145	| Q9 | All cities, languages (a production language setting), Home, accessibility, VR ↔ passthrough switching, Quest erase. | as planned |
+   146	| Q10 | Store package and 10+ listing. | as planned |
+   147	
+   148	If Unity wins at Q5, a reviewed Unity plan replaces Q6–Q10, as before. The review protocol is
+   149	unchanged: acceptance checks first, pre-code review, a separate coder, review of the exact diff,
+   150	independent QA, then merge to `quest`.
+   151	
+   152	## 7. Risks
+   153	
+   154	- **Motion sickness** is now on the default path. Defences: Cruise with a ramp, snap turn,
+   155	  vignette, a fixed cab, no pitch, the table one button away, Porthole, and the Q6 tester ladder.
+   156	- **Fill rate on the 3S.** At street level the enamel shader (with its 12-step loop) covers half of
+   157	  each eye. Defences: the cab drawn first and opaque, fixed foveation, `uDetail` 0 if needed,
+   158	  framebuffer scale 0.9, distance-limited detail, and batched entities. Profile the worst case: a
+   159	  disclose with foam and a dome filling both eyes.
+   160	- **Small city.** At Full, 64 m is crossed in seven seconds. The skyline and near detail must carry
+   161	  the sense of place, hence the 1.25 scale test at Q4.
+   162	- **A city with no art.** Gum ridges, the sky, the palette, walls, district markers, colony rings
+   163	  and the dash map must be enough to navigate and seal it. The synthetic city is part of every
+   164	  cockpit QA.
+
+exec
+/bin/zsh -lc "rg --files src/quest scripts/quest; rg -in 'quest cockpit|Q3a' /Users/jab/.codex/memories/MEMORY.md; git status --short --branch" in /private/tmp/mouthlife-quest
+ succeeded in 1153ms:
+scripts/quest/allowedFiles.mjs
+scripts/quest/allowedFiles.d.mts
+scripts/quest/autopilot.d.mts
+scripts/quest/smoke.mjs
+scripts/quest/autopilot.mjs
+src/quest/save.ts
+src/quest/run.ts
+src/quest/playClock.ts
+src/quest/stage/bursts.ts
+src/quest/stage/QuestStage.ts
+src/quest/stage/tableLook.ts
+src/quest/madeWorld.ts
+src/quest/rig.ts
+src/quest/testCity.ts
+src/quest/iwerDev.ts
+src/quest/loop.ts
+src/quest/cities.ts
+src/quest/input/aim.ts
+src/quest/input/QuestInput.ts
+src/quest/input/mapping.ts
+src/quest/input/keyboard.ts
+src/quest/main.ts
+src/quest/panel/WorldPanel.ts
+src/quest/panel/panelModel.ts
+src/quest/xrSupport.ts
+git: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
+git: error: couldn't create cache file '/tmp/xcrun_db-0OlU2wBF' (errno=Operation not permitted)
+2026-12-05 22:59:31.951 xcodebuild[18334:13469421]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-12-05 22:59:32.078 xcodebuild[18334:13469419] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+git: warning: confstr() failed with code 5: couldn't get path of DARWIN_USER_TEMP_DIR; using /tmp instead
+git: error: couldn't create cache file '/tmp/xcrun_db-T7Q4FUJn' (errno=Operation not permitted)
+2026-12-05 22:59:32.432 xcodebuild[18336:13469429]  DVTFilePathFSEvents: Failed to start fs event stream.
+2026-12-05 22:59:32.517 xcodebuild[18336:13469427] [MT] DVTDeveloperPaths: Failed to get length of DARWIN_USER_CACHE_DIR from confstr(3), error = Error Domain=NSPOSIXErrorDomain Code=5 "Input/output error". Using NSCachesDirectory instead.
+## quest...origin/codex/mouthlife-controls [ahead 32, behind 1]
+ M src/quest/main.ts
+
+exec
+/bin/zsh -lc 'nl -ba src/quest/main.ts | head -510' in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+     1	// MouthLife for Meta Quest. Q0: a WebGL2 renderer with WebXR enabled, a desktop preview when no
+     2	// headset session runs, and Enter VR / Passthrough buttons shown only where the browser supports
+     3	// them. Q1: a city on the table at identity, the rig that scales the player to fit it, the made world
+     4	// hanging from that rig, and a city picker in the preview. Q2: driving HYDRA-1 (the fixed-step loop,
+     5	// controllers in a session and the keyboard in the preview), the world panel, the Quest save and what
+     6	// a finished run does to it. Nothing here talks to a network.
+     7	
+     8	import * as THREE from 'three';
+     9	import { CELL_SIZE, FLOSS_ZIP_ASSIST_ENTRY_DIST } from '../config/gameConfig';
+    10	import { EventBus } from '../engine/EventBus';
+    11	import { findNearestZipMouth, sampleTerrainHeight } from '../engine/physics/CollisionSystem';
+    12	import { uiTranslator } from '../i18n/uiTranslator';
+    13	import { cityChoice, cityChoices } from './cities';
+    14	import { aimOnBoard, headInCartridge } from './input/aim';
+    15	import { KeyboardControls } from './input/keyboard';
+    16	import type { PadLike } from './input/QuestInput';
+    17	import { buildMadeWorld, TABLE } from './madeWorld';
+    18	import { panelModel } from './panel/panelModel';
+    19	import { PlayClock } from './playClock';
+    20	import { PANEL, panelPlacement, WorldPanel, type PanelBox } from './panel/WorldPanel';
+    21	import { applyRigPose, cartridgeToRoom, fitTable, previewFraming, standFor, type RigFit, type Vec3 } from './rig';
+    22	import { QuestRun, type QuestMissionReport, type RunEvent } from './run';
+    23	import { loadQuestSave, pageStorage } from './save';
+    24	import { QuestStage, type MountedCity } from './stage/QuestStage';
+    25	import { FUTURE_CITY } from './testCity';
+    26	import {
+    27	  buttonModel,
+    28	  describeError,
+    29	  detectSupport,
+    30	  GRAPHICS_PAUSED,
+    31	  idleStatus,
+    32	  referenceSpaceFor,
+    33	  sessionInit,
+    34	  type QuestMode,
+    35	  type XRSupport,
+    36	} from './xrSupport';
+    37	
+    38	/** Read-only state for the browser smoke script; exists only in dev and test builds. */
+    39	export interface QuestTestHook {
+    40	  readonly frames: number;
+    41	  readonly xrFrames: number;
+    42	  /** Eye views three.js rendered in the last XR frame (2 for a headset). */
+    43	  readonly xrViews: number;
+    44	  readonly presenting: boolean;
+    45	  readonly mode: QuestMode | null;
+    46	  readonly support: Readonly<XRSupport>;
+    47	  readonly lastError: string | null;
+    48	  /** True between webglcontextlost and webglcontextrestored. */
+    49	  readonly contextLost: boolean;
+    50	  /** The rig's height above the floor (0 on local-floor, the assumed eye height on local). */
+    51	  readonly rigHeight: number;
+    52	  /** The mounted city's registry id, or null. */
+    53	  readonly cityId: string | null;
+    54	  /** True while the mounted city's stage group, and everything above it, has an identity world matrix. */
+    55	  readonly cityIdentity: boolean;
+    56	  /** The picker's city ids, in order. */
+    57	  readonly cities: readonly string[];
+    58	  /** The rig fit for the mounted city (metres per unit, board size on the table, rig scale). */
+    59	  readonly fit: Readonly<RigFit> | null;
+    60	  readonly rigScale: number;
+    61	  /** Where the rig stands in the room (metres; y is the rig height). */
+    62	  readonly stand: Vec3;
+    63	  /** The mounted cartridge's world size (units). */
+    64	  readonly cityWorld: { width: number; depth: number } | null;
+    65	  /** renderer.info.memory: GPU geometries and textures alive. */
+    66	  readonly memory: { geometries: number; textures: number };
+    67	  /** Draw calls in the last preview frame and in the last XR frame (both eyes). */
+    68	  readonly previewCalls: number;
+    69	  readonly xrCalls: number;
+    70	  readonly orbitYaw: number;
+    71	  /** Canvas pixel position of a cartridge point seen by the preview camera. */
+    72	  project(x: number, y: number, z: number): { x: number; y: number };
+    73	  /** A paintable, plaque-covered cell near the board's middle: its centre and starting density. */
+    74	  plaqueSpot(): { x: number; y: number; z: number; density: number } | null;
+    75	  /** Test only: wipes every cell's plaque to zero (true) or puts the starting plaque back (false). */
+    76	  setPlaqueCleared(cleared: boolean): void;
+    77	  /** Each eye of the last XR frame: its world position and the NDC of the given cartridge points. */
+    78	  xrEyes(points: readonly Vec3[]): { eye: Vec3; ndc: Vec3[] }[];
+    79	  /**
+    80	   * For each cartridge point: true when a drawn, depth-writing mesh (other than the floss filament)
+    81	   * stands between the left eye of the last XR frame and the point, so the point cannot show.
+    82	   */
+    83	  xrOccluded(points: readonly Vec3[]): boolean[];
+    84	
+    85	  // ---- Q2: play ----
+    86	  /** The mounted run's sim state. */
+    87	  readonly sim: QuestSimState | null;
+    88	  /** The run's recent events (district:sealed, floss:sliced, …), oldest first. */
+    89	  readonly events: readonly RunEvent[];
+    90	  /** What the last finished run did to the save, or null. */
+    91	  readonly report: QuestMissionReport | null;
+    92	  /** The bearing latched for the stick, the last command a sim step took, the aim, and presses the sim took. */
+    93	  readonly input: { latchedForward: { x: number; z: number } | null; scrubHeld: boolean; lastCommand: unknown; aim: { x: number; z: number } | null; taken: { floss: number; surge: number; scan: number } };
+    94	  /** The waves, the live foam samples, the floss ribbon and the headlamp as the shaders were last given them. */
+    95	  readonly effects: QuestEffects | null;
+    96	  /** The world panel: what it shows, how its goal line was fitted, and its corners in cartridge units. */
+    97	  readonly panel: QuestPanelState | null;
+    98	  /** The Quest save's keys in localStorage, and the save's progress. */
+    99	  readonly save: { keys: string[]; worlds: Record<string, unknown>; fluorideIons: number; totalBrushStamps: number; companion: unknown; unlockedUpgrades: string[]; pendingSupplyBeacons: number };
+   100	  /** Every skyline light mesh of the mounted city: its world box and its current level (0..1). */
+   101	  skylineLights(): { min: Vec3; max: Vec3; level: number }[];
+   102	  /** A grid cell's plaque density under cartridge (x, z), or null off the grid. */
+   103	  density(x: number, z: number): number | null;
+   104	  /** The board's surface height under cartridge (x, z) (the terrain the sim and the entities use). */
+   105	  terrainY(x: number, z: number): number | null;
+   106	  /** The mounted cartridge's zones, playable boxes and helper sites (what the smoke script's autopilot reads). */
+   107	  autopilotCartridge(): { districts: { bounds: { minX: number; maxX: number; minZ: number; maxZ: number } }[]; playableMaskBoxes: unknown[]; commensalSiteSpawns: unknown[] } | null;
+   108	  /** The whole density grid (a copy), for the smoke script's driver. */
+   109	  densityGrid(): { density: number[]; gridW: number; gridH: number; cellSize: number } | null;
+   110	  /** Test only: stops (true) or restarts (false) sim stepping; rendering goes on. */
+   111	  holdSim(on: boolean): void;
+   112	  /** Test only: stops the render clock (effects stay at their current moment) or lets it run. */
+   113	  holdVisuals(on: boolean): void;
+   114	  /** Test only: holds the sim and the render clock straight after the step that emits `type`. */
+   115	  holdOn(type: string): void;
+   116	  /** Test only: a fresh run of the mounted city from the Quest save. */
+   117	  restartRun(): void;
+   118	  /** Test only: leaves the floss filament out of the picture (to see exactly which pixels it covers). */
+   119	  hideFloss(on: boolean): void;
+   120	  /** The last 240 frames that ran the clock: the XR frame count then, the sim steps taken, paused or not. */
+   121	  readonly frameLog: readonly { xrFrame: number; steps: number; paused: boolean }[];
+   122	  /** Test only: puts HYDRA-1 at cartridge (x, z) facing `facingRad` (0 = east), at rest, nothing to blend from. */
+   123	  placeProbe(x: number, z: number, facingRad: number): void;
+   124	  /** The alley mouth the floss's smart aim would pick from HYDRA-1's spot now (WorldSession.findSmartFlossDirection), or null. */
+   125	  smartZipMouth(): { entry: { x: number; z: number }; exit: { x: number; z: number } } | null;
+   126	  /** Test only: the next frame throws (the loop must report it and carry on). */
+   127	  throwOnce(): void;
+   128	  /** Test only: the panel's language (`en`, `de`, …); resolves once the pack is loaded. */
+   129	  setLanguage(lang: string): Promise<string>;
+   130	}
+   131	
+   132	export interface QuestSimState {
+   133	  running: boolean;
+   134	  simSec: number;
+   135	  probe: { x: number; y: number; z: number; facing: number };
+   136	  zipping: boolean;
+   137	  sealed: boolean[];
+   138	  districtClean: number[];
+   139	  surgeMeter: number;
+   140	  flossCooldown: number;
+   141	  discloseCooldown: number;
+   142	  steps: number;
+   143	  /** The run's clock and input are paused (the session lost focus). */
+   144	  paused: boolean;
+   145	  held: { sim: boolean; visuals: boolean };
+   146	}
+   147	
+   148	export interface QuestEffects {
+   149	  disclose: { x: number; z: number; radius: number; strength: number };
+   150	  rinse: { x: number; z: number; radius: number; strength: number };
+   151	  floss: { visible: boolean; a: Vec3; b: Vec3; bend: number; width: number; opacity: number };
+   152	  foam: number;
+   153	  headlamp: [number, number, number, number];
+   154	}
+   155	
+   156	export interface QuestPanelState {
+   157	  goal: string;
+   158	  goalEnglish: string;
+   159	  segments: { fill: number; sealed: boolean; here: boolean; width: number }[];
+   160	  fontPx: number;
+   161	  lines: string[];
+   162	  widestPx: number;
+   163	  maxPx: number;
+   164	  language: string;
+   165	  visible: boolean;
+   166	  /** Top-left, top-right, bottom-right, bottom-left, in cartridge units. */
+   167	  corners: Vec3[];
+   168	  /** The zone bar's segments and the goal line's box, as fractions of the panel (u from the left, v from the top). */
+   169	  boxes: { segments: PanelBox[]; goal: PanelBox };
+   170	  /** The panel is still turning toward the head. */
+   171	  turning: boolean;
+   172	}
+   173	
+   174	declare global {
+   175	  interface Window {
+   176	    __MOUTHLIFE_QUEST__?: QuestTestHook;
+   177	  }
+   178	}
+   179	
+   180	const PREVIEW_CLEAR = 0x050b16;
+   181	
+   182	/**
+   183	 * Dev and test builds carry the test hook and what it drives (holding the sim and the render clock,
+   184	 * the event log, a thrown frame); the shipping build folds this to false and drops all of it.
+   185	 */
+   186	const TEST_HOOKS = import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD === '1';
+   187	
+   188	const state = {
+   189	  frames: 0,
+   190	  xrFrames: 0,
+   191	  xrViews: 0,
+   192	  mode: null as QuestMode | null,
+   193	  starting: false,
+   194	  support: { vr: false, ar: false } as XRSupport,
+   195	  lastError: null as string | null,
+   196	  contextLost: false,
+   197	  /** The status line to put back when the graphics return. */
+   198	  statusBeforeLoss: '',
+   199	};
+   200	
+   201	const canvas = document.getElementById('quest-canvas') as HTMLCanvasElement;
+   202	const vrButton = document.getElementById('quest-enter-vr') as HTMLButtonElement;
+   203	const arButton = document.getElementById('quest-enter-ar') as HTMLButtonElement;
+   204	const statusLine = document.getElementById('quest-status') as HTMLElement;
+   205	
+   206	function setStatus(text: string): void {
+   207	  // While the graphics are away the paused line stays; the newest message shows on their return.
+   208	  if (state.contextLost) {
+   209	    state.statusBeforeLoss = text;
+   210	    return;
+   211	  }
+   212	  statusLine.textContent = text;
+   213	}
+   214	
+   215	/** Records a problem for the hook and the status line without throwing. */
+   216	function report(err: unknown): void {
+   217	  state.lastError = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+   218	  setStatus(describeError(err));
+   219	}
+   220	
+   221	/** three.js r174 is WebGL2 only: its constructor throws where WebGL2 is missing. */
+   222	function createRenderer(): THREE.WebGLRenderer {
+   223	  try {
+   224	    // alpha: true so passthrough can clear to transparent; the preview clears opaque.
+   225	    return new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+   226	  } catch (err) {
+   227	    setStatus('This browser cannot show 3D graphics.');
+   228	    throw err;
+   229	  }
+   230	}
+   231	
+   232	const renderer = createRenderer();
+   233	renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+   234	renderer.setSize(window.innerWidth, window.innerHeight, false);
+   235	renderer.setClearColor(PREVIEW_CLEAR, 1);
+   236	renderer.xr.enabled = true;
+   237	
+   238	const scene = new THREE.Scene();
+   239	
+   240	// The city: always at identity, in its own units (docs/quest-plan.md §3.1).
+   241	const stage = new QuestStage();
+   242	scene.add(stage.root, stage.entities.arcadeEntitiesGroup, stage.entities.sharedFxGroup);
+   243	
+   244	// The Quest save (keys `mouthlife_quest_…`) and the run that writes a finished city into it.
+   245	const saveBus = new EventBus();
+   246	const saves = loadQuestSave(saveBus);
+   247	const run = new QuestRun(saves, saveBus, undefined, TEST_HOOKS);
+   248	// Page hide: write only what the store lacks (SaveSystem.flushIfChanged).
+   249	window.addEventListener('pagehide', () => saves.flushIfChanged());
+   250	
+   251	/** The run's fixed-step clock and its input, paused and resumed together. */
+   252	const clock = new PlayClock();
+   253	const input = clock.input;
+   254	const keyboard = new KeyboardControls(window);
+   255	const t = (english: string) => uiTranslator.t(english);
+   256	/** Test hooks: sim stepping and the render clock can be held (dev and test builds only). */
+   257	const held = { sim: false, visuals: false, on: null as string | null, hideFloss: false, throwFrame: false };
+   258	/** The render clock the effects read (seconds); it stands still while the test hook holds the visuals. */
+   259	let renderNowSec = 0;
+   260	let stepsTaken = 0;
+   261	/** Test hooks: the sim steps each recent frame took, and whether the run was paused then. */
+   262	const frameLog: { xrFrame: number; steps: number; paused: boolean }[] = [];
+   263	let lastCommand: unknown = null;
+   264	/** Presses the sim has taken, per action (for the test hook). */
+   265	const taken = { floss: 0, surge: 0, scan: 0 };
+   266	/** The panel redraws its model ten times a second at most, as the flat HUD refreshes. */
+   267	const PANEL_REFRESH_SEC = 0.1;
+   268	let panelClock = PANEL_REFRESH_SEC;
+   269	
+   270	// The rig is the cameras' parent and carries the board transform: scaled so one room metre spans
+   271	// about 64 cartridge units for a 64-unit city. The room (made world, preview camera) hangs from it
+   272	// at real size; the XR camera sits at the rig's origin, where the headset's floor origin is.
+   273	const rig = new THREE.Group();
+   274	rig.name = 'quest-rig';
+   275	scene.add(rig);
+   276	const room = new THREE.Group();
+   277	room.name = 'quest-room';
+   278	rig.add(room);
+   279	const world = buildMadeWorld(room);
+   280	const panel = new WorldPanel();
+   281	room.add(panel.mesh);
+   282	const xrCamera = new THREE.PerspectiveCamera(70, 1, 0.05, 100);
+   283	rig.add(xrCamera);
+   284	let fit: RigFit | null = null;
+   285	/** The rig's height above the made world's floor (0 on local-floor, the eye height on local). */
+   286	let rigHeight = 0;
+   287	
+   288	/** Where the rig stands in the room: south of the table, looking north; y is the rig height. */
+   289	function currentStand(): Vec3 {
+   290	  return fit ? standFor(fit, rigHeight) : { x: 0, y: rigHeight, z: TABLE.depth / 2 + 0.45 };
+   291	}
+   292	
+   293	/** Places the rig for the mounted city and the current stand, and the room inside it. */
+   294	function applyRig(): void {
+   295	  const stand = currentStand();
+   296	  if (fit) applyRigPose(rig, room, fit, stand);
+   297	  else room.position.set(-stand.x, -stand.y, -stand.z);
+   298	}
+   299	
+   300	// The preview camera lives in the room too (metres; its near and far planes are in metres).
+   301	const previewCamera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.05, 100);
+   302	room.add(previewCamera);
+   303	const previewTarget = new THREE.Vector3(0, TABLE.height, 0);
+   304	const orbit = { yaw: 0, pitch: 0.55, distance: 1.9 };
+   305	
+   306	const lookMatrix = new THREE.Matrix4();
+   307	
+   308	function placePreviewCamera(): void {
+   309	  const { yaw, pitch, distance } = orbit;
+   310	  previewCamera.position.set(
+   311	    previewTarget.x + Math.sin(yaw) * Math.cos(pitch) * distance,
+   312	    previewTarget.y + Math.sin(pitch) * distance,
+   313	    previewTarget.z + Math.cos(yaw) * Math.cos(pitch) * distance,
+   314	  );
+   315	  // Aimed in the room's own frame: Object3D.lookAt reads the parent's rotation from its world
+   316	  // matrix, which the rig's scale would spoil.
+   317	  previewCamera.quaternion.setFromRotationMatrix(lookMatrix.lookAt(previewCamera.position, previewTarget, previewCamera.up));
+   318	}
+   319	placePreviewCamera();
+   320	
+   321	// A simple drag-to-orbit for looking round the table in the preview.
+   322	let drag: { id: number; x: number; y: number } | null = null;
+   323	canvas.addEventListener('pointerdown', (e) => {
+   324	  drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+   325	  canvas.setPointerCapture(e.pointerId);
+   326	});
+   327	canvas.addEventListener('pointermove', (e) => {
+   328	  if (!drag || drag.id !== e.pointerId) return;
+   329	  orbit.yaw -= (e.clientX - drag.x) * 0.005;
+   330	  orbit.pitch = THREE.MathUtils.clamp(orbit.pitch + (e.clientY - drag.y) * 0.005, 0.1, 1.4);
+   331	  drag.x = e.clientX;
+   332	  drag.y = e.clientY;
+   333	  placePreviewCamera();
+   334	});
+   335	const endDrag = (e: PointerEvent) => {
+   336	  if (drag?.id === e.pointerId) drag = null;
+   337	};
+   338	canvas.addEventListener('pointerup', endDrag);
+   339	canvas.addEventListener('pointercancel', endDrag);
+   340	
+   341	/** Sizes the canvas and the preview camera to the window. */
+   342	function fitPreview(): void {
+   343	  previewCamera.aspect = window.innerWidth / window.innerHeight;
+   344	  previewCamera.updateProjectionMatrix();
+   345	  renderer.setSize(window.innerWidth, window.innerHeight, false);
+   346	}
+   347	
+   348	window.addEventListener('resize', () => {
+   349	  if (renderer.xr.isPresenting) return; // the session owns the size while presenting
+   350	  fitPreview();
+   351	});
+   352	
+   353	// three.js puts back the size from before the session in its own end handler, then fires
+   354	// 'sessionend'; the window may have changed meanwhile, so fit it again after that.
+   355	renderer.xr.addEventListener('sessionend', fitPreview);
+   356	
+   357	// The browser can take the GPU away (memory pressure, a driver reset). three.js stops drawing and
+   358	// rebuilds on restore; the page says what is happening and the loop carries on afterwards.
+   359	canvas.addEventListener('webglcontextlost', () => {
+   360	  if (state.contextLost) return;
+   361	  state.statusBeforeLoss = statusLine.textContent ?? '';
+   362	  statusLine.textContent = GRAPHICS_PAUSED;
+   363	  state.contextLost = true;
+   364	});
+   365	canvas.addEventListener('webglcontextrestored', () => {
+   366	  if (!state.contextLost) return;
+   367	  state.contextLost = false;
+   368	  // Re-upload the plaque grid and the entity textures, as SceneManager does on restore (414-418).
+   369	  stage.city?.enamel.markTextureNeedsUpdate();
+   370	  stage.entities.markTexturesNeedsUpdate();
+   371	  setStatus(state.statusBeforeLoss);
+   372	});
+   373	
+   374	function refreshButtons(): void {
+   375	  const model = buttonModel(state.support, state.mode, state.starting);
+   376	  for (const [button, s] of [
+   377	    [vrButton, model.vr],
+   378	    [arButton, model.ar],
+   379	  ] as const) {
+   380	    button.hidden = !s.visible;
+   381	    button.disabled = !s.enabled;
+   382	    button.textContent = s.label;
+   383	  }
+   384	}
+   385	
+   386	/** Passthrough shows the room: no sky, transparent clear. The made world returns afterwards. */
+   387	function applyLook(mode: QuestMode | null): void {
+   388	  const passthrough = mode === 'immersive-ar';
+   389	  world.sky.visible = !passthrough;
+   390	  renderer.setClearColor(PREVIEW_CLEAR, passthrough ? 0 : 1);
+   391	}
+   392	
+   393	async function startSession(mode: QuestMode): Promise<void> {
+   394	  const xr = navigator.xr;
+   395	  if (!xr || state.starting || state.mode) return;
+   396	  state.starting = true;
+   397	  state.lastError = null;
+   398	  refreshButtons();
+   399	  setStatus(mode === 'immersive-vr' ? 'Starting VR…' : 'Starting passthrough…');
+   400	  let session: XRSession | null = null;
+   401	  try {
+   402	    // Requested straight from the click, so the browser sees the user gesture.
+   403	    session = await xr.requestSession(mode, sessionInit());
+   404	    // From here on an 'end' event always follows, and onSessionEnd tidies up.
+   405	    session.addEventListener('end', onSessionEnd, { once: true });
+   406	    // The headset's system menu or taking it off: the run pauses, and picks up with no time jump.
+   407	    const started = session;
+   408	    started.addEventListener('visibilitychange', () => clock.setPaused(started.visibilityState !== 'visible'));
+   409	    state.mode = mode;
+   410	    // The XR frame's clock replaces window rAF's: count from zero, holding nothing.
+   411	    clock.restart();
+   412	    const space = referenceSpaceFor(session.enabledFeatures);
+   413	    renderer.xr.setReferenceSpaceType(space.type);
+   414	    rigHeight = space.rigHeight;
+   415	    applyRig();
+   416	    applyLook(mode);
+   417	    await renderer.xr.setSession(session);
+   418	    // The session may have ended while three.js was setting up (headset taken off, system menu).
+   419	    if (renderer.xr.getSession() === session && state.mode === mode) {
+   420	      setStatus(mode === 'immersive-vr' ? 'In VR.' : 'In passthrough.');
+   421	    }
+   422	  } catch (err) {
+   423	    report(err);
+   424	    if (session) {
+   425	      // Never leave a session open that the page cannot draw into. If it has already ended, its
+   426	      // 'end' event has run onSessionEnd and end() rejects harmlessly.
+   427	      session.end().catch(() => undefined);
+   428	    } else {
+   429	      state.mode = null;
+   430	      applyLook(null);
+   431	    }
+   432	  } finally {
+   433	    state.starting = false;
+   434	    refreshButtons();
+   435	  }
+   436	}
+   437	
+   438	function onSessionEnd(): void {
+   439	  const hadError = state.lastError !== null;
+   440	  state.mode = null;
+   441	  clock.setPaused(false);
+   442	  clock.restart();
+   443	  rigHeight = 0;
+   444	  applyRig();
+   445	  applyLook(null);
+   446	  if (!hadError) setStatus(idleStatus(state.support));
+   447	  refreshButtons();
+   448	}
+   449	
+   450	function onButton(mode: QuestMode): void {
+   451	  if (state.mode === mode) {
+   452	    renderer.xr.getSession()?.end().catch(report);
+   453	    return;
+   454	  }
+   455	  void startSession(mode);
+   456	}
+   457	vrButton.addEventListener('click', () => onButton('immersive-vr'));
+   458	arButton.addEventListener('click', () => onButton('immersive-ar'));
+   459	
+   460	// The city picker (preview only; choosing a city in the headset comes with Home, Q9). Development and
+   461	// test builds also list a made-up future city with no skyline drawing.
+   462	const cityPicker = document.getElementById('quest-city') as HTMLSelectElement;
+   463	const CITIES = cityChoices();
+   464	if (TEST_HOOKS) CITIES.push(cityChoice(FUTURE_CITY.id, FUTURE_CITY));
+   465	for (const c of CITIES) cityPicker.add(new Option(c.label, c.id));
+   466	
+   467	/**
+   468	 * Mounts a city (disposing the last one), sizes the table and fits the rig to it, frames the preview
+   469	 * on it and compiles its shaders now, so its first frame (in the headset too) does not hitch. A city
+   470	 * that fails to build leaves the last one, its fit and the picker as they were; a failed prewarm
+   471	 * after a good mount keeps the new city, its fit and the picker.
+   472	 */
+   473	function showCity(id: string): void {
+   474	  const choice = CITIES.find((c) => c.id === id) ?? CITIES[0];
+   475	  let city: MountedCity;
+   476	  try {
+   477	    city = stage.mount(choice.cartridge, saves.getSave());
+   478	  } catch (err) {
+   479	    report(err);
+   480	    cityPicker.value = stage.city?.cartridge.id ?? '';
+   481	    return;
+   482	  }
+   483	  // The new city is mounted: fit the table and rig to it at once, so nothing after can leave them stale.
+   484	  fit = fitTable(city.boardBox, TABLE.height);
+   485	  world.sizeTable(fit.table.width, fit.table.depth);
+   486	  applyRig();
+   487	  // Its run writes to the Quest save from now on (one subscription per run), and starts from rest.
+   488	  const session = city.session;
+   489	  run.attach(city.bus, city.cartridge, () => session.getElapsedSec());
+   490	  clock.restart();
+   491	  panel.place(panelPlacement(fit.table, city.skylineBox ? cartridgeToRoom(fit, city.skylineBox.max).y : null));
+   492	  panelClock = PANEL_REFRESH_SEC;
+   493	  const framing = previewFraming(fit, city.boardBox, city.skylineBox, previewCamera.fov, previewCamera.aspect);
+   494	  previewTarget.set(framing.target.x, framing.target.y, framing.target.z);
+   495	  orbit.distance = framing.distance;
+   496	  placePreviewCamera();
+   497	  cityPicker.value = choice.id;
+   498	  // A failed shader prewarm is reported, but the mounted city, its fit and the picker stay as they are.
+   499	  try {
+   500	    if (!state.contextLost) renderer.compile(scene, renderer.xr.isPresenting ? xrCamera : previewCamera);
+   501	  } catch (err) {
+   502	    report(err);
+   503	  }
+   504	}
+   505	cityPicker.addEventListener('change', () => showCity(cityPicker.value));
+   506	showCity(CITIES[0].id);
+   507	
+   508	const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+   509	const eye = new THREE.Vector3();
+   510	const headInRoom = new THREE.Vector3();
+
+exec
+/bin/zsh -lc 'nl -ba src/quest/input/QuestInput.ts; nl -ba src/quest/input/mapping.ts; nl -ba src/quest/rig.ts' in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+     1	// The Quest's input (docs/quest-plan.md §3.4): handed controllers in a session, the keyboard in the
+     2	// preview, turned into the web game's SessionInputCommand. Pure (no DOM, no WebXR types), so vitest can
+     3	// drive it. Each render frame main.ts calls sampleFrame() once; each fixed sim step calls command().
+     4	//
+     5	// The web game's actions (InputManager / controlBindings): scrub (held), floss, surge (the rinse:
+     6	// `fireRinseRequested`, which the sim fires only with a full meter) and scan (Disclose). On the
+     7	// controllers (xr-standard mapping): right trigger scrubs; A flosses; B surges; left trigger or X
+     8	// discloses; the left thumbstick (axes 2 and 3) moves. Floss needs no aim point: with none, the sim's
+     9	// smart aim picks the nearest gap mouth or target, as on a phone; the right controller's ray, when it
+    10	// meets the board, aims it (and turns HYDRA-1 at rest, as the web's mouse cursor does).
+    11	//
+    12	// Presses latch: a press waits through frames with no sim step and is taken by exactly one step.
+    13	// Held input (stick, scrub) is read fresh every frame, so it ends the frame a source is lost; a source
+    14	// that comes back with a button already down does not count as a new press.
+    15	
+    16	import type { SessionInputCommand } from '../../engine/sim/WorldSession';
+    17	import type { Vec3 } from '../rig';
+    18	import { deadZoned, StickSteer, type Move, type Vec2 } from './mapping';
+    19	
+    20	export interface PadButtonLike {
+    21	  readonly pressed: boolean;
+    22	  readonly value: number;
+    23	}
+    24	
+    25	/** The slice of a Gamepad the Quest reads. */
+    26	export interface PadLike {
+    27	  readonly axes: readonly number[];
+    28	  readonly buttons: readonly PadButtonLike[];
+    29	}
+    30	
+    31	export type PressAction = 'floss' | 'surge' | 'scan';
+    32	
+    33	/** The keyboard's state for one frame (preview): a move vector and button levels. */
+    34	export interface KeyLevels {
+    35	  /** Unit or zero vector, x right, y down (as a stick). */
+    36	  stickX: number;
+    37	  stickY: number;
+    38	  scrub: boolean;
+    39	  floss: boolean;
+    40	  surge: boolean;
+    41	  scan: boolean;
+    42	}
+    43	
+    44	export interface InputSample {
+    45	  left: PadLike | null;
+    46	  right: PadLike | null;
+    47	  keys: KeyLevels | null;
+    48	  /** The head (or the preview camera) in cartridge units; null when the headset gave no pose. */
+    49	  head: Vec3 | null;
+    50	  /** The board's centre, cartridge units. */
+    51	  boardCentre: Vec3;
+    52	  /** Where the right controller's ray meets the board, or null. */
+    53	  aim: Vec2 | null;
+    54	}
+    55	
+    56	/** xr-standard button indices. */
+    57	export const XR_BUTTON = { trigger: 0, squeeze: 1, thumbstick: 3, primary: 4, secondary: 5 } as const;
+    58	
+    59	/** Which controller buttons fire which press (both Disclose bindings on the left hand). */
+    60	const PAD_PRESSES: Record<'left' | 'right', Partial<Record<PressAction, readonly number[]>>> = {
+    61	  left: { scan: [XR_BUTTON.trigger, XR_BUTTON.primary] },
+    62	  right: { floss: [XR_BUTTON.primary], surge: [XR_BUTTON.secondary] },
+    63	};
+    64	const PRESS_ACTIONS: readonly PressAction[] = ['floss', 'surge', 'scan'];
+    65	
+    66	/** A button reads as down when pressed or past half way (GamepadInput's `down`). */
+    67	export function buttonDown(pad: PadLike | null, index: number): boolean {
+    68	  const b = pad?.buttons[index];
+    69	  return !!b && (b.pressed || b.value > 0.5);
+    70	}
+    71	
+    72	/** The left thumbstick (xr-standard axes 2 and 3), past the shared radial dead zone. */
+    73	export function thumbstick(pad: PadLike | null): { x: number; y: number } {
+    74	  if (!pad) return { x: 0, y: 0 };
+    75	  return deadZoned(pad.axes[2] ?? 0, pad.axes[3] ?? 0);
+    76	}
+    77	
+    78	type Source = 'left' | 'right' | 'keys';
+    79	
+    80	export class QuestInput {
+    81	  private readonly steer = new StickSteer();
+    82	  private move: Move = { moveX: 0, moveZ: 0 };
+    83	  private scrub = false;
+    84	  private aim: Vec2 | null = null;
+    85	  private readonly pending: Record<PressAction, boolean> = { floss: false, surge: false, scan: false };
+    86	  /** Each source's last levels per binding ("action:index"), or null while the source is absent. */
+    87	  private readonly prev: Record<Source, Map<string, boolean> | null> = { left: null, right: null, keys: null };
+    88	  private paused = false;
+    89	
+    90	  get isPaused(): boolean {
+    91	    return this.paused;
+    92	  }
+    93	
+    94	  /** Scrub is held this frame. */
+    95	  get scrubHeld(): boolean {
+    96	    return this.scrub;
+    97	  }
+    98	
+    99	  /** Where the right controller's ray met the board this frame, or null. */
+   100	  get aimPoint(): Readonly<Vec2> | null {
+   101	    return this.aim;
+   102	  }
+   103	
+   104	  /** The bearing latched for the stick (null while it rests). */
+   105	  get latchedForward(): Readonly<Vec2> | null {
+   106	    return this.steer.latched;
+   107	  }
+   108	
+   109	  /** Reads one frame of input. Ignored while paused. */
+   110	  sampleFrame(s: InputSample): void {
+   111	    if (this.paused) return;
+   112	    // Presses: a rising edge on any binding of any present source.
+   113	    this.edges('left', s.left ? this.padLevels('left', s.left) : null);
+   114	    this.edges('right', s.right ? this.padLevels('right', s.right) : null);
+   115	    this.edges('keys', s.keys ? keyPressLevels(s.keys) : null);
+   116	
+   117	    // Held: read fresh, so a lost source holds nothing.
+   118	    this.scrub = buttonDown(s.right, XR_BUTTON.trigger) || (s.keys?.scrub ?? false);
+   119	    let stick = thumbstick(s.left);
+   120	    if (stick.x === 0 && stick.y === 0 && s.keys) stick = { x: s.keys.stickX, y: s.keys.stickY };
+   121	    this.move = this.steer.update(stick, s.head, s.boardCentre);
+   122	    this.aim = s.aim ? { x: s.aim.x, z: s.aim.z } : null;
+   123	  }
+   124	
+   125	  /** The command for one sim step: presses are taken by the first step that reads them. */
+   126	  command(): SessionInputCommand {
+   127	    const cmd: SessionInputCommand = {
+   128	      moveX: this.move.moveX,
+   129	      moveZ: this.move.moveZ,
+   130	      scrubHeld: this.scrub,
+   131	      aimWorldPos: this.aim ? { x: this.aim.x, z: this.aim.z } : null,
+   132	      fireFlossRequested: this.pending.floss,
+   133	      fireRinseRequested: this.pending.surge,
+   134	      fireDiscloseRequested: this.pending.scan,
+   135	    };
+   136	    for (const a of PRESS_ACTIONS) this.pending[a] = false;
+   137	    return cmd;
+   138	  }
+   139	
+   140	  /** The session paused: let go of everything, drop waiting presses, read nothing until resume(). */
+   141	  pause(): void {
+   142	    this.paused = true;
+   143	    this.releaseAll();
+   144	  }
+   145	
+   146	  resume(): void {
+   147	    this.paused = false;
+   148	  }
+   149	
+   150	  /** Lets go of everything (held input, waiting presses, the latched bearing). */
+   151	  releaseAll(): void {
+   152	    this.move = { moveX: 0, moveZ: 0 };
+   153	    this.scrub = false;
+   154	    this.aim = null;
+   155	    this.steer.release();
+   156	    for (const a of PRESS_ACTIONS) this.pending[a] = false;
+   157	    // Buttons still down when input comes back are not new presses.
+   158	    this.prev.left = this.prev.right = this.prev.keys = null;
+   159	  }
+   160	
+   161	  private padLevels(hand: 'left' | 'right', pad: PadLike): Map<string, boolean> {
+   162	    const out = new Map<string, boolean>();
+   163	    for (const [action, indices] of Object.entries(PAD_PRESSES[hand]) as Array<[PressAction, readonly number[]]>) {
+   164	      for (const i of indices) out.set(`${action}:${i}`, buttonDown(pad, i));
+   165	    }
+   166	    return out;
+   167	  }
+   168	
+   169	  /** Marks a press for every binding that went from up to down since the source's last sample. */
+   170	  private edges(source: Source, levels: Map<string, boolean> | null): void {
+   171	    const before = this.prev[source];
+   172	    this.prev[source] = levels;
+   173	    // A source that has just appeared (or reappeared) only sets its baseline.
+   174	    if (!levels || !before) return;
+   175	    for (const [key, down] of levels) {
+   176	      if (down && before.get(key) === false) this.pending[key.slice(0, key.indexOf(':')) as PressAction] = true;
+   177	    }
+   178	  }
+   179	}
+   180	
+   181	function keyPressLevels(k: KeyLevels): Map<string, boolean> {
+   182	  return new Map([
+   183	    ['floss:k', k.floss],
+   184	    ['surge:k', k.surge],
+   185	    ['scan:k', k.scan],
+   186	  ]);
+   187	}
+     1	// How the Quest's sticks and keys steer HYDRA-1 (docs/quest-plan.md §3.4). Pure, so vitest can check
+     2	// it. All positions are in cartridge units (three.js world: x east, z south, y up); the rig carries the
+     3	// player, so a head position read through the rig is already in this frame.
+     4	//
+     5	// "Forward" is the horizontal bearing from the head to the board's centre, latched when the stick
+     6	// leaves its dead zone and held until it comes back, so glancing aside while driving never steers.
+     7	
+     8	import { applyStickDeadzone } from '../../engine/GamepadInput';
+     9	import type { Vec3 } from '../rig';
+    10	
+    11	export interface Vec2 {
+    12	  x: number;
+    13	  z: number;
+    14	}
+    15	
+    16	export interface Move {
+    17	  moveX: number;
+    18	  moveZ: number;
+    19	}
+    20	
+    21	/** Facing north (−z): the flat game's view, and the fallback when no bearing can be had. */
+    22	export const NORTH: Readonly<Vec2> = { x: 0, z: -1 };
+    23	
+    24	/** The unit horizontal direction from `from` to `to`, or null when they stand (almost) one above the other. */
+    25	export function horizontalBearing(from: Vec3, to: Vec3): Vec2 | null {
+    26	  const dx = to.x - from.x;
+    27	  const dz = to.z - from.z;
+    28	  const len = Math.hypot(dx, dz);
+    29	  if (!(len > 1e-6)) return null;
+    30	  return { x: dx / len, z: dz / len };
+    31	}
+    32	
+    33	/**
+    34	 * A stick (x right, y down, as the gamepad reports it; already past its dead zone) turned into a
+    35	 * move along `forward`: pushing up drives along forward, pushing right drives to its right.
+    36	 */
+    37	export function mapStick(stick: { x: number; y: number }, forward: Vec2): Move {
+    38	  // The right of a facing (fx, fz) in x-east, z-south: facing north (0, -1), right is east (1, 0).
+    39	  const rx = -forward.z;
+    40	  const rz = forward.x;
+    41	  const up = -stick.y;
+    42	  return { moveX: rx * stick.x + forward.x * up, moveZ: rz * stick.x + forward.z * up };
+    43	}
+    44	
+    45	/** The shared radial dead zone of the web game's sticks (GamepadInput applyStickDeadzone, 0.18). */
+    46	export function deadZoned(x: number, y: number): { x: number; y: number } {
+    47	  return applyStickDeadzone(x, y);
+    48	}
+    49	
+    50	/** Latches the forward bearing while the stick is pushed (see the top of this file). */
+    51	export class StickSteer {
+    52	  private forward: Vec2 | null = null;
+    53	  /** The last bearing used, for a head straight over the board's centre. */
+    54	  private last: Vec2 = { ...NORTH };
+    55	
+    56	  /** The latched forward, or null while the stick rests. */
+    57	  get latched(): Readonly<Vec2> | null {
+    58	    return this.forward;
+    59	  }
+    60	
+    61	  /**
+    62	   * `stick`: after the dead zone. `head` and `centre`: cartridge units; `head` may be null when the
+    63	   * headset gives no pose this frame (the last bearing is used then).
+    64	   */
+    65	  update(stick: { x: number; y: number }, head: Vec3 | null, centre: Vec3): Move {
+    66	    if (stick.x === 0 && stick.y === 0) {
+    67	      this.forward = null;
+    68	      return { moveX: 0, moveZ: 0 };
+    69	    }
+    70	    if (!this.forward) {
+    71	      this.forward = (head && horizontalBearing(head, centre)) ?? { ...this.last };
+    72	      this.last = { ...this.forward };
+    73	    }
+    74	    return mapStick(stick, this.forward);
+    75	  }
+    76	
+    77	  /** Lets go: the next push latches a fresh bearing. */
+    78	  release(): void {
+    79	    this.forward = null;
+    80	  }
+    81	}
+     1	// The rig (docs/quest-plan.md §3.1). The city never moves: it stays at identity in cartridge units,
+     2	// because every stage shader works in world space. The player's camera rig carries the inverse
+     3	// board transform instead, so the city appears as a table-top model, its drawn board 1.1 m across.
+     4	//
+     5	// Three frames, all right-handed with y up:
+     6	// - cartridge (world): the city's own units, x east, z south (the flat game's camera sits at +z
+     7	//   looking north, toward -z);
+     8	// - room: metres, the made world's frame (Q0's world): floor at y = 0, table top centred over
+     9	//   the origin;
+    10	// - rig: the camera's parent, standing in the room at `standAt` (the headset origin).
+    11	// Room and cartridge axes are parallel (no rotation): the player at the table's south edge looks
+    12	// north, as in the flat game. Pure numbers only, so vitest can check it without three.js.
+    13	
+    14	import { CELL_SIZE } from '../config/gameConfig';
+    15	
+    16	export interface Vec3 {
+    17	  x: number;
+    18	  y: number;
+    19	  z: number;
+    20	}
+    21	
+    22	export interface Box3Like {
+    23	  min: Vec3;
+    24	  max: Vec3;
+    25	}
+    26	
+    27	export interface TableTop {
+    28	  width: number;
+    29	  depth: number;
+    30	  /** Height of the top surface above the floor, metres. */
+    31	  height: number;
+    32	}
+    33	
+    34	/** The drawn board's longer horizontal side on the table (gum skirt included). */
+    35	export const DRAWN_ACROSS_M = 1.1;
+    36	/** Bare wood shown round the drawn board on every side. */
+    37	export const TABLE_RIM_M = 0.05;
+    38	/** Air between the wood and the lowest drawn point of the city, so the two never fight for depth. */
+    39	export const TABLE_CLEARANCE_M = 0.002;
+    40	
+    41	export interface RigFit {
+    42	  /** Metres in the room per cartridge unit. */
+    43	  metresPerUnit: number;
+    44	  /** The rig's uniform scale: cartridge units per room metre. */
+    45	  scale: number;
+    46	  /** The cartridge point that sits at the table top's centre: the drawn board's middle, on the wood. */
+    47	  anchor: Vec3;
+    48	  tableHeight: number;
+    49	  /** The table top for this city: the drawn board plus the rim on every side. */
+    50	  table: TableTop;
+    51	  /** The drawn board's size on the table, metres. */
+    52	  drawnWidthM: number;
+    53	  drawnDepthM: number;
+    54	}
+    55	
+    56	/**
+    57	 * Fits a city's drawn board (`board`: crowns, ridges and gum skirt, cartridge units) to the table:
+    58	 * its longer horizontal side is `DRAWN_ACROSS_M`, its middle sits over the table top's centre, and its
+    59	 * lowest point rests just above the wood. The table top is sized to the drawn board plus
+    60	 * `TABLE_RIM_M` all round, so nothing overhangs and the wood shows as a rim. The skyline behind it is
+    61	 * scenery and may reach past the table's sides.
+    62	 */
+    63	export function fitTable(board: Box3Like, tableHeight: number): RigFit {
+    64	  const w = board.max.x - board.min.x;
+    65	  const d = board.max.z - board.min.z;
+    66	  const s = DRAWN_ACROSS_M / Math.max(w, d);
+    67	  return {
+    68	    metresPerUnit: s,
+    69	    scale: 1 / s,
+    70	    anchor: { x: (board.min.x + board.max.x) / 2, y: board.min.y - TABLE_CLEARANCE_M / s, z: (board.min.z + board.max.z) / 2 },
+    71	    tableHeight,
+    72	    table: { width: w * s + 2 * TABLE_RIM_M, depth: d * s + 2 * TABLE_RIM_M, height: tableHeight },
+    73	    drawnWidthM: w * s,
+    74	    drawnDepthM: d * s,
+    75	  };
+    76	}
+    77	
+    78	/** Where the rig stands for a fit: centred, a step (0.45 m) back from the table's south edge. */
+    79	export function standFor(fit: RigFit, rigHeight = 0): Vec3 {
+    80	  return { x: 0, y: rigHeight, z: fit.table.depth / 2 + 0.45 };
+    81	}
+    82	
+    83	/** A room point (metres) to cartridge units. */
+    84	export function roomToCartridge(fit: RigFit, p: Vec3): Vec3 {
+    85	  return {
+    86	    x: fit.anchor.x + p.x * fit.scale,
+    87	    y: fit.anchor.y + (p.y - fit.tableHeight) * fit.scale,
+    88	    z: fit.anchor.z + p.z * fit.scale,
+    89	  };
+    90	}
+    91	
+    92	/** A cartridge point to room metres. */
+    93	export function cartridgeToRoom(fit: RigFit, p: Vec3): Vec3 {
+    94	  return {
+    95	    x: (p.x - fit.anchor.x) * fit.metresPerUnit,
+    96	    y: fit.tableHeight + (p.y - fit.anchor.y) * fit.metresPerUnit,
+    97	    z: (p.z - fit.anchor.z) * fit.metresPerUnit,
+    98	  };
+    99	}
+   100	
+   101	/** The rig's transform in the scene for a rig standing at `standAt` in the room. */
+   102	export function rigPose(fit: RigFit, standAt: Vec3): { position: Vec3; scale: number } {
+   103	  return { position: roomToCartridge(fit, standAt), scale: fit.scale };
+   104	}
+   105	
+   106	/** The slice of a three.js Object3D the pose needs (kept structural so this file stays three-free). */
+   107	interface Placeable {
+   108	  position: { set(x: number, y: number, z: number): unknown };
+   109	  scale: { setScalar(s: number): unknown };
+   110	}
+   111	
+   112	/**
+   113	 * Poses the rig (the cameras' parent) and the room inside it: the rig at the stand's cartridge
+   114	 * position with the fit's scale, the room offset by minus the stand so its table top lands on the
+   115	 * anchor. The one place main.ts and the tests set this up.
+   116	 */
+   117	export function applyRigPose(rig: Placeable, room: Placeable, fit: RigFit, stand: Vec3): void {
+   118	  const pose = rigPose(fit, stand);
+   119	  rig.position.set(pose.position.x, pose.position.y, pose.position.z);
+   120	  rig.scale.setScalar(pose.scale);
+   121	  room.position.set(-stand.x, -stand.y, -stand.z);
+   122	}
+   123	
+   124	export interface GridCell {
+   125	  gx: number;
+   126	  gz: number;
+   127	  /** Index into the grid's arrays (`gz * gridW + gx`), as OralSurfaceGrid uses. */
+   128	  index: number;
+   129	}
+   130	
+   131	/**
+   132	 * The surface cell under cartridge (x, z), exactly as OralSurfaceGrid finds it
+   133	 * (`Math.floor(x / CELL_SIZE)`). Off the grid is a miss, never clamped: the far edges
+   134	 * (x = worldWidth, z = worldDepth) are already outside it, as they are for the sim.
+   135	 */
+   136	export function cellAt(x: number, z: number, gridW: number, gridH: number): GridCell | null {
+   137	  const gx = Math.floor(x / CELL_SIZE);
+   138	  const gz = Math.floor(z / CELL_SIZE);
+   139	  if (gx < 0 || gz < 0 || gx >= gridW || gz >= gridH) return null;
+   140	  return { gx, gz, index: gz * gridW + gx };
+   141	}
+   142	
+   143	/** The surface cell under a point on the table (room metres; its height is ignored). */
+   144	export function tableCell(fit: RigFit, p: Vec3, gridW: number, gridH: number): GridCell | null {
+   145	  const c = roomToCartridge(fit, p);
+   146	  return cellAt(c.x, c.z, gridW, gridH);
+   147	}
+   148	
+   149	/**
+   150	 * Where the preview camera looks and how far back it stands (room metres) to show the board, its
+   151	 * gum skirt and the skyline's height. The skyline's width is left out: its sky strips run far past
+   152	 * the board on both sides and would shrink the city to a sliver.
+   153	 */
+   154	export function previewFraming(
+   155	  fit: RigFit,
+   156	  stage: Box3Like,
+   157	  skyline: Box3Like | null,
+   158	  vFovDeg: number,
+   159	  aspect: number,
+   160	): { target: Vec3; distance: number } {
+   161	  const lo = cartridgeToRoom(fit, stage.min);
+   162	  const hi = cartridgeToRoom(fit, stage.max);
+   163	  let top = hi.y;
+   164	  let north = lo.z;
+   165	  if (skyline) {
+   166	    top = Math.max(top, cartridgeToRoom(fit, skyline.max).y);
+   167	    north = Math.min(north, cartridgeToRoom(fit, skyline.min).z);
+   168	  }
+   169	  const min = { x: lo.x, y: fit.tableHeight, z: north };
+   170	  const max = { x: hi.x, y: top, z: hi.z };
+   171	  // Aim a little below the middle: the board matters more than the sky over the skyline.
+   172	  const target = { x: (min.x + max.x) / 2, y: min.y + (max.y - min.y) * 0.3, z: (min.z + max.z) / 2 };
+   173	  const radius = Math.hypot(max.x - min.x, max.y - min.y, max.z - min.z) / 2;
+   174	  const vHalf = (vFovDeg * Math.PI) / 360;
+   175	  const hHalf = Math.atan(Math.tan(vHalf) * aspect);
+   176	  const distance = Math.min(3, Math.max(0.6, radius / Math.sin(Math.min(vHalf, hHalf))));
+   177	  return { target, distance };
+   178	}
+
+exec
+/bin/zsh -lc "rg -n 'tryStartCapillaryZip|findSmartFlossDirection|knockback|knockBack|sweepSpeed|9\\.2|probeSpeed|aimWorldPos' src | rg -v 'quest|i18n|locales' | head -180" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+src/engine/InputManager.ts:1194:        aimWorldPos: null,
+src/engine/InputManager.ts:1228:    let aimWorldPos: Vec2 | null = null;
+src/engine/InputManager.ts:1231:      aimWorldPos = {
+src/engine/InputManager.ts:1236:      aimWorldPos = {
+src/engine/InputManager.ts:1244:        aimWorldPos = { x: this.hitVec3.x, z: this.hitVec3.z };
+src/engine/InputManager.ts:1247:      aimWorldPos = { x: this.steerTarget.x, z: this.steerTarget.z };
+src/engine/InputManager.ts:1257:        aimWorldPos,
+src/engine/sim/WorldSession.ts:70:  tryStartCapillaryZip,
+src/engine/sim/WorldSession.ts:93:  aimWorldPos: Vec2 | null;
+src/engine/sim/WorldSession.ts:114:  probeSpeed = 0;
+src/engine/sim/WorldSession.ts:123:  private knockbackVel: Vec2 = { x: 0, z: 0 };
+src/engine/sim/WorldSession.ts:124:  private knockbackTimer = 0;
+src/engine/sim/WorldSession.ts:209:    this.probeSpeed = 0;
+src/engine/sim/WorldSession.ts:214:    this.knockbackTimer = 0;
+src/engine/sim/WorldSession.ts:215:    this.knockbackVel = { x: 0, z: 0 };
+src/engine/sim/WorldSession.ts:440:      this.probeSpeed = PROBE_MOVE_SPEED * 1.8;
+src/engine/sim/WorldSession.ts:465:      if (this.knockbackTimer > 0) {
+src/engine/sim/WorldSession.ts:466:        const kRatio = this.knockbackTimer / PROBE_KNOCKBACK_SEC;
+src/engine/sim/WorldSession.ts:467:        vx += this.knockbackVel.x * kRatio;
+src/engine/sim/WorldSession.ts:468:        vz += this.knockbackVel.z * kRatio;
+src/engine/sim/WorldSession.ts:469:        this.knockbackTimer = Math.max(0, this.knockbackTimer - dt);
+src/engine/sim/WorldSession.ts:482:      this.probeSpeed = dt > 0 ? movedDist / dt : 0;
+src/engine/sim/WorldSession.ts:486:      } else if (input.aimWorldPos) {
+src/engine/sim/WorldSession.ts:487:        const adx = input.aimWorldPos.x - this.probePos.x;
+src/engine/sim/WorldSession.ts:488:        const adz = input.aimWorldPos.z - this.probePos.z;
+src/engine/sim/WorldSession.ts:549:      const isMoving = this.probeSpeed >= PROBE_SWEEP_SPEED_THRESHOLD;
+src/engine/sim/WorldSession.ts:625:      this.fireFlossActuator(input.aimWorldPos);
+src/engine/sim/WorldSession.ts:698:  private fireFlossActuator(aimWorldPos: Vec2 | null): void {
+src/engine/sim/WorldSession.ts:703:    if (aimWorldPos) {
+src/engine/sim/WorldSession.ts:704:      const dx = aimWorldPos.x - this.probePos.x;
+src/engine/sim/WorldSession.ts:705:      const dz = aimWorldPos.z - this.probePos.z;
+src/engine/sim/WorldSession.ts:713:      aimDir = this.findSmartFlossDirection();
+src/engine/sim/WorldSession.ts:718:    let zipCandidate = tryStartCapillaryZip(
+src/engine/sim/WorldSession.ts:728:    if (!zipCandidate && aimWorldPos) {
+src/engine/sim/WorldSession.ts:729:      zipCandidate = tryStartCapillaryZip(
+src/engine/sim/WorldSession.ts:754:          Boolean(aimWorldPos) &&
+src/engine/sim/WorldSession.ts:786:            zipCandidate = tryStartCapillaryZip(
+src/engine/sim/WorldSession.ts:927:  private findSmartFlossDirection(): Vec2 {
+src/engine/sim/WorldSession.ts:1205:      if (dist < PROBE_RADIUS + 0.45 && dist > 0.01 && this.knockbackTimer <= 0) {
+src/engine/sim/WorldSession.ts:1206:        this.knockbackTimer = PROBE_KNOCKBACK_SEC;
+src/engine/sim/WorldSession.ts:1208:        this.knockbackVel = {
+src/engine/physics/CollisionSystem.ts:201:export function tryStartCapillaryZip(
+src/engine/physics/CollisionSystem.ts:273: * Only reports mouths whose far exit is clear of solid walls (the same rule tryStartCapillaryZip uses).
+src/main.ts:1131:          probeSpeed: session.probeSpeed,
+src/engine/audio/SoundEngine.ts:67:  probeSpeed: number;
+src/engine/audio/SoundEngine.ts:1369:    const speed01 = Math.max(0, Math.min(1, state.probeSpeed / 7));
+src/engine/audio/SoundEngine.ts:1396:    this.updateScrub({ active: false, probeSpeed: 0, newlyCleaned: 0, cleanRatio: 0 });
+src/config/gameConfig.ts:8:export const PROBE_MOVE_SPEED = 9.2;
+src/config/gameConfig.ts:70:export const RINSE_WAVE_RADIUS = 9.2;
+src/engine/controls/controlMerge.ts:45:  aimWorldPos: MergeVec | null;
+src/engine/controls/controlMerge.ts:114:  let aimWorldPos = base.aimWorldPos;
+src/engine/controls/controlMerge.ts:118:    if (!aimWorldPos) {
+src/engine/controls/controlMerge.ts:120:      aimWorldPos = dir ? { x: env.probe.x + dir.x * env.flossLength, z: env.probe.z + dir.z * env.flossLength } : null;
+src/engine/controls/controlMerge.ts:127:    aimWorldPos,
+src/engine/render/EntityBatchRenderer.ts:974:    const bank = Math.max(-0.35, Math.min(0.35, (session.probeSpeed / 9.2) * 0.22));
+src/engine/render/CartridgeMeshBuilder.ts:639:    { kind: 'lateralIncisor', w: 6.6, d: 6.2, h: 9.2 },
+src/engine/render/CartridgeMeshBuilder.ts:644:    { kind: 'molar', w: 9.2, d: 10.6, h: 7.0 },
+src/config/skylines/accra.txt:150:L 54.2 1.75 59.2 3.42 0.1 #94a3b8
+src/config/skylines/toronto.txt:68:R 9.2 0.2 4.2 0.18 #334155
+src/config/skylines/toronto.txt:69:R 9.2 0.38 4.2 0.55 #dc2626
+src/config/skylines/toronto.txt:70:R 9.2 0.93 4.2 0.22 #f8fafc
+src/config/skylines/toronto.txt:78:R 39.2 0 1.8 3.6 #1e3a5f
+src/config/skylines/toronto.txt:100:P 29.25 4.45 30.75 4.45 30.98 4.82 30.72 5.2 29.28 5.2 29.02 4.82 #cbd5e1
+src/config/skylines/tokyo.txt:51:P 8.75 0.52 11.85 0.52 11.35 0.78 9.25 0.78 #1e293b
+src/config/skylines/tokyo.txt:57:P 9.28 2.42 11.32 2.42 10.92 2.62 9.68 2.62 #1e293b
+src/config/skylines/tokyo.txt:209:L 59.2 0.85 61.4 2.65 0.07 #fca5a5
+src/config/skylines/new_orleans.txt:89:L 19.2 0 19.2 1.5 0.06 #1e293b
+src/config/skylines/new_orleans.txt:176:c 49.2 5 0.2 #67e8f9
+
+exec
+/bin/zsh -lc "rg -n 'fit|table|orbit|calls|seal|distTest|keyboard|occlu|skyline|rigScale|panel|autopilot|sessionId' scripts/quest/smoke.mjs | tail -190" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+22:// picker. Toronto is seen from the front, at 45 degrees and from behind (orbit drags): its CN Tower's
+23:// base reads as the tower (grey) from the front and oblique views and as the back of the skyline's
+26:// frames. In VR with Toronto, the emulated headset looks down at the table from a seated eye: both
+29:// is drawn in both eyes (twice the preview's draw calls, so none is culled), and IWER's own view of
+31:// Q1, without the hook (dist): the picker takes the pointer and every city draws a table that differs
+41:// emulated stick and right trigger (the autopilot of tests/questDrive.test.ts, run in the page, only
+42:// moving the controllers) until zone 1 seals, and the goal line ("Restore 10 colonies" to "Restore 7"),
+43:// zone bar segment 1 and zone 1's skyline lights change on screen (segment 3 and zone 2's lights as
+48:// right, R discloses and Q at an empty meter does nothing, and the panel in German (a longer line)
+49:// fits its card. Dist (no hook), looking straight down: W then S, and D then A, drive HYDRA-1 out and
+54:// - The published build has no test hook, so --dist judges drawing from a screenshot: the table's
+130:  // `still`: Reduce Motion, so the skyline rests and the shaders' motion clock stops (pictures repeat).
+172: * Reads a screenshot of the canvas: a coarse colour count, and the mean colours of the table's
+173: * region (centre of the preview) and of the sky above it. A drawn frame has a brown table on a
+204:    const table = mean(0.5, 0.52);
+206:    const distance = table.reduce((acc, v, k) => acc + Math.abs(v - sky[k]), 0);
+207:    return { colours: seen.size, table, sky, distance };
+214:  // The table is warm and brighter in red than the sky; the sky is bluer than the table.
+215:  const tableLooksLikeTable = p.table[0] > p.table[2] && p.sky[2] > p.sky[0];
+216:  check(`${label}: table region differs from the sky`, p.distance >= 60 && tableLooksLikeTable, `table rgb(${p.table}) sky rgb(${p.sky}) distance ${p.distance}`);
+334:      return { cityId: q.cityId, identity: q.cityIdentity, world: q.cityWorld, fit: q.fit, memory: q.memory, lastError: q.lastError };
+344:    // The drawn board's longer side is 1.1 m, on a table 5 cm bigger all round.
+345:    const across = Math.max(h.fit.drawnWidthM, h.fit.drawnDepthM);
+346:    const rim = [h.fit.table.width - h.fit.drawnWidthM, h.fit.table.depth - h.fit.drawnDepthM];
+348:      `${label} ${id}: drawn board 1.1 m across on a table with a 5 cm rim`,
+350:      `${h.fit.drawnWidthM.toFixed(3)} x ${h.fit.drawnDepthM.toFixed(3)} m on ${h.fit.table.width.toFixed(3)} x ${h.fit.table.depth.toFixed(3)} m`,
+387:/** Drags the preview round the table by `dx` pixels (yaw changes by -dx * 0.005 rad). */
+388:async function orbitBy(page, dx) {
+397:/** A point of Toronto's skyline drawing in world units (citySkylineGeometry.ts skylinePoint, order 0). */
+398:const skylineWorld = (x, y) => ({ x, y: -0.35 + y * Math.cos(0.5), z: 2.2 - y * Math.sin(0.5) });
+400:/** Toronto from the front, at 45 degrees and from behind: the skyline draws and holds still. */
+406:  const base = skylineWorld(30, 1.0); // the CN Tower's flared base (#cbd5e1), in front of the dawn sky strip
+413:    if (v.dx) await orbitBy(page, v.dx);
+415:    const yaw = await page.evaluate(() => window.__MOUTHLIFE_QUEST__.orbitYaw);
+416:    check(`${label} ${v.name}: orbit at ${v.yaw.toFixed(2)} rad`, Math.abs(yaw - v.yaw) < 0.02, `yaw ${yaw.toFixed(3)}`);
+417:    // The world panel turns to face the camera: let it settle first.
+418:    await until(async () => !(await page.evaluate(() => window.__MOUTHLIFE_QUEST__.panel?.turning)), 3000);
+422:      // From behind, the panel (now facing this way) stands in front of part of the sky strip: judge the
+423:      // strip's back at the first point along it that the panel does not cover (the strip runs on past
+424:      // the board's ends, beyond the panel).
+425:      const corners = (await page.evaluate(() => window.__MOUTHLIFE_QUEST__.panel)).corners;
+429:        const q = await project(page, skylineWorld(x, 1.0));
+445:      `${label} ${v.name}: skyline landmark drawn (${v.rear ? 'back of the warm sky strip' : 'CN Tower base'})`,
+453:  await orbitBy(page, 628);
+457:/** Room metres to cartridge units through the hook's rig fit (rig.ts roomToCartridge). */
+458:const roomToCartridge = (fit, p) => ({
+459:  x: fit.anchor.x + p.x * fit.scale,
+460:  y: fit.anchor.y + (p.y - fit.tableHeight) * fit.scale,
+461:  z: fit.anchor.z + p.z * fit.scale,
+464:/** The seated pose the VR round uses: eye 1.2 m up, looking down at the table's middle. */
+471:    return { fit: q.fit, world: q.cityWorld, stand: q.stand, scale: q.rigScale, calls: q.xrCalls, ipd: window.__MOUTHLIFE_IWER__.ipd, cityId: q.cityId };
+490:  const want = roomToCartridge(s.fit, { x: s.stand.x, y: s.stand.y + SEATED.height, z: s.stand.z });
+504:  check(`${label}: every object drawn in both eyes (none culled)`, s.calls === 2 * previewCalls, `${s.calls} XR calls vs ${previewCalls} preview calls`);
+515:const AUTOPILOT_SRC = readFileSync(join(ROOT, 'scripts/quest/autopilot.mjs'), 'utf8').replace(/^export /gm, '');
+518: * In-page: the autopilot and a driver that sets the emulated controllers every animation frame from
+576:/** The cartridge fields the autopilot reads (zone bounds, playable boxes, helper sites). */
+577:const autopilotCartridge = (page) =>
+578:  page.evaluate(() => window.__MOUTHLIFE_QUEST__.autopilotCartridge());
+622:/** A box on the world panel (fractions u, v) as cartridge points: its four corners. */
+623:function panelPoints(corners, b) {
+633:/** The skyline lights' pixel boxes in the left eye, by zone (a light belongs to the zone its centre's x is in). */
+634:async function skylineBoxes(page, zones) {
+635:  const lights = await q2(page, () => window.__MOUTHLIFE_QUEST__.skylineLights());
+709: * seals, and the zone bar, the goal line and that zone's skyline lights change on screen (the next
+716:  const cart = await autopilotCartridge(page);
+719:  check(`${label}: fresh Toronto run, held, untouched`, h0.held.sim && h0.simSec === 0 && h0.sealed.every((s) => !s), `simSec ${h0.simSec} sealed ${h0.sealed}`);
+722:  const s0 = await q2(page, () => ({ fit: window.__MOUTHLIFE_QUEST__.fit, stand: window.__MOUTHLIFE_QUEST__.stand }));
+724:  const room = cartridgeToRoomPt(s0.fit, { x: aimAt.x, y: h0.probe.y, z: aimAt.z });
+751:  // The stick's forward from the real head pose (not the driver's reading of it), and the panel from
+779:  // A fresh run, swept until the first zone seals.
+787:  const panel0 = await q2(page, () => window.__MOUTHLIFE_QUEST__.panel);
+788:  check(`${label}: goal line before the seal`, panel0.goalEnglish === 'Restore 10 colonies — scrub glowing rings!' && panel0.visible, panel0.goalEnglish);
+789:  const segBoxes = await Promise.all(panel0.boxes.segments.map((b) => eyeBox(page, panelPoints(panel0.corners, b), 2)));
+790:  const goalBox = await eyeBox(page, panelPoints(panel0.corners, panel0.boxes.goal), 2);
+791:  const lights0 = await skylineBoxes(page, zones);
+792:  check(`${label}: the panel and zones 1 and 2's skyline lights are in view`, segBoxes.every((b) => b.inView) && goalBox.inView && lights0[0].length > 0 && lights0[1].length > 0, `lights ${lights0.map((l) => l.length).join('/')}`);
+793:  const beforeSeal = await shoot(page, 'drive-before-seal');
+795:    window.__MOUTHLIFE_QUEST__.holdOn('district:sealed');
+800:  const sealed = await until(async () => (await sim(page)).held.sim, 240000);
+803:  const sealEvents = (await events(page)).filter((e) => e.type === 'district:sealed');
+805:    `${label}: the sweep seals zone 1 (district:sealed)`,
+806:    sealed && sealEvents.length === 1 && sealEvents[0].payload.districtIdx === 0 && h1.sealed[0] && !h1.sealed[1],
+807:    `${h1.simSec.toFixed(1)} s of sim time, ${((Date.now() - driveStart) / 1000).toFixed(0)} s of browser time, from simSec ${fresh.simSec}; sealed ${h1.sealed}`,
+809:  // The panel redraws and the skyline dials ease while the sim stays held.
+812:  const panel1 = await q2(page, () => window.__MOUTHLIFE_QUEST__.panel);
+813:  const afterSeal = await shoot(page, 'drive-after-seal');
+814:  check(`${label}: goal line after the seal`, panel1.goalEnglish === 'Restore 7 colonies — scrub glowing rings!', panel1.goalEnglish);
+815:  check(`${label}: zone bar segment 1 sealed, the others not`, panel1.segments[0].sealed && !panel1.segments[1].sealed && !panel1.segments[2].sealed);
+818:  // Segment 1 after the seal is the seal's gold (#facc15), not the filling teal (#2dd4bf).
+820:  check(`${label}: on screen, zone bar segment 1 is the seal's gold, not teal`, segShare[0] >= 0.5 && segShare[1] <= 0.05, `gold ${(segShare[0] * 100).toFixed(0)}%, teal ${(segShare[1] * 100).toFixed(0)}% of its pixels`);
+825:  const lightsAfter = await q2(page, () => window.__MOUTHLIFE_QUEST__.skylineLights());
+833:  check(`${label}: zone 1's skyline lights at full, zone 2's still low`, zoneLevel(0) > 0.9 && zoneLevel(1) < 0.5, `levels ${zoneLevel(0).toFixed(2)} / ${zoneLevel(1).toFixed(2)}`);
+837:  check(`${label}: on screen, zone 1's skyline lights brighten; zone 2's do not`, mean(light1) >= 40 && mean(light2) <= 12, `mean change ${mean(light1).toFixed(0)} (${light1.length} lights) vs ${mean(light2).toFixed(0)} (${light2.length})`);
+839:  // X: the other Disclose binding, from inside zone 2 (the sealed zone has no plaque left to dye).
+867:/** Room metres from cartridge units through a fit (rig.ts cartridgeToRoom). */
+868:const cartridgeToRoomPt = (fit, p) => ({
+869:  x: (p.x - fit.anchor.x) * fit.metresPerUnit,
+870:  y: fit.tableHeight + (p.y - fit.anchor.y) * fit.metresPerUnit,
+871:  z: (p.z - fit.anchor.z) * fit.metresPerUnit,
+942:  const s = await q2(page, () => ({ fit: window.__MOUTHLIFE_QUEST__.fit, stand: window.__MOUTHLIFE_QUEST__.stand }));
+944:  const room = cartridgeToRoomPt(s.fit, { x, y, z });
+953:  await panelSettled(page);
+956:/** Waits (up to 3 s) until the world panel has finished turning toward the head. */
+957:async function panelSettled(page) {
+959:  await until(async () => !(await q2(page, () => window.__MOUTHLIFE_QUEST__.panel?.turning)), 3000);
+970:  await panelSettled(page);
+1041: * The stick's bearing through the real session: seated south of the table, a push latches north
+1042: * (0, -1); standing at the east side, west (-1, 0). From the east, the world panel turns to face the
+1052:  const fit = await q2(page, () => window.__MOUTHLIFE_QUEST__.fit);
+1053:  const panel0 = await q2(page, () => window.__MOUTHLIFE_QUEST__.panel);
+1055:  const toRoom = (p) => cartridgeToRoomPt(fit, p);
+1056:  const panelRoom = toRoom(centre(panel0.corners));
+1057:  // The east side: just off the table's east edge, level with the board's middle, seated height.
+1058:  const east = { x: fit.table.width / 2 + 0.35, y: SEATED.height, z: 0 };
+1059:  await headAt(page, east, { x: 0, y: fit.tableHeight, z: 0 });
+1063:  // Look at the panel from there and let it turn.
+1064:  await headAt(page, east, panelRoom);
+1065:  await panelSettled(page);
+1066:  const panel = await q2(page, () => window.__MOUTHLIFE_QUEST__.panel);
+1067:  const [tl, tr, , bl] = panel.corners;
+1068:  const c = centre(panel.corners);
+1076:  const goalPts = panelPoints(panel.corners, panel.boxes.goal);
+1079:  const png = await shoot(page, 'panel-east');
+1082:    `${label}: from the east side the panel turns to face the eye, and its goal line reads`,
+1083:    !panel.turning && facing > 0.995 && goalBox.inView && goalPx[1].x - goalPx[0].x >= 120 && spread.spread >= 40 && Math.hypot(u.x, u.z) > 0,
+1087:  const back = await q2(page, () => window.__MOUTHLIFE_QUEST__.panel);
+1094:  check(`${label}: back in the seat, the panel turns back to face it`, backFacing > 0.995, `facing ${backFacing.toFixed(4)}`);
+1345: * The preview with the keyboard (dev and the test build): W drives HYDRA-1 away from the camera
+1346: * (north), D to its right (east); R discloses and Q at an empty meter does nothing; then the panel
+1347: * in German, fitted and not cut.
+1349:async function keyboardRound(page, label) {
+1359:    await page.keyboard.down(key);
+1361:    await page.keyboard.up(key);
+1372:  await page.keyboard.press('KeyR');
+1373:  await page.keyboard.press('KeyQ');
+1379:  // The panel in German: a longer line, fitted to the card, never cut.
+1380:  const en = await q2(page, () => window.__MOUTHLIFE_QUEST__.panel);
+1383:  const de = await q2(page, () => window.__MOUTHLIFE_QUEST__.panel);
+1384:  await shoot(page, 'panel-de');
+1386:    `${label}: the panel in German (a longer line) fits its card`,
+1394: * The published build, no hook: the keyboard drives HYDRA-1 visibly. The preview is dragged to look
+1404:  // Drag down: the orbit pitches up to look at the board from above.
+1495:    await page.keyboard.down(key);
+1497:    await page.keyboard.up(key);
+1540:    const [table, sky] = await measure(page, png, [
+1544:    check(`${label} ${id}: table region drawn, unlike the sky`, table.colours >= 24 && colourDistance(table.mean, sky.mean) >= 60, `${table.colours} colours rgb(${table.mean}); sky rgb(${sky.mean})`);
+1614:  check(`${label}: canvas fits the window resized during the session`, size.width === RESIZED.width && size.height === RESIZED.height, `${size.width}x${size.height}`);
+1670:  // A seated player looking down at the table's middle (the page starts on Toronto).
+1740:    await waitFor(page, () => (window.__MOUTHLIFE_QUEST__?.frames ?? 0) > 10, null, 'keyboard: preview draws');
+1741:    await keyboardRound(page, 'keyboard');
+1742:    checkClean('keyboard', errors, offDevice);
+1767:    await distKeyboardRound(page, 'dist keyboard');
+1768:    checkClean('dist keyboard', errors, offDevice);
+1796:    await waitFor(page, () => (window.__MOUTHLIFE_QUEST__?.frames ?? 0) > 10, null, 'dist-test keyboard: preview draws');
+1797:    await keyboardRound(page, 'dist-test keyboard');
+1798:    checkClean('dist-test keyboard', errors, offDevice);
+
+exec
+/bin/zsh -lc "nl -ba src/engine/sim/WorldSession.ts | sed -n '421,496p;695,822p;1198,1226p'; rg -n 'KNOCKBACK|SWEEP_SPEED' src/config/gameConfig.ts" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+   421	    this.rinseWaveRemaining = Math.max(0, this.rinseWaveRemaining - dt);
+   422	    this.flossBeamRemaining = Math.max(0, this.flossBeamRemaining - dt);
+   423	
+   424	    for (let i = 0; i < this.springCooldowns.length; i++) {
+   425	      this.springCooldowns[i] = Math.max(0, this.springCooldowns[i] - dt);
+   426	    }
+   427	
+   428	    this.chemistry.step(dt);
+   429	    this.scoring.step(dt);
+   430	    this.gumWarnCooldown = Math.max(0, this.gumWarnCooldown - dt);
+   431	    this.fluorapatiteInfusionSec = Math.max(0, this.fluorapatiteInfusionSec - dt);
+   432	    this.epsWarnCooldown = Math.max(0, this.epsWarnCooldown - dt);
+   433	    this.stepStephanClock(dt);
+   434	    this.stepErosionWash(dt);
+   435	
+   436	    // 1. Probe Movement or Capillary Tether-Zip
+   437	    if (this.probeZip) {
+   438	      const zipStep = stepCapillaryZip(this.probeZip, dt);
+   439	      this.probePos = zipStep.pos;
+   440	      this.probeSpeed = PROBE_MOVE_SPEED * 1.8;
+   441	      if (zipStep.done) {
+   442	        this.probeZip = null;
+   443	      }
+   444	    } else {
+   445	      const prevX = this.probePos.x;
+   446	      const prevZ = this.probePos.z;
+   447	
+   448	      const inAcidPool = this.acidPools.some(
+   449	        (p) =>
+   450	          Math.hypot(this.probePos.x - p.pos.x, this.probePos.z - p.pos.z) <= p.radius
+   451	      );
+   452	      const speedMult = inAcidPool ? ACID_POOL_SLOW_MULT : 1.0;
+   453	
+   454	      let mx = input.moveX;
+   455	      let mz = input.moveZ;
+   456	      const mLen = Math.hypot(mx, mz);
+   457	      if (mLen > 1) {
+   458	        mx /= mLen;
+   459	        mz /= mLen;
+   460	      }
+   461	
+   462	      let vx = mx * PROBE_MOVE_SPEED * speedMult;
+   463	      let vz = mz * PROBE_MOVE_SPEED * speedMult;
+   464	
+   465	      if (this.knockbackTimer > 0) {
+   466	        const kRatio = this.knockbackTimer / PROBE_KNOCKBACK_SEC;
+   467	        vx += this.knockbackVel.x * kRatio;
+   468	        vz += this.knockbackVel.z * kRatio;
+   469	        this.knockbackTimer = Math.max(0, this.knockbackTimer - dt);
+   470	      }
+   471	
+   472	      this.probePos = moveCircleWithSlide(
+   473	        this.probePos,
+   474	        { x: vx * dt, z: vz * dt },
+   475	        PROBE_RADIUS,
+   476	        this.cartridge.worldWidth,
+   477	        this.cartridge.worldDepth,
+   478	        this.allCollisionWalls
+   479	      );
+   480	
+   481	      const movedDist = Math.hypot(this.probePos.x - prevX, this.probePos.z - prevZ);
+   482	      this.probeSpeed = dt > 0 ? movedDist / dt : 0;
+   483	
+   484	      if (mLen > 0.08) {
+   485	        this.probeFacingRad = Math.atan2(mz, mx);
+   486	      } else if (input.aimWorldPos) {
+   487	        const adx = input.aimWorldPos.x - this.probePos.x;
+   488	        const adz = input.aimWorldPos.z - this.probePos.z;
+   489	        if (Math.hypot(adx, adz) > 0.25) {
+   490	          this.probeFacingRad = Math.atan2(adz, adx);
+   491	        }
+   492	      }
+   493	    }
+   494	
+   495	    this.probeY = sampleTerrainHeight(this.cartridge, this.probePos.x, this.probePos.z);
+   496	
+   695	    }
+   696	  }
+   697	
+   698	  private fireFlossActuator(aimWorldPos: Vec2 | null): void {
+   699	    this.flossCooldown = FLOSS_COOLDOWN_SEC;
+   700	
+   701	    const travelDir: Vec2 = { x: Math.cos(this.probeFacingRad), z: Math.sin(this.probeFacingRad) };
+   702	    let aimDir: Vec2;
+   703	    if (aimWorldPos) {
+   704	      const dx = aimWorldPos.x - this.probePos.x;
+   705	      const dz = aimWorldPos.z - this.probePos.z;
+   706	      const len = Math.hypot(dx, dz);
+   707	      aimDir =
+   708	        len > 0.15
+   709	          ? { x: dx / len, z: dz / len }
+   710	          : { x: Math.cos(this.probeFacingRad), z: Math.sin(this.probeFacingRad) };
+   711	    } else {
+   712	      // Smart auto-aim fallback for quick-tap mobile play: find nearest alley mouth or sucrose crystal within 4.2u
+   713	      aimDir = this.findSmartFlossDirection();
+   714	    }
+   715	
+   716	    this.probeFacingRad = Math.atan2(aimDir.z, aimDir.x);
+   717	
+   718	    let zipCandidate = tryStartCapillaryZip(
+   719	      this.probePos,
+   720	      aimDir,
+   721	      this.cartridge.interdentalAlleys,
+   722	      this.cartridge.wallBoxes,
+   723	      FLOSS_ZIP_ASSIST_ANGLE_RAD,
+   724	      FLOSS_ZIP_ASSIST_ENTRY_DIST
+   725	    );
+   726	    // A parked cursor must not veto a zip the player is walking into with the keyboard:
+   727	    // fall back to the travel heading when the cursor aim misses every mouth.
+   728	    if (!zipCandidate && aimWorldPos) {
+   729	      zipCandidate = tryStartCapillaryZip(
+   730	        this.probePos,
+   731	        travelDir,
+   732	        this.cartridge.interdentalAlleys,
+   733	        this.cartridge.wallBoxes,
+   734	        FLOSS_ZIP_ASSIST_ANGLE_RAD,
+   735	        FLOSS_ZIP_ASSIST_ENTRY_DIST
+   736	      );
+   737	      if (zipCandidate) aimDir = travelDir;
+   738	    }
+   739	
+   740	    // Wall-sliding (North/South along a divider) or steep diagonal approaches into a narrow alley
+   741	    // mouth should still zip when HYDRA-1 is inside FLOSS_ZIP_ASSIST_ENTRY_DIST, unless the player
+   742	    // is explicitly aiming at an intact sucrose crystal or bridge in another direction.
+   743	    if (!zipCandidate) {
+   744	      const nearMouth = findNearestZipMouth(
+   745	        this.probePos,
+   746	        this.cartridge.interdentalAlleys,
+   747	        this.cartridge.wallBoxes,
+   748	        FLOSS_ZIP_ASSIST_ENTRY_DIST
+   749	      );
+   750	      if (nearMouth) {
+   751	        const rayEndX = this.probePos.x + aimDir.x * FLOSS_LENGTH;
+   752	        const rayEndZ = this.probePos.z + aimDir.z * FLOSS_LENGTH;
+   753	        const aimingAtOtherTarget =
+   754	          Boolean(aimWorldPos) &&
+   755	          (this.sucroseCrystals.some(
+   756	            (c) =>
+   757	              c.intact &&
+   758	              distancePointToSegmentSq2D(
+   759	                c.pos.x,
+   760	                c.pos.z,
+   761	                this.probePos.x,
+   762	                this.probePos.z,
+   763	                rayEndX,
+   764	                rayEndZ
+   765	              ) <= 0.85
+   766	          ) ||
+   767	            this.bridges.some(
+   768	              (b) =>
+   769	                b.intact &&
+   770	                (segmentsIntersect2D(this.probePos, { x: rayEndX, z: rayEndZ }, b.a, b.b) ||
+   771	                  distancePointToSegmentSq2D(
+   772	                    (b.a.x + b.b.x) * 0.5,
+   773	                    (b.a.z + b.b.z) * 0.5,
+   774	                    this.probePos.x,
+   775	                    this.probePos.z,
+   776	                    rayEndX,
+   777	                    rayEndZ
+   778	                  ) <= 0.65)
+   779	            ));
+   780	        if (!aimingAtOtherTarget) {
+   781	          const vx = nearMouth.exit.x - nearMouth.entry.x;
+   782	          const vz = nearMouth.exit.z - nearMouth.entry.z;
+   783	          const vLen = Math.hypot(vx, vz);
+   784	          if (vLen > 1e-4) {
+   785	            const alleyDir = { x: vx / vLen, z: vz / vLen };
+   786	            zipCandidate = tryStartCapillaryZip(
+   787	              this.probePos,
+   788	              alleyDir,
+   789	              this.cartridge.interdentalAlleys,
+   790	              this.cartridge.wallBoxes,
+   791	              FLOSS_ZIP_ASSIST_ANGLE_RAD,
+   792	              FLOSS_ZIP_ASSIST_ENTRY_DIST
+   793	            );
+   794	            if (zipCandidate) {
+   795	              aimDir = alleyDir;
+   796	              this.probeFacingRad = Math.atan2(aimDir.z, aimDir.x);
+   797	            }
+   798	          }
+   799	        }
+   800	      }
+   801	    }
+   802	
+   803	    const segStart = { x: this.probePos.x, z: this.probePos.z };
+   804	    const segEnd = zipCandidate
+   805	      ? { x: zipCandidate.zip.to.x, z: zipCandidate.zip.to.z }
+   806	      : {
+   807	          x: this.probePos.x + aimDir.x * FLOSS_LENGTH,
+   808	          z: this.probePos.z + aimDir.z * FLOSS_LENGTH,
+   809	        };
+   810	
+   811	    const baseHalfW = this.hasPtfeFlossUpgrade
+   812	      ? FLOSS_PTFE_HALF_WIDTH
+   813	      : FLOSS_BASE_HALF_WIDTH;
+   814	    const effectiveHalfW = zipCandidate
+   815	      ? Math.max(baseHalfW, zipCandidate.alley.width * 0.55)
+   816	      : baseHalfW;
+   817	
+   818	    const gridRes = this.grid.applyFlossSegment(
+   819	      segStart.x,
+   820	      segStart.z,
+   821	      segEnd.x,
+   822	      segEnd.z,
+  1198	        }
+  1199	      }
+  1200	
+  1201	      // Playful Slime-Boing bump against HYDRA-1 (zero HP bar!)
+  1202	      const dx = this.probePos.x - m.pos.x;
+  1203	      const dz = this.probePos.z - m.pos.z;
+  1204	      const dist = Math.hypot(dx, dz);
+  1205	      if (dist < PROBE_RADIUS + 0.45 && dist > 0.01 && this.knockbackTimer <= 0) {
+  1206	        this.knockbackTimer = PROBE_KNOCKBACK_SEC;
+  1207	        this.bus.emit('mutans:bumped', { pos: { x: m.pos.x, z: m.pos.z } });
+  1208	        this.knockbackVel = {
+  1209	          x: (dx / dist) * 8.5,
+  1210	          z: (dz / dist) * 8.5,
+  1211	        };
+  1212	        m.vel.x = -(dx / dist) * MUTANS_MOVE_SPEED;
+  1213	        m.vel.z = -(dz / dist) * MUTANS_MOVE_SPEED;
+  1214	      }
+  1215	    }
+  1216	
+  1217	    // Acid pools lifetime
+  1218	    for (let i = this.acidPools.length - 1; i >= 0; i--) {
+  1219	      this.acidPools[i].remainingSec -= dt;
+  1220	      if (this.acidPools[i].remainingSec <= 0) {
+  1221	        this.acidPools.splice(i, 1);
+  1222	      }
+  1223	    }
+  1224	  }
+  1225	
+  1226	  private evaluateSitesAndDistricts(): void {
+9:export const PROBE_SWEEP_SPEED_THRESHOLD = 1.5;
+105:export const PROBE_KNOCKBACK_SEC = 0.25;
+
+exec
+/bin/zsh -lc "rg -n 'interpol|probe|alpha|tick|aimOnBoard|headInCartridge|RigPose|visibility' src/quest/{main.ts,stage/QuestStage.ts,loop.ts,input/aim.ts}; rg -n 'mip|font|width|line|anisot' src/quest/panel/WorldPanel.ts | head -75; rg -n 'spawn|Spawn|hill' src/worlds/{stationAurora,toronto}Cartridge.ts |head -55" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+src/quest/loop.ts:2:// `document.visibilitychange`, neither of which runs inside an immersive session, so the Quest keeps
+src/quest/loop.ts:4:// while presenting, window rAF's in the preview). Same numbers as ClockController.tickFrame: a 1/60 s
+src/quest/loop.ts:19:  alpha: number;
+src/quest/loop.ts:38:    if (this.paused) return { steps: 0, alpha: 0, frameDt: 0 };
+src/quest/loop.ts:50:    // The loop above leaves less than one step behind, so alpha < 1; the clamp guards rounding.
+src/quest/loop.ts:51:    const alpha = Math.min(Math.max(this.accumulatorSec / QUEST_FIXED_DT, 0), 1 - 1e-9);
+src/quest/loop.ts:52:    return { steps, alpha, frameDt };
+src/quest/input/aim.ts:44:export function headInCartridge(rigWorld: Mat4, viewerPose: Mat4): Vec3 {
+src/quest/input/aim.ts:69: * web game aims at the plane through the probe), if that is on the board (0..width, 0..depth); null
+src/quest/input/aim.ts:72:export function aimOnBoard(rigWorld: Mat4, targetRayPose: Mat4, planeY: number, world: { width: number; depth: number }): Vec2 | null {
+src/quest/stage/QuestStage.ts:16://   shadows off) and updateOralLighting (1040-1060): HYDRA-1's headlamp from the probe (Q2), with the
+src/quest/stage/QuestStage.ts:288:        x: session.probePos.x + Math.cos(session.probeFacingRad) * 0.9,
+src/quest/stage/QuestStage.ts:289:        z: session.probePos.z + Math.sin(session.probeFacingRad) * 0.9,
+src/quest/stage/QuestStage.ts:327:    const lamp = headlampFor(session.probePos, session.probeY, session.probeFacingRad);
+src/quest/main.ts:14:import { aimOnBoard, headInCartridge } from './input/aim';
+src/quest/main.ts:21:import { applyRigPose, cartridgeToRoom, fitTable, previewFraming, standFor, type RigFit, type Vec3 } from './rig';
+src/quest/main.ts:92:  /** The bearing latched for the stick, the last command a sim step took, the aim, and presses the sim took. */
+src/quest/main.ts:135:  probe: { x: number; y: number; z: number; facing: number };
+src/quest/main.ts:224:    // alpha: true so passthrough can clear to transparent; the preview clears opaque.
+src/quest/main.ts:225:    return new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+src/quest/main.ts:296:  if (fit) applyRigPose(rig, room, fit, stand);
+src/quest/main.ts:408:    started.addEventListener('visibilitychange', () => clock.setPaused(started.visibilityState !== 'visible'));
+src/quest/main.ts:523:  if (viewer) out.head = headInCartridge(rigWorld, viewer.transform.matrix);
+src/quest/main.ts:532:        out.aim = aimOnBoard(rigWorld, pose.transform.matrix, city.session.probeY, { width: c.worldWidth, depth: c.worldDepth });
+src/quest/main.ts:565:  let alpha = 1;
+src/quest/main.ts:600:      alpha = lf.alpha;
+src/quest/main.ts:602:        if (held.sim) alpha = 1;
+src/quest/main.ts:616:  if (city) city.session.beginRenderInterpolation(alpha);
+src/quest/main.ts:841:        probe: { x: s.probePos.x, y: s.probeY, z: s.probePos.z, facing: s.probeFacingRad },
+src/quest/main.ts:842:        zipping: s.probeZip !== null,
+src/quest/main.ts:993:        probePos: { x: number; z: number };
+src/quest/main.ts:994:        probeY: number;
+src/quest/main.ts:995:        probeFacingRad: number;
+src/quest/main.ts:1000:      s.probePos = { x, z };
+src/quest/main.ts:1001:      s.probeY = sampleTerrainHeight(city.cartridge, x, z);
+src/quest/main.ts:1002:      s.probeFacingRad = facingRad;
+src/quest/main.ts:1005:      s.prevProbeY = s.probeY;
+src/quest/main.ts:1011:      const m = findNearestZipMouth(city.session.probePos, c.interdentalAlleys, c.wallBoxes, FLOSS_ZIP_ASSIST_ENTRY_DIST);
+1:// The world panel: the zone bar and the goal line on a canvas texture, standing just beyond the far
+2:// edge of the table, above the skyline, turned about y to face the player wherever they stand. It lives in the room frame (metres, a child
+9:export const PANEL = { width: 0.8, height: 0.2, px: 1024, py: 256 } as const;
+31: * above the skyline's top (or the table top, for a city with no skyline), so the city never hides it.
+33:export function panelPlacement(table: { depth: number; height: number }, skylineTopY: number | null): PanelPlacement {
+34:  const foot = Math.max(table.height + 0.12, (skylineTopY ?? table.height) + 0.04);
+66:  /** How the goal line was fitted the last time it was drawn. */
+67:  fit: TextFit = { fontPx: 0, lines: [] };
+72:    this.canvas.width = PANEL.px;
+77:    this.texture.anisotropy = 4;
+79:    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(PANEL.width, PANEL.height), material);
+121:    const key = JSON.stringify([model.goal, model.segments.map((s) => [Math.round(s.fill * 100), s.sealed, s.here, s.width.toFixed(3)])]);
+135:    g.lineWidth = 4;
+144:      const w = usable * seg.width;
+157:        // A drawn check mark (no font needed).
+159:        g.lineWidth = 9;
+160:        g.lineCap = 'round';
+161:        g.lineJoin = 'round';
+166:        g.lineTo(cx - 6, cy + 15);
+167:        g.lineTo(cx + 22, cy - 15);
+172:        g.lineWidth = 5;
+179:    // The goal line, fitted to the card (shrunk, then on two lines; never cut).
+181:      g.font = `600 ${px}px ${FONT}`;
+182:      return g.measureText(text).width;
+185:    g.font = `600 ${this.fit.fontPx}px ${FONT}`;
+188:    g.textBaseline = 'middle';
+189:    const lineH = this.fit.fontPx * 1.2;
+190:    const top = TEXT.y + TEXT.h / 2 - (lineH * (this.fit.lines.length - 1)) / 2;
+191:    this.fit.lines.forEach((line, i) => g.fillText(line, PANEL.px / 2, top + i * lineH));
+194:  /** Where the zone bar's segments and the goal line sit, as fractions of the panel (for the test hook). */
+200:      const w = usable * seg.width;
+208:  /** The goal line's drawn width at its fitted size (widest line), pixels. */
+210:    this.g.font = `600 ${this.fit.fontPx}px ${FONT}`;
+211:    return Math.max(0, ...this.fit.lines.map((l) => this.g.measureText(l).width));
+233: * The goal line as the panel draws it: the shared lines' ✨ (a four-point sparkle in most emoji fonts)
+rg: src/worlds/stationAuroraCartridge.ts: No such file or directory (os error 2)
+rg: src/worlds/torontoCartridge.ts: No such file or directory (os error 2)
+
+exec
+/bin/zsh -lc "rg -n 'startPose|probeStart|terrainHills|5\\.5|2\\.3' src/worlds; nl -ba src/quest/main.ts | sed -n '357,417p;555,647p'; rg -n 'reducedMotion|matchMedia|fog|probeMesh|hydra' src/quest/{stage/*.ts,main.ts}" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+src/worlds/fluorapatiteCoastCartridge.ts:7: * that 1 ppm fluoride converts outer Hydroxyapatite (critical pH 5.5) into acid-resistant
+src/worlds/fluorapatiteCoastCartridge.ts:130:    { id: 'accra_d2_3', pos: { x: 55.5, z: 23.5 }, districtIdx: 2 },
+src/worlds/neonAcidClockCartridge.ts:7: * plunges below the critical pH 5.5 line — brushing is acid-shielded until Salivary springs,
+src/worlds/neonAcidClockCartridge.ts:99:    { cx: 26.0, cz: 8.6, radius: 5.5, height: 1.5 },
+src/worlds/neonAcidClockCartridge.ts:100:    { cx: 26.0, cz: 21.4, radius: 5.5, height: 1.5 },
+src/worlds/neonAcidClockCartridge.ts:101:    { cx: 38.0, cz: 8.6, radius: 5.5, height: 1.5 },
+src/worlds/neonAcidClockCartridge.ts:102:    { cx: 38.0, cz: 21.4, radius: 5.5, height: 1.5 },
+src/worlds/neonAcidClockCartridge.ts:112:    { id: 'tokyo_d1_1', pos: { x: 25.5, z: 8.5 }, districtIdx: 1 },
+src/worlds/neonAcidClockCartridge.ts:138:    { x: 5.5, z: 10.0 },
+src/worlds/plaqueCityCartridge.ts:88:    { cx: 26.2, cz: 9.0, radius: 5.5, height: 1.6 },
+src/worlds/plaqueCityCartridge.ts:89:    { cx: 26.2, cz: 23.0, radius: 5.5, height: 1.6 },
+src/worlds/plaqueCityCartridge.ts:90:    { cx: 37.8, cz: 9.0, radius: 5.5, height: 1.6 },
+src/worlds/plaqueCityCartridge.ts:91:    { cx: 37.8, cz: 23.0, radius: 5.5, height: 1.6 },
+src/worlds/crescentSulcusCartridge.ts:135:    { id: 'beignet_s2', pos: { x: 36.5, z: 15.5 }, districtIdx: 1 },
+src/worlds/orbitalBiofilmDomeCartridge.ts:77:      endpointB: { x: 32.0, z: 12.39 },
+src/worlds/orbitalBiofilmDomeCartridge.ts:97:    { id: 'dome_cupola_d0', cx: 15.5, cz: 16.0, radius: 3.1, initialDensity: 0.86 },
+src/worlds/orbitalBiofilmDomeCartridge.ts:114:    { cx: 58.0, cz: 16.0, radius: 5.5, height: 2.3 },
+src/worlds/orbitalBiofilmDomeCartridge.ts:118:    { id: 'aurora_d0_2', pos: { x: 15.5, z: 16.0 }, districtIdx: 0 },
+   357	// The browser can take the GPU away (memory pressure, a driver reset). three.js stops drawing and
+   358	// rebuilds on restore; the page says what is happening and the loop carries on afterwards.
+   359	canvas.addEventListener('webglcontextlost', () => {
+   360	  if (state.contextLost) return;
+   361	  state.statusBeforeLoss = statusLine.textContent ?? '';
+   362	  statusLine.textContent = GRAPHICS_PAUSED;
+   363	  state.contextLost = true;
+   364	});
+   365	canvas.addEventListener('webglcontextrestored', () => {
+   366	  if (!state.contextLost) return;
+   367	  state.contextLost = false;
+   368	  // Re-upload the plaque grid and the entity textures, as SceneManager does on restore (414-418).
+   369	  stage.city?.enamel.markTextureNeedsUpdate();
+   370	  stage.entities.markTexturesNeedsUpdate();
+   371	  setStatus(state.statusBeforeLoss);
+   372	});
+   373	
+   374	function refreshButtons(): void {
+   375	  const model = buttonModel(state.support, state.mode, state.starting);
+   376	  for (const [button, s] of [
+   377	    [vrButton, model.vr],
+   378	    [arButton, model.ar],
+   379	  ] as const) {
+   380	    button.hidden = !s.visible;
+   381	    button.disabled = !s.enabled;
+   382	    button.textContent = s.label;
+   383	  }
+   384	}
+   385	
+   386	/** Passthrough shows the room: no sky, transparent clear. The made world returns afterwards. */
+   387	function applyLook(mode: QuestMode | null): void {
+   388	  const passthrough = mode === 'immersive-ar';
+   389	  world.sky.visible = !passthrough;
+   390	  renderer.setClearColor(PREVIEW_CLEAR, passthrough ? 0 : 1);
+   391	}
+   392	
+   393	async function startSession(mode: QuestMode): Promise<void> {
+   394	  const xr = navigator.xr;
+   395	  if (!xr || state.starting || state.mode) return;
+   396	  state.starting = true;
+   397	  state.lastError = null;
+   398	  refreshButtons();
+   399	  setStatus(mode === 'immersive-vr' ? 'Starting VR…' : 'Starting passthrough…');
+   400	  let session: XRSession | null = null;
+   401	  try {
+   402	    // Requested straight from the click, so the browser sees the user gesture.
+   403	    session = await xr.requestSession(mode, sessionInit());
+   404	    // From here on an 'end' event always follows, and onSessionEnd tidies up.
+   405	    session.addEventListener('end', onSessionEnd, { once: true });
+   406	    // The headset's system menu or taking it off: the run pauses, and picks up with no time jump.
+   407	    const started = session;
+   408	    started.addEventListener('visibilitychange', () => clock.setPaused(started.visibilityState !== 'visible'));
+   409	    state.mode = mode;
+   410	    // The XR frame's clock replaces window rAF's: count from zero, holding nothing.
+   411	    clock.restart();
+   412	    const space = referenceSpaceFor(session.enabledFeatures);
+   413	    renderer.xr.setReferenceSpaceType(space.type);
+   414	    rigHeight = space.rigHeight;
+   415	    applyRig();
+   416	    applyLook(mode);
+   417	    await renderer.xr.setSession(session);
+   555	  const camera = presenting ? xrCamera : previewCamera;
+   556	  // Test hooks only (each `if (TEST_HOOKS)` statement is dropped from the shipping build).
+   557	  let simHeld = false;
+   558	  if (TEST_HOOKS) {
+   559	    simHeld = held.sim;
+   560	    if (held.throwFrame) {
+   561	      held.throwFrame = false;
+   562	      throw new Error('A test frame that throws');
+   563	    }
+   564	  }
+   565	  let alpha = 1;
+   566	  if (city && fit) {
+   567	    const { session } = city;
+   568	    const c = city.boardBox;
+   569	    boardCentre.set((c.min.x + c.max.x) / 2, (c.min.y + c.max.y) / 2, (c.min.z + c.max.z) / 2);
+   570	    // Input: the controllers in a session, the keyboard always (the preview's, or a desk's beside IWER).
+   571	    const pads = presenting ? readControllers(frame, renderer.xr.getReferenceSpace(), city) : { left: null, right: null, head: null, aim: null };
+   572	    // In the preview, forward is the preview camera's bearing to the board.
+   573	    const head = presenting ? pads.head : toVec(previewCamera.getWorldPosition(eye));
+   574	    clock.sample({ left: pads.left, right: pads.right, keys: keyboard.levels(), head, boardCentre, aim: pads.aim });
+   575	    if (!simHeld) {
+   576	      const lf = clock.frame(timeMs, (dt, take) => {
+   577	        // A step after the one that emitted a held-for event waits (test builds hold the sim on it).
+   578	        if (TEST_HOOKS) {
+   579	          if (held.sim) return;
+   580	        }
+   581	        const cmd = take();
+   582	        if (TEST_HOOKS) {
+   583	          lastCommand = cmd;
+   584	          if (cmd.fireFlossRequested) taken.floss++;
+   585	          if (cmd.fireRinseRequested) taken.surge++;
+   586	          if (cmd.fireDiscloseRequested) taken.scan++;
+   587	        }
+   588	        let seen = 0;
+   589	        if (TEST_HOOKS) seen = run.eventCount;
+   590	        session.step(dt, cmd);
+   591	        if (TEST_HOOKS) {
+   592	          stepsTaken++;
+   593	          const fresh = run.eventCount - seen;
+   594	          if (held.on && fresh > 0 && run.events.slice(-fresh).some((e) => e.type === held.on)) {
+   595	            held.on = null;
+   596	            held.sim = held.visuals = true;
+   597	          }
+   598	        }
+   599	      });
+   600	      alpha = lf.alpha;
+   601	      if (TEST_HOOKS) {
+   602	        if (held.sim) alpha = 1;
+   603	        frameLog.push({ xrFrame: state.xrFrames, steps: lf.steps, paused: clock.isPaused });
+   604	        if (frameLog.length > 240) frameLog.shift();
+   605	      }
+   606	    }
+   607	  }
+   608	  let visualsHeld = false;
+   609	  if (TEST_HOOKS) {
+   610	    simHeld = held.sim;
+   611	    visualsHeld = held.visuals;
+   612	  }
+   613	  if (!visualsHeld) renderNowSec = timeMs / 1000;
+   614	  const frameDt = visualsHeld ? 0 : rawDt;
+   615	  panelClock += rawDt;
+   616	  if (city) city.session.beginRenderInterpolation(alpha);
+   617	  try {
+   618	    if (city && fit) {
+   619	      if (panelClock >= PANEL_REFRESH_SEC) {
+   620	        panelClock = 0;
+   621	        panel.show(panelModel(city.session, city.mode, t));
+   622	      }
+   623	      // The XR camera holds last frame's head pose; a frame late is well inside the depth cue's margin.
+   624	      camera.getWorldPosition(eye);
+   625	      // The panel turns to face the player (room frame), wherever they stand round the table.
+   626	      panel.faceToward(room.worldToLocal(headInRoom.copy(eye)), rawDt);
+   627	      stage.update({
+   628	        nowSec: renderNowSec,
+   629	        frameDt,
+   630	        eye,
+   631	        metresPerUnit: fit.metresPerUnit,
+   632	        reducedMotion: reducedMotionQuery.matches,
+   633	        scrubbing: city.session.isRunning() && !simHeld && input.scrubHeld,
+   634	      });
+   635	      if (TEST_HOOKS) {
+   636	        if (held.hideFloss) (stage.entities as unknown as { flossMesh: THREE.Object3D }).flossMesh.visible = false;
+   637	      }
+   638	    }
+   639	    if (presenting) {
+   640	      state.xrFrames++;
+   641	      renderer.render(scene, xrCamera);
+   642	      state.xrViews = renderer.xr.getCamera().cameras.length;
+   643	      counts.xr = renderer.info.render.calls;
+   644	    } else {
+   645	      if (!state.contextLost) state.frames++; // frames counts pictures actually drawn
+   646	      renderer.render(scene, previewCamera);
+   647	      counts.preview = renderer.info.render.calls;
+src/quest/main.ts:508:const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+src/quest/main.ts:632:        reducedMotion: reducedMotionQuery.matches,
+src/quest/stage/tableLook.ts:4:// game's fog would swallow the whole city. Everything here is in cartridge units.
+src/quest/stage/tableLook.ts:16: * `uDepthCue` for an eye at `eye` (cartridge units): the fog starts beyond the farthest corner of the
+src/quest/stage/QuestStage.ts:64:  reducedMotion: boolean;
+src/quest/stage/QuestStage.ts:273:    city.skyline.update(frameDt, nowSec, session, frame.reducedMotion);
+src/quest/stage/QuestStage.ts:310:    this.syncDistrictSeals(nowSec, frame.reducedMotion);
+src/quest/stage/QuestStage.ts:320:      reducedMotion: frame.reducedMotion,
+src/quest/stage/QuestStage.ts:328:    const motionTime = frame.reducedMotion ? 0 : nowSec;
+src/quest/stage/QuestStage.ts:338:  private syncDistrictSeals(nowSec: number, reducedMotion: boolean): void {
+src/quest/stage/QuestStage.ts:346:        ages[i] = reducedMotion ? 99 : Math.max(0, nowSec - this.sealStartSec[i]);
+
+exec
+/bin/zsh -lc "rg -n 'Q3|branch|review' docs/quest-plan.md |tail -22; rg -n 'beginRenderInterpolation|endRenderInterpolation|prevProbe|probeZip = zip|floss:sliced' src/engine/sim/WorldSession.ts; nl -ba scripts/quest/smoke.mjs | sed -n '118,143p;523,566p'; nl -ba src/quest/run.ts|tail -120; rg -n 'Q3|allowedFiles|dist-quest' vite* scripts/quest/allowedFiles.mjs" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+3:Status, 5 December 2026: **design final; reviewed by Astra and Fable (both agree with changes, folded into §3 and §4); coding starts at Q0.** Branch `quest`, cut
+99:Revised after the pre-code reviews by Astra and Fable (both: agree with changes), 5 December.
+143:  throwaway. The Quest copy names its source lines; if the web route wins at Q5, a reviewed shared
+183:  recovers; Q2 tests real `XRInputSource.gamepad` reads; Q3 tests `visibilitychange`.
+212:Each slice: acceptance checks written first, pre-code review, a separate coder, a Sonnet review of
+218:| Q0 | **Quest build skeleton.** §3.2 isolation; `quest.html`, `src/quest/main.ts`, `dev:quest` / `build:quest`, `public-quest/`, `dist-quest/` ignored; WebGL2 renderer with XR enabled; Enter VR / passthrough buttons only where supported; desktop preview camera otherwise; IWER in dev and the browser script only. | desk | `tsc` clean; all existing tests pass; import-walk guard; `dist/` file list unchanged and `dist-quest/` has no web `sw.js`, manifest or IWER; browser script: preview loads with no errors, an emulated session starts, renders, ends and the preview recovers. |
+219:| Q1 | **Made world, rig and tabletop city.** Sky, table, XR lighting; any cartridge at identity with the rig fitted from its extents (Pulp Rescue's 32×32 board under Toronto's 64-wide skyline; a city with no art falls back cleanly); the Quest stage presenter (plaque visible); city picker in the preview. | desk | Unit tests: rig fit for all six cartridges plus a synthetic future one; table point → grid cell. Browser script: each city renders with plaque visible, no errors; front, oblique and rear views checked; the city is not fogged or flat from the seated view (the Quest presenter sets its own `uDepthCue` and `uHeadlamp` for the giant-scale rig). |
+220:| Q2 | **Driving.** Fixed-step loop; §3.4 input (gamepad, keyboard in preview); scrub, Floss Zip, rinse, Disclose, Surge; HYDRA-1 and entities; zone bar and goal line as a world panel; Quest save keys; `mission:complete` handling. | desk | Unit tests for §3.4 (rotated table, opposite sides, looking down, latch/consume, source loss) and the loop. Browser script with IWER: drive Toronto to a seal through emulated gamepad input, observing `district:sealed` and the visible zone, skyline and goal change; scrubbing one patch cleans that patch. |
+221:| Q3 | **Session life.** Recenter, exit, pause on XR `visibilitychange`, no time jump on return, audio follows, VR ↔ passthrough switch keeps the run. | desk, then headset | Unit tests; IWER `visibilitychange`; a refused second session request (VR ↔ passthrough needs a fresh gesture) leaves the run paused, not lost; on headset: enter, exit, re-enter twice. |
+222:| Q4 | **Headset day 1–2** (owner unboxes the Quest). HTTPS preview in the Quest browser; table height and scale; frame times on Quest 3 (`updateTargetFrameRate(72)` checked); storage behaviour (eviction, reinstall) checked early because the save depends on it. | headset | Run log. |
+225:| Q7 | **Practice**: brush and floss pick, See inside (temporary per-surface contact data), Free modes, Practice Ritual, badges. Mirror convention stated (the wearer's upper right is on their right, as in the coach); hand motion maps so a short real stroke is a short stroke on the model; rinse a separate exercise; a dental reviewer checks the animations. | desk + headset | Coach timing reused unchanged (test); practice never writes brushing records (test). |
+230:**Engine branch at Q5.** Q6 to Q10 as written assume the web route wins. If Unity wins, a Unity
+233:goes through the same review before Q6 starts.
+252:| Extracting the finale camera disturbs the shipping editions | Q8 is a shared change with the full review protocol and both editions' finale tests |
+115:  // Pose at the start of the latest sim step, for drawing between steps (see beginRenderInterpolation).
+116:  private prevProbeX = 8;
+117:  private prevProbeZ = 16;
+118:  private prevProbeY = 1.0;
+210:    this.prevProbeX = this.probePos.x;
+211:    this.prevProbeZ = this.probePos.z;
+212:    this.prevProbeY = this.probeY;
+378:   * endRenderInterpolation(); the simulation itself never sees the blended pose.
+380:  beginRenderInterpolation(alpha: number): void {
+386:      this.prevProbeX = this.probePos.x;
+387:      this.prevProbeZ = this.probePos.z;
+388:      this.prevProbeY = this.probeY;
+391:    const dx = this.probePos.x - this.prevProbeX;
+392:    const dz = this.probePos.z - this.prevProbeZ;
+398:    this.probePos = { x: this.prevProbeX + dx * a, z: this.prevProbeZ + dz * a };
+399:    this.probeY = this.prevProbeY + (this.probeY - this.prevProbeY) * a;
+402:  endRenderInterpolation(): void {
+411:    this.prevProbeX = this.probePos.x;
+412:    this.prevProbeZ = this.probePos.z;
+413:    this.prevProbeY = this.probeY;
+892:      this.probeZip = zipCandidate.zip;
+917:    this.bus.emit('floss:sliced', {
+   118	}
+   119	
+   120	/** In-page: an emulated Quest 3 from the IWER UMD build, installed before the app's script runs. */
+   121	function INSTALL_IWER() {
+   122	  const device = new window.IWER.XRDevice(window.IWER.metaQuest3);
+   123	  device.installRuntime({ forceInstall: true });
+   124	  device.position.set(0, 1.6, 0);
+   125	  window.__MOUTHLIFE_IWER__ = device;
+   126	}
+   127	
+   128	/** Opens a page that records every console error, page error and off-device request. */
+   129	async function openPage(browser, url, { injectIwer = false, still = false } = {}) {
+   130	  // `still`: Reduce Motion, so the skyline rests and the shaders' motion clock stops (pictures repeat).
+   131	  const ctx = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, serviceWorkers: 'block', reducedMotion: still ? 'reduce' : 'no-preference' });
+   132	  const page = await ctx.newPage();
+   133	  if (injectIwer) {
+   134	    await page.addInitScript({ path: IWER_UMD });
+   135	    await page.addInitScript(INSTALL_IWER);
+   136	  }
+   137	  const errors = [];
+   138	  const offDevice = [];
+   139	  page.on('console', (m) => {
+   140	    // WebGL reports a failed draw (a shader or texture mismatch) as a warning, not an error.
+   141	    if (m.type() === 'error' || /GL_INVALID|WebGL:/.test(m.text())) errors.push(`console: ${m.text()}`);
+   142	  });
+   143	  page.on('pageerror', (e) => errors.push(`page: ${e.message}`));
+   523	  return `(() => {
+   524	    ${AUTOPILOT_SRC}
+   525	    const q = () => window.__MOUTHLIFE_QUEST__;
+   526	    const dev = () => window.__MOUTHLIFE_IWER__;
+   527	    const clamp = (v) => Math.max(-1, Math.min(1, v));
+   528	    let job = null;
+   529	    const set = (x, y, scrub) => {
+   530	      dev().controllers.left.updateAxes('thumbstick', clamp(x), clamp(y));
+   531	      dev().controllers.right.updateButtonValue('trigger', scrub ? 1 : 0);
+   532	    };
+   533	    const tick = () => {
+   534	      if (job) {
+   535	        const s = q().sim;
+   536	        const forward = q().input.latchedForward ?? { x: 0, z: -1 };
+   537	        let stick = { x: 0, y: 0 };
+   538	        if (s && s.running && !s.held.sim && !s.zipping) {
+   539	          if (job.kind === 'goto') {
+   540	            const d = Math.hypot(job.target.x - s.probe.x, job.target.z - s.probe.z);
+   541	            if (d < job.reach) job.arrived = true;
+   542	            else {
+   543	              // Ease off near the point (past the 0.18 dead zone), so HYDRA-1 stops on it.
+   544	              const k = 0.2 + 0.8 * Math.min(1, d / 1.4);
+   545	              const full = stickToward(s.probe, job.target, forward);
+   546	              stick = { x: full.x * k, y: full.y * k };
+   547	            }
+   548	          } else {
+   549	            stick = job.sweeper.stick(s.probe, forward);
+   550	          }
+   551	        }
+   552	        set(stick.x, stick.y, job.scrub);
+   553	      }
+   554	      requestAnimationFrame(tick);
+   555	    };
+   556	    requestAnimationFrame(tick);
+   557	    window.__questDriver = {
+   558	      goto(target, { scrub = false, reach = 0.3 } = {}) {
+   559	        job = { kind: 'goto', target, scrub, reach, arrived: false };
+   560	      },
+   561	      sweep(cartridge, zone, { scrub = true } = {}) {
+   562	        const grid = () => q().densityGrid();
+   563	        job = { kind: 'sweep', scrub, sweeper: new ZoneSweeper(cartridge, zone, grid, { spacing: 1.2, margin: 0.6 }) };
+   564	      },
+   565	      stop() {
+   566	        job = null;
+    40	  done: MissionComplete,
+    41	  cartridge: WorldCartridge,
+    42	  unlockedUpgradeIds: readonly string[],
+    43	  nowMs: number,
+    44	): QuestMissionReport {
+    45	  const { mode, worldId, won, breakdown } = done;
+    46	  const save = saves.getSave();
+    47	  let bonusRescueIons = 0;
+    48	  if (mode === 'PULP_RESCUE') {
+    49	    bonusRescueIons = CompanionArchSim.resolvePulpRescue(save.companion, won, nowMs).ionsAwarded;
+    50	    save.fluorideIons += bonusRescueIons;
+    51	    saves.save(save, nowMs);
+    52	  } else if (won) {
+    53	    CompanionArchSim.restoreFullSmoothBask(save.companion, nowMs);
+    54	  }
+    55	
+    56	  const prevBest = saves.getSave().worlds[worldId]?.bestScore ?? 0;
+    57	  const { unlockedHistoryNoteId } = saves.recordMissionCompletion({
+    58	    mode,
+    59	    worldId,
+    60	    won,
+    61	    breakdown,
+    62	    historyNoteIds: cartridge.historyNoteIds,
+    63	    nowEpochMs: nowMs,
+    64	  });
+    65	  const after = saves.getSave();
+    66	  const cleared = QUEST_CAMPAIGN_WORLD_IDS.filter((id) => after.worlds[id]?.completed).length;
+    67	  const index = QUEST_CAMPAIGN_WORLD_IDS.indexOf(worldId);
+    68	  const nextId = mode === 'ARCADE' && won && index >= 0 ? QUEST_CAMPAIGN_WORLD_IDS[index + 1] : undefined;
+    69	  return {
+    70	    ...done,
+    71	    unlockedHistoryNoteId,
+    72	    bonusRescueIons,
+    73	    newBest: mode === 'ARCADE' && won && breakdown.totalScore > prevBest,
+    74	    nextWorldId: nextId ?? null,
+    75	    campaignMastered: mode === 'ARCADE' && won && cleared >= QUEST_CAMPAIGN_WORLD_IDS.length,
+    76	    unlockedUpgradeNames: unlockedUpgradeIds.map((id) => getUpgradeById(id)?.name ?? id),
+    77	  };
+    78	}
+    79	
+    80	/** An event the run saw, for the dev/test hook. */
+    81	export interface RunEvent {
+    82	  type: string;
+    83	  simSec: number;
+    84	  payload: unknown;
+    85	}
+    86	
+    87	/** The run's events the hook keeps (the last 64). */
+    88	const LOGGED: ReadonlyArray<keyof AppEventMap> = [
+    89	  'district:sealed',
+    90	  'site:restored',
+    91	  'floss:sliced',
+    92	  'rinse:surged',
+    93	  'disclose:pulsed',
+    94	  'surge:ready',
+    95	  'sucrose:shattered',
+    96	  'beacon:collected',
+    97	  'eps:cracked',
+    98	  'mission:complete',
+    99	];
+   100	
+   101	/**
+   102	 * Wires the mounted city's run to the Quest save: one subscription per run (attach replaces the last
+   103	 * one), so a finished run is recorded exactly once and an old city's events are never heard.
+   104	 */
+   105	export class QuestRun {
+   106	  private stop: Unsubscribe[] = [];
+   107	  private readonly upgrades: string[] = [];
+   108	  private cartridge: WorldCartridge | null = null;
+   109	  private simSec: () => number = () => 0;
+   110	  report: QuestMissionReport | null = null;
+   111	  readonly events: RunEvent[] = [];
+   112	  /** How many events this run has logged in all (events keeps only the last 64). */
+   113	  eventCount = 0;
+   114	
+   115	  constructor(
+   116	    private readonly saves: SaveSystem,
+   117	    saveBus: EventBus,
+   118	    private readonly now: () => number = () => Date.now(),
+   119	    /** Keep the event log the test hook reads (dev and test builds; the shipping build passes false). */
+   120	    private readonly logEvents = true,
+   121	  ) {
+   122	    saveBus.on('upgrade:unlocked', ({ upgradeId }) => {
+   123	      if (this.cartridge && !this.upgrades.includes(upgradeId)) this.upgrades.push(upgradeId);
+   124	    });
+   125	  }
+   126	
+   127	  /** Starts listening to a freshly loaded run (its own bus), leaving the last one. */
+   128	  attach(bus: EventBus, cartridge: WorldCartridge, simSec: () => number): void {
+   129	    this.detach();
+   130	    this.cartridge = cartridge;
+   131	    this.simSec = simSec;
+   132	    this.report = null;
+   133	    this.events.length = 0;
+   134	    this.eventCount = 0;
+   135	    this.upgrades.length = 0;
+   136	    this.stop.push(
+   137	      bus.on('beacon:collected', () => this.saves.consumeSingleSupplyBeacon(this.now())),
+   138	      bus.on('mission:complete', (done) => {
+   139	        this.report = recordQuestMission(this.saves, done, cartridge, this.upgrades, this.now());
+   140	        this.upgrades.length = 0;
+   141	      }),
+   142	    );
+   143	    for (const type of this.logEvents ? LOGGED : []) {
+   144	      this.stop.push(
+   145	        bus.on(type, (payload) => {
+   146	          this.events.push({ type, simSec: this.simSec(), payload });
+   147	          this.eventCount++;
+   148	          if (this.events.length > 64) this.events.shift();
+   149	        }),
+   150	      );
+   151	    }
+   152	  }
+   153	
+   154	  detach(): void {
+   155	    for (const s of this.stop) s();
+   156	    this.stop = [];
+   157	    this.cartridge = null;
+   158	  }
+   159	}
+vite.config.ts:115: * into `dist-quest-test/`, for the smoke script; the published `dist-quest/` never has the hook.
+vite.config.ts:121:  if (mode === 'quest') return 'dist-quest';
+vite.config.ts:122:  if (mode === 'quest-test') return 'dist-quest-test';
+scripts/quest/allowedFiles.mjs:1:// Everything a Quest build (dist-quest/ or dist-quest-test/) may hold. Shared by
+
+exec
+/bin/zsh -lc "rg -n 'rigScale|tableLook|quest/main|smoke.mjs|beginRenderInterpolation|fitTable|branch|review' tests/quest*.test.ts | head -100; nl -ba src/quest/input/aim.ts | tail -65; nl -ba src/quest/input/QuestInput.ts|head -74; rg -n 'probeMesh|probeGroup|hydra|bristle' src/engine/render/EntityBatchRenderer.ts | head -50" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+tests/questXrSupport.test.ts:92:    expect(idleStatus({ vr: false, ar: false })).toMatch(/^Preview only/);
+tests/questRig.test.ts:13:  fitTable,
+tests/questRig.test.ts:14:  previewFraming,
+tests/questRig.test.ts:51:      const fit = fitTable(m.board, TABLE.height);
+tests/questRig.test.ts:185:      it('the preview frames the board from a sensible distance', () => {
+tests/questRig.test.ts:186:        const f = previewFraming(fit, m.board, m.skyline, 50, 960 / 600);
+tests/questRig.test.ts:198:  const fit: RigFit = fitTable(m.board, TABLE.height);
+tests/questRig.test.ts:225:    const fit = fitTable(m.board, TABLE.height);
+tests/questRig.test.ts:229:    expect(previewFraming(fit, m.board, null, 50, 1.6).distance).toBeGreaterThan(0.6);
+tests/questRig.test.ts:236:    const fit = fitTable(m.board, TABLE.height);
+tests/questRun.test.ts:51:    const src = readFileSync(new URL('../src/quest/main.ts', import.meta.url), 'utf8');
+tests/questStage.test.ts:7:import { cartridgeToRoom, fitTable, roomToCartridge, standFor, type RigFit, type Vec3 } from '../src/quest/rig';
+tests/questStage.test.ts:8:import { DEPTH_CUE_MARGIN_M, depthCueFor, headlampFor, TABLE_DETAIL } from '../src/quest/stage/tableLook';
+tests/questStage.test.ts:22:const fitFor = (city: MountedCity) => fitTable(city.boardBox, TABLE.height);
+tests/questIsolation.test.ts:235:// The release gate is `node scripts/quest/smoke.mjs --dist`; this repeats its file checks whenever a
+tests/questIsolation.test.ts:246:  const smoke = readFileSync(join(ROOT, 'scripts', 'quest', 'smoke.mjs'), 'utf8');
+tests/questDrive.test.ts:10:import { fitTable, roomToCartridge, standFor } from '../src/quest/rig';
+tests/questDrive.test.ts:28:    const fit = fitTable(city.boardBox, TABLE.height);
+tests/questInput.test.ts:8:import { fitTable, applyRigPose, cartridgeToRoom, cellAt, roomToCartridge, standFor, type Vec3 } from '../src/quest/rig';
+tests/questInput.test.ts:230:  it('the keyboard (preview): the same actions, moving relative to the camera bearing', () => {
+tests/questInput.test.ts:260:describe('the preview keyboard', () => {
+tests/questInput.test.ts:298:  const fit = fitTable(board, 0.74);
+    12	
+    13	export type Mat4 = ArrayLike<number>;
+    14	
+    15	/** `m * (p, 1)`. */
+    16	export function transformPoint(m: Mat4, p: Vec3): Vec3 {
+    17	  return {
+    18	    x: m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12],
+    19	    y: m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13],
+    20	    z: m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14],
+    21	  };
+    22	}
+    23	
+    24	/** `m * (d, 0)`, normalised (the rig's uniform scale drops out). */
+    25	export function transformDirection(m: Mat4, d: Vec3): Vec3 {
+    26	  const x = m[0] * d.x + m[4] * d.y + m[8] * d.z;
+    27	  const y = m[1] * d.x + m[5] * d.y + m[9] * d.z;
+    28	  const z = m[2] * d.x + m[6] * d.y + m[10] * d.z;
+    29	  const len = Math.hypot(x, y, z) || 1;
+    30	  return { x: x / len, y: y / len, z: z / len };
+    31	}
+    32	
+    33	/** A pose's position (the matrix's translation). */
+    34	export function poseOrigin(pose: Mat4): Vec3 {
+    35	  return { x: pose[12], y: pose[13], z: pose[14] };
+    36	}
+    37	
+    38	/** A target ray's direction: the pose's −z axis (WebXR targetRaySpace convention). */
+    39	export function poseForward(pose: Mat4): Vec3 {
+    40	  return { x: -pose[8], y: -pose[9], z: -pose[10] };
+    41	}
+    42	
+    43	/** The head (a viewer pose in reference space) in cartridge units. */
+    44	export function headInCartridge(rigWorld: Mat4, viewerPose: Mat4): Vec3 {
+    45	  return transformPoint(rigWorld, poseOrigin(viewerPose));
+    46	}
+    47	
+    48	export interface Ray {
+    49	  origin: Vec3;
+    50	  direction: Vec3;
+    51	}
+    52	
+    53	/** A target ray (pose in reference space) in cartridge units. */
+    54	export function rayInCartridge(rigWorld: Mat4, targetRayPose: Mat4): Ray {
+    55	  return { origin: transformPoint(rigWorld, poseOrigin(targetRayPose)), direction: transformDirection(rigWorld, poseForward(targetRayPose)) };
+    56	}
+    57	
+    58	/** Where a ray meets the horizontal plane at height `y`, ahead of its origin; null when it never does. */
+    59	export function hitPlaneY(ray: Ray, y: number): Vec3 | null {
+    60	  const dy = ray.direction.y;
+    61	  if (Math.abs(dy) < 1e-9) return null;
+    62	  const t = (y - ray.origin.y) / dy;
+    63	  if (!(t > 0)) return null;
+    64	  return { x: ray.origin.x + ray.direction.x * t, y, z: ray.origin.z + ray.direction.z * t };
+    65	}
+    66	
+    67	/**
+    68	 * The floss aim point for a target ray: where it meets the board's plane at HYDRA-1's height (as the
+    69	 * web game aims at the plane through the probe), if that is on the board (0..width, 0..depth); null
+    70	 * when the ray misses the board.
+    71	 */
+    72	export function aimOnBoard(rigWorld: Mat4, targetRayPose: Mat4, planeY: number, world: { width: number; depth: number }): Vec2 | null {
+    73	  const hit = hitPlaneY(rayInCartridge(rigWorld, targetRayPose), planeY);
+    74	  if (!hit || hit.x < 0 || hit.z < 0 || hit.x > world.width || hit.z > world.depth) return null;
+    75	  return { x: hit.x, z: hit.z };
+    76	}
+     1	// The Quest's input (docs/quest-plan.md §3.4): handed controllers in a session, the keyboard in the
+     2	// preview, turned into the web game's SessionInputCommand. Pure (no DOM, no WebXR types), so vitest can
+     3	// drive it. Each render frame main.ts calls sampleFrame() once; each fixed sim step calls command().
+     4	//
+     5	// The web game's actions (InputManager / controlBindings): scrub (held), floss, surge (the rinse:
+     6	// `fireRinseRequested`, which the sim fires only with a full meter) and scan (Disclose). On the
+     7	// controllers (xr-standard mapping): right trigger scrubs; A flosses; B surges; left trigger or X
+     8	// discloses; the left thumbstick (axes 2 and 3) moves. Floss needs no aim point: with none, the sim's
+     9	// smart aim picks the nearest gap mouth or target, as on a phone; the right controller's ray, when it
+    10	// meets the board, aims it (and turns HYDRA-1 at rest, as the web's mouse cursor does).
+    11	//
+    12	// Presses latch: a press waits through frames with no sim step and is taken by exactly one step.
+    13	// Held input (stick, scrub) is read fresh every frame, so it ends the frame a source is lost; a source
+    14	// that comes back with a button already down does not count as a new press.
+    15	
+    16	import type { SessionInputCommand } from '../../engine/sim/WorldSession';
+    17	import type { Vec3 } from '../rig';
+    18	import { deadZoned, StickSteer, type Move, type Vec2 } from './mapping';
+    19	
+    20	export interface PadButtonLike {
+    21	  readonly pressed: boolean;
+    22	  readonly value: number;
+    23	}
+    24	
+    25	/** The slice of a Gamepad the Quest reads. */
+    26	export interface PadLike {
+    27	  readonly axes: readonly number[];
+    28	  readonly buttons: readonly PadButtonLike[];
+    29	}
+    30	
+    31	export type PressAction = 'floss' | 'surge' | 'scan';
+    32	
+    33	/** The keyboard's state for one frame (preview): a move vector and button levels. */
+    34	export interface KeyLevels {
+    35	  /** Unit or zero vector, x right, y down (as a stick). */
+    36	  stickX: number;
+    37	  stickY: number;
+    38	  scrub: boolean;
+    39	  floss: boolean;
+    40	  surge: boolean;
+    41	  scan: boolean;
+    42	}
+    43	
+    44	export interface InputSample {
+    45	  left: PadLike | null;
+    46	  right: PadLike | null;
+    47	  keys: KeyLevels | null;
+    48	  /** The head (or the preview camera) in cartridge units; null when the headset gave no pose. */
+    49	  head: Vec3 | null;
+    50	  /** The board's centre, cartridge units. */
+    51	  boardCentre: Vec3;
+    52	  /** Where the right controller's ray meets the board, or null. */
+    53	  aim: Vec2 | null;
+    54	}
+    55	
+    56	/** xr-standard button indices. */
+    57	export const XR_BUTTON = { trigger: 0, squeeze: 1, thumbstick: 3, primary: 4, secondary: 5 } as const;
+    58	
+    59	/** Which controller buttons fire which press (both Disclose bindings on the left hand). */
+    60	const PAD_PRESSES: Record<'left' | 'right', Partial<Record<PressAction, readonly number[]>>> = {
+    61	  left: { scan: [XR_BUTTON.trigger, XR_BUTTON.primary] },
+    62	  right: { floss: [XR_BUTTON.primary], surge: [XR_BUTTON.secondary] },
+    63	};
+    64	const PRESS_ACTIONS: readonly PressAction[] = ['floss', 'surge', 'scan'];
+    65	
+    66	/** A button reads as down when pressed or past half way (GamepadInput's `down`). */
+    67	export function buttonDown(pad: PadLike | null, index: number): boolean {
+    68	  const b = pad?.buttons[index];
+    69	  return !!b && (b.pressed || b.value > 0.5);
+    70	}
+    71	
+    72	/** The left thumbstick (xr-standard axes 2 and 3), past the shared radial dead zone. */
+    73	export function thumbstick(pad: PadLike | null): { x: number; y: number } {
+    74	  if (!pad) return { x: 0, y: 0 };
+374:/** Toothed sonic bristle ring (axis = local X) used for both counter-rotating emitter rings. */
+382:    const bristle = new THREE.BoxGeometry(0.05, 0.14, 0.035);
+383:    bristle.translate(0, radius + 0.06, 0);
+384:    bristle.rotateX(a);
+385:    parts.push(paint(bristle, i % 2 === 0 ? toothHex : 0xf0fdfa));
+496:  private probeGroup = new THREE.Group();
+499:  private bristleTuftInst: THREE.InstancedMesh;
+503:  private bristleArcMesh: THREE.Mesh;
+598:    this.probeGroup.add(hullMesh);
+613:    this.probeGroup.add(this.cockpitDome);
+615:    // Oscillating sonic bristle tufts under the brush head (1 instanced draw call)
+618:    this.bristleTuftInst = new THREE.InstancedMesh(tuftGeo, createCrystalLitMaterial(0xffffff), 21);
+625:      this.bristleTuftInst.setColorAt(i, this.tmpColor.setHex(i % 3 === 1 ? 0x5eead4 : 0xf0fdfa));
+627:    this.bristleTuftInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+628:    this.bristleTuftInst.frustumCulled = false;
+629:    this.probeGroup.add(this.bristleTuftInst);
+634:    this.bristleArcMesh = new THREE.Mesh(
+644:    this.bristleArcMesh.position.y = -0.38;
+645:    this.probeGroup.add(this.bristleArcMesh);
+646:    this.arcadeEntitiesGroup.add(this.probeGroup);
+975:    this.probeGroup.position.set(session.probePos.x, session.probeY + 0.62 + hover, session.probePos.z);
+976:    this.probeGroup.rotation.set(zipping ? 0.25 : bank * Math.sin(motionTime * 2.0) * 0.3, -session.probeFacingRad, zipping ? -0.18 : 0);
+978:    this.probeGroup.scale.set(zipStretch, zipping ? 0.85 : 1.0, zipping ? 0.9 : 1.0);
+989:      this.bristleTuftInst.setMatrixAt(i, this.dummy.matrix);
+991:    this.bristleTuftInst.instanceMatrix.needsUpdate = true;
+1005:    this.bristleArcMesh.scale.set(
+1010:    (this.bristleArcMesh.material as THREE.MeshBasicMaterial).opacity = zipping ? 0 : scrubbingActive ? 0.62 : 0.22;
+
+exec
+/bin/zsh -lc "nl -ba src/quest/panel/WorldPanel.ts|sed -n '68,85p'; nl -ba src/worlds/{orbitalBiofilmDomeCartridge.ts} 2>/dev/null | head -40; rg -n 'start|Start' src/worlds/{plaqueCity,orbitalBiofilmDome}Cartridge.ts; nl -ba src/engine/sim/WorldSession.ts|sed -n '611,630p;882,925p'; nl -ba src/quest/input/mapping.ts | sed -n '23,50p'; rg -n 'still: true|injectIwer' scripts/quest/smoke.mjs|tail -25; rg -n 'floor|table|visible' src/quest/madeWorld.ts|tail -25" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+    68	  model: PanelModel | null = null;
+    69	
+    70	  constructor() {
+    71	    this.canvas = document.createElement('canvas');
+    72	    this.canvas.width = PANEL.px;
+    73	    this.canvas.height = PANEL.py;
+    74	    this.g = this.canvas.getContext('2d')!;
+    75	    this.texture = new THREE.CanvasTexture(this.canvas);
+    76	    this.texture.colorSpace = THREE.SRGBColorSpace;
+    77	    this.texture.anisotropy = 4;
+    78	    const material = new THREE.MeshBasicMaterial({ map: this.texture, transparent: true, toneMapped: false, fog: false });
+    79	    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(PANEL.width, PANEL.height), material);
+    80	    this.mesh.name = 'quest-world-panel';
+    81	    // Never culled: three.js's XR culling frustum is wrong under a scaled rig (see QuestStage).
+    82	    this.mesh.frustumCulled = false;
+    83	    this.mesh.visible = false;
+    84	  }
+    85	
+src/worlds/orbitalBiofilmDomeCartridge.ts:14: * rest is one open ring round it. HYDRA-1 starts top-right and circles the ring; the core is
+   611	        res.acidAbrasionWarnings > 0 ||
+   612	        (res.fluorapatiteConverted ?? 0) > 0
+   613	      ) {
+   614	        this.bus.emit('actuator:scrub', {
+   615	          cleanRatio: this.grid.getWorldCleanRatio(),
+   616	          newlyCleaned: res.newlyCleanedCells,
+   617	          surgeDelta,
+   618	          acidWarn: res.acidAbrasionWarnings > 0,
+   619	        });
+   620	      }
+   621	    }
+   622	
+   623	    // 4. Polymer Floss Filament & Capillary Tether-Zip
+   624	    if (input.fireFlossRequested && this.flossCooldown <= 0) {
+   625	      this.fireFlossActuator(input.aimWorldPos);
+   626	    }
+   627	
+   628	    // 5. Fluoride-Bicarb Ion Rinse
+   629	    if (input.fireRinseRequested && this.surgeMeter >= SURGE_MAX) {
+   630	      this.fireIonRinseActuator();
+   882	          segEnd.x,
+   883	          segEnd.z
+   884	        ) <= 0.55
+   885	      ) {
+   886	        this.bus.emit('mutans:popped', { pos: { x: m.pos.x, z: m.pos.z }, via: 'floss' });
+   887	        this.mutans.splice(i, 1);
+   888	      }
+   889	    }
+   890	
+   891	    if (zipCandidate) {
+   892	      this.probeZip = zipCandidate.zip;
+   893	    }
+   894	
+   895	    const epsCracked = gridRes.epsCellsCracked ?? 0;
+   896	    const perTargetSurge =
+   897	      SURGE_PER_FLOSS_TARGET * (this.hasPtfeFlossUpgrade ? PTFE_SURGE_MULTIPLIER : 1.0);
+   898	    const rawSurge =
+   899	      targetsHit * perTargetSurge +
+   900	      gridRes.newlyCleanedCells * SURGE_PER_CLEANED_CELL +
+   901	      epsCracked * SURGE_PER_EPS_CELL_CRACKED;
+   902	    const surgeDelta = this.addSurge(rawSurge);
+   903	
+   904	    this.scoring.recordFlossSlice(targetsHit, gridRes.newlyCleanedCells);
+   905	
+   906	    this.flossBeamRemaining = 0.22;
+   907	    this.flossBeamSegment = { a: segStart, b: segEnd };
+   908	
+   909	    if (epsCracked > 0) {
+   910	      this.bus.emit('eps:cracked', {
+   911	        pos: { x: (segStart.x + segEnd.x) * 0.5, z: (segStart.z + segEnd.z) * 0.5 },
+   912	        cellsCracked: epsCracked,
+   913	        via: 'floss',
+   914	      });
+   915	    }
+   916	
+   917	    this.bus.emit('floss:sliced', {
+   918	      from: segStart,
+   919	      to: segEnd,
+   920	      targetsHit,
+   921	      surgeDelta,
+   922	      zipped: Boolean(zipCandidate),
+   923	      epsCellsCracked: epsCracked,
+   924	    });
+   925	  }
+    23	
+    24	/** The unit horizontal direction from `from` to `to`, or null when they stand (almost) one above the other. */
+    25	export function horizontalBearing(from: Vec3, to: Vec3): Vec2 | null {
+    26	  const dx = to.x - from.x;
+    27	  const dz = to.z - from.z;
+    28	  const len = Math.hypot(dx, dz);
+    29	  if (!(len > 1e-6)) return null;
+    30	  return { x: dx / len, z: dz / len };
+    31	}
+    32	
+    33	/**
+    34	 * A stick (x right, y down, as the gamepad reports it; already past its dead zone) turned into a
+    35	 * move along `forward`: pushing up drives along forward, pushing right drives to its right.
+    36	 */
+    37	export function mapStick(stick: { x: number; y: number }, forward: Vec2): Move {
+    38	  // The right of a facing (fx, fz) in x-east, z-south: facing north (0, -1), right is east (1, 0).
+    39	  const rx = -forward.z;
+    40	  const rz = forward.x;
+    41	  const up = -stick.y;
+    42	  return { moveX: rx * stick.x + forward.x * up, moveZ: rz * stick.x + forward.z * up };
+    43	}
+    44	
+    45	/** The shared radial dead zone of the web game's sticks (GamepadInput applyStickDeadzone, 0.18). */
+    46	export function deadZoned(x: number, y: number): { x: number; y: number } {
+    47	  return applyStickDeadzone(x, y);
+    48	}
+    49	
+    50	/** Latches the forward bearing while the stick is pushed (see the top of this file). */
+129:async function openPage(browser, url, { injectIwer = false, still = false } = {}) {
+133:  if (injectIwer) {
+1739:    const { ctx, page, errors, offDevice } = await openPage(browser, url, { still: true });
+1747:    const { ctx, page, errors, offDevice } = await openPage(browser, url, { still: true });
+1754:    const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { still: true });
+1773:    const { ctx, page, errors, offDevice } = await openPage(browser, url, { still: true });
+1795:    const { ctx, page, errors, offDevice } = await openPage(browser, url, { still: true });
+1803:    const { ctx, page, errors, offDevice } = await openPage(browser, url, { still: true });
+1810:    const { ctx, page, errors, offDevice } = await openPage(browser, url, { injectIwer: true, still: true });
+1:// The made world: a starry night dome and a table, in room metres with the floor at y = 0 and the
+2:// table top centred over the origin. It hangs from the camera rig (docs/quest-plan.md §3.1), so it
+3:// keeps its real size round the player however far the rig is scaled to make the city a table-top
+4:// model; the city stands on the table top at identity in its own units.
+17:  table: THREE.Group;
+18:  /** Resizes the table top (metres), keeping a leg under each corner. */
+95:/** A plain wooden table: top and four legs, standing on the floor at the origin. */
+96:function buildTable(): { table: THREE.Group; size(width: number, depth: number): void } {
+97:  const table = new THREE.Group();
+98:  table.name = 'quest-table';
+103:  top.name = 'quest-table-top';
+104:  table.add(top);
+110:    table.add(leg);
+121:  return { table, size };
+135:  const { table, size } = buildTable();
+137:  table.traverse((o) => {
+140:  room.add(table);
+148:  return { sky, table, sizeTable: size };
+
+exec
+/bin/zsh -lc "nl -ba src/worlds/orbitalBiofilmDomeCartridge.ts|sed -n '24,48p;105,116p'; nl -ba src/worlds/plaqueCityCartridge.ts|sed -n '15,40p;93,106p'; rg -n 'probePos =|probePos\\.[xz] [+-]=' src/engine/sim/WorldSession.ts; rg -n 'cap|split|font' src/quest/panel/panelModel.ts; nl -ba src/quest/main.ts|sed -n '440,477p'; rg -n 'forbidden|test-only|testOnly|smartZipMouth' scripts/quest/{smoke,allowedFiles}.mjs; rg -n 'probeGroup|private|facade' src/quest/stage/QuestStage.ts" in /private/tmp/mouthlife-quest
+ succeeded in 0ms:
+    24	  subtitle: 'Station Aurora in Orbit • Honoring 1973 Skylab & 1978 Germ-Slime Science',
+    25	  hostId: 'orbit_aurora',
+    26	  historyNoteIds: ['1973_skylab_orbit'],
+    27	  worldWidth: 64,
+    28	  worldDepth: 32,
+    29	  bChannelMode: 'epsArmor',
+    30	  parTimeSec: 330,
+    31	  basePellicleDensity: 0.5,
+    32	  baselinePh: 6.85,
+    33	  probeSpawn: { x: 56.0, z: 8.5 },
+    34	  probeSpawnFacingRad: Math.PI,
+    35	  challengeBlurb:
+    36	    'In space, slime domes block the brush! Cut them open with Floss or blast them with Surge, then sweep clean.',
+    37	  districts: [
+    38	    {
+    39	      id: 'cupola_incisor_deck',
+    40	      name: 'Cupola Front-Tooth Deck',
+    41	      subtitle: 'First Slime Dome & Floss Cut',
+    42	      bounds: { minX: 2.5, maxX: 19.0, minZ: 4.5, maxZ: 27.5 },
+    43	    },
+    44	    {
+    45	      id: 'airlock_premolar_truss',
+    46	      name: 'Airlock Premolar Bridge',
+    47	      subtitle: 'Space Floss Zips & Twin Slime Domes',
+    48	      bounds: { minX: 19.0, maxX: 45.0, minZ: 4.5, maxZ: 27.5 },
+   105	    // The ring north and south of the core
+   106	    { cx: 27.0, cz: 7.2, radius: 4.4, height: 1.2 },
+   107	    { cx: 37.0, cz: 7.2, radius: 4.4, height: 1.2 },
+   108	    { cx: 27.0, cz: 24.8, radius: 4.4, height: 1.2 },
+   109	    { cx: 37.0, cz: 24.8, radius: 4.4, height: 1.2 },
+   110	    // The core's floor
+   111	    { cx: 32.0, cz: 16.0, radius: 7.5, height: 1.5 },
+   112	    { cx: 52.0, cz: 9.8, radius: 6.2, height: 2.2 },
+   113	    { cx: 52.0, cz: 22.2, radius: 6.2, height: 2.2 },
+   114	    { cx: 58.0, cz: 16.0, radius: 5.5, height: 2.3 },
+   115	  ],
+   116	  commensalSiteSpawns: [
+    15	  probeSpawn: { x: 7.5, z: 16.0 },
+    16	  challengeBlurb:
+    17	    'Sweep the morning film off all 3 zones, Floss-zip the narrow gaps, and fire Surge to seal the molar grooves!',
+    18	  districts: [
+    19	    {
+    20	      id: 'incisor_terrace',
+    21	      name: 'Front Teeth Terrace',
+    22	      subtitle: 'Wide Sweeps & the Gumline',
+    23	      bounds: { minX: 2.5, maxX: 22.0, minZ: 4.5, maxZ: 27.5 },
+    24	    },
+    25	    {
+    26	      id: 'premolar_contacts',
+    27	      name: 'Premolar Gap Alleys',
+    28	      subtitle: 'Floss & Floss Zip',
+    29	      bounds: { minX: 22.0, maxX: 42.0, minZ: 4.5, maxZ: 27.5 },
+    30	    },
+    31	    {
+    32	      id: 'first_molar_basin',
+    33	      name: 'First Molar Bowl',
+    34	      subtitle: 'Clean Grooves, Stop Sugar & Fire Surge',
+    35	      bounds: { minX: 42.0, maxX: 61.5, minZ: 4.5, maxZ: 27.5 },
+    36	    },
+    37	  ],
+    38	  playableMaskBoxes: [
+    39	    { minX: 3.0, maxX: 22.0, minZ: 5.0, maxZ: 27.0 },
+    40	    { minX: 22.0, maxX: 42.0, minZ: 5.0, maxZ: 27.0 },
+    93	    { cx: 49.0, cz: 10.0, radius: 6.2, height: 2.1 },
+    94	    { cx: 57.5, cz: 10.0, radius: 6.2, height: 2.1 },
+    95	    { cx: 49.0, cz: 22.0, radius: 6.2, height: 2.1 },
+    96	    { cx: 57.5, cz: 22.0, radius: 6.2, height: 2.1 },
+    97	  ],
+    98	  commensalSiteSpawns: [
+    99	    // District 0: 3 sites
+   100	    { id: 'site_d0_1', pos: { x: 10.5, z: 10.0 }, districtIdx: 0 },
+   101	    { id: 'site_d0_2', pos: { x: 14.5, z: 22.5 }, districtIdx: 0 },
+   102	    { id: 'site_d0_3', pos: { x: 19.0, z: 14.5 }, districtIdx: 0 },
+   103	    // District 1: 3 sites (1 west, 2 east of interproximal alleys!)
+   104	    { id: 'site_d1_1', pos: { x: 26.0, z: 16.0 }, districtIdx: 1 },
+   105	    { id: 'site_d1_2', pos: { x: 37.5, z: 11.0 }, districtIdx: 1 },
+   106	    { id: 'site_d1_3', pos: { x: 37.5, z: 21.0 }, districtIdx: 1 },
+206:    this.probePos = { x: cartridge.probeSpawn.x, z: cartridge.probeSpawn.z };
+398:    this.probePos = { x: this.prevProbeX + dx * a, z: this.prevProbeZ + dz * a };
+404:    this.probePos = this.simProbePos;
+439:      this.probePos = zipStep.pos;
+472:      this.probePos = moveCircleWithSlide(
+62:  fontPx: number;
+78:    if (measure(text, px) <= maxWidth) return { fontPx: px, lines: [text] };
+80:  const halves = splitInTwo(text, (s) => measure(s, oneLineMinPx));
+82:    if (halves.every((h) => measure(h, px) <= maxWidth)) return { fontPx: px, lines: halves };
+84:  return { fontPx: minPx, lines: halves };
+88:function splitInTwo(text: string, width: (s: string) => number): string[] {
+   440	  state.mode = null;
+   441	  clock.setPaused(false);
+   442	  clock.restart();
+   443	  rigHeight = 0;
+   444	  applyRig();
+   445	  applyLook(null);
+   446	  if (!hadError) setStatus(idleStatus(state.support));
+   447	  refreshButtons();
+   448	}
+   449	
+   450	function onButton(mode: QuestMode): void {
+   451	  if (state.mode === mode) {
+   452	    renderer.xr.getSession()?.end().catch(report);
+   453	    return;
+   454	  }
+   455	  void startSession(mode);
+   456	}
+   457	vrButton.addEventListener('click', () => onButton('immersive-vr'));
+   458	arButton.addEventListener('click', () => onButton('immersive-ar'));
+   459	
+   460	// The city picker (preview only; choosing a city in the headset comes with Home, Q9). Development and
+   461	// test builds also list a made-up future city with no skyline drawing.
+   462	const cityPicker = document.getElementById('quest-city') as HTMLSelectElement;
+   463	const CITIES = cityChoices();
+   464	if (TEST_HOOKS) CITIES.push(cityChoice(FUTURE_CITY.id, FUTURE_CITY));
+   465	for (const c of CITIES) cityPicker.add(new Option(c.label, c.id));
+   466	
+   467	/**
+   468	 * Mounts a city (disposing the last one), sizes the table and fits the rig to it, frames the preview
+   469	 * on it and compiles its shaders now, so its first frame (in the headset too) does not hitch. A city
+   470	 * that fails to build leaves the last one, its fit and the picker as they were; a failed prewarm
+   471	 * after a good mount keeps the new city, its fit and the picker.
+   472	 */
+   473	function showCity(id: string): void {
+   474	  const choice = CITIES.find((c) => c.id === id) ?? CITIES[0];
+   475	  let city: MountedCity;
+   476	  try {
+   477	    city = stage.mount(choice.cartridge, saves.getSave());
+scripts/quest/smoke.mjs:1233:  const mouth = await q2(page, () => window.__MOUTHLIFE_QUEST__.smartZipMouth());
+scripts/quest/smoke.mjs:1578:  const testOnly = /hideFloss|throwFrame|throwOnce|frameLog|xrOccluded|holdSim|placeProbe|smartZipMouth/;
+scripts/quest/smoke.mjs:1579:  const withTestOnly = files.filter((f) => testOnly.test(bytes[f] ?? ''));
+scripts/quest/smoke.mjs:1581:    `${BUILD.dir}/: test-only code (hideFloss, throwFrame, throwOnce, frameLog, xrOccluded, holdSim, placeProbe, smartZipMouth) ${hookExpected ? 'present' : 'absent'}`,
+scripts/quest/smoke.mjs:1583:    withTestOnly.map((f) => `${f}: ${[...new Set((bytes[f].match(new RegExp(testOnly.source, 'g')) ?? []))].join(',')}`).join(' '),
+95:  private mounted: MountedCity | null = null;
+96:  private readonly sealStartSec: number[] = [];
+97:  private foam: FoamSample[] = [];
+98:  private foamCursor = 0;
+99:  private foamEmitTimer = 0;
+106:  private readonly noShadow = (() => {
+159:  private build(cartridge: WorldCartridge, save: MouthLifeSaveV2, owned: Array<{ dispose(): void }>): MountedCity {
+338:  private syncDistrictSeals(nowSec: number, reducedMotion: boolean): void {
+
+codex
+**GO WITH CHANGES**
+
+The cockpit core fits Q3a. Before coding, resolve the speed contract and make the acceptance checks distinguish a working cockpit from a working table, a successful floss cast, or a camera that merely points in the right direction.
+
+### Must fix
+
+1. **Resolve Full speed at 0.8 m/unit.** The sim clamps stick magnitude to one. Its 9.2 units/s ceiling therefore gives **7.36 m/s** at that scale. The brief also asks for 9.2 m/s at every scale. Specify saturation or make the tiers cartridge speeds, and publish expected displacement at all three scales. Exercise actual `probeSpeed` after ramp-up, including a defined wall-slide angle and lateral Gentle in acid. At scale 1, `3.5 × 0.60 × 0.70 = 1.47`, already below the 1.5 sweep threshold. Record that failure as requested. [Brief:33](</private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/vr-r3/q3a-brief.md:33>) · [WorldSession.ts:454](/private/tmp/mouthlife-quest/src/engine/sim/WorldSession.ts:454) · [WorldSession.ts:482](/private/tmp/mouthlife-quest/src/engine/sim/WorldSession.ts:482)
+
+2. **Specify startup by mode.** Reduce Motion opens at the table. Existing IWER smoke rounds explicitly enable Reduce Motion, and earlier checks assume a seated, downward table view. Keep those rounds; add normal-motion cockpit rounds. Specify table-only passthrough until Q6, and preserve the hook’s existing XR `mode` field by adding a separate cab/table field. [Design:63](</Users/jab/MouthLife/reports/vr-design/merged-design-r4.md:63>) · [Design:142](</Users/jab/MouthLife/reports/vr-design/merged-design-r4.md:142>) · [smoke.mjs:131](/private/tmp/mouthlife-quest/scripts/quest/smoke.mjs:131) · [smoke.mjs:1754](/private/tmp/mouthlife-quest/scripts/quest/smoke.mjs:1754) · [main.ts:45](/private/tmp/mouthlife-quest/src/quest/main.ts:45)
+
+3. **Make the blink observable.** `floss:sliced` fires when the zip is created. Arrival occurs on a later step when `probeZip` clears. Require a rendered closed frame before cab translation, continued head tracking, and reopening at the recorded destination with the saved yaw. Inject Y while `probeZip` is live and assert one arrival in the selected view. Knock-back is a decaying 8.5 units/s impulse over 0.25 s, mixed with drive and collision slide. Define what displacement counts, exercise both sides of 1.5 m with a fixture, and verify an ordinary bump or Full drive cannot spuriously blink. [WorldSession.ts:437](/private/tmp/mouthlife-quest/src/engine/sim/WorldSession.ts:437) · [WorldSession.ts:917](/private/tmp/mouthlife-quest/src/engine/sim/WorldSession.ts:917) · [WorldSession.ts:465](/private/tmp/mouthlife-quest/src/engine/sim/WorldSession.ts:465) · [gameConfig.ts:105](/private/tmp/mouthlife-quest/src/config/gameConfig.ts:105) · [WorldSession.ts:1205](/private/tmp/mouthlife-quest/src/engine/sim/WorldSession.ts:1205)
+
+4. **Bind the reticle to a specific destination.** Define deliberate aim and suppress the marker on cooldown, obstruction, out-of-range hits and direct-candidate misses. Compare the last displayed destination with the actual zip endpoint. A test that sees *some* zip can pass through the sim’s travel-heading or nearest-mouth fallback. Include a crown or wall blocking an otherwise valid hit and a no-aim A press. [aim.ts:72](/private/tmp/mouthlife-quest/src/quest/input/aim.ts:72) · [WorldSession.ts:624](/private/tmp/mouthlife-quest/src/engine/sim/WorldSession.ts:624) · [WorldSession.ts:718](/private/tmp/mouthlife-quest/src/engine/sim/WorldSession.ts:718) · [WorldSession.ts:917](/private/tmp/mouthlife-quest/src/engine/sim/WorldSession.ts:917)
+
+5. **Test the rendered seat and real hill route.** Aurora spawns at `(56, 8.5)` facing west. The specified hill is at `(58, 16)`, outside its radius at spawn. Drive a verified uphill crossing and assert **≥0.8 physical metres** of clearance at each rendered seat position, including frames between sim steps. For Toronto, test both eyes for occlusion of the bristles, dirty patch and first colony. Projection alone passes behind an opaque dash. [Aurora spawn:33](/private/tmp/mouthlife-quest/src/worlds/orbitalBiofilmDomeCartridge.ts:33) · [Aurora hill:114](/private/tmp/mouthlife-quest/src/worlds/orbitalBiofilmDomeCartridge.ts:114) · [main.ts:616](/private/tmp/mouthlife-quest/src/quest/main.ts:616) · [existing left-eye occlusion hook:80](/private/tmp/mouthlife-quest/src/quest/main.ts:80) · [Design:104](</Users/jab/MouthLife/reports/vr-design/merged-design-r4.md:104>)
+
+6. **Exercise the whole map transition.** Hold scrub, grip, snap and an action press across Y in both directions. Check actual commands through release and fresh input. `releaseAll()` clears state, but the next sample immediately rereads held levels. Switch after a snap and verify table orientation is restored. Use session object identity, advance the rescue timer through the fade, then complete once and inspect the persisted award. An unchanged save before completion proves little. [QuestInput.ts:117](/private/tmp/mouthlife-quest/src/quest/input/QuestInput.ts:117) · [rig.ts:117](/private/tmp/mouthlife-quest/src/quest/rig.ts:117) · [run.ts:128](/private/tmp/mouthlife-quest/src/quest/run.ts:128)
+
+### Should fix
+
+- **Give comfort and dash checks measurable outcomes.** At fixed head pose, compare stationary, Cruise and Full vignette coverage, the unchanged exterior of the 45° Porthole while driving, and lean fade just below and above 0.4 m. Measure rendered Latin and CJK glyph height on a wrapped goal. The existing fitter can return minimum-size lines that still overflow. [Design:25](</Users/jab/MouthLife/reports/vr-design/merged-design-r4.md:25>) · [Design:57](</Users/jab/MouthLife/reports/vr-design/merged-design-r4.md:57>) · [panelModel.ts:78](/private/tmp/mouthlife-quest/src/quest/panel/panelModel.ts:78)
+
+- **Keep the slice and review boundary explicit.** Q3a needs initial seat calibration. Runtime recenter belongs to Q3c, headset comfort judgment to Q4, and the dash map and zip tunnel to Q6. The brief also directs the coder to commit on `quest`, while the agreed protocol puts exact-diff review and independent QA before merge. Use an isolated coding branch based on the landed Q2 fixes. [Brief:139](</private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/vr-r3/q3a-brief.md:139>) · [Design:139](</Users/jab/MouthLife/reports/vr-design/merged-design-r4.md:139>) · [Design:148](</Users/jab/MouthLife/reports/vr-design/merged-design-r4.md:148>)
+tokens used
+64,649
+**GO WITH CHANGES**
+
+The cockpit core fits Q3a. Before coding, resolve the speed contract and make the acceptance checks distinguish a working cockpit from a working table, a successful floss cast, or a camera that merely points in the right direction.
+
+### Must fix
+
+1. **Resolve Full speed at 0.8 m/unit.** The sim clamps stick magnitude to one. Its 9.2 units/s ceiling therefore gives **7.36 m/s** at that scale. The brief also asks for 9.2 m/s at every scale. Specify saturation or make the tiers cartridge speeds, and publish expected displacement at all three scales. Exercise actual `probeSpeed` after ramp-up, including a defined wall-slide angle and lateral Gentle in acid. At scale 1, `3.5 × 0.60 × 0.70 = 1.47`, already below the 1.5 sweep threshold. Record that failure as requested. [Brief:33](</private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/vr-r3/q3a-brief.md:33>) · [WorldSession.ts:454](/private/tmp/mouthlife-quest/src/engine/sim/WorldSession.ts:454) · [WorldSession.ts:482](/private/tmp/mouthlife-quest/src/engine/sim/WorldSession.ts:482)
+
+2. **Specify startup by mode.** Reduce Motion opens at the table. Existing IWER smoke rounds explicitly enable Reduce Motion, and earlier checks assume a seated, downward table view. Keep those rounds; add normal-motion cockpit rounds. Specify table-only passthrough until Q6, and preserve the hook’s existing XR `mode` field by adding a separate cab/table field. [Design:63](</Users/jab/MouthLife/reports/vr-design/merged-design-r4.md:63>) · [Design:142](</Users/jab/MouthLife/reports/vr-design/merged-design-r4.md:142>) · [smoke.mjs:131](/private/tmp/mouthlife-quest/scripts/quest/smoke.mjs:131) · [smoke.mjs:1754](/private/tmp/mouthlife-quest/scripts/quest/smoke.mjs:1754) · [main.ts:45](/private/tmp/mouthlife-quest/src/quest/main.ts:45)
+
+3. **Make the blink observable.** `floss:sliced` fires when the zip is created. Arrival occurs on a later step when `probeZip` clears. Require a rendered closed frame before cab translation, continued head tracking, and reopening at the recorded destination with the saved yaw. Inject Y while `probeZip` is live and assert one arrival in the selected view. Knock-back is a decaying 8.5 units/s impulse over 0.25 s, mixed with drive and collision slide. Define what displacement counts, exercise both sides of 1.5 m with a fixture, and verify an ordinary bump or Full drive cannot spuriously blink. [WorldSession.ts:437](/private/tmp/mouthlife-quest/src/engine/sim/WorldSession.ts:437) · [WorldSession.ts:917](/private/tmp/mouthlife-quest/src/engine/sim/WorldSession.ts:917) · [WorldSession.ts:465](/private/tmp/mouthlife-quest/src/engine/sim/WorldSession.ts:465) · [gameConfig.ts:105](/private/tmp/mouthlife-quest/src/config/gameConfig.ts:105) · [WorldSession.ts:1205](/private/tmp/mouthlife-quest/src/engine/sim/WorldSession.ts:1205)
+
+4. **Bind the reticle to a specific destination.** Define deliberate aim and suppress the marker on cooldown, obstruction, out-of-range hits and direct-candidate misses. Compare the last displayed destination with the actual zip endpoint. A test that sees *some* zip can pass through the sim’s travel-heading or nearest-mouth fallback. Include a crown or wall blocking an otherwise valid hit and a no-aim A press. [aim.ts:72](/private/tmp/mouthlife-quest/src/quest/input/aim.ts:72) · [WorldSession.ts:624](/private/tmp/mouthlife-quest/src/engine/sim/WorldSession.ts:624) · [WorldSession.ts:718](/private/tmp/mouthlife-quest/src/engine/sim/WorldSession.ts:718) · [WorldSession.ts:917](/private/tmp/mouthlife-quest/src/engine/sim/WorldSession.ts:917)
+
+5. **Test the rendered seat and real hill route.** Aurora spawns at `(56, 8.5)` facing west. The specified hill is at `(58, 16)`, outside its radius at spawn. Drive a verified uphill crossing and assert **≥0.8 physical metres** of clearance at each rendered seat position, including frames between sim steps. For Toronto, test both eyes for occlusion of the bristles, dirty patch and first colony. Projection alone passes behind an opaque dash. [Aurora spawn:33](/private/tmp/mouthlife-quest/src/worlds/orbitalBiofilmDomeCartridge.ts:33) · [Aurora hill:114](/private/tmp/mouthlife-quest/src/worlds/orbitalBiofilmDomeCartridge.ts:114) · [main.ts:616](/private/tmp/mouthlife-quest/src/quest/main.ts:616) · [existing left-eye occlusion hook:80](/private/tmp/mouthlife-quest/src/quest/main.ts:80) · [Design:104](</Users/jab/MouthLife/reports/vr-design/merged-design-r4.md:104>)
+
+6. **Exercise the whole map transition.** Hold scrub, grip, snap and an action press across Y in both directions. Check actual commands through release and fresh input. `releaseAll()` clears state, but the next sample immediately rereads held levels. Switch after a snap and verify table orientation is restored. Use session object identity, advance the rescue timer through the fade, then complete once and inspect the persisted award. An unchanged save before completion proves little. [QuestInput.ts:117](/private/tmp/mouthlife-quest/src/quest/input/QuestInput.ts:117) · [rig.ts:117](/private/tmp/mouthlife-quest/src/quest/rig.ts:117) · [run.ts:128](/private/tmp/mouthlife-quest/src/quest/run.ts:128)
+
+### Should fix
+
+- **Give comfort and dash checks measurable outcomes.** At fixed head pose, compare stationary, Cruise and Full vignette coverage, the unchanged exterior of the 45° Porthole while driving, and lean fade just below and above 0.4 m. Measure rendered Latin and CJK glyph height on a wrapped goal. The existing fitter can return minimum-size lines that still overflow. [Design:25](</Users/jab/MouthLife/reports/vr-design/merged-design-r4.md:25>) · [Design:57](</Users/jab/MouthLife/reports/vr-design/merged-design-r4.md:57>) · [panelModel.ts:78](/private/tmp/mouthlife-quest/src/quest/panel/panelModel.ts:78)
+
+- **Keep the slice and review boundary explicit.** Q3a needs initial seat calibration. Runtime recenter belongs to Q3c, headset comfort judgment to Q4, and the dash map and zip tunnel to Q6. The brief also directs the coder to commit on `quest`, while the agreed protocol puts exact-diff review and independent QA before merge. Use an isolated coding branch based on the landed Q2 fixes. [Brief:139](</private/tmp/claude-501/-Users-jab-MouthLife/11062a83-a16b-46ec-b95b-96a83a3e219d/scratchpad/vr-r3/q3a-brief.md:139>) · [Design:139](</Users/jab/MouthLife/reports/vr-design/merged-design-r4.md:139>) · [Design:148](</Users/jab/MouthLife/reports/vr-design/merged-design-r4.md:148>)

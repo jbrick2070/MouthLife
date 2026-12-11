@@ -1,0 +1,8 @@
+STILL CHANGES NEEDED
+
+1. **Coordinates — resolved.** The city stays at identity in cartridge units. The inverse board transform lives on the headset rig, and the rendered scrub test checks that turning and scaling the rig still cleans the intended grid patch.
+2. **Playable stage — resolved.** The Quest presenter in `src/quest/stage/` owns the per-frame grid, material, entity and skyline updates. Q2 verifies the result through a seal that visibly changes the zone, skyline and goal.
+3. **Immersive desk testing — resolved.** Q0 requires IWER stereo rendering and recovery after session exit. Q2 drives Toronto to a seal through an emulated XR gamepad, and Q3 exercises session visibility changes.
+4. **Finale — not resolved.** §3.6 assigns the renderer and lists the XR visuals, but leaves the playback clock unassigned. Name the Quest component that owns elapsed show time, drives visuals and song cues, and pauses both on visibility loss. Q8 should verify that the lead-in hands off at cue zero and that the ending song yields to the lullaby at 60 seconds.
+
+**New must-fix — restore the Unity decision branch at Q5.** The revision removes the instruction to plan the Unity port separately. If Unity wins, Q8 still directs the team to extract the Three.js finale and Q10 still assumes a web package. Make Q6–Q10 conditional on a web win, or require a Unity-specific replacement plan before Q6 starts.
