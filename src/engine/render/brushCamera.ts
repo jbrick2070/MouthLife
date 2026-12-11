@@ -188,9 +188,15 @@ export const STAGE_HEIGHT_LANDSCAPE = 18.0;
 export const STAGE_BACK_LANDSCAPE = 12.2;
 export const STAGE_LOOK_Y = 0.6;
 export const STAGE_LOOK_AHEAD = -1.0;
-/** Upright: the camera stops following the ship this far from the north edge (z = 0, the skyline) and from the south edge (z = the stage's depth), so the tall picture never fills with the empty gum south of the stage. */
-export const STAGE_FOLLOW_NORTH_MARGIN = 10.0;
-export const STAGE_FOLLOW_SOUTH_MARGIN = 8.5;
+/**
+ * Upright: the camera stops following the ship this far from the stage's north edge (z = 0, the skyline),
+ * south edge (z = its depth) and sides, so the tall picture stays on the tooth. The tooth is smaller than
+ * the stage (z 4.5 to 27.5 of 32, x 2.5 to 61.5 of 64) and gum fills the rest. At the south limit the gum
+ * shows only behind the thumb controls, with the ship above them.
+ */
+export const STAGE_FOLLOW_NORTH_MARGIN = 13.0;
+export const STAGE_FOLLOW_SOUTH_MARGIN = 12.5;
+export const STAGE_FOLLOW_SIDE_MARGIN = 6.5;
 
 // ---------------------------------------------------------------- the score screen: circles the city stage
 
@@ -369,14 +375,17 @@ export function arrivalCamera(beat: number, yaw: number, portrait: boolean, para
 }
 
 /** A city stage, upright or sideways: south of the ship, looking down and a little ahead of it. */
-export function stageCamera(probeX: number, probeZ: number, portrait: boolean, stageDepth = 32): CameraPose {
-  // Upright, the depth the camera follows is clamped (see STAGE_FOLLOW_NORTH_MARGIN).
+export function stageCamera(probeX: number, probeZ: number, portrait: boolean, stageWidth = 64, stageDepth = 32): CameraPose {
+  // Upright, what the camera follows is clamped (see STAGE_FOLLOW_NORTH_MARGIN).
+  const x = portrait
+    ? Math.min(Math.max(probeX, STAGE_FOLLOW_SIDE_MARGIN), Math.max(STAGE_FOLLOW_SIDE_MARGIN, stageWidth - STAGE_FOLLOW_SIDE_MARGIN))
+    : probeX;
   const z = portrait
     ? Math.min(Math.max(probeZ, STAGE_FOLLOW_NORTH_MARGIN), Math.max(STAGE_FOLLOW_NORTH_MARGIN, stageDepth - STAGE_FOLLOW_SOUTH_MARGIN))
     : probeZ;
   return {
-    pos: vec3(probeX, portrait ? STAGE_HEIGHT_PORTRAIT : STAGE_HEIGHT_LANDSCAPE, z + (portrait ? STAGE_BACK_PORTRAIT : STAGE_BACK_LANDSCAPE)),
-    look: vec3(probeX, STAGE_LOOK_Y, z + STAGE_LOOK_AHEAD),
+    pos: vec3(x, portrait ? STAGE_HEIGHT_PORTRAIT : STAGE_HEIGHT_LANDSCAPE, z + (portrait ? STAGE_BACK_PORTRAIT : STAGE_BACK_LANDSCAPE)),
+    look: vec3(x, STAGE_LOOK_Y, z + STAGE_LOOK_AHEAD),
   };
 }
 

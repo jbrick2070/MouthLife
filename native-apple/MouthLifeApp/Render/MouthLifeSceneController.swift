@@ -1605,7 +1605,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             let pz = currProbePos.z
             let probeX = probeRig.rootNode.isHidden ? Float(px) : probeRig.rootNode.simdPosition.x
             let probeZ = probeRig.rootNode.isHidden ? Float(pz) : probeRig.rootNode.simdPosition.z
-            let pose = BrushCamera.stageCamera(probeX: Double(probeX), probeZ: Double(probeZ), portrait: isPortrait, stageDepth: activeSession?.cartridge.worldDepth ?? 32.0)
+            let pose = BrushCamera.stageCamera(probeX: Double(probeX), probeZ: Double(probeZ), portrait: isPortrait, stageWidth: activeSession?.cartridge.worldWidth ?? 64.0, stageDepth: activeSession?.cartridge.worldDepth ?? 32.0)
             return (SIMD3<Float>(pose.pos), SIMD3<Float>(pose.look))
 
         case .report:
