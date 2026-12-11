@@ -202,11 +202,13 @@ public enum BrushCamera {
     public static let stageBackLandscape: Double = 12.2
     public static let stageLookY: Double = 0.6
     public static let stageLookAhead: Double = -1.0
-    /// Upright: the camera stops following the ship this far from the north edge (z = 0, the
-    /// skyline) and from the south edge (z = the stage's depth), so the tall picture never fills
-    /// with the empty gum south of the stage.
-    public static let stageFollowNorthMargin: Double = 10.0
-    public static let stageFollowSouthMargin: Double = 8.5
+    /// Upright: the camera stops following the ship this far from the stage's north edge (z = 0, the
+    /// skyline), south edge (z = its depth) and sides, so the tall picture stays on the tooth. The
+    /// tooth is smaller than the stage (z 4.5 to 27.5 of 32, x 2.5 to 61.5 of 64) and gum fills the
+    /// rest. At the south limit the gum shows only behind the thumb controls, with the ship above them.
+    public static let stageFollowNorthMargin: Double = 13.0
+    public static let stageFollowSouthMargin: Double = 12.5
+    public static let stageFollowSideMargin: Double = 6.5
 
     // MARK: The score screen: circles the city stage
 
@@ -354,18 +356,21 @@ public enum BrushCamera {
     }
 
     /// A city stage, upright or sideways: south of the ship, looking down and a little ahead of it.
-    public static func stageCamera(probeX: Double, probeZ: Double, portrait: Bool, stageDepth: Double = 32.0) -> CameraPose {
-        // Upright, the depth the camera follows is clamped (see `stageFollowNorthMargin`).
+    public static func stageCamera(probeX: Double, probeZ: Double, portrait: Bool, stageWidth: Double = 64.0, stageDepth: Double = 32.0) -> CameraPose {
+        // Upright, what the camera follows is clamped (see `stageFollowNorthMargin`).
+        let x = portrait
+            ? clamp(probeX, stageFollowSideMargin, max(stageFollowSideMargin, stageWidth - stageFollowSideMargin))
+            : probeX
         let z = portrait
             ? clamp(probeZ, stageFollowNorthMargin, max(stageFollowNorthMargin, stageDepth - stageFollowSouthMargin))
             : probeZ
         return CameraPose(
             pos: SIMD3<Double>(
-                probeX,
+                x,
                 portrait ? stageHeightPortrait : stageHeightLandscape,
                 z + (portrait ? stageBackPortrait : stageBackLandscape)
             ),
-            look: SIMD3<Double>(probeX, stageLookY, z + stageLookAhead)
+            look: SIMD3<Double>(x, stageLookY, z + stageLookAhead)
         )
     }
 

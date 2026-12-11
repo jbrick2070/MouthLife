@@ -454,12 +454,16 @@ final class BrushCameraTests: XCTestCase {
     }
 
     func testStageAndScoreScreen() {
-        let upright = BrushCamera.stageCamera(probeX: 10, probeZ: 12, portrait: true)
-        assertVec(upright.pos, SIMD3(10, 20, 24))
-        assertVec(upright.look, SIMD3(10, 0.6, 11))
-        // upright, the followed depth stops 10 from the north edge and 8.5 from the south edge
-        assertVec(BrushCamera.stageCamera(probeX: 10, probeZ: 2, portrait: true).look, SIMD3(10, 0.6, 9))
-        assertVec(BrushCamera.stageCamera(probeX: 10, probeZ: 31, portrait: true).look, SIMD3(10, 0.6, 22.5))
+        let upright = BrushCamera.stageCamera(probeX: 10, probeZ: 16, portrait: true)
+        assertVec(upright.pos, SIMD3(10, 20, 28))
+        assertVec(upright.look, SIMD3(10, 0.6, 15))
+        // upright, the camera stops 13 from the north edge, 12.5 from the south edge and 6.5 from the sides
+        assertVec(BrushCamera.stageCamera(probeX: 10, probeZ: 5.65, portrait: true).look, SIMD3(10, 0.6, 12))
+        assertVec(BrushCamera.stageCamera(probeX: 10, probeZ: 26.35, portrait: true).look, SIMD3(10, 0.6, 18.5))
+        assertVec(BrushCamera.stageCamera(probeX: 3.65, probeZ: 16, portrait: true).pos, SIMD3(6.5, 20, 28))
+        assertVec(BrushCamera.stageCamera(probeX: 60.35, probeZ: 16, portrait: true).pos, SIMD3(57.5, 20, 28))
+        assertVec(BrushCamera.stageCamera(probeX: 30, probeZ: 16, portrait: true, stageWidth: 32, stageDepth: 32).pos, SIMD3(25.5, 20, 28))
+        assertVec(BrushCamera.stageCamera(probeX: 3.65, probeZ: 16, portrait: false).look, SIMD3(3.65, 0.6, 15))
         assertVec(BrushCamera.stageCamera(probeX: 10, probeZ: 2, portrait: false).look, SIMD3(10, 0.6, 1))
         let sideways = BrushCamera.stageCamera(probeX: 10, probeZ: 12, portrait: false)
         assertVec(sideways.pos, SIMD3(10, 18, 24.2))

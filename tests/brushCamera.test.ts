@@ -502,12 +502,16 @@ describe('the other screens', () => {
   });
 
   it('frames a city stage and circles it on the score screen', () => {
-    const upright = stageCamera(10, 12, true);
-    closeVec(upright.pos, v(10, 20, 24));
-    closeVec(upright.look, v(10, 0.6, 11));
-    // upright, the followed depth stops 10 from the north edge and 8.5 from the south edge
-    closeVec(stageCamera(10, 2, true).look, v(10, 0.6, 9));
-    closeVec(stageCamera(10, 31, true).look, v(10, 0.6, 22.5));
+    const upright = stageCamera(10, 16, true);
+    closeVec(upright.pos, v(10, 20, 28));
+    closeVec(upright.look, v(10, 0.6, 15));
+    // upright, the camera stops 13 from the north edge, 12.5 from the south edge and 6.5 from the sides
+    closeVec(stageCamera(10, 5.65, true).look, v(10, 0.6, 12));
+    closeVec(stageCamera(10, 26.35, true).look, v(10, 0.6, 18.5));
+    closeVec(stageCamera(3.65, 16, true).pos, v(6.5, 20, 28));
+    closeVec(stageCamera(60.35, 16, true).pos, v(57.5, 20, 28));
+    closeVec(stageCamera(30, 16, true, 32, 32).pos, v(25.5, 20, 28));
+    closeVec(stageCamera(3.65, 16, false).look, v(3.65, 0.6, 15));
     closeVec(stageCamera(10, 2, false).look, v(10, 0.6, 1));
     const sideways = stageCamera(10, 12, false);
     closeVec(sideways.pos, v(10, 18, 24.2));
