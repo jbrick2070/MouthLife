@@ -864,6 +864,8 @@ describe('Q3c.4 per-city timed mechanics and Gentle completion check', () => {
     console.log(`Q3c.4 per-city wall-slide & acid ledger:\n${ledger.join('\n')}`);
   });
 
+  // These are fixed-step simulations. CI took 5.4 s for rescue and 41 s for all seven cities.
+  // Allow slower runners time to finish while keeping the same in-game deadlines and assertions.
   it('Tokyo (world_3) acid clock: witnesses a real sip and player-caused spring buffer + sugar crystal cutoff at Gentle, Cruise, and Full', () => {
     const cartridge = PLAYABLE_CARTRIDGES.world_3;
     for (const tier of TIERS) {
@@ -925,7 +927,7 @@ describe('Q3c.4 per-city timed mechanics and Gentle completion check', () => {
       }
       expect(sips, `world_3 tier=${tier}: no further sips after sugar cutoff`).toBe(sipsAtCutoff);
     }
-  });
+  }, 15_000);
 
   it('Pulp Rescue (pulp_rescue): achieves mission:complete.won === true within 90 sim seconds at Gentle, Cruise, and Full', () => {
     const cartridge = PLAYABLE_CARTRIDGES.pulp_rescue;
@@ -940,7 +942,7 @@ describe('Q3c.4 per-city timed mechanics and Gentle completion check', () => {
       rows.push(`pulp_rescue ${tier.padEnd(6)} won=${out.won} in ${out.elapsedSec.toFixed(1)}s / ${PULP_RESCUE_DURATION_SEC}s (clean ${(out.cleanRatio * 100).toFixed(1)}%)`);
     }
     console.log(`Q3c.4 Pulp Rescue timed check:\n${rows.join('\n')}`);
-  });
+  }, 15_000);
 
   it('Gentle can finish every shipped city plus FUTURE_CITY (real winning routes through QuestInput + TightSpaceDetector)', () => {
     const rows: string[] = [];
@@ -977,5 +979,5 @@ describe('Q3c.4 per-city timed mechanics and Gentle completion check', () => {
       );
     }
     console.log(`Q3c.4 Gentle completion ledger (all 7 cities):\n${rows.join('\n')}`);
-  }, 30000);
+  }, 120_000);
 });
