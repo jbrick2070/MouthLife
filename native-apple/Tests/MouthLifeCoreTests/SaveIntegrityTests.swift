@@ -6,6 +6,48 @@ import XCTest
 final class SaveIntegrityTests: XCTestCase {
     private let t0: Int64 = 1_700_000_000_000
 
+    private final class InterruptibleSaveStorage: SaveStorageBackend {
+        let backing = InMemorySaveStorage()
+        var discardWrites = false
+
+        func readString(forKey key: String) -> String? { backing.readString(forKey: key) }
+        func writeString(_ value: String, forKey key: String) {
+            if !discardWrites { backing.writeString(value, forKey: key) }
+        }
+        func removeValue(forKey key: String) { backing.removeValue(forKey: key) }
+    }
+
+    func testLocalBrushCanRetryFailedWriteAndCannotPayTwiceAfterRestart() throws {
+        let storage = InterruptibleSaveStorage()
+        let system = SaveSystem(bus: EventBus(), storage: storage)
+        let before = system.load(nowEpochMs: t0)
+        let day = Date(timeIntervalSince1970: Double(t0 + 1_000) / 1_000)
+        func complete(_ system: SaveSystem) -> SaveSystem.LocalBrushCommit {
+            system.recordLocalBrushCompletion(
+                sessionId: "native-brush", withFlossBonus: true, withMouthwashBonus: true,
+                fullBrush: true, rinseStepOff: false, date: day, rewardDay: day
+            )
+        }
+
+        storage.discardWrites = true
+        guard case .unavailable = complete(system) else { return XCTFail("Failed write was accepted") }
+        XCTAssertEqual(system.getSave(), before)
+
+        storage.discardWrites = false
+        guard case .recorded(let outcome) = complete(system) else { return XCTFail("Retry was not recorded") }
+        XCTAssertTrue(outcome.stampAwarded)
+        let paid = system.getSave()
+        XCTAssertEqual(paid.lastLocalBrushSessionId, "native-brush")
+        XCTAssertEqual(paid.totalBrushStamps, before.totalBrushStamps + 1)
+
+        let relaunched = SaveSystem(bus: EventBus(), storage: storage)
+        _ = relaunched.load(nowEpochMs: t0 + 2_000)
+        guard case .alreadyRecorded = complete(relaunched) else { return XCTFail("Brush paid again after restart") }
+        XCTAssertEqual(relaunched.getSave().totalBrushStamps, paid.totalBrushStamps)
+        XCTAssertEqual(relaunched.getSave().fluorideIons, paid.fluorideIons)
+        XCTAssertNil(try SaveSystem.decodeSaveFromSyncCode(relaunched.exportSyncCode()).lastLocalBrushSessionId)
+    }
+
     // H02: a save written by a newer version is never overwritten by startup, play or backgrounding.
     func testNewerVersionSaveIsLeftExactlyAsStored() {
         let raw = #"{"schemaVersion":3,"totalBrushStamps":73,"fluorideIons":421,"somethingNew":{"a":1}}"#

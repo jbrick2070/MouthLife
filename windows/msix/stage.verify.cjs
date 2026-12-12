@@ -123,12 +123,14 @@ test('staging is reproducible and replaces stale output', (context) => {
   const { root, web } = fixture(context);
   const first = stageCandidate({ profileName: 'scratch', webDir: web, outDir: path.join(root, 'a') });
   fs.writeFileSync(path.join(root, 'a', 'stage', 'stale.txt'), 'old');
+  fs.writeFileSync(path.join(root, 'a', 'saved-receipt.txt'), 'keep');
   const again = stageCandidate({ profileName: 'scratch', webDir: web, outDir: path.join(root, 'a') });
   const second = stageCandidate({ profileName: 'scratch', webDir: web, outDir: path.join(root, 'b') });
   assert.deepEqual(again.files, first.files);
   assert.deepEqual(second.files, first.files);
   assert.equal(second.inputsSHA256, first.inputsSHA256);
   assert.equal(fs.existsSync(path.join(root, 'a', 'stage', 'stale.txt')), false);
+  assert.equal(fs.readFileSync(path.join(root, 'a', 'saved-receipt.txt'), 'utf8'), 'keep');
   const bumped = stageCandidate({ profileName: 'scratch', webDir: web, outDir: path.join(root, 'c'), version: '0.1.9.0' });
   assert.equal(bumped.identity.version, '0.1.9.0');
   assert.notEqual(bumped.inputsSHA256, first.inputsSHA256);
@@ -227,10 +229,25 @@ test('a test web build is never staged for the Store', (context) => {
 });
 
 test('staging refuses unsafe output directories', (context) => {
-  const { web } = fixture(context);
-  for (const outDir of [path.parse(repository).root, repository, path.dirname(repository), path.join(repository, 'windows')]) {
+  const { root, web } = fixture(context);
+  const original = fs.readFileSync(path.join(web, 'index.html'));
+  const alias = path.join(root, 'web-link');
+  fs.symlinkSync(web, alias, 'junction');
+  for (const outDir of [path.parse(repository).root, repository, path.dirname(repository), path.join(repository, 'windows'),
+    root, web, path.join(web, 'new'), alias, path.join(alias, 'new')]) {
     assert.throws(() => stageCandidate({ profileName: 'scratch', webDir: web, outDir }), /output/, outDir);
   }
+  assert.deepEqual(fs.readFileSync(path.join(web, 'index.html')), original);
+});
+
+test('staging leaves an unrecognized nonempty output directory intact', (context) => {
+  const { root, web } = fixture(context);
+  const outDir = path.join(root, 'out');
+  fs.mkdirSync(outDir);
+  fs.writeFileSync(path.join(outDir, 'notes.txt'), 'keep');
+  assert.throws(() => stageCandidate({ profileName: 'scratch', webDir: web, outDir }), /unrecognized MSIX output/);
+  assert.deepEqual(fs.readdirSync(outDir), ['notes.txt']);
+  assert.equal(fs.readFileSync(path.join(outDir, 'notes.txt'), 'utf8'), 'keep');
 });
 
 test('the assembled Windows layout is checked against the staged inputs', (context) => {
@@ -380,7 +397,7 @@ test('the Windows-side script builds, packs and certifies without secrets on the
 
 test('the Windows-side script runs in Windows PowerShell 5.1 and writes JSON without a BOM', () => {
   const script = fs.readFileSync(path.join(__dirname, 'build-msix.ps1'), 'utf8');
-  const code = script.replace(/<#[\s\S]*?#>/g, '').split('\n').map((line) => line.replace(/(^|\s)#.*$/, '')).join('\n');
+  const code = script.replace(/<#[\s\S]*?#>/g, '').split(/\r?\n/).map((line) => line.replace(/(^|\s)#.*$/, '')).join('\n');
   // PowerShell 7-only syntax: null-coalescing, null-conditional member access, pipeline chains,
   // the ternary operator and ForEach-Object -Parallel.
   for (const pattern of [/\?\?/, /\?\./, /\)\s*&&|&&\s*\(/, /\s\|\|\s/, /\s\?\s[^:\n]+\s:\s/, /-Parallel\b/]) {

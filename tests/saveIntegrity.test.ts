@@ -341,6 +341,40 @@ describe('H08: the downloaded backup file can be imported', () => {
     expect(() => sys.importSyncCode('[1,2,3]', T0 + 3)).toThrow();
     expect(storage.getItem(SAVE_STORAGE_KEY)).toBe(before);
   });
+
+  it('keeps the current save and publishes no rewards when the imported save cannot be written', () => {
+    class RetryStorage extends SharedStorage {
+      refuseSave = false;
+
+      setItem(key: string, value: string): void {
+        if (this.refuseSave && key === SAVE_STORAGE_KEY) throw new Error('write refused');
+        super.setItem(key, value);
+      }
+    }
+    const storage = new RetryStorage();
+    const bus = new EventBus();
+    const sys = new SaveSystem(bus, storage);
+    const before = sys.load(T0);
+    const originalBytes = storage.getItem(SAVE_STORAGE_KEY);
+    const updates: number[] = [];
+    const unlocked: string[] = [];
+    bus.on('save:updated', ({ save }) => updates.push(save.totalBrushStamps));
+    bus.on('upgrade:unlocked', ({ upgradeId }) => unlocked.push(upgradeId));
+    const backup = JSON.stringify({ schemaVersion: 2, totalBrushStamps: 14 });
+
+    storage.refuseSave = true;
+    expect(() => sys.importSyncCode(backup, T0 + 10)).toThrow('Could not save the imported progress on this device.');
+    expect(sys.getSave()).toBe(before);
+    expect(updates).toEqual([]);
+    expect(unlocked).toEqual([]);
+    expect(storage.getItem(SAVE_STORAGE_KEY)).toBe(originalBytes);
+
+    storage.refuseSave = false;
+    expect(sys.importSyncCode(backup, T0 + 20).totalBrushStamps).toBe(14);
+    expect(updates).toEqual([14]);
+    expect(unlocked.length).toBeGreaterThan(0);
+    expect(tab(storage, T0 + 30).getSave().totalBrushStamps).toBe(14);
+  });
 });
 
 describe('M01: the newest brushing days survive a merge', () => {

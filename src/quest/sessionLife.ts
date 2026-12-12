@@ -1,7 +1,7 @@
 // Q3c.1: session lifecycle, pause gating and recenter comfort fade (docs/quest-cockpit.md §6, Q3c).
 // Pure state machines (no DOM, no three.js, no WebXR globals), so vitest can drive every transition:
-// - XR visibility ('visible-blurred' and 'hidden') pauses the run; while blurred, the dash/panel shows
-//   a short pause line that clears on return.
+// - XR visibility ('visible-blurred' and 'hidden') and lost tracking pause the run. A visible
+//   frame with a viewer pose is required before play resumes.
 // - Ending a session parks the run in its own exited-paused state (the desktop preview keeps rendering
 //   while the run stands still through exit, failed requestSession attempts, and setup of the next
 //   session). It resumes only once a new session is ready, visible, and has delivered a viewer pose.
@@ -59,6 +59,7 @@ export class SessionLife {
   private starting = false;
   private exited = false;
   private awaitingPose = false;
+  private presentedPose = false;
   private visibility: SessionVisibility = 'visible';
 
   get isPresenting(): boolean {
@@ -107,6 +108,7 @@ export class SessionLife {
     this.presenting = true;
     this.visibility = initialVisibility;
     this.awaitingPose = true;
+    this.presentedPose = false;
   }
 
   /** `beginXrSession` finished: setup is done; still awaiting a visible frame with a viewer pose. */
@@ -125,18 +127,23 @@ export class SessionLife {
   /** XR session `visibilitychange`. */
   onVisibilityChange(state: SessionVisibility): void {
     if (!this.presenting) return;
+    if (state === 'visible' && this.visibility !== 'visible') this.awaitingPose = true;
     this.visibility = state;
   }
 
   /**
-   * Called each presenting XR frame with whether `frame.getViewerPose(space)` returned a pose.
-   * Returns true on the exact frame the session becomes ready, visible, and posed (unparking the run).
+   * Called each presenting XR frame with whether it has a usable viewer pose.
+   * Returns true on a tracking pause or resume so the clock and input can switch before stepping.
    */
   onPresentingFrame(hasPose: boolean): boolean {
-    if (!this.presenting || this.starting || !this.awaitingPose) return false;
-    if (this.visibility !== 'visible' || !hasPose) return false;
-    this.awaitingPose = false;
-    this.exited = false;
+    if (!this.presenting || this.starting || this.visibility !== 'visible') return false;
+    const awaitingPose = !hasPose;
+    if (this.awaitingPose === awaitingPose) return false;
+    this.awaitingPose = awaitingPose;
+    if (hasPose) {
+      this.presentedPose = true;
+      this.exited = false;
+    }
     return true;
   }
 
@@ -146,7 +153,7 @@ export class SessionLife {
    * starting) never ran, so it is a failed start: `exited` stays as it was, as in `onStartFailed`.
    */
   onSessionEnd(): void {
-    this.exited = this.exited || (this.presenting && !this.awaitingPose);
+    this.exited = this.exited || (this.presenting && this.presentedPose);
     this.presenting = false;
     this.starting = false;
     this.awaitingPose = false;

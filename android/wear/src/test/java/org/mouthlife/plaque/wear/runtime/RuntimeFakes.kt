@@ -93,9 +93,10 @@ class MemoryStore(private val stored: StoredSession = StoredSession()) : Session
         checkpoint = null
     }
 
-    override fun saveOutbox(outbox: List<WatchBrushRecord>) {
+    override fun saveOutbox(outbox: List<WatchBrushRecord>, clearCheckpoint: Boolean) {
         ops += "outbox"
         this.outbox = outbox.toList()
+        if (clearCheckpoint) clearCheckpoint()
     }
 
     override fun saveSettings(settings: WatchPhoneSettings) {

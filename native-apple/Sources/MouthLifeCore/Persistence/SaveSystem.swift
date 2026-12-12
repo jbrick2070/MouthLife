@@ -591,6 +591,7 @@ public final class SaveSystem {
         if let rawPaid = obj["localPaidWatchSessions"] as? [Any] {
             base.localPaidWatchSessions = Array(rawPaid.compactMap { $0 as? String }.suffix(localPaidWatchSessionsCap))
         }
+        base.lastLocalBrushSessionId = obj["lastLocalBrushSessionId"] as? String
 
         // Worlds migration (V1 worldProgress vs V2 worlds)
         let rawWorlds = (version == 1 ? obj["worldProgress"] : obj["worlds"]) as? [String: Any]
@@ -915,6 +916,12 @@ public final class SaveSystem {
         _ mutatedSave: MouthLifeSaveV2? = nil,
         nowEpochMs: Int64 = CompanionArchSim.currentEpochMs()
     ) -> MouthLifeSaveV2 {
+        _ = storeSave(mutatedSave, nowEpochMs: nowEpochMs, requireWrite: false)
+        return currentSave
+    }
+
+    private func storeSave(_ mutatedSave: MouthLifeSaveV2?, nowEpochMs: Int64, requireWrite: Bool) -> Bool {
+        let previous = currentSave
         var next = mutatedSave ?? currentSave
         // Enforce monotonic totalBrushStamps invariant
         next.totalBrushStamps = max(currentSave.totalBrushStamps, max(0, next.totalBrushStamps))
@@ -922,10 +929,16 @@ public final class SaveSystem {
         next.lastSavedEpochMs = nowEpochMs
         currentSave = next
 
-        _ = checkThresholdAutoUnlocks()
-        persistInternal(nowEpochMs: nowEpochMs)
+        let unlocked = checkThresholdAutoUnlocks(emitEvents: !requireWrite)
+        if !persistInternal(nowEpochMs: nowEpochMs, verifyWrite: requireWrite), requireWrite {
+            currentSave = previous
+            return false
+        }
+        if requireWrite {
+            for id in unlocked { emitAutomaticUpgradeUnlock(id) }
+        }
         bus.emit(.saveUpdated(save: currentSave))
-        return currentSave
+        return true
     }
 
     /// Resets local progress to a brand-new Day-1 save.
@@ -957,20 +970,23 @@ public final class SaveSystem {
         return resetToFreshSave(nowEpochMs: nowEpochMs)
     }
 
-    private func persistInternal(nowEpochMs: Int64) {
+    @discardableResult
+    private func persistInternal(nowEpochMs: Int64, verifyWrite: Bool = false) -> Bool {
         currentSave.lastSavedEpochMs = nowEpochMs
         // A save from a newer version stays untouched until the player imports or erases (H02).
-        guard !isPersistenceSuspended else { return }
+        guard !isPersistenceSuspended else { return false }
         let encoder = JSONEncoder()
         // This device's storage keeps the local-only fields too (never a Sync Code or backup).
         encoder.userInfo[Self.includeLocalFieldsKey] = true
         guard let data = try? encoder.encode(currentSave),
               let serialized = String(data: data, encoding: .utf8)
         else {
-            return
+            return false
         }
-        memoryBackup.writeString(serialized, forKey: Self.storageKey)
         storage.writeString(serialized, forKey: Self.storageKey)
+        guard !verifyWrite || storage.readString(forKey: Self.storageKey) == serialized else { return false }
+        memoryBackup.writeString(serialized, forKey: Self.storageKey)
+        return true
     }
 
     @discardableResult
@@ -1029,6 +1045,40 @@ public final class SaveSystem {
         calendar: Calendar = .current,
         paidSessionId: String? = nil
     ) -> PacerRewardOutcome {
+        // This path keeps its historical behavior for existing callers, including Watch imports.
+        completeBrush(
+            withFlossBonus: withFlossBonus, withMouthwashBonus: withMouthwashBonus,
+            fullBrush: fullBrush, rinseStepOff: rinseStepOff, date: date, rewardDay: rewardDay,
+            calendar: calendar, paidWatchSessionId: paidSessionId, localSessionId: nil
+        ).outcome
+    }
+
+    public enum LocalBrushCommit {
+        case recorded(PacerRewardOutcome)
+        case alreadyRecorded
+        case unavailable
+    }
+
+    /// The progress and the receipt land in one save. The checkpoint can still be used to finish
+    /// local bookkeeping and sending to Health if the app stopped after the progress was saved.
+    public func recordLocalBrushCompletion(
+        sessionId: String, withFlossBonus: Bool, withMouthwashBonus: Bool, fullBrush: Bool,
+        rinseStepOff: Bool, date: Date, rewardDay: Date
+    ) -> LocalBrushCommit {
+        guard !isPersistenceSuspended else { return .unavailable }
+        if currentSave.lastLocalBrushSessionId == sessionId { return .alreadyRecorded }
+        let result = completeBrush(
+            withFlossBonus: withFlossBonus, withMouthwashBonus: withMouthwashBonus,
+            fullBrush: fullBrush, rinseStepOff: rinseStepOff, date: date, rewardDay: rewardDay,
+            calendar: .current, paidWatchSessionId: nil, localSessionId: sessionId
+        )
+        return result.committed ? .recorded(result.outcome) : .unavailable
+    }
+
+    private func completeBrush(
+        withFlossBonus: Bool, withMouthwashBonus: Bool, fullBrush: Bool, rinseStepOff: Bool,
+        date: Date, rewardDay: Date?, calendar: Calendar, paidWatchSessionId: String?, localSessionId: String?
+    ) -> (outcome: PacerRewardOutcome, committed: Bool) {
         var next = currentSave
         let outcome = HabitBank.completeBrushAlong(
             save: &next,
@@ -1041,20 +1091,23 @@ public final class SaveSystem {
             calendar: calendar
         )
         // A watch session's id goes into the same write as its reward (RD-WATCH).
-        if let paidSessionId {
+        if let paidWatchSessionId {
             var paid = next.localPaidWatchSessions ?? []
-            if !paid.contains(paidSessionId) { paid.append(paidSessionId) }
+            if !paid.contains(paidWatchSessionId) { paid.append(paidWatchSessionId) }
             next.localPaidWatchSessions = Array(paid.suffix(Self.localPaidWatchSessionsCap))
         }
+        if let localSessionId { next.lastLocalBrushSessionId = localSessionId }
         let nowMs = Int64((date.timeIntervalSince1970 * 1000.0).rounded())
-        _ = save(next, nowEpochMs: nowMs)
+        guard storeSave(next, nowEpochMs: nowMs, requireWrite: localSessionId != nil) else {
+            return (outcome, false)
+        }
         bus.emit(.companionUpdated(state: currentSave.companion))
         bus.emit(.pacerComplete(
             withFlossBonus: withFlossBonus,
             ionsAwarded: outcome.ionsAwarded,
             stampAwarded: outcome.stampAwarded
         ))
-        return outcome
+        return (outcome, true)
     }
 
     @discardableResult
@@ -1128,6 +1181,10 @@ public final class SaveSystem {
 
     @discardableResult
     public func checkThresholdAutoUnlocks() -> [String] {
+        checkThresholdAutoUnlocks(emitEvents: true)
+    }
+
+    private func checkThresholdAutoUnlocks(emitEvents: Bool) -> [String] {
         var newlyUnlocked: [String] = []
         for upg in UpgradeCatalog.all {
             if currentSave.unlockedUpgrades.contains(upg.id) { continue }
@@ -1143,16 +1200,18 @@ public final class SaveSystem {
                     currentSave.equippedUpgrades[upg.slot] = upg.id
                 }
                 newlyUnlocked.append(upg.id)
-                bus.emit(.upgradeUnlocked(
-                    upgradeId: upg.id,
-                    via: byWorld ? .worldClear : .stamps,
-                    costPaid: 0
-                ))
+                if emitEvents { emitAutomaticUpgradeUnlock(upg.id) }
             }
         }
 
         Self.reconcileWorldUnlocks(&currentSave)
         return newlyUnlocked
+    }
+
+    private func emitAutomaticUpgradeUnlock(_ id: String) {
+        guard let upgrade = UpgradeCatalog.get(id) else { return }
+        let byWorld = upgrade.worldClearUnlockId.map { currentSave.worlds[$0]?.completed == true } ?? false
+        bus.emit(.upgradeUnlocked(upgradeId: id, via: byWorld ? .worldClear : .stamps, costPaid: 0))
     }
 
     @discardableResult
@@ -1398,6 +1457,7 @@ public final class SaveSystem {
         out.lastSavedEpochMs = max(current.lastSavedEpochMs, imported.lastSavedEpochMs)
         // Which watch sessions were paid here is this device's own record: never another save's.
         out.localPaidWatchSessions = current.localPaidWatchSessions
+        out.lastLocalBrushSessionId = current.lastLocalBrushSessionId
         return out
     }
 

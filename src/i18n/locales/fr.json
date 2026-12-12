@@ -1289,5 +1289,7 @@
  "Switch": "Changer",
  "Floss, Surge and Scan are now {0}, {1} and {2}.": "Fil dentaire, Vague et Scan sont maintenant {0}, {1} et {2}.",
  "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.": "Avec l’accès clavier complet activé, un Mac utilise la barre d’espace pour appuyer sur l’élément sélectionné : la barre d’espace peut donc ne pas atteindre le jeu.",
- "Enter also presses the button that has focus.": "Entrée appuie aussi sur le bouton sélectionné."
+ "Enter also presses the button that has focus.": "Entrée appuie aussi sur le bouton sélectionné.",
+ "Could not save the imported progress on this device.": "Impossible d’enregistrer la progression importée sur cet appareil.",
+ "Could not save the last brush. Try again later.": "Impossible d’enregistrer le dernier brossage. Réessaie plus tard."
 }

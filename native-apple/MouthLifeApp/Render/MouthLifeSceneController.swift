@@ -97,10 +97,11 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             syncMotionMonitorPolicy()
         }
     }
-    public var qualityTier: QualityTier = .ultra {
-        didSet {
-            companionEnamelController.setQualityTier(qualityTier)
-            arcadeEnamelController.setQualityTier(qualityTier)
+    private let requestedQualityTier = OSAllocatedUnfairLock(initialState: QualityTier.ultra)
+    public var qualityTier: QualityTier {
+        get { requestedQualityTier.withLock { $0 } }
+        set {
+            requestedQualityTier.withLock { $0 = newValue }
             applyDiveSunQuality()
         }
     }
@@ -125,10 +126,10 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     /// Brush-Along camera's clock and the rinse tilt it reads hold still, so the picture stands still
     /// (the brush and the floss pick keep their own motion). Web twin: `PacerVisualState.paused`.
     public var pacerCameraHeld: Bool = false
+    private let requestedCrownHighlight = OSAllocatedUnfairLock(initialState: Optional<Int>.none)
     public var highlightedCrownIndex: Int? {
-        didSet {
-            companionEnamelController.setHighlightedCrown(index: highlightedCrownIndex, pulse01: 1.0)
-        }
+        get { requestedCrownHighlight.withLock { $0 } }
+        set { requestedCrownHighlight.withLock { $0 = newValue } }
     }
 
     // Input State (120Hz Direct Touch Steering + Thumbstick + Orbit)
@@ -480,7 +481,6 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             cosmicNodes.focusOnCity(selectedCityId)
             if mode == .hub {
                 companionNodes.setHubModeLayout()
-                companionEnamelController.setHighlightedCrown(index: highlightedCrownIndex, pulse01: 1.0)
             } else if mode == .brushAlong {
                 brushOrbitOffsetYaw = 0
                 brushOrbitOffsetPitch = 0
@@ -1037,12 +1037,14 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             // Tried, never waited for: while the main thread mounts a new stage, this frame is
             // drawn as it stands (the stage's camera too: it reads the same state).
             if stageLock.try() {
+                arcadeEnamelController.setQualityTier(qualityTier)
                 updateArcadeFrame(rawDt: rawDt, dtFloat: dtFloat, motionTime: motionTime)
                 updateCameraRig(dt: dtFloat)
                 stageLock.unlock()
             }
         } else {
             if appMode == .hub || appMode == .brushAlong {
+                companionEnamelController.setQualityTier(qualityTier)
                 updateCompanionFrame(dt: dtFloat, motionTime: motionTime)
             }
             updateCameraRig(dt: dtFloat)

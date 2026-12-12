@@ -239,8 +239,7 @@ public struct RootContentView: View {
         // Follow the system's Reduce Motion: on at launch if it is on, and live when it changes.
         // Neither is stored, and the system switching off leaves a "Less Camera Motion" chosen in
         // Settings on (the coordinator keeps that choice apart).
-        .onAppear { if systemReduceMotion { coordinator.reducedMotion = true } }
-        .onChange(of: systemReduceMotion) { _, reduce in coordinator.systemReduceMotionChanged(reduce) }
+        .onChange(of: systemReduceMotion, initial: true) { _, reduce in coordinator.systemReduceMotionChanged(reduce) }
     }
 
     private var sceneViewport: MouthLife3DViewport {
@@ -405,6 +404,8 @@ public struct RootContentView: View {
                         split: split,
                         onLayoutChanged: { coordinator.sceneController.resetStageInput() },
                         gamepadPauseStage: gamepadPauseStage,
+                        controlsOverlayRequest: coordinator.controlsOverlayRequest,
+                        onConsumeControlsOverlayRequest: { coordinator.consumeControlsOverlayRequest() },
                         autoScrubOn: coordinator.scrubWhileMoving,
                         padAutoScrubOn: coordinator.padScrubWhileMoving,
                         scrubToggleOn: coordinator.scrubToggleOn,
@@ -566,7 +567,7 @@ public struct RootContentView: View {
                         sfxVolume: NativeSoundEngine.shared.sfxVolume,
                         voiceCoachEnabled: coordinator.voiceCoachEnabled,
                         coachLanguage: coordinator.coachLanguage,
-                        reducedMotion: coordinator.reducedMotion,
+                        reducedMotion: coordinator.prefersReducedMotion,
                         scrubWhileMoving: coordinator.scrubWhileMoving,
                         scrubWithLeftShift: coordinator.scrubWithLeftShift,
                         includeRinse: coordinator.includeRinse,

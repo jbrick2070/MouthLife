@@ -2769,6 +2769,10 @@ export class CompanionHubOverlay implements OverlayView {
     });
 
     // The downloaded backup goes back in through the same checks and merge as a Sync Code (H08).
+    const showImportRefusal = (err: unknown) => {
+      showSyncInlineFeedback(importRefusedText(err), false);
+      this.syncRefusal = err;
+    };
     const backupInput = this.container.querySelector<HTMLInputElement>('#file-open-backup');
     this.container.querySelector('#btn-open-backup')?.addEventListener('click', () => {
       if (backupInput) {
@@ -2779,12 +2783,8 @@ export class CompanionHubOverlay implements OverlayView {
     backupInput?.addEventListener('change', () => {
       const file = backupInput.files?.[0];
       if (!file) return;
-      const fail = (err: unknown) => {
-        showSyncInlineFeedback(importRefusedText(err), false);
-        this.syncRefusal = err;
-      };
       if (file.size > 262144) {
-        fail(new Error('This code is damaged and can’t be read.'));
+        showImportRefusal(new Error('This code is damaged and can’t be read.'));
         return;
       }
       file
@@ -2794,7 +2794,7 @@ export class CompanionHubOverlay implements OverlayView {
           this.statusBanner = 'Code imported! Your save is updated.';
           this.closeActiveModal();
         })
-        .catch(fail);
+        .catch(showImportRefusal);
     });
 
     // Erasing is for grown-ups: the first tap asks the grown-up question, the right answer turns
@@ -2812,10 +2812,8 @@ export class CompanionHubOverlay implements OverlayView {
         this.statusBanner = 'Code imported! Your save is updated.';
         this.closeActiveModal();
       } catch (err) {
-        // Keep the sheet open with the pasted text so the player can fix the code; progress is untouched.
-        // In the refusal's own colour: the line may still be green from "Code pasted".
-        showSyncInlineFeedback(importRefusedText(err), false);
-        this.syncRefusal = err;
+        // Keep the sheet open with the pasted text for a correction or another attempt.
+        showImportRefusal(err);
         txt?.focus();
       }
     });

@@ -216,7 +216,7 @@ class WatchRuntime(
                 WatchSessionEffect.EndRuntimeSoon -> endRuntimeSoon()
                 is WatchSessionEffect.Checkpoint -> checkpoint(effect.force)
                 WatchSessionEffect.ClearCheckpoint -> ports.store.clearCheckpoint()
-                WatchSessionEffect.SaveOutbox -> ports.store.saveOutbox(session.outbox)
+                is WatchSessionEffect.SaveOutbox -> ports.store.saveOutbox(session.outbox, effect.clearCheckpoint)
                 WatchSessionEffect.SaveSettings -> ports.store.saveSettings(session.settings)
                 WatchSessionEffect.FlushOutbox -> ports.phone.flush(session.outbox)
                 WatchSessionEffect.ArmTimer -> {

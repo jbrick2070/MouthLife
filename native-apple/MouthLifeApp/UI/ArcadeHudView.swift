@@ -28,6 +28,8 @@ public struct ArcadeHudView: View {
     public let onLayoutChanged: () -> Void
     /// The stage the controller may pause (Mac, iPad and iPhone; nil where the stage has no controller).
     private let gamepadPauseStage: ObjectIdentifier?
+    private let controlsOverlayRequest: ControlLane?
+    private let onConsumeControlsOverlayRequest: () -> Void
     /// "Scrub automatically while moving" (the keyboard and mouse mode) is on: the Mac FKA line and the
     /// keyboard legends say so, and the "Auto-scrub on" pill shows by the goal line under a key legend
     /// (web twin: `#hud-auto-scrub-pill`).
@@ -219,6 +221,8 @@ public struct ArcadeHudView: View {
         split: DuoSplit? = nil,
         onLayoutChanged: @escaping () -> Void = {},
         gamepadPauseStage: ObjectIdentifier? = nil,
+        controlsOverlayRequest: ControlLane? = nil,
+        onConsumeControlsOverlayRequest: @escaping () -> Void = {},
         autoScrubOn: Bool = false,
         padAutoScrubOn: Bool = false,
         scrubToggleOn: Bool = false,
@@ -245,6 +249,8 @@ public struct ArcadeHudView: View {
         self.split = split
         self.onLayoutChanged = onLayoutChanged
         self.gamepadPauseStage = gamepadPauseStage
+        self.controlsOverlayRequest = controlsOverlayRequest
+        self.onConsumeControlsOverlayRequest = onConsumeControlsOverlayRequest
         self.cartridge = cartridge
         self.snapshot = snapshot
         self.toastMessage = toastMessage
@@ -489,6 +495,13 @@ public struct ArcadeHudView: View {
                keyboardFocus?.consumeGamepadResumeRequest(for: gamepadPauseStage, card: pauseCard) == true {
                 closePauseCard()
             }
+        }
+        .onChange(of: controlsOverlayRequest) { _, lane in
+            guard let lane else { return }
+            onConsumeControlsOverlayRequest()
+            guard !isPausedSheet else { return }
+            openPauseCard()
+            openAllControls(fromPad: lane == .pad)
         }
         .onDisappear { onVirtualStickMove(0, 0, false) }
         .sheet(isPresented: $controlsOpen, onDismiss: {

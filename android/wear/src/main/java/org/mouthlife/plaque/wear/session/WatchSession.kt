@@ -63,7 +63,7 @@ sealed interface WatchSessionEffect {
     data object EndRuntimeSoon : WatchSessionEffect
     data class Checkpoint(val force: Boolean) : WatchSessionEffect
     data object ClearCheckpoint : WatchSessionEffect
-    data object SaveOutbox : WatchSessionEffect
+    data class SaveOutbox(val clearCheckpoint: Boolean = false) : WatchSessionEffect
     data object SaveSettings : WatchSessionEffect
     data object FlushOutbox : WatchSessionEffect
     /** Disarm the armed control in [WatchTimings.ARM_TIMEOUT_SEC] (`ArmExpired`), replacing any earlier timer. */
@@ -92,7 +92,7 @@ sealed interface WatchSessionEffect {
             EndRuntimeSoon -> "endRuntimeSoon"
             is Checkpoint -> if (force) "checkpoint:force" else "checkpoint"
             ClearCheckpoint -> "clearCheckpoint"
-            SaveOutbox -> "saveOutbox"
+            is SaveOutbox -> "saveOutbox"
             SaveSettings -> "saveSettings"
             FlushOutbox -> "flushOutbox"
             ArmTimer -> "armTimer"
@@ -229,7 +229,7 @@ class WatchSession {
         is WatchSessionEvent.Ack -> {
             outbox = outbox.filter { it.sessionId != event.ack.sessionId }
             if (engine?.sessionId == event.ack.sessionId) ack = event.ack
-            listOf(WatchSessionEffect.SaveOutbox)
+            listOf(WatchSessionEffect.SaveOutbox())
         }
     }
 
@@ -422,7 +422,7 @@ class WatchSession {
             if (record != null) {
                 outbox = outbox + record
                 trimOutbox(now)
-                return listOf(WatchSessionEffect.SaveOutbox, WatchSessionEffect.ClearCheckpoint)
+                return listOf(WatchSessionEffect.SaveOutbox(clearCheckpoint = true))
             }
         }
         if (r.stage != WatchRitualStage.DONE && since < WatchTimings.RESUME_WINDOW_SEC && !alreadyFinished) {
@@ -484,13 +484,12 @@ class WatchSession {
 
     /** Saves a finished brush for the phone, then clears the checkpoint and sends it. */
     private fun keep(record: WatchBrushRecord, now: Double): List<WatchSessionEffect> {
-        val fx = mutableListOf<WatchSessionEffect>()
         if (outbox.none { it.sessionId == record.sessionId }) {
             outbox = outbox + record
             trimOutbox(now)
-            fx += WatchSessionEffect.SaveOutbox
+            return listOf(WatchSessionEffect.SaveOutbox(clearCheckpoint = true), WatchSessionEffect.FlushOutbox)
         }
-        return fx + listOf(WatchSessionEffect.ClearCheckpoint, WatchSessionEffect.FlushOutbox)
+        return listOf(WatchSessionEffect.ClearCheckpoint, WatchSessionEffect.FlushOutbox)
     }
 
     /** Keeps the outbox small: the newest brushes, at most a month old. */

@@ -61,7 +61,7 @@ describe('Q3c.1 SessionLife pause state machine', () => {
     expect(sessionLifeSnapshot(life).paused).toBe(false);
   });
 
-  it('pauses on visible-blurred (with dash pause notice) and hidden (no dash notice), resumes cleanly on visible', () => {
+  it('pauses on visible-blurred and hidden, and resumes on the first visible frame with a pose', () => {
     const life = new SessionLife();
     life.onStartRequest();
     life.onSessionCreated('visible');
@@ -79,8 +79,31 @@ describe('Q3c.1 SessionLife pause state machine', () => {
     expect(life.pauseNotice).toBeNull();
 
     life.onVisibilityChange('visible');
+    expect(life.isPaused).toBe(true);
+    expect(life.onPresentingFrame(false)).toBe(false);
+    expect(life.isPaused).toBe(true);
+    expect(life.onPresentingFrame(true)).toBe(true);
     expect(life.isPaused).toBe(false);
     expect(life.pauseNotice).toBeNull();
+  });
+
+  it('pauses on post-start pose loss and preserves a played run if the session ends during the gap', () => {
+    const life = new SessionLife();
+    life.onStartRequest();
+    life.onSessionCreated();
+    life.onSessionReady();
+    expect(life.onPresentingFrame(true)).toBe(true);
+
+    expect(life.onPresentingFrame(false)).toBe(true);
+    expect(sessionLifePauseReasons(life)).toEqual(['awaiting-pose']);
+    expect(life.onPresentingFrame(false)).toBe(false);
+    expect(life.isPaused).toBe(true);
+
+    expect(life.onPresentingFrame(true)).toBe(true);
+    expect(life.isPaused).toBe(false);
+    life.onPresentingFrame(false);
+    life.onSessionEnd();
+    expect(sessionLifePauseReasons(life)).toEqual(['exited']);
   });
 
   it('keeps the run parked across session exit, refused second requestSession, and setup until new visible pose arrives', () => {

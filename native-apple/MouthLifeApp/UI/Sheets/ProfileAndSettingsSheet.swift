@@ -13,6 +13,7 @@ public struct ProfileAndSettingsSheet: View {
     @State private var sfxVolume: Double
     @State private var voiceCoachEnabled: Bool
     @State private var coachLanguage: CoachLanguage
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @State private var reducedMotion: Bool
     /// "Scrub automatically while moving" (this device's controls settings, not the save).
     @State private var scrubWhileMoving: Bool
@@ -173,11 +174,11 @@ public struct ProfileAndSettingsSheet: View {
     private var controlsScreen: some View {
         #if os(macOS)
         ControlsScreen(placement: .pushed, scrubAuto: scrubAutoBinding, leftShift: leftShiftBinding, startInput: lastGameplayInput,
-                       reduceMotion: reducedMotion, onDemoSound: onTutorialDemoSound)
+                       reduceMotion: reducedMotion || systemReduceMotion, onDemoSound: onTutorialDemoSound)
         #else
         // iPhone and iPad (3.3): the Scrub choice, no Left Shift.
         ControlsScreen(placement: .pushed, scrubAuto: scrubAutoBinding, leftShift: .constant(false), startInput: lastGameplayInput,
-                       reduceMotion: reducedMotion, onDemoSound: onTutorialDemoSound)
+                       reduceMotion: reducedMotion || systemReduceMotion, onDemoSound: onTutorialDemoSound)
         #endif
     }
 

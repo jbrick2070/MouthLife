@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '../src/engine/EventBus';
+import { FULL_BRUSH_TIMES_KEY, PAID_BRUSH_SESSIONS_KEY, PENDING_BRUSH_KEY } from '../src/engine/persistence/pendingBrush';
 import { SAVE_UNREADABLE_COPY_KEY, SAVE_V1_COPY_KEY, SaveSystem } from '../src/engine/persistence/SaveSystem';
 import { eraseQuestSave, QUEST_ERASE_CONFIRM_LABEL, QUEST_ERASE_CONFIRM_MS, QUEST_ERASE_LABEL, QUEST_ERASE_SETTLE_MS, QuestEraseSteps } from '../src/quest/eraseSave';
 import { loadQuestSave, memoryStorage, QUEST_KEY_PREFIX } from '../src/quest/save';
@@ -23,7 +24,7 @@ describe('eraseQuestSave', () => {
     base.setItem(QUEST_KEY_PREFIX + SAVE_UNREADABLE_COPY_KEY, '{"fluorideIons":4321');
     base.setItem(QUEST_KEY_PREFIX + SAVE_V1_COPY_KEY, '{"schemaVersion":1,"fluorideCrystals":4321}');
 
-    eraseQuestSave(saves, T0 + 2000);
+    expect(eraseQuestSave(saves, T0 + 2000)).toBe(true);
 
     expect(saves.getSave().fluorideIons).toBe(0);
     expect(saves.getSave().unlockedHistoryNotes).not.toContain('1498_beijing_1683_delft');
@@ -45,9 +46,52 @@ describe('eraseQuestSave', () => {
     w.fluorideIons = 777;
     web.save(w, T0 + 100);
     const webText = base.getItem('mouthlife_save_v2');
-    const quest = loadQuestSave(new EventBus(), base, T0 + 200);
-    eraseQuestSave(quest, T0 + 300);
+    const brushKeys = [FULL_BRUSH_TIMES_KEY, PAID_BRUSH_SESSIONS_KEY, PENDING_BRUSH_KEY];
+    for (const key of brushKeys) base.setItem(key, key);
+    vi.stubGlobal('window', { localStorage: base });
+    try {
+      const quest = loadQuestSave(new EventBus(), base, T0 + 200);
+      expect(eraseQuestSave(quest, T0 + 300)).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
     expect(base.getItem('mouthlife_save_v2')).toBe(webText);
+    for (const key of brushKeys) expect(base.getItem(key)).toBe(key);
+  });
+
+  it('keeps the live and stored save when storage refuses the reset, and can retry', () => {
+    const base = memoryStorage();
+    let writable = true;
+    const storage = {
+      ...base,
+      setItem(key: string, value: string) {
+        if (!writable) throw new Error('Storage refused the write');
+        base.setItem(key, value);
+      },
+    };
+    const writes = vi.fn();
+    const quest = loadQuestSave(new EventBus(), storage, T0, writes);
+    const original = quest.getSave();
+    original.fluorideIons = 42;
+    quest.save(original, T0 + 100);
+
+    writable = false;
+    expect(eraseQuestSave(quest, T0 + 200)).toBe(false);
+    expect(writes).toHaveBeenLastCalledWith(false);
+    expect(quest.getSave()).toBe(original);
+    expect(loadQuestSave(new EventBus(), base, T0 + 300).getSave().fluorideIons).toBe(42);
+
+    writable = true;
+    expect(eraseQuestSave(quest, T0 + 400)).toBe(true);
+    expect(writes).toHaveBeenLastCalledWith(true);
+    expect(loadQuestSave(new EventBus(), base, T0 + 500).getSave().fluorideIons).toBe(0);
+  });
+
+  it('does not report a durable erase when page storage is absent', () => {
+    const writes = vi.fn();
+    const quest = loadQuestSave(new EventBus(), null, T0, writes);
+    expect(writes).toHaveBeenCalledWith(false);
+    expect(eraseQuestSave(quest, T0 + 100)).toBe(false);
   });
 
   it('is on the Quest page, beside the other settings', () => {

@@ -143,7 +143,8 @@
         font: inherit;
         cursor: pointer;
       }
-      #quest-status {
+      #quest-status,
+      #quest-save-status {
         margin: 0;
         padding: 4px 12px;
         border-radius: 8px;
@@ -169,6 +170,7 @@
         <button id="quest-enter-ar" type="button" hidden>Passthrough</button>
       </div>
       <p id="quest-status" role="status" aria-live="polite"></p>
+      <p id="quest-save-status" role="status" hidden></p>
     </div>
     <script type="module" src="/src/quest/main.ts"></script>
   </body>

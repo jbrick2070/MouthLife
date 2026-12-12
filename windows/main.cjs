@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, protocol, session, shell } = require('electron');
+const { app, BrowserWindow, dialog, Menu, protocol, session, shell } = require('electron');
 const { spawnSync } = require('node:child_process');
 const { appendFileSync, mkdirSync, realpathSync, rmSync, statSync } = require('node:fs');
 const path = require('node:path');
@@ -162,6 +162,40 @@ function createWindow() {
     },
   });
   const contents = window.webContents;
+  let currentLoad = 0;
+  let loading = false;
+  let recoveryScheduled = false;
+  let recoveryAttempted = false;
+  let closing = false;
+  async function loadGame() {
+    const load = ++currentLoad;
+    loading = true;
+    try {
+      await window.loadURL(startURL);
+    } catch (error) {
+      record('launch-failed', { code: error.code });
+      if (load === currentLoad && error.code !== 'ERR_ABORTED') recover();
+    } finally {
+      if (load === currentLoad) loading = false;
+    }
+  }
+  function recover() {
+    if (recoveryScheduled || closing || window.isDestroyed()) return;
+    recoveryScheduled = true;
+    setImmediate(() => {
+      recoveryScheduled = false;
+      if (window.isDestroyed()) return;
+      if (!recoveryAttempted) {
+        recoveryAttempted = true;
+        record('reload-after-host-failure');
+        void loadGame();
+        return;
+      }
+      closing = true;
+      dialog.showErrorBox(app.getName(), 'MouthLife could not open the game window. Open MouthLife again from Start.');
+      app.quit();
+    });
+  }
   // Only the game's own page may load again (Reload on the graphics-failure card).
   contents.on('will-frame-navigate', (event) => {
     if (!event.isMainFrame || event.url !== startURL) event.preventDefault();
@@ -180,9 +214,16 @@ function createWindow() {
     return { action: 'deny' };
   });
   contents.on('did-finish-load', () => record('document-loaded', { url: contents.getURL() }));
-  contents.on('did-fail-load', (_event, code, reason) => record('document-load-failed', { code, reason }));
-  contents.on('render-process-gone', (_event, details) => record('renderer-exited', details));
-  void window.loadURL(startURL).catch((error) => record('launch-failed', { code: error.code }));
+  contents.on('did-fail-load', (_event, code, reason, url, isMainFrame) => {
+    record('document-load-failed', { code, reason });
+    // A host-initiated load has its own rejection handler.
+    if (!loading && isMainFrame && url === startURL && code !== -3) recover();
+  });
+  contents.on('render-process-gone', (_event, details) => {
+    record('renderer-exited', details);
+    recover();
+  });
+  void loadGame();
 }
 
 if (!app.requestSingleInstanceLock()) {

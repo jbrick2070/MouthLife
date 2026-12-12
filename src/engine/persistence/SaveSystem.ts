@@ -963,17 +963,21 @@ export class SaveSystem {
     clearBrushNotes();
     // A test build's diary goes too (native `AppDiagnostics.eraseEverything`); nothing in a release.
     clearDiary();
-    const revisionBefore = Math.max(this.currentSave.saveRevision, this.lastSeenSave?.saveRevision ?? 0);
     this.persistenceSuspended = false;
     this.generation = newGenerationId();
     this.writeKey(SAVE_GENERATION_KEY, this.generation);
-    this.currentSave = createDefaultSave(nowEpochMs);
-    this.currentSave.saveRevision = revisionBefore + 1;
-    setLocalFields(this.currentSave, freshLocalFields(erase));
+    this.currentSave = this.createFreshSave(erase, nowEpochMs);
     // If this write fails, the heap keeps the fresh save and every later save write tries to store it.
     this.freshStored = this.persistInternal(nowEpochMs);
     this.bus.emit('save:updated', { save: this.currentSave });
     return this.currentSave;
+  }
+
+  private createFreshSave(erase: EraseIdentity, nowEpochMs: number): MouthLifeSaveV2 {
+    const fresh = createDefaultSave(nowEpochMs);
+    fresh.saveRevision = Math.max(this.currentSave.saveRevision, this.lastSeenSave?.saveRevision ?? 0) + 1;
+    setLocalFields(fresh, freshLocalFields(erase));
+    return fresh;
   }
 
   /** Whether the last fresh save (`resetToFreshSave`, Erase Save) reached storage. */
@@ -991,6 +995,31 @@ export class SaveSystem {
     const erase = identity ?? eraseIdentityFor(this.currentSave, null, nowEpochMs);
     for (const key of [SAVE_UNREADABLE_COPY_KEY, SAVE_V1_COPY_KEY]) this.removeKey(key);
     return this.resetToFreshSave(nowEpochMs, erase);
+  }
+
+  /** Erases an edition's scoped save only. Publish a fresh save once the backing storage accepts it. */
+  eraseScopedSave(nowEpochMs = Date.now()): boolean {
+    const fresh = this.createFreshSave(eraseIdentityFor(this.currentSave, null, nowEpochMs), nowEpochMs);
+    try {
+      const storage = this.getStorage();
+      for (const key of [SAVE_UNREADABLE_COPY_KEY, SAVE_V1_COPY_KEY]) {
+        if (!storage.getItem(key)) continue;
+        if (storage.removeItem) storage.removeItem(key);
+        else storage.setItem(key, '');
+        if (storage.getItem(key)) return false;
+      }
+      if (!this.writeSave(fresh)) return false;
+    } catch {
+      return false;
+    }
+    // The erase lineage is also embedded in the save, so another tab recognizes the reset even
+    // when the separate generation marker cannot be written.
+    const generation = newGenerationId();
+    if (this.writeKey(SAVE_GENERATION_KEY, generation)) this.generation = generation;
+    this.currentSave = fresh;
+    this.persistenceSuspended = false;
+    this.bus.emit('save:updated', { save: fresh });
+    return true;
   }
 
   private persistInternal(nowEpochMs: number): boolean {
@@ -1357,11 +1386,15 @@ export class SaveSystem {
     CompanionArchSim.reconcileOfflineElapsed(merged.companion, nowEpochMs);
     merged.saveRevision =
       Math.max(this.currentSave.saveRevision, imported.saveRevision, this.lastSeenSave?.saveRevision ?? 0) + 1;
+    merged.lastSavedEpochMs = nowEpochMs;
+    const unlocks: AppEventMap['upgrade:unlocked'][] = [];
+    this.applyThresholdAutoUnlocks(merged, (unlocked) => unlocks.push(unlocked));
+    if (!this.writeSave(merged)) throw new Error('Could not save the imported progress on this device.');
+
     this.currentSave = merged;
     // Importing on purpose is the player's choice to replace a save this version can't read.
     this.persistenceSuspended = false;
-    this.checkThresholdAutoUnlocks();
-    this.persistInternal(nowEpochMs);
+    for (const unlocked of unlocks) this.bus.emit('upgrade:unlocked', unlocked);
     this.bus.emit('save:updated', { save: this.currentSave });
     return this.currentSave;
   }

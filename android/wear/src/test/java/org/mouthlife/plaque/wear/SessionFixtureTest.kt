@@ -117,7 +117,15 @@ class SessionFixtureTest {
                     }
                 }
                 val expect = obj(step["expect"])
-                assertEquals("$where effects", list(expect["effects"]), effects.mapNotNull { it.code })
+                val effectCodes = effects.flatMap { effect ->
+                    // Wear performs this success-path pair in one writer operation.
+                    if (effect is WatchSessionEffect.SaveOutbox && effect.clearCheckpoint) {
+                        listOf("saveOutbox", "clearCheckpoint")
+                    } else {
+                        listOfNotNull(effect.code)
+                    }
+                }
+                assertEquals("$where effects", list(expect["effects"]), effectCodes)
                 assertState(where, obj(expect["state"]), s)
             }
         }

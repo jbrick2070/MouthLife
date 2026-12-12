@@ -14,11 +14,13 @@ const backupName = 'backup.mouthlife.json';
 const source = readFileSync(path.join(__dirname, 'main.cjs'), 'utf8');
 
 async function launch({ msix = true, downloads = 'D:\\Downloads', packageFamily = family,
-  identity = packageFamily, appendFile = () => {}, assetsUnavailable = false } = {}) {
+  identity = packageFamily, appendFile = () => {}, assetsUnavailable = false, loadError = null } = {}) {
   const directories = [];
   const settings = new Map();
   const exitCodes = [];
   const loaded = [];
+  const dialogs = [];
+  let quits = 0;
   let downloadLookups = 0;
   let requestHandler;
   let checkPermission;
@@ -29,7 +31,14 @@ async function launch({ msix = true, downloads = 'D:\\Downloads', packageFamily 
   });
   class BrowserWindow {
     webContents = webContents;
-    async loadURL(url) { loaded.push(url); }
+    isDestroyed() { return false; }
+    async loadURL(url) {
+      loaded.push(url);
+      if (loadError) {
+        webContents.emit('did-fail-load', {}, loadError.errno, loadError.code, url, true);
+        throw loadError;
+      }
+    }
   }
   const app = Object.assign(new EventEmitter(), {
     setPath: (name, value) => settings.set(name, value),
@@ -40,6 +49,7 @@ async function launch({ msix = true, downloads = 'D:\\Downloads', packageFamily 
       return downloads;
     },
     exit: (code) => exitCodes.push(code),
+    quit: () => { quits++; },
     setAppUserModelId: () => {},
     commandLine: { appendSwitch: () => {} },
     requestSingleInstanceLock: () => true,
@@ -58,6 +68,7 @@ async function launch({ msix = true, downloads = 'D:\\Downloads', packageFamily 
   const modules = {
     electron: {
       app, BrowserWindow,
+      dialog: { showErrorBox: (...args) => dialogs.push(args) },
       Menu: { setApplicationMenu: () => {} },
       protocol: { registerSchemesAsPrivileged: () => {} },
       session: { defaultSession: browserSession },
@@ -78,6 +89,7 @@ async function launch({ msix = true, downloads = 'D:\\Downloads', packageFamily 
     './package.json': msix ? { msixPackageFamilyName: packageFamily } : {},
   };
   runInNewContext(`(function () {\n${source}\n})()`, {
+    setImmediate,
     require: (name) => {
       assert.ok(Object.hasOwn(modules, name), name);
       return modules[name];
@@ -94,7 +106,8 @@ async function launch({ msix = true, downloads = 'D:\\Downloads', packageFamily 
   await new Promise(setImmediate);
 
   return {
-    directories, settings, exitCodes, loaded, webContents,
+    directories, settings, exitCodes, loaded, webContents, dialogs,
+    quits: () => quits,
     downloadLookups: () => downloadLookups,
     permission(name, url = assets.startURL) {
       const replies = [];
@@ -146,6 +159,36 @@ test('only the game page itself may load again', async () => {
   for (const url of ['https://example.com/', 'app://mouthlife/other.html', 'app://other/index.html', 'file:///C:/x.html']) {
     assert.equal(host.navigate(url), false, url);
   }
+});
+
+test('a renderer crash retries once and gives a native error if the renderer exits again', async () => {
+  const host = await launch();
+  host.webContents.emit('did-fail-load', {}, -3, 'ERR_ABORTED', assets.startURL, true);
+  host.webContents.emit('did-fail-load', {}, -2, 'ERR_FAILED', assets.startURL, false);
+  await new Promise(setImmediate);
+  assert.deepEqual(host.loaded, [assets.startURL]);
+
+  host.webContents.emit('render-process-gone', {}, { reason: 'crashed' });
+  host.webContents.emit('did-fail-load', {}, -2, 'ERR_FAILED', assets.startURL, true);
+  await new Promise(setImmediate);
+  assert.deepEqual(host.loaded, [assets.startURL, assets.startURL]);
+  assert.equal(host.dialogs.length, 0);
+
+  host.webContents.emit('render-process-gone', {}, { reason: 'crashed' });
+  await new Promise(setImmediate);
+  assert.equal(host.loaded.length, 2);
+  assert.equal(host.dialogs.length, 1);
+  assert.equal(host.quits(), 1);
+});
+
+test('a repeated initial load failure shows the native error without a retry loop', async () => {
+  const loadError = Object.assign(new Error('missing game page'), { errno: -2, code: 'ERR_FAILED' });
+  const host = await launch({ loadError });
+  await new Promise(setImmediate);
+  await new Promise(setImmediate);
+  assert.deepEqual(host.loaded, [assets.startURL, assets.startURL]);
+  assert.equal(host.dialogs.length, 1);
+  assert.equal(host.quits(), 1);
 });
 
 test('verified MSIX uses its LocalState profile and suggests an external Downloads directory', async () => {

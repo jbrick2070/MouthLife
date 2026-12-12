@@ -54,21 +54,34 @@ function findSecretLikeFiles(directory, { content = true } = {}) {
   return found;
 }
 
-function assertSafeOutput(outDir) {
+function resolveOutputPath(outDir) {
   const resolved = path.resolve(outDir);
+  try {
+    return fs.realpathSync(resolved);
+  } catch (error) {
+    if (error.code !== 'ENOENT' || fs.lstatSync(resolved, { throwIfNoEntry: false })) throw error;
+    return path.join(resolveOutputPath(path.dirname(resolved)), path.basename(resolved));
+  }
+}
+
+function containsPath(directory, target) {
+  const relative = path.relative(directory, target);
+  return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
+}
+
+function assertSafeOutput(outDir, source) {
+  const resolved = resolveOutputPath(outDir);
   const protectedDirs = [path.parse(resolved).root, os.homedir(), repository, windowsDir, __dirname,
     path.join(repository, 'public'), path.join(repository, 'src')];
-  const toRepository = path.relative(resolved, repository);
-  const containsRepository = !toRepository.startsWith('..') && !path.isAbsolute(toRepository);
-  if (protectedDirs.some((dir) => path.resolve(dir) === resolved) || containsRepository) {
+  if (protectedDirs.some((dir) => path.relative(fs.realpathSync(dir), resolved) === '') ||
+      containsPath(resolved, fs.realpathSync(repository)) ||
+      containsPath(resolved, source) || containsPath(source, resolved)) {
     throw new Error(`Refusing to replace the MSIX output directory ${resolved}.`);
   }
   return resolved;
 }
 
-function copyWeb(webDir, target) {
-  const source = fs.realpathSync(webDir);
-  if (!fs.existsSync(path.join(source, 'index.html'))) throw new Error(`${source} is not a built web payload.`);
+function copyWeb(source, target) {
   for (const file of listFiles(source)) {
     // The packaged host serves local files and skips the browser service worker (see build.cjs).
     if (file === 'sw.js') continue;
@@ -143,23 +156,8 @@ function findTestBuildMarkers(webDir) {
   return testBuildMarkers.filter((marker) => scripts.some((text) => text.includes(marker)));
 }
 
-function stageCandidate({ profileName, version, webDir, outDir, config = identity.loadIdentityConfig() }) {
-  // Validate everything before touching the output directory.
-  identity.assertProfilesDistinct(config);
-  const profile = identity.resolveProfile(config, profileName, { version });
-  const output = assertSafeOutput(outDir ?? path.join(windowsDir, '.build', 'msix', profileName));
-  if (!webDir) throw new Error('A built web payload directory is required.');
-  const template = fs.readFileSync(path.join(__dirname, 'AppxManifest.template.xml'), 'utf8');
-  const manifest = identity.renderManifest(template, profile);
-  const tiles = renderTiles(fs.readFileSync(path.join(repository, 'public', 'icon-512.png')));
-  const webSecrets = findSecretLikeFiles(webDir);
-  if (webSecrets.length) throw new Error(`Refusing to stage secret-looking files: ${webSecrets.join(', ')}`);
-
-  const testBuild = profile.store ? findTestBuildMarkers(webDir) : [];
-  if (testBuild.length) throw new Error(`Refusing to stage a test web build for the Store: ${testBuild.join(', ')}`);
-
-  fs.rmSync(output, { recursive: true, force: true });
-  const stage = path.join(output, 'stage');
+function writeStage(work, webDir, profile, manifest, tiles) {
+  const stage = path.join(work, 'stage');
   fs.mkdirSync(path.join(stage, 'Assets'), { recursive: true });
   fs.writeFileSync(path.join(stage, 'AppxManifest.xml'), manifest);
   for (const tile of tiles) fs.writeFileSync(path.join(stage, 'Assets', tile.file), tile.data);
@@ -171,10 +169,7 @@ function stageCandidate({ profileName, version, webDir, outDir, config = identit
   fs.copyFileSync(path.join(__dirname, 'package-family.c'), path.join(stage, 'helper', 'package-family.c'));
 
   const staged = findSecretLikeFiles(stage);
-  if (staged.length) {
-    fs.rmSync(output, { recursive: true, force: true });
-    throw new Error(`Refusing to stage secret-looking files: ${staged.join(', ')}`);
-  }
+  if (staged.length) throw new Error(`Refusing to stage secret-looking files: ${staged.join(', ')}`);
 
   const files = listFiles(stage).map((file) => {
     const data = fs.readFileSync(path.join(stage, ...file.split('/')));
@@ -201,8 +196,66 @@ function stageCandidate({ profileName, version, webDir, outDir, config = identit
     files,
     inputsSHA256: sha256(JSON.stringify(files)),
   };
-  fs.writeFileSync(path.join(output, 'package-inputs.json'), JSON.stringify(inputs, null, 2) + '\n');
+  fs.writeFileSync(path.join(work, 'package-inputs.json'), JSON.stringify(inputs, null, 2) + '\n');
   return inputs;
+}
+
+function stageCandidate({ profileName, version, webDir, outDir, config = identity.loadIdentityConfig() }) {
+  identity.assertProfilesDistinct(config);
+  const profile = identity.resolveProfile(config, profileName, { version });
+  if (!webDir) throw new Error('A built web payload directory is required.');
+  const source = fs.realpathSync(webDir);
+  if (!fs.lstatSync(path.join(source, 'index.html'), { throwIfNoEntry: false })?.isFile()) {
+    throw new Error(`${source} is not a built web payload.`);
+  }
+  const output = assertSafeOutput(outDir ?? path.join(windowsDir, '.build', 'msix', profileName), source);
+  const template = fs.readFileSync(path.join(__dirname, 'AppxManifest.template.xml'), 'utf8');
+  const manifest = identity.renderManifest(template, profile);
+  const tiles = renderTiles(fs.readFileSync(path.join(repository, 'public', 'icon-512.png')));
+  const webSecrets = findSecretLikeFiles(source);
+  if (webSecrets.length) throw new Error(`Refusing to stage secret-looking files: ${webSecrets.join(', ')}`);
+  const testBuild = profile.store ? findTestBuildMarkers(source) : [];
+  if (testBuild.length) throw new Error(`Refusing to stage a test web build for the Store: ${testBuild.join(', ')}`);
+
+  fs.mkdirSync(output, { recursive: true });
+  const work = path.join(output, '.msix-staging');
+  fs.mkdirSync(work);
+  const stage = path.join(output, 'stage');
+  const receipt = path.join(output, 'package-inputs.json');
+  const previous = path.join(work, 'previous-stage');
+  let preservePrevious = false;
+  try {
+    const hasPrevious = fs.readdirSync(output).some((name) => name !== path.basename(work));
+    if (hasPrevious) {
+      const receiptFile = fs.lstatSync(receipt, { throwIfNoEntry: false });
+      const owner = receiptFile?.isFile() ? JSON.parse(fs.readFileSync(receipt, 'utf8')) : null;
+      if (owner?.schema !== 1 || !['scratch', 'store'].includes(owner.identity?.profile) || !Array.isArray(owner.files) ||
+          !fs.lstatSync(stage, { throwIfNoEntry: false })?.isDirectory()) {
+        throw new Error(`Refusing to replace unrecognized MSIX output at ${output}.`);
+      }
+    }
+    const inputs = writeStage(work, source, profile, manifest, tiles);
+    if (hasPrevious) {
+      fs.renameSync(stage, previous);
+      preservePrevious = true;
+    }
+    let installed = false;
+    try {
+      fs.renameSync(path.join(work, 'stage'), stage);
+      installed = true;
+      fs.renameSync(path.join(work, 'package-inputs.json'), receipt);
+      preservePrevious = false;
+    } catch (error) {
+      if (installed) fs.renameSync(stage, path.join(work, 'stage'));
+      if (hasPrevious) fs.renameSync(previous, stage);
+      preservePrevious = false;
+      throw error;
+    }
+    return inputs;
+  } finally {
+    // Keep the previous stage available if a filesystem error interrupted rollback.
+    if (!preservePrevious) fs.rmSync(work, { recursive: true, force: true });
+  }
 }
 
 function parseArguments(argv) {

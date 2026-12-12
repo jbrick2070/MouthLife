@@ -1289,5 +1289,7 @@
  "Switch": "Wechseln",
  "Floss, Surge and Scan are now {0}, {1} and {2}.": "Zahnseide, Schub und Scan sind jetzt {0}, {1} und {2}.",
  "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.": "Wenn der vollständige Tastaturzugriff eingeschaltet ist, drückt ein Mac mit der Leertaste das ausgewählte Objekt, deshalb kommt die Leertaste vielleicht nicht im Spiel an.",
- "Enter also presses the button that has focus.": "Die Eingabetaste drückt auch die Schaltfläche, die den Fokus hat."
+ "Enter also presses the button that has focus.": "Die Eingabetaste drückt auch die Schaltfläche, die den Fokus hat.",
+ "Could not save the imported progress on this device.": "Der importierte Fortschritt konnte auf diesem Gerät nicht gespeichert werden.",
+ "Could not save the last brush. Try again later.": "Das letzte Zähneputzen konnte nicht gespeichert werden. Versuche es später erneut."
 }

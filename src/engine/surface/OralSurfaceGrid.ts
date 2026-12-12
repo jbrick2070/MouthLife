@@ -76,6 +76,7 @@ export class OralSurfaceGrid {
   private activeEpsCells = 0;
   private fluorideSealedCells = 0;
   textureDirty = true;
+  private textureMode: BChannelMode | null = null;
 
   constructor(worldWidth: number, worldDepth: number) {
     this.worldWidth = worldWidth;
@@ -677,7 +678,8 @@ export class OralSurfaceGrid {
 
   syncRgbaBuffer(chemistry: OralChemistrySim, bChannelMode: BChannelMode): boolean {
     const chemDirty = chemistry.consumeDirtyFlag();
-    if (!this.textureDirty && !chemDirty) {
+    const usesChemistry = bChannelMode === 'gumIrritation' || bChannelMode === 'localPh';
+    if (!this.textureDirty && this.textureMode === bChannelMode && !(chemDirty && usesChemistry)) {
       return false;
     }
 
@@ -708,6 +710,7 @@ export class OralSurfaceGrid {
     }
 
     this.textureDirty = false;
+    this.textureMode = bChannelMode;
     return true;
   }
 }

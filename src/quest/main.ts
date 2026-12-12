@@ -643,7 +643,23 @@ scene.add(stage.root, stage.entities.arcadeEntitiesGroup, stage.entities.sharedF
 
 // The Quest save (keys `mouthlife_quest_…`) and the run that writes a finished city into it.
 const saveBus = new EventBus();
-const saves = loadQuestSave(saveBus);
+let saveWriteFailed = false;
+const saves = loadQuestSave(saveBus, pageStorage(), Date.now(), (stored) => {
+  saveWriteFailed = !stored;
+});
+const saveStatus = document.getElementById('quest-save-status');
+function saveNotice(): string | null {
+  if (saves.isPersistenceSuspended()) return 'Update MouthLife to save progress.';
+  return saveWriteFailed ? 'Progress will not be saved.' : null;
+}
+function refreshSaveNotice(): void {
+  if (!saveStatus) return;
+  const notice = saveNotice();
+  saveStatus.textContent = notice ?? '';
+  saveStatus.hidden = notice === null;
+}
+saveBus.on('save:updated', refreshSaveNotice);
+refreshSaveNotice();
 const run = new QuestRun(saves, saveBus, undefined, TEST_HOOKS);
 // G4.1: One SoundEngine for the Quest page, synth-only, Quest-prefixed storage, gated by SessionLife.
 const soundEngine = createQuestSoundEngine();
@@ -687,7 +703,10 @@ soundMuteBtn?.addEventListener('click', () => soundEngine.setMuted(!soundEngine.
 musicVolInput?.addEventListener('input', () => soundEngine.setMusicVolume(Number(musicVolInput.value) / 100));
 sfxVolInput?.addEventListener('input', () => soundEngine.setSfxVolume(Number(sfxVolInput.value) / 100));
 // Page hide: write only what the store lacks (SaveSystem.flushIfChanged).
-window.addEventListener('pagehide', () => saves.flushIfChanged());
+window.addEventListener('pagehide', () => {
+  saves.flushIfChanged();
+  refreshSaveNotice();
+});
 // Erase Save (docs/quest-plan.md O6): the grown-up question, then a second tap. The mounted city is
 // mounted again on the fresh save, so the old run can never record into it.
 const eraseBtn = document.getElementById('quest-erase') as HTMLButtonElement | null;
@@ -695,7 +714,11 @@ const eraseSteps = new QuestEraseSteps({
   askGrownUp: (onPass) => askGrownUp(onPass),
   erase: () => {
     if (state.starting || state.mode) return;
-    eraseQuestSave(saves);
+    if (!eraseQuestSave(saves)) {
+      refreshSaveNotice();
+      setStatus('The save could not be erased. Try again when storage is available.');
+      return;
+    }
     const current = CITIES.find((c) => c.id === stage.city?.cartridge.id) ?? CITIES[0];
     mountChoice(current);
     setStatus('Save erased.');
@@ -720,15 +743,18 @@ let activeSession: XRSession | null = null;
 let attachedRefSpace: XRReferenceSpace | null = null;
 
 function syncPause(): void {
-  clock.setPaused(life.isPaused);
-  if (life.isPaused) scrubFeel.reset();
-  cabAudio.setLive(life.isPresenting && !life.isPaused);
+  const paused = life.isPaused || state.contextLost;
+  clock.setPaused(paused);
+  if (paused) scrubFeel.reset();
+  cabAudio.setLive(life.isPresenting && !paused);
 }
 
 function onReferenceSpaceReset(): void {
   if (TEST_HOOKS) recenterCount++;
   recenterFade.trigger();
   input.releaseAll();
+  life.onPresentingFrame(false);
+  syncPause();
   if (viewSwitch.view === 'cab') {
     cab.needsCalib = true;
     cab.eyeY = null;
@@ -1085,10 +1111,13 @@ canvas.addEventListener('webglcontextlost', () => {
   state.statusBeforeLoss = statusLine.textContent ?? '';
   statusLine.textContent = GRAPHICS_PAUSED;
   state.contextLost = true;
+  life.onPresentingFrame(false);
+  syncPause();
 });
 canvas.addEventListener('webglcontextrestored', () => {
   if (!state.contextLost) return;
   state.contextLost = false;
+  syncPause();
   // Re-upload the plaque grid and the entity textures, as SceneManager does on restore (414-418).
   stage.city?.enamel.markTextureNeedsUpdate();
   stage.entities.markTexturesNeedsUpdate();
@@ -1560,6 +1589,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
   const presenting = renderer.xr.isPresenting;
   const rawDt = lastTimeMs === null ? 0 : Math.min(0.1, Math.max(0, (timeMs - lastTimeMs) / 1000));
   lastTimeMs = timeMs;
+  if (state.contextLost) return;
   const city = stage.city;
   // Test hooks only (each `if (TEST_HOOKS)` statement is dropped from the shipping build).
   let simHeld = false;
@@ -1601,9 +1631,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       presenting && !calibPending
         ? readControllers(frame, refSpace, city, viewer)
         : { left: null, right: null, head: null, headRight: null, aim: null, ray: null, viewer: viewer ? viewer.calib : null };
-    // Q3c.1: resume from startup/exit only once the new session is ready, visible, and has a pose.
-    // syncPause() resets the loop clock (0 steps on this first frame) and engages the neutral gate.
-    if (presenting && life.onPresentingFrame(pads.viewer !== null)) {
+    // Pause on tracking loss. The first visible, calibrated frame back takes no steps and waits
+    // for held controls to return to neutral.
+    if (presenting && life.onPresentingFrame(!calibPending && pads.viewer !== null)) {
       syncPause();
       panelClock = PANEL_REFRESH_SEC;
     }
@@ -1818,7 +1848,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         }
         const rawModel = panelModel(city.session, city.mode, t);
         if (muteNoticeText && timeMs >= muteNoticeUntilMs) muteNoticeText = null;
-        const notice = life.pauseNotice ?? muteNoticeText;
+        const notice = life.pauseNotice ?? saveNotice() ?? muteNoticeText;
         const model = notice ? { ...rawModel, goal: t(notice), goalEnglish: notice } : rawModel;
         if (inCab) {
           // The gauges the dash draws, and the jewels that mirror them (G1.4 + G4.2 synergy): one read of the sim.
@@ -1910,7 +1940,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       counts.xr = renderer.info.render.calls;
       counts.xrTris = renderer.info.render.triangles;
     } else {
-      if (!state.contextLost) state.frames++; // frames counts pictures actually drawn
+      state.frames++;
       renderer.render(scene, camera);
       counts.preview = renderer.info.render.calls;
     }

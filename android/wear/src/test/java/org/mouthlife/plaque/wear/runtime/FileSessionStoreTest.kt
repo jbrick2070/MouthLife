@@ -14,9 +14,11 @@ import org.mouthlife.plaque.wear.ritual.WatchBrushRecord
 import org.mouthlife.plaque.wear.ritual.WatchPhoneSettings
 import org.mouthlife.plaque.wear.ritual.WatchRitual
 import org.mouthlife.plaque.wear.ritual.WatchSessionId
+import org.mouthlife.plaque.wear.ui.FaceAction
 import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -36,6 +38,7 @@ class FileSessionStoreTest {
     private class RecordingDurability(private val dir: File) : Durability {
         val ops = mutableListOf<String>()
         val renamedContent = mutableListOf<String>()
+        var failRenameTo: String? = null
 
         override fun syncFile(out: FileOutputStream) {
             out.fd.sync()
@@ -43,6 +46,7 @@ class FileSessionStoreTest {
         }
 
         override fun rename(from: File, to: File) {
+            if (to.name == failRenameTo) throw IOException("cannot replace ${to.name}")
             renamedContent += from.readText()
             Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             ops += "rename ${from.name} ${to.name}"
@@ -108,10 +112,10 @@ class FileSessionStoreTest {
         val s = store()
         s.saveOutbox(listOf(record(30.0)))
         s.drain()
-        assertEquals(listOf("syncFile", "rename outbox.json.tmp outbox.json", "syncDir"), durability.ops)
-        // what was renamed into place was the whole file
-        assertTrue(durability.renamedContent.single().trim().endsWith("]") || durability.renamedContent.single().trim().endsWith("}"))
-        assertFalse(File(dir, "session/outbox.json.tmp").exists())
+        assertEquals(listOf("syncFile", "rename outbox.pending.json.tmp outbox.pending.json", "syncDir", "rename outbox.pending.json outbox.json", "syncDir"), durability.ops)
+        assertEquals(durability.renamedContent.first(), durability.renamedContent.last())
+        assertTrue(durability.renamedContent.last().trim().endsWith("]"))
+        assertFalse(File(dir, "session/outbox.pending.json").exists())
 
         durability.ops.clear()
         s.saveCheckpoint(WatchRitual.create(WatchSessionId.new(), 1.0, includeRinse = false), 2.0)
@@ -123,6 +127,75 @@ class FileSessionStoreTest {
         )
         assertFalse(File(dir, "session/checkpoint.json").exists())
         assertNull(store().load().checkpoint)
+    }
+
+    @Test
+    fun anOutboxPromotionFailureKeepsACompletedBrushAcrossRestart() {
+        for (expireStartCard in listOf(false, true)) {
+            val path = File(dir, "completion-$expireStartCard")
+            val disk = RecordingDurability(path)
+            val store = FileSessionStore(path, disk, writer)
+            val clock = FakeClock()
+            val scheduler = FakeScheduler(clock)
+            val io = Recorder()
+            val ports = RuntimePorts(
+                clock = clock, scheduler = scheduler, store = store, haptics = io, voice = io,
+                music = io, keepAlive = FakeKeepAlive(false), ongoing = io, screen = io, phone = io, diary = io,
+                watchLanguages = { listOf("en-US") },
+            )
+            val earlier = record(30.0)
+            store.saveOutbox(listOf(earlier))
+            val runtime = WatchRuntime(ports)
+            runtime.handle(FaceAction.START)
+            scheduler.advance(if (expireStartCard) 121.0 else 40.0)
+            store.drain()
+            assertTrue(File(path, FileSessionStore.CHECKPOINT).isFile)
+
+            disk.failRenameTo = FileSessionStore.OUTBOX
+            val completed = if (expireStartCard) {
+                clock.move(601.0)
+                WatchRuntime(ports).outbox.last()
+            } else {
+                runtime.handle(FaceAction.TAP_END)
+                runtime.handle(FaceAction.TAP_END)
+                runtime.outbox.last()
+            }
+            store.drain()
+            assertTrue(completed.sessionId != earlier.sessionId)
+            assertTrue(File(path, FileSessionStore.CHECKPOINT).isFile)
+            assertTrue(File(path, FileSessionStore.OUTBOX).isFile)
+
+            val restarted = WatchRuntime(ports)
+            assertEquals(listOf(earlier, completed), restarted.outbox)
+            assertFalse(restarted.faceState().canResume)
+
+            restarted.received(WatchBrushAck(completed.sessionId, 3, stampAwarded = false, fullReward = false))
+            restarted.received(WatchBrushAck(earlier.sessionId, 3, stampAwarded = false, fullReward = false))
+            assertTrue(WatchRuntime(ports).outbox.isEmpty())
+        }
+    }
+
+    @Test
+    fun aFailedStagingWriteCannotEraseTheOldCheckpointUntilItIsRetried() {
+        val store = store()
+        val first = WatchRitual.create(WatchSessionId.new(), 1.0, includeRinse = false)
+        val second = WatchRitual.create(WatchSessionId.new(), 100.0, includeRinse = false)
+        first.advance(40.0, 41.0)
+        store.saveCheckpoint(first, 41.0)
+        store.drain()
+        val done = first.copy().also { it.end(41.0) }.record!!
+
+        durability.failRenameTo = "outbox.pending.json"
+        store.saveOutbox(listOf(done), clearCheckpoint = true)
+        store.clearCheckpoint()
+        store.saveCheckpoint(second, 101.0)
+        assertEquals(first, store.load().checkpoint)
+
+        durability.failRenameTo = null
+        store.saveCheckpoint(second, 101.0)
+        val recovered = store.load()
+        assertEquals(second, recovered.checkpoint)
+        assertEquals(listOf(done), recovered.outbox)
     }
 
     @Test

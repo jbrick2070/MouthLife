@@ -1312,7 +1312,9 @@ enum L10nCatalogs {
 "Switch":"Wechseln",
 "Floss, Surge and Scan are now {0}, {1} and {2}.":"Zahnseide, Schub und Scan sind jetzt {0}, {1} und {2}.",
 "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"Wenn der vollständige Tastaturzugriff eingeschaltet ist, drückt ein Mac mit der Leertaste das ausgewählte Objekt, deshalb kommt die Leertaste vielleicht nicht im Spiel an.",
-"Enter also presses the button that has focus.":"Die Eingabetaste drückt auch die Schaltfläche, die den Fokus hat."
+"Enter also presses the button that has focus.":"Die Eingabetaste drückt auch die Schaltfläche, die den Fokus hat.",
+"Could not save the imported progress on this device.":"Der importierte Fortschritt konnte auf diesem Gerät nicht gespeichert werden.",
+"Could not save the last brush. Try again later.":"Das letzte Zähneputzen konnte nicht gespeichert werden. Versuche es später erneut."
 }
 """###
 
@@ -2608,7 +2610,9 @@ enum L10nCatalogs {
 "Switch":"Cambiar",
 "Floss, Surge and Scan are now {0}, {1} and {2}.":"Hilo dental, Impulso y Escanear ahora son {0}, {1} y {2}.",
 "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"Con Acceso total al teclado activado, un Mac usa la barra espaciadora para pulsar el elemento seleccionado, así que puede que la barra espaciadora no llegue al juego.",
-"Enter also presses the button that has focus.":"Intro también pulsa el botón que tiene el foco."
+"Enter also presses the button that has focus.":"Intro también pulsa el botón que tiene el foco.",
+"Could not save the imported progress on this device.":"No se pudo guardar el progreso importado en este dispositivo.",
+"Could not save the last brush. Try again later.":"No se pudo guardar el último cepillado. Vuelve a intentarlo más tarde."
 }
 """###
 
@@ -3904,7 +3908,9 @@ enum L10nCatalogs {
 "Switch":"Changer",
 "Floss, Surge and Scan are now {0}, {1} and {2}.":"Fil dentaire, Vague et Scan sont maintenant {0}, {1} et {2}.",
 "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"Avec l’accès clavier complet activé, un Mac utilise la barre d’espace pour appuyer sur l’élément sélectionné : la barre d’espace peut donc ne pas atteindre le jeu.",
-"Enter also presses the button that has focus.":"Entrée appuie aussi sur le bouton sélectionné."
+"Enter also presses the button that has focus.":"Entrée appuie aussi sur le bouton sélectionné.",
+"Could not save the imported progress on this device.":"Impossible d’enregistrer la progression importée sur cet appareil.",
+"Could not save the last brush. Try again later.":"Impossible d’enregistrer le dernier brossage. Réessaie plus tard."
 }
 """###
 
@@ -5200,7 +5206,9 @@ enum L10nCatalogs {
 "Switch":"切り替え",
 "Floss, Surge and Scan are now {0}, {1} and {2}.":"フロス、サージ、スキャンは {0}、{1}、{2} になりました。",
 "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"フルキーボードアクセスがオンのときは、Macがスペースキーを「選択した項目を押す」に使うため、スペースキーがゲームに届かないことがあります。",
-"Enter also presses the button that has focus.":"Enterを押すと、フォーカスされているボタンも押されます。"
+"Enter also presses the button that has focus.":"Enterを押すと、フォーカスされているボタンも押されます。",
+"Could not save the imported progress on this device.":"読み込んだ進行状況をこの端末に保存できませんでした。",
+"Could not save the last brush. Try again later.":"前回の歯磨きを保存できませんでした。あとでもう一度お試しください。"
 }
 """###
 
@@ -6496,7 +6504,9 @@ enum L10nCatalogs {
 "Switch":"바꾸기",
 "Floss, Surge and Scan are now {0}, {1} and {2}.":"치실, 파동, 스캔이 {0}, {1}, {2} 키로 바뀌었어요.",
 "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"전체 키보드 접근이 켜져 있으면 Mac에서는 스페이스바로 선택한 항목을 누르기 때문에 스페이스바가 게임에 전달되지 않을 수 있어요.",
-"Enter also presses the button that has focus.":"Enter 키는 지금 선택된 버튼도 함께 눌러요."
+"Enter also presses the button that has focus.":"Enter 키는 지금 선택된 버튼도 함께 눌러요.",
+"Could not save the imported progress on this device.":"가져온 진행 상황을 이 기기에 저장할 수 없습니다.",
+"Could not save the last brush. Try again later.":"지난 양치 기록을 저장할 수 없습니다. 나중에 다시 시도하세요."
 }
 """###
 
@@ -7792,7 +7802,9 @@ enum L10nCatalogs {
 "Switch":"Trocar",
 "Floss, Surge and Scan are now {0}, {1} and {2}.":"Fio dental, Pulso e Escanear agora são {0}, {1} e {2}.",
 "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"Com o Acesso Total ao Teclado ligado, o Mac usa a barra de espaço para pressionar o item selecionado, então a barra de espaço pode não chegar ao jogo.",
-"Enter also presses the button that has focus.":"Enter também pressiona o botão em foco."
+"Enter also presses the button that has focus.":"Enter também pressiona o botão em foco.",
+"Could not save the imported progress on this device.":"Não foi possível salvar o progresso importado neste dispositivo.",
+"Could not save the last brush. Try again later.":"Não foi possível salvar a última escovação. Tente novamente mais tarde."
 }
 """###
 
@@ -9088,7 +9100,9 @@ enum L10nCatalogs {
 "Switch":"切换",
 "Floss, Surge and Scan are now {0}, {1} and {2}.":"牙线、爆发和扫描已改为 {0}、{1} 和 {2}。",
 "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"打开全键盘控制时，Mac 会用空格键按下所选项目，所以空格键可能传不到游戏里。",
-"Enter also presses the button that has focus.":"回车键也会按下当前选中的按钮。"
+"Enter also presses the button that has focus.":"回车键也会按下当前选中的按钮。",
+"Could not save the imported progress on this device.":"无法在此设备上保存导入的进度。",
+"Could not save the last brush. Try again later.":"无法保存上一次刷牙记录。请稍后重试。"
 }
 """###
 
@@ -10373,7 +10387,9 @@ enum L10nCatalogs {
 "Switch":"切換",
 "Floss, Surge and Scan are now {0}, {1} and {2}.":"牙線、爆發和掃描已改為 {0}、{1} 和 {2}。",
 "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"開啟「全面鍵盤控制」時，Mac 會用空白鍵來按下所選項目，因此空白鍵可能無法傳到遊戲中。",
-"Enter also presses the button that has focus.":"Enter 鍵也會按下焦點所在的按鈕。"
+"Enter also presses the button that has focus.":"Enter 鍵也會按下焦點所在的按鈕。",
+"Could not save the imported progress on this device.":"無法在此裝置上儲存匯入的進度。",
+"Could not save the last brush. Try again later.":"無法儲存上次的刷牙記錄。請稍後再試。"
 }
 """###
 
@@ -11658,7 +11674,9 @@ enum L10nCatalogs {
 "Switch":"切換",
 "Floss, Surge and Scan are now {0}, {1} and {2}.":"牙線、爆發和掃描已改為 {0}、{1} 和 {2}。",
 "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"開啟「全面鍵盤控制」時，Mac 會用空白鍵來按下所選項目，因此空白鍵可能無法傳到遊戲中。",
-"Enter also presses the button that has focus.":"Enter 鍵也會按下目前選取的按鈕。"
+"Enter also presses the button that has focus.":"Enter 鍵也會按下目前選取的按鈕。",
+"Could not save the imported progress on this device.":"無法在這部裝置上儲存匯入的進度。",
+"Could not save the last brush. Try again later.":"無法儲存上次的刷牙紀錄。請稍後再試。"
 }
 """###
 }

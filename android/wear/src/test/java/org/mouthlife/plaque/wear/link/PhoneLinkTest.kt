@@ -94,9 +94,9 @@ class PhoneLinkTest {
         override fun load() = inner.load()
         override fun saveCheckpoint(ritual: org.mouthlife.plaque.wear.ritual.WatchRitual, savedAt: Double) = inner.saveCheckpoint(ritual, savedAt)
         override fun clearCheckpoint() = inner.clearCheckpoint()
-        override fun saveOutbox(outbox: List<WatchBrushRecord>) {
+        override fun saveOutbox(outbox: List<WatchBrushRecord>, clearCheckpoint: Boolean) {
             log += "outbox ${outbox.map { it.sessionId }}"
-            inner.saveOutbox(outbox)
+            inner.saveOutbox(outbox, clearCheckpoint)
         }
         override fun saveSettings(settings: WatchPhoneSettings) {
             log += "settings ${settings.revision}"

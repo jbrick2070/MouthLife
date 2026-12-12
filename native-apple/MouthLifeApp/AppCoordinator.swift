@@ -150,6 +150,7 @@ public final class AppCoordinator {
         var stageEndedAt: Date
         var fullBrush: Bool
         var flossDone: Bool
+        var rinseDone: Bool? = nil
         var rinseStepOff: Bool
     }
     private static let pendingBrushDefaultsKey = "mouthlife.pacer.pendingBrush"
@@ -227,12 +228,15 @@ public final class AppCoordinator {
     /// Settings' "Less Camera Motion", kept under the web's name (`mouthlife.reduceMotion`). Only
     /// the switch's own choice is ever stored (`setReducedMotion`), never the system's setting.
     private static let reduceMotionDefaultsKey = "mouthlife.reduceMotion"
-    public var reducedMotion: Bool = false {
+    public private(set) var prefersReducedMotion = false
+    private var systemReduceMotion = false
+    public private(set) var reducedMotion: Bool = false {
         didSet {
             sceneController.reducedMotion = reducedMotion
             eventBus.emit(.motionChanged(reduced: reducedMotion))
         }
     }
+    public private(set) var controlsOverlayRequest: ControlLane?
 
     /// Settings' (and the pause card's) "Scrub automatically while moving": this device's controls
     /// settings (`mouthlife.controls.v1` in UserDefaults.standard, never the save, never iCloud). iPad
@@ -319,6 +323,7 @@ public final class AppCoordinator {
         // "Less Camera Motion" as it was left in Settings; the system's Reduce Motion is added on
         // top once the screen appears (RootContentView).
         if UserDefaults.standard.bool(forKey: Self.reduceMotionDefaultsKey) {
+            self.prefersReducedMotion = true
             self.reducedMotion = true
             self.sceneController.reducedMotion = true
         }
@@ -422,9 +427,14 @@ public final class AppCoordinator {
             flossDone: pacerCompletedFlossStage,
             rinseStepOff: !includeRinse
         )
-        if let data = try? JSONEncoder().encode(pending) {
-            UserDefaults.standard.set(data, forKey: Self.pendingBrushDefaultsKey)
-        }
+        _ = writePendingBrush(pending)
+    }
+
+    @discardableResult
+    private func writePendingBrush(_ pending: PendingBrush) -> Bool {
+        guard let data = try? JSONEncoder().encode(pending) else { return false }
+        UserDefaults.standard.set(data, forKey: Self.pendingBrushDefaultsKey)
+        return true
     }
 
     private func clearPendingBrush() {
@@ -457,9 +467,7 @@ public final class AppCoordinator {
             flossDone: false,
             rinseStepOff: !includeRinse
         )
-        if let data = try? JSONEncoder().encode(pending) {
-            UserDefaults.standard.set(data, forKey: Self.pendingBrushDefaultsKey)
-        }
+        _ = writePendingBrush(pending)
     }
 
     /// Pays a brush left on a Start card when the app was closed: brushing (and floss, if it was
@@ -467,18 +475,26 @@ public final class AppCoordinator {
     /// on, carries the session's sync id, so it can never be saved twice.
     private func finishPendingBrush() {
         guard let data = UserDefaults.standard.data(forKey: Self.pendingBrushDefaultsKey) else { return }
-        clearPendingBrush()
-        guard let p = try? JSONDecoder().decode(PendingBrush.self, from: data) else { return }
-        crumb(#"a brush the last run left unfinished is paid now: \#(Int(p.brushedSec)) s brushed, \#(p.fullBrush ? "full" : "good try")"#)
-        let now = Date()
-        _ = saveSystem.recordBrushAlongCompletion(
+        guard let p = try? JSONDecoder().decode(PendingBrush.self, from: data) else {
+            clearPendingBrush()
+            return
+        }
+        _ = commitPendingBrush(p, now: Date())
+    }
+
+    /// Save the reward and its receipt together. If the app stops before logging finishes, the
+    /// checkpoint can retry the bookkeeping without paying again or duplicating a Health sample.
+    private func commitPendingBrush(_ p: PendingBrush, now: Date) -> SaveSystem.LocalBrushCommit {
+        let commit = saveSystem.recordLocalBrushCompletion(
+            sessionId: p.sessionId,
             withFlossBonus: p.flossDone,
-            withMouthwashBonus: false,
+            withMouthwashBonus: p.rinseDone == true,
             fullBrush: p.fullBrush,
             rinseStepOff: p.rinseStepOff,
             date: now,
             rewardDay: BrushEndTime.rewardDay(endedAt: p.stageEndedAt, now: now)
         )
+        if case .unavailable = commit { return commit }
         noteBrushEnded(at: p.stageEndedAt, full: p.fullBrush, brushedAt: p.brushingEndedAt)
         if healthLogOn {
             HealthBrushLog.save(brushedSec: p.brushedSec, endedAt: p.brushingEndedAt, sessionId: p.sessionId)
@@ -486,6 +502,8 @@ public final class AppCoordinator {
             HealthBrushLog.save(brushedSec: p.brushedSec, endedAt: p.brushingEndedAt, sessionId: p.sessionId, awaitingPermission: true)
         }
         save = saveSystem.getSave()
+        clearPendingBrush()
+        return commit
     }
 
     /// A widget was tapped. `mouthlife://brush` (Today, the Lock Screen tooth) starts the 2-Minute
@@ -928,11 +946,20 @@ public final class AppCoordinator {
         pictureQuality = launchTier
         sceneController.companionSmoothness = save.companion.smoothnessIndex
 
-        // The stage's immediate actions other than Pause (slice 2.6b): toggleAutoScrub. The Controls
-        // block (controlsOverlay) comes with 2.8. On every OS since 3.3 and 3.4.
+        // Pause has its own input route. These actions also work from remapped bindings.
         sceneController.onControlsImmediate = { [weak self] action, lane in
-            guard let self, action == .toggleAutoScrub else { return }
-            self.toggleAutoScrubFromStage(lane: lane)
+            guard let self else { return }
+            switch action {
+            case .toggleAutoScrub:
+                self.toggleAutoScrubFromStage(lane: lane)
+            case .controlsOverlay:
+                if (self.mode == .arcade || self.mode == .pulpRescue), self.finale == nil,
+                   !self.sceneController.arcadePaused {
+                    self.controlsOverlayRequest = lane
+                }
+            default:
+                break
+            }
         }
         sceneController.onScrubLatchChanged = { [weak self] on in self?.scrubToggleOn = on }
         controlsEditObserver = NotificationCenter.default.addObserver(forName: ControlsRemap.changedNotification, object: nil, queue: .main) { [weak self] _ in
@@ -1456,7 +1483,7 @@ public final class AppCoordinator {
         }
         stopPacerTimer()
         pacerAwaitingStage = nil
-        clearPendingBrush()
+        if mode == .brushAlong { clearPendingBrush() }
         pacerIsPaused = false
         pacerPausedByUser = false
         pacerSuspendedBySystem = false
@@ -1475,6 +1502,7 @@ public final class AppCoordinator {
 
     private func transition(to next: AppMode) {
         let prev = mode
+        controlsOverlayRequest = nil
         // No change of screen leaves a stage paused behind it (the score after a stage that
         // ended under its pause card, for one).
         setStagePause(false, by: #"a change of screen"#)
@@ -1674,6 +1702,11 @@ public final class AppCoordinator {
     // MARK: - 2-Minute Sink Brush-Along Pacer + iPhone Wake-Lock
 
     public func startBrushAlong() {
+        finishPendingBrush()
+        guard UserDefaults.standard.data(forKey: Self.pendingBrushDefaultsKey) == nil else {
+            showHubToast("Could not save the last brush. Try again later.")
+            return
+        }
         brushRun = .ritual
         pacerElapsedSec = 0
         pacerClock = PacerSessionClock()
@@ -1686,7 +1719,6 @@ public final class AppCoordinator {
         pacerStageEndedAt = nil
         pacerAwaitingSince = nil
         pacerSessionId = UUID().uuidString
-        clearPendingBrush()
         lastBrushCheckpointClockSec = nil
         crumb(#"brush started"#)
         pacerCompletedFlossStage = false
@@ -2067,7 +2099,6 @@ public final class AppCoordinator {
             )
         pacerAwaitingStage = nil
         pacerAwaitingSince = nil
-        clearPendingBrush()
         stopPacerTimer()
         pacerIsPaused = false
         pacerPausedByUser = false
@@ -2075,33 +2106,34 @@ public final class AppCoordinator {
         NativeSoundEngine.shared.setPaused(false)
         let fullBrush = pacerBrushedFullTime
         crumb(#"brush finished: \#(fullBrush ? "full" : "good try")\#(withFlossBonus ? ", floss" : "")\#(withMouthwashBonus ? ", rinse" : "")"#)
-        let outcome = saveSystem.recordBrushAlongCompletion(
-            withFlossBonus: withFlossBonus,
-            withMouthwashBonus: withMouthwashBonus,
+        let pending = PendingBrush(
+            sessionId: pacerSessionId,
+            brushedSec: pacerBrushing?.sec ?? 0,
+            brushingEndedAt: pacerBrushing?.endedAt ?? endedAt,
+            stageEndedAt: endedAt,
             fullBrush: fullBrush,
-            rinseStepOff: !includeRinse,
-            date: now,
-            rewardDay: BrushEndTime.rewardDay(endedAt: endedAt, now: now)
+            flossDone: withFlossBonus,
+            rinseDone: withMouthwashBonus,
+            rinseStepOff: !includeRinse
         )
-        noteBrushEnded(at: endedAt, full: fullBrush, brushedAt: pacerBrushing?.endedAt)
-        let healthBrush = pacerBrushing.map { (sec: $0.sec, endedAt: $0.endedAt, sessionId: pacerSessionId) }
-        if healthLogOn, let b = healthBrush {
-            HealthBrushLog.save(brushedSec: b.sec, endedAt: b.endedAt, sessionId: b.sessionId)
-        }
-        save = saveSystem.getSave()
+        let commit = writePendingBrush(pending) ? commitPendingBrush(pending, now: now) : .unavailable
         refreshReminders()
         sceneController.touchSystem.clearAll()
         sceneController.companionSmoothness = save.companion.smoothnessIndex
         // The completion fanfare and its haptic come from the pacerComplete event the save emits
         // (NativeSoundEngine and HapticsEngine listen), so they play once.
         transition(to: .hub)
+        guard case .recorded(let outcome) = commit else {
+            if case .unavailable = commit { showHubToast("Could not save the last brush. Try again later.") }
+            return
+        }
         if announce {
             NativeSoundEngine.shared.speakCoachingPhrase(
                 BrushCoachCopy.spokenStageWord(.done, lang: coachLanguage)
             )
         }
-        if !healthLogOn, let b = healthBrush {
-            offerHealthAfterBrush(sec: b.sec, endedAt: b.endedAt, sessionId: b.sessionId)
+        if !healthLogOn, !healthPermissionPending {
+            offerHealthAfterBrush(sec: pending.brushedSec, endedAt: pending.brushingEndedAt, sessionId: pending.sessionId)
         }
         // The result shows as Home's brush card, not the small toast (no haptic of its own: the
         // pacerComplete event above already gave one).
@@ -2398,8 +2430,13 @@ public final class AppCoordinator {
     /// Settings' "Less Camera Motion": applies the choice and remembers it for the next launch
     /// (web twin: `SceneManager.setReducedMotion`).
     public func setReducedMotion(_ on: Bool) {
-        reducedMotion = on
+        prefersReducedMotion = on
         UserDefaults.standard.set(on, forKey: Self.reduceMotionDefaultsKey)
+        updateReducedMotion()
+    }
+
+    func consumeControlsOverlayRequest() {
+        controlsOverlayRequest = nil
     }
 
     /// "Scrub automatically while moving": takes effect on the next step and is stored by
@@ -2458,7 +2495,13 @@ public final class AppCoordinator {
     /// The system's Reduce Motion setting changed: the game follows it at once. It is never
     /// stored, and switching it off does not undo "Less Camera Motion" chosen in Settings here.
     public func systemReduceMotionChanged(_ reduce: Bool) {
-        reducedMotion = reduce || UserDefaults.standard.bool(forKey: Self.reduceMotionDefaultsKey)
+        systemReduceMotion = reduce
+        updateReducedMotion()
+    }
+
+    private func updateReducedMotion() {
+        let effective = systemReduceMotion || prefersReducedMotion
+        if reducedMotion != effective { reducedMotion = effective }
     }
 
     /// What Erase Save removes from this device besides the save itself: the widget's last-brush

@@ -195,6 +195,7 @@ function keptStandIn(): Kept {
 }
 
 interface HudScrub {
+  width?: number;
   /** The keyboard and mouse mode is auto (Settings' row, the FKA line). */
   kbmAuto?: boolean;
   /** The controller's mode is auto (RB, the Controller section's Scrub row). */
@@ -222,7 +223,7 @@ function hudStage(o: HudScrub) {
     activeElement: null,
     documentElement: { lang: '', classList: { contains: () => false } },
   });
-  vi.stubGlobal('window', { addEventListener: nothing, removeEventListener: nothing, innerWidth: 1280, innerHeight: 800, matchMedia: () => ({ matches: false }) });
+  vi.stubGlobal('window', { addEventListener: nothing, removeEventListener: nothing, innerWidth: o.width ?? 1280, innerHeight: 800, matchMedia: () => ({ matches: false }) });
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: nothing });
   vi.stubGlobal('HTMLElement', class {});
   vi.stubGlobal('requestAnimationFrame', () => 0);
@@ -271,8 +272,33 @@ function hudStage(o: HudScrub) {
   const sheet = created.find((el) => el.innerHTML.includes('pause-sheet-title'));
   const tick = () => (hud as unknown as { tickHoldOptions(): void }).tickHoldOptions();
   const pillShown = () => !top.querySelector('#hud-auto-scrub-pill')?.hidden;
-  return { hud, top, sheet, tick, toasts, state, pillShown };
+  return { hud, top, sheet, tick, toasts, state, pillShown, session };
 }
+
+describe('HYDRA-1 telemetry on compact screens', () => {
+  it('skips hidden stats while driving, updates them on pause and restores badges after resize', () => {
+    const { hud, top, sheet, session } = hudStage({ touch: true, width: 390 });
+    const stats = hud as unknown as { refreshStats(): void; resizeHandler(): void };
+    const ph = vi.spyOn(session.chemistry, 'getAveragePh');
+    const score = vi.spyOn(session.scoring, 'evaluateBreakdown');
+    const districts = top.querySelector('#hud-districts');
+    stats.refreshStats();
+    expect(ph).not.toHaveBeenCalled();
+    expect(score).not.toHaveBeenCalled();
+    expect(districts?.innerHTML).toBe('');
+    expect(top.querySelector('#hud-clean-pct')?.textContent).toContain('%');
+    hud.setPaused(true);
+    expect(sheet?.querySelector('#pause-telemetry-summary')?.innerHTML).toContain('pH');
+    expect(ph).toHaveBeenCalledOnce();
+    hud.setPaused(false);
+    Object.assign(window, { innerWidth: 1280 });
+    stats.resizeHandler();
+    stats.refreshStats();
+    expect(score).toHaveBeenCalledTimes(2);
+    expect(districts?.innerHTML).toContain('D1');
+    hud.dispose();
+  });
+});
 
 describe('A51: the "Auto-scrub on" pill follows the legend in use (DESIGN-212 §2.1, §2.2a)', () => {
   it('hidden while the touch legend is in use, even with auto on', () => {

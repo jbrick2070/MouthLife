@@ -304,6 +304,26 @@ describe('OralSurfaceGrid', () => {
     expect(MARGIN_BASE_PENALTY * BASS_UPGRADE_MARGIN_BOOST).toBeCloseTo(0.9425, 4);
   });
 
+  it('updates the texture for chemistry only when the current mode encodes it', () => {
+    const cart = createTestCartridge();
+    const grid = new OralSurfaceGrid(cart.worldWidth, cart.worldDepth);
+    const chem = new OralChemistrySim(cart.worldWidth, cart.worldDepth);
+    grid.bakeFromCartridge(cart);
+    expect(grid.syncRgbaBuffer(chem, 'marginDensity')).toBe(true);
+    const initial = grid.rgbaBuffer.slice();
+
+    chem.addGumIrritationCell(0, 0.5);
+    expect(grid.syncRgbaBuffer(chem, 'marginDensity')).toBe(false);
+    expect(grid.rgbaBuffer).toEqual(initial);
+    expect(grid.syncRgbaBuffer(chem, 'gumIrritation')).toBe(true);
+    expect(grid.rgbaBuffer[2]).toBe(Math.round(0.5 * 255));
+
+    chem.step(1);
+    expect(grid.syncRgbaBuffer(chem, 'gumIrritation')).toBe(true);
+    expect(grid.rgbaBuffer[2]).toBe(Math.round(0.38 * 255));
+    expect(grid.syncRgbaBuffer(chem, 'gumIrritation')).toBe(false);
+  });
+
   it('bakes EPS_ARMOR domes (bChannel epsArmor), deflects raw brush, cracks via Floss/Rinse, and converts Fluorapatite', () => {
     const cart = {
       ...createTestCartridge(),

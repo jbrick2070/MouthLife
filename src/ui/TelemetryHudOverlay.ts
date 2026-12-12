@@ -381,6 +381,8 @@ export class TelemetryHudOverlay implements OverlayView {
   private touchPadSynced = false;
   /** What the round Scan / Surge buttons last showed (the page translator rewrites their text). */
   private scanHtmlShown = '';
+  private cleanPctShown = -1;
+  private timerTextShown = '';
   private surgeLabelShown = '';
   private scanNameShown = '';
   private scanDescriptionSec = -1;
@@ -720,6 +722,8 @@ export class TelemetryHudOverlay implements OverlayView {
     this.zoneSegEls = Array.from(this.container.querySelectorAll<HTMLElement>('#hud-clean-progress .zone-seg'));
     this.zoneFillEls = this.zoneSegEls.map((el) => el.firstElementChild as HTMLElement);
     this.zoneSegState = this.zoneSegEls.map(() => -1);
+    this.cleanPctShown = -1;
+    this.timerTextShown = '';
     this.cleanTextEl = this.container.querySelector('#hud-clean-pct');
     this.phBadgeEl = this.container.querySelector('#hud-ph');
     this.sitesBadgeEl = this.container.querySelector('#hud-sites');
@@ -1553,109 +1557,14 @@ export class TelemetryHudOverlay implements OverlayView {
     this.syncLegends();
     const legend = this.legend;
     const cleanPct = Math.round(this.session.grid.getWorldCleanRatio() * 100);
-    if (this.cleanBarEl) this.cleanBarEl.style.width = `${cleanPct}%`;
     this.refreshZoneBar();
-    if (this.cleanOuterEl) this.cleanOuterEl.setAttribute('aria-valuenow', String(cleanPct));
-    if (this.cleanTextEl) {
-      this.cleanTextEl.textContent = this.cleanText(cleanPct);
-      this.cleanTextEl.classList.toggle('reached', cleanPct >= this.cleanTargetPct());
-    }
-
-    const avgPh = this.session.chemistry.getAveragePh();
-    if (this.phBadgeEl) {
-      const acidic = avgPh < 5.6;
-      this.phBadgeEl.textContent = `${acidic ? '⚠️' : '✓'} pH ${avgPh.toFixed(1)}`;
-      // Colorblind-safe amber-orange warning vs sky-cyan neutral
-      this.phBadgeEl.style.borderColor = acidic ? '#f59e0b' : 'rgba(56, 189, 248, 0.35)';
-      this.phBadgeEl.style.color = acidic ? '#fde68a' : '#e0f2fe';
-    }
-
-    const restored = this.session.sites.filter((s) => s.restored).length;
-    if (this.sitesBadgeEl) {
-      this.sitesBadgeEl.textContent = `Sites ${restored}/${this.session.sites.length}`;
-    }
-
-    const syn = this.session.scoring.getSynergyMultiplier();
-    const preview = this.session.scoring.evaluateBreakdown({
-      worldCleanRatio: this.session.grid.getWorldCleanRatio(),
-      sitesTotal: this.session.sites.length,
-      elapsedSec: this.session.getElapsedSec(),
-      parTimeSec: this.session.cartridge.parTimeSec,
-    });
-    if (this.scoreBadgeEl) {
-      this.scoreBadgeEl.textContent = `${syn.toFixed(2)}x • ${preview.totalScore}`;
-    }
-
-    if (this.districtRowEl) {
-      if (this.mode === 'PULP_RESCUE') {
-        const rem = Math.ceil(this.session.getRemainingRescueSec());
-        this.districtRowEl.innerHTML = `<span class="pill-badge" style="border-color:#f59e0b;color:#fde68a;">⏱️ ${rem}s Left (Target 85%)</span>`;
-      } else {
-        this.districtRowEl.innerHTML = this.session.cartridge.districts
-          .map((_d, idx) => {
-            const sealed = this.session.sealedDistricts[idx];
-            const dPct = Math.round(this.session.grid.getDistrictCleanRatio(idx) * 100);
-            return `<span class="pill-badge" style="border-color:${sealed ? '#38bdf8' : 'rgba(148,184,204,0.22)'};color:${sealed ? '#bae6fd' : '#cbd5e1'};">
-              ${sealed ? '✓' : `D${idx + 1}`} ${dPct}%
-            </span>`;
-          })
-          .join('');
-      }
-    }
-
-    // Signature biophysical challenge badge (Worlds 2–5, colorblind-safe icons + high-contrast palette)
-    if (this.mechanicBadgeEl) {
-      if (this.session.hasStephanClock()) {
-        const acidSec = this.session.chemistry.getStephanTimerSec();
-        const nextSip = this.session.getStephanSipCountdown();
-        this.mechanicBadgeEl.style.display = '';
-        if (acidSec > 0) {
-          this.mechanicBadgeEl.textContent = `⚠️ Acid Clock ${Math.ceil(acidSec)}s`;
-          this.mechanicBadgeEl.style.borderColor = '#f59e0b';
-          this.mechanicBadgeEl.style.color = '#fde68a';
-        } else {
-          this.mechanicBadgeEl.textContent =
-            nextSip > 0 ? `🥤 Next Sip ${Math.ceil(nextSip)}s` : '✓ Sugar Cut Off!';
-          this.mechanicBadgeEl.style.borderColor = nextSip > 0 ? '#c084fc' : '#38bdf8';
-          this.mechanicBadgeEl.style.color = nextSip > 0 ? '#e9d5ff' : '#bae6fd';
-        }
-      } else if (this.session.hasSulcusCare()) {
-        // Comfort, as in the native app: 100% is a happy gum, and it falls where the brush presses.
-        const gum = this.session.chemistry.getMaxGumIrritation();
-        const pct = Math.round((1 - Math.min(1, gum)) * 100);
-        const warn = gum >= GUM_TENDER_THRESHOLD * 0.85;
-        const line = `Gum Comfort ${pct}% • Sweep Gently`;
-        this.mechanicBadgeEl.style.display = '';
-        this.mechanicBadgeEl.textContent = warn ? `⚠️ ${line}` : line;
-        this.mechanicBadgeEl.style.borderColor = warn ? '#f59e0b' : 'rgba(56, 189, 248, 0.35)';
-        this.mechanicBadgeEl.style.color = warn ? '#fde68a' : '#e0f2fe';
-      } else if (this.session.hasErosionChallenge()) {
-        const infSec = this.session.getFluorapatiteInfusionSec();
-        const faPct = Math.round(this.session.grid.getFluorapatiteRatio() * 100);
-        this.mechanicBadgeEl.style.display = '';
-        if (infSec > 0) {
-          this.mechanicBadgeEl.textContent = `💎 F⁻ ${Math.ceil(infSec)}s • ${faPct}%`;
-          this.mechanicBadgeEl.style.borderColor = '#38bdf8';
-          this.mechanicBadgeEl.style.color = '#bae6fd';
-        } else {
-          this.mechanicBadgeEl.textContent = `🌺 Hibiscus • 💎 ${faPct}%`;
-          this.mechanicBadgeEl.style.borderColor = '#f59e0b';
-          this.mechanicBadgeEl.style.color = '#fde68a';
-        }
-      } else if (this.session.hasEpsDomes()) {
-        const epsPct = Math.round(this.session.grid.getEpsArmorRemainingRatio() * 100);
-        this.mechanicBadgeEl.style.display = '';
-        if (epsPct > 0) {
-          this.mechanicBadgeEl.textContent = `🛡️ Slime dome ${epsPct}%`;
-          this.mechanicBadgeEl.style.borderColor = '#c084fc';
-          this.mechanicBadgeEl.style.color = '#e9d5ff';
-        } else {
-          this.mechanicBadgeEl.textContent = '✓ Domes Cracked!';
-          this.mechanicBadgeEl.style.borderColor = '#38bdf8';
-          this.mechanicBadgeEl.style.color = '#bae6fd';
-        }
-      } else {
-        this.mechanicBadgeEl.style.display = 'none';
+    if (this.cleanPctShown !== cleanPct) {
+      this.cleanPctShown = cleanPct;
+      if (this.cleanBarEl) this.cleanBarEl.style.width = `${cleanPct}%`;
+      if (this.cleanOuterEl) this.cleanOuterEl.setAttribute('aria-valuenow', String(cleanPct));
+      if (this.cleanTextEl) {
+        this.cleanTextEl.textContent = this.cleanText(cleanPct);
+        this.cleanTextEl.classList.toggle('reached', cleanPct >= this.cleanTargetPct());
       }
     }
 
@@ -1666,7 +1575,10 @@ export class TelemetryHudOverlay implements OverlayView {
         this.session.cartridge.parTimeSec,
         this.session.getRemainingRescueSec()
       );
-      this.timerEl.textContent = pill.text;
+      if (this.timerTextShown !== pill.text) {
+        this.timerTextShown = pill.text;
+        this.timerEl.textContent = pill.text;
+      }
       this.timerEl.style.borderColor = pill.warn ? '#f59e0b' : 'rgba(56, 189, 248, 0.35)';
       this.timerEl.style.color = pill.warn ? '#fde68a' : '#e0f2fe';
     }
@@ -1794,6 +1706,111 @@ export class TelemetryHudOverlay implements OverlayView {
       }
       this.surgeDeskBtnEl.style.setProperty('--surge-pct', `${surgePct}%`);
       this.surgeDeskBtnEl.className = surgeReady ? 'btn btn-primary btn-sm surge-meter-btn surge-ready' : 'btn btn-sm surge-meter-btn';
+    }
+
+    // The compact layout hides these badges and the district row. Avoid scanning the grid,
+    // scoring and rebuilding their DOM ten times a second while driving HYDRA-1. Opening the
+    // pause card refreshes its summary immediately, and resize invalidates isCompactScreen().
+    if (!this.isCompactScreen() || this.paused) this.refreshDetailedStats(cleanPct);
+  }
+
+  private refreshDetailedStats(cleanPct: number): void {
+    const avgPh = this.session.chemistry.getAveragePh();
+    if (this.phBadgeEl) {
+      const acidic = avgPh < 5.6;
+      this.phBadgeEl.textContent = `${acidic ? '⚠️' : '✓'} pH ${avgPh.toFixed(1)}`;
+      // Colorblind-safe amber-orange warning vs sky-cyan neutral
+      this.phBadgeEl.style.borderColor = acidic ? '#f59e0b' : 'rgba(56, 189, 248, 0.35)';
+      this.phBadgeEl.style.color = acidic ? '#fde68a' : '#e0f2fe';
+    }
+
+    const restored = this.session.sites.filter((s) => s.restored).length;
+    if (this.sitesBadgeEl) {
+      this.sitesBadgeEl.textContent = `Sites ${restored}/${this.session.sites.length}`;
+    }
+
+    const syn = this.session.scoring.getSynergyMultiplier();
+    const preview = this.session.scoring.evaluateBreakdown({
+      worldCleanRatio: this.session.grid.getWorldCleanRatio(),
+      sitesTotal: this.session.sites.length,
+      elapsedSec: this.session.getElapsedSec(),
+      parTimeSec: this.session.cartridge.parTimeSec,
+    });
+    if (this.scoreBadgeEl) {
+      this.scoreBadgeEl.textContent = `${syn.toFixed(2)}x • ${preview.totalScore}`;
+    }
+
+    if (this.districtRowEl) {
+      if (this.mode === 'PULP_RESCUE') {
+        const rem = Math.ceil(this.session.getRemainingRescueSec());
+        this.districtRowEl.innerHTML = `<span class="pill-badge" style="border-color:#f59e0b;color:#fde68a;">⏱️ ${rem}s Left (Target 85%)</span>`;
+      } else {
+        this.districtRowEl.innerHTML = this.session.cartridge.districts
+          .map((_d, idx) => {
+            const sealed = this.session.sealedDistricts[idx];
+            const dPct = Math.round(this.session.grid.getDistrictCleanRatio(idx) * 100);
+            return `<span class="pill-badge" style="border-color:${sealed ? '#38bdf8' : 'rgba(148,184,204,0.22)'};color:${sealed ? '#bae6fd' : '#cbd5e1'};">
+              ${sealed ? '✓' : `D${idx + 1}`} ${dPct}%
+            </span>`;
+          })
+          .join('');
+      }
+    }
+
+    // Signature biophysical challenge badge (Worlds 2–5, colorblind-safe icons + high-contrast palette)
+    if (this.mechanicBadgeEl) {
+      if (this.session.hasStephanClock()) {
+        const acidSec = this.session.chemistry.getStephanTimerSec();
+        const nextSip = this.session.getStephanSipCountdown();
+        this.mechanicBadgeEl.style.display = '';
+        if (acidSec > 0) {
+          this.mechanicBadgeEl.textContent = `⚠️ Acid Clock ${Math.ceil(acidSec)}s`;
+          this.mechanicBadgeEl.style.borderColor = '#f59e0b';
+          this.mechanicBadgeEl.style.color = '#fde68a';
+        } else {
+          this.mechanicBadgeEl.textContent =
+            nextSip > 0 ? `🥤 Next Sip ${Math.ceil(nextSip)}s` : '✓ Sugar Cut Off!';
+          this.mechanicBadgeEl.style.borderColor = nextSip > 0 ? '#c084fc' : '#38bdf8';
+          this.mechanicBadgeEl.style.color = nextSip > 0 ? '#e9d5ff' : '#bae6fd';
+        }
+      } else if (this.session.hasSulcusCare()) {
+        // Comfort, as in the native app: 100% is a happy gum, and it falls where the brush presses.
+        const gum = this.session.chemistry.getMaxGumIrritation();
+        const pct = Math.round((1 - Math.min(1, gum)) * 100);
+        const warn = gum >= GUM_TENDER_THRESHOLD * 0.85;
+        const line = `Gum Comfort ${pct}% • Sweep Gently`;
+        this.mechanicBadgeEl.style.display = '';
+        this.mechanicBadgeEl.textContent = warn ? `⚠️ ${line}` : line;
+        this.mechanicBadgeEl.style.borderColor = warn ? '#f59e0b' : 'rgba(56, 189, 248, 0.35)';
+        this.mechanicBadgeEl.style.color = warn ? '#fde68a' : '#e0f2fe';
+      } else if (this.session.hasErosionChallenge()) {
+        const infSec = this.session.getFluorapatiteInfusionSec();
+        const faPct = Math.round(this.session.grid.getFluorapatiteRatio() * 100);
+        this.mechanicBadgeEl.style.display = '';
+        if (infSec > 0) {
+          this.mechanicBadgeEl.textContent = `💎 F⁻ ${Math.ceil(infSec)}s • ${faPct}%`;
+          this.mechanicBadgeEl.style.borderColor = '#38bdf8';
+          this.mechanicBadgeEl.style.color = '#bae6fd';
+        } else {
+          this.mechanicBadgeEl.textContent = `🌺 Hibiscus • 💎 ${faPct}%`;
+          this.mechanicBadgeEl.style.borderColor = '#f59e0b';
+          this.mechanicBadgeEl.style.color = '#fde68a';
+        }
+      } else if (this.session.hasEpsDomes()) {
+        const epsPct = Math.round(this.session.grid.getEpsArmorRemainingRatio() * 100);
+        this.mechanicBadgeEl.style.display = '';
+        if (epsPct > 0) {
+          this.mechanicBadgeEl.textContent = `🛡️ Slime dome ${epsPct}%`;
+          this.mechanicBadgeEl.style.borderColor = '#c084fc';
+          this.mechanicBadgeEl.style.color = '#e9d5ff';
+        } else {
+          this.mechanicBadgeEl.textContent = '✓ Domes Cracked!';
+          this.mechanicBadgeEl.style.borderColor = '#38bdf8';
+          this.mechanicBadgeEl.style.color = '#bae6fd';
+        }
+      } else {
+        this.mechanicBadgeEl.style.display = 'none';
+      }
     }
 
     // Only while the pause card shows: rewriting the hidden card ten times a second kept the page

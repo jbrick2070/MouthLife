@@ -56,7 +56,10 @@ describe('the watch version band (§4)', () => {
   it(':wear starts the band at 1000001, with the versionName of the phone release it ships with', () => {
     const gradle = readFileSync(join(ROOT, 'android/wear/build.gradle'), 'utf8');
     expect(gradle).toMatch(/^\s*versionCode 1000001$/m);
-    expect(gradle).toMatch(/^\s*versionName "1\.1\.0"$/m);
+    const phone = readFileSync(join(ROOT, 'android/app/build.gradle'), 'utf8');
+    const version = /^\s*versionName "(\d+\.\d+\.\d+)"$/m;
+    expect(phone).toMatch(version);
+    expect(gradle.match(version)?.[1]).toBe(phone.match(version)?.[1]);
   });
 });
 

@@ -45,7 +45,8 @@ interface SessionStore {
     fun load(): StoredSession
     fun saveCheckpoint(ritual: WatchRitual, savedAt: Double)
     fun clearCheckpoint()
-    fun saveOutbox(outbox: List<WatchBrushRecord>)
+    /** Saves the finished records before clearing the active checkpoint, when requested. */
+    fun saveOutbox(outbox: List<WatchBrushRecord>, clearCheckpoint: Boolean = false)
     fun saveSettings(settings: WatchPhoneSettings)
     fun saveLastResult(result: LastResult)
 }

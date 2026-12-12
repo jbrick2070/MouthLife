@@ -1278,5 +1278,7 @@
  "Switch": "切換",
  "Floss, Surge and Scan are now {0}, {1} and {2}.": "牙線、爆發和掃描已改為 {0}、{1} 和 {2}。",
  "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.": "開啟「全面鍵盤控制」時，Mac 會用空白鍵來按下所選項目，因此空白鍵可能無法傳到遊戲中。",
- "Enter also presses the button that has focus.": "Enter 鍵也會按下焦點所在的按鈕。"
+ "Enter also presses the button that has focus.": "Enter 鍵也會按下焦點所在的按鈕。",
+ "Could not save the imported progress on this device.": "無法在此裝置上儲存匯入的進度。",
+ "Could not save the last brush. Try again later.": "無法儲存上次的刷牙記錄。請稍後再試。"
 }

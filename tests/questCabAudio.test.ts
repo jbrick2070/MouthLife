@@ -574,6 +574,9 @@ describe('G4.1 Real SoundEngine integration: live-run gate, hidden-doc XR, real 
     // Return to visible -> no queued cue replays!
     life.onVisibilityChange('visible');
     syncLive();
+    expect(ctrl.isLive).toBe(false);
+    life.onPresentingFrame(true);
+    syncLive();
     expect(ctrl.isLive).toBe(true);
     expect(ctx.oscillators.length).toBe(oscBeforeBlur);
 

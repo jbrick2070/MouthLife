@@ -4,7 +4,7 @@
 // bundle does not pull in the web's Home.
 //
 // What it erases: the Quest save and the copies kept of an unreadable or version-1 save, all under
-// QUEST_KEY_PREFIX (SaveSystem.eraseSaveAndKeptCopies through the prefixed storage). Sound settings
+// QUEST_KEY_PREFIX (SaveSystem.eraseScopedSave through the prefixed storage). Sound settings
 // stay, as on the web. The web edition's keys are never touched.
 
 import type { SaveSystem } from '../engine/persistence/SaveSystem';
@@ -16,9 +16,9 @@ export const QUEST_ERASE_CONFIRM_MS = 6000;
 /** A tap this soon after the grown-up's answer is the same tap landing on the button, not a second one. */
 export const QUEST_ERASE_SETTLE_MS = 600;
 
-/** Erases the Quest save on this headset: a brand-new save, nothing of the old one kept. */
-export function eraseQuestSave(saves: Pick<SaveSystem, 'eraseSaveAndKeptCopies'>, nowMs = Date.now()): void {
-  saves.eraseSaveAndKeptCopies(nowMs);
+/** Returns true once the Quest save and its old copies have been erased from storage. */
+export function eraseQuestSave(saves: Pick<SaveSystem, 'eraseScopedSave'>, nowMs = Date.now()): boolean {
+  return saves.eraseScopedSave(nowMs);
 }
 
 export class QuestEraseSteps {

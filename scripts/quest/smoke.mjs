@@ -1789,12 +1789,7 @@ async function sessionRound(page, { mode, button, exitLabel, enterLabel, label, 
 async function contextLossRound(page, label) {
   const status = () => page.locator('#quest-status').textContent();
   const before = await status();
-  // Nothing moves across the loss (sim and render clock held), so the pictures before and after can
-  // only differ by what the restore got wrong.
-  await page.evaluate(() => {
-    window.__MOUTHLIFE_QUEST__.holdSim(true);
-    window.__MOUTHLIFE_QUEST__.holdVisuals(true);
-  });
+  await page.evaluate(() => window.__MOUTHLIFE_QUEST__.holdVisuals(true));
   await settle(page, 3);
   const pictureBefore = await shoot(page, 'context-before');
   await page.evaluate(() => {
@@ -1804,6 +1799,16 @@ async function contextLossRound(page, label) {
   if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__.contextLost, null, `${label}: context loss noticed`))) return;
   const paused = await status();
   check(`${label}: status says the graphics are paused`, paused.startsWith('Graphics paused'), paused);
+  const pausedSim = await page.evaluate(() => window.__MOUTHLIFE_QUEST__.sim);
+  await page.waitForTimeout(300);
+  const afterLoss = await page.evaluate(() => window.__MOUTHLIFE_QUEST__.sim);
+  check(
+    `${label}: graphics loss parks the live simulation`,
+    pausedSim.paused && afterLoss.paused && afterLoss.steps === pausedSim.steps && afterLoss.simSec === pausedSim.simSec,
+    `steps ${pausedSim.steps} -> ${afterLoss.steps}`,
+  );
+  // Hold the sim only for the picture comparison after restoration.
+  await page.evaluate(() => window.__MOUTHLIFE_QUEST__.holdSim(true));
   const frames = (await hook(page)).frames;
   await page.evaluate(() => window.__questLoseContext.restoreContext());
   if (await waitFor(page, (n) => !window.__MOUTHLIFE_QUEST__.contextLost && window.__MOUTHLIFE_QUEST__.frames > n + 10, frames, `${label}: drawing resumes after restore`)) {
@@ -1823,6 +1828,10 @@ async function contextLossRound(page, label) {
     window.__MOUTHLIFE_QUEST__.holdVisuals(false);
     window.__MOUTHLIFE_QUEST__.holdSim(false);
   });
+  check(
+    `${label}: the live simulation resumes after graphics recovery`,
+    await waitFor(page, (steps) => !window.__MOUTHLIFE_QUEST__.sim.paused && window.__MOUTHLIFE_QUEST__.sim.steps > steps, pausedSim.steps, `${label}: sim resumes`),
+  );
 }
 
 /** A frame that throws (the hook's throwOnce): reported on the status line and the hook, and the loop carries on. */
@@ -9238,7 +9247,7 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
 
     // Table recenter with UNHELD sim AND stick held across a null-pose tracking gap:
     // First establish a sideways (west) fallback bearing before reset, then recenter with null pose while pushing forward:
-    // input MUST defer during the gap (latchedForward === null) and latch exact north {x:0, z:-1} on tracking recovery!
+    // input defers during the gap, waits for neutral at recovery, then latches north {x:0, z:-1}.
     await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
     await setHead(page, { x: 0.45, y: 1.42, z: -0.35, yaw: 0.55, pitch: 0 }, 5);
     await press(page, 'left', 'y-button');
@@ -9262,6 +9271,7 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
     const tblDuringGap = await q2(page, () => ({
       rec: window.__MOUTHLIFE_QUEST__.recenterState,
       latched: window.__MOUTHLIFE_QUEST__.input.latchedForward,
+      sim: window.__MOUTHLIFE_QUEST__.sim,
     }));
     const tblRecSample = await page.evaluate(
       () =>
@@ -9281,7 +9291,7 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
             if ((frames > 25 && r.phase === 'idle' && r.level === 0) || frames > 120) {
               const latched = q.input.latchedForward;
               window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, 0);
-              resolve({ peak, viewChanged, mapMoved, rec: r, tbl: q.tablePoseState, latched });
+              resolve({ peak, viewChanged, mapMoved, rec: r, tbl: q.tablePoseState, latched, neutralWait: q.input.neutralWait });
             } else {
               requestAnimationFrame(tick);
             }
@@ -9290,17 +9300,22 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
         }),
     );
     await xrFrames(page, 4);
+    await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, -1));
+    await xrFrames(page, 4);
+    const recoveredLatched = (await q2(page, () => window.__MOUTHLIFE_QUEST__.input)).latchedForward;
+    await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, 0));
     check(
-      `${label}: table recenter defers stick across a null-pose gap (no stale west latch), updates calib & rigYaw under fade (peak 1), and latches exact north on recovery`,
+      `${label}: table recenter pauses across a null-pose gap, updates the rig under fade, and latches north after the stick returns to neutral`,
       Math.hypot(tblBefore.tbl.calib.x, tblBefore.tbl.calib.z) > 0.3 && Math.abs(tblBefore.tbl.rigYaw) > 0.4 &&
         Boolean(preResetLatched) && Math.abs(preResetLatched.x) > 0.4 &&
-        tblDuringGap.rec.phase === 'closed' && tblDuringGap.rec.level === 1 && tblDuringGap.latched === null &&
+        tblDuringGap.rec.phase === 'closed' && tblDuringGap.rec.level === 1 && tblDuringGap.latched === null && tblDuringGap.sim.paused &&
         tblRecSample.rec.count === tblBefore.rec.count + 1 &&
         tblRecSample.peak === 1 && tblRecSample.rec.phase === 'idle' && tblRecSample.rec.level === 0 &&
         !tblRecSample.viewChanged && !tblRecSample.mapMoved &&
         Math.hypot(tblRecSample.tbl.calib.x, tblRecSample.tbl.calib.z) < 0.05 && Math.abs(tblRecSample.tbl.rigYaw) < 0.05 &&
-        Boolean(tblRecSample.latched) && tblRecSample.latched.z < -0.95 && Math.abs(tblRecSample.latched.x) < 0.15,
-      `preLatched=${JSON.stringify(preResetLatched)}, gapLatched=${JSON.stringify(tblDuringGap.latched)}, calib (${tblBefore.tbl.calib.x.toFixed(2)},${tblBefore.tbl.calib.z.toFixed(2)})->(${tblRecSample.tbl.calib.x.toFixed(2)},${tblRecSample.tbl.calib.z.toFixed(2)}), rigYaw ${tblBefore.tbl.rigYaw.toFixed(2)}->${tblRecSample.tbl.rigYaw.toFixed(2)}, recoveredLatched=${JSON.stringify(tblRecSample.latched)}`,
+        tblRecSample.latched === null && tblRecSample.neutralWait.includes('move') &&
+        Boolean(recoveredLatched) && recoveredLatched.z < -0.95 && Math.abs(recoveredLatched.x) < 0.15,
+      `preLatched=${JSON.stringify(preResetLatched)}, gapLatched=${JSON.stringify(tblDuringGap.latched)}, heldLatched=${JSON.stringify(tblRecSample.latched)}, recoveredLatched=${JSON.stringify(recoveredLatched)}`,
     );
     await press(page, 'left', 'y-button');
     await until(async () => (await cabState(page)).view === 'cab' && (await cabState(page)).mapSwitch.phase === 'idle', 4000);

@@ -650,6 +650,8 @@ public struct MouthLifeSaveV2: Codable, Equatable, Sendable {
     /// only when the encoder's `SaveSystem.includeLocalFieldsKey` is true (this device's storage),
     /// never into a Sync Code or a backup, and a merge always keeps this device's list.
     public var localPaidWatchSessions: [String]?
+    /// The last brush paid on this device. Its checkpoint can be replayed until logging finishes.
+    public var lastLocalBrushSessionId: String? = nil
 
     public init(
         schemaVersion: Int = 2,
@@ -693,7 +695,7 @@ public struct MouthLifeSaveV2: Codable, Equatable, Sendable {
         case schemaVersion, saveRevision, lastSavedEpochMs, hasSeenCosmicIntro, playerProfile, companion
         case totalBrushStamps, fluorideIons, dailySlotsByDate, pendingSupplyBeacons, remineralizedOverdriveRuns
         case unlockedUpgrades, equippedUpgrades, unlockedHistoryNotes, qualityPreference, worlds
-        case localPaidWatchSessions
+        case localPaidWatchSessions, lastLocalBrushSessionId
     }
 
     // Decoding stays synthesized (an optional reads with decodeIfPresent). Encoding writes the shared
@@ -718,6 +720,7 @@ public struct MouthLifeSaveV2: Codable, Equatable, Sendable {
         try c.encode(worlds, forKey: .worlds)
         if encoder.userInfo[SaveSystem.includeLocalFieldsKey] as? Bool == true {
             try c.encodeIfPresent(localPaidWatchSessions, forKey: .localPaidWatchSessions)
+            try c.encodeIfPresent(lastLocalBrushSessionId, forKey: .lastLocalBrushSessionId)
         }
     }
 }

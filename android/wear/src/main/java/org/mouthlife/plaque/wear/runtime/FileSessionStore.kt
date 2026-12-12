@@ -77,7 +77,8 @@ class FileSessionStore(
         const val OUTBOX = "outbox.json"
         const val SETTINGS = "settings.json"
         const val LAST_RESULT = "last-result.json"
-        private val ALL = listOf(CHECKPOINT, OUTBOX, SETTINGS, LAST_RESULT)
+        private const val STAGED_OUTBOX = "outbox.pending.json"
+        private val ALL = listOf(CHECKPOINT, OUTBOX, STAGED_OUTBOX, SETTINGS, LAST_RESULT)
 
         /**
          * The phone's settings as last saved in [dir], read without the store: for the Tile and the
@@ -102,6 +103,10 @@ class FileSessionStore(
         }
     }
 
+    // Owned by the writer. If storage rejected an outbox change, retry staging it before another
+    // brush can overwrite or clear the only checkpoint on disk.
+    private var unstagedOutbox: ByteArray? = null
+
     /** Waits until every write asked for so far is on disk. */
     fun drain() {
         writer.submit {}.get()
@@ -112,7 +117,10 @@ class FileSessionStore(
         for (name in ALL) File(dir, "$name.tmp").delete()
         @Suppress("UNCHECKED_CAST")
         val checkpoint = read(CHECKPOINT) { (it as? Map<String, Any?>)?.let(WatchStoreCodec::checkpointFromMap) }
-        val outbox = read(OUTBOX) { WatchStoreCodec.outboxFromList(it) }
+        // This file has already been synced. If present, its whole snapshot is newer than the
+        // ordinary outbox, including when it is empty because the last brush was acknowledged.
+        val outbox = read(STAGED_OUTBOX, WatchStoreCodec::outboxFromList)
+            ?: read(OUTBOX, WatchStoreCodec::outboxFromList)
         @Suppress("UNCHECKED_CAST")
         val settings = read(SETTINGS) { (it as? Map<String, Any?>)?.let(WatchPhoneSettings::fromMap) }
         @Suppress("UNCHECKED_CAST")
@@ -120,12 +128,29 @@ class FileSessionStore(
         return StoredSession(settings, outbox, checkpoint?.first, checkpoint?.second, last)
     }
 
-    override fun saveCheckpoint(ritual: WatchRitual, savedAt: Double) =
-        write(CHECKPOINT, WatchStoreCodec.checkpointToMap(ritual, savedAt))
+    override fun saveCheckpoint(ritual: WatchRitual, savedAt: Double) {
+        val bytes = encode(WatchStoreCodec.checkpointToMap(ritual, savedAt))
+        enqueue("write $CHECKPOINT") {
+            stageWaitingOutbox()
+            replaceFile(CHECKPOINT, bytes)
+        }
+    }
 
-    override fun clearCheckpoint() = remove(CHECKPOINT)
+    override fun clearCheckpoint() = enqueue("delete $CHECKPOINT") {
+        stageWaitingOutbox()
+        removeFile(CHECKPOINT)
+    }
 
-    override fun saveOutbox(outbox: List<WatchBrushRecord>) = write(OUTBOX, WatchStoreCodec.outboxToList(outbox))
+    override fun saveOutbox(outbox: List<WatchBrushRecord>, clearCheckpoint: Boolean) {
+        val bytes = encode(WatchStoreCodec.outboxToList(outbox))
+        enqueue("write $OUTBOX") {
+            unstagedOutbox = bytes
+            stageWaitingOutbox()
+            durability.rename(File(dir, STAGED_OUTBOX), File(dir, OUTBOX))
+            durability.syncDirectory(dir)
+            if (clearCheckpoint) removeFile(CHECKPOINT)
+        }
+    }
 
     override fun saveSettings(settings: WatchPhoneSettings) = write(SETTINGS, settings.toMap())
 
@@ -157,35 +182,45 @@ class FileSessionStore(
         }
     }
 
+    private fun encode(value: Any?): ByteArray = JsonText.encode(value).toByteArray(Charsets.UTF_8)
+
     private fun write(name: String, value: Any?) {
-        val bytes = JsonText.encode(value).toByteArray(Charsets.UTF_8)
+        val bytes = encode(value)
+        enqueue("write $name") { replaceFile(name, bytes) }
+    }
+
+    private fun enqueue(operation: String, action: () -> Unit) {
         writer.execute {
             try {
-                if (!dir.isDirectory && !dir.mkdirs()) throw IOException("cannot make $dir")
-                val tmp = File(dir, "$name.tmp")
-                FileOutputStream(tmp).use { out ->
-                    out.write(bytes)
-                    out.flush()
-                    durability.syncFile(out)
-                }
-                durability.rename(tmp, File(dir, name))
-                durability.syncDirectory(dir)
+                action()
             } catch (e: IOException) {
-                onError("write $name: $e")
+                onError("$operation: $e")
             }
         }
     }
 
-    private fun remove(name: String) {
-        writer.execute {
-            try {
-                val file = File(dir, name)
-                if (file.exists() && !file.delete()) throw IOException("cannot delete $name")
-                if (dir.isDirectory) durability.syncDirectory(dir)
-            } catch (e: IOException) {
-                onError("delete $name: $e")
-            }
+    private fun stageWaitingOutbox() {
+        val bytes = unstagedOutbox ?: return
+        replaceFile(STAGED_OUTBOX, bytes)
+        unstagedOutbox = null
+    }
+
+    private fun replaceFile(name: String, bytes: ByteArray) {
+        if (!dir.isDirectory && !dir.mkdirs()) throw IOException("cannot make $dir")
+        val tmp = File(dir, "$name.tmp")
+        FileOutputStream(tmp).use { out ->
+            out.write(bytes)
+            out.flush()
+            durability.syncFile(out)
         }
+        durability.rename(tmp, File(dir, name))
+        durability.syncDirectory(dir)
+    }
+
+    private fun removeFile(name: String) {
+        val file = File(dir, name)
+        if (file.exists() && !file.delete()) throw IOException("cannot delete $name")
+        if (dir.isDirectory) durability.syncDirectory(dir)
     }
 }
 

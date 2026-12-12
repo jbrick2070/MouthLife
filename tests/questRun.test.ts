@@ -51,7 +51,7 @@ describe('the Quest run and its save', () => {
     const src = readFileSync(new URL('../src/quest/main.ts', import.meta.url), 'utf8');
     expect(src).toMatch(/stage\.mount\(choice\.cartridge, saves\.getSave\(\)\)/);
     expect(src).toMatch(/run\.attach\(city\.bus, city\.cartridge,/);
-    expect(src).toMatch(/const saves = loadQuestSave\(saveBus\)/);
+    expect(src).toMatch(/const saves = loadQuestSave\(saveBus,/);
   });
 
   it('an Arcade first clear: record, stamp, ions, history note, upgrade, companion; then a reload keeps them', () => {

@@ -4,7 +4,7 @@
 // import or export: nothing here leaves the headset.
 
 import type { EventBus } from '../engine/EventBus';
-import { SaveSystem, type StorageLike } from '../engine/persistence/SaveSystem';
+import { SAVE_STORAGE_KEY, SaveSystem, type StorageLike } from '../engine/persistence/SaveSystem';
 
 // A template literal on purpose: tests/eraseSave.test.ts collects every quoted 'mouthlife…' string in
 // src/ as a web-edition key that the web's Erase Save must list. This is not one: it is the prefix of the
@@ -14,10 +14,11 @@ export const QUEST_KEY_PREFIX = `mouthlife_quest_`;
 
 /** `base` seen through a key prefix: every read, write and removal goes to `prefix + key`. */
 export function prefixedStorage(base: StorageLike, prefix = QUEST_KEY_PREFIX): StorageLike {
+  const removeItem = base.removeItem?.bind(base);
   return {
     getItem: (key) => base.getItem(prefix + key),
     setItem: (key, value) => base.setItem(prefix + key, value),
-    removeItem: (key) => base.removeItem?.(prefix + key),
+    removeItem: removeItem ? (key) => removeItem(prefix + key) : undefined,
   };
 }
 
@@ -41,9 +42,28 @@ export function memoryStorage(): StorageLike & { keys(): string[] } {
   };
 }
 
-/** The Quest save, loaded: SaveSystem over the prefixed page storage (memory when there is none). */
-export function loadQuestSave(bus: EventBus, base: StorageLike | null = pageStorage(), nowMs = Date.now()): SaveSystem {
-  const saves = new SaveSystem(bus, prefixedStorage(base ?? memoryStorage()));
+/** The current run stays playable in memory when the page cannot write to disk. */
+export function loadQuestSave(
+  bus: EventBus,
+  base: StorageLike | null = pageStorage(),
+  nowMs = Date.now(),
+  onSaveWrite?: (stored: boolean) => void,
+): SaveSystem {
+  const storage = base ? prefixedStorage(base) : null;
+  const saves = new SaveSystem(bus, {
+    getItem: (key) => storage?.getItem(key) ?? null,
+    setItem: (key, value) => {
+      try {
+        if (!storage) throw new Error('Quest save storage is unavailable.');
+        storage.setItem(key, value);
+      } catch (error) {
+        if (key === SAVE_STORAGE_KEY) onSaveWrite?.(false);
+        throw error;
+      }
+      if (key === SAVE_STORAGE_KEY) onSaveWrite?.(true);
+    },
+    removeItem: storage?.removeItem,
+  });
   saves.load(nowMs);
   return saves;
 }
