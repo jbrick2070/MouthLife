@@ -47,8 +47,8 @@ import { applyStreetPatch, setStreetLamp, setStreetScale, type StreetUniforms } 
 import { depthCueFor, headlampFor, TABLE_DETAIL } from './tableLook';
 import { CELL_SIZE } from '../../config/gameConfig';
 import { matcapPixels, matcapTexture, paintTint } from '../cockpit/cabMaterials';
-import { propAssetsNow, type PropAssets } from './propAssets';
-import { groundFromGrid, placeProps, type PropGround } from './propPlacement';
+import { canDecodePropPictures, propAssetsNow, type PropAssetName, type PropAssets } from './propAssets';
+import { groundFromGrid, placeProps, type CityProps, type PropGround } from './propPlacement';
 import { GLINT_COLORS, propMatcapTexture, StreetProps, type PropFrame } from './streetProps';
 import { AmbientMotes, type MoteFrame } from './ambientMotes';
 
@@ -312,10 +312,31 @@ export class QuestStage {
     this.mounds.mount(city.enamel.material.uniforms);
     this.mounted = city;
     this.entities.arcadeEntitiesGroup.visible = true;
+    // A city whose landmark has a picture to decode gets its props once it is decoded (the prewarm waits
+    // for it), so the landmark never draws unpainted first.
     const assets = propAssetsNow();
-    if (assets) this.attachProps(assets);
+    if (assets && !this.landmarkPicture(assets)) this.attachProps(assets);
     this.setCabView(this.cabView, this.cullingOn || !this.cabView);
     return city;
+  }
+
+  /** The mounted city's prop placement (placed once per mounted city: the same city always gets the same props). */
+  private placedFor: { city: MountedCity; placed: CityProps } | null = null;
+  private placedProps(): CityProps | null {
+    const city = this.mounted;
+    if (!city) return null;
+    if (this.placedFor?.city !== city) this.placedFor = { city, placed: placeProps(city.cartridge, city.startGround, city.skylineBox !== null) };
+    return this.placedFor.placed;
+  }
+
+  /**
+   * The mounted city's landmark whose picture should be decoded before its props are built (null with no
+   * props yet to build, no landmark, no picture bytes, or no decoder on this platform).
+   */
+  landmarkPicture(assets: PropAssets): PropAssetName | null {
+    if (!canDecodePropPictures || !this.mounted || this.mounted.props) return null;
+    const asset = this.placedProps()?.landmark?.asset;
+    return asset && assets[asset].picture ? asset : null;
   }
 
   /**
@@ -323,16 +344,24 @@ export class QuestStage {
    * mounted before they were decoded gets them now; a later city builds them in mount()). Placed on the
    * city's starting ground, so the same city always gets the same props. Returns them (or null with no city).
    */
-  attachProps(assets: PropAssets): StreetProps | null {
+  attachProps(assets: PropAssets, picture: ImageBitmap | null = null): StreetProps | null {
     const city = this.mounted;
-    if (!city) return null;
-    if (city.props) return city.props;
-    const placed = placeProps(city.cartridge, city.startGround, city.skylineBox !== null);
-    const props = new StreetProps(city.cartridge, assets, placed, {
-      matcap: propMatcapTexture(() => matcapPixels('gloss'), matcapTexture),
-      depthCue: city.enamel.material.uniforms.uDepthCue as THREE.IUniform<THREE.Vector2>,
-      tint: paintTint(city.cartridge.palette.skyHorizonHex),
-    });
+    if (!city || city.props) {
+      picture?.close();
+      return city?.props ?? null;
+    }
+    const placed = this.placedProps()!;
+    const props = new StreetProps(
+      city.cartridge,
+      assets,
+      placed,
+      {
+        matcap: propMatcapTexture(() => matcapPixels('gloss'), matcapTexture),
+        depthCue: city.enamel.material.uniforms.uDepthCue as THREE.IUniform<THREE.Vector2>,
+        tint: paintTint(city.cartridge.palette.skyHorizonHex),
+      },
+      picture,
+    );
     city.group.add(props.group);
     // Culled like the rest of the city in the cab (every prop mesh keeps its bounds true).
     props.group.traverse((o) => {
@@ -469,6 +498,7 @@ export class QuestStage {
   unmount(): void {
     this.mounted?.dispose();
     this.mounted = null;
+    this.placedFor = null;
     this.entities.arcadeEntitiesGroup.visible = false;
     // The reused frame objects drop the old city's session, cartridge and grid, so they can be freed.
     this.entityFrame.session = null as unknown as WorldSession;

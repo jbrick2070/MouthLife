@@ -70,11 +70,11 @@ import { buildCabSky, skyArtItems } from './stage/cabSky';
 import { skyColourAt } from './stage/skyLook';
 import { BEACON, BEAM_CORNERS, BEAMS, beaconStrength } from './stage/skyLife';
 import { MOUND_CAP } from './stage/mounds';
-import { loadPropAssets, propAssetsNow } from './stage/propAssets';
+import { decodePropPicture, loadPropAssets, propAssetsNow } from './stage/propAssets';
 import { GATE_STAR, landmarkCorners } from './stage/propPlacement';
 import { registerTestRoute } from './stage/propRoutes';
 import { setStreetLookForTest, type TestLightPool } from './stage/streetShader';
-import { batchTriangles, drawnCrumbs, omitBatchObject, omittedBatchId, propMatrix, STAR_CAP } from './stage/streetProps';
+import { batchTriangles, drawnCrumbs, omitBatchObject, omittedBatchId, propMatrix, STAR_CAP, WHITE_MAP } from './stage/streetProps';
 import { drawnMotes, MOTE_CAP, setBubblesHiddenForTest } from './stage/ambientMotes';
 import { instancedStandIn, prewarm, type PrewarmResult } from './stage/prewarm';
 import { FUTURE_CITY, FUTURE_CITY_ROUTE } from './testCity';
@@ -1360,12 +1360,25 @@ function startPrewarm(): void {
   // makes this wait stale: that one waits on the same files.
   if (!city.props) {
     const assets = propAssetsNow();
+    const picture = assets ? stage.landmarkPicture(assets) : null;
+    if (assets && picture) {
+      // The landmark's picture is decoded for this city first (and closed with it), so the prewarm uploads it.
+      decodePropPicture(assets[picture], picture).then((bitmap) => {
+        if (gen !== prewarmRun.gen || stage.city !== city || state.contextLost) {
+          bitmap?.close();
+          return;
+        }
+        stage.attachProps(assets, bitmap);
+        startPrewarm();
+      });
+      return;
+    }
     if (assets) stage.attachProps(assets);
     else {
       loadPropAssets().then(
         (loaded) => {
-          if (gen !== prewarmRun.gen || stage.city !== city || state.contextLost) return;
-          stage.attachProps(loaded);
+          if (gen !== prewarmRun.gen || stage.city !== city || state.contextLost || !loaded) return;
+          // Now decoded: this prewarm builds the props (after the landmark's picture, if it has one).
           startPrewarm();
         },
         (err) => {
@@ -1387,7 +1400,7 @@ function startPrewarm(): void {
     camera: presenting ? renderer.xr.getCamera() : previewCam(),
     // The view not in use draws the particles with another look: compiled from stand-ins.
     warmups: () => ({ objects: stage.closeUp.otherLooks.map((l) => instancedStandIn(l.geometry, l.material, l.instanceColor)), dispose: () => undefined }),
-    textures: () => [...dash.canvasTextures, panel.canvasTexture],
+    textures: () => [...dash.canvasTextures, panel.canvasTexture, WHITE_MAP],
     current,
   }).then(
     (result) => {
@@ -3132,6 +3145,9 @@ if (TEST_HOOKS) {
         return { visible: m.visible && p.group.visible, count: inst, triangles: (range / 3) * inst };
       };
       const lm = P.landmark;
+      // The bulb's largest half-extent from its centre (its box's widest half), at source size.
+      const bulbAsset = propAssetsNow()?.kerb_lamp_bulb;
+      const bulbHalf = bulbAsset ? Math.max(...[0, 1, 2].map((k) => (bulbAsset.max[k] - bulbAsset.min[k]) / 2)) : 0.19;
       return {
         shown: p.group.visible,
         batchTriangles: batchTriangles(p),
@@ -3140,7 +3156,7 @@ if (TEST_HOOKS) {
           const c = new THREE.Vector3().setFromMatrixPosition(o.matrix);
           return { id: o.id, kind: o.kind, district: o.district, triangles: o.count / 3, inRange: o.inRange, centre: v3(c), top: c.y };
         }),
-        lamps: P.lamps.map((l, i) => ({ id: l.id, district: l.district, lit: p.lit[i], inRange: p.objects.find((o) => o.id === l.id)?.inRange ?? true, bulb: v3(p.bulbCentres[i]), bulbRadius: 0.19 * l.scale })),
+        lamps: P.lamps.map((l, i) => ({ id: l.id, district: l.district, lit: p.lit[i], inRange: p.objects.find((o) => o.id === l.id)?.inRange ?? true, bulb: v3(p.bulbCentres[i]), bulbRadius: bulbHalf * l.scale })),
         gates: P.gates.map((g) => ({ id: g.id, district: g.district, x: g.x, z: g.z, yaw: g.yaw, scale: g.scale, front: gateStar(g, GATE_STAR.z + 0.01, 0), rear: gateStar(g, GATE_STAR.rearZ - 0.01, Math.PI) })),
         landmark: lm ? { id: lm.id, asset: lm.asset!, x: lm.x, y: lm.y + (lm.hoverY ?? 0), z: lm.z, yaw: lm.yaw, scale: lm.scale, hover: p.hover !== null, corners: landmarkCorners({ asset: lm.asset!, x: lm.x, z: lm.z, yaw: lm.yaw, scale: lm.scale } as Parameters<typeof landmarkCorners>[0]).map(([x, z]) => world(x, lm.y, z)) } : null,
         pylons: P.pylons.map((y) => ({ id: y.id, gold: y.gold === true, x: y.x, z: y.z, height: y.height ?? 0 })),

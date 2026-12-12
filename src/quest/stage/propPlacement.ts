@@ -60,17 +60,17 @@ export const FOOTPRINT = {
 } as const;
 
 /** The gate's keystone disc (local metres at source size; its front faces +Z) and its star's radius. */
-export const GATE_STAR = { x: 0, y: 3.437, z: 0.316, rearZ: -0.148, radius: 0.24 } as const;
+export const GATE_STAR = { x: 0, y: 3.3, z: 0.341, rearZ: -0.241, radius: 0.24 } as const;
 
 export type LandmarkAsset = 'toronto_watertower' | 'tokyo_vending' | 'neworleans_riverboat' | 'accra_canoe' | 'aurora_satellite';
 
 /** A landmark's source bounds in x and z (metres, from the converted file; the vitest checks them). */
 export const LANDMARK_BOUNDS: Readonly<Record<LandmarkAsset, { minX: number; maxX: number; minZ: number; maxZ: number }>> = {
-  toronto_watertower: { minX: -2.924, maxX: 2.924, minZ: -3.803, maxZ: 3.803 },
-  tokyo_vending: { minX: -2.126, maxX: 2.126, minZ: -1.521, maxZ: 1.521 },
-  neworleans_riverboat: { minX: -5, maxX: 5, minZ: -3.255, maxZ: 3.255 },
-  accra_canoe: { minX: -5, maxX: 5, minZ: -1.346, maxZ: 1.346 },
-  aurora_satellite: { minX: -4, maxX: 4, minZ: -2.363, maxZ: 2.363 },
+  toronto_watertower: { minX: -2.582, maxX: 2.582, minZ: -3.8, maxZ: 3.8 },
+  tokyo_vending: { minX: -1.876, maxX: 1.876, minZ: -1.323, maxZ: 1.323 },
+  neworleans_riverboat: { minX: -5, maxX: 5, minZ: -1.683, maxZ: 1.683 },
+  accra_canoe: { minX: -5, maxX: 5, minZ: -1.286, maxZ: 1.286 },
+  aurora_satellite: { minX: -3.987, maxX: 3.987, minZ: -1.969, maxZ: 1.969 },
 };
 
 export interface LandmarkSpot {
@@ -97,7 +97,7 @@ export const LANDMARKS: Readonly<Record<string, LandmarkSpot>> = {
   // By the south kerb, its front (+Z) turned to face the street (north).
   world_3: { asset: 'tokyo_vending', x: 35, z: 25.5, yaw: Math.PI, pitch: 0, hoverY: 0, scale: 0.8 },
   // On the levee's west kerb, three-quarters broadside to the last leg of the route.
-  world_2: { asset: 'neworleans_riverboat', x: 6, z: 20.5, yaw: 1.3, pitch: 0, hoverY: 0, scale: 0.55 },
+  world_2: { asset: 'neworleans_riverboat', x: 6, z: 20.5, yaw: 1.3, pitch: 0, hoverY: 0, scale: 0.75 },
   // By the south kerb in district 1, broadside to the shore street, clear of the x = 24 and x = 42 gate crossings.
   world_4: { asset: 'accra_canoe', x: 38.9, z: 26, yaw: 0, pitch: 0, hoverY: 0, scale: 0.5 },
   // Over the cupola deck's south side, hovering 3 m up, face turned north toward the route.

@@ -290,8 +290,11 @@ const tmpQ2 = new THREE.Quaternion();
 const tmpE = new THREE.Euler(0, 0, 0, 'YXZ');
 const tmpV = new THREE.Vector3();
 
-/** The batch's map when the city's landmark has no picture: one white texel (shared, never disposed). */
-const WHITE_MAP = (() => {
+/**
+ * The batch's map when the city's landmark has no picture: one white texel (shared, never disposed;
+ * every prewarm uploads it, so it is resident from the first city whether or not that city uses it).
+ */
+export const WHITE_MAP = (() => {
   const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
   t.name = 'quest-prop-map-white';
   t.needsUpdate = true;
@@ -347,6 +350,8 @@ export class StreetProps {
   readonly glowMaterial: THREE.ShaderMaterial;
   /** The city's landmark picture (the batch's uMap), or null (one white texel instead). */
   readonly map: THREE.Texture | null;
+  /** The decoded image behind `map` (closed with the props; a lost context re-uploads from it meanwhile). */
+  private readonly picture: ImageBitmap | null;
   readonly starMaterial: THREE.ShaderMaterial;
   readonly shadowMaterial: THREE.ShaderMaterial;
   /** The live stars, in draw order (static ones first). */
@@ -383,13 +388,16 @@ export class StreetProps {
     assets: PropAssets,
     placed: CityProps,
     shared: { matcap: THREE.Texture; depthCue: THREE.IUniform<THREE.Vector2>; tint: THREE.Color },
+    /** The landmark's decoded picture (these props own it and close it on dispose), or null. */
+    picture: ImageBitmap | null = null,
   ) {
     this.placed = placed;
     this.group.name = 'quest-street-props';
     const near = { value: new THREE.Vector4(0, 1, CAB_NEAR_FADE_M.hidden, CAB_NEAR_FADE_M.full) };
     const lmAsset = placed.landmark?.asset;
-    const lmImage = lmAsset ? assets[lmAsset].texture : null;
-    this.map = lmAsset && lmImage ? landmarkMap(lmImage, lmAsset) : null;
+    this.picture = lmAsset ? picture : null;
+    if (!this.picture) picture?.close();
+    this.map = lmAsset && this.picture ? landmarkMap(this.picture, lmAsset) : null;
     const map = { value: this.map ?? WHITE_MAP };
     const uniforms = () => ({
       uMap: map,
@@ -978,8 +986,9 @@ export class StreetProps {
     this.stars.geometry.dispose();
     this.stars.dispose();
     for (const m of this.materials) m.dispose();
-    // The picture's GPU copy goes with the city; its decoded image stays with the prop assets.
+    // The picture goes with the city: its GPU copy and its decoded image (the prop assets keep only the WebP bytes).
     this.map?.dispose();
+    this.picture?.close();
   }
 }
 

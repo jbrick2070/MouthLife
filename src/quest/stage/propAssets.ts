@@ -10,8 +10,10 @@
 // uint16 UVs across 0..1 (flag bit 1; glTF's convention, v down from the picture's top row), an optional
 // uint8 mask per vertex (flag bit 0), padding to 2 bytes, uint16 indices.
 //
-// A textured prop (its file has UVs) also ships its base-colour picture as WebP (PROP_TEXTURE_URLS),
-// decoded once here to an ImageBitmap, unflipped; its vertex colours are white (the foot darkening only).
+// A textured prop (its file has UVs) also ships its base-colour picture as WebP (PROP_TEXTURE_URLS). The
+// loader keeps only the WebP's bytes (a missing picture is null, not a failed load: that landmark draws
+// unpainted); decodePropPicture() decodes one, unflipped, when its city mounts, and the city closes it
+// when it goes. Its vertex colours are white (the foot darkening only).
 
 import kerbLampUrl from '../assets/props/kerb_lamp.mlp?url';
 import kerbLampBulbUrl from '../assets/props/kerb_lamp_bulb.mlp?url';
@@ -23,7 +25,11 @@ import tokyoVendingUrl from '../assets/props/tokyo_vending.mlp?url';
 import neworleansRiverboatUrl from '../assets/props/neworleans_riverboat.mlp?url';
 import accraCanoeUrl from '../assets/props/accra_canoe.mlp?url';
 import auroraSatelliteUrl from '../assets/props/aurora_satellite.mlp?url';
+import torontoWatertowerTextureUrl from '../assets/props/toronto_watertower.webp?url';
 import tokyoVendingTextureUrl from '../assets/props/tokyo_vending.webp?url';
+import neworleansRiverboatTextureUrl from '../assets/props/neworleans_riverboat.webp?url';
+import accraCanoeTextureUrl from '../assets/props/accra_canoe.webp?url';
+import auroraSatelliteTextureUrl from '../assets/props/aurora_satellite.webp?url';
 
 export const PROP_ASSET_URLS = {
   kerb_lamp: kerbLampUrl,
@@ -43,7 +49,11 @@ export const PROP_ASSET_NAMES = Object.keys(PROP_ASSET_URLS) as PropAssetName[];
 
 /** The textured props' pictures (each file of these has UVs). */
 export const PROP_TEXTURE_URLS: Partial<Record<PropAssetName, string>> = {
+  toronto_watertower: torontoWatertowerTextureUrl,
   tokyo_vending: tokyoVendingTextureUrl,
+  neworleans_riverboat: neworleansRiverboatTextureUrl,
+  accra_canoe: accraCanoeTextureUrl,
+  aurora_satellite: auroraSatelliteTextureUrl,
 };
 
 /** The most triangles a kit shape may have (lamps, gates and crumbs are drawn many times over), and the material count (the §5 slot-in contract). */
@@ -73,8 +83,8 @@ export interface PropMesh {
   /** Per vertex u, v (0..1, v down from the picture's top row) for a textured prop, or null. */
   uvs: Float32Array | null;
   indices: Uint16Array;
-  /** A textured prop's decoded picture (unflipped), once loadPropAssets() has it; null otherwise. */
-  texture?: ImageBitmap | null;
+  /** A textured prop's WebP bytes, once loadPropAssets() has them; null if it has none or they failed to load. */
+  picture?: ArrayBuffer | null;
 }
 
 const toLinear = (s: number) => (s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4));
@@ -126,16 +136,33 @@ export type PropImageDecoder = ((bytes: ArrayBuffer, name: string) => Promise<Im
 const defaultDecoder: PropImageDecoder =
   typeof createImageBitmap === 'function' ? (bytes) => createImageBitmap(new Blob([bytes], { type: 'image/webp' }), { imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }) : null;
 
+/** Whether this platform can decode a prop picture (false under Node: the tests draw landmarks unpainted). */
+export const canDecodePropPictures = defaultDecoder !== null;
+
+/**
+ * Decodes a textured prop's picture (its city owns the result and closes it). Null if it has no bytes, the
+ * platform has no decoder or the decode fails (reported, not thrown: the landmark then draws unpainted).
+ */
+export async function decodePropPicture(mesh: PropMesh, name: string, decodeImage: PropImageDecoder = defaultDecoder): Promise<ImageBitmap | null> {
+  if (!mesh.picture || !decodeImage) return null;
+  try {
+    return await decodeImage(mesh.picture, name);
+  } catch (err) {
+    console.warn(`props: ${name}'s picture did not decode; it draws unpainted`, err);
+    return null;
+  }
+}
+
 export type PropAssets = Readonly<Record<PropAssetName, PropMesh>>;
 
 let loading: Promise<PropAssets> | null = null;
 let loaded: PropAssets | null = null;
 
-/** Fetches and decodes every prop once (later calls share the same promise), with the textured ones' pictures. */
+/** Fetches and decodes every prop once (later calls share the same promise), with the textured ones' picture bytes. */
 export function loadPropAssets(fetcher: (url: string) => Promise<ArrayBuffer> = (url) => fetch(url).then((r) => {
   if (!r.ok) throw new Error(`props: ${url} answered ${r.status}`);
   return r.arrayBuffer();
-}), decodeImage: PropImageDecoder = defaultDecoder): Promise<PropAssets> {
+})): Promise<PropAssets> {
   if (!loading) {
     loading = Promise.all(
       PROP_ASSET_NAMES.map(async (name) => {
@@ -143,7 +170,13 @@ export function loadPropAssets(fetcher: (url: string) => Promise<ArrayBuffer> = 
         const url = PROP_TEXTURE_URLS[name];
         if (url && !mesh.uvs) throw new Error(`props: ${name} has a picture but no UVs`);
         if (!url && mesh.uvs) throw new Error(`props: ${name} has UVs but no picture`);
-        mesh.texture = url && decodeImage ? await decodeImage(await fetcher(url), name) : null;
+        // A picture that fails to load leaves its landmark unpainted, not every prop missing.
+        mesh.picture = url
+          ? await fetcher(url).catch((err) => {
+              console.warn(`props: ${name}'s picture did not load; it draws unpainted`, err);
+              return null;
+            })
+          : null;
         return [name, mesh] as const;
       }),
     ).then((pairs) => {

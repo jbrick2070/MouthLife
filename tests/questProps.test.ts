@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CELL_SIZE, FLOSS_ZIP_ENTRY_DIST, PROBE_RADIUS } from '../src/config/gameConfig';
 import { EventBus } from '../src/engine/EventBus';
 import { SaveSystem } from '../src/engine/persistence/SaveSystem';
@@ -13,7 +13,7 @@ import { FUTURE_CITY, FUTURE_CITY_ROUTE } from '../src/quest/testCity';
 import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { modeFor, QuestStage } from '../src/quest/stage/QuestStage';
 import { PROP_ROUTES, registerTestRoute, routeDistance, routeFor } from '../src/quest/stage/propRoutes';
-import { decodeProp, LANDMARK_MAX_TRIANGLES, loadPropAssets, PROP_ASSET_NAMES, PROP_MAX_MATERIALS, PROP_MAX_TRIANGLES, PROP_TEXTURE_URLS, propMaxTriangles, type PropAssetName, type PropAssets } from '../src/quest/stage/propAssets';
+import { decodeProp, decodePropPicture, LANDMARK_MAX_TRIANGLES, loadPropAssets, PROP_ASSET_NAMES, PROP_MAX_MATERIALS, PROP_MAX_TRIANGLES, PROP_TEXTURE_URLS, propMaxTriangles, type PropAssetName, type PropAssets } from '../src/quest/stage/propAssets';
 import { FOOTPRINT, GATE_STAR, groundFromGrid, KIT_CLEARANCE_M, LANDMARK_BOUNDS, LANDMARKS, landmarkProblems, placeProps, PYLON_COUNT, type CityProps, type LandmarkAsset, type PropGround } from '../src/quest/stage/propPlacement';
 import { starPropGeometry, STAR_INNER } from '../src/quest/stage/propShapes';
 import { COLONY_RING_DIAMETER_M } from '../src/quest/stage/closeUp';
@@ -170,9 +170,42 @@ describe('G3.2 the compact prop files', () => {
     badIndex.writeUInt16LE(65535, badIndex.length - 2);
     expect(() => decodeProp(badIndex, 'bad')).toThrow(/past its/);
     expect(() => decodeProp(good.subarray(0, good.length - 2), 'short')).toThrow(/bytes/);
-    // After failures it loads cleanly again.
-    const ok = await loadPropAssets(fetchWith({}));
+    // After failures it loads cleanly again, and a picture that fails to load leaves only that landmark
+    // unpainted: every prop still loads, the other pictures with it.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const ok = await loadPropAssets((url) => (url.includes('accra_canoe') && url.includes('.webp') ? Promise.reject(new Error('offline')) : fetchWith({})(url)));
     expect(Object.keys(ok).sort()).toEqual([...PROP_ASSET_NAMES].sort());
+    expect(ok.accra_canoe.picture).toBeNull();
+    expect(ok.tokyo_vending.picture?.byteLength).toBeGreaterThan(0);
+    expect(ok.kerb_lamp.picture).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it('a landmark picture is decoded only on demand; one that fails is reported and drawn unpainted; the city closes the one it owns', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const mesh = { ...ASSETS.tokyo_vending, picture: new ArrayBuffer(8) };
+    expect(await decodePropPicture(mesh, 'tokyo_vending', () => Promise.reject(new Error('bad webp')))).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+    expect(await decodePropPicture({ ...mesh, picture: null }, 'tokyo_vending', () => Promise.reject(new Error('never called')))).toBeNull();
+    expect(await decodePropPicture(mesh, 'tokyo_vending', null)).toBeNull();
+    const close = vi.fn();
+    const fake = { width: 4, height: 4, close } as unknown as ImageBitmap;
+    expect(await decodePropPicture(mesh, 'tokyo_vending', () => Promise.resolve(fake))).toBe(fake);
+    // The props take the picture as their map, and close it with themselves.
+    const shared = () => ({ matcap: new THREE.Texture(), depthCue: { value: new THREE.Vector2(25, 0.03) }, tint: new THREE.Color(1, 1, 1) });
+    const c = CITIES.find((x) => x.id === 'world_3')!;
+    const props = new StreetProps(c, ASSETS, placed.get(c.id)!, shared(), fake);
+    expect(props.map?.image).toBe(fake);
+    props.dispose();
+    expect(close).toHaveBeenCalledTimes(1);
+    // A city with no landmark closes a picture it is handed at once and draws with the white texel.
+    const close2 = vi.fn();
+    const none = new StreetProps(FUTURE_CITY, ASSETS, placed.get(FUTURE_CITY.id)!, shared(), { width: 4, height: 4, close: close2 } as unknown as ImageBitmap);
+    expect(none.map).toBeNull();
+    expect(close2).toHaveBeenCalledTimes(1);
+    none.dispose();
   });
 
   it('the footprints, landmark bounds and gate star anchor the placement uses match the decoded shapes', () => {

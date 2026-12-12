@@ -13,7 +13,7 @@ export const ALLOWED_QUEST_FILES = [
   // The bulb's is small enough for Vite to inline into the script, so it may not appear on its own.
   /^assets\/(kerb_lamp|kerb_lamp_bulb|district_gate|sugar_cubes|wrapped_sweet|toronto_watertower|tokyo_vending|neworleans_riverboat|accra_canoe|aurora_satellite)-[A-Za-z0-9_-]{8}\.mlp$/,
   // The textured props' pictures (propAssets.ts PROP_TEXTURE_URLS).
-  /^assets\/(tokyo_vending)-[A-Za-z0-9_-]{8}\.webp$/,
+  /^assets\/(toronto_watertower|tokyo_vending|neworleans_riverboat|accra_canoe|aurora_satellite)-[A-Za-z0-9_-]{8}\.webp$/,
 ];
 
 /** Files whose bytes are text worth scanning for banned names (never the audio). */

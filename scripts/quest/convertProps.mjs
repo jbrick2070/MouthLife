@@ -51,11 +51,11 @@ export const PROPS = {
   district_gate: { mask: 'banner', cap: MAX_TRIANGLES },
   sugar_cubes: { cap: MAX_TRIANGLES },
   wrapped_sweet: { cap: MAX_TRIANGLES },
-  toronto_watertower: { cap: LANDMARK_MAX_TRIANGLES },
+  toronto_watertower: { texture: true, cap: LANDMARK_MAX_TRIANGLES },
   tokyo_vending: { texture: true, cap: LANDMARK_MAX_TRIANGLES },
-  neworleans_riverboat: { cap: LANDMARK_MAX_TRIANGLES },
-  accra_canoe: { cap: LANDMARK_MAX_TRIANGLES },
-  aurora_satellite: { cap: LANDMARK_MAX_TRIANGLES },
+  neworleans_riverboat: { texture: true, cap: LANDMARK_MAX_TRIANGLES },
+  accra_canoe: { texture: true, cap: LANDMARK_MAX_TRIANGLES },
+  aurora_satellite: { texture: true, cap: LANDMARK_MAX_TRIANGLES },
 };
 
 const COMPONENT = {
@@ -127,7 +127,7 @@ function bannerMask(pos, col, i) {
   const g = col[i * 4 + 1];
   const b = col[i * 4 + 2];
   const grey = Math.min(r, g, b) > 0.4 && Math.max(r, g, b) - Math.min(r, g, b) < 0.3;
-  const onKeystone = Math.hypot(x, y - 3.437) < 0.34;
+  const onKeystone = Math.hypot(x, y - 3.3) < 0.4;
   return grey && y > 1.95 && !onKeystone ? 255 : 0;
 }
 
