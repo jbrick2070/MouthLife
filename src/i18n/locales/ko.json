@@ -717,7 +717,6 @@
  "MouthLife needs 3D graphics. Check that hardware acceleration is on in your browser, or try a newer device.": "MouthLife에는 3D 그래픽이 필요해요. 브라우저에서 하드웨어 가속이 켜져 있는지 확인하거나 더 새 기기를 사용해 보세요.",
  "Move": "이동",
  "Move and scrub": "이동하며 문지르기",
- "Move and Scrub Pad": "이동 및 문지르기 패드",
  "Music": "배경음악",
  "Music Volume": "배경음악 음량",
  "Mute All Game Audio": "모든 게임 소리 끄기",
@@ -1291,5 +1290,11 @@
  "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.": "전체 키보드 접근이 켜져 있으면 Mac에서는 스페이스바로 선택한 항목을 누르기 때문에 스페이스바가 게임에 전달되지 않을 수 있어요.",
  "Enter also presses the button that has focus.": "Enter 키는 지금 선택된 버튼도 함께 눌러요.",
  "Could not save the imported progress on this device.": "가져온 진행 상황을 이 기기에 저장할 수 없습니다.",
- "Could not save the last brush. Try again later.": "지난 양치 기록을 저장할 수 없습니다. 나중에 다시 시도하세요."
+ "Could not save the last brush. Try again later.": "지난 양치 기록을 저장할 수 없습니다. 나중에 다시 시도하세요.",
+ "3D view of the teeth": "치아 3D 보기",
+ "Large": "크게",
+ "Larger": "더 크게",
+ "Standard": "기본",
+ "Text Size": "글자 크기",
+ "Vibration": "진동"
 }

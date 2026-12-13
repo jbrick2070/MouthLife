@@ -36,6 +36,7 @@ import { uiTranslator } from '../i18n/uiTranslator';
 import { CompanionArchSim } from '../engine/companion/CompanionArchSim';
 import * as diary from '../engine/diagnostics/testDiary';
 import { DisposerBag, type EventBus } from '../engine/EventBus';
+import { TEXT_SIZES, type TextSize } from '../engine/comfortPrefs';
 import type { GamepadSnapshot } from '../engine/GamepadInput';
 import { isModalDialogOpen } from '../engine/InputManager';
 import { readMenuGamepad } from '../engine/pauseMenuGamepad';
@@ -75,6 +76,7 @@ import {
   isCampaignWorldUnlocked,
   isCompactViewport,
   isEditableEventTarget,
+  splitDecorativeEmoji,
   pickRecommendedDiveWorld,
   campaignStageNumber,
   saveSeenHints,
@@ -137,6 +139,8 @@ export function importRefusedText(err: unknown): string {
 const SLOT_LABEL: Record<ActuatorKind, string> = { brush: 'BRUSH', floss: 'FLOSS', rinse: 'RINSE' };
 
 export const ERASE_SAVE_LABEL = '🔄 Erase Save';
+/** Settings' Text Size choices, as the buttons read (100%, 125% and 150%: `TEXT_SIZE_SCALE`). */
+export const TEXT_SIZE_LABELS: Readonly<Record<TextSize, string>> = { standard: 'Standard', large: 'Large', larger: 'Larger' };
 export const ERASE_CONFIRM_LABEL = '⚠️ Tap Again to Erase';
 /** "Tap Again to Erase" waits this long for the second tap, then the button goes back. */
 export const ERASE_CONFIRM_MS = 6000;
@@ -351,6 +355,12 @@ export class CompanionHubOverlay implements OverlayView {
       setSfxVolume?: (v: number) => void;
       isReducedMotion?: () => boolean;
       onToggleReducedMotion?: () => void;
+      /** Settings' Vibration: phone haptics and controller rumble (on unless switched off). */
+      isVibrationOn?: () => boolean;
+      onToggleVibration?: () => void;
+      /** Settings' Text Size (this device only). */
+      getTextSize?: () => TextSize;
+      setTextSize?: (size: TextSize) => void;
       /** "Scrub automatically while moving" (the controls settings, this device only). */
       isScrubWhileMoving?: () => boolean;
       onToggleScrubWhileMoving?: () => void;
@@ -726,6 +736,13 @@ export class CompanionHubOverlay implements OverlayView {
     pill.scrollIntoView?.({ block: 'nearest', inline: 'center' });
   }
 
+  /** The banner's words, translated here, with its emoji kept from the screen reader. */
+  private statusBannerHtml(): string {
+    return splitDecorativeEmoji(uiTranslator.t(this.statusBanner))
+      .map((part) => (part.emoji ? `<span aria-hidden="true">${escapeHtml(part.text)}</span>` : escapeHtml(part.text)))
+      .join('');
+  }
+
   setStatusBanner(text: string): void {
     this.statusBanner = text;
     if (this.activeModal === 'none') this.render();
@@ -786,6 +803,7 @@ export class CompanionHubOverlay implements OverlayView {
       if (parts.icon) {
         const icon = document.createElement('span');
         icon.className = 'brush-result-icon';
+        icon.setAttribute('aria-hidden', 'true');
         icon.textContent = parts.icon;
         card.prepend(icon);
       }
@@ -1194,7 +1212,7 @@ export class CompanionHubOverlay implements OverlayView {
         ${welcomeTipHtml}
         ${
           this.statusBanner
-            ? `<div role="status" aria-live="polite" class="hub-status-banner">${escapeHtml(this.statusBanner)}</div>`
+            ? `<div role="status" aria-live="polite" class="hub-status-banner" data-no-translate>${this.statusBannerHtml()}</div>`
             : ''
         }
       </div>
@@ -1506,6 +1524,8 @@ export class CompanionHubOverlay implements OverlayView {
 
     if (this.activeModal === 'profile') {
       const reduced = Boolean(this.actions.isReducedMotion?.());
+      const vibration = this.actions.isVibrationOn?.() ?? true;
+      const textSize = this.actions.getTextSize?.() ?? 'standard';
       const autoScrub = Boolean(this.actions.isScrubWhileMoving?.());
       const leftShift = Boolean(this.actions.isScrubWithLeftShift?.());
       const onMac = runsOnMac(typeof navigator === 'undefined' ? undefined : navigator);
@@ -1590,6 +1610,31 @@ export class CompanionHubOverlay implements OverlayView {
               >
                 ${reduced ? '✓ On' : 'Off'}
               </button>
+            </div>
+            <div class="row-between" style="margin-top:6px;background:rgba(4,16,28,0.68);border:1px solid rgba(148,184,204,0.2);border-radius:10px;padding:8px 10px;">
+              <span id="lbl-vibration" style="font-size:0.78rem;color:#e0f2fe;">Vibration</span>
+              <button
+                type="button"
+                id="btn-toggle-vibration"
+                aria-labelledby="lbl-vibration"
+                aria-pressed="${vibration ? 'true' : 'false'}"
+                class="btn btn-sm ${vibration ? 'btn-primary' : ''}"
+              >
+                ${vibration ? '✓ On' : 'Off'}
+              </button>
+            </div>
+            <div class="text-size-row" style="margin-top:6px;background:rgba(4,16,28,0.68);border:1px solid rgba(148,184,204,0.2);border-radius:10px;padding:8px 10px;">
+              <span id="lbl-text-size" style="font-size:0.78rem;color:#e0f2fe;">Text Size</span>
+              <div class="text-size-choices" role="group" aria-labelledby="lbl-text-size">
+                ${TEXT_SIZES.map(
+                  (size) => `<button
+                  type="button"
+                  class="btn btn-sm ${size === textSize ? 'btn-primary' : ''}"
+                  data-text-size="${size}"
+                  aria-pressed="${size === textSize ? 'true' : 'false'}"
+                >${TEXT_SIZE_LABELS[size]}</button>`
+                ).join('')}
+              </div>
             </div>
             <div class="row-between" style="margin-top:6px;background:rgba(4,16,28,0.68);border:1px solid rgba(148,184,204,0.2);border-radius:10px;padding:8px 10px;gap:8px;">
               <span id="lbl-auto-scrub" style="font-size:0.78rem;color:#e0f2fe;">${AUTO_SCRUB_ROW_LABEL}</span>
@@ -2555,6 +2600,24 @@ export class CompanionHubOverlay implements OverlayView {
       this.actions.onToggleReducedMotion?.();
       this.actions.onPlayUiTap();
       this.render();
+    });
+
+    this.container.querySelector('#btn-toggle-vibration')?.addEventListener('click', () => {
+      syncPendingName();
+      this.actions.onToggleVibration?.();
+      this.actions.onPlayUiTap();
+      this.rerenderModalKeepingScroll('#btn-toggle-vibration');
+    });
+
+    this.container.querySelectorAll<HTMLButtonElement>('button[data-text-size]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const size = b.dataset.textSize;
+        if (!(TEXT_SIZES as readonly string[]).includes(size ?? '')) return;
+        syncPendingName();
+        this.actions.setTextSize?.(size as TextSize);
+        this.actions.onPlayUiTap();
+        this.rerenderModalKeepingScroll(`button[data-text-size="${size}"]`);
+      });
     });
 
     this.container.querySelector('#btn-open-controls-settings')?.addEventListener('click', () => this.openControls());

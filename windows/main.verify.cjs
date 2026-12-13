@@ -25,9 +25,12 @@ async function launch({ msix = true, downloads = 'D:\\Downloads', packageFamily 
   let requestHandler;
   let checkPermission;
   let requestPermission;
+  let zoomLevel = 0;
   const webContents = Object.assign(new EventEmitter(), {
     getURL: () => assets.startURL,
     setWindowOpenHandler: () => {},
+    getZoomLevel: () => zoomLevel,
+    setZoomLevel: (level) => { zoomLevel = level; },
   });
   class BrowserWindow {
     webContents = webContents;
@@ -115,6 +118,13 @@ async function launch({ msix = true, downloads = 'D:\\Downloads', packageFamily 
       assert.deepEqual(replies, [checkPermission(null, name, url)]);
       return replies[0];
     },
+    zoomLevel: () => zoomLevel,
+    key(input) {
+      let handled = false;
+      webContents.emit('before-input-event', { preventDefault: () => { handled = true; } },
+        { type: 'keyDown', control: false, alt: false, meta: false, shift: false, ...input });
+      return handled;
+    },
     navigate(url, isMainFrame = true) {
       let blocked = false;
       webContents.emit('will-frame-navigate', { url, isMainFrame, preventDefault: () => { blocked = true; } });
@@ -150,6 +160,35 @@ test('the game may copy, go full screen and keep the screen on, and nothing else
   for (const name of ['clipboard-read', 'media', 'geolocation', 'notifications', 'openExternal']) {
     assert.equal(host.permission(name), false, name);
   }
+});
+
+test('Ctrl + / Ctrl - / Ctrl 0 zoom the page without a menu bar, within limits', async () => {
+  const host = await launch();
+  assert.equal(host.key({ control: true, key: '=', code: 'Equal' }), true);
+  assert.equal(host.zoomLevel(), 0.5);
+  assert.equal(host.key({ control: true, shift: true, key: '+', code: 'Equal' }), true);
+  assert.equal(host.key({ control: true, key: '+', code: 'NumpadAdd' }), true);
+  assert.equal(host.zoomLevel(), 1.5);
+  assert.equal(host.key({ control: true, key: '-', code: 'Minus' }), true);
+  assert.equal(host.zoomLevel(), 1);
+  assert.equal(host.key({ control: true, key: '0', code: 'Digit0' }), true);
+  assert.equal(host.zoomLevel(), 0);
+  for (let i = 0; i < 40; i++) host.key({ control: true, key: '=', code: 'Equal' });
+  assert.equal(host.zoomLevel(), 6);
+  for (let i = 0; i < 40; i++) host.key({ control: true, key: '-', code: 'NumpadSubtract' });
+  assert.equal(host.zoomLevel(), -3.8);
+  host.key({ control: true, key: '0', code: 'Numpad0' });
+  // the game keeps its own keys: no Ctrl, Alt with it, a key release, or another key do nothing
+  for (const input of [
+    { key: '=', code: 'Equal' },
+    { key: '-', code: 'Minus' },
+    { control: true, alt: true, key: '=', code: 'Equal' },
+    { control: true, type: 'keyUp', key: '=', code: 'Equal' },
+    { control: true, key: 'c', code: 'KeyC' },
+  ]) {
+    assert.equal(host.key(input), false, JSON.stringify(input));
+  }
+  assert.equal(host.zoomLevel(), 0);
 });
 
 test('only the game page itself may load again', async () => {

@@ -119,6 +119,10 @@ function standInElement(): StandInElement {
     addEventListener: nothing,
     removeEventListener: nothing,
     appendChild: (child: unknown) => child,
+    // the toast is written as text and emoji spans (setTextHidingEmoji): its words are read back whole
+    replaceChildren(this: StandInElement, ...nodes: { textContent: string }[]) {
+      this.textContent = nodes.map((n) => n.textContent).join('');
+    },
     remove: nothing,
     focus: nothing,
     blur: nothing,
@@ -144,6 +148,7 @@ function standInPage(): StandInElement[] {
       created.push(el);
       return el;
     },
+    createTextNode: (text: string) => ({ textContent: text }),
     addEventListener: nothing,
     removeEventListener: nothing,
     visibilityState: 'visible',

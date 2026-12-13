@@ -15,6 +15,14 @@ import * as diary from './engine/diagnostics/testDiary';
 import { closeBrushIntroCard, isBrushIntroCardOpen, showBrushIntroCard } from './ui/brushIntroCard';
 import { requestMotionPermissionIfNeeded } from './engine/motionPermission';
 import { SceneManager } from './engine/render/SceneManager';
+import {
+  applyTextSize,
+  BRUSH_HAPTICS,
+  readTextSize,
+  readVibrationEnabled,
+  writeTextSize,
+  writeVibrationEnabled,
+} from './engine/comfortPrefs';
 import { WorldSession } from './engine/sim/WorldSession';
 import { SoundEngine } from './engine/audio/SoundEngine';
 import { scrubMayPlay } from './engine/audio/scrubGate';
@@ -109,6 +117,12 @@ function bootstrapMouthLife(): void {
   const canvas = document.getElementById('mouthlife-canvas') as HTMLCanvasElement | null;
   const uiRoot = document.getElementById('ui-root') as HTMLElement | null;
   if (!canvas || !uiRoot) return;
+  // Settings' Text Size, before anything is drawn.
+  applyTextSize(readTextSize());
+  // A screen reader hears what the picture is (translated with the page); the controls are the
+  // screens' own buttons.
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', '3D view of the teeth');
 
   // Step 1: EventBus & Save Hydration + Offline Smooth Bask / Saliva Stasis Reconciliation
   const bus = new EventBus();
@@ -499,12 +513,12 @@ function bootstrapMouthLife(): void {
   });
   bus.on('mutans:bumped', () => sound.playMutansBoing());
   /**
-   * A big moment: freeze the sim for an instant and rumble the controller.
-   * Skipped with Reduced Motion on, so the game never stutters for players who asked for calm.
+   * A big moment: freeze the sim for an instant and rumble the controller (and the Android phone).
+   * The freeze is skipped with Less Camera Motion on, so the game never stutters for players who
+   * asked for calm; the rumble follows Settings' Vibration instead (inside `input.rumble`).
    */
   const punch = (hitStopSec: number, rumble01: number, rumbleMs: number): void => {
-    if (sceneMgr.isReducedMotion()) return;
-    clock.requestHitStop(hitStopSec);
+    if (!sceneMgr.isReducedMotion()) clock.requestHitStop(hitStopSec);
     input.rumble(rumble01, rumbleMs);
   };
   // The browser as the Controls screen and the How to Play guide see it (F5.1: one environment, one
@@ -1003,6 +1017,15 @@ function bootstrapMouthLife(): void {
         setSfxVolume: (v) => sound.setSfxVolume(v),
         isReducedMotion: () => sceneMgr.isReducedMotion(),
         onToggleReducedMotion: () => sceneMgr.setReducedMotion(!sceneMgr.isReducedMotion()),
+        isVibrationOn: () => readVibrationEnabled(),
+        onToggleVibration: () => {
+          const on = !readVibrationEnabled();
+          writeVibrationEnabled(on);
+          // switched on: one short pulse, so the player feels what they turned on
+          if (on) input.rumble(BRUSH_HAPTICS.quadrant.strength01, BRUSH_HAPTICS.quadrant.durationMs);
+        },
+        getTextSize: () => readTextSize(),
+        setTextSize: (size) => writeTextSize(size),
         isScrubWhileMoving: () => input.isScrubWhileMoving(),
         onToggleScrubWhileMoving: () => input.setScrubWhileMoving(!input.isScrubWhileMoving()),
         isScrubWithLeftShift: () => input.isScrubWithLeftShift(),
@@ -1049,6 +1072,8 @@ function bootstrapMouthLife(): void {
           activePacerQuadrant = q;
         },
         onPlayCue: (kind) => sound.playPacerCue(kind),
+        // a pulse on the phone (and the controller) for each quadrant and stage, unless Vibration is off
+        onHapticCue: (cue) => input.rumble(BRUSH_HAPTICS[cue].strength01, BRUSH_HAPTICS[cue].durationMs),
         onPlayPip: (secondsLeft, isUpper) => sound.playPacerAnticipationPip(secondsLeft, isUpper),
         onPlaySwish: (pan, intensity) => sound.playMouthwashSwish(pan, intensity),
         onExitToHub: (hubNote, invitesFloss, brushEndedAtMs) => {

@@ -717,7 +717,6 @@
  "MouthLife needs 3D graphics. Check that hardware acceleration is on in your browser, or try a newer device.": "MouthLife 需要 3D 画面。请检查浏览器是否开启了硬件加速，或换一台更新的设备试试。",
  "Move": "移动",
  "Move and scrub": "移动并刷洗",
- "Move and Scrub Pad": "移动与刷洗触控区",
  "Music": "音乐",
  "Music Volume": "音乐音量",
  "Mute All Game Audio": "关闭所有游戏声音",
@@ -1291,5 +1290,11 @@
  "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.": "打开全键盘控制时，Mac 会用空格键按下所选项目，所以空格键可能传不到游戏里。",
  "Enter also presses the button that has focus.": "回车键也会按下当前选中的按钮。",
  "Could not save the imported progress on this device.": "无法在此设备上保存导入的进度。",
- "Could not save the last brush. Try again later.": "无法保存上一次刷牙记录。请稍后重试。"
+ "Could not save the last brush. Try again later.": "无法保存上一次刷牙记录。请稍后重试。",
+ "3D view of the teeth": "牙齿 3D 视图",
+ "Large": "大",
+ "Larger": "更大",
+ "Standard": "标准",
+ "Text Size": "文字大小",
+ "Vibration": "振动"
 }

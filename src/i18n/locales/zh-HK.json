@@ -790,7 +790,6 @@
  "MouthLife: 2-Minute Brushing Timer & 3D Tooth Game (free, offline, no ads)": "MouthLife：2 分鐘刷牙計時器與 3D 護牙遊戲（免費、離線、無廣告）",
  "Move": "移動",
  "Move and scrub": "移動並刷洗",
- "Move and Scrub Pad": "移動與刷洗觸控區",
  "Move down": "向下移動",
  "Move left": "向左移動",
  "Move right": "向右移動",
@@ -1280,5 +1279,11 @@
  "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.": "開啟「全面鍵盤控制」時，Mac 會用空白鍵來按下所選項目，因此空白鍵可能無法傳到遊戲中。",
  "Enter also presses the button that has focus.": "Enter 鍵也會按下焦點所在的按鈕。",
  "Could not save the imported progress on this device.": "無法在此裝置上儲存匯入的進度。",
- "Could not save the last brush. Try again later.": "無法儲存上次的刷牙記錄。請稍後再試。"
+ "Could not save the last brush. Try again later.": "無法儲存上次的刷牙記錄。請稍後再試。",
+ "3D view of the teeth": "牙齒的 3D 畫面",
+ "Large": "大",
+ "Larger": "更大",
+ "Standard": "標準",
+ "Text Size": "文字大小",
+ "Vibration": "震動"
 }

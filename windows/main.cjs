@@ -146,6 +146,20 @@ function configureSession(browserSession) {
   });
 }
 
+// Ctrl + / Ctrl - / Ctrl 0 zoom the page as in a browser. The window has no menu bar (and so none of
+// a menu's zoom shortcuts), so the keys are read here, before the page sees them. Steps of half a
+// zoom level (about 10%), as Chromium's own; from 50% to 300%.
+const ZOOM_STEP = 0.5;
+const ZOOM_MIN = -3.8;
+const ZOOM_MAX = 6;
+function zoomKey(input) {
+  if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return null;
+  if (input.code === 'Equal' || input.code === 'NumpadAdd' || input.key === '+' || input.key === '=') return 'in';
+  if (input.code === 'Minus' || input.code === 'NumpadSubtract' || input.key === '-') return 'out';
+  if (input.code === 'Digit0' || input.code === 'Numpad0' || input.key === '0') return 'reset';
+  return null;
+}
+
 function createWindow() {
   Menu.setApplicationMenu(null);
   const window = new BrowserWindow({
@@ -199,6 +213,13 @@ function createWindow() {
   // Only the game's own page may load again (Reload on the graphics-failure card).
   contents.on('will-frame-navigate', (event) => {
     if (!event.isMainFrame || event.url !== startURL) event.preventDefault();
+  });
+  contents.on('before-input-event', (event, input) => {
+    const zoom = zoomKey(input);
+    if (!zoom) return;
+    event.preventDefault();
+    const level = zoom === 'reset' ? 0 : contents.getZoomLevel() + (zoom === 'in' ? ZOOM_STEP : -ZOOM_STEP);
+    contents.setZoomLevel(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, level)));
   });
   contents.on('will-redirect', (event) => event.preventDefault());
   contents.on('will-attach-webview', (event) => event.preventDefault());

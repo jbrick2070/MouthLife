@@ -31,6 +31,7 @@ import {
   DAILY_FULL_REWARD_CAP,
 } from '../config/gameConfig';
 import type { VoiceCoach } from '../engine/audio/VoiceCoach';
+import type { BrushHapticCue } from '../engine/comfortPrefs';
 import type { ClockController } from '../engine/ClockController';
 import * as diary from '../engine/diagnostics/testDiary';
 import { DisposerBag, type EventBus } from '../engine/EventBus';
@@ -121,6 +122,12 @@ export interface BrushAlongCallbacks {
   /** Active quadrant for the 3D arch highlight; -1 when none. */
   onActiveQuadrantChanged: (quadrantIdx: number) => void;
   onPlayCue: (kind: 'surface' | 'quadrant' | 'complete') => void;
+  /**
+   * A short vibration for each quadrant and stage change (and the end), so the brush can be
+   * followed without looking or hearing. Plays whatever Less Camera Motion says; the host decides
+   * with Settings' Vibration.
+   */
+  onHapticCue?: (cue: BrushHapticCue) => void;
   /** 3-2-1 anticipation tick before each switch. */
   onPlayPip?: (secondsLeft: number, isUpper: boolean) => void;
   /** Rinse sloshed across the mouth (tilt-driven, phones only). */
@@ -394,6 +401,7 @@ export class BrushAlongOverlay implements OverlayView {
     this.lastAnnouncedQuadrant = 0;
     this.lastAnnouncedSurface = 0;
     this.callbacks.onPlayCue('quadrant');
+    this.callbacks.onHapticCue?.('stage');
     this.voice.speak(BrushCoachCopy.spokenQuadrantNumber(0, this.lang));
   }
 
@@ -541,6 +549,7 @@ export class BrushAlongOverlay implements OverlayView {
         this.lastAnnouncedSurface = phase.surface;
         this.callbacks.onActiveQuadrantChanged(phase.quadrant);
         this.callbacks.onPlayCue('quadrant');
+        this.callbacks.onHapticCue?.('quadrant');
         this.voice.speak(BrushCoachCopy.spokenQuadrantNumber(phase.quadrant, this.lang));
       } else if (phase.surface !== this.lastAnnouncedSurface && !nearEnd) {
         this.lastAnnouncedSurface = phase.surface;
@@ -552,6 +561,7 @@ export class BrushAlongOverlay implements OverlayView {
       if (!this.announcedFlossLowerHalf && flossElapsed >= BRUSH_ALONG_FLOSS_BONUS_SEC * 0.5) {
         this.announcedFlossLowerHalf = true;
         this.callbacks.onPlayCue('quadrant');
+        this.callbacks.onHapticCue?.('quadrant');
       }
       this.callbacks.onActiveQuadrantChanged(phase.quadrant);
       if (elapsedSec >= flossEnd - 0.05) {
@@ -627,7 +637,10 @@ export class BrushAlongOverlay implements OverlayView {
     this.callbacks.onActiveQuadrantChanged(-1);
     // Back from a phone locked past the end of the wait too: finish now, with what was done.
     if (this.checkStageWait()) return;
-    if (chime) this.callbacks.onPlayCue('quadrant');
+    if (chime) {
+      this.callbacks.onPlayCue('quadrant');
+      this.callbacks.onHapticCue?.('stage');
+    }
     if (this.stageWaitTimer === null) this.stageWaitTimer = setInterval(() => this.checkStageWait(), 1000);
     this.render();
     // The card's one job: its Start button takes the focus (only here, not on a language redraw).
@@ -761,6 +774,7 @@ export class BrushAlongOverlay implements OverlayView {
     diary.brushStage('floss');
     this.callbacks.onPauseChanged?.(false);
     this.callbacks.onPlayCue('quadrant');
+    this.callbacks.onHapticCue?.('stage');
     this.voice.speak(BrushCoachCopy.spokenStageWord('floss', this.lang));
     this.render();
   }
@@ -778,6 +792,7 @@ export class BrushAlongOverlay implements OverlayView {
     this.callbacks.onPauseChanged?.(false);
     this.callbacks.onActiveQuadrantChanged(-1);
     this.callbacks.onPlayCue('quadrant');
+    this.callbacks.onHapticCue?.('stage');
     this.voice.speak(BrushCoachCopy.spokenStageWord('rinse', this.lang));
     this.bindMotion();
     this.render();
@@ -842,7 +857,10 @@ export class BrushAlongOverlay implements OverlayView {
     // tab): no chime or "Done" from nowhere.
     const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
     if (!hidden) this.callbacks.onPlayCue('complete');
-    if (!hidden && !exiting) this.voice.speak(BrushCoachCopy.spokenStageWord('done', this.lang));
+    if (!hidden && !exiting) {
+      this.callbacks.onHapticCue?.('done');
+      this.voice.speak(BrushCoachCopy.spokenStageWord('done', this.lang));
+    }
     this.view = 'summary';
     if (!exiting) this.render();
   }
@@ -865,7 +883,10 @@ export class BrushAlongOverlay implements OverlayView {
     this.callbacks.onActiveQuadrantChanged(-1);
     this.callbacks.onExitToHub();
     const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
-    if (announce && !hidden) this.voice.speak(BrushCoachCopy.spokenStageWord('done', this.lang));
+    if (announce && !hidden) {
+      this.callbacks.onHapticCue?.('done');
+      this.voice.speak(BrushCoachCopy.spokenStageWord('done', this.lang));
+    }
   }
 
   // ------------------------------------------------------------- the note of an unpaid brush

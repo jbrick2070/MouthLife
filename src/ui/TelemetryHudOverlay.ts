@@ -29,6 +29,7 @@ import {
   buildTimerPill,
   clampToScreen,
   compactToastText,
+  setTextHidingEmoji,
   formatZipPromptText,
   isCompactViewport,
   pauseKeyToggles,
@@ -674,7 +675,7 @@ export class TelemetryHudOverlay implements OverlayView {
         ${scrubOnPillHtml(false)}
       </div>
 
-      <div id="hud-toast" class="hud-toast" role="status" aria-live="polite" style="opacity:0;"></div>
+      <div id="hud-toast" class="hud-toast" role="status" aria-live="polite" data-no-translate style="opacity:0;"></div>
 
       <div style="display:flex;flex-direction:column;gap:8px;">
         <div class="desktop-hotkey-bar glass-card ui-interactive">
@@ -686,7 +687,7 @@ export class TelemetryHudOverlay implements OverlayView {
         </div>
 
         <div class="thumb-deck">
-          <div id="pad-move" class="virtual-pad ui-interactive" aria-label="Move and Scrub Pad">
+          <div id="pad-move" class="virtual-pad ui-interactive" aria-hidden="true">
             <div id="pad-knob" class="virtual-knob">SCRUB</div>
           </div>
 
@@ -1351,7 +1352,8 @@ export class TelemetryHudOverlay implements OverlayView {
       return;
     }
     const compact = this.isCompactScreen();
-    this.toastEl.textContent = compactToastText(uiTranslator.t(msg), this.isTouchUi());
+    // translated here (the toast is data-no-translate), its emoji kept from the screen reader
+    setTextHidingEmoji(this.toastEl, compactToastText(uiTranslator.t(msg), this.isTouchUi()));
     this.toastEl.style.opacity = '1';
     this.toastTimerSec = compact ? Math.min(durationSec, 2.35) : durationSec;
   }

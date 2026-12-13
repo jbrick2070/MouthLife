@@ -30,6 +30,7 @@ import type { LegendInputs } from './controls/controlLegend';
 import { webKeyLabels } from './controls/webKeyLabels';
 import { rightClickFallsBackToFloss } from './rightClickFloss';
 import { triggerNativeHaptic } from './nativePlatform';
+import { readVibrationEnabled } from './comfortPrefs';
 import { ScenePointerOwner } from './pointerOwner';
 import type { SessionInputCommand } from './sim/WorldSession';
 import type { AppMode, Vec2 } from './types';
@@ -1161,8 +1162,12 @@ export class InputManager {
     return this.rawPadState.connected ? this.gamepad.ownerInfo() : null;
   }
 
-  /** Controller rumble and subtle phone haptics for hits and big moments. */
+  /**
+   * Controller rumble and subtle phone haptics for hits, big moments and the 2-Min Brush's cues.
+   * Nothing at all while Settings' Vibration is off (Less Camera Motion no longer decides this).
+   */
   rumble(strength01: number, durationMs: number): void {
+    if (!readVibrationEnabled()) return;
     this.gamepad.rumble(strength01, durationMs);
     triggerNativeHaptic(strength01, durationMs);
   }

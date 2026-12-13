@@ -717,7 +717,6 @@
  "MouthLife needs 3D graphics. Check that hardware acceleration is on in your browser, or try a newer device.": "MouthLife braucht 3D-Grafik. Prüfe, ob die Hardwarebeschleunigung in deinem Browser an ist, oder probiere ein neueres Gerät.",
  "Move": "Bewegen",
  "Move and scrub": "Bewegen und schrubben",
- "Move and Scrub Pad": "Bewegungs- und Schrubb-Feld",
  "Music": "Musik",
  "Music Volume": "Musik-Lautstärke",
  "Mute All Game Audio": "Spielton stummschalten",
@@ -1291,5 +1290,11 @@
  "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.": "Wenn der vollständige Tastaturzugriff eingeschaltet ist, drückt ein Mac mit der Leertaste das ausgewählte Objekt, deshalb kommt die Leertaste vielleicht nicht im Spiel an.",
  "Enter also presses the button that has focus.": "Die Eingabetaste drückt auch die Schaltfläche, die den Fokus hat.",
  "Could not save the imported progress on this device.": "Der importierte Fortschritt konnte auf diesem Gerät nicht gespeichert werden.",
- "Could not save the last brush. Try again later.": "Das letzte Zähneputzen konnte nicht gespeichert werden. Versuche es später erneut."
+ "Could not save the last brush. Try again later.": "Das letzte Zähneputzen konnte nicht gespeichert werden. Versuche es später erneut.",
+ "3D view of the teeth": "3D-Ansicht der Zähne",
+ "Large": "Groß",
+ "Larger": "Größer",
+ "Standard": "Standard",
+ "Text Size": "Textgröße",
+ "Vibration": "Vibration"
 }

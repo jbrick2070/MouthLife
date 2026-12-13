@@ -510,6 +510,43 @@ export function compactToastText(msg: string, compactViewport: boolean): string 
     .trim();
 }
 
+/**
+ * Emoji runs (with their variation selectors, skin tones and joiners). They decorate toasts and
+ * banners; a screen reader would read each one out by name ("rotating light", "seedling").
+ */
+const EMOJI_RUN = /(?:\p{Extended_Pictographic}(?:\uFE0F|\uFE0E|[\u{1F3FB}-\u{1F3FF}]|\u200D\p{Extended_Pictographic})*)+/gu;
+
+/** Splits text into plain words and decorative emoji, in order; empty pieces are dropped. */
+export function splitDecorativeEmoji(text: string): { text: string; emoji: boolean }[] {
+  const out: { text: string; emoji: boolean }[] = [];
+  let at = 0;
+  for (const m of text.matchAll(EMOJI_RUN)) {
+    const start = m.index ?? 0;
+    if (start > at) out.push({ text: text.slice(at, start), emoji: false });
+    out.push({ text: m[0], emoji: true });
+    at = start + m[0].length;
+  }
+  if (at < text.length) out.push({ text: text.slice(at), emoji: false });
+  return out;
+}
+
+/**
+ * Writes `text` into `el` with every emoji in an `aria-hidden` span: seen, but not read out.
+ * DOM nodes, not HTML, so the text is never parsed as markup.
+ */
+export function setTextHidingEmoji(el: HTMLElement, text: string): void {
+  const doc = el.ownerDocument ?? document;
+  el.replaceChildren(
+    ...splitDecorativeEmoji(text).map((part) => {
+      if (!part.emoji) return doc.createTextNode(part.text);
+      const span = doc.createElement('span');
+      span.setAttribute('aria-hidden', 'true');
+      span.textContent = part.text;
+      return span;
+    })
+  );
+}
+
 export interface RecommendedDiveChoice {
   worldId: string;
   stageNumber: number | null; // 1..N when recommending next uncleared campaign stage; null when all cleared

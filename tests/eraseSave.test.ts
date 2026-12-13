@@ -201,6 +201,9 @@ const KEPT: Record<string, string> = {
   'mouthlife.pointerSteer': 'how the player steers: drag on the tooth or the thumb pad',
   // the controls settings, kept like the other comfort settings (controls design Q4, owner's yes 4 December 2026)
   'mouthlife.controls.v1': 'the controls settings: Scrub automatically while moving',
+  // the accessibility pass (December 2026): kept like Less Camera Motion
+  'mouthlife.textSize': 'Text Size: Standard, Large or Larger',
+  'mouthlife.vibration': 'Vibration, on or off',
 };
 
 /** Erased, and what erasing means for each. */
@@ -239,6 +242,8 @@ function playedDevice(storage: Storage): { saveSys: SaveSystem; gate: TutorialGa
   storage.setItem('mouthlife.voiceCoach.enabled', '0');
   storage.setItem('mouthlife.voiceCoach.language', 'de');
   storage.setItem('mouthlife.reduceMotion', '1');
+  storage.setItem('mouthlife.textSize', 'larger');
+  storage.setItem('mouthlife.vibration', '0');
   storage.setItem('mouthlife.pointerSteer', '0');
   storage.setItem('mouthlife.controls.v1', JSON.stringify({ v: 1, scrubMode: 'auto' }));
   storage.setItem('mouthlife.pacer.flossToolStyle', 'stringFloss');

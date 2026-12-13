@@ -740,7 +740,6 @@ enum L10nCatalogs {
 "MouthLife needs 3D graphics. Check that hardware acceleration is on in your browser, or try a newer device.":"MouthLife braucht 3D-Grafik. Prüfe, ob die Hardwarebeschleunigung in deinem Browser an ist, oder probiere ein neueres Gerät.",
 "Move":"Bewegen",
 "Move and scrub":"Bewegen und schrubben",
-"Move and Scrub Pad":"Bewegungs- und Schrubb-Feld",
 "Music":"Musik",
 "Music Volume":"Musik-Lautstärke",
 "Mute All Game Audio":"Spielton stummschalten",
@@ -1314,7 +1313,13 @@ enum L10nCatalogs {
 "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"Wenn der vollständige Tastaturzugriff eingeschaltet ist, drückt ein Mac mit der Leertaste das ausgewählte Objekt, deshalb kommt die Leertaste vielleicht nicht im Spiel an.",
 "Enter also presses the button that has focus.":"Die Eingabetaste drückt auch die Schaltfläche, die den Fokus hat.",
 "Could not save the imported progress on this device.":"Der importierte Fortschritt konnte auf diesem Gerät nicht gespeichert werden.",
-"Could not save the last brush. Try again later.":"Das letzte Zähneputzen konnte nicht gespeichert werden. Versuche es später erneut."
+"Could not save the last brush. Try again later.":"Das letzte Zähneputzen konnte nicht gespeichert werden. Versuche es später erneut.",
+"3D view of the teeth":"3D-Ansicht der Zähne",
+"Large":"Groß",
+"Larger":"Größer",
+"Standard":"Standard",
+"Text Size":"Textgröße",
+"Vibration":"Vibration"
 }
 """###
 
@@ -2038,7 +2043,6 @@ enum L10nCatalogs {
 "MouthLife needs 3D graphics. Check that hardware acceleration is on in your browser, or try a newer device.":"MouthLife necesita gráficos 3D. Revisa que la aceleración por hardware esté activada en tu navegador o prueba un dispositivo más nuevo.",
 "Move":"Muévete",
 "Move and scrub":"Muévete y frota",
-"Move and Scrub Pad":"Panel para mover y frotar",
 "Music":"Música",
 "Music Volume":"Volumen de música",
 "Mute All Game Audio":"Silenciar todo el juego",
@@ -2612,7 +2616,13 @@ enum L10nCatalogs {
 "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"Con Acceso total al teclado activado, un Mac usa la barra espaciadora para pulsar el elemento seleccionado, así que puede que la barra espaciadora no llegue al juego.",
 "Enter also presses the button that has focus.":"Intro también pulsa el botón que tiene el foco.",
 "Could not save the imported progress on this device.":"No se pudo guardar el progreso importado en este dispositivo.",
-"Could not save the last brush. Try again later.":"No se pudo guardar el último cepillado. Vuelve a intentarlo más tarde."
+"Could not save the last brush. Try again later.":"No se pudo guardar el último cepillado. Vuelve a intentarlo más tarde.",
+"3D view of the teeth":"Vista 3D de los dientes",
+"Large":"Grande",
+"Larger":"Más grande",
+"Standard":"Estándar",
+"Text Size":"Tamaño de texto",
+"Vibration":"Vibración"
 }
 """###
 
@@ -3336,7 +3346,6 @@ enum L10nCatalogs {
 "MouthLife needs 3D graphics. Check that hardware acceleration is on in your browser, or try a newer device.":"MouthLife a besoin des graphismes 3D. Vérifie que l'accélération matérielle est activée dans ton navigateur, ou essaie un appareil plus récent.",
 "Move":"Bouger",
 "Move and scrub":"Bouger et frotter",
-"Move and Scrub Pad":"Pavé pour bouger et frotter",
 "Music":"Musique",
 "Music Volume":"Volume musique",
 "Mute All Game Audio":"Couper tout le son du jeu",
@@ -3910,7 +3919,13 @@ enum L10nCatalogs {
 "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"Avec l’accès clavier complet activé, un Mac utilise la barre d’espace pour appuyer sur l’élément sélectionné : la barre d’espace peut donc ne pas atteindre le jeu.",
 "Enter also presses the button that has focus.":"Entrée appuie aussi sur le bouton sélectionné.",
 "Could not save the imported progress on this device.":"Impossible d’enregistrer la progression importée sur cet appareil.",
-"Could not save the last brush. Try again later.":"Impossible d’enregistrer le dernier brossage. Réessaie plus tard."
+"Could not save the last brush. Try again later.":"Impossible d’enregistrer le dernier brossage. Réessaie plus tard.",
+"3D view of the teeth":"Vue 3D des dents",
+"Large":"Grand",
+"Larger":"Plus grand",
+"Standard":"Standard",
+"Text Size":"Taille du texte",
+"Vibration":"Vibration"
 }
 """###
 
@@ -4634,7 +4649,6 @@ enum L10nCatalogs {
 "MouthLife needs 3D graphics. Check that hardware acceleration is on in your browser, or try a newer device.":"MouthLifeには3Dグラフィックが必要です。ブラウザのハードウェアアクセラレーションがオンになっているか確認するか、新しいデバイスで試してください。",
 "Move":"移動",
 "Move and scrub":"動いて磨く",
-"Move and Scrub Pad":"移動＆磨きパッド",
 "Music":"音楽",
 "Music Volume":"音楽の音量",
 "Mute All Game Audio":"ゲームの音をすべて消す",
@@ -5208,7 +5222,13 @@ enum L10nCatalogs {
 "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"フルキーボードアクセスがオンのときは、Macがスペースキーを「選択した項目を押す」に使うため、スペースキーがゲームに届かないことがあります。",
 "Enter also presses the button that has focus.":"Enterを押すと、フォーカスされているボタンも押されます。",
 "Could not save the imported progress on this device.":"読み込んだ進行状況をこの端末に保存できませんでした。",
-"Could not save the last brush. Try again later.":"前回の歯磨きを保存できませんでした。あとでもう一度お試しください。"
+"Could not save the last brush. Try again later.":"前回の歯磨きを保存できませんでした。あとでもう一度お試しください。",
+"3D view of the teeth":"歯の3D表示",
+"Large":"大",
+"Larger":"特大",
+"Standard":"標準",
+"Text Size":"文字サイズ",
+"Vibration":"振動"
 }
 """###
 
@@ -5932,7 +5952,6 @@ enum L10nCatalogs {
 "MouthLife needs 3D graphics. Check that hardware acceleration is on in your browser, or try a newer device.":"MouthLife에는 3D 그래픽이 필요해요. 브라우저에서 하드웨어 가속이 켜져 있는지 확인하거나 더 새 기기를 사용해 보세요.",
 "Move":"이동",
 "Move and scrub":"이동하며 문지르기",
-"Move and Scrub Pad":"이동 및 문지르기 패드",
 "Music":"배경음악",
 "Music Volume":"배경음악 음량",
 "Mute All Game Audio":"모든 게임 소리 끄기",
@@ -6506,7 +6525,13 @@ enum L10nCatalogs {
 "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"전체 키보드 접근이 켜져 있으면 Mac에서는 스페이스바로 선택한 항목을 누르기 때문에 스페이스바가 게임에 전달되지 않을 수 있어요.",
 "Enter also presses the button that has focus.":"Enter 키는 지금 선택된 버튼도 함께 눌러요.",
 "Could not save the imported progress on this device.":"가져온 진행 상황을 이 기기에 저장할 수 없습니다.",
-"Could not save the last brush. Try again later.":"지난 양치 기록을 저장할 수 없습니다. 나중에 다시 시도하세요."
+"Could not save the last brush. Try again later.":"지난 양치 기록을 저장할 수 없습니다. 나중에 다시 시도하세요.",
+"3D view of the teeth":"치아 3D 보기",
+"Large":"크게",
+"Larger":"더 크게",
+"Standard":"기본",
+"Text Size":"글자 크기",
+"Vibration":"진동"
 }
 """###
 
@@ -7230,7 +7255,6 @@ enum L10nCatalogs {
 "MouthLife needs 3D graphics. Check that hardware acceleration is on in your browser, or try a newer device.":"O MouthLife precisa de gráficos 3D. Veja se a aceleração de hardware está ativada no seu navegador ou tente um aparelho mais novo.",
 "Move":"Mover",
 "Move and scrub":"Mover e esfregar",
-"Move and Scrub Pad":"Controle de Mover e Esfregar",
 "Music":"Música",
 "Music Volume":"Volume da Música",
 "Mute All Game Audio":"Silenciar Todo o Som",
@@ -7804,7 +7828,13 @@ enum L10nCatalogs {
 "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"Com o Acesso Total ao Teclado ligado, o Mac usa a barra de espaço para pressionar o item selecionado, então a barra de espaço pode não chegar ao jogo.",
 "Enter also presses the button that has focus.":"Enter também pressiona o botão em foco.",
 "Could not save the imported progress on this device.":"Não foi possível salvar o progresso importado neste dispositivo.",
-"Could not save the last brush. Try again later.":"Não foi possível salvar a última escovação. Tente novamente mais tarde."
+"Could not save the last brush. Try again later.":"Não foi possível salvar a última escovação. Tente novamente mais tarde.",
+"3D view of the teeth":"Visão 3D dos dentes",
+"Large":"Grande",
+"Larger":"Maior",
+"Standard":"Padrão",
+"Text Size":"Tamanho do texto",
+"Vibration":"Vibração"
 }
 """###
 
@@ -8528,7 +8558,6 @@ enum L10nCatalogs {
 "MouthLife needs 3D graphics. Check that hardware acceleration is on in your browser, or try a newer device.":"MouthLife 需要 3D 画面。请检查浏览器是否开启了硬件加速，或换一台更新的设备试试。",
 "Move":"移动",
 "Move and scrub":"移动并刷洗",
-"Move and Scrub Pad":"移动与刷洗触控区",
 "Music":"音乐",
 "Music Volume":"音乐音量",
 "Mute All Game Audio":"关闭所有游戏声音",
@@ -9102,7 +9131,13 @@ enum L10nCatalogs {
 "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"打开全键盘控制时，Mac 会用空格键按下所选项目，所以空格键可能传不到游戏里。",
 "Enter also presses the button that has focus.":"回车键也会按下当前选中的按钮。",
 "Could not save the imported progress on this device.":"无法在此设备上保存导入的进度。",
-"Could not save the last brush. Try again later.":"无法保存上一次刷牙记录。请稍后重试。"
+"Could not save the last brush. Try again later.":"无法保存上一次刷牙记录。请稍后重试。",
+"3D view of the teeth":"牙齿 3D 视图",
+"Large":"大",
+"Larger":"更大",
+"Standard":"标准",
+"Text Size":"文字大小",
+"Vibration":"振动"
 }
 """###
 
@@ -9899,7 +9934,6 @@ enum L10nCatalogs {
 "MouthLife: 2-Minute Brushing Timer & 3D Tooth Game (free, offline, no ads)":"MouthLife：2 分鐘刷牙計時器與 3D 護牙遊戲（免費、離線、無廣告）",
 "Move":"移動",
 "Move and scrub":"移動並刷洗",
-"Move and Scrub Pad":"移動與刷洗觸控區",
 "Move down":"向下移動",
 "Move left":"向左移動",
 "Move right":"向右移動",
@@ -10389,7 +10423,13 @@ enum L10nCatalogs {
 "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"開啟「全面鍵盤控制」時，Mac 會用空白鍵來按下所選項目，因此空白鍵可能無法傳到遊戲中。",
 "Enter also presses the button that has focus.":"Enter 鍵也會按下焦點所在的按鈕。",
 "Could not save the imported progress on this device.":"無法在此裝置上儲存匯入的進度。",
-"Could not save the last brush. Try again later.":"無法儲存上次的刷牙記錄。請稍後再試。"
+"Could not save the last brush. Try again later.":"無法儲存上次的刷牙記錄。請稍後再試。",
+"3D view of the teeth":"牙齒的 3D 畫面",
+"Large":"大",
+"Larger":"更大",
+"Standard":"標準",
+"Text Size":"文字大小",
+"Vibration":"震動"
 }
 """###
 
@@ -11186,7 +11226,6 @@ enum L10nCatalogs {
 "MouthLife: 2-Minute Brushing Timer & 3D Tooth Game (free, offline, no ads)":"MouthLife：2 分鐘刷牙計時器與 3D 護牙遊戲（免費、離線、無廣告）",
 "Move":"移動",
 "Move and scrub":"移動並刷洗",
-"Move and Scrub Pad":"移動與刷洗觸控區",
 "Move down":"向下移動",
 "Move left":"向左移動",
 "Move right":"向右移動",
@@ -11676,7 +11715,13 @@ enum L10nCatalogs {
 "With Full Keyboard Access on, a Mac uses Space to press the selected item, so Space may not reach the game.":"開啟「全面鍵盤控制」時，Mac 會用空白鍵來按下所選項目，因此空白鍵可能無法傳到遊戲中。",
 "Enter also presses the button that has focus.":"Enter 鍵也會按下目前選取的按鈕。",
 "Could not save the imported progress on this device.":"無法在這部裝置上儲存匯入的進度。",
-"Could not save the last brush. Try again later.":"無法儲存上次的刷牙紀錄。請稍後再試。"
+"Could not save the last brush. Try again later.":"無法儲存上次的刷牙紀錄。請稍後再試。",
+"3D view of the teeth":"牙齒的 3D 畫面",
+"Large":"大",
+"Larger":"更大",
+"Standard":"標準",
+"Text Size":"文字大小",
+"Vibration":"震動"
 }
 """###
 }

@@ -185,6 +185,8 @@ function brushScreen(options: { rinse?: boolean; lang?: CoachLanguage; start?: D
   /** Every chime and countdown pip, in order; and every word the voice says. */
   const sounds: string[] = [];
   const spoken: string[] = [];
+  /** Every vibration the screen asked for (the host plays it unless Vibration is off). */
+  const haptics: string[] = [];
   /** How many times the screen asked to go back to the hub, and the banner it asked the hub to show. */
   let exits = 0;
   let hubNote: string | undefined;
@@ -207,6 +209,7 @@ function brushScreen(options: { rinse?: boolean; lang?: CoachLanguage; start?: D
   const callbacks = {
     onActiveQuadrantChanged: () => {},
     onPlayCue: (kind: string) => sounds.push(kind),
+    onHapticCue: (cue: string) => haptics.push(cue),
     onPlayPip: (secondsLeft: number) => sounds.push(`pip${secondsLeft}`),
     onExitToHub: (note?: string) => {
       exits++;
@@ -281,6 +284,7 @@ function brushScreen(options: { rinse?: boolean; lang?: CoachLanguage; start?: D
   const hush = (): void => {
     sounds.length = 0;
     spoken.length = 0;
+    haptics.length = 0;
   };
 
   return {
@@ -289,6 +293,7 @@ function brushScreen(options: { rinse?: boolean; lang?: CoachLanguage; start?: D
     paid,
     sounds,
     spoken,
+    haptics,
     exits: () => exits,
     hubNote: () => hubNote,
     pauseChanges,
@@ -315,6 +320,40 @@ function brushScreen(options: { rinse?: boolean; lang?: CoachLanguage; start?: D
     hush,
   };
 }
+
+describe('a pulse for each quadrant and stage, to follow the brush without looking or hearing', () => {
+  it('vibrates at the start, each new quadrant, each stage card, each stage start, floss’s lower half and the end', () => {
+    const s = brushScreen({ rinse: true });
+    expect(s.haptics).toEqual(['stage']); // brushing begins
+    s.frames(119.5);
+    // three more quadrants, never on a surface change or a 3-2-1 pip
+    expect(s.haptics).toEqual(['stage', 'quadrant', 'quadrant', 'quadrant']);
+    s.hush();
+    s.frames(1);
+    expect(s.haptics).toEqual(['stage']); // time is up: the floss card
+    s.hush();
+    s.tap('btn-pacer-start-floss');
+    expect(s.haptics).toEqual(['stage']);
+    s.hush();
+    s.frames(46);
+    expect(s.haptics).toEqual(['quadrant', 'stage']); // the lower teeth, then the rinse card
+    s.hush();
+    s.tap('btn-pacer-start-rinse');
+    expect(s.haptics).toEqual(['stage']);
+    s.hush();
+    s.frames(61);
+    expect(s.haptics).toEqual(['done']);
+  });
+
+  it('a language change says the cue again but does not vibrate again', () => {
+    const s = brushScreen();
+    s.frames(40);
+    s.hush();
+    s.pickLanguage('de');
+    expect(s.spoken.length).toBeGreaterThan(0);
+    expect(s.haptics).toEqual([]);
+  });
+});
 
 describe('brushing done: floss waits for a tap', () => {
   it('holds at 2:00 with one chime and no words, and never starts floss by itself', () => {

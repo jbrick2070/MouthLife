@@ -51,6 +51,17 @@ body {
   touch-action: pan-x pan-y;
 }
 
+/* Settings' Text Size (src/engine/comfortPrefs.ts puts data-text-size on <html>). Every font size
+   below is in rem, so this scales all the words; boxes are in px, so text that sits in a fixed box
+   (the thumb deck, the brush clock) is capped further down. A percentage, so the browser's own text
+   size and the Windows app's Ctrl + / Ctrl - still count. */
+html[data-text-size='large'] {
+  font-size: 125%;
+}
+html[data-text-size='larger'] {
+  font-size: 150%;
+}
+
 /* An iPhone starts again from "any gesture" inside everything that scrolls, so each scroller says
    the page's rule again; without it two fingers on a sheet, a card or Home's deck still pinch the
    page. A new scroller must be added here (tests/zoomGuard.test.ts looks for every one). */
@@ -511,11 +522,27 @@ textarea:focus-visible {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  border: 1.5px solid rgba(148, 184, 204, 0.45);
+  /* An empty mark is a ring, a brushed one a filled dot: told by shape, not only colour. The ring is
+     white at 55% (over 3:1 against the sheet), as in the native app's week. */
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
 }
 .brush-day i.on {
   background: #5eead4;
   border-color: #5eead4;
+}
+/* Settings' Text Size: the label, then Standard / Large / Larger, which drop under it when they
+   no longer fit beside it (long translations, or the Larger size itself). */
+.text-size-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+}
+.text-size-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 .reminder-times {
   gap: 12px;
@@ -1561,6 +1588,14 @@ textarea:focus-visible {
   transform: none;
 }
 
+.reduced-motion .btn,
+.reduced-motion .mini-meter-fill,
+.reduced-motion .clean-progress-inner,
+.reduced-motion .zone-fill,
+.reduced-motion #pacer-card {
+  transition: none;
+}
+
 /* ---- Audio, pause sheet, timer, wayfinders, campaign polish ---- */
 .audio-slider-row {
   display: flex;
@@ -2493,6 +2528,9 @@ textarea:focus-visible {
 }
 @media (prefers-reduced-motion: reduce) {
   .steer-halo { transition: none; }
+}
+.reduced-motion .steer-halo {
+  transition: none;
 }
 
 /* ---- Mission report: lessons stay one tap away instead of a wall of text ---- */
@@ -3584,6 +3622,11 @@ textarea:focus-visible {
     transform: none;
   }
 }
+.reduced-motion .finale-line,
+.reduced-motion .finale-credit {
+  transition: opacity 0.3s ease;
+  transform: none;
+}
 .finale-climb {
   font-size: clamp(1.2rem, 4vmin, 2rem);
   font-weight: 900;
@@ -3602,4 +3645,95 @@ textarea:focus-visible {
 }
 .finale-next:empty {
   display: none;
+}
+
+/* ---- Windows High Contrast (forced colours) ----
+   The system swaps every colour for its own few and drops gradients and shadows, so the fills
+   above (gradients and inline colours) would vanish and a pressed button would look like any other.
+   These put them back in the system's own colours; forced-color-adjust: none only where a fill must
+   keep the colour given here. */
+@media (forced-colors: active) {
+  /* bars: an outlined track, a solid Highlight fill */
+  .clean-progress-outer:not(.zone-bar),
+  .zone-seg,
+  .mini-meter-bar,
+  .pacer-level-track {
+    border: 1px solid CanvasText;
+  }
+  .clean-progress-inner,
+  .zone-fill,
+  .mini-meter-fill,
+  .pacer-card[data-stage] .pacer-subbar .clean-progress-inner,
+  .pacer-level-bubble {
+    forced-color-adjust: none;
+    background: Highlight !important;
+  }
+  .zone-seg.sealed .zone-fill {
+    background: CanvasText !important;
+  }
+  .zone-seg.sealed::before {
+    border-color: Canvas;
+  }
+  .zone-seg.here::after {
+    border: 2px solid Highlight;
+  }
+  .surge-meter-btn {
+    border-width: 2px;
+  }
+
+  /* the week: an empty ring, a filled dot */
+  .brush-day i {
+    border-color: CanvasText;
+  }
+  .brush-day i.on {
+    forced-color-adjust: none;
+    background: Highlight;
+    border-color: Highlight;
+  }
+  .brush-day.is-today {
+    outline: 1px solid CanvasText;
+  }
+
+  /* every button keeps an edge; chosen and switched-on ones are filled with Highlight */
+  .btn {
+    border: 1px solid ButtonText;
+  }
+  .btn[aria-pressed='true'],
+  .btn-primary {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+    border: 2px solid HighlightText;
+  }
+  /* forced-color-adjust is inherited: words inside keep the button's own text colour */
+  .btn[aria-pressed='true'] *,
+  .btn-primary * {
+    color: HighlightText !important;
+  }
+  .btn:focus-visible,
+  .controller-home-focus {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+  /* skin tones are their own colours; the chosen one is ringed */
+  .skin-swatch {
+    forced-color-adjust: none;
+    border-color: CanvasText;
+  }
+  .skin-swatch.selected {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  /* cards and sheets keep an edge once their backgrounds become one colour */
+  .glass-card,
+  .modal-sheet,
+  .hud-toast,
+  .hub-status-banner,
+  .brush-result-card,
+  .pacer-card,
+  .cosmic-card,
+  .mini-meter {
+    border: 1px solid CanvasText;
+  }
 }
