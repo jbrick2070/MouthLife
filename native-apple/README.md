@@ -73,7 +73,7 @@ open MouthLife.xcodeproj
   - `SunoStreamDeck`: dual-deck hardware AAC `.m4a` crossfader (`850ms`) bundling 10 mastered tracks in `MouthLifeApp/Music/` (`sanctuary`, `toronto`, `new_orleans`, `tokyo`, `accra`, `aurora`, `brush_along`, `cosmic`, `pulp`, `report`) with background 95th-percentile 3-band spectral envelope extraction (`60Hz`) and Live Earth Radio seamless station continuity.
   - `RealtimeSynthKernel`: lock-free 48-voice `AVAudioSourceNode` procedural synth + whisper-soft multi-textured sonic brushing bed, 4D quadrant/surface earcons, `3-2-1` anticipation kalimba/celesta pickups, floss-pick snap/squeak, and stereo-panned purple mouthwash swish splashes (`playMouthwashTiltSwish`).
   - `AVSpeechSynthesizer` Voice Coach: 8-language hands-free minimal number cues (one word per quadrant or stage change, never sentences) over `.playback` + `.mixWithOthers` with smooth `-8.4 dB` music ducking.
-- **`MotionTiltMonitor.swift`** — Zero-permission 120Hz `CMMotionManager` pull monitor (`xArbitraryZVertical`, portrait/landscape gravity mapping, auto-paused on background or `Reduce Motion`, clean no-op on macOS).
+- **`MotionTiltMonitor.swift`** — The opening sequence runs without sensors. Only active Home and Brush-Along screens use device tilt. Reduce Motion, a disabled sensor or denied access leaves the camera centered and the rinse animated automatically.
 - **`HapticsEngine.swift`** — `CoreHaptics` enamel smoothness textures, floss-pick contact clicks, and mouthwash liquid-wave + micro-bubble fizz (`playMouthwashTiltSplash`).
 
 ### `MouthLifeApp/UI/` & `AppCoordinator.swift`

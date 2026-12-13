@@ -23,63 +23,77 @@ public struct RawMotionSample: Sendable {
     )
 }
 
-/// Zero-allocation 120Hz ProMotion `CoreMotion` pull monitor for iPhone & iPad.
-/// Uses `CMMotionManager.startDeviceMotionUpdates(using: .xArbitraryZVertical)` without a push queue
-/// so the Metal/SceneKit render thread polls `deviceMotion` directly with zero allocations or permission prompts.
-/// Automatically stops sensors in the background or when `Reduce Motion` is enabled.
+/// Only the main actor starts or stops the optional device motion service. SceneKit can
+/// poll for a sample even while the user is still on the intro or permission is unavailable.
 public final class MotionTiltMonitor: @unchecked Sendable {
     public static let shared = MotionTiltMonitor()
 
-    private let lock = NSLock()
-    private var desiredActive: Bool = false
-    private var isForeground: Bool = true
-
     #if os(iOS) && canImport(CoreMotion)
-    private let manager = CMMotionManager()
-    private var isRunning: Bool = false
+    private let lock = NSLock()
+    private var runningManager: CMMotionManager?
     private var cachedOrientationRaw: Int = UIInterfaceOrientation.portrait.rawValue
-    private var observers: [NSObjectProtocol] = []
+    private var orientationObserver: NSObjectProtocol?
     #endif
 
     public init() {
         #if os(iOS) && canImport(CoreMotion)
-        if manager.isDeviceMotionAvailable {
-            manager.deviceMotionUpdateInterval = 1.0 / 120.0
-            installLifecycleObservers()
+        orientationObserver = NotificationCenter.default.addObserver(
+            forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.screenGeometryChanged() }
         }
         #endif
     }
 
     deinit {
         #if os(iOS) && canImport(CoreMotion)
-        for token in observers {
-            NotificationCenter.default.removeObserver(token)
-        }
+        if let orientationObserver { NotificationCenter.default.removeObserver(orientationObserver) }
         #endif
     }
 
-    public func setActive(_ active: Bool) {
-        lock.lock()
-        desiredActive = active
-        syncHardwareLocked()
-        lock.unlock()
+    @MainActor public func setActive(_ active: Bool) {
         #if os(iOS) && canImport(CoreMotion)
-        if active {
-            refreshInterfaceOrientation()
+        // Never ask Core Motion about authorization or hardware on the startup path.
+        guard active, Self.motionAccessAvailable else {
+            let previous = lock.withLock {
+                defer { runningManager = nil }
+                return runningManager
+            }
+            previous?.stopDeviceMotionUpdates()
+            return
         }
+        screenGeometryChanged()
+        guard lock.withLock({ runningManager == nil }) else { return }
+        let manager = CMMotionManager()
+        guard manager.isDeviceMotionAvailable else { return }
+        manager.deviceMotionUpdateInterval = 1.0 / 120.0
+        manager.startDeviceMotionUpdates(using: .xArbitraryZVertical)
+        lock.withLock { runningManager = manager }
         #endif
     }
+
+    #if os(iOS) && canImport(CoreMotion)
+    private static var motionAccessAvailable: Bool {
+        // A missing purpose string can cause iOS to terminate the process during sensor access.
+        guard let reason = Bundle.main.object(forInfoDictionaryKey: "NSMotionUsageDescription") as? String,
+              !reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        #if compiler(>=6.4.2)
+        if #available(iOS 27.2, *) {
+            switch CMMotionManager.authorizationStatus {
+            case .authorized, .notDetermined: return true
+            case .denied, .restricted: return false
+            @unknown default: return false
+            }
+        }
+        #endif
+        return true
+    }
+    #endif
 
     public func latestSample() -> RawMotionSample {
         #if os(iOS) && canImport(CoreMotion)
-        lock.lock()
-        let running = isRunning
-        let orientRaw = cachedOrientationRaw
-        lock.unlock()
-
-        guard running, let dm = manager.deviceMotion else {
-            return .unavailable
-        }
+        let (manager, orientRaw) = lock.withLock { (runningManager, cachedOrientationRaw) }
+        guard let dm = manager?.deviceMotion else { return .unavailable }
 
         let gx = Float(dm.gravity.x)
         let gy = Float(dm.gravity.y)
@@ -131,80 +145,16 @@ public final class MotionTiltMonitor: @unchecked Sendable {
         #endif
     }
 
-    private func syncHardwareLocked() {
+    /// A folded display can change orientation without a UIDevice notification.
+    @MainActor public func screenGeometryChanged() {
         #if os(iOS) && canImport(CoreMotion)
-        guard manager.isDeviceMotionAvailable else { return }
-        let shouldRun = desiredActive && isForeground
-        if shouldRun && !isRunning {
-            manager.startDeviceMotionUpdates(using: .xArbitraryZVertical)
-            isRunning = true
-        } else if !shouldRun && isRunning {
-            manager.stopDeviceMotionUpdates()
-            isRunning = false
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .filter { $0.session.role == .windowApplication }
+        let scene = windows.first { $0.activationState == .foregroundActive } ?? windows.first
+        if let orient = scene?.interfaceOrientation {
+            lock.withLock { cachedOrientationRaw = orient.rawValue }
         }
         #endif
     }
-
-    /// Reads the screen's orientation again. The app calls this when its window changes size:
-    /// unfolding or folding an iPhone Duo moves the app to the other display, and turning it can
-    /// change the screen's orientation, without the device posting an orientation change.
-    public func screenGeometryChanged() {
-        #if os(iOS) && canImport(CoreMotion)
-        refreshInterfaceOrientation()
-        #endif
-    }
-
-    #if os(iOS) && canImport(CoreMotion)
-    private func refreshInterfaceOrientation() {
-        let work: @Sendable () -> Void = { [weak self] in
-            guard let self else { return }
-            MainActor.assumeIsolated {
-                // the app's own window, not a scene accessory on another display (iPhone Duo's
-                // outer display, an external screen)
-                let windows = UIApplication.shared.connectedScenes
-                    .compactMap { $0 as? UIWindowScene }
-                    .filter { $0.session.role == .windowApplication }
-                let scene = windows.first { $0.activationState == .foregroundActive } ?? windows.first
-                if let orient = scene?.interfaceOrientation {
-                    self.lock.lock()
-                    self.cachedOrientationRaw = orient.rawValue
-                    self.lock.unlock()
-                }
-            }
-        }
-        if Thread.isMainThread {
-            work()
-        } else {
-            DispatchQueue.main.async(execute: work)
-        }
-    }
-
-    private func installLifecycleObservers() {
-        let nc = NotificationCenter.default
-        observers.append(
-            nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-                guard let self else { return }
-                self.lock.lock()
-                self.isForeground = false
-                self.syncHardwareLocked()
-                self.lock.unlock()
-            }
-        )
-        observers.append(
-            nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-                guard let self else { return }
-                self.lock.lock()
-                self.isForeground = true
-                self.syncHardwareLocked()
-                self.lock.unlock()
-                self.refreshInterfaceOrientation()
-            }
-        )
-        observers.append(
-            nc.addObserver(forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
-                self?.refreshInterfaceOrientation()
-            }
-        )
-    }
-    #endif
 }

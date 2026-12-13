@@ -1943,7 +1943,12 @@ public final class NativeSoundEngine {
 
     private let engine = AVAudioEngine()
     private var sourceNode: AVAudioSourceNode?
-    private var kernel: RealtimeSynthKernel?
+    // A delayed first route can now publish the kernel after rendering and the
+    // sequencer have started. The audio callback captures its kernel directly.
+    private let kernelLock = NSLock()
+    private var installedKernel: RealtimeSynthKernel?
+    private var kernel: RealtimeSynthKernel? { kernelLock.withLock { installedKernel } }
+    private let startLock = NSLock()
     private let sunoDeck = SunoStreamDeck()
     private let speechCoach = SpeechCoachBox()
     private let duckLock = NSLock()
@@ -2058,9 +2063,8 @@ public final class NativeSoundEngine {
             }
         }
 
-        configureAudioSessionIfNeeded()
-        setupAudioGraph()
         registerLifecycleObservers()
+        startEngineIfNeeded(urgent: true)
         startSequencerTimer()
     }
 
@@ -2077,52 +2081,69 @@ public final class NativeSoundEngine {
 
     // MARK: Engine & Session Setup
 
-    private func configureAudioSessionIfNeeded() {
+    @discardableResult
+    private func configureAudioSessionIfNeeded() -> Bool {
         #if os(iOS)
         do {
             let session = AVAudioSession.sharedInstance()
             // .playback + .mixWithOthers ensures hands-free voice & musical coaching play on the bathroom
             // counter even when the hardware Silent Mode bell is on, while still mixing politely with external audio!
-            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            if session.category != .playback || session.mode != .default || !session.categoryOptions.contains(.mixWithOthers) {
+                try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            }
             try session.setActive(true)
+            return !session.currentRoute.outputs.isEmpty
         } catch {
-            // Non-fatal in headless test / simulator environments
+            return false
         }
+        #else
+        return true
         #endif
     }
 
-    private func setupAudioGraph() {
-        let hwFormat = engine.outputNode.inputFormat(forBus: 0)
-        let sr = hwFormat.sampleRate > 8000 ? hwFormat.sampleRate : 48000.0
-        guard let renderFormat = AVAudioFormat(standardFormatWithSampleRate: sr, channels: 2) else { return }
+    private func availableSourceRate() -> Double? {
+        // Apple's availability check uses the *output* (hardware) side. A valid
+        // mixer input or a made-up 48 kHz rate cannot make a disabled output safe.
+        let hardware = engine.outputNode.outputFormat(forBus: 0)
+        return AudioOutputGuard.sourceRate(sampleRate: hardware.sampleRate, channels: hardware.channelCount)
+    }
 
-        let synthKernel = RealtimeSynthKernel(sampleRate: sr)
-        self.kernel = synthKernel
-
-        let srcNode = AVAudioSourceNode(format: renderFormat) { _, _, frameCount, audioBufferList -> OSStatus in
+    private func setupAudioGraph(sampleRate: Double) -> Bool {
+        guard let renderFormat = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2) else { return false }
+        let synthKernel = RealtimeSynthKernel(sampleRate: sampleRate)
+        let srcNode = AVAudioSourceNode(format: renderFormat) { silence, _, frameCount, audioBufferList -> OSStatus in
             let abl = UnsafeMutableAudioBufferListPointer(audioBufferList)
             let frames = Int(frameCount)
-            guard frames > 0, abl.count > 0 else { return noErr }
+            guard frames > 0, !abl.isEmpty else {
+                silence.pointee = true
+                return noErr
+            }
 
-            if abl.count >= 2,
+            if abl.count == 2, abl[0].mNumberChannels == 1, abl[1].mNumberChannels == 1,
+               AudioOutputGuard.canWrite(frames: frames, channels: 1, byteCount: abl[0].mDataByteSize),
+               AudioOutputGuard.canWrite(frames: frames, channels: 1, byteCount: abl[1].mDataByteSize),
                let ptrL = abl[0].mData?.assumingMemoryBound(to: Float.self),
                let ptrR = abl[1].mData?.assumingMemoryBound(to: Float.self) {
                 synthKernel.render(frameCount: frames, outL: ptrL, outR: ptrR)
-            } else if let ptrInterleaved = abl[0].mData?.assumingMemoryBound(to: Float.self),
-                      abl[0].mNumberChannels == 2 {
-                synthKernel.render(frameCount: frames, outL: ptrInterleaved, outR: nil)
-            } else if let ptrMono = abl[0].mData?.assumingMemoryBound(to: Float.self) {
-                // Mono hardware safety fallback
-                synthKernel.render(frameCount: frames, outL: ptrMono, outR: ptrMono)
+            } else if abl.count == 1,
+                      AudioOutputGuard.canWrite(frames: frames, channels: abl[0].mNumberChannels, byteCount: abl[0].mDataByteSize),
+                      let ptr = abl[0].mData?.assumingMemoryBound(to: Float.self) {
+                // A nil second pointer selects interleaved stereo in the kernel.
+                synthKernel.render(frameCount: frames, outL: ptr, outR: abl[0].mNumberChannels == 2 ? nil : ptr)
+            } else {
+                silence.pointee = true
+                for buffer in abl {
+                    if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) }
+                }
             }
             return noErr
         }
 
-        self.sourceNode = srcNode
         engine.attach(srcNode)
         engine.connect(srcNode, to: engine.mainMixerNode, format: renderFormat)
-        pushMixStateToKernel()
-        startEngineIfNeeded(urgent: true)
+        sourceNode = srcNode
+        kernelLock.withLock { installedKernel = synthKernel }
+        return true
     }
 
     /// Starts the engine when it is not running.
@@ -2137,16 +2158,28 @@ public final class NativeSoundEngine {
     /// - Parameter urgent: a moment that deserves a try whatever the wait: launch, back on
     ///   screen, an interruption over, a new audio route, sound switched back on.
     public func startEngineIfNeeded(urgent: Bool = false) {
+        guard startLock.try() else { return }
+        defer { startLock.unlock() }
         guard !isInterrupted, !appHidden, !engine.isRunning else { return }
         let began = ProcessInfo.processInfo.systemUptime
         guard urgent || began >= engineRetryNotBefore else { return }
         // Noted before the try, not only after it: if starting the engine is what holds the main
         // thread, the watchdog's HANG line then names it as the last thing the app was doing.
         crumb("sound: starting the engine\(urgent ? " (asked for now)" : "")")
+        // Disabled hardware can raise an Objective-C exception before Swift can
+        // catch an engine error. Wait for a route before connecting or starting.
+        guard configureAudioSessionIfNeeded(), let rate = availableSourceRate(),
+              sourceNode != nil || setupAudioGraph(sampleRate: rate),
+              availableSourceRate() != nil else {
+            isEngineStarted = false
+            engineRetryNotBefore = ProcessInfo.processInfo.systemUptime + Self.engineRetryWaitSec
+            crumb("sound: waiting for an available output")
+            return
+        }
         do {
-            configureAudioSessionIfNeeded()
             try engine.start()
             isEngineStarted = true
+            pushMixStateToKernel()
             let finished = ProcessInfo.processInfo.systemUptime
             engineRetryNotBefore = finished + Self.engineRestartGapSec
             crumb("sound: engine started in \(Int((finished - began) * 1000)) ms")
@@ -2206,6 +2239,14 @@ public final class NativeSoundEngine {
         #endif
 
         #if os(iOS)
+        // Without an initial connection, AVAudioEngine may never announce a
+        // configuration change. A newly available session route can bootstrap it.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleEngineConfigurationChange(_:)),
+            name: AVAudioSession.routeChangeNotification,
+            object: AVAudioSession.sharedInstance()
+        )
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(handleAudioSessionInterruption(_:)),
@@ -2944,7 +2985,7 @@ public final class NativeSoundEngine {
     private func canPlaySfx() -> Bool {
         guard !isMuted, !isInterrupted, sfxVolume > 0.001 else { return false }
         startEngineIfNeeded()
-        return kernel != nil
+        return engine.isRunning && kernel != nil
     }
 
     private func throttle(_ key: String, minGapSec: Double) -> Bool {

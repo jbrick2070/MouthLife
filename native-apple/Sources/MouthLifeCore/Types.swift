@@ -7,6 +7,11 @@ public enum AppMode: String, Codable, CaseIterable, Sendable {
     case pulpRescue = "PULP_RESCUE"
     case brushAlong = "BRUSH_ALONG"
     case report = "REPORT"
+
+    /// During the opening sequence the camera uses its centered, sensor-free pose.
+    public func usesDeviceTilt(sceneActive: Bool, reducedMotion: Bool) -> Bool {
+        sceneActive && !reducedMotion && (self == .hub || self == .brushAlong)
+    }
 }
 
 public enum QualityTier: String, Codable, CaseIterable, Sendable {

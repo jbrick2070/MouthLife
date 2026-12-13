@@ -92,11 +92,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             cosmicNodes.setCosmicIntroState(visible: appMode == .cosmicIntro, beatIndex: cosmicBeatIndex)
         }
     }
-    public var reducedMotion: Bool = false {
-        didSet {
-            syncMotionMonitorPolicy()
-        }
-    }
+    public var reducedMotion: Bool = false
     private let requestedQualityTier = OSAllocatedUnfairLock(initialState: QualityTier.ultra)
     public var qualityTier: QualityTier {
         get { requestedQualityTier.withLock { $0 } }
@@ -237,11 +233,6 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         lastPublishedHandheld = false
     }
 
-    private func syncMotionMonitorPolicy() {
-        let wantsGyro = !reducedMotion && (appMode == .hub || appMode == .cosmicIntro || appMode == .brushAlong)
-        MotionTiltMonitor.shared.setActive(wantsGyro)
-    }
-
     public override init() {
         let device = MTLCreateSystemDefaultDevice()
         self.companionEnamelController = EnamelMaterialController(
@@ -370,7 +361,6 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             acidStress01: 0.0,
             activeQuadrant: -1
         )
-        syncMotionMonitorPolicy()
     }
 
     /// A dive's sun sits low on the far side of the tooth, where the stage's dusk sky glows, so the
@@ -447,7 +437,6 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     @MainActor public func setMode(_ mode: AppMode, selectedCityId: String = "toronto") {
         let prevMode = appMode
         appMode = mode
-        syncMotionMonitorPolicy()
         syncDiveSunVisibility()
         let inStage = (mode == .arcade || mode == .pulpRescue || mode == .report)
         let inCompanion = (mode == .hub || mode == .brushAlong)

@@ -233,6 +233,7 @@ public final class AppCoordinator {
     public private(set) var reducedMotion: Bool = false {
         didSet {
             sceneController.reducedMotion = reducedMotion
+            syncDeviceTilt()
             eventBus.emit(.motionChanged(reduced: reducedMotion))
         }
     }
@@ -1609,11 +1610,22 @@ public final class AppCoordinator {
         }
     }
 
+    // A scene controller is built before we know the mode, motion preference or scene phase.
+    // Only the coordinator can decide when it is safe to start the optional tilt effects.
+    @ObservationIgnored private var sceneIsActive = false
+
+    private func syncDeviceTilt() {
+        MotionTiltMonitor.shared.setActive(
+            mode.usesDeviceTilt(sceneActive: sceneIsActive, reducedMotion: reducedMotion)
+        )
+    }
+
     private func syncSceneMode() {
         let cityId = HostsAndHistory.host(forWorldId: selectedWorldId)?.id ?? save.playerProfile.homeCityId
         sceneController.companionSmoothness = save.companion.smoothnessIndex
         sceneController.companionAcidStress = save.companion.pulpIntegrity < 50 ? 0.5 : 0.0
         sceneController.setMode(mode, selectedCityId: cityId)
+        syncDeviceTilt()
         NativeSoundEngine.shared.setAmbientMode(mode)
         NativeSoundEngine.shared.setWorldContext(selectedWorldId)
     }
@@ -2278,6 +2290,8 @@ public final class AppCoordinator {
     // MARK: - App Lifecycle & Wake-Lock
 
     public func handleScenePhase(_ phase: ScenePhase) {
+        sceneIsActive = phase == .active
+        syncDeviceTilt()
         switch phase {
         case .active:
             // Noted before, and after when it was slow: bringing the sound back talks to the
