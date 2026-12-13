@@ -91,10 +91,15 @@ describe('Text Size', () => {
   it('scales every rem by the same steps the stylesheet uses: 100%, 125%, 150%', () => {
     const css = read('src/styles/main.css');
     expect(TEXT_SIZES).toEqual(['standard', 'large', 'larger']);
+    // the root's size is the base (the browser's, or a big monitor's) times the setting's scale
+    expect(css).toMatch(/html \{\s*font-size: calc\(var\(--ml-base-font, 100%\) \* var\(--ml-text-scale, 1\)\);/);
     for (const size of ['large', 'larger'] as const) {
-      const rule = new RegExp(`html\\[data-text-size='${size}'\\]\\s*\\{\\s*font-size:\\s*${TEXT_SIZE_SCALE[size] * 100}%;`);
+      const rule = new RegExp(`html\\[data-text-size='${size}'\\]\\s*\\{\\s*--ml-text-scale:\\s*${TEXT_SIZE_SCALE[size]};`);
       expect(css).toMatch(rule);
     }
+    // the big monitors set the base, so a chosen size still adds to it
+    expect(css).not.toMatch(/html \{\s*font-size: \d+px;/);
+    expect(css).toMatch(/html \{\s*--ml-base-font: 18px;/);
   });
 });
 

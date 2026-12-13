@@ -53,13 +53,17 @@ body {
 
 /* Settings' Text Size (src/engine/comfortPrefs.ts puts data-text-size on <html>). Every font size
    below is in rem, so this scales all the words; boxes are in px, so text that sits in a fixed box
-   (the thumb deck, the brush clock) is capped further down. A percentage, so the browser's own text
-   size and the Windows app's Ctrl + / Ctrl - still count. */
+   (the stage's top bar, the thumb deck, the brush card on a phone) is capped further down. The base
+   is the browser's own size (100%), or the big monitors' 18px / 21px near the end of this file, so
+   the browser's text size and the Windows app's Ctrl + / Ctrl - still count. */
+html {
+  font-size: calc(var(--ml-base-font, 100%) * var(--ml-text-scale, 1));
+}
 html[data-text-size='large'] {
-  font-size: 125%;
+  --ml-text-scale: 1.25;
 }
 html[data-text-size='larger'] {
-  font-size: 150%;
+  --ml-text-scale: 1.5;
 }
 
 /* An iPhone starts again from "any gesture" inside everything that scrolls, so each scroller says
@@ -3404,12 +3408,12 @@ textarea:focus-visible {
    Phones and laptops are untouched. */
 @media (min-width: 1800px) and (min-height: 950px) {
   html {
-    font-size: 18px;
+    --ml-base-font: 18px;
   }
 }
 @media (min-width: 2400px) and (min-height: 1250px) {
   html {
-    font-size: 21px;
+    --ml-base-font: 21px;
   }
 }
 
@@ -3645,6 +3649,70 @@ textarea:focus-visible {
 }
 .finale-next:empty {
   display: none;
+}
+
+/* ---- Settings' Text Size on a phone ----
+   Checked at 320 x 568 and 360 x 640 with Larger (150%). Sheets, cards and dialogs scroll or wrap
+   and take the whole size. The stage's top bar and the thumb deck are fixed boxes beside the play
+   field, so their words grow by a quarter at most (the round buttons a little less), and the goal
+   line may take a third line rather than lose its end. Home's four meters take two rows, so their
+   names still show. */
+@media (max-width: 700px), (orientation: landscape) and (max-height: 520px) {
+  html[data-text-size] .hud-objective {
+    font-size: min(0.68rem, 13.6px);
+    -webkit-line-clamp: 3;
+  }
+  html[data-text-size] #hud-timer {
+    font-size: min(0.62rem, 12.4px);
+  }
+  html[data-text-size] #hud-clean-pct {
+    font-size: min(0.66rem, 13.2px) !important;
+  }
+  html[data-text-size] #btn-mob-scan,
+  html[data-text-size] #btn-mob-surge,
+  html[data-text-size] .floss-ring {
+    /* about 110%: German's ZAHNSEIDE still fits the Floss ring on one line */
+    font-size: min(0.56rem, 10px);
+  }
+  html[data-text-size] .hud-toast {
+    font-size: min(0.68rem, 13.6px);
+  }
+  /* the brush clock (1.85rem on these screens) */
+  html[data-text-size] #pacer-clock {
+    font-size: min(1.85rem, 33px) !important;
+  }
+}
+@media (max-width: 600px), (orientation: landscape) and (max-height: 520px) {
+  html[data-text-size] .shield-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* The brush card on a phone: its clock, compass and lines share one narrow card (a column of its own
+   in landscape), and are already the biggest words in the game; they grow by a tenth at most. */
+@media (max-width: 420px), (orientation: landscape) and (max-height: 520px) {
+  html[data-text-size] .pacer-side {
+    font-size: min(0.6rem, 10.5px);
+  }
+  html[data-text-size] .pacer-title {
+    font-size: min(1.15rem, 20px);
+  }
+  html[data-text-size] .pacer-action {
+    font-size: min(0.88rem, 15.5px);
+  }
+  html[data-text-size] .pacer-tag,
+  html[data-text-size] .pacer-skip-floss {
+    font-size: min(0.72rem, 12.5px);
+  }
+}
+/* A phone on its side: the card is a narrow column, so its top row (compass, sides, clock) keeps
+   the Standard size. */
+@media (orientation: landscape) and (max-height: 520px) {
+  html[data-text-size] #pacer-clock {
+    font-size: min(1.85rem, 29.6px) !important;
+  }
+  html[data-text-size] .pacer-side {
+    font-size: min(0.6rem, 9.6px);
+  }
 }
 
 /* ---- Windows High Contrast (forced colours) ----
