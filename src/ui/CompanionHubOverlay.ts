@@ -412,6 +412,9 @@ export class CompanionHubOverlay implements OverlayView {
       uiTranslator.onLanguageChange(() => {
         const status = this.container?.querySelector<HTMLElement>('#sync-import-status');
         if (status && this.syncRefusal !== null) status.textContent = importRefusedText(this.syncRefusal);
+        // the status banner is translated in code too (to keep its emoji from the screen reader)
+        const banner = this.container?.querySelector<HTMLElement>('.hub-status-banner');
+        if (banner && this.statusBanner) banner.innerHTML = this.statusBannerHtml();
       })
     );
     // A brush reminder appears on the Home screen when its time comes (checked twice a minute).

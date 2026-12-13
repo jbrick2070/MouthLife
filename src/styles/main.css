@@ -3682,6 +3682,10 @@ textarea:focus-visible {
     font-size: min(1.85rem, 33px) !important;
   }
 }
+/* the thumb pad's knob is a 46 px circle on every screen */
+html[data-text-size] .virtual-knob {
+  font-size: min(0.68rem, 12.5px);
+}
 @media (max-width: 600px), (orientation: landscape) and (max-height: 520px) {
   html[data-text-size] .shield-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
