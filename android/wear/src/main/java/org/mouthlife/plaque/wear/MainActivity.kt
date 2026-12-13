@@ -4,8 +4,11 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -14,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.wear.compose.foundation.AmbientMode
@@ -25,6 +29,7 @@ import org.mouthlife.plaque.wear.runtime.WatchRuntime
 import org.mouthlife.plaque.wear.runtime.WatchRuntimeHost
 import org.mouthlife.plaque.wear.shortcut.ShortcutLaunch
 import org.mouthlife.plaque.wear.ui.AmbientSupport
+import org.mouthlife.plaque.wear.ui.AnimationSetting
 import org.mouthlife.plaque.wear.ui.FaceAction
 import org.mouthlife.plaque.wear.ui.WatchRoot
 
@@ -44,6 +49,14 @@ class MainActivity : ComponentActivity() {
     private val changed: () -> Unit = { version++ }
     /** The Start or Resume that waits for the notification question to be answered. */
     private var waitingAction: FaceAction? = null
+    /**
+     * The system's animations are off (Settings, Accessibility, Remove animations): read at launch,
+     * again whenever the app comes forward, and whenever the setting changes while it is open.
+     */
+    private var reduceMotion by mutableStateOf(false)
+    private val animationWatcher = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) = readAnimationSetting()
+    }
     // lint asks for androidx.fragment 1.3.0+ (the Tile's complication library brings an older one
     // in); no fragment is used here: this is a ComponentActivity, whose result API is its own
     @SuppressLint("InvalidFragmentVersionForActivityResult")
@@ -66,12 +79,17 @@ class MainActivity : ComponentActivity() {
         ShortcutLaunch.openedFrom(intent)?.let { WatchRuntimeHost.note("opened from the $it") }
         WatchRuntimeHost.screen.window = window
         runtime.addListener(changed)
-        val reduceMotion = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        readAnimationSetting()
+        contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, animationWatcher)
         // the ambient manager needs the watch's wear-sdk library, which older watches lack (W0b)
         val ambientAvailable = AmbientSupport.available()
         setContent {
             if (ambientAvailable) AmbientAwareFace(reduceMotion) else Face(dimmed = false, ambientTick = 0, reduceMotion = reduceMotion)
         }
+    }
+
+    private fun readAnimationSetting() {
+        reduceMotion = AnimationSetting.off(Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f))
     }
 
     /** The face, told when the system dims the screen and at each ambient tick. */
@@ -88,7 +106,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Face(dimmed: Boolean, ambientTick: Int, reduceMotion: Boolean) {
-        val state = remember(version, dimmed, ambientTick) {
+        val state = remember(version, dimmed, ambientTick, reduceMotion) {
             runtime.faceState(dimmed = dimmed, reduceMotion = reduceMotion, frameUptime = if (dimmed) AndroidClock.uptimeSec() else null)
         }
         WatchRoot(state, onAction = ::act)
@@ -119,6 +137,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // the setting may have changed while another app (Settings) was in front
+        readAnimationSetting()
         runtime.cameForward()
     }
 
@@ -132,6 +152,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         // a copy that handed over (above) never built anything to let go of
         if (::runtime.isInitialized) {
+            contentResolver.unregisterContentObserver(animationWatcher)
             runtime.removeListener(changed)
             if (WatchRuntimeHost.screen.window === window) WatchRuntimeHost.screen.window = null
         }

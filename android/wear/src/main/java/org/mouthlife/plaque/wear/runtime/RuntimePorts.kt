@@ -115,4 +115,9 @@ class RuntimePorts(
     val diary: DiaryPort,
     /** The watch's own preferred languages, used only until the phone has sent its choice. */
     val watchLanguages: () -> List<String>,
+    /**
+     * Whether a screen reader (TalkBack) is on now, asked at each spoken word, so turning it on or
+     * off during a brush applies at the next word ([CoachOverScreenReader]).
+     */
+    val screenReader: () -> Boolean = { false },
 )

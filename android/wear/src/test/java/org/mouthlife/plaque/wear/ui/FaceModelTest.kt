@@ -302,6 +302,18 @@ class FaceModelTest {
     }
 
     @Test
+    fun talkBacksAnnouncementChangesAtANewQuarterButNotWhenFlossOrRinseStarts() {
+        // the polite live region reads ActiveModel.cue whenever it changes; the coach leaves out its
+        // quarter number for TalkBack (CoachOverScreenReader) only where the cue changes with it
+        for (lang in CoachLanguage.entries) {
+            fun cue(r: org.mouthlife.plaque.wear.ritual.WatchRitual) = ActiveModel.of(WatchFaceState(ritual = r, language = lang)).cue
+            assertTrue("${lang.code} quarter", cue(Rituals.brushing(29.0)) != cue(Rituals.brushing(31.0)))
+            assertEquals("${lang.code} floss Start", cue(Rituals.flossCard()), cue(Rituals.flossCard().also { it.start() }))
+            assertEquals("${lang.code} rinse Start", cue(Rituals.rinseCard()), cue(Rituals.rinseCard().also { it.start() }))
+        }
+    }
+
+    @Test
     fun eachFrameShowsItsOwnMoment() {
         val s = WatchFaceState(ritual = Rituals.brushing(4.0))
         val later = s.at(2.0, T0 + 6)

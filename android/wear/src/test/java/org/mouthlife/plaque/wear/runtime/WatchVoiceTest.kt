@@ -7,7 +7,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mouthlife.plaque.wear.Fixture
 import org.mouthlife.plaque.wear.ritual.CoachLanguage
+import org.mouthlife.plaque.wear.ritual.BrushQuadrant
 import org.mouthlife.plaque.wear.ritual.WatchPhoneSettings
+import org.mouthlife.plaque.wear.session.WatchSpoken
 import org.mouthlife.plaque.wear.ui.FaceAction
 
 /**
@@ -158,6 +160,28 @@ class WatchVoiceTest {
         assertEquals(1, tts.spoken.size)
         // without a diary nothing is written and nothing changes
         assertFalse(WatchVoice(FakeTts(emptyList())).speak("Brush", CoachLanguage.ENGLISH))
+    }
+
+    @Test
+    fun withTalkBackOnEachCueIsSpokenOnce() {
+        val every = listOf(WatchSpoken.Brush, WatchSpoken.Floss, WatchSpoken.Rinse, WatchSpoken.Done) +
+            BrushQuadrant.entries.map { WatchSpoken.Quadrant(it) }
+        // without a screen reader the coach says every word
+        for (word in every) assertTrue("$word", CoachOverScreenReader.speaks(word, screenReaderOn = false))
+        // with one, the quarter number is left to TalkBack, which reads the new quarter's place
+        // (FaceModelTest: the announcement changes there); the rest have no announcement of their own
+        for (q in BrushQuadrant.entries) assertFalse("$q", CoachOverScreenReader.speaks(WatchSpoken.Quadrant(q), screenReaderOn = true))
+        for (word in listOf(WatchSpoken.Brush, WatchSpoken.Floss, WatchSpoken.Rinse, WatchSpoken.Done)) {
+            assertTrue("$word", CoachOverScreenReader.speaks(word, screenReaderOn = true))
+        }
+    }
+
+    @Test
+    fun aScreenReaderIsExploreByTouchOrASpokenFeedbackService() {
+        assertFalse(CoachOverScreenReader.on(touchExploration = false, spokenFeedbackServices = 0))
+        assertTrue(CoachOverScreenReader.on(touchExploration = true, spokenFeedbackServices = 0))
+        assertTrue(CoachOverScreenReader.on(touchExploration = false, spokenFeedbackServices = 1))
+        assertTrue(CoachOverScreenReader.on(touchExploration = true, spokenFeedbackServices = 2))
     }
 
     @Test

@@ -59,6 +59,24 @@ class FixedTextSizeTest {
         }
     }
 
+    @Test
+    fun essentialTextNeverShrinksUnder12Dp() {
+        // WO-V14 (12 sp; the faces draw sp as dp at every font scale, above): the floor is 0.6 of a
+        // size (§7) or 12 dp, whichever is larger, and a size already under 12 dp is left as it is
+        assertEquals(12f, textFloor(19.58f), 0.001f)
+        assertEquals(13.824f, textFloor(23.04f), 0.001f)
+        assertEquals(20f * 0.72f, textFloor(20f, 0.72f), 0.001f)
+        assertEquals(8f, textFloor(8f), 0.001f)
+        // the running face's stage title, big word and Start / Resume on every screen, the smallest first
+        for (screen in WearScreen.ALL) {
+            val l = ActiveLayout.of(screen)
+            val title = (if (screen.round) screen.unit * 0.75f else screen.unit * 0.85f) * 0.16f
+            for ((what, size) in listOf("title" to title, "word" to l.wordSize, "Start / Resume" to l.wordSize * 0.85f)) {
+                assertTrue("${FaceHarness.name(screen)} $what floor ${textFloor(size)} dp", textFloor(size) >= MIN_TEXT_DP)
+            }
+        }
+    }
+
     private val probe = TextProbe()
     private val shown = mutableStateOf<Pair<WatchFaceState, Float>?>(null)
 

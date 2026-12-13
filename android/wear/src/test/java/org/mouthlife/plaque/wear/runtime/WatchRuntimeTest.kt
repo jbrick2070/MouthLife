@@ -80,6 +80,34 @@ class WatchRuntimeTest {
     }
 
     @Test
+    fun withTalkBackOnTheQuarterNumberIsLeftToItsAnnouncementAndTheTapsStay() {
+        val rig = Rig()
+        rig.screenReaderOn = true
+        rig.startBrush()
+        // "Brush" names the stage, which TalkBack's announcement (a place) does not
+        assertEquals(listOf("Brush" to CoachLanguage.ENGLISH), rig.out.said)
+        rig.out.haptics.clear()
+        rig.scheduler.advance(31.0)
+        // the new quarter: its tap as ever, the song dipped for TalkBack, the coach quiet
+        assertEquals(WatchHaptic.DIRECTION_UP, rig.out.haptics.last())
+        assertEquals(listOf("Brush" to CoachLanguage.ENGLISH), rig.out.said)
+        assertEquals(2, rig.out.ducks)
+        assertEquals("voice en: \"Two\" left to the screen reader", rig.out.diary.last { it.startsWith("voice") })
+        // TalkBack turned off mid-brush: the next quarter is said again
+        rig.screenReaderOn = false
+        rig.scheduler.advance(30.0)
+        assertEquals("Three", rig.out.said.last().first)
+        // and on again: the floss and Done words stay (no announcement of their own)
+        rig.screenReaderOn = true
+        rig.scheduler.advance(60.0)
+        rig.runtime.handle(FaceAction.TAP_START)
+        assertEquals("Floss", rig.out.said.last().first)
+        rig.scheduler.advance(45.5)
+        assertEquals("Done", rig.out.said.last().first)
+        assertEquals(WatchHaptic.SUCCESS, rig.out.haptics.last())
+    }
+
+    @Test
     fun aLateTickPlaysOnlyTheNewestCueAndNeverReplaysMissedOnes() {
         val rig = Rig().startBrush()
         rig.scheduler.advance(5.0)

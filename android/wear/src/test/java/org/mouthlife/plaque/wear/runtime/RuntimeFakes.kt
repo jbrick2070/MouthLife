@@ -209,6 +209,8 @@ class Rig(
     val store = MemoryStore(stored)
     val out = Recorder()
     val keepAlive = FakeKeepAlive(keepAliveRuns)
+    /** TalkBack on or off (the accessibility manager on a watch); may change mid-brush. */
+    var screenReaderOn = false
     val runtime = WatchRuntime(
         RuntimePorts(
             clock = clock,
@@ -223,6 +225,7 @@ class Rig(
             phone = out,
             diary = out,
             watchLanguages = { languages },
+            screenReader = { screenReaderOn },
         ),
     )
 }

@@ -1,6 +1,7 @@
 package org.mouthlife.plaque.wear.runtime
 
 import org.mouthlife.plaque.wear.ritual.CoachLanguage
+import org.mouthlife.plaque.wear.session.WatchSpoken
 
 /**
  * A text-to-speech voice: its language tag, quality, whether it is installed and offline, and the
@@ -79,6 +80,31 @@ object WatchVoiceMatch {
         }
         return best?.first
     }
+}
+
+/**
+ * The coach's word and TalkBack together: each cue is spoken once, never twice over itself.
+ *
+ * The running face announces where to brush through a polite live region (WatchFaces' mouth,
+ * [org.mouthlife.plaque.wear.ui.ActiveModel.cue]); TalkBack reads it whenever it changes. Of the
+ * coach's words only the quarter number falls on such a change (the new quarter's place is read),
+ * so with a screen reader on that word is left to TalkBack. "Brush", "Floss", "Rinse" and "Done"
+ * stay: Floss and Rinse start on a tap on their Start card, whose announcement does not change;
+ * Done replaces the running face with one that has no live region; and Brush names the stage as
+ * the running face comes up from Ready, which the announcement (a place in the mouth) does not.
+ * The taps on the wrist are never changed.
+ */
+object CoachOverScreenReader {
+    /** Whether the coach says [word] aloud, with a screen reader on ([screenReaderOn]) or not. */
+    fun speaks(word: WatchSpoken, screenReaderOn: Boolean): Boolean =
+        !screenReaderOn || word !is WatchSpoken.Quadrant
+
+    /**
+     * Whether a screen reader is on: TalkBack's explore by touch, or any enabled accessibility
+     * service that gives spoken feedback (counted in [spokenFeedbackServices]).
+     */
+    fun on(touchExploration: Boolean, spokenFeedbackServices: Int): Boolean =
+        touchExploration || spokenFeedbackServices > 0
 }
 
 /**

@@ -193,8 +193,8 @@ private fun drawn(text: String): Pair<String, Modifier> {
 internal val Lines = LineBreak(LineBreak.Strategy.Balanced, LineBreak.Strictness.Strict, LineBreak.WordBreak.Phrase)
 
 /**
- * One or two lines of text at [sizeDp], shrinking (to [minScale], §7: 0.6) only when a word does not
- * fit its line; then it wraps (up to [maxLines]).
+ * One or two lines of text at [sizeDp], shrinking (to [minScale], §7: 0.6, and never under 12 dp,
+ * WO-V14: [textFloor]) only when a word does not fit its line; then it wraps (up to [maxLines]).
  */
 @Composable
 private fun FitText(
@@ -231,7 +231,7 @@ private fun FitText(
             style = style,
             onTextLayout = probe.onTextLayout,
             maxLines = maxLines,
-            autoSize = WholeWords(size, d.fixed(sizeDp * minScale), d.fixed(max(0.5f, sizeDp * 0.02f)), glass),
+            autoSize = WholeWords(size, d.fixed(textFloor(sizeDp, minScale)), d.fixed(max(0.5f, sizeDp * 0.02f)), glass),
         )
     }
 }
@@ -549,9 +549,18 @@ fun StageTitle(word: WatchWord, lang: CoachLanguage, width: Dp, dimmed: Boolean,
         }
         // (drawn in the title's own language, which may be asked for apart from a face)
         CompositionLocalProvider(LocalWatchLanguage provides lang) {
+            val title = org.mouthlife.plaque.wear.ritual.WatchCopy.word(word, lang)
+            val size = w * 0.16f
+            // no smaller than the shared floor (WO-V14); a title too long for one line there takes two
+            val d = textDensity()
+            val measurer = rememberTextMeasurer()
+            val lines = remember(title, size, d) {
+                val atFloor = measurer.measure(title, TextStyle(fontSize = d.fixed(textFloor(size)), fontWeight = FontWeight.Black), maxLines = 1, density = d)
+                if (atFloor.size.width / d.density > w * (0.9f - 2 * 0.09f)) 2 else 1
+            }
             FitText(
-                org.mouthlife.plaque.wear.ritual.WatchCopy.word(word, lang), w * 0.16f, color,
-                minScale = 0.5f,
+                title, size, color,
+                maxLines = lines,
                 // a dark edge on every letter, so the word reads over the teeth without a box
                 shadow = Shadow(Color.Black.copy(alpha = 0.9f), Offset.Zero, w * 0.03f),
             )
@@ -580,7 +589,9 @@ private fun ActiveFace(state: WatchFaceState, screen: WearScreen, onAction: (Fac
     // the mouth: close on the teeth being brushed, pulled back (tipped away a little) around each new quarter
     val brushing = m.stage == WatchRitualStage.BRUSHING
     val focus = if (brushing) phase.quadrant else null
-    val move = if (dim) snap() else tween<Float>(if (state.reduceMotion) 350 else 700)
+    // with the system's animations off (Settings, Accessibility, Remove animations) the camera cuts
+    // straight to its new place, as it does on the dimmed screen
+    val move = if (dim || state.reduceMotion) snap() else tween<Float>(700)
     val zoom by animateFloatAsState(if (m.zoomed) 1f else 0f, move, label = "camera")
     val glide = if (dim || state.reduceMotion) snap() else tween<Float>(300)
     val tooth by animateFloatAsState((m.brushTooth ?: 0).toFloat(), glide, label = "brush")
@@ -652,8 +663,8 @@ private fun ActiveFace(state: WatchFaceState, screen: WearScreen, onAction: (Fac
                 .padding(horizontal = (screen.unit * 0.04f).dp),
             contentAlignment = Alignment.CenterStart,
         ) {
-            // one big word; a long one ("Zwischen den Zähnen") may take two lines
-            FitText(b.text, l.wordSize, WatchLook.tint(b.tint).copy(alpha = if (dim) 0.85f else 1f), Modifier.fillMaxWidth(), maxLines = 2, align = TextAlign.Start, minScale = 0.5f)
+            // one big word; a long one ("Zwischen den Zähnen") may take two lines, never under the floor
+            FitText(b.text, l.wordSize, WatchLook.tint(b.tint).copy(alpha = if (dim) 0.85f else 1f), Modifier.fillMaxWidth(), maxLines = 2, align = TextAlign.Start)
         }
     }
     // quiet while brushing, so it does not draw curious taps away from the mouth
@@ -686,20 +697,21 @@ private fun ActionPill(box: DpBox, label: String, spoken: String, sizeDp: Float,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        // the ▶ goes when the word would not fit beside it (Zahnseide), so the word is never cut
+        // the ▶ goes when the word would not fit beside it (Zahnseide), so the word is never cut; a
+        // label too long for one line even at the floor (WO-V14: never under 12 dp) takes two
         val d = textDensity()
         val measurer = rememberTextMeasurer()
         val icon = sizeDp * 0.95f
         val room = box.width - 2 * box.height * 0.18f
         val wordAtSmallest = remember(label, sizeDp, d) {
-            measurer.measure(label, TextStyle(fontSize = d.fixed(sizeDp * MIN_TEXT_SCALE), fontWeight = FontWeight.Black), maxLines = 1, density = d)
+            measurer.measure(label, TextStyle(fontSize = d.fixed(textFloor(sizeDp)), fontWeight = FontWeight.Black), maxLines = 1, density = d)
                 .size.width / d.density
         }
         if (wordAtSmallest + icon <= room) {
             PlayIcon(content, Modifier.size((sizeDp * 0.7f).dp))
             Spacer(Modifier.width((sizeDp * 0.25f).dp))
         }
-        FitText(label, sizeDp, content, minScale = 0.5f)
+        FitText(label, sizeDp, content, maxLines = if (wordAtSmallest > room) 2 else 1)
     }
 }
 

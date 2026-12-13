@@ -1,6 +1,7 @@
 package org.mouthlife.plaque.wear.runtime
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -28,6 +29,7 @@ import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.view.Window
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.wear.ongoing.OngoingActivity
@@ -75,6 +77,34 @@ class HandlerScheduler(private val handler: Handler = Handler(Looper.getMainLoop
         handler.postDelayed(run, (delaySec * 1000).toLong().coerceAtLeast(0))
         return Cancellable { handler.removeCallbacks(run) }
     }
+}
+
+/**
+ * Whether TalkBack (or another spoken-feedback screen reader) is on, kept up to date by the
+ * accessibility manager's listeners, so a screen reader turned on or off during a brush counts from
+ * the next spoken word ([CoachOverScreenReader]). Built once for the app's life; never let go.
+ */
+class AndroidScreenReader(context: Context) : () -> Boolean {
+    private val manager = context.applicationContext.getSystemService(AccessibilityManager::class.java)
+    @Volatile
+    private var on = read()
+
+    init {
+        manager?.addTouchExplorationStateChangeListener { on = read() }
+        manager?.addAccessibilityStateChangeListener { on = read() }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            manager?.addAccessibilityServicesStateChangeListener { on = read() }
+        }
+    }
+
+    private fun read(): Boolean {
+        val m = manager ?: return false
+        if (!m.isEnabled) return false
+        val spoken = m.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_SPOKEN).size
+        return CoachOverScreenReader.on(m.isTouchExplorationEnabled, spoken)
+    }
+
+    override fun invoke(): Boolean = on
 }
 
 /**

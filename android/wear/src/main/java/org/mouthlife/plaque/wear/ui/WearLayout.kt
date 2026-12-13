@@ -19,6 +19,19 @@ const val LARGEST_FONT_SCALE = 1.24f
 /** The smallest a word may shrink to fit its line before it wraps (§7). */
 const val MIN_TEXT_SCALE = 0.6f
 
+/**
+ * The smallest essential text is ever drawn (dp, which is sp at font scale 1.0): Google's Wear OS
+ * quality guideline WO-V14 asks for 12 sp. On the smallest watches 0.6 of the Start / Resume pill's
+ * size is less than that, so the floor is whichever is larger.
+ */
+const val MIN_TEXT_DP = 12f
+
+/**
+ * The smallest [sizeDp] may shrink to fit: [minScale] of it, never under [MIN_TEXT_DP] (WO-V14),
+ * and never above [sizeDp] itself (text drawn smaller than 12 dp by design does not grow).
+ */
+fun textFloor(sizeDp: Float, minScale: Float = MIN_TEXT_SCALE): Float = min(sizeDp, max(sizeDp * minScale, MIN_TEXT_DP))
+
 /** A finger's size: every target is at least this big (§7). */
 const val MIN_TARGET_DP = 48f
 

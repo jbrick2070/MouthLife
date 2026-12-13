@@ -92,6 +92,8 @@ object WatchRuntimeHost {
                 phone = link,
                 diary = diary,
                 watchLanguages = ::watchLanguages,
+                // TalkBack reads the quarter's place; the coach then leaves out its number
+                screenReader = AndroidScreenReader(app),
             ),
         )
         link.attach(runtime)

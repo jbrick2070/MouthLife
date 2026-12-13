@@ -24,10 +24,12 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * W3c: on the first, unscrolled screen of every face, no line of text sits under the round glass's
- * edge, behind Ready's edge button, or half cut by the edge of a scrolling part; and (W3d) no text
- * anywhere loses words past its last line. Every face in
- * English and the wordiest faces in every coach language, at font scale 1.0 and the largest, on the
- * screens the captures are drawn on (docs/wearos-plan.md §6.3). The faces report where each line is
+ * edge, behind Ready's edge button, or half cut by the edge of a scrolling part; (W3d) no text
+ * anywhere loses words past its last line; and (WO-V14) the running face's essential words, the
+ * stage title, the big word and Start / Resume, are never drawn under 12 dp ([MIN_TEXT_DP]), even
+ * shrunk to fit. Every face in English, and the wordiest faces and the brush title in every coach
+ * language, at font scale 1.0 and the largest, on the screens the captures are drawn on
+ * (docs/wearos-plan.md §6.3). The faces report where each line is
  * drawn through [TextProbe] (the merged lines TalkBack reads hide their own text nodes).
  *
  * Each line is judged by its glyphs' own ink (measured with the font, size and weight it was drawn
@@ -95,8 +97,13 @@ abstract class FaceSafeAreaTest(private val screen: WearScreen) {
         val out = mutableListOf<String>()
         val lines = probe.lines
         assertTrue("$name: the probe saw no text", lines.isNotEmpty())
+        val essential = essentialWords(state)
         for (line in lines) {
             if (line.text.isBlank()) continue
+            // WO-V14: shrinking to fit stops at 12 dp; a longer word wraps instead (checked whole below)
+            if (line.source in essential && line.fontSizePx / density < MIN_TEXT_DP - 0.01f) {
+                out += "$name ${FaceHarness.name(screen)} font $scale ${state.language.code} \"${line.text}\": ${line.fontSizePx / density} dp, under $MIN_TEXT_DP"
+            }
             val inkPx = ink(line)
             // W3d: no words lost anywhere, on the first screen or below it (a line past the last one
             // a text may have, as "+100 F⁻" lost its "F⁻" when the number could shrink no more)
@@ -119,12 +126,27 @@ abstract class FaceSafeAreaTest(private val screen: WearScreen) {
         return out
     }
 
+    /** The running face's essential words as drawn ([ChineseWords] joins a Chinese word's characters). */
+    private fun essentialWords(state: WatchFaceState): Set<String> {
+        if (state.face() != WatchFace.ACTIVE) return emptySet()
+        val m = ActiveModel.of(state)
+        val words = listOfNotNull(
+            m.titleText,
+            when (val b = m.bottom) {
+                is ActiveBottom.Word -> b.text
+                is ActiveBottom.StartButton -> b.label
+                is ActiveBottom.ResumeButton -> b.label
+            },
+        )
+        return words.map { ChineseWords.keepWhole(it, state.language) }.toSet()
+    }
+
     @Test
     fun noTextUnderTheGlassOrBehindTheEdgeButtonOnTheFirstScreen() {
         val all = mutableListOf<String>()
         for (scale in listOf(1f, LARGEST_FONT_SCALE)) {
             for (lang in CoachLanguage.entries) {
-                val faces = if (lang == CoachLanguage.ENGLISH) FaceCatalog.all else FaceCatalog.wordy
+                val faces = if (lang == CoachLanguage.ENGLISH) FaceCatalog.all else FaceCatalog.wordy + "brush-start"
                 for (name in faces) {
                     val state = FaceCatalog.state(name, lang)
                     show(state, scale)

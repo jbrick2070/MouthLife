@@ -205,9 +205,15 @@ class WatchRuntime(
                 WatchSessionEffect.Reveal -> show(session.engine)
                 is WatchSessionEffect.Haptic -> ports.haptics.play(effect.haptic)
                 is WatchSessionEffect.Speak -> {
+                    // the song dips either way: for the coach's word, or for TalkBack's
                     ports.music.duck()
                     val lang = language
-                    ports.voice.say(effect.word.text(lang), lang)
+                    val text = effect.word.text(lang)
+                    if (CoachOverScreenReader.speaks(effect.word, ports.screenReader())) {
+                        ports.voice.say(text, lang)
+                    } else {
+                        ports.diary.note("voice ${lang.code}: \"$text\" left to the screen reader")
+                    }
                 }
                 WatchSessionEffect.StopVoice -> ports.voice.stop()
                 WatchSessionEffect.Run -> run()

@@ -44,6 +44,10 @@ data class WatchFaceState(
     val armed: WatchArm? = null,
     /** Ambient (dimmed) drawing: outlines, no glow (W4 decides when; Q8 keeps running stages bright). */
     val dimmed: Boolean = false,
+    /**
+     * The system's animations are off ([AnimationSetting]): the camera and the brush cut to their
+     * new places instead of gliding. Followed while the app runs, not only at launch.
+     */
     val reduceMotion: Boolean = false,
 ) {
     /** The same state with the ritual where it will be [seconds] after its last tick (AGENTS invariant 8). */
@@ -87,4 +91,13 @@ data class WatchFaceState(
             )
         }
     }
+}
+
+/**
+ * The system's animation setting (Settings.Global.ANIMATOR_DURATION_SCALE, which Accessibility's
+ * "Remove animations" sets to 0). Read again whenever it may have changed (MainActivity).
+ */
+object AnimationSetting {
+    /** Whether animations are off at this animator duration scale. */
+    fun off(animatorDurationScale: Float): Boolean = animatorDurationScale == 0f
 }
