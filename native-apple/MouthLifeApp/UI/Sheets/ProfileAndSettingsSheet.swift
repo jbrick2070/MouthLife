@@ -701,7 +701,7 @@ struct BrushWeekStrip: View {
                     ForEach(0..<BrushDays.goalPerDay, id: \.self) { i in
                         Circle()
                             .fill(i < day.full ? MLTheme.mintClean : Color.clear)
-                            .overlay(Circle().strokeBorder(i < day.full ? MLTheme.mintClean : Color.white.opacity(0.3), lineWidth: 1.5))
+                            .overlay(Circle().strokeBorder(i < day.full ? MLTheme.mintClean : Color.white.opacity(0.55), lineWidth: 1.5)) // an empty day stays above 3:1
                             .frame(width: 13, height: 13)
                     }
                 }

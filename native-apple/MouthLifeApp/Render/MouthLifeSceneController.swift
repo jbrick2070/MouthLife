@@ -1423,7 +1423,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 id: site.id,
                 restored: site.restored,
                 localCleanRatio: site.localCleanRatio,
-                nowSec: sceneNowSec,
+                // Reduce Motion: the beacons hold still (no spin, no pulse).
+                nowSec: reducedMotion ? 0 : sceneNowSec,
                 audioBands: smoothedAudioBands
             )
         }

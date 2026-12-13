@@ -443,7 +443,7 @@ public struct RootContentView: View {
                         },
                         onReturnToHub: { coordinator.returnToHub() }
                     )
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(coordinator.reducedMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 }
             }
 

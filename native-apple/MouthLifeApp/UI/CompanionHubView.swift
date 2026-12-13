@@ -391,16 +391,17 @@ public struct CompanionHubView: View {
                     .padding(.vertical, 7)
                     .background(Capsule().fill(MLTheme.cardElevated))
                     .overlay(Capsule().strokeBorder(MLTheme.mintClean.opacity(0.55), lineWidth: 1))
-                    .transition(.opacity.combined(with: .scale))
+                    .transition(reducedMotion ? .opacity : .opacity.combined(with: .scale))
             } else if crownHere, let crown = tappedCrownSummary {
                 crownButton(crown)
             } else if showHint {
                 Text(L10n.t("Rub teeth to play notes & polish • Drag sky to turn"))
                     .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .foregroundStyle(MLTheme.textSecondary.opacity(0.85))
+                    .foregroundStyle(MLTheme.textSecondary)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
-                    .background(Capsule().fill(Color.black.opacity(0.24)))
+                    // a solid card, as the toast has: the hint stays readable over bright enamel
+                    .background(Capsule().fill(MLTheme.cardElevated))
                     .allowsHitTesting(false)
                     .transition(.opacity)
             }
@@ -469,7 +470,8 @@ public struct CompanionHubView: View {
                         Button(L10n.t("Launch Rescue")) {
                             onLaunchPulpRescue()
                         }
-                        .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.coralGum, darkText: false))
+                        // Dark text: white on coral measured 2.8–4.1:1, below the 4.5:1 text minimum.
+                        .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.coralGum, darkText: true))
                     }
                     .padding(10)
                     .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(MLTheme.coralGum.opacity(0.16)))

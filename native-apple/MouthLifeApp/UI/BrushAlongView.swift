@@ -315,7 +315,11 @@ private struct MouthwashGyroLevelBar: View {
         let bg: Color = complete
             ? MLTheme.mintClean
             : (isLit ? MLTheme.fluorapatiteGold : Color.white.opacity(0.08))
-        return Text(L10n.t(label))
+        // Done is told by a checkmark too, not by colour alone (mint "done" against gold "now").
+        let text = complete
+            ? Text("\(Image(systemName: "checkmark")) \(L10n.t(label))")
+            : Text(L10n.t(label))
+        return text
             .font(.system(size: 9.5, weight: .heavy, design: .rounded))
             .foregroundStyle(fg)
             .lineLimit(1)

@@ -3,6 +3,7 @@ import MouthLifeCore
 
 public struct CosmicIntroView: View {
     @Binding public var beatIndex: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     public let hasSeenBefore: Bool
     public let onComplete: () -> Void
     /// A new device: "Have a Sync Code?" on the first part opens the restore sheet.
@@ -73,7 +74,7 @@ public struct CosmicIntroView: View {
                         Capsule()
                             .fill(step <= idx ? MLTheme.cyanAccent : Color.white.opacity(0.22))
                             .frame(width: step == idx ? 26 : 10, height: 5)
-                            .animation(.spring(response: 0.30, dampingFraction: 0.78), value: idx)
+                            .animation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.78), value: idx)
                     }
                 }
                 Spacer()
@@ -129,7 +130,7 @@ public struct CosmicIntroView: View {
                 HStack(spacing: 12) {
                     if idx > 0 {
                         Button {
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                            withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) {
                                 beatIndex = idx - 1
                             }
                         } label: {
@@ -142,7 +143,7 @@ public struct CosmicIntroView: View {
 
                     Button {
                         if idx + 1 < beats.count {
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                            withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.8)) {
                                 beatIndex = idx + 1
                             }
                         } else {
