@@ -19,7 +19,9 @@ import {
 } from '../src/quest/rig';
 import {
   BLURRED_PAUSE_LINE,
+  CONTROLLER_PROMPT_DELAY_SEC,
   exitedStatus,
+  NO_CONTROLLER_LINE,
   RecenterFade,
   reentryView,
   SessionLife,
@@ -403,5 +405,137 @@ describe('Q3c.1 Neutral gate across pause/resume with absent controllers', () =>
     // Frame 5: fresh press of C now turns cab cleanly!
     input.sampleFrame(mk(false, true));
     expect(input.takeViewActions().snap).toBe(1);
+  });
+});
+
+describe('No usable controller: pause at once, prompt after a moment, resume at rest', () => {
+  const running = (): SessionLife => {
+    const life = new SessionLife();
+    life.onStartRequest();
+    life.onSessionCreated('visible');
+    life.onSessionReady();
+    life.onPresentingFrame(true);
+    return life;
+  };
+
+  it('pauses as soon as the controllers go, and asks for them only after the delay', () => {
+    const life = running();
+    expect(life.isPaused).toBe(false);
+    expect(life.onControllerPresence(true)).toBe(false); // already present: no change
+
+    expect(life.onControllerPresence(false)).toBe(true);
+    expect(life.isPaused).toBe(true);
+    expect(life.isControllerMissing).toBe(true);
+    expect(sessionLifePauseReasons(life)).toEqual(['no-controller']);
+    expect(life.pauseNotice).toBeNull(); // a quick swap stays quiet
+
+    expect(life.advanceControllerClock(CONTROLLER_PROMPT_DELAY_SEC / 2)).toBe(false);
+    expect(life.pauseNotice).toBeNull();
+    expect(life.advanceControllerClock(CONTROLLER_PROMPT_DELAY_SEC / 2)).toBe(true); // the frame it shows
+    expect(life.pauseNotice).toBe(NO_CONTROLLER_LINE);
+    expect(NO_CONTROLLER_LINE).toBe('Pick up your controllers');
+    expect(life.advanceControllerClock(0.5)).toBe(false); // shown once, not again
+    expect(sessionLifeSnapshot(life)).toMatchObject({ paused: true, controllerMissing: true, controllerPrompt: true });
+
+    // A controller back: the prompt goes and the run resumes.
+    expect(life.onControllerPresence(true)).toBe(true);
+    expect(life.isPaused).toBe(false);
+    expect(life.pauseNotice).toBeNull();
+    expect(sessionLifePauseReasons(life)).toEqual([]);
+  });
+
+  it('restarts the delay each time the controllers go', () => {
+    const life = running();
+    life.onControllerPresence(false);
+    life.advanceControllerClock(0.9);
+    life.onControllerPresence(true);
+    life.onControllerPresence(false);
+    expect(life.advanceControllerClock(0.5)).toBe(false);
+    expect(life.pauseNotice).toBeNull();
+  });
+
+  it('the blurred Paused line wins over the prompt, and the delay waits while blurred', () => {
+    const life = running();
+    life.onControllerPresence(false);
+    life.onVisibilityChange('visible-blurred');
+    expect(life.advanceControllerClock(5)).toBe(false);
+    expect(life.pauseNotice).toBe(BLURRED_PAUSE_LINE);
+    life.onVisibilityChange('visible');
+    expect(life.advanceControllerClock(CONTROLLER_PROMPT_DELAY_SEC)).toBe(true);
+    life.onVisibilityChange('visible-blurred');
+    expect(life.pauseNotice).toBe(BLURRED_PAUSE_LINE);
+  });
+
+  it('is ignored outside a session and cleared when a session ends or starts', () => {
+    const life = new SessionLife();
+    expect(life.onControllerPresence(false)).toBe(false); // desktop preview: keyboard play
+    expect(life.isPaused).toBe(false);
+    expect(life.advanceControllerClock(5)).toBe(false);
+
+    const inVr = running();
+    inVr.onControllerPresence(false);
+    inVr.advanceControllerClock(2);
+    inVr.onSessionEnd();
+    expect(inVr.isControllerMissing).toBe(false);
+    expect(inVr.pauseNotice).toBeNull();
+    expect(sessionLifePauseReasons(inVr)).toEqual(['exited']);
+
+    // The next session starts assuming a controller until its sources say otherwise.
+    inVr.onStartRequest();
+    inVr.onSessionCreated('visible');
+    inVr.onSessionReady();
+    expect(inVr.isControllerMissing).toBe(false);
+    expect(inVr.onPresentingFrame(true)).toBe(true);
+    expect(inVr.isPaused).toBe(false);
+  });
+
+  it('a held control from before the swap does not act until it is back at rest', () => {
+    const life = running();
+    const clock = new PlayClock();
+    const sync = (): void => clock.setPaused(life.isPaused);
+    const heldRight = pad([0, 0, 0, 0], [XR_BUTTON.trigger]);
+    const heldLeft = pad([0, 0, 0, -1]);
+    const sample = (left: PadLike | null, right: PadLike | null): InputSample => ({
+      left,
+      right,
+      keys: NO_KEYS,
+      head: { x: 10, y: 1, z: 16 },
+      boardCentre: CENTRE,
+      aim: null,
+      cabHeading: 0,
+    });
+    clock.sample(sample(heldLeft, heldRight));
+    clock.frame(0, (_dt, take) => take());
+    clock.frame(20, (_dt, take) => take());
+    expect(clock.input.scrubHeld).toBe(true);
+
+    // Controllers put down: paused, nothing held, no steps.
+    life.onControllerPresence(false);
+    sync();
+    expect(clock.isPaused).toBe(true);
+    expect(clock.input.scrubHeld).toBe(false);
+    expect(clock.input.stickHeld).toEqual({ x: 0, y: 0 });
+    let steps = 0;
+    clock.sample(sample(null, null));
+    clock.frame(500, () => steps++);
+    expect(steps).toBe(0);
+
+    // Picked up with the trigger and stick still held: no scrub or move until both rest.
+    life.onControllerPresence(true);
+    sync();
+    expect(clock.isPaused).toBe(false);
+    for (let i = 0; i < 3; i++) {
+      clock.sample(sample(heldLeft, heldRight));
+      clock.frame(1000 + i * 20, (_dt, take) => {
+        const c = take();
+        expect([c.moveX, c.moveZ, c.scrubHeld]).toEqual([0, 0, false]);
+      });
+    }
+    clock.sample(sample(pad(), pad()));
+    clock.frame(1100, (_dt, take) => take());
+    clock.sample(sample(null, heldRight));
+    clock.frame(1120, (_dt, take) => take());
+    clock.frame(1140, (_dt, take) => take());
+    expect(clock.input.scrubHeld).toBe(true);
   });
 });

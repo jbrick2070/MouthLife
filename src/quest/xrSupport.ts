@@ -63,9 +63,44 @@ export function idleStatus(support: XRSupport): string {
   return 'Preview only: this browser has no VR headset to use.';
 }
 
-/** Options for `navigator.xr.requestSession`: floor-level space and hands, both optional. */
+/**
+ * Options for `navigator.xr.requestSession`: a floor-level space, optional. Controllers only: the
+ * game reads gamepads, so it does not ask for 'hand-tracking' until hands have real play (Q7 in
+ * docs/quest-plan.md: "controllers are the default, hands guided"). If the player puts the
+ * controllers down, the headset still switches to hands; the run pauses and the panel asks for the
+ * controllers back (`hasUsableController`, SessionLife's 'no-controller' pause).
+ */
 export function sessionInit(): XRSessionInit {
-  return { optionalFeatures: ['local-floor', 'hand-tracking'] };
+  return { optionalFeatures: ['local-floor'] };
+}
+
+/** The slice of an `XRInputSource` the controller check reads (an interface so tests can pass a fake). */
+export interface InputSourceLike {
+  readonly handedness: string;
+  readonly gamepad?: { readonly mapping: string } | null;
+  readonly hand?: unknown;
+  readonly profiles?: readonly string[];
+}
+
+/** A hand's input profile ('generic-hand', 'generic-hand-select', 'oculus-hand'), not a controller's. */
+const HAND_PROFILE = /(^|-)hand(-|$)/;
+
+/**
+ * True for a held controller the game can read: a left or right source with an `xr-standard`
+ * gamepad that is not a tracked hand. A hand is never a controller here, even if a browser gives it a
+ * gamepad for its pinch, so the prompt and the input reading (main.ts `readControllers`) agree.
+ */
+export function isUsableController(source: InputSourceLike): boolean {
+  if (source.handedness !== 'left' && source.handedness !== 'right') return false;
+  if (!source.gamepad || source.gamepad.mapping !== 'xr-standard') return false;
+  if (source.hand) return false;
+  return !(source.profiles ?? []).some((p) => HAND_PROFILE.test(p));
+}
+
+/** True when at least one usable controller is present (one-handed play counts). */
+export function hasUsableController(sources: Iterable<InputSourceLike>): boolean {
+  for (const source of sources) if (isUsableController(source)) return true;
+  return false;
 }
 
 /** Eye height assumed when the headset gives no floor (a `local` space starts at the head). */

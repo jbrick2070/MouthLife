@@ -84,7 +84,9 @@ import {
   describeError,
   detectSupport,
   GRAPHICS_PAUSED,
+  hasUsableController,
   idleStatus,
+  isUsableController,
   referenceSpaceFor,
   sessionInit,
   type QuestMode,
@@ -749,6 +751,14 @@ function syncPause(): void {
   cabAudio.setLive(life.isPresenting && !paused);
 }
 
+/** Reads whether the session has a usable controller and pauses or resumes the run for it. */
+function syncControllerPresence(session: XRSession): void {
+  if (life.onControllerPresence(hasUsableController(session.inputSources))) {
+    syncPause();
+    panelClock = PANEL_REFRESH_SEC;
+  }
+}
+
 function onReferenceSpaceReset(): void {
   if (TEST_HOOKS) recenterCount++;
   recenterFade.trigger();
@@ -1181,6 +1191,13 @@ async function startSession(mode: QuestMode): Promise<void> {
       syncPause();
       panelClock = PANEL_REFRESH_SEC;
     });
+    // Controllers put down (the headset switches to hands) or picked up again: the run pauses at once
+    // with held controls let go, the panel asks for the controllers after a moment, and a controller's
+    // return resumes once every held control is back at rest.
+    started.addEventListener('inputsourceschange', () => {
+      if (activeSession !== started) return;
+      syncControllerPresence(started);
+    });
     state.mode = mode;
     // The XR frame's clock replaces window rAF's: count from zero, holding nothing.
     clock.restart();
@@ -1211,6 +1228,7 @@ async function startSession(mode: QuestMode): Promise<void> {
     if (renderer.xr.getSession() === started && activeSession === started && state.mode === mode) {
       attachReferenceSpace(renderer.xr.getReferenceSpace());
       life.onSessionReady();
+      syncControllerPresence(started);
       syncPause();
       // The session's own target and cameras now exist: warm the city against them.
       startPrewarm();
@@ -1559,7 +1577,7 @@ function readControllers(frame: XRFrame | null, space: XRReferenceSpace | null, 
     out.headRight = headRightInCartridge(rigWorld, viewer.pose.transform.matrix, headRightScratch);
   }
   for (const source of session.inputSources) {
-    if (!source.gamepad || source.gamepad.mapping !== 'xr-standard') continue;
+    if (!source.gamepad || !isUsableController(source)) continue;
     if (source.handedness === 'left') out.left = source.gamepad;
     else if (source.handedness === 'right') {
       out.right = source.gamepad;
@@ -1590,6 +1608,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
   const rawDt = lastTimeMs === null ? 0 : Math.min(0.1, Math.max(0, (timeMs - lastTimeMs) / 1000));
   lastTimeMs = timeMs;
   if (state.contextLost) return;
+  // No controller for a moment: the panel's next refresh asks for them (the run is already paused).
+  if (presenting && life.advanceControllerClock(rawDt)) panelClock = PANEL_REFRESH_SEC;
   const city = stage.city;
   // Test hooks only (each `if (TEST_HOOKS)` statement is dropped from the shipping build).
   let simHeld = false;

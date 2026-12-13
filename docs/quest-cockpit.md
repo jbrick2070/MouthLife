@@ -98,6 +98,10 @@ no sim change.
 
 - **Hands:** plain buttons do the work. Drawn gloves on a dash stick and lever mirror your inputs,
   and nothing has to be grabbed. An optional overhead hatch handle that opens the map comes at Q6.
+- **Controllers only:** the session does not ask for `hand-tracking` (hands get play at Q7). If the
+  player puts the controllers down and the headset switches to hands, the run pauses at once with
+  held input let go; after about 1 s the dash or table panel says "Pick up your controllers". A
+  controller's return (`inputsourceschange`) resumes once every held control is back at rest.
 
 ## 4. The table is the map room
 

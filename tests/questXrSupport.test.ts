@@ -5,7 +5,10 @@ import {
   buttonModel,
   describeError,
   detectSupport,
+  hasUsableController,
   idleStatus,
+  isUsableController,
+  type InputSourceLike,
   referenceSpaceFor,
   sessionInit,
   type QuestMode,
@@ -64,8 +67,9 @@ describe('buttonModel', () => {
 });
 
 describe('session options', () => {
-  it('asks for a floor-level space and hands, both optional', () => {
-    expect(sessionInit()).toEqual({ optionalFeatures: ['local-floor', 'hand-tracking'] });
+  it('asks for a floor-level space, optional, and not for hands (controllers only until Q7)', () => {
+    expect(sessionInit()).toEqual({ optionalFeatures: ['local-floor'] });
+    expect(sessionInit().optionalFeatures).not.toContain('hand-tracking');
     expect(sessionInit().requiredFeatures).toBeUndefined();
   });
 
@@ -97,5 +101,37 @@ describe('status wording', () => {
     expect(describeError(new DOMException('x', 'SecurityError'))).toMatch(/did not allow/);
     expect(describeError(new Error('boom'))).toMatch(/went wrong/);
     expect(describeError('odd')).toMatch(/went wrong/);
+  });
+});
+
+describe('usable controllers', () => {
+  const touch = (handedness: string, mapping = 'xr-standard'): InputSourceLike => ({
+    handedness,
+    gamepad: { mapping },
+    profiles: ['meta-quest-touch-plus', 'oculus-touch-v3', 'generic-trigger-squeeze-thumbstick'],
+  });
+
+  it('counts a left or right controller with an xr-standard gamepad', () => {
+    expect(isUsableController(touch('left'))).toBe(true);
+    expect(isUsableController(touch('right'))).toBe(true);
+    expect(isUsableController({ handedness: 'right', gamepad: { mapping: 'xr-standard' } })).toBe(true);
+  });
+
+  it('does not count a source without a standard gamepad, a gaze or screen source, or a hand', () => {
+    expect(isUsableController({ handedness: 'right', gamepad: null, profiles: ['generic-hand-select'] })).toBe(false);
+    expect(isUsableController({ handedness: 'right' })).toBe(false);
+    expect(isUsableController(touch('right', ''))).toBe(false);
+    expect(isUsableController(touch('none'))).toBe(false);
+    // A hand that a browser gives a gamepad for its pinch is still a hand.
+    expect(isUsableController({ ...touch('left'), hand: {} })).toBe(false);
+    expect(isUsableController({ handedness: 'left', gamepad: { mapping: 'xr-standard' }, profiles: ['generic-hand-select', 'generic-hand'] })).toBe(false);
+    expect(isUsableController({ handedness: 'left', gamepad: { mapping: 'xr-standard' }, profiles: ['oculus-hand'] })).toBe(false);
+  });
+
+  it('needs one usable controller (one-handed play counts)', () => {
+    expect(hasUsableController([])).toBe(false);
+    expect(hasUsableController([{ handedness: 'left', profiles: ['generic-hand'] }, { handedness: 'right', profiles: ['generic-hand'] }])).toBe(false);
+    expect(hasUsableController([{ handedness: 'left', profiles: ['generic-hand'] }, touch('right')])).toBe(true);
+    expect(hasUsableController([touch('left')])).toBe(true);
   });
 });

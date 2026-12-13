@@ -246,6 +246,10 @@ distance adjustable; snap-turn size; Porthole glass; Lookouts for the finale; Re
 the stardust and skyline motion as in the other editions; captions for spoken cues; panel text
 size; every language the apps ship.
 
+Until Q7 the Quest app is controllers only: the session does not request `hand-tracking`, and when
+no usable controller is present (put down, so the headset switched to hands) the run pauses and the
+panel asks the player to pick up the controllers (docs/quest-cockpit.md §3).
+
 ## 6. Risks
 
 | Risk | Test |
