@@ -108,6 +108,22 @@ class WatchRuntimeTest {
     }
 
     @Test
+    fun withTalkBackOnAndTheWristDownTheCoachSaysTheQuarterItself() {
+        // the brush runs on in the background: no face in front, so no announcement to rely on
+        val rig = Rig(keepAliveRuns = true)
+        rig.screenReaderOn = true
+        rig.startBrush()
+        rig.runtime.wentBackground()
+        rig.scheduler.advance(31.0)
+        assertEquals("Two", rig.out.said.last().first)
+        // back in front: the quarter is TalkBack's again
+        rig.runtime.cameForward()
+        rig.scheduler.advance(30.0)
+        assertEquals("Two", rig.out.said.last().first)
+        assertEquals("voice en: \"Three\" left to the screen reader", rig.out.diary.last { it.startsWith("voice") })
+    }
+
+    @Test
     fun aLateTickPlaysOnlyTheNewestCueAndNeverReplaysMissedOnes() {
         val rig = Rig().startBrush()
         rig.scheduler.advance(5.0)

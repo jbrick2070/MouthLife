@@ -251,7 +251,7 @@ describe('Windows High Contrast (forced colours)', () => {
     }
     expect(block).toMatch(/\.brush-day i\.on \{\s*forced-color-adjust: none;\s*background: Highlight;/);
     expect(block).toMatch(/\.brush-day i \{\s*border-color: CanvasText;/);
-    expect(block).toMatch(/background: Highlight;\s*color: HighlightText;/);
+    expect(block).toMatch(/background: Highlight !important;\s*color: HighlightText !important;/);
     // tracks and cards keep an edge
     for (const s of ['.clean-progress-outer:not(.zone-bar)', '.zone-seg', '.mini-meter-bar', '.glass-card', '.modal-sheet']) {
       expect(selectors, s).toContain(s);

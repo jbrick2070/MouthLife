@@ -3770,17 +3770,25 @@ html[data-text-size] .virtual-knob {
   .btn {
     border: 1px solid ButtonText;
   }
+  /* !important: more specific button rules (and :hover's gradient) must not win here */
   .btn[aria-pressed='true'],
-  .btn-primary {
+  .btn-primary,
+  .btn-primary:hover {
     forced-color-adjust: none;
-    background: Highlight;
-    color: HighlightText;
-    border: 2px solid HighlightText;
+    background: Highlight !important;
+    color: HighlightText !important;
+    border: 2px solid HighlightText !important;
   }
   /* forced-color-adjust is inherited: words inside keep the button's own text colour */
   .btn[aria-pressed='true'] *,
   .btn-primary * {
     color: HighlightText !important;
+  }
+  .btn-primary:disabled,
+  .btn-primary:disabled * {
+    background: Canvas !important;
+    color: GrayText !important;
+    border-color: GrayText !important;
   }
   .btn:focus-visible,
   .controller-home-focus {

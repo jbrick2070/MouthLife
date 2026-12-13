@@ -176,7 +176,10 @@ test('Ctrl + / Ctrl - / Ctrl 0 zoom the page without a menu bar, within limits',
   for (let i = 0; i < 40; i++) host.key({ control: true, key: '=', code: 'Equal' });
   assert.equal(host.zoomLevel(), 6);
   for (let i = 0; i < 40; i++) host.key({ control: true, key: '-', code: 'NumpadSubtract' });
-  assert.equal(host.zoomLevel(), -3.8);
+  assert.equal(host.zoomLevel(), -4);
+  // a whole number of steps: Ctrl + from the floor comes back through 100%
+  for (let i = 0; i < 8; i++) host.key({ control: true, key: '+', code: 'Equal' });
+  assert.equal(host.zoomLevel(), 0);
   host.key({ control: true, key: '0', code: 'Numpad0' });
   // the game keeps its own keys: no Ctrl, Alt with it, a key release, or another key do nothing
   for (const input of [

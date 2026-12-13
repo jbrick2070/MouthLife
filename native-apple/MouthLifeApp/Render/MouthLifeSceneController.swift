@@ -1435,7 +1435,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                     node.isHidden = !crystal.intact
                 }
                 if crystal.intact {
-                    node.simdEulerAngles.y = sceneNowSec * 0.9 + smoothedAudioBands.z * 0.32
+                    node.simdEulerAngles.y = (reducedMotion ? 0 : sceneNowSec) * 0.9 + smoothedAudioBands.z * 0.32
                 }
             }
         }
@@ -1453,7 +1453,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                     bNode.isHidden = beacon.collected
                 }
                 if !beacon.collected {
-                    bNode.simdEulerAngles.y = sceneNowSec * 1.4
+                    bNode.simdEulerAngles.y = (reducedMotion ? 0 : sceneNowSec) * 1.4
                 }
             }
         }

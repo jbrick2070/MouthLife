@@ -150,7 +150,7 @@ function configureSession(browserSession) {
 // a menu's zoom shortcuts), so the keys are read here, before the page sees them. Steps of half a
 // zoom level (about 10%), as Chromium's own; from 50% to 300%.
 const ZOOM_STEP = 0.5;
-const ZOOM_MIN = -3.8;
+const ZOOM_MIN = -4; // a whole number of steps below 100%, so Ctrl + comes back through it
 const ZOOM_MAX = 6;
 function zoomKey(input) {
   if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return null;

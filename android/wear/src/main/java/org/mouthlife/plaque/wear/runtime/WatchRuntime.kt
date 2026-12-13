@@ -123,10 +123,22 @@ class WatchRuntime(
     fun handle(action: FaceAction) = dispatch(action.event(newSessionId))
 
     /** The app came to the front: a Start card left up too long finishes; the outbox goes again. */
-    fun cameForward() = dispatch(WatchSessionEvent.CameForward)
+    fun cameForward() {
+        inFront = true
+        dispatch(WatchSessionEvent.CameForward)
+    }
 
     /** The app left the front: without wrist-down running the brush is paused and kept. */
-    fun wentBackground() = dispatch(WatchSessionEvent.WentBackground(runtimeRunning = keepAliveHeld && ports.keepAlive.running))
+    fun wentBackground() {
+        inFront = false
+        dispatch(WatchSessionEvent.WentBackground(runtimeRunning = keepAliveHeld && ports.keepAlive.running))
+    }
+
+    /**
+     * The app's face is in front. TalkBack reads the face's announcement only then; with the
+     * wrist down (the brush running on in the background) the coach says every word itself.
+     */
+    private var inFront = true
 
     override fun received(settings: WatchPhoneSettings) = dispatch(WatchSessionEvent.Settings(settings))
 
@@ -209,7 +221,7 @@ class WatchRuntime(
                     ports.music.duck()
                     val lang = language
                     val text = effect.word.text(lang)
-                    if (CoachOverScreenReader.speaks(effect.word, ports.screenReader())) {
+                    if (CoachOverScreenReader.speaks(effect.word, ports.screenReader() && inFront)) {
                         ports.voice.say(text, lang)
                     } else {
                         ports.diary.note("voice ${lang.code}: \"$text\" left to the screen reader")
