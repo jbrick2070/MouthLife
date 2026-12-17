@@ -1767,7 +1767,8 @@ function checkBuildFiles(dir, { hookExpected }) {
     withDiagLiteral.join(' '),
   );
   const web = new Set(readdirSync(join(ROOT, 'public')));
-  const copied = files.filter((f) => !f.includes('/') && web.has(f));
+  // (Its sw.js is its own offline worker, checked above, not the web game's.)
+  const copied = files.filter((f) => f !== 'sw.js' && !f.includes('/') && web.has(f));
   check(`${BUILD.dir}/: nothing copied from public/`, copied.length === 0, copied.join(' '));
 }
 
