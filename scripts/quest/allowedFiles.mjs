@@ -2,7 +2,9 @@
 // scripts/quest/smoke.mjs and tests/questIsolation.test.ts so the two lists cannot drift apart.
 
 export const ALLOWED_QUEST_FILES = [
-  /^quest\.html$/,
+  /^index\.html$/,
+  // Its own offline worker (src/quest/offlineWorker.js), never the web game's public/sw.js.
+  /^sw\.js$/,
   /^quest-icon\.svg$/,
   /^assets\/(quest|three)-[A-Za-z0-9_-]{8}\.js$/,
   // The language packs the goal line's translator loads on demand (src/i18n/uiTranslator.ts LOADERS):
@@ -14,6 +16,10 @@ export const ALLOWED_QUEST_FILES = [
   /^assets\/(kerb_lamp|kerb_lamp_bulb|district_gate|sugar_cubes|wrapped_sweet|toronto_watertower|tokyo_vending|neworleans_riverboat|accra_canoe|aurora_satellite)-[A-Za-z0-9_-]{8}\.mlp$/,
   // The textured props' pictures (propAssets.ts PROP_TEXTURE_URLS).
   /^assets\/(toronto_watertower|tokyo_vending|neworleans_riverboat|accra_canoe|aurora_satellite)-[A-Za-z0-9_-]{8}\.webp$/,
+  // The playable mouth's 3D teeth and gums (src/quest/stage/mouthModels.ts).
+  /^assets\/teeth-[A-Za-z0-9_-]{8}\.mlk$/,
+  // The ending ride's city models and their pictures (src/quest/finale/rideKit.ts).
+  /^assets\/(toronto|new_orleans|tokyo|accra|orbit_aurora|grand)-[A-Za-z0-9_-]{8}\.(mlk|webp)$/,
 ];
 
 /** Files whose bytes are text worth scanning for banned names (never the audio). */

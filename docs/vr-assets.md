@@ -1,0 +1,107 @@
+# MouthLife VR: every 3D model and picture, where it came from and its licence
+
+One list for the whole VR edition (`src/quest/`). The street props' longer history is in
+[`src/quest/assets/props/LICENSES.md`](../src/quest/assets/props/LICENSES.md).
+
+**In short:** everything here is original to MouthLife. Nothing needs attribution, nothing is limited to
+some countries, and nothing calls a paid service while the game runs: the paid tools were used once, on
+the owner's own account, to make the files. The app works offline with no account and no key.
+
+| What | Made with | Licence and terms |
+|---|---|---|
+| The ending flights' buildings, boats, trees, signs and teeth (`ride/`), the playable mouth's teeth and gum ridge (`mouth/`) | A written prompt, a concept picture (Gemini image generation through the Antigravity CLI), then Meshy image to 3D (`meshy-7.5`, texture `meshy-7`, 2k) and Blender 5.2 | Meshy Terms of Use, **Pro plan: the customer owns the output**, commercial use worldwide, no attribution |
+| Street props (`props/`) | See its own `LICENSES.md` | Meshy Pro as above; TRELLIS.2 (MIT) with DINOv3 for two sweets |
+| Crystals, water, sky, fireworks, lanterns, quays, the cockpit, gums, streets | Drawn by this repository's own code | The repository's own licence |
+
+The owner cleared paid 3D services and generated pictures for shipped art on 2026-12-11, and this batch
+(up to all the credits on the account) on 2026-12-17. Meshy's terms also say: do not post these models to
+its community pages (that makes them CC0), and anything left on its servers is deleted after three days,
+so the sources are kept here.
+
+## From source to shipped file
+
+1. `assets-src/vr/models/<name>.glb`: the finished model (glTF 2.0, a JPEG picture inside), cut to its triangle count.
+2. `scripts/quest/ride_atlas.py` packs a city's models into one picture and makes each a light far copy.
+3. `scripts/quest/convertRide.mjs` writes `<city>.mlk` (positions, normals, UVs, triangles) and `<city>.webp`.
+   The playable mouth's teeth carry no picture: the game's own enamel shader paints them.
+
+## Shipped files
+
+| File | Bytes | SHA-256 |
+|---|---|---|
+| `mouth/teeth.mlk` | 95,848 | `9c7efa63231505522be036db4b06cef424bba87dcda435d04040b33d60acf5f7` |
+| `ride/accra.mlk` | 1,109,644 | `bfc4d4e17155ad935b3a74fe7e24999f79293abbdfb3f60894f0359b87d5127b` |
+| `ride/accra.webp` | 644,502 | `4287b2a99dd68da88a5646bd26b5cadfb80a6607cff1f14d2473b5e2daad5550` |
+| `ride/grand.mlk` | 2,221,244 | `4b9406c90db592a14221c7d58bdaaea1a734e866544188ebe92b2eb64cf7b397` |
+| `ride/grand.webp` | 1,003,134 | `c7d5ddee5f4cbd50422d04cc2bee3f151f211350440f60aa561b966151699754` |
+| `ride/new_orleans.mlk` | 1,666,132 | `7df4045bf8dc66af9a928817659fcdc1917c8c816faf0c7867a2e12b431b3bc0` |
+| `ride/new_orleans.webp` | 872,202 | `f9931c42d60bdb5535acad78681b64416dada1055db5eec5a3f4fb3c47a595ce` |
+| `ride/orbit_aurora.mlk` | 939,124 | `c3897e1666f21978a4150ba76590b4a5c7366b5df3d7e0c1ea463a98076d5ca4` |
+| `ride/orbit_aurora.webp` | 493,294 | `4330134de036dba2cd7f3f174960d9762a011ce4805b36b4811700e6206e4885` |
+| `ride/tokyo.mlk` | 1,869,036 | `70cb29160c665730cda18a6e22bea8226d165c516bad81a4386243d036670aad` |
+| `ride/tokyo.webp` | 1,087,284 | `b2515e44778a30376a38673a1b5b236eefbe4f32ec93a95e513b30c753b6d214` |
+| `ride/toronto.mlk` | 1,753,004 | `fa13db29525ce829382c9c567dd1daae3ef7616972f53760206d37e4581d30b0` |
+| `ride/toronto.webp` | 965,350 | `9392408b8684d3b1ee47c7293635f99f817658aadcf69e42d7fb3326c46d71f0` |
+
+## Source models
+
+All 30 credits each, on the owner's Meshy Pro account, 2026-12-17. The prompt is the subject line; every
+picture also carried the same style line (glossy toy-like stylised 3D, white background, chunky parts, no
+text, letters, logos or brands, for all ages, five-pointed stars only).
+
+| Model | Meshy task | Prompt | Source SHA-256 |
+|---|---|---|---|
+| `ac_balloon` | `01a28365-2ffe-7678-a485-3d17de5398f9` | a hot air balloon with broad cyan, yellow and pink stripes and a small wicker basket joined by chunky supports | `7ac432ccc7a2a47ee311bda51adc3744285c938fab729e328d56f6a1d3835c2d` |
+| `ac_gate` | `01a28364-ddbc-7506-aa75-639573b91b68` | a monumental cream stone arch like the Black Star Gate in Accra with one very large open archway and plain white background clearly visible through it, a golden trim line, and one solid five-pointed golden star on top | `186c13d991c722af356203422304d9cc46e481e87d8f45277d64f3fa3d20bff2` |
+| `ac_lighthouse` | `01a28364-e979-74a2-8d52-1b71880efbcc` | a chunky red and white striped lighthouse with a glowing yellow lantern room, balcony and red cone roof | `0aee1fcdc11c40901714f736720c361fd2793fdc8598c1809c20da2d670251ba` |
+| `ac_lodge` | `01a28365-245f-74a5-adc0-7396af8d60a3` | a wooden Colorado mountain lodge with a broad dark gabled roof, log walls, a stone chimney and warm yellow windows on every side | `24fccd189514412ff1c419d28e733010673b4c20cf62d8c363416a14ed42a491` |
+| `ac_memorial` | `01a28364-f55b-71a0-8a40-5f037c33c0c2` | a cream marble memorial like the Kwame Nkrumah Mausoleum, sweeping curved slabs that lean inward like an upturned sword hilt with open sides, on a round base | `69a660eebc9775eb43e0d62a08d25dc78e7c971c4629bc894bb9fd73d302d382` |
+| `ac_miswak` | `01a28365-0dbc-71f0-b0f2-8bfdb8527ce4` | a round leafy green savanna tree with a thick branching trunk and small round yellow fruits | `b287faa640b67f485c8f922dfeb2abfbadf5ffb6549ee979d54de66abe27a109` |
+| `ac_palm` | `01a28365-00dc-7529-a199-f965e90aade2` | a coconut palm tree with a gently curved thick trunk and big chunky green fronds | `52f840aac6b6ad198b3b0f37f7a6d305690e818e5f68399164358f825b50f387` |
+| `ac_red_rocks` | `01a28365-1874-7262-a1b7-963f5ea94488` | a group of three tall pointed red sandstone rock slabs like the Garden of the Gods in Colorado | `0f32e1e41565f3c21d516531e785c5fc343a3361c0616e6e9a9cc524c4c9bba3` |
+| `au_astronaut` | `01a28365-6ac9-70e6-bf5f-8a006a4cde4c` | a cute round astronaut in a chunky white space suit with a shiny golden visor, waving, full body | `003c547c93476b6ee4de7714bd0683b74f54b6dccabc17c2903d306d187b156d` |
+| `au_cupola` | `01a28365-5358-738c-a9c3-d0db4705584b` | a space station cupola, a faceted dome of seven thick windows glowing pale cyan on a short white collar | `500d89474a5e188b84126150de059c745cf77c89313fea9aa7a4ca69b18171c8` |
+| `au_module` | `01a28365-3bad-7315-8298-799dd6d2b61c` | a white cylindrical space station module with rounded ends, chunky panel lines, glowing yellow round windows and a grey docking ring at each end | `1a8b42b51003d82f390fe393f5d20a70432978b2556ac0367a1407711e474667` |
+| `au_skylab` | `01a28365-5fac-72bd-8915-a375173b5c1e` | a golden and white space station with a wide cylinder body, four chunky blue solar vanes in an X on top and one golden side panel | `2ed2cdea8fc7792e3134e909bb9ebdd26fad90d540f3f2035009d52caf246414` |
+| `au_wing` | `01a28365-4784-75fa-806e-d5b3775f1138` | one space station solar wing, two thick amber-orange solar panels with a fine grid either side of a chunky white beam | `eb6f0c98a4263be78d2dc32b2cad0c3d357b568a58f491793c32ab31431d2894` |
+| `bank_tower` | `01a2835a-81cd-72d6-aded-66e432838e6e` | a tall square white bank skyscraper with a neat grid of bright blue windows on every side, a stepped white roof box and two chunky antennas, one red | `63774882816697cb837336884134afa32173c8f017397bdb65ca92e205428724` |
+| `blossom` | `01a2836a-c11c-778b-9aea-14debea4df2f` | one thick glossy pink cherry blossom flower with five rounded petals like a toy badge, chunky and puffy with a golden middle, standing upright facing the viewer | `a4f311f9c83d104d5c8c4a29fbaa2c68e3d947c1e0befc6948fbb9ef1ced3db3` |
+| `brick_tower` | `01a2835a-8da3-7448-9628-a59c86e316d0` | a tall square orange brick tower with warm yellow windows on every side, a sloped copper-orange roof and a big rounded glass arch entrance | `5bdebf98c15d047712dd031fab2682e398dd7a0f87dcd15c4531134a7fb8ef64` |
+| `ch_clock` | `01a28364-d251-7408-9dca-4afa5e2dcfae` | a white terracotta Chicago tower with a round clock near the top on each side, a pointed white roof and a spire | `a50710d8d9acf460e8f44d639aa2373c1b58104c70d87110777fc71cbff6b232` |
+| `ch_deco` | `01a28364-c641-76d1-89fc-a76fc0ae7bbe` | a tall grey stone art-deco Chicago skyscraper with stepped setbacks, warm yellow windows on every side and a green pyramid roof with a golden ball | `2c74328bcf807d3dc3fbf24c507585bb26fb2d9c27713b1e25830762c18ce825` |
+| `city_hall` | `01a2835a-6a84-7796-8ab3-1938ef492c72` | a pair of curved white office towers facing each other like Toronto City Hall, one taller than the other, with a low white saucer-shaped council chamber between them on one shared thin base; a wide empty gap between the two towers with plain white background clearly visible through it above the saucer; rows of pale cyan windows | `26a8667b063165042e0d15f42545e612304479ad006ef5990e0fd46ec8c66305` |
+| `cn_tower` | `01a2835a-5ed8-73e3-8b9f-8fb2b3b731a3` | a tall slender concrete communications tower like Toronto's CN Tower, three flared legs at the base, a round observation pod high up with a glowing yellow window band and a blue stripe, a small upper pod, a chunky white antenna with a round red light on top; the whole tower from foot to tip in frame | `03499d8dfa8763973c126c91d17793a46c895887e882d32ebfcd41d0d693c2f8` |
+| `glass_tower` | `01a2835a-9994-73b3-8fc2-f67048132ad6` | a mid-height teal glass office tower with thick pale diagonal cross bracing on every side and cyan windows | `073259025ae5b272886c81ee7ddd64f9ac10837305f0c2d28115aa02773cf615` |
+| `gold_star` | `01a28369-bf39-703e-b0dc-138b78870ebd` | one thick glossy golden five-pointed star like a toy badge, chunky and puffy with rounded points, exactly five points, standing upright facing the viewer | `74e6107178829dc88a7d70c4c11e608db6358236e9de27c60d8390b35e0ebb84` |
+| `gum_ridge` | `01a28369-908f-7174-88d6-15465f93d974` | a straight section of healthy coral pink gum ridge like a soft glossy hill, smooth wet-looking surface with a fine stippled texture and five shallow scalloped oval sockets in a row along the top where teeth would sit, no teeth | `a090518921d635fb47b050525e0259be0eb3002f164123f9f3e7a3ce6e2e54d2` |
+| `maple_leaf` | `01a28369-b768-7776-bc69-09ddf8538126` | one thick glossy red maple leaf shape like a toy badge, chunky and puffy with rounded edges, standing upright facing the viewer | `a2a49ca4a8ab69c822ca46b78cc79b8f77c1a64499d617485bfc8b50f83d8eb6` |
+| `maple_tree` | `01a2835a-bcd2-744a-840a-28d7af3794a7` | one round maple tree with bright red and orange leaf clumps shaped like smooth puffy balls and a short thick brown trunk | `f991bd8c2d33de97df0c4b88cae8a12b574c47d24ade34d18bfbea827ec573fc` |
+| `no_bridge` | `01a28364-5c51-75a6-8824-02a7241019d5` | a steel cantilever river bridge section with two tall chunky stone piers and thick grey trusses; a very large empty opening between the piers under the deck with plain white background clearly visible through it | `d2dd8ea64424d1b85ebe54b42c85b715029167becff878330fddb502dbc34096` |
+| `no_cathedral` | `01a28364-15e1-73bc-962d-d52f1d568d7a` | a white cathedral like St. Louis Cathedral in New Orleans, three towers with tall dark slate spires, the middle one tallest, round clock, arched doors, warm yellow windows | `4a2c1819c8daa72004b0719fc7adec1683f9b2b7839d04db60fb408ac97c4239` |
+| `no_oak` | `01a28364-505f-7506-a578-005b3addef1f` | a wide live oak tree with a thick twisting trunk and big rounded puffy green leaf clumps | `bda35d382fceba6d12a2f5a081c920c72096972f0a063d95a81cfeb9cf94563f` |
+| `no_shotgun` | `01a28364-38e1-7613-8128-d442f4871944` | a narrow golden yellow New Orleans shotgun house with a purple gabled roof, a small front porch, steps and warm yellow windows | `70ece3b6db2c21222282091ca10f4d20a4d5129cc96af5dd78c5dea405dbd9f2` |
+| `no_superdome` | `01a28364-44ef-7026-8c97-8a0427ae464a` | a huge round stadium with a smooth low golden-bronze dome and curved bronze walls | `7d731a92402c3eda5c44a5119222af4e12c1823a72d2c636c5beee837bb97a79` |
+| `no_townhouse` | `01a28364-213e-755d-aaee-ff3da5339b6b` | a purple French Quarter townhouse with a wide wrap-around iron balcony gallery on the second floor, chunky railings, hanging baskets, tall warm yellow windows on every side | `2d3b74a74e3c14da6645c4429e295ee09f8d8a3be6c51d9c7e972e73e6740e6d` |
+| `no_townhouse_teal` | `01a28364-2d11-7011-9b96-d863c93bcb94` | a three-storey teal French Quarter corner building with two levels of chunky iron balconies, green shutters and warm yellow windows on every side | `d820a661c81c0a63d022f8b9ab9ea8333526a6a8f6e2d0c99b07a1f679064cef` |
+| `no_trumpet` | `01a28364-6853-7515-9502-bed3798e4807` | one big shiny golden trumpet with three chunky valves, lying level, side view | `1bb671082253dedf9fe031802d9768b4a90d2ea8f24d0d65b6808e71832c3f48` |
+| `row_house` | `01a2835a-a4fe-763c-86fc-399872fd3d43` | a cosy two-storey blue Toronto house with a steep navy gabled roof, a small porch, a chimney and warm yellow windows on every side | `1ff1c3f4ea0b9aced8a07ba960d4eeae2162f0d32a1ad29bfc65273d788d8915` |
+| `sailboat` | `01a2835b-5db9-7237-944f-9d2d6264c7df` | a small white sailboat with two thick full sails and a chunky mast | `288cae3e4e9f05e100fd2d624473adf71c4c83153212577c52efe8f79fce23b0` |
+| `stadium` | `01a2835a-7600-721e-8eec-cd64c38c51f1` | a big round sports stadium with a smooth white ribbed dome roof, a grey drum wall and a glowing yellow window band all the way round | `61ce09b43a1c24676c162cc4e2765740b490a208ba2448f152d5e72c201e8646` |
+| `streetcar` | `01a2835a-b0c6-75b7-9796-3902f9be3ca5` | a red and white Toronto streetcar tram with warm yellow windows, rounded corners, a dark skirt and a short chunky roof pole | `ac58dc06437a53c8af32ba0ccdb24d1554ceaa6270c1346213399d36368df9bf` |
+| `tk_bullet` | `01a28364-ba40-7233-acf0-3e6b92a2e44c` | one white bullet train nose car with a long smooth pointed nose, a blue stripe and cyan windows | `c7e9c5e058da108a02d80797a13cad8d939882d9eaf0155bad87ac2c3f8fcb62` |
+| `tk_cherry` | `01a28364-ae86-764d-9990-81ede739c2c2` | a round cherry blossom tree with puffy pink blossom clumps and a short thick brown trunk | `689c072b090f6491fa728b2a0afc7df937ba1bae23d96e5011898b1375118ff4` |
+| `tk_clock` | `01a28364-a313-759a-8523-52b25bfca9e6` | a purple clock tower building with one giant round dial on the front split into a cyan arc and a red arc, two chunky hands and four simple marks, indigo roof | `e3963230f5556b409924cce168684bc5d953fdd9e6ef4cf0689b74eac64c2110` |
+| `tk_neon_a` | `01a28364-8b31-7137-bbfc-0d0323ff97d3` | a tall narrow Tokyo city building with big blank glowing neon panels in pink, cyan and yellow on every side | `54e7ff6111cf229ca386d1f84f7f8c59d1e2372c106ac6ff8d27293d2d9a5691` |
+| `tk_neon_b` | `01a28364-9764-7165-a6fc-53e0ca1bca05` | a round-cornered cylindrical white Shibuya building with blank glowing pink and yellow screens and blue windows | `149990e8c890112e38477d6b533fe7d9d78d978c3c17558a004b5350878c5477` |
+| `tk_pagoda` | `01a28364-7f6f-726e-8ecf-c4ecdb3f0b33` | a five-storey red Japanese pagoda with dark curved roofs and a golden spire | `4bd01e1887cc1578ada71be139f96a648f65af4a0b4d18a7380ebbf6896846e2` |
+| `tk_tower` | `01a28364-7402-730b-b699-6a70396c4382` | a tall orange and white lattice steel tower like Tokyo Tower with four wide-spread legs and a big open arch at the base with plain white background clearly visible through it, two observation decks with glowing windows, chunky beams | `b8c06c54c648f648e866854aec9c42dcb2bded65a2a0ff1ba4203c6f65e89e28` |
+| `tooth_boat` | `01a28369-de93-71ef-92e1-72723c1f8702` | a cute little parade boat shaped like a toothbrush, thick blue handle as the hull, chunky white and mint bristles at the front, a small golden lantern at the back | `09446d004222a8454e65bb1bd71e4adde907cbeef99948e3c21295ed21fce5ae` |
+| `tooth_canine` | `01a28369-9fc5-7500-a0a7-77d62c8c8a36` | one human canine tooth crown, smooth pearly white enamel with one rounded point, standing upright with the point up, cut off flat at the bottom | `415ae9fe78a048b2d9b433ca5fefc54b280f57bebfe8480048eaa2544748c816` |
+| `tooth_citizen` | `01a28369-c709-77dc-83ca-45d5f0faae3b` | a cute friendly smiling tooth character, round pearly white molar body with two short stubby legs, two chunky arms raised high cheering, big happy eyes and an open smile | `b4acfccbf43d83652e8d8c91292da664c20619448a2f7853ef19e4a6e2748c4d` |
+| `tooth_hero` | `01a2836a-b992-732e-8876-03e4d5a9e888` | one whole giant molar tooth standing upright, smooth pearly white enamel crown with four soft rounded cusps and two thick rounded roots below, very glossy with a faint pearl rainbow sheen, no face | `9053546434b252d7064b6bf2703f969ea72738e3db75b3a54edc739762b38b3a` |
+| `tooth_incisor` | `01a28369-97f1-73a6-aad4-da7aa8b459f2` | one human upper front incisor tooth crown, smooth pearly white enamel with soft rounded edges, a faint translucent biting edge and gentle vertical ridges, standing upright with the biting edge up, cut off flat at the bottom | `4e4353e2f74123e0b73e22dc8386af988704e3ee95430091b1abe673a535307d` |
+| `tooth_molar` | `01a28369-aff6-73d1-a35f-91875c6b443c` | one human molar tooth crown, smooth pearly white enamel with four rounded cusps and softly carved grooves on top, standing upright with the chewing side up, cut off flat at the bottom | `64514c79e90ca5d8b8171df8124dbafff6a4d4e14d0d5474959776fbfb689cc1` |
+| `tooth_premolar` | `01a2836a-e046-7277-b8fc-c1210927335a` | one human premolar tooth crown, smooth pearly white enamel with two rounded cusps and a soft groove between them on top, standing upright with the chewing side up, cut off flat at the bottom | `c140f0db3454a2030a5df3797fc4463ea43b9711a1eeec25ef0be2cdf552befa` |
+
+The flights also reuse five landmarks from the street props (`toronto_watertower`, `neworleans_riverboat`,
+`tokyo_vending`, `accra_canoe`, `aurora_satellite`); their record is in the props' `LICENSES.md`.
