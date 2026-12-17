@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { EnamelBiophysicsMaterial } from '../src/engine/render/EnamelBiophysicsMaterial';
+import { loadPlaqueFilm, PLAQUE_FILM, plaqueFilmTexture, plaqueFilmUniforms } from '../src/quest/stage/plaqueFilm';
 import { applyStreetPatch, ENAMEL_STREET_PATCHES, occurrences, patchShaderSource, QUEST_DENSE_PLAQUE, QUEST_POOL, QUEST_STREET_NEAR_M, setStreetLamp, setStreetLookForTest, setStreetScale } from '../src/quest/stage/streetShader';
 
 // Quest slice Q3b: the street detail patch (src/quest/stage/streetShader.ts). The anchor guard: every
@@ -131,5 +132,49 @@ describe('enamel street patch: anchor guard', () => {
     expect(ragged.after).toContain('surf.gba = texture2D(uSurfaceTex, qsTrueUv).gba;');
     // The unwarped uv is kept before the warp touches it.
     expect(ragged.before!.indexOf('vec2 qsTrueUv = uv;')).toBeLessThan(ragged.before!.indexOf('uv = clamp('));
+  });
+});
+
+describe('plaque film: one shared picture for the close-up plaque', () => {
+  it('is off until its picture loads, then on for every material, patched before or after', async () => {
+    const before = applyStreetPatch(new EnamelBiophysicsMaterial().material);
+    expect(before.uQuestFilmLook.value.x).toBe(0);
+    expect(before.uQuestFilm.value).toBeNull();
+    let asked = 0;
+    const bitmap = { width: 512, height: 512, close: () => undefined } as unknown as ImageBitmap;
+    const fetcher = async () => { asked++; return new ArrayBuffer(4); };
+    await Promise.all([loadPlaqueFilm(fetcher, async () => bitmap), loadPlaqueFilm(fetcher, async () => bitmap)]);
+    expect(asked).toBe(1);
+    expect(before.uQuestFilmLook.value.x).toBe(PLAQUE_FILM.strength);
+    expect(plaqueFilmTexture()!.image).toBe(bitmap);
+    const after = applyStreetPatch(new EnamelBiophysicsMaterial().material);
+    expect(after.uQuestFilm).toBe(plaqueFilmUniforms.uQuestFilm);
+    expect(after.uQuestFilmLook).toBe(before.uQuestFilmLook);
+    // Data that repeats: never read as colour, never flipped.
+    expect(plaqueFilmTexture()!.colorSpace).toBe(THREE.NoColorSpace);
+    expect(plaqueFilmTexture()!.wrapS).toBe(THREE.RepeatWrapping);
+    expect(plaqueFilmTexture()!.flipY).toBe(false);
+  });
+
+  it('reads the picture once a pixel, only on near plaque outside the museum look, with explicit gradients', () => {
+    const patched = patchShaderSource(new EnamelBiophysicsMaterial().material.fragmentShader);
+    expect(occurrences(patched, 'textureGrad(uQuestFilm')).toBe(1);
+    expect(patched).toMatch(/float qfOn = qsGround \* plaqueMask \* uQuestFilmLook\.x;\s*if \(!QS_MUSEUM && qfOn > 0\.01\) \{\s*vec3 qf3 = textureGrad/);
+  });
+
+  it('a failed load is reported and leaves plaque as it was', async () => {
+    vi.resetModules();
+    // As in a browser, which has a decoder to wait for (Node has none, and so nothing to wait for).
+    vi.stubGlobal('createImageBitmap', () => Promise.reject(new Error('not used')));
+    const fresh = await import('../src/quest/stage/plaqueFilm');
+    expect(fresh.plaqueFilmSettled()).toBe(false);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await fresh.loadPlaqueFilm(() => Promise.reject(new Error('offline')), async () => ({}) as ImageBitmap);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(fresh.plaqueFilmSettled()).toBe(true);
+    expect(fresh.plaqueFilmTexture()).toBeNull();
+    expect(fresh.plaqueFilmUniforms.uQuestFilmLook.value.x).toBe(0);
+    warn.mockRestore();
+    vi.unstubAllGlobals();
   });
 });

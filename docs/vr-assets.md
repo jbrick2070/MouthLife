@@ -11,6 +11,7 @@ the owner's own account, to make the files. The app works offline with no accoun
 |---|---|---|
 | The ending flights' buildings, boats, trees, signs and teeth (`ride/`), the playable mouth's teeth and gum ridge (`mouth/`) | A written prompt, a concept picture (Gemini image generation through the Antigravity CLI), then Meshy image to 3D (`meshy-7.5`, texture `meshy-7`, 2k) and Blender 5.2 | Meshy Terms of Use, **Pro plan: the customer owns the output**, commercial use worldwide, no attribution |
 | Street props (`props/`) | See its own `LICENSES.md` | Meshy Pro as above; TRELLIS.2 (MIT) with DINOv3 for two sweets |
+| The plaque's close-up relief (`street/plaque_film.webp`) | A picture of plaque (Gemini image generation through the Antigravity CLI), then Comfy Tatami on the owner's own PC, which made its tilt and height pictures; packed into one | Comfy Tatami and the Qwen-Image-Edit-2509 model it builds on: Apache 2.0, commercial use, no limit by country. Only the picture ships, no model |
 | Crystals, water, sky, fireworks, lanterns, quays, the cockpit, gums, streets | Drawn by this repository's own code | The repository's own licence |
 
 The owner cleared paid 3D services and generated pictures for shipped art on 2026-12-11, and this batch
@@ -42,6 +43,11 @@ so the sources are kept here.
 | `ride/tokyo.webp` | 1,087,284 | `b2515e44778a30376a38673a1b5b236eefbe4f32ec93a95e513b30c753b6d214` |
 | `ride/toronto.mlk` | 1,753,004 | `fa13db29525ce829382c9c567dd1daae3ef7616972f53760206d37e4581d30b0` |
 | `ride/toronto.webp` | 965,350 | `9392408b8684d3b1ee47c7293635f99f817658aadcf69e42d7fb3326c46d71f0` |
+| `street/plaque_film.webp` | 16,996 | `fe37490c8aea2ba80ac2ce2fb5cc288ee4f76ee7e24e8cd1f942c596d2bc4f8a` |
+
+Its sources are in `assets-src/vr/street/`: `plaque_reference.jpg` (the generated picture) and `plaque_film.png`
+(512 by 512; red and green are the normal, blue the height). To pack it again:
+`cwebp -q 92 -sharp_yuv assets-src/vr/street/plaque_film.png -o src/quest/assets/street/plaque_film.webp`.
 
 ## Source models
 

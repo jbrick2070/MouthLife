@@ -8,6 +8,8 @@
 //   the seal and armour stay exactly on their cells;
 // - a fine normal on the thin rim just inside the film, and a faint grain on clean enamel;
 // - enamel grain in the colour, and a wet, tight glint on clean enamel against a rough, dull film.
+// - the plaque film's folds (plaqueFilm.ts: one small repeating picture) in its normal and shading; not in
+//   the museum look.
 // All of it fades out with distance from the eye (QUEST_STREET_NEAR_M) and is skipped entirely beyond
 // it, at uDetail 0, and while uQuestStreet is 0, so the far field and the table cost nothing extra and
 // draw exactly as the unpatched shader.
@@ -27,6 +29,7 @@
 // the shared shader drops or duplicates an anchor).
 
 import * as THREE from 'three';
+import { plaqueFilmUniforms } from './plaqueFilm';
 
 export interface ShaderAnchorPatch {
   /** A short name for test messages. */
@@ -98,6 +101,9 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
   // G3.1: the cab's seat (x, z) and forward (x, z); the pool on, its lobes' gain, dense plaque on, metres per unit.
   uniform vec4 uQuestLamp;
   uniform vec4 uQuestLook;
+  // The plaque film's relief (plaqueFilm.ts): normal x and z, height; its strength (0 off) and tiles a unit.
+  uniform sampler2D uQuestFilm;
+  uniform vec2 uQuestFilmLook;
   // Museum Arch: frayed shoulder drape, perikymata, and warm ceramic gallery lighting.
   // Compiled in only for the museum look (setStreetMuseumArch): no other city pays for it.
   #ifdef QUEST_MUSEUM
@@ -181,6 +187,17 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
       float qRim = cleanEdge * (1.0 - smoothstep(0.16, 0.42, rawPlaque));
       N = safeUnit(N - vec3(qgx, 0.0, qgz) * (0.5 * (1.0 - plaqueMask) + 3.0 * qRim) * qsGround);
     }
+    // Quest: the film's own folds and flakes, on plaque only. Explicit gradients, because the read sits in a branch.
+    vec2 qfUv = vWorldPos.xz * uQuestFilmLook.y;
+    vec2 qfDx = dFdx(qfUv);
+    vec2 qfDy = dFdy(qfUv);
+    float qfHeight = 0.3;
+    float qfOn = qsGround * plaqueMask * uQuestFilmLook.x;
+    if (!QS_MUSEUM && qfOn > 0.01) {
+      vec3 qf3 = textureGrad(uQuestFilm, qfUv, qfDx, qfDy).rgb;
+      qfHeight = qf3.b;
+      N = safeUnit(N + vec3(qf3.r - 0.502, 0.0, 0.502 - qf3.g) * 2.6 * qfOn);
+    }
     `,
   },
   {
@@ -190,6 +207,11 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
     if (qsGround > 0.0) {
       cleanEnamel *= 1.0 + (qsGrain - 0.5) * 0.34 * qsGround;
       plaqueLit *= 1.0 + (qsGrain - 0.5) * 0.1 * qsGround;
+      // The folds catch the light, and their hollows sit darker.
+      if (!QS_MUSEUM && qfOn > 0.01) {
+        float qfLit = dot(N, L1) - max(L1.y, 0.0);
+        plaqueLit *= 1.0 + (clamp((qfHeight - 0.28) * 0.75, -0.16, 0.34) + clamp(qfLit, -0.5, 0.5) * 0.55) * qfOn;
+      }
       // G3: quieter dense plaque, once, with a slow variation across the street (dirty cells only).
       if (uQuestLook.z > 0.5) {
         float qsDense = qsGround * smoothstep(${QUEST_DENSE_PLAQUE.from.toFixed(2)}, ${QUEST_DENSE_PLAQUE.to.toFixed(2)}, rawPlaque);
@@ -334,6 +356,9 @@ export interface StreetUniforms {
   /** The city sky's top and horizon colours, reflected in the 3D crowns. */
   uQuestSkyTop: THREE.IUniform<THREE.Color>;
   uQuestSkyLow: THREE.IUniform<THREE.Color>;
+  uQuestFilm: THREE.IUniform<THREE.Texture | null>;
+  /** The plaque film's strength (0 until its picture has loaded) and its repeats per unit; shared by every city (plaqueFilm.ts). */
+  uQuestFilmLook: THREE.IUniform<THREE.Vector2>;
 }
 
 /**
@@ -351,6 +376,7 @@ export function applyStreetPatch(material: THREE.ShaderMaterial): StreetUniforms
     uMuseumBoard: { value: new THREE.Vector4(3.2, 5.2, 60.8, 26.8) },
     uQuestSkyTop: { value: new THREE.Color(0x101a3a) },
     uQuestSkyLow: { value: new THREE.Color(0x3a5a8a) },
+    ...plaqueFilmUniforms,
   };
   Object.assign(material.uniforms, u);
   material.needsUpdate = true;

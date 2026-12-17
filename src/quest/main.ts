@@ -107,6 +107,7 @@ import { skyColourAt } from './stage/skyLook';
 import { BEACON, BEAM_CORNERS, BEAMS, beaconStrength } from './stage/skyLife';
 import { MOUND_CAP } from './stage/mounds';
 import { loadMouthKit, mouthKitNow } from './stage/mouthModels';
+import { loadPlaqueFilm, plaqueFilmSettled, plaqueFilmTexture } from './stage/plaqueFilm';
 import { decodePropPicture, loadPropAssets, propAssetsNow } from './stage/propAssets';
 import { GATE_STAR, landmarkCorners } from './stage/propPlacement';
 import { registerTestRoute } from './stage/propRoutes';
@@ -1941,6 +1942,14 @@ function startPrewarm(): void {
       return;
     }
   }
+  if (!city.museumMode && !plaqueFilmSettled()) {
+    // The plaque's relief is in place before the city is first shown, so it never appears in mid-play.
+    void loadPlaqueFilm().then(() => {
+      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm();
+    });
+    return;
+  }
+  const film = plaqueFilmTexture();
   // The panels' canvases are painted now, hidden, so their first upload is of what they will show.
   const model = panelModel(city.session, city.mode, t);
   dash.paint(model, gaugeModel(city.session, city.mode));
@@ -1953,7 +1962,7 @@ function startPrewarm(): void {
     camera: presenting ? renderer.xr.getCamera() : previewCam(),
     // The view not in use draws the particles with another look: compiled from stand-ins.
     warmups: () => ({ objects: stage.closeUp.otherLooks.map((l) => instancedStandIn(l.geometry, l.material, l.instanceColor)), dispose: () => undefined }),
-    textures: () => [...dash.canvasTextures, panel.canvasTexture, overlayCard.canvasTexture, WHITE_MAP],
+    textures: () => [...dash.canvasTextures, panel.canvasTexture, overlayCard.canvasTexture, WHITE_MAP, ...(film ? [film] : [])],
     current,
   }).then(
     (result) => {
