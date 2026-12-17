@@ -1798,7 +1798,7 @@ function checkBuildFiles(dir, { hookExpected }) {
     'g3Batch', 'g3Hover', 'g3Bulbs', 'g3Crumbs', 'g3Shadows', 'g3Stars', 'g3KerbHalos', 'g3Motes', 'wakeRings',
     'omitBatchObject', 'omittedBatchId', 'batchTriangles', 'drawnCrumbs', 'drawnMotes', 'future_city',
     'failNextSession', 'holdViewerPose', 'sessionLifeState', 'sessionLifeSnapshot', 'sessionLifePauseReasons', 'awaiting-pose', 'recenterState', 'tablePoseState', 'tightSpaceState', 'mountCorridorFixture',
-    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite',
+    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite', 'tuningState', 'Unknown ?tune',
   ];
   const testHits = (text) => TEST_ONLY_NAMES.filter((name) => text.includes(name));
   const withTestOnly = files.filter((f) => testHits(bytes[f] ?? '').length > 0);
@@ -10823,6 +10823,33 @@ async function endingRound(page, label) {
 /** Another chair: to the side of and behind the first. */
 const ENDING_HEAD = { ...CAB_HEAD, x: CAB_HEAD.x + 0.7, z: CAB_HEAD.z + 0.5 };
 
+async function tuneRound(browser, url, label) {
+  {
+    const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?tune=strokeCm:5,pinchCloseCm:0.1`, { still: true });
+    await waitFor(page, () => (window.__MOUTHLIFE_QUEST__?.frames ?? 0) > 5, null, `${label}: override page draws`);
+    const ts = await page.evaluate(() => window.__MOUTHLIFE_QUEST__.tuningState);
+    check(`${label}: ?tune overrides and clamps values`, ts.error === null && ts.values.strokeCm === 5 && ts.values.pinchCloseCm === 0.5, JSON.stringify({ error: ts.error, strokeCm: ts.values.strokeCm, pinchCloseCm: ts.values.pinchCloseCm }));
+    checkClean(`${label} valid`, errors, offDevice);
+    await ctx.close();
+  }
+  {
+    const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?tune=wrongTuneName:3`, { still: true });
+    await waitFor(
+      page,
+      () => {
+        const s = document.getElementById('quest-status')?.textContent ?? '';
+        return (window.__MOUTHLIFE_QUEST__?.frames ?? 0) > 5 && s !== 'Looking for a headset…';
+      },
+      null,
+      `${label}: error status shown after startup`,
+    );
+    const status = (await page.locator('#quest-status').textContent()) ?? '';
+    check(`${label}: wrong ?tune name shows an error on the page after startup`, status.includes('Unknown ?tune name: wrongTuneName'), status);
+    checkClean(`${label} wrong name`, errors, offDevice);
+    await ctx.close();
+  }
+}
+
 async function runDev(browser, url) {
   if (!ONLY) {
     // Still (Reduce Motion): the city starts at the table, whose picture this round checks (Q3a: a
@@ -10866,6 +10893,7 @@ async function runDev(browser, url) {
     await ctx.close();
   }
   if (!ONLY || ONLY === 'iwer') {
+    await tuneRound(browser, url, 'IWER tune');
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { still: true });
     await emulatedRounds(page, 'IWER');
     checkClean('IWER', errors, offDevice);
@@ -10924,6 +10952,14 @@ async function runDist(browser, url) {
     await ctx.close();
   }
   await distCockpitRound(browser, url, 'dist cockpit');
+  {
+    const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?tune=wrongTuneName:3`, { still: true });
+    await page.waitForTimeout(1500);
+    const status = (await page.locator('#quest-status').textContent()) ?? '';
+    check('dist: release build ignores ?tune', !status.includes('wrongTuneName') && !status.includes('?tune') && status !== 'Looking for a headset…', status);
+    checkClean('dist tune ignored', errors, offDevice);
+    await ctx.close();
+  }
 }
 
 async function runDistTest(browser, url) {
@@ -10955,6 +10991,7 @@ async function runDistTest(browser, url) {
     checkClean('dist-test keyboard', errors, offDevice);
     await ctx.close();
   }
+  await tuneRound(browser, url, 'dist-test tune');
   {
     const { ctx, page, errors, offDevice } = await openPage(browser, url, { injectIwer: true, still: true });
     await emulatedRounds(page, 'dist-test IWER');

@@ -116,6 +116,7 @@ import { batchTriangles, drawnCrumbs, omitBatchObject, omittedBatchId, propMatri
 import { drawnMotes, MOTE_CAP, setBubblesHiddenForTest } from './stage/ambientMotes';
 import { instancedStandIn, prewarm, type PrewarmResult } from './stage/prewarm';
 import { FUTURE_CITY, FUTURE_CITY_ROUTE } from './testCity';
+import { applyTuneSearch, tuningSnapshot, type TuningValues } from './tuning';
 import { beginXrSession, DEFAULT_GRAPHICS, nextDetail, nextFramebufferScale, type QuestGraphics } from './xrGraphics';
 import {
   buttonModel,
@@ -490,6 +491,8 @@ export interface QuestTestHook {
   paintPlaqueRect(x0: number, z0: number, x1: number, z1: number, density: number): void;
   /** Test only: places germ `i` at (x, z) with velocity (vx, vz) and unstunned for spatial approach checks. */
   setGermMoving(i: number, x: number, z: number, vx: number, vz: number): void;
+  /** A1: current headset tuning numbers and any startup ?tune parse error. */
+  readonly tuningState: { values: TuningValues; error: string | null };
 }
 
 /** G3.2: the street props as the test hook reports them. */
@@ -631,6 +634,7 @@ const PREVIEW_CLEAR = 0x050b16;
  * the event log, a thrown frame); the shipping build folds this to false and drops all of it.
  */
 const TEST_HOOKS = import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD === '1';
+const startupTuneError: string | null = TEST_HOOKS ? applyTuneSearch(window.location.search) : null;
 
 const state = {
   frames: 0,
@@ -4399,6 +4403,9 @@ if (TEST_HOOKS) {
         g.stunRemaining = 0;
       }
     },
+    get tuningState() {
+      return { values: tuningSnapshot(), error: startupTuneError };
+    },
   });
   Object.defineProperty(window, '__MOUTHLIFE_QUEST__', { value: hook, configurable: false, writable: false });
 }
@@ -4412,6 +4419,9 @@ async function boot(): Promise<void> {
   state.support = await detectSupport(navigator.xr);
   refreshButtons();
   setStatus(idleStatus(state.support));
+  if (TEST_HOOKS && startupTuneError !== null) {
+    setStatus(startupTuneError);
+  }
 }
 
 refreshButtons();

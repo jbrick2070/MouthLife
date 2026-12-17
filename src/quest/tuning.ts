@@ -1,0 +1,317 @@
+// Headset-dependent start values for MouthLife VR (docs/vr-sprint-plan.md A1).
+// Every value that needs headset verification lives here with its name, unit, safe range, and one-line
+// reason. In dev and test builds (`TEST_HOOKS`), `?tune=strokeCm:5,pinchCloseCm:1.8` overrides them in
+// place, clamped to their safe range; the shipping build drops all `?tune` parsing.
+
+export interface TuningEntry<K extends string = string> {
+  readonly name: K;
+  value: number;
+  readonly default: number;
+  readonly range: readonly [min: number, max: number];
+  readonly unit: string;
+  readonly reason: string;
+}
+
+interface RawSpec {
+  readonly default: number;
+  readonly range: readonly [number, number];
+  readonly unit: string;
+  readonly reason: string;
+}
+
+function makeEntry<K extends string>(name: K, spec: RawSpec): TuningEntry<K> {
+  return {
+    name,
+    value: spec.default,
+    default: spec.default,
+    range: spec.range,
+    unit: spec.unit,
+    reason: spec.reason,
+  };
+}
+
+function defineTuning<T extends Record<string, RawSpec>>(specs: T): { readonly [K in keyof T & string]: TuningEntry<K> } {
+  const out = {} as { [K in keyof T & string]: TuningEntry<K> };
+  for (const key of Object.keys(specs) as (keyof T & string)[]) {
+    out[key] = makeEntry(key, specs[key]);
+  }
+  return out;
+}
+
+export const TUNING = defineTuning({
+  // A7: frame rate request
+  targetFrameRateHz: {
+    default: 72,
+    range: [60, 120],
+    unit: 'Hz',
+    reason: 'Preferred Quest 3S refresh rate requested via updateTargetFrameRate.',
+  },
+  // C4: graphics quality scales
+  standardScale: {
+    default: 1.0,
+    range: [0.8, 1.0],
+    unit: 'scale',
+    reason: 'WebXR framebuffer scale factor for Standard graphics quality on Quest.',
+  },
+  highScale: {
+    default: 1.2,
+    range: [1.0, 1.5],
+    unit: 'scale',
+    reason: 'WebXR framebuffer scale factor for High graphics quality on stronger devices.',
+  },
+  // D2: tracked hands
+  pinchCloseCm: {
+    default: 1.5,
+    range: [0.5, 3.0],
+    unit: 'cm',
+    reason: 'Thumb-to-index distance below which a tracked-hand pinch closes.',
+  },
+  pinchOpenCm: {
+    default: 3.0,
+    range: [1.8, 6.0],
+    unit: 'cm',
+    reason: 'Thumb-to-index distance above which a tracked-hand pinch opens.',
+  },
+  palmToHeadDeg: {
+    default: 45,
+    range: [15, 75],
+    unit: 'deg',
+    reason: 'Max palm-to-head angle within which pinches yield to the Quest system gesture.',
+  },
+  // D4: virtual stick & lever grab
+  stickGrabCm: {
+    default: 10,
+    range: [4, 25],
+    unit: 'cm',
+    reason: 'Distance within which closing a grip or grab snaps onto the virtual stick or lever.',
+  },
+  stickFullTiltCm: {
+    default: 6,
+    range: [2, 15],
+    unit: 'cm',
+    reason: 'Hand travel from the grab origin that reaches full virtual stick tilt.',
+  },
+  stickDeadZoneCm: {
+    default: 1,
+    range: [0.2, 4],
+    unit: 'cm',
+    reason: 'Hand travel dead zone around the grab origin before the virtual stick tilts.',
+  },
+  // F2: hand brush strokes
+  strokeCm: {
+    default: 4,
+    range: [1.5, 15],
+    unit: 'cm',
+    reason: 'Minimum linear hand travel before a direction reversal counts as a brush stroke.',
+  },
+  strokeReverseDot: {
+    default: -0.4,
+    range: [-0.95, -0.1],
+    unit: 'dot',
+    reason: 'Dot-product ceiling below which a hand direction reversal counts as a brush stroke.',
+  },
+  circleStrokeCm: {
+    default: 12,
+    range: [4, 30],
+    unit: 'cm',
+    reason: 'Curved hand path length over 180 degrees that counts as a circular brush stroke.',
+  },
+  circleTurnDeg: {
+    default: 180,
+    range: [90, 360],
+    unit: 'deg',
+    reason: 'Cumulative turn angle required for a curved path to count as a circular brush stroke.',
+  },
+  circleWindowSec: {
+    default: 0.5,
+    range: [0.2, 1.5],
+    unit: 's',
+    reason: 'Time window within which a 180-degree circular path counts as a brush stroke.',
+  },
+  fullBrushStrokesPerSec: {
+    default: 2,
+    range: [0.5, 5],
+    unit: '1/s',
+    reason: 'Stroke cadence at or above which hand brushing reaches full brushSpeed.',
+  },
+  fullBrushSpeed: {
+    default: 2.0,
+    range: [0.5, 5.0],
+    unit: 'u/s',
+    reason: 'Simulation brushSpeed delivered at full hand-brushing stroke cadence.',
+  },
+  brushEaseOutSec: {
+    default: 0.3,
+    range: [0.1, 1.2],
+    unit: 's',
+    reason: 'Ease-out time over which hand brushSpeed decays back to zero.',
+  },
+  boomSwayMaxM: {
+    default: 0.35,
+    range: [0, 0.75],
+    unit: 'm',
+    reason: 'Maximum cockpit boom sway following the brushing hand.',
+  },
+  // F3: floss pull gesture
+  flossHandsStartCm: {
+    default: 20,
+    range: [8, 40],
+    unit: 'cm',
+    reason: 'Max distance between closed hands to start a two-handed floss pull.',
+  },
+  flossPullApartCm: {
+    default: 25,
+    range: [10, 60],
+    unit: 'cm',
+    reason: 'Two-handed pull-apart distance required to trigger a floss cast.',
+  },
+  flossPullMaxSec: {
+    default: 1.2,
+    range: [0.4, 3.0],
+    unit: 's',
+    reason: 'Time window within which a floss pull gesture must finish.',
+  },
+  flossOneHandPullCm: {
+    default: 20,
+    range: [8, 50],
+    unit: 'cm',
+    reason: 'One-handed pull-back distance required to trigger a floss cast.',
+  },
+  // F4: rinse pour gesture
+  pourHandsMaxCm: {
+    default: 25,
+    range: [10, 50],
+    unit: 'cm',
+    reason: 'Max distance between hands during a two-handed Surge pour gesture.',
+  },
+  pourTiltDeg: {
+    default: 60,
+    range: [30, 85],
+    unit: 'deg',
+    reason: 'Hand tilt angle past which a Surge pour gesture activates.',
+  },
+  pourHoldSec: {
+    default: 0.4,
+    range: [0.15, 1.2],
+    unit: 's',
+    reason: 'Hold duration at pour tilt required to fire Surge.',
+  },
+  // F6: VR mission clocks
+  rescueDurationSec: {
+    default: 120,
+    range: [60, 240],
+    unit: 's',
+    reason: 'VR Pulp Rescue countdown duration.',
+  },
+  vrParTimeScale: {
+    default: 1.15,
+    range: [1.0, 2.0],
+    unit: 'scale',
+    reason: 'Multiplier applied to flat cartridge parTimeSec for VR cities.',
+  },
+  // I2: Acid Rush
+  acidRushSipSec: {
+    default: 18,
+    range: [8, 40],
+    unit: 's',
+    reason: 'Acid Rush sweet sip interval in campaign cities other than Tokyo.',
+  },
+  acidRushTokyoSipSec: {
+    default: 12,
+    range: [6, 30],
+    unit: 's',
+    reason: 'Acid Rush sweet sip interval in Tokyo.',
+  },
+  acidRushExtraSugars: {
+    default: 2,
+    range: [0, 6],
+    unit: 'count',
+    reason: 'Extra sugar crystals spawned in Acid Rush mode.',
+  },
+  acidRushParScale: {
+    default: 1.0,
+    range: [0.7, 1.5],
+    unit: 'scale',
+    reason: 'Multiplier on VR par time for Acid Rush mode.',
+  },
+  // I3: Flow chain
+  flowStepSec: {
+    default: 1.0,
+    range: [0.4, 3.0],
+    unit: 's',
+    reason: 'Active plaque-removal duration that adds one step to the Flow chain.',
+  },
+  flowGapSec: {
+    default: 1.5,
+    range: [0.5, 4.0],
+    unit: 's',
+    reason: 'Grace gap without plaque removal before the Flow chain ends softly.',
+  },
+});
+
+export type TuningName = keyof typeof TUNING;
+export type TuningValues = { [K in TuningName]: number };
+
+/** Restores every TUNING entry to its default start value. */
+export function resetTuning(target: typeof TUNING = TUNING): void {
+  for (const key of Object.keys(target) as TuningName[]) {
+    target[key].value = target[key].default;
+  }
+}
+
+/** Snapshot of current numeric values across all TUNING entries (for test hooks and diagnostics). */
+export function tuningSnapshot(target: typeof TUNING = TUNING): TuningValues {
+  const out = {} as TuningValues;
+  for (const key of Object.keys(target) as TuningName[]) {
+    out[key] = target[key].value;
+  }
+  return out;
+}
+
+/**
+ * Parses `?tune=strokeCm:5,pinchCloseCm:1.8` from a location search string (test builds only).
+ * Applies valid overrides clamped to each entry's safe range, and returns an error string when any
+ * name is unknown or any entry is malformed (null when clean).
+ */
+export function applyTuneSearch(search: string, target: typeof TUNING = TUNING): string | null {
+  if (!search) return null;
+  const params = new URLSearchParams(search);
+  const groups = params.getAll('tune');
+  if (groups.length === 0) return null;
+  const errors: string[] = [];
+  for (const group of groups) {
+    if (!group.trim()) continue;
+    for (const rawPart of group.split(',')) {
+      const part = rawPart.trim();
+      if (!part) continue;
+      const colon = part.indexOf(':');
+      if (colon <= 0) {
+        if (!Object.prototype.hasOwnProperty.call(target, part)) {
+          errors.push(`Unknown ?tune name: ${part}`);
+        } else {
+          errors.push(`Invalid ?tune entry: ${part}`);
+        }
+        continue;
+      }
+      const key = part.slice(0, colon).trim();
+      const rawValue = part.slice(colon + 1).trim();
+      if (!Object.prototype.hasOwnProperty.call(target, key)) {
+        errors.push(`Unknown ?tune name: ${key}`);
+        continue;
+      }
+      if (rawValue === '') {
+        errors.push(`Invalid ?tune value for ${key}`);
+        continue;
+      }
+      const parsed = Number(rawValue);
+      if (!Number.isFinite(parsed)) {
+        errors.push(`Invalid ?tune value for ${key}: ${rawValue}`);
+        continue;
+      }
+      const entry = target[key as TuningName];
+      const [min, max] = entry.range;
+      entry.value = Math.min(max, Math.max(min, parsed));
+    }
+  }
+  return errors.length > 0 ? errors.join('; ') : null;
+}
