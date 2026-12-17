@@ -5,6 +5,10 @@ import { applyTuneSearch, resetTuning, TUNING, tuningSnapshot, type TuningName }
 
 describe('Quest headset tuning table (A1)', () => {
   afterEach(() => {
+    expect(applyTuneSearch('?tune=pinchCloseCm:3,pinchOpenCm:1.8,stickDeadZoneCm:4,stickFullTiltCm:2')).toBeNull();
+    expect(TUNING.pinchOpenCm.value).toBeGreaterThan(TUNING.pinchCloseCm.value);
+    expect(TUNING.stickFullTiltCm.value).toBeGreaterThan(TUNING.stickDeadZoneCm.value);
+
     resetTuning();
   });
 

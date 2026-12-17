@@ -313,5 +313,11 @@ export function applyTuneSearch(search: string, target: typeof TUNING = TUNING):
       entry.value = Math.min(max, Math.max(min, parsed));
     }
   }
+  if (target.pinchOpenCm.value < target.pinchCloseCm.value + 0.2) {
+    target.pinchOpenCm.value = Math.min(target.pinchOpenCm.range[1], target.pinchCloseCm.value + 0.2);
+  }
+  if (target.stickFullTiltCm.value < target.stickDeadZoneCm.value + 0.5) {
+    target.stickFullTiltCm.value = Math.min(target.stickFullTiltCm.range[1], target.stickDeadZoneCm.value + 0.5);
+  }
   return errors.length > 0 ? errors.join('; ') : null;
 }
