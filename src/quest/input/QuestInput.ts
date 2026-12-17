@@ -23,7 +23,22 @@
 import type { SessionInputCommand } from '../../engine/sim/WorldSession';
 import { QUEST_FIXED_DT } from '../loop';
 import { CAB_METRES_PER_UNIT, type Vec3 } from '../rig';
-import { cabDrive, CAB_SPEED_MPS, deadZoned, DriveRamp, driveMagnitude, SNAP_REARM, SnapStick, SpeedCapRamp, StickSteer, type Move, type SpeedTier, type Vec2 } from './mapping';
+import {
+  cabDrive,
+  CAB_SPEED_MPS,
+  deadZoned,
+  DriveRamp,
+  driveMagnitude,
+  smoothTurnInput,
+  SNAP_REARM,
+  SnapStick,
+  SpeedCapRamp,
+  StickSteer,
+  type Move,
+  type SpeedTier,
+  type Vec2,
+} from './mapping';
+import type { TurnMode } from '../comfortPrefs';
 
 export interface PadButtonLike {
   readonly pressed: boolean;
@@ -38,8 +53,13 @@ export interface PadLike {
 
 export type PressAction = 'floss' | 'surge' | 'scan';
 /** Presses main.ts takes once per render frame (they act on the view or cab settings, not the sim). */
-type ViewPress = 'map' | 'snapLeft' | 'snapRight' | 'mute';
+type ViewPress = 'map' | 'snapLeft' | 'snapRight' | 'menu';
 type AnyPress = PressAction | ViewPress;
+
+/** Holding the left thumbstick click centered for this long (seconds) opens the in-VR Settings card. */
+export const SETTINGS_HOLD_SEC = 0.65;
+/** Maximum left thumbstick tilt allowed while holding the left stick click to open Settings (prevents misfires while driving). */
+export const SETTINGS_HOLD_MAX_TILT = 0.2;
 
 export type View = 'cab' | 'table';
 
@@ -57,7 +77,6 @@ export interface KeyLevels {
   snapLeft?: boolean;
   snapRight?: boolean;
   map?: boolean;
-  mute?: boolean;
 }
 
 export interface InputSample {
@@ -79,18 +98,26 @@ export interface InputSample {
   flossDest?: Vec2 | null;
   /** The cab's heading (sim convention, radians); used in the cab view. */
   cabHeading?: number;
+  /** Render-frame delta (seconds), used for snap hold-repeat and deliberate settings hold. */
+  dt?: number;
 }
 
 /** xr-standard button indices. */
 export const XR_BUTTON = { trigger: 0, squeeze: 1, thumbstick: 3, primary: 4, secondary: 5 } as const;
 
-/** Which controller buttons fire which press (both Disclose bindings on the left hand; Y is the map; right stick click toggles sound). */
+/**
+ * Which controller buttons fire which press:
+ * - Left: trigger or X discloses; Y opens/closes Map Room (Table).
+ * - Right: A flosses; B surges.
+ * Both thumbstick clicks are intentionally unbound from instant actions so pushing hard while turning
+ * or steering can never accidentally mute the game.
+ */
 const PAD_PRESSES: Record<'left' | 'right', Partial<Record<AnyPress, readonly number[]>>> = {
   left: { scan: [XR_BUTTON.trigger, XR_BUTTON.primary], map: [XR_BUTTON.secondary] },
-  right: { floss: [XR_BUTTON.primary], surge: [XR_BUTTON.secondary], mute: [XR_BUTTON.thumbstick] },
+  right: { floss: [XR_BUTTON.primary], surge: [XR_BUTTON.secondary] },
 };
 const PRESS_ACTIONS: readonly PressAction[] = ['floss', 'surge', 'scan'];
-const VIEW_PRESSES: readonly ViewPress[] = ['map', 'snapLeft', 'snapRight', 'mute'];
+const VIEW_PRESSES: readonly ViewPress[] = ['map', 'snapLeft', 'snapRight', 'menu'];
 
 /** The held controls that must come back to rest after a view change. */
 export type HeldControl = 'move' | 'snap' | 'scrub' | 'full';
@@ -138,7 +165,11 @@ export class QuestInput {
   private flossLatch: { aim: Vec2 | null; dest: Vec2 | null } | null = null;
   /** The destination the last command's floss press was latched with (null: no press, or no reticle). */
   firedFlossDest: Vec2 | null = null;
-  private readonly pending: Record<AnyPress, boolean> = { floss: false, surge: false, scan: false, map: false, snapLeft: false, snapRight: false, mute: false };
+  private readonly pending: Record<AnyPress, boolean> = { floss: false, surge: false, scan: false, map: false, snapLeft: false, snapRight: false, menu: false };
+  private smoothTurn = 0;
+  private menuHoldSec = 0;
+  private menuHoldFired = false;
+  turnMode: TurnMode = 'snap30';
   /** Each source's last levels per binding ("action:index"), or null while the source is absent. */
   private readonly prev: Record<Source, Map<string, boolean> | null> = { left: null, right: null, keys: null };
   /**
@@ -293,11 +324,29 @@ export class QuestInput {
     }
 
     const snapX = s.right?.axes[2] ?? 0;
+    const snapY = s.right?.axes[3] ?? 0;
     const rightScrubRaw = buttonDown(s.right, XR_BUTTON.trigger);
     const rightSnapRaw = Math.abs(snapX) >= SNAP_REARM;
     if (s.right !== null) {
       if (!rightScrubRaw) this.blockedBySource.right.delete('scrub');
       if (!rightSnapRaw) this.blockedBySource.right.delete('snap');
+    }
+
+    // Intentional in-VR Settings gesture: hold centered left thumbstick click for SETTINGS_HOLD_SEC.
+    const frameDt = s.dt && s.dt > 0 ? s.dt : 0;
+    const leftClickDown = buttonDown(s.left, XR_BUTTON.thumbstick);
+    const leftTilt = s.left ? Math.hypot(s.left.axes[2] ?? 0, s.left.axes[3] ?? 0) : 0;
+    if (leftClickDown && leftTilt < SETTINGS_HOLD_MAX_TILT) {
+      if (!this.menuHoldFired && frameDt > 0) {
+        this.menuHoldSec += frameDt;
+        if (this.menuHoldSec >= SETTINGS_HOLD_SEC) {
+          this.pending.menu = true;
+          this.menuHoldFired = true;
+        }
+      }
+    } else {
+      this.menuHoldSec = 0;
+      if (s.left !== null && !leftClickDown) this.menuHoldFired = false;
     }
 
     const keyMoveRaw = !!s.keys && (s.keys.stickX !== 0 || s.keys.stickY !== 0);
@@ -339,24 +388,31 @@ export class QuestInput {
       this.full = leftFullLive || keyFullLive;
       this.heading = s.cabHeading ?? this.heading;
       this.steer.release();
-      // The right stick snaps once per flick (SnapStick keeps its own come-back-to-rest rule).
-      // Only update SnapStick when the right controller is present and unblocked so an absent controller
-      // cannot silently re-arm it.
-      const snap = s.right !== null && !this.blockedBySource.right.has('snap') ? this.snapStick.update(snapX) : 0;
-      if (snap < 0) this.pending.snapLeft = true;
-      if (snap > 0) this.pending.snapRight = true;
+      // Right stick: snap turns with hold-repeat (default) or smooth turn, gated on controller presence and neutral return.
+      const rightReady = s.right !== null && !this.blockedBySource.right.has('snap');
+      if (this.turnMode === 'smooth') {
+        this.smoothTurn = rightReady ? smoothTurnInput(snapX, snapY) : 0;
+        this.snapStick.disarm();
+      } else {
+        this.smoothTurn = 0;
+        const snap = rightReady ? this.snapStick.update(snapX, frameDt, snapY) : 0;
+        if (snap < 0) this.pending.snapLeft = true;
+        if (snap > 0) this.pending.snapRight = true;
+      }
     } else {
       this.full = false;
+      this.smoothTurn = 0;
       this.move = this.steer.update(this.stick, s.head, s.boardCentre);
     }
   }
 
-  /** This frame's view actions, each taken once: a snap turn (−1, 0, 1; the cab only), map, and VR sound mute. */
-  takeViewActions(): { snap: -1 | 0 | 1; map: boolean; mute: boolean } {
-    const { snapLeft, snapRight, map, mute } = this.pending;
+  /** This frame's view actions, each taken once: snap turn, smooth turn rate [-1..1], map and settings menu. */
+  takeViewActions(): { snap: -1 | 0 | 1; smoothTurn: number; map: boolean; menu: boolean } {
+    const { snapLeft, snapRight, map, menu } = this.pending;
     const snap: -1 | 0 | 1 = this.view !== 'cab' || snapLeft === snapRight ? 0 : snapRight ? 1 : -1;
+    const smoothTurn = this.view === 'cab' ? this.smoothTurn : 0;
     for (const p of VIEW_PRESSES) this.pending[p] = false;
-    return { snap, map, mute };
+    return { snap, smoothTurn, map, menu };
   }
 
   /** The command for one sim step (`dt` seconds): presses are taken by the first step that reads them. */
@@ -408,6 +464,11 @@ export class QuestInput {
     this.ramp.stop();
     this.scrub = false;
     this.full = false;
+    this.smoothTurn = 0;
+    // A stick click still down when input comes back is not a new hold: it has to be let go first, or the
+    // Settings card it opened would open again as soon as B closes it.
+    this.menuHoldSec = 0;
+    this.menuHoldFired = true;
     this.aim = null;
     this.flossAim = null;
     this.flossDest = null;
@@ -452,6 +513,5 @@ function keyPressLevels(k: KeyLevels): Map<string, boolean> {
     ['map:k', k.map ?? false],
     ['snapLeft:k', k.snapLeft ?? false],
     ['snapRight:k', k.snapRight ?? false],
-    ['mute:k', k.mute ?? false],
   ]);
 }

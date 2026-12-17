@@ -18,6 +18,8 @@
 
 import * as THREE from 'three';
 import { fivePointStar } from '../cockpit/fivePointStar';
+import { MUSEUM_GALLERY_SKY } from './museumGallery';
+import { setMuseumDefine } from './streetShader';
 import { bearingDirection, FEATURE_STARS, MOON, RIBBON, SKY_BANDS, skyStops, STAR_DEG, STAR_PX, twinkleAmplitude } from './skyLook';
 
 /** Sizes in the sky group's own units (it is scaled with the made world's sky). */
@@ -52,6 +54,11 @@ const DOME_FRAG = /* glsl */ `
   uniform vec3 uZenith;
   uniform vec3 uRibbonColor;
   uniform float uTime;
+  #ifdef QUEST_MUSEUM
+    #define SKY_MUSEUM true
+  #else
+    #define SKY_MUSEUM false
+  #endif
   varying vec3 vDir;
   void main() {
     vec3 d = normalize(vDir);
@@ -65,6 +72,34 @@ const DOME_FRAG = /* glsl */ `
     float band = (el - centre) / ${RIBBON.width.toFixed(1)};
     float glow = exp(-band * band) * (0.55 + 0.45 * sin(az * 1.5 + uTime * 0.05));
     col += uRibbonColor * glow * ${RIBBON.strength.toFixed(2)};
+    // Museum Great Hall: twelve limestone bays with pilasters & arched niches, sunlit north window,
+    // 40-deg cornice, coffered vault, oculus skylight, and six warm museum track spots (0 new programs).
+    if (SKY_MUSEUM) {
+      float bay = az * 1.9098593;
+      float bx = fract(bay + 0.5) - 0.5;
+      float north = 1.0 - smoothstep(0.45, 0.55, abs(bay));
+      vec3 hall = mix(uMid, uZenith, smoothstep(44.0, 86.0, el));
+      vec2 cf = vec2(fract(az * 3.8197186), fract((el - 42.0) / 7.5));
+      float cof = smoothstep(0.05, 0.11, min(min(cf.x, 1.0 - cf.x), min(cf.y, 1.0 - cf.y)));
+      hall *= 1.0 - 0.30 * cof * smoothstep(42.0, 44.0, el) * (1.0 - smoothstep(62.0, 76.0, el));
+      float pd = 0.5 - abs(bx);
+      vec3 stone = uHorizon * mix(0.34, 1.0, smoothstep(2.0, 38.0, el)) * (1.0 + 0.24 * (1.0 - smoothstep(0.050, 0.070, pd)) - 0.16 * smoothstep(0.070, 0.078, pd) * (1.0 - smoothstep(0.078, 0.115, pd)));
+      float nx = bx * 30.0;
+      float sd = el < 24.0 ? abs(nx) - 8.5 : length(vec2(nx, el - 24.0)) - 8.5;
+      float niche = (1.0 - smoothstep(-0.35, 0.35, sd)) * smoothstep(5.0, 5.8, el);
+      float mull = smoothstep(0.10, 0.28, min(abs(fract(nx / 4.25 + 0.5) - 0.5) * 4.25, abs(fract(el / 5.5 + 0.5) - 0.5) * 5.5));
+      vec3 glass = vec3(0.50, 0.66, 0.95) * (0.55 + 0.9 * smoothstep(6.0, 32.0, el)) * (0.25 + 0.75 * mull);
+      vec3 recess = uZenith * 1.6 + uRibbonColor * 0.10 * exp(-(el - 30.0) * (el - 30.0) / 30.0);
+      stone = mix(stone, mix(recess, glass, north), niche);
+      stone += uRibbonColor * 0.30 * (1.0 - smoothstep(0.4, 1.1, abs(el - 40.0)));
+      hall = mix(hall, stone, 1.0 - smoothstep(39.0, 41.0, el));
+      float zen = 90.0 - el;
+      hall += vec3(0.80, 0.90, 1.0) * (1.6 * (1.0 - smoothstep(6.5, 8.5, zen)) + 0.22 * exp(-zen * zen / 420.0));
+      vec2 lp = vec2((fract(az * 0.9549297 + 0.5) - 0.5) * 31.8, el - 58.0);
+      hall += uRibbonColor * (2.0 * exp(-dot(lp, lp) / 2.4) + 0.20 * exp(-dot(lp, lp) / 110.0));
+      vec3 floorCol = uZenith * 1.2 + uHorizon * 0.10 * smoothstep(-40.0, 0.0, el) + vec3(0.50, 0.66, 0.95) * 0.10 * north * smoothstep(-30.0, -2.0, el);
+      col = mix(hall, floorCol, 1.0 - smoothstep(-1.5, 0.5, el));
+    }
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }
@@ -190,8 +225,8 @@ export interface CabSky {
   stars: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
   art: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   atlas: THREE.CanvasTexture;
-  /** The horizon glow for a city (its palette's sky horizon colour). */
-  setCity(skyHorizonHex: number): void;
+  /** Switches the cab sky between night-city and quiet deep-navy Museum Gallery dome (0 new programs). */
+  setMuseumGallery(on: boolean, skyHorizonHex: number): void;
   /** Turns the sky to city bearings against the cab's yaw (the rig's yaw about +y). */
   setYaw(rigYaw: number): void;
   /** The clocks: the ribbon's drift and the twinkles (still, and no twinkle, under Reduce Motion). */
@@ -308,9 +343,25 @@ export function buildCabSky(makeCanvas: (w: number, h: number) => HTMLCanvasElem
     stars,
     art,
     atlas,
-    setCity(skyHorizonHex) {
-      const s = skyStops(skyHorizonHex);
-      (domeMat.uniforms.uHorizon.value as THREE.Color).setHex(s.horizon);
+    setMuseumGallery(on, skyHorizonHex) {
+      if (!on) {
+        const s = skyStops(skyHorizonHex);
+        (domeMat.uniforms.uHorizon.value as THREE.Color).setHex(s.horizon);
+        (domeMat.uniforms.uMid.value as THREE.Color).setHex(s.mid);
+        (domeMat.uniforms.uZenith.value as THREE.Color).setHex(s.zenith);
+        (domeMat.uniforms.uRibbonColor.value as THREE.Color).setHex(RIBBON.color);
+        setMuseumDefine(domeMat, false);
+        stars.visible = true;
+        art.visible = true;
+        return;
+      }
+      (domeMat.uniforms.uHorizon.value as THREE.Color).setHex(MUSEUM_GALLERY_SKY.stoneHex);
+      (domeMat.uniforms.uMid.value as THREE.Color).setHex(MUSEUM_GALLERY_SKY.vaultHex);
+      (domeMat.uniforms.uZenith.value as THREE.Color).setHex(MUSEUM_GALLERY_SKY.zenithHex);
+      (domeMat.uniforms.uRibbonColor.value as THREE.Color).setHex(MUSEUM_GALLERY_SKY.lampHex);
+      setMuseumDefine(domeMat, true);
+      stars.visible = false;
+      art.visible = false;
     },
     setYaw(rigYaw) {
       group.rotation.set(0, -rigYaw, 0);

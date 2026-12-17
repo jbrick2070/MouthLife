@@ -73,6 +73,8 @@ export interface CabSound {
   setSfxVolume(v: number): void;
   getPrefs(): AudioPrefs;
   getDebugInfo(): Record<string, unknown>;
+  pumpSequencer?(): void;
+  resumeIfNeeded?(): void;
 }
 
 /**
@@ -97,12 +99,17 @@ export function questAudioStorage(base: StorageLike | null = pageStorage()): Sto
   };
 }
 
-/** Builds the Quest page's single SoundEngine: synth-only, Quest-prefixed storage, XR hidden-doc safe. */
+/** Builds the Quest page's single SoundEngine: synth-only, Quest-prefixed storage, XR-pumped sequencer. */
 export function createQuestSoundEngine(baseStorage: StorageLike | null = pageStorage()): SoundEngine {
   const engine = new SoundEngine(questAudioStorage(baseStorage), {
     disableRecordings: true,
     ignoreDocumentHidden: true,
     masterGain: QUEST_AUDIO_DEFAULTS.masterGain,
+    latencyHint: 'playback',
+    reverbDurationSec: 0.8,
+    sequencerLookaheadSec: 0.3,
+    externalSequencerPump: true,
+    boldSealChime: true,
   });
   // Keep audio gated silent until a live XR run begins.
   engine.setAppBackgrounded(true);
@@ -243,6 +250,18 @@ export class CabAudioController {
       this.sound.setPaused(false);
       this.sound.setAppBackgrounded(false);
     }
+  }
+
+  /** Pumps the sequencer from the unthrottled XR render loop while live (eliminates background setInterval throttling). */
+  pumpFrame(): void {
+    if (!this.live) return;
+    this.sound.pumpSequencer?.();
+  }
+
+  /** Recovers a transiently suspended AudioContext on user gesture / XR visibility return while live. */
+  resumeIfNeeded(): void {
+    if (!this.live) return;
+    this.sound.resumeIfNeeded?.();
   }
 
   /** Detaches all event subscriptions from the previous city bus. */

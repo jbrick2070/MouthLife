@@ -107,7 +107,8 @@ export class DashPanel {
 
   /** Paints a model and gauges onto the canvases where they changed, shown or not (the prewarm paints before the first show). */
   paint(model: PanelModel, gauges: GaugeModel): void {
-    const key = JSON.stringify([model.goal, model.segments.map((s) => [Math.round(s.fill * 100), s.sealed, s.here, s.width.toFixed(3)])]);
+    const accent = model.accent ?? 'default';
+    const key = JSON.stringify([model.goal, accent, model.segments.map((s) => [Math.round(s.fill * 100), s.sealed, s.here, s.width.toFixed(3)])]);
     if (key !== this.drawnKey) {
       this.drawnKey = key;
       this.drawText(model);
@@ -129,7 +130,7 @@ export class DashPanel {
   private drawText(model: PanelModel): void {
     const g = this.text.g;
     g.clearRect(0, 0, DASH.px, DASH.py);
-    drawCard(g, DASH.px, DASH.py);
+    drawCard(g, DASH.px, DASH.py, model.accent);
     drawZoneBar(g, model.segments, BAR);
     this.fit = fitDashText(panelText(model.goal), TEXT.w, (text, px) => {
       g.font = `600 ${px}px ${PANEL_FONT}`;

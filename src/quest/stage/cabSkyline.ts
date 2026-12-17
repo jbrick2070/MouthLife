@@ -13,6 +13,9 @@
 // drawing, checks every vertex count against the backdrop's meshes, and takes each mesh's material.
 // If the counts ever disagree (the shared backdrop changed), building throws rather than guess.
 //
+// All of it but the district skies is drawn in one call (skylineBatch.ts); the meshes built here stay in
+// the group, not drawn, as the handles for each block's and light's place, district and dial.
+//
 // Each block keeps its authored district (the backdrop's own skylineDistrictIndex of the drawing's x),
 // whatever its new place, and landmarks stay on their side: the drawing is only scaled about the
 // board's middle, so Toronto's tower still stands north, a little west of centre.
@@ -35,6 +38,7 @@ import {
 } from '../../config/citySkylineGeometry';
 import type { CitySkylineBackdrop } from '../../engine/render/CitySkylineBackdrop';
 import type { WorldCartridge } from '../../engine/types';
+import { buildSkylineBatch, type SkylineBatch, type SkylinePart } from './skylineBatch';
 
 /** The cab skyline's scale against the flat drawing. */
 export const CAB_SKYLINE_SCALE = 3;
@@ -50,10 +54,11 @@ export const CAB_SKYLINE_PLACE = {
   /** Every block is at least this deep; later paint stands further forward, by `orderStep` an order. */
   minDepth: 1.5,
   orderStep: 0.03,
-  /** A light sits this far in front of the block it is painted on. */
-  lightLift: 0.03,
-  /** Roadside props stand at their anchors, upright, at the drawing's own size, this deep. */
+  /** How far a light with nothing painted over it stands out from its block: never a whole order, so a streetcar's windows do not share a depth with a block it slides past. */
+  lightStep: 0.018,
+  /** Roadside props stand at their anchors, upright, at the drawing's own size, this deep, each later piece of paint this much further forward. */
   propDepth: 0.12,
+  propOrderStep: 0.005,
 } as const;
 
 /**
@@ -192,6 +197,92 @@ function addBlock(
   }
 }
 
+type PieceBox = ReturnType<typeof piecesBox>;
+
+/** A district's sky: a light shaded from its foot to its top, standing still (drawn in the cab by skyGlow.ts, as light on the dome). */
+const isDistrictSky = (p: SkylinePiece) => p.light && p.topColor !== null && p.group === 0;
+
+/** The part of a convex polygon on the left of the line a-b. */
+function clipLeft(poly: Array<[number, number]>, ax: number, ay: number, bx: number, by: number): Array<[number, number]> {
+  const side = (p: [number, number]) => (bx - ax) * (p[1] - ay) - (by - ay) * (p[0] - ax);
+  const out: Array<[number, number]> = [];
+  poly.forEach((p, i) => {
+    const q = poly[(i + 1) % poly.length];
+    const sp = side(p);
+    const sq = side(q);
+    if (sp >= 0) out.push(p);
+    if (sp >= 0 !== sq >= 0) {
+      const t = sp / (sp - sq);
+      out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+    }
+  });
+  return out;
+}
+
+function signedArea(poly: Array<[number, number]>): number {
+  return poly.reduce((sum, p, i) => {
+    const q = poly[(i + 1) % poly.length];
+    return sum + (p[0] * q[1] - q[0] * p[1]) / 2;
+  }, 0);
+}
+
+/** A piece's triangle (counter-clockwise), from its first corner's index in `tris`. */
+function cornersOf(piece: SkylinePiece, t: number): Array<[number, number]> {
+  const c = [0, 2, 4].map((k): [number, number] => [piece.tris[t + k], piece.tris[t + k + 1]]);
+  return signedArea(c) < 0 ? c.reverse() : c;
+}
+
+/** Whether two pieces of the drawing cover some of the same paint (touching edges do not count). */
+function piecesOverlap(p: SkylinePiece, pb: PieceBox, q: SkylinePiece, qb: PieceBox): boolean {
+  if (pb.minX >= qb.maxX || qb.minX >= pb.maxX || pb.minY >= qb.maxY || qb.minY >= pb.maxY) return false;
+  for (let i = 0; i < p.tris.length; i += 6) {
+    const a = cornersOf(p, i);
+    for (let j = 0; j < q.tris.length; j += 6) {
+      const b = cornersOf(q, j);
+      let cut = a;
+      for (let k = 0; k < 3 && cut.length > 2; k++) cut = clipLeft(cut, ...b[k], ...b[(k + 1) % 3]);
+      if (cut.length > 2 && signedArea(cut) > 1e-4) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Where each light stands (its z, by its index in `pieces`). A light must never share a depth with what is
+ * painted under or over it: the two would flicker through each other as the head moves. So it stands in
+ * front of its host block's face, of any earlier paint of that row it covers and of the lights under it,
+ * and behind the first later block that covers it, the lights between the two sharing the room evenly.
+ * With nothing over it, a light stands one `lightStep` out.
+ */
+export function lightDepths(
+  pieces: readonly SkylinePiece[],
+  boxes: readonly PieceBox[],
+  hostOrderOf: (index: number) => number,
+  frontOf: (order: number) => number,
+  sameRow: (a: number, b: number) => boolean,
+): Map<number, number> {
+  const lights = pieces.map((_p, i) => i).filter((i) => pieces[i].light && !isDistrictSky(pieces[i]));
+  const under = new Map<number, number[]>(lights.map((i) => [i, lights.filter((j) => j < i && piecesOverlap(pieces[j], boxes[j], pieces[i], boxes[i]))]));
+  // The longest run of lights painted one over another on top of each light.
+  const above = new Map<number, number>(lights.map((i) => [i, 0]));
+  for (const i of [...lights].reverse()) for (const j of under.get(i)!) above.set(j, Math.max(above.get(j)!, above.get(i)! + 1));
+  const z = new Map<number, number>();
+  for (const i of lights) {
+    const host = hostOrderOf(i);
+    let from = frontOf(host);
+    let to = Infinity;
+    pieces.forEach((q, j) => {
+      if (q.light || !sameRow(q.order, host) || q.order === host || frontOf(q.order) < from) return;
+      if (!piecesOverlap(q, boxes[j], pieces[i], boxes[i])) return;
+      if (j < i) from = Math.max(from, frontOf(q.order));
+      else to = Math.min(to, frontOf(q.order));
+    });
+    for (const j of under.get(i)!) if (z.get(j)! < to) from = Math.max(from, z.get(j)!);
+    z.set(i, from + Math.min(CAB_SKYLINE_PLACE.lightStep, (to - from) / (above.get(i)! + 2)));
+  }
+  return z;
+}
+
 /** The vertex count of a flat bucket the backdrop builds from these pieces. */
 const vertexCount = (pieces: SkylinePiece[]) => pieces.reduce((n, p) => n + p.tris.length / 2, 0);
 
@@ -236,6 +327,8 @@ export class CabSkyline {
   readonly roofs: SkylineRoof[] = [];
   private readonly moving: Array<{ motion: SkylineMotion; node: THREE.Group; rest: THREE.Vector3 }> = [];
   private readonly geometries: THREE.BufferGeometry[] = [];
+  /** What is drawn: every block and light in one mesh. Null for a city with no drawing. */
+  private batch: SkylineBatch | null = null;
 
   /**
    * Builds the cab skyline from the city's drawing, drawn with `backdrop`'s own materials. A city with
@@ -329,6 +422,8 @@ export class CabSkyline {
       return p.order;
     };
 
+    const lightZ = lightDepths(art.skyline, boxes, hostOrder, frontOf, (a, b) => rowOf(a).back === rowOf(b).back);
+
     // G3: each block's facade gradient, and the back row toward the horizon glow.
     const horizon = new THREE.Color(cartridge.palette.skyHorizonHex);
     const toneOf = (p: SkylinePiece): Tone => {
@@ -377,22 +472,21 @@ export class CabSkyline {
           const [rx, ry] = map(sum / Math.max(1, n), b.maxY);
           this.roofs.push({ x: rx, y: ry, z: (rowOf(p.order).back + frontOf(p.order)) / 2, district: districtOf(p.cx), order: p.order });
         }
-      } else if (p.topColor !== null && p.group === 0) {
-        // The district skies (drawn in the cab by skyGlow.ts, as light on the dome).
+      } else if (isDistrictSky(p)) {
         addFlat(bucket(k), p, map, P.skyZ, origin);
       } else {
-        const host = hostOrder(i);
-        addFlat(bucket(k), p, map, frontOf(host) + P.lightLift + (p.order - host) * 0.002, origin);
+        addFlat(bucket(k), p, map, lightZ.get(i)!, origin);
       }
     });
     // Props: upright at their anchors, at the drawing's own size (they are street furniture).
     anchors.forEach((anchor, ai) => {
       const district = skylineDistrictIndex(districts, anchor.x);
       const propMap = (x: number, y: number): [number, number] => [anchor.x + (anchor.mirrored ? -x : x), SKYLINE_PROP_PLACE.baseY + y];
-      const z0 = anchor.z;
+      const back = anchor.z - P.propDepth / 2;
       for (const p of art.prop) {
-        if (p.light) addFlat(bucket(`step:${district}:${skylinePropStep(ai)}`), p, propMap, z0 + P.propDepth / 2 + 0.01 + p.order * 0.001, zero);
-        else addBlock(bucket('base'), p, propMap, z0 - P.propDepth / 2, z0 + P.propDepth / 2 + p.order * 0.001, zero);
+        const front = anchor.z + P.propDepth / 2 + p.order * P.propOrderStep;
+        if (p.light) addFlat(bucket(`step:${district}:${skylinePropStep(ai)}`), p, propMap, front, zero);
+        else addBlock(bucket('base'), p, propMap, back, front, zero);
       }
     });
 
@@ -410,12 +504,15 @@ export class CabSkyline {
       parent.add(m);
       return m;
     };
+    const parts: SkylinePart[] = [];
     for (const k of order) {
       const m = mesh(k, this.group);
       if (!m) continue;
       const [kind, d, s] = k.split(':');
       if (kind === 'base') this.blocks.push({ mesh: m, district: -1 });
       else this.lights.push({ mesh: m, district: Number(d), step: kind === 'sky' ? -1 : Number(s), group: -1 });
+      // The district skies are light on the dome, drawn by skyGlow.ts.
+      if (kind !== 'sky') parts.push({ mesh: m, node: null });
     }
     art.motions.forEach((motion, g) => {
       const members = art.skyline.filter((p) => p.group === g + 1);
@@ -423,13 +520,27 @@ export class CabSkyline {
       const district = districtOf(members.reduce((sum, p) => sum + p.cx, 0) / members.length);
       const node = new THREE.Group();
       node.position.copy(rests[g]);
+      const moves = { group: node, rest: rests[g], maxSlide: motion.kind === 'slide' ? motion.args[0] * CAB_SKYLINE_SCALE : 0 };
       const b = mesh(`gbase:${g}`, node);
-      if (b) this.blocks.push({ mesh: b, district });
+      if (b) {
+        this.blocks.push({ mesh: b, district });
+        parts.push({ mesh: b, node: moves });
+      }
       const l = mesh(`glight:${g}`, node);
-      if (l) this.lights.push({ mesh: l, district, step: -1, group: g });
+      if (l) {
+        this.lights.push({ mesh: l, district, step: -1, group: g });
+        parts.push({ mesh: l, node: moves });
+      }
       this.group.add(node);
       this.moving.push({ motion, node, rest: rests[g] });
     });
+    this.batch = buildSkylineBatch(parts);
+    this.group.add(this.batch.mesh);
+  }
+
+  /** The block or light a ray met, by its own name, when what it hit is the skyline's one drawn mesh. */
+  partOf(object: THREE.Object3D, triangle: number): string | null {
+    return this.batch !== null && object === this.batch.mesh ? this.batch.partOf(triangle) : null;
   }
 
   /** Moves the groups that move, as the backdrop moves its own (the same motion helper and clock). */
@@ -439,11 +550,13 @@ export class CabSkyline {
       m.node.position.set(m.rest.x + state.dx * CAB_SKYLINE_SCALE, m.rest.y, m.rest.z);
       m.node.rotation.set(0, 0, state.angleRad);
     }
+    this.batch?.update();
   }
 
   /** Disposes the cab's own geometry (the materials are the backdrop's, disposed with it). */
   dispose(): void {
     for (const g of this.geometries) g.dispose();
+    this.batch?.dispose();
     this.group.removeFromParent();
     this.group.clear();
   }

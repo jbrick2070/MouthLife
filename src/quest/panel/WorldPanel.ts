@@ -145,7 +145,8 @@ export class WorldPanel {
 
   /** Paints a model onto the texture if it differs from what is there, shown or not (the prewarm paints before the first show). */
   paint(model: PanelModel): void {
-    const key = JSON.stringify([model.goal, model.segments.map((s) => [Math.round(s.fill * 100), s.sealed, s.here, s.width.toFixed(3)])]);
+    const accent = model.accent ?? 'default';
+    const key = JSON.stringify([model.goal, accent, model.segments.map((s) => [Math.round(s.fill * 100), s.sealed, s.here, s.width.toFixed(3)])]);
     if (key === this.drawnKey) return;
     this.drawnKey = key;
     this.draw(model);
@@ -155,7 +156,7 @@ export class WorldPanel {
   private draw(model: PanelModel): void {
     const g = this.g;
     g.clearRect(0, 0, PANEL.px, PANEL.py);
-    drawCard(g, PANEL.px, PANEL.py);
+    drawCard(g, PANEL.px, PANEL.py, model.accent);
     drawZoneBar(g, model.segments, BAR);
     // The goal line, fitted to the card (shrunk, then on two lines; never cut).
     this.fit = fitGoalText(panelText(model.goal), TEXT.w, (text, px) => {
@@ -184,13 +185,18 @@ export class WorldPanel {
 }
 
 
-/** The card behind a panel: deep night blue, a soft rim. */
-export function drawCard(g: CanvasRenderingContext2D, w: number, h: number): void {
+/** The card behind a panel: deep night blue, a soft rim (or bright gold/zip accent when celebrating or prompting). */
+export function drawCard(g: CanvasRenderingContext2D, w: number, h: number, accent: 'default' | 'gold' | 'zip' = 'default'): void {
   roundRect(g, 4, 4, w - 8, h - 8, 28);
-  g.fillStyle = 'rgba(8, 20, 38, 0.92)';
+  g.fillStyle = accent === 'gold' ? 'rgba(28, 24, 10, 0.94)' : 'rgba(8, 20, 38, 0.92)';
   g.fill();
-  g.lineWidth = 4;
-  g.strokeStyle = 'rgba(125, 211, 252, 0.55)';
+  g.lineWidth = accent === 'default' ? 4 : 8;
+  g.strokeStyle =
+    accent === 'gold'
+      ? 'rgba(250, 204, 21, 0.95)'
+      : accent === 'zip'
+        ? 'rgba(94, 234, 212, 0.92)'
+        : 'rgba(125, 211, 252, 0.55)';
   g.stroke();
 }
 

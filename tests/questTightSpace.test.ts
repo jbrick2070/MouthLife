@@ -6,6 +6,7 @@ import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { WorldSession } from '../src/engine/sim/WorldSession';
 import type { AABB2D } from '../src/engine/types';
 import { CabLamps, capLook, LAMP_COLORS, LAMP_ORDER } from '../src/quest/cockpit/cabLamps';
+import { solidCabWalls } from '../src/quest/cockpit/cabWalls';
 import {
   findNarrowPassages,
   PROBE_DIAMETER,
@@ -14,7 +15,6 @@ import {
   TIGHT_FREE_WIDTH_MAX,
   TIGHT_MIN_OVERLAP,
   TightSpaceDetector,
-  tightSpaceWalls,
 } from '../src/quest/cockpit/tightSpace';
 import { CAB_RAMP_DOWN_SEC, CAB_RAMP_UP_SEC, CAB_SPEED_MPS, SpeedCapRamp } from '../src/quest/input/mapping';
 import { QuestInput, XR_BUTTON, type PadLike } from '../src/quest/input/QuestInput';
@@ -68,7 +68,7 @@ describe('Q3c.3 TightSpaceDetector geometry and hysteresis', () => {
       ...FUTURE_CITY,
       wallBoxes: [{ minX: 15, maxX: 25, minZ: 7.2, maxZ: 9.2 }],
     };
-    const gumPassages = findNarrowPassages(tightSpaceWalls(withGum));
+    const gumPassages = findNarrowPassages(solidCabWalls(withGum));
     expect(gumPassages.some((p) => p.walkable && Math.abs(p.minZ - 5.0) < 1e-6 && Math.abs(p.maxZ - 7.2) < 1e-6)).toBe(true);
   });
 

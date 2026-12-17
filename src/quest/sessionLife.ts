@@ -99,7 +99,12 @@ export class SessionLife {
 
   /** True when the run must be parked (no sim steps, held input cleared). */
   get isPaused(): boolean {
-    return this.starting || this.exited || this.awaitingPose || (this.presenting && this.visibility !== 'visible') || this.isControllerMissing;
+    return this.isAway || this.isControllerMissing;
+  }
+
+  /** True when nobody can be watching: no session ready, no pose, or the headset off or in its menu. */
+  get isAway(): boolean {
+    return this.starting || this.exited || this.awaitingPose || (this.presenting && this.visibility !== 'visible');
   }
 
   /** True while a session runs with no usable controller (the run is paused for it). */

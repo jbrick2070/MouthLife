@@ -119,8 +119,9 @@ export const SCRUB_FLECK_INTERVAL_SEC = 1 / SCRUB_FLECK_MAX_PER_SEC;
 
 /** Pure tip displacement model (mirrors TUFT_FEEDBACK_VERT_PATCH in closeUp.ts for exact verification). */
 export const TUFT_FLEX_LIMIT = 0.22;
-export const TUFT_BUZZ_HZ = 30;
-export const TUFT_BUZZ_AMP = 0.014;
+/** 18 Hz is an exact divisor of both 72 Hz and 90 Hz Quest refresh rates (eliminating 30 Hz strobe aliasing). */
+export const TUFT_BUZZ_HZ = 18;
+export const TUFT_BUZZ_AMP = 0.009;
 export const TUFT_LOAD_FLEX = 0.14;
 export const TUFT_BITE_FLEX = 0.11;
 export const TUFT_SPLAY_SCALE = 0.48;

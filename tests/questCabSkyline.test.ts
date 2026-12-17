@@ -161,6 +161,71 @@ describe('cab skyline', () => {
   });
 });
 
+// Two painted surfaces at (almost) one depth flicker through each other as the head moves, and differently
+// in each eye. The skyline is many flat layers of paint, so every pair that covers the same spot must stand
+// apart: far enough for a 24-bit depth buffer with a 5 cm near plane, out to the skyline's far ends.
+describe('cab skyline layers never share a depth', () => {
+  interface Face {
+    corners: [number, number][];
+    z: number;
+    mesh: string;
+    color: [number, number, number];
+  }
+  const area = (p: [number, number][]) => p.reduce((sum, a, i) => sum + (a[0] * p[(i + 1) % p.length][1] - p[(i + 1) % p.length][0] * a[1]) / 2, 0);
+  /** The covered area two triangles share (the first cut by each side of the second). */
+  const shared = (a: Face, b: Face): number => {
+    let poly = a.corners;
+    for (let k = 0; k < 3 && poly.length > 2; k++) {
+      const [ax, ay] = b.corners[k];
+      const [bx, by] = b.corners[(k + 1) % 3];
+      const side = (p: [number, number]) => (bx - ax) * (p[1] - ay) - (by - ay) * (p[0] - ax);
+      poly = poly.flatMap((p, i) => {
+        const q = poly[(i + 1) % poly.length];
+        const [sp, sq] = [side(p), side(q)];
+        const kept: [number, number][] = sp >= 0 ? [p] : [];
+        if (sp >= 0 !== sq >= 0) kept.push([p[0] + ((q[0] - p[0]) * sp) / (sp - sq), p[1] + ((q[1] - p[1]) * sp) / (sp - sq)]);
+        return kept;
+      });
+    }
+    return poly.length > 2 ? area(poly) : 0;
+  };
+  /** Every triangle facing the board, with its depth and colour. */
+  const facesOf = (sky: CabSkyline): Face[] => {
+    const faces: Face[] = [];
+    for (const { mesh } of [...sky.blocks, ...sky.lights.filter((l) => l.step >= 0 || l.group >= 0)]) {
+      mesh.updateWorldMatrix(true, false);
+      const pos = mesh.geometry.getAttribute('position');
+      const col = mesh.geometry.getAttribute('color');
+      for (let i = 0; i < pos.count; i += 3) {
+        const v = [0, 1, 2].map((k) => new THREE.Vector3().fromBufferAttribute(pos, i + k).applyMatrix4(mesh.matrixWorld));
+        if (Math.max(...v.map((p) => p.z)) - Math.min(...v.map((p) => p.z)) > 1e-5) continue;
+        const corners = v.map((p): [number, number] => [p.x, p.y]);
+        if (area(corners) < 0) corners.reverse();
+        if (area(corners) > 1e-4) faces.push({ corners, z: v[0].z, mesh: mesh.name, color: [col.getX(i), col.getY(i), col.getZ(i)] });
+      }
+    }
+    return faces;
+  };
+  for (const c of CITIES) {
+    it(c.id, () => {
+      const faces = facesOf(new CabSkyline(c, new CitySkylineBackdrop(c)));
+      expect(faces.length).toBeGreaterThan(100);
+      const tooClose: string[] = [];
+      for (let i = 0; i < faces.length; i++) {
+        for (let j = i + 1; j < faces.length; j++) {
+          const [a, b] = [faces[i], faces[j]];
+          // The skyline stands 10 to 150 units off; the street's props are within the board.
+          const need = a.z > 0 ? 0.0049 : 0.0149;
+          if (Math.abs(a.z - b.z) >= need) continue;
+          if (a.mesh === b.mesh && a.color.every((v, k) => Math.abs(v - b.color[k]) < 0.004)) continue;
+          if (shared(a, b) > 1e-3) tooClose.push(`${a.mesh} at ${a.z.toFixed(4)} and ${b.mesh} at ${b.z.toFixed(4)}`);
+        }
+      }
+      expect(tooClose).toEqual([]);
+    });
+  }
+});
+
 describe('G3 cab skyline depth', () => {
   it('shades each block from its foot to its top, and lerps the back row toward the horizon', () => {
     const horizon = new THREE.Color(0.2, 0.4, 0.9);

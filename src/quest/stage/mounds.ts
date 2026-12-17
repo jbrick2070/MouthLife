@@ -309,7 +309,7 @@ export class PlaqueMounds {
   private readonly sitePool: MoundSite[] = [];
   private readonly pops: { cell: number; x: number; z: number }[] = [];
   private readonly popPool: { cell: number; x: number; z: number }[] = [];
-  private readonly dummy = new THREE.Object3D();
+  private readonly placer = new THREE.Object3D();
   /** Scratch for each mound's size and look (update() writes them for every mound; nothing new per mound). */
   private readonly size = { radius: 0, height: 0 };
   private readonly lookNow = { fade: 0, scale: 0 };
@@ -415,11 +415,11 @@ export class PlaqueMounds {
       // G3.4: far mounds sink (radius and height times the fade) instead of dissolving.
       const k = lk.scale * fade * scale;
       const shape = moundShape(s.cell, this.shapeNow);
-      this.dummy.position.set(s.x, f.terrainY(s.x, s.z) - 0.01 * scale, s.z);
-      this.dummy.rotation.set(0, (s.cell % 7) * 0.9, 0);
-      this.dummy.scale.set(size.radius * k * shape.squash, size.height * k * shape.height, size.radius * k);
-      this.dummy.updateMatrix();
-      this.mesh.setMatrixAt(i, this.dummy.matrix);
+      this.placer.position.set(s.x, f.terrainY(s.x, s.z) - 0.01 * scale, s.z);
+      this.placer.rotation.set(0, (s.cell % 7) * 0.9, 0);
+      this.placer.scale.set(size.radius * k * shape.squash, size.height * k * shape.height, size.radius * k);
+      this.placer.updateMatrix();
+      this.mesh.setMatrixAt(i, this.placer.matrix);
       // The film's own grain averages 0.95 of its albedo (0.78 + 0.34 x mean noise); each lump varies about it.
       look[i * 3] = s.density;
       look[i * 3 + 1] = fade;

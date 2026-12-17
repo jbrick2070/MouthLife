@@ -1,0 +1,562 @@
+// Pure state & view models for the Quest VR Victory screen (full mobile Mission Report parity),
+// in-VR Settings card, release-gated input guard, and smooth city transitions.
+// No DOM, no three.js, no WebXR — fully unit-testable in vitest.
+
+import { getWorldDentalLesson } from '../../config/dentalChart';
+import { HOST_CITIES, getHistoryNoteById } from '../../config/hostsAndHistory';
+import { molarFinishForGrade, type MolarFinish } from '../../config/cityFinale';
+import type { MouthLifeSaveV2 } from '../../engine/types';
+import { cityThemeForWorld } from '../finale/cityThemes';
+import { QUEST_CAMPAIGN_WORLD_IDS, type QuestMissionReport } from '../run';
+import { speedPrefLabel, turnModeLabel, type QuestComfortPrefs } from '../comfortPrefs';
+
+export interface CitySummary {
+  readonly id: string;
+  readonly label: string;
+}
+
+export type VictoryButtonId = 'primary' | 'secondary' | 'finale' | 'cities' | 'view';
+
+export type VictoryAction =
+  | { kind: 'city'; cityId: string }
+  | { kind: 'replay' }
+  | { kind: 'watchFinale'; ending: boolean }
+  | { kind: 'openCities' }
+  | { kind: 'toggleView' };
+
+export interface VictoryButtonSpec {
+  id: VictoryButtonId;
+  label: string;
+  hint: string;
+  primary: boolean;
+  action: VictoryAction;
+}
+
+export interface ScorePillarSpec {
+  readonly id: 'restoration' | 'technique' | 'ecology' | 'partime';
+  readonly label: string;
+  readonly value: number;
+  readonly accent: string;
+}
+
+export interface VictoryLessonSpec {
+  readonly kind: 'note' | 'pearl';
+  readonly badge: string;
+  readonly title: string;
+  readonly meta: string;
+  readonly body: string;
+}
+
+export interface VictoryViewModel {
+  title: string;
+  subtitle: string;
+  heroBadge: string;
+  hostCityLabel: string | null;
+  themeAccent: string;
+  themeSecondary: string;
+  themeTagline: string;
+  won: boolean;
+  campaignMastered: boolean;
+  gradeLabel: string;
+  starCount: number;
+  totalScore: number;
+  scoreText: string;
+  cleanText: string;
+  timeText: string;
+  ionsText: string;
+  pillars: ScorePillarSpec[];
+  lesson: VictoryLessonSpec;
+  sparkleSummary: string | null;
+  newBest: boolean;
+  upgradesText: string | null;
+  buttons: VictoryButtonSpec[];
+}
+
+export type SettingsRowId = 'cities' | 'look' | 'turn' | 'speed' | 'sound' | 'haptics' | 'resume';
+
+export interface SettingsRowSpec {
+  id: SettingsRowId;
+  label: string;
+  value: string;
+  primary?: boolean;
+}
+
+export interface CityPickerItem {
+  readonly id: string;
+  readonly slotLabel: string;
+  readonly label: string;
+  readonly shortCity: string;
+  readonly tagline: string;
+  readonly accentCss: string;
+  readonly secondaryCss: string;
+  readonly finish: MolarFinish | 'rescue';
+  readonly statusText: string;
+  readonly isCurrent: boolean;
+}
+
+/** Delay (seconds) after the final zone seals before the finale/Victory opens so the seal celebration lands first. */
+export const VICTORY_SHOW_DELAY_SEC = 1.8;
+/** Minimum seconds after the Victory card appears before any button press can confirm (prevents accidental skips). */
+export const VICTORY_ARM_SEC = 1.0;
+/** Animated score count-up duration (seconds; instant under Reduce Motion). */
+export const REPORT_COUNTUP_SEC = 1.6;
+/** Smooth fade half-duration (seconds) when transitioning to the next city or replaying in VR. */
+export const CITY_TRANSITION_FADE_SEC = 0.35;
+
+export function formatRunTime(elapsedSec: number): string {
+  const s = Math.max(0, Math.round(elapsedSec));
+  const mins = Math.floor(s / 60);
+  const secs = s % 60;
+  return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+}
+
+/** Ease-out cubic score reveal multiplier (0..1); returns 1 immediately under Reduce Motion. */
+export function reportCountUp(elapsedSec: number, reducedMotion: boolean): number {
+  if (reducedMotion || elapsedSec >= REPORT_COUNTUP_SEC) return 1;
+  const u = Math.max(0, Math.min(1, elapsedSec / REPORT_COUNTUP_SEC));
+  return 1 - Math.pow(1 - u, 3);
+}
+
+export function gradeDisplay(
+  grade: QuestMissionReport['breakdown']['grade'],
+  won: boolean,
+  mode: QuestMissionReport['mode'],
+): { label: string; stars: number } {
+  if (mode === 'PULP_RESCUE' && !won) {
+    return { label: 'Stabilized', stars: 3 };
+  }
+  switch (grade) {
+    case 'FLUORAPATITE_GOLD':
+      return { label: 'Fluoride Gold', stars: 5 };
+    case 'S':
+      return { label: 'Grade S', stars: 5 };
+    case 'A':
+      return { label: 'Grade A', stars: 4 };
+    case 'B':
+      return { label: 'Grade B', stars: 3 };
+    default:
+      return { label: 'Grade C', stars: 2 };
+  }
+}
+
+/**
+ * Builds the full Quest VR Victory view model (matching mobile MissionReportOverlay's hero,
+ * 4 score pillars, Field Note / Dental Pearl, Starlight Sparkle summary, and Watch Finale option)
+ * from a real `QuestMissionReport` and the actual `availableCities` list.
+ */
+export function buildVictoryViewModel(
+  report: QuestMissionReport,
+  currentCity: CitySummary,
+  availableCities: readonly CitySummary[],
+  inCab: boolean,
+  allowViewToggle: boolean,
+  finishes?: readonly MolarFinish[],
+  canWatchFinale = false,
+): VictoryViewModel {
+  const { breakdown, mode, won } = report;
+  const g = gradeDisplay(breakdown.grade, won, mode);
+  // What was saved: a rescue pays its own reward, not the run's (run.ts), as the flat report says.
+  const totalIons = mode === 'PULP_RESCUE' ? report.bonusRescueIons : breakdown.ionsEarned;
+  const nextCity = report.nextWorldId ? availableCities.find((c) => c.id === report.nextWorldId) ?? null : null;
+  const pulpCity = availableCities.find((c) => c.id === 'pulp_rescue') ?? null;
+  const firstCity = availableCities[0] ?? null;
+
+  const host = HOST_CITIES.find((h) => h.worldId === report.worldId) ?? null;
+  const rawHostLabel = host ? `${host.city}, ${host.country}` : null;
+  const theme = cityThemeForWorld(report.worldId);
+  const hostCityLabel = rawHostLabel && rawHostLabel.length > 36 ? theme.shortCity : rawHostLabel;
+
+  let title: string;
+  let subtitle: string;
+  let heroBadge: string;
+  if (mode === 'PULP_RESCUE') {
+    if (won) {
+      title = 'Pulp Rescued!';
+      subtitle = 'Tooth saved — enamel restored and pulp protected!';
+      heroBadge = '✓ PULP PROTECTED';
+    } else {
+      title = 'Pulp Stabilized!';
+      subtitle = 'Calcium hydroxide shielded the tooth at 50%.';
+      heroBadge = 'SAFE PATCH APPLIED';
+    }
+  } else if (report.campaignMastered && !nextCity) {
+    title = 'All 5 Cities Cleared!';
+    subtitle = `${currentCity.label} is clean — Smooth Bask is back everywhere!`;
+    heroBadge = '✓ ALL 5 ARCHES RESTORED';
+  } else {
+    title = `${currentCity.label} Clear!`;
+    subtitle = 'All zones sealed — Smooth Bask is back!';
+    heroBadge = '✓ ARCH RESTORED';
+  }
+
+  const pillars: ScorePillarSpec[] = [
+    { id: 'restoration', label: 'Surface Restoration', value: Math.round(breakdown.restorationPts), accent: '#5eead4' },
+    { id: 'technique', label: 'Gentle Brushing & Combos', value: Math.round(breakdown.techniquePts), accent: '#38bdf8' },
+    {
+      id: 'ecology',
+      label: `Helper Germs (${breakdown.sitesRestored}/${breakdown.sitesTotal})`,
+      value: Math.round(breakdown.ecologyPts),
+      accent: '#34d399',
+    },
+    {
+      id: 'partime',
+      label: `Par Time (${formatRunTime(breakdown.elapsedSec)})`,
+      value: Math.round(breakdown.parTimePts),
+      accent: '#fbbf24',
+    },
+  ];
+
+  const dentalLesson = getWorldDentalLesson(report.worldId, mode);
+  const note = report.unlockedHistoryNoteId ? getHistoryNoteById(report.unlockedHistoryNoteId) : undefined;
+  const lesson: VictoryLessonSpec = note
+    ? {
+        kind: 'note',
+        badge: 'FIELD NOTE UNLOCKED',
+        title: note.title,
+        meta: `${note.yearLabel} • ${dentalLesson.focusTeethBadge}`,
+        body: note.enamelLesson,
+      }
+    : {
+        kind: 'pearl',
+        badge: 'DENTAL PEARL',
+        title: dentalLesson.headline,
+        meta: dentalLesson.focusTeethBadge,
+        body: dentalLesson.lesson,
+      };
+
+  let sparkleSummary: string | null = null;
+  if (finishes && finishes.length > 0) {
+    const earned = finishes.filter((f) => f !== 'empty').length;
+    const pristine = finishes.filter((f) => f === 'pristine').length;
+    if (earned > 0) {
+      sparkleSummary =
+        pristine > 0
+          ? `Starlight Sparkle: ${earned}/5 Cusps • ${pristine} Pristine`
+          : `Starlight Sparkle: ${earned}/5 Cusps Shining`;
+    }
+  }
+
+  const buttons: VictoryButtonSpec[] = [];
+  if (nextCity) {
+    buttons.push({
+      id: 'primary',
+      label: `Next: ${nextCity.label}`,
+      hint: 'A',
+      primary: true,
+      action: { kind: 'city', cityId: nextCity.id },
+    });
+    buttons.push({
+      id: 'secondary',
+      label: 'Replay',
+      hint: 'B',
+      primary: false,
+      action: { kind: 'replay' },
+    });
+  } else if (report.campaignMastered && pulpCity && pulpCity.id !== currentCity.id) {
+    buttons.push({
+      id: 'primary',
+      label: `Try: ${pulpCity.label}`,
+      hint: 'A',
+      primary: true,
+      action: { kind: 'city', cityId: pulpCity.id },
+    });
+    buttons.push({
+      id: 'secondary',
+      label: 'Replay',
+      hint: 'B',
+      primary: false,
+      action: { kind: 'replay' },
+    });
+  } else {
+    buttons.push({
+      id: 'primary',
+      label: 'Play Again',
+      hint: 'A',
+      primary: true,
+      action: { kind: 'replay' },
+    });
+    if (firstCity && firstCity.id !== currentCity.id) {
+      buttons.push({
+        id: 'secondary',
+        label: firstCity.label,
+        hint: 'B',
+        primary: false,
+        action: { kind: 'city', cityId: firstCity.id },
+      });
+    }
+  }
+
+  const isCampaignWin = mode === 'ARCADE' && won && QUEST_CAMPAIGN_WORLD_IDS.includes(report.worldId);
+  if (canWatchFinale && isCampaignWin) {
+    buttons.push({
+      id: 'finale',
+      label: report.campaignMastered ? 'Watch Ending' : 'Watch Finale',
+      hint: 'X',
+      primary: false,
+      action: { kind: 'watchFinale', ending: report.campaignMastered },
+    });
+  }
+
+  if (availableCities.length > 1) {
+    buttons.push({
+      id: 'cities',
+      label: 'All Cities',
+      hint: 'Trigger',
+      primary: false,
+      action: { kind: 'openCities' },
+    });
+  }
+
+  if (allowViewToggle) {
+    buttons.push({
+      id: 'view',
+      label: inCab ? 'Map Room' : 'Back to Cab',
+      hint: 'Y',
+      primary: false,
+      action: { kind: 'toggleView' },
+    });
+  }
+
+  const upgradesText =
+    report.unlockedUpgradeNames.length > 0
+      ? `New Lab Upgrade: ${report.unlockedUpgradeNames.slice(0, 3).join(', ')}`
+      : null;
+
+  return {
+    title,
+    subtitle,
+    heroBadge,
+    hostCityLabel,
+    themeAccent: theme.accentCss,
+    themeSecondary: theme.accentSecondaryCss,
+    themeTagline: theme.tagline,
+    won,
+    campaignMastered: report.campaignMastered,
+    gradeLabel: g.label,
+    starCount: g.stars,
+    totalScore: Math.round(breakdown.totalScore),
+    scoreText: Math.round(breakdown.totalScore).toLocaleString('en-US'),
+    cleanText: `${Math.round(breakdown.cleanlinessPct)}%`,
+    timeText: formatRunTime(breakdown.elapsedSec),
+    ionsText: `+${totalIons} F⁻`,
+    pillars,
+    lesson,
+    sparkleSummary,
+    newBest: report.newBest,
+    upgradesText,
+    buttons,
+  };
+}
+
+export function buildSettingsRows(
+  comfort: QuestComfortPrefs,
+  muted: boolean,
+  currentCityLabel = 'All Cities',
+  stageLookLabel?: string,
+): SettingsRowSpec[] {
+  const rows: SettingsRowSpec[] = [{ id: 'cities', label: 'Switch City', value: `${currentCityLabel} ▸` }];
+  if (stageLookLabel) {
+    rows.push({ id: 'look', label: 'City 1 Look', value: stageLookLabel });
+  }
+  rows.push(
+    { id: 'turn', label: 'Turning', value: turnModeLabel(comfort.turnMode) },
+    { id: 'speed', label: 'Speed', value: speedPrefLabel(comfort.speed) },
+    { id: 'sound', label: 'Sound', value: muted ? 'Off (Muted)' : 'On' },
+    { id: 'haptics', label: 'Haptics', value: comfort.haptics ? 'On' : 'Off' },
+    { id: 'resume', label: 'Resume', value: '', primary: true },
+  );
+  return rows;
+}
+
+/**
+ * Builds the in-VR All-Cities selector entries (all 5 campaign cities + Pulp Rescue) with each
+ * city's signature theme accent, tagline, current badge, and earned Starlight Sparkle finish.
+ */
+export function buildCityPickerItems(
+  availableCities: readonly CitySummary[],
+  save: MouthLifeSaveV2,
+  currentCityId: string | null,
+): CityPickerItem[] {
+  return availableCities.map((c) => {
+    const theme = cityThemeForWorld(c.id);
+    const campaignIdx = QUEST_CAMPAIGN_WORLD_IDS.indexOf(c.id);
+    const rec = save.worlds[c.id];
+    let finish: MolarFinish | 'rescue';
+    let statusText: string;
+    let slotLabel: string;
+    if (campaignIdx >= 0) {
+      slotLabel = `CITY ${campaignIdx + 1} • ${theme.shortCity.toUpperCase()}`;
+      finish = molarFinishForGrade(rec?.bestGrade, Boolean(rec?.completed));
+      if (finish === 'pristine') statusText = 'Pristine';
+      else if (finish === 'polished') statusText = 'Polished';
+      else if (finish === 'clean') statusText = '✓ Clean';
+      else statusText = 'Ready';
+    } else {
+      slotLabel = `BONUS • ${theme.shortCity.toUpperCase()}`;
+      finish = 'rescue';
+      statusText = rec?.completed ? '✓ Rescued' : 'Rescue Mode';
+    }
+    return {
+      id: c.id,
+      slotLabel,
+      label: c.label,
+      shortCity: theme.shortCity,
+      tagline: theme.tagline,
+      accentCss: theme.accentCss,
+      secondaryCss: theme.accentSecondaryCss,
+      finish,
+      statusText,
+      isCurrent: c.id === currentCityId,
+    };
+  });
+}
+
+export interface OverlayButtonLevels {
+  a: boolean;
+  b: boolean;
+  x?: boolean;
+  y: boolean;
+  trigger: boolean;
+  stickY: number;
+}
+
+export interface OverlayButtonPresses {
+  a: boolean;
+  b: boolean;
+  x: boolean;
+  y: boolean;
+  trigger: boolean;
+  navDir: -1 | 0 | 1;
+}
+
+/**
+ * Release-gated input guard for interactive Quest overlay cards (Victory and Settings):
+ * - Suppresses all confirmations for `armDurationSec` after opening (1.0 s for Victory).
+ * - Requires each button to have been observed RELEASED since opening before a fresh press counts,
+ *   so buttons still held from scrubbing/flossing when a level finishes can never accidentally confirm.
+ */
+export class OverlayInputGuard {
+  private elapsedSec = 0;
+  private armDurationSec = 0;
+  private released = { a: false, b: false, x: false, y: false, trigger: false };
+  private prev = { a: true, b: true, x: true, y: true, trigger: true };
+  private navArmed = false;
+
+  open(armDurationSec: number): void {
+    this.elapsedSec = 0;
+    this.armDurationSec = Math.max(0, armDurationSec);
+    this.released = { a: false, b: false, x: false, y: false, trigger: false };
+    this.prev = { a: true, b: true, x: true, y: true, trigger: true };
+    this.navArmed = false;
+  }
+
+  get isArmed(): boolean {
+    return this.elapsedSec >= this.armDurationSec - 1e-6;
+  }
+
+  /** 0..1 arming progress for visual feedback on the Victory buttons. */
+  get armProgress(): number {
+    if (this.armDurationSec <= 1e-6) return 1;
+    return Math.max(0, Math.min(1, this.elapsedSec / this.armDurationSec));
+  }
+
+  update(dt: number, levels: OverlayButtonLevels): OverlayButtonPresses {
+    this.elapsedSec += Math.max(0, dt);
+    const xDown = Boolean(levels.x);
+
+    // Track releases continuously from the moment the card opens.
+    if (!levels.a) this.released.a = true;
+    if (!levels.b) this.released.b = true;
+    if (!xDown) this.released.x = true;
+    if (!levels.y) this.released.y = true;
+    if (!levels.trigger) this.released.trigger = true;
+    if (Math.abs(levels.stickY) < 0.25) this.navArmed = true;
+
+    const armed = this.isArmed;
+    const out: OverlayButtonPresses = {
+      a: armed && this.released.a && levels.a && !this.prev.a,
+      b: armed && this.released.b && levels.b && !this.prev.b,
+      x: armed && this.released.x && xDown && !this.prev.x,
+      y: armed && this.released.y && levels.y && !this.prev.y,
+      trigger: armed && this.released.trigger && levels.trigger && !this.prev.trigger,
+      navDir: 0,
+    };
+
+    if (armed && this.navArmed && Math.abs(levels.stickY) >= 0.6) {
+      out.navDir = levels.stickY > 0 ? 1 : -1;
+      this.navArmed = false;
+    }
+
+    this.prev.a = levels.a;
+    this.prev.b = levels.b;
+    this.prev.x = xDown;
+    this.prev.y = levels.y;
+    this.prev.trigger = levels.trigger;
+    return out;
+  }
+}
+
+export type TransitionPhase = 'idle' | 'closing' | 'closed' | 'opening';
+
+/**
+ * Smooth comfort fade controller for switching cities or replaying inside VR:
+ * fades to black over CITY_TRANSITION_FADE_SEC, triggers mount on the first fully black frame,
+ * then fades back in over CITY_TRANSITION_FADE_SEC.
+ */
+export class CityTransition {
+  phase: TransitionPhase = 'idle';
+  level = 0;
+  private pendingCityId: string | null = null;
+  private closedShown = false;
+
+  get isActive(): boolean {
+    return this.phase !== 'idle';
+  }
+
+  start(cityId: string): boolean {
+    if (this.phase !== 'idle') return false;
+    this.pendingCityId = cityId;
+    this.phase = 'closing';
+    this.level = 0;
+    this.closedShown = false;
+    return true;
+  }
+
+  reset(): void {
+    this.phase = 'idle';
+    this.level = 0;
+    this.pendingCityId = null;
+    this.closedShown = false;
+  }
+
+  /** Advances one render frame. Returns the city ID to mount on the frame after a fully closed frame. */
+  frame(dt: number): string | null {
+    const step = Math.max(0, dt) / CITY_TRANSITION_FADE_SEC;
+    if (this.phase === 'closing') {
+      this.level = Math.min(1, this.level + step);
+      if (this.level >= 1) {
+        this.phase = 'closed';
+        this.closedShown = false;
+      }
+      return null;
+    }
+    if (this.phase === 'closed') {
+      if (!this.closedShown) {
+        this.closedShown = true;
+        return null;
+      }
+      const target = this.pendingCityId;
+      this.pendingCityId = null;
+      this.phase = 'opening';
+      return target;
+    }
+    if (this.phase === 'opening') {
+      this.level = Math.max(0, this.level - step);
+      if (this.level <= 0) {
+        this.phase = 'idle';
+      }
+      return null;
+    }
+    return null;
+  }
+}

@@ -33,7 +33,7 @@ import { DISCLOSE_DURATION_SEC, DISCLOSE_WAVE_RADIUS, RINSE_WAVE_DURATION_SEC } 
 import { WorldSession } from '../../engine/sim/WorldSession';
 import type { MouthLifeSaveV2, WorldCartridge } from '../../engine/types';
 import type { Box3Like, Vec3 } from '../rig';
-import { sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
+import { playableBounds, sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
 import { moundPopBurst, wireBursts } from './bursts';
 import { CabSkyline } from './cabSkyline';
 import { buildHorizonHaze, type HorizonHaze } from './horizonHaze';
@@ -42,11 +42,14 @@ import { beaconAnchors, buildSearchlights, type BeaconAnchor, type Searchlights 
 import { CabCloseUp, type CloseUpFrame } from './closeUp';
 import { PlaqueMounds, type MoundFrame, type MoundGrid } from './mounds';
 import { cockpitDepthCue } from './cockpitLook';
-import { applyGumPatch, setGumScale, type GumUniforms } from './gumShader';
-import { applyStreetPatch, setStreetLamp, setStreetScale, type StreetUniforms } from './streetShader';
+import { applyGumPatch, setGumMuseum, setGumScale, type GumUniforms } from './gumShader';
+import { buildMuseumArchStageGroup, supportsMuseumArch } from './museumArch';
+import { applyStreetPatch, setStreetLamp, setStreetMuseumArch, setStreetScale, type StreetUniforms } from './streetShader';
+import type { StageLook } from '../stageLook';
 import { depthCueFor, headlampFor, TABLE_DETAIL } from './tableLook';
 import { CELL_SIZE } from '../../config/gameConfig';
 import { matcapPixels, matcapTexture, paintTint } from '../cockpit/cabMaterials';
+import { buildMouthArch, buildWallTeeth, mouthKitNow, type MouthArch, type MouthKit } from './mouthModels';
 import { canDecodePropPictures, propAssetsNow, type PropAssetName, type PropAssets } from './propAssets';
 import { groundFromGrid, placeProps, type CityProps, type PropGround } from './propPlacement';
 import { GLINT_COLORS, propMatcapTexture, StreetProps, type PropFrame } from './streetProps';
@@ -58,6 +61,8 @@ export interface MountedCity {
   readonly bus: EventBus;
   readonly session: WorldSession;
   readonly mode: 'ARCADE' | 'PULP_RESCUE';
+  /** True when mounted with the sculpted anatomical Museum Arch builder (world_1 prototype). */
+  readonly museumMode: boolean;
   readonly enamel: EnamelBiophysicsMaterial;
   /** The stage group (board, gum, and the skyline inside it): always at identity. */
   readonly group: THREE.Group;
@@ -80,9 +85,11 @@ export interface MountedCity {
   readonly street: StreetUniforms;
   /** The gum walls patch's own uniforms on the gum bed's gingiva (gumShader.ts). */
   readonly gum: GumUniforms;
-  /** The board's drawn box (crowns, ridges, gum skirt), cartridge units. */
+  /** The board's drawn box (crowns, ridges, gum skirt / lower jaw & plinth), cartridge units. */
   readonly boardBox: Box3Like;
-  /** The skyline's drawn box, or null for a city with no drawing. */
+  /** Full stage bounds (equals boardBox in Classic; includes 86°-opened upper jaw in Museum). */
+  readonly stageBox: Box3Like;
+  /** The skyline's drawn box, or null for a city with no drawing (lower-teeth top in Museum). */
   readonly skylineBox: Box3Like | null;
   /** G3.2: the ground at the city's start (terrain and starting plaque), which the props are placed on. */
   readonly startGround: PropGround;
@@ -90,6 +97,10 @@ export interface MountedCity {
    * G3.2: the street props (streetProps.ts), cab only; null until the prop files are decoded (the first
    * city can mount before they are: QuestStage.attachProps() adds them to it then).
    */
+  /** The contact walls between crowns, drawn in the enamel (null with none, or in Museum Arch). */
+  ridges: THREE.Mesh | null;
+  /** The 3D teeth and gums, once their file has loaded. */
+  mouth: { arch: MouthArch; walls: THREE.BufferGeometry | null } | null;
   props: StreetProps | null;
   dispose(): void;
 }
@@ -112,6 +123,8 @@ export interface StageFrame {
   cabDetail?: number;
   /** G3.1: the cab's seat (cartridge units) and heading (sim convention), which the light pool follows. */
   seat?: { x: number; z: number; heading: number };
+  /** Active Floss Zip crossing gate mouth to mark with a tall teal beacon in CabCloseUp's existing column mesh. */
+  gateBeacon?: { readonly x: number; readonly z: number } | null;
 }
 
 /** What a frame did that the caller may want to know (the test hooks log it). */
@@ -177,10 +190,13 @@ export class QuestStage {
   streetDetail = true;
   /** The gum walls patch in the cab (a test toggle turns it off to compare pictures). */
   gumDetail = true;
+  /** Default stage look applied by mount() when no explicit look argument is passed. */
+  stageLook: StageLook = 'classic';
   /** Reused set of cells popped as crumbs this frame so overlapping mound+crumb cells emit one payoff. */
   private readonly poppedCrumbCells = new Set<number>();
   /** The view drawn now: the cab (true) or the table. */
   private cabView = false;
+  private lastSeatHeading = 0;
   private cullingOn = false;
   /** The view's metres per unit as last drawn (the props' near fade reads it). */
   private lastMetresPerUnit = 1;
@@ -256,13 +272,16 @@ export class QuestStage {
     this.cabView = cab;
     const city = this.mounted;
     if (city) {
+      const showCity = !city.museumMode;
       // The cab's solid skyline in place of the flat backdrop (whose update still drives the lights).
-      city.skyline.group.visible = !cab;
-      city.cabSkyline.group.visible = cab;
-      city.haze.mesh.visible = cab && city.haze.strips.length > 0;
-      city.skyGlow.mesh.visible = cab && city.skyGlow.mesh.geometry.hasAttribute('position');
-      city.searchlights.mesh.visible = cab;
-      city.props?.setCab(cab, this.lastMetresPerUnit);
+      city.skyline.group.visible = showCity && !cab;
+      city.cabSkyline.group.visible = showCity && cab;
+      city.haze.mesh.visible = showCity && cab && city.haze.strips.length > 0;
+      city.skyGlow.mesh.visible = showCity && cab && city.skyGlow.mesh.geometry.hasAttribute('position');
+      city.searchlights.mesh.visible = showCity && cab;
+      city.props?.setCab(showCity && cab, this.lastMetresPerUnit);
+      // At the table the near side of the arch would stand in front of the street.
+      if (city.mouth) city.mouth.arch.mesh.visible = cab;
     }
     this.setCulling(cab && culling);
   }
@@ -281,6 +300,7 @@ export class QuestStage {
    */
   setCulling(on: boolean): void {
     this.cullingOn = on;
+    this.mounted?.mouth?.arch.setCulling(on);
     this.mounted?.group.traverse((o) => {
       o.frustumCulled = on;
     });
@@ -291,11 +311,11 @@ export class QuestStage {
    * then is the last one disposed and replaced. If building throws, whatever was built is disposed,
    * the last city stays mounted and the error is passed on.
    */
-  mount(cartridge: WorldCartridge, save: MouthLifeSaveV2): MountedCity {
+  mount(cartridge: WorldCartridge, save: MouthLifeSaveV2, look: StageLook = this.stageLook): MountedCity {
     const owned: Array<{ dispose(): void }> = [];
     let city: MountedCity;
     try {
-      city = this.build(cartridge, save, owned);
+      city = this.build(cartridge, save, owned, look);
     } catch (err) {
       for (const o of owned.reverse()) o.dispose();
       throw err;
@@ -313,9 +333,11 @@ export class QuestStage {
     this.mounted = city;
     this.entities.arcadeEntitiesGroup.visible = true;
     // A city whose landmark has a picture to decode gets its props once it is decoded (the prewarm waits
-    // for it), so the landmark never draws unpainted first.
+    // for it), so the landmark never draws unpainted first. Museum Arch hides all city street props.
     const assets = propAssetsNow();
-    if (assets && !this.landmarkPicture(assets)) this.attachProps(assets);
+    if (!city.museumMode && assets && !this.landmarkPicture(assets)) this.attachProps(assets);
+    const kit = mouthKitNow();
+    if (kit) this.attachMouth(kit);
     this.setCabView(this.cabView, this.cullingOn || !this.cabView);
     return city;
   }
@@ -334,7 +356,7 @@ export class QuestStage {
    * props yet to build, no landmark, no picture bytes, or no decoder on this platform).
    */
   landmarkPicture(assets: PropAssets): PropAssetName | null {
-    if (!canDecodePropPictures || !this.mounted || this.mounted.props) return null;
+    if (!canDecodePropPictures || !this.mounted || this.mounted.museumMode || this.mounted.props) return null;
     const asset = this.placedProps()?.landmark?.asset;
     return asset && assets[asset].picture ? asset : null;
   }
@@ -346,7 +368,7 @@ export class QuestStage {
    */
   attachProps(assets: PropAssets, picture: ImageBitmap | null = null): StreetProps | null {
     const city = this.mounted;
-    if (!city || city.props) {
+    if (!city || city.museumMode || city.props) {
       picture?.close();
       return city?.props ?? null;
     }
@@ -372,10 +394,33 @@ export class QuestStage {
     return props;
   }
 
+  /**
+   * The mounted city's 3D teeth and gums: the arch round the board, and real crowns in place of the drawn
+   * contact blocks. Once per city; Museum Arch has its own teeth.
+   */
+  attachMouth(kit: MouthKit): void {
+    const city = this.mounted;
+    if (!city || city.museumMode || city.mouth) return;
+    const arch = buildMouthArch(city.cartridge, kit);
+    arch.mesh.userData[NO_SUN_SHADOW] = true;
+    const walls = buildWallTeeth(city.cartridge, kit);
+    // The drawn blocks keep their geometry (the board disposes it); only what is shown changes.
+    if (walls && city.ridges) city.ridges.geometry = walls;
+    city.group.add(arch.mesh);
+    city.mouth = { arch, walls };
+    this.setCabView(this.cabView, this.cullingOn || !this.cabView);
+  }
+
   /** Builds a city without showing it; everything disposable is pushed to `owned` as it is made. */
-  private build(cartridge: WorldCartridge, save: MouthLifeSaveV2, owned: Array<{ dispose(): void }>): MountedCity {
+  private build(
+    cartridge: WorldCartridge,
+    save: MouthLifeSaveV2,
+    owned: Array<{ dispose(): void }>,
+    look: StageLook,
+  ): MountedCity {
     const bus = new EventBus();
     const mode = modeFor(cartridge);
+    const museumMode = look === 'museum' && supportsMuseumArch(cartridge.id);
     const session = new WorldSession(bus);
     // The player's own save: equipped upgrades, Overdrive runs and supply beacons count, as on the web.
     session.loadCartridge(cartridge, save, mode);
@@ -397,17 +442,36 @@ export class QuestStage {
     enamel.setHighlightedTooth(null);
     // The cab's street detail, patched into this enamel's own shader source before its first compile.
     const street = applyStreetPatch(enamel.material);
+    street.uQuestSkyTop.value.setHex(cartridge.palette.skyTopHex);
+    street.uQuestSkyLow.value.setHex(cartridge.palette.skyHorizonHex);
+    setStreetMuseumArch(enamel.material, street, museumMode, playableBounds(cartridge));
 
-    const stage = buildCartridgeStageGroup(cartridge, enamel.material);
+    let stage: { group: THREE.Group; dispose: () => void; gingivaMaterials: THREE.ShaderMaterial[] };
+    let boardBox: Box3Like;
+    let stageBox: Box3Like;
+    let panelBox: Box3Like | null = null;
+    if (museumMode) {
+      const museumStage = buildMuseumArchStageGroup(cartridge, enamel.material);
+      stage = museumStage;
+      boardBox = plainBox(museumStage.boardBox);
+      stageBox = plainBox(museumStage.stageBox);
+      panelBox = plainBox(museumStage.panelBox);
+    } else {
+      stage = buildCartridgeStageGroup(cartridge, enamel.material);
+      boardBox = plainBox(new THREE.Box3().setFromObject(stage.group));
+      stageBox = boardBox;
+    }
     owned.push(stage);
+    // The contact walls: the board's second enamel mesh (CartridgeMeshBuilder), absent with no walls.
+    const ridges = museumMode ? null : ((stage.group.children.filter((o) => (o as THREE.Mesh).material === enamel.material)[1] as THREE.Mesh | undefined) ?? null);
     stage.group.name = `quest-city-${cartridge.id}`;
-    const boardBox = plainBox(new THREE.Box3().setFromObject(stage.group));
     const skyline = new CitySkylineBackdrop(cartridge);
     owned.push(skyline);
     // As SceneManager: the skyline is a far-off painted backdrop and must not cast sun shadows (none
     // are drawn yet; this keeps the flag right for when they are).
     skyline.group.userData[NO_SUN_SHADOW] = true;
     const skyBox = new THREE.Box3().setFromObject(skyline.group);
+    if (museumMode) skyline.group.visible = false;
     stage.group.add(skyline.group);
     const cabSkyline = new CabSkyline(cartridge, skyline);
     owned.push(cabSkyline);
@@ -418,17 +482,20 @@ export class QuestStage {
     const skyGlow = buildSkyGlow(cabSkyline);
     owned.push(skyGlow);
     skyGlow.mesh.userData[NO_SUN_SHADOW] = true;
+    if (museumMode) skyGlow.mesh.visible = false;
     stage.group.add(skyGlow.mesh);
     const haze = buildHorizonHaze(cabSkyline, cartridge.palette.skyHorizonHex);
     owned.push(haze);
     haze.mesh.userData[NO_SUN_SHADOW] = true;
     // The far haze before the beams and the cab's halos (all blended, none writing depth).
     haze.mesh.renderOrder = -0.5;
+    if (museumMode) haze.mesh.visible = false;
     stage.group.add(haze.mesh);
-    const beacons = beaconAnchors(cabSkyline, cartridge);
+    const beacons = museumMode ? [] : beaconAnchors(cabSkyline, cartridge);
     const searchlights = buildSearchlights(cartridge.worldWidth);
     owned.push(searchlights);
     searchlights.mesh.userData[NO_SUN_SHADOW] = true;
+    if (museumMode) searchlights.mesh.visible = false;
     stage.group.add(searchlights.mesh);
     // three.js builds an XR frame's culling frustum from both eyes' positions in world units but
     // their near planes in metres, which goes wrong under the rig's 30-60x scale and culls the whole
@@ -443,6 +510,7 @@ export class QuestStage {
     if (stage.gingivaMaterials.length !== 1) throw new Error(`QuestStage: the gum walls patch expects one gingiva material, the board has ${stage.gingivaMaterials.length}`);
     const gumMaterial = stage.gingivaMaterials[0];
     const gum = applyGumPatch(gumMaterial);
+    setGumMuseum(gumMaterial, museumMode);
 
     const materials = [enamel.material, ...stage.gingivaMaterials];
     for (const m of materials) {
@@ -455,13 +523,17 @@ export class QuestStage {
 
     const startGround = groundFromGrid((x, z) => sampleTerrainHeight(cartridge, x, z), session.grid, CELL_SIZE);
     const root = this.root;
-    const unwire = wireBursts(bus, this.entities, session);
+    const unwire = wireBursts(bus, this.entities, session, {
+      inCab: () => this.cabView,
+      heading: () => this.lastSeatHeading,
+    });
     owned.push({ dispose: unwire });
     return {
       cartridge,
       bus,
       session,
       mode,
+      museumMode,
       enamel,
       group: stage.group,
       skyline,
@@ -474,10 +546,16 @@ export class QuestStage {
       street,
       gum,
       boardBox,
-      skylineBox: skyBox.isEmpty() ? null : plainBox(skyBox),
+      stageBox,
+      skylineBox: museumMode ? panelBox : skyBox.isEmpty() ? null : plainBox(skyBox),
       startGround,
       props: null,
+      ridges,
+      mouth: null,
       dispose() {
+        this.mouth?.arch.dispose();
+        this.mouth?.walls?.dispose();
+        this.mouth = null;
         this.props?.dispose();
         this.props = null;
         unwire();
@@ -546,12 +624,14 @@ export class QuestStage {
     if (!city) return result;
     const { session, enamel, cartridge } = city;
     const { nowSec, frameDt } = frame;
-    city.skyline.update(frameDt, nowSec, session, frame.reducedMotion);
-    city.cabSkyline.update(nowSec, frame.reducedMotion);
-    // The glow and the haze after the skyline's dials have moved this frame (the haze laid out for this eye).
-    if (this.cabView) city.skyGlow.update();
-    if (this.cabView) city.haze.update(frame.eye);
-    if (this.cabView) city.searchlights.update(nowSec, frame.reducedMotion);
+    if (!city.museumMode) {
+      city.skyline.update(frameDt, nowSec, session, frame.reducedMotion);
+      city.cabSkyline.update(nowSec, frame.reducedMotion);
+      // The glow and the haze after the skyline's dials have moved this frame (the haze laid out for this eye).
+      if (this.cabView) city.skyGlow.update();
+      if (this.cabView) city.haze.update(frame.eye);
+      if (this.cabView) city.searchlights.update(nowSec, frame.reducedMotion);
+    }
     if (session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode)) enamel.markTextureNeedsUpdate();
 
     // SceneManager.renderFrame 765-783: the waves' progress and strength from the session.
@@ -624,6 +704,7 @@ export class QuestStage {
     cf.reducedMotion = frame.reducedMotion;
     cf.scrubbing = scrubbing;
     cf.bite = frame.bite ?? 0;
+    cf.gateBeacon = frame.gateBeacon ?? null;
     this.closeUp.update(cf);
     const shadows = this.closeUp.contactShadows(this.entities.contactShadows, this.entities.contactShadowCount);
     enamel.setContactShadows(shadows.list, shadows.count);
@@ -674,6 +755,7 @@ export class QuestStage {
     const detail = cab ? (frame.cabDetail ?? TABLE_DETAIL) : TABLE_DETAIL;
     city.street.uQuestStreet.value = cab && this.streetDetail ? 1 : 0;
     setStreetScale(city.street, frame.metresPerUnit);
+    if (frame.seat) this.lastSeatHeading = frame.seat.heading;
     setStreetLamp(city.street, frame.seat ?? { x: frame.eye.x, z: frame.eye.z, heading: session.probeFacingRad });
     const mo = this.moteFrame;
     mo.nowSec = nowSec;
@@ -686,7 +768,14 @@ export class QuestStage {
     // The gum walls share the cab switch: the table always takes the shared shader's own path.
     city.gum.uQuestGum.value = cab && this.gumDetail ? 1 : 0;
     setGumScale(city.gum, frame.metresPerUnit);
-    const cue = cab ? cockpitDepthCue(frame.metresPerUnit) : depthCueFor(frame.eye, city.boardBox, frame.metresPerUnit);
+    city.mouth?.arch.setScale(frame.metresPerUnit);
+    const cue = city.museumMode
+      ? cab
+        ? { start: 40 / frame.metresPerUnit, density: frame.metresPerUnit / 260 }
+        : depthCueFor(frame.eye, city.stageBox, frame.metresPerUnit)
+      : cab
+        ? cockpitDepthCue(frame.metresPerUnit)
+        : depthCueFor(frame.eye, city.boardBox, frame.metresPerUnit);
     const lamp = headlampFor(session.probePos, session.probeY, session.probeFacingRad);
     const motionTime = frame.reducedMotion ? 0 : nowSec;
     for (const m of city.materials) {

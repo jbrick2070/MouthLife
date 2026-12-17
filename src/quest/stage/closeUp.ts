@@ -34,6 +34,7 @@ import {
   TUFT_BUZZ_HZ,
   TUFT_FLEX_LIMIT,
   TUFT_LOAD_FLEX,
+  TUFT_LOCAL_OFFSETS,
   TUFT_SPLAY_SCALE,
   tuftGroupOf,
   tuftLocalOffset,
@@ -51,6 +52,9 @@ export const COLONY_RING_DIAMETER_M = 2;
 /** G4.3: colony light columns — thin vertical shafts over open colonies in the current district. */
 export const COLUMN_CAP = 8;
 export const COLUMN_WIDTH_M = 0.25;
+/** Width (metres) of the single active crossing-gate beacon sharing the same instanced column batch. */
+export const GATE_BEACON_WIDTH_M = 0.4;
+export const GATE_BEACON_COLOR = 0x5eead4;
 export const COLUMN_HEIGHT_M = 6.0;
 export const COLUMN_MAX_DIST_M = 40;
 /** Max angular width (radians) per column (~0.985° <= 1° fill guard). */
@@ -168,6 +172,7 @@ type ShaderLike = { vertexShader: string; fragmentShader: string; uniforms: Reco
 /** The private batches this pass reads (EntityBatchRenderer keeps them private; a cast reaches them). */
 interface EntityInternals {
   bristleTuftInst: THREE.InstancedMesh;
+  bristleArcMesh?: THREE.Mesh;
   bridgeInst: THREE.InstancedMesh;
   mutansInst: THREE.InstancedMesh;
   mutansAuraInst: THREE.InstancedMesh;
@@ -450,6 +455,8 @@ export interface CloseUpFrame {
   scrubbing?: boolean;
   /** G4.2: smoothed scrub-bite envelope [0..1] from newly cleaned cells (drives buzz/splay). */
   bite?: number;
+  /** Active Floss Zip crossing gate mouth to illuminate with a tall teal beacon in the existing column batch. */
+  gateBeacon?: { readonly x: number; readonly z: number } | null;
 }
 
 export class CabCloseUp {
@@ -479,6 +486,9 @@ export class CabCloseUp {
   private readonly columnCandDist = new Float32Array(COLUMN_CAP);
   private columnDrawnWidth = 0;
   private columnDrawnHeight = 0;
+  private colonyColumnCount = 0;
+  private gateBeaconDrawn = false;
+  private readonly gateBeaconOut = { x: 0, y: 0, z: 0, width: 0, height: 0 };
   private readonly ringSiteIds: string[] = [];
   private readonly fx: EntityInternals;
   private readonly table: { particleGeo: THREE.BufferGeometry; particleMat: THREE.Material | THREE.Material[]; tuftGeo: THREE.BufferGeometry };
@@ -495,7 +505,7 @@ export class CabCloseUp {
   private readonly domeFade: THREE.InstancedBufferAttribute;
   private domeDefs: readonly EpsDomeDef[] = [];
   private readonly time = { value: 0 };
-  private readonly dummy = new THREE.Object3D();
+  private readonly placer = new THREE.Object3D();
   private readonly color = new THREE.Color();
   private readonly tilt = new THREE.Vector3();
   private cab = false;
@@ -603,7 +613,8 @@ export class CabCloseUp {
       side: THREE.DoubleSide,
     });
     this.columnMat.name = 'quest-colony-columns';
-    this.columns = new THREE.InstancedMesh(colGeo, this.columnMat, COLUMN_CAP);
+    // COLUMN_CAP (8) colony columns + 1 optional crossing-gate beacon in the exact same instanced draw call.
+    this.columns = new THREE.InstancedMesh(colGeo, this.columnMat, COLUMN_CAP + 1);
     this.columns.name = 'quest-colony-columns';
     this.columns.renderOrder = 0.26;
     this.columns.count = 0;
@@ -660,6 +671,8 @@ export class CabCloseUp {
     this.domes.count = 0;
     this.rings.count = 0;
     this.columns.count = 0;
+    this.colonyColumnCount = 0;
+    this.gateBeaconDrawn = false;
     this.ringSiteIds.length = 0;
     if (session) {
       this.sectorSampler.mount(session.grid, session.sites);
@@ -698,6 +711,8 @@ export class CabCloseUp {
       this.domes.visible = false;
       this.rings.count = 0;
       this.columns.count = 0;
+      this.colonyColumnCount = 0;
+      this.gateBeaconDrawn = false;
       this.ringSiteIds.length = 0;
       this.resetTuftFeedback();
     }
@@ -736,6 +751,7 @@ export class CabCloseUp {
   get drawnState(): {
     rings: { siteId: string; x: number; z: number; radius: number; sectors: [number, number, number, number] }[];
     columns: { siteId: string; x: number; y: number; z: number; width: number; height: number }[];
+    gateBeacon: { x: number; y: number; z: number; width: number; height: number } | null;
     domeFades: number[];
     sectorCellsLastTick: number;
     sectorCellsMaxTick: number;
@@ -744,6 +760,7 @@ export class CabCloseUp {
       return {
         rings: [],
         columns: [],
+        gateBeacon: null,
         domeFades: [],
         sectorCellsLastTick: this.sectorSampler.cellsVisitedLastTick,
         sectorCellsMaxTick: this.sectorSampler.maxCellsPerTick,
@@ -761,7 +778,7 @@ export class CabCloseUp {
         this.ringSectorsAttr.getW(i),
       ] as [number, number, number, number],
     }));
-    const columns = Array.from({ length: this.columns.count }, (_v, i) => ({
+    const columns = Array.from({ length: this.colonyColumnCount }, (_v, i) => ({
       siteId: this.columnSiteIds[i] ?? '',
       x: this.columnCoords[i * 3],
       y: this.columnCoords[i * 3 + 1],
@@ -769,10 +786,12 @@ export class CabCloseUp {
       width: this.columnDrawnWidth,
       height: this.columnDrawnHeight,
     }));
+    const gateBeacon = this.gateBeaconDrawn ? { ...this.gateBeaconOut } : null;
     const domeFades = Array.from({ length: this.domeDefs.length }, (_v, i) => this.domeFade.getX(i));
     return {
       rings,
       columns,
+      gateBeacon,
       domeFades,
       sectorCellsLastTick: this.sectorSampler.cellsVisitedLastTick,
       sectorCellsMaxTick: this.sectorSampler.maxCellsPerTick,
@@ -793,9 +812,38 @@ export class CabCloseUp {
     this.time.value = f.reducedMotion ? 0 : f.nowSec;
     const unit = 1 / f.metresPerUnit;
 
+    // Quest VR cab: calm the close-up bristle oscillation right in front of the player's face
+    // (EntityBatchRenderer uses ±24° @ 62 rad/s for the distant flat-screen camera, which feels hyperactive in VR).
+    // Applied strictly AFTER entities.update() and only in the cab; table view and web edition stay untouched.
+    const scrubbing = f.scrubbing === true;
+    const motionTime = f.reducedMotion ? 0 : f.nowSec;
+    const cabTuftAmp = f.reducedMotion ? 0 : scrubbing ? 0.1 : 0.012;
+    const cabTuftFreq = scrubbing ? 18 : 3.2;
+    const cabTuftShift = f.reducedMotion ? 0 : scrubbing ? 0.008 : 0;
+    const cabTuftStretch = f.reducedMotion ? 1 : scrubbing ? 1.03 : 1;
+    for (let i = 0; i < TUFT_LOCAL_OFFSETS.length; i++) {
+      const r = TUFT_LOCAL_OFFSETS[i];
+      const ph = motionTime * cabTuftFreq + i * 1.3;
+      this.placer.position.set(r.x + Math.sin(ph) * cabTuftShift, -0.42, r.z);
+      this.placer.rotation.set(Math.sin(ph) * cabTuftAmp, 0, Math.cos(ph * 0.9) * cabTuftAmp * 0.55);
+      this.placer.scale.set(1, cabTuftStretch + (cabTuftAmp > 0.02 ? Math.sin(ph * 1.2) * 0.02 : 0), 1);
+      this.placer.updateMatrix();
+      this.fx.bristleTuftInst.setMatrixAt(i, this.placer.matrix);
+    }
+    this.fx.bristleTuftInst.instanceMatrix.needsUpdate = true;
+    if (this.fx.bristleArcMesh) {
+      const arc = this.fx.bristleArcMesh;
+      const baseZ = Math.abs(arc.scale.z) > 1e-4 ? arc.scale.z : 1;
+      if (scrubbing && !f.reducedMotion) {
+        // Strip EntityBatchRenderer's fast 36 rad/s ±8% wobble down to a smooth 14 rad/s ±3% pulse.
+        const rawPulse = 1.08 + Math.sin(motionTime * 36) * 0.08;
+        const calmPulse = 1.04 + Math.sin(motionTime * 14) * 0.03;
+        arc.scale.z = (baseZ / rawPulse) * calmPulse;
+      }
+    }
+
     // G4.2: tuft plaque load + flex/buzz override, strictly AFTER entities.update() writes matrices.
     if (this.tuftFeedbackEnabled && f.session.grid && f.session.probePos) {
-      const scrubbing = f.scrubbing === true;
       const bite = scrubbing ? Math.max(0, Math.min(1, f.bite ?? 0)) : 0;
       if (scrubbing) {
         sampleTuftLoads(f.session.grid, f.session.probePos, f.session.probeFacingRad, true, this.tuftLoads);
@@ -838,11 +886,11 @@ export class CabCloseUp {
       if (site.restored || n >= 16) continue;
       // Laid on the ground's slope there and lifted clear of its curve, so no part of it sinks in.
       const pose = colonyRingPose(f.terrainY, site.pos.x, site.pos.z, ringR, this.pose);
-      this.dummy.position.set(site.pos.x, pose.y + 0.04 * unit, site.pos.z);
-      this.dummy.quaternion.setFromUnitVectors(UP, this.tilt.set(pose.normal.x, pose.normal.y, pose.normal.z));
-      this.dummy.scale.setScalar(ringR);
-      this.dummy.updateMatrix();
-      this.rings.setMatrixAt(n, this.dummy.matrix);
+      this.placer.position.set(site.pos.x, pose.y + 0.04 * unit, site.pos.z);
+      this.placer.quaternion.setFromUnitVectors(UP, this.tilt.set(pose.normal.x, pose.normal.y, pose.normal.z));
+      this.placer.scale.setScalar(ringR);
+      this.placer.updateMatrix();
+      this.rings.setMatrixAt(n, this.placer.matrix);
       this.rings.setColorAt(n, this.color.setHex(tint));
       // Keyed by site index `si` so instance compaction after another site restores keeps this site's sectors.
       const sec = this.sectorSampler.sectorsForSite(si);
@@ -870,8 +918,8 @@ export class CabCloseUp {
     const colH = COLUMN_HEIGHT_M * unit;
     this.columnDrawnWidth = colW;
     this.columnDrawnHeight = colH;
+    let candCount = 0;
     if (this.columnsVisible && hereDistrict >= 0 && !f.session.sealedDistricts?.[hereDistrict]) {
-      let candCount = 0;
       for (let si = 0; si < sites.length; si++) {
         const site = sites[si];
         if (site.restored || site.districtIdx !== hereDistrict) continue;
@@ -919,25 +967,52 @@ export class CabCloseUp {
         const site = sites[this.columnCandIdx[ci]];
         const groundY = f.terrainY(site.pos.x, site.pos.z);
         const cy = groundY + 0.05 * unit;
-        this.dummy.position.set(site.pos.x, cy, site.pos.z);
-        this.dummy.rotation.set(0, 0, 0);
-        this.dummy.scale.set(colW, colH, colW);
-        this.dummy.updateMatrix();
-        this.columns.setMatrixAt(ci, this.dummy.matrix);
+        this.placer.position.set(site.pos.x, cy, site.pos.z);
+        this.placer.rotation.set(0, 0, 0);
+        this.placer.scale.set(colW, colH, colW);
+        this.placer.updateMatrix();
+        this.columns.setMatrixAt(ci, this.placer.matrix);
         this.columns.setColorAt(ci, this.color.setHex(tint));
         this.columnSiteIds[ci] = site.id;
         this.columnCoords[ci * 3] = site.pos.x;
         this.columnCoords[ci * 3 + 1] = cy;
         this.columnCoords[ci * 3 + 2] = site.pos.z;
       }
-      this.columns.count = candCount;
-      this.columns.visible = candCount > 0;
+    }
+    this.colonyColumnCount = candCount;
+
+    // Optional active crossing-gate beacon (1 extra instance in the SAME draw call, kept visible even
+    // after the current district seals so the player can spot the gap to the next section across the city).
+    let totalCols = candCount;
+    const gb = this.columnsVisible ? f.gateBeacon : null;
+    if (gb) {
+      const gw = GATE_BEACON_WIDTH_M * unit;
+      const groundY = f.terrainY(gb.x, gb.z);
+      const cy = groundY + 0.05 * unit;
+      this.placer.position.set(gb.x, cy, gb.z);
+      this.placer.rotation.set(0, 0, 0);
+      this.placer.scale.set(gw, colH, gw);
+      this.placer.updateMatrix();
+      const pulse = f.reducedMotion ? 0.95 : 0.875 + 0.125 * Math.sin(f.nowSec * Math.PI);
+      this.columns.setMatrixAt(totalCols, this.placer.matrix);
+      this.columns.setColorAt(totalCols, this.color.setHex(GATE_BEACON_COLOR).multiplyScalar(pulse));
+      this.gateBeaconOut.x = gb.x;
+      this.gateBeaconOut.y = cy;
+      this.gateBeaconOut.z = gb.z;
+      this.gateBeaconOut.width = gw;
+      this.gateBeaconOut.height = colH;
+      this.gateBeaconDrawn = true;
+      totalCols++;
+    } else {
+      this.gateBeaconDrawn = false;
+    }
+
+    this.columns.count = totalCols;
+    this.columns.visible = totalCols > 0;
+    if (totalCols > 0) {
       this.columns.instanceMatrix.needsUpdate = true;
       if (this.columns.instanceColor) this.columns.instanceColor.needsUpdate = true;
-      if (candCount > 0) this.columns.computeBoundingSphere();
-    } else {
-      this.columns.count = 0;
-      this.columns.visible = false;
+      this.columns.computeBoundingSphere();
     }
 
     // Dome shells: whole at a distance, gone as the eye comes up to the rim; open where the armour is cleared.
@@ -947,11 +1022,11 @@ export class CabCloseUp {
     for (let i = 0; i < defs.length; i++) {
       const d = defs[i];
       if (placed) {
-        this.dummy.position.set(d.cx, f.terrainY(d.cx, d.cz) - 0.1, d.cz);
-        this.dummy.rotation.set(0, 0, 0);
-        this.dummy.scale.set(d.radius, d.radius * DOME_HEIGHT_RATIO, d.radius);
-        this.dummy.updateMatrix();
-        this.domes.setMatrixAt(i, this.dummy.matrix);
+        this.placer.position.set(d.cx, f.terrainY(d.cx, d.cz) - 0.1, d.cz);
+        this.placer.rotation.set(0, 0, 0);
+        this.placer.scale.set(d.radius, d.radius * DOME_HEIGHT_RATIO, d.radius);
+        this.placer.updateMatrix();
+        this.domes.setMatrixAt(i, this.placer.matrix);
       }
       const fade = domeShellFade(Math.hypot(f.eye.x - d.cx, f.eye.z - d.cz) * f.metresPerUnit, d.radius * f.metresPerUnit);
       this.domeFade.setX(i, fade);

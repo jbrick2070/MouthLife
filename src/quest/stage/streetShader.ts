@@ -63,6 +63,26 @@ const glslVec3 = (v: readonly number[]) => `vec3(${v.map((x) => x.toFixed(3)).jo
 /** G3.1/G3.4: quieter dense plaque: the darkening at full plaque (its least and most, by the variation) and the plaque range it fades in over. */
 export const QUEST_DENSE_PLAQUE = { least: 0.12, most: 0.18, from: 0.35, to: 0.85, scale: 0.45 } as const;
 
+/** The vertex green that marks a 3D crown's corners (the drawn board's is −1; a brush quadrant's is above 0). */
+export const QUEST_CROWN_FLAG = -3;
+
+/** Polished tooth enamel, shared by the arch round the board and the crowns between districts. */
+export const QUEST_PEARL_GLSL = /* glsl */ `
+  vec3 questPearl(vec3 n, vec3 v, vec3 tint, float up, vec3 skyTop, vec3 skyLow) {
+    vec3 key = normalize(vec3(0.36, 0.86, 0.35));
+    vec3 r = reflect(-v, n);
+    float lit = max(0.0, dot(n, key) * 0.6 + 0.4);
+    float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
+    // Warm at the foot, cool and clear at the tip.
+    vec3 col = tint * mix(vec3(0.98, 0.83, 0.66), vec3(0.98, 1.02, 1.10), smoothstep(0.1, 0.75, up));
+    col *= mix(skyTop, skyLow, 0.45) * 0.40 + vec3(0.30) + vec3(0.72, 0.69, 0.64) * lit;
+    // Wet polish: the sky along the edges, a broad sheen and one crisp window of light.
+    float shine = max(0.0, dot(r, key));
+    col += mix(skyLow, skyTop, smoothstep(-0.2, 0.6, r.y)) * rim * 0.75;
+    return col + vec3(1.0, 0.98, 0.95) * (smoothstep(0.90, 0.96, shine) * 0.55 + pow(shine, 10.0) * 0.16);
+  }
+`;
+
 export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
   {
     name: 'declarations',
@@ -77,7 +97,19 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
   #define QS_GRAIN(p) (valueNoise((p) * 9.0) * 0.6 + valueNoise((p) * 23.0 + vec2(3.7, 8.1)) * 0.4)
   // G3.1: the cab's seat (x, z) and forward (x, z); the pool on, its lobes' gain, dense plaque on, metres per unit.
   uniform vec4 uQuestLamp;
-  uniform vec4 uQuestLook;`,
+  uniform vec4 uQuestLook;
+  // Museum Arch: frayed shoulder drape, perikymata, and warm ceramic gallery lighting.
+  // Compiled in only for the museum look (setStreetMuseumArch): no other city pays for it.
+  #ifdef QUEST_MUSEUM
+    #define QS_MUSEUM true
+  #else
+    #define QS_MUSEUM false
+  #endif
+  uniform vec4 uMuseumBoard;
+  // The 3D crowns between districts (mouthModels.ts): the sky's two colours, seen in their polish.
+  uniform vec3 uQuestSkyTop;
+  uniform vec3 uQuestSkyLow;
+  ${QUEST_PEARL_GLSL}`,
   },
   {
     name: 'ragged edge',
@@ -100,14 +132,42 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
       if (qWarpLen > QS_WARP_MAX) qWarp *= QS_WARP_MAX / qWarpLen;
       uv = clamp((qp + qWarp) / uWorldSize, vec2(0.001), vec2(0.999));
     }
+    if (QS_MUSEUM && vVertColor.g < -0.5) {
+      uv = clamp(uv * uWorldSize, uMuseumBoard.xy, uMuseumBoard.zw) / uWorldSize;
+      qsTrueUv = clamp(qsTrueUv * uWorldSize, uMuseumBoard.xy, uMuseumBoard.zw) / uWorldSize;
+    }
     `,
     after: /* glsl */ `
-    if (qsNear > 0.0) surf.gba = texture2D(uSurfaceTex, qsTrueUv).gba;`,
+    if (qsNear > 0.0) surf.gba = texture2D(uSurfaceTex, qsTrueUv).gba;
+    if (QS_MUSEUM) {
+      float qmW = clamp(vVertColor.g + 2.0, 0.0, 1.0);
+      float qmFray = valueNoise(vWorldPos.xz * 1.7 + vec2(vWorldPos.y * 0.9, 4.1));
+      float qmPlay = step(vVertColor.g, -0.5) * smoothstep(0.30, 0.70, qmW + (qmFray - 0.5) * 0.6);
+      surf.rgb *= qmPlay;
+      if (qmPlay < 0.01) uv = vec2(0.002);
+    }`,
   },
   {
     name: 'fine normal',
     anchor: 'vec3 L1 = keyLightDir(normalize(vec3(0.36, 0.86, 0.35)));',
-    before: /* glsl */ `// Quest: a fine normal on the rim just inside the film, and a faint grain on clean enamel. Only on
+    before: /* glsl */ `// Museum Arch: subtle screen-space perikymata rings along vertical crown flanks (correct at any pose).
+    if (QS_MUSEUM) {
+      vec2 qmDh = vec2(dFdx(vVertColor.b), dFdy(vVertColor.b));
+      vec3 qmDpx = dFdx(vWorldPos);
+      vec3 qmDpy = dFdy(vWorldPos);
+      float qmFlank = (vVertColor.g < -0.5 ? 1.0 - clamp(vVertColor.g + 2.0, 0.0, 1.0) : 1.0) * (1.0 - smoothstep(0.46, 0.54, vVertColor.b));
+      float qmAmp = qmFlank * (1.0 - smoothstep(0.6, 1.4, length(qmDh) * 220.0)) * (1.0 - plaqueMask);
+      if (qmAmp > 0.0) {
+        float qmC = cos(vVertColor.b * 220.0) * 0.38 * qmAmp;
+        vec3 qmR1 = cross(qmDpy, N);
+        vec3 qmR2 = cross(N, qmDpx);
+        float qmDet = dot(qmDpx, qmR1);
+        if (abs(qmDet) > 1e-8) {
+          N = safeUnit(abs(qmDet) * N - sign(qmDet) * (qmDh.x * qmR1 + qmDh.y * qmR2) * qmC);
+        }
+      }
+    }
+    // Quest: a fine normal on the rim just inside the film, and a faint grain on clean enamel. Only on
     // the street's floor and gentle slopes (qsGround): the grain is laid out flat (xz), so on a crown's
     // steep wall it would streak.
     float qsGrain = 0.5;
@@ -137,9 +197,30 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
         plaqueLit *= 1.0 - qsDense * mix(${QUEST_DENSE_PLAQUE.least.toFixed(2)}, ${QUEST_DENSE_PLAQUE.most.toFixed(2)}, qsSlow);
       }
     }
+    // The 3D crowns (a vertex green of ${QUEST_CROWN_FLAG}): clean enamel is the arch's own pearl, so both read as one mouth.
+    if (vVertColor.g < ${(QUEST_CROWN_FLAG + 0.5).toFixed(1)}) {
+      // This shader's colours are already the display's (it writes them as they are), so the pearl is brought to match.
+      cleanEnamel = pow(max(questPearl(N, V, vec3(0.92, 0.89, 0.83), vVertColor.b, uQuestSkyTop, uQuestSkyLow), vec3(0.0)), vec3(0.4545));
+    }
     // G3.1: the lit colour before the boom lamp's lift (the cab's pool replaces it, below).
     float qsPoolV = 0.0;
     float qsPoolOn = 0.0;
+    // Museum Arch ceramic ivory lighting: warm gallery key + floor bounce + cool skylight rim + pit warmth.
+    if (QS_MUSEUM) {
+      float qmGallery = step(-0.5, vVertColor.g);
+      float qmOff = max(qmGallery, 1.0 - clamp(vVertColor.g + 2.0, 0.0, 1.0));
+      float qmClean = 1.0 - plaqueMask;
+      vec3 qmKey = vec3(-0.602, 0.602, 0.524);
+      float qmK = max(dot(N, qmKey), 0.0);
+      float qmFresBase = max(1.0 - NdotV, 0.0001);
+      cleanEnamel *= mix(vec3(1.0), vec3(1.04, 0.97, 0.85), (1.0 - smoothstep(0.35, 0.60, hFrac)) * qmClean);
+      cleanEnamel -= vec3(0.105, 0.185, 0.25) * fresnel * qmClean * qmOff;
+      cleanEnamel += uEnamelBase * (vec3(1.0, 0.92, 0.78) * 0.46 * qmK + vec3(0.95, 0.78, 0.58) * 0.20 * max(-N.y, 0.0)) * qmOff;
+      cleanEnamel += vec3(0.50, 0.66, 0.90) * pow(qmFresBase, 3.0) * max(dot(N, vec3(0.566, 0.424, -0.707)) + 0.3, 0.0) * 0.30 * qmOff;
+      cleanEnamel += vec3(0.30, 0.20, 0.10) * pow(qmFresBase, 2.0) * qmK * 0.5 * qmClean;
+      float qmPit = 1.0 - smoothstep(0.40, 0.66, vVertColor.r);
+      cleanEnamel *= mix(vec3(1.0), mix(vec3(0.80), vec3(0.74, 0.58, 0.40), qmGallery), qmPit * 0.6);
+    }
     `,
   },
   {
@@ -182,7 +263,31 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
       spec = mix(spec, mix(spec + qsClean, qsFilm, plaqueMask), qsGround);
     }
     // Quest G3.1: a soft wet kick on clean enamel inside the pool.
-    if (qsPoolV > 0.0) spec += pow(max(dot(N, H1), 0.0), 24.0) * ${QUEST_POOL.kick.toFixed(2)} * qsPoolV * (1.0 - plaqueMask);`,
+    if (qsPoolV > 0.0) spec += pow(max(dot(N, H1), 0.0), 24.0) * ${QUEST_POOL.kick.toFixed(2)} * qsPoolV * (1.0 - plaqueMask);
+    // Museum Arch: gallery spotlight ceramic specular on flanks, ridges & gallery crowns.
+    if (QS_MUSEUM) {
+      float qmNh = max(dot(N, safeUnit(vec3(-0.602, 0.602, 0.524) + V)), 0.0001);
+      spec += (pow(qmNh, 90.0) * 0.55 + pow(qmNh, 14.0) * 0.10) * (1.0 - plaqueMask) * max(step(-0.5, vVertColor.g), 1.0 - clamp(vVertColor.g + 2.0, 0.0, 1.0));
+    }`,
+  },
+  {
+    name: 'cab seal celebration',
+    anchor: 'baseColor = mix(baseColor, vec3(0.78, 1.0, 0.93), sweep * 0.72);',
+    after: /* glsl */ `
+      // Quest cab: elevate zone-seal lighting onto vertical tooth walls and ridges so players
+      // looking forward inside the cockpit clearly see the golden boundary and celebration wave.
+      if (uQuestStreet > 0.5 && uGlobalSmoothnessOverride < 0.0) {
+        float qsWall = 1.0 - clamp(N.y, 0.0, 1.0);
+        float qsRimWide = 1.0 - smoothstep(0.0, 1.25, abs(sd));
+        baseColor += vec3(1.0, 0.82, 0.24) * qsRimWide * (0.14 + 0.34 * qsWall) * goldGlint;
+        if (age >= 0.0 && age < 2.2) {
+          float qsFade = 1.0 - smoothstep(0.6, 2.2, age);
+          float qsRiseY = mix(0.2, 3.0, clamp(age / 1.1, 0.0, 1.0));
+          float qsBandY = 1.0 - smoothstep(0.0, 1.1, abs(vWorldPos.y - qsRiseY));
+          float qsPulse = (0.35 + 0.65 * qsBandY) * (0.45 + 0.75 * qsWall);
+          baseColor += vec3(1.0, 0.86, 0.32) * qsFade * qsPulse * 0.72;
+        }
+      }`,
   },
   {
     name: 'pool ambient',
@@ -224,6 +329,11 @@ export interface StreetUniforms {
   uQuestLamp: THREE.IUniform<THREE.Vector4>;
   /** G3.1: the pool on (1), its lobes' gain, quieter dense plaque on (1), metres per unit. */
   uQuestLook: THREE.IUniform<THREE.Vector4>;
+  /** Playable board bounds inset 0.2 u (minX, minZ, maxX, maxZ) for shoulder plaque draping. */
+  uMuseumBoard: THREE.IUniform<THREE.Vector4>;
+  /** The city sky's top and horizon colours, reflected in the 3D crowns. */
+  uQuestSkyTop: THREE.IUniform<THREE.Color>;
+  uQuestSkyLow: THREE.IUniform<THREE.Color>;
 }
 
 /**
@@ -238,10 +348,34 @@ export function applyStreetPatch(material: THREE.ShaderMaterial): StreetUniforms
     uQuestNear: { value: new THREE.Vector2(QUEST_STREET_NEAR_M.full, QUEST_STREET_NEAR_M.none) },
     uQuestLamp: { value: new THREE.Vector4(0, 0, 1, 0) },
     uQuestLook: { value: new THREE.Vector4(1, 1, 1, 1) },
+    uMuseumBoard: { value: new THREE.Vector4(3.2, 5.2, 60.8, 26.8) },
+    uQuestSkyTop: { value: new THREE.Color(0x101a3a) },
+    uQuestSkyLow: { value: new THREE.Color(0x3a5a8a) },
   };
   Object.assign(material.uniforms, u);
   material.needsUpdate = true;
   return u;
+}
+
+/** Compiles a patched material with the museum look's shading, or without it. */
+export function setMuseumDefine(material: THREE.ShaderMaterial, on: boolean): void {
+  if (('QUEST_MUSEUM' in (material.defines ?? {})) === on) return;
+  const { QUEST_MUSEUM: _was, ...rest } = (material.defines ?? {}) as Record<string, unknown>;
+  material.defines = on ? { ...rest, QUEST_MUSEUM: '' } : rest;
+  material.needsUpdate = true;
+}
+
+/** Enables or disables Museum Arch enamel shading and updates the inset playable board bounds. */
+export function setStreetMuseumArch(
+  material: THREE.ShaderMaterial,
+  u: StreetUniforms,
+  on: boolean,
+  board?: { minX: number; minZ: number; maxX: number; maxZ: number },
+): void {
+  setMuseumDefine(material, on);
+  if (board) {
+    u.uMuseumBoard.value.set(board.minX + 0.2, board.minZ + 0.2, board.maxX - 0.2, board.maxZ - 0.2);
+  }
 }
 
 /** Sets the patch's distances for the view's scale (metres per cartridge unit). */

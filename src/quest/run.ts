@@ -14,13 +14,21 @@
 // everything tied to Sync Codes, the watch or real brushing (none of it runs on the headset).
 
 import { getUpgradeById } from '../config/upgrades';
+import { molarFinishForGrade, type MolarFinish } from '../config/cityFinale';
 import { CompanionArchSim } from '../engine/companion/CompanionArchSim';
 import type { EventBus, Unsubscribe } from '../engine/EventBus';
 import type { SaveSystem } from '../engine/persistence/SaveSystem';
-import type { AppEventMap, WorldCartridge } from '../engine/types';
+import type { AppEventMap, MouthLifeSaveV2, WorldCartridge } from '../engine/types';
 
 /** The five campaign cities in order (src/main.ts CAMPAIGN_WORLD_IDS; tests/questRun.test.ts checks they match). */
 export const QUEST_CAMPAIGN_WORLD_IDS: readonly string[] = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5'];
+
+/** Derives each campaign city's Starlight Sparkle cusp finish (empty / clean / polished / pristine) from the Quest save. */
+export function questMolarFinishes(save: MouthLifeSaveV2): MolarFinish[] {
+  return QUEST_CAMPAIGN_WORLD_IDS.map((id) =>
+    molarFinishForGrade(save.worlds[id]?.bestGrade, Boolean(save.worlds[id]?.completed)),
+  );
+}
 
 export type MissionComplete = AppEventMap['mission:complete'];
 
@@ -30,6 +38,8 @@ export interface QuestMissionReport extends MissionComplete {
   newBest: boolean;
   nextWorldId: string | null;
   campaignMastered: boolean;
+  /** True only on the run that newly completes the 5th campaign city (triggers the 72 s Grand Ending once). */
+  justMastered: boolean;
   /** Upgrades earned during the run, by name. */
   unlockedUpgradeNames: string[];
 }
@@ -54,6 +64,7 @@ export function recordQuestMission(
   }
 
   const prevBest = saves.getSave().worlds[worldId]?.bestScore ?? 0;
+  const clearedBefore = QUEST_CAMPAIGN_WORLD_IDS.filter((id) => saves.getSave().worlds[id]?.completed).length;
   const { unlockedHistoryNoteId } = saves.recordMissionCompletion({
     mode,
     worldId,
@@ -73,6 +84,11 @@ export function recordQuestMission(
     newBest: mode === 'ARCADE' && won && breakdown.totalScore > prevBest,
     nextWorldId: nextId ?? null,
     campaignMastered: mode === 'ARCADE' && won && cleared >= QUEST_CAMPAIGN_WORLD_IDS.length,
+    justMastered:
+      mode === 'ARCADE' &&
+      won &&
+      clearedBefore < QUEST_CAMPAIGN_WORLD_IDS.length &&
+      cleared >= QUEST_CAMPAIGN_WORLD_IDS.length,
     unlockedUpgradeNames: unlockedUpgradeIds.map((id) => getUpgradeById(id)?.name ?? id),
   };
 }

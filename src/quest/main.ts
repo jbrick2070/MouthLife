@@ -24,15 +24,46 @@ import { flatMatcapPixels, LAMBERT_GLOW, matcapTexture, patchMatcap, type Matcap
 import { ease, leanFade, vignetteTarget, VIGNETTE_TIME_CONSTANT_SEC } from './cockpit/comfort';
 import { AIM_REACH_M, aimWalls, flossStepCommand, reticleFor, type AimRay, type Reticle } from './cockpit/reticle';
 import { TightSpaceDetector } from './cockpit/tightSpace';
+import { CabAssists, type AssistStep } from './cockpit/cabAssists';
+import { solidCabWalls } from './cockpit/cabWalls';
+import { ZIP_GLIDE_MAX_DIST } from './cockpit/unwedge';
+import { CityWayfinder, createRouteResultScratch } from './nav/wayfinding';
+import { zoneIndexAt } from '../ui/hudHelpers';
 import { startView, ViewSwitch } from './cockpit/viewSwitch';
+import {
+  cycleTurnMode,
+  loadComfortPrefs,
+  saveComfortPrefs,
+  SMOOTH_TURN_DEG_PER_SEC,
+  snapDegreesFor,
+  type QuestComfortPrefs,
+  type SpeedPref,
+  type TurnMode,
+} from './comfortPrefs';
+import { QuestHaptics, type HapticPadLike } from './haptics';
 import { aimOnBoard, headInCartridge, headRightInCartridge, rayInCartridge, worldRightOf } from './input/aim';
 import { KeyboardControls } from './input/keyboard';
-import { CAB_SPEED_MPS, type SpeedTier } from './input/mapping';
-import type { HeldControl, PadLike, View } from './input/QuestInput';
+import { CAB_SPEED_MPS, driveMagnitude, type SpeedTier } from './input/mapping';
+import { buttonDown, XR_BUTTON, type HeldControl, type PadLike, type View } from './input/QuestInput';
 import { buildMadeWorld, TABLE } from './madeWorld';
 import { DashPanel } from './panel/DashPanel';
 import { glyphMetrics, type GlyphMetrics } from './panel/dashGlyphs';
-import { gaugeModel, panelModel, type GaugeModel } from './panel/panelModel';
+import { OverlayCard } from './panel/OverlayCard';
+import { gaugeModel, panelModel, type GaugeModel, type PanelAccent } from './panel/panelModel';
+import {
+  buildCityPickerItems,
+  buildSettingsRows,
+  buildVictoryViewModel,
+  CityTransition,
+  OverlayInputGuard,
+  reportCountUp,
+  VICTORY_ARM_SEC,
+  type VictoryAction,
+  type VictoryViewModel,
+} from './panel/victoryModel';
+import { FinaleSession } from './finale/finaleSession';
+import { RIDE_COMFORT } from './finale/ridePath';
+import { keepForOffline, OFFLINE_TEXT } from './offline';
 import { PlayClock } from './playClock';
 import { PANEL, panelPlacement, WorldPanel, type PanelBox } from './panel/WorldPanel';
 import {
@@ -41,8 +72,10 @@ import {
   CAB_METRES_PER_UNIT,
   cabEyeY,
   cabRigPose,
+  cabSeatEyeXZ,
   cartridgeToRoom,
   DEFAULT_TABLE_CALIB,
+  DRAWN_ACROSS_M,
   fitTable,
   headingVector,
   previewFraming,
@@ -60,16 +93,20 @@ import { createGoalTargetScratch, DirtyPatchCache, nextGoal, type GoalTarget } f
 import { ScrubFeel } from './scrubFeel';
 import { scrubFleckBurst } from './stage/bursts';
 import { exitedStatus, RecenterFade, reentryView, SessionLife, sessionLifeSnapshot, type SessionLifeSnapshot, type SessionVisibility } from './sessionLife';
-import { QuestRun, type QuestMissionReport, type RunEvent } from './run';
+import { questMolarFinishes, QuestRun, type QuestMissionReport, type RunEvent } from './run';
 import { eraseQuestSave, QuestEraseSteps } from './eraseSave';
 import { loadQuestSave, pageStorage } from './save';
+import { resolveStageLook, saveStageLook, stageLookLabel, toggleStageLook, type StageLook } from './stageLook';
 import { askGrownUp } from '../ui/parentGate';
 import { QuestStage, type MountedCity } from './stage/QuestStage';
+import { supportsMuseumArch } from './stage/museumArch';
+import { MUSEUM_GALLERY_SKY } from './stage/museumGallery';
 import { readTuftPoseWorld, type NEAR_FADE_BASIC, type NEAR_FADE_LIT } from './stage/closeUp';
 import { buildCabSky, skyArtItems } from './stage/cabSky';
 import { skyColourAt } from './stage/skyLook';
 import { BEACON, BEAM_CORNERS, BEAMS, beaconStrength } from './stage/skyLife';
 import { MOUND_CAP } from './stage/mounds';
+import { loadMouthKit, mouthKitNow } from './stage/mouthModels';
 import { decodePropPicture, loadPropAssets, propAssetsNow } from './stage/propAssets';
 import { GATE_STAR, landmarkCorners } from './stage/propPlacement';
 import { registerTestRoute } from './stage/propRoutes';
@@ -109,6 +146,9 @@ export interface QuestTestHook {
   readonly rigHeight: number;
   /** The mounted city's registry id, or null. */
   readonly cityId: string | null;
+  /** Active stage look preference ('classic' or 'museum') and whether the mounted city uses Museum Arch. */
+  readonly stageLook: StageLook;
+  readonly museumMode: boolean;
   /** True while the mounted city's stage group, and everything above it, has an identity world matrix. */
   readonly cityIdentity: boolean;
   /** The picker's city ids, in order. */
@@ -212,6 +252,10 @@ export interface QuestTestHook {
   holdOn(type: string): void;
   /** Test only: a fresh run of the mounted city from the Quest save. */
   restartRun(): void;
+  /** Test only: ends the mounted city's run as won, through the same event a real win sends. */
+  winRun(): void;
+  /** The ending: its stage, its part, the flight's state, and the open card's buttons and highlight. */
+  readonly finale: FinaleSession['progress'] & { waiting: boolean; speed: number | null; paused: boolean; card: string; selected: number; buttons: string[] };
   /** Test only: leaves the floss filament out of the picture (to see exactly which pixels it covers). */
   hideFloss(on: boolean): void;
   /** Test only: leaves the vignette and fade overlay out of the picture (its state still updates), to see exactly what it darkens. */
@@ -468,7 +512,7 @@ export interface QuestPropState {
 /** The entity batches the cab's near fade patches (closeUp.ts): each can be hidden and its instances read. */
 export type QuestFadeBatch = (typeof NEAR_FADE_LIT)[number] | (typeof NEAR_FADE_BASIC)[number];
 /** The layers the test hook can hide. */
-export type QuestTestLayer = 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | 'cabLamps' | 'cabHalos' | 'cabControls' | 'gumSurface' | 'ridgeSurface' | 'cabSkyDome' | 'cabSkyStars' | 'cabSkyArt' | 'skyHaze' | 'districtGlow' | 'skyBeacons' | 'skyBeams' | 'skyRibbon' | 'g3Batch' | 'g3Hover' | 'g3Bulbs' | 'g3Crumbs' | 'g3Shadows' | 'g3Stars' | 'g3KerbHalos' | 'g3Motes' | 'g3Bubbles' | 'wakeRings' | 'g4Columns' | 'g4Needle' | QuestFadeBatch;
+export type QuestTestLayer = 'mouthArch' | 'mounds' | 'rings' | 'domes' | 'cabSkyline' | 'sparks' | 'tufts' | 'dash' | 'cabLivery' | 'cabBezel' | 'cabLamps' | 'cabHalos' | 'cabControls' | 'gumSurface' | 'ridgeSurface' | 'cabSkyDome' | 'cabSkyStars' | 'cabSkyArt' | 'skyHaze' | 'districtGlow' | 'skyBeacons' | 'skyBeams' | 'skyRibbon' | 'g3Batch' | 'g3Hover' | 'g3Bulbs' | 'g3Crumbs' | 'g3Shadows' | 'g3Stars' | 'g3KerbHalos' | 'g3Motes' | 'g3Bubbles' | 'wakeRings' | 'g4Columns' | 'g4Needle' | QuestFadeBatch;
 
 export interface QuestCabState {
   /** The seat's eye (cartridge units) and the cab's heading (sim convention) with its forward vector. */
@@ -671,11 +715,20 @@ const scrubFeel = new ScrubFeel();
 /** G4.3: coarse cached dirty-patch finder & latest goal target for the binnacle needle. */
 const dirtyCache = new DirtyPatchCache();
 let dirtyCacheDistrictCursor = 0;
+let wayfinder: CityWayfinder | null = null;
 let lastGoal: GoalTarget | null = null;
 let lastGoalBinId: number | null = null;
+let lastRouteValid = false;
+let lastWalkingRegion = -1;
+let lastDistrictIdx = -1;
+let gateBeaconSuppressedUntilMs = 0;
 /** Pre-allocated hot-loop scratch objects (zero per-frame/per-step heap allocations in drawFrame). */
 const goalTargetScratch = createGoalTargetScratch();
+const routeScratch = createRouteResultScratch();
+const gateBeaconScratch = { x: 0, z: 0 };
 const headRightScratch = { x: 1, y: 0, z: 0 };
+/** One step's input to the cab's assists, reused every step. */
+const assistStep: AssistStep = { session: null as unknown as WorldSession, headingRad: 0, aim: null, maxMove: 0, rampLevel: 0, knockedBack: false, dt: 0 };
 const audioStepScratch: CabAudioStepInput = {
   dt: 0,
   session: null as unknown as WorldSession,
@@ -684,12 +737,34 @@ const audioStepScratch: CabAudioStepInput = {
   listenerPos: { x: 0, z: 0 },
   headRight: headRightScratch,
 };
-/** Brief in-VR confirmation banner on the dash when muting/unmuting from the controller. */
+/** Brief in-VR confirmation banner on the dash when muting/unmuting, sealing a zone, or crossing sections. */
 let muteNoticeText: string | null = null;
 let muteNoticeUntilMs = 0;
+let sealNoticeText: string | null = null;
+let sealNoticeUntilMs = 0;
+let crossingNoticeText: string | null = null;
+let crossingNoticeUntilMs = 0;
+let crossingNoticeAccent: PanelAccent = 'default';
+let zipReadyWasShown = false;
+
+/** Quest VR comfort preferences (persisted via Quest prefixed storage) and controller haptics. */
+let comfortPrefs: QuestComfortPrefs = loadComfortPrefs();
+let stageLook: StageLook = resolveStageLook();
+const haptics = new QuestHaptics();
+haptics.enabled = comfortPrefs.haptics;
+
+const lookBtn = document.getElementById('quest-look') as HTMLButtonElement | null;
 const soundMuteBtn = document.getElementById('quest-sound-mute') as HTMLButtonElement | null;
 const musicVolInput = document.getElementById('quest-music-vol') as HTMLInputElement | null;
 const sfxVolInput = document.getElementById('quest-sfx-vol') as HTMLInputElement | null;
+const turnSelect = document.getElementById('quest-turn') as HTMLSelectElement | null;
+const speedSelect = document.getElementById('quest-speed') as HTMLSelectElement | null;
+const hapticsBtn = document.getElementById('quest-haptics') as HTMLButtonElement | null;
+const victoryBar = document.getElementById('quest-victory') as HTMLElement | null;
+const victorySummaryEl = document.getElementById('quest-victory-summary') as HTMLElement | null;
+const victoryPrimaryBtn = document.getElementById('quest-victory-primary') as HTMLButtonElement | null;
+const victorySecondaryBtn = document.getElementById('quest-victory-secondary') as HTMLButtonElement | null;
+
 function syncAudioControls(): void {
   const prefs = soundEngine.getPrefs();
   if (soundMuteBtn) {
@@ -704,6 +779,34 @@ syncAudioControls();
 soundMuteBtn?.addEventListener('click', () => soundEngine.setMuted(!soundEngine.isMuted()));
 musicVolInput?.addEventListener('input', () => soundEngine.setMusicVolume(Number(musicVolInput.value) / 100));
 sfxVolInput?.addEventListener('input', () => soundEngine.setSfxVolume(Number(sfxVolInput.value) / 100));
+
+function syncComfortControls(): void {
+  if (turnSelect) turnSelect.value = comfortPrefs.turnMode;
+  if (speedSelect) speedSelect.value = comfortPrefs.speed;
+  if (hapticsBtn) {
+    hapticsBtn.textContent = comfortPrefs.haptics ? 'Haptics: On' : 'Haptics: Off';
+    hapticsBtn.setAttribute('aria-pressed', String(comfortPrefs.haptics));
+  }
+}
+syncComfortControls();
+
+function syncLookControl(cityId = stage.city?.cartridge.id ?? 'world_1'): void {
+  if (!lookBtn) return;
+  const supported = supportsMuseumArch(cityId);
+  lookBtn.hidden = !supported;
+  lookBtn.textContent = `Look: ${stageLookLabel(stageLook)}`;
+  lookBtn.setAttribute('aria-pressed', String(stageLook === 'museum'));
+}
+syncLookControl('world_1');
+lookBtn?.addEventListener('click', () => {
+  if (state.starting || state.mode) return;
+  const id = stage.city?.cartridge.id ?? CITIES[0].id;
+  if (!supportsMuseumArch(id)) return;
+  stageLook = toggleStageLook(stageLook);
+  saveStageLook(stageLook);
+  syncLookControl(id);
+  showCity(id);
+});
 // Page hide: write only what the store lacks (SaveSystem.flushIfChanged).
 window.addEventListener('pagehide', () => {
   saves.flushIfChanged();
@@ -737,18 +840,47 @@ eraseBtn?.addEventListener('click', () => {
 /** The run's fixed-step clock and its input, paused and resumed together. */
 const clock = new PlayClock();
 const input = clock.input;
+input.drive.base = comfortPrefs.speed;
+input.turnMode = comfortPrefs.turnMode;
 /** Q3c.1: dedicated session-life pause state (visibility, startup, exit, awaiting pose) and recenter fade. */
 const life = new SessionLife();
 const recenterFade = new RecenterFade();
+/** Interactive Victory + in-VR Settings / All-Cities state (one reusable OverlayCard mesh). */
+let overlayMode: 'none' | 'victory' | 'settings' | 'cities' = 'none';
+let citiesReturnMode: 'settings' | 'victory' = 'settings';
+let victoryRevealSec = 0;
+let victoryVm: VictoryViewModel | null = null;
+let overlaySelected = 0;
+const overlayGuard = new OverlayInputGuard();
+const cityTransition = new CityTransition();
+let finaleKeyB = false;
+let finaleKeyX = false;
+let finaleNeedsRecenter = false;
+/** The card button the right controller points at, or -1. */
+let overlayPointed = -1;
 let recenterCount = 0;
 let activeSession: XRSession | null = null;
 let attachedRefSpace: XRReferenceSpace | null = null;
 
 function syncPause(): void {
-  const paused = life.isPaused || state.contextLost;
+  // An ending is watched, not played: it runs on while the controllers are down.
+  const systemPaused = (finaleSession.stage === 'idle' ? life.isPaused : life.isAway) || state.contextLost;
+  const settingsPaused = overlayMode === 'settings' || (overlayMode === 'cities' && citiesReturnMode === 'settings');
+  const paused = systemPaused || settingsPaused;
   clock.setPaused(paused);
-  if (paused) scrubFeel.reset();
-  cabAudio.setLive(life.isPresenting && !paused);
+  finaleSession.setPaused(paused);
+  if (paused) {
+    scrubFeel.reset();
+    cab.assists.cancelGlide();
+    haptics.reset();
+  }
+  // The ending's own score plays through the same gate; the session ducks the city's music under it.
+  const live = life.isPresenting && !systemPaused;
+  cabAudio.setLive(live);
+  if (live) {
+    soundEngine.setPaused(settingsPaused);
+    if (settingsPaused) soundEngine.stopScrub();
+  }
 }
 
 /** Reads whether the session has a usable controller and pauses or resumes the run for it. */
@@ -765,6 +897,10 @@ function onReferenceSpaceReset(): void {
   input.releaseAll();
   life.onPresentingFrame(false);
   syncPause();
+  if (finaleSession.isActive) {
+    finaleNeedsRecenter = true;
+    return;
+  }
   if (viewSwitch.view === 'cab') {
     cab.needsCalib = true;
     cab.eyeY = null;
@@ -788,19 +924,62 @@ function attachReferenceSpace(space: XRReferenceSpace | null): void {
   space.addEventListener('reset', onReferenceSpaceReset);
 }
 const keyboard = new KeyboardControls(window);
+/** The mute key (N): the dash says what it did for a moment. */
+function toggleMute(): void {
+  const muted = !soundEngine.isMuted();
+  soundEngine.setMuted(muted);
+  muteNoticeText = muted ? 'Sound muted' : 'Sound on';
+  muteNoticeUntilMs = performance.now() + 1500;
+  panelClock = PANEL_REFRESH_SEC;
+}
 // The graphics settings' keyboard preview (no menu yet): G cycles the cab's shader detail (now), V the
 // framebuffer scale (from the next session).
 window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyB') finaleKeyB = true;
+  if (e.code === 'KeyX') finaleKeyX = true;
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   const el = e.target as HTMLElement | null;
-  if (el && typeof el.tagName === 'string' && /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(el.tagName)) return;
+  // (In VR the page's own controls are out of sight, and Enter VR still has the focus.)
+  if (!renderer.xr.isPresenting && el && typeof el.tagName === 'string' && /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(el.tagName)) return;
   if (e.code === 'KeyG') cab.graphics.detail = nextDetail(cab.graphics.detail);
   else if (e.code === 'KeyV') cab.graphics.framebufferScale = nextFramebufferScale(cab.graphics.framebufferScale);
-  else if (e.code === 'KeyN') soundEngine.setMuted(!soundEngine.isMuted());
+  else if (e.code === 'KeyN') toggleMute();
+  else if (e.code === 'Escape' && overlayMode !== 'victory' && !finaleSession.isPlayingShow && !cityTransition.isActive) {
+    if (overlayMode === 'cities') {
+      overlayMode = citiesReturnMode;
+      overlaySelected = 0;
+      overlayGuard.open(0.2);
+    } else {
+      overlayMode = overlayMode === 'settings' ? 'none' : 'settings';
+      overlaySelected = 0;
+      if (overlayMode === 'settings') {
+        overlayGuard.open(0.2);
+        attachOverlayToActiveView();
+      } else {
+        overlayCard.hide();
+      }
+    }
+    syncPause();
+    panelClock = PANEL_REFRESH_SEC;
+  } else if (e.code === 'Enter' && overlayMode === 'victory' && victoryVm && overlayGuard.isArmed) {
+    const primaryBtn = victoryVm.buttons.find((b) => b.id === 'primary') ?? victoryVm.buttons[0];
+    if (primaryBtn) executeVictoryAction(primaryBtn.action);
+  }
+});
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'KeyB') finaleKeyB = false;
+  if (e.code === 'KeyX') finaleKeyX = false;
+});
+// A key let go while another window had the focus never says so.
+window.addEventListener('blur', () => {
+  finaleKeyB = finaleKeyX = false;
 });
 const t = (english: string) => uiTranslator.t(english);
 /** Reduce Motion: a city starts at the table instead of in the cab. */
 const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+reducedMotionQuery.addEventListener?.('change', () => {
+  finaleSession?.setReducedMotion(reducedMotionQuery.matches);
+});
 /** Test hooks: sim stepping and the render clock can be held (dev and test builds only). */
 const held = { sim: false, visuals: false, on: null as string | null, hideFloss: false, hideOverlay: false, throwFrame: false, visualAt: null as number | null, failNextSession: null as string | null, nullViewer: false, forceScrub: false, forceBite: null as number | null };
 /** The render clock the effects read (seconds); it stands still while the test hook holds the visuals. */
@@ -815,6 +994,9 @@ let lastFlossAim: { x: number; z: number } | null = null;
 /** The panel redraws its model ten times a second at most, as the flat HUD refreshes. */
 const PANEL_REFRESH_SEC = 0.1;
 let panelClock = PANEL_REFRESH_SEC;
+/** How often the needle's goal and route are worked out (seconds), and the time since they last were. */
+const NAV_REFRESH_SEC = 0.1;
+let navClock = NAV_REFRESH_SEC;
 
 // The rig is the cameras' parent and carries the board transform: scaled so one room metre spans
 // about 64 cartridge units for a 64-unit city. The room (made world, preview camera) hangs from it
@@ -854,14 +1036,49 @@ const shell = new CabShell();
 cabFrame.add(shell.group);
 const dash = new DashPanel(renderer.capabilities.getMaxAnisotropy());
 cabFrame.add(dash.group);
+const overlayCard = new OverlayCard(renderer.capabilities.getMaxAnisotropy());
+overlayCard.attachToCab(cabFrame);
 scene.add(shell.reticle);
 scene.add(shell.overlay);
 /** Scratch: the seat's eye in cartridge units (the reticle's marker turns to face it). */
 const seatEye = new THREE.Vector3();
+const seatEyeXZScratch = { x: 0, z: 0 };
 // The preview's cab camera sits on the seat eye; dragging looks round.
 const cabCamera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, FAR_CAB_M);
 cabFrame.add(cabCamera);
 const viewSwitch = new ViewSwitch('table');
+const finaleSession = new FinaleSession({
+  renderer,
+  gameplayScene: scene,
+  rig,
+  room,
+  cabFrame,
+  xrCamera,
+  overlayCard,
+  soundEngine,
+  cabAudio,
+  haptics,
+  isReducedMotion: () => reducedMotionQuery.matches,
+  isPassthrough: () => state.mode === 'immersive-ar',
+  onEnterSanctuary: () => {
+    victoryVm = rebuildVictoryModel();
+    if (victoryVm) {
+      overlayMode = 'victory';
+      victoryRevealSec = 0;
+      overlaySelected = 0;
+      overlayGuard.open(VICTORY_ARM_SEC);
+      if (!finaleSession.isInSanctuary) attachOverlayToActiveView();
+    }
+    syncPause();
+    syncVictoryBar();
+    panelClock = PANEL_REFRESH_SEC;
+  },
+  onExitSanctuary: () => {
+    if (overlayMode === 'victory' || (overlayMode === 'cities' && citiesReturnMode === 'victory')) overlayMode = 'none';
+    syncPause();
+    panelClock = PANEL_REFRESH_SEC;
+  },
+});
 const cab = {
   metresPerUnit: CAB_METRES_PER_UNIT,
   calib: { ...PREVIEW_CALIB } as CabCalibration,
@@ -870,7 +1087,8 @@ const cab = {
   heading: 0,
   eyeY: null as number | null,
   motion: new CabMotion(CAB_METRES_PER_UNIT),
-  snapDeg: 30,
+  snapDeg: snapDegreesFor(comfortPrefs.turnMode),
+  smoothTurnRate: 0,
   vignette: 0,
   lean: 0,
   pose: null as CabRigPose | null,
@@ -878,6 +1096,8 @@ const cab = {
   reticle: null as Reticle | null,
   ray: null as AimRay | null,
   walls: [] as AABB2D[],
+  /** The help at the gaps between teeth, and the prompt for the nearest one (cabAssists.ts). */
+  assists: new CabAssists(),
   /** Q3c.3: narrow-passage detector built from the cartridge's full collision wall set (incl. gum walls). */
   tightSpace: new TightSpaceDetector([]),
   /** The germ that bumped HYDRA-1 during the step being run (`mutans:bumped`), or null. */
@@ -991,6 +1211,14 @@ function currentStand(): Vec3 {
  */
 function applyRig(): void {
   if (viewSwitch.view === 'cab') return;
+  if (finaleSession.isActive) {
+    finaleSession.withGameplayRig(poseTableRig);
+    return;
+  }
+  poseTableRig();
+}
+
+function poseTableRig(): void {
   const stand = currentStand();
   if (fit) applyRigPose(rig, room, fit, stand, tablePose.calib);
   else {
@@ -1011,22 +1239,182 @@ function previewCam(): THREE.PerspectiveCamera {
  * rest before it acts. Entering the cab seats it on HYDRA-1 (mid-zip, the view waits closed until the
  * zip lands) with the saved heading; in a headset the next frame takes the head as the seat.
  */
+function applyComfortPrefs(next: QuestComfortPrefs): void {
+  comfortPrefs = { ...next };
+  input.drive.base = comfortPrefs.speed;
+  input.turnMode = comfortPrefs.turnMode;
+  cab.snapDeg = snapDegreesFor(comfortPrefs.turnMode);
+  haptics.enabled = comfortPrefs.haptics;
+  saveComfortPrefs(comfortPrefs);
+  syncComfortControls();
+}
+
+turnSelect?.addEventListener('change', () => {
+  const v = turnSelect.value as TurnMode;
+  if (v === 'snap30' || v === 'snap45' || v === 'smooth') applyComfortPrefs({ ...comfortPrefs, turnMode: v });
+});
+speedSelect?.addEventListener('change', () => {
+  const v = speedSelect.value as SpeedPref;
+  if (v === 'gentle' || v === 'cruise') applyComfortPrefs({ ...comfortPrefs, speed: v });
+});
+hapticsBtn?.addEventListener('click', () => {
+  applyComfortPrefs({ ...comfortPrefs, haptics: !comfortPrefs.haptics });
+});
+
+function tablePanelPos(f: RigFit, city: MountedCity | null): { x: number; y: number; z: number } {
+  const p = panelPlacement(f.table, city?.skylineBox ? cartridgeToRoom(f, city.skylineBox.max).y : null);
+  if (city?.museumMode) p.x -= 0.26;
+  return p;
+}
+
+function currentOverlayPlacement(): { x: number; y: number; z: number } {
+  const city = stage.city;
+  if (!fit) return { x: 0, y: TABLE.height + 0.3, z: -TABLE.depth / 2 };
+  return tablePanelPos(fit, city);
+}
+
+function attachOverlayToActiveView(): void {
+  if (viewSwitch.view === 'cab') {
+    overlayCard.attachToCab(cabFrame);
+  } else {
+    overlayCard.attachToRoom(room, currentOverlayPlacement());
+  }
+}
+
+function rebuildVictoryModel(): VictoryViewModel | null {
+  const report = run.report;
+  const city = stage.city;
+  if (!report || !city) return null;
+  const current = CITIES.find((c) => c.id === city.cartridge.id) ?? { id: city.cartridge.id, label: city.cartridge.title || city.cartridge.id };
+  return buildVictoryViewModel(
+    report,
+    current,
+    PLAYABLE_CITIES,
+    viewSwitch.view === 'cab',
+    state.mode !== 'immersive-ar',
+    questMolarFinishes(saves.getSave()),
+    true,
+  );
+}
+
+function syncVictoryBar(): void {
+  if (!victoryBar || !victorySummaryEl || !victoryPrimaryBtn || !victorySecondaryBtn) return;
+  const vm = rebuildVictoryModel();
+  if (!vm || renderer.xr.isPresenting || finaleSession.stage === 'curtain' || finaleSession.isPlayingShow) {
+    victoryBar.hidden = true;
+    return;
+  }
+  victoryBar.hidden = false;
+  victorySummaryEl.textContent = `${vm.title} — ${vm.gradeLabel} • ${vm.scoreText} pts • ${vm.cleanText} • ${vm.ionsText}`;
+  const primary = vm.buttons.find((b) => b.id === 'primary');
+  const secondary = vm.buttons.find((b) => b.id === 'secondary');
+  if (primary) {
+    victoryPrimaryBtn.hidden = false;
+    victoryPrimaryBtn.textContent = primary.label;
+  } else {
+    victoryPrimaryBtn.hidden = true;
+  }
+  if (secondary) {
+    victorySecondaryBtn.hidden = false;
+    victorySecondaryBtn.textContent = secondary.label;
+  } else {
+    victorySecondaryBtn.hidden = true;
+  }
+}
+
+function startCityTransition(cityId: string): void {
+  if (renderer.xr.isPresenting) {
+    if (cityTransition.start(cityId)) {
+      overlayMode = 'none';
+      overlayCard.hide();
+      syncPause();
+    }
+  } else {
+    showCity(cityId);
+  }
+}
+
+function openCitySelector(returnTo: 'settings' | 'victory'): void {
+  citiesReturnMode = returnTo;
+  overlayMode = 'cities';
+  const currentId = stage.city?.cartridge.id ?? null;
+  const idx = PLAYABLE_CITIES.findIndex((c) => c.id === currentId);
+  overlaySelected = idx >= 0 ? idx : 0;
+  overlayGuard.open(0.25);
+  syncPause();
+  panelClock = PANEL_REFRESH_SEC;
+}
+
+function executeVictoryAction(action: VictoryAction): void {
+  if (action.kind === 'city') {
+    startCityTransition(action.cityId);
+  } else if (action.kind === 'replay') {
+    const id = stage.city?.cartridge.id ?? CITIES[0].id;
+    startCityTransition(id);
+  } else if (action.kind === 'openCities') {
+    openCitySelector('victory');
+  } else if (action.kind === 'watchFinale') {
+    if (run.report) {
+      overlayMode = 'none';
+      overlayCard.hide();
+      finaleSession.begin({
+        report: run.report,
+        finishes: questMolarFinishes(saves.getSave()),
+        forceKind: action.ending ? 'ending' : 'city',
+      });
+      syncPause();
+    }
+  } else if (action.kind === 'toggleView') {
+    if (finaleSession.isActive) {
+      // Keep the Victory card alive when switching to Map Room / Cab so the player never loses Victory actions.
+      finaleSession.exit(true);
+      applyRig();
+      attachOverlayToActiveView();
+      overlayGuard.open(0.35);
+      syncPause();
+    }
+    if (state.mode !== 'immersive-ar' && viewSwitch.press()) {
+      input.holdUntilNeutral();
+    }
+  }
+}
+
+victoryPrimaryBtn?.addEventListener('click', () => {
+  const vm = rebuildVictoryModel();
+  const btn = vm?.buttons.find((b) => b.id === 'primary');
+  if (btn) executeVictoryAction(btn.action);
+});
+victorySecondaryBtn?.addEventListener('click', () => {
+  const vm = rebuildVictoryModel();
+  const btn = vm?.buttons.find((b) => b.id === 'secondary');
+  if (btn) executeVictoryAction(btn.action);
+});
+
 function applyView(view: View, fromSwitch: boolean): void {
+  finaleSession.withGameplayRig(() => putView(view, fromSwitch));
+}
+
+function putView(view: View, fromSwitch: boolean): void {
   const inCab = view === 'cab';
   input.setView(view);
   if (fromSwitch) input.holdUntilNeutral();
   stage.setCabView(inCab, cabCulls());
   world.table.visible = !inCab;
-  panel.mesh.visible = !inCab && panel.model !== null;
+  panel.mesh.visible = !inCab && panel.model !== null && overlayMode === 'none';
+  dash.group.visible = inCab && dash.model !== null && overlayMode === 'none';
   cabFrame.visible = inCab;
+  const museum = stage.city?.museumMode === true;
   world.sky.scale.setScalar(inCab ? SKY_SCALE_CAB : 1);
-  world.tableSky.visible = !inCab;
-  cabSky.group.visible = inCab;
+  world.tableSky.visible = !inCab && !museum;
+  cabSky.group.visible = inCab || museum;
+  if (!inCab && museum) cabSky.setYaw(0);
   xrCamera.far = inCab ? FAR_CAB_M : FAR_TABLE_M;
   xrCamera.updateProjectionMatrix();
   shell.showReticle(null, seatEye);
   cab.reticle = null;
   cab.ray = null;
+  cab.smoothTurnRate = 0;
+  cab.assists.reset();
   panelClock = PANEL_REFRESH_SEC;
   if (inCab) {
     cab.eyeY = null;
@@ -1044,6 +1432,10 @@ function applyView(view: View, fromSwitch: boolean): void {
       tablePose.needsCalib = true;
     }
     applyRig();
+  }
+  if (overlayMode !== 'none') {
+    if (overlayMode === 'victory') victoryVm = rebuildVictoryModel();
+    attachOverlayToActiveView();
   }
 }
 
@@ -1113,6 +1505,8 @@ window.addEventListener('resize', () => {
 // three.js puts back the size from before the session in its own end handler, then fires
 // 'sessionend'; the window may have changed meanwhile, so fit it again after that.
 renderer.xr.addEventListener('sessionend', fitPreview);
+// three.js says a session is over only now: the report's page buttons come back with the page.
+renderer.xr.addEventListener('sessionend', () => syncVictoryBar());
 
 // The browser can take the GPU away (memory pressure, a driver reset). three.js stops drawing and
 // rebuilds on restore; the page says what is happening and the loop carries on afterwards.
@@ -1189,8 +1583,15 @@ async function startSession(mode: QuestMode): Promise<void> {
       if (activeSession !== started) return;
       life.onVisibilityChange(started.visibilityState as SessionVisibility);
       syncPause();
+      if (started.visibilityState === 'visible') cabAudio.resumeIfNeeded();
       panelClock = PANEL_REFRESH_SEC;
     });
+    // Recover AudioContext cleanly on controller gesture if Meta OS transiently suspended audio.
+    const onXrGesture = () => {
+      if (activeSession === started) cabAudio.resumeIfNeeded();
+    };
+    started.addEventListener('selectstart', onXrGesture);
+    started.addEventListener('squeezestart', onXrGesture);
     // Controllers put down (the headset switches to hands) or picked up again: the run pauses at once
     // with held controls let go, the panel asks for the controllers after a moment, and a controller's
     // return resumes once every held control is back at rest.
@@ -1220,6 +1621,11 @@ async function startSession(mode: QuestMode): Promise<void> {
     if (viewSwitch.view === 'table') {
       tablePose.needsCalib = true;
       applyRig();
+    }
+    // Back in the middle of an ending, or at its report: it is set round the player where they sit now.
+    if (finaleSession.isActive) {
+      recenterFade.trigger();
+      finaleNeedsRecenter = true;
     }
     applyLook(mode);
     // The framebuffer scale and foveation go to three.js before the session: it builds the layer with them.
@@ -1268,6 +1674,24 @@ function onSessionEnd(ended?: XRSession): void {
   clock.restart();
   rigHeight = 0;
   // Back in the preview, the cab's and table's calibration return to preview defaults (cab.heading kept).
+  if (overlayMode === 'settings' || (overlayMode === 'cities' && citiesReturnMode === 'settings')) {
+    overlayMode = 'none';
+    overlayCard.hide();
+  }
+  if (finaleSession.isActive) {
+    finaleSession.recenter({ x: 0, y: 1.45, z: 0, yaw: 0 });
+  }
+  const abortedTransition = cityTransition.isActive;
+  cityTransition.reset();
+  if (abortedTransition && finaleSession.isInSanctuary && overlayMode === 'none') {
+    victoryVm = rebuildVictoryModel();
+    if (victoryVm) {
+      overlayMode = 'victory';
+      overlaySelected = 0;
+      overlayGuard.open(0.35);
+    }
+    syncPause();
+  }
   cab.calib = { ...PREVIEW_CALIB };
   cab.needsCalib = false;
   cab.eyeY = null;
@@ -1279,6 +1703,7 @@ function onSessionEnd(ended?: XRSession): void {
   panelClock = PANEL_REFRESH_SEC;
   if (!hadError) setStatus(exitedStatus(state.support));
   refreshButtons();
+  syncVictoryBar();
 }
 
 function onButton(mode: QuestMode): void {
@@ -1300,6 +1725,8 @@ arButton.addEventListener('click', () => onButton('immersive-ar'));
 // test builds also list a made-up future city with no skyline drawing.
 const cityPicker = document.getElementById('quest-city') as HTMLSelectElement;
 const CITIES = cityChoices();
+/** The 5 campaign cities + Pulp Rescue shown inside the in-VR All-Cities selector (excludes synthetic test cities). */
+const PLAYABLE_CITIES = CITIES.slice();
 if (TEST_HOOKS) {
   CITIES.push(cityChoice(FUTURE_CITY.id, FUTURE_CITY));
   registerTestRoute(FUTURE_CITY.id, FUTURE_CITY_ROUTE);
@@ -1318,8 +1745,10 @@ function showCity(id: string): void {
 }
 
 function mountChoice(choice: (typeof CITIES)[number]): void {
+  finaleSession.exit();
   let city: MountedCity;
   try {
+    stage.stageLook = stageLook;
     city = stage.mount(choice.cartridge, saves.getSave());
   } catch (err) {
     report(err);
@@ -1327,7 +1756,7 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
     return;
   }
   // The new city is mounted: fit the table and rig to it at once, so nothing after can leave them stale.
-  fit = fitTable(city.boardBox, TABLE.height);
+  fit = fitTable(city.boardBox, TABLE.height, city.museumMode ? 1.3 : DRAWN_ACROSS_M);
   world.sizeTable(fit.table.width, fit.table.depth);
   applyRig();
   // Its run writes to the Quest save from now on (one subscription per run), and starts from rest.
@@ -1335,24 +1764,48 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
   run.attach(city.bus, city.cartridge, () => session.getElapsedSec());
   cabAudio.attach(city.bus, session, city.mode, city.cartridge.id);
   scrubFeel.reset();
-  dirtyCache.mount(session.grid, city.cartridge.districts, true);
+  wayfinder = new CityWayfinder(city.cartridge);
+  wayfinder.updateFrom(session.probePos.x, session.probePos.z, true);
+  dirtyCache.mount(session.grid, city.cartridge.districts, true, wayfinder.regionOfFn);
   dirtyCacheDistrictCursor = 0;
   lastGoal = null;
   lastGoalBinId = null;
+  lastRouteValid = false;
+  navClock = NAV_REFRESH_SEC;
+  lastWalkingRegion = wayfinder.regionAt(session.probePos.x, session.probePos.z, 1.5);
+  lastDistrictIdx = zoneIndexAt(session.probePos.x, session.probePos.z, city.cartridge.districts);
+  gateBeaconSuppressedUntilMs = 0;
   shell.lamps.setSynergy(session.scoring.getSynergyMultiplier());
+  overlayMode = 'none';
+  citiesReturnMode = 'settings';
+  victoryRevealSec = 0;
+  victoryVm = null;
+  overlaySelected = 0;
+  overlayCard.hide();
+  sealNoticeText = null;
+  sealNoticeUntilMs = 0;
+  crossingNoticeText = null;
+  crossingNoticeUntilMs = 0;
+  crossingNoticeAccent = 'default';
+  zipReadyWasShown = false;
+  haptics.reset();
   life.onNewRun();
   syncPause();
   clock.restart();
+  if (renderer.xr.isPresenting) input.holdUntilNeutral();
   recenterFade.reset();
   tablePose.calib = { ...DEFAULT_TABLE_CALIB };
   tablePose.needsCalib = false;
   // The cab: parked on HYDRA-1's start, facing its heading (in normal motion; the table under Reduce
   // Motion or in passthrough).
   cab.walls = aimWalls(city.cartridge);
+  cab.assists.mount(city.cartridge, solidCabWalls(city.cartridge));
+  cab.smoothTurnRate = 0;
   cab.tightSpace = TightSpaceDetector.forCartridge(city.cartridge);
   input.resetTightSpace(cab.tightSpace.reset(session.probePos));
-  shell.setCity(city.cartridge.palette.skyHorizonHex);
-  cabSky.setCity(city.cartridge.palette.skyHorizonHex);
+  syncLookControl(city.cartridge.id);
+  shell.setCity(city.museumMode ? MUSEUM_GALLERY_SKY.cabTintHex : city.cartridge.palette.skyHorizonHex);
+  cabSky.setMuseumGallery(city.museumMode, city.cartridge.palette.skyHorizonHex);
   cab.heading = session.probeFacingRad;
   cab.motion = new CabMotion(cab.metresPerUnit);
   if (TEST_HOOKS) {
@@ -1365,8 +1818,36 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
   }
   cab.bump = null;
   cab.knockUntilSec = -Infinity;
-  // G1.4: a district sealed flashes the antenna star gold.
-  city.bus.on('district:sealed', () => shell.lamps.flash(renderNowSec));
+  // Zone sealed: gold hood/star flash, celebratory haptics, and a 2.8 s gold dash banner.
+  city.bus.on('district:sealed', ({ districtName }) => {
+    shell.lamps.flashSeal(renderNowSec);
+    if (renderer.xr.isPresenting) haptics.pulseZoneSeal();
+    const total = city.cartridge.districts.length;
+    const sealedCount = city.session.sealedDistricts.filter(Boolean).length;
+    sealNoticeText = `★ ${districtName} Sealed! (${sealedCount}/${total})`;
+    sealNoticeUntilMs = (lastTimeMs ?? 0) + 2800;
+    panelClock = PANEL_REFRESH_SEC;
+  });
+  city.bus.on('site:restored', () => {
+    if (renderer.xr.isPresenting) haptics.pulseSiteRestored();
+  });
+  city.bus.on('floss:sliced', ({ zipped }) => {
+    if (renderer.xr.isPresenting) haptics.pulseFloss(zipped);
+  });
+  city.bus.on('rinse:surged', () => {
+    if (renderer.xr.isPresenting) haptics.pulseRinse();
+  });
+  city.bus.on('mission:complete', () => {
+    if (renderer.xr.isPresenting && run.report?.won !== false) haptics.pulseVictory();
+    if (run.report) {
+      finaleSession.begin({
+        report: run.report,
+        finishes: questMolarFinishes(saves.getSave()),
+      });
+    }
+    syncVictoryBar();
+    panelClock = PANEL_REFRESH_SEC;
+  });
   city.bus.on('mutans:bumped', (e) => {
     cab.bump = { x: e.pos.x, z: e.pos.z };
     // The knock moves HYDRA-1 on the steps that follow, for PROBE_KNOCKBACK_SEC of sim time.
@@ -1375,9 +1856,16 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
   const view = startView(reducedMotionQuery.matches, state.mode === 'immersive-ar');
   viewSwitch.set(view);
   applyView(view, false);
-  panel.place(panelPlacement(fit.table, city.skylineBox ? cartridgeToRoom(fit, city.skylineBox.max).y : null));
+  panel.place(tablePanelPos(fit, city));
   panelClock = PANEL_REFRESH_SEC;
-  const framing = previewFraming(fit, city.boardBox, city.skylineBox, previewCamera.fov, previewCamera.aspect);
+  syncVictoryBar();
+  const framing = previewFraming(
+    fit,
+    city.boardBox,
+    city.museumMode ? city.stageBox : city.skylineBox,
+    previewCamera.fov,
+    previewCamera.aspect,
+  );
   previewTarget.set(framing.target.x, framing.target.y, framing.target.z);
   orbit.distance = framing.distance;
   placePreviewCamera();
@@ -1405,7 +1893,24 @@ function startPrewarm(): void {
   // G3.2: the street props are part of what is compiled, so the prop files are decoded first (once for
   // the page); a city mounted before they were gets its props now. A newer prewarm or another city
   // makes this wait stale: that one waits on the same files.
-  if (!city.props) {
+  // The 3D teeth and gums likewise: what is compiled must be what is drawn.
+  if (!city.museumMode && !city.mouth) {
+    const kit = mouthKitNow();
+    if (kit) stage.attachMouth(kit);
+    else {
+      loadMouthKit().then(
+        () => {
+          if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm();
+        },
+        (err) => {
+          if (gen === prewarmRun.gen) prewarmRun.state = 'failed';
+          report(err);
+        },
+      );
+      return;
+    }
+  }
+  if (!city.museumMode && !city.props) {
     const assets = propAssetsNow();
     const picture = assets ? stage.landmarkPicture(assets) : null;
     if (assets && picture) {
@@ -1440,6 +1945,7 @@ function startPrewarm(): void {
   const model = panelModel(city.session, city.mode, t);
   dash.paint(model, gaugeModel(city.session, city.mode));
   panel.paint(model);
+  overlayCard.prewarmPaint();
   const current = () => gen === prewarmRun.gen && stage.city === city && !state.contextLost;
   prewarm({
     renderer,
@@ -1447,7 +1953,7 @@ function startPrewarm(): void {
     camera: presenting ? renderer.xr.getCamera() : previewCam(),
     // The view not in use draws the particles with another look: compiled from stand-ins.
     warmups: () => ({ objects: stage.closeUp.otherLooks.map((l) => instancedStandIn(l.geometry, l.material, l.instanceColor)), dispose: () => undefined }),
-    textures: () => [...dash.canvasTextures, panel.canvasTexture, WHITE_MAP],
+    textures: () => [...dash.canvasTextures, panel.canvasTexture, overlayCard.canvasTexture, WHITE_MAP],
     current,
   }).then(
     (result) => {
@@ -1556,9 +2062,10 @@ function readViewer(frame: XRFrame | null, space: XRReferenceSpace | null): View
 function syncCabRigForCalib(city: MountedCity): void {
   const s = city.session;
   const seat = cab.motion.currentSeat ?? s.probePos;
-  const terrainY = sampleTerrainHeight(city.cartridge, seat.x, seat.z);
+  const eyeXZ = cabSeatEyeXZ(seat, cab.heading, cab.metresPerUnit, seatEyeXZScratch);
+  const terrainY = sampleTerrainHeight(city.cartridge, eyeXZ.x, eyeXZ.z);
   cab.eyeY = cabEyeY(null, s.probeY, terrainY, 0, cab.metresPerUnit);
-  cab.pose = cabRigPose({ x: seat.x, y: cab.eyeY, z: seat.z }, cab.heading, cab.calib, cab.metresPerUnit);
+  cab.pose = cabRigPose({ x: eyeXZ.x, y: cab.eyeY, z: eyeXZ.z }, cab.heading, cab.calib, cab.metresPerUnit);
   applyCabPose(rig, room, cab.pose);
   cabFrame.position.set(cab.calib.x, cab.calib.y, cab.calib.z);
   cabFrame.rotation.set(0, cab.calib.yaw, 0);
@@ -1608,6 +2115,12 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
   const rawDt = lastTimeMs === null ? 0 : Math.min(0.1, Math.max(0, (timeMs - lastTimeMs) / 1000));
   lastTimeMs = timeMs;
   if (state.contextLost) return;
+  // Pump MusicSequencer directly from the unthrottled 72 Hz WebXR frame loop so Chromium's hidden-tab
+  // timer throttling (1 Hz -> 1/min after 5 min) can never stutter or stop Quest audio.
+  if (cabAudio.isLive) cabAudio.pumpFrame();
+  // Smooth VR city transition (fade out -> mount target city -> fade in).
+  const nextCityToMount = cityTransition.frame(rawDt);
+  if (nextCityToMount) showCity(nextCityToMount);
   // No controller for a moment: the panel's next refresh asks for them (the run is already paused).
   if (presenting && life.advanceControllerClock(rawDt)) panelClock = PANEL_REFRESH_SEC;
   const city = stage.city;
@@ -1621,6 +2134,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     }
   }
   let alpha = 1;
+  let finaleOwnsRender = false;
   if (city && fit) {
     const { session } = city;
     const c = city.boardBox;
@@ -1640,7 +2154,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         tablePose.calib = { ...viewer.calib };
         tablePose.needsCalib = false;
         applyRig();
-        panel.place(panelPlacement(fit.table, city.skylineBox ? cartridgeToRoom(fit, city.skylineBox.max).y : null));
+        panel.place(tablePanelPos(fit, city));
       }
     }
     const calibPending = presenting && (inCab ? cab.needsCalib : tablePose.needsCalib);
@@ -1701,23 +2215,53 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       headRight = worldRightOf(cam.matrixWorld.elements, headRightScratch);
     }
     if (!calibPending) {
-      clock.sample({ left: pads.left, right: pads.right, keys: keyboard.levels(), head, boardCentre, aim, flossAim, flossDest, cabHeading: cab.heading });
+      haptics.frame(rawDt, pads.left as HapticPadLike | null, pads.right as HapticPadLike | null);
+      if (overlayMode === 'none' && !finaleSession.isActive) {
+        clock.sample({
+          left: pads.left,
+          right: pads.right,
+          keys: keyboard.levels(),
+          head,
+          boardCentre,
+          aim,
+          flossAim,
+          flossDest,
+          cabHeading: cab.heading,
+          dt: rawDt,
+        });
+      }
+    } else {
+      haptics.frame(rawDt, null, null);
     }
-    // View actions, once a frame: a snap turns the cab about the seat; Y (M) starts the map switch,
-    // and from then on every held control must come back to rest before it acts.
+    // View actions, once a frame: snap/smooth turn in the cab; Y (M) starts the map switch; holding the
+    // centred left stick down opens the in-VR Settings card.
     const acts = input.takeViewActions();
-    if (acts.mute) {
-      const nextMuted = !soundEngine.isMuted();
-      soundEngine.setMuted(nextMuted);
-      muteNoticeText = nextMuted ? 'Sound muted' : 'Sound on';
-      muteNoticeUntilMs = timeMs + 1500;
+    cab.smoothTurnRate = 0;
+    // (While a card is open the sticks are not read, so this only ever opens one; B closes it.)
+    if (acts.menu && !cityTransition.isActive && !finaleSession.isActive && overlayMode === 'none') {
+      overlayMode = 'settings';
+      overlaySelected = 0;
+      overlayGuard.open(0.25);
+      attachOverlayToActiveView();
+      if (presenting) haptics.pulseUiTap();
+      syncPause();
       panelClock = PANEL_REFRESH_SEC;
     }
-    if (acts.snap !== 0 && inCab && !viewSwitch.switching) {
+    // Turning and the map: not under a card, nor behind a finale (it has the stage, and the cab stays put).
+    const steering = overlayMode === 'none' && !finaleSession.isActive;
+    if (acts.snap !== 0 && inCab && !viewSwitch.switching && steering) {
       cab.heading = wrapAngle(cab.heading + acts.snap * THREE.MathUtils.degToRad(cab.snapDeg));
       input.setCabHeading(cab.heading);
+      // Turn the brush boom along with the cab on snap turns when not deliberately pointing elsewhere.
+      if (!session.probeZip && !aim) session.probeFacingRad = cab.heading;
     }
-    if (acts.map && state.mode !== 'immersive-ar' && viewSwitch.press()) input.holdUntilNeutral();
+    if (acts.smoothTurn !== 0 && inCab && !viewSwitch.switching && steering) {
+      cab.smoothTurnRate = Math.abs(acts.smoothTurn);
+      cab.heading = wrapAngle(cab.heading + acts.smoothTurn * THREE.MathUtils.degToRad(SMOOTH_TURN_DEG_PER_SEC) * rawDt);
+      input.setCabHeading(cab.heading);
+      if (!session.probeZip && !aim && session.probeSpeed < 0.25) session.probeFacingRad = cab.heading;
+    }
+    if (acts.map && steering && state.mode !== 'immersive-ar' && viewSwitch.press()) input.holdUntilNeutral();
     if (!simHeld) {
       const lf = clock.frame(timeMs, (dt, take) => {
         // A step after the one that emitted a held-for event waits (test builds hold the sim on it).
@@ -1730,14 +2274,28 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         }
         // A floss press latched with the reticle's destination fires from the reticle's own pose (this
         // step holds still), and keeps its aim only if the zip from here lands there (flossStepCommand).
+        const knockedBack = session.getElapsedSec() < cab.knockUntilSec - 1e-9;
         const step = flossStepCommand(take(), input.firedFlossDest, {
           cartridge: city.cartridge,
           probe: session.probePos,
           flossCooldown: session.flossCooldown,
           zipping: session.probeZip !== null,
-          knockedBack: session.getElapsedSec() < cab.knockUntilSec - 1e-9,
+          knockedBack,
         });
-        const cmd = step.command;
+        let cmd = step.command;
+        // The help at the gaps between teeth (cabAssists.ts): it only shapes the player's own command.
+        if (viewSwitch.view === 'cab' && session.isRunning() && overlayMode === 'none') {
+          assistStep.session = session;
+          assistStep.headingRad = cab.heading;
+          assistStep.aim = cab.reticle?.aim ?? null;
+          assistStep.maxMove = driveMagnitude(input.effectiveSpeedMps, cab.metresPerUnit);
+          assistStep.rampLevel = input.rampLevel;
+          assistStep.knockedBack = knockedBack;
+          assistStep.dt = dt;
+          cmd = cab.assists.shape(cmd, assistStep);
+        } else {
+          cab.assists.cancelGlide();
+        }
         if (TEST_HOOKS) {
           if (step.kept === true) cabLog.flossKept++;
           if (step.kept === false) cabLog.flossDropped++;
@@ -1750,15 +2308,59 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           if (cmd.fireDiscloseRequested) taken.scan++;
         }
         let seen = 0;
-        let wasZipping = false;
+        const wasZipping = session.probeZip !== null;
         if (TEST_HOOKS) {
           seen = run.eventCount;
-          wasZipping = session.probeZip !== null;
         }
         const before = { x: session.probePos.x, z: session.probePos.z };
         cab.bump = null;
         cabAudio.beginStep();
         session.step(dt, cmd);
+        // Track section & crossing transitions (zip landing into a new walking area vs walking into a new district).
+        if (session.isRunning()) {
+          const landedZip = wasZipping && session.probeZip === null;
+          if (landedZip) {
+            gateBeaconSuppressedUntilMs = timeMs + 1000;
+            wayfinder?.clearPreferredGate();
+            wayfinder?.updateFrom(session.probePos.x, session.probePos.z, true);
+            navClock = NAV_REFRESH_SEC;
+            const newReg = wayfinder ? wayfinder.regionAt(session.probePos.x, session.probePos.z, 1.5) : -1;
+            const newDist = zoneIndexAt(session.probePos.x, session.probePos.z, city.cartridge.districts);
+            if (newReg >= 0 && lastWalkingRegion >= 0 && newReg !== lastWalkingRegion) {
+              let openInDist = 0;
+              for (let si = 0; si < session.sites.length; si++) {
+                if (!session.sites[si].restored && session.sites[si].districtIdx === newDist) openInDist++;
+              }
+              const destLabel = wayfinder?.isEnclosedCoreRegion(newReg)
+                ? 'the Core'
+                : (city.cartridge.districts[newDist]?.name ?? 'Next Zone');
+              crossingNoticeText =
+                openInDist > 0
+                  ? `Through to ${destLabel} · ${openInDist} ${openInDist === 1 ? 'colony' : 'colonies'} left`
+                  : `Through to ${destLabel}!`;
+              crossingNoticeAccent = 'zip';
+              crossingNoticeUntilMs = timeMs + 2000;
+              zipReadyWasShown = true; // prevent immediate reverse-mouth pulseZipReady right after pulseCrossing
+              if (presenting) haptics.pulseCrossing();
+              panelClock = PANEL_REFRESH_SEC;
+            }
+            if (newReg >= 0) lastWalkingRegion = newReg;
+            if (newDist >= 0) lastDistrictIdx = newDist;
+          } else if (session.probeZip === null) {
+            const curDist = zoneIndexAt(session.probePos.x, session.probePos.z, city.cartridge.districts);
+            if (curDist >= 0 && lastDistrictIdx >= 0 && curDist !== lastDistrictIdx) {
+              crossingNoticeText = `Now in ${city.cartridge.districts[curDist]?.name ?? 'Next Zone'}`;
+              crossingNoticeAccent = 'default';
+              crossingNoticeUntilMs = timeMs + 1600;
+              panelClock = PANEL_REFRESH_SEC;
+            }
+            if (curDist >= 0) lastDistrictIdx = curDist;
+            if (wayfinder) {
+              const curReg = wayfinder.regionAt(session.probePos.x, session.probePos.z, 1.5);
+              if (curReg >= 0) lastWalkingRegion = curReg;
+            }
+          }
+        }
         const brushEligible = session.isRunning() && cmd.scrubHeld && session.probeZip === null;
         audioStepScratch.dt = dt;
         audioStepScratch.session = session;
@@ -1786,7 +2388,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
             before,
             after: { x: session.probePos.x, z: session.probePos.z },
             commanded: { x: cmd.moveX, z: cmd.moveZ },
-            zipping: session.probeZip !== null,
+            // Under Reduce Motion a glide into a gap blinks with its zip instead of sliding there.
+            zipping: session.probeZip !== null || (cab.assists.gliding && reducedMotionQuery.matches),
             bumpedBy: cab.bump,
             dt,
           });
@@ -1809,6 +2412,216 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         if (frameLog.length > 240) frameLog.shift();
       }
     }
+    // Clear contextual Floss Zip guidance immediately if leaving cab, paused, finished, or overlay opens.
+    if (!inCab || !session.isRunning() || overlayMode !== 'none') {
+      cab.assists.guidance = null;
+      zipReadyWasShown = false;
+    }
+
+    // Stereo 3D City Finale, 5-City Grand Ending, and Victory Sanctuary lifecycle.
+    if (finaleNeedsRecenter && pads.viewer) {
+      finaleSession.recenter(pads.viewer);
+      finaleNeedsRecenter = false;
+    }
+    if (finaleSession.stage !== 'idle') {
+      const recenterLvl = finaleSession.isActive
+        ? recenterFade.frame(rawDt, !finaleNeedsRecenter)
+        : recenterFade.level;
+      finaleSession.setExtraFade(Math.max(recenterLvl, cityTransition.level));
+      finaleOwnsRender = finaleSession.step({
+        dt: rawDt,
+        presenting,
+        viewer: pads.viewer,
+        bHeld: buttonDown(pads.right, XR_BUTTON.secondary) || finaleKeyB,
+        xHeld: buttonDown(pads.left, XR_BUTTON.primary) || finaleKeyX,
+        // A, or either trigger (a pinch, for hands).
+        aHeld: buttonDown(pads.right, XR_BUTTON.primary) || buttonDown(pads.right, XR_BUTTON.trigger) || buttonDown(pads.left, XR_BUTTON.trigger),
+        ray: pads.ray,
+      });
+      // In the flight the cockpit rides along: its dash says so, and the comfort edge closes with the speed.
+      const speed = finaleSession.rideSpeedMps;
+      if (speed !== null && city) {
+        cab.vignette = ease(cab.vignette, vignetteTarget(speed, RIDE_COMFORT.maxSpeed * 0.35, RIDE_COMFORT.maxSpeed), rawDt, VIGNETTE_TIME_CONSTANT_SEC);
+        shell.setOverlay(cab.vignette, 0);
+        if (panelClock >= PANEL_REFRESH_SEC) {
+          panelClock = 0;
+          const line = finaleSession.isWaitingForLaunch ? 'All clean! Ready to fly?' : 'All clean! Enjoy the flight!';
+          const model = panelModel(city.session, city.mode, t);
+          dash.show({ ...model, goal: t(line), goalEnglish: line, accent: 'gold' }, gaugeModel(city.session, city.mode));
+        }
+      }
+    }
+
+    if (overlayMode !== 'none') {
+      const hit = overlayCard.hitTest(pads.ray);
+      const pointer = hit ? { u: hit.u, v: hit.v } : null;
+      // Pointing moves the highlight when it reaches another button; resting on one leaves it to the stick.
+      const pointed = hit && hit.buttonIndex >= 0 ? hit.buttonIndex : -1;
+      if (pointed !== overlayPointed && pointed >= 0) overlaySelected = pointed;
+      overlayPointed = pointed;
+      const presses = overlayGuard.update(rawDt, {
+        a: buttonDown(pads.right, XR_BUTTON.primary),
+        b: buttonDown(pads.right, XR_BUTTON.secondary),
+        x: buttonDown(pads.left, XR_BUTTON.primary),
+        y: buttonDown(pads.left, XR_BUTTON.secondary),
+        trigger: buttonDown(pads.right, XR_BUTTON.trigger),
+        stickY: Math.abs(pads.left?.axes[3] ?? 0) >= Math.abs(pads.right?.axes[3] ?? 0) ? (pads.left?.axes[3] ?? 0) : (pads.right?.axes[3] ?? 0),
+      });
+
+      if (overlayMode === 'victory' && victoryVm) {
+        victoryRevealSec += rawDt;
+        const btns = victoryVm.buttons;
+        if (presses.navDir !== 0 && btns.length > 0) {
+          overlaySelected = (overlaySelected + presses.navDir + btns.length) % btns.length;
+        }
+        let chosen: VictoryAction | null = null;
+        if (presses.trigger && hit && hit.buttonIndex >= 0 && btns[hit.buttonIndex]) {
+          chosen = btns[hit.buttonIndex].action;
+        } else if (presses.a) {
+          // A picks what is highlighted (the first button, until the stick or the pointer moves it).
+          const picked = btns[overlaySelected] ?? btns[0];
+          if (picked) chosen = picked.action;
+        } else if (presses.b) {
+          const secondaryBtn = btns.find((b) => b.id === 'secondary');
+          if (secondaryBtn) chosen = secondaryBtn.action;
+        } else if (presses.x) {
+          const finaleBtn = btns.find((b) => b.id === 'finale');
+          if (finaleBtn) chosen = finaleBtn.action;
+        } else if (presses.y) {
+          const viewBtn = btns.find((b) => b.id === 'view');
+          if (viewBtn) chosen = viewBtn.action;
+        }
+        if (chosen) {
+          if (presenting) haptics.pulseUiTap();
+          executeVictoryAction(chosen);
+        }
+        if (overlayMode === 'victory' && victoryVm) {
+          const reveal01 = reportCountUp(victoryRevealSec, reducedMotionQuery.matches);
+          overlayCard.showVictory(
+            victoryVm,
+            overlayGuard.armProgress,
+            overlaySelected,
+            pointer,
+            reveal01,
+            finaleSession.isInSanctuary,
+          );
+        }
+      } else if (overlayMode === 'settings') {
+        const currentCityLabel =
+          PLAYABLE_CITIES.find((c) => c.id === city.cartridge.id)?.label ?? city.cartridge.title ?? 'All Cities';
+        // A new look is for the city's next visit: choosing one never throws the run away.
+        const lookLabel = () =>
+          supportsMuseumArch(city.cartridge.id)
+            ? `${stageLookLabel(stageLook)}${(stageLook === 'museum') === city.museumMode ? '' : ' (next visit)'}`
+            : undefined;
+        const rows = buildSettingsRows(comfortPrefs, soundEngine.isMuted(), currentCityLabel, lookLabel());
+        if (presses.navDir !== 0) {
+          overlaySelected = (overlaySelected + presses.navDir + rows.length) % rows.length;
+        }
+        let rowsDirty = false;
+        const activateRow = (idx: number) => {
+          const row = rows[idx];
+          if (!row) return;
+          if (presenting) haptics.pulseUiTap();
+          if (row.id === 'cities') {
+            openCitySelector('settings');
+          } else if (row.id === 'look') {
+            stageLook = toggleStageLook(stageLook);
+            saveStageLook(stageLook);
+            syncLookControl(city.cartridge.id);
+            rowsDirty = true;
+          } else if (row.id === 'turn') {
+            applyComfortPrefs({ ...comfortPrefs, turnMode: cycleTurnMode(comfortPrefs.turnMode) });
+            rowsDirty = true;
+          } else if (row.id === 'speed') {
+            applyComfortPrefs({ ...comfortPrefs, speed: comfortPrefs.speed === 'gentle' ? 'cruise' : 'gentle' });
+            rowsDirty = true;
+          } else if (row.id === 'sound') {
+            soundEngine.setMuted(!soundEngine.isMuted());
+            rowsDirty = true;
+          } else if (row.id === 'haptics') {
+            applyComfortPrefs({ ...comfortPrefs, haptics: !comfortPrefs.haptics });
+            rowsDirty = true;
+          } else if (row.id === 'resume') {
+            overlayMode = 'none';
+            overlayCard.hide();
+            input.holdUntilNeutral();
+            syncPause();
+            panelClock = PANEL_REFRESH_SEC;
+          }
+        };
+        if (presses.b) {
+          if (presenting) haptics.pulseUiTap();
+          overlayMode = 'none';
+          overlayCard.hide();
+          input.holdUntilNeutral();
+          syncPause();
+          panelClock = PANEL_REFRESH_SEC;
+        } else if (presses.trigger && hit && hit.buttonIndex >= 0) {
+          activateRow(hit.buttonIndex);
+        } else if (presses.a) {
+          activateRow(overlaySelected);
+        }
+        if (overlayMode === 'settings') {
+          const displayRows = rowsDirty
+            ? buildSettingsRows(comfortPrefs, soundEngine.isMuted(), currentCityLabel, lookLabel())
+            : rows;
+          overlayCard.showSettings(displayRows, overlaySelected, pointer);
+        }
+      } else if (overlayMode === 'cities') {
+        const items = buildCityPickerItems(PLAYABLE_CITIES, saves.getSave(), city.cartridge.id);
+        const slotCount = items.length + 1;
+        if (presses.navDir !== 0) {
+          overlaySelected = (overlaySelected + presses.navDir + slotCount) % slotCount;
+        }
+        const leaveCities = () => {
+          overlayMode = citiesReturnMode;
+          overlaySelected = 0;
+          overlayGuard.open(0.25);
+          syncPause();
+          panelClock = PANEL_REFRESH_SEC;
+        };
+        const activateSlot = (idx: number) => {
+          if (idx === items.length) {
+            if (presenting) haptics.pulseUiTap();
+            leaveCities();
+            return;
+          }
+          const picked = items[idx];
+          if (!picked) return;
+          if (presenting) haptics.pulseUiTap();
+          if (picked.isCurrent && citiesReturnMode === 'settings') {
+            overlayMode = 'none';
+            overlayCard.hide();
+            input.holdUntilNeutral();
+            syncPause();
+            panelClock = PANEL_REFRESH_SEC;
+          } else {
+            startCityTransition(picked.id);
+          }
+        };
+        if (presses.b) {
+          if (presenting) haptics.pulseUiTap();
+          leaveCities();
+        } else if (presses.trigger && hit && hit.buttonIndex >= 0) {
+          activateSlot(hit.buttonIndex);
+        } else if (presses.a) {
+          activateSlot(overlaySelected);
+        }
+        if (overlayMode === 'cities') {
+          const finishes = questMolarFinishes(saves.getSave());
+          const earned = finishes.filter((f) => f !== 'empty').length;
+          const pristine = finishes.filter((f) => f === 'pristine').length;
+          const summary =
+            earned > 0
+              ? `5 Campaign Cities + Pulp Rescue  •  Starlight Sparkle: ${earned}/5 Cusps${pristine > 0 ? ` (${pristine} Pristine)` : ''}`
+              : 'All 5 Campaign Cities + Emergency Pulp Rescue';
+          overlayCard.showCities(items, summary, overlaySelected, pointer);
+        }
+      }
+    } else {
+      overlayCard.hide();
+    }
   }
   let visualsHeld = false;
   if (TEST_HOOKS) {
@@ -1826,15 +2639,28 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
   if (switched) applyView(switched, true);
   if (city) city.session.beginRenderInterpolation(alpha);
   try {
+    const finaleScene = finaleOwnsRender ? finaleSession.activeScene : null;
+    if (finaleScene) {
+      if (presenting) {
+        state.xrFrames++;
+        renderer.render(finaleScene, xrCamera);
+        state.xrViews = renderer.xr.getCamera().cameras.length;
+        counts.xr = renderer.info.render.calls;
+        counts.xrTris = renderer.info.render.triangles;
+      } else {
+        state.frames++;
+        renderer.render(finaleScene, finaleSession.activePreviewCamera);
+        counts.preview = renderer.info.render.calls;
+      }
+      return;
+    }
     const camera = presenting ? xrCamera : previewCam();
     if (city && fit) {
       const inCab = viewSwitch.view === 'cab';
       if (inCab) seatCab(city, frameDt);
       if (inCab) syncBeacons();
       if (inCab) {
-        lastGoal = nextGoal(city.session, cab.heading, dirtyCache, lastGoalBinId, goalTargetScratch);
-        lastGoalBinId = lastGoal?.kind === 'dirt' ? (lastGoal.binId ?? null) : null;
-        shell.lamps.setGoalNeedle(lastGoal ? lastGoal.relBearingRad : null, lastGoal?.nearlySealed ?? false);
+        steerNeedle(city, rawDt);
         shell.lamps.setSpeedCapped(input.speedCapped);
         shell.lamps.update(renderNowSec, reducedMotionQuery.matches, frameDt);
       }
@@ -1849,17 +2675,28 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         if (held.forceBite !== null) biteForStage = held.forceBite;
       }
       if (inCab) shell.controls.update(rawDt, input.stickHeld, input.scrubHeld || scrubForStage, biteForStage, renderNowSec, reducedMotionQuery.matches);
-      // One fade over the view: the largest of the map switch, recenter comfort fade, blink and lean.
+      haptics.updateScrub(rawDt, presenting && overlayMode === 'none' && scrubForStage, biteForStage);
+      // One fade over the view: the largest of the map switch, recenter comfort fade, city transition, blink and lean.
       // Hold recenterFade closed until the newly calibrated pose has been captured and drawn once.
       const calibReady = !(inCab ? cab.needsCalib : tablePose.needsCalib);
       const recenterLevel = recenterFade.frame(frameDt, calibReady);
-      const fade = Math.max(viewSwitch.level, recenterLevel, inCab ? Math.max(cab.motion.level, leanFade(cab.lean)) : 0);
+      const fade = Math.max(viewSwitch.level, recenterLevel, cityTransition.level, inCab ? Math.max(cab.motion.level, leanFade(cab.lean)) : 0);
       shell.setOverlay(inCab ? cab.vignette : 0, fade);
       if (TEST_HOOKS) {
         if (held.hideOverlay) shell.overlay.visible = false;
       }
       if (panelClock >= PANEL_REFRESH_SEC) {
         panelClock = 0;
+        // Refresh contextual Quest cab Floss Zip guidance at 10 Hz (far-mouth reticle + dash prompt + tap).
+        if (inCab && city.session.isRunning() && overlayMode === 'none') {
+          const knockedNow = city.session.getElapsedSec() < cab.knockUntilSec - 1e-9;
+          const guidance = cab.assists.refreshGuidance(city.session, cab.heading, knockedNow);
+          const nowReady = guidance?.kind === 'ready';
+          if (nowReady && !zipReadyWasShown && presenting && timeMs >= gateBeaconSuppressedUntilMs) {
+            haptics.pulseZipReady();
+          }
+          zipReadyWasShown = nowReady;
+        }
         // G4.3: refresh one district's coarse dirty bins per 10 Hz tick (bounded work).
         const nDist = city.cartridge.districts.length;
         if (nDist > 0) {
@@ -1868,15 +2705,59 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         }
         const rawModel = panelModel(city.session, city.mode, t);
         if (muteNoticeText && timeMs >= muteNoticeUntilMs) muteNoticeText = null;
-        const notice = life.pauseNotice ?? saveNotice() ?? muteNoticeText;
-        const model = notice ? { ...rawModel, goal: t(notice), goalEnglish: notice } : rawModel;
+        if (sealNoticeText && timeMs >= sealNoticeUntilMs) sealNoticeText = null;
+        if (crossingNoticeText && timeMs >= crossingNoticeUntilMs) crossingNoticeText = null;
+        let notice: string | null = null;
+        let accent: PanelAccent = 'default';
+        if (life.pauseNotice) {
+          notice = life.pauseNotice;
+        } else if (saveNotice()) {
+          notice = saveNotice();
+        } else if (sealNoticeText) {
+          notice = sealNoticeText;
+          accent = 'gold';
+        } else if (muteNoticeText) {
+          notice = muteNoticeText;
+        } else if (crossingNoticeText && crossingNoticeAccent === 'zip') {
+          // Always show the 2.0 s landing confirmation ahead of the reverse mouth's prompt right at the exit.
+          notice = crossingNoticeText;
+          accent = 'zip';
+        } else if (inCab && cab.assists.guidance && overlayMode === 'none') {
+          notice = cab.assists.guidance.prompt;
+          accent = 'zip';
+        } else if (crossingNoticeText) {
+          notice = crossingNoticeText;
+          accent = crossingNoticeAccent;
+        } else if (inCab && overlayMode === 'none' && lastRouteValid && routeScratch.gate && city.session.isRunning()) {
+          const gate = routeScratch.gate;
+          const distToGate = Math.hypot(
+            gate.entry.x - city.session.probePos.x,
+            gate.entry.z - city.session.probePos.z,
+          );
+          if (distToGate > ZIP_GLIDE_MAX_DIST) {
+            const hereDist = zoneIndexAt(city.session.probePos.x, city.session.probePos.z, city.cartridge.districts);
+            const targetDistIdx = lastGoal ? lastGoal.districtIdx : gate.toDistrict;
+            const targetDistName = city.cartridge.districts[targetDistIdx]?.name ?? 'next zone';
+            if (wayfinder?.isEnclosedCoreRegion(gate.toRegion)) {
+              notice = 'Next: zip into the core — follow the light';
+            } else if (wayfinder?.isEnclosedCoreRegion(lastWalkingRegion)) {
+              notice = `Next: zip out to ${targetDistName}`;
+            } else if (targetDistIdx === hereDist && hereDist >= 0) {
+              const hereName = city.cartridge.districts[hereDist]?.name ?? 'This zone';
+              notice = `${hereName}: across the ridge — follow the light`;
+            } else {
+              notice = `Next: zip through the gap to ${targetDistName}`;
+            }
+          }
+        }
+        const model = notice ? { ...rawModel, goal: t(notice), goalEnglish: notice, accent } : { ...rawModel, accent };
         if (inCab) {
           // The gauges the dash draws, and the jewels that mirror them (G1.4 + G4.2 synergy): one read of the sim.
           const gauges = gaugeModel(city.session, city.mode);
-          dash.show(model, gauges);
+          dash.show(overlayMode === 'none' ? model : null, gauges);
           shell.lamps.setGauges(gauges, renderNowSec);
           shell.lamps.setSynergy(city.session.scoring.getSynergyMultiplier());
-        } else panel.show(model);
+        } else panel.show(overlayMode === 'none' ? model : null);
       }
       // The XR camera holds last frame's head pose; a frame late is well inside the depth cue's margin.
       camera.getWorldPosition(eye);
@@ -1885,7 +2766,27 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         // room's world matrix is brought up to date first: straight after a city change the rig has a
         // new scale and stand, and the snap that follows a place() must use them, not the last city's.
         room.updateWorldMatrix(true, false);
-        panel.faceToward(room.worldToLocal(headInRoom.copy(eye)), rawDt);
+        const headLocal = room.worldToLocal(headInRoom.copy(eye));
+        panel.faceToward(headLocal, rawDt);
+        if (overlayMode !== 'none') overlayCard.faceToward(headLocal, rawDt);
+      }
+      let activeGateBeacon: { readonly x: number; readonly z: number } | null = null;
+      if (
+        inCab &&
+        city.session.isRunning() &&
+        city.session.probeZip === null &&
+        overlayMode === 'none' &&
+        timeMs >= gateBeaconSuppressedUntilMs
+      ) {
+        if (lastRouteValid && routeScratch.gate) {
+          gateBeaconScratch.x = routeScratch.gate.entry.x;
+          gateBeaconScratch.z = routeScratch.gate.entry.z;
+          activeGateBeacon = gateBeaconScratch;
+        } else if (cab.assists.guidance && (cab.assists.guidance.kind === 'ready' || cab.assists.guidance.kind === 'glide')) {
+          gateBeaconScratch.x = cab.assists.guidance.mouth.entry.x;
+          gateBeaconScratch.z = cab.assists.guidance.mouth.entry.z;
+          activeGateBeacon = gateBeaconScratch;
+        }
       }
       const staged = stage.update({
         nowSec: renderNowSec,
@@ -1898,6 +2799,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         bite: biteForStage,
         cabDetail: cab.graphics.detail,
         seat: stageSeat(),
+        gateBeacon: activeGateBeacon,
       });
       if (TEST_HOOKS) {
         if (testLayers!.lightPool !== 'pool' || !testLayers!.quietPlaque) {
@@ -1975,13 +2877,41 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
  * floor), the rig turned to the cab's heading about the seat, the boom to the brush head, the reticle
  * and the vignette.
  */
+/**
+ * The dash needle: the goal and the way to it are worked out 10 times a second, and the needle turns with
+ * the cab on every frame. Both hold still during a Floss Zip and are worked out afresh when it lands.
+ */
+function steerNeedle(city: MountedCity, dt: number): void {
+  const s = city.session;
+  if (s.probeZip !== null) return;
+  navClock += dt;
+  if (navClock >= NAV_REFRESH_SEC) {
+    navClock = 0;
+    wayfinder?.updateFrom(s.probePos.x, s.probePos.z);
+    lastGoal = nextGoal(s, cab.heading, dirtyCache, lastGoalBinId, goalTargetScratch, wayfinder?.costFn);
+    lastGoalBinId = lastGoal?.kind === 'dirt' ? (lastGoal.binId ?? null) : null;
+    lastRouteValid = lastGoal !== null && wayfinder !== null;
+    if (lastGoal && wayfinder) wayfinder.route(lastGoal.x, lastGoal.z, routeScratch);
+    else wayfinder?.clearPreferredGate();
+  }
+  if (!lastGoal) {
+    shell.lamps.setGoalNeedle(null, false, 'goal');
+    return;
+  }
+  const toX = lastRouteValid ? routeScratch.waypointX : lastGoal.x;
+  const toZ = lastRouteValid ? routeScratch.waypointZ : lastGoal.z;
+  const bearing = Math.atan2(toZ - s.probePos.z, toX - s.probePos.x);
+  shell.lamps.setGoalNeedle(wrapAngle(bearing - cab.heading), lastGoal.nearlySealed, lastRouteValid && routeScratch.kind === 'gate' ? 'gate' : 'goal');
+}
+
 function seatCab(city: MountedCity, dt: number): void {
   const s = city.session;
   const f = cab.motion.frame(dt, s.probePos);
-  const terrainY = sampleTerrainHeight(city.cartridge, f.seat.x, f.seat.z);
+  const eyeXZ = cabSeatEyeXZ(f.seat, cab.heading, cab.metresPerUnit, seatEyeXZScratch);
+  const terrainY = sampleTerrainHeight(city.cartridge, eyeXZ.x, eyeXZ.z);
   // A blink's arrival (the view is closed) starts the eye's height afresh at the new seat.
   cab.eyeY = cabEyeY(f.arrived ? null : cab.eyeY, s.probeY, terrainY, dt, cab.metresPerUnit);
-  cab.pose = cabRigPose({ x: f.seat.x, y: cab.eyeY, z: f.seat.z }, cab.heading, cab.calib, cab.metresPerUnit);
+  cab.pose = cabRigPose({ x: eyeXZ.x, y: cab.eyeY, z: eyeXZ.z }, cab.heading, cab.calib, cab.metresPerUnit);
   applyCabPose(rig, room, cab.pose);
   cabFrame.position.set(cab.calib.x, cab.calib.y, cab.calib.z);
   cabFrame.rotation.set(0, cab.calib.yaw, 0);
@@ -1991,8 +2921,12 @@ function seatCab(city: MountedCity, dt: number): void {
   collar.set(s.probePos.x + fv.x * 0.94, s.probeY + 0.26, s.probePos.z + fv.z * 0.94);
   shell.setBoom(cabFrame.worldToLocal(collar));
   const r = cab.reticle;
-  // The marker faces the seat's eye (the calibrated head, near enough for a billboard's turn).
-  shell.showReticle(r?.shown && r.dest ? { x: r.dest.x, y: sampleTerrainHeight(city.cartridge, r.dest.x, r.dest.z), z: r.dest.z } : null, cabFrame.getWorldPosition(seatEye));
+  // Show the 3D five-point star reticle either at the ray-aimed zip destination or at the nearby smart-zip far mouth.
+  const reticleTarget = overlayMode === 'none' ? (r?.shown && r.dest ? r.dest : cab.assists.guidance?.reticleDest ?? null) : null;
+  shell.showReticle(
+    reticleTarget ? { x: reticleTarget.x, y: sampleTerrainHeight(city.cartridge, reticleTarget.x, reticleTarget.z), z: reticleTarget.z } : null,
+    cabFrame.getWorldPosition(seatEye),
+  );
   // The vignette: none at rest, medium while moving, tighter toward Full (metres a second at this scale).
   // The speed is the seat's own, as drawn: a held, paused or finished run (whose last step speed stays
   // in the session) is at rest, and a blink's jump is not motion.
@@ -2001,7 +2935,8 @@ function seatCab(city: MountedCity, dt: number): void {
   cab.lastSeat = { x: f.seat.x, z: f.seat.z };
   cab.lastSpeedMps = speedMps;
   const fullMps = Math.min(CAB_SPEED_MPS.full, PROBE_MOVE_SPEED * cab.metresPerUnit);
-  cab.vignette = ease(cab.vignette, vignetteTarget(speedMps, CAB_SPEED_MPS.cruise, fullMps), dt, VIGNETTE_TIME_CONSTANT_SEC);
+  const turnVig = cab.smoothTurnRate * 0.42;
+  cab.vignette = ease(cab.vignette, Math.max(vignetteTarget(speedMps, CAB_SPEED_MPS.cruise, fullMps), turnVig), dt, VIGNETTE_TIME_CONSTANT_SEC);
   if (TEST_HOOKS) {
     if (f.arrived) {
       cabLog.arrivals.push({ ...f.arrived });
@@ -2086,6 +3021,12 @@ if (TEST_HOOKS) {
     },
     get cityId() {
       return stage.city?.cartridge.id ?? null;
+    },
+    get stageLook() {
+      return stageLook;
+    },
+    get museumMode() {
+      return stage.city?.museumMode ?? false;
     },
     get cityIdentity() {
       const city = stage.city;
@@ -2238,8 +3179,8 @@ if (TEST_HOOKS) {
         if (!hit) return null;
         let cabPart = false;
         for (let o: THREE.Object3D | null = hit.object; o; o = o.parent) if (o === shell.group) cabPart = true;
-        // The merged shell names the part its triangle came from.
-        const part = cabPart && hit.faceIndex != null ? shell.body.partOf(hit.object, hit.faceIndex) : null;
+        // The merged shell and the merged skyline name the part their triangle came from.
+        const part = hit.faceIndex == null ? null : cabPart ? shell.body.partOf(hit.object, hit.faceIndex) : (stage.city?.cabSkyline.partOf(hit.object, hit.faceIndex) ?? null);
         // G1 fix: an instanced hit says which instance (a bristle tuft's index, for the tuft round).
         const tufts = (stage.entities as unknown as { bristleTuftInst: THREE.Object3D }).bristleTuftInst;
         return { name: part ?? (hit.object.name || hit.object.parent?.name || hit.object.type), cab: cabPart, gap: dist - hit.distance, instance: hit.instanceId ?? null, tuft: hit.object === tufts };
@@ -2506,6 +3447,21 @@ if (TEST_HOOKS) {
       const id = stage.city?.cartridge.id;
       if (id) showCity(id);
     },
+    winRun() {
+      const city = stage.city;
+      if (city) (city.session as unknown as { finishMission(won: boolean): void }).finishMission(true);
+    },
+    get finale() {
+      return {
+        ...finaleSession.progress,
+        waiting: finaleSession.isWaitingForLaunch,
+        speed: finaleSession.rideSpeedMps,
+        paused: clock.isPaused,
+        card: overlayMode,
+        selected: overlaySelected,
+        buttons: victoryVm?.buttons.map((b) => b.id) ?? [],
+      };
+    },
     async setLanguage(lang: string) {
       await uiTranslator.setLanguage(lang as Parameters<typeof uiTranslator.setLanguage>[0]);
       panelClock = PANEL_REFRESH_SEC;
@@ -2593,14 +3549,19 @@ if (TEST_HOOKS) {
       cabLog.frames.length = 0;
       cabLog.drawn.length = 0;
       cab.motion.place({ x, z });
+      cab.assists.reset();
       input.resetTightSpace(cab.tightSpace.reset({ x, z }));
     },
-    setComfort(c: { glass?: GlassMode; base?: 'cruise' | 'gentle'; snapDeg?: number; metresPerUnit?: number } & Partial<QuestGraphics>) {
+    setComfort(c: { glass?: GlassMode; base?: 'cruise' | 'gentle'; snapDeg?: number; turnMode?: TurnMode; metresPerUnit?: number } & Partial<QuestGraphics>) {
       if (c.foveation !== undefined) cab.graphics.foveation = c.foveation;
       if (c.framebufferScale !== undefined) cab.graphics.framebufferScale = c.framebufferScale;
       if (c.detail !== undefined) cab.graphics.detail = c.detail;
       if (c.glass) shell.setGlass(c.glass);
       if (c.base) input.drive.base = c.base;
+      if (c.turnMode) {
+        input.turnMode = c.turnMode;
+        cab.snapDeg = snapDegreesFor(c.turnMode);
+      }
       if (c.snapDeg) cab.snapDeg = c.snapDeg;
       if (c.metresPerUnit) {
         cab.metresPerUnit = input.drive.metresPerUnit = c.metresPerUnit;
@@ -2974,6 +3935,7 @@ if (TEST_HOOKS) {
         cabSkyStars: [cabSky.stars],
         cabSkyArt: [cabSky.art],
         skyHaze: stage.city ? [stage.city.haze.mesh] : [],
+        mouthArch: stage.city?.mouth ? [stage.city.mouth.arch.mesh] : [],
         districtGlow: stage.city ? [stage.city.skyGlow.mesh] : [],
         skyBeams: stage.city ? [stage.city.searchlights.mesh] : [],
         g3Batch: propMeshes((p) => [p.batch]),
@@ -2986,7 +3948,8 @@ if (TEST_HOOKS) {
         wakeRings: [(stage.entities as unknown as { wakeRingInst: THREE.Object3D }).wakeRingInst],
       }[name as string] ?? [(stage.entities as unknown as Record<QuestFadeBatch, THREE.Object3D>)[name as QuestFadeBatch]];
       const h = q3bLog.hidden.get(name);
-      if (on && !h) q3bLog.hidden.set(name, { objects, was: objects.map((o) => o.visible) });
+      // (A layer hidden in a city that has since been unmounted is hidden again in this one.)
+      if (on && (!h || h.objects.some((o, i) => o !== objects[i]))) q3bLog.hidden.set(name, { objects, was: objects.map((o) => o.visible) });
       if (!on && h) {
         h.objects.forEach((o, i) => (o.visible = h.was[i]));
         q3bLog.hidden.delete(name);
@@ -3445,3 +4408,13 @@ async function boot(): Promise<void> {
 refreshButtons();
 setStatus('Looking for a headset…');
 boot().catch(report);
+
+// The published page keeps a copy of itself, so it opens again with no connection.
+if (import.meta.env.PROD) {
+  const offlineLine = document.getElementById('quest-offline');
+  window.addEventListener('load', () => {
+    void keepForOffline('serviceWorker' in navigator ? navigator.serviceWorker : undefined, (offline) => {
+      if (offlineLine) offlineLine.textContent = OFFLINE_TEXT[offline];
+    });
+  });
+}

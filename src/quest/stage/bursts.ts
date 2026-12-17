@@ -90,8 +90,19 @@ export function scrubFleckBurst(
   slot.b = fleckColor.b;
 }
 
+/** Optional cab view hint for bursts that should land clearly in forward VR sightlines. */
+export interface BurstViewHint {
+  inCab(): boolean;
+  heading(): number;
+}
+
 /** Subscribes the bursts to a run's bus; returns the function that unsubscribes them. */
-export function wireBursts(bus: EventBus, fx: EntityBatchRenderer, session: WorldSession): () => void {
+export function wireBursts(
+  bus: EventBus,
+  fx: EntityBatchRenderer,
+  session: WorldSession,
+  viewHint?: BurstViewHint,
+): () => void {
   const ground = (x: number, z: number, fallback: number) => (session.cartridge ? sampleTerrainHeight(session.cartridge, x, z) : fallback);
   const off = [
     bus.on('spring:triggered', ({ pos }) => {
@@ -114,6 +125,15 @@ export function wireBursts(bus: EventBus, fx: EntityBatchRenderer, session: Worl
     }),
     bus.on('district:sealed', () => {
       fx.spawnBurst({ x: session.probePos.x, y: session.probeY + 0.8, z: session.probePos.z, count: 36, speed: 7.5, colorHex: 0x5eead4, life: 1.0 });
+      if (viewHint?.inCab()) {
+        // Also spawn a 24k gold celebration fountain ~2.2 m ahead at elevated eye height (outside
+        // CAB_PARTICLE_FADE_M 0.4-1.3 m and clear of close ridges) directly in forward cockpit view.
+        const h = viewHint.heading();
+        const fxX = session.probePos.x + Math.cos(h) * 2.2;
+        const fxZ = session.probePos.z + Math.sin(h) * 2.2;
+        const fxY = ground(fxX, fxZ, session.probeY) + 1.55;
+        fx.spawnBurst({ x: fxX, y: fxY, z: fxZ, count: 24, speed: 6.2, colorHex: 0xfacc15, size: 0.42, life: 1.25 });
+      }
     }),
     bus.on('sucrose:shattered', ({ pos }) => {
       fx.spawnShatter(pos.x, ground(pos.x, pos.z, 0.5), pos.z, 12);

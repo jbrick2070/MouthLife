@@ -68,10 +68,14 @@ describe('enamel street patch: anchor guard', () => {
   it('gates all of it: nothing runs past the near distance, at uDetail 0 or with the patch off', () => {
     const patched = patchShaderSource(enamel.material.fragmentShader);
     expect(patched).toContain('if (uQuestStreet > 0.5 && uDetail > 0 && uGlobalSmoothnessOverride < 0.0)');
-    // Every Quest block after the gate is behind qsNear > 0.0 (G3.1's light pool behind the same cab-street
-    // gate and its own switch; its only line outside them keeps a copy of the colour, changing nothing).
-    const blocks = ENAMEL_STREET_PATCHES.slice(2).filter((p) => p.name !== 'light pool' && p.name !== 'pool ambient').map((p) => `${p.before ?? ''}${p.after ?? ''}`);
+    // Every Quest block after the gate is behind qsNear > 0.0 (except G3.1's light pool, pool ambient,
+    // and the cab seal celebration which gates directly on uQuestStreet > 0.5 && uGlobalSmoothnessOverride < 0.0).
+    const blocks = ENAMEL_STREET_PATCHES.slice(2)
+      .filter((p) => p.name !== 'light pool' && p.name !== 'pool ambient' && p.name !== 'cab seal celebration')
+      .map((p) => `${p.before ?? ''}${p.after ?? ''}`);
     for (const b of blocks) expect(b).toMatch(/if \(qs(Near|Ground) > 0\.0\)/);
+    const sealPatch = ENAMEL_STREET_PATCHES.find((p) => p.name === 'cab seal celebration')!;
+    expect(sealPatch.after).toContain('if (uQuestStreet > 0.5 && uGlobalSmoothnessOverride < 0.0)');
     const pool = ENAMEL_STREET_PATCHES.find((p) => p.name === 'light pool')!;
     expect(pool.after).toContain('if (uQuestStreet > 0.5 && uDetail > 0 && uGlobalSmoothnessOverride < 0.0 && uQuestLook.x > 0.1)');
     expect(pool.before!.replace(/\/\/.*$/gm, '').trim()).toBe('vec3 qsUnlit = baseColor;');

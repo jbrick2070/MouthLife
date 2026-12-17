@@ -182,24 +182,56 @@ export class SpeedCapRamp {
   }
 }
 
-/** A snap turn's stick: a flick past this fires once... */
-export const SNAP_FLICK = 0.7;
-/** ...and the stick must come back inside this before the next one. */
-export const SNAP_REARM = 0.3;
+/** A snap turn's stick: a flick past this fires immediately... */
+export const SNAP_FLICK = 0.6;
+/** ...and the stick must come back inside this to re-arm a fresh flick. */
+export const SNAP_REARM = 0.25;
+/** Holding the right stick past SNAP_FLICK repeats a snap turn at this cadence (seconds). */
+export const SNAP_REPEAT_SEC = 0.4;
+/** Horizontal stick deflection must exceed vertical deflection by this factor so diagonals don't accidentally turn. */
+export const SNAP_AXIS_DOMINANCE = 1.5;
 
-/** Turns the right stick's x into snap turns: one per flick, none while held. */
+/**
+ * Turns the right stick's (x, y) into snap turns: one immediately on flick, repeating smoothly while
+ * held when frame `dt > 0` is provided, and rejecting diagonal pushes where `|x| < 1.5 * |y|`.
+ */
 export class SnapStick {
   private armed = true;
+  private heldDir: -1 | 0 | 1 = 0;
+  private repeatLeftSec = 0;
 
-  /** −1 (left), 1 (right) or 0 for this frame's stick x. */
-  update(x: number): -1 | 0 | 1 {
-    if (!this.armed) {
-      if (Math.abs(x) < SNAP_REARM) this.armed = true;
+  /** −1 (left), 1 (right) or 0 for this frame's stick (x, y) and frame delta `dt` (seconds). */
+  update(x: number, dt = 0, y = 0): -1 | 0 | 1 {
+    const ax = Math.abs(x);
+    const ay = Math.abs(y);
+    if (ax < SNAP_REARM) {
+      this.armed = true;
+      this.heldDir = 0;
+      this.repeatLeftSec = 0;
       return 0;
     }
-    if (Math.abs(x) >= SNAP_FLICK) {
+    const dominant = ax >= ay * SNAP_AXIS_DOMINANCE;
+    if (!dominant || ax < SNAP_FLICK) {
+      // Do not clear heldDir on brief diagonal jitter while held, so snap repeat stays smooth when straightened.
+      if (!this.armed && ax < SNAP_FLICK) {
+        this.heldDir = 0;
+        this.repeatLeftSec = 0;
+      }
+      return 0;
+    }
+    const dir: -1 | 1 = x > 0 ? 1 : -1;
+    if (this.armed || (this.heldDir !== 0 && dir !== this.heldDir)) {
       this.armed = false;
-      return x > 0 ? 1 : -1;
+      this.heldDir = dir;
+      this.repeatLeftSec = SNAP_REPEAT_SEC;
+      return dir;
+    }
+    if (this.heldDir !== 0 && dt > 0) {
+      this.repeatLeftSec -= dt;
+      if (this.repeatLeftSec <= 1e-9) {
+        this.repeatLeftSec = SNAP_REPEAT_SEC;
+        return this.heldDir;
+      }
     }
     return 0;
   }
@@ -207,9 +239,23 @@ export class SnapStick {
   /** The stick must come back to the middle before it can snap again. */
   disarm(): void {
     this.armed = false;
+    this.heldDir = 0;
+    this.repeatLeftSec = 0;
   }
 
   get isArmed(): boolean {
     return this.armed;
   }
+}
+
+/**
+ * Smooth-turn right stick reading in [-1, 1], dead-zoned and rejected when vertical deflection
+ * dominates (`|x| < SNAP_AXIS_DOMINANCE * |y|`).
+ */
+export function smoothTurnInput(x: number, y = 0): number {
+  const dz = deadZoned(x, y);
+  const ax = Math.abs(dz.x);
+  if (ax < 1e-6) return 0;
+  if (ax < Math.abs(dz.y) * SNAP_AXIS_DOMINANCE) return 0;
+  return Math.max(-1, Math.min(1, dz.x));
 }

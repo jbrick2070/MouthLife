@@ -81,9 +81,10 @@ export interface BeaconHalo {
   radius: number;
   color: THREE.Color;
 }
-/** The star's slow pulse, and how long the gold flash lasts. */
+/** The star's slow pulse, how long a surge flash lasts, and how long a zone-seal celebration lights the hood. */
 export const STAR_PULSE = { base: 0.85, swing: 0.15, speed: 1.6 } as const;
-export const FLASH_SEC = 1;
+export const FLASH_SEC = 1.5;
+export const SEAL_FLASH_SEC = 2.25;
 
 export const LAMP_COLORS = {
   lens: 0xfff4d6,
@@ -98,6 +99,7 @@ export const LAMP_COLORS = {
   synMid: 0x5eead4,
   synMax: 0xfacc15,
   needle: 0xa7f3d0,
+  gate: 0x38bdf8,
   socket: 0x1e3a5c,
 } as const;
 
@@ -224,7 +226,7 @@ export interface LampLook {
 
 /** The star's light at a moment: the pulse (held at 1 under Reduce Motion), gold while a flash lasts. */
 export function starLook(nowSec: number, reducedMotion: boolean, flashAtSec: number, out: LampLook): LampLook {
-  const flashing = nowSec >= flashAtSec && nowSec - flashAtSec < FLASH_SEC;
+  const flashing = nowSec >= flashAtSec && nowSec - flashAtSec < FLASH_SEC - 1e-9;
   const pulse = reducedMotion ? 1 : STAR_PULSE.base + STAR_PULSE.swing * Math.sin(nowSec * STAR_PULSE.speed);
   out.color.setHex(flashing ? LAMP_COLORS.gold : LAMP_COLORS.star).multiplyScalar(flashing ? 1 : pulse);
   out.halo = flashing ? 1 : 0.7 * pulse;
@@ -389,6 +391,7 @@ export class CabLamps {
   private needleShownRad = 0;
   private needleHasAngle = false;
   private needleNearlySealed = false;
+  private needleMode: 'goal' | 'gate' = 'goal';
   private needleLayerVisible = true;
   private needleLastHex = -1;
   private needleLastAngle = Number.NaN;
@@ -396,6 +399,7 @@ export class CabLamps {
   private readonly needleColor = new THREE.Color();
   private readonly needleV = new THREE.Vector3();
   private flashAtSec = -Infinity;
+  private sealFlashAtSec = -Infinity;
   private flashes = 0;
   private disposed = false;
   private readonly m = new THREE.Matrix4();
@@ -541,12 +545,13 @@ export class CabLamps {
 
   /**
    * G4.3: updates the binnacle goal needle's cab-relative target bearing (`relBearingRad`, 0 = ahead,
-   * +pi/2 = right, -pi/2 = left; `null` hides the needle) and whether the current district is nearly
-   * sealed (gold highlight).
+   * +pi/2 = right, -pi/2 = left; `null` hides the needle), whether the current district is nearly
+   * sealed (gold highlight), and optional `'gate'` mode when steering toward a Floss Zip crossing.
    */
-  setGoalNeedle(relBearingRad: number | null, nearlySealed: boolean): void {
+  setGoalNeedle(relBearingRad: number | null, nearlySealed: boolean, mode: 'goal' | 'gate' = 'goal'): void {
     this.needleTargetRad = relBearingRad;
     this.needleNearlySealed = nearlySealed;
+    this.needleMode = mode;
   }
 
   /** G4.3: hides/shows the needle layer independently of target (for guide on/off picture checks). */
@@ -554,10 +559,16 @@ export class CabLamps {
     this.needleLayerVisible = visible;
   }
 
-  /** Turns the star gold for a second from now (a district sealed, Surge full). */
+  /** Turns the star gold for FLASH_SEC from now (Surge full, district sealed). */
   flash(nowSec: number): void {
     this.flashAtSec = nowSec;
     this.flashes++;
+  }
+
+  /** Lights the star, all five synergy hood lamps, and the goal needle warm gold when a zone seals. */
+  flashSeal(nowSec: number): void {
+    this.flash(nowSec);
+    this.sealFlashAtSec = nowSec;
   }
 
   /**
@@ -600,6 +611,13 @@ export class CabLamps {
     jewelLooks(this.gauges, this.jewelTrio);
     capLook(this.speedCapped, L['jewel-cap']);
     this.synergyLit = synergyLooks(this.synergyMultiplier, nowSec, reducedMotion, this.synergyRow);
+    const sealFlashing = nowSec >= this.sealFlashAtSec && nowSec - this.sealFlashAtSec < SEAL_FLASH_SEC;
+    if (sealFlashing) {
+      for (let i = 0; i < this.synergyRow.length; i++) {
+        this.synergyRow[i].color.setHex(LAMP_COLORS.gold);
+        this.synergyRow[i].halo = 0.85;
+      }
+    }
     const pos = this.emissive.geometry.getAttribute('position') as THREE.BufferAttribute;
     const colour = this.emissive.geometry.getAttribute('color') as THREE.BufferAttribute;
     let dirty = false;
@@ -633,7 +651,13 @@ export class CabLamps {
     } else if (this.needleTargetRad === null) {
       this.needleHasAngle = false;
     }
-    const needleHex = this.needleNearlySealed ? LAMP_COLORS.gold : LAMP_COLORS.needle;
+    const needleHex = sealFlashing
+      ? LAMP_COLORS.gold
+      : this.needleMode === 'gate'
+        ? LAMP_COLORS.gate
+        : this.needleNearlySealed
+          ? LAMP_COLORS.gold
+          : LAMP_COLORS.needle;
     if (showNeedle !== this.needleLastVisible || (showNeedle && Math.abs(this.needleShownRad - this.needleLastAngle) > 1e-5)) {
       this.needleLastVisible = showNeedle;
       this.needleLastAngle = this.needleShownRad;
@@ -712,7 +736,12 @@ export class CabLamps {
         targetRad: this.needleTargetRad,
         shownRad: this.needleShownRad,
         nearlySealed: this.needleNearlySealed,
-        colorHex: this.needleNearlySealed ? LAMP_COLORS.gold : LAMP_COLORS.needle,
+        colorHex:
+          this.needleMode === 'gate'
+            ? LAMP_COLORS.gate
+            : this.needleNearlySealed
+              ? LAMP_COLORS.gold
+              : LAMP_COLORS.needle,
         pivotCab: this.needlePivot.clone(),
         tipCab,
       },

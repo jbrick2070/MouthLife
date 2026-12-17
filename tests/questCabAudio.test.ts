@@ -598,26 +598,36 @@ describe('G4.1 Real SoundEngine integration: live-run gate, hidden-doc XR, real 
     expect(engine.getDebugInfo().hidden).toBe(true);
   });
 
-  it('right thumbstick click fires VR mute view action without firing any sim action', () => {
-    const pad = (down: number[] = []): PadLike => ({
-      axes: [0, 0, 0, 0],
+  it('thumbstick clicks never accidentally mute; holding centered left stick click opens in-VR Settings', () => {
+    const pad = (down: number[] = [], stick: [number, number] = [0, 0]): PadLike => ({
+      axes: [0, 0, stick[0], stick[1]],
       buttons: Array.from({ length: 7 }, (_v, i) => ({ pressed: down.includes(i), value: down.includes(i) ? 1 : 0 })),
     });
     const input = new QuestInput();
-    const base = { left: pad(), right: pad(), keys: null, head: { x: 32, y: 20, z: 60 }, boardCentre: { x: 32, y: 0, z: 16 }, aim: null };
+    const base = { left: pad(), right: pad(), keys: null, head: { x: 32, y: 20, z: 60 }, boardCentre: { x: 32, y: 0, z: 16 }, aim: null, dt: 0.1 };
     input.sampleFrame(base);
-    expect(input.takeViewActions().mute).toBe(false);
+    expect(input.takeViewActions()).toMatchObject({ menu: false });
 
-    input.sampleFrame({ ...base, right: pad([XR_BUTTON.thumbstick]) });
-    expect(input.takeViewActions().mute).toBe(true);
+    // Clicking either thumbstick (even while pushing sideways to turn) opens nothing
+    // (smoke.mjs also checks, in VR, that it never mutes).
+    input.sampleFrame({ ...base, right: pad([XR_BUTTON.thumbstick], [0.9, 0]) });
+    expect(input.takeViewActions()).toMatchObject({ map: false, menu: false });
+    input.sampleFrame({ ...base, left: pad([XR_BUTTON.thumbstick], [0.5, -0.5]) });
+    expect(input.takeViewActions()).toMatchObject({ menu: false });
+
+    // Holding left thumbstick click while centered for >= 0.65 s opens Settings once without firing sim actions.
+    let menuOpened = 0;
+    for (let i = 0; i < 10; i++) {
+      input.sampleFrame({ ...base, left: pad([XR_BUTTON.thumbstick], [0, 0]) });
+      const acts = input.takeViewActions();
+      if (acts.menu) menuOpened++;
+    }
+    expect(menuOpened).toBe(1);
     expect(input.command()).toMatchObject({
       scrubHeld: false,
       fireFlossRequested: false,
       fireRinseRequested: false,
       fireDiscloseRequested: false,
     });
-    // Held thumbstick does not re-trigger.
-    input.sampleFrame({ ...base, right: pad([XR_BUTTON.thumbstick]) });
-    expect(input.takeViewActions().mute).toBe(false);
   });
 });

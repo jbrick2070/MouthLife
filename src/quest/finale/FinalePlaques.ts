@@ -1,0 +1,627 @@
+// World-space canvas plaques for the Quest VR City Finale & Grand Ending:
+// 1. Floating horizon-level Caption / Host Cameo / Skip-ring HUD plaque (2.4 m ahead, never head-locked).
+// 2. 3D Ending Molar Face + Wink + Peach-Mitten Hug Arms decal anchored directly to the 3D Starlight Sparkle.
+// 3. Comfort fade veil sphere for Lookout blink fades & finale handoff.
+// Zero THREE.Shape, linear filtering without mipmaps, repaints only when visible state changes.
+
+import * as THREE from 'three';
+import {
+  ENDING_TIMES,
+  FINALE_HOST_IDS,
+  FINALE_TEXT,
+  MOLAR_FINISH_COLORS,
+  PRIZE_LOOK,
+  finaleClimbStatus,
+  finaleHost,
+  finaleTextVisible,
+  type MolarFinish,
+} from '../../config/cityFinale';
+import { cityArtForHost } from '../../config/citySkylines';
+import { HOST_CITIES } from '../../config/hostsAndHistory';
+import { PLAYABLE_CARTRIDGES } from '../../worlds/worldRegistry';
+import type { FinaleViewMode } from '../comfortPrefs';
+import { PANEL_FONT, roundRect } from '../panel/WorldPanel';
+import { QUEST_CAMPAIGN_WORLD_IDS } from '../run';
+import { cityThemeForIndex } from './cityThemes';
+
+export interface FinaleHostInfo {
+  readonly cityName: string;
+  readonly worldTitle: string;
+  readonly hostName: string;
+  readonly hostRole: string;
+  readonly skinHex: string;
+  readonly accentHex: string;
+  readonly people: number;
+  readonly hostSide: 'left' | 'right';
+  readonly tagline: string;
+  readonly bannerAccent: string;
+}
+
+function resolveHostInfo(cityIndex: number): FinaleHostInfo {
+  const hostId = FINALE_HOST_IDS[cityIndex];
+  const worldId = QUEST_CAMPAIGN_WORLD_IDS[cityIndex];
+  const host = HOST_CITIES.find((h) => h.id === hostId || h.worldId === worldId);
+  const cart = worldId ? PLAYABLE_CARTRIDGES[worldId] : undefined;
+  const art = hostId ? cityArtForHost(hostId) : null;
+  const theme = cityThemeForIndex(cityIndex);
+  const hostName = host?.hostName ?? 'City Host';
+  const people = hostName.includes('&') ? 2 : 1;
+  return {
+    // ("Station Aurora (408 km LEO)" is its address; the banner wants its name.)
+    cityName: (host?.city ?? cart?.title ?? 'City').replace(/\s*\(.*\)$/, ''),
+    worldTitle: cart?.title ?? host?.city ?? 'City',
+    hostName,
+    hostRole: host?.hostRole ?? 'Host',
+    skinHex: host?.hostSkinToneHex ?? '#c98e63',
+    accentHex: host?.hostAccentHex ?? '#38bdf8',
+    people,
+    hostSide: art?.finale?.hostSide ?? 'left',
+    tagline: theme.tagline,
+    bannerAccent: theme.accentCss,
+  };
+}
+
+function finishLabel(finish: MolarFinish): string {
+  if (finish === 'pristine') return 'Pristine • Fluoride Gold';
+  if (finish === 'polished') return 'Polished • Grade A / S';
+  return 'Clean Enamel';
+}
+
+function hexCss(hex: number): string {
+  return `#${hex.toString(16).padStart(6, '0')}`;
+}
+
+export class FinalePlaques {
+  readonly hudMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  readonly faceMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  readonly veilMesh: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
+
+  private readonly hudCanvas: HTMLCanvasElement;
+  private readonly hudCtx: CanvasRenderingContext2D;
+  private readonly hudTex: THREE.CanvasTexture;
+  private hudKey = '';
+
+  private readonly faceCanvas: HTMLCanvasElement;
+  private readonly faceCtx: CanvasRenderingContext2D;
+  private readonly faceTex: THREE.CanvasTexture;
+  private faceKey = '';
+
+  private readonly veilMat: THREE.MeshBasicMaterial;
+  private readonly hosts: readonly FinaleHostInfo[];
+  private readonly allGold: boolean;
+  private readonly finishes: readonly MolarFinish[];
+  private readonly worldIndex: number;
+
+  constructor(worldIndex: number, finishes: readonly MolarFinish[], anisotropy = 4) {
+    this.worldIndex = worldIndex;
+    this.finishes = finishes;
+    this.allGold = finishes.length >= 5 && finishes.every((f) => f === 'pristine');
+    this.hosts = FINALE_HOST_IDS.map((_, i) => resolveHostInfo(i));
+
+    // 1. World-space HUD & Host Cameo plaque (1280x720, placed 2.4 m ahead, 1.85 m wide).
+    this.hudCanvas = document.createElement('canvas');
+    this.hudCanvas.width = 1280;
+    this.hudCanvas.height = 720;
+    this.hudCtx = this.hudCanvas.getContext('2d')!;
+    this.hudTex = new THREE.CanvasTexture(this.hudCanvas);
+    this.hudTex.colorSpace = THREE.SRGBColorSpace;
+    this.hudTex.generateMipmaps = false;
+    this.hudTex.minFilter = THREE.LinearFilter;
+    this.hudTex.magFilter = THREE.LinearFilter;
+    this.hudTex.anisotropy = Math.min(4, anisotropy);
+    const hudMat = new THREE.MeshBasicMaterial({
+      map: this.hudTex,
+      transparent: true,
+      toneMapped: false,
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.hudMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.92, 1.08), hudMat);
+    this.hudMesh.name = 'quest-finale-hud';
+    this.hudMesh.renderOrder = 910;
+    this.hudMesh.frustumCulled = false;
+
+    // 2. Ending Starlight Sparkle Face + Peach-Mitten Hug Arms decal (512x512, mounted on molarFaceAnchor).
+    this.faceCanvas = document.createElement('canvas');
+    this.faceCanvas.width = 512;
+    this.faceCanvas.height = 512;
+    this.faceCtx = this.faceCanvas.getContext('2d')!;
+    this.faceTex = new THREE.CanvasTexture(this.faceCanvas);
+    this.faceTex.colorSpace = THREE.SRGBColorSpace;
+    this.faceTex.generateMipmaps = false;
+    this.faceTex.minFilter = THREE.LinearFilter;
+    this.faceTex.magFilter = THREE.LinearFilter;
+    const faceMat = new THREE.MeshBasicMaterial({
+      map: this.faceTex,
+      transparent: true,
+      toneMapped: false,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.faceMesh = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.2), faceMat);
+    this.faceMesh.name = 'quest-finale-face';
+    this.faceMesh.renderOrder = 14;
+    this.faceMesh.visible = false;
+
+    // 3. Comfort fade veil around the viewer's head (hidden unless fade > 0.005).
+    this.veilMat = new THREE.MeshBasicMaterial({
+      color: 0x020612,
+      transparent: true,
+      opacity: 0,
+      side: THREE.BackSide,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.veilMesh = new THREE.Mesh(new THREE.SphereGeometry(0.45, 16, 12), this.veilMat);
+    this.veilMesh.name = 'quest-finale-veil';
+    this.veilMesh.renderOrder = 990;
+    this.veilMesh.visible = false;
+  }
+
+  /** Anchors the HUD plaque cleanly 2.4 m ahead of the viewer at horizon eye level (never head-locked). */
+  placeHud(anchorX: number, anchorY: number, anchorZ: number, yawRad: number, distanceM = 2.4): void {
+    const fx = -Math.sin(yawRad);
+    const fz = -Math.cos(yawRad);
+    this.hudMesh.position.set(anchorX + fx * distanceM, anchorY - 0.06, anchorZ + fz * distanceM);
+    this.hudMesh.rotation.set(0, yawRad, 0);
+  }
+
+  /** Positions the comfort veil around the current viewer head position. */
+  setVeil(x: number, y: number, z: number, fade: number): void {
+    this.veilMesh.position.set(x, y, z);
+    const clamped = Math.max(0, Math.min(1, fade));
+    this.veilMat.opacity = clamped;
+    this.veilMesh.visible = clamped > 0.005;
+  }
+
+  hideHud(): void {
+    this.hudMesh.visible = false;
+    this.faceMesh.visible = false;
+  }
+
+  /** Updates the HUD plaque for the 30-second City Finale. */
+  updateCityHud(
+    t: number,
+    reducedMotion: boolean,
+    viewMode: FinaleViewMode,
+    skipReady: boolean,
+    skipProgress: number,
+    waiting = false,
+  ): void {
+    this.hudMesh.visible = true;
+    this.faceMesh.visible = false;
+
+    const info = this.hosts[this.worldIndex] ?? this.hosts[0];
+    const showCity = finaleTextVisible(FINALE_TEXT.city, t);
+    const showMolar = finaleTextVisible(FINALE_TEXT.molar, t);
+    const showBubble = finaleTextVisible(FINALE_TEXT.bubble, t);
+    const showClimb = finaleTextVisible(FINALE_TEXT.climb, t);
+    const host = finaleHost(t, reducedMotion);
+
+    const waveBucket = host.rise > 0.01 ? Math.round(host.wave * 10) : 0;
+    const riseBucket = Math.round(host.rise * 20);
+    const skipBucket = skipReady ? Math.round(skipProgress * 24) : -1;
+    const key = `C:${waiting ? 1 : 0}:${this.worldIndex}:${showCity ? 1 : 0}:${showMolar ? 1 : 0}:${showBubble ? 1 : 0}:${showClimb ? 1 : 0}:${riseBucket}:${waveBucket}:${viewMode}:${reducedMotion ? 1 : 0}:${skipBucket}`;
+    if (key === this.hudKey) return;
+    this.hudKey = key;
+
+    const g = this.hudCtx;
+    const W = this.hudCanvas.width;
+    const H = this.hudCanvas.height;
+    g.clearRect(0, 0, W, H);
+
+    // Top celebratory banner (City name -> Starlight Sparkle -> Mountain Climb status).
+    if (waiting) {
+      this.drawBanner(g, W, 62, 'Ready to Fly?', 'A or Trigger: Take off  •  X: Still views', info.bannerAccent);
+    } else if (showMolar) {
+      const f = this.finishes[this.worldIndex] ?? 'clean';
+      this.drawBanner(g, W, 62, 'Starlight Sparkle', finishLabel(f), '#e0f2fe');
+    } else if (showCity) {
+      this.drawBanner(g, W, 62, `${info.cityName} Shines!`, `${info.worldTitle} • ${info.tagline}`, info.bannerAccent);
+    } else if (showClimb) {
+      const climb = finaleClimbStatus(this.finishes);
+      const headline =
+        climb.left === 0
+          ? 'You Reached the Summit!'
+          : climb.left === 1
+            ? '1 More City to the Summit!'
+            : `${climb.left} More Cities to the Summit!`;
+      const nextCityInfo = climb.next >= 0 ? this.hosts[climb.next] : null;
+      const sub = nextCityInfo ? `Next Destination: ${nextCityInfo.cityName}` : 'All 5 Cities Shining Together!';
+      this.drawBanner(g, W, 62, headline, sub, '#5eead4');
+    }
+
+    // Gold-rimmed waving host cameo (honoring city's hostSide: right for Station Aurora, left for others).
+    if (host.rise > 0.02) {
+      this.drawHostCameo(g, W, info, host.rise, host.wave, showBubble ? `Thank you from ${info.cityName}!` : null);
+    }
+
+    // Bottom comfort & skip controls bar.
+    this.drawBottomPills(g, W, H, viewMode, reducedMotion, skipReady, skipProgress, 'Hold B to skip');
+    this.hudTex.needsUpdate = true;
+  }
+
+  /** Updates the HUD plaque and 3D molar face/hug decal for the 72-second Grand Ending. */
+  updateEndingHud(
+    e: number,
+    reducedMotion: boolean,
+    viewMode: FinaleViewMode,
+    skipReady: boolean,
+    skipProgress: number,
+    endingPose: {
+      faceAlpha: number;
+      wink: boolean;
+      happyEyes: boolean;
+      hugArms: number;
+      hugOpen: number;
+      hugFold: number;
+      hugSqueeze: number;
+      creditCityIndex: number;
+      creditAlpha: number;
+    },
+  ): void {
+    this.hudMesh.visible = true;
+
+    const showTitle = e >= ENDING_TIMES.snap && e < ENDING_TIMES.creditsStart - 0.3;
+    const showThanks = e >= ENDING_TIMES.finaleStart + 0.8 && e < ENDING_TIMES.end - 0.5;
+    const showBonus = e >= ENDING_TIMES.face + 0.4 && e < ENDING_TIMES.end - 0.5;
+    const creditIdx = endingPose.creditCityIndex;
+    const creditVisible = creditIdx >= 0 && endingPose.creditAlpha > 0.25;
+    const wave = reducedMotion ? 0 : 0.5 * Math.sin(Math.PI * 2 * 1.4 * e);
+    const waveBucket = creditVisible ? Math.round(wave * 8) : 0;
+    const skipBucket = skipReady ? Math.round(skipProgress * 24) : -1;
+
+    const key = `E:${showTitle ? 1 : 0}:${showThanks ? 1 : 0}:${showBonus ? 1 : 0}:${creditIdx}:${creditVisible ? 1 : 0}:${waveBucket}:${viewMode}:${reducedMotion ? 1 : 0}:${skipBucket}`;
+    if (key !== this.hudKey) {
+      this.hudKey = key;
+      const g = this.hudCtx;
+      const W = this.hudCanvas.width;
+      const H = this.hudCanvas.height;
+      g.clearRect(0, 0, W, H);
+
+      if (showTitle) {
+        this.drawBanner(g, W, 62, 'Starlight Sparkle Complete!', 'All 5 Cities Reunited Among the Stars', '#facc15');
+      } else if (creditVisible) {
+        const info = this.hosts[creditIdx] ?? this.hosts[0];
+        this.drawBanner(g, W, 62, info.cityName, `${info.hostName} • ${info.hostRole}`, info.bannerAccent);
+        this.drawHostCameo(g, W, info, Math.min(1, endingPose.creditAlpha), wave, null);
+      } else if (showThanks) {
+        const sub = showBonus
+          ? this.allGold
+            ? 'Every city gleaming in Fluoride Gold — a special wink for you!'
+            : 'A hug from the Starlight Sparkle! Get gold in every city for a surprise.'
+          : 'A Hug for You!';
+        this.drawBanner(g, W, 62, 'Thank You for Caring for Every Smile!', sub, '#facc15');
+      }
+
+      this.drawBottomPills(g, W, H, viewMode, reducedMotion, skipReady, skipProgress, 'Hold B to skip');
+      this.hudTex.needsUpdate = true;
+    }
+
+    // Update 3D molar face + peach-mitten hug arms decal.
+    if (endingPose.faceAlpha > 0.02) {
+      this.faceMesh.visible = true;
+      const fKey = `${Math.round(endingPose.faceAlpha * 20)}:${endingPose.wink ? 1 : 0}:${endingPose.happyEyes ? 1 : 0}:${Math.round(endingPose.hugArms * 12)}:${Math.round(endingPose.hugOpen * 12)}:${Math.round(endingPose.hugFold * 12)}:${Math.round(endingPose.hugSqueeze * 12)}`;
+      if (fKey !== this.faceKey) {
+        this.faceKey = fKey;
+        this.paintFaceAndHug(
+          endingPose.faceAlpha,
+          endingPose.wink,
+          endingPose.happyEyes,
+          endingPose.hugArms,
+          endingPose.hugOpen,
+          endingPose.hugFold,
+          endingPose.hugSqueeze,
+        );
+        this.faceTex.needsUpdate = true;
+      }
+    } else {
+      this.faceMesh.visible = false;
+    }
+  }
+
+  private drawBanner(
+    g: CanvasRenderingContext2D,
+    W: number,
+    y: number,
+    title: string,
+    subtitle: string,
+    accent: string,
+  ): void {
+    const bw = 900;
+    const bh = 128;
+    const bx = (W - bw) * 0.5;
+    roundRect(g, bx, y, bw, bh, 26);
+    g.fillStyle = 'rgba(5, 14, 30, 0.78)';
+    g.fill();
+    g.lineWidth = 3;
+    g.strokeStyle = accent;
+    g.stroke();
+
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = accent;
+    g.font = `800 44px ${PANEL_FONT}`;
+    g.fillText(title, W * 0.5, y + 46, bw - 48);
+
+    g.fillStyle = '#e2e8f0';
+    g.font = `600 25px ${PANEL_FONT}`;
+    g.fillText(subtitle, W * 0.5, y + 94, bw - 48);
+  }
+
+  private drawHostCameo(
+    g: CanvasRenderingContext2D,
+    W: number,
+    info: FinaleHostInfo,
+    rise: number,
+    wave: number,
+    bubbleText: string | null,
+  ): void {
+    const onRight = info.hostSide === 'right';
+    // Sit cleanly above the bottom comfort/skip pills (y=656) on both left and right sides.
+    const footY = 586 + (1 - rise) * 140;
+    const baseX = onRight ? W - 165 : 165;
+    const dir = onRight ? -1 : 1;
+    const s = 230;
+
+    for (let p = info.people - 1; p >= 0; p--) {
+      const cx = baseX + dir * (info.people - 1 - p) * 76;
+      const ps = p === 0 ? s : s * 0.88;
+      const cy = footY - ps * 0.42;
+      const r = ps * 0.3;
+
+      g.fillStyle = '#0b1530';
+      g.beginPath();
+      g.arc(cx, cy, r, 0, Math.PI * 2);
+      g.fill();
+
+      g.save();
+      g.beginPath();
+      g.arc(cx, cy, r * 0.96, 0, Math.PI * 2);
+      g.clip();
+      g.fillStyle = info.accentHex;
+      roundRect(g, cx - ps * 0.2, cy + ps * 0.08, ps * 0.4, ps * 0.4, ps * 0.14);
+      g.fill();
+
+      const headY = cy - ps * 0.04;
+      g.fillStyle = info.skinHex;
+      g.beginPath();
+      g.arc(cx, headY, ps * 0.12, 0, Math.PI * 2);
+      g.fill();
+
+      g.fillStyle = '#1f2937';
+      g.beginPath();
+      g.arc(cx, headY - ps * 0.02, ps * 0.125, Math.PI, Math.PI * 2);
+      g.fill();
+
+      g.fillStyle = '#0f172a';
+      g.beginPath();
+      g.arc(cx - ps * 0.042, headY + ps * 0.019, ps * 0.015, 0, Math.PI * 2);
+      g.arc(cx + ps * 0.042, headY + ps * 0.019, ps * 0.015, 0, Math.PI * 2);
+      g.fill();
+
+      g.strokeStyle = '#0f172a';
+      g.lineWidth = ps * 0.017;
+      g.beginPath();
+      g.arc(cx, headY + ps * 0.042, ps * 0.046, 0.15 * Math.PI, 0.85 * Math.PI);
+      g.stroke();
+      g.restore();
+
+      g.strokeStyle = '#f2bf4f';
+      g.lineWidth = ps * 0.035;
+      g.beginPath();
+      g.arc(cx, cy, r, 0, Math.PI * 2);
+      g.stroke();
+
+      // Waving hand reaching inward past the gold cameo rim.
+      const toward = dir * (p === 0 ? 1 : -1);
+      const shx = cx + toward * ps * 0.17;
+      const shy = cy + ps * 0.14;
+      const a = -1.0 + (p === 0 ? wave : -wave * 0.8);
+      const hx = shx + toward * Math.cos(a) * ps * 0.3;
+      const hy = shy + Math.sin(a) * ps * 0.3;
+      g.strokeStyle = info.skinHex;
+      g.lineCap = 'round';
+      g.lineWidth = ps * 0.07;
+      g.beginPath();
+      g.moveTo(shx, shy);
+      g.lineTo(hx, hy);
+      g.stroke();
+      g.fillStyle = info.skinHex;
+      g.beginPath();
+      g.arc(hx, hy, ps * 0.05, 0, Math.PI * 2);
+      g.fill();
+    }
+
+    if (bubbleText) {
+      const bw = 430;
+      const bh = 88;
+      const bx = onRight ? baseX - (info.people > 1 ? 170 : 105) - bw : baseX + (info.people > 1 ? 170 : 105);
+      const by = footY - 210;
+      roundRect(g, bx, by, bw, bh, 22);
+      g.fillStyle = 'rgba(255, 251, 235, 0.96)';
+      g.fill();
+      g.lineWidth = 3;
+      g.strokeStyle = info.bannerAccent;
+      g.stroke();
+
+      g.textAlign = 'left';
+      g.textBaseline = 'middle';
+      g.fillStyle = '#0f172a';
+      g.font = `800 24px ${PANEL_FONT}`;
+      g.fillText(bubbleText, bx + 22, by + 32, bw - 44);
+      g.fillStyle = '#475569';
+      g.font = `600 18px ${PANEL_FONT}`;
+      g.fillText(`${info.hostName} • ${info.hostRole}`, bx + 22, by + 64, bw - 44);
+    }
+  }
+
+  private drawBottomPills(
+    g: CanvasRenderingContext2D,
+    W: number,
+    H: number,
+    viewMode: FinaleViewMode,
+    reducedMotion: boolean,
+    skipReady: boolean,
+    skipProgress: number,
+    skipLabel: string,
+  ): void {
+    const py = H - 72;
+    if (!reducedMotion) {
+      const mw = 270;
+      const mx = 40;
+      roundRect(g, mx, py, mw, 48, 24);
+      g.fillStyle = 'rgba(8, 20, 40, 0.72)';
+      g.fill();
+      g.lineWidth = 2;
+      g.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+      g.stroke();
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillStyle = '#e2e8f0';
+      g.font = `700 20px ${PANEL_FONT}`;
+      g.fillText(viewMode === 'lookouts' ? 'X: View • Still' : 'X: View • Flight', mx + mw * 0.5, py + 24);
+    }
+
+    if (skipReady) {
+      const sw = 248;
+      const sx = W - sw - 40;
+      roundRect(g, sx, py, sw, 48, 24);
+      g.fillStyle = 'rgba(8, 20, 40, 0.76)';
+      g.fill();
+      g.lineWidth = 2;
+      g.strokeStyle = skipProgress > 0.01 ? '#facc15' : 'rgba(148, 163, 184, 0.55)';
+      g.stroke();
+
+      // Circular B-hold progress ring.
+      const rx = sx + 30;
+      const ry = py + 24;
+      g.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+      g.lineWidth = 4;
+      g.beginPath();
+      g.arc(rx, ry, 13, 0, Math.PI * 2);
+      g.stroke();
+      if (skipProgress > 0.01) {
+        g.strokeStyle = '#facc15';
+        g.beginPath();
+        g.arc(rx, ry, 13, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * Math.min(1, skipProgress));
+        g.stroke();
+      }
+      g.textAlign = 'left';
+      g.textBaseline = 'middle';
+      g.fillStyle = '#f8fafc';
+      g.font = `700 21px ${PANEL_FONT}`;
+      g.fillText(skipLabel, sx + 56, py + 24);
+    }
+  }
+
+  private paintFaceAndHug(
+    alpha: number,
+    wink: boolean,
+    happy: boolean,
+    arms: number,
+    open: number,
+    fold: number,
+    squeeze: number,
+  ): void {
+    const g = this.faceCtx;
+    const W = this.faceCanvas.width;
+    const H = this.faceCanvas.height;
+    g.clearRect(0, 0, W, H);
+    const cx = W * 0.5;
+    const cy = H * 0.48;
+    const u = 135;
+
+    // 1. Face (eyes, wink/happy curve, smile, rosy cheeks — exact mobile parity).
+    g.save();
+    g.globalAlpha = alpha;
+    g.lineCap = 'round';
+    const drawEye = (ex: number, closed: boolean) => {
+      if (closed) {
+        g.strokeStyle = '#422006';
+        g.lineWidth = u * 0.06;
+        g.beginPath();
+        g.arc(ex, cy - u * 0.04, u * 0.11, 1.15 * Math.PI, 1.85 * Math.PI);
+        g.stroke();
+        return;
+      }
+      g.fillStyle = '#fffbeb';
+      g.strokeStyle = '#422006';
+      g.lineWidth = u * 0.045;
+      g.beginPath();
+      g.ellipse(ex, cy - u * 0.08, u * 0.12, u * 0.14, 0, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+      g.fillStyle = '#422006';
+      g.beginPath();
+      g.arc(ex + u * 0.02, cy - u * 0.06, u * 0.065, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#fffbeb';
+      g.beginPath();
+      g.arc(ex - u * 0.004, cy - u * 0.088, u * 0.022, 0, Math.PI * 2);
+      g.fill();
+    };
+    drawEye(cx - u * 0.3, happy);
+    drawEye(cx + u * 0.3, wink || happy);
+
+    g.strokeStyle = '#422006';
+    g.lineWidth = u * 0.06;
+    g.beginPath();
+    g.arc(cx, cy + u * 0.05, u * 0.3, 0.15 * Math.PI, 0.85 * Math.PI);
+    g.stroke();
+
+    g.fillStyle = 'rgba(251, 113, 133, 0.45)';
+    g.beginPath();
+    g.arc(cx - u * 0.5, cy + u * 0.12, u * 0.09, 0, Math.PI * 2);
+    g.arc(cx + u * 0.5, cy + u * 0.12, u * 0.09, 0, Math.PI * 2);
+    g.fill();
+
+    // 2. Peach-mitten hug arms opening wide then folding in for "a hug for you!".
+    const armAlpha = arms * alpha;
+    if (armAlpha > 0.01) {
+      g.globalAlpha = armAlpha;
+      const mix = (a: number, b: number, k: number) => a + (b - a) * k;
+      const [light, dark] = MOLAR_FINISH_COLORS[this.allGold ? 'pristine' : 'clean'];
+      for (const side of [-1, 1]) {
+        const sx = cx + side * 0.92 * u;
+        const sy = cy + 0.34 * u;
+        const hx = cx + side * mix(mix(0.98, 1.56, open), 0.44 - 0.07 * squeeze, fold) * u;
+        const hy = cy + mix(mix(0.56, -0.26, open), 0.44, fold) * u;
+        const ex = cx + side * mix(mix(1.08, 1.4, open), 1.12, fold) * u;
+        const ey = cy + mix(mix(0.7, 0.38, open), 0.94, fold) * u;
+
+        const armGrad = g.createLinearGradient(sx, sy, hx, hy);
+        armGrad.addColorStop(0, hexCss(dark));
+        armGrad.addColorStop(1, hexCss(light));
+        g.strokeStyle = armGrad;
+        g.lineWidth = u * (0.18 + 0.02 * squeeze);
+        g.beginPath();
+        g.moveTo(sx, sy);
+        g.quadraticCurveTo(ex, ey, hx, hy);
+        g.stroke();
+
+        const mitt = g.createRadialGradient(hx - u * 0.04, hy - u * 0.05, u * 0.02, hx, hy, u * 0.16);
+        mitt.addColorStop(0, '#ffedd5');
+        mitt.addColorStop(1, '#fb923c');
+        g.fillStyle = mitt;
+        g.beginPath();
+        g.arc(hx, hy, u * 0.15, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+    g.restore();
+    void PRIZE_LOOK.starlight;
+  }
+
+  dispose(): void {
+    this.hudMesh.geometry.dispose();
+    this.hudMesh.material.dispose();
+    this.hudTex.dispose();
+    this.faceMesh.geometry.dispose();
+    this.faceMesh.material.dispose();
+    this.faceTex.dispose();
+    this.veilMesh.geometry.dispose();
+    this.veilMat.dispose();
+  }
+}

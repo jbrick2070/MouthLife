@@ -282,16 +282,22 @@ it('the smoke script checks builds against the same shared allow-list', () => {
   expect(smoke).toContain("import { ALLOWED_QUEST_FILES, TEXT_FILE } from './allowedFiles.mjs';");
   expect(smoke).toMatch(/!ALLOWED_QUEST_FILES\.some\(/);
   // No second list of build files kept by hand.
-  expect(smoke).not.toMatch(/\^quest\\\.html\$/);
+  expect(smoke).not.toMatch(/\^index\\\.html\$/);
 });
 
-describe.skipIf(!existsSync(join(DIST_QUEST, 'quest.html')))('dist-quest/ (skipped when absent: run npm run build:quest)', () => {
+describe.skipIf(!existsSync(join(DIST_QUEST, 'index.html')))('dist-quest/ (skipped when absent: run npm run build:quest)', () => {
   const files = existsSync(DIST_QUEST) ? listFiles(DIST_QUEST).map((p) => relative(DIST_QUEST, p)) : [];
+
+  it('stores every file it holds for offline play, with its own worker and not the web game\'s', () => {
+    const worker = readFileSync(join(DIST_QUEST, 'sw.js'), 'utf8');
+    const stored = JSON.parse(/const FILES = (\[[^\]]*\]);/.exec(worker)![1]) as string[];
+    expect([...stored].sort()).toEqual(files.filter((f) => f !== 'sw.js').map((f) => `./${f}`).sort());
+    expect(worker).not.toContain('mouthlife-shell-');
+  });
 
   it('holds only the page, its icon, its scripts, language packs and props (zero bundled recordings)', () => {
     expect(files.filter((f) => !ALLOWED_QUEST_FILES.some((re) => re.test(f)))).toEqual([]);
     expect(files.filter((f) => f.startsWith('music/'))).toEqual([]);
-    expect(files).not.toContain('sw.js');
     expect(files).not.toContain('manifest.webmanifest');
   });
 

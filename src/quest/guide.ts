@@ -56,20 +56,31 @@ export class DirtyPatchCache {
   private ready: boolean[] = [];
 
   /** Builds static bin cell lists per district once at mount (not yet sampled until `refreshDistrict`). */
-  static build(grid: DirtySearchGrid, districts: readonly DistrictDef[], sampleImmediately = true): DirtyPatchCache {
+  static build(
+    grid: DirtySearchGrid,
+    districts: readonly DistrictDef[],
+    sampleImmediately = true,
+    regionOf?: (x: number, z: number) => number,
+  ): DirtyPatchCache {
     const cache = new DirtyPatchCache();
-    cache.mount(grid, districts, sampleImmediately);
+    cache.mount(grid, districts, sampleImmediately, regionOf);
     return cache;
   }
 
-  mount(grid: DirtySearchGrid, districts: readonly DistrictDef[], sampleImmediately = true): void {
+  mount(
+    grid: DirtySearchGrid,
+    districts: readonly DistrictDef[],
+    sampleImmediately = true,
+    regionOf?: (x: number, z: number) => number,
+  ): void {
     const nDist = districts.length;
     this.binsByDistrict = Array.from({ length: nDist }, () => []);
     this.ready = Array.from({ length: nDist }, () => false);
 
     const binW = grid.worldWidth / DIRTY_BINS_X;
     const binH = grid.worldDepth / DIRTY_BINS_Z;
-    // Per district, map flat bin id -> cell indices + coordinate sums (for paintable centroid).
+    // Per district, map flat bin id (partitioned by walking area when `regionOf` is given so centroids
+    // never land inside walls) -> cell indices + coordinate sums.
     const accum: Array<Map<number, { cells: number[]; sx: number; sz: number }>> = Array.from(
       { length: nDist },
       () => new Map(),
@@ -85,7 +96,9 @@ export class DirtyPatchCache {
         if (di < 0 || di >= nDist) continue;
         const wx = (gx + 0.5) * CELL_SIZE;
         const bx = Math.min(DIRTY_BINS_X - 1, Math.max(0, Math.floor(wx / binW)));
-        const binId = bz * DIRTY_BINS_X + bx;
+        const baseBinId = bz * DIRTY_BINS_X + bx;
+        const reg = regionOf ? regionOf(wx, wz) : 0;
+        const binId = regionOf ? baseBinId * 64 + Math.max(0, reg + 1) : baseBinId;
         let entry = accum[di].get(binId);
         if (!entry) {
           entry = { cells: [], sx: 0, sz: 0 };
@@ -149,6 +162,7 @@ export class DirtyPatchCache {
     from: { readonly x: number; readonly z: number },
     prevBinId: number | null = null,
     out?: { binId: number; x: number; z: number; dirtyCells: number },
+    costFn?: (x: number, z: number) => number,
   ): DirtyPatchTarget | null | undefined {
     if (!this.isReady(districtIdx)) return undefined;
     const bins = this.binsByDistrict[districtIdx];
@@ -162,7 +176,7 @@ export class DirtyPatchCache {
     for (let i = 0; i < bins.length; i++) {
       const b = bins[i];
       if (b.dirtyCount <= 0) continue;
-      const d = Math.hypot(b.cx - from.x, b.cz - from.z);
+      const d = costFn ? costFn(b.cx, b.cz) : Math.hypot(b.cx - from.x, b.cz - from.z);
       if (prevBinId !== null && b.id === prevBinId) {
         prev = b;
         prevDist = d;
@@ -192,8 +206,15 @@ export class DirtyPatchCache {
     districtIdx: number,
     from: { readonly x: number; readonly z: number },
     prevBinId: number | null = null,
+    costFn?: (x: number, z: number) => number,
   ): DirtyPatchTarget | null | undefined {
-    return this.nearestDirtyPatch(districtIdx, from, prevBinId, this.patchScratch as { binId: number; x: number; z: number; dirtyCells: number });
+    return this.nearestDirtyPatch(
+      districtIdx,
+      from,
+      prevBinId,
+      this.patchScratch as { binId: number; x: number; z: number; dirtyCells: number },
+      costFn,
+    );
   }
 }
 
@@ -275,6 +296,7 @@ export function nextGoal(
   dirtyCache: DirtyPatchCache | null,
   prevBinId: number | null = null,
   out?: GoalTarget,
+  costFn?: (x: number, z: number) => number,
 ): GoalTarget | null {
   const districts = session.cartridge.districts;
   const distCount = districts.length;
@@ -296,7 +318,7 @@ export function nextGoal(
     hereUnsealed && session.grid.getDistrictCleanRatio(here) >= DISTRICT_SEAL_CLEAN_RATIO - NEARLY_SEALED_MARGIN;
 
   if (hereUnsealed) {
-    // 1. Nearest open colony in the current unsealed district.
+    // 1. Nearest open colony in the current unsealed district (by walking cost when `costFn` is given).
     let bestSiteId: string | undefined;
     let bestSiteX = 0;
     let bestSiteZ = 0;
@@ -304,7 +326,7 @@ export function nextGoal(
     for (let i = 0; i < session.sites.length; i++) {
       const s = session.sites[i];
       if (s.restored || s.districtIdx !== here) continue;
-      const dist = Math.hypot(s.pos.x - probe.x, s.pos.z - probe.z);
+      const dist = costFn ? costFn(s.pos.x, s.pos.z) : Math.hypot(s.pos.x - probe.x, s.pos.z - probe.z);
       if (
         bestSiteId === undefined ||
         dist < bestSiteDist - 1e-6 ||
@@ -320,16 +342,16 @@ export function nextGoal(
       return writeTarget(out, 'colony', bestSiteX, bestSiteZ, probe, cabHeading, nearlySealed, here, bestSiteId, undefined);
     }
 
-    // 2. Nearest dirty paintable patch in the current unsealed district.
+    // 2. Nearest dirty paintable patch in the current unsealed district (by walking cost when `costFn` is given).
     if (!dirtyCache) return null;
-    const patch = dirtyCache.nearestDirtyPatchScratch(here, probe, prevBinId);
+    const patch = dirtyCache.nearestDirtyPatchScratch(here, probe, prevBinId, costFn);
     if (patch === undefined) return null; // deferred search not ready yet: hide needle, keep cleanup line
     if (patch !== null) {
       return writeTarget(out, 'dirt', patch.x, patch.z, probe, cabHeading, nearlySealed, here, undefined, patch.binId);
     }
   }
 
-  // 3. A defined point in the nearest other unsealed district.
+  // 3. A defined point in the nearest other unsealed district (by walking cost when `costFn` is given).
   let bestDistrictIdx = -1;
   let bestDistrictX = 0;
   let bestDistrictZ = 0;
@@ -345,7 +367,7 @@ export function nextGoal(
     for (let i = 0; i < session.sites.length; i++) {
       const s = session.sites[i];
       if (s.restored || s.districtIdx !== di) continue;
-      const d = Math.hypot(s.pos.x - probe.x, s.pos.z - probe.z);
+      const d = costFn ? costFn(s.pos.x, s.pos.z) : Math.hypot(s.pos.x - probe.x, s.pos.z - probe.z);
       if (!hasTx || d < siteBestDist - 1e-6 || (Math.abs(d - siteBestDist) <= 1e-6 && s.id.localeCompare(siteBestId) < 0)) {
         hasTx = true;
         siteBestDist = d;
@@ -355,7 +377,7 @@ export function nextGoal(
       }
     }
     if (!hasTx) {
-      const patch = dirtyCache?.nearestDirtyPatchScratch(di, probe, null);
+      const patch = dirtyCache?.nearestDirtyPatchScratch(di, probe, null, costFn);
       if (patch) {
         tx = patch.x;
         tz = patch.z;
@@ -365,7 +387,7 @@ export function nextGoal(
         tz = (b.minZ + b.maxZ) / 2;
       }
     }
-    const dist = Math.hypot(tx - probe.x, tz - probe.z);
+    const dist = costFn ? costFn(tx, tz) : Math.hypot(tx - probe.x, tz - probe.z);
     if (
       bestDistrictIdx < 0 ||
       dist < bestDistrictDist - 1e-6 ||

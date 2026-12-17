@@ -60,10 +60,10 @@ export interface RigFit {
  * `TABLE_RIM_M` all round, so nothing overhangs and the wood shows as a rim. The skyline behind it is
  * scenery and may reach past the table's sides.
  */
-export function fitTable(board: Box3Like, tableHeight: number): RigFit {
+export function fitTable(board: Box3Like, tableHeight: number, drawnAcrossM = DRAWN_ACROSS_M): RigFit {
   const w = board.max.x - board.min.x;
   const d = board.max.z - board.min.z;
-  const s = DRAWN_ACROSS_M / Math.max(w, d);
+  const s = drawnAcrossM / Math.max(w, d);
   return {
     metresPerUnit: s,
     scale: 1 / s,
@@ -244,12 +244,31 @@ export function previewFraming(
 
 /** Metres per cartridge unit in the cab. Q4 compares 0.8, 1.0 and 1.25 on the headset. */
 export const CAB_METRES_PER_UNIT = 1.0;
-/** The eye's height above the enamel under the seat, metres. */
-export const CAB_EYE_HEIGHT_M = 1.0;
+/** The eye's height above HYDRA-1's seat enamel, metres (raised from 1.0 m for a commanding street view). */
+export const CAB_EYE_HEIGHT_M = 1.3;
 /** The eye is never closer than this to the terrain under the seat, metres (the hard floor). */
-export const CAB_EYE_FLOOR_M = 0.8;
+export const CAB_EYE_FLOOR_M = 1.05;
+/** How far behind HYDRA-1's centre the seat eye sits along -heading (metres), preserving bristle framing and nose clearance. */
+export const CAB_EYE_BACK_M = 0.28;
 /** How quickly the eye's height follows the probe's (a first-order low-pass), seconds. */
-export const CAB_EYE_TIME_CONSTANT_SEC = 0.12;
+export const CAB_EYE_TIME_CONSTANT_SEC = 0.18;
+
+/**
+ * The cockpit eye's XZ position in cartridge units: `CAB_EYE_BACK_M` behind HYDRA-1's centre along
+ * `-headingRad`, keeping the bristles framed between the goal card and dash shelf at the higher eye
+ * height while giving the binnacle and headlamps extra clearance from front tooth walls.
+ */
+export function cabSeatEyeXZ(
+  seat: { x: number; z: number },
+  headingRad: number,
+  metresPerUnit = CAB_METRES_PER_UNIT,
+  out: { x: number; z: number } = { x: 0, z: 0 },
+): { x: number; z: number } {
+  const backUnits = CAB_EYE_BACK_M * cabScale(metresPerUnit);
+  out.x = seat.x - Math.cos(headingRad) * backUnits;
+  out.z = seat.z - Math.sin(headingRad) * backUnits;
+  return out;
+}
 
 /** The cab rig's uniform scale: cartridge units per metre. */
 export function cabScale(metresPerUnit = CAB_METRES_PER_UNIT): number {

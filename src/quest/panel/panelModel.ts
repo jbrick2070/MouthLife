@@ -14,12 +14,16 @@ export interface PanelSegment extends ZoneBarSegment {
   width: number;
 }
 
+export type PanelAccent = 'default' | 'gold' | 'zip';
+
 export interface PanelModel {
   segments: PanelSegment[];
   /** The goal line, translated. */
   goal: string;
   /** The goal line in English (what the translation was looked up from). */
   goalEnglish: string;
+  /** Optional card border accent: gold during zone-seal celebrations, zip teal near interdental gaps. */
+  accent?: PanelAccent;
 }
 
 /** The goal line's input, as TelemetryHudOverlay builds it. */

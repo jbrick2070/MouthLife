@@ -209,7 +209,12 @@ describe('cab sky objects (cabSky.ts)', () => {
   it('turns against the cab\'s yaw, takes the city\'s horizon glow, and holds still under Reduce Motion', () => {
     sky.setYaw(0.7);
     expect(sky.group.rotation.y).toBeCloseTo(-0.7, 12);
-    sky.setCity(neonAcidClockCartridge.palette.skyHorizonHex);
+    sky.setMuseumGallery(true, neonAcidClockCartridge.palette.skyHorizonHex);
+    expect(sky.dome.material.defines).toHaveProperty('QUEST_MUSEUM');
+    expect(sky.stars.visible).toBe(false);
+    sky.setMuseumGallery(false, neonAcidClockCartridge.palette.skyHorizonHex);
+    expect(sky.dome.material.defines).not.toHaveProperty('QUEST_MUSEUM');
+    expect(sky.stars.visible && sky.art.visible).toBe(true);
     expect((sky.dome.material.uniforms.uHorizon.value as THREE.Color).getHex()).toBe(horizonGlow(neonAcidClockCartridge.palette.skyHorizonHex));
     sky.update(42, false);
     expect(sky.dome.material.uniforms.uTime.value).toBe(42);

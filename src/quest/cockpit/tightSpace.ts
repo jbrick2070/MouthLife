@@ -9,8 +9,8 @@
 // passage so driving alongside the outside of a wall never triggers a passage behind it.
 
 import { PROBE_RADIUS } from '../../config/gameConfig';
-import { buildAlleyWalls, buildGumWalls } from '../../engine/physics/CollisionSystem';
 import type { AABB2D, WorldCartridge } from '../../engine/types';
+import { solidCabWalls } from './cabWalls';
 
 /** HYDRA-1's collision diameter (cartridge units, from imported PROBE_RADIUS = 0.65 -> 1.30 u). */
 export const PROBE_DIAMETER = PROBE_RADIUS * 2;
@@ -38,11 +38,6 @@ export interface NarrowPassage {
   freeWidth: number;
   /** True when HYDRA-1 can physically drive through (gap >= PROBE_DIAMETER). */
   walkable: boolean;
-}
-
-/** Exact collision wall set used by WorldSession (contact walls + alley flanks + outer gum walls). */
-export function tightSpaceWalls(cartridge: WorldCartridge): AABB2D[] {
-  return [...cartridge.wallBoxes, ...buildAlleyWalls(cartridge), ...buildGumWalls(cartridge)];
 }
 
 /**
@@ -202,7 +197,7 @@ export class TightSpaceDetector {
   }
 
   static forCartridge(cartridge: WorldCartridge): TightSpaceDetector {
-    return new TightSpaceDetector(tightSpaceWalls(cartridge));
+    return new TightSpaceDetector(solidCabWalls(cartridge));
   }
 
   get isCapped(): boolean {

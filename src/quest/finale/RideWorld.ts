@@ -1,0 +1,580 @@
+// The world the VR ending flies through, in the ride's own metres (ridePath.ts): dark water, the city on
+// its quays, the fireworks, the city's sign, the giant tooth, the crystal mountain and the tunnel of
+// rings of teeth. The player never moves: step() moves `root` round them.
+//
+// Every part is one draw (the city and its reflection are BatchedMeshes), and a part that is behind the
+// player or not yet reached is not drawn, so the parts' costs never add up.
+
+import * as THREE from 'three';
+import { FINALE_TIMES, finaleHash, smooth01 } from '../../config/cityFinale';
+import type { PropMesh } from '../stage/propAssets';
+import type { RideKit } from './rideKit';
+import { canalHalf, CITY_END_Z, CITY_START_Z, QUAY_Y, RIDE_PLACES, type RidePlace } from './rideLayout';
+import { RING_FLIGHT, RidePath, CITY_RIDE, type RidePose } from './ridePath';
+import { CITY_FRAG, CITY_VERT, DOME_FRAG, DOME_VERT, GLOSS_FRAG, GLOSS_VERT, GROUND_FRAG, GROUND_VERT, SPARK_FRAG, SPARK_VERT, WATER_FRAG, WATER_VERT } from './rideShaders';
+
+const T = FINALE_TIMES;
+/** The lights reach this far ahead of the player. */
+const WAVE_LEAD_M = 30;
+/** Nearer than this a building shows its full model. */
+const NEAR_M = 34;
+const REPORT_NEAR_M = 24;
+/** The tooth's own light up close, where it is the one thing to look at. */
+const PEARL_GLOW = 0.42;
+const LAMP_STEP_M = 8;
+/** The last of the city is out of sight behind the player past this. */
+const CITY_GONE_Z = CITY_END_Z - 26;
+/** The balloons and boats on the open water stay until the rings of teeth. */
+const WATER_GONE_T = RING_FLIGHT.start;
+const SIGN = { x: 0, y: 24, z: -107, radius: 7.5, count: 10 } as const;
+/** The hug: metres ahead of the pilot, the tooth's size, and where its face sits (shares of its size). */
+const HUG = { away: 5, up: -1.75, size: 3, front: 0.36, crown: 0.62, face: 1.15 } as const;
+const TOOTH = { x: 5.5, y: 20, z: -150, scale: 6.5 } as const;
+const PEAK = { x: 3, y: 35, z: -180, foot: 34 } as const;
+const ISLETS = [
+  { x: -19, y: 15, z: -139, foot: 9 }, { x: 22, y: 19, z: -152, foot: 11 }, { x: -42, y: 24, z: -160, foot: 13 }, { x: 48, y: 27, z: -170, foot: 15 }, { x: 9, y: 6, z: -133, foot: 5 },
+] as const;
+const RING_TEETH = 12;
+const RING_FIRST_Z = RING_FLIGHT.firstZ;
+const RING_COUNT = RING_FLIGHT.count;
+
+interface RideLook {
+  /** The model the sign's wreath is made of, and whether the city floats in space. */
+  sign: string;
+  space?: boolean;
+  low: number;
+  mid: number;
+  high: number;
+  auroraA: number;
+  auroraB: number;
+  rim: number;
+  bursts: readonly number[];
+}
+const LOOKS: Readonly<Record<string, RideLook>> = {
+  toronto: { sign: 'maple_leaf', low: 0x5b3a86, mid: 0x1d2766, high: 0x060a24, auroraA: 0x2ff3c4, auroraB: 0x9a5bff, rim: 0x7fd0ff, bursts: [0xff4d4d, 0xffc94d, 0x5ee7ff, 0xff7ad9, 0xffffff, 0x8dff8a] },
+  new_orleans: { sign: 'no_trumpet', low: 0x7a3478, mid: 0x341d68, high: 0x0a0622, auroraA: 0xffb838, auroraB: 0xb04dff, rim: 0xffd27f, bursts: [0xffcf3d, 0xb45cff, 0x3ddc84, 0xffe9a8, 0xff7ad9, 0x8dff8a] },
+  tokyo: { sign: 'blossom', low: 0x9a2f72, mid: 0x2b1b68, high: 0x060524, auroraA: 0xff5fb0, auroraB: 0x4dd8ff, rim: 0xff9ad8, bursts: [0xff5fb0, 0x4dd8ff, 0xffffff, 0xffe14d, 0xc58bff, 0xff8a5c] },
+  accra: { sign: 'gold_star', low: 0xc4602f, mid: 0x55266a, high: 0x0c0a2c, auroraA: 0xffb03d, auroraB: 0x3df0a0, rim: 0xffc27a, bursts: [0xff4d4d, 0xffd23d, 0x3ddc84, 0xffffff, 0xff9a3d, 0x5ee7ff] },
+  orbit_aurora: { sign: 'gold_star', space: true, low: 0x17397a, mid: 0x0b1746, high: 0x04061a, auroraA: 0x2ff3c4, auroraB: 0x5a8bff, rim: 0x8fd8ff, bursts: [0x5ee7ff, 0xffffff, 0xffd23d, 0x9a8bff, 0x2ff3c4, 0xff7ad9] },
+  grand: { sign: 'gold_star', low: 0xb0487a, mid: 0x3a2278, high: 0x080620, auroraA: 0x5ff0d0, auroraB: 0xffb84d, rim: 0xffd9a0, bursts: [0xff4d4d, 0xffcf3d, 0xff5fb0, 0x3ddc84, 0x5ee7ff, 0xffffff] },
+};
+/** The order the campaign flies them in: each ride arrives under the next city's sky. */
+const CITY_ORDER = ['toronto', 'new_orleans', 'tokyo', 'accra', 'orbit_aurora'];
+
+/** When and where each firework opens: beside and above the route, a little ahead of the player. */
+const BURSTS: readonly { t: number; x: number; y: number; z: number; size: number }[] = [
+  { t: 6.6, x: -17, y: 30, z: -84, size: 10 }, { t: 7.6, x: 15, y: 36, z: -104, size: 11 }, { t: 8.6, x: -9, y: 40, z: -112, size: 12 },
+  { t: 9.5, x: 18, y: 31, z: -116, size: 10 }, { t: 10.4, x: -20, y: 33, z: -120, size: 13 }, { t: 11.3, x: 10, y: 41, z: -128, size: 13 },
+  { t: 12.2, x: -13, y: 30, z: -134, size: 11 }, { t: 13, x: 17, y: 34, z: -140, size: 14 }, { t: 14, x: -18, y: 38, z: -146, size: 14 },
+];
+const SPARKS_EACH = 110;
+
+function propGeometry(mesh: PropMesh, place: RidePlace | null): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  const pos = Float32Array.from(mesh.positions);
+  if (place?.open) {
+    const shift = place.open / place.size;
+    for (let i = 0; i < pos.length; i += 3) {
+      const inMiddle = Math.hypot(pos[i], pos[i + 2]) < 0.235 && pos[i + 1] < 0.3 && pos[i + 1] > 0.05;
+      if (inMiddle) pos[i + 1] = 0.05 + (pos[i + 1] - 0.05) * 0.6;
+      else if (Math.abs(pos[i]) > 0.02) pos[i] += Math.sign(pos[i]) * shift;
+    }
+  }
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(mesh.normals, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(mesh.uvs!, 2));
+  g.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
+  return g;
+}
+
+function quayGeometry(): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const index: number[] = [];
+  const quad = (a: number[], b: number[], c: number[], d: number[], n: number[]) => {
+    const at = pos.length / 3;
+    pos.push(...a, ...b, ...c, ...d);
+    for (let k = 0; k < 4; k++) nor.push(...n);
+    index.push(at, at + 1, at + 2, at, at + 2, at + 3);
+  };
+  const REACH = 95;
+  for (const side of [-1, 1]) {
+    for (let z = CITY_START_Z; z > CITY_END_Z; z -= 4) {
+      const z1 = Math.max(CITY_END_Z, z - 4);
+      const [a, b] = [canalHalf(z) * side, canalHalf(z1) * side];
+      const top = [[a, QUAY_Y, z], [REACH * side, QUAY_Y, z], [REACH * side, QUAY_Y, z1], [b, QUAY_Y, z1]];
+      if (side > 0) quad(top[0], top[1], top[2], top[3], [0, 1, 0]);
+      else quad(top[3], top[2], top[1], top[0], [0, 1, 0]);
+      const wall = [[a, -0.6, z], [a, QUAY_Y, z], [b, QUAY_Y, z1], [b, -0.6, z1]];
+      if (side > 0) quad(wall[0], wall[1], wall[2], wall[3], [-1, 0, 0]);
+      else quad(wall[3], wall[2], wall[1], wall[0], [1, 0, 0]);
+    }
+    const a = canalHalf(CITY_START_Z) * side;
+    const front = [[a, -0.6, CITY_START_Z], [REACH * side, -0.6, CITY_START_Z], [REACH * side, QUAY_Y, CITY_START_Z], [a, QUAY_Y, CITY_START_Z]];
+    if (side > 0) quad(front[0], front[1], front[2], front[3], [0, 0, 1]);
+    else quad(front[3], front[2], front[1], front[0], [0, 0, 1]);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setIndex(index);
+  return g;
+}
+
+/** A six-sided crystal, one metre tall and wide, with a pointed tip and flat faces. */
+function crystalGeometry(): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const at = (k: number, y: number, r: number) => [Math.cos((k * Math.PI) / 3) * r, y, Math.sin((k * Math.PI) / 3) * r];
+  for (let k = 0; k < 6; k++) {
+    const [a, b, c, d] = [at(k, 0, 0.5), at(k + 1, 0, 0.5), at(k + 1, 0.8, 0.46), at(k, 0.8, 0.46)];
+    pos.push(...a, ...c, ...b, ...a, ...d, ...c, ...d, 0.04, 1, 0.02, ...c);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+export class RideWorld {
+  readonly root = new THREE.Group();
+  readonly path = new RidePath(CITY_RIDE);
+  readonly pose: RidePose = { x: 0, y: 0, z: 0, yaw: 0, speed: 0 };
+  private readonly look: RideLook;
+  private readonly shared: Record<string, THREE.IUniform>;
+  private readonly dome: THREE.Mesh;
+  private readonly city: THREE.BatchedMesh;
+  private readonly mirror: THREE.BatchedMesh;
+  private readonly shore: THREE.Object3D[];
+  private readonly places: { place: RidePlace; nearId: number; farId: number; near: boolean; shown: boolean; reach: number }[] = [];
+  private readonly looks: { key: string; from: THREE.Color; to: THREE.Color }[] = [];
+  private readonly sparks: THREE.Mesh;
+  private readonly sign: THREE.InstancedMesh;
+  private readonly tooth: THREE.Mesh;
+  private readonly toothGlow: { value: number };
+  private nearM = NEAR_M;
+  private readonly mountain: THREE.InstancedMesh;
+  /** Crystal islets standing in the open water before the mountain rises. */
+  private readonly islets: THREE.InstancedMesh;
+  private readonly rings: THREE.InstancedMesh;
+  private readonly picture: THREE.Texture;
+  private readonly rise = { value: 0 };
+  private readonly m = new THREE.Matrix4();
+  private readonly q = new THREE.Quaternion();
+  private readonly p = new THREE.Vector3();
+  private readonly s = new THREE.Vector3();
+  private readonly e = new THREE.Euler();
+
+  constructor(city: string, kit: RideKit) {
+    const look = LOOKS[city];
+    const places = RIDE_PLACES[city];
+    if (!look || !places) throw new Error(`ride: ${city} has no ride yet`);
+    this.look = look;
+    this.root.name = 'ride';
+    const color = (hex: number, k = 1) => ({ value: new THREE.Color(hex).multiplyScalar(k) });
+    this.shared = {
+      uTime: { value: 0 }, uT: { value: 0 }, uWave: { value: 0 }, uEye: { value: new THREE.Vector3() },
+      uFlash: { value: new THREE.Color(0) }, uFlashFrom: { value: new THREE.Vector3(0, 40, -120) },
+      uSkyLow: color(look.low, 0.62), uSkyMid: color(look.mid, 0.6), uSkyHigh: color(look.high, 0.8),
+      uAuroraA: color(look.auroraA, 0.75), uAuroraB: color(look.auroraB, 0.75), uAurora: { value: 0.75 },
+      uHaze: color(look.low, 0.4), uRim: color(look.rim, 0.7), uTunnel: { value: 0 }, uLampStep: { value: LAMP_STEP_M },
+    };
+    const shader = (name: string, vertexShader: string, fragmentShader: string, extra: THREE.ShaderMaterialParameters = {}, own: Record<string, THREE.IUniform> = {}) => {
+      const used = `${vertexShader}${fragmentShader}`;
+      const uniforms = Object.fromEntries(Object.entries({ ...this.shared, ...own }).filter(([k]) => used.includes(k)));
+      if (look.space) extra = { ...extra, defines: { ...extra.defines, SPACE: '' } };
+      return new THREE.ShaderMaterial({ name: `ride-${name}`, vertexShader, fragmentShader, uniforms, ...extra });
+    };
+    const add = <O extends THREE.Object3D>(o: O, name: string, order: number): O => {
+      o.name = `ride-${name}`;
+      o.renderOrder = order;
+      o.frustumCulled = false;
+      this.root.add(o);
+      return o;
+    };
+
+    this.dome = add(new THREE.Mesh(new THREE.SphereGeometry(700, 48, 32), shader('sky', DOME_VERT, DOME_FRAG, { side: THREE.BackSide, depthWrite: false })), 'sky', -10);
+
+    // The city, and the same city upside down under the water (far copies only).
+    this.picture = new THREE.Texture(kit.picture);
+    this.picture.colorSpace = THREE.SRGBColorSpace;
+    this.picture.flipY = false;
+    this.picture.premultiplyAlpha = false;
+    this.picture.anisotropy = 4;
+    this.picture.needsUpdate = true;
+    const pictureUniform = { uPicture: { value: this.picture } };
+    const part = (name: string) => {
+      const model = kit.models.get(name);
+      if (!model) throw new Error(`ride: ${city} has no model ${name}`);
+      return model;
+    };
+    const next = LOOKS[CITY_ORDER[(CITY_ORDER.indexOf(city) + 1) % CITY_ORDER.length]];
+    for (const [key, hex, k] of [['uSkyLow', next.low, 0.62], ['uSkyMid', next.mid, 0.6], ['uSkyHigh', next.high, 0.8], ['uAuroraA', next.auroraA, 0.75], ['uAuroraB', next.auroraB, 0.75]] as const) {
+      this.looks.push({ key, from: (this.shared[key].value as THREE.Color).clone(), to: color(hex, k).value });
+    }
+    const geos = new Map<string, { near: THREE.BufferGeometry; far: THREE.BufferGeometry }>();
+    for (const place of places) {
+      if (geos.has(place.model)) continue;
+      const model = part(place.model);
+      geos.set(place.model, { near: propGeometry(model.near, place), far: propGeometry(model.far, place) });
+    }
+    const sum = (pick: (g: { near: THREE.BufferGeometry; far: THREE.BufferGeometry }) => number) => [...geos.values()].reduce((n, g) => n + pick(g), 0);
+    const count = (g: THREE.BufferGeometry) => g.getAttribute('position').count;
+    const tris = (g: THREE.BufferGeometry) => g.getIndex()!.count;
+    this.city = add(new THREE.BatchedMesh(places.length, sum((g) => count(g.near) + count(g.far)), sum((g) => tris(g.near) + tris(g.far)), shader('city', CITY_VERT, CITY_FRAG, {}, pictureUniform)), 'city', 0);
+    this.mirror = add(new THREE.BatchedMesh(places.length, sum((g) => count(g.far)), sum((g) => tris(g.far)), shader('mirror', CITY_VERT, CITY_FRAG, { defines: { MIRROR: '' } }, pictureUniform)), 'mirror', -5);
+    this.mirror.scale.y = -1;
+    const ids = new Map([...geos].map(([name, g]) => [name, { near: this.city.addGeometry(g.near), far: this.city.addGeometry(g.far), mirror: this.mirror.addGeometry(g.far) }]));
+    for (const g of geos.values()) {
+      g.near.dispose();
+      g.far.dispose();
+    }
+    for (const place of places) {
+      const id = ids.get(place.model)!;
+      this.setPlace(place, 0);
+      this.city.setMatrixAt(this.city.addInstance(id.far), this.m);
+      this.mirror.setMatrixAt(this.mirror.addInstance(id.mirror), this.m);
+      this.places.push({ place, nearId: id.near, farId: id.far, near: false, shown: true, reach: place.size * 0.5 });
+    }
+
+    const quay = add(new THREE.Mesh(quayGeometry(), shader('quay', GROUND_VERT, GROUND_FRAG)), 'quay', 1);
+    const waterGeo = new THREE.PlaneGeometry(1400, 1400).rotateX(-Math.PI / 2).translate(0, 0, -100);
+    const water = add(new THREE.Mesh(waterGeo, shader('water', WATER_VERT, WATER_FRAG, { transparent: true, depthWrite: false })), 'water', 2);
+    this.shore = look.space ? [this.city] : [this.city, this.mirror, quay];
+    if (look.space) for (const o of [this.mirror, quay, water]) o.visible = false;
+
+    this.sparks = add(new THREE.Mesh(this.sparkGeometry(look.space === true), shader('sparks', SPARK_VERT, SPARK_FRAG, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })), 'sparks', 5);
+
+    const gloss = (name: string, crystal: number, glow: number, riseBy: THREE.IUniform, extra: THREE.ShaderMaterialParameters = {}) =>
+      shader(name, GLOSS_VERT, GLOSS_FRAG, extra, { uCrystal: { value: crystal }, uGlow: { value: glow }, uRise: riseBy });
+    const still = { value: 1 };
+
+    // The city's sign: a wreath of its own emblem that the player flies through.
+    const textured = (name: string, glow: number) => {
+      const m = gloss(name, 0, glow, still, { defines: { TEXTURED: '' } });
+      m.uniforms.uPicture = pictureUniform.uPicture;
+      return m;
+    };
+    this.sign = add(new THREE.InstancedMesh(propGeometry(part(look.sign).near, null), textured('sign', 0.3), SIGN.count), 'sign', 0);
+    this.tooth = add(new THREE.Mesh(propGeometry(part('tooth_hero').near, null), textured('tooth', 0.06)), 'tooth', 0);
+    this.toothGlow = (this.tooth.material as THREE.ShaderMaterial).uniforms.uGlow as { value: number };
+
+    const grown = (name: string, riseBy: THREE.IUniform, list: ReturnType<RideWorld['crystals']>) => {
+      const mesh = new THREE.InstancedMesh(crystalGeometry(), gloss(name, 1, 0, riseBy), list.length);
+      const tint = new THREE.Color();
+      list.forEach((c, i) => {
+        this.e.set(c.leanX, c.turn, c.leanZ);
+        mesh.setMatrixAt(i, this.m.compose(this.p.set(c.x, c.y, c.z), this.q.setFromEuler(this.e), this.s.set(c.wide, c.tall, c.wide)));
+        mesh.setColorAt(i, tint.setHSL(0.52 + 0.24 * c.shade, 0.75, 0.42 + 0.2 * c.high));
+      });
+      return add(mesh, name, 0);
+    };
+    this.mountain = grown('mountain', this.rise, this.crystals());
+    this.islets = grown('islets', still, ISLETS.flatMap((i) => this.crystals(i, 2.4)));
+
+    this.rings = add(new THREE.InstancedMesh(propGeometry(part('tooth_hero').far, null), gloss('rings', 0, 0.1, still), RING_COUNT * RING_TEETH), 'rings', 0);
+    const tint = new THREE.Color();
+    for (let i = 0; i < this.rings.count; i++) this.rings.setColorAt(i, tint.setHSL((Math.floor(i / RING_TEETH) * 0.083 + 0.5) % 1, 0.45, 0.82));
+    this.step(0, 0);
+  }
+
+  private crystals(peak: { x: number; y: number; z: number; foot: number } = PEAK, step = 3.1) {
+    const out: { x: number; y: number; z: number; wide: number; tall: number; turn: number; leanX: number; leanZ: number; shade: number; high: number }[] = [];
+    const STEP = step;
+    for (let row = -12; row <= 12; row++) {
+      for (let col = -12; col <= 12; col++) {
+        const h = (k: number) => finaleHash(row * 31 + col * 7 + 400 + peak.x, k);
+        const x = (col + (row & 1 ? 0.5 : 0)) * STEP + (h(1) - 0.5) * 1.2;
+        const z = row * STEP * 0.87 + (h(2) - 0.5) * 1.2;
+        const far = Math.hypot(x, z) / peak.foot;
+        if (far > 1) continue;
+        const top = peak.y * Math.pow(1 - far, 1.25) * (0.82 + 0.3 * h(3)) + 1;
+        out.push({ x: peak.x + x, y: -1, z: peak.z + z, wide: 3.6 + h(4) * 1.6, tall: top, turn: h(5) * 3, leanX: (z / peak.foot) * 0.16, leanZ: (-x / peak.foot) * 0.16, shade: h(6), high: 1 - far });
+      }
+    }
+    return out;
+  }
+
+  /** Writes a place's pose at `clock` into the scratch matrix: people hop, boats bob, balloons drift. */
+  private setPlace(place: RidePlace, clock: number): void {
+    const own = place.x * 1.7 + place.z * 0.9;
+    let y = place.y ?? QUAY_Y;
+    let turn = ((place.turn ?? 0) * Math.PI) / 180;
+    let lean = ((place.lean ?? 0) * Math.PI) / 180;
+    if (place.idle === 'hop') {
+      y += Math.abs(Math.sin(clock * 3.1 + own)) * 0.45;
+      lean += Math.sin(clock * 3.1 + own) * 0.1;
+    } else if (place.idle === 'bob') {
+      y += Math.sin(clock * 1.1 + own) * 0.12;
+      lean += Math.sin(clock * 0.8 + own) * 0.05;
+    } else if (place.idle === 'float') {
+      y += Math.sin(clock * 0.4 + own) * 0.7;
+      turn += Math.sin(clock * 0.15 + own) * 0.12;
+    }
+    this.e.set(0, turn, lean);
+    this.m.compose(this.p.set(place.x, y, place.z), this.q.setFromEuler(this.e), this.s.setScalar(place.size));
+  }
+
+  private sparkGeometry(space: boolean): THREE.InstancedBufferGeometry {
+    const from: number[] = [];
+    const go: number[] = [];
+    const life: number[] = [];
+    const a: number[] = [];
+    const b: number[] = [];
+    const c = new THREE.Color();
+    const put = (list: number[], hex: number, k: number) => {
+      c.set(hex).multiplyScalar(k);
+      list.push(c.r, c.g, c.b);
+    };
+    for (const side of space ? [] : [-1, 1]) {
+      for (let z = Math.ceil(CITY_START_Z / LAMP_STEP_M) * LAMP_STEP_M - LAMP_STEP_M; z > CITY_END_Z; z -= LAMP_STEP_M) {
+        for (const up of [1, -1]) {
+          from.push(side * (canalHalf(z) + 0.7), up * (QUAY_Y + 2.7), z);
+          go.push(0, 0, 0);
+          life.push(0, 0, up > 0 ? 2.6 : 3.2, finaleHash(z + side * 500, 1));
+          put(a, 0xffb45c, up > 0 ? 0.9 : 0.4);
+          put(b, 0xffb45c, 1);
+        }
+      }
+    }
+    // Little lanterns drift on the open water past the city, or fireflies of light out in space.
+    for (let i = 0; i < 260; i++) {
+      const x = (finaleHash(i, 11) - 0.5) * 130;
+      const z = CITY_END_Z - 6 - finaleHash(i, 12) * 90;
+      for (const up of space ? [1] : [1, -1]) {
+        from.push(x, space ? finaleHash(i, 13) * 60 - 12 : up * 0.35, z);
+        go.push(0, 0, 0);
+        life.push(0, 0, (up > 0 ? 1.15 : 0.9) * (0.8 + 0.5 * finaleHash(i, 14)), finaleHash(i, 15));
+        put(a, i % 4 ? 0xffa648 : this.look.auroraA, up > 0 ? 0.9 : 0.35);
+        put(b, 0xffa648, 1);
+      }
+    }
+    BURSTS.forEach((burst, k) => {
+      const one = this.look.bursts[k % this.look.bursts.length];
+      const two = this.look.bursts[(k * 2 + 1) % this.look.bursts.length];
+      for (let i = 0; i < SPARKS_EACH; i++) {
+        // Spread evenly over a ball.
+        const y = 1 - (2 * (i + 0.5)) / SPARKS_EACH;
+        const r = Math.sqrt(1 - y * y);
+        const turn = i * 2.399963 + k;
+        const inner = i % 3 === 0 ? 0.55 : 1;
+        const v = burst.size * 2.6 * inner * (0.9 + 0.2 * finaleHash(i + k * 200, 2));
+        from.push(burst.x, burst.y, burst.z);
+        go.push(Math.cos(turn) * r * v, y * v, Math.sin(turn) * r * v);
+        life.push(burst.t, 2.1 + 0.9 * finaleHash(i + k * 200, 3), inner < 1 ? 1.5 : 1.15, finaleHash(i + k * 200, 4));
+        put(a, inner < 1 ? two : one, 1.1);
+        put(b, two, 0.7);
+      }
+    });
+    const g = new THREE.InstancedBufferGeometry();
+    const quad = new THREE.PlaneGeometry(1, 1);
+    g.setIndex(quad.getIndex());
+    g.setAttribute('position', quad.getAttribute('position'));
+    g.setAttribute('aFrom', new THREE.InstancedBufferAttribute(new Float32Array(from), 3));
+    g.setAttribute('aGo', new THREE.InstancedBufferAttribute(new Float32Array(go), 3));
+    g.setAttribute('aLife', new THREE.InstancedBufferAttribute(new Float32Array(life), 4));
+    g.setAttribute('aColorA', new THREE.InstancedBufferAttribute(new Float32Array(a), 3));
+    g.setAttribute('aColorB', new THREE.InstancedBufferAttribute(new Float32Array(b), 3));
+    g.instanceCount = life.length / 4;
+    return g;
+  }
+
+  /** Puts the world where it belongs at `t` seconds into the ending; `clock` runs the idle motion, `eyeT` places a still view. */
+  step(t: number, clock: number, eyeT = t, burstT = t, calm = false): void {
+    for (const o of this.root.children) o.visible = true;
+    this.sparks.position.set(0, 0, 0);
+    // Under Reduce Motion the city holds still: no hops, drifting, turning rings or fireworks.
+    if (calm) clock = 0;
+    const u = this.shared;
+    const still = eyeT !== t;
+    const pose = this.path.at(eyeT, this.pose);
+    u.uT.value = burstT;
+    u.uTime.value = clock;
+    u.uWave.value = t < 1.2 ? 20 : pose.z - WAVE_LEAD_M * smooth01((t - 1.2) / 2.2) + 14 * (1 - smooth01((t - 1.2) / 2.2));
+    (u.uEye.value as THREE.Vector3).set(pose.x, pose.y, pose.z);
+    this.dome.position.set(pose.x, 0, pose.z);
+
+    // A firework lights the walls round it, then fades. They open slower than two a second.
+    const flash = u.uFlash.value as THREE.Color;
+    flash.setRGB(0, 0, 0);
+    BURSTS.forEach((burst, k) => {
+      const age = burstT - burst.t;
+      if (calm || age < 0 || age > 2) return;
+      const level = smooth01(age / 0.25) * Math.exp(-age * 2) * 0.5;
+      this.p.set(burst.x, burst.y, burst.z);
+      if (level > flash.r + flash.g + flash.b) (u.uFlashFrom.value as THREE.Vector3).copy(this.p);
+      _tint.set(this.look.bursts[k % this.look.bursts.length]);
+      flash.r += _tint.r * level;
+      flash.g += _tint.g * level;
+      flash.b += _tint.b * level;
+    });
+
+    const inCity = pose.z > CITY_GONE_Z;
+    const peopled = t < WATER_GONE_T;
+    for (const o of this.shore) o.visible = o === this.city ? peopled : inCity;
+    if (peopled) {
+      this.places.forEach((own, i) => {
+        const { place } = own;
+        const near = Math.hypot(place.x - pose.x, place.z - pose.z) - own.reach < (place.size < 3 ? 16 : this.nearM) && place.z < pose.z + 6 + own.reach;
+        if (near !== own.near) {
+          own.near = near;
+          this.city.setGeometryIdAt(i, near ? own.nearId : own.farId);
+        }
+        const shown = place.z < pose.z + 14 + own.reach;
+        if (shown && place.idle) {
+          this.setPlace(place, clock);
+          this.city.setMatrixAt(i, this.m);
+        }
+        if (shown !== own.shown) {
+          own.shown = shown;
+          this.city.setVisibleAt(i, shown);
+          this.mirror.setVisibleAt(i, shown);
+        }
+      });
+    }
+    this.sparks.visible = !calm && t < RING_FLIGHT.start + 1;
+
+    const signIn = smooth01((t - 8.5) / 2);
+    this.sign.visible = signIn > 0 && pose.z > SIGN.z - 3;
+    if (this.sign.visible) {
+      for (let i = 0; i < SIGN.count; i++) {
+        const a = (i / SIGN.count) * Math.PI * 2 + clock * 0.18;
+        const r = SIGN.radius * (0.3 + 0.7 * signIn);
+        this.e.set(0, Math.sin(clock * 0.9 + i) * 0.35, a - Math.PI / 2);
+        this.sign.setMatrixAt(i, this.m.compose(this.p.set(SIGN.x + Math.cos(a) * r, SIGN.y + Math.sin(a) * r, SIGN.z), this.q.setFromEuler(this.e), this.s.setScalar(3.4 * signIn)));
+      }
+      this.sign.instanceMatrix.needsUpdate = true;
+    }
+
+    const toothIn = smooth01((t - 14.5) / 2);
+    this.tooth.visible = toothIn > 0 && t < 26;
+    this.tooth.position.set(TOOTH.x, TOOTH.y + Math.sin(clock * 0.7) * 0.4 - (1 - toothIn) * 24, TOOTH.z);
+    this.tooth.rotation.y = -0.35 + Math.sin(clock * 0.35) * 0.35;
+    this.tooth.scale.setScalar(TOOTH.scale);
+    this.toothGlow.value = 0.06;
+
+    this.rise.value = smooth01((t - 18.5) / 3);
+    this.islets.visible = t > 5 && t < RING_FLIGHT.start + 1.5;
+    this.mountain.visible = this.rise.value > 0 && t < RING_FLIGHT.start + 1.5;
+
+    const open = smooth01((t - (T.portalOpen - 1)) / 1.8);
+    this.rings.visible = open > 0;
+    if (this.rings.visible) {
+      for (let k = 0; k < RING_COUNT; k++) {
+        const z = RING_FIRST_Z - k * RING_FLIGHT.spacing;
+        const at = this.ringMiddle(z);
+        const grow = smooth01((open * (RING_COUNT + 4) - k) / 4);
+        const spin = clock * (k % 2 ? -0.35 : 0.35) + k * 0.4;
+        for (let i = 0; i < RING_TEETH; i++) {
+          const a = (i / RING_TEETH) * Math.PI * 2 + spin;
+          const r = RING_FLIGHT.radius * (1.5 - 0.5 * grow);
+          this.e.set(0, 0, a + Math.PI / 2);
+          this.rings.setMatrixAt(k * RING_TEETH + i, this.m.compose(this.p.set(at.x + Math.cos(a) * r, at.y + Math.sin(a) * r, z), this.q.setFromEuler(this.e), this.s.setScalar(2.5 * grow)));
+        }
+      }
+      this.rings.instanceMatrix.needsUpdate = true;
+    }
+    u.uTunnel.value = still ? 0 : smooth01((t - (RING_FLIGHT.start - 0.5)) / 1.5) * (1 - smooth01((t - RING_FLIGHT.end) / 1.5));
+
+    const arrive = still ? 0 : smooth01((t - RING_FLIGHT.start - 1) / 3);
+    for (const look of this.looks) (u[look.key].value as THREE.Color).copy(look.from).lerp(look.to, arrive);
+
+    // The player stays put; the world comes to them.
+    this.e.set(0, pose.yaw, 0);
+    this.m.compose(this.p.set(pose.x, pose.y, pose.z), this.q.setFromEuler(this.e), this.s.setScalar(1)).invert();
+    this.m.decompose(this.root.position, this.root.quaternion, this.root.scale);
+  }
+
+  /** The middle of the ring at `z`: where the route passes, so every ring is threaded. */
+  private ringMiddle(z: number): { x: number; y: number } {
+    const cached = this.ringCache.get(z);
+    if (cached) return cached;
+    const at: RidePose = { x: 0, y: 0, z: 0, yaw: 0, speed: 0 };
+    let lo = 20;
+    let hi = this.path.duration;
+    for (let i = 0; i < 40; i++) {
+      const mid = (lo + hi) / 2;
+      if (this.path.at(mid, at).z > z) lo = mid;
+      else hi = mid;
+    }
+    const out = { x: at.x, y: at.y };
+    this.ringCache.set(z, out);
+    return out;
+  }
+  private readonly ringCache = new Map<number, { x: number; y: number }>();
+
+  /**
+   * The Grand Ending's arrival: the pearl tooth comes up close, opens its eyes and gives a hug, with
+   * fireworks over the sea behind it. `face` is the drawn face, a child of this world.
+   */
+  hug(alpha: number, clock: number, face: THREE.Object3D, calm: boolean): void {
+    if (alpha <= 0.01) return;
+    const { x, y, z, yaw } = this.pose;
+    const size = HUG.size * (0.6 + 0.4 * smooth01(alpha));
+    const bob = calm ? 0 : Math.sin(clock * 1.1) * 0.06;
+    const [dx, dz] = [-Math.sin(yaw), -Math.cos(yaw)];
+    this.tooth.visible = true;
+    this.tooth.position.set(x + dx * HUG.away, y + HUG.up + bob, z + dz * HUG.away);
+    this.tooth.rotation.y = yaw;
+    this.tooth.scale.setScalar(size);
+    this.toothGlow.value = PEARL_GLOW;
+    // The face sits on the crown's front.
+    face.position.set(x + dx * (HUG.away - size * HUG.front), y + HUG.up + bob + size * HUG.crown, z + dz * (HUG.away - size * HUG.front));
+    face.rotation.set(0, yaw, 0);
+    face.scale.setScalar((size / HUG.size) * HUG.face);
+    if (!calm) {
+      this.sparks.visible = true;
+      this.sparks.position.set(x, y - 22, z + 45);
+      this.shared.uT.value = 6 + (clock % 8);
+    }
+  }
+
+  /**
+   * The report's backdrop: the city seen from the water where the ride began, every window lit, fireworks
+   * going round after a win, and the pearl tooth turning slowly beside the report. With the real room
+   * showing only the tooth is drawn.
+   */
+  celebrate(clock: number, o: { won: boolean; roomShowing: boolean; still: boolean }): void {
+    const SHOW_T = 14;
+    // The report card is drawn too: the full models start a little closer to pay for it.
+    this.nearM = REPORT_NEAR_M;
+    this.step(SHOW_T, clock, 1.5, 6 + (clock % 10), o.still);
+    this.nearM = NEAR_M;
+    this.toothGlow.value = PEARL_GLOW;
+    if (!o.won) this.sparks.visible = false;
+    if (o.roomShowing) for (const c of this.root.children) c.visible = false;
+    this.tooth.visible = true;
+    const twirl = Math.max(0, 1 - (clock - this.pokedAt) / 0.9);
+    const hop = o.still ? 0 : Math.sin(Math.PI * (1 - twirl)) * (twirl > 0 ? 0.05 : 0);
+    this.tooth.position.set(this.pose.x - 0.8, this.pose.y + 0.08 + hop + (o.still ? 0 : Math.sin(clock * 0.8) * 0.02), this.pose.z - 1.7);
+    this.tooth.rotation.y = o.still ? 0.35 : clock * 0.5 + (1 - twirl) ** 2 * (twirl > 0 ? Math.PI * 2 : 0);
+    this.tooth.scale.setScalar(0.34);
+  }
+
+  private pokedAt = -10;
+  private readonly aim = new THREE.Ray();
+  private readonly middle = new THREE.Vector3();
+  /** True while `ray` (in the scene) points at the tooth beside the report; a fresh touch makes it twirl. */
+  poke(ray: { origin: { x: number; y: number; z: number }; direction: { x: number; y: number; z: number } }, clock: number): boolean {
+    this.tooth.updateWorldMatrix(true, false);
+    this.middle.set(0, 0.5, 0).applyMatrix4(this.tooth.matrixWorld);
+    this.aim.origin.set(ray.origin.x, ray.origin.y, ray.origin.z);
+    this.aim.direction.set(ray.direction.x, ray.direction.y, ray.direction.z).normalize();
+    const on = this.aim.distanceSqToPoint(this.middle) < 0.2 ** 2 && this.middle.sub(this.aim.origin).dot(this.aim.direction) > 0;
+    if (on && clock - this.pokedAt > 1.5) this.pokedAt = clock;
+    return on;
+  }
+
+  dispose(): void {
+    this.root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
+      if ((o as THREE.InstancedMesh).isInstancedMesh || (o as THREE.BatchedMesh).isBatchedMesh) (o as THREE.InstancedMesh).dispose();
+    });
+    this.picture.dispose();
+    this.root.removeFromParent();
+  }
+}
+
+const _tint = new THREE.Color();

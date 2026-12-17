@@ -116,13 +116,19 @@ describe('the cab drive', () => {
     for (let i = 1; i < down.length; i++) expect(down[i]).toBeLessThanOrEqual(down[i - 1]);
   });
 
-  it('the right stick snaps once a flick: none while held, again after it comes back', () => {
+  it('the right stick snaps on flick, repeats cleanly while held with dt, rejects diagonals, and re-arms on return', () => {
     const snap = new SnapStick();
-    expect([0.2, 0.5, 0.69].map((x) => snap.update(x))).toEqual([0, 0, 0]);
-    expect(snap.update(0.75)).toBe(1);
+    expect([0.2, 0.4, 0.59].map((x) => snap.update(x))).toEqual([0, 0, 0]);
+    // Diagonal push (|x| < 1.5 * |y|) is rejected.
+    expect(snap.update(0.7, 0.016, 0.6)).toBe(0);
+    expect(snap.update(0.65)).toBe(1);
+    // Without dt (or before repeat interval), held stick does not spam snaps.
     expect([1, 1, 0.9, 0.5].map((x) => snap.update(x))).toEqual([0, 0, 0, 0]);
     expect(snap.update(0.1)).toBe(0);
     expect(snap.update(-0.8)).toBe(-1);
+    // Holding past SNAP_REPEAT_SEC (0.4 s) repeats smoothly.
+    expect(snap.update(-0.9, 0.2, 0)).toBe(0);
+    expect(snap.update(-0.9, 0.22, 0)).toBe(-1);
 
     const input = cabInput();
     const take = (x: number) => {
@@ -197,6 +203,26 @@ describe('the map switch', () => {
       if (to === 'cab') expect(input.speedTier).toBe('full');
     });
   }
+
+  it('a held left stick click opens Settings once: closing the card with it still down does not open it again', () => {
+    const input = cabInput();
+    const click = (down: boolean) => sample({ left: down ? [3] : [] });
+    const opened = (down: boolean, sec: number) => {
+      let n = 0;
+      for (let i = 0; i < sec * 72; i++) {
+        input.sampleFrame({ ...click(down), dt: 1 / 72 });
+        if (input.takeViewActions().menu) n++;
+      }
+      return n;
+    };
+    opened(false, 0.2);
+    expect(opened(true, 1)).toBe(1);
+    input.pause();
+    input.resume();
+    expect(opened(true, 3)).toBe(0);
+    opened(false, 0.2);
+    expect(opened(true, 1)).toBe(1);
+  });
 
   it('a Y press is a view action taken once, never a sim press', () => {
     const input = new QuestInput();
