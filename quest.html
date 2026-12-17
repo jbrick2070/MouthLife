@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#050b16" />
     <!-- A placeholder icon shipped with the page (Q10 brings the real one and a manifest). -->
     <link rel="icon" type="image/svg+xml" href="/quest-icon.svg" />
-    <title>MouthLife for Quest</title>
+    <title>MouthLife VR</title>
     <style>
       html,
       body {
@@ -70,6 +70,8 @@
         gap: 8px;
       }
       #quest-city-label,
+      #quest-turn-label,
+      #quest-speed-label,
       #quest-sound {
         /* The bar ignores the pointer so the canvas can be dragged; the controls take it back. */
         pointer-events: auto;
@@ -81,6 +83,8 @@
         background: rgba(10, 24, 44, 0.85);
         font-size: 14px;
       }
+      #quest-look,
+      #quest-haptics,
       #quest-erase {
         pointer-events: auto;
         padding: 6px 12px;
@@ -92,9 +96,45 @@
         font-size: 14px;
         cursor: pointer;
       }
+      #quest-look[hidden] {
+        display: none;
+      }
+      #quest-look:disabled,
+      #quest-haptics:disabled,
       #quest-erase:disabled {
         opacity: 0.5;
         cursor: default;
+      }
+      #quest-victory {
+        pointer-events: auto;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        padding: 10px 18px;
+        border: 2px solid #facc15;
+        border-radius: 16px;
+        background: rgba(8, 20, 38, 0.94);
+        font-size: 15px;
+      }
+      #quest-victory[hidden] {
+        display: none;
+      }
+      #quest-victory button {
+        padding: 7px 14px;
+        border-radius: 999px;
+        border: 1px solid rgba(232, 240, 255, 0.55);
+        background: #0a182c;
+        color: inherit;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      #quest-victory #quest-victory-primary {
+        background: #facc15;
+        border-color: #fef08a;
+        color: #1a1403;
       }
       /* The grown-up question (src/ui/parentGate.ts) styles itself; these are the classes it borrows. */
       .parent-gate .btn {
@@ -133,7 +173,9 @@
         accent-color: #67e8f9;
         cursor: pointer;
       }
-      #quest-city {
+      #quest-city,
+      #quest-turn,
+      #quest-speed {
         pointer-events: auto;
         padding: 6px 10px;
         border: 1px solid rgba(232, 240, 255, 0.5);
@@ -144,20 +186,44 @@
         cursor: pointer;
       }
       #quest-status,
-      #quest-save-status {
+      #quest-save-status,
+      #quest-offline {
         margin: 0;
         padding: 4px 12px;
         border-radius: 8px;
         background: rgba(5, 11, 22, 0.7);
         font-size: 14px;
       }
+      #quest-offline:empty {
+        display: none;
+      }
     </style>
   </head>
   <body>
-    <canvas id="quest-canvas" aria-label="MouthLife for Quest 3D view"></canvas>
+    <canvas id="quest-canvas" aria-label="MouthLife VR 3D view"></canvas>
     <div id="quest-bar">
+      <div id="quest-victory" role="region" aria-label="Mission summary" hidden>
+        <strong id="quest-victory-summary"></strong>
+        <button id="quest-victory-primary" type="button">Next City</button>
+        <button id="quest-victory-secondary" type="button">Replay</button>
+      </div>
       <div id="quest-settings">
         <label id="quest-city-label" for="quest-city">City <select id="quest-city"></select></label>
+        <button id="quest-look" type="button" aria-pressed="false">Look: Classic</button>
+        <label id="quest-turn-label" for="quest-turn">Turn
+          <select id="quest-turn">
+            <option value="snap30">Snap 30°</option>
+            <option value="snap45">Snap 45°</option>
+            <option value="smooth">Smooth</option>
+          </select>
+        </label>
+        <label id="quest-speed-label" for="quest-speed">Speed
+          <select id="quest-speed">
+            <option value="gentle">Gentle</option>
+            <option value="cruise">Cruise</option>
+          </select>
+        </label>
+        <button id="quest-haptics" type="button" aria-pressed="true">Haptics: On</button>
         <div id="quest-sound" role="group" aria-label="Sound settings">
           <button id="quest-sound-mute" type="button" aria-pressed="false">Sound: On</button>
           <label for="quest-music-vol">Music <input id="quest-music-vol" type="range" min="0" max="100" step="1" value="35" /></label>
@@ -171,6 +237,7 @@
       </div>
       <p id="quest-status" role="status" aria-live="polite"></p>
       <p id="quest-save-status" role="status" hidden></p>
+      <p id="quest-offline" role="status"></p>
     </div>
     <script type="module" src="/src/quest/main.ts"></script>
   </body>

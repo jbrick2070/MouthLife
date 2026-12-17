@@ -1,0 +1,221 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { keepForOffline, type OfflineState, type WorkerHost } from '../src/quest/offline';
+
+// The VR edition's offline worker runs by itself in the browser, so its text is read and run here
+// against a pretend site and file store, with its two slots filled the way the build fills them
+// (vite.config.ts, questPage).
+const SOURCE = readFileSync(join(__dirname, '..', 'src/quest/offlineWorker.js'), 'utf8');
+const BASE = 'https://kids.example/MouthLife/vr/';
+
+const pageOf = (build: string) =>
+  `<!DOCTYPE html><link rel="icon" href="./quest-icon.svg" /><script type="module" crossorigin src="./assets/quest-${build}.js"></script><link rel="modulepreload" crossorigin href="./assets/three-AAA.js"><!-- ${build} -->`;
+const filesOf = (build: string) => ['./index.html', './quest-icon.svg', './assets/de-LANG.js', `./assets/quest-${build}.js`, './assets/three-AAA.js', './assets/tower-PROP.mlp'];
+
+interface Stored {
+  body: string;
+  status: number;
+}
+
+/** The website's vr/ folder. An update replaces every file: the old hashed names are gone. */
+class Site {
+  online = true;
+  files = new Map<string, string>();
+  asked: string[] = [];
+
+  deploy(build: string, without: string[] = []): void {
+    this.files = new Map(filesOf(build).filter((f) => !without.includes(f)).map((f) => [this.url(f), f === './index.html' ? pageOf(build) : `${f} of the site`]));
+    if (this.files.has(this.url('./index.html'))) this.files.set(BASE, pageOf(build));
+  }
+
+  url(ask: string | { url: string }): string {
+    return new URL(typeof ask === 'string' ? ask : ask.url, BASE).href;
+  }
+
+  fetch = async (ask: string | { url: string }): Promise<Response> => {
+    const url = this.url(ask);
+    this.asked.push(url);
+    if (!this.online) throw new TypeError('Failed to fetch');
+    const body = this.files.get(url);
+    return body === undefined ? new Response('not here', { status: 404 }) : new Response(body, { status: 200 });
+  };
+}
+
+class Store {
+  readonly files = new Map<string, Stored>();
+  constructor(private readonly site: Site) {}
+  async match(ask: string | { url: string }): Promise<Response | undefined> {
+    const hit = this.files.get(this.site.url(ask));
+    return hit && new Response(hit.body, { status: hit.status });
+  }
+  async put(ask: string, answer: Response): Promise<void> {
+    this.files.set(this.site.url(ask), { body: await answer.text(), status: answer.status });
+  }
+}
+
+class Stores {
+  readonly all = new Map<string, Store>();
+  constructor(private readonly site: Site) {}
+  async keys(): Promise<string[]> {
+    return [...this.all.keys()];
+  }
+  async open(name: string): Promise<Store> {
+    let store = this.all.get(name);
+    if (!store) this.all.set(name, (store = new Store(this.site)));
+    return store;
+  }
+  async delete(name: string): Promise<boolean> {
+    return this.all.delete(name);
+  }
+}
+
+/** One running copy of the worker, as built for `build`. */
+function startWorker(build: string, site: Site, stores: Stores) {
+  const handlers = new Map<string, (event: unknown) => void>();
+  const calls = { skipWaiting: 0, claim: 0 };
+  const self = {
+    registration: { scope: BASE },
+    addEventListener: (type: string, handler: (event: unknown) => void) => void handlers.set(type, handler),
+    skipWaiting: async () => void calls.skipWaiting++,
+    clients: { claim: async () => void calls.claim++ },
+  };
+  const text = SOURCE.replace("'__VR_BUILD__'", JSON.stringify(build)).replace("['__VR_FILES__']", JSON.stringify(filesOf(build)));
+  expect(text).not.toContain('__VR_');
+  new Function('self', 'caches', 'fetch', 'Response', text)(self, stores, site.fetch, Response);
+
+  const lifecycle = (type: 'install' | 'activate') => {
+    let work: Promise<unknown> = Promise.resolve();
+    handlers.get(type)!({ waitUntil: (p: Promise<unknown>) => (work = p) });
+    return work;
+  };
+  return {
+    calls,
+    install: () => lifecycle('install'),
+    activate: () => lifecycle('activate'),
+    /** The worker's answer, or 'left alone' when it lets the browser handle the request. */
+    async ask(url: string, { method = 'GET', mode = 'cors' } = {}): Promise<Response | 'left alone'> {
+      let answer: Promise<Response> | null = null;
+      handlers.get('fetch')!({ request: { url: new URL(url, BASE).href, method, mode }, respondWith: (a: Promise<Response>) => (answer = a) });
+      return answer ? await answer : 'left alone';
+    },
+  };
+}
+
+const bodyOf = async (answer: Response | 'left alone') => (answer === 'left alone' ? answer : answer.type === 'error' ? 'no answer' : answer.text());
+
+async function visited(build: string, site = new Site(), stores = new Stores(site)) {
+  site.deploy(build);
+  const worker = startWorker(build, site, stores);
+  await worker.install();
+  await worker.activate();
+  return { site, stores, worker };
+}
+
+describe("the VR edition's offline worker", () => {
+  it('stores the whole build on the first visit, so the page and every file open with no connection', async () => {
+    const { site, stores, worker } = await visited('V1');
+    expect([...stores.all.keys()]).toEqual(['mouthlife-vr-V1']);
+    site.online = false;
+    for (const address of ['./', './index.html', './?from=menu']) {
+      expect(await bodyOf(await worker.ask(address, { mode: 'navigate' }))).toBe(pageOf('V1'));
+    }
+    for (const file of filesOf('V1').slice(1)) expect(await bodyOf(await worker.ask(file))).toBe(`${file} of the site`);
+    await expect(worker.ask('./assets/quest-V9.js')).rejects.toThrow('Failed to fetch');
+  });
+
+  it('asks the site for the page first and the store first for everything else', async () => {
+    const { site, worker } = await visited('V1');
+    site.deploy('V2');
+    site.asked = [];
+    expect(await bodyOf(await worker.ask('./', { mode: 'navigate' }))).toBe(pageOf('V2'));
+    expect(await bodyOf(await worker.ask('./assets/three-AAA.js'))).toBe('./assets/three-AAA.js of the site');
+    expect(site.asked).toEqual([BASE]);
+    // The new page's own script is not in this build's store: the site is asked.
+    expect(await bodyOf(await worker.ask('./assets/quest-V2.js'))).toBe('./assets/quest-V2.js of the site');
+  });
+
+  it("leaves the web game's files, its songs and anything that is not a plain request alone", async () => {
+    const { worker } = await visited('V1');
+    expect(await worker.ask('../')).toBe('left alone');
+    expect(await worker.ask('../music/tokyo.m4a')).toBe('left alone');
+    expect(await worker.ask('https://elsewhere.example/assets/x.js')).toBe('left alone');
+    expect(await worker.ask('./', { method: 'POST' })).toBe('left alone');
+  });
+
+  it('downloads only what changed, waits for open pages to close, then clears only its own old store', async () => {
+    const { site, stores, worker: first } = await visited('V1');
+    await stores.open('mouthlife-shell-v8');
+    site.deploy('V2');
+    site.asked = [];
+    const second = startWorker('V2', site, stores);
+    await second.install();
+    expect(site.asked.map((u) => u.slice(BASE.length)).sort()).toEqual(['assets/quest-V2.js', 'index.html', 'quest-icon.svg']);
+    // An open page of the first build can still start a language or landmark it has not asked for yet.
+    expect(second.calls.skipWaiting).toBe(0);
+    site.online = false;
+    expect(await bodyOf(await first.ask('./assets/quest-V1.js'))).toBe('./assets/quest-V1.js of the site');
+
+    await second.activate();
+    expect([...stores.all.keys()].sort()).toEqual(['mouthlife-shell-v8', 'mouthlife-vr-V2']);
+    expect(await bodyOf(await second.ask('./', { mode: 'navigate' }))).toBe(pageOf('V2'));
+  });
+
+  it('keeps the build that works when an update cannot be stored whole', async () => {
+    const { site, stores, worker } = await visited('V1');
+    site.deploy('V2', ['./assets/quest-V2.js']);
+    await expect(startWorker('V2', site, stores).install()).rejects.toThrow('./assets/quest-V2.js answered 404');
+    expect([...stores.all.keys()]).toEqual(['mouthlife-vr-V1']);
+    site.online = false;
+    expect(await bodyOf(await worker.ask('./', { mode: 'navigate' }))).toBe(pageOf('V1'));
+  });
+
+  it('never stores the page of another build, which would open blank', async () => {
+    const site = new Site();
+    const stores = new Stores(site);
+    site.deploy('V2');
+    for (const [url, body] of [...site.files]) if (url.includes('quest-V2')) site.files.set(url.replace('V2', 'V1'), body);
+    await expect(startWorker('V1', site, stores).install()).rejects.toThrow('the page belongs to another build: ./assets/quest-V2.js');
+    expect(stores.all.size).toBe(0);
+  });
+
+  it('with nothing stored and no connection, the page fails plainly', async () => {
+    const site = new Site();
+    const stores = new Stores(site);
+    site.online = false;
+    const worker = startWorker('V1', site, stores);
+    expect(await bodyOf(await worker.ask('./', { mode: 'navigate' }))).toBe('no answer');
+  });
+});
+
+describe('what the VR page says about offline play', () => {
+  async function reported(host: WorkerHost | undefined, then?: () => void): Promise<OfflineState[]> {
+    const said: OfflineState[] = [];
+    await keepForOffline(host, (state) => said.push(state));
+    then?.();
+    return said;
+  }
+  const installing = () => {
+    const listeners: Array<() => void> = [];
+    const worker = { state: 'installing', addEventListener: (_type: 'statechange', listener: () => void) => void listeners.push(listener) };
+    return { worker, becomes: (state: string) => ((worker.state = state), listeners.forEach((l) => l())) };
+  };
+
+  it('is ready once every file is stored', async () => {
+    const { worker, becomes } = installing();
+    const register = vi.fn(async () => ({ active: null, waiting: null, installing: worker }));
+    expect(await reported({ register }, () => becomes('installed'))).toEqual(['saving', 'ready']);
+    expect(register).toHaveBeenCalledWith('./sw.js');
+  });
+
+  it('says at once that an earlier visit stored the game', async () => {
+    expect(await reported({ register: async () => ({ active: {}, waiting: null, installing: null }) })).toEqual(['ready']);
+  });
+
+  it('says so when the game could not be stored or the browser has no offline store', async () => {
+    const { worker, becomes } = installing();
+    expect(await reported({ register: async () => ({ active: null, waiting: null, installing: worker }) }, () => becomes('redundant'))).toEqual(['saving', 'unavailable']);
+    expect(await reported(undefined)).toEqual(['unavailable']);
+    expect(await reported({ register: async () => Promise.reject(new Error('refused')) })).toEqual(['unavailable']);
+  });
+});

@@ -9,6 +9,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "build:test": "tsc --noEmit && vite build --mode test-build",
+    "build:pages": "tsc --noEmit && node scripts/build-pages.mjs",
     "dev:quest": "vite --mode quest --open /quest.html",
     "build:quest": "tsc --noEmit && vite build --mode quest",
     "build:quest:test": "tsc --noEmit && vite build --mode quest-test",

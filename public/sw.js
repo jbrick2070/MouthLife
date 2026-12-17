@@ -22,6 +22,11 @@ const SHELL_URLS = [
 // names carry their content hash, so the header cannot change what they hold.
 const MATCH = { ignoreVary: true, ignoreSearch: false };
 
+// The VR edition is published next to the game, at vr/, and has its own worker and its own store.
+// Its requests pass straight through here: this worker would answer an offline one with the flat
+// game's page, whose files are not under vr/, and the screen would stay blank.
+const VR_PATH = new URL('./vr/', self.location.href).pathname;
+
 // A stored page is only useful if the game can start from it with no connection. After an update
 // the new page names new script and style files. A launch cut short just after the page arrived
 // used to store that page without them, on top of the older page that still worked: a blank screen
@@ -206,6 +211,7 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith(VR_PATH)) return;
 
   // Bundled soundtrack (/music/*): streamed with Range requests straight from the network; 70 MB of
   // audio never belongs in the shell cache.

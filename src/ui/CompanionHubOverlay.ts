@@ -92,6 +92,7 @@ import { hasSeenTouch } from './touchSeen';
 import { FINALE_WORLD_IDS, prizeMolarIconSvg } from './CityFinaleOverlay';
 import { molarFinishForGrade, type MolarFinish } from '../config/cityFinale';
 import { currentLegendContext, muteButtonLabel } from './controlLabels';
+import { findHeadset, VR_PAGE_PUBLISHED, vrLinkHtml } from './vrLink';
 import {
   ALMANAC_ICON_SVG,
   ATLAS_ICON_SVG,
@@ -438,6 +439,12 @@ export class CompanionHubOverlay implements OverlayView {
 
     this.actions.onTabChanged(this.tab, this.selectedCityId);
     this.render();
+    // The website only: a link to the VR edition, once the browser says a headset can be used.
+    if (VR_PAGE_PUBLISHED) {
+      void findHeadset(() => {
+        if (this.activeModal === 'none' && !this.tutorial) this.render();
+      });
+    }
   }
 
   /** Starting a game, or answering "Not now", puts the How to Play offer away for this launch. */
@@ -1198,6 +1205,7 @@ export class CompanionHubOverlay implements OverlayView {
               <span class="mob-hide">🌍 Earth Campaign</span><span class="mob-only">🌍 Globe</span>
             </button>
           </div>
+          ${VR_PAGE_PUBLISHED ? vrLinkHtml() : ''}
           <div class="hub-bonus-readout" style="font-size:0.72rem;color:var(--text-muted);">
             ${save.remineralizedOverdriveRuns > 0 ? `⚡ Overdrive (${save.remineralizedOverdriveRuns}) ` : ''}
             ${save.pendingSupplyBeacons > 0 ? `📡 Beacons (${save.pendingSupplyBeacons})` : ''}

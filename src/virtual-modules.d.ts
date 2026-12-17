@@ -7,6 +7,8 @@ interface ImportMetaEnv {
   readonly VITE_APP_VERSION?: string;
   /** Source commit embedded by Vite, if this bundle was built from a Git checkout. */
   readonly VITE_APP_REVISION?: string;
+  /** "1" in the website build, which publishes the VR edition at `vr/` (scripts/build-pages.mjs); else "". */
+  readonly VITE_VR_PAGE?: string;
 }
 
 declare module 'virtual:bundled-music' {

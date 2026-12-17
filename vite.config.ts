@@ -1,5 +1,6 @@
 /// <reference types="vitest/config" />
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -120,6 +121,8 @@ function sourceRevision(): string {
  * Every other mode builds the web edition as before.
  */
 const QUEST_HTML = fileURLToPath(new URL('./quest.html', import.meta.url));
+const QUEST_PUBLIC = fileURLToPath(new URL('./public-quest', import.meta.url));
+const VR_WORKER = fileURLToPath(new URL('./src/quest/offlineWorker.js', import.meta.url));
 
 function questOutDir(mode: string): string | null {
   if (mode === 'quest') return 'dist-quest';
@@ -127,14 +130,54 @@ function questOutDir(mode: string): string | null {
   return null;
 }
 
+/**
+ * Finishes the VR build's folder. The page is written as `index.html`, so a copy of the folder can be
+ * served from any address (GitHub Pages serves it at `vr/`, see scripts/build-pages.mjs). Its offline
+ * worker is written as `sw.js` with the list of every file in the build.
+ */
+function questPage(): Plugin {
+  return {
+    name: 'mouthlife-quest-page',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        const page = bundle['quest.html'];
+        if (!page || page.type !== 'asset') throw new Error('The VR build made no quest.html.');
+        delete bundle['quest.html'];
+        this.emitFile({ type: 'asset', fileName: 'index.html', source: page.source });
+
+        const hashed = Object.keys(bundle).filter((f) => f.startsWith('assets/')).sort();
+        const named = readdirSync(QUEST_PUBLIC).filter((f) => !f.startsWith('.')).sort();
+        const strays = Object.keys(bundle).filter((f) => !f.startsWith('assets/') && f !== 'index.html');
+        if (strays.length > 0) throw new Error(`Files the offline worker would miss: ${strays.join(', ')}`);
+
+        // Hashed names stand for their contents; the page and the public files are read.
+        const build = createHash('sha256').update(hashed.join('\n')).update(page.source);
+        for (const f of named) build.update(f).update(readFileSync(resolve(QUEST_PUBLIC, f)));
+        const files = ['index.html', ...named, ...hashed].map((f) => `./${f}`);
+        const worker = readFileSync(VR_WORKER, 'utf8')
+          .replace("'__VR_BUILD__'", JSON.stringify(build.digest('hex').slice(0, 12)))
+          .replace("['__VR_FILES__']", JSON.stringify(files, null, 2));
+        if (worker.includes('__VR_')) throw new Error('The offline worker still has an unfilled slot.');
+        this.emitFile({ type: 'asset', fileName: 'sw.js', source: worker });
+      },
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => ({
   base: './',
-  plugins: [bundledMusic(questOutDir(mode) === null)],
+  plugins: [bundledMusic(questOutDir(mode) === null), ...(questOutDir(mode) ? [questPage()] : [])],
   ...(questOutDir(mode) ? { publicDir: 'public-quest' } : {}),
   define: {
     ...(mode === 'test-build' || mode === 'quest-test' ? { 'import.meta.env.VITE_TEST_BUILD': JSON.stringify('1') } : {}),
     'import.meta.env.VITE_APP_VERSION': JSON.stringify(APP_VERSION),
     'import.meta.env.VITE_APP_REVISION': JSON.stringify(sourceRevision()),
+    // '1' only when the VR edition is published beside this build (scripts/build-pages.mjs). The
+    // Windows and Android packages have no VR page, so they get no link to one.
+    'import.meta.env.VITE_VR_PAGE': JSON.stringify(process.env.MOUTHLIFE_VR_PAGE === '1' ? '1' : ''),
   },
   server: {
     port: 5173,
