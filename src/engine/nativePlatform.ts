@@ -6,9 +6,25 @@ interface GamepadWindowFocus {
   revision: number;
 }
 
+export interface NativeFoldFeature {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  state: 'FLAT' | 'HALF_OPENED';
+  orientation: 'VERTICAL' | 'HORIZONTAL';
+}
+
+export interface NativeFoldLayout {
+  folds: NativeFoldFeature[];
+  hingeAngle: number | null;
+  revision: number;
+}
+
 interface MouthLifeAndroidPlugin {
   getAppVersion(): Promise<{ version: string; build: string }>;
   getGamepadWindowFocus(): Promise<GamepadWindowFocus>;
+  getFoldLayout(): Promise<NativeFoldLayout>;
   ttsGetLocalLanguages(): Promise<{ ready: boolean; languages: string[] }>;
   ttsSpeak(options: {
     text: string;
@@ -43,6 +59,10 @@ interface MouthLifeAndroidPlugin {
   addListener(
     eventName: 'gamepadWindowFocus',
     listenerFunc: (event: GamepadWindowFocus) => void
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'foldLayout',
+    listenerFunc: (event: NativeFoldLayout) => void
   ): Promise<PluginListenerHandle>;
   addListener(
     eventName: 'ttsReady',
@@ -213,6 +233,52 @@ export function onNativeGamepadWindowFocusChanged(listener: (focused: boolean) =
       // Once events have started, keep their ordered edges. A snapshot can only initialize them.
       return bridge.getGamepadWindowFocus().then((state) => {
         if (revision < 0) apply(state);
+      });
+    })
+    .catch(() => {});
+  return () => {
+    disposed = true;
+    void handle?.remove();
+  };
+}
+
+/**
+ * Observes Jetpack WindowManager FoldingFeature + Hinge sensor updates on Android foldables.
+ * Subscribes before fetching the initial snapshot so no fold transition is missed at launch.
+ */
+export function onNativeFoldLayoutChanged(listener: (layout: NativeFoldLayout) => void): () => void {
+  const bridge = isNativeAndroid() ? getNativeBridge() : null;
+  if (!bridge) return () => {};
+  let disposed = false;
+  let handle: PluginListenerHandle | null = null;
+  let revision = -1;
+  const apply = (state: NativeFoldLayout) => {
+    if (
+      disposed ||
+      !state ||
+      !Array.isArray(state.folds) ||
+      !Number.isSafeInteger(state.revision) ||
+      state.revision <= revision
+    ) {
+      return;
+    }
+    revision = state.revision;
+    listener({
+      folds: state.folds,
+      hingeAngle: typeof state.hingeAngle === 'number' && Number.isFinite(state.hingeAngle) ? state.hingeAngle : null,
+      revision: state.revision,
+    });
+  };
+  void bridge
+    .addListener('foldLayout', apply)
+    .then((h) => {
+      if (disposed) {
+        void h.remove();
+        return;
+      }
+      handle = h;
+      return bridge.getFoldLayout?.().then((state) => {
+        if (revision < 0 && state) apply(state);
       });
     })
     .catch(() => {});

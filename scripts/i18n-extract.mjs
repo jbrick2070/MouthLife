@@ -31,6 +31,9 @@ const SKIP_FILES = new Set([
   // the GPU stardust's spec and shape table: numbers and shader code, no words on screen
   'src/config/stardustSim.ts',
   'src/config/stardustShapes.ts',
+  // foldable split geometry and 2D mouth/stage map math: numbers and protocol tokens, no words on screen
+  'src/config/duoSplit.ts',
+  'src/config/mouthMapGeometry.ts',
 ]);
 
 function listFiles(rel) {

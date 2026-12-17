@@ -59,6 +59,7 @@ public class MouthLifePlugin extends Plugin {
     // Accessed on the Capacitor task queue, alongside listener registration and snapshot calls.
     private boolean gamepadWindowFocused;
     private long gamepadWindowFocusRevision;
+    private final FoldBridge foldBridge = new FoldBridge();
 
     private WatchHub watchHub;
     private final WatchSync.Listener watchRecordsListener = () -> notifyListeners("watchRecords", new JSObject());
@@ -72,7 +73,9 @@ public class MouthLifePlugin extends Plugin {
         watchHub.sync.addListener(watchRecordsListener);
         watchHub.sync.reconcileSoon();
 
-        // Register AndroidX OnBackPressedCallback for predictive back support (API 33+/36).
+        // Register AndroidX OnBackPressedCallback for predictive back support (API 33+/36) and
+        // Jetpack WindowManager FoldingFeature + Hinge listener for foldable dual-screen layouts.
+        foldBridge.setListener(snap -> notifyListeners("foldLayout", FoldBridge.toJsObject(snap)));
         getBridge().executeOnMainThread(() -> {
             backCallback = new OnBackPressedCallback(true) {
                 @Override
@@ -81,6 +84,7 @@ public class MouthLifePlugin extends Plugin {
                 }
             };
             getActivity().getOnBackPressedDispatcher().addCallback(getActivity(), backCallback);
+            foldBridge.start(getActivity());
         });
 
         // Warm up the system's on-device TextToSpeech engine.
@@ -503,6 +507,11 @@ public class MouthLifePlugin extends Plugin {
         call.resolve(gamepadWindowFocusState());
     }
 
+    @PluginMethod
+    public void getFoldLayout(PluginCall call) {
+        call.resolve(FoldBridge.toJsObject(foldBridge.snapshot()));
+    }
+
     private JSObject gamepadWindowFocusState() {
         JSObject payload = new JSObject();
         payload.put("focused", gamepadWindowFocused);
@@ -558,6 +567,7 @@ public class MouthLifePlugin extends Plugin {
     @Override
     protected void handleOnPause() {
         super.handleOnPause();
+        foldBridge.stop();
         stopTtsInternal();
         JSObject payload = new JSObject();
         payload.put("active", false);
@@ -567,6 +577,7 @@ public class MouthLifePlugin extends Plugin {
     @Override
     protected void handleOnResume() {
         super.handleOnResume();
+        foldBridge.start(getActivity());
         JSObject payload = new JSObject();
         payload.put("active", true);
         notifyListeners("appLifecycle", payload);
@@ -576,6 +587,8 @@ public class MouthLifePlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         super.handleOnDestroy();
+        foldBridge.setListener(null);
+        foldBridge.stop();
         if (watchHub != null) watchHub.sync.removeListener(watchRecordsListener);
         synchronized (ttsLock) {
             TextToSpeech old = ttsGate.destroy();

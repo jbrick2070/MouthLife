@@ -1,6 +1,16 @@
 /// <reference types="vite/client" />
 
 import { sideLayoutFraming } from '../../ui/hudHelpers';
+import {
+  HINGE_MOUTH_AWAY,
+  HINGE_Y,
+  HINGE_Z,
+  hingeMouthEased,
+  hingeUpperLift,
+  hingeUpperPitchDegrees,
+  type HingeMouthPose,
+} from '../../config/duoSplit';
+import { readCanvasViewport, rectOverlapsCanvas } from '../canvasViewport';
 import * as THREE from 'three';
 import {
   CAMERA_BASE_FOV_DEG,
@@ -233,6 +243,9 @@ export class SceneManager {
   private highlightTooth: number | null = null;
   private highlightHoldSec = 0;
   private highlightStartSec = -1;
+  private hingeMouthTarget: HingeMouthPose = HINGE_MOUTH_AWAY;
+  private hingeMouthShown: HingeMouthPose = HINGE_MOUTH_AWAY;
+  private hingeMouthOnHub = false;
 
   // Powers-of-Ten Dive Transition state
   private diveActive = false;
@@ -498,8 +511,9 @@ export class SceneManager {
 
   handleResize(): void {
     if (!this.webglAvailable) return;
-    const w = Math.max(1, window.innerWidth);
-    const h = Math.max(1, window.innerHeight);
+    const vp = readCanvasViewport(this.canvas);
+    const w = Math.max(1, Math.round(vp.width));
+    const h = Math.max(1, Math.round(vp.height));
     const aspect = w / h;
     this.camera.aspect = aspect;
 
@@ -508,12 +522,18 @@ export class SceneManager {
     this.baseFov = fovDeg(aspect);
     this.camera.fov = this.baseFov + this.fovPunch;
     this.viewOffsetApplied = Number.NaN; // force the hub view shift to re-apply at the new size
+    this.hubInsetTimer = 0;
     this.camera.updateProjectionMatrix();
 
     const spec = QUALITY_TIER_SPECS[this.activeTier];
     const dpr = Math.min(window.devicePixelRatio || 1, spec.maxDpr) * spec.renderScale;
     this.renderer.setPixelRatio(Math.max(0.75, dpr));
     this.renderer.setSize(w, h, false);
+  }
+
+  /** Foldable Home hinge pose (`HINGE_MOUTH_AWAY` on flat/closed phones and non-Home screens). */
+  setHingeMouthTarget(pose: HingeMouthPose): void {
+    this.hingeMouthTarget = pose;
   }
 
   setQualityPreference(pref: 'auto' | QualityTier): void {
@@ -946,7 +966,11 @@ export class SceneManager {
     this.hubInsetTimer -= dt;
     if (this.hubInsetTimer > 0) return;
     this.hubInsetTimer = 0.25;
-    const h = Math.max(1, window.innerHeight);
+    const vp = readCanvasViewport(this.canvas);
+    const vpLeft = vp.left;
+    const vpTop = vp.top;
+    const w = Math.max(1, vp.width);
+    const h = Math.max(1, vp.height);
     let top = 0;
     let bottom = h;
     const header = document.querySelector('.hub-top-bar') as HTMLElement | null;
@@ -954,35 +978,42 @@ export class SceneManager {
     const deck = document.querySelector(
       '.hub-bottom-deck, #pacer-card, .pacer-bottom-card, .cosmic-card'
     ) as HTMLElement | null;
-    const w = Math.max(1, window.innerWidth);
-    const deckRect = deck?.getBoundingClientRect();
-    const side = deckRect && deckRect.height > 0 ? sideLayoutFraming(w, h, deckRect.left, deckRect.right) : null;
+    const rawDeck = deck?.getBoundingClientRect();
+    const deckRect = rawDeck && rectOverlapsCanvas(rawDeck, vp) ? rawDeck : undefined;
+    const rawHeader = header?.getBoundingClientRect();
+    const headerRect = rawHeader && rectOverlapsCanvas(rawHeader, vp) ? rawHeader : undefined;
+    const rawCallout = callout?.getBoundingClientRect();
+    const calloutRect = rawCallout && rectOverlapsCanvas(rawCallout, vp) ? rawCallout : undefined;
+    const side =
+      deckRect && deckRect.height > 0
+        ? sideLayoutFraming(w, h, deckRect.left - vpLeft, deckRect.right - vpLeft)
+        : null;
     if (side) {
       this.hubSideFrac = side.sideFrac;
       this.hubViewShiftXTarget = side.shiftX;
       this.hubViewShiftTarget = 0;
       this.hubBandFrac = 1;
       if (this.currentMode === 'HUB' && this.hubFocus === 'globe') {
-        const top = (callout?.getBoundingClientRect().bottom ?? 0) + 12;
-        const bottom = h - 12;
-        const band = Math.max(h * 0.25, bottom - top);
+        const gTop = (calloutRect ? calloutRect.bottom - vpTop : 0) + 12;
+        const gBottom = h - 12;
+        const band = Math.max(h * 0.25, gBottom - gTop);
         this.hubBandFrac = band / h;
-        this.hubViewShiftTarget = bottom - band / 2 - h / 2;
+        this.hubViewShiftTarget = gBottom - band / 2 - h / 2;
       } else if (this.currentMode === 'COSMIC_INTRO') {
-        this.hubViewShiftTarget = (header?.getBoundingClientRect().bottom ?? 0) / 2;
+        this.hubViewShiftTarget = (headerRect ? headerRect.bottom - vpTop : 0) / 2;
       }
       return;
     }
     this.hubSideFrac = 0;
     this.hubViewShiftXTarget = 0;
-    if (header) top = Math.max(top, header.getBoundingClientRect().bottom);
-    if (callout) {
-      const r = callout.getBoundingClientRect();
-      if (r.height > 0 && r.bottom < h * 0.4) top = Math.max(top, r.bottom);
+    if (headerRect) top = Math.max(top, headerRect.bottom - vpTop);
+    if (calloutRect) {
+      const localBottom = calloutRect.bottom - vpTop;
+      if (calloutRect.height > 0 && localBottom < h * 0.4) top = Math.max(top, localBottom);
     }
-    if (deck) {
-      const r = deck.getBoundingClientRect();
-      if (r.height > 0 && r.top > h * 0.3) bottom = Math.min(bottom, r.top);
+    if (deckRect) {
+      const localTop = deckRect.top - vpTop;
+      if (deckRect.height > 0 && localTop > h * 0.3) bottom = Math.min(bottom, localTop);
     }
     const band = Math.max(h * 0.25, bottom - top);
     this.hubBandFrac = band / h;
@@ -1007,8 +1038,9 @@ export class SceneManager {
     if (Math.abs(this.hubViewShiftXPx - targetX) < 0.4) this.hubViewShiftXPx = targetX;
     const signature = this.hubViewShiftPx + this.hubViewShiftXPx * 1000;
     if (Math.abs(signature - this.viewOffsetApplied) < 0.05) return;
-    const w = Math.max(1, window.innerWidth);
-    const h = Math.max(1, window.innerHeight);
+    const vp = readCanvasViewport(this.canvas);
+    const w = Math.max(1, vp.width);
+    const h = Math.max(1, vp.height);
     if (this.hubViewShiftPx === 0 && this.hubViewShiftXPx === 0) this.camera.clearViewOffset();
     else this.camera.setViewOffset(w, h, -this.hubViewShiftXPx, -this.hubViewShiftPx, w, h);
     this.viewOffsetApplied = signature;
@@ -1085,12 +1117,15 @@ export class SceneManager {
       this.companionArch.group.position.set(ox, oy, oz);
       this.companionArch.upperGroup.visible = false;
       this.companionArch.upperGroup.position.set(ox, oy, oz);
+      this.companionArch.upperGroup.rotation?.set(0, 0, 0);
       this.enamelMat.setJawDim(1);
       this.companionArch.gingivaMaterial.uniforms.uJawDim.value = 1;
       this.companionArch.upperEnamelMaterial.uniforms.uJawDim.value = 1;
       this.companionArch.upperGingivaMaterial.uniforms.uJawDim.value = 1;
       return;
     }
+
+    this.companionArch.upperGroup.rotation?.set(0, 0, 0);
 
     // The jaws as the shared camera places them; the browser shows "how solid" as a dimming.
     const lower = target.lowerJaw;
@@ -1179,6 +1214,21 @@ export class SceneManager {
     const desiredLook = SCRATCH_LOOK.set(0, 0, 0);
     // Portrait framing below the app's cut-off (a foldable's near-square inner screen is landscape).
     const portraitView = isPortrait(this.camera.aspect);
+    if (this.currentMode !== 'HUB' || this.hubFocus !== 'companion' || this.diveActive) {
+      if (this.hingeMouthOnHub) {
+        this.hingeMouthOnHub = false;
+        this.hingeMouthShown = HINGE_MOUTH_AWAY;
+        if (this.currentMode !== 'BRUSH_ALONG' && this.companionArch.upperGroup) {
+          this.companionArch.upperGroup.visible = false;
+          this.companionArch.upperGroup.rotation?.set(0, 0, 0);
+          this.companionArch.upperGroup.position?.set(
+            COMPANION_ARCH_ORIGIN.x,
+            COMPANION_ARCH_ORIGIN.y,
+            COMPANION_ARCH_ORIGIN.z
+          );
+        }
+      }
+    }
 
     if (this.currentMode === 'COSMIC_INTRO') {
       this.measureHubBand(dt);
@@ -1223,6 +1273,7 @@ export class SceneManager {
           }
         }
         this.measureHubBand(dt);
+        this.updateHubHingeMouth(dt);
         // The browser's own fit round its panels, on top of the app's distance: landscape has spare
         // width, so back off further to fit the arch height inside the band.
         const bandDolly =
@@ -1317,14 +1368,45 @@ export class SceneManager {
     }
   }
 
+  private updateHubHingeMouth(dt: number): void {
+    if (!this.hingeMouthOnHub) {
+      this.hingeMouthShown = HINGE_MOUTH_AWAY;
+      this.hingeMouthOnHub = true;
+    }
+    const next = this.reducedMotion
+      ? HINGE_MOUTH_AWAY
+      : hingeMouthEased(this.hingeMouthShown, this.hingeMouthTarget, dt);
+    this.hingeMouthShown = next;
+    const upper = this.companionArch.upperGroup;
+    if (!upper) return;
+    const show = next.upperOpacity > 0.01;
+    upper.visible = show;
+    if (!show) return;
+    const pitchRad = -(hingeUpperPitchDegrees(next) * Math.PI) / 180;
+    const lift = hingeUpperLift(next);
+    const c = Math.cos(pitchRad);
+    const s = Math.sin(pitchRad);
+    upper.rotation?.set(pitchRad, 0, 0);
+    upper.position?.set(
+      COMPANION_ARCH_ORIGIN.x,
+      COMPANION_ARCH_ORIGIN.y + HINGE_Y - (HINGE_Y * c - HINGE_Z * s) + lift,
+      COMPANION_ARCH_ORIGIN.z + HINGE_Z - (HINGE_Y * s + HINGE_Z * c)
+    );
+    if (this.companionArch.upperEnamelMaterial?.uniforms?.uJawDim) {
+      this.companionArch.upperEnamelMaterial.uniforms.uJawDim.value = next.upperOpacity;
+    }
+    if (this.companionArch.upperGingivaMaterial?.uniforms?.uJawDim) {
+      this.companionArch.upperGingivaMaterial.uniforms.uJawDim.value = next.upperOpacity;
+    }
+  }
+
   /** Projects a world point to CSS pixel coordinates for floating HUD callouts. */
   worldToScreen(x: number, y: number, z: number): { x: number; y: number; visible: boolean } {
     this.tmpV.set(x, y, z).project(this.camera);
-    const w = Math.max(1, window.innerWidth);
-    const h = Math.max(1, window.innerHeight);
+    const vp = readCanvasViewport(this.canvas);
     return {
-      x: (this.tmpV.x * 0.5 + 0.5) * w,
-      y: (-this.tmpV.y * 0.5 + 0.5) * h,
+      x: vp.left + (this.tmpV.x * 0.5 + 0.5) * Math.max(1, vp.width),
+      y: vp.top + (-this.tmpV.y * 0.5 + 0.5) * Math.max(1, vp.height),
       visible: this.tmpV.z > -1 && this.tmpV.z < 1,
     };
   }
@@ -1391,8 +1473,11 @@ export class SceneManager {
   /** Labial-face anchor points on crowns facing the camera (sugar splat targets). */
   getCompanionSplatAnchors(): Array<{ x: number; y: number; z: number }> {
     const anchors: Array<{ x: number; y: number; z: number }> = [];
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const vp = readCanvasViewport(this.canvas);
+    const minX = vp.left + 18;
+    const maxX = vp.left + vp.width - 18;
+    const minY = vp.top + 18;
+    const maxY = vp.top + vp.height - 18;
     const reachable: typeof anchors = [];
     for (const tooth of this.companionArch.teeth) {
       const lx = Math.sin(tooth.yaw);
@@ -1406,7 +1491,7 @@ export class SceneManager {
       const anchor = { x: px, y: py, z: pz };
       anchors.push(anchor);
       const screen = this.worldToScreen(px, py, pz);
-      if (screen.visible && screen.x >= 18 && screen.x <= w - 18 && screen.y >= 18 && screen.y <= h - 18) {
+      if (screen.visible && screen.x >= minX && screen.x <= maxX && screen.y >= minY && screen.y <= maxY) {
         reachable.push(anchor);
       }
     }

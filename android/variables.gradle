@@ -15,4 +15,6 @@ ext {
     cordovaAndroidVersion = '14.0.1'
     // the watch transport (W5): the same pin as :wear (wear/versions.gradle, docs/wearos-plan.md §4)
     playServicesWearableVersion = '20.0.1'
+    // foldable inner-screen crease & Tabletop posture (Phase 2, pure Java/Kotlin AndroidX, zero .so)
+    androidxWindowVersion = '1.4.0'
 }

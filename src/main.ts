@@ -78,6 +78,8 @@ import { molarFinishForGrade, type MolarFinish } from './config/cityFinale';
 import { cityAfterWin, globalKeyAction, shortCityName } from './ui/hudHelpers';
 import { getCartridgeById } from './worlds/worldRegistry';
 import { installZoomGuard } from './engine/zoomGuard';
+import { FoldMonitor, readDuoFoldSeen } from './engine/foldMonitor';
+import { DuoScreenHost } from './ui/duo/DuoScreenHost';
 
 export const CAMPAIGN_WORLD_IDS = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5'];
 
@@ -185,6 +187,12 @@ function bootstrapMouthLife(): void {
   const input = new InputManager(canvas, isNativeAndroid());
   const touch = new CompanionTouchSystem();
   sceneMgr.attachCompanionTouch(touch);
+  const appRoot = document.getElementById('app') ?? document.body;
+  const foldMonitor = new FoldMonitor(window);
+  const duoHost = new DuoScreenHost(appRoot, foldMonitor, sceneMgr, input, () => {
+    input.releaseAllInput();
+    touch.endTouch();
+  });
   let lastNowSec = 0;
   let activeHub: CompanionHubOverlay | null = null;
 
@@ -1031,6 +1039,9 @@ function bootstrapMouthLife(): void {
         },
         getTextSize: () => readTextSize(),
         setTextSize: (size) => writeTextSize(size),
+        isDuoFoldSeen: () => readDuoFoldSeen() || foldMonitor.getSplit() !== null,
+        isLeftHanded: () => foldMonitor.isLeftHanded(),
+        onToggleLeftHanded: () => foldMonitor.setLeftHanded(!foldMonitor.isLeftHanded()),
         isScrubWhileMoving: () => input.isScrubWhileMoving(),
         onToggleScrubWhileMoving: () => input.setScrubWhileMoving(!input.isScrubWhileMoving()),
         isScrubWithLeftShift: () => input.isScrubWithLeftShift(),
@@ -1204,6 +1215,14 @@ function bootstrapMouthLife(): void {
       sceneMgr.setBrushOrbitHeld(input.isOrbitDragging());
       // The rinse's tilt (phones held in a hand) swings the camera too, as in the app.
       const rinseTilt = activeBrushAlong?.getGyroSnapshot();
+      duoHost.step(frameDt, {
+        mode: currentMode,
+        finaleActive,
+        reducedMotion: sceneMgr.isReducedMotion(),
+        session,
+        clock,
+        awaitingBrushStage: activeBrushAlong?.getAwaitingStage() ?? null,
+      });
       sceneMgr.renderFrame({
         frameDt,
         rawFrameDt,
@@ -1251,6 +1270,8 @@ function bootstrapMouthLife(): void {
   });
   if (watchSettings) bus.on('mode:changed', () => void watchSettings.check());
   switchMode(currentMode);
+  foldMonitor.setContext(currentMode, finaleActive, sceneMgr.isReducedMotion());
+  foldMonitor.recompute();
   clock.start();
 
   // Flush save state on iOS/mobile backgrounding or page hide. Only changes this tab holds are

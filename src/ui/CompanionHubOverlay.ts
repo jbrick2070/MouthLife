@@ -362,6 +362,10 @@ export class CompanionHubOverlay implements OverlayView {
       /** Settings' Text Size (this device only). */
       getTextSize?: () => TextSize;
       setTextSize?: (size: TextSize) => void;
+      /** Foldable / Duo Left-Handed stage page switch (shown once a fold has been seen on this device). */
+      isDuoFoldSeen?: () => boolean;
+      isLeftHanded?: () => boolean;
+      onToggleLeftHanded?: () => void;
       /** "Scrub automatically while moving" (the controls settings, this device only). */
       isScrubWhileMoving?: () => boolean;
       onToggleScrubWhileMoving?: () => void;
@@ -1647,6 +1651,22 @@ export class CompanionHubOverlay implements OverlayView {
                 ).join('')}
               </div>
             </div>
+            ${
+              this.actions.isDuoFoldSeen?.()
+                ? `<div class="row-between" style="margin-top:6px;background:rgba(4,16,28,0.68);border:1px solid rgba(148,184,204,0.2);border-radius:10px;padding:8px 10px;">
+              <span id="lbl-left-handed" style="font-size:0.78rem;color:#e0f2fe;">Left-Handed</span>
+              <button
+                type="button"
+                id="btn-toggle-left-handed"
+                aria-labelledby="lbl-left-handed"
+                aria-pressed="${this.actions.isLeftHanded?.() ? 'true' : 'false'}"
+                class="btn btn-sm ${this.actions.isLeftHanded?.() ? 'btn-primary' : ''}"
+              >
+                ${this.actions.isLeftHanded?.() ? '✓ On' : 'Off'}
+              </button>
+            </div>`
+                : ''
+            }
             <div class="row-between" style="margin-top:6px;background:rgba(4,16,28,0.68);border:1px solid rgba(148,184,204,0.2);border-radius:10px;padding:8px 10px;gap:8px;">
               <span id="lbl-auto-scrub" style="font-size:0.78rem;color:#e0f2fe;">${AUTO_SCRUB_ROW_LABEL}</span>
               <button
@@ -2618,6 +2638,13 @@ export class CompanionHubOverlay implements OverlayView {
       this.actions.onToggleVibration?.();
       this.actions.onPlayUiTap();
       this.rerenderModalKeepingScroll('#btn-toggle-vibration');
+    });
+
+    this.container.querySelector('#btn-toggle-left-handed')?.addEventListener('click', () => {
+      syncPendingName();
+      this.actions.onToggleLeftHanded?.();
+      this.actions.onPlayUiTap();
+      this.rerenderModalKeepingScroll('#btn-toggle-left-handed');
     });
 
     this.container.querySelectorAll<HTMLButtonElement>('button[data-text-size]').forEach((b) => {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { clientToCanvasNdc, readCanvasViewport } from './canvasViewport';
 import {
   type BindingClass,
   CONTROL_ACTIONS,
@@ -570,9 +571,7 @@ export class InputManager {
   }
 
   private toNdc(clientX: number, clientY: number): { x: number; y: number } {
-    const w = Math.max(1, window.innerWidth);
-    const h = Math.max(1, window.innerHeight);
-    return { x: (clientX / w) * 2 - 1, y: -(clientY / h) * 2 + 1 };
+    return clientToCanvasNdc(clientX, clientY, readCanvasViewport(this.canvas));
   }
 
   private bindEvents(): void {
@@ -859,10 +858,11 @@ export class InputManager {
   }
 
   private updateCursorNdc(clientX: number, clientY: number): void {
-    const w = Math.max(1, window.innerWidth);
-    const h = Math.max(1, window.innerHeight);
-    this.cursorNdc.x = (clientX / w) * 2 - 1;
-    this.cursorNdc.y = -(clientY / h) * 2 + 1;
+    const vp = readCanvasViewport(this.canvas);
+    const w = Math.max(1, vp.width);
+    const h = Math.max(1, vp.height);
+    this.cursorNdc.x = ((clientX - vp.left) / w) * 2 - 1;
+    this.cursorNdc.y = -((clientY - vp.top) / h) * 2 + 1;
   }
 
   // Mobile Virtual Thumb Deck Controls

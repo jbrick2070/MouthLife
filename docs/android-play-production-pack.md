@@ -1,6 +1,6 @@
-# MouthLife - Complete Google Play Store & Production Submission Pack (`1.1.4`, `versionCode 12`)
+# MouthLife - Complete Google Play Store & Production Submission Pack (`1.1.5`, `versionCode 13`)
 
-Prepared for the completed 16-day closed test (`16/16` days complete on 2026-12-17) and first Google Play Production submission of `org.mouthlife.plaque` (`versionName "1.1.4"`, `versionCode 12`, commit `449f622`; companion Wear OS release `versionCode 1000002`).
+Prepared for the completed 16-day closed test (`16/16` days complete on 2026-12-17) and first Google Play Production submission of `org.mouthlife.plaque` (`versionName "1.1.5"`, `versionCode 13`; companion Wear OS release `versionCode 1000002`).
 
 > House rules (`AGENTS.md`, `store/google-play/listing.md`, `docs/android-plan.md`):
 > 1. **Zero "kids" / audience wording** anywhere in the Title, Short Description, Full Description, Tags, or Release Notes across all 10 languages.
@@ -418,76 +418,76 @@ MouthLife 是一款教育遊戲及刷牙計時器，並非醫療工具。
 
 ---
 
-## 5. Multi-Language "What's New in 1.1.4" Release Notes (One-Paste Play Console XML Block)
+## 5. Multi-Language "What's New in 1.1.5" Release Notes (One-Paste Play Console XML Block)
 
 All 11 locale entries verified <= 500 characters, audience-neutral, and dash-free:
 
 ```xml
 <en-US>
-Welcome to MouthLife 1.1.4!
-• Smoother city progression: winning a city now offers the next unsealed city right away, or a 2-Minute Brush once all five cities shine.
-• Accessibility and comfort: adjustable Text Size (Standard, Large, Larger), enhanced Reduced Motion, an independent Vibration switch, high-contrast dark UI refinements, and gentle brushing haptics.
-• Stronger interrupted-brush and save recovery, steady musical beat recovery, and Wear OS companion sync support.
+Welcome to MouthLife 1.1.5!
+• Foldable and dual-screen support: unfolds into Book and Tabletop two-screen views with a whole-mouth brushing mirror map, live 2D city minimap, outer-edge controls, Left-Handed mode, and hinge-angle 3D smile motion.
+• Smoother city progression: jump straight to the next unsealed city or start a 2-Minute Brush.
+• Built-in accessibility (adjustable Text Size, Reduced Motion, independent Vibration switch) plus Wear OS watch sync.
 </en-US>
 <es-419>
-¡Bienvenido a MouthLife 1.1.4!
-• Avance fluido entre ciudades: al completar una ciudad puedes ir directo a la siguiente o iniciar el cepillado de 2 minutos.
-• Accesibilidad y comodidad: Tamaño de texto ajustable (Estándar, Grande, Más grande), Movimiento reducido mejorado, interruptor independiente de Vibración y pulsos suaves al cepillar.
-• Recuperación reforzada de sesiones y guardados, audio más estable y soporte para relojes Wear OS.
+¡Bienvenido a MouthLife 1.1.5!
+• Soporte para pantallas plegables y dobles: vistas Libro y Sobremesa en dos pantallas con mapa espejo bucal completo, minimapa 2D en vivo, controles en los bordes, modo para zurdos y animación 3D según la bisagra.
+• Avance fluido entre ciudades para ir directo a la siguiente ciudad o al cepillado de 2 minutos.
+• Accesibilidad integrada (Tamaño de texto, Movimiento reducido, interruptor de Vibración) y soporte para Wear OS.
 </es-419>
 <es-ES>
-¡Bienvenido a MouthLife 1.1.4!
-• Avance fluido entre ciudades: al completar una ciudad puedes ir directo a la siguiente o iniciar el cepillado de 2 minutos.
-• Accesibilidad y comodidad: Tamaño de texto ajustable (Estándar, Grande, Más grande), Movimiento reducido mejorado, interruptor independiente de Vibración y pulsos suaves al cepillar.
-• Recuperación reforzada de sesiones y guardados, audio más estable y soporte para relojes Wear OS.
+¡Bienvenido a MouthLife 1.1.5!
+• Soporte para pantallas plegables y dobles: vistas Libro y Sobremesa en dos pantallas con mapa espejo bucal completo, minimapa 2D en vivo, controles en los bordes, modo para zurdos y animación 3D según la bisagra.
+• Avance fluido entre ciudades para ir directo a la siguiente ciudad o al cepillado de 2 minutos.
+• Accesibilidad integrada (Tamaño de texto, Movimiento reducido, interruptor de Vibración) y soporte para Wear OS.
 </es-ES>
 <ja-JP>
-MouthLife 1.1.4 の新機能
-• 街クリア後の進行がよりスムーズに。次の未クリアの街へすぐ進めるほか、5つの街すべてをクリアした後は2分間歯磨きを提案します。
-• アクセシビリティと快適機能：文字サイズ調整（標準・大・特大）、動きの軽減の強化、振動の個別スイッチ、歯磨き中のやさしい振動に対応。
-• 中断時の記録保護とセーブ復元、音楽のテンポ安定性、Wear OS ウォッチ連携を強化しました。
+MouthLife 1.1.5 の新機能
+• 折りたたみ・2画面デバイスに対応：ブック表示とテーブルトップ表示で、口全体の歯磨きミラーマップ、リアルタイム2D街ミニマップ、外側エッジ操作、左利きモード、ヒンジ角度連動の3Dスマイル表示を楽しめます。
+• 街クリア後に次の街や2分間歯磨きへスムーズに進める進行改善。
+• 文字サイズ調整、動きの軽減、個別振動スイッチ、Wear OS ウォッチ連携に対応。
 </ja-JP>
 <de-DE>
-Willkommen bei MouthLife 1.1.4!
-• Flüssigerer Fortschritt: Nach einem Stadtsieg geht es direkt zur nächsten offenen Stadt oder zum 2-Minuten-Putzen.
-• Barrierefreiheit und Komfort: Einstellbare Textgröße (Standard, Groß, Größer), verbessertes Reduziertes Bewegen, eigener Vibrationsschalter und sanftes Putz-Feedback.
-• Noch zuverlässigere Speicherung bei Unterbrechungen, stabilerer Musikrhythmus und Wear OS-Unterstützung.
+Willkommen bei MouthLife 1.1.5!
+• Unterstützung für Falt- und Doppelbildschirme: Buch- und Tischmodus auf zwei Bildschirmen mit Ganzmund-Spiegelkarte beim Putzen, Live-2D-Stadtkarte, Außenrand-Steuerung, Linkshänder-Modus und 3D-Scharnierbewegung.
+• Flüssiger Übergang direkt zur nächsten offenen Stadt oder zum 2-Minuten-Putzen.
+• Barrierefreiheit (einstellbare Textgröße, Reduziertes Bewegen, eigener Vibrationsschalter) sowie Wear OS-Unterstützung.
 </de-DE>
 <fr-FR>
-Bienvenue dans MouthLife 1.1.4 !
-• Progression plus fluide : après une victoire, passez directement à la ville suivante ou lancez un brossage de 2 minutes.
-• Accessibilité et confort : Taille du texte réglable (Standard, Grand, Très grand), Mouvement réduit enrichi, réglage indépendant des vibrations et retours haptiques doux.
-• Sauvegarde renforcée en cas d'interruption, rythme musical stabilisé et compatibilité montre Wear OS.
+Bienvenue dans MouthLife 1.1.5 !
+• Compatibilité écrans pliables et doubles : modes Livre et Table sur deux écrans avec carte miroir complète pendant le brossage, mini-carte 2D en direct, commandes aux bords, mode gaucher et sourire 3D lié à la charnière.
+• Progression fluide vers la ville suivante ou le brossage de 2 minutes.
+• Accessibilité intégrée (Taille du texte, Mouvement réduit, réglage indépendant des vibrations) et synchronisation Wear OS.
 </fr-FR>
 <pt-BR>
-Bem-vindo ao MouthLife 1.1.4!
-• Progressão mais fluida: ao vencer uma cidade, avance direto para a próxima cidade ou inicie a Escovação de 2 Minutos.
-• Acessibilidade e conforto: Tamanho de texto ajustável (Padrão, Grande, Maior), Movimento reduzido aprimorado, controle independente de Vibração e pulsos suaves na escovação.
-• Recuperação reforçada de sessões e salvamentos, ritmo musical mais estável e suporte ao Wear OS.
+Bem-vindo ao MouthLife 1.1.5!
+• Suporte para telas dobráveis e duplas: modos Livro e Mesa em duas telas com mapa espelhado completo da boca na escovação, minimapa 2D ao vivo, controles nas bordas, modo para canhotos e movimento 3D articulado.
+• Progressão fluida direto para a próxima cidade ou para a Escovação de 2 Minutos.
+• Acessibilidade integrada (Tamanho de texto, Movimento reduzido, controle de Vibração) e sincronização com Wear OS.
 </pt-BR>
 <ko-KR>
-MouthLife 1.1.4 업데이트 안내
-• 더욱 매끄러운 도시 진행: 도시를 클리어하면 다음 도시로 바로 이동하거나, 모든 도시 완료 시 2분 양치를 바로 시작할 수 있어요.
-• 접근성 및 편의성: 글자 크기 조절(표준·크게·더 크게), 모션 줄이기 강화, 개별 진동 스위치 및 부드러운 양치 진동 알림 추가.
-• 중단된 양치 및 저장 데이터 보호 강화, 안정적인 음악 박자 유지, Wear OS 워치 연동 지원.
+MouthLife 1.1.5 업데이트 안내
+• 폴더블 및 듀얼 스크린 완벽 지원: 북 모드와 테이블탑 2화면 레이아웃, 양치 중 전체 치아 거울 맵, 실시간 2D 도시 미니맵, 외곽 엄지 조작, 왼손잡이 모드 및 힌지 각도 연동 3D 스마일 모션을 제공합니다.
+• 도시 클리어 후 다음 도시나 2분 양치로 바로 이어지는 매끄러운 진행.
+• 글자 크기 조절, 모션 줄이기, 개별 진동 스위치 및 Wear OS 워치 연동 지원.
 </ko-KR>
 <zh-CN>
-欢迎体验 MouthLife 1.1.4！
-• 更顺畅的城市推进：通关一座城市后可直接前往下一座未通关城市，全部通关后可快速开启 2 分钟刷牙。
-• 无障碍与舒适体验：新增文字大小调节（标准、大、更大）、更完善的减少动态效果、独立振动开关与柔和刷牙振动反馈。
-• 强化中断刷牙与存档恢复、优化音乐节拍稳定性，并支持配对 Wear OS 手表同步。
+欢迎体验 MouthLife 1.1.5！
+• 新增折叠屏与双屏支持：支持书本与桌面双屏模式，提供全口镜像刷牙地图、实时 2D 城市小地图、外侧拇指按键、左手模式与铰链角度 3D 微笑联动。
+• 更顺畅的城市推进：通关后可直达下一座未通关城市或开启 2 分钟刷牙。
+• 内置无障碍与舒适设置（文字大小调节、减少动态效果、独立振动开关）并支持 Wear OS 手表同步。
 </zh-CN>
 <zh-TW>
-歡迎體驗 MouthLife 1.1.4！
-• 更順暢的城市推進：過關一座城市後可直接前往下一座城市，五座城市全數完成後可快速開啟 2 分鐘刷牙。
-• 無障礙與舒適體驗：新增文字大小調整（標準、大、更大）、更完善的減少動態效果、獨立震動開關與柔和刷牙震動提示。
-• 強化中斷刷牙與存檔保護、提升音樂節拍穩定度，並支援配對 Wear OS 手錶同步。
+歡迎體驗 MouthLife 1.1.5！
+• 新增摺疊螢幕與雙螢幕支援：支援書本與桌面雙螢幕模式，提供全口鏡像刷牙地圖、即時 2D 城市小地圖、外側拇指按鍵、左手模式與轉軸角度 3D 微笑連動。
+• 更順暢的城市推進：過關後可直達下一座城市或開啟 2 分鐘刷牙。
+• 內建無障礙與舒適設定（文字大小調整、減少動態效果、獨立震動開關）並支援 Wear OS 手錶同步。
 </zh-TW>
 <zh-HK>
-歡迎體驗 MouthLife 1.1.4！
-• 更順暢的城市進度：完成一個城市後可即時前往下一個城市，五個城市全部完成後可快速開始 2 分鐘刷牙。
-• 無障礙與舒適體驗：新增文字大小設定（標準、大、更大）、更完善的減少動態效果、獨立震動開關同柔和刷牙震動提示。
-• 強化中途暫停同存檔保護、提升音樂節拍穩定度，並支援配對 Wear OS 手錶同步。
+歡迎體驗 MouthLife 1.1.5！
+• 新增摺疊螢幕同雙螢幕支援：支援書本同桌面雙螢幕模式，提供全口鏡像刷牙地圖、即時 2D 城市小地圖、外側拇指按鍵、左手模式同轉軸角度 3D 微笑連動。
+• 更順暢的城市進度：過關後可直達下一個城市或開啟 2 分鐘刷牙。
+• 內置無障礙與舒適設定（文字大小設定、減少動態效果、獨立震動開關）並支援 Wear OS 手錶同步。
 </zh-HK>
 ```
 

@@ -204,6 +204,9 @@ const KEPT: Record<string, string> = {
   // the accessibility pass (December 2026): kept like Less Camera Motion
   'mouthlife.textSize': 'Text Size: Standard, Large or Larger',
   'mouthlife.vibration': 'Vibration, on or off',
+  // foldable handedness and hardware fold detection: kept like the other comfort settings
+  'mouthlife.duoFoldSeen': 'whether a foldable hinge has been seen on this device',
+  'mouthlife.leftHanded': 'Left-Handed foldable stage page order',
 };
 
 /** Erased, and what erasing means for each. */
@@ -245,6 +248,8 @@ function playedDevice(storage: Storage): { saveSys: SaveSystem; gate: TutorialGa
   storage.setItem('mouthlife.textSize', 'larger');
   storage.setItem('mouthlife.vibration', '0');
   storage.setItem('mouthlife.pointerSteer', '0');
+  storage.setItem('mouthlife.duoFoldSeen', '1');
+  storage.setItem('mouthlife.leftHanded', '1');
   storage.setItem('mouthlife.controls.v1', JSON.stringify({ v: 1, scrubMode: 'auto' }));
   storage.setItem('mouthlife.pacer.flossToolStyle', 'stringFloss');
   storage.setItem('mouthlife.pacer.mouthwashDurationStyle', 'quick30s');

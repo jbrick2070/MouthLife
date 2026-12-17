@@ -74,7 +74,8 @@ html[data-text-size='larger'] {
 .cosmic-beat-copy,
 .modal-sheet,
 .hub-bottom-deck,
-.report-scroll-body {
+.report-scroll-body,
+.duo-stage-panel {
   touch-action: pan-x pan-y;
 }
 
@@ -3816,4 +3817,243 @@ html[data-text-size] .virtual-knob {
   .mini-meter {
     border: 1px solid CanvasText;
   }
+}
+
+/* ============================================================================
+ * Phase 2: Foldable / Dual-Screen Duo Layouts (Book & Tabletop, docs/android-plan.md §4)
+ * ============================================================================ */
+
+html[data-duo-axis] #mouthlife-canvas {
+  top: var(--duo-vp-top, 0px);
+  right: var(--duo-vp-right, 0px);
+  bottom: var(--duo-vp-bottom, 0px);
+  left: var(--duo-vp-left, 0px);
+  width: auto;
+  height: auto;
+}
+
+html[data-duo-axis] #ui-root {
+  left: var(--duo-ui-left, 0px);
+  top: var(--duo-ui-top, 0px);
+  right: auto;
+  bottom: auto;
+  width: var(--duo-ui-width, 100vw);
+  height: var(--duo-ui-height, 100dvh);
+  padding: 10px 12px 12px 12px;
+}
+
+/* Keep Home's deck inside its dedicated second page instead of floating to a side column */
+html[data-duo-axis][data-duo-mode='HUB'] .hub-top-bar,
+html[data-duo-axis][data-duo-mode='HUB'] .hub-bottom-deck {
+  position: relative;
+  left: auto;
+  right: auto;
+  top: auto;
+  bottom: auto;
+  width: 100%;
+  max-width: 100%;
+}
+
+/* On the Duo, the whole-mouth map on page 2 replaces the small corner mirror compass */
+html[data-duo-axis][data-duo-mode='BRUSH_ALONG'] .mirror-compass {
+  display: none;
+}
+
+/* Book stage: the steering page keeps the thumbstick at its outer edge; Floss/Surge/Scan move to page 2 */
+html[data-duo-axis='sideBySide'][data-duo-mode='ARCADE'] #ui-root .actuator-cluster,
+html[data-duo-axis='sideBySide'][data-duo-mode='PULP_RESCUE'] #ui-root .actuator-cluster,
+html[data-duo-axis='sideBySide'][data-duo-mode='ARCADE'] #ui-root .desktop-hotkey-bar,
+html[data-duo-axis='sideBySide'][data-duo-mode='PULP_RESCUE'] #ui-root .desktop-hotkey-bar {
+  display: none !important;
+}
+
+html[data-duo-axis='sideBySide'][data-duo-left-handed='0'] #ui-root .thumb-deck {
+  justify-content: flex-end;
+}
+
+html[data-duo-axis='sideBySide'][data-duo-left-handed='1'] #ui-root .thumb-deck {
+  justify-content: flex-start;
+}
+
+#duo-panel-root {
+  position: fixed;
+  left: var(--duo-panel-left, 0px);
+  top: var(--duo-panel-top, 0px);
+  width: var(--duo-panel-width, 0px);
+  height: var(--duo-panel-height, 0px);
+  padding: 10px 12px 12px 12px;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+
+#duo-panel-root[hidden] {
+  display: none !important;
+}
+
+#duo-panel-root.is-touch-inert,
+#duo-panel-root.is-touch-inert * {
+  pointer-events: none !important;
+}
+
+/* 2-Minute Brush: Whole-Mouth Overview Page */
+.duo-brush-overview {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 16px 18px;
+  background: rgba(13, 10, 18, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 22px;
+}
+
+.duo-brush-title {
+  font-size: 1.45rem;
+  font-weight: 800;
+  color: var(--gold);
+  letter-spacing: 0.01em;
+}
+
+.duo-brush-map-wrap {
+  flex: 1;
+  min-height: 140px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.duo-brush-canvas {
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  aspect-ratio: 1.25 / 1;
+  object-fit: contain;
+}
+
+.duo-quarter-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.duo-quarter-pill {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.duo-quarter-pill.is-active {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.12);
+  border: 3px solid var(--gold);
+}
+
+.duo-quarter-pill.is-done {
+  color: rgba(4, 19, 32, 0.85);
+  background: var(--gold);
+  border-color: var(--gold);
+}
+
+/* City Stage: Top-Down 2D Minimap + District Cards + Book Companion Actuators */
+.duo-stage-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  pointer-events: auto;
+}
+
+.duo-stage-stats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px;
+}
+
+.duo-stage-map-card {
+  flex: 1;
+  min-height: 130px;
+  padding: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.duo-stage-map-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.duo-district-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 6px;
+  pointer-events: none;
+}
+
+.duo-district-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 10px;
+  font-size: 0.78rem;
+  border-radius: 12px;
+}
+
+.duo-district-card.is-sealed {
+  border-color: rgba(251, 191, 36, 0.65);
+  background: rgba(251, 191, 36, 0.14);
+}
+
+.duo-district-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-main);
+}
+
+.duo-district-pct {
+  color: var(--mint);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.duo-district-card.is-sealed .duo-district-pct {
+  color: var(--gold);
+}
+
+.duo-stage-actuators {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+.duo-stage-actuators.is-left-handed {
+  flex-direction: row-reverse;
+}
+
+.duo-floss-ring {
+  flex-shrink: 0;
 }

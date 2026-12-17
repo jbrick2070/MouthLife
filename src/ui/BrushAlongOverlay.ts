@@ -301,6 +301,13 @@ export class BrushAlongOverlay implements OverlayView {
     return this.gyro;
   }
 
+  /** Between stages: returns the stage waiting on its Start card (`flossBonus` or `mouthwashBonus`), or `null` while running. */
+  getAwaitingStage(): PacerStage | null {
+    if (this.stageWait === 'floss') return 'flossBonus';
+    if (this.stageWait === 'rinse') return 'mouthwashBonus';
+    return null;
+  }
+
   /** The game's Reduce Motion (the in-app switch, which follows the system's), as SceneManager sets it (M11). */
   private prefersReducedMotion(): boolean {
     if (document.documentElement.classList.contains('reduced-motion')) return true;
