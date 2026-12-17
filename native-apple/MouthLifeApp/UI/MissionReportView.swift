@@ -9,12 +9,19 @@ public struct MissionReportView: View {
     public let unlockedHistoryNoteId: String?
     public let newlyUnlockedUpgradeIds: [String]
     public let nextWorldId: String?
+    /// Home's 2-Minute Brush label, translated ("2-Min Brush • Floss").
+    public let brushLabel: String
 
+    public let onBrush: () -> Void
     public let onPlayNextWorld: (String) -> Void
     public let onReplay: () -> Void
     public let onReturnToHub: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
     @State private var cityShown = false
 
     public init(
@@ -25,6 +32,8 @@ public struct MissionReportView: View {
         unlockedHistoryNoteId: String?,
         newlyUnlockedUpgradeIds: [String],
         nextWorldId: String?,
+        brushLabel: String,
+        onBrush: @escaping () -> Void,
         onPlayNextWorld: @escaping (String) -> Void,
         onReplay: @escaping () -> Void,
         onReturnToHub: @escaping () -> Void
@@ -36,6 +45,8 @@ public struct MissionReportView: View {
         self.unlockedHistoryNoteId = unlockedHistoryNoteId
         self.newlyUnlockedUpgradeIds = newlyUnlockedUpgradeIds
         self.nextWorldId = nextWorldId
+        self.brushLabel = brushLabel
+        self.onBrush = onBrush
         self.onPlayNextWorld = onPlayNextWorld
         self.onReplay = onReplay
         self.onReturnToHub = onReturnToHub
@@ -92,6 +103,7 @@ public struct MissionReportView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                if !actionsPinned { nextSteps }
                 // Grade & Total Score Hero
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .top) {
@@ -191,26 +203,71 @@ public struct MissionReportView: View {
                 }
                 .mlGlassCard()
 
-                // Action Row: one line when it fits, else Home and Replay over the next city (French
-                // and the larger text sizes did not fit three buttons in a row)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) {
-                        homeButton
-                        replayButton
-                        Spacer()
-                        nextWorldButton
-                    }
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 10) {
-                            homeButton
-                            replayButton
-                        }
-                        nextWorldButton
-                    }
-                }
+                if !actionsPinned { leaveRow }
             }
             .padding(16)
         }
+        // What to do next is always in sight, below the scrolling score. With very large text or on a
+        // phone held sideways the buttons would cover the score: there the next steps open the page, above
+        // the score, and Home and Replay end it.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if actionsPinned {
+                VStack(spacing: 10) {
+                    nextSteps
+                    leaveRow
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity)
+                .background(MLTheme.deepOcean.opacity(0.94).ignoresSafeArea(edges: .bottom))
+            }
+        }
+    }
+
+    private var actionsPinned: Bool { !dynamicTypeSize.isAccessibilitySize && !verticalIsCompact }
+
+    private var verticalIsCompact: Bool {
+        #if os(iOS)
+        return verticalSizeClass == .compact
+        #else
+        return false
+        #endif
+    }
+
+    /// After a win: the next city by name, then the 2-Minute Brush ("either brush or go to the next
+    /// city": the owner, 17 December), over Home and Replay. Web twin: `report-sticky-actions`.
+    @ViewBuilder private var nextSteps: some View {
+        if won {
+            if verticalIsCompact {
+                HStack(spacing: 10) { nextWorldButton; brushButton }
+            } else {
+                VStack(spacing: 10) { nextWorldButton; brushButton }
+            }
+        }
+    }
+
+    private var leaveRow: some View {
+        HStack(spacing: 10) {
+            homeButton
+            Spacer(minLength: 0)
+            replayButton
+        }
+    }
+
+    private var brushButton: some View {
+        let lines = HomeDeck.brushLabelLines(brushLabel)
+        return Button {
+            onBrush()
+        } label: {
+            Label {
+                Text(verbatim: lines.headline).lineLimit(2).multilineTextAlignment(.center)
+            } icon: {
+                Image(systemName: "timer")
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.cyanAccent, darkText: true))
+        .accessibilityLabel(Text(verbatim: lines.detail.map { "\(lines.headline), \($0)" } ?? lines.headline))
     }
 
     /// Back to Home: the one sign for the main menu, the white pill with the house (AGENTS.md rule 6).
@@ -237,10 +294,21 @@ public struct MissionReportView: View {
             Button {
                 onPlayNextWorld(nextWorldId)
             } label: {
-                Label(L10n.t("Next World"), systemImage: "arrow.right")
+                Label {
+                    Text(verbatim: nextWorldLabel(nextWorldId)).lineLimit(2).multilineTextAlignment(.center)
+                } icon: {
+                    Image(systemName: "arrow.right")
+                }
+                .frame(maxWidth: .infinity)
             }
             .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.mintClean, darkText: true))
         }
+    }
+
+    /// "Next World · New Orleans", from words already translated.
+    private func nextWorldLabel(_ worldId: String) -> String {
+        guard let city = HostsAndHistory.host(forWorldId: worldId)?.city else { return L10n.t("Next World") }
+        return "\(L10n.t("Next World")) · \(L10n.t(shortCityName(city)))"
     }
 
     private func pillarRow(_ label: String, pts: Int, maxPts: Int, tint: Color) -> some View {

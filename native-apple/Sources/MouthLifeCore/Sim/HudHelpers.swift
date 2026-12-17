@@ -974,6 +974,21 @@ public func pickRecommendedDiveWorld(
     )
 }
 
+/// Where to go after winning `worldId`: the first campaign city not cleaned yet, or, once all five are
+/// clean, the one after it. Nil after the last city with all five clean, and for a world outside the
+/// campaign. Web twin: `cityAfterWin` in `src/ui/hudHelpers.ts`.
+public func cityAfterWin(
+    worldId: String,
+    worlds: [String: WorldRecord],
+    campaignWorldIds: [String] = ["world_1", "world_2", "world_3", "world_4", "world_5"]
+) -> String? {
+    guard let place = campaignWorldIds.firstIndex(of: worldId) else { return nil }
+    if let unfinished = campaignWorldIds.first(where: { $0 != worldId && worlds[$0]?.completed != true }) {
+        return unfinished
+    }
+    return place + 1 < campaignWorldIds.count ? campaignWorldIds[place + 1] : nil
+}
+
 /// A campaign city's place (1-5) for Home's "Dive 4 of 5", taken from the world the button launches;
 /// nil for anything outside the campaign. Web twin: `campaignStageNumber` in `src/ui/hudHelpers.ts`.
 public func campaignStageNumber(

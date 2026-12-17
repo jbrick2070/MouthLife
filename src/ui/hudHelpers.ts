@@ -600,6 +600,22 @@ export function pickRecommendedDiveWorld(
 }
 
 /**
+ * Where to go after winning `worldId`: the first campaign city not cleaned yet, or, once all five are
+ * clean, the one after it. Null after the last city with all five clean, and for a world outside the
+ * campaign. Native twin: `cityAfterWin` in HudHelpers.swift.
+ */
+export function cityAfterWin(
+  worldId: string,
+  worlds: Readonly<Record<string, { completed?: boolean } | undefined>>,
+  campaignWorldIds: readonly string[] = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5']
+): string | null {
+  const place = campaignWorldIds.indexOf(worldId);
+  if (place < 0) return null;
+  const unfinished = campaignWorldIds.find((id) => id !== worldId && !worlds[id]?.completed);
+  return unfinished ?? campaignWorldIds[place + 1] ?? null;
+}
+
+/**
  * A campaign city's place (1-5) for the Home button's "Dive 4 of 5", taken from the world the button
  * launches; null for anything outside the campaign. Native twin: `campaignStageNumber` in HudHelpers.swift.
  */

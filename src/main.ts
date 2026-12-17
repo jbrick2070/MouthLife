@@ -75,7 +75,7 @@ import { CityFinaleOverlay } from './ui/CityFinaleOverlay';
 import { stardustDebug } from './engine/render/FinaleStardustGpu';
 import { graphicsCardHtml, isGraphicsFailureCardOpen, mountGraphicsFailureCard } from './ui/graphicsFailureCard';
 import { molarFinishForGrade, type MolarFinish } from './config/cityFinale';
-import { globalKeyAction } from './ui/hudHelpers';
+import { cityAfterWin, globalKeyAction, shortCityName } from './ui/hudHelpers';
 import { getCartridgeById } from './worlds/worldRegistry';
 import { installZoomGuard } from './engine/zoomGuard';
 
@@ -817,7 +817,7 @@ function bootstrapMouthLife(): void {
     const after = saveSys.getSave();
     const clearedCount = CAMPAIGN_WORLD_IDS.filter((id) => after.worlds[id]?.completed).length;
     const nextId =
-      mode === 'ARCADE' && won ? CAMPAIGN_WORLD_IDS[CAMPAIGN_WORLD_IDS.indexOf(worldId) + 1] : undefined;
+      mode === 'ARCADE' && won ? cityAfterWin(worldId, after.worlds, CAMPAIGN_WORLD_IDS) : null;
     const hostLabel = HOST_CITIES.filter((h) => h.worldId === worldId)
       .map((h) => h.city)
       .join(' & ');
@@ -831,8 +831,10 @@ function bootstrapMouthLife(): void {
       worldTitle: cart.title,
       hostCityLabel: hostLabel,
       newBest: mode === 'ARCADE' && won && breakdown.totalScore > prevBest,
-      nextWorldId: nextId ?? null,
+      nextWorldId: nextId,
       nextWorldTitle: nextId ? getCartridgeById(nextId).title : null,
+      nextCityName: shortCityName(HOST_CITIES.find((h) => h.worldId === nextId)?.city ?? '') || null,
+      brushLabel: readIncludeRinse() ? '🪥 2-Min Brush • Floss • Rinse' : '🪥 2-Min Brush • Floss',
       campaignMastered: mode === 'ARCADE' && won && clearedCount >= CAMPAIGN_WORLD_IDS.length,
       unlockedUpgradeNames: missionUpgradeIds.map((id) => getUpgradeById(id)?.name ?? id),
     };
@@ -869,6 +871,31 @@ function bootstrapMouthLife(): void {
     switchMode(mode);
     sceneMgr.beginDiveTransition(cartridge.probeSpawn.x, cartridge.probeSpawn.z, cartridge.worldWidth, cartridge.worldDepth, () => {
       // Dive complete — input automatically ungated!
+    });
+  }
+
+  /** Home's 2-Minute Brush, and the score screen's: the first one on a device opens its card. */
+  function launchBrushAlong(): void {
+    sound.playUiTap();
+    const begin = () => {
+      // The rinse's tilt gauge needs Safari's permission, asked from this tap (M21).
+      if (readIncludeRinse() && !sceneMgr.isReducedMotion()) requestMotionPermissionIfNeeded();
+      switchMode('BRUSH_ALONG');
+    };
+    if (readHasSeenBrushIntro()) {
+      begin();
+      return;
+    }
+    // First brush on this device: say plainly that it times real brushing. Start is a tap
+    // too, so the permission above is still asked from a tap.
+    showBrushIntroCard({
+      includeRinse: readIncludeRinse(),
+      onStart: () => {
+        markHasSeenBrushIntro();
+        sound.playUiTap();
+        begin();
+      },
+      onBack: () => sound.playUiTap(),
     });
   }
 
@@ -967,29 +994,7 @@ function bootstrapMouthLife(): void {
         },
         onLaunchArcadeWorld: (wId) => launchPlayableStage(wId, 'ARCADE'),
         onLaunchPulpRescue: () => launchPlayableStage('pulp_rescue', 'PULP_RESCUE'),
-        onLaunchBrushAlong: () => {
-          sound.playUiTap();
-          const begin = () => {
-            // The rinse's tilt gauge needs Safari's permission, asked from this tap (M21).
-            if (readIncludeRinse() && !sceneMgr.isReducedMotion()) requestMotionPermissionIfNeeded();
-            switchMode('BRUSH_ALONG');
-          };
-          if (readHasSeenBrushIntro()) {
-            begin();
-            return;
-          }
-          // First brush on this device: say plainly that it times real brushing. Start is a tap
-          // too, so the permission above is still asked from a tap.
-          showBrushIntroCard({
-            includeRinse: readIncludeRinse(),
-            onStart: () => {
-              markHasSeenBrushIntro();
-              sound.playUiTap();
-              begin();
-            },
-            onBack: () => sound.playUiTap(),
-          });
-        },
+        onLaunchBrushAlong: launchBrushAlong,
         // "Start Flossing" on a good try's card (its only way in: you brush first): a floss on its
         // own, which pays nothing. No brush intro: a brush has just been done.
         onStartFlossOnly: () => {
@@ -1095,6 +1100,10 @@ function bootstrapMouthLife(): void {
         onReturnToHub: () => switchMode('HUB'),
         onReplay: () => launchPlayableStage(lastPlayedWorldId, repMode),
         onNextDive: (id) => launchPlayableStage(id, 'ARCADE'),
+        onBrush: () => {
+          switchMode('HUB'); // the brush's first card belongs over Home
+          launchBrushAlong();
+        },
         isMuted: () => sound.isMuted(),
         onToggleMute: () => sound.toggleMute(),
         isReducedMotion: () => sceneMgr.isReducedMotion(),

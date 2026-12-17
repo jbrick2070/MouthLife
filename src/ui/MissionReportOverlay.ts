@@ -1,5 +1,7 @@
+import { brushResultParts } from '../config/brushResultCard';
 import { SMILE_ON_U_CHARITY } from '../config/charityInfo';
 import { getWorldDentalLesson } from '../config/dentalChart';
+import { homeBrushLabelLines } from '../config/homeDeck';
 import { HOME_ICON_SVG, SOUND_OFF_ICON_SVG, SOUND_ON_ICON_SVG } from './homeIcon';
 import { getHistoryNoteById } from '../config/hostsAndHistory';
 import { DisposerBag, type EventBus } from '../engine/EventBus';
@@ -22,6 +24,10 @@ export interface MissionReportData {
   newBest?: boolean;
   nextWorldId?: string | null;
   nextWorldTitle?: string | null;
+  /** The next city's short name, for "Next World · New Orleans". */
+  nextCityName?: string | null;
+  /** Home's 2-Minute Brush label, in English ("2-Min Brush • Floss"). */
+  brushLabel?: string;
   campaignMastered?: boolean;
   unlockedUpgradeNames?: string[];
 }
@@ -32,7 +38,7 @@ const esc = (t: string): string =>
 const REPORT_REVEAL_MS = 520;
 const REPORT_FOCUSABLE_SEL =
   'button:not([disabled]), summary, a[href], [tabindex]:not([tabindex="-1"])';
-const REPORT_CONTROLLER_TARGETS = '#btn-report-next, #btn-report-replay, #btn-report-hub';
+const REPORT_CONTROLLER_TARGETS = '#btn-report-next, #btn-report-brush, #btn-report-replay, #btn-report-hub';
 const REPORT_CONTROLLER_FOCUS = 'controller-report-focus';
 
 function isVisible(element: Element): boolean {
@@ -232,6 +238,8 @@ export class MissionReportOverlay implements OverlayView {
       onReturnToHub: () => void;
       onReplay: () => void;
       onNextDive: (worldId: string) => void;
+      /** The 2-Minute Brush, offered after a win. */
+      onBrush?: () => void;
       isMuted?: () => boolean;
       onToggleMute?: () => void;
       isReducedMotion?: () => boolean;
@@ -297,7 +305,18 @@ export class MissionReportOverlay implements OverlayView {
     const upgrades = this.report.unlockedUpgradeNames ?? [];
     const nextDive =
       won && mode === 'ARCADE' && this.report.nextWorldId && this.report.nextWorldTitle
-        ? `<button type="button" id="btn-report-next" class="btn btn-primary" style="grid-column:1 / -1;"><span>Next World</span> <span aria-hidden="true">→</span></button>`
+        ? `<button type="button" id="btn-report-next" class="btn btn-primary" style="grid-column:1 / -1;"><span>Next World</span>${
+            this.report.nextCityName ? ` <span aria-hidden="true">·</span> <span>${esc(this.report.nextCityName)}</span>` : ''
+          } <span aria-hidden="true">→</span></button>`
+        : '';
+    // "Either brush or go to the next city" (the owner, 17 December): Home's brush button, its first
+    // line only, after any win.
+    const brushLines = homeBrushLabelLines(uiTranslator.t(this.report.brushLabel ?? ''));
+    const brush =
+      won && this.callbacks.onBrush && brushLines.headline
+        ? `<button type="button" id="btn-report-brush" class="btn" data-no-translate style="grid-column:1 / -1;" aria-label="${esc(
+            brushResultParts(brushLines.headline).headline
+          )}">${esc(brushLines.headline)}</button>`
         : '';
 
     const gradeLabel =
@@ -413,6 +432,7 @@ export class MissionReportOverlay implements OverlayView {
           <button type="button" id="btn-report-hub" class="btn btn-home" aria-label="Home">${HOME_ICON_SVG}<span>Home</span></button>
           <button type="button" id="btn-report-replay" class="btn"><span aria-hidden="true">↺</span> <span>Replay</span></button>
           ${nextDive}
+          ${brush}
         </div>
       </div>
     `;
@@ -430,6 +450,7 @@ export class MissionReportOverlay implements OverlayView {
     this.container.querySelector('#btn-report-next')?.addEventListener('click', () => {
       if (this.report.nextWorldId) this.callbacks.onNextDive(this.report.nextWorldId);
     });
+    this.container.querySelector('#btn-report-brush')?.addEventListener('click', () => this.callbacks.onBrush?.());
     this.container
       .querySelector('#btn-report-replay')
       ?.addEventListener('click', () => this.callbacks.onReplay());

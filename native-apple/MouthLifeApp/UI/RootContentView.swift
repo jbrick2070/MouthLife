@@ -430,9 +430,9 @@ public struct RootContentView: View {
                         breakdown: breakdown,
                         unlockedHistoryNoteId: coordinator.lastUnlockedNoteId,
                         newlyUnlockedUpgradeIds: coordinator.lastUnlockedUpgradeIds,
-                        nextWorldId: coordinator.lastReportMode == .arcade
-                            ? WorldRegistry.nextWorldId(after: coordinator.activeCartridge.id)
-                            : nil,
+                        nextWorldId: coordinator.cityAfterReport,
+                        brushLabel: L10n.t(BrushCoachCopy.hubStartBrushLabel(for: coordinator.coachLanguage, rinse: coordinator.includeRinse)),
+                        onBrush: { coordinator.brushFromReport() },
                         onPlayNextWorld: { nextId in coordinator.launchArcadeWorld(nextId) },
                         onReplay: {
                             if coordinator.lastReportMode == .pulpRescue {

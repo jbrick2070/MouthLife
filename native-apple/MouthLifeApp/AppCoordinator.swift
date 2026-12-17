@@ -71,6 +71,9 @@ public final class AppCoordinator {
     public var activeCartridge: WorldCartridge = WorldRegistry.world1
     public var lastReportMode: ActivePlayMode = .arcade
     public var lastReportWon: Bool = true
+    /// The city to go to after the win on the score screen (nil: none, or not a won city). Home's Dive
+    /// aims at it too, so a finished city is not offered again.
+    public private(set) var cityAfterReport: String?
     public var lastBreakdown: ScoreBreakdown?
     public var lastUnlockedNoteId: String?
     public var lastUnlockedUpgradeIds: [String] = []
@@ -1105,6 +1108,20 @@ public final class AppCoordinator {
                 saveSystem.markCosmicIntroSeen()
                 save = saveSystem.getSave()
                 launchArcadeWorld(selectedWorldId)
+            } else if AppDiagnostics.isTestBuild, arg == "--win" {
+                // Test builds only: the chosen city (--world=) won at once, for its finale, score and Home.
+                saveSystem.markCosmicIntroSeen()
+                save = saveSystem.getSave()
+                launchArcadeWorld(selectedWorldId)
+                let cart = activeCartridge
+                eventBus.emit(.missionComplete(
+                    mode: .arcade, worldId: cart.id, won: true,
+                    breakdown: ScoreBreakdown(
+                        restorationPts: 4600, techniquePts: 2000, ecologyPts: 1200, parTimePts: 700, totalScore: 8500,
+                        grade: .fluorapatiteGold, cleanlinessPct: 95, sitesRestored: 8, sitesTotal: 10, elapsedSec: 180, ionsEarned: 120
+                    ),
+                    unlockedHistoryNoteId: cart.historyNoteIds.first
+                ))
             } else if arg == "--mode=pulpRescue" {
                 saveSystem.markCosmicIntroSeen()
                 save = saveSystem.getSave()
@@ -1277,6 +1294,7 @@ public final class AppCoordinator {
             self.save = saveSystem.getSave()
             self.lastReportMode = playMode
             self.lastReportWon = won
+            self.cityAfterReport = playMode == .arcade && won ? cityAfterWin(worldId: worldId, worlds: save.worlds) : nil
             self.lastBreakdown = breakdown
             self.lastUnlockedNoteId = outcome.unlockedHistoryNoteId
             self.lastUnlockedUpgradeIds = outcome.newlyUnlockedUpgradeIds
@@ -1514,6 +1532,9 @@ public final class AppCoordinator {
         applyAutomaticQuality()
         syncSceneMode()
         updateIdleTimerPolicy()
+        if prev == .report, next == .hub, let city = cityAfterReport {
+            selectedWorldId = city
+        }
         if next == .hub {
             enterHomeForTutorial()
         } else {
@@ -1666,6 +1687,13 @@ public final class AppCoordinator {
     private static let brushIntroSeenDefaultsKey = "mouthlife.pacer.hasSeenIntro"
     /// Shown over Home before a device's first 2-Min Brush (web twin: `src/ui/brushIntroCard.ts`).
     public var isBrushIntroVisible: Bool = false
+
+    /// The score screen's 2-Minute Brush: Home first, where the brush's cards (Time Your Real Brush,
+    /// Apple Health) belong, then the brush exactly as from Home's own button.
+    public func brushFromReport() {
+        returnToHub()
+        requestBrushAlong()
+    }
 
     /// Home and the widget start the brush through here: the first time on a device, the card
     /// says plainly that it times real brushing. The `--mode=brushAlong` test argument skips it.
