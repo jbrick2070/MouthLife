@@ -1,12 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { findHeadset, VR_PAGE_PUBLISHED, vrLinkHtml } from '../src/ui/vrLink';
 
 const ROOT = join(__dirname, '..');
 const supports = (answer: boolean) => ({ isSessionSupported: vi.fn(async () => answer) });
 
 describe('the link from the web game to the VR edition', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   it('is not in any build but the website', () => {
     expect(VR_PAGE_PUBLISHED).toBe(false);
     const scripts = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).scripts as Record<string, string>;
@@ -27,6 +29,7 @@ describe('the link from the web game to the VR edition', () => {
   });
 
   it('stays hidden with no WebXR, no headset, or a browser that refuses to say', async () => {
+    vi.stubGlobal('navigator', {}); // a browser without WebXR; Node 20, which deploys the site, has no navigator at all
     const onFound = vi.fn();
     await findHeadset(onFound, undefined, true);
     await findHeadset(onFound, supports(false), true);
