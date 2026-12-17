@@ -10,7 +10,7 @@ in plan §1 still stands.
 - **Scale.** One cartridge unit is one metre. The cab rig has scale 1, set by one constant,
   `CAB_METRES_PER_UNIT`. On the first headset day (Q4), compare 0.8, 1.0 and 1.25 (0.8 is the comfort direction, slower flow; 1.25 is the bigger-city direction, 80 × 40 m). With 1.0, HYDRA-1 is a
   1.3 m single-seat pod and the city is 64 × 32 m. The plaque grid stays 256 × 128 cells of 0.25 m.
-- **Eye height.** Eye 1.0 m above the enamel (tunable). Recenter calibrates the current eye to the
+- **Eye height.** Eye 1.3 m above the enamel and 0.28 m behind HYDRA-1's centre (tunable; raised from 1.0 m on 2026-12-17). Recenter calibrates the current eye to the
   seat, so seated and standing players get the same view. Keep the brush tips low enough in view
   that you can see the patch you are about to clean.
 - **The cab.** A low dash, two slim front pillars, a roof ring, and the nose with the brush boom.
@@ -51,7 +51,7 @@ option is one setting away and can be tried while parked.
 | Item | Default | Options |
 | --- | --- | --- |
 | Movement | Smooth; the cab frame is the rest frame | Table drive (no view motion) |
-| Speed | **Cruise 4.5 m/s**; hold left grip for **Full 9.2 m/s** (the sim's speed) | Gentle 3.5 m/s (germs move 2.8, and scrub needs >1.5 even in an acid pool at ×0.70); Always Full; Full toggles on a grip press (Q6, one-handed and small-handed play) |
+| Speed | **Gentle 3.5 m/s** until the player picks Cruise 4.5 m/s in Settings (the default since 2026-12-17; it was Cruise); hold left grip for **Full 9.2 m/s** (the sim's speed) | Gentle 3.5 m/s (germs move 2.8, and scrub needs >1.5 even in an acid pool at ×0.70); Always Full; Full toggles on a grip press (Q6, one-handed and small-handed play) |
 | Start / stop | 0.2 s ramp up (scales the stick magnitude), stop within 0.1 s, no coasting | Instant |
 | Turning | **Snap 30°** on the right stick; the cab never turns by itself | 45° snap; smooth 60°/s |
 | Glass | **Canopy** (full view past the cab), medium vignette while moving, tighter at Full | Porthole (fixed 45° glass, still world outside); vignette off/strong |

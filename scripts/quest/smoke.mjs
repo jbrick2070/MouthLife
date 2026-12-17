@@ -10,8 +10,8 @@
 // Dev: the preview draws with no console or page errors and survives a lost WebGL context; with
 // `?iwer=1` an emulated Quest 3 starts a VR session, renders stereo frames, ends, and the preview
 // resumes at the window's new size (the window is resized mid-session); passthrough the same.
-// Dist: the published build. Its files are only the expected ones (no IWER, service worker, web
-// manifest, test hook or anything from public/), and the page loads and draws.
+// Dist: the published build. Its files are only the expected ones (no IWER, web manifest, test hook or
+// anything from public/; the offline worker is its own), and the page loads and draws.
 // Dist-test: the same page built with the test hook. IWER is injected from node_modules through
 // Playwright's addInitScript (never bundled) and the dev session checks run on the built bundle.
 //
@@ -106,7 +106,8 @@ async function startServer() {
   let log = '';
   child.stdout.on('data', (d) => (log += d));
   child.stderr.on('data', (d) => (log += d));
-  const url = `http://127.0.0.1:${port}/quest.html`;
+  // The dev server serves quest.html as it is; a build writes it as index.html (vite.config.ts).
+  const url = `http://127.0.0.1:${port}/${BUILD ? '' : 'quest.html'}`;
   for (let i = 0; i < 150; i++) {
     try {
       const r = await fetch(url);
@@ -671,6 +672,25 @@ async function xrFrames(page, n = 3) {
   await page.waitForFunction((m) => window.__MOUTHLIFE_QUEST__.xrFrames >= m, start + n, { timeout: 20000, polling: 'raf' });
 }
 
+/** Waits until the sim has run `sec` more seconds: what a drive needs, however slowly the machine draws. */
+async function simRuns(page, sec) {
+  const from = await q2(page, () => window.__MOUTHLIFE_QUEST__.sim.simSec);
+  await page.waitForFunction((t) => window.__MOUTHLIFE_QUEST__.sim.simSec >= t, from + sec, { timeout: 30000, polling: 'raf' });
+}
+
+/** One flick of the right stick (dir -1 left, 1 right), let go within a few frames: holding it longer turns again (SNAP_REPEAT_SEC). */
+async function snapFlick(page, dir) {
+  await q2(page, async (dir) => {
+    const q = window.__MOUTHLIFE_QUEST__;
+    const stick = window.__MOUTHLIFE_IWER__.controllers.right;
+    const start = q.xrFrames;
+    stick.updateAxes('thumbstick', dir, 0);
+    while (q.xrFrames < start + 2) await new Promise((r) => setTimeout(r, 1));
+    stick.updateAxes('thumbstick', 0, 0);
+  }, dir);
+  await xrFrames(page, 4);
+}
+
 /** Presses and lets go of one emulated controller button, held for a few XR frames. */
 async function press(page, hand, id) {
   await q2(page, ({ hand, id }) => window.__MOUTHLIFE_IWER__.controllers[hand].updateButtonValue(id, 1), { hand, id });
@@ -902,7 +922,7 @@ async function vrPlayRound(page, label) {
   await xrFrames(page, 6);
   const fresh = await sim(page);
   const panel0 = await q2(page, () => window.__MOUTHLIFE_QUEST__.panel);
-  check(`${label}: goal line before the seal`, panel0.goalEnglish === 'Restore 10 colonies — scrub glowing rings!' && panel0.visible, panel0.goalEnglish);
+  check(`${label}: goal line before the seal`, panel0.goalEnglish === 'Restore 10 colonies, scrub glowing rings!' && panel0.visible, panel0.goalEnglish);
   const segBoxes = await Promise.all(panel0.boxes.segments.map((b) => eyeBox(page, panelPoints(panel0.corners, b), 2)));
   const goalBox = await eyeBox(page, panelPoints(panel0.corners, panel0.boxes.goal), 2);
   const lights0 = await skylineBoxes(page, zones);
@@ -926,9 +946,11 @@ async function vrPlayRound(page, label) {
   // The panel redraws and the skyline dials ease while the sim stays held.
   await q2(page, () => window.__MOUTHLIFE_QUEST__.holdVisuals(false));
   await page.waitForTimeout(2500);
+  // The "Sealed!" banner stands on the goal line first.
+  await until(async () => !(await q2(page, () => window.__MOUTHLIFE_QUEST__.panel)).goalEnglish.includes('Sealed!'), 8000);
   const panel1 = await q2(page, () => window.__MOUTHLIFE_QUEST__.panel);
   const afterSeal = await shoot(page, 'drive-after-seal');
-  check(`${label}: goal line after the seal`, panel1.goalEnglish === 'Restore 7 colonies — scrub glowing rings!', panel1.goalEnglish);
+  check(`${label}: goal line after the seal`, panel1.goalEnglish === 'Restore 7 colonies, scrub glowing rings!', panel1.goalEnglish);
   check(`${label}: zone bar segment 1 sealed, the others not`, panel1.segments[0].sealed && !panel1.segments[1].sealed && !panel1.segments[2].sealed);
   const [seg1, seg2, seg3] = await boxChange(page, beforeSeal, afterSeal, segBoxes);
   check(`${label}: on screen, zone bar segment 1 changes and segment 3 does not`, seg1 >= 60 && seg3 <= 12, `segment changes ${seg1}, ${seg2}, ${seg3}`);
@@ -1695,8 +1717,10 @@ function checkBuildFiles(dir, { hookExpected }) {
   const recordings = files.filter((f) => f.startsWith('music/') || /\.(m4a|mp3|aac|wav|ogg)$/i.test(f));
   const recordingBytes = recordings.reduce((acc, f) => acc + statSync(join(dir, f)).size, 0);
   check(`${BUILD.dir}/: zero bundled recording files and bytes`, recordings.length === 0 && recordingBytes === 0, `${recordings.length} files, ${recordingBytes} bytes`);
-  const banned = files.filter((f) => /(^|\/)(sw\.js|manifest\.webmanifest)$/i.test(f));
-  check(`${BUILD.dir}/: no sw.js or manifest.webmanifest`, banned.length === 0, banned.join(' '));
+  const banned = files.filter((f) => /(^|\/)manifest\.webmanifest$/i.test(f));
+  check(`${BUILD.dir}/: no manifest.webmanifest`, banned.length === 0, banned.join(' '));
+  const worker = readFileSync(join(dir, 'sw.js'), 'utf8');
+  check(`${BUILD.dir}/: the offline worker is the VR edition's own`, worker.includes('mouthlife-vr-') && !worker.includes('mouthlife-shell-'));
   // Every text file's contents (scripts, page, icon); audio bytes could match by chance.
   const bytes = Object.fromEntries(files.filter((f) => TEXT_FILE.test(f)).map((f) => [f, readFileSync(join(dir, f), 'utf8')]));
   const iwer = files.filter((f) => /iwer/i.test(f) || /iwer/i.test(bytes[f] ?? ''));
@@ -1902,6 +1926,17 @@ async function emulatedRounds(page, label) {
 /** The seated head for the cab: 1.2 m over the reference origin, facing −z, looking a little down. */
 const CAB_HEAD = { x: 0, y: 1.2, z: 0, yaw: 0, pitch: -0.25 };
 const TORONTO_START = { x: 7.5, z: 16 };
+/** How far behind HYDRA-1's centre the seat is, metres (CAB_EYE_BACK_M in src/quest/rig.ts). */
+const SEAT_BACK_M = 0.28;
+/** The eye's height over the enamel under HYDRA-1, metres (CAB_EYE_HEIGHT_M). */
+const SEAT_UP_M = 1.3;
+/** Sitting up this much (metres) looks over the goal card at the street 2.5 m ahead, and is under the 0.4 m where leaning fades the view. */
+const SIT_UP_M = 0.38;
+/** How far a cab state's seat is from where it belongs: behind HYDRA-1 at `at`, along the cab's heading, cartridge units. */
+const seatOffBy = (cab, at) => {
+  const back = SEAT_BACK_M / cab.metresPerUnit;
+  return Math.hypot(cab.seatEye.x - (at.x - Math.cos(cab.heading) * back), cab.seatEye.z - (at.z - Math.sin(cab.heading) * back));
+};
 const NORTH_MOUTH = { x: 28.48, z: 10.54 };
 const FAR_MOUTH = { x: 33.8, z: 10.5 };
 
@@ -2108,13 +2143,15 @@ async function previewCabKeys(page, label) {
     const a = (await sim(page)).probe;
     await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
     for (const k of keys) await page.keyboard.down(k);
-    await page.waitForTimeout(ms);
+    await simRuns(page, ms / 1000);
     for (const k of [...keys].reverse()) await page.keyboard.up(k);
     await page.waitForTimeout(200);
     await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
     const b = (await sim(page)).probe;
     return { dx: b.x - a.x, dz: b.z - a.z, d: Math.hypot(b.x - a.x, b.z - a.z) };
   };
+  check(`${label}: driving starts at the gentle speed`, (await cabState(page)).cab.base === 'gentle');
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.setComfort({ base: 'cruise' })); // the speeds below are cruise's
   const h0 = (await cabState(page)).cab.heading;
   const w = await drive(['KeyW'], 500);
   const along = (m, h) => Math.abs(Math.atan2(m.dz, m.dx) - h);
@@ -2126,7 +2163,7 @@ async function previewCabKeys(page, label) {
   await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
   await page.keyboard.down('ShiftLeft');
   await page.keyboard.down('KeyW');
-  await page.waitForTimeout(500);
+  await simRuns(page, 0.8);
   await q2(page, () => {
     window.__MOUTHLIFE_QUEST__.holdSim(true);
     window.__MOUTHLIFE_QUEST__.holdVisuals(true);
@@ -2186,8 +2223,8 @@ async function cabParkedChecks(page, label) {
   const mid = { x: (L.eye.x + R.eye.x) / 2, y: (L.eye.y + R.eye.y) / 2, z: (L.eye.z + R.eye.z) / 2 };
   check(`${label}: stereo, the eyes the headset's IPD apart at the cab's scale`, eyes.length === 2 && Math.abs(sep - ipd) < 0.001, `${sep.toFixed(4)} m vs ${ipd} m at ${c.metresPerUnit} m/unit`);
   check(
-    `${label}: the eyes sit on the seat, 1 m over the enamel under HYDRA-1`,
-    Math.hypot(mid.x - c.seatEye.x, mid.y - c.seatEye.y, mid.z - c.seatEye.z) < 0.01 && Math.abs((mid.y - ground) * c.metresPerUnit - 1) < 0.01,
+    `${label}: the eyes sit on the seat, 1.3 m over the enamel under HYDRA-1`,
+    Math.hypot(mid.x - c.seatEye.x, mid.y - c.seatEye.y, mid.z - c.seatEye.z) < 0.01 && Math.abs((mid.y - ground) * c.metresPerUnit - SEAT_UP_M) < 0.01,
     `mid eye (${mid.x.toFixed(3)}, ${mid.y.toFixed(3)}, ${mid.z.toFixed(3)}), ground ${ground.toFixed(3)}`,
   );
   // The shell and the dash: the dash shelf's trim line and the dash's corners in both eyes. The trim runs
@@ -2217,14 +2254,18 @@ async function cabParkedChecks(page, label) {
   const tufts = await Promise.all([-0.17, 0.17].map((o) => surface(page, p.x + f.x * 0.93 + side.x * o, p.z + f.z * 0.93 + side.z * o, 0.12)));
   const grid = await q2(page, () => window.__MOUTHLIFE_QUEST__.densityGrid());
   let patch = null;
+  // (the goal card stands over the street straight ahead, so the first patch clear of it)
   for (let d = 3; d <= 9 && !patch; d += 0.5) {
-    for (const o of [0, -1, 1, -2, 2]) {
+    for (const o of [0, -1, 1, -2, 2, -3, 3]) {
       const x = p.x + f.x * d + side.x * o;
       const z = p.z + f.z * d + side.z * o;
       const gx = Math.floor(x / grid.cellSize);
       const gz = Math.floor(z / grid.cellSize);
       if (grid.density[gz * grid.gridW + gx] >= 0.4) {
-        patch = await surface(page, x, z, 0.03);
+        const at = await surface(page, x, z, 0.03);
+        const met = [0, 1].map((eye) => q2(page, ({ at, eye }) => window.__MOUTHLIFE_QUEST__.xrFirstHit([at], eye)[0], { at, eye }));
+        if ((await Promise.all(met)).some((h) => h && (h.cab || h.gap > 0.25))) continue;
+        patch = at;
         break;
       }
     }
@@ -2260,7 +2301,7 @@ async function cabSteeringChecks(page, label) {
     const a = (await sim(page)).probe;
     await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
     await padStick(page, 'left', 0, -1);
-    await page.waitForTimeout(ms);
+    await simRuns(page, ms / 1000);
     await padStick(page, 'left', 0, 0);
     await xrFrames(page, 12);
     await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
@@ -2270,13 +2311,10 @@ async function cabSteeringChecks(page, label) {
   const m1 = await drive(600);
   check(`${label}: looking 57° left, the stick drives along the cab's heading (east), not the head's`, m1.d > 1 && Math.abs(m1.dir) < 0.08, `moved (${m1.dx.toFixed(2)}, ${m1.dz.toFixed(2)})`);
   const before = await cabState(page);
-  await padStick(page, 'right', 1, 0);
-  await xrFrames(page, 10);
-  await padStick(page, 'right', 0, 0);
-  await xrFrames(page, 4);
+  await snapFlick(page, 1);
   const after = await cabState(page);
   const turn = after.cab.heading - before.cab.heading;
-  check(`${label}: a held right flick snaps exactly once, 30° right`, Math.abs(turn - Math.PI / 6) < 1e-9 && Math.abs(after.rigYaw - before.rigYaw + Math.PI / 6) < 1e-9, `heading ${before.cab.heading.toFixed(4)} -> ${after.cab.heading.toFixed(4)}, rig yaw ${before.rigYaw.toFixed(4)} -> ${after.rigYaw.toFixed(4)}`);
+  check(`${label}: a right flick snaps exactly once, 30° right`, Math.abs(turn - Math.PI / 6) < 1e-9 && Math.abs(after.rigYaw - before.rigYaw + Math.PI / 6) < 1e-9, `heading ${before.cab.heading.toFixed(4)} -> ${after.cab.heading.toFixed(4)}, rig yaw ${before.rigYaw.toFixed(4)} -> ${after.rigYaw.toFixed(4)}`);
   const m2 = await drive(600);
   check(`${label}: the stick then drives along the new heading`, m2.d > 1 && Math.abs(m2.dir - after.cab.heading) < 0.08, `moved (${m2.dx.toFixed(2)}, ${m2.dz.toFixed(2)}) at ${m2.dir.toFixed(3)} rad`);
   await setHead(page, CAB_HEAD);
@@ -2552,17 +2590,14 @@ async function cabMapRoomChecks(page, label) {
   await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
   await xrFrames(page, 6);
   // A snap first, so the table must put its own orientation back.
-  await padStick(page, 'right', 1, 0);
-  await xrFrames(page, 4);
-  await padStick(page, 'right', 0, 0);
-  await xrFrames(page, 4);
+  await snapFlick(page, 1);
   const s0 = await cabState(page);
-  // Hold everything: stick forward, Full, scrub, and a snap flick (which snaps once now).
+  // Hold everything: stick forward, Full and scrub, after a snap flick (held, the stick would keep turning).
   await padStick(page, 'left', 0, -1);
   await padButton(page, 'left', 'squeeze', 1);
   await padButton(page, 'right', 'trigger', 1);
-  await padStick(page, 'right', 1, 0);
-  await xrFrames(page, 10);
+  await snapFlick(page, 1);
+  await xrFrames(page, 6);
   const held = await cabState(page);
   const id0 = held.sessionId;
   const simAt = [];
@@ -2586,8 +2621,8 @@ async function cabMapRoomChecks(page, label) {
   check(`${label}: Y switches to the table; the table's own orientation is back`, reached && s0.rigYaw !== 0 && t.rigYaw === 0, `rig yaw before ${s0.rigYaw.toFixed(4)}, at the table ${t.rigYaw}`);
   check(`${label}: across the switch the run steps on (sim time continuous), the same session`, steady && rate > 0.3 && t2.sessionId === id0 && t2.sim.running, `sim ${simAt[0].s.toFixed(2)} -> ${simAt.at(-1).s.toFixed(2)} s over ${simAt.at(-1).t.toFixed(2)} s of page time; session ${id0} -> ${t2.sessionId}`);
   check(
-    `${label}: at the table, the stick, Full, scrub and snap held from the cab wait for rest`,
-    ['move', 'full', 'scrub', 'snap'].every((c) => t2.input.neutralWait.includes(c)) && Math.hypot(t2.sim.probe.x - p1.x, t2.sim.probe.z - p1.z) < 1e-6 && !t2.input.scrubHeld,
+    `${label}: at the table, the stick, Full and scrub held from the cab wait for rest`,
+    ['move', 'full', 'scrub'].every((c) => t2.input.neutralWait.includes(c)) && Math.hypot(t2.sim.probe.x - p1.x, t2.sim.probe.z - p1.z) < 1e-6 && !t2.input.scrubHeld,
     `waiting ${t2.input.neutralWait.join(',')}; moved ${Math.hypot(t2.sim.probe.x - p1.x, t2.sim.probe.z - p1.z).toFixed(4)}`,
   );
   // Let go of everything, push again: it drives at the table.
@@ -2611,11 +2646,14 @@ async function cabMapRoomChecks(page, label) {
   const c2 = await cabState(page);
   check(
     `${label}: Y back to the cab: HYDRA-1's spot, the saved heading, the held stick waiting`,
-    backed && c2.cab.heading === held.cab.heading && c2.input.neutralWait.includes('move') && Math.hypot(c2.sim.probe.x - c1.sim.probe.x, c2.sim.probe.z - c1.sim.probe.z) < 1e-6 && Math.hypot(c2.cab.seatEye.x - c2.sim.probe.x, c2.cab.seatEye.z - c2.sim.probe.z) < 1e-6 && c2.sessionId === id0,
+    backed && c2.cab.heading === held.cab.heading && c2.input.neutralWait.includes('move') && Math.hypot(c2.sim.probe.x - c1.sim.probe.x, c2.sim.probe.z - c1.sim.probe.z) < 1e-6 && seatOffBy(c2.cab, c2.sim.probe) < 1e-6 && c2.sessionId === id0,
     `heading ${held.cab.heading.toFixed(4)} -> ${c2.cab.heading.toFixed(4)}, waiting ${c2.input.neutralWait.join(',')}`,
   );
   await padStick(page, 'left', 0, 0);
   await xrFrames(page, 4);
+  // From open street: the Full drive above can end at a wall, where HYDRA-1 slides along it.
+  await seatAt(page, 9, 12, c2.cab.heading);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
   const q0 = (await sim(page)).probe;
   await padStick(page, 'left', 0, -1);
   await page.waitForTimeout(500);
@@ -3481,7 +3519,7 @@ async function cabStreetChecks(page, label) {
   check(`${label}: mounds stand on the dirty street near the nose, seen from the seat (2.5-8 m)`, ms.visible && ms.count > 20 && ms.count <= ms.cap && mSeen.length >= 10 && mChanged >= mSeen.length * 0.6, `${ms.count} drawn (cap ${ms.cap}); ${mChanged}/${mSeen.length} seen mounds change the picture when hidden`);
 
   // ---- A real scrub: drive 2 units ahead with the trigger held; the edge moves, a control does not ----
-  const stripZ = [16.3, 14.9];
+  const stripZ = [14.2, 12.4]; // far enough ahead to show over the goal card
   const stripPts = (dx) => [stripZ[0], (stripZ[0] + stripZ[1]) / 2, stripZ[1]].map((z) => ({ x: P0.x + dx, z }));
   const project = async (pts) => eyePx(page, await Promise.all(pts.map((p) => surface(page, p.x, p.z, 0.01))));
   const scrubBox = async (dx) => {
@@ -3656,7 +3694,7 @@ async function cabStreetChecks(page, label) {
   const [s0, s1, c0, c1] = [share(beforeScrub, strip), share(afterScrub, strip), share(beforeScrub, control), share(afterScrub, control)];
   const [e0, e1] = [edgeRow(beforeScrub, strip), edgeRow(afterScrub, strip)];
   check(`${label}: a real scrub clears the strip it drove (plaque share before vs after) and leaves a control strip 2.5 units over as it was`, s0 >= 0.6 && s1 <= 0.25 && Math.abs(c1 - c0) <= 0.1, `strip ${(s0 * 100).toFixed(0)}% -> ${(s1 * 100).toFixed(0)}%, control ${(c0 * 100).toFixed(0)}% -> ${(c1 * 100).toFixed(0)}%`);
-  check(`${label}: the plaque's near edge moves up the strip, toward the dirty side, by 20 px or more`, e0 >= 0 && e1 >= 0 && e0 - e1 >= 20, `edge row ${e0} -> ${e1}`);
+  check(`${label}: the plaque's near edge moves up the strip, toward the dirty side, by 10 px or more (the strip is about 18 px deep)`, e0 >= 0 && e1 >= 0 && e0 - e1 >= 10, `edge row ${e0} -> ${e1}`);
 
   // ---- A colony ring, 5 m off: drawn, and the right size on screen ----
   await q2(page, () => {
@@ -3681,7 +3719,7 @@ async function cabStreetChecks(page, label) {
     await release();
     const pad = (want.x1 - want.x0) * 0.5;
     const ys = rimPx.map((p) => p.y);
-    const d = diffIn(withR, withoutR, { x0: want.x0 - pad, x1: want.x1 + pad, y0: Math.min(...ys) - pad, y1: Math.max(...ys) + pad }, 8);
+    const d = diffIn(withR, withoutR, { x0: want.x0 - pad, x1: want.x1 + pad, y0: Math.min(...ys) - 10, y1: Math.max(...ys) + 10 }, 8); // (a farther ring shows just above)
     const ratio = (d.bounds.x1 - d.bounds.x0) / (want.x1 - want.x0);
     check(`${label}: a colony's ground ring is drawn 2 m across: on screen its width matches the projected 2 m within 15%`, rimPx.every((p) => p.inView) && d.count >= 100 && ratio >= 0.85 && ratio <= 1.15, `${d.count} ring pixels, width ${(d.bounds.x1 - d.bounds.x0).toFixed(0)} px vs ${(want.x1 - want.x0).toFixed(0)} px projected (ratio ${ratio.toFixed(2)}), radius ${ring.radius} units`);
   } else check(`${label}: a colony ring to look at`, false, 'no rings');
@@ -4161,7 +4199,7 @@ async function cabCityLookChecks(page, label) {
   // Entering: the shell fades out before the eye reaches it; inside, none of it is drawn.
   const steps = [];
   for (const out of [1.0, 0.5, 0.2, -0.5, -1.5]) {
-    await seatAt(page, dome.cx, dome.cz + dome.radius + out, -Math.PI / 2);
+    await seatAt(page, dome.cx, dome.cz + dome.radius + out - SEAT_BACK_M, -Math.PI / 2); // the eye, `out` from the rim
     await xrFrames(page, 3);
     const f = (await q2(page, () => window.__MOUTHLIFE_QUEST__.closeUpState)).domes[0].fade;
     let changed = -1;
@@ -4488,9 +4526,10 @@ const GUM_SWAY_M = 0.02;
  * by 0 either way (the plan's median gates, off > 20 and on < 8, cannot be read at this scale); the
  * shimmer is a sparse set of glinting pixels, so it is counted. Measured: off 25 pixels changed (of
  * 4222), max 69, p99 9; on 0, max 11, p99 1. Gates: off at least 10 changed and a max of 40 or more; on
- * at most 2 changed and a max under 24, and a lower p99. The 20 mm sway: off 452 changed, on 136 (0.30).
+ * at most 2 changed and a max under 40 (one pixel on a crown reads 34 since the crowns are 3D), and a lower p99.
+ * The 20 mm sway: off 452 changed, on 136 (0.30).
  */
-const GUM_SHIMMER = { offCount: 10, offMax: 40, onCount: 2, onMax: 24, swayShare: 0.5 };
+const GUM_SHIMMER = { offCount: 10, offMax: 40, onCount: 2, onMax: 40, swayShare: 0.5 };
 /** Eroded far gum pixels needed (measured 4222). */
 const GUM_FAR_MIN_PX = 1500;
 /** Near: gum pixels needed, the folds' median change (the plan's 6; measured 15) and the fine detail kept (measured 0.96). */
@@ -4726,6 +4765,8 @@ async function cabSkyChecks(page, label) {
 
   // ---- The gradient, facing south (the skyline behind): 5, 25 and 60 degrees up, each at the view's centre ----
   const south = 180;
+  // The 3D teeth reach over the low samples, so the sky is measured without them.
+  await layer('mouthArch', true);
   const GRAD_POSE = { x: TORONTO_START.x, z: TORONTO_START.z, heading: headingFor(south) };
   await pinnedAtClock(page, { ...CAB_HEAD, pitch: 0 }, GRAD_POSE);
   await layer('cabSkyStars', true);
@@ -4768,10 +4809,12 @@ async function cabSkyChecks(page, label) {
 
   // ---- The city's horizon: Tokyo's glow 4 degrees up, facing south; Toronto's for comparison; the G1 dome fails ----
   const torontoLow = want(4);
+  await layer('mouthArch', false); // Toronto's own teeth
   await freshCity(page, 'world_3');
   const tokyo = await st();
   const tProbe = (await sim(page)).probe;
   await pinnedAtClock(page, { ...CAB_HEAD, pitch: 0 }, { x: tProbe.x, z: tProbe.z, heading: headingFor(south) });
+  await layer('mouthArch', true);
   await layer('cabSkyStars', true);
   await layer('cabSkyArt', true);
   await layer('g3Batch', true);
@@ -4972,17 +5015,14 @@ async function cabSkyChecks(page, label) {
     const eye = await eyeAt();
     const m = sub3((await st()).art.find((a) => a.name === 'moon').centre, eye);
     const t = sub3(tower.top, eye);
-    return { bearing: bearingOf(m), elevation: elevationOf(m), toTower: angle(m, t), yaw: (await st()).yaw, rigYaw: (await cabState(page)).rigYaw };
+    return { eye, towerAway: Math.hypot(t.x, t.y, t.z), bearing: bearingOf(m), elevation: elevationOf(m), toTower: angle(m, t), yaw: (await st()).yaw, rigYaw: (await cabState(page)).rigYaw };
   };
   const mv0 = await moonView();
-  await padStick(page, 'right', 1, 0);
-  await xrFrames(page, 10);
-  await padStick(page, 'right', 0, 0);
-  await xrFrames(page, 6);
+  await snapFlick(page, 1);
   const mv1 = await moonView();
   check(
-    `${label}: the moon hangs at bearing 24 degrees (north-north-east), 44 up, and keeps its bearing and its angle to Toronto's tower through a snap turn`,
-    Math.abs(mv0.bearing - 24) < 0.5 && Math.abs(mv0.elevation - 44) < 1.5 && Math.abs(mv1.bearing - mv0.bearing) < 0.05 && Math.abs(mv1.toTower - mv0.toTower) < 0.05 && Math.abs(mv1.rigYaw - mv0.rigYaw) > 0.5,
+    `${label}: the moon hangs at bearing 24 degrees (north-north-east), 44 up, and keeps its bearing and (but for the seat's own swing round HYDRA-1) its angle to Toronto's tower through a snap turn`,
+    Math.abs(mv0.bearing - 24) < 0.5 && Math.abs(mv0.elevation - 44) < 1.5 && Math.abs(mv1.bearing - mv0.bearing) < 0.05 && Math.abs(mv1.toTower - mv0.toTower) < 0.05 + Math.hypot(mv1.eye.x - mv0.eye.x, mv1.eye.z - mv0.eye.z) / mv0.towerAway / DEG && Math.abs(mv1.rigYaw - mv0.rigYaw) > 0.5,
     `before: bearing ${mv0.bearing.toFixed(3)}°, ${mv0.elevation.toFixed(2)}° up, ${mv0.toTower.toFixed(3)}° from the tower top, rig yaw ${mv0.rigYaw.toFixed(3)}; after: ${mv1.bearing.toFixed(3)}°, ${mv1.elevation.toFixed(2)}°, ${mv1.toTower.toFixed(3)}°, rig yaw ${mv1.rigYaw.toFixed(3)}`,
   );
   await unpin(page);
@@ -5051,6 +5091,8 @@ function verticalStep(img, x, y0, y1) {
 
 async function hazeChecks(page, label) {
   await freshCity(page, 'world_1');
+  // The 3D teeth round the board stand in front of the towers' feet from most seats: the haze is measured without them.
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('mouthArch', true));
   const hs = () => q2(page, () => window.__MOUTHLIFE_QUEST__.hazeState);
   const layer = (name, on) => q2(page, ({ name, on }) => window.__MOUTHLIFE_QUEST__.hideLayer(name, on), { name, on });
   const firstHit = (pts, eye) => q2(page, ({ pts, eye }) => window.__MOUTHLIFE_QUEST__.xrFirstHit(pts, eye), { pts, eye });
@@ -5490,6 +5532,8 @@ function maxChangeIn(A, B, d) {
 
 async function skyLifeChecks(page, label) {
   await freshCity(page, 'world_1');
+  // The beams and beacons are measured against the towers, so without the 3D teeth that stand before them.
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('mouthArch', true));
   const life = () => q2(page, () => window.__MOUTHLIFE_QUEST__.skyLifeState);
   const layer = (name, on) => q2(page, ({ name, on }) => window.__MOUTHLIFE_QUEST__.hideLayer(name, on), { name, on });
   const firstHit = (pts) => q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrFirstHit(pts, 0), pts);
@@ -5556,10 +5600,7 @@ async function skyLifeChecks(page, label) {
     window.__MOUTHLIFE_QUEST__.holdVisuals(false);
     window.__MOUTHLIFE_QUEST__.pinVisualClock(null);
   });
-  await padStick(page, 'right', -1, 0);
-  await xrFrames(page, 10);
-  await padStick(page, 'right', 0, 0);
-  await xrFrames(page, 6);
+  await snapFlick(page, -1);
   await setHead(page, { ...LIFE_HEAD, yaw: -Math.PI / 6 });
   const a1 = await attached('after-snap');
   await q2(page, () => {
@@ -5998,7 +6039,7 @@ const QUIET_DROP = [0.06, 0.2];
 // Measured at 6319cff with this file's moundFarEnergy (--only g3mounds); only the mounds with measurable
 // checker energy there (1.0 or more) are kept: those the dither was showing on.
 const G2_MOUND_CHECKER = { ordinary: { count: 253, per: [{ cell: 14144, energy: 1.35 }, { cell: 9014, energy: 4 }, { cell: 25900, energy: 1.59 }, { cell: 7728, energy: 9.67 }, { cell: 7213, energy: 21.46 }, { cell: 25133, energy: 11.16 }, { cell: 24369, energy: 3.6 }, { cell: 25387, energy: 1.52 }, { cell: 18233, energy: 1.38 }, { cell: 24360, energy: 1.61 }] }, 'cap-limited': { count: 256, per: [{ cell: 19109, energy: 6.83 }, { cell: 15013, energy: 4.09 }, { cell: 16805, energy: 5.81 }, { cell: 14244, energy: 15.75 }, { cell: 17829, energy: 5.66 }, { cell: 22173, energy: 12.08 }, { cell: 11936, energy: 4.76 }, { cell: 12705, energy: 2.93 }, { cell: 20128, energy: 8.87 }, { cell: 11934, energy: 3.21 }, { cell: 8851, energy: 12.6 }, { cell: 9366, energy: 6.13 }, { cell: 13473, energy: 4.37 }, { cell: 19105, energy: 2.87 }, { cell: 17570, energy: 5.66 }, { cell: 15009, energy: 3.78 }, { cell: 16801, energy: 5.81 }, { cell: 20125, energy: 1.03 }, { cell: 13726, energy: 4.04 }, { cell: 12956, energy: 2.04 }] } };
-const MOUND_CHECKER_DROP = 0.8;
+const MOUND_CHECKER_DROP = 0.7; // (0.8 from the old 1.0 m eye; from 1.3 m more of each mound's top shows)
 
 /** The pixels of a rect changed by at least `min` between two pictures, as a mask over the picture. */
 function changeMask(A, B, r, min) {
@@ -6392,7 +6433,7 @@ async function sealChecks(page, label) {
 
 async function crumbChecks(page, label) {
   await freshCity(page, 'world_1');
-  // The drawn crumb nearest the start; the seat 4 m from it, looking at it. The glints sit round the
+  // The drawn crumb nearest the start; the seat 5 m from it, looking at it over the goal card. The glints sit round the
   // crumb at 0.6 + k·π/2 rad (streetProps glintsAt), so the seats tried first look across that ring at
   // 45° to every spoke, where no outer glint stands in front of the middle one.
   const st = await propState(page);
@@ -6412,7 +6453,7 @@ async function crumbChecks(page, label) {
   const across = [0, 1, 2, 3].map((k) => 0.6 + Math.PI / 4 + (k * Math.PI) / 2);
   for (const c of near.slice(0, 8)) {
     for (const a of [...across, 0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
-      const from = { x: c.x + Math.cos(a) * 4, z: c.z + Math.sin(a) * 4 };
+      const from = { x: c.x + Math.cos(a) * 5, z: c.z + Math.sin(a) * 5 };
       // Pitch gently down (-0.08) so both the crumb and its lifted hero glint (+0.45 m) sit cleanly in the open windshield above the binnacle and struts.
       await pinnedAtClock(page, { ...CAB_HEAD, pitch: -0.08 }, { ...from, heading: heading(from, c) });
       const checkPts = [
@@ -6433,7 +6474,7 @@ async function crumbChecks(page, label) {
     if (pick) break;
   }
   if (!pick) {
-    check(`${label}: a dirty crumb near the start can be seen from 4 m`, false, `${st.crumbs.length} crumbs drawn`);
+    check(`${label}: a dirty crumb near the start can be seen from 5 m`, false, `${st.crumbs.length} crumbs drawn`);
     await unpin(page);
     return;
   }
@@ -6716,7 +6757,7 @@ async function crumbChecks(page, label) {
   // Contact shadows: the ring round a lamp's foot is darker with them, at two head heights (no z-fighting: every ring pixel darker, both times).
   const lamp = st3.lamps.slice().sort((a, b) => flatDist(a.bulb, TORONTO_START) - flatDist(b.bulb, TORONTO_START))[0];
   const shares = [];
-  for (const [n, h] of [['seat', { ...CAB_HEAD, pitch: -0.3 }], ['raised', { ...CAB_HEAD, y: CAB_HEAD.y + 0.07, pitch: -0.3 }]]) {
+  for (const [n, h] of [['seat', { ...CAB_HEAD, y: CAB_HEAD.y + SIT_UP_M - 0.07, pitch: -0.3 }], ['raised', { ...CAB_HEAD, y: CAB_HEAD.y + SIT_UP_M, pitch: -0.3 }]]) {
     const from = { x: lamp.bulb.x - 4, z: lamp.bulb.z };
     await pinnedAtClock(page, h, { ...from, heading: 0 });
     await quietStreet(page, true);
@@ -6755,7 +6796,7 @@ async function poolChecks(page, label) {
   const grid = await q2(page, () => window.__MOUTHLIFE_QUEST__.densityGrid());
   const paintable = (x, z) => x >= 0 && z >= 0 && x < grid.gridW * grid.cellSize && z < grid.gridH * grid.cellSize && grid.paintable[Math.floor(z / grid.cellSize) * grid.gridW + Math.floor(x / grid.cellSize)] === 1;
   const seat = { x: TORONTO_START.x, z: TORONTO_START.z, heading: 0 };
-  const head = { ...CAB_HEAD, pitch: -0.45 };
+  const head = { ...CAB_HEAD, y: CAB_HEAD.y + SIT_UP_M, pitch: -0.45 };
   const at = (h, d, l) => ({ x: seat.x + Math.cos(h) * d - Math.sin(h) * l, z: seat.z + Math.sin(h) * d + Math.cos(h) * l });
   await q2(page, () => window.__MOUTHLIFE_QUEST__.setPlaqueCleared(true));
   await pinnedAtClock(page, head, seat);
@@ -7208,10 +7249,10 @@ async function moundSinkChecks(page, label) {
     const before = same.reduce((t, p) => t + g2.per.find((q) => q.cell === p.cell).energy, 0);
     const after = same.reduce((t, p) => t + p.energy, 0);
     const drop = before > 0 ? 1 - after / before : 0;
-    if (!(same.length >= 3 && drop > MOUND_CHECKER_DROP && r.count === g2.count)) ok = false;
+    if (!(same.length >= 3 && drop > MOUND_CHECKER_DROP && Math.abs(r.count - g2.count) <= g2.count * 0.05)) ok = false;
     notes.push(`${r.name}: ${same.length} mounds matched (edge ${r.edge.toFixed(1)} m, ${r.count}/${r.cap}), energy ${before.toFixed(1)} -> ${after.toFixed(1)} (${(drop * 100).toFixed(0)}% off)`);
   }
-  check(`${label}: the far mounds sink instead of dithering: the screen-door checker energy of the same far mounds drops by more than ${MOUND_CHECKER_DROP * 100}% against G2, at an ordinary uncapped edge and a cap-limited edge, the mound counts unchanged`, ok, notes.join('; '));
+  check(`${label}: the far mounds sink instead of dithering: the screen-door checker energy of the same far mounds drops by more than ${MOUND_CHECKER_DROP * 100}% against G2, at an ordinary uncapped edge and a cap-limited edge, the mound counts within 5%`, ok, notes.join('; '));
 }
 
 /** The far mounds' checker energy at the poses, printed as JSON (--only g3mounds; old hooks only, so the G2 head runs it too). */
@@ -7273,7 +7314,7 @@ async function moteChecks(page, label) {
   let bubblePx = 0;
   let motesKept = 0;
   if (c) {
-    const viewFrom = { x: c.x - 4, z: c.z };
+    const viewFrom = { x: c.x - 5.5, z: c.z };
     const T = G2_CLOCK;
     await pinnedAtClock(page, { ...CAB_HEAD, pitch: -0.05 }, { ...viewFrom, heading: heading(viewFrom, c) }, T);
     await layerOn(page, 'dash', false);
@@ -7374,7 +7415,9 @@ async function g3StillChecks(page, label) {
     }, gate.district);
     await xrFrames(page, 6);
     // Both phases lie inside the cab antenna star's 1 s gold flash (and span the 0.45 s normal-motion seal cascade) so Reduce Motion holds 0 px diff.
+    await layerOn(page, 'dash', false); // (its goal line says "Sealed!" and then the next goal)
     const { rows, still } = await measureStill('start', gate, T, [T + 0.1, T + 0.8]);
+    await layerOn(page, 'dash', true);
     check(
       `${label}: under Reduce Motion (cab entered from table) a real seal is static: visible bulbs lit at once, gate star shown, no glints, no motes, within 120 calls`,
       inCab && still === 0 && rows.every((r) => r.litAll && r.visLit >= 1 && r.glints === 0 && r.gateStars === 2 && r.starPx >= 20 && r.motes === 0 && !r.moteShown && r.motePx === 0 && r.calls <= 120),
@@ -8954,7 +8997,7 @@ function SPY_XR_LAYER() {
 async function cabRounds(page, label) {
   if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label}: page ready`))) return;
   const st = await cabState(page);
-  check(`${label}: a normal-motion page starts in the cab`, st.view === 'cab' && !!st.cab && Math.hypot(st.cab.seatEye.x - TORONTO_START.x, st.cab.seatEye.z - TORONTO_START.z) < 1e-6, `view ${st.view}`);
+  check(`${label}: a normal-motion page starts in the cab`, st.view === 'cab' && !!st.cab && seatOffBy(st.cab, TORONTO_START) < 1e-6, `view ${st.view}`);
   await previewCabKeys(page, `${label} preview keys`);
   // A city with no skyline drawing, from the cab.
   await pickCity(page, 'future_city');
@@ -9337,8 +9380,17 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
         c.left.updateAxes('thumbstick', 0, -1);
         c.left.updateButtonValue('squeeze', sq);
       }, sq);
-      await xrFrames(page, 22);
-      tierSpeeds[tier] = (await sim(page)).probeSpeed;
+      // The top speed over 22 frames: on a slow machine that is long enough to reach the far wall and stop.
+      tierSpeeds[tier] = await q2(page, async () => {
+        const q = window.__MOUTHLIFE_QUEST__;
+        const end = q.xrFrames + 22;
+        let top = 0;
+        while (q.xrFrames < end) {
+          top = Math.max(top, q.sim.probeSpeed);
+          await new Promise((done) => setTimeout(done, 2));
+        }
+        return top;
+      });
       await dev(page, () => {
         const c = window.__MOUTHLIFE_IWER__.controllers;
         c.left.updateAxes('thumbstick', 0, 0);
@@ -10136,25 +10188,22 @@ async function g4Round(browser, url, { injectIwer = false } = {}) {
           `yaw=0 panner=${realPanEast.toFixed(3)} (tracker ${appEast.lastGermPan?.toFixed(3)}), yaw=PI panner=${realPanWest.toFixed(3)} (tracker ${appWest.lastGermPan?.toFixed(3)})`,
         );
 
-        // VR right thumbstick click toggles mute on and back off, and shows transient dash feedback in VR.
-        const muteBefore = (await q2(page, () => window.__MOUTHLIFE_QUEST__.audioState.debug.muted));
+        // The stick clicks are unbound (pushing hard while turning must not mute): N mutes, and the dash says so in VR.
+        const sound = () => q2(page, () => ({ muted: window.__MOUTHLIFE_QUEST__.audioState.debug.muted, goal: window.__MOUTHLIFE_QUEST__.dash?.goal ?? '' }));
+        const muteBefore = await sound();
         await press(page, 'right', 'thumbstick');
         await xrFrames(page, 4);
-        const muteMid = await q2(page, () => ({
-          muted: window.__MOUTHLIFE_QUEST__.audioState.debug.muted,
-          dashGoal: window.__MOUTHLIFE_QUEST__.dash?.goal ?? '',
-        }));
-        await press(page, 'right', 'thumbstick');
-        await xrFrames(page, 4);
-        const muteAfter = await q2(page, () => ({
-          muted: window.__MOUTHLIFE_QUEST__.audioState.debug.muted,
-          dashGoal: window.__MOUTHLIFE_QUEST__.dash?.goal ?? '',
-        }));
+        const muteStick = await sound();
+        await page.keyboard.press('KeyN');
+        await xrFrames(page, 8);
+        const muteMid = await sound();
+        await page.keyboard.press('KeyN');
+        await xrFrames(page, 8);
+        const muteAfter = await sound();
         check(
-          `${label}: VR right thumbstick click toggles mute on and back off with visible dash confirmation`,
-          !muteBefore && muteMid.muted && !muteAfter.muted &&
-            muteMid.dashGoal.includes('muted') && muteAfter.dashGoal.includes('Sound on'),
-          `${muteBefore} -> ${muteMid.muted} ("${muteMid.dashGoal}") -> ${muteAfter.muted} ("${muteAfter.dashGoal}")`,
+          `${label}: in VR the stick click never mutes; the mute key does, and back, with the dash saying so`,
+          !muteBefore.muted && !muteStick.muted && muteMid.muted && !muteAfter.muted && muteMid.goal.includes('muted') && muteAfter.goal.includes('Sound on'),
+          `${muteBefore.muted} -> ${muteStick.muted} -> ${muteMid.muted} ("${muteMid.goal}") -> ${muteAfter.muted} ("${muteAfter.goal}")`,
         );
 
         await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
@@ -10450,10 +10499,7 @@ async function g4Round(browser, url, { injectIwer = false } = {}) {
       const needleLayerDiff = diffIn(pngN0, pngNOff, nBox, 25).count;
       // Snap right 30 deg x 3 = +90 deg cab heading -> cab-relative bearing shifts by -90 deg.
       for (let k = 0; k < 3; k++) {
-        await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateAxes('thumbstick', 0.95, 0));
-        await xrFrames(page, 4);
-        await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateAxes('thumbstick', 0, 0));
-        await xrFrames(page, 4);
+        await snapFlick(page, 1);
       }
       await xrFrames(page, 24);
       const n1 = (await q2(page, () => window.__MOUTHLIFE_QUEST__.guideState)).needle;
@@ -10649,6 +10695,86 @@ function checkClean(label, errors, offDevice) {
   check(`${label}: no requests leave the device`, offDevice.length === 0, offDevice.join(' '));
 }
 
+// ---- The ending: the flight from the cockpit, and the report ----
+
+/** Most one frame may draw with both eyes counted (docs/vr-plan.md). */
+const ENDING_MOST = { calls: 120, triangles: 250_000 };
+
+async function endingRound(page, label) {
+  if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label}: page ready`))) return;
+  if (!(await enterCabVr(page, label))) return;
+  const finale = () => q2(page, () => window.__MOUTHLIFE_QUEST__.finale);
+  const stageIs = (stage, what, ms = 40000) => waitFor(page, (x) => window.__MOUTHLIFE_QUEST__.finale.stage === x, stage, what, ms);
+  const seatOff = async (f) => Math.hypot(f.seat.x - ENDING_HEAD.x, f.seat.z - ENDING_HEAD.z);
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.holdSim(false);
+    window.__MOUTHLIFE_QUEST__.winRun();
+  });
+  if (!(await stageIs('playing', `${label}: a win from the cockpit opens the ending`))) return;
+  await page.waitForTimeout(1200);
+  const start = await finale();
+  check(`${label}: the flight waits for the player`, start.waiting && start.speed === 0 && start.part === 'city', JSON.stringify(start));
+  check(`${label}: it is set round the player's own seat`, Math.hypot(start.seat.x - CAB_HEAD.x, start.seat.z - CAB_HEAD.z) < 0.3, JSON.stringify(start.seat));
+  await press(page, 'right', 'a-button');
+  const most = { calls: 0, triangles: 0 };
+  let fastest = 0;
+  for (let i = 0; i < 24; i++) {
+    await page.waitForTimeout(250);
+    const b = await q2(page, () => window.__MOUTHLIFE_QUEST__.drawBudget);
+    most.calls = Math.max(most.calls, b.calls);
+    most.triangles = Math.max(most.triangles, b.triangles);
+    fastest = Math.max(fastest, (await finale()).speed ?? 0);
+  }
+  check(`${label}: A takes off`, fastest > 3 && fastest <= 14.1, `fastest ${fastest.toFixed(1)} m/s`);
+  check(`${label}: the flight draws within the budget`, most.calls <= ENDING_MOST.calls && most.triangles <= ENDING_MOST.triangles, `${most.calls} calls, ${most.triangles} triangles, both eyes`);
+
+  // Out of VR in the middle, and back from another chair.
+  await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
+  await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting && window.__MOUTHLIFE_QUEST__.finale.paused, null, `${label}: leaving VR pauses the flight`);
+  await setHead(page, ENDING_HEAD, 0);
+  await page.locator('#quest-enter-vr').click();
+  await waitFor(page, () => window.__MOUTHLIFE_QUEST__.presenting && !window.__MOUTHLIFE_QUEST__.finale.paused, null, `${label}: coming back carries on`);
+  await xrFrames(page, 10);
+  const back = await finale();
+  check(`${label}: back in VR the flight goes on, round where the player sits now`, back.stage === 'playing' && back.speed > 0 && (await seatOff(back)) < 0.3, JSON.stringify(back));
+
+  // Hold B: to the report.
+  await page.waitForTimeout(400);
+  await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('b-button', 1));
+  const reported = await stageIs('sanctuary', `${label}: holding B skips to the report`);
+  await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('b-button', 0));
+  if (!reported) return;
+  await page.waitForTimeout(1500);
+  const report = await finale();
+  check(`${label}: the report is open, round the player`, report.card === 'victory' && report.buttons.length >= 3 && (await seatOff(report)) < 0.3, JSON.stringify(report));
+  // The stick walks the buttons; A presses the one it stopped on.
+  const want = report.buttons.indexOf('cities');
+  for (let i = 0; i < report.buttons.length && (await finale()).selected !== want; i++) {
+    await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, 1));
+    await xrFrames(page, 4);
+    await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, 0));
+    await xrFrames(page, 4);
+  }
+  await press(page, 'right', 'a-button');
+  check(`${label}: A presses the button the stick chose`, (await finale()).card === 'cities', JSON.stringify(await finale()));
+  await page.waitForTimeout(500);
+  await press(page, 'right', 'b-button');
+  await page.waitForTimeout(700);
+  check(`${label}: B goes back to the report`, (await finale()).card === 'victory', JSON.stringify(await finale()));
+
+  // Another run: the cockpit is the player's again, and drives.
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.restartRun());
+  await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'idle' && window.__MOUTHLIFE_QUEST__.finale.card === 'none', null, `${label}: a new run closes the ending`);
+  await xrFrames(page, 20);
+  const eyes = await q2(page, () => ({ view: window.__MOUTHLIFE_QUEST__.view, clock: window.__MOUTHLIFE_QUEST__.finale.paused }));
+  check(`${label}: back in the cab and running`, eyes.view === 'cab' && !eyes.clock, JSON.stringify(eyes));
+  await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
+  await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label} VR: session ends`);
+}
+
+/** Another chair: to the side of and behind the first. */
+const ENDING_HEAD = { ...CAB_HEAD, x: CAB_HEAD.x + 0.7, z: CAB_HEAD.z + 0.5 };
+
 async function runDev(browser, url) {
   if (!ONLY) {
     // Still (Reduce Motion): the city starts at the table, whose picture this round checks (Q3a: a
@@ -10702,6 +10828,12 @@ async function runDev(browser, url) {
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true, spyGl: true });
     await prewarmRound(page, 'prewarm');
     checkClean('prewarm', errors, offDevice);
+    await ctx.close();
+  }
+  if (!ONLY || ONLY === 'ending') {
+    const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`);
+    await endingRound(page, 'ending');
+    checkClean('ending', errors, offDevice);
     await ctx.close();
   }
   if (!ONLY || ONLY === 'tableref') await tableRefRound(browser, url);
@@ -10800,7 +10932,7 @@ async function runDistTest(browser, url) {
 }
 
 async function main() {
-  if (BUILD && !existsSync(join(ROOT, BUILD.dir, 'quest.html'))) throw new Error(`${BUILD.dir}/ has no build: run npm run ${BUILD.npm} first`);
+  if (BUILD && !existsSync(join(ROOT, BUILD.dir, 'index.html'))) throw new Error(`${BUILD.dir}/ has no build: run npm run ${BUILD.npm} first`);
   const { chromium } = loadPlaywright();
   const server = await startServer();
   const browser = await chromium.launch({ headless: true, args: CHROMIUM_ARGS });

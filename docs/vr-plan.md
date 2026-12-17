@@ -3,6 +3,9 @@
 Milestone 1 of 8. Written 16 December 2026, from commit `1bfdc66` plus the uncommitted VR work that
 was in the checkout that day (section 2.4).
 
+Updated 17 December 2026: the uncommitted work is reviewed and merged (2.4), and the endings, the teeth
+and the gums are rebuilt in 3D (4.5).
+
 Each fact below is marked by how it was checked where it matters: **ran** (a test or a browser run),
 **read** (read in the code), or **docs** (only read in a platform's documentation). Nothing in this
 plan has been timed on a headset.
@@ -19,9 +22,11 @@ plan has been timed on a headset.
 - **The owner's first idea: the best graphics, good enough to wow people.** It leads this plan. One
   street corner is built at final quality in Milestone 2 and approved in a headset before any city is
   built to match (section 4).
+- **Done since:** one app from two sets of work, the endings as flights, 3D teeth and gums, the web address
+  (`vr/` beside the web game) and offline play.
 - **The other gaps:** hands, gaze-and-pinch, walking, real brushing, flossing and pouring motions, the
-  prologue, Home, translated text, the recorded songs, spatial sound, most accessibility options, a
-  public web address, and any frame timing from a headset.
+  prologue, Home, translated text, the recorded songs, spatial sound, most accessibility options, and
+  any frame timing from a headset.
 - **The ideas section of the brief arrived empty.** Beyond the graphics idea, section 3 maps the brief's
   own VR design defaults and the owner's notes from playing the VR edition on 15 and 16 December. New
   ideas win over anything here, and section 3 is rewritten first when they arrive.
@@ -94,6 +99,17 @@ the first city. It also changes the shared sound engine and the shared finale st
 to `master` would change the published web game too. It was left exactly as found. Milestone 2 edits the
 same files, so it should not start until that work is committed or set aside (section 10).
 
+**Settled 17 December.** The work was reviewed twice, its faults fixed, and it became one app with the rest.
+Its city and Grand Ending shows copied the flat game's painted stage and were replaced by flights (4.5).
+What the removed code (`FinaleWorld.ts`, `finaleBake.ts`) was there to do, and what does it now:
+
+| Requirement | Now |
+| --- | --- |
+| Move the viewer between places without discomfort: at most 1 m/s and 0.5 m/s², never tilting | The player starts the flight. It never rolls or pitches and is capped at 14 m/s, 6 m/s² and 30° of turn a second, with still views instead for anyone who wants them, and by default under Reduce Motion |
+| Each city's own celebration (fireworks, beads, balloons, meteors), without making garbage while it plays | Fireworks, lanterns, ring lights and the city's own sign, drawn from fixed pools |
+| A 3D Starlight Sparkle molar with the cities' emblems | The sparkling hero tooth that opens its eyes and hugs the player at the end of the Grand Ending |
+| A calm place to read the report | The report opens in front of the same tooth, at the end of the flight |
+
 ### 2.5 Checks run for this audit (ran, with the uncommitted work in place)
 
 | Check | Result |
@@ -122,8 +138,9 @@ effects come on top.
 | Station Aurora | **146** | 80 of 640 | 221,514 |
 | Pulp Rescue | 96 | 0 of 224 | 154,602 |
 
-So four of the five cities break the limit the project set itself, and no test notices. Milestone 2 extends
-the check to every level.
+So four of the five cities broke the limit the project set itself, and no test noticed. Since then the
+skylines and scenery are merged: the cockpit draws 82 to 92 calls and at most 248,806 triangles in every city
+(ran, 17 December). Milestone 2 still has to put that check in the suite for every level.
 
 ## 3. How each idea maps to VR
 
@@ -236,7 +253,8 @@ In order of effect for the cost:
 5. **Germs with character.** Jelly bodies with a bright rim, eyes that follow the player, and a squash and
    pop when brushed.
 6. **Big moments.** Foam that piles up, a rinse wave that rolls past on both sides, dye that spreads along
-   the street, and a sealed zone that lights the city block by block. The flat finales keep their timing.
+   the street, and a sealed zone that lights the city block by block. The flat finales keep their timing; VR has its
+   own endings (4.5).
 7. **A first view per city**, composed for standing still and looking up.
 8. **Sharpness.** Smooth edges always on, highlights that do not shimmer, and text drawn at the headset's
    own resolution. In a headset this matters as much as any effect.
@@ -264,6 +282,27 @@ gum edge, one germ, one landmark, foam, and baked morning light. Two things must
 the owner says yes to the look in a headset, and it holds at least 72 Hz on a Quest 3S. That corner becomes
 the standard for the prologue, Home and every city. If the two pull apart, the frame rate wins and the art
 is reworked, because dropped frames spoil the effect and make people ill.
+
+### 4.5 The endings: a flight, not a show
+
+A city's ending puts the player in the cockpit at the water's edge. They press A to take off, skim the
+lagoon, pass close by the city's landmarks, climb the mountain, and fly through a tunnel of rings made of
+teeth, each ring inside the last, to the sparkling tooth on the far side. It is first person all the way.
+The Grand Ending flies a world made of the best of all five cities, more slowly, and ends in a hug.
+
+| Flight, whole route, both eyes (ran, emulated Quest 3) | Most draw calls | Most triangles |
+| --- | --- | --- |
+| Toronto | 42 | 243,446 |
+| New Orleans | 42 | 236,187 |
+| Tokyo and Chicago | 42 | 226,853 |
+| Accra | 42 | 179,852 |
+| Station Aurora | 40 | 197,236 |
+| Grand Ending | 42 | 194,278 |
+
+The buildings, boats, trees and teeth are new 3D models, made once with a paid service on the owner's account
+and stored in the repository; `docs/vr-assets.md` lists each one. The playable mouth's teeth and gum ridge are
+rebuilt the same way and drawn with the game's own enamel and gum shading. How it looks and feels in a real
+headset has not been checked yet.
 
 ## 5. Budgets
 
@@ -306,7 +345,7 @@ ambient; no real-time shadow maps; no full-screen effects, because they switch o
 
 | Asset | Limit |
 | --- | --- |
-| First download | 8 MB, without songs (the whole VR build is 5.3 MB today) |
+| First download | 8 MB, without songs. The whole VR build is 19 MB since the flights were added, and the page stores all of it for offline play after it opens |
 | Added per city | 6 MB |
 | Texture memory per scene | 128 MB, as KTX2 |
 | Largest texture | 2048 × 2048 |
@@ -367,7 +406,7 @@ New tests, by milestone: input mapping, gesture scoring from recorded hand paths
 budgets for every level (2); prologue and Home flow (3); a full run of each level on foot (4); sound
 stopping at level end and on pause, and translation coverage (6).
 
-**Assets.** New models are glTF 2.0, with sources in `assets-src/vr/` and a row each in
+**Assets.** New models are glTF 2.0, with sources in `assets-src/vr/models/` and a row each in
 `docs/vr-assets.md` for origin and licence. The ten existing props keep their compact format and their
 record in `src/quest/assets/props/LICENSES.md`, which the new log will link to.
 
@@ -396,15 +435,14 @@ The brief is newer, so it is followed unless the last column says otherwise.
 | Hands off until they have something to do | Hands required | Hands on when the gesture engine lands |
 | The cockpit is the main view | Hand brushing and flossing | Both: cockpit by default, walking added |
 | Compare with Unity before going further | Extend the current engine | Unity comparison dropped unless the headset timings fail |
-| Paid 3D services allowed for models | No paid services | No new paid assets. The shipped ones stay, as already cleared |
+| Paid 3D services allowed for models | No paid services | The game itself uses no paid service, account or key. Meshy made the new models once, on the owner's account, cleared by the owner on 17 December |
 | Own compact model format | glTF 2.0 for new assets | glTF for new ones |
 | Separate VR save, no Sync Codes | Not mentioned | Kept |
 
 ## 10. Decisions for the owner
 
 1. **More ideas.** The graphics idea is in. Anything else replaces the matching row in section 3.
-2. **The uncommitted VR work.** Recommended: review and test it, then commit it as its own change
-   before Milestone 2. This would publish its sound changes to the web game.
+2. **The uncommitted VR work.** Settled (2.4).
 3. **A headset session** in Milestone 2 to judge the finished corner, on a Quest 3S if possible, and a
    Vision Pro later if one can be borrowed. Neither the look nor the frame rate can be signed off
    without one.
