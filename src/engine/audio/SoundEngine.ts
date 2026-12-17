@@ -77,6 +77,20 @@ export interface SoundEngineOptions {
   ignoreDocumentHidden?: boolean;
   /** Override master bus gain ceiling (0..1). Defaults to MASTER_GAIN (0.85). */
   masterGain?: number;
+  /** Optional Web Audio latencyHint (e.g. `'playback'` on Quest VR to prevent buffer underruns). */
+  latencyHint?: AudioContextLatencyCategory | number;
+  /** Optional convolver impulse length in seconds (default 1.3; shorter reduces audio-thread CPU on Quest). */
+  reverbDurationSec?: number;
+  /** Optional lookahead window for MusicSequencer in seconds (default 0.14; larger prevents XR hitch gaps). */
+  sequencerLookaheadSec?: number;
+  /**
+   * Drive MusicSequencer from an external loop (`pumpSequencer()`) instead of throttled `setInterval`.
+   * The same loop runs several sim steps a frame, so the sequencer then keeps the beat after a hitch
+   * and the scrub's sound settings are written at most about 30 times a second.
+   */
+  externalSequencerPump?: boolean;
+  /** A bigger zone-sealed chime that rings over the brush (VR). Off, the chime every edition shares plays. */
+  boldSealChime?: boolean;
 }
 
 /**
@@ -100,6 +114,17 @@ export class SoundEngine {
   private readonly bundledFiles: readonly string[];
   private readonly ignoreDocumentHidden: boolean;
   private readonly masterCeiling: number;
+  private readonly latencyHint: AudioContextLatencyCategory | number | undefined;
+  private readonly reverbDurationSec: number;
+  private readonly sequencerLookaheadSec: number | undefined;
+  private readonly externalSequencerPump: boolean;
+  private readonly boldSealChime: boolean;
+  private autoResumePending = false;
+  private lastResumeAttemptMs = Number.NEGATIVE_INFINITY;
+  private lastScrubParamTime = -1;
+  private lastScrubSpeed = -1;
+  private lastScrubClean = -1;
+  private scrubDuckUntil = 0;
   onPrefsChanged: ((prefs: AudioPrefs) => void) | null = null;
 
   private masterGain: GainNode | null = null;
@@ -173,6 +198,14 @@ export class SoundEngine {
       options?.masterGain !== undefined && Number.isFinite(options.masterGain)
         ? Math.max(FLOOR, Math.min(1, options.masterGain))
         : MASTER_GAIN;
+    this.latencyHint = options?.latencyHint;
+    this.reverbDurationSec =
+      options?.reverbDurationSec !== undefined && Number.isFinite(options.reverbDurationSec) && options.reverbDurationSec > 0.1
+        ? options.reverbDurationSec
+        : 1.3;
+    this.sequencerLookaheadSec = options?.sequencerLookaheadSec;
+    this.externalSequencerPump = options?.externalSequencerPump === true;
+    this.boldSealChime = options?.boldSealChime === true;
     this.prefs = loadAudioPrefs(storage);
   }
 
@@ -275,8 +308,41 @@ export class SoundEngine {
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       try {
-        this.ctx = new AudioCtx();
-        this.ctx.addEventListener?.('statechange', () => this.applyPlaybackState());
+        if (this.latencyHint !== undefined) {
+          try {
+            this.ctx = new AudioCtx({ latencyHint: this.latencyHint });
+          } catch {
+            this.ctx = new AudioCtx();
+          }
+        } else {
+          this.ctx = new AudioCtx();
+        }
+        this.ctx.addEventListener?.('statechange', () => {
+          this.applyPlaybackState();
+          // Recover once if the OS transiently interrupts/suspends an active, unmuted XR AudioContext.
+          if (
+            this.ignoreDocumentHidden &&
+            !this.hidden &&
+            !this.prefs.muted &&
+            this.gestureReceived &&
+            this.ctx &&
+            this.isContextSuspendedOrInterrupted(this.ctx) &&
+            !this.autoResumePending
+          ) {
+            this.autoResumePending = true;
+            this.ctx
+              .resume()
+              .then(() => {
+                this.autoResumePending = false;
+                this.applyPlaybackState();
+              })
+              .catch(() => {
+                this.autoResumePending = false;
+              });
+          } else if (this.ctx?.state === 'running') {
+            this.autoResumePending = false;
+          }
+        });
         this.buildGraph();
       } catch {
         this.ctx = null;
@@ -355,7 +421,7 @@ export class SoundEngine {
 
     // Shared algorithmic stereo reverb (one convolver)
     const conv = ctx.createConvolver();
-    conv.buffer = buildReverbImpulse(ctx, 1.3);
+    conv.buffer = buildReverbImpulse(ctx, this.reverbDurationSec);
     this.reverbSend = ctx.createGain();
     this.reverbSend.gain.value = 1;
     const revReturn = ctx.createGain();
@@ -432,7 +498,11 @@ export class SoundEngine {
       noise: this.noise,
     };
 
-    this.seq = new MusicSequencer(ctx, this.musicOut);
+    this.seq = new MusicSequencer(ctx, this.musicOut, {
+      lookaheadSec: this.sequencerLookaheadSec,
+      externalPumpOnly: this.externalSequencerPump,
+      keepBeatAfterStall: this.externalSequencerPump,
+    });
     this.seq.onTempo = (stepSec) => {
       const dotted8 = stepSec * 3;
       const now = ctx.currentTime;
@@ -503,12 +573,27 @@ export class SoundEngine {
       sfxVolume: this.prefs.sfxVolume,
       paused: this.paused,
       hidden: this.hidden,
+      baseLatency: (this.ctx as (AudioContext & { baseLatency?: number }) | null)?.baseLatency ?? null,
+      outputLatency: (this.ctx as (AudioContext & { outputLatency?: number }) | null)?.outputLatency ?? null,
     };
   }
 
-  /** Test/debug hook: pump the scheduler once. */
+  /** Pumps the music sequencer when running (used by WebXR's unthrottled frame loop and tests). */
   pumpSequencer(): void {
-    this.seq?.tick();
+    if (this.seq?.isRunning()) this.seq.tick();
+  }
+
+  /** Attempts to resume a suspended live AudioContext on user gesture / visibility return (throttled). */
+  resumeIfNeeded(): void {
+    if (this.hidden || this.prefs.muted || !this.gestureReceived || !this.ctx) return;
+    if (!this.isContextSuspendedOrInterrupted(this.ctx)) return;
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - this.lastResumeAttemptMs < 500) return;
+    this.lastResumeAttemptMs = nowMs;
+    this.ctx
+      .resume()
+      .then(() => this.applyPlaybackState())
+      .catch(() => {});
   }
 
   getPrefs(): AudioPrefs {
@@ -970,6 +1055,15 @@ export class SoundEngine {
     s.gain.value = 0.15;
     g.connect(s);
     s.connect(out.reverb);
+    o.onended = () => {
+      for (const n of [o, lp, g, s]) {
+        try {
+          (n as { disconnect?: () => void }).disconnect?.();
+        } catch {
+          /* already disconnected */
+        }
+      }
+    };
     o.start(t);
     o.stop(t + dur + 0.04);
   }
@@ -988,6 +1082,7 @@ export class SoundEngine {
     g.gain.setValueAtTime(FLOOR, t);
     g.gain.linearRampToValueAtTime(peak, t + Math.min(0.03, dur * 0.3));
     g.gain.exponentialRampToValueAtTime(FLOOR, t + dur);
+    g.gain.setValueAtTime(0, t + dur + 0.005);
     s.connect(bp);
     bp.connect(g);
     g.connect(out.dest);
@@ -995,6 +1090,15 @@ export class SoundEngine {
     r.gain.value = 0.2;
     g.connect(r);
     r.connect(out.reverb);
+    s.onended = () => {
+      for (const n of [s, bp, g, r]) {
+        try {
+          (n as { disconnect?: () => void }).disconnect?.();
+        } catch {
+          /* already disconnected */
+        }
+      }
+    };
     s.start(t, Math.random() * 1.5, dur + 0.05);
     s.stop(t + dur + 0.06);
   }
@@ -1082,12 +1186,31 @@ export class SoundEngine {
   }
 
   playDistrictSealed(): void {
+    if (this.boldSealChime) {
+      this.playBoldSeal();
+      return;
+    }
     this.run((o, t) => {
       [0, 2, 4, 7].forEach((d, i) => {
         this.bell(o, t + i * 0.07, this.harmonicMidi(d, 60), 0.6, (i - 1.5) * 0.15, 0.7);
       });
       const { theme, chord } = this.getHarmony();
       chordMidis(theme, chord, 0, 12).slice(0, 3).forEach((m) => rhodes(o, t + 0.2, midiToFreq(m), 0.9, 0.55, 0, 0.5));
+    });
+  }
+
+  private playBoldSeal(): void {
+    this.run((o, t) => {
+      // Briefly duck scrub foam so the zone-seal celebration rings out unmistakably even while scrubbing.
+      this.scrubDuckUntil = Math.max(this.scrubDuckUntil, t + 1.2);
+      if (this.scrubWasActive && this.scrubGain) {
+        this.scrubGain.gain.setTargetAtTime(0.09, t, 0.03);
+      }
+      [0, 2, 4, 7, 9].forEach((d, i) => {
+        this.bell(o, t + i * 0.068, this.harmonicMidi(d, 60), 0.82, (i - 2) * 0.14, 0.72);
+      });
+      const { theme, chord } = this.getHarmony();
+      chordMidis(theme, chord, 0, 12).slice(0, 3).forEach((m) => rhodes(o, t + 0.22, midiToFreq(m), 0.95, 0.68, 0, 0.5));
     });
   }
 
@@ -1181,6 +1304,15 @@ export class SoundEngine {
     s.gain.value = 0.15;
     g.connect(s);
     s.connect(out.reverb);
+    osc.onended = () => {
+      for (const n of [osc, vib, vg, lp, g, s]) {
+        try {
+          (n as { disconnect?: () => void }).disconnect?.();
+        } catch {
+          /* already disconnected */
+        }
+      }
+    };
     osc.start(t);
     vib.start(t);
     osc.stop(t + 0.4);
@@ -1276,8 +1408,9 @@ export class SoundEngine {
     const p = Number.isFinite(pan) ? Math.max(-1, Math.min(1, pan)) : 0;
     this.run((o, t) => {
       let dest: AudioNode = o.dest;
+      let panner: StereoPannerNode | null = null;
       if (typeof o.ctx.createStereoPanner === 'function') {
-        const panner = o.ctx.createStereoPanner();
+        panner = o.ctx.createStereoPanner();
         panner.pan.value = p;
         panner.pan.setValueAtTime(p, t);
         panner.connect(o.dest);
@@ -1288,6 +1421,16 @@ export class SoundEngine {
       const m2 = this.harmonicMidi(4, 48);
       marimba(pannedOut, t, midiToFreq(m1), 0.36 * sfxJitter(), 0, 0.16 * SFX_REVERB_SCALE, false, true);
       marimba(pannedOut, t + 0.085, midiToFreq(m2), 0.32 * sfxJitter(), 0, 0.16 * SFX_REVERB_SCALE, false, true);
+      if (panner) {
+        const pn = panner;
+        setTimeout(() => {
+          try {
+            (pn as { disconnect?: () => void }).disconnect?.();
+          } catch {
+            /* already disconnected */
+          }
+        }, 700);
+      }
     });
   }
 
@@ -1408,17 +1551,34 @@ export class SoundEngine {
       if (this.scrubWasActive) {
         this.scrubGain.gain.setTargetAtTime(0, now, 0.05);
         this.scrubWasActive = false;
+        this.lastScrubParamTime = -1;
       }
       return;
     }
+    const wasActive = this.scrubWasActive;
     this.scrubWasActive = true;
     const speed01 = Math.max(0, Math.min(1, state.probeSpeed / 7));
-    const hydroSonic = state.brush === 'hydro-sonic';
-    const brushTone = state.brush === 'bass' ? 720 : hydroSonic ? 1550 : 1000;
-    this.scrubLfo.frequency.setTargetAtTime((hydroSonic ? 4.2 : 1.6) + speed01 * 5.5, now, 0.08);
-    this.scrubBp.frequency.setTargetAtTime(brushTone + speed01 * 800 + state.cleanRatio * 500, now, 0.08);
-    this.scrubShimGain.gain.setTargetAtTime(0.06 + speed01 * 0.18, now, 0.08);
-    this.scrubGain.gain.setTargetAtTime(0.32 + speed01 * 0.38, now, 0.05);
+    const duckMult = now < this.scrubDuckUntil ? 0.24 : 1;
+    // Cap scrub AudioParam writes to ~30 Hz (or immediate on start / meaningful change / seal duck)
+    // to prevent piling up setTargetAtTime events across multi-step XR frames.
+    const needsParamWrite =
+      !this.externalSequencerPump ||
+      !wasActive ||
+      now < this.scrubDuckUntil + 0.12 ||
+      now - this.lastScrubParamTime >= 0.032 ||
+      Math.abs(speed01 - this.lastScrubSpeed) >= 0.025 ||
+      Math.abs(state.cleanRatio - this.lastScrubClean) >= 0.025;
+    if (needsParamWrite) {
+      this.lastScrubParamTime = now;
+      this.lastScrubSpeed = speed01;
+      this.lastScrubClean = state.cleanRatio;
+      const hydroSonic = state.brush === 'hydro-sonic';
+      const brushTone = state.brush === 'bass' ? 720 : hydroSonic ? 1550 : 1000;
+      this.scrubLfo.frequency.setTargetAtTime((hydroSonic ? 4.2 : 1.6) + speed01 * 5.5, now, 0.08);
+      this.scrubBp.frequency.setTargetAtTime(brushTone + speed01 * 800 + state.cleanRatio * 500, now, 0.08);
+      this.scrubShimGain.gain.setTargetAtTime(0.06 + speed01 * 0.18, now, 0.08);
+      this.scrubGain.gain.setTargetAtTime((0.32 + speed01 * 0.38) * duckMult, now, 0.05);
+    }
 
     if (this.sfxOut) {
       // micro-bubble pops

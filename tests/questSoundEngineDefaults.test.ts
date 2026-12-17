@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MusicSequencer } from '../src/engine/audio/MusicSequencer';
 import { AUDIO_PREFS_KEY, DEFAULT_AUDIO_PREFS, loadAudioPrefs, saveAudioPrefs } from '../src/engine/audio/musicTheory';
 import { SoundEngine } from '../src/engine/audio/SoundEngine';
 
@@ -263,5 +264,71 @@ describe('SoundEngine web defaults and G4 narrow options', () => {
     ctx.state = 'running';
     engine.setAppBackgrounded(true);
     expect(ctx.suspend.mock.calls.length).toBe(suspendsAfterFirst);
+  });
+
+  /** The new oscillators' start times, relative to the moment the cue was asked for. */
+  function cueStarts(ctx: FakeAudioContext, cue: () => void): number[] {
+    const before = ctx.oscillators.length;
+    cue();
+    return ctx.oscillators.slice(before).map((o) => Math.round(((o.start.mock.calls[0]?.[0] as number) - ctx.currentTime) * 1000) / 1000);
+  }
+
+  it("keeps the flat game's zone-sealed chime and leaves the brush sound alone; only VR asks for the bold one", () => {
+    const { contexts } = installFakeAudioEnv(false);
+    const flat = new SoundEngine(makeMemoryStorage(), { disableRecordings: true });
+    flat.unlockOnGesture();
+    flat.setAmbientMode('ARCADE');
+    const bold = new SoundEngine(makeMemoryStorage(), { disableRecordings: true, boldSealChime: true });
+    bold.unlockOnGesture();
+    const [flatCtx, boldCtx] = contexts;
+
+    // Four bells 70 ms apart, then the chord 200 ms in, all offset by the cue's own scheduling lead.
+    const flatTimes = [...new Set(cueStarts(flatCtx, () => flat.playDistrictSealed()))].sort((a, b) => a - b);
+    expect(flatTimes).toHaveLength(5);
+    expect(flatTimes.slice(1).map((at) => Math.round((at - flatTimes[0]) * 1000))).toEqual([70, 140, 200, 210]);
+    const boldTimes = [...new Set(cueStarts(boldCtx, () => bold.playDistrictSealed()))];
+    expect(boldTimes).toHaveLength(6);
+
+    // Every brush update reaches the sound in the flat game, and a seal does not turn the brush down.
+    const brush = { active: true, probeSpeed: 7, newlyCleaned: 0, cleanRatio: 0.5 };
+    const targets = () => flatCtx.gains.flatMap((g) => g.gain.setTargetAtTime.mock.calls.map((c) => c[0] as number));
+    const before = targets().length;
+    flat.updateScrub(brush);
+    const perUpdate = targets().length - before;
+    expect(perUpdate).toBeGreaterThan(0);
+    flat.updateScrub(brush);
+    expect(targets().length).toBe(before + perUpdate * 2);
+    flat.playDistrictSealed();
+    flat.updateScrub(brush);
+    expect(targets().slice(-perUpdate)).toContain(0.32 + 0.38);
+  });
+
+  it('resumes the flat song from the step it stopped at; VR drops the missed steps and keeps the beat', () => {
+    const stepsAfterStall = (keepBeatAfterStall: boolean) => {
+      const ctx = new FakeAudioContext();
+      ctx.currentTime = 0;
+      const played: Array<{ at: number; step: number }> = [];
+      const node = { connect: vi.fn() } as unknown as AudioNode;
+      const out = { ctx: ctx as unknown as AudioContext, dest: node, reverb: node, delay: node, noise: ctx.createBuffer(1, 4800, 48000) as unknown as AudioBuffer };
+      const seq = new MusicSequencer(ctx as unknown as AudioContext, out, { externalPumpOnly: true, keepBeatAfterStall });
+      const inner = seq as unknown as { gs: number; scheduleStep(at: number): void };
+      inner.scheduleStep = (at) => void played.push({ at, step: inner.gs });
+      seq.start();
+      seq.tick();
+      const last = played[played.length - 1];
+      // A three-second stall, then frames as usual until something plays again.
+      const heard = played.length;
+      for (ctx.currentTime = 3; played.length === heard && ctx.currentTime < 6; ctx.currentTime += 0.02) seq.tick();
+      return { last, next: played[heard], stepSec: seq.stepSec() };
+    };
+
+    const flat = stepsAfterStall(false);
+    expect(flat.next.step).toBe(flat.last.step + 1);
+    expect(flat.next.at).toBeCloseTo(3.05, 6);
+
+    const vr = stepsAfterStall(true);
+    expect(vr.next.step % 4).toBe(0);
+    expect(vr.next.at).toBeGreaterThanOrEqual(3);
+    expect((vr.next.at - vr.last.at) / vr.stepSec).toBeCloseTo(vr.next.step - vr.last.step, 6);
   });
 });
