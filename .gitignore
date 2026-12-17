@@ -10,3 +10,6 @@ xcuserdata/
 .DS_Store
 *.log
 .kibitz/*.local.md
+
+# Sonnet QA reports on the VR sprints (scripts/quest/sonnetQa.sh)
+reports/vr-qa/
