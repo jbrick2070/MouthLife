@@ -789,6 +789,38 @@ async function maxChange(page, pngA, pngB, rects) {
   );
 }
 
+/** Where HYDRA-1's blue body is inside a box of a screenshot: the middle of its blue pixels and how many there are. */
+async function blueBody(page, png, r) {
+  return page.evaluate(
+    async ({ b64, r }) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${b64}`;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.width;
+      c.height = img.height;
+      const g = c.getContext('2d');
+      g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      let sx = 0;
+      let sy = 0;
+      for (let y = Math.max(0, Math.floor(r.y0)); y < Math.min(c.height, Math.ceil(r.y1)); y++) {
+        for (let x = Math.max(0, Math.floor(r.x0)); x < Math.min(c.width, Math.ceil(r.x1)); x++) {
+          const i = (y * c.width + x) * 4;
+          if (d[i + 2] > 90 && d[i + 2] > d[i] + 50 && d[i + 2] > d[i + 1] + 35) {
+            n++;
+            sx += x;
+            sy += y;
+          }
+        }
+      }
+      return { n, x: n ? sx / n : 0, y: n ? sy / n : 0 };
+    },
+    { b64: Buffer.from(png).toString('base64'), r },
+  );
+}
+
 /** The median single-pixel colour change inside each box between two screenshots. */
 async function medianChange(page, pngA, pngB, rects) {
   return page.evaluate(
@@ -1659,22 +1691,37 @@ async function distKeyboardRound(page, label) {
   };
   const w = await there('KeyW', 'KeyS');
   const d = await there('KeyD', 'KeyA');
-  const idleA = await still();
-  await page.waitForTimeout(500);
-  const idleB = await still();
+  const rest = [await still()];
+  for (let i = 0; i < 5; i++) {
+    await page.waitForTimeout(500);
+    rest.push(await still());
+  }
   if (SHOTS) {
     writeFileSync(join(SHOTS, 'dist-keys-start.png'), w.a);
     writeFileSync(join(SHOTS, 'dist-keys-after-w.png'), w.b);
     writeFileSync(join(SHOTS, 'dist-keys-after-d.png'), d.b);
     writeFileSync(join(SHOTS, 'dist-keys-d-start.png'), d.a);
     writeFileSync(join(SHOTS, 'dist-keys-d-back.png'), d.c);
+    rest.forEach((png, i) => writeFileSync(join(SHOTS, `dist-keys-rest-${i}.png`), png));
   }
   const fmt = (r) => `${r.parts} blob(s), ${r.n} px, ${r.w}x${r.h} at (${r.x0}, ${r.y0}) [${r.all}]`;
   check(`${label}: W (then S) moves HYDRA-1 up the screen and back (a tall blob)`, w.blob.n > 60 && w.blob.h > w.blob.w * 1.3, fmt(w.blob));
   check(`${label}: D (then A) moves HYDRA-1 across the screen and back (a wide blob)`, d.blob.n > 60 && d.blob.w > d.blob.h * 1.3, fmt(d.blob));
   const where = { x0: Math.min(w.blob.x0, d.blob.x0), y0: Math.min(w.blob.y0, d.blob.y0), x1: Math.max(w.blob.x0 + w.blob.w, d.blob.x0 + d.blob.w), y1: Math.max(w.blob.y0 + w.blob.h, d.blob.y0 + d.blob.h) };
-  const [idleThere] = await maxChange(page, idleA, idleB, [where]);
-  check(`${label}: with no key held HYDRA-1 stays put`, idleThere < 90, `largest change ${idleThere} in (${where.x0}, ${where.y0})-(${where.x1}, ${where.y1})`);
+  // HYDRA-1 itself, not every pixel: germs wander through this box, further the slower the machine runs.
+  // A germ that reaches it bumps it once (PROBE_KNOCKBACK_SEC, 0.3 s), so it must be still over most of
+  // the five gaps; a drift would show in all of them. The pictures after W and after D show that this
+  // measure sees a real move.
+  const at = [];
+  for (const png of rest) at.push(await blueBody(page, png, where));
+  const [afterW, afterD] = [await blueBody(page, w.b, where), await blueBody(page, d.b, where)];
+  const apart = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
+  const moved = at.slice(1).map((p, i) => apart(p, at[i]));
+  check(
+    `${label}: with no key held HYDRA-1 stays put (but for one germ's bump)`,
+    at.every((p) => p.n >= 20) && moved.filter((m) => m < 1).length >= 3 && apart(at[0], afterW) > 4 && apart(at[0], afterD) > 4,
+    `moved ${moved.map((m) => m.toFixed(2)).join(', ')} px over five half-second gaps; ${apart(at[0], afterW).toFixed(1)} px from its place after W, ${apart(at[0], afterD).toFixed(1)} px after D`,
+  );
 }
 
 /** Without the hook (the published build): the picker works and every city draws. */
