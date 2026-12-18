@@ -371,7 +371,11 @@ async function openOptions(page) {
     hidden: Boolean(document.getElementById('quest-settings')?.hidden),
     presenting: Boolean(window.__MOUTHLIFE_QUEST__?.presenting),
   }));
-  if (state.hidden) await btn.click({ force: state.presenting });
+  if (!state.hidden) return;
+  // While IWER presents, its runtime overlay covers the page coordinates; dispatch click directly in VR,
+  // and keep real pointer click hit-testing outside VR.
+  if (state.presenting) await btn.dispatchEvent('click');
+  else await btn.click();
 }
 
 /** The picker must take the pointer (the bar around it lets it through to the canvas). */
