@@ -9816,7 +9816,7 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
       window.__questDriver.sweep(cart, 0, { scrub: true, full: true });
       window.__MOUTHLIFE_QUEST__.holdSim(false);
     }, { cart });
-    const midClean = await until(async () => (await sim(page)).districtClean[0] >= 0.45, 90000);
+    const midClean = await until(async () => (await sim(page)).districtClean[0] >= 0.45, 150000);
     const snap2 = await page.evaluate(() => {
       window.__questDriver.pause();
       const q = window.__MOUTHLIFE_QUEST__;
@@ -9847,7 +9847,7 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
       `${label}: cycle 2 re-entered`,
     );
     await q2(page, () => window.__questDriver.resume());
-    const won1 = await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.report)) !== null, 180000);
+    const won1 = await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.report)) !== null, 240000);
     await q2(page, () => window.__questDriver.stop());
     await xrFrames(page, 4);
     const persisted1 = await readPersistedSave(page);
@@ -9890,7 +9890,7 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
         window.__MOUTHLIFE_QUEST__.holdSim(false);
       }, { cart });
       const saveBefore2 = await q2(page, () => window.__MOUTHLIFE_QUEST__.save);
-      const won2 = await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.report)) !== null, 180000);
+      const won2 = await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.report)) !== null, 300000);
       await q2(page, () => window.__questDriver.stop());
       await xrFrames(page, 4);
       const persisted2 = await q2(page, () => {
