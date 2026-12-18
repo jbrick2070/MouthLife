@@ -79,6 +79,7 @@ import {
   skylineWorld,
   stageWorld,
   type CameraShot,
+  type EmblemInstance,
   type MeshData,
   type Vec3,
 } from '../../config/finale3d';
@@ -156,7 +157,7 @@ export interface FinaleStardustStatus {
 
 const T = FINALE_TIMES;
 const E = ENDING_TIMES;
-/** How solid the faint coin on a ledge still to earn is. */
+/** How solid the faint coin on a ledge still to earn is (0.24 in the Apple app, where the same number reads clearer). */
 const LEDGE_GHOST = 0.38;
 
 function hexColor(hex: number): THREE.Color {
@@ -1538,6 +1539,7 @@ export class FinaleStage3D {
   private readonly burstNow: Vec3 = [0, 0, 0];
   private readonly burstTail: Vec3 = [0, 0, 0];
   private readonly summitBurst: Vec3 = [0, 0, 0];
+  private readonly signNow: EmblemInstance = { x: 0, y: 0, z: 0, roll: 0, yaw: 0, scale: 0, alpha: 0, level: 0, glint: 0 };
   private readonly shapeNow: ShapedBurstState = { fade: 0, fly: 0, lag: 0, droop: 0, core: 0 };
   private readonly tmpM = new THREE.Matrix4();
   private readonly tmpQ = new THREE.Quaternion();
@@ -2414,7 +2416,7 @@ export class FinaleStage3D {
 
   /** The city's sign at the emblem burst, with a soft light behind it. */
   private placeSign(t: number, aspect: number): void {
-    const e = signEmblem(t, this.reducedMotion, signBoost(aspect));
+    const e = signEmblem(t, this.reducedMotion, signBoost(aspect), this.signNow);
     if (!e) return;
     this.sign.visible = true;
     this.sign.position.set(e.x, e.y, e.z);
@@ -2426,6 +2428,7 @@ export class FinaleStage3D {
     mat.transparent = e.alpha < 0.999;
     this.signGlow.visible = true;
     this.signGlow.position.set(e.x, e.y, e.z - 0.5);
+    // wider and stronger than the Apple app's 2.6 and 0.5: this light fades out sooner from its middle
     this.signGlow.scale.setScalar(e.scale * 3.6);
     this.signGlow.material.opacity = e.alpha * 0.8;
   }
