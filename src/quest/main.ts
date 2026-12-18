@@ -2613,6 +2613,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     pointerStepScratch.renderOrder = overlayCard.mesh.renderOrder + 1;
     pointerStepScratch.hostScene = inSanctuary && finaleSession.activeScene ? finaleSession.activeScene : scene;
     pointerRays.step(pointerStepScratch);
+  } else {
+    pointerRays.hide();
   }
   let visualsHeld = false;
   if (TEST_HOOKS) {

@@ -26,7 +26,6 @@ export type FinaleViewMode = 'lookouts' | 'ride';
 
 export const SEAT_HEIGHT_MIN_M = -0.25;
 export const SEAT_HEIGHT_MAX_M = 0.25;
-export const SEAT_HEIGHT_STEP_M = 0.05;
 
 export interface QuestComfortPrefs {
   turnMode: TurnMode;

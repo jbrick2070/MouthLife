@@ -116,6 +116,12 @@ export class OverlayController {
 
   private readonly deps: OverlayControllerDeps;
   private readonly pointerScratch = { u: 0, v: 0 };
+  private cachedSettingsRows: SettingsRowSpec[] | null = null;
+  private cachedSettingsKey = '';
+  private cachedCityItems: CityPickerItem[] | null = null;
+  private cachedCitiesSummary = '';
+  private cachedCitiesCityId: string | null = null;
+  private cachedCitiesSaveRef: MouthLifeSaveV2 | null = null;
 
   constructor(deps: OverlayControllerDeps) {
     this.deps = deps;
@@ -137,6 +143,15 @@ export class OverlayController {
     return this.guard.armProgress;
   }
 
+  private invalidateCaches(): void {
+    this.cachedSettingsRows = null;
+    this.cachedSettingsKey = '';
+    this.cachedCityItems = null;
+    this.cachedCitiesSummary = '';
+    this.cachedCitiesCityId = null;
+    this.cachedCitiesSaveRef = null;
+  }
+
   /** Resets all card state when mounting a fresh city run (caller calls syncPause). */
   reset(): void {
     this.mode = 'none';
@@ -145,12 +160,14 @@ export class OverlayController {
     this.victoryVm = null;
     this.selected = 0;
     this.pointed = -1;
+    this.invalidateCaches();
     this.deps.card.hide();
   }
 
   close(holdNeutral = false): void {
     this.mode = 'none';
     this.pointed = -1;
+    this.invalidateCaches();
     this.deps.card.hide();
     if (holdNeutral) this.deps.holdInputNeutral();
     this.deps.onStateChange();
@@ -160,6 +177,7 @@ export class OverlayController {
     this.mode = 'settings';
     this.selected = 0;
     this.pointed = -1;
+    this.invalidateCaches();
     this.guard.open(armSec);
     this.deps.attachOverlayToActiveView();
     if (pulse) this.deps.pulseUiTap();
@@ -169,6 +187,7 @@ export class OverlayController {
   openCitySelector(returnTo: 'settings' | 'victory'): void {
     this.citiesReturnMode = returnTo;
     this.mode = 'cities';
+    this.invalidateCaches();
     const currentId = this.deps.getCurrentCity()?.id ?? null;
     const idx = this.deps.getPlayableCities().findIndex((c) => c.id === currentId);
     this.selected = idx >= 0 ? idx : 0;
@@ -179,6 +198,7 @@ export class OverlayController {
 
   enterSanctuary(): void {
     this.victoryVm = this.deps.rebuildVictoryModel();
+    this.invalidateCaches();
     if (this.victoryVm) {
       this.mode = 'victory';
       this.victoryRevealSec = 0;
@@ -194,12 +214,14 @@ export class OverlayController {
     if (this.mode === 'victory' || (this.mode === 'cities' && this.citiesReturnMode === 'victory')) {
       this.mode = 'none';
       this.pointed = -1;
+      this.invalidateCaches();
     }
     this.deps.onStateChange();
   }
 
   onViewPut(): void {
     if (this.mode !== 'none') {
+      this.invalidateCaches();
       if (this.mode === 'victory') this.victoryVm = this.deps.rebuildVictoryModel();
       this.deps.attachOverlayToActiveView();
     }
@@ -209,6 +231,7 @@ export class OverlayController {
     if (this.isSettingsPaused) {
       this.mode = 'none';
       this.pointed = -1;
+      this.invalidateCaches();
       this.deps.card.hide();
     }
     if (abortedTransition && this.deps.isInSanctuary() && this.mode === 'none') {
@@ -225,6 +248,7 @@ export class OverlayController {
 
   handleEscape(): void {
     if (this.mode === 'victory') return;
+    this.invalidateCaches();
     if (this.mode === 'cities') {
       this.mode = this.citiesReturnMode;
       this.selected = 0;
@@ -285,17 +309,115 @@ export class OverlayController {
     }
   }
 
-  private buildCurrentSettingsRows(city: OverlayCityInfo): SettingsRowSpec[] {
+  private getSettingsRows(city: OverlayCityInfo): SettingsRowSpec[] {
+    const c = this.deps.getComfortPrefs();
+    const muted = this.deps.isMuted();
+    const look = supportsMuseumArch(city.id) ? this.deps.getStageLook() : '';
+    const key = `${city.id}:${city.title ?? ''}:${city.museumMode ? 1 : 0}:${look}:${muted ? 1 : 0}:${c.turnMode}:${c.speed}:${c.haptics ? 1 : 0}:${c.vignette}:${c.glass}:${c.hand}:${c.oneHanded ? 1 : 0}:${c.fullSpeed}:${c.textSize}:${c.highContrast ? 1 : 0}:${c.captions ? 1 : 0}:${c.mono ? 1 : 0}:${c.language}:${c.quality}:${c.seatHeightM}`;
+    if (this.cachedSettingsRows && this.cachedSettingsKey === key) {
+      return this.cachedSettingsRows;
+    }
     const currentCityLabel =
-      this.deps.getPlayableCities().find((c) => c.id === city.id)?.label ?? city.title ?? 'All Cities';
+      this.deps.getPlayableCities().find((x) => x.id === city.id)?.label ?? city.title ?? 'All Cities';
     // A new look is for the city's next visit: choosing one never throws the run away.
     let lookText: string | undefined;
     if (supportsMuseumArch(city.id)) {
-      const look = this.deps.getStageLook();
-      const baseLook = stageLookLabel(look);
-      lookText = (look === 'museum') === city.museumMode ? baseLook : `${baseLook} (next visit)`;
+      const curLook = this.deps.getStageLook();
+      const baseLook = stageLookLabel(curLook);
+      lookText = (curLook === 'museum') === city.museumMode ? baseLook : `${baseLook} (next visit)`;
     }
-    return buildSettingsRows(this.deps.getComfortPrefs(), this.deps.isMuted(), currentCityLabel, lookText);
+    this.cachedSettingsRows = buildSettingsRows(c, muted, currentCityLabel, lookText);
+    this.cachedSettingsKey = key;
+    return this.cachedSettingsRows;
+  }
+
+  private getCityPickerState(city: OverlayCityInfo): { items: CityPickerItem[]; summary: string } {
+    const save = this.deps.getSave();
+    if (
+      this.cachedCityItems &&
+      this.cachedCitiesCityId === city.id &&
+      this.cachedCitiesSaveRef === save
+    ) {
+      return { items: this.cachedCityItems, summary: this.cachedCitiesSummary };
+    }
+    const items = buildCityPickerItems(this.deps.getPlayableCities(), save, city.id);
+    const finishes = this.deps.getMolarFinishes(save);
+    const earned = finishes.filter((f) => f !== 'empty').length;
+    const pristine = finishes.filter((f) => f === 'pristine').length;
+    const summary =
+      earned > 0
+        ? pristine > 0
+          ? `5 Campaign Cities + Pulp Rescue  •  Starlight Sparkle: ${earned}/5 Cusps (${pristine} Pristine)`
+          : `5 Campaign Cities + Pulp Rescue  •  Starlight Sparkle: ${earned}/5 Cusps`
+        : 'All 5 Campaign Cities + Emergency Pulp Rescue';
+    this.cachedCityItems = items;
+    this.cachedCitiesSummary = summary;
+    this.cachedCitiesCityId = city.id;
+    this.cachedCitiesSaveRef = save;
+    return { items, summary };
+  }
+
+  private updatePointedSelection(away: boolean, hit: OverlayHit | null, slotCount: number): void {
+    if (away) return;
+    const pointed = hit && hit.buttonIndex >= 0 && hit.buttonIndex < slotCount ? hit.buttonIndex : -1;
+    // Pointing moves the highlight when it reaches another button; resting on one leaves it to the stick.
+    if (pointed !== this.pointed && pointed >= 0) this.selected = pointed;
+    this.pointed = pointed;
+  }
+
+  private activateSettingsRow(city: OverlayCityInfo, rows: readonly SettingsRowSpec[], idx: number, presenting: boolean): void {
+    const row = rows[idx];
+    if (!row) return;
+    if (presenting) this.deps.pulseUiTap();
+    const prevComfort = this.deps.getComfortPrefs();
+    const prevMuted = this.deps.isMuted();
+    const next = applySettingsRow(row.id, { comfort: prevComfort, muted: prevMuted });
+    if (next.command === 'openCities') {
+      this.openCitySelector('settings');
+      return;
+    }
+    if (next.command === 'resume') {
+      this.close(true);
+      return;
+    }
+    if (next.command === 'toggleLook') {
+      this.deps.toggleAndSaveStageLook(city.id);
+      this.cachedSettingsRows = null;
+      return;
+    }
+    if (next.comfort !== prevComfort) {
+      this.deps.applyComfortPrefs(next.comfort);
+      this.cachedSettingsRows = null;
+    }
+    if (next.muted !== prevMuted) {
+      this.deps.setMuted(next.muted);
+      this.cachedSettingsRows = null;
+    }
+  }
+
+  private leaveCities(): void {
+    this.mode = this.citiesReturnMode;
+    this.selected = 0;
+    this.pointed = -1;
+    this.invalidateCaches();
+    this.guard.open(0.25);
+    this.deps.onStateChange();
+  }
+
+  private activateCitySlot(items: readonly CityPickerItem[], idx: number, presenting: boolean): void {
+    if (idx === items.length) {
+      if (presenting) this.deps.pulseUiTap();
+      this.leaveCities();
+      return;
+    }
+    const picked = items[idx];
+    if (!picked) return;
+    if (presenting) this.deps.pulseUiTap();
+    if (picked.isCurrent && this.citiesReturnMode === 'settings') {
+      this.close(true);
+    } else if (this.deps.startCityTransition(picked.id)) {
+      this.close(false);
+    }
   }
 
   step(input: OverlayStepInput): void {
@@ -323,22 +445,11 @@ export class OverlayController {
       presses = this.guard.update(input.dt, input.levels);
     }
 
-    const updatePointedSelection = (slotCount: number) => {
-      if (input.away) return;
-      const pointed = hit && hit.buttonIndex >= 0 && hit.buttonIndex < slotCount ? hit.buttonIndex : -1;
-      // Pointing moves the highlight when it reaches another button; resting on one leaves it to the stick.
-      if (pointed !== this.pointed && pointed >= 0) this.selected = pointed;
-      this.pointed = pointed;
-    };
-
     const modeAtStart = this.mode;
-    let cachedSettingsRows: SettingsRowSpec[] | null = null;
-    let settingsRowsDirty = false;
-    let cachedCityItems: CityPickerItem[] | null = null;
 
     if (modeAtStart === 'victory' && this.victoryVm) {
       const btns = this.victoryVm.buttons;
-      updatePointedSelection(btns.length);
+      this.updatePointedSelection(input.away, hit, btns.length);
       if (!input.away) this.victoryRevealSec += input.dt;
       if (presses.navDir !== 0 && btns.length > 0) {
         this.selected = (this.selected + presses.navDir + btns.length) % btns.length;
@@ -365,86 +476,33 @@ export class OverlayController {
         this.executeVictoryAction(chosen);
       }
     } else if (modeAtStart === 'settings' && city) {
-      const rows = this.buildCurrentSettingsRows(city);
-      cachedSettingsRows = rows;
-      updatePointedSelection(rows.length);
+      const rows = this.getSettingsRows(city);
+      this.updatePointedSelection(input.away, hit, rows.length);
       if (presses.navDir !== 0 && rows.length > 0) {
         this.selected = (this.selected + presses.navDir + rows.length) % rows.length;
       }
-      const activateRow = (idx: number) => {
-        const row = rows[idx];
-        if (!row) return;
-        if (input.presenting) this.deps.pulseUiTap();
-        const prevComfort = this.deps.getComfortPrefs();
-        const prevMuted = this.deps.isMuted();
-        const next = applySettingsRow(row.id, { comfort: prevComfort, muted: prevMuted });
-        if (next.command === 'openCities') {
-          this.openCitySelector('settings');
-          return;
-        }
-        if (next.command === 'resume') {
-          this.close(true);
-          return;
-        }
-        if (next.command === 'toggleLook') {
-          this.deps.toggleAndSaveStageLook(city.id);
-          settingsRowsDirty = true;
-          return;
-        }
-        if (next.comfort !== prevComfort) {
-          this.deps.applyComfortPrefs(next.comfort);
-          settingsRowsDirty = true;
-        }
-        if (next.muted !== prevMuted) {
-          this.deps.setMuted(next.muted);
-          settingsRowsDirty = true;
-        }
-      };
       if (presses.b) {
         if (input.presenting) this.deps.pulseUiTap();
         this.close(true);
       } else if (presses.trigger && hit && hit.buttonIndex >= 0) {
-        activateRow(hit.buttonIndex);
+        this.activateSettingsRow(city, rows, hit.buttonIndex, input.presenting);
       } else if (presses.a) {
-        activateRow(this.selected);
+        this.activateSettingsRow(city, rows, this.selected, input.presenting);
       }
     } else if (modeAtStart === 'cities' && city) {
-      const items = buildCityPickerItems(this.deps.getPlayableCities(), this.deps.getSave(), city.id);
-      cachedCityItems = items;
+      const { items } = this.getCityPickerState(city);
       const slotCount = items.length + 1;
-      updatePointedSelection(slotCount);
+      this.updatePointedSelection(input.away, hit, slotCount);
       if (presses.navDir !== 0 && slotCount > 0) {
         this.selected = (this.selected + presses.navDir + slotCount) % slotCount;
       }
-      const leaveCities = () => {
-        this.mode = this.citiesReturnMode;
-        this.selected = 0;
-        this.pointed = -1;
-        this.guard.open(0.25);
-        this.deps.onStateChange();
-      };
-      const activateSlot = (idx: number) => {
-        if (idx === items.length) {
-          if (input.presenting) this.deps.pulseUiTap();
-          leaveCities();
-          return;
-        }
-        const picked = items[idx];
-        if (!picked) return;
-        if (input.presenting) this.deps.pulseUiTap();
-        if (picked.isCurrent && this.citiesReturnMode === 'settings') {
-          this.close(true);
-        } else if (this.deps.startCityTransition(picked.id)) {
-          this.close(false);
-        }
-      };
       if (presses.b) {
         if (input.presenting) this.deps.pulseUiTap();
-        leaveCities();
+        this.leaveCities();
       } else if (presses.trigger && hit && hit.buttonIndex >= 0) {
-        activateSlot(hit.buttonIndex);
+        this.activateCitySlot(items, hit.buttonIndex, input.presenting);
       } else if (presses.a) {
-        activateSlot(this.selected);
+        this.activateCitySlot(items, this.selected, input.presenting);
       }
     }
 
@@ -461,25 +519,9 @@ export class OverlayController {
         this.deps.isInSanctuary(),
       );
     } else if (this.mode === 'settings' && activeCity) {
-      const rows =
-        cachedSettingsRows && !settingsRowsDirty && modeAtStart === 'settings'
-          ? cachedSettingsRows
-          : this.buildCurrentSettingsRows(activeCity);
-      this.deps.card.showSettings(rows, this.selected, pointer);
+      this.deps.card.showSettings(this.getSettingsRows(activeCity), this.selected, pointer);
     } else if (this.mode === 'cities' && activeCity) {
-      const items =
-        cachedCityItems && modeAtStart === 'cities'
-          ? cachedCityItems
-          : buildCityPickerItems(this.deps.getPlayableCities(), this.deps.getSave(), activeCity.id);
-      const finishes = this.deps.getMolarFinishes(this.deps.getSave());
-      const earned = finishes.filter((f) => f !== 'empty').length;
-      const pristine = finishes.filter((f) => f === 'pristine').length;
-      const summary =
-        earned > 0
-          ? pristine > 0
-            ? `5 Campaign Cities + Pulp Rescue  •  Starlight Sparkle: ${earned}/5 Cusps (${pristine} Pristine)`
-            : `5 Campaign Cities + Pulp Rescue  •  Starlight Sparkle: ${earned}/5 Cusps`
-          : 'All 5 Campaign Cities + Emergency Pulp Rescue';
+      const { items, summary } = this.getCityPickerState(activeCity);
       this.deps.card.showCities(items, summary, this.selected, pointer);
     }
   }
