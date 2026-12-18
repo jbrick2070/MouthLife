@@ -67,7 +67,7 @@ struct FinaleLens {
     let w: Double
     let h: Double
 
-    init(_ shot: Finale3D.CameraShot, width: Double, height: Double) {
+    init(_ shot: Finale3D.CameraShot, width: Double, height: Double, framing: FinaleFraming.Adjust = .none) {
         w = max(1, width)
         h = max(1, height)
         // Keep the 16:9 horizontal framing on tall screens by opening the vertical angle.
@@ -78,17 +78,27 @@ struct FinaleLens {
         let hTan = tan(shot.fov * Double.pi / 360) * (16.0 / 9.0) * coverage
         var wanted = shot.fov
         if aspect < 16.0 / 9.0 { wanted = max(shot.fov, 2 * atan(min(2.4, hTan / aspect)) * 180 / Double.pi) }
-        vFovDegrees = min(FinaleLens.maxVFov, wanted)
-        tanHalf = tan(vFovDegrees * Double.pi / 360)
+        let opened = min(FinaleLens.maxVFov, wanted)
+        let openedTan = tan(opened * Double.pi / 360)
         // past the widest angle, step back along the view instead, keeping the same width in shot
-        let back = tan(wanted * Double.pi / 360) / tanHalf
+        let back = tan(wanted * Double.pi / 360) / openedTan
         pos = shot.target + (shot.pos - shot.target) * back
+        // the Apple edition's tighter framing for tall and very wide screens (FinaleFraming)
+        tanHalf = openedTan / max(0.2, framing.zoom)
+        vFovDegrees = 2 * atan(tanHalf) * 180 / Double.pi
         // On a tall screen the opened angle shows mostly empty water; aim a little higher so the
         // sky (where the fireworks are) takes the space instead.
         var aim = shot.target
         if aspect < 1 {
-            let extra = (vFovDegrees - shot.fov) * 0.2 * Double.pi / 180
+            let extra = (opened - shot.fov) * 0.2 * Double.pi / 180
             aim.y += simd_length(shot.target - pos) * tan(extra)
+        }
+        if framing.lift != 0 {
+            // move the picture up by `lift` of the screen's height: aim that much lower at the target's distance
+            let f0 = simd_normalize(aim - pos)
+            let r0 = simd_normalize(simd_cross(f0, SIMD3<Double>(0, 1, 0)))
+            let u0 = simd_cross(r0, f0)
+            aim -= u0 * (simd_length(aim - pos) * 2 * tanHalf * framing.lift)
         }
         target = aim
         forward = simd_normalize(aim - pos)
@@ -261,6 +271,40 @@ private func meshGeometry(_ m: Finale3D.MeshData) -> SCNGeometry? {
 }
 
 /// Edges used by only one triangle of a piece: its outline, which gets a side wall.
+/// A city's emblem as evenly spaced points along its outline, scaled to fit -1...1 (for the
+/// fireworks that bloom into the emblem's shape).
+enum FinaleEmblemOutline {
+    nonisolated(unsafe) private static var cache: [Int: [SIMD2<Double>]] = [:]
+    private static let lock = NSLock()
+
+    static func points(_ index: Int, art: CityArt, count: Int = 90) -> [SIMD2<Double>] {
+        lock.lock()
+        defer { lock.unlock() }
+        if let p = cache[index] { return p }
+        // the outline of all the pieces together: seams between pieces cancel out
+        let edges = boundaryEdges(art.emblem.flatMap { $0.triangles })
+        let total = edges.reduce(0) { $0 + hypot($1.2 - $1.0, $1.3 - $1.1) }
+        var out: [SIMD2<Double>] = []
+        if total > 0 {
+            let step = total / Double(count)
+            var carry = step / 2
+            for (x1, y1, x2, y2) in edges {
+                let len = hypot(x2 - x1, y2 - y1)
+                var d = carry
+                while d < len {
+                    out.append(SIMD2(x1 + (x2 - x1) * d / len, y1 + (y2 - y1) * d / len))
+                    d += step
+                }
+                carry = d - len
+            }
+        }
+        let reach = max(1e-6, out.reduce(0) { max($0, abs($1.x), abs($1.y)) })
+        let scaled = out.map { $0 / reach }
+        cache[index] = scaled
+        return scaled
+    }
+}
+
 private func boundaryEdges(_ tris: [Double]) -> [(Double, Double, Double, Double)] {
     func key(_ x: Double, _ y: Double) -> Int64 { Int64((x * 1e4).rounded()) &* 1_000_003 &+ Int64((y * 1e4).rounded()) }
     var count: [String: (n: Int, e: (Double, Double, Double, Double))] = [:]
@@ -1081,8 +1125,14 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
 
     private let mountain = SCNNode()
     private let mountainMaterial = SCNMaterial()
+    /// The city's own things drifting through its ending, the mist and settled leaves at the mountain's foot.
+    private var drift: FinaleDrift?
+    /// A soft light behind the city's large sign, in its own colour.
+    private var signGlow: SCNNode?
     private var ledgeNodes: [SCNNode] = []
     private var ledgeCoins: [SCNNode?] = Array(repeating: nil, count: CityFinale.campaignPieces)
+    /// A faint coin on each ledge still to earn, so the climb reads at a glance which cities are done.
+    private var ledgeGhosts: [SCNNode?] = Array(repeating: nil, count: CityFinale.campaignPieces)
     private var pathMaterials: [SCNMaterial] = []
     private let ledgeLit = SCNMaterial()
     private let ledgeDim = SCNMaterial()
@@ -1138,7 +1188,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     func prepare(in view: SCNView, then: @escaping () -> Void) {
         // the scene as it stands, the materials the frame update swaps in later, and the stardust
         let swappedIn: [Any] = [ledgeLit, ledgeDim, cleanBody, pristineBody]
-        view.prepare([scene as Any] + swappedIn + modelPreparables + stardustPreparables) { _ in
+        view.prepare([scene as Any] + swappedIn + modelPreparables + (drift?.preparables ?? []) + stardustPreparables) { _ in
             DispatchQueue.main.async { then() }
         }
     }
@@ -1293,6 +1343,20 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         buildMolar()
         buildWormhole()
         buildMountain()
+        if request.kind != .ending {
+            let foot = Finale3D.stageWorld(0, Finale3D.mountainFootY, 0)
+            drift = FinaleDrift(
+                cityIndex: worldIndex, tier: request.qualityTier, reducedMotion: reducedMotion,
+                mountainFoot: SIMD3<Float>(Float(foot.x), Float(foot.y), Float(foot.z)),
+                mistTint: SIMD3<Float>(1.0, 0.52, 0.28)
+            )
+            if let drift { scene.rootNode.addChildNode(drift.root) }
+            let glow = glowNode(arts[worldIndex]?.emblem.first?.colorHex ?? CityFinale.Look.starlight, size: 1)
+            glow.isHidden = true
+            glow.renderingOrder = 6
+            scene.rootNode.addChildNode(glow)
+            signGlow = glow
+        }
         buildBulb()
         buildShowProps()
         // the ending's circling signs: their own colours with a still, cool glint, set once (they only
@@ -1358,6 +1422,15 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             c.isHidden = true
             ledgeCoins[i] = c
             mountain.addChildNode(c)
+        }
+        if request.kind != .ending {
+            for i in 0..<CityFinale.campaignPieces where i != worldIndex {
+                let g = coinNode(i, finish: .clean)
+                g.isHidden = true
+                g.opacity = 0.24
+                ledgeGhosts[i] = g
+                mountain.addChildNode(g)
+            }
         }
         if request.kind != .city {
             for i in 0..<CityFinale.campaignPieces {
@@ -2149,8 +2222,8 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         part.encode(queue)
     }
 
-    private func setCamera(_ shot: Finale3D.CameraShot, w: Double, h: Double) -> FinaleLens {
-        let lens = FinaleLens(shot, width: w, height: h)
+    private func setCamera(_ shot: Finale3D.CameraShot, w: Double, h: Double, framing: FinaleFraming.Adjust = .none) -> FinaleLens {
+        let lens = FinaleLens(shot, width: w, height: h, framing: framing)
         camera.fieldOfView = CGFloat(lens.vFovDegrees)
         cameraNode.simdPosition = SIMD3<Float>(Float(lens.pos.x), Float(lens.pos.y), Float(lens.pos.z))
         cameraNode.simdLook(at: SIMD3<Float>(Float(lens.target.x), Float(lens.target.y), Float(lens.target.z)), up: SIMD3<Float>(0, 1, 0), localFront: SIMD3<Float>(0, 0, -1))
@@ -2272,6 +2345,8 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         for n in orbitNodes { n.isHidden = true }
         for n in fractalNodes { n.isHidden = true }
         for n in wormholeNodes { n.isHidden = true }
+        drift?.root.isHidden = true
+        signGlow?.isHidden = true
     }
 
     /// The molar and its seated pieces with their schools of stardust (children of the molar, so they
@@ -2340,10 +2415,22 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             mountainMaterial.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "probeLocal")
         }
         func earned(_ i: Int) -> Bool { i == worldIndex ? t >= CityFinale.climbHop : finish(i) != .empty }
+        // on a tall screen the ledges and their coins read larger (the climb is framed tighter there too)
+        let ledgeBoost = Float(1 + 0.5 * FinaleFraming.tallness((lastLens?.w ?? 1) / max(1, lastLens?.h ?? 1)))
         for (i, node) in ledgeNodes.enumerated() {
             let on = earned(i)
             let ledgeMat = on ? ledgeLit : ledgeDim
             if node.geometry?.firstMaterial !== ledgeMat { node.geometry?.materials = [ledgeMat] }
+            node.simdScale = SIMD3<Float>(ledgeBoost, 1, ledgeBoost)
+            if let ghost = ledgeGhosts[i] {
+                ghost.isHidden = on
+                if !on {
+                    let p = Finale3D.ledge(i)
+                    let side: Double = p.x < 0 ? -1 : 1
+                    ghost.simdPosition = SIMD3<Float>(Float(p.x + side * 0.17), Float(p.y + 0.02), Float(p.z + 0.02))
+                    ghost.simdScale = SIMD3<Float>(repeating: 0.072 * ledgeBoost)
+                }
+            }
             if on && ledgeCoins[i] == nil {
                 let c = coinNode(i, finish: finish(i) == .empty ? .clean : finish(i))
                 ledgeCoins[i] = c
@@ -2355,7 +2442,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
                 let side: Double = p.x < 0 ? -1 : 1
                 let pop = i == worldIndex && !reducedMotion ? min(1, max(0, (t - CityFinale.climbHop) / 0.35)) : 1
                 coin.simdPosition = SIMD3<Float>(Float(p.x + side * 0.17), Float(p.y + 0.02), Float(p.z + 0.02))
-                coin.simdScale = SIMD3<Float>(repeating: Float(0.072 * (0.4 + 0.6 * pop)))
+                coin.simdScale = SIMD3<Float>(repeating: Float(0.072 * (0.4 + 0.6 * pop)) * ledgeBoost)
                 coin.simdEulerAngles = SIMD3<Float>(0, reducedMotion ? 0 : Float(t * 0.8 + Double(i)), 0)
             }
         }
@@ -2446,8 +2533,8 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         probeRig?.innerEmitterRingNode.simdEulerAngles = SIMD3<Float>(-spin * 1.35, 0, 0)
     }
 
-    private func placeFractal(_ index: Int, t: Double) {
-        let list = Finale3D.emblemFractal(index, t, reducedMotion: reducedMotion)
+    private func placeFractal(_ index: Int, t: Double, only: [Finale3D.EmblemInstance]? = nil) {
+        let list = only ?? Finale3D.emblemFractal(index, t, reducedMotion: reducedMotion)
         if fractalFor != index {
             fractalFor = index
             for (k, n) in fractalNodes.enumerated() {
@@ -2512,14 +2599,29 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private func renderCity(_ t: Double, w: Double, h: Double) {
         guard let relief = showOnly(worldIndex), let art = arts[worldIndex] else { return }
         hideStage()
-        lastLens = setCamera(Finale3D.finaleCamera(t, reducedMotion: reducedMotion), w: w, h: h)
+        lastLens = setCamera(Finale3D.finaleCamera(t, reducedMotion: reducedMotion), w: w, h: h, framing: FinaleFraming.city(t: t, aspect: w / max(1, h), reducedMotion: reducedMotion))
         let dim = 1 - 0.35 * CityFinale.smooth01((t - 14.0) / 1.0)
         let flash = computeBurstFlash(art.finale, showT: t - CityFinale.blazeEnd, dim: dim)
         updateRelief(relief, t: t, override: -1, motionAll: nil, burstA: flash.0, burstB: flash.1)
-        let aurora = CityFinale.smooth01((t - CityFinale.waveEnd) / 1.2) * (t < CityFinale.showEnd ? 1 : 0.55)
+        // The aurora belongs over Toronto and Orbit Aurora only; there it is brighter and rises again behind
+        // the summit for the climb. Over New Orleans, Tokyo and Accra it was faint blobs against the sunset.
+        let auroraHere = FinaleFraming.hasAurora(worldIndex)
+        let climbGlow = 0.45 * CityFinale.smooth01((t - CityFinale.molarEnd) / 1.0)
+        let aurora = auroraHere ? (CityFinale.smooth01((t - CityFinale.waveEnd) / 1.2) * (t < CityFinale.showEnd ? 1.3 : 0.7) + climbGlow) : 0
         setSky(worldIndex, aurora: reducedMotion ? aurora * 0.6 : aurora, t: t, override: -1)
         placeShowProps(art, showT: t - CityFinale.blazeEnd)
-        placeFractal(worldIndex, t: t)
+        // the city's sign: its emblem alone and large (the shared fractal of copies read as a blocky column)
+        let aspect = w / max(1, h)
+        let sign = Finale3D.signEmblem(t, reducedMotion: reducedMotion, boost: FinaleFraming.signBoost(aspect))
+        placeFractal(worldIndex, t: t, only: sign.map { [$0] } ?? [])
+        if let glow = signGlow {
+            glow.isHidden = sign == nil
+            if let e = sign {
+                glow.simdPosition = SIMD3<Float>(Float(e.x), Float(e.y), Float(e.z - 0.5))
+                glow.simdScale = SIMD3<Float>(repeating: Float(e.scale * 2.6))
+                glow.opacity = CGFloat(e.alpha * 0.5)
+            }
+        }
 
         let finishHere = finish(worldIndex) == .empty ? .clean : finish(worldIndex)
         let piece = CityFinale.piece(t, slotIndex: worldIndex, reducedMotion: reducedMotion)
@@ -2531,12 +2633,13 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             coinRoot.isHidden = false
             let p = Finale3D.stageWorld(piece.x, piece.y, 0.8)
             coinRoot.simdPosition = SIMD3<Float>(Float(p.x), Float(p.y), Float(p.z))
-            coinRoot.simdScale = SIMD3<Float>(repeating: Float(CityFinale.pieceRadius * piece.scale * Finale3D.stageUnit))
+            let coinBoost = FinaleFraming.coinBoost(aspect)
+            coinRoot.simdScale = SIMD3<Float>(repeating: Float(CityFinale.pieceRadius * piece.scale * Finale3D.stageUnit * coinBoost))
             coinRoot.opacity = CGFloat(piece.alpha)
             coinRoot.simdEulerAngles = SIMD3<Float>(0, Float(piece.spin), 0)
             coinGlow.isHidden = false
             coinGlow.simdPosition = SIMD3<Float>(Float(p.x), Float(p.y), Float(p.z - 0.3))
-            coinGlow.simdScale = SIMD3<Float>(repeating: Float(CityFinale.pieceRadius * Finale3D.stageUnit * 5 * piece.glow))
+            coinGlow.simdScale = SIMD3<Float>(repeating: Float(CityFinale.pieceRadius * Finale3D.stageUnit * 5 * piece.glow * (1 + (coinBoost - 1) * 0.4)))
             let glow = CityFinale.finishGlow(finishHere)
             coinGlow.opacity = CGFloat(piece.alpha * glow.peak)
             if !coinGlowTinted {
@@ -2548,18 +2651,19 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
                 // its school puffs out as the probe takes it, and swims round it in the piece's own units
                 let puff = CityFinale.stardustPuff(t - CityFinale.meet, reducedMotion: reducedMotion)
                 school.node.simdPosition = SIMD3<Float>(Float(p.x), Float(p.y), Float(p.z))
-                school.node.simdScale = SIMD3<Float>(repeating: Float(CityFinale.pieceRadius * piece.scale * Finale3D.stageUnit / (CityFinale.Molar.cuspRadius * 0.88)))
+                school.node.simdScale = SIMD3<Float>(repeating: Float(CityFinale.pieceRadius * piece.scale * Finale3D.stageUnit * coinBoost / (CityFinale.Molar.cuspRadius * 0.88)))
                 school.set(time: t, spread: puff.spread, opacity: gpuOn ? 0 : puff.alpha * piece.alpha)
             }
             if t >= CityFinale.meet && t < CityFinale.prizeEnd && !reducedMotion {
                 rays.isHidden = false
                 rays.simdPosition = SIMD3<Float>(Float(p.x), Float(p.y), Float(p.z - 0.5))
-                rays.simdScale = SIMD3<Float>(repeating: Float(CityFinale.pieceRadius * Finale3D.stageUnit * 3.4))
+                rays.simdScale = SIMD3<Float>(repeating: Float(CityFinale.pieceRadius * Finale3D.stageUnit * 3.4 * coinBoost))
                 rays.simdEulerAngles = SIMD3<Float>(0, 0, Float(t * 0.6))
             }
         }
 
         let dy = placeMountain(t)
+        drift?.update(t: t, mountainAlpha: CityFinale.mountain(t, reducedMotion: reducedMotion).alpha)
         let m = CityFinale.molar(t, reducedMotion: reducedMotion)
         let slotShine = CityFinale.slotShine(t)
         cleanBody.setValue(NSValue(scnVector4: SCNVector4(Float(slotShine), -3, 0, 0)), forKey: "molarFx")
@@ -2827,12 +2931,46 @@ extension FinalePainter {
         }
     }
 
+    /// A shell that blooms into the city's emblem: its sparks fly out to points along the emblem's
+    /// outline, hold the shape, twinkle and droop, then fade. `still` (Reduce Motion): the shape fades
+    /// in fully formed and out again, with no flight, twinkle or droop.
+    private func paintShapedBurst(_ ctx: inout GraphicsContext, lens: FinaleLens, outline: [SIMD2<Double>], center: SIMD3<Double>, radius: Double, age: Double, colors: (SIMD3<Double>, SIMD3<Double>), size: Double, dim: Double, still: Bool) {
+        let life = FinaleShapedBursts.life
+        guard age >= 0, age < life else { return }
+        let fade: Double
+        let fly: Double
+        let lag: Double
+        let droop: Double
+        if still {
+            fade = sin(Double.pi * age / life)
+            fly = 1
+            lag = 1
+            droop = 0
+        } else {
+            if age < 0.28, let s = lens.project(center) {
+                let core = 0.5 * dim * CityFinale.smooth01(age / 0.025) * exp(-age / 0.08)
+                paintGlow(&ctx, x: s.x, y: s.y, radius: lens.pixels(radius * 0.9, depth: s.depth), color: finaleColor(colors.0 + (colors.1 - colors.0) * 0.4), alpha: core)
+            }
+            fade = 1 - CityFinale.smooth01((age - 1.3) / 1.0)
+            fly = 1 - pow(1 - min(1, age / 0.42), 3)
+            lag = 1 - pow(1 - min(1, max(0, age - 0.07) / 0.42), 3)
+            droop = 0.3 * pow(max(0, age - 0.5), 2)
+        }
+        for (i, o) in outline.enumerated() {
+            let twinkle = still ? 1 : 0.72 + 0.28 * sin(age * 12 + Double(i) * 2.4)
+            let head = SIMD3(center.x + o.x * radius * fly, center.y + o.y * radius * fly - droop, center.z)
+            let tail = SIMD3(center.x + o.x * radius * lag, center.y + o.y * radius * lag - droop * 0.8, center.z)
+            let color = i % 4 == 0 ? colors.1 : colors.0
+            sparkStroke(&ctx, lens: lens, head: head, tail: tail, color: finaleColor(color), size: size, alpha: fade * twinkle * dim)
+        }
+    }
+
     /// Reduce Motion: no rocket climbs; a still light swells and fades where the shell would burst.
-    private func stillBurstLight(_ ctx: inout GraphicsContext, lens: FinaleLens, burst: FinaleBurst, center: SIMD3<Double>, showT: Double, show: FinaleShow, dim: Double) {
+    private func stillBurstLight(_ ctx: inout GraphicsContext, lens: FinaleLens, burst: FinaleBurst, center: SIMD3<Double>, showT: Double, show: FinaleShow, dim: Double, scale: Double = 1) {
         let delay = show == .meteors ? 0.0 : 0.9
         let still = (showT - burst.t - delay) / 1.6
         guard still >= 0, still < 1, let s = lens.project(center) else { return }
-        paintGlow(&ctx, x: s.x, y: s.y, radius: lens.pixels(2.6, depth: s.depth), color: finaleColor(finaleRGB(burst.colorHex)), alpha: 0.7 * dim * sin(Double.pi * still))
+        paintGlow(&ctx, x: s.x, y: s.y, radius: lens.pixels(2.6 * scale, depth: s.depth), color: finaleColor(finaleRGB(burst.colorHex)), alpha: 0.7 * dim * sin(Double.pi * still))
     }
 
     /// Station Aurora's shooting stars, each a fading line from its head back along its tail.
@@ -2854,35 +2992,53 @@ extension FinalePainter {
     private func drawCity3DOverlay(_ ctx: inout GraphicsContext, t: Double) {
         guard let city else { return }
         let plan = city.plan
-        let lens = FinaleLens(Finale3D.finaleCamera(t, reducedMotion: rm), width: w, height: h)
+        let lens = FinaleLens(Finale3D.finaleCamera(t, reducedMotion: rm), width: w, height: h, framing: FinaleFraming.city(t: t, aspect: w / max(1, h), reducedMotion: rm))
         var glow = ctx
         glow.blendMode = .plusLighter
         let showT = t - CityFinale.blazeEnd
         let dim = 1 - 0.35 * CityFinale.smooth01((t - 14.0) / 1.0)
+        // on a tall screen the bursts are larger and higher, in the sky the city leaves empty (FinaleFraming)
+        let aspect = w / max(1, h)
+        let tall = FinaleFraming.tallness(aspect)
+        // every third shell blooms into the city's emblem, in its colour
+        let outline = FinaleEmblemOutline.points(request.worldIndex, art: city.art)
+        let emblemColor = finaleRGB(city.art.emblem.first?.colorHex ?? CityFinale.Look.starlight)
         if showT >= 0 {
             for (b, burst) in plan.bursts.enumerated() {
-                let center = Finale3D.burstWorld(burst, b)
+                let shared = Finale3D.burstWorld(burst, b)
+                let placed = FinaleFraming.burst(shared, aspect: aspect)
+                let center = placed.center
                 if rm {
-                    stillBurstLight(&glow, lens: lens, burst: burst, center: center, showT: showT, show: plan.show, dim: dim)
+                    if FinaleShapedBursts.isShaped(b), !outline.isEmpty {
+                        // under Reduce Motion the shape fades in fully formed and out again
+                        paintShapedBurst(&glow, lens: lens, outline: outline, center: SIMD3(center.x * 0.5, center.y, center.z), radius: 2.1 * placed.scale, age: showT - burst.t - CityFinale.burstDelay(plan.show), colors: (emblemColor, finaleRGB(burst.color2Hex)), size: 0.15 * (1 + 0.35 * tall), dim: dim, still: true)
+                    } else {
+                        stillBurstLight(&glow, lens: lens, burst: burst, center: center, showT: showT, show: plan.show, dim: dim, scale: placed.scale)
+                    }
                     continue
                 }
                 if let r = CityFinale.rocket(burst, showT: showT, show: plan.show) {
-                    let p = Finale3D.skylineWorld(r.x, r.y, 0)
-                    let tail = Finale3D.skylineWorld(r.x, max(0, r.y - 1.35), 0)
+                    let ground = Finale3D.skylineWorld(burst.x, 0, 0).y
+                    let p = FinaleFraming.rocket(Finale3D.skylineWorld(r.x, r.y, 0), ground: ground, center: shared, aspect: aspect)
+                    let tail = FinaleFraming.rocket(Finale3D.skylineWorld(r.x, max(0, r.y - 1.35), 0), ground: ground, center: shared, aspect: aspect)
                     let head = SIMD3(p.x, p.y, center.z)
-                    sparkStroke(&glow, lens: lens, head: head, tail: SIMD3(tail.x, tail.y, center.z), color: Color(red: 1, green: 0.95, blue: 0.78), size: 0.14, alpha: 0.95 * dim)
+                    sparkStroke(&glow, lens: lens, head: head, tail: SIMD3(tail.x, tail.y, center.z), color: Color(red: 1, green: 0.95, blue: 0.78), size: 0.14 * (1 + 0.3 * tall), alpha: 0.95 * dim)
                     if let s = lens.project(head) {
                         paintGlow(&glow, x: s.x, y: s.y, radius: lens.pixels(0.75, depth: s.depth), color: Color(red: 1, green: 0.95, blue: 0.78), alpha: 0.9 * dim)
                     }
                 }
                 if !rm {
-                    paintBurst3D(&glow, lens: lens, burst: burst, index: b, showT: showT, show: plan.show, center: center, scale: 1, size: (0.16, 0.11), dim: dim)
+                    if FinaleShapedBursts.isShaped(b), !outline.isEmpty {
+                        paintShapedBurst(&glow, lens: lens, outline: outline, center: SIMD3(center.x * 0.5, center.y, center.z), radius: 2.1 * placed.scale, age: showT - burst.t - CityFinale.burstDelay(plan.show), colors: (emblemColor, finaleRGB(burst.color2Hex)), size: 0.15 * (1 + 0.35 * tall), dim: dim, still: false)
+                    } else {
+                        paintBurst3D(&glow, lens: lens, burst: burst, index: b, showT: showT, show: plan.show, center: center, scale: placed.scale, size: (0.16 * (1 + 0.35 * tall), 0.11 * (1 + 0.35 * tall)), dim: dim)
+                    }
                 }
             }
             if plan.show == .meteors && !rm {
                 for m in CityFinale.meteors(showT) {
-                    let a = Finale3D.skylineWorld(m.x, m.y, 0)
-                    let b = Finale3D.skylineWorld(m.tailX, m.tailY, 0)
+                    let a = FinaleFraming.burst(Finale3D.skylineWorld(m.x, m.y, 0), aspect: aspect).center
+                    let b = FinaleFraming.burst(Finale3D.skylineWorld(m.tailX, m.tailY, 0), aspect: aspect).center
                     guard let pa = lens.project(SIMD3(a.x, a.y, a.z - 4)), let pb = lens.project(SIMD3(b.x, b.y, b.z - 4)) else { continue }
                     var line = Path()
                     line.move(to: CGPoint(x: pa.x, y: pa.y))
@@ -2890,7 +3046,7 @@ extension FinalePainter {
                     glow.stroke(line, with: .linearGradient(
                         Gradient(colors: [Color.white.opacity(m.alpha), Color.white.opacity(0)]),
                         startPoint: CGPoint(x: pa.x, y: pa.y), endPoint: CGPoint(x: pb.x, y: pb.y)
-                    ), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    ), style: StrokeStyle(lineWidth: 2 + 1.5 * tall, lineCap: .round))
                 }
             }
         }
@@ -2932,6 +3088,19 @@ extension FinalePainter {
             }
             paintTouchdown(at: CityFinale.climbHop, ledgeIdx: request.worldIndex)
             if atTop { paintTouchdown(at: CityFinale.summitHop, ledgeIdx: CityFinale.campaignPieces) }
+        }
+        // where there is no aurora, the city's shape goes off once behind the summit as the probe lands
+        // (not under Reduce Motion: its still climb shot is framed tight on the mountain, with no sky
+        // over the summit to hold it)
+        if !FinaleFraming.hasAurora(request.worldIndex), !rm, !outline.isEmpty {
+            let m = CityFinale.mountain(t, reducedMotion: rm)
+            if m.alpha > 0.01 {
+                let l = Finale3D.ledge(CityFinale.campaignPieces)
+                let top = Finale3D.stageWorld(l.x, l.y + m.dy, l.z * Finale3D.stageUnit)
+                // high over the summit, clear of the prize tooth, under the top of the screen
+                let center = SIMD3(top.x, top.y + 4.2, top.z - 6)
+                paintShapedBurst(&glow, lens: lens, outline: outline, center: center, radius: 1.9, age: t - CityFinale.climbHop, colors: (emblemColor, SIMD3(1, 0.97, 0.9)), size: 0.11, dim: m.alpha, still: false)
+            }
         }
         // the climb ends at the stars: a few twinkling round the summit, just behind the peak (still
         // under Reduce Motion), as the web's placeMountain draws them

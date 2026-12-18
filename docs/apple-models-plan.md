@@ -555,3 +555,36 @@ goes to the console (`xcrun devicectl device process launch --console ... --fram
   `LATCH` with the show time when the stardust closes.
 
 **Not measured:** a medium-tier phone, an iPad, the Mac, a 20-minute heat run.
+
+## 12. Endings fill the frame (owner yes 2026-12-18, from Fable's review)
+
+The owner: the victory screen "should be full frame", "still too much blank space at the top", "the mountain
+still has a lot of space", "the bottom looks a little bland under the mountain", and it must have "that Toronto
+feel, not just some weird blocks". Fable (Fable 5.2) reviewed the endings on an iPhone 17 Pro simulator and
+proposed the changes; the owner said "yes do all of that". None of them changes a number the web edition shares
+(`Finale3D.checksum`, the camera keys, the timeline): the Apple-only pieces live in
+`Sources/MouthLifeCore/Config/FinaleFraming.swift` and `MouthLifeApp/Render/FinaleDrift.swift`.
+
+- **Framing** (`FinaleFraming.city`): upright, the climb is 1.25x tighter and lifted so the summit sits about a
+  fifth of the way down; the ring of teeth 1.45x (upright), 1.7x (phone sideways), 1.45x (other sideways). A phone
+  held sideways lifts the emblem and prize by a tenth of the screen. Eases over 0.8 s; cuts under Reduce Motion.
+  The 3D lens and the 2D sparks take the same framing.
+- **Fireworks upright**: twice the size, drawn in towards the middle and 11 units higher. Every third shell blooms
+  into the city's emblem (sparks fly to points along its outline, hold, twinkle, droop, fade; fades in fully
+  formed under Reduce Motion). Over New Orleans, Tokyo and Accra one emblem burst goes off behind the summit as
+  the probe lands (24 s), left out under Reduce Motion (its still climb shot has no sky over the summit).
+- **The sign** at 14-16 s: the city's emblem alone, 1.8x upright with a soft glow behind it, folding into the
+  coin as before (the shared fractal of copies read as a blocky column). The prize coin is 1.6x upright.
+- **Aurora** only over Toronto and Orbit Aurora, brighter, and rising again behind the summit for the climb.
+- **Climb**: ledges and coins 1.5x upright; a faint coin on each ledge still to earn.
+- **Drift** (`FinaleDrift`, not on the low tier): the city's own things falling through its sky from 2.5 s
+  (Toronto maple leaves, New Orleans beads and doubloons, Tokyo cherry blossom, Accra kente), down the sides and
+  behind the mountain during the climb, gone before the ring; about 20 settled on the water at the mountain's foot
+  in a band of low mist with the mountain's teal light on the water. Orbit Aurora has no drift; its mist is blue.
+  SceneKit particles; under Reduce Motion the same number lie still (one mesh), shown and hidden at the show's cuts.
+  The art (`MouthLifeApp/AppleModels/drift/<city>.png`, a 4 x 2 atlas of 256-px cells each, 2.7 MB in all) was
+  generated with Gemini through agy (gemini-4-neon-high), keyed to straight alpha with the colour bled into the
+  clear pixels, and checked by eye: no text, logos or four-point sparkles. Tokyo's loose petals are drawn at 62% of
+  the blossoms' size.
+- **Measured** on the owner's iPhone 16 Pro (Release, test flag, `--frame-log`), all five endings: 60 fps in every
+  10 s window, no stardust cut-off, no frame update over 6 ms. Late frames only at 1.2 s and 30.1-30.3 s, as before.
