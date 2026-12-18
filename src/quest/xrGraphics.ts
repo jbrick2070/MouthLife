@@ -18,12 +18,34 @@ export interface QuestGraphics {
   /** Fixed foveation, 0 (none) to 1 (high); 1 is the Quest default for this app. */
   foveation: number;
   /** The XR framebuffer's scale against the headset's recommended size. */
-  framebufferScale: FramebufferScale;
+  framebufferScale: number;
   /** The cab's shader detail, 0-2 (`uDetail`). */
   detail: 0 | 1 | 2;
 }
 
 export const DEFAULT_GRAPHICS: Readonly<QuestGraphics> = { foveation: 1, framebufferScale: 1, detail: 1 };
+
+/**
+ * Resolves `QuestGraphics` for a C4 Quality tier (`standard` = `TUNING.standardScale` + detail 1;
+ * `high` = `TUNING.highScale` + detail 2) while leaving `DEFAULT_GRAPHICS` unchanged.
+ */
+export function graphicsForQuality(
+  quality: 'standard' | 'high',
+  foveation = DEFAULT_GRAPHICS.foveation,
+): QuestGraphics {
+  if (quality === 'high') {
+    return {
+      foveation,
+      framebufferScale: TUNING.highScale.value,
+      detail: 2,
+    };
+  }
+  return {
+    foveation,
+    framebufferScale: TUNING.standardScale.value,
+    detail: 1,
+  };
+}
 
 /** The part of three.js's WebXRManager a session start uses. */
 export interface XrSessionStarter {
@@ -43,8 +65,8 @@ export async function beginXrSession(xr: XrSessionStarter, session: XRSession, g
 }
 
 /** The next framebuffer scale in the list (the keyboard preview cycles them). */
-export function nextFramebufferScale(s: FramebufferScale): FramebufferScale {
-  const i = FRAMEBUFFER_SCALES.indexOf(s);
+export function nextFramebufferScale(s: number): FramebufferScale {
+  const i = FRAMEBUFFER_SCALES.indexOf(s as FramebufferScale);
   return FRAMEBUFFER_SCALES[(i + 1) % FRAMEBUFFER_SCALES.length];
 }
 

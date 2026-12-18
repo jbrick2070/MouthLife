@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { COACH_LANGUAGES } from '../src/config/brushCoach';
 import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
+import type { FinaleViewMode, QuestComfortPrefs } from '../src/quest/comfortPrefs';
 import {
   COMFORT_PREFS_SUBKEY,
   DEFAULT_COMFORT_PREFS,
@@ -9,7 +10,6 @@ import {
   sanitizeComfortPrefs,
   SEAT_HEIGHT_MAX_M,
   SEAT_HEIGHT_MIN_M,
-  type QuestComfortPrefs,
 } from '../src/quest/comfortPrefs';
 import { OverlayController } from '../src/quest/panel/overlayController';
 import {
@@ -18,6 +18,7 @@ import {
   buildSettingsRows,
   isSettingsRowWired,
   SETTINGS_GROUP_DEFINITIONS,
+  SETTINGS_TABS,
   type SettingsRowId,
 } from '../src/quest/panel/victoryModel';
 import { memoryStorage, QUEST_KEY_PREFIX } from '../src/quest/save';
@@ -125,39 +126,52 @@ describe('B4: QuestComfortPrefs old saves, junk values, and round-trip persisten
 });
 
 describe('B4: Grouped Settings rows, unwired filtering, and isolated single-field updates', () => {
-  it('organizes settings into groups and hides unwired rows until their tasks wire them', () => {
+  it('organizes settings into 4 tabs (<= 6 rows per tab) and hides unwired rows until their tasks wire them', () => {
     const visibleGroups = buildSettingsGroups({
       comfort: DEFAULT_COMFORT_PREFS,
       muted: false,
       currentCityLabel: 'Toronto',
       stageLookLabel: 'Classic',
     });
-    expect(visibleGroups.length).toBeGreaterThanOrEqual(4);
+    expect(visibleGroups.map((g) => g.id)).toEqual([...SETTINGS_TABS]);
+    for (const g of visibleGroups) {
+      expect(g.rows.length).toBeLessThanOrEqual(6);
+    }
 
     const shownRows = buildSettingsRows(DEFAULT_COMFORT_PREFS, false, 'Toronto', 'Classic');
     const shownIds = shownRows.map((r) => r.id);
-    expect(shownIds).toEqual(['cities', 'look', 'turn', 'speed', 'sound', 'haptics', 'resume']);
-
-    const unwiredIds: SettingsRowId[] = [
+    expect(shownIds).toEqual([
+      'fullSpeed',
+      'speed',
+      'quality',
+      'look',
+      'turn',
       'vignette',
       'glass',
-      'seatHeight',
-      'mono',
-      'hand',
-      'oneHanded',
-      'fullSpeed',
+      'ending',
+      'musicVolume',
+      'sfxVolume',
+      'sound',
+      'haptics',
       'textSize',
       'highContrast',
-      'captions',
       'language',
-      'quality',
+    ]);
+
+    const unwiredIds: SettingsRowId[] = [
+      'hand',
+      'oneHanded',
+      'seatHeight',
+      'resetSeat',
+      'mono',
+      'captions',
     ];
     for (const id of unwiredIds) {
       expect(isSettingsRowWired(id)).toBe(false);
       expect(shownIds).not.toContain(id);
     }
 
-    // All 19 rows exist in the grouped table when includeUnwired is requested for inspection.
+    // All 21 rows across the 4 tabs exist when includeUnwired is requested, with <= 6 rows per tab.
     const allGroups = buildSettingsGroups({
       comfort: DEFAULT_COMFORT_PREFS,
       muted: false,
@@ -165,119 +179,182 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
       stageLookLabel: 'Classic',
       includeUnwired: true,
     });
+    expect(allGroups.map((g) => g.id)).toEqual([...SETTINGS_TABS]);
+    for (const g of allGroups) {
+      expect(g.rows.length).toBeLessThanOrEqual(6);
+    }
     const allIds = allGroups.flatMap((g) => g.rows.map((r) => r.id));
     for (const id of [...shownIds, ...unwiredIds]) {
       expect(allIds).toContain(id);
     }
   });
 
-  it('guarantees every shown row (via OverlayController and applySettingsRow) changes strictly its own field and no other', () => {
+  it('guarantees every shown row across all 4 tabs changes strictly its own field and no other', () => {
     const baseComfort: QuestComfortPrefs = { ...DEFAULT_COMFORT_PREFS };
-    const shownRows = buildSettingsRows(baseComfort, false, 'Toronto', 'Classic');
+    const visibleGroups = buildSettingsGroups({
+      comfort: baseComfort,
+      muted: false,
+      musicVolume: 0.35,
+      sfxVolume: 0.64,
+      finaleMode: 'ride',
+      currentCityLabel: 'Toronto',
+      stageLookLabel: 'Classic',
+    });
 
     const expectedFieldByRow: Record<
       string,
       | { target: 'comfort'; key: keyof QuestComfortPrefs }
       | { target: 'muted' }
+      | { target: 'musicVolume' }
+      | { target: 'sfxVolume' }
+      | { target: 'finaleMode' }
       | { target: 'look' }
-      | { target: 'nav'; mode: 'cities' | 'none' }
     > = {
-      cities: { target: 'nav', mode: 'cities' },
+      fullSpeed: { target: 'comfort', key: 'fullSpeed' },
+      speed: { target: 'comfort', key: 'speed' },
+      quality: { target: 'comfort', key: 'quality' },
       look: { target: 'look' },
       turn: { target: 'comfort', key: 'turnMode' },
-      speed: { target: 'comfort', key: 'speed' },
+      vignette: { target: 'comfort', key: 'vignette' },
+      glass: { target: 'comfort', key: 'glass' },
+      ending: { target: 'finaleMode' },
+      musicVolume: { target: 'musicVolume' },
+      sfxVolume: { target: 'sfxVolume' },
       sound: { target: 'muted' },
       haptics: { target: 'comfort', key: 'haptics' },
-      resume: { target: 'nav', mode: 'none' },
+      textSize: { target: 'comfort', key: 'textSize' },
+      highContrast: { target: 'comfort', key: 'highContrast' },
+      language: { target: 'comfort', key: 'language' },
     };
 
-    for (let idx = 0; idx < shownRows.length; idx++) {
-      const row = shownRows[idx];
-      let comfort: QuestComfortPrefs = { ...baseComfort };
-      let muted = false;
-      let look: StageLook = 'classic';
+    for (const group of visibleGroups) {
+      for (let idx = 0; idx < group.rows.length; idx++) {
+        const row = group.rows[idx];
+        let comfort: QuestComfortPrefs = { ...baseComfort };
+        let muted = false;
+        let musicVolume = 0.35;
+        let sfxVolume = 0.64;
+        let finaleMode: FinaleViewMode = 'ride';
+        let look: StageLook = 'classic';
 
-      const ctrl = new OverlayController({
-        card: {
-          hide: () => undefined,
-          hitTest: (r) => (r ? { u: 0.5, v: 0.5, buttonIndex: idx } : null),
-          showVictory: () => undefined,
-          showSettings: () => undefined,
-          showCities: () => undefined,
-        },
-        getPlayableCities: () => [{ id: 'world_1', label: 'Toronto' }],
-        getFallbackCityId: () => 'world_1',
-        getCurrentCity: () => ({ id: 'world_1', title: 'Toronto', museumMode: false }),
-        getComfortPrefs: () => comfort,
-        applyComfortPrefs: (next) => {
-          comfort = { ...next };
-        },
-        getStageLook: () => look,
-        toggleAndSaveStageLook: () => {
-          look = look === 'classic' ? 'museum' : 'classic';
-        },
-        isMuted: () => muted,
-        setMuted: (m) => {
-          muted = m;
-        },
-        getSave: () => createDefaultSave(1_700_000_000_000),
-        getMolarFinishes: () => ['empty', 'empty', 'empty', 'empty', 'empty'],
-        rebuildVictoryModel: () => null,
-        isInSanctuary: () => false,
-        attachOverlayToActiveView: () => undefined,
-        startCityTransition: () => true,
-        beginReplayFinale: () => false,
-        exitFinaleKeepVictory: () => false,
-        pressViewToggle: () => undefined,
-        holdInputNeutral: () => undefined,
-        pulseUiTap: () => undefined,
-        onStateChange: () => undefined,
-      });
+        const ctrl = new OverlayController({
+          card: {
+            hide: () => undefined,
+            hitTest: (r) => (r ? { u: 0.5, v: 0.5, buttonIndex: idx } : null),
+            showVictory: () => undefined,
+            showSettings: () => undefined,
+            showCities: () => undefined,
+          },
+          getPlayableCities: () => [{ id: 'world_1', label: 'Toronto' }],
+          getFallbackCityId: () => 'world_1',
+          getCurrentCity: () => ({ id: 'world_1', title: 'Toronto', museumMode: false }),
+          getComfortPrefs: () => comfort,
+          applyComfortPrefs: (next) => {
+            comfort = { ...next };
+          },
+          getStageLook: () => look,
+          toggleAndSaveStageLook: () => {
+            look = look === 'classic' ? 'museum' : 'classic';
+          },
+          isMuted: () => muted,
+          setMuted: (m) => {
+            muted = m;
+          },
+          getMusicVolume: () => musicVolume,
+          setMusicVolume: (v) => {
+            musicVolume = v;
+          },
+          getSfxVolume: () => sfxVolume,
+          setSfxVolume: (v) => {
+            sfxVolume = v;
+          },
+          getFinaleViewMode: () => finaleMode,
+          setFinaleViewMode: (mode) => {
+            finaleMode = mode;
+          },
+          getSave: () => createDefaultSave(1_700_000_000_000),
+          getMolarFinishes: () => ['empty', 'empty', 'empty', 'empty', 'empty'],
+          rebuildVictoryModel: () => null,
+          isInSanctuary: () => false,
+          attachOverlayToActiveView: () => undefined,
+          startCityTransition: () => true,
+          beginReplayFinale: () => false,
+          exitFinaleKeepVictory: () => false,
+          pressViewToggle: () => undefined,
+          holdInputNeutral: () => undefined,
+          pulseUiTap: () => undefined,
+          onStateChange: () => undefined,
+        });
 
-      ctrl.openSettings(0, false);
-      // Release baseline then trigger click on row `idx`.
-      const ray = { origin: { x: 0, y: 1.2, z: 0 }, direction: { x: 0, y: 0, z: -1 } };
-      ctrl.step({
-        dt: 0.05,
-        presenting: true,
-        away: false,
-        reducedMotion: false,
-        ray,
-        levels: { a: false, b: false, x: false, y: false, trigger: false, stickY: 0 },
-      });
-      ctrl.step({
-        dt: 0.05,
-        presenting: true,
-        away: false,
-        reducedMotion: false,
-        ray,
-        levels: { a: false, b: false, x: false, y: false, trigger: true, stickY: 0 },
-      });
+        ctrl.openSettings(0, false, 'none', group.id);
+        const ray = { origin: { x: 0, y: 1.2, z: 0 }, direction: { x: 0, y: 0, z: -1 } };
+        ctrl.step({
+          dt: 0.05,
+          presenting: true,
+          away: false,
+          reducedMotion: false,
+          ray,
+          levels: { a: false, b: false, x: false, y: false, trigger: false, stickY: 0 },
+        });
+        ctrl.step({
+          dt: 0.05,
+          presenting: true,
+          away: false,
+          reducedMotion: false,
+          ray,
+          levels: { a: false, b: false, x: false, y: false, trigger: true, stickY: 0 },
+        });
 
-      const spec = expectedFieldByRow[row.id];
-      expect(spec).toBeDefined();
+        const spec = expectedFieldByRow[row.id];
+        expect(spec).toBeDefined();
 
-      const comfortKeys = Object.keys(baseComfort) as Array<keyof QuestComfortPrefs>;
-      if (spec.target === 'comfort') {
-        expect(comfort[spec.key]).not.toBe(baseComfort[spec.key]);
-        for (const k of comfortKeys) {
-          if (k !== spec.key) expect(comfort[k]).toBe(baseComfort[k]);
+        const comfortKeys = Object.keys(baseComfort) as Array<keyof QuestComfortPrefs>;
+        if (spec.target === 'comfort') {
+          expect(comfort[spec.key]).not.toBe(baseComfort[spec.key]);
+          for (const k of comfortKeys) {
+            if (k !== spec.key) expect(comfort[k]).toBe(baseComfort[k]);
+          }
+          expect(muted).toBe(false);
+          expect(musicVolume).toBe(0.35);
+          expect(sfxVolume).toBe(0.64);
+          expect(finaleMode).toBe('ride');
+          expect(look).toBe('classic');
+        } else if (spec.target === 'muted') {
+          expect(muted).toBe(true);
+          expect(comfort).toEqual(baseComfort);
+          expect(musicVolume).toBe(0.35);
+          expect(sfxVolume).toBe(0.64);
+          expect(finaleMode).toBe('ride');
+          expect(look).toBe('classic');
+        } else if (spec.target === 'musicVolume') {
+          expect(musicVolume).not.toBe(0.35);
+          expect(sfxVolume).toBe(0.64);
+          expect(muted).toBe(false);
+          expect(comfort).toEqual(baseComfort);
+          expect(finaleMode).toBe('ride');
+          expect(look).toBe('classic');
+        } else if (spec.target === 'sfxVolume') {
+          expect(sfxVolume).not.toBe(0.64);
+          expect(musicVolume).toBe(0.35);
+          expect(muted).toBe(false);
+          expect(comfort).toEqual(baseComfort);
+          expect(finaleMode).toBe('ride');
+          expect(look).toBe('classic');
+        } else if (spec.target === 'finaleMode') {
+          expect(finaleMode).toBe('lookouts');
+          expect(comfort).toEqual(baseComfort);
+          expect(muted).toBe(false);
+          expect(musicVolume).toBe(0.35);
+          expect(sfxVolume).toBe(0.64);
+          expect(look).toBe('classic');
+        } else {
+          expect(look).toBe('museum');
+          expect(comfort).toEqual(baseComfort);
+          expect(muted).toBe(false);
+          expect(musicVolume).toBe(0.35);
+          expect(sfxVolume).toBe(0.64);
+          expect(finaleMode).toBe('ride');
         }
-        expect(muted).toBe(false);
-        expect(look).toBe('classic');
-      } else if (spec.target === 'muted') {
-        expect(muted).toBe(true);
-        expect(comfort).toEqual(baseComfort);
-        expect(look).toBe('classic');
-      } else if (spec.target === 'look') {
-        expect(look).toBe('museum');
-        expect(comfort).toEqual(baseComfort);
-        expect(muted).toBe(false);
-      } else {
-        expect(ctrl.mode).toBe(spec.mode);
-        expect(comfort).toEqual(baseComfort);
-        expect(muted).toBe(false);
-        expect(look).toBe('classic');
       }
     }
 

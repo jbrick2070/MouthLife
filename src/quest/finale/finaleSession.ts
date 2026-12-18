@@ -56,6 +56,7 @@ export interface FinaleSessionDeps {
   isPassthrough: () => boolean;
   onEnterSanctuary: () => void;
   onExitSanctuary: () => void;
+  onViewModeChange?: () => void;
 }
 
 export interface FinaleBeginOptions {
@@ -506,6 +507,7 @@ export class FinaleSession {
 
       if (f.viewModeChanged) {
         saveFinaleViewMode(f.viewMode);
+        this.deps.onViewModeChange?.();
         if (ctx.presenting && !away) this.deps.haptics.pulseUiTap();
       }
       if (this.notesOut.length > 0) {

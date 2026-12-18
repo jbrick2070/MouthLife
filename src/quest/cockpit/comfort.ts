@@ -28,6 +28,25 @@ export function vignetteTarget(speedMps: number, cruiseMps: number, fullMps: num
   return 0.5 + 0.5 * Math.min(1, (speedMps - cruiseMps) / (fullMps - cruiseMps));
 }
 
+/**
+ * Comfort-edge target strength (0..1) shaped by the player's `vignette` setting (`off` | `normal` | `strong`).
+ * `normal` matches `vignetteTarget` + smooth-turn edge verbatim; `off` disables the edge completely;
+ * `strong` keeps 0 while parked and narrows the clear cone more aggressively while moving or turning.
+ */
+export function comfortVignetteTarget(
+  pref: 'off' | 'normal' | 'strong',
+  speedMps: number,
+  cruiseMps: number,
+  fullMps: number,
+  smoothTurnRate = 0,
+): number {
+  if (pref === 'off') return 0;
+  const base = Math.max(vignetteTarget(speedMps, cruiseMps, fullMps), smoothTurnRate * 0.42);
+  if (pref === 'normal') return base;
+  if (base <= 0) return 0;
+  return Math.min(1, Math.max(base * 1.4, base + 0.32));
+}
+
 /** The clear half-angle (degrees) for a strength: medium at 0.5, tight at 1; nothing drawn at 0. */
 export function vignetteInnerDeg(strength: number): number {
   const s = Math.min(1, Math.max(0, strength));

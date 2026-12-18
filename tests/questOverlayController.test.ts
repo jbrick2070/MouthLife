@@ -541,11 +541,12 @@ describe('B1 + C2: OverlayController — 3-view Victory card, More list, star re
 });
 
 describe('B1: OverlayController — Settings card', () => {
-  it('toggles every Settings row via stick + A and pointer + trigger without cross-field bleed', () => {
+  it('switches across all 4 Settings tabs via stick left/right and tab buttons and toggles rows via stick + A and pointer + trigger (C4)', () => {
     for (const via of ['a', 'trigger'] as const) {
       const h = createHarness({ cityId: 'world_1', museumMode: false, inSanctuary: false });
       h.ctrl.openSettings(0.25, true);
       expect(h.ctrl.isSettingsPaused).toBe(true);
+      expect(h.ctrl.settingsTab).toBe('play');
       expect(h.events.uiTaps).toBe(1);
       h.step({ dt: 0.3 });
 
@@ -559,37 +560,58 @@ describe('B1: OverlayController — Settings card', () => {
         }
       };
 
+      // Play tab: Full speed (0), Drive speed (1), Quality (2), City look (3).
+      activateAt(0);
+      expect(h.getPrefs().fullSpeed).toBe('toggle');
       activateAt(1);
-      expect(h.getStageLook()).toBe('museum');
-      expect(h.drawn.settings?.rows[1]?.value).toContain('(next visit)');
-
-      activateAt(2);
-      expect(h.getPrefs().turnMode).toBe('snap45');
-
-      activateAt(3);
       expect(h.getPrefs().speed).toBe('cruise');
+      activateAt(2);
+      expect(h.getPrefs().quality).toBe('high');
+      expect(h.drawn.settings?.rows[2]?.value).toContain('scale next VR');
+      activateAt(3);
+      expect(h.getStageLook()).toBe('museum');
+      expect(h.drawn.settings?.rows[3]?.value).toContain('(next visit)');
 
-      activateAt(4);
+      // Switch to Comfort tab via stick right (for 'a') or pointing at Comfort tab button (rowCount + 1).
+      if (via === 'a') {
+        h.step({ dt: 0.02, levels: { stickX: 0.85 } });
+        h.step({ dt: 0.02, levels: { stickX: 0 } });
+      } else {
+        const rowCount = h.drawn.settings!.rows.length;
+        h.setHit({ u: 0.4, v: 0.16, buttonIndex: rowCount + 1 });
+        h.pressButton('trigger', TEST_RAY);
+      }
+      expect(h.ctrl.settingsTab).toBe('comfort');
+      activateAt(0);
+      expect(h.getPrefs().turnMode).toBe('snap45');
+      activateAt(1);
+      expect(h.getPrefs().vignette).toBe('strong');
+      activateAt(2);
+      expect(h.getPrefs().glass).toBe('porthole');
+
+      // Switch to Sound tab.
+      h.step({ dt: 0.02, levels: { stickX: 0.85 } });
+      h.step({ dt: 0.02, levels: { stickX: 0 } });
+      expect(h.ctrl.settingsTab).toBe('sound');
+      activateAt(2);
       expect(h.isMuted()).toBe(true);
-
-      activateAt(5);
+      activateAt(3);
       expect(h.getPrefs().haptics).toBe(false);
 
-      h.pressButton('x');
-      h.pressButton('y');
-      expect(h.ctrl.mode).toBe('settings');
-
+      // Switch to Access tab.
+      h.step({ dt: 0.02, levels: { stickX: 0.85 } });
+      h.step({ dt: 0.02, levels: { stickX: 0 } });
+      expect(h.ctrl.settingsTab).toBe('access');
       activateAt(0);
-      expect(h.ctrl.mode).toBe('cities');
-      expect(h.ctrl.citiesReturnMode).toBe('settings');
-      expect(h.ctrl.isSettingsPaused).toBe(true);
-      h.step({ dt: 0.3 });
-      h.pressButton('b');
-      expect(h.ctrl.mode).toBe('settings');
-      h.step({ dt: 0.3 });
+      expect(h.getPrefs().textSize).toBe(1.2);
+      activateAt(1);
+      expect(h.getPrefs().highContrast).toBe(true);
 
+      // Top-right Back button (rowCount + 4) closes Settings and holds input neutral.
       const neutralBefore = h.events.heldNeutral;
-      activateAt(6);
+      const accessRowCount = h.drawn.settings!.rows.length;
+      h.setHit({ u: 0.9, v: 0.05, buttonIndex: accessRowCount + 4 });
+      h.pressButton('trigger', TEST_RAY);
       expect(h.ctrl.mode).toBe('none');
       expect(h.ctrl.isSettingsPaused).toBe(false);
       expect(h.events.heldNeutral).toBe(neutralBefore + 1);

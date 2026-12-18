@@ -13,7 +13,13 @@ import { drawSettingsCard } from './cards/settingsCard';
 import { drawVictoryCard } from './cards/victoryCard';
 import { placeFacingEye } from './DashPanel';
 import { roundRect, UI_CARD, type UiRect } from './uiKit';
-import type { CityPickerItem, SettingsRowSpec, VictoryViewId, VictoryViewModel } from './victoryModel';
+import type {
+  CityPickerItem,
+  SettingsRowSpec,
+  SettingsTabId,
+  VictoryViewId,
+  VictoryViewModel,
+} from './victoryModel';
 import { panelYawToward, turnPanel, type PanelPlacement } from './WorldPanel';
 
 export const OVERLAY_CARD = {
@@ -379,12 +385,14 @@ export class OverlayCard {
     pointer: { u: number; v: number } | null,
     textSize: TextSizePref = 1,
     highContrast = false,
+    tab: SettingsTabId = 'play',
   ): void {
     this.mesh.visible = true;
     this.updatePointerQuad(pointer);
-    const stateKey = `${vrTextKey()}:S:${textSize}:${highContrast ? 1 : 0}:${rows.map((r) => `${r.id}=${r.label}:${r.value}:${r.primary ? 1 : 0}`).join('|')}:${selectedIndex}`;
+    const stateKey = `${vrTextKey()}:S:${tab}:${textSize}:${highContrast ? 1 : 0}:${rows.map((r) => `${r.id}=${r.label}:${r.value}:${r.primary ? 1 : 0}`).join('|')}:${selectedIndex}`;
     if (!this.shouldRedraw(stateKey, stateKey)) return;
     this.hitRects = drawSettingsCard(this.g, {
+      tab,
       rows,
       selectedIndex,
       textSize,

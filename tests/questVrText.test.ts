@@ -509,7 +509,8 @@ describe('B5: VR translation layer, extraction, fillText guard, offline precache
       // Now the async pack arrives: install into the active vrTranslator and verify immediate redraw.
       const dePack = {
         'TOTAL SCORE': 'GESAMTPUNKTZAHL',
-        'Cities, Comfort & Sound': 'Städte, Komfort & Ton',
+        Settings: 'Einstellungen',
+        Play: 'Spielen',
         'Choose Any City': 'Beliebige Stadt wählen',
         'Ready to Fly?': 'Bereit zum Abflug?',
         'Starlight Sparkle Complete!': 'Sternenglanz komplett!',
@@ -532,7 +533,8 @@ describe('B5: VR translation layer, extraction, fillText guard, offline precache
       drawnTexts.length = 0;
       vrTranslator.installCatalog('de', dePack, 'de');
       card.showSettings(SAMPLE_ROWS, 0, null);
-      expect(drawnTexts).toContain('Städte, Komfort & Ton');
+      expect(drawnTexts).toContain('Einstellungen');
+      expect(drawnTexts).toContain('Spielen');
 
       vrTranslator.installCatalog('en', null, 'en');
       card.showCities(SAMPLE_CITIES, 'All 5 Campaign Cities + Emergency Pulp Rescue', 0, null);

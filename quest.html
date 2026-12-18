@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#050b16" />
-    <!-- A placeholder icon shipped with the page (Q10 brings the real one and a manifest). -->
+    <!-- A placeholder icon shipped with the page (C5 brings the real icons and manifest). -->
     <link rel="icon" type="image/svg+xml" href="/quest-icon.svg" />
     <title>MouthLife VR</title>
     <style>
@@ -28,28 +28,28 @@
       }
       #quest-bar {
         position: fixed;
-        left: 0;
-        right: 0;
-        bottom: 24px;
+        left: 8px;
+        right: 8px;
+        bottom: 18px;
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 10px;
+        gap: 6px;
         pointer-events: none;
         /* Above the canvas whatever the DOM order (an emulator may re-append the canvas). */
         z-index: 1;
       }
       #quest-buttons {
         display: flex;
-        gap: 12px;
+        gap: 10px;
       }
       #quest-buttons button {
         pointer-events: auto;
-        min-width: 150px;
-        padding: 12px 22px;
+        min-width: 144px;
+        padding: 9px 20px;
         border: 1px solid rgba(232, 240, 255, 0.5);
         border-radius: 999px;
-        background: rgba(10, 24, 44, 0.85);
+        background: rgba(10, 24, 44, 0.88);
         color: inherit;
         font: inherit;
         font-weight: 600;
@@ -63,45 +63,40 @@
         display: none;
       }
       #quest-settings {
+        max-width: 944px;
         display: flex;
         flex-wrap: wrap;
         justify-content: center;
         align-items: center;
-        gap: 8px;
+        gap: 5px;
       }
-      #quest-city-label,
-      #quest-turn-label,
-      #quest-speed-label,
+      .quest-pill-label,
       #quest-sound {
         /* The bar ignores the pointer so the canvas can be dragged; the controls take it back. */
         pointer-events: auto;
-        display: flex;
+        display: inline-flex;
         align-items: center;
-        gap: 8px;
-        padding: 6px 12px;
+        gap: 5px;
+        padding: 3px 9px;
         border-radius: 999px;
-        background: rgba(10, 24, 44, 0.85);
-        font-size: 14px;
+        background: rgba(10, 24, 44, 0.86);
+        font-size: 12.5px;
       }
-      #quest-look,
-      #quest-haptics,
-      #quest-erase {
+      .quest-pill-btn {
         pointer-events: auto;
-        padding: 6px 12px;
+        padding: 4px 10px;
         border: 1px solid rgba(232, 240, 255, 0.5);
         border-radius: 999px;
-        background: rgba(10, 24, 44, 0.85);
+        background: rgba(10, 24, 44, 0.86);
         color: inherit;
         font: inherit;
-        font-size: 14px;
+        font-size: 12.5px;
         cursor: pointer;
       }
       #quest-look[hidden] {
         display: none;
       }
-      #quest-look:disabled,
-      #quest-haptics:disabled,
-      #quest-erase:disabled {
+      .quest-pill-btn:disabled {
         opacity: 0.5;
         cursor: default;
       }
@@ -112,17 +107,17 @@
         align-items: center;
         justify-content: center;
         gap: 10px;
-        padding: 10px 18px;
+        padding: 8px 16px;
         border: 2px solid #facc15;
         border-radius: 16px;
         background: rgba(8, 20, 38, 0.94);
-        font-size: 15px;
+        font-size: 14px;
       }
       #quest-victory[hidden] {
         display: none;
       }
       #quest-victory button {
-        padding: 7px 14px;
+        padding: 6px 13px;
         border-radius: 999px;
         border: 1px solid rgba(232, 240, 255, 0.55);
         background: #0a182c;
@@ -155,7 +150,7 @@
         white-space: nowrap;
       }
       #quest-sound-mute {
-        padding: 4px 10px;
+        padding: 3px 9px;
         border: 1px solid rgba(232, 240, 255, 0.5);
         border-radius: 999px;
         background: #0a182c;
@@ -169,30 +164,38 @@
         gap: 4px;
       }
       #quest-sound input[type='range'] {
-        width: 72px;
+        width: 60px;
         accent-color: #67e8f9;
         cursor: pointer;
       }
-      #quest-city,
-      #quest-turn,
-      #quest-speed {
+      #quest-settings select {
         pointer-events: auto;
-        padding: 6px 10px;
+        padding: 3px 7px;
         border: 1px solid rgba(232, 240, 255, 0.5);
-        border-radius: 8px;
+        border-radius: 7px;
         background: #0a182c;
         color: inherit;
         font: inherit;
+        font-size: 12.5px;
         cursor: pointer;
+      }
+      html[data-high-contrast='1'] .quest-pill-label,
+      html[data-high-contrast='1'] .quest-pill-btn,
+      html[data-high-contrast='1'] #quest-sound,
+      html[data-high-contrast='1'] #quest-settings select,
+      html[data-high-contrast='1'] #quest-buttons button {
+        background: #02060e;
+        color: #ffffff;
+        border: 1.5px solid #ffffff;
       }
       #quest-status,
       #quest-save-status,
       #quest-offline {
         margin: 0;
-        padding: 4px 12px;
+        padding: 3px 10px;
         border-radius: 8px;
-        background: rgba(5, 11, 22, 0.7);
-        font-size: 14px;
+        background: rgba(5, 11, 22, 0.72);
+        font-size: 13px;
       }
       #quest-offline:empty {
         display: none;
@@ -208,28 +211,80 @@
         <button id="quest-victory-secondary" type="button">Replay</button>
       </div>
       <div id="quest-settings">
-        <label id="quest-city-label" for="quest-city">City <select id="quest-city"></select></label>
-        <button id="quest-look" type="button" aria-pressed="false">Look: Classic</button>
-        <label id="quest-turn-label" for="quest-turn">Turn
+        <!-- Play -->
+        <label id="quest-city-label" class="quest-pill-label" for="quest-city">City <select id="quest-city"></select></label>
+        <label id="quest-full-speed-label" class="quest-pill-label" for="quest-full-speed">Full speed
+          <select id="quest-full-speed">
+            <option value="hold">Hold</option>
+            <option value="toggle">Toggle</option>
+          </select>
+        </label>
+        <label id="quest-speed-label" class="quest-pill-label" for="quest-speed">Drive speed
+          <select id="quest-speed">
+            <option value="gentle">Gentle</option>
+            <option value="cruise">Cruise</option>
+          </select>
+        </label>
+        <label id="quest-quality-label" class="quest-pill-label" for="quest-quality">Quality
+          <select id="quest-quality">
+            <option value="standard">Standard (scale next VR)</option>
+            <option value="high">High (scale next VR)</option>
+          </select>
+        </label>
+        <button id="quest-look" class="quest-pill-btn" type="button" aria-pressed="false">City look: Classic</button>
+
+        <!-- Comfort -->
+        <label id="quest-turn-label" class="quest-pill-label" for="quest-turn">Turning
           <select id="quest-turn">
             <option value="snap30">Snap 30°</option>
             <option value="snap45">Snap 45°</option>
             <option value="smooth">Smooth</option>
           </select>
         </label>
-        <label id="quest-speed-label" for="quest-speed">Speed
-          <select id="quest-speed">
-            <option value="gentle">Gentle</option>
-            <option value="cruise">Cruise</option>
+        <label id="quest-vignette-label" class="quest-pill-label" for="quest-vignette">Comfort edge
+          <select id="quest-vignette">
+            <option value="off">Off</option>
+            <option value="normal">Normal</option>
+            <option value="strong">Strong</option>
           </select>
         </label>
-        <button id="quest-haptics" type="button" aria-pressed="true">Haptics: On</button>
+        <label id="quest-glass-label" class="quest-pill-label" for="quest-glass">Glass
+          <select id="quest-glass">
+            <option value="canopy">Canopy</option>
+            <option value="porthole">Porthole</option>
+          </select>
+        </label>
+        <label id="quest-ending-label" class="quest-pill-label" for="quest-ending">Ending
+          <select id="quest-ending">
+            <option value="ride">Flight</option>
+            <option value="lookouts">Still views</option>
+          </select>
+        </label>
+
+        <!-- Sound -->
         <div id="quest-sound" role="group" aria-label="Sound settings">
           <button id="quest-sound-mute" type="button" aria-pressed="false">Sound: On</button>
           <label for="quest-music-vol">Music <input id="quest-music-vol" type="range" min="0" max="100" step="1" value="35" /></label>
           <label for="quest-sfx-vol">Effects <input id="quest-sfx-vol" type="range" min="0" max="100" step="1" value="64" /></label>
         </div>
-        <button id="quest-erase" type="button">Erase Save</button>
+        <button id="quest-haptics" class="quest-pill-btn" type="button" aria-pressed="true">Vibration: On</button>
+
+        <!-- Access -->
+        <label id="quest-text-size-label" class="quest-pill-label" for="quest-text-size">Text size
+          <select id="quest-text-size">
+            <option value="1">Standard (100%)</option>
+            <option value="1.2">Medium (120%)</option>
+            <option value="1.4">Large (140%)</option>
+          </select>
+        </label>
+        <button id="quest-high-contrast" class="quest-pill-btn" type="button" aria-pressed="false">High contrast: Off</button>
+        <label id="quest-language-label" class="quest-pill-label" for="quest-language">Language
+          <select id="quest-language">
+            <option value="auto">Auto</option>
+          </select>
+        </label>
+
+        <button id="quest-erase" class="quest-pill-btn" type="button">Erase Save</button>
       </div>
       <div id="quest-buttons">
         <button id="quest-enter-vr" type="button" hidden>Enter VR</button>

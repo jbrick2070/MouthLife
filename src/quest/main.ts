@@ -9,6 +9,7 @@
 
 import * as THREE from 'three';
 import { CELL_SIZE, DISCLOSE_DURATION_SEC, FLOSS_ZIP_ASSIST_ENTRY_DIST, PROBE_KNOCKBACK_SEC, PROBE_MOVE_SPEED } from '../config/gameConfig';
+import { COACH_LANGUAGES, COACH_LANGUAGE_INFO, isCoachLanguage } from '../config/brushCoach';
 import { EventBus } from '../engine/EventBus';
 import { HYDRA_COLORS } from '../engine/render/EntityBatchRenderer';
 import { findNearestZipMouth, sampleTerrainHeight } from '../engine/physics/CollisionSystem';
@@ -29,7 +30,7 @@ import { CabShell, DASH_SHELF, type GlassMode } from './cockpit/CabShell';
 import { BEACON_SLOTS, HALO_KERB_MAX_DEG, KERB_HALO_SLOTS, LAMPS, starOutline, type BeaconHalo } from './cockpit/cabLamps';
 import { bezelRims, binnacleStruts, GAUGE_CARD, GOAL_CARD, partTriangles, STRUT_RADIUS, SWEEP_FAN_REACH } from './cockpit/cabParts';
 import { flatMatcapPixels, LAMBERT_GLOW, matcapTexture, patchMatcap, type MatcapKind } from './cockpit/cabMaterials';
-import { ease, leanFade, vignetteTarget, VIGNETTE_TIME_CONSTANT_SEC } from './cockpit/comfort';
+import { comfortVignetteTarget, ease, leanFade, VIGNETTE_TIME_CONSTANT_SEC } from './cockpit/comfort';
 import { AIM_REACH_M, aimWalls, flossStepCommand, reticleFor, type AimRay, type Reticle } from './cockpit/reticle';
 import { TightSpaceDetector } from './cockpit/tightSpace';
 import { CabAssists, type AssistStep } from './cockpit/cabAssists';
@@ -40,13 +41,21 @@ import { zoneIndexAt } from '../ui/hudHelpers';
 import { startView, ViewSwitch } from './cockpit/viewSwitch';
 import {
   loadComfortPrefs,
+  loadFinaleViewMode,
   saveComfortPrefs,
+  saveFinaleViewMode,
   SMOOTH_TURN_DEG_PER_SEC,
   snapDegreesFor,
+  type FinaleViewMode,
+  type FullSpeedPref,
+  type GlassPref,
   type LanguagePref,
+  type QualityPref,
   type QuestComfortPrefs,
   type SpeedPref,
+  type TextSizePref,
   type TurnMode,
+  type VignettePref,
 } from './comfortPrefs';
 import { QuestHaptics } from './haptics';
 import { headRightInCartridge, worldRightOf } from './input/aim';
@@ -65,6 +74,7 @@ import { gaugeModel, panelModel, type GaugeModel, type PanelAccent } from './pan
 import {
   buildVictoryViewModel,
   CityTransition,
+  SETTINGS_TABS,
   type VictoryViewModel,
 } from './panel/victoryModel';
 import { FinaleSession, jumpFinaleFlightTimeForTest, startFinaleFlightForTest } from './finale/finaleSession';
@@ -124,7 +134,7 @@ import { instancedStandIn, prewarm, type PrewarmResult } from './stage/prewarm';
 import { FrameTimer, FrameTimerPageView, FrameTimerStrip, isTimerQueryEnabled, type SceneTimingStats } from './frameTimer';
 import { FUTURE_CITY, FUTURE_CITY_ROUTE } from './testCity';
 import { applyTuneSearch, TUNING, tuningSnapshot, type TuningValues } from './tuning';
-import { beginXrSession, DEFAULT_GRAPHICS, nextDetail, nextFramebufferScale, requestTargetFrameRate, type QuestGraphics } from './xrGraphics';
+import { beginXrSession, graphicsForQuality, nextDetail, nextFramebufferScale, requestTargetFrameRate, type QuestGraphics } from './xrGraphics';
 import {
   buttonModel,
   describeError,
@@ -798,11 +808,31 @@ const musicVolInput = document.getElementById('quest-music-vol') as HTMLInputEle
 const sfxVolInput = document.getElementById('quest-sfx-vol') as HTMLInputElement | null;
 const turnSelect = document.getElementById('quest-turn') as HTMLSelectElement | null;
 const speedSelect = document.getElementById('quest-speed') as HTMLSelectElement | null;
+const fullSpeedSelect = document.getElementById('quest-full-speed') as HTMLSelectElement | null;
+const qualitySelect = document.getElementById('quest-quality') as HTMLSelectElement | null;
+const vignetteSelect = document.getElementById('quest-vignette') as HTMLSelectElement | null;
+const glassSelect = document.getElementById('quest-glass') as HTMLSelectElement | null;
+const endingSelect = document.getElementById('quest-ending') as HTMLSelectElement | null;
+const textSizeSelect = document.getElementById('quest-text-size') as HTMLSelectElement | null;
+const highContrastBtn = document.getElementById('quest-high-contrast') as HTMLButtonElement | null;
+const languageSelect = document.getElementById('quest-language') as HTMLSelectElement | null;
 const hapticsBtn = document.getElementById('quest-haptics') as HTMLButtonElement | null;
 const victoryBar = document.getElementById('quest-victory') as HTMLElement | null;
 const victorySummaryEl = document.getElementById('quest-victory-summary') as HTMLElement | null;
 const victoryPrimaryBtn = document.getElementById('quest-victory-primary') as HTMLButtonElement | null;
 const victorySecondaryBtn = document.getElementById('quest-victory-secondary') as HTMLButtonElement | null;
+
+// Populate native language options once (`Auto` stays first and is translated via pageText.ts).
+if (languageSelect) {
+  for (const lang of COACH_LANGUAGES) {
+    if (!languageSelect.querySelector(`option[value="${lang}"]`)) {
+      const opt = document.createElement('option');
+      opt.value = lang;
+      opt.textContent = COACH_LANGUAGE_INFO[lang].nativeName;
+      languageSelect.appendChild(opt);
+    }
+  }
+}
 
 function syncAudioControls(): void {
   const prefs = soundEngine.getPrefs();
@@ -819,13 +849,33 @@ soundMuteBtn?.addEventListener('click', () => soundEngine.setMuted(!soundEngine.
 musicVolInput?.addEventListener('input', () => soundEngine.setMusicVolume(Number(musicVolInput.value) / 100));
 sfxVolInput?.addEventListener('input', () => soundEngine.setSfxVolume(Number(sfxVolInput.value) / 100));
 
+function syncEndingControl(): void {
+  if (!endingSelect) return;
+  const rm = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  endingSelect.value = loadFinaleViewMode(Boolean(rm));
+  endingSelect.disabled = Boolean(rm);
+}
+
 function syncComfortControls(): void {
   if (turnSelect) turnSelect.value = comfortPrefs.turnMode;
   if (speedSelect) speedSelect.value = comfortPrefs.speed;
+  if (fullSpeedSelect) fullSpeedSelect.value = comfortPrefs.fullSpeed;
+  if (qualitySelect) qualitySelect.value = comfortPrefs.quality;
+  if (vignetteSelect) vignetteSelect.value = comfortPrefs.vignette;
+  if (glassSelect) glassSelect.value = comfortPrefs.glass;
+  if (textSizeSelect) textSizeSelect.value = String(comfortPrefs.textSize);
+  if (languageSelect) languageSelect.value = comfortPrefs.language;
   if (hapticsBtn) {
-    hapticsBtn.textContent = vrT(comfortPrefs.haptics ? 'Haptics: On' : 'Haptics: Off');
+    hapticsBtn.textContent = vrT(comfortPrefs.haptics ? 'Vibration: On' : 'Vibration: Off');
     hapticsBtn.setAttribute('aria-pressed', String(comfortPrefs.haptics));
   }
+  if (highContrastBtn) {
+    highContrastBtn.textContent = vrT(comfortPrefs.highContrast ? 'High contrast: On' : 'High contrast: Off');
+    highContrastBtn.setAttribute('aria-pressed', String(comfortPrefs.highContrast));
+  }
+  document.documentElement.dataset.highContrast = comfortPrefs.highContrast ? '1' : '0';
+  document.documentElement.dataset.textSize = String(comfortPrefs.textSize);
+  syncEndingControl();
 }
 syncComfortControls();
 
@@ -833,7 +883,7 @@ function syncLookControl(cityId = stage.city?.cartridge.id ?? 'world_1'): void {
   if (!lookBtn) return;
   const supported = supportsMuseumArch(cityId);
   lookBtn.hidden = !supported;
-  lookBtn.textContent = vrT('Look: {0}', stageLookLabel(stageLook));
+  lookBtn.textContent = vrT('City look: {0}', stageLookLabel(stageLook));
   lookBtn.setAttribute('aria-pressed', String(stageLook === 'museum'));
 }
 syncLookControl('world_1');
@@ -885,6 +935,7 @@ const clock = new PlayClock();
 const input = clock.input;
 input.drive.base = comfortPrefs.speed;
 input.turnMode = comfortPrefs.turnMode;
+input.setFullSpeedMode(comfortPrefs.fullSpeed);
 /** Q3c.1: dedicated session-life pause state (visibility, startup, exit, awaiting pose) and recenter fade. */
 const life = new SessionLife();
 const recenterFade = new RecenterFade();
@@ -1015,6 +1066,7 @@ const t = (english: string) => vrT(english);
 const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 reducedMotionQuery.addEventListener?.('change', () => {
   finaleSession?.setReducedMotion(reducedMotionQuery.matches);
+  syncEndingControl();
 });
 /** Test hooks: sim stepping and the render clock can be held (dev and test builds only). */
 const held = { sim: false, visuals: false, on: null as string | null, hideFloss: false, hideOverlay: false, throwFrame: false, visualAt: null as number | null, failNextSession: null as string | null, nullViewer: false, forceScrub: false, forceBite: null as number | null };
@@ -1094,7 +1146,7 @@ const inspectPointerRay = (ray: UiRay, out: PointerRayTargetHit): void => {
       overlay.mode === 'victory'
         ? (overlay.victoryMoreOpen ? 11 : 1)
         : overlay.mode === 'settings'
-          ? 2
+          ? 20 + Math.max(0, SETTINGS_TABS.indexOf(overlay.settingsTab))
           : overlay.mode === 'cities'
             ? 3
             : overlay.mode === 'pause'
@@ -1147,6 +1199,16 @@ const overlay = new OverlayController({
   },
   isMuted: () => soundEngine.isMuted(),
   setMuted: (muted) => soundEngine.setMuted(muted),
+  getMusicVolume: () => soundEngine.getPrefs().musicVolume,
+  setMusicVolume: (vol) => soundEngine.setMusicVolume(vol),
+  getSfxVolume: () => soundEngine.getPrefs().sfxVolume,
+  setSfxVolume: (vol) => soundEngine.setSfxVolume(vol),
+  getFinaleViewMode: () => loadFinaleViewMode(reducedMotionQuery.matches),
+  setFinaleViewMode: (mode) => {
+    saveFinaleViewMode(mode);
+    syncEndingControl();
+  },
+  isReducedMotion: () => reducedMotionQuery.matches,
   getSave: () => saves.getSave(),
   getMolarFinishes: (save) => questMolarFinishes(save),
   rebuildVictoryModel: () => rebuildVictoryModel(),
@@ -1241,7 +1303,11 @@ const finaleSession = new FinaleSession({
   onExitSanctuary: () => {
     overlay.exitSanctuary();
   },
+  onViewModeChange: () => {
+    syncEndingControl();
+  },
 });
+shell.setGlass(comfortPrefs.glass);
 const cab = {
   metresPerUnit: CAB_METRES_PER_UNIT,
   calib: { ...PREVIEW_CALIB } as CabCalibration,
@@ -1271,7 +1337,7 @@ const cab = {
   lastSeat: null as { x: number; z: number } | null,
   lastSpeedMps: 0,
   /** The graphics settings (xrGraphics.ts): foveation and framebuffer scale for the next session, the cab's detail now. */
-  graphics: { ...DEFAULT_GRAPHICS } as QuestGraphics,
+  graphics: graphicsForQuality(comfortPrefs.quality) as QuestGraphics,
 };
 
 /**
@@ -1407,8 +1473,14 @@ function applyComfortPrefs(next: QuestComfortPrefs): void {
   comfortPrefs = { ...next };
   input.drive.base = comfortPrefs.speed;
   input.turnMode = comfortPrefs.turnMode;
+  input.setFullSpeedMode(comfortPrefs.fullSpeed);
   cab.snapDeg = snapDegreesFor(comfortPrefs.turnMode);
   haptics.enabled = comfortPrefs.haptics;
+  shell.setGlass(comfortPrefs.glass);
+  if (comfortPrefs.vignette === 'off') cab.vignette = 0;
+  const g = graphicsForQuality(comfortPrefs.quality, cab.graphics.foveation);
+  cab.graphics.detail = g.detail;
+  cab.graphics.framebufferScale = g.framebufferScale;
   saveComfortPrefs(comfortPrefs);
   syncComfortControls();
   if (comfortPrefs.language !== prevLang) {
@@ -1423,6 +1495,40 @@ turnSelect?.addEventListener('change', () => {
 speedSelect?.addEventListener('change', () => {
   const v = speedSelect.value as SpeedPref;
   if (v === 'gentle' || v === 'cruise') applyComfortPrefs({ ...comfortPrefs, speed: v });
+});
+fullSpeedSelect?.addEventListener('change', () => {
+  const v = fullSpeedSelect.value as FullSpeedPref;
+  if (v === 'hold' || v === 'toggle') applyComfortPrefs({ ...comfortPrefs, fullSpeed: v });
+});
+qualitySelect?.addEventListener('change', () => {
+  const v = qualitySelect.value as QualityPref;
+  if (v === 'standard' || v === 'high') applyComfortPrefs({ ...comfortPrefs, quality: v });
+});
+vignetteSelect?.addEventListener('change', () => {
+  const v = vignetteSelect.value as VignettePref;
+  if (v === 'off' || v === 'normal' || v === 'strong') applyComfortPrefs({ ...comfortPrefs, vignette: v });
+});
+glassSelect?.addEventListener('change', () => {
+  const v = glassSelect.value as GlassPref;
+  if (v === 'canopy' || v === 'porthole') applyComfortPrefs({ ...comfortPrefs, glass: v });
+});
+endingSelect?.addEventListener('change', () => {
+  const v = endingSelect.value as FinaleViewMode;
+  if (v === 'ride' || v === 'lookouts') {
+    saveFinaleViewMode(v);
+    syncEndingControl();
+  }
+});
+textSizeSelect?.addEventListener('change', () => {
+  const parsed = Number(textSizeSelect.value) as TextSizePref;
+  if (parsed === 1 || parsed === 1.2 || parsed === 1.4) applyComfortPrefs({ ...comfortPrefs, textSize: parsed });
+});
+highContrastBtn?.addEventListener('click', () => {
+  applyComfortPrefs({ ...comfortPrefs, highContrast: !comfortPrefs.highContrast });
+});
+languageSelect?.addEventListener('change', () => {
+  const v = languageSelect.value;
+  if (v === 'auto' || isCoachLanguage(v)) applyComfortPrefs({ ...comfortPrefs, language: v });
 });
 hapticsBtn?.addEventListener('click', () => {
   applyComfortPrefs({ ...comfortPrefs, haptics: !comfortPrefs.haptics });
@@ -2597,7 +2703,12 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       // In the flight the cockpit rides along: its dash says so, and the comfort edge closes with the speed.
       const speed = finaleSession.rideSpeedMps;
       if (speed !== null) {
-        cab.vignette = ease(cab.vignette, vignetteTarget(speed, RIDE_COMFORT.maxSpeed * 0.35, RIDE_COMFORT.maxSpeed), rawDt, VIGNETTE_TIME_CONSTANT_SEC);
+        cab.vignette = ease(
+          cab.vignette,
+          comfortVignetteTarget(comfortPrefs.vignette, speed, RIDE_COMFORT.maxSpeed * 0.35, RIDE_COMFORT.maxSpeed, 0),
+          rawDt,
+          VIGNETTE_TIME_CONSTANT_SEC,
+        );
         shell.setOverlay(cab.vignette, 0);
         if (city && panelClock >= PANEL_REFRESH_SEC) {
           panelClock = 0;
@@ -3043,8 +3154,12 @@ function seatCab(city: MountedCity, dt: number): void {
   cab.lastSeat = { x: f.seat.x, z: f.seat.z };
   cab.lastSpeedMps = speedMps;
   const fullMps = Math.min(CAB_SPEED_MPS.full, PROBE_MOVE_SPEED * cab.metresPerUnit);
-  const turnVig = cab.smoothTurnRate * 0.42;
-  cab.vignette = ease(cab.vignette, Math.max(vignetteTarget(speedMps, CAB_SPEED_MPS.cruise, fullMps), turnVig), dt, VIGNETTE_TIME_CONSTANT_SEC);
+  cab.vignette = ease(
+    cab.vignette,
+    comfortVignetteTarget(comfortPrefs.vignette, speedMps, CAB_SPEED_MPS.cruise, fullMps, cab.smoothTurnRate),
+    dt,
+    VIGNETTE_TIME_CONSTANT_SEC,
+  );
   if (TEST_HOOKS) {
     if (f.arrived) {
       cabLog.arrivals.push({ ...f.arrived });

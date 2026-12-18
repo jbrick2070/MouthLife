@@ -1,4 +1,4 @@
-// Table of every piece of static English copy in `quest.html` (Sprint B5).
+// Table of every piece of static English copy in `quest.html` (Sprint B5 + C4 4-tab settings parity).
 // The extractor reads `.ts` files only, while `quest.html` keeps its English markup so the page
 // reads before scripts run; `applyPageText` fills the page at start and after every language change.
 
@@ -22,20 +22,48 @@ export const QUEST_PAGE_TEXT: readonly PageTextEntry[] = [
   { selector: '#quest-victory', kind: 'aria-label', english: 'Mission summary' },
   { selector: '#quest-victory-primary', kind: 'text', english: 'Next City' },
   { selector: '#quest-victory-secondary', kind: 'text', english: 'Replay' },
+  // Play
   { selector: '#quest-city-label', kind: 'leadingText', english: 'City' },
-  { selector: '#quest-look', kind: 'text', english: 'Look: Classic' },
-  { selector: '#quest-turn-label', kind: 'leadingText', english: 'Turn' },
+  { selector: '#quest-full-speed-label', kind: 'leadingText', english: 'Full speed' },
+  { selector: '#quest-full-speed option[value="hold"]', kind: 'text', english: 'Hold' },
+  { selector: '#quest-full-speed option[value="toggle"]', kind: 'text', english: 'Toggle' },
+  { selector: '#quest-speed-label', kind: 'leadingText', english: 'Drive speed' },
+  { selector: '#quest-speed option[value="gentle"]', kind: 'text', english: 'Gentle' },
+  { selector: '#quest-speed option[value="cruise"]', kind: 'text', english: 'Cruise' },
+  { selector: '#quest-quality-label', kind: 'leadingText', english: 'Quality' },
+  { selector: '#quest-quality option[value="standard"]', kind: 'text', english: 'Standard (scale next VR)' },
+  { selector: '#quest-quality option[value="high"]', kind: 'text', english: 'High (scale next VR)' },
+  { selector: '#quest-look', kind: 'text', english: 'City look: Classic' },
+  // Comfort
+  { selector: '#quest-turn-label', kind: 'leadingText', english: 'Turning' },
   { selector: '#quest-turn option[value="snap30"]', kind: 'text', english: 'Snap 30°' },
   { selector: '#quest-turn option[value="snap45"]', kind: 'text', english: 'Snap 45°' },
   { selector: '#quest-turn option[value="smooth"]', kind: 'text', english: 'Smooth' },
-  { selector: '#quest-speed-label', kind: 'leadingText', english: 'Speed' },
-  { selector: '#quest-speed option[value="gentle"]', kind: 'text', english: 'Gentle' },
-  { selector: '#quest-speed option[value="cruise"]', kind: 'text', english: 'Cruise' },
-  { selector: '#quest-haptics', kind: 'text', english: 'Haptics: On' },
+  { selector: '#quest-vignette-label', kind: 'leadingText', english: 'Comfort edge' },
+  { selector: '#quest-vignette option[value="off"]', kind: 'text', english: 'Off' },
+  { selector: '#quest-vignette option[value="normal"]', kind: 'text', english: 'Normal' },
+  { selector: '#quest-vignette option[value="strong"]', kind: 'text', english: 'Strong' },
+  { selector: '#quest-glass-label', kind: 'leadingText', english: 'Glass' },
+  { selector: '#quest-glass option[value="canopy"]', kind: 'text', english: 'Canopy' },
+  { selector: '#quest-glass option[value="porthole"]', kind: 'text', english: 'Porthole' },
+  { selector: '#quest-ending-label', kind: 'leadingText', english: 'Ending' },
+  { selector: '#quest-ending option[value="ride"]', kind: 'text', english: 'Flight' },
+  { selector: '#quest-ending option[value="lookouts"]', kind: 'text', english: 'Still views' },
+  // Sound
   { selector: '#quest-sound', kind: 'aria-label', english: 'Sound settings' },
   { selector: '#quest-sound-mute', kind: 'text', english: 'Sound: On' },
   { selector: 'label[for="quest-music-vol"]', kind: 'leadingText', english: 'Music' },
   { selector: 'label[for="quest-sfx-vol"]', kind: 'leadingText', english: 'Effects' },
+  { selector: '#quest-haptics', kind: 'text', english: 'Vibration: On' },
+  // Access
+  { selector: '#quest-text-size-label', kind: 'leadingText', english: 'Text size' },
+  { selector: '#quest-text-size option[value="1"]', kind: 'text', english: 'Standard (100%)' },
+  { selector: '#quest-text-size option[value="1.2"]', kind: 'text', english: 'Medium (120%)' },
+  { selector: '#quest-text-size option[value="1.4"]', kind: 'text', english: 'Large (140%)' },
+  { selector: '#quest-high-contrast', kind: 'text', english: 'High contrast: Off' },
+  { selector: '#quest-language-label', kind: 'leadingText', english: 'Language' },
+  { selector: '#quest-language option[value="auto"]', kind: 'text', english: 'Auto' },
+  // Save & session actions
   { selector: '#quest-erase', kind: 'text', english: 'Erase Save' },
   { selector: '#quest-enter-vr', kind: 'text', english: 'Enter VR' },
   { selector: '#quest-enter-ar', kind: 'text', english: 'Passthrough' },

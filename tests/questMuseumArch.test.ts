@@ -302,11 +302,42 @@ describe('Museum Arch Round 2 (world_1 giant hinged typodont)', () => {
     expect(gMat.defines ?? {}).not.toHaveProperty('QUEST_MUSEUM');
 
     const baseRows = buildSettingsRows(DEFAULT_COMFORT_PREFS, false, 'Plaque City');
-    expect(baseRows.map((r) => r.id)).toEqual(['cities', 'turn', 'speed', 'sound', 'haptics', 'resume']);
+    expect(baseRows.map((r) => r.id)).toEqual([
+      'fullSpeed',
+      'speed',
+      'quality',
+      'turn',
+      'vignette',
+      'glass',
+      'ending',
+      'musicVolume',
+      'sfxVolume',
+      'sound',
+      'haptics',
+      'textSize',
+      'highContrast',
+      'language',
+    ]);
 
     const withLookRows = buildSettingsRows(DEFAULT_COMFORT_PREFS, false, 'Plaque City', 'Museum Arch');
-    expect(withLookRows.map((r) => r.id)).toEqual(['cities', 'look', 'turn', 'speed', 'sound', 'haptics', 'resume']);
-    expect(withLookRows[1].value).toBe('Museum Arch');
+    expect(withLookRows.map((r) => r.id)).toEqual([
+      'fullSpeed',
+      'speed',
+      'quality',
+      'look',
+      'turn',
+      'vignette',
+      'glass',
+      'ending',
+      'musicVolume',
+      'sfxVolume',
+      'sound',
+      'haptics',
+      'textSize',
+      'highContrast',
+      'language',
+    ]);
+    expect(withLookRows.find((r) => r.id === 'look')?.value).toBe('Museum Arch');
   });
 
   it('mounts world_1 in Museum mode via QuestStage, hides city scenery, and falls back to Classic on other cities', () => {

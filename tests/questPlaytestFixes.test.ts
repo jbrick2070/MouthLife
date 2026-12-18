@@ -394,9 +394,24 @@ describe('Victory screen model, input guard, and CityTransition', () => {
     expect(rescuedTimeout.buttons[0]).toMatchObject({ label: 'Try again', action: { kind: 'replay' } });
 
     const rows = buildSettingsRows(DEFAULT_COMFORT_PREFS, true, 'Plaque City');
-    expect(rows.map((r) => r.id)).toEqual(['cities', 'turn', 'speed', 'sound', 'haptics', 'resume']);
-    expect(rows.find((r) => r.id === 'cities')?.value).toContain('Plaque City');
-    expect(rows.find((r) => r.id === 'sound')?.value).toContain('Off');
+    expect(rows.map((r) => r.id)).toEqual([
+      'fullSpeed',
+      'speed',
+      'quality',
+      'turn',
+      'vignette',
+      'glass',
+      'ending',
+      'musicVolume',
+      'sfxVolume',
+      'sound',
+      'haptics',
+      'textSize',
+      'highContrast',
+      'language',
+    ]);
+    expect(rows.find((r) => r.id === 'quality')?.value).toContain('next VR');
+    expect(rows.find((r) => r.id === 'sound')?.value).toBe('Muted');
   });
 
   it('OverlayInputGuard blocks buttons during 1.0 s arm window and requires release before confirming', () => {

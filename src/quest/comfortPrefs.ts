@@ -255,6 +255,36 @@ export function qualityPrefLabel(quality: QualityPref): string {
   return quality === 'high' ? 'High' : 'Standard';
 }
 
+/** Quality row display value noting that framebuffer picture scale applies on the next VR entry. */
+export function qualityRowLabel(quality: QualityPref): string {
+  return quality === 'high' ? 'High (scale next VR)' : 'Standard (scale next VR)';
+}
+
+export function cycleFinaleViewMode(mode: FinaleViewMode): FinaleViewMode {
+  return mode === 'lookouts' ? 'ride' : 'lookouts';
+}
+
+export function finaleViewModeLabel(mode: FinaleViewMode, reducedMotion = false): string {
+  if (reducedMotion) return 'Still views (Reduce Motion)';
+  return mode === 'lookouts' ? 'Still views' : 'Flight';
+}
+
+export const VOLUME_CYCLE_STEPS = [0, 0.25, 0.5, 0.75, 1] as const;
+
+/** Cycles a 0..1 volume setting to the next clean 25% step (wrapping 100% -> 0%). */
+export function cycleVolumeStep(current01: number): number {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(current01) ? current01 : 0));
+  for (let i = 0; i < VOLUME_CYCLE_STEPS.length; i++) {
+    if (VOLUME_CYCLE_STEPS[i] > clamped + 0.02) return VOLUME_CYCLE_STEPS[i];
+  }
+  return VOLUME_CYCLE_STEPS[0];
+}
+
+export function volumePctLabel(vol01: number): string {
+  const pct = Math.round(Math.max(0, Math.min(1, Number.isFinite(vol01) ? vol01 : 0)) * 100);
+  return `${pct}%`;
+}
+
 export function seatHeightPrefLabel(seatHeightM: number): string {
   const cm = Math.round(sanitizeSeatHeightM(seatHeightM) * 100);
   if (cm === 0) return '0 cm';

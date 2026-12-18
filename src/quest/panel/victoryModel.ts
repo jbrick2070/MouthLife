@@ -10,6 +10,7 @@ import { cityThemeForWorld } from '../finale/cityThemes';
 import { QUEST_CAMPAIGN_WORLD_IDS, type QuestMissionReport } from '../run';
 import { TUNING } from '../tuning';
 import {
+  cycleFinaleViewMode,
   cycleFullSpeedPref,
   cycleGlassPref,
   cycleHandPref,
@@ -20,16 +21,20 @@ import {
   cycleTextSizePref,
   cycleTurnMode,
   cycleVignettePref,
+  cycleVolumeStep,
+  finaleViewModeLabel,
   fullSpeedPrefLabel,
   glassPrefLabel,
   handPrefLabel,
   languagePrefLabel,
-  qualityPrefLabel,
+  qualityRowLabel,
   seatHeightPrefLabel,
   speedPrefLabel,
   textSizePrefLabel,
   turnModeLabel,
   vignettePrefLabel,
+  volumePctLabel,
+  type FinaleViewMode,
   type QuestComfortPrefs,
 } from '../comfortPrefs';
 
@@ -117,28 +122,41 @@ export interface VictoryViewModel {
   moreButtons?: VictoryButtonSpec[];
 }
 
-export type SettingsGroupId = 'session' | 'comfort' | 'sound' | 'controls' | 'display';
+export type SettingsTabId = 'play' | 'comfort' | 'sound' | 'access';
+export type SettingsGroupId = SettingsTabId;
+
+export const SETTINGS_TABS: readonly SettingsTabId[] = ['play', 'comfort', 'sound', 'access'];
+
+export function cycleSettingsTab(current: SettingsTabId, dir: -1 | 1): SettingsTabId {
+  const idx = SETTINGS_TABS.indexOf(current);
+  const base = idx >= 0 ? idx : 0;
+  return SETTINGS_TABS[(base + dir + SETTINGS_TABS.length) % SETTINGS_TABS.length];
+}
 
 export type SettingsRowId =
   | 'cities'
-  | 'look'
-  | 'turn'
-  | 'speed'
-  | 'vignette'
-  | 'glass'
-  | 'seatHeight'
-  | 'sound'
-  | 'mono'
+  | 'resume'
   | 'hand'
   | 'oneHanded'
   | 'fullSpeed'
+  | 'speed'
+  | 'quality'
+  | 'look'
+  | 'turn'
+  | 'vignette'
+  | 'glass'
+  | 'ending'
+  | 'seatHeight'
+  | 'resetSeat'
+  | 'musicVolume'
+  | 'sfxVolume'
+  | 'mono'
+  | 'sound'
   | 'haptics'
   | 'textSize'
   | 'highContrast'
   | 'captions'
-  | 'language'
-  | 'quality'
-  | 'resume';
+  | 'language';
 
 export interface SettingsRowSpec {
   id: SettingsRowId;
@@ -157,22 +175,33 @@ export interface SettingsGroupSpec {
 export interface SettingsBuildContext {
   readonly comfort: QuestComfortPrefs;
   readonly muted: boolean;
+  readonly musicVolume?: number;
+  readonly sfxVolume?: number;
+  readonly finaleMode?: FinaleViewMode;
+  readonly reducedMotion?: boolean;
   readonly currentCityLabel?: string;
   readonly stageLookLabel?: string;
   /** False by default: rows appear only once their task has wired them. */
   readonly includeUnwired?: boolean;
 }
 
-export type SettingsRowCommand = 'none' | 'openCities' | 'toggleLook' | 'resume';
+export type SettingsRowCommand = 'none' | 'openCities' | 'toggleLook' | 'resume' | 'resetSeat';
 
 export interface SettingsMutationState {
   readonly comfort: QuestComfortPrefs;
   readonly muted: boolean;
+  readonly musicVolume?: number;
+  readonly sfxVolume?: number;
+  readonly finaleMode?: FinaleViewMode;
+  readonly reducedMotion?: boolean;
 }
 
 export interface SettingsMutationResult {
   readonly comfort: QuestComfortPrefs;
   readonly muted: boolean;
+  readonly musicVolume: number;
+  readonly sfxVolume: number;
+  readonly finaleMode: FinaleViewMode;
   readonly command: SettingsRowCommand;
 }
 
@@ -494,25 +523,86 @@ interface SettingsGroupDefinition {
   readonly rows: readonly SettingsRowDefinition[];
 }
 
+function normalizeMutationBase(s: SettingsMutationState): Omit<SettingsMutationResult, 'command'> {
+  return {
+    comfort: s.comfort,
+    muted: s.muted,
+    musicVolume: s.musicVolume ?? 0.35,
+    sfxVolume: s.sfxVolume ?? 0.64,
+    finaleMode: s.finaleMode ?? 'ride',
+  };
+}
+
 export const SETTINGS_GROUP_DEFINITIONS: readonly SettingsGroupDefinition[] = [
   {
-    id: 'session',
-    title: 'City',
+    id: 'play',
+    title: 'Play',
     rows: [
       {
-        id: 'cities',
-        label: 'Switch City',
+        id: 'hand',
+        label: 'Hand',
+        wired: false, // wired in D1
+        value: (ctx) => handPrefLabel(ctx.comfort.hand),
+        apply: (s) => ({
+          ...normalizeMutationBase(s),
+          comfort: { ...s.comfort, hand: cycleHandPref(s.comfort.hand) },
+          command: 'none',
+        }),
+      },
+      {
+        id: 'oneHanded',
+        label: 'One-handed',
+        wired: false, // wired in D1
+        value: (ctx) => (ctx.comfort.oneHanded ? 'On' : 'Off'),
+        apply: (s) => ({
+          ...normalizeMutationBase(s),
+          comfort: { ...s.comfort, oneHanded: !s.comfort.oneHanded },
+          command: 'none',
+        }),
+      },
+      {
+        id: 'fullSpeed',
+        label: 'Full speed',
         wired: true,
-        value: (ctx) => `${ctx.currentCityLabel ?? 'All Cities'} ▸`,
-        apply: (s) => ({ comfort: s.comfort, muted: s.muted, command: 'openCities' }),
+        value: (ctx) => fullSpeedPrefLabel(ctx.comfort.fullSpeed),
+        apply: (s) => ({
+          ...normalizeMutationBase(s),
+          comfort: { ...s.comfort, fullSpeed: cycleFullSpeedPref(s.comfort.fullSpeed) },
+          command: 'none',
+        }),
+      },
+      {
+        id: 'speed',
+        label: 'Drive speed',
+        wired: true,
+        value: (ctx) => speedPrefLabel(ctx.comfort.speed),
+        apply: (s) => ({
+          ...normalizeMutationBase(s),
+          comfort: { ...s.comfort, speed: cycleSpeedPref(s.comfort.speed) },
+          command: 'none',
+        }),
+      },
+      {
+        id: 'quality',
+        label: 'Quality',
+        wired: true,
+        value: (ctx) => qualityRowLabel(ctx.comfort.quality),
+        apply: (s) => ({
+          ...normalizeMutationBase(s),
+          comfort: { ...s.comfort, quality: cycleQualityPref(s.comfort.quality) },
+          command: 'none',
+        }),
       },
       {
         id: 'look',
-        label: 'City 1 Look',
+        label: 'City look',
         wired: true,
         visible: (ctx) => Boolean(ctx.stageLookLabel),
         value: (ctx) => ctx.stageLookLabel ?? '',
-        apply: (s) => ({ comfort: s.comfort, muted: s.muted, command: 'toggleLook' }),
+        apply: (s) => ({
+          ...normalizeMutationBase(s),
+          command: 'toggleLook',
+        }),
       },
     ],
   },
@@ -526,53 +616,70 @@ export const SETTINGS_GROUP_DEFINITIONS: readonly SettingsGroupDefinition[] = [
         wired: true,
         value: (ctx) => turnModeLabel(ctx.comfort.turnMode),
         apply: (s) => ({
+          ...normalizeMutationBase(s),
           comfort: { ...s.comfort, turnMode: cycleTurnMode(s.comfort.turnMode) },
-          muted: s.muted,
-          command: 'none',
-        }),
-      },
-      {
-        id: 'speed',
-        label: 'Speed',
-        wired: true,
-        value: (ctx) => speedPrefLabel(ctx.comfort.speed),
-        apply: (s) => ({
-          comfort: { ...s.comfort, speed: cycleSpeedPref(s.comfort.speed) },
-          muted: s.muted,
           command: 'none',
         }),
       },
       {
         id: 'vignette',
-        label: 'Comfort Edge',
-        wired: false, // wired in C4
+        label: 'Comfort edge',
+        wired: true,
         value: (ctx) => vignettePrefLabel(ctx.comfort.vignette),
         apply: (s) => ({
+          ...normalizeMutationBase(s),
           comfort: { ...s.comfort, vignette: cycleVignettePref(s.comfort.vignette) },
-          muted: s.muted,
           command: 'none',
         }),
       },
       {
         id: 'glass',
-        label: 'Cockpit Glass',
-        wired: false, // wired in C4
+        label: 'Glass',
+        wired: true,
         value: (ctx) => glassPrefLabel(ctx.comfort.glass),
         apply: (s) => ({
+          ...normalizeMutationBase(s),
           comfort: { ...s.comfort, glass: cycleGlassPref(s.comfort.glass) },
-          muted: s.muted,
           command: 'none',
         }),
       },
       {
+        id: 'ending',
+        label: 'Ending',
+        wired: true,
+        value: (ctx) => finaleViewModeLabel(ctx.finaleMode ?? 'ride', Boolean(ctx.reducedMotion)),
+        apply: (s) => {
+          const base = normalizeMutationBase(s);
+          if (s.reducedMotion) {
+            return { ...base, command: 'none' };
+          }
+          return {
+            ...base,
+            finaleMode: cycleFinaleViewMode(base.finaleMode),
+            command: 'none',
+          };
+        },
+      },
+      {
         id: 'seatHeight',
-        label: 'Seat Height',
+        label: 'Seat height',
         wired: false, // wired in D6
         value: (ctx) => seatHeightPrefLabel(ctx.comfort.seatHeightM),
         apply: (s) => ({
+          ...normalizeMutationBase(s),
           comfort: { ...s.comfort, seatHeightM: cycleSeatHeightM(s.comfort.seatHeightM) },
-          muted: s.muted,
           command: 'none',
+        }),
+      },
+      {
+        id: 'resetSeat',
+        label: 'Reset my seat',
+        wired: false, // wired in D6
+        value: () => 'Calibrate',
+        apply: (s) => ({
+          ...normalizeMutationBase(s),
+          comfort: { ...s.comfort, seatHeightM: 0 },
+          command: 'resetSeat',
         }),
       },
     ],
@@ -582,98 +689,91 @@ export const SETTINGS_GROUP_DEFINITIONS: readonly SettingsGroupDefinition[] = [
     title: 'Sound',
     rows: [
       {
-        id: 'sound',
-        label: 'Sound',
+        id: 'musicVolume',
+        label: 'Music volume',
         wired: true,
-        value: (ctx) => (ctx.muted ? 'Off (Muted)' : 'On'),
-        apply: (s) => ({ comfort: s.comfort, muted: !s.muted, command: 'none' }),
+        value: (ctx) => volumePctLabel(ctx.musicVolume ?? 0.35),
+        apply: (s) => {
+          const base = normalizeMutationBase(s);
+          return {
+            ...base,
+            musicVolume: cycleVolumeStep(base.musicVolume),
+            command: 'none',
+          };
+        },
+      },
+      {
+        id: 'sfxVolume',
+        label: 'Effects volume',
+        wired: true,
+        value: (ctx) => volumePctLabel(ctx.sfxVolume ?? 0.64),
+        apply: (s) => {
+          const base = normalizeMutationBase(s);
+          return {
+            ...base,
+            sfxVolume: cycleVolumeStep(base.sfxVolume),
+            command: 'none',
+          };
+        },
       },
       {
         id: 'mono',
-        label: 'Mono Audio',
+        label: 'Mono',
         wired: false, // wired in E3
         value: (ctx) => (ctx.comfort.mono ? 'On' : 'Off'),
         apply: (s) => ({
+          ...normalizeMutationBase(s),
           comfort: { ...s.comfort, mono: !s.comfort.mono },
-          muted: s.muted,
-          command: 'none',
-        }),
-      },
-    ],
-  },
-  {
-    id: 'controls',
-    title: 'Hands & Controls',
-    rows: [
-      {
-        id: 'hand',
-        label: 'Tool Hand',
-        wired: false, // wired in D1
-        value: (ctx) => handPrefLabel(ctx.comfort.hand),
-        apply: (s) => ({
-          comfort: { ...s.comfort, hand: cycleHandPref(s.comfort.hand) },
-          muted: s.muted,
           command: 'none',
         }),
       },
       {
-        id: 'oneHanded',
-        label: 'One-Handed',
-        wired: false, // wired in D1
-        value: (ctx) => (ctx.comfort.oneHanded ? 'On' : 'Off'),
+        id: 'sound',
+        label: 'Mute',
+        wired: true,
+        value: (ctx) => (ctx.muted ? 'Muted' : 'Sound on'),
         apply: (s) => ({
-          comfort: { ...s.comfort, oneHanded: !s.comfort.oneHanded },
-          muted: s.muted,
-          command: 'none',
-        }),
-      },
-      {
-        id: 'fullSpeed',
-        label: 'Full Speed',
-        wired: false, // wired in C4 / D1
-        value: (ctx) => fullSpeedPrefLabel(ctx.comfort.fullSpeed),
-        apply: (s) => ({
-          comfort: { ...s.comfort, fullSpeed: cycleFullSpeedPref(s.comfort.fullSpeed) },
-          muted: s.muted,
+          ...normalizeMutationBase(s),
+          muted: !s.muted,
           command: 'none',
         }),
       },
       {
         id: 'haptics',
-        label: 'Haptics',
+        label: 'Vibration',
         wired: true,
         value: (ctx) => (ctx.comfort.haptics ? 'On' : 'Off'),
         apply: (s) => ({
+          ...normalizeMutationBase(s),
           comfort: { ...s.comfort, haptics: !s.comfort.haptics },
-          muted: s.muted,
           command: 'none',
         }),
       },
     ],
   },
   {
-    id: 'display',
-    title: 'Display & Reading',
+    id: 'access',
+    title: 'Access',
     rows: [
       {
         id: 'textSize',
-        label: 'Text Size',
-        wired: false, // wired in C4
+        label: 'Text size',
+        wired: true,
         value: (ctx) => textSizePrefLabel(ctx.comfort.textSize),
         apply: (s) => ({
+          ...normalizeMutationBase(s),
           comfort: { ...s.comfort, textSize: cycleTextSizePref(s.comfort.textSize) },
-          muted: s.muted,
           command: 'none',
         }),
       },
       {
         id: 'highContrast',
-        label: 'High Contrast',
-        wired: false, // wired in C4
+        label: 'High contrast',
+        wired: true,
         value: (ctx) => (ctx.comfort.highContrast ? 'On' : 'Off'),
         apply: (s) => ({
+          ...normalizeMutationBase(s),
           comfort: { ...s.comfort, highContrast: !s.comfort.highContrast },
-          muted: s.muted,
           command: 'none',
         }),
       },
@@ -683,40 +783,21 @@ export const SETTINGS_GROUP_DEFINITIONS: readonly SettingsGroupDefinition[] = [
         wired: false, // wired in C6
         value: (ctx) => (ctx.comfort.captions ? 'On' : 'Off'),
         apply: (s) => ({
+          ...normalizeMutationBase(s),
           comfort: { ...s.comfort, captions: !s.comfort.captions },
-          muted: s.muted,
           command: 'none',
         }),
       },
       {
         id: 'language',
         label: 'Language',
-        wired: false, // wired in C4
+        wired: true,
         value: (ctx) => languagePrefLabel(ctx.comfort.language),
         apply: (s) => ({
+          ...normalizeMutationBase(s),
           comfort: { ...s.comfort, language: cycleLanguagePref(s.comfort.language) },
-          muted: s.muted,
           command: 'none',
         }),
-      },
-      {
-        id: 'quality',
-        label: 'Graphics',
-        wired: false, // wired in C4
-        value: (ctx) => qualityPrefLabel(ctx.comfort.quality),
-        apply: (s) => ({
-          comfort: { ...s.comfort, quality: cycleQualityPref(s.comfort.quality) },
-          muted: s.muted,
-          command: 'none',
-        }),
-      },
-      {
-        id: 'resume',
-        label: 'Resume',
-        wired: true,
-        primary: true,
-        value: () => '',
-        apply: (s) => ({ comfort: s.comfort, muted: s.muted, command: 'resume' }),
       },
     ],
   },
@@ -735,7 +816,7 @@ export function applySettingsRow(
   state: SettingsMutationState,
 ): SettingsMutationResult {
   const def = SETTINGS_ROW_BY_ID.get(id);
-  if (!def) return { comfort: state.comfort, muted: state.muted, command: 'none' };
+  if (!def) return { ...normalizeMutationBase(state), command: 'none' };
   return def.apply(state);
 }
 
@@ -762,17 +843,24 @@ export function buildSettingsGroups(ctx: SettingsBuildContext): SettingsGroupSpe
   return groups;
 }
 
+export function buildSettingsTabRows(tab: SettingsTabId, ctx: SettingsBuildContext): SettingsRowSpec[] {
+  const group = buildSettingsGroups(ctx).find((g) => g.id === tab);
+  return group ? group.rows : [];
+}
+
 export function buildSettingsRows(
   comfort: QuestComfortPrefs,
   muted: boolean,
   currentCityLabel = 'All Cities',
   stageLookLabel?: string,
+  extra?: Partial<Pick<SettingsBuildContext, 'musicVolume' | 'sfxVolume' | 'finaleMode' | 'reducedMotion'>>,
 ): SettingsRowSpec[] {
   return buildSettingsGroups({
     comfort,
     muted,
     currentCityLabel,
     stageLookLabel,
+    ...extra,
   }).flatMap((g) => g.rows);
 }
 

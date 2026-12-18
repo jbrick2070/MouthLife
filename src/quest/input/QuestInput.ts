@@ -38,7 +38,7 @@ import {
   type SpeedTier,
   type Vec2,
 } from './mapping';
-import type { TurnMode } from '../comfortPrefs';
+import type { FullSpeedPref, TurnMode } from '../comfortPrefs';
 
 export interface PadButtonLike {
   readonly pressed: boolean;
@@ -163,6 +163,10 @@ export class QuestInput {
   /** The cab's last pushed move (direction and tier magnitude), for the stop ramp. */
   private lastDrive: Move = { moveX: 0, moveZ: 0 };
   private full = false;
+  private fullSpeedMode: FullSpeedPref = 'hold';
+  private fullToggled = false;
+  private prevLeftFullDown = false;
+  private prevKeyFullDown = false;
   private scrub = false;
   private aim: Vec2 | null = null;
   private flossAim: Vec2 | null = null;
@@ -201,6 +205,23 @@ export class QuestInput {
   private lastPresent: Record<Source, boolean> = { left: false, right: false, keys: false };
   private paused = false;
   readonly drive: DriveSettings = { base: 'cruise', metresPerUnit: CAB_METRES_PER_UNIT };
+
+  get currentFullSpeedMode(): FullSpeedPref {
+    return this.fullSpeedMode;
+  }
+
+  /** Sets whether Full speed requires holding grip/Shift (`'hold'`) or toggles on press (`'toggle'`). */
+  setFullSpeedMode(mode: FullSpeedPref): void {
+    if (mode === this.fullSpeedMode) return;
+    this.fullSpeedMode = mode;
+    if (mode === 'hold') {
+      this.fullToggled = false;
+    } else {
+      this.fullToggled = this.full;
+      this.prevLeftFullDown = true;
+      this.prevKeyFullDown = true;
+    }
+  }
 
   get isPaused(): boolean {
     return this.paused;
@@ -400,7 +421,30 @@ export class QuestInput {
     // many frames pass before a step takes it.
     if (this.pending.floss && !flossWaiting) this.flossLatch = { aim: this.flossAim, dest: this.flossDest };
     if (this.view === 'cab') {
-      this.full = leftFullLive || keyFullLive;
+      if (this.fullSpeedMode === 'toggle') {
+        if (leftPad === null) {
+          this.prevLeftFullDown = true;
+        } else {
+          if (leftFullRaw && !this.prevLeftFullDown && !this.blockedBySource.left.has('full')) {
+            this.fullToggled = !this.fullToggled;
+          }
+          this.prevLeftFullDown = leftFullRaw;
+        }
+        if (s.keys === null) {
+          this.prevKeyFullDown = true;
+        } else {
+          if (keyFullRaw && !this.prevKeyFullDown && !this.blockedBySource.keys.has('full')) {
+            this.fullToggled = !this.fullToggled;
+          }
+          this.prevKeyFullDown = keyFullRaw;
+        }
+        this.full = this.fullToggled;
+      } else {
+        this.fullToggled = false;
+        this.prevLeftFullDown = leftFullRaw;
+        this.prevKeyFullDown = keyFullRaw;
+        this.full = leftFullLive || keyFullLive;
+      }
       this.heading = s.cabHeading ?? this.heading;
       this.steer.release();
       // Right stick: snap turns with hold-repeat (default) or smooth turn, gated on controller presence and neutral return.
@@ -416,6 +460,9 @@ export class QuestInput {
       }
     } else {
       this.full = false;
+      this.fullToggled = false;
+      this.prevLeftFullDown = true;
+      this.prevKeyFullDown = true;
       this.smoothTurn = 0;
       this.move = this.steer.update(this.stick, s.head, s.boardCentre);
     }
@@ -479,6 +526,9 @@ export class QuestInput {
     this.ramp.stop();
     this.scrub = false;
     this.full = false;
+    this.fullToggled = false;
+    this.prevLeftFullDown = true;
+    this.prevKeyFullDown = true;
     this.smoothTurn = 0;
     // A stick click still down when input comes back is not a new hold: it has to be let go first, or the
     // Settings card it opened would open again as soon as B closes it.

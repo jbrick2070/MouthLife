@@ -6,7 +6,7 @@
 import type { MolarFinish } from '../../config/cityFinale';
 import type { MouthLifeSaveV2 } from '../../engine/types';
 import type { AimRay } from '../cockpit/reticle';
-import type { QuestComfortPrefs, TextSizePref } from '../comfortPrefs';
+import type { FinaleViewMode, QuestComfortPrefs, TextSizePref } from '../comfortPrefs';
 import { supportsMuseumArch } from '../stage/museumArch';
 import { stageLookLabel, type StageLook } from '../stageLook';
 import { buildPauseButtons, type PauseActionId, type PauseButtonSpec } from './cards/pauseCard';
@@ -14,11 +14,13 @@ import type { OverlayHit, ShowPauseCardOptions, ShowVictoryCardOptions } from '.
 import {
   applySettingsRow,
   buildCityPickerItems,
-  buildSettingsRows,
+  buildSettingsTabRows,
+  cycleSettingsTab,
   cycleVictoryView,
   OverlayInputGuard,
   reportCountUp,
   revealedStarCount,
+  SETTINGS_TABS,
   VICTORY_ARM_SEC,
   VICTORY_VIEWS,
   type CityPickerItem,
@@ -26,6 +28,7 @@ import {
   type OverlayButtonLevels,
   type OverlayButtonPresses,
   type SettingsRowSpec,
+  type SettingsTabId,
   type VictoryAction,
   type VictoryButtonSpec,
   type VictoryViewId,
@@ -53,6 +56,7 @@ export interface OverlayCardPort {
     pointer: { u: number; v: number } | null,
     textSize?: TextSizePref,
     highContrast?: boolean,
+    tab?: SettingsTabId,
   ): void;
   showCities(
     items: readonly CityPickerItem[],
@@ -81,6 +85,14 @@ export interface OverlayControllerDeps {
   toggleAndSaveStageLook(currentCityId: string): void;
   isMuted(): boolean;
   setMuted(muted: boolean): void;
+  getMusicVolume?(): number;
+  setMusicVolume?(volume01: number): void;
+  getSfxVolume?(): number;
+  setSfxVolume?(volume01: number): void;
+  getFinaleViewMode?(): FinaleViewMode;
+  setFinaleViewMode?(mode: FinaleViewMode): void;
+  isReducedMotion?(): boolean;
+  resetSeat?(): void;
   getSave(): MouthLifeSaveV2;
   getMolarFinishes(save: MouthLifeSaveV2): readonly MolarFinish[];
   rebuildVictoryModel(): VictoryViewModel | null;
@@ -127,6 +139,7 @@ export class OverlayController {
   mode: OverlayMode = 'none';
   citiesReturnMode: 'pause' | 'settings' | 'victory' = 'pause';
   settingsReturnMode: 'none' | 'pause' = 'none';
+  settingsTab: SettingsTabId = 'play';
   pauseConfirmRestart = false;
   selected = 0;
   pointed = -1;
@@ -244,6 +257,7 @@ export class OverlayController {
     this.mode = 'none';
     this.citiesReturnMode = 'pause';
     this.settingsReturnMode = 'none';
+    this.settingsTab = 'play';
     this.pauseConfirmRestart = false;
     this.victoryView = 'result';
     this.victoryMoreOpen = false;
@@ -292,8 +306,14 @@ export class OverlayController {
     return true;
   }
 
-  openSettings(armSec = 0.25, pulse = false, returnTo: 'none' | 'pause' = 'none'): void {
+  openSettings(
+    armSec = 0.25,
+    pulse = false,
+    returnTo: 'none' | 'pause' = 'none',
+    tab?: SettingsTabId,
+  ): void {
     this.settingsReturnMode = returnTo;
+    if (tab) this.settingsTab = tab;
     this.mode = 'settings';
     this.selected = 0;
     this.pointed = -1;
@@ -426,6 +446,12 @@ export class OverlayController {
       const btns = this.activePauseButtons;
       const picked = btns[this.selected] ?? btns[0];
       if (picked) this.executePauseAction(picked.id, false);
+    } else if (this.mode === 'settings') {
+      const city = this.deps.getCurrentCity();
+      if (city) {
+        const rows = this.getSettingsRows(city);
+        this.activateSettingsSlot(city, rows, this.selected, false);
+      }
     }
   }
 
@@ -542,11 +568,15 @@ export class OverlayController {
     }
   }
 
-  private getSettingsRows(city: OverlayCityInfo): SettingsRowSpec[] {
+  private getSettingsRows(city: OverlayCityInfo, reducedMotion = false): SettingsRowSpec[] {
     const c = this.deps.getComfortPrefs();
     const muted = this.deps.isMuted();
+    const musicVol = this.deps.getMusicVolume?.() ?? 0.35;
+    const sfxVol = this.deps.getSfxVolume?.() ?? 0.64;
+    const finaleMode = this.deps.getFinaleViewMode?.() ?? 'ride';
+    const rm = this.deps.isReducedMotion ? this.deps.isReducedMotion() : reducedMotion;
     const look = supportsMuseumArch(city.id) ? this.deps.getStageLook() : '';
-    const key = `${city.id}:${city.title ?? ''}:${city.museumMode ? 1 : 0}:${look}:${muted ? 1 : 0}:${c.turnMode}:${c.speed}:${c.haptics ? 1 : 0}:${c.vignette}:${c.glass}:${c.hand}:${c.oneHanded ? 1 : 0}:${c.fullSpeed}:${c.textSize}:${c.highContrast ? 1 : 0}:${c.captions ? 1 : 0}:${c.mono ? 1 : 0}:${c.language}:${c.quality}:${c.seatHeightM}`;
+    const key = `${this.settingsTab}:${city.id}:${city.title ?? ''}:${city.museumMode ? 1 : 0}:${look}:${muted ? 1 : 0}:${Math.round(musicVol * 100)}:${Math.round(sfxVol * 100)}:${finaleMode}:${rm ? 1 : 0}:${c.turnMode}:${c.speed}:${c.haptics ? 1 : 0}:${c.vignette}:${c.glass}:${c.hand}:${c.oneHanded ? 1 : 0}:${c.fullSpeed}:${c.textSize}:${c.highContrast ? 1 : 0}:${c.captions ? 1 : 0}:${c.mono ? 1 : 0}:${c.language}:${c.quality}:${c.seatHeightM}`;
     if (this.cachedSettingsRows && this.cachedSettingsKey === key) {
       return this.cachedSettingsRows;
     }
@@ -558,7 +588,16 @@ export class OverlayController {
       const baseLook = stageLookLabel(curLook);
       lookText = (curLook === 'museum') === city.museumMode ? baseLook : `${baseLook} (next visit)`;
     }
-    this.cachedSettingsRows = buildSettingsRows(c, muted, currentCityLabel, lookText);
+    this.cachedSettingsRows = buildSettingsTabRows(this.settingsTab, {
+      comfort: c,
+      muted,
+      musicVolume: musicVol,
+      sfxVolume: sfxVol,
+      finaleMode,
+      reducedMotion: rm,
+      currentCityLabel,
+      stageLookLabel: lookText,
+    });
     this.cachedSettingsKey = key;
     return this.cachedSettingsRows;
   }
@@ -596,13 +635,49 @@ export class OverlayController {
     this.pointed = pointed;
   }
 
-  private activateSettingsRow(city: OverlayCityInfo, rows: readonly SettingsRowSpec[], idx: number, presenting: boolean): void {
+  private activateSettingsSlot(
+    city: OverlayCityInfo,
+    rows: readonly SettingsRowSpec[],
+    idx: number,
+    presenting: boolean,
+    reducedMotion = false,
+  ): void {
+    const rowCount = rows.length;
+    const backIdx = rowCount + SETTINGS_TABS.length;
+    if (idx === backIdx) {
+      if (presenting) this.deps.pulseUiTap();
+      this.leaveSettings();
+      return;
+    }
+    if (idx >= rowCount && idx < backIdx) {
+      const nextTab = SETTINGS_TABS[idx - rowCount];
+      if (nextTab) {
+        if (presenting) this.deps.pulseUiTap();
+        this.settingsTab = nextTab;
+        this.selected = 0;
+        this.pointed = -1;
+        this.cachedSettingsRows = null;
+        this.deps.onStateChange();
+      }
+      return;
+    }
     const row = rows[idx];
     if (!row) return;
     if (presenting) this.deps.pulseUiTap();
     const prevComfort = this.deps.getComfortPrefs();
     const prevMuted = this.deps.isMuted();
-    const next = applySettingsRow(row.id, { comfort: prevComfort, muted: prevMuted });
+    const prevMusic = this.deps.getMusicVolume?.() ?? 0.35;
+    const prevSfx = this.deps.getSfxVolume?.() ?? 0.64;
+    const prevFinale = this.deps.getFinaleViewMode?.() ?? 'ride';
+    const rm = this.deps.isReducedMotion ? this.deps.isReducedMotion() : reducedMotion;
+    const next = applySettingsRow(row.id, {
+      comfort: prevComfort,
+      muted: prevMuted,
+      musicVolume: prevMusic,
+      sfxVolume: prevSfx,
+      finaleMode: prevFinale,
+      reducedMotion: rm,
+    });
     if (next.command === 'openCities') {
       this.openCitySelector('settings');
       return;
@@ -616,12 +691,32 @@ export class OverlayController {
       this.cachedSettingsRows = null;
       return;
     }
+    if (next.command === 'resetSeat') {
+      if (next.comfort !== prevComfort) {
+        this.deps.applyComfortPrefs(next.comfort);
+      }
+      this.deps.resetSeat?.();
+      this.cachedSettingsRows = null;
+      return;
+    }
     if (next.comfort !== prevComfort) {
       this.deps.applyComfortPrefs(next.comfort);
       this.cachedSettingsRows = null;
     }
     if (next.muted !== prevMuted) {
       this.deps.setMuted(next.muted);
+      this.cachedSettingsRows = null;
+    }
+    if (Math.abs(next.musicVolume - prevMusic) > 1e-6) {
+      this.deps.setMusicVolume?.(next.musicVolume);
+      this.cachedSettingsRows = null;
+    }
+    if (Math.abs(next.sfxVolume - prevSfx) > 1e-6) {
+      this.deps.setSfxVolume?.(next.sfxVolume);
+      this.cachedSettingsRows = null;
+    }
+    if (next.finaleMode !== prevFinale) {
+      this.deps.setFinaleViewMode?.(next.finaleMode);
       this.cachedSettingsRows = null;
     }
   }
@@ -803,18 +898,37 @@ export class OverlayController {
         if (picked) this.executePauseAction(picked.id, input.presenting);
       }
     } else if (modeAtStart === 'settings' && city) {
-      const rows = this.getSettingsRows(city);
-      this.updatePointedSelection(input.away, hit, rows.length);
-      if (presses.navDir !== 0 && rows.length > 0) {
-        this.selected = (this.selected + presses.navDir + rows.length) % rows.length;
+      const rows = this.getSettingsRows(city, input.reducedMotion);
+      const rowCount = rows.length;
+      const totalSlots = rowCount + SETTINGS_TABS.length + 1;
+      if (this.selected >= totalSlots) {
+        this.selected = rowCount > 0 ? rowCount - 1 : 0;
       }
-      if (presses.b) {
+      this.updatePointedSelection(input.away, hit, totalSlots);
+
+      if (presses.horizDir !== 0) {
+        this.settingsTab = cycleSettingsTab(this.settingsTab, presses.horizDir);
+        this.selected = 0;
+        this.pointed = -1;
+        this.cachedSettingsRows = null;
         if (input.presenting) this.deps.pulseUiTap();
-        this.leaveSettings();
-      } else if (presses.trigger && hit && hit.buttonIndex >= 0) {
-        this.activateSettingsRow(city, rows, hit.buttonIndex, input.presenting);
-      } else if (presses.a) {
-        this.activateSettingsRow(city, rows, this.selected, input.presenting);
+        this.deps.onStateChange();
+      } else {
+        if (presses.navDir !== 0 && rowCount > 0) {
+          if (this.selected >= rowCount) {
+            this.selected = presses.navDir > 0 ? 0 : rowCount - 1;
+          } else {
+            this.selected = (this.selected + presses.navDir + rowCount) % rowCount;
+          }
+        }
+        if (presses.b) {
+          if (input.presenting) this.deps.pulseUiTap();
+          this.leaveSettings();
+        } else if (presses.trigger && hit && hit.buttonIndex >= 0 && hit.buttonIndex < totalSlots) {
+          this.activateSettingsSlot(city, rows, hit.buttonIndex, input.presenting, input.reducedMotion);
+        } else if (presses.a) {
+          this.activateSettingsSlot(city, rows, this.selected, input.presenting, input.reducedMotion);
+        }
       }
     } else if (modeAtStart === 'cities' && city) {
       const { items } = this.getCityPickerState(city);
@@ -864,11 +978,12 @@ export class OverlayController {
       this.deps.card.showPause?.(this.pauseOptsScratch);
     } else if (this.mode === 'settings' && activeCity) {
       this.deps.card.showSettings(
-        this.getSettingsRows(activeCity),
+        this.getSettingsRows(activeCity, input.reducedMotion),
         this.selected,
         pointer,
         comfort.textSize,
         comfort.highContrast,
+        this.settingsTab,
       );
     } else if (this.mode === 'cities' && activeCity) {
       const { items, summary } = this.getCityPickerState(activeCity);
