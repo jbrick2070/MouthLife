@@ -10657,7 +10657,8 @@ async function g4Round(browser, url, { injectIwer = false } = {}) {
       for (let k = 0; k < 3; k++) {
         await snapFlick(page, 1);
       }
-      await xrFrames(page, 24);
+      await xrFrames(page, 12);
+      await xrFrames(page, 12);
       const n1 = (await q2(page, () => window.__MOUTHLIFE_QUEST__.guideState)).needle;
       const pngN1 = await rgba(page, await shoot(page, 'g4-needle-snapped'));
       const nBoxFull = await eyeBox(page, [n0.pivot, n0.tip, n1.tip], -20);
@@ -10905,7 +10906,8 @@ async function flightRound(browser, url, label, { injectIwer = false } = {}) {
 
     // 2. Mid-flight (t=6.5 s): let cab.vignette ease up to flight speed, then compare overlay on vs hidden in each eye.
     await q2(page, () => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(6.5));
-    await xrFrames(page, 30);
+    await xrFrames(page, 15);
+    await xrFrames(page, 15);
     const vigOnPng = await shoot(page, 'flight-mid-vignette-on');
     await q2(page, () => window.__MOUTHLIFE_QUEST__.hideOverlay(true));
     await xrFrames(page, 3);
