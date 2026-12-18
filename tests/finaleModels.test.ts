@@ -279,26 +279,38 @@ describe('the drift', () => {
   it('every piece stays in its box as it falls, and none pops', () => {
     const p = driftPiece();
     const fall = 1.8 * (DRIFT_LIFE + 1) + 0.03 * (DRIFT_LIFE + 1) ** 2;
+    // plain comparisons, and one expect at the end: an expect for each of them took seconds
+    const wrong: string[] = [];
+    let steps = 0;
     boxes.forEach((box, seed) => {
+      const [mx, my, mz] = box.middle;
+      const [w, h, d] = box.size;
       for (let k = 0; k < driftCount(box, 1, false); k++) {
         let last = { ...fallingPiece(box, seed, k, 0, p) };
         for (let t = 0.05; t <= T.end; t += 0.05) {
           fallingPiece(box, seed, k, t, p);
-          expect(p.x).toBeGreaterThanOrEqual(box.middle[0] - box.size[0] / 2);
-          expect(p.x).toBeLessThanOrEqual(box.middle[0] + box.size[0] / 2 + 10.1);
-          expect(p.y).toBeLessThanOrEqual(box.middle[1] + box.size[1] / 2);
-          expect(p.y).toBeGreaterThanOrEqual(box.middle[1] - box.size[1] / 2 - fall);
-          expect(Math.abs(p.z - box.middle[2])).toBeLessThanOrEqual(box.size[2] / 2);
-          expect(p.alpha).toBeGreaterThanOrEqual(0);
-          expect(p.alpha).toBeLessThanOrEqual(1);
-          expect(Number.isInteger(p.cell) && p.cell >= 0 && p.cell < 8).toBe(true);
-          // a piece only ever jumps back to the top while it cannot be seen
-          if (p.y > last.y) expect(Math.max(p.alpha, last.alpha)).toBeLessThan(0.06);
-          expect(Math.abs(p.alpha - last.alpha)).toBeLessThan(0.07);
+          steps++;
+          const ok =
+            p.x >= mx - w / 2 &&
+            p.x <= mx + w / 2 + 10.1 &&
+            p.y <= my + h / 2 &&
+            p.y >= my - h / 2 - fall &&
+            Math.abs(p.z - mz) <= d / 2 &&
+            p.alpha >= 0 &&
+            p.alpha <= 1 &&
+            Number.isInteger(p.cell) &&
+            p.cell >= 0 &&
+            p.cell < 8 &&
+            // a piece only ever jumps back to the top while it cannot be seen
+            (p.y <= last.y || Math.max(p.alpha, last.alpha) < 0.06) &&
+            Math.abs(p.alpha - last.alpha) < 0.07;
+          if (!ok) wrong.push(`box ${seed} piece ${k} at ${t.toFixed(2)}: ${JSON.stringify({ last, p })}`);
           last = { ...p };
         }
       }
     });
+    expect(steps).toBeGreaterThan(10_000);
+    expect(wrong.slice(0, 5)).toEqual([]);
   });
 
   it('keeps clear of the route during the climb', () => {

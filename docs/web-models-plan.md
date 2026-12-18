@@ -43,9 +43,18 @@ Already the same in both: the stage camera, 1x/2x zoom, the pearl finish, the se
 | W4 | Endings: the models along the relief, then the tall-screen work | The pinned show times and checksums do not change; Reduce Motion is at rest |
 | W5 | Full check, then one release for Android and Windows | All tests, the Android guards, a Pixel pass, a Windows pass |
 
-**Where it stands (2026-12-18):** W1 to W4 are built. On the Pixel 8a (top quality, 120 Hz) the stages run at 97 to 119
-frames a second and the endings at 100 to 108; the version without the models gave 107 to 118 and 78 to 93 (on a warmer
-phone). All web tests and Swift tests pass. Also in: the stage camera shows less gum at the near edge (owner: "too
+**Where it stands (2026-12-18):** W1 to W4 are built. Measured on the Pixel 8a (top quality, 120 Hz) with the old and
+new builds in turn, two runs each from the same warmth (battery 34 to 35 °C), in frames a second:
+
+| | Toronto | New Orleans | Tokyo | Accra | Aurora | Tokyo's ending | Accra's ending |
+|---|---|---|---|---|---|---|---|
+| Without the models | 118 | 118 | 117 | 119 | 113 | 99 | 84 |
+| With the models | 117 | 107 | 96 | 100 | 93 | 94 | 75 |
+
+So W1's bar (the same frame rate) is met on a cool phone, apart from Aurora (97), but not on a warm one. The models add
+about 1.2 ms a frame; the tooth and gum surface, the same in both builds, is the big cost, and the two together just miss
+the 8.3 ms of a 120 Hz frame. An ending also starts with a longer pause than before (Tokyo 3.2 s against 2.4 s, Accra
+1.7 s against 1.1 s, straight from the stage). Also in: the stage camera shows less gum at the near edge (owner: "too
 much"), in both editions, and the plaque no longer breaks into squares on phones. Left of W5: the signed Android bundle,
 and the Windows package, which has to be rebuilt before its next upload.
 
