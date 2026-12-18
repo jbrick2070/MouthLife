@@ -192,7 +192,11 @@ describe('where the models stand', () => {
       const { source, models } = build(i);
       const box = new THREE.Box3().setFromObject(models.root.children.find((o) => (o as THREE.Mesh).isMesh)!);
       if (source.plan.floats) expect(box.min.y).toBeGreaterThan(1);
-      else expect(box.min.y).toBeCloseTo(-0.03, 2);
+      else {
+        // its foot just under the water; a few models reach up to 2 cm below their own base
+        expect(box.min.y).toBeLessThan(-0.025);
+        expect(box.min.y).toBeGreaterThan(-0.06);
+      }
       for (const m of models.movers) {
         const p = source.plan.placements.find((q) => q.x === m.cx)!;
         const mesh = finaleCopies(p, source.kit.models.get(p.model)!).land;
