@@ -29,6 +29,17 @@ public final class CitySkylineNodes {
         /// A blinking group's own light material; nil when its lights follow the district's.
         let ownLight: SCNMaterial?
         var appliedGlow: Float
+        /// What a turn turns about: the leaning plane's normal for a drawn group, straight at the
+        /// camera for a 3D model standing upright.
+        let axis: SIMD3<Float>
+    }
+
+    /// One district's 3D models share a material; its four window switches ease toward their levels.
+    fileprivate struct ModelDial {
+        let material: SCNMaterial
+        let district: Int
+        var levels: SIMD4<Float>
+        var applied: SIMD4<Float>
     }
 
     public let rootNode: SCNNode
@@ -36,12 +47,18 @@ public final class CitySkylineNodes {
     /// Index into `dials` of each district's smooth dial, by district index.
     private let smoothDialIndex: [Int]
     private var moving: [MovingGroup]
+    private var modelDials: [ModelDial]
+    /// Whether this skyline stands 3D models in place of some of the drawing.
+    public var usesModels: Bool { !modelDials.isEmpty }
 
-    fileprivate init(rootNode: SCNNode, dials: [LightDial], smoothDialIndex: [Int], moving: [MovingGroup]) {
+    fileprivate init(
+        rootNode: SCNNode, dials: [LightDial], smoothDialIndex: [Int], moving: [MovingGroup], modelDials: [ModelDial]
+    ) {
         self.rootNode = rootNode
         self.dials = dials
         self.smoothDialIndex = smoothDialIndex
         self.moving = moving
+        self.modelDials = modelDials
     }
 
     /// Eases every dial toward where its district's progress puts it, and moves the groups that move.
@@ -52,8 +69,8 @@ public final class CitySkylineNodes {
         for i in dials.indices {
             let district = dials[i].district
             let step = dials[i].step
-            let ratio = district < cleanRatios.count ? cleanRatios[district] : 0
-            let isSealed = district < sealed.count ? sealed[district] : false
+            let ratio = CitySkylineBuilder.testCityLights ?? (district < cleanRatios.count ? cleanRatios[district] : 0)
+            let isSealed = CitySkylineBuilder.testCityLights.map { $0 >= 1 } ?? (district < sealed.count ? sealed[district] : false)
             let target = step < 0
                 ? Float(CitySkyline.lightLevel(cleanRatio: ratio, sealed: isSealed))
                 : Float(CitySkyline.stepLevel(cleanRatio: ratio, sealed: isSealed, step: step))
@@ -68,10 +85,25 @@ public final class CitySkylineNodes {
                 dials[i].material.setValue(NSNumber(value: shown), forKey: CitySkylineBuilder.lightLevelKey)
             }
         }
+        for i in modelDials.indices {
+            let district = modelDials[i].district
+            let ratio = CitySkylineBuilder.testCityLights ?? (district < cleanRatios.count ? cleanRatios[district] : 0)
+            let isSealed = CitySkylineBuilder.testCityLights.map { $0 >= 1 } ?? (district < sealed.count ? sealed[district] : false)
+            var target = SIMD4<Float>(repeating: 0)
+            for step in 0..<4 { target[step] = Float(CitySkyline.stepLevel(cleanRatio: ratio, sealed: isSealed, step: step)) }
+            modelDials[i].levels += (target - modelDials[i].levels) * snap
+            let shown = modelDials[i].levels
+            if simd_reduce_max(simd_abs(shown - modelDials[i].applied)) > 0.005 {
+                modelDials[i].applied = shown
+                modelDials[i].material.setValue(
+                    NSValue(scnVector4: SCNVector4(shown.x, shown.y, shown.z, shown.w)), forKey: CityModelLibrary.windowStepsKey
+                )
+            }
+        }
         for i in moving.indices {
             let state = CitySkyline.motionState(moving[i].motion, timeSec: reducedMotion ? nil : Double(nowSec))
             moving[i].node.simdPosition = moving[i].rest + SIMD3<Float>(Float(state.dx), 0, 0)
-            moving[i].node.simdOrientation = simd_quatf(angle: Float(state.angleRad), axis: CitySkylineBuilder.planeNormal)
+            moving[i].node.simdOrientation = simd_quatf(angle: Float(state.angleRad), axis: moving[i].axis)
             guard let own = moving[i].ownLight else { continue }
             let district = moving[i].district
             let districtLevel = district < smoothDialIndex.count ? dials[smoothDialIndex[district]].level : 1
@@ -95,9 +127,31 @@ public enum CitySkylineBuilder {
         var colors: [Float] = []
     }
 
-    /// Builds the skyline for a stage, or nil when its host city has no drawing.
-    public static func build(cartridge: WorldCartridge) -> CitySkylineNodes? {
+    /// Test builds only (`--skyline=flat`): keep the flat drawing even where models exist.
+    nonisolated(unsafe) static var testForceFlat = false
+    /// Test builds only (`--city-lights=0...1`): every district lit as if this clean (1: sealed).
+    nonisolated(unsafe) static var testCityLights: Double?
+    /// Test builds only (`--skyline-lean=degrees`): lean the models this far back, to compare looks.
+    nonisolated(unsafe) static var testLeanDeg: Double?
+    /// Test builds only (`--camera-at=x,z`): the stage camera holds over this spot.
+    nonisolated(unsafe) static var testCameraAt: SIMD2<Double>?
+
+    /// The 3D models for a stage's skyline, or nil when the drawing alone is used: no plan for the
+    /// city, the low quality tier, or files that cannot be read. Reads files; not for the render thread.
+    static func models(for cartridge: WorldCartridge, tier: QualityTier) -> CityModelLibrary? {
+        guard !testForceFlat, tier != .low, let plan = CitySkylineModels.plan(forHost: cartridge.hostId) else { return nil }
+        return CityModelLibrary.load(city: plan.kit)
+    }
+
+    /// Builds the skyline for a stage, or nil when its host city has no drawing. With `models`, the
+    /// city's 3D models stand in for the drawn buildings and what is left of the drawing moves behind them.
+    /// `fine` picks each model's full copy over its light far copy (the top quality tier).
+    static func build(cartridge: WorldCartridge, models: CityModelLibrary? = nil, fine: Bool = false) -> CitySkylineNodes? {
         guard let art = CitySkyline.art(forHost: cartridge.hostId) else { return nil }
+        let plan: SkylineModelPlan? = models.flatMap { library in
+            CitySkylineModels.plan(forHost: cartridge.hostId).flatMap { $0.kit == library.city ? $0 : nil }
+        }
+        let shift = plan?.backdropShift ?? SIMD3<Double>(0, 0, 0)
 
         let districts = cartridge.districts
         let districtCount = max(1, districts.count)
@@ -117,12 +171,13 @@ public enum CitySkylineBuilder {
         let rests: [SIMD3<Double>] = art.motions.enumerated().map { index, motion in
             guard let pivot = CitySkyline.motionPivot(motion) else { return SIMD3<Double>(0, 0, 0) }
             let order = art.skyline.first(where: { $0.group == index + 1 })?.order ?? 0
-            return CitySkyline.point(x: pivot.x, y: pivot.y, order: order, worldWidth: cartridge.worldWidth)
+            return CitySkyline.point(x: pivot.x, y: pivot.y, order: order, worldWidth: cartridge.worldWidth) + shift
         }
 
         for (index, piece) in art.skyline.enumerated() {
+            if let plan, CitySkylineModels.isReplaced(piece, plan: plan) { continue }
             let place: (Double, Double) -> SIMD3<Double> = { x, y in
-                CitySkyline.point(x: x, y: y, order: piece.order, worldWidth: cartridge.worldWidth)
+                CitySkyline.point(x: x, y: y, order: piece.order, worldWidth: cartridge.worldWidth) + shift
             }
             if piece.group > 0, piece.group <= art.motions.count {
                 let g = piece.group - 1
@@ -192,6 +247,7 @@ public enum CitySkylineBuilder {
         for (index, motion) in art.motions.enumerated() {
             let members = art.skyline.filter { $0.group == index + 1 }
             if members.isEmpty { continue }
+            if let plan, plan.replacedGroups.contains(index + 1) { continue }
             let district = districtOf(members.reduce(0) { $0 + $1.centerX } / Double(members.count))
             let rest = SIMD3<Float>(Float(rests[index].x), Float(rests[index].y), Float(rests[index].z))
             let node = SCNNode()
@@ -204,11 +260,77 @@ public enum CitySkylineBuilder {
             root.addChildNode(node)
             moving.append(
                 CitySkylineNodes.MovingGroup(
-                    motion: motion, node: node, rest: rest, district: district, ownLight: ownLight, appliedGlow: smooth.level
+                    motion: motion, node: node, rest: rest, district: district, ownLight: ownLight, appliedGlow: smooth.level,
+                    axis: planeNormal
                 )
             )
         }
-        return CitySkylineNodes(rootNode: root, dials: dials, smoothDialIndex: smoothDialIndex, moving: moving)
+
+        var modelDials: [CitySkylineNodes.ModelDial] = []
+        if let plan, let models {
+            var dialOfDistrict: [Int: Int] = [:]
+            func material(_ district: Int) -> SCNMaterial {
+                if let at = dialOfDistrict[district] { return modelDials[at].material }
+                var levels = SIMD4<Float>(repeating: 0)
+                for step in 0..<4 { levels[step] = Float(CitySkyline.stepLevel(cleanRatio: 0, sealed: false, step: step)) }
+                let made = models.material(windowSteps: levels)
+                dialOfDistrict[district] = modelDials.count
+                modelDials.append(CitySkylineNodes.ModelDial(material: made, district: district, levels: levels, applied: levels))
+                return made
+            }
+            var standing = Array(repeating: [CityModelLibrary.Instance](), count: districtCount)
+            let lean = Float(testLeanDeg ?? plan.leanDeg)
+            for placement in plan.placements {
+                guard let model = models.kit.models[placement.model] else { continue }
+                let mesh = fine ? model.near : model.far
+                let world = CitySkylineModels.worldPosition(placement, worldWidth: cartridge.worldWidth)
+                let district = districts.isEmpty ? 0 : CitySkyline.districtIndex(districts: districts, worldX: world.x)
+                let at = SIMD3<Float>(Float(world.x), Float(world.y), Float(world.z))
+                if placement.group > 0, placement.group <= art.motions.count {
+                    // A model that moves keeps its own node, built round its foot so it slides or rocks there.
+                    let instance = CityModelLibrary.Instance(
+                        mesh: mesh,
+                        transform: CityModelLibrary.transform(
+                            position: .zero, size: Float(placement.size), turnDeg: Float(placement.turnDeg), leanDeg: lean
+                        )
+                    )
+                    guard let geometry = CityModelLibrary.mergedGeometry([instance]) else { continue }
+                    geometry.materials = [material(district)]
+                    let body = SCNNode(geometry: geometry)
+                    body.castsShadow = false
+                    let node = SCNNode()
+                    node.name = "skyline_model_moving_\(placement.group)"
+                    node.simdPosition = at
+                    node.addChildNode(body)
+                    root.addChildNode(node)
+                    moving.append(
+                        CitySkylineNodes.MovingGroup(
+                            motion: art.motions[placement.group - 1], node: node, rest: at, district: district,
+                            ownLight: nil, appliedGlow: 1, axis: SIMD3<Float>(0, 0, 1)
+                        )
+                    )
+                } else {
+                    standing[district].append(
+                        CityModelLibrary.Instance(
+                            mesh: mesh,
+                            transform: CityModelLibrary.transform(
+                                position: at, size: Float(placement.size), turnDeg: Float(placement.turnDeg), leanDeg: lean
+                            )
+                        )
+                    )
+                }
+            }
+            // The models that never move: one mesh, one draw, per district.
+            for district in 0..<districtCount {
+                guard let geometry = CityModelLibrary.mergedGeometry(standing[district]) else { continue }
+                geometry.materials = [material(district)]
+                let node = SCNNode(geometry: geometry)
+                node.name = "skyline_models_\(district)"
+                node.castsShadow = false
+                root.addChildNode(node)
+            }
+        }
+        return CitySkylineNodes(rootNode: root, dials: dials, smoothDialIndex: smoothDialIndex, moving: moving, modelDials: modelDials)
     }
 
     /// The drawings' colours are sRGB; vertex colours reach the renderer as linear values.

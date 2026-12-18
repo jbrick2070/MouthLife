@@ -1,0 +1,203 @@
+# MouthLife on Apple: the new 3D models and textures in the flat game
+
+Plan written 2026-12-17 and agreed the same day with agy (Gemini 4 Neon, read-only review of this file
+against the code). It covers the native Apple app (`native-apple/`: iPhone, iPad, Mac). The watch and the
+widgets keep their flat drawings. Work happens on the `apple-models` branch.
+
+## 1. Where things stand
+
+- The Apple app draws everything in code. Its city skyline is a flat colour drawing on a leaning
+  plane (`CitySkylineBuilder.swift`), the endings push that drawing out into a relief
+  (`CityFinaleScene.swift`), and teeth, germs, crystals and HYDRA-1 come from
+  `ProceduralMeshBuilder.swift`. The app bundles no model or texture files.
+- The VR edition already ships finished files made from the Meshy models:
+
+  | Files | What | Size |
+  |---|---|---|
+  | `src/quest/assets/ride/<city>.mlk` + `.webp` | Each city's landmarks, trees, boats and tooth characters, a near and a far copy of each, one 2048 x 2048 picture per city | 14 MB |
+  | `src/quest/assets/props/*.mlp` (+ `.webp`) | Street props: lamp, gate, vending machine, canoe, riverboat, water tower, satellite, sugar cubes, wrapped sweet | 3.2 MB |
+  | `src/quest/assets/mouth/teeth.mlk` | Four tooth crowns and a gum ridge, painted by the enamel shader | 0.1 MB |
+  | `src/quest/assets/street/plaque_film.webp` | Plaque relief (Tatami) | 17 KB |
+
+- Every model is sized to fit a box one unit across, stands on y = 0 and is centred on x and z.
+- Triangles per city file, near and far copies together: Accra 38k, Tokyo 60k, Toronto 58k,
+  New Orleans 56k, Orbit Aurora 34k, grand ending 75k. A far copy is 200 to 1,900 triangles
+  (Tokyo Tower's is 5,553).
+- Each city picture's alpha is the window light, stored as one half plus half the glow: a wall is 128,
+  a window is above it. The colours must never be multiplied by that alpha.
+- The app's five host cities match the VR files. Toronto hosts two stages: `world_1` (64 wide) and
+  Pulp Rescue (32 wide).
+
+## 2. The approach
+
+**Read the VR's own files in Swift. Do not convert to USDZ.**
+
+- The `.mlk` and `.mlp` formats are small and documented in `scripts/quest/convertProps.mjs` and
+  `convertRide.mjs`. A Swift decoder turns them straight into `SCNGeometry`.
+- One copy of every file serves VR, Apple and later the web game. Xcode points at the folders under
+  `src/quest/assets/` by folder reference, the way it already does for `src/assets/guide`.
+- USDZ would add a second pipeline and a second copy of the files, and its loaders multiply colours by
+  alpha, which would wreck the window light.
+
+**How a city is drawn**
+
+- Models stand upright behind the play field, seated on the gum's slope, far copies only.
+- The flat drawing's sky, sun, water and far-off shapes stay, moved back behind the models. Only the
+  drawn buildings that a model replaces are left out. The drawing files and their checksums do not change.
+- The picture is bound as its own shader texture, never as the material's diffuse (SceneKit would treat
+  its alpha as see-through). One material per district, all sharing the city's picture.
+- Lighting is worked out in the shader, as in the VR's `rideShaders.ts`: sky and key light, a glossy
+  highlight, a coloured edge, and windows that shine in lamplight or, for signs, in their own colour.
+- Windows follow the existing light dials: each district's material gets its four step levels, and each
+  window picks a step from where it stands. The city still wakes up as the player cleans.
+- Buildings that do not move are merged into one mesh per district. Moving ones (streetcar, sailboat)
+  keep their own node and use the drawing's own motion maths.
+
+**The flat drawing stays** as the fallback on the low quality tier, and for the watch and widgets.
+
+## 3. Rules for every sprint
+
+1. Work on the `apple-models` branch in its own worktree. agy is coding VR in the main folder and must
+   not have its files touched.
+2. Only `native-apple/`, `docs/`, and new files under `src/quest/assets/` or `assets-src/`. No edits to
+   `src/quest/*.ts`, `scripts/quest/`, `src/config/skylines/`, or any generated Swift file.
+3. The app stays 100% native. No web view, no bridge.
+4. Left and right never flip in the brushing mirror.
+5. Under Reduce Motion every model that moves is at rest.
+6. Nothing is loaded, decoded or allocated on the render thread; shaders are warmed before they show.
+7. Show timing, the finale checksums and the Starlight Sparkle do not change.
+8. Test switches exist in test builds only.
+9. Every sprint ends with: `swift test`, both Release builds from `CLAUDE.md`, before and after
+   screenshots in `docs/models-captures/`, and a frame-time reading from `FrameMeter`.
+10. One simulator at a time, shut down afterwards.
+11. All ages wording. Five-pointed stars only.
+
+## 4. Sprints
+
+### S1. Toronto, the first city (the owner judges the look here)
+
+- `ModelFile.swift` and `ModelPicture.swift` in `MouthLifeCore`: decode MLP1 and MLK1, and the picture
+  with its colours untouched. Tests read every shipped file and check the hashes in `docs/vr-assets.md`.
+- `CitySkylineModels.swift` in `MouthLifeCore`: where each Toronto model stands, its size and turn, and
+  which drawn pieces it replaces. Tests: every model exists, nothing reaches the play field, all three
+  districts have windows to light, Pulp Rescue stays centred.
+- `CityModelLibrary.swift` in the app: one city's models and picture at a time, the picture as a
+  mipmapped sRGB texture, the shader, and the per-district merge.
+- `CitySkylineBuilder.swift` builds the model skyline when the files and the quality tier allow.
+- Folder reference for `src/quest/assets/ride` in the app target only.
+- Test-build switches: `--skyline=flat|models` and `--city-lights=0...1` for clean screenshots.
+- Done when: tests and both Release builds pass; matched flat and model screenshots of `world_1`
+  (`--camera-at=x,z` holds the camera on one spot), plus Pulp Rescue; inside the budgets in section 6.
+
+**Built 2026-12-17** (branch `apple-models`). Screenshots in `docs/models-captures/`, iPad Pro 13-inch
+portrait, top quality tier (full copies), models upright, windows fully lit unless named `dark`:
+`s1-ipad-<spot>-flat.jpg` against `s1-ipad-<spot>-models.jpg` for west, cityhall, cntower and east,
+plus `cntower-dark` and `pulp-rescue`. `s4-ipad-toronto-ending-before.jpg` is the ending as it is now.
+
+Still open in S1: landscape and iPhone framing; Pulp Rescue's tops sit under the HUD bar; frame time
+not measured on a device; the first Toronto visit decodes the picture and builds its shader while the
+stage loads (not yet warmed in advance); the city's picture (about 22 MB of graphics memory) is kept
+after leaving the stage until another city loads.
+
+**The owner looks at the screenshots and says go or change.** Nothing below starts before that.
+
+### S2. The other four cities' skylines
+
+New Orleans, Tokyo, Accra, Orbit Aurora, each with the same recipe and the same screenshots.
+
+### S3. Street props and objects on the stage
+
+- The drawing's prop anchors get real props: lamp, district gate, and each city's own piece.
+- Sugar cubes and wrapped sweets stand in for the sugar the germs feed on.
+- Hit areas, walls and scoring do not move: props are decoration only.
+
+### S4. City endings, then the grand ending
+
+- Toronto's ending first: the show plays over its real landmarks in place of the pushed-out drawing,
+  with everything built before the show clock starts. Fireworks, coin, molar and stardust are unchanged.
+- Then the other four cities, then the mountain climb: a landmark on each city's ledge, citizens, the
+  tooth boat and balloons from `grand.mlk`.
+
+### S5. Home
+
+Each city on the globe gets a small landmark as its marker. Far copies only.
+
+### S6. Teeth and brushing (only if clearly better)
+
+- The brushing arch uses the tooth crown models and the gum ridge, painted by the app's own enamel
+  shader. Crown frames, zones, coaching highlights and mirror alignment keep their current numbers.
+- Ships only if side by side screenshots beat the code-drawn crowns.
+
+### S7. Finish and release
+
+- Heat and battery run: 20 minutes of play on a phone, with the quality tiers stepping down cleanly.
+- Accessibility pass: Reduce Motion, contrast of HUD text over the new backdrop, VoiceOver unchanged.
+- New App Store screenshots and preview video for iPhone, iPad and Mac.
+- One release: 1.2.0, with `docs/vr-assets.md` extended to cover the Apple app.
+
+## 5. New models and textures
+
+Starts after the owner approves Toronto, so no credit is spent before the look is proven.
+
+**Meshy** (image to 3D, about 30 credits a model; same recipe as the VR batch):
+
+| Group | Models | Count |
+|---|---|---|
+| Teeth | Upper lateral incisor, lower incisor, upper molar, lower molar | 4 |
+| Germs | Three or four friendly germ characters, shared with VR task G4 | 4 |
+| Tools | Toothbrush, floss pick, rinse cup, toothpaste tube | 4 |
+| HYDRA-1 | A body for the probe, without its moving parts | 1 |
+| Sweets | Lollipop, doughnut, fizzy drink can with no brand, jelly sweet | 4 |
+| Places | A lighthouse for Toronto's islands, and a second landmark for any stage that looks thin | up to 4 |
+
+About 21 models, about 630 credits. The exact list and total go to the owner before any credit is spent.
+
+**Tatami on the 5080** (local, free): tilt and height pictures for enamel fine detail, gum stipple, the
+soft bed under the teeth, germ skin and sugar frosting. The plaque relief already exists and is reused.
+
+Each model is cut in Blender to its triangle count, converted with the existing scripts, and listed in
+`docs/vr-assets.md` with its prompt, task and hash.
+
+**The mouth and other objects may be made again** (owner, 2026-12-17): the teeth and gums, and any other
+model a sprint needs, can be re-rendered in Meshy if the current ones do not look good enough in the
+flat game. Two conditions: the result must look
+striking in 3D, and every re-rendered model is shown before and after, side by side in the real view,
+before it replaces anything. A model that does not clearly win is not used.
+
+## 6. Budgets (targets, confirmed or changed by S1's measurements)
+
+| Thing | Target |
+|---|---|
+| Frame rate | 120 Hz on ProMotion devices, 60 Hz elsewhere, no drop from today |
+| Skyline behind the play field | Medium tier: far copies, under 25,000 triangles (Toronto: about 14,000). Top tier: full copies, under 70,000 (Toronto: about 58,000). Either way under 8 draw calls added (Toronto: 5) |
+| A city ending | Under 120,000 triangles |
+| Pictures in memory | One city picture at a time (about 22 MB with mipmaps); ASTC if memory needs it |
+| Download size | About 14 MB added for the city files, 3 MB more with the props |
+
+## 7. Decisions for the owner
+
+1. **The look of Toronto** (end of S1): go, or change.
+2. **The web game** (which is also Android and Windows). Recommended: Apple first, then the same files
+   in the web game as its own later release.
+3. **Teeth in the brushing view (S6).** Recommended: last, and only if clearly better.
+4. **The new batch.** About 630 Meshy credits; confirm the list first.
+5. **One release or two.** Recommended: one, 1.2.0.
+
+## 8. What agy's review changed
+
+- Skyline before endings: the stage is where the look is judged, and the ending scene is the riskier code.
+- No separate model gallery: the models are checked in the real stage with the real camera.
+- Static buildings merged per district to stay inside the draw-call budget.
+- The Meshy batch waits for the owner's go on Toronto.
+- Facts corrected: the alpha is one half plus half the glow, Pulp Rescue also uses Toronto, the Toronto
+  file has no lighthouse and no sky, the asset list has no hashes for the props, the files are 17 MB.
+
+Still open between us, to be settled by screenshots: agy wants the models fully upright; a slight lean
+toward the camera may read better from the steep stage camera. Both will be captured.
+
+## 9. Left out, and why
+
+- **The watch and widgets**: too small for models to read; they keep the drawings.
+- **Replacing the Starlight Sparkle**: its look was settled on 28 November.
+- **Changing stage layouts, scoring or show timing**: this is a graphics pass only.
+- **USDZ or RealityKit**: see section 2.

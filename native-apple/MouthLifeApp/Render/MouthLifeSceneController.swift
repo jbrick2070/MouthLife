@@ -539,7 +539,9 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         )
         scene.rootNode.addChildNode(stage.rootNode)
         self.activeStageNodes = stage
-        let skyline = CitySkylineBuilder.build(cartridge: cart)
+        let skyline = CitySkylineBuilder.build(
+            cartridge: cart, models: CitySkylineBuilder.models(for: cart, tier: qualityTier), fine: qualityTier == .ultra
+        )
         if let skyline { stage.rootNode.addChildNode(skyline.rootNode) }
         self.activeSkyline = skyline
         self.activeCartridgeId = cart.id
@@ -1595,8 +1597,13 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         case .arcade, .pulpRescue:
             let px = currProbePos.x
             let pz = currProbePos.z
-            let probeX = probeRig.rootNode.isHidden ? Float(px) : probeRig.rootNode.simdPosition.x
-            let probeZ = probeRig.rootNode.isHidden ? Float(pz) : probeRig.rootNode.simdPosition.z
+            var probeX = probeRig.rootNode.isHidden ? Float(px) : probeRig.rootNode.simdPosition.x
+            var probeZ = probeRig.rootNode.isHidden ? Float(pz) : probeRig.rootNode.simdPosition.z
+            // Test builds only (`--camera-at=x,z`): the camera holds over one spot, for like-for-like screenshots.
+            if let pinned = CitySkylineBuilder.testCameraAt {
+                probeX = Float(pinned.x)
+                probeZ = Float(pinned.y)
+            }
             let pose = BrushCamera.stageCamera(probeX: Double(probeX), probeZ: Double(probeZ), portrait: isPortrait, stageWidth: activeSession?.cartridge.worldWidth ?? 64.0, stageDepth: activeSession?.cartridge.worldDepth ?? 32.0)
             return (SIMD3<Float>(pose.pos), SIMD3<Float>(pose.look))
 

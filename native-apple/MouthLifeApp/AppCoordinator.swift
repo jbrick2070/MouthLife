@@ -1085,6 +1085,23 @@ public final class AppCoordinator {
                 crumb(#"--stardust: unknown choice "\#(arg)" (use gpu or closed); left automatic"#)
             }
         }
+        // Test builds only, for like-for-like screenshots of a stage's skyline: the flat drawing or
+        // the 3D models, and every district lit as if this clean (1: sealed).
+        if AppDiagnostics.isTestBuild {
+            if args.contains("--skyline=flat") { CitySkylineBuilder.testForceFlat = true }
+            if let arg = args.first(where: { $0.hasPrefix("--city-lights=") }),
+               let level = Double(arg.dropFirst("--city-lights=".count)) {
+                CitySkylineBuilder.testCityLights = max(0, min(1, level))
+            }
+            if let arg = args.first(where: { $0.hasPrefix("--skyline-lean=") }),
+               let degrees = Double(arg.dropFirst("--skyline-lean=".count)) {
+                CitySkylineBuilder.testLeanDeg = max(0, min(40, degrees))
+            }
+            if let arg = args.first(where: { $0.hasPrefix("--camera-at=") }) {
+                let parts = arg.dropFirst("--camera-at=".count).split(separator: ",").compactMap { Double($0) }
+                if parts.count == 2 { CitySkylineBuilder.testCameraAt = SIMD2<Double>(parts[0], parts[1]) }
+            }
+        }
         for arg in args {
             if arg.hasPrefix("--world=") {
                 let wid = String(arg.dropFirst("--world=".count))
