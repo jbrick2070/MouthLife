@@ -182,21 +182,41 @@ export const ARRIVAL_GYRO_LIFT_GAIN = 0.85;
 
 // ---------------------------------------------------------------- a city stage: from the south, never turns
 
-export const STAGE_HEIGHT_PORTRAIT = 20.0;
-export const STAGE_BACK_PORTRAIT = 12.0;
-export const STAGE_HEIGHT_LANDSCAPE = 18.0;
-export const STAGE_BACK_LANDSCAPE = 12.2;
+// 40 degrees down and 40% nearer than the first 56 (upright) and 53 (sideways), so the ship is big and
+// the city's street stays in view above the tooth (owner, 2026-12-17; Swift twin BrushCamera.swift).
+export const STAGE_HEIGHT_PORTRAIT = 9.61;
+export const STAGE_BACK_PORTRAIT = 9.73;
+export const STAGE_HEIGHT_LANDSCAPE = 9.02;
+export const STAGE_BACK_LANDSCAPE = 9.04;
 export const STAGE_LOOK_Y = 0.6;
 export const STAGE_LOOK_AHEAD = -1.0;
 /**
- * Upright: the camera stops following the ship this far from the stage's north edge (z = 0, the skyline),
- * south edge (z = its depth) and sides, so the tall picture stays on the tooth. The tooth is smaller than
- * the stage (z 4.5 to 27.5 of 32, x 2.5 to 61.5 of 64) and gum fills the rest. At the south limit the gum
- * shows only behind the thumb controls, with the ship above them.
+ * The camera stops following the ship this far from the stage's north edge (z = 0, the skyline), south
+ * edge (z = its depth) and sides, so the picture stays on the tooth. The tooth is smaller than the stage
+ * (z 4.5 to 27.5 of 32, x 2.5 to 61.5 of 64) and gum fills the rest. The camera came 40% nearer
+ * (2026-12-17), so it follows further south and sideways than before: at the south limit the ship stays
+ * above the thumb controls, at the sides on screen.
  */
 export const STAGE_FOLLOW_NORTH_MARGIN = 13.0;
-export const STAGE_FOLLOW_SOUTH_MARGIN = 12.5;
-export const STAGE_FOLLOW_SIDE_MARGIN = 6.5;
+export const STAGE_FOLLOW_SOUTH_MARGIN = 9.0;
+export const STAGE_FOLLOW_SIDE_MARGIN = 4.0;
+/**
+ * Sideways the screen is wider, so the camera stops further from the sides; and it looks a little
+ * further ahead (north), so the city's skyline clears the top bar (2026-12-17).
+ */
+export const STAGE_FOLLOW_SIDE_MARGIN_LANDSCAPE = 9.0;
+export const STAGE_LOOK_AHEAD_LANDSCAPE = -3.0;
+/**
+ * The player's zoom choices for a city stage: 1x is the camera above; 2x comes twice as near, so the
+ * ship looks twice as big (owner, 2026-12-17; 3x was tried and was too close).
+ */
+export const STAGE_ZOOM_LEVELS: readonly number[] = [1, 2];
+
+/** The zoom after `zoom` (the zoom button cycles 1x, 2x, 1x); anything else starts again at 1x. */
+export function nextStageZoom(zoom: number): number {
+  const i = STAGE_ZOOM_LEVELS.indexOf(zoom);
+  return i < 0 ? STAGE_ZOOM_LEVELS[0] : STAGE_ZOOM_LEVELS[(i + 1) % STAGE_ZOOM_LEVELS.length];
+}
 
 // ---------------------------------------------------------------- the score screen: circles the city stage
 
@@ -262,6 +282,18 @@ export function followRate(brushAlong: boolean, reducedMotion: boolean): number 
  */
 export function followFactor(rate: number, dt: number): number {
   return 1 - Math.exp(-rate * Math.max(0.001, dt));
+}
+
+/**
+ * How fast a change of stage zoom eases in: the app moves 12% of the way each 60 Hz frame
+ * (MouthLifeSceneController), which is this rate per second. Browser only: the app's step is per frame.
+ */
+export const STAGE_ZOOM_EASE_RATE = 7.67;
+
+/** The stage zoom drawn this frame, easing from `shown` toward the player's `target`; a cut under Reduce Motion. */
+export function easeStageZoom(shown: number, target: number, dt: number, reducedMotion: boolean): number {
+  if (reducedMotion || !(shown > 0) || Math.abs(shown - target) < 0.002) return target;
+  return shown + (target - shown) * followFactor(STAGE_ZOOM_EASE_RATE, dt);
 }
 
 /**
@@ -375,17 +407,29 @@ export function arrivalCamera(beat: number, yaw: number, portrait: boolean, para
 }
 
 /** A city stage, upright or sideways: south of the ship, looking down and a little ahead of it. */
-export function stageCamera(probeX: number, probeZ: number, portrait: boolean, stageWidth = 64, stageDepth = 32): CameraPose {
-  // Upright, what the camera follows is clamped (see STAGE_FOLLOW_NORTH_MARGIN).
-  const x = portrait
-    ? Math.min(Math.max(probeX, STAGE_FOLLOW_SIDE_MARGIN), Math.max(STAGE_FOLLOW_SIDE_MARGIN, stageWidth - STAGE_FOLLOW_SIDE_MARGIN))
-    : probeX;
-  const z = portrait
-    ? Math.min(Math.max(probeZ, STAGE_FOLLOW_NORTH_MARGIN), Math.max(STAGE_FOLLOW_NORTH_MARGIN, stageDepth - STAGE_FOLLOW_SOUTH_MARGIN))
-    : probeZ;
+export function stageCamera(
+  probeX: number,
+  probeZ: number,
+  portrait: boolean,
+  stageWidth = 64,
+  stageDepth = 32,
+  zoom = 1
+): CameraPose {
+  // What the camera follows is clamped (see STAGE_FOLLOW_NORTH_MARGIN), so it never shows past the
+  // world's edge; zoomed in, it sees less, so it follows the ship that much nearer the edges.
+  const z1 = Math.max(1, zoom);
+  const side = (portrait ? STAGE_FOLLOW_SIDE_MARGIN : STAGE_FOLLOW_SIDE_MARGIN_LANDSCAPE) / z1;
+  const north = STAGE_FOLLOW_NORTH_MARGIN / z1;
+  const south = STAGE_FOLLOW_SOUTH_MARGIN / z1;
+  const x = Math.min(Math.max(probeX, side), Math.max(side, stageWidth - side));
+  const z = Math.min(Math.max(probeZ, north), Math.max(north, stageDepth - south));
+  const ahead = portrait ? STAGE_LOOK_AHEAD : STAGE_LOOK_AHEAD_LANDSCAPE;
+  const look = vec3(x, STAGE_LOOK_Y, z + ahead);
+  const awayY = (portrait ? STAGE_HEIGHT_PORTRAIT : STAGE_HEIGHT_LANDSCAPE) - STAGE_LOOK_Y;
+  const awayZ = (portrait ? STAGE_BACK_PORTRAIT : STAGE_BACK_LANDSCAPE) - ahead;
   return {
-    pos: vec3(x, portrait ? STAGE_HEIGHT_PORTRAIT : STAGE_HEIGHT_LANDSCAPE, z + (portrait ? STAGE_BACK_PORTRAIT : STAGE_BACK_LANDSCAPE)),
-    look: vec3(x, STAGE_LOOK_Y, z + STAGE_LOOK_AHEAD),
+    pos: vec3(look.x, look.y + awayY / z1, look.z + awayZ / z1),
+    look,
   };
 }
 

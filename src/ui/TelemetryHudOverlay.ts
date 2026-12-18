@@ -19,6 +19,8 @@ import { DisposerBag, type EventBus } from '../engine/EventBus';
 import type { InputManager } from '../engine/InputManager';
 import type { PauseMenuGamepadCommand } from '../engine/pauseMenuGamepad';
 import type { SaveSystem } from '../engine/persistence/SaveSystem';
+import { readStageZoom } from '../engine/comfortPrefs';
+import { nextStageZoom } from '../engine/render/brushCamera';
 import type { SceneManager } from '../engine/render/SceneManager';
 import type { WorldSession } from '../engine/sim/WorldSession';
 import type { OverlayView, QualityTier, Vec2 } from '../engine/types';
@@ -89,6 +91,7 @@ import {
   leadIconHtml,
   muteLabelHtml,
   PAUSE_ICON_SVG,
+  ZOOM_ICON_SVG,
   PLAY_ICON_SVG,
   SCAN_ICON_SVG,
   SOUND_OFF_ICON_SVG,
@@ -224,6 +227,9 @@ export class TelemetryHudOverlay implements OverlayView {
   private legendShown = '';
   private pauseSheetEl: HTMLElement | null = null;
   private pauseBtnEl: HTMLButtonElement | null = null;
+  private zoomBtnEl: HTMLButtonElement | null = null;
+  /** The city camera's zoom (1 or 2), as kept on this device; SceneManager reads the same at start. */
+  private stageZoom = readStageZoom();
   private muteBtnEl: HTMLButtonElement | null = null;
   private lastFocusedBeforePause: HTMLElement | null = null;
   private controllerPauseFocus: HTMLElement | null = null;
@@ -622,6 +628,13 @@ export class TelemetryHudOverlay implements OverlayView {
               aria-expanded="false"
               title="${pauseButtonLabel(this.legend)}"
             >${PAUSE_ICON_SVG}</button>
+            <button
+              type="button"
+              id="btn-hud-zoom"
+              class="btn btn-sm btn-zoom"
+              aria-labelledby="hud-zoom-name hud-zoom-level"
+              title="Camera zoom"
+            >${ZOOM_ICON_SVG}<span id="hud-zoom-name" class="sr-only">Camera zoom</span><span id="hud-zoom-level" class="hud-zoom-level"></span></button>
           </div>
           <div class="row-wrap hud-telemetry-pills">
             <strong class="hud-world-title">${titleLabel}</strong>
@@ -746,6 +759,8 @@ export class TelemetryHudOverlay implements OverlayView {
     this.steerBtnEl = this.container.querySelector('#btn-hud-steer');
     this.muteBtnEl = this.container.querySelector('#btn-hud-mute');
     this.pauseBtnEl = this.container.querySelector('#btn-hud-pause');
+    this.zoomBtnEl = this.container.querySelector('#btn-hud-zoom');
+    this.syncZoomUi();
     this.timerEl = this.container.querySelector('#hud-timer');
     this.syncThumbPadVisibility();
     this.buildPauseSheet();
@@ -1008,6 +1023,15 @@ export class TelemetryHudOverlay implements OverlayView {
       // Leave pointer focus out of the pause sheet's focus restoration.
       if (event.detail > 0 && document.activeElement === pauseButton) pauseButton.blur();
       this.setPaused(true);
+    });
+
+    // The city camera's zoom: each tap switches between 1x and 2x, kept on this device (as the app's).
+    const zoomButton = this.zoomBtnEl;
+    zoomButton?.addEventListener('click', (event) => {
+      if (event.detail > 0 && document.activeElement === zoomButton) zoomButton.blur();
+      this.stageZoom = nextStageZoom(this.stageZoom);
+      this.sceneMgr.setStageZoom(this.stageZoom);
+      this.syncZoomUi();
     });
 
     this.steerBtnEl?.addEventListener('click', () => {
@@ -1553,6 +1577,12 @@ export class TelemetryHudOverlay implements OverlayView {
       el?.setAttribute('aria-label', label);
       el?.setAttribute('title', label);
     }
+  }
+
+  /** The zoom button shows the zoom in use: "1×" or "2×" (a number and a sign, the same in every language). */
+  private syncZoomUi(): void {
+    const level = this.zoomBtnEl?.querySelector<HTMLElement>('#hud-zoom-level');
+    if (level) level.textContent = String(this.stageZoom) + '\u00d7';
   }
 
   private refreshStats(): void {

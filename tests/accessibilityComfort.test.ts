@@ -4,12 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   applyTextSize,
   BRUSH_HAPTICS,
+  readStageZoom,
   readTextSize,
   readVibrationEnabled,
+  STAGE_ZOOM_KEY,
   TEXT_SIZE_KEY,
   TEXT_SIZE_SCALE,
   TEXT_SIZES,
   VIBRATION_KEY,
+  writeStageZoom,
   writeTextSize,
   writeVibrationEnabled,
 } from '../src/engine/comfortPrefs';
@@ -57,6 +60,31 @@ beforeEach(() => {
   vi.stubGlobal('localStorage', storage);
 });
 afterEach(() => vi.unstubAllGlobals());
+
+describe('Camera zoom (the stage HUD button)', () => {
+  it('is 1x until chosen, keeps 1x or 2x on this device, and resets anything else to 1x', () => {
+    expect(STAGE_ZOOM_KEY).toBe('mouthlife.stageZoom');
+    expect(readStageZoom()).toBe(1);
+    writeStageZoom(2);
+    expect(storage.getItem(STAGE_ZOOM_KEY)).toBe('2');
+    expect(readStageZoom()).toBe(2);
+    for (const bad of ['3', '0', '1.5', 'big', '']) {
+      storage.setItem(STAGE_ZOOM_KEY, bad);
+      expect(readStageZoom(), bad).toBe(1);
+    }
+    writeStageZoom(7);
+    expect(storage.getItem(STAGE_ZOOM_KEY)).toBe('1');
+  });
+
+  it('sits beside Pause with the translated "Camera zoom" as its spoken name', () => {
+    const hud = read('src/ui/TelemetryHudOverlay.ts');
+    const nav = hud.slice(hud.indexOf('<div class="hud-nav">'), hud.indexOf('<div class="row-wrap hud-telemetry-pills">'));
+    expect(nav.indexOf('id="btn-hud-pause"')).toBeLessThan(nav.indexOf('id="btn-hud-zoom"'));
+    expect(nav).toContain('aria-labelledby="hud-zoom-name hud-zoom-level"');
+    expect(nav).toContain('<span id="hud-zoom-name" class="sr-only">Camera zoom</span>');
+    expect(JSON.parse(read('src/i18n/strings.en.json'))).toContain('Camera zoom');
+  });
+});
 
 describe('Text Size', () => {
   it('is Standard until chosen, and ignores anything it does not know', () => {
