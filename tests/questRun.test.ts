@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { EventBus } from '../src/engine/EventBus';
 import type { SessionInputCommand, WorldSession } from '../src/engine/sim/WorldSession';
-import { QUEST_CAMPAIGN_WORLD_IDS, QuestRun } from '../src/quest/run';
+import { buildVictoryViewModel, type CitySummary } from '../src/quest/panel/victoryModel';
+import { firstQuestStartCityId, QUEST_CAMPAIGN_WORLD_IDS, QuestRun, recordQuestMission } from '../src/quest/run';
 import { loadQuestSave, memoryStorage } from '../src/quest/save';
 import { QuestStage } from '../src/quest/stage/QuestStage';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
@@ -176,5 +177,82 @@ describe('the Quest run and its save', () => {
     expect(q.run.events.some((e) => e.type === 'beacon:collected')).toBe(true);
     expect(quest(q.base).saves.getSave().pendingSupplyBeacons).toBe(1);
     q.stage.dispose();
+  });
+
+  it('A10: nextWorldId follows cityAfterWin until all 5 are done (then null -> All 5 Cities Cleared!), null on loss/Pulp Rescue, and start city picks first unfinished', () => {
+    const cities: CitySummary[] = [
+      ...QUEST_CAMPAIGN_WORLD_IDS.map((id) => ({ id, label: PLAYABLE_CARTRIDGES[id].title })),
+      { id: 'pulp_rescue', label: PLAYABLE_CARTRIDGES.pulp_rescue.title },
+    ];
+
+    // 1. Start city on fresh save -> world_1
+    const q = quest();
+    expect(firstQuestStartCityId(q.saves.getSave())).toBe('world_1');
+
+    // 2. Win 1 with 2 already done -> gives 3 (world_3), and start city becomes world_3.
+    finishClean(q.show('world_2').session);
+    finishClean(q.show('world_1').session);
+    expect(q.run.report?.nextWorldId).toBe('world_3');
+    expect(firstQuestStartCityId(q.saves.getSave())).toBe('world_3');
+
+    // 3. Win 5 with 2 open (e.g. 1, 3, 4 done, 2 still open) -> gives 2 (world_2), and start city is world_2.
+    const q2 = quest();
+    finishClean(q2.show('world_1').session);
+    finishClean(q2.show('world_3').session);
+    finishClean(q2.show('world_4').session);
+    expect(firstQuestStartCityId(q2.saves.getSave())).toBe('world_2');
+    finishClean(q2.show('world_5').session);
+    expect(q2.run.report?.nextWorldId).toBe('world_2');
+    expect(q2.run.report?.campaignMastered).toBe(false);
+
+    // 4. Win 4 last of all (with 1, 2, 3, 5 already done) -> gives null and "All 5 Cities Cleared!", and start city wraps to world_1.
+    const q3 = quest();
+    for (const id of ['world_1', 'world_2', 'world_3', 'world_5']) {
+      finishClean(q3.show(id).session);
+    }
+    expect(firstQuestStartCityId(q3.saves.getSave())).toBe('world_4');
+    finishClean(q3.show('world_4').session);
+    const lastReport = q3.run.report!;
+    expect(lastReport.nextWorldId).toBeNull();
+    expect(lastReport.campaignMastered).toBe(true);
+    expect(lastReport.justMastered).toBe(true);
+    const vm = buildVictoryViewModel(lastReport, cities[3], cities, true, true);
+    expect(vm.title).toBe('All 5 Cities Cleared!');
+    expect(firstQuestStartCityId(q3.saves.getSave())).toBe('world_1');
+
+    // Replaying world_1 when all 5 are already done still gives nextWorldId = null and "All 5 Cities Cleared!".
+    finishClean(q3.show('world_1').session);
+    expect(q3.run.report?.nextWorldId).toBeNull();
+    expect(buildVictoryViewModel(q3.run.report!, cities[0], cities, true, true).title).toBe('All 5 Cities Cleared!');
+
+    // 5. An Arcade loss and Pulp Rescue (win or loss) give nextWorldId = null.
+    const q4 = quest();
+    const lossReport = recordQuestMission(
+      q4.saves,
+      {
+        mode: 'ARCADE',
+        worldId: 'world_1',
+        won: false,
+        breakdown: lastReport.breakdown,
+        unlockedHistoryNoteId: null,
+      },
+      PLAYABLE_CARTRIDGES.world_1,
+      [],
+      T0 + 5000,
+    );
+    expect(lossReport.nextWorldId).toBeNull();
+
+    const pulpWin = q4.show('pulp_rescue');
+    pulpWin.session.cartridge.districts.forEach((_d, i) => pulpWin.session.grid.sealDistrict(i));
+    pulpWin.session.step(1 / 60, IDLE);
+    expect(q4.run.report?.nextWorldId).toBeNull();
+
+    const src = readFileSync(new URL('../src/quest/main.ts', import.meta.url), 'utf8');
+    expect(src).toMatch(/showCity\(firstQuestStartCityId\(saves\.getSave\(\)\)\)/);
+
+    q.stage.dispose();
+    q2.stage.dispose();
+    q3.stage.dispose();
+    q4.stage.dispose();
   });
 });

@@ -14,6 +14,7 @@
 // everything tied to Sync Codes, the watch or real brushing (none of it runs on the headset).
 
 import { getUpgradeById } from '../config/upgrades';
+import { cityAfterWin } from '../ui/hudHelpers';
 import { molarFinishForGrade, type MolarFinish } from '../config/cityFinale';
 import { CompanionArchSim } from '../engine/companion/CompanionArchSim';
 import type { EventBus, Unsubscribe } from '../engine/EventBus';
@@ -22,6 +23,11 @@ import type { AppEventMap, MouthLifeSaveV2, WorldCartridge } from '../engine/typ
 
 /** The five campaign cities in order (src/main.ts CAMPAIGN_WORLD_IDS; tests/questRun.test.ts checks they match). */
 export const QUEST_CAMPAIGN_WORLD_IDS: readonly string[] = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5'];
+
+/** First unfinished campaign city in the Quest save, or the first campaign city when all five are finished. */
+export function firstQuestStartCityId(save: MouthLifeSaveV2): string {
+  return QUEST_CAMPAIGN_WORLD_IDS.find((id) => !save.worlds[id]?.completed) ?? QUEST_CAMPAIGN_WORLD_IDS[0];
+}
 
 /** Derives each campaign city's Starlight Sparkle cusp finish (empty / clean / polished / pristine) from the Quest save. */
 export function questMolarFinishes(save: MouthLifeSaveV2): MolarFinish[] {
@@ -75,15 +81,20 @@ export function recordQuestMission(
   });
   const after = saves.getSave();
   const cleared = QUEST_CAMPAIGN_WORLD_IDS.filter((id) => after.worlds[id]?.completed).length;
-  const index = QUEST_CAMPAIGN_WORLD_IDS.indexOf(worldId);
-  const nextId = mode === 'ARCADE' && won && index >= 0 ? QUEST_CAMPAIGN_WORLD_IDS[index + 1] : undefined;
+  const allCampaignDone = cleared >= QUEST_CAMPAIGN_WORLD_IDS.length;
+  const nextWorldId =
+    mode === 'ARCADE' && won
+      ? allCampaignDone
+        ? null
+        : cityAfterWin(worldId, after.worlds, QUEST_CAMPAIGN_WORLD_IDS)
+      : null;
   return {
     ...done,
     unlockedHistoryNoteId,
     bonusRescueIons,
     newBest: mode === 'ARCADE' && won && breakdown.totalScore > prevBest,
-    nextWorldId: nextId ?? null,
-    campaignMastered: mode === 'ARCADE' && won && cleared >= QUEST_CAMPAIGN_WORLD_IDS.length,
+    nextWorldId,
+    campaignMastered: mode === 'ARCADE' && won && allCampaignDone,
     justMastered:
       mode === 'ARCADE' &&
       won &&

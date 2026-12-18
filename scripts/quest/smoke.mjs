@@ -11414,6 +11414,15 @@ async function tuneRound(browser, url, label) {
             pageUi.timerKeys.length === 0,
           `scenes=${JSON.stringify(sceneNames)}, footer=${JSON.stringify(atReport.footer)}, ui=${JSON.stringify(pageUi)}`,
         );
+        // A10: reloading after a saved Toronto (world_1) win mounts the first unfinished campaign city (world_2).
+        await page.reload();
+        await waitFor(page, () => (window.__MOUTHLIFE_QUEST__?.frames ?? 0) > 10, null, `${label} (A10 reload): draws`);
+        const reloadedCityId = await q2(page, () => window.__MOUTHLIFE_QUEST__.cityId);
+        check(
+          `${label}: reloading after winning Toronto starts in New Orleans (world_2)`,
+          reloadedCityId === 'world_2',
+          `cityId=${reloadedCityId}`,
+        );
       }
       checkClean(`${label} (?timer=1)`, errors, offDevice);
     } finally {

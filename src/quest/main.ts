@@ -94,7 +94,7 @@ import { createGoalTargetScratch, DirtyPatchCache, nextGoal, type GoalTarget } f
 import { ScrubFeel } from './scrubFeel';
 import { scrubFleckBurst } from './stage/bursts';
 import { exitedStatus, RecenterFade, reentryView, SessionLife, sessionLifeSnapshot, type SessionLifeSnapshot, type SessionVisibility } from './sessionLife';
-import { questMolarFinishes, QuestRun, type QuestMissionReport, type RunEvent } from './run';
+import { firstQuestStartCityId, questMolarFinishes, QuestRun, type QuestMissionReport, type RunEvent } from './run';
 import { eraseQuestSave, QuestEraseSteps } from './eraseSave';
 import { loadQuestSave, pageStorage } from './save';
 import { resolveStageLook, saveStageLook, stageLookLabel, toggleStageLook, type StageLook } from './stageLook';
@@ -2029,7 +2029,7 @@ function startPrewarm(): void {
   );
 }
 cityPicker.addEventListener('change', () => showCity(cityPicker.value));
-showCity(CITIES[0].id);
+showCity(firstQuestStartCityId(saves.getSave()));
 
 const eye = new THREE.Vector3();
 /** G2.3: the beacons handed to the cab's halo batch each frame (reused). */
