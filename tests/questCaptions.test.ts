@@ -137,23 +137,23 @@ describe('C6: Cockpit Captions queue, priority, timing, repeats, language redraw
 
   it('shows most important cue first, holds each line at least 2 s, and drops queued lower cues after 3 s', () => {
     const q = new CaptionQueue();
-    // Same-tick tie-break: helperAwake then gumSore at t=0 -> gumSore wins immediately.
+    // Same-frame tie-break (even 50 us apart): helperAwake then gumSore -> gumSore wins immediately.
     q.raise('helperAwake', undefined, 0);
-    q.raise('gumSore', undefined, 0);
-    expect(q.current(0)).toBe('Gum sore');
+    q.raise('gumSore', undefined, 0.00005);
+    expect(q.current(0.00005)).toBe('Gum sore');
     expect(q.current(1.99)).toBe('Gum sore');
 
-    // At t=0.5 raise acidRising (prio 5) and surgeReady (prio 2); gumSore holds until t=2.0.
+    // At t=0.5 raise acidRising (prio 5) and surgeReady (prio 2); gumSore holds until t=2.00005.
     q.raise('surgeReady', undefined, 0.5);
     q.raise('acidRising', undefined, 0.5);
     expect(q.current(1.5)).toBe('Gum sore');
 
-    // At t=2.0, acidRising beats surgeReady and helperAwake.
-    expect(q.current(2.0)).toBe('Acid rising');
-    expect(q.current(3.99)).toBe('Acid rising');
+    // At t=2.01, acidRising beats surgeReady and helperAwake.
+    expect(q.current(2.01)).toBe('Acid rising');
+    expect(q.current(4.0)).toBe('Acid rising');
 
-    // By t=4.0, both helperAwake (raised at 0, age 4.0 > 3) and surgeReady (raised at 0.5, age 3.5 > 3) expired!
-    expect(q.current(4.0)).toBeNull();
+    // By t=4.02, both helperAwake (raised at 0, age 4.02 > 3) and surgeReady (raised at 0.5, age 3.52 > 3) expired!
+    expect(q.current(4.02)).toBeNull();
 
     // A queued cue still within 3 s DOES promote when the active 2 s window ends.
     q.raise('zoneSealed', undefined, 10);

@@ -1147,7 +1147,7 @@ const captionStrip = new CaptionStrip(renderer.capabilities.getMaxAnisotropy());
 cabFrame.add(captionStrip.mesh);
 cabAudio.onCue = (kind, pan) => {
   if (comfortPrefs.captions) {
-    captionQueue.raise(kind, pan, performance.now() * 0.001);
+    captionQueue.raise(kind, pan, renderNowSec);
   }
 };
 cabAudio.onSilence = () => {
@@ -2969,7 +2969,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         } else panel.show(!overlay.isOpen ? model : null);
       }
       if (inCab && !overlay.isOpen && comfortPrefs.captions && cabAudio.isLive) {
-        captionStrip.show(captionQueue.current(performance.now() * 0.001), comfortPrefs.textSize, comfortPrefs.highContrast);
+        captionStrip.show(captionQueue.current(renderNowSec), comfortPrefs.textSize, comfortPrefs.highContrast);
       } else {
         captionStrip.show(null);
       }

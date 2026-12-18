@@ -41,6 +41,7 @@ export const CAPTION_TIMING = {
   minShowSec: 2.0,
   waitExpireSec: 3.0,
   repeatCooldownSec: 6.0,
+  sameFrameSec: 0.015,
   germPanThreshold: 0.35,
 } as const;
 
@@ -124,10 +125,10 @@ export class CaptionQueue {
       return;
     }
 
-    // Same-tick tie-break: if multiple cues fire on the exact same instant, higher priority takes the slot
-    // immediately and the lower one waits in the queue. Once a line has been on screen (> 0 s), it holds
-    // for its full minShowSec so captions never flash faster than 2 s.
-    if (nowSec <= this.active.shownAt + 1e-6 && priority > this.active.priority) {
+    // Same-frame tie-break: if multiple cues fire within one frame window (~15 ms), higher priority takes
+    // the slot immediately and the lower one waits in the queue. Once a line has been visible longer, it
+    // holds for its full minShowSec so captions never flash faster than 2 s.
+    if (nowSec <= this.active.shownAt + CAPTION_TIMING.sameFrameSec && priority > this.active.priority) {
       const displaced = this.active;
       this.lastShownAt.delete(displaced.line);
       this.enqueue(displaced.line, displaced.kind, displaced.priority, displaced.shownAt);
@@ -221,7 +222,12 @@ export class CaptionStrip {
   private readonly canvas: HTMLCanvasElement;
   private readonly g: CanvasRenderingContext2D;
   private readonly texture: THREE.CanvasTexture;
-  private drawnKey = '';
+  private prewarmed = false;
+  private drawnTextKey = '';
+  private drawnLine = '';
+  private drawnTextSize: TextSizePref = 1;
+  private drawnHighContrast = false;
+  private drawnBasePx = 0;
   private placedBelowDeg = -1;
   lastFontPx = 0;
 
@@ -272,8 +278,8 @@ export class CaptionStrip {
 
   /** Paints an initial empty dark-glass frame before prewarm so GPU upload completes once at mount. */
   prewarmPaint(): void {
-    if (this.drawnKey) return;
-    this.drawnKey = 'prewarm';
+    if (this.prewarmed || this.drawnLine) return;
+    this.prewarmed = true;
     this.g.clearRect(0, 0, CAPTION_STRIP.px, CAPTION_STRIP.py);
     this.texture.needsUpdate = true;
   }
@@ -287,16 +293,29 @@ export class CaptionStrip {
     this.syncPlacement();
     this.mesh.visible = true;
     const basePx = Math.max(CAPTION_STRIP.minFontPx, Math.round(TUNING.captionTextPx.value));
-    const key = `${vrTextKey()}|${line}|${textSize}|${highContrast ? 1 : 0}|${basePx}`;
-    if (key === this.drawnKey) return;
-    this.drawnKey = key;
+    const textKey = vrTextKey();
+    if (
+      textKey === this.drawnTextKey &&
+      line === this.drawnLine &&
+      textSize === this.drawnTextSize &&
+      highContrast === this.drawnHighContrast &&
+      basePx === this.drawnBasePx
+    ) {
+      return;
+    }
+    this.drawnTextKey = textKey;
+    this.drawnLine = line;
+    this.drawnTextSize = textSize;
+    this.drawnHighContrast = highContrast;
+    this.drawnBasePx = basePx;
     this.paint(line, basePx, textSize, highContrast);
     this.texture.needsUpdate = true;
   }
 
   /** Forces redraw on the next `show()` (called after a language change). */
   invalidate(): void {
-    this.drawnKey = '';
+    this.drawnTextKey = '';
+    this.drawnLine = '';
   }
 
   private paint(line: string, basePx: number, textSize: TextSizePref, highContrast: boolean): void {
