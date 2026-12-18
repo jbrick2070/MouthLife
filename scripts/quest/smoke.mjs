@@ -367,8 +367,11 @@ const settle = (page, n = 4) =>
 async function openOptions(page) {
   const btn = page.locator('#quest-options');
   if ((await btn.count()) === 0) return;
-  const isHidden = await page.evaluate(() => Boolean(document.getElementById('quest-settings')?.hidden));
-  if (isHidden) await btn.click();
+  const state = await page.evaluate(() => ({
+    hidden: Boolean(document.getElementById('quest-settings')?.hidden),
+    presenting: Boolean(window.__MOUTHLIFE_QUEST__?.presenting),
+  }));
+  if (state.hidden) await btn.click({ force: state.presenting });
 }
 
 /** The picker must take the pointer (the bar around it lets it through to the canvas). */

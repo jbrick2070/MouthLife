@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { QUEST_PAGE_TEXT } from '../src/quest/pageText';
@@ -81,6 +81,11 @@ describe('C5: Quest launch page structure, keyboard/SR order, and installable PW
       const cleanSrc = icon.src.replace(/^\.\//, '');
       expect(existsSync(join(PUBLIC_QUEST, cleanSrc)), `manifest icon ${icon.src} exists`).toBe(true);
     }
+    // questPage() in vite.config.ts enumerates every non-dotfile flat in public-quest/ into sw.js FILES.
+    const flatPublicFiles = readdirSync(PUBLIC_QUEST).filter((f) => !f.startsWith('.'));
+    expect(flatPublicFiles).toContain('quest.webmanifest');
+    expect(flatPublicFiles).toContain('quest-icon-192.png');
+    expect(flatPublicFiles).toContain('quest-icon-512.png');
   });
 
   it.skipIf(!existsSync(join(DIST_QUEST, 'sw.js')))(
