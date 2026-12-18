@@ -92,6 +92,9 @@ final class AppDiagnostics: NSObject, @unchecked Sendable {
 
     /// TestFlight and development builds: the only ones that show "Share test diary".
     /// Decided once, straight away and offline, when the first diary line asks.
+    /// Test builds with `--frame-log`: a frame line for every window of `FrameMeter.windowSec`.
+    static let logsEveryFrameWindow = isTestBuild && ProcessInfo.processInfo.arguments.contains("--frame-log")
+
     static let isTestBuild: Bool = {
         #if DEBUG
         return true
@@ -253,13 +256,13 @@ final class AppDiagnostics: NSObject, @unchecked Sendable {
         // out what the diary is for: it keeps its last few hundred lines.
         let now = Self.uptime()
         let smooth = s.stalls == 0 && s.late < 12
-        if now - lastFramesNoteUptime < (smooth ? 60 : 30) { return }
+        // `--frame-log` (test builds, for measuring on a phone): every window, also on the console.
+        if !Self.logsEveryFrameWindow, now - lastFramesNoteUptime < (smooth ? 60 : 30) { return }
         lastFramesNoteUptime = now
         let longestMs = Int((s.longestGapSec * 1000).rounded())
-        diary.note(
-            "frames on \(screen): \(s.fps) fps (usual \(s.usualFps)), \(s.late) late, \(s.stalls) over 50 ms, longest \(longestMs) ms; own update longest \(Self.oneDecimal(s.longestWorkSec * 1000)) ms, \(s.slowWork) over 8 ms; music wait longest \(Self.oneDecimal(s.longestAudioSec * 1000)) ms; haptics \(haptics)",
-            rememberAsLast: false
-        )
+        let line = "frames on \(screen): \(s.fps) fps (usual \(s.usualFps)), \(s.late) late, \(s.stalls) over 50 ms, longest \(longestMs) ms; own update longest \(Self.oneDecimal(s.longestWorkSec * 1000)) ms, \(s.slowWork) over 8 ms; music wait longest \(Self.oneDecimal(s.longestAudioSec * 1000)) ms; haptics \(haptics)"
+        if Self.logsEveryFrameWindow { print("FRAMES \(line); heat \(Self.name(ProcessInfo.processInfo.thermalState))") }
+        diary.note(line, rememberAsLast: false)
     }
 
     private static let fpsNoteGapSec: Double = 3

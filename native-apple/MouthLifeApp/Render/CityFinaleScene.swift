@@ -2037,7 +2037,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         // the kill switch first: a latch shows the closed-form swarm this same frame. Frames before
         // the show begins (SceneKit warming up) or while it is paused are not watched, so the warm-up
         // and a return from the background never count as stalls.
-        if now.running { watchFrames(time) } else { lastFrameTime = -1 }
+        if now.running { watchFrames(time, showT: now.t) } else { lastFrameTime = -1 }
         gpuOn = !stardustLatched && (gpuParts.contains { $0.segment == segment } || stillParts.contains { $0.segment == segment })
         if inCity {
             renderCity(now.t, w: w, h: h)
@@ -2097,9 +2097,13 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     /// frame is drawn: two pauses over 50 ms within one 10 s window while the GPU stardust was on
     /// screen, or 2% late frames in 10 s, and the closed-form swarm draws from this very frame on.
     /// Test builds note it, and every 10 s's frames.
-    private func watchFrames(_ time: TimeInterval) {
+    private func watchFrames(_ time: TimeInterval, showT: Double) {
         let gap = lastFrameTime < 0 ? 0 : time - lastFrameTime
         lastFrameTime = time
+        // `--frame-log` (test builds): each late frame with the show time, to find what it lines up with.
+        if AppDiagnostics.logsEveryFrameWindow, gap > 0.025 {
+            print("LATE t=\(String(format: "%.2f", showT)) gap=\(Int((gap * 1000).rounded()))ms")
+        }
         if frameMeterOn, gap > 0, let summary = frameMeter.add(gapSec: gap, at: time) {
             DispatchQueue.main.async { AppDiagnostics.shared.noteFrames(summary, screen: "finale", haptics: 0) }
         }
