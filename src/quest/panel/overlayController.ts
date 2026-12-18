@@ -969,6 +969,10 @@ export class OverlayController {
     const activeCity = this.deps.getCurrentCity();
     const comfort = this.deps.getComfortPrefs();
     if (this.mode === 'victory' && this.victoryVm) {
+      const victoryCount = this.victoryMoreOpen
+        ? (this.victoryVm.moreButtons ?? []).length
+        : this.victoryVm.buttons.length + VICTORY_VIEWS.length;
+      this.selected = victoryCount > 0 ? Math.max(0, Math.min(victoryCount - 1, this.selected)) : 0;
       const reveal01 = reportCountUp(this.victoryRevealSec, input.reducedMotion);
       this.victoryOptsScratch.view = this.victoryView;
       this.victoryOptsScratch.moreOpen = this.victoryMoreOpen;
@@ -985,9 +989,11 @@ export class OverlayController {
         this.victoryOptsScratch,
       );
     } else if (this.mode === 'pause' && activeCity) {
+      const pauseBtns = this.activePauseButtons;
+      this.selected = pauseBtns.length > 0 ? Math.max(0, Math.min(pauseBtns.length - 1, this.selected)) : 0;
       this.pauseOptsScratch.cityId = activeCity.id;
       this.pauseOptsScratch.cityTitle = activeCity.title ?? '';
-      this.pauseOptsScratch.buttons = this.activePauseButtons;
+      this.pauseOptsScratch.buttons = pauseBtns;
       this.pauseOptsScratch.confirmRestart = this.pauseConfirmRestart;
       this.pauseOptsScratch.selectedIndex = this.selected;
       this.pauseOptsScratch.pointer = pointer;

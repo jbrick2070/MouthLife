@@ -302,9 +302,9 @@ describe('C7: Code review bug reproductions', () => {
     const mainSrc = readFileSync(join(ROOT, 'src/quest/main.ts'), 'utf8');
     // Point 4: setAnimationLoop must gate consecutive errors instead of calling report(err) every failing frame.
     expect(mainSrc).not.toMatch(/renderer\.setAnimationLoop\(\(timeMs: number, frame\?: XRFrame\) => \{\s*try \{\s*drawFrame\(timeMs, frame \?\? null\);\s*\} catch \(err\) \{\s*report\(err\);\s*\}\s*\}\);/);
-    // Point 5: flushIfChanged called on document visibilitychange -> hidden AND XR session visibilitychange !== 'visible'.
-    expect(mainSrc).toMatch(/document\.addEventListener\('visibilitychange'[\s\S]*?saves\.flushIfChanged\(\)/);
-    expect(mainSrc).toMatch(/started\.addEventListener\('visibilitychange'[\s\S]*?saves\.flushIfChanged\(\)/);
+    // Point 5: flushIfChanged called inside document visibilitychange -> hidden AND XR session visibilitychange !== 'visible'.
+    expect(mainSrc).toMatch(/document\.addEventListener\('visibilitychange',\s*\(\)\s*=>\s*\{\s*if\s*\(document\.visibilityState\s*===\s*'hidden'\)\s*\{\s*saves\.flushIfChanged\(\);/);
+    expect(mainSrc).toMatch(/started\.addEventListener\('visibilitychange',\s*\(\)\s*=>\s*\{[^}]*if\s*\(started\.visibilityState\s*!==\s*'visible'\)\s*\{\s*saves\.flushIfChanged\(\);/);
     // Point 9: mountChoice and onSessionEnd clear finaleNeedsRecenter; drawFrame reads eye before syncBeacons.
     const mountIdx = mainSrc.indexOf('function mountChoice(');
     const mountEnd = mainSrc.indexOf('\nfunction ', mountIdx + 10);
@@ -376,6 +376,10 @@ describe('C7: Code review bug reproductions', () => {
     ctrl.step({ dt: 0.05, presenting: false, away: false, reducedMotion: false, levels: { a: true, b: false, y: false, trigger: false, stickY: 0 }, ray: null });
     expect(ctrl.mode).toBe('pause');
     expect(actions).toEqual([]);
+    // Even without an A press, stepping clamps an out-of-range selection so the highlight stays on a real button.
+    ctrl.selected = 99;
+    ctrl.step({ dt: 0.05, presenting: false, away: false, reducedMotion: false, levels: { a: false, b: false, y: false, trigger: false, stickY: 0 }, ray: null });
+    expect(ctrl.selected).toBe(ctrl.activePauseButtons.length - 1);
 
     // Victory main & more views: out-of-range selected + A press / handleEnter must NOT trigger button 0 (Next city / replayFinale).
     ctrl.enterSanctuary();
