@@ -70,9 +70,10 @@ import {
 } from './brushCamera';
 import { evaluateBrushPhase } from '../../config/brushCoach';
 import { readStageZoom, writeStageZoom } from '../comfortPrefs';
-import { CitySkylineBackdrop } from './CitySkylineBackdrop';
 import { OrbitalEarthBackdrop } from './OrbitalEarthBackdrop';
 import { createQualityGovernor, governQuality } from './qualityGovernor';
+import { releaseCityKit } from './models/cityKits';
+import { CityStageSkyline, cityStageHands } from './models/cityStage';
 
 export type HubCameraFocus = 'companion' | 'globe';
 
@@ -179,8 +180,8 @@ export class SceneManager {
 
   readonly enamelMat = new EnamelBiophysicsMaterial();
   readonly earthBackdrop = new OrbitalEarthBackdrop();
-  /** The stage's city skyline; rebuilt with each cartridge. */
-  private citySkyline: CitySkylineBackdrop | null = null;
+  /** The stage's city skyline, drawn or in 3D, and its street props; rebuilt with each cartridge. */
+  private citySkyline: CityStageSkyline | null = null;
   readonly entityBatch = new EntityBatchRenderer();
   /** The 3D ship, germs, sugar crystals and colonies on their way in (`loadSpriteModels`). */
   private spriteModels: Promise<void> | null = null;
@@ -596,6 +597,7 @@ export class SceneManager {
   private applyQualityTier(tier: QualityTier, fps = 60): void {
     this.activeTier = tier;
     this.entityBatch.setQualityTier(tier);
+    this.citySkyline?.setTier(tier);
     this.handleResize();
     this.bus.emit('quality:changed', { tier, fps: Math.round(fps) });
   }
@@ -634,7 +636,9 @@ export class SceneManager {
       material.uniforms.uBackGum.value = 1;
       (material.uniforms.uGingivaColor.value as THREE.Color).setHex(cartridge.palette.gingivaHex, THREE.LinearSRGBColorSpace);
     }
-    this.citySkyline = new CitySkylineBackdrop(cartridge);
+    // The drawing now, the city's 3D models and street props as soon as they are ready (medium and ultra).
+    const hands = this.webglAvailable ? cityStageHands(this.renderer, this.scene, this.camera) : null;
+    this.citySkyline = new CityStageSkyline(cartridge, this.activeTier, hands);
     // The skyline is a far-off painted backdrop; it must not throw shadows across the gum.
     this.citySkyline.group.userData[NO_SUN_SHADOW] = true;
     this.cartridgeStage.group.add(this.citySkyline.group);
@@ -662,6 +666,14 @@ export class SceneManager {
     }
     if (mode !== this.currentMode) this.screenChanged = true;
     this.currentMode = mode;
+    // Off the stage screens the city and its picture (about 22 MB of graphics memory) go, as on Apple:
+    // every stage mounts afresh.
+    if (!SceneManager.showsStage(mode) && this.citySkyline) {
+      this.citySkyline.dispose();
+      this.citySkyline.group.removeFromParent();
+      this.citySkyline = null;
+      releaseCityKit();
+    }
     this.hubInsetTimer = 0;
     this.canvas.classList.toggle('arcade-backdrop', SceneManager.showsStage(mode));
     this.syncStageVisibility();

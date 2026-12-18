@@ -10,6 +10,8 @@
  * mask per vertex (flag bit 0), padding to 2 bytes, uint16 indices.
  */
 
+import { runNow } from './inSteps';
+
 /** One decoded mesh: +y up, its foot at y 0, the largest side about one unit (kits) or metres (props). */
 export interface ModelMesh {
   readonly vertexCount: number;
@@ -35,10 +37,18 @@ const SRGB_TO_LINEAR = Float32Array.from({ length: 256 }, (_, i) => {
   return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
 });
 
+/** Vertices read between two places where the work may be interrupted. */
+const VERTICES_PER_STEP = 3000;
+
 const magic = (b: Uint8Array): string => (b.byteLength < 4 ? '' : String.fromCharCode(b[0], b[1], b[2], b[3]));
 
 /** Decodes an `.mlp`; throws on a bad header, size or index. */
 export function decodeMesh(bytes: Uint8Array, name = 'model'): ModelMesh {
+  return runNow(decodeMeshSteps(bytes, name));
+}
+
+/** The same, as a job that can be spread over frames (inSteps.ts). */
+export function* decodeMeshSteps(bytes: Uint8Array, name = 'model'): Generator<void, ModelMesh> {
   if (bytes.byteLength < HEADER_BYTES || magic(bytes) !== 'MLP1') throw new Error(`models: ${name} is not an MLP1 file`);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const n = view.getUint32(8, true);
@@ -55,22 +65,26 @@ export function decodeMesh(bytes: Uint8Array, name = 'model'): ModelMesh {
   const positions = new Float32Array(n * 3);
   const normals = new Float32Array(n * 3);
   const colors = new Float32Array(n * 3);
-  let at = HEADER_BYTES;
-  for (let i = 0; i < n * 3; i++, at += 2) {
-    const axis = i % 3;
-    positions[i] = min[axis] + (view.getUint16(at, true) / 65535) * (max[axis] - min[axis]);
+  const uvs = hasUvs ? new Float32Array(n * 2) : null;
+  const normalsAt = HEADER_BYTES + n * 6;
+  const colorsAt = normalsAt + n * 3;
+  const uvsAt = colorsAt + n * 3;
+  for (let from = 0; from < n; from += VERTICES_PER_STEP) {
+    if (from > 0) yield;
+    const to = Math.min(n, from + VERTICES_PER_STEP);
+    for (let i = from * 3; i < to * 3; i++) {
+      const axis = i % 3;
+      positions[i] = min[axis] + (view.getUint16(HEADER_BYTES + i * 2, true) / 65535) * (max[axis] - min[axis]);
+      normals[i] = view.getInt8(normalsAt + i) / 127;
+      colors[i] = SRGB_TO_LINEAR[bytes[colorsAt + i]];
+    }
+    if (uvs) for (let i = from * 2; i < to * 2; i++) uvs[i] = view.getUint16(uvsAt + i * 2, true) / 65535;
   }
-  for (let i = 0; i < n * 3; i++, at++) normals[i] = view.getInt8(at) / 127;
-  for (let i = 0; i < n * 3; i++, at++) colors[i] = SRGB_TO_LINEAR[bytes[at]];
-  let uvs: Float32Array | null = null;
-  if (hasUvs) {
-    uvs = new Float32Array(n * 2);
-    for (let i = 0; i < n * 2; i++, at += 2) uvs[i] = view.getUint16(at, true) / 65535;
-  }
-  at = body + (body % 2);
+  yield;
+  const indicesAt = body + (body % 2);
   const indices = new Uint16Array(indexCount);
-  for (let i = 0; i < indexCount; i++, at += 2) {
-    const v = view.getUint16(at, true);
+  for (let i = 0; i < indexCount; i++) {
+    const v = view.getUint16(indicesAt + i * 2, true);
     if (v >= n) throw new Error(`models: ${name} index ${i} is ${v}, past its ${n} vertices`);
     indices[i] = v;
   }
@@ -79,12 +93,21 @@ export function decodeMesh(bytes: Uint8Array, name = 'model'): ModelMesh {
 
 /** Splits an `.mlk` into its models; throws on a bad header or a model without its light copy. */
 export function decodeKit(data: ArrayBuffer, name = 'kit'): Map<string, KitModel> {
+  return runNow(decodeKitSteps(data, name));
+}
+
+/** The same, as a job that can be spread over frames (inSteps.ts). */
+export function* decodeKitSteps(data: ArrayBuffer, name = 'kit'): Generator<void, Map<string, KitModel>> {
   const bytes = new Uint8Array(data);
   if (bytes.byteLength < 8 || magic(bytes) !== 'MLK1') throw new Error(`models: ${name} is not an MLK1 file`);
   const listBytes = new DataView(data).getUint32(4, true);
   const list = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + listBytes))) as Array<{ name: string; offset: number; bytes: number }>;
   const base = Math.ceil((8 + listBytes) / 4) * 4;
-  const meshes = new Map(list.map((e) => [e.name, decodeMesh(bytes.subarray(base + e.offset, base + e.offset + e.bytes), e.name)]));
+  const meshes = new Map<string, ModelMesh>();
+  for (const e of list) {
+    meshes.set(e.name, yield* decodeMeshSteps(bytes.subarray(base + e.offset, base + e.offset + e.bytes), e.name));
+    yield;
+  }
   const kit = new Map<string, KitModel>();
   for (const [model, near] of meshes) {
     if (model.endsWith('_far')) continue;
