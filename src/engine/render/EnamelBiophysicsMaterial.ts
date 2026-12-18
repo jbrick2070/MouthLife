@@ -85,8 +85,12 @@ const FRAGMENT_SHADER = /* glsl */ `
   varying float vToothId;
 
   // Lightweight procedural hash & cellular value noise (zero extra texture fetches)
+  // p is a whole-numbered cell. Its share of 100 is worked out in whole numbers, so the cells on both sides of a
+  // border get the same value on every GPU; as fract(p * vec2(123.34, 456.21)), the same thing on paper, rounding
+  // made them differ and the plaque broke into squares, plainest on phones.
   float hash21(vec2 p) {
-    p = fract(p * vec2(123.34, 456.21));
+    p *= vec2(34.0, 21.0);
+    p = (p - 100.0 * floor((p + 0.5) * 0.01)) * 0.01;
     p += dot(p, p + 45.32);
     return fract(p.x * p.y);
   }

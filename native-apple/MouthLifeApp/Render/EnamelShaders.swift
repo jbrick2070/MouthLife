@@ -575,8 +575,12 @@ public enum EnamelShaders {
         return v * rsqrt(max(dot(v, v), 0.000001));
     }
 
+    // p is a whole-numbered cell. Its share of 100 is worked out in whole numbers, so the cells on both
+    // sides of a border get the same value on every GPU; as fract(p * float2(123.34, 456.21)), the same
+    // thing on paper, rounding can make them differ and break the plaque into squares.
     float enamelHash21(float2 p) {
-        p = fract(p * float2(123.34, 456.21));
+        p *= float2(34.0, 21.0);
+        p = (p - 100.0 * floor((p + 0.5) * 0.01)) * 0.01;
         p += dot(p, p + 45.32);
         return fract(p.x * p.y);
     }
