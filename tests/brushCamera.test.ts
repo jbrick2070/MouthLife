@@ -33,6 +33,9 @@ import {
   quadrantIntro01,
   reportCamera,
   stageCamera,
+  easeStageZoom,
+  nextStageZoom,
+  STAGE_ZOOM_LEVELS,
   type BrushCameraTarget,
   type Vec3,
   type VecXZ,
@@ -503,19 +506,26 @@ describe('the other screens', () => {
 
   it('frames a city stage and circles it on the score screen', () => {
     const upright = stageCamera(10, 16, true);
-    closeVec(upright.pos, v(10, 20, 28));
+    closeVec(upright.pos, v(10, 9.61, 25.73));
     closeVec(upright.look, v(10, 0.6, 15));
-    // upright, the camera stops 13 from the north edge, 12.5 from the south edge and 6.5 from the sides
+    // upright, the camera stops 13 from the north edge, 9 from the south edge and 4 from the sides
     closeVec(stageCamera(10, 5.65, true).look, v(10, 0.6, 12));
-    closeVec(stageCamera(10, 26.35, true).look, v(10, 0.6, 18.5));
-    closeVec(stageCamera(3.65, 16, true).pos, v(6.5, 20, 28));
-    closeVec(stageCamera(60.35, 16, true).pos, v(57.5, 20, 28));
-    closeVec(stageCamera(30, 16, true, 32, 32).pos, v(25.5, 20, 28));
-    closeVec(stageCamera(3.65, 16, false).look, v(3.65, 0.6, 15));
-    closeVec(stageCamera(10, 2, false).look, v(10, 0.6, 1));
-    const sideways = stageCamera(10, 12, false);
-    closeVec(sideways.pos, v(10, 18, 24.2));
-    closeVec(sideways.look, v(10, 0.6, 11));
+    closeVec(stageCamera(10, 26.35, true).look, v(10, 0.6, 22));
+    closeVec(stageCamera(3.65, 16, true).pos, v(4, 9.61, 25.73));
+    closeVec(stageCamera(60.35, 16, true).pos, v(60, 9.61, 25.73));
+    closeVec(stageCamera(30, 16, true, 32, 32).pos, v(28, 9.61, 25.73));
+    // sideways it stops 9 from the sides and the same distances north and south, looking 3 ahead
+    closeVec(stageCamera(3.65, 16, false).look, v(9, 0.6, 13));
+    closeVec(stageCamera(10, 2, false).look, v(10, 0.6, 10));
+    // zoomed in twice, the camera is half as far and follows the ship twice as near the edges
+    const near = stageCamera(10, 16, true, 64, 32, 2);
+    closeVec(near.look, v(10, 0.6, 15));
+    closeVec(near.pos, v(10, 0.6 + (9.61 - 0.6) / 2, 15 + (9.73 + 1) / 2));
+    closeVec(stageCamera(10, 30, true, 64, 32, 2).look, v(10, 0.6, 26.5));
+    closeVec(stageCamera(1, 16, true, 64, 32, 2).look, v(2, 0.6, 15));
+    const sideways = stageCamera(10, 16, false);
+    closeVec(sideways.pos, v(10, 9.02, 25.04));
+    closeVec(sideways.look, v(10, 0.6, 13));
 
     const report = reportCamera(64, 32, 0, false);
     closeVec(report.pos, v(32, 24, 38));
@@ -531,6 +541,25 @@ describe('the other screens', () => {
 });
 
 describe('browser only (no Swift twin)', () => {
+  it('cycles the stage zoom 1x, 2x, 1x and eases to it, cutting under Reduce Motion', () => {
+    expect(STAGE_ZOOM_LEVELS).toEqual([1, 2]);
+    expect(nextStageZoom(1)).toBe(2);
+    expect(nextStageZoom(2)).toBe(1);
+    // anything the button does not know starts again at 1x
+    expect(nextStageZoom(3)).toBe(1);
+    expect(nextStageZoom(Number.NaN)).toBe(1);
+    // the app's 12% a 60 Hz frame
+    expect(easeStageZoom(1, 2, 1 / 60, false)).toBeCloseTo(1.12, 3);
+    let shown = 1;
+    for (let i = 0; i < 30; i++) shown = easeStageZoom(shown, 2, 1 / 60, false);
+    expect(shown).toBeGreaterThan(1.9);
+    expect(shown).toBeLessThan(2);
+    expect(easeStageZoom(1.9995, 2, 1 / 60, false)).toBe(2);
+    // Reduce Motion: there at once; the first frame (nothing shown yet) too
+    expect(easeStageZoom(1, 2, 1 / 60, true)).toBe(2);
+    expect(easeStageZoom(0, 2, 1 / 60, false)).toBe(2);
+  });
+
   it('keeps its idle frame before any stage runs', () => {
     const idle = idleBrushCameraTarget(4.0);
     expect(idle.yaw).toBe(0);
