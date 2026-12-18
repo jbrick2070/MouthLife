@@ -97,17 +97,33 @@ function freePort() {
   });
 }
 
-/** Starts `vite` (dev) or `vite preview` (a build) on a free local port. */
+/** Starts `vite` (dev, with file watching & HMR off so external .claude/worktrees jobs cannot reload pages) or `vite preview` (a build) on a free local port. */
 async function startServer() {
   const port = await freePort();
-  const args = BUILD ? ['preview', '--mode', BUILD.mode] : ['--mode', 'quest'];
-  args.push('--host', '127.0.0.1', '--port', String(port), '--strictPort');
+  // The dev server serves quest.html as it is; a build writes it as index.html (vite.config.ts).
+  const url = `http://127.0.0.1:${port}/${BUILD ? '' : 'quest.html'}`;
+  if (!BUILD) {
+    const { createServer: createViteServer } = await import('vite');
+    const srv = await createViteServer({
+      root: ROOT,
+      mode: 'quest',
+      logLevel: 'silent',
+      server: {
+        host: '127.0.0.1',
+        port,
+        strictPort: true,
+        hmr: false,
+        watch: null,
+      },
+    });
+    await srv.listen();
+    return { url, stop: () => srv.close() };
+  }
+  const args = ['preview', '--mode', BUILD.mode, '--host', '127.0.0.1', '--port', String(port), '--strictPort'];
   const child = spawn(join(ROOT, 'node_modules/.bin/vite'), args, { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
   child.stdout.on('data', (d) => (log += d));
   child.stderr.on('data', (d) => (log += d));
-  // The dev server serves quest.html as it is; a build writes it as index.html (vite.config.ts).
-  const url = `http://127.0.0.1:${port}/${BUILD ? '' : 'quest.html'}`;
   for (let i = 0; i < 150; i++) {
     try {
       const r = await fetch(url);
@@ -11626,7 +11642,7 @@ async function main() {
     await { dev: runDev, dist: runDist, 'dist-test': runDistTest }[RUN](browser, server.url);
   } finally {
     await browser.close();
-    server.stop();
+    await server.stop();
   }
   if (budgetRows.length) {
     // docs/quest-cockpit.md's Q5 budget (about 120 draw calls and 250k triangles) does not say per eye or
