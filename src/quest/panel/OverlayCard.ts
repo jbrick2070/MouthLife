@@ -88,6 +88,14 @@ function wrapCanvasLines(g: CanvasRenderingContext2D, text: string, maxWidth: nu
   return lines;
 }
 
+const TEST_HOOKS = import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD === '1';
+let overlayTimerLine: string | null = null;
+
+/** Sets the optional one-line frame-timer summary at the foot of the score card (`TEST_HOOKS` + `?timer=1` only). */
+export function setOverlayTimerLine(line: string | null): void {
+  if (TEST_HOOKS) overlayTimerLine = line;
+}
+
 /** Over the dash and the finale's captions, under their fades. */
 const CARD_ORDER = 920;
 /** In the cab: over the cab's own fades and vignette (CabShell, 1000) too. */
@@ -352,7 +360,8 @@ export class OverlayCard {
     const clampedArm = Math.max(0, Math.min(1, armProgress));
     const clampedRev = Math.max(0, Math.min(1, reveal01));
     const armed = clampedArm >= 1 - 1e-4 ? 1 : 0;
-    const stateKey = `V:${vm.title}:${vm.themeAccent}:${vm.gradeLabel}:${vm.starCount}:${vm.won ? 1 : 0}:${vm.buttons.map((b) => `${b.id}:${b.label}:${b.hint}:${b.primary ? 1 : 0}`).join('|')}:${armed}:${selectedIndex}:${hasTrophyBeside ? 1 : 0}`;
+    let stateKey = `V:${vm.title}:${vm.themeAccent}:${vm.gradeLabel}:${vm.starCount}:${vm.won ? 1 : 0}:${vm.buttons.map((b) => `${b.id}:${b.label}:${b.hint}:${b.primary ? 1 : 0}`).join('|')}:${armed}:${selectedIndex}:${hasTrophyBeside ? 1 : 0}`;
+    if (TEST_HOOKS && overlayTimerLine) stateKey += `:TL=${overlayTimerLine}`;
     const fullKey = `${stateKey}:${vm.scoreText}:${Math.round(clampedArm * 1000)}:${Math.round(clampedRev * 1000)}`;
     if (!this.shouldRedraw(stateKey, fullKey)) return;
     this.drawVictory(vm, clampedArm, selectedIndex, clampedRev, hasTrophyBeside);
@@ -721,7 +730,15 @@ export class OverlayCard {
     }
     this.hitRects = rects;
 
-    // Footer status.
+    // Footer status (plus one extra frame-timer line at the foot when TEST_HOOKS and ?timer=1).
+    let footerY = H - 56;
+    if (TEST_HOOKS && overlayTimerLine) {
+      footerY = H - 72;
+      g.textAlign = 'center';
+      g.fillStyle = '#67e8f9';
+      g.font = `600 20px ${PANEL_FONT}`;
+      g.fillText(overlayTimerLine, W * 0.5, H - 34, W - 120);
+    }
     g.textAlign = 'center';
     g.fillStyle = armed ? '#94a3b8' : '#fde68a';
     g.font = `600 24px ${PANEL_FONT}`;
@@ -730,7 +747,7 @@ export class OverlayCard {
         ? 'Point & pull Trigger, or press A / B / X / Y'
         : 'Release buttons — ready in a moment…',
       W * 0.5,
-      H - 56,
+      footerY,
     );
 
   }

@@ -1798,7 +1798,7 @@ function checkBuildFiles(dir, { hookExpected }) {
     'g3Batch', 'g3Hover', 'g3Bulbs', 'g3Crumbs', 'g3Shadows', 'g3Stars', 'g3KerbHalos', 'g3Motes', 'wakeRings',
     'omitBatchObject', 'omittedBatchId', 'batchTriangles', 'drawnCrumbs', 'drawnMotes', 'future_city',
     'failNextSession', 'holdViewerPose', 'sessionLifeState', 'sessionLifeSnapshot', 'sessionLifePauseReasons', 'awaiting-pose', 'recenterState', 'tablePoseState', 'tightSpaceState', 'mountCorridorFixture',
-    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite', 'tuningState', 'Unknown ?tune', 'Invalid ?tune', 'cityBudgetPlaces', 'primeCityBudgetPose', 'startFlightForTest', 'jumpFlightTimeForTest', 'addBudgetObjectsForTest', 'whatIsDrawn',
+    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite', 'tuningState', 'Unknown ?tune', 'Invalid ?tune', 'cityBudgetPlaces', 'primeCityBudgetPose', 'startFlightForTest', 'jumpFlightTimeForTest', 'addBudgetObjectsForTest', 'whatIsDrawn', 'frameTimerState', 'quest-timer-strip', 'quest-timer-table', 'quest-timer-copy',
   ];
   const testHits = (text) => TEST_ONLY_NAMES.filter((name) => text.includes(name));
   const withTestOnly = files.filter((f) => testHits(bytes[f] ?? '').length > 0);
@@ -11363,6 +11363,62 @@ async function tuneRound(browser, url, label) {
     check(`${label}: wrong ?tune name shows an error on the page after startup`, status.includes('Unknown ?tune name: wrongTuneName'), status);
     checkClean(`${label} wrong name`, errors, offDevice);
     await ctx.close();
+  }
+  // A8: ?timer=1 enables the dash-side timer strip, the score card footer line, and the outside-VR table + Copy button (memory only).
+  {
+    const injectIwer = label.includes('dist-test');
+    const timerUrl = injectIwer ? `${url}?timer=1` : `${url}?iwer=1&timer=1`;
+    const { ctx, page, errors, offDevice } = await openPage(browser, timerUrl, { injectIwer });
+    try {
+      const ready = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 12, null, `${label} (?timer=1): ready`);
+      if (ready && (await enterCabVr(page, `${label} (?timer=1)`))) {
+        await xrFrames(page, 20);
+        const inCabTimer = await q2(page, () => window.__MOUTHLIFE_QUEST__.frameTimerState);
+        await q2(page, () => {
+          window.__MOUTHLIFE_QUEST__.holdSim(false);
+          window.__MOUTHLIFE_QUEST__.winRun();
+        });
+        await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'playing', null, `${label} (?timer=1): flight`, 30000);
+        await xrFrames(page, 12);
+        await page.waitForTimeout(1600);
+        await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('b-button', 1));
+        await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'sanctuary', null, `${label} (?timer=1): report`, 15000);
+        await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('b-button', 0));
+        await xrFrames(page, 8);
+        const atReport = await q2(page, () => window.__MOUTHLIFE_QUEST__.frameTimerState);
+        await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
+        await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label} (?timer=1): exited`);
+        await page.waitForTimeout(200);
+        const pageUi = await page.evaluate(() => {
+          const panel = document.getElementById('quest-timer-table');
+          const btn = document.getElementById('quest-timer-copy');
+          const timerKeys = Object.keys(localStorage).filter((k) => /timer/i.test(k));
+          return {
+            shown: Boolean(panel && !panel.hidden),
+            rows: panel ? panel.querySelectorAll('tbody tr').length : 0,
+            copyText: btn?.textContent ?? null,
+            timerKeys,
+          };
+        });
+        const sceneNames = atReport.scenes.map((s) => s.scene);
+        check(
+          `${label}: ?timer=1 records city and flight scenes, populates score-card footer, and renders outside-VR table with Copy button in memory only`,
+          inCabTimer.enabled === true &&
+            sceneNames.includes('world_1') &&
+            sceneNames.includes('flight:world_1') &&
+            typeof atReport.footer === 'string' &&
+            atReport.footer.includes('Hz') &&
+            pageUi.shown &&
+            pageUi.rows >= 2 &&
+            pageUi.copyText === 'Copy' &&
+            pageUi.timerKeys.length === 0,
+          `scenes=${JSON.stringify(sceneNames)}, footer=${JSON.stringify(atReport.footer)}, ui=${JSON.stringify(pageUi)}`,
+        );
+      }
+      checkClean(`${label} (?timer=1)`, errors, offDevice);
+    } finally {
+      await ctx.close();
+    }
   }
 }
 

@@ -48,7 +48,7 @@ import { buttonDown, XR_BUTTON, type HeldControl, type PadLike, type View } from
 import { buildMadeWorld, TABLE } from './madeWorld';
 import { DashPanel } from './panel/DashPanel';
 import { glyphMetrics, type GlyphMetrics } from './panel/dashGlyphs';
-import { OverlayCard } from './panel/OverlayCard';
+import { OverlayCard, setOverlayTimerLine } from './panel/OverlayCard';
 import { gaugeModel, panelModel, type GaugeModel, type PanelAccent } from './panel/panelModel';
 import {
   buildCityPickerItems,
@@ -116,6 +116,7 @@ import { setStreetLookForTest, type TestLightPool } from './stage/streetShader';
 import { batchTriangles, drawnCrumbs, omitBatchObject, omittedBatchId, propMatrix, STAR_CAP, WHITE_MAP } from './stage/streetProps';
 import { drawnMotes, MOTE_CAP, setBubblesHiddenForTest } from './stage/ambientMotes';
 import { instancedStandIn, prewarm, type PrewarmResult } from './stage/prewarm';
+import { FrameTimer, FrameTimerPageView, FrameTimerStrip, isTimerQueryEnabled, type SceneTimingStats } from './frameTimer';
 import { FUTURE_CITY, FUTURE_CITY_ROUTE } from './testCity';
 import { applyTuneSearch, TUNING, tuningSnapshot, type TuningValues } from './tuning';
 import { beginXrSession, DEFAULT_GRAPHICS, nextDetail, nextFramebufferScale, requestTargetFrameRate, type QuestGraphics } from './xrGraphics';
@@ -494,6 +495,13 @@ export interface QuestTestHook {
   setGermMoving(i: number, x: number, z: number, vx: number, vz: number): void;
   /** A1: current headset tuning numbers and any startup ?tune parse error. */
   readonly tuningState: { values: TuningValues; error: string | null };
+  readonly frameTimerState: {
+    readonly enabled: boolean;
+    readonly scenes: SceneTimingStats[];
+    readonly overall: SceneTimingStats | null;
+    readonly footer: string | null;
+    readonly copyTsv: string;
+  };
   /** A2: 12 fixed playable positions inside playableMaskBoxes for the mounted level. */
   cityBudgetPlaces(): { x: number; z: number }[];
   /** A2: seats the cab at (x, z, headingRad) with live germs, active foam, and a running Dye Scan. */
@@ -1059,6 +1067,19 @@ const dash = new DashPanel(renderer.capabilities.getMaxAnisotropy());
 cabFrame.add(dash.group);
 const overlayCard = new OverlayCard(renderer.capabilities.getMaxAnisotropy());
 overlayCard.attachToCab(cabFrame);
+let testFrameTimer: FrameTimer | null = null;
+let testTimerStrip: FrameTimerStrip | null = null;
+let testTimerPage: FrameTimerPageView | null = null;
+let testTimerQueryOn = false;
+if (TEST_HOOKS) {
+  testFrameTimer = new FrameTimer();
+  testTimerQueryOn = isTimerQueryEnabled(window.location.search);
+  if (testTimerQueryOn) {
+    testTimerStrip = new FrameTimerStrip(renderer.capabilities.getMaxAnisotropy());
+    cabFrame.add(testTimerStrip.mesh);
+  }
+  testTimerPage = new FrameTimerPageView(testFrameTimer);
+}
 scene.add(shell.reticle);
 scene.add(shell.overlay);
 /** Scratch: the seat's eye in cartridge units (the reticle's marker turns to face it). */
@@ -1655,6 +1676,10 @@ async function startSession(mode: QuestMode): Promise<void> {
     // The session may have ended while three.js was setting up (headset taken off, system menu).
     if (renderer.xr.getSession() === started && activeSession === started && state.mode === mode) {
       void requestTargetFrameRate(started, TUNING.targetFrameRateHz.value);
+      if (TEST_HOOKS && testFrameTimer) {
+        testFrameTimer.beginXrRun();
+        testTimerPage?.refresh(performance.now(), true, testTimerQueryOn, true);
+      }
       attachReferenceSpace(renderer.xr.getReferenceSpace());
       life.onSessionReady();
       syncControllerPresence(started);
@@ -1693,6 +1718,10 @@ function onSessionEnd(ended?: XRSession): void {
   // Q3c.1: ending a session parks the live run in its own exited pause state (same WorldSession, rescue
   // clock, zip and cab heading kept) while the desktop preview keeps rendering.
   life.onSessionEnd();
+  if (TEST_HOOKS && testFrameTimer) {
+    testFrameTimer.endXrRun();
+    testTimerPage?.refresh(performance.now(), false, testTimerQueryOn, true);
+  }
   syncPause();
   clock.restart();
   rigHeight = 0;
@@ -2146,6 +2175,10 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
   const rawDt = lastTimeMs === null ? 0 : Math.min(0.1, Math.max(0, (timeMs - lastTimeMs) / 1000));
   lastTimeMs = timeMs;
   if (state.contextLost) return;
+  const jsStartMs = TEST_HOOKS ? performance.now() : 0;
+  let frameThrew = TEST_HOOKS;
+  let finaleOwnsRender = false;
+  try {
   // Pump MusicSequencer directly from the unthrottled 72 Hz WebXR frame loop so Chromium's hidden-tab
   // timer throttling (1 Hz -> 1/min after 5 min) can never stutter or stop Quest audio.
   if (cabAudio.isLive) cabAudio.pumpFrame();
@@ -2165,7 +2198,6 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     }
   }
   let alpha = 1;
-  let finaleOwnsRender = false;
   if (city && fit) {
     const { session } = city;
     const c = city.boardBox;
@@ -2709,6 +2741,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         renderer.render(finaleScene, finaleSession.activePreviewCamera);
         counts.preview = renderer.info.render.calls;
       }
+      if (TEST_HOOKS) frameThrew = false;
       return;
     }
     const camera = presenting ? xrCamera : previewCam();
@@ -2923,8 +2956,50 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       renderer.render(scene, camera);
       counts.preview = renderer.info.render.calls;
     }
+    if (TEST_HOOKS) frameThrew = false;
   } finally {
     city?.session.endRenderInterpolation();
+  }
+  } finally {
+    if (TEST_HOOKS && testFrameTimer && !frameThrew) {
+      const jsMs = performance.now() - jsStartMs;
+      const xrSession = renderer.xr.getSession() as (XRSession & { frameRate?: number }) | null;
+      const rateHz =
+        presenting && xrSession && typeof xrSession.frameRate === 'number' && xrSession.frameRate > 0
+          ? xrSession.frameRate
+          : TUNING.targetFrameRateHz.value;
+      const timerPaused =
+        (presenting && life.isPaused) ||
+        overlayMode === 'settings' ||
+        overlayMode === 'cities' ||
+        (!presenting && testFrameTimer.isInXrRun);
+      const cityKey = stage.city?.cartridge.id ?? 'city';
+      const sceneName = finaleOwnsRender
+        ? finaleSession.stage === 'playing'
+          ? finaleSession.progress.part === 'ending'
+            ? 'ending'
+            : `flight:${cityKey}`
+          : `report:${cityKey}`
+        : viewSwitch.view === 'table'
+          ? `table:${cityKey}`
+          : cityKey;
+      const freezeAfterXr = !presenting && testFrameTimer.tableRowsForPage().fromXrRun;
+      if (!freezeAfterXr) {
+        testFrameTimer.recordFrame(sceneName, timeMs, jsMs, rateHz, timerPaused);
+      }
+      if (testTimerStrip) {
+        const curStats = testFrameTimer.statsForScene(sceneName) ?? testFrameTimer.overallStats();
+        testTimerStrip.update(
+          timeMs,
+          curStats,
+          testTimerQueryOn && viewSwitch.view === 'cab' && overlayMode === 'none' && !finaleOwnsRender,
+        );
+      }
+      if (testTimerQueryOn) {
+        setOverlayTimerLine(overlayMode === 'victory' ? testFrameTimer.formatScoreCardFooter() : null);
+      }
+      testTimerPage?.refresh(timeMs, presenting, testTimerQueryOn);
+    }
   }
 }
 
@@ -4451,6 +4526,15 @@ if (TEST_HOOKS) {
     },
     get tuningState() {
       return { values: tuningSnapshot(), error: startupTuneError };
+    },
+    get frameTimerState() {
+      return {
+        enabled: testTimerQueryOn,
+        scenes: testFrameTimer?.sceneStats() ?? [],
+        overall: testFrameTimer?.overallStats() ?? null,
+        footer: testFrameTimer?.formatScoreCardFooter() ?? null,
+        copyTsv: testFrameTimer?.formatCopyTsv() ?? '',
+      };
     },
     cityBudgetPlaces() {
       const c = stage.city?.cartridge;
