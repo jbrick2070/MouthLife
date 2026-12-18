@@ -8,6 +8,8 @@
 // setting it again during a session changes it live. The cab's shader detail is a uniform, read every
 // frame; the table always draws at TABLE_DETAIL.
 
+import { TUNING } from './tuning';
+
 /** The framebuffer scales offered: full, and a little under for fill rate. */
 export const FRAMEBUFFER_SCALES = [1, 0.9] as const;
 export type FramebufferScale = (typeof FRAMEBUFFER_SCALES)[number];
@@ -49,4 +51,49 @@ export function nextFramebufferScale(s: FramebufferScale): FramebufferScale {
 /** The next shader detail, 0 → 1 → 2 → 0. */
 export function nextDetail(d: QuestGraphics['detail']): QuestGraphics['detail'] {
   return ((d + 1) % 3) as QuestGraphics['detail'];
+}
+
+/**
+ * Picks the best refresh rate from `supported` for `wanted` Hz:
+ * exact match first, else the lowest rate above `wanted`, else the highest available, else null.
+ */
+export function pickFrameRate(supported: ArrayLike<number> | null | undefined, wanted: number): number | null {
+  if (!supported || supported.length === 0 || !Number.isFinite(wanted)) return null;
+  let lowestAbove: number | null = null;
+  let highest: number | null = null;
+  for (let i = 0; i < supported.length; i++) {
+    const r = supported[i];
+    if (!Number.isFinite(r) || r <= 0) continue;
+    if (r === wanted) return r;
+    if (r > wanted && (lowestAbove === null || r < lowestAbove)) lowestAbove = r;
+    if (highest === null || r > highest) highest = r;
+  }
+  return lowestAbove ?? highest;
+}
+
+/** The slice of `XRSession` needed to ask for a target refresh rate. */
+export interface FrameRateSessionLike {
+  readonly supportedFrameRates?: ArrayLike<number> | null;
+  updateTargetFrameRate?(rate: number): Promise<void>;
+}
+
+/**
+ * After `beginXrSession`, requests `wanted` Hz (default `TUNING.targetFrameRateHz.value`) when
+ * `supportedFrameRates` and `updateTargetFrameRate` both exist. Logs a refusal with `console.warn`
+ * and never throws so session startup never calls `report(err)`.
+ */
+export async function requestTargetFrameRate(
+  session: FrameRateSessionLike,
+  wanted = TUNING.targetFrameRateHz.value,
+): Promise<number | null> {
+  if (typeof session.updateTargetFrameRate !== 'function' || !session.supportedFrameRates) return null;
+  const picked = pickFrameRate(session.supportedFrameRates, wanted);
+  if (picked === null) return null;
+  try {
+    await session.updateTargetFrameRate(picked);
+    return picked;
+  } catch (err) {
+    console.warn('[MouthLife Quest] updateTargetFrameRate refused:', err);
+    return null;
+  }
 }

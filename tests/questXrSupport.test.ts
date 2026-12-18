@@ -67,8 +67,8 @@ describe('buttonModel', () => {
 });
 
 describe('session options', () => {
-  it('asks for a floor-level space, optional, and not for hands (controllers only until Q7)', () => {
-    expect(sessionInit()).toEqual({ optionalFeatures: ['local-floor'] });
+  it('asks for a floor-level space and layers, optional, and not for hands (controllers only until Q7)', () => {
+    expect(sessionInit()).toEqual({ optionalFeatures: ['local-floor', 'layers'] });
     expect(sessionInit().optionalFeatures).not.toContain('hand-tracking');
     expect(sessionInit().requiredFeatures).toBeUndefined();
   });

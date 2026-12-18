@@ -117,8 +117,8 @@ import { batchTriangles, drawnCrumbs, omitBatchObject, omittedBatchId, propMatri
 import { drawnMotes, MOTE_CAP, setBubblesHiddenForTest } from './stage/ambientMotes';
 import { instancedStandIn, prewarm, type PrewarmResult } from './stage/prewarm';
 import { FUTURE_CITY, FUTURE_CITY_ROUTE } from './testCity';
-import { applyTuneSearch, tuningSnapshot, type TuningValues } from './tuning';
-import { beginXrSession, DEFAULT_GRAPHICS, nextDetail, nextFramebufferScale, type QuestGraphics } from './xrGraphics';
+import { applyTuneSearch, TUNING, tuningSnapshot, type TuningValues } from './tuning';
+import { beginXrSession, DEFAULT_GRAPHICS, nextDetail, nextFramebufferScale, requestTargetFrameRate, type QuestGraphics } from './xrGraphics';
 import {
   buttonModel,
   describeError,
@@ -1654,6 +1654,7 @@ async function startSession(mode: QuestMode): Promise<void> {
     await beginXrSession(renderer.xr, started, cab.graphics);
     // The session may have ended while three.js was setting up (headset taken off, system menu).
     if (renderer.xr.getSession() === started && activeSession === started && state.mode === mode) {
+      void requestTargetFrameRate(started, TUNING.targetFrameRateHz.value);
       attachReferenceSpace(renderer.xr.getReferenceSpace());
       life.onSessionReady();
       syncControllerPresence(started);

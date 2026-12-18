@@ -71,7 +71,7 @@ export function idleStatus(support: XRSupport): string {
  * controllers back (`hasUsableController`, SessionLife's 'no-controller' pause).
  */
 export function sessionInit(): XRSessionInit {
-  return { optionalFeatures: ['local-floor'] };
+  return { optionalFeatures: ['local-floor', 'layers'] };
 }
 
 /** The slice of an `XRInputSource` the controller check reads (an interface so tests can pass a fake). */

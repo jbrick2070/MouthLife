@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { WebXRManager } from 'three/src/renderers/webxr/WebXRManager.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { beginXrSession, DEFAULT_GRAPHICS, nextDetail, nextFramebufferScale, type QuestGraphics } from '../src/quest/xrGraphics';
+import { beginXrSession, DEFAULT_GRAPHICS, nextDetail, nextFramebufferScale, pickFrameRate, requestTargetFrameRate, type QuestGraphics } from '../src/quest/xrGraphics';
 
 // Quest slice Q3b: the graphics settings reach the XR manager at session start. Through three.js's own
 // WebXRManager (r174) with a mocked session and layer: the layer is built with the framebuffer scale we
@@ -127,5 +127,56 @@ describe('graphics settings at session start', () => {
     expect(nextFramebufferScale(1)).toBe(0.9);
     expect(nextFramebufferScale(0.9)).toBe(1);
     expect([nextDetail(0), nextDetail(1), nextDetail(2)]).toEqual([1, 2, 0]);
+  });
+});
+
+describe('A7: pickFrameRate and requestTargetFrameRate', () => {
+  it('picks exact match, else lowest above, else highest available, else null', () => {
+    expect(pickFrameRate([72, 90], 72)).toBe(72);
+    expect(pickFrameRate([90, 72], 72)).toBe(72);
+    expect(pickFrameRate(new Float32Array([72, 90, 120]), 72)).toBe(72);
+    expect(pickFrameRate([90], 72)).toBe(90);
+    expect(pickFrameRate([120, 90, 80], 72)).toBe(80);
+    expect(pickFrameRate([60], 72)).toBe(60);
+    expect(pickFrameRate([50, 60], 72)).toBe(60);
+    expect(pickFrameRate([], 72)).toBeNull();
+    expect(pickFrameRate(undefined, 72)).toBeNull();
+  });
+
+  it('asks for 72 Hz when supportedFrameRates and updateTargetFrameRate exist, and warns without throwing on refusal', async () => {
+    const updateOk = vi.fn(async () => undefined);
+    const chosen = await requestTargetFrameRate({
+      supportedFrameRates: new Float32Array([72, 90]),
+      updateTargetFrameRate: updateOk,
+    });
+    expect(chosen).toBe(72);
+    expect(updateOk).toHaveBeenCalledWith(72);
+
+    // Missing capability -> no-op
+    expect(await requestTargetFrameRate({})).toBeNull();
+    expect(await requestTargetFrameRate({ supportedFrameRates: new Float32Array([]) })).toBeNull();
+    expect(await requestTargetFrameRate({ updateTargetFrameRate: updateOk })).toBeNull();
+
+    // Async rejection -> console.warn only, never throws
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const rejected = await requestTargetFrameRate({
+      supportedFrameRates: [90],
+      updateTargetFrameRate: async () => {
+        throw new DOMException('not allowed', 'InvalidStateError');
+      },
+    });
+    expect(rejected).toBeNull();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+
+    // Synchronous throw -> console.warn only, never throws
+    const syncThrown = await requestTargetFrameRate({
+      supportedFrameRates: [60],
+      updateTargetFrameRate: () => {
+        throw new Error('sync refusal');
+      },
+    });
+    expect(syncThrown).toBeNull();
+    expect(warnSpy).toHaveBeenCalledTimes(2);
+    warnSpy.mockRestore();
   });
 });
