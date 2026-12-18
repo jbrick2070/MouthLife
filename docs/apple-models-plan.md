@@ -153,6 +153,11 @@ New Orleans, Tokyo, Accra, Orbit Aurora, each with the same recipe and the same 
 
 Each city on the globe gets a small landmark as its marker. Far copies only.
 
+**Left out for now (2026-12-18):** a marker is about a unit across on a globe that fills a third of the
+screen, so a landmark would read as a speck, and each landmark's picture lives in its city's 1 MB kit
+plus a 22 MB texture: loading four of them for the Home screen risks a hitch there. If it is done later,
+use the five street-prop landmarks (`props/*.mlp`, already in the app) instead of the ride kits.
+
 ### S6. Teeth and brushing (only if clearly better)
 
 - The brushing arch uses the tooth crown models and the gum ridge, painted by the app's own enamel
