@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import { afterNextFrame, runInSteps } from './inSteps';
 
 /**
- * Gets an object ready to be drawn while the game keeps running: its pictures are sent to the GPU and its
- * shaders compiled in the background (a phone's driver can stop for a good part of a second on a shader's
+ * Gets an object ready to be drawn while the game keeps running: its pictures are sent to the GPU a band at a
+ * time and its shaders compiled in the background (a phone's driver can stop for a good part of a second on a shader's
  * first use). Add the object to the scene, or make it visible, once this resolves.
  *
  * Both kinds of program are made: the one for the screen, and the one for the glow's off-screen picture, whose
@@ -10,24 +11,30 @@ import * as THREE from 'three';
  *
  * Resolves false when this device cannot run one of the shaders: the object must then never be drawn. The check is
  * made here, before any draw, because a shader that fails in a drawn frame ends the 3D for the whole visit
- * (`SceneManager.markGraphicsFailed`), and a model always has its drawing or built-up shape to fall back on.
+ * (`SceneManager.markGraphicsFailed`), and a model always has its drawing or built-up shape to fall back on. Also
+ * false when `wanted` says no on the way.
  */
 export async function warmObject(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   camera: THREE.Camera,
-  object: THREE.Object3D
+  object: THREE.Object3D,
+  wanted: () => boolean = () => true
 ): Promise<boolean> {
   const materials = new Set<THREE.Material>();
+  const pictures = new Set<THREE.Texture>();
   object.traverse((node) => {
     const material = (node as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
     for (const m of Array.isArray(material) ? material : material ? [material] : []) {
       materials.add(m);
-      for (const value of Object.values(m)) if (value instanceof THREE.Texture) renderer.initTexture(value);
+      for (const value of Object.values(m)) if (value instanceof THREE.Texture) pictures.add(value);
       const uniforms = (m as THREE.ShaderMaterial).uniforms as Record<string, THREE.IUniform> | undefined;
-      for (const u of Object.values(uniforms ?? {})) if (u.value instanceof THREE.Texture) renderer.initTexture(u.value);
+      for (const u of Object.values(uniforms ?? {})) if (u.value instanceof THREE.Texture) pictures.add(u.value);
     }
   });
+  for (const picture of pictures) await runInSteps(pictureSteps(renderer, picture), wanted);
+  await afterNextFrame();
+  if (!wanted()) return false;
   const screen = renderer.compileAsync(object, camera, scene);
   const before = renderer.getRenderTarget();
   const offScreen = new THREE.WebGLRenderTarget(1, 1);
@@ -41,6 +48,58 @@ export async function warmObject(
   await Promise.all([screen, glow]);
   offScreen.dispose();
   return shadersRun(renderer, materials);
+}
+
+/** Rows of a picture sent to the GPU at a time. */
+export const PICTURE_BAND_ROWS = 128;
+
+/**
+ * Sends a picture to the GPU band by band, as a job that can be spread over frames. In one piece a 2048 picture
+ * holds the game up while the browser hands it over (10 ms on a fast Mac, several times that on a phone); a band
+ * takes a fraction of a millisecond. A job ended half-way leaves the picture to be sent whole when it is next used.
+ * Not with three's own `copyTextureToTexture`: it reads settings back from the GPU, which waits for all the rest.
+ */
+export function* pictureSteps(renderer: THREE.WebGLRenderer, picture: THREE.Texture): Generator<void, void> {
+  const held = (): { __version?: number; __webglTexture?: WebGLTexture } =>
+    renderer.properties.get(picture) as { __version?: number; __webglTexture?: WebGLTexture };
+  if (held().__version === picture.version) return;
+  const image = picture.image as ImageBitmap;
+  const inBands =
+    typeof ImageBitmap !== 'undefined' &&
+    image instanceof ImageBitmap &&
+    picture.format === THREE.RGBAFormat &&
+    picture.type === THREE.UnsignedByteType &&
+    image.height > PICTURE_BAND_ROWS &&
+    Math.max(image.width, image.height) <= renderer.capabilities.maxTextureSize;
+  if (!inBands) {
+    renderer.initTexture(picture);
+    return;
+  }
+  const { width, height } = image;
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  let whole = false;
+  try {
+    picture.source.dataReady = false; // room on the GPU, nothing in it yet
+    renderer.initTexture(picture);
+    const store = held().__webglTexture;
+    for (let y = 0; y < height; y += PICTURE_BAND_ROWS) {
+      yield;
+      if (!store || held().__webglTexture !== store) return; // the graphics were lost and came back on the way
+      const rows = Math.min(PICTURE_BAND_ROWS, height - y);
+      renderer.state.bindTexture(gl.TEXTURE_2D, store);
+      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, width);
+      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, width, rows, gl.RGBA, gl.UNSIGNED_BYTE, image);
+      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+      if (y + rows === height && picture.generateMipmaps) gl.generateMipmap(gl.TEXTURE_2D);
+      renderer.state.unbindTexture();
+    }
+    whole = true;
+  } finally {
+    picture.source.dataReady = true;
+    if (!whole) picture.needsUpdate = true;
+  }
 }
 
 /** Asks for each program's uniforms, which is when three looks whether it linked, with the failure kept to here. */

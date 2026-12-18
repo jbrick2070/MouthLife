@@ -139,24 +139,12 @@ export function cityStageHands(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     loadProps: loadStreetProps,
     nextFrame: afterNextFrame,
     async ready(object, wanted) {
-      for (const picture of picturesOf(object)) {
-        await afterNextFrame();
-        if (!wanted()) return;
-        renderer.initTexture(picture);
-      }
-      if (!(await warmObject(renderer, scene, camera, object))) throw new Error('a shader cannot run here');
+      const runs = await warmObject(renderer, scene, camera, object, wanted);
+      if (!wanted()) return;
+      if (!runs) throw new Error('a shader cannot run here');
       await drawOnceOffScreen(renderer, camera, object, wanted);
     },
   };
-}
-
-function picturesOf(object: THREE.Object3D): Set<THREE.Texture> {
-  const pictures = new Set<THREE.Texture>();
-  object.traverse((node) => {
-    const uniforms = ((node as THREE.Mesh).material as THREE.ShaderMaterial | undefined)?.uniforms;
-    for (const u of Object.values(uniforms ?? {})) if (u.value instanceof THREE.Texture) pictures.add(u.value);
-  });
-  return pictures;
 }
 
 /** Draws each mesh into a single dot, one mesh a frame: its shape reaches the GPU before it is needed. */
