@@ -245,6 +245,43 @@ final class CitySkylineModelsFinaleTests: XCTestCase {
         }
     }
 
+    /// Reduce Motion (QA pass 2026-12-18): the camera holds still and cuts between four framings
+    /// (`Finale3D.stillShots`), so the models change over only at a cut, where nothing can pop on a held
+    /// view. The bursting cities' reflection used to go at the emblem burst (14 s), half a second after the
+    /// cut to the stage at 13.5 s, with nothing else happening on the screen.
+    func testReduceMotionChangesTheModelsOnlyWhenTheCameraCuts() {
+        let cuts = Finale3D.stillShots.map(\.at)
+        XCTAssertEqual(cuts, [0, CityFinale.showEnd, CityFinale.gatherEnd, CityFinale.portalOpen])
+        let changes: [(name: String, at: Double)] = [
+            ("handover", CitySkylineModels.finaleHandoverTime(reducedMotion: true)),
+            ("reflection at the burst", CitySkylineModels.finaleReflectionGoneTime(reducedMotion: true, atBurst: true)),
+            ("reflection at the lift-off", CitySkylineModels.finaleReflectionGoneTime(reducedMotion: true, atBurst: false)),
+            ("models gone", CitySkylineModels.finaleGoneTime(reducedMotion: true))
+        ]
+        for change in changes {
+            XCTAssertTrue(cuts.contains(change.at), "\(change.name) at \(change.at) s is not at a camera cut")
+            let before = Finale3D.finaleCamera(change.at - 0.01, reducedMotion: true)
+            let after = Finale3D.finaleCamera(change.at, reducedMotion: true)
+            XCTAssertNotEqual(before, after, "\(change.name): the camera does not move at \(change.at) s")
+        }
+        // the light copies and the reflection's end go together at the cut to the stage; the models stay to the portal's cut
+        XCTAssertEqual(changes[0].at, CityFinale.showEnd)
+        XCTAssertEqual(changes[1].at, changes[0].at)
+        XCTAssertEqual(changes[2].at, CityFinale.portalOpen)
+        XCTAssertEqual(changes[3].at, CityFinale.portalOpen)
+    }
+
+    /// The normal show's times are as they were: the handover half a second into the burst's haze, the burst
+    /// cities' reflection at the burst, the others' at the lift-off, the models a second later.
+    func testTheNormalShowsModelTimesAreUnchanged() {
+        XCTAssertEqual(CitySkylineModels.finaleHandoverTime(reducedMotion: false), CityFinale.emblemBurst + 0.5)
+        XCTAssertEqual(CitySkylineModels.finaleReflectionGoneTime(reducedMotion: false, atBurst: true), CityFinale.emblemBurst)
+        XCTAssertEqual(CitySkylineModels.finaleReflectionGoneTime(reducedMotion: false, atBurst: false), CityFinale.portalOpen)
+        XCTAssertEqual(CitySkylineModels.finaleGoneTime(reducedMotion: false), CityFinale.portalOpen + 1)
+        XCTAssertEqual(CityFinale.emblemBurst, 14.0)
+        XCTAssertEqual(CityFinale.portalOpen, 26.0)
+    }
+
     /// The models whose light copy is used from the start are the ones named, and each really has a light copy.
     func testLightFromStartModelsBelongToTheirCitys() throws {
         var found = Set<String>()

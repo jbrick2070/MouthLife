@@ -86,4 +86,28 @@ final class CitySkylineModelsTests: XCTestCase {
         XCTAssertLessThan(far, 25_000, "the medium tier's skyline")
         XCTAssertLessThan(near, 70_000, "the top tier's skyline")
     }
+    /// QA pass 2026-12-18: on the medium tier New Orleans' bridge hung over a unit above the shore, because
+    /// its light copy stops its piers 0.185 of its size short of the foot and the stage placed every copy by
+    /// the full copy's foot. A light copy is lowered by its own lowest point, so it touches the foot; a
+    /// copy that stands on its foot is not moved, and the top tier's full copies are not asked at all.
+    func testALightCopyThatStopsShortOfItsFootIsLoweredToTouchIt() throws {
+        XCTAssertEqual(CitySkylineModels.stageGroundingDrop(lowestShare: 0, size: 5), 0)
+        XCTAssertEqual(CitySkylineModels.stageGroundingDrop(lowestShare: -0.01, size: 5), 0, "a copy that dips below its foot is not raised")
+        XCTAssertEqual(CitySkylineModels.stageGroundingDrop(lowestShare: 0.2, size: 5), 1, accuracy: 1e-12)
+        var bridgeDrop = 0.0
+        for host in ["toronto", "new_orleans", "tokyo", "accra", "orbit_aurora"] {
+            let plan = try XCTUnwrap(CitySkylineModels.plan(forHost: host))
+            let kit = try ModelFile.decodeKit(Data(contentsOf: ModelFileTests.assets.appendingPathComponent("ride/\(plan.kit).mlk")))
+            for p in plan.placements {
+                let far = try XCTUnwrap(kit.models[p.model], p.model).far
+                let low = Double(far.boundsMin.y)
+                let drop = CitySkylineModels.stageGroundingDrop(lowestShare: low, size: p.size)
+                // the lowest point of the light copy ends up exactly at the placement's foot (or a hair above, for a copy that dips)
+                XCTAssertEqual(p.y - drop + low * p.size, p.y + min(0, low) * p.size, accuracy: 1e-9, "\(host) \(p.model)")
+                XCTAssertLessThan(drop, 1.2, "\(host) \(p.model): lowered further than the bridge")
+                if p.model == "no_bridge" { bridgeDrop = drop }
+            }
+        }
+        XCTAssertGreaterThan(bridgeDrop, 1.0, "the bridge is the case this was found on")
+    }
 }

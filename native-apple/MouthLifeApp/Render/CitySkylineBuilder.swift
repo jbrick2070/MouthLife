@@ -323,8 +323,13 @@ public enum CitySkylineBuilder {
             let lean = Float(testLeanDeg ?? plan.leanDeg)
             for placement in plan.placements {
                 guard let model = models.kit.models[placement.model] else { continue }
-                let mesh = fine || placement.fullCopyOnly ? model.near : model.far
-                let world = CitySkylineModels.worldPosition(placement, worldWidth: cartridge.worldWidth)
+                let usesFull = fine || placement.fullCopyOnly
+                let mesh = usesFull ? model.near : model.far
+                var world = CitySkylineModels.worldPosition(placement, worldWidth: cartridge.worldWidth)
+                // a light copy that stops short of its foot (the bridge's piers) is lowered to touch it
+                if !usesFull {
+                    world.y -= CitySkylineModels.stageGroundingDrop(lowestShare: Double(mesh.boundsMin.y), size: placement.size)
+                }
                 let district = districts.isEmpty ? 0 : CitySkyline.districtIndex(districts: districts, worldX: world.x)
                 let at = SIMD3<Float>(Float(world.x), Float(world.y), Float(world.z))
                 if placement.group > 0, placement.group <= art.motions.count {

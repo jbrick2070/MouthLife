@@ -1120,6 +1120,26 @@ public final class AppCoordinator {
                 if parts.count == 2 { CitySkylineBuilder.testCameraAt = SIMD2<Double>(parts[0], parts[1]) }
             }
         }
+        #if os(iOS)
+        // Test builds only (`--orientation=landscape|landscape-left|portrait`): turns the interface a moment
+        // after launch (the simulator can be rotated from nowhere else in a script), to check a screen
+        // sideways. The scene is not there yet at this point, so it waits a beat.
+        if AppDiagnostics.isTestBuild, let arg = args.first(where: { $0.hasPrefix("--orientation=") }) {
+            let mask: UIInterfaceOrientationMask
+            switch arg.dropFirst("--orientation=".count) {
+            case "landscape": mask = .landscapeRight
+            case "landscape-left": mask = .landscapeLeft
+            default: mask = .portrait
+            }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                // An iPad in windowed mode refuses this; the QA build is run full screen (see the plan's QA section).
+                if let scene = UIApplication.shared.connectedScenes.first(where: { $0 is UIWindowScene }) as? UIWindowScene {
+                    scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
+                }
+            }
+        }
+        #endif
         for arg in args {
             if arg.hasPrefix("--world=") {
                 let wid = String(arg.dropFirst("--world=".count))
@@ -2476,8 +2496,19 @@ public final class AppCoordinator {
         applyAutomaticQuality()
     }
 
+    /// Test builds only (`--quality=low|medium|ultra`): the picture quality the automatic choice
+    /// returns, to see the medium and low tiers on a cool simulator. Read here, not in
+    /// `applyLaunchArgumentsIfPresent`, because the launch tier is chosen before that runs. Not saved.
+    private static let testForcedTier: QualityTier? = {
+        guard AppDiagnostics.isTestBuild,
+              let arg = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--quality=") })
+        else { return nil }
+        return QualityTier(rawValue: String(arg.dropFirst("--quality=".count)))
+    }()
+
     /// Automatic quality, from how warm the device is and Low Power Mode (`QualityGovernor`).
     private func automaticQualityTier() -> QualityTier {
+        if let forced = Self.testForcedTier { return forced }
         let info = ProcessInfo.processInfo
         let heat: QualityGovernor.Heat
         switch info.thermalState {

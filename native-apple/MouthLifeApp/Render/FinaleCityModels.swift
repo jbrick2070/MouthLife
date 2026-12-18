@@ -41,24 +41,9 @@ enum FinaleCityModels {
         let triangles: (models: Int, reflection: Int, afterHandover: Int)
     }
 
-    /// When the light copies take over from the full ones: with the camera cut to the stage at the end
-    /// of the show under Reduce Motion, else halfway through the haze and dimming that start at the
-    /// emblem burst, when the city has gone soft behind the stage.
-    static func handoverTime(reducedMotion: Bool) -> Double {
-        reducedMotion ? CityFinale.showEnd : CityFinale.emblemBurst + 0.5
-    }
-
-    /// When the reflection goes off: the camera is lifting off the mountain towards the portal (under
-    /// Reduce Motion it has cut to the portal), and the water's lower corners are all that shows of it. For a
-    /// plan with `finaleReflectionEndsAtBurst` it goes at the emblem burst, when the city has gone dim.
-    static func reflectionGoneTime(reducedMotion: Bool, atBurst: Bool = false) -> Double {
-        atBurst ? CityFinale.emblemBurst : CityFinale.portalOpen
-    }
-
-    /// When the models go off altogether: only slivers of the city are left at the screen's lower corners.
-    static func goneTime(reducedMotion: Bool) -> Double {
-        reducedMotion ? CityFinale.portalOpen : CityFinale.portalOpen + 1.0
-    }
+    // When the models change over (handover to the light copies, the reflection off, the models off) is
+    // `CitySkylineModels.finaleHandoverTime` / `finaleReflectionGoneTime` / `finaleGoneTime`, pure and pinned
+    // in MouthLifeCore, Reduce Motion included.
 
     /// Which of the models' nodes are on at a moment of the show: the full copies (or, on the lower
     /// tiers, the only copies) of what stands still, then the light copies from the handover on, the
@@ -81,9 +66,9 @@ enum FinaleCityModels {
         }
 
         func update(t: Double, reducedMotion: Bool) {
-            let gone = t >= goneTime(reducedMotion: reducedMotion)
-            let handedOver = light != nil && t >= handoverTime(reducedMotion: reducedMotion)
-            let noReflection = t >= reflectionGoneTime(reducedMotion: reducedMotion, atBurst: reflectionAtBurst)
+            let gone = t >= CitySkylineModels.finaleGoneTime(reducedMotion: reducedMotion)
+            let handedOver = light != nil && t >= CitySkylineModels.finaleHandoverTime(reducedMotion: reducedMotion)
+            let noReflection = t >= CitySkylineModels.finaleReflectionGoneTime(reducedMotion: reducedMotion, atBurst: reflectionAtBurst)
             let next = (gone ? 1 : 0) | (handedOver ? 2 : 0) | (noReflection ? 4 : 0)
             guard next != phase else { return }
             phase = next
