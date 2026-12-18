@@ -208,15 +208,19 @@ public enum BrushCamera {
     /// Upright: the camera stops following the ship this far from the stage's north edge (z = 0, the
     /// skyline), south edge (z = its depth) and sides, so the tall picture stays on the tooth. The
     /// tooth is smaller than the stage (z 4.5 to 27.5 of 32, x 2.5 to 61.5 of 64) and gum fills the
-    /// rest. The camera came 40% nearer (2026-12-17), so it follows further south and sideways than
-    /// before: at the south limit the ship stays above the thumb controls, at the sides on screen.
-    /// 20% nearer again (2026-12-18), the margins shrank with it.
+    /// rest (`stageGumSouth`, `stageGumSide`). It stops early enough that the gum shows as a strip behind
+    /// the thumb controls and at the side, not a third of the screen (owner, 2026-12-18), with the ship
+    /// still above the controls.
     public static let stageFollowNorthMargin: Double = 10.4
-    public static let stageFollowSouthMargin: Double = 7.2
-    public static let stageFollowSideMargin: Double = 3.2
-    /// Sideways the screen is wider, so the camera stops further from the sides; and it looks a little
-    /// further ahead (north), so the city's skyline clears the top bar (2026-12-17).
-    public static let stageFollowSideMarginLandscape: Double = 7.2
+    public static let stageFollowSouthMargin: Double = 9.6
+    public static let stageFollowSideMargin: Double = 4.8
+    public static let stageGumSouth: Double = 4.5
+    public static let stageGumSide: Double = 2.5
+    /// Sideways the screen is wider, so the camera stops further from the sides (the dark past the gum
+    /// must not show), and as near the south edge as ever: the gum is a thin strip there. And it looks a
+    /// little further ahead (north), so the city's skyline clears the top bar (2026-12-17).
+    public static let stageFollowSideMarginLandscape: Double = 9.0
+    public static let stageFollowSouthMarginLandscape: Double = 7.2
     public static let stageLookAheadLandscape: Double = -3.0
 
     // MARK: The score screen: circles the city stage
@@ -377,10 +381,12 @@ public enum BrushCamera {
 
     public static func stageCamera(probeX: Double, probeZ: Double, portrait: Bool, stageWidth: Double = 64.0, stageDepth: Double = 32.0, zoom: Double = 1) -> CameraPose {
         // What the camera follows is clamped (see `stageFollowNorthMargin`), so it never shows past the
-        // world's edge; zoomed in, it sees less, so it follows the ship that much nearer the edges.
+        // world's edge; zoomed in, it sees less, so it follows the ship that much nearer the edges (south
+        // and sideways the tooth's own edges, so the gum takes the same share of the picture).
         let z1 = stageZoomNearness(zoom)
-        let side = (portrait ? stageFollowSideMargin : stageFollowSideMarginLandscape) / z1
-        let north = stageFollowNorthMargin / z1, south = stageFollowSouthMargin / z1
+        let side = stageGumSide + ((portrait ? stageFollowSideMargin : stageFollowSideMarginLandscape) - stageGumSide) / z1
+        let north = stageFollowNorthMargin / z1
+        let south = stageGumSouth + ((portrait ? stageFollowSouthMargin : stageFollowSouthMarginLandscape) - stageGumSouth) / z1
         let x = clamp(probeX, side, max(side, stageWidth - side))
         let z = clamp(probeZ, north, max(north, stageDepth - south))
         let ahead = portrait ? stageLookAhead : stageLookAheadLandscape

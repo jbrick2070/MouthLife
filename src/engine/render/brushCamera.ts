@@ -194,19 +194,22 @@ export const STAGE_LOOK_AHEAD = -1.0;
 /**
  * The camera stops following the ship this far from the stage's north edge (z = 0, the skyline), south
  * edge (z = its depth) and sides, so the picture stays on the tooth. The tooth is smaller than the stage
- * (z 4.5 to 27.5 of 32, x 2.5 to 61.5 of 64) and gum fills the rest. The camera came 40% nearer
- * (2026-12-17), so it follows further south and sideways than before: at the south limit the ship stays
- * above the thumb controls, at the sides on screen. 20% nearer again (2026-12-18), the margins shrank
- * with it.
+ * (z 4.5 to 27.5 of 32, x 2.5 to 61.5 of 64) and gum fills the rest: STAGE_GUM_SOUTH and STAGE_GUM_SIDE.
+ * Upright it stops early enough that the gum shows as a strip behind the thumb controls and at the side, not
+ * a third of the screen (owner, 2026-12-18), with the ship still above the controls.
  */
 export const STAGE_FOLLOW_NORTH_MARGIN = 10.4;
-export const STAGE_FOLLOW_SOUTH_MARGIN = 7.2;
-export const STAGE_FOLLOW_SIDE_MARGIN = 3.2;
+export const STAGE_FOLLOW_SOUTH_MARGIN = 9.6;
+export const STAGE_FOLLOW_SIDE_MARGIN = 4.8;
+export const STAGE_GUM_SOUTH = 4.5;
+export const STAGE_GUM_SIDE = 2.5;
 /**
- * Sideways the screen is wider, so the camera stops further from the sides; and it looks a little
+ * Sideways the screen is wider, so the camera stops further from the sides (the dark past the gum must not
+ * show), and as near the south edge as ever: the gum is a thin strip there. And it looks a little
  * further ahead (north), so the city's skyline clears the top bar (2026-12-17).
  */
-export const STAGE_FOLLOW_SIDE_MARGIN_LANDSCAPE = 7.2;
+export const STAGE_FOLLOW_SIDE_MARGIN_LANDSCAPE = 9;
+export const STAGE_FOLLOW_SOUTH_MARGIN_LANDSCAPE = 7.2;
 export const STAGE_LOOK_AHEAD_LANDSCAPE = -3.0;
 /**
  * The player's zoom choices for a city stage, as the button shows them: 1x is the camera above; 2x is
@@ -427,11 +430,12 @@ export function stageCamera(
   zoom = 1
 ): CameraPose {
   // What the camera follows is clamped (see STAGE_FOLLOW_NORTH_MARGIN), so it never shows past the
-  // world's edge; zoomed in, it sees less, so it follows the ship that much nearer the edges.
+  // world's edge; zoomed in, it sees less, so it follows the ship that much nearer the edges (south and
+  // sideways the tooth's own edges, so the gum takes the same share of the picture).
   const z1 = stageZoomNearness(zoom);
-  const side = (portrait ? STAGE_FOLLOW_SIDE_MARGIN : STAGE_FOLLOW_SIDE_MARGIN_LANDSCAPE) / z1;
+  const side = STAGE_GUM_SIDE + ((portrait ? STAGE_FOLLOW_SIDE_MARGIN : STAGE_FOLLOW_SIDE_MARGIN_LANDSCAPE) - STAGE_GUM_SIDE) / z1;
   const north = STAGE_FOLLOW_NORTH_MARGIN / z1;
-  const south = STAGE_FOLLOW_SOUTH_MARGIN / z1;
+  const south = STAGE_GUM_SOUTH + ((portrait ? STAGE_FOLLOW_SOUTH_MARGIN : STAGE_FOLLOW_SOUTH_MARGIN_LANDSCAPE) - STAGE_GUM_SOUTH) / z1;
   const x = Math.min(Math.max(probeX, side), Math.max(side, stageWidth - side));
   const z = Math.min(Math.max(probeZ, north), Math.max(north, stageDepth - south));
   const ahead = portrait ? STAGE_LOOK_AHEAD : STAGE_LOOK_AHEAD_LANDSCAPE;

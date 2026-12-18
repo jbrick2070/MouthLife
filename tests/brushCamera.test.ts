@@ -514,14 +514,15 @@ describe('the other screens', () => {
     const [uy, uz] = away(upright);
     expect(Math.abs(Math.hypot(uy, uz) - 11.2)).toBeLessThan(0.01);
     expect((Math.atan2(uy, uz) * 180) / Math.PI).toBeCloseTo(35, 1);
-    // upright, the camera stops 10.4 from the north edge, 7.2 from the south edge and 3.2 from the sides
+    // upright, the camera stops 10.4 from the north edge, 9.6 from the south edge and 4.8 from the sides
     closeVec(stageCamera(10, 5.65, true).look, v(10, 0.6, 9.4));
-    closeVec(stageCamera(10, 26.35, true).look, v(10, 0.6, 23.8));
-    closeVec(stageCamera(2.65, 16, true).pos, v(3.2, 7.03, 24.18));
-    closeVec(stageCamera(61.35, 16, true).pos, v(60.8, 7.03, 24.18));
-    closeVec(stageCamera(30, 16, true, 32, 32).pos, v(28.8, 7.03, 24.18));
-    // sideways it stops 7.2 from the sides and the same distances north and south, looking 3 ahead
-    closeVec(stageCamera(3.65, 16, false).look, v(7.2, 0.6, 13));
+    closeVec(stageCamera(10, 26.35, true).look, v(10, 0.6, 21.4));
+    closeVec(stageCamera(2.65, 16, true).pos, v(4.8, 7.03, 24.18));
+    closeVec(stageCamera(61.35, 16, true).pos, v(59.2, 7.03, 24.18));
+    closeVec(stageCamera(30, 16, true, 32, 32).pos, v(27.2, 7.03, 24.18));
+    // sideways it stops 9 from the sides, 7.2 from the south edge and the same distance north, looking 3 ahead
+    closeVec(stageCamera(3.65, 16, false).look, v(9, 0.6, 13));
+    closeVec(stageCamera(10, 26.35, false).look, v(10, 0.6, 21.8));
     closeVec(stageCamera(10, 2, false).look, v(10, 0.6, 7.4));
     // the 2x choice comes 1.6 times as near: as near as 2x was before 1x came 20% nearer
     expect(stageZoomNearness(1)).toBe(1);
@@ -532,8 +533,9 @@ describe('the other screens', () => {
     closeVec(near.pos, v(10, 0.6 + (7.03 - 0.6) / 1.6, 16 - 1 / 1.6 + (8.18 + 1) / 1.6));
     const [ny, nz] = away(near);
     expect(Math.hypot(ny, nz)).toBeCloseTo(7.0, 1);
-    closeVec(stageCamera(10, 30, true, 64, 32, 2).look, v(10, 0.6, 32 - 7.2 / 1.6 - 1 / 1.6));
-    closeVec(stageCamera(1, 16, true, 64, 32, 2).look, v(2, 0.6, 16 - 1 / 1.6));
+    // closer, it stops the same share short of the tooth's own edges (4.5 of gum south, 2.5 at the sides)
+    closeVec(stageCamera(10, 30, true, 64, 32, 2).look, v(10, 0.6, 32 - 4.5 - 5.1 / 1.6 - 1 / 1.6));
+    closeVec(stageCamera(1, 16, true, 64, 32, 2).look, v(2.5 + 2.3 / 1.6, 0.6, 16 - 1 / 1.6));
     const sideways = stageCamera(10, 16, false);
     closeVec(sideways.pos, v(10, 6.12, 23.38));
     closeVec(sideways.look, v(10, 0.6, 13));
