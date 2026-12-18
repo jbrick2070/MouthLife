@@ -39,6 +39,8 @@ import {
 import { EnamelBiophysicsMaterial } from './EnamelBiophysicsMaterial';
 import { EntityBatchRenderer } from './EntityBatchRenderer';
 import { GlowPass } from './GlowPass';
+import { SpriteModels } from './models/spriteModels';
+import { warmObject } from './models/warm';
 import { NO_SUN_SHADOW, SunShadowPass } from './SunShadowPass';
 import { ContextLossWatchdog } from './contextLossWatchdog';
 import { PacerPropRig, type PacerVisualState } from './PacerPropRig';
@@ -180,6 +182,8 @@ export class SceneManager {
   /** The stage's city skyline; rebuilt with each cartridge. */
   private citySkyline: CitySkylineBackdrop | null = null;
   readonly entityBatch = new EntityBatchRenderer();
+  /** The 3D ship, germs, sugar crystals and colonies on their way in (`loadSpriteModels`). */
+  private spriteModels: Promise<void> | null = null;
 
   private companionArch!: CompanionArchBuild;
   private readonly glow = new GlowPass();
@@ -480,6 +484,20 @@ export class SceneManager {
   }
 
   /**
+   * Brings in the 3D ship, germs, sugar crystals and colonies while the game runs: fetched, decoded and warmed in the
+   * background, then drawn from the next frame on. Until then, and if a file fails, the built-up shapes are drawn.
+   * Not on the low quality level, which never draws them; asked again at each stage, in case the level went up.
+   */
+  private loadSpriteModels(): void {
+    if (this.spriteModels || !this.webglAvailable || this.graphicsState !== 'ready' || this.activeTier === 'low') return;
+    this.spriteModels = SpriteModels.load().then(async (models) => {
+      if (!models) return;
+      await warmObject(this.renderer, this.scene, this.camera, models.group);
+      this.entityBatch.setSpriteModels(models);
+    });
+  }
+
+  /**
    * Builds every shader the scene can show and draws each once, off screen, so a phone whose GPU
    * cannot run them fails here, before any screen appears, instead of drawing black. three
    * checks a program only on its first draw, so a compile alone would never notice.
@@ -615,6 +633,7 @@ export class SceneManager {
     this.citySkyline.group.userData[NO_SUN_SHADOW] = true;
     this.cartridgeStage.group.add(this.citySkyline.group);
     this.cartridgeStage.group.visible = SceneManager.showsStage(this.currentMode);
+    this.loadSpriteModels();
     this.scene.add(this.cartridgeStage.group);
     this.canvas.style.setProperty('--oral-sky', new THREE.Color(cartridge.palette.skyTopHex).getStyle());
     this.prewarmShaders();
