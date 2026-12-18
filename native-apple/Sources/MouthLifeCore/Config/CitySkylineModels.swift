@@ -76,6 +76,12 @@ public struct SkylineModelPlan: Equatable, Sendable {
     public let leanDeg: Double
     /// Whether the models hang in the sky (a station in orbit) instead of standing on the ground.
     public var floats: Bool = false
+    /// In the city's ending, whether the models' reflection in the water goes off at the emblem burst
+    /// instead of when the camera lifts off the mountain. For the cities whose burst is the biggest thing
+    /// on the screen (New Orleans' and Tokyo's emblems shatter into 80,000 to 100,000 triangles of shards
+    /// over the second and a half after 14 s), where the reflection's share would take the frame well past
+    /// the flat ending's own peak. The city has gone dim and soft behind the stage by then.
+    public var finaleReflectionEndsAtBurst: Bool = false
 }
 
 public enum CitySkylineModels {

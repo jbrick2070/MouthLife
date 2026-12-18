@@ -52,6 +52,7 @@ extension CitySkylineModels {
         ],
         replacedGroups: [1, 2, 3, 4, 5],
         backdropShift: SIMD3<Double>(0, -2.3, -7.4),
-        leanDeg: 0
+        leanDeg: 0,
+        finaleReflectionEndsAtBurst: true
     )
 }

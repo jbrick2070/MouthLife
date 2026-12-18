@@ -199,7 +199,7 @@ Pictures: `docs/models-captures/s4-ipad-toronto-ending-<wave|show|prize>-before.
 against `-after.jpg` (iPad Pro 13-inch simulator, portrait, Debug, the 5 s, 11 s and 19.5 s marks of the show;
 `before` is `--skyline=flat`, `after` the models). The same mechanism as Toronto's: `finaleHosts` is now all five
 cities, each ending stands that city's stage plan along the relief (`FinaleCityModels`), built before the show
-clock starts, with the same shader, tiers, handover (14.5 s), reflection off at 26 s and models off at 27 s. The
+clock starts, with the same shader, tiers, handover (14.5 s), reflection off at 26 s (New Orleans and Tokyo: at the 14 s burst) and models off at 27 s. The
 grand ending and the credits that follow a city's show (`.ending`, `.cityThenEnding`) are still the drawn reliefs,
 for all five cities: the credits reuse the cached relief, whose replaced drawing pieces would be missing once the
 models go off at 27 s, so switching them on is not free.
@@ -240,27 +240,40 @@ models go off at 27 s, so switching them on is not free.
   edge facing the viewer (`finaleStandsUp`: a quarter turn forward, lifted by half their depth, turned along the
   relief afterwards: `CityModelLibrary.transform(outerTurnDeg:)`) at 0.8 of their stage size, as the drawn panels
   were. The astronaut rides the drawing's sway group.
-- **Triangles** (SceneKit's statistics on an iPad, whole screen, Debug build, simulator; peak over holds at 1, 3, 5, 7, 9,
-  11, 14, 15, 17, 20, 23, 26 s, then 27.5 and 28.5; budget 120,000):
+- **Triangles** (SceneKit's statistics on an iPad, whole screen, Debug build, simulator, read off the screenshot's
+  statistics strip; holds at 1, 3, 5, 7, 9, 11, 13.5, 14, 14.5, 15, 15.5, 16, 16.5, 17, 20, 23, 26 s, then 27.5 and
+  28.5; budget 120,000). Peak for the moments that matter, flat ending against the models:
 
-  | City | Flat ending (1 s / 23 s) | With models, 1 to 7 s (HYDRA-1 and the full copies) | 9 to 14 s | 23 s | 26 s |
-  |---|---|---|---|---|---|
-  | Toronto (as before) | 48,000 / not taken | 115,000 | 100,000 | 111,000 | 99,000 |
-  | New Orleans | 43,600 / 78,400 | 113,000 | 100,000 to 102,000 | 114,000 | 94,000 |
-  | Tokyo | 46,800 / 80,800 | 108,000 | 92,000 | 115,000 | 97,000 |
-  | Accra | 51,700 / 89,200 | 82,000 | 70,000 | 98,000 | 99,000 |
-  | Orbit Aurora | 40,200 / 75,300 | 65,000 | 49,000 | 83,000 | 83,000 |
+  | City | Flat: 1 s / burst (15 s) / 23 s | Models: 1 to 7 s (HYDRA-1, full copies, reflection) | 9 to 13.5 s | Burst, 15 to 16.5 s | 23 s | 26 s |
+  |---|---|---|---|---|---|---|
+  | Toronto (as before) | 47,900 / 36,100 / 83,200 | 115,000 | 100,000 | 63,000 | 111,000 | 99,000 |
+  | New Orleans | 43,600 / 149,000 / 78,400 | 113,000 | 100,000 to 102,000 | 164,000 | 114,000 | 94,000 |
+  | Tokyo | 46,800 / 129,000 / 80,800 | 108,000 | 92,000 | 143,000 | 115,000 | 97,000 |
+  | Accra | 51,700 / not taken / 89,200 | 82,000 | 70,000 | 85,000 | 98,000 | 99,000 |
+  | Orbit Aurora | 40,200 / not taken / 75,300 | 65,000 | 49,000 | 58,000 | 83,000 | 83,000 |
 
-  Before the light-from-start list New Orleans measured 119,000 and Tokyo 121,000 in the first seconds. Every
-  city is now under the budget at every held moment; the highest are the 23 s frames (111,000 to 115,000), where the
-  light copies and their reflection stand under the mountain climb. Models and reflection together (full copies
-  while they stand, then light): Toronto 72,300 / about 30,000, New Orleans 75,800 / 42,300, Tokyo 67,100 / 39,700,
-  Accra 34,500 / 15,300, Aurora 26,000 / 5,300 (no reflection). The tests pin each city's share. The portal dive (27.5 s) is the
-  flat ending's own overshoot (145,000 in New Orleans and Tokyo, flat or with models, the same figure to the thousand:
-  the models are off by then): not this sprint's. Between the held
-  moments the peak was not swept; Reduce Motion (full copies until the show ends) and the medium tier were not measured.
+  Before the light-from-start list New Orleans measured 119,000 and Tokyo 121,000 in the first seconds.
+  **Two moments are over 120,000, and both are over it already in the flat ending**: the emblem burst, and the portal
+  dive. At 14 to 16.5 s the emblem shatters into shards that alone are 80,000 to 100,000 triangles in New Orleans
+  (the fleur-de-lis) and Tokyo (the clock), so the flat ending peaks at 149,000 and 129,000 there; Toronto's,
+  Accra's and Aurora's emblems are small. The models add their light copies (21,000 New Orleans, 20,000 Tokyo, less
+  what their drawn pieces took out) to that. The first measurement was 185,000 and 163,000; both cities' models now
+  drop their reflection at the burst (`SkylineModelPlan.finaleReflectionEndsAtBurst`; the water under the city is
+  dark and hazed by then, the 19.5 s pictures are unchanged to the eye), which gives 164,000 and 143,000: Tokyo is
+  under the portal dive's 145,000, New Orleans is 15,000 over its own flat burst and 19,000 over the dive, for
+  about a second and a half. What is left is the light copies (the riverboat's full copy is 5,000 of New Orleans'
+  21,000; its light copy is broken). Cutting New Orleans further means thinning the emblem's shards (a change to the
+  show, pinned by the finale tests) or hiding models for those 1.5 s: left for the owner. The portal dive (27.5 s)
+  is 145,000 in New Orleans and Tokyo, flat or with models, the same figure (the models are off by then): not
+  this sprint's. Models and reflection together (full copies while they stand, then light): Toronto 72,300 / about
+  30,000, New Orleans 75,800 / 42,300 (21,100 after the burst), Tokyo 67,100 / 39,700 (19,800), Accra 34,500 / 15,300,
+  Aurora 26,000 / 5,300 (no reflection). The tests pin each city's share. Every other held moment is under 120,000
+  (the highest are the 23 s frames, 111,000 to 115,000, where the light copies and their reflection stand under
+  the mountain climb). Reduce Motion hands over to the light copies at 13.5 s (before the burst), so its burst moment
+  costs the same as the normal ending's; not measured on a device. The medium tier stands light copies throughout
+  (the same 21,000 plus the same reflection until the burst), not measured.
 - **Still looks off, or not checked**: landscape and iPhone framing, a real device's frame time (the simulator ran at
-  60 fps), Reduce Motion in these four cities, the medium tier (only `--finale-copies=light` was looked at). After the
+  60 fps), Reduce Motion in these four cities (by construction no worse than the normal ending), the medium tier (only `--finale-copies=light` was looked at). After the
   handover the light copies of Tokyo's neon blocks and clock tower, New Orleans' townhouses and bridge look cracked
   where they get large (the same trade as Toronto's glass towers; keeping them full would add 14,000 to 20,000 and
   put the 23 s moment over budget). The flat pieces kept in the drawing still dwarf some models (Tokyo's music studio

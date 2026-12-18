@@ -49,8 +49,11 @@ enum FinaleCityModels {
     }
 
     /// When the reflection goes off: the camera is lifting off the mountain towards the portal (under
-    /// Reduce Motion it has cut to the portal), and the water's lower corners are all that shows of it.
-    static func reflectionGoneTime(reducedMotion: Bool) -> Double { CityFinale.portalOpen }
+    /// Reduce Motion it has cut to the portal), and the water's lower corners are all that shows of it. For a
+    /// plan with `finaleReflectionEndsAtBurst` it goes at the emblem burst, when the city has gone dim.
+    static func reflectionGoneTime(reducedMotion: Bool, atBurst: Bool = false) -> Double {
+        atBurst ? CityFinale.emblemBurst : CityFinale.portalOpen
+    }
 
     /// When the models go off altogether: only slivers of the city are left at the screen's lower corners.
     static func goneTime(reducedMotion: Bool) -> Double {
@@ -66,32 +69,28 @@ enum FinaleCityModels {
         private let light: SCNNode?
         private let upright: [SCNNode]
         private let reflected: [SCNNode]
+        private let reflectionAtBurst: Bool
         private var phase = -1
 
-        init(standing: SCNNode?, light: SCNNode?, upright: [SCNNode], reflected: [SCNNode]) {
+        init(standing: SCNNode?, light: SCNNode?, upright: [SCNNode], reflected: [SCNNode], reflectionAtBurst: Bool = false) {
             self.standing = standing
             self.light = light
             self.upright = upright
             self.reflected = reflected
+            self.reflectionAtBurst = reflectionAtBurst
         }
 
         func update(t: Double, reducedMotion: Bool) {
-            let next: Int
-            if t >= goneTime(reducedMotion: reducedMotion) {
-                next = 3
-            } else if t >= reflectionGoneTime(reducedMotion: reducedMotion) {
-                next = 2
-            } else if light != nil && t >= handoverTime(reducedMotion: reducedMotion) {
-                next = 1
-            } else {
-                next = 0
-            }
+            let gone = t >= goneTime(reducedMotion: reducedMotion)
+            let handedOver = light != nil && t >= handoverTime(reducedMotion: reducedMotion)
+            let noReflection = t >= reflectionGoneTime(reducedMotion: reducedMotion, atBurst: reflectionAtBurst)
+            let next = (gone ? 1 : 0) | (handedOver ? 2 : 0) | (noReflection ? 4 : 0)
             guard next != phase else { return }
             phase = next
-            standing?.isHidden = next == 3 || (light != nil && next >= 1)
-            light?.isHidden = next != 1 && next != 2
-            for node in upright { node.isHidden = next == 3 }
-            for node in reflected { node.isHidden = next >= 2 }
+            standing?.isHidden = gone || handedOver
+            light?.isHidden = gone || !handedOver
+            for node in upright { node.isHidden = gone }
+            for node in reflected { node.isHidden = gone || noReflection }
         }
     }
 
@@ -242,7 +241,8 @@ enum FinaleCityModels {
         guard standingNode != nil || !movers.isEmpty else { return nil }
         let showing = Showing(
             standing: standingNode, light: lightNode,
-            upright: movers.map(\.node), reflected: [reflectionNode].compactMap { $0 } + movers.map(\.mirror)
+            upright: movers.map(\.node), reflected: [reflectionNode].compactMap { $0 } + movers.map(\.mirror),
+            reflectionAtBurst: plan.finaleReflectionEndsAtBurst
         )
         return Built(
             standing: standingNode, standingLight: lightNode, showing: showing, standingReflection: reflectionNode,

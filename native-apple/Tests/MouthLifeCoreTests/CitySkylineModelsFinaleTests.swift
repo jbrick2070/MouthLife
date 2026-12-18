@@ -235,6 +235,16 @@ final class CitySkylineModelsFinaleTests: XCTestCase {
         XCTAssertGreaterThan(level.position.y - lowered.position.y, 1.0)
     }
 
+    /// The two cities whose emblem bursts into 80,000 to 100,000 triangles of shards (measured 2026-12-18:
+    /// New Orleans 149,000 and Tokyo 129,000 at 15 s with no models at all) drop the models' reflection at
+    /// the burst, so the models add only their light copies to that moment; the others keep it until the lift-off.
+    func testOnlyTheBigBurstCitiesDropTheReflectionAtTheBurst() throws {
+        for host in CitySkylineModels.finaleHosts.sorted() {
+            let plan = try XCTUnwrap(CitySkylineModels.finalePlan(forHost: host), host)
+            XCTAssertEqual(plan.finaleReflectionEndsAtBurst, host == "new_orleans" || host == "tokyo", host)
+        }
+    }
+
     /// The models whose light copy is used from the start are the ones named, and each really has a light copy.
     func testLightFromStartModelsBelongToTheirCitys() throws {
         var found = Set<String>()
