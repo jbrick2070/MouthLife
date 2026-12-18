@@ -1,0 +1,416 @@
+import { readFileSync } from 'node:fs';
+import * as THREE from 'three';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { skylineStepLevel } from '../src/config/citySkylineGeometry';
+import { cityArtForHost } from '../src/config/citySkylines';
+import { CitySkylineBackdrop } from '../src/engine/render/CitySkylineBackdrop';
+import { holdCityKit, loadCityKit, prefetchCityKit, releaseCityKit, type CityKit } from '../src/engine/render/models/cityKits';
+import { CITY_SKYLINE_MODELS, isPieceReplaced, skylineModelPlan, stageGroundingDrop } from '../src/engine/render/models/citySkylineModels';
+import { CityStageSkyline, stageCityModelsSteps, type CityStageHands } from '../src/engine/render/models/cityStage';
+import { runInSteps, runNow } from '../src/engine/render/models/inSteps';
+import { decodeKit, decodeMesh, decodeMeshSteps } from '../src/engine/render/models/modelFile';
+import type { StreetPropFiles } from '../src/engine/render/models/streetProps';
+import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
+
+const buffer = (path: string): ArrayBuffer => {
+  const b = readFileSync(path);
+  return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+};
+const kits = new Map<string, CityKit['models']>();
+function kitOf(city: string): CityKit {
+  if (!kits.has(city)) kits.set(city, decodeKit(buffer(`src/quest/assets/ride/${city}.mlk`), city));
+  return { city, models: kits.get(city)!, picture: new THREE.Texture() };
+}
+const prop = (name: string) => decodeMesh(new Uint8Array(buffer(`src/quest/assets/props/${name}.mlp`)), name);
+const lampFiles = (): StreetPropFiles => ({ lamp: prop('kerb_lamp'), bulb: prop('kerb_lamp_bulb'), landmark: null });
+
+const TORONTO = PLAYABLE_CARTRIDGES.world_1;
+const progress = (ratio: number, sealed = false) => ({
+  grid: { getDistrictCleanRatio: () => ratio },
+  sealedDistricts: [sealed, sealed, sealed, sealed],
+});
+
+/** Hands whose loads finish when the test says so. */
+function slowHands() {
+  const log = { kits: [] as string[], landmarks: [] as boolean[], readied: 0 };
+  const waiting: Array<() => void> = [];
+  const later = <T>(value: () => T): Promise<T> => new Promise((resolve) => waiting.push(() => resolve(value())));
+  const hands: CityStageHands = {
+    loadKit: (city) => (log.kits.push(city), later(() => kitOf(city))),
+    loadProps: (_host, landmarks) => (log.landmarks.push(landmarks), later(lampFiles)),
+    ready: () => (log.readied++, Promise.resolve()),
+    nextFrame: () => Promise.resolve(),
+  };
+  return { hands, log, finishLoads: () => waiting.splice(0).forEach((go) => go()) };
+}
+const settle = async (until: () => boolean): Promise<void> => {
+  for (let i = 0; i < 2000 && !until(); i++) await new Promise((r) => setTimeout(r, 0));
+};
+/** Long enough for a build that should not happen to have happened. */
+const quiet = async (): Promise<void> => {
+  for (let i = 0; i < 60; i++) await new Promise((r) => setTimeout(r, 1));
+};
+const drawn = (sky: CityStageSkyline): number => {
+  let triangles = 0;
+  sky.drawing.group.traverseVisible((o) => {
+    const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+    if (g) triangles += Math.min(g.getAttribute('position').count, g.drawRange.count) / 3;
+  });
+  return triangles;
+};
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("the stage's city", () => {
+  it('draws at once, and the models take the place of the drawn pieces when they are ready', async () => {
+    const { hands, log, finishLoads } = slowHands();
+    const sky = new CityStageSkyline(TORONTO, 'ultra', hands);
+    const before = drawn(sky);
+    expect(sky.standing).toBe(false);
+    expect(before).toBeGreaterThan(0);
+    finishLoads();
+    await settle(() => sky.standing);
+    expect(sky.standing).toBe(true);
+    expect(log).toEqual({ kits: ['toronto'], landmarks: [true], readied: 1 });
+    expect(sky.group.children.map((c) => c.name)).toEqual(['CitySkyline', 'CityModels', 'StreetProps']);
+
+    const plan = skylineModelPlan('toronto')!;
+    const art = cityArtForHost('toronto')!;
+    const left = art.skyline.filter((p) => !isPieceReplaced(p, plan)).reduce((n, p) => n + p.tris.length / 6, 0);
+    expect(drawn(sky)).toBe(left); // and the flat roadside pieces are gone too
+    expect(drawn(sky)).toBeLessThan(before);
+    sky.dispose();
+  });
+
+  it('a stage left, restarted or changed for another city never gets a late city', async () => {
+    const first = slowHands();
+    const old = new CityStageSkyline(TORONTO, 'medium', first.hands);
+    const oldGroup = old.group;
+    old.dispose();
+    const second = slowHands();
+    const sky = new CityStageSkyline(PLAYABLE_CARTRIDGES.world_3, 'medium', second.hands);
+    second.finishLoads();
+    await settle(() => sky.standing);
+    first.finishLoads(); // the old city arrives last
+    await quiet();
+    expect(old.standing).toBe(false);
+    expect(oldGroup.children).toHaveLength(0);
+    expect(first.log.readied).toBe(0);
+    expect(sky.standing).toBe(true);
+    expect(second.log.kits).toEqual(['tokyo']);
+    sky.dispose();
+  });
+
+  it('a stage left while its models are being sent to the GPU frees them', async () => {
+    const { hands, finishLoads } = slowHands();
+    let letReady = (): void => undefined;
+    let made: THREE.Object3D | null = null;
+    hands.ready = (object) => ((made = object), new Promise((resolve) => (letReady = resolve)));
+    const sky = new CityStageSkyline(TORONTO, 'medium', hands);
+    finishLoads();
+    await settle(() => made !== null);
+    let freed = 0;
+    let geometries = 0;
+    made!.traverse((o) => {
+      const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+      if (g) geometries++;
+      g?.addEventListener('dispose', () => freed++);
+    });
+    expect(geometries).toBeGreaterThan(3);
+    sky.dispose();
+    letReady();
+    await settle(() => freed === geometries);
+    expect(freed).toBe(geometries);
+    expect(sky.standing).toBe(false);
+  });
+
+  it('the drawing stays when the files fail, and each half does without the other', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    for (const [kit, props] of [[false, false], [true, false], [false, true]] as const) {
+      const { hands, log } = slowHands();
+      hands.loadKit = (city) => (kit ? Promise.resolve(kitOf(city)) : Promise.resolve(null));
+      hands.loadProps = () => (props ? Promise.resolve(lampFiles()) : Promise.reject(new Error('no file')));
+      const sky = new CityStageSkyline(TORONTO, 'medium', hands);
+      const before = drawn(sky);
+      if (kit || props) await settle(() => sky.standing);
+      else await quiet();
+      expect(sky.standing).toBe(kit || props);
+      expect(sky.group.children.map((c) => c.name)).toEqual([
+        'CitySkyline', ...(kit ? ['CityModels'] : []), ...(props ? ['StreetProps'] : []),
+      ]);
+      expect(log.readied).toBe(kit || props ? 1 : 0);
+      if (!kit && !props) expect(drawn(sky)).toBe(before);
+      sky.dispose();
+    }
+  });
+
+  it('a build that throws leaves the drawing as it was', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { hands, finishLoads } = slowHands();
+    hands.ready = () => Promise.reject(new Error('the context went'));
+    const sky = new CityStageSkyline(TORONTO, 'medium', hands);
+    const before = drawn(sky);
+    finishLoads();
+    await settle(() => vi.mocked(console.warn).mock.calls.length > 0);
+    expect(sky.standing).toBe(false);
+    expect(drawn(sky)).toBe(before);
+    sky.dispose();
+  });
+
+  it('the low tier keeps the drawing; a rise of the quality in play still brings the models', async () => {
+    const { hands, log, finishLoads } = slowHands();
+    const sky = new CityStageSkyline(TORONTO, 'low', hands);
+    await quiet();
+    expect(log.kits).toEqual([]);
+    sky.setTier('medium');
+    sky.setTier('ultra'); // the quality moves on while the files load: the same load carries on
+    expect(log).toMatchObject({ kits: ['toronto'], landmarks: [false] });
+    finishLoads();
+    await settle(() => sky.standing);
+    expect(sky.standing).toBe(true);
+    sky.setTier('low'); // once they stand they stay, as in the app
+    expect(sky.standing).toBe(true);
+    sky.dispose();
+  });
+
+  it('a fall to the low tier while the files load keeps the drawing, and a later rise starts again', async () => {
+    const { hands, log, finishLoads } = slowHands();
+    const sky = new CityStageSkyline(TORONTO, 'medium', hands);
+    sky.setTier('low');
+    finishLoads();
+    await quiet();
+    expect(sky.standing).toBe(false);
+    sky.setTier('medium');
+    expect(log.kits).toEqual(['toronto', 'toronto']);
+    finishLoads();
+    await settle(() => sky.standing);
+    expect(sky.standing).toBe(true);
+    sky.dispose();
+  });
+
+  it('the windows come in as lit as the drawing has them, and wake district by district', async () => {
+    const { hands, finishLoads } = slowHands();
+    const sky = new CityStageSkyline(TORONTO, 'medium', hands);
+    // the first district cleaned to a half, the second sealed, the third untouched, before the models are in
+    const half = {
+      grid: { getDistrictCleanRatio: (d: number) => [0.5, 1, 0][d] },
+      sealedDistricts: [false, true, false],
+    };
+    for (let i = 0; i < 200; i++) sky.update(1 / 60, i / 60, half, true);
+    finishLoads();
+    await settle(() => sky.standing);
+    const steps: number[][] = [];
+    sky.group.children[1].traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.ShaderMaterial | undefined;
+      if (m) steps.push((m.uniforms.uWindowSteps.value as THREE.Vector4).toArray());
+    });
+    const want = [
+      [0, 1, 2, 3].map((s) => skylineStepLevel(0.5, false, s)),
+      [1, 1, 1, 1],
+      [0, 1, 2, 3].map((s) => skylineStepLevel(0, false, s)),
+    ];
+    for (const w of want) {
+      expect(steps.some((s) => s.every((v, i) => Math.abs(v - w[i]) < 1e-3)), String(w)).toBe(true);
+    }
+    sky.dispose();
+  });
+
+  it('models that move rest under Reduce Motion and keep to their place otherwise', async () => {
+    const { hands, finishLoads } = slowHands();
+    const sky = new CityStageSkyline(PLAYABLE_CARTRIDGES.world_4, 'medium', hands);
+    finishLoads();
+    await settle(() => sky.standing);
+    const nodes = sky.group.children[1].children.filter((c) => (c as THREE.Mesh).isMesh !== true);
+    expect(nodes).toHaveLength(4); // three palms and the canoe
+    const pose = () => nodes.map((n) => [...n.position.toArray(), n.quaternion.angleTo(new THREE.Quaternion())]);
+    sky.update(1 / 60, 0.8, progress(0), true);
+    const rest = pose();
+    for (const p of rest) expect(p[3]).toBe(0);
+    sky.update(1 / 60, 1.7, progress(0), true);
+    expect(pose()).toEqual(rest);
+    sky.update(1 / 60, 0.8, progress(0), false);
+    const moved = pose();
+    expect(moved).not.toEqual(rest);
+    for (const [i, p] of moved.entries()) expect(p.slice(1, 3)).toEqual(rest[i].slice(1, 3));
+    sky.dispose();
+  });
+
+  it('Pulp Rescue stands Toronto, centred on its shorter stage', async () => {
+    const { hands, log, finishLoads } = slowHands();
+    const sky = new CityStageSkyline(PLAYABLE_CARTRIDGES.pulp_rescue, 'medium', hands);
+    finishLoads();
+    await settle(() => sky.standing);
+    expect(log.kits).toEqual(['toronto']);
+    const tram = sky.group.children[1].children.find((c) => Math.abs(c.position.x - (11.3 - 16)) < 1e-6);
+    expect(tram).toBeDefined();
+    sky.dispose();
+  });
+});
+
+describe("a city's models on the stage", () => {
+  for (const [host, plan] of Object.entries(CITY_SKYLINE_MODELS)) {
+    it(`${host}: one mesh for each district, light copies on medium and full ones on ultra`, () => {
+      const cartridge = Object.values(PLAYABLE_CARTRIDGES).find((c) => c.hostId === host)!;
+      const steps = cartridge.districts.map(() => new THREE.Vector4());
+      const kit = kitOf(host);
+      for (const full of [false, true]) {
+        const built = runNow(stageCityModelsSteps(cartridge, plan, cityArtForHost(host)!, kit, full, steps));
+        const movers = plan.placements.filter((p) => p.group).length;
+        expect(built.movers).toHaveLength(movers);
+        expect(built.group.children.length).toBeLessThanOrEqual(cartridge.districts.length + movers);
+        let triangles = 0;
+        built.group.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          triangles += mesh.geometry.index!.count / 3;
+          expect(mesh.geometry.boundingSphere, 'known before the first draw').not.toBeNull();
+          const box = new THREE.Box3().setFromBufferAttribute(mesh.geometry.getAttribute('position') as THREE.BufferAttribute);
+          expect(mesh.geometry.boundingBox!.containsBox(box.expandByScalar(-1e-3))).toBe(true);
+        });
+        const want = plan.placements.reduce((n, p) => {
+          const m = kit.models.get(p.model)!;
+          return n + (full || p.fullCopyOnly ? m.near : m.far).indices.length / 3;
+        }, 0);
+        expect(triangles).toBe(want);
+        built.dispose();
+        expect(built.group.children).toHaveLength(0);
+      }
+    });
+  }
+
+  it("a light copy's piers are lowered to the ground", () => {
+    const far = kitOf('new_orleans').models.get('no_bridge')!.far;
+    expect(stageGroundingDrop(far.min[1], 5.8)).toBeGreaterThan(0.5);
+  });
+});
+
+describe('the drawing', () => {
+  it('is the same with and without room for models, until they stand', () => {
+    for (const cartridge of Object.values(PLAYABLE_CARTRIDGES)) {
+      const plan = skylineModelPlan(cartridge.hostId)!;
+      const plain = new CitySkylineBackdrop(cartridge);
+      const roomy = new CitySkylineBackdrop(cartridge, { replaces: (p) => isPieceReplaced(p, plan), shift: plan.backdropShift });
+      const corners = (sky: CitySkylineBackdrop): string[][] => {
+        const out: string[][] = [];
+        sky.group.traverse((o) => {
+          const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+          if (!g) return;
+          const p = g.getAttribute('position').array;
+          const c = g.getAttribute('color').array;
+          const triangles: string[] = [];
+          for (let i = 0; i < p.length; i += 9) triangles.push([...p.slice(i, i + 9), ...c.slice(i, i + 9)].join());
+          out.push(triangles.sort());
+        });
+        return out;
+      };
+      expect(corners(roomy)).toEqual(corners(plain));
+    }
+  });
+
+  it('moves what is left behind the models', () => {
+    const plan = skylineModelPlan('toronto')!;
+    const sky = new CitySkylineBackdrop(TORONTO, { replaces: (p) => isPieceReplaced(p, plan), shift: plan.backdropShift });
+    const sky0 = sky.group.children[1] as THREE.Mesh; // the first district's sky
+    const before = [...(sky0.geometry.getAttribute('position').array as Float32Array)];
+    sky.makeRoom(true, true);
+    const after = [...(sky0.geometry.getAttribute('position').array as Float32Array)];
+    after.forEach((v, i) => expect(v - before[i]).toBeCloseTo(plan.backdropShift[i % 3], 4));
+    sky.dispose();
+  });
+});
+
+describe('work in small steps', () => {
+  it('gives the same mesh, and stops when it is no longer wanted', async () => {
+    const bytes = new Uint8Array(buffer('src/quest/assets/props/tokyo_vending.mlp'));
+    const whole = decodeMesh(bytes);
+    expect(await runInSteps(decodeMeshSteps(bytes))).toEqual(whole);
+    let frames = 0;
+    let closed = false;
+    function* job(): Generator<void, number> {
+      try {
+        for (;;) yield;
+      } finally {
+        closed = true;
+      }
+    }
+    const answer = await runInSteps(job(), () => ++frames < 3);
+    expect(answer).toBeNull();
+    expect(closed).toBe(true);
+  });
+});
+
+describe('the city files', () => {
+  /** The files from disk, as the running game would fetch them; counts the pictures let go. */
+  function fromDisk(broken: string[] = []) {
+    const asked: string[] = [];
+    const closed: string[] = [];
+    vi.stubGlobal('fetch', (url: string) => {
+      asked.push(url);
+      const path = url.replace(/^\//, '').replace(/\?.*$/, '');
+      const ok = !broken.some((b) => path.includes(b));
+      return Promise.resolve({ ok, status: ok ? 200 : 404, arrayBuffer: () => Promise.resolve(buffer(path)) });
+    });
+    vi.stubGlobal('createImageBitmap', () => {
+      const name = asked.filter((u) => u.includes('.webp')).at(-1)!;
+      return Promise.resolve({ width: 4, height: 4, close: () => closed.push(name.match(/(\w+)\.webp/)![1]) });
+    });
+    return { asked, closed };
+  }
+  afterEach(async () => {
+    releaseCityKit();
+    await quiet();
+    vi.unstubAllGlobals();
+  });
+
+  it("a city on screen keeps its picture when another one is asked for, until it is gone", async () => {
+    const { closed } = fromDisk();
+    const toronto = (await loadCityKit('toronto'))!;
+    expect(toronto.models.has('cn_tower')).toBe(true);
+    expect(await loadCityKit('toronto')).toBe(toronto);
+    const gone = holdCityKit(toronto);
+    const tokyo = await loadCityKit('tokyo');
+    expect(tokyo!.models.has('tk_tower')).toBe(true);
+    await quiet();
+    expect(closed).toEqual([]);
+    gone();
+    gone();
+    expect(closed).toEqual(['toronto']);
+    releaseCityKit();
+    await quiet();
+    expect(closed).toEqual(['toronto', 'tokyo']);
+  });
+
+  it('a city no longer wanted while it loads is dropped, picture and all', async () => {
+    const { closed } = fromDisk();
+    const coming = loadCityKit('toronto');
+    releaseCityKit();
+    expect(await coming).toBeNull();
+    await quiet();
+    expect(closed).toEqual(['toronto']);
+  });
+
+  it('a file that fails gives nothing, keeps nothing, and is tried again next time', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { closed } = fromDisk(['toronto.mlk']);
+    expect(await loadCityKit('toronto')).toBeNull();
+    expect(warn).toHaveBeenCalled();
+    await quiet();
+    expect(closed).toEqual(['toronto']);
+    vi.unstubAllGlobals();
+    fromDisk();
+    expect(await loadCityKit('toronto')).not.toBeNull();
+  });
+
+  it('fetching ahead reads nothing and lets nothing go', async () => {
+    const { asked, closed } = fromDisk();
+    const toronto = await loadCityKit('toronto');
+    prefetchCityKit('tokyo');
+    prefetchCityKit('toronto');
+    prefetchCityKit('nowhere');
+    await quiet();
+    expect(asked.filter((u) => u.includes('tokyo'))).toHaveLength(2);
+    expect(asked.filter((u) => u.includes('toronto'))).toHaveLength(2);
+    expect(closed).toEqual([]);
+    expect(await loadCityKit('toronto')).toBe(toronto);
+  });
+});
