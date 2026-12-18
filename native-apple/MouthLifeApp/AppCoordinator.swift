@@ -1102,6 +1102,7 @@ public final class AppCoordinator {
                 // the finale stands still at this moment of its timeline (for screenshots)
                 FinaleClock.testHoldAt = max(0, seconds)
             }
+            if args.contains("--finale-stats") { FinaleClock.testShowsStatistics = true }
             if let arg = args.first(where: { $0.hasPrefix("--sealed=") }) {
                 CitySkylineBuilder.testSealDistrict = Int(arg.dropFirst("--sealed=".count))
             }

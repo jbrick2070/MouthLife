@@ -259,6 +259,10 @@ final class FinaleClock {
     /// timeline, with no song and no notes, so a screenshot shows exactly that moment.
     @MainActor static var testHoldAt: Double?
 
+    /// Test builds only (`--finale-stats`): SceneKit's own readout of frame rate, draw calls and triangles
+    /// over the show.
+    @MainActor static var testShowsStatistics = false
+
     /// The show starts now: its clock, and its song (the city's, or the ending's).
     func begin() {
         let now = Date()

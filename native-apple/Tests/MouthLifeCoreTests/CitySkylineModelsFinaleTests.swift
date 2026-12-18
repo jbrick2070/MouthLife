@@ -88,20 +88,21 @@ final class CitySkylineModelsFinaleTests: XCTestCase {
 
     /// A city ending draws under 120,000 triangles at any moment (docs/apple-models-plan.md). Measured on
     /// an iPad (SceneKit's statistics, Debug build, 2026-12-18): 115,000 at the most while the full
-    /// copies stand (the show, to 14.5 s), 101,000 at the most after the light copies take over, the
+    /// copies stand (the show, to 14.5 s), 105,000 at the most after the light copies take over, the
     /// mountain included (the models go off at 27 s; the portal dive's own 140,000 has none in it).
     /// This guards the models' share of that: they must not grow.
     func testTheModelsStayInTheirShareOfTheEndingsTriangleBudget() throws {
         let plan = try XCTUnwrap(CitySkylineModels.finalePlan(forHost: "toronto"))
         let kit = try kit(plan.kit)
-        var full = 0, light = 0
+        var full = 0, handed = 0, light = 0
         for p in plan.placements {
             let model = try XCTUnwrap(kit.models[p.model], p.model)
             full += model.near.triangleCount
             light += model.far.triangleCount
+            handed += CitySkylineModels.finaleKeepsFullCopy.contains(p.model) ? model.near.triangleCount : model.far.triangleCount
         }
         // the reflection is always in light copies
         XCTAssertLessThan(full + light, 75_000, "the models and their reflection while the full copies stand")
-        XCTAssertLessThan(light + light, 32_000, "the models and their reflection once the light copies stand")
+        XCTAssertLessThan(handed + light, 36_000, "the models and their reflection once the light copies stand")
     }
 }

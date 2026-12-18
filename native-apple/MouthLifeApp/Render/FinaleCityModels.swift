@@ -106,13 +106,17 @@ enum FinaleCityModels {
         let full = usesFullCopies(tier)
         var standing: [CityModelLibrary.Instance] = []
         var reflected: [CityModelLibrary.Instance] = []
+        var handedOver: [CityModelLibrary.Instance] = []
         var movers: [Mover] = []
         var shown = 0
         var mirrored = 0
         var light = 0
         let lean = Float(plan.leanDeg)
 
-        func make(_ p: SkylineModelPlacement) -> (stand: CitySkylineModels.FinaleStand, near: CityModelLibrary.Instance, far: CityModelLibrary.Instance, shown: Int)? {
+        func make(_ p: SkylineModelPlacement) -> (
+            stand: CitySkylineModels.FinaleStand, near: CityModelLibrary.Instance, far: CityModelLibrary.Instance,
+            handedOver: CityModelLibrary.Instance, shown: Int
+        )? {
             guard let model = library.kit.models[p.model] else { return nil }
             let copy = full || p.fullCopyOnly ? model.near : model.far
             let stand = CitySkylineModels.finaleStand(p, width: Double(copy.size.x), depth: Double(copy.size.z))
@@ -123,7 +127,11 @@ enum FinaleCityModels {
                     transform: CityModelLibrary.transform(position: position, size: Float(stand.size), turnDeg: Float(stand.turnDeg), leanDeg: lean)
                 )
             }
-            return (stand, instance(copy, position: at), instance(model.far, position: at), copy.triangleCount)
+            // a model whose light copy is broken (`fullCopyOnly`) never uses it, in the water too; one whose
+            // light copy goes lumpy keeps its full copy after the handover
+            let lightCopy = p.fullCopyOnly ? model.near : model.far
+            let handed = p.fullCopyOnly || CitySkylineModels.finaleKeepsFullCopy.contains(p.model) ? model.near : model.far
+            return (stand, instance(copy, position: at), instance(lightCopy, position: at), instance(handed, position: at), copy.triangleCount)
         }
 
         var moving: [(placement: SkylineModelPlacement, stand: CitySkylineModels.FinaleStand)] = []
@@ -135,8 +143,9 @@ enum FinaleCityModels {
             }
             standing.append(made.near)
             reflected.append(made.far)
+            handedOver.append(made.handedOver)
             shown += made.shown
-            light += made.far.mesh.triangleCount
+            light += made.handedOver.mesh.triangleCount
             mirrored += made.far.mesh.triangleCount
         }
 
@@ -152,8 +161,8 @@ enum FinaleCityModels {
             node.castsShadow = false
             standingNode = node
         }
-        if full, let geometry = CityModelLibrary.mergedGeometry(reflected) {
-            // the light copies the reflection draws, standing in the air, for after the handover
+        if full, let geometry = CityModelLibrary.mergedGeometry(handedOver) {
+            // the light copies (the full ones for the few that need them), standing in the air, for after the handover
             geometry.materials = [main]
             let node = SCNNode(geometry: geometry)
             node.name = "finale_models_light"
@@ -186,7 +195,8 @@ enum FinaleCityModels {
             }
             let material = library.finaleMaterial(mirror: false, haze: haze)
             let moverTwin = library.finaleMaterial(mirror: true, haze: haze)
-            guard let shownBody = body(copy, material: material), let reflectedBody = body(model.far, material: moverTwin) else { continue }
+            let lightCopy = p.fullCopyOnly ? model.near : model.far
+            guard let shownBody = body(copy, material: material), let reflectedBody = body(lightCopy, material: moverTwin) else { continue }
             let node = SCNNode()
             node.name = "finale_model_moving_\(p.group)"
             node.simdPosition = at
@@ -202,7 +212,7 @@ enum FinaleCityModels {
             ))
             shown += copy.triangleCount
             light += copy.triangleCount
-            mirrored += model.far.triangleCount
+            mirrored += lightCopy.triangleCount
         }
         guard standingNode != nil || !movers.isEmpty else { return nil }
         let showing = Showing(

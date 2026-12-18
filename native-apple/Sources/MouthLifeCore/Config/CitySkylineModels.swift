@@ -131,6 +131,10 @@ public enum CitySkylineModels {
     public static let finaleSizeScale: Double = 1.0
     public static let finaleModelScale: [String: Double] = ["cn_tower": 1.3, "bank_tower": 1.2]
 
+    /// Models that keep their full copy on the top tier after the show hands over to light copies: the
+    /// stadium's light copy goes lumpy once it is large on screen (the stage cameras, Reduce Motion).
+    public static let finaleKeepsFullCopy: Set<String> = ["stadium"]
+
     /// A model's back stands this far in front of the relief line (the drawing's front face).
     public static let finaleRearGap: Double = 0.1
     /// The foot sits this far below the waterline, so it never shows a gap above its reflection.

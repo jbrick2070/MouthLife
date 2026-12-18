@@ -2721,8 +2721,7 @@ struct FinaleSceneView: UIViewRepresentable {
         view.antialiasingMode = UIDevice.current.userInterfaceIdiom == .phone ? .multisampling2X : .multisampling4X
         view.backgroundColor = .black
         view.isUserInteractionEnabled = false
-        // Test builds only (`--finale-stats`): SceneKit's own readout of draw calls and triangles.
-        view.showsStatistics = AppDiagnostics.isTestBuild && ProcessInfo.processInfo.arguments.contains("--finale-stats")
+        view.showsStatistics = FinaleClock.testShowsStatistics
     }
 }
 #elseif canImport(AppKit)
