@@ -455,7 +455,8 @@ iPad Pro 13-inch (M5), portrait and landscape; iPhone 17 Pro, portrait and lands
   show the palms, canoe, lamps and the other movers in the same places. Triangles, iPad landscape (K; 7 to 13.4 s /
   13.6 s / 16 s / 23 s / 26.1 s): Toronto 99.7 / 62.2 / 67.1 / 112 / 72.6, New Orleans 97 / 42.2 / 164 / 93 / 72.6,
   Tokyo 92.2 / 44.8 / 145 / 95.1 / 72.6, Accra 66.7 / 49.9 / 89.9 / 98.7 / 72.6, Orbit Aurora 48.9 / 31.4 / 61 / 82.6 /
-  72.6. The portrait iPad and both iPhone orientations read the same to within about 3 per cent. Nothing is worse
+  72.6. The portrait iPad and both iPhone orientations read within a few thousand of these for Toronto, New Orleans, Tokyo
+  and Aurora; Accra reads lower in portrait (see below). Nothing is worse
   than the normal ending; the only readings over 120,000 are the 16 s burst of New Orleans and Tokyo, the same
   figures as the normal ending's (section 4, S4).
 - **Reduce Motion, stages**: two shots 6 s apart of every city's skyline are identical in the skyline's rows (the
@@ -465,8 +466,10 @@ iPad Pro 13-inch (M5), portrait and landscape; iPhone 17 Pro, portrait and lands
   `qa-iphone-portrait-endings`, `qa-iphone-landscape-endings`): the triangle counts match section 4's table (iPad
   landscape holds at 1 / 5 / 11 / 15.5 / 23 / 26 s: Toronto 116 / 113 / 99.7 / 66.7 / 114 / 98.9, New Orleans 113 / 113 /
   103 / 164 / 93 / 94, Tokyo 108 / 108 / 92 / 143 / 95 / 97, Accra 83 / 74 / 72 / 93 / 105 / 101, Aurora 65 / 65 / 49 /
-  59 / 83 / 83). Accra runs 2 to 7 thousand above the portrait figures at 15.5 s and 23 s (97.7 and 107 on the iPhone
-  in landscape), still under 120,000. The iPhone in portrait sees less and is lower.
+  59 / 83 / 83). Accra is the one city that differs with the orientation: in landscape it reads 7 to 15 thousand above portrait at
+  15.5 s and 23 s (iPad landscape 93 and 105, iPhone landscape 98 and 107, against 85 and 98 on the iPad in portrait and
+  83 and 95 on the iPhone), and about 15 per cent above it under Reduce Motion at 13.6 s (50 and 51 against 45 and 43); all
+  under 120,000.
 - **Stages** (`qa-ipad-landscape-stages`, `qa-ipad-portrait-spawn-pulp-rescue`, `qa-iphone-portrait-stages`,
   `qa-iphone-landscape-stages`, spawn and Pulp Rescue sheets, the iPhone at zoom 2): no model or prop covers the
   play field or the ship at the spawn, the ship stands clear of the joystick and the SCAN, 0% and FLOSS buttons
@@ -477,7 +480,8 @@ iPad Pro 13-inch (M5), portrait and landscape; iPhone 17 Pro, portrait and lands
 - **Medium tier** (iPad landscape and portrait stages and endings, iPhone landscape spot checks): triangles
   (iPad landscape, holds at 1 / 5 / 11 / 15.5 / 23 s, K): Toronto 72 / 71 / 56 / 61 / 108, New Orleans 80 / 79 / 70 /
   164 / 93, Tokyo 81 / 81 / 65 / 143 / 95, Accra 64 / 60 / 54 / 90 / 102, Aurora 44 / 44 / 28 / 56 / 80. The burst moment
-  is the same as the ultra tier's (the emblem's shards dominate). The medium stage stands far copies and lamps only.
+  is the same as the ultra tier's (the emblem's shards dominate). The medium stage stands far copies and lamps only. The ending's light copies were already lowered to touch the
+  water by their own lowest point (`finaleStand(lowestShare:)`), so the stage's floating bridge has no counterpart there.
   The low tier draws no models (iPhone landscape: New Orleans 43.6K and 33.9K at 5 s and 11 s).
 
 **Fixed** (both tested; every pinned figure is unchanged: show timing, finale checksums, the Starlight Sparkle, the
