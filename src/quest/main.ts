@@ -39,11 +39,12 @@ import {
   type SpeedPref,
   type TurnMode,
 } from './comfortPrefs';
-import { QuestHaptics, type HapticPadLike } from './haptics';
-import { aimOnBoard, headInCartridge, headRightInCartridge, rayInCartridge, worldRightOf } from './input/aim';
+import { QuestHaptics } from './haptics';
+import { headRightInCartridge, worldRightOf } from './input/aim';
 import { KeyboardControls } from './input/keyboard';
 import { CAB_SPEED_MPS, driveMagnitude, type SpeedTier } from './input/mapping';
-import { buttonDown, XR_BUTTON, type HeldControl, type PadLike, type View } from './input/QuestInput';
+import { buttonDown, XR_BUTTON, type HeldControl, type View } from './input/QuestInput';
+import { InputRouter, type RoutedInput, type UiRay } from './input/router';
 import { buildMadeWorld, TABLE } from './madeWorld';
 import { DashPanel } from './panel/DashPanel';
 import { glyphMetrics, type GlyphMetrics } from './panel/dashGlyphs';
@@ -120,7 +121,6 @@ import {
   GRAPHICS_PAUSED,
   hasUsableController,
   idleStatus,
-  isUsableController,
   referenceSpaceFor,
   sessionInit,
   type QuestMode,
@@ -1693,6 +1693,7 @@ function onSessionEnd(ended?: XRSession): void {
     testFrameTimer.endXrRun();
     testTimerPage?.refresh(performance.now(), false, testTimerQueryOn, true);
   }
+  inputRouter.resetSession();
   syncPause();
   clock.restart();
   rigHeight = 0;
@@ -2042,17 +2043,28 @@ let lastTimeMs: number | null = null;
 const counts = { preview: 0, xr: 0, xrTris: 0 };
 
 interface Controllers {
-  left: PadLike | null;
-  right: PadLike | null;
+  routed: RoutedInput;
   head: Vec3 | null;
   /** Viewer's right axis in cartridge units (for head-relative spatial germ cues). */
   headRight: Vec3 | null;
   aim: { x: number; z: number } | null;
-  /** The right controller's ray in cartridge units (the cab's aim), or null. */
-  ray: AimRay | null;
+  /** The tool hand's ray in cartridge units (the cab's floss aim), or null. */
+  toolRay: AimRay | null;
   /** The head in the reference space (metres) and its yaw: the cab's seat calibration and lean. */
   viewer: CabCalibration | null;
 }
+
+const inputRouter = new InputRouter();
+const headCartridgeScratch: Vec3 = { x: 0, y: 0, z: 0 };
+const boardAimScratch = { x: 0, z: 0 };
+const controllersScratch: Controllers = {
+  routed: inputRouter.clear(),
+  head: null,
+  headRight: null,
+  aim: null,
+  toolRay: null,
+  viewer: null,
+};
 
 interface ViewerSample {
   pose: XRViewerPose;
@@ -2086,31 +2098,68 @@ function syncCabRigForCalib(city: MountedCity): void {
   rig.updateMatrixWorld(true);
 }
 
-/** The handed controllers' gamepads and the right one's aim this frame (a session only, after rig calibration). */
+function clearControllers(viewer: ViewerSample | null): Controllers {
+  controllersScratch.routed = inputRouter.clear();
+  controllersScratch.head = null;
+  controllersScratch.headRight = null;
+  controllersScratch.aim = null;
+  controllersScratch.toolRay = null;
+  controllersScratch.viewer = viewer ? viewer.calib : null;
+  return controllersScratch;
+}
+
+/** Picks the UI ray for card pointing: leading hand first; falls back to another hitting hand when the leading hand is idle and off-card. */
+function selectCardRay(rays: readonly UiRay[]): UiRay | null {
+  const n = rays.length;
+  if (n === 0) return null;
+  const lead = rays[0];
+  if (n === 1 || lead.selecting || !overlay.isOpen) return lead;
+  if (overlayCard.hitTest(lead) !== null) return lead;
+  for (let i = 1; i < n; i++) {
+    if (overlayCard.hitTest(rays[i]) !== null) return rays[i];
+  }
+  return lead;
+}
+
+/** Routes XR input sources into virtual drive/tool pads, UI rays, grips, and tool-hand board aim (a session only, after rig calibration). */
 function readControllers(frame: XRFrame | null, space: XRReferenceSpace | null, city: MountedCity, viewer: ViewerSample | null): Controllers {
-  const out: Controllers = { left: null, right: null, head: null, headRight: null, aim: null, ray: null, viewer: viewer ? viewer.calib : null };
   const session = renderer.xr.getSession();
-  if (!frame || !space || !session) return out;
+  if (!frame || !space || !session) return clearControllers(viewer);
   rig.updateMatrixWorld();
   const rigWorld = rig.matrixWorld.elements;
+  controllersScratch.viewer = viewer ? viewer.calib : null;
   if (viewer) {
-    out.head = headInCartridge(rigWorld, viewer.pose.transform.matrix);
-    out.headRight = headRightInCartridge(rigWorld, viewer.pose.transform.matrix, headRightScratch);
+    const vm = viewer.pose.transform.matrix;
+    const px = vm[12];
+    const py = vm[13];
+    const pz = vm[14];
+    headCartridgeScratch.x = rigWorld[0] * px + rigWorld[4] * py + rigWorld[8] * pz + rigWorld[12];
+    headCartridgeScratch.y = rigWorld[1] * px + rigWorld[5] * py + rigWorld[9] * pz + rigWorld[13];
+    headCartridgeScratch.z = rigWorld[2] * px + rigWorld[6] * py + rigWorld[10] * pz + rigWorld[14];
+    controllersScratch.head = headCartridgeScratch;
+    controllersScratch.headRight = headRightInCartridge(rigWorld, vm, headRightScratch);
+  } else {
+    controllersScratch.head = null;
+    controllersScratch.headRight = null;
   }
-  for (const source of session.inputSources) {
-    if (!source.gamepad || !isUsableController(source)) continue;
-    if (source.handedness === 'left') out.left = source.gamepad;
-    else if (source.handedness === 'right') {
-      out.right = source.gamepad;
-      const pose = frame.getPose(source.targetRaySpace, space);
-      if (pose) {
-        const c = city.cartridge;
-        out.aim = aimOnBoard(rigWorld, pose.transform.matrix, city.session.probeY, { width: c.worldWidth, depth: c.worldDepth });
-        out.ray = rayInCartridge(rigWorld, pose.transform.matrix);
+  controllersScratch.routed = inputRouter.sample(session.inputSources, frame, space, rigWorld);
+  const toolRay = inputRouter.toolRay;
+  controllersScratch.toolRay = toolRay;
+  controllersScratch.aim = null;
+  if (toolRay && Math.abs(toolRay.direction.y) >= 1e-9) {
+    const tHit = (city.session.probeY - toolRay.origin.y) / toolRay.direction.y;
+    if (tHit > 0) {
+      const hx = toolRay.origin.x + toolRay.direction.x * tHit;
+      const hz = toolRay.origin.z + toolRay.direction.z * tHit;
+      const c = city.cartridge;
+      if (hx >= 0 && hz >= 0 && hx <= c.worldWidth && hz <= c.worldDepth) {
+        boardAimScratch.x = hx;
+        boardAimScratch.z = hz;
+        controllersScratch.aim = boardAimScratch;
       }
     }
   }
-  return out;
+  return controllersScratch;
 }
 
 // One loop for both: three.js drives it from the XR session while presenting, window rAF otherwise.
@@ -2181,7 +2230,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     const pads: Controllers =
       presenting && !calibPending
         ? readControllers(frame, refSpace, city, viewer)
-        : { left: null, right: null, head: null, headRight: null, aim: null, ray: null, viewer: viewer ? viewer.calib : null };
+        : clearControllers(viewer);
+    const routed = pads.routed;
     // Pause on tracking loss. The first visible, calibrated frame back takes no steps and waits
     // for held controls to return to neutral.
     if (presenting && life.onPresentingFrame(!calibPending && pads.viewer !== null)) {
@@ -2196,11 +2246,11 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     let flossAim: { x: number; z: number } | null | undefined;
     let flossDest: { x: number; z: number } | null = null;
     if (inCab) {
-      cab.ray = pads.ray;
+      cab.ray = pads.toolRay;
       const r = reticleFor({
         cartridge: city.cartridge,
         walls: cab.walls,
-        ray: pads.ray,
+        ray: pads.toolRay,
         reach: AIM_REACH_M / cab.metresPerUnit,
         probe: session.probePos,
         flossCooldown: session.flossCooldown,
@@ -2239,11 +2289,11 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       haptics.reset();
     }
     if (!calibPending && !presentingAway) {
-      haptics.frame(rawDt, pads.left as HapticPadLike | null, pads.right as HapticPadLike | null);
+      haptics.frame(rawDt, routed.hapticDrive, routed.hapticTool);
       if (!overlay.isOpen && !finaleSession.isActive) {
         clock.sample({
-          left: pads.left,
-          right: pads.right,
+          drive: routed.drive,
+          tool: routed.tool,
           keys: keyboard.levels(),
           head,
           boardCentre,
@@ -2451,11 +2501,14 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         presenting,
         away: presentingAway,
         viewer: pads.viewer,
-        bHeld: buttonDown(pads.right, XR_BUTTON.secondary) || finaleKeyB,
-        xHeld: buttonDown(pads.left, XR_BUTTON.primary) || finaleKeyX,
+        bHeld: buttonDown(routed.tool, XR_BUTTON.secondary) || finaleKeyB,
+        xHeld: buttonDown(routed.drive, XR_BUTTON.primary) || finaleKeyX,
         // A, or either trigger (a pinch, for hands).
-        aHeld: buttonDown(pads.right, XR_BUTTON.primary) || buttonDown(pads.right, XR_BUTTON.trigger) || buttonDown(pads.left, XR_BUTTON.trigger),
-        ray: pads.ray,
+        aHeld:
+          buttonDown(routed.tool, XR_BUTTON.primary) ||
+          buttonDown(routed.tool, XR_BUTTON.trigger) ||
+          buttonDown(routed.drive, XR_BUTTON.trigger),
+        ray: routed.rays[0] ?? null,
       });
       // In the flight the cockpit rides along: its dash says so, and the comfort edge closes with the speed.
       const speed = finaleSession.rideSpeedMps;
@@ -2474,20 +2527,22 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       }
     }
 
-    overlayStepLevelsScratch.a = buttonDown(pads.right, XR_BUTTON.primary);
-    overlayStepLevelsScratch.b = buttonDown(pads.right, XR_BUTTON.secondary);
-    overlayStepLevelsScratch.x = buttonDown(pads.left, XR_BUTTON.primary);
-    overlayStepLevelsScratch.y = buttonDown(pads.left, XR_BUTTON.secondary);
-    overlayStepLevelsScratch.trigger = buttonDown(pads.right, XR_BUTTON.trigger);
+    const cardRay = selectCardRay(routed.rays);
+    overlayStepLevelsScratch.a = buttonDown(routed.tool, XR_BUTTON.primary);
+    overlayStepLevelsScratch.b = buttonDown(routed.tool, XR_BUTTON.secondary);
+    overlayStepLevelsScratch.x = buttonDown(routed.drive, XR_BUTTON.primary);
+    overlayStepLevelsScratch.y = buttonDown(routed.drive, XR_BUTTON.secondary);
+    overlayStepLevelsScratch.trigger =
+      buttonDown(routed.tool, XR_BUTTON.trigger) || buttonDown(routed.drive, XR_BUTTON.trigger);
     overlayStepLevelsScratch.stickY =
-      Math.abs(pads.left?.axes[3] ?? 0) >= Math.abs(pads.right?.axes[3] ?? 0)
-        ? (pads.left?.axes[3] ?? 0)
-        : (pads.right?.axes[3] ?? 0);
+      Math.abs(routed.drive?.axes[3] ?? 0) >= Math.abs(routed.tool?.axes[3] ?? 0)
+        ? (routed.drive?.axes[3] ?? 0)
+        : (routed.tool?.axes[3] ?? 0);
     overlayStepInputScratch.dt = rawDt;
     overlayStepInputScratch.presenting = presenting;
     overlayStepInputScratch.away = presentingAway;
     overlayStepInputScratch.reducedMotion = reducedMotionQuery.matches;
-    overlayStepInputScratch.ray = pads.ray;
+    overlayStepInputScratch.ray = cardRay;
     overlay.step(overlayStepInputScratch);
   }
   let visualsHeld = false;

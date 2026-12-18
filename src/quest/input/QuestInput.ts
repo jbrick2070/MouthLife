@@ -80,8 +80,12 @@ export interface KeyLevels {
 }
 
 export interface InputSample {
-  left: PadLike | null;
-  right: PadLike | null;
+  left?: PadLike | null;
+  right?: PadLike | null;
+  /** Virtual drive pad from InputRouter (alias for `left`). */
+  drive?: PadLike | null;
+  /** Virtual tool pad from InputRouter (alias for `right`). */
+  tool?: PadLike | null;
   keys: KeyLevels | null;
   /** The head (or the preview camera) in cartridge units; null when the headset gave no pose. */
   head: Vec3 | null;
@@ -172,6 +176,13 @@ export class QuestInput {
   turnMode: TurnMode = 'snap30';
   /** Each source's last levels per binding ("action:index"), or null while the source is absent. */
   private readonly prev: Record<Source, Map<string, boolean> | null> = { left: null, right: null, keys: null };
+  /** Double-buffered Maps per source so sampleFrame allocates zero Maps per frame. */
+  private readonly levelBuffers: Record<Source, [Map<string, boolean>, Map<string, boolean>]> = {
+    left: [new Map(), new Map()],
+    right: [new Map(), new Map()],
+    keys: [new Map(), new Map()],
+  };
+  private readonly levelBufParity: Record<Source, 0 | 1> = { left: 0, right: 0, keys: 0 };
   /**
    * Held controls waiting to come back to rest per source (after a view change, pause resume, or re-entry).
    * Tracking per source keeps a controller that is initially absent blocked until it actually appears and
@@ -306,36 +317,38 @@ export class QuestInput {
   /** Reads one frame of input. Ignored while paused. */
   sampleFrame(s: InputSample): void {
     if (this.paused) return;
+    const leftPad = s.drive !== undefined ? s.drive : (s.left ?? null);
+    const rightPad = s.tool !== undefined ? s.tool : (s.right ?? null);
     const flossWaiting = this.pending.floss;
 
-    this.lastPresent.left = s.left !== null;
-    this.lastPresent.right = s.right !== null;
+    this.lastPresent.left = leftPad !== null;
+    this.lastPresent.right = rightPad !== null;
     this.lastPresent.keys = s.keys !== null;
-    if (s.left !== null || s.right !== null || s.keys !== null) this.neutralAwaitingAnySource = false;
+    if (leftPad !== null || rightPad !== null || s.keys !== null) this.neutralAwaitingAnySource = false;
 
     // Held: read fresh per present source; a control waiting for rest clears only when its own source is
     // present AND at rest, so an absent controller that appears later already held stays gated.
-    const leftStick = thumbstick(s.left);
+    const leftStick = thumbstick(leftPad);
     const leftMoveRaw = leftStick.x !== 0 || leftStick.y !== 0;
-    const leftFullRaw = buttonDown(s.left, XR_BUTTON.squeeze);
-    if (s.left !== null) {
+    const leftFullRaw = buttonDown(leftPad, XR_BUTTON.squeeze);
+    if (leftPad !== null) {
       if (!leftMoveRaw) this.blockedBySource.left.delete('move');
       if (!leftFullRaw) this.blockedBySource.left.delete('full');
     }
 
-    const snapX = s.right?.axes[2] ?? 0;
-    const snapY = s.right?.axes[3] ?? 0;
-    const rightScrubRaw = buttonDown(s.right, XR_BUTTON.trigger);
+    const snapX = rightPad?.axes[2] ?? 0;
+    const snapY = rightPad?.axes[3] ?? 0;
+    const rightScrubRaw = buttonDown(rightPad, XR_BUTTON.trigger);
     const rightSnapRaw = Math.abs(snapX) >= SNAP_REARM;
-    if (s.right !== null) {
+    if (rightPad !== null) {
       if (!rightScrubRaw) this.blockedBySource.right.delete('scrub');
       if (!rightSnapRaw) this.blockedBySource.right.delete('snap');
     }
 
     // Intentional in-VR Settings gesture: hold centered left thumbstick click for SETTINGS_HOLD_SEC.
     const frameDt = s.dt && s.dt > 0 ? s.dt : 0;
-    const leftClickDown = buttonDown(s.left, XR_BUTTON.thumbstick);
-    const leftTilt = s.left ? Math.hypot(s.left.axes[2] ?? 0, s.left.axes[3] ?? 0) : 0;
+    const leftClickDown = buttonDown(leftPad, XR_BUTTON.thumbstick);
+    const leftTilt = leftPad ? Math.hypot(leftPad.axes[2] ?? 0, leftPad.axes[3] ?? 0) : 0;
     if (leftClickDown && leftTilt < SETTINGS_HOLD_MAX_TILT) {
       if (!this.menuHoldFired && frameDt > 0) {
         this.menuHoldSec += frameDt;
@@ -346,7 +359,7 @@ export class QuestInput {
       }
     } else {
       this.menuHoldSec = 0;
-      if (s.left !== null && !leftClickDown) this.menuHoldFired = false;
+      if (leftPad !== null && !leftClickDown) this.menuHoldFired = false;
     }
 
     const keyMoveRaw = !!s.keys && (s.keys.stickX !== 0 || s.keys.stickY !== 0);
@@ -362,17 +375,17 @@ export class QuestInput {
 
     // Presses: a rising edge on any binding of any present source (checked after neutral-gate updates so
     // keyboard snap keys stay gated until both Z and C have returned to neutral).
-    this.edges('left', s.left ? this.padLevels('left', s.left) : null);
-    this.edges('right', s.right ? this.padLevels('right', s.right) : null);
-    this.edges('keys', s.keys ? keyPressLevels(s.keys) : null);
+    this.edges('left', leftPad ? this.padLevels('left', leftPad) : null);
+    this.edges('right', rightPad ? this.padLevels('right', rightPad) : null);
+    this.edges('keys', s.keys ? this.keyLevels(s.keys) : null);
 
-    const leftStickLive = s.left !== null && !this.blockedBySource.left.has('move') ? leftStick : { x: 0, y: 0 };
+    const leftStickLive = leftPad !== null && !this.blockedBySource.left.has('move') ? leftStick : { x: 0, y: 0 };
     const keyStickLive = s.keys !== null && !this.blockedBySource.keys.has('move') ? { x: s.keys.stickX, y: s.keys.stickY } : { x: 0, y: 0 };
     const stick = leftStickLive.x !== 0 || leftStickLive.y !== 0 ? leftStickLive : keyStickLive;
 
-    const leftFullLive = s.left !== null && leftFullRaw && !this.blockedBySource.left.has('full');
+    const leftFullLive = leftPad !== null && leftFullRaw && !this.blockedBySource.left.has('full');
     const keyFullLive = s.keys !== null && keyFullRaw && !this.blockedBySource.keys.has('full');
-    const rightScrubLive = s.right !== null && rightScrubRaw && !this.blockedBySource.right.has('scrub');
+    const rightScrubLive = rightPad !== null && rightScrubRaw && !this.blockedBySource.right.has('scrub');
     const keyScrubLive = s.keys !== null && keyScrubRaw && !this.blockedBySource.keys.has('scrub');
 
     this.scrub = rightScrubLive || keyScrubLive;
@@ -389,7 +402,7 @@ export class QuestInput {
       this.heading = s.cabHeading ?? this.heading;
       this.steer.release();
       // Right stick: snap turns with hold-repeat (default) or smooth turn, gated on controller presence and neutral return.
-      const rightReady = s.right !== null && !this.blockedBySource.right.has('snap');
+      const rightReady = rightPad !== null && !this.blockedBySource.right.has('snap');
       if (this.turnMode === 'smooth') {
         this.smoothTurn = rightReady ? smoothTurnInput(snapX, snapY) : 0;
         this.snapStick.disarm();
@@ -480,11 +493,36 @@ export class QuestInput {
     this.prev.left = this.prev.right = this.prev.keys = null;
   }
 
+  private nextLevelMap(source: Source): Map<string, boolean> {
+    const parity = this.levelBufParity[source];
+    this.levelBufParity[source] = parity === 0 ? 1 : 0;
+    const map = this.levelBuffers[source][parity];
+    map.clear();
+    return map;
+  }
+
   private padLevels(hand: 'left' | 'right', pad: PadLike): Map<string, boolean> {
-    const out = new Map<string, boolean>();
-    for (const [action, indices] of Object.entries(PAD_PRESSES[hand]) as Array<[AnyPress, readonly number[]]>) {
-      for (const i of indices) out.set(`${action}:${i}`, buttonDown(pad, i));
+    const out = this.nextLevelMap(hand);
+    const bindings = PAD_PRESSES[hand];
+    for (const action in bindings) {
+      const indices = bindings[action as AnyPress];
+      if (!indices) continue;
+      for (let j = 0; j < indices.length; j++) {
+        const i = indices[j];
+        out.set(`${action}:${i}`, buttonDown(pad, i));
+      }
     }
+    return out;
+  }
+
+  private keyLevels(k: KeyLevels): Map<string, boolean> {
+    const out = this.nextLevelMap('keys');
+    out.set('floss:k', k.floss);
+    out.set('surge:k', k.surge);
+    out.set('scan:k', k.scan);
+    out.set('map:k', k.map ?? false);
+    out.set('snapLeft:k', k.snapLeft ?? false);
+    out.set('snapRight:k', k.snapRight ?? false);
     return out;
   }
 
@@ -503,15 +541,4 @@ export class QuestInput {
       }
     }
   }
-}
-
-function keyPressLevels(k: KeyLevels): Map<string, boolean> {
-  return new Map([
-    ['floss:k', k.floss],
-    ['surge:k', k.surge],
-    ['scan:k', k.scan],
-    ['map:k', k.map ?? false],
-    ['snapLeft:k', k.snapLeft ?? false],
-    ['snapRight:k', k.snapRight ?? false],
-  ]);
 }
