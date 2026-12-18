@@ -568,7 +568,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         scene.rootNode.addChildNode(stage.rootNode)
         self.activeStageNodes = stage
         let skyline = CitySkylineBuilder.build(
-            cartridge: cart, models: CitySkylineBuilder.models(for: cart, tier: qualityTier), fine: qualityTier == .ultra
+            cartridge: cart, models: CitySkylineBuilder.models(for: cart, tier: qualityTier), fine: qualityTier == .ultra,
+            streetProps: qualityTier != .low && !CitySkylineBuilder.testForceFlat, landmarks: qualityTier == .ultra
         )
         if let skyline { stage.rootNode.addChildNode(skyline.rootNode) }
         self.activeSkyline = skyline

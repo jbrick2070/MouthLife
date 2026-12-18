@@ -48,12 +48,18 @@ public final class CitySkylineNodes {
     private let smoothDialIndex: [Int]
     private var moving: [MovingGroup]
     private var modelDials: [ModelDial]
+    /// The street lamps' bulbs and how brightly each burns now.
+    private let bulbs: [StreetPropModels.Bulb]
+    private var bulbLevels: [Float]
     /// Whether this skyline stands 3D models in place of some of the drawing.
     public var usesModels: Bool { !modelDials.isEmpty }
 
     fileprivate init(
-        rootNode: SCNNode, dials: [LightDial], smoothDialIndex: [Int], moving: [MovingGroup], modelDials: [ModelDial]
+        rootNode: SCNNode, dials: [LightDial], smoothDialIndex: [Int], moving: [MovingGroup], modelDials: [ModelDial],
+        bulbs: [StreetPropModels.Bulb] = []
     ) {
+        self.bulbs = bulbs
+        self.bulbLevels = Array(repeating: 0, count: bulbs.count)
         self.rootNode = rootNode
         self.dials = dials
         self.smoothDialIndex = smoothDialIndex
@@ -98,6 +104,17 @@ public final class CitySkylineNodes {
                 modelDials[i].material.setValue(
                     NSValue(scnVector4: SCNVector4(shown.x, shown.y, shown.z, shown.w)), forKey: CityModelLibrary.windowStepsKey
                 )
+            }
+        }
+        for i in bulbs.indices {
+            let district = bulbs[i].district
+            let ratio = CitySkylineBuilder.testCityLights ?? (district < cleanRatios.count ? cleanRatios[district] : 0)
+            let isSealed = CitySkylineBuilder.testCityLights.map { $0 >= 1 } ?? (district < sealed.count ? sealed[district] : false)
+            let target = Float(CitySkyline.stepLevel(cleanRatio: ratio, sealed: isSealed, step: bulbs[i].step))
+            let level = bulbLevels[i] + (target - bulbLevels[i]) * snap
+            if abs(level - bulbLevels[i]) > 0.005 || (level != bulbLevels[i] && abs(level - target) < 0.005) {
+                bulbLevels[i] = level
+                bulbs[i].material.emission.intensity = CGFloat(level * 1.6)
             }
         }
         for i in moving.indices {
@@ -154,7 +171,12 @@ public enum CitySkylineBuilder {
     /// Builds the skyline for a stage, or nil when its host city has no drawing. With `models`, the
     /// city's 3D models stand in for the drawn buildings and what is left of the drawing moves behind them.
     /// `fine` picks each model's full copy over its light far copy (the top quality tier).
-    static func build(cartridge: WorldCartridge, models: CityModelLibrary? = nil, fine: Bool = false) -> CitySkylineNodes? {
+    /// `streetProps` stands the VR edition's 3D lamps (and, with `landmarks`, the city's own piece) at
+    /// the drawing's prop anchors in place of its flat roadside pieces.
+    static func build(
+        cartridge: WorldCartridge, models: CityModelLibrary? = nil, fine: Bool = false,
+        streetProps: Bool = false, landmarks: Bool = false
+    ) -> CitySkylineNodes? {
         guard let art = CitySkyline.art(forHost: cartridge.hostId) else { return nil }
         let plan: SkylineModelPlan? = models.flatMap { library in
             CitySkylineModels.plan(forHost: cartridge.hostId).flatMap { $0.kit == library.city ? $0 : nil }
@@ -203,7 +225,10 @@ public enum CitySkylineBuilder {
                 add(piece, to: &stepped[districtOf(piece.centerX)][step], origin: nil, place: place)
             }
         }
-        let anchors = CitySkyline.propAnchors(worldWidth: cartridge.worldWidth, worldDepth: cartridge.worldDepth)
+        let props = streetProps ? StreetPropModels.build(cartridge: cartridge, landmarks: landmarks) : nil
+        let anchors = props == nil
+            ? CitySkyline.propAnchors(worldWidth: cartridge.worldWidth, worldDepth: cartridge.worldDepth)
+            : []
         for (anchorIndex, anchor) in anchors.enumerated() {
             let district = districts.isEmpty ? 0 : CitySkyline.districtIndex(districts: districts, worldX: anchor.x)
             let step = CitySkyline.propStep(anchorIndex: anchorIndex)
@@ -338,7 +363,11 @@ public enum CitySkylineBuilder {
                 root.addChildNode(node)
             }
         }
-        return CitySkylineNodes(rootNode: root, dials: dials, smoothDialIndex: smoothDialIndex, moving: moving, modelDials: modelDials)
+        if let props { root.addChildNode(props.node) }
+        return CitySkylineNodes(
+            rootNode: root, dials: dials, smoothDialIndex: smoothDialIndex, moving: moving, modelDials: modelDials,
+            bulbs: props?.bulbs ?? []
+        )
     }
 
     /// The drawings' colours are sRGB; vertex colours reach the renderer as linear values.
