@@ -1298,5 +1298,10 @@
  "Standard": "기본",
  "Text Size": "글자 크기",
  "Vibration": "진동",
- "Camera zoom": "카메라 줌"
+ "Camera zoom": "카메라 줌",
+ "MouthLife {0} is in the App Store": "MouthLife {0} 버전이 App Store에 있어요",
+ "MouthLife {0} is in the Microsoft Store": "MouthLife {0} 버전이 Microsoft Store에 있어요",
+ "Update": "업데이트",
+ "Opens the App Store.": "App Store를 열어요.",
+ "Opens the Microsoft Store.": "Microsoft Store를 열어요."
 }

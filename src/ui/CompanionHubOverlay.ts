@@ -93,6 +93,7 @@ import { FINALE_WORLD_IDS, prizeMolarIconSvg } from './CityFinaleOverlay';
 import { molarFinishForGrade, type MolarFinish } from '../config/cityFinale';
 import { currentLegendContext, muteButtonLabel } from './controlLabels';
 import { findHeadset, VR_PAGE_PUBLISHED, vrLinkHtml } from './vrLink';
+import { dismissStoreUpdate, findStoreUpdate, openStoreUpdatePage, storeUpdateHtml } from './storeUpdateNotice';
 import {
   ALMANAC_ICON_SVG,
   ATLAS_ICON_SVG,
@@ -449,6 +450,10 @@ export class CompanionHubOverlay implements OverlayView {
         if (this.activeModal === 'none' && !this.tutorial) this.render();
       });
     }
+    // The Microsoft Store package only: a note when the Store has a newer version (its host knows).
+    void findStoreUpdate(() => {
+      if (this.activeModal === 'none' && !this.tutorial) this.render();
+    });
   }
 
   /** Starting a game, or answering "Not now", puts the How to Play offer away for this launch. */
@@ -1131,6 +1136,9 @@ export class CompanionHubOverlay implements OverlayView {
       : '';
     const showStatusPill =
       !reminderSlot && !(splatHint && !needsPulpRescue) && !welcomeTipHtml && !(this.tab === 'globe' && globeHint);
+    // The Windows Store app's update note: Home only, and it waits behind the brush reminder and
+    // the How to Play offer.
+    const storeNoteHtml = this.tab === 'companion' && !reminderSlot && !welcomeTipHtml ? storeUpdateHtml() : '';
 
     const bottomDeckHtml =
       this.tab === 'companion'
@@ -1219,6 +1227,7 @@ export class CompanionHubOverlay implements OverlayView {
 
       <div class="hub-center-callout${hasToothReadout ? ' has-tooth-readout' : ''}">
         ${reminderHtml}
+        ${storeNoteHtml}
         ${showStatusPill ? `<div class="bask-floating-pill">
           ${floatingStatusText}
         </div>` : ''}
@@ -2406,6 +2415,16 @@ export class CompanionHubOverlay implements OverlayView {
     this.container.querySelector('#btn-reminder-brush')?.addEventListener('click', () => {
       this.dismissTutorialOffer();
       this.actions.onLaunchBrushAlong();
+    });
+
+    this.container.querySelector('#btn-store-update')?.addEventListener('click', () => {
+      this.actions.onPlayUiTap();
+      openStoreUpdatePage();
+    });
+    this.container.querySelector('#btn-store-update-dismiss')?.addEventListener('click', () => {
+      this.actions.onPlayUiTap();
+      dismissStoreUpdate();
+      this.render();
     });
 
     this.container.querySelector<HTMLButtonElement>('#btn-launch-arcade')?.addEventListener('click', (e) => {

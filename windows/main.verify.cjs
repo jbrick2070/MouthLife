@@ -14,7 +14,9 @@ const backupName = 'backup.mouthlife.json';
 const source = readFileSync(path.join(__dirname, 'main.cjs'), 'utf8');
 
 async function launch({ msix = true, downloads = 'D:\\Downloads', packageFamily = family,
-  identity = packageFamily, appendFile = () => {}, assetsUnavailable = false, loadError = null } = {}) {
+  identity = packageFamily, appendFile = () => {}, assetsUnavailable = false, loadError = null,
+  storeProductId = null, version = '0.1.2', outbound = [], files = new Map(), clock = { now: 1_800_000_000_000 },
+  storeFetch = async () => { throw new Error('no network in tests'); } } = {}) {
   const directories = [];
   const settings = new Map();
   const exitCodes = [];
@@ -25,10 +27,15 @@ async function launch({ msix = true, downloads = 'D:\\Downloads', packageFamily 
   let requestHandler;
   let checkPermission;
   let requestPermission;
+  let protocolHandler;
+  let windowOpenHandler;
   let zoomLevel = 0;
+  const opened = [];
+  const partitions = [];
+  const storeFetches = [];
   const webContents = Object.assign(new EventEmitter(), {
     getURL: () => assets.startURL,
-    setWindowOpenHandler: () => {},
+    setWindowOpenHandler: (handler) => { windowOpenHandler = handler; },
     getZoomLevel: () => zoomLevel,
     setZoomLevel: (level) => { zoomLevel = level; },
   });
@@ -58,27 +65,57 @@ async function launch({ msix = true, downloads = 'D:\\Downloads', packageFamily 
     requestSingleInstanceLock: () => true,
     whenReady: async () => {},
     getName: () => 'MouthLife',
-    getVersion: () => '0.1.2',
+    getVersion: () => version,
     getGPUInfo: async () => ({}),
     getGPUFeatureStatus: () => ({}),
   });
   const browserSession = Object.assign(new EventEmitter(), {
-    protocol: { handle: () => {} },
+    protocol: { handle: (_scheme, handler) => { protocolHandler = handler; } },
     webRequest: { onBeforeRequest: (handler) => { requestHandler = handler; } },
     setPermissionCheckHandler: (handler) => { checkPermission = handler; },
     setPermissionRequestHandler: (handler) => { requestPermission = handler; },
   });
+  // The Store check's own session: what it lets through and what it fetched.
+  const storeSession = {
+    filter: null,
+    permissionCheck: null,
+    permissionRequest: null,
+    webRequest: { onBeforeRequest(handler) { storeSession.filter = handler; } },
+    setPermissionCheckHandler(handler) { storeSession.permissionCheck = handler; },
+    setPermissionRequestHandler(handler) { storeSession.permissionRequest = handler; },
+    async fetch(url, init) {
+      storeFetches.push({ url, init });
+      return storeFetch(url, init);
+    },
+  };
+  const metadata = msix ? { msixPackageFamilyName: packageFamily } : {};
+  if (storeProductId !== null) metadata.msixStoreProductId = storeProductId;
+  class FakeDate extends Date {
+    static now() { return clock.now; }
+  }
   const modules = {
     electron: {
       app, BrowserWindow,
       dialog: { showErrorBox: (...args) => dialogs.push(args) },
       Menu: { setApplicationMenu: () => {} },
       protocol: { registerSchemesAsPrivileged: () => {} },
-      session: { defaultSession: browserSession },
+      session: {
+        defaultSession: browserSession,
+        fromPartition(name, options) {
+          partitions.push({ name, options });
+          return storeSession;
+        },
+      },
+      shell: { openExternal: async (url) => { opened.push(url); } },
     },
     'node:child_process': { spawnSync: () => ({ status: 0, stdout: `${identity}\r\n` }) },
     'node:fs': {
       appendFileSync: appendFile,
+      readFileSync(file) {
+        if (!files.has(file)) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+        return files.get(file);
+      },
+      writeFileSync: (file, text) => files.set(file, text),
       mkdirSync: (directory) => directories.push(directory),
       realpathSync(file) {
         if (assetsUnavailable) throw new Error('missing assets');
@@ -88,11 +125,14 @@ async function launch({ msix = true, downloads = 'D:\\Downloads', packageFamily 
     },
     'node:path': win32,
     './assets.cjs': assets,
-    './outbound.json': [],
-    './package.json': msix ? { msixPackageFamilyName: packageFamily } : {},
+    './outbound.json': outbound,
+    './package.json': metadata,
   };
   runInNewContext(`(function () {\n${source}\n})()`, {
     setImmediate,
+    Response,
+    AbortSignal,
+    Date: FakeDate,
     require: (name) => {
       assert.ok(Object.hasOwn(modules, name), name);
       return modules[name];
@@ -109,8 +149,19 @@ async function launch({ msix = true, downloads = 'D:\\Downloads', packageFamily 
   await new Promise(setImmediate);
 
   return {
-    directories, settings, exitCodes, loaded, webContents, dialogs,
+    directories, settings, exitCodes, loaded, webContents, dialogs, opened, partitions, storeFetches, storeSession, files,
     quits: () => quits,
+    /** What the game hears from the host's Store address (or any other app:// address). */
+    async ask(url = 'app://mouthlife/~host/store-update', method = 'GET') {
+      const response = await protocolHandler({ url, method, headers: new Headers() });
+      // Parsed here, so the body is an object of this realm and not of the host's.
+      return { status: response.status, body: response.status === 200 ? JSON.parse(await response.text()) : null,
+        headers: response.headers };
+    },
+    open(url, extra = {}) {
+      const reply = windowOpenHandler({ url, frameName: '_blank', disposition: 'new-window', referrer: { url: '' }, ...extra });
+      assert.equal(reply.action, 'deny');
+    },
     downloadLookups: () => downloadLookups,
     permission(name, url = assets.startURL) {
       const replies = [];
@@ -345,5 +396,173 @@ test('scratch and Store package families keep saves in LocalState and backups ou
     const crossed = await launch({ packageFamily: packageFamilyName, identity: other.packageFamilyName });
     assert.deepEqual(crossed.exitCodes, [1]);
     assert.deepEqual(crossed.directories, []);
+  }
+});
+
+// ---------------------------------------------------------------- the Microsoft Store note
+
+const storeId = '9PJQC97W6XFQ';
+const storePage = `ms-windows-store://pdp/?productid=${storeId}`;
+const versionsURL = 'https://jbrick2070.github.io/MouthLife/store-versions.json';
+const day = 24 * 60 * 60 * 1000;
+const storeCache = win32.join(familyRoot, 'LocalState', 'MouthLife', 'store-update.json');
+
+/** The website's answer, as a Response. */
+function website(body, { status = 200, headers = {} } = {}) {
+  return async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers });
+}
+
+test('the NSIS QA build and a scratch package never ask about Store updates', async () => {
+  for (const options of [{ msix: false, storeProductId: storeId }, { msix: true }]) {
+    const host = await launch(options);
+    assert.deepEqual((await host.ask()).body, { version: null }, JSON.stringify(options));
+    assert.deepEqual(host.partitions, []);
+    assert.deepEqual(host.storeFetches, []);
+  }
+});
+
+test('a Store package asks the website once a day and names a newer version as Settings does', async () => {
+  const clock = { now: 1_800_000_000_000 };
+  const files = new Map();
+  let answer = { windows: '1.0.6.0' };
+  const host = await launch({ storeProductId: storeId, version: '1.0.5', clock, files,
+    storeFetch: async () => new Response(JSON.stringify(answer)) });
+  assert.deepEqual(host.storeFetches, [], 'nothing is asked before the game asks');
+  const reply = await host.ask();
+  assert.equal(reply.status, 200);
+  assert.deepEqual(reply.body, { version: '1.0.6' });
+  assert.equal(reply.headers.get('cache-control'), 'no-store');
+  assert.equal(host.storeFetches.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(host.partitions)), [{ name: 'mouthlife-store-check', options: { cache: false } }]);
+  assert.deepEqual(JSON.parse(files.get(storeCache)), { checkedAt: clock.now, version: '1.0.6.0' });
+
+  // the same day: the answer is remembered, nothing is asked again
+  clock.now += day - 1;
+  assert.deepEqual((await host.ask()).body, { version: '1.0.6' });
+  assert.equal(host.storeFetches.length, 1);
+
+  // a day later it asks again; the Store now has the version this package is (1.0.5 = 1.0.5.0)
+  clock.now += 1;
+  answer = { windows: '1.0.5.0' };
+  assert.deepEqual((await host.ask()).body, { version: null });
+  assert.equal(host.storeFetches.length, 2);
+
+  // a relaunch the same day reads the note on disk and does not ask
+  const relaunched = await launch({ storeProductId: storeId, version: '1.0.5', clock, files });
+  assert.deepEqual((await relaunched.ask()).body, { version: null });
+  assert.deepEqual(relaunched.storeFetches, [], 'no request the same day');
+
+  // a clock set back before the last check asks again rather than waiting
+  clock.now -= 2 * day;
+  answer = { windows: '1.1.0.0' };
+  const setBack = await launch({ storeProductId: storeId, version: '1.0.5', clock, files,
+    storeFetch: async () => new Response(JSON.stringify(answer)) });
+  assert.deepEqual((await setBack.ask()).body, { version: '1.1.0' });
+  assert.equal(setBack.storeFetches.length, 1);
+});
+
+test('the Store check reaches the one website address in its own session, and the game still cannot', async () => {
+  const host = await launch({ storeProductId: storeId, storeFetch: website({ windows: '1.0.6.0' }) });
+  await host.ask();
+  const [{ url, init }] = host.storeFetches;
+  assert.equal(url, versionsURL);
+  assert.equal(init.method, 'GET');
+  assert.equal(init.credentials, 'omit');
+  assert.equal(init.cache, 'no-store');
+  assert.equal(init.redirect, 'error');
+  assert.ok(init.signal instanceof AbortSignal);
+  const filter = (address) => {
+    const replies = [];
+    host.storeSession.filter({ url: address }, ({ cancel }) => replies.push(cancel));
+    return replies;
+  };
+  assert.deepEqual(filter(versionsURL), [false]);
+  for (const other of [`${versionsURL}?x=1`, 'https://jbrick2070.github.io/MouthLife/', 'http://jbrick2070.github.io/MouthLife/store-versions.json',
+    'https://example.com/store-versions.json']) {
+    assert.deepEqual(filter(other), [true], other);
+  }
+  assert.equal(host.storeSession.permissionCheck(null, 'notifications', versionsURL), false);
+  const replies = [];
+  host.storeSession.permissionRequest(null, 'media', (reply) => replies.push(reply));
+  assert.deepEqual(replies, [false]);
+  // the game's own session keeps refusing every address outside the package, this one included
+  assert.deepEqual(host.request(versionsURL), [true]);
+});
+
+test('any failure is silent, keeps the last answer and still waits a day', async () => {
+  const clock = { now: 1_800_000_000_000 };
+  const files = new Map([[storeCache, JSON.stringify({ checkedAt: clock.now - day, version: '1.0.6.0' })]]);
+  const failures = [
+    async () => { throw new Error('offline'); },
+    website('missing', { status: 404 }),
+    website('<html>not json</html>'),
+    website({ windows: '1.0.7.0-beta' }),
+    website({ windows: 107 }),
+    website({ mac: '1.2.0' }),
+    website({ windows: '1.0.7.0', padding: 'x'.repeat(5000) }),
+    website({ windows: '1.0.7.0' }, { headers: { 'content-length': '999999' } }),
+  ];
+  for (const storeFetch of failures) {
+    clock.now += day;
+    const host = await launch({ storeProductId: storeId, version: '1.0.5', clock, files, storeFetch });
+    assert.deepEqual((await host.ask()).body, { version: '1.0.6' }, String(storeFetch));
+    assert.equal(host.storeFetches.length, 1);
+    assert.deepEqual(JSON.parse(files.get(storeCache)), { checkedAt: clock.now, version: '1.0.6.0' });
+    const again = await launch({ storeProductId: storeId, version: '1.0.5', clock, files });
+    assert.deepEqual((await again.ask()).body, { version: '1.0.6' });
+    assert.deepEqual(again.storeFetches, [], 'a failed check still counts as the day\'s');
+  }
+  // a damaged note on disk is ignored and asked again
+  files.set(storeCache, '{not json');
+  const damaged = await launch({ storeProductId: storeId, version: '1.0.5', clock, files, storeFetch: website({ windows: '1.0.5.0' }) });
+  assert.deepEqual((await damaged.ask()).body, { version: null });
+  assert.equal(damaged.storeFetches.length, 1);
+});
+
+test('the host answers only a GET at its Store address; other ~ paths are not files', async () => {
+  const host = await launch({ storeProductId: storeId, storeFetch: website({ windows: '1.0.5.0' }) });
+  assert.equal((await host.ask(undefined, 'POST')).status, 405);
+  assert.equal((await host.ask('app://mouthlife/~host/other')).status, 404);
+  assert.equal((await host.ask('app://mouthlife/~host/store-update?x=1')).status, 404);
+});
+
+test('the Store page opens only from the Store package, and only through the authored list', async () => {
+  const outbound = require('./outbound.json');
+  assert.ok(outbound.includes(storePage), 'outbound.json names the Store page');
+  const store = await launch({ storeProductId: storeId, outbound });
+  store.open(storePage);
+  store.open('ms-windows-store://pdp/?productid=9NLDHDVWDRL7');
+  store.open(`ms-windows-store://pdp/?productid=${storeId}`, { disposition: 'background-tab' });
+  await new Promise(setImmediate);
+  assert.deepEqual(store.opened, [storePage]);
+
+  for (const options of [{ msix: false, storeProductId: storeId }, { msix: true }]) {
+    const other = await launch({ ...options, outbound });
+    other.open(storePage);
+    other.open('https://smileonu.org/');
+    await new Promise(setImmediate);
+    assert.deepEqual(other.opened, ['https://smileonu.org/'], JSON.stringify(options));
+  }
+});
+
+test('the Store page in outbound.json is the Store profile\'s product', () => {
+  const identity = require('./msix/identity.cjs');
+  const config = identity.loadIdentityConfig();
+  const store = identity.resolveProfile(config, 'store');
+  assert.equal(store.storeProductId, storeId);
+  assert.equal(store.extraMetadata.msixStoreProductId, storeId);
+  const scratch = identity.resolveProfile(config, 'scratch');
+  assert.equal(scratch.storeProductId, null);
+  assert.equal(Object.hasOwn(scratch.extraMetadata, 'msixStoreProductId'), false);
+  const pages = require('./outbound.json').filter((url) => url.startsWith('ms-windows-store:'));
+  assert.deepEqual(pages, [`ms-windows-store://pdp/?productid=${store.storeProductId}`]);
+  // only the Store profile may carry a Store ID, and only a well-formed one
+  const scratchWithId = structuredClone(config);
+  scratchWithId.profiles.scratch.storeProductId = storeId;
+  assert.throws(() => identity.resolveProfile(scratchWithId, 'scratch'), /storeProductId/);
+  for (const bad of ['9pjqc97w6xfq', '9PJQC97W6XF', 'ms-windows-store://pdp/?productid=9PJQC97W6XFQ', 42]) {
+    const malformed = structuredClone(config);
+    malformed.profiles.store.storeProductId = bad;
+    assert.throws(() => identity.resolveProfile(malformed, 'store'), /storeProductId/, String(bad));
   }
 });

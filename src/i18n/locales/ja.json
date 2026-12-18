@@ -1298,5 +1298,10 @@
  "Standard": "標準",
  "Text Size": "文字サイズ",
  "Vibration": "振動",
- "Camera zoom": "カメラズーム"
+ "Camera zoom": "カメラズーム",
+ "MouthLife {0} is in the App Store": "MouthLife {0}がApp Storeで入手できます",
+ "MouthLife {0} is in the Microsoft Store": "MouthLife {0}がMicrosoft Storeで入手できます",
+ "Update": "アップデート",
+ "Opens the App Store.": "App Storeを開きます。",
+ "Opens the Microsoft Store.": "Microsoft Storeを開きます。"
 }

@@ -337,7 +337,10 @@ public struct RootContentView: View {
                     onDismissBrushResult: { coordinator.dismissBrushResult() },
                     onStartFlossing: { coordinator.startFlossFromBrushCard() },
                     reducedMotion: coordinator.reducedMotion,
-                    includeRinse: coordinator.includeRinse
+                    includeRinse: coordinator.includeRinse,
+                    storeUpdateVersion: coordinator.storeUpdateVersion,
+                    onOpenStoreUpdate: { coordinator.openStoreUpdate() },
+                    onDismissStoreUpdate: { coordinator.dismissStoreUpdate() }
                 )
                 .transition(.opacity)
 

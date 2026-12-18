@@ -209,6 +209,9 @@ const KEPT: Record<string, string> = {
   'mouthlife.leftHanded': 'Left-Handed foldable stage page order',
   // the city camera's 1x/2x zoom button (2026-12-18), kept like the app's UserDefaults choice
   'mouthlife.stageZoom': 'the city camera zoom, 1x or 2x',
+  // the Windows Store app's "newer version in the Microsoft Store" note (2026-12-18): a version put
+  // away stays away, as on the Mac, whose Erase Save leaves its UserDefaults twin alone too
+  'mouthlife.storeUpdate.dismissed': 'the Store version whose note was closed',
 };
 
 /** Erased, and what erasing means for each. */
@@ -253,6 +256,7 @@ function playedDevice(storage: Storage): { saveSys: SaveSystem; gate: TutorialGa
   storage.setItem('mouthlife.duoFoldSeen', '1');
   storage.setItem('mouthlife.leftHanded', '1');
   storage.setItem('mouthlife.stageZoom', '2');
+  storage.setItem('mouthlife.storeUpdate.dismissed', '1.0.6');
   storage.setItem('mouthlife.controls.v1', JSON.stringify({ v: 1, scrubMode: 'auto' }));
   storage.setItem('mouthlife.pacer.flossToolStyle', 'stringFloss');
   storage.setItem('mouthlife.pacer.mouthwashDurationStyle', 'quick30s');

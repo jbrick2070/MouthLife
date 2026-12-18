@@ -1287,5 +1287,10 @@
  "Standard": "標準",
  "Text Size": "文字大小",
  "Vibration": "震動",
- "Camera zoom": "相機縮放"
+ "Camera zoom": "相機縮放",
+ "MouthLife {0} is in the App Store": "MouthLife {0} 已在 App Store 上架",
+ "MouthLife {0} is in the Microsoft Store": "MouthLife {0} 已在 Microsoft Store 上架",
+ "Update": "更新",
+ "Opens the App Store.": "將開啟 App Store。",
+ "Opens the Microsoft Store.": "將開啟 Microsoft Store。"
 }
