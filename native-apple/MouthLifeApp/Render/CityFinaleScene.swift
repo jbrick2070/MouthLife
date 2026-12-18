@@ -444,7 +444,7 @@ private func schoolKind(_ finish: MolarFinish) -> CityFinale.StardustKind? {
 
 // MARK: - Shaders
 
-private enum FinaleShaders {
+enum FinaleShaders {
     /// The relief city: wave of light, coloured firework flashes, far twilight haze, and (for the
     /// mirror twin) gentle water-surface wave undulation.
     static func relief(mirror: Bool) -> String {
@@ -1027,6 +1027,12 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private let arts: [CityArt?]
 
     private let skyMaterial = SCNMaterial()
+    /// A city's 3D models, where its ending stands them in place of the pushed-out drawing (sprint S4:
+    /// Toronto's city finale at the medium and top tiers). Loaded in init, off the render thread.
+    private let modelLibrary: CityModelLibrary?
+    /// What the models add, for the test diary, and what SceneKit should prepare for them before the show.
+    private(set) var modelDiary = ""
+    private var modelPreparables: [Any] = []
     private var skyFor = -2
     private var reliefs: [Int: Relief] = [:]
     private let reliefRoot = SCNNode()
@@ -1132,7 +1138,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     func prepare(in view: SCNView, then: @escaping () -> Void) {
         // the scene as it stands, the materials the frame update swaps in later, and the stardust
         let swappedIn: [Any] = [ledgeLit, ledgeDim, cleanBody, pristineBody]
-        view.prepare([scene as Any] + swappedIn + stardustPreparables) { _ in
+        view.prepare([scene as Any] + swappedIn + modelPreparables + stardustPreparables) { _ in
             DispatchQueue.main.async { then() }
         }
     }
@@ -1146,6 +1152,10 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         let neon: Float
         let movers: [(motion: SkylineMotion, node: SCNNode, mirror: SCNNode, rest: SIMD3<Float>, normal: SIMD3<Float>, tangent: SIMD3<Float>, material: SCNMaterial, cx: Double)]
         let mirrors: [(SCNMaterial, SCNMaterial)]
+        /// The material of the 3D models that stand still (nil when the ending draws only the drawing).
+        let modelMaterial: SCNMaterial?
+        /// Switches the models' nodes as the show goes on (nil when the ending draws only the drawing).
+        let modelShowing: FinaleCityModels.Showing?
     }
 
     init(request: CityFinaleRequest, clock: FinaleSceneClock) {
@@ -1158,6 +1168,11 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         atTop = CityFinale.climbStatus(request.finishes).left == 0
         worldIndex = max(0, min(CityFinale.campaignPieces - 1, request.worldIndex))
         arts = CityFinale.hostIds.map { CitySkyline.art(forHost: $0) }
+        // The grand ending keeps the drawn reliefs for now (the other cities' credits); a city's own
+        // ending stands its models.
+        modelLibrary = request.kind == .city
+            ? CitySkylineBuilder.models(forHost: CityFinale.hostIds[max(0, min(CityFinale.campaignPieces - 1, request.worldIndex))], tier: request.qualityTier, ending: true)
+            : nil
         glowContents = glowImage()
         coinGlow = SCNNode()
         prizeSchool = (request.kind == .ending ? nil : schoolKind(request.finishes.indices.contains(request.worldIndex) ? request.finishes[request.worldIndex] : .empty))
@@ -1784,6 +1799,12 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private func relief(_ index: Int) -> Relief? {
         if let r = reliefs[index] { return r }
         guard index >= 0, index < arts.count, let art = arts[index], let plan = art.finale else { return nil }
+        // Where models stand, the drawn pieces they replace are left out (sky strips, the sun, water,
+        // far-off shapes and the moving groups the plan keeps stay).
+        let modelPlan: SkylineModelPlan? = modelLibrary.flatMap { library in
+            CitySkylineModels.finalePlan(forHost: CityFinale.hostIds[index]).flatMap { $0.kit == library.city ? $0 : nil }
+        }
+        let drawn = modelPlan.map { p in art.skyline.filter { !CitySkylineModels.isReplaced($0, plan: p) } } ?? art.skyline
         var solid = VertexBucket()
         var moving = Array(repeating: VertexBucket(), count: art.motions.count)
         let rests: [(x: Double, y: Double, world: Vec3)] = art.motions.enumerated().map { i, motion in
@@ -1859,7 +1880,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
                 }
             }
         }
-        for piece in art.skyline {
+        for piece in drawn {
             if let first = run.first, piece.order != first.order || piece.group != first.group { flush() }
             run.append(piece)
         }
@@ -1968,9 +1989,39 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
                 m, rest.x
             ))
         }
+        var modelMaterial: SCNMaterial?
+        var modelShowing: FinaleCityModels.Showing?
+        if let modelPlan, let library = modelLibrary,
+           let built = FinaleCityModels.build(plan: modelPlan, library: library, art: art, tier: request.qualityTier, haze: hazeVec) {
+            if let node = built.standing {
+                root.addChildNode(node)
+                if let geometry = node.geometry { modelPreparables.append(geometry) }
+            }
+            if let node = built.standingLight {
+                root.addChildNode(node)
+                if let geometry = node.geometry { modelPreparables.append(geometry) }
+            }
+            if let node = built.standingReflection {
+                mirrorRoot.addChildNode(node)
+                if let geometry = node.geometry { modelPreparables.append(geometry) }
+            }
+            mirrors.append((built.standingMaterial, built.standingTwin))
+            modelMaterial = built.standingMaterial
+            modelShowing = built.showing
+            for m in built.movers {
+                root.addChildNode(m.node)
+                mirrorRoot.addChildNode(m.mirror)
+                mirrors.append((m.material, m.twin))
+                movers.append((m.motion, m.node, m.mirror, m.rest, m.normal, m.tangent, m.material, m.cx))
+                if let geometry = m.node.childNodes.first?.geometry { modelPreparables.append(geometry) }
+            }
+            modelPreparables.append(built.standingMaterial)
+            modelPreparables.append(built.standingTwin)
+            modelDiary = "ending models: \(modelPlan.kit), \(request.qualityTier.rawValue) tier, \(built.triangles.models) triangles standing and \(built.triangles.reflection) in the reflection\(built.standingLight == nil ? "" : ", \(built.triangles.afterHandover) once the light copies take over")"
+        }
         root.isHidden = true
         reliefRoot.addChildNode(root)
-        let r = Relief(root: root, material: main, neon: plan.show == .neon ? 1 : 0, movers: movers, mirrors: mirrors)
+        let r = Relief(root: root, material: main, neon: plan.show == .neon ? 1 : 0, movers: movers, mirrors: mirrors, modelMaterial: modelMaterial, modelShowing: modelShowing)
         reliefs[index] = r
         return r
     }
@@ -2156,6 +2207,12 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         r.material.setValue(timeVal, forKey: "showTime")
         r.material.setValue(valA, forKey: "burstA")
         r.material.setValue(valB, forKey: "burstB")
+        r.modelShowing?.update(t: t, reducedMotion: reducedMotion)
+        if let models = r.modelMaterial {
+            models.setValue(timeVal, forKey: "showTime")
+            models.setValue(valA, forKey: "burstA")
+            models.setValue(valB, forKey: "burstB")
+        }
         for m in r.movers {
             var time: Double?
             if !reducedMotion {
@@ -2664,6 +2721,8 @@ struct FinaleSceneView: UIViewRepresentable {
         view.antialiasingMode = UIDevice.current.userInterfaceIdiom == .phone ? .multisampling2X : .multisampling4X
         view.backgroundColor = .black
         view.isUserInteractionEnabled = false
+        // Test builds only (`--finale-stats`): SceneKit's own readout of draw calls and triangles.
+        view.showsStatistics = AppDiagnostics.isTestBuild && ProcessInfo.processInfo.arguments.contains("--finale-stats")
     }
 }
 #elseif canImport(AppKit)

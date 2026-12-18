@@ -1098,6 +1098,10 @@ public final class AppCoordinator {
                 CitySkylineBuilder.testLeanDeg = max(0, min(40, degrees))
             }
             if args.contains("--gum=old") { CitySkylineBuilder.testOldGum = true }
+            if let arg = args.first(where: { $0.hasPrefix("--finale-hold=") }), let seconds = Double(arg.dropFirst("--finale-hold=".count)) {
+                // the finale stands still at this moment of its timeline (for screenshots)
+                FinaleClock.testHoldAt = max(0, seconds)
+            }
             if let arg = args.first(where: { $0.hasPrefix("--sealed=") }) {
                 CitySkylineBuilder.testSealDistrict = Int(arg.dropFirst("--sealed=".count))
             }
@@ -1360,7 +1364,10 @@ public final class AppCoordinator {
         reportAfterFinale = thenReport
         crumb(#"finale starts (\#(kind), city \#(worldIndex))"#)
         withAnimation(.easeOut(duration: 0.2)) {
-            finale = CityFinaleRequest(kind: kind, worldIndex: worldIndex, finishes: finishes ?? molarFinishes, reducedMotion: reducedMotion)
+            finale = CityFinaleRequest(
+                kind: kind, worldIndex: worldIndex, finishes: finishes ?? molarFinishes, reducedMotion: reducedMotion,
+                qualityTier: pictureQuality
+            )
         }
         // A show lasts 30 to 90 s and needs no touch: the screen must not dim and lock over it.
         updateIdleTimerPolicy()

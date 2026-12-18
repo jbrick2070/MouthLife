@@ -167,7 +167,7 @@ final class CityModelLibrary: @unchecked Sendable {
     // MARK: - The look
 
     static let windowStepsKey = "windowSteps"
-    private static let pictureKey = "cityPicture"
+    static let pictureKey = "cityPicture"
     private static let lookKey = "cityLook"
 
     /// A material for this city's models. `windowSteps` holds a district's four light levels (see
@@ -198,16 +198,11 @@ final class CityModelLibrary: @unchecked Sendable {
     out.cityUV = _geometry.texcoords[0];
     """
 
-    /// Sky light from above, a warm low sun from the east, a glossy highlight and a cool edge: a toy
-    /// city at sunrise. Windows shine in lamplight, signs in their own colour, each on one of the
-    /// district's four switches.
-    private static let surfaceModifier = """
-    #pragma arguments
-    texture2d<float> cityPicture;
-    float4 windowSteps;
-    float4 cityLook;
+    // The look is written in pieces, so the city ending's shader (FinaleCityModels.swift) lights its
+    // models exactly as the stage does and only changes how the windows and the walls follow the show.
 
-    #pragma body
+    /// The picture's colour, the sky and low sun on the surface, and the cool edge's inputs.
+    static let lookSample = """
     constexpr sampler citySampler(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear, max_anisotropy(4), lod_clamp(0.0, 7.0));
     float4 cityTex = cityPicture.sample(citySampler, in.cityUV);
     float cityGlow = max(0.0, cityTex.a * 2.0 - 1.0);
@@ -222,20 +217,54 @@ final class CityModelLibrary: @unchecked Sendable {
 
     float3 cityCell = floor(in.cityLocalPos * float3(3.6, 4.2, 3.6));
     float cityOwn = fract(sin(dot(cityCell, float3(12.9898, 78.233, 37.719))) * 43758.5453);
+    """
+
+    /// The stage's windows: each picks one of the district's four switches from where it stands.
+    private static let lookStageWindows = """
     float cityStep = windowSteps[int(min(3.0, floor(cityOwn * 4.0)))];
     float cityOn = clamp((cityStep - 0.14) / 0.68, 0.0, 1.12) * cityLook.x;
+    """
+
+    /// Lamplight for windows, a sign's own colour for signs.
+    static let lookShine = """
     float3 cityLamp = mix(float3(1.0, 0.70, 0.30), float3(0.46, 0.86, 1.0), smoothstep(0.0, 0.08, cityTex.b - cityTex.r));
     float cityVivid = max(cityTex.r, max(cityTex.g, cityTex.b)) - min(cityTex.r, min(cityTex.g, cityTex.b));
     float citySign = smoothstep(0.28, 0.5, cityVivid);
     float3 cityShine = mix(cityLamp * (1.0 + 0.45 * cityTex.g), cityTex.rgb * 1.25 + 0.04, citySign);
+    """
+
+    private static let lookStageMix = """
     // An unlit window is dark glass, not a painted square.
     cityCol = mix(cityCol, cityCol * 0.55, cityGlow * (1.0 - min(1.0, cityOn)));
     cityCol = mix(cityCol, cityShine, cityGlow * min(1.0, cityOn));
     cityCol += cityShine * cityGlow * max(0.0, cityOn - 1.0);
+    """
 
-    float3 cityHalf = normalize(cityV + citySun);
-    cityCol += float3(1.0, 0.95, 0.86) * pow(max(0.0, dot(cityN, cityHalf)), 42.0) * 0.35;
-    cityCol += float3(0.55, 0.72, 1.0) * pow(1.0 - max(0.0, dot(cityN, cityV)), 3.2) * 0.14;
+    /// A glossy highlight and a cool edge, scaled by `strength` (an expression).
+    static func lookGloss(strength: String) -> String {
+        """
+        float3 cityHalf = normalize(cityV + citySun);
+        cityCol += float3(1.0, 0.95, 0.86) * pow(max(0.0, dot(cityN, cityHalf)), 42.0) * 0.35 * \(strength);
+        cityCol += float3(0.55, 0.72, 1.0) * pow(1.0 - max(0.0, dot(cityN, cityV)), 3.2) * 0.14 * \(strength);
+        """
+    }
+
+    /// Sky light from above, a warm low sun from the east, a glossy highlight and a cool edge: a toy
+    /// city at sunrise. Windows shine in lamplight, signs in their own colour, each on one of the
+    /// district's four switches.
+    private static let surfaceModifier = """
+    #pragma arguments
+    texture2d<float> cityPicture;
+    float4 windowSteps;
+    float4 cityLook;
+
+    #pragma body
+    \(lookSample)
+    \(lookStageWindows)
+    \(lookShine)
+    \(lookStageMix)
+
+    \(lookGloss(strength: "1.0"))
 
     _surface.diffuse = float4(cityCol, 1.0);
     _surface.emission = float4(0.0);
