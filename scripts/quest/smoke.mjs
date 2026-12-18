@@ -378,6 +378,19 @@ async function openOptions(page) {
   else await btn.click();
 }
 
+/** Closes the Options drawer when `#quest-settings` is currently visible. */
+async function closeOptions(page) {
+  const btn = page.locator('#quest-options');
+  if ((await btn.count()) === 0) return;
+  const state = await page.evaluate(() => ({
+    hidden: Boolean(document.getElementById('quest-settings')?.hidden),
+    presenting: Boolean(window.__MOUTHLIFE_QUEST__?.presenting),
+  }));
+  if (state.hidden) return;
+  if (state.presenting) await btn.dispatchEvent('click');
+  else await btn.click();
+}
+
 /** The picker must take the pointer (the bar around it lets it through to the canvas). */
 async function checkPickerTakesPointer(page, label) {
   await openOptions(page);
@@ -386,12 +399,14 @@ async function checkPickerTakesPointer(page, label) {
     const r = el.getBoundingClientRect();
     return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === el && getComputedStyle(el).pointerEvents !== 'none';
   });
+  await closeOptions(page);
   check(`${label}: city picker takes the pointer`, takes);
 }
 
 async function pickCity(page, id) {
   await openOptions(page);
   await page.selectOption('#quest-city', id);
+  await closeOptions(page);
 }
 
 /** Board rectangle on screen: the projected bounds of the board's four corners at crown height. */
@@ -1567,7 +1582,7 @@ async function keyboardRound(page, label) {
     window.__MOUTHLIFE_QUEST__.restartRun();
   });
   await settle(page, 4);
-  await page.locator('#quest-canvas').click({ position: { x: 480, y: 560 } });
+  await page.locator('#quest-canvas').click({ position: { x: 480, y: 300 } });
   const drive = async (key, ms) => {
     const a = (await sim(page)).probe;
     await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));

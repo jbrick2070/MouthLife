@@ -106,7 +106,7 @@ interface PendingCaption {
 export class CaptionQueue {
   private active: ActiveCaption | null = null;
   private readonly pending: PendingCaption[] = [];
-  private readonly lastShownAt = new Map<string, number>();
+  private readonly cooldownByLine = new Map<string, number>();
 
   /** Raises a sound cue at `nowSec` (monotonic seconds). */
   raise(kind: CaptionKind, pan: number | undefined, nowSec: number): void {
@@ -115,7 +115,7 @@ export class CaptionQueue {
     const priority = CAPTION_PRIORITY[kind];
 
     if (this.active && this.active.line === line) return;
-    const prevShown = this.lastShownAt.get(line);
+    const prevShown = this.cooldownByLine.get(line);
     if (prevShown !== undefined && nowSec - prevShown < CAPTION_TIMING.repeatCooldownSec - 1e-9) {
       return;
     }
@@ -130,7 +130,7 @@ export class CaptionQueue {
     // holds for its full minShowSec so captions never flash faster than 2 s.
     if (nowSec <= this.active.shownAt + CAPTION_TIMING.sameFrameSec && priority > this.active.priority) {
       const displaced = this.active;
-      this.lastShownAt.delete(displaced.line);
+      this.cooldownByLine.delete(displaced.line);
       this.enqueue(displaced.line, displaced.kind, displaced.priority, displaced.shownAt);
       this.activate(line, kind, priority, nowSec);
       return;
@@ -149,12 +149,12 @@ export class CaptionQueue {
   clear(): void {
     this.active = null;
     this.pending.length = 0;
-    this.lastShownAt.clear();
+    this.cooldownByLine.clear();
   }
 
   private activate(line: string, kind: CaptionKind, priority: number, nowSec: number): void {
     this.active = { line, kind, priority, shownAt: nowSec };
-    this.lastShownAt.set(line, nowSec);
+    this.cooldownByLine.set(line, nowSec);
   }
 
   private enqueue(line: string, kind: CaptionKind, priority: number, raisedAt: number): void {
@@ -191,7 +191,7 @@ export class CaptionQueue {
         this.pending.splice(i, 1);
         continue;
       }
-      const prev = this.lastShownAt.get(p.line);
+      const prev = this.cooldownByLine.get(p.line);
       if (prev !== undefined && nowSec - prev < CAPTION_TIMING.repeatCooldownSec - 1e-9) {
         this.pending.splice(i, 1);
         continue;
