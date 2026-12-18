@@ -1,22 +1,15 @@
 // Visible fading pointing rays for interactive VR surfaces (cards, Home) — Sprint B3 [H].
 // Draws a thin fading beam from each pointing hand (leading hand brighter), shortened to the exact
 // landing dot when hitting a surface, hidden during play, flights, away/system menus, and look-and-pinch,
-// and emits one light haptic tick whenever a pointing hand enters or changes its hovered target.
+// and emits one light haptic tick whenever a pointing hand changes its hovered target.
 
 import * as THREE from 'three';
 import type { HapticPadLike } from '../haptics';
+import { TUNING } from '../tuning';
 import { MAX_UI_RAYS, type InputModality, type UiRay } from './router';
 
-export const LEAD_RAY_OPACITY = 0.86;
-export const SECONDARY_RAY_OPACITY = 0.34;
 export const LEAD_RAY_COLOR = 0xccfbf1;
 export const SECONDARY_RAY_COLOR = 0x5eead4;
-export const LEAD_RAY_WIDTH_M = 0.0042;
-export const SECONDARY_RAY_WIDTH_M = 0.003;
-export const DEFAULT_RAY_LENGTH_M = 1.8;
-
-export const HOVER_TICK_STRENGTH = 0.12;
-export const HOVER_TICK_DURATION_MS = 16;
 
 const PLUS_Z = new THREE.Vector3(0, 0, 1);
 
@@ -51,11 +44,11 @@ export interface PointerRayStepInput {
   onHoverTick(hand: 'left' | 'right'): void;
 }
 
-/** Fires a light haptic hover tick on a gamepad's actuator (safe no-op if unsupported). */
+/** Fires a light haptic hover tick on a gamepad's actuator using TUNING start values (safe no-op if unsupported). */
 export function pulseHoverPad(
   pad: HapticPadLike | null,
-  strength = HOVER_TICK_STRENGTH,
-  durationMs = HOVER_TICK_DURATION_MS,
+  strength = TUNING.hoverTickStrength.value,
+  durationMs = TUNING.hoverTickDurationMs.value,
 ): boolean {
   if (!pad) return false;
   const s = Math.max(0, Math.min(1, strength));
@@ -152,13 +145,10 @@ export function buildRayBeamGeometry(): THREE.BufferGeometry {
       0, 1,
     );
     indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-    // Explicit back face so FrontSide renders from all roll angles around the ray axis.
     indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
   };
 
-  // Horizontal ribbon in X across [-0.5..0.5], Z in [0..1]
   pushQuad(-0.5, 0, 0, -0.5, 0, 1, 0.5, 0, 1, 0.5, 0, 0);
-  // Vertical ribbon in Y across [-0.5..0.5], Z in [0..1]
   pushQuad(0, -0.5, 0, 0, -0.5, 1, 0, 0.5, 1, 0, 0.5, 0);
 
   const geo = new THREE.BufferGeometry();
@@ -170,6 +160,7 @@ export function buildRayBeamGeometry(): THREE.BufferGeometry {
 }
 
 interface HoverMemory {
+  primed: boolean;
   scope: number;
   index: number;
 }
@@ -188,8 +179,8 @@ export class PointerRayController {
     targetIndex: -1,
   };
   private readonly hoverByHand: Record<'left' | 'right', HoverMemory> = {
-    left: { scope: 0, index: -1 },
-    right: { scope: 0, index: -1 },
+    left: { primed: false, scope: 0, index: -1 },
+    right: { primed: false, scope: 0, index: -1 },
   };
   private activeRayCount = 0;
 
@@ -206,7 +197,7 @@ export class PointerRayController {
       const mat = new THREE.MeshBasicMaterial({
         map: this.fadeTexture,
         color: SECONDARY_RAY_COLOR,
-        opacity: SECONDARY_RAY_OPACITY,
+        opacity: TUNING.secondaryRayOpacity.value,
         transparent: true,
         toneMapped: false,
         fog: false,
@@ -229,11 +220,17 @@ export class PointerRayController {
     return this.activeRayCount;
   }
 
-  private clearHoverMemory(): void {
-    this.hoverByHand.left.scope = 0;
-    this.hoverByHand.left.index = -1;
-    this.hoverByHand.right.scope = 0;
-    this.hoverByHand.right.index = -1;
+  private clearHoverMemory(hand?: 'left' | 'right'): void {
+    if (!hand || hand === 'left') {
+      this.hoverByHand.left.primed = false;
+      this.hoverByHand.left.scope = 0;
+      this.hoverByHand.left.index = -1;
+    }
+    if (!hand || hand === 'right') {
+      this.hoverByHand.right.primed = false;
+      this.hoverByHand.right.scope = 0;
+      this.hoverByHand.right.index = -1;
+    }
   }
 
   /** Hides all rays immediately, clears hover state, and returns the group to the default scene. */
@@ -260,6 +257,11 @@ export class PointerRayController {
     let seenRight = false;
     let drawn = 0;
     const scale = input.worldUnitsPerMetre > 1e-4 ? input.worldUnitsPerMetre : 1;
+    const leadOpacity = TUNING.leadRayOpacity.value;
+    const secOpacity = Math.min(leadOpacity - 0.01, TUNING.secondaryRayOpacity.value);
+    const leadWidthM = TUNING.leadRayWidthM.value;
+    const secWidthM = TUNING.secondaryRayWidthM.value;
+    const defaultLengthM = TUNING.defaultRayLengthM.value;
 
     for (let i = 0; i < input.rays.length && drawn < this.meshes.length; i++) {
       const ray = input.rays[i];
@@ -282,14 +284,14 @@ export class PointerRayController {
       const mesh = this.meshes[drawn++];
       const mat = mesh.material;
       mat.color.setHex(isLeading ? LEAD_RAY_COLOR : SECONDARY_RAY_COLOR);
-      mat.opacity = isLeading ? LEAD_RAY_OPACITY : SECONDARY_RAY_OPACITY;
+      mat.opacity = isLeading ? leadOpacity : secOpacity;
 
-      const widthWorld = (isLeading ? LEAD_RAY_WIDTH_M : SECONDARY_RAY_WIDTH_M) * scale;
+      const widthWorld = (isLeading ? leadWidthM : secWidthM) * scale;
       const hitDist = this.hitScratch.distanceWorld;
       const lengthWorld =
         hitDist !== null && Number.isFinite(hitDist) && hitDist > 0
           ? hitDist
-          : DEFAULT_RAY_LENGTH_M * scale;
+          : defaultLengthM * scale;
 
       mesh.position.set(ray.origin.x, ray.origin.y, ray.origin.z);
       mesh.quaternion.setFromUnitVectors(PLUS_Z, this.dirScratch);
@@ -301,21 +303,18 @@ export class PointerRayController {
       const hasTarget = this.hitScratch.targetIndex >= 0 && this.hitScratch.targetScope > 0;
       const nextScope = hasTarget ? this.hitScratch.targetScope : 0;
       const nextIndex = hasTarget ? this.hitScratch.targetIndex : -1;
-      if (hasTarget && (nextScope !== mem.scope || nextIndex !== mem.index)) {
+      if (!mem.primed) {
+        // First visible frame after opening/unhiding: adopt initial hovered target without double-buzzing open tap.
+        mem.primed = true;
+      } else if (hasTarget && (nextScope !== mem.scope || nextIndex !== mem.index)) {
         input.onHoverTick(ray.hand);
       }
       mem.scope = nextScope;
       mem.index = nextIndex;
     }
 
-    if (!seenLeft) {
-      this.hoverByHand.left.scope = 0;
-      this.hoverByHand.left.index = -1;
-    }
-    if (!seenRight) {
-      this.hoverByHand.right.scope = 0;
-      this.hoverByHand.right.index = -1;
-    }
+    if (!seenLeft) this.clearHoverMemory('left');
+    if (!seenRight) this.clearHoverMemory('right');
 
     for (let i = drawn; i < this.meshes.length; i++) {
       this.meshes[i].visible = false;

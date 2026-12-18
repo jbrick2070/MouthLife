@@ -46,6 +46,49 @@ export const TUNING = defineTuning({
     unit: 'Hz',
     reason: 'Preferred Quest 3S refresh rate requested via updateTargetFrameRate.',
   },
+  // B3: visible pointing rays & hover tick
+  leadRayOpacity: {
+    default: 0.86,
+    range: [0.3, 1.0],
+    unit: 'alpha',
+    reason: 'Opacity of the leading pointing hand ray on cards and Home.',
+  },
+  secondaryRayOpacity: {
+    default: 0.34,
+    range: [0.1, 0.8],
+    unit: 'alpha',
+    reason: 'Opacity of non-leading pointing hand rays on cards and Home.',
+  },
+  leadRayWidthM: {
+    default: 0.0042,
+    range: [0.0015, 0.012],
+    unit: 'm',
+    reason: 'Ribbon thickness of the leading pointing hand ray in headset metres.',
+  },
+  secondaryRayWidthM: {
+    default: 0.003,
+    range: [0.001, 0.01],
+    unit: 'm',
+    reason: 'Ribbon thickness of non-leading pointing hand rays in headset metres.',
+  },
+  defaultRayLengthM: {
+    default: 1.8,
+    range: [0.6, 4.0],
+    unit: 'm',
+    reason: 'Fallback reach of a pointing ray in headset metres when it misses a surface.',
+  },
+  hoverTickStrength: {
+    default: 0.12,
+    range: [0.02, 0.5],
+    unit: 'gain',
+    reason: 'Haptic actuator strength for the light hover tick when a ray enters a new target.',
+  },
+  hoverTickDurationMs: {
+    default: 16,
+    range: [5, 50],
+    unit: 'ms',
+    reason: 'Haptic actuator pulse duration for the light hover tick on target change.',
+  },
   // C4: graphics quality scales
   standardScale: {
     default: 1.0,
@@ -318,6 +361,12 @@ export function applyTuneSearch(search: string, target: typeof TUNING = TUNING):
   }
   if (target.stickFullTiltCm.value < target.stickDeadZoneCm.value + 0.5) {
     target.stickFullTiltCm.value = Math.min(target.stickFullTiltCm.range[1], target.stickDeadZoneCm.value + 0.5);
+  }
+  if (target.secondaryRayOpacity.value >= target.leadRayOpacity.value - 0.05) {
+    target.secondaryRayOpacity.value = Math.max(
+      target.secondaryRayOpacity.range[0],
+      target.leadRayOpacity.value - 0.05,
+    );
   }
   return errors.length > 0 ? errors.join('; ') : null;
 }
