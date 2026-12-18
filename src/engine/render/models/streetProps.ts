@@ -226,6 +226,7 @@ function* lampRowSteps(parts: readonly LampPart[]): Generator<void, THREE.Buffer
   const bulb = new Float32Array(corners);
   const index = new Uint16Array(points);
   const v = new THREE.Vector3();
+  const box = new THREE.Box3();
   let base = 0;
   let at = 0;
   for (const part of parts) {
@@ -233,8 +234,10 @@ function* lampRowSteps(parts: readonly LampPart[]): Generator<void, THREE.Buffer
     for (let i = 0; i < mesh.vertexCount; i++) {
       v.fromArray(mesh.positions, i * 3).applyMatrix4(transform);
       position.setXYZ(base + i, v.x, v.y, v.z);
+      box.expandByPoint(v);
       v.fromArray(mesh.normals, i * 3).transformDirection(transform);
       normal.setXYZ(base + i, v.x, v.y, v.z);
+      if (i % 500 === 499) yield;
     }
     color.set(mesh.colors, base * 3);
     bulb.fill(part.bulb, base, base + mesh.vertexCount);
@@ -248,7 +251,7 @@ function* lampRowSteps(parts: readonly LampPart[]): Generator<void, THREE.Buffer
   geometry.setAttribute('color', new THREE.BufferAttribute(color, 3));
   geometry.setAttribute('bulb', new THREE.BufferAttribute(bulb, 1));
   geometry.setIndex(new THREE.BufferAttribute(index, 1));
-  geometry.computeBoundingSphere();
+  geometry.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
   return geometry;
 }
 
