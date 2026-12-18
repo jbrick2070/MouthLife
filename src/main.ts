@@ -72,6 +72,7 @@ import { legendScheme } from './engine/controls/controlLegend';
 import type { GuideEnv } from './engine/controls/controlsGuide';
 import { webKeyLabels } from './engine/controls/webKeyLabels';
 import { CityFinaleOverlay } from './ui/CityFinaleOverlay';
+import { preloadCityEnding } from './engine/render/models/finaleDriftArt';
 import { stardustDebug } from './engine/render/FinaleStardustGpu';
 import { graphicsCardHtml, isGraphicsFailureCardOpen, mountGraphicsFailureCard } from './ui/graphicsFailureCard';
 import { molarFinishForGrade, type MolarFinish } from './config/cityFinale';
@@ -876,6 +877,8 @@ function bootstrapMouthLife(): void {
     const cartridge = getCartridgeById(worldId);
     session.loadCartridge(cartridge, saveSys.getSave(), mode);
     sceneMgr.mountCartridgeMesh(cartridge, session);
+    // The same for the pictures of its 3D ending (asking for a city lets the last one's go, so after the mount).
+    if (mode === 'ARCADE') void preloadCityEnding(campaignIndex, molarFinishes(), sceneMgr.getActiveQualityTier());
 
     sound.playOrbitalDive();
     switchMode(mode);

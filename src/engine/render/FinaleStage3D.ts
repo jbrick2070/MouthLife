@@ -114,6 +114,10 @@ import {
   type SkylinePiece,
 } from '../../config/citySkylineGeometry';
 import { GlowPass } from './GlowPass';
+import { FinaleCityModels, drawnBesideModels, finaleModelSource, type FinaleModelSource } from './models/finaleCityModels';
+import { FinaleDrift } from './models/finaleDrift';
+import { driftSheetNow } from './models/finaleDriftArt';
+import { warmForFinale } from './models/finaleWarm';
 import { QUALITY_TIER_SPECS } from '../../config/gameConfig';
 import type { QualityTier } from '../types';
 import { FinaleStardustGpu, probeStardustGpu, type StardustTouch } from './FinaleStardustGpu';
@@ -308,7 +312,9 @@ class CityRelief {
     glow: THREE.IUniform;
     cx: number;
   }[] = [];
-  constructor(art: CityArt, plan: CityFinalePlan) {
+  /** The city's 3D models, in place of the drawn pieces they stand for (models/finaleCityModels.ts). */
+  readonly models: FinaleCityModels | null = null;
+  constructor(art: CityArt, plan: CityFinalePlan, stand: FinaleModelSource | null = null) {
     const stops = skyStops(art);
     const midHorizon = hexColor(stops.colors[2][0]);
     const inSpace = plan.show === 'meteors';
@@ -366,7 +372,7 @@ class CityRelief {
       for (const piece of run) this.addPiece(target, piece, kind, cx, origin);
       run = [];
     };
-    for (const piece of art.skyline) {
+    for (const piece of stand ? drawnBesideModels(art.skyline, stand.plan) : art.skyline) {
       if (run.length && (piece.order !== run[0].order || piece.group !== run[0].group)) flush();
       run.push(piece);
     }
@@ -440,6 +446,12 @@ class CityRelief {
         cx: rest.x,
       });
     });
+    if (stand) {
+      this.models = new FinaleCityModels(stand, art, this.uniforms);
+      this.group.add(this.models.root);
+      mirrorRoot.add(this.models.water);
+      this.movers.push(...this.models.movers);
+    }
   }
 
   private addPiece(b: ReliefBucket, piece: SkylinePiece, kind: number, cx: number, origin: THREE.Vector3 | null): void {
@@ -530,6 +542,7 @@ class CityRelief {
     else ua.set(0, 0, 0, 0);
     if (burstB) ub.copy(burstB);
     else ub.set(0, 0, 0, 0);
+    this.models?.update(t, reducedMotion);
     const q = this.tmpQ;
     for (const m of this.movers) {
       let time: number | null = null;
@@ -552,6 +565,7 @@ class CityRelief {
   }
 
   dispose(): void {
+    this.models?.dispose();
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();
   }
@@ -1550,6 +1564,13 @@ export class FinaleStage3D {
   private readonly tmpV2 = new THREE.Vector2();
 
   private readonly quality: QualityTier;
+  /** The city's own things falling through its ending, and the mist at the mountain's foot (not on low). */
+  private drift: FinaleDrift | null = null;
+  /** The models this ending stands, settled as it starts; null draws the drawing for the whole show. */
+  private modelSource: FinaleModelSource | null = null;
+  /** Set while the models' and the drift's shaders are tried, so a failure there keeps the drawing, not the flat show. */
+  private modelsWarming = false;
+  private modelsFailed = false;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -1578,6 +1599,11 @@ export class FinaleStage3D {
           // the GPU stardust's own shaders: keep the closed-form swarm, not the flat show
           console.warn('[finale] GPU stardust shader failed, keeping the closed-form swarm', gl.getProgramInfoLog(program), gl.getShaderInfoLog(vertexShader), gl.getShaderInfoLog(fragmentShader));
           this.stardustShaderFailed = true;
+          return;
+        }
+        if (this.modelsWarming) {
+          console.warn('[finale] a model shader failed, keeping the drawing', gl.getProgramInfoLog(program), gl.getShaderInfoLog(vertexShader), gl.getShaderInfoLog(fragmentShader));
+          this.modelsFailed = true;
           return;
         }
         console.error('[finale] shader failed, drawing the 2D show', gl.getProgramInfoLog(program));
@@ -2164,6 +2190,16 @@ export class FinaleStage3D {
     // built now too (the ending shows all five), and the materials swapped in later are compiled
     // on a hidden stand-in, so nothing is built or compiled mid-show (agy review BUG-19).
     if (this.renderer) {
+      if (this.quality !== 'low' && stardust.parts.includes('city')) {
+        this.modelSource = finaleModelSource(worldIndex, this.quality, !!look.withEnding);
+        this.drift = new FinaleDrift({
+          tier: this.quality,
+          inSpace: cities[worldIndex]?.plan.show === 'meteors',
+          sheet: driftSheetNow(worldIndex),
+          nextSheet: driftSheetNow(finaleClimbStatus(finishes).next),
+        });
+        this.scene.add(this.drift.root);
+      }
       if (look.withEnding) for (let i = 0; i < this.cities.length; i++) this.relief(i);
       else this.relief(worldIndex);
       // The stand-ins use the molar's and the ledges' own shapes: three.js picks a shader variant
@@ -2179,7 +2215,29 @@ export class FinaleStage3D {
         // drawing will compile them instead
       }
       this.scene.remove(standIns);
+      this.warmModels(this.renderer);
     }
+  }
+
+  /** The models and the drift drawn once, unseen, so nothing of theirs is first sent or compiled in mid show. */
+  private warmModels(r: THREE.WebGLRenderer): void {
+    const relief = this.reliefs.get(this.worldIndex);
+    const parts = [relief?.models?.root, relief?.models?.water, this.drift?.root].filter((o) => !!o);
+    if (!relief || !parts.length) return;
+    this.modelsWarming = true;
+    relief.group.visible = true;
+    warmForFinale(r, this.scene, this.camera, parts);
+    relief.group.visible = false;
+    this.modelsWarming = false;
+    if (!this.modelsFailed) return;
+    this.modelSource = null;
+    if (this.drift) this.scene.remove(this.drift.root);
+    this.drift?.dispose();
+    this.drift = null;
+    this.scene.remove(relief.group);
+    relief.dispose();
+    this.reliefs.delete(this.worldIndex);
+    this.relief(this.worldIndex);
   }
 
   private relief(i: number): CityRelief | null {
@@ -2187,7 +2245,7 @@ export class FinaleStage3D {
     if (!city) return null;
     let r = this.reliefs.get(i);
     if (!r) {
-      r = new CityRelief(city.art, city.plan);
+      r = new CityRelief(city.art, city.plan, i === this.worldIndex ? this.modelSource : null);
       r.group.visible = false;
       this.reliefs.set(i, r);
       this.scene.add(r.group);
@@ -2723,6 +2781,7 @@ export class FinaleStage3D {
     this.signGlow.visible = false;
     this.wormholePorcelain.count = 0;
     this.wormholeAccent.count = 0;
+    if (this.drift) this.drift.root.visible = false;
   }
 
   /** The wormhole's teeth, each crown turned toward the tunnel's middle. */
@@ -2886,6 +2945,8 @@ export class FinaleStage3D {
     );
     this.placeProbe(t, dy);
     this.placeWormhole(t);
+    relief.models?.placeFoot(t, w / Math.max(1, h), this.reducedMotion);
+    this.drift?.update(t, this.reducedMotion, this.camera.position);
     // the probe's trail
     if (this.probe.visible && !this.reducedMotion) {
       for (let k = 1; k <= 7; k++) {
@@ -3337,6 +3398,7 @@ export class FinaleStage3D {
       this.gpuParts.length = 0;
     }
     for (const r of this.reliefs.values()) r.dispose();
+    this.drift?.dispose();
     for (const d of this.disposables) d.dispose();
     this.sparks.dispose();
     this.streaks.dispose();
