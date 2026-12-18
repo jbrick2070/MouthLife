@@ -72,6 +72,7 @@ import { legendScheme } from './engine/controls/controlLegend';
 import type { GuideEnv } from './engine/controls/controlsGuide';
 import { webKeyLabels } from './engine/controls/webKeyLabels';
 import { CityFinaleOverlay } from './ui/CityFinaleOverlay';
+import { preloadCityEnding } from './engine/render/models/finaleDriftArt';
 import { stardustDebug } from './engine/render/FinaleStardustGpu';
 import { graphicsCardHtml, isGraphicsFailureCardOpen, mountGraphicsFailureCard } from './ui/graphicsFailureCard';
 import { molarFinishForGrade, type MolarFinish } from './config/cityFinale';
@@ -104,6 +105,8 @@ declare global {
       launchStage: (worldId: string, mode?: 'ARCADE' | 'PULP_RESCUE') => void;
       /** Plays a city's finale (or the ending) straight away, for checking it. */
       playFinale: (kind: 'city' | 'ending' | 'city+ending', worldIndex?: number, finishes?: MolarFinish[]) => void;
+      /** Goes to a time (seconds) in the finale that is playing and holds it there; with `run`, plays on. */
+      finaleAt: (t: number, run?: boolean) => void;
       /** The GPU stardust's switches, for checking the fallback: never the GPU, or latch at a show time. */
       stardust: typeof stardustDebug;
     };
@@ -874,6 +877,8 @@ function bootstrapMouthLife(): void {
     const cartridge = getCartridgeById(worldId);
     session.loadCartridge(cartridge, saveSys.getSave(), mode);
     sceneMgr.mountCartridgeMesh(cartridge, session);
+    // The same for the pictures of its 3D ending (asking for a city lets the last one's go, so after the mount).
+    if (mode === 'ARCADE') void preloadCityEnding(campaignIndex, molarFinishes(), sceneMgr.getActiveQualityTier());
 
     sound.playOrbitalDive();
     switchMode(mode);
@@ -1419,6 +1424,7 @@ function bootstrapMouthLife(): void {
         if (kind !== 'ending') switchMode(back === 'ARCADE' || back === 'PULP_RESCUE' ? 'HUB' : back);
       });
     },
+    finaleAt: (t, run) => finaleOverlay?.seekForTesting(t, run),
   };
 }
 

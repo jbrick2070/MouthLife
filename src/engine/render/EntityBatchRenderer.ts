@@ -14,16 +14,19 @@ import {
   BRUSH_BASE_RADIUS,
   BRUSH_BASS_ARC_RAD,
   MAX_PARTICLES_ULTRA,
+  PROBE_RADIUS,
   QUALITY_TIER_SPECS,
   SITE_RESTORE_CLEAN_RATIO,
   SMOOTH_BASK_THRESHOLD,
   SURGE_MAX,
 } from '../../config/gameConfig';
-import { findNearestZipMouth, sampleTerrainHeight } from '../physics/CollisionSystem';
+import { findNearestZipMouth, groundUnder, resolveCircleCollisions, sampleTerrainHeight } from '../physics/CollisionSystem';
 import type { WorldSession } from '../sim/WorldSession';
 import type { AppMode, QualityTier, WorldCartridge } from '../types';
 import { mergeBufferGeometriesSimple } from './CartridgeMeshBuilder';
-import { SUN_DEPTH_MATERIAL, SUN_DEPTH_MATERIAL_OPTIONS } from './SunShadowPass';
+import type { SpriteModels } from './models/spriteModels';
+import { COLONY_TINT, GERM_CLEARANCE, GERM_RADIUS, SUGAR_TINT } from './models/spriteSizes';
+import { NO_SUN_SHADOW, SUN_DEPTH_MATERIAL, SUN_DEPTH_MATERIAL_OPTIONS } from './SunShadowPass';
 
 interface ParticleSlot {
   active: boolean;
@@ -62,6 +65,20 @@ interface ShardSlot {
 }
 
 const MAX_SHARDS = 48;
+
+/** How far a rolling germ has turned, and where it was last drawn. */
+interface GermRoll {
+  x: number;
+  z: number;
+  angle: number;
+  heading: number;
+}
+
+/** White with a little of a city's colour in it, mixed as the app mixes it (in sRGB). */
+function tintOver(out: THREE.Color, hex: number, amount: number): THREE.Color {
+  const part = (shift: number): number => 1 - amount + (amount * ((hex >> shift) & 0xff)) / 255;
+  return out.setRGB(part(16), part(8), part(0), THREE.SRGBColorSpace);
+}
 
 // ---------------------------------------------------------------------------------------------
 // Shared single-pass lit prop shader (instancing + optional vertex colors, pearlescent
@@ -125,6 +142,7 @@ const LIT_PROP_FRAG = /* glsl */ `
   uniform float uOpacity;
   uniform float uIridescence;
   uniform float uEmissive;
+  uniform float uAsWritten;
   uniform float uTime;
   varying vec3 vWorldNormal;
   varying vec3 vWorldPos;
@@ -146,6 +164,9 @@ const LIT_PROP_FRAG = /* glsl */ `
     float spec = pow(max(dot(N, H), 0.0), 46.0) * 0.65;
     float rim = pow(1.0 - NdotV, 2.5) * 0.38;
     vec3 albedo = uBaseColor * vInstColor;
+    // the flat game's stages: the city's colours as written in its palette, as the app has them (this shader's
+    // output is not converted, and the colours reach it as linear light: dark and over-vivid)
+    if (uAsWritten > 0.5) albedo = pow(max(albedo, vec3(0.0)), vec3(1.0 / 2.2));
     vec3 col = albedo * (0.38 + 0.72 * wrap) + vec3(0.88, 0.98, 1.0) * (spec + rim);
     if (uIridescence > 0.0) {
       float f = 1.0 - NdotV;
@@ -170,6 +191,7 @@ export function createCrystalLitMaterial(
       uOpacity: { value: opacity },
       uIridescence: { value: opts.iridescence ?? 0 },
       uEmissive: { value: opts.emissive ?? 0 },
+      uAsWritten: { value: 0 },
       uTime: { value: 0 },
     },
     vertexShader: LIT_PROP_VERT,
@@ -494,6 +516,13 @@ export class EntityBatchRenderer {
 
   // HYDRA-1 articulated micro-dental craft
   private probeGroup = new THREE.Group();
+  /** The ship's built-up parts (hull, dome, brush tufts): hidden while the 3D model stands in for them. */
+  private readonly builtUpShip: THREE.Object3D[] = [];
+  /** The flat game's 3D models (`setSpriteModels`); the VR edition never sets them. */
+  private sprites: SpriteModels | null = null;
+  private readonly germRolls = new Map<number, GermRoll>();
+  /** Where things that never move stand, by id: the ground under their whole footprint. */
+  private readonly standing = new Map<string, number>();
   private probeHullMat: THREE.ShaderMaterial;
   private probeHullShadowMat: THREE.ShaderMaterial;
   private bristleTuftInst: THREE.InstancedMesh;
@@ -518,6 +547,9 @@ export class EntityBatchRenderer {
   private mutansAuraInst: THREE.InstancedMesh;
   private siteInst: THREE.InstancedMesh;
   private siteHaloInst: THREE.InstancedMesh;
+  /** The flat game's stages, as in the app: a dark ring under each colony beacon and a light in each spring. */
+  private siteRingInst: THREE.InstancedMesh | null = null;
+  private springLightInst: THREE.InstancedMesh | null = null;
   private siteHaloMat: THREE.ShaderMaterial;
   private sucroseInst: THREE.InstancedMesh;
   private sucroseMat: THREE.ShaderMaterial;
@@ -596,6 +628,7 @@ export class EntityBatchRenderer {
     this.probeHullShadowMat.defaultAttributeValues.aProbePart = [0];
     hullMesh.userData[SUN_DEPTH_MATERIAL] = this.probeHullShadowMat;
     this.probeGroup.add(hullMesh);
+    this.builtUpShip.push(hullMesh);
 
     // Translucent cockpit dome renders after the opaque core.
     const domeGeo = new THREE.SphereGeometry(0.36, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2);
@@ -611,6 +644,7 @@ export class EntityBatchRenderer {
     );
     this.cockpitDome.position.set(0.24, 0.2, 0);
     this.probeGroup.add(this.cockpitDome);
+    this.builtUpShip.push(this.cockpitDome);
 
     // Oscillating sonic bristle tufts under the brush head (1 instanced draw call)
     const tuftGeo = new THREE.CylinderGeometry(0.03, 0.045, 0.3, 5, 1);
@@ -627,6 +661,7 @@ export class EntityBatchRenderer {
     this.bristleTuftInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.bristleTuftInst.frustumCulled = false;
     this.probeGroup.add(this.bristleTuftInst);
+    this.builtUpShip.push(this.bristleTuftInst);
 
     // Sonic Bristle sweep arc fan
     const arcGeo = new THREE.RingGeometry(0.68, BRUSH_BASE_RADIUS, 24, 1, -0.5, 1.0);
@@ -809,6 +844,54 @@ export class EntityBatchRenderer {
     this.particleInst.count = this.activeParticleCap;
   }
 
+  /**
+   * The flat game's stages, as the app has them: beacons, springs, colonies and bridges in their colours as written
+   * (`uAsWritten`), a crisp colony beacon over a dark ring, and a light in each spring.
+   */
+  useAppStageLook(): void {
+    if (this.siteRingInst) return;
+    this.siteInst.geometry.dispose();
+    this.siteInst.geometry = new THREE.OctahedronGeometry(0.56, 0);
+    const gem = (this.siteInst.material as THREE.ShaderMaterial).uniforms;
+    gem.uIridescence.value = 0;
+    gem.uEmissive.value = 0.35;
+    const ring = new THREE.TorusGeometry(0.96, 0.055, 8, 40);
+    ring.rotateX(Math.PI / 2);
+    this.siteRingInst = this.makeInst(ring, createCrystalLitMaterial(0xffffff, 1, { emissive: 0.1 }), 16);
+    this.springLightInst = this.makeInst(
+      new THREE.SphereGeometry(0.34, 16, 12),
+      new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false }),
+      8
+    );
+    (this.siteRingInst.material as THREE.ShaderMaterial).uniforms.uAsWritten.value = 1;
+    // The soft patch under them is their shadow; a ring's own shadow only muddies the plaque.
+    for (const inst of [this.siteInst, this.siteRingInst, this.springInst, this.beaconInst]) inst.userData[NO_SUN_SHADOW] = true;
+    for (const inst of [this.bridgeInst, this.siteInst, this.siteHaloInst, this.springInst, this.beaconInst]) {
+      (inst.material as THREE.ShaderMaterial).uniforms.uAsWritten.value = 1;
+    }
+  }
+
+  /**
+   * Takes in the 3D ship, germs, sugar crystals and colonies (loaded and warmed). Medium and ultra draw them; the
+   * low quality level keeps the built-up shapes.
+   */
+  setSpriteModels(models: SpriteModels): void {
+    this.sprites = models;
+    this.probeGroup.add(models.ship, models.core);
+    this.arcadeEntitiesGroup.add(models.germs, models.sugars, models.sugarRings, models.colonies);
+    if (this.trackedCartridge) models.setStage(this.trackedCartridge.hostId);
+  }
+
+  /** The ground under something that stands still, worked out once a stage. */
+  private standOn(id: string, cart: WorldCartridge, x: number, z: number, radius: number): number {
+    let y = this.standing.get(id);
+    if (y === undefined) {
+      y = groundUnder(cart, x, z, radius);
+      this.standing.set(id, y);
+    }
+    return y;
+  }
+
   spawnBurst(params: {
     x: number;
     y: number;
@@ -904,6 +987,9 @@ export class EntityBatchRenderer {
       if (this.trackedCartridge !== session.cartridge) {
         this.trackedCartridge = session.cartridge;
         this.siteRestoredAt.clear();
+        this.standing.clear();
+        this.germRolls.clear();
+        if (session.cartridge) this.sprites?.setStage(session.cartridge.hostId);
       }
       this.syncArcadeEntities(dt, nowSec, session, params.scrubbingActive, params.reducedMotion);
     }
@@ -937,7 +1023,7 @@ export class EntityBatchRenderer {
         p.vz = -Math.sin(ang) * 0.38;
         p.age = 0;
         p.life = 3.8;
-        p.size = inCompanionShow ? 0.66 : 0.49;
+        p.size = inCompanionShow ? 0.66 : this.siteRingInst ? 0.2 : 0.49;
         this.tmpColor.setHex(inCompanionShow ? 0x8ddacc : 0x8dafc3);
         p.r = this.tmpColor.r;
         p.g = this.tmpColor.g;
@@ -953,6 +1039,13 @@ export class EntityBatchRenderer {
     dt: number, nowSec: number, session: WorldSession, scrubbingActive: boolean, reducedMotion: boolean
   ): void {
     const cart = session.cartridge;
+    const models = this.qualityTier === 'low' ? null : this.sprites;
+    if (this.sprites) {
+      for (const part of this.builtUpShip) part.visible = !models;
+      for (const part of [this.sprites.ship, this.sprites.core, this.sprites.germs, this.sprites.sugars, this.sprites.sugarRings, this.sprites.colonies]) {
+        part.visible = !!models;
+      }
+    }
     let shadowCount = 0;
     this.contactShadowCount = 0;
     const pushShadow = (x: number, y: number, z: number, scale: number) => {
@@ -973,7 +1066,12 @@ export class EntityBatchRenderer {
     const hover = Math.sin(motionTime * 6.5) * 0.08;
     const bank = Math.max(-0.35, Math.min(0.35, (session.probeSpeed / 9.2) * 0.22));
     this.probeGroup.position.set(session.probePos.x, session.probeY + 0.62 + hover, session.probePos.z);
-    this.probeGroup.rotation.set(zipping ? 0.25 : bank * Math.sin(motionTime * 2.0) * 0.3, -session.probeFacingRad, zipping ? -0.18 : 0);
+    if (models) {
+      // The model's floats rest on the tooth, over the bumps under its whole hull.
+      const ground = Math.max(session.probeY, groundUnder(cart, session.probePos.x, session.probePos.z, PROBE_RADIUS));
+      this.probeGroup.position.y = ground + 0.52;
+    }
+    this.probeGroup.rotation.set(zipping ? 0.25 : models ? 0 : bank * Math.sin(motionTime * 2.0) * 0.3, -session.probeFacingRad, zipping ? -0.18 : 0);
     const zipStretch = zipping ? 1.25 : 1.0;
     this.probeGroup.scale.set(zipStretch, zipping ? 0.85 : 1.0, zipping ? 0.9 : 1.0);
 
@@ -1000,6 +1098,11 @@ export class EntityBatchRenderer {
     hullUniforms.uCoreScale.value = corePulse;
     (hullUniforms.uCoreColor.value as THREE.Color).setHex(0x14b8a6).lerp(this.tmpColor.setHex(surgeReady ? 0xfde047 : 0x67e8f9), surgeReady ? 1 : surge01);
 
+    if (models) {
+      models.core.scale.setScalar(surgeReady ? (reducedMotion ? 1.16 : 1.16 + 0.16 * Math.sin(nowSec * 8)) : 0.65 + 0.45 * surge01);
+      models.core.material.color.copy(hullUniforms.uCoreColor.value as THREE.Color);
+    }
+
     const arcScale = session.hasBassUpgrade ? BRUSH_BASS_ARC_RAD / BRUSH_BASE_ARC_RAD : 1.0;
     const overdriveScale = session.overdriveActive ? 1.25 : 1.0;
     this.bristleArcMesh.scale.set(
@@ -1007,7 +1110,7 @@ export class EntityBatchRenderer {
       1,
       overdriveScale * arcScale * (scrubbingActive ? 1.08 + Math.sin(motionTime * 36) * 0.08 : 0.92)
     );
-    (this.bristleArcMesh.material as THREE.MeshBasicMaterial).opacity = zipping ? 0 : scrubbingActive ? 0.62 : 0.22;
+    (this.bristleArcMesh.material as THREE.MeshBasicMaterial).opacity = zipping ? 0 : this.sprites ? (scrubbingActive ? 0.35 : 0.07) : scrubbingActive ? 0.62 : 0.22;
 
     // Hover wake rings expanding beneath the craft
     const hydroSonic = scrubbingActive && !zipping && session.hasHydroSonicUpgrade;
@@ -1022,6 +1125,8 @@ export class EntityBatchRenderer {
       const fade = (1 - phase) * (scrubbingActive ? 0.85 : 0.5);
       this.wakeRingInst.setColorAt(i, this.tmpColor.setRGB(hydroSonic ? fade : fade * 0.6, fade, fade));
     }
+    // The 3D ship has its own rings and shadow; the wake then shows only a zip and the Hydro-Sonic upgrade at work.
+    this.wakeRingInst.visible = !models || zipping || hydroSonic;
     this.wakeRingInst.instanceMatrix.needsUpdate = true;
     if (this.wakeRingInst.instanceColor) this.wakeRingInst.instanceColor.needsUpdate = true;
 
@@ -1111,6 +1216,11 @@ export class EntityBatchRenderer {
     let mCount = 0;
     for (const m of session.mutans) {
       if (mCount >= 16) break;
+      if (models) {
+        this.placeRollingGerm(models, mCount, m, session, reducedMotion, pushShadow);
+        mCount++;
+        continue;
+      }
       const y = sampleTerrainHeight(cart, m.pos.x, m.pos.z);
       const stunned = m.stunRemaining > 0;
       const hopPhase = reducedMotion ? 0 : m.hopPhase;
@@ -1139,17 +1249,25 @@ export class EntityBatchRenderer {
       pushShadow(m.pos.x, y, m.pos.z, 1.2 * (1 - hop * 0.4));
       mCount++;
     }
-    this.commit(this.mutansInst, mCount);
-    this.commit(this.mutansAuraInst, mCount);
+    this.commit(this.mutansInst, models ? 0 : mCount);
+    this.commit(this.mutansAuraInst, models ? 0 : mCount);
+    if (models) {
+      this.commit(models.germs, mCount);
+      if (this.germRolls.size > mCount) {
+        for (const id of this.germRolls.keys()) if (!session.mutans.some((m) => m.id === id)) this.germRolls.delete(id);
+      }
+    }
 
     // 4. Commensal S. sanguinis sites + blooming pearlescent crystal halos once restored
     const colonyBeaconHex = pickColonyBeaconTint(cart.palette);
     const colonyRestoredHex = pickColonyRestoredTint(cart.palette);
     let sCount = 0;
     let hCount = 0;
+    let flowerCount = 0;
+    let ringCount = 0;
     for (const site of session.sites) {
       if (sCount >= 16) break;
-      const y = sampleTerrainHeight(cart, site.pos.x, site.pos.z);
+      const y = this.sprites ? this.standOn(site.id, cart, site.pos.x, site.pos.z, 1.05) : sampleTerrainHeight(cart, site.pos.x, site.pos.z);
       const floatY = site.restored ? 0.78 + Math.sin(motionTime * 3.4 + sCount) * 0.18 : 0.38;
       this.dummy.position.set(site.pos.x, y + floatY, site.pos.z);
       this.dummy.rotation.set(0, motionTime * (site.restored ? 1.6 : 0.35), 0);
@@ -1163,7 +1281,17 @@ export class EntityBatchRenderer {
       pushShadow(site.pos.x, y, site.pos.z, 1.25);
       sCount++;
 
-      if (!site.restored && hCount < 16) {
+      if (!site.restored && this.siteRingInst) {
+        // the ring under the beacon lights up from dark as the colony's patch is scrubbed
+        const frac = Math.max(0, Math.min(1, site.localCleanRatio / SITE_RESTORE_CLEAN_RATIO));
+        this.dummy.position.set(site.pos.x, y + 0.08, site.pos.z);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.setScalar(1);
+        this.dummy.updateMatrix();
+        this.siteRingInst.setMatrixAt(ringCount, this.dummy.matrix);
+        this.siteRingInst.setColorAt(ringCount, this.tmpColor.setHex(0x0f172a).lerp(this.tmpColorB.setHex(colonyBeaconHex), 0.06 + frac * 0.8));
+        ringCount++;
+      } else if (!site.restored && hCount < 16) {
         // Always-visible target beacon patch that expands & shifts from beacon tint toward restored hue as scrubbed
         const frac = Math.max(0, Math.min(1, site.localCleanRatio / SITE_RESTORE_CLEAN_RATIO));
         const pulse = 1 + Math.sin(motionTime * 3.0 + hCount * 1.1) * 0.06;
@@ -1183,6 +1311,16 @@ export class EntityBatchRenderer {
         if (!this.siteRestoredAt.has(site.id)) this.siteRestoredAt.set(site.id, nowSec);
         const age = Math.max(0, nowSec - (this.siteRestoredAt.get(site.id) ?? nowSec));
         const bloom = !reducedMotion && age < 0.9 ? 1 - Math.pow(1 - age / 0.9, 3) * Math.cos(age * 9) : 1;
+        if (models) {
+          this.dummy.position.set(site.pos.x, y, site.pos.z);
+          this.dummy.rotation.set(0, -motionTime * 0.95 + flowerCount, 0);
+          this.dummy.scale.set(bloom, Math.max(0.05, bloom), bloom);
+          this.dummy.updateMatrix();
+          models.colonies.setMatrixAt(flowerCount, this.dummy.matrix);
+          models.colonies.setColorAt(flowerCount, tintOver(this.tmpColor, colonyRestoredHex, COLONY_TINT));
+          flowerCount++;
+          continue;
+        }
         const breathe = 1 + Math.sin(motionTime * 2.2 + hCount) * 0.06;
         this.dummy.position.set(site.pos.x, y + 0.32, site.pos.z);
         this.dummy.rotation.set(0, -motionTime * 0.6 + hCount, 0);
@@ -1198,6 +1336,8 @@ export class EntityBatchRenderer {
     }
     this.commit(this.siteInst, sCount);
     this.commit(this.siteHaloInst, hCount);
+    if (this.siteRingInst) this.commit(this.siteRingInst, ringCount);
+    if (models) this.commit(models.colonies, flowerCount);
 
     // 5. Faceted refractive Sucrose crystal clusters (cracking jitter as HP drops)
     const sucroseHex = pickSucroseTint(cart.palette);
@@ -1205,9 +1345,23 @@ export class EntityBatchRenderer {
     let cCount = 0;
     for (const c of session.sucroseCrystals) {
       if (!c.intact || cCount >= 8) continue;
-      const y = sampleTerrainHeight(cart, c.pos.x, c.pos.z);
+      const y = this.sprites ? this.standOn(c.id, cart, c.pos.x, c.pos.z, 0.88) : sampleTerrainHeight(cart, c.pos.x, c.pos.z);
       const damage = 1 - Math.max(0, Math.min(1, c.hp / 4));
       const jitter = damage > 0.05 ? Math.sin(motionTime * 60 + cCount) * 0.04 * damage : 0;
+      if (models) {
+        this.dummy.position.set(c.pos.x + jitter, y, c.pos.z);
+        this.dummy.rotation.set(0, motionTime * 0.9 + cCount, 0);
+        this.dummy.scale.setScalar(1 - damage * 0.22);
+        this.dummy.updateMatrix();
+        models.sugars.setMatrixAt(cCount, this.dummy.matrix);
+        models.sugars.setColorAt(cCount, tintOver(this.tmpColor, sucroseHex, SUGAR_TINT));
+        this.dummy.position.y = y + 0.58;
+        this.dummy.updateMatrix();
+        models.sugarRings.setMatrixAt(cCount, this.dummy.matrix);
+        pushShadow(c.pos.x, y, c.pos.z, 1.7);
+        cCount++;
+        continue;
+      }
       this.dummy.position.set(c.pos.x + jitter, y + 0.32, c.pos.z);
       this.dummy.rotation.set(0.12, motionTime * 0.6 + cCount, 0.08);
       this.dummy.scale.setScalar((1.15 - damage * 0.25) * (1 + Math.sin(motionTime * 3.1 + cCount * 1.3) * 0.03));
@@ -1220,14 +1374,18 @@ export class EntityBatchRenderer {
       pushShadow(c.pos.x, y, c.pos.z, 1.5);
       cCount++;
     }
-    this.commit(this.sucroseInst, cCount);
+    this.commit(this.sucroseInst, models ? 0 : cCount);
+    if (models) {
+      this.commit(models.sugars, cCount);
+      this.commit(models.sugarRings, cCount);
+    }
 
     // 6. Salivary Bicarbonate / Miswak springs
     const springHex = pickSpringTint(cart.palette);
     let spCount = 0;
     for (let i = 0; i < cart.salivaSprings.length && spCount < 8; i++) {
       const sp = cart.salivaSprings[i];
-      const y = sampleTerrainHeight(cart, sp.x, sp.z);
+      const y = this.sprites ? this.standOn(`spring${i}`, cart, sp.x, sp.z, 0.99) : sampleTerrainHeight(cart, sp.x, sp.z);
       this.dummy.position.set(sp.x, y + 0.15, sp.z);
       this.dummy.rotation.set(0, motionTime * 1.2, 0);
       const ready = (session.springCooldowns[i] ?? 0) <= 0;
@@ -1235,16 +1393,23 @@ export class EntityBatchRenderer {
       this.dummy.updateMatrix();
       this.springInst.setMatrixAt(spCount, this.dummy.matrix);
       this.springInst.setColorAt(spCount, this.tmpColor.setHex(ready ? springHex : 0x64748b));
+      if (this.springLightInst) {
+        this.dummy.position.y = y + 0.36;
+        this.dummy.scale.setScalar(ready ? 1 : 0.001);
+        this.dummy.updateMatrix();
+        this.springLightInst.setMatrixAt(spCount, this.dummy.matrix);
+      }
       spCount++;
     }
     this.commit(this.springInst, spCount);
+    if (this.springLightInst) this.commit(this.springLightInst, spCount);
 
     // 7. Ion relay beacons
     const beaconHex = pickSupplyBeaconTint(cart.palette);
     let bcCount = 0;
     for (const bc of session.beacons) {
       if (bc.collected || bcCount >= 8) continue;
-      const y = sampleTerrainHeight(cart, bc.pos.x, bc.pos.z);
+      const y = this.sprites ? this.standOn(`beacon${bc.index}`, cart, bc.pos.x, bc.pos.z, 0.5) : sampleTerrainHeight(cart, bc.pos.x, bc.pos.z);
       this.dummy.position.set(bc.pos.x, y + 0.88 + Math.sin(motionTime * 4.2 + bc.index) * 0.18, bc.pos.z);
       this.dummy.rotation.set(0, motionTime * 2.2, 0);
       this.dummy.scale.setScalar(1.05);
@@ -1261,7 +1426,7 @@ export class EntityBatchRenderer {
     let apCount = 0;
     for (const ap of session.acidPools) {
       if (apCount >= 12) break;
-      const y = sampleTerrainHeight(cart, ap.pos.x, ap.pos.z);
+      const y = this.sprites ? groundUnder(cart, ap.pos.x, ap.pos.z, ap.radius) : sampleTerrainHeight(cart, ap.pos.x, ap.pos.z);
       this.dummy.position.set(ap.pos.x, y + 0.06, ap.pos.z);
       this.dummy.rotation.set(0, motionTime * 0.5, 0);
       this.dummy.scale.setScalar(ap.radius * (1 + Math.sin(motionTime * 3 + ap.id) * 0.05));
@@ -1276,6 +1441,47 @@ export class EntityBatchRenderer {
     // are never clipped by a slope), so the flat shadow cards only cover whatever did not fit.
     this.shadowInst.count = shadowCount > MAX_CONTACT_SHADOWS ? shadowCount : 0;
     this.shadowInst.instanceMatrix.needsUpdate = true;
+  }
+
+  /**
+   * The germ is a wheel: it rolls along the ground, turning as far as it travels, with a face side always toward the
+   * camera (the app's `syncStageEntities`). The play bounces a germ off the teeth at 0.45; the wheel is drawn wider
+   * and the teeth a little fuller than their walls, so the drawn wheel keeps clear of them. Look only.
+   */
+  private placeRollingGerm(
+    models: SpriteModels,
+    index: number,
+    m: WorldSession['mutans'][number],
+    session: WorldSession,
+    reducedMotion: boolean,
+    pushShadow: (x: number, y: number, z: number, scale: number) => void
+  ): void {
+    const cart = session.cartridge;
+    const at = resolveCircleCollisions(m.pos, GERM_CLEARANCE, cart.worldWidth, cart.worldDepth, session.allCollisionWalls);
+    const y = groundUnder(cart, at.x, at.z, GERM_RADIUS);
+    const facingAway = m.vel.x < 0;
+    let roll = this.germRolls.get(m.id);
+    if (!roll) {
+      roll = { x: at.x, z: at.z, angle: 0, heading: 0 };
+      this.germRolls.set(m.id, roll);
+    }
+    if (Math.hypot(m.vel.x, m.vel.z) > 0.05) {
+      roll.heading = facingAway ? Math.atan2(-m.vel.z, -m.vel.x) : Math.atan2(m.vel.z, m.vel.x);
+    }
+    const travelled = Math.hypot(at.x - roll.x, at.z - roll.z);
+    // Reduce Motion: the germ still moves, but its wheel does not spin. A jump (a fresh germ) is not a roll.
+    if (travelled < 2 && !reducedMotion) roll.angle += ((facingAway ? 1 : -1) * travelled) / GERM_RADIUS;
+    roll.x = at.x;
+    roll.z = at.z;
+    this.dummy.position.set(at.x, y + GERM_RADIUS, at.z);
+    this.dummy.rotation.set(0, -roll.heading, roll.angle, 'YXZ');
+    this.dummy.scale.setScalar(1);
+    this.dummy.updateMatrix();
+    this.dummy.rotation.order = 'XYZ';
+    models.germs.setMatrixAt(index, this.dummy.matrix);
+    // A germ the rinse has stopped turns icy blue, as before.
+    models.germs.setColorAt(index, m.stunRemaining > 0 ? this.tmpColor.setRGB(0.36, 0.85, 1.5) : this.tmpColor.setRGB(1, 1, 1));
+    pushShadow(at.x, y, at.z, 1.2);
   }
 
   private commit(inst: THREE.InstancedMesh, count: number): void {

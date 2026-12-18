@@ -39,6 +39,8 @@ import {
 import { EnamelBiophysicsMaterial } from './EnamelBiophysicsMaterial';
 import { EntityBatchRenderer } from './EntityBatchRenderer';
 import { GlowPass } from './GlowPass';
+import { SpriteModels } from './models/spriteModels';
+import { warmObject } from './models/warm';
 import { NO_SUN_SHADOW, SunShadowPass } from './SunShadowPass';
 import { ContextLossWatchdog } from './contextLossWatchdog';
 import { PacerPropRig, type PacerVisualState } from './PacerPropRig';
@@ -77,6 +79,8 @@ export type HubCameraFocus = 'companion' | 'globe';
 
 /** Half the width of the square of ground, centred ahead of the ship, that gets real shadows. */
 const SUN_SHADOW_HALF_EXTENT = 26;
+/** How dark the sun's shadows are on the city stage (the app's are 0.72 of a dark blue). */
+const STAGE_SHADOW_DARKNESS = 0.62;
 /** Shadow map width in texels, by quality tier (the low tier draws no shadow map). */
 const SUN_SHADOW_MAP_SIZE = { medium: 1024, ultra: 2048 } as const;
 
@@ -181,6 +185,8 @@ export class SceneManager {
   /** The stage's city skyline, drawn or in 3D, and its street props; rebuilt with each cartridge. */
   private citySkyline: CityStageSkyline | null = null;
   readonly entityBatch = new EntityBatchRenderer();
+  /** The 3D ship, germs, sugar crystals and colonies on their way in (`loadSpriteModels`). */
+  private spriteModels: Promise<void> | null = null;
 
   private companionArch!: CompanionArchBuild;
   private readonly glow = new GlowPass();
@@ -481,6 +487,20 @@ export class SceneManager {
   }
 
   /**
+   * Brings in the 3D ship, germs, sugar crystals and colonies while the game runs: fetched, decoded and warmed in the
+   * background, then drawn from the next frame on. Until then, and if a file fails, the built-up shapes are drawn.
+   * Not on the low quality level, which never draws them; asked again at each stage, in case the level went up.
+   */
+  private loadSpriteModels(): void {
+    if (this.spriteModels || !this.webglAvailable || this.graphicsState !== 'ready' || this.activeTier === 'low') return;
+    this.spriteModels = SpriteModels.load().then(async (models) => {
+      if (!models) return;
+      if (await warmObject(this.renderer, this.scene, this.camera, models.group)) this.entityBatch.setSpriteModels(models);
+      else models.dispose();
+    });
+  }
+
+  /**
    * Builds every shader the scene can show and draws each once, off screen, so a phone whose GPU
    * cannot run them fails here, before any screen appears, instead of drawing black. three
    * checks a program only on its first draw, so a compile alone would never notice.
@@ -594,6 +614,9 @@ export class SceneManager {
     this.citySkyline = null;
 
     session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode);
+    // The app's stage colours: the palette as written (the VR edition keeps its own look).
+    this.enamelMat.paletteAsWritten = true;
+    this.entityBatch.useAppStageLook();
     this.enamelMat.bindGridBuffer(
       session.grid.rgbaBuffer,
       session.grid.gridW,
@@ -611,7 +634,10 @@ export class SceneManager {
     // times, and the gum behind the teeth in the city's own colours. Off by default in the shared
     // materials, so the VR edition, which builds the same stage, is unchanged.
     this.enamelMat.material.uniforms.uStageLook.value = 1;
-    for (const material of this.cartridgeStage.gingivaMaterials) material.uniforms.uBackGum.value = 1;
+    for (const material of this.cartridgeStage.gingivaMaterials) {
+      material.uniforms.uBackGum.value = 1;
+      (material.uniforms.uGingivaColor.value as THREE.Color).setHex(cartridge.palette.gingivaHex, THREE.LinearSRGBColorSpace);
+    }
     // The drawing now, the city's 3D models and street props as soon as they are ready (medium and ultra).
     const hands = this.webglAvailable ? cityStageHands(this.renderer, this.scene, this.camera) : null;
     this.citySkyline = new CityStageSkyline(cartridge, this.activeTier, hands);
@@ -619,6 +645,7 @@ export class SceneManager {
     this.citySkyline.group.userData[NO_SUN_SHADOW] = true;
     this.cartridgeStage.group.add(this.citySkyline.group);
     this.cartridgeStage.group.visible = SceneManager.showsStage(this.currentMode);
+    this.loadSpriteModels();
     this.scene.add(this.cartridgeStage.group);
     this.canvas.style.setProperty('--oral-sky', new THREE.Color(cartridge.palette.skyTopHex).getStyle());
     this.prewarmShaders();
@@ -1103,7 +1130,7 @@ export class SceneManager {
         this.sunFocus,
         SUN_SHADOW_HALF_EXTENT,
         SUN_SHADOW_MAP_SIZE[tier],
-        1,
+        STAGE_SHADOW_DARKNESS,
         tier === 'ultra' ? 1.8 : 1.6
       );
     } else {

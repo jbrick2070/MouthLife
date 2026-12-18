@@ -162,6 +162,8 @@ export class CitySkylineBackdrop {
         bucket = piece.topColor !== null ? skies[district] : stepped[district][skylineLightStep(index)];
       }
       if (room?.replaces(piece)) replaced.push(() => addPiece(bucket, piece, panorama, null));
+      // The sky's bands lie in one plane (the VR edition keeps its layers): a step between them showed as a dark line.
+      else if (room && piece.light && piece.topColor !== null) addPiece(bucket, { ...piece, order: 0 }, panorama, null);
       else addPiece(bucket, piece, panorama, null);
     });
     markCorners('kept');

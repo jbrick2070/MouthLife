@@ -293,7 +293,9 @@ const FRAGMENT_SHADER = /* glsl */ `
       float acidCore = smoothstep(0.38, 0.64, unsealedAcid);
       float acidRim = smoothstep(0.36, 0.50, unsealedAcid) * (1.0 - smoothstep(0.52, 0.69, unsealedAcid));
       float wave = 0.5 + 0.5 * sin(vWorldPos.x * 3.4 + cos(vWorldPos.z * 3.1) * 1.8 - uMotionTime * 4.2);
-      vec3 acidCol = mix(uAcidWashTint * 0.88, uAcidWashTint * 1.38 + vec3(0.24, 0.05, 0.18), wave);
+      // the city stage warms to amber at the crest, as in the app
+      vec3 acidCrest = mix(uAcidWashTint * 1.38 + vec3(0.24, 0.05, 0.18), uAcidWashTint * 1.25 + vec3(0.32, 0.18, 0.06), stageSolid);
+      vec3 acidCol = mix(uAcidWashTint * 0.88, acidCrest, wave);
       baseColor = mix(baseColor, acidCol, clamp(acidCore * (0.76 + 0.12 * wave) * pulse, 0.0, 0.88));
       baseColor = mix(baseColor, mix(uAcidWashTint, vec3(1.0, 0.82, 0.96), 0.62), acidRim * 0.92);
       baseColor += vec3(0.12, 0.62, 0.56) * (bVal * fluorideSeal * 0.38 * pulse);
@@ -493,7 +495,10 @@ const FRAGMENT_SHADER = /* glsl */ `
       baseColor = mix(vec3(0.025, 0.08, 0.14), baseColor * 0.82, clamp(uJawDim, 0.0, 1.0));
     }
 
-    gl_FragColor = vec4(filmTone(baseColor), 1.0);
+    // The city stage's plaque rolls off as the app's does, so its palette colours stay full instead of pale.
+    vec3 shown = filmTone(baseColor);
+    shown = mix(shown, baseColor / (1.0 + baseColor * 0.34), stageSolid * plaqueMask);
+    gl_FragColor = vec4(shown, 1.0);
   }
 `;
 
@@ -507,6 +512,13 @@ export class EnamelBiophysicsMaterial {
   private surfaceTexture: THREE.DataTexture;
   private arcadePalette = { enamel: 0xf4fbff, pellicle: 0xd9e35b, biofilm: 0x9fb82c };
   private companionPaletteActive = false;
+  /**
+   * The flat game's stages (SceneManager sets it): the city's colours as they are written in its palette, as the app
+   * uses them. This shader works in screen colours and writes them out unchanged, but three turns a hex colour into
+   * linear light first, which made plaque and enamel darker and far more vivid than the palette. Off in the VR
+   * edition, whose look was made with the darker values, and for the companion mouth.
+   */
+  paletteAsWritten = false;
 
   constructor(initialGridW = 256, initialGridH = 128) {
     const initialBuf = new Uint8Array(initialGridW * initialGridH * 4);
@@ -620,6 +632,11 @@ export class EnamelBiophysicsMaterial {
     return tex;
   }
 
+  /** The space a palette colour is taken to be in: named linear, three leaves it as written. */
+  private get stageColourSpace(): THREE.ColorSpace {
+    return this.paletteAsWritten ? THREE.LinearSRGBColorSpace : THREE.SRGBColorSpace;
+  }
+
   bindGridBuffer(
     rgbaBuffer: Uint8Array,
     gridW: number,
@@ -640,12 +657,13 @@ export class EnamelBiophysicsMaterial {
       biofilm: palette.matureBiofilmHex,
     };
     this.companionPaletteActive = false;
-    (u.uEnamelBase.value as THREE.Color).setHex(palette.enamelBaseHex);
-    (u.uPellicleColor.value as THREE.Color).setHex(palette.pellicleSlimeHex);
-    (u.uBiofilmColor.value as THREE.Color).setHex(palette.matureBiofilmHex);
-    (u.uSulcusTint.value as THREE.Color).setHex(pickSulcusTint(palette));
-    (u.uAcidWashTint.value as THREE.Color).setHex(pickAcidWashTint(palette));
-    (u.uEpsDomeTint.value as THREE.Color).setHex(pickEpsDomeTint(palette));
+    const space = this.stageColourSpace;
+    (u.uEnamelBase.value as THREE.Color).setHex(palette.enamelBaseHex, space);
+    (u.uPellicleColor.value as THREE.Color).setHex(palette.pellicleSlimeHex, space);
+    (u.uBiofilmColor.value as THREE.Color).setHex(palette.matureBiofilmHex, space);
+    (u.uSulcusTint.value as THREE.Color).setHex(pickSulcusTint(palette), space);
+    (u.uAcidWashTint.value as THREE.Color).setHex(pickAcidWashTint(palette), space);
+    (u.uEpsDomeTint.value as THREE.Color).setHex(pickEpsDomeTint(palette), space);
     u.uBChannelMode.value = B_MODE_INDEX[bChannelMode];
   }
 
@@ -666,9 +684,10 @@ export class EnamelBiophysicsMaterial {
       const pal = params.active
         ? { enamel: COMPANION_ENAMEL_HEX, pellicle: COMPANION_PELLICLE_HEX, biofilm: COMPANION_BIOFILM_HEX }
         : this.arcadePalette;
-      (u.uEnamelBase.value as THREE.Color).setHex(pal.enamel);
-      (u.uPellicleColor.value as THREE.Color).setHex(pal.pellicle);
-      (u.uBiofilmColor.value as THREE.Color).setHex(pal.biofilm);
+      const space = params.active ? THREE.SRGBColorSpace : this.stageColourSpace;
+      (u.uEnamelBase.value as THREE.Color).setHex(pal.enamel, space);
+      (u.uPellicleColor.value as THREE.Color).setHex(pal.pellicle, space);
+      (u.uBiofilmColor.value as THREE.Color).setHex(pal.biofilm, space);
     }
     if (!params.active) {
       u.uGlobalSmoothnessOverride.value = -1;

@@ -32,7 +32,7 @@ export interface CityKit {
   readonly picture: THREE.Texture;
 }
 
-let current: { city: string; kit: Promise<CityKit | null> } | null = null;
+let current: { city: string; kit: Promise<CityKit | null>; ready: CityKit | null } | null = null;
 /** How many screens show a kit now, and the kits that were let go while one still did. */
 const holders = new Map<CityKit, number>();
 const letGo = new WeakSet<CityKit>();
@@ -54,7 +54,11 @@ export function loadCityKit(city: string): Promise<CityKit | null> {
     if (current?.kit === kit) current = null;
     return null;
   });
-  current = { city, kit };
+  const entry: NonNullable<typeof current> = { city, kit, ready: null };
+  current = entry;
+  void kit.then((loaded) => {
+    entry.ready = loaded;
+  });
   return kit;
 }
 
@@ -95,6 +99,14 @@ export function holdCityKit(kit: CityKit): () => void {
     holders.delete(kit);
     if (letGo.has(kit)) kit.picture.dispose();
   };
+}
+
+/**
+ * The city's models if they are in memory this very moment, else null; loads nothing and lets nothing go. A
+ * city's ending asks once, as it starts, because it never waits.
+ */
+export function cityKitNow(city: string): CityKit | null {
+  return current?.city === city ? current.ready : null;
 }
 
 /** Lets the loaded city go: its picture (about 22 MB of graphics memory) is freed once nothing holds it. */

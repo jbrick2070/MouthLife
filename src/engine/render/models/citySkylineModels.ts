@@ -274,20 +274,6 @@ export const FINALE_MODEL_SCALE: Readonly<Record<string, number>> = {
   ac_lighthouse: 1.35, ac_gate: 1.4, ac_memorial: 1.15,
   au_wing: 0.8,
 };
-/** Full copy kept on the top tier after the handover: the light copy goes lumpy once large on screen. */
-export const FINALE_KEEPS_FULL_COPY: ReadonlySet<string> = new Set(['stadium']);
-/** Light copy from the first moment on every tier, to stay under the triangle budget. */
-export const FINALE_LIGHT_FROM_START: ReadonlySet<string> = new Set(['no_oak', 'tk_cherry', 'tk_bullet', 'tk_tower', 'ch_deco', 'ch_clock']);
-
-/** Whether a placement stands its full copy at the start of the ending. */
-export function finaleStartsFull(p: SkylineModelPlacement, fullTier: boolean): boolean {
-  return !!p.fullCopyOnly || (fullTier && !FINALE_LIGHT_FROM_START.has(p.model));
-}
-
-/** When the light copies take over from the full ones. */
-export function finaleHandoverTime(reducedMotion: boolean): number {
-  return reducedMotion ? FINALE_TIMES.showEnd : FINALE_TIMES.emblemBurst + 0.5;
-}
 
 /** When the reflection goes off. */
 export function finaleReflectionGoneTime(reducedMotion: boolean, atBurst: boolean): number {

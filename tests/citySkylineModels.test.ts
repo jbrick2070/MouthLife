@@ -5,13 +5,10 @@ import { FINALE_TIMES } from '../src/config/cityFinale';
 import { decodeKit } from '../src/engine/render/models/modelFile';
 import {
   CITY_SKYLINE_MODELS,
-  FINALE_KEEPS_FULL_COPY,
-  FINALE_LIGHT_FROM_START,
   FINALE_MODEL_SCALE,
   FINALE_STAND,
   finaleFrontLimit,
   finaleGoneTime,
-  finaleHandoverTime,
   finaleReflectionGoneTime,
   finaleStand,
   isPieceReplaced,
@@ -127,8 +124,6 @@ describe('the 3D skylines', () => {
     expect(FINALE_MODEL_SCALE).toEqual(swiftScale);
     const set = (name: string): string[] =>
       [...main.match(new RegExp(`static let ${name}: Set<String> = \\[([^\\]]*)\\]`))![1].matchAll(/"(\w+)"/g)].map((m) => m[1]);
-    expect([...FINALE_KEEPS_FULL_COPY]).toEqual(set('finaleKeepsFullCopy'));
-    expect([...FINALE_LIGHT_FROM_START]).toEqual(set('finaleLightFromStart'));
     expect(set('finaleFullCopyOnly')).toEqual([]);
     const value = (name: string): number => Number(main.match(new RegExp(`static let ${name}: Double = ([\\d.]+)`))![1]);
     expect(FINALE_STAND).toEqual({
@@ -140,11 +135,9 @@ describe('the 3D skylines', () => {
   });
 
   it('under Reduce Motion the models change only with a cut of the camera', () => {
-    expect(finaleHandoverTime(true)).toBe(FINALE_TIMES.showEnd);
     expect(finaleReflectionGoneTime(true, true)).toBe(FINALE_TIMES.showEnd);
     expect(finaleReflectionGoneTime(true, false)).toBe(FINALE_TIMES.portalOpen);
     expect(finaleGoneTime(true)).toBe(FINALE_TIMES.portalOpen);
-    expect(finaleHandoverTime(false)).toBe(FINALE_TIMES.emblemBurst + 0.5);
     expect(finaleGoneTime(false)).toBe(FINALE_TIMES.portalOpen + 1);
   });
 });

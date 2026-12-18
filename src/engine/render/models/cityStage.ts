@@ -65,9 +65,8 @@ export class StageCityModels {
 }
 
 /**
- * Stands a city's models, as a job that can be spread over frames. `full` takes the full copies (the top
- * tier), else the light ones. `windowSteps` holds each district's four light levels and is read as it is each
- * frame.
+ * Stands a city's models, as a job that can be spread over frames. `full` takes the full copies, else the
+ * light ones. `windowSteps` holds each district's four light levels and is read as it is each frame.
  */
 export function* stageCityModelsSteps(
   cartridge: WorldCartridge,
@@ -145,7 +144,7 @@ export function cityStageHands(renderer: THREE.WebGLRenderer, scene: THREE.Scene
         if (!wanted()) return;
         renderer.initTexture(picture);
       }
-      await warmObject(renderer, scene, camera, object);
+      if (!(await warmObject(renderer, scene, camera, object))) throw new Error('a shader cannot run here');
       await drawOnceOffScreen(renderer, camera, object, wanted);
     },
   };
@@ -229,8 +228,9 @@ export class CityStageSkyline {
   /**
    * The quality in force, now and whenever it changes. The low tier keeps the drawing. A stage that opens on
    * it gets the models when the quality rises. Once they stand they stay until the stage ends, whatever the
-   * quality does, and so does the choice of full or light copies (as on Apple): a city that changes shape in
-   * the middle of play would look like a fault.
+   * quality does: a city that changes shape in the middle of play would look like a fault. Medium also gets the
+   * full copies (about 60,000 triangles for a whole city): every player starts on medium, and a phone shows the
+   * buildings large enough for the light ones' dents to be seen. Only the top tier gets the street landmarks.
    */
   setTier(tier: QualityTier): void {
     if (!this.hands || !this.art || !this.plan || this.standing) return;
@@ -242,7 +242,7 @@ export class CityStageSkyline {
     }
   }
 
-  private async make(hands: CityStageHands, plan: SkylineModelPlan, art: CityArt, full: boolean): Promise<void> {
+  private async make(hands: CityStageHands, plan: SkylineModelPlan, art: CityArt, landmarks: boolean): Promise<void> {
     const mine = ++this.attempt;
     const wanted = (): boolean => mine === this.attempt;
     this.making = true;
@@ -253,7 +253,7 @@ export class CityStageSkyline {
       const [held, files] = await Promise.all([
         // held from the moment it is there, so nobody else can let its picture go in between
         hands.loadKit(plan.kit).then((kit) => kit && { kit, letGo: holdCityKit(kit) }, () => null),
-        hands.loadProps(this.cartridge.hostId, full, wanted).catch(() => null),
+        hands.loadProps(this.cartridge.hostId, landmarks, wanted).catch(() => null),
       ]);
       letKitGo = held && held.letGo;
       if (files) {
@@ -262,7 +262,7 @@ export class CityStageSkyline {
       }
       if (!wanted()) return;
       if (held) {
-        const job = stageCityModelsSteps(this.cartridge, plan, art, held.kit, full, this.windowSteps);
+        const job = stageCityModelsSteps(this.cartridge, plan, art, held.kit, true, this.windowSteps);
         models = await runInSteps(job, wanted, hands.nextFrame);
       }
       const made = new THREE.Group();

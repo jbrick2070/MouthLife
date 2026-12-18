@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { skylineStepLevel } from '../src/config/citySkylineGeometry';
+import { SKYLINE_PLACE, skylineStepLevel } from '../src/config/citySkylineGeometry';
 import { cityArtForHost } from '../src/config/citySkylines';
 import { CitySkylineBackdrop } from '../src/engine/render/CitySkylineBackdrop';
 import { holdCityKit, loadCityKit, prefetchCityKit, releaseCityKit, type CityKit } from '../src/engine/render/models/cityKits';
@@ -124,6 +124,24 @@ describe("the stage's city", () => {
     expect(sky.standing).toBe(false);
   });
 
+  it('a stage left while its props are being built frees the landmark picture', async () => {
+    const { hands } = slowHands();
+    const landmark = { mesh: prop('toronto_watertower'), picture: new THREE.Texture() };
+    let landmarkFreed = 0;
+    landmark.picture.addEventListener('dispose', () => landmarkFreed++);
+    hands.loadKit = (city) => Promise.resolve(kitOf(city));
+    hands.loadProps = () => Promise.resolve({ ...lampFiles(), landmark });
+    let letFrame: (() => void) | null = null;
+    hands.nextFrame = () => new Promise((resolve) => (letFrame = resolve));
+    const sky = new CityStageSkyline(TORONTO, 'ultra', hands);
+    await settle(() => letFrame !== null); // the first slice of the props waits for its frame
+    sky.dispose();
+    letFrame!();
+    await settle(() => landmarkFreed > 0);
+    expect(landmarkFreed).toBe(1);
+    expect(sky.standing).toBe(false);
+  });
+
   it('the drawing stays when the files fail, and each half does without the other', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     for (const [kit, props] of [[false, false], [true, false], [false, true]] as const) {
@@ -168,6 +186,11 @@ describe("the stage's city", () => {
     finishLoads();
     await settle(() => sky.standing);
     expect(sky.standing).toBe(true);
+    let triangles = 0;
+    sky.group.children[1].traverse((o) => (triangles += ((o as THREE.Mesh).geometry?.index?.count ?? 0) / 3));
+    const { models } = kitOf('toronto');
+    const full = skylineModelPlan('toronto')!.placements.reduce((n, p) => n + models.get(p.model)!.near.indices.length / 3, 0);
+    expect(triangles, 'full copies on medium too').toBe(full);
     sky.setTier('low'); // once they stand they stay, as in the app
     expect(sky.standing).toBe(true);
     sky.dispose();
@@ -249,7 +272,7 @@ describe("the stage's city", () => {
 
 describe("a city's models on the stage", () => {
   for (const [host, plan] of Object.entries(CITY_SKYLINE_MODELS)) {
-    it(`${host}: one mesh for each district, light copies on medium and full ones on ultra`, () => {
+    it(`${host}: one mesh for each district, in full or light copies`, () => {
       const cartridge = Object.values(PLAYABLE_CARTRIDGES).find((c) => c.hostId === host)!;
       const steps = cartridge.districts.map(() => new THREE.Vector4());
       const kit = kitOf(host);
@@ -285,25 +308,45 @@ describe("a city's models on the stage", () => {
 });
 
 describe('the drawing', () => {
-  it('is the same with and without room for models, until they stand', () => {
+  it('is the same with and without room for models, until they stand, with its sky in one plane', () => {
+    const [cos, sin] = [Math.cos(SKYLINE_PLACE.tiltRad), Math.sin(SKYLINE_PLACE.tiltRad)];
+    /** Each mesh's triangles: as they stand, as drawn on the panorama (no depth), and how far they stand off it. */
+    const meshes = (sky: CitySkylineBackdrop) => {
+      const out: Array<{ stands: string[]; drawn: string[]; depth: number }> = [];
+      sky.group.traverse((o) => {
+        const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+        if (!g) return;
+        const p = g.getAttribute('position').array;
+        const c = g.getAttribute('color').array;
+        const mesh = { stands: [] as string[], drawn: [] as string[], depth: 0 };
+        for (let i = 0; i < p.length; i += 9) {
+          const colours = c.slice(i, i + 9).join();
+          const flat: string[] = [];
+          for (let k = i; k < i + 9; k += 3) {
+            const [y, z] = [p[k + 1] - SKYLINE_PLACE.baseY, p[k + 2] - SKYLINE_PLACE.baseZ];
+            flat.push(p[k].toFixed(2), (y * cos - z * sin).toFixed(2));
+            mesh.depth = Math.max(mesh.depth, Math.abs(y * sin + z * cos));
+          }
+          mesh.stands.push(`${p.slice(i, i + 9).join()} ${colours}`);
+          mesh.drawn.push(`${flat.join()} ${colours}`);
+        }
+        out.push({ stands: mesh.stands.sort(), drawn: mesh.drawn.sort(), depth: mesh.depth });
+      });
+      return out;
+    };
     for (const cartridge of Object.values(PLAYABLE_CARTRIDGES)) {
       const plan = skylineModelPlan(cartridge.hostId)!;
-      const plain = new CitySkylineBackdrop(cartridge);
-      const roomy = new CitySkylineBackdrop(cartridge, { replaces: (p) => isPieceReplaced(p, plan), shift: plan.backdropShift });
-      const corners = (sky: CitySkylineBackdrop): string[][] => {
-        const out: string[][] = [];
-        sky.group.traverse((o) => {
-          const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
-          if (!g) return;
-          const p = g.getAttribute('position').array;
-          const c = g.getAttribute('color').array;
-          const triangles: string[] = [];
-          for (let i = 0; i < p.length; i += 9) triangles.push([...p.slice(i, i + 9), ...c.slice(i, i + 9)].join());
-          out.push(triangles.sort());
-        });
-        return out;
-      };
-      expect(corners(roomy)).toEqual(corners(plain));
+      const plain = meshes(new CitySkylineBackdrop(cartridge));
+      const roomy = meshes(new CitySkylineBackdrop(cartridge, { replaces: (p) => isPieceReplaced(p, plan), shift: plan.backdropShift }));
+      expect(roomy).toHaveLength(plain.length);
+      let skies = 0;
+      roomy.forEach((mesh, i) => {
+        if (mesh.stands.join() === plain[i].stands.join()) return;
+        skies++;
+        expect(mesh.drawn).toEqual(plain[i].drawn);
+        expect(mesh.depth).toBeLessThan(1e-3);
+      });
+      expect(skies).toBeLessThanOrEqual(cartridge.districts.length);
     }
   });
 
