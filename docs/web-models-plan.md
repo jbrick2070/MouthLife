@@ -43,6 +43,12 @@ Already the same in both: the stage camera, 1x/2x zoom, the pearl finish, the se
 | W4 | Endings: the models along the relief, then the tall-screen work | The pinned show times and checksums do not change; Reduce Motion is at rest |
 | W5 | Full check, then one release for Android and Windows | All tests, the Android guards, a Pixel pass, a Windows pass |
 
+**Where it stands (2026-12-18):** W1 to W4 are built. On the Pixel 8a (top quality, 120 Hz) the stages run at 97 to 119
+frames a second and the endings at 100 to 108; the version without the models gave 107 to 118 and 78 to 93 (on a warmer
+phone). All web tests and Swift tests pass. Also in: the stage camera shows less gum at the near edge (owner: "too
+much"), in both editions, and the plaque no longer breaks into squares on phones. Left of W5: the signed Android bundle,
+and the Windows package, which has to be rebuilt before its next upload.
+
 ## 4. Limits
 
 - The Android bundle is 48 MB now. The ride pictures and kits are 14 MB, the props 3.2 MB and the sprites about 10 MB
