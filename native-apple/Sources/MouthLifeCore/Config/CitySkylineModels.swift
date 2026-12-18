@@ -100,6 +100,15 @@ public enum CitySkylineModels {
         }
     }
 
+    /// On the stage, how far a model's light copy is lowered so that its lowest point stands where the
+    /// full copy's foot does. Most light copies reach the foot, but New Orleans' bridge stops its piers
+    /// short (0.185 of its size, over a unit high at its stage size) and hung in the air on the medium
+    /// tier until the QA pass of 2026-12-18; the Accra miswak tree's is 0.07. The full copies all start
+    /// within a hair of the foot, so the top tier does not use this (its pictures do not change).
+    public static func stageGroundingDrop(lowestShare: Double, size: Double) -> Double {
+        max(0, lowestShare) * size
+    }
+
     /// World position of a placement's foot centre, for a stage `worldWidth` wide.
     public static func worldPosition(_ p: SkylineModelPlacement, worldWidth: Double) -> SIMD3<Double> {
         SIMD3<Double>(p.x + (worldWidth - CitySkyline.artWidth) * 0.5, p.y, p.z)
@@ -188,6 +197,31 @@ public enum CitySkylineModels {
 
     public static func finaleUsesFullCopyOnly(_ p: SkylineModelPlacement) -> Bool {
         p.fullCopyOnly || finaleFullCopyOnly.contains(p.model)
+    }
+
+    // MARK: When the ending's models change (pure, so Reduce Motion can be pinned)
+
+    /// When the light copies take over from the full ones: with the camera cut to the stage at the end
+    /// of the show under Reduce Motion (`Finale3D.stillShots`), else halfway through the haze and dimming
+    /// that start at the emblem burst, when the city has gone soft behind the stage.
+    public static func finaleHandoverTime(reducedMotion: Bool) -> Double {
+        reducedMotion ? CityFinale.showEnd : CityFinale.emblemBurst + 0.5
+    }
+
+    /// When the reflection goes off: the camera is lifting off the mountain towards the portal (under
+    /// Reduce Motion it has cut to the portal), and the water's lower corners are all that shows of it. For a
+    /// plan with `finaleReflectionEndsAtBurst` it goes at the emblem burst, when the city has gone dim; under
+    /// Reduce Motion there is no burst to hide it, so it goes with the camera's cut to the stage at the end of
+    /// the show, the same moment as the handover (found 2026-12-18: at 14 s it popped out on a still camera).
+    public static func finaleReflectionGoneTime(reducedMotion: Bool, atBurst: Bool) -> Double {
+        guard atBurst else { return CityFinale.portalOpen }
+        return reducedMotion ? CityFinale.showEnd : CityFinale.emblemBurst
+    }
+
+    /// When the models go off altogether: only slivers of the city are left at the screen's lower
+    /// corners (under Reduce Motion the camera has cut to the portal).
+    public static func finaleGoneTime(reducedMotion: Bool) -> Double {
+        reducedMotion ? CityFinale.portalOpen : CityFinale.portalOpen + 1.0
     }
 
     /// A model's back stands this far in front of the relief line (the drawing's front face).

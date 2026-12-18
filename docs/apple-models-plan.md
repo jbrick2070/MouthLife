@@ -424,3 +424,113 @@ toward the camera may read better from the steep stage camera. Both will be capt
 - **Replacing the Starlight Sparkle**: its look was settled on 28 November.
 - **Changing stage layouts, scoring or show timing**: this is a graphics pass only.
 - **USDZ or RealityKit**: see section 2.
+
+## 10. QA pass 2026-12-18
+
+What had not been looked at before this pass: Reduce Motion, landscape, the iPhone, and the medium tier (everything
+earlier was an iPad Pro 13-inch, portrait, ultra). Checked on simulators, Debug builds, muted, one simulator at a time:
+iPad Pro 13-inch (M5), portrait and landscape; iPhone 17 Pro, portrait and landscape; iOS 27.2.
+
+**How it was run** (all test-only, behind `AppDiagnostics.isTestBuild`: active in Debug and TestFlight builds only, like the other switches):
+
+- `--quality=low|medium|ultra` forces the quality tier (read inside `automaticQualityTier()`, because the launch
+  tier is chosen before the other launch switches are applied). Note the GPU stardust tier ignores it and stays
+  ultra on a cool simulator.
+- `--orientation=landscape|landscape-left|portrait` turns the interface 0.7 s after launch. An iPad in windowed mode
+  refuses programmatic rotation, so the QA build was given `UIRequiresFullScreen` after the build (PlistBuddy on the
+  built `.app/Info.plist`, then an ad-hoc `codesign --force --sign -`). The repository's `Info.plist` is not changed.
+  An iPad keeps the rotation across launches; an iPhone does not, so the switch goes on every launch there.
+- Stage shots: `--mode=arcade --world=world_N --camera-at=x,13 --city-lights=1` (z 13 shows the most skyline),
+  `--skyline=flat` for the comparison, `mouthlife.stageZoom` 2 for the tightest zoom. Endings:
+  `--finale=<0..4> --finale-hold=<s> --finale-stats --finishes=polished x5`, the triangle count read off the statistics
+  strip by Vision OCR (the leading glyph is misread, so "499.7K" is 99.7K).
+
+**Passed**
+
+- **Reduce Motion, endings, both iPad orientations and iPhone** (`qa-ipad-portrait-reduce-motion-endings`,
+  `qa-iphone-portrait-reduce-motion-endings`, `qa-iphone-landscape-reduce-motion-showend-framing`,
+  `qa-ipad-landscape-reduce-motion-movers-at-rest`): the wide camera is still from 0 to 13.5 s, the cut to the second
+  shot is at 13.5 s with the handover to the light copies on the same frame, the burst shot at 16.5 s, and the models
+  and reflection are off with the cut to the portal at 26 s. Stills of Toronto and Accra at 7 s and 13.4 s
+  show the palms, canoe, lamps and the other movers in the same places. Triangles, iPad landscape (K; 7 to 13.4 s /
+  13.6 s / 16 s / 23 s / 26.1 s): Toronto 99.7 / 62.2 / 67.1 / 112 / 72.6, New Orleans 97 / 42.2 / 164 / 93 / 72.6,
+  Tokyo 92.2 / 44.8 / 145 / 95.1 / 72.6, Accra 66.7 / 49.9 / 89.9 / 98.7 / 72.6, Orbit Aurora 48.9 / 31.4 / 61 / 82.6 /
+  72.6. The portrait iPad and both iPhone orientations read within a few thousand of these for Toronto, New Orleans, Tokyo
+  and Aurora; Accra reads lower in portrait (see below). Nothing is worse
+  than the normal ending; the only readings over 120,000 are the 16 s burst of New Orleans and Tokyo, the same
+  figures as the normal ending's (section 4, S4).
+- **Reduce Motion, stages**: two shots 6 s apart of every city's skyline are identical in the skyline's rows (the
+  only differences are the toast text and a walking germ); with motion on they differ. No model, prop or sprite
+  shader reads `scn_frame.time`.
+- **Normal endings, iPad landscape and iPhone portrait and landscape** (`qa-ipad-landscape-endings`,
+  `qa-iphone-portrait-endings`, `qa-iphone-landscape-endings`): the triangle counts match section 4's table (iPad
+  landscape holds at 1 / 5 / 11 / 15.5 / 23 / 26 s: Toronto 116 / 113 / 99.7 / 66.7 / 114 / 98.9, New Orleans 113 / 113 /
+  103 / 164 / 93 / 94, Tokyo 108 / 108 / 92 / 143 / 95 / 97, Accra 83 / 74 / 72 / 93 / 105 / 101, Aurora 65 / 65 / 49 /
+  59 / 83 / 83). Accra is the one city that differs with the orientation: in landscape it reads 7 to 15 thousand above portrait at
+  15.5 s and 23 s (iPad landscape 93 and 105, iPhone landscape 98 and 107, against 85 and 98 on the iPad in portrait and
+  83 and 95 on the iPhone), and about 15 per cent above it under Reduce Motion at 13.6 s (50 and 51 against 45 and 43); all
+  under 120,000.
+- **Stages** (`qa-ipad-landscape-stages`, `qa-ipad-portrait-spawn-pulp-rescue`, `qa-iphone-portrait-stages`,
+  `qa-iphone-landscape-stages`, spawn and Pulp Rescue sheets, the iPhone at zoom 2): no model or prop covers the
+  play field or the ship at the spawn, the ship stands clear of the joystick and the SCAN, 0% and FLOSS buttons
+  at every spawn in all four device and orientation pairs, the iPhone's landscape sides show the gum rim and nothing
+  beyond it, and at zoom 2 on the iPhone (the tightest case) the ship is centred and clear. The models' sizes and
+  places match the flat drawings they replace (`qa-ipad-landscape-stage-flat-vs-models`,
+  `qa-iphone-portrait-stage-flat-vs-models`, `qa-iphone-landscape-stage-flat-vs-models`).
+- **Medium tier** (iPad landscape and portrait stages and endings, iPhone landscape spot checks): triangles
+  (iPad landscape, holds at 1 / 5 / 11 / 15.5 / 23 s, K): Toronto 72 / 71 / 56 / 61 / 108, New Orleans 80 / 79 / 70 /
+  164 / 93, Tokyo 81 / 81 / 65 / 143 / 95, Accra 64 / 60 / 54 / 90 / 102, Aurora 44 / 44 / 28 / 56 / 80. The burst moment
+  is the same as the ultra tier's (the emblem's shards dominate). The medium stage stands far copies and lamps only. The ending's light copies were already lowered to touch the
+  water by their own lowest point (`finaleStand(lowestShare:)`), so the stage's floating bridge has no counterpart there.
+  The low tier draws no models (iPhone landscape: New Orleans 43.6K and 33.9K at 5 s and 11 s).
+
+**Fixed** (both tested; every pinned figure is unchanged: show timing, finale checksums, the Starlight Sparkle, the
+camera constants, the per-city triangle shares)
+
+1. **Reduce Motion, New Orleans and Tokyo: the models' reflection popped out at 14.0 s**, half a second after the
+   camera cut and the handover at 13.5 s, on a camera that does not move (triangles 63,400 to 42,200 and 64,600 to
+   44,800 between 13.6 s and 14.1 s). `reflectionGoneTime` ignored Reduce Motion. The timing now lives in the Core
+   package (`CitySkylineModels.finaleHandoverTime`, `finaleReflectionGoneTime`, `finaleGoneTime`, each taking
+   `reducedMotion`): under Reduce Motion the at-burst reflection goes with the handover at `showEnd`, so nothing changes
+   on a frame where the camera stays. After the fix the counts at 13.6 s and 14.1 s are identical
+   (`qa-ipad-landscape-reduce-motion-reflection-pop-before-after`). Tests: `testReduceMotionChangesTheModelsOnlyWhenTheCameraCuts`
+   (every Reduce Motion change time is a `Finale3D.stillShots` cut and the camera differs either side) and
+   `testTheNormalShowsModelTimesAreUnchanged`.
+2. **Medium tier: light copies that stop short of their foot hung in the air on the stage.** New Orleans' bridge hung
+   about 1.07 units above the shore (its light copy's lowest point is 0.185 of its size above the full copy's foot);
+   Accra's miswak tree about 0.07 of its size, the other light copies under 0.035. The stage now lowers a light
+   copy by its own lowest point (`CitySkylineModels.stageGroundingDrop(lowestShare:size:)`, never raising one); the
+   ultra tier, which stands full copies, is untouched, and the ending (which stands copies on its own relief) is
+   not changed. Test: `testALightCopyThatStopsShortOfItsFootIsLoweredToTouchIt`
+   (`qa-ipad-portrait-medium-new-orleans-bridge-before-after`).
+
+**Open findings** (art or camera decisions, or beyond a small fix; not changed)
+
+- **Medium tier: several light copies are broken where they get large.** New Orleans: the cathedral is lumpy, the
+  townhouses (`no_townhouse`, `no_townhouse_teal`) are crumpled and dark, the bridge's light copy is crumpled even
+  now it touches the ground; Tokyo: the silver neon blocks (`tk_neon_*`) are cracked shards; Orbit Aurora: the
+  modules' windows read as arrows and the wings are brownish; Accra: the gate is slightly lumpy; Toronto's glass
+  towers (known). Fixes are a better light copy, or `fullCopyOnly` for these, which moves the pinned per-city
+  triangle shares (the bridge alone is 5,000 against 1,650). Captures: `qa-ipad-landscape-medium-vs-ultra-ending-5s`,
+  `qa-ipad-landscape-medium-stages`, `qa-ipad-portrait-medium-stages`, `qa-iphone-landscape-medium-low-stages`,
+  `qa-iphone-landscape-medium-low-endings`.
+- **Landscape stage: tall pieces are cut by the top edge and the HUD bar** (Toronto's CN Tower and glass towers,
+  Tokyo Tower, Accra's flag and mountains, the station tops), and on the iPhone in landscape the whole skyline is a thin
+  strip under the HUD. The flat drawings are cut in exactly the same places (`qa-ipad-landscape-stage-flat-vs-models`,
+  `qa-iphone-landscape-stage-flat-vs-models`), so this is the owner-chosen landscape stage camera, not the models.
+- **Endings in landscape and Reduce Motion's wide still shot make the city small**; on the iPhone in landscape (aspect
+  about 2.2) the city from 13.5 s on sits in the bottom tenth of the picture with its feet and reflection under the
+  bottom edge (`qa-iphone-landscape-reduce-motion-showend-framing`, `qa-iphone-landscape-endings`). The camera keys are
+  inside the `Finale3D` checksum, so this was not touched. A landscape key set, or a wider framing for aspects over 2,
+  is the owner's call.
+- **A hard step across the aurora's ribbons** (a slightly tilted horizontal edge in the upper middle of the picture),
+  in every city's ending on every device at 11 s and 15.5 s. It is in the earlier flat-ending captures too
+  (`s4-ipad-toronto-ending-show-before`), so the models did not cause it. It is in the sky shader
+  (`FinaleShaders.sky`); the azimuth wrap behind the camera was tried as the cause (blending the noise across it)
+  and did not remove it, so that change was dropped. Not found.
+- The two 164,000 and 143,000 bursts of New Orleans and Tokyo stay as written in S4; the portal dive's 145,000 too.
+
+**Not checked**: a real device's frame time (simulators ran at 60 fps, which says nothing about the A- and M-class GPUs),
+iPad windowed and Stage Manager sizes (the QA build ran full screen), an iPhone SE-sized or small-screen layout, the
+medium tier on an iPhone in portrait and on the Mac, the Mac build running (only built), VoiceOver and Dynamic Type
+on the new stage, and the low tier beyond a stage and an ending spot check.
