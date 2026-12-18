@@ -118,7 +118,7 @@ export class FinalePlaques {
     });
     this.hudMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.92, 1.08), hudMat);
     this.hudMesh.name = 'quest-finale-hud';
-    this.hudMesh.renderOrder = 910;
+    this.hudMesh.renderOrder = 1002;
     this.hudMesh.frustumCulled = false;
 
     // 2. Ending Starlight Sparkle Face + Peach-Mitten Hug Arms decal (512x512, mounted on molarFaceAnchor).
@@ -155,7 +155,7 @@ export class FinalePlaques {
     });
     this.veilMesh = new THREE.Mesh(new THREE.SphereGeometry(0.45, 16, 12), this.veilMat);
     this.veilMesh.name = 'quest-finale-veil';
-    this.veilMesh.renderOrder = 990;
+    this.veilMesh.renderOrder = 1005;
     this.veilMesh.visible = false;
   }
 

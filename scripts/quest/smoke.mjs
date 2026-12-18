@@ -10743,6 +10743,157 @@ function checkClean(label, errors, offDevice) {
   check(`${label}: no requests leave the device`, offDevice.length === 0, offDevice.join(' '));
 }
 
+// ---- A3: comfort edge in flights, veil closure, and zero mid-flight shader compiles ----
+
+async function flightRound(browser, url, label, { injectIwer = false } = {}) {
+  const { ctx, page, errors, offDevice } = await openPage(browser, injectIwer ? url : `${url}?iwer=1`, { injectIwer, spyLayer: true, spyGl: true });
+  try {
+    if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label}: page ready`))) return;
+    await waitFor(page, () => window.__MOUTHLIFE_QUEST__.prewarmState.state === 'done', null, `${label}: city prewarm done`, 20000);
+    if (!(await enterCabVr(page, label))) return;
+    await waitFor(page, () => window.__MOUTHLIFE_QUEST__.prewarmState.state === 'done' && window.__MOUTHLIFE_QUEST__.prewarmState.presenting, null, `${label}: XR prewarm done`, 20000);
+    await xrFrames(page, 6);
+
+    await q2(page, () => {
+      window.__MOUTHLIFE_IWER__.stereoEnabled = true;
+      window.__MOUTHLIFE_QUEST__.startFlightForTest('world_1');
+    });
+    if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'playing', null, `${label}: flight playing`, 30000))) return;
+    await xrFrames(page, 4);
+    const spyStart = await glSpy(page);
+
+    // 1. At t=0 (and at t=35.998 end-fade), the black veil (renderOrder 1005) closes fully across both eyes.
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(0));
+    await xrFrames(page, 3);
+    const veilStartPng = await shoot(page, 'flight-veil-start');
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(35.998));
+    await xrFrames(page, 3);
+    const veilEndPng = await shoot(page, 'flight-veil-end');
+    const veilStats = await page.evaluate(async ({ a, b }) => {
+      const inspect = async (b64) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${b64}`;
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = img.width;
+        c.height = img.height;
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0);
+        const d = g.getImageData(0, 0, c.width, c.height).data;
+        let maxLum = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          const lum = 0.3 * d[i] + 0.55 * d[i + 1] + 0.15 * d[i + 2];
+          if (lum > maxLum) maxLum = lum;
+        }
+        return maxLum;
+      };
+      return { startMaxLum: await inspect(a), endMaxLum: await inspect(b) };
+    }, { a: veilStartPng.toString('base64'), b: veilEndPng.toString('base64') });
+    check(
+      `${label}: black veil closes fully at start and end of flight`,
+      veilStats.startMaxLum <= 14 && veilStats.endMaxLum <= 14,
+      `startMaxLum=${veilStats.startMaxLum.toFixed(1)}, endMaxLum=${veilStats.endMaxLum.toFixed(1)}`,
+    );
+
+    // 2. Mid-flight (t=6.5 s): let cab.vignette ease up to flight speed, then compare overlay on vs hidden in each eye.
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(6.5));
+    await xrFrames(page, 30);
+    const vigOnPng = await shoot(page, 'flight-mid-vignette-on');
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.hideOverlay(true));
+    await xrFrames(page, 3);
+    const vigOffPng = await shoot(page, 'flight-mid-vignette-off');
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.hideOverlay(false));
+    await xrFrames(page, 3);
+
+    const W = VIEWPORT.width;
+    const H = VIEWPORT.height;
+    const halfW = Math.floor(W / 2);
+    const eyeRects = [
+      // Left eye outer edge, inner edge, top edge, centre
+      { x0: 0, y0: 40, x1: 44, y1: H - 40 },
+      { x0: halfW - 44, y0: 40, x1: halfW, y1: H - 40 },
+      { x0: Math.floor(halfW * 0.5) - 60, y0: Math.floor(H * 0.5) - 45, x1: Math.floor(halfW * 0.5) + 60, y1: Math.floor(H * 0.5) + 45 },
+      // Right eye inner edge, outer edge, centre
+      { x0: halfW, y0: 40, x1: halfW + 44, y1: H - 40 },
+      { x0: W - 44, y0: 40, x1: W, y1: H - 40 },
+      { x0: halfW + Math.floor(halfW * 0.5) - 60, y0: Math.floor(H * 0.5) - 45, x1: halfW + Math.floor(halfW * 0.5) + 60, y1: Math.floor(H * 0.5) + 45 },
+    ];
+    const [darkStats] = await overlayDarkening(
+      page,
+      [{ on: vigOnPng, off: vigOffPng }],
+      eyeRects,
+    );
+    const leftEdgeDark = Math.max(darkStats[0].dark, darkStats[1].dark);
+    const leftCentreDark = darkStats[2].dark;
+    const rightEdgeDark = Math.max(darkStats[3].dark, darkStats[4].dark);
+    const rightCentreDark = darkStats[5].dark;
+    check(
+      `${label}: mid-flight comfort vignette darkens each eye's edge while leaving each eye's centre clear`,
+      leftEdgeDark >= 0.08 && rightEdgeDark >= 0.08 && leftCentreDark <= 0.005 && rightCentreDark <= 0.005,
+      `L edge ${(leftEdgeDark * 100).toFixed(1)}% centre ${(leftCentreDark * 100).toFixed(2)}% | R edge ${(rightEdgeDark * 100).toFixed(1)}% centre ${(rightCentreDark * 100).toFixed(2)}%`,
+    );
+
+    // 3. Porthole glass draws no vignette in flight either.
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.setComfort({ glass: 'porthole' }));
+    await xrFrames(page, 4);
+    const portOnPng = await shoot(page, 'flight-porthole-on');
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.hideOverlay(true));
+    await xrFrames(page, 3);
+    const portOffPng = await shoot(page, 'flight-porthole-off');
+    await q2(page, () => {
+      window.__MOUTHLIFE_QUEST__.hideOverlay(false);
+      window.__MOUTHLIFE_QUEST__.setComfort({ glass: 'canopy' });
+    });
+    await xrFrames(page, 3);
+    const [portStats] = await overlayDarkening(
+      page,
+      [{ on: portOnPng, off: portOffPng }],
+      [eyeRects[0], eyeRects[4]],
+    );
+    check(
+      `${label}: Porthole glass draws no vignette in flight`,
+      portStats[0].dark <= 0.005 && portStats[1].dark <= 0.005,
+      `L ${(portStats[0].dark * 100).toFixed(2)}% R ${(portStats[1].dark * 100).toFixed(2)}%`,
+    );
+
+    // 4. Sweep across the whole flight (every 2 s) and confirm zero shaders compile during flight.
+    for (let t = 0; t <= 34; t += 2) {
+      await q2(page, (sec) => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(sec), t);
+      await xrFrames(page, 2);
+      if (SHOTS) await shoot(page, `flight-world_1-t${String(t).padStart(2, '0')}`);
+    }
+    const spyAfterFlight = await glSpy(page);
+    const freshPrograms = spyAfterFlight.programs.filter((id) => !spyStart.programs.includes(id));
+    const freshOwners = freshPrograms.length ? await q2(page, (ids) => window.__MOUTHLIFE_QUEST__.programOwners(ids), freshPrograms) : [];
+    const freshNames = freshPrograms.map((id) => spyAfterFlight.names[spyAfterFlight.programs.indexOf(id)]);
+    if (freshPrograms.length) console.log('FRESH FLIGHT PROGRAMS:', JSON.stringify({ freshOwners, freshNames }));
+    check(
+      `${label}: no shader compiles during the flight`,
+      spyAfterFlight.links === spyStart.links && freshPrograms.length === 0,
+      `links ${spyStart.links} -> ${spyAfterFlight.links}, freshPrograms=${freshPrograms.length}`,
+    );
+
+    // 5. Finishing into Sanctuary clears cab.vignette to 0 so the report card has no leftover dark edge.
+    await q2(page, () => {
+      window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(35.85);
+      window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(null);
+    });
+    await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'sanctuary', null, `${label}: flight reaches sanctuary`, 10000);
+    await xrFrames(page, 4);
+    const sanctVig = await q2(page, () => window.__MOUTHLIFE_QUEST__.cab?.overlay.vignette ?? 0);
+    check(`${label}: entering Sanctuary resets flight vignette to 0`, sanctVig === 0, `vignette=${sanctVig}`);
+
+    await q2(page, () => {
+      window.__MOUTHLIFE_IWER__.stereoEnabled = false;
+    });
+    await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
+    await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label} VR: session ends`);
+    checkClean(label, errors, offDevice);
+  } finally {
+    await ctx.close();
+  }
+}
+
 // ---- A2: budget across all six levels, five city flights, and the grand ending ----
 
 const PLAYABLE_BUDGET_LEVELS = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5', 'pulp_rescue'];
@@ -11145,6 +11296,9 @@ async function runDev(browser, url) {
   if (!ONLY || ONLY === 'citybudget') {
     await cityBudgetRound(browser, url, 'citybudget');
   }
+  if (!ONLY || ONLY === 'flight') {
+    await flightRound(browser, url, 'flight');
+  }
   if (!ONLY || ONLY === 'tableref') await tableRefRound(browser, url);
   if (!ONLY || ONLY === 'still') await stillSkyRound(browser, url);
   if (!ONLY || ONLY === 'q3c') await q3cRound(browser, url);
@@ -11242,6 +11396,7 @@ async function runDistTest(browser, url) {
   await q3cRound(browser, url, { injectIwer: true });
   await g4Round(browser, url, { injectIwer: true });
   await cityBudgetRound(browser, url, 'dist-test citybudget', { injectIwer: true });
+  await flightRound(browser, url, 'dist-test flight', { injectIwer: true });
   {
     const { ctx, page, errors, offDevice } = await openPage(browser, url, { injectIwer: true, spyLayer: true });
     await cabRounds(page, 'dist-test cab');

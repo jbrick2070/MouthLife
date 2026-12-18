@@ -1071,6 +1071,7 @@ const finaleSession = new FinaleSession({
   rig,
   room,
   cabFrame,
+  comfortOverlay: shell.overlay,
   xrCamera,
   overlayCard,
   soundEngine,
@@ -2466,15 +2467,18 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       });
       // In the flight the cockpit rides along: its dash says so, and the comfort edge closes with the speed.
       const speed = finaleSession.rideSpeedMps;
-      if (speed !== null && city) {
+      if (speed !== null) {
         cab.vignette = ease(cab.vignette, vignetteTarget(speed, RIDE_COMFORT.maxSpeed * 0.35, RIDE_COMFORT.maxSpeed), rawDt, VIGNETTE_TIME_CONSTANT_SEC);
         shell.setOverlay(cab.vignette, 0);
-        if (panelClock >= PANEL_REFRESH_SEC) {
+        if (city && panelClock >= PANEL_REFRESH_SEC) {
           panelClock = 0;
           const line = finaleSession.isWaitingForLaunch ? 'All clean! Ready to fly?' : 'All clean! Enjoy the flight!';
           const model = panelModel(city.session, city.mode, t);
           dash.show({ ...model, goal: t(line), goalEnglish: line, accent: 'gold' }, gaugeModel(city.session, city.mode));
         }
+      } else if (finaleOwnsRender) {
+        cab.vignette = 0;
+        shell.setOverlay(0, 0);
       }
     }
 
@@ -2671,6 +2675,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       if (extraBudgetGroup.parent !== hostScene) hostScene.add(extraBudgetGroup);
     }
     if (finaleScene) {
+      if (TEST_HOOKS) {
+        if (held.hideOverlay) shell.overlay.visible = false;
+      }
       if (presenting) {
         state.xrFrames++;
         renderer.render(finaleScene, xrCamera);
@@ -3859,7 +3866,7 @@ if (TEST_HOOKS) {
     },
     programOwners(ids: number[]) {
       const out = ids.map((id) => ({ id, owners: [] as string[] }));
-      scene.traverse((o) => {
+      const visit = (o: THREE.Object3D) => {
         const m = (o as THREE.Mesh).material;
         if (!m) return;
         for (const mat of Array.isArray(m) ? m : [m]) {
@@ -3870,7 +3877,9 @@ if (TEST_HOOKS) {
           for (let p: THREE.Object3D | null = o; p && chain.length < 4; p = p.parent) chain.push(p.name || p.type);
           if (hit.owners.length < 6) hit.owners.push(`${mat.type}${mat.name ? ` ${mat.name}` : ''} on ${chain.join(' < ')}`);
         }
-      });
+      };
+      scene.traverse(visit);
+      finaleSession.activeScene?.traverse(visit);
       return out;
     },
     readMsaa() {

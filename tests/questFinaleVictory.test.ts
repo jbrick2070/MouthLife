@@ -1,4 +1,46 @@
-import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const rideKitMock = vi.hoisted(() => ({
+  failNext: false,
+  deferred: null as null | { resolve: () => void; reject: (err: Error) => void },
+}));
+
+vi.mock('../src/quest/finale/rideKit', () => ({
+  GRAND_RIDE: 'grand',
+  loadRideKit: () => {
+    if (rideKitMock.failNext) {
+      rideKitMock.failNext = false;
+      return Promise.reject(new Error('simulated rideKit compile failure'));
+    }
+    const makeKit = () => ({ picture: { close: () => undefined }, models: new Map() });
+    if (rideKitMock.deferred) {
+      const d = rideKitMock.deferred;
+      return new Promise((res, rej) => {
+        d.resolve = () => res(makeKit());
+        d.reject = (err: Error) => rej(err);
+      });
+    }
+    return Promise.resolve(makeKit());
+  },
+}));
+
+vi.mock('../src/quest/finale/RideWorld', () => ({
+  RideWorld: class {
+    readonly root = new THREE.Group();
+    readonly pose = { x: 0, y: 3, z: 0, yaw: 0, speed: 9.5 };
+    step(): void {}
+    celebrate(): void {}
+    hug(): void {}
+    poke(): boolean {
+      return false;
+    }
+    dispose(): void {
+      this.root.removeFromParent();
+    }
+  },
+}));
+
 import {
   ENDING_SQUEEZES,
   ENDING_TIMES,
@@ -437,5 +479,224 @@ describe('Mobile-parity Victory Report model, 4 score pillars, count-up, lessons
     expect(g.update(0.02, { a: false, b: false, x: false, y: false, trigger: false, stickY: 0 }).x).toBe(false);
     expect(g.update(0.02, { a: false, b: false, x: true, y: false, trigger: false, stickY: 0 }).x).toBe(true);
     expect(g.update(0.02, { a: false, b: false, x: true, y: false, trigger: false, stickY: 0 }).x).toBe(false);
+  });
+});
+
+import { FinalePlaques } from '../src/quest/finale/FinalePlaques';
+import { FinaleSession } from '../src/quest/finale/finaleSession';
+
+describe('A3: comfortOverlay scene parenting & flight draw order', () => {
+  const savedDoc = globalThis.document;
+
+  beforeEach(() => {
+    rideKitMock.failNext = false;
+    rideKitMock.deferred = null;
+    const noopCtx = {
+      clearRect() {},
+      fillRect() {},
+      beginPath() {},
+      moveTo() {},
+      lineTo() {},
+      quadraticCurveTo() {},
+      arc() {},
+      arcTo() {},
+      strokeRect() {},
+      measureText: () => ({ width: 0 }),
+      ellipse() {},
+      closePath() {},
+      fill() {},
+      stroke() {},
+      clip() {},
+      save() {},
+      restore() {},
+      fillText() {},
+      createLinearGradient: () => ({ addColorStop() {} }),
+      createRadialGradient: () => ({ addColorStop() {} }),
+    };
+    (globalThis as unknown as { document: unknown }).document = {
+      createElement: (tag: string) =>
+        tag === 'canvas'
+          ? { width: 0, height: 0, getContext: () => noopCtx }
+          : {},
+    };
+  });
+
+  afterEach(() => {
+    (globalThis as unknown as { document: unknown }).document = savedDoc;
+  });
+
+  function makeHarness() {
+    const gameplayScene = new THREE.Scene();
+    const rig = new THREE.Group();
+    const room = new THREE.Group();
+    const cabFrame = new THREE.Group();
+    rig.add(room, cabFrame);
+    const comfortOverlay = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial());
+    comfortOverlay.renderOrder = 1000;
+    gameplayScene.add(rig, comfortOverlay);
+    const xrCamera = new THREE.PerspectiveCamera(75, 1, 0.05, 320);
+    const renderer = {
+      capabilities: { getMaxAnisotropy: () => 8 },
+      compile: () => new Set(),
+      compileAsync: () => Promise.resolve(),
+      xr: { isPresenting: true, getCamera: () => xrCamera },
+    } as unknown as THREE.WebGLRenderer;
+    const overlayCard = {
+      hide: () => undefined,
+      attachToSanctuary: () => undefined,
+      hitTest: () => null,
+    };
+    const soundEngine = {
+      setFinaleDucked: () => undefined,
+      playFinaleNotes: () => undefined,
+    };
+    const haptics = {
+      pulseUiTap: () => undefined,
+      pulseStardustTick: () => undefined,
+      pulseHugSqueeze: () => undefined,
+      pulseVictory: () => undefined,
+      pulseZoneSeal: () => undefined,
+      pulseSiteRestored: () => undefined,
+    };
+    const session = new FinaleSession({
+      renderer,
+      gameplayScene,
+      rig,
+      room,
+      cabFrame,
+      comfortOverlay,
+      xrCamera,
+      overlayCard: overlayCard as never,
+      soundEngine: soundEngine as never,
+      cabAudio: {} as never,
+      haptics: haptics as never,
+      isReducedMotion: () => false,
+      isPassthrough: () => false,
+      onEnterSanctuary: () => undefined,
+      onExitSanctuary: () => undefined,
+    });
+    const report: QuestMissionReport = {
+      ...makeDone('world_1', 'FLUORAPATITE_GOLD'),
+      bonusRescueIons: 0,
+      newBest: true,
+      nextWorldId: 'world_2',
+      campaignMastered: false,
+      justMastered: false,
+      unlockedUpgradeNames: [],
+    };
+    return { gameplayScene, rig, comfortOverlay, session, report };
+  }
+
+  const flushAsync = async () => {
+    for (let i = 0; i < 16; i++) await Promise.resolve();
+  };
+
+  it('orders vignette (1000) below Finale HUD (1002) and black veil (1005)', () => {
+    const plaques = new FinalePlaques(0, ['pristine', 'empty', 'empty', 'empty', 'empty'], 8);
+    expect(plaques.hudMesh.renderOrder).toBe(1002);
+    expect(plaques.veilMesh.renderOrder).toBe(1005);
+    plaques.dispose();
+  });
+
+  it('keeps comfortOverlay in gameplayScene during curtain, moves it with rig in playing & sanctuary, and restores it on withGameplayRig, watch-twice, and exit()', async () => {
+    const { gameplayScene, comfortOverlay, session, report } = makeHarness();
+    const finishes: MolarFinish[] = ['pristine', 'empty', 'empty', 'empty', 'empty'];
+    const ctx = (dt: number, bHeld = false, aHeld = false) => ({
+      dt,
+      presenting: true,
+      viewer: { x: 0, y: 1.4, z: 0, yaw: 0 },
+      bHeld,
+      xHeld: false,
+      aHeld,
+      ray: null,
+    });
+
+    expect(comfortOverlay.parent).toBe(gameplayScene);
+    session.begin({ report, finishes });
+    expect(session.stage).toBe('curtain');
+    // Must stay in gameplayScene during the curtain while the city still draws!
+    expect(comfortOverlay.parent).toBe(gameplayScene);
+
+    await flushAsync();
+    session.step(ctx(0.5));
+    expect(session.stage).toBe('curtain');
+    expect(comfortOverlay.parent).toBe(gameplayScene);
+
+    // Finish curtain -> moves into finale scene together with rig.
+    expect(session.step(ctx(1.5))).toBe(true);
+    expect(session.stage).toBe('playing');
+    expect(comfortOverlay.parent).toBe(session.activeScene);
+    expect(comfortOverlay.parent).not.toBe(gameplayScene);
+
+    // withGameplayRig temporarily returns comfortOverlay to gameplayScene (e.g. leaving/re-entering VR mid-flight).
+    let parentInsideCallback: THREE.Object3D | null = null;
+    session.withGameplayRig(() => {
+      parentInsideCallback = comfortOverlay.parent;
+    });
+    expect(parentInsideCallback).toBe(gameplayScene);
+    expect(comfortOverlay.parent).toBe(session.activeScene);
+
+    // Take off and skip to Sanctuary -> comfortOverlay stays in activeScene for fades, then watched a second time.
+    session.step(ctx(0.02, false, false));
+    session.step(ctx(0.02, false, true));
+    for (let i = 0; i < 40; i++) session.step(ctx(0.05, false, false));
+    for (let i = 0; i < 20; i++) session.step(ctx(0.05, true, false));
+    expect(session.stage).toBe('sanctuary');
+    expect(comfortOverlay.parent).toBe(session.activeScene);
+
+    // Watched twice from Sanctuary.
+    session.begin({ report, finishes, forceKind: 'city' });
+    expect(session.stage).toBe('playing');
+    expect(comfortOverlay.parent).toBe(session.activeScene);
+
+    // exit() returns comfortOverlay to gameplayScene.
+    session.exit();
+    expect(session.stage).toBe('idle');
+    expect(comfortOverlay.parent).toBe(gameplayScene);
+  });
+
+  it('keeps comfortOverlay in gameplayScene on exit() during curtain, a second begin() during curtain, or a failed compile', async () => {
+    const { gameplayScene, comfortOverlay, session, report } = makeHarness();
+    const finishes: MolarFinish[] = ['pristine', 'empty', 'empty', 'empty', 'empty'];
+    const ctx = (dt: number) => ({
+      dt,
+      presenting: true,
+      viewer: { x: 0, y: 1.4, z: 0, yaw: 0 },
+      bHeld: false,
+      xHeld: false,
+      aHeld: false,
+      ray: null,
+    });
+
+    // 1. exit() during curtain (rig never moved).
+    rideKitMock.deferred = { resolve: () => undefined, reject: () => undefined };
+    session.begin({ report, finishes });
+    expect(session.stage).toBe('curtain');
+    expect(comfortOverlay.parent).toBe(gameplayScene);
+    session.exit();
+    expect(comfortOverlay.parent).toBe(gameplayScene);
+
+    // 2. Second begin() during curtain.
+    session.begin({ report, finishes });
+    expect(comfortOverlay.parent).toBe(gameplayScene);
+    rideKitMock.deferred = null;
+    session.begin({ report, finishes });
+    expect(comfortOverlay.parent).toBe(gameplayScene);
+    await flushAsync();
+    session.step(ctx(2.0));
+    expect(session.stage).toBe('playing');
+    expect(comfortOverlay.parent).toBe(session.activeScene);
+    session.exit();
+    expect(comfortOverlay.parent).toBe(gameplayScene);
+
+    // 3. Failed compile during curtain falls back to idle with comfortOverlay in gameplayScene.
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    rideKitMock.failNext = true;
+    session.begin({ report, finishes });
+    await flushAsync();
+    expect(session.step(ctx(2.0))).toBe(false);
+    expect(session.stage).toBe('idle');
+    expect(comfortOverlay.parent).toBe(gameplayScene);
+    errSpy.mockRestore();
   });
 });

@@ -36,6 +36,7 @@ import { RideWorld } from './RideWorld';
 
 /** Far enough for the ride's sky and the water's horizon. */
 const RIDE_FAR_M = 900;
+const TEST_HOOKS = import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD === '1';
 
 export type FinaleSessionStage = 'idle' | 'curtain' | 'playing' | 'sanctuary';
 
@@ -45,6 +46,7 @@ export interface FinaleSessionDeps {
   rig: THREE.Group;
   room: THREE.Group;
   cabFrame: THREE.Group;
+  comfortOverlay: THREE.Object3D;
   xrCamera: THREE.PerspectiveCamera;
   overlayCard: OverlayCard;
   soundEngine: SoundEngine;
@@ -183,8 +185,10 @@ export class FinaleSession {
     this.finishes = [...finishes];
     this.worldIndex = QUEST_CAMPAIGN_WORLD_IDS.indexOf(report.worldId);
     this.kind = opts.forceKind ?? pickFinaleKind(report);
-    this.forceRideMode = Boolean(opts.testRide);
-    this.pinnedFlightSec = opts.testRide ? 0 : null;
+    if (TEST_HOOKS) {
+      this.forceRideMode = Boolean(opts.testRide);
+      this.pinnedFlightSec = opts.testRide ? 0 : null;
+    }
     const wantsEnding = this.kind === 'ending' || this.kind === 'city+ending';
 
     // Watching again from the report: what is needed is already built.
@@ -201,7 +205,7 @@ export class FinaleSession {
     this.disposeWorldOnly();
 
     this.stage = 'curtain';
-    this.curtainLeftSec = opts.testRide ? 0 : opts.forceKind ? 0.15 : VICTORY_SHOW_DELAY_SEC;
+    this.curtainLeftSec = TEST_HOOKS && opts.testRide ? 0 : opts.forceKind ? 0.15 : VICTORY_SHOW_DELAY_SEC;
     this.compileDone = false;
     this.compileFailed = false;
 
@@ -237,7 +241,28 @@ export class FinaleSession {
             })
           : null,
       ]);
-      const compilePromise = ready.then(() => compileAndWait(this.deps.renderer, scene, cam, null, () => gen === this.gen));
+      const compilePromise = ready.then(() => {
+        const isCurrent = () => gen === this.gen;
+        const warmupGroup = new THREE.Group();
+        const addStandIns = (root: THREE.Object3D) => {
+          root.traverse((o) => {
+            const m = o as THREE.Mesh;
+            if (m.isMesh && m.geometry && m.material) {
+              const standIn = new THREE.Mesh(m.geometry, m.material);
+              standIn.frustumCulled = false;
+              warmupGroup.add(standIn);
+            }
+          });
+        };
+        addStandIns(this.deps.comfortOverlay);
+        addStandIns(this.deps.cabFrame);
+        return Promise.all([
+          compileAndWait(this.deps.renderer, scene, cam, null, isCurrent),
+          compileAndWait(this.deps.renderer, warmupGroup, cam, scene, isCurrent),
+        ]).then(() => {
+          warmupGroup.clear();
+        });
+      });
 
       compilePromise.then(
         () => {
@@ -311,8 +336,12 @@ export class FinaleSession {
   }
 
   private moveRigToFinale(): void {
-    if (this.rigMoved || !this.scene) return;
-    const { rig, room, cabFrame } = this.deps;
+    if (!this.scene) return;
+    if (this.rigMoved) {
+      if (this.deps.comfortOverlay.parent !== this.scene) this.scene.add(this.deps.comfortOverlay);
+      return;
+    }
+    const { rig, room, cabFrame, comfortOverlay } = this.deps;
     this.savedRigPos.copy(rig.position);
     this.savedRigRot.copy(rig.rotation);
     this.savedRigScale.copy(rig.scale);
@@ -329,14 +358,14 @@ export class FinaleSession {
     rig.position.set(0, 0, 0);
     rig.rotation.set(0, 0, 0);
     rig.scale.setScalar(1);
-    this.scene.add(rig);
+    this.scene.add(rig, comfortOverlay);
     rig.updateMatrixWorld(true);
     this.rigMoved = true;
   }
 
   private restoreRigToGameplay(): void {
     if (!this.rigMoved) return;
-    const { gameplayScene, rig, room, cabFrame } = this.deps;
+    const { gameplayScene, rig, room, cabFrame, comfortOverlay } = this.deps;
     rig.position.copy(this.savedRigPos);
     rig.rotation.copy(this.savedRigRot);
     rig.scale.copy(this.savedRigScale);
@@ -346,7 +375,7 @@ export class FinaleSession {
     cabFrame.rotation.copy(this.savedCabRot);
     this.deps.xrCamera.far = this.savedFar;
     this.deps.xrCamera.updateProjectionMatrix();
-    gameplayScene.add(rig);
+    gameplayScene.add(rig, comfortOverlay);
     rig.updateMatrixWorld(true);
     this.rigMoved = false;
   }
@@ -396,6 +425,7 @@ export class FinaleSession {
     } else {
       // Fallback if WebGL shader failed: keep gameplay scene and open Victory card cleanly.
       this.restoreRigToGameplay();
+      this.disposeWorldOnly();
       this.stage = 'idle';
     }
     this.deps.onEnterSanctuary();
@@ -585,6 +615,9 @@ export class FinaleSession {
     this.seat.removeFromParent();
     this.plaques?.dispose();
     this.plaques = null;
+    if (this.deps.comfortOverlay.parent !== this.deps.gameplayScene) {
+      this.deps.gameplayScene.add(this.deps.comfortOverlay);
+    }
     this.scene?.clear();
     this.scene = null;
     this.director = null;
