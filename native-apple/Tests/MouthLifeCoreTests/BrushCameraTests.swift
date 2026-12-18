@@ -463,17 +463,18 @@ final class BrushCameraTests: XCTestCase {
         assertVec(BrushCamera.stageCamera(probeX: 3.65, probeZ: 16, portrait: true).pos, SIMD3(4, 9.61, 25.73))
         assertVec(BrushCamera.stageCamera(probeX: 60.35, probeZ: 16, portrait: true).pos, SIMD3(60, 9.61, 25.73))
         assertVec(BrushCamera.stageCamera(probeX: 30, probeZ: 16, portrait: true, stageWidth: 32, stageDepth: 32).pos, SIMD3(28, 9.61, 25.73))
-        assertVec(BrushCamera.stageCamera(probeX: 3.65, probeZ: 16, portrait: false).look, SIMD3(3.65, 0.6, 15))
-        assertVec(BrushCamera.stageCamera(probeX: 10, probeZ: 2, portrait: false).look, SIMD3(10, 0.6, 1))
+        // sideways it stops 9 from the sides and the same distances north and south, looking 3 ahead
+        assertVec(BrushCamera.stageCamera(probeX: 3.65, probeZ: 16, portrait: false).look, SIMD3(9, 0.6, 13))
+        assertVec(BrushCamera.stageCamera(probeX: 10, probeZ: 2, portrait: false).look, SIMD3(10, 0.6, 10))
         // zoomed in twice, the camera is half as far and follows the ship twice as near the edges
         let near = BrushCamera.stageCamera(probeX: 10, probeZ: 16, portrait: true, zoom: 2)
         assertVec(near.look, SIMD3(10, 0.6, 15))
         assertVec(near.pos, SIMD3(10, 0.6 + (9.61 - 0.6) / 2, 15 + (9.73 + 1) / 2))
         assertVec(BrushCamera.stageCamera(probeX: 10, probeZ: 30, portrait: true, zoom: 2).look, SIMD3(10, 0.6, 26.5))
         assertVec(BrushCamera.stageCamera(probeX: 1, probeZ: 16, portrait: true, zoom: 2).look, SIMD3(2, 0.6, 15))
-        let sideways = BrushCamera.stageCamera(probeX: 10, probeZ: 12, portrait: false)
-        assertVec(sideways.pos, SIMD3(10, 9.02, 21.04))
-        assertVec(sideways.look, SIMD3(10, 0.6, 11))
+        let sideways = BrushCamera.stageCamera(probeX: 10, probeZ: 16, portrait: false)
+        assertVec(sideways.pos, SIMD3(10, 9.02, 25.04))
+        assertVec(sideways.look, SIMD3(10, 0.6, 13))
 
         // the score screen circles the stage
         let report = BrushCamera.reportCamera(stageWidth: 64, stageDepth: 32, clockSec: 0, reducedMotion: false)

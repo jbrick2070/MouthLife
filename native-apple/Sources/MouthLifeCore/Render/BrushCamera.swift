@@ -212,6 +212,10 @@ public enum BrushCamera {
     public static let stageFollowNorthMargin: Double = 13.0
     public static let stageFollowSouthMargin: Double = 9.0
     public static let stageFollowSideMargin: Double = 4.0
+    /// Sideways the screen is wider, so the camera stops further from the sides; and it looks a little
+    /// further ahead (north), so the city's skyline clears the top bar (2026-12-17).
+    public static let stageFollowSideMarginLandscape: Double = 9.0
+    public static let stageLookAheadLandscape: Double = -3.0
 
     // MARK: The score screen: circles the city stage
 
@@ -364,17 +368,19 @@ public enum BrushCamera {
     public static let stageZoomLevels: [Double] = [1, 2]
 
     public static func stageCamera(probeX: Double, probeZ: Double, portrait: Bool, stageWidth: Double = 64.0, stageDepth: Double = 32.0, zoom: Double = 1) -> CameraPose {
-        // Upright, what the camera follows is clamped (see `stageFollowNorthMargin`); zoomed in, it
-        // sees less, so it follows the ship that much nearer the edges.
+        // What the camera follows is clamped (see `stageFollowNorthMargin`), so it never shows past the
+        // world's edge; zoomed in, it sees less, so it follows the ship that much nearer the edges.
         let z1 = max(1, zoom)
-        let side = stageFollowSideMargin / z1, north = stageFollowNorthMargin / z1, south = stageFollowSouthMargin / z1
-        let x = portrait ? clamp(probeX, side, max(side, stageWidth - side)) : probeX
-        let z = portrait ? clamp(probeZ, north, max(north, stageDepth - south)) : probeZ
-        let look = SIMD3<Double>(x, stageLookY, z + stageLookAhead)
+        let side = (portrait ? stageFollowSideMargin : stageFollowSideMarginLandscape) / z1
+        let north = stageFollowNorthMargin / z1, south = stageFollowSouthMargin / z1
+        let x = clamp(probeX, side, max(side, stageWidth - side))
+        let z = clamp(probeZ, north, max(north, stageDepth - south))
+        let ahead = portrait ? stageLookAhead : stageLookAheadLandscape
+        let look = SIMD3<Double>(x, stageLookY, z + ahead)
         let away = SIMD3<Double>(
             0,
             (portrait ? stageHeightPortrait : stageHeightLandscape) - stageLookY,
-            (portrait ? stageBackPortrait : stageBackLandscape) - stageLookAhead
+            (portrait ? stageBackPortrait : stageBackLandscape) - ahead
         )
         return CameraPose(pos: look + away / z1, look: look)
     }
