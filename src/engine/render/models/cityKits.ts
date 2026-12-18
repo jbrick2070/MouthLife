@@ -31,7 +31,7 @@ export interface CityKit {
   readonly picture: THREE.Texture;
 }
 
-let current: { city: string; kit: Promise<CityKit | null> } | null = null;
+let current: { city: string; kit: Promise<CityKit | null>; ready: CityKit | null } | null = null;
 
 /**
  * A city's models: from memory when it is the city loaded last (the stage, then its ending). Null when the
@@ -51,8 +51,20 @@ export function loadCityKit(city: string): Promise<CityKit | null> {
       if (current?.kit === kit) current = null;
       return null;
     });
-  current = { city, kit };
+  const entry: NonNullable<typeof current> = { city, kit, ready: null };
+  current = entry;
+  void kit.then((loaded) => {
+    entry.ready = loaded;
+  });
   return kit;
+}
+
+/**
+ * The city's models if they are in memory this very moment, else null; loads nothing and lets nothing go. A
+ * city's ending asks once, as it starts, because it never waits.
+ */
+export function cityKitNow(city: string): CityKit | null {
+  return current?.city === city ? current.ready : null;
 }
 
 /** Frees the loaded city's picture. Call only when nothing on screen uses it. */
