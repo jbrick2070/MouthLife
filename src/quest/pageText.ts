@@ -62,6 +62,7 @@ export const QUEST_PAGE_TEXT: readonly PageTextEntry[] = [
   { selector: '#quest-text-size option[value="1.2"]', kind: 'text', english: 'Medium (120%)' },
   { selector: '#quest-text-size option[value="1.4"]', kind: 'text', english: 'Large (140%)' },
   { selector: '#quest-high-contrast', kind: 'text', english: 'High contrast: Off' },
+  { selector: '#quest-captions', kind: 'text', english: 'Captions: On' },
   { selector: '#quest-language-label', kind: 'leadingText', english: 'Language' },
   { selector: '#quest-language option[value="auto"]', kind: 'text', english: 'Auto' },
   // Save & session actions

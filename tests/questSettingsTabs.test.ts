@@ -297,6 +297,7 @@ describe('C4: Four-tab Settings card geometry, Quality scales, live wiring, and 
       'quest-haptics',
       'quest-text-size',
       'quest-high-contrast',
+      'quest-captions',
       'quest-language',
       'quest-erase',
     ];
@@ -311,6 +312,7 @@ describe('C4: Four-tab Settings card geometry, Quality scales, live wiring, and 
     expect(selectors.has('#quest-ending-label')).toBe(true);
     expect(selectors.has('#quest-text-size-label')).toBe(true);
     expect(selectors.has('#quest-high-contrast')).toBe(true);
+    expect(selectors.has('#quest-captions')).toBe(true);
     expect(selectors.has('#quest-language-label')).toBe(true);
   });
 });

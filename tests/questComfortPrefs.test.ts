@@ -155,6 +155,7 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
       'haptics',
       'textSize',
       'highContrast',
+      'captions',
       'language',
     ]);
 
@@ -164,7 +165,6 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
       'seatHeight',
       'resetSeat',
       'mono',
-      'captions',
     ];
     for (const id of unwiredIds) {
       expect(isSettingsRowWired(id)).toBe(false);
@@ -224,6 +224,7 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
       haptics: { target: 'comfort', key: 'haptics' },
       textSize: { target: 'comfort', key: 'textSize' },
       highContrast: { target: 'comfort', key: 'highContrast' },
+      captions: { target: 'comfort', key: 'captions' },
       language: { target: 'comfort', key: 'language' },
     };
 

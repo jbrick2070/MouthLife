@@ -778,7 +778,7 @@ export const SETTINGS_GROUP_DEFINITIONS: readonly SettingsGroupDefinition[] = [
       {
         id: 'captions',
         label: 'Captions',
-        wired: false, // wired in C6
+        wired: true,
         value: (ctx) => (ctx.comfort.captions ? 'On' : 'Off'),
         apply: (s) => ({
           ...normalizeMutationBase(s),

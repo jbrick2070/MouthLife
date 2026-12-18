@@ -408,6 +408,7 @@ describe('Victory screen model, input guard, and CityTransition', () => {
       'haptics',
       'textSize',
       'highContrast',
+      'captions',
       'language',
     ]);
     expect(rows.find((r) => r.id === 'quality')?.value).toContain('next VR');

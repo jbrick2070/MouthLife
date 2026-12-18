@@ -23,6 +23,7 @@ import {
 import type { StorageLike } from '../engine/persistence/SaveSystem';
 import type { WorldSession } from '../engine/sim/WorldSession';
 import { GermApproachTracker, type GermApproachConfig } from './germApproach';
+import type { CaptionKind } from './panel/captions';
 import type { Vec3 } from './rig';
 import { memoryStorage, pageStorage, prefixedStorage } from './save';
 
@@ -199,6 +200,10 @@ export class CabAudioController {
   private stepNewlyCleaned = 0;
   private lastSynergyRank = -1;
   readonly counters: CabAudioCounters = emptyCounters();
+  /** Optional caption callback fired beside the six meaningful sound cues while live (C6). */
+  onCue?: (kind: CaptionKind, pan?: number) => void;
+  /** Optional silence callback fired when live playback stops or detaches (C6). */
+  onSilence?: () => void;
 
   constructor(sound: CabSound, germConfig?: Partial<GermApproachConfig>) {
     this.sound = sound;
@@ -241,6 +246,7 @@ export class CabAudioController {
       this.sound.stopScrub();
       this.sound.setPaused(true);
       this.sound.setAppBackgrounded(true);
+      this.onSilence?.();
       return;
     }
     if (changed) {
@@ -272,6 +278,7 @@ export class CabAudioController {
     this.lastSynergyRank = -1;
     this.germTracker.reset();
     this.sound.stopScrub();
+    this.onSilence?.();
   }
 
   /**
@@ -290,17 +297,20 @@ export class CabAudioController {
         if (acidWarn && this.live) {
           this.counters.acidWarn++;
           this.sound.playAcidWarn();
+          this.onCue?.('acidRising');
         }
       }),
       bus.on('site:restored', () => {
         if (!this.live) return;
         this.counters.siteRestored++;
         this.sound.playSiteRestored();
+        this.onCue?.('helperAwake');
       }),
       bus.on('district:sealed', () => {
         if (!this.live) return;
         this.counters.districtSealed++;
         this.sound.playDistrictSealed();
+        this.onCue?.('zoneSealed');
       }),
       bus.on('floss:sliced', ({ targetsHit, zipped, epsCellsCracked }) => {
         if (!this.live) return;
@@ -316,6 +326,7 @@ export class CabAudioController {
         if (!this.live) return;
         this.counters.surgeReady++;
         this.sound.playSurgeReady();
+        this.onCue?.('surgeReady');
       }),
       bus.on('disclose:pulsed', () => {
         if (!this.live) return;
@@ -351,6 +362,7 @@ export class CabAudioController {
         if (!this.live) return;
         this.counters.gumTender++;
         this.sound.playGumTender();
+        this.onCue?.('gumSore');
       }),
       bus.on('eps:deflected', () => {
         if (!this.live) return;
@@ -435,6 +447,7 @@ export class CabAudioController {
       this.counters.germApproach++;
       this.counters.lastGermPan = approach.pan;
       this.sound.playGermApproach(approach.pan);
+      this.onCue?.('germClose', approach.pan);
     }
     return newlyCleaned;
   }

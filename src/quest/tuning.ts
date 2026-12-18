@@ -128,6 +128,19 @@ export const TUNING = defineTuning({
     unit: 'scale',
     reason: 'WebXR framebuffer scale factor for High graphics quality on stronger devices.',
   },
+  // C6: cockpit caption strip placement and base text size
+  captionBelowDeg: {
+    default: 10.5,
+    range: [6.0, 16.0],
+    unit: 'deg',
+    reason: 'Pitch below horizon for the caption strip floating above the cockpit dash.',
+  },
+  captionTextPx: {
+    default: 52,
+    range: [46, 68],
+    unit: 'px',
+    reason: 'Base font size in pixels on the 1024x128 cockpit caption strip.',
+  },
   // B4 / D6: seat height adjustment step
   seatHeightStepM: {
     default: 0.05,

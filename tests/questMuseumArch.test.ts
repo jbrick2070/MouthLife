@@ -316,6 +316,7 @@ describe('Museum Arch Round 2 (world_1 giant hinged typodont)', () => {
       'haptics',
       'textSize',
       'highContrast',
+      'captions',
       'language',
     ]);
 
@@ -335,6 +336,7 @@ describe('Museum Arch Round 2 (world_1 giant hinged typodont)', () => {
       'haptics',
       'textSize',
       'highContrast',
+      'captions',
       'language',
     ]);
     expect(withLookRows.find((r) => r.id === 'look')?.value).toBe('Museum Arch');

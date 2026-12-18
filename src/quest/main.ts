@@ -67,6 +67,7 @@ import { PointerRayController, pulseHoverPad, type PointerRayStepInput, type Poi
 import { aimOnBoardFromRay, InputRouter, selectCardRay, writeWorldOrigin, type RoutedInput, type UiRay } from './input/router';
 import { buildMadeWorld, TABLE } from './madeWorld';
 import { DashPanel } from './panel/DashPanel';
+import { CaptionQueue, CaptionStrip } from './panel/captions';
 import { glyphMetrics, type GlyphMetrics } from './panel/dashGlyphs';
 import { OVERLAY_CARD, OverlayCard, setOverlayTimerLine } from './panel/OverlayCard';
 import { OverlayController, type OverlayCityInfo, type OverlayStepInput } from './panel/overlayController';
@@ -826,6 +827,7 @@ const glassSelect = document.getElementById('quest-glass') as HTMLSelectElement 
 const endingSelect = document.getElementById('quest-ending') as HTMLSelectElement | null;
 const textSizeSelect = document.getElementById('quest-text-size') as HTMLSelectElement | null;
 const highContrastBtn = document.getElementById('quest-high-contrast') as HTMLButtonElement | null;
+const captionsBtn = document.getElementById('quest-captions') as HTMLButtonElement | null;
 const languageSelect = document.getElementById('quest-language') as HTMLSelectElement | null;
 const hapticsBtn = document.getElementById('quest-haptics') as HTMLButtonElement | null;
 const victoryBar = document.getElementById('quest-victory') as HTMLElement | null;
@@ -883,6 +885,10 @@ function syncComfortControls(): void {
   if (highContrastBtn) {
     highContrastBtn.textContent = vrT(comfortPrefs.highContrast ? 'High contrast: On' : 'High contrast: Off');
     highContrastBtn.setAttribute('aria-pressed', String(comfortPrefs.highContrast));
+  }
+  if (captionsBtn) {
+    captionsBtn.textContent = vrT(comfortPrefs.captions ? 'Captions: On' : 'Captions: Off');
+    captionsBtn.setAttribute('aria-pressed', String(comfortPrefs.captions));
   }
   document.documentElement.dataset.highContrast = comfortPrefs.highContrast ? '1' : '0';
   document.documentElement.dataset.textSize = String(comfortPrefs.textSize);
@@ -1136,6 +1142,18 @@ const shell = new CabShell();
 cabFrame.add(shell.group);
 const dash = new DashPanel(renderer.capabilities.getMaxAnisotropy());
 cabFrame.add(dash.group);
+const captionQueue = new CaptionQueue();
+const captionStrip = new CaptionStrip(renderer.capabilities.getMaxAnisotropy());
+cabFrame.add(captionStrip.mesh);
+cabAudio.onCue = (kind, pan) => {
+  if (comfortPrefs.captions) {
+    captionQueue.raise(kind, pan, performance.now() * 0.001);
+  }
+};
+cabAudio.onSilence = () => {
+  captionQueue.clear();
+  captionStrip.show(null);
+};
 const overlayCard = new OverlayCard(renderer.capabilities.getMaxAnisotropy());
 overlayCard.attachToCab(cabFrame);
 const pointerRays = new PointerRayController(scene);
@@ -1490,6 +1508,10 @@ function applyComfortPrefs(next: QuestComfortPrefs): void {
   haptics.enabled = comfortPrefs.haptics;
   shell.setGlass(comfortPrefs.glass);
   if (comfortPrefs.vignette === 'off') cab.vignette = 0;
+  if (!comfortPrefs.captions) {
+    captionQueue.clear();
+    captionStrip.show(null);
+  }
   if (comfortPrefs.quality !== prevQuality) {
     const g = graphicsForQuality(comfortPrefs.quality, cab.graphics.foveation);
     cab.graphics.detail = g.detail;
@@ -1539,6 +1561,9 @@ textSizeSelect?.addEventListener('change', () => {
 });
 highContrastBtn?.addEventListener('click', () => {
   applyComfortPrefs({ ...comfortPrefs, highContrast: !comfortPrefs.highContrast });
+});
+captionsBtn?.addEventListener('click', () => {
+  applyComfortPrefs({ ...comfortPrefs, captions: !comfortPrefs.captions });
 });
 languageSelect?.addEventListener('change', () => {
   const v = languageSelect.value;
@@ -1639,6 +1664,7 @@ function putView(view: View, fromSwitch: boolean): void {
   world.table.visible = !inCab;
   panel.mesh.visible = !inCab && panel.model !== null && !overlay.isOpen;
   dash.group.visible = inCab && dash.model !== null && !overlay.isOpen;
+  if (!inCab) captionStrip.show(null);
   cabFrame.visible = inCab;
   const museum = stage.city?.museumMode === true;
   world.sky.scale.setScalar(inCab ? SKY_SCALE_CAB : 1);
@@ -2191,6 +2217,7 @@ function startPrewarm(): void {
   // The panels' canvases are painted now, hidden, so their first upload is of what they will show.
   const model = panelModel(city.session, city.mode, t);
   dash.paint(model, gaugeModel(city.session, city.mode));
+  captionStrip.prewarmPaint();
   panel.paint(model);
   overlayCard.prewarmPaint();
   const current = () => gen === prewarmRun.gen && stage.city === city && !state.contextLost;
@@ -2200,7 +2227,7 @@ function startPrewarm(): void {
     camera: presenting ? renderer.xr.getCamera() : previewCam(),
     // The view not in use draws the particles with another look: compiled from stand-ins.
     warmups: () => ({ objects: stage.closeUp.otherLooks.map((l) => instancedStandIn(l.geometry, l.material, l.instanceColor)), dispose: () => undefined }),
-    textures: () => [...dash.canvasTextures, panel.canvasTexture, overlayCard.canvasTexture, pointerRays.fadeTexture, WHITE_MAP, ...(film ? [film] : [])],
+    textures: () => [...dash.canvasTextures, ...captionStrip.canvasTextures, panel.canvasTexture, overlayCard.canvasTexture, pointerRays.fadeTexture, WHITE_MAP, ...(film ? [film] : [])],
     current,
   }).then(
     (result) => {
@@ -2716,6 +2743,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         ray: routed.rays[0] ?? null,
       });
       // In the flight the cockpit rides along: its dash says so, and the comfort edge closes with the speed.
+      captionStrip.show(null);
       const speed = finaleSession.rideSpeedMps;
       if (speed !== null) {
         cab.vignette = ease(
@@ -2939,6 +2967,11 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           shell.lamps.setGauges(gauges, renderNowSec);
           shell.lamps.setSynergy(city.session.scoring.getSynergyMultiplier());
         } else panel.show(!overlay.isOpen ? model : null);
+      }
+      if (inCab && !overlay.isOpen && comfortPrefs.captions && cabAudio.isLive) {
+        captionStrip.show(captionQueue.current(performance.now() * 0.001), comfortPrefs.textSize, comfortPrefs.highContrast);
+      } else {
+        captionStrip.show(null);
       }
       // The XR camera holds last frame's head pose; a frame late is well inside the depth cue's margin.
       camera.getWorldPosition(eye);
@@ -4862,6 +4895,7 @@ function refreshAllPageText(): void {
 onVrLanguageChange(() => {
   panelClock = PANEL_REFRESH_SEC;
   dash.invalidate();
+  captionStrip.invalidate();
   refreshAllPageText();
 });
 
