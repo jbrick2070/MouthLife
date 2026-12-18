@@ -10957,8 +10957,8 @@ async function flightRound(browser, url, label, { injectIwer = false } = {}) {
       `L ${(portStats[0].dark * 100).toFixed(2)}% R ${(portStats[1].dark * 100).toFixed(2)}%`,
     );
 
-    // 4. Sweep across the whole flight (every 2 s) and confirm zero shaders compile during flight.
-    for (let t = 0; t <= 34; t += 2) {
+    // 4. Sweep across the whole flight (every 2 s, 0..36 s) and confirm zero shaders compile during flight.
+    for (let t = 0; t <= 36; t += 2) {
       await q2(page, (sec) => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(sec), t);
       await xrFrames(page, 2);
       if (SHOTS) await shoot(page, `flight-world_1-t${String(t).padStart(2, '0')}`);
@@ -10992,6 +10992,40 @@ async function flightRound(browser, url, label, { injectIwer = false } = {}) {
     checkClean(label, errors, offDevice);
   } finally {
     await ctx.close();
+  }
+
+  // When --shots is set, also capture every 2 s (0..36 s) across the remaining four campaign city flights (A5).
+  if (SHOTS && !injectIwer) {
+    const restPairs = [['world_2', 'world_3'], ['world_4', 'world_5']];
+    for (const pair of restPairs) {
+      const { ctx: c2, page: p2, errors: e2, offDevice: o2 } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
+      try {
+        if (await waitFor(p2, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label} (${pair.join('+')}): ready`)) {
+          if (await enterCabVr(p2, `${label} (${pair.join('+')})`)) {
+            await q2(p2, () => {
+              window.__MOUTHLIFE_IWER__.stereoEnabled = true;
+            });
+            for (const cityId of pair) {
+              await q2(p2, (cid) => window.__MOUTHLIFE_QUEST__.startFlightForTest(cid), cityId);
+              if (await waitFor(p2, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'playing', null, `${label} (${cityId}): playing`, 30000)) {
+                for (let t = 0; t <= 36; t += 2) {
+                  await q2(p2, (sec) => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(sec), t);
+                  await xrFrames(p2, 2);
+                  await shoot(p2, `flight-${cityId}-t${String(t).padStart(2, '0')}`);
+                }
+                await q2(p2, () => window.__MOUTHLIFE_QUEST__.restartRun());
+                await xrFrames(p2, 2);
+              }
+            }
+            await p2.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession?.end());
+            await waitFor(p2, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label} (${pair.join('+')}): ends`);
+          }
+        }
+        checkClean(`${label} (${pair.join('+')})`, e2, o2);
+      } finally {
+        await c2.close();
+      }
+    }
   }
 }
 

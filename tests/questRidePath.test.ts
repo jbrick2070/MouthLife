@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FINALE_TIMES } from '../src/config/cityFinale';
-import { RIDE_COMFORT, RING_FLIGHT, RidePath, CITY_RIDE, type RidePose } from '../src/quest/finale/ridePath';
+import { BURSTS, PEAK, SIGN, TOOTH } from '../src/quest/finale/RideWorld';
+import { CITY_RIDE, RIDE_COMFORT, RIDE_STILLS, RING_FLIGHT, RidePath, type RidePose } from '../src/quest/finale/ridePath';
 
 const pose = (): RidePose => ({ x: 0, y: 0, z: 0, yaw: 0, speed: 0 });
 const DT = 1 / 120;
@@ -22,11 +23,29 @@ function worst(path: RidePath) {
   return out;
 }
 
+/** Transforms a world point into the seated rider's eye frame (forward > 0 is ahead, angles in degrees). */
+function riderView(p: RidePose, world: { x: number; y: number; z: number }) {
+  const dx = world.x - p.x;
+  const dy = world.y - p.y;
+  const dz = world.z - p.z;
+  const forward = -dx * Math.sin(p.yaw) - dz * Math.cos(p.yaw);
+  const right = dx * Math.cos(p.yaw) - dz * Math.sin(p.yaw);
+  const up = dy;
+  return {
+    forward,
+    right,
+    up,
+    horizDeg: (Math.atan2(Math.abs(right), forward) * 180) / Math.PI,
+    vertDeg: (Math.atan2(Math.abs(up), forward) * 180) / Math.PI,
+  };
+}
+
 describe('the VR ending ride', () => {
   const path = new RidePath(CITY_RIDE);
 
   it('stays inside every comfort limit from start to end', () => {
     const w = worst(path);
+    expect(RIDE_COMFORT).toEqual({ maxSpeed: 12.5, maxAccel: 3.6, maxYawRate: 15, maxRingsPerSec: 3 });
     expect(w.speed, 'm/s').toBeLessThanOrEqual(RIDE_COMFORT.maxSpeed);
     expect(w.accel, 'm/s2').toBeLessThanOrEqual(RIDE_COMFORT.maxAccel);
     expect(w.yawRate, 'degrees/s').toBeLessThanOrEqual(RIDE_COMFORT.maxYawRate);
@@ -48,7 +67,46 @@ describe('the VR ending ride', () => {
   it('enters the rings when the shared show ends, and passes at most three a second', () => {
     expect(RING_FLIGHT.start).toBe(FINALE_TIMES.climbEnd);
     expect(path.duration).toBe(RING_FLIGHT.arrive);
-    for (let t = RING_FLIGHT.start; t <= RING_FLIGHT.end; t += DT) expect(path.at(t, pose()).speed / RING_FLIGHT.spacing).toBeLessThanOrEqual(RIDE_COMFORT.maxRingsPerSec);
+    for (let t = RING_FLIGHT.start; t <= RING_FLIGHT.end; t += DT) {
+      expect(path.at(t, pose()).speed / RING_FLIGHT.spacing).toBeLessThanOrEqual(RIDE_COMFORT.maxRingsPerSec);
+    }
+  });
+
+  it('frames SIGN, TOOTH and PEAK inside the view from their RIDE_STILLS viewpoints', () => {
+    // Still 2 (from 9 s, at 10 s): frames the city's SIGN wreath.
+    const signPose = path.at(RIDE_STILLS[2].at, pose());
+    const signView = riderView(signPose, SIGN);
+    expect(signView.forward).toBeGreaterThan(15);
+    expect(signView.horizDeg).toBeLessThan(20);
+    expect(signView.vertDeg).toBeLessThan(25);
+
+    // Still 3 (from 13.5 s, at 15.5 s): frames the hero TOOTH (base at TOOTH.y, crown ~TOOTH.y + TOOTH.scale * 0.6).
+    const toothPose = path.at(RIDE_STILLS[3].at, pose());
+    const toothView = riderView(toothPose, { x: TOOTH.x, y: TOOTH.y + TOOTH.scale * 0.35, z: TOOTH.z });
+    expect(toothView.forward).toBeGreaterThan(15);
+    expect(toothView.horizDeg).toBeLessThan(20);
+    expect(toothView.vertDeg).toBeLessThan(25);
+
+    // Still 4 (from 21.4 s, at 22 s): frames the crystal mountain PEAK (base y = -1 up to summit y = PEAK.y).
+    const peakPose = path.at(RIDE_STILLS[4].at, pose());
+    const peakMidView = riderView(peakPose, { x: PEAK.x, y: PEAK.y * 0.5, z: PEAK.z });
+    const peakTopView = riderView(peakPose, PEAK);
+    expect(peakMidView.forward).toBeGreaterThan(20);
+    expect(peakMidView.horizDeg).toBeLessThan(20);
+    expect(peakMidView.vertDeg).toBeLessThan(25);
+    expect(peakTopView.horizDeg).toBeLessThan(20);
+    expect(peakTopView.vertDeg).toBeLessThan(25);
+  });
+
+  it('opens every firework in BURSTS ahead of the rider inside the forward view', () => {
+    expect(BURSTS.length).toBeGreaterThan(0);
+    for (const burst of BURSTS) {
+      const p = path.at(burst.t, pose());
+      const v = riderView(p, burst);
+      expect(v.forward, `burst at t=${burst.t}`).toBeGreaterThan(15);
+      expect(v.horizDeg, `burst horiz deg at t=${burst.t}`).toBeLessThan(40);
+      expect(v.vertDeg, `burst vert deg at t=${burst.t}`).toBeLessThan(40);
+    }
   });
 
   it('refuses a route whose times run backwards', () => {

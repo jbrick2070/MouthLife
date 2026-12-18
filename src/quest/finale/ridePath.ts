@@ -28,7 +28,7 @@ export interface RideKey {
 }
 
 /** The most the ride may ever do (metres and seconds; yaw in degrees a second). */
-export const RIDE_COMFORT = { maxSpeed: 14, maxAccel: 6, maxYawRate: 30, maxRingsPerSec: 3 } as const;
+export const RIDE_COMFORT = { maxSpeed: 12.5, maxAccel: 3.6, maxYawRate: 15, maxRingsPerSec: 3 } as const;
 
 /** The flight down the rings of teeth, after the shared show's last moment at 28 s. */
 export const RING_FLIGHT = { firstZ: -188, count: 12, start: 28, end: 33.5, arrive: 36, spacing: 5, radius: 4 } as const;
@@ -65,19 +65,19 @@ export function ringTimes(path: RidePath, firstZ: number, count: number): number
 /** Every city's route: through the city's great gate (about 5.5 s), past its tallest landmark (about 8 s), then up. */
 export const CITY_RIDE: readonly RideKey[] = [
   { t: 0, x: 0, y: 3, z: 0, yaw: 0 },
-  { t: 2.5, x: 0, y: 3.4, z: -10, yaw: 0 },
-  { t: 5.5, x: 1, y: 11, z: -37, yaw: -6 },
-  { t: 8, x: 3, y: 13, z: -61, yaw: -2 },
+  { t: 2.5, x: 0, y: 3.6, z: -9.5, yaw: 0 },
+  { t: 5.5, x: 1, y: 11, z: -37.2, yaw: -6 },
+  { t: 8, x: 3, y: 13, z: -60.9, yaw: -2 },
   { t: 10.5, x: 3, y: 19, z: -83, yaw: 6 },
   { t: 13.5, x: 0, y: 24, z: -106, yaw: 0 },
   { t: 16.5, x: 0, y: 23.5, z: -124, yaw: 0 },
-  { t: 19.5, x: 0, y: 22, z: -134, yaw: 0 },
-  { t: 22, x: -2, y: 22.5, z: -141, yaw: -8 },
-  { t: 24, x: -8, y: 29, z: -152, yaw: -28 },
-  { t: 26, x: -4, y: 39, z: -166, yaw: -12 },
-  { t: 28, x: 0, y: 43, z: -185, yaw: 0 },
-  { t: 30.75, x: 3, y: 42, z: -217, yaw: 4 },
-  { t: 33.5, x: 0, y: 41, z: -248, yaw: 0 },
+  { t: 19.5, x: 0.1, y: 22, z: -134, yaw: 0 },
+  { t: 22, x: -2.7, y: 22.3, z: -141, yaw: -8 },
+  { t: 24, x: -7.6, y: 29.3, z: -152, yaw: -28 },
+  { t: 26, x: -4.5, y: 38.8, z: -165.5, yaw: -12 },
+  { t: 28, x: 0.2, y: 43, z: -186.4, yaw: 0 },
+  { t: 30.75, x: 2.5, y: 41.9, z: -218, yaw: 4 },
+  { t: 33.5, x: 0.5, y: 41.1, z: -249.2, yaw: 0 },
   { t: 36, x: 0, y: 41, z: -260, yaw: 0 },
 ];
 

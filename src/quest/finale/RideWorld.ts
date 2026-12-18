@@ -26,11 +26,11 @@ const LAMP_STEP_M = 8;
 const CITY_GONE_Z = CITY_END_Z - 26;
 /** The balloons and boats on the open water stay until the rings of teeth. */
 const WATER_GONE_T = RING_FLIGHT.start;
-const SIGN = { x: 0, y: 24, z: -107, radius: 7.5, count: 10 } as const;
+export const SIGN = { x: 0, y: 24, z: -107, radius: 7.5, count: 10 } as const;
 /** The hug: metres ahead of the pilot, the tooth's size, and where its face sits (shares of its size). */
 const HUG = { away: 5, up: -1.75, size: 3, front: 0.36, crown: 0.62, face: 1.15 } as const;
-const TOOTH = { x: 5.5, y: 20, z: -150, scale: 6.5 } as const;
-const PEAK = { x: 3, y: 35, z: -180, foot: 34 } as const;
+export const TOOTH = { x: 5.5, y: 20, z: -150, scale: 6.5 } as const;
+export const PEAK = { x: 3, y: 35, z: -180, foot: 34 } as const;
 const ISLETS = [
   { x: -19, y: 15, z: -139, foot: 9 }, { x: 22, y: 19, z: -152, foot: 11 }, { x: -42, y: 24, z: -160, foot: 13 }, { x: 48, y: 27, z: -170, foot: 15 }, { x: 9, y: 6, z: -133, foot: 5 },
 ] as const;
@@ -62,7 +62,7 @@ const LOOKS: Readonly<Record<string, RideLook>> = {
 const CITY_ORDER = ['toronto', 'new_orleans', 'tokyo', 'accra', 'orbit_aurora'];
 
 /** When and where each firework opens: beside and above the route, a little ahead of the player. */
-const BURSTS: readonly { t: number; x: number; y: number; z: number; size: number }[] = [
+export const BURSTS: readonly { t: number; x: number; y: number; z: number; size: number }[] = [
   { t: 6.6, x: -17, y: 30, z: -84, size: 10 }, { t: 7.6, x: 15, y: 36, z: -104, size: 11 }, { t: 8.6, x: -9, y: 40, z: -112, size: 12 },
   { t: 9.5, x: 18, y: 31, z: -116, size: 10 }, { t: 10.4, x: -20, y: 33, z: -120, size: 13 }, { t: 11.3, x: 10, y: 41, z: -128, size: 13 },
   { t: 12.2, x: -13, y: 30, z: -134, size: 11 }, { t: 13, x: 17, y: 34, z: -140, size: 14 }, { t: 14, x: -18, y: 38, z: -146, size: 14 },
