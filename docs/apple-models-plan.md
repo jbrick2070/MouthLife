@@ -117,7 +117,15 @@ New Orleans, Tokyo, Accra, Orbit Aurora, each with the same recipe and the same 
   (swaying), canoe (bobbing), lighthouse, mausoleum, Black Star Gate, miswak tree, red rocks and lodge;
   the flag, mountains, cog railway and balloon stay drawn. Aurora's station wings, modules, cupola,
   astronaut (on its tether's sway) and Skylab hang over the Earth (`SkylineModelPlan.floats`); the
-  drawn Earth behind them is still the flat drawing. New Orleans and Tokyo: same recipe, see below.
+  drawn Earth behind them is still the flat drawing.
+- New Orleans and Tokyo (`+NewOrleans.swift`, `+Tokyo.swift`): shotgun houses, oaks, townhouses,
+  cathedral, Superdome, riverboat and bridge; Tokyo's neon buildings, bullet train, pagoda, cherry
+  trees, Tokyo Tower, the acid clock, the Board of Trade and the Wrigley tower. Sizes sit below the
+  drawn ones because the HUD bar leaves only about 3 units of sky in iPad portrait. The riverboat's
+  light copy in the kit is broken, so it always uses its full copy (`fullCopyOnly`). Still looks off:
+  Tokyo's acid clock is a small tower whose hands do not turn, kept flat pieces (Chicago's stone block,
+  the music studio) dwarf the models beside them, the trumpet no longer glows, and landscape, iPhone
+  and frame time are not checked.
   Pictures: `docs/models-captures/s2-ipad-<city>-<spot>-flat.jpg` against `-models.jpg`.
 - Street props (`CityStreetProps`, `StreetPropModels.swift`): the VR kerb lamps at the drawing's eight
   prop anchors, bulbs lighting step by step with their district; on the top tier each city's own
