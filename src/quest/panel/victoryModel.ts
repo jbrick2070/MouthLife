@@ -373,6 +373,14 @@ export function buildVictoryViewModel(
       primary: true,
       action: { kind: 'replay' },
     };
+  } else if (availableCities.length > 1) {
+    primaryButton = {
+      id: 'primary',
+      label: 'All cities',
+      hint: 'A',
+      primary: true,
+      action: { kind: 'openCities' },
+    };
   } else {
     primaryButton = {
       id: 'primary',

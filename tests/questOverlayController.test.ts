@@ -670,7 +670,24 @@ describe('B1: OverlayController — All-Cities card', () => {
     expect(h.ctrl.victoryVm).toBeNull();
   });
 
-  it('recovers Victory card on session end when a city transition from Sanctuary was aborted', () => {
+  it('keeps Victory card open across leaving VR, and differentiates report-scene trophy vs Map Room attachment', () => {
+    const hSanctuary = createHarness({ inSanctuary: true, inCab: true });
+    hSanctuary.ctrl.enterSanctuary();
+    hSanctuary.step({ dt: 0.05 });
+    expect(hSanctuary.drawn.victory?.hasTrophyBeside).toBe(true);
+    expect(hSanctuary.events.attached).toBe(0); // FinaleSession places card in report scene
+    hSanctuary.ctrl.onSessionEnd(false); // Leaving VR normally leaves Victory card available
+    expect(hSanctuary.ctrl.mode).toBe('victory');
+
+    const hMapRoom = createHarness({ inSanctuary: false, inCab: false });
+    hMapRoom.ctrl.enterSanctuary();
+    hMapRoom.step({ dt: 0.05 });
+    expect(hMapRoom.drawn.victory?.hasTrophyBeside).toBe(false);
+    expect(hMapRoom.events.attached).toBe(1);
+    expect(hMapRoom.ctrl.victoryVm?.moreButtons?.find((b) => b.id === 'view')?.label).toBe('Back to Cab');
+  });
+
+    it('recovers Victory card on session end when a city transition from Sanctuary was aborted', () => {
     const h = createHarness({ inSanctuary: true });
     h.ctrl.enterSanctuary();
     h.ctrl.close(false);

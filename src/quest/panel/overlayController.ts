@@ -514,7 +514,9 @@ export class OverlayController {
     }
     while (this.victoryLitStars < targetStars) {
       this.victoryLitStars++;
-      this.deps.onVictoryStarLand?.(this.victoryLitStars, vm.starCount);
+      if (this.victoryView === 'result' && !this.victoryMoreOpen) {
+        this.deps.onVictoryStarLand?.(this.victoryLitStars, vm.starCount);
+      }
     }
   }
 
