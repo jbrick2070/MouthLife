@@ -89,8 +89,8 @@ export class FrameTimer {
   readonly capacity: number;
   private readonly scenes = new Map<string, SceneRing>();
   private readonly scratch: Float64Array;
-  private readonly allFrameScratch: Float64Array;
-  private readonly allJsScratch: Float64Array;
+  private allFrameScratch: Float64Array;
+  private allJsScratch: Float64Array;
   private prevTimestampMs: number | null = null;
   private lastRunSnapshot: SceneTimingStats[] | null = null;
   private lastRunOverall: SceneTimingStats | null = null;
@@ -122,6 +122,19 @@ export class FrameTimer {
 
   get isInXrRun(): boolean {
     return this.inXrSession;
+  }
+
+  /** Fast O(1) zero-allocation check: true once an XR run has finished and saved its snapshot. */
+  get hasCompletedXrRun(): boolean {
+    return this.lastRunSnapshot !== null && this.lastRunSnapshot.length > 0;
+  }
+
+  /** Fast O(1) zero-allocation check: true when any scene ring currently holds at least one sample. */
+  get hasAnySamples(): boolean {
+    for (const ring of this.scenes.values()) {
+      if (ring.samples > 0) return true;
+    }
+    return false;
   }
 
   /** Clears the previous timestamp anchor across any pause/blur so pause duration never counts as a missed frame. */
@@ -196,6 +209,13 @@ export class FrameTimer {
   }
 
   overallStats(): SceneTimingStats | null {
+    let neededSamples = 0;
+    for (const ring of this.scenes.values()) neededSamples += ring.samples;
+    if (neededSamples === 0) return null;
+    if (neededSamples > this.allFrameScratch.length) {
+      this.allFrameScratch = new Float64Array(neededSamples);
+      this.allJsScratch = new Float64Array(neededSamples);
+    }
     let totalSamples = 0;
     let totalFrames = 0;
     let missedFrames = 0;
@@ -209,12 +229,11 @@ export class FrameTimer {
       missedFrames += ring.missedFrames;
       if (ring.longestFrameMs > longestFrame) longestFrame = ring.longestFrameMs;
       if (ring.longestJsMs > longestJs) longestJs = ring.longestJsMs;
-      const cap = Math.min(ring.samples, this.allFrameScratch.length - totalSamples);
-      for (let i = 0; i < cap; i++) {
+      for (let i = 0; i < ring.samples; i++) {
         this.allFrameScratch[totalSamples + i] = ring.frameBuf[i];
         this.allJsScratch[totalSamples + i] = ring.jsBuf[i];
       }
-      totalSamples += cap;
+      totalSamples += ring.samples;
     }
     if (totalSamples === 0) return null;
     const frameSub = this.allFrameScratch.subarray(0, totalSamples);
@@ -254,7 +273,7 @@ export class FrameTimer {
   formatScoreCardFooter(): string | null {
     const s = this.overallStats() ?? this.lastRunOverall;
     if (!s) return null;
-    return `${s.targetHz} Hz • ${s.onTimePct.toFixed(1)}% on time (miss ${s.missedFrames}/${s.totalFrames}) • frame p50/p95/p99/max ${s.frameMs.median.toFixed(1)}/${s.frameMs.p95.toFixed(1)}/${s.frameMs.p99.toFixed(1)}/${s.frameMs.longest.toFixed(1)} ms • JS ${s.jsMs.median.toFixed(1)}/${s.jsMs.p95.toFixed(1)}/${s.jsMs.p99.toFixed(1)}/${s.jsMs.longest.toFixed(1)} ms`;
+    return `${s.targetHz} Hz • ${s.onTimePct.toFixed(1)}% ok (miss ${s.missedFrames}/${s.totalFrames}) • Frm ${s.frameMs.median.toFixed(1)}/${s.frameMs.p95.toFixed(1)}/${s.frameMs.p99.toFixed(1)}/${s.frameMs.longest.toFixed(1)} ms • JS ${s.jsMs.median.toFixed(1)}/${s.jsMs.p95.toFixed(1)}/${s.jsMs.p99.toFixed(1)}/${s.jsMs.longest.toFixed(1)} ms`;
   }
 
   formatCopyTsv(): string {
@@ -337,10 +356,12 @@ export class FrameTimerStrip {
     this.paintLines('Timer ready', 'Frm -- / -- / -- ms', 'JS  -- / -- / -- ms');
   }
 
-  update(nowMs: number, stats: SceneTimingStats | null, visible: boolean): void {
+  update(nowMs: number, timer: FrameTimer, sceneName: string, visible: boolean): void {
     this.mesh.visible = visible;
-    if (!visible || !stats) return;
+    if (!visible) return;
     if (nowMs - this.lastPaintMs < STRIP_UPDATE_INTERVAL_MS) return;
+    const stats = timer.statsForScene(sceneName) ?? timer.overallStats();
+    if (!stats) return;
     this.lastPaintMs = nowMs;
     const l1 = `${stats.scene} • ${stats.targetHz}Hz ${stats.onTimePct.toFixed(0)}% (miss ${stats.missedFrames})`;
     const l2 = `Frm ${stats.frameMs.median.toFixed(1)} / ${stats.frameMs.p95.toFixed(1)} / ${stats.frameMs.p99.toFixed(1)} (${stats.frameMs.longest.toFixed(0)})`;
@@ -467,12 +488,12 @@ export class FrameTimerPageView {
       this.root.hidden = true;
       return;
     }
-    const { rows, overall, fromXrRun } = this.timer.tableRowsForPage();
-    const shouldShow = fromXrRun || (queryTimerOn && rows.length > 0);
+    const shouldShow = this.timer.hasCompletedXrRun || (queryTimerOn && this.timer.hasAnySamples);
     this.root.hidden = !shouldShow;
     if (!shouldShow) return;
     if (!force && nowMs - this.lastRefreshMs < STRIP_UPDATE_INTERVAL_MS) return;
     this.lastRefreshMs = nowMs;
+    const { rows, overall, fromXrRun } = this.timer.tableRowsForPage();
     this.titleEl.textContent = fromXrRun ? 'Last VR Run Timing (ms)' : 'Live Preview Timing (ms)';
     const allRows = overall && rows.length > 1 ? [...rows, overall] : rows;
     const key = allRows

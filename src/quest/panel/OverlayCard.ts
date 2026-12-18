@@ -360,9 +360,9 @@ export class OverlayCard {
     const clampedArm = Math.max(0, Math.min(1, armProgress));
     const clampedRev = Math.max(0, Math.min(1, reveal01));
     const armed = clampedArm >= 1 - 1e-4 ? 1 : 0;
-    let stateKey = `V:${vm.title}:${vm.themeAccent}:${vm.gradeLabel}:${vm.starCount}:${vm.won ? 1 : 0}:${vm.buttons.map((b) => `${b.id}:${b.label}:${b.hint}:${b.primary ? 1 : 0}`).join('|')}:${armed}:${selectedIndex}:${hasTrophyBeside ? 1 : 0}`;
-    if (TEST_HOOKS && overlayTimerLine) stateKey += `:TL=${overlayTimerLine}`;
-    const fullKey = `${stateKey}:${vm.scoreText}:${Math.round(clampedArm * 1000)}:${Math.round(clampedRev * 1000)}`;
+    const stateKey = `V:${vm.title}:${vm.themeAccent}:${vm.gradeLabel}:${vm.starCount}:${vm.won ? 1 : 0}:${vm.buttons.map((b) => `${b.id}:${b.label}:${b.hint}:${b.primary ? 1 : 0}`).join('|')}:${armed}:${selectedIndex}:${hasTrophyBeside ? 1 : 0}`;
+    let fullKey = `${stateKey}:${vm.scoreText}:${Math.round(clampedArm * 1000)}:${Math.round(clampedRev * 1000)}`;
+    if (TEST_HOOKS && overlayTimerLine) fullKey += `:TL=${overlayTimerLine}`;
     if (!this.shouldRedraw(stateKey, fullKey)) return;
     this.drawVictory(vm, clampedArm, selectedIndex, clampedRev, hasTrophyBeside);
     this.texture.needsUpdate = true;

@@ -1071,6 +1071,8 @@ let testFrameTimer: FrameTimer | null = null;
 let testTimerStrip: FrameTimerStrip | null = null;
 let testTimerPage: FrameTimerPageView | null = null;
 let testTimerQueryOn = false;
+let lastTimerFooterMs = -Infinity;
+let lastTimerFooterWasVictory = false;
 if (TEST_HOOKS) {
   testFrameTimer = new FrameTimer();
   testTimerQueryOn = isTimerQueryEnabled(window.location.search);
@@ -1625,6 +1627,7 @@ async function startSession(mode: QuestMode): Promise<void> {
     started.addEventListener('visibilitychange', () => {
       if (activeSession !== started) return;
       life.onVisibilityChange(started.visibilityState as SessionVisibility);
+      if (TEST_HOOKS && started.visibilityState !== 'visible') testFrameTimer?.pause();
       syncPause();
       if (started.visibilityState === 'visible') cabAudio.resumeIfNeeded();
       panelClock = PANEL_REFRESH_SEC;
@@ -2983,20 +2986,30 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         : viewSwitch.view === 'table'
           ? `table:${cityKey}`
           : cityKey;
-      const freezeAfterXr = !presenting && testFrameTimer.tableRowsForPage().fromXrRun;
+      const freezeAfterXr = !presenting && testFrameTimer.hasCompletedXrRun;
       if (!freezeAfterXr) {
         testFrameTimer.recordFrame(sceneName, timeMs, jsMs, rateHz, timerPaused);
       }
       if (testTimerStrip) {
-        const curStats = testFrameTimer.statsForScene(sceneName) ?? testFrameTimer.overallStats();
         testTimerStrip.update(
           timeMs,
-          curStats,
+          testFrameTimer,
+          sceneName,
           testTimerQueryOn && viewSwitch.view === 'cab' && overlayMode === 'none' && !finaleOwnsRender,
         );
       }
       if (testTimerQueryOn) {
-        setOverlayTimerLine(overlayMode === 'victory' ? testFrameTimer.formatScoreCardFooter() : null);
+        const onVictory = overlayMode === 'victory';
+        if (!onVictory) {
+          if (lastTimerFooterWasVictory) {
+            setOverlayTimerLine(null);
+            lastTimerFooterWasVictory = false;
+          }
+        } else if (!lastTimerFooterWasVictory || timeMs - lastTimerFooterMs >= 500) {
+          lastTimerFooterWasVictory = true;
+          lastTimerFooterMs = timeMs;
+          setOverlayTimerLine(testFrameTimer.formatScoreCardFooter());
+        }
       }
       testTimerPage?.refresh(timeMs, presenting, testTimerQueryOn);
     }

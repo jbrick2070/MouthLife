@@ -89,4 +89,32 @@ describe('A8: FrameTimer ring buffer, percentiles, missed frames, first frame, a
     expect(st.frameMs.longest).toBeCloseTo(42.0, 4);
     expect(st.jsMs.longest).toBeCloseTo(8.0, 4);
   });
+
+  it('includes more than 8 scenes in overallStats and skips hidden-session gaps when pause() is called', () => {
+    const timer = new FrameTimer(16);
+    timer.beginXrRun();
+    let t = 100;
+    for (let s = 1; s <= 12; s++) {
+      const name = `scene_${s}`;
+      for (let f = 0; f < 6; f++) {
+        t += 13.8;
+        timer.recordFrame(name, t, 2.0, 72, false);
+      }
+    }
+    // Simulate visibilitychange -> hidden (no paused frames arrive for 30 s, only pause() is called):
+    timer.pause();
+    t += 30000;
+    timer.recordFrame('scene_12', t, 2.0, 72, false); // re-anchors clock
+    t += 13.8;
+    timer.recordFrame('scene_12', t, 2.0, 72, false); // 1 normal interval
+
+    const all = timer.overallStats()!;
+    expect(all.totalFrames).toBe(12 * 6); // first frame in scene_1 anchored, + 1 resumed interval = 72 total
+    expect(all.samples).toBe(12 * 6);
+    expect(all.missedFrames).toBe(0);
+    expect(all.frameMs.longest).toBeCloseTo(13.8, 4);
+
+    timer.endXrRun();
+    expect(timer.hasCompletedXrRun).toBe(true);
+  });
 });
