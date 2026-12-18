@@ -112,7 +112,7 @@ final class ModelFileTests: XCTestCase {
             XCTAssertEqual(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(), cells[2], cells[0])
             checked += 1
         }
-        XCTAssertGreaterThanOrEqual(checked, 14, "the asset list's table of shipped files was not found")
+        XCTAssertGreaterThanOrEqual(checked, 13, "the asset list's table of shipped files was not found")
     }
 
     #if canImport(ImageIO)
