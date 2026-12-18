@@ -629,9 +629,8 @@ describe('B5: VR translation layer, extraction, fillText guard, offline precache
       cwd: ROOT,
       encoding: 'utf8',
     });
-    if (baseShared.status === 0) {
-      expect(readFileSync(join(ROOT, 'src/i18n/strings.en.json'), 'utf8')).toBe(baseShared.stdout);
-    }
+    expect(baseShared.status).toBe(0);
+    expect(readFileSync(join(ROOT, 'src/i18n/strings.en.json'), 'utf8')).toBe(baseShared.stdout);
 
     const sharedSet = new Set(SHARED_EN);
     expect(VR_EN.length).toBeGreaterThan(100);
@@ -642,7 +641,7 @@ describe('B5: VR translation layer, extraction, fillText guard, offline precache
     expect(VR_EN.some((s) => s.includes('?tune') || s === 'MLK1' || s === 'MLP1')).toBe(false);
     expect(VR_EN).not.toContain('Quest save storage is unavailable.');
 
-    // All 9 non-English VR locale files exist and preserve every {0} slot on any populated entry:
+    // All 9 non-English VR locale files cover the VR catalogue with zero stale keys and intact {0} slots:
     const langs = availableVrPackLanguages();
     expect(langs).toEqual(['de', 'es', 'fr', 'ja', 'ko', 'pt', 'zh', 'zh-HK', 'zh-Hant']);
     const knownVr = new Set(VR_EN);
@@ -655,7 +654,9 @@ describe('B5: VR translation layer, extraction, fillText guard, offline precache
       const empty = Object.entries(pack).filter(([, tr]) => !tr.trim());
       expect(empty, `vr-${code}.json has empty values`).toEqual([]);
       const unknown = Object.keys(pack).filter((k) => !knownVr.has(k));
-      expect(unknown.length, `vr-${code}.json has stale keys`).toBeLessThan(25);
+      expect(unknown, `vr-${code}.json has stale keys`).toEqual([]);
+      const covered = VR_EN.filter((s) => s in pack).length;
+      expect(covered / VR_EN.length, `vr-${code}.json coverage`).toBeGreaterThan(0.95);
     }
   });
 });
