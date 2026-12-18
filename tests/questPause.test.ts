@@ -289,6 +289,21 @@ describe('C3: Lit dash Pause button & pictogram in the merged cockpit', () => {
     expect(c.distanceTo(new THREE.Vector3(CONTROLS.stick.x, CONTROLS.stick.y, CONTROLS.stick.z))).toBeGreaterThan(0.14);
     expect(c.distanceTo(new THREE.Vector3(CONTROLS.lever.x, CONTROLS.lever.y, CONTROLS.lever.z))).toBeGreaterThan(0.5);
 
+    // Center dash shelf cyan trim (0, -0.5, -0.41) must stay clear of cab-pause-pod/rim/button.
+    const trimTarget = new THREE.Vector3(0, -0.5, -0.41);
+    ray.set(new THREE.Vector3(0, 0, 0), trimTarget.clone().normalize());
+    const trimHit = ray.intersectObject(shell.body.group, true)[0];
+    expect(trimHit).toBeDefined();
+    expect(shell.body.partOf(trimHit.object, trimHit.faceIndex!)).not.toMatch(/^cab-pause-/);
+
+    // Seated slumped forward-left road sightline (eye 0.40 m below calibrated seat -> (-2.2, -1.26, -4.28)) must clear the Pause button.
+    const slumpedEye = new THREE.Vector3(-0.0315, -0.4, 0);
+    const roadPoint = new THREE.Vector3(-2.2, -1.26, -4.28);
+    ray.set(slumpedEye, roadPoint.clone().sub(slumpedEye).normalize());
+    const roadHits = ray.intersectObject(shell.body.group, true);
+    const hitPause = roadHits.some((h) => /^cab-pause-/.test(shell.body.partOf(h.object, h.faceIndex!) ?? ''));
+    expect(hitPause).toBe(false);
+
     shell.dispose();
   });
 

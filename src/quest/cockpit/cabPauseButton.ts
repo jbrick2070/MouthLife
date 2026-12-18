@@ -10,12 +10,12 @@ import type { PiecesByKind } from './cabParts';
 
 /**
  * Physical dash Pause button geometry & D3 fingertip poke target (cab frame, metres; eye at origin).
- * Placed on the front-left of the dash shelf (-30.6 deg azimuth, 45.4 deg below horizon, 0.67 m from
- * the calibrated eye): inside seated arm reach (< 0.70 m), inside forward view without tilting the
- * head, well outside the +-16 deg brush column, and clear of the left drive stick and dash cards.
+ * Placed on the front-left console shelf (-36.6 deg azimuth, 51.9 deg below horizon, 0.63 m from
+ * the calibrated eye): inside seated arm reach (< 0.70 m), tucked low behind the front shelf edge so
+ * it stays clear of the cyan shelf trim, forward road sightlines, left drive stick, and dash cards.
  */
 export const PAUSE_BUTTON = {
-  centre: new THREE.Vector3(-0.24, -0.478, -0.405),
+  centre: new THREE.Vector3(-0.23, -0.488, -0.31),
   radius: 0.026,
   rimOuterRadius: 0.032,
   rimInnerRadius: 0.0265,
@@ -67,10 +67,10 @@ export function pauseButtonPieces(shelfTopY = -0.5): PiecesByKind {
   const P = PAUSE_BUTTON;
   const m = pauseButtonMatrix();
 
-  // Angled rubber console plinth anchoring the button housing down into the dash shelf top.
-  const podHeight = Math.max(0.024, P.centre.y - shelfTopY + 0.022);
-  const pod = new THREE.CylinderGeometry(P.rimOuterRadius * 0.96, P.rimOuterRadius * 1.18, podHeight, 16)
-    .translate(0, shelfTopY + podHeight * 0.5 - 0.008, P.centre.z + 0.006);
+  // Low-profile rubber console plinth anchored beneath the angled button collar (strictly below the cap face).
+  const podHeight = 0.016;
+  const pod = new THREE.CylinderGeometry(P.rimOuterRadius * 0.94, P.rimOuterRadius * 1.08, podHeight, 16)
+    .translate(P.centre.x, shelfTopY + podHeight * 0.5 - 0.008, P.centre.z - 0.004);
   out.rubber.push({
     name: 'cab-pause-pod',
     color: HYDRA_COLORS.strut,

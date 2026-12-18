@@ -336,10 +336,10 @@ export class QuestStage {
     this.motes.resetBubbles();
     this.foam = [];
     this.foamCursor = 0;
+    this.mounted = city;
     this.closeUp.mount(cartridge, city.enamel.material.uniforms, city.session, this.ground, this.lastMetresPerUnit);
     // The mounds shade with this enamel's own palette, light, depth cue and dye (and forget the last city's).
     this.mounds.mount(city.enamel.material.uniforms);
-    this.mounted = city;
     this.entities.arcadeEntitiesGroup.visible = true;
     // A city whose landmark has a picture to decode gets its props once it is decoded (the prewarm waits
     // for it), so the landmark never draws unpainted first. Museum Arch hides all city street props.

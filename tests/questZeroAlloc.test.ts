@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { EventBus } from '../src/engine/EventBus';
 import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { WorldSession } from '../src/engine/sim/WorldSession';
+import { sampleTerrainHeight } from '../src/engine/physics/CollisionSystem';
 import { plaqueCityCartridge } from '../src/worlds/plaqueCityCartridge';
 import { startAllocProbe, stopAllocProbe } from '../src/quest/allocCount';
 import { CabLamps, type BeaconHalo } from '../src/quest/cockpit/cabLamps';
@@ -38,6 +39,7 @@ import {
 import { cabRigPose, headingVector, type CabRigPose } from '../src/quest/rig';
 import { cockpitDepthCue } from '../src/quest/stage/cockpitLook';
 import { PlaqueMounds } from '../src/quest/stage/mounds';
+import { QuestStage } from '../src/quest/stage/QuestStage';
 import { depthCueFor, headlampFor } from '../src/quest/stage/tableLook';
 
 /** Linear 1-px reference implementation matching pre-C8 `fitText` semantics exactly. */
@@ -371,5 +373,34 @@ describe('C8: Zero-allocation hot paths and card caches', () => {
     // TightSpaceDetector finds same entry cleanly with scalar math.
     const det = TightSpaceDetector.forCartridge(plaqueCityCartridge);
     expect(typeof det.update(session.probePos)).toBe('boolean');
+  });
+
+  it('QuestStage.mount caches colony ring poses at real enamel terrain elevation rather than y=0', () => {
+    const stage = new QuestStage();
+    const city = stage.mount(plaqueCityCartridge, createDefaultSave());
+    const firstSite = city.session.sites[0];
+    const groundAtSite = sampleTerrainHeight(plaqueCityCartridge, firstSite.pos.x, firstSite.pos.z);
+    expect(groundAtSite).toBeGreaterThan(0.1);
+
+    stage.setCabView(true, false);
+    stage.update({
+      view: 'cab',
+      frameDt: 1 / 72,
+      nowSec: 1,
+      metresPerUnit: 1,
+      eye: { x: firstSite.pos.x - 3, y: groundAtSite + 1.3, z: firstSite.pos.z },
+      reducedMotion: false,
+      scrubbing: false,
+      bite: 0,
+      cabDetail: 1,
+      seat: { x: firstSite.pos.x - 3, z: firstSite.pos.z, heading: 0 },
+    });
+
+    const m = new THREE.Matrix4();
+    stage.closeUp.rings.getMatrixAt(0, m);
+    const ringY = m.elements[13];
+    // Ring sits on top of the sculpted enamel surface (+0.04 lift), never buried at y=0.
+    expect(ringY).toBeGreaterThan(groundAtSite);
+    stage.dispose();
   });
 });
