@@ -67,8 +67,8 @@ describe('whether a city ending stands its 3D models', () => {
   it('only a city ending on medium or ultra, with the kit in memory as it starts', () => {
     for (let i = 0; i < FINALE_HOST_IDS.length; i++) {
       expect(finaleModelSource(i, 'low', false, kitOf)).toBeNull();
-      expect(finaleModelSource(i, 'medium', false, kitOf)).toMatchObject({ full: false });
-      expect(finaleModelSource(i, 'ultra', false, kitOf)).toMatchObject({ full: true });
+      expect(finaleModelSource(i, 'medium', false, kitOf)).not.toBeNull();
+      expect(finaleModelSource(i, 'ultra', false, kitOf)).not.toBeNull();
       // the grand ending's credits reuse the drawn reliefs
       expect(finaleModelSource(i, 'ultra', true, kitOf)).toBeNull();
       // a kit that is missing or late: the drawing, for the whole show
@@ -113,19 +113,16 @@ describe('what the models replace', () => {
 });
 
 describe('what shows when', () => {
-  const at = (t: number, rm: boolean, atBurst = false, handsOver = true) => ({ ...finaleModelsShown(t, rm, { finaleReflectionEndsAtBurst: atBurst }, handsOver) });
+  const at = (t: number, rm: boolean, atBurst = false) => ({ ...finaleModelsShown(t, rm, { finaleReflectionEndsAtBurst: atBurst }) });
 
-  it('full copies, then the light ones half a second into the burst, then nothing a second after the lift-off', () => {
-    expect(at(0, false)).toEqual({ opening: true, light: false, movers: true, reflection: true });
-    expect(at(14.49, false).opening).toBe(true);
-    expect(at(14.5, false)).toEqual({ opening: false, light: true, movers: true, reflection: true });
-    expect(at(26, false)).toEqual({ opening: false, light: true, movers: true, reflection: false });
-    expect(at(27, false)).toEqual({ opening: false, light: false, movers: false, reflection: false });
+  it('the same copies to the end, the reflection until the lift-off, nothing a second after it', () => {
+    expect(at(0, false)).toEqual({ still: true, movers: true, reflection: true });
+    expect(at(14.5, false)).toEqual({ still: true, movers: true, reflection: true });
+    expect(at(26, false)).toEqual({ still: true, movers: true, reflection: false });
+    expect(at(27, false)).toEqual({ still: false, movers: false, reflection: false });
     // New Orleans and Tokyo drop the reflection at the burst
     expect(at(13.99, false, true).reflection).toBe(true);
     expect(at(14, false, true).reflection).toBe(false);
-    // the medium tier's only copies stay to the end
-    expect(at(20, false, false, false)).toMatchObject({ opening: true, light: false });
   });
 
   it('under Reduce Motion everything changes at a cut of the camera', () => {
@@ -140,7 +137,7 @@ describe('what shows when', () => {
         }
         before = now;
       }
-      expect(before).toEqual({ opening: false, light: false, movers: false, reflection: false });
+      expect(before).toEqual({ still: false, movers: false, reflection: false });
     }
   });
 
@@ -148,7 +145,7 @@ describe('what shows when', () => {
     const { models } = build(0);
     const shown = (): number => models.root.children.filter((o) => o.visible).length;
     models.update(3, false);
-    expect([shown(), models.water.visible]).toEqual([3, true]); // the full copies, the streetcar, the sailboat
+    expect([shown(), models.water.visible]).toEqual([3, true]); // what stands still, the streetcar, the sailboat
     models.update(20, false);
     expect([shown(), models.water.visible]).toEqual([3, true]);
     models.update(27, false);
@@ -160,31 +157,32 @@ describe('what shows when', () => {
   });
 });
 
-describe('the triangles stay in the share of the budget the Apple plan gives each city', () => {
-  // while the full copies stand, and once the light ones do, both with the reflection
-  const LIMITS = [[75_000, 36_000], [78_000, 45_000], [70_000, 45_000], [45_000, 25_000], [30_000, 30_000]];
+describe('the triangles stay in budget', () => {
+  // on the land and in the water: the app's own limits were for the light copies that take over at the burst
+  const LIMITS = [80_000, 90_000, 100_000, 60_000, 30_000];
   FINALE_HOST_IDS.forEach((host, i) => {
     it(host, () => {
       const { models } = build(i);
-      const { opening, reflection, handed, foot } = models.triangles;
-      expect(opening + reflection).toBeLessThan(LIMITS[i][0]);
-      expect(handed + reflection).toBeLessThan(LIMITS[i][1]);
-      expect(foot).toBeLessThan(8_000);
+      const { land, reflection, foot } = models.triangles;
+      expect(land + reflection).toBeLessThan(LIMITS[i]);
+      expect(foot).toBeLessThan(16_000);
       expect(foot > 0).toBe(host !== 'orbit_aurora');
       models.dispose();
-      const medium = build(i, 'medium').models;
-      expect(medium.triangles.opening).toBeLessThanOrEqual(handed);
-      medium.dispose();
     });
   });
 
-  it('the riverboat keeps its full copy on every tier, and the stadium after the handover', () => {
-    const boat = CITY_SKYLINE_MODELS.new_orleans.placements.find((p) => p.model === 'neworleans_riverboat')!;
-    const model = kitOf('new_orleans').models.get(boat.model)!;
-    for (const full of [true, false]) expect(finaleCopies(boat, model, full)).toEqual({ opening: model.near, water: model.near, handed: model.near });
-    const stadium = CITY_SKYLINE_MODELS.toronto.placements.find((p) => p.model === 'stadium')!;
-    const s = kitOf('toronto').models.get('stadium')!;
-    expect(finaleCopies(stadium, s, true)).toEqual({ opening: s.near, water: s.far, handed: s.near });
+  it('full copies on the land, light ones in the water; the riverboat has only the full one, the round trees the light one', () => {
+    const copiesOf = (host: string, name: string) => {
+      const plan = CITY_SKYLINE_MODELS[host];
+      const model = kitOf(plan.kit).models.get(name)!;
+      return { model, copies: finaleCopies(plan.placements.find((p) => p.model === name)!, model) };
+    };
+    const boat = copiesOf('new_orleans', 'neworleans_riverboat');
+    expect(boat.copies).toEqual({ land: boat.model.near, water: boat.model.near });
+    const stadium = copiesOf('toronto', 'stadium');
+    expect(stadium.copies).toEqual({ land: stadium.model.near, water: stadium.model.far });
+    const oak = copiesOf('new_orleans', 'no_oak');
+    expect(oak.copies).toEqual({ land: oak.model.far, water: oak.model.far });
   });
 });
 
@@ -197,7 +195,7 @@ describe('where the models stand', () => {
       else expect(box.min.y).toBeCloseTo(-0.03, 2);
       for (const m of models.movers) {
         const p = source.plan.placements.find((q) => q.x === m.cx)!;
-        const mesh = finaleCopies(p, source.kit.models.get(p.model)!, true).opening;
+        const mesh = finaleCopies(p, source.kit.models.get(p.model)!).land;
         const stand = finaleStand(p, { width: mesh.max[0] - mesh.min[0], height: mesh.max[1] - mesh.min[1], depth: mesh.max[2] - mesh.min[2], lowestShare: mesh.min[1] }, source.plan);
         expect(m.rest.toArray()).toEqual([...stand.position]);
       }

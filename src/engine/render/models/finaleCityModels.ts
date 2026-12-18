@@ -7,12 +7,9 @@ import type { QualityTier } from '../../types';
 import { cityKitNow, holdCityKit, type CityKit } from './cityKits';
 import { CITY_LOOK_SAMPLE, CITY_LOOK_SHINE, cityLookGloss } from './cityLook';
 import {
-  FINALE_KEEPS_FULL_COPY,
   finaleGoneTime,
-  finaleHandoverTime,
   finaleReflectionGoneTime,
   finaleStand,
-  finaleStartsFull,
   isPieceReplaced,
   skylineModelPlan,
   type FinaleStand,
@@ -35,8 +32,6 @@ import { mergeModels, modelTransform, type ModelInstance } from './modelPlacing'
 export interface FinaleModelSource {
   readonly plan: SkylineModelPlan;
   readonly kit: CityKit;
-  /** The top tier opens with the full copies and hands over to the light ones; the others are light throughout. */
-  readonly full: boolean;
 }
 
 /**
@@ -53,7 +48,7 @@ export function finaleModelSource(
   if (tier === 'low' || withEnding) return null;
   const plan = skylineModelPlan(FINALE_HOST_IDS[worldIndex] ?? '');
   const kit = plan ? kitNow(plan.kit) : null;
-  return plan && kit ? { plan, kit, full: tier === 'ultra' } : null;
+  return plan && kit ? { plan, kit } : null;
 }
 
 /** The drawing without the pieces a model stands in for. */
@@ -63,10 +58,7 @@ export function drawnBesideModels(skyline: readonly SkylinePiece[], plan: Skylin
 
 /** Which of the models show at a moment of the ending. */
 export interface FinaleModelsShown {
-  /** What stands still, as it opened: the full copies, or the only copies on the medium tier. */
-  opening: boolean;
-  /** The light copies that take over on the top tier. */
-  light: boolean;
+  still: boolean;
   movers: boolean;
   reflection: boolean;
 }
@@ -75,28 +67,30 @@ export function finaleModelsShown(
   t: number,
   reducedMotion: boolean,
   plan: { finaleReflectionEndsAtBurst?: boolean },
-  handsOver: boolean,
-  out: FinaleModelsShown = { opening: false, light: false, movers: false, reflection: false }
+  out: FinaleModelsShown = { still: false, movers: false, reflection: false }
 ): FinaleModelsShown {
   const here = t < finaleGoneTime(reducedMotion);
-  const handed = handsOver && t >= finaleHandoverTime(reducedMotion);
-  out.opening = here && !handed;
-  out.light = here && handed;
+  out.still = here;
   out.movers = here;
   out.reflection = here && t < finaleReflectionGoneTime(reducedMotion, !!plan.finaleReflectionEndsAtBurst);
   return out;
 }
 
-/** The copies one placement uses: as the show opens, in the water, and after the handover. */
+/** Round trees: their light copies look the same. */
+const LIGHT_TREES: ReadonlySet<string> = new Set(['no_oak', 'tk_cherry']);
+
+/**
+ * The copies one placement uses: on the land, and in the rippling water. The app hands over to the light
+ * copies at the burst; here the full ones stay, on both tiers: the show comes close to the buildings after
+ * that (the sign, the prize, the climb), and on an upright phone the light ones look dented.
+ */
 export function finaleCopies(
   p: SkylineModelPlacement,
-  model: { near: ModelMesh; far: ModelMesh },
-  full: boolean
-): { opening: ModelMesh; water: ModelMesh; handed: ModelMesh } {
+  model: { near: ModelMesh; far: ModelMesh }
+): { land: ModelMesh; water: ModelMesh } {
   return {
-    opening: finaleStartsFull(p, full) ? model.near : model.far,
+    land: p.fullCopyOnly || !LIGHT_TREES.has(p.model) ? model.near : model.far,
     water: p.fullCopyOnly ? model.near : model.far,
-    handed: p.fullCopyOnly || FINALE_KEEPS_FULL_COPY.has(p.model) ? model.near : model.far,
   };
 }
 
@@ -116,7 +110,7 @@ export function finaleFootPicks(source: FinaleModelSource): { placement: Skyline
     const model = source.kit.models.get(placement.model);
     if (placement.group || seen.has(placement.model) || !model) continue;
     seen.add(placement.model);
-    const mesh = placement.fullCopyOnly ? model.near : model.far;
+    const mesh = finaleCopies(placement, model).land;
     const side = Math.max(sideOf(mesh, 0), sideOf(mesh, 1), sideOf(mesh, 2));
     if (side <= 0 || sideOf(mesh, 1) <= 0) continue;
     picks.push({ placement, mesh, height: (placement.size * sideOf(mesh, 1)) / side });
@@ -285,9 +279,8 @@ export interface FinaleMover {
 
 export interface FinaleModelTriangles {
   /** On screen at once as the show opens, in the water, and after the handover. */
-  opening: number;
+  land: number;
   reflection: number;
-  handed: number;
   foot: number;
 }
 
@@ -297,40 +290,38 @@ export class FinaleCityModels {
   /** The same in the water; joins the relief's mirrored group. */
   readonly water = new THREE.Group();
   readonly movers: FinaleMover[] = [];
-  readonly triangles: FinaleModelTriangles = { opening: 0, reflection: 0, handed: 0, foot: 0 };
+  readonly triangles: FinaleModelTriangles = { land: 0, reflection: 0, foot: 0 };
 
   private readonly plan: SkylineModelPlan;
   private readonly picture: THREE.Texture;
-  private opening: THREE.Object3D | null = null;
-  private light: THREE.Object3D | null = null;
+  private still: THREE.Object3D | null = null;
   private readonly foot: THREE.Mesh[] = [];
   private readonly footAlpha: THREE.IUniform<number> = { value: 0 };
   private readonly disposables: { dispose(): void }[] = [];
-  private readonly shown: FinaleModelsShown = { opening: false, light: false, movers: false, reflection: false };
+  private readonly shown: FinaleModelsShown = { still: false, movers: false, reflection: false };
 
   /** `uniforms`: the drawn relief's own (show time, haze, bursts), shared, so both follow the same light. */
   constructor(source: FinaleModelSource, art: CityArt, private readonly uniforms: Record<string, THREE.IUniform>) {
-    const { plan, kit, full } = source;
+    const { plan, kit } = source;
     this.plan = plan;
     // The finale draws with its own renderer. A copy of the texture shares the decoded picture and nothing
     // else, so disposing of it leaves the stage's alone.
     this.picture = kit.picture.clone();
     this.disposables.push(this.picture, { dispose: holdCityKit(kit) });
 
-    const opening: ModelInstance[] = [];
-    const handed: ModelInstance[] = [];
+    const land: ModelInstance[] = [];
     const water: ModelInstance[] = [];
     const still = { value: 1 };
     for (const p of plan.placements) {
       const model = kit.models.get(p.model);
       if (!model) continue;
-      const copies = finaleCopies(p, model, full);
+      const copies = finaleCopies(p, model);
       const standOf = (mesh: ModelMesh): FinaleStand =>
         // every copy stands where the shown copy's footprint puts it, lowered by its own lowest point to
         // touch the water (a light copy of a bridge stops its piers short of its foot)
         finaleStand(
           p,
-          { width: sideOf(copies.opening, 0), height: sideOf(copies.opening, 1), depth: sideOf(copies.opening, 2), lowestShare: mesh.min[1] },
+          { width: sideOf(copies.land, 0), height: sideOf(copies.land, 1), depth: sideOf(copies.land, 2), lowestShare: mesh.min[1] },
           plan
         );
       const place = (mesh: ModelMesh, atOrigin = false): ModelInstance => {
@@ -341,28 +332,23 @@ export class FinaleCityModels {
           transform: modelTransform({ x, y, z, size: s.size, turnDeg: p.turnDeg ?? 0, leanDeg: plan.leanDeg + s.leanDeg, outerTurnDeg: s.facingDeg }),
         };
       };
-      this.triangles.opening += trianglesOf(copies.opening);
+      this.triangles.land += trianglesOf(copies.land);
       if (!plan.floats) this.triangles.reflection += trianglesOf(copies.water);
       const motion = p.group ? art.motions[p.group - 1] : undefined;
       if (motion) {
-        this.triangles.handed += trianglesOf(copies.opening);
-        this.addMover(p, motion, standOf(copies.opening), place(copies.opening, true), plan.floats ? null : place(copies.water, true));
+        this.addMover(p, motion, standOf(copies.land), place(copies.land, true), plan.floats ? null : place(copies.water, true));
         continue;
       }
-      this.triangles.handed += trianglesOf(copies.handed);
-      opening.push(place(copies.opening));
-      handed.push(place(copies.handed));
+      land.push(place(copies.land));
       if (!plan.floats) water.push(place(copies.water));
     }
 
     const same = (a: ModelInstance[], b: ModelInstance[]): boolean => a.length === b.length && a.every((m, i) => m.mesh === b[i].mesh);
     const merge = (list: ModelInstance[]): THREE.BufferGeometry | null => this.keep(mergeModels(list));
-    const openingGeo = merge(opening);
-    const handedGeo = full ? merge(handed) : openingGeo;
-    const waterGeo = same(water, handed) ? handedGeo : merge(water);
+    const landGeo = merge(land);
+    const waterGeo = same(water, land) ? landGeo : merge(water);
     const main = this.material(still);
-    this.opening = this.mesh(openingGeo, main, this.root, 2);
-    if (full) this.light = this.mesh(handedGeo, main, this.root, 2);
+    this.still = this.mesh(landGeo, main, this.root, 2);
     if (water.length) this.addWater(waterGeo, still, this.water);
     this.addFoot(source);
     this.update(0, false);
@@ -447,11 +433,10 @@ export class FinaleCityModels {
     }
   }
 
-  /** Switches the copies at show time `t` (their light follows the relief's own uniforms). */
+  /** Switches the models at show time `t` (their light follows the relief's own uniforms). */
   update(t: number, reducedMotion: boolean): void {
-    const s = finaleModelsShown(t, reducedMotion, this.plan, this.light !== null, this.shown);
-    if (this.opening) this.opening.visible = s.opening;
-    if (this.light) this.light.visible = s.light;
+    const s = finaleModelsShown(t, reducedMotion, this.plan, this.shown);
+    if (this.still) this.still.visible = s.still;
     for (const m of this.movers) m.nodes[0].visible = s.movers;
     this.water.visible = s.reflection;
   }
