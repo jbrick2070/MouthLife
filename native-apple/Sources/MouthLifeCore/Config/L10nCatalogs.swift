@@ -1320,7 +1320,8 @@ enum L10nCatalogs {
 "Larger":"Größer",
 "Standard":"Standard",
 "Text Size":"Textgröße",
-"Vibration":"Vibration"
+"Vibration":"Vibration",
+"Camera zoom":"Kamerazoom"
 }
 """###
 
@@ -2624,7 +2625,8 @@ enum L10nCatalogs {
 "Larger":"Más grande",
 "Standard":"Estándar",
 "Text Size":"Tamaño de texto",
-"Vibration":"Vibración"
+"Vibration":"Vibración",
+"Camera zoom":"Zoom de la cámara"
 }
 """###
 
@@ -3928,7 +3930,8 @@ enum L10nCatalogs {
 "Larger":"Plus grand",
 "Standard":"Standard",
 "Text Size":"Taille du texte",
-"Vibration":"Vibration"
+"Vibration":"Vibration",
+"Camera zoom":"Zoom de la caméra"
 }
 """###
 
@@ -5232,7 +5235,8 @@ enum L10nCatalogs {
 "Larger":"特大",
 "Standard":"標準",
 "Text Size":"文字サイズ",
-"Vibration":"振動"
+"Vibration":"振動",
+"Camera zoom":"カメラズーム"
 }
 """###
 
@@ -6536,7 +6540,8 @@ enum L10nCatalogs {
 "Larger":"더 크게",
 "Standard":"기본",
 "Text Size":"글자 크기",
-"Vibration":"진동"
+"Vibration":"진동",
+"Camera zoom":"카메라 줌"
 }
 """###
 
@@ -7840,7 +7845,8 @@ enum L10nCatalogs {
 "Larger":"Maior",
 "Standard":"Padrão",
 "Text Size":"Tamanho do texto",
-"Vibration":"Vibração"
+"Vibration":"Vibração",
+"Camera zoom":"Zoom da câmera"
 }
 """###
 
@@ -9144,7 +9150,8 @@ enum L10nCatalogs {
 "Larger":"更大",
 "Standard":"标准",
 "Text Size":"文字大小",
-"Vibration":"振动"
+"Vibration":"振动",
+"Camera zoom":"相机缩放"
 }
 """###
 
@@ -10437,7 +10444,8 @@ enum L10nCatalogs {
 "Larger":"更大",
 "Standard":"標準",
 "Text Size":"文字大小",
-"Vibration":"震動"
+"Vibration":"震動",
+"Camera zoom":"相機縮放"
 }
 """###
 
@@ -11730,7 +11738,8 @@ enum L10nCatalogs {
 "Larger":"更大",
 "Standard":"標準",
 "Text Size":"文字大小",
-"Vibration":"震動"
+"Vibration":"震動",
+"Camera zoom":"相機縮放"
 }
 """###
 }

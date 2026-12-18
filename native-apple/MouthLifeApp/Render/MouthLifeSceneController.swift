@@ -543,6 +543,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             gridHeight: session.grid.gridH
         )
 
+        SpriteModels.useModels = qualityTier != .low
+        SpriteModels.preload()
         let stage = ProceduralMeshBuilder.buildCartridgeStageNodes(
             cartridge: cart,
             enamelMaterial: arcadeEnamelController.material
@@ -1520,7 +1522,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 }
                 var state = mutansRollState[m.id] ?? SIMD3<Float>(Float(mx), Float(mz), 0)
                 let travelled = hypot(Float(mx) - state.x, Float(mz) - state.y)
-                if travelled < 2 { state.z += (facingAway ? 1 : -1) * travelled / SpriteModels.germRadius }
+                // Reduce Motion: the germ still moves, but its wheel does not spin.
+                if travelled < 2, !reducedMotion { state.z += (facingAway ? 1 : -1) * travelled / SpriteModels.germRadius }
                 state.x = Float(mx); state.y = Float(mz)
                 mutansRollState[m.id] = state
                 roll.simdEulerAngles.z = state.z

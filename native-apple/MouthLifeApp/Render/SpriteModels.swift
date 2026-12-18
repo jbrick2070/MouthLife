@@ -11,6 +11,17 @@ enum SpriteModels {
     /// Test builds only (`--colonies=restored`): every colony shows as restored, to look at the model.
     static let testShowRestored = AppDiagnostics.isTestBuild && ProcessInfo.processInfo.arguments.contains("--colonies=restored")
 
+    /// Set when a stage mounts: false on the low quality tier, which keeps the light built-up shapes
+    /// (as the skyline keeps its drawing there).
+    nonisolated(unsafe) static var useModels = true
+
+    /// Reads the germ's file now, while the stage mounts, so the first germ of a dive does not load it
+    /// on the render thread mid-play. The crystal and colony load with the stage itself.
+    static func preload() {
+        guard useModels, !testUseOld else { return }
+        _ = germ
+    }
+
     /// The rolling germ's wheel radius, about the old bead chain's height.
     static let germRadius: Float = 0.55
     /// The node a germ spins on; its axle is local z, so it rolls along local x.
@@ -92,7 +103,7 @@ enum SpriteModels {
 
     /// A germ: the rolling wheel in place of the bead chain. `root` sits `rootLift` above the ground.
     static func dressGerm(_ root: SCNNode, rootLift: Float) {
-        guard !testUseOld, let model = germ?.clone() else { return }
+        guard useModels, !testUseOld, let model = germ?.clone() else { return }
         for child in root.childNodes { child.removeFromParentNode() }
         let roll = SCNNode()
         roll.name = germRollName
@@ -105,7 +116,7 @@ enum SpriteModels {
     /// A sugar crystal: the model in place of the built-up shards and core; the orbit ring stays.
     /// `root` sits `rootLift` above the ground.
     static func dressSugar(_ root: SCNNode, rootLift: Float, tintHex: UInt32) {
-        guard !testUseOld, let model = sugar?.clone() else { return }
+        guard useModels, !testUseOld, let model = sugar?.clone() else { return }
         for child in root.childNodes where child.name != "sucrose_orbit_ring" { child.removeFromParentNode() }
         tint(model, hex: tintHex, amount: 0.35)
         model.simdPosition = SIMD3<Float>(0, -rootLift, 0)
@@ -114,7 +125,7 @@ enum SpriteModels {
 
     /// A restored colony: the crystal flower in place of the petal halo. `halo` sits `lift` above the ground.
     static func dressColony(_ halo: SCNNode, lift: Float, tintHex: UInt32) {
-        guard !testUseOld, let model = colony?.clone() else { return }
+        guard useModels, !testUseOld, let model = colony?.clone() else { return }
         for child in halo.childNodes { child.removeFromParentNode() }
         tint(model, hex: tintHex, amount: 0.08)
         model.simdPosition = SIMD3<Float>(0, -lift, 0)

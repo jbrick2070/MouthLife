@@ -55,7 +55,8 @@ public enum ModelPictureFile {
         let rowBytes = image.bytesPerRow
         guard source.count >= rowBytes * (h - 1) + w * bytesPerPixel else { throw ModelPictureError.unreadable }
         var out = [UInt8](repeating: 255, count: w * h * 4)
-        source.withUnsafeBytes { raw in
+        // Typed, so every Swift version picks the same overload (GitHub's older Xcode found two).
+        source.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
             for y in 0..<h {
                 var from = y * rowBytes
                 var to = y * w * 4
