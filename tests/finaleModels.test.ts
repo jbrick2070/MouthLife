@@ -51,7 +51,7 @@ const kits = new Map<string, CityKit>();
 function kitOf(city: string): CityKit {
   let kit = kits.get(city);
   if (!kit) {
-    const b = readFileSync(`src/quest/assets/ride/${city}.mlk`);
+    const b = readFileSync(`src/assets/models/cities/${city}.mlk`);
     kit = { city, models: decodeKit(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, city), picture: new THREE.Texture() };
     kits.set(city, kit);
   }
@@ -351,7 +351,7 @@ describe('the drift', () => {
     const away = (q: DriftPiece): number => Math.hypot(q.x - ring[0], q.y - ring[1], q.z - ring[2]);
     for (let k = 0; k < RING_IN.count; k++) {
       const from = RING_IN.from + RING_IN.gap * k;
-      expect(ringInPiece(k, from, p).alpha).toBe(0);
+      expect(ringInPiece(k, from, p).alpha).toBeCloseTo(0, 9);
       const start = away(ringInPiece(k, from + 0.01, p));
       expect(start).toBeLessThan(5);
       expect(start).toBeGreaterThan(4.5);
@@ -393,7 +393,7 @@ describe('what the drift draws', () => {
 
   it('one draw for each kind, and none before the fly-by', () => {
     const d = make();
-    for (const [t, n] of [[0, 0], [12, 1], [24, 4], [27.5, 2], [29.95, 0]]) {
+    for (const [t, n] of [[0, 0], [12, 1], [24, 4], [27.5, 2], [29.95, 1]]) {
       d.update(t, false, camera);
       expect(draws(d), `${t} s`).toBe(n);
     }

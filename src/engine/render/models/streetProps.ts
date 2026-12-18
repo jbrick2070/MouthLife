@@ -5,18 +5,18 @@ import {
   skylinePropAnchors,
   skylinePropStep,
 } from '../../../config/citySkylineGeometry';
-import lampUrl from '../../../quest/assets/props/kerb_lamp.mlp?url';
-import bulbUrl from '../../../quest/assets/props/kerb_lamp_bulb.mlp?url';
-import canoeUrl from '../../../quest/assets/props/accra_canoe.mlp?url';
-import canoePictureUrl from '../../../quest/assets/props/accra_canoe.webp?url';
-import satelliteUrl from '../../../quest/assets/props/aurora_satellite.mlp?url';
-import satellitePictureUrl from '../../../quest/assets/props/aurora_satellite.webp?url';
-import riverboatUrl from '../../../quest/assets/props/neworleans_riverboat.mlp?url';
-import riverboatPictureUrl from '../../../quest/assets/props/neworleans_riverboat.webp?url';
-import vendingUrl from '../../../quest/assets/props/tokyo_vending.mlp?url';
-import vendingPictureUrl from '../../../quest/assets/props/tokyo_vending.webp?url';
-import waterTowerUrl from '../../../quest/assets/props/toronto_watertower.mlp?url';
-import waterTowerPictureUrl from '../../../quest/assets/props/toronto_watertower.webp?url';
+import lampUrl from '../../../assets/models/props/kerb_lamp.mlp?url';
+import bulbUrl from '../../../assets/models/props/kerb_lamp_bulb.mlp?url';
+import canoeUrl from '../../../assets/models/props/accra_canoe.mlp?url';
+import canoePictureUrl from '../../../assets/models/props/accra_canoe.webp?url';
+import satelliteUrl from '../../../assets/models/props/aurora_satellite.mlp?url';
+import satellitePictureUrl from '../../../assets/models/props/aurora_satellite.webp?url';
+import riverboatUrl from '../../../assets/models/props/neworleans_riverboat.mlp?url';
+import riverboatPictureUrl from '../../../assets/models/props/neworleans_riverboat.webp?url';
+import vendingUrl from '../../../assets/models/props/tokyo_vending.mlp?url';
+import vendingPictureUrl from '../../../assets/models/props/tokyo_vending.webp?url';
+import waterTowerUrl from '../../../assets/models/props/toronto_watertower.mlp?url';
+import waterTowerPictureUrl from '../../../assets/models/props/toronto_watertower.webp?url';
 import type { WorldCartridge } from '../../types';
 import { runInSteps } from './inSteps';
 import { fetchModelBytes, fetchModelTexture } from './modelFetch';
@@ -26,7 +26,7 @@ import { modelTransform } from './modelPlacing';
 /**
  * The 3D street props down both sides of a stage: kerb lamps whose bulbs light as their district gets clean
  * and, on the top quality tier, each city's own landmark piece at one depth on each side. The models are the
- * VR edition's. Decoration only: hit areas, walls and scoring never move.
+ * VR edition's, in this game's own copies (src/assets/models/props). Decoration only: hit areas, walls and scoring never move.
  *
  * The numbers are the checked twin of the app's `MouthLifeCore/Config/CityStreetProps.swift`, the look is
  * `StreetPropModels.swift`'s (tests/streetProps.test.ts reads both): change them together.

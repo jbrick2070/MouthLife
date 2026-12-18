@@ -495,10 +495,10 @@ const FRAGMENT_SHADER = /* glsl */ `
       baseColor = mix(vec3(0.025, 0.08, 0.14), baseColor * 0.82, clamp(uJawDim, 0.0, 1.0));
     }
 
+    // The VR edition's street patch looks for this exact line (src/quest/stage/streetShader.ts): keep it whole.
+    gl_FragColor = vec4(filmTone(baseColor), 1.0);
     // The city stage's plaque rolls off as the app's does, so its palette colours stay full instead of pale.
-    vec3 shown = filmTone(baseColor);
-    shown = mix(shown, baseColor / (1.0 + baseColor * 0.34), stageSolid * plaqueMask);
-    gl_FragColor = vec4(shown, 1.0);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, baseColor / (1.0 + baseColor * 0.34), stageSolid * plaqueMask);
   }
 `;
 
