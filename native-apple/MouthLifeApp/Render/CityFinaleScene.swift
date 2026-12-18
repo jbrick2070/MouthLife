@@ -1129,6 +1129,20 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private var drift: FinaleDrift?
     /// A soft light behind the city's large sign, in its own colour.
     private var signGlow: SCNNode?
+    /// This city's tallest landmarks, small, at the mountain's foot during the climb (not on the low tier,
+    /// not in orbit).
+    private var footLandmarks: [SCNNode] = []
+
+    /// Where the landmarks at the mountain's foot stand, on the water either side of it (world units):
+    /// on a phone held upright in front of the foot and in towards the middle, where the tall view sees
+    /// them; less tall (an iPad upright) further out and back by the foot. `tallness` 0...1 between.
+    private func footLandmarkSpot(_ i: Int, tallness k: Float) -> SIMD3<Float> {
+        let foot = Finale3D.stageWorld(0, Finale3D.mountainFootY, 0)
+        let side: Float = i % 2 == 0 ? -1 : 1
+        let x = 6.4 + (3.4 - 6.4) * k
+        let z = 2.5 + (7.5 - 2.5) * k
+        return SIMD3<Float>(Float(foot.x) + side * x, 0, Float(foot.z) + z)
+    }
     private var ledgeNodes: [SCNNode] = []
     private var ledgeCoins: [SCNNode?] = Array(repeating: nil, count: CityFinale.campaignPieces)
     /// A faint coin on each ledge still to earn, so the climb reads at a glance which cities are done.
@@ -1345,10 +1359,18 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         buildMountain()
         if request.kind != .ending {
             let foot = Finale3D.stageWorld(0, Finale3D.mountainFootY, 0)
+            func f(_ v: Finale3D.Vec3) -> SIMD3<Float> { SIMD3<Float>(Float(v.x), Float(v.y), Float(v.z)) }
+            // the ring's frame, as Finale3D.wormholeTeeth lays its teeth out
+            let axis = Finale3D.Wormhole.axis
+            let across = Finale3D.Vec3(1, 0, 0)
+            let up = Finale3D.Vec3(axis.y * across.z - axis.z * across.y, axis.z * across.x - axis.x * across.z, axis.x * across.y - axis.y * across.x)
+            let center = Finale3D.wormholeCenter()
             drift = FinaleDrift(
-                cityIndex: worldIndex, tier: request.qualityTier, reducedMotion: reducedMotion,
-                mountainFoot: SIMD3<Float>(Float(foot.x), Float(foot.y), Float(foot.z)),
-                mistTint: SIMD3<Float>(1.0, 0.52, 0.28)
+                cityIndex: worldIndex, nextIndex: CityFinale.climbStatus(request.finishes).next,
+                tier: request.qualityTier, reducedMotion: reducedMotion,
+                mountainFoot: f(foot), mistTint: SIMD3<Float>(1.0, 0.52, 0.28),
+                ring: FinaleDrift.Ring(center: f(center), axis: f(axis), across: f(across), up: f(up),
+                                       window: f(center + axis * Finale3D.wormholeWindowDistance()))
             )
             if let drift { scene.rootNode.addChildNode(drift.root) }
             if let art = arts[worldIndex] { _ = FinaleEmblemOutline.points(worldIndex, art: art) }
@@ -2070,7 +2092,13 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         var modelMaterial: SCNMaterial?
         var modelShowing: FinaleCityModels.Showing?
         if let modelPlan, let library = modelLibrary,
-           let built = FinaleCityModels.build(plan: modelPlan, library: library, art: art, tier: request.qualityTier, haze: hazeVec) {
+           let built = FinaleCityModels.build(plan: modelPlan, library: library, art: art, tier: request.qualityTier, haze: hazeVec,
+                                              footCount: index == worldIndex && request.kind != .ending && request.qualityTier != .low ? 2 : 0) {
+            for node in built.footLandmarks {
+                root.addChildNode(node)
+                if let geometry = node.geometry { modelPreparables.append(geometry) }
+            }
+            if !built.footLandmarks.isEmpty { footLandmarks = built.footLandmarks }
             if let node = built.standing {
                 root.addChildNode(node)
                 if let geometry = node.geometry { modelPreparables.append(geometry) }
@@ -2095,7 +2123,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             }
             modelPreparables.append(built.standingMaterial)
             modelPreparables.append(built.standingTwin)
-            modelDiary = "ending models: \(modelPlan.kit), \(request.qualityTier.rawValue) tier, \(built.triangles.models) triangles standing and \(built.triangles.reflection) in the reflection\(built.standingLight == nil ? "" : ", \(built.triangles.afterHandover) once the light copies take over")"
+            modelDiary = "ending models: \(modelPlan.kit), \(request.qualityTier.rawValue) tier, \(built.triangles.models) triangles standing and \(built.triangles.reflection) in the reflection\(built.standingLight == nil ? "" : ", \(built.triangles.afterHandover) once the light copies take over")\(built.footTriangles > 0 ? ", \(built.footTriangles) in the landmarks at the foot" : "")"
         }
         root.isHidden = true
         reliefRoot.addChildNode(root)
@@ -2348,6 +2376,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         for n in wormholeNodes { n.isHidden = true }
         drift?.root.isHidden = true
         signGlow?.isHidden = true
+        for node in footLandmarks { node.isHidden = true }
     }
 
     /// The molar and its seated pieces with their schools of stardust (children of the molar, so they
@@ -2672,7 +2701,22 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         }
 
         let dy = placeMountain(t)
-        drift?.update(t: t, mountainAlpha: CityFinale.mountain(t, reducedMotion: reducedMotion).alpha)
+        if !footLandmarks.isEmpty {
+            // they fade in where they stand as the mountain comes, and out with the mist before the ring;
+            // they fill a tall screen's empty foreground, so a wide one (where the city's own skyline already
+            // lines the mountain's foot) leaves them out
+            let tall = FinaleFraming.tallness(w / max(1, h))
+            let alpha = FinaleDrift.baseAlpha(t: t, mountainAlpha: CityFinale.mountain(t, reducedMotion: reducedMotion).alpha, reducedMotion: reducedMotion)
+                * CityFinale.smooth01(tall / 0.35)
+            let k = Float(tall)
+            for (i, node) in footLandmarks.enumerated() {
+                node.isHidden = alpha <= 0.01
+                if node.isHidden { continue }
+                node.opacity = CGFloat(alpha)
+                node.simdPosition = footLandmarkSpot(i, tallness: k)
+            }
+        }
+        drift?.update(t: t, mountainAlpha: CityFinale.mountain(t, reducedMotion: reducedMotion).alpha, camera: cameraNode.simdWorldPosition)
         let m = CityFinale.molar(t, reducedMotion: reducedMotion)
         let slotShine = CityFinale.slotShine(t)
         cleanBody.setValue(NSValue(scnVector4: SCNVector4(Float(slotShine), -3, 0, 0)), forKey: "molarFx")

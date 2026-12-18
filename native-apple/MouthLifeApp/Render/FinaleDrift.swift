@@ -28,6 +28,16 @@ final class FinaleDrift {
     private let glow: SCNNode
     /// Holds the atlas so `prepare` uploads it before the show (the particles share the image).
     private let atlasMaterial: SCNMaterial?
+    /// The ring of teeth: this city's pieces spiralling into it, the next city's drifting out of its window.
+    private let ringRoot = SCNNode()
+    private var ringIn: [RingPiece] = []
+    private var ringOut: [RingPiece] = []
+    /// When the ring's pieces start and when the last has gone; whether any were placed last frame.
+    private var ringFrom = Double.infinity
+    private var ringUntil = -Double.infinity
+    private var ringPlaced = true
+    private var ringMaterials: [SCNMaterial] = []
+    private let ring: Ring
     private let reducedMotion: Bool
     private var lastFx = SIMD4<Float>(-1, -1, -1, -1)
 
@@ -43,9 +53,30 @@ final class FinaleDrift {
 
     /// The drift for city `index`, or nil on the low tier. `mountainFoot` is where the mountain stands
     /// on the water once risen (world units), `mistTint` the mist's colour underneath (the city's sunset).
-    init?(cityIndex index: Int, tier: QualityTier, reducedMotion: Bool, mountainFoot: SIMD3<Float>, mistTint: SIMD3<Float>) {
+    /// Where the ring of teeth stands (world units): its middle, the tunnel's direction away from the
+    /// camera, two directions across it, and the window onto the next city at the tunnel's end.
+    struct Ring {
+        let center: SIMD3<Float>
+        let axis: SIMD3<Float>
+        let across: SIMD3<Float>
+        let up: SIMD3<Float>
+        let window: SIMD3<Float>
+    }
+
+    /// One piece flying through the ring: `node` faces the camera, `spin` turns the picture in it.
+    private struct RingPiece {
+        let node: SCNNode
+        let spin: SCNNode
+        let start: Double
+        let phase: Float
+        let size: Float
+    }
+
+    /// `nextIndex`: the city the ring's window opens onto (-1: none), whose pieces drift out of it.
+    init?(cityIndex index: Int, nextIndex: Int, tier: QualityTier, reducedMotion: Bool, mountainFoot: SIMD3<Float>, mistTint: SIMD3<Float>, ring: Ring) {
         guard tier != .low else { return nil }
         self.reducedMotion = reducedMotion
+        self.ring = ring
         let art = FinaleDrift.atlas(index)
         atlasMaterial = art.map { image in
             let m = SCNMaterial()
@@ -122,21 +153,75 @@ final class FinaleDrift {
         root.addChildNode(sides)
         if let settled { root.addChildNode(settled) }
         root.addChildNode(glow)
+        root.addChildNode(ringRoot)
+
+        // the ring (not under Reduce Motion: its ring is a still cross-fade, and nothing spirals)
+        if !reducedMotion {
+            if let art {
+                ringIn = (0..<16).map { k in
+                    makeRingPiece(art, cell: k % 8, start: CityFinale.portalOpen + 0.12 * Double(k), seed: k)
+                }
+            }
+            if nextIndex != index, let nextArt = FinaleDrift.atlas(nextIndex) {
+                ringOut = (0..<10).map { k in
+                    makeRingPiece(nextArt, cell: (k * 3) % 8, start: CityFinale.portalOpen + 1.0 + 0.18 * Double(k), seed: 50 + k)
+                }
+            }
+            if let first = (ringIn + ringOut).map(\.start).min() {
+                ringFrom = first
+                ringUntil = max(ringIn.map { $0.start + 1.7 }.max() ?? first, ringOut.map { $0.start + 2.0 }.max() ?? first)
+            }
+        }
         root.isHidden = true
-        update(t: 0, mountainAlpha: 0)
+        update(t: 0, mountainAlpha: 0, camera: SIMD3<Float>(0, 0, 100))
+    }
+
+    /// A piece for the ring: a square of one atlas cell, turned to face the camera.
+    private func makeRingPiece(_ art: CGImage, cell: Int, start: Double, seed: Int) -> RingPiece {
+        let m = SCNMaterial()
+        m.lightingModel = .constant
+        m.isDoubleSided = true
+        m.writesToDepthBuffer = false
+        m.blendMode = .alpha
+        m.diffuse.contents = art
+        m.diffuse.mipFilter = .linear
+        // the cell: scaled to a quarter of the width and half the height, then moved to its place
+        var pick = matrix_identity_float4x4
+        pick.columns.0.x = 0.25
+        pick.columns.1.y = 0.5
+        pick.columns.3 = SIMD4<Float>(Float(cell % 4) / 4, Float(cell / 4) / 2, 0, 1)
+        m.diffuse.contentsTransform = SCNMatrix4(pick)
+        ringMaterials.append(m)
+        let plane = SCNPlane(width: 1, height: 1)
+        plane.materials = [m]
+        let spin = SCNNode(geometry: plane)
+        let node = SCNNode()
+        let face = SCNBillboardConstraint()
+        face.freeAxes = .all
+        node.constraints = [face]
+        node.addChildNode(spin)
+        node.isHidden = true
+        // the plane is what draws, so the order goes on it (children don't take their parent's)
+        spin.renderingOrder = 9
+        ringRoot.addChildNode(node)
+        return RingPiece(node: node, spin: spin, start: start,
+                         phase: Float(CityFinale.hash(seed, 501)) * 6.283,
+                         size: 0.8 + Float(CityFinale.hash(seed, 502)) * 0.45)
     }
 
     /// Everything SceneKit should prepare before the show.
     var preparables: [Any] {
         var out: [Any] = [mistMaterial]
+        out.append(contentsOf: ringMaterials as [Any])
         if let atlasMaterial { out.append(atlasMaterial) }
         if let g = settled?.geometry { out.append(g) }
         out.append(contentsOf: mist.compactMap { $0.geometry })
         return out
     }
 
-    /// One frame at show time `t`; `mountainAlpha` is how far the mountain has faded in (0...1).
-    func update(t: Double, mountainAlpha: Double) {
+    /// One frame at show time `t`; `mountainAlpha` is how far the mountain has faded in (0...1), `camera`
+    /// where the camera is now (pieces fade as it comes near, so none fills the screen as it dives).
+    func update(t: Double, mountainAlpha: Double, camera: SIMD3<Float>) {
         let s = CityFinale.smooth01
         // the sky: a few during the fly-by, full for the show, gone as the mountain rises
         let skyAlpha: Double
@@ -146,14 +231,13 @@ final class FinaleDrift {
             // cross-fades only at the show's cuts
             skyAlpha = t >= CityFinale.riseEnd && t < CityFinale.molarEnd ? (t < CityFinale.blazeEnd ? 0.5 : 1) : 0
             sidesAlpha = t >= CityFinale.molarEnd && t < CityFinale.portalOpen ? 1 : 0
-            baseAlpha = mountainAlpha > 0.5 && t < CityFinale.portalOpen ? 1 : 0
         } else {
             let thin = 0.45 * s((t - CityFinale.riseEnd) / 1.5)
             let full = 0.55 * s((t - CityFinale.blazeEnd) / 2.0)
             skyAlpha = (thin + full) * (1 - s((t - (CityFinale.molarEnd - 0.6)) / 0.8))
             sidesAlpha = s((t - CityFinale.molarEnd) / 0.8) * (1 - s((t - (CityFinale.portalOpen - 1.0)) / 0.8))
-            baseAlpha = mountainAlpha * (1 - s((t - (CityFinale.portalOpen - 0.4)) / 0.8))
         }
+        baseAlpha = Self.baseAlpha(t: t, mountainAlpha: mountainAlpha, reducedMotion: reducedMotion)
         sky.isHidden = skyAlpha <= 0.01
         sky.opacity = CGFloat(skyAlpha)
         sides.isHidden = sidesAlpha <= 0.01
@@ -169,7 +253,71 @@ final class FinaleDrift {
             lastFx = fx
             mistMaterial.setValue(NSValue(scnVector4: SCNVector4(fx.x, fx.y, fx.z, fx.w)), forKey: "mistFx")
         }
-        root.isHidden = sky.isHidden && sides.isHidden && baseHidden
+        let ringShown = placeRing(t: t, camera: camera)
+        root.isHidden = sky.isHidden && sides.isHidden && baseHidden && !ringShown
+    }
+
+    /// How much shows of what stands at the mountain's foot (the mist, the settled leaves, the city's
+    /// small landmarks): in with the mountain, out just before the ring; under Reduce Motion a cut at each.
+    static func baseAlpha(t: Double, mountainAlpha: Double, reducedMotion: Bool) -> Double {
+        if reducedMotion { return mountainAlpha > 0.5 && t < CityFinale.portalOpen ? 1 : 0 }
+        return mountainAlpha * (1 - CityFinale.smooth01((t - (CityFinale.portalOpen - 0.4)) / 0.8))
+    }
+
+    /// The ring's pieces at show time `t`: this city's spiral in from the screen's edges and away down
+    /// the tunnel (26-29.5 s); from 27 s the next city's come out of the window towards the camera.
+    /// Returns whether any is showing.
+    private func placeRing(t: Double, camera: SIMD3<Float>) -> Bool {
+        // nothing to place before the ring opens or once the last piece is gone
+        guard t >= ringFrom && t < ringUntil else {
+            if ringPlaced {
+                for p in ringIn + ringOut { p.node.isHidden = true }
+                ringPlaced = false
+            }
+            return false
+        }
+        ringPlaced = true
+        var any = false
+        let s = CityFinale.smooth01
+        // all fade as the camera dives through the ring
+        let diveFade = 1 - s((t - (CityFinale.dive + 0.2)) / 0.6)
+        func show(_ p: RingPiece, at pos: SIMD3<Float>, size: Float, angle: Float, alpha: Double) {
+            let near = s(Double(simd_distance(pos, camera) - 1.5) / 2.5)
+            let a = alpha * near
+            p.node.isHidden = a <= 0.01
+            if a <= 0.01 { return }
+            any = true
+            p.node.simdPosition = pos
+            p.node.simdScale = SIMD3<Float>(repeating: size)
+            p.spin.simdEulerAngles = SIMD3<Float>(0, 0, angle)
+            p.node.opacity = CGFloat(a)
+        }
+        for p in ringIn {
+            let u = Float((t - p.start) / 1.7)
+            if u <= 0 || u >= 1 {
+                p.node.isHidden = true
+                continue
+            }
+            let r = 4.8 * pow(1 - u, 1.3) + 0.15
+            let th = p.phase + 5 * u
+            let pos = ring.center + ring.across * (cos(th) * r) + ring.up * (sin(th) * r) + ring.axis * (3 * u * u)
+            let alpha = s(Double(u) / 0.12) * (1 - s(Double(u - 0.7) / 0.3)) * diveFade
+            show(p, at: pos, size: p.size * (1 - 0.55 * u), angle: p.phase + 4 * u, alpha: alpha)
+        }
+        for p in ringOut {
+            let u = Float((t - p.start) / 2.0)
+            if u <= 0 || u >= 1 {
+                p.node.isHidden = true
+                continue
+            }
+            // from just outside the window's rim (the window itself is drawn over the 3D scene, so a piece
+            // inside it would be hidden), outward as it comes towards the camera: always clear of the window
+            let r = Float(Finale3D.Wormhole.windowRadius) * 1.08 + 1.5 * u
+            let pos = ring.window + ring.across * (cos(p.phase) * r) + ring.up * (sin(p.phase) * r) - ring.axis * (14 * u)
+            let alpha = s(Double(u) / 0.15) * (1 - s(Double(u - 0.75) / 0.25))
+            show(p, at: pos, size: p.size, angle: p.phase - 2.5 * u, alpha: alpha)
+        }
+        return any
     }
 
     // MARK: Building

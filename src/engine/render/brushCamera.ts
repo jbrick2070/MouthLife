@@ -182,12 +182,13 @@ export const ARRIVAL_GYRO_LIFT_GAIN = 0.85;
 
 // ---------------------------------------------------------------- a city stage: from the south, never turns
 
-// 40 degrees down and 40% nearer than the first 56 (upright) and 53 (sideways), so the ship is big and
-// the city's street stays in view above the tooth (owner, 2026-12-17; Swift twin BrushCamera.swift).
-export const STAGE_HEIGHT_PORTRAIT = 9.61;
-export const STAGE_BACK_PORTRAIT = 9.73;
-export const STAGE_HEIGHT_LANDSCAPE = 9.02;
-export const STAGE_BACK_LANDSCAPE = 9.04;
+// Upright 35 degrees down and 11.2 from the look point; sideways 28 degrees and 11.75: 20% nearer and
+// lower than the 40 degrees of 2026-12-17, so the ship is a quarter bigger, shows more of its side, and a
+// full row of the city's street shows above the tooth (Fable, owner, 2026-12-18; Swift twin BrushCamera.swift).
+export const STAGE_HEIGHT_PORTRAIT = 7.03;
+export const STAGE_BACK_PORTRAIT = 8.18;
+export const STAGE_HEIGHT_LANDSCAPE = 6.12;
+export const STAGE_BACK_LANDSCAPE = 7.38;
 export const STAGE_LOOK_Y = 0.6;
 export const STAGE_LOOK_AHEAD = -1.0;
 /**
@@ -195,22 +196,32 @@ export const STAGE_LOOK_AHEAD = -1.0;
  * edge (z = its depth) and sides, so the picture stays on the tooth. The tooth is smaller than the stage
  * (z 4.5 to 27.5 of 32, x 2.5 to 61.5 of 64) and gum fills the rest. The camera came 40% nearer
  * (2026-12-17), so it follows further south and sideways than before: at the south limit the ship stays
- * above the thumb controls, at the sides on screen.
+ * above the thumb controls, at the sides on screen. 20% nearer again (2026-12-18), the margins shrank
+ * with it.
  */
-export const STAGE_FOLLOW_NORTH_MARGIN = 13.0;
-export const STAGE_FOLLOW_SOUTH_MARGIN = 9.0;
-export const STAGE_FOLLOW_SIDE_MARGIN = 4.0;
+export const STAGE_FOLLOW_NORTH_MARGIN = 10.4;
+export const STAGE_FOLLOW_SOUTH_MARGIN = 7.2;
+export const STAGE_FOLLOW_SIDE_MARGIN = 3.2;
 /**
  * Sideways the screen is wider, so the camera stops further from the sides; and it looks a little
  * further ahead (north), so the city's skyline clears the top bar (2026-12-17).
  */
-export const STAGE_FOLLOW_SIDE_MARGIN_LANDSCAPE = 9.0;
+export const STAGE_FOLLOW_SIDE_MARGIN_LANDSCAPE = 7.2;
 export const STAGE_LOOK_AHEAD_LANDSCAPE = -3.0;
 /**
- * The player's zoom choices for a city stage: 1x is the camera above; 2x comes twice as near, so the
- * ship looks twice as big (owner, 2026-12-17; 3x was tried and was too close).
+ * The player's zoom choices for a city stage, as the button shows them: 1x is the camera above; 2x is
+ * the close-up (owner, 2026-12-17; 3x was tried and was too close).
  */
 export const STAGE_ZOOM_LEVELS: readonly number[] = [1, 2];
+
+/**
+ * How much nearer the camera comes for a zoom choice: 2x comes 1.6 times as near. With 1x itself 20%
+ * nearer (2026-12-18), the close-up keeps 2x's old distance (7.0) and margins, now seen from 35 degrees
+ * rather than 40; any nearer was too close.
+ */
+export function stageZoomNearness(zoom: number): number {
+  return 1 + (Math.max(1, zoom) - 1) * 0.6;
+}
 
 /** The zoom after `zoom` (the zoom button cycles 1x, 2x, 1x); anything else starts again at 1x. */
 export function nextStageZoom(zoom: number): number {
@@ -417,7 +428,7 @@ export function stageCamera(
 ): CameraPose {
   // What the camera follows is clamped (see STAGE_FOLLOW_NORTH_MARGIN), so it never shows past the
   // world's edge; zoomed in, it sees less, so it follows the ship that much nearer the edges.
-  const z1 = Math.max(1, zoom);
+  const z1 = stageZoomNearness(zoom);
   const side = (portrait ? STAGE_FOLLOW_SIDE_MARGIN : STAGE_FOLLOW_SIDE_MARGIN_LANDSCAPE) / z1;
   const north = STAGE_FOLLOW_NORTH_MARGIN / z1;
   const south = STAGE_FOLLOW_SOUTH_MARGIN / z1;

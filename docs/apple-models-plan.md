@@ -586,5 +586,40 @@ proposed the changes; the owner said "yes do all of that". None of them changes 
   generated with Gemini through agy (gemini-4-neon-high), keyed to straight alpha with the colour bled into the
   clear pixels, and checked by eye: no text, logos or four-point sparkles. Tokyo's loose petals are drawn at 62% of
   the blossoms' size.
+- **The ring** (26-29.5 s, not under Reduce Motion): 16 of the city's pieces spiral in from the screen's edges and
+  away down the tunnel; from 27 s ten of the next city's (the window's) come out from the window's rim towards the camera (the window is
+  drawn over the 3D scene, so a piece inside it would be hidden). Each
+  faces the camera and fades as the camera comes near, so none fills the screen in the dive.
+- **Landmarks at the foot** (22-26.4 s, not on the low tier, not in orbit): the city's two tallest models
+  again as light copies, 3.2 units tall, either side of the mountain's foot in the mist. They fade in where
+  they stand with the mountain and out with the mist (`FinaleDrift.baseAlpha`; cuts under Reduce Motion).
+  They fill a tall screen's empty foreground: on a phone upright in front of the foot towards the middle, on
+  an iPad upright further out; a wide screen, where the city's own skyline already lines the foot, leaves
+  them out (`FinaleFraming.tallness`).
 - **Measured** on the owner's iPhone 16 Pro (Release, test flag, `--frame-log`), all five endings: 60 fps in every
   10 s window, no stardust cut-off, no frame update over 6 ms. Late frames only at 1.2 s and 30.1-30.3 s, as before.
+
+## 13. HYDRA-1's camera and paint (owner yes 2026-12-18, from Fable's review)
+
+- **Camera** (`BrushCamera.stageCamera`, web twin `stageCamera` in `brushCamera.ts`): upright 35° down and
+  11.2 from the look point (was 40° and 14.0); sideways 28° and 11.75 (was 35° and 14.7). The ship is a
+  quarter bigger and shows more of its side; a full row of the city's street shows above the tooth, and
+  sideways under the top bar (Tokyo's was hidden behind it). The follow margins shrank with the distance
+  (×0.8), so every edge frames as before; at the south limit the ship sits higher on screen than it did.
+- **Zoom**: the button still reads 1× and 2× and keeps players' saved choice; 2× now comes 1.6 times as near
+  (`stageZoomNearness`), which keeps 2×'s old distance and margins (seen from 35° now, not 40°), since 1×
+  itself came nearer.
+- **Paint**: the orange waist stripe about twice as wide, and a centre stripe from it over the nose and tail,
+  so the orange shows when the ship faces north or south (`scripts/apple-models/hydra-stripe`, only the
+  colour map changes). The purple rinse tank glows a little of its own colour. On Orbit Aurora only, the rim
+  light is warm amber-white instead of cyan (cyan on its mint floor blended in) and the ground shadow is a
+  little darker (`HydraModel.setStageLook`); each dressed ship has its own materials, so the ending's ship
+  keeps the cool rim.
+- Not changed, as Fable advised: the fixed south-facing view, the 1×/2× button and its Reduce Motion cut,
+  paint 46's navy, teal and cyan, the plaque and gum colours, the skies.
+- **Measured** on the owner's iPhone 16 Pro with the ring and landmarks in: all five endings 60 fps after
+  their first window, which keeps the opening hitch it had before (16 late, longest 150-250 ms at 1.2 s);
+  Toronto's and Aurora's stages 120 fps after the first window, the scene's own update 4.8 ms at most,
+  heat nominal throughout.
+- Left for the owner: the hint pills ("Auto-scrub on", "Helper Germs 0/10") still stack over the middle of
+  the skyline for their first seconds.

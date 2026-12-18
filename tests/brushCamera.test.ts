@@ -33,6 +33,7 @@ import {
   quadrantIntro01,
   reportCamera,
   stageCamera,
+  stageZoomNearness,
   easeStageZoom,
   nextStageZoom,
   STAGE_ZOOM_LEVELS,
@@ -506,26 +507,40 @@ describe('the other screens', () => {
 
   it('frames a city stage and circles it on the score screen', () => {
     const upright = stageCamera(10, 16, true);
-    closeVec(upright.pos, v(10, 9.61, 25.73));
+    closeVec(upright.pos, v(10, 7.03, 24.18));
     closeVec(upright.look, v(10, 0.6, 15));
-    // upright, the camera stops 13 from the north edge, 9 from the south edge and 4 from the sides
-    closeVec(stageCamera(10, 5.65, true).look, v(10, 0.6, 12));
-    closeVec(stageCamera(10, 26.35, true).look, v(10, 0.6, 22));
-    closeVec(stageCamera(3.65, 16, true).pos, v(4, 9.61, 25.73));
-    closeVec(stageCamera(60.35, 16, true).pos, v(60, 9.61, 25.73));
-    closeVec(stageCamera(30, 16, true, 32, 32).pos, v(28, 9.61, 25.73));
-    // sideways it stops 9 from the sides and the same distances north and south, looking 3 ahead
-    closeVec(stageCamera(3.65, 16, false).look, v(9, 0.6, 13));
-    closeVec(stageCamera(10, 2, false).look, v(10, 0.6, 10));
-    // zoomed in twice, the camera is half as far, looks half as far ahead, and follows the ship twice as near the edges
+    // upright: 35 degrees down, 11.2 from the look point
+    const away = (p: { pos: Vec3; look: Vec3 }) => [p.pos.y - p.look.y, p.pos.z - p.look.z];
+    const [uy, uz] = away(upright);
+    expect(Math.abs(Math.hypot(uy, uz) - 11.2)).toBeLessThan(0.01);
+    expect((Math.atan2(uy, uz) * 180) / Math.PI).toBeCloseTo(35, 1);
+    // upright, the camera stops 10.4 from the north edge, 7.2 from the south edge and 3.2 from the sides
+    closeVec(stageCamera(10, 5.65, true).look, v(10, 0.6, 9.4));
+    closeVec(stageCamera(10, 26.35, true).look, v(10, 0.6, 23.8));
+    closeVec(stageCamera(2.65, 16, true).pos, v(3.2, 7.03, 24.18));
+    closeVec(stageCamera(61.35, 16, true).pos, v(60.8, 7.03, 24.18));
+    closeVec(stageCamera(30, 16, true, 32, 32).pos, v(28.8, 7.03, 24.18));
+    // sideways it stops 7.2 from the sides and the same distances north and south, looking 3 ahead
+    closeVec(stageCamera(3.65, 16, false).look, v(7.2, 0.6, 13));
+    closeVec(stageCamera(10, 2, false).look, v(10, 0.6, 7.4));
+    // the 2x choice comes 1.6 times as near: as near as 2x was before 1x came 20% nearer
+    expect(stageZoomNearness(1)).toBe(1);
+    expect(stageZoomNearness(2)).toBeCloseTo(1.6, 10);
+    expect(stageZoomNearness(0.5)).toBe(1);
     const near = stageCamera(10, 16, true, 64, 32, 2);
-    closeVec(near.look, v(10, 0.6, 15.5));
-    closeVec(near.pos, v(10, 0.6 + (9.61 - 0.6) / 2, 15.5 + (9.73 + 1) / 2));
-    closeVec(stageCamera(10, 30, true, 64, 32, 2).look, v(10, 0.6, 27));
-    closeVec(stageCamera(1, 16, true, 64, 32, 2).look, v(2, 0.6, 15.5));
+    closeVec(near.look, v(10, 0.6, 16 - 1 / 1.6));
+    closeVec(near.pos, v(10, 0.6 + (7.03 - 0.6) / 1.6, 16 - 1 / 1.6 + (8.18 + 1) / 1.6));
+    const [ny, nz] = away(near);
+    expect(Math.hypot(ny, nz)).toBeCloseTo(7.0, 1);
+    closeVec(stageCamera(10, 30, true, 64, 32, 2).look, v(10, 0.6, 32 - 7.2 / 1.6 - 1 / 1.6));
+    closeVec(stageCamera(1, 16, true, 64, 32, 2).look, v(2, 0.6, 16 - 1 / 1.6));
     const sideways = stageCamera(10, 16, false);
-    closeVec(sideways.pos, v(10, 9.02, 25.04));
+    closeVec(sideways.pos, v(10, 6.12, 23.38));
     closeVec(sideways.look, v(10, 0.6, 13));
+    // sideways: 28 degrees down, 11.75 from the look point
+    const [sy, sz] = away(sideways);
+    expect(Math.abs(Math.hypot(sy, sz) - 11.75)).toBeLessThan(0.01);
+    expect((Math.atan2(sy, sz) * 180) / Math.PI).toBeCloseTo(28, 1);
 
     const report = reportCamera(64, 32, 0, false);
     closeVec(report.pos, v(32, 24, 38));

@@ -554,6 +554,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
 
         SpriteModels.useModels = qualityTier != .low
         SpriteModels.preload()
+        HydraModel.setStageLook(aurora: cart.hostId == "orbit_aurora", on: probeRig)
         let stage = ProceduralMeshBuilder.buildCartridgeStageNodes(
             cartridge: cart,
             enamelMaterial: arcadeEnamelController.material

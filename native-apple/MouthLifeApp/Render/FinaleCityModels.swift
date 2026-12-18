@@ -39,6 +39,11 @@ enum FinaleCityModels {
         /// What the models draw on screen at once: the models, and their reflection in the water
         /// (`afterHandover`: the models once the light copies have taken over).
         let triangles: (models: Int, reflection: Int, afterHandover: Int)
+        /// The city's tallest landmarks again, small, for the mountain's foot during the climb (light
+        /// copies, each its foot at its own origin, hidden to begin with; the scene places them), and
+        /// their triangles.
+        let footLandmarks: [SCNNode]
+        let footTriangles: Int
     }
 
     // When the models change over (handover to the light copies, the reflection off, the models off) is
@@ -88,8 +93,11 @@ enum FinaleCityModels {
     nonisolated(unsafe) static var testLightCopies = false
 
     /// Stands the plan's models along the relief. `haze` is the relief's far haze (rgb, weight).
+    /// `footCount`: how many small landmarks to make for the mountain's foot, the tallest models first,
+    /// each `footHeight` tall (none for a city in orbit, which has no water to stand them on).
     static func build(
-        plan: SkylineModelPlan, library: CityModelLibrary, art: CityArt, tier: QualityTier, haze: NSValue
+        plan: SkylineModelPlan, library: CityModelLibrary, art: CityArt, tier: QualityTier, haze: NSValue,
+        footCount: Int = 0, footHeight: Float = 3.2
     ) -> Built? {
         let full = usesFullCopies(tier)
         var standing: [CityModelLibrary.Instance] = []
@@ -223,6 +231,40 @@ enum FinaleCityModels {
             light += copy.triangleCount
             if !plan.floats { mirrored += lightCopy.triangleCount }
         }
+        // the landmarks at the foot: the tallest distinct models that stand still, light copies
+        var footNodes: [SCNNode] = []
+        var footTriangles = 0
+        if footCount > 0 && !plan.floats {
+            var seen = Set<String>()
+            var tallest: [(placement: SkylineModelPlacement, mesh: ModelMesh, height: Float)] = []
+            for p in plan.placements where p.group == 0 && !seen.contains(p.model) {
+                guard let model = library.kit.models[p.model] else { continue }
+                seen.insert(p.model)
+                let mesh = CitySkylineModels.finaleUsesFullCopyOnly(p) ? model.near : model.far
+                let side = max(mesh.size.x, mesh.size.y, mesh.size.z)
+                guard side > 0, mesh.size.y > 0 else { continue }
+                // tall and slender first: a tower reads at a small size, a stadium does not
+                tallest.append((p, mesh, Float(p.size) * mesh.size.y / side))
+            }
+            tallest.sort { $0.height > $1.height }
+            for (i, pick) in tallest.prefix(footCount).enumerated() {
+                let scale = footHeight / pick.mesh.size.y
+                let foot = SIMD3<Float>(0, -pick.mesh.boundsMin.y * scale, 0)
+                let instance = CityModelLibrary.Instance(
+                    mesh: pick.mesh,
+                    transform: CityModelLibrary.transform(position: foot, size: scale, turnDeg: Float(pick.placement.turnDeg))
+                )
+                guard let geometry = CityModelLibrary.mergedGeometry([instance]) else { continue }
+                // the standing city's material (fed each frame with it); the fade is the node's opacity
+                geometry.materials = [main]
+                let node = SCNNode(geometry: geometry)
+                node.name = "finale_foot_landmark_\(i)"
+                node.castsShadow = false
+                node.isHidden = true
+                footNodes.append(node)
+                footTriangles += pick.mesh.triangleCount
+            }
+        }
         guard standingNode != nil || !movers.isEmpty else { return nil }
         let showing = Showing(
             standing: standingNode, light: lightNode,
@@ -232,7 +274,7 @@ enum FinaleCityModels {
         return Built(
             standing: standingNode, standingLight: lightNode, showing: showing, standingReflection: reflectionNode,
             standingMaterial: main, standingTwin: twin,
-            movers: movers, triangles: (shown, mirrored, light)
+            movers: movers, triangles: (shown, mirrored, light), footLandmarks: footNodes, footTriangles: footTriangles
         )
     }
 }

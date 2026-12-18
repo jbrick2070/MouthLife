@@ -196,12 +196,13 @@ public enum BrushCamera {
 
     // MARK: A city stage (upright and sideways): looks down from the south, never turns
 
-    // 40 degrees down and 40% nearer than the first 56 (upright) and 53 (sideways), so the ship is
-    // big and the city's street stays in view above the tooth (owner, 2026-12-17).
-    public static let stageHeightPortrait: Double = 9.61
-    public static let stageBackPortrait: Double = 9.73
-    public static let stageHeightLandscape: Double = 9.02
-    public static let stageBackLandscape: Double = 9.04
+    // Upright 35 degrees down and 11.2 from the look point; sideways 28 degrees and 11.75: 20% nearer
+    // and lower than the 40 degrees of 2026-12-17, so the ship is a quarter bigger, shows more of its
+    // side, and a full row of the city's street shows above the tooth (Fable, owner, 2026-12-18).
+    public static let stageHeightPortrait: Double = 7.03
+    public static let stageBackPortrait: Double = 8.18
+    public static let stageHeightLandscape: Double = 6.12
+    public static let stageBackLandscape: Double = 7.38
     public static let stageLookY: Double = 0.6
     public static let stageLookAhead: Double = -1.0
     /// Upright: the camera stops following the ship this far from the stage's north edge (z = 0, the
@@ -209,12 +210,13 @@ public enum BrushCamera {
     /// tooth is smaller than the stage (z 4.5 to 27.5 of 32, x 2.5 to 61.5 of 64) and gum fills the
     /// rest. The camera came 40% nearer (2026-12-17), so it follows further south and sideways than
     /// before: at the south limit the ship stays above the thumb controls, at the sides on screen.
-    public static let stageFollowNorthMargin: Double = 13.0
-    public static let stageFollowSouthMargin: Double = 9.0
-    public static let stageFollowSideMargin: Double = 4.0
+    /// 20% nearer again (2026-12-18), the margins shrank with it.
+    public static let stageFollowNorthMargin: Double = 10.4
+    public static let stageFollowSouthMargin: Double = 7.2
+    public static let stageFollowSideMargin: Double = 3.2
     /// Sideways the screen is wider, so the camera stops further from the sides; and it looks a little
     /// further ahead (north), so the city's skyline clears the top bar (2026-12-17).
-    public static let stageFollowSideMarginLandscape: Double = 9.0
+    public static let stageFollowSideMarginLandscape: Double = 7.2
     public static let stageLookAheadLandscape: Double = -3.0
 
     // MARK: The score screen: circles the city stage
@@ -363,14 +365,20 @@ public enum BrushCamera {
     }
 
     /// A city stage, upright or sideways: south of the ship, looking down and a little ahead of it.
-    /// The player's zoom choices for a city stage: 1x is the camera above; 2x comes twice as near, so
-    /// the ship looks twice as big (owner, 2026-12-17; 3x was tried and was too close).
+    /// The player's zoom choices for a city stage, as the button shows them: 1x is the camera above; 2x
+    /// is the close-up (owner, 2026-12-17; 3x was tried and was too close).
     public static let stageZoomLevels: [Double] = [1, 2]
+    /// How much nearer the camera comes for a zoom choice: 2x comes 1.6 times as near. With 1x itself
+    /// 20% nearer (2026-12-18), the close-up keeps 2x's old distance (7.0) and margins, now seen from
+    /// 35 degrees rather than 40; any nearer was too close.
+    public static func stageZoomNearness(_ zoom: Double) -> Double {
+        1 + (max(1, zoom) - 1) * 0.6
+    }
 
     public static func stageCamera(probeX: Double, probeZ: Double, portrait: Bool, stageWidth: Double = 64.0, stageDepth: Double = 32.0, zoom: Double = 1) -> CameraPose {
         // What the camera follows is clamped (see `stageFollowNorthMargin`), so it never shows past the
         // world's edge; zoomed in, it sees less, so it follows the ship that much nearer the edges.
-        let z1 = max(1, zoom)
+        let z1 = stageZoomNearness(zoom)
         let side = (portrait ? stageFollowSideMargin : stageFollowSideMarginLandscape) / z1
         let north = stageFollowNorthMargin / z1, south = stageFollowSouthMargin / z1
         let x = clamp(probeX, side, max(side, stageWidth - side))

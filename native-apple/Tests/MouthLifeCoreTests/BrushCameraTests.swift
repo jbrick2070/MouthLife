@@ -455,26 +455,40 @@ final class BrushCameraTests: XCTestCase {
 
     func testStageAndScoreScreen() {
         let upright = BrushCamera.stageCamera(probeX: 10, probeZ: 16, portrait: true)
-        assertVec(upright.pos, SIMD3(10, 9.61, 25.73))
+        assertVec(upright.pos, SIMD3(10, 7.03, 24.18))
         assertVec(upright.look, SIMD3(10, 0.6, 15))
-        // upright, the camera stops 13 from the north edge, 9 from the south edge and 4 from the sides
-        assertVec(BrushCamera.stageCamera(probeX: 10, probeZ: 5.65, portrait: true).look, SIMD3(10, 0.6, 12))
-        assertVec(BrushCamera.stageCamera(probeX: 10, probeZ: 26.35, portrait: true).look, SIMD3(10, 0.6, 22))
-        assertVec(BrushCamera.stageCamera(probeX: 3.65, probeZ: 16, portrait: true).pos, SIMD3(4, 9.61, 25.73))
-        assertVec(BrushCamera.stageCamera(probeX: 60.35, probeZ: 16, portrait: true).pos, SIMD3(60, 9.61, 25.73))
-        assertVec(BrushCamera.stageCamera(probeX: 30, probeZ: 16, portrait: true, stageWidth: 32, stageDepth: 32).pos, SIMD3(28, 9.61, 25.73))
-        // sideways it stops 9 from the sides and the same distances north and south, looking 3 ahead
-        assertVec(BrushCamera.stageCamera(probeX: 3.65, probeZ: 16, portrait: false).look, SIMD3(9, 0.6, 13))
-        assertVec(BrushCamera.stageCamera(probeX: 10, probeZ: 2, portrait: false).look, SIMD3(10, 0.6, 10))
-        // zoomed in twice, the camera is half as far, looks half as far ahead, and follows the ship twice as near the edges
+        // upright: 35 degrees down, 11.2 from the look point
+        func away(_ p: CameraPose) -> (Double, Double) { (p.pos.y - p.look.y, p.pos.z - p.look.z) }
+        let (uy, uz) = away(upright)
+        XCTAssertEqual(hypot(uy, uz), 11.2, accuracy: 0.01)
+        XCTAssertEqual(atan2(uy, uz) * 180 / .pi, 35, accuracy: 0.05)
+        // upright, the camera stops 10.4 from the north edge, 7.2 from the south edge and 3.2 from the sides
+        assertVec(BrushCamera.stageCamera(probeX: 10, probeZ: 5.65, portrait: true).look, SIMD3(10, 0.6, 9.4))
+        assertVec(BrushCamera.stageCamera(probeX: 10, probeZ: 26.35, portrait: true).look, SIMD3(10, 0.6, 23.8))
+        assertVec(BrushCamera.stageCamera(probeX: 2.65, probeZ: 16, portrait: true).pos, SIMD3(3.2, 7.03, 24.18))
+        assertVec(BrushCamera.stageCamera(probeX: 61.35, probeZ: 16, portrait: true).pos, SIMD3(60.8, 7.03, 24.18))
+        assertVec(BrushCamera.stageCamera(probeX: 30, probeZ: 16, portrait: true, stageWidth: 32, stageDepth: 32).pos, SIMD3(28.8, 7.03, 24.18))
+        // sideways it stops 7.2 from the sides and the same distances north and south, looking 3 ahead
+        assertVec(BrushCamera.stageCamera(probeX: 3.65, probeZ: 16, portrait: false).look, SIMD3(7.2, 0.6, 13))
+        assertVec(BrushCamera.stageCamera(probeX: 10, probeZ: 2, portrait: false).look, SIMD3(10, 0.6, 7.4))
+        // the 2x choice comes 1.6 times as near: as near as 2x was before 1x came 20% nearer
+        XCTAssertEqual(BrushCamera.stageZoomNearness(1), 1)
+        XCTAssertEqual(BrushCamera.stageZoomNearness(2), 1.6, accuracy: 1e-12)
+        XCTAssertEqual(BrushCamera.stageZoomNearness(0.5), 1)
         let near = BrushCamera.stageCamera(probeX: 10, probeZ: 16, portrait: true, zoom: 2)
-        assertVec(near.look, SIMD3(10, 0.6, 15.5))
-        assertVec(near.pos, SIMD3(10, 0.6 + (9.61 - 0.6) / 2, 15.5 + (9.73 + 1) / 2))
-        assertVec(BrushCamera.stageCamera(probeX: 10, probeZ: 30, portrait: true, zoom: 2).look, SIMD3(10, 0.6, 27))
-        assertVec(BrushCamera.stageCamera(probeX: 1, probeZ: 16, portrait: true, zoom: 2).look, SIMD3(2, 0.6, 15.5))
+        assertVec(near.look, SIMD3(10, 0.6, 16 - 1 / 1.6))
+        assertVec(near.pos, SIMD3(10, 0.6 + (7.03 - 0.6) / 1.6, 16 - 1 / 1.6 + (8.18 + 1) / 1.6))
+        let (ny, nz) = away(near)
+        XCTAssertEqual(hypot(ny, nz), 7.0, accuracy: 0.05)
+        assertVec(BrushCamera.stageCamera(probeX: 10, probeZ: 30, portrait: true, zoom: 2).look, SIMD3(10, 0.6, 32 - 7.2 / 1.6 - 1 / 1.6))
+        assertVec(BrushCamera.stageCamera(probeX: 1, probeZ: 16, portrait: true, zoom: 2).look, SIMD3(2, 0.6, 16 - 1 / 1.6))
         let sideways = BrushCamera.stageCamera(probeX: 10, probeZ: 16, portrait: false)
-        assertVec(sideways.pos, SIMD3(10, 9.02, 25.04))
+        assertVec(sideways.pos, SIMD3(10, 6.12, 23.38))
         assertVec(sideways.look, SIMD3(10, 0.6, 13))
+        // sideways: 28 degrees down, 11.75 from the look point
+        let (sy, sz) = away(sideways)
+        XCTAssertEqual(hypot(sy, sz), 11.75, accuracy: 0.01)
+        XCTAssertEqual(atan2(sy, sz) * 180 / .pi, 28, accuracy: 0.05)
 
         // the score screen circles the stage
         let report = BrushCamera.reportCamera(stageWidth: 64, stageDepth: 32, clockSec: 0, reducedMotion: false)

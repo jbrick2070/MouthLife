@@ -10,13 +10,24 @@ enum HydraModel {
     /// launch arguments, since the stage's ship is built before the coordinator reads its switches.
     static let testUseOld = AppDiagnostics.isTestBuild && ProcessInfo.processInfo.arguments.contains("--hydra=old")
 
-    /// A cool rim light so the dark hull stands out on yellow plaque and on white enamel alike.
+    /// A rim light so the dark hull stands out on yellow plaque and on white enamel alike: cool cyan,
+    /// or warm amber-white on Orbit Aurora's mint floor, where cyan on cyan blends in (`hydraRimTint`).
+    /// The purple rinse tank glows a little of its own colour, so it reads at 1x (Fable, 2026-12-18).
     private static let rimModifier = """
+    #pragma arguments
+    float3 hydraRimTint;
+    #pragma body
     // Lifts the deep body blue a little (darks more than lights), so its panel detail reads on the stage.
     _surface.diffuse.rgb = pow(max(_surface.diffuse.rgb, float3(0.0)), float3(0.82));
     float hydraRim = pow(1.0 - saturate(dot(_surface.normal, _surface.view)), 2.6);
-    _surface.emission.rgb += float3(0.30, 0.82, 1.0) * hydraRim * 0.75;
+    _surface.emission.rgb += hydraRimTint * hydraRim * 0.75;
+    float3 paint = _surface.diffuse.rgb;
+    float hydraTank = saturate((min(paint.r, paint.b) - paint.g) * 3.0);
+    _surface.emission.rgb += paint * hydraTank * 0.45;
     """
+
+    static let coolRim = SIMD3<Float>(0.30, 0.82, 1.0)
+    static let warmRim = SIMD3<Float>(1.0, 0.80, 0.52)
 
     /// Where the model sits in the ship's own space (+X forward, +Y up): the old ship's footprint.
     static let length: Float = 2.15
@@ -72,6 +83,21 @@ enum HydraModel {
         material.clearCoat.contents = NSNumber(value: 0.85)
         material.clearCoatRoughness.contents = NSNumber(value: 0.06)
         material.shaderModifiers = [.surface: rimModifier]
+        material.setValue(NSValue(scnVector3: SCNVector3(coolRim.x, coolRim.y, coolRim.z)), forKey: "hydraRimTint")
+    }
+
+    /// The stage's look on this ship: Orbit Aurora gets the warm rim and a darker shadow (Fable,
+    /// 2026-12-18); every other stage the cool rim. Each dressed ship has its own materials, so the
+    /// stage's choice never reaches the ending's ship.
+    static func setStageLook(aurora: Bool, on rig: HydraProbeRig) {
+        let tint = aurora ? warmRim : coolRim
+        let value = NSValue(scnVector3: SCNVector3(tint.x, tint.y, tint.z))
+        rig.hullNode.childNode(withName: "hydra_model", recursively: false)?.enumerateHierarchy { node, _ in
+            for material in node.geometry?.materials ?? [] { material.setValue(value, forKey: "hydraRimTint") }
+        }
+        if let shadow = rig.hullNode.childNode(withName: groundShadowName, recursively: false) {
+            shadow.geometry?.firstMaterial?.diffuse.contents = aurora ? darkShadowPicture : shadowPicture
+        }
     }
 
     /// Puts the model on `rig` in place of the built-up shapes; leaves the rig as it was if the file is missing.
@@ -81,7 +107,18 @@ enum HydraModel {
         for part in [rig.outerEmitterRingNode, rig.innerEmitterRingNode, rig.bristleGroupNode] {
             part.enumerateHierarchy { node, _ in node.geometry = nil }
         }
-        model.enumerateHierarchy { node, _ in if node.geometry != nil { node.renderingOrder = 41 } }
+        model.enumerateHierarchy { node, _ in
+            guard let geometry = node.geometry?.copy() as? SCNGeometry else { return }
+            // its own materials (the clone shares the template's), so one ship's stage look stays its own
+            geometry.materials = geometry.materials.map { original in
+                let material = original.copy() as? SCNMaterial ?? original
+                // set again: a copy may not carry the shader's argument over
+                material.setValue(NSValue(scnVector3: SCNVector3(coolRim.x, coolRim.y, coolRim.z)), forKey: "hydraRimTint")
+                return material
+            }
+            node.geometry = geometry
+            node.renderingOrder = 41
+        }
         rig.hullNode.addChildNode(model)
         rig.hullNode.addChildNode(groundShadow())
     }
@@ -110,7 +147,11 @@ enum HydraModel {
         return node
     }
 
-    private static let shadowPicture: CGImage? = {
+    private static let shadowPicture = shadowPicture(middle: (0.26, 0.28, 0.40))
+    /// A little darker, for Orbit Aurora's pale mint floor.
+    private static let darkShadowPicture = shadowPicture(middle: (0.17, 0.19, 0.29))
+
+    private static func shadowPicture(middle tone: (Double, Double, Double)) -> CGImage? {
         let side = 128
         guard let context = CGContext(
             data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
@@ -119,11 +160,11 @@ enum HydraModel {
         // Multiplied over the tooth: white leaves it as it is, the blue-grey middle darkens it.
         context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: side, height: side))
-        let colours = [CGColor(srgbRed: 0.26, green: 0.28, blue: 0.40, alpha: 1),
+        let colours = [CGColor(srgbRed: tone.0, green: tone.1, blue: tone.2, alpha: 1),
                        CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)] as CFArray
         guard let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colours, locations: [0, 1]) else { return nil }
         let middle = CGPoint(x: side / 2, y: side / 2)
         context.drawRadialGradient(gradient, startCenter: middle, startRadius: 0, endCenter: middle, endRadius: CGFloat(side) / 2, options: [])
         return context.makeImage()
-    }()
+    }
 }
