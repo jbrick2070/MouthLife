@@ -2719,17 +2719,18 @@ async function cabHillChecks(page, label) {
   await pickCity(page, 'world_5');
   await until(async () => (await cabState(page)).view === 'cab' && (await q2(page, () => window.__MOUTHLIFE_QUEST__.cityId)) === 'world_5', 5000);
   await xrFrames(page, 6);
-  await seatAt(page, 58, 10, Math.PI / 2);
+  await waitFor(page, () => window.__MOUTHLIFE_QUEST__.prewarmState.state === 'done', null, `${label}: Aurora prewarm done`, 20000);
+  await seatAt(page, 58, 5.5, Math.PI / 2);
   await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
   await padButton(page, 'left', 'squeeze', 1);
   await padStick(page, 'left', 0, -1);
-  const crossed = await until(async () => (await sim(page)).probe.z >= 19, 15000);
+  const crossed = await until(async () => (await sim(page)).probe.z >= 25.5, 15000);
   await padStick(page, 'left', 0, 0);
   await padButton(page, 'left', 'squeeze', 0);
   await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
   // The clearance from the eyes as each XR frame drew them (the midpoint of both eye cameras), over the
   // terrain under that midpoint.
-  const onHill = (await cabState(page)).cab.drawnEyes.filter((e) => Math.abs(e.x - 58) < 0.5 && e.z >= 10);
+  const onHill = (await cabState(page)).cab.drawnEyes.filter((e) => Math.abs(e.x - 58) < 0.5 && e.z >= 5.5);
   const minClear = Math.min(...onHill.map((e) => e.clearM));
   const top = Math.max(...onHill.map((e) => e.terrainY));
   check(`${label}: Aurora's hill at Full: up and over, the drawn eyes never under 0.8 m over the terrain below them`, crossed && onHill.length > 20 && top > 2.5 && minClear >= 0.8 - 1e-6, `${onHill.length} drawn frames from z ${onHill[0]?.z.toFixed(2)} to ${onHill.at(-1)?.z.toFixed(2)}, terrain top ${top.toFixed(2)}, least clearance ${minClear.toFixed(3)} m`);
