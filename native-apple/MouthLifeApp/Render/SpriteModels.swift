@@ -24,6 +24,9 @@ enum SpriteModels {
 
     /// The rolling germ's wheel radius, about the old bead chain's height.
     static let germRadius: Float = 0.55
+    /// How far the drawn wheel's centre keeps from a tooth wall: its radius, plus the few percent the
+    /// teeth are drawn fuller than their walls.
+    static let germClearance: Double = 0.62
     /// The node a germ spins on; its axle is local z, so it rolls along local x.
     static let germRollName = "germ_roll"
 

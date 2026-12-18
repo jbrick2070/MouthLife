@@ -1347,7 +1347,10 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         let interpY = prevProbeY + (currProbeY - prevProbeY) * alpha
         let interpFacing = interpolateAngle(from: prevProbeFacing, to: currProbeFacing, t: alpha)
 
-        probeRig.rootNode.simdPosition = SIMD3<Float>(Float(interpX), Float(interpY + 0.52), Float(interpZ))
+        // The ship's model rides over the bumps under its whole hull, not just the point under its middle
+        // (owner, 2026-12-18): look only, the play keeps the point.
+        let hullGround = groundUnder(cartridge: cart, x: interpX, z: interpZ, radius: GameConfig.probeRadius)
+        probeRig.rootNode.simdPosition = SIMD3<Float>(Float(interpX), Float(max(interpY, hullGround) + 0.52), Float(interpZ))
         probeRig.rootNode.simdEulerAngles = SIMD3<Float>(0, Float(-interpFacing), 0)
 
         let snap = cachedArcadeSnapshot ?? session.makeSnapshot()
@@ -1491,7 +1494,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
 
         if let zipHint = snap.nearestZipMouth, zipHint.distToEntry <= GameConfig.zipPromptRadius {
             if stage.zipReticleNode.isHidden { stage.zipReticleNode.isHidden = false }
-            let y = Float(sampleTerrainHeight(cartridge: cart, x: zipHint.entry.x, z: zipHint.entry.z) + 0.35)
+            let y = Float(groundUnder(cartridge: cart, x: zipHint.entry.x, z: zipHint.entry.z, radius: 0.6) + 0.35)
             stage.zipReticleNode.simdPosition = SIMD3<Float>(Float(zipHint.entry.x), y, Float(zipHint.entry.z))
             // The chevrons point through the gap (as on the web), whichever way the gap runs.
             let ex = zipHint.exit.x - zipHint.entry.x
@@ -1518,9 +1521,22 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 node = created
             }
             let prev = prevMutansPos[m.id] ?? m.pos
-            let mx = prev.x + (m.pos.x - prev.x) * alpha
-            let mz = prev.z + (m.pos.z - prev.z) * alpha
-            let groundY = sampleTerrainHeight(cartridge: cart, x: mx, z: mz)
+            var mx = prev.x + (m.pos.x - prev.x) * alpha
+            var mz = prev.z + (m.pos.z - prev.z) * alpha
+            if node.childNode(withName: SpriteModels.germRollName, recursively: false) != nil {
+                // The play bounces a germ off the teeth at 0.45; the wheel is drawn wider and the teeth a
+                // little fuller than their walls, so the drawn wheel keeps clear of them (look only).
+                let clear = resolveCircleCollisions(
+                    pos: Vec2(x: mx, z: mz),
+                    radius: SpriteModels.germClearance,
+                    worldWidth: cart.worldWidth,
+                    worldDepth: cart.worldDepth,
+                    walls: activeSession?.allCollisionWalls ?? cart.wallBoxes
+                )
+                mx = clear.x; mz = clear.z
+            }
+            // The wheel rides over the bumps under it (owner, 2026-12-18), not through their uphill side.
+            let groundY = groundUnder(cartridge: cart, x: mx, z: mz, radius: Double(SpriteModels.germRadius))
             if let roll = node.childNode(withName: SpriteModels.germRollName, recursively: false) {
                 // The germ is a wheel (owner, 2026-12-17): it rolls along the ground instead of hopping,
                 // turning as far as it travels, with a face side always toward the camera.
@@ -1573,7 +1589,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 acidPoolNodes[p.id] = created
                 node = created
             }
-            let py = sampleTerrainHeight(cartridge: cart, x: p.pos.x, z: p.pos.z) + 0.06
+            let py = groundUnder(cartridge: cart, x: p.pos.x, z: p.pos.z, radius: p.radius) + 0.06
             node.simdPosition = SIMD3<Float>(Float(p.pos.x), Float(py), Float(p.pos.z))
             node.opacity = CGFloat(min(0.82, p.remainingSec / 1.5))
         }
