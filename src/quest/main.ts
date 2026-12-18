@@ -44,7 +44,7 @@ import { headRightInCartridge, worldRightOf } from './input/aim';
 import { KeyboardControls } from './input/keyboard';
 import { CAB_SPEED_MPS, driveMagnitude, type SpeedTier } from './input/mapping';
 import { buttonDown, XR_BUTTON, type HeldControl, type View } from './input/QuestInput';
-import { InputRouter, type RoutedInput, type UiRay } from './input/router';
+import { aimOnBoardFromRay, InputRouter, selectCardRay, writeWorldOrigin, type RoutedInput, type UiRay } from './input/router';
 import { buildMadeWorld, TABLE } from './madeWorld';
 import { DashPanel } from './panel/DashPanel';
 import { glyphMetrics, type GlyphMetrics } from './panel/dashGlyphs';
@@ -2108,18 +2108,7 @@ function clearControllers(viewer: ViewerSample | null): Controllers {
   return controllersScratch;
 }
 
-/** Picks the UI ray for card pointing: leading hand first; falls back to another hitting hand when the leading hand is idle and off-card. */
-function selectCardRay(rays: readonly UiRay[]): UiRay | null {
-  const n = rays.length;
-  if (n === 0) return null;
-  const lead = rays[0];
-  if (n === 1 || lead.selecting || !overlay.isOpen) return lead;
-  if (overlayCard.hitTest(lead) !== null) return lead;
-  for (let i = 1; i < n; i++) {
-    if (overlayCard.hitTest(rays[i]) !== null) return rays[i];
-  }
-  return lead;
-}
+const hitsOverlayCard = (ray: UiRay): boolean => overlayCard.hitTest(ray) !== null;
 
 /** Routes XR input sources into virtual drive/tool pads, UI rays, grips, and tool-hand board aim (a session only, after rig calibration). */
 function readControllers(frame: XRFrame | null, space: XRReferenceSpace | null, city: MountedCity, viewer: ViewerSample | null): Controllers {
@@ -2130,13 +2119,7 @@ function readControllers(frame: XRFrame | null, space: XRReferenceSpace | null, 
   controllersScratch.viewer = viewer ? viewer.calib : null;
   if (viewer) {
     const vm = viewer.pose.transform.matrix;
-    const px = vm[12];
-    const py = vm[13];
-    const pz = vm[14];
-    headCartridgeScratch.x = rigWorld[0] * px + rigWorld[4] * py + rigWorld[8] * pz + rigWorld[12];
-    headCartridgeScratch.y = rigWorld[1] * px + rigWorld[5] * py + rigWorld[9] * pz + rigWorld[13];
-    headCartridgeScratch.z = rigWorld[2] * px + rigWorld[6] * py + rigWorld[10] * pz + rigWorld[14];
-    controllersScratch.head = headCartridgeScratch;
+    controllersScratch.head = writeWorldOrigin(rigWorld, vm, headCartridgeScratch);
     controllersScratch.headRight = headRightInCartridge(rigWorld, vm, headRightScratch);
   } else {
     controllersScratch.head = null;
@@ -2145,20 +2128,8 @@ function readControllers(frame: XRFrame | null, space: XRReferenceSpace | null, 
   controllersScratch.routed = inputRouter.sample(session.inputSources, frame, space, rigWorld);
   const toolRay = inputRouter.toolRay;
   controllersScratch.toolRay = toolRay;
-  controllersScratch.aim = null;
-  if (toolRay && Math.abs(toolRay.direction.y) >= 1e-9) {
-    const tHit = (city.session.probeY - toolRay.origin.y) / toolRay.direction.y;
-    if (tHit > 0) {
-      const hx = toolRay.origin.x + toolRay.direction.x * tHit;
-      const hz = toolRay.origin.z + toolRay.direction.z * tHit;
-      const c = city.cartridge;
-      if (hx >= 0 && hz >= 0 && hx <= c.worldWidth && hz <= c.worldDepth) {
-        boardAimScratch.x = hx;
-        boardAimScratch.z = hz;
-        controllersScratch.aim = boardAimScratch;
-      }
-    }
-  }
+  const c = city.cartridge;
+  controllersScratch.aim = aimOnBoardFromRay(toolRay, city.session.probeY, c.worldWidth, c.worldDepth, boardAimScratch);
   return controllersScratch;
 }
 
@@ -2527,7 +2498,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       }
     }
 
-    const cardRay = selectCardRay(routed.rays);
+    const cardRay = selectCardRay(routed.rays, overlay.isOpen, hitsOverlayCard);
     overlayStepLevelsScratch.a = buttonDown(routed.tool, XR_BUTTON.primary);
     overlayStepLevelsScratch.b = buttonDown(routed.tool, XR_BUTTON.secondary);
     overlayStepLevelsScratch.x = buttonDown(routed.drive, XR_BUTTON.primary);

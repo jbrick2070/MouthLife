@@ -6,7 +6,8 @@
 import type { HapticPadLike } from '../haptics';
 import type { Vec3 } from '../rig';
 import { isUsableController, type InputSourceLike } from '../xrSupport';
-import type { Mat4 } from './aim';
+import type { Mat4, Ray } from './aim';
+import type { Vec2 } from './mapping';
 import { buttonDown, XR_BUTTON, type PadButtonLike, type PadLike } from './QuestInput';
 
 export type RayHand = 'left' | 'right' | 'none';
@@ -115,13 +116,56 @@ export function classifyInputSource(source: RouterInputSourceLike): ClassifiedSo
   return 'ignored';
 }
 
-function writeWorldOrigin(rigWorld: Mat4, pose: Mat4, out: Vec3): void {
+export function writeWorldOrigin(rigWorld: Mat4, pose: Mat4, out: Vec3): Vec3 {
   const px = pose[12];
   const py = pose[13];
   const pz = pose[14];
   out.x = rigWorld[0] * px + rigWorld[4] * py + rigWorld[8] * pz + rigWorld[12];
   out.y = rigWorld[1] * px + rigWorld[5] * py + rigWorld[9] * pz + rigWorld[13];
   out.z = rigWorld[2] * px + rigWorld[6] * py + rigWorld[10] * pz + rigWorld[14];
+  return out;
+}
+
+/** Computes board-plane intersection from an already-transformed world/cartridge ray into `out` (matches `aimOnBoard`). */
+export function aimOnBoardFromRay(
+  ray: Ray | null,
+  planeY: number,
+  worldWidth: number,
+  worldDepth: number,
+  out: Vec2,
+): Vec2 | null {
+  if (!ray) return null;
+  const dy = ray.direction.y;
+  if (Math.abs(dy) < 1e-9) return null;
+  const t = (planeY - ray.origin.y) / dy;
+  if (!(t > 0)) return null;
+  const hx = ray.origin.x + ray.direction.x * t;
+  const hz = ray.origin.z + ray.direction.z * t;
+  if (hx < 0 || hz < 0 || hx > worldWidth || hz > worldDepth) return null;
+  out.x = hx;
+  out.z = hz;
+  return out;
+}
+
+/**
+ * Picks the UI ray for card pointing: leading hand (`rays[0]`) first; when `cardOpen` is true and the
+ * leading hand is neither pulling its trigger nor hitting the card, falls back to another hitting ray
+ * so either hand can hover before pulling its trigger.
+ */
+export function selectCardRay(
+  rays: readonly UiRay[],
+  cardOpen: boolean,
+  hitsCard: (ray: UiRay) => boolean,
+): UiRay | null {
+  const n = rays.length;
+  if (n === 0) return null;
+  const lead = rays[0];
+  if (n === 1 || lead.selecting || !cardOpen) return lead;
+  if (hitsCard(lead)) return lead;
+  for (let i = 1; i < n; i++) {
+    if (hitsCard(rays[i])) return rays[i];
+  }
+  return lead;
 }
 
 function writeWorldAxis(rigWorld: Mat4, dx: number, dy: number, dz: number, out: Vec3): void {
@@ -191,6 +235,16 @@ export class InputRouter {
   private frameSeq = 0;
   private leadHand: 'left' | 'right' = 'right';
   private currentToolRay: UiRay | null = null;
+  private lastRisingEdge = false;
+
+  // Per-sample scratch slots reset inside sample() so indexed and iterable paths allocate zero closures/tuples.
+  private candLeft: RouterInputSourceLike | null = null;
+  private candLeftPose: ArrayLike<number> | null = null;
+  private candRight: RouterInputSourceLike | null = null;
+  private candRightPose: ArrayLike<number> | null = null;
+  private seenController = false;
+  private seenHand = false;
+  private seenTransient = false;
 
   /** Which hand currently leads UI pointing (the last hand to pull its trigger; right by default). */
   get leadingHand(): 'left' | 'right' {
@@ -227,7 +281,7 @@ export class InputRouter {
     hand: 'left' | 'right',
     selecting: boolean,
     frameSeq: number,
-  ): { rec: SourceRecord; risingEdge: boolean } {
+  ): SourceRecord {
     let rec = this.records.get(source as object);
     if (!rec) {
       rec = {
@@ -237,20 +291,75 @@ export class InputRouter {
         lastSeenFrame: frameSeq,
       };
       this.records.set(source as object, rec);
-      // A brand-new source seen with trigger pulled counts as pulling its trigger; at rest does not.
-      return { rec, risingEdge: selecting };
+      this.lastRisingEdge = selecting;
+      return rec;
     }
     const changedHand = rec.lastHand !== hand;
     rec.lastHand = hand;
     rec.lastSeenFrame = frameSeq;
     if (changedHand) {
-      // If a source switched handedness mid-hold, adopt its current trigger state without a false edge.
       rec.prevSelecting = selecting;
-      return { rec, risingEdge: false };
+      this.lastRisingEdge = false;
+      return rec;
     }
-    const risingEdge = selecting && !rec.prevSelecting;
+    this.lastRisingEdge = selecting && !rec.prevSelecting;
     rec.prevSelecting = selecting;
-    return { rec, risingEdge };
+    return rec;
+  }
+
+  private emitRaySlot(
+    hand: 'left' | 'right',
+    rec: SourceRecord | null,
+    pose: ArrayLike<number> | null,
+    rigWorld: Mat4,
+    selecting: boolean,
+  ): UiRay | null {
+    const poolIdx = this.activeRays.length;
+    if (!rec || !pose || poolIdx >= MAX_UI_RAYS) return null;
+    const slot = this.rayPool[poolIdx];
+    slot.id = rec.id;
+    slot.hand = hand;
+    writeWorldOrigin(rigWorld, pose, slot.origin);
+    writeWorldAxis(rigWorld, -pose[8], -pose[9], -pose[10], slot.direction);
+    slot.selecting = selecting;
+    this.activeRays.push(slot);
+    return slot;
+  }
+
+  private considerSource(
+    source: RouterInputSourceLike | undefined | null,
+    frame: RouterFrameLike | null,
+    space: unknown,
+  ): void {
+    if (!source) return;
+    const kind = classifyInputSource(source);
+    if (kind === 'transient-pointer') {
+      this.seenTransient = true;
+      return;
+    }
+    if (kind === 'hand') {
+      this.seenHand = true;
+      return;
+    }
+    if (kind !== 'controller') return;
+
+    this.seenController = true;
+    const rayPose =
+      frame && space && source.targetRaySpace
+        ? frame.getPose(source.targetRaySpace, space)?.transform.matrix ?? null
+        : null;
+
+    if (source.handedness === 'left') {
+      if (this.candLeft === null || (this.candLeftPose === null && rayPose !== null)) {
+        this.candLeft = source;
+        this.candLeftPose = rayPose;
+      }
+    } else if (source.handedness === 'right') {
+      if (this.candRight === null || (this.candRightPose === null && rayPose !== null)) {
+        this.candRight = source;
+        this.candRightPose = rayPose;
+      }
+    }
   }
 
   /**
@@ -267,54 +376,43 @@ export class InputRouter {
     if (!sources) return this.out;
     const seq = ++this.frameSeq;
 
-    let leftSource: RouterInputSourceLike | null = null;
-    let leftRayPose: ArrayLike<number> | null = null;
-    let rightSource: RouterInputSourceLike | null = null;
-    let rightRayPose: ArrayLike<number> | null = null;
+    this.candLeft = null;
+    this.candLeftPose = null;
+    this.candRight = null;
+    this.candRightPose = null;
+    this.seenController = false;
+    this.seenHand = false;
+    this.seenTransient = false;
 
-    let hasController = false;
-    let hasHand = false;
-    let hasTransient = false;
-
-    for (const source of sources) {
-      if (!source) continue;
-      const kind = classifyInputSource(source);
-      if (kind === 'transient-pointer') {
-        hasTransient = true;
-        continue;
+    // Index XRInputSourceArray directly by length to avoid allocating an iterator per frame;
+    // fall back to Iterable protocol for custom non-indexed iterables in tests.
+    const arrayLike = sources as unknown as { readonly length?: number; readonly [i: number]: RouterInputSourceLike };
+    if (typeof arrayLike.length === 'number') {
+      const len = arrayLike.length;
+      for (let i = 0; i < len; i++) {
+        this.considerSource(arrayLike[i], frame, space);
       }
-      if (kind === 'hand') {
-        hasHand = true;
-        continue;
-      }
-      if (kind !== 'controller') continue;
-
-      hasController = true;
-      const rayPose =
-        frame && space && source.targetRaySpace
-          ? frame.getPose(source.targetRaySpace, space)?.transform.matrix ?? null
-          : null;
-
-      if (source.handedness === 'left') {
-        // Two sources for one hand: keep the first usable source unless it lacks a pose and a sibling has one.
-        if (leftSource === null || (leftRayPose === null && rayPose !== null)) {
-          leftSource = source;
-          leftRayPose = rayPose;
-        }
-      } else if (source.handedness === 'right') {
-        if (rightSource === null || (rightRayPose === null && rayPose !== null)) {
-          rightSource = source;
-          rightRayPose = rayPose;
-        }
+    } else {
+      for (const source of sources) {
+        this.considerSource(source, frame, space);
       }
     }
 
-    if (hasController) this.out.modality = 'controllers';
-    else if (hasHand) this.out.modality = 'hands';
-    else if (hasTransient) this.out.modality = 'gaze';
+    if (this.seenController) this.out.modality = 'controllers';
+    else if (this.seenHand) this.out.modality = 'hands';
+    else if (this.seenTransient) this.out.modality = 'gaze';
     else this.out.modality = 'none';
 
-    if (!hasController) return this.out;
+    const leftSource = this.candLeft as RouterInputSourceLike | null;
+    const leftRayPose = this.candLeftPose as ArrayLike<number> | null;
+    const rightSource = this.candRight as RouterInputSourceLike | null;
+    const rightRayPose = this.candRightPose as ArrayLike<number> | null;
+    this.candLeft = null;
+    this.candLeftPose = null;
+    this.candRight = null;
+    this.candRightPose = null;
+
+    if (!this.seenController) return this.out;
 
     let leftSelecting = false;
     let rightSelecting = false;
@@ -328,9 +426,8 @@ export class InputRouter {
       this.out.drive = this.drivePad;
       this.out.hapticDrive = leftSource.gamepad;
       leftSelecting = buttonDown(this.drivePad, XR_BUTTON.trigger);
-      const res = this.getOrUpdateRecord(leftSource, 'left', leftSelecting, seq);
-      leftRec = res.rec;
-      leftEdge = res.risingEdge;
+      leftRec = this.getOrUpdateRecord(leftSource, 'left', leftSelecting, seq);
+      leftEdge = this.lastRisingEdge;
 
       const gripPose =
         frame && space && leftSource.gripSpace
@@ -347,9 +444,8 @@ export class InputRouter {
       this.out.tool = this.toolPad;
       this.out.hapticTool = rightSource.gamepad;
       rightSelecting = buttonDown(this.toolPad, XR_BUTTON.trigger);
-      const res = this.getOrUpdateRecord(rightSource, 'right', rightSelecting, seq);
-      rightRec = res.rec;
-      rightEdge = res.risingEdge;
+      rightRec = this.getOrUpdateRecord(rightSource, 'right', rightSelecting, seq);
+      rightEdge = this.lastRisingEdge;
 
       const gripPose =
         frame && space && rightSource.gripSpace
@@ -365,31 +461,12 @@ export class InputRouter {
     if (rightEdge) this.leadHand = 'right';
     else if (leftEdge) this.leadHand = 'left';
 
-    let poolIdx = 0;
-    const emitRay = (
-      hand: 'left' | 'right',
-      rec: SourceRecord | null,
-      pose: ArrayLike<number> | null,
-      selecting: boolean,
-    ): UiRay | null => {
-      if (!rec || !pose || poolIdx >= MAX_UI_RAYS) return null;
-      const slot = this.rayPool[poolIdx++];
-      slot.id = rec.id;
-      slot.hand = hand;
-      writeWorldOrigin(rigWorld, pose, slot.origin);
-      writeWorldAxis(rigWorld, -pose[8], -pose[9], -pose[10], slot.direction);
-      slot.selecting = selecting;
-      this.activeRays.push(slot);
-      return slot;
-    };
-
-    // Emit the leading hand's ray first (rays[0]) so UI consumers naturally prioritize the leading pointer.
     if (this.leadHand === 'left') {
-      emitRay('left', leftRec, leftRayPose, leftSelecting);
-      this.currentToolRay = emitRay('right', rightRec, rightRayPose, rightSelecting);
+      this.emitRaySlot('left', leftRec, leftRayPose, rigWorld, leftSelecting);
+      this.currentToolRay = this.emitRaySlot('right', rightRec, rightRayPose, rigWorld, rightSelecting);
     } else {
-      this.currentToolRay = emitRay('right', rightRec, rightRayPose, rightSelecting);
-      emitRay('left', leftRec, leftRayPose, leftSelecting);
+      this.currentToolRay = this.emitRaySlot('right', rightRec, rightRayPose, rigWorld, rightSelecting);
+      this.emitRaySlot('left', leftRec, leftRayPose, rigWorld, leftSelecting);
     }
 
     return this.out;

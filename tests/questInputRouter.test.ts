@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { QuestInput, XR_BUTTON } from '../src/quest/input/QuestInput';
+import { aimOnBoard, headInCartridge } from '../src/quest/input/aim';
 import {
+  aimOnBoardFromRay,
   classifyInputSource,
+  selectCardRay,
+  writeWorldOrigin,
   InputRouter,
   MAX_UI_RAYS,
   type RouterFrameLike,
@@ -500,5 +504,46 @@ describe('B2: InputRouter virtual pads, UI rays, trigger leadership, and edge ca
     const cmd = qi.command();
     expect(cmd.fireFlossRequested).toBe(true);
     expect(cmd.aimWorldPos).toEqual({ x: 10, z: 12 });
+  });
+
+  it('matches aimOnBoard and headInCartridge and selects leading vs fallback card ray cleanly', () => {
+    const router = new InputRouter();
+    const space = {};
+    const rRay = { tag: 'r-board' };
+    const rSrc: RouterInputSourceLike = {
+      handedness: 'right',
+      targetRaySpace: rRay,
+      gamepad: makeGamepad(),
+      profiles: ['oculus-touch-v3'],
+    };
+    // Downward-tilted ray that hits planeY = 1.5 inside 64x32 board.
+    const tilted = new Float32Array([
+      1, 0, 0, 0,
+      0, 0.8, -0.6, 0,
+      0, 0.6, 0.8, 0,
+      -8.5, 0.4, -16.0, 1,
+    ]);
+    router.sample([rSrc], makeFrame(new Map([[rRay, tilted]])), space, SCALED_RIG_MAT);
+    const outAim = { x: 0, z: 0 };
+    const gotAim = aimOnBoardFromRay(router.toolRay, 1.5, 64, 32, outAim);
+    const refAim = aimOnBoard(SCALED_RIG_MAT, tilted, 1.5, { width: 64, depth: 32 });
+    expect(gotAim).not.toBeNull();
+    expect(gotAim!.x).toBeCloseTo(refAim!.x, 5);
+    expect(gotAim!.z).toBeCloseTo(refAim!.z, 5);
+
+    const outHead = { x: 0, y: 0, z: 0 };
+    writeWorldOrigin(SCALED_RIG_MAT, tilted, outHead);
+    const refHead = headInCartridge(SCALED_RIG_MAT, tilted);
+    expect(outHead.x).toBeCloseTo(refHead.x, 5);
+    expect(outHead.y).toBeCloseTo(refHead.y, 5);
+    expect(outHead.z).toBeCloseTo(refHead.z, 5);
+
+    // selectCardRay: leading ray wins when hitting or selecting; idle off-card lead yields to hitting sibling; off-card trigger pull never clicks sibling.
+    const lead = { id: 1, hand: 'right' as const, origin: { x: 0, y: 0, z: 0 }, direction: { x: 0, y: 0, z: -1 }, selecting: false };
+    const other = { id: 2, hand: 'left' as const, origin: { x: 1, y: 0, z: 0 }, direction: { x: 0, y: 0, z: -1 }, selecting: false };
+    expect(selectCardRay([lead, other], true, (r) => r === other)).toBe(other);
+    expect(selectCardRay([lead, other], true, () => true)).toBe(lead);
+    lead.selecting = true;
+    expect(selectCardRay([lead, other], true, (r) => r === other)).toBe(lead);
   });
 });
