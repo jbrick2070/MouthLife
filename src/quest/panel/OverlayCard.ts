@@ -8,6 +8,7 @@ import type { AimRay } from '../cockpit/reticle';
 import type { TextSizePref } from '../comfortPrefs';
 import { vrTextKey } from '../i18n/vrText';
 import { drawCitiesCard } from './cards/citiesCard';
+import { drawPauseCard, type PauseButtonSpec } from './cards/pauseCard';
 import { drawSettingsCard } from './cards/settingsCard';
 import { drawVictoryCard } from './cards/victoryCard';
 import { placeFacingEye } from './DashPanel';
@@ -37,6 +38,17 @@ export interface ShowVictoryCardOptions {
   readonly view?: VictoryViewId;
   readonly moreOpen?: boolean;
   readonly litStars?: number;
+  readonly textSize?: TextSizePref;
+  readonly highContrast?: boolean;
+}
+
+export interface ShowPauseCardOptions {
+  readonly cityId: string;
+  readonly cityTitle: string;
+  readonly buttons: readonly PauseButtonSpec[];
+  readonly confirmRestart: boolean;
+  readonly selectedIndex: number;
+  readonly pointer: { u: number; v: number } | null;
   readonly textSize?: TextSizePref;
   readonly highContrast?: boolean;
 }
@@ -337,6 +349,26 @@ export class OverlayCard {
       textSize,
       highContrast,
       timerLine,
+    });
+    this.texture.needsUpdate = true;
+  }
+
+  showPause(opts: ShowPauseCardOptions): void {
+    this.mesh.visible = true;
+    this.updatePointerQuad(opts.pointer);
+    const textSize = opts.textSize ?? 1;
+    const highContrast = opts.highContrast ?? false;
+    const btnsKey = opts.buttons.map((b) => `${b.id}:${b.label}:${b.variant ?? ''}`).join('|');
+    const stateKey = `${vrTextKey()}:P:${opts.cityId}:${opts.cityTitle}:${opts.confirmRestart ? 1 : 0}:${textSize}:${highContrast ? 1 : 0}:${btnsKey}:${opts.selectedIndex}`;
+    if (!this.shouldRedraw(stateKey, stateKey)) return;
+    this.hitRects = drawPauseCard(this.g, {
+      cityId: opts.cityId,
+      cityTitle: opts.cityTitle,
+      buttons: opts.buttons,
+      confirmRestart: opts.confirmRestart,
+      selectedIndex: opts.selectedIndex,
+      textSize,
+      highContrast,
     });
     this.texture.needsUpdate = true;
   }

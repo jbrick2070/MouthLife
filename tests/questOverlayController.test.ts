@@ -6,7 +6,7 @@ import { DEFAULT_COMFORT_PREFS, type QuestComfortPrefs } from '../src/quest/comf
 import { computeCitiesHitRects } from '../src/quest/panel/cards/citiesCard';
 import { computeSettingsHitRects } from '../src/quest/panel/cards/settingsCard';
 import { computeVictoryHitRects } from '../src/quest/panel/cards/victoryCard';
-import type { OverlayHit, ShowVictoryCardOptions } from '../src/quest/panel/OverlayCard';
+import type { OverlayHit, ShowPauseCardOptions, ShowVictoryCardOptions } from '../src/quest/panel/OverlayCard';
 import {
   OverlayController,
   type OverlayCardPort,
@@ -124,6 +124,7 @@ function createHarness(opts?: {
       selectedIndex: number;
       pointer: { u: number; v: number } | null;
     } | null,
+    pause: null as ShowPauseCardOptions | null,
   };
 
   const card: OverlayCardPort = {
@@ -132,6 +133,13 @@ function createHarness(opts?: {
     },
     hitTest(ray) {
       return ray ? nextHit : null;
+    },
+    showPause(pOpts) {
+      drawn.pause = {
+        ...pOpts,
+        buttons: [...pOpts.buttons],
+        pointer: pOpts.pointer ? { ...pOpts.pointer } : null,
+      };
     },
     showVictory(vm, armProgress, selectedIndex, pointer, reveal01 = 1, hasTrophyBeside = false, vOpts) {
       drawn.victory = {
@@ -588,7 +596,7 @@ describe('B1: OverlayController — Settings card', () => {
     }
   });
 
-  it('closes Settings with B and toggles Settings / returns from Cities with Escape', () => {
+  it('closes Settings with B and navigates Pause <-> Settings / Cities with Escape (C3)', () => {
     const h = createHarness({ inSanctuary: false });
     h.ctrl.openSettings(0.25, false);
     h.step({ dt: 0.3 });
@@ -596,12 +604,17 @@ describe('B1: OverlayController — Settings card', () => {
     expect(h.ctrl.mode).toBe('none');
     expect(h.events.heldNeutral).toBe(1);
 
+    // Escape from gameplay opens Pause; Settings/Cities opened from Pause return to Pause on Escape.
     h.ctrl.handleEscape();
+    expect(h.ctrl.mode).toBe('pause');
+    h.ctrl.openSettings(0.25, false, 'pause');
     expect(h.ctrl.mode).toBe('settings');
     h.ctrl.openCitySelector('settings');
     expect(h.ctrl.mode).toBe('cities');
     h.ctrl.handleEscape();
     expect(h.ctrl.mode).toBe('settings');
+    h.ctrl.handleEscape();
+    expect(h.ctrl.mode).toBe('pause');
     h.ctrl.handleEscape();
     expect(h.ctrl.mode).toBe('none');
   });

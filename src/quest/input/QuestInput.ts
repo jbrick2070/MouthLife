@@ -56,10 +56,12 @@ export type PressAction = 'floss' | 'surge' | 'scan';
 type ViewPress = 'map' | 'snapLeft' | 'snapRight' | 'menu';
 type AnyPress = PressAction | ViewPress;
 
-/** Holding the left thumbstick click centered for this long (seconds) opens the in-VR Settings card. */
+/** Holding the left thumbstick click centered for this long (seconds) opens the in-VR Pause card. */
 export const SETTINGS_HOLD_SEC = 0.65;
-/** Maximum left thumbstick tilt allowed while holding the left stick click to open Settings (prevents misfires while driving). */
+export const PAUSE_HOLD_SEC = SETTINGS_HOLD_SEC;
+/** Maximum left thumbstick tilt allowed while holding the left stick click to open Pause (prevents misfires while driving). */
 export const SETTINGS_HOLD_MAX_TILT = 0.2;
+export const PAUSE_HOLD_MAX_TILT = SETTINGS_HOLD_MAX_TILT;
 
 export type View = 'cab' | 'table';
 

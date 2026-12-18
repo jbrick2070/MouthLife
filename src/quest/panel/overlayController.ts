@@ -1,5 +1,6 @@
 // Card state and per-frame input controller for the Quest VR overlay card
-// (3-view Victory Score Card + More list, in-VR Settings, and All-Cities picker).
+// (Pause card with one-step Restart confirmation, 3-view Victory Score Card + More list,
+// in-VR Settings, and All-Cities picker).
 // Pure state + injected dependencies: no three.js, no DOM, no WebXR globals.
 
 import type { MolarFinish } from '../../config/cityFinale';
@@ -8,7 +9,8 @@ import type { AimRay } from '../cockpit/reticle';
 import type { QuestComfortPrefs, TextSizePref } from '../comfortPrefs';
 import { supportsMuseumArch } from '../stage/museumArch';
 import { stageLookLabel, type StageLook } from '../stageLook';
-import type { OverlayHit, ShowVictoryCardOptions } from './OverlayCard';
+import { buildPauseButtons, type PauseActionId, type PauseButtonSpec } from './cards/pauseCard';
+import type { OverlayHit, ShowPauseCardOptions, ShowVictoryCardOptions } from './OverlayCard';
 import {
   applySettingsRow,
   buildCityPickerItems,
@@ -30,11 +32,12 @@ import {
   type VictoryViewModel,
 } from './victoryModel';
 
-export type OverlayMode = 'none' | 'victory' | 'settings' | 'cities';
+export type OverlayMode = 'none' | 'pause' | 'victory' | 'settings' | 'cities';
 
 export interface OverlayCardPort {
   hide(): void;
   hitTest(ray: AimRay | null): OverlayHit | null;
+  showPause?(opts: ShowPauseCardOptions): void;
   showVictory(
     vm: VictoryViewModel,
     armProgress: number,
@@ -89,6 +92,12 @@ export interface OverlayControllerDeps {
   pressViewToggle(): void;
   holdInputNeutral(): void;
   pulseUiTap(): void;
+  /** True once HomeWorld is available (Sprint H2); adds the Home button to Pause. */
+  canGoHome?(): boolean;
+  /** Transitions to HomeWorld (Sprint H2); returns true when transition starts asynchronously. */
+  goHome?(): boolean;
+  /** Fired whenever the Pause card opens (dismisses the first-run pause hint). */
+  onPauseOpened?(): void;
   /** Fired once for each earned star as it lands on the Victory card (never under Reduce Motion). */
   onVictoryStarLand?(starNumber: number, totalStars: number): void;
   onStateChange(): void;
@@ -116,7 +125,9 @@ const NO_OVERLAY_PRESSES: OverlayButtonPresses = {
 
 export class OverlayController {
   mode: OverlayMode = 'none';
-  citiesReturnMode: 'settings' | 'victory' = 'settings';
+  citiesReturnMode: 'pause' | 'settings' | 'victory' = 'pause';
+  settingsReturnMode: 'none' | 'pause' = 'none';
+  pauseConfirmRestart = false;
   selected = 0;
   pointed = -1;
   victoryView: VictoryViewId = 'result';
@@ -143,6 +154,27 @@ export class OverlayController {
   };
   private cachedSettingsRows: SettingsRowSpec[] | null = null;
   private cachedSettingsKey = '';
+  private cachedPauseButtons: PauseButtonSpec[] | null = null;
+  private cachedPauseKey = '';
+  private readonly pauseOptsScratch: {
+    cityId: string;
+    cityTitle: string;
+    buttons: readonly PauseButtonSpec[];
+    confirmRestart: boolean;
+    selectedIndex: number;
+    pointer: { u: number; v: number } | null;
+    textSize: TextSizePref;
+    highContrast: boolean;
+  } = {
+    cityId: 'world_1',
+    cityTitle: '',
+    buttons: [],
+    confirmRestart: false,
+    selectedIndex: 0,
+    pointer: null,
+    textSize: 1,
+    highContrast: false,
+  };
   private cachedCityItems: CityPickerItem[] | null = null;
   private cachedCitiesSummary = '';
   private cachedCitiesCityId: string | null = null;
@@ -158,7 +190,15 @@ export class OverlayController {
   }
 
   get isSettingsPaused(): boolean {
-    return this.mode === 'settings' || (this.mode === 'cities' && this.citiesReturnMode === 'settings');
+    return (
+      this.mode === 'pause' ||
+      this.mode === 'settings' ||
+      (this.mode === 'cities' && (this.citiesReturnMode === 'pause' || this.citiesReturnMode === 'settings'))
+    );
+  }
+
+  get isGameplayPaused(): boolean {
+    return this.isSettingsPaused;
   }
 
   get isArmed(): boolean {
@@ -175,9 +215,25 @@ export class OverlayController {
     return this.victoryMoreOpen ? (this.victoryVm.moreButtons ?? []) : this.victoryVm.buttons;
   }
 
+  /** Active selectable buttons on the Pause card (main menu or Restart confirmation). */
+  get activePauseButtons(): readonly PauseButtonSpec[] {
+    const home = Boolean(this.deps.canGoHome?.());
+    const key = `${this.pauseConfirmRestart ? 1 : 0}:${home ? 1 : 0}`;
+    if (!this.cachedPauseButtons || this.cachedPauseKey !== key) {
+      this.cachedPauseButtons = buildPauseButtons({
+        confirmRestart: this.pauseConfirmRestart,
+        homeAvailable: home,
+      });
+      this.cachedPauseKey = key;
+    }
+    return this.cachedPauseButtons;
+  }
+
   private invalidateCaches(): void {
     this.cachedSettingsRows = null;
     this.cachedSettingsKey = '';
+    this.cachedPauseButtons = null;
+    this.cachedPauseKey = '';
     this.cachedCityItems = null;
     this.cachedCitiesSummary = '';
     this.cachedCitiesCityId = null;
@@ -186,7 +242,9 @@ export class OverlayController {
 
   reset(): void {
     this.mode = 'none';
-    this.citiesReturnMode = 'settings';
+    this.citiesReturnMode = 'pause';
+    this.settingsReturnMode = 'none';
+    this.pauseConfirmRestart = false;
     this.victoryView = 'result';
     this.victoryMoreOpen = false;
     this.victoryLitStars = 0;
@@ -201,6 +259,8 @@ export class OverlayController {
 
   close(holdNeutral = false): void {
     this.mode = 'none';
+    this.settingsReturnMode = 'none';
+    this.pauseConfirmRestart = false;
     this.victoryMoreOpen = false;
     this.pointed = -1;
     this.invalidateCaches();
@@ -209,7 +269,31 @@ export class OverlayController {
     this.deps.onStateChange();
   }
 
-  openSettings(armSec = 0.25, pulse = false): void {
+  openPause(armSec = 0.25, pulse = false): void {
+    this.mode = 'pause';
+    this.pauseConfirmRestart = false;
+    this.selected = 0;
+    this.pointed = -1;
+    this.invalidateCaches();
+    this.guard.open(armSec);
+    this.deps.attachOverlayToActiveView();
+    if (pulse) this.deps.pulseUiTap();
+    this.deps.onPauseOpened?.();
+    this.deps.onStateChange();
+  }
+
+  /**
+   * Dash Pause button / external trigger: opens Pause once when no card is currently open.
+   * Repeated triggers while a card is already open are ignored and return false.
+   */
+  pressPauseButton(armSec = 0.25, pulse = false): boolean {
+    if (this.mode !== 'none') return false;
+    this.openPause(armSec, pulse);
+    return true;
+  }
+
+  openSettings(armSec = 0.25, pulse = false, returnTo: 'none' | 'pause' = 'none'): void {
+    this.settingsReturnMode = returnTo;
     this.mode = 'settings';
     this.selected = 0;
     this.pointed = -1;
@@ -220,7 +304,7 @@ export class OverlayController {
     this.deps.onStateChange();
   }
 
-  openCitySelector(returnTo: 'settings' | 'victory'): void {
+  openCitySelector(returnTo: 'pause' | 'settings' | 'victory'): void {
     this.citiesReturnMode = returnTo;
     this.mode = 'cities';
     this.invalidateCaches();
@@ -271,6 +355,8 @@ export class OverlayController {
   onSessionEnd(abortedTransition: boolean): void {
     if (this.isSettingsPaused) {
       this.mode = 'none';
+      this.settingsReturnMode = 'none';
+      this.pauseConfirmRestart = false;
       this.pointed = -1;
       this.invalidateCaches();
       this.deps.card.hide();
@@ -288,6 +374,21 @@ export class OverlayController {
     }
   }
 
+  private leaveSettings(): void {
+    if (this.settingsReturnMode === 'pause') {
+      this.mode = 'pause';
+      this.pauseConfirmRestart = false;
+      const idx = this.activePauseButtons.findIndex((b) => b.id === 'settings');
+      this.selected = idx >= 0 ? idx : 0;
+      this.pointed = -1;
+      this.invalidateCaches();
+      this.guard.open(0.25);
+      this.deps.onStateChange();
+      return;
+    }
+    this.close(true);
+  }
+
   handleEscape(): void {
     if (this.mode === 'victory') {
       if (this.victoryMoreOpen) {
@@ -297,29 +398,82 @@ export class OverlayController {
     }
     this.invalidateCaches();
     if (this.mode === 'cities') {
-      this.mode = this.citiesReturnMode;
-      this.selected = 0;
-      this.pointed = -1;
-      this.guard.open(0.2);
-    } else {
-      this.mode = this.mode === 'settings' ? 'none' : 'settings';
-      this.selected = 0;
-      this.pointed = -1;
-      if (this.mode === 'settings') {
-        this.guard.open(0.2);
-        this.deps.attachOverlayToActiveView();
-      } else {
-        this.deps.card.hide();
-      }
+      this.leaveCities();
+      return;
     }
-    this.deps.onStateChange();
+    if (this.mode === 'settings') {
+      this.leaveSettings();
+      return;
+    }
+    if (this.mode === 'pause') {
+      if (this.pauseConfirmRestart) {
+        this.executePauseAction('cancelRestart', false);
+      } else {
+        this.close(true);
+      }
+      return;
+    }
+    this.openPause(0.2, false);
   }
 
   handleEnter(): void {
-    if (this.mode === 'victory' && this.victoryVm && this.guard.isArmed) {
+    if (!this.guard.isArmed) return;
+    if (this.mode === 'victory' && this.victoryVm) {
       const btns = this.activeVictoryButtons;
       const picked = btns[this.selected] ?? btns[0];
       if (picked) this.executeVictoryAction(picked.action);
+    } else if (this.mode === 'pause') {
+      const btns = this.activePauseButtons;
+      const picked = btns[this.selected] ?? btns[0];
+      if (picked) this.executePauseAction(picked.id, false);
+    }
+  }
+
+  executePauseAction(action: PauseActionId, presenting: boolean): void {
+    if (presenting) this.deps.pulseUiTap();
+    if (action === 'resume') {
+      this.close(true);
+      return;
+    }
+    if (action === 'restart') {
+      this.pauseConfirmRestart = true;
+      this.selected = 0;
+      this.pointed = -1;
+      this.invalidateCaches();
+      this.guard.open(0.2);
+      this.deps.onStateChange();
+      return;
+    }
+    if (action === 'cancelRestart') {
+      this.pauseConfirmRestart = false;
+      const idx = this.activePauseButtons.findIndex((b) => b.id === 'restart');
+      this.selected = idx >= 0 ? idx : 0;
+      this.pointed = -1;
+      this.invalidateCaches();
+      this.guard.open(0.2);
+      this.deps.onStateChange();
+      return;
+    }
+    if (action === 'confirmRestart') {
+      this.pauseConfirmRestart = false;
+      const id = this.deps.getCurrentCity()?.id ?? this.deps.getFallbackCityId();
+      if (this.deps.startCityTransition(id)) {
+        this.close(false);
+      }
+      return;
+    }
+    if (action === 'cities') {
+      this.openCitySelector('pause');
+      return;
+    }
+    if (action === 'settings') {
+      this.openSettings(0.25, false, 'pause');
+      return;
+    }
+    if (action === 'home') {
+      if (this.deps.goHome?.()) {
+        this.close(false);
+      }
     }
   }
 
@@ -474,7 +628,13 @@ export class OverlayController {
 
   private leaveCities(): void {
     this.mode = this.citiesReturnMode;
-    this.selected = 0;
+    this.pauseConfirmRestart = false;
+    if (this.citiesReturnMode === 'pause') {
+      const idx = this.activePauseButtons.findIndex((b) => b.id === 'cities');
+      this.selected = idx >= 0 ? idx : 0;
+    } else {
+      this.selected = 0;
+    }
     this.pointed = -1;
     this.invalidateCaches();
     this.guard.open(0.25);
@@ -490,7 +650,7 @@ export class OverlayController {
     const picked = items[idx];
     if (!picked) return;
     if (presenting) this.deps.pulseUiTap();
-    if (picked.isCurrent && this.citiesReturnMode === 'settings') {
+    if (picked.isCurrent && (this.citiesReturnMode === 'settings' || this.citiesReturnMode === 'pause')) {
       this.close(true);
     } else if (this.deps.startCityTransition(picked.id)) {
       this.close(false);
@@ -623,6 +783,25 @@ export class OverlayController {
           this.executeVictoryAction(chosen);
         }
       }
+    } else if (modeAtStart === 'pause' && city) {
+      const btns = this.activePauseButtons;
+      this.updatePointedSelection(input.away, hit, btns.length);
+      if (presses.navDir !== 0 && btns.length > 0) {
+        this.selected = (this.selected + presses.navDir + btns.length) % btns.length;
+      }
+      if (presses.b) {
+        if (this.pauseConfirmRestart) {
+          this.executePauseAction('cancelRestart', input.presenting);
+        } else {
+          if (input.presenting) this.deps.pulseUiTap();
+          this.close(true);
+        }
+      } else if (presses.trigger && hit && hit.buttonIndex >= 0 && btns[hit.buttonIndex]) {
+        this.executePauseAction(btns[hit.buttonIndex].id, input.presenting);
+      } else if (presses.a) {
+        const picked = btns[this.selected] ?? btns[0];
+        if (picked) this.executePauseAction(picked.id, input.presenting);
+      }
     } else if (modeAtStart === 'settings' && city) {
       const rows = this.getSettingsRows(city);
       this.updatePointedSelection(input.away, hit, rows.length);
@@ -631,7 +810,7 @@ export class OverlayController {
       }
       if (presses.b) {
         if (input.presenting) this.deps.pulseUiTap();
-        this.close(true);
+        this.leaveSettings();
       } else if (presses.trigger && hit && hit.buttonIndex >= 0) {
         this.activateSettingsRow(city, rows, hit.buttonIndex, input.presenting);
       } else if (presses.a) {
@@ -673,6 +852,16 @@ export class OverlayController {
         this.deps.isInSanctuary(),
         this.victoryOptsScratch,
       );
+    } else if (this.mode === 'pause' && activeCity) {
+      this.pauseOptsScratch.cityId = activeCity.id;
+      this.pauseOptsScratch.cityTitle = activeCity.title ?? '';
+      this.pauseOptsScratch.buttons = this.activePauseButtons;
+      this.pauseOptsScratch.confirmRestart = this.pauseConfirmRestart;
+      this.pauseOptsScratch.selectedIndex = this.selected;
+      this.pauseOptsScratch.pointer = pointer;
+      this.pauseOptsScratch.textSize = comfort.textSize;
+      this.pauseOptsScratch.highContrast = comfort.highContrast;
+      this.deps.card.showPause?.(this.pauseOptsScratch);
     } else if (this.mode === 'settings' && activeCity) {
       this.deps.card.showSettings(
         this.getSettingsRows(activeCity),

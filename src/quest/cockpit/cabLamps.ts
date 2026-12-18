@@ -28,6 +28,7 @@ import { wrapAngle } from '../rig';
 import { SYNERGY_LIGHT_COUNT, synergyLitCount } from '../scrubFeel';
 import type { PiecesByKind } from './cabParts';
 import { BINNACLE, GOAL_CARD, cardMatrix, gaugeHoodTop, onCard } from './cabParts';
+import { PAUSE_BUTTON, pausePictogramGeometry, pausePictogramHex } from './cabPauseButton';
 import { ease } from './comfort';
 import { fivePointStar, fivePointStarShape } from './fivePointStar';
 
@@ -353,6 +354,13 @@ export interface NeedleState {
   tipCab: THREE.Vector3;
 }
 
+export interface PauseLampState {
+  paused: boolean;
+  highlighted: boolean;
+  colorHex: number;
+  centreCab: THREE.Vector3;
+}
+
 /** What the lamps show now (for the test hook): each lamp's colour (sRGB hex) and halo, the flashes so far. */
 export interface LampState {
   colors: Record<LampName, number>;
@@ -361,6 +369,7 @@ export interface LampState {
   flashAtSec: number;
   flashes: number;
   needle: NeedleState;
+  pause: PauseLampState;
 }
 
 export class CabLamps {
@@ -398,6 +407,12 @@ export class CabLamps {
   private needleLastVisible = false;
   private readonly needleColor = new THREE.Color();
   private readonly needleV = new THREE.Vector3();
+  /** C3: illuminated "||" pause pictogram embedded in `emissive` (0 extra draw calls). */
+  private readonly pauseRange: { start: number; count: number };
+  private pausePaused = false;
+  private pauseHighlighted = false;
+  private pauseLastHex = -1;
+  private readonly pauseColor = new THREE.Color();
   private flashAtSec = -Infinity;
   private sealFlashAtSec = -Infinity;
   private flashes = 0;
@@ -455,6 +470,18 @@ export class CabLamps {
     this.needleRange = { start, count: nCount };
     start += nCount;
     ready.push(needleGeo);
+
+    // C3: append the illuminated "||" pause pictogram inside the same emissive mesh (0 extra draw calls).
+    const rawPause = pausePictogramGeometry();
+    const pauseGeo = rawPause.index ? rawPause.toNonIndexed() : rawPause;
+    if (pauseGeo !== rawPause) rawPause.dispose();
+    for (const a of Object.keys(pauseGeo.attributes)) if (a !== 'position') pauseGeo.deleteAttribute(a);
+    pauseGeo.clearGroups();
+    const pCount = pauseGeo.getAttribute('position').count;
+    pauseGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(pCount * 3), 3));
+    this.pauseRange = { start, count: pCount };
+    start += pCount;
+    ready.push(pauseGeo);
 
     const merged = mergeGeometries(ready, false);
     for (const g of ready) g.dispose();
@@ -557,6 +584,12 @@ export class CabLamps {
   /** G4.3: hides/shows the needle layer independently of target (for guide on/off picture checks). */
   setNeedleVisible(visible: boolean): void {
     this.needleLayerVisible = visible;
+  }
+
+  /** C3: updates whether gameplay is paused and whether the dash Pause pictogram is highlighted. */
+  setPauseState(paused: boolean, highlighted = false): void {
+    this.pausePaused = paused;
+    this.pauseHighlighted = highlighted;
   }
 
   /** Turns the star gold for FLASH_SEC from now (Surge full, district sealed). */
@@ -690,6 +723,18 @@ export class CabLamps {
       dirty = true;
     }
 
+    // C3: update the illuminated "||" pause pictogram only when its state changes.
+    const pauseHex = pausePictogramHex(this.pausePaused, this.pauseHighlighted);
+    if (pauseHex !== this.pauseLastHex) {
+      this.pauseLastHex = pauseHex;
+      this.pauseColor.setHex(pauseHex);
+      const { start, count } = this.pauseRange;
+      for (let i = 0; i < count; i++) {
+        colour.setXYZ(start + i, this.pauseColor.r, this.pauseColor.g, this.pauseColor.b);
+      }
+      dirty = true;
+    }
+
     for (let k = 0; k < BEACON_SLOTS; k++) {
       const b = this.beacons[k];
       const lit = k < this.beaconCount;
@@ -744,6 +789,12 @@ export class CabLamps {
               : LAMP_COLORS.needle,
         pivotCab: this.needlePivot.clone(),
         tipCab,
+      },
+      pause: {
+        paused: this.pausePaused,
+        highlighted: this.pauseHighlighted,
+        colorHex: pausePictogramHex(this.pausePaused, this.pauseHighlighted),
+        centreCab: PAUSE_BUTTON.centre.clone(),
       },
     };
   }

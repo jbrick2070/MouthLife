@@ -18,6 +18,7 @@ import { CabPaint } from './cabMaterials';
 import { CabControls, controlPieces } from './cabControls';
 import { CabLamps, lampPieces } from './cabLamps';
 import { buildBinnacle, buildCabBody, buildFrame, buildShelf, buildTub, joinPieces, type CabBody } from './cabParts';
+import { pauseButtonPieces } from './cabPauseButton';
 import { fivePointStarShape } from './fivePointStar';
 import { vignetteInnerDeg, vignetteTans } from './comfort';
 
@@ -139,7 +140,19 @@ export class CabShell {
     // pods, spools and nose; the pillars and roof ring; the dash binnacle round the cards) merged into one
     // mesh per paint, drawn first and never culled, as the parts were. A ray that meets it still names
     // the part (body.partOf).
-    this.body = buildCabBody(joinPieces(buildShelf(D), buildTub(), buildFrame(D), buildBinnacle(D), lampPieces(), controlPieces()), paint, SHELL_ORDER);
+    this.body = buildCabBody(
+      joinPieces(
+        buildShelf(D),
+        buildTub(),
+        buildFrame(D),
+        buildBinnacle(D),
+        lampPieces(),
+        controlPieces(),
+        pauseButtonPieces(D.topY),
+      ),
+      paint,
+      SHELL_ORDER,
+    );
     g.add(this.body.group);
     // G1.4: the lamps on the headlamp pods, the antenna and the gauge hood (their housings are in the body).
     this.lamps = new CabLamps(SHELL_ORDER);

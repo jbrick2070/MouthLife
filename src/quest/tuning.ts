@@ -102,6 +102,19 @@ export const TUNING = defineTuning({
     unit: 's',
     reason: 'Interval between earned stars landing on the Victory card (>= 0.34 s stays under 3 Hz).',
   },
+  // C3: first-run pause instruction window
+  firstRunPauseDelaySec: {
+    default: 2.0,
+    range: [0.5, 10.0],
+    unit: 's',
+    reason: 'Active play delay in the first run before showing the dash line explaining how to pause.',
+  },
+  firstRunPauseHoldSec: {
+    default: 6.0,
+    range: [2.0, 20.0],
+    unit: 's',
+    reason: 'Duration for which the first-run pause instruction line stays on the dash.',
+  },
   // C4: graphics quality scales
   standardScale: {
     default: 1.0,

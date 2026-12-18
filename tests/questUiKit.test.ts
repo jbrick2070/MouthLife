@@ -138,11 +138,11 @@ const CARD_SLOTS: readonly SlotTemplate[] = [
   {
     card: 'pause',
     slot: 'menuButton',
-    w: 1040,
-    h: 96,
+    w: 992,
+    h: 102,
     sizePx: UI_TYPE.button,
     weight: 800,
-    keys: ['Resume', 'Switch City', 'Cities, Comfort & Sound', 'Play Again'],
+    keys: ['Resume', 'Restart city', 'Cities', 'Settings', 'Home', 'Keep playing', 'Switch City', 'Cities, Comfort & Sound', 'Play Again'],
   },
   {
     card: 'settings',

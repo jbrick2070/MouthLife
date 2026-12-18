@@ -53,6 +53,7 @@ import { headRightInCartridge, worldRightOf } from './input/aim';
 import { KeyboardControls } from './input/keyboard';
 import { CAB_SPEED_MPS, driveMagnitude, type SpeedTier } from './input/mapping';
 import { buttonDown, XR_BUTTON, type HeldControl, type View } from './input/QuestInput';
+import { FIRST_RUN_PAUSE_LINE, FirstRunPauseHint, isFirstRunSave } from './cockpit/cabPauseButton';
 import { PointerRayController, pulseHoverPad, type PointerRayStepInput, type PointerRayTargetHit } from './input/pointerRay';
 import { aimOnBoardFromRay, InputRouter, selectCardRay, writeWorldOrigin, type RoutedInput, type UiRay } from './input/router';
 import { buildMadeWorld, TABLE } from './madeWorld';
@@ -863,6 +864,7 @@ const eraseSteps = new QuestEraseSteps({
       return;
     }
     const current = CITIES.find((c) => c.id === stage.city?.cartridge.id) ?? CITIES[0];
+    firstRunPauseHint.reset();
     mountChoice(current);
     setStatus('Save erased.');
   },
@@ -887,6 +889,7 @@ input.turnMode = comfortPrefs.turnMode;
 const life = new SessionLife();
 const recenterFade = new RecenterFade();
 const cityTransition = new CityTransition();
+const firstRunPauseHint = new FirstRunPauseHint();
 let finaleKeyB = false;
 let finaleKeyX = false;
 let finaleNeedsRecenter = false;
@@ -912,6 +915,7 @@ function syncPause(): void {
   clock.setPaused(paused);
   finaleSession.setPaused(paused);
   if (paused) {
+    input.releaseAll();
     scrubFeel.reset();
     cab.assists.cancelGlide();
     haptics.reset();
@@ -987,7 +991,12 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyG') cab.graphics.detail = nextDetail(cab.graphics.detail);
   else if (e.code === 'KeyV') cab.graphics.framebufferScale = nextFramebufferScale(cab.graphics.framebufferScale);
   else if (e.code === 'KeyN') toggleMute();
-  else if (e.code === 'Escape' && overlay.mode !== 'victory' && !finaleSession.isPlayingShow && !cityTransition.isActive) {
+  else if (
+    e.code === 'Escape' &&
+    (overlay.mode !== 'victory' || overlay.victoryMoreOpen) &&
+    !finaleSession.isPlayingShow &&
+    !cityTransition.isActive
+  ) {
     overlay.handleEscape();
   } else if (e.code === 'Enter') {
     overlay.handleEnter();
@@ -1088,7 +1097,9 @@ const inspectPointerRay = (ray: UiRay, out: PointerRayTargetHit): void => {
           ? 2
           : overlay.mode === 'cities'
             ? 3
-            : 0;
+            : overlay.mode === 'pause'
+              ? (overlay.pauseConfirmRestart ? 41 : 4)
+              : 0;
     out.targetIndex = hit.buttonIndex;
     return;
   }
@@ -1171,6 +1182,9 @@ const overlay = new OverlayController({
   },
   holdInputNeutral: () => input.holdUntilNeutral(),
   pulseUiTap: () => haptics.pulseUiTap(),
+  onPauseOpened: () => {
+    firstRunPauseHint.dismiss();
+  },
   onVictoryStarLand: () => {
     if (renderer.xr.isPresenting && !life.isAway) {
       soundEngine.playSmoothBaskSparkle();
@@ -2376,12 +2390,12 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       haptics.frame(rawDt, null, null);
     }
     // View actions, once a frame: snap/smooth turn in the cab; Y (M) starts the map switch; holding the
-    // centred left stick down opens the in-VR Settings card.
+    // centred left stick down opens the in-VR Pause card.
     const acts = input.takeViewActions();
     cab.smoothTurnRate = 0;
     // (While a card is open the sticks are not read, so this only ever opens one; B closes it.)
     if (!presentingAway && acts.menu && !cityTransition.isActive && !finaleSession.isActive && !overlay.isOpen) {
-      overlay.openSettings(0.25, presenting);
+      overlay.openPause(0.25, presenting);
     }
     // Turning and the map: not under a card, nor behind a finale (it has the stage, and the cab stays put).
     const steering = !overlay.isOpen && !finaleSession.isActive;
@@ -2677,11 +2691,21 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     const camera = presenting ? xrCamera : previewCam();
     if (city && fit) {
       const inCab = viewSwitch.view === 'cab';
+      const firstRunPauseHintActive =
+        !overlay.isOpen &&
+        city.session.isRunning() &&
+        firstRunPauseHint.isActive({
+          firstRunSave: isFirstRunSave(saves.getSave()),
+          elapsedSec: city.session.getElapsedSec(),
+          delaySec: TUNING.firstRunPauseDelaySec.value,
+          holdSec: TUNING.firstRunPauseHoldSec.value,
+        });
       if (inCab) seatCab(city, frameDt);
       if (inCab) syncBeacons();
       if (inCab) {
         steerNeedle(city, rawDt);
         shell.lamps.setSpeedCapped(input.speedCapped);
+        shell.lamps.setPauseState(overlay.isSettingsPaused, firstRunPauseHintActive);
         shell.lamps.update(renderNowSec, reducedMotionQuery.matches, frameDt);
       }
       // The cab's sky hangs in city bearings (turned against the cab's yaw), on the render clock.
@@ -2757,6 +2781,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         } else if (crossingNoticeText) {
           notice = crossingNoticeText;
           accent = crossingNoticeAccent;
+        } else if (firstRunPauseHintActive) {
+          notice = FIRST_RUN_PAUSE_LINE;
         } else if (inCab && !overlay.isOpen && lastRouteValid && routeScratch.gate && city.session.isRunning()) {
           const gate = routeScratch.gate;
           const distToGate = Math.hypot(
@@ -2909,6 +2935,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           : TUNING.targetFrameRateHz.value;
       const timerPaused =
         (presenting && life.isPaused) ||
+        overlay.mode === 'pause' ||
         overlay.mode === 'settings' ||
         overlay.mode === 'cities' ||
         (!presenting && testFrameTimer.isInXrRun);
