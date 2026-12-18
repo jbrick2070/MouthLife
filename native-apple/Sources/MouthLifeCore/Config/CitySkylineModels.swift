@@ -62,6 +62,8 @@ public struct SkylineModelPlan: Equatable, Sendable {
     /// How far every model leans back, in degrees, so the steep stage camera sees its front and
     /// windows as well as its roof (the flat drawing leans back 28.6 for the same reason).
     public let leanDeg: Double
+    /// Whether the models hang in the sky (a station in orbit) instead of standing on the ground.
+    public var floats: Bool = false
 }
 
 public enum CitySkylineModels {
@@ -72,6 +74,8 @@ public enum CitySkylineModels {
     public static func plan(forHost hostId: String) -> SkylineModelPlan? {
         switch hostId {
         case "toronto": return toronto
+        case "accra": return accra
+        case "orbit_aurora": return orbitAurora
         default: return nil
         }
     }

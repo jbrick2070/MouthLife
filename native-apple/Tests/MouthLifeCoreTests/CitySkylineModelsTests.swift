@@ -10,7 +10,7 @@ final class CitySkylineModelsTests: XCTestCase {
 
     func testOnlyTorontoHasAPlanSoFar() {
         XCTAssertNotNil(CitySkylineModels.plan(forHost: "toronto"))
-        for host in ["new_orleans", "tokyo", "accra", "orbit_aurora", "nowhere"] {
+        for host in ["new_orleans", "tokyo", "nowhere"] {
             XCTAssertNil(CitySkylineModels.plan(forHost: host), host)
         }
     }

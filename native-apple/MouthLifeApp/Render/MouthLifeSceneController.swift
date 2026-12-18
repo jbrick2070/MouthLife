@@ -464,6 +464,15 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         }
         // A thumb or button held on the way out of a stage never carries into the next screen.
         if prevMode != mode { resetStageInput() }
+        // Off the stage screens, the city's skyline and its picture (about 22 MB of graphics memory)
+        // go: every stage mounts afresh (`mountStage`), which loads them again.
+        if !inStage, activeSkyline != nil {
+            stageLock.lock()
+            activeSkyline?.rootNode.removeFromParentNode()
+            activeSkyline = nil
+            stageLock.unlock()
+            CityModelLibrary.unload()
+        }
 
         cosmicNodes.setCosmicIntroState(visible: mode == .cosmicIntro, beatIndex: cosmicBeatIndex)
         if mode == .cosmicIntro {
