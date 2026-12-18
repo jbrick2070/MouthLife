@@ -13,8 +13,9 @@ import tokyoKitUrl from '../../../quest/assets/ride/tokyo.mlk?url';
 import tokyoPictureUrl from '../../../quest/assets/ride/tokyo.webp?url';
 import torontoKitUrl from '../../../quest/assets/ride/toronto.mlk?url';
 import torontoPictureUrl from '../../../quest/assets/ride/toronto.webp?url';
+import { runInSteps } from './inSteps';
 import { fetchModelBytes, fetchModelTexture } from './modelFetch';
-import { decodeKit, type KitModel } from './modelFile';
+import { decodeKitSteps, type KitModel } from './modelFile';
 
 export const CITY_KIT_URLS: Readonly<Record<string, { kit: string; picture: string }>> = {
   toronto: { kit: torontoKitUrl, picture: torontoPictureUrl },
@@ -32,32 +33,87 @@ export interface CityKit {
 }
 
 let current: { city: string; kit: Promise<CityKit | null> } | null = null;
+/** How many screens show a kit now, and the kits that were let go while one still did. */
+const holders = new Map<CityKit, number>();
+const letGo = new WeakSet<CityKit>();
 
 /**
  * A city's models: from memory when it is the city loaded last (the stage, then its ending). Null when the
  * files are missing or unreadable, and the flat drawing is used instead. Asking for another city lets the last
- * one go: its texture is freed once whoever still shows it has had the new stage mounted in its place.
+ * one go: its picture is freed as soon as nothing holds it (`holdCityKit`). The models are read a little after
+ * each frame, so the game keeps running.
  */
 export function loadCityKit(city: string): Promise<CityKit | null> {
   if (current?.city === city) return current.kit;
   const urls = CITY_KIT_URLS[city];
   if (!urls) return Promise.resolve(null);
   releaseCityKit();
-  const kit = Promise.all([fetchModelBytes(urls.kit), fetchModelTexture(urls.picture, 'colour')])
-    .then(([bytes, picture]): CityKit => ({ city, models: decodeKit(bytes, city), picture }))
-    .catch((error: unknown) => {
-      console.warn(`models: ${city} could not be loaded; the drawing is used`, error);
-      // A failed load is not kept, so the next stage tries again.
-      if (current?.kit === kit) current = null;
-      return null;
-    });
+  const kit: Promise<CityKit | null> = readCityKit(city, urls, () => current?.kit === kit).catch((error: unknown) => {
+    console.warn(`models: ${city} could not be loaded; the drawing is used`, error);
+    // A failed load is not kept, so the next stage tries again.
+    if (current?.kit === kit) current = null;
+    return null;
+  });
   current = { city, kit };
   return kit;
 }
 
-/** Frees the loaded city's picture. Call only when nothing on screen uses it. */
+async function readCityKit(
+  city: string,
+  urls: { kit: string; picture: string },
+  wanted: () => boolean
+): Promise<CityKit | null> {
+  const pictureComing = fetchModelTexture(urls.picture, 'colour');
+  try {
+    const bytes = await fetchModelBytes(urls.kit);
+    const models = await runInSteps(decodeKitSteps(bytes, city), wanted);
+    if (models) return { city, models, picture: await pictureComing };
+  } catch (error) {
+    freeLater(pictureComing);
+    throw error;
+  }
+  freeLater(pictureComing);
+  return null;
+}
+
+function freeLater(picture: Promise<THREE.Texture>): void {
+  picture.then((texture) => texture.dispose(), () => undefined);
+}
+
+/** Keeps a kit's picture while a screen shows it. Call the answer once when that screen is gone. */
+export function holdCityKit(kit: CityKit): () => void {
+  holders.set(kit, (holders.get(kit) ?? 0) + 1);
+  let holding = true;
+  return () => {
+    if (!holding) return;
+    holding = false;
+    const others = (holders.get(kit) ?? 1) - 1;
+    if (others > 0) {
+      holders.set(kit, others);
+      return;
+    }
+    holders.delete(kit);
+    if (letGo.has(kit)) kit.picture.dispose();
+  };
+}
+
+/** Lets the loaded city go: its picture (about 22 MB of graphics memory) is freed once nothing holds it. */
 export function releaseCityKit(): void {
   const last = current;
   current = null;
-  void last?.kit.then((kit) => kit?.picture.dispose());
+  void last?.kit.then((kit) => {
+    if (!kit) return;
+    letGo.add(kit);
+    if (!holders.has(kit)) kit.picture.dispose();
+  });
+}
+
+/**
+ * Brings a city's files near before its stage is picked (the browser's own cache; nothing is decoded or kept).
+ * Cheap enough for Home to call for the city most likely played next.
+ */
+export function prefetchCityKit(city: string): void {
+  const urls = CITY_KIT_URLS[city];
+  if (!urls || current?.city === city) return;
+  for (const url of [urls.kit, urls.picture]) void fetchModelBytes(url).catch(() => undefined);
 }
