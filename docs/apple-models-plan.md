@@ -159,6 +159,49 @@ Each city on the globe gets a small landmark as its marker. Far copies only.
   shader. Crown frames, zones, coaching highlights and mirror alignment keep their current numbers.
 - Ships only if side by side screenshots beat the code-drawn crowns.
 
+**Tried 2026-12-18 (branch `apple-models`), not shipped: the VR crowns are not clearly better.** The four
+crowns of `mouth/teeth.mlk` (near copies) stood in for the arch's 14 crowns, in both jaws, under a
+test-only switch, and were captured against the code-drawn crowns on the same held frame (iPad Pro
+13-inch portrait, Debug build, a test switch that sets the brush clock and holds it, so the HUD shows its
+paused state). Pictures: `docs/models-captures/s6-ipad-brush-<spot>-before.jpg` (code-drawn, as shipped)
+against `-after.jpg` (model crowns) for `front` (5 s, top right, outside), `molars` (15 s, top right,
+chewing) and `lower-left` (75 s, bottom left, chewing), plus `molars-closeup` cut from the 15 s frame.
+
+- **What matched:** every crown frame, zone, quadrant number, coaching highlight and the left/right
+  mirror (screen-left is still Q2/Q3), because each model was only scaled to fill its crown's existing
+  frame and given the per-vertex data the enamel shader reads, so the same shader painted it with the
+  same cyan-pearl look, highlight and rim. Nothing was misaligned with the zones.
+- **Where the models look better:** the incisors, a little. Flatter incisal edges with faint
+  mamelon ridges read more like real front teeth than the code-drawn pebbles (best at `lower-left`).
+- **Where they look worse:** the molars and premolars. Their cusps are soft, uneven lumps next to the
+  code-drawn crowns' crisp cusps and cruciform grooves (`molars-closeup`); the canine's tip is blunter;
+  crowns come out slightly lopsided and some tilt, and neighbours overlap at the contacts, which shows as
+  seams through the see-through enamel.
+- **Why:** the kit's crowns were cut for the headset, 460 to 650 triangles each (200 to 290 for the far
+  copies). The code-drawn crowns spend 1,040 to 1,176 each (about 15,600 a jaw against 8,000 for the
+  models). At iPad close-up size the models' low density shows as lumps, not as extra detail.
+- **The gum ridge was not tried on the arch.** The kit's ridge is a straight run of five equal sockets.
+  The arch has 14 crowns on an ellipse whose widths run from 6.6 to 10.2 mm, so even 14 equal sockets
+  (a 7.97 mm pitch) would land up to 2.8 mm from a crown's middle (42% of a canine's width), and the code
+  gum already puts a papilla at every contact. Fitting the ridge would need a per-crown warp that turns it
+  into the code collar again. The code-drawn gum stays.
+- **Verdict: keep the code-drawn crowns and gum.** No app code ships for S6; the low tier and every other
+  tier draw exactly what they drew. Not checked: landscape, iPhone, the Home mouth, the dirty and pearl
+  enamel states (only the default brush smoothness was captured), and frame time.
+- **If the owner wants model teeth here:** re-render the four crowns in Meshy as anatomical single teeth at
+  about 3,000 to 4,000 triangles (quoted to the owner first: about 30 credits each, so about 120), keep
+  the code gum, and capture again. What the trial learned, so it is not rediscovered:
+  - The kit's models face the tongue side (the VR board sees their fronts). On this arch (+z is the cheek
+    side, toward the camera) they need a half turn about the vertical: negate x and z, which keeps winding.
+  - Fit each model's bounding box to the crown frame (`halfWidth`, `halfHeight`, `halfDepth` times two),
+    centred on the node, with the normals divided by the scale. The upper jaw is the same mesh with y
+    negated and its winding reversed, as the code-drawn upper crowns do.
+  - Rebuild the enamel shader's per-vertex data `(ao, (quadrant + 0.5) / 4, heightFraction, (crown + 1) * 0.05)`:
+    height fraction `(h - 0.18) / 0.80` with `h` from foot 0 to tip 1, cervical and contact darkening as in
+    `sculptCrownGeometry`, and a cavity estimate (vertex against its neighbours' mean) for the fissures.
+  - Swap `node.geometry` on `crown_<i>` and `upper_crown_<i>` from the quality setter, which runs on a
+    change of screen before the brush clock starts, and keep the code geometry for the low tier.
+
 ### S7. Finish and release
 
 - Heat and battery run: 20 minutes of play on a phone, with the quality tiers stepping down cleanly.
@@ -220,7 +263,7 @@ before it replaces anything. A model that does not clearly win is not used.
 1. **The look of Toronto** (end of S1): go, or change.
 2. **The web game** (which is also Android and Windows). Recommended: Apple first, then the same files
    in the web game as its own later release.
-3. **Teeth in the brushing view (S6).** Recommended: last, and only if clearly better.
+3. **Teeth in the brushing view (S6).** Recommended: last, and only if clearly better. Tried 2026-12-18 with the VR crowns: not clearly better, not shipped (see S6).
 4. **The new batch.** About 630 Meshy credits; confirm the list first.
 5. **One release or two.** Recommended: one, 1.2.0.
 
