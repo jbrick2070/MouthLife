@@ -208,7 +208,6 @@ describe('L08: the wormhole meshes are disposed with the 3D finale', () => {
       streaks: noop,
       glow: noop,
       beads: noop,
-      fractals: new Map(),
       mountain: new THREE.Group(),
       wormholePorcelain: porcelain,
       wormholeAccent: accent,
