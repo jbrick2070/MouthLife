@@ -92,13 +92,49 @@ function wrapCanvasLines(g: CanvasRenderingContext2D, text: string, maxWidth: nu
 const CARD_ORDER = 920;
 /** In the cab: over the cab's own fades and vignette (CabShell, 1000) too. */
 const CARD_OVER_FADES_ORDER = 1010;
+/** At most 20 canvas redraws per second for continuous animations; button state changes redraw at once. */
+const REDRAW_MIN_INTERVAL_MS = 50;
+/** Pointer dot quad size in card-local metres (~42 px across the 1536 px / 1.24 m card). */
+const POINTER_QUAD_M = 0.036;
+
+function buildPointerTexture(anisotropy: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const g = c.getContext('2d')!;
+  g.clearRect(0, 0, 64, 64);
+  g.beginPath();
+  g.arc(32, 32, 26, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(94, 234, 212, 0.35)';
+  g.fill();
+  g.beginPath();
+  g.arc(32, 32, 13, 0, Math.PI * 2);
+  g.fillStyle = '#5eead4';
+  g.fill();
+  g.lineWidth = 3.5;
+  g.strokeStyle = '#ffffff';
+  g.stroke();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = anisotropy;
+  tex.needsUpdate = true;
+  return tex;
+}
 
 export class OverlayCard {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  readonly pointerMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private readonly canvas: HTMLCanvasElement;
   private readonly g: CanvasRenderingContext2D;
   private readonly texture: THREE.CanvasTexture;
+  private readonly pointerTex: THREE.CanvasTexture;
+  private readonly nowMs: () => number;
   private drawnKey = '';
+  private drawnStateKey = '';
+  private lastDrawMs = -Infinity;
   private hitRects: CardRect[] = [];
   private turning = false;
   private snapYaw = true;
@@ -109,17 +145,19 @@ export class OverlayCard {
   private readonly localDir = new THREE.Vector3();
   private readonly localTarget = new THREE.Vector3();
 
-  constructor(anisotropy = 8) {
+  constructor(anisotropy = 8, nowMs: () => number = () => performance.now()) {
+    this.nowMs = nowMs;
+    const clampedAniso = Math.min(8, Math.max(1, anisotropy));
     this.canvas = document.createElement('canvas');
     this.canvas.width = OVERLAY_CARD.px;
     this.canvas.height = OVERLAY_CARD.py;
     this.g = this.canvas.getContext('2d')!;
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.colorSpace = THREE.SRGBColorSpace;
-    this.texture.generateMipmaps = false;
-    this.texture.minFilter = THREE.LinearFilter;
+    this.texture.generateMipmaps = true;
+    this.texture.minFilter = THREE.LinearMipmapLinearFilter;
     this.texture.magFilter = THREE.LinearFilter;
-    this.texture.anisotropy = Math.min(4, anisotropy);
+    this.texture.anisotropy = clampedAniso;
 
     const material = new THREE.MeshBasicMaterial({
       map: this.texture,
@@ -134,17 +172,63 @@ export class OverlayCard {
     this.mesh.renderOrder = CARD_ORDER;
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
+
+    this.pointerTex = buildPointerTexture(clampedAniso);
+    const pointerMat = new THREE.MeshBasicMaterial({
+      map: this.pointerTex,
+      transparent: true,
+      toneMapped: false,
+      fog: false,
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.pointerMesh = new THREE.Mesh(new THREE.PlaneGeometry(POINTER_QUAD_M, POINTER_QUAD_M), pointerMat);
+    this.pointerMesh.name = 'quest-overlay-pointer';
+    this.pointerMesh.renderOrder = CARD_ORDER + 1;
+    this.pointerMesh.frustumCulled = false;
+    this.pointerMesh.visible = false;
+    this.mesh.add(this.pointerMesh);
   }
 
   get canvasTexture(): THREE.CanvasTexture {
     return this.texture;
   }
 
+  private setCardRenderOrder(order: number): void {
+    this.mesh.renderOrder = order;
+    this.pointerMesh.renderOrder = order + 1;
+  }
+
+  private updatePointerQuad(pointer: { u: number; v: number } | null): void {
+    this.pointerMesh.renderOrder = this.mesh.renderOrder + 1;
+    if (!pointer) {
+      this.pointerMesh.visible = false;
+      return;
+    }
+    const u = Math.max(0, Math.min(1, pointer.u));
+    const v = Math.max(0, Math.min(1, pointer.v));
+    this.pointerMesh.position.set((u - 0.5) * OVERLAY_CARD.width, (0.5 - v) * OVERLAY_CARD.height, 0.001);
+    this.pointerMesh.visible = true;
+  }
+
+  private shouldRedraw(stateKey: string, fullKey: string): boolean {
+    if (fullKey === this.drawnKey) return false;
+    const now = this.nowMs();
+    const stateChanged = stateKey !== this.drawnStateKey;
+    if (!stateChanged && now - this.lastDrawMs < REDRAW_MIN_INTERVAL_MS) {
+      return false;
+    }
+    this.drawnStateKey = stateKey;
+    this.drawnKey = fullKey;
+    this.lastDrawMs = now;
+    return true;
+  }
+
   /** Attaches the card in front of the player inside the cockpit (cab frame, metres). */
   attachToCab(cabFrame: THREE.Object3D): void {
     if (this.mesh.parent !== cabFrame) cabFrame.add(this.mesh);
     // Opened in the middle of a zip, the view stands behind the closed blink: the card must not.
-    this.mesh.renderOrder = CARD_OVER_FADES_ORDER;
+    this.setCardRenderOrder(CARD_OVER_FADES_ORDER);
     placeFacingEye(this.mesh, OVERLAY_CARD.cabDistance, 0, OVERLAY_CARD.cabBelowDeg);
     this.mesh.scale.setScalar(0.84);
     this.snapYaw = true;
@@ -153,7 +237,7 @@ export class OverlayCard {
   /** Attaches the card above the table in Map Room view (room frame, metres). */
   attachToRoom(room: THREE.Object3D, placement: PanelPlacement): void {
     if (this.mesh.parent !== room) room.add(this.mesh);
-    this.mesh.renderOrder = CARD_ORDER;
+    this.setCardRenderOrder(CARD_ORDER);
     this.mesh.position.set(placement.x, placement.y + 0.18, placement.z + 0.08);
     this.mesh.rotation.set(0, 0, 0);
     this.mesh.scale.setScalar(0.76);
@@ -172,7 +256,7 @@ export class OverlayCard {
     yawRad: number,
     rightOffsetM = 0.22,
   ): void {
-    this.mesh.renderOrder = CARD_ORDER;
+    this.setCardRenderOrder(CARD_ORDER);
     if (this.mesh.parent !== parent) parent.add(this.mesh);
     const fx = -Math.sin(yawRad);
     const fz = -Math.cos(yawRad);
@@ -200,16 +284,20 @@ export class OverlayCard {
   }
 
   hide(): void {
+    this.pointerMesh.visible = false;
     if (!this.mesh.visible && this.hitRects.length === 0) return;
     this.mesh.visible = false;
     this.hitRects = [];
     this.drawnKey = '';
+    this.drawnStateKey = '';
+    this.lastDrawMs = -Infinity;
   }
 
   /** Pre-paints a blank card frame once so prewarm uploads a valid texture with zero mid-play hitches. */
   prewarmPaint(): void {
     if (this.drawnKey) return;
     this.drawnKey = 'prewarm';
+    this.drawnStateKey = 'prewarm';
     const g = this.g;
     g.clearRect(0, 0, OVERLAY_CARD.px, OVERLAY_CARD.py);
     roundRect(g, 10, 10, OVERLAY_CARD.px - 20, OVERLAY_CARD.py - 20, 44);
@@ -260,12 +348,14 @@ export class OverlayCard {
     hasTrophyBeside = false,
   ): void {
     this.mesh.visible = true;
-    const ptrKey = pointer ? `${Math.round(pointer.u * 40)},${Math.round(pointer.v * 30)}` : 'none';
-    const revBucket = Math.round(Math.max(0, Math.min(1, reveal01)) * 24);
-    const key = `V:${vm.title}:${vm.themeAccent}:${vm.gradeLabel}:${vm.scoreText}:${vm.buttons.map((b) => b.label).join('|')}:${Math.round(armProgress * 20)}:${revBucket}:${selectedIndex}:${ptrKey}:${hasTrophyBeside ? 1 : 0}`;
-    if (key === this.drawnKey) return;
-    this.drawnKey = key;
-    this.drawVictory(vm, armProgress, selectedIndex, pointer, Math.max(0, Math.min(1, reveal01)), hasTrophyBeside);
+    this.updatePointerQuad(pointer);
+    const clampedArm = Math.max(0, Math.min(1, armProgress));
+    const clampedRev = Math.max(0, Math.min(1, reveal01));
+    const armed = clampedArm >= 1 - 1e-4 ? 1 : 0;
+    const stateKey = `V:${vm.title}:${vm.themeAccent}:${vm.gradeLabel}:${vm.starCount}:${vm.won ? 1 : 0}:${vm.buttons.map((b) => `${b.id}:${b.label}:${b.hint}:${b.primary ? 1 : 0}`).join('|')}:${armed}:${selectedIndex}:${hasTrophyBeside ? 1 : 0}`;
+    const fullKey = `${stateKey}:${vm.scoreText}:${Math.round(clampedArm * 1000)}:${Math.round(clampedRev * 1000)}`;
+    if (!this.shouldRedraw(stateKey, fullKey)) return;
+    this.drawVictory(vm, clampedArm, selectedIndex, clampedRev, hasTrophyBeside);
     this.texture.needsUpdate = true;
   }
 
@@ -275,11 +365,10 @@ export class OverlayCard {
     pointer: { u: number; v: number } | null,
   ): void {
     this.mesh.visible = true;
-    const ptrKey = pointer ? `${Math.round(pointer.u * 40)},${Math.round(pointer.v * 30)}` : 'none';
-    const key = `S:${rows.map((r) => `${r.id}=${r.value}`).join('|')}:${selectedIndex}:${ptrKey}`;
-    if (key === this.drawnKey) return;
-    this.drawnKey = key;
-    this.drawSettings(rows, selectedIndex, pointer);
+    this.updatePointerQuad(pointer);
+    const stateKey = `S:${rows.map((r) => `${r.id}=${r.label}:${r.value}:${r.primary ? 1 : 0}`).join('|')}:${selectedIndex}`;
+    if (!this.shouldRedraw(stateKey, stateKey)) return;
+    this.drawSettings(rows, selectedIndex);
     this.texture.needsUpdate = true;
   }
 
@@ -290,11 +379,10 @@ export class OverlayCard {
     pointer: { u: number; v: number } | null,
   ): void {
     this.mesh.visible = true;
-    const ptrKey = pointer ? `${Math.round(pointer.u * 40)},${Math.round(pointer.v * 30)}` : 'none';
-    const key = `C:${items.map((c) => `${c.id}:${c.statusText}:${c.isCurrent ? 1 : 0}`).join('|')}:${sparkleSummary}:${selectedIndex}:${ptrKey}`;
-    if (key === this.drawnKey) return;
-    this.drawnKey = key;
-    this.drawCities(items, sparkleSummary, selectedIndex, pointer);
+    this.updatePointerQuad(pointer);
+    const stateKey = `C:${items.map((c) => `${c.id}:${c.statusText}:${c.isCurrent ? 1 : 0}`).join('|')}:${sparkleSummary}:${selectedIndex}`;
+    if (!this.shouldRedraw(stateKey, stateKey)) return;
+    this.drawCities(items, sparkleSummary, selectedIndex);
     this.texture.needsUpdate = true;
   }
 
@@ -302,7 +390,6 @@ export class OverlayCard {
     vm: VictoryViewModel,
     armProgress: number,
     selectedIndex: number,
-    pointer: { u: number; v: number } | null,
     reveal01: number,
     hasTrophyBeside: boolean,
   ): void {
@@ -646,13 +733,11 @@ export class OverlayCard {
       H - 56,
     );
 
-    if (pointer) this.drawPointer(pointer.u * W, pointer.v * H);
   }
 
   private drawSettings(
     rows: readonly SettingsRowSpec[],
     selectedIndex: number,
-    pointer: { u: number; v: number } | null,
   ): void {
     const g = this.g;
     const W = OVERLAY_CARD.px;
@@ -733,14 +818,12 @@ export class OverlayCard {
     g.font = `600 28px ${PANEL_FONT}`;
     g.fillText('Point + Trigger or Left Stick + A   •   B to Resume', W * 0.5, H - 56);
 
-    if (pointer) this.drawPointer(pointer.u * W, pointer.v * H);
   }
 
   private drawCities(
     items: readonly CityPickerItem[],
     sparkleSummary: string,
     selectedIndex: number,
-    pointer: { u: number; v: number } | null,
   ): void {
     const g = this.g;
     const W = OVERLAY_CARD.px;
@@ -892,25 +975,13 @@ export class OverlayCard {
     g.font = `600 26px ${PANEL_FONT}`;
     g.fillText('Point + Trigger or Left Stick + A to travel   •   B to go Back', W * 0.5, H - 48);
 
-    if (pointer) this.drawPointer(pointer.u * W, pointer.v * H);
-  }
-
-  private drawPointer(x: number, y: number): void {
-    const g = this.g;
-    g.beginPath();
-    g.arc(x, y, 18, 0, Math.PI * 2);
-    g.fillStyle = 'rgba(94, 234, 212, 0.35)';
-    g.fill();
-    g.beginPath();
-    g.arc(x, y, 9, 0, Math.PI * 2);
-    g.fillStyle = '#5eead4';
-    g.fill();
-    g.lineWidth = 2.5;
-    g.strokeStyle = '#ffffff';
-    g.stroke();
   }
 
   dispose(): void {
+    this.pointerMesh.removeFromParent();
+    this.pointerMesh.geometry.dispose();
+    this.pointerMesh.material.dispose();
+    this.pointerTex.dispose();
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
     this.mesh.material.dispose();

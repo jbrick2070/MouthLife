@@ -2,7 +2,7 @@
 // 1. Floating horizon-level Caption / Host Cameo / Skip-ring HUD plaque (2.4 m ahead, never head-locked).
 // 2. 3D Ending Molar Face + Wink + Peach-Mitten Hug Arms decal anchored directly to the 3D Starlight Sparkle.
 // 3. Comfort fade veil sphere for Lookout blink fades & finale handoff.
-// Zero THREE.Shape, linear filtering without mipmaps, repaints only when visible state changes.
+// Zero THREE.Shape, mipmapped anisotropic filtering, repaints at most 20 Hz (or at once on state change).
 
 import * as THREE from 'three';
 import {
@@ -80,19 +80,31 @@ export class FinalePlaques {
   private readonly hudCtx: CanvasRenderingContext2D;
   private readonly hudTex: THREE.CanvasTexture;
   private hudKey = '';
+  private hudStateKey = '';
+  private lastHudDrawMs = -Infinity;
 
   private readonly faceCanvas: HTMLCanvasElement;
   private readonly faceCtx: CanvasRenderingContext2D;
   private readonly faceTex: THREE.CanvasTexture;
   private faceKey = '';
+  private faceStateKey = '';
+  private lastFaceDrawMs = -Infinity;
 
+  private readonly nowMs: () => number;
   private readonly veilMat: THREE.MeshBasicMaterial;
   private readonly hosts: readonly FinaleHostInfo[];
   private readonly allGold: boolean;
   private readonly finishes: readonly MolarFinish[];
   private readonly worldIndex: number;
 
-  constructor(worldIndex: number, finishes: readonly MolarFinish[], anisotropy = 4) {
+  constructor(
+    worldIndex: number,
+    finishes: readonly MolarFinish[],
+    anisotropy = 8,
+    nowMs: () => number = () => performance.now(),
+  ) {
+    this.nowMs = nowMs;
+    const clampedAniso = Math.min(8, Math.max(1, anisotropy));
     this.worldIndex = worldIndex;
     this.finishes = finishes;
     this.allGold = finishes.length >= 5 && finishes.every((f) => f === 'pristine');
@@ -105,14 +117,15 @@ export class FinalePlaques {
     this.hudCtx = this.hudCanvas.getContext('2d')!;
     this.hudTex = new THREE.CanvasTexture(this.hudCanvas);
     this.hudTex.colorSpace = THREE.SRGBColorSpace;
-    this.hudTex.generateMipmaps = false;
-    this.hudTex.minFilter = THREE.LinearFilter;
+    this.hudTex.generateMipmaps = true;
+    this.hudTex.minFilter = THREE.LinearMipmapLinearFilter;
     this.hudTex.magFilter = THREE.LinearFilter;
-    this.hudTex.anisotropy = Math.min(4, anisotropy);
+    this.hudTex.anisotropy = clampedAniso;
     const hudMat = new THREE.MeshBasicMaterial({
       map: this.hudTex,
       transparent: true,
       toneMapped: false,
+      fog: false,
       depthTest: false,
       depthWrite: false,
     });
@@ -128,9 +141,10 @@ export class FinalePlaques {
     this.faceCtx = this.faceCanvas.getContext('2d')!;
     this.faceTex = new THREE.CanvasTexture(this.faceCanvas);
     this.faceTex.colorSpace = THREE.SRGBColorSpace;
-    this.faceTex.generateMipmaps = false;
-    this.faceTex.minFilter = THREE.LinearFilter;
+    this.faceTex.generateMipmaps = true;
+    this.faceTex.minFilter = THREE.LinearMipmapLinearFilter;
     this.faceTex.magFilter = THREE.LinearFilter;
+    this.faceTex.anisotropy = clampedAniso;
     const faceMat = new THREE.MeshBasicMaterial({
       map: this.faceTex,
       transparent: true,
@@ -199,12 +213,14 @@ export class FinalePlaques {
     const showClimb = finaleTextVisible(FINALE_TEXT.climb, t);
     const host = finaleHost(t, reducedMotion);
 
-    const waveBucket = host.rise > 0.01 ? Math.round(host.wave * 10) : 0;
-    const riseBucket = Math.round(host.rise * 20);
-    const skipBucket = skipReady ? Math.round(skipProgress * 24) : -1;
-    const key = `C:${waiting ? 1 : 0}:${this.worldIndex}:${showCity ? 1 : 0}:${showMolar ? 1 : 0}:${showBubble ? 1 : 0}:${showClimb ? 1 : 0}:${riseBucket}:${waveBucket}:${viewMode}:${reducedMotion ? 1 : 0}:${skipBucket}`;
-    if (key === this.hudKey) return;
-    this.hudKey = key;
+    const stateKey = `C:${waiting ? 1 : 0}:${this.worldIndex}:${showCity ? 1 : 0}:${showMolar ? 1 : 0}:${showBubble ? 1 : 0}:${showClimb ? 1 : 0}:${viewMode}:${reducedMotion ? 1 : 0}:${skipReady ? 1 : 0}:${skipProgress > 0.01 ? 1 : 0}`;
+    const fullKey = `${stateKey}:${Math.round(host.rise * 100)}:${host.rise > 0.01 ? Math.round(host.wave * 100) : 0}:${skipReady ? Math.round(skipProgress * 100) : -1}`;
+    if (fullKey === this.hudKey) return;
+    const now = this.nowMs();
+    if (stateKey === this.hudStateKey && now - this.lastHudDrawMs < 50) return;
+    this.hudStateKey = stateKey;
+    this.hudKey = fullKey;
+    this.lastHudDrawMs = now;
 
     const g = this.hudCtx;
     const W = this.hudCanvas.width;
@@ -269,12 +285,13 @@ export class FinalePlaques {
     const creditIdx = endingPose.creditCityIndex;
     const creditVisible = creditIdx >= 0 && endingPose.creditAlpha > 0.25;
     const wave = reducedMotion ? 0 : 0.5 * Math.sin(Math.PI * 2 * 1.4 * e);
-    const waveBucket = creditVisible ? Math.round(wave * 8) : 0;
-    const skipBucket = skipReady ? Math.round(skipProgress * 24) : -1;
-
-    const key = `E:${showTitle ? 1 : 0}:${showThanks ? 1 : 0}:${showBonus ? 1 : 0}:${creditIdx}:${creditVisible ? 1 : 0}:${waveBucket}:${viewMode}:${reducedMotion ? 1 : 0}:${skipBucket}`;
-    if (key !== this.hudKey) {
-      this.hudKey = key;
+    const hudStateKey = `E:${showTitle ? 1 : 0}:${showThanks ? 1 : 0}:${showBonus ? 1 : 0}:${creditIdx}:${creditVisible ? 1 : 0}:${viewMode}:${reducedMotion ? 1 : 0}:${skipReady ? 1 : 0}:${skipProgress > 0.01 ? 1 : 0}`;
+    const hudFullKey = `${hudStateKey}:${creditVisible ? Math.round(endingPose.creditAlpha * 100) : 0}:${creditVisible ? Math.round(wave * 100) : 0}:${skipReady ? Math.round(skipProgress * 100) : -1}`;
+    const now = this.nowMs();
+    if (hudFullKey !== this.hudKey && (hudStateKey !== this.hudStateKey || now - this.lastHudDrawMs >= 50)) {
+      this.hudStateKey = hudStateKey;
+      this.hudKey = hudFullKey;
+      this.lastHudDrawMs = now;
       const g = this.hudCtx;
       const W = this.hudCanvas.width;
       const H = this.hudCanvas.height;
@@ -302,9 +319,12 @@ export class FinalePlaques {
     // Update 3D molar face + peach-mitten hug arms decal.
     if (endingPose.faceAlpha > 0.02) {
       this.faceMesh.visible = true;
-      const fKey = `${Math.round(endingPose.faceAlpha * 20)}:${endingPose.wink ? 1 : 0}:${endingPose.happyEyes ? 1 : 0}:${Math.round(endingPose.hugArms * 12)}:${Math.round(endingPose.hugOpen * 12)}:${Math.round(endingPose.hugFold * 12)}:${Math.round(endingPose.hugSqueeze * 12)}`;
-      if (fKey !== this.faceKey) {
-        this.faceKey = fKey;
+      const fStateKey = `F:${endingPose.wink ? 1 : 0}:${endingPose.happyEyes ? 1 : 0}`;
+      const fFullKey = `${fStateKey}:${Math.round(endingPose.faceAlpha * 100)}:${Math.round(endingPose.hugArms * 100)}:${Math.round(endingPose.hugOpen * 100)}:${Math.round(endingPose.hugFold * 100)}:${Math.round(endingPose.hugSqueeze * 100)}`;
+      if (fFullKey !== this.faceKey && (fStateKey !== this.faceStateKey || now - this.lastFaceDrawMs >= 50)) {
+        this.faceStateKey = fStateKey;
+        this.faceKey = fFullKey;
+        this.lastFaceDrawMs = now;
         this.paintFaceAndHug(
           endingPose.faceAlpha,
           endingPose.wink,
