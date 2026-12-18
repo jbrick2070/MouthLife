@@ -123,6 +123,23 @@ final class StoreUpdateTests: XCTestCase {
         XCTAssertEqual(StoreUpdate.offer(listing: listing, currentVersion: "1.1.3", dismissedVersion: "junk"), listing)
     }
 
+    func testANewVersionWaitsThreeDaysSoTheMacBuildIsLiveToo() {
+        let released = Date(timeIntervalSince1970: 1_800_000_000)
+        let listing = StoreUpdate.Listing(version: "1.2.0", trackId: 6838858686, released: released)
+        let day: TimeInterval = 24 * 60 * 60
+        XCTAssertNil(StoreUpdate.offer(listing: listing, currentVersion: "1.1.3", dismissedVersion: nil, now: released + day), "the Mac build may still be in review")
+        XCTAssertNil(StoreUpdate.offer(listing: listing, currentVersion: "1.1.3", dismissedVersion: nil, now: released - day), "dated in the future")
+        XCTAssertEqual(StoreUpdate.offer(listing: listing, currentVersion: "1.1.3", dismissedVersion: nil, now: released + 3 * day), listing)
+        // Apple's answer carries the date
+        var answer = try! JSONSerialization.jsonObject(with: lookup(version: "1.2.0")) as! [String: Any]
+        var result = (answer["results"] as! [[String: Any]])[0]
+        result["currentVersionReleaseDate"] = "2026-12-14T10:52:49Z"
+        answer["results"] = [result]
+        let parsed = StoreUpdate.parseLookup(try! JSONSerialization.data(withJSONObject: answer))
+        XCTAssertEqual(parsed?.released, ISO8601DateFormatter().date(from: "2026-12-14T10:52:49Z"))
+        XCTAssertNotNil(parsed?.released)
+    }
+
     func testWhatIsKeptStaysOnThisDevice() {
         // Device-local keys beside the controls settings: never the save's key, which a Sync Code carries.
         XCTAssertTrue(StoreUpdate.cacheKey.hasPrefix("mouthlife.storeUpdate."))

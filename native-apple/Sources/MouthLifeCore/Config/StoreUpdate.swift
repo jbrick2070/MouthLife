@@ -15,7 +15,9 @@ import Foundation
 /// `src/ui/storeUpdateNotice.ts`), which compares versions the same way.
 public enum StoreUpdate {
     /// Apple's public lookup for the app's listing. One listing serves the iPhone, iPad and Mac apps
-    /// (a universal purchase), so it names a single version for all of them.
+    /// (a universal purchase), so it names a single version for all of them: the iPhone's (checked
+    /// 2026-12-18; `entity=macSoftware` gives the same record). The Mac build is reviewed apart and
+    /// can go live a day or two later, so the note waits `settle` after the version's release.
     public static let lookupURL = URL(string: #"https://itunes.apple.com/lookup?bundleId=org.mouthlife.plaque"#)!
     /// The app this note is about. A lookup answer for anything else is ignored.
     public static let bundleId = #"org.mouthlife.plaque"#
@@ -23,6 +25,8 @@ public enum StoreUpdate {
     public static let macDevicePrefix = #"MacDesktop"#
     /// At most one lookup a day.
     public static let checkInterval: TimeInterval = 24 * 60 * 60
+    /// How long after a version's release the note waits, so the Mac build is live by then too.
+    public static let settle: TimeInterval = 3 * 24 * 60 * 60
     /// How long one lookup may take before it is given up (silently).
     public static let requestTimeout: TimeInterval = 15
     /// An answer larger than this is not read (the real one is about 30 KB).
@@ -67,10 +71,13 @@ public enum StoreUpdate {
         public let version: String
         /// The app's App Store number (6838858686).
         public let trackId: Int
+        /// When this version went live (the lookup's `currentVersionReleaseDate`), if it said.
+        public let released: Date?
 
-        public init(version: String, trackId: Int) {
+        public init(version: String, trackId: Int, released: Date? = nil) {
             self.version = version
             self.trackId = trackId
+            self.released = released
         }
 
         /// The listing in the Mac App Store app.
@@ -92,7 +99,8 @@ public enum StoreUpdate {
                   devices.contains(where: { $0.hasPrefix(macDevicePrefix) }),
                   let version = result[#"version"#] as? String, versionParts(version) != nil,
                   let trackId = result[#"trackId"#] as? Int, trackId > 0 else { continue }
-            return Listing(version: version, trackId: trackId)
+            let released = (result[#"currentVersionReleaseDate"#] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
+            return Listing(version: version, trackId: trackId, released: released)
         }
         return nil
     }
@@ -125,9 +133,11 @@ public enum StoreUpdate {
     }
 
     /// The listing to tell the player about: one newer than the running version that was not waved
-    /// away. Waving away a version hides that version only; a later one shows again.
-    public static func offer(listing: Listing?, currentVersion: String, dismissedVersion: String?) -> Listing? {
+    /// away, out for at least `settle` (a release date in the future counts as not yet). Waving away
+    /// a version hides that version only; a later one shows again.
+    public static func offer(listing: Listing?, currentVersion: String, dismissedVersion: String?, now: Date = Date()) -> Listing? {
         guard let listing, isNewer(listing.version, than: currentVersion) else { return nil }
+        if let released = listing.released, now.timeIntervalSince(released) < settle { return nil }
         if let dismissedVersion, versionParts(dismissedVersion) != nil,
            !isNewer(listing.version, than: dismissedVersion) {
             return nil

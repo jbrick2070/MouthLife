@@ -96,6 +96,12 @@ final class FinaleFramingTests: XCTestCase {
         XCTAssertEqual(still?.x, Finale3D.emblemCenter.x)
         XCTAssertEqual(still?.yaw, 0)
         XCTAssertLessThan(still?.alpha ?? 1, 1)
+        // and never grows or shrinks: full size from its first frame to its last, only fading
+        for t in stride(from: CityFinale.emblemBurst, to: CityFinale.gatherEnd, by: 0.05) {
+            if let e = Finale3D.signEmblem(t, reducedMotion: true, boost: 1.8) {
+                XCTAssertEqual(e.scale, Finale3D.emblemUnit * 1.8, accuracy: 1e-9, "size changes at \(t)")
+            }
+        }
     }
 
     func testOnlyTorontoAndOrbitAuroraHaveAnAurora() {

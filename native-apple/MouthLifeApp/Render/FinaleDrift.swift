@@ -26,6 +26,8 @@ final class FinaleDrift {
     private let mist: [SCNNode]
     private let mistMaterial: SCNMaterial
     private let glow: SCNNode
+    /// Holds the atlas so `prepare` uploads it before the show (the particles share the image).
+    private let atlasMaterial: SCNMaterial?
     private let reducedMotion: Bool
     private var lastFx = SIMD4<Float>(-1, -1, -1, -1)
 
@@ -45,6 +47,11 @@ final class FinaleDrift {
         guard tier != .low else { return nil }
         self.reducedMotion = reducedMotion
         let art = FinaleDrift.atlas(index)
+        atlasMaterial = art.map { image in
+            let m = SCNMaterial()
+            m.diffuse.contents = image
+            return m
+        }
         let dense: Float = tier == .ultra ? 1 : 0.7
 
         // the sky: the whole width over the city, in front of it and behind the sign
@@ -122,6 +129,7 @@ final class FinaleDrift {
     /// Everything SceneKit should prepare before the show.
     var preparables: [Any] {
         var out: [Any] = [mistMaterial]
+        if let atlasMaterial { out.append(atlasMaterial) }
         if let g = settled?.geometry { out.append(g) }
         out.append(contentsOf: mist.compactMap { $0.geometry })
         return out

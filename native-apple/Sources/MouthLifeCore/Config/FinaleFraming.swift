@@ -106,8 +106,8 @@ extension FinaleFraming {
 
 extension Finale3D {
     /// The Apple edition's sign at the emblem burst: the city's emblem alone, large and facing the
-    /// camera (a slow sway, still under Reduce Motion), then folding into the coin as the shared
-    /// fractal does. The shared fractal of copies read as a blocky column on a phone (Fable 2026-12-18).
+    /// camera (a slow sway), then folding into the coin as the shared fractal does. Under Reduce Motion
+    /// it is still at full size and only fades in and out (`alpha`; the scene fades it by opacity). The shared fractal of copies read as a blocky column on a phone (Fable 2026-12-18).
     public static func signEmblem(_ t: Double, reducedMotion: Bool, boost: Double) -> EmblemInstance? {
         typealias T = CityFinale
         let gatherDone = T.emblemEnd + 0.6 * (T.gatherEnd - T.emblemEnd)
@@ -119,7 +119,7 @@ extension Finale3D {
         var x = c.x
         var y = c.y
         var z = c.z
-        var scale = emblemUnit * boost * grow
+        var scale = emblemUnit * boost * (reducedMotion ? 1 : grow)
         var alpha = reducedMotion ? grow : 1
         if t >= T.emblemEnd {
             let g = (t - T.emblemEnd) / (gatherDone - T.emblemEnd)
