@@ -125,8 +125,9 @@ New Orleans, Tokyo, Accra, Orbit Aurora, each with the same recipe and the same 
   the low tier. The district gates and sugar cubes were left out: a gate would stand in the play
   field's view, and the sugar the germs feed on is already the Meshy crystal (S2's sprites).
 - The city picture (about 22 MB of graphics memory) is now freed on leaving the stage screens.
-- HYDRA-1 stays the 16,000-triangle model on the low tier too: it is one draw, and the old built-up
-  ship is no lighter to draw. The skyline models, sprites and props are what the low tier drops.
+- HYDRA-1 stays the 16,000-triangle model on the low tier too: it is the one ship on screen, in one
+  draw (frame time on a low-tier phone not measured yet; S7's heat run checks it). The skyline
+  models, sprites and props are what the low tier drops.
 - Captions and mono sound: nothing to add outside VR. The flat game speaks only stage words and
   quadrant numbers that the brushing screen already shows, and mono is the system's own setting on
   iPhone, iPad and Mac (the VR edition needs its own because the headset has none).
