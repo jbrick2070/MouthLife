@@ -598,6 +598,17 @@ describe('B1: OverlayController — All-Cities card', () => {
     }
   });
 
+  it('handles synchronous desktop city switches where startCityTransition mounts and resets mid-step', () => {
+    const h = createHarness({ cityId: 'world_1', inSanctuary: true });
+    h.setTransitionAsync(false);
+    h.ctrl.enterSanctuary();
+    h.arm();
+    h.pressButton('a'); // primary -> world_2 mounts synchronously and calls ctrl.reset()
+    expect(h.events.transitions).toEqual(['world_2']);
+    expect(h.ctrl.mode).toBe('none');
+    expect(h.ctrl.victoryVm).toBeNull();
+  });
+
   it('recovers Victory card on session end when a city transition from Sanctuary was aborted', () => {
     const h = createHarness({ inSanctuary: true });
     h.ctrl.enterSanctuary();

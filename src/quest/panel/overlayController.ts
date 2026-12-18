@@ -263,11 +263,16 @@ export class OverlayController {
     } else if (action.kind === 'openCities') {
       this.openCitySelector('victory');
     } else if (action.kind === 'watchFinale') {
+      const prevMode = this.mode;
+      const prevPointed = this.pointed;
+      this.mode = 'none';
+      this.pointed = -1;
+      this.deps.card.hide();
       if (this.deps.beginReplayFinale(action.ending)) {
-        this.mode = 'none';
-        this.pointed = -1;
-        this.deps.card.hide();
         this.deps.onStateChange();
+      } else {
+        this.mode = prevMode;
+        this.pointed = prevPointed;
       }
     } else if (action.kind === 'toggleView') {
       if (this.deps.exitFinaleKeepVictory()) {
@@ -325,6 +330,9 @@ export class OverlayController {
     };
 
     const modeAtStart = this.mode;
+    let cachedSettingsRows: SettingsRowSpec[] | null = null;
+    let settingsRowsDirty = false;
+    let cachedCityItems: CityPickerItem[] | null = null;
 
     if (modeAtStart === 'victory' && this.victoryVm) {
       const btns = this.victoryVm.buttons;
@@ -356,6 +364,7 @@ export class OverlayController {
       }
     } else if (modeAtStart === 'settings' && city) {
       const rows = this.buildCurrentSettingsRows(city);
+      cachedSettingsRows = rows;
       updatePointedSelection(rows.length);
       if (presses.navDir !== 0 && rows.length > 0) {
         this.selected = (this.selected + presses.navDir + rows.length) % rows.length;
@@ -368,17 +377,22 @@ export class OverlayController {
           this.openCitySelector('settings');
         } else if (row.id === 'look') {
           this.deps.toggleAndSaveStageLook(city.id);
+          settingsRowsDirty = true;
         } else if (row.id === 'turn') {
           const prefs = this.deps.getComfortPrefs();
           this.deps.applyComfortPrefs({ ...prefs, turnMode: cycleTurnMode(prefs.turnMode) });
+          settingsRowsDirty = true;
         } else if (row.id === 'speed') {
           const prefs = this.deps.getComfortPrefs();
           this.deps.applyComfortPrefs({ ...prefs, speed: prefs.speed === 'gentle' ? 'cruise' : 'gentle' });
+          settingsRowsDirty = true;
         } else if (row.id === 'sound') {
           this.deps.setMuted(!this.deps.isMuted());
+          settingsRowsDirty = true;
         } else if (row.id === 'haptics') {
           const prefs = this.deps.getComfortPrefs();
           this.deps.applyComfortPrefs({ ...prefs, haptics: !prefs.haptics });
+          settingsRowsDirty = true;
         } else if (row.id === 'resume') {
           this.close(true);
         }
@@ -393,6 +407,7 @@ export class OverlayController {
       }
     } else if (modeAtStart === 'cities' && city) {
       const items = buildCityPickerItems(this.deps.getPlayableCities(), this.deps.getSave(), city.id);
+      cachedCityItems = items;
       const slotCount = items.length + 1;
       updatePointedSelection(slotCount);
       if (presses.navDir !== 0 && slotCount > 0) {
@@ -443,9 +458,16 @@ export class OverlayController {
         this.deps.isInSanctuary(),
       );
     } else if (this.mode === 'settings' && activeCity) {
-      this.deps.card.showSettings(this.buildCurrentSettingsRows(activeCity), this.selected, pointer);
+      const rows =
+        cachedSettingsRows && !settingsRowsDirty && modeAtStart === 'settings'
+          ? cachedSettingsRows
+          : this.buildCurrentSettingsRows(activeCity);
+      this.deps.card.showSettings(rows, this.selected, pointer);
     } else if (this.mode === 'cities' && activeCity) {
-      const items = buildCityPickerItems(this.deps.getPlayableCities(), this.deps.getSave(), activeCity.id);
+      const items =
+        cachedCityItems && modeAtStart === 'cities'
+          ? cachedCityItems
+          : buildCityPickerItems(this.deps.getPlayableCities(), this.deps.getSave(), activeCity.id);
       const finishes = this.deps.getMolarFinishes(this.deps.getSave());
       const earned = finishes.filter((f) => f !== 'empty').length;
       const pristine = finishes.filter((f) => f === 'pristine').length;
