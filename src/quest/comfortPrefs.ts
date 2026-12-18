@@ -10,6 +10,7 @@ import {
 } from '../config/brushCoach';
 import type { StorageLike } from '../engine/persistence/SaveSystem';
 import { memoryStorage, pageStorage, prefixedStorage } from './save';
+import { TUNING } from './tuning';
 
 export type TurnMode = 'snap30' | 'snap45' | 'smooth';
 export type SpeedPref = 'gentle' | 'cruise';
@@ -154,7 +155,7 @@ export function loadComfortPrefs(base: StorageLike | null = pageStorage()): Ques
   }
 }
 
-export function saveComfortPrefs(prefs: Partial<QuestComfortPrefs>, base: StorageLike | null = pageStorage()): void {
+export function saveComfortPrefs(prefs: QuestComfortPrefs, base: StorageLike | null = pageStorage()): void {
   const store = prefixedStorage(base ?? memoryStorage());
   try {
     store.setItem(COMFORT_PREFS_SUBKEY, JSON.stringify(sanitizeComfortPrefs(prefs)));
@@ -204,7 +205,7 @@ export function cycleQualityPref(quality: QualityPref): QualityPref {
 }
 
 export function cycleSeatHeightM(currentM: number): number {
-  const next = Math.round((sanitizeSeatHeightM(currentM) + SEAT_HEIGHT_STEP_M) * 1000) / 1000;
+  const next = Math.round((sanitizeSeatHeightM(currentM) + TUNING.seatHeightStepM.value) * 1000) / 1000;
   return next > SEAT_HEIGHT_MAX_M + 1e-6 ? SEAT_HEIGHT_MIN_M : sanitizeSeatHeightM(next);
 }
 

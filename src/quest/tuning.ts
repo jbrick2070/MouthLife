@@ -102,6 +102,13 @@ export const TUNING = defineTuning({
     unit: 'scale',
     reason: 'WebXR framebuffer scale factor for High graphics quality on stronger devices.',
   },
+  // B4 / D6: seat height adjustment step
+  seatHeightStepM: {
+    default: 0.05,
+    range: [0.01, 0.1],
+    unit: 'm',
+    reason: 'Step size in metres when cycling the cockpit seat height offset.',
+  },
   // D2: tracked hands
   pinchCloseCm: {
     default: 1.5,

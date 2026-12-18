@@ -229,7 +229,7 @@ describe('Comfort prefs, smooth turning, and snap ergonomics', () => {
     expect(DEFAULT_COMFORT_PREFS.speed).toBe('gentle');
     expect(DEFAULT_COMFORT_PREFS.turnMode).toBe('snap30');
 
-    saveComfortPrefs({ turnMode: 'smooth', speed: 'cruise', haptics: false }, base);
+    saveComfortPrefs({ ...DEFAULT_COMFORT_PREFS, turnMode: 'smooth', speed: 'cruise', haptics: false }, base);
     expect(loadComfortPrefs(base)).toEqual({
       ...DEFAULT_COMFORT_PREFS,
       turnMode: 'smooth',
