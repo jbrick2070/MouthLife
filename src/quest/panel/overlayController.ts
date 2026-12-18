@@ -5,11 +5,12 @@
 import type { MolarFinish } from '../../config/cityFinale';
 import type { MouthLifeSaveV2 } from '../../engine/types';
 import type { AimRay } from '../cockpit/reticle';
-import { cycleTurnMode, type QuestComfortPrefs } from '../comfortPrefs';
+import type { QuestComfortPrefs } from '../comfortPrefs';
 import { supportsMuseumArch } from '../stage/museumArch';
 import { stageLookLabel, type StageLook } from '../stageLook';
 import type { OverlayHit } from './OverlayCard';
 import {
+  applySettingsRow,
   buildCityPickerItems,
   buildSettingsRows,
   OverlayInputGuard,
@@ -373,28 +374,29 @@ export class OverlayController {
         const row = rows[idx];
         if (!row) return;
         if (input.presenting) this.deps.pulseUiTap();
-        if (row.id === 'cities') {
+        const prevComfort = this.deps.getComfortPrefs();
+        const prevMuted = this.deps.isMuted();
+        const next = applySettingsRow(row.id, { comfort: prevComfort, muted: prevMuted });
+        if (next.command === 'openCities') {
           this.openCitySelector('settings');
-        } else if (row.id === 'look') {
+          return;
+        }
+        if (next.command === 'resume') {
+          this.close(true);
+          return;
+        }
+        if (next.command === 'toggleLook') {
           this.deps.toggleAndSaveStageLook(city.id);
           settingsRowsDirty = true;
-        } else if (row.id === 'turn') {
-          const prefs = this.deps.getComfortPrefs();
-          this.deps.applyComfortPrefs({ ...prefs, turnMode: cycleTurnMode(prefs.turnMode) });
+          return;
+        }
+        if (next.comfort !== prevComfort) {
+          this.deps.applyComfortPrefs(next.comfort);
           settingsRowsDirty = true;
-        } else if (row.id === 'speed') {
-          const prefs = this.deps.getComfortPrefs();
-          this.deps.applyComfortPrefs({ ...prefs, speed: prefs.speed === 'gentle' ? 'cruise' : 'gentle' });
+        }
+        if (next.muted !== prevMuted) {
+          this.deps.setMuted(next.muted);
           settingsRowsDirty = true;
-        } else if (row.id === 'sound') {
-          this.deps.setMuted(!this.deps.isMuted());
-          settingsRowsDirty = true;
-        } else if (row.id === 'haptics') {
-          const prefs = this.deps.getComfortPrefs();
-          this.deps.applyComfortPrefs({ ...prefs, haptics: !prefs.haptics });
-          settingsRowsDirty = true;
-        } else if (row.id === 'resume') {
-          this.close(true);
         }
       };
       if (presses.b) {

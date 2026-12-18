@@ -8,7 +8,29 @@ import { molarFinishForGrade, type MolarFinish } from '../../config/cityFinale';
 import type { MouthLifeSaveV2 } from '../../engine/types';
 import { cityThemeForWorld } from '../finale/cityThemes';
 import { QUEST_CAMPAIGN_WORLD_IDS, type QuestMissionReport } from '../run';
-import { speedPrefLabel, turnModeLabel, type QuestComfortPrefs } from '../comfortPrefs';
+import {
+  cycleFullSpeedPref,
+  cycleGlassPref,
+  cycleHandPref,
+  cycleLanguagePref,
+  cycleQualityPref,
+  cycleSeatHeightM,
+  cycleSpeedPref,
+  cycleTextSizePref,
+  cycleTurnMode,
+  cycleVignettePref,
+  fullSpeedPrefLabel,
+  glassPrefLabel,
+  handPrefLabel,
+  languagePrefLabel,
+  qualityPrefLabel,
+  seatHeightPrefLabel,
+  speedPrefLabel,
+  textSizePrefLabel,
+  turnModeLabel,
+  vignettePrefLabel,
+  type QuestComfortPrefs,
+} from '../comfortPrefs';
 
 export interface CitySummary {
   readonly id: string;
@@ -72,13 +94,63 @@ export interface VictoryViewModel {
   buttons: VictoryButtonSpec[];
 }
 
-export type SettingsRowId = 'cities' | 'look' | 'turn' | 'speed' | 'sound' | 'haptics' | 'resume';
+export type SettingsGroupId = 'session' | 'comfort' | 'sound' | 'controls' | 'display';
+
+export type SettingsRowId =
+  | 'cities'
+  | 'look'
+  | 'turn'
+  | 'speed'
+  | 'vignette'
+  | 'glass'
+  | 'seatHeight'
+  | 'sound'
+  | 'mono'
+  | 'hand'
+  | 'oneHanded'
+  | 'fullSpeed'
+  | 'haptics'
+  | 'textSize'
+  | 'highContrast'
+  | 'captions'
+  | 'language'
+  | 'quality'
+  | 'resume';
 
 export interface SettingsRowSpec {
   id: SettingsRowId;
+  group?: SettingsGroupId;
   label: string;
   value: string;
   primary?: boolean;
+}
+
+export interface SettingsGroupSpec {
+  id: SettingsGroupId;
+  title: string;
+  rows: SettingsRowSpec[];
+}
+
+export interface SettingsBuildContext {
+  readonly comfort: QuestComfortPrefs;
+  readonly muted: boolean;
+  readonly currentCityLabel?: string;
+  readonly stageLookLabel?: string;
+  /** False by default: rows appear only once their task has wired them. */
+  readonly includeUnwired?: boolean;
+}
+
+export type SettingsRowCommand = 'none' | 'openCities' | 'toggleLook' | 'resume';
+
+export interface SettingsMutationState {
+  readonly comfort: QuestComfortPrefs;
+  readonly muted: boolean;
+}
+
+export interface SettingsMutationResult {
+  readonly comfort: QuestComfortPrefs;
+  readonly muted: boolean;
+  readonly command: SettingsRowCommand;
 }
 
 export interface CityPickerItem {
@@ -348,24 +420,307 @@ export function buildVictoryViewModel(
   };
 }
 
+interface SettingsRowDefinition {
+  readonly id: SettingsRowId;
+  readonly label: string;
+  readonly wired: boolean;
+  readonly primary?: boolean;
+  readonly visible?: (ctx: SettingsBuildContext) => boolean;
+  readonly value: (ctx: SettingsBuildContext) => string;
+  readonly apply: (state: SettingsMutationState) => SettingsMutationResult;
+}
+
+interface SettingsGroupDefinition {
+  readonly id: SettingsGroupId;
+  readonly title: string;
+  readonly rows: readonly SettingsRowDefinition[];
+}
+
+/**
+ * Declarative grouped Settings definition table (Sprint B4).
+ * Each row carries its group, wiring flag (false until the task that wires its runtime effect lands),
+ * display formatter, and isolated field updater so no row can ever mutate another row's field.
+ */
+export const SETTINGS_GROUP_DEFINITIONS: readonly SettingsGroupDefinition[] = [
+  {
+    id: 'session',
+    title: 'City',
+    rows: [
+      {
+        id: 'cities',
+        label: 'Switch City',
+        wired: true,
+        value: (ctx) => `${ctx.currentCityLabel ?? 'All Cities'} ▸`,
+        apply: (s) => ({ comfort: s.comfort, muted: s.muted, command: 'openCities' }),
+      },
+      {
+        id: 'look',
+        label: 'City 1 Look',
+        wired: true,
+        visible: (ctx) => Boolean(ctx.stageLookLabel),
+        value: (ctx) => ctx.stageLookLabel ?? '',
+        apply: (s) => ({ comfort: s.comfort, muted: s.muted, command: 'toggleLook' }),
+      },
+    ],
+  },
+  {
+    id: 'comfort',
+    title: 'Comfort',
+    rows: [
+      {
+        id: 'turn',
+        label: 'Turning',
+        wired: true,
+        value: (ctx) => turnModeLabel(ctx.comfort.turnMode),
+        apply: (s) => ({
+          comfort: { ...s.comfort, turnMode: cycleTurnMode(s.comfort.turnMode) },
+          muted: s.muted,
+          command: 'none',
+        }),
+      },
+      {
+        id: 'speed',
+        label: 'Speed',
+        wired: true,
+        value: (ctx) => speedPrefLabel(ctx.comfort.speed),
+        apply: (s) => ({
+          comfort: { ...s.comfort, speed: cycleSpeedPref(s.comfort.speed) },
+          muted: s.muted,
+          command: 'none',
+        }),
+      },
+      {
+        id: 'vignette',
+        label: 'Comfort Edge',
+        wired: false, // wired in C4
+        value: (ctx) => vignettePrefLabel(ctx.comfort.vignette),
+        apply: (s) => ({
+          comfort: { ...s.comfort, vignette: cycleVignettePref(s.comfort.vignette) },
+          muted: s.muted,
+          command: 'none',
+        }),
+      },
+      {
+        id: 'glass',
+        label: 'Cockpit Glass',
+        wired: false, // wired in C4
+        value: (ctx) => glassPrefLabel(ctx.comfort.glass),
+        apply: (s) => ({
+          comfort: { ...s.comfort, glass: cycleGlassPref(s.comfort.glass) },
+          muted: s.muted,
+          command: 'none',
+        }),
+      },
+      {
+        id: 'seatHeight',
+        label: 'Seat Height',
+        wired: false, // wired in D6
+        value: (ctx) => seatHeightPrefLabel(ctx.comfort.seatHeightM),
+        apply: (s) => ({
+          comfort: { ...s.comfort, seatHeightM: cycleSeatHeightM(s.comfort.seatHeightM) },
+          muted: s.muted,
+          command: 'none',
+        }),
+      },
+    ],
+  },
+  {
+    id: 'sound',
+    title: 'Sound',
+    rows: [
+      {
+        id: 'sound',
+        label: 'Sound',
+        wired: true,
+        value: (ctx) => (ctx.muted ? 'Off (Muted)' : 'On'),
+        apply: (s) => ({ comfort: s.comfort, muted: !s.muted, command: 'none' }),
+      },
+      {
+        id: 'mono',
+        label: 'Mono Audio',
+        wired: false, // wired in E3
+        value: (ctx) => (ctx.comfort.mono ? 'On' : 'Off'),
+        apply: (s) => ({
+          comfort: { ...s.comfort, mono: !s.comfort.mono },
+          muted: s.muted,
+          command: 'none',
+        }),
+      },
+    ],
+  },
+  {
+    id: 'controls',
+    title: 'Hands & Controls',
+    rows: [
+      {
+        id: 'hand',
+        label: 'Tool Hand',
+        wired: false, // wired in D1
+        value: (ctx) => handPrefLabel(ctx.comfort.hand),
+        apply: (s) => ({
+          comfort: { ...s.comfort, hand: cycleHandPref(s.comfort.hand) },
+          muted: s.muted,
+          command: 'none',
+        }),
+      },
+      {
+        id: 'oneHanded',
+        label: 'One-Handed',
+        wired: false, // wired in D1
+        value: (ctx) => (ctx.comfort.oneHanded ? 'On' : 'Off'),
+        apply: (s) => ({
+          comfort: { ...s.comfort, oneHanded: !s.comfort.oneHanded },
+          muted: s.muted,
+          command: 'none',
+        }),
+      },
+      {
+        id: 'fullSpeed',
+        label: 'Full Speed',
+        wired: false, // wired in C4 / D1
+        value: (ctx) => fullSpeedPrefLabel(ctx.comfort.fullSpeed),
+        apply: (s) => ({
+          comfort: { ...s.comfort, fullSpeed: cycleFullSpeedPref(s.comfort.fullSpeed) },
+          muted: s.muted,
+          command: 'none',
+        }),
+      },
+      {
+        id: 'haptics',
+        label: 'Haptics',
+        wired: true,
+        value: (ctx) => (ctx.comfort.haptics ? 'On' : 'Off'),
+        apply: (s) => ({
+          comfort: { ...s.comfort, haptics: !s.comfort.haptics },
+          muted: s.muted,
+          command: 'none',
+        }),
+      },
+    ],
+  },
+  {
+    id: 'display',
+    title: 'Display & Reading',
+    rows: [
+      {
+        id: 'textSize',
+        label: 'Text Size',
+        wired: false, // wired in C4
+        value: (ctx) => textSizePrefLabel(ctx.comfort.textSize),
+        apply: (s) => ({
+          comfort: { ...s.comfort, textSize: cycleTextSizePref(s.comfort.textSize) },
+          muted: s.muted,
+          command: 'none',
+        }),
+      },
+      {
+        id: 'highContrast',
+        label: 'High Contrast',
+        wired: false, // wired in C4
+        value: (ctx) => (ctx.comfort.highContrast ? 'On' : 'Off'),
+        apply: (s) => ({
+          comfort: { ...s.comfort, highContrast: !s.comfort.highContrast },
+          muted: s.muted,
+          command: 'none',
+        }),
+      },
+      {
+        id: 'captions',
+        label: 'Captions',
+        wired: false, // wired in C6
+        value: (ctx) => (ctx.comfort.captions ? 'On' : 'Off'),
+        apply: (s) => ({
+          comfort: { ...s.comfort, captions: !s.comfort.captions },
+          muted: s.muted,
+          command: 'none',
+        }),
+      },
+      {
+        id: 'language',
+        label: 'Language',
+        wired: false, // wired in C4
+        value: (ctx) => languagePrefLabel(ctx.comfort.language),
+        apply: (s) => ({
+          comfort: { ...s.comfort, language: cycleLanguagePref(s.comfort.language) },
+          muted: s.muted,
+          command: 'none',
+        }),
+      },
+      {
+        id: 'quality',
+        label: 'Graphics',
+        wired: false, // wired in C4
+        value: (ctx) => qualityPrefLabel(ctx.comfort.quality),
+        apply: (s) => ({
+          comfort: { ...s.comfort, quality: cycleQualityPref(s.comfort.quality) },
+          muted: s.muted,
+          command: 'none',
+        }),
+      },
+      {
+        id: 'resume',
+        label: 'Resume',
+        wired: true,
+        primary: true,
+        value: () => '',
+        apply: (s) => ({ comfort: s.comfort, muted: s.muted, command: 'resume' }),
+      },
+    ],
+  },
+];
+
+const SETTINGS_ROW_BY_ID: ReadonlyMap<SettingsRowId, SettingsRowDefinition> = new Map(
+  SETTINGS_GROUP_DEFINITIONS.flatMap((g) => g.rows.map((r) => [r.id, r] as const)),
+);
+
+export function isSettingsRowWired(id: SettingsRowId): boolean {
+  return SETTINGS_ROW_BY_ID.get(id)?.wired === true;
+}
+
+export function applySettingsRow(
+  id: SettingsRowId,
+  state: SettingsMutationState,
+): SettingsMutationResult {
+  const def = SETTINGS_ROW_BY_ID.get(id);
+  if (!def) return { comfort: state.comfort, muted: state.muted, command: 'none' };
+  return def.apply(state);
+}
+
+export function buildSettingsGroups(ctx: SettingsBuildContext): SettingsGroupSpec[] {
+  const groups: SettingsGroupSpec[] = [];
+  for (const groupDef of SETTINGS_GROUP_DEFINITIONS) {
+    const rows: SettingsRowSpec[] = [];
+    for (const rowDef of groupDef.rows) {
+      if (!ctx.includeUnwired && !rowDef.wired) continue;
+      if (rowDef.visible && !rowDef.visible(ctx)) continue;
+      const spec: SettingsRowSpec = {
+        id: rowDef.id,
+        group: groupDef.id,
+        label: rowDef.label,
+        value: rowDef.value(ctx),
+      };
+      if (rowDef.primary) spec.primary = true;
+      rows.push(spec);
+    }
+    if (rows.length > 0) {
+      groups.push({ id: groupDef.id, title: groupDef.title, rows });
+    }
+  }
+  return groups;
+}
+
 export function buildSettingsRows(
   comfort: QuestComfortPrefs,
   muted: boolean,
   currentCityLabel = 'All Cities',
   stageLookLabel?: string,
 ): SettingsRowSpec[] {
-  const rows: SettingsRowSpec[] = [{ id: 'cities', label: 'Switch City', value: `${currentCityLabel} ▸` }];
-  if (stageLookLabel) {
-    rows.push({ id: 'look', label: 'City 1 Look', value: stageLookLabel });
-  }
-  rows.push(
-    { id: 'turn', label: 'Turning', value: turnModeLabel(comfort.turnMode) },
-    { id: 'speed', label: 'Speed', value: speedPrefLabel(comfort.speed) },
-    { id: 'sound', label: 'Sound', value: muted ? 'Off (Muted)' : 'On' },
-    { id: 'haptics', label: 'Haptics', value: comfort.haptics ? 'On' : 'Off' },
-    { id: 'resume', label: 'Resume', value: '', primary: true },
-  );
-  return rows;
+  return buildSettingsGroups({
+    comfort,
+    muted,
+    currentCityLabel,
+    stageLookLabel,
+  }).flatMap((g) => g.rows);
 }
 
 /**

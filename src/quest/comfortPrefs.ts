@@ -1,18 +1,48 @@
-// Persisted Quest VR comfort preferences (stored under Quest's prefixed storage, never touching web keys).
-// Pure module (no DOM, no three.js, no WebXR) so vitest can verify defaults and round-trip persistence.
+// Persisted Quest VR comfort, control, display, and sound preferences (Sprint B4).
+// Stored under Quest's prefixed storage, never touching web keys.
+// Pure module (no DOM, no three.js, no WebXR) so vitest can verify old saves, junk values, and round-trips.
 
+import {
+  COACH_LANGUAGES,
+  COACH_LANGUAGE_INFO,
+  isCoachLanguage,
+  type CoachLanguage,
+} from '../config/brushCoach';
 import type { StorageLike } from '../engine/persistence/SaveSystem';
 import { memoryStorage, pageStorage, prefixedStorage } from './save';
 
 export type TurnMode = 'snap30' | 'snap45' | 'smooth';
 export type SpeedPref = 'gentle' | 'cruise';
+export type VignettePref = 'off' | 'normal' | 'strong';
+export type GlassPref = 'canopy' | 'porthole';
+export type HandPref = 'right' | 'left';
+export type FullSpeedPref = 'hold' | 'toggle';
+export type TextSizePref = 1 | 1.2 | 1.4;
+export type LanguagePref = 'auto' | CoachLanguage;
+export type QualityPref = 'standard' | 'high';
 /** The ending as a first-person flight, or as still views joined by blinks. */
 export type FinaleViewMode = 'lookouts' | 'ride';
+
+export const SEAT_HEIGHT_MIN_M = -0.25;
+export const SEAT_HEIGHT_MAX_M = 0.25;
+export const SEAT_HEIGHT_STEP_M = 0.05;
 
 export interface QuestComfortPrefs {
   turnMode: TurnMode;
   speed: SpeedPref;
   haptics: boolean;
+  vignette: VignettePref;
+  glass: GlassPref;
+  hand: HandPref;
+  oneHanded: boolean;
+  fullSpeed: FullSpeedPref;
+  textSize: TextSizePref;
+  highContrast: boolean;
+  captions: boolean;
+  mono: boolean;
+  language: LanguagePref;
+  quality: QualityPref;
+  seatHeightM: number;
 }
 
 /** Subkey passed through `prefixedStorage` (stored under the Quest storage prefix). */
@@ -22,28 +52,95 @@ export const FINALE_MODE_SUBKEY = 'finale_mode_v2';
 /** Smooth-turn angular rate in degrees per second when `turnMode === 'smooth'`. */
 export const SMOOTH_TURN_DEG_PER_SEC = 85;
 
-/** Starting Quest VR comfort defaults: 30° snap with hold-repeat, Gentle 3.5 m/s, haptics on. */
+/** Safe Quest VR defaults across comfort, controls, reading, language, graphics, and sound. */
 export const DEFAULT_COMFORT_PREFS: Readonly<QuestComfortPrefs> = {
   turnMode: 'snap30',
   speed: 'gentle',
   haptics: true,
+  vignette: 'normal',
+  glass: 'canopy',
+  hand: 'right',
+  oneHanded: false,
+  fullSpeed: 'hold',
+  textSize: 1,
+  highContrast: false,
+  captions: true,
+  mono: false,
+  language: 'auto',
+  quality: 'standard',
+  seatHeightM: 0,
 };
 
 const TURN_MODES: readonly TurnMode[] = ['snap30', 'snap45', 'smooth'];
+const VIGNETTE_MODES: readonly VignettePref[] = ['off', 'normal', 'strong'];
+const TEXT_SIZES: readonly TextSizePref[] = [1, 1.2, 1.4];
+const LANGUAGE_CYCLE: readonly LanguagePref[] = ['auto', ...COACH_LANGUAGES];
+
+export function sanitizeSeatHeightM(raw: unknown): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return DEFAULT_COMFORT_PREFS.seatHeightM;
+  const clamped = Math.max(SEAT_HEIGHT_MIN_M, Math.min(SEAT_HEIGHT_MAX_M, raw));
+  return Math.round(clamped * 1000) / 1000 || 0;
+}
 
 export function sanitizeComfortPrefs(raw: unknown): QuestComfortPrefs {
-  if (!raw || typeof raw !== 'object') return { ...DEFAULT_COMFORT_PREFS };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...DEFAULT_COMFORT_PREFS };
   const r = raw as Record<string, unknown>;
+
   const turnMode: TurnMode =
     r.turnMode === 'snap30' || r.turnMode === 'snap45' || r.turnMode === 'smooth'
       ? r.turnMode
       : DEFAULT_COMFORT_PREFS.turnMode;
   const speed: SpeedPref =
-    r.speed === 'gentle' || r.speed === 'cruise'
-      ? r.speed
-      : DEFAULT_COMFORT_PREFS.speed;
+    r.speed === 'gentle' || r.speed === 'cruise' ? r.speed : DEFAULT_COMFORT_PREFS.speed;
   const haptics = typeof r.haptics === 'boolean' ? r.haptics : DEFAULT_COMFORT_PREFS.haptics;
-  return { turnMode, speed, haptics };
+  const vignette: VignettePref =
+    r.vignette === 'off' || r.vignette === 'normal' || r.vignette === 'strong'
+      ? r.vignette
+      : DEFAULT_COMFORT_PREFS.vignette;
+  const glass: GlassPref =
+    r.glass === 'canopy' || r.glass === 'porthole' ? r.glass : DEFAULT_COMFORT_PREFS.glass;
+  const hand: HandPref =
+    r.hand === 'right' || r.hand === 'left' ? r.hand : DEFAULT_COMFORT_PREFS.hand;
+  const oneHanded =
+    typeof r.oneHanded === 'boolean' ? r.oneHanded : DEFAULT_COMFORT_PREFS.oneHanded;
+  const fullSpeed: FullSpeedPref =
+    r.fullSpeed === 'hold' || r.fullSpeed === 'toggle'
+      ? r.fullSpeed
+      : DEFAULT_COMFORT_PREFS.fullSpeed;
+  const textSize: TextSizePref =
+    r.textSize === 1 || r.textSize === 1.2 || r.textSize === 1.4
+      ? r.textSize
+      : DEFAULT_COMFORT_PREFS.textSize;
+  const highContrast =
+    typeof r.highContrast === 'boolean' ? r.highContrast : DEFAULT_COMFORT_PREFS.highContrast;
+  const captions =
+    typeof r.captions === 'boolean' ? r.captions : DEFAULT_COMFORT_PREFS.captions;
+  const mono = typeof r.mono === 'boolean' ? r.mono : DEFAULT_COMFORT_PREFS.mono;
+  const language: LanguagePref =
+    r.language === 'auto' || isCoachLanguage(r.language)
+      ? r.language
+      : DEFAULT_COMFORT_PREFS.language;
+  const quality: QualityPref =
+    r.quality === 'standard' || r.quality === 'high' ? r.quality : DEFAULT_COMFORT_PREFS.quality;
+  const seatHeightM = sanitizeSeatHeightM(r.seatHeightM);
+
+  return {
+    turnMode,
+    speed,
+    haptics,
+    vignette,
+    glass,
+    hand,
+    oneHanded,
+    fullSpeed,
+    textSize,
+    highContrast,
+    captions,
+    mono,
+    language,
+    quality,
+    seatHeightM,
+  };
 }
 
 export function loadComfortPrefs(base: StorageLike | null = pageStorage()): QuestComfortPrefs {
@@ -57,7 +154,7 @@ export function loadComfortPrefs(base: StorageLike | null = pageStorage()): Ques
   }
 }
 
-export function saveComfortPrefs(prefs: QuestComfortPrefs, base: StorageLike | null = pageStorage()): void {
+export function saveComfortPrefs(prefs: Partial<QuestComfortPrefs>, base: StorageLike | null = pageStorage()): void {
   const store = prefixedStorage(base ?? memoryStorage());
   try {
     store.setItem(COMFORT_PREFS_SUBKEY, JSON.stringify(sanitizeComfortPrefs(prefs)));
@@ -69,6 +166,46 @@ export function saveComfortPrefs(prefs: QuestComfortPrefs, base: StorageLike | n
 export function cycleTurnMode(mode: TurnMode): TurnMode {
   const i = TURN_MODES.indexOf(mode);
   return TURN_MODES[(i + 1) % TURN_MODES.length];
+}
+
+export function cycleSpeedPref(speed: SpeedPref): SpeedPref {
+  return speed === 'gentle' ? 'cruise' : 'gentle';
+}
+
+export function cycleVignettePref(vignette: VignettePref): VignettePref {
+  const i = VIGNETTE_MODES.indexOf(vignette);
+  return VIGNETTE_MODES[(i + 1) % VIGNETTE_MODES.length];
+}
+
+export function cycleGlassPref(glass: GlassPref): GlassPref {
+  return glass === 'canopy' ? 'porthole' : 'canopy';
+}
+
+export function cycleHandPref(hand: HandPref): HandPref {
+  return hand === 'right' ? 'left' : 'right';
+}
+
+export function cycleFullSpeedPref(fullSpeed: FullSpeedPref): FullSpeedPref {
+  return fullSpeed === 'hold' ? 'toggle' : 'hold';
+}
+
+export function cycleTextSizePref(size: TextSizePref): TextSizePref {
+  const i = TEXT_SIZES.indexOf(size);
+  return TEXT_SIZES[(i + 1) % TEXT_SIZES.length];
+}
+
+export function cycleLanguagePref(lang: LanguagePref): LanguagePref {
+  const i = LANGUAGE_CYCLE.indexOf(lang);
+  return LANGUAGE_CYCLE[(i + 1) % LANGUAGE_CYCLE.length];
+}
+
+export function cycleQualityPref(quality: QualityPref): QualityPref {
+  return quality === 'standard' ? 'high' : 'standard';
+}
+
+export function cycleSeatHeightM(currentM: number): number {
+  const next = Math.round((sanitizeSeatHeightM(currentM) + SEAT_HEIGHT_STEP_M) * 1000) / 1000;
+  return next > SEAT_HEIGHT_MAX_M + 1e-6 ? SEAT_HEIGHT_MIN_M : sanitizeSeatHeightM(next);
 }
 
 export function snapDegreesFor(mode: TurnMode): number {
@@ -83,6 +220,45 @@ export function turnModeLabel(mode: TurnMode): string {
 
 export function speedPrefLabel(speed: SpeedPref): string {
   return speed === 'cruise' ? 'Cruise (4.5 m/s)' : 'Gentle (3.5 m/s)';
+}
+
+export function vignettePrefLabel(vignette: VignettePref): string {
+  if (vignette === 'off') return 'Off';
+  if (vignette === 'strong') return 'Strong';
+  return 'Normal';
+}
+
+export function glassPrefLabel(glass: GlassPref): string {
+  return glass === 'porthole' ? 'Porthole' : 'Canopy';
+}
+
+export function handPrefLabel(hand: HandPref): string {
+  return hand === 'left' ? 'Left' : 'Right';
+}
+
+export function fullSpeedPrefLabel(fullSpeed: FullSpeedPref): string {
+  return fullSpeed === 'toggle' ? 'Toggle' : 'Hold';
+}
+
+export function textSizePrefLabel(size: TextSizePref): string {
+  if (size === 1.4) return 'Large (140%)';
+  if (size === 1.2) return 'Medium (120%)';
+  return 'Standard (100%)';
+}
+
+export function languagePrefLabel(lang: LanguagePref): string {
+  if (lang === 'auto') return 'Auto';
+  return COACH_LANGUAGE_INFO[lang]?.nativeName ?? lang;
+}
+
+export function qualityPrefLabel(quality: QualityPref): string {
+  return quality === 'high' ? 'High' : 'Standard';
+}
+
+export function seatHeightPrefLabel(seatHeightM: number): string {
+  const cm = Math.round(sanitizeSeatHeightM(seatHeightM) * 100);
+  if (cm === 0) return '0 cm';
+  return `${cm > 0 ? '+' : ''}${cm} cm`;
 }
 
 /** The flight is offered to everyone (it waits for a press, with the still views one button away); Reduce Motion gets the still views. */
