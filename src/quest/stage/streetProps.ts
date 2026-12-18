@@ -877,10 +877,11 @@ export class StreetProps {
 
   private resetCrumbs(): void {
     this.shownCrumbs.clear();
-    for (const m of Object.values(this.crumbMeshes)) {
-      m.count = 0;
-      m.visible = false;
-    }
+    this.crumbsUploaded = false;
+    this.crumbMeshes.crumbCubes.count = 0;
+    this.crumbMeshes.crumbCubes.visible = false;
+    this.crumbMeshes.crumbSweet.count = 0;
+    this.crumbMeshes.crumbSweet.visible = false;
     this.shadows.count = this.staticShadowCount;
   }
 
@@ -890,7 +891,9 @@ export class StreetProps {
     return gx < 0 || gz < 0 || gx >= f.grid.gridW || gz >= f.grid.gridH ? -1 : gz * f.grid.gridW + gx;
   }
 
-  private readonly crumbPick: Array<{ i: number; d2: number }> = [];
+  private readonly crumbPickCubes: Array<{ i: number; d2: number }> = [];
+  private readonly crumbPickSweet: Array<{ i: number; d2: number }> = [];
+  private crumbsUploaded = false;
 
   private updateCrumbs(f: PropFrame): void {
     const crumbs = this.placed.crumbs;
@@ -904,43 +907,82 @@ export class StreetProps {
       if (d2 <= r2 && cell >= 0 && f.grid.density[cell] < CLEAN_THRESHOLD) this.pops.push({ id: c.id, cell, x: c.x, y: c.y, z: c.z });
     }
     // Shown now: in range, dirty enough (hysteresis), nearest CRUMB_CAP per shape.
+    const pickCubes = this.crumbPickCubes;
+    const pickSweet = this.crumbPickSweet;
+    pickCubes.length = 0;
+    pickSweet.length = 0;
+    let poolN = 0;
+    for (let i = 0; i < crumbs.length; i++) {
+      const c = crumbs[i];
+      const d2 = (c.x - f.eye.x) ** 2 + (c.z - f.eye.z) ** 2;
+      if (d2 > r2) continue;
+      const cell = this.cellOf(f, c.x, c.z);
+      if (cell < 0) continue;
+      const d = f.grid.density[cell];
+      if (d < (this.shownCrumbs.has(i) ? CLEAN_THRESHOLD : CRUMB_SHOW_DENSITY)) continue;
+      const entry = this.crumbPickPool[poolN] ?? (this.crumbPickPool[poolN] = { i: 0, d2: 0 });
+      entry.i = i;
+      entry.d2 = d2;
+      if (c.kind === 'crumbCubes') pickCubes.push(entry);
+      else pickSweet.push(entry);
+      poolN++;
+    }
+    if (pickCubes.length > CRUMB_CAP) {
+      pickCubes.sort(compareCrumbPick);
+      pickCubes.length = CRUMB_CAP;
+    }
+    if (pickSweet.length > CRUMB_CAP) {
+      pickSweet.sort(compareCrumbPick);
+      pickSweet.length = CRUMB_CAP;
+    }
+    const totalPicked = pickCubes.length + pickSweet.length;
+    let sameSet = this.crumbsUploaded && totalPicked === this.shownCrumbs.size;
+    if (sameSet) {
+      for (let k = 0; k < pickCubes.length; k++) {
+        if (!this.shownCrumbs.has(pickCubes[k].i)) {
+          sameSet = false;
+          break;
+        }
+      }
+    }
+    if (sameSet) {
+      for (let k = 0; k < pickSweet.length; k++) {
+        if (!this.shownCrumbs.has(pickSweet[k].i)) {
+          sameSet = false;
+          break;
+        }
+      }
+    }
+    if (sameSet) return;
+
     const next = this.spareCrumbs;
     next.clear();
     let shadowN = this.staticShadowCount;
-    for (const kind of ['crumbCubes', 'crumbSweet'] as const) {
-      const pick = this.crumbPick;
-      pick.length = 0;
-      let poolN = 0;
-      for (let i = 0; i < crumbs.length; i++) {
-        const c = crumbs[i];
-        if (c.kind !== kind) continue;
-        const d2 = (c.x - f.eye.x) ** 2 + (c.z - f.eye.z) ** 2;
-        if (d2 > r2) continue;
-        const cell = this.cellOf(f, c.x, c.z);
-        if (cell < 0) continue;
-        const d = f.grid.density[cell];
-        if (d < (this.shownCrumbs.has(i) ? CLEAN_THRESHOLD : CRUMB_SHOW_DENSITY)) continue;
-        const entry = this.crumbPickPool[poolN] ?? (this.crumbPickPool[poolN] = { i: 0, d2: 0 });
-        entry.i = i;
-        entry.d2 = d2;
-        pick.push(entry);
-        poolN++;
-      }
-      if (pick.length > CRUMB_CAP) {
-        pick.sort((a, b) => a.d2 - b.d2);
-        pick.length = CRUMB_CAP;
-      }
-      const mesh = this.crumbMeshes[kind];
-      for (let k = 0; k < pick.length; k++) {
-        const idx = pick[k].i;
-        mesh.setMatrixAt(k, this.crumbMatrices[idx]);
-        next.add(idx);
-        this.shadows.setMatrixAt(shadowN++, this.crumbShadowMatrices[idx]);
-      }
-      mesh.count = pick.length;
-      mesh.visible = pick.length > 0;
-      mesh.instanceMatrix.needsUpdate = true;
-      if (pick.length > 0) mesh.computeBoundingSphere();
+    const cubesMesh = this.crumbMeshes.crumbCubes;
+    for (let k = 0; k < pickCubes.length; k++) {
+      const idx = pickCubes[k].i;
+      cubesMesh.setMatrixAt(k, this.crumbMatrices[idx]);
+      next.add(idx);
+      this.shadows.setMatrixAt(shadowN++, this.crumbShadowMatrices[idx]);
+    }
+    cubesMesh.count = pickCubes.length;
+    cubesMesh.visible = pickCubes.length > 0;
+    if (pickCubes.length > 0) {
+      cubesMesh.instanceMatrix.needsUpdate = true;
+      cubesMesh.computeBoundingSphere();
+    }
+    const sweetMesh = this.crumbMeshes.crumbSweet;
+    for (let k = 0; k < pickSweet.length; k++) {
+      const idx = pickSweet[k].i;
+      sweetMesh.setMatrixAt(k, this.crumbMatrices[idx]);
+      next.add(idx);
+      this.shadows.setMatrixAt(shadowN++, this.crumbShadowMatrices[idx]);
+    }
+    sweetMesh.count = pickSweet.length;
+    sweetMesh.visible = pickSweet.length > 0;
+    if (pickSweet.length > 0) {
+      sweetMesh.instanceMatrix.needsUpdate = true;
+      sweetMesh.computeBoundingSphere();
     }
     this.shadows.count = shadowN;
     this.shadows.visible = shadowN > 0;
@@ -948,15 +990,23 @@ export class StreetProps {
     if (shadowN > 0) this.shadows.computeBoundingSphere();
     this.spareCrumbs = this.shownCrumbs;
     this.shownCrumbs = next;
+    this.crumbsUploaded = true;
   }
 
   /** Lit bulbs as halos for the cab's halo batch (world centres), nearest first, at most `max`. */
+  private litSortEye: THREE.Vector3 | null = null;
+  private readonly compareLitHalo = (a: number, b: number): number =>
+    this.bulbCentres[a].distanceToSquared(this.litSortEye!) - this.bulbCentres[b].distanceToSquared(this.litSortEye!);
+
   litHalos(eye: THREE.Vector3, max: number, out: Array<{ centre: THREE.Vector3; radius: number; color: THREE.Color }>): number {
     if (!this.group.visible) return 0;
     const idx = this.litIdx;
     idx.length = 0;
     for (let i = 0; i < this.lit.length; i++) if (this.lit[i] && this.objects[this.lampBatchIndex[i]].inRange) idx.push(i);
-    idx.sort((a, b) => this.bulbCentres[a].distanceToSquared(eye) - this.bulbCentres[b].distanceToSquared(eye));
+    if (idx.length > 1) {
+      this.litSortEye = eye;
+      idx.sort(this.compareLitHalo);
+    }
     const n = Math.min(max, idx.length, out.length);
     for (let k = 0; k < n; k++) {
       out[k].centre.copy(this.bulbCentres[idx[k]]);
@@ -997,6 +1047,7 @@ export class StreetProps {
  * only inside `if (TEST_HOOKS)`). Each batch's original index array is snapshotted lazily on first omit.
  */
 const omitState = new WeakMap<StreetProps, string | null>();
+const compareCrumbPick = (a: { i: number; d2: number }, b: { i: number; d2: number }): number => a.d2 - b.d2;
 
 /** Draws every in-range placed object of `props.batch` except `id` (null: all in-range), compacting the active index range. */
 export function omitBatchObject(props: StreetProps, id: string | null): boolean {

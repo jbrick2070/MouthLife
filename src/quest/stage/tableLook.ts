@@ -16,16 +16,31 @@ export const DEPTH_CUE_HALF_M = 0.5;
  * `uDepthCue` for an eye at `eye` (cartridge units): the fog starts beyond the farthest corner of the
  * board's drawn box, so nothing on the board is ever dimmed, wherever the player stands or leans.
  */
-export function depthCueFor(eye: Vec3, board: Box3Like, metresPerUnit: number): { start: number; density: number } {
+export function depthCueFor(
+  eye: Vec3,
+  board: Box3Like,
+  metresPerUnit: number,
+  out?: { start: number; density: number },
+): { start: number; density: number } {
   let far = 0;
-  for (const x of [board.min.x, board.max.x]) {
-    for (const y of [board.min.y, board.max.y]) {
-      for (const z of [board.min.z, board.max.z]) {
-        far = Math.max(far, Math.hypot(x - eye.x, y - eye.y, z - eye.z));
-      }
-    }
+  const x0 = board.min.x - eye.x;
+  const x1 = board.max.x - eye.x;
+  const y0 = board.min.y - eye.y;
+  const y1 = board.max.y - eye.y;
+  const z0 = board.min.z - eye.z;
+  const z1 = board.max.z - eye.z;
+  const dx = Math.abs(x0) > Math.abs(x1) ? x0 : x1;
+  const dy = Math.abs(y0) > Math.abs(y1) ? y0 : y1;
+  const dz = Math.abs(z0) > Math.abs(z1) ? z0 : z1;
+  far = Math.hypot(dx, dy, dz);
+  const start = far + DEPTH_CUE_MARGIN_M / metresPerUnit;
+  const density = metresPerUnit / DEPTH_CUE_HALF_M;
+  if (out) {
+    out.start = start;
+    out.density = density;
+    return out;
   }
-  return { start: far + DEPTH_CUE_MARGIN_M / metresPerUnit, density: metresPerUnit / DEPTH_CUE_HALF_M };
+  return { start, density };
 }
 
 /**
@@ -36,6 +51,21 @@ export function depthCueFor(eye: Vec3, board: Box3Like, metresPerUnit: number): 
  * a faint wash that shifts with the player's head. The rest of the city's relief comes from the dive
  * look's key and fill lights (`uDiveLook`), which are directions and so do not care about scale.
  */
-export function headlampFor(probe: { x: number; z: number }, probeY: number, facingRad: number): [number, number, number, number] {
-  return [probe.x + Math.cos(facingRad) * 0.95, probeY + 1.35, probe.z + Math.sin(facingRad) * 0.95, 1];
+export function headlampFor(
+  probe: { x: number; z: number },
+  probeY: number,
+  facingRad: number,
+  out?: [number, number, number, number],
+): [number, number, number, number] {
+  const x = probe.x + Math.cos(facingRad) * 0.95;
+  const y = probeY + 1.35;
+  const z = probe.z + Math.sin(facingRad) * 0.95;
+  if (out) {
+    out[0] = x;
+    out[1] = y;
+    out[2] = z;
+    out[3] = 1;
+    return out;
+  }
+  return [x, y, z, 1];
 }

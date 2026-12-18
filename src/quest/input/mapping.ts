@@ -35,24 +35,47 @@ export function horizontalBearing(from: Vec3, to: Vec3): Vec2 | null {
  * A stick (x right, y down, as the gamepad reports it; already past its dead zone) turned into a
  * move along `forward`: pushing up drives along forward, pushing right drives to its right.
  */
-export function mapStick(stick: { x: number; y: number }, forward: Vec2): Move {
+export function mapStick(stick: { x: number; y: number }, forward: Vec2, out?: Move): Move {
   // The right of a facing (fx, fz) in x-east, z-south: facing north (0, -1), right is east (1, 0).
   const rx = -forward.z;
   const rz = forward.x;
   const up = -stick.y;
-  return { moveX: rx * stick.x + forward.x * up, moveZ: rz * stick.x + forward.z * up };
+  const moveX = rx * stick.x + forward.x * up;
+  const moveZ = rz * stick.x + forward.z * up;
+  if (out) {
+    out.moveX = moveX;
+    out.moveZ = moveZ;
+    return out;
+  }
+  return { moveX, moveZ };
 }
 
 /** The shared radial dead zone of the web game's sticks (GamepadInput applyStickDeadzone, 0.18). */
-export function deadZoned(x: number, y: number): { x: number; y: number } {
-  return applyStickDeadzone(x, y);
+export function deadZoned(x: number, y: number, out?: { x: number; y: number }): { x: number; y: number } {
+  if (x === 0 && y === 0) {
+    if (out) {
+      out.x = 0;
+      out.y = 0;
+      return out;
+    }
+    return { x: 0, y: 0 };
+  }
+  const res = applyStickDeadzone(x, y);
+  if (out) {
+    out.x = res.x;
+    out.y = res.y;
+    return out;
+  }
+  return res;
 }
 
 /** Latches the forward bearing while the stick is pushed (see the top of this file). */
 export class StickSteer {
   private forward: Vec2 | null = null;
+  private readonly forwardScratch: Vec2 = { x: NORTH.x, z: NORTH.z };
+  private readonly moveScratch: Move = { moveX: 0, moveZ: 0 };
   /** The last bearing used, for a head straight over the board's centre. */
-  private last: Vec2 = { ...NORTH };
+  private readonly last: Vec2 = { x: NORTH.x, z: NORTH.z };
 
   /** The latched forward, or null while the stick rests. */
   get latched(): Readonly<Vec2> | null {
@@ -63,16 +86,33 @@ export class StickSteer {
    * `stick`: after the dead zone. `head` and `centre`: cartridge units; `head` may be null when the
    * headset gives no pose this frame (the last bearing is used then).
    */
-  update(stick: { x: number; y: number }, head: Vec3 | null, centre: Vec3): Move {
+  update(stick: { x: number; y: number }, head: Vec3 | null, centre: Vec3, out?: Move): Move {
+    const target = out ?? this.moveScratch;
     if (stick.x === 0 && stick.y === 0) {
       this.forward = null;
-      return { moveX: 0, moveZ: 0 };
+      target.moveX = 0;
+      target.moveZ = 0;
+      return target;
     }
     if (!this.forward) {
-      this.forward = (head && horizontalBearing(head, centre)) ?? { ...this.last };
-      this.last = { ...this.forward };
+      let fx = this.last.x;
+      let fz = this.last.z;
+      if (head) {
+        const dx = centre.x - head.x;
+        const dz = centre.z - head.z;
+        const len = Math.hypot(dx, dz);
+        if (len > 1e-6) {
+          fx = dx / len;
+          fz = dz / len;
+        }
+      }
+      this.forwardScratch.x = fx;
+      this.forwardScratch.z = fz;
+      this.forward = this.forwardScratch;
+      this.last.x = fx;
+      this.last.z = fz;
     }
-    return mapStick(stick, this.forward);
+    return mapStick(stick, this.forward, target);
   }
 
   /** Lets go: the next push latches a fresh bearing. */
@@ -142,9 +182,30 @@ export function cabDrive(
   headingRad: number,
   forwardK: number,
   lateralK = cabLateralMagnitude(forwardK),
+  out?: Move,
 ): Move {
-  if (stick.x === 0 && stick.y === 0) return { moveX: 0, moveZ: 0 };
-  return mapStick({ x: stick.x * lateralK, y: stick.y * forwardK }, { x: Math.cos(headingRad), z: Math.sin(headingRad) });
+  if (stick.x === 0 && stick.y === 0) {
+    if (out) {
+      out.moveX = 0;
+      out.moveZ = 0;
+      return out;
+    }
+    return { moveX: 0, moveZ: 0 };
+  }
+  const fx = Math.cos(headingRad);
+  const fz = Math.sin(headingRad);
+  const rx = -fz;
+  const rz = fx;
+  const sx = stick.x * lateralK;
+  const up = -(stick.y * forwardK);
+  const moveX = rx * sx + fx * up;
+  const moveZ = rz * sx + fz * up;
+  if (out) {
+    out.moveX = moveX;
+    out.moveZ = moveZ;
+    return out;
+  }
+  return { moveX, moveZ };
 }
 
 /**

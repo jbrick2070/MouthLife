@@ -5,11 +5,16 @@
 
 import type { SessionInputCommand } from '../engine/sim/WorldSession';
 import { QuestInput, type InputSample } from './input/QuestInput';
-import { FixedStepLoop, type LoopFrame } from './loop';
+import { FixedStepLoop, QUEST_FIXED_DT, type LoopFrame } from './loop';
 
 export class PlayClock {
   readonly loop = new FixedStepLoop();
   readonly input = new QuestInput();
+  private activeStep: ((dt: number, take: (out?: SessionInputCommand) => SessionInputCommand) => void) | null = null;
+  private readonly boundTake = (out?: SessionInputCommand): SessionInputCommand => this.input.command(QUEST_FIXED_DT, out);
+  private readonly boundStep = (dt: number): void => {
+    this.activeStep?.(dt, this.boundTake);
+  };
 
   get isPaused(): boolean {
     return this.loop.isPaused;
@@ -41,10 +46,16 @@ export class PlayClock {
   }
 
   /**
-   * Advances to `timeMs` and calls `step` once per fixed step due. `take()` hands out the step's
-   * command, consuming its presses; a step that does not call it leaves the presses waiting.
+   * Advances to `timeMs` and calls `step` once per fixed step due. `take(out?)` hands out the step's
+   * command, consuming its presses (writing into `out` when provided); a step that does not call it
+   * leaves the presses waiting.
    */
-  frame(timeMs: number, step: (dt: number, take: () => SessionInputCommand) => void): LoopFrame {
-    return this.loop.frame(timeMs, (dt) => step(dt, () => this.input.command()));
+  frame(timeMs: number, step: (dt: number, take: (out?: SessionInputCommand) => SessionInputCommand) => void): LoopFrame {
+    this.activeStep = step;
+    try {
+      return this.loop.frame(timeMs, this.boundStep);
+    } finally {
+      this.activeStep = null;
+    }
   }
 }

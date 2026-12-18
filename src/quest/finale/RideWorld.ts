@@ -172,6 +172,12 @@ export class RideWorld {
   private readonly p = new THREE.Vector3();
   private readonly s = new THREE.Vector3();
   private readonly e = new THREE.Euler();
+  private signBuilt = false;
+  private lastSignIn = -1;
+  private lastSignClock = -1;
+  private ringsBuilt = false;
+  private lastRingsOpen = -1;
+  private lastRingsClock = -1;
 
   constructor(city: string, kit: RideKit) {
     const look = LOOKS[city];
@@ -411,23 +417,31 @@ export class RideWorld {
     // A firework lights the walls round it, then fades. They open slower than two a second.
     const flash = u.uFlash.value as THREE.Color;
     flash.setRGB(0, 0, 0);
-    BURSTS.forEach((burst, k) => {
-      const age = burstT - burst.t;
-      if (calm || age < 0 || age > 2) return;
-      const level = smooth01(age / 0.25) * Math.exp(-age * 2) * 0.5;
-      this.p.set(burst.x, burst.y, burst.z);
-      if (level > flash.r + flash.g + flash.b) (u.uFlashFrom.value as THREE.Vector3).copy(this.p);
-      _tint.set(this.look.bursts[k % this.look.bursts.length]);
-      flash.r += _tint.r * level;
-      flash.g += _tint.g * level;
-      flash.b += _tint.b * level;
-    });
+    if (!calm) {
+      const burstColors = this.look.bursts;
+      for (let k = 0; k < BURSTS.length; k++) {
+        const burst = BURSTS[k];
+        const age = burstT - burst.t;
+        if (age < 0 || age > 2) continue;
+        const level = smooth01(age / 0.25) * Math.exp(-age * 2) * 0.5;
+        this.p.set(burst.x, burst.y, burst.z);
+        if (level > flash.r + flash.g + flash.b) (u.uFlashFrom.value as THREE.Vector3).copy(this.p);
+        _tint.set(burstColors[k % burstColors.length]);
+        flash.r += _tint.r * level;
+        flash.g += _tint.g * level;
+        flash.b += _tint.b * level;
+      }
+    }
 
     const inCity = pose.z > CITY_GONE_Z;
     const peopled = t < WATER_GONE_T;
-    for (const o of this.shore) o.visible = o === this.city ? peopled : inCity;
+    for (let i = 0; i < this.shore.length; i++) {
+      const o = this.shore[i];
+      o.visible = o === this.city ? peopled : inCity;
+    }
     if (peopled) {
-      this.places.forEach((own, i) => {
+      for (let i = 0; i < this.places.length; i++) {
+        const own = this.places[i];
         const { place } = own;
         const near = Math.hypot(place.x - pose.x, place.z - pose.z) - own.reach < (place.size < 3 ? 16 : this.nearM) && place.z < pose.z + 6 + own.reach;
         if (near !== own.near) {
@@ -444,13 +458,16 @@ export class RideWorld {
           this.city.setVisibleAt(i, shown);
           this.mirror.setVisibleAt(i, shown);
         }
-      });
+      }
     }
     this.sparks.visible = !calm && t < RING_FLIGHT.start + 1;
 
     const signIn = smooth01((t - 8.5) / 2);
     this.sign.visible = signIn > 0 && pose.z > SIGN.z - 3;
-    if (this.sign.visible) {
+    if (this.sign.visible && (!this.signBuilt || signIn !== this.lastSignIn || clock !== this.lastSignClock)) {
+      this.signBuilt = true;
+      this.lastSignIn = signIn;
+      this.lastSignClock = clock;
       for (let i = 0; i < SIGN.count; i++) {
         const a = (i / SIGN.count) * Math.PI * 2 + clock * 0.18;
         const r = SIGN.radius * (0.3 + 0.7 * signIn);
@@ -473,7 +490,10 @@ export class RideWorld {
 
     const open = smooth01((t - (T.portalOpen - 1)) / 1.8);
     this.rings.visible = open > 0;
-    if (this.rings.visible) {
+    if (this.rings.visible && (!this.ringsBuilt || open !== this.lastRingsOpen || clock !== this.lastRingsClock)) {
+      this.ringsBuilt = true;
+      this.lastRingsOpen = open;
+      this.lastRingsClock = clock;
       for (let k = 0; k < RING_COUNT; k++) {
         const z = RING_FIRST_Z - k * RING_FLIGHT.spacing;
         const at = this.ringMiddle(z);
@@ -526,7 +546,8 @@ export class RideWorld {
     const { x, y, z, yaw } = this.pose;
     const size = HUG.size * (0.6 + 0.4 * smooth01(alpha));
     const bob = calm ? 0 : Math.sin(clock * 1.1) * 0.06;
-    const [dx, dz] = [-Math.sin(yaw), -Math.cos(yaw)];
+    const dx = -Math.sin(yaw);
+    const dz = -Math.cos(yaw);
     this.tooth.visible = true;
     this.tooth.position.set(x + dx * HUG.away, y + HUG.up + bob, z + dz * HUG.away);
     this.tooth.rotation.y = yaw;

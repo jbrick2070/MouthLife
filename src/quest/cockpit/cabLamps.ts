@@ -622,10 +622,29 @@ export class CabLamps {
   }
 
   /** World halos into the cab's frame (`out`), each capped at `maxDeg` across from the eye; returns `count`. */
+  private readonly cachedWorld = new Float32Array(16);
+  private inverseValid = false;
+  private cachedScale = 1;
+
   private toCab(src: readonly BeaconHalo[], count: number, eye: THREE.Vector3, maxDeg: number, out: readonly BeaconHalo[]): number {
     this.group.updateWorldMatrix(true, false);
-    this.inverse.copy(this.group.matrixWorld).invert();
-    const scale = this.group.matrixWorld.getMaxScaleOnAxis();
+    const els = this.group.matrixWorld.elements;
+    let same = this.inverseValid;
+    if (same) {
+      for (let i = 0; i < 16; i++) {
+        if (els[i] !== this.cachedWorld[i]) {
+          same = false;
+          break;
+        }
+      }
+    }
+    if (!same) {
+      for (let i = 0; i < 16; i++) this.cachedWorld[i] = els[i];
+      this.inverse.copy(this.group.matrixWorld).invert();
+      this.cachedScale = this.group.matrixWorld.getMaxScaleOnAxis();
+      this.inverseValid = true;
+    }
+    const scale = this.cachedScale;
     this.eyeLocal.copy(eye).applyMatrix4(this.inverse);
     const tan = Math.tan(THREE.MathUtils.degToRad(maxDeg / 2));
     for (let k = 0; k < count; k++) {

@@ -94,6 +94,8 @@ export class VrTranslator {
   private exact = new Map<string, string>();
   /** Compiled pattern matchers for pre-formatted strings (`"Plaque City Clear!"` -> `"{0} Clear!"`). */
   private patterns: VrPattern[] = [];
+  private readonly noSlotCache = new Map<string, string>();
+  private cachedTextKey = 'en#0';
   private readonly listeners = new Set<() => void>();
 
   constructor(
@@ -116,7 +118,7 @@ export class VrTranslator {
 
   /** Key fragment included in every canvas `drawnKey` / `stateKey` so async pack arrival triggers redraws. */
   getTextKey(): string {
-    return `${this.lang}#${this.revision}`;
+    return this.cachedTextKey;
   }
 
   onLanguageChange(listener: () => void): () => void {
@@ -132,6 +134,7 @@ export class VrTranslator {
     this.lang = lang;
     this.templates.clear();
     this.exact.clear();
+    this.noSlotCache.clear();
     this.patterns = [];
     if (lang !== 'en' && catalog) {
       for (const [rawKey, value] of Object.entries(catalog)) {
@@ -167,6 +170,7 @@ export class VrTranslator {
       this.patterns.sort((a, b) => b.weight - a.weight);
     }
     this.revision++;
+    this.cachedTextKey = `${this.lang}#${this.revision}`;
     if (typeof document !== 'undefined' && document.documentElement) {
       document.documentElement.lang = documentLanguageTag(lang);
     }
@@ -240,8 +244,12 @@ export class VrTranslator {
       return fillVrSlots(english, translatedSlots);
     }
 
+    const cached = this.noSlotCache.get(english);
+    if (cached !== undefined) return cached;
     const found = this.lookupNormalized(norm(english));
-    return found !== null ? preserveOuterSpaces(english, found) : english;
+    const result = found !== null ? preserveOuterSpaces(english, found) : english;
+    if (this.noSlotCache.size < 2048) this.noSlotCache.set(english, result);
+    return result;
   }
 
   private translateSlotValue(slot: string | number | undefined | null): string {
@@ -338,10 +346,6 @@ export function setVrLanguage(
 
 export function getVrLanguage(): CoachLanguage {
   return vrTranslator.getLanguage();
-}
-
-export function getVrTextRevision(): number {
-  return vrTranslator.getRevision();
 }
 
 export function vrTextKey(): string {

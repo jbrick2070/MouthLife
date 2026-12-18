@@ -12,6 +12,9 @@
 // north, as in the flat game. Pure numbers only, so vitest can check it without three.js.
 
 import { CELL_SIZE } from '../config/gameConfig';
+import { countAlloc } from './allocCount';
+
+const TEST_HOOKS = import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD === '1';
 
 export interface Vec3 {
   x: number;
@@ -96,11 +99,6 @@ export function cartridgeToRoom(fit: RigFit, p: Vec3): Vec3 {
     y: fit.tableHeight + (p.y - fit.anchor.y) * fit.metresPerUnit,
     z: (p.z - fit.anchor.z) * fit.metresPerUnit,
   };
-}
-
-/** The rig's transform in the scene for a rig standing at `standAt` in the room. */
-export function rigPose(fit: RigFit, standAt: Vec3): { position: Vec3; scale: number } {
-  return { position: roomToCartridge(fit, standAt), scale: fit.scale };
 }
 
 /** The slice of a three.js Object3D the rig/table pose needs (kept structural so this file stays three-free). */
@@ -291,9 +289,17 @@ export function headingToYaw(headingRad: number): number {
   return -headingRad - Math.PI / 2;
 }
 
-/** The unit x/z direction of a heading (sim convention). */
-export function headingVector(headingRad: number): { x: number; z: number } {
-  return { x: Math.cos(headingRad), z: Math.sin(headingRad) };
+/** The unit x/z direction of a heading (sim convention). Writes into `out` when provided. */
+export function headingVector(headingRad: number, out?: { x: number; z: number }): { x: number; z: number } {
+  const x = Math.cos(headingRad);
+  const z = Math.sin(headingRad);
+  if (out) {
+    out.x = x;
+    out.z = z;
+    return out;
+  }
+  if (TEST_HOOKS) countAlloc('headingVector');
+  return { x, z };
 }
 
 /** The yaw (rotation about +y) a forward direction (x, y, z) faces, ignoring its pitch. */
@@ -315,9 +321,15 @@ export interface CabRigPose {
 
 /**
  * The rig's transform that puts the calibrated eye on `seatEye` (cartridge units) facing
- * `headingRad`, at `metresPerUnit`.
+ * `headingRad`, at `metresPerUnit`. Writes into `out` when provided.
  */
-export function cabRigPose(seatEye: Vec3, headingRad: number, calib: CabCalibration, metresPerUnit = CAB_METRES_PER_UNIT): CabRigPose {
+export function cabRigPose(
+  seatEye: Vec3,
+  headingRad: number,
+  calib: CabCalibration,
+  metresPerUnit = CAB_METRES_PER_UNIT,
+  out?: CabRigPose,
+): CabRigPose {
   const scale = cabScale(metresPerUnit);
   const yaw = headingToYaw(headingRad) - calib.yaw;
   const c = Math.cos(yaw);
@@ -326,8 +338,20 @@ export function cabRigPose(seatEye: Vec3, headingRad: number, calib: CabCalibrat
   const kx = scale * calib.x;
   const ky = scale * calib.y;
   const kz = scale * calib.z;
+  const px = seatEye.x - (c * kx + s * kz);
+  const py = seatEye.y - ky;
+  const pz = seatEye.z - (-s * kx + c * kz);
+  if (out) {
+    out.position.x = px;
+    out.position.y = py;
+    out.position.z = pz;
+    out.yaw = yaw;
+    out.scale = scale;
+    return out;
+  }
+  if (TEST_HOOKS) countAlloc('cabRigPose');
   return {
-    position: { x: seatEye.x - (c * kx + s * kz), y: seatEye.y - ky, z: seatEye.z - (-s * kx + c * kz) },
+    position: { x: px, y: py, z: pz },
     yaw,
     scale,
   };

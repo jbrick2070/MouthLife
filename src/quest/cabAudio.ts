@@ -199,6 +199,13 @@ export class CabAudioController {
   private unsubs: Array<() => void> = [];
   private stepNewlyCleaned = 0;
   private lastSynergyRank = -1;
+  private readonly scrubScratch: ScrubState = {
+    active: false,
+    probeSpeed: 0,
+    newlyCleaned: 0,
+    cleanRatio: 0,
+    brush: undefined,
+  };
   readonly counters: CabAudioCounters = emptyCounters();
   /** Optional caption callback fired beside the six meaningful sound cues while live (C6). */
   onCue?: (kind: CaptionKind, pan?: number) => void;
@@ -417,13 +424,13 @@ export class CabAudioController {
     }
 
     const active = s.brushEligible;
-    this.sound.updateScrub({
-      active,
-      probeSpeed: s.session.probeSpeed,
-      newlyCleaned,
-      cleanRatio: s.session.grid.getWorldCleanRatio(),
-      brush: s.session.hasHydroSonicUpgrade ? 'hydro-sonic' : s.session.hasBassUpgrade ? 'bass' : undefined,
-    });
+    const scrub = this.scrubScratch;
+    scrub.active = active;
+    scrub.probeSpeed = s.session.probeSpeed;
+    scrub.newlyCleaned = newlyCleaned;
+    scrub.cleanRatio = s.session.grid.getWorldCleanRatio();
+    scrub.brush = s.session.hasHydroSonicUpgrade ? 'hydro-sonic' : s.session.hasBassUpgrade ? 'bass' : undefined;
+    this.sound.updateScrub(scrub);
     if (active) {
       this.counters.scrubSteps++;
       if (newlyCleaned > 0) this.counters.scrubDirtySteps++;

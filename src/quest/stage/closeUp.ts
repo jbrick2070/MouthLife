@@ -529,6 +529,16 @@ export class CabCloseUp {
   /** The rings drawn last frame: centre x, z per ring (cartridge units), and their outer radius. */
   private readonly ringCentres = new Float32Array(16 * 2);
   private ringRadius = 0;
+  /** Mount-cached beacon tint and per-site colony ring poses; dirty-tracked ring GPU uploads (C8). */
+  private cachedTintCartridge: WorldCartridge | null = null;
+  private cachedTintHex = 0x5eead4;
+  private ringPoseSession: WorldSession | null = null;
+  private ringPoseRadius = -1;
+  private readonly ringPoseCache: Array<{ y: number; nx: number; ny: number; nz: number }> = [];
+  private ringsLastMask = -1;
+  private ringsLastRadius = -1;
+  private ringsLastTint = -1;
+  private ringsUploadNeeded = true;
   /** Reused every frame: a ring's pose, and the contact shadows handed to the enamel. */
   private readonly pose: ColonyRingPose = { y: 0, normal: { x: 0, y: 1, z: 0 } };
   private readonly shadowList: THREE.Vector3[] = [];
@@ -674,7 +684,13 @@ export class CabCloseUp {
    * A new city: the dome shells read its enamel's plaque grid (the same uniform objects, so every
    * upload reaches them) and stand over its domes, and the colony sector cache builds once.
    */
-  mount(cartridge: WorldCartridge, enamelUniforms: Record<string, THREE.IUniform>, session?: WorldSession): void {
+  mount(
+    cartridge: WorldCartridge,
+    enamelUniforms: Record<string, THREE.IUniform>,
+    session?: WorldSession,
+    terrainY?: (x: number, z: number) => number,
+    metresPerUnit = 1,
+  ): void {
     const u = this.domeMat.uniforms;
     u.uSurfaceTex = enamelUniforms.uSurfaceTex;
     u.uWorldSize = enamelUniforms.uWorldSize;
@@ -683,18 +699,50 @@ export class CabCloseUp {
     // these (the same program, no recompile), so a second city's domes do not read the first city's grid.
     this.domeMat.needsUpdate = true;
     this.domeDefs = (cartridge.epsDomes ?? []).slice(0, 8);
+    this.cachedTintCartridge = cartridge;
+    this.cachedTintHex = pickColonyBeaconTint(cartridge.palette);
     this.domes.count = 0;
     this.rings.count = 0;
     this.columns.count = 0;
     this.colonyColumnCount = 0;
     this.gateBeaconDrawn = false;
     this.ringSiteIds.length = 0;
+    this.ringPoseSession = null;
+    this.ringPoseRadius = -1;
+    this.ringsLastMask = -1;
+    this.ringsLastRadius = -1;
+    this.ringsLastTint = -1;
+    this.ringsUploadNeeded = true;
     if (session) {
       this.sectorSampler.mount(session.grid, session.sites);
       this.sectorsMountedFor = session;
+      if (terrainY) {
+        const ringR = (COLONY_RING_DIAMETER_M / 2) / metresPerUnit;
+        this.cacheRingPoses(session, terrainY, ringR);
+      }
     } else {
       this.sectorsMountedFor = null;
     }
+  }
+
+  private cacheRingPoses(session: WorldSession, terrainY: (x: number, z: number) => number, ringR: number): void {
+    const sites = session.sites;
+    this.ringPoseCache.length = sites.length;
+    for (let si = 0; si < sites.length; si++) {
+      const site = sites[si];
+      const pose = colonyRingPose(terrainY, site.pos.x, site.pos.z, ringR, this.pose);
+      let slot = this.ringPoseCache[si];
+      if (!slot) {
+        slot = { y: 0, nx: 0, ny: 1, nz: 0 };
+        this.ringPoseCache[si] = slot;
+      }
+      slot.y = pose.y;
+      slot.nx = pose.normal.x;
+      slot.ny = pose.normal.y;
+      slot.nz = pose.normal.z;
+    }
+    this.ringPoseSession = session;
+    this.ringPoseRadius = ringR;
   }
 
   /**
@@ -729,7 +777,10 @@ export class CabCloseUp {
       this.colonyColumnCount = 0;
       this.gateBeaconDrawn = false;
       this.ringSiteIds.length = 0;
+      this.ringsUploadNeeded = true;
       this.resetTuftFeedback();
+    } else {
+      this.ringsUploadNeeded = true;
     }
   }
 
@@ -817,6 +868,11 @@ export class CabCloseUp {
     return this.cab;
   }
 
+  /** Forces colony ring matrices/colors to re-upload on the next cab frame (used by test hooks). */
+  invalidateRings(): void {
+    this.ringsUploadNeeded = true;
+  }
+
   /** One frame, after the entity batch's own update: the cab's rings and domes. */
   update(f: CloseUpFrame): void {
     if (f.cab !== this.cab) this.setCab(f.cab);
@@ -890,37 +946,85 @@ export class CabCloseUp {
         this.sectorSampler.sample(f.session.grid, f.session.sites, f.nowSec);
       }
     }
-    const tint = pickColonyBeaconTint(f.cartridge.palette);
+    if (this.cachedTintCartridge !== f.cartridge) {
+      this.cachedTintCartridge = f.cartridge;
+      this.cachedTintHex = pickColonyBeaconTint(f.cartridge.palette);
+    }
+    const tint = this.cachedTintHex;
     const ringR = (COLONY_RING_DIAMETER_M / 2) * unit;
-    let n = 0;
-    this.ringRadius = ringR;
-    this.ringSiteIds.length = 0;
     const sites = f.session.sites;
-    for (let si = 0; si < sites.length; si++) {
+    if (this.ringPoseSession !== f.session || Math.abs(this.ringPoseRadius - ringR) > 1e-6 || this.ringPoseCache.length !== sites.length) {
+      this.cacheRingPoses(f.session, f.terrainY, ringR);
+    }
+    let openMask = 0;
+    let n = 0;
+    for (let si = 0; si < sites.length && n < 16; si++) {
+      if (!sites[si].restored) {
+        openMask |= 1 << si;
+        n++;
+      }
+    }
+    const poseDirty =
+      this.ringsUploadNeeded ||
+      openMask !== this.ringsLastMask ||
+      Math.abs(ringR - this.ringsLastRadius) > 1e-6 ||
+      tint !== this.ringsLastTint;
+    this.ringRadius = ringR;
+    let sectorsDirty = poseDirty;
+    if (poseDirty) {
+      this.ringSiteIds.length = 0;
+    }
+    const secArr = this.ringSectorsAttr.array as Float32Array;
+    let idx = 0;
+    for (let si = 0; si < sites.length && idx < 16; si++) {
       const site = sites[si];
-      if (site.restored || n >= 16) continue;
-      // Laid on the ground's slope there and lifted clear of its curve, so no part of it sinks in.
-      const pose = colonyRingPose(f.terrainY, site.pos.x, site.pos.z, ringR, this.pose);
-      this.placer.position.set(site.pos.x, pose.y + 0.04 * unit, site.pos.z);
-      this.placer.quaternion.setFromUnitVectors(UP, this.tilt.set(pose.normal.x, pose.normal.y, pose.normal.z));
-      this.placer.scale.setScalar(ringR);
-      this.placer.updateMatrix();
-      this.rings.setMatrixAt(n, this.placer.matrix);
-      this.rings.setColorAt(n, this.color.setHex(tint));
+      if (site.restored) continue;
+      if (poseDirty) {
+        // Laid on the ground's slope there and lifted clear of its curve, so no part of it sinks in.
+        const pose = this.ringPoseCache[si];
+        this.placer.position.set(site.pos.x, pose.y + 0.04 * unit, site.pos.z);
+        this.placer.quaternion.setFromUnitVectors(UP, this.tilt.set(pose.nx, pose.ny, pose.nz));
+        this.placer.scale.setScalar(ringR);
+        this.placer.updateMatrix();
+        this.rings.setMatrixAt(idx, this.placer.matrix);
+        this.rings.setColorAt(idx, this.color.setHex(tint));
+        this.ringCentres[idx * 2] = site.pos.x;
+        this.ringCentres[idx * 2 + 1] = site.pos.z;
+        this.ringSiteIds.push(site.id);
+      }
       // Keyed by site index `si` so instance compaction after another site restores keeps this site's sectors.
       const sec = this.sectorSampler.sectorsForSite(si);
-      this.ringSectorsAttr.setXYZW(n, sec[0], sec[1], sec[2], sec[3]);
-      this.ringCentres[n * 2] = site.pos.x;
-      this.ringCentres[n * 2 + 1] = site.pos.z;
-      this.ringSiteIds.push(site.id);
-      n++;
+      const off = idx * 4;
+      if (
+        secArr[off] !== sec[0] ||
+        secArr[off + 1] !== sec[1] ||
+        secArr[off + 2] !== sec[2] ||
+        secArr[off + 3] !== sec[3]
+      ) {
+        secArr[off] = sec[0];
+        secArr[off + 1] = sec[1];
+        secArr[off + 2] = sec[2];
+        secArr[off + 3] = sec[3];
+        sectorsDirty = true;
+      }
+      idx++;
     }
-    this.rings.count = n;
-    this.rings.visible = n > 0;
-    this.rings.instanceMatrix.needsUpdate = true;
-    this.ringSectorsAttr.needsUpdate = true;
-    if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
-    if (n > 0) this.rings.computeBoundingSphere();
+    this.rings.count = idx;
+    this.rings.visible = idx > 0;
+    if (poseDirty) {
+      this.ringsLastMask = openMask;
+      this.ringsLastRadius = ringR;
+      this.ringsLastTint = tint;
+      this.ringsUploadNeeded = false;
+      if (idx > 0) {
+        this.rings.instanceMatrix.needsUpdate = true;
+        if (this.rings.instanceColor) this.rings.instanceColor.needsUpdate = true;
+        this.rings.computeBoundingSphere();
+      }
+    }
+    if (sectorsDirty && idx > 0) {
+      this.ringSectorsAttr.needsUpdate = true;
+    }
 
     // G4.3: soft vertical light columns over open colonies in the current unsealed district within 40 m.
     // Zero per-frame heap allocations: maintain up to COLUMN_CAP (8) nearest sites in pre-allocated typed arrays.

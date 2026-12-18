@@ -183,6 +183,11 @@ export class QuestStage {
   private readonly closeUpFrame: CloseUpFrame = { cab: false, metresPerUnit: 1, eye: { x: 0, z: 0 }, session: null as unknown as WorldSession, cartridge: null as unknown as WorldCartridge, terrainY: this.ground, nowSec: 0, reducedMotion: false };
   private readonly moundFrame: MoundFrame = { grid: null as unknown as MoundGrid, eye: { x: 0, z: 0 }, metresPerUnit: 1, terrainY: this.ground, inCab: false };
   private readonly sealStartSec: number[] = [];
+  private readonly sealAges: number[] = [-1, -1, -1, -1];
+  private districtBounds: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
+  private readonly fallbackSeat = { x: 0, z: 0, heading: 0 };
+  private readonly cueScratch = { start: 0, density: 0 };
+  private readonly lampScratch: [number, number, number, number] = [0, 0, 0, 1];
   private foam: FoamSample[] = [];
   private foamCursor = 0;
   private foamEmitTimer = 0;
@@ -324,10 +329,14 @@ export class QuestStage {
     this.root.add(city.group);
     this.root.updateMatrixWorld(true);
     this.sealStartSec.length = 0;
+    this.districtBounds = cartridge.districts.map((d) => d.bounds);
+    city.enamel.setRipples(NO_RIPPLES);
+    city.enamel.setSplats(NO_SPLATS);
+    city.enamel.setRinseWash(0, 0);
     this.motes.resetBubbles();
     this.foam = [];
     this.foamCursor = 0;
-    this.closeUp.mount(cartridge, city.enamel.material.uniforms, city.session);
+    this.closeUp.mount(cartridge, city.enamel.material.uniforms, city.session, this.ground, this.lastMetresPerUnit);
     // The mounds shade with this enamel's own palette, light, depth cue and dye (and forget the last city's).
     this.mounds.mount(city.enamel.material.uniforms);
     this.mounted = city;
@@ -653,8 +662,6 @@ export class QuestStage {
       this.foamCursor = (this.foamCursor + 1) % 12;
     }
     enamel.setFoamSamples(this.foam);
-    enamel.setRipples(NO_RIPPLES);
-    enamel.setSplats(NO_SPLATS);
     const ef = this.enamelFrame;
     ef.nowSec = nowSec;
     ef.discloseOriginX = session.discloseOrigin.x;
@@ -709,7 +716,6 @@ export class QuestStage {
     const shadows = this.closeUp.contactShadows(this.entities.contactShadows, this.entities.contactShadowCount);
     enamel.setContactShadows(shadows.list, shadows.count);
     this.closeUp.fadeContactShadows(enamel.material.uniforms.uContactShadows.value as THREE.Vector4[]);
-    enamel.setRinseWash(0, 0);
 
     // G3.2: the street props; a crumb scrubbed clean pops like a mound, with sugar-gold glints.
     const cab = frame.view === 'cab';
@@ -718,8 +724,15 @@ export class QuestStage {
     const detail = cab ? (frame.cabDetail ?? TABLE_DETAIL) : TABLE_DETAIL;
     city.street.uQuestStreet.value = cab && this.streetDetail ? 1 : 0;
     setStreetScale(city.street, frame.metresPerUnit);
-    if (frame.seat) this.lastSeatHeading = frame.seat.heading;
-    setStreetLamp(city.street, frame.seat ?? { x: frame.eye.x, z: frame.eye.z, heading: session.probeFacingRad });
+    if (frame.seat) {
+      this.lastSeatHeading = frame.seat.heading;
+      setStreetLamp(city.street, frame.seat);
+    } else {
+      this.fallbackSeat.x = frame.eye.x;
+      this.fallbackSeat.z = frame.eye.z;
+      this.fallbackSeat.heading = session.probeFacingRad;
+      setStreetLamp(city.street, this.fallbackSeat);
+    }
     // Update motes BEFORE crumbs/mounds pop so `motes.points.visible` is ready for the first bubblesAt() of a cab frame.
     const mo = this.moteFrame;
     mo.nowSec = nowSec;
@@ -770,21 +783,28 @@ export class QuestStage {
     city.gum.uQuestGum.value = cab && this.gumDetail ? 1 : 0;
     setGumScale(city.gum, frame.metresPerUnit);
     city.mouth?.arch.setScale(frame.metresPerUnit);
-    const cue = city.museumMode
-      ? cab
-        ? { start: 40 / frame.metresPerUnit, density: frame.metresPerUnit / 260 }
-        : depthCueFor(frame.eye, city.stageBox, frame.metresPerUnit)
-      : cab
-        ? cockpitDepthCue(frame.metresPerUnit)
-        : depthCueFor(frame.eye, city.boardBox, frame.metresPerUnit);
-    const lamp = headlampFor(session.probePos, session.probeY, session.probeFacingRad);
+    let cue: { start: number; density: number };
+    if (city.museumMode) {
+      if (cab) {
+        this.cueScratch.start = 40 / frame.metresPerUnit;
+        this.cueScratch.density = frame.metresPerUnit / 260;
+        cue = this.cueScratch;
+      } else {
+        cue = depthCueFor(frame.eye, city.stageBox, frame.metresPerUnit, this.cueScratch);
+      }
+    } else if (cab) {
+      cue = cockpitDepthCue(frame.metresPerUnit, this.cueScratch);
+    } else {
+      cue = depthCueFor(frame.eye, city.boardBox, frame.metresPerUnit, this.cueScratch);
+    }
+    const lamp = headlampFor(session.probePos, session.probeY, session.probeFacingRad, this.lampScratch);
     const motionTime = frame.reducedMotion ? 0 : nowSec;
-    for (const m of city.materials) {
-      const u = m.uniforms;
+    for (let i = 0; i < city.materials.length; i++) {
+      const u = city.materials[i].uniforms;
       u.uMotionTime.value = motionTime;
       u.uDetail.value = detail;
       (u.uDepthCue.value as THREE.Vector2).set(cue.start, cue.density);
-      (u.uHeadlamp.value as THREE.Vector4).set(...lamp);
+      (u.uHeadlamp.value as THREE.Vector4).set(lamp[0], lamp[1], lamp[2], lamp[3]);
     }
     return result;
   }
@@ -794,7 +814,7 @@ export class QuestStage {
     const city = this.mounted;
     if (!city) return;
     const districts = city.cartridge.districts;
-    const ages: number[] = [];
+    const ages = this.sealAges;
     for (let i = 0; i < 4; i++) {
       if (districts[i] && city.session.sealedDistricts[i]) {
         if (this.sealStartSec[i] === undefined) this.sealStartSec[i] = nowSec;
@@ -804,9 +824,6 @@ export class QuestStage {
         ages[i] = -1;
       }
     }
-    city.enamel.setDistrictSeals(
-      districts.map((d) => d.bounds),
-      ages,
-    );
+    city.enamel.setDistrictSeals(this.districtBounds, ages);
   }
 }

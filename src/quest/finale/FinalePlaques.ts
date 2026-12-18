@@ -80,15 +80,25 @@ export class FinalePlaques {
   private readonly hudCanvas: HTMLCanvasElement;
   private readonly hudCtx: CanvasRenderingContext2D;
   private readonly hudTex: THREE.CanvasTexture;
-  private hudKey = '';
-  private hudStateKey = '';
+  private hudMode = 0; // 0 = none, 1 = city, 2 = ending
+  private hudLangKey = '';
+  private hudStateBits = -1;
+  private hudViewMode: FinaleViewMode | '' = '';
+  private hudSlotA = -999; // worldIndex (city) or creditIdx (ending)
+  private hudAnimA = -999; // rise100 (city) or creditAlpha100 (ending)
+  private hudAnimB = -999; // wave100
+  private hudSkip100 = -999;
   private lastHudDrawMs = -Infinity;
 
   private readonly faceCanvas: HTMLCanvasElement;
   private readonly faceCtx: CanvasRenderingContext2D;
   private readonly faceTex: THREE.CanvasTexture;
-  private faceKey = '';
-  private faceStateKey = '';
+  private faceStateBits = -1;
+  private faceAlpha100 = -999;
+  private faceArms100 = -999;
+  private faceOpen100 = -999;
+  private faceFold100 = -999;
+  private faceSqueeze100 = -999;
   private lastFaceDrawMs = -Infinity;
 
   private readonly nowMs: () => number;
@@ -214,13 +224,38 @@ export class FinalePlaques {
     const showClimb = finaleTextVisible(FINALE_TEXT.climb, t);
     const host = finaleHost(t, reducedMotion);
 
-    const stateKey = `${vrTextKey()}:C:${waiting ? 1 : 0}:${this.worldIndex}:${showCity ? 1 : 0}:${showMolar ? 1 : 0}:${showBubble ? 1 : 0}:${showClimb ? 1 : 0}:${viewMode}:${reducedMotion ? 1 : 0}:${skipReady ? 1 : 0}:${skipProgress > 0.01 ? 1 : 0}`;
-    const fullKey = `${stateKey}:${Math.round(host.rise * 100)}:${host.rise > 0.01 ? Math.round(host.wave * 100) : 0}:${skipReady ? Math.round(skipProgress * 100) : -1}`;
-    if (fullKey === this.hudKey) return;
+    const langKey = vrTextKey();
+    const stateBits =
+      (waiting ? 1 : 0) |
+      (showCity ? 2 : 0) |
+      (showMolar ? 4 : 0) |
+      (showBubble ? 8 : 0) |
+      (showClimb ? 16 : 0) |
+      (reducedMotion ? 32 : 0) |
+      (skipReady ? 64 : 0) |
+      (skipProgress > 0.01 ? 128 : 0);
+    const rise100 = Math.round(host.rise * 100);
+    const wave100 = host.rise > 0.01 ? Math.round(host.wave * 100) : 0;
+    const skip100 = skipReady ? Math.round(skipProgress * 100) : -1;
+    const sameState =
+      this.hudMode === 1 &&
+      this.hudLangKey === langKey &&
+      this.hudStateBits === stateBits &&
+      this.hudViewMode === viewMode &&
+      this.hudSlotA === this.worldIndex;
+    if (sameState && this.hudAnimA === rise100 && this.hudAnimB === wave100 && this.hudSkip100 === skip100) {
+      return;
+    }
     const now = this.nowMs();
-    if (stateKey === this.hudStateKey && now - this.lastHudDrawMs < 50) return;
-    this.hudStateKey = stateKey;
-    this.hudKey = fullKey;
+    if (sameState && now - this.lastHudDrawMs < 50) return;
+    this.hudMode = 1;
+    this.hudLangKey = langKey;
+    this.hudStateBits = stateBits;
+    this.hudViewMode = viewMode;
+    this.hudSlotA = this.worldIndex;
+    this.hudAnimA = rise100;
+    this.hudAnimB = wave100;
+    this.hudSkip100 = skip100;
     this.lastHudDrawMs = now;
 
     const g = this.hudCtx;
@@ -302,12 +337,36 @@ export class FinalePlaques {
     const creditIdx = endingPose.creditCityIndex;
     const creditVisible = creditIdx >= 0 && endingPose.creditAlpha > 0.25;
     const wave = reducedMotion ? 0 : 0.5 * Math.sin(Math.PI * 2 * 1.4 * e);
-    const hudStateKey = `${vrTextKey()}:E:${showTitle ? 1 : 0}:${showThanks ? 1 : 0}:${showBonus ? 1 : 0}:${creditIdx}:${creditVisible ? 1 : 0}:${viewMode}:${reducedMotion ? 1 : 0}:${skipReady ? 1 : 0}:${skipProgress > 0.01 ? 1 : 0}`;
-    const hudFullKey = `${hudStateKey}:${creditVisible ? Math.round(endingPose.creditAlpha * 100) : 0}:${creditVisible ? Math.round(wave * 100) : 0}:${skipReady ? Math.round(skipProgress * 100) : -1}`;
+    const langKey = vrTextKey();
+    const stateBits =
+      (showTitle ? 1 : 0) |
+      (showThanks ? 2 : 0) |
+      (showBonus ? 4 : 0) |
+      (creditVisible ? 8 : 0) |
+      (reducedMotion ? 16 : 0) |
+      (skipReady ? 32 : 0) |
+      (skipProgress > 0.01 ? 64 : 0);
+    const creditAlpha100 = creditVisible ? Math.round(endingPose.creditAlpha * 100) : 0;
+    const wave100 = creditVisible ? Math.round(wave * 100) : 0;
+    const skip100 = skipReady ? Math.round(skipProgress * 100) : -1;
+    const sameState =
+      this.hudMode === 2 &&
+      this.hudLangKey === langKey &&
+      this.hudStateBits === stateBits &&
+      this.hudViewMode === viewMode &&
+      this.hudSlotA === creditIdx;
+    const sameFull =
+      sameState && this.hudAnimA === creditAlpha100 && this.hudAnimB === wave100 && this.hudSkip100 === skip100;
     const now = this.nowMs();
-    if (hudFullKey !== this.hudKey && (hudStateKey !== this.hudStateKey || now - this.lastHudDrawMs >= 50)) {
-      this.hudStateKey = hudStateKey;
-      this.hudKey = hudFullKey;
+    if (!sameFull && (!sameState || now - this.lastHudDrawMs >= 50)) {
+      this.hudMode = 2;
+      this.hudLangKey = langKey;
+      this.hudStateBits = stateBits;
+      this.hudViewMode = viewMode;
+      this.hudSlotA = creditIdx;
+      this.hudAnimA = creditAlpha100;
+      this.hudAnimB = wave100;
+      this.hudSkip100 = skip100;
       this.lastHudDrawMs = now;
       const g = this.hudCtx;
       const W = this.hudCanvas.width;
@@ -343,11 +402,27 @@ export class FinalePlaques {
     // Update 3D molar face + peach-mitten hug arms decal.
     if (endingPose.faceAlpha > 0.02) {
       this.faceMesh.visible = true;
-      const fStateKey = `F:${endingPose.wink ? 1 : 0}:${endingPose.happyEyes ? 1 : 0}`;
-      const fFullKey = `${fStateKey}:${Math.round(endingPose.faceAlpha * 100)}:${Math.round(endingPose.hugArms * 100)}:${Math.round(endingPose.hugOpen * 100)}:${Math.round(endingPose.hugFold * 100)}:${Math.round(endingPose.hugSqueeze * 100)}`;
-      if (fFullKey !== this.faceKey && (fStateKey !== this.faceStateKey || now - this.lastFaceDrawMs >= 50)) {
-        this.faceStateKey = fStateKey;
-        this.faceKey = fFullKey;
+      const fBits = (endingPose.wink ? 1 : 0) | (endingPose.happyEyes ? 2 : 0);
+      const a100 = Math.round(endingPose.faceAlpha * 100);
+      const arms100 = Math.round(endingPose.hugArms * 100);
+      const open100 = Math.round(endingPose.hugOpen * 100);
+      const fold100 = Math.round(endingPose.hugFold * 100);
+      const sq100 = Math.round(endingPose.hugSqueeze * 100);
+      const sameFaceState = this.faceStateBits === fBits;
+      const sameFaceFull =
+        sameFaceState &&
+        this.faceAlpha100 === a100 &&
+        this.faceArms100 === arms100 &&
+        this.faceOpen100 === open100 &&
+        this.faceFold100 === fold100 &&
+        this.faceSqueeze100 === sq100;
+      if (!sameFaceFull && (!sameFaceState || now - this.lastFaceDrawMs >= 50)) {
+        this.faceStateBits = fBits;
+        this.faceAlpha100 = a100;
+        this.faceArms100 = arms100;
+        this.faceOpen100 = open100;
+        this.faceFold100 = fold100;
+        this.faceSqueeze100 = sq100;
         this.lastFaceDrawMs = now;
         this.paintFaceAndHug(
           endingPose.faceAlpha,

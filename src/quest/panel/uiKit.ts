@@ -250,15 +250,22 @@ export interface UiPalette {
   readonly accentPillBorder: string;
 }
 
+const paletteCache = new Map<string, UiPalette>();
+const PALETTE_CACHE_MAX = 64;
+
 /**
  * Builds a dark-glass cockpit palette keyed to one city accent (`accentCss` + `secondaryCss`),
  * guaranteeing >= 4.5:1 contrast normally and >= 7:1 contrast when `highContrast` is enabled.
+ * Cached by `(accentCss, secondaryCss, highContrast)`.
  */
 export function getUiPalette(
   accentCss = '#5eead4',
   secondaryCss = '#67e8f9',
   highContrast = false,
 ): UiPalette {
+  const cacheKey = `${accentCss}\0${secondaryCss}\0${highContrast ? 1 : 0}`;
+  const cached = paletteCache.get(cacheKey);
+  if (cached) return cached;
   const minC = requiredContrastRatio(highContrast);
   const shellTop = highContrast ? 'rgba(3, 8, 18, 0.98)' : 'rgba(8, 22, 46, 0.95)';
   const shellBottom = highContrast ? 'rgba(1, 4, 10, 0.99)' : 'rgba(4, 12, 26, 0.97)';
@@ -311,7 +318,7 @@ export function getUiPalette(
   const accentPillFg = ensureContrast(accentCss, [accentPillBgRgb], minC);
   const accentPillBorder = ensureContrast(accentCss, [accentPillBgRgb], highContrast ? 7.0 : 3.5);
 
-  return {
+  const palette: UiPalette = {
     highContrast,
     minContrast: minC,
     shellTop,
@@ -353,6 +360,9 @@ export function getUiPalette(
     accentPillFg,
     accentPillBorder,
   };
+  if (paletteCache.size >= PALETTE_CACHE_MAX) paletteCache.clear();
+  paletteCache.set(cacheKey, palette);
+  return palette;
 }
 
 // ---- Non-Truncating Text Fitting (`fitText`: shrinks to a floor, then wraps, never cuts) ----
@@ -409,15 +419,27 @@ export const stubTextMeasure: TextMeasureFn = (text: string, fontPx: number, wei
   return units * fontPx * boldBoost;
 };
 
-/** Wraps a real 2D canvas context's `measureText` into a `TextMeasureFn`. */
+const canvasMeasureCache = new WeakMap<CanvasRenderingContext2D, Map<string, TextMeasureFn>>();
+
+/** Wraps a real 2D canvas context's `measureText` into a cached `TextMeasureFn` so `fitText` hits its cache across repaints. */
 export function canvasTextMeasure(
   g: CanvasRenderingContext2D,
   fontFamily = PANEL_FONT,
 ): TextMeasureFn {
-  return (text: string, fontPx: number, weight: number) => {
-    g.font = `${weight} ${fontPx}px ${fontFamily}`;
-    return g.measureText(text).width;
-  };
+  let byFont = canvasMeasureCache.get(g);
+  if (!byFont) {
+    byFont = new Map();
+    canvasMeasureCache.set(g, byFont);
+  }
+  let fn = byFont.get(fontFamily);
+  if (!fn) {
+    fn = (text: string, fontPx: number, weight: number) => {
+      g.font = `${weight} ${fontPx}px ${fontFamily}`;
+      return g.measureText(text).width;
+    };
+    byFont.set(fontFamily, fn);
+  }
+  return fn;
 }
 
 interface WrapAtom {
@@ -518,6 +540,94 @@ export function wrapTextNoCut(
   return lines;
 }
 
+const fitTextCache = new WeakMap<TextMeasureFn, Map<string, FittedText>>();
+const FIT_TEXT_CACHE_MAX = 512;
+
+function trySingleLineRange(
+  cleaned: string,
+  boxW: number,
+  boxH: number,
+  hiPx: number,
+  loPx: number,
+  weight: number,
+  baseLead: number,
+  measure: TextMeasureFn,
+): FittedText | null {
+  if (hiPx < loPx) return null;
+  const hiW = measure(cleaned, hiPx, weight);
+  if (hiW <= boxW && hiPx <= boxH) {
+    return {
+      fontPx: hiPx,
+      weight,
+      lines: [cleaned],
+      lineHeightPx: Math.round(hiPx * baseLead),
+      widestPx: hiW,
+      totalHeightPx: hiPx,
+      fits: true,
+    };
+  }
+  if (hiPx === loPx) return null;
+  const loW = measure(cleaned, loPx, weight);
+  if (!(loW <= boxW && loPx <= boxH)) return null;
+  let lo = loPx;
+  let hi = hiPx - 1;
+  let bestPx = loPx;
+  let bestW = loW;
+  while (lo <= hi) {
+    const mid = (lo + hi + 1) >> 1;
+    const w = measure(cleaned, mid, weight);
+    if (w <= boxW && mid <= boxH) {
+      bestPx = mid;
+      bestW = w;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return {
+    fontPx: bestPx,
+    weight,
+    lines: [cleaned],
+    lineHeightPx: Math.round(bestPx * baseLead),
+    widestPx: bestW,
+    totalHeightPx: bestPx,
+    fits: true,
+  };
+}
+
+function evalWrapped(
+  cleaned: string,
+  boxW: number,
+  boxH: number,
+  px: number,
+  weight: number,
+  baseLead: number,
+  measure: TextMeasureFn,
+): FittedText {
+  const lines = wrapTextNoCut(cleaned, boxW, (s) => measure(s, px, weight));
+  let widest = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const lw = measure(lines[i], px, weight);
+    if (lw > widest) widest = lw;
+  }
+  const lead1 = Math.round(px * baseLead);
+  const h1 = lines.length <= 1 ? px : (lines.length - 1) * lead1 + px;
+  if (widest <= boxW + 0.5 && h1 <= boxH + 0.5) {
+    return { fontPx: px, weight, lines, lineHeightPx: lead1, widestPx: widest, totalHeightPx: h1, fits: true };
+  }
+  const lead2 = Math.round(px * 1.13);
+  const h2 = lines.length <= 1 ? px : (lines.length - 1) * lead2 + px;
+  return {
+    fontPx: px,
+    weight,
+    lines,
+    lineHeightPx: lead2,
+    widestPx: widest,
+    totalHeightPx: h2,
+    fits: widest <= boxW + 0.5 && h2 <= boxH + 0.5,
+  };
+}
+
 /**
  * Fits `rawText` inside `box` (`w` x `h` canvas pixels):
  * 1. Replaces any 4-point sparkle glyph (`✨`) with a 5-point star (`★`).
@@ -525,6 +635,7 @@ export function wrapTextNoCut(
  * 3. For single-line labels/titles/buttons, shrinks on one line down to the scaled floor first.
  * 4. If still wider than `box.w`, wraps across multiple lines without cutting any character, stepping
  *    down toward the hard 32 px card minimum until both width and height fit inside `box`.
+ * Cached by inputs per `measure` function, searching sizes by binary halving.
  */
 export function fitText(
   rawText: string,
@@ -540,8 +651,18 @@ export function fitText(
   const hardFloorPx = UI_TYPE.floor;
   const baseLead = opts.lineHeight ?? 1.2;
 
+  let perMeasure = fitTextCache.get(measure);
+  if (!perMeasure) {
+    perMeasure = new Map();
+    fitTextCache.set(measure, perMeasure);
+  }
+  const cacheKey = `${cleaned}\0${box.w}\0${box.h}\0${startPx}\0${preferredFloorPx}\0${weight}\0${opts.multiline ? 1 : 0}\0${baseLead}`;
+  const cached = perMeasure.get(cacheKey);
+  if (cached) return cached;
+
+  let result: FittedText;
   if (!cleaned) {
-    return {
+    result = {
       fontPx: startPx,
       weight,
       lines: [],
@@ -550,82 +671,64 @@ export function fitText(
       totalHeightPx: 0,
       fits: true,
     };
-  }
-
-  const hasNewline = /\r?\n/.test(cleaned);
-  if (!opts.multiline && !hasNewline) {
-    for (let px = startPx; px >= preferredFloorPx; px -= 1) {
-      const w = measure(cleaned, px, weight);
-      if (w <= box.w && px <= box.h) {
-        return {
-          fontPx: px,
+  } else {
+    const hasNewline = /\r?\n/.test(cleaned);
+    let single: FittedText | null = null;
+    if (!opts.multiline && !hasNewline) {
+      single = trySingleLineRange(cleaned, box.w, box.h, startPx, preferredFloorPx, weight, baseLead, measure);
+      if (!single) {
+        const canHoldTwoLinesAtFloor = UI_TYPE.floor + Math.round(UI_TYPE.floor * 1.12) <= box.h;
+        if (!canHoldTwoLinesAtFloor) {
+          single = trySingleLineRange(cleaned, box.w, box.h, preferredFloorPx - 1, hardFloorPx, weight, baseLead, measure);
+        }
+      }
+    }
+    if (single) {
+      result = single;
+    } else {
+      const wrapStart = opts.multiline || hasNewline ? startPx : preferredFloorPx;
+      if (wrapStart < hardFloorPx) {
+        result = {
+          fontPx: hardFloorPx,
           weight,
           lines: [cleaned],
-          lineHeightPx: Math.round(px * baseLead),
-          widestPx: w,
-          totalHeightPx: px,
-          fits: true,
+          lineHeightPx: Math.round(hardFloorPx * 1.13),
+          widestPx: measure(cleaned, hardFloorPx, weight),
+          totalHeightPx: hardFloorPx,
+          fits: false,
         };
+      } else {
+        const topCand = evalWrapped(cleaned, box.w, box.h, wrapStart, weight, baseLead, measure);
+        if (topCand.fits || wrapStart === hardFloorPx) {
+          result = topCand;
+        } else {
+          const floorCand = evalWrapped(cleaned, box.w, box.h, hardFloorPx, weight, baseLead, measure);
+          if (!floorCand.fits) {
+            result = floorCand;
+          } else {
+            let lo = hardFloorPx;
+            let hi = wrapStart - 1;
+            let best = floorCand;
+            while (lo <= hi) {
+              const mid = (lo + hi + 1) >> 1;
+              const cand = evalWrapped(cleaned, box.w, box.h, mid, weight, baseLead, measure);
+              if (cand.fits) {
+                best = cand;
+                lo = mid + 1;
+              } else {
+                hi = mid - 1;
+              }
+            }
+            result = best;
+          }
+        }
       }
     }
   }
 
-  const canHoldTwoLinesAtFloor = UI_TYPE.floor + Math.round(UI_TYPE.floor * 1.12) <= box.h;
-  if (!opts.multiline && !hasNewline && !canHoldTwoLinesAtFloor) {
-    for (let px = preferredFloorPx - 1; px >= hardFloorPx; px -= 1) {
-      const w = measure(cleaned, px, weight);
-      if (w <= box.w && px <= box.h) {
-        return {
-          fontPx: px,
-          weight,
-          lines: [cleaned],
-          lineHeightPx: Math.round(px * baseLead),
-          widestPx: w,
-          totalHeightPx: px,
-          fits: true,
-        };
-      }
-    }
-  }
-
-  const wrapStart = opts.multiline || hasNewline ? startPx : preferredFloorPx;
-  let lastCandidate: FittedText | null = null;
-  for (let px = wrapStart; px >= hardFloorPx; px -= 1) {
-    const lines = wrapTextNoCut(cleaned, box.w, (s) => measure(s, px, weight));
-    let widest = 0;
-    for (const l of lines) {
-      const lw = measure(l, px, weight);
-      if (lw > widest) widest = lw;
-    }
-    for (const lead of [baseLead, 1.13]) {
-      const lineHeightPx = Math.round(px * lead);
-      const totalHeightPx = lines.length <= 1 ? px : (lines.length - 1) * lineHeightPx + px;
-      const fits = widest <= box.w + 0.5 && totalHeightPx <= box.h + 0.5;
-      const candidate: FittedText = {
-        fontPx: px,
-        weight,
-        lines,
-        lineHeightPx,
-        widestPx: widest,
-        totalHeightPx,
-        fits,
-      };
-      lastCandidate = candidate;
-      if (fits) return candidate;
-    }
-  }
-
-  return (
-    lastCandidate ?? {
-      fontPx: hardFloorPx,
-      weight,
-      lines: [cleaned],
-      lineHeightPx: Math.round(hardFloorPx * 1.13),
-      widestPx: measure(cleaned, hardFloorPx, weight),
-      totalHeightPx: hardFloorPx,
-      fits: false,
-    }
-  );
+  if (perMeasure.size >= FIT_TEXT_CACHE_MAX) perMeasure.clear();
+  perMeasure.set(cacheKey, result);
+  return result;
 }
 
 export interface DrawFittedTextOptions {

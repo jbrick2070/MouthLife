@@ -55,8 +55,13 @@ function segmentIntersectsBoxInterior(ax: number, az: number, bx: number, bz: nu
   const dz = bz - az;
   let t0 = 0;
   let t1 = 1;
-  const clip = (p: number, q: number): boolean => {
-    if (Math.abs(p) < 1e-12) return q >= 0;
+
+  // Clip -dx, ax - minX
+  let p = -dx;
+  let q = ax - minX;
+  if (Math.abs(p) < 1e-12) {
+    if (q < 0) return false;
+  } else {
     const r = q / p;
     if (p < 0) {
       if (r > t1) return false;
@@ -65,12 +70,52 @@ function segmentIntersectsBoxInterior(ax: number, az: number, bx: number, bz: nu
       if (r < t0) return false;
       if (r < t1) t1 = r;
     }
-    return true;
-  };
-  if (!clip(-dx, ax - minX)) return false;
-  if (!clip(dx, maxX - ax)) return false;
-  if (!clip(-dz, az - minZ)) return false;
-  if (!clip(dz, maxZ - az)) return false;
+  }
+  // Clip dx, maxX - ax
+  p = dx;
+  q = maxX - ax;
+  if (Math.abs(p) < 1e-12) {
+    if (q < 0) return false;
+  } else {
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return false;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return false;
+      if (r < t1) t1 = r;
+    }
+  }
+  // Clip -dz, az - minZ
+  p = -dz;
+  q = az - minZ;
+  if (Math.abs(p) < 1e-12) {
+    if (q < 0) return false;
+  } else {
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return false;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return false;
+      if (r < t1) t1 = r;
+    }
+  }
+  // Clip dz, maxZ - az
+  p = dz;
+  q = maxZ - az;
+  if (Math.abs(p) < 1e-12) {
+    if (q < 0) return false;
+  } else {
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return false;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return false;
+      if (r < t1) t1 = r;
+    }
+  }
   return t1 > t0 + 1e-4 && t1 > 1e-4 && t0 < 1 - 1e-4;
 }
 
@@ -174,13 +219,6 @@ export function findNarrowPassages(walls: readonly AABB2D[]): NarrowPassage[] {
   });
 }
 
-/** Distance and nearest point from (x, z) to an axis-aligned box. */
-function nearestOnBox(x: number, z: number, b: AABB2D): { dist: number; nx: number; nz: number } {
-  const nx = Math.max(b.minX, Math.min(x, b.maxX));
-  const nz = Math.max(b.minZ, Math.min(z, b.maxZ));
-  return { dist: Math.hypot(x - nx, z - nz), nx, nz };
-}
-
 /**
  * Hysteretic tight-space detector driven once per fixed sim step from HYDRA-1's position.
  * Pure and deterministic: depends only on geometry and probe (x, z), never on frame rate.
@@ -212,10 +250,14 @@ export class TightSpaceDetector {
   }
 
   private findEntry(probe: { x: number; z: number }): number {
+    const px = probe.x;
+    const pz = probe.z;
     for (let i = 0; i < this.passages.length; i++) {
       const p = this.passages[i];
-      const { dist, nx, nz } = nearestOnBox(probe.x, probe.z, p);
-      if (dist <= TIGHT_ENTER_MARGIN && !segmentBlockedByWalls(probe.x, probe.z, nx, nz, this.walls)) {
+      const nx = px < p.minX ? p.minX : px > p.maxX ? p.maxX : px;
+      const nz = pz < p.minZ ? p.minZ : pz > p.maxZ ? p.maxZ : pz;
+      const dist = Math.hypot(px - nx, pz - nz);
+      if (dist <= TIGHT_ENTER_MARGIN && !segmentBlockedByWalls(px, pz, nx, nz, this.walls)) {
         return i;
       }
     }
@@ -238,8 +280,12 @@ export class TightSpaceDetector {
     // (so a U-turn around the exterior of a thin wall releases promptly), or if another passage qualifies for entry.
     const active = this.passages[this.activeIdx];
     if (active) {
-      const { dist, nx, nz } = nearestOnBox(probe.x, probe.z, active);
-      if (dist <= TIGHT_EXIT_MARGIN && !segmentBlockedByWalls(probe.x, probe.z, nx, nz, this.walls)) {
+      const px = probe.x;
+      const pz = probe.z;
+      const nx = px < active.minX ? active.minX : px > active.maxX ? active.maxX : px;
+      const nz = pz < active.minZ ? active.minZ : pz > active.maxZ ? active.maxZ : pz;
+      const dist = Math.hypot(px - nx, pz - nz);
+      if (dist <= TIGHT_EXIT_MARGIN && !segmentBlockedByWalls(px, pz, nx, nz, this.walls)) {
         return true;
       }
     }

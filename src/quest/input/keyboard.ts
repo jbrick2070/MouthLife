@@ -5,7 +5,10 @@
 // web. The cockpit's own keys (no web twin): Shift held drives at Full (the left grip), Z and C snap-turn
 // left and right (the right stick), and M goes to the map room and back (Y).
 
+import { countAlloc } from '../allocCount';
 import type { KeyLevels } from './QuestInput';
+
+const TEST_HOOKS = import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD === '1';
 
 const MOVE: Record<string, [number, number]> = {
   KeyW: [0, -1],
@@ -49,8 +52,12 @@ export class KeyboardControls {
     this.tapped.clear();
   }
 
-  /** This frame's levels; clears the taps. */
-  levels(): KeyLevels {
+  private isOn(code: string): boolean {
+    return this.held.has(code) || this.tapped.has(code);
+  }
+
+  /** This frame's levels; clears the taps. Fills `out` when provided so hot loops allocate nothing. */
+  levels(out?: KeyLevels): KeyLevels {
     let x = 0;
     let y = 0;
     for (const code of this.held) {
@@ -63,20 +70,36 @@ export class KeyboardControls {
     x = Math.sign(x);
     y = Math.sign(y);
     const len = Math.hypot(x, y) || 1;
-    const on = (code: string) => this.held.has(code) || this.tapped.has(code);
-    const out: KeyLevels = {
-      stickX: x / len,
-      stickY: y / len,
-      scrub: this.held.has('Space'),
-      floss: on(PRESS.floss),
-      surge: on(PRESS.surge),
-      scan: on(PRESS.scan),
-      full: FULL.some((code) => this.held.has(code)),
-      snapLeft: on(PRESS.snapLeft),
-      snapRight: on(PRESS.snapRight),
-      map: on(PRESS.map),
-    };
+    const full = this.held.has(FULL[0]) || this.held.has(FULL[1]);
+    let res: KeyLevels;
+    if (out) {
+      res = out;
+      res.stickX = x / len;
+      res.stickY = y / len;
+      res.scrub = this.held.has('Space');
+      res.floss = this.isOn(PRESS.floss);
+      res.surge = this.isOn(PRESS.surge);
+      res.scan = this.isOn(PRESS.scan);
+      res.full = full;
+      res.snapLeft = this.isOn(PRESS.snapLeft);
+      res.snapRight = this.isOn(PRESS.snapRight);
+      res.map = this.isOn(PRESS.map);
+    } else {
+      if (TEST_HOOKS) countAlloc('KeyboardControls.levels');
+      res = {
+        stickX: x / len,
+        stickY: y / len,
+        scrub: this.held.has('Space'),
+        floss: this.isOn(PRESS.floss),
+        surge: this.isOn(PRESS.surge),
+        scan: this.isOn(PRESS.scan),
+        full,
+        snapLeft: this.isOn(PRESS.snapLeft),
+        snapRight: this.isOn(PRESS.snapRight),
+        map: this.isOn(PRESS.map),
+      };
+    }
     this.tapped.clear();
-    return out;
+    return res;
   }
 }

@@ -23,15 +23,27 @@ import {
   type UiSlotFitCheckResult,
 } from './panel/uiKit';
 import { cityChoice, cityChoices } from './cities';
-import { CellFlag, type AABB2D, type AppMode } from '../engine/types';
-import type { WorldSession } from '../engine/sim/WorldSession';
-import { CabMotion, type CabArrival } from './cockpit/cabMotion';
+import { CellFlag, type AppMode } from '../engine/types';
+import type { SessionInputCommand, WorldSession } from '../engine/sim/WorldSession';
+import { CabMotion, createCabFrameScratch, type CabArrival, type CabStep } from './cockpit/cabMotion';
 import { CabShell, DASH_SHELF, type GlassMode } from './cockpit/CabShell';
 import { BEACON_SLOTS, HALO_KERB_MAX_DEG, KERB_HALO_SLOTS, LAMPS, starOutline, type BeaconHalo } from './cockpit/cabLamps';
 import { bezelRims, binnacleStruts, GAUGE_CARD, GOAL_CARD, partTriangles, STRUT_RADIUS, SWEEP_FAN_REACH } from './cockpit/cabParts';
 import { flatMatcapPixels, LAMBERT_GLOW, matcapTexture, patchMatcap, type MatcapKind } from './cockpit/cabMaterials';
 import { comfortVignetteTarget, ease, leanFade, VIGNETTE_TIME_CONSTANT_SEC } from './cockpit/comfort';
-import { AIM_REACH_M, aimWalls, flossStepCommand, reticleFor, type AimRay, type Reticle } from './cockpit/reticle';
+import {
+  AIM_REACH_M,
+  aimWalls,
+  createFlossStepScratch,
+  createReticleScratch,
+  flossStepCommand,
+  reticleFor,
+  type AimRay,
+  type AimWall,
+  type FlossStepState,
+  type Reticle,
+  type ReticleInput,
+} from './cockpit/reticle';
 import { TightSpaceDetector } from './cockpit/tightSpace';
 import { CabAssists, type AssistStep } from './cockpit/cabAssists';
 import { solidCabWalls } from './cockpit/cabWalls';
@@ -61,7 +73,7 @@ import { QuestHaptics } from './haptics';
 import { headRightInCartridge, worldRightOf } from './input/aim';
 import { KeyboardControls } from './input/keyboard';
 import { CAB_SPEED_MPS, driveMagnitude, type SpeedTier } from './input/mapping';
-import { buttonDown, XR_BUTTON, type HeldControl, type View } from './input/QuestInput';
+import { buttonDown, XR_BUTTON, type HeldControl, type InputSample, type KeyLevels, type View } from './input/QuestInput';
 import { FIRST_RUN_PAUSE_LINE, FirstRunPauseHint, isFirstRunSave } from './cockpit/cabPauseButton';
 import { PointerRayController, pulseHoverPad, type PointerRayStepInput, type PointerRayTargetHit } from './input/pointerRay';
 import { aimOnBoardFromRay, InputRouter, selectCardRay, writeWorldOrigin, type RoutedInput, type UiRay } from './input/router';
@@ -78,10 +90,11 @@ import {
   SETTINGS_TABS,
   type VictoryViewModel,
 } from './panel/victoryModel';
-import { FinaleSession, jumpFinaleFlightTimeForTest, startFinaleFlightForTest } from './finale/finaleSession';
+import { FinaleSession, jumpFinaleFlightTimeForTest, startFinaleFlightForTest, type FinaleStepContext } from './finale/finaleSession';
 import { RIDE_COMFORT } from './finale/ridePath';
 import { keepForOffline, OFFLINE_TEXT, type OfflineState } from './offline';
-import { FrameErrorGate } from './loop';
+import { countAlloc, startAllocProbe, stopAllocProbe, type AllocProbeResult } from './allocCount';
+import { FrameErrorGate, type LoopFrame } from './loop';
 import { PlayClock } from './playClock';
 import { PANEL, panelPlacement, WorldPanel, type PanelBox } from './panel/WorldPanel';
 import {
@@ -116,7 +129,7 @@ import { eraseQuestSave, QuestEraseSteps } from './eraseSave';
 import { loadQuestSave, pageStorage } from './save';
 import { resolveStageLook, saveStageLook, stageLookLabel, toggleStageLook, type StageLook } from './stageLook';
 import { askGrownUp } from '../ui/parentGate';
-import { QuestStage, type MountedCity } from './stage/QuestStage';
+import { QuestStage, type MountedCity, type StageFrame } from './stage/QuestStage';
 import { supportsMuseumArch } from './stage/museumArch';
 import { MUSEUM_GALLERY_SKY } from './stage/museumGallery';
 import { readTuftPoseWorld, type NEAR_FADE_BASIC, type NEAR_FADE_LIT } from './stage/closeUp';
@@ -773,11 +786,115 @@ let lastRouteValid = false;
 let lastWalkingRegion = -1;
 let lastDistrictIdx = -1;
 let gateBeaconSuppressedUntilMs = 0;
-/** Pre-allocated hot-loop scratch objects (zero per-frame/per-step heap allocations in drawFrame). */
+/** Pre-allocated hot-loop scratch objects reused across drawFrame and fixed sim steps (C8). */
 const goalTargetScratch = createGoalTargetScratch();
 const routeScratch = createRouteResultScratch();
 const gateBeaconScratch = { x: 0, z: 0 };
 const headRightScratch = { x: 1, y: 0, z: 0 };
+const previewHeadScratch: Vec3 = { x: 0, y: 0, z: 0 };
+const keyLevelsScratch: KeyLevels = {
+  stickX: 0,
+  stickY: 0,
+  scrub: false,
+  floss: false,
+  surge: false,
+  scan: false,
+  full: false,
+  snapLeft: false,
+  snapRight: false,
+  map: false,
+};
+const inputSampleScratch: InputSample = {
+  drive: null,
+  tool: null,
+  keys: keyLevelsScratch,
+  head: null,
+  boardCentre: { x: 0, y: 0, z: 0 },
+  aim: null,
+  flossAim: undefined,
+  flossDest: null,
+  cabHeading: 0,
+  dt: 0,
+};
+const viewActionsScratch: { snap: -1 | 0 | 1; smoothTurn: number; map: boolean; menu: boolean } = {
+  snap: 0,
+  smoothTurn: 0,
+  map: false,
+  menu: false,
+};
+const stepCmdScratch: SessionInputCommand = {
+  moveX: 0,
+  moveZ: 0,
+  scrubHeld: false,
+  aimWorldPos: null,
+  fireFlossRequested: false,
+  fireRinseRequested: false,
+  fireDiscloseRequested: false,
+};
+const flossStepStateScratch: FlossStepState = {
+  cartridge: null as unknown as MountedCity['cartridge'],
+  probe: { x: 0, z: 0 },
+  flossCooldown: 0,
+  zipping: false,
+  knockedBack: false,
+};
+const flossStepOutScratch = createFlossStepScratch();
+const stepBeforeScratch = { x: 0, z: 0 };
+const stepAfterScratch = { x: 0, z: 0 };
+const stepCommandedScratch = { x: 0, z: 0 };
+const cabMotionStepScratch: CabStep = {
+  before: stepBeforeScratch,
+  after: stepAfterScratch,
+  commanded: stepCommandedScratch,
+  zipping: false,
+  bumpedBy: null,
+  dt: 0,
+};
+const cabMotionFrameScratch = createCabFrameScratch();
+const cabSeatEyeScratch: Vec3 = { x: 0, y: 0, z: 0 };
+const cabRigPoseScratch: CabRigPose = { position: { x: 0, y: 0, z: 0 }, yaw: 0, scale: 1 };
+const headingVecScratch = { x: 1, z: 0 };
+const reticleTargetScratch: Vec3 = { x: 0, y: 0, z: 0 };
+const cabLastSeatScratch = { x: 0, z: 0 };
+const reticleInputScratch: ReticleInput = {
+  cartridge: null as unknown as MountedCity['cartridge'],
+  walls: [],
+  ray: null,
+  reach: AIM_REACH_M,
+  probe: { x: 0, z: 0 },
+  flossCooldown: 0,
+  zipping: false,
+};
+const reticleOutScratch = createReticleScratch();
+const finaleStepCtxScratch: FinaleStepContext = {
+  dt: 0,
+  presenting: false,
+  away: false,
+  viewer: null,
+  bHeld: false,
+  xHeld: false,
+  aHeld: false,
+  ray: null,
+};
+const stageFrameScratch: StageFrame = {
+  nowSec: 0,
+  frameDt: 0,
+  eye: { x: 0, y: 0, z: 0 },
+  metresPerUnit: 1,
+  view: 'cab',
+  reducedMotion: false,
+  scrubbing: false,
+  bite: 0,
+  cabDetail: 1,
+  seat: undefined,
+  gateBeacon: null,
+};
+const pauseHintOptsScratch = {
+  firstRunSave: false,
+  elapsedSec: 0,
+  delaySec: 0,
+  holdSec: 0,
+};
 /** One step's input to the cab's assists, reused every step. */
 const assistStep: AssistStep = { session: null as unknown as WorldSession, headingRad: 0, aim: null, maxMove: 0, rampLevel: 0, knockedBack: false, dt: 0 };
 const audioStepScratch: CabAudioStepInput = {
@@ -1086,10 +1203,12 @@ window.addEventListener('blur', () => {
   finaleKeyB = finaleKeyX = false;
 });
 const t = (english: string) => vrT(english);
-/** Reduce Motion: a city starts at the table instead of in the cab. */
+/** Reduce Motion: a city starts at the table instead of in the cab (cached in its change listener). */
 const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+let reducedMotion = reducedMotionQuery.matches;
 reducedMotionQuery.addEventListener?.('change', () => {
-  finaleSession?.setReducedMotion(reducedMotionQuery.matches);
+  reducedMotion = reducedMotionQuery.matches;
+  finaleSession?.setReducedMotion(reducedMotion);
   syncEndingControl();
 });
 /** Test hooks: sim stepping and the render clock can be held (dev and test builds only). */
@@ -1239,12 +1358,12 @@ const overlay = new OverlayController({
   setMusicVolume: (vol) => soundEngine.setMusicVolume(vol),
   getSfxVolume: () => soundEngine.getPrefs().sfxVolume,
   setSfxVolume: (vol) => soundEngine.setSfxVolume(vol),
-  getFinaleViewMode: () => loadFinaleViewMode(reducedMotionQuery.matches),
+  getFinaleViewMode: () => loadFinaleViewMode(reducedMotion),
   setFinaleViewMode: (mode) => {
     saveFinaleViewMode(mode);
     syncEndingControl();
   },
-  isReducedMotion: () => reducedMotionQuery.matches,
+  isReducedMotion: () => reducedMotion,
   getSave: () => saves.getSave(),
   getMolarFinishes: (save) => questMolarFinishes(save),
   rebuildVictoryModel: () => rebuildVictoryModel(),
@@ -1330,7 +1449,7 @@ const finaleSession = new FinaleSession({
   soundEngine,
   cabAudio,
   haptics,
-  isReducedMotion: () => reducedMotionQuery.matches,
+  isReducedMotion: () => reducedMotion,
   isPassthrough: () => state.mode === 'immersive-ar',
   onEnterSanctuary: () => {
     overlay.enterSanctuary();
@@ -1360,7 +1479,7 @@ const cab = {
   look: { yaw: 0, pitch: -0.22 },
   reticle: null as Reticle | null,
   ray: null as AimRay | null,
-  walls: [] as AABB2D[],
+  walls: [] as AimWall[],
   /** The help at the gaps between teeth, and the prompt for the nearest one (cabAssists.ts). */
   assists: new CabAssists(),
   /** Q3c.3: narrow-passage detector built from the cartridge's full collision wall set (incl. gum walls). */
@@ -1881,7 +2000,7 @@ async function startSession(mode: QuestMode): Promise<void> {
     rigHeight = space.rigHeight;
     // Q3c.1 re-entry view policy: passthrough and Reduce Motion select the table; normal VR keeps the
     // player's current view (cab stays cab with preserved heading and live WorldSession; table stays table).
-    const targetView = reentryView(viewSwitch.view, reducedMotionQuery.matches, mode);
+    const targetView = reentryView(viewSwitch.view, reducedMotion, mode);
     if (targetView !== viewSwitch.view) {
       viewSwitch.set(targetView);
       applyView(targetView, false);
@@ -2131,7 +2250,7 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
     // The knock moves HYDRA-1 on the steps that follow, for PROBE_KNOCKBACK_SEC of sim time.
     cab.knockUntilSec = session.getElapsedSec() + PROBE_KNOCKBACK_SEC;
   });
-  const view = startView(reducedMotionQuery.matches, state.mode === 'immersive-ar');
+  const view = startView(reducedMotion, state.mode === 'immersive-ar');
   viewSwitch.set(view);
   applyView(view, false);
   panel.place(tablePanelPos(fit, city));
@@ -2276,7 +2395,7 @@ function syncBeacons(): void {
       const h = beaconHalos[k];
       h.centre.set(b.centre.x, b.centre.y, b.centre.z).applyMatrix4(city.group.matrixWorld);
       h.radius = BEACON.radius * scale;
-      h.color.copy(beaconRed).multiplyScalar(beaconStrength(b.phase, renderNowSec, reducedMotionQuery.matches));
+      h.color.copy(beaconRed).multiplyScalar(beaconStrength(b.phase, renderNowSec, reducedMotion));
     }
   }
   shell.lamps.setBeacons(beaconHalos, count, eye, BEACON.maxDeg);
@@ -2342,6 +2461,9 @@ interface ViewerSample {
   pose: XRViewerPose;
   calib: CabCalibration;
 }
+const viewerFwdScratch: Vec3 = { x: 0, y: 0, z: -1 };
+const viewerCalibScratch: CabCalibration = { x: 0, y: 0, z: 0, yaw: 0 };
+const viewerSampleScratch: ViewerSample = { pose: null as unknown as XRViewerPose, calib: viewerCalibScratch };
 
 /** Reads the reference-space viewer pose before any rig calibration (independent of `rig.matrixWorld`). */
 function readViewer(frame: XRFrame | null, space: XRReferenceSpace | null): ViewerSample | null {
@@ -2353,7 +2475,15 @@ function readViewer(frame: XRFrame | null, space: XRReferenceSpace | null): View
   if (!pose) return null;
   const m = pose.transform.matrix;
   const p = pose.transform.position;
-  return { pose, calib: { x: p.x, y: p.y, z: p.z, yaw: yawOf({ x: -m[8], y: -m[9], z: -m[10] }) } };
+  viewerFwdScratch.x = -m[8];
+  viewerFwdScratch.y = -m[9];
+  viewerFwdScratch.z = -m[10];
+  viewerCalibScratch.x = p.x;
+  viewerCalibScratch.y = p.y;
+  viewerCalibScratch.z = p.z;
+  viewerCalibScratch.yaw = yawOf(viewerFwdScratch);
+  viewerSampleScratch.pose = pose;
+  return viewerSampleScratch;
 }
 
 /** Syncs the cab rig matrix immediately upon calibration so controller rays on this frame use the new rig. */
@@ -2363,7 +2493,10 @@ function syncCabRigForCalib(city: MountedCity): void {
   const eyeXZ = cabSeatEyeXZ(seat, cab.heading, cab.metresPerUnit, seatEyeXZScratch);
   const terrainY = sampleTerrainHeight(city.cartridge, eyeXZ.x, eyeXZ.z);
   cab.eyeY = cabEyeY(null, s.probeY, terrainY, 0, cab.metresPerUnit);
-  cab.pose = cabRigPose({ x: eyeXZ.x, y: cab.eyeY, z: eyeXZ.z }, cab.heading, cab.calib, cab.metresPerUnit);
+  cabSeatEyeScratch.x = eyeXZ.x;
+  cabSeatEyeScratch.y = cab.eyeY;
+  cabSeatEyeScratch.z = eyeXZ.z;
+  cab.pose = cabRigPose(cabSeatEyeScratch, cab.heading, cab.calib, cab.metresPerUnit, cabRigPoseScratch);
   applyCabPose(rig, room, cab.pose);
   cabFrame.position.set(cab.calib.x, cab.calib.y, cab.calib.z);
   cabFrame.rotation.set(0, cab.calib.yaw, 0);
@@ -2408,6 +2541,162 @@ function readControllers(frame: XRFrame | null, space: XRReferenceSpace | null, 
 // One loop for both: three.js drives it from the XR session while presenting, window rAF otherwise.
 // three.js asks for the next frame only after this returns, so a thrown error is caught here: it is
 // reported (status line, hook lastError) and the next frame runs as usual.
+let prevLoopFrame: LoopFrame | null = null;
+let allocProbeTick: (() => void) | null = null;
+/** Active per-frame context read by the pre-bound `stepSimFrame` callback (zero per-frame closures). */
+const stepCtx = {
+  city: null as MountedCity | null,
+  timeMs: 0,
+  presenting: false,
+  head: null as Vec3 | null,
+  headRight: headRightScratch as Vec3,
+};
+function stepSimFrame(dt: number, take: (out?: SessionInputCommand) => SessionInputCommand): void {
+  // A step after the one that emitted a held-for event waits (test builds hold the sim on it).
+  if (TEST_HOOKS) {
+    if (held.sim) return;
+  }
+  const city = stepCtx.city;
+  if (!city) return;
+  const { session } = city;
+  // Q3c.3: update tight-space cap state from HYDRA-1's position before taking this fixed step's command.
+  if (viewSwitch.view === 'cab') {
+    input.setTightSpace(cab.tightSpace.update(session.probePos));
+  }
+  // A floss press latched with the reticle's destination fires from the reticle's own pose (this
+  // step holds still), and keeps its aim only if the zip from here lands there (flossStepCommand).
+  const knockedBack = session.getElapsedSec() < cab.knockUntilSec - 1e-9;
+  flossStepStateScratch.cartridge = city.cartridge;
+  flossStepStateScratch.probe = session.probePos;
+  flossStepStateScratch.flossCooldown = session.flossCooldown;
+  flossStepStateScratch.zipping = session.probeZip !== null;
+  flossStepStateScratch.knockedBack = knockedBack;
+  const step = flossStepCommand(take(stepCmdScratch), input.firedFlossDest, flossStepStateScratch, flossStepOutScratch);
+  let cmd = step.command;
+  // The help at the gaps between teeth (cabAssists.ts): it only shapes the player's own command.
+  if (viewSwitch.view === 'cab' && session.isRunning() && !overlay.isOpen) {
+    assistStep.session = session;
+    assistStep.headingRad = cab.heading;
+    assistStep.aim = cab.reticle?.aim ?? null;
+    assistStep.maxMove = driveMagnitude(input.effectiveSpeedMps, cab.metresPerUnit);
+    assistStep.rampLevel = input.rampLevel;
+    assistStep.knockedBack = knockedBack;
+    assistStep.dt = dt;
+    cmd = cab.assists.shape(cmd, assistStep);
+  } else {
+    cab.assists.cancelGlide();
+  }
+  if (TEST_HOOKS) {
+    if (step.kept === true) cabLog.flossKept++;
+    if (step.kept === false) cabLog.flossDropped++;
+    lastCommand = cmd;
+    if (cmd.fireFlossRequested) {
+      taken.floss++;
+      lastFlossAim = cmd.aimWorldPos ? { x: cmd.aimWorldPos.x, z: cmd.aimWorldPos.z } : null;
+    }
+    if (cmd.fireRinseRequested) taken.surge++;
+    if (cmd.fireDiscloseRequested) taken.scan++;
+  }
+  let seen = 0;
+  const wasZipping = session.probeZip !== null;
+  if (TEST_HOOKS) {
+    seen = run.eventCount;
+  }
+  stepBeforeScratch.x = session.probePos.x;
+  stepBeforeScratch.z = session.probePos.z;
+  cab.bump = null;
+  cabAudio.beginStep();
+  session.step(dt, cmd);
+  // Track section & crossing transitions (zip landing into a new walking area vs walking into a new district).
+  if (session.isRunning()) {
+    const landedZip = wasZipping && session.probeZip === null;
+    if (landedZip) {
+      gateBeaconSuppressedUntilMs = stepCtx.timeMs + 1000;
+      wayfinder?.clearPreferredGate();
+      wayfinder?.updateFrom(session.probePos.x, session.probePos.z, true);
+      navClock = NAV_REFRESH_SEC;
+      const newReg = wayfinder ? wayfinder.regionAt(session.probePos.x, session.probePos.z, 1.5) : -1;
+      const newDist = zoneIndexAt(session.probePos.x, session.probePos.z, city.cartridge.districts);
+      if (newReg >= 0 && lastWalkingRegion >= 0 && newReg !== lastWalkingRegion) {
+        let openInDist = 0;
+        for (let si = 0; si < session.sites.length; si++) {
+          if (!session.sites[si].restored && session.sites[si].districtIdx === newDist) openInDist++;
+        }
+        const destLabel = wayfinder?.isEnclosedCoreRegion(newReg)
+          ? 'the Core'
+          : (city.cartridge.districts[newDist]?.name ?? 'Next Zone');
+        crossingNoticeText =
+          openInDist > 0
+            ? openInDist === 1
+              ? `Through to ${destLabel} · 1 colony left`
+              : `Through to ${destLabel} · ${openInDist} colonies left`
+            : `Through to ${destLabel}!`;
+        crossingNoticeAccent = 'zip';
+        crossingNoticeLeftSec = 2.0;
+        zipReadyWasShown = true; // prevent immediate reverse-mouth pulseZipReady right after pulseCrossing
+        if (stepCtx.presenting) haptics.pulseCrossing();
+        panelClock = PANEL_REFRESH_SEC;
+      }
+      if (newReg >= 0) lastWalkingRegion = newReg;
+      if (newDist >= 0) lastDistrictIdx = newDist;
+    } else if (session.probeZip === null) {
+      const curDist = zoneIndexAt(session.probePos.x, session.probePos.z, city.cartridge.districts);
+      if (curDist >= 0 && lastDistrictIdx >= 0 && curDist !== lastDistrictIdx) {
+        crossingNoticeText = `Now in ${city.cartridge.districts[curDist]?.name ?? 'Next Zone'}`;
+        crossingNoticeAccent = 'default';
+        crossingNoticeLeftSec = 1.6;
+        panelClock = PANEL_REFRESH_SEC;
+      }
+      if (curDist >= 0) lastDistrictIdx = curDist;
+      if (wayfinder) {
+        const curReg = wayfinder.regionAt(session.probePos.x, session.probePos.z, 1.5);
+        if (curReg >= 0) lastWalkingRegion = curReg;
+      }
+    }
+  }
+  const brushEligible = session.isRunning() && cmd.scrubHeld && session.probeZip === null;
+  audioStepScratch.dt = dt;
+  audioStepScratch.session = session;
+  audioStepScratch.mode = city.mode;
+  audioStepScratch.brushEligible = brushEligible;
+  audioStepScratch.listenerPos = stepCtx.head ?? session.probePos;
+  audioStepScratch.headRight = stepCtx.headRight;
+  const newlyCleaned = cabAudio.afterStep(audioStepScratch);
+  // G4.2: bite envelope + throttled biofilm flecks flung backward off the brush head.
+  if (scrubFeel.step(dt, brushEligible, newlyCleaned, reducedMotion)) {
+    const groundY = sampleTerrainHeight(city.cartridge, session.probePos.x, session.probePos.z);
+    scrubFleckBurst(
+      stage.entities,
+      session.probePos.x,
+      groundY,
+      session.probePos.z,
+      session.probeFacingRad,
+      city.cartridge.palette.matureBiofilmHex,
+      scrubFeel.fleckCount,
+    );
+  }
+  // The cab reads every step: a zip or a big knock-back blinks instead of sliding.
+  if (viewSwitch.view === 'cab') {
+    stepAfterScratch.x = session.probePos.x;
+    stepAfterScratch.z = session.probePos.z;
+    stepCommandedScratch.x = cmd.moveX;
+    stepCommandedScratch.z = cmd.moveZ;
+    cabMotionStepScratch.zipping = session.probeZip !== null || (cab.assists.gliding && reducedMotion);
+    cabMotionStepScratch.bumpedBy = cab.bump;
+    cabMotionStepScratch.dt = dt;
+    cab.motion.onStep(cabMotionStepScratch);
+  }
+  if (TEST_HOOKS) {
+    stepsTaken++;
+    const fresh = run.eventCount - seen;
+    // 'zip:ended' is not a bus event: it is the step where a Floss Zip lands HYDRA-1.
+    const zipEnded = held.on === 'zip:ended' && wasZipping && session.probeZip === null;
+    if (zipEnded || (held.on && fresh > 0 && run.events.slice(-fresh).some((e) => e.type === held.on))) {
+      held.on = null;
+      held.sim = held.visuals = true;
+    }
+  }
+}
 const frameErrorGate = new FrameErrorGate();
 renderer.setAnimationLoop((timeMs: number, frame?: XRFrame) => {
   try {
@@ -2492,18 +2781,17 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     let flossDest: { x: number; z: number } | null = null;
     if (inCab) {
       cab.ray = pads.toolRay;
-      const r = reticleFor({
-        cartridge: city.cartridge,
-        walls: cab.walls,
-        ray: pads.toolRay,
-        reach: AIM_REACH_M / cab.metresPerUnit,
-        probe: session.probePos,
-        flossCooldown: session.flossCooldown,
-        zipping: session.probeZip !== null,
-      });
+      reticleInputScratch.cartridge = city.cartridge;
+      reticleInputScratch.walls = cab.walls;
+      reticleInputScratch.ray = pads.toolRay;
+      reticleInputScratch.reach = AIM_REACH_M / cab.metresPerUnit;
+      reticleInputScratch.probe = session.probePos;
+      reticleInputScratch.flossCooldown = session.flossCooldown;
+      reticleInputScratch.zipping = session.probeZip !== null;
+      const r = reticleFor(reticleInputScratch, reticleOutScratch);
       cab.reticle = r;
       if (TEST_HOOKS) {
-        if (r.shown && r.dest) cabLog.shown = { ...r.dest };
+        if (r.shown && r.dest) cabLog.shown = { x: r.dest.x, z: r.dest.z };
       }
       aim = r.aim;
       flossAim = r.shown ? r.aim : null;
@@ -2512,7 +2800,16 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     // At the table, forward is the head's (or the preview camera's) bearing to the board.
     const cam = previewCam();
     if (!presenting) cam.updateMatrixWorld();
-    const head = presenting ? pads.head : toVec(cam.getWorldPosition(eye));
+    let head: Vec3 | null;
+    if (presenting) {
+      head = pads.head;
+    } else {
+      cam.getWorldPosition(eye);
+      previewHeadScratch.x = eye.x;
+      previewHeadScratch.y = eye.y;
+      previewHeadScratch.z = eye.z;
+      head = previewHeadScratch;
+    }
     let headRight: Vec3;
     if (presenting) {
       if (pads.headRight) {
@@ -2536,25 +2833,24 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     if (!calibPending && !presentingAway) {
       haptics.frame(rawDt, routed.hapticDrive, routed.hapticTool);
       if (!overlay.isOpen && !finaleSession.isActive) {
-        clock.sample({
-          drive: routed.drive,
-          tool: routed.tool,
-          keys: keyboard.levels(),
-          head,
-          boardCentre,
-          aim,
-          flossAim,
-          flossDest,
-          cabHeading: cab.heading,
-          dt: rawDt,
-        });
+        inputSampleScratch.drive = routed.drive;
+        inputSampleScratch.tool = routed.tool;
+        inputSampleScratch.keys = keyboard.levels(keyLevelsScratch);
+        inputSampleScratch.head = head;
+        inputSampleScratch.boardCentre = boardCentre;
+        inputSampleScratch.aim = aim;
+        inputSampleScratch.flossAim = flossAim;
+        inputSampleScratch.flossDest = flossDest;
+        inputSampleScratch.cabHeading = cab.heading;
+        inputSampleScratch.dt = rawDt;
+        clock.sample(inputSampleScratch);
       }
     } else {
       haptics.frame(rawDt, null, null);
     }
     // View actions, once a frame: snap/smooth turn in the cab; Y (M) starts the map switch; holding the
     // centred left stick down opens the in-VR Pause card.
-    const acts = input.takeViewActions();
+    const acts = input.takeViewActions(viewActionsScratch);
     cab.smoothTurnRate = 0;
     // (While a card is open the sticks are not read, so this only ever opens one; B closes it.)
     if (!presentingAway && acts.menu && !cityTransition.isActive && !finaleSession.isActive && !overlay.isOpen) {
@@ -2576,152 +2872,16 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     }
     if (acts.map && steering && state.mode !== 'immersive-ar' && viewSwitch.press()) input.holdUntilNeutral();
     if (!simHeld) {
-      const lf = clock.frame(timeMs, (dt, take) => {
-        // A step after the one that emitted a held-for event waits (test builds hold the sim on it).
-        if (TEST_HOOKS) {
-          if (held.sim) return;
-        }
-        // Q3c.3: update tight-space cap state from HYDRA-1's position before taking this fixed step's command.
-        if (viewSwitch.view === 'cab') {
-          input.setTightSpace(cab.tightSpace.update(session.probePos));
-        }
-        // A floss press latched with the reticle's destination fires from the reticle's own pose (this
-        // step holds still), and keeps its aim only if the zip from here lands there (flossStepCommand).
-        const knockedBack = session.getElapsedSec() < cab.knockUntilSec - 1e-9;
-        const step = flossStepCommand(take(), input.firedFlossDest, {
-          cartridge: city.cartridge,
-          probe: session.probePos,
-          flossCooldown: session.flossCooldown,
-          zipping: session.probeZip !== null,
-          knockedBack,
-        });
-        let cmd = step.command;
-        // The help at the gaps between teeth (cabAssists.ts): it only shapes the player's own command.
-        if (viewSwitch.view === 'cab' && session.isRunning() && !overlay.isOpen) {
-          assistStep.session = session;
-          assistStep.headingRad = cab.heading;
-          assistStep.aim = cab.reticle?.aim ?? null;
-          assistStep.maxMove = driveMagnitude(input.effectiveSpeedMps, cab.metresPerUnit);
-          assistStep.rampLevel = input.rampLevel;
-          assistStep.knockedBack = knockedBack;
-          assistStep.dt = dt;
-          cmd = cab.assists.shape(cmd, assistStep);
-        } else {
-          cab.assists.cancelGlide();
-        }
-        if (TEST_HOOKS) {
-          if (step.kept === true) cabLog.flossKept++;
-          if (step.kept === false) cabLog.flossDropped++;
-          lastCommand = cmd;
-          if (cmd.fireFlossRequested) {
-            taken.floss++;
-            lastFlossAim = cmd.aimWorldPos ? { ...cmd.aimWorldPos } : null;
-          }
-          if (cmd.fireRinseRequested) taken.surge++;
-          if (cmd.fireDiscloseRequested) taken.scan++;
-        }
-        let seen = 0;
-        const wasZipping = session.probeZip !== null;
-        if (TEST_HOOKS) {
-          seen = run.eventCount;
-        }
-        const before = { x: session.probePos.x, z: session.probePos.z };
-        cab.bump = null;
-        cabAudio.beginStep();
-        session.step(dt, cmd);
-        // Track section & crossing transitions (zip landing into a new walking area vs walking into a new district).
-        if (session.isRunning()) {
-          const landedZip = wasZipping && session.probeZip === null;
-          if (landedZip) {
-            gateBeaconSuppressedUntilMs = timeMs + 1000;
-            wayfinder?.clearPreferredGate();
-            wayfinder?.updateFrom(session.probePos.x, session.probePos.z, true);
-            navClock = NAV_REFRESH_SEC;
-            const newReg = wayfinder ? wayfinder.regionAt(session.probePos.x, session.probePos.z, 1.5) : -1;
-            const newDist = zoneIndexAt(session.probePos.x, session.probePos.z, city.cartridge.districts);
-            if (newReg >= 0 && lastWalkingRegion >= 0 && newReg !== lastWalkingRegion) {
-              let openInDist = 0;
-              for (let si = 0; si < session.sites.length; si++) {
-                if (!session.sites[si].restored && session.sites[si].districtIdx === newDist) openInDist++;
-              }
-              const destLabel = wayfinder?.isEnclosedCoreRegion(newReg)
-                ? 'the Core'
-                : (city.cartridge.districts[newDist]?.name ?? 'Next Zone');
-              crossingNoticeText =
-                openInDist > 0
-                  ? openInDist === 1
-                    ? `Through to ${destLabel} · 1 colony left`
-                    : `Through to ${destLabel} · ${openInDist} colonies left`
-                  : `Through to ${destLabel}!`;
-              crossingNoticeAccent = 'zip';
-              crossingNoticeLeftSec = 2.0;
-              zipReadyWasShown = true; // prevent immediate reverse-mouth pulseZipReady right after pulseCrossing
-              if (presenting) haptics.pulseCrossing();
-              panelClock = PANEL_REFRESH_SEC;
-            }
-            if (newReg >= 0) lastWalkingRegion = newReg;
-            if (newDist >= 0) lastDistrictIdx = newDist;
-          } else if (session.probeZip === null) {
-            const curDist = zoneIndexAt(session.probePos.x, session.probePos.z, city.cartridge.districts);
-            if (curDist >= 0 && lastDistrictIdx >= 0 && curDist !== lastDistrictIdx) {
-              crossingNoticeText = `Now in ${city.cartridge.districts[curDist]?.name ?? 'Next Zone'}`;
-              crossingNoticeAccent = 'default';
-              crossingNoticeLeftSec = 1.6;
-              panelClock = PANEL_REFRESH_SEC;
-            }
-            if (curDist >= 0) lastDistrictIdx = curDist;
-            if (wayfinder) {
-              const curReg = wayfinder.regionAt(session.probePos.x, session.probePos.z, 1.5);
-              if (curReg >= 0) lastWalkingRegion = curReg;
-            }
-          }
-        }
-        const brushEligible = session.isRunning() && cmd.scrubHeld && session.probeZip === null;
-        audioStepScratch.dt = dt;
-        audioStepScratch.session = session;
-        audioStepScratch.mode = city.mode;
-        audioStepScratch.brushEligible = brushEligible;
-        audioStepScratch.listenerPos = head ?? session.probePos;
-        audioStepScratch.headRight = headRight;
-        const newlyCleaned = cabAudio.afterStep(audioStepScratch);
-        // G4.2: bite envelope + throttled biofilm flecks flung backward off the brush head.
-        if (scrubFeel.step(dt, brushEligible, newlyCleaned, reducedMotionQuery.matches)) {
-          const groundY = sampleTerrainHeight(city.cartridge, session.probePos.x, session.probePos.z);
-          scrubFleckBurst(
-            stage.entities,
-            session.probePos.x,
-            groundY,
-            session.probePos.z,
-            session.probeFacingRad,
-            city.cartridge.palette.matureBiofilmHex,
-            scrubFeel.fleckCount,
-          );
-        }
-        // The cab reads every step: a zip or a big knock-back blinks instead of sliding.
-        if (viewSwitch.view === 'cab') {
-          cab.motion.onStep({
-            before,
-            after: { x: session.probePos.x, z: session.probePos.z },
-            commanded: { x: cmd.moveX, z: cmd.moveZ },
-            // Under Reduce Motion a glide into a gap blinks with its zip instead of sliding there.
-            zipping: session.probeZip !== null || (cab.assists.gliding && reducedMotionQuery.matches),
-            bumpedBy: cab.bump,
-            dt,
-          });
-        }
-        if (TEST_HOOKS) {
-          stepsTaken++;
-          const fresh = run.eventCount - seen;
-          // 'zip:ended' is not a bus event: it is the step where a Floss Zip lands HYDRA-1.
-          const zipEnded = held.on === 'zip:ended' && wasZipping && session.probeZip === null;
-          if (zipEnded || (held.on && fresh > 0 && run.events.slice(-fresh).some((e) => e.type === held.on))) {
-            held.on = null;
-            held.sim = held.visuals = true;
-          }
-        }
-      });
+      stepCtx.city = city;
+      stepCtx.timeMs = timeMs;
+      stepCtx.presenting = presenting;
+      stepCtx.head = head;
+      stepCtx.headRight = headRight;
+      const lf = clock.frame(timeMs, stepSimFrame);
       alpha = lf.alpha;
       if (TEST_HOOKS) {
+        if (prevLoopFrame !== null && lf !== prevLoopFrame) countAlloc('FixedStepLoop.frame');
+        prevLoopFrame = lf;
         if (held.sim) alpha = 1;
         frameLog.push({ xrFrame: state.xrFrames, steps: lf.steps, paused: clock.isPaused, timeMs, frameDt: lf.frameDt });
         if (frameLog.length > 240) frameLog.shift();
@@ -2743,20 +2903,18 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         ? recenterFade.frame(rawDt, !finaleNeedsRecenter)
         : recenterFade.level;
       finaleSession.setExtraFade(Math.max(recenterLvl, cityTransition.level));
-      finaleOwnsRender = finaleSession.step({
-        dt: rawDt,
-        presenting,
-        away: presentingAway,
-        viewer: pads.viewer,
-        bHeld: buttonDown(routed.tool, XR_BUTTON.secondary) || finaleKeyB,
-        xHeld: buttonDown(routed.drive, XR_BUTTON.primary) || finaleKeyX,
-        // A, or either trigger (a pinch, for hands).
-        aHeld:
-          buttonDown(routed.tool, XR_BUTTON.primary) ||
-          buttonDown(routed.tool, XR_BUTTON.trigger) ||
-          buttonDown(routed.drive, XR_BUTTON.trigger),
-        ray: routed.rays[0] ?? null,
-      });
+      finaleStepCtxScratch.dt = rawDt;
+      finaleStepCtxScratch.presenting = presenting;
+      finaleStepCtxScratch.away = presentingAway;
+      finaleStepCtxScratch.viewer = pads.viewer;
+      finaleStepCtxScratch.bHeld = buttonDown(routed.tool, XR_BUTTON.secondary) || finaleKeyB;
+      finaleStepCtxScratch.xHeld = buttonDown(routed.drive, XR_BUTTON.primary) || finaleKeyX;
+      finaleStepCtxScratch.aHeld =
+        buttonDown(routed.tool, XR_BUTTON.primary) ||
+        buttonDown(routed.tool, XR_BUTTON.trigger) ||
+        buttonDown(routed.drive, XR_BUTTON.trigger);
+      finaleStepCtxScratch.ray = routed.rays[0] ?? null;
+      finaleOwnsRender = finaleSession.step(finaleStepCtxScratch);
       // In the flight the cockpit rides along: its dash says so, and the comfort edge closes with the speed.
       captionStrip.show(null);
       const speed = finaleSession.rideSpeedMps;
@@ -2798,7 +2956,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     overlayStepInputScratch.dt = rawDt;
     overlayStepInputScratch.presenting = presenting;
     overlayStepInputScratch.away = presentingAway;
-    overlayStepInputScratch.reducedMotion = reducedMotionQuery.matches;
+    overlayStepInputScratch.reducedMotion = reducedMotion;
     overlayStepInputScratch.ray = cardRay;
     overlay.step(overlayStepInputScratch);
 
@@ -2860,15 +3018,14 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     const camera = presenting ? xrCamera : previewCam();
     if (city && fit) {
       const inCab = viewSwitch.view === 'cab';
-      const firstRunPauseHintActive =
-        !overlay.isOpen &&
-        city.session.isRunning() &&
-        firstRunPauseHint.isActive({
-          firstRunSave: isFirstRunSave(saves.getSave()),
-          elapsedSec: city.session.getElapsedSec(),
-          delaySec: TUNING.firstRunPauseDelaySec.value,
-          holdSec: TUNING.firstRunPauseHoldSec.value,
-        });
+      let firstRunPauseHintActive = false;
+      if (!firstRunPauseHint.isDismissed && !overlay.isOpen && city.session.isRunning()) {
+        pauseHintOptsScratch.firstRunSave = isFirstRunSave(saves.getSave());
+        pauseHintOptsScratch.elapsedSec = city.session.getElapsedSec();
+        pauseHintOptsScratch.delaySec = TUNING.firstRunPauseDelaySec.value;
+        pauseHintOptsScratch.holdSec = TUNING.firstRunPauseHoldSec.value;
+        firstRunPauseHintActive = firstRunPauseHint.isActive(pauseHintOptsScratch);
+      }
       if (inCab) seatCab(city, frameDt);
       // Read the eye world position before syncing beacons (and before non-cab panel facing) so beacons use this frame's eye.
       camera.getWorldPosition(eye);
@@ -2877,11 +3034,11 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         steerNeedle(city, rawDt);
         shell.lamps.setSpeedCapped(input.speedCapped);
         shell.lamps.setPauseState(overlay.isSettingsPaused, firstRunPauseHintActive);
-        shell.lamps.update(renderNowSec, reducedMotionQuery.matches, frameDt);
+        shell.lamps.update(renderNowSec, reducedMotion, frameDt);
       }
       // The cab's sky hangs in city bearings (turned against the cab's yaw), on the render clock.
       if (inCab && cab.pose) cabSky.setYaw(cab.pose.yaw);
-      if (inCab) cabSky.update(renderNowSec, reducedMotionQuery.matches);
+      if (inCab) cabSky.update(renderNowSec, reducedMotion);
       // G1.5 + G4.2: the stick and the lever follow the input on real frame time; lever rattles with scrub bite.
       let scrubForStage = city.session.isRunning() && !simHeld && input.scrubHeld && city.session.probeZip === null;
       let biteForStage = scrubFeel.bite;
@@ -2889,7 +3046,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         if (held.forceScrub) scrubForStage = true;
         if (held.forceBite !== null) biteForStage = held.forceBite;
       }
-      if (inCab) shell.controls.update(rawDt, input.stickHeld, input.scrubHeld || scrubForStage, biteForStage, renderNowSec, reducedMotionQuery.matches);
+      if (inCab) shell.controls.update(rawDt, input.stickHeld, input.scrubHeld || scrubForStage, biteForStage, renderNowSec, reducedMotion);
       haptics.updateScrub(rawDt, presenting && !(presenting && life.isAway) && !overlay.isOpen && scrubForStage, biteForStage);
       // One fade over the view: the largest of the map switch, recenter comfort fade, city transition, blink and lean.
       // Hold recenterFade closed until the newly calibrated pose has been captured and drawn once.
@@ -3017,19 +3174,18 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           activeGateBeacon = gateBeaconScratch;
         }
       }
-      const staged = stage.update({
-        nowSec: renderNowSec,
-        frameDt,
-        eye,
-        metresPerUnit: inCab ? cab.metresPerUnit : fit.metresPerUnit,
-        view: viewSwitch.view,
-        reducedMotion: reducedMotionQuery.matches,
-        scrubbing: scrubForStage,
-        bite: biteForStage,
-        cabDetail: cab.graphics.detail,
-        seat: stageSeat(),
-        gateBeacon: activeGateBeacon,
-      });
+      stageFrameScratch.nowSec = renderNowSec;
+      stageFrameScratch.frameDt = frameDt;
+      stageFrameScratch.eye = eye;
+      stageFrameScratch.metresPerUnit = inCab ? cab.metresPerUnit : fit.metresPerUnit;
+      stageFrameScratch.view = viewSwitch.view;
+      stageFrameScratch.reducedMotion = reducedMotion;
+      stageFrameScratch.scrubbing = scrubForStage;
+      stageFrameScratch.bite = biteForStage;
+      stageFrameScratch.cabDetail = cab.graphics.detail;
+      stageFrameScratch.seat = stageSeat();
+      stageFrameScratch.gateBeacon = activeGateBeacon;
+      const staged = stage.update(stageFrameScratch);
       if (TEST_HOOKS) {
         if (testLayers!.lightPool !== 'pool' || !testLayers!.quietPlaque) {
           setStreetLookForTest(city.street, testLayers!.lightPool, testLayers!.quietPlaque);
@@ -3100,6 +3256,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     city?.session.endRenderInterpolation();
   }
   } finally {
+    if (TEST_HOOKS && allocProbeTick) allocProbeTick();
     if (TEST_HOOKS && testFrameTimer && !frameThrew) {
       const jsMs = performance.now() - jsStartMs;
       const xrSession = renderer.xr.getSession() as (XRSession & { frameRate?: number }) | null;
@@ -3188,33 +3345,42 @@ function steerNeedle(city: MountedCity, dt: number): void {
 
 function seatCab(city: MountedCity, dt: number): void {
   const s = city.session;
-  const f = cab.motion.frame(dt, s.probePos);
+  const f = cab.motion.frame(dt, s.probePos, cabMotionFrameScratch);
   const eyeXZ = cabSeatEyeXZ(f.seat, cab.heading, cab.metresPerUnit, seatEyeXZScratch);
   const terrainY = sampleTerrainHeight(city.cartridge, eyeXZ.x, eyeXZ.z);
   // A blink's arrival (the view is closed) starts the eye's height afresh at the new seat.
   cab.eyeY = cabEyeY(f.arrived ? null : cab.eyeY, s.probeY, terrainY, dt, cab.metresPerUnit);
-  cab.pose = cabRigPose({ x: eyeXZ.x, y: cab.eyeY, z: eyeXZ.z }, cab.heading, cab.calib, cab.metresPerUnit);
+  cabSeatEyeScratch.x = eyeXZ.x;
+  cabSeatEyeScratch.y = cab.eyeY;
+  cabSeatEyeScratch.z = eyeXZ.z;
+  cab.pose = cabRigPose(cabSeatEyeScratch, cab.heading, cab.calib, cab.metresPerUnit, cabRigPoseScratch);
   applyCabPose(rig, room, cab.pose);
   cabFrame.position.set(cab.calib.x, cab.calib.y, cab.calib.z);
   cabFrame.rotation.set(0, cab.calib.yaw, 0);
   rig.updateMatrixWorld(true);
   // The boom follows HYDRA-1's own facing to the brush head's collar; the cab never turns by itself.
-  const fv = headingVector(s.probeFacingRad);
+  const fv = headingVector(s.probeFacingRad, headingVecScratch);
   collar.set(s.probePos.x + fv.x * 0.94, s.probeY + 0.26, s.probePos.z + fv.z * 0.94);
   shell.setBoom(cabFrame.worldToLocal(collar));
   const r = cab.reticle;
   // Show the 3D five-point star reticle either at the ray-aimed zip destination or at the nearby smart-zip far mouth.
   const reticleTarget = !overlay.isOpen ? (r?.shown && r.dest ? r.dest : cab.assists.guidance?.reticleDest ?? null) : null;
-  shell.showReticle(
-    reticleTarget ? { x: reticleTarget.x, y: sampleTerrainHeight(city.cartridge, reticleTarget.x, reticleTarget.z), z: reticleTarget.z } : null,
-    cabFrame.getWorldPosition(seatEye),
-  );
+  if (reticleTarget) {
+    reticleTargetScratch.x = reticleTarget.x;
+    reticleTargetScratch.y = sampleTerrainHeight(city.cartridge, reticleTarget.x, reticleTarget.z);
+    reticleTargetScratch.z = reticleTarget.z;
+    shell.showReticle(reticleTargetScratch, cabFrame.getWorldPosition(seatEye));
+  } else {
+    shell.showReticle(null, cabFrame.getWorldPosition(seatEye));
+  }
   // The vignette: none at rest, medium while moving, tighter toward Full (metres a second at this scale).
   // The speed is the seat's own, as drawn: a held, paused or finished run (whose last step speed stays
   // in the session) is at rest, and a blink's jump is not motion.
   const last = cab.lastSeat;
   const speedMps = last && dt > 0 && !f.arrived && !s.probeZip ? (Math.hypot(f.seat.x - last.x, f.seat.z - last.z) / dt) * cab.metresPerUnit : dt > 0 ? 0 : (cab.lastSpeedMps ?? 0);
-  cab.lastSeat = { x: f.seat.x, z: f.seat.z };
+  cabLastSeatScratch.x = f.seat.x;
+  cabLastSeatScratch.z = f.seat.z;
+  cab.lastSeat = cabLastSeatScratch;
   cab.lastSpeedMps = speedMps;
   const fullMps = Math.min(CAB_SPEED_MPS.full, PROBE_MOVE_SPEED * cab.metresPerUnit);
   cab.vignette = ease(
@@ -3225,17 +3391,13 @@ function seatCab(city: MountedCity, dt: number): void {
   );
   if (TEST_HOOKS) {
     if (f.arrived) {
-      cabLog.arrivals.push({ ...f.arrived });
+      cabLog.arrivals.push({ reason: f.arrived.reason, x: f.arrived.x, z: f.arrived.z });
       cabLog.arrivalCount++;
       if (cabLog.arrivals.length > 16) cabLog.arrivals.shift();
     }
     cabLog.frames.push({ x: f.seat.x, z: f.seat.z, eyeY: cab.eyeY, terrainY, clearM: (cab.eyeY - terrainY) * cab.metresPerUnit, level: f.level });
     if (cabLog.frames.length > 600) cabLog.frames.shift();
   }
-}
-
-function toVec(v: THREE.Vector3): Vec3 {
-  return { x: v.x, y: v.y, z: v.z };
 }
 
 if (TEST_HOOKS) {
@@ -4330,7 +4492,7 @@ if (TEST_HOOKS) {
     },
     get skyLifeState() {
       const c = stage.city;
-      if (!c) return { beacons: [], beams: [], beamsShown: false, reducedMotion: reducedMotionQuery.matches };
+      if (!c) return { beacons: [], beams: [], beamsShown: false, reducedMotion };
       c.group.updateWorldMatrix(true, false);
       const world = (p: Vec3) => v3(new THREE.Vector3(p.x, p.y, p.z).applyMatrix4(c.group.matrixWorld));
       // The beams as laid out in their mesh: per beam, its foot then its tip's corners (on the axis; the shader spreads them).
@@ -4347,7 +4509,7 @@ if (TEST_HOOKS) {
         beacons: drawn.map((b, i) => ({ centre: v3(b.centre), radius: b.radius, strength: b.strength, anchor: world(c.beacons[i].centre), phase: c.beacons[i].phase })),
         beams: BEAMS.map((spec, b) => ({ foot: world(beamVertex(b * BEAM_CORNERS)), tip: world(beamVertex(b * BEAM_CORNERS + 2)), base: spec.base, width: spec.width })),
         beamsShown: shown,
-        reducedMotion: reducedMotionQuery.matches,
+        reducedMotion,
       };
     },
     setSkyDials(level: number) {
@@ -4504,6 +4666,7 @@ if (TEST_HOOKS) {
     },
     hideRim(kind: 'rings' | 'domes', index: number, hide: boolean) {
       testLayers!.hiddenRim = hide ? { kind, index } : null;
+      if (kind === 'rings') stage.closeUp.invalidateRings();
     },
     burstEventsNear(x: number, z: number, radius: number) {
       return testLayers!.burstLog.filter((b) => Math.hypot(b.x - x, b.z - z) <= radius);
@@ -4866,6 +5029,20 @@ if (TEST_HOOKS) {
       c.height = UI_CARD.py;
       const g = c.getContext('2d')!;
       return verifyUiSlotsAtMaxScale(slots, canvasTextMeasure(g), g);
+    },
+    allocProbe(frames = 300): Promise<AllocProbeResult> {
+      const count = Math.max(1, Math.floor(frames));
+      return new Promise((resolve) => {
+        startAllocProbe();
+        let left = count;
+        allocProbeTick = () => {
+          left--;
+          if (left <= 0) {
+            allocProbeTick = null;
+            resolve(stopAllocProbe(count));
+          }
+        };
+      });
     },
   });
   Object.defineProperty(window, '__MOUTHLIFE_QUEST__', { value: hook, configurable: false, writable: false });

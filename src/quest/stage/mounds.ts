@@ -429,13 +429,20 @@ export class PlaqueMounds {
     }
     this.spare = this.shown;
     this.shown = next;
-    this.mesh.count = sites.length;
-    this.maxCount = Math.max(this.maxCount, sites.length);
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.look.needsUpdate = true;
-    this.mesh.visible = sites.length > 0;
-    // Keep the bounds true to the instances drawn now (they change as the eye moves and cells clear).
-    if (sites.length > 0) this.mesh.computeBoundingSphere();
+    const count = sites.length;
+    this.mesh.count = count;
+    this.maxCount = Math.max(this.maxCount, count);
+    this.mesh.visible = count > 0;
+    if (count > 0) {
+      this.mesh.instanceMatrix.clearUpdateRanges();
+      this.mesh.instanceMatrix.addUpdateRange(0, count * 16);
+      this.mesh.instanceMatrix.needsUpdate = true;
+      this.look.clearUpdateRanges();
+      this.look.addUpdateRange(0, count * 3);
+      this.look.needsUpdate = true;
+      // Keep the bounds true to the instances drawn now (they change as the eye moves and cells clear).
+      this.mesh.computeBoundingSphere();
+    }
     return pops;
   }
 

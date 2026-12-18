@@ -46,11 +46,6 @@ export function poseForward(pose: Mat4): Vec3 {
   return { x: -pose[8], y: -pose[9], z: -pose[10] };
 }
 
-/** A pose's right direction: the pose's +x axis (WebXR convention). */
-export function poseRight(pose: Mat4): Vec3 {
-  return { x: pose[0], y: pose[1], z: pose[2] };
-}
-
 /** The head (a viewer pose in reference space) in cartridge units. */
 export function headInCartridge(rigWorld: Mat4, viewerPose: Mat4): Vec3 {
   return transformPoint(rigWorld, poseOrigin(viewerPose));

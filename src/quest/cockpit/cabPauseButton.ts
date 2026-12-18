@@ -149,6 +149,10 @@ export class FirstRunPauseHint {
   private dismissed = false;
   private shownOnce = false;
 
+  get isDismissed(): boolean {
+    return this.dismissed;
+  }
+
   dismiss(): void {
     this.dismissed = true;
   }

@@ -25,6 +25,7 @@ export class FixedStepLoop {
   private accumulatorSec = 0;
   private lastMs: number | null = null;
   private paused = false;
+  private readonly frameOut: LoopFrame = { steps: 0, alpha: 0, frameDt: 0 };
 
   get isPaused(): boolean {
     return this.paused;
@@ -32,10 +33,16 @@ export class FixedStepLoop {
 
   /**
    * Advances to `timeMs` (the animation loop's timestamp) and calls `step(QUEST_FIXED_DT)` once per
-   * whole step due. While paused nothing is stepped and the clock stands still.
+   * whole step due. While paused nothing is stepped and the clock stands still. Returns a reused object.
    */
   frame(timeMs: number, step: (dt: number) => void): LoopFrame {
-    if (this.paused) return { steps: 0, alpha: 0, frameDt: 0 };
+    const out = this.frameOut;
+    if (this.paused) {
+      out.steps = 0;
+      out.alpha = 0;
+      out.frameDt = 0;
+      return out;
+    }
     const raw = this.lastMs === null ? 0 : Math.max(0, (timeMs - this.lastMs) / 1000);
     this.lastMs = timeMs;
     const frameDt = Number.isFinite(raw) ? Math.min(raw, QUEST_MAX_FRAME_DELTA_SEC) : 0;
@@ -49,7 +56,10 @@ export class FixedStepLoop {
     if (steps >= QUEST_MAX_STEPS_PER_FRAME) this.accumulatorSec = 0;
     // The loop above leaves less than one step behind, so alpha < 1; the clamp guards rounding.
     const alpha = Math.min(Math.max(this.accumulatorSec / QUEST_FIXED_DT, 0), 1 - 1e-9);
-    return { steps, alpha, frameDt };
+    out.steps = steps;
+    out.alpha = alpha;
+    out.frameDt = frameDt;
+    return out;
   }
 
   /** Stops the clock: no steps until resume(). */

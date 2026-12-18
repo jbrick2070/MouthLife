@@ -200,7 +200,6 @@ interface SourceRecord {
   id: number;
   lastHand: RayHand;
   prevSelecting: boolean;
-  lastSeenFrame: number;
 }
 
 export class InputRouter {
@@ -232,7 +231,6 @@ export class InputRouter {
 
   private readonly records = new WeakMap<object, SourceRecord>();
   private nextId = 1;
-  private frameSeq = 0;
   private leadHand: 'left' | 'right' = 'right';
   private currentToolRay: UiRay | null = null;
   private lastRisingEdge = false;
@@ -280,7 +278,6 @@ export class InputRouter {
     source: RouterInputSourceLike,
     hand: 'left' | 'right',
     selecting: boolean,
-    frameSeq: number,
   ): SourceRecord {
     let rec = this.records.get(source as object);
     if (!rec) {
@@ -288,7 +285,6 @@ export class InputRouter {
         id: this.nextId++,
         lastHand: hand,
         prevSelecting: selecting,
-        lastSeenFrame: frameSeq,
       };
       this.records.set(source as object, rec);
       this.lastRisingEdge = selecting;
@@ -296,7 +292,6 @@ export class InputRouter {
     }
     const changedHand = rec.lastHand !== hand;
     rec.lastHand = hand;
-    rec.lastSeenFrame = frameSeq;
     if (changedHand) {
       rec.prevSelecting = selecting;
       this.lastRisingEdge = false;
@@ -374,7 +369,6 @@ export class InputRouter {
   ): RoutedInput {
     this.clear();
     if (!sources) return this.out;
-    const seq = ++this.frameSeq;
 
     this.candLeft = null;
     this.candLeftPose = null;
@@ -426,7 +420,7 @@ export class InputRouter {
       this.out.drive = this.drivePad;
       this.out.hapticDrive = leftSource.gamepad;
       leftSelecting = buttonDown(this.drivePad, XR_BUTTON.trigger);
-      leftRec = this.getOrUpdateRecord(leftSource, 'left', leftSelecting, seq);
+      leftRec = this.getOrUpdateRecord(leftSource, 'left', leftSelecting);
       leftEdge = this.lastRisingEdge;
 
       const gripPose =
@@ -444,7 +438,7 @@ export class InputRouter {
       this.out.tool = this.toolPad;
       this.out.hapticTool = rightSource.gamepad;
       rightSelecting = buttonDown(this.toolPad, XR_BUTTON.trigger);
-      rightRec = this.getOrUpdateRecord(rightSource, 'right', rightSelecting, seq);
+      rightRec = this.getOrUpdateRecord(rightSource, 'right', rightSelecting);
       rightEdge = this.lastRisingEdge;
 
       const gripPose =

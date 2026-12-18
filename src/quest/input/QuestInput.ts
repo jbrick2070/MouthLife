@@ -21,7 +21,10 @@
 // change every held control must come back to rest before it acts again (holdUntilNeutral).
 
 import type { SessionInputCommand } from '../../engine/sim/WorldSession';
+import { countAlloc } from '../allocCount';
 import { QUEST_FIXED_DT } from '../loop';
+
+const TEST_HOOKS = import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD === '1';
 import { CAB_METRES_PER_UNIT, type Vec3 } from '../rig';
 import {
   cabDrive,
@@ -118,10 +121,16 @@ export const XR_BUTTON = { trigger: 0, squeeze: 1, thumbstick: 3, primary: 4, se
  * Both thumbstick clicks are intentionally unbound from instant actions so pushing hard while turning
  * or steering can never accidentally mute the game.
  */
-const PAD_PRESSES: Record<'left' | 'right', Partial<Record<AnyPress, readonly number[]>>> = {
-  left: { scan: [XR_BUTTON.trigger, XR_BUTTON.primary], map: [XR_BUTTON.secondary] },
-  right: { floss: [XR_BUTTON.primary], surge: [XR_BUTTON.secondary] },
-};
+const LEFT_BINDINGS: readonly { readonly action: AnyPress; readonly index: number }[] = [
+  { action: 'scan', index: XR_BUTTON.trigger },
+  { action: 'scan', index: XR_BUTTON.primary },
+  { action: 'map', index: XR_BUTTON.secondary },
+];
+const RIGHT_BINDINGS: readonly { readonly action: AnyPress; readonly index: number }[] = [
+  { action: 'floss', index: XR_BUTTON.primary },
+  { action: 'surge', index: XR_BUTTON.secondary },
+];
+const KEY_BINDINGS: readonly AnyPress[] = ['floss', 'surge', 'scan', 'map', 'snapLeft', 'snapRight'];
 const PRESS_ACTIONS: readonly PressAction[] = ['floss', 'surge', 'scan'];
 const VIEW_PRESSES: readonly ViewPress[] = ['map', 'snapLeft', 'snapRight', 'menu'];
 
@@ -136,9 +145,16 @@ export function buttonDown(pad: PadLike | null, index: number): boolean {
 }
 
 /** A thumbstick (xr-standard axes 2 and 3), past the shared radial dead zone. */
-export function thumbstick(pad: PadLike | null): { x: number; y: number } {
-  if (!pad) return { x: 0, y: 0 };
-  return deadZoned(pad.axes[2] ?? 0, pad.axes[3] ?? 0);
+export function thumbstick(pad: PadLike | null, out?: { x: number; y: number }): { x: number; y: number } {
+  if (!pad) {
+    if (out) {
+      out.x = 0;
+      out.y = 0;
+      return out;
+    }
+    return { x: 0, y: 0 };
+  }
+  return deadZoned(pad.axes[2] ?? 0, pad.axes[3] ?? 0, out);
 }
 
 type Source = 'left' | 'right' | 'keys';
@@ -157,11 +173,19 @@ export class QuestInput {
   private readonly snapStick = new SnapStick();
   private tightSpace = false;
   private view: View = 'table';
-  private stick = { x: 0, y: 0 };
+  private readonly stick = { x: 0, y: 0 };
+  private readonly leftStickScratch = { x: 0, y: 0 };
   private heading = 0;
-  private move: Move = { moveX: 0, moveZ: 0 };
+  private readonly move: Move = { moveX: 0, moveZ: 0 };
   /** The cab's last pushed move (direction and tier magnitude), for the stop ramp. */
-  private lastDrive: Move = { moveX: 0, moveZ: 0 };
+  private readonly lastDrive: Move = { moveX: 0, moveZ: 0 };
+  private readonly aimScratch: Vec2 = { x: 0, z: 0 };
+  private readonly flossAimScratch: Vec2 = { x: 0, z: 0 };
+  private readonly flossDestScratch: Vec2 = { x: 0, z: 0 };
+  private readonly flossLatchAimScratch: Vec2 = { x: 0, z: 0 };
+  private readonly flossLatchDestScratch: Vec2 = { x: 0, z: 0 };
+  private readonly firedFlossDestScratch: Vec2 = { x: 0, z: 0 };
+  private readonly cmdAimScratch: Vec2 = { x: 0, z: 0 };
   private full = false;
   private fullSpeedMode: FullSpeedPref = 'hold';
   private fullToggled = false;
@@ -172,7 +196,9 @@ export class QuestInput {
   private flossAim: Vec2 | null = null;
   private flossDest: Vec2 | null = null;
   /** The floss press waiting for a step: the aim and destination of the frame it went down on. */
-  private flossLatch: { aim: Vec2 | null; dest: Vec2 | null } | null = null;
+  private hasFlossLatch = false;
+  private flossLatchAim: Vec2 | null = null;
+  private flossLatchDest: Vec2 | null = null;
   /** The destination the last command's floss press was latched with (null: no press, or no reticle). */
   firedFlossDest: Vec2 | null = null;
   private readonly pending: Record<AnyPress, boolean> = { floss: false, surge: false, scan: false, map: false, snapLeft: false, snapRight: false, menu: false };
@@ -180,15 +206,13 @@ export class QuestInput {
   private menuHoldSec = 0;
   private menuHoldFired = false;
   turnMode: TurnMode = 'snap30';
-  /** Each source's last levels per binding ("action:index"), or null while the source is absent. */
-  private readonly prev: Record<Source, Map<string, boolean> | null> = { left: null, right: null, keys: null };
-  /** Double-buffered Maps per source so sampleFrame allocates zero Maps per frame. */
-  private readonly levelBuffers: Record<Source, [Map<string, boolean>, Map<string, boolean>]> = {
-    left: [new Map(), new Map()],
-    right: [new Map(), new Map()],
-    keys: [new Map(), new Map()],
-  };
-  private readonly levelBufParity: Record<Source, 0 | 1> = { left: 0, right: 0, keys: 0 };
+  /** Fixed per-source previous button levels (no Maps, no built strings). */
+  private readonly prevLeft = [false, false, false];
+  private readonly prevRight = [false, false];
+  private readonly prevKeys = [false, false, false, false, false, false];
+  private hasPrevLeft = false;
+  private hasPrevRight = false;
+  private hasPrevKeys = false;
   /**
    * Held controls waiting to come back to rest per source (after a view change, pause resume, or re-entry).
    * Tracking per source keeps a controller that is initially absent blocked until it actually appears and
@@ -351,7 +375,7 @@ export class QuestInput {
 
     // Held: read fresh per present source; a control waiting for rest clears only when its own source is
     // present AND at rest, so an absent controller that appears later already held stays gated.
-    const leftStick = thumbstick(leftPad);
+    const leftStick = thumbstick(leftPad, this.leftStickScratch);
     const leftMoveRaw = leftStick.x !== 0 || leftStick.y !== 0;
     const leftFullRaw = buttonDown(leftPad, XR_BUTTON.squeeze);
     if (leftPad !== null) {
@@ -398,13 +422,21 @@ export class QuestInput {
 
     // Presses: a rising edge on any binding of any present source (checked after neutral-gate updates so
     // keyboard snap keys stay gated until both Z and C have returned to neutral).
-    this.edges('left', leftPad ? this.padLevels('left', leftPad) : null);
-    this.edges('right', rightPad ? this.padLevels('right', rightPad) : null);
-    this.edges('keys', s.keys ? this.keyLevels(s.keys) : null);
+    this.samplePadEdges(leftPad, LEFT_BINDINGS, this.prevLeft, 'left');
+    this.samplePadEdges(rightPad, RIGHT_BINDINGS, this.prevRight, 'right');
+    this.sampleKeyEdges(s.keys);
 
-    const leftStickLive = leftPad !== null && !this.blockedBySource.left.has('move') ? leftStick : { x: 0, y: 0 };
-    const keyStickLive = s.keys !== null && !this.blockedBySource.keys.has('move') ? { x: s.keys.stickX, y: s.keys.stickY } : { x: 0, y: 0 };
-    const stick = leftStickLive.x !== 0 || leftStickLive.y !== 0 ? leftStickLive : keyStickLive;
+    const useLeftStick = leftPad !== null && !this.blockedBySource.left.has('move') && (leftStick.x !== 0 || leftStick.y !== 0);
+    if (useLeftStick) {
+      this.stick.x = leftStick.x;
+      this.stick.y = leftStick.y;
+    } else if (s.keys !== null && !this.blockedBySource.keys.has('move')) {
+      this.stick.x = s.keys.stickX;
+      this.stick.y = s.keys.stickY;
+    } else {
+      this.stick.x = 0;
+      this.stick.y = 0;
+    }
 
     const leftFullLive = leftPad !== null && leftFullRaw && !this.blockedBySource.left.has('full');
     const keyFullLive = s.keys !== null && keyFullRaw && !this.blockedBySource.keys.has('full');
@@ -412,14 +444,47 @@ export class QuestInput {
     const keyScrubLive = s.keys !== null && keyScrubRaw && !this.blockedBySource.keys.has('scrub');
 
     this.scrub = rightScrubLive || keyScrubLive;
-    this.stick = stick;
-    this.aim = s.aim ? { x: s.aim.x, z: s.aim.z } : null;
+    if (s.aim) {
+      this.aimScratch.x = s.aim.x;
+      this.aimScratch.z = s.aim.z;
+      this.aim = this.aimScratch;
+    } else {
+      this.aim = null;
+    }
     const flossAim = s.flossAim === undefined ? s.aim : s.flossAim;
-    this.flossAim = flossAim ? { x: flossAim.x, z: flossAim.z } : null;
-    this.flossDest = s.flossDest ? { x: s.flossDest.x, z: s.flossDest.z } : null;
+    if (flossAim) {
+      this.flossAimScratch.x = flossAim.x;
+      this.flossAimScratch.z = flossAim.z;
+      this.flossAim = this.flossAimScratch;
+    } else {
+      this.flossAim = null;
+    }
+    if (s.flossDest) {
+      this.flossDestScratch.x = s.flossDest.x;
+      this.flossDestScratch.z = s.flossDest.z;
+      this.flossDest = this.flossDestScratch;
+    } else {
+      this.flossDest = null;
+    }
     // A floss press keeps the aim (and the reticle's destination) of the frame it went down on, however
     // many frames pass before a step takes it.
-    if (this.pending.floss && !flossWaiting) this.flossLatch = { aim: this.flossAim, dest: this.flossDest };
+    if (this.pending.floss && !flossWaiting) {
+      this.hasFlossLatch = true;
+      if (this.flossAim) {
+        this.flossLatchAimScratch.x = this.flossAim.x;
+        this.flossLatchAimScratch.z = this.flossAim.z;
+        this.flossLatchAim = this.flossLatchAimScratch;
+      } else {
+        this.flossLatchAim = null;
+      }
+      if (this.flossDest) {
+        this.flossLatchDestScratch.x = this.flossDest.x;
+        this.flossLatchDestScratch.z = this.flossDest.z;
+        this.flossLatchDest = this.flossLatchDestScratch;
+      } else {
+        this.flossLatchDest = null;
+      }
+    }
     if (this.view === 'cab') {
       if (this.fullSpeedMode === 'toggle') {
         if (leftPad === null) {
@@ -464,48 +529,92 @@ export class QuestInput {
       this.prevLeftFullDown = true;
       this.prevKeyFullDown = true;
       this.smoothTurn = 0;
-      this.move = this.steer.update(this.stick, s.head, s.boardCentre);
+      this.steer.update(this.stick, s.head, s.boardCentre, this.move);
     }
   }
 
   /** This frame's view actions, each taken once: snap turn, smooth turn rate [-1..1], map and settings menu. */
-  takeViewActions(): { snap: -1 | 0 | 1; smoothTurn: number; map: boolean; menu: boolean } {
+  takeViewActions(out?: { snap: -1 | 0 | 1; smoothTurn: number; map: boolean; menu: boolean }): { snap: -1 | 0 | 1; smoothTurn: number; map: boolean; menu: boolean } {
     const { snapLeft, snapRight, map, menu } = this.pending;
     const snap: -1 | 0 | 1 = this.view !== 'cab' || snapLeft === snapRight ? 0 : snapRight ? 1 : -1;
     const smoothTurn = this.view === 'cab' ? this.smoothTurn : 0;
-    for (const p of VIEW_PRESSES) this.pending[p] = false;
+    for (let i = 0; i < VIEW_PRESSES.length; i++) this.pending[VIEW_PRESSES[i]] = false;
+    if (out) {
+      out.snap = snap;
+      out.smoothTurn = smoothTurn;
+      out.map = map;
+      out.menu = menu;
+      return out;
+    }
     return { snap, smoothTurn, map, menu };
   }
 
-  /** The command for one sim step (`dt` seconds): presses are taken by the first step that reads them. */
-  command(dt: number = QUEST_FIXED_DT): SessionInputCommand {
-    let move = this.move;
+  /**
+   * The command for one sim step (`dt` seconds): presses are taken by the first step that reads them.
+   * Writes into `out` when given (zero allocations); allocates a fresh command otherwise so tests that
+   * keep several commands remain isolated.
+   */
+  command(dt: number = QUEST_FIXED_DT, out?: SessionInputCommand): SessionInputCommand {
+    let moveX = this.move.moveX;
+    let moveZ = this.move.moveZ;
     if (this.view === 'cab') {
       // Q3c.3: advance the tight-space cap transition independently of the start/stop ramp.
       this.capRamp.step(this.tightSpace, dt);
       const pushed = this.stick.x !== 0 || this.stick.y !== 0;
       if (pushed) {
         const k = driveMagnitude(this.effectiveSpeedMps, this.drive.metresPerUnit);
-        this.lastDrive = cabDrive(this.stick, this.heading, k);
+        cabDrive(this.stick, this.heading, k, undefined, this.lastDrive);
       }
       const r = this.ramp.step(pushed, dt);
-      move = { moveX: this.lastDrive.moveX * r, moveZ: this.lastDrive.moveZ * r };
+      moveX = this.lastDrive.moveX * r;
+      moveZ = this.lastDrive.moveZ * r;
     }
-    const latch = this.pending.floss ? (this.flossLatch ?? { aim: this.flossAim, dest: this.flossDest }) : null;
-    const aim = latch ? latch.aim : this.aim;
-    this.firedFlossDest = latch?.aim && latch.dest ? { ...latch.dest } : null;
-    if (latch) this.flossLatch = null;
-    const cmd: SessionInputCommand = {
-      moveX: move.moveX,
-      moveZ: move.moveZ,
+    const useLatch = this.pending.floss;
+    const latchAim = useLatch ? (this.hasFlossLatch ? this.flossLatchAim : this.flossAim) : null;
+    const latchDest = useLatch ? (this.hasFlossLatch ? this.flossLatchDest : this.flossDest) : null;
+    const aim = useLatch ? latchAim : this.aim;
+    if (useLatch && latchAim && latchDest) {
+      this.firedFlossDestScratch.x = latchDest.x;
+      this.firedFlossDestScratch.z = latchDest.z;
+      this.firedFlossDest = this.firedFlossDestScratch;
+    } else {
+      this.firedFlossDest = null;
+    }
+    if (useLatch) {
+      this.hasFlossLatch = false;
+      this.flossLatchAim = null;
+      this.flossLatchDest = null;
+    }
+    const fireFloss = this.pending.floss;
+    const fireRinse = this.pending.surge;
+    const fireDisclose = this.pending.scan;
+    for (let i = 0; i < PRESS_ACTIONS.length; i++) this.pending[PRESS_ACTIONS[i]] = false;
+    if (out) {
+      out.moveX = moveX;
+      out.moveZ = moveZ;
+      out.scrubHeld = this.scrub;
+      if (aim) {
+        this.cmdAimScratch.x = aim.x;
+        this.cmdAimScratch.z = aim.z;
+        out.aimWorldPos = this.cmdAimScratch;
+      } else {
+        out.aimWorldPos = null;
+      }
+      out.fireFlossRequested = fireFloss;
+      out.fireRinseRequested = fireRinse;
+      out.fireDiscloseRequested = fireDisclose;
+      return out;
+    }
+    if (TEST_HOOKS) countAlloc('QuestInput.command');
+    return {
+      moveX,
+      moveZ,
       scrubHeld: this.scrub,
       aimWorldPos: aim ? { x: aim.x, z: aim.z } : null,
-      fireFlossRequested: this.pending.floss,
-      fireRinseRequested: this.pending.surge,
-      fireDiscloseRequested: this.pending.scan,
+      fireFlossRequested: fireFloss,
+      fireRinseRequested: fireRinse,
+      fireDiscloseRequested: fireDisclose,
     };
-    for (const a of PRESS_ACTIONS) this.pending[a] = false;
-    return cmd;
   }
 
   /** The session paused: let go of everything, drop waiting presses, read nothing until resume(). */
@@ -520,9 +629,12 @@ export class QuestInput {
 
   /** Lets go of everything (held input, waiting presses, the latched bearing, the ramp). */
   releaseAll(): void {
-    this.move = { moveX: 0, moveZ: 0 };
-    this.lastDrive = { moveX: 0, moveZ: 0 };
-    this.stick = { x: 0, y: 0 };
+    this.move.moveX = 0;
+    this.move.moveZ = 0;
+    this.lastDrive.moveX = 0;
+    this.lastDrive.moveZ = 0;
+    this.stick.x = 0;
+    this.stick.y = 0;
     this.ramp.stop();
     this.scrub = false;
     this.full = false;
@@ -537,60 +649,65 @@ export class QuestInput {
     this.aim = null;
     this.flossAim = null;
     this.flossDest = null;
-    this.flossLatch = null;
+    this.hasFlossLatch = false;
+    this.flossLatchAim = null;
+    this.flossLatchDest = null;
     this.firedFlossDest = null;
     this.steer.release();
-    for (const a of [...PRESS_ACTIONS, ...VIEW_PRESSES]) this.pending[a] = false;
+    for (let i = 0; i < PRESS_ACTIONS.length; i++) this.pending[PRESS_ACTIONS[i]] = false;
+    for (let i = 0; i < VIEW_PRESSES.length; i++) this.pending[VIEW_PRESSES[i]] = false;
     // Buttons still down when input comes back are not new presses.
-    this.prev.left = this.prev.right = this.prev.keys = null;
+    this.hasPrevLeft = false;
+    this.hasPrevRight = false;
+    this.hasPrevKeys = false;
   }
 
-  private nextLevelMap(source: Source): Map<string, boolean> {
-    const parity = this.levelBufParity[source];
-    this.levelBufParity[source] = parity === 0 ? 1 : 0;
-    const map = this.levelBuffers[source][parity];
-    map.clear();
-    return map;
-  }
-
-  private padLevels(hand: 'left' | 'right', pad: PadLike): Map<string, boolean> {
-    const out = this.nextLevelMap(hand);
-    const bindings = PAD_PRESSES[hand];
-    for (const action in bindings) {
-      const indices = bindings[action as AnyPress];
-      if (!indices) continue;
-      for (let j = 0; j < indices.length; j++) {
-        const i = indices[j];
-        out.set(`${action}:${i}`, buttonDown(pad, i));
-      }
+  private samplePadEdges(
+    pad: PadLike | null,
+    bindings: readonly { readonly action: AnyPress; readonly index: number }[],
+    prev: boolean[],
+    hand: 'left' | 'right',
+  ): void {
+    if (!pad) {
+      if (hand === 'left') this.hasPrevLeft = false;
+      else this.hasPrevRight = false;
+      return;
     }
-    return out;
+    const hadPrev = hand === 'left' ? this.hasPrevLeft : this.hasPrevRight;
+    for (let i = 0; i < bindings.length; i++) {
+      const b = bindings[i];
+      const down = buttonDown(pad, b.index);
+      if (hadPrev && down && !prev[i]) {
+        this.pending[b.action] = true;
+      }
+      prev[i] = down;
+    }
+    if (hand === 'left') this.hasPrevLeft = true;
+    else this.hasPrevRight = true;
   }
 
-  private keyLevels(k: KeyLevels): Map<string, boolean> {
-    const out = this.nextLevelMap('keys');
-    out.set('floss:k', k.floss);
-    out.set('surge:k', k.surge);
-    out.set('scan:k', k.scan);
-    out.set('map:k', k.map ?? false);
-    out.set('snapLeft:k', k.snapLeft ?? false);
-    out.set('snapRight:k', k.snapRight ?? false);
-    return out;
-  }
-
-  /** Marks a press for every binding that went from up to down since the source's last sample. */
-  private edges(source: Source, levels: Map<string, boolean> | null): void {
-    const before = this.prev[source];
-    this.prev[source] = levels;
-    // A source that has just appeared (or reappeared) only sets its baseline.
-    if (!levels || !before) return;
-    const blockKeySnap = source === 'keys' && this.blockedBySource.keys.has('snap');
-    for (const [key, down] of levels) {
-      if (down && before.get(key) === false) {
-        const action = key.slice(0, key.indexOf(':')) as AnyPress;
-        if (blockKeySnap && (action === 'snapLeft' || action === 'snapRight')) continue;
+  private sampleKeyEdges(k: KeyLevels | null): void {
+    if (!k) {
+      this.hasPrevKeys = false;
+      return;
+    }
+    const hadPrev = this.hasPrevKeys;
+    const blockSnap = this.blockedBySource.keys.has('snap');
+    const prev = this.prevKeys;
+    for (let i = 0; i < KEY_BINDINGS.length; i++) {
+      const action = KEY_BINDINGS[i];
+      const down =
+        i === 0 ? k.floss
+        : i === 1 ? k.surge
+        : i === 2 ? k.scan
+        : i === 3 ? (k.map ?? false)
+        : i === 4 ? (k.snapLeft ?? false)
+        : (k.snapRight ?? false);
+      if (hadPrev && down && !prev[i] && !(blockSnap && (i === 4 || i === 5))) {
         this.pending[action] = true;
       }
+      prev[i] = down;
     }
+    this.hasPrevKeys = true;
   }
 }

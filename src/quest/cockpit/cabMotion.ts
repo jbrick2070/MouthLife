@@ -59,8 +59,22 @@ export interface CabFrame {
   arrived: CabArrival | null;
 }
 
+export interface CabFrameScratch extends CabFrame {
+  readonly arrivedBuf: CabArrival;
+}
+
+export function createCabFrameScratch(): CabFrameScratch {
+  return {
+    seat: { x: 0, z: 0 },
+    level: 0,
+    arrived: null,
+    arrivedBuf: { reason: 'zip', x: 0, z: 0 },
+  };
+}
+
 export class CabMotion {
-  private seat: XZ | null = null;
+  private hasSeat = false;
+  private readonly seat: XZ = { x: 0, z: 0 };
   phase: BlinkPhase = 'open';
   level = 0;
   reason: BlinkReason | null = null;
@@ -69,7 +83,10 @@ export class CabMotion {
   /** The last frame returned showed the view fully closed. */
   private closedShown = false;
   private wasZipping = false;
-  private knock: { dir: XZ; leftSec: number; shift: number } | null = null;
+  private hasKnock = false;
+  private readonly knockDir: XZ = { x: 0, z: 0 };
+  private knockLeftSec = 0;
+  private knockShift = 0;
   /** The last knock's counted displacement, metres (for the hook and tests). */
   lastKnockM = 0;
 
@@ -77,13 +94,15 @@ export class CabMotion {
 
   /** Current seat position (world XZ), or null before enter()/place(). */
   get currentSeat(): XZ | null {
-    return this.seat ? { ...this.seat } : null;
+    return this.hasSeat ? { x: this.seat.x, z: this.seat.z } : null;
   }
 
   /** Seats the cab on HYDRA-1 (a city starts, or the player comes back from the table). Mid-zip, it waits closed. */
   enter(probe: XZ, zipping: boolean): void {
-    this.seat = { x: probe.x, z: probe.z };
-    this.knock = null;
+    this.seat.x = probe.x;
+    this.seat.z = probe.z;
+    this.hasSeat = true;
+    this.hasKnock = false;
     this.wasZipping = zipping;
     this.closedShown = false;
     if (zipping) {
@@ -109,18 +128,17 @@ export class CabMotion {
     if (!s.zipping && this.wasZipping && this.reason === 'zip') this.resolved = true;
     this.wasZipping = s.zipping;
 
-    const k = this.knock;
-    if (k) {
+    if (this.hasKnock) {
       const ax = s.after.x - s.before.x;
       const az = s.after.z - s.before.z;
-      const along = ax * k.dir.x + az * k.dir.z;
-      const asked = Math.max(0, (s.commanded.x * k.dir.x + s.commanded.z * k.dir.z) * clampLen(s.commanded) * PROBE_MOVE_SPEED * s.dt);
-      k.shift += Math.max(0, along - asked);
-      k.leftSec -= s.dt;
-      this.lastKnockM = k.shift * this.metresPerUnit;
+      const along = ax * this.knockDir.x + az * this.knockDir.z;
+      const asked = Math.max(0, (s.commanded.x * this.knockDir.x + s.commanded.z * this.knockDir.z) * clampLen(s.commanded) * PROBE_MOVE_SPEED * s.dt);
+      this.knockShift += Math.max(0, along - asked);
+      this.knockLeftSec -= s.dt;
+      this.lastKnockM = this.knockShift * this.metresPerUnit;
       if (this.lastKnockM > KNOCK_BLINK_M && this.phase === 'open') this.close('knock');
-      if (k.leftSec <= 1e-9) {
-        this.knock = null;
+      if (this.knockLeftSec <= 1e-9) {
+        this.hasKnock = false;
         if (this.reason === 'knock') this.resolved = true;
       }
     }
@@ -129,14 +147,24 @@ export class CabMotion {
       const dz = s.after.z - s.bumpedBy.z;
       const len = Math.hypot(dx, dz);
       // The impulse starts on the next step and lasts PROBE_KNOCKBACK_SEC of steps.
-      if (len > 1e-6) this.knock = { dir: { x: dx / len, z: dz / len }, leftSec: PROBE_KNOCKBACK_SEC, shift: 0 };
+      if (len > 1e-6) {
+        this.knockDir.x = dx / len;
+        this.knockDir.z = dz / len;
+        this.knockLeftSec = PROBE_KNOCKBACK_SEC;
+        this.knockShift = 0;
+        this.hasKnock = true;
+      }
     }
   }
 
-  /** One render frame: `probe` is HYDRA-1's interpolated position. */
-  frame(dt: number, probe: XZ): CabFrame {
-    if (!this.seat) this.seat = { x: probe.x, z: probe.z };
-    let arrived: CabArrival | null = null;
+  /** One render frame: `probe` is HYDRA-1's interpolated position. Fills `out` when provided (zero allocations). */
+  frame(dt: number, probe: XZ, out?: CabFrameScratch): CabFrame {
+    if (!this.hasSeat) {
+      this.seat.x = probe.x;
+      this.seat.z = probe.z;
+      this.hasSeat = true;
+    }
+    let arrivedReason: BlinkReason | null = null;
     switch (this.phase) {
       case 'closing':
         this.level = Math.min(1, this.level + dt / BLINK_CLOSE_SEC);
@@ -145,22 +173,40 @@ export class CabMotion {
       case 'closed':
         // A fully closed frame has been drawn and the cause is over: move now, still closed.
         if (this.closedShown && this.resolved) {
-          this.seat = { x: probe.x, z: probe.z };
-          arrived = { reason: this.reason ?? 'zip', x: probe.x, z: probe.z };
+          this.seat.x = probe.x;
+          this.seat.z = probe.z;
+          arrivedReason = this.reason ?? 'zip';
           this.phase = 'opening';
           this.reason = null;
         }
         break;
       case 'opening':
         this.level = Math.max(0, this.level - dt / BLINK_OPEN_SEC);
-        this.seat = { x: probe.x, z: probe.z };
+        this.seat.x = probe.x;
+        this.seat.z = probe.z;
         if (this.level <= 0) this.phase = 'open';
         break;
       default:
-        this.seat = { x: probe.x, z: probe.z };
+        this.seat.x = probe.x;
+        this.seat.z = probe.z;
     }
     this.closedShown = this.level >= 1;
-    return { seat: { ...this.seat }, level: this.level, arrived };
+    if (out) {
+      out.seat.x = this.seat.x;
+      out.seat.z = this.seat.z;
+      out.level = this.level;
+      if (arrivedReason !== null) {
+        out.arrivedBuf.reason = arrivedReason;
+        out.arrivedBuf.x = probe.x;
+        out.arrivedBuf.z = probe.z;
+        out.arrived = out.arrivedBuf;
+      } else {
+        out.arrived = null;
+      }
+      return out;
+    }
+    const arrived: CabArrival | null = arrivedReason !== null ? { reason: arrivedReason, x: probe.x, z: probe.z } : null;
+    return { seat: { x: this.seat.x, z: this.seat.z }, level: this.level, arrived };
   }
 
   private close(reason: BlinkReason): void {

@@ -18,7 +18,10 @@ import { buildAlleyWalls, sampleTerrainHeight, tryStartCapillaryZip } from '../.
 import { distancePointToSegmentSq2D } from '../../engine/surface/OralSurfaceGrid';
 import type { SessionInputCommand } from '../../engine/sim/WorldSession';
 import type { AABB2D, WorldCartridge } from '../../engine/types';
+import { countAlloc } from '../allocCount';
 import type { Vec3 } from '../rig';
+
+const TEST_HOOKS = import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD === '1';
 
 /** Deliberate pointing reaches this far along the controller's ray, metres. */
 export const AIM_REACH_M = 6;
@@ -43,64 +46,140 @@ export interface StreetHit {
   kind: 'street' | 'wall' | 'off-street';
 }
 
+export interface AimWall extends AABB2D {
+  /** Pre-sampled ridge top height (`sampleTerrainHeight(mid) + RIDGE_TOP`), computed once by `aimWalls()`. */
+  readonly ridgeTop?: number;
+}
+
 /** The walls a ray can meet: the cartridge's contact walls and its alleys' side walls (as the stage builds them). */
-export function aimWalls(cartridge: WorldCartridge): AABB2D[] {
-  return [...cartridge.wallBoxes, ...buildAlleyWalls(cartridge)];
+export function aimWalls(cartridge: WorldCartridge): AimWall[] {
+  const raw = [...cartridge.wallBoxes, ...buildAlleyWalls(cartridge)];
+  return raw.map((w) => ({
+    ...w,
+    ridgeTop: sampleTerrainHeight(cartridge, (w.minX + w.maxX) * 0.5, (w.minZ + w.maxZ) * 0.5) + RIDGE_TOP,
+  }));
 }
 
 function insidePlayable(cartridge: WorldCartridge, x: number, z: number): boolean {
-  if (cartridge.playableMaskBoxes.length === 0) return x >= 0 && z >= 0 && x <= cartridge.worldWidth && z <= cartridge.worldDepth;
-  return cartridge.playableMaskBoxes.some((b) => x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ);
+  const boxes = cartridge.playableMaskBoxes;
+  if (boxes.length === 0) return x >= 0 && z >= 0 && x <= cartridge.worldWidth && z <= cartridge.worldDepth;
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
+    if (x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ) return true;
+  }
+  return false;
 }
 
 function inAlley(cartridge: WorldCartridge, x: number, z: number): boolean {
-  return cartridge.interdentalAlleys.some((a) => distancePointToSegmentSq2D(x, z, a.endpointA.x, a.endpointA.z, a.endpointB.x, a.endpointB.z) <= (a.width * 0.5) ** 2);
+  const alleys = cartridge.interdentalAlleys;
+  for (let i = 0; i < alleys.length; i++) {
+    const a = alleys[i];
+    const hw = a.width * 0.5;
+    if (distancePointToSegmentSq2D(x, z, a.endpointA.x, a.endpointA.z, a.endpointB.x, a.endpointB.z) <= hw * hw) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Where a ray enters a wall's ridge (a box from below the board to RIDGE_TOP over its terrain), or Infinity. */
-function wallEntry(cartridge: WorldCartridge, w: AABB2D, ray: AimRay): number {
-  const top = sampleTerrainHeight(cartridge, (w.minX + w.maxX) / 2, (w.minZ + w.maxZ) / 2) + RIDGE_TOP;
-  const lo = [w.minX, -10, w.minZ];
-  const hi = [w.maxX, top, w.maxZ];
-  const o = [ray.origin.x, ray.origin.y, ray.origin.z];
-  const d = [ray.direction.x, ray.direction.y, ray.direction.z];
+function wallEntry(
+  cartridge: WorldCartridge,
+  w: AimWall,
+  ox: number,
+  oy: number,
+  oz: number,
+  dx: number,
+  dy: number,
+  dz: number,
+): number {
+  const top =
+    w.ridgeTop !== undefined
+      ? w.ridgeTop
+      : sampleTerrainHeight(cartridge, (w.minX + w.maxX) * 0.5, (w.minZ + w.maxZ) * 0.5) + RIDGE_TOP;
   let t0 = 0;
   let t1 = Infinity;
-  for (let i = 0; i < 3; i++) {
-    if (Math.abs(d[i]) < 1e-12) {
-      if (o[i] < lo[i] || o[i] > hi[i]) return Infinity;
-      continue;
+
+  // X slab
+  if (Math.abs(dx) < 1e-12) {
+    if (ox < w.minX || ox > w.maxX) return Infinity;
+  } else {
+    let a = (w.minX - ox) / dx;
+    let b = (w.maxX - ox) / dx;
+    if (a > b) {
+      const tmp = a;
+      a = b;
+      b = tmp;
     }
-    let a = (lo[i] - o[i]) / d[i];
-    let b = (hi[i] - o[i]) / d[i];
-    if (a > b) [a, b] = [b, a];
-    t0 = Math.max(t0, a);
-    t1 = Math.min(t1, b);
+    if (a > t0) t0 = a;
+    if (b < t1) t1 = b;
     if (t0 > t1) return Infinity;
   }
+
+  // Y slab
+  if (Math.abs(dy) < 1e-12) {
+    if (oy < -10 || oy > top) return Infinity;
+  } else {
+    let a = (-10 - oy) / dy;
+    let b = (top - oy) / dy;
+    if (a > b) {
+      const tmp = a;
+      a = b;
+      b = tmp;
+    }
+    if (a > t0) t0 = a;
+    if (b < t1) t1 = b;
+    if (t0 > t1) return Infinity;
+  }
+
+  // Z slab
+  if (Math.abs(dz) < 1e-12) {
+    if (oz < w.minZ || oz > w.maxZ) return Infinity;
+  } else {
+    let a = (w.minZ - oz) / dz;
+    let b = (w.maxZ - oz) / dz;
+    if (a > b) {
+      const tmp = a;
+      a = b;
+      b = tmp;
+    }
+    if (a > t0) t0 = a;
+    if (b < t1) t1 = b;
+    if (t0 > t1) return Infinity;
+  }
+
   return t0;
 }
 
 /**
  * The first thing the ray meets within `maxDist` units: the terrain (the sim's own sampler) or a
- * contact wall. Null when it meets nothing that close.
+ * contact wall. Null when it meets nothing that close. Writes into `out` when provided (zero allocations).
  */
-export function streetHit(cartridge: WorldCartridge, walls: readonly AABB2D[], ray: AimRay, maxDist: number): StreetHit | null {
-  const at = (t: number): Vec3 => ({ x: ray.origin.x + ray.direction.x * t, y: ray.origin.y + ray.direction.y * t, z: ray.origin.z + ray.direction.z * t });
-  const below = (t: number) => {
-    const p = at(t);
-    return p.y <= sampleTerrainHeight(cartridge, p.x, p.z);
-  };
+export function streetHit(
+  cartridge: WorldCartridge,
+  walls: readonly AimWall[],
+  ray: AimRay,
+  maxDist: number,
+  out?: StreetHit,
+): StreetHit | null {
+  const ox = ray.origin.x;
+  const oy = ray.origin.y;
+  const oz = ray.origin.z;
+  const dx = ray.direction.x;
+  const dy = ray.direction.y;
+  const dz = ray.direction.z;
+
   let ground = Infinity;
-  if (!below(0)) {
-    for (let t = MARCH_STEP; t <= maxDist + MARCH_STEP; t += MARCH_STEP) {
-      if (below(t)) {
+  if (!(oy <= sampleTerrainHeight(cartridge, ox, oz))) {
+    const limit = maxDist + MARCH_STEP;
+    for (let t = MARCH_STEP; t <= limit; t += MARCH_STEP) {
+      if (oy + dy * t <= sampleTerrainHeight(cartridge, ox + dx * t, oz + dz * t)) {
         // Refine between the last step above and this one.
         let lo = t - MARCH_STEP;
         let hi = t;
         for (let i = 0; i < 20; i++) {
-          const mid = (lo + hi) / 2;
-          if (below(mid)) hi = mid;
+          const mid = (lo + hi) * 0.5;
+          if (oy + dy * mid <= sampleTerrainHeight(cartridge, ox + dx * mid, oz + dz * mid)) hi = mid;
           else lo = mid;
         }
         ground = hi;
@@ -109,12 +188,31 @@ export function streetHit(cartridge: WorldCartridge, walls: readonly AABB2D[], r
     }
   }
   let wall = Infinity;
-  for (const w of walls) wall = Math.min(wall, wallEntry(cartridge, w, ray));
-  const t = Math.min(ground, wall);
+  for (let i = 0; i < walls.length; i++) {
+    const e = wallEntry(cartridge, walls[i], ox, oy, oz, dx, dy, dz);
+    if (e < wall) wall = e;
+  }
+  const t = ground < wall ? ground : wall;
   if (!(t <= maxDist)) return null;
-  const point = at(t);
-  if (wall <= ground) return { point, distance: t, kind: 'wall' };
-  return { point, distance: t, kind: insidePlayable(cartridge, point.x, point.z) || inAlley(cartridge, point.x, point.z) ? 'street' : 'off-street' };
+  const px = ox + dx * t;
+  const py = oy + dy * t;
+  const pz = oz + dz * t;
+  const kind: StreetHit['kind'] =
+    wall <= ground
+      ? 'wall'
+      : insidePlayable(cartridge, px, pz) || inAlley(cartridge, px, pz)
+        ? 'street'
+        : 'off-street';
+  if (out) {
+    out.point.x = px;
+    out.point.y = py;
+    out.point.z = pz;
+    out.distance = t;
+    out.kind = kind;
+    return out;
+  }
+  if (TEST_HOOKS) countAlloc('streetHit');
+  return { point: { x: px, y: py, z: pz }, distance: t, kind };
 }
 
 export type ReticleReason = 'shown' | 'no-ray' | 'out-of-range' | 'blocked' | 'off-street' | 'too-close' | 'cooldown' | 'zipping' | 'no-zip';
@@ -132,9 +230,29 @@ export interface Reticle {
   hit: StreetHit | null;
 }
 
+/** Pre-allocated scratch buffers so `reticleFor(input, scratch)` allocates nothing per frame. */
+export interface ReticleScratch extends Reticle {
+  readonly aimBuf: { x: number; z: number };
+  readonly destBuf: { x: number; z: number };
+  readonly hitBuf: StreetHit;
+}
+
+export function createReticleScratch(): ReticleScratch {
+  return {
+    shown: false,
+    reason: 'no-ray',
+    aim: null,
+    dest: null,
+    hit: null,
+    aimBuf: { x: 0, z: 0 },
+    destBuf: { x: 0, z: 0 },
+    hitBuf: { point: { x: 0, y: 0, z: 0 }, distance: 0, kind: 'street' },
+  };
+}
+
 export interface ReticleInput {
   cartridge: WorldCartridge;
-  walls: readonly AABB2D[];
+  walls: readonly AimWall[];
   /** The right controller's ray in cartridge units, or null. */
   ray: AimRay | null;
   /** AIM_REACH_M in cartridge units at the cab's scale. */
@@ -145,24 +263,96 @@ export interface ReticleInput {
   zipping: boolean;
 }
 
-/** The reticle for this frame (see the top of this file). */
-export function reticleFor(r: ReticleInput): Reticle {
-  const none = (reason: ReticleReason, hit: StreetHit | null = null, aim: Reticle['aim'] = null): Reticle => ({ shown: false, reason, aim, dest: null, hit });
-  if (!r.ray) return none('no-ray');
-  const hit = streetHit(r.cartridge, r.walls, r.ray, r.reach);
-  if (!hit) return none('out-of-range');
-  if (hit.kind === 'wall') return none('blocked', hit);
-  if (hit.kind === 'off-street') return none('off-street', hit);
+const zipDirScratch = { x: 0, z: 0 };
+
+function finishReticle(
+  out: ReticleScratch | undefined,
+  shown: boolean,
+  reason: ReticleReason,
+  aim: { x: number; z: number } | null,
+  dest: { x: number; z: number } | null,
+  hit: StreetHit | null,
+): Reticle {
+  if (out) {
+    out.shown = shown;
+    out.reason = reason;
+    out.aim = aim;
+    out.dest = dest;
+    out.hit = hit;
+    return out;
+  }
+  if (TEST_HOOKS) countAlloc('reticleFor');
+  return { shown, reason, aim, dest, hit };
+}
+
+/** The reticle for this frame (see the top of this file). Fills `out` when provided (zero allocations). */
+export function reticleFor(r: ReticleInput, out?: ReticleScratch): Reticle {
+  if (!r.ray) return finishReticle(out, false, 'no-ray', null, null, null);
+  const hit = streetHit(r.cartridge, r.walls, r.ray, r.reach, out ? out.hitBuf : undefined);
+  if (!hit) return finishReticle(out, false, 'out-of-range', null, null, null);
+  if (hit.kind === 'wall') return finishReticle(out, false, 'blocked', null, null, hit);
+  if (hit.kind === 'off-street') return finishReticle(out, false, 'off-street', null, null, hit);
   const dx = hit.point.x - r.probe.x;
   const dz = hit.point.z - r.probe.z;
   const len = Math.hypot(dx, dz);
-  if (len < AIM_MIN_FROM_PROBE) return none('too-close', hit);
-  const aim = { x: hit.point.x, z: hit.point.z };
-  if (r.zipping) return none('zipping', hit, aim);
-  if (r.flossCooldown > 0) return none('cooldown', hit, aim);
-  const zip = tryStartCapillaryZip(r.probe, { x: dx / len, z: dz / len }, r.cartridge.interdentalAlleys, r.cartridge.wallBoxes, FLOSS_ZIP_ASSIST_ANGLE_RAD, FLOSS_ZIP_ASSIST_ENTRY_DIST);
-  if (!zip) return none('no-zip', hit, aim);
-  return { shown: true, reason: 'shown', aim, dest: { x: zip.zip.to.x, z: zip.zip.to.z }, hit };
+  if (len < AIM_MIN_FROM_PROBE) return finishReticle(out, false, 'too-close', null, null, hit);
+  let aim: { x: number; z: number };
+  if (out) {
+    out.aimBuf.x = hit.point.x;
+    out.aimBuf.z = hit.point.z;
+    aim = out.aimBuf;
+  } else {
+    aim = { x: hit.point.x, z: hit.point.z };
+  }
+  if (r.zipping) return finishReticle(out, false, 'zipping', aim, null, hit);
+  if (r.flossCooldown > 0) return finishReticle(out, false, 'cooldown', aim, null, hit);
+  zipDirScratch.x = dx / len;
+  zipDirScratch.z = dz / len;
+  const zip = tryStartCapillaryZip(
+    r.probe,
+    zipDirScratch,
+    r.cartridge.interdentalAlleys,
+    r.cartridge.wallBoxes,
+    FLOSS_ZIP_ASSIST_ANGLE_RAD,
+    FLOSS_ZIP_ASSIST_ENTRY_DIST,
+  );
+  if (!zip) return finishReticle(out, false, 'no-zip', aim, null, hit);
+  let dest: { x: number; z: number };
+  if (out) {
+    out.destBuf.x = zip.zip.to.x;
+    out.destBuf.z = zip.zip.to.z;
+    dest = out.destBuf;
+  } else {
+    dest = { x: zip.zip.to.x, z: zip.zip.to.z };
+  }
+  return finishReticle(out, true, 'shown', aim, dest, hit);
+}
+
+export interface FlossStepState {
+  cartridge: WorldCartridge;
+  probe: { x: number; z: number };
+  flossCooldown: number;
+  zipping: boolean;
+  knockedBack: boolean;
+}
+
+export interface FlossStepScratch {
+  command: SessionInputCommand;
+  kept: boolean | null;
+  readonly cmdBuf: SessionInputCommand;
+}
+
+export function createFlossStepScratch(): FlossStepScratch {
+  const cmdBuf: SessionInputCommand = {
+    moveX: 0,
+    moveZ: 0,
+    scrubHeld: false,
+    aimWorldPos: null,
+    fireFlossRequested: false,
+    fireRinseRequested: false,
+    fireDiscloseRequested: false,
+  };
+  return { command: cmdBuf, kept: null, cmdBuf };
 }
 
 /**
@@ -180,20 +370,51 @@ export function reticleFor(r: ReticleInput): Reticle {
 export function flossStepCommand(
   cmd: SessionInputCommand,
   latchedDest: { x: number; z: number } | null,
-  s: { cartridge: WorldCartridge; probe: { x: number; z: number }; flossCooldown: number; zipping: boolean; knockedBack: boolean },
+  s: FlossStepState,
+  out?: FlossStepScratch,
 ): { command: SessionInputCommand; kept: boolean | null } {
-  if (!cmd.fireFlossRequested || !cmd.aimWorldPos || !latchedDest) return { command: cmd, kept: null };
-  if (zipsTo(cmd.aimWorldPos, latchedDest, s)) return { command: { ...cmd, moveX: 0, moveZ: 0 }, kept: true };
+  if (!cmd.fireFlossRequested || !cmd.aimWorldPos || !latchedDest) {
+    if (out) {
+      out.command = cmd;
+      out.kept = null;
+      return out;
+    }
+    return { command: cmd, kept: null };
+  }
+  const kept = zipsTo(cmd.aimWorldPos, latchedDest, s);
+  if (out) {
+    const b = out.cmdBuf;
+    b.moveX = kept ? 0 : cmd.moveX;
+    b.moveZ = kept ? 0 : cmd.moveZ;
+    b.scrubHeld = cmd.scrubHeld;
+    b.aimWorldPos = kept ? cmd.aimWorldPos : null;
+    b.fireFlossRequested = cmd.fireFlossRequested;
+    b.fireRinseRequested = cmd.fireRinseRequested;
+    b.fireDiscloseRequested = cmd.fireDiscloseRequested;
+    out.command = b;
+    out.kept = kept;
+    return out;
+  }
+  if (kept) return { command: { ...cmd, moveX: 0, moveZ: 0 }, kept: true };
   return { command: { ...cmd, aimWorldPos: null }, kept: false };
 }
 
-function zipsTo(aim: { x: number; z: number }, dest: { x: number; z: number }, s: { cartridge: WorldCartridge; probe: { x: number; z: number }; flossCooldown: number; zipping: boolean; knockedBack: boolean }): boolean {
+function zipsTo(aim: { x: number; z: number }, dest: { x: number; z: number }, s: FlossStepState): boolean {
   if (s.knockedBack || s.zipping || s.flossCooldown > 0) return false;
   const dx = aim.x - s.probe.x;
   const dz = aim.z - s.probe.z;
   const len = Math.hypot(dx, dz);
   // The sim turns an aim this close into its travel heading (fireFlossActuator); the reticle never shows one.
   if (len < AIM_MIN_FROM_PROBE) return false;
-  const zip = tryStartCapillaryZip(s.probe, { x: dx / len, z: dz / len }, s.cartridge.interdentalAlleys, s.cartridge.wallBoxes, FLOSS_ZIP_ASSIST_ANGLE_RAD, FLOSS_ZIP_ASSIST_ENTRY_DIST);
+  zipDirScratch.x = dx / len;
+  zipDirScratch.z = dz / len;
+  const zip = tryStartCapillaryZip(
+    s.probe,
+    zipDirScratch,
+    s.cartridge.interdentalAlleys,
+    s.cartridge.wallBoxes,
+    FLOSS_ZIP_ASSIST_ANGLE_RAD,
+    FLOSS_ZIP_ASSIST_ENTRY_DIST,
+  );
   return !!zip && zip.zip.to.x === dest.x && zip.zip.to.z === dest.z;
 }

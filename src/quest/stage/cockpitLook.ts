@@ -12,6 +12,16 @@ export const COCKPIT_DEPTH_CUE_START_M = 25;
 export const COCKPIT_DEPTH_CUE_HALF_M = 1 / 0.053;
 
 /** `uDepthCue` for the cab at `metresPerUnit` (cartridge units: start distance, halvings per unit). */
-export function cockpitDepthCue(metresPerUnit: number): { start: number; density: number } {
-  return { start: COCKPIT_DEPTH_CUE_START_M / metresPerUnit, density: metresPerUnit / COCKPIT_DEPTH_CUE_HALF_M };
+export function cockpitDepthCue(
+  metresPerUnit: number,
+  out?: { start: number; density: number },
+): { start: number; density: number } {
+  const start = COCKPIT_DEPTH_CUE_START_M / metresPerUnit;
+  const density = metresPerUnit / COCKPIT_DEPTH_CUE_HALF_M;
+  if (out) {
+    out.start = start;
+    out.density = density;
+    return out;
+  }
+  return { start, density };
 }
