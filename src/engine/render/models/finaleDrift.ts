@@ -19,14 +19,6 @@ import type { QualityTier } from '../../types';
 const T = FINALE_TIMES;
 
 /**
- * How tall the screen is, 0 (square or wider) to 1 (a phone held upright). The same rule as the endings'
- * framing (the app's `FinaleFraming.tallness`).
- */
-export function finaleTallness(aspect: number): number {
-  return Math.min(1, Math.max(0, (1 - aspect) / 0.55));
-}
-
-/**
  * How much shows of what stands at the mountain's foot (the mist, the settled pieces, the small landmarks): in
  * with the mountain, out just before the ring; a cut at each under Reduce Motion.
  */
@@ -336,7 +328,8 @@ const MIST_FRAG = /* glsl */ `
     }
     float edge = (1.0 - smoothstep(0.82, 1.0, at.x)) * smoothstep(0.0, 0.18, at.x) * smoothstep(0.0, 0.45, at.y) * (1.0 - smoothstep(0.55, 1.0, at.y));
     vec3 col = mix(uTint, vec3(0.86, 0.92, 1.0), smoothstep(0.25, 0.75, at.y));
-    float a = clamp((n - 0.28) * 1.4, 0.0, 1.0) * edge * 0.42 * uFx.y;
+    // the app mixes in linear light, where a thin mist shows more over dark water: the power matches its pictures
+    float a = pow(clamp((n - 0.28) * 1.4, 0.0, 1.0) * edge * 0.42, 0.62) * uFx.y;
     if (a < 0.004) discard;
     gl_FragColor = vec4(col, a);
     #include <colorspace_fragment>
