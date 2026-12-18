@@ -8,7 +8,7 @@
 // table and back on the same live run. Nothing here talks to a network.
 
 import * as THREE from 'three';
-import { CELL_SIZE, FLOSS_ZIP_ASSIST_ENTRY_DIST, PROBE_KNOCKBACK_SEC, PROBE_MOVE_SPEED } from '../config/gameConfig';
+import { CELL_SIZE, DISCLOSE_DURATION_SEC, FLOSS_ZIP_ASSIST_ENTRY_DIST, PROBE_KNOCKBACK_SEC, PROBE_MOVE_SPEED } from '../config/gameConfig';
 import { EventBus } from '../engine/EventBus';
 import { HYDRA_COLORS } from '../engine/render/EntityBatchRenderer';
 import { findNearestZipMouth, sampleTerrainHeight } from '../engine/physics/CollisionSystem';
@@ -61,7 +61,7 @@ import {
   type VictoryAction,
   type VictoryViewModel,
 } from './panel/victoryModel';
-import { FinaleSession } from './finale/finaleSession';
+import { FinaleSession, jumpFinaleFlightTimeForTest, startFinaleFlightForTest } from './finale/finaleSession';
 import { RIDE_COMFORT } from './finale/ridePath';
 import { keepForOffline, OFFLINE_TEXT } from './offline';
 import { PlayClock } from './playClock';
@@ -493,6 +493,18 @@ export interface QuestTestHook {
   setGermMoving(i: number, x: number, z: number, vx: number, vz: number): void;
   /** A1: current headset tuning numbers and any startup ?tune parse error. */
   readonly tuningState: { values: TuningValues; error: string | null };
+  /** A2: 12 fixed playable positions inside playableMaskBoxes for the mounted level. */
+  cityBudgetPlaces(): { x: number; z: number }[];
+  /** A2: seats the cab at (x, z, headingRad) with live germs, active foam, and a running Dye Scan. */
+  primeCityBudgetPose(x: number, z: number, headingRad: number): void;
+  /** A2: starts any city's flight ('world_1'..'world_5') or the grand 'ending' in ride mode. */
+  startFlightForTest(target: string): void;
+  /** A2: jumps the active flight to `sec` (or unpins with null). */
+  jumpFlightTimeForTest(sec: number | null): void;
+  /** A2: adds `count` unbatched visible meshes to trip the draw-call limit (0 removes and disposes them). */
+  addBudgetObjectsForTest(count: number): void;
+  /** A2: lists visible renderable objects in the active scene (city or flight) sorted by triangles. */
+  whatIsDrawn(): { scene: 'city' | 'finale'; scenePrograms: number; items: { name: string; type: string; instances: number; triangles: number }[] };
 }
 
 /** G3.2: the street props as the test hook reports them. */
@@ -987,6 +999,7 @@ reducedMotionQuery.addEventListener?.('change', () => {
 });
 /** Test hooks: sim stepping and the render clock can be held (dev and test builds only). */
 const held = { sim: false, visuals: false, on: null as string | null, hideFloss: false, hideOverlay: false, throwFrame: false, visualAt: null as number | null, failNextSession: null as string | null, nullViewer: false, forceScrub: false, forceBite: null as number | null };
+let extraBudgetGroup: THREE.Group | null = null;
 /** The render clock the effects read (seconds); it stands still while the test hook holds the visuals. */
 let renderNowSec = 0;
 let stepsTaken = 0;
@@ -2653,6 +2666,10 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
   if (city) city.session.beginRenderInterpolation(alpha);
   try {
     const finaleScene = finaleOwnsRender ? finaleSession.activeScene : null;
+    if (TEST_HOOKS && extraBudgetGroup) {
+      const hostScene = finaleScene ?? scene;
+      if (extraBudgetGroup.parent !== hostScene) hostScene.add(extraBudgetGroup);
+    }
     if (finaleScene) {
       if (presenting) {
         state.xrFrames++;
@@ -4405,6 +4422,173 @@ if (TEST_HOOKS) {
     },
     get tuningState() {
       return { values: tuningSnapshot(), error: startupTuneError };
+    },
+    cityBudgetPlaces() {
+      const c = stage.city?.cartridge;
+      if (!c) return [];
+      const boxes = c.playableMaskBoxes.length > 0
+        ? c.playableMaskBoxes
+        : [{ minX: 1, maxX: c.worldWidth - 1, minZ: 1, maxZ: c.worldDepth - 1 }];
+      const inPlayable = (x: number, z: number) =>
+        boxes.some((b) => x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ);
+      const inWall = (x: number, z: number) =>
+        c.wallBoxes.some((w) => x > w.minX - 0.45 && x < w.maxX + 0.45 && z > w.minZ - 0.45 && z < w.maxZ + 0.45);
+      const candidates: { x: number; z: number }[] = [];
+      for (const b of boxes) {
+        const padX = Math.min(1.0, Math.max(0.1, (b.maxX - b.minX) * 0.15));
+        const padZ = Math.min(1.0, Math.max(0.1, (b.maxZ - b.minZ) * 0.15));
+        const x0 = b.minX + padX;
+        const x1 = b.maxX - padX;
+        const z0 = b.minZ + padZ;
+        const z1 = b.maxZ - padZ;
+        const nx = Math.max(2, Math.round((x1 - x0) / 3.5));
+        const nz = Math.max(2, Math.round((z1 - z0) / 3.5));
+        for (let iz = 0; iz <= nz; iz++) {
+          const z = Number((z0 + ((z1 - z0) * iz) / nz).toFixed(2));
+          for (let ix = 0; ix <= nx; ix++) {
+            const x = Number((x0 + ((x1 - x0) * ix) / nx).toFixed(2));
+            if (inPlayable(x, z) && !inWall(x, z)) candidates.push({ x, z });
+          }
+        }
+      }
+      if (candidates.length === 0) {
+        const b = boxes[0];
+        const cx = Number(((b.minX + b.maxX) / 2).toFixed(2));
+        const cz = Number(((b.minZ + b.maxZ) / 2).toFixed(2));
+        return Array.from({ length: 12 }, () => ({ x: cx, z: cz }));
+      }
+      const picked: { x: number; z: number }[] = [];
+      for (let k = 0; k < 12; k++) {
+        const idx = Math.min(candidates.length - 1, Math.floor(((k + 0.5) * candidates.length) / 12));
+        picked.push(candidates[idx]);
+      }
+      return picked;
+    },
+    primeCityBudgetPose(x: number, z: number, headingRad: number) {
+      const city = stage.city;
+      if (!city) return;
+      const s = city.session;
+      const c = city.cartridge;
+      held.sim = true;
+      held.visuals = false;
+      held.forceScrub = true;
+      hook.placeCab(x, z, headingRad);
+      s.discloseOrigin.x = x;
+      s.discloseOrigin.z = z;
+      s.discloseActiveRemaining = DISCLOSE_DURATION_SEC * 0.5;
+      (stage as unknown as { foamEmitTimer: number }).foamEmitTimer = 0;
+      const boxes = c.playableMaskBoxes;
+      const clampToPlay = (px: number, pz: number): { x: number; z: number } => {
+        if (boxes.length === 0 || boxes.some((b) => px >= b.minX && px <= b.maxX && pz >= b.minZ && pz <= b.maxZ)) {
+          return { x: px, z: pz };
+        }
+        const b = boxes[0];
+        return {
+          x: Math.min(b.maxX - 0.5, Math.max(b.minX + 0.5, px)),
+          z: Math.min(b.maxZ - 0.5, Math.max(b.minZ + 0.5, pz)),
+        };
+      };
+      const fx = Math.cos(headingRad);
+      const fz = Math.sin(headingRad);
+      const rx = -fz;
+      const rz = fx;
+      const offsets = [
+        [2.2, -0.8],
+        [2.8, 0.8],
+        [4.0, -1.4],
+        [4.6, 1.4],
+      ];
+      for (let i = 0; i < offsets.length; i++) {
+        const [fwd, side] = offsets[i];
+        const gp = clampToPlay(x + fx * fwd + rx * side, z + fz * fwd + rz * side);
+        hook.setGermMoving(i, gp.x, gp.z, 0, 0);
+      }
+    },
+    startFlightForTest(target: string) {
+      held.forceScrub = false;
+      startFinaleFlightForTest(finaleSession, target);
+    },
+    jumpFlightTimeForTest(sec: number | null) {
+      jumpFinaleFlightTimeForTest(finaleSession, sec);
+    },
+    addBudgetObjectsForTest(count: number) {
+      if (extraBudgetGroup) {
+        extraBudgetGroup.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (m.geometry) m.geometry.dispose();
+          const mat = m.material;
+          if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
+          else if (mat) mat.dispose();
+        });
+        extraBudgetGroup.removeFromParent();
+        extraBudgetGroup = null;
+      }
+      if (count <= 0) return;
+      const g = new THREE.Group();
+      g.name = 'test-extra-budget-objects';
+      for (let i = 0; i < count; i++) {
+        const geom = new THREE.BufferGeometry();
+        geom.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -1, 0.01, 0, -1, 0, 0.01, -1], 3));
+        const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.01, depthWrite: false, depthTest: false });
+        const mesh = new THREE.Mesh(geom, mat);
+        mesh.name = `test-extra-budget-${i}`;
+        mesh.frustumCulled = false;
+        g.add(mesh);
+      }
+      extraBudgetGroup = g;
+      const hostScene = finaleSession.activeScene ?? scene;
+      hostScene.add(g);
+    },
+    whatIsDrawn() {
+      const activeFinale = finaleSession.activeScene;
+      const rootScene = activeFinale ?? scene;
+      const progIds = new Set<number>();
+      rootScene.traverse((o) => {
+        const m = (o as THREE.Mesh).material;
+        if (!m) return;
+        for (const mat of Array.isArray(m) ? m : [m]) {
+          const prog = (renderer.properties.get(mat) as { currentProgram?: { id: number } }).currentProgram;
+          if (prog) progIds.add(prog.id);
+        }
+      });
+      const items: { name: string; type: string; instances: number; triangles: number }[] = [];
+      const walk = (o: THREE.Object3D) => {
+        if (!o.visible) return;
+        const mesh = o as THREE.Mesh;
+        const inst = o as THREE.InstancedMesh;
+        const pts = o as THREE.Points;
+        const line = o as THREE.Line;
+        if (mesh.isMesh || pts.isPoints || line.isLine) {
+          const geom = mesh.geometry;
+          let primTris = 0;
+          if (geom && mesh.isMesh) {
+            const idx = geom.getIndex();
+            const pos = geom.getAttribute('position');
+            const drawRange = geom.drawRange;
+            const totalVerts = idx ? idx.count : (pos ? pos.count : 0);
+            const usedVerts = Number.isFinite(drawRange.count) ? Math.min(totalVerts, Math.max(0, drawRange.count)) : totalVerts;
+            primTris = Math.floor(usedVerts / 3);
+          }
+          const instances = inst.isInstancedMesh ? inst.count : (pts.isPoints ? (geom?.getAttribute('position')?.count ?? 0) : 1);
+          const triangles = inst.isInstancedMesh ? primTris * Math.max(0, inst.count) : primTris;
+          if (!inst.isInstancedMesh || inst.count > 0) {
+            const chain: string[] = [];
+            for (let p: THREE.Object3D | null = o; p && p !== rootScene && chain.length < 3; p = p.parent) {
+              if (p.name) chain.push(p.name);
+            }
+            items.push({
+              name: chain.join(' < ') || o.type,
+              type: inst.isInstancedMesh ? 'InstancedMesh' : o.type,
+              instances,
+              triangles,
+            });
+          }
+        }
+        for (const child of o.children) walk(child);
+      };
+      walk(rootScene);
+      items.sort((a, b) => b.triangles - a.triangles || b.instances - a.instances);
+      return { scene: activeFinale ? ('finale' as const) : ('city' as const), scenePrograms: progIds.size, items };
     },
   });
   Object.defineProperty(window, '__MOUTHLIFE_QUEST__', { value: hook, configurable: false, writable: false });

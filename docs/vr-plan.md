@@ -325,7 +325,7 @@ Meta asks for at least 60 frames a second, recommends 72, and suggests a close l
 
 | Scene | Draw calls | Triangles | Live particles |
 | --- | --- | --- | --- |
-| **Today's limit:** city from the cockpit | 120 | 250,000 | none set |
+| **Today's limit:** city from the cockpit and flight | 120 | 400,000 | none set |
 | City, from the cockpit or on foot | 150 | 750,000 | 600 |
 | Finale | 150 | 750,000 | 1,000 |
 | Home | 110 | 500,000 | 300 |

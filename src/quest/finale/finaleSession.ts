@@ -61,6 +61,8 @@ export interface FinaleBeginOptions {
   finishes: readonly MolarFinish[];
   /** Optional explicit override when user presses "Watch Finale" or "Watch Ending" on the Victory card. */
   forceKind?: 'city' | 'ending';
+  /** Test builds only: skip curtain delay, force ride mode, and omit launch wait. */
+  testRide?: boolean;
 }
 
 export interface FinaleStepContext {
@@ -105,6 +107,8 @@ export class FinaleSession {
   private compileDone = false;
   private compileFailed = false;
   private paused = false;
+  private forceRideMode = false;
+  private pinnedFlightSec: number | null = null;
 
   // Rig & visibility state saved before moving `rig` into `finaleScene` (restored verbatim on exit).
   private rigMoved = false;
@@ -179,6 +183,8 @@ export class FinaleSession {
     this.finishes = [...finishes];
     this.worldIndex = QUEST_CAMPAIGN_WORLD_IDS.indexOf(report.worldId);
     this.kind = opts.forceKind ?? pickFinaleKind(report);
+    this.forceRideMode = Boolean(opts.testRide);
+    this.pinnedFlightSec = opts.testRide ? 0 : null;
     const wantsEnding = this.kind === 'ending' || this.kind === 'city+ending';
 
     // Watching again from the report: what is needed is already built.
@@ -195,7 +201,7 @@ export class FinaleSession {
     this.disposeWorldOnly();
 
     this.stage = 'curtain';
-    this.curtainLeftSec = opts.forceKind ? 0.15 : VICTORY_SHOW_DELAY_SEC;
+    this.curtainLeftSec = opts.testRide ? 0 : opts.forceKind ? 0.15 : VICTORY_SHOW_DELAY_SEC;
     this.compileDone = false;
     this.compileFailed = false;
 
@@ -260,9 +266,9 @@ export class FinaleSession {
     const allPlans = FINALE_HOST_IDS.map((id) => cityArtForHost(id)?.finale).filter(
       (p): p is NonNullable<typeof p> => Boolean(p),
     );
-    const rm = this.deps.isReducedMotion();
+    const rm = this.forceRideMode ? false : this.deps.isReducedMotion();
     // With the real room showing, the world must not rush past it: the still views only.
-    const viewMode = this.deps.isPassthrough() ? 'lookouts' : loadFinaleViewMode(rm);
+    const viewMode = this.forceRideMode ? 'ride' : this.deps.isPassthrough() ? 'lookouts' : loadFinaleViewMode(rm);
     const atTop = this.finishes.length >= CAMPAIGN_PIECES && this.finishes.every((f) => f !== 'empty');
     this.director = new FinaleDirector({
       kind,
@@ -273,7 +279,7 @@ export class FinaleSession {
       reducedMotion: rm,
       viewMode,
       atTop,
-      waitForLaunch: this.deps.renderer.xr.isPresenting,
+      waitForLaunch: this.forceRideMode ? false : this.deps.renderer.xr.isPresenting,
     });
     this.rideClock = 0;
   }
@@ -446,7 +452,13 @@ export class FinaleSession {
 
     // 2. Act A — Playing the 30 s City Finale or 72 s Grand Ending.
     if (this.stage === 'playing' && this.director) {
-      const f = this.director.step(ctx.dt, { bHeld: ctx.bHeld, xHeld: ctx.xHeld, aHeld: ctx.aHeld }, this.notesOut, this.hapticsOut);
+      const stepDt = this.pinnedFlightSec !== null ? 0 : ctx.dt;
+      const f = this.director.step(
+        stepDt,
+        this.pinnedFlightSec !== null ? { bHeld: false, xHeld: false, aHeld: false } : { bHeld: ctx.bHeld, xHeld: ctx.xHeld, aHeld: ctx.aHeld },
+        this.notesOut,
+        this.hapticsOut,
+      );
 
       if (f.viewModeChanged) {
         saveFinaleViewMode(f.viewMode);
@@ -513,7 +525,7 @@ export class FinaleSession {
 
   /** One frame of a flight: the cockpit and the world both hang from the seat taken at the start. */
   private stepRide(ctx: FinaleStepContext, f: FinaleFrameOut, ride: RideWorld): void {
-    if (!this.paused) this.rideClock += Math.min(FINALE_MAX_DT_SEC, Math.max(0, ctx.dt));
+    if (!this.paused && this.pinnedFlightSec === null) this.rideClock += Math.min(FINALE_MAX_DT_SEC, Math.max(0, ctx.dt));
     const reduced = this.deps.isReducedMotion();
     const ending = f.part === 'ending';
     const t = ending ? endingRideT(f.partT) : f.partT;
@@ -558,9 +570,17 @@ export class FinaleSession {
   private disposeWorldOnly(): void {
     this.shown = null;
     this.plaques?.faceMesh.removeFromParent();
+    const closePic = (rw: RideWorld | null) => {
+      const img = (rw as unknown as { picture?: { image?: { close?: () => void } } } | null)?.picture?.image;
+      img?.close?.();
+    };
+    const oldRide = this.ride;
+    const oldGrand = this.grand;
     this.ride?.dispose();
+    closePic(oldRide);
     this.ride = null;
     this.grand?.dispose();
+    closePic(oldGrand);
     this.grand = null;
     this.seat.removeFromParent();
     this.plaques?.dispose();
@@ -573,6 +593,8 @@ export class FinaleSession {
   /** Cleanly exits finale/sanctuary, restores rig to gameplay scene, and frees every GPU buffer/material. */
   exit(keepOverlay = false): void {
     this.gen++;
+    this.forceRideMode = false;
+    this.pinnedFlightSec = null;
     const wasActive = this.isActive;
     this.stage = 'idle';
     this.kind = 'none';
@@ -583,4 +605,72 @@ export class FinaleSession {
     this.anchorCaptured = false;
     if (wasActive && !keepOverlay) this.deps.onExitSanctuary();
   }
+}
+
+/** Test-only helper (A2): starts any campaign city's flight ('world_1'..'world_5') or the 'ending' grand flight. */
+export function startFinaleFlightForTest(session: FinaleSession, target: string): void {
+  session.exit();
+  const isEnding = target === 'ending';
+  const worldId = isEnding ? 'world_5' : QUEST_CAMPAIGN_WORLD_IDS.includes(target) ? target : 'world_1';
+  const report: QuestMissionReport = {
+    mode: 'ARCADE',
+    worldId,
+    won: true,
+    unlockedHistoryNoteId: null,
+    breakdown: {
+      restorationPts: 5000,
+      techniquePts: 4200,
+      ecologyPts: 2600,
+      parTimePts: 1900,
+      totalScore: 13700,
+      grade: 'FLUORAPATITE_GOLD',
+      cleanlinessPct: 100,
+      sitesRestored: 10,
+      sitesTotal: 10,
+      elapsedSec: 110,
+      ionsEarned: 120,
+    },
+    bonusRescueIons: 0,
+    newBest: true,
+    nextWorldId: null,
+    campaignMastered: true,
+    justMastered: isEnding,
+    unlockedUpgradeNames: [],
+  };
+  session.begin({
+    report,
+    finishes: ['pristine', 'pristine', 'pristine', 'pristine', 'pristine'],
+    forceKind: isEnding ? 'ending' : 'city',
+    testRide: true,
+  });
+}
+
+/** Test-only helper (A2): jumps the active flight to `sec` and holds it there (or releases with `null`). */
+export function jumpFinaleFlightTimeForTest(session: FinaleSession, sec: number | null): void {
+  const priv = session as unknown as {
+    pinnedFlightSec: number | null;
+    forceRideMode: boolean;
+    kind: FinaleKind;
+    rideClock: number;
+    director: FinaleDirector | null;
+    notesOut: FinaleNote[];
+    hapticsOut: FinaleHapticCue[];
+    startDirector(kind: FinaleKind): void;
+  };
+  priv.pinnedFlightSec = sec;
+  if (sec === null || session.stage !== 'playing') return;
+  priv.forceRideMode = true;
+  priv.startDirector(priv.kind);
+  const dir = priv.director;
+  if (!dir) return;
+  let remaining = Math.max(0, sec);
+  const neutral = { bHeld: false, xHeld: false, aHeld: false };
+  while (remaining > 1e-6) {
+    const dt = Math.min(FINALE_MAX_DT_SEC, remaining);
+    dir.step(dt, neutral, priv.notesOut, priv.hapticsOut);
+    remaining -= dt;
+  }
+  priv.notesOut.length = 0;
+  priv.hapticsOut.length = 0;
+  priv.rideClock = Math.max(0, sec);
 }

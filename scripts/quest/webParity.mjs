@@ -1,24 +1,18 @@
-// Web parity for the Quest branch (slice Q3b): the web edition must come out of this branch exactly as it
-// came out of the commit the Quest work started from. Shared code is not to change, and this proves it
-// from the outside, on the built game:
+// Web parity for the VR sprint run (docs/vr-sprint-plan.md A2): the flat web edition must come out of this
+// branch matching the commit just before "VR sprint plan, ready to code" (`8d78c3d`), apart from built files
+// explicitly linked to authorized shared-file edits in `SHARED_EDITS` once those shared files actually change:
 //
-// 1. Production assets: `npm run build` at the base commit (in a temporary worktree, removed after)
-//    and here at HEAD. The dist/ file lists must match apart from the commit-stamped index-*.js,
-//    every non-index file's bytes must match d9c7b17 byte for byte, the only shared web source file
-//    touched since d9c7b17 must be src/engine/audio/SoundEngine.ts (authorized narrow G4.0 edit),
-//    and the index-*.js chunk itself must match the G4.0 rebaseline commit (`--index-base`) byte for
-//    byte once the embedded revision stamp is normalised. The bases are built with HEAD's stamp (its
-//    source-archive marker), since the minifier's choice of short names follows the stamp's characters.
-// 2. Pixels: `npm run build:test` at both (the web's own test build, with window.__MOUTHLIFE_DEBUG__),
-//    each loaded in the same headless Chromium and software GL backend as the Quest smoke, at one
-//    viewport, with the same synthetic save, Math.random seeded, no audio device, and Playwright's clock
-//    held from each page's first script and stepped by hand (no frame ever runs on real time).
-//    A recognisable gameplay frame (Toronto, driven a little with the keyboard) is taken twice from the
-//    base build, to prove the frame repeats, then from HEAD (after one warm-up frame). Every pixel of the
-//    3D frame must match within one grey level (per channel), and the HUD's text exactly; the script
-//    reports the largest difference.
+// 1. Production assets: `npm run build` at BASE (and INDEX_BASE when distinct) and here at HEAD.
+//    - `git diff --name-only BASE..HEAD -- src/ public/ index.html vite.config.ts` (excluding `src/quest/`)
+//      must contain only files listed in `SHARED_EDITS`.
+//    - A built file listed in `SHARED_EDITS` (`sw.js`, `assets/index-*.js`) may differ only once at least one
+//      of its `SHARED_EDITS` source files has really changed since `BASE`.
+//    - Every other built file in `dist/` must match byte for byte (with the 12-char revision stamp normalised).
+// 2. Pixels: `npm run build:test` at both BASE and HEAD, loaded in headless Chromium with software WebGL,
+//    seeded Math.random, muted audio, and Playwright's held clock. Toronto's gameplay frame must match within
+//    one grey level per channel, and the HUD text must match exactly.
 //
-//   PLAYWRIGHT_DIR=/tmp/pw node scripts/quest/webParity.mjs [--base d9c7b17] [--shots DIR] [--keep]
+//   PLAYWRIGHT_DIR=/Users/jab/stageforge-agents node scripts/quest/webParity.mjs [--base 8d78c3d] [--shots DIR] [--keep]
 //
 // It leaves dist/ holding HEAD's production build. Nothing is fetched from outside the machine.
 
@@ -30,9 +24,16 @@ import { extname, join, relative } from 'node:path';
 import { loadPlaywright, ROOT } from '../ms-store/browser.mjs';
 
 const arg = (name, fallback = null) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback);
-const BASE = arg('--base', 'd9c7b17');
-const INDEX_BASE = arg('--index-base', '59f2a66');
-const ALLOWED_SHARED_DIFF = ['src/engine/audio/SoundEngine.ts'];
+const BASE = arg('--base', '8d78c3d');
+const INDEX_BASE = arg('--index-base', '8d78c3d');
+
+/**
+ * Authorized shared-file edits during the VR sprint run (A2). Each later task with Shared files adds its own
+ * row: `{ file: '<repo path>', built: ['sw.js' | 'assets/index-*.js'] }`. Empty until such a task lands.
+ * @type {readonly { file: string; built: readonly string[] }[]}
+ */
+const SHARED_EDITS = [];
+
 const SHOTS = arg('--shots');
 const KEEP = process.argv.includes('--keep');
 const CHROMIUM_ARGS = ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
@@ -74,7 +75,7 @@ function buildBoth(cwd, into, name) {
   }
 }
 
-/** Production assets: the same files, byte for byte, once the revision stamp is normalised. */
+/** Production assets: exact byte-for-byte match except built files unlocked by an active SHARED_EDITS change. */
 function compareAssets(baseDir, indexBaseDir, headDir, revs, indexRevs) {
   const indexName = /index-[A-Za-z0-9_-]+\.js/g;
   const isIndex = (f) => /index-[A-Za-z0-9_-]+\.js$/.test(f);
@@ -85,45 +86,66 @@ function compareAssets(baseDir, indexBaseDir, headDir, revs, indexRevs) {
   const hn = headFiles.map(norm);
   const onlyBase = bn.filter((f) => !hn.includes(f));
   const onlyHead = hn.filter((f) => !bn.includes(f));
-  // Paired by normalised name (the stamped name can sort to a different place in each list).
   const headByNorm = new Map(headFiles.map((f) => [norm(f), f]));
   const pairs = baseFiles.filter((f) => headByNorm.has(norm(f))).map((f) => [f, headByNorm.get(norm(f))]);
   const stamped = pairs.filter(([a, b]) => a !== b).map(([a, b]) => `${a} / ${b}`);
   check(`dist/ file lists match apart from the stamped index-*.js (${baseFiles.length} files)`, onlyBase.length === 0 && onlyHead.length === 0 && stamped.length <= 1 && pairs.every(([a, b]) => a === b || isIndex(a)), `only at base: ${onlyBase.join(' ') || '-'}; only at HEAD: ${onlyHead.join(' ') || '-'}; names that differ: ${stamped.join(' ') || 'none'}`);
 
-  const sharedChanged = run('git', ['diff', '--name-only', `${BASE}..HEAD`, '--', 'src/', 'public/', 'index.html'], ROOT)
+  const watchedPaths = ['src/', 'public/', 'index.html', 'vite.config.ts', ...SHARED_EDITS.map((r) => r.file)];
+  const sharedChanged = run('git', ['diff', '--name-only', `${BASE}..HEAD`, '--', ...new Set(watchedPaths)], ROOT)
     .split('\n')
     .map((s) => s.trim())
     .filter((s) => s.length > 0 && !s.startsWith('src/quest/'));
-  const unexpectedShared = sharedChanged.filter((f) => !ALLOWED_SHARED_DIFF.includes(f));
-  check(`only authorized shared web files changed since ${BASE}`, unexpectedShared.length === 0, `changed: ${sharedChanged.join(', ') || 'none'}`);
+  const allowedShared = new Set(SHARED_EDITS.map((r) => r.file));
+  const unexpectedShared = sharedChanged.filter((f) => !allowedShared.has(f));
+  check(`only authorized shared web files changed since ${BASE}`, unexpectedShared.length === 0, `changed: ${sharedChanged.join(', ') || 'none'}; unexpected: ${unexpectedShared.join(', ') || 'none'}`);
 
-  const differNonIndex = [];
-  const differIndex = [];
+  const changedSet = new Set(sharedChanged);
+  const allowedBuiltDiffs = new Set();
+  for (const row of SHARED_EDITS) {
+    if (changedSet.has(row.file)) {
+      for (const built of row.built) allowedBuiltDiffs.add(built);
+    }
+  }
+
+  const unexpectedBuiltDiffs = [];
+  const authorizedBuiltDiffs = [];
   const indexBaseByNorm = new Map(listFiles(indexBaseDir).map((f) => [norm(f), f]));
   for (const [fa, fb] of pairs) {
+    const normalized = norm(fa);
+    let differs = false;
     if (isIndex(fa)) {
-      const fia = indexBaseByNorm.get(norm(fa));
+      const fia = indexBaseByNorm.get(normalized);
       if (!fia) {
-        differIndex.push(fa);
-        continue;
+        differs = true;
+      } else {
+        const a = readFileSync(join(indexBaseDir, fia));
+        const b = readFileSync(join(headDir, fb));
+        const fix = (buf) => indexRevs.reduce((s, r) => s.split(r).join('REVISION'), buf.toString('utf8')).replace(indexName, 'index-*.js');
+        differs = fix(a) !== fix(b);
       }
-      const a = readFileSync(join(indexBaseDir, fia));
+    } else {
+      const a = readFileSync(join(baseDir, fa));
       const b = readFileSync(join(headDir, fb));
-      const fix = (buf) => indexRevs.reduce((s, r) => s.split(r).join('REVISION'), buf.toString('utf8')).replace(indexName, 'index-*.js');
-      if (fix(a) !== fix(b)) differIndex.push(fb);
-      continue;
+      if (TEXT.test(fa)) {
+        const fix = (buf) => revs.reduce((s, r) => s.split(r).join('REVISION'), buf.toString('utf8')).replace(indexName, 'index-*.js');
+        differs = fix(a) !== fix(b);
+      } else {
+        differs = !a.equals(b);
+      }
     }
-    const a = readFileSync(join(baseDir, fa));
-    const b = readFileSync(join(headDir, fb));
-    if (TEXT.test(fa)) {
-      const fix = (buf) => revs.reduce((s, r) => s.split(r).join('REVISION'), buf.toString('utf8')).replace(indexName, 'index-*.js');
-      if (fix(a) !== fix(b)) differNonIndex.push(fa);
-    } else if (!a.equals(b)) differNonIndex.push(fa);
+    if (differs) {
+      if (allowedBuiltDiffs.has(normalized)) authorizedBuiltDiffs.push(normalized);
+      else unexpectedBuiltDiffs.push(normalized);
+    }
   }
-  const nonIndexCount = pairs.filter(([fa]) => !isIndex(fa)).length;
-  check(`all ${nonIndexCount} non-index dist/ files match ${BASE} byte for byte, revision normalised`, differNonIndex.length === 0, differNonIndex.length ? `differ: ${differNonIndex.join(' ')}` : `${nonIndexCount} files compared (revisions ${revs.join(' / ')})`);
-  check(`index-*.js chunk matches G4.0 audio rebaseline (${INDEX_BASE}) byte for byte, revision normalised`, differIndex.length === 0, differIndex.length ? `differ: ${differIndex.join(' ')}` : `1 chunk compared (revisions ${indexRevs.join(' / ')})`);
+  check(
+    `all dist/ files match ${BASE} (index ${INDEX_BASE}) byte for byte apart from active SHARED_EDITS outputs`,
+    unexpectedBuiltDiffs.length === 0,
+    unexpectedBuiltDiffs.length
+      ? `unexpected diffs: ${unexpectedBuiltDiffs.join(' ')}`
+      : `${pairs.length} files compared; authorized diffs: ${authorizedBuiltDiffs.join(', ') || 'none'}`,
+  );
 }
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json', '.wasm': 'application/wasm' };
@@ -177,9 +199,6 @@ async function gameplayFrame(browser, url, name) {
     if (!u.startsWith(origin) && !u.startsWith('data:') && !u.startsWith('blob:')) offDevice.push(u);
   });
   await page.addInitScript(SEEDED_RANDOM);
-  // No audio device: the music's scheduler runs on the audio clock (real time, which Playwright's
-  // clock does not hold) and draws on Math.random as it goes, so with sound the frame would depend on
-  // real time. The game plays on without sound when there is no AudioContext (SoundEngine.ts).
   await page.addInitScript(() => {
     window.AudioContext = undefined;
     window.webkitAudioContext = undefined;
@@ -191,9 +210,6 @@ async function gameplayFrame(browser, url, name) {
     localStorage.setItem('mouthlife.tutorial', JSON.stringify({ offers: 3, opened: true, edition: 3 }));
     localStorage.setItem('mouthlife.pacer.hasSeenIntro', '1');
   });
-  // The clock is held from the first script of every page load: no frame or timer runs in real time,
-  // ever. (Held only from Home, as before, the game drew a varying number of Home frames while it loaded
-  // in real time; the shared particles carried that into the stage: one frame in six came out different.)
   await page.clock.install({ time: new Date('2026-12-06T10:00:00Z') });
   await page.clock.pauseAt(new Date('2026-12-06T10:00:01Z'));
   await page.goto(url);
@@ -209,9 +225,6 @@ async function gameplayFrame(browser, url, name) {
     sessionStorage.setItem('qa-seeded', '1');
   });
   await page.reload();
-  // The game's clock moves only when stepped. Loading that finishes in real time (the language pack,
-  // textures, shader compiles) is waited for with the clock held, so it lands before the same game frame
-  // every time; Home is then reached in steps of the held clock, each after a real-time wait.
   const settle = () => page.waitForTimeout(2500);
   const step = (ms) => page.clock.runFor(ms);
   await page.waitForFunction(() => window.__MOUTHLIFE_DEBUG__);
@@ -220,8 +233,6 @@ async function gameplayFrame(browser, url, name) {
     await step(100);
     await page.waitForTimeout(100);
   }
-  // Then on to one fixed moment: the held clock can start a millisecond late on a page load (seen once in
-  // six), and a jump to an absolute time takes that out.
   await page.clock.pauseAt(new Date('2026-12-06T10:01:00Z'));
   await settle();
   await step(1500);
@@ -229,8 +240,6 @@ async function gameplayFrame(browser, url, name) {
   await page.evaluate(() => {
     const D = window.__MOUTHLIFE_DEBUG__;
     window.__paritySeed(7);
-    // The fixed-step clock's leftover fraction depends on how many frames ran while Home loaded in real
-    // time (and while pauseAt caught up): zeroed at the launch, so the sim's steps fall on the same frames.
     D.clock.accumulatorSec = 0;
     D.launchStage('world_1');
   });
@@ -248,11 +257,6 @@ async function gameplayFrame(browser, url, name) {
     await page.keyboard.up(key);
   }
   await step(300);
-  // The HUD is compared as text and the game's 3D frame as pixels: Chromium lays out one HUD label a
-  // fraction of a pixel differently from run to run in the same build (seen: one label's glyph edges
-  // only), so the picture is taken with the page's text hidden and only its canvases showing. CSS
-  // transitions and animations run on real time, not the held clock: Playwright finishes the finite ones
-  // and resets the endless ones for both.
   const hud = await page.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').trim());
   const full = await page.screenshot({ type: 'png', animations: 'disabled' });
   await page.addStyleTag({ content: '* { visibility: hidden !important; } canvas { visibility: visible !important; }' });
@@ -281,7 +285,7 @@ async function gameplayFrame(browser, url, name) {
   return { mode, hud, data: Buffer.from(pixels, 'base64'), errors, offDevice };
 }
 
-/** The largest per-channel difference between two frames, the pixels differing at all, and the colours seen. */
+/** The largest per-channel difference between two frames, and how many pixels differ at all. */
 function compareFrames(a, b) {
   let max = 0;
   let differing = 0;
@@ -309,12 +313,7 @@ async function main() {
     console.log(`Web parity: ${BASE} (index chunk rebaseline ${INDEX_BASE}) against HEAD (${rev12(ROOT)})`);
     const headFullSha = run('git', ['rev-parse', 'HEAD'], ROOT).trim();
     run('git', ['worktree', 'add', '--detach', baseTree, BASE], ROOT);
-    // package.json and the lockfile are the same at both (shared files are untouched), so the base
-    // checkout borrows this checkout's node_modules.
     symlinkSync(join(ROOT, 'node_modules'), join(baseTree, 'node_modules'), 'dir');
-    // The base is built with HEAD's revision stamp (the source-archive marker vite.config.ts reads first).
-    // The minifier picks its short names by how often each character occurs in the chunk, so two stamps
-    // with different letters rename locals all through index-*.js even when the source is the same.
     writeFileSync(join(baseTree, '.git-archive-revision'), `${headFullSha}\n`);
     const revs = [rev12(baseTree), rev12(ROOT)];
     buildBoth(baseTree, work, 'base');
@@ -339,7 +338,6 @@ async function main() {
     const base = await serve(join(work, 'base-test'));
     const head = await serve(join(work, 'head-test'));
     servers.push(base, head);
-    // A first frame to warm the browser up (shader and glyph caches), not compared.
     await gameplayFrame(browser, base.url, 'parity-warm-up');
     const a1 = await gameplayFrame(browser, base.url, 'parity-base-1');
     const a2 = await gameplayFrame(browser, base.url, 'parity-base-2');

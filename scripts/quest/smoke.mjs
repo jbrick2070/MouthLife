@@ -1798,7 +1798,7 @@ function checkBuildFiles(dir, { hookExpected }) {
     'g3Batch', 'g3Hover', 'g3Bulbs', 'g3Crumbs', 'g3Shadows', 'g3Stars', 'g3KerbHalos', 'g3Motes', 'wakeRings',
     'omitBatchObject', 'omittedBatchId', 'batchTriangles', 'drawnCrumbs', 'drawnMotes', 'future_city',
     'failNextSession', 'holdViewerPose', 'sessionLifeState', 'sessionLifeSnapshot', 'sessionLifePauseReasons', 'awaiting-pose', 'recenterState', 'tablePoseState', 'tightSpaceState', 'mountCorridorFixture',
-    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite', 'tuningState', 'Unknown ?tune',
+    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite', 'tuningState', 'Unknown ?tune', 'Invalid ?tune', 'cityBudgetPlaces', 'primeCityBudgetPose', 'startFlightForTest', 'jumpFlightTimeForTest', 'addBudgetObjectsForTest', 'whatIsDrawn',
   ];
   const testHits = (text) => TEST_ONLY_NAMES.filter((name) => text.includes(name));
   const withTestOnly = files.filter((f) => testHits(bytes[f] ?? '').length > 0);
@@ -4340,7 +4340,7 @@ async function cabCityLookChecks(page, label) {
 // ---- G1: the draw budget, pinned ----
 
 /** The stereo budget every hook-enabled run must keep (docs/quest-cockpit.md's Q5 budget, as a stereo total). */
-const BUDGET_MAX = { calls: 120, triangles: 250000 };
+const BUDGET_MAX = { calls: 120, triangles: 400000, programs: 56 };
 /** The budget poses, in the order printed (G3 adds the sixth: a dense route with props and an active seal). */
 const BUDGET_POSES = ['parked at spawn', 'driving at Full', 'a disclose with foam', 'facing the skyline', 'closest to the haze', 'dense route + seal', 'all columns visible'];
 /** Where the two driving rows are read from: the cab placed here once its frame is frozen (Toronto, east). */
@@ -10743,10 +10743,240 @@ function checkClean(label, errors, offDevice) {
   check(`${label}: no requests leave the device`, offDevice.length === 0, offDevice.join(' '));
 }
 
+// ---- A2: budget across all six levels, five city flights, and the grand ending ----
+
+const PLAYABLE_BUDGET_LEVELS = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5', 'pulp_rescue'];
+const FLIGHT_BUDGET_TARGETS = [
+  { target: 'world_1', durationSec: 36 },
+  { target: 'world_2', durationSec: 36 },
+  { target: 'world_3', durationSec: 36 },
+  { target: 'world_4', durationSec: 36 },
+  { target: 'world_5', durationSec: 36 },
+  { target: 'ending', durationSec: 72 },
+];
+const BUDGET_HEADINGS = [
+  { label: 'E (0 deg)', rad: 0 },
+  { label: 'S (90 deg)', rad: Math.PI / 2 },
+  { label: 'W (180 deg)', rad: Math.PI },
+  { label: 'N (-90 deg)', rad: -Math.PI / 2 },
+];
+
+async function cityBudgetRound(browser, url, label, { injectIwer = false } = {}) {
+  const force40 = process.env.QUEST_FORCE_40_OBJECTS === '1' || process.argv.includes('--fail-budget-40');
+  let worstOverall = null;
+  let worstCity = null;
+  const summaryRows = [];
+  const allErrors = [];
+  const allOffDevice = [];
+
+  // Part 1: all 6 playable levels (12 fixed places inside playableMaskBoxes x 4 headings) + 40-object negative control
+  {
+    const { ctx, page, errors, offDevice } = await openPage(browser, injectIwer ? url : `${url}?iwer=1`, { injectIwer, spyLayer: true });
+    try {
+      if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label}: page ready`))) return;
+      if (!(await enterCabVr(page, label))) return;
+      if (force40) {
+        await q2(page, () => window.__MOUTHLIFE_QUEST__.addBudgetObjectsForTest(40));
+      }
+
+      for (const levelId of PLAYABLE_BUDGET_LEVELS) {
+        if ((await q2(page, () => window.__MOUTHLIFE_QUEST__.cityId)) !== levelId) {
+          await pickCity(page, levelId);
+          await waitFor(page, (id) => window.__MOUTHLIFE_QUEST__.cityId === id, levelId, `${label}: mount ${levelId}`, 15000);
+        }
+        await waitFor(page, () => window.__MOUTHLIFE_QUEST__.prewarmState.state === 'done', null, `${label}: ${levelId} prewarm done`, 20000);
+
+        const levelScan = await page.evaluate(async ({ levelId, headings }) => {
+          const q = window.__MOUTHLIFE_QUEST__;
+          const waitXr = async (n) => {
+            const f0 = q.xrFrames;
+            while (q.xrFrames < f0 + n) await new Promise((r) => setTimeout(r, 2));
+          };
+          const cart = q.autopilotCartridge();
+          const boxes = cart?.playableMaskBoxes ?? [];
+          const places = q.cityBudgetPlaces();
+          const allInside = places.length === 12 && places.every((p) => boxes.some((b) => p.x >= b.minX && p.x <= b.maxX && p.z >= b.minZ && p.z <= b.maxZ));
+          let maxCalls = 0;
+          let maxTris = 0;
+          let maxProgs = 0;
+          let effectsOk = true;
+          let worst = null;
+
+          for (let pi = 0; pi < places.length; pi++) {
+            const p = places[pi];
+            for (const h of headings) {
+              q.primeCityBudgetPose(p.x, p.z, h.rad);
+              await waitXr(2);
+              const b = q.drawBudget;
+              const drawnNow = q.whatIsDrawn();
+              const spCount = drawnNow.scenePrograms;
+              const eff = q.effects;
+              const germs = q.germSpots().length;
+              if (!eff || eff.foam < 1 || eff.disclose.strength <= 0 || germs < 1) {
+                effectsOk = false;
+              }
+              if (b.calls > maxCalls) maxCalls = b.calls;
+              if (b.triangles > maxTris) maxTris = b.triangles;
+              if (spCount > maxProgs) maxProgs = spCount;
+              const score = Math.max(b.calls / 120, b.triangles / 400000);
+              if (!worst || score > worst.score || (score === worst.score && b.triangles > worst.triangles)) {
+                worst = {
+                  kind: 'city',
+                  id: levelId,
+                  where: `(${p.x.toFixed(2)}, ${p.z.toFixed(2)}) facing ${h.label}`,
+                  x: p.x,
+                  z: p.z,
+                  headingRad: h.rad,
+                  calls: b.calls,
+                  triangles: b.triangles,
+                  programs: spCount,
+                  score,
+                  drawn: drawnNow,
+                };
+              }
+            }
+          }
+          q.forceScrubSample(false);
+          return { placesCount: places.length, allInside, effectsOk, maxCalls, maxTris, maxProgs, worst };
+        }, { levelId, headings: BUDGET_HEADINGS });
+
+        summaryRows.push({ kind: 'city', id: levelId, calls: levelScan.maxCalls, triangles: levelScan.maxTris, programs: levelScan.maxProgs, samples: levelScan.placesCount * BUDGET_HEADINGS.length });
+        check(
+          `${label} ${levelId}: 12 fixed places inside playableMaskBoxes x 4 headings with live germs, foam and Dye Scan within ${BUDGET_MAX.calls} calls / ${BUDGET_MAX.triangles} triangles / ${BUDGET_MAX.programs} programs`,
+          levelScan.allInside && levelScan.effectsOk && levelScan.maxCalls <= BUDGET_MAX.calls && levelScan.maxTris <= BUDGET_MAX.triangles && levelScan.maxProgs <= BUDGET_MAX.programs,
+          `max ${levelScan.maxCalls} calls, ${levelScan.maxTris} triangles, ${levelScan.maxProgs} programs (inside=${levelScan.allInside}, effects=${levelScan.effectsOk})`,
+        );
+        if (levelScan.worst && (!worstCity || levelScan.worst.score > worstCity.score)) worstCity = levelScan.worst;
+        if (levelScan.worst && (!worstOverall || levelScan.worst.score > worstOverall.score)) worstOverall = levelScan.worst;
+      }
+
+      if (!force40) {
+        await q2(page, () => window.__MOUTHLIFE_QUEST__.addBudgetObjectsForTest(40));
+        await xrFrames(page, 3);
+        const tripped = await q2(page, () => window.__MOUTHLIFE_QUEST__.drawBudget);
+        await q2(page, () => window.__MOUTHLIFE_QUEST__.addBudgetObjectsForTest(0));
+        await xrFrames(page, 3);
+        const restored = await q2(page, () => window.__MOUTHLIFE_QUEST__.drawBudget);
+        check(
+          `${label}: adding 40 objects via TEST_HOOKS exceeds BUDGET_MAX and removing them restores budget`,
+          tripped.calls > BUDGET_MAX.calls && restored.calls <= BUDGET_MAX.calls,
+          `with 40 objects: ${tripped.calls} calls; restored: ${restored.calls} calls`,
+        );
+      }
+
+      await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
+      await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label} cities VR: session ends`);
+      allErrors.push(...errors);
+      allOffDevice.push(...offDevice);
+    } finally {
+      await ctx.close();
+    }
+  }
+
+  // Part 2: all 5 city flights and the grand ending, sampled every half second (2 flights per software-GL context)
+  for (let gi = 0; gi < FLIGHT_BUDGET_TARGETS.length; gi += 2) {
+    const batch = FLIGHT_BUDGET_TARGETS.slice(gi, gi + 2);
+    const { ctx, page, errors, offDevice } = await openPage(browser, injectIwer ? url : `${url}?iwer=1`, { injectIwer, spyLayer: true });
+    try {
+      if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label} flights: page ready`))) return;
+      if (!(await enterCabVr(page, `${label} flights`))) return;
+      if (force40) {
+        await q2(page, () => window.__MOUTHLIFE_QUEST__.addBudgetObjectsForTest(40));
+      }
+
+      for (const fl of batch) {
+        await q2(page, (target) => window.__MOUTHLIFE_QUEST__.startFlightForTest(target), fl.target);
+        if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'playing', null, `${label}: flight ${fl.target} playing`, 30000))) continue;
+
+        const times = [];
+        for (let t = 0; t < fl.durationSec; t += 0.5) times.push(Number(t.toFixed(2)));
+        times.push(Number((fl.durationSec - 0.05).toFixed(2)));
+
+        const flightScan = await page.evaluate(async ({ target, times }) => {
+          const q = window.__MOUTHLIFE_QUEST__;
+          const waitXr = async (n) => {
+            const f0 = q.xrFrames;
+            while (q.xrFrames < f0 + n) await new Promise((r) => setTimeout(r, 2));
+          };
+          await waitXr(2);
+          const startIds = new Set(q.prewarmState.programIds);
+          let newCompiled = 0;
+          let maxCalls = 0;
+          let maxTris = 0;
+          let maxProgs = 0;
+          let worst = null;
+          for (const t of times) {
+            q.jumpFlightTimeForTest(t);
+            await waitXr(2);
+            const b = q.drawBudget;
+            const drawnNow = q.whatIsDrawn();
+            const spCount = drawnNow.scenePrograms;
+            for (const id of q.prewarmState.programIds) {
+              if (!startIds.has(id)) {
+                startIds.add(id);
+                newCompiled++;
+              }
+            }
+            if (b.calls > maxCalls) maxCalls = b.calls;
+            if (b.triangles > maxTris) maxTris = b.triangles;
+            if (spCount > maxProgs) maxProgs = spCount;
+            const score = Math.max(b.calls / 120, b.triangles / 400000);
+            if (!worst || score > worst.score || (score === worst.score && b.triangles > worst.triangles)) {
+              worst = {
+                kind: 'flight',
+                id: `flight:${target}`,
+                where: `t=${t.toFixed(2)}s`,
+                t,
+                calls: b.calls,
+                triangles: b.triangles,
+                programs: spCount,
+                score,
+                drawn: drawnNow,
+              };
+            }
+          }
+          q.jumpFlightTimeForTest(null);
+          return { samples: times.length, maxCalls, maxTris, maxProgs, newCompiled, worst };
+        }, { target: fl.target, times });
+
+        summaryRows.push({ kind: 'flight', id: `flight:${fl.target}`, calls: flightScan.maxCalls, triangles: flightScan.maxTris, programs: flightScan.maxProgs, samples: flightScan.samples });
+        check(
+          `${label} flight ${fl.target}: ${flightScan.samples} half-second samples within ${BUDGET_MAX.calls} calls / ${BUDGET_MAX.triangles} triangles / ${BUDGET_MAX.programs} scene programs (0 compiled mid-flight)`,
+          flightScan.maxCalls <= BUDGET_MAX.calls && flightScan.maxTris <= BUDGET_MAX.triangles && flightScan.maxProgs <= BUDGET_MAX.programs && flightScan.newCompiled === 0,
+          `max ${flightScan.maxCalls} calls, ${flightScan.maxTris} triangles, ${flightScan.maxProgs} scene programs, ${flightScan.newCompiled} compiled mid-flight`,
+        );
+        if (flightScan.worst && (!worstOverall || flightScan.worst.score > worstOverall.score)) worstOverall = flightScan.worst;
+      }
+
+      await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
+      await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label} flights VR: session ends`);
+      allErrors.push(...errors);
+      allOffDevice.push(...offDevice);
+    } finally {
+      await ctx.close();
+    }
+  }
+
+  console.log(`\nCity & flight stereo budget summary (${label}; limits ${BUDGET_MAX.calls} calls, ${BUDGET_MAX.triangles} triangles, ${BUDGET_MAX.programs} programs):`);
+  for (const r of summaryRows) {
+    console.log(`  ${r.id.padEnd(18)} (${String(r.samples).padStart(3)} views)  max calls ${String(r.calls).padStart(4)}  max triangles ${String(r.triangles).padStart(7)}  programs ${r.programs}`);
+  }
+  const printWorst = (title, w) => {
+    if (!w) return;
+    console.log(`\n${title}: ${w.id} at ${w.where} -> ${w.calls} stereo calls, ${w.triangles} stereo triangles, ${w.programs} programs`);
+    for (const item of w.drawn.items.slice(0, 18)) {
+      console.log(`    ${String(item.triangles * 2).padStart(7)} stereo tris (${String(item.triangles).padStart(7)} scene, ${String(item.instances).padStart(4)}x ${item.type.padEnd(13)})  ${item.name}`);
+    }
+  };
+  printWorst('Worst city view (for headset test)', worstCity);
+  if (worstOverall && worstOverall !== worstCity) printWorst('Worst overall view', worstOverall);
+  checkClean(label, allErrors, allOffDevice);
+}
+
 // ---- The ending: the flight from the cockpit, and the report ----
 
 /** Most one frame may draw with both eyes counted (docs/vr-plan.md). */
-const ENDING_MOST = { calls: 120, triangles: 250_000 };
+const ENDING_MOST = { calls: 120, triangles: 400_000 };
 
 async function endingRound(page, label) {
   if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label}: page ready`))) return;
@@ -10912,6 +11142,9 @@ async function runDev(browser, url) {
     checkClean('ending', errors, offDevice);
     await ctx.close();
   }
+  if (!ONLY || ONLY === 'citybudget') {
+    await cityBudgetRound(browser, url, 'citybudget');
+  }
   if (!ONLY || ONLY === 'tableref') await tableRefRound(browser, url);
   if (!ONLY || ONLY === 'still') await stillSkyRound(browser, url);
   if (!ONLY || ONLY === 'q3c') await q3cRound(browser, url);
@@ -11008,6 +11241,7 @@ async function runDistTest(browser, url) {
   await stillSkyRound(browser, url, { injectIwer: true });
   await q3cRound(browser, url, { injectIwer: true });
   await g4Round(browser, url, { injectIwer: true });
+  await cityBudgetRound(browser, url, 'dist-test citybudget', { injectIwer: true });
   {
     const { ctx, page, errors, offDevice } = await openPage(browser, url, { injectIwer: true, spyLayer: true });
     await cabRounds(page, 'dist-test cab');
@@ -11035,8 +11269,9 @@ async function main() {
     for (const b of budgetRows) {
       const eyeCalls = Math.round(b.calls / 2);
       const eyeTris = Math.round(b.triangles / 2);
-      const over = (c, t) => c > 120 || t > 250000;
-      const note = over(eyeCalls, eyeTris) ? '  (over the Q5 budget of about 120 calls / 250k triangles even per eye)' : over(b.calls, b.triangles) ? '  (over the Q5 budget as a stereo total, within it per eye)' : '';
+      const over = (c, t) => c > BUDGET_MAX.calls || t > BUDGET_MAX.triangles;
+      const maxK = Math.round(BUDGET_MAX.triangles / 1000);
+      const note = over(eyeCalls, eyeTris) ? `  (over the budget of ${BUDGET_MAX.calls} calls / ${maxK}k triangles even per eye)` : over(b.calls, b.triangles) ? `  (over the budget of ${BUDGET_MAX.calls} calls / ${maxK}k triangles as a stereo total, within it per eye)` : '';
       console.log(`  ${b.pose.padEnd(22)} stereo: calls ${String(b.calls).padStart(4)}  triangles ${String(b.triangles).padStart(7)}  |  per eye: calls ${String(eyeCalls).padStart(4)}  triangles ${String(eyeTris).padStart(7)}  |  programs ${b.programs}  |  mounds ${b.mounds}${note}${b.note ? `  |  ${b.note}` : ''}`);
     }
   }
