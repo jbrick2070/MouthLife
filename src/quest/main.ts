@@ -14,6 +14,13 @@ import { HYDRA_COLORS } from '../engine/render/EntityBatchRenderer';
 import { findNearestZipMouth, sampleTerrainHeight } from '../engine/physics/CollisionSystem';
 import { getVrLanguage, onVrLanguageChange, setVrLanguage, vrT } from './i18n/vrText';
 import { applyPageText } from './pageText';
+import {
+  canvasTextMeasure,
+  UI_CARD,
+  verifyUiSlotsAtMaxScale,
+  type UiSlotFitCheckInput,
+  type UiSlotFitCheckResult,
+} from './panel/uiKit';
 import { cityChoice, cityChoices } from './cities';
 import { CellFlag, type AABB2D, type AppMode } from '../engine/types';
 import type { WorldSession } from '../engine/sim/WorldSession';
@@ -510,6 +517,8 @@ export interface QuestTestHook {
   addBudgetObjectsForTest(count: number): void;
   /** A2: lists visible renderable objects in the active scene (city or flight) sorted by triangles. */
   whatIsDrawn(): { scene: 'city' | 'finale'; scenePrograms: number; items: { name: string; type: string; instances: number; triangles: number }[] };
+  /** C1: measures and draws card text slots on a real 1536x1088 2D canvas at textSize 1.4. */
+  measureUiSlotsOnCanvas(slots: readonly UiSlotFitCheckInput[]): UiSlotFitCheckResult;
 }
 
 /** G3.2: the street props as the test hook reports them. */
@@ -4632,6 +4641,13 @@ if (TEST_HOOKS) {
       walk(rootScene);
       items.sort((a, b) => b.triangles - a.triangles || b.instances - a.instances);
       return { scene: activeFinale ? ('finale' as const) : ('city' as const), scenePrograms: progIds.size, items };
+    },
+    measureUiSlotsOnCanvas(slots: readonly UiSlotFitCheckInput[]) {
+      const c = document.createElement('canvas');
+      c.width = UI_CARD.px;
+      c.height = UI_CARD.py;
+      const g = c.getContext('2d')!;
+      return verifyUiSlotsAtMaxScale(slots, canvasTextMeasure(g), g);
     },
   });
   Object.defineProperty(window, '__MOUTHLIFE_QUEST__', { value: hook, configurable: false, writable: false });

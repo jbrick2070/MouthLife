@@ -1586,7 +1586,81 @@ async function keyboardRound(page, label) {
     `"${de.goal}" in ${de.lines.length} line(s) at ${de.fontPx}px, widest ${Math.round(de.widestPx)} of ${de.maxPx}px (English "${en.goal}" at ${en.fontPx}px)`,
   );
   await q2(page, () => window.__MOUTHLIFE_QUEST__.setLanguage('en'));
+  await checkUiKitCanvas(page, label);
 }
+
+function buildUiKitBrowserSlots() {
+  const enList = JSON.parse(readFileSync(join(ROOT, 'src/quest/i18n/strings.en.json'), 'utf8'));
+  const enMap = Object.fromEntries(enList.map((s) => [s, s]));
+  const vrDir = join(ROOT, 'src/quest/i18n/locales');
+  const sharedDir = join(ROOT, 'src/i18n/locales');
+  const packs = { en: enMap };
+  for (const f of readdirSync(vrDir).sort()) {
+    const m = /^vr-(.+)\.json$/.exec(f);
+    if (!m) continue;
+    const lang = m[1];
+    let shared = {};
+    const sp = join(sharedDir, `${lang}.json`);
+    if (existsSync(sp)) shared = JSON.parse(readFileSync(sp, 'utf8'));
+    const vr = JSON.parse(readFileSync(join(vrDir, f), 'utf8'));
+    packs[lang] = { ...shared, ...vr };
+  }
+  const expand = (t) =>
+    t
+      .replace(/\{0\}/g, 'Accra & Colorado')
+      .replace(/\{1\}/g, '10')
+      .replace(/\{2\}/g, '13,700')
+      .replace(/\{3\}/g, '98%')
+      .replace(/\{4\}/g, '2:35');
+  const templates = [
+    { id: 'victory.heroBadge', w: 620, h: 76, sizePx: 32, weight: 800, keys: ['✓ ALL 5 ARCHES RESTORED', '✓ PULP PROTECTED', 'SAFE PATCH APPLIED', '✓ ARCH RESTORED'] },
+    { id: 'victory.title', w: 940, h: 164, sizePx: 64, weight: 800, keys: ['All 5 Cities Cleared!', 'Pulp Stabilized!', 'Pulp Rescued!', '{0} Clear!'] },
+    { id: 'victory.praiseLine', w: 1360, h: 144, sizePx: 38, weight: 600, keys: ['Tooth saved — enamel restored and pulp protected!', 'Calcium hydroxide shielded the tooth at 50%.', 'All zones sealed — Smooth Bask is back!', '5 Campaign Cities + Pulp Rescue • Starlight Sparkle: {0}/5 Cusps ({1} Pristine)'] },
+    { id: 'victory.pillarLabel', w: 620, h: 116, sizePx: 34, weight: 700, keys: ['Surface Restoration', 'Gentle Brushing & Combos', 'Helper Germs ({0}/{1})', 'Par Time ({0})'] },
+    { id: 'victory.actionButton', w: 410, h: 108, sizePx: 38, weight: 800, keys: ['Next: {0}', 'Try: {0}', 'Play Again', 'Replay', 'All Cities', 'Watch Finale', 'Watch Ending', 'Map Room', 'Back to Cab'] },
+    { id: 'pause.menuButton', w: 1040, h: 96, sizePx: 40, weight: 800, keys: ['Resume', 'Switch City', 'Cities, Comfort & Sound', 'Play Again'] },
+    { id: 'settings.tabButton', w: 304, h: 88, sizePx: 36, weight: 800, keys: ['Comfort', 'Sound', 'Hands & Controls', 'Display & Reading'] },
+    { id: 'settings.rowLabel', w: 650, h: 88, sizePx: 36, weight: 700, keys: ['Turning', 'Comfort Edge', 'Cockpit Glass', 'Seat Height', 'Mono Audio', 'Tool Hand', 'One-Handed', 'Full Speed', 'High Contrast', 'Text Size', 'Captions', 'Language', 'Graphics'] },
+    { id: 'settings.rowValue', w: 600, h: 88, sizePx: 36, weight: 800, keys: ['Off (Muted)', 'Canopy (Open)', 'Porthole (Calm)', 'Standard (100%)', 'Large (120%)', 'Extra Large (140%)', 'Gentle', 'Cruise'] },
+    { id: 'cities.cityTileTitle', w: 612, h: 100, sizePx: 40, weight: 800, keys: ['Toronto', 'New Orleans', 'Tokyo & Chicago', 'Accra & Colorado', 'Station Aurora', 'Pulp Rescue'] },
+    { id: 'cities.cityTileTagline', w: 468, h: 88, sizePx: 32, weight: 600, keys: ['Lakefront Fireworks', 'Mardi Gras Second Line', 'Midnight Neon Pulse', 'Coastal Lanterns & Balloons', 'Orbital Northern Lights', 'Emergency Enamel Shield'] },
+    { id: 'cities.statusPill', w: 224, h: 72, sizePx: 32, weight: 800, keys: ['Pristine', 'Polished', '✓ Clean', 'Ready', '✓ Rescued', 'Rescue Mode'] },
+  ];
+  const slots = [];
+  for (const [locale, dict] of Object.entries(packs)) {
+    for (const tpl of templates) {
+      slots.push({
+        id: `${tpl.id}[${locale}]`,
+        w: tpl.w,
+        h: tpl.h,
+        sizePx: tpl.sizePx,
+        weight: tpl.weight,
+        strings: tpl.keys.map((k) => expand(dict[k] ?? k)),
+      });
+    }
+    slots.push({
+      id: `vrPackLongest[${locale}]`,
+      w: 1320,
+      h: 400,
+      sizePx: 38,
+      weight: 500,
+      multiline: true,
+      strings: enList.map((k) => expand(dict[k] ?? k)),
+    });
+  }
+  return slots;
+}
+
+async function checkUiKitCanvas(page, label) {
+  const slots = buildUiKitBrowserSlots();
+  const res = await q2(page, (s) => window.__MOUTHLIFE_QUEST__.measureUiSlotsOnCanvas(s), slots);
+  check(
+    `${label}: C1 UI kit fits every language's longest string at 1.4x on a real 2D canvas (>= 32 px, never cut)`,
+    res.checked === slots.length && res.failures.length === 0,
+    res.failures.length > 0 ? res.failures.slice(0, 5).join(' | ') : `${res.checked} slotxlocale checks passed`,
+  );
+}
+
 
 /**
  * The published build, no hook: the keyboard drives HYDRA-1 visibly. The preview is dragged to look
@@ -1814,7 +1888,7 @@ function checkBuildFiles(dir, { hookExpected }) {
     'g3Batch', 'g3Hover', 'g3Bulbs', 'g3Crumbs', 'g3Shadows', 'g3Stars', 'g3KerbHalos', 'g3Motes', 'wakeRings',
     'omitBatchObject', 'omittedBatchId', 'batchTriangles', 'drawnCrumbs', 'drawnMotes', 'future_city',
     'failNextSession', 'holdViewerPose', 'sessionLifeState', 'sessionLifeSnapshot', 'sessionLifePauseReasons', 'awaiting-pose', 'recenterState', 'tablePoseState', 'tightSpaceState', 'mountCorridorFixture',
-    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite', 'tuningState', 'Unknown ?tune', 'Invalid ?tune', 'cityBudgetPlaces', 'primeCityBudgetPose', 'startFlightForTest', 'jumpFlightTimeForTest', 'addBudgetObjectsForTest', 'whatIsDrawn', 'frameTimerState', 'quest-timer-strip', 'quest-timer-table', 'quest-timer-copy',
+    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite', 'tuningState', 'Unknown ?tune', 'Invalid ?tune', 'cityBudgetPlaces', 'primeCityBudgetPose', 'startFlightForTest', 'jumpFlightTimeForTest', 'addBudgetObjectsForTest', 'whatIsDrawn', 'frameTimerState', 'quest-timer-strip', 'quest-timer-table', 'quest-timer-copy', 'measureUiSlotsOnCanvas',
   ];
   const testHits = (text) => TEST_ONLY_NAMES.filter((name) => text.includes(name));
   const withTestOnly = files.filter((f) => testHits(bytes[f] ?? '').length > 0);
@@ -11530,6 +11604,13 @@ async function runDev(browser, url) {
   if (!ONLY || ONLY === 'still') await stillSkyRound(browser, url);
   if (!ONLY || ONLY === 'q3c') await q3cRound(browser, url);
   if (!ONLY || ONLY === 'g4') await g4Round(browser, url);
+  if (ONLY === 'uikit') {
+    const { ctx, page, errors, offDevice } = await openPage(browser, url, { still: true });
+    await waitFor(page, () => (window.__MOUTHLIFE_QUEST__?.frames ?? 0) > 10, null, 'uikit: preview draws');
+    await checkUiKitCanvas(page, 'uikit');
+    checkClean('uikit', errors, offDevice);
+    await ctx.close();
+  }
   const ONLY_JOBS = { trough: troughChecks, fill: fillLedger, life: skyLifeChecks, haze: hazeChecks, sky: cabSkyChecks, gum: gumChecks, budget: budgetChecks, shots: g1Shots, g2shots: g2Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks, g3: g3Checks, g3shots: g3Shots, g3mounds: g3MoundBaseline, g4shots: g4Shots };
   if (ONLY_JOBS[ONLY]) {
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
