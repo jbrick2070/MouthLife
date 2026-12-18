@@ -4,7 +4,7 @@ import type { CityArt, SkylineMotion, SkylinePiece } from '../../../config/cityS
 import { tallness } from '../../../config/finaleFraming';
 import { MOUNTAIN_3D, skylineAngle, stageWorld } from '../../../config/finale3d';
 import type { QualityTier } from '../../types';
-import { cityKitNow, type CityKit } from './cityKits';
+import { cityKitNow, holdCityKit, type CityKit } from './cityKits';
 import { CITY_LOOK_SAMPLE, CITY_LOOK_SHINE, cityLookGloss } from './cityLook';
 import {
   FINALE_KEEPS_FULL_COPY,
@@ -315,7 +315,7 @@ export class FinaleCityModels {
     // The finale draws with its own renderer. A copy of the texture shares the decoded picture and nothing
     // else, so disposing of it leaves the stage's alone.
     this.picture = kit.picture.clone();
-    this.disposables.push(this.picture);
+    this.disposables.push(this.picture, { dispose: holdCityKit(kit) });
 
     const opening: ModelInstance[] = [];
     const handed: ModelInstance[] = [];

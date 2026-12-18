@@ -38,7 +38,10 @@ import {
   type DriftPiece,
 } from '../src/engine/render/models/finaleDrift';
 import { driftNextCity, driftSheetNow } from '../src/engine/render/models/finaleDriftArt';
+import { finaleShip, shipPictures } from '../src/engine/render/models/finaleShip';
 import { decodeKit } from '../src/engine/render/models/modelFile';
+import { COOL_RIM, WARM_RIM, createSpriteMaterial } from '../src/engine/render/models/spriteLook';
+import { shipModelNow, type ShipModel } from '../src/engine/render/models/spriteModels';
 
 const T = FINALE_TIMES;
 const PHONE = 390 / 844;
@@ -432,5 +435,45 @@ describe('what the drift draws', () => {
       }
       d.dispose();
     }
+  });
+});
+
+describe('HYDRA-1 in the endings', () => {
+  const shipModel = (): ShipModel => {
+    const geometry = new THREE.BufferGeometry();
+    for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]] as const) geometry.setAttribute(name, new THREE.BufferAttribute(new Float32Array(3 * size), size));
+    geometry.setIndex([0, 1, 2]);
+    const material = createSpriteMaterial({ colour: new THREE.Texture(), normal: new THREE.Texture(), glow: 0.24, normalStrength: 1.25, roughness: 0.16, clearCoat: 0.85, clearCoatRoughness: 0.06, ship: true });
+    (material.uniforms.uRimTint.value as THREE.Vector3).copy(WARM_RIM); // the stage was Orbit Aurora
+    return { geometry, material };
+  };
+
+  it('is the 3D model only on medium and ultra, and only if the stage has it in memory', () => {
+    expect(shipModelNow()).toBeNull();
+    expect(finaleShip('ultra')).toBeNull();
+    expect(finaleShip('low', shipModel)).toBeNull();
+    for (const tier of ['medium', 'ultra'] as const) expect(finaleShip(tier, shipModel)?.root.children.length).toBe(2);
+  });
+
+  it('keeps the cool edge light, and lets go of its own copies only', () => {
+    const model = shipModel();
+    const gone = vi.fn();
+    for (const d of [model.geometry, model.material, ...shipPictures(model.material)]) (d as THREE.EventDispatcher<{ dispose: object }>).addEventListener('dispose', gone);
+    const ship = finaleShip('ultra', () => model)!;
+    const paint = (ship.root.children[0] as THREE.Mesh).material as THREE.ShaderMaterial;
+    expect((paint.uniforms.uRimTint.value as THREE.Vector3).toArray()).toEqual(COOL_RIM.toArray());
+    expect((model.material.uniforms.uRimTint.value as THREE.Vector3).toArray()).toEqual(WARM_RIM.toArray());
+    const own = vi.fn();
+    const pictures = shipPictures(paint);
+    expect(pictures.length).toBe(2);
+    pictures.forEach((p, i) => {
+      expect(p).not.toBe(shipPictures(model.material)[i]);
+      expect(p.source).toBe(shipPictures(model.material)[i].source);
+      p.addEventListener('dispose', own);
+    });
+    ship.dispose();
+    ship.dispose();
+    expect(own).toHaveBeenCalledTimes(2);
+    expect(gone).not.toHaveBeenCalled();
   });
 });

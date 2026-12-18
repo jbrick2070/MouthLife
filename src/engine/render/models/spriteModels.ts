@@ -75,6 +75,19 @@ function buildOrbitRing(): THREE.BufferGeometry {
   return merged;
 }
 
+/** HYDRA-1's shape and paint. */
+export interface ShipModel {
+  readonly geometry: THREE.BufferGeometry;
+  readonly material: THREE.ShaderMaterial;
+}
+
+let shipInMemory: ShipModel | null = null;
+
+/** HYDRA-1's 3D model if the stage has it in memory this very moment, else null; loads nothing. For the endings. */
+export function shipModelNow(): ShipModel | null {
+  return shipInMemory;
+}
+
 export class SpriteModels {
   /** Everything here, off until `EntityBatchRenderer` takes it in. */
   readonly group = new THREE.Group();
@@ -128,7 +141,9 @@ export class SpriteModels {
         loadOne(sugarMeshUrl, sugarPictureUrl, sugarDetailUrl, TOY),
         loadOne(colonyMeshUrl, colonyPictureUrl, colonyDetailUrl, TOY),
       ]);
-      return new SpriteModels({ ship, germ, sugar, colony });
+      const models = new SpriteModels({ ship, germ, sugar, colony });
+      shipInMemory = ship;
+      return models;
     } catch (error) {
       console.warn('models: the ship and its neighbours could not be loaded; the built-up shapes are used', error);
       return null;
@@ -141,6 +156,7 @@ export class SpriteModels {
   }
 
   dispose(): void {
+    if (shipInMemory?.geometry === this.ship.geometry) shipInMemory = null;
     this.group.traverse((node) => {
       const mesh = node as THREE.Mesh;
       if (!mesh.isMesh) return;
