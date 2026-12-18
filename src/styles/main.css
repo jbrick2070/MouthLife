@@ -3518,6 +3518,12 @@ textarea:focus-visible {
 .finale-top {
   top: max(6vh, calc(var(--safe-top) + 12px));
 }
+/* on an upright screen a long city name reaches under the Skip button: keep it below */
+@media (max-aspect-ratio: 1/1) {
+  .finale-top {
+    top: max(6vh, calc(var(--safe-top) + 70px));
+  }
+}
 .finale-bottom {
   bottom: max(7vh, calc(var(--safe-bottom) + 16px));
 }

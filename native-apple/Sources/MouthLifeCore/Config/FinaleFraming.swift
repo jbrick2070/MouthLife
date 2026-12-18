@@ -21,9 +21,10 @@ public enum FinaleFraming {
         public static let none = Adjust(zoom: 1, lift: 0)
     }
 
-    /// The climb (the mountain rises from `CityFinale.molarEnd`): upright, a quarter tighter and the
-    /// picture lifted so the summit sits about a fifth of the way down instead of 42%.
-    public static let climbUpright = Adjust(zoom: 1.25, lift: 0.2)
+    /// The climb (the mountain rises from `CityFinale.molarEnd`): upright, a little tighter and the
+    /// picture lifted so the summit sits about a quarter of the way down instead of 42%. Tighter than
+    /// this and the lowest ledges' medals are cut by the sides of the screen.
+    public static let climbUpright = Adjust(zoom: 1.12, lift: 0.2)
     /// The ring of teeth (from `CityFinale.portalOpen`): upright it spans about 85% of the width,
     /// centred about 40% down.
     public static let ringUpright = Adjust(zoom: 1.45, lift: -0.08)

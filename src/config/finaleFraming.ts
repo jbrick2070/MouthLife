@@ -28,10 +28,11 @@ export interface FramingAdjust {
 export const FRAMING = {
   none: { zoom: 1, lift: 0 },
   /**
-   * The climb (the mountain rises from `molarEnd`): upright, a quarter tighter and the picture lifted
-   * so the summit sits about a fifth of the way down instead of 42%.
+   * The climb (the mountain rises from `molarEnd`): upright, a little tighter and the picture lifted so the
+   * summit sits about a quarter of the way down instead of 42%. Tighter than this and the lowest ledges'
+   * medals are cut by the sides of the screen.
    */
-  climbUpright: { zoom: 1.25, lift: 0.2 },
+  climbUpright: { zoom: 1.12, lift: 0.2 },
   /** The ring of teeth (from `portalOpen`): upright it spans about 85% of the width, about 40% down. */
   ringUpright: { zoom: 1.45, lift: -0.08 },
   /** The ring on a phone held sideways (wider than 1.9:1): it filled about a fifth of the width. */
