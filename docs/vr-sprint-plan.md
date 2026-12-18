@@ -4,6 +4,13 @@ Version 5, 17 December 2026, checked against `8d78c3d`; reviewed and rehearsed b
 replaces the build order in `docs/vr-plan.md` §7. The budgets (§5), standards (§6) and look (§4) there still hold
 unless this plan says otherwise.
 
+Version 6, 18 December 2026, two changes to make the run faster after sprints A and B. Section 2's checks run in a
+new order: "What version 6 changed" there lists every check that moved, and none was removed. And every task from C5
+to J4 has **Code notes** under it, read from the code at `9097b2a`. Two tasks are new, C7 and C8: fixes and frame-time
+clean-up from a read of the code built so far. No other task's goal changed; where a note makes
+a task smaller (D3's sinking caps and click, I3's light) it says so. Nobody has run the version 6 order, and
+nobody has built or run anything the code notes describe: they come from reading only.
+
 **Goal.** A world-class Quest app. A player of about 10 or older on a **Quest 3S** is comfortable, finds the
 controls easy, loves the cleaning, can read everything, and wants to show it to a friend.
 
@@ -47,21 +54,30 @@ headset: the owner tests on a Quest 3S once everything is coded (section 14).
 **For each task**
 
 1. Build it, with the tests it names.
-2. Run the checks:
+2. Run the quick checks, in this order:
    ```
+   node scripts/i18n-extract.mjs --set vr
    npx tsc --noEmit
-   npx vitest run
    npm run build:quest:test
    npm run build:quest
-   node scripts/i18n-extract.mjs --check
-   node scripts/quest/smoke.mjs --only <group>
+   npx vitest run
    ```
-   The browser scripts need `PLAYWRIGHT_DIR`, a folder with Playwright installed; the start message names it. Run the
-   browser group the task names; if it names none, run `prewarm`, `iwer` and `budget` (about five minutes together).
-   `cab` takes over 25 minutes, so leave it to the sprint's whole check unless the task names it.
+   The unit tests come last because some of them read `dist-quest/`.
+   `npx vitest run` already runs both `i18n-extract --check`s (`tests/questVrText.test.ts`); run them by hand only to
+   read why that test failed. If that test fails because a VR pack has a stale key or covers 95% or less, run
+   **Translate** (below) now and add the packs to the task's commit. Otherwise new words wait for the end of the
+   sprint, in English until then.
 3. Commit.
-4. Have Sonnet review it: `scripts/quest/sonnetQa.sh <task> <commit before the task>`. It is read-only and
-   prints findings and a verdict. Exit 0 is a pass, 1 is a fail, 2 means the review did not finish.
+4. Start these two together, and wait for both:
+   - The task's browser checks from **Browser checks by task** (below), one after another:
+     `node scripts/quest/smoke.mjs --only <group>`. They need `PLAYWRIGHT_DIR`, a folder with Playwright installed; the
+     start message names it. A task with "none" runs no browser check here.
+   - Sonnet's review: `scripts/quest/sonnetQa.sh <task> <commit before the task>`. It is read-only and prints
+     findings and a verdict. Exit 0 is a pass, 1 is a fail, 2 means the review did not finish.
+
+   Edit no file and make no commit while either runs. A browser check that failed while the review was running is
+   run once more alone; only a failure alone counts. A real failure is fixed like a review finding, in the same
+   `VR <task> QA` commit, and its group is run again.
 5. Check each finding in the code. Fix every real BLOCKER and MAJOR, and MINORs that are quick. Answer a wrong
    finding with file and line in the log. Commit, then review again **from the same base**. At most three rounds;
    what is still open goes in the log as open. After a restart the base is still the commit before `VR <task>`, and
@@ -73,14 +89,136 @@ headset: the owner tests on a Quest 3S once everything is coded (section 14).
 
 **After each sprint**
 
-- The whole browser check, alone on the machine (about 40 minutes): `smoke.mjs` with no `--only`, then `--dist-test` and
-  `--dist`.
-- `npm run build:pages`, `node scripts/quest/pagesCheck.mjs`, `node scripts/quest/webParity.mjs`, then
-  `npm run build:quest`, because `build:pages` leaves the web page's own VR build in `dist-quest/`.
-- The unit tests once on Node 20, which GitHub uses: `npx -y node@20 node_modules/vitest/vitest.mjs run`.
-- `scripts/quest/sonnetQa.sh sprint-<letter> <commit before the sprint>` over the whole sprint, then fixes.
-- A sprint entry in the log: done, how it was checked, what failed, what was not checked. Commit it on its own:
-  `VR log: sprint-<letter>`.
+In this order:
+
+1. **Translate** (below) for the words the sprint added. Read German, Japanese and the three Chinese packs against the
+   English, as in B6. Commit: `VR sprint-<letter>: translate`. With no new words there is no commit.
+2. The quick checks of a task: `npx tsc --noEmit`, `npm run build:quest:test`, `npm run build:quest`, `npx vitest run`.
+3. The whole browser check, alone on the machine, nothing else running:
+   - **Sprint C and sprint J:** `smoke.mjs` with no `--only`, then `--dist-test`, then `--dist` (about 40 minutes).
+     In sprint C, also log each check the dev run has and `--dist-test` lacks. Today that is the `ending` round,
+     which only `runDev` calls, and the one-line "hook is read-only" check.
+   - **Sprints D to I:** `smoke.mjs --dist-test`, then `--dist`, then on the dev server `--only ending`,
+     and `--only <group>` for any other round that `runDistTest` does not call. The built bundle is
+     what the player gets, and the tasks' own browser checks already ran on the dev server.
+   - A new round (`hands`, `home`, `prologue` and any other) goes into both `runDev` and `runDistTest` in the task
+     that adds it.
+   - If a check fails here that a task's own checks did not run, find the cause with `git log` and `git diff` over
+     the sprint's commits and fix it at HEAD as `VR sprint-<letter> QA: …`. Never check out an older commit in this
+     folder. Run the failed run again, whole.
+4. `npm run build:pages`, `node scripts/quest/pagesCheck.mjs`, then `npm run build:quest`, because `build:pages`
+   leaves the web page's own VR build in `dist-quest/`. Then `node scripts/quest/webParity.mjs`.
+5. Then these together: `scripts/quest/sonnetQa.sh sprint-<letter> <commit before the sprint>` over the whole sprint,
+   beside the unit tests once on Node 20, which GitHub uses: `npx -y node@20 node_modules/vitest/vitest.mjs run`.
+   Edit no file and make no commit while they run. A test that failed while the review was running is run once
+   more alone; only a failure alone counts. Then the fixes.
+6. A sprint entry in the log: done, how it was checked, what failed, what was not checked. Commit it on its own:
+   `VR log: sprint-<letter>`.
+
+**Translate.** The seven base packs at once, then the two that read another pack, in this order:
+
+```
+for l in es fr de pt ja ko zh; do node scripts/i18n-translate.mjs $l --set vr > /tmp/vr-i18n-$l.log 2>&1 & done; wait
+node scripts/i18n-translate.mjs zh-Hant --set vr --reference zh
+node scripts/i18n-translate.mjs zh-HK --set vr --from zh-Hant
+```
+
+Each run writes only its own `vr-<lang>.json`, and the tool exits 0 even when it fails, so read the last line of each
+log: a pack that did not say "finished: all strings translated" is run again alone, up to twice. `zh` must be
+complete before `zh-Hant` starts, and `zh-Hant` before `zh-HK`: each takes its words from the one before. If the
+seven at once fail in a way one alone does not, run them one after another from then on and log it. A key that was
+only deleted from the English stays in the packs as a stale key: `node scripts/i18n-translate.mjs <lang> --set vr
+--fix-only` removes it, for each of the nine. After the first run of seven at once, look at the new
+words in every pack, Spanish, French, Portuguese and Korean too: each must be in its own language. If the tool is
+unavailable, B6's rule holds.
+
+**Browser checks by task.** These run after the commit, on the dev server. The list is the least to run: add a group
+whenever the task changed something that group checks, and never leave one out. `cab` takes over 25 minutes; only G1
+runs it in a task. "+ pages" means `npm run build:pages`, `node scripts/quest/pagesCheck.mjs`, then
+`npm run build:quest` again. "+ parity" means `node scripts/quest/webParity.mjs`, with the task's `SHARED_EDITS` row.
+"+ dist" means `node scripts/quest/smoke.mjs --dist`. "+ pages" and "+ parity" write build folders
+that unit tests read, so they start only after the review has ended; "+ dist" only reads and runs with the groups.
+Read only your own task's row; the plan's text for a later task still waits until you get to it.
+
+| Task | Run | Why |
+| --- | --- | --- |
+| C4 | as version 5 said: `prewarm`, `iwer`, `budget` | It was under way when version 6 arrived |
+| C5 | `iwer`, `g4`, `citybudget`, + dist, + pages | `g4Round`, `pickCity` and the release rounds use `#quest-city` and `#quest-sound-mute`, which move behind Options; new files join the build; the status words change. `cityRounds` has no `--only`: the sprint's whole run covers it |
+| C6 | `prewarm`, `budget` | A new strip: 2 calls |
+| C7 | `iwer`, `flight`, `ending`, `prewarm`, + parity | Flight fixes, card presses, the parity script itself |
+| C8 | `iwer`, `q3c`, `budget`, `citybudget`, `prewarm` | Same pictures and counts as before; the probe's numbers in the log |
+| D1 | `iwer`, `controls` | Which hand drives; the drawn stick and lever swap |
+| D2 | `iwer`, `q3c` | Session features; a pinch presses a card |
+| D3 | `q3c`, `lamps`, `prewarm` | Buttons that light and sink |
+| D4 | `controls`, `budget`, `prewarm` | Gloves become their own meshes: 4 calls |
+| D5 | `hands`, `budget`, `prewarm` | Named by the task; 2 calls |
+| D6 | `iwer` | Where the eyes sit |
+| E1 | `flight`, `g4`, + dist, + pages, + parity | A flight with its song; no audio in the build; shared files |
+| E2, E3 | + parity | Sound only, but a shared file |
+| E4 | none | The sprint's end runs parity straight after it |
+| F1 | + parity | A shared file |
+| F2 | `iwer` | The scrub path |
+| F3 | `iwer`, `budget`, `prewarm` | The strand: 2 calls |
+| F4 | `budget`, `prewarm` | The wave |
+| F5 | `citybudget`, `prewarm` | Named by the task |
+| F6 | none | Clock and score, in the unit tests; the sprint's end runs parity straight after it |
+| G1 | `citybudget`, `cab`, `haze`, `life`, `prewarm` | Named by the task |
+| G2 | `prewarm`, `budget` | Same calls and pools |
+| G3 | `prewarm`, `budget`, `gum`, `sky` | Programs and calls unchanged |
+| G4 | `prewarm`, `budget` | Eyes: 2 calls (`g4` is an older round with the same name, already in the whole run) |
+| G5 | `prewarm`, `citybudget` | Budget during each moment |
+| G6 | `iwer`, `budget`, `citybudget` | Start headings move |
+| G7 | `iwer` | Quality on entering VR |
+| H1 | `flight`, `ending` | Flights borrow the rig through the new code |
+| H2 | `home`, `iwer`, `prewarm`, + dist | Named by the task; the release build goes through Home |
+| H3 | `prologue`, `prewarm`, + parity | Named by the task; a shared file |
+| H4 | `iwer`, `budget`, `prewarm` | Ghost glove: 2 calls |
+| I1 | `home`, `prewarm` | A shelf in Home |
+| I2 | `home` | Offered on the pin |
+| I3 | `prewarm`, `budget` | Warmer light, more motes |
+| J1 | `iwer`, `q3c` | A new input source |
+| J2, J4 | none | Documents and unit tests |
+| J3 | its own hour-long run, the full hour | The one exception to "edit no file": write J4's files under `docs/` while it runs, nothing else. Commit J3 first, then J4 |
+
+Any task that changes how a card is laid out also runs `uikit` (quicker than the keyboard round that holds it).
+
+**Code notes under the tasks.** From C5 on, each task ends with code notes: what the code holds today, the steps
+in order, the names to use for new things, the tests that change, and what to keep. They were written by reading
+the code at `9097b2a`, before C4 and everything after it existed, and nobody has built or run them.
+- The task's own text is the goal. The notes are one way to reach it, chosen so that nothing has to be decided
+  mid-task. Follow them unless the code says otherwise.
+- A name the notes give to something an earlier task was to build may differ from what that task really built: use
+  what is in the code. If a note does not fit the code, reach the task's goal the simplest way and log one line.
+- A file the notes name inside `src/quest/`, `tests/` or `scripts/quest/` may be edited by that task, whether or
+  not its **Files** line lists it. A shared file may be edited only if the task or its notes name it, and each one
+  needs its row in `SHARED_EDITS` in `scripts/quest/webParity.mjs`.
+- A task that adds a browser group (`hands`, `home`, `prologue`, `vg1`, `vg5`, `long`) also runs it.
+- New numbers marked *start value* go into `tuning.ts` with a range, as rule 10 says.
+
+**A second coder.** Another agent works on the flat game and the Apple app in its own folder and branch
+(`.claude/worktrees/apple-models`, branch `apple-models`) and pushes to GitHub. It never touches this `master`.
+- Never pull, fetch into, or merge `origin/master` during this run. The flat game there has moved on from
+  `8d78c3d`, and the parity check and `tests/questVrText.test.ts` both compare against `8d78c3d`. The owner does
+  one merge after J4 (the steps are in J4's notes).
+- That agent has changed `src/engine/render/CartridgeMeshBuilder.ts` and `EnamelBiophysicsMaterial.ts`, which VR
+  reads. No VR task edits either file.
+- It has also changed `tests/eraseSave.test.ts`. New erase tests for VR go in `tests/questEraseSave.test.ts`.
+- Both run on this Mac. A browser check that fails on a timeout while another build is running is run once more,
+  alone, before it counts as a failure.
+
+**What version 6 changed, and what each change gives up.**
+
+| Before | Now | What is given up |
+| --- | --- | --- |
+| `prewarm`, `iwer`, `budget` on every task that named no group | The groups in the table | A break in an unlisted group shows at the end of the sprint, not in its task |
+| Browser check, then commit, then review | Commit, then browser check and review together | Nothing checked less; a check may need a second run alone |
+| Translation run whenever words changed | Only when the pack test fails, and at the end of the sprint; seven packs at once | New words stay English inside a sprint; a translation too long for its card shows at the end of the sprint |
+| Whole dev run at the end of every sprint | Whole dev run in sprints C and J; D to I run the built bundle whole plus the dev-only rounds | Code that only the dev server runs is checked whole twice, not eight times; so is "hook is read-only" |
+| Sprint review after the Node 20 tests | Beside them | Nothing |
+| Unit tests before the two builds | After them | Nothing: they read the fresh build |
+
+Sonnet still reviews every task. In sprints A and B it found a real MAJOR in three tasks (A8, B3, B5), and the two
+sprint reviews found none, so the task review stays.
 
 **Which rules win.** For this work the owner has agreed that sections 1 to 3 win over `AGENTS.md`, `CLAUDE.md` and
 `docs/vr-plan.md` on these points only:
@@ -452,12 +590,156 @@ file in `public/`: use `quest.webmanifest`, `quest-icon-192.png` and `quest-icon
 **Tests.** Keyboard and screen-reader order; 360 px wide. The browser helpers that use `#quest-city` and
 `#quest-sound-mute` open Options first.
 
+**Code notes** (read from the code, not built or run).
+- **Today.** `quest.html` holds every control inside `#quest-bar`: `#quest-settings` (with `#quest-city`, `#quest-look`,
+  `#quest-turn`, `#quest-speed`, `#quest-haptics`, `#quest-sound-mute`, `#quest-music-vol`, `#quest-sfx-vol`,
+  `#quest-erase`), then `#quest-buttons` (`#quest-enter-vr`, `#quest-enter-ar`), `#quest-status`, `#quest-save-status`,
+  `#quest-offline`. `main.ts` reads `quest-canvas`, `quest-enter-vr`, `quest-enter-ar`, `quest-status` and `quest-city`
+  with no null check, so Options hides controls and never removes one. `#quest-canvas` is already the full-screen live
+  scene: that is the title art. `public-quest/` holds only `quest-icon.svg`; `questPage()` in `vite.config.ts` lists
+  that folder flat into the worker's `FILES`. C4 will have changed `quest.html` just before: read it again first.
+- **Steps.** (1) Add the three files to `public-quest/`; the manifest has `start_url` and `scope` `./`, `display`
+  `fullscreen`, colours `#050b16`, both icons. (2) Link the manifest and the 192 icon in the head; drop the "Q10"
+  comment. (3) Order inside `#quest-bar`: title, `#quest-buttons`, `#quest-status`, a new
+  `<button id="quest-options" aria-expanded aria-controls="quest-settings">`, then `#quest-settings`, which starts
+  `hidden`. (4) Add the title and `quest-options` to `QUEST_PAGE_TEXT` in `pageText.ts`. (5) In `main.ts` the button
+  toggles `hidden` and `aria-expanded`; close it when a session starts. It stays usable in a session: the browser
+  rounds change city in VR through `#quest-city`. (6) In
+  `allowedFiles.mjs` add `/^quest-icon-(192|512)\.png$/` and `/^quest\.webmanifest$/` to `ALLOWED_QUEST_FILES`, and
+  `webmanifest` to `TEXT_FILE`. (7) In `smoke.mjs` add one `openOptions(page)`, which clicks `#quest-options` only when
+  `#quest-settings` is hidden; call it first in `pickCity`, `checkPickerTakesPointer` and `g4Round` (its
+  `#quest-sound-mute` click). (8) New `tests/questPage.test.ts`: order Enter VR, Options, settings; the three files
+  exist; the manifest's icons exist. A 360 px check in the `iwer` round of `smoke.mjs`:
+  `scrollWidth <= innerWidth`.
+- **Keep.** Every id; `#quest-enter-vr` visible; `<title>MouthLife VR</title>`; "Ready to play offline." in
+  `#quest-offline` (`pagesCheck.mjs` waits 20 s for it); `id="quest-erase"` (`tests/questEraseSave.test.ts`); no
+  file named like one in `public/` (`tests/questIsolation.test.ts`).
+- **Done when** `dist-quest/sw.js` lists the three new files and the task's browser checks pass with Options closed at
+  the start.
+- **Status words.** `idleStatus` keeps 'Enter VR or Passthrough' and a line starting 'Preview only':
+  `tests/questXrSupport.test.ts` reads both. A changed line goes through `i18n-extract`, which drops its old key.
+
 ### C6. Captions — medium
 **Files.** new `panel/captions.ts`, `cabAudio.ts`.
 **Change.** A strip of its own above the dash (the dash's canvas is full; do not change its shape) for sounds that
 carry meaning: zone sealed, helper awake, Surge ready, acid rising, gum sore, germ close (with left or right). One
 line at a time, at least 2 s, most important first, the same line never twice within 6 s. On by default.
 **Tests.** Priority, timing, repeats, language change, silence while paused.
+
+**Code notes** (read from the code, not built or run).
+- **Today.** `DashPanel.ts` makes its canvas and mesh with the private `canvasTexture` and `panelMesh`
+  (`MeshBasicMaterial`, no depth test, `renderOrder` 900); `placeFacingEye` is exported. `DASH` is 0.5 m wide, 1024 px,
+  0.75 m away, 20° below. `CabAudioController.attach` in `cabAudio.ts` already raises each sound, inside its `live`
+  guard: `playDistrictSealed`, `playSiteRestored` (helper awake), `playSurgeReady`, `playAcidWarn` (acid rising),
+  `playGumTender`, `playGermApproach(pan)` with `pan` −1 left to +1 right. `comfortPrefs.captions` exists, default true,
+  and nothing reads it. The prewarm's `textures:` list in `main.ts` `startPrewarm` names each canvas texture.
+- **Steps.** (1) `tuning.ts`: `captionBelowDeg` 10.5 and `captionTextPx` 52 (*start values*). (2) New
+  `panel/captions.ts`: `CaptionKind` (`zoneSealed`, `helperAwake`, `surgeReady`, `acidRising`, `gumSore`,
+  `germClose`); `captionLine(kind, pan?)`, left under −0.35 and right over 0.35; a pure
+  `CaptionQueue` with `raise(kind, pan, nowSec)`, `current(nowSec)`, `clear()`; `CaptionStrip` with `mesh`,
+  `canvasTextures`, `show(line, textSize, highContrast)`, `invalidate()`, `dispose()`. (3) Importance, highest first:
+  gum sore, acid rising, germ close, zone sealed, Surge ready, helper awake. A lower one waits and is dropped after
+  3 s. (4) The strip copies the dash's canvas and material options: 0.5 m by 0.0625 m, 1024 by 128 px, 0.75 m away;
+  text through `vrT` and `fitText`, never under 46 px. (5) `CabAudioController` gets two optional properties,
+  `onCue(kind, pan?)` beside the six `play…` calls and `onSilence()` in `setLive(false)` and `detach()`. Its
+  constructor and `CabAudioCounters` do not change (`tests/questCabAudio.test.ts`). (6) `main.ts`: add the strip to
+  `cabFrame`, hide it when not in the cab, when a card is open, or when `comfortPrefs.captions` is off; add its texture
+  to the prewarm list; `invalidate()` on language change. (7) New `tests/questCaptions.test.ts` for the card's five
+  test points.
+- **Keep.** The dash's canvas (1024 by 352) and its notices; every sound call and its order.
+- **Done when** the strip adds at most 2 calls, `prewarm` shows no new program, and a cab picture shows it above the
+  dash.
+
+### C7. Fix what a read of the code found — medium
+**Why.** Four reviewers read all of `src/quest/` at `9097b2a`, and the planner checked each point below in the code.
+Nobody has reproduced any of them: each fix starts with a test that fails first. If a test cannot be made to fail,
+the point is wrong: log it and leave the code alone.
+**Files.** `finale/RideWorld.ts`, `finale/finaleSession.ts`, `finale/rideKit.ts`, `main.ts`,
+`panel/overlayController.ts`, `panel/OverlayCard.ts`, `i18n/vrText.ts`, `stage/closeUp.ts`, `stage/cabSkyline.ts`,
+`stage/ambientMotes.ts`, `guide.ts`, `scripts/quest/webParity.mjs`.
+**Change.**
+1. **Water under the space flight.** `RideWorld`'s constructor hides `mirror`, `quay` and `water` when `look.space`,
+   but `step` starts by making every child of `root` visible, and in space `shore` holds only the city. `step` hides
+   the three again when `look.space`. Test first: after `step(1, 1)` on `orbit_aurora`, all three are hidden.
+2. **The ending's sky drifts to Toronto.** `next` is `LOOKS[CITY_ORDER[(CITY_ORDER.indexOf(city) + 1) % …]]`; for
+   the grand ending `indexOf` is −1, so `next` is Toronto. When the city is not in `CITY_ORDER`, `next` is its own
+   look. Test first: a small pure `nextLookKey(city)`, exported for the test, gives the grand ride its own key.
+3. **A failed flight build keeps its picture.** In `FinaleSession.begin`, `build` closes `kit.picture` on a stale
+   start but not when `new RideWorld(name, kit)` throws; `loadRideKit` leaves a decoded bitmap open when
+   `decodeRideKit` or the other half of its `Promise.all` fails. Close it on each of those paths. `RideWorld.dispose()`
+   closes its own bitmap, and `closePic` in `disposeWorldOnly`, which reaches into a private field, goes. G1 later
+   moves this behind `acquireRideKit`. Test first: a kit whose model is missing, with a `close` that counts.
+4. **A frame that keeps failing.** The `setAnimationLoop` callback calls `report(err)` on every failing frame, 72
+   times a second. Report the first of a run of failures and stay quiet until a frame succeeds. Pull the counting
+   into a small pure helper so it can be tested.
+5. **Progress is written only on `pagehide`.** Also call `saves.flushIfChanged` when the page's `visibilitychange`
+   goes hidden and in the session's `visibilitychange` handler when it leaves `visible`.
+6. **A press on a button that is no longer there.** `btns[this.selected] ?? btns[0]` is used three times in
+   `OverlayController.step` and twice in `handleEnter`, so when a list gets shorter while open, a press runs button 0 (Next city, or Resume). Clamp
+   `selected` to the list in all five places, and a press outside the list does nothing.
+7. **Old text on the score card.** `showVictory`'s keys leave out fields it draws (`subtitle`, `heroBadge`,
+   `pillars`, `lesson`, `cleanText`, `timeText`, `ionsText`, `upgradesText`, `newBest`, `sparkleSummary` and the
+   rest). Build the key from every drawn field, in one helper beside the drawing code.
+8. **A language that fails to load.** In `vrText.ts`, when the pack loader throws, `installCatalog` still sets the
+   new language with empty tables. `setLanguage` loads the VR pack first and switches the shared language only when
+   that worked; on failure both stay as they were. A slot whose value is undefined becomes an empty string, never
+   the word "undefined"; a `{n}` outside the line's slots stays as it is today.
+9. **Smaller ones.** `CabSkyline`'s constructor disposes its geometries if it throws. `hookBasicNearFade` in
+   `closeUp.ts` throws when any of its replacements changes nothing. `QuestStage.update` calls `motes.update` before
+   `bubblesAt`, so the first pops of a frame are not lost; `bubblesAt` itself does not change. `DirtyPatchCache.mount` builds its
+   bin id with 1024 in place of 64. `mountChoice` and `onSessionEnd` clear `finaleNeedsRecenter`. `drawFrame` reads
+   the eye before `syncBeacons`.
+10. **The parity check.** `compareFrames` in `webParity.mjs` fails when the two frames differ in length (today a
+    shorter one compares as equal). `norm()` fails when two built files end up under one name. Correct the stale
+    "Empty until such a task lands" comment.
+**Not here.** Settings rows that do nothing yet are C4, D1, D6 and E3. Anything that only saves time is C8.
+**Tests.** One per point from 1 to 8, written to fail before the fix. Points 9 and 10 share tests where one fits.
+
+### C8. Nothing made new every frame — medium
+**Why.** Rule 4 says no memory is allocated every frame, and a comment in `main.ts` claims it. A read of the code
+found about thirty small objects, closures and strings made on each frame or simulation step, and card repaints
+that measure text thousands of times. On a Quest that is collected garbage and dropped frames. Nobody has measured it.
+**Files.** `main.ts`, `loop.ts`, `rig.ts`, `cabAudio.ts`, `input/QuestInput.ts`, `input/keyboard.ts`,
+`cockpit/reticle.ts`, `cockpit/tightSpace.ts`, `cockpit/cabMotion.ts`, `cockpit/cabLamps.ts`,
+`finale/RideWorld.ts`, `finale/FinalePlaques.ts`, `panel/uiKit.ts`, `panel/OverlayCard.ts`,
+`panel/overlayController.ts`, `i18n/vrText.ts`, `stage/QuestStage.ts`, `stage/closeUp.ts`,
+`stage/streetProps.ts`, `stage/mounds.ts`.
+**Change.** Behaviour and pictures stay exactly as they are. The pattern is always the same: a scratch object made
+once and written into, a result cached until its inputs change, an upload only when the data changed.
+1. **Measure first.** Add a `TEST_HOOKS` hook `allocProbe`, in `TEST_ONLY_NAMES`: a new `allocCount.ts` with `countAlloc(name)`, called under
+   `TEST_HOOKS` only, at the place each of these makes a new object today: `readViewer`, `cabRigPose`,
+   `headingVector`, `KeyboardControls.levels`, `QuestInput.command`, `FixedStepLoop.frame`, `reticleFor`,
+   `streetHit`. The hook reports the total over 300 frames in the cab. Log it before any change.
+2. **Input.** `QuestInput.sampleFrame` writes into objects it keeps; `command(out?)` fills `out` when given one
+   and returns a new object otherwise, as tests that keep several commands expect; `main.ts` passes one; `padLevels` uses fixed arrays
+   in place of built strings; `KeyboardControls.levels(out)` fills one object and makes no closure.
+3. **The frame loop in `main.ts`.** `readViewer`, the callback given to `clock.frame`, the `before` and `after`
+   objects of each step, `cabRigPose`, `headingVector`, `cab.lastSeat`, the reticle target and the options given to
+   `reticleFor` and `flossStepCommand` all become scratch objects or functions made once. `FixedStepLoop.frame`
+   returns one reused object. `CabAudioController.afterStep` reuses one `ScrubState`. `reducedMotionQuery.matches`
+   is read once in its `change` listener. `firstRunPauseHint.isActive` is not called once the hint is dismissed.
+4. **Cockpit.** `streetHit` and `wallEntry` in `reticle.ts` march with plain numbers and use each wall's top worked
+   out once. `TightSpaceDetector.findEntry` makes no object per passage. `CabMotion.frame` reuses its
+   objects, and `CabLamps.toCab` works out its inverse matrix once a frame, not twice.
+5. **Stage.** `CabCloseUp` works out `pickColonyBeaconTint` and each colony ring's pose once at mount, and uploads
+   ring data only when it changes. `QuestStage.update` and `syncDistrictSeals` reuse their arrays, and write the
+   ripple, splat and rinse zeros once at mount. `StreetProps.updateCrumbs` skips its writes and uploads when the
+   picked set is the same as last frame. `PlaqueMounds.update` keeps writing every frame (mounds sink with
+   distance) but uploads only the part of each buffer in use.
+6. **Flight.** `RideWorld.step` uses `for` loops in place of `forEach`, and skips the ring and sign matrices only
+   while paused or under Reduce Motion, when nothing moves.
+   `FinalePlaques` compares numbers before it builds a key string.
+7. **Cards.** `getUiPalette` is cached by accent, second colour and contrast. `fitText` is cached by its inputs and
+   searches the size by halving, not one pixel at a time. `vrT` caches lines without slots until the catalogue
+   changes. When a card repaints and what its keys hold do not change:
+   `tests/questCardText.test.ts` checks both.
+8. **The claim.** After the work, the "zero per-frame allocations" comment in `main.ts` is true or is removed.
+**Smaller version.** If time is short, do 1, 2, 3 and 7: those run on every frame for every player.
+**Keep.** Every existing test passes without a changed expected value. No draw call or shader program is added.
+**Tests.** The probe's count after is lower than before, and both numbers are in the log. `fitText` and
+`getUiPalette` return the same values as before for a table of inputs. Dead code the reviewers listed
+(`rigPose`, `poseRight`, `getVrTextRevision`, `lastSeenFrame`) is removed only where rule 9's
+note is written first.
 
 ---
 
@@ -488,6 +770,31 @@ do its half, as today, and the pause card offers one-handed play.
 **Tests.** Every action from each single hand; no chord fires two actions; nothing sticks when a hand leaves. Labels
 name the button the player really has.
 
+**Code notes** (read from the code, not built or run).
+- **Today.** `InputRouter` (`input/router.ts`) fixes the left controller as `drive` and the right as `tool`, and
+  `main.ts` reads those two roles everywhere, so all remapping happens inside the router's virtual pads;
+  `QuestInput.ts` and `PAD_PRESSES` stay as they are. `SETTINGS_HOLD_SEC` (0.65) and `SETTINGS_HOLD_MAX_TILT` (0.2)
+  are in `QuestInput.ts`: import them, never copy them. `comfortPrefs.hand` and `.oneHanded` exist; their rows in
+  `SETTINGS_GROUP_DEFINITIONS` say `wired: false`. In `cabControls.ts` the glove is part of each mesh.
+- **Steps.** (1) `InputRouter.setPrefs({ hand, oneHanded })`, default right and off, and `beginFrame(dt,
+  inCityPlay)`; `sample` keeps its four inputs. (2) In `sample` the tool is the hand `prefs.hand` names; `toolRay`,
+  `grips`, haptics and the first `leadHand` follow the role. (3) A pure `mapOneHanded(raw, state, dt, inCityPlay,
+  drive, tool)` fills both pads from one controller as the card's table says: Surge is a one-frame
+  `tool.secondary` at release under 0.65 s; a hold of 0.65 s sets a new `RoutedInput.pauseRequest` once, which
+  `main.ts` adds to `acts.menu`; the stick click latches `drive.squeeze`; never set `drive.thumbstick`. With both
+  controllers present, one-handed uses the `prefs.hand` one. (4) `router.releaseLatches()` beside every
+  `input.holdUntilNeutral()` and `input.releaseAll()` in `main.ts`. (5) `CabControls.setHanded(left)` swaps the two
+  meshes and the glove side; `CONTROLS` does not change. (6) New pure `input/controlLabels.ts`:
+  `controlNames({ hand, oneHanded, soloHand })` gives each action its letter; every line that names a button
+  (`unwedge.ts`, `FinalePlaques.ts`, the four cards' footers, `FIRST_RUN_PAUSE_LINE`) becomes a `vrT` line with a
+  slot. (7) `buildPauseButtons` gets an optional `oneHandedOffer`. (8) Set both rows `wired: true`;
+  `applyComfortPrefs` in `main.ts` calls `setPrefs` and `setHanded`.
+- **Tests that change.** `tests/questComfortPrefs.test.ts` "hides unwired rows": `hand` and `oneHanded` move from
+  `unwiredIds` to `shownIds`; say why in the commit. `tests/questInputRouter.test.ts` must pass untouched with the
+  default prefs.
+- **Look at.** Left-handed puts the lever 0.175 m from the pause button (`tests/questPause.test.ts` measures it for
+  the right-handed places only): check it in a picture and log it.
+
 ### D2. Read tracked hands — large **[H]**
 **Files.** new `input/hands.ts`, `input/router.ts`, `xrSupport.ts`, `sessionLife.ts`.
 **Change.** Ask for `hand-tracking` as an optional feature. Read joints with `frame.fillPoses` into one fixed array.
@@ -500,6 +807,31 @@ pause shows only when nothing usable is present, and its words cover hands.
 **Tests.** Joint sets made by a script, not from a person: pinch, grab, palm to face, lost tracking. Source order from
 B2. In the emulator, a pinch presses a card's button.
 
+**Code notes** (read from the code, not built or run).
+- **Today.** `sessionInit()` in `xrSupport.ts` returns `['local-floor', 'layers']`. The router's `considerSource`
+  only sets `seenHand` for a hand, and `sample` returns early without a controller. `RouterFrameLike` has only
+  `getPose`. `TUNING` already has `pinchCloseCm` 1.5, `pinchOpenCm` 3.0 and `palmToHeadDeg` 45.
+  `NO_CONTROLLER_LINE` is 'Pick up your controllers' (`sessionLife.ts`). `smoke.mjs` has no hand input at all, and
+  nobody has checked what the IWER emulator offers for hands.
+- **Steps.** (1) Add `'hand-tracking'` to `sessionInit()`. (2) `hasUsableInput(sources)` in `xrSupport.ts`: a
+  usable controller or any source with `.hand`; `syncControllerPresence` in `main.ts` uses it.
+  `hasUsableController` stays. (3) New `input/hands.ts`: `HAND_JOINTS = 25`; class `HandTracker` with
+  `update(hand, source, frame, space, headRef, dt): HandState`; `HandState` has `tracked`, `pinching`,
+  `grabbing`, `palmYield`, `gloveAlpha`, and poses for `indexTip`, `thumbTip`, `palm`, `wrist`. (4) One
+  `frame.fillPoses` per hand into one `Float32Array(25 * 16)` made once; add an optional `fillPoses` to
+  `RouterFrameLike`. (5) Measure in the reference space's metres, before the rig's scale. Pinch: joints 4 and 9.
+  Grab: tips 14, 19 and 24 near the middle of joints 0 and 10. (6) One-Euro filter on those joints only. (7) In
+  `sample`, hands are read with or without controllers; each tracked hand gives a `UiRay` whose `selecting` is
+  `pinching && !palmYield`; `RoutedInput` gains `hands` and `handSelect`. The pads stay empty for hands until D5.
+  (8) `main.ts` adds `handSelect` to the card's trigger and the finale's `aHeld`. (9) The glove's fade is only
+  the number `gloveAlpha` here: D4 builds the glove.
+- **Values** (*start values*, `tuning.ts`): `handLostLetGoSec` 0.15, `grabCloseCm` 6, `grabOpenCm` 8,
+  `oneEuroMinCutoffHz` 1.5, `oneEuroBeta` 4.0.
+- **Tests that change.** `tests/questXrSupport.test.ts` 'asks for a floor-level space…' expects the new list;
+  `tests/questSessionLife.test.ts` expects the new words. `tests/questInputRouter.test.ts` "never populates
+  drive/tool from hands" still passes.
+- **If the emulator has no hands,** the "pinch presses a card" check runs in Vitest with made-up joints; log it.
+
 ### D3. Press things with a finger — medium **[H]**
 **Files.** new `input/poke.ts`, `cockpit/cabParts.ts`, `panel/cards/*`.
 **Change.** A fingertip or controller tip presses when it crosses a button's face from the front, and the press ends
@@ -508,6 +840,31 @@ sinks as it is pressed, and gives a click and a tick. Cards open within reach: c
 use. Surge's button lights only when the meter is full.
 **Edge cases.** From behind, sliding between buttons, resting a finger on one, two hands at once.
 **Tests.** Pure geometry tests for each; one press gives one action.
+
+**Code notes** (read from the code, not built or run).
+- **Today.** The pause button is the only dash button: `PAUSE_BUTTON`, `pauseButtonFaceCentre()`,
+  `pauseButtonNormal()` and `pressDepthM` 0.008 in `cockpit/cabPauseButton.ts`, its pieces merged into the cab at
+  `pauseButtonPieces` in `CabShell.ts`, its pictogram in `cabLamps.ts`. Dye, Surge and Map buttons do not exist.
+  `OverlayCard.hitTest(ray)` gives `{ u, v, buttonIndex }`; `OVERLAY_CARD.cabDistance` is 1.56.
+- **Steps.** (1) New pure `input/poke.ts`: `createPokeState()` and `pokeStep(state, tipLocal, { halfW, halfH },
+  dt)` giving `{ phase, depthM, pressed, justPressed, justReleased }`, the tip in the button face's own space, +z
+  towards the player. A press starts only on a crossing from the front and belongs to the button it started on.
+  (2) New `cockpit/cabDashButtons.ts`, copied from `cabPauseButton.ts`: a `DASH_BUTTONS` table for pause, dye,
+  surge and map, pieces merged into the cab's mesh and pictograms into `CabLamps`, so no draw call is added.
+  Their places are *start values* and must pass a clearance test like the pause button's in
+  `tests/questPause.test.ts`: under 0.70 m reach, outside the brush column, clear of stick, lever and gauges.
+  (3) Cards: `OverlayCard.hitTestLocal(x, y)`; `main.ts` makes a ray along the card's normal from the fingertip and
+  sets the card's trigger level from `justPressed`, so `OverlayController` does not change. (4) Fingertip:
+  `HandState.indexTip` (D2); controller: grip pose plus `pokeControllerTipM` forward. (5)
+  `OVERLAY_CARD.reachDistance`: with hands in use the card sits there, scaled so it looks the same size.
+- **Values** (*start values*): `pokeNearM` 0.05, `pokeReleaseM` 0.012, `pokeRearmM` 0.03, `pokeControllerTipM` 0.08,
+  `cardReachM` 0.65.
+- **Sink and sound.** The caps are part of the cab's one mesh and do not move. Near and pressed are shown by the
+  button's lamp, through a new `CabLamps.setButtonState(id, near, pressed)` beside `setPauseState`. The tick is
+  `haptics.pulseUiTap()`. No click yet: E4 brings the sound. Both are less than the task's text asks; log it.
+- **Smaller version.** If no place for three more buttons passes the clearance test, only Pause is pressed on the
+  dash and D5's wrist panel carries Dye, Surge and Map. Log it.
+- **Keep.** Ray-and-trigger presses; `PAUSE_BUTTON` and its tests; the card's one-second arming.
 
 ### D4. Hold the stick — medium **[H]**
 **Files.** `cockpit/cabControls.ts`, new `input/grabStick.ts`, `input/router.ts`, `tests/questCabControls.test.ts`.
@@ -522,6 +879,24 @@ opens while holding lets go.
 file expects exactly two children and two disposals: update it, and keep its rule that resting controls stand more
 than 36° off the nose.
 
+**Code notes** (read from the code, not built or run).
+- **Today.** `CabControls` (`cockpit/cabControls.ts`) has two meshes, `stick` and `lever`; `stickGeometry()` and
+  `leverGeometry()` build the glove in through `gloveGeometry(at, inner)`. `TUNING` already has `stickGrabCm` 10,
+  `stickFullTiltCm` 6 and `stickDeadZoneCm` 1. `routed.grips` holds each controller's grip pose and nothing uses it.
+- **Steps.** (1) Take the glove out of both geometries; add two meshes, `cab-glove-drive` and `cab-glove-tool`,
+  to `CabControls.group`, and dispose of them. (2) A glove follows its hand's pose: `HandState` (D2), or the
+  controller's grip pose. With no pose it is hidden. (3) New pure `input/grabStick.ts`: `stepGrab(state, handPos,
+  gripClosed, stickPivot, dt)` giving `{ held, tiltX, tiltY }`, all in the cab's frame. (4) In the router a held
+  stick writes `drive.axes[2..3]` in place of the thumbstick, never added to it. A held lever drives the scrub
+  trigger. (5) Let go and centre on lost tracking, a card opening, or a recentre. (6) Haptic notch on grab, at
+  full tilt and on release: `gripNotchStrength`, `gripNotchMs` (*start values*).
+- **Tests that change.** `tests/questCabControls.test.ts`: the children become four and the disposals follow; its
+  "more than 36° off the nose" rule now covers the resting controls without gloves.
+- **Keep.** The thumbstick path, `holdUntilNeutral`, `CONTROLS`, and the shape of the `controlState` hook, which
+  `cabControlChecks` in `smoke.mjs` reads.
+- **Done when** `controls` and `budget` pass with 2 more calls and the unit tests show 1 cm gives nothing and 6 cm
+  gives full tilt.
+
 ### D5. Wrist panel, and a whole city by hand — medium **[H]**
 **Files.** new `panel/WristPanel.ts`, `input/router.ts`, `main.ts`.
 **Change.** On the steering hand, shown when the inside of the wrist faces the eyes for 0.3 s: Surge meter, zone
@@ -532,12 +907,43 @@ mapping: the held stick drives, pinch on the tool hand scrubs, a quick pinch nea
 **Tests.** The facing rule, with a gap between on and off so it cannot flicker. Browser, new `--only hands`: the
 emulator's hands play Toronto until the first zone seals.
 
+**Code notes** (read from the code, not built or run).
+- **Today.** No wrist panel. `DashPanel.ts` and `uiKit.ts` show how a small canvas panel is drawn and keyed.
+  `QuestInput` snap-turns from `tool.axes[2]`. `cab.assists.guidance` is non-null when a gap is offered.
+- **Steps.** (1) New `panel/WristPanel.ts`: one canvas texture, redrawn only when its key changes (the key holds
+  `vrTextKey()`). (2) A pure `wristFacing(state, angleDeg, dt)`: on after `wristShowSec` inside `palmToHeadDeg`,
+  off past `wristOffDeg`. (3) Its four buttons are pressed through D3's `pokeStep`. (4) In the router, hands now
+  fill the pads: D4's held stick drives; the tool hand's pinch holds scrub; a pinch under `quickPinchSec` with a
+  gap offered is floss; "twisted sideways" is a roll of the held hand past `stickTwistDeg`, written to
+  `tool.axes[2]`. (5) `smoke.mjs`: `handsRound` in `runDev` and in `runDistTest`; hooks `wristState` and
+  `handState` in `TEST_ONLY_NAMES`.
+- **Values** (*start values*): `wristShowSec` 0.3, `wristOffDeg` 60, `quickPinchSec` 0.25, `stickTwistDeg` 30.
+- **Tests that change.** `tests/questInputRouter.test.ts` "never populates drive/tool from hands": hands now do;
+  the transient-pointer part stays.
+- **If the emulator cannot move hands,** `handsRound` drives made-up joints through a `TEST_HOOKS` hook into the
+  router and still plays to the first seal. Log which way it ran.
+
 ### D6. Seat, height and standing — small **[H]**
 **Files.** `main.ts`, `rig.ts`, settings.
 **Change.** "Reset my seat" and the height slider in Comfort. Standing players get the same cockpit at their own eye
 height: the calibration already takes the eye from the first pose, so check 1.1 m, 1.6 m and 1.9 m and fix what
 breaks. The headset's own recentre (`reset` on the reference space) keeps the chosen height.
 **Tests.** Rig maths at each height; the leaning fade still right; a `reset` keeps the offset.
+
+**Code notes** (read from the code, not built or run).
+- **Today.** `comfortPrefs.seatHeightM` exists (0, within ±0.25 m), with `cycleSeatHeightM` and
+  `TUNING.seatHeightStepM` 0.05; its row says `wired: false`. There is no "Reset my seat" row. `cabRigPose` in
+  `rig.ts` already puts the eye on the seat whatever the head's height. `main.ts` takes `cab.calib` from the first
+  cab frame and sets `cab.needsCalib` in `onReferenceSpaceReset`; the leaning fade measures from `cab.calib`.
+- **Steps.** (1) `rig.ts`: a pure `seatCalibration(raw, seatHeightM)` that lowers `y` by the offset. (2) `main.ts`
+  keeps `cab.calibRaw` and derives `cab.calib` from it at the calibration site and when the setting changes.
+  (3) Leaning is measured from `calibRaw`, or the offset would eat the margin. (4) `SettingsRowCommand` gains
+  `'resetSeat'` and `OverlayControllerDeps` an optional `resetSeat()`, which does what `onReferenceSpaceReset`
+  does. (5) Set the `seatHeight` row `wired: true`; on the page it is a range input, −25 to 25 cm in steps of 5.
+- **Tests.** `tests/questRig.test.ts`: eye heights 1.1, 1.6 and 1.9 m, with and without an offset; a `reset` keeps
+  the offset. `tests/questComfortPrefs.test.ts`: `seatHeight` leaves `unwiredIds`.
+- **Keep.** `cabRigPose`, `PREVIEW_CALIB`, `LEAN_FADE_START_M` and `LEAN_FADE_FULL_M`. With offset 0 the picture is
+  today's.
 
 ---
 
@@ -567,6 +973,33 @@ next city gets its song. Headset off and on.
 a clean offline page; a flight with its song plays no synth tune, and pausing it for 10 s leaves song and picture in
 step; `dist-quest/` holds no audio; the VR worker never stores songs.
 
+**Code notes** (read from the code, not built or run).
+- **Today.** `SoundEngineOptions` has `disableRecordings` and no `recordings`. The three places are `buildGraph()`
+  (the `MusicTrackDeck`), `loadFinaleBuffer(file)` and `preloadOpeningMusic()`. `createQuestSoundEngine` in
+  `cabAudio.ts` passes `disableRecordings: true`. `vite.config.ts` reads `MOUTHLIFE_VR_PAGE` only for
+  `VITE_VR_PAGE`; `listMusicFiles()` lists the songs. `FinaleDirector` (`finale/finaleDirector.ts`) builds
+  `cityScore` and `endingScore` once, with no notion of a song. The flat game's pattern to copy is `playFinale`
+  and `launchPlayableStage` in `src/main.ts` and `finaleScore()` in `src/ui/CityFinaleOverlay.ts`.
+- **Steps.** (1) `SoundEngine.ts`: `recordings?: { baseUrl; files; isOnline?: () => boolean }`; one private
+  `musicBase` used in the three places; offline, no song is asked for and no failure is remembered. (2)
+  `vite.config.ts`: `import.meta.env.QUEST_STREAM_MUSIC`, empty unless `MOUTHLIFE_VR_PAGE` is `1`. Declare its
+  type in a new `src/quest/questEnv.d.ts`, not in the shared `src/virtual-modules.d.ts`. (3) New
+  `src/quest/streamMusic.ts`: `readStreamMusic(raw)` and `musicSource(recordings, online)`. (4) `cabAudio.ts`
+  passes them on. (5) `FinaleDirector.useSongs({ city, ending })` keeps only effects, ring chimes and what
+  `endingNotePlaysOverSong` allows. (6) New `finale/finaleSong.ts`: class `FinaleSong`, `decide(index)` once and
+  `sync({ part, partT, waiting, paused, away })` each frame. (7) `finaleSession.ts` prepares the track in
+  `begin()` (1500 ms, the flat game's wait) and stops it in `enterSanctuaryStage()` and `exit()`. (8)
+  `mountChoice` in `main.ts` preloads the city's track, and −1 when one city is left. (9) A read-only row
+  `musicSource` in the Sound group. (10) `pagesCheck.mjs`: a 200 from `/music/` online, none asked for offline,
+  none in the worker's store. (11) Two `SHARED_EDITS` rows: `SoundEngine.ts` with `assets/index-*.js`, and
+  `vite.config.ts` with nothing built.
+- **Tests that change.** Both `soundEngine` mocks in `tests/questFinaleVictory.test.ts` gain `hasFinaleTrack`,
+  `prepareFinaleTrack`, `playFinaleTrack`, `stopFinaleTrack`. `tests/questIsolation.test.ts` gains the two
+  `QUEST_STREAM_MUSIC` cases. The flat sound tests do not change.
+- **When the song is shorter than the flight** (30 s against `RIDE_END_SEC`): nothing loops and no second song
+  starts; the ring chimes and effects carry the rest. Log both lengths.
+- **Also changes.** `tests/questComfortPrefs.test.ts`: its exact lists of shown rows gain `musicSource`.
+
 ### E2. Sound from places — medium **[H]**
 **Shared files.** `SoundEngine.ts`: `getAudioContext()` and `getSfxBus()`, both null until the first gesture, and
 `playAt(dest: AudioNode, play: () => void)`.
@@ -581,10 +1014,43 @@ while suspended still lands in its place.
 **Tests.** Pool reuse; node counts after 1,000 sounds; positions after a turn; the suspended case; flat tests
 unchanged.
 
+**Code notes** (read from the code, not built or run).
+- **Today.** `run(fn)` in `SoundEngine.ts` is private and calls `fn(this.sfxOut, t)`; `ctx` and `sfxBus` are
+  private. `playGermApproach(pan)` makes its own stereo panner, and `tests/questSoundEngineDefaults.test.ts` pins
+  that. There is no "helper waking" sound: use `site:restored`. `district:sealed` carries no place: use the middle
+  of `cartridge.districts[i].bounds`. `cartridgeToCab(pose, p)` is in `rig.ts`.
+- **Steps.** (1) `SoundEngine.ts`: `getAudioContext()`, `getSfxBus()`, and `playAt(dest, play)`, which sets a
+  target, calls `play()` at once, and clears it in a `finally`. (2) `run()` reads the target once on entry and
+  keeps it; a placed effect plays into a copy of the voice output with that `dest`, no pan of its own, and two
+  new trim gains for reverb and delay. Make every new node after `masterGain`: tests take `gains[0]` as the
+  master. Do not edit `SynthVoices.ts`. (3) New `src/quest/placedSound.ts`: class `PlacedSoundPool` with
+  `setListener(pos, forward, up)`, `place(pos, loudness01, play)`, `releaseAll()`, `stats()`; 8 panners made once,
+  the nearest 4 HRTF. (4) `cabAudio.ts`: `setPlacement(pool | null)`; every new `CabSound` member is optional,
+  because the test's recording mock lists them. `GermApproachCue` in `germApproach.ts` gains `pos`. (5) `main.ts`
+  sets the listener from the head each frame and calls `releaseAll()` on pause.
+- **Values** (*start values*): panner `refDistance` 1, `maxDistance` 60, `rolloffFactor` 1; placed reverb 0.35,
+  delay 0.2.
+- **Keep.** Without `playAt`, `run` is today's. The brush and the music are never placed.
+- **Order of nodes.** Every new gain node is made at the end of `buildGraph` or later:
+  `tests/questSoundEngineDefaults.test.ts` takes `gains[0]` as the master and `gains[1]` as the music bus.
+
 ### E3. Mono and mix — small
 **Shared files.** `SoundEngine.ts`: `setMono(on)`, off by default.
 **Change.** One switch that folds everything to both ears equally, and a pass over levels so captioned events are heard
 over the songs. **Tests.** Both channels equal with mono on; the flat mix unchanged.
+
+**Code notes** (read from the code, not built or run).
+- **Today.** No `setMono`. `comfortPrefs.mono` exists and its row ('Mono Audio', already in the catalogue) says
+  `wired: false`. The output chain in `buildGraph` ends `comp → ctx.destination`. `setVoiceDucked(b)` exists.
+- **Steps.** (1) `SoundEngine.ts`: `setMono(on)` and `getDebugInfo().mono`; one gain node between `comp` and the
+  destination, with `channelCount` 1 and `channelCountMode` `'explicit'` when on; a call before the graph exists
+  is remembered. (2) Set the row `wired: true`; `applyComfortPrefs` in `main.ts` calls `setMono`. (3) Mix: when a
+  captioned event sounds (C6's `onCue`), `CabAudioController` ducks the music with `setVoiceDucked` for
+  `captionDuckSec` 1.2 (*start value*). `TRACK_SCALE`, `MUSIC_SCALE` and `SFX_SCALE` do not change.
+- **Tests that change.** `tests/questComfortPrefs.test.ts`: `mono` leaves `unwiredIds`. New: the fake context shows
+  the channel settings flip.
+- **Order of nodes.** `tests/questSoundEngineDefaults.test.ts` takes `gains[0]` as the master and `gains[1]` as the
+  music bus. Make the mono node as the last thing in `buildGraph`, then move `comp`'s connection through it.
 
 ### E4. Cockpit sound — small **[H]**
 **Shared files.** `SoundEngine.ts`: an optional `bite?: number` for `updateScrub`, so there is one brushing sound and
@@ -592,6 +1058,18 @@ not two.
 **Change.** An engine hum that follows speed, brushing pitch that follows how much is coming off, a soft tick on
 buttons. Made in code on E2's context and bus, quiet, off with effects volume.
 **Tests.** Nothing plays while paused; no node leaks over ten minutes of emulated play.
+
+**Code notes** (read from the code, not built or run).
+- **Today.** `ScrubState` has no `bite`; `ScrubFeel.bite` (0 to 1) is in `scrubFeel.ts`. `cab.lastSpeedMps` is in
+  `main.ts`. The only button cue is `haptics.pulseUiTap()`.
+- **Steps.** (1) `SoundEngine.ts`: `ScrubState.bite?`, which raises the brush filter by up to 300 Hz; no second
+  brush sound. (2) `CabAudioStepInput.bite?`, passed on from `main.ts`. (3) New `src/quest/cockpitSound.ts`: class
+  `CockpitSound` on E2's `getAudioContext()` and `getSfxBus()`, with `setSpeed(mps)`, `tick()`, `setLive(on)`,
+  `dispose()`. It makes its nodes once (a hum voice and a tick voice) and none per tick. (4) `setLive` follows
+  `cabAudio.setLive`; `tick()` sits beside `haptics.pulseUiTap()`.
+- **Values** (*start values*): hum 55 Hz, up 40 Hz at full speed, gain 0.012 to 0.03; tick 1800 Hz, 25 ms, gain
+  0.05; `brushBiteDepth` 1.0.
+- **Tests.** The node count is the same after 1,000 ticks; nothing plays while paused or with effects at 0.
 
 ---
 
@@ -608,6 +1086,23 @@ The point of the game. Buttons always keep working, for everyone, with the same 
 **Tests.** Without the field, recorded runs of every city give the same state and score as before. With 2.0 and
 HYDRA-1 parked: the moving rate, and no sore gums in New Orleans.
 
+**Code notes** (read from the code, not built or run).
+- **Today.** `SessionInputCommand` in `WorldSession.ts` has seven fields. The line to change is `const isMoving =
+  this.probeSpeed >= PROBE_SWEEP_SPEED_THRESHOLD` (1.5). `CabAssists.replace()` in `cabAssists.ts` copies only the
+  fields it knows into its `out` object, so a new field is lost on glide, ready-floss and unwedge steps unless it is
+  added there.
+- **Steps.** (1) Add the field and the `Math.max` as the card says. (2) `cabAssists.ts`: `brushSpeed: 0` in `out`, and
+  `replace` copies `cmd.brushSpeed ?? 0`. (3) `cabAudio.ts`: `CabAudioStepInput.brushSpeed?`; `afterStep` gives
+  `updateScrub` the larger speed. (4) `main.ts`: `brushSpeed` in `audioStepScratch`, set beside `dt`. (5) One
+  `SHARED_EDITS` row in `webParity.mjs` for `WorldSession.ts` with `assets/index-*.js` (E1 shows the shape); add
+  `sw.js` to its list only if the parity check names it.
+- **Tests.** New `tests/worldSessionBrushSpeed.test.ts`: `runCompletionBot` over all six stages gives the same steps,
+  care bonus, warnings and gum total with `brushSpeed: 0` as without the field; parked with 2.0, the moving rate
+  (`BRUSH_MOVING_RATE` over `BRUSH_STATIONARY_RATE`) and no `gum:tender` in `world_2`. One case in
+  `tests/questCabAssists.test.ts`: the field survives `replace`.
+- **Keep.** `tests/completionBot.test.ts` and `tests/fixtures/controlBindings.json` pass with no edit. `native-apple/`
+  is not touched: its Swift twin has no such field, and no test compares the two.
+
 ### F2. Brush strokes — large **[H]**
 **Files.** new `input/gestures.ts`, `input/QuestInput.ts`, `cockpit/CabShell.ts` (`setBoom`), `haptics.ts`.
 **Change.** With the trigger, or a pinch, held, the tool hand's motion relative to the cab drives the bristles. A
@@ -620,6 +1115,28 @@ stroke.
 turning is not a stroke. Holding still behaves as today.
 **Tests.** Made-up traces: steady, shaky, slow, circular, still, dropped tracking; the same result at 72 and 90 Hz.
 
+**Code notes** (read from the code, not built or run).
+- **Today.** No `input/gestures.ts`. `InputRouter` gives `grips.tool` and `grips.drive` (`GripPose`, with `refMatrix`
+  in the reference space's metres). `CabShell.setBoom(collar)` exists and is called from `seatCab` in `main.ts`;
+  `tests/questCabShell.test.ts` fails if it calls `Vector3.clone`. `QuestInput.command(dt)` builds the command. Every
+  number on the card is already in `TUNING`. This card and F3 to F5 also edit `main.ts`: the wiring is there.
+- **Steps.** (1) New `input/gestures.ts`: `HAND_MEMORY_SEC = 1` (rule 6); `interface GestureHand { present, closed, x,
+  y, z, tiltDeg }` in the cab's frame, metres; `writeGestureHand(out, refMatrix, closed, calib)`, take the
+  calibration's position away, then turn by minus `calib.yaw` about y (`rig.ts` has only the other direction); class `HandTrail`, a ring of 128 over arrays made once, the only place positions are kept,
+  dropping anything older than `HAND_MEMORY_SEC` on every push; class `StrokeBrush` with `step(dt, nowSec, tool, held,
+  blocked)`, `brushSpeed`, `takeStroke()`, `sway`, `reset()`; class `HandGestures` holding `brush` and a private list
+  of parts that `reset()` walks. F3 and F4 add their part to that list. (2) Stroke rules as the card says, all in
+  time, none in frames. `blocked` is: a card open, the view switching, a zip under way, or leaning past
+  `LEAN_FADE_START_M`. (3) `QuestInput.ts`: `InputSample.brushSpeed?`; `command()` sets `cmd.brushSpeed` only above 0,
+  so today's `toMatchObject` tests hold. (4) `haptics.ts`: `pulseStroke()`. (5) `CabShell.setBoom(collar, sway?)`
+  adds the sway with a scratch vector. The sway moves the boom and collar only. (6) `main.ts`: one `HandGestures`;
+  each frame fill the tool hand from `routed.grips.tool`, step, pass `brushSpeed` into `clock.sample`; `reset()` on
+  pause, city mount and view change.
+- **Tests.** New `tests/questGestures.test.ts`: the six traces at 72 and 90 Hz give the same stroke count; a trail
+  never holds a sample older than 1 s.
+- **Needs.** D5 made a hand's pinch hold the tool pad's trigger, so `held` is the same for hands and controllers. If
+  D2 gave hands no 4×4 matrix, `writeGestureHand` takes D2's wrist pose instead.
+
 ### F3. Pull the floss — medium **[H]**
 **Files.** `input/gestures.ts`, `input/QuestInput.ts`, `cockpit/reticle.ts`.
 **Change.** Near a gap the reticle offers it. Close both hands within 20 cm of each other, then pull them 25 cm apart
@@ -630,11 +1147,42 @@ closes within 20 cm of it while a gap is offered.
 **Tests.** Each gap in each level still needs it (extend `questCrossingBot`); slow pulls, crossed hands and lost hands
 do nothing.
 
+**Code notes** (read from the code, not built or run).
+- **Today.** `QuestInput` sets `pending.floss` only from buttons and latches `flossAim` and `flossDest`.
+  `CabAssists.guidance` is a `ZipGuidance` whose `kind` is `'ready'`, `'glide'`, `'recharge'` or `'approach'`.
+  `flossStepCommand` in `reticle.ts` spreads the command, so new fields pass through.
+- **Steps.** (1) `reticle.ts`: `flossOffered(reticle, guidance)`, true when the reticle is shown or the kind is
+  `'ready'` or `'glide'`. (2) `QuestInput.ts`: `beginFlossGesture()` copies the aim and destination,
+  `fireFlossGesture()` sets `pending.floss` with that latch, `cancelFlossGesture()`. (3) `gestures.ts`: class
+  `FlossPull`, `step(dt, nowSec, drive, tool, offered, stickHolder)` giving `{ event: 'none' | 'began' | 'fired' |
+  'cancelled', progress, letGoOfStick }`. Crossed hands: the line between the hands at the end must point the same
+  way as at the start, or it cancels. (4) Rule 6 and the 1.2 s window: `FlossPull`
+  keeps no positions of its own. From the start it keeps only the time, the distance between the hands and the
+  direction between them, and compares them with the hands as they are now. (5) With controllers,
+  "closed" is the squeeze. The left squeeze is also Full speed: from `began` until the pull ends, `main.ts` holds
+  Full speed off. (6) New `cockpit/flossStrand.ts`: class `FlossStrand` with `show(a, b, stretch)`, `snap()`,
+  `hide()`; at most 2 calls and 1,000 triangles, on `cabFrame`. (7) `letGoOfStick` calls D4's release.
+- **Tests.** `FlossPull` alone: a fast pull fires; slow, crossed, lost and not offered do nothing.
+  `tests/questCrossingBot.test.ts`: a second run where the press comes from `FlossPull` on every gap in all five
+  cities, with `fireFlossRequested` the only command field that differs.
+- **Keep.** `tests/questReticle.test.ts` "A latches the aim and destination…" and the A button.
+
 ### F4. Pour the rinse — medium **[H]**
 **Files.** `input/gestures.ts`, `input/QuestInput.ts`, `stage/bursts.ts`.
 **Change.** With the meter full, both hands within 25 cm and tipped past 60° for 0.4 s fire the Surge (*start values*).
 One-handed: tip the one hand. Dash, wrist and B keep working. A wave rolls past both sides and ends in a calm moment.
 **Tests.** An empty meter does nothing; brushing and holding the stick never pour.
+
+**Code notes** (read from the code, not built or run).
+- **Today.** Surge comes only from `pending.surge` (B). The simulation fires it only at `SURGE_MAX`. `wireBursts` in
+  `stage/bursts.ts` makes one burst on `rinse:surged`.
+- **Steps.** (1) `QuestInput.ts`: `pressSurge()` sets `pending.surge`. (2) `gestures.ts`: class `PourTilt`,
+  `step(dt, a, b, meterFull, oneHanded, blocked)` returning true once; it must see a level pose before it can fire
+  again. "Tipped" is `GestureHand.tiltDeg`, the hand's up axis from vertical. `blocked` is: scrub held, stick held,
+  or a card open. (3) `bursts.ts`: on `rinse:surged`, two more `fx.spawnBurst` calls to the left and right of the
+  probe's heading, and one slow, long one (speed 0.8, life 1.6, *start values*) as the calm end. This is for every
+  Surge, whatever fired it. (4) `main.ts` steps it with `session.surgeMeter >= SURGE_MAX`.
+- **Tests.** The card's three, plus: one pour gives `fireRinseRequested` once; the particle pool does not grow.
 
 ### F5. Feel pass — medium **[H]**
 **Files.** `scrubFeel.ts`, `haptics.ts`, `panel/panelModel.ts`, `stage/bursts.ts`. Not the mounds: that is G2.
@@ -642,6 +1190,24 @@ One-handed: tip the one hand. Dash, wrist and B keep working. A wave rolls past 
 reach. Foam bubbles rise with each stroke, from existing pools. The last bit of a zone is easy to find: below 5% left,
 the remaining patches glint softly in turn.
 **Tests.** Pools never grow; `citybudget` with everything on.
+
+**Code notes** (read from the code, not built or run).
+- **Today.** `scrubFleckBurst` writes into the `particles` pool of `EntityBatchRenderer` and adds no draw call.
+  `panelModel(session, mode, t)` gives `segments` and `goal`, no percentage. `DashPanel.paint` redraws on its key,
+  and a test fails on text that does not go through `vrT`. `DirtyPatchCache` in `guide.ts` keeps 16×8 dirty bins
+  per zone, refreshed ten times a second. `SoundEngine.playGlassHarpNote(step)` exists; `CabSound` does not offer it.
+  This card also edits `guide.ts`, `cabAudio.ts`, `panel/DashPanel.ts` and `main.ts`.
+- **A "patch"** is one bin of `DirtyPatchCache`. **"Below 5% left"** is the zone's bar at 95% or more of the way to
+  its seal, until it seals: a zone seals at 90% clean, so 5% of its plaque can never be left.
+- **Steps.** (1) `panelModel.ts`: optional `zoneClean: { pct }` from `getDistrictCleanRatio` of the zone HYDRA-1 is
+  in. (2) `DashPanel.ts`: one line, `vrT('{0}% clean', pct)`, at 46 px or more, with `pct` in the key. (3)
+  `bursts.ts`: `foamStrokeBurst` (2 or 3 pale slots that rise) and `patchGlintBurst`. (4) `scrubFeel.ts`:
+  `LAST_BIT_FRACTION` 0.05, `LAST_BIT_GLINT_INTERVAL_SEC` 0.5, and a pure class `LastBitGlints` whose `step` names
+  the next patch at most once every 0.5 s. (5) `guide.ts`: `DirtyPatchCache.drainFinished(districtIdx, out, max)`
+  and `dirtyBins(districtIdx, out, max)`. (6) `haptics.ts`: `pulsePatch()`. `cabAudio.ts`: an optional
+  `playGlassHarpNote?` on `CabSound` and `CabAudioController.playPatchDone()`. (7) `main.ts`: at the ten-a-second
+  tick, drain and fire sound, tick and glint; on F2's `takeStroke()`, foam, at most 6 a second.
+- **Keep.** `mounds.ts` and the mound pops (G2), the thresholds in `tests/questScrubFeel.test.ts`.
 
 ### F6. VR clock for Pulp Rescue — small
 **Why.** In the automated run at the default speed it was won at 86.5 of 90 seconds.
@@ -652,6 +1218,25 @@ the constant, in `getRemainingRescueSec` and the time-out check.
 values*). The shared files in `src/worlds/` stay as they are. The dash's gauge divides by the session's own duration.
 **Tests.** The flat clock and scores unchanged; the VR clock, its 20 s warning and its scoring. The time-out test stops
 looking after 100 s: let it run to 130.
+
+**Code notes** (read from the code, not built or run).
+- **Today.** `getRemainingRescueSec()` and the time-out in `evaluateMissionCompletion` use
+  `PULP_RESCUE_DURATION_SEC` (90). `gaugeModel` in `panelModel.ts` divides by the same constant. `QuestStage.mount`
+  passes the level's own object to `build` and to `closeUp.mount`. `TUNING.rescueDurationSec` (120) and
+  `vrParTimeScale` (1.15) exist.
+- **Steps.** (1) `types.ts`: the optional field. (2) `WorldSession.ts`: a getter `rescueDurationSec` (the level's, or
+  the constant), used in both places. (3) `QuestStage.ts`: export `vrCartridge(c)`, a copy with the two values read
+  from `TUNING` at mount; `mount` passes the copy to `build` and `closeUp.mount`. I2 builds on this name. (4)
+  `gaugeModel` divides by `session.rescueDurationSec`. (5) Two `SHARED_EDITS` rows: `WorldSession.ts` (already
+  there after F1) and `src/engine/types.ts` with nothing built.
+- **Tests.** New `tests/questRescueClock.test.ts`: the flat session ends at 90 s with par 90; a `vrCartridge` one ends
+  at 120 s, par 103.5, urgent from 100 s; `PLAYABLE_CARTRIDGES.pulp_rescue` has no new field. A VR gauge case in
+  `tests/questDash.test.ts`: 1 at the start, 0.5 at 60 s. `tests/questRun.test.ts`: the guard becomes `60 * 130`.
+- **Keep.** `src/worlds/`, the flat 90 s, `tests/questCityRoutes.test.ts`, `tests/completionBot.test.ts`, the Swift
+  code.
+- **Copy without reading.** `vrCartridge` copies by property descriptors (`Object.defineProperties({},
+  Object.getOwnPropertyDescriptors(c))`), not by spread: 'a city that fails to build…' in `tests/questStage.test.ts`
+  uses a level whose `hostId` getter throws, and expects the throw only after the first parts are built.
 
 ---
 
@@ -695,11 +1280,64 @@ for two users; a cancelled ending leaves the street's picture open; memory retur
 and return. `--only citybudget`, `cab`, `haze` and `life`. Pictures of all five cities and Pulp Rescue facing north and
 north-east, looked at.
 
+**Code notes** (read from the code, not built or run).
+- **Today.** `docs/vr-patches/G1-street-buildings.patch` adds one new file, `stage/cabCity.ts`, and touches nothing
+  else. Every model it names is in the five `.mlk` files. `finale/rideKit.ts` has `loadRideKit` and no counting of
+  users; `RideWorld` makes and frees its own picture texture; `finaleSession.ts` closes the picture in two places.
+  `CabSkyline` cannot hide only its batch. `buildHorizonHaze` and `beaconAnchors` take a whole `CabSkyline`.
+  `smoke.mjs` already has old groups named g1 to g4: new groups in this sprint are `vg1` (here) and `vg5` (G5).
+- **Steps.** (1) `rideKit.ts`: `acquireRideKit(city, load = loadRideKit)` and `releaseRideKit(city)`: a counted
+  store, one shared promise while loading, one shared texture; the texture and the bitmap are freed only at zero
+  users. (2) `RideWorld` takes the shared texture and no longer frees it; `finaleSession` releases where it closed
+  the picture. (3) Bring `stage/cabCity.ts` in from the patch; name its mesh `cab-skyline-city`, so the checks that
+  filter on `cab-skyline` still find it. (4) Windows: each building gets `(step, district)` by `setColorAt`, step
+  being `floor(i * 4 / n)` over its district's buildings from left to right; the dial uniform is filled from
+  `cabSkyline.lights` whose `step` is 0 or more. (5) The mesh is made with `sortObjects` and
+  `perObjectFrustumCulled` off, and `CabCity.setCulling(on)` is called from `attachCity`. (6)
+  `CabSkyline.setDrawn(on)` hides only the batch. (7) `buildHorizonHaze` and `beaconAnchors` take `{ footFaces }` and
+  `{ roofs }`, which `CabCity` also offers. (8) `buildSearchlights` and `buildSkyGlow` each gain an optional z shift that is 0 unless given; with a city
+  attached, beam feet stand at `rearZ - 1` and the glow at `rearZ - 8` (*start values*). (9) `QuestStage.attachCity(kit, release)`, called from `startPrewarm` in `main.ts`
+  after the props. A failed load, the museum or a test city warns once and keeps the drawn blocks. (10) Hook
+  `cabCity`, group `vg1`, and both in `TEST_ONLY_NAMES`; `'quest-cab-city'` in `G2_PROGRAM_MATERIALS`.
+- **Values.** Every vertex at z under −2.5; x moved by `(worldWidth − 64) / 2`. The CN Tower's top must be within 20°
+  of north from (32, 16): the patch's x 14 gives about 23°, so start near x 22 and let the new test decide.
+- **Tests that change.** `tests/questSkyLife.test.ts` "stand behind every block…" uses the new rear z in a city;
+  the `rideKit` mock in `tests/questFinaleVictory.test.ts` gains the two functions; `tests/questStage.test.ts`
+  still finds every geometry, material and texture freed on a city change. `hazeChecks` and `seenLightPixels` in
+  `smoke.mjs` read places behind the old blocks: move their probes.
+- **Where it hangs.** The city mesh is a child of `cabSkyline.group`, with a bounding sphere around all its
+  buildings, so `setCabView`, `hideLayer('cabSkyline')` and `setCulling` treat it like every other mesh there
+  (`tests/questCulling.test.ts` expects every mesh in the group to follow `setCulling`). With a
+  city attached, the `cabSkylineBlocks` hook reports the buildings' bounds. `tests/questSkyGlow.test.ts` and the
+  plain case of `tests/questSkyLife.test.ts` pass unchanged, because the shifts default to 0.
+- **Dials.** The patch's `uDial[6]` becomes `uDial[24]`, read at `district * 4 + step` from the instance colour
+  (r is the step, g the district).
+- **Rebuilt on attach.** `skyGlow` and `searchlights` are built at mount with no shift. `attachCity` replaces them
+  (and `haze` and `beacons`) and disposes the old ones, so all four become writable on `MountedCity`.
+
 ### G2. Plaque that gives way — medium **[H]**
 **Files.** `stage/mounds.ts`, `stage/streetShader.ts`, `scrubFeel.ts`.
 **Change.** Plaque thins, cracks and lifts in step with strokes, and clean enamel shines wet for a moment. Same pools
 (`MOUND_CAP`), same draw calls, no extra texture reads beyond A0's.
 **Tests.** `tests/questStreet.test.ts`; pools never grow; before and after pictures of the same spot in two cities.
+
+**Code notes** (read from the code, not built or run).
+- **Today.** `ENAMEL_STREET_PATCHES` in `stage/streetShader.ts` reads A0's film once (`qfUv`, `qfHeight`, `qfOn`).
+  `tests/questStreet.test.ts` counts that read as exactly 1, needs every block after the first two to sit inside
+  `if (qsNear > 0.0)` or `if (qsGround > 0.0)`, and depends on the order of the list. `StageFrame.bite` already
+  reaches `QuestStage.update`. `MOUND_CAP` is 256.
+- **Steps.** (1) No new entry in `ENAMEL_STREET_PATCHES` and no new anchor: add lines inside three blocks that are
+  there, each inside its `qsNear` or `qsGround` gate. Thin and crack go in 'grain', which runs just before
+  `baseColor` is mixed; lift goes in 'fine normal', where the film is read; wet shine goes in 'film and enamel
+  specular'. `qfHeight` is already in scope in all three. (2) Two new uniforms in `StreetUniforms` and `applyStreetPatch`: `uQuestGive` (bite, crack strength, lift
+  on or off, `giveWetSec`) and `uQuestGiveTune` (`giveThin`, `giveCrackLo`, `giveCrackHi`, `giveLiftM`), so `?tune=`
+  reaches all five. (3) Thin: plaque fades by `giveThin` times the bite near the cab's seat, which is `uQuestLamp.xy`. Crack:
+  darker where `qfHeight` is between `giveCrackLo` and `giveCrackHi`. Lift: the normal tilts within `giveLiftM` of the same place.
+  Wet: more shine where a `uFoam` sample is younger than `giveWetSec`. (4) `QuestStage.update` sets it from
+  `frame.bite`; under Reduce Motion the lift is 0. (5) Mounds shrink through the scale they already write.
+- **Values** (*start values*, `tuning.ts`): `giveThin` 0.35, `giveCrackLo` 0.15, `giveCrackHi` 0.5, `giveLiftM` 1.2,
+  `giveWetSec` 1.0.
+- **Keep.** One film read, 60 triangles a mound, one mound draw, the shared enamel file, the table's look.
 
 ### G3. Contact and light — medium **[H]**
 **Files.** `stage/mouthModels.ts`, `stage/gumShader.ts`, `stage/skyLook.ts`, `stage/cabSky.ts`, `stage/streetProps.ts`.
@@ -712,6 +1350,23 @@ VR-only table by city in `skyLook.ts`, passed to `cabSky.ts`, whose `skyStops` k
 no city today. Nothing in `src/worlds/` changes.
 **Tests.** Programs and draw calls unchanged; a picture of each city; dash, reticle and needle stay readable in each.
 
+**Code notes** (read from the code, not built or run).
+- **Today.** The foot darkening is not in `streetProps.ts`: it is `footShade`, `FOOT_M` 0.3 and `FOOT_SHADE` 0.68 in
+  `stage/propShapes.ts`. `plainGeometry` in `stage/mouthModels.ts` has position and normal only. `stage/skyLook.ts`
+  has `skyStops(hex)`, `horizonGlow`, `skyColourAt`, and knows no city. The gum bed's shading comes from the shared
+  `CartridgeMeshBuilder`, which no VR task edits.
+- **Steps.** (1) `skyLook.ts`: `CITY_SKY_TIME`, keyed by `hostId`, each `{ horizonWarm, zenithHex, sunHex }`, and
+  `skyTimeFor(hostId)`. (2) `skyStops`, `horizonGlow` and `skyColourAt` take an optional second input, the time;
+  without it they are today's. (3) `cabSky.setMuseumGallery(on, hex, time?)`, with `main.ts` passing the city's time,
+  and `buildHorizonHaze` the same, so haze and sky agree. (4) `propShapes.ts`: change the one foot layer in place.
+  (5) `mouthModels.ts`: `plainGeometry` gains a `color` attribute, darkest at a tooth's base and sides;
+  `ARCH_VERT` multiplies it in. Tooth-to-gum darkening is on the arch only.
+- **Values** (*start values*): `contactFloor` 0.62, `betweenTeethFloor` 0.75. Every zenith stays under lightness 0.1.
+- **Tests that change.** `tests/questSky.test.ts` and `tests/questHaze.test.ts` pass the time. The sky hook in
+  `main.ts` and `SKY_MID_HUE` in `smoke.mjs` compare against the same function: pass the time there too.
+- **Pinned.** The middle of every city's sky stays between hue 182 and 202 (`MID_HUE`, and `SKY_MID_HUE` in
+  `smoke.mjs`): the times of day change the horizon and the sun's colour, not the middle.
+
 ### G4. Germs with character — medium **[H]**
 **Files.** new `stage/germLook.ts`, `stage/QuestStage.ts`. Not `EntityBatchRenderer.ts`, which already wobbles and
 squashes them.
@@ -722,12 +1377,44 @@ stretch and a ring of bubbles from the existing pools, when a site turns `restor
 **Edge cases.** Still under Reduce Motion. Blinks are not flashes. Nobody looks frightening.
 **Tests.** At most 2 more calls; no memory per frame; the shared file unchanged; warm-up covers the new programs.
 
+**Code notes** (read from the code, not built or run).
+- **Today.** Germs are `mutansInst` in the shared `EntityBatchRenderer.ts` (16 at most), set each frame from
+  `session.mutans`. `CabCloseUp` in `stage/closeUp.ts` already patches that mesh's shaders for the near fade, so it
+  has its own program. In `smoke.mjs`, `g4` is an old sound round, not this task.
+- **Steps.** (1) New `stage/germLook.ts`: pure `eyeState(germ, nowSec, eyeXZ, reducedMotion, out)` and
+  `blinkingId(nowSec, ids)`; `buildGermEyes(max = 16)`, one instanced mesh of two discs with material
+  `quest-germ-eyes` and an `aEye` attribute (blink, squeeze, widen), never culled, with the same near fade. (2)
+  `QuestStage` owns it and, after `entities.update`, copies the germs' matrices and writes `aEye`, allocating
+  nothing. (3) The rim is a patch on `mutansInst`'s fragment source (`LIT_PROP_FRAG`), just before its
+  `gl_FragColor = vec4(col, uOpacity);` line and using the `NdotV` already there, beside the near-fade patch: no
+  new program. (4) On `site:restored`: a ring of bubbles by `spawnBurst`, and a
+  0.9 s stretch written by `QuestStage` to that helper's matrix after `entities.update`. (5)
+  `'quest-germ-eyes'` in `G2_PROGRAM_MATERIALS`; any hook in `TEST_ONLY_NAMES`.
+- **Values** (*start values*): blink every 3.2 s, 0.14 s long; widen 1.25 for 0.25 s before a hop; rim 0.35.
+- **Keep.** `EntityBatchRenderer.ts` unchanged; at most 2 more calls and 1 more program.
+- **Near fade.** The eyes fade with their germ, as one whole: `cabStreetChecks` in `smoke.mjs` puts a germ at 0.5 m
+  and expects no pixel of it.
+
 ### G5. Four moments — medium **[H]**
 **Files.** `stage/bursts.ts`, `stage/QuestStage.ts`, `cabAudio.ts`.
 **Change.** Zone sealed (light runs block by block for 2 s), city won (a still breath before take-off), Surge (a wave
 with a foam edge), Dye Scan (a sheet of light that leaves colour behind). Each has one sound cue, one haptic pattern
 and a calm version.
 **Tests.** Budget during each; no region flashes over 3 times a second, measured from frames.
+
+**Code notes** (read from the code, not built or run).
+- **Today.** `wireBursts` in `stage/bursts.ts` handles `district:sealed`, `rinse:surged` and `disclose:pulsed`.
+  `CabAudioController` forwards those and `mission:complete`. `QuestHaptics` has `pulseZoneSeal`, `pulseVictory`,
+  `pulseRinse` and no pulse for the Dye Scan.
+- **Steps.** (1) `bursts.ts`: a pure `momentLook(kind, ageSec, reducedMotion)` for the four moments, with the calm
+  form. (2) Zone sealed: light runs along G1's buildings from left to right over 2.0 s, through the step and
+  district each building carries. (3) City won: 0.8 s of stillness before `finaleSession.begin` in the
+  `mission:complete` handler in `main.ts`. (4) Surge: a foam edge on the rinse wave, as lines inside the 'light pool' block of
+  `ENAMEL_STREET_PATCHES`, after `baseColor` is mixed; no new entry (G2's rules). (5) Dye Scan: the tint fades out over time, not at once. (6) `CabSound`
+  gains an optional `playMomentCue?(kind)`; `QuestHaptics` gains `pulseDyeScan()` and calm patterns. (7) Group
+  `vg5`: brightness in an 8 × 8 grid over the frames of each moment; no cell may change direction more than 3 times
+  a second.
+- **Keep.** Today's bursts, the haptics queue of 12, sound only while live.
 
 ### G6. First view of each city — medium
 **Files.** `stage/propPlacement.ts`, new `stage/startViews.ts` (VR start headings), `main.ts`.
@@ -736,10 +1423,33 @@ the starting heading for it; the simulation's start place does not move. Save on
 `docs/vr-captures/` for the owner, under 400 KB each.
 **Tests.** Browser rounds that assume Toronto's heading 0 place the cab themselves.
 
+**Code notes** (read from the code, not built or run).
+- **Today.** `main.ts` sets `cab.heading = session.probeFacingRad` at mount. Only three levels set
+  `probeSpawnFacingRad` (`world_2` π, `world_3` −π/2, `world_5` π); the others face 0. `LANDMARKS` is in
+  `stage/propPlacement.ts`. There is no `docs/vr-captures/` folder.
+- **Steps.** (1) New `stage/startViews.ts`: `START_HEADINGS` by level id, and `startHeadingFor(cartridge)`, which
+  falls back to the level's own facing. (2) `main.ts` uses it for `cab.heading` only; the simulation's facing stays.
+  (3) Move `LANDMARKS` entries only as far as `landmarkProblems` allows. (4) A Vitest: landmark and first route leg
+  within 60° of the start heading in every city. (5) One picture per city in `docs/vr-captures/`, 400 KB at most,
+  with a size test. (6) Browser rounds that assume Toronto faces 0 place the cab themselves.
+- **Keep.** The start place, the routes, `tests/questProps.test.ts` "every city with art has its landmark placed by
+  the rules".
+
 ### G7. Quality for stronger machines — small
 **Files.** `xrGraphics.ts`, `main.ts`, settings.
 **Change.** Standard on any Quest. High is chosen by itself only when the device is clearly a PC, and the player can
 always change it. Never guess High when unsure. **Tests.** The choice rules; Standard unchanged.
+
+**Code notes** (read from the code, not built or run).
+- **Today.** `xrGraphics.ts`: `FRAMEBUFFER_SCALES` is `[1, 0.9]`. `comfortPrefs.ts`: `QualityPref`, default
+  `'standard'`. `TUNING.highScale` is 1.2. C4 wires the quality row.
+- **Steps.** (1) `xrGraphics.ts`: `autoQuality({ userAgent, platform, maxTouchPoints })`, `'high'` only for a
+  Windows or Linux desktop browser with no Android, Oculus, Quest or Pico in its name and no touch points; a Mac,
+  an empty or an unknown one is `'standard'`. (2) `comfortPrefs.ts`: `hasStoredComfortPrefs(base)`. (3) `main.ts`:
+  at start, only when nothing is stored, use `autoQuality`; never store it unasked. (4) The scale's type allows
+  `highScale`.
+- **Tests.** A table in Vitest: a Quest browser, a Windows desktop, Linux, a Mac, Android, empty.
+  `tests/questXrGraphics.test.ts` "defaults to full scale and high foveation" stays as it is.
 
 ---
 
@@ -750,6 +1460,24 @@ always change it. Never guess High when unsure. **Tests.** The choice rules; Sta
 **Change.** Generalise what `FinaleSession` does with the rig (borrow, anchor, recentre, veil, give back) so Home and
 the prologue reuse it. Flights keep their behaviour. Only one place holds the rig at a time.
 **Tests.** Borrow and give back in every order, including leaving VR half way.
+
+**Code notes** (read from the code, not built or run).
+- **Today.** `FinaleSession` keeps the rig work in private state (`rigMoved`, `savedRig…`, `savedRoomVis`,
+  `savedCabVis`, `savedFar`) and the private `moveRigToFinale()` and `restoreRigToGameplay()`; `withGameplayRig(fn)`
+  and `recenter(viewer)` are public. `tests/questFinaleVictory.test.ts` builds `new FinaleSession({...})` with exactly
+  today's `FinaleSessionDeps` and checks `comfortOverlay.parent` at each stage, and `veilMesh.renderOrder` 1005.
+- **Steps.** (1) New `places/PlaceSession.ts`: a class made from `{ gameplayScene, rig, room, cabFrame,
+  comfortOverlay, xrCamera }`, one per page, with `holder: string | null`; `borrow(holder, scene, { far? }): boolean`
+  (what `moveRigToFinale` does; false and no change when another holder has it); `giveBack(holder)` (what
+  `restoreRigToGameplay` does; nothing for a wrong holder); `withGameplayRig(holder, fn)`. (2) `FinaleSessionDeps`
+  gains an optional `place?: PlaceSession`; without it `FinaleSession` makes its own, so both tests still build.
+  (3) `FinaleSession` drops its saved-state fields and calls `place.borrow('finale', scene, { far: RIDE_FAR_M })`
+  and `place.giveBack('finale')`. It keeps its own anchor and veil. (4) `main.ts` makes one `PlaceSession` and
+  passes it in. Nothing else changes in H1.
+- **Tests.** New `tests/questPlaceSession.test.ts`: borrow, give back, borrow again; a second holder refused; a wrong
+  holder's `giveBack` does nothing; leaving VR half way; rig, room, cab, `far` and the overlay's parent restored
+  exactly.
+- **Keep.** Every public member of `FinaleSession`, and the finale tests as they are.
 
 ### H2. Home in orbit — large **[H]**
 **Files.** new `places/HomeWorld.ts`, `panel/overlayController.ts`, `smoke.mjs`.
@@ -765,6 +1493,35 @@ flight waiting.
 memory returns after ten trips. The other rounds expect to start in a city: give the test build `?start=city`, and
 let the release build's round go through Home.
 
+**Code notes** (read from the code, not built or run).
+- **Today.** `overlayController.ts` already has the optional `canGoHome()` and `goHome()` and the pause card's Home
+  button (`tests/questPause.test.ts`); `main.ts` does not wire them. City pins: `HOST_CITIES` in
+  `src/config/hostsAndHistory.ts` has latitude and longitude for the five; Pulp Rescue has no entry.
+  `latLonToUnitVec3` is the only pure export of `OrbitalEarthBackdrop.ts`, which itself imports
+  `CartridgeMeshBuilder`. The Sparkle's shape is `prizeMolarMesh` and `molarCuspTop` in `src/config/finale3d.ts`;
+  `questMolarFinishes(save)` gives the five cusps. `drawFrame` in `main.ts` returns early after drawing the finale
+  scene: Home follows that path. Every VR browser round clicks `#quest-enter-vr` and expects a city.
+- **Steps.** (1) Pure `places/homeLayout.ts`: `pinPositions(globeRadiusM)`, `pickPin(rayOrigin, rayDir, pins,
+  hitRadiusM)`, `sparkleLit(finishes)`. Pulp Rescue is a marker beside the globe, not a pin on it. (2)
+  `places/HomeWorld.ts`: `begin({ hasUnfinishedRun })`, `step(ctx): boolean`, `exit()`, `recenter(viewer)`,
+  `activeScene`, `isActive`; it borrows the rig as `'home'` (H1). Globe: a plain sphere with a painted canvas; pins
+  and cusp lamps are one `InstancedMesh` each; no new shader. (3) `overlayController.ts`: `'home'` joins
+  `settingsReturnMode` and `citiesReturnMode`; the cities card is the results list. (4) An unfinished run is a
+  live city that has been played: `session.isRunning()`, `run.report === null` and `session.getElapsedSec() > 0`.
+  **Continue** closes Home. (5) `main.ts`: wire
+  `canGoHome` and `goHome`; `homeWorld.exit()` in `mountChoice`; in `startSession` open Home, or the prologue (H3), only on the
+  first session of a page visit. Entering VR again in the same visit (after a suspend, mid-run, or with a flight
+  waiting) returns to where the player was. The pointer may point while Home is active, not only while a card is
+  open (`pointerStepScratch.canPoint`).
+  (6) Pure `places/startPlace.ts`: `startOverrideFromSearch(search): 'city' | null`, read only under `TEST_HOOKS`,
+  like `isTimerQueryEnabled`. (7) `smoke.mjs`: `openPage` adds `start=city` unless `opts.home`; new `homeRound` in
+  `runDev` and `runDistTest`; the release run's rounds that click `#quest-enter-vr` pick a city on the globe first
+  (`distCockpitRound` is the desktop preview and does not change); hook `homeState` in `TEST_ONLY_NAMES`.
+- **Values** (*start values*, `tuning.ts`): globe radius 0.32 m, centre 0.65 m ahead, pin hit radius 0.035 m.
+- **Keep.** `OrbitalEarthBackdrop.ts` unedited; `buildPauseButtons` without its option.
+- **Done when** `home` passes on both runs within 110 calls and 250,000 triangles, the release build ignores
+  `?start`, and `build:quest`'s script size is logged before and after (the import must not pull in the backdrop).
+
 ### H3. The crystal — large **[H]**
 **Shared files.** `src/ui/CosmicIntroOverlay.ts`: export `COSMIC_BEATS` and `MOHS_SPECIMENS`, nothing else.
 **Files.** new `places/PrologueWorld.ts`.
@@ -775,6 +1532,24 @@ last beat names the sink brush: in VR it ends on "Then take the same care at the
 from Home. The shared module must not bring page code into VR: check the bundle's size.
 **Tests.** New `--only prologue`: each input type finishes it; skip at each beat; still under Reduce Motion.
 
+**Code notes** (read from the code, not built or run).
+- **Today.** In `src/ui/CosmicIntroOverlay.ts` `COSMIC_BEATS` (4 beats) and `MOHS_SPECIMENS` (5, in hardness order,
+  enamel third) are plain `const`s. `tests/qaParity.test.ts` reads that file as text: it needs the last beat's
+  "Then time your real 2-minute brush at the sink." and the text from `const MOHS_SPECIMENS` to `];`, so only the word
+  `export` is added. The save already has `hasSeenCosmicIntro`; VR does not use it yet.
+- **Steps.** (1) Add `export` before the two `const`s. (2) `SHARED_EDITS` row in `webParity.mjs` for that file and
+  `assets/index-*.js`. (3) Pure `places/prologueModel.ts`: `prologueBeats()`, which cuts the last body at
+  " Then time your real" and adds "Then take the same care at the sink."; `samplePositions(5, spanM)`;
+  `nextBeat(i, dir)`. (4) `places/PrologueWorld.ts`, shaped like `HomeWorld`, borrowing as `'prologue'`: the crystal
+  follows the hand that closes on it; a card drawn with `uiKit` holds **Next** and **Skip**; text through `vrT`.
+  (5) Finish and Skip set `hasSeenCosmicIntro` in VR's own save, then open Home; a failed write still goes on. No
+  new key. (6) Home gets a replay button. (7) `smoke.mjs`: `prologueRound` in `runDev` and `runDistTest`; hook
+  `prologueState` in `TEST_ONLY_NAMES`.
+- **Values** (*start values*): crystal 0.55 m ahead and 0.15 m across; grab radius 0.08 m; sample row 0.5 m.
+- **Tests.** New `tests/questPrologue.test.ts`; the sink-line swap must fail loudly if the shared sentence changes.
+- **Done when** `prologue` passes, parity passes, and the script size of `build:quest` before and after is in the
+  log.
+
 ### H4. A first city that teaches — medium **[H]**
 **Files.** new `src/quest/coach.ts`, `main.ts`. (`guide.ts` only steers the needle.)
 **Change.** Use the flat game's coach rules (`src/config/firstCityCoach.ts`: `newCoachState`, `coachAdvance`,
@@ -782,6 +1557,28 @@ from Home. The shared module must not bring page code into VR: check the bundle'
 happens: a ghost glove demonstrates, the player copies. Done is remembered under its own Quest key. Skippable. Aim:
 under four minutes from Enter VR to the first zone sealed.
 **Tests.** The steps from real session events; never on a second visit; nothing to do with a step already done.
+
+**Code notes** (read from the code, not built or run).
+- **Today.** `src/config/firstCityCoach.ts` exports `newCoachState`, `coachAdvance(state, event)`,
+  `coachCurrentStep(state, { surgeReady, nearGap })`, `coachFinished`, `coachApplies(worldId, mode, cityCompleted,
+  seenHints)` and `COACH_DONE_HINT_KEY`; steps are `sweep`, `helper`, `scan`, `surge`, `seal`, `floss`. The flat game
+  feeds it from the city bus: `actuator:scrub`, `site:restored`, `disclose:pulsed`, `rinse:surged`,
+  `district:sealed`, `floss:sliced`; `mission:complete` ends it. `mountChoice` in `main.ts` already listens to most
+  of these, and picks the dash line in one `notice` chain. `eraseQuestSave(saves, nowMs)` clears only the save.
+- **Steps.** (1) `coach.ts`, pure part: `CoachInputKind` (`controllers`, `hands`, `gaze`); `COACH_VR_LINES` by kind
+  and step; `COACH_SUBKEY = 'coach_done_v1'` with `loadCoachDone` and `saveCoachDone` through `prefixedStorage`;
+  `vrCoachApplies(worldId, mode, cityCompleted, done)`; `coachEventFor(busEvent, payload)`. (2) Class `VrCoach`:
+  `mount(applies)`, `see(event)`, `skip()`, `current(ctx)`, `lineFor(step, kind)`, `ghost(step)`. The ghost glove
+  is its own mesh from primitives, shown for `sweep`, `scan`, `surge` and `floss`. (3) `mountChoice`: mount the
+  coach and feed it the six events. (4) Its line goes into the `notice` chain after the crossing notice and before
+  the first-run pause line; `surgeReady` is `session.surgeMeter >= SURGE_MAX`, `nearGap` is
+  `cab.assists.guidance !== null`. (5) `eraseSave.ts`: `eraseQuestSave` takes an optional third input, the
+  storage, and removes `coach_done_v1`; the page's erase also resets the coach in memory. (6) `buildPauseButtons`
+  gets an optional `skipTipsAvailable`. (7) Hook `coachState` in `TEST_ONLY_NAMES`.
+- **Values.** Ghost glove 0.12 m long, 2.5 s loop (*start values*).
+- **Tests.** New `tests/questCoach.test.ts`; the erase case goes in `tests/questEraseSave.test.ts`, not in
+  `tests/eraseSave.test.ts`.
+- **Keep.** `firstCityCoach.ts` and `tests/firstCityCoach.test.ts`; `guide.ts`.
 
 ---
 
@@ -791,6 +1588,21 @@ under four minutes from Enter VR to the first zone sealed.
 **Files.** `places/HomeWorld.ts`, new `places/shelf.ts`.
 A shelf in Home: per city the best grade, score and time, and the earned star as an object to pick up and turn. Read
 from the existing VR save; anything new gets its own Quest key. **Tests.** Empty, partly full and full; an old save.
+
+**Code notes** (read from the code, not built or run).
+- **Today.** `WorldRecord` keeps `bestScore` and `bestGrade` and no best time; stars come from
+  `gradeDisplay(grade, won, mode).stars`. `eraseQuestSave` in `eraseSave.ts` clears only the scoped save.
+  `QuestRun.attach` records a win through `recordQuestMission`.
+- **Steps.** (1) New `places/shelf.ts`: `SHELF_SUBKEY = 'shelf_v1'`; `loadShelfTimes(base)` (bad data reads as
+  empty); `recordShelfTime(base, worldId, sec)` keeps the lower; `buildShelf(save, times)` gives five entries
+  `{ worldId, label, state, gradeLabel, score, timeText, stars, finish }`; `createShelfStars(entries)`, one merged
+  mesh. (2) A pure `ShelfStarGrab`: a grip within `shelfGrabCm` 12 (*start value*) with the squeeze held picks the
+  star up; letting go returns it. (3) `QuestRun` takes an optional `onWin(report)`, called after
+  `recordQuestMission` for a normal win; `main.ts` passes `recordShelfTime`. (4) `eraseSave.ts`:
+  `QUEST_ERASED_SUBKEYS`, and `eraseQuestSave(saves, nowMs, base = pageStorage())` clears them and reports a
+  failure. (5) H2's `HomeWorld.ts` shows it inside Home's limits.
+- **Tests.** New `tests/questShelf.test.ts`: empty, partly full, full, an old save with no times (the time shows
+  "–"), a corrupt key. The erase case goes in `tests/questEraseSave.test.ts`, never in `tests/eraseSave.test.ts`.
 
 ### I2. Acid Rush — large
 **Files.** new `src/quest/modes/acidRush.ts`, `stage/QuestStage.ts`, `run.ts`, Home's globe.
@@ -802,12 +1614,48 @@ stars or upgrades, so normal progress is untouched. Its rules are three short li
 **Tests.** The test bot wins every rush at Gentle speed; normal scores and the save's other fields stay byte for byte
 the same; erase clears the bests.
 
+**Code notes** (read from the code, not built or run).
+- **Today.** Only `world_3` sets `stephanSipIntervalSec` (22). `sucroseSpawns` entries are `{ id, pos, districtIdx }`.
+  The test bot `driveCityToWin` is a private function inside `tests/questCityRoutes.test.ts`. A win always starts
+  the flight, in the `mission:complete` handler in `main.ts`. The four `acidRush*` numbers are in `TUNING`.
+- **Steps.** (1) Move the bot and its helpers to `tests/support/cityBot.ts` and import it back; that test must pass
+  unchanged. (2) New `modes/acidRush.ts`: `ACID_RUSH_SUBKEY = 'acid_rush_v1'`; `ACID_RUSH_EXTRA_SUGARS` by level;
+  `acidRushCartridge(vr)`, a new object from F6's `vrCartridge` copy; `loadRushBests`, `recordRushBest`,
+  `acidRushRules()`. (3) `QuestStage.mount` takes an optional `adjust(c)`, applied after `vrCartridge`. A rush mounts
+  with no supply beacons. (4) `QuestRun.attach` takes a `variant`; for `'acidRush'` it records nothing in the save
+  and builds its report with no ions, upgrades or next city. (5) A rush win has no flight:
+  `FinaleBeginOptions` gains `noFlight?`, and with it `begin` uses the kind `'none'`, which `pickFinaleKind`
+  already gives a run with no flight. (6) The pin's
+  card offers it only for a finished city. (7) Add the key to I1's `QUEST_ERASED_SUBKEYS`.
+- **Sugar places** (*start values*, x, z, zone; the bot decides): `world_1` (14, 22, 0) and (47, 9, 2); `world_2`
+  (9, 12, 0) and (52, 22, 2); `world_3` (11, 22, 0) and (50, 8, 2); `world_4` (35, 23, 1) and (8, 9, 0); `world_5`
+  (10, 8, 0) and (52, 10, 2). If the bot cannot reach one, move it to open floor in the same zone and log it.
+- **Tests.** The bot wins all five at Gentle within the larger of 360 s and 1.5 × par; `JSON.stringify` of the save
+  is the same before and after; the level passed in is unchanged.
+- **Pinned text.** `tests/questRun.test.ts` looks for `stage.mount(choice.cartridge, saves.getSave())` in `main.ts`:
+  the normal mount keeps exactly that text, and the rush is a second call.
+
 ### I3. Flow — medium
+**Shared files.** `SoundEngine.ts`: `setMusicWarmth(level)`, which does nothing until it is called.
 **Files.** new `src/quest/flow.ts`, `cabAudio.ts`, `stage/ambientMotes.ts`.
 **Change.** A quiet chain for brushing well. It grows by one for each second in which plaque comes off, survives a
 1.5 s gap, and ends softly after that (*start values*). It warms the light and the music a little and adds bubbles from
 the existing motes; the shared enamel shader's 12 foam slots stay as they are. The longest chain shows on Details. It
 never ends with a bad sound and adds no score. **Tests.** Chain rules; under Reduce Motion only the count.
+
+**Code notes** (read from the code, not built or run).
+- **Today.** `CabAudioController.afterStep` returns `newlyCleaned` for each step. `AmbientMotes.bubblesAt(x, groundY,
+  z, nowSec, mpu)` pops `BUBBLE.perPop` bubbles. `CabSound` has no call that warms the music.
+  `tests/questCabAudio.test.ts` lists every `CabSound` member in its mock, so new ones are optional.
+- **Steps.** (1) New `flow.ts`: class `FlowChain` with `step(dt, cleaning)` giving `'grew'`, `'ended'` or null,
+  `length`, `longest`, `warmth01`, `reset()`. It imports nothing from scoring. (2) `bubblesAt` takes an optional
+  count. (3) Shared `SoundEngine.ts` gains `setMusicWarmth(level)`, which opens the music filter a little; its
+  `SHARED_EDITS` row is there since E1. `CabSound.setMusicWarmth?` and `CabAudioController.setFlowWarmth(level)`
+  pass it on, 0 when not live. (4) `main.ts`, after `afterStep`: step the chain, bubbles on `'grew'`, warmth to the
+  sound; `reset()` on mount and restart; no step while paused. (5) `buildVictoryViewModel` takes `longestFlow` and
+  Details shows it. (6) "Warms the light" is left out: no light can be warmed without a new shader input. Log it.
+- **Values** (*start values*, new in `tuning.ts`): `flowWarmFullSteps` 12, `flowWarmEaseSec` 1.2.
+- **Tests.** New `tests/questFlow.test.ts`: growth, a 1.5 s gap survives, 1.51 s ends, reset, Reduce Motion.
 
 ### J1. Look and pinch — medium **[H]**
 **Why.** On Vision Pro a pinch arrives as a short-lived `transient-pointer` source with no buttons. It comes last
@@ -824,14 +1672,64 @@ first pinch, where the card says "Look and pinch to start".
 **Tests.** Fake transient sources through the router, and the pause rule. `docs/vr-qa.md` says that no Vision Pro was
 tried.
 
+**Code notes** (read from the code, not built or run).
+- **Today.** `classifyInputSource` puts `transient-pointer` first; `considerSource` only sets `seenTransient`, and
+  `sample` returns before any pad or ray exists. `main.ts` listens for `selectstart` only to resume sound
+  (`onXrGesture`). `pointerRay` already hides for look-and-pinch.
+- **Steps.** (1) `tuning.ts`: `pinchTapMaxSec` 0.25, `pinchMoveCm` 3 (*start values*). (2) `router.ts`: class
+  `PinchGesture` with `onSelectStart(source, pose, tSec, classify)`, `onSelect`, `onSelectEnd`, `frame(handPos,
+  tSec)`; `classify(ray)` is passed in and answers `'card'`, `'gap'` or `'free'`. (3) Results go into the same
+  pooled pads: the drive stick's axes, the tool trigger for brushing, `XR_BUTTON.primary` for floss, and one frame
+  of trigger on a card release. (4) Cancelled means `selectend` with no `select` before it. (5) `main.ts` forwards
+  the three events and keeps `onXrGesture`. (6) `SessionLife.noteTransientPointer()`: after it, an empty source
+  list counts as present; `resetControllers` clears it. (7) Before the first pinch the prompt reads "Look and pinch
+  to start" beside D2's words.
+- **Tests that change.** `tests/questInputRouter.test.ts`, the last part of 'reports modality accurately…': a
+  transient source gives one ray and no pads until `selectstart`. New cases: card, floss, steer, brush, cancel, a
+  card closing mid-pinch.
+- **Details.** Each event carries `frame` and `inputSource`: take the ray with `frame.getPose(source.targetRaySpace,
+  space)` in the handler and keep it for the next `sample`. `classify` asks, in order, the open card's `hitTest`,
+  Home's `pickPin`, then `flossOffered`. While one hand steers, a second pinch only sets the tool trigger.
+
 ### J2. Standards pass — medium
 Walk through the W3C XR Accessibility User Requirements and Meta's and Apple's guidance line by line in
 `docs/vr-qa.md`: met, or not met and why. Add a flash check for every effect, and a test that gesture code never
 touches storage or the network. Run the translation tool for the last words, and both `--check`s.
 
+**Code notes** (read from the code, not built or run).
+- **Today.** `docs/vr-qa.md` holds only the language table. `docs/vr-plan.md` §6 lists the standards and §11 the
+  sources. Two tests already guard flashing: 'revealedStarCount … below 3 Hz' and 'TUFT_BUZZ_HZ divides 72 Hz and 90
+  Hz cleanly'.
+- **Steps.** (1) `docs/vr-qa.md`: one table each for W3C XAUR, Meta and Apple; every row has the requirement, met or
+  not met, why, and the file. Not met, said plainly: voice control, screen readers in VR, Vision Pro never tried, no
+  native speaker has read the packs, everything marked **[H]**. Work from `docs/vr-plan.md` §6 and §11; do not
+  quote the standards from memory. (2) New `tests/questFlash.test.ts`: a table of effects, each with its shortest
+  repeat read from its own constant, each at least 0.334 s. Start with `FLASH_SEC`, `SEAL_FLASH_SEC`, the victory
+  stars, `MAP_FADE_SEC`, the blink, `CITY_TRANSITION_FADE_SEC`, the zip blink, F5's glints, G5's moments. (3) The
+  floss cooldown is 0.32 s and its blink 0.24 s: work out the real shortest gap between two zips and, if it is
+  under 0.334 s, lengthen the blink's repeat, not the cooldown. (4) New `tests/questGestureIsolation.test.ts`: the
+  text of every file in `src/quest/input/` and of `flow.ts` contains none of `localStorage`, `sessionStorage`,
+  `indexedDB`, `fetch(`, `XMLHttpRequest`, `sendBeacon`, `WebSocket`, `prefixedStorage`.
+
 ### J3. Long run — medium
 Automated: an hour through every city, flight, Home, prologue and pause. Memory, textures, programs and audio nodes
 end where they began.
+
+**Code notes** (read from the code, not built or run).
+- **Today.** Test builds offer `memory`, `drawBudget.programs`, `prewarmState.programIds`, `startFlightForTest`,
+  `jumpFlightTimeForTest`, `winRun`, `restartRun`. Nothing counts audio nodes. `cityRounds` in `smoke.mjs` already
+  compares `memory` at the start and end of a lap.
+- **Steps.** (1) It lives in `smoke.mjs` as its own round, `longRound`, run only by `--only long` and in no whole run. It
+  is not in `ONLY_JOBS`: it must open its own page with `openPage`, so the counting script is in before the page
+  loads. (2) An init script in
+  the page counts sound sources started minus ended (`OscillatorNode`, `AudioBufferSourceNode`); that count is the
+  "audio nodes". (3) Baseline in `world_1` in the cab, settled: geometries, textures, the set of program ids, the
+  audio count at rest. (4) Laps until a full hour of wall-clock time has passed; no shortened run counts. A lap:
+  every city by `pickCity` with about 20 s of the sweeper, every flight and `'ending'`, a pause by the left stick
+  held down, Home and the prologue by H2's and H3's hooks. (5) After each lap, back at the baseline place, record
+  the four numbers. Fail if the end differs from the start, if a number grew on every lap, or on any page error.
+- **If** the headless browser makes no sound sources, log that the audio count was 0 throughout and say so in J4's
+  list of what is not proven.
 
 ### J4. The owner's test kit — small
 **Files.** `docs/vr-headset-test.md`, `docs/vr-qa.md`, `docs/vr-plan.md`.
@@ -839,6 +1737,20 @@ Turn section 14 into a checklist with boxes, checked against what was really bui
 the `TUNING` name to change if it feels wrong. The exact commands to build the test build, serve it on this Mac and
 open it on a Quest 3S by cable (`adb reverse`, then `localhost`, which WebXR accepts). Bring `docs/vr-plan.md` up to
 date. End the log with every open finding, everything not proven, and everything skipped.
+
+**Code notes** (read from the code, not built or run).
+- **Today.** `docs/vr-headset-test.md` does not exist. The wider flight rings have no `TUNING` name: they are
+  `RING_FLIGHT.radius` in `finale/ridePath.ts`. `?timer=1` is read in `frameTimer.ts`; `?tune=` works only in the
+  test build.
+- **Steps.** (1) Write `docs/vr-headset-test.md` from section 14, a box per step. (2) Commands, in this order: `npm
+  run build:quest:test`; `npx vite preview --mode quest-test --host 127.0.0.1 --port 4173`; `adb reverse tcp:4173
+  tcp:4173`; then `http://localhost:4173/?timer=1` on the Quest. (3) Every `TUNING` name in the file must exist in
+  `tuning.ts`: add a Vitest that reads both. (4) The Safari check for `public/sw.js` from section 2. (5) Bring
+  `docs/vr-plan.md` up to date: limits, order, the Quest 3S, what is built. (6) End the log as the card says.
+- **For the owner, after the run** (write this into `docs/vr-headset-test.md` as its last part; do not do it). The
+  flat game and the Apple app moved on while this run stood on `8d78c3d`. One merge brings them together: merge
+  `origin/master` into the local `master`; set `BASE` and `INDEX_BASE` in `scripts/quest/webParity.mjs` and the
+  `8d78c3d` in `tests/questVrText.test.ts` to the new commit; then run section 2's whole sprint-end check once.
 
 ---
 
