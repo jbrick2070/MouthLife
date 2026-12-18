@@ -19,9 +19,9 @@ Already the same in both: the stage camera, 1x/2x zoom, the pearl finish, the se
 ## 2. The approach
 
 - **Use the files that exist.** The skylines and props come from `src/quest/assets/ride/` and `props/`, through literal
-  `?url` imports, as the VR edition loads them. The four sprites are usdz files today; export each once to GLB with its
-  colour and normal pictures under `src/assets/models/`, from the same meshes the app ships, and load them with three's
-  own GLTFLoader. Not `.mlp`: it has no normal map, and the baked one carries HYDRA-1's panel lines.
+  `?url` imports, as the VR edition loads them. The four sprites are usdz files today; each is exported once, from the
+  mesh the app ships, to the same `.mlp` format with UVs plus a colour and a normal picture (WebP) under
+  `src/assets/models/`. The baked normal picture carries HYDRA-1's panel lines, so it is kept.
 - **The flat game keeps its own decoder and shader** in `src/engine/render/models/`, copied from the VR edition's
   three.js code (`propAssets.ts`, `rideKit.ts`, `rideShaders.ts`). It does not import `src/quest/` code, so a VR change
   can never break the flat game. A test decodes every shipped `.mlk` and `.mlp`, so a converter change fails loudly.
