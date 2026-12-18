@@ -53,10 +53,29 @@ new builds in turn, two runs each from the same warmth (battery 34 to 35 °C), i
 
 So W1's bar (the same frame rate) is met on a cool phone, apart from Aurora (97), but not on a warm one. The models add
 about 1.2 ms a frame; the tooth and gum surface, the same in both builds, is the big cost, and the two together just miss
-the 8.3 ms of a 120 Hz frame. An ending also starts with a longer pause than before (Tokyo 3.2 s against 2.4 s, Accra
-1.7 s against 1.1 s, straight from the stage). Also in: the stage camera shows less gum at the near edge (owner: "too
-much"), in both editions, and the plaque no longer breaks into squares on phones. Left of W5: the signed Android bundle,
-and the Windows package, which has to be rebuilt before its next upload.
+the 8.3 ms of a 120 Hz frame. The
+pause as an ending starts varies more from run to run than between the two builds, so the models are not its cause.
+
+Also in: the stage camera shows less gum at the near edge (owner: "too
+much"), in both editions, and the plaque no longer breaks into squares on phones. Left of W5: the Windows package, which has to
+be rebuilt before its next upload.
+
+**Android 1.2.0 (version code 14, from `ff90449`)** was signed by the owner and sent to Google for production review on
+2026-12-18: full rollout, 177 countries and "Rest of World". It goes public by itself once approved.
+
+**After 1.2.0, for the next update:** the endings' freezes. three.js read both shaders' error texts for every program on
+its first use; for a program from the browser's cache that made the phone compile them again, 20 to 60 ms each, in mid
+show. Those texts are now only read when a program fails, and the show's programs are asked for in one batch, both solid
+and see-through, for the glow and for the screen. On the Pixel 8a (38 °C), longest stall once the show runs, and the
+wait before it:
+
+| | First ending after an install | Second ending of a session |
+|---|---|---|
+| 1.2.0 | 786 ms, after 5.4 s | 427 ms, after 2.0 s |
+| Now | 100 ms, after 6.7 s | 84 ms, after 0.9 s |
+
+Still open: that first wait, once per install, has got about a second longer and looks like a frozen picture. It needs
+a cover (the city's name on a dark screen, say).
 
 ## 4. Limits
 
