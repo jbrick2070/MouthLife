@@ -56,10 +56,11 @@ export function buttonModel(support: XRSupport, presenting: QuestMode | null, st
 }
 
 /** The status line when no session is running. */
-export function idleStatus(support: XRSupport): string {
+export function idleStatus(support: XRSupport, hasWebXr = true): string {
   if (support.vr && support.ar) return 'Ready. Choose Enter VR or Passthrough.';
   if (support.vr) return 'Ready. Choose Enter VR.';
   if (support.ar) return 'Ready. Choose Passthrough.';
+  if (!hasWebXr) return 'Preview only: this browser does not support WebXR.';
   return 'Preview only: this browser has no VR headset to use.';
 }
 

@@ -19,6 +19,7 @@ export const QUEST_PAGE_TITLE = 'MouthLife VR';
 
 export const QUEST_PAGE_TEXT: readonly PageTextEntry[] = [
   { selector: '#quest-canvas', kind: 'aria-label', english: 'MouthLife VR 3D view' },
+  { selector: '#quest-title', kind: 'text', english: 'MouthLife VR' },
   { selector: '#quest-victory', kind: 'aria-label', english: 'Mission summary' },
   { selector: '#quest-victory-primary', kind: 'text', english: 'Next City' },
   { selector: '#quest-victory-secondary', kind: 'text', english: 'Replay' },
@@ -64,6 +65,7 @@ export const QUEST_PAGE_TEXT: readonly PageTextEntry[] = [
   { selector: '#quest-language-label', kind: 'leadingText', english: 'Language' },
   { selector: '#quest-language option[value="auto"]', kind: 'text', english: 'Auto' },
   // Save & session actions
+  { selector: '#quest-options', kind: 'text', english: 'Options' },
   { selector: '#quest-erase', kind: 'text', english: 'Erase Save' },
   { selector: '#quest-enter-vr', kind: 'text', english: 'Enter VR' },
   { selector: '#quest-enter-ar', kind: 'text', english: 'Passthrough' },

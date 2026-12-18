@@ -6,6 +6,8 @@ export const ALLOWED_QUEST_FILES = [
   // Its own offline worker (src/quest/offlineWorker.js), never the web game's public/sw.js.
   /^sw\.js$/,
   /^quest-icon\.svg$/,
+  /^quest-icon-(192|512)\.png$/,
+  /^quest\.webmanifest$/,
   /^assets\/(quest|three)-[A-Za-z0-9_-]{8}\.js$/,
   // The language packs the goal line's translator loads on demand (src/i18n/uiTranslator.ts LOADERS)
   // and the VR-only packs (src/quest/i18n/vrText.ts VR_LOADERS):
@@ -27,4 +29,4 @@ export const ALLOWED_QUEST_FILES = [
 ];
 
 /** Files whose bytes are text worth scanning for banned names (never the audio). */
-export const TEXT_FILE = /\.(js|html|css|json|svg)$/i;
+export const TEXT_FILE = /\.(js|html|css|json|svg|webmanifest)$/i;

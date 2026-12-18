@@ -94,6 +94,7 @@ describe('status wording', () => {
     expect(idleStatus({ vr: true, ar: false })).not.toContain('Passthrough');
     expect(idleStatus({ vr: false, ar: true })).not.toContain('Enter VR');
     expect(idleStatus({ vr: false, ar: false })).toMatch(/^Preview only/);
+    expect(idleStatus({ vr: false, ar: false }, false)).toMatch(/^Preview only.*WebXR/);
   });
 
   it('gives a short reason for a refused session', () => {

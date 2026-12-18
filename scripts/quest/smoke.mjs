@@ -363,8 +363,17 @@ const settle = (page, n = 4) =>
     n,
   );
 
+/** Opens the Options drawer only when `#quest-settings` is currently hidden. */
+async function openOptions(page) {
+  const btn = page.locator('#quest-options');
+  if ((await btn.count()) === 0) return;
+  const isHidden = await page.evaluate(() => Boolean(document.getElementById('quest-settings')?.hidden));
+  if (isHidden) await btn.click();
+}
+
 /** The picker must take the pointer (the bar around it lets it through to the canvas). */
 async function checkPickerTakesPointer(page, label) {
+  await openOptions(page);
   const takes = await page.evaluate(() => {
     const el = document.getElementById('quest-city');
     const r = el.getBoundingClientRect();
@@ -374,6 +383,7 @@ async function checkPickerTakesPointer(page, label) {
 }
 
 async function pickCity(page, id) {
+  await openOptions(page);
   await page.selectOption('#quest-city', id);
 }
 
@@ -2016,6 +2026,40 @@ async function emulatedRounds(page, label) {
   check(`${label}: Enter VR offered`, await page.locator('#quest-enter-vr').isVisible());
   const ar = (await hook(page)).support.ar;
   check(`${label}: Passthrough button matches support`, (await page.locator('#quest-enter-ar').isVisible()) === ar, `immersive-ar supported: ${ar}`);
+  // C5: launch page starts with Options closed, Enter VR before Options before Settings, and fits 360 px wide.
+  const launchState = await page.evaluate(() => {
+    const settings = document.getElementById('quest-settings');
+    const options = document.getElementById('quest-options');
+    const vr = document.getElementById('quest-enter-vr');
+    const orderOk =
+      Boolean(vr && options && settings) &&
+      Boolean(vr.compareDocumentPosition(options) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+      Boolean(options.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING);
+    return {
+      closedAtStart: Boolean(settings?.hidden) && options?.getAttribute('aria-expanded') === 'false',
+      orderOk,
+    };
+  });
+  check(
+    `${label}: launch page starts with Options closed in Enter VR -> Options -> Settings order`,
+    launchState.closedAtStart && launchState.orderOk,
+    JSON.stringify(launchState),
+  );
+  await page.setViewportSize({ width: 360, height: 640 });
+  const fitClosed = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth }));
+  await openOptions(page);
+  const fitOpen = await page.evaluate(() => ({
+    sw: document.documentElement.scrollWidth,
+    iw: window.innerWidth,
+    expanded: document.getElementById('quest-options')?.getAttribute('aria-expanded') === 'true',
+  }));
+  await page.locator('#quest-options').click();
+  await page.setViewportSize(VIEWPORT);
+  check(
+    `${label}: launch page fits 360 px width without horizontal overflow (Options closed and open)`,
+    fitClosed.sw <= fitClosed.iw && fitOpen.sw <= fitOpen.iw && fitOpen.expanded,
+    `closed ${fitClosed.sw}/${fitClosed.iw}, open ${fitOpen.sw}/${fitOpen.iw} expanded=${fitOpen.expanded}`,
+  );
   await waitFor(page, () => window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label}: preview draws before the session`);
   // A seated player looking down at the table's middle (the page starts on Toronto).
   await page.evaluate(({ height, pitch }) => {
@@ -10457,6 +10501,7 @@ async function g4Round(browser, url, { injectIwer = false } = {}) {
       }
 
       // Settings persistence via #quest-sound across reload, leaving web mouthlife.audioPrefs untouched!
+      await openOptions(page);
       await page.locator('#quest-sound-mute').click();
       await page.locator('#quest-music-vol').evaluate((el) => {
         el.value = '22';

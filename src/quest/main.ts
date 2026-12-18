@@ -803,6 +803,17 @@ const haptics = new QuestHaptics();
 haptics.enabled = comfortPrefs.haptics;
 
 const lookBtn = document.getElementById('quest-look') as HTMLButtonElement | null;
+const optionsBtn = document.getElementById('quest-options') as HTMLButtonElement | null;
+const settingsPanel = document.getElementById('quest-settings') as HTMLElement | null;
+
+function setOptionsOpen(open: boolean): void {
+  if (settingsPanel) settingsPanel.hidden = !open;
+  if (optionsBtn) optionsBtn.setAttribute('aria-expanded', String(open));
+}
+optionsBtn?.addEventListener('click', () => {
+  setOptionsOpen(Boolean(settingsPanel?.hidden));
+});
+
 const soundMuteBtn = document.getElementById('quest-sound-mute') as HTMLButtonElement | null;
 const musicVolInput = document.getElementById('quest-music-vol') as HTMLInputElement | null;
 const sfxVolInput = document.getElementById('quest-sfx-vol') as HTMLInputElement | null;
@@ -1781,6 +1792,7 @@ async function startSession(mode: QuestMode): Promise<void> {
   if (!xr || state.starting || state.mode) return;
   state.starting = true;
   state.lastError = null;
+  setOptionsOpen(false);
   life.onStartRequest();
   syncPause();
   refreshButtons();
@@ -4819,7 +4831,7 @@ async function boot(): Promise<void> {
   }
   state.support = await detectSupport(navigator.xr);
   refreshButtons();
-  setStatus(idleStatus(state.support));
+  setStatus(idleStatus(state.support, Boolean(navigator.xr)));
   if (TEST_HOOKS && startupTuneError !== null) {
     setStatus(startupTuneError);
   }
