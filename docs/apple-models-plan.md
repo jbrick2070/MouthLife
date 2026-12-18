@@ -146,6 +146,52 @@ New Orleans, Tokyo, Accra, Orbit Aurora, each with the same recipe and the same 
 
 - Toronto's ending first: the show plays over its real landmarks in place of the pushed-out drawing,
   with everything built before the show clock starts. Fireworks, coin, molar and stardust are unchanged.
+
+**Built 2026-12-18, Toronto's ending** (branch `worktree-agent-a1efea49344664afa`, from `apple-models`).
+Pictures: `docs/models-captures/s4-ipad-toronto-ending-<wave|show|prize>-before.jpg` against `-after.jpg`
+(iPad Pro 13-inch simulator, portrait, Debug; the 5 s, 11 s and 19.5 s marks of the show).
+
+- The ending stands the same 18 models as the stage (`CitySkylineModels.toronto`, kit `toronto`) along
+  the relief's curve (`CitySkylineModels.finaleStand`, `FinaleCityModels.swift`). Each foot is on the
+  waterline, the back at the relief line, the front a little further out the further forward the stage
+  plan has it, and it faces along the arc (plan turn plus the arc's angle at its x). The CN Tower and
+  the white bank tower stand at 1.3 and 1.2 times their stage size (the drawn CN Tower is 7.4 tall);
+  there is no HUD bar in the ending. The drawing's replaced pieces (`isReplaced`) are left out; the sky
+  strips, sun, water, lights, the lighthouse and every other drawn piece stay.
+- Built in `FinaleScene3D.relief(_:)`, inside the detached task that runs before the show clock starts;
+  the models come from `CitySkylineBuilder.models(forHost:tier:ending:)`, and the new materials and
+  geometries are in the `prepare` list. Standing models are one merged mesh (one draw) and one for the
+  reflection; the streetcar and the sailboat each have their own node on the drawing's motion groups.
+  The grand ending (`.ending`, `.cityThenEnding`) keeps its flat reliefs for now.
+- The look: the stage's own wall and window shader (`CityModelLibrary.lookSample` and friends), now fed
+  the show's light: the wave of light, its flash as it passes, the firework wash, the dimming from 14 s,
+  and the stage-focus haze. Windows come on up to half a second after the wave reaches them. The
+  reflection is the same models in light copies, double-sided, rippled by the water's own fragment
+  shader.
+- Tiers: the top tier stands the full copies until 14.5 s (13.5 s under Reduce Motion, where the camera
+  cuts), then hands over to the light copies, built in advance and hidden to begin with; the medium tier
+  uses light copies throughout; the low tier keeps the old flat relief (so does `--skyline=flat`). The
+  stadium keeps its full copy after the handover (`finaleKeepsFullCopy`): its light copy goes lumpy once
+  it is large on screen. The reflection goes off at 26 s and the models at 27 s (26 s under Reduce
+  Motion), when the camera has lifted off the mountain towards the portal and only slivers of the city
+  are left at the lower corners (`FinaleCityModels.Showing`). Streetcar and sailboat keep their full
+  copies throughout, and a model flagged `fullCopyOnly` never uses its light copy, reflection included.
+- Triangles (Toronto): standing 57,847 full or 14,414 light, reflection 14,414, movers included. SceneKit's
+  statistics on an iPad, whole screen, Debug build: with the models the ending peaks at 115,000 while the
+  full copies stand (the old flat ending: 48,000), 63,000 just after the handover and 105,000 at 26 s
+  (old: 76,000 there); budget 120,000. Medium tier: about 56,000 at
+  11 s against 32,000 flat. Without the handover and the switch-offs it peaked at 143,000. The portal
+  dive itself (28 s) draws 140,000 in the old ending and the new one alike, with no models in it: that
+  overshoot is not this sprint's.
+- Test-build switches: `--finale-hold=<seconds>` holds the finale still at that moment of its timeline;
+  `--finale-stats` shows SceneKit's frame statistics over it. Core tests:
+  `CitySkylineModelsFinaleTests` (feet on the water, behind the props and the stage, facing, size, budget).
+- Still looks off, or not checked: landscape, iPhone, a real device's frame time (the simulator ran at
+  60 fps) and any budget figure outside iPad portrait (the full-copy peak has only 5,000 triangles of
+  headroom); the other light copies (the glass towers) look cracked where they get large; the drawn "far-off towers" the plan keeps are flat navy
+  rectangles between the models; the flat roadside lamps and maples still stand in front of the models
+  in the close sweep (2.5 to 7 s) and look cartoon-like beside them; the City Hall's plaza slab reads as
+  a white platform on the water; the other four cities, the grand ending and the Toronto part of `.cityThenEnding` are still the drawing.
 - Then the other four cities, then the mountain climb: a landmark on each city's ledge, citizens, the
   tooth boat and balloons from `grand.mlk`.
 

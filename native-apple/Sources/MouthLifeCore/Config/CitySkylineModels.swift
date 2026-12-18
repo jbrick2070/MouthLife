@@ -113,6 +113,59 @@ public enum CitySkylineModels {
         return 0.5 * (abs(sin(a)) * width + abs(cos(a)) * depth)
     }
 
+    // MARK: - In a city's ending (sprint S4)
+
+    /// The cities whose ending (the 30 s finale) stands the models along the relief's curve. Toronto
+    /// first (docs/apple-models-plan.md S4); the other four follow.
+    public static let finaleHosts: Set<String> = ["toronto"]
+
+    /// The plan to use in a city's ending, or nil when that city's ending keeps the pushed-out drawing.
+    public static func finalePlan(forHost hostId: String) -> SkylineModelPlan? {
+        finaleHosts.contains(hostId) ? plan(forHost: hostId) : nil
+    }
+
+    /// The stage's sizes already follow the drawn pieces' heights (the bank towers, City Hall, the
+    /// stadium, the houses); only the CN Tower and the white bank tower were kept down, to clear the
+    /// HUD bar (the drawn CN Tower is 7.4 tall, its stage model 5.6). The ending has no bar and its
+    /// camera stands far back, so those two grow to the drawing's height.
+    public static let finaleSizeScale: Double = 1.0
+    public static let finaleModelScale: [String: Double] = ["cn_tower": 1.3, "bank_tower": 1.2]
+
+    /// Models that keep their full copy on the top tier after the show hands over to light copies: the
+    /// stadium's light copy goes lumpy once it is large on screen (the stage cameras, Reduce Motion).
+    public static let finaleKeepsFullCopy: Set<String> = ["stadium"]
+
+    /// A model's back stands this far in front of the relief line (the drawing's front face).
+    public static let finaleRearGap: Double = 0.1
+    /// The foot sits this far below the waterline, so it never shows a gap above its reflection.
+    public static let finaleFootSink: Double = 0.03
+    /// Models further forward in the stage (larger z) also stand a little further forward in the ending.
+    public static let finaleDepthSpread: Double = 0.3
+
+    /// Where and how large one model stands in a city's ending.
+    public struct FinaleStand: Equatable, Sendable {
+        /// The centre of its foot, in the finale's world (the drawing's x on the relief's curve).
+        public let position: SIMD3<Double>
+        public let size: Double
+        /// Its whole turn about the upright axis: the plan's, plus the relief's facing at that x.
+        public let turnDeg: Double
+        /// World distance from the relief line to its front, measured along the relief's normal.
+        public let frontOffset: Double
+    }
+
+    /// Where a placement stands in the ending. `width` and `depth` are the model's own measures as
+    /// shares of its largest side (its mesh's `size.x` and `size.z`).
+    public static func finaleStand(_ p: SkylineModelPlacement, width: Double, depth: Double) -> FinaleStand {
+        let size = p.size * (finaleModelScale[p.model] ?? finaleSizeScale)
+        let facing = Finale3D.skylineAngle(p.x) * 180 / .pi
+        // the model's footprint along the relief's normal, once turned (the facing carries on from the
+        // plan's own turn, which is relative to the normal)
+        let half = halfDepth(width: width, depth: depth, turnDeg: p.turnDeg) * size
+        let centre = finaleRearGap + half + max(0, p.z + 1.2) * finaleDepthSpread
+        let at = Finale3D.skylineWorld(p.x, -finaleFootSink, 0, back: -centre)
+        return FinaleStand(position: at, size: size, turnDeg: p.turnDeg + facing, frontOffset: centre + half)
+    }
+
     // MARK: - Toronto (world_1 and Pulp Rescue)
 
     /// Sizes keep the tallest tops below the HUD bar from the stage camera (iPad portrait, 2026-12-17).

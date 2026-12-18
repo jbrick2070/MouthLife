@@ -17,12 +17,16 @@ public struct CityFinaleRequest: Equatable, Identifiable, Sendable {
     /// Each campaign piece's finish once this clear is counted.
     public let finishes: [MolarFinish]
     public let reducedMotion: Bool
+    /// The picture quality when the show starts: the low tier keeps the pushed-out drawing, the others
+    /// stand the 3D models in the city's ending where it has them (docs/apple-models-plan.md, S4).
+    public let qualityTier: QualityTier
 
-    public init(kind: Kind, worldIndex: Int, finishes: [MolarFinish], reducedMotion: Bool) {
+    public init(kind: Kind, worldIndex: Int, finishes: [MolarFinish], reducedMotion: Bool, qualityTier: QualityTier = .ultra) {
         self.kind = kind
         self.worldIndex = worldIndex
         self.finishes = finishes
         self.reducedMotion = reducedMotion
+        self.qualityTier = qualityTier
     }
 }
 
@@ -251,12 +255,27 @@ final class FinaleClock {
         startTrack(due.part, offset: due.offset, at: t)
     }
 
+    /// Test builds only (`--finale-hold=<seconds>`): the show begins held still at this moment of its
+    /// timeline, with no song and no notes, so a screenshot shows exactly that moment.
+    @MainActor static var testHoldAt: Double?
+
+    /// Test builds only (`--finale-stats`): SceneKit's own readout of frame rate, draw calls and triangles
+    /// over the show.
+    @MainActor static var testShowsStatistics = false
+
     /// The show starts now: its clock, and its song (the city's, or the ending's).
     func begin() {
         let now = Date()
         show.begin(at: now)
         sceneClock.setStart(now)
         lastT = -1
+        if let hold = Self.testHoldAt {
+            show.jump(toTime: hold, at: now)
+            if let start = show.start { sceneClock.setStart(start) }
+            show.pause(at: now)
+            sceneClock.freeze(at: hold)
+            return
+        }
         startTrack(cityLength > 0 ? worldIndex : -1, offset: 0, at: 0)
     }
 
@@ -437,6 +456,7 @@ public struct CityFinaleView: View {
                     await MainActor.run {
                         stage = built
                         crumb(built.stardustDiary)
+                        if !built.modelDiary.isEmpty { crumb(built.modelDiary) }
                         // The clock and song start once SceneKit has prepared the scene
                         // (FinaleSceneView's onReady), so the first frame is smooth; if that takes
                         // too long, they start anyway.

@@ -164,7 +164,15 @@ public enum CitySkylineBuilder {
     /// The 3D models for a stage's skyline, or nil when the drawing alone is used: no plan for the
     /// city, the low quality tier, or files that cannot be read. Reads files; not for the render thread.
     static func models(for cartridge: WorldCartridge, tier: QualityTier) -> CityModelLibrary? {
-        guard !testForceFlat, tier != .low, let plan = CitySkylineModels.plan(forHost: cartridge.hostId) else { return nil }
+        models(forHost: cartridge.hostId, tier: tier)
+    }
+
+    /// The same, for a host city: the stage's skyline and (with `ending`) a city's ending share one gate.
+    /// `ending`: only the cities whose ending stands the models (`CitySkylineModels.finaleHosts`).
+    static func models(forHost hostId: String, tier: QualityTier, ending: Bool = false) -> CityModelLibrary? {
+        guard !testForceFlat, tier != .low,
+              let plan = ending ? CitySkylineModels.finalePlan(forHost: hostId) : CitySkylineModels.plan(forHost: hostId)
+        else { return nil }
         return CityModelLibrary.load(city: plan.kit)
     }
 
