@@ -95,10 +95,14 @@ final class CityModelLibrary: @unchecked Sendable {
     }
 
     /// The transform that stands a unit model at `position`, `size` across, turned about the upright
-    /// axis and then leaned back (its top toward the north) about its foot.
-    static func transform(position: SIMD3<Float>, size: Float, turnDeg: Float, leanDeg: Float = 0) -> simd_float4x4 {
+    /// axis and then leaned back (its top toward the north) about its foot. `outerTurnDeg` turns the
+    /// whole leaned model once more about the upright axis (a city ending's facing along the relief).
+    static func transform(
+        position: SIMD3<Float>, size: Float, turnDeg: Float, leanDeg: Float = 0, outerTurnDeg: Float = 0
+    ) -> simd_float4x4 {
         let lean = simd_float4x4(simd_quatf(angle: -leanDeg * .pi / 180, axis: SIMD3<Float>(1, 0, 0)))
-        let turn = lean * simd_float4x4(simd_quatf(angle: turnDeg * .pi / 180, axis: SIMD3<Float>(0, 1, 0)))
+        let outer = simd_float4x4(simd_quatf(angle: outerTurnDeg * .pi / 180, axis: SIMD3<Float>(0, 1, 0)))
+        let turn = outer * lean * simd_float4x4(simd_quatf(angle: turnDeg * .pi / 180, axis: SIMD3<Float>(0, 1, 0)))
         var scale = matrix_identity_float4x4
         scale.columns.0.x = size
         scale.columns.1.y = size

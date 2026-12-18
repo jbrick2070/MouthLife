@@ -1103,6 +1103,7 @@ public final class AppCoordinator {
                 FinaleClock.testHoldAt = max(0, seconds)
             }
             if args.contains("--finale-stats") { FinaleClock.testShowsStatistics = true }
+            if args.contains("--finale-copies=light") { FinaleCityModels.testLightCopies = true }
             if let arg = args.first(where: { $0.hasPrefix("--sealed=") }) {
                 CitySkylineBuilder.testSealDistrict = Int(arg.dropFirst("--sealed=".count))
             }

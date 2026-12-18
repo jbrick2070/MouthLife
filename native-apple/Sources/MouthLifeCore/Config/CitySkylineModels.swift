@@ -22,10 +22,17 @@ public struct SkylineModelPlacement: Equatable, Sendable {
     /// Shown with its full copy on every tier: for a model whose light far copy is broken in the kit
     /// (New Orleans' riverboat, seen 2026-12-18).
     public var fullCopyOnly: Bool = false
+    /// In a city's ending, for a plan whose models float (`SkylineModelPlan.floats`): where the model's
+    /// foot hangs, as a height on the skyline drawing itself (the drawing's y), since the ending has no
+    /// waterline to stand it on. The stage's own `y` is tuned for its camera and the leaning drawing.
+    public var finaleY: Double?
+    /// In the ending, a flat panel (a solar wing, modelled lying flat for the stage's steep camera) is
+    /// stood on its edge facing the viewer, as the drawing shows it: the ending's camera looks level.
+    public var finaleStandsUp: Bool = false
 
     public init(
         _ model: String, x: Double, y: Double, z: Double, size: Double,
-        turnDeg: Double = 0, group: Int = 0, hasWindows: Bool = true
+        turnDeg: Double = 0, group: Int = 0, hasWindows: Bool = true, finaleY: Double? = nil, finaleStandsUp: Bool = false
     ) {
         self.model = model
         self.x = x
@@ -35,6 +42,8 @@ public struct SkylineModelPlacement: Equatable, Sendable {
         self.turnDeg = turnDeg
         self.group = group
         self.hasWindows = hasWindows
+        self.finaleY = finaleY
+        self.finaleStandsUp = finaleStandsUp
     }
 }
 
@@ -116,8 +125,9 @@ public enum CitySkylineModels {
     // MARK: - In a city's ending (sprint S4)
 
     /// The cities whose ending (the 30 s finale) stands the models along the relief's curve. Toronto
-    /// first (docs/apple-models-plan.md S4); the other four follow.
-    public static let finaleHosts: Set<String> = ["toronto"]
+    /// first (docs/apple-models-plan.md S4), then the other four. The grand ending and the credits
+    /// that follow a city's show (`.ending`, `.cityThenEnding`) keep the pushed-out drawings.
+    public static let finaleHosts: Set<String> = ["toronto", "new_orleans", "tokyo", "accra", "orbit_aurora"]
 
     /// The plan to use in a city's ending, or nil when that city's ending keeps the pushed-out drawing.
     public static func finalePlan(forHost hostId: String) -> SkylineModelPlan? {
@@ -125,15 +135,54 @@ public enum CitySkylineModels {
     }
 
     /// The stage's sizes already follow the drawn pieces' heights (the bank towers, City Hall, the
-    /// stadium, the houses); only the CN Tower and the white bank tower were kept down, to clear the
-    /// HUD bar (the drawn CN Tower is 7.4 tall, its stage model 5.6). The ending has no bar and its
-    /// camera stands far back, so those two grow to the drawing's height.
+    /// stadium, the houses); only the landmarks that were kept down to clear the HUD bar grow in the
+    /// ending (the drawn CN Tower is 7.4 tall, its stage model 5.6). The ending has no bar and its
+    /// camera stands far back, so each such landmark grows towards the drawing's height, as far as its
+    /// footprint still stands inside the front limit (`finaleFrontLimit`).
     public static let finaleSizeScale: Double = 1.0
-    public static let finaleModelScale: [String: Double] = ["cn_tower": 1.3, "bank_tower": 1.2]
+    public static let finaleModelScale: [String: Double] = [
+        // Toronto
+        "cn_tower": 1.3, "bank_tower": 1.2,
+        // New Orleans: the cathedral's spire stands over the French Quarter (drawn 7.2 tall)
+        "no_cathedral": 1.7,
+        // Tokyo: the tower (drawn 7.4), the acid clock building (5.5), the Board of Trade (6.0), the
+        // Wrigley tower (6.35), the pagoda (4.0) and the silver Shibuya block (4.75)
+        "tk_tower": 1.8, "tk_clock": 1.35, "ch_deco": 1.5, "ch_clock": 1.6, "tk_pagoda": 1.2, "tk_neon_b": 1.3,
+        // Accra: the lighthouse (drawn 4.5 and its lamp) and the Black Star Gate (drawn 6.6 with its star)
+        "ac_lighthouse": 1.35, "ac_gate": 1.4, "ac_memorial": 1.15,
+        // Orbit Aurora: a wing stood on its edge is as tall as it was deep (4.6 at the stage's size), the
+        // drawn wings are 3.15 tall
+        "au_wing": 0.8
+    ]
 
     /// Models that keep their full copy on the top tier after the show hands over to light copies: the
     /// stadium's light copy goes lumpy once it is large on screen (the stage cameras, Reduce Motion).
     public static let finaleKeepsFullCopy: Set<String> = ["stadium"]
+
+    /// Models that stand their light copy from the first moment on every tier, to keep a city's ending
+    /// under its triangle budget while HYDRA-1 and the full copies of everything else are on screen
+    /// (Tokyo measured 121,000 and New Orleans 119,000 with every full copy). Each is a model whose light
+    /// copy still reads well close up (captured beside the full copy, 2026-12-18): trees, a lattice tower,
+    /// a bullet train and the two Chicago towers. The glass and neon blocks, the pagoda, the clock tower,
+    /// the townhouses and the Superdome keep their full copy: their light copies go to cracked shards or
+    /// a crumpled sheet.
+    public static let finaleLightFromStart: Set<String> = [
+        "no_oak", "tk_cherry", "tk_bullet", "tk_tower", "ch_deco", "ch_clock"
+    ]
+
+    /// Whether a placement stands its full copy at the start of the ending on the top tier (`fullTier`).
+    public static func finaleStartsFull(_ p: SkylineModelPlacement, fullTier: Bool) -> Bool {
+        finaleUsesFullCopyOnly(p) || (fullTier && !finaleLightFromStart.contains(p.model))
+    }
+
+    /// Models whose light copy is a different shape from the full one (a bridge whose piers stop short,
+    /// so its deck sits lower), which would jump at the handover and ripple wrongly in the water: the
+    /// ending keeps their full copy throughout, as for a placement flagged `fullCopyOnly`.
+    public static let finaleFullCopyOnly: Set<String> = []
+
+    public static func finaleUsesFullCopyOnly(_ p: SkylineModelPlacement) -> Bool {
+        p.fullCopyOnly || finaleFullCopyOnly.contains(p.model)
+    }
 
     /// A model's back stands this far in front of the relief line (the drawing's front face).
     public static let finaleRearGap: Double = 0.1
@@ -141,6 +190,22 @@ public enum CitySkylineModels {
     public static let finaleFootSink: Double = 0.03
     /// Models further forward in the stage (larger z) also stand a little further forward in the ending.
     public static let finaleDepthSpread: Double = 0.3
+    /// The city's roadside props stand in two rows 3.5 and 6.5 in front of the relief line, outside the
+    /// middle `finalePropFreeHalfWidth` * 2 drawing units; a model out there keeps its front short of them.
+    public static let finalePropFreeHalfWidth: Double = 9
+    public static let finaleFrontLimitByProps: Double = 3.4
+    /// In the middle, where no props stand, a model's front may come as far as this (the show's stage
+    /// plane is 8 in front of the relief line).
+    public static let finaleFrontLimitInMiddle: Double = 6.0
+
+    /// A model too deep for the limit may stand with its middle behind the relief line by up to this
+    /// share of its half footprint (a dome: only its front half is ever seen).
+    public static let finaleMaxBackSink: Double = 0.2
+
+    /// How far in front of the relief line a model's front may come at drawing x.
+    public static func finaleFrontLimit(atX x: Double) -> Double {
+        abs(x - 32) >= finalePropFreeHalfWidth ? finaleFrontLimitByProps : finaleFrontLimitInMiddle
+    }
 
     /// Where and how large one model stands in a city's ending.
     public struct FinaleStand: Equatable, Sendable {
@@ -151,19 +216,45 @@ public enum CitySkylineModels {
         public let turnDeg: Double
         /// World distance from the relief line to its front, measured along the relief's normal.
         public let frontOffset: Double
+        /// World distance from the relief line to the middle of its footprint (a model with a broad
+        /// footprint may have its back half behind the line, where only sky stands).
+        public let centreOffset: Double
+        /// The relief's facing at that x alone (`turnDeg` less the plan's turn).
+        public let facingDeg: Double
+        /// A lean about its own x axis, applied before the facing: -90 stands a flat panel on its edge.
+        public let leanDeg: Double
     }
 
     /// Where a placement stands in the ending. `width` and `depth` are the model's own measures as
-    /// shares of its largest side (its mesh's `size.x` and `size.z`).
-    public static func finaleStand(_ p: SkylineModelPlacement, width: Double, depth: Double) -> FinaleStand {
+    /// shares of its largest side (its mesh's `size.x` and `size.z`); `height` is its `size.y` (a panel
+    /// stood on its edge is as thick as it is deep, and as tall as it is deep). `lowestShare` is where its
+    /// lowest point is above its foot, as a share of its size (a light copy of a bridge stops its piers
+    /// short), so the copy in use is lowered to touch the water. `plan` says whether the model floats.
+    public static func finaleStand(
+        _ p: SkylineModelPlacement, width: Double, depth: Double, height: Double = 0, lowestShare: Double = 0,
+        plan: SkylineModelPlan? = nil
+    ) -> FinaleStand {
         let size = p.size * (finaleModelScale[p.model] ?? finaleSizeScale)
         let facing = Finale3D.skylineAngle(p.x) * 180 / .pi
         // the model's footprint along the relief's normal, once turned (the facing carries on from the
-        // plan's own turn, which is relative to the normal)
-        let half = halfDepth(width: width, depth: depth, turnDeg: p.turnDeg) * size
-        let centre = finaleRearGap + half + max(0, p.z + 1.2) * finaleDepthSpread
-        let at = Finale3D.skylineWorld(p.x, -finaleFootSink, 0, back: -centre)
-        return FinaleStand(position: at, size: size, turnDeg: p.turnDeg + facing, frontOffset: centre + half)
+        // plan's own turn, which is relative to the normal). A panel on its edge is as thick as the
+        // model's own height.
+        let standsUp = p.finaleStandsUp
+        let half = halfDepth(width: width, depth: standsUp ? height : depth, turnDeg: p.turnDeg) * size
+        var centre = finaleRearGap + half + max(0, p.z + 1.2) * finaleDepthSpread
+        // a broad footprint comes no further forward than the props or the show allow; its back half
+        // then stands behind the relief line (a dome seen from the front), but its middle stays on it
+        let limit = finaleFrontLimit(atX: p.x)
+        if centre + half > limit { centre = max(-half * finaleMaxBackSink, limit - half) }
+        let floats = plan?.floats ?? false
+        var foot = floats ? (p.finaleY ?? p.y) : -finaleFootSink - (max(0, lowestShare) * size)
+        // stood on its edge, its depth becomes its height, centred on the foot: lift it by half
+        if standsUp { foot += 0.5 * depth * size }
+        let at = Finale3D.skylineWorld(p.x, foot, 0, back: -centre)
+        return FinaleStand(
+            position: at, size: size, turnDeg: p.turnDeg + facing, frontOffset: centre + half, centreOffset: centre,
+            facingDeg: facing, leanDeg: standsUp ? -90 : 0
+        )
     }
 
     // MARK: - Toronto (world_1 and Pulp Rescue)

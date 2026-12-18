@@ -191,9 +191,84 @@ Pictures: `docs/models-captures/s4-ipad-toronto-ending-<wave|show|prize>-before.
   headroom); the other light copies (the glass towers) look cracked where they get large; the drawn "far-off towers" the plan keeps are flat navy
   rectangles between the models; the flat roadside lamps and maples still stand in front of the models
   in the close sweep (2.5 to 7 s) and look cartoon-like beside them; the City Hall's plaza slab reads as
-  a white platform on the water; the other four cities, the grand ending and the Toronto part of `.cityThenEnding` are still the drawing.
-- Then the other four cities, then the mountain climb: a landmark on each city's ledge, citizens, the
-  tooth boat and balloons from `grand.mlk`.
+  a white platform on the water; the grand ending and the Toronto part of `.cityThenEnding` are still the drawing (the other four cities: see the next block).
+- Then the mountain climb: a landmark on each city's ledge, citizens, the tooth boat and balloons from `grand.mlk`.
+
+**Built 2026-12-18, the other four cities' endings** (branch `worktree-agent-a3bac42c51d635ef2`, from
+`apple-models`). Pictures: `docs/models-captures/s4-ipad-<new-orleans|tokyo|accra|aurora>-ending-<wave|show|prize>-before.jpg`
+against `-after.jpg` (iPad Pro 13-inch simulator, portrait, Debug, the 5 s, 11 s and 19.5 s marks of the show;
+`before` is `--skyline=flat`, `after` the models). The same mechanism as Toronto's: `finaleHosts` is now all five
+cities, each ending stands that city's stage plan along the relief (`FinaleCityModels`), built before the show
+clock starts, with the same shader, tiers, handover (14.5 s), reflection off at 26 s and models off at 27 s. The
+grand ending and the credits that follow a city's show (`.ending`, `.cityThenEnding`) are still the drawn reliefs,
+for all five cities: the credits reuse the cached relief, whose replaced drawing pieces would be missing once the
+models go off at 27 s, so switching them on is not free.
+
+- **What the shared code learned** (`CitySkylineModels`, all pinned in `CitySkylineModelsFinaleTests`):
+  - A front limit: a model's front never comes past the roadside props (3.4 out from the relief line, outside the
+    middle 18 units) or the show's stage plane (6.0 in the middle). A broad footprint is pulled back to it and may
+    stand with its middle up to 0.2 of its half footprint behind the line (the Superdome: only its front half is
+    seen). Toronto's stands are unchanged (`testTorontoStandsAsItDid`): the limit never bites there.
+  - Grounding: each copy is lowered by its own lowest point, so a light copy that stops short of its foot (the
+    bridge's piers, 0.185 of its size) still touches the water, in the reflection and on the medium tier.
+  - `finaleModelScale` grew for the landmarks the HUD bar had kept down on the stage (the ending has no bar and its
+    camera stands back): the cathedral 1.7, Tokyo Tower 1.8, the clock building 1.35, the Board of Trade 1.5, the
+    Wrigley tower 1.6, the pagoda 1.2, the silver Shibuya block 1.3, Jamestown lighthouse 1.35, Black Star Gate 1.4,
+    the mausoleum 1.15. Each stays inside its replaced drawing's height (+0.5) and the front limit.
+  - `finaleLightFromStart`: models that stand their light copy from the first moment, on every tier, because the
+    full copies put Tokyo and New Orleans over budget while HYDRA-1 (16,000 triangles) is on screen: the oaks, the
+    cherry trees, the bullet train, Tokyo Tower and the two Chicago towers. Their light copies were captured beside
+    the full ones and read well; the neon blocks, the pagoda, the clock tower, the townhouses and the Superdome
+    keep the full copy (their light copies are cracked shards or a crumpled sheet). `finaleFullCopyOnly` (empty)
+    is the hook for a model whose light copy changes its shape; the riverboat is `fullCopyOnly` in the plan and
+    keeps its full copy on every tier, reflection included.
+  - Test switch `--finale-copies=light` stands the light copies on any tier, to see the medium tier's ending.
+- **New Orleans**: the three shotgun houses, live oaks, the townhouses, the cathedral (now a real landmark over the
+  French Quarter), Superdome behind the townhouses, the neon trumpet, the riverboat (full copy) and the bridge. The
+  drawn streetcar, music notes, the cathedral's two arcaded halls and the lamps stay drawn.
+- **Tokyo**: the neon street, bullet train, cherry trees, pagoda, Shibuya's neon and silver block, Tokyo Tower, the
+  acid clock building and its neighbours, the Board of Trade and the Wrigley tower. The music studio's meter board,
+  the Skytree, Mount Fuji, the stone block and the Palmolive Building stay drawn.
+- **Accra**: palms (swaying), the canoe (rocking), Jamestown lighthouse, the mausoleum, Black Star Gate, the miswak
+  tree, the red rocks and the lodge, on the drawing's own motion groups. The flag, mountains, cog railway, pines and
+  balloon stay drawn.
+- **Orbit Aurora** floats (`floats`), so it has its own rule: no waterline and no reflection (the water is
+  hidden for the meteor show, and no reflection mesh is built), and each model hangs at a height on the drawing
+  itself (`finaleY`), taken from the drawn piece it replaces: wings from 2.1 up, the modules on the hull's line,
+  the cupola under it, the astronaut near the airlock and Skylab over the limb. The wings are modelled lying flat
+  for the stage's steep camera, which the ending's level camera sees edge-on as slivers; they are stood on their
+  edge facing the viewer (`finaleStandsUp`: a quarter turn forward, lifted by half their depth, turned along the
+  relief afterwards: `CityModelLibrary.transform(outerTurnDeg:)`) at 0.8 of their stage size, as the drawn panels
+  were. The astronaut rides the drawing's sway group.
+- **Triangles** (SceneKit's statistics on an iPad, whole screen, Debug build, simulator; peak over holds at 1, 3, 5, 7, 9,
+  11, 14, 15, 17, 20, 23, 26 s, then 27.5 and 28.5; budget 120,000):
+
+  | City | Flat ending (1 s / 23 s) | With models, 1 to 7 s (HYDRA-1 and the full copies) | 9 to 14 s | 23 s | 26 s |
+  |---|---|---|---|---|---|
+  | Toronto (as before) | 48,000 / not taken | 115,000 | 100,000 | 111,000 | 99,000 |
+  | New Orleans | 43,600 / 78,400 | 113,000 | 100,000 to 102,000 | 114,000 | 94,000 |
+  | Tokyo | 46,800 / 80,800 | 108,000 | 92,000 | 115,000 | 97,000 |
+  | Accra | 51,700 / 89,200 | 82,000 | 70,000 | 98,000 | 99,000 |
+  | Orbit Aurora | 40,200 / 75,300 | 65,000 | 49,000 | 83,000 | 83,000 |
+
+  Before the light-from-start list New Orleans measured 119,000 and Tokyo 121,000 in the first seconds. Every
+  city is now under the budget at every held moment; the highest are the 23 s frames (111,000 to 115,000), where the
+  light copies and their reflection stand under the mountain climb. Models and reflection together (full copies
+  while they stand, then light): Toronto 72,300 / about 30,000, New Orleans 75,800 / 42,300, Tokyo 67,100 / 39,700,
+  Accra 34,500 / 15,300, Aurora 26,000 / 5,300 (no reflection). The tests pin each city's share. The portal dive (27.5 s) is the
+  flat ending's own overshoot (145,000 in New Orleans and Tokyo, flat or with models, the same figure to the thousand:
+  the models are off by then): not this sprint's. Between the held
+  moments the peak was not swept; Reduce Motion (full copies until the show ends) and the medium tier were not measured.
+- **Still looks off, or not checked**: landscape and iPhone framing, a real device's frame time (the simulator ran at
+  60 fps), Reduce Motion in these four cities, the medium tier (only `--finale-copies=light` was looked at). After the
+  handover the light copies of Tokyo's neon blocks and clock tower, New Orleans' townhouses and bridge look cracked
+  where they get large (the same trade as Toronto's glass towers; keeping them full would add 14,000 to 20,000 and
+  put the 23 s moment over budget). The flat pieces kept in the drawing still dwarf some models (Tokyo's music studio
+  meter board, which Tokyo Tower rises through). New Orleans: the neon trumpet no longer glows, the steam over the
+  riverboat is gone with its drawn group, the drawn streetcar is a flat box beside the oak. Aurora: the cupola
+  hangs alone west of the first module (the stage's own layout), the truss that tied the station together is
+  not drawn any more, and the astronaut stands against the Earth's face as the drawn one did. Accra's roadside
+  palms and Tokyo's torii are still the flat props in front of the models. Tokyo's clock hands do not turn.
 
 ### S5. Home
 

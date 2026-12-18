@@ -97,7 +97,11 @@ enum FinaleCityModels {
 
     /// Which copy each tier draws: the top tier the full copy of a model (and light copies in the
     /// water, where a rippling dim reflection needs no more); the others the light copy throughout.
-    static func usesFullCopies(_ tier: QualityTier) -> Bool { tier == .ultra }
+    static func usesFullCopies(_ tier: QualityTier) -> Bool { tier == .ultra && !testLightCopies }
+
+    /// Test builds only (`--finale-copies=light`): every tier stands the light copies, to see the medium
+    /// tier's ending on the top tier's screen.
+    nonisolated(unsafe) static var testLightCopies = false
 
     /// Stands the plan's models along the relief. `haze` is the relief's far haze (rgb, weight).
     static func build(
@@ -118,20 +122,32 @@ enum FinaleCityModels {
             handedOver: CityModelLibrary.Instance, shown: Int
         )? {
             guard let model = library.kit.models[p.model] else { return nil }
-            let copy = full || p.fullCopyOnly ? model.near : model.far
-            let stand = CitySkylineModels.finaleStand(p, width: Double(copy.size.x), depth: Double(copy.size.z))
-            let at = SIMD3<Float>(Float(stand.position.x), Float(stand.position.y), Float(stand.position.z))
-            func instance(_ mesh: ModelMesh, position: SIMD3<Float>) -> CityModelLibrary.Instance {
-                CityModelLibrary.Instance(
+            let fullOnly = CitySkylineModels.finaleUsesFullCopyOnly(p)
+            let copy = CitySkylineModels.finaleStartsFull(p, fullTier: full) ? model.near : model.far
+            // every copy stands where the shown copy's footprint puts it, lowered to touch the water
+            // (a light copy of a bridge stops its piers short of its foot)
+            func stand(of mesh: ModelMesh) -> CitySkylineModels.FinaleStand {
+                CitySkylineModels.finaleStand(
+                    p, width: Double(copy.size.x), depth: Double(copy.size.z), height: Double(copy.size.y),
+                    lowestShare: Double(mesh.boundsMin.y), plan: plan
+                )
+            }
+            let shownStand = stand(of: copy)
+            func instance(_ mesh: ModelMesh) -> CityModelLibrary.Instance {
+                let s = stand(of: mesh)
+                return CityModelLibrary.Instance(
                     mesh: mesh,
-                    transform: CityModelLibrary.transform(position: position, size: Float(stand.size), turnDeg: Float(stand.turnDeg), leanDeg: lean)
+                    transform: CityModelLibrary.transform(
+                        position: SIMD3<Float>(Float(s.position.x), Float(s.position.y), Float(s.position.z)),
+                        size: Float(s.size), turnDeg: Float(p.turnDeg), leanDeg: lean + Float(s.leanDeg), outerTurnDeg: Float(s.facingDeg)
+                    )
                 )
             }
             // a model whose light copy is broken (`fullCopyOnly`) never uses it, in the water too; one whose
             // light copy goes lumpy keeps its full copy after the handover
-            let lightCopy = p.fullCopyOnly ? model.near : model.far
-            let handed = p.fullCopyOnly || CitySkylineModels.finaleKeepsFullCopy.contains(p.model) ? model.near : model.far
-            return (stand, instance(copy, position: at), instance(lightCopy, position: at), instance(handed, position: at), copy.triangleCount)
+            let lightCopy = fullOnly ? model.near : model.far
+            let handed = fullOnly || CitySkylineModels.finaleKeepsFullCopy.contains(p.model) ? model.near : model.far
+            return (shownStand, instance(copy), instance(lightCopy), instance(handed), copy.triangleCount)
         }
 
         var moving: [(placement: SkylineModelPlacement, stand: CitySkylineModels.FinaleStand)] = []
@@ -142,11 +158,14 @@ enum FinaleCityModels {
                 continue
             }
             standing.append(made.near)
-            reflected.append(made.far)
             handedOver.append(made.handedOver)
             shown += made.shown
             light += made.handedOver.mesh.triangleCount
-            mirrored += made.far.mesh.triangleCount
+            // a station in orbit has no water to show it in
+            if !plan.floats {
+                reflected.append(made.far)
+                mirrored += made.far.mesh.triangleCount
+            }
         }
 
         let main = library.finaleMaterial(mirror: false, haze: haze)
@@ -180,12 +199,16 @@ enum FinaleCityModels {
 
         for (p, stand) in moving {
             guard let model = library.kit.models[p.model] else { continue }
-            let copy = full || p.fullCopyOnly ? model.near : model.far
+            let fullOnly = CitySkylineModels.finaleUsesFullCopyOnly(p)
+            let copy = CitySkylineModels.finaleStartsFull(p, fullTier: full) ? model.near : model.far
             let at = SIMD3<Float>(Float(stand.position.x), Float(stand.position.y), Float(stand.position.z))
             func body(_ mesh: ModelMesh, material: SCNMaterial) -> SCNNode? {
                 let instance = CityModelLibrary.Instance(
                     mesh: mesh,
-                    transform: CityModelLibrary.transform(position: .zero, size: Float(stand.size), turnDeg: Float(stand.turnDeg), leanDeg: lean)
+                    transform: CityModelLibrary.transform(
+                        position: .zero, size: Float(stand.size), turnDeg: Float(p.turnDeg), leanDeg: lean + Float(stand.leanDeg),
+                        outerTurnDeg: Float(stand.facingDeg)
+                    )
                 )
                 guard let geometry = CityModelLibrary.mergedGeometry([instance]) else { return nil }
                 geometry.materials = [material]
@@ -195,15 +218,17 @@ enum FinaleCityModels {
             }
             let material = library.finaleMaterial(mirror: false, haze: haze)
             let moverTwin = library.finaleMaterial(mirror: true, haze: haze)
-            let lightCopy = p.fullCopyOnly ? model.near : model.far
-            guard let shownBody = body(copy, material: material), let reflectedBody = body(lightCopy, material: moverTwin) else { continue }
+            let lightCopy = fullOnly ? model.near : model.far
+            guard let shownBody = body(copy, material: material) else { continue }
+            let reflectedBody = plan.floats ? nil : body(lightCopy, material: moverTwin)
+            if !plan.floats && reflectedBody == nil { continue }
             let node = SCNNode()
             node.name = "finale_model_moving_\(p.group)"
             node.simdPosition = at
             node.addChildNode(shownBody)
             let mirror = SCNNode()
             mirror.simdPosition = at
-            mirror.addChildNode(reflectedBody)
+            if let reflectedBody { mirror.addChildNode(reflectedBody) }
             let a = Finale3D.skylineAngle(p.x)
             movers.append(Mover(
                 motion: art.motions[p.group - 1], node: node, mirror: mirror, rest: at,
@@ -212,7 +237,7 @@ enum FinaleCityModels {
             ))
             shown += copy.triangleCount
             light += copy.triangleCount
-            mirrored += lightCopy.triangleCount
+            if !plan.floats { mirrored += lightCopy.triangleCount }
         }
         guard standingNode != nil || !movers.isEmpty else { return nil }
         let showing = Showing(
