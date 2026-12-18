@@ -204,11 +204,12 @@ export const STAGE_FOLLOW_SIDE_MARGIN = 4.8;
 export const STAGE_GUM_SOUTH = 4.5;
 export const STAGE_GUM_SIDE = 2.5;
 /**
- * Sideways the screen is wider, so the camera stops further from the sides (the dark past the gum must not
- * show), and as near the south edge as ever: the gum is a thin strip there. And it looks a little
+ * Sideways the screen is wider, so the camera stops further from the sides (any further and the
+ * ship hides under the thumb stick), and as near the south edge as ever: the gum is a thin strip there. And it
+ * looks a little
  * further ahead (north), so the city's skyline clears the top bar (2026-12-17).
  */
-export const STAGE_FOLLOW_SIDE_MARGIN_LANDSCAPE = 9;
+export const STAGE_FOLLOW_SIDE_MARGIN_LANDSCAPE = 7.2;
 export const STAGE_FOLLOW_SOUTH_MARGIN_LANDSCAPE = 7.2;
 export const STAGE_LOOK_AHEAD_LANDSCAPE = -3.0;
 /**

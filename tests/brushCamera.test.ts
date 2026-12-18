@@ -520,8 +520,8 @@ describe('the other screens', () => {
     closeVec(stageCamera(2.65, 16, true).pos, v(4.8, 7.03, 24.18));
     closeVec(stageCamera(61.35, 16, true).pos, v(59.2, 7.03, 24.18));
     closeVec(stageCamera(30, 16, true, 32, 32).pos, v(27.2, 7.03, 24.18));
-    // sideways it stops 9 from the sides, 7.2 from the south edge and the same distance north, looking 3 ahead
-    closeVec(stageCamera(3.65, 16, false).look, v(9, 0.6, 13));
+    // sideways it stops 7.2 from the sides and the south edge and the same distance north, looking 3 ahead
+    closeVec(stageCamera(3.65, 16, false).look, v(7.2, 0.6, 13));
     closeVec(stageCamera(10, 26.35, false).look, v(10, 0.6, 21.8));
     closeVec(stageCamera(10, 2, false).look, v(10, 0.6, 7.4));
     // the 2x choice comes 1.6 times as near: as near as 2x was before 1x came 20% nearer

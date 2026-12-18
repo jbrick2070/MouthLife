@@ -468,8 +468,8 @@ final class BrushCameraTests: XCTestCase {
         assertVec(BrushCamera.stageCamera(probeX: 2.65, probeZ: 16, portrait: true).pos, SIMD3(4.8, 7.03, 24.18))
         assertVec(BrushCamera.stageCamera(probeX: 61.35, probeZ: 16, portrait: true).pos, SIMD3(59.2, 7.03, 24.18))
         assertVec(BrushCamera.stageCamera(probeX: 30, probeZ: 16, portrait: true, stageWidth: 32, stageDepth: 32).pos, SIMD3(27.2, 7.03, 24.18))
-        // sideways it stops 9 from the sides, 7.2 from the south edge and the same distance north, looking 3 ahead
-        assertVec(BrushCamera.stageCamera(probeX: 3.65, probeZ: 16, portrait: false).look, SIMD3(9, 0.6, 13))
+        // sideways it stops 7.2 from the sides and the south edge and the same distance north, looking 3 ahead
+        assertVec(BrushCamera.stageCamera(probeX: 3.65, probeZ: 16, portrait: false).look, SIMD3(7.2, 0.6, 13))
         assertVec(BrushCamera.stageCamera(probeX: 10, probeZ: 26.35, portrait: false).look, SIMD3(10, 0.6, 21.8))
         assertVec(BrushCamera.stageCamera(probeX: 10, probeZ: 2, portrait: false).look, SIMD3(10, 0.6, 7.4))
         // the 2x choice comes 1.6 times as near: as near as 2x was before 1x came 20% nearer

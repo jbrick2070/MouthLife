@@ -216,10 +216,10 @@ public enum BrushCamera {
     public static let stageFollowSideMargin: Double = 4.8
     public static let stageGumSouth: Double = 4.5
     public static let stageGumSide: Double = 2.5
-    /// Sideways the screen is wider, so the camera stops further from the sides (the dark past the gum
-    /// must not show), and as near the south edge as ever: the gum is a thin strip there. And it looks a
+    /// Sideways the screen is wider, so the camera stops further from the sides (any further and the
+    /// ship hides under the thumb stick), and as near the south edge as ever: the gum is a thin strip there. And it looks a
     /// little further ahead (north), so the city's skyline clears the top bar (2026-12-17).
-    public static let stageFollowSideMarginLandscape: Double = 9.0
+    public static let stageFollowSideMarginLandscape: Double = 7.2
     public static let stageFollowSouthMarginLandscape: Double = 7.2
     public static let stageLookAheadLandscape: Double = -3.0
 
