@@ -64,7 +64,7 @@ export const DRIFT_LIFE = 9;
  * The falling pieces, matched by eye to the app's captures: SceneKit shows far fewer than its rate times its life
  * (about a dozen on a phone held upright), drawn larger and a little see-through.
  */
-export const DRIFT_FALLING = { share: 0.4, size: 1.35, alpha: 0.82 } as const;
+export const DRIFT_FALLING = { share: 0.26, size: 1.5, alpha: 0.66 } as const;
 
 /** One piece at a moment: where, how large, turned how far, which of the sheet's eight cells, how solid. */
 export interface DriftPiece {
