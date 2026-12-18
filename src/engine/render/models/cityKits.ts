@@ -1,18 +1,19 @@
 /**
- * Each city's 3D models and the one picture they share: the VR edition's own files, which the Apple app ships
- * too. Fetched when a city is wanted, one city at a time; nothing waits on them.
+ * Each city's 3D models and the one picture they share: the files the VR edition and the Apple app ship, in
+ * this game's own copies (src/assets/models/cities, from src/quest/assets/ride), so neither game can break the other.
+ * Fetched when a city is wanted, one city at a time; nothing waits on them.
  */
 import type * as THREE from 'three';
-import accraKitUrl from '../../../quest/assets/ride/accra.mlk?url';
-import accraPictureUrl from '../../../quest/assets/ride/accra.webp?url';
-import newOrleansKitUrl from '../../../quest/assets/ride/new_orleans.mlk?url';
-import newOrleansPictureUrl from '../../../quest/assets/ride/new_orleans.webp?url';
-import orbitAuroraKitUrl from '../../../quest/assets/ride/orbit_aurora.mlk?url';
-import orbitAuroraPictureUrl from '../../../quest/assets/ride/orbit_aurora.webp?url';
-import tokyoKitUrl from '../../../quest/assets/ride/tokyo.mlk?url';
-import tokyoPictureUrl from '../../../quest/assets/ride/tokyo.webp?url';
-import torontoKitUrl from '../../../quest/assets/ride/toronto.mlk?url';
-import torontoPictureUrl from '../../../quest/assets/ride/toronto.webp?url';
+import accraKitUrl from '../../../assets/models/cities/accra.mlk?url';
+import accraPictureUrl from '../../../assets/models/cities/accra.webp?url';
+import newOrleansKitUrl from '../../../assets/models/cities/new_orleans.mlk?url';
+import newOrleansPictureUrl from '../../../assets/models/cities/new_orleans.webp?url';
+import orbitAuroraKitUrl from '../../../assets/models/cities/orbit_aurora.mlk?url';
+import orbitAuroraPictureUrl from '../../../assets/models/cities/orbit_aurora.webp?url';
+import tokyoKitUrl from '../../../assets/models/cities/tokyo.mlk?url';
+import tokyoPictureUrl from '../../../assets/models/cities/tokyo.webp?url';
+import torontoKitUrl from '../../../assets/models/cities/toronto.mlk?url';
+import torontoPictureUrl from '../../../assets/models/cities/toronto.webp?url';
 import { runInSteps } from './inSteps';
 import { fetchModelBytes, fetchModelTexture } from './modelFetch';
 import { decodeKitSteps, type KitModel } from './modelFile';

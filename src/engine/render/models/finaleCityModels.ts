@@ -110,10 +110,11 @@ export function finaleFootPicks(source: FinaleModelSource): { placement: Skyline
     const model = source.kit.models.get(placement.model);
     if (placement.group || seen.has(placement.model) || !model) continue;
     seen.add(placement.model);
-    const mesh = finaleCopies(placement, model).land;
-    const side = Math.max(sideOf(mesh, 0), sideOf(mesh, 1), sideOf(mesh, 2));
-    if (side <= 0 || sideOf(mesh, 1) <= 0) continue;
-    picks.push({ placement, mesh, height: (placement.size * sideOf(mesh, 1)) / side });
+    const { land: mesh, water: light } = finaleCopies(placement, model);
+    // ranked by the light copies, as in the app: the full bridge has long piers and would win over the riverboat
+    const side = Math.max(sideOf(light, 0), sideOf(light, 1), sideOf(light, 2));
+    if (side <= 0 || sideOf(light, 1) <= 0) continue;
+    picks.push({ placement, mesh, height: (placement.size * sideOf(light, 1)) / side });
   }
   return picks.sort((a, b) => b.height - a.height).slice(0, FINALE_FOOT.count);
 }

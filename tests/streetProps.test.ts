@@ -21,7 +21,7 @@ import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
 const SWIFT = readFileSync('native-apple/Sources/MouthLifeCore/Config/CityStreetProps.swift', 'utf8');
 const SWIFT_LOOK = readFileSync('native-apple/MouthLifeApp/Render/StreetPropModels.swift', 'utf8');
-const mesh = (name: string): ModelMesh => decodeMesh(new Uint8Array(readFileSync(`src/quest/assets/props/${name}.mlp`)), name);
+const mesh = (name: string): ModelMesh => decodeMesh(new Uint8Array(readFileSync(`src/assets/models/props/${name}.mlp`)), name);
 const lamp = mesh(STREET_PROPS.lampModel);
 const bulb = mesh(STREET_PROPS.bulbModel);
 
@@ -65,7 +65,7 @@ describe('the street props', () => {
       const m = mesh(name);
       expect(m.uvs, name).not.toBeNull();
       expect(m.indices.length / 3, name).toBeLessThanOrEqual(20_000);
-      expect(readFileSync(`src/quest/assets/props/${name}.webp`).length, name).toBeGreaterThan(0);
+      expect(readFileSync(`src/assets/models/props/${name}.webp`).length, name).toBeGreaterThan(0);
     }
   });
 

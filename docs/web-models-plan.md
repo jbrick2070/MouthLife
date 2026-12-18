@@ -18,7 +18,7 @@ Already the same in both: the stage camera, 1x/2x zoom, the pearl finish, the se
 
 ## 2. The approach
 
-- **Use the files that exist.** The skylines and props come from `src/quest/assets/ride/` and `props/`, through literal
+- **Use the files that exist.** The skylines and props come from the VR edition's `ride/` and `props/`, copied unchanged to `src/assets/models/cities/` and `props/` (`tests/questIsolation.test.ts` keeps the web game out of `src/quest/`), through literal
   `?url` imports, as the VR edition loads them. The four sprites are usdz files today; each is exported once, from the
   mesh the app ships, to the same `.mlp` format with UVs plus a colour and a normal picture (WebP) under
   `src/assets/models/`. The baked normal picture carries HYDRA-1's panel lines, so it is kept.

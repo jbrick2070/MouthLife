@@ -18,10 +18,10 @@ const buffer = (path: string): ArrayBuffer => {
 };
 const kits = new Map<string, CityKit['models']>();
 function kitOf(city: string): CityKit {
-  if (!kits.has(city)) kits.set(city, decodeKit(buffer(`src/quest/assets/ride/${city}.mlk`), city));
+  if (!kits.has(city)) kits.set(city, decodeKit(buffer(`src/assets/models/cities/${city}.mlk`), city));
   return { city, models: kits.get(city)!, picture: new THREE.Texture() };
 }
-const prop = (name: string) => decodeMesh(new Uint8Array(buffer(`src/quest/assets/props/${name}.mlp`)), name);
+const prop = (name: string) => decodeMesh(new Uint8Array(buffer(`src/assets/models/props/${name}.mlp`)), name);
 const lampFiles = (): StreetPropFiles => ({ lamp: prop('kerb_lamp'), bulb: prop('kerb_lamp_bulb'), landmark: null });
 
 const TORONTO = PLAYABLE_CARTRIDGES.world_1;
@@ -324,7 +324,7 @@ describe('the drawing', () => {
           const flat: string[] = [];
           for (let k = i; k < i + 9; k += 3) {
             const [y, z] = [p[k + 1] - SKYLINE_PLACE.baseY, p[k + 2] - SKYLINE_PLACE.baseZ];
-            flat.push(p[k].toFixed(2), (y * cos - z * sin).toFixed(2));
+            flat.push(p[k].toFixed(2), (Math.round((y * cos - z * sin) * 100) / 100 + 0).toFixed(2)); // + 0: no "-0.00"
             mesh.depth = Math.max(mesh.depth, Math.abs(y * sin + z * cos));
           }
           mesh.stands.push(`${p.slice(i, i + 9).join()} ${colours}`);
@@ -364,7 +364,7 @@ describe('the drawing', () => {
 
 describe('work in small steps', () => {
   it('gives the same mesh, and stops when it is no longer wanted', async () => {
-    const bytes = new Uint8Array(buffer('src/quest/assets/props/tokyo_vending.mlp'));
+    const bytes = new Uint8Array(buffer('src/assets/models/props/tokyo_vending.mlp'));
     const whole = decodeMesh(bytes);
     expect(await runInSteps(decodeMeshSteps(bytes))).toEqual(whole);
     let frames = 0;

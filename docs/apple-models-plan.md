@@ -565,8 +565,8 @@ proposed the changes; the owner said "yes do all of that". None of them changes 
 (`Finale3D.checksum`, the camera keys, the timeline): the Apple-only pieces live in
 `Sources/MouthLifeCore/Config/FinaleFraming.swift` and `MouthLifeApp/Render/FinaleDrift.swift`.
 
-- **Framing** (`FinaleFraming.city`): upright, the climb is 1.25x tighter and lifted so the summit sits about a
-  fifth of the way down; the ring of teeth 1.45x (upright), 1.7x (phone sideways), 1.45x (other sideways). A phone
+- **Framing** (`FinaleFraming.city`): upright, the climb is 1.12x tighter (1.25x cut the lowest ledges' medals at the
+  sides, 2026-12-18) and lifted so the summit sits about a quarter of the way down; the ring of teeth 1.45x (upright), 1.7x (phone sideways), 1.45x (other sideways). A phone
   held sideways lifts the emblem and prize by a tenth of the screen. Eases over 0.8 s; cuts under Reduce Motion.
   The 3D lens and the 2D sparks take the same framing.
 - **Fireworks upright**: twice the size, drawn in towards the middle and 11 units higher. Every third shell blooms

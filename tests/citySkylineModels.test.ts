@@ -25,7 +25,7 @@ const FILES: Record<string, string> = {
 };
 const nums = (s: string): number[] => s.split(',').map((v) => Number(v.trim()));
 const kitOf = (host: string) => {
-  const b = readFileSync(`src/quest/assets/ride/${host}.mlk`);
+  const b = readFileSync(`src/assets/models/cities/${host}.mlk`);
   return decodeKit(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, host);
 };
 

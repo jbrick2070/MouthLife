@@ -28,10 +28,11 @@ export interface FramingAdjust {
 export const FRAMING = {
   none: { zoom: 1, lift: 0 },
   /**
-   * The climb (the mountain rises from `molarEnd`): upright, a quarter tighter and the picture lifted
-   * so the summit sits about a fifth of the way down instead of 42%.
+   * The climb (the mountain rises from `molarEnd`): upright, a little tighter and the picture lifted so the
+   * summit sits about a quarter of the way down instead of 42%. Tighter than this and the lowest ledges'
+   * medals are cut by the sides of the screen.
    */
-  climbUpright: { zoom: 1.25, lift: 0.2 },
+  climbUpright: { zoom: 1.12, lift: 0.2 },
   /** The ring of teeth (from `portalOpen`): upright it spans about 85% of the width, about 40% down. */
   ringUpright: { zoom: 1.45, lift: -0.08 },
   /** The ring on a phone held sideways (wider than 1.9:1): it filled about a fifth of the width. */
@@ -224,14 +225,21 @@ export function cityAurora(index: number, t: number, reducedMotion: boolean): nu
  * phone). Under Reduce Motion it is still and at full size, and only fades in and out: draw `alpha` as
  * opacity, never as size. Null when there is no sign.
  */
-export function signEmblem(t: number, reducedMotion: boolean, boost: number): EmblemInstance | null {
+export function signEmblem(
+  t: number,
+  reducedMotion: boolean,
+  boost: number,
+  out: EmblemInstance = { x: 0, y: 0, z: 0, roll: 0, yaw: 0, scale: 0, alpha: 0, level: 0, glint: 0 }
+): EmblemInstance | null {
   const T = FINALE_TIMES;
   const gatherDone = T.emblemEnd + 0.6 * (T.gatherEnd - T.emblemEnd);
   if (t < T.emblemBurst || t >= gatherDone) return null;
   const age = t - T.emblemBurst;
   const grow = reducedMotion ? smooth01((age - 0.1) / 0.4) : backOut(age / 0.45);
   if (grow <= 0) return null;
-  let [x, y, z] = EMBLEM_WORLD.center;
+  let x = EMBLEM_WORLD.center[0];
+  let y = EMBLEM_WORLD.center[1];
+  let z = EMBLEM_WORLD.center[2];
   let scale = EMBLEM_WORLD.unit * boost * (reducedMotion ? 1 : grow);
   let alpha = reducedMotion ? grow : 1;
   if (t >= T.emblemEnd) {
@@ -247,9 +255,16 @@ export function signEmblem(t: number, reducedMotion: boolean, boost: number): Em
       scale *= 1 - e;
     }
   }
-  const glint = reducedMotion ? 0 : smooth01(age / 0.08) * Math.exp(-Math.max(0, age - 0.05) / 0.18);
-  const yaw = reducedMotion ? 0 : 0.22 * Math.sin(age * 1.3);
-  return { x, y, z, roll: 0, yaw, scale, alpha, level: 0, glint };
+  out.x = x;
+  out.y = y;
+  out.z = z;
+  out.roll = 0;
+  out.yaw = reducedMotion ? 0 : 0.22 * Math.sin(age * 1.3);
+  out.scale = scale;
+  out.alpha = alpha;
+  out.level = 0;
+  out.glint = reducedMotion ? 0 : smooth01(age / 0.08) * Math.exp(-Math.max(0, age - 0.05) / 0.18);
+  return out;
 }
 
 /** Overshoots a little and settles (finale3d.ts's pop). */

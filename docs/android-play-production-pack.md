@@ -1,6 +1,6 @@
-# MouthLife - Complete Google Play Store & Production Submission Pack (`1.1.5`, `versionCode 13`)
+# MouthLife - Complete Google Play Store & Production Submission Pack (`1.2.0`, `versionCode 14`)
 
-Prepared for the completed 16-day closed test (`16/16` days complete on 2026-12-17) and first Google Play Production submission of `org.mouthlife.plaque` (`versionName "1.1.5"`, `versionCode 13`; companion Wear OS release `versionCode 1000002`).
+Prepared for the completed 16-day closed test (`16/16` days complete on 2026-12-17) and first Google Play Production submission of `org.mouthlife.plaque` (`versionName "1.2.0"`, `versionCode 14`; companion Wear OS release `versionCode 1000002`).
 
 > House rules (`AGENTS.md`, `store/google-play/listing.md`, `docs/android-plan.md`):
 > 1. **Zero "kids" / audience wording** anywhere in the Title, Short Description, Full Description, Tags, or Release Notes across all 10 languages.
@@ -418,76 +418,98 @@ MouthLife 是一款教育遊戲及刷牙計時器，並非醫療工具。
 
 ---
 
-## 5. Multi-Language "What's New in 1.1.5" Release Notes (One-Paste Play Console XML Block)
+## 5. Multi-Language "What's New in 1.2" Release Notes (One-Paste Play Console XML Block)
 
 All 11 locale entries verified <= 500 characters, audience-neutral, and dash-free:
 
 ```xml
 <en-US>
-Welcome to MouthLife 1.1.5!
-• Foldable and dual-screen support: unfolds into Book and Tabletop two-screen views with a whole-mouth brushing mirror map, live 2D city minimap, outer-edge controls, Left-Handed mode, and hinge-angle 3D smile motion.
-• Smoother city progression: jump straight to the next unsealed city or start a 2-Minute Brush.
-• Built-in accessibility (adjustable Text Size, Reduced Motion, independent Vibration switch) plus Wear OS watch sync.
+Welcome to MouthLife 1.2!
+• A new 3D look: HYDRA-1, rolling germs, sugar crystals, street scenes and five detailed city skylines.
+• Bigger endings that fill the screen. Each city has its own stage, fireworks and prize.
+• A closer camera, with a 1x / 2x zoom button.
+• Clean a whole district and it lights up in gold.
+• Also here: foldable and two-screen layouts, Text Size, Reduced Motion and Wear OS watch sync.
 </en-US>
 <es-419>
-¡Bienvenido a MouthLife 1.1.5!
-• Soporte para pantallas plegables y dobles: vistas Libro y Sobremesa en dos pantallas con mapa espejo bucal completo, minimapa 2D en vivo, controles en los bordes, modo para zurdos y animación 3D según la bisagra.
-• Avance fluido entre ciudades para ir directo a la siguiente ciudad o al cepillado de 2 minutos.
-• Accesibilidad integrada (Tamaño de texto, Movimiento reducido, interruptor de Vibración) y soporte para Wear OS.
+¡Bienvenido a MouthLife 1.2!
+• Nuevo estilo 3D: HYDRA-1, gérmenes que ruedan, cristales de azúcar, escenas de calle y 5 horizontes urbanos detallados.
+• Finales más grandes a pantalla completa: cada ciudad tiene escenario, fuegos artificiales y premio.
+• Cámara más cercana con botón de zoom 1x / 2x.
+• Limpia un distrito entero y se ilumina en dorado.
+• Además: diseño plegable y doble pantalla, Tamaño de texto, Movimiento reducido y sincronización con reloj Wear OS.
 </es-419>
 <es-ES>
-¡Bienvenido a MouthLife 1.1.5!
-• Soporte para pantallas plegables y dobles: vistas Libro y Sobremesa en dos pantallas con mapa espejo bucal completo, minimapa 2D en vivo, controles en los bordes, modo para zurdos y animación 3D según la bisagra.
-• Avance fluido entre ciudades para ir directo a la siguiente ciudad o al cepillado de 2 minutos.
-• Accesibilidad integrada (Tamaño de texto, Movimiento reducido, interruptor de Vibración) y soporte para Wear OS.
+¡Bienvenido a MouthLife 1.2!
+• Nuevo aspecto 3D: HYDRA-1, gérmenes que ruedan, cristales de azúcar, escenas callejeras y 5 perfiles urbanos detallados.
+• Finales más grandes a pantalla completa, con escenario, fuegos artificiales y premio en cada ciudad.
+• Cámara más próxima con botón de zoom 1x / 2x.
+• Limpia todo un distrito y se ilumina en dorado.
+• Y más: diseño plegable y doble pantalla, Tamaño de texto, Movimiento reducido y sincronización con reloj Wear OS.
 </es-ES>
 <ja-JP>
-MouthLife 1.1.5 の新機能
-• 折りたたみ・2画面デバイスに対応：ブック表示とテーブルトップ表示で、口全体の歯磨きミラーマップ、リアルタイム2D街ミニマップ、外側エッジ操作、左利きモード、ヒンジ角度連動の3Dスマイル表示を楽しめます。
-• 街クリア後に次の街や2分間歯磨きへスムーズに進める進行改善。
-• 文字サイズ調整、動きの軽減、個別振動スイッチ、Wear OS ウォッチ連携に対応。
+MouthLife 1.2 へようこそ！
+• 新しい3Dビジュアル：HYDRA-1、転がるバイキン、砂糖の結晶、街角の風景、細部まで描かれた5つの都市のスカイラインが登場。
+• 画面いっぱいに広がる、さらに大きなエンディング。都市ごとに専用のステージ、花火、ご褒美を用意しました。
+• より近いカメラ視点になり、1x / 2x ズームボタンも追加。
+• 地区をすべてきれいにすると、金色にライトアップされます。
+• 折りたたみ端末・2画面レイアウト、文字サイズ、動きの軽減、Wear OS ウォッチとの同期にも対応しました。
 </ja-JP>
 <de-DE>
-Willkommen bei MouthLife 1.1.5!
-• Unterstützung für Falt- und Doppelbildschirme: Buch- und Tischmodus auf zwei Bildschirmen mit Ganzmund-Spiegelkarte beim Putzen, Live-2D-Stadtkarte, Außenrand-Steuerung, Linkshänder-Modus und 3D-Scharnierbewegung.
-• Flüssiger Übergang direkt zur nächsten offenen Stadt oder zum 2-Minuten-Putzen.
-• Barrierefreiheit (einstellbare Textgröße, Reduziertes Bewegen, eigener Vibrationsschalter) sowie Wear OS-Unterstützung.
+Willkommen bei MouthLife 1.2!
+• Neuer 3D-Look: HYDRA-1, rollende Keime, Zuckerkristalle, Straßenszenen und fünf detailreiche Skylines.
+• Größere Abschlussszenen im Vollbild: Jede Stadt bietet eine eigene Bühne, Feuerwerk und einen Preis.
+• Nähere Kamera mit Zoom-Taste (1x / 2x).
+• Reinige einen ganzen Bezirk, und er leuchtet golden auf.
+• Auch dabei: Layouts für Foldables und zwei Bildschirme, Textgröße, Reduziertes Bewegen und Sync für Uhren mit Wear OS.
 </de-DE>
 <fr-FR>
-Bienvenue dans MouthLife 1.1.5 !
-• Compatibilité écrans pliables et doubles : modes Livre et Table sur deux écrans avec carte miroir complète pendant le brossage, mini-carte 2D en direct, commandes aux bords, mode gaucher et sourire 3D lié à la charnière.
-• Progression fluide vers la ville suivante ou le brossage de 2 minutes.
-• Accessibilité intégrée (Taille du texte, Mouvement réduit, réglage indépendant des vibrations) et synchronisation Wear OS.
+Bienvenue dans MouthLife 1.2 !
+• Nouveau style 3D : HYDRA-1, microbes qui roulent, cristaux de sucre, scènes de rue et 5 horizons urbains détaillés.
+• Scènes de fin plus grandes en plein écran : chaque ville a sa scène, son feu d'artifice et son prix.
+• Caméra plus proche avec bouton de zoom 1x / 2x.
+• Nettoyez tout un quartier et il s'illumine en or.
+• Et aussi : affichage pliable et double écran, Taille du texte, Mouvement réduit et synchro montre Wear OS.
 </fr-FR>
 <pt-BR>
-Bem-vindo ao MouthLife 1.1.5!
-• Suporte para telas dobráveis e duplas: modos Livro e Mesa em duas telas com mapa espelhado completo da boca na escovação, minimapa 2D ao vivo, controles nas bordas, modo para canhotos e movimento 3D articulado.
-• Progressão fluida direto para a próxima cidade ou para a Escovação de 2 Minutos.
-• Acessibilidade integrada (Tamanho de texto, Movimento reduzido, controle de Vibração) e sincronização com Wear OS.
+Boas-vindas ao MouthLife 1.2!
+• Novo visual 3D: HYDRA-1, germes que rolam, cristais de açúcar, cenas de rua e 5 horizontes urbanos detalhados.
+• Cenas finais maiores em tela cheia: cada cidade tem palco próprio, fogos de artifício e prêmio.
+• Câmera mais próxima, com botão de zoom 1x / 2x.
+• Limpe um distrito inteiro e ele se ilumina em dourado.
+• E mais: layouts para dobráveis e duas telas, Tamanho do texto, Movimento reduzido e sincronização com relógio Wear OS.
 </pt-BR>
 <ko-KR>
-MouthLife 1.1.5 업데이트 안내
-• 폴더블 및 듀얼 스크린 완벽 지원: 북 모드와 테이블탑 2화면 레이아웃, 양치 중 전체 치아 거울 맵, 실시간 2D 도시 미니맵, 외곽 엄지 조작, 왼손잡이 모드 및 힌지 각도 연동 3D 스마일 모션을 제공합니다.
-• 도시 클리어 후 다음 도시나 2분 양치로 바로 이어지는 매끄러운 진행.
-• 글자 크기 조절, 모션 줄이기, 개별 진동 스위치 및 Wear OS 워치 연동 지원.
+MouthLife 1.2에 오신 것을 환영합니다!
+• 새로운 3D 비주얼: HYDRA-1, 굴러가는 세균, 설탕 결정, 거리 풍경과 정교한 5개 도시 스카이라인을 선보입니다.
+• 화면을 가득 채우는 더 커진 축하 엔딩. 도시마다 고유한 무대, 불꽃놀이, 보상이 준비되어 있습니다.
+• 더 가까워진 카메라와 1x / 2x 줌 버튼을 추가했습니다.
+• 한 구역을 모두 깨끗이 청소하면 황금빛으로 환하게 빛납니다.
+• 폴더블 및 듀얼 스크린 레이아웃, 글자 크기, 모션 줄이기, Wear OS 워치 동기화도 함께 지원합니다.
 </ko-KR>
 <zh-CN>
-欢迎体验 MouthLife 1.1.5！
-• 新增折叠屏与双屏支持：支持书本与桌面双屏模式，提供全口镜像刷牙地图、实时 2D 城市小地图、外侧拇指按键、左手模式与铰链角度 3D 微笑联动。
-• 更顺畅的城市推进：通关后可直达下一座未通关城市或开启 2 分钟刷牙。
-• 内置无障碍与舒适设置（文字大小调节、减少动态效果、独立振动开关）并支持 Wear OS 手表同步。
+欢迎来到 MouthLife 1.2！
+• 全新 3D 视觉风格：HYDRA-1、滚动的细菌、糖结晶、街景以及五座细节丰富的城市天际线。
+• 更大的全屏通关庆祝画面，每座城市都有专属舞台、烟花和奖品。
+• 镜头更贴近画面，并新增 1x / 2x 缩放按钮。
+• 清洁完整个街区，它就会亮起金色光芒。
+• 同时支持：折叠屏与双屏布局、文字大小、减少动态效果，以及 Wear OS 手表同步。
 </zh-CN>
 <zh-TW>
-歡迎體驗 MouthLife 1.1.5！
-• 新增摺疊螢幕與雙螢幕支援：支援書本與桌面雙螢幕模式，提供全口鏡像刷牙地圖、即時 2D 城市小地圖、外側拇指按鍵、左手模式與轉軸角度 3D 微笑連動。
-• 更順暢的城市推進：過關後可直達下一座城市或開啟 2 分鐘刷牙。
-• 內建無障礙與舒適設定（文字大小調整、減少動態效果、獨立震動開關）並支援 Wear OS 手錶同步。
+歡迎來到 MouthLife 1.2！
+• 全新 3D 視覺風格：HYDRA-1、滾動的細菌、糖結晶、街景，以及五座細節豐富的城市天際線。
+• 更盛大的全螢幕過關慶祝畫面。每座城市都有專屬舞台、煙火和獎品。
+• 鏡頭更貼近畫面，並新增 1x / 2x 縮放按鈕。
+• 清潔完整個街區，它就會亮起金色光芒。
+• 同時帶來：摺疊機與雙螢幕版面配置、文字大小、減少動態效果，以及 Wear OS 手錶同步。
 </zh-TW>
 <zh-HK>
-歡迎體驗 MouthLife 1.1.5！
-• 新增摺疊螢幕同雙螢幕支援：支援書本同桌面雙螢幕模式，提供全口鏡像刷牙地圖、即時 2D 城市小地圖、外側拇指按鍵、左手模式同轉軸角度 3D 微笑連動。
-• 更順暢的城市進度：過關後可直達下一個城市或開啟 2 分鐘刷牙。
-• 內置無障礙與舒適設定（文字大小設定、減少動態效果、獨立震動開關）並支援 Wear OS 手錶同步。
+歡迎來到 MouthLife 1.2！
+• 全新 3D 視覺效果：HYDRA-1、滾動的細菌、糖結晶、街景及五座細節豐富的城市天際線。
+• 更盛大的全屏幕過關慶祝畫面。每座城市均有專屬舞台、煙花及獎品。
+• 鏡頭距離更近，並配備 1x / 2x 縮放按鈕。
+• 清潔完一整個區域，它便會亮起金色光芒。
+• 同時加入：摺疊及雙屏幕版面佈局、文字大小、減少動態效果，以及 Wear OS 手錶同步。
 </zh-HK>
 ```
 
