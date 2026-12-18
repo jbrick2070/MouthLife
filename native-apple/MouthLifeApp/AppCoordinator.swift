@@ -201,6 +201,20 @@ public final class AppCoordinator {
     /// The city whose first Dive waits for the guide to close (see `diveFromHome`).
     @ObservationIgnored private var pendingDiveAfterTutorial: String?
 
+    #if os(macOS)
+    /// Mac only: whether the App Store offers a newer version (asked at most once a day). Home shows
+    /// it as a small note beside the ?. iPhone and iPad update automatically and never ask.
+    let storeUpdate = StoreUpdateChecker()
+    #endif
+    /// The newer version for Home's App Store note, or nil (always nil on iPhone and iPad).
+    public var storeUpdateVersion: String? {
+        #if os(macOS)
+        storeUpdate.offer?.version
+        #else
+        nil
+        #endif
+    }
+
     // Companion & Sheet UI State
     public var activeSheet: HubSheetKind?
     public var tappedCrownSummary: CompanionCrownSummary?
@@ -1119,6 +1133,12 @@ public final class AppCoordinator {
                 let parts = arg.dropFirst("--camera-at=".count).split(separator: ",").compactMap { Double($0) }
                 if parts.count == 2 { CitySkylineBuilder.testCameraAt = SIMD2<Double>(parts[0], parts[1]) }
             }
+            #if os(macOS)
+            // Home's App Store note for this version, without asking Apple (for screenshots).
+            if let arg = args.first(where: { $0.hasPrefix("--store-update=") }) {
+                storeUpdate.force(version: String(arg.dropFirst("--store-update=".count)))
+            }
+            #endif
         }
         #if os(iOS)
         // Test builds only (`--orientation=landscape|landscape-left|portrait`): turns the interface a moment
@@ -1670,6 +1690,22 @@ public final class AppCoordinator {
     public func dismissTutorialOffer() {
         tutorialGate.dismissOffer()
         showTutorialOffer = false
+    }
+
+    /// The App Store note's Update, after the grown-up answered: the app's page in the Mac App Store.
+    public func openStoreUpdate() {
+        #if os(macOS)
+        NativeSoundEngine.shared.playUiTap()
+        storeUpdate.openStorePage()
+        #endif
+    }
+
+    /// The App Store note's close button: this version is not mentioned again.
+    public func dismissStoreUpdate() {
+        #if os(macOS)
+        NativeSoundEngine.shared.playUiTap()
+        storeUpdate.dismiss()
+        #endif
     }
 
     /// Tapping a demo in the guide plays the sound that control makes in the game.
@@ -2389,6 +2425,10 @@ public final class AppCoordinator {
             let soundMs = Int((ProcessInfo.processInfo.systemUptime - soundBegan) * 1000)
             if soundMs >= 100 { crumb(#"sound came back in \#(soundMs) ms"#) }
             refreshReminders()
+            #if os(macOS)
+            // The App Store note: what the last answer said, and a new question once a day.
+            storeUpdate.refreshIfDue()
+            #endif
             // Health access taken away in Settings meanwhile: show it as off (the heart comes back).
             if healthLogOn && !HealthBrushLog.isAllowed { healthLogOn = false }
             if healthLogOn { HealthBrushLog.retryPendingWrites() }

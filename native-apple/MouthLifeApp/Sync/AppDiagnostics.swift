@@ -37,7 +37,8 @@ func crumb(_ text: @autoclosure () -> String) {
 /// All of it only in test builds (TestFlight and development). The App Store build keeps no diary,
 /// runs no watchdog and saves no reports: its privacy policy says the app collects no usage data,
 /// and that stays true in the plainest sense. A tester shares the diary as one text file from
-/// Settings; it holds no personal data, the app still has no network code, and Erase Save
+/// Settings; it holds no personal data, the diary is never sent anywhere (the app's only network
+/// request is the Mac's once-a-day App Store version lookup, StoreUpdateChecker), and Erase Save
 /// erases it with everything else.
 final class AppDiagnostics: NSObject, @unchecked Sendable {
     static let shared = AppDiagnostics()

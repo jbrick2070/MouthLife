@@ -57,6 +57,12 @@ public struct CompanionHubView: View {
     public let reducedMotion: Bool
     /// The brush button names the rinse when its step is enabled.
     public let includeRinse: Bool
+    /// Mac only: a newer version the App Store offers (`StoreUpdateChecker`), or nil.
+    public let storeUpdateVersion: String?
+    /// Opens the App Store page (after the grown-up question, which the note asks).
+    public let onOpenStoreUpdate: () -> Void
+    /// Waves this version away for good.
+    public let onDismissStoreUpdate: () -> Void
 
     @State private var showHint = true
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -91,7 +97,10 @@ public struct CompanionHubView: View {
         onDismissBrushResult: @escaping () -> Void = {},
         onStartFlossing: @escaping () -> Void = {},
         reducedMotion: Bool = false,
-        includeRinse: Bool = true
+        includeRinse: Bool = true,
+        storeUpdateVersion: String? = nil,
+        onOpenStoreUpdate: @escaping () -> Void = {},
+        onDismissStoreUpdate: @escaping () -> Void = {}
     ) {
         self.split = split
         self.brushResult = brushResult
@@ -100,6 +109,9 @@ public struct CompanionHubView: View {
         self.onStartFlossing = onStartFlossing
         self.reducedMotion = reducedMotion
         self.includeRinse = includeRinse
+        self.storeUpdateVersion = storeUpdateVersion
+        self.onOpenStoreUpdate = onOpenStoreUpdate
+        self.onDismissStoreUpdate = onDismissStoreUpdate
         self.molarFinishes = molarFinishes
         self.onTapPrizeMolar = onTapPrizeMolar
         self.save = save
@@ -436,11 +448,20 @@ public struct CompanionHubView: View {
                     .padding(.horizontal, 12)
                     .transition(.opacity)
             } else {
-                HStack {
+                HStack(alignment: .bottom, spacing: 10) {
+                    #if os(macOS)
+                    // The Mac App Store note waits while the offer card or a brush card is up, so
+                    // this row never holds two things at once.
+                    if let storeUpdateVersion, brushResult == nil {
+                        StoreUpdateNotice(version: storeUpdateVersion, onUpdate: onOpenStoreUpdate, onDismiss: onDismissStoreUpdate)
+                            .transition(.opacity)
+                    }
+                    #endif
                     Spacer(minLength: 0)
                     TutorialHelpButton(action: onOpenTutorial)
                 }
                 .padding(.horizontal, 14)
+                .animation(.easeOut(duration: 0.3), value: storeUpdateVersion)
             }
     }
 

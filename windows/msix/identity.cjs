@@ -115,6 +115,14 @@ function resolveProfile(config, profileName, { version } = {}) {
   requireVersion(shared.minWindowsVersion, false);
   requireVersion(shared.maxVersionTested, false);
   const displayName = requireText('displayName', source.displayName, 256);
+  // The live product's Store ID (Partner Center > Product identity). Only the Store profile has one:
+  // it turns on main.cjs's note that a newer version is in the Microsoft Store. A scratch package
+  // must never point a player at the real Store product.
+  const storeProductId = source.storeProductId;
+  if (storeProductId !== undefined &&
+      (!store || typeof storeProductId !== 'string' || !/^[0-9A-Z]{12}$/.test(storeProductId))) {
+    throw new Error('MSIX storeProductId must be the 12-character Store ID, and only the store profile may have one.');
+  }
   return {
     profile: profileName,
     store,
@@ -133,11 +141,14 @@ function resolveProfile(config, profileName, { version } = {}) {
     capabilities: [...capabilities],
     packageFamilyName: family,
     aumid: `${family}!${applicationId}`,
-    // Injected into the packaged package.json. main.cjs checks the live family against this value.
+    storeProductId: storeProductId ?? null,
+    // Injected into the packaged package.json. main.cjs checks the live family against this value,
+    // and asks about Store updates only when the Store ID is there.
     extraMetadata: {
       productName: displayName,
       version: resolvedVersion.split('.').slice(0, 3).join('.'),
       msixPackageFamilyName: family,
+      ...(storeProductId === undefined ? {} : { msixStoreProductId: storeProductId }),
     },
   };
 }

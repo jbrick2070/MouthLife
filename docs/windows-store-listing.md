@@ -175,7 +175,7 @@ MouthLife is a desktop app built with Electron and packaged as MSIX. runFullTrus
 **Notes for certification:**
 
 ```text
-MouthLife needs no account or sign-in, has no ads or in-app purchases, and works fully offline.
+MouthLife needs no account or sign-in, has no ads or in-app purchases, and works fully offline. Its only network request: at most once a day it reads one small file on the MouthLife website (https://jbrick2070.github.io/MouthLife/store-versions.json) to learn the version in the Microsoft Store. It sends nothing about the player. If that version is newer, Home shows a small note whose Update button opens this game's Store page after a math question.
 
 HOW TO TRY CORE FEATURES
 - 2-Minute Brush: on Home, select the green "2-Min Brush" button. The brush runs on its own for two minutes with chimes and voice cues and can be stopped early, followed by guided flossing and an optional fluoride rinse.
@@ -193,3 +193,4 @@ AUDIO
 
 - Record the submission date, the package SHA-256 from the build receipt and the certification result in `windows/README.md` under "Store candidate".
 - Keep `windows/msix/store-identity.json` at the package version that was submitted. Raise it before the next submission.
+- **Only after the Store shows the new package live**, set `"windows"` in `store/store-versions.json` to its version (for example `1.0.6.0`) and merge to master, which publishes it on the website. Installed copies of the Store app read that file at most once a day and, when it names a newer version than their own, show "MouthLife 1.0.6 is in the Microsoft Store" with an Update button. Changed too early, it would send players to a Store page that still offers the old version. To confirm what is live, the Store's public catalog names the package version: `https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=9PJQC97W6XFQ&market=US&languages=en-us` (look for `PackageFullName` `Fluxxuuss.MouthLifeBrushPlay_<version>_x64__nd3weheqf7a06`). A test of the file (`tests/storeUpdateNotice.test.ts`) refuses a version above the Store profile's in `windows/msix/store-identity.json`, and the website's deploy runs the tests first, so raise the profile (done before submitting) before this file. Until master deploys a change, the site keeps the old file (GitHub Pages may serve it for up to 10 more minutes).

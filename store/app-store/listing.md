@@ -21,7 +21,7 @@ Copy-paste ready for App Store Connect across **iOS, iPadOS, macOS, and watchOS*
 
 ## 2. App Privacy ("Nutrition Label")
 
-- **Data Collection:** Select **No, we do not collect data from this app** (`NSPrivacyTracking = false`, empty `NSPrivacyCollectedDataTypes`, zero network calls, zero analytics, zero third-party SDKs).
+- **Data Collection:** Select **No, we do not collect data from this app** (`NSPrivacyTracking = false`, empty `NSPrivacyCollectedDataTypes`, zero analytics, zero third-party SDKs). The only network request is the macOS app's version check: at most once a day it asks Apple's own lookup (`itunes.apple.com/lookup?bundleId=org.mouthlife.plaque`) for the version on the App Store, sending nothing about the player, and keeps only the answer on the Mac. That is not data collection, so the answer stays **No**. iPhone, iPad and Apple Watch make no network request.
 
 ---
 
@@ -119,7 +119,7 @@ All screenshots are already captured at exact App Store Connect dimensions from 
 - **Notes** (4000 max - 2201 chars, copy-paste block below):
 
 ```text
-MouthLife requires no account, has no ads or in-app purchases, and works 100% offline.
+MouthLife requires no account, has no ads or in-app purchases, and works 100% offline. (On the Mac it checks at most once a day whether a newer version is on the App Store and shows a small note if so; nothing else goes online.)
 
 HOW TO TRY CORE FEATURES
 • 2-Minute Brushing Timer: On Home, tap the green "2-Min Brush" button to run the hands-free 2-minute brush (you can tap the Home button to stop early), followed by optional 45-second guided flossing and an optional fluoride rinse for ages 6 and up. The rinse step is enabled by default and can be turned off in Settings.

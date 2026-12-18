@@ -1298,5 +1298,10 @@
  "Standard": "Padrão",
  "Text Size": "Tamanho do texto",
  "Vibration": "Vibração",
- "Camera zoom": "Zoom da câmera"
+ "Camera zoom": "Zoom da câmera",
+ "MouthLife {0} is in the App Store": "MouthLife {0} está disponível na App Store",
+ "MouthLife {0} is in the Microsoft Store": "MouthLife {0} está disponível na Microsoft Store",
+ "Update": "Atualizar",
+ "Opens the App Store.": "Abre a App Store.",
+ "Opens the Microsoft Store.": "Abre a Microsoft Store."
 }
