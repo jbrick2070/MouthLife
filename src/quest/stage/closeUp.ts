@@ -379,24 +379,39 @@ const DOME_FRAG = /* glsl */ `
   }
 `;
 
+function replaceRequired(source: string, anchor: string, replacement: string, label: string): string {
+  const next = source.replace(anchor, replacement);
+  if (next === source) {
+    throw new Error(`hookBasicNearFade: anchor "${anchor}" not found in ${label}`);
+  }
+  return next;
+}
+
 /** Adds the near fade to a basic (built-in) material through its compile hook (a fixed, cache-keyed variant). */
-function hookBasicNearFade(material: THREE.Material, near: THREE.IUniform<THREE.Vector4>, additive: boolean, whole: boolean): void {
+export function hookBasicNearFade(material: THREE.Material, near: THREE.IUniform<THREE.Vector4>, additive: boolean, whole: boolean): void {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uQuestNear = near;
-    shader.vertexShader = shader.vertexShader
-      .replace('void main() {', 'varying vec3 vQuestWorld;\nvoid main() {')
-      .replace(
-        '#include <project_vertex>',
-        `#include <project_vertex>
+    let vs = replaceRequired(shader.vertexShader, 'void main() {', 'varying vec3 vQuestWorld;\nvoid main() {', 'vertexShader');
+    vs = replaceRequired(
+      vs,
+      '#include <project_vertex>',
+      `#include <project_vertex>
   vec4 questWp = vec4(${whole ? 'vec3(0.0)' : 'transformed'}, 1.0);
   #ifdef USE_INSTANCING
     questWp = instanceMatrix * questWp;
   #endif
   vQuestWorld = (modelMatrix * questWp).xyz;`,
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', `varying vec3 vQuestWorld;\n${NEAR_FADE_GLSL}\nvoid main() {`)
-      .replace('#include <opaque_fragment>', `#include <opaque_fragment>\n  ${additive ? 'gl_FragColor.rgb' : 'gl_FragColor.a'} *= questNearFade(vQuestWorld);`);
+      'vertexShader',
+    );
+    shader.vertexShader = vs;
+    let fs = replaceRequired(shader.fragmentShader, 'void main() {', `varying vec3 vQuestWorld;\n${NEAR_FADE_GLSL}\nvoid main() {`, 'fragmentShader');
+    fs = replaceRequired(
+      fs,
+      '#include <opaque_fragment>',
+      `#include <opaque_fragment>\n  ${additive ? 'gl_FragColor.rgb' : 'gl_FragColor.a'} *= questNearFade(vQuestWorld);`,
+      'fragmentShader',
+    );
+    shader.fragmentShader = fs;
   };
   material.customProgramCacheKey = () => `quest-near-fade-${additive ? 'add' : 'alpha'}-${whole ? 'whole' : 'fragment'}`;
   material.needsUpdate = true;

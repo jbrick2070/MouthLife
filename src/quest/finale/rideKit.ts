@@ -64,12 +64,22 @@ export async function loadRideKit(city: string): Promise<RideKit> {
     if (!r.ok) throw new Error(`ride: ${url} answered ${r.status}`);
     return r;
   };
-  const [kit, picture] = await Promise.all([
-    get(urls.kit).then((r) => r.arrayBuffer()),
-    // The window light sits in the alpha, so the colours must not be multiplied by it.
-    get(urls.picture)
-      .then((r) => r.blob())
-      .then((b) => createImageBitmap(b, { imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })),
-  ]);
-  return { models: decodeRideKit(kit), picture };
+  const kitPromise = get(urls.kit).then((r) => r.arrayBuffer());
+  const picturePromise = get(urls.picture)
+    .then((r) => r.blob())
+    .then((b) => createImageBitmap(b, { imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
+  const [kitRes, picRes] = await Promise.allSettled([kitPromise, picturePromise]);
+  if (kitRes.status === 'rejected') {
+    if (picRes.status === 'fulfilled') picRes.value.close?.();
+    throw kitRes.reason;
+  }
+  if (picRes.status === 'rejected') {
+    throw picRes.reason;
+  }
+  try {
+    return { models: decodeRideKit(kitRes.value), picture: picRes.value };
+  } catch (err) {
+    picRes.value.close?.();
+    throw err;
+  }
 }

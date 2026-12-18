@@ -491,51 +491,56 @@ export class CabSkyline {
     });
 
     // 4. Meshes, with the backdrop's materials.
-    const mesh = (k: BucketKey, parent: THREE.Object3D) => {
-      const b = cab.get(k);
-      if (!b || b.positions.length === 0) return null;
-      const geometry = new THREE.BufferGeometry();
-      geometry.setAttribute('position', new THREE.Float32BufferAttribute(b.positions, 3));
-      geometry.setAttribute('color', new THREE.Float32BufferAttribute(b.colors, 3));
-      geometry.computeBoundingSphere();
-      this.geometries.push(geometry);
-      const m = new THREE.Mesh(geometry, material.get(k));
-      m.name = `cab-skyline-${k}`;
-      parent.add(m);
-      return m;
-    };
-    const parts: SkylinePart[] = [];
-    for (const k of order) {
-      const m = mesh(k, this.group);
-      if (!m) continue;
-      const [kind, d, s] = k.split(':');
-      if (kind === 'base') this.blocks.push({ mesh: m, district: -1 });
-      else this.lights.push({ mesh: m, district: Number(d), step: kind === 'sky' ? -1 : Number(s), group: -1 });
-      // The district skies are light on the dome, drawn by skyGlow.ts.
-      if (kind !== 'sky') parts.push({ mesh: m, node: null });
+    try {
+      const mesh = (k: BucketKey, parent: THREE.Object3D) => {
+        const b = cab.get(k);
+        if (!b || b.positions.length === 0) return null;
+        const geometry = new THREE.BufferGeometry();
+        this.geometries.push(geometry);
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(b.positions, 3));
+        geometry.setAttribute('color', new THREE.Float32BufferAttribute(b.colors, 3));
+        geometry.computeBoundingSphere();
+        const m = new THREE.Mesh(geometry, material.get(k));
+        m.name = `cab-skyline-${k}`;
+        parent.add(m);
+        return m;
+      };
+      const parts: SkylinePart[] = [];
+      for (const k of order) {
+        const m = mesh(k, this.group);
+        if (!m) continue;
+        const [kind, d, s] = k.split(':');
+        if (kind === 'base') this.blocks.push({ mesh: m, district: -1 });
+        else this.lights.push({ mesh: m, district: Number(d), step: kind === 'sky' ? -1 : Number(s), group: -1 });
+        // The district skies are light on the dome, drawn by skyGlow.ts.
+        if (kind !== 'sky') parts.push({ mesh: m, node: null });
+      }
+      art.motions.forEach((motion, g) => {
+        const members = art.skyline.filter((p) => p.group === g + 1);
+        if (members.length === 0) return;
+        const district = districtOf(members.reduce((sum, p) => sum + p.cx, 0) / members.length);
+        const node = new THREE.Group();
+        node.position.copy(rests[g]);
+        const moves = { group: node, rest: rests[g], maxSlide: motion.kind === 'slide' ? motion.args[0] * CAB_SKYLINE_SCALE : 0 };
+        const b = mesh(`gbase:${g}`, node);
+        if (b) {
+          this.blocks.push({ mesh: b, district });
+          parts.push({ mesh: b, node: moves });
+        }
+        const l = mesh(`glight:${g}`, node);
+        if (l) {
+          this.lights.push({ mesh: l, district, step: -1, group: g });
+          parts.push({ mesh: l, node: moves });
+        }
+        this.group.add(node);
+        this.moving.push({ motion, node, rest: rests[g] });
+      });
+      this.batch = buildSkylineBatch(parts);
+      this.group.add(this.batch.mesh);
+    } catch (err) {
+      this.dispose();
+      throw err;
     }
-    art.motions.forEach((motion, g) => {
-      const members = art.skyline.filter((p) => p.group === g + 1);
-      if (members.length === 0) return;
-      const district = districtOf(members.reduce((sum, p) => sum + p.cx, 0) / members.length);
-      const node = new THREE.Group();
-      node.position.copy(rests[g]);
-      const moves = { group: node, rest: rests[g], maxSlide: motion.kind === 'slide' ? motion.args[0] * CAB_SKYLINE_SCALE : 0 };
-      const b = mesh(`gbase:${g}`, node);
-      if (b) {
-        this.blocks.push({ mesh: b, district });
-        parts.push({ mesh: b, node: moves });
-      }
-      const l = mesh(`glight:${g}`, node);
-      if (l) {
-        this.lights.push({ mesh: l, district, step: -1, group: g });
-        parts.push({ mesh: l, node: moves });
-      }
-      this.group.add(node);
-      this.moving.push({ motion, node, rest: rests[g] });
-    });
-    this.batch = buildSkylineBatch(parts);
-    this.group.add(this.batch.mesh);
   }
 
   /** The block or light a ray met, by its own name, when what it hit is the skyline's one drawn mesh. */

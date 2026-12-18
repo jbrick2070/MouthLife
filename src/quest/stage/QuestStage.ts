@@ -712,13 +712,31 @@ export class QuestStage {
     enamel.setRinseWash(0, 0);
 
     // G3.2: the street props; a crumb scrubbed clean pops like a mound, with sugar-gold glints.
+    const cab = frame.view === 'cab';
+    // The table keeps its look: medium detail and no street patch (its near distance is metres, and
+    // the giant's eye is a metre away, so it would be skipped anyway; the switch makes it certain).
+    const detail = cab ? (frame.cabDetail ?? TABLE_DETAIL) : TABLE_DETAIL;
+    city.street.uQuestStreet.value = cab && this.streetDetail ? 1 : 0;
+    setStreetScale(city.street, frame.metresPerUnit);
+    if (frame.seat) this.lastSeatHeading = frame.seat.heading;
+    setStreetLamp(city.street, frame.seat ?? { x: frame.eye.x, z: frame.eye.z, heading: session.probeFacingRad });
+    // Update motes BEFORE crumbs/mounds pop so `motes.points.visible` is ready for the first bubblesAt() of a cab frame.
+    const mo = this.moteFrame;
+    mo.nowSec = nowSec;
+    mo.eye = frame.eye;
+    mo.groundY = ground(frame.eye.x, frame.eye.z);
+    mo.metresPerUnit = frame.metresPerUnit;
+    mo.cab = cab;
+    mo.reducedMotion = frame.reducedMotion;
+    this.motes.update(mo, city.street.uQuestLamp.value);
+
     // Run crumbs before emitting mound payoffs so any cell that holds both a mound and a crumb emits
     // exactly one burst, one glint group and one bubble group (preserving the sugar-gold crumb payoff).
     this.lastMetresPerUnit = frame.metresPerUnit;
     result.crumbPops = NO_CRUMB_POPS;
     this.poppedCrumbCells.clear();
     if (city.props) {
-      city.props.setCab(frame.view === 'cab', frame.metresPerUnit);
+      city.props.setCab(cab, frame.metresPerUnit);
       const pf = this.propFrame;
       pf.nowSec = nowSec;
       pf.eye = frame.eye;
@@ -739,7 +757,7 @@ export class QuestStage {
     mf.grid = session.grid;
     mf.eye = frame.eye;
     mf.metresPerUnit = frame.metresPerUnit;
-    mf.inCab = frame.view === 'cab';
+    mf.inCab = cab;
     result.moundPops = this.mounds.update(mf);
     for (const p of result.moundPops) {
       if (this.poppedCrumbCells.has(p.cell)) continue;
@@ -748,23 +766,6 @@ export class QuestStage {
       city.props?.glintsAt(`mound-${p.cell}`, p.x, ground(p.x, p.z), p.z, GLINT_COLORS.mound, nowSec);
       this.motes.bubblesAt(p.x, ground(p.x, p.z), p.z, nowSec, frame.metresPerUnit);
     }
-
-    const cab = frame.view === 'cab';
-    // The table keeps its look: medium detail and no street patch (its near distance is metres, and
-    // the giant's eye is a metre away, so it would be skipped anyway; the switch makes it certain).
-    const detail = cab ? (frame.cabDetail ?? TABLE_DETAIL) : TABLE_DETAIL;
-    city.street.uQuestStreet.value = cab && this.streetDetail ? 1 : 0;
-    setStreetScale(city.street, frame.metresPerUnit);
-    if (frame.seat) this.lastSeatHeading = frame.seat.heading;
-    setStreetLamp(city.street, frame.seat ?? { x: frame.eye.x, z: frame.eye.z, heading: session.probeFacingRad });
-    const mo = this.moteFrame;
-    mo.nowSec = nowSec;
-    mo.eye = frame.eye;
-    mo.groundY = ground(frame.eye.x, frame.eye.z);
-    mo.metresPerUnit = frame.metresPerUnit;
-    mo.cab = cab;
-    mo.reducedMotion = frame.reducedMotion;
-    this.motes.update(mo, city.street.uQuestLamp.value);
     // The gum walls share the cab switch: the table always takes the shared shader's own path.
     city.gum.uQuestGum.value = cab && this.gumDetail ? 1 : 0;
     setGumScale(city.gum, frame.metresPerUnit);

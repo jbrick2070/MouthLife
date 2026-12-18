@@ -81,6 +81,7 @@ import {
 import { FinaleSession, jumpFinaleFlightTimeForTest, startFinaleFlightForTest } from './finale/finaleSession';
 import { RIDE_COMFORT } from './finale/ridePath';
 import { keepForOffline, OFFLINE_TEXT, type OfflineState } from './offline';
+import { FrameErrorGate } from './loop';
 import { PlayClock } from './playClock';
 import { PANEL, panelPlacement, WorldPanel, type PanelBox } from './panel/WorldPanel';
 import {
@@ -913,10 +914,16 @@ lookBtn?.addEventListener('click', () => {
   syncLookControl(id);
   showCity(id);
 });
-// Page hide: write only what the store lacks (SaveSystem.flushIfChanged).
+// Page hide & document hidden: write only what the store lacks (SaveSystem.flushIfChanged).
 window.addEventListener('pagehide', () => {
   saves.flushIfChanged();
   refreshSaveNotice();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    saves.flushIfChanged();
+    refreshSaveNotice();
+  }
 });
 // Erase Save (docs/quest-plan.md O6): the grown-up question, then a second tap. The mounted city is
 // mounted again on the fresh save, so the old run can never record into it.
@@ -1844,6 +1851,10 @@ async function startSession(mode: QuestMode): Promise<void> {
     started.addEventListener('visibilitychange', () => {
       if (activeSession !== started) return;
       life.onVisibilityChange(started.visibilityState as SessionVisibility);
+      if (started.visibilityState !== 'visible') {
+        saves.flushIfChanged();
+        refreshSaveNotice();
+      }
       if (TEST_HOOKS && started.visibilityState !== 'visible') testFrameTimer?.pause();
       syncPause();
       if (started.visibilityState === 'visible') cabAudio.resumeIfNeeded();
@@ -1947,6 +1958,7 @@ function onSessionEnd(ended?: XRSession): void {
   syncPause();
   clock.restart();
   rigHeight = 0;
+  finaleNeedsRecenter = false;
   // Back in the preview, the cab's and table's calibration return to preview defaults (cab.heading kept).
   if (finaleSession.isActive) {
     finaleSession.recenter({ x: 0, y: 1.45, z: 0, yaw: 0 });
@@ -2014,6 +2026,7 @@ function showCity(id: string): void {
 }
 
 function mountChoice(choice: (typeof CITIES)[number]): void {
+  finaleNeedsRecenter = false;
   finaleSession.exit();
   let city: MountedCity;
   try {
@@ -2395,11 +2408,13 @@ function readControllers(frame: XRFrame | null, space: XRReferenceSpace | null, 
 // One loop for both: three.js drives it from the XR session while presenting, window rAF otherwise.
 // three.js asks for the next frame only after this returns, so a thrown error is caught here: it is
 // reported (status line, hook lastError) and the next frame runs as usual.
+const frameErrorGate = new FrameErrorGate();
 renderer.setAnimationLoop((timeMs: number, frame?: XRFrame) => {
   try {
     drawFrame(timeMs, frame ?? null);
+    frameErrorGate.onSuccess();
   } catch (err) {
-    report(err);
+    if (frameErrorGate.onError()) report(err);
   }
 });
 
@@ -2855,6 +2870,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           holdSec: TUNING.firstRunPauseHoldSec.value,
         });
       if (inCab) seatCab(city, frameDt);
+      // Read the eye world position before syncing beacons (and before non-cab panel facing) so beacons use this frame's eye.
+      camera.getWorldPosition(eye);
       if (inCab) syncBeacons();
       if (inCab) {
         steerNeedle(city, rawDt);
@@ -2973,8 +2990,6 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       } else {
         captionStrip.show(null);
       }
-      // The XR camera holds last frame's head pose; a frame late is well inside the depth cue's margin.
-      camera.getWorldPosition(eye);
       if (!inCab) {
         // The panel turns to face the player (room frame), wherever they stand round the table. The
         // room's world matrix is brought up to date first: straight after a city change the rig has a

@@ -72,3 +72,31 @@ export class FixedStepLoop {
     this.accumulatorSec = 0;
   }
 }
+
+/**
+ * Reports only the first failure in a consecutive run of failing frames so an animation loop
+ * does not flood `report(err)` at 72 Hz; resets as soon as a frame succeeds.
+ */
+export class FrameErrorGate {
+  private failing = false;
+  private suppressedCount = 0;
+
+  onSuccess(): void {
+    this.failing = false;
+    this.suppressedCount = 0;
+  }
+
+  /** Returns `true` only on the first error of a failing streak. */
+  onError(): boolean {
+    if (this.failing) {
+      this.suppressedCount++;
+      return false;
+    }
+    this.failing = true;
+    return true;
+  }
+
+  get suppressed(): number {
+    return this.suppressedCount;
+  }
+}

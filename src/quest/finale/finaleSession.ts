@@ -226,13 +226,18 @@ export class FinaleSession {
       const build = (name: string) =>
         loadRideKit(name).then((kit) => {
           if (gen !== this.gen) {
-            kit.picture.close();
+            kit.picture.close?.();
             return null;
           }
-          const ride = new RideWorld(name, kit);
-          ride.root.visible = false;
-          this.seat.add(ride.root);
-          return ride;
+          try {
+            const ride = new RideWorld(name, kit);
+            ride.root.visible = false;
+            this.seat.add(ride.root);
+            return ride;
+          } catch (err) {
+            kit.picture.close?.();
+            throw err;
+          }
         });
       const ready = Promise.all([
         this.kind === 'ending' ? null : build(hostId).then((ride) => void (this.ride = ride ?? this.ride)),
@@ -616,17 +621,9 @@ export class FinaleSession {
   private disposeWorldOnly(): void {
     this.shown = null;
     this.plaques?.faceMesh.removeFromParent();
-    const closePic = (rw: RideWorld | null) => {
-      const img = (rw as unknown as { picture?: { image?: { close?: () => void } } } | null)?.picture?.image;
-      img?.close?.();
-    };
-    const oldRide = this.ride;
-    const oldGrand = this.grand;
     this.ride?.dispose();
-    closePic(oldRide);
     this.ride = null;
     this.grand?.dispose();
-    closePic(oldGrand);
     this.grand = null;
     this.seat.removeFromParent();
     this.plaques?.dispose();

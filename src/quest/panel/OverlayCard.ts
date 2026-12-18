@@ -10,7 +10,7 @@ import { vrTextKey } from '../i18n/vrText';
 import { drawCitiesCard } from './cards/citiesCard';
 import { drawPauseCard, type PauseButtonSpec } from './cards/pauseCard';
 import { drawSettingsCard } from './cards/settingsCard';
-import { drawVictoryCard } from './cards/victoryCard';
+import { drawVictoryCard, victoryViewModelKey } from './cards/victoryCard';
 import { placeFacingEye } from './DashPanel';
 import { roundRect, UI_CARD, type UiRect } from './uiKit';
 import type {
@@ -331,10 +331,8 @@ export class OverlayCard {
     const highContrast = opts?.highContrast ?? false;
     const normalizedVm: VictoryViewModel = vm.moreButtons ? vm : { ...vm, moreButtons: [] };
 
-    const mainBtnsKey = normalizedVm.buttons.map((b) => `${b.id}:${b.label}:${b.primary ? 1 : 0}`).join('|');
-    const moreBtnsKey = (normalizedVm.moreButtons ?? []).map((b) => `${b.id}:${b.label}`).join('|');
-    const stateKey = `${vrTextKey()}:V:${normalizedVm.title}:${normalizedVm.themeAccent}:${normalizedVm.gradeLabel}:${normalizedVm.starCount}:${litStars}:${normalizedVm.won ? 1 : 0}:${view}:${moreOpen ? 1 : 0}:${textSize}:${highContrast ? 1 : 0}:${mainBtnsKey}:${moreBtnsKey}:${armed}:${selectedIndex}:${hasTrophyBeside ? 1 : 0}`;
-    let fullKey = `${stateKey}:${normalizedVm.scoreText}:${Math.round(clampedArm * 1000)}:${Math.round(clampedRev * 1000)}`;
+    const stateKey = `${vrTextKey()}:V:${victoryViewModelKey(normalizedVm)}:${litStars}:${view}:${moreOpen ? 1 : 0}:${textSize}:${highContrast ? 1 : 0}:${armed}:${selectedIndex}:${hasTrophyBeside ? 1 : 0}`;
+    let fullKey = `${stateKey}:${Math.round(clampedArm * 1000)}:${Math.round(clampedRev * 1000)}`;
     let timerLine: string | null = null;
     if (TEST_HOOKS) {
       if (overlayTimerLine) {

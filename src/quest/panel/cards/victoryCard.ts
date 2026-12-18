@@ -406,6 +406,41 @@ function drawFactView(
   }
 }
 
+/**
+ * Stable redraw key covering every field of `VictoryViewModel` drawn by `drawVictoryCard`,
+ * `drawResultView`, `drawDetailsView`, and `drawFactView` (C7).
+ */
+export function victoryViewModelKey(vm: VictoryViewModel): string {
+  const pillarsKey = vm.pillars.map((p) => `${p.label}=${p.value}:${p.accent}`).join('|');
+  const mainBtnsKey = vm.buttons.map((b) => `${b.id}:${b.label}:${b.primary ? 1 : 0}`).join('|');
+  const moreBtnsKey = (vm.moreButtons ?? []).map((b) => `${b.id}:${b.label}`).join('|');
+  return [
+    vm.title,
+    vm.subtitle,
+    vm.heroBadge,
+    vm.hostCityLabel,
+    vm.themeAccent,
+    vm.themeSecondary,
+    vm.themeTagline,
+    vm.won ? 1 : 0,
+    vm.campaignMastered ? 1 : 0,
+    vm.gradeLabel,
+    vm.starCount,
+    vm.totalScore,
+    vm.scoreText,
+    vm.cleanText,
+    vm.timeText,
+    vm.ionsText,
+    vm.sparkleSummary,
+    vm.newBest ? 1 : 0,
+    vm.upgradesText ?? '',
+    pillarsKey,
+    `${vm.lesson.badge}|${vm.lesson.meta}|${vm.lesson.title}|${vm.lesson.body}`,
+    mainBtnsKey,
+    moreBtnsKey,
+  ].join('\u001f');
+}
+
 export function drawVictoryCard(
   g: CanvasRenderingContext2D,
   input: VictoryCardRenderInput,

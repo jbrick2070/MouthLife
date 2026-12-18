@@ -98,7 +98,7 @@ export class DirtyPatchCache {
         const bx = Math.min(DIRTY_BINS_X - 1, Math.max(0, Math.floor(wx / binW)));
         const baseBinId = bz * DIRTY_BINS_X + bx;
         const reg = regionOf ? regionOf(wx, wz) : 0;
-        const binId = regionOf ? baseBinId * 64 + Math.max(0, reg + 1) : baseBinId;
+        const binId = regionOf ? baseBinId * 1024 + Math.max(0, reg + 1) : baseBinId;
         let entry = accum[di].get(binId);
         if (!entry) {
           entry = { cells: [], sx: 0, sz: 0 };

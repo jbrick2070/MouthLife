@@ -39,10 +39,12 @@ function preserveOuterSpaces(original: string, translatedCore: string): string {
 }
 
 /** Single-pass `{0}`, `{1}`, ... substitution (never re-expands braces or `$` inside slot values). */
-export function fillVrSlots(template: string, values: readonly string[]): string {
+export function fillVrSlots(template: string, values: readonly (string | undefined | null)[]): string {
   return template.replace(/\{(\d+)\}/g, (full, digits) => {
     const idx = Number(digits);
-    return idx >= 0 && idx < values.length ? values[idx] : full;
+    if (idx < 0 || idx >= values.length) return full;
+    const v = values[idx];
+    return v === undefined || v === null ? '' : v;
   });
 }
 
@@ -171,7 +173,10 @@ export class VrTranslator {
     for (const cb of [...this.listeners]) cb();
   }
 
-  /** Switches to `pref` (`'auto'` or a `CoachLanguage`), loading both VR and shared packs before swapping. */
+  /**
+   * Switches to `pref` (`'auto'` or a `CoachLanguage`), loading the VR pack first and switching the
+   * shared translator only when that succeeds; on failure both stay as they were.
+   */
   async setLanguage(
     pref: LanguagePref,
     preferredLanguages?: readonly string[],
@@ -179,21 +184,24 @@ export class VrTranslator {
     const target = resolveVrLanguage(pref, preferredLanguages);
     const token = ++this.loadToken;
     let vrCatalog: Catalog | null = null;
-    const vrPromise = (async () => {
-      if (target === 'en') return;
+    if (target !== 'en') {
       const loader = this.loaders[`./locales/vr-${target}.json`];
-      if (!loader) return;
+      if (!loader) return this.lang;
       try {
         const mod = await loader();
-        vrCatalog = ('default' in mod ? mod.default : mod) as Catalog;
+        const loaded = (mod && 'default' in mod ? mod.default : mod) as Catalog | null | undefined;
+        if (!loaded || typeof loaded !== 'object') return this.lang;
+        vrCatalog = loaded;
       } catch {
-        vrCatalog = null;
+        return this.lang;
       }
-    })();
-    const sharedPromise = Promise.resolve()
-      .then(() => this.setSharedLanguage(target))
-      .catch(() => undefined);
-    await Promise.all([vrPromise, sharedPromise]);
+      if (token !== this.loadToken) return this.lang;
+    }
+    try {
+      await this.setSharedLanguage(target);
+    } catch {
+      // Shared pack may be unavailable offline; the VR pack already loaded, so still install it.
+    }
     if (token !== this.loadToken) return this.lang;
     this.installCatalog(target, vrCatalog, pref);
     return this.lang;
@@ -203,10 +211,12 @@ export class VrTranslator {
    * Translates `english` (looking in the VR pack, then the shared translator, then falling back to English)
    * and substitutes any `{0}`, `{1}`, ... slots (translating known city/world names inside slots too).
    */
-  t(english: string, ...slots: readonly (string | number)[]): string {
+  t(english: string, ...slots: readonly (string | number | undefined | null)[]): string {
     if (!english) return english;
     if (this.lang === 'en') {
-      return slots.length > 0 ? fillVrSlots(english, slots.map((s) => String(s))) : english;
+      return slots.length > 0
+        ? fillVrSlots(english, slots.map((s) => (s === undefined || s === null ? '' : String(s))))
+        : english;
     }
 
     if (slots.length > 0) {
@@ -234,7 +244,8 @@ export class VrTranslator {
     return found !== null ? preserveOuterSpaces(english, found) : english;
   }
 
-  private translateSlotValue(slot: string | number): string {
+  private translateSlotValue(slot: string | number | undefined | null): string {
+    if (slot === undefined || slot === null) return '';
     if (typeof slot === 'number') return String(slot);
     const core = slot.trim();
     if (!core || !/[A-Za-z]/.test(core)) return slot;
@@ -314,7 +325,7 @@ export class VrTranslator {
 
 export const vrTranslator = new VrTranslator();
 
-export function vrT(english: string, ...slots: readonly (string | number)[]): string {
+export function vrT(english: string, ...slots: readonly (string | number | undefined | null)[]): string {
   return vrTranslator.t(english, ...slots);
 }
 

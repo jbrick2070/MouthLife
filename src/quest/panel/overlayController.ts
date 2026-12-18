@@ -440,12 +440,24 @@ export class OverlayController {
     if (!this.guard.isArmed) return;
     if (this.mode === 'victory' && this.victoryVm) {
       const btns = this.activeVictoryButtons;
-      const picked = btns[this.selected] ?? btns[0];
-      if (picked) this.executeVictoryAction(picked.action);
+      const idx = this.selected;
+      if (btns.length === 0) {
+        this.selected = 0;
+      } else if (idx < 0 || idx >= btns.length) {
+        this.selected = Math.max(0, Math.min(btns.length - 1, idx));
+      } else {
+        this.executeVictoryAction(btns[idx].action);
+      }
     } else if (this.mode === 'pause') {
       const btns = this.activePauseButtons;
-      const picked = btns[this.selected] ?? btns[0];
-      if (picked) this.executePauseAction(picked.id, false);
+      const idx = this.selected;
+      if (btns.length === 0) {
+        this.selected = 0;
+      } else if (idx < 0 || idx >= btns.length) {
+        this.selected = Math.max(0, Math.min(btns.length - 1, idx));
+      } else {
+        this.executePauseAction(btns[idx].id, false);
+      }
     } else if (this.mode === 'settings') {
       const city = this.deps.getCurrentCity();
       if (city) {
@@ -811,8 +823,14 @@ export class OverlayController {
         } else if (presses.trigger && hit && hit.buttonIndex >= 0 && moreBtns[hit.buttonIndex]) {
           chosen = moreBtns[hit.buttonIndex].action;
         } else if (presses.a) {
-          const picked = moreBtns[this.selected] ?? moreBtns[0];
-          if (picked) chosen = picked.action;
+          const idx = this.selected;
+          if (moreBtns.length === 0) {
+            this.selected = 0;
+          } else if (idx < 0 || idx >= moreBtns.length) {
+            this.selected = Math.max(0, Math.min(moreBtns.length - 1, idx));
+          } else {
+            chosen = moreBtns[idx].action;
+          }
         } else if (presses.x && finaleShortcut) {
           chosen = finaleShortcut.action;
         } else if (presses.y && viewShortcut) {
@@ -849,11 +867,13 @@ export class OverlayController {
             chosen = { kind: 'selectView', view: VICTORY_VIEWS[hit.buttonIndex - actionCount] };
           }
         } else if (presses.a) {
-          if (this.selected >= actionCount && this.selected < totalSlots) {
-            chosen = { kind: 'selectView', view: VICTORY_VIEWS[this.selected - actionCount] };
+          const idx = this.selected;
+          if (idx >= actionCount && idx < totalSlots) {
+            chosen = { kind: 'selectView', view: VICTORY_VIEWS[idx - actionCount] };
+          } else if (idx >= 0 && idx < actionCount) {
+            chosen = mainBtns[idx].action;
           } else {
-            const picked = mainBtns[this.selected] ?? mainBtns[0];
-            if (picked) chosen = picked.action;
+            this.selected = totalSlots > 0 ? Math.max(0, Math.min(totalSlots - 1, idx)) : 0;
           }
         } else if (presses.b) {
           if (this.victoryView !== 'result') {
@@ -886,8 +906,14 @@ export class OverlayController {
       } else if (presses.trigger && hit && hit.buttonIndex >= 0 && btns[hit.buttonIndex]) {
         this.executePauseAction(btns[hit.buttonIndex].id, input.presenting);
       } else if (presses.a) {
-        const picked = btns[this.selected] ?? btns[0];
-        if (picked) this.executePauseAction(picked.id, input.presenting);
+        const idx = this.selected;
+        if (btns.length === 0) {
+          this.selected = 0;
+        } else if (idx < 0 || idx >= btns.length) {
+          this.selected = Math.max(0, Math.min(btns.length - 1, idx));
+        } else {
+          this.executePauseAction(btns[idx].id, input.presenting);
+        }
       }
     } else if (modeAtStart === 'settings' && city) {
       const rows = this.getSettingsRows(city, input.reducedMotion);

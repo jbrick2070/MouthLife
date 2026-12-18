@@ -20,7 +20,8 @@ import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { extname, join, relative } from 'node:path';
+import { extname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadPlaywright, ROOT } from '../ms-store/browser.mjs';
 
 const arg = (name, fallback = null) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback);
@@ -28,8 +29,8 @@ const BASE = arg('--base', '8d78c3d');
 const INDEX_BASE = arg('--index-base', '8d78c3d');
 
 /**
- * Authorized shared-file edits during the VR sprint run (A2). Each later task with Shared files adds its own
- * row: `{ file: '<repo path>', built: ['sw.js' | 'assets/index-*.js'] }`. Empty until such a task lands.
+ * Authorized shared-file edits during the VR sprint run (A2). Each task with Shared files adds its own
+ * row: `{ file: '<repo path>', built: ['sw.js' | 'assets/index-*.js'] }`.
  * @type {readonly { file: string; built: readonly string[] }[]}
  */
 const SHARED_EDITS = [
@@ -79,18 +80,40 @@ function buildBoth(cwd, into, name) {
   }
 }
 
+const INDEX_CHUNK_RE = /index-[A-Za-z0-9_-]+\.js/g;
+
+/** Normalises the hashed web index bundle filename so base and HEAD file lists pair cleanly. */
+export function normAssetName(f) {
+  return f.replace(INDEX_CHUNK_RE, 'index-*.js');
+}
+
+/** Builds a normalized-name map and throws if two distinct built files collide under one normalized name. */
+export function indexByNorm(files, norm = normAssetName) {
+  const map = new Map();
+  for (const f of files) {
+    const key = norm(f);
+    const prev = map.get(key);
+    if (prev !== undefined && prev !== f) {
+      throw new Error(`Normalized asset name collision for "${key}": "${prev}" and "${f}"`);
+    }
+    map.set(key, f);
+  }
+  return map;
+}
+
 /** Production assets: exact byte-for-byte match except built files unlocked by an active SHARED_EDITS change. */
 function compareAssets(baseDir, indexBaseDir, headDir, revs, indexRevs) {
-  const indexName = /index-[A-Za-z0-9_-]+\.js/g;
+  const indexName = INDEX_CHUNK_RE;
   const isIndex = (f) => /index-[A-Za-z0-9_-]+\.js$/.test(f);
-  const norm = (f) => f.replace(indexName, 'index-*.js');
+  const norm = normAssetName;
   const baseFiles = listFiles(baseDir);
   const headFiles = listFiles(headDir);
+  indexByNorm(baseFiles, norm);
+  const headByNorm = indexByNorm(headFiles, norm);
   const bn = baseFiles.map(norm);
   const hn = headFiles.map(norm);
   const onlyBase = bn.filter((f) => !hn.includes(f));
   const onlyHead = hn.filter((f) => !bn.includes(f));
-  const headByNorm = new Map(headFiles.map((f) => [norm(f), f]));
   const pairs = baseFiles.filter((f) => headByNorm.has(norm(f))).map((f) => [f, headByNorm.get(norm(f))]);
   const stamped = pairs.filter(([a, b]) => a !== b).map(([a, b]) => `${a} / ${b}`);
   check(`dist/ file lists match apart from the stamped index-*.js (${baseFiles.length} files)`, onlyBase.length === 0 && onlyHead.length === 0 && stamped.length <= 1 && pairs.every(([a, b]) => a === b || isIndex(a)), `only at base: ${onlyBase.join(' ') || '-'}; only at HEAD: ${onlyHead.join(' ') || '-'}; names that differ: ${stamped.join(' ') || 'none'}`);
@@ -114,7 +137,7 @@ function compareAssets(baseDir, indexBaseDir, headDir, revs, indexRevs) {
 
   const unexpectedBuiltDiffs = [];
   const authorizedBuiltDiffs = [];
-  const indexBaseByNorm = new Map(listFiles(indexBaseDir).map((f) => [norm(f), f]));
+  const indexBaseByNorm = indexByNorm(listFiles(indexBaseDir), norm);
   for (const [fa, fb] of pairs) {
     const normalized = norm(fa);
     let differs = false;
@@ -290,7 +313,10 @@ async function gameplayFrame(browser, url, name) {
 }
 
 /** The largest per-channel difference between two frames, and how many pixels differ at all. */
-function compareFrames(a, b) {
+export function compareFrames(a, b) {
+  if (a.length !== b.length) {
+    throw new Error(`Frame buffer length mismatch: ${a.length} vs ${b.length}`);
+  }
   let max = 0;
   let differing = 0;
   for (let i = 0; i < a.length; i += 4) {
@@ -380,7 +406,9 @@ async function main() {
   process.exit(failed.length === 0 && results.length > 0 ? 0 : 1);
 }
 
-main().catch((e) => {
-  console.error(`FAIL: ${e.stack ?? e}`);
-  process.exit(1);
-});
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((e) => {
+    console.error(`FAIL: ${e.stack ?? e}`);
+    process.exit(1);
+  });
+}

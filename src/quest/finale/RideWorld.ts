@@ -61,6 +61,12 @@ const LOOKS: Readonly<Record<string, RideLook>> = {
 /** The order the campaign flies them in: each ride arrives under the next city's sky. */
 const CITY_ORDER = ['toronto', 'new_orleans', 'tokyo', 'accra', 'orbit_aurora'];
 
+/** Returns the sky-look key a flight transitions toward (cities not in CITY_ORDER keep their own look). */
+export function nextLookKey(city: string): string {
+  const idx = CITY_ORDER.indexOf(city);
+  return idx >= 0 ? CITY_ORDER[(idx + 1) % CITY_ORDER.length] : city;
+}
+
 /** When and where each firework opens: beside and above the route, a little ahead of the player. */
 export const BURSTS: readonly { t: number; x: number; y: number; z: number; size: number }[] = [
   { t: 6.6, x: -17, y: 30, z: -84, size: 10 }, { t: 7.6, x: 15, y: 36, z: -104, size: 11 }, { t: 8.6, x: -9, y: 40, z: -112, size: 12 },
@@ -144,6 +150,8 @@ export class RideWorld {
   private readonly dome: THREE.Mesh;
   private readonly city: THREE.BatchedMesh;
   private readonly mirror: THREE.BatchedMesh;
+  private readonly quay: THREE.Mesh;
+  private readonly water: THREE.Mesh;
   private readonly shore: THREE.Object3D[];
   private readonly places: { place: RidePlace; nearId: number; farId: number; near: boolean; shown: boolean; reach: number }[] = [];
   private readonly looks: { key: string; from: THREE.Color; to: THREE.Color }[] = [];
@@ -157,6 +165,7 @@ export class RideWorld {
   private readonly islets: THREE.InstancedMesh;
   private readonly rings: THREE.InstancedMesh;
   private readonly picture: THREE.Texture;
+  private readonly pictureBitmap: ImageBitmap;
   private readonly rise = { value: 0 };
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
@@ -195,6 +204,7 @@ export class RideWorld {
     this.dome = add(new THREE.Mesh(new THREE.SphereGeometry(700, 48, 32), shader('sky', DOME_VERT, DOME_FRAG, { side: THREE.BackSide, depthWrite: false })), 'sky', -10);
 
     // The city, and the same city upside down under the water (far copies only).
+    this.pictureBitmap = kit.picture;
     this.picture = new THREE.Texture(kit.picture);
     this.picture.colorSpace = THREE.SRGBColorSpace;
     this.picture.flipY = false;
@@ -207,7 +217,7 @@ export class RideWorld {
       if (!model) throw new Error(`ride: ${city} has no model ${name}`);
       return model;
     };
-    const next = LOOKS[CITY_ORDER[(CITY_ORDER.indexOf(city) + 1) % CITY_ORDER.length]];
+    const next = LOOKS[nextLookKey(city)] ?? look;
     for (const [key, hex, k] of [['uSkyLow', next.low, 0.62], ['uSkyMid', next.mid, 0.6], ['uSkyHigh', next.high, 0.8], ['uAuroraA', next.auroraA, 0.75], ['uAuroraB', next.auroraB, 0.75]] as const) {
       this.looks.push({ key, from: (this.shared[key].value as THREE.Color).clone(), to: color(hex, k).value });
     }
@@ -236,11 +246,11 @@ export class RideWorld {
       this.places.push({ place, nearId: id.near, farId: id.far, near: false, shown: true, reach: place.size * 0.5 });
     }
 
-    const quay = add(new THREE.Mesh(quayGeometry(), shader('quay', GROUND_VERT, GROUND_FRAG)), 'quay', 1);
+    this.quay = add(new THREE.Mesh(quayGeometry(), shader('quay', GROUND_VERT, GROUND_FRAG)), 'quay', 1);
     const waterGeo = new THREE.PlaneGeometry(1400, 1400).rotateX(-Math.PI / 2).translate(0, 0, -100);
-    const water = add(new THREE.Mesh(waterGeo, shader('water', WATER_VERT, WATER_FRAG, { transparent: true, depthWrite: false })), 'water', 2);
-    this.shore = look.space ? [this.city] : [this.city, this.mirror, quay];
-    if (look.space) for (const o of [this.mirror, quay, water]) o.visible = false;
+    this.water = add(new THREE.Mesh(waterGeo, shader('water', WATER_VERT, WATER_FRAG, { transparent: true, depthWrite: false })), 'water', 2);
+    this.shore = look.space ? [this.city] : [this.city, this.mirror, this.quay];
+    if (look.space) for (const o of [this.mirror, this.quay, this.water]) o.visible = false;
 
     this.sparks = add(new THREE.Mesh(this.sparkGeometry(look.space === true), shader('sparks', SPARK_VERT, SPARK_FRAG, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })), 'sparks', 5);
 
@@ -381,6 +391,11 @@ export class RideWorld {
   /** Puts the world where it belongs at `t` seconds into the ending; `clock` runs the idle motion, `eyeT` places a still view. */
   step(t: number, clock: number, eyeT = t, burstT = t, calm = false): void {
     for (const o of this.root.children) o.visible = true;
+    if (this.look.space) {
+      this.mirror.visible = false;
+      this.quay.visible = false;
+      this.water.visible = false;
+    }
     this.sparks.position.set(0, 0, 0);
     // Under Reduce Motion the city holds still: no hops, drifting, turning rings or fireworks.
     if (calm) clock = 0;
@@ -573,6 +588,7 @@ export class RideWorld {
       if ((o as THREE.InstancedMesh).isInstancedMesh || (o as THREE.BatchedMesh).isBatchedMesh) (o as THREE.InstancedMesh).dispose();
     });
     this.picture.dispose();
+    this.pictureBitmap.close?.();
     this.root.removeFromParent();
   }
 }
