@@ -157,8 +157,8 @@ export interface FinaleStardustStatus {
 const T = FINALE_TIMES;
 const E = ENDING_TIMES;
 /** How solid the faint coin on a ledge still to earn is. */
-const LEDGE_GHOST = 0.24;
-/** The widest vertical angle on tall screens (degrees); beyond it the camera steps back. */
+const LEDGE_GHOST = 0.38;
+
 function hexColor(hex: number): THREE.Color {
   return new THREE.Color().setHex(hex);
 }
@@ -588,7 +588,9 @@ const SKY_FRAG = /* glsl */ `
   uniform vec3 uAuroraB;
   varying vec3 vDir;
   float sm(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
-  float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+  // whole numbers in, rounded: a compiler may fold a neighbour cell's "+ 1.0" into the product, and the last
+  // bit of that decides the hash, which cut the aurora's curtains along a straight line
+  float hash(vec3 p) { p = fract(floor(p + 0.5) * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
   float noise(vec2 p) {
     vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
     float a = hash(vec3(i, 1.0)); float b = hash(vec3(i + vec2(1.0, 0.0), 1.0));
@@ -1535,6 +1537,7 @@ export class FinaleStage3D {
   private readonly lensNow: FinaleLens = { pos: [0, 0, 0], target: [0, 0, 0], fov: 46 };
   private readonly burstNow: Vec3 = [0, 0, 0];
   private readonly burstTail: Vec3 = [0, 0, 0];
+  private readonly summitBurst: Vec3 = [0, 0, 0];
   private readonly shapeNow: ShapedBurstState = { fade: 0, fly: 0, lag: 0, droop: 0, core: 0 };
   private readonly tmpM = new THREE.Matrix4();
   private readonly tmpQ = new THREE.Quaternion();
@@ -1956,7 +1959,8 @@ export class FinaleStage3D {
       shade.fill(ny > 0.9 ? 1 : ny < -0.9 ? 0.3 : 0.6, i * 3, i * 3 + 3);
     }
     prism.setAttribute('color', new THREE.BufferAttribute(shade, 3));
-    this.mountainMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.32, metalness: 0.1, envMap: this.env, envMapIntensity: 0.9, transparent: true });
+    // the room's reflections kept low: higher, the glow pass burned the pale summit out to a white patch
+    this.mountainMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.32, metalness: 0.1, envMap: this.env, envMapIntensity: 0.45, transparent: true });
     this.mountainMat.customProgramCacheKey = () => 'mountain-crystal-v1';
     this.mountainMat.onBeforeCompile = (shader) => {
       shader.uniforms.uMountainFx = this.mountainFx;
@@ -2050,6 +2054,8 @@ export class FinaleStage3D {
       const ghost = i !== worldIndex && (finishes[i] ?? 'empty') === 'empty' ? this.coinGroup(i, 'clean') : null;
       if (ghost) {
         setOpacity(ghost, LEDGE_GHOST);
+        const p = ledge3D(i);
+        ghost.position.set(p[0] + (p[0] < 0 ? -0.17 : 0.17), p[1] + 0.02, p[2] + 0.02);
         this.mountain.add(ghost);
       }
       this.ledgeGhosts.push(ghost);
@@ -2385,7 +2391,9 @@ export class FinaleStage3D {
     const still = this.reducedMotion;
     const s = this.shapeNow;
     if (!shapedBurst(age, still, s)) return;
-    const [cx, cy, z] = center;
+    const cx = center[0];
+    const cy = center[1];
+    const z = center[2];
     if (s.core > 0) {
       this.mixed.copy(this.emblemColor).lerp(accent, 0.4);
       this.sparks.add(cx, cy, z, this.mixed, s.core * dim, radius * 1.8);
@@ -2418,8 +2426,8 @@ export class FinaleStage3D {
     mat.transparent = e.alpha < 0.999;
     this.signGlow.visible = true;
     this.signGlow.position.set(e.x, e.y, e.z - 0.5);
-    this.signGlow.scale.setScalar(e.scale * 2.6);
-    this.signGlow.material.opacity = e.alpha * 0.5;
+    this.signGlow.scale.setScalar(e.scale * 3.6);
+    this.signGlow.material.opacity = e.alpha * 0.8;
   }
 
   private placeProbe(t: number, mountainDy: number): void {
@@ -2564,8 +2572,6 @@ export class FinaleStage3D {
       l.scale.set(boost, 1, boost);
       const ghost = this.ledgeGhosts[i];
       if (ghost) {
-        const p = ledge3D(i);
-        ghost.position.set(p[0] + (p[0] < 0 ? -0.17 : 0.17), p[1] + 0.02, p[2] + 0.02);
         ghost.scale.setScalar(0.072 * boost);
         if (ghostFade) setOpacity(ghost, LEDGE_GHOST * m.alpha);
       }
@@ -2821,6 +2827,9 @@ export class FinaleStage3D {
       this.coinRoot.position.set(...p);
       this.coinRoot.scale.setScalar(PIECE_RADIUS * piece.scale * STAGE.unit * boost);
       setOpacity(this.coinRoot, piece.alpha);
+      // fading in (Reduce Motion), it is drawn after the sign's light and the water: before them, it cut
+      // its own round hole in them while still too faint to see
+      this.coinRoot.children[0].renderOrder = t < T.meet ? 1 : 0;
       this.coinRoot.rotation.set(0, piece.spin, 0);
       const glow = MOLAR_FINISH_GLOW[finish];
       this.coinGlow.visible = true;
@@ -2851,8 +2860,10 @@ export class FinaleStage3D {
     if (!hasAurora(this.worldIndex) && !this.reducedMotion && this.mountain.visible) {
       const l = ledge3D(CAMPAIGN_PIECES);
       const top = stageWorld(l[0], l[1] + dy, l[2] * STAGE.unit);
-      const behind: Vec3 = [top[0], top[1] + 4.2, top[2] - 6];
-      this.drawShapedBurst(behind, 1.9, t - T.climbHop, this.sparkWhite, 0.11, this.mountainMat.opacity);
+      this.summitBurst[0] = top[0];
+      this.summitBurst[1] = top[1] + 4.2;
+      this.summitBurst[2] = top[2] - 6;
+      this.drawShapedBurst(this.summitBurst, 1.9, t - T.climbHop, this.sparkWhite, 0.11, this.mountainMat.opacity);
     }
     const molar = finaleMolar(t, this.reducedMotion);
     const slotShine = finaleSlotShine(t);
