@@ -492,8 +492,8 @@ export class SceneManager {
     if (this.spriteModels || !this.webglAvailable || this.graphicsState !== 'ready' || this.activeTier === 'low') return;
     this.spriteModels = SpriteModels.load().then(async (models) => {
       if (!models) return;
-      await warmObject(this.renderer, this.scene, this.camera, models.group);
-      this.entityBatch.setSpriteModels(models);
+      if (await warmObject(this.renderer, this.scene, this.camera, models.group)) this.entityBatch.setSpriteModels(models);
+      else models.dispose();
     });
   }
 

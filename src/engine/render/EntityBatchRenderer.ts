@@ -1090,6 +1090,8 @@ export class EntityBatchRenderer {
       const fade = (1 - phase) * (scrubbingActive ? 0.85 : 0.5);
       this.wakeRingInst.setColorAt(i, this.tmpColor.setRGB(hydroSonic ? fade : fade * 0.6, fade, fade));
     }
+    // The 3D ship has its own rings and shadow; the wake then shows only a zip and the Hydro-Sonic upgrade at work.
+    this.wakeRingInst.visible = !models || zipping || hydroSonic;
     this.wakeRingInst.instanceMatrix.needsUpdate = true;
     if (this.wakeRingInst.instanceColor) this.wakeRingInst.instanceColor.needsUpdate = true;
 
