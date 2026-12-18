@@ -18,6 +18,10 @@ const VR_LOADERS = import.meta.glob<{ default: Catalog }>([
   './locales/vr-[a-z][a-z]-[A-Z][A-Za-z].json',
   './locales/vr-[a-z][a-z]-[A-Z][a-z][a-z][a-z].json',
 ]) as Record<string, VrPackLoader>;
+// Offline precaching: Vite emits each dynamic import above as `assets/vr-<lang>-<hash>.js`, and
+// `questPage()` in `vite.config.ts` injects every `assets/*` file into `dist-quest/sw.js`'s `FILES`
+// array so `src/quest/offlineWorker.js` (`storeBuild`) caches all 9 VR packs and all 9 shared packs
+// during worker `install` without parsing unused packs into Quest V8 memory.
 
 const norm = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
@@ -186,7 +190,10 @@ export class VrTranslator {
         vrCatalog = null;
       }
     })();
-    await Promise.all([vrPromise, this.setSharedLanguage(target)]);
+    const sharedPromise = Promise.resolve()
+      .then(() => this.setSharedLanguage(target))
+      .catch(() => undefined);
+    await Promise.all([vrPromise, sharedPromise]);
     if (token !== this.loadToken) return this.lang;
     this.installCatalog(target, vrCatalog, pref);
     return this.lang;
@@ -303,11 +310,6 @@ export class VrTranslator {
     }
     return null;
   }
-}
-
-/** Preloads every VR language pack so mid-session offline language switches never miss a chunk. */
-export function warmAllVrLanguagePacks(): void {
-  for (const load of Object.values(VR_LOADERS)) void load().catch(() => undefined);
 }
 
 export const vrTranslator = new VrTranslator();

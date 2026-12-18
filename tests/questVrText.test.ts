@@ -1,7 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import type { ConfigEnv, Plugin, UserConfig } from 'vite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import viteConfig from '../vite.config';
 import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { CatalogMatcher } from '../src/i18n/uiTranslator';
 import { FinalePlaques } from '../src/quest/finale/FinalePlaques';
@@ -40,11 +42,11 @@ function listTsFiles(dir: string): string[] {
 }
 
 /**
- * Extracts the first argument expression passed to every `.fillText(...)` call in TypeScript source,
- * skipping comments and string/template literals cleanly.
+ * Extracts argument lists for every call matching `token` (e.g. `.fillText(`, `.drawBanner(`, `wrapCanvasLines(`)
+ * in TypeScript source, skipping comments and string/template literals cleanly.
  */
-function extractFillTextFirstArgs(src: string): string[] {
-  const args: string[] = [];
+function extractCallArgs(src: string, token: string): string[][] {
+  const calls: string[][] = [];
   let i = 0;
   const n = src.length;
   const skipString = (quote: string, from: number): number => {
@@ -86,11 +88,18 @@ function extractFillTextFirstArgs(src: string): string[] {
       i = skipString(c, i);
       continue;
     }
-    if (src.startsWith('.fillText(', i)) {
-      const argStart = i + '.fillText('.length;
+    const boundaryOk =
+      token.startsWith('.') || i === 0 || !/[A-Za-z0-9_$.]/.test(src[i - 1]);
+    if (boundaryOk && src.startsWith(token, i)) {
+      const argStart = i + token.length;
+      if (src.slice(Math.max(0, i - 9), i).endsWith('function ')) {
+        i = argStart;
+        continue;
+      }
       let j = argStart;
       let depth = 1;
-      let firstComma = -1;
+      let curStart = argStart;
+      const args: string[] = [];
       while (j < n && depth > 0) {
         const ch = src[j];
         const nx = src[j + 1];
@@ -110,38 +119,39 @@ function extractFillTextFirstArgs(src: string): string[] {
         if (ch === '(' || ch === '[' || ch === '{') depth++;
         else if (ch === ')' || ch === ']' || ch === '}') {
           depth--;
-          if (depth === 0) break;
-        } else if (ch === ',' && depth === 1 && firstComma < 0) {
-          firstComma = j;
+          if (depth === 0) {
+            args.push(src.slice(curStart, j).trim());
+            break;
+          }
+        } else if (ch === ',' && depth === 1) {
+          args.push(src.slice(curStart, j).trim());
+          curStart = j + 1;
         }
         j++;
       }
-      const end = firstComma >= 0 ? firstComma : j;
-      args.push(src.slice(argStart, end).trim());
+      calls.push(args);
       i = argStart;
       continue;
     }
     i++;
   }
-  return args;
+  return calls;
 }
 
 /**
- * Returns true if a `fillText` first-argument expression contains any bare English string or template
- * literal outside a `vrT(...)` call.
+ * Returns true if an expression (or a local `const`/`let` variable it references in `fileSrc`)
+ * contains any bare English string or template literal outside a `vrT(...)` call.
  */
-function hasBareEnglishLiteralInFillTextArg(expr: string): boolean {
-  // Strip balanced `vrT(...)` calls so literals passed into `vrT('...')` are permitted; any remaining
-  // quoted or template literal with >= 2 ASCII letters is an untranslated bare English literal.
+function hasBareEnglishLiteral(expr: string, fileSrc = '', depth = 0): boolean {
   let cleaned = '';
   let i = 0;
   const n = expr.length;
   while (i < n) {
     if ((i === 0 || !/[A-Za-z0-9_$]/.test(expr[i - 1])) && /^vrT\s*\(/.test(expr.slice(i))) {
       const openIdx = expr.indexOf('(', i);
-      let depth = 1;
+      let d = 1;
       let j = openIdx + 1;
-      while (j < n && depth > 0) {
+      while (j < n && d > 0) {
         const ch = expr[j];
         if (ch === "'" || ch === '"' || ch === '`') {
           const q = ch;
@@ -150,8 +160,8 @@ function hasBareEnglishLiteralInFillTextArg(expr: string): boolean {
           j++;
           continue;
         }
-        if (ch === '(') depth++;
-        else if (ch === ')') depth--;
+        if (ch === '(') d++;
+        else if (ch === ')') d--;
         j++;
       }
       cleaned += 'VR_TRANSLATED';
@@ -160,8 +170,38 @@ function hasBareEnglishLiteralInFillTextArg(expr: string): boolean {
     }
     cleaned += expr[i++];
   }
-  const literalMatches = cleaned.match(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g) ?? [];
-  return literalMatches.some((lit) => /[A-Za-z]{2,}/.test(lit.replace(/\$\{[^}]*\}/g, '')));
+  // Ignore equality comparison discriminants (`x === 'lookouts' ? vrT(...) : vrT(...)`) and `toLocaleString('en-US')`.
+  const withoutComparisons = cleaned.replace(/(?:===|!==)\s*(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")/g, '=== TAG');
+  const literalMatches = withoutComparisons.match(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g) ?? [];
+  const nonLocaleLiterals = literalMatches.filter((lit) => !/^['"]en-US['"]$/.test(lit));
+  if (nonLocaleLiterals.some((lit) => /[A-Za-z]{2,}/.test(lit.replace(/\$\{[^}]*\}/g, '')))) {
+    return true;
+  }
+  // If a simple identifier is passed (`fillText(hintLine, ...)`), also inspect its local initializer(s).
+  if (depth < 2 && fileSrc && /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(expr.trim())) {
+    const id = expr.trim();
+    const assignRe = new RegExp(`\\b(?:const|let)\\s+${id}(?:\\s*:[^=;]+)?\\s*=\\s*([^;]+);`, 'g');
+    let m: RegExpExecArray | null;
+    while ((m = assignRe.exec(fileSrc)) !== null) {
+      if (hasBareEnglishLiteral(m[1].trim(), fileSrc, depth + 1)) return true;
+    }
+  }
+  return false;
+}
+
+function findUntranslatedCanvasCalls(src: string): string[] {
+  const hits: string[] = [];
+  for (const args of extractCallArgs(src, '.fillText(')) {
+    if (args[0] && hasBareEnglishLiteral(args[0], src)) hits.push(`fillText(${args[0]})`);
+  }
+  for (const args of extractCallArgs(src, '.drawBanner(')) {
+    if (args[3] && hasBareEnglishLiteral(args[3], src)) hits.push(`drawBanner title(${args[3]})`);
+    if (args[4] && hasBareEnglishLiteral(args[4], src)) hits.push(`drawBanner subtitle(${args[4]})`);
+  }
+  for (const args of extractCallArgs(src, 'wrapCanvasLines(')) {
+    if (args[1] && hasBareEnglishLiteral(args[1], src)) hits.push(`wrapCanvasLines(${args[1]})`);
+  }
+  return hits;
 }
 
 function makeRecordingCanvasEnv(drawnTexts: string[]) {
@@ -264,31 +304,34 @@ const SAMPLE_CITIES: CityPickerItem[] = [
   },
 ];
 
-describe('B5: VR translation layer, extraction, fillText guard, and async redraw', () => {
-  it('fails if any fillText in src/quest/ receives a bare English literal', () => {
-    // Verify the detector catches bare strings, template strings, and ternary branches first.
-    expect(extractFillTextFirstArgs("g.fillText('TOTAL SCORE', 10, 20);")).toEqual(["'TOTAL SCORE'"]);
-    expect(hasBareEnglishLiteralInFillTextArg("'TOTAL SCORE'")).toBe(true);
-    expect(hasBareEnglishLiteralInFillTextArg('`${clean} Clean`')).toBe(true);
-    expect(hasBareEnglishLiteralInFillTextArg("armed ? 'Ready now' : vrT('Wait')")).toBe(true);
-    expect(hasBareEnglishLiteralInFillTextArg("vrT('TOTAL SCORE')")).toBe(false);
-    expect(hasBareEnglishLiteralInFillTextArg("vrT('{0} Clean  •  {1}', vm.cleanText, vm.timeText)")).toBe(false);
-    expect(hasBareEnglishLiteralInFillTextArg("armed ? vrT('Point & pull Trigger') : vrT('Release buttons')")).toBe(false);
-    expect(hasBareEnglishLiteralInFillTextArg('shownTotal')).toBe(false);
+describe('B5: VR translation layer, extraction, fillText guard, offline precache, and async redraw', () => {
+  it('fails if any fillText, drawBanner, wrapCanvasLines, or local variable fed to fillText in src/quest/ has a bare English literal', () => {
+    // Verify the detector catches direct literals, templates, ternaries, local variables, drawBanner, and wrapCanvasLines.
+    expect(findUntranslatedCanvasCalls("g.fillText('TOTAL SCORE', 10, 20);")).toEqual(["fillText('TOTAL SCORE')"]);
+    expect(findUntranslatedCanvasCalls('g.fillText(`${clean} Clean`, 10, 20);')).toEqual(['fillText(`${clean} Clean`)']);
+    expect(findUntranslatedCanvasCalls("g.fillText(armed ? 'Ready now' : vrT('Wait'), 10, 20);")).toHaveLength(1);
+    expect(findUntranslatedCanvasCalls("const bad = 'Bare Label'; g.fillText(bad, 10, 20);")).toEqual(['fillText(bad)']);
+    expect(findUntranslatedCanvasCalls("this.drawBanner(g, W, 62, 'Ready to Fly?', vrT('Sub'), '#fff');")).toEqual([
+      "drawBanner title('Ready to Fly?')",
+    ]);
+    expect(findUntranslatedCanvasCalls("wrapCanvasLines(g, 'Bare paragraph words', 400, 3);")).toEqual([
+      "wrapCanvasLines('Bare paragraph words')",
+    ]);
+    expect(findUntranslatedCanvasCalls("const ok = vrT('TOTAL SCORE'); g.fillText(ok, 10, 20);")).toEqual([]);
+    expect(findUntranslatedCanvasCalls("g.fillText(vrT('{0} Clean  •  {1}', vm.cleanText, vm.timeText), 10, 20);")).toEqual([]);
 
     const offenders: string[] = [];
-    for (const file of listTsFiles(join(ROOT, 'src/quest'))) {
+    // frameTimer.ts is the dev-only `?timer=1` telemetry overlay stripped from shipping builds.
+    for (const file of listTsFiles(join(ROOT, 'src/quest')).filter((f) => !f.endsWith('frameTimer.ts'))) {
       const src = readFileSync(file, 'utf8');
-      for (const arg of extractFillTextFirstArgs(src)) {
-        if (hasBareEnglishLiteralInFillTextArg(arg)) {
-          offenders.push(`${file.slice(ROOT.length + 1)}: fillText(${arg}, ...)`);
-        }
+      for (const hit of findUntranslatedCanvasCalls(src)) {
+        offenders.push(`${file.slice(ROOT.length + 1)}: ${hit}`);
       }
     }
     expect(offenders).toEqual([]);
   });
 
-  it('looks up VR pack -> shared translator -> English, preserving numbers and translating city names in slots', () => {
+  it('looks up VR pack -> shared translator -> English, survives shared loader rejection, and translates slots', async () => {
     const sharedMatcher = new CatalogMatcher({
       Replay: 'Nochmal',
       'Plaque City': 'Plaque-Stadt',
@@ -299,9 +342,22 @@ describe('B5: VR translation layer, extraction, fillText guard, and async redraw
       'Restore {0} colonies, scrub glowing rings!': 'Stelle {0} Kolonien wieder her!',
     });
     const tr = new VrTranslator(
-      {},
+      {
+        './locales/vr-de.json': async () => ({
+          default: {
+            'Choose Any City': 'Beliebige Stadt wählen',
+            Replay: 'VR-Wiederholung',
+            'Next: {0}': 'Weiter: {0}',
+            '{0} Clear!': '{0} geschafft!',
+            '★ {0} Sealed! ({1}/{2})': '★ {0} versiegelt! ({2} gesamt, {1} fertig)',
+            '{0} More Cities to the Summit!': 'Noch {0} Städte bis zum Gipfel!',
+          },
+        }),
+      },
       (en) => sharedMatcher.translate(en),
-      async () => undefined,
+      async () => {
+        throw new Error('offline shared pack rejection');
+      },
     );
 
     // Default English: fills slots cleanly without losing 0 or multi-slot values.
@@ -309,16 +365,8 @@ describe('B5: VR translation layer, extraction, fillText guard, and async redraw
     expect(tr.t('{0} More Cities to the Summit!', 3)).toBe('3 More Cities to the Summit!');
     expect(tr.t('★ {0} Sealed! ({1}/{2})', 'Harbour', 0, 3)).toBe('★ Harbour Sealed! (0/3)');
 
-    // German VR pack + shared fallback:
-    tr.installCatalog('de', {
-      'Choose Any City': 'Beliebige Stadt wählen',
-      // Overrides shared key if present in VR pack:
-      Replay: 'VR-Wiederholung',
-      'Next: {0}': 'Weiter: {0}',
-      '{0} Clear!': '{0} geschafft!',
-      '★ {0} Sealed! ({1}/{2})': '★ {0} versiegelt! ({2} gesamt, {1} fertig)',
-      '{0} More Cities to the Summit!': 'Noch {0} Städte bis zum Gipfel!',
-    });
+    // Even when the shared language loader rejects, setLanguage resolves cleanly and installs the VR pack.
+    await expect(tr.setLanguage('de')).resolves.toBe('de');
 
     // 1. VR pack first (even when shared also has "Replay"):
     expect(tr.t('Choose Any City')).toBe('Beliebige Stadt wählen');
@@ -354,6 +402,52 @@ describe('B5: VR translation layer, extraction, fillText guard, and async redraw
     expect(resolveVrLanguage('auto', ['yue-HK'])).toBe('zh-HK');
     expect(resolveVrLanguage('auto', ['sv-SE'])).toBe('en');
     expect(resolveVrLanguage('fr', ['ja-JP'])).toBe('fr');
+  });
+
+  it('injects all 9 VR packs and all 9 shared packs into the VR offline worker FILES list at build time', () => {
+    const cfg = (viteConfig as (env: ConfigEnv) => UserConfig)({ mode: 'quest', command: 'build' });
+    const questPlugin = cfg.plugins?.find(
+      (p): p is Plugin => Boolean(p && typeof p === 'object' && 'name' in p && p.name === 'mouthlife-quest-page'),
+    );
+    expect(questPlugin).toBeDefined();
+
+    const langs = availableVrPackLanguages();
+    const fakeBundle: Record<string, { type: string; source?: string }> = {
+      'quest.html': { type: 'asset', source: '<!doctype html><script type="module" src="./assets/quest-AbCdEf12.js"></script>' },
+      'assets/quest-AbCdEf12.js': { type: 'chunk' },
+    };
+    for (const code of langs) {
+      fakeBundle[`assets/${code}-12345678.js`] = { type: 'chunk' };
+      fakeBundle[`assets/vr-${code}-87654321.js`] = { type: 'chunk' };
+    }
+    const emitted: Array<{ fileName: string; source: string }> = [];
+    const gen = questPlugin!.generateBundle as { handler: (opts: unknown, bundle: unknown) => void };
+    gen.handler.call(
+      {
+        emitFile: (f: { fileName: string; source: string | Uint8Array }) =>
+          emitted.push({ fileName: f.fileName, source: String(f.source) }),
+      },
+      {},
+      fakeBundle,
+    );
+    const sw = emitted.find((e) => e.fileName === 'sw.js');
+    expect(sw).toBeDefined();
+    const filesList = JSON.parse(/const FILES = (\[[\s\S]*?\]);/.exec(sw!.source)![1]) as string[];
+    for (const code of langs) {
+      expect(filesList).toContain(`./assets/vr-${code}-87654321.js`);
+      expect(filesList).toContain(`./assets/${code}-12345678.js`);
+    }
+
+    // Also verify the real built dist-quest/sw.js whenever dist-quest/ is present on disk.
+    const distSwPath = join(ROOT, 'dist-quest/sw.js');
+    if (existsSync(distSwPath)) {
+      const distSw = readFileSync(distSwPath, 'utf8');
+      const distFiles = JSON.parse(/const FILES = (\[[\s\S]*?\]);/.exec(distSw)![1]) as string[];
+      for (const code of langs) {
+        expect(distFiles.some((f) => new RegExp(`^\\./assets/vr-${code}-[A-Za-z0-9_-]{8}\\.js$`).test(f))).toBe(true);
+        expect(distFiles.some((f) => new RegExp(`^\\./assets/${code}-[A-Za-z0-9_-]{8}\\.js$`).test(f))).toBe(true);
+      }
+    }
   });
 
   describe('redraws cards, panels, dash, and plaques when an async VR pack arrives after initial draw', () => {
@@ -530,13 +624,13 @@ describe('B5: VR translation layer, extraction, fillText guard, and async redraw
     expect(vrCheck.stderr).toBe('');
     expect(vrCheck.status).toBe(0);
 
-    // Shared catalogue is byte-for-byte unchanged vs git HEAD and disjoint from VR strings.en.json.
-    const headShared = spawnSync('git', ['show', 'HEAD:src/i18n/strings.en.json'], {
+    // Shared catalogue is byte-for-byte unchanged vs baseline 8d78c3d and disjoint from VR strings.en.json.
+    const baseShared = spawnSync('git', ['show', '8d78c3d:src/i18n/strings.en.json'], {
       cwd: ROOT,
       encoding: 'utf8',
     });
-    if (headShared.status === 0) {
-      expect(readFileSync(join(ROOT, 'src/i18n/strings.en.json'), 'utf8')).toBe(headShared.stdout);
+    if (baseShared.status === 0) {
+      expect(readFileSync(join(ROOT, 'src/i18n/strings.en.json'), 'utf8')).toBe(baseShared.stdout);
     }
 
     const sharedSet = new Set(SHARED_EN);
