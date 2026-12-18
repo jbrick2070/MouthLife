@@ -104,6 +104,8 @@ declare global {
       launchStage: (worldId: string, mode?: 'ARCADE' | 'PULP_RESCUE') => void;
       /** Plays a city's finale (or the ending) straight away, for checking it. */
       playFinale: (kind: 'city' | 'ending' | 'city+ending', worldIndex?: number, finishes?: MolarFinish[]) => void;
+      /** Goes to a time (seconds) in the finale that is playing and holds it there; with `run`, plays on. */
+      finaleAt: (t: number, run?: boolean) => void;
       /** The GPU stardust's switches, for checking the fallback: never the GPU, or latch at a show time. */
       stardust: typeof stardustDebug;
     };
@@ -1419,6 +1421,7 @@ function bootstrapMouthLife(): void {
         if (kind !== 'ending') switchMode(back === 'ARCADE' || back === 'PULP_RESCUE' ? 'HUB' : back);
       });
     },
+    finaleAt: (t, run) => finaleOverlay?.seekForTesting(t, run),
   };
 }
 
