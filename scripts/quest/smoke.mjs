@@ -9937,13 +9937,16 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
           window.__MOUTHLIFE_QUEST__.winRun();
         });
         await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'playing', null, `${label} (A4): flight opens`, 30000);
-        // Skip to the report card (Sanctuary), wait for VICTORY_ARM_SEC (1.0 s) so buttons are armed.
+        // Launch out of waiting with A, advance past FINALE_TIMES.skipAfter (1.5 s) in both real & frame dt, then hold B to skip.
+        await xrFrames(page, 2);
+        await press(page, 'right', 'a-button');
+        await xrFrames(page, 18);
         await page.waitForTimeout(1600);
         await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('b-button', 1));
-        await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'sanctuary' && window.__MOUTHLIFE_QUEST__.finale.card === 'victory', null, `${label} (A4): report card up`, 15000);
+        await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'sanctuary' && window.__MOUTHLIFE_QUEST__.finale.card === 'victory', null, `${label} (A4): report card up`, 20000);
         await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('b-button', 0));
+        await xrFrames(page, 14);
         await page.waitForTimeout(1200);
-        await xrFrames(page, 6);
 
         const beforeBlur = await q2(page, () => window.__MOUTHLIFE_QUEST__.finale);
         await dev(page, () => window.__MOUTHLIFE_IWER__.updateVisibilityState('visible-blurred'));
@@ -10005,9 +10008,12 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
           window.__MOUTHLIFE_QUEST__.winRun();
         });
         await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'playing', null, `${label} (A4): second flight opens`, 30000);
+        await xrFrames(page, 2);
+        await press(page, 'right', 'a-button');
+        await xrFrames(page, 18);
         await page.waitForTimeout(1600);
         await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('b-button', 1));
-        await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'sanctuary', null, `${label} (A4): second sanctuary entered`, 15000);
+        await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'sanctuary', null, `${label} (A4): second sanctuary entered`, 20000);
         await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('b-button', 0));
         // Leave VR immediately at the start of the report.
         await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
@@ -11380,10 +11386,12 @@ async function tuneRound(browser, url, label) {
           window.__MOUTHLIFE_QUEST__.winRun();
         });
         await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'playing', null, `${label} (?timer=1): flight`, 30000);
-        await xrFrames(page, 12);
+        await xrFrames(page, 2);
+        await press(page, 'right', 'a-button');
+        await xrFrames(page, 18);
         await page.waitForTimeout(1600);
         await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('b-button', 1));
-        await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'sanctuary', null, `${label} (?timer=1): report`, 15000);
+        await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'sanctuary', null, `${label} (?timer=1): report`, 20000);
         await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('b-button', 0));
         await xrFrames(page, 8);
         const atReport = await q2(page, () => window.__MOUTHLIFE_QUEST__.frameTimerState);

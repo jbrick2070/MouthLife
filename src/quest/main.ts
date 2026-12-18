@@ -765,11 +765,11 @@ const audioStepScratch: CabAudioStepInput = {
 };
 /** Brief in-VR confirmation banner on the dash when muting/unmuting, sealing a zone, or crossing sections. */
 let muteNoticeText: string | null = null;
-let muteNoticeUntilMs = 0;
+let muteNoticeLeftSec = 0;
 let sealNoticeText: string | null = null;
-let sealNoticeUntilMs = 0;
+let sealNoticeLeftSec = 0;
 let crossingNoticeText: string | null = null;
-let crossingNoticeUntilMs = 0;
+let crossingNoticeLeftSec = 0;
 let crossingNoticeAccent: PanelAccent = 'default';
 let zipReadyWasShown = false;
 
@@ -956,7 +956,7 @@ function toggleMute(): void {
   const muted = !soundEngine.isMuted();
   soundEngine.setMuted(muted);
   muteNoticeText = muted ? 'Sound muted' : 'Sound on';
-  muteNoticeUntilMs = performance.now() + 1500;
+  muteNoticeLeftSec = 1.5;
   panelClock = PANEL_REFRESH_SEC;
 }
 // The graphics settings' keyboard preview (no menu yet): G cycles the cab's shader detail (now), V the
@@ -1838,9 +1838,9 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
   overlaySelected = 0;
   overlayCard.hide();
   sealNoticeText = null;
-  sealNoticeUntilMs = 0;
+  sealNoticeLeftSec = 0;
   crossingNoticeText = null;
-  crossingNoticeUntilMs = 0;
+  crossingNoticeLeftSec = 0;
   crossingNoticeAccent = 'default';
   zipReadyWasShown = false;
   haptics.reset();
@@ -1880,7 +1880,7 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
     const total = city.cartridge.districts.length;
     const sealedCount = city.session.sealedDistricts.filter(Boolean).length;
     sealNoticeText = `★ ${districtName} Sealed! (${sealedCount}/${total})`;
-    sealNoticeUntilMs = (lastTimeMs ?? 0) + 2800;
+    sealNoticeLeftSec = 2.8;
     panelClock = PANEL_REFRESH_SEC;
   });
   city.bus.on('site:restored', () => {
@@ -2412,7 +2412,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
                   ? `Through to ${destLabel} · ${openInDist} ${openInDist === 1 ? 'colony' : 'colonies'} left`
                   : `Through to ${destLabel}!`;
               crossingNoticeAccent = 'zip';
-              crossingNoticeUntilMs = timeMs + 2000;
+              crossingNoticeLeftSec = 2.0;
               zipReadyWasShown = true; // prevent immediate reverse-mouth pulseZipReady right after pulseCrossing
               if (presenting) haptics.pulseCrossing();
               panelClock = PANEL_REFRESH_SEC;
@@ -2424,7 +2424,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
             if (curDist >= 0 && lastDistrictIdx >= 0 && curDist !== lastDistrictIdx) {
               crossingNoticeText = `Now in ${city.cartridge.districts[curDist]?.name ?? 'Next Zone'}`;
               crossingNoticeAccent = 'default';
-              crossingNoticeUntilMs = timeMs + 1600;
+              crossingNoticeLeftSec = 1.6;
               panelClock = PANEL_REFRESH_SEC;
             }
             if (curDist >= 0) lastDistrictIdx = curDist;
@@ -2778,6 +2778,18 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       if (TEST_HOOKS) {
         if (held.hideOverlay) shell.overlay.visible = false;
       }
+      if (muteNoticeText) {
+        muteNoticeLeftSec = Math.max(0, muteNoticeLeftSec - rawDt);
+        if (muteNoticeLeftSec <= 0) muteNoticeText = null;
+      }
+      if (sealNoticeText) {
+        sealNoticeLeftSec = Math.max(0, sealNoticeLeftSec - rawDt);
+        if (sealNoticeLeftSec <= 0) sealNoticeText = null;
+      }
+      if (crossingNoticeText) {
+        crossingNoticeLeftSec = Math.max(0, crossingNoticeLeftSec - rawDt);
+        if (crossingNoticeLeftSec <= 0) crossingNoticeText = null;
+      }
       if (panelClock >= PANEL_REFRESH_SEC) {
         panelClock = 0;
         // Refresh contextual Quest cab Floss Zip guidance at 10 Hz (far-mouth reticle + dash prompt + tap).
@@ -2797,9 +2809,6 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           dirtyCacheDistrictCursor = (dirtyCacheDistrictCursor + 1) % nDist;
         }
         const rawModel = panelModel(city.session, city.mode, t);
-        if (muteNoticeText && timeMs >= muteNoticeUntilMs) muteNoticeText = null;
-        if (sealNoticeText && timeMs >= sealNoticeUntilMs) sealNoticeText = null;
-        if (crossingNoticeText && timeMs >= crossingNoticeUntilMs) crossingNoticeText = null;
         let notice: string | null = null;
         let accent: PanelAccent = 'default';
         if (life.pauseNotice) {
