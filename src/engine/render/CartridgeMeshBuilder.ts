@@ -27,6 +27,9 @@ const GINGIVA_FRAG = /* glsl */ `
   ${ORAL_LIGHTING_GLSL}
   uniform vec3 uGingivaColor;
   uniform float uJawDim;
+  // 1 for the web city stage's gum (SceneManager): behind the teeth, where the city stands, it is coral by
+  // the teeth deepening to berry at the back, with blotches, vessels and a wet sheen (the app's Apple S2).
+  uniform float uBackGum;
   varying vec3 vWorldPos;
   varying vec3 vNormal;
   varying vec3 vColor;
@@ -80,6 +83,20 @@ const GINGIVA_FRAG = /* glsl */ `
     // Coral marginal gingiva vs slightly paler, stippled attached mucosa
     vec3 albedo = mix(uGingivaColor * vec3(1.03, 0.94, 0.96), uGingivaColor * vec3(1.08, 1.02, 1.0), attached * 0.6);
     albedo *= 0.9 + 0.18 * stipple;
+
+    // The stage's back gum (north of the teeth, z < 7, during a dive): from each city's own gum colour,
+    // lighter and warmer by the teeth, deeper and cooler at the back, so it reads as gum, not a flat floor.
+    float backGum = (uDiveLook > 0.5 ? uBackGum : 0.0) * (1.0 - smoothstep(2.0, 7.0, vWorldPos.z));
+    if (backGum > 0.0) {
+      float gumDepth = 1.0 - smoothstep(-1.0, 5.5, vWorldPos.z);
+      float mottle = gnoise(vWorldPos * vec3(0.85, 0.85, 1.6) + 4.2);
+      float vessel = gnoise(vWorldPos * vec3(2.6, 2.6, 5.5) + 11.0);
+      vec3 coral = min(uGingivaColor * vec3(1.45, 1.25, 1.20) + vec3(0.06, 0.03, 0.03), vec3(1.0));
+      vec3 berry = uGingivaColor * vec3(1.00, 0.66, 0.84);
+      vec3 gummy = mix(coral, berry, gumDepth) * (0.78 + 0.44 * mottle);
+      gummy *= 1.0 - 0.18 * smoothstep(0.58, 0.76, vessel) * (1.0 - smoothstep(0.76, 0.90, vessel));
+      albedo = mix(albedo, gummy * (0.88 + 0.22 * stipple), backGum);
+    }
     vec3 col = albedo * (0.4 + 0.58 * wrap + fill + underBounce) * clamp(vColor.r, 0.35, 1.0);
     // Healthy coral-pink mucosa: lift toward a softer, less saturated pink
     col = mix(col, vec3(dot(col, vec3(0.3, 0.55, 0.15))) * vec3(1.22, 0.86, 0.9), 0.3);
@@ -98,6 +115,8 @@ const GINGIVA_FRAG = /* glsl */ `
     float sparkle = smoothstep(0.62, 0.9, s2) * (0.6 + 0.4 * sin(uMotionTime * 2.3 + s1 * 18.0));
     col += vec3(1.0, 0.9, 0.92) * (broad + glint * (0.55 + 1.6 * sparkle));
     col += vec3(1.0, 0.88, 0.9) * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0) * 0.18;
+    // A wet sheen on the back gum.
+    col += vec3(1.0, 0.93, 0.96) * backGum * (pow(max(dot(N, H), 0.0), 12.0) * 0.70 + smoothstep(0.70, 0.95, s1) * 0.10) * 0.4;
 
     float sulcus = smoothstep(0.30, 0.72, marginal) * (1.0 - smoothstep(0.64, 0.96, marginal));
     col *= (1.0 - 0.32 * sulcus) * (1.0 + headlamp(vWorldPos, N));
@@ -106,7 +125,8 @@ const GINGIVA_FRAG = /* glsl */ `
     if (uJawDim < 0.999) {
       col = mix(vec3(0.025, 0.08, 0.14), col * 0.82, clamp(uJawDim, 0.0, 1.0));
     }
-    gl_FragColor = vec4(filmTone(attenuateOralLight(col, vWorldPos)), 1.0);
+    // The back gum is the city's ground: kept mostly out of the far haze, so its colour reads.
+    gl_FragColor = vec4(filmTone(mix(attenuateOralLight(col, vWorldPos), col, backGum * 0.75)), 1.0);
   }
 `;
 
@@ -116,6 +136,7 @@ export function createGingivaMaterial(hexColor = 0xe66c7e): THREE.ShaderMaterial
     uniforms: {
       uGingivaColor: { value: new THREE.Color(hexColor) },
       uJawDim: { value: 1.0 },
+      uBackGum: { value: 0 },
       uMotionTime: { value: 0 },
       uHeadlamp: { value: new THREE.Vector4() },
       uDepthCue: { value: new THREE.Vector2(18, 0.085) },

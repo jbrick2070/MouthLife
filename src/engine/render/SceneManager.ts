@@ -605,6 +605,11 @@ export class SceneManager {
     this.foamSamples = [];
     this.foamCursor = 0;
     this.cartridgeStage = buildCartridgeStageGroup(cartridge, this.enamelMat.material);
+    // The city stage's look from the app (Apple S2): solid pearl cleared enamel, the gold seal flaring four
+    // times, and the gum behind the teeth in the city's own colours. Off by default in the shared
+    // materials, so the VR edition, which builds the same stage, is unchanged.
+    this.enamelMat.material.uniforms.uStageLook.value = 1;
+    for (const material of this.cartridgeStage.gingivaMaterials) material.uniforms.uBackGum.value = 1;
     this.citySkyline = new CitySkylineBackdrop(cartridge);
     // The skyline is a far-off painted backdrop; it must not throw shadows across the gum.
     this.citySkyline.group.userData[NO_SUN_SHADOW] = true;
