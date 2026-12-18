@@ -1696,6 +1696,10 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             mountainMaterial.shaderModifiers = [.geometry: FinaleShaders.localPositionGeometry, .surface: FinaleShaders.crystalMountain]
             mountainMaterial.setValue(NSValue(scnVector4: SCNVector4(0, reducedMotion ? 1 : 0, 0, 0)), forKey: "mountainFx")
             mountainMaterial.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "probeLocal")
+            // While the mountain fades in (22.0-22.5 s) it is see-through; drawn plainly, every hidden
+            // column face inside it is blended too, and on an iPhone 16 Pro that ran ~12 frames at 30 fps
+            // and closed the stardust (measured 2026-12-18). One layer draws only the faces in front.
+            mountainMaterial.transparencyMode = .singleLayer
             g.materials = [mountainMaterial]
             mountain.addChildNode(SCNNode(geometry: g))
         }
@@ -2029,6 +2033,13 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     // MARK: Frame update
 
     func renderer(_ renderer: any SCNSceneRenderer, updateAtTime time: TimeInterval) {
+        let updateStart = AppDiagnostics.logsEveryFrameWindow ? CACurrentMediaTime() : 0
+        defer {
+            if AppDiagnostics.logsEveryFrameWindow {
+                let ms = (CACurrentMediaTime() - updateStart) * 1000
+                if ms > 6 { print("UPDATE t=\(String(format: "%.2f", clock.now().t)) ms=\(String(format: "%.1f", ms))") }
+            }
+        }
         let now = clock.now()
         let w = Double(max(1, now.size.width))
         let h = Double(max(1, now.size.height))
@@ -2110,6 +2121,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         if latchUnpublished { publishLatch() }
         let onScreen = activePart?.visible ?? false
         if killSwitch.frame(gap: gap, now: time, visible: onScreen) {
+            if AppDiagnostics.logsEveryFrameWindow { print("LATCH t=\(String(format: "%.2f", showT)) reason=\(killSwitch.reason)") }
             latchStardust(killSwitch.reason == 1 ? "two pauses over 50 ms" : "2% late frames")
         }
     }

@@ -534,3 +534,24 @@ camera constants, the per-city triangle shares)
 iPad windowed and Stage Manager sizes (the QA build ran full screen), an iPhone SE-sized or small-screen layout, the
 medium tier on an iPhone in portrait and on the Mac, the Mac build running (only built), VoiceOver and Dynamic Type
 on the new stage, and the low tier beyond a stage and an ending spot check.
+
+## 11. iPhone 16 Pro frame times 2026-12-18
+
+Measured on the owner's iPhone 16 Pro over the cable. The build was Release, signed for development, with the test
+flag on, launched with `--frame-log` so every 10 s frame window and every late ending frame (with its show time)
+goes to the console (`xcrun devicectl device process launch --console ... --frame-log`).
+
+- **Stages:** 120 fps steady after the first window in all five cities, with models, flat and all-old alike. The one
+  140-175 ms hitch in the first 10 s is there in every version (not new).
+- **Endings (60 fps target):** a 150-170 ms pause at show time 1.2 s and 3-6 frames at 33 ms around 30.1-30.4 s,
+  in the flat ending too (not new). The first run after an install also stalls more while the shader cache fills.
+- **Found and fixed:** with Toronto's models, about 12 frames in a row ran at 33 ms at show time 22.25-22.6 s, and
+  the stardust kill switch tripped ("2% late frames") at 28.3 s in every run (Accra too). The cause was the ice
+  mountain fading in (22.0-22.5 s): see-through, it blended every hidden column face inside it. With the models the
+  frame was just over budget, flat just under. The mountain's material now draws one layer
+  (`transparencyMode = .singleLayer`): in 3 runs, 1 late frame at 22 s and no trip; then all five endings (7 runs)
+  with no late frame at 22 s and no trip. The fade looks the same.
+- `--frame-log` also prints `UPDATE` when the frame update takes over 6 ms (never seen: the update is not the cost) and
+  `LATCH` with the show time when the stardust closes.
+
+**Not measured:** a medium-tier phone, an iPad, the Mac, a 20-minute heat run.
