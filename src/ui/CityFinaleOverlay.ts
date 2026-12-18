@@ -786,6 +786,21 @@ export class CityFinaleOverlay implements OverlayView {
     return ((this.pausedAtMs ?? performance.now()) - this.startMs) / 1000;
   }
 
+  /**
+   * Development and test builds only (main.ts's debug hook): goes to show time `t`, forwards or back,
+   * and holds the clock there so a picture can be taken, or with `run` plays on from it. The recorded
+   * song does not follow.
+   */
+  seekForTesting(t: number, run = false): void {
+    if (!import.meta.env.DEV && !diary.TEST_BUILD) return;
+    const now = performance.now();
+    this.startMs = now - t * 1000;
+    this.pausedAtMs = run ? null : now;
+    this.lastT = t;
+    this.noteIdx = this.notes.findIndex((n) => n.t > t);
+    if (this.noteIdx < 0) this.noteIdx = this.notes.length;
+  }
+
   private skipAfter(): number {
     const t = this.elapsed();
     return t < this.cityLength ? FINALE_TIMES.skipAfter : this.cityLength + ENDING_TIMES.skipAfter;
