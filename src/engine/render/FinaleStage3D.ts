@@ -65,8 +65,6 @@ import {
   wormholeWindow,
   burstSparks3D,
   burstWorld,
-  emblemFractal,
-  emblemFractalNodes,
   endingCamera3D,
   finaleCamera3D,
   prizeMolarMesh,
@@ -80,9 +78,33 @@ import {
   skylineAngle,
   skylineWorld,
   stageWorld,
+  type CameraShot,
   type MeshData,
   type Vec3,
 } from '../../config/finale3d';
+import {
+  FRAMING,
+  SHAPED_BURST_DRAW_IN,
+  boundaryEdges,
+  cityAurora,
+  cityFraming,
+  coinBoost,
+  emblemOutline,
+  finaleLens,
+  hasAurora,
+  isShapedBurst,
+  ledgeBoost,
+  shapedBurst,
+  signBoost,
+  signEmblem,
+  tallBurst,
+  tallBurstScale,
+  tallRocketY,
+  tallness,
+  type FinaleLens,
+  type FramingAdjust,
+  type ShapedBurstState,
+} from '../../config/finaleFraming';
 import {
   skylineMotionPivot,
   skylineMotionState,
@@ -134,9 +156,9 @@ export interface FinaleStardustStatus {
 
 const T = FINALE_TIMES;
 const E = ENDING_TIMES;
+/** How solid the faint coin on a ledge still to earn is. */
+const LEDGE_GHOST = 0.24;
 /** The widest vertical angle on tall screens (degrees); beyond it the camera steps back. */
-const MAX_VFOV = 76;
-
 function hexColor(hex: number): THREE.Color {
   return new THREE.Color().setHex(hex);
 }
@@ -269,33 +291,6 @@ function bucketGeometry(b: ReliefBucket): THREE.BufferGeometry | null {
   g.setAttribute('aShade', new THREE.Float32BufferAttribute(b.shade, 1));
   g.setAttribute('aAlpha', new THREE.Float32BufferAttribute(b.alpha, 1));
   return g;
-}
-
-/** Edges used by only one triangle of a piece: its outline, which gets a side wall. */
-function boundaryEdges(tris: readonly number[]): [number, number, number, number][] {
-  const key = (x: number, y: number): string => `${Math.round(x * 1e4)},${Math.round(y * 1e4)}`;
-  const count = new Map<string, { n: number; e: [number, number, number, number] }>();
-  for (let i = 0; i + 5 < tris.length; i += 6) {
-    const v = [
-      [tris[i], tris[i + 1]],
-      [tris[i + 2], tris[i + 3]],
-      [tris[i + 4], tris[i + 5]],
-    ];
-    for (let k = 0; k < 3; k++) {
-      const a = v[k];
-      const b = v[(k + 1) % 3];
-      const ka = key(a[0], a[1]);
-      const kb = key(b[0], b[1]);
-      if (ka === kb) continue;
-      const id = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
-      const hit = count.get(id);
-      if (hit) hit.n++;
-      else count.set(id, { n: 1, e: [a[0], a[1], b[0], b[1]] });
-    }
-  }
-  const out: [number, number, number, number][] = [];
-  for (const { n, e } of count.values()) if (n === 1) out.push(e);
-  return out;
 }
 
 class CityRelief {
@@ -973,39 +968,9 @@ class GlowStreaks {
   }
 }
 
-// ---------------------------------------------------------------------------------- fractal sign & crystal path shaders
+// ---------------------------------------------------------------------------------- city signs & crystal path shaders
 
-const FRACTAL_VERT = /* glsl */ `
-  attribute vec3 color;
-  attribute vec2 aEmblemFx;
-  varying vec3 vColor;
-  varying vec2 vFx;
-  void main() {
-    vColor = color;
-    vFx = aEmblemFx;
-    vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
-    gl_Position = projectionMatrix * mv;
-  }
-`;
-
-const FRACTAL_FRAG = /* glsl */ `
-  varying vec3 vColor;
-  varying vec2 vFx;
-  void main() {
-    float depth = vFx.x;
-    float glint = vFx.y;
-    // deeper copies catch a cool, pale light (#DCEFFF), keeping the city's own colours
-    vec3 cool = vec3(0.86, 0.94, 1.0);
-    float lum = dot(vColor, vec3(0.2126, 0.7152, 0.0722));
-    vec3 tinted = mix(vColor, max(vColor, vec3(0.08, 0.1, 0.12)) * cool * 1.3 + cool * (0.12 + 0.2 * lum), depth * 0.45);
-    float boost = mix(1.42, 2.05, depth);
-    vec3 col = tinted * boost + cool * glint * 1.35;
-    gl_FragColor = vec4(col, 1.0);
-    #include <colorspace_fragment>
-  }
-`;
-
-/** A circling sign in the ending: its own colours, bright enough to bloom, and a cool glint. */
+/** A city's sign (the large one of its show, and the ending's circling ones): its own colours, bright enough to bloom, and a cool glint. */
 const ORBIT_VERT = /* glsl */ `
   attribute vec3 color;
   varying vec3 vColor;
@@ -1017,9 +982,10 @@ const ORBIT_VERT = /* glsl */ `
 
 const ORBIT_FRAG = /* glsl */ `
   uniform float uGlint;
+  uniform float uOpacity;
   varying vec3 vColor;
   void main() {
-    gl_FragColor = vec4(vColor * 1.42 + vec3(0.86, 0.94, 1.0) * uGlint * 1.35, 1.0);
+    gl_FragColor = vec4(vColor * 1.42 + vec3(0.86, 0.94, 1.0) * uGlint * 1.35, uOpacity);
     #include <colorspace_fragment>
   }
 `;
@@ -1501,7 +1467,13 @@ export class FinaleStage3D {
   private readonly emblemGeos = new Map<number, THREE.BufferGeometry>();
   /** The same signs with groove-coloured sides, as stamped on the pieces. */
   private readonly coinEmblemGeos = new Map<number, THREE.BufferGeometry>();
-  private readonly fractals = new Map<number, { inst: THREE.InstancedMesh; fxBuf: Float32Array; fxAttr: THREE.InstancedBufferAttribute }>();
+  /** This city's sign at the emblem burst: its emblem alone, large, with a soft light behind it. */
+  private readonly sign: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private readonly signGlow: THREE.Sprite;
+  /** The sign's outline as points, and its main colour, for the shells that bloom into it. */
+  private readonly outline: Float32Array;
+  private readonly emblemColor = new THREE.Color();
+  private readonly sparkWhite = new THREE.Color(1, 0.97, 0.9);
   private readonly orbitEmblems: THREE.Mesh[] = [];
   private readonly probe = new THREE.Group();
   private readonly coinRoot = new THREE.Group();
@@ -1530,6 +1502,9 @@ export class FinaleStage3D {
   private readonly mountainMat: THREE.MeshStandardMaterial;
   private readonly ledgeMeshes: THREE.Mesh[] = [];
   private readonly ledgeCoins: (THREE.Group | null)[] = [];
+  /** A faint coin on each ledge still to earn, so the climb shows at a glance which cities are done. */
+  private readonly ledgeGhosts: (THREE.Group | null)[] = [];
+  private ghostAlpha = 1;
   private readonly pathMaterials: THREE.ShaderMaterial[] = [];
   private readonly ledgeLit: THREE.MeshStandardMaterial;
   private readonly ledgeDim: THREE.MeshStandardMaterial;
@@ -1556,6 +1531,11 @@ export class FinaleStage3D {
   private readonly rays: THREE.Mesh;
   private readonly burstA = new THREE.Vector4();
   private readonly burstB = new THREE.Vector4();
+  private readonly framingNow: FramingAdjust = { zoom: 1, lift: 0 };
+  private readonly lensNow: FinaleLens = { pos: [0, 0, 0], target: [0, 0, 0], fov: 46 };
+  private readonly burstNow: Vec3 = [0, 0, 0];
+  private readonly burstTail: Vec3 = [0, 0, 0];
+  private readonly shapeNow: ShapedBurstState = { fade: 0, fly: 0, lag: 0, droop: 0, core: 0 };
   private readonly tmpM = new THREE.Matrix4();
   private readonly tmpQ = new THREE.Quaternion();
   private readonly tmpE = new THREE.Euler();
@@ -1958,6 +1938,14 @@ export class FinaleStage3D {
     this.wormholePorcelain.setColorAt(0, new THREE.Color(1, 1, 1));
     this.wormholePorcelain.instanceColor?.setUsage(THREE.DynamicDrawUsage);
 
+    // each city's sign as it is stamped into its piece (the ledges' faint coins below need them now)
+    cities.forEach((city, i) => {
+      if (!city) return;
+      const stamped = emblemGeometry(city.art.emblem, 0.14, PRIZE_LOOK.groove);
+      this.track(stamped);
+      this.coinEmblemGeos.set(i, stamped);
+    });
+
     // the mountain: a spire of hexagonal crystal columns, deep teal below and pale ice-blue at the peak
     const columns = mountainColumns();
     const prism = new THREE.CylinderGeometry(1, 1, 1, 6, 1);
@@ -2058,6 +2046,13 @@ export class FinaleStage3D {
       this.ledgeMeshes.push(m);
       this.mountain.add(m);
       this.ledgeCoins.push(null);
+      // built now, not mid-show; only where another city is still to clean
+      const ghost = i !== worldIndex && (finishes[i] ?? 'empty') === 'empty' ? this.coinGroup(i, 'clean') : null;
+      if (ghost) {
+        setOpacity(ghost, LEDGE_GHOST);
+        this.mountain.add(ghost);
+      }
+      this.ledgeGhosts.push(ghost);
     }
     const stops = [ledge3D(-1), ...Array.from({ length: CAMPAIGN_PIECES }, (_, i) => ledge3D(i)), ledge3D(CAMPAIGN_PIECES)];
     const pathGeo = new THREE.CylinderGeometry(0.016, 0.016, 1, 8);
@@ -2120,50 +2115,44 @@ export class FinaleStage3D {
     this.bulb.visible = false;
     this.scene.add(this.bulb);
 
-    // each city's sign: the fractal bloom (coloured by depth + appear glint), and a single sign for the ending's circle
-    const fractalMat = new THREE.ShaderMaterial({
-      vertexShader: FRACTAL_VERT,
-      fragmentShader: FRACTAL_FRAG,
-      side: THREE.DoubleSide,
-    });
     // the ending's circling signs keep their own colours, with a cool glint (#DCEFFF) of the ending's own
     const orbitMat = new THREE.ShaderMaterial({
       vertexShader: ORBIT_VERT,
       fragmentShader: ORBIT_FRAG,
       // a still glint, set once (the circling signs only show in the ending's last scene)
-      uniforms: { uGlint: { value: 0.2 } },
+      uniforms: { uGlint: { value: 0.2 }, uOpacity: { value: 1 } },
       side: THREE.DoubleSide,
     });
-    this.track(fractalMat);
     this.track(orbitMat);
     cities.forEach((city, i) => {
       if (!city) return;
       const geo = emblemGeometry(city.art.emblem, 0.14);
       this.track(geo);
       this.emblemGeos.set(i, geo);
-      const stamped = emblemGeometry(city.art.emblem, 0.14, PRIZE_LOOK.groove);
-      this.track(stamped);
-      this.coinEmblemGeos.set(i, stamped);
-      const count = emblemFractalNodes(i).length;
-      const instGeo = new THREE.BufferGeometry();
-      instGeo.setAttribute('position', geo.getAttribute('position'));
-      instGeo.setAttribute('color', geo.getAttribute('color'));
-      instGeo.setAttribute('normal', geo.getAttribute('normal'));
-      const fxBuf = new Float32Array(count * 2);
-      const fxAttr = new THREE.InstancedBufferAttribute(fxBuf, 2).setUsage(THREE.DynamicDrawUsage);
-      instGeo.setAttribute('aEmblemFx', fxAttr);
-      this.track(instGeo);
-      const inst = new THREE.InstancedMesh(instGeo, fractalMat, count);
-      inst.frustumCulled = false;
-      inst.count = 0;
-      inst.renderOrder = 7;
-      this.fractals.set(i, { inst, fxBuf, fxAttr });
-      this.scene.add(inst);
       const orbit = new THREE.Mesh(geo, orbitMat);
       orbit.visible = false;
       this.orbitEmblems.push(orbit);
       this.scene.add(orbit);
     });
+    // this city's own large sign (under Reduce Motion it fades by opacity), the light behind it in its
+    // colour, and its outline for the shells that bloom into it
+    const emblem = cities[worldIndex]?.art.emblem ?? [];
+    this.outline = emblemOutline(emblem);
+    this.emblemColor.setHex(emblem[0]?.color ?? PRIZE_LOOK.starlight);
+    const signMat = new THREE.ShaderMaterial({
+      vertexShader: ORBIT_VERT,
+      fragmentShader: ORBIT_FRAG,
+      uniforms: { uGlint: { value: 0 }, uOpacity: { value: 1 } },
+      side: THREE.DoubleSide,
+    });
+    this.track(signMat);
+    this.sign = new THREE.Mesh(this.emblemGeos.get(worldIndex), signMat);
+    this.sign.visible = false;
+    this.sign.renderOrder = 7;
+    this.signGlow = sprite(emblem[0]?.color ?? PRIZE_LOOK.starlight);
+    this.signGlow.visible = false;
+    this.signGlow.renderOrder = 6;
+    this.scene.add(this.sign, this.signGlow);
 
     // Compile the shaders now, not on the first frame of the show. Every relief the show needs is
     // built now too (the ending shows all five), and the materials swapped in later are compiled
@@ -2210,33 +2199,16 @@ export class FinaleStage3D {
     return shown;
   }
 
-  private setCamera(shot: { pos: Vec3; target: Vec3; fov: number }, w: number, h: number): void {
-    const aspect = w / Math.max(1, h);
-    // Keep the 16:9 horizontal framing on tall screens by opening the vertical angle.
-    // On a tall screen keep only the middle of the 16:9 width in shot (42% on a phone held upright),
-    // so the city and the stage fill the height instead of leaving empty sky and water.
-    const coverage = aspect >= 1 ? 1 : Math.min(1, Math.max(0.42, 0.42 + (0.58 * (aspect - 0.45)) / 0.55));
-    const hTan = Math.tan(((shot.fov * Math.PI) / 180) / 2) * (16 / 9) * coverage;
-    const wanted = aspect < 16 / 9 ? Math.max(shot.fov, (2 * Math.atan(Math.min(2.4, hTan / aspect)) * 180) / Math.PI) : shot.fov;
-    const vFov = Math.min(MAX_VFOV, wanted);
-    // past the widest angle, step back along the view instead, keeping the same width in shot
-    const back = Math.tan((wanted * Math.PI) / 360) / Math.tan((vFov * Math.PI) / 360);
-    this.camera.fov = vFov;
-    this.camera.aspect = aspect;
-    this.camera.position.set(
-      shot.target[0] + (shot.pos[0] - shot.target[0]) * back,
-      shot.target[1] + (shot.pos[1] - shot.target[1]) * back,
-      shot.target[2] + (shot.pos[2] - shot.target[2]) * back
-    );
-    // On a tall screen the opened angle shows mostly empty water; aim a little higher so the sky
-    // (where the fireworks are) takes the space instead. Same as FinaleLens in the native app.
-    const aim: Vec3 = [...shot.target];
-    if (aspect < 1) {
-      const extra = ((this.camera.fov - shot.fov) * 0.2 * Math.PI) / 180;
-      const dist = back * Math.hypot(shot.target[0] - shot.pos[0], shot.target[1] - shot.pos[1], shot.target[2] - shot.pos[2]);
-      aim[1] += dist * Math.tan(extra);
-    }
-    this.camera.lookAt(...aim);
+  /**
+   * The one lens of everything on screen: the 3D scene and its sparks, and (read back from the camera) the
+   * window onto the next city and where a finger lands. `framing`: a city's tighter framing (finaleFraming.ts).
+   */
+  private setCamera(shot: CameraShot, w: number, h: number, framing: Readonly<FramingAdjust> = FRAMING.none): void {
+    const lens = finaleLens(shot, w, h, framing, this.lensNow);
+    this.camera.fov = lens.fov;
+    this.camera.aspect = w / Math.max(1, h);
+    this.camera.position.set(lens.pos[0], lens.pos[1], lens.pos[2]);
+    this.camera.lookAt(lens.target[0], lens.target[1], lens.target[2]);
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
   }
@@ -2300,7 +2272,6 @@ export class FinaleStage3D {
     }
   }
 
-  /** Draws the city's show and celebration streaks/sparks (city space). */
   /** No beads, balloons or shooting stars on screen (before a city's show, or under another city's credit). */
   private clearShowProps(): void {
     this.beads.count = 0;
@@ -2309,42 +2280,62 @@ export class FinaleStage3D {
     (this.meteorLines.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
   }
 
-  private drawShow(city: FinaleCity3D, showT: number, dim: number): void {
+  /**
+   * Draws the city's show and celebration streaks/sparks (city space). On a `tall` screen (0..1, see
+   * tallness) the bursts are larger and higher, in the sky the city leaves empty; with `shapes` every
+   * third shell blooms into the city's emblem. The ending's credits use neither.
+   */
+  private drawShow(city: FinaleCity3D, showT: number, dim: number, tall = 0, shapes = false): void {
     const plan = city.plan;
     if (showT < 0) {
       this.clearShowProps();
       return;
     }
     const delay = plan.show === 'meteors' ? 0 : 0.9;
+    const scale = tallBurstScale(tall);
+    const thick = 1 + 0.35 * tall;
     plan.bursts.forEach((burst, b) => {
-      const center = burstWorld(burst, b);
+      const shared = burstWorld(burst, b);
+      const center = tallBurst(shared, tall, this.burstNow);
+      // a shaped shell climbs and blooms nearer the middle, so the whole shape stays on screen
+      const shaped = shapes && isShapedBurst(b) && this.outline.length > 0;
+      if (shaped) center[0] *= SHAPED_BURST_DRAW_IN;
+      const age = showT - burst.t - delay;
       if (this.reducedMotion) {
-        const still = (showT - burst.t - delay) / 1.6;
-        if (still >= 0 && still < 1) this.sparks.add(center[0], center[1], center[2], this.colA.setHex(burst.color), 0.7 * dim * Math.sin(Math.PI * still), 2.6);
+        if (shaped) {
+          // the shape fades in fully formed and out again
+          this.drawShapedBurst(center, 2.1 * scale, age, this.colB.setHex(burst.color2), 0.15 * thick, dim);
+          return;
+        }
+        const still = age / 1.6;
+        if (still >= 0 && still < 1) this.sparks.add(center[0], center[1], center[2], this.colA.setHex(burst.color), 0.7 * dim * Math.sin(Math.PI * still), 2.6 * scale);
         return;
       }
       const rocket = finaleRocket(burst, showT, plan.show);
       if (rocket) {
-        const p = skylineWorld(rocket.x, rocket.y, 0);
-        const tail = skylineWorld(rocket.x, Math.max(0, rocket.y - 1.35), 0);
+        const x = center[0];
+        const y = tallRocketY(rocket.y, 0, shared[1], tall);
+        const tail = tallRocketY(Math.max(0, rocket.y - 1.35), 0, shared[1], tall);
         this.colA.setHex(0xfef3c7);
-        this.streaks.add(p[0], p[1], center[2], tail[0], tail[1], center[2], this.colA, 0.95 * dim, 0.16);
-        this.sparks.add(p[0], p[1], center[2], this.colA, 0.9 * dim, 0.75);
+        this.streaks.add(x, y, center[2], x, tail, center[2], this.colA, 0.95 * dim, 0.16 * (1 + 0.3 * tall));
+        this.sparks.add(x, y, center[2], this.colA, 0.9 * dim, 0.75);
       }
-      if (this.reducedMotion) return;
       this.colA.setHex(burst.color);
       this.colB.setHex(burst.color2);
+      if (shaped) {
+        this.drawShapedBurst(center, 2.1 * scale, age, this.colB, 0.15 * thick, dim);
+        return;
+      }
       // Soft brief core bloom right as the shell opens
-      const age = showT - burst.t - delay;
       if (age >= 0 && age < 0.28) {
         const coreAlpha = 0.52 * dim * smooth01(age / 0.025) * Math.exp(-age / 0.08);
-        const coreSize = 2.4 * (0.45 + 1.3 * smooth01(age / 0.12));
+        const coreSize = 2.4 * scale * (0.45 + 1.3 * smooth01(age / 0.12));
         this.mixed.copy(this.colA).lerp(this.colB, 0.35);
         this.sparks.add(center[0], center[1], center[2], this.mixed, coreAlpha, coreSize);
       }
-      for (const s of burstSparks3D(burst, b, showT, plan.show, center)) {
+      for (const s of burstSparks3D(burst, b, showT, plan.show, center, scale)) {
         this.mixed.copy(this.colA).lerp(this.colB, s.mix);
-        this.streaks.add(s.x, s.y, s.z, s.px, s.py, s.pz, this.mixed, s.alpha * dim, s.gen === 0 ? 0.24 : 0.16);
+        this.streaks.add(s.x, s.y, s.z, s.px, s.py, s.pz, this.mixed, s.alpha * dim, (s.gen === 0 ? 0.24 : 0.16) * thick);
       }
     });
     // beads
@@ -2376,36 +2367,59 @@ export class FinaleStage3D {
     const meteors = plan.show === 'meteors' && !this.reducedMotion ? finaleMeteors(showT) : [];
     this.meteorPos.fill(0);
     meteors.forEach((m, i) => {
-      const a = skylineWorld(m.x, m.y, 0);
-      const b = skylineWorld(m.tailX, m.tailY, 0);
+      const a = tallBurst(skylineWorld(m.x, m.y, 0), tall, this.burstNow);
+      const b = tallBurst(skylineWorld(m.tailX, m.tailY, 0), tall, this.burstTail);
       this.meteorPos.set([a[0], a[1], a[2] - 4, b[0], b[1], b[2] - 4], i * 6);
+      // a hairline is lost in a tall screen's larger sky: a streak of light over it there
+      if (tall > 0) this.streaks.add(a[0], a[1], a[2] - 4, b[0], b[1], b[2] - 4, this.sparkWhite, m.alpha * tall, 0.2);
     });
     (this.meteorLines.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
   }
 
-  private placeFractal(index: number, t: number): void {
-    for (const [i, entry] of this.fractals) {
-      const { inst, fxBuf, fxAttr } = entry;
-      if (i !== index) {
-        inst.count = 0;
-        continue;
-      }
-      const list = emblemFractal(i, t, this.reducedMotion);
-      inst.count = list.length;
-      list.forEach((e, k) => {
-        this.tmpE.set(0, e.yaw, e.roll, 'YXZ');
-        this.tmpQ.setFromEuler(this.tmpE);
-        const s = e.scale * Math.max(0.001, e.alpha);
-        this.tmpS.set(s, s, s);
-        this.tmpP.set(e.x, e.y, e.z);
-        this.tmpM.compose(this.tmpP, this.tmpQ, this.tmpS);
-        inst.setMatrixAt(k, this.tmpM);
-        fxBuf[k * 2] = Math.min(1, e.level / 3);
-        fxBuf[k * 2 + 1] = e.glint;
-      });
-      inst.instanceMatrix.needsUpdate = true;
-      fxAttr.needsUpdate = true;
+  /**
+   * A shell that blooms into the city's emblem: its sparks fly out to points along the emblem's outline,
+   * hold the shape, twinkle and droop, then fade. Under Reduce Motion the shape fades in fully formed and
+   * out again. `size`: a spark's width (world units).
+   */
+  private drawShapedBurst(center: Readonly<Vec3>, radius: number, age: number, accent: THREE.Color, size: number, dim: number): void {
+    const still = this.reducedMotion;
+    const s = this.shapeNow;
+    if (!shapedBurst(age, still, s)) return;
+    const [cx, cy, z] = center;
+    if (s.core > 0) {
+      this.mixed.copy(this.emblemColor).lerp(accent, 0.4);
+      this.sparks.add(cx, cy, z, this.mixed, s.core * dim, radius * 1.8);
     }
+    for (let i = 0; i * 2 < this.outline.length; i++) {
+      const ox = this.outline[i * 2] * radius;
+      const oy = this.outline[i * 2 + 1] * radius;
+      const x = cx + ox * s.fly;
+      const y = cy + oy * s.fly - s.droop;
+      const alpha = s.fade * dim * (still ? 1 : 0.72 + 0.28 * Math.sin(age * 12 + i * 2.4));
+      const color = i % 4 === 0 ? accent : this.emblemColor;
+      if (s.fly - s.lag > 0.01) this.streaks.add(x, y, z, cx + ox * s.lag, cy + oy * s.lag - s.droop * 0.8, z, color, alpha, size);
+      // a soft light with a bright heart
+      this.sparks.add(x, y, z, color, alpha, size * 5);
+      this.sparks.add(x, y, z, this.sparkWhite, alpha * 0.65, size * 2);
+    }
+  }
+
+  /** The city's sign at the emblem burst, with a soft light behind it. */
+  private placeSign(t: number, aspect: number): void {
+    const e = signEmblem(t, this.reducedMotion, signBoost(aspect));
+    if (!e) return;
+    this.sign.visible = true;
+    this.sign.position.set(e.x, e.y, e.z);
+    this.sign.rotation.set(0, e.yaw, 0);
+    this.sign.scale.setScalar(Math.max(1e-3, e.scale));
+    const mat = this.sign.material;
+    mat.uniforms.uGlint.value = e.glint;
+    mat.uniforms.uOpacity.value = e.alpha;
+    mat.transparent = e.alpha < 0.999;
+    this.signGlow.visible = true;
+    this.signGlow.position.set(e.x, e.y, e.z - 0.5);
+    this.signGlow.scale.setScalar(e.scale * 2.6);
+    this.signGlow.material.opacity = e.alpha * 0.5;
   }
 
   private placeProbe(t: number, mountainDy: number): void {
@@ -2541,8 +2555,20 @@ export class FinaleStage3D {
     }
     const earned = (i: number): boolean =>
       i === this.worldIndex ? t >= T.climbHop : (this.finishes[i] ?? 'empty') !== 'empty';
+    // on a tall screen the ledges and their coins read larger (the climb is framed tighter there too)
+    const boost = ledgeBoost(this.camera.aspect);
+    const ghostFade = this.ghostAlpha !== m.alpha;
+    this.ghostAlpha = m.alpha;
     this.ledgeMeshes.forEach((l, i) => {
       l.material = earned(i) ? this.ledgeLit : this.ledgeDim;
+      l.scale.set(boost, 1, boost);
+      const ghost = this.ledgeGhosts[i];
+      if (ghost) {
+        const p = ledge3D(i);
+        ghost.position.set(p[0] + (p[0] < 0 ? -0.17 : 0.17), p[1] + 0.02, p[2] + 0.02);
+        ghost.scale.setScalar(0.072 * boost);
+        if (ghostFade) setOpacity(ghost, LEDGE_GHOST * m.alpha);
+      }
       const show = earned(i);
       let coin = this.ledgeCoins[i];
       if (show && !coin) {
@@ -2556,7 +2582,7 @@ export class FinaleStage3D {
         const side = p[0] < 0 ? -1 : 1;
         const pop = i === this.worldIndex && !this.reducedMotion ? Math.min(1, Math.max(0, (t - T.climbHop) / 0.35)) : 1;
         coin.position.set(p[0] + side * 0.17, p[1] + 0.02, p[2] + 0.02);
-        coin.scale.setScalar(0.072 * (0.4 + 0.6 * pop));
+        coin.scale.setScalar(0.072 * (0.4 + 0.6 * pop) * boost);
         coin.rotation.y = this.reducedMotion ? 0 : t * 0.8 + i;
       }
     });
@@ -2687,7 +2713,8 @@ export class FinaleStage3D {
     this.probe.visible = false;
     this.bulb.visible = false;
     for (const o of this.orbitEmblems) o.visible = false;
-    for (const { inst } of this.fractals.values()) inst.count = 0;
+    this.sign.visible = false;
+    this.signGlow.visible = false;
     this.wormholePorcelain.count = 0;
     this.wormholeAccent.count = 0;
   }
@@ -2755,19 +2782,20 @@ export class FinaleStage3D {
     this.hideStage();
     this.gpuOn = this.gpuPart('city') !== null && !this.gpuLatched;
     this.faceTilt = 0;
-    this.setCamera(finaleCamera3D(t, this.reducedMotion), w, h);
+    const aspect = w / Math.max(1, h);
+    this.setCamera(finaleCamera3D(t, this.reducedMotion), w, h, cityFraming(t, aspect, this.reducedMotion, this.framingNow));
     const dim = 1 - 0.35 * smooth01((t - 14.0) / 1.0);
     this.computeBurstFlash(city.plan, t - T.blazeEnd, dim);
     relief.update(t, this.reducedMotion, -1, null, this.burstA, this.burstB);
-    const aurora = smooth01((t - T.waveEnd) / 1.2) * (t < T.showEnd ? 1 : 0.55);
-    this.setSky(this.worldIndex, this.reducedMotion ? aurora * 0.6 : aurora, t, -1);
+    // over Toronto and Orbit Aurora only: over the other cities' sunsets it was faint blobs
+    this.setSky(this.worldIndex, cityAurora(this.worldIndex, t, this.reducedMotion), t, -1);
 
     // the show
     this.sparks.begin();
     this.streaks.begin();
-    this.drawShow(city, t - T.blazeEnd, dim);
+    this.drawShow(city, t - T.blazeEnd, dim, tallness(aspect), true);
 
-    // the emblem: its rocket, then the fractal bloom of the city's sign
+    // the emblem: its rocket, then the city's sign
     const rocket = finaleEmblemRocket(t);
     if (rocket && !this.reducedMotion) {
       const p = stageWorld(rocket.x, rocket.y, 0);
@@ -2776,7 +2804,7 @@ export class FinaleStage3D {
       this.streaks.add(0, y, EMBLEM_WORLD.center[2], 0, y - 1.6, EMBLEM_WORLD.center[2], this.colA, 1, 0.2);
       this.sparks.add(0, y, EMBLEM_WORLD.center[2], this.colA, 0.95, 1.0);
     }
-    this.placeFractal(this.worldIndex, t);
+    this.placeSign(t, aspect);
 
     // the piece
     const finish = this.finishes[this.worldIndex] ?? 'clean';
@@ -2789,14 +2817,15 @@ export class FinaleStage3D {
       }
       this.coinRoot.visible = true;
       const p = stageWorld(piece.x, piece.y, 0.8);
+      const boost = coinBoost(aspect);
       this.coinRoot.position.set(...p);
-      this.coinRoot.scale.setScalar(PIECE_RADIUS * piece.scale * STAGE.unit);
+      this.coinRoot.scale.setScalar(PIECE_RADIUS * piece.scale * STAGE.unit * boost);
       setOpacity(this.coinRoot, piece.alpha);
       this.coinRoot.rotation.set(0, piece.spin, 0);
       const glow = MOLAR_FINISH_GLOW[finish];
       this.coinGlow.visible = true;
       this.coinGlow.position.set(p[0], p[1], p[2] - 0.3);
-      this.coinGlow.scale.setScalar(PIECE_RADIUS * STAGE.unit * 5 * piece.glow);
+      this.coinGlow.scale.setScalar(PIECE_RADIUS * STAGE.unit * 5 * piece.glow * (1 + (boost - 1) * 0.4));
       (this.coinGlow.material as THREE.SpriteMaterial).color.setHex(glow.color);
       (this.coinGlow.material as THREE.SpriteMaterial).opacity = piece.alpha * glow.peak;
       if (this.prizeSchool) {
@@ -2804,19 +2833,27 @@ export class FinaleStage3D {
         const puff = stardustPuff(t - T.meet, this.reducedMotion, this.puffNow);
         const pts = this.prizeSchool.points;
         pts.position.set(p[0], p[1], p[2]);
-        pts.scale.setScalar((PIECE_RADIUS * piece.scale * STAGE.unit) / (PRIZE_MOLAR.cuspRadius * 0.88));
+        pts.scale.setScalar((PIECE_RADIUS * piece.scale * STAGE.unit * boost) / (PRIZE_MOLAR.cuspRadius * 0.88));
         this.prizeSchool.set(this.reducedMotion ? STARDUST.stillTime : t, puff.spread, this.gpuOn ? 0 : puff.alpha * piece.alpha);
       }
       if (t >= T.meet && t < T.prizeEnd && !this.reducedMotion) {
         this.rays.visible = true;
         this.rays.position.set(p[0], p[1], p[2] - 0.5);
-        this.rays.scale.setScalar(PIECE_RADIUS * STAGE.unit * 3.4);
+        this.rays.scale.setScalar(PIECE_RADIUS * STAGE.unit * 3.4 * boost);
         this.rays.rotation.z = t * 0.6;
       }
     }
 
     // the molar, then the mountain with the molar on its summit
     const dy = this.placeMountain(t);
+    // where there is no aurora, the city's shape goes off once, high behind the summit, as the probe lands
+    // (not under Reduce Motion: its still climb shot has no sky over the summit to hold it)
+    if (!hasAurora(this.worldIndex) && !this.reducedMotion && this.mountain.visible) {
+      const l = ledge3D(CAMPAIGN_PIECES);
+      const top = stageWorld(l[0], l[1] + dy, l[2] * STAGE.unit);
+      const behind: Vec3 = [top[0], top[1] + 4.2, top[2] - 6];
+      this.drawShapedBurst(behind, 1.9, t - T.climbHop, this.sparkWhite, 0.11, this.mountainMat.opacity);
+    }
     const molar = finaleMolar(t, this.reducedMotion);
     const slotShine = finaleSlotShine(t);
     this.molarFx.value.set(slotShine, -3, 0, 0);
@@ -3294,7 +3331,6 @@ export class FinaleStage3D {
     this.streaks.dispose();
     this.glow.dispose();
     this.beads.dispose();
-    for (const f of this.fractals.values()) f.inst.dispose();
     this.mountain.traverse((o) => {
       if (o instanceof THREE.InstancedMesh) o.dispose();
     });
