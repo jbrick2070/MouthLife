@@ -111,6 +111,28 @@ New Orleans, Tokyo, Accra, Orbit Aurora, each with the same recipe and the same 
 - Sugar cubes and wrapped sweets stand in for the sugar the germs feed on.
 - Hit areas, walls and scoring do not move: props are decoration only.
 
+**S2 and S3 built 2026-12-18** (branch `apple-models`), with the review's follow-ups:
+
+- Accra and Orbit Aurora (`CitySkylineModels+Accra.swift`, `+OrbitAurora.swift`): Accra's palms
+  (swaying), canoe (bobbing), lighthouse, mausoleum, Black Star Gate, miswak tree, red rocks and lodge;
+  the flag, mountains, cog railway and balloon stay drawn. Aurora's station wings, modules, cupola,
+  astronaut (on its tether's sway) and Skylab hang over the Earth (`SkylineModelPlan.floats`); the
+  drawn Earth behind them is still the flat drawing. New Orleans and Tokyo: same recipe, see below.
+  Pictures: `docs/models-captures/s2-ipad-<city>-<spot>-flat.jpg` against `-models.jpg`.
+- Street props (`CityStreetProps`, `StreetPropModels.swift`): the VR kerb lamps at the drawing's eight
+  prop anchors, bulbs lighting step by step with their district; on the top tier each city's own
+  piece stands at one depth on each side (20,000 triangles each, so not on the medium tier). Off on
+  the low tier. The district gates and sugar cubes were left out: a gate would stand in the play
+  field's view, and the sugar the germs feed on is already the Meshy crystal (S2's sprites).
+- The city picture (about 22 MB of graphics memory) is now freed on leaving the stage screens.
+- HYDRA-1 stays the 16,000-triangle model on the low tier too: it is one draw, and the old built-up
+  ship is no lighter to draw. The skyline models, sprites and props are what the low tier drops.
+- Captions and mono sound: nothing to add outside VR. The flat game speaks only stage words and
+  quadrant numbers that the brushing screen already shows, and mono is the system's own setting on
+  iPhone, iPad and Mac (the VR edition needs its own because the headset has none).
+- Shared with the VR plan, kept apart on purpose: the Apple germ is its own Meshy model (VR G4 makes
+  the headset's), and the seal and enamel follow the owner's solid ruling here, whatever VR G2 and G5 do.
+
 ### S4. City endings, then the grand ending
 
 - Toronto's ending first: the show plays over its real landmarks in place of the pushed-out drawing,
