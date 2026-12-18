@@ -207,6 +207,8 @@ const KEPT: Record<string, string> = {
   // foldable handedness and hardware fold detection: kept like the other comfort settings
   'mouthlife.duoFoldSeen': 'whether a foldable hinge has been seen on this device',
   'mouthlife.leftHanded': 'Left-Handed foldable stage page order',
+  // the city camera's 1x/2x zoom button (2026-12-18), kept like the app's UserDefaults choice
+  'mouthlife.stageZoom': 'the city camera zoom, 1x or 2x',
 };
 
 /** Erased, and what erasing means for each. */
@@ -250,6 +252,7 @@ function playedDevice(storage: Storage): { saveSys: SaveSystem; gate: TutorialGa
   storage.setItem('mouthlife.pointerSteer', '0');
   storage.setItem('mouthlife.duoFoldSeen', '1');
   storage.setItem('mouthlife.leftHanded', '1');
+  storage.setItem('mouthlife.stageZoom', '2');
   storage.setItem('mouthlife.controls.v1', JSON.stringify({ v: 1, scrubMode: 'auto' }));
   storage.setItem('mouthlife.pacer.flossToolStyle', 'stringFloss');
   storage.setItem('mouthlife.pacer.mouthwashDurationStyle', 'quick30s');

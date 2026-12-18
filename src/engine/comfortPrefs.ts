@@ -1,10 +1,13 @@
 /**
  * Two comfort settings kept on this device beside Less Camera Motion (accessibility pass,
- * December 2026): the size of the text on every screen, and whether the game vibrates.
+ * December 2026): the size of the text on every screen, and whether the game vibrates; and the
+ * city camera's zoom (the HUD's 1x/2x button, 2026-12-18, as the app's).
  *
- * Both live in localStorage only, never in the save, so Sync Codes and the JSON backup are
+ * All live in localStorage only, never in the save, so Sync Codes and the JSON backup are
  * unchanged, and Erase Save keeps them like the other comfort settings (tests/eraseSave.test.ts).
  */
+
+import { STAGE_ZOOM_LEVELS } from './render/brushCamera';
 
 // ---------------------------------------------------------------- text size
 
@@ -51,6 +54,29 @@ export function writeTextSize(size: TextSize): void {
     // storage full or blocked: the size still applies for this visit
   }
   applyTextSize(size);
+}
+
+// ---------------------------------------------------------------- stage camera zoom
+
+/** The city camera's zoom (1x or 2x, the HUD's zoom button), as the app keeps it in UserDefaults. */
+export const STAGE_ZOOM_KEY = 'mouthlife.stageZoom';
+
+/** The saved stage zoom; anything but one of the button's levels is 1x. */
+export function readStageZoom(): number {
+  try {
+    const saved = Number(storage()?.getItem(STAGE_ZOOM_KEY) ?? '1');
+    return STAGE_ZOOM_LEVELS.includes(saved) ? saved : 1;
+  } catch {
+    return 1;
+  }
+}
+
+export function writeStageZoom(zoom: number): void {
+  try {
+    storage()?.setItem(STAGE_ZOOM_KEY, String(STAGE_ZOOM_LEVELS.includes(zoom) ? zoom : 1));
+  } catch {
+    // storage full or blocked: the zoom still applies for this visit
+  }
 }
 
 // ---------------------------------------------------------------- vibration

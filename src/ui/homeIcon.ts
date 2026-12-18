@@ -31,6 +31,8 @@ const icon = (fill: string, stroke = ''): string =>
  * another company's logo): the intro has a five-point star.
  */
 const SPEAKER = 'M2.5 9v6h3.8l5.2 4.6V4.4L6.3 9z';
+/** "magnifyingglass": the city camera's 1x/2x zoom. */
+export const ZOOM_ICON_SVG = icon('', 'M10.5 3.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 1 0 0-13zM15.3 15.3l5.2 5.2');
 /** "speaker.wave.2.fill" */
 export const SOUND_ON_ICON_SVG = icon(SPEAKER, 'M15 9.2q1.9 2.8 0 5.6M18.2 6.4q3.9 5.6 0 11.2');
 /** "speaker.slash.fill" */

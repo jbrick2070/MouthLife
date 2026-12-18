@@ -361,6 +361,25 @@ textarea:focus-visible {
   background: #ffffff;
 }
 
+/* The city camera's 1x/2x zoom, beside Pause (as the app's): a quieter glass pill with the level. */
+.btn-zoom {
+  gap: 2px;
+  padding-inline: 8px;
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #f8fafc;
+}
+
+.btn-zoom .home-ico {
+  width: 14px;
+  height: 14px;
+}
+
+.hud-zoom-level {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
 .home-ico {
   width: 17px;
   height: 17px;

@@ -60,11 +60,14 @@ import {
   isPortrait,
   orbitPosition,
   reportCamera,
+  easeStageZoom,
+  STAGE_ZOOM_LEVELS,
   stageCamera,
   type BrushCameraTarget,
   type CameraPose,
 } from './brushCamera';
 import { evaluateBrushPhase } from '../../config/brushCoach';
+import { readStageZoom, writeStageZoom } from '../comfortPrefs';
 import { CitySkylineBackdrop } from './CitySkylineBackdrop';
 import { OrbitalEarthBackdrop } from './OrbitalEarthBackdrop';
 import { createQualityGovernor, governQuality } from './qualityGovernor';
@@ -204,6 +207,9 @@ export class SceneManager {
   private baseFov = CAMERA_BASE_FOV_DEG;
   private fovDirty = false;
   private reducedMotion = SceneManager.readInitialReducedMotion();
+  /** The city camera's zoom the player chose (the HUD's 1x/2x button, kept on this device), and the zoom drawn, easing toward it. */
+  private stageZoomChoice = readStageZoom();
+  private stageZoomShown = this.stageZoomChoice;
 
   // Bubbling foam trail samples behind recently scrubbed boundaries
   private foamSamples: FoamSample[] = [];
@@ -321,6 +327,24 @@ export class SceneManager {
 
   isReducedMotion(): boolean {
     return this.reducedMotion;
+  }
+
+  /** The city camera's zoom the player chose (1 or 2). */
+  getStageZoom(): number {
+    return this.stageZoomChoice;
+  }
+
+  /**
+   * The HUD's zoom button: keeps the choice on this device and eases the stage camera to it. Under
+   * Reduce Motion the picture cuts to it, since the camera's own follow would otherwise glide there.
+   */
+  setStageZoom(zoom: number): void {
+    this.stageZoomChoice = STAGE_ZOOM_LEVELS.includes(zoom) ? zoom : 1;
+    writeStageZoom(this.stageZoomChoice);
+    if (this.reducedMotion) {
+      this.stageZoomShown = this.stageZoomChoice;
+      this.screenChanged = true;
+    }
   }
 
   setReducedMotion(reduced: boolean): void {
@@ -706,7 +730,8 @@ export class SceneManager {
 
     // The dive ends exactly where the stage camera stands, so there is nothing to glide afterwards.
     {
-      const endCam = stageCamera(targetProbeX, targetProbeZ, isPortrait(this.camera.aspect), stageWidth, stageDepth);
+      this.stageZoomShown = this.stageZoomChoice;
+      const endCam = stageCamera(targetProbeX, targetProbeZ, isPortrait(this.camera.aspect), stageWidth, stageDepth, this.stageZoomShown);
       this.diveEndPos.set(endCam.pos.x, endCam.pos.y, endCam.pos.z);
       this.diveEndLook.set(endCam.look.x, endCam.look.y, endCam.look.z);
     }
@@ -1327,7 +1352,16 @@ export class SceneManager {
       dollyPose(pose, reportSide, desiredPos, desiredLook);
     } else {
       // ARCADE & PULP_RESCUE: south of the ship, looking down a little ahead of it; never turns.
-      const pose = stageCamera(session.probePos.x, session.probePos.z, portraitView, session.cartridge?.worldWidth ?? 64, session.cartridge?.worldDepth ?? 32);
+      // The zoom button eases the camera in or out (a cut under Reduce Motion, as the app's).
+      this.stageZoomShown = easeStageZoom(this.stageZoomShown, this.stageZoomChoice, dt, this.reducedMotion);
+      const pose = stageCamera(
+        session.probePos.x,
+        session.probePos.z,
+        portraitView,
+        session.cartridge?.worldWidth ?? 64,
+        session.cartridge?.worldDepth ?? 32,
+        this.stageZoomShown
+      );
       desiredPos.set(pose.pos.x, pose.pos.y, pose.pos.z);
       desiredLook.set(pose.look.x, pose.look.y, pose.look.z);
     }
