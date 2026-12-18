@@ -21,7 +21,7 @@ import {
 } from './citySkylineModels';
 import { afterNextFrame, runInSteps } from './inSteps';
 import { mergeModelsSteps, modelTransform, type ModelInstance } from './modelPlacing';
-import { loadStreetProps, StreetProps, type StreetPropFiles } from './streetProps';
+import { loadStreetProps, streetPropsSteps, type StreetPropFiles, type StreetProps } from './streetProps';
 import { warmObject } from './warm';
 
 /**
@@ -250,16 +250,19 @@ export class CityStageSkyline {
     let models: StageCityModels | null = null;
     let props: StreetProps | null = null;
     try {
-      const [kit, files] = await Promise.all([
-        hands.loadKit(plan.kit).catch(() => null),
+      const [held, files] = await Promise.all([
+        // held from the moment it is there, so nobody else can let its picture go in between
+        hands.loadKit(plan.kit).then((kit) => kit && { kit, letGo: holdCityKit(kit) }, () => null),
         hands.loadProps(this.cartridge.hostId, full, wanted).catch(() => null),
       ]);
-      // Built in any case: whoever builds them also frees the landmark's picture.
-      if (files) props = new StreetProps(this.cartridge, files);
+      letKitGo = held && held.letGo;
+      if (files) {
+        props = await runInSteps(streetPropsSteps(this.cartridge, files), wanted, hands.nextFrame);
+        if (!props) files.landmark?.picture.dispose();
+      }
       if (!wanted()) return;
-      if (kit) {
-        letKitGo = holdCityKit(kit);
-        const job = stageCityModelsSteps(this.cartridge, plan, art, kit, full, this.windowSteps);
+      if (held) {
+        const job = stageCityModelsSteps(this.cartridge, plan, art, held.kit, full, this.windowSteps);
         models = await runInSteps(job, wanted, hands.nextFrame);
       }
       const made = new THREE.Group();

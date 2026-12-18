@@ -7,12 +7,21 @@
 /** How long a job may hold the main thread between two frames. */
 export const STEP_BUDGET_MS = 2;
 
-/** Waits until the next frame has been drawn, so one slice of work is done per frame at most. */
+let line: Promise<void> = Promise.resolve();
+
+/**
+ * Waits for a frame of its own: resolves just after a frame has been drawn, and never twice after the same
+ * one. Everything that waits here (several files being read at once) shares one slice of work per frame.
+ */
 export function afterNextFrame(): Promise<void> {
-  return new Promise((resolve) => {
-    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(resolve, 0));
-    else setTimeout(resolve, 0);
-  });
+  line = line.then(
+    () =>
+      new Promise((resolve) => {
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(resolve, 0));
+        else setTimeout(resolve, 0);
+      })
+  );
+  return line;
 }
 
 export function runNow<T>(job: Generator<void, T>): T {
