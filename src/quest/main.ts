@@ -44,11 +44,12 @@ import { headRightInCartridge, worldRightOf } from './input/aim';
 import { KeyboardControls } from './input/keyboard';
 import { CAB_SPEED_MPS, driveMagnitude, type SpeedTier } from './input/mapping';
 import { buttonDown, XR_BUTTON, type HeldControl, type View } from './input/QuestInput';
+import { PointerRayController, pulseHoverPad, type PointerRayStepInput, type PointerRayTargetHit } from './input/pointerRay';
 import { aimOnBoardFromRay, InputRouter, selectCardRay, writeWorldOrigin, type RoutedInput, type UiRay } from './input/router';
 import { buildMadeWorld, TABLE } from './madeWorld';
 import { DashPanel } from './panel/DashPanel';
 import { glyphMetrics, type GlyphMetrics } from './panel/dashGlyphs';
-import { OverlayCard, setOverlayTimerLine } from './panel/OverlayCard';
+import { OVERLAY_CARD, OverlayCard, setOverlayTimerLine } from './panel/OverlayCard';
 import { OverlayController, type OverlayCityInfo, type OverlayStepInput } from './panel/overlayController';
 import { gaugeModel, panelModel, type GaugeModel, type PanelAccent } from './panel/panelModel';
 import {
@@ -1044,6 +1045,54 @@ const dash = new DashPanel(renderer.capabilities.getMaxAnisotropy());
 cabFrame.add(dash.group);
 const overlayCard = new OverlayCard(renderer.capabilities.getMaxAnisotropy());
 overlayCard.attachToCab(cabFrame);
+const pointerRays = new PointerRayController(scene);
+const pointerHitWorldScratch = new THREE.Vector3();
+let pointerFramePresenting = false;
+let pointerFrameAway = false;
+const inspectPointerRay = (ray: UiRay, out: PointerRayTargetHit): void => {
+  const hit = overlay.isOpen ? overlayCard.hitTest(ray) : null;
+  if (hit) {
+    pointerHitWorldScratch
+      .set((hit.u - 0.5) * OVERLAY_CARD.width, (0.5 - hit.v) * OVERLAY_CARD.height, 0)
+      .applyMatrix4(overlayCard.mesh.matrixWorld);
+    out.distanceWorld = Math.hypot(
+      pointerHitWorldScratch.x - ray.origin.x,
+      pointerHitWorldScratch.y - ray.origin.y,
+      pointerHitWorldScratch.z - ray.origin.z,
+    );
+    out.targetScope =
+      overlay.mode === 'victory'
+        ? 1
+        : overlay.mode === 'settings'
+          ? 2
+          : overlay.mode === 'cities'
+            ? 3
+            : 0;
+    out.targetIndex = hit.buttonIndex;
+    return;
+  }
+  out.distanceWorld = null;
+  out.targetScope = 0;
+  out.targetIndex = -1;
+};
+const onPointerHoverTick = (hand: 'left' | 'right'): void => {
+  if (!pointerFramePresenting || pointerFrameAway || !haptics.enabled) return;
+  const pad = hand === 'left' ? controllersScratch.routed.hapticDrive : controllersScratch.routed.hapticTool;
+  pulseHoverPad(pad);
+};
+const pointerStepScratch: PointerRayStepInput = {
+  rays: [],
+  modality: 'none',
+  leadingHand: 'right',
+  canPoint: false,
+  inFlight: false,
+  away: false,
+  worldUnitsPerMetre: 1,
+  renderOrder: 921,
+  hostScene: scene,
+  inspectRay: inspectPointerRay,
+  onHoverTick: onPointerHoverTick,
+};
 const overlay = new OverlayController({
   card: overlayCard,
   getPlayableCities: () => PLAYABLE_CITIES,
@@ -1538,6 +1587,7 @@ canvas.addEventListener('webglcontextrestored', () => {
   // Re-upload the plaque grid and the entity textures, as SceneManager does on restore (414-418).
   stage.city?.enamel.markTextureNeedsUpdate();
   stage.entities.markTexturesNeedsUpdate();
+  pointerRays.fadeTexture.needsUpdate = true;
   setStatus(state.statusBeforeLoss);
   startPrewarm();
 });
@@ -1694,6 +1744,7 @@ function onSessionEnd(ended?: XRSession): void {
     testTimerPage?.refresh(performance.now(), false, testTimerQueryOn, true);
   }
   inputRouter.resetSession();
+  pointerRays.hide();
   syncPause();
   clock.restart();
   rigHeight = 0;
@@ -1789,6 +1840,7 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
   gateBeaconSuppressedUntilMs = 0;
   shell.lamps.setSynergy(session.scoring.getSynergyMultiplier());
   overlay.reset();
+  pointerRays.hide();
   sealNoticeText = null;
   sealNoticeLeftSec = 0;
   crossingNoticeText = null;
@@ -1968,7 +2020,7 @@ function startPrewarm(): void {
     camera: presenting ? renderer.xr.getCamera() : previewCam(),
     // The view not in use draws the particles with another look: compiled from stand-ins.
     warmups: () => ({ objects: stage.closeUp.otherLooks.map((l) => instancedStandIn(l.geometry, l.material, l.instanceColor)), dispose: () => undefined }),
-    textures: () => [...dash.canvasTextures, panel.canvasTexture, overlayCard.canvasTexture, WHITE_MAP, ...(film ? [film] : [])],
+    textures: () => [...dash.canvasTextures, panel.canvasTexture, overlayCard.canvasTexture, pointerRays.fadeTexture, WHITE_MAP, ...(film ? [film] : [])],
     current,
   }).then(
     (result) => {
@@ -2515,6 +2567,20 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     overlayStepInputScratch.reducedMotion = reducedMotionQuery.matches;
     overlayStepInputScratch.ray = cardRay;
     overlay.step(overlayStepInputScratch);
+
+    const inSanctuary = finaleOwnsRender && finaleSession.stage === 'sanctuary';
+    pointerFramePresenting = presenting;
+    pointerFrameAway = presentingAway;
+    pointerStepScratch.rays = routed.rays;
+    pointerStepScratch.modality = routed.modality;
+    pointerStepScratch.leadingHand = inputRouter.leadingHand;
+    pointerStepScratch.canPoint = overlay.isOpen;
+    pointerStepScratch.inFlight = finaleSession.stage === 'curtain' || finaleSession.stage === 'playing';
+    pointerStepScratch.away = presentingAway;
+    pointerStepScratch.worldUnitsPerMetre = Math.max(1e-4, rig.scale.x);
+    pointerStepScratch.renderOrder = overlayCard.mesh.renderOrder + 1;
+    pointerStepScratch.hostScene = inSanctuary && finaleSession.activeScene ? finaleSession.activeScene : scene;
+    pointerRays.step(pointerStepScratch);
   }
   let visualsHeld = false;
   if (TEST_HOOKS) {
