@@ -7,9 +7,11 @@ export const ALLOWED_QUEST_FILES = [
   /^sw\.js$/,
   /^quest-icon\.svg$/,
   /^assets\/(quest|three)-[A-Za-z0-9_-]{8}\.js$/,
-  // The language packs the goal line's translator loads on demand (src/i18n/uiTranslator.ts LOADERS):
-  // exactly the web edition's languages, nothing else.
+  // The language packs the goal line's translator loads on demand (src/i18n/uiTranslator.ts LOADERS)
+  // and the VR-only packs (src/quest/i18n/vrText.ts VR_LOADERS):
+  // exactly the web edition's nine non-English languages, nothing else.
   /^assets\/(de|es|fr|ja|ko|pt|zh|zh-HK|zh-Hant)-[A-Za-z0-9_-]{8}\.js$/,
+  /^assets\/vr-(de|es|fr|ja|ko|pt|zh|zh-HK|zh-Hant)-[A-Za-z0-9_-]{8}\.js$/,
   // G4.1: Quest uses synth music only; bundled recordings never enter dist-quest/ or dist-quest-test/.
   // G3.2: the street props' compact files (scripts/quest/convertProps.mjs; src/quest/stage/propAssets.ts).
   // The bulb's is small enough for Vite to inline into the script, so it may not appear on its own.

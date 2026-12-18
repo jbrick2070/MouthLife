@@ -6,6 +6,7 @@
 // The table keeps its own yawing WorldPanel.
 
 import * as THREE from 'three';
+import { vrT, vrTextKey } from '../i18n/vrText';
 import { fitDashText, type DashTextFit, type GaugeModel, type PanelModel } from './panelModel';
 import { barBoxes, drawCard, drawGoalLines, drawZoneBar, PANEL_FONT, panelText, rectBox, roundRect, type PanelBox } from './WorldPanel';
 
@@ -108,7 +109,7 @@ export class DashPanel {
   /** Paints a model and gauges onto the canvases where they changed, shown or not (the prewarm paints before the first show). */
   paint(model: PanelModel, gauges: GaugeModel): void {
     const accent = model.accent ?? 'default';
-    const key = JSON.stringify([model.goal, accent, model.segments.map((s) => [Math.round(s.fill * 100), s.sealed, s.here, s.width.toFixed(3)])]);
+    const key = JSON.stringify([vrTextKey(), model.goal, model.goalEnglish, accent, model.segments.map((s) => [Math.round(s.fill * 100), s.sealed, s.here, s.width.toFixed(3)])]);
     if (key !== this.drawnKey) {
       this.drawnKey = key;
       this.drawText(model);
@@ -132,7 +133,8 @@ export class DashPanel {
     g.clearRect(0, 0, DASH.px, DASH.py);
     drawCard(g, DASH.px, DASH.py, model.accent);
     drawZoneBar(g, model.segments, BAR);
-    this.fit = fitDashText(panelText(model.goal), TEXT.w, (text, px) => {
+    const goalText = model.goal === model.goalEnglish ? vrT(model.goalEnglish) : model.goal;
+    this.fit = fitDashText(panelText(goalText), TEXT.w, (text, px) => {
       g.font = `600 ${px}px ${PANEL_FONT}`;
       return g.measureText(text).width;
     }, DASH_TEXT_PX);

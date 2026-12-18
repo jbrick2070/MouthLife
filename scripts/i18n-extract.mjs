@@ -1,22 +1,41 @@
 #!/usr/bin/env node
 /**
- * Collects every piece of English text the web game can show, so it can be translated.
+ * Collects every piece of English text the web game (or VR edition with `--set vr`) can show,
+ * so it can be translated.
  *
- *   node scripts/i18n-extract.mjs          writes src/i18n/strings.en.json
- *   node scripts/i18n-extract.mjs --check  fails if that file is out of date (for CI)
+ *   node scripts/i18n-extract.mjs                  writes src/i18n/strings.en.json
+ *   node scripts/i18n-extract.mjs --check          fails if that file is out of date (for CI)
+ *   node scripts/i18n-extract.mjs --set vr         writes src/quest/i18n/strings.en.json
+ *   node scripts/i18n-extract.mjs --check --set vr fails if VR strings are out of date
  *
  * The game translates the page by matching the text it renders against this list (see
- * src/i18n/uiTranslator.ts), so the keys here are exactly what appears on screen:
+ * src/i18n/uiTranslator.ts and src/quest/i18n/vrText.ts), so the keys here are exactly what
+ * appears on screen:
  *  - plain string literals that read like text
  *  - each text run and aria-label / title / placeholder / alt value inside HTML template strings,
  *    with every ${...} replaced by a numbered slot {0}, {1}, ...
  */
-import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(fileURLToPath(import.meta.url), '..', '..');
 const OUT = join(ROOT, 'src', 'i18n', 'strings.en.json');
+const VR_OUT = join(ROOT, 'src', 'quest', 'i18n', 'strings.en.json');
+
+function parseSetArg(argv) {
+  for (let i = 2; i < argv.length; i++) {
+    if (argv[i] === '--set') return argv[i + 1] ?? '';
+    if (argv[i].startsWith('--set=')) return argv[i].slice('--set='.length);
+  }
+  return null;
+}
+
+const setMode = parseSetArg(process.argv);
+if (setMode !== null && setMode !== 'vr') {
+  console.error(`Unknown --set option: ${JSON.stringify(setMode)} (expected "vr")`);
+  process.exit(2);
+}
 
 const SCAN = ['src/ui', 'src/config', 'src/worlds', 'src/main.ts', 'src/engine/sim', 'src/engine/persistence/SaveSystem.ts'];
 // Already translated by hand in 8 languages (the spoken brushing coach and its on-screen labels),
@@ -34,6 +53,19 @@ const SKIP_FILES = new Set([
   // foldable split geometry and 2D mouth/stage map math: numbers and protocol tokens, no words on screen
   'src/config/duoSplit.ts',
   'src/config/mouthMapGeometry.ts',
+]);
+
+// Developer-only diagnostics, shader patchers, hull livery proper nouns, and test fixtures under src/quest/.
+const VR_SKIP_FILES = new Set([
+  'src/quest/cockpit/cabLivery.ts',
+  'src/quest/frameTimer.ts',
+  'src/quest/iwerDev.ts',
+  'src/quest/testCity.ts',
+  'src/quest/tuning.ts',
+  'src/quest/stage/closeUp.ts',
+  'src/quest/stage/gumShader.ts',
+  'src/quest/stage/propPlacement.ts',
+  'src/quest/stage/streetShader.ts',
 ]);
 
 function listFiles(rel) {
@@ -169,6 +201,109 @@ function readTemplate(src, start, end) {
   }
   parts.push({ text });
   return { parts, next: end };
+}
+
+/** Finds the index just past the balanced closing delimiter starting right after `openCh`. */
+function findBalancedEnd(src, start, openCh, closeCh) {
+  let depth = 1;
+  let i = start;
+  const end = src.length;
+  while (i < end && depth > 0) {
+    const c = src[i];
+    const n = src[i + 1];
+    if (c === '/' && n === '/') {
+      while (i < end && src[i] !== '\n') i++;
+      continue;
+    }
+    if (c === '/' && n === '*') {
+      const close = src.indexOf('*/', i + 2);
+      i = close < 0 ? end : close + 2;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      i++;
+      while (i < end && src[i] !== c) i += src[i] === '\\' ? 2 : 1;
+      i++;
+      continue;
+    }
+    if (c === '`') {
+      i = readTemplate(src, i + 1, end).next;
+      continue;
+    }
+    if (c === openCh) depth++;
+    else if (c === closeCh) depth--;
+    i++;
+  }
+  return i;
+}
+
+/**
+ * For `--set vr`: strips `if (TEST_HOOKS) { ... }` blocks and developer-facing error/console calls
+ * (`new Error(...)`, `new DOMException(...)`, `console.warn(...)`, etc.) so only player-facing copy
+ * enters the VR string catalogue.
+ */
+function stripVrDeveloperStrings(src) {
+  let out = '';
+  let i = 0;
+  const end = src.length;
+  while (i < end) {
+    const c = src[i];
+    const n = src[i + 1];
+    if (c === '/' && n === '/') {
+      const start = i;
+      while (i < end && src[i] !== '\n') i++;
+      out += src.slice(start, i);
+      continue;
+    }
+    if (c === '/' && n === '*') {
+      const close = src.indexOf('*/', i + 2);
+      const next = close < 0 ? end : close + 2;
+      out += src.slice(i, next);
+      i = next;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      const start = i++;
+      while (i < end && src[i] !== c) i += src[i] === '\\' ? 2 : 1;
+      i = Math.min(end, i + 1);
+      out += src.slice(start, i);
+      continue;
+    }
+    if (c === '`') {
+      const next = readTemplate(src, i + 1, end).next;
+      out += src.slice(i, next);
+      i = next;
+      continue;
+    }
+    if (i === 0 || !/[A-Za-z0-9_$.]/.test(src[i - 1])) {
+      const rest = src.slice(i);
+      const mHook = /^if\s*\(\s*TEST_HOOKS\s*\)\s*\{/.exec(rest);
+      if (mHook) {
+        const next = findBalancedEnd(src, i + mHook[0].length, '{', '}');
+        out += src.slice(i, next).replace(/[^\n]/g, ' ');
+        i = next;
+        continue;
+      }
+      const mDev = /^(?:new\s+(?:Error|DOMException|TypeError|RangeError)|console\.(?:warn|error|debug|info|log))\s*\(/.exec(rest);
+      if (mDev) {
+        const next = findBalancedEnd(src, i + mDev[0].length, '(', ')');
+        out += src.slice(i, next).replace(/[^\n]/g, ' ');
+        i = next;
+        continue;
+      }
+    }
+    out += c;
+    i++;
+  }
+  return out;
+}
+
+function isVrTechnicalToken(s) {
+  // Three.js Euler rotation orders ('YXZ'), CSS font stacks, and binary asset headers ('MLK1', 'MLP1').
+  if (/^[XYZ]{3}$/.test(s)) return true;
+  if (/\bsans-serif\b|\bmonospace\b/.test(s)) return true;
+  if (/^(MLK1|MLP1)$/.test(s)) return true;
+  return false;
 }
 
 // ---------------------------------------------------------------- text runs
@@ -333,44 +468,80 @@ function* swiftStrings(src) {
 
 // ---------------------------------------------------------------- main
 
-const keys = new Set();
-for (const rel of SCAN.flatMap(listFiles)) {
-  if (!/\.(ts)$/.test(rel) || SKIP_FILES.has(rel) || rel.endsWith('.d.ts')) continue;
-  const src = readFileSync(join(ROOT, rel), 'utf8');
-  for (const tok of lex(src)) {
-    let flat;
-    if (tok.kind === 'str') flat = tok.value;
-    else flat = tok.parts.map((p) => (p.expr ? SLOT : p.text)).join('');
-    if (tok.kind === 'str' && /<\/?[a-z]/i.test(flat) === false) {
-      const t = flat.replace(/\s+/g, ' ').trim();
-      if (isTextLike(t)) keys.add(t);
-      continue;
+if (setMode === 'vr') {
+  const sharedKeys = new Set(JSON.parse(readFileSync(OUT, 'utf8')));
+  const vrKeys = new Set();
+  for (const rel of listFiles('src/quest')) {
+    if (!/\.ts$/.test(rel) || VR_SKIP_FILES.has(rel) || rel.endsWith('.d.ts')) continue;
+    const src = stripVrDeveloperStrings(readFileSync(join(ROOT, rel), 'utf8'));
+    for (const tok of lex(src)) {
+      let flat;
+      if (tok.kind === 'str') flat = tok.value;
+      else flat = tok.parts.map((p) => (p.expr ? SLOT : p.text)).join('');
+      if (tok.kind === 'str' && /<\/?[a-z]/i.test(flat) === false) {
+        const t = flat.replace(/\s+/g, ' ').trim();
+        if (isTextLike(t) && !isVrTechnicalToken(t) && !sharedKeys.has(t)) vrKeys.add(t);
+        continue;
+      }
+      for (const run of runsOf(flat)) {
+        if (isTextLike(run) && !isVrTechnicalToken(run) && !sharedKeys.has(run)) vrKeys.add(run);
+      }
     }
-    for (const run of runsOf(flat)) if (isTextLike(run)) keys.add(run);
   }
-}
-
-for (const rel of SWIFT_SCAN.flatMap(listFiles)) {
-  if (!rel.endsWith('.swift') || SWIFT_SKIP.has(rel)) continue;
-  const src = readFileSync(join(ROOT, rel), 'utf8');
-  for (const flat of swiftStrings(src)) {
-    if (/^Invalid static |^mouthlife\.|^org\./.test(flat)) continue;
-    let k = 0;
-    const text = flat.replace(/\s+/g, ' ').trim().replace(new RegExp(SLOT, 'g'), () => `{${k++}}`);
-    if (isTextLike(text)) keys.add(text);
+  const sorted = [...vrKeys].sort((a, b) => a.localeCompare(b, 'en'));
+  const json = JSON.stringify(sorted, null, 1) + '\n';
+  if (process.argv.includes('--check')) {
+    const current = existsSync(VR_OUT) ? readFileSync(VR_OUT, 'utf8') : '';
+    if (current !== json) {
+      console.error('src/quest/i18n/strings.en.json is out of date. Run: node scripts/i18n-extract.mjs --set vr');
+      process.exit(1);
+    }
+    console.log(`src/quest/i18n/strings.en.json is up to date (${sorted.length} strings).`);
+  } else {
+    mkdirSync(dirname(VR_OUT), { recursive: true });
+    writeFileSync(VR_OUT, json);
+    console.log(`Wrote ${relative(ROOT, VR_OUT)} with ${sorted.length} strings.`);
   }
-}
-
-const sorted = [...keys].sort((a, b) => a.localeCompare(b, 'en'));
-const json = JSON.stringify(sorted, null, 1) + '\n';
-if (process.argv.includes('--check')) {
-  const current = readFileSync(OUT, 'utf8');
-  if (current !== json) {
-    console.error('src/i18n/strings.en.json is out of date. Run: npm run i18n:extract');
-    process.exit(1);
-  }
-  console.log(`strings.en.json is up to date (${sorted.length} strings).`);
 } else {
-  writeFileSync(OUT, json);
-  console.log(`Wrote ${relative(ROOT, OUT)} with ${sorted.length} strings.`);
+  const keys = new Set();
+  for (const rel of SCAN.flatMap(listFiles)) {
+    if (!/\.(ts)$/.test(rel) || SKIP_FILES.has(rel) || rel.endsWith('.d.ts')) continue;
+    const src = readFileSync(join(ROOT, rel), 'utf8');
+    for (const tok of lex(src)) {
+      let flat;
+      if (tok.kind === 'str') flat = tok.value;
+      else flat = tok.parts.map((p) => (p.expr ? SLOT : p.text)).join('');
+      if (tok.kind === 'str' && /<\/?[a-z]/i.test(flat) === false) {
+        const t = flat.replace(/\s+/g, ' ').trim();
+        if (isTextLike(t)) keys.add(t);
+        continue;
+      }
+      for (const run of runsOf(flat)) if (isTextLike(run)) keys.add(run);
+    }
+  }
+
+  for (const rel of SWIFT_SCAN.flatMap(listFiles)) {
+    if (!rel.endsWith('.swift') || SWIFT_SKIP.has(rel)) continue;
+    const src = readFileSync(join(ROOT, rel), 'utf8');
+    for (const flat of swiftStrings(src)) {
+      if (/^Invalid static |^mouthlife\.|^org\./.test(flat)) continue;
+      let k = 0;
+      const text = flat.replace(/\s+/g, ' ').trim().replace(new RegExp(SLOT, 'g'), () => `{${k++}}`);
+      if (isTextLike(text)) keys.add(text);
+    }
+  }
+
+  const sorted = [...keys].sort((a, b) => a.localeCompare(b, 'en'));
+  const json = JSON.stringify(sorted, null, 1) + '\n';
+  if (process.argv.includes('--check')) {
+    const current = readFileSync(OUT, 'utf8');
+    if (current !== json) {
+      console.error('src/i18n/strings.en.json is out of date. Run: npm run i18n:extract');
+      process.exit(1);
+    }
+    console.log(`strings.en.json is up to date (${sorted.length} strings).`);
+  } else {
+    writeFileSync(OUT, json);
+    console.log(`Wrote ${relative(ROOT, OUT)} with ${sorted.length} strings.`);
+  }
 }

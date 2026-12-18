@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import type { AimRay } from '../cockpit/reticle';
+import { vrT, vrTextKey } from '../i18n/vrText';
 import { placeFacingEye } from './DashPanel';
 import { PANEL_FONT, roundRect, turnPanel, panelYawToward, type PanelPlacement } from './WorldPanel';
 import type { CityPickerItem, SettingsRowSpec, VictoryViewModel } from './victoryModel';
@@ -61,27 +62,47 @@ function drawCanvasFivePointStar(
   }
 }
 
-/** Word-wraps a body paragraph cleanly into at most `maxLines` lines inside `maxWidth` pixels. */
+/**
+ * Word-wraps a translated body paragraph cleanly into at most `maxLines` lines inside `maxWidth`
+ * pixels, breaking at spaces for spaced scripts and by character for CJK or oversize compound words.
+ */
 function wrapCanvasLines(g: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number): string[] {
-  const words = text.split(/\s+/);
+  const rawWords = text.trim().split(/\s+/).filter(Boolean);
+  if (rawWords.length === 0) return [];
+  const pieces: { str: string; sep: string }[] = [];
+  for (let wi = 0; wi < rawWords.length; wi++) {
+    const w = rawWords[wi];
+    const firstSep = wi === 0 ? '' : ' ';
+    if (g.measureText(w).width <= maxWidth) {
+      pieces.push({ str: w, sep: firstSep });
+    } else {
+      let first = true;
+      for (const ch of [...w]) {
+        pieces.push({ str: ch, sep: first ? firstSep : '' });
+        first = false;
+      }
+    }
+  }
   const lines: string[] = [];
   let cur = '';
-  for (let i = 0; i < words.length; i++) {
-    const next = cur ? `${cur} ${words[i]}` : words[i];
-    if (g.measureText(next).width <= maxWidth) {
+  for (let i = 0; i < pieces.length; i++) {
+    const next = cur ? `${cur}${pieces[i].sep}${pieces[i].str}` : pieces[i].str;
+    if (!cur || g.measureText(next).width <= maxWidth) {
       cur = next;
+    } else if (lines.length < maxLines - 1) {
+      lines.push(cur);
+      cur = pieces[i].str;
     } else {
-      if (cur) lines.push(cur);
-      cur = words[i];
-      if (lines.length >= maxLines - 1) {
-        const rest = words.slice(i).join(' ');
-        let trimmed = rest;
-        while (trimmed.length > 4 && g.measureText(`${trimmed}…`).width > maxWidth) {
-          trimmed = trimmed.slice(0, -1);
-        }
-        lines.push(trimmed === rest ? rest : `${trimmed.trimEnd()}…`);
-        return lines;
+      let rest = cur;
+      for (let j = i; j < pieces.length; j++) rest += `${pieces[j].sep}${pieces[j].str}`;
+      let trimmed = rest;
+      while ([...trimmed].length > 2 && g.measureText(`${trimmed}…`).width > maxWidth) {
+        const chars = [...trimmed];
+        chars.pop();
+        trimmed = chars.join('');
       }
+      lines.push(trimmed === rest ? rest : `${trimmed.trimEnd()}…`);
+      return lines;
     }
   }
   if (cur) lines.push(cur);
@@ -93,7 +114,9 @@ let overlayTimerLine: string | null = null;
 
 /** Sets the optional one-line frame-timer summary at the foot of the score card (`TEST_HOOKS` + `?timer=1` only). */
 export function setOverlayTimerLine(line: string | null): void {
-  if (TEST_HOOKS) overlayTimerLine = line;
+  if (TEST_HOOKS) {
+    overlayTimerLine = line;
+  }
 }
 
 /** Over the dash and the finale's captions, under their fades. */
@@ -360,9 +383,11 @@ export class OverlayCard {
     const clampedArm = Math.max(0, Math.min(1, armProgress));
     const clampedRev = Math.max(0, Math.min(1, reveal01));
     const armed = clampedArm >= 1 - 1e-4 ? 1 : 0;
-    const stateKey = `V:${vm.title}:${vm.themeAccent}:${vm.gradeLabel}:${vm.starCount}:${vm.won ? 1 : 0}:${vm.buttons.map((b) => `${b.id}:${b.label}:${b.hint}:${b.primary ? 1 : 0}`).join('|')}:${armed}:${selectedIndex}:${hasTrophyBeside ? 1 : 0}`;
+    const stateKey = `${vrTextKey()}:V:${vm.title}:${vm.themeAccent}:${vm.gradeLabel}:${vm.starCount}:${vm.won ? 1 : 0}:${vm.buttons.map((b) => `${b.id}:${b.label}:${b.hint}:${b.primary ? 1 : 0}`).join('|')}:${armed}:${selectedIndex}:${hasTrophyBeside ? 1 : 0}`;
     let fullKey = `${stateKey}:${vm.scoreText}:${Math.round(clampedArm * 1000)}:${Math.round(clampedRev * 1000)}`;
-    if (TEST_HOOKS && overlayTimerLine) fullKey += `:TL=${overlayTimerLine}`;
+    if (TEST_HOOKS) {
+      if (overlayTimerLine) fullKey += `:TL=${overlayTimerLine}`;
+    }
     if (!this.shouldRedraw(stateKey, fullKey)) return;
     this.drawVictory(vm, clampedArm, selectedIndex, clampedRev, hasTrophyBeside);
     this.texture.needsUpdate = true;
@@ -375,7 +400,7 @@ export class OverlayCard {
   ): void {
     this.mesh.visible = true;
     this.updatePointerQuad(pointer);
-    const stateKey = `S:${rows.map((r) => `${r.id}=${r.label}:${r.value}:${r.primary ? 1 : 0}`).join('|')}:${selectedIndex}`;
+    const stateKey = `${vrTextKey()}:S:${rows.map((r) => `${r.id}=${r.label}:${r.value}:${r.primary ? 1 : 0}`).join('|')}:${selectedIndex}`;
     if (!this.shouldRedraw(stateKey, stateKey)) return;
     this.drawSettings(rows, selectedIndex);
     this.texture.needsUpdate = true;
@@ -389,7 +414,7 @@ export class OverlayCard {
   ): void {
     this.mesh.visible = true;
     this.updatePointerQuad(pointer);
-    const stateKey = `C:${items.map((c) => `${c.id}:${c.statusText}:${c.isCurrent ? 1 : 0}`).join('|')}:${sparkleSummary}:${selectedIndex}`;
+    const stateKey = `${vrTextKey()}:C:${items.map((c) => `${c.id}:${c.statusText}:${c.isCurrent ? 1 : 0}`).join('|')}:${sparkleSummary}:${selectedIndex}`;
     if (!this.shouldRedraw(stateKey, stateKey)) return;
     this.drawCities(items, sparkleSummary, selectedIndex);
     this.texture.needsUpdate = true;
@@ -445,7 +470,10 @@ export class OverlayCard {
     // ---- Top Hero Header ----
     // Left-aligned clinical header pill + host city & theme tagline; right-aligned grade pill + 5 stars.
     const topY = 56;
-    roundRect(g, 60, topY, 370, 44, 22);
+    const heroBadgeText = vrT(vm.heroBadge);
+    g.font = `800 22px ${PANEL_FONT}`;
+    const badgeW = Math.min(480, Math.max(370, Math.ceil(g.measureText(heroBadgeText).width) + 44));
+    roundRect(g, 60, topY, badgeW, 44, 22);
     g.fillStyle = vm.won ? 'rgba(250, 204, 21, 0.18)' : 'rgba(45, 212, 191, 0.18)';
     g.fill();
     g.lineWidth = 2;
@@ -454,15 +482,17 @@ export class OverlayCard {
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillStyle = vm.won ? '#fef08a' : '#99f6e4';
-    g.font = `800 22px ${PANEL_FONT}`;
-    g.fillText(vm.heroBadge, 245, topY + 23, 344);
+    g.fillText(heroBadgeText, 60 + badgeW * 0.5, topY + 23, badgeW - 26);
 
-    const cityBanner = vm.hostCityLabel ? `${vm.hostCityLabel}  •  ${vm.themeTagline}` : vm.themeTagline;
+    const translatedTagline = vrT(vm.themeTagline);
+    const cityBanner = vm.hostCityLabel ? `${vrT(vm.hostCityLabel)}  •  ${translatedTagline}` : translatedTagline;
     if (cityBanner) {
+      const bannerX = 60 + badgeW + 22;
+      const bannerMaxW = Math.max(240, W - 310 - bannerX);
       g.textAlign = 'left';
       g.fillStyle = vm.themeSecondary;
       g.font = `700 23px ${PANEL_FONT}`;
-      g.fillText(cityBanner, 452, topY + 23, 760);
+      g.fillText(cityBanner, bannerX, topY + 23, bannerMaxW);
     }
 
     // Five-point star row + Grade Pill on top right.
@@ -486,11 +516,11 @@ export class OverlayCard {
     g.textAlign = 'left';
     g.fillStyle = vm.won ? '#fef08a' : '#ccfbf1';
     g.font = `800 66px ${PANEL_FONT}`;
-    g.fillText(vm.title, 60, 152, W - 460);
+    g.fillText(vrT(vm.title), 60, 152, W - 460);
 
     g.fillStyle = '#e2e8f0';
     g.font = `600 29px ${PANEL_FONT}`;
-    g.fillText(vm.subtitle, 60, 212, W - 460);
+    g.fillText(vrT(vm.subtitle), 60, 212, W - 460);
 
     // Grade pill (right of title).
     const gradeW = 340;
@@ -506,7 +536,7 @@ export class OverlayCard {
     g.textAlign = 'center';
     g.fillStyle = vm.won ? '#fef08a' : '#ccfbf1';
     g.font = `800 40px ${PANEL_FONT}`;
-    g.fillText(vm.gradeLabel, gradeX + gradeW * 0.5, gradeY + gradeH * 0.5 + 1, gradeW - 28);
+    g.fillText(vrT(vm.gradeLabel), gradeX + gradeW * 0.5, gradeY + gradeH * 0.5 + 1, gradeW - 28);
 
     // Divider hairline.
     g.strokeStyle = 'rgba(148, 163, 184, 0.24)';
@@ -548,7 +578,7 @@ export class OverlayCard {
       g.textAlign = 'left';
       g.fillStyle = '#cbd5e1';
       g.font = `600 23px ${PANEL_FONT}`;
-      g.fillText(p.label, bx + 20, by + 54, cellW - 36);
+      g.fillText(vrT(p.label), bx + 20, by + 54, cellW - 36);
 
       const shownVal = Math.round(p.value * reveal01).toLocaleString('en-US');
       g.fillStyle = p.accent;
@@ -569,7 +599,7 @@ export class OverlayCard {
     g.textAlign = 'left';
     g.fillStyle = '#94a3b8';
     g.font = `700 22px ${PANEL_FONT}`;
-    g.fillText('TOTAL SCORE', leftX + 28, totY + 38);
+    g.fillText(vrT('TOTAL SCORE'), leftX + 28, totY + 38, 320);
 
     const shownTotal = Math.round(vm.totalScore * reveal01).toLocaleString('en-US');
     g.fillStyle = '#ffffff';
@@ -583,7 +613,7 @@ export class OverlayCard {
 
     g.fillStyle = '#fde68a';
     g.font = `700 26px ${PANEL_FONT}`;
-    g.fillText(`${vm.cleanText} Clean  •  ${vm.timeText}`, leftX + leftW - 28, totY + 106, 310);
+    g.fillText(vrT('{0} Clean  •  {1}', vm.cleanText, vm.timeText), leftX + leftW - 28, totY + 106, 310);
 
     // RIGHT COLUMN: Badges strip + Field Note / Dental Pearl card + Host/Trophy note.
     let ry = bodyY;
@@ -591,11 +621,11 @@ export class OverlayCard {
     // Badges (NEW BEST, Unlocked Upgrades, ALL 5 CITIES CLEARED / Starlight Sparkle — never silently drops upgrades).
     const badges: { text: string; bg: string; border: string; fg: string }[] = [];
     if (vm.newBest) {
-      badges.push({ text: '★ NEW BEST SCORE!', bg: '#facc15', border: '#fef08a', fg: '#1c1503' });
+      badges.push({ text: vrT('★ NEW BEST SCORE!'), bg: '#facc15', border: '#fef08a', fg: '#1c1503' });
     }
     if (vm.upgradesText) {
       badges.push({
-        text: vm.upgradesText,
+        text: vrT(vm.upgradesText),
         bg: 'rgba(250, 204, 21, 0.16)',
         border: '#fbbf24',
         fg: '#fde68a',
@@ -603,7 +633,7 @@ export class OverlayCard {
     }
     if (vm.campaignMastered && vm.sparkleSummary && badges.length >= 2) {
       badges.push({
-        text: `ALL 5 CITIES CLEAN • ${vm.sparkleSummary}`,
+        text: vrT('ALL 5 CITIES CLEAN • {0}', vrT(vm.sparkleSummary)),
         bg: 'rgba(45, 212, 191, 0.24)',
         border: '#5eead4',
         fg: '#ccfbf1',
@@ -611,7 +641,7 @@ export class OverlayCard {
     } else {
       if (vm.campaignMastered) {
         badges.push({
-          text: 'ALL 5 CITIES CLEAN — YOU DID IT!',
+          text: vrT('ALL 5 CITIES CLEAN — YOU DID IT!'),
           bg: 'rgba(45, 212, 191, 0.24)',
           border: '#5eead4',
           fg: '#ccfbf1',
@@ -619,7 +649,7 @@ export class OverlayCard {
       }
       if (vm.sparkleSummary) {
         badges.push({
-          text: vm.sparkleSummary,
+          text: vrT(vm.sparkleSummary),
           bg: 'rgba(186, 230, 253, 0.16)',
           border: '#7dd3fc',
           fg: '#e0f2fe',
@@ -654,19 +684,19 @@ export class OverlayCard {
     g.textAlign = 'left';
     g.fillStyle = vm.lesson.kind === 'note' ? '#fde68a' : '#7dd3fc';
     g.font = `800 20px ${PANEL_FONT}`;
-    g.fillText(vm.lesson.badge, rightX + 24, ry + 34, rightW - 48);
+    g.fillText(vrT(vm.lesson.badge), rightX + 24, ry + 34, rightW - 48);
 
     g.fillStyle = '#ffffff';
     g.font = `800 28px ${PANEL_FONT}`;
-    g.fillText(vm.lesson.title, rightX + 24, ry + 72, rightW - 48);
+    g.fillText(vrT(vm.lesson.title), rightX + 24, ry + 72, rightW - 48);
 
     g.fillStyle = '#5eead4';
     g.font = `700 21px ${PANEL_FONT}`;
-    g.fillText(vm.lesson.meta, rightX + 24, ry + 106, rightW - 48);
+    g.fillText(vrT(vm.lesson.meta), rightX + 24, ry + 106, rightW - 48);
 
     g.fillStyle = '#cbd5e1';
     g.font = `500 24px ${PANEL_FONT}`;
-    const bodyLines = wrapCanvasLines(g, vm.lesson.body, rightW - 48, lessonH >= 320 ? 5 : 3);
+    const bodyLines = wrapCanvasLines(g, vrT(vm.lesson.body), rightW - 48, lessonH >= 320 ? 5 : 3);
     for (let li = 0; li < bodyLines.length; li++) {
       g.fillText(bodyLines[li], rightX + 24, ry + 148 + li * 33);
     }
@@ -674,7 +704,12 @@ export class OverlayCard {
     if (hasTrophyBeside && lessonH >= 280) {
       g.fillStyle = '#bae6fd';
       g.font = `600 20px ${PANEL_FONT}`;
-      g.fillText('Tip: Point at the Starlight Sparkle beside you to scatter stardust!', rightX + 24, ry + lessonH - 26, rightW - 48);
+      g.fillText(
+        vrT('Tip: Point at the Starlight Sparkle beside you to scatter stardust!'),
+        rightX + 24,
+        ry + lessonH - 26,
+        rightW - 48,
+      );
     }
 
     // ---- Bottom Action Buttons ----
@@ -722,34 +757,36 @@ export class OverlayCard {
       g.textAlign = 'center';
       g.fillStyle = b.primary ? '#1a1403' : '#f1f5f9';
       g.font = `800 ${btnCount >= 5 && !b.primary ? 28 : 32}px ${PANEL_FONT}`;
-      g.fillText(b.label, rx + btnW * 0.5, btnY + 48, btnW - 24);
+      g.fillText(vrT(b.label), rx + btnW * 0.5, btnY + 48, btnW - 24);
       g.fillStyle = b.primary ? 'rgba(26, 20, 3, 0.72)' : '#94a3b8';
       g.font = `600 21px ${PANEL_FONT}`;
-      const hintLine = b.hint === 'Trigger' ? 'Point + Trigger' : `[${b.hint}] or Trigger`;
+      const hintLine = b.hint === 'Trigger' ? vrT('Point + Trigger') : vrT('[{0}] or Trigger', b.hint);
       g.fillText(hintLine, rx + btnW * 0.5, btnY + 92, btnW - 24);
     }
     this.hitRects = rects;
 
     // Footer status (plus one extra frame-timer line at the foot when TEST_HOOKS and ?timer=1).
     let footerY = H - 56;
-    if (TEST_HOOKS && overlayTimerLine) {
-      footerY = H - 72;
-      g.textAlign = 'center';
-      g.fillStyle = '#67e8f9';
-      g.font = `600 20px ${PANEL_FONT}`;
-      g.fillText(overlayTimerLine, W * 0.5, H - 34, W - 120);
+    if (TEST_HOOKS) {
+      if (overlayTimerLine) {
+        footerY = H - 72;
+        g.textAlign = 'center';
+        g.fillStyle = '#67e8f9';
+        g.font = `600 20px ${PANEL_FONT}`;
+        g.fillText(overlayTimerLine, W * 0.5, H - 34, W - 120);
+      }
     }
     g.textAlign = 'center';
     g.fillStyle = armed ? '#94a3b8' : '#fde68a';
     g.font = `600 24px ${PANEL_FONT}`;
     g.fillText(
       armed
-        ? 'Point & pull Trigger, or press A / B / X / Y'
-        : 'Release buttons — ready in a moment…',
+        ? vrT('Point & pull Trigger, or press A / B / X / Y')
+        : vrT('Release buttons — ready in a moment…'),
       W * 0.5,
       footerY,
+      W - 120,
     );
-
   }
 
   private drawSettings(
@@ -772,11 +809,11 @@ export class OverlayCard {
     g.textBaseline = 'middle';
     g.fillStyle = '#f8fafc';
     g.font = `800 58px ${PANEL_FONT}`;
-    g.fillText('Cities, Comfort & Sound', W * 0.5, 86);
+    g.fillText(vrT('Cities, Comfort & Sound'), W * 0.5, 86, W - 120);
 
     g.fillStyle = '#94a3b8';
     g.font = `500 28px ${PANEL_FONT}`;
-    g.fillText('Paused — changes save automatically', W * 0.5, 140);
+    g.fillText(vrT('Paused — changes save automatically'), W * 0.5, 140, W - 120);
 
     const rowGap = rows.length >= 7 ? 14 : rows.length >= 6 ? 18 : 24;
     const rowH = rows.length >= 7 ? 96 : rows.length >= 6 ? 110 : 124;
@@ -815,17 +852,17 @@ export class OverlayCard {
         g.textAlign = 'center';
         g.fillStyle = '#042f2e';
         g.font = `800 44px ${PANEL_FONT}`;
-        g.fillText(row.label, rowX + rowW * 0.5, ry + rowH * 0.5 + 1);
+        g.fillText(vrT(row.label), rowX + rowW * 0.5, ry + rowH * 0.5 + 1, rowW - 88);
       } else {
         g.textAlign = 'left';
         g.fillStyle = '#e2e8f0';
         g.font = `700 40px ${PANEL_FONT}`;
-        g.fillText(row.label, rowX + 44, ry + rowH * 0.5 + 1);
+        g.fillText(vrT(row.label), rowX + 44, ry + rowH * 0.5 + 1, rowW * 0.44);
 
         g.textAlign = 'right';
         g.fillStyle = row.id === 'cities' || row.id === 'look' ? '#fde047' : '#67e8f9';
         g.font = `800 ${rows.length >= 7 ? 36 : 40}px ${PANEL_FONT}`;
-        g.fillText(row.value, rowX + rowW - 44, ry + rowH * 0.5 + 1, rowW * 0.52);
+        g.fillText(vrT(row.value), rowX + rowW - 44, ry + rowH * 0.5 + 1, rowW * 0.52);
       }
     }
     this.hitRects = rects;
@@ -833,8 +870,7 @@ export class OverlayCard {
     g.textAlign = 'center';
     g.fillStyle = '#94a3b8';
     g.font = `600 28px ${PANEL_FONT}`;
-    g.fillText('Point + Trigger or Left Stick + A   •   B to Resume', W * 0.5, H - 56);
-
+    g.fillText(vrT('Point + Trigger or Left Stick + A   •   B to Resume'), W * 0.5, H - 56, W - 120);
   }
 
   private drawCities(
@@ -861,11 +897,11 @@ export class OverlayCard {
     g.textBaseline = 'middle';
     g.fillStyle = '#fef9c3';
     g.font = `800 56px ${PANEL_FONT}`;
-    g.fillText('Choose Any City', W * 0.5, 78);
+    g.fillText(vrT('Choose Any City'), W * 0.5, 78, W - 140);
 
     g.fillStyle = '#bae6fd';
     g.font = `600 26px ${PANEL_FONT}`;
-    g.fillText(sparkleSummary, W * 0.5, 130, W - 140);
+    g.fillText(vrT(sparkleSummary), W * 0.5, 130, W - 140);
 
     const cols = 2;
     const rows = Math.max(1, Math.ceil(items.length / cols));
@@ -902,27 +938,38 @@ export class OverlayCard {
       g.fillStyle = stripe;
       g.fill();
 
+      // Top-right status pill (measured after translation so longer locales size cleanly).
+      const statusLabel = vrT(item.statusText);
+      g.font = `800 ${item.finish === 'pristine' ? 22 : 21}px ${PANEL_FONT}`;
+      const basePillW = item.finish === 'pristine' ? 168 : 154;
+      const padPill = item.finish === 'pristine' ? 56 : 32;
+      const pillW = Math.min(250, Math.max(basePillW, Math.ceil(g.measureText(statusLabel).width) + padPill));
+      const pillH = 40;
+      const pillX = cx + cardW - pillW - 20;
+      const pillY = cy + 22;
+
       // Slot label (e.g., CITY 2 • NEW ORLEANS).
+      const campaignMatch = /^CITY (\d+) • /.exec(item.slotLabel);
+      const slotText = campaignMatch
+        ? vrT('CITY {0} • {1}', campaignMatch[1], vrT(item.shortCity)).toLocaleUpperCase()
+        : /^BONUS • /.test(item.slotLabel)
+          ? vrT('BONUS • {0}', vrT(item.shortCity)).toLocaleUpperCase()
+          : vrT(item.slotLabel);
       g.textAlign = 'left';
       g.fillStyle = item.accentCss;
       g.font = `800 22px ${PANEL_FONT}`;
-      g.fillText(item.slotLabel, cx + 44, cy + 44, cardW - 260);
+      g.fillText(slotText, cx + 44, cy + 44, Math.max(160, cardW - pillW - 84));
 
       // World name.
       g.fillStyle = '#ffffff';
       g.font = `800 38px ${PANEL_FONT}`;
-      g.fillText(item.label, cx + 44, cy + 98, cardW - 72);
+      g.fillText(vrT(item.label), cx + 44, cy + 98, cardW - 72);
 
       // Per-city theme tagline.
       g.fillStyle = '#cbd5e1';
       g.font = `600 24px ${PANEL_FONT}`;
-      g.fillText(item.tagline, cx + 44, cy + 148, cardW - 72);
+      g.fillText(vrT(item.tagline), cx + 44, cy + 148, cardW - 72);
 
-      // Top-right status pill (Pristine / Polished / Clean / Ready / Rescue) + HERE pill.
-      const pillW = item.finish === 'pristine' ? 168 : 154;
-      const pillH = 40;
-      const pillX = cx + cardW - pillW - 20;
-      const pillY = cy + 22;
       roundRect(g, pillX, pillY, pillW, pillH, 20);
       if (item.finish === 'pristine') {
         g.fillStyle = 'rgba(250, 204, 21, 0.24)';
@@ -946,16 +993,18 @@ export class OverlayCard {
         g.textAlign = 'left';
         g.fillStyle = '#fef08a';
         g.font = `800 22px ${PANEL_FONT}`;
-        g.fillText(item.statusText, pillX + 44, pillY + pillH * 0.5 + 1, pillW - 52);
+        g.fillText(statusLabel, pillX + 44, pillY + pillH * 0.5 + 1, pillW - 52);
       } else {
         g.textAlign = 'center';
         g.fillStyle = item.finish === 'polished' ? '#e0f2fe' : item.finish === 'clean' ? '#99f6e4' : '#cbd5e1';
         g.font = `800 21px ${PANEL_FONT}`;
-        g.fillText(item.statusText, pillX + pillW * 0.5, pillY + pillH * 0.5 + 1, pillW - 18);
+        g.fillText(statusLabel, pillX + pillW * 0.5, pillY + pillH * 0.5 + 1, pillW - 18);
       }
 
       if (item.isCurrent) {
-        const hereW = 94;
+        const hereLabel = vrT('HERE');
+        g.font = `800 18px ${PANEL_FONT}`;
+        const hereW = Math.min(180, Math.max(94, Math.ceil(g.measureText(hereLabel).width) + 28));
         const hereX = cx + cardW - hereW - 20;
         const hereY = cy + cardH - 52;
         roundRect(g, hereX, hereY, hereW, 34, 17);
@@ -963,8 +1012,7 @@ export class OverlayCard {
         g.fill();
         g.textAlign = 'center';
         g.fillStyle = '#0f172a';
-        g.font = `800 18px ${PANEL_FONT}`;
-        g.fillText('HERE', hereX + hereW * 0.5, hereY + 18);
+        g.fillText(hereLabel, hereX + hereW * 0.5, hereY + 18, hereW - 18);
       }
     }
 
@@ -984,14 +1032,13 @@ export class OverlayCard {
     g.textAlign = 'center';
     g.fillStyle = backFocused ? '#042f2e' : '#f1f5f9';
     g.font = `800 36px ${PANEL_FONT}`;
-    g.fillText('Back  [B]', W * 0.5, backY + backH * 0.5 + 1);
+    g.fillText(vrT('Back  [B]'), W * 0.5, backY + backH * 0.5 + 1, backW - 48);
     this.hitRects = rects;
 
     g.textAlign = 'center';
     g.fillStyle = '#94a3b8';
     g.font = `600 26px ${PANEL_FONT}`;
-    g.fillText('Point + Trigger or Left Stick + A to travel   •   B to go Back', W * 0.5, H - 48);
-
+    g.fillText(vrT('Point + Trigger or Left Stick + A to travel   •   B to go Back'), W * 0.5, H - 48, W - 120);
   }
 
   dispose(): void {

@@ -259,7 +259,8 @@ export function qualityPrefLabel(quality: QualityPref): string {
 export function seatHeightPrefLabel(seatHeightM: number): string {
   const cm = Math.round(sanitizeSeatHeightM(seatHeightM) * 100);
   if (cm === 0) return '0 cm';
-  return `${cm > 0 ? '+' : ''}${cm} cm`;
+  const signed = cm > 0 ? `+${cm}` : `${cm}`;
+  return `${signed} cm`;
 }
 
 /** The flight is offered to everyone (it waits for a press, with the still views one button away); Reduce Motion gets the still views. */

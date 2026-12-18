@@ -12,7 +12,8 @@ import { CELL_SIZE, DISCLOSE_DURATION_SEC, FLOSS_ZIP_ASSIST_ENTRY_DIST, PROBE_KN
 import { EventBus } from '../engine/EventBus';
 import { HYDRA_COLORS } from '../engine/render/EntityBatchRenderer';
 import { findNearestZipMouth, sampleTerrainHeight } from '../engine/physics/CollisionSystem';
-import { uiTranslator } from '../i18n/uiTranslator';
+import { getVrLanguage, onVrLanguageChange, setVrLanguage, vrT } from './i18n/vrText';
+import { applyPageText } from './pageText';
 import { cityChoice, cityChoices } from './cities';
 import { CellFlag, type AABB2D, type AppMode } from '../engine/types';
 import type { WorldSession } from '../engine/sim/WorldSession';
@@ -35,6 +36,7 @@ import {
   saveComfortPrefs,
   SMOOTH_TURN_DEG_PER_SEC,
   snapDegreesFor,
+  type LanguagePref,
   type QuestComfortPrefs,
   type SpeedPref,
   type TurnMode,
@@ -59,7 +61,7 @@ import {
 } from './panel/victoryModel';
 import { FinaleSession, jumpFinaleFlightTimeForTest, startFinaleFlightForTest } from './finale/finaleSession';
 import { RIDE_COMFORT } from './finale/ridePath';
-import { keepForOffline, OFFLINE_TEXT } from './offline';
+import { keepForOffline, OFFLINE_TEXT, type OfflineState } from './offline';
 import { PlayClock } from './playClock';
 import { PANEL, panelPlacement, WorldPanel, type PanelBox } from './panel/WorldPanel';
 import {
@@ -660,6 +662,8 @@ const state = {
   support: { vr: false, ar: false } as XRSupport,
   lastError: null as string | null,
   contextLost: false,
+  /** Latest English status line (re-translated when a language pack loads). */
+  lastStatusEnglish: '',
   /** The status line to put back when the graphics return. */
   statusBeforeLoss: '',
 };
@@ -669,13 +673,18 @@ const vrButton = document.getElementById('quest-enter-vr') as HTMLButtonElement;
 const arButton = document.getElementById('quest-enter-ar') as HTMLButtonElement;
 const statusLine = document.getElementById('quest-status') as HTMLElement;
 
-function setStatus(text: string): void {
+function setStatus(english: string): void {
+  state.lastStatusEnglish = english;
   // While the graphics are away the paused line stays; the newest message shows on their return.
   if (state.contextLost) {
-    state.statusBeforeLoss = text;
+    state.statusBeforeLoss = english;
     return;
   }
-  statusLine.textContent = text;
+  statusLine.textContent = vrT(english);
+}
+
+function refreshStatusLine(): void {
+  statusLine.textContent = vrT(state.contextLost ? GRAPHICS_PAUSED : state.lastStatusEnglish);
 }
 
 /** Records a problem for the hook and the status line without throwing. */
@@ -721,7 +730,7 @@ function saveNotice(): string | null {
 function refreshSaveNotice(): void {
   if (!saveStatus) return;
   const notice = saveNotice();
-  saveStatus.textContent = notice ?? '';
+  saveStatus.textContent = notice ? vrT(notice) : '';
   saveStatus.hidden = notice === null;
 }
 saveBus.on('save:updated', refreshSaveNotice);
@@ -788,7 +797,7 @@ const victorySecondaryBtn = document.getElementById('quest-victory-secondary') a
 function syncAudioControls(): void {
   const prefs = soundEngine.getPrefs();
   if (soundMuteBtn) {
-    soundMuteBtn.textContent = prefs.muted ? 'Sound: Off' : 'Sound: On';
+    soundMuteBtn.textContent = vrT(prefs.muted ? 'Sound: Off' : 'Sound: On');
     soundMuteBtn.setAttribute('aria-pressed', String(prefs.muted));
   }
   if (musicVolInput) musicVolInput.value = String(Math.round(prefs.musicVolume * 100));
@@ -804,7 +813,7 @@ function syncComfortControls(): void {
   if (turnSelect) turnSelect.value = comfortPrefs.turnMode;
   if (speedSelect) speedSelect.value = comfortPrefs.speed;
   if (hapticsBtn) {
-    hapticsBtn.textContent = comfortPrefs.haptics ? 'Haptics: On' : 'Haptics: Off';
+    hapticsBtn.textContent = vrT(comfortPrefs.haptics ? 'Haptics: On' : 'Haptics: Off');
     hapticsBtn.setAttribute('aria-pressed', String(comfortPrefs.haptics));
   }
 }
@@ -814,7 +823,7 @@ function syncLookControl(cityId = stage.city?.cartridge.id ?? 'world_1'): void {
   if (!lookBtn) return;
   const supported = supportsMuseumArch(cityId);
   lookBtn.hidden = !supported;
-  lookBtn.textContent = `Look: ${stageLookLabel(stageLook)}`;
+  lookBtn.textContent = vrT('Look: {0}', stageLookLabel(stageLook));
   lookBtn.setAttribute('aria-pressed', String(stageLook === 'museum'));
 }
 syncLookControl('world_1');
@@ -849,9 +858,12 @@ const eraseSteps = new QuestEraseSteps({
     setStatus('Save erased.');
   },
   onLabelChanged: () => {
-    if (eraseBtn) eraseBtn.textContent = eraseSteps.label();
+    syncEraseControl();
   },
 });
+function syncEraseControl(): void {
+  if (eraseBtn) eraseBtn.textContent = vrT(eraseSteps.label());
+}
 eraseBtn?.addEventListener('click', () => {
   if (state.starting || state.mode) return;
   eraseSteps.tap();
@@ -980,7 +992,7 @@ window.addEventListener('keyup', (e) => {
 window.addEventListener('blur', () => {
   finaleKeyB = finaleKeyX = false;
 });
-const t = (english: string) => uiTranslator.t(english);
+const t = (english: string) => vrT(english);
 /** Reduce Motion: a city starts at the table instead of in the cab. */
 const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 reducedMotionQuery.addEventListener?.('change', () => {
@@ -1362,6 +1374,7 @@ function previewCam(): THREE.PerspectiveCamera {
  * zip lands) with the saved heading; in a headset the next frame takes the head as the seat.
  */
 function applyComfortPrefs(next: QuestComfortPrefs): void {
+  const prevLang = comfortPrefs.language;
   comfortPrefs = { ...next };
   input.drive.base = comfortPrefs.speed;
   input.turnMode = comfortPrefs.turnMode;
@@ -1369,6 +1382,9 @@ function applyComfortPrefs(next: QuestComfortPrefs): void {
   haptics.enabled = comfortPrefs.haptics;
   saveComfortPrefs(comfortPrefs);
   syncComfortControls();
+  if (comfortPrefs.language !== prevLang) {
+    void setVrLanguage(comfortPrefs.language);
+  }
 }
 
 turnSelect?.addEventListener('change', () => {
@@ -1427,18 +1443,25 @@ function syncVictoryBar(): void {
     return;
   }
   victoryBar.hidden = false;
-  victorySummaryEl.textContent = `${vm.title} — ${vm.gradeLabel} • ${vm.scoreText} pts • ${vm.cleanText} • ${vm.ionsText}`;
+  victorySummaryEl.textContent = vrT(
+    '{0} — {1} • {2} pts • {3} • {4}',
+    vrT(vm.title),
+    vrT(vm.gradeLabel),
+    vm.scoreText,
+    vm.cleanText,
+    vm.ionsText,
+  );
   const primary = vm.buttons.find((b) => b.id === 'primary');
   const secondary = vm.buttons.find((b) => b.id === 'secondary');
   if (primary) {
     victoryPrimaryBtn.hidden = false;
-    victoryPrimaryBtn.textContent = primary.label;
+    victoryPrimaryBtn.textContent = vrT(primary.label);
   } else {
     victoryPrimaryBtn.hidden = true;
   }
   if (secondary) {
     victorySecondaryBtn.hidden = false;
-    victorySecondaryBtn.textContent = secondary.label;
+    victorySecondaryBtn.textContent = vrT(secondary.label);
   } else {
     victorySecondaryBtn.hidden = true;
   }
@@ -1574,8 +1597,8 @@ renderer.xr.addEventListener('sessionend', () => syncVictoryBar());
 // rebuilds on restore; the page says what is happening and the loop carries on afterwards.
 canvas.addEventListener('webglcontextlost', () => {
   if (state.contextLost) return;
-  state.statusBeforeLoss = statusLine.textContent ?? '';
-  statusLine.textContent = GRAPHICS_PAUSED;
+  state.statusBeforeLoss = state.lastStatusEnglish;
+  statusLine.textContent = vrT(GRAPHICS_PAUSED);
   state.contextLost = true;
   life.onPresentingFrame(false);
   syncPause();
@@ -1604,7 +1627,7 @@ function refreshButtons(): void {
   ] as const) {
     button.hidden = !s.visible;
     button.disabled = !s.enabled;
-    button.textContent = s.label;
+    button.textContent = vrT(s.label);
   }
 }
 
@@ -1794,7 +1817,14 @@ if (TEST_HOOKS) {
   CITIES.push(cityChoice(FUTURE_CITY.id, FUTURE_CITY));
   registerTestRoute(FUTURE_CITY.id, FUTURE_CITY_ROUTE);
 }
-for (const c of CITIES) cityPicker.add(new Option(c.label, c.id));
+for (const c of CITIES) cityPicker.add(new Option(vrT(c.label), c.id));
+function syncCityPickerOptions(): void {
+  for (let i = 0; i < cityPicker.options.length; i++) {
+    const opt = cityPicker.options[i];
+    const found = CITIES.find((c) => c.id === opt.value);
+    if (found) opt.textContent = vrT(found.label);
+  }
+}
 
 /**
  * Mounts a city (disposing the last one), sizes the table and fits the rig to it, frames the preview
@@ -2427,7 +2457,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
                 : (city.cartridge.districts[newDist]?.name ?? 'Next Zone');
               crossingNoticeText =
                 openInDist > 0
-                  ? `Through to ${destLabel} · ${openInDist} ${openInDist === 1 ? 'colony' : 'colonies'} left`
+                  ? openInDist === 1
+                    ? `Through to ${destLabel} · 1 colony left`
+                    : `Through to ${destLabel} · ${openInDist} colonies left`
                   : `Through to ${destLabel}!`;
               crossingNoticeAccent = 'zip';
               crossingNoticeLeftSec = 2.0;
@@ -3338,7 +3370,7 @@ if (TEST_HOOKS) {
         lines: [...panel.fit.lines],
         widestPx: panel.widestLinePx(),
         maxPx: 960,
-        language: uiTranslator.getLanguage(),
+        language: getVrLanguage(),
         visible: panel.mesh.visible,
         corners,
         boxes: panel.boxes(),
@@ -3491,10 +3523,10 @@ if (TEST_HOOKS) {
       };
     },
     async setLanguage(lang: string) {
-      await uiTranslator.setLanguage(lang as Parameters<typeof uiTranslator.setLanguage>[0]);
+      const resolved = await setVrLanguage(lang as LanguagePref);
       panelClock = PANEL_REFRESH_SEC;
       dash.invalidate();
-      return uiTranslator.getLanguage();
+      return resolved;
     },
     get view() {
       return viewSwitch.view;
@@ -4617,16 +4649,47 @@ async function boot(): Promise<void> {
   }
 }
 
+let lastOfflineState: OfflineState | null = null;
+const offlineLine = import.meta.env.PROD ? document.getElementById('quest-offline') : null;
+function syncOfflineNotice(): void {
+  if (offlineLine && lastOfflineState !== null) {
+    offlineLine.textContent = vrT(OFFLINE_TEXT[lastOfflineState]);
+  }
+}
+
+function refreshAllPageText(): void {
+  applyPageText(document, vrT);
+  syncCityPickerOptions();
+  syncAudioControls();
+  syncComfortControls();
+  syncLookControl();
+  syncEraseControl();
+  refreshButtons();
+  refreshSaveNotice();
+  refreshStatusLine();
+  syncVictoryBar();
+  syncOfflineNotice();
+}
+
+onVrLanguageChange(() => {
+  panelClock = PANEL_REFRESH_SEC;
+  dash.invalidate();
+  refreshAllPageText();
+});
+
+applyPageText(document, vrT);
+syncEraseControl();
 refreshButtons();
 setStatus('Looking for a headset…');
+void setVrLanguage(comfortPrefs.language);
 boot().catch(report);
 
 // The published page keeps a copy of itself, so it opens again with no connection.
 if (import.meta.env.PROD) {
-  const offlineLine = document.getElementById('quest-offline');
   window.addEventListener('load', () => {
     void keepForOffline('serviceWorker' in navigator ? navigator.serviceWorker : undefined, (offline) => {
-      if (offlineLine) offlineLine.textContent = OFFLINE_TEXT[offline];
+      lastOfflineState = offline;
+      syncOfflineNotice();
     });
   });
 }

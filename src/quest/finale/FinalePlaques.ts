@@ -20,6 +20,7 @@ import { cityArtForHost } from '../../config/citySkylines';
 import { HOST_CITIES } from '../../config/hostsAndHistory';
 import { PLAYABLE_CARTRIDGES } from '../../worlds/worldRegistry';
 import type { FinaleViewMode } from '../comfortPrefs';
+import { vrT, vrTextKey } from '../i18n/vrText';
 import { PANEL_FONT, roundRect } from '../panel/WorldPanel';
 import { QUEST_CAMPAIGN_WORLD_IDS } from '../run';
 import { cityThemeForIndex } from './cityThemes';
@@ -213,7 +214,7 @@ export class FinalePlaques {
     const showClimb = finaleTextVisible(FINALE_TEXT.climb, t);
     const host = finaleHost(t, reducedMotion);
 
-    const stateKey = `C:${waiting ? 1 : 0}:${this.worldIndex}:${showCity ? 1 : 0}:${showMolar ? 1 : 0}:${showBubble ? 1 : 0}:${showClimb ? 1 : 0}:${viewMode}:${reducedMotion ? 1 : 0}:${skipReady ? 1 : 0}:${skipProgress > 0.01 ? 1 : 0}`;
+    const stateKey = `${vrTextKey()}:C:${waiting ? 1 : 0}:${this.worldIndex}:${showCity ? 1 : 0}:${showMolar ? 1 : 0}:${showBubble ? 1 : 0}:${showClimb ? 1 : 0}:${viewMode}:${reducedMotion ? 1 : 0}:${skipReady ? 1 : 0}:${skipProgress > 0.01 ? 1 : 0}`;
     const fullKey = `${stateKey}:${Math.round(host.rise * 100)}:${host.rise > 0.01 ? Math.round(host.wave * 100) : 0}:${skipReady ? Math.round(skipProgress * 100) : -1}`;
     if (fullKey === this.hudKey) return;
     const now = this.nowMs();
@@ -229,32 +230,48 @@ export class FinalePlaques {
 
     // Top celebratory banner (City name -> Starlight Sparkle -> Mountain Climb status).
     if (waiting) {
-      this.drawBanner(g, W, 62, 'Ready to Fly?', 'A or Trigger: Take off  •  X: Still views', info.bannerAccent);
+      this.drawBanner(
+        g,
+        W,
+        62,
+        vrT('Ready to Fly?'),
+        vrT('A or Trigger: Take off  •  X: Still views'),
+        info.bannerAccent,
+      );
     } else if (showMolar) {
       const f = this.finishes[this.worldIndex] ?? 'clean';
-      this.drawBanner(g, W, 62, 'Starlight Sparkle', finishLabel(f), '#e0f2fe');
+      this.drawBanner(g, W, 62, vrT('Starlight Sparkle'), vrT(finishLabel(f)), '#e0f2fe');
     } else if (showCity) {
-      this.drawBanner(g, W, 62, `${info.cityName} Shines!`, `${info.worldTitle} • ${info.tagline}`, info.bannerAccent);
+      this.drawBanner(
+        g,
+        W,
+        62,
+        vrT('{0} Shines!', info.cityName),
+        `${vrT(info.worldTitle)} • ${vrT(info.tagline)}`,
+        info.bannerAccent,
+      );
     } else if (showClimb) {
       const climb = finaleClimbStatus(this.finishes);
       const headline =
         climb.left === 0
-          ? 'You Reached the Summit!'
+          ? vrT('You Reached the Summit!')
           : climb.left === 1
-            ? '1 More City to the Summit!'
-            : `${climb.left} More Cities to the Summit!`;
+            ? vrT('1 More City to the Summit!')
+            : vrT('{0} More Cities to the Summit!', climb.left);
       const nextCityInfo = climb.next >= 0 ? this.hosts[climb.next] : null;
-      const sub = nextCityInfo ? `Next Destination: ${nextCityInfo.cityName}` : 'All 5 Cities Shining Together!';
+      const sub = nextCityInfo
+        ? vrT('Next Destination: {0}', nextCityInfo.cityName)
+        : vrT('All 5 Cities Shining Together!');
       this.drawBanner(g, W, 62, headline, sub, '#5eead4');
     }
 
     // Gold-rimmed waving host cameo (honoring city's hostSide: right for Station Aurora, left for others).
     if (host.rise > 0.02) {
-      this.drawHostCameo(g, W, info, host.rise, host.wave, showBubble ? `Thank you from ${info.cityName}!` : null);
+      this.drawHostCameo(g, W, info, host.rise, host.wave, showBubble ? vrT('Thank you from {0}!', info.cityName) : null);
     }
 
     // Bottom comfort & skip controls bar.
-    this.drawBottomPills(g, W, H, viewMode, reducedMotion, skipReady, skipProgress, 'Hold B to skip');
+    this.drawBottomPills(g, W, H, viewMode, reducedMotion, skipReady, skipProgress, vrT('Hold B to skip'));
     this.hudTex.needsUpdate = true;
   }
 
@@ -285,7 +302,7 @@ export class FinalePlaques {
     const creditIdx = endingPose.creditCityIndex;
     const creditVisible = creditIdx >= 0 && endingPose.creditAlpha > 0.25;
     const wave = reducedMotion ? 0 : 0.5 * Math.sin(Math.PI * 2 * 1.4 * e);
-    const hudStateKey = `E:${showTitle ? 1 : 0}:${showThanks ? 1 : 0}:${showBonus ? 1 : 0}:${creditIdx}:${creditVisible ? 1 : 0}:${viewMode}:${reducedMotion ? 1 : 0}:${skipReady ? 1 : 0}:${skipProgress > 0.01 ? 1 : 0}`;
+    const hudStateKey = `${vrTextKey()}:E:${showTitle ? 1 : 0}:${showThanks ? 1 : 0}:${showBonus ? 1 : 0}:${creditIdx}:${creditVisible ? 1 : 0}:${viewMode}:${reducedMotion ? 1 : 0}:${skipReady ? 1 : 0}:${skipProgress > 0.01 ? 1 : 0}`;
     const hudFullKey = `${hudStateKey}:${creditVisible ? Math.round(endingPose.creditAlpha * 100) : 0}:${creditVisible ? Math.round(wave * 100) : 0}:${skipReady ? Math.round(skipProgress * 100) : -1}`;
     const now = this.nowMs();
     if (hudFullKey !== this.hudKey && (hudStateKey !== this.hudStateKey || now - this.lastHudDrawMs >= 50)) {
@@ -298,21 +315,28 @@ export class FinalePlaques {
       g.clearRect(0, 0, W, H);
 
       if (showTitle) {
-        this.drawBanner(g, W, 62, 'Starlight Sparkle Complete!', 'All 5 Cities Reunited Among the Stars', '#facc15');
+        this.drawBanner(
+          g,
+          W,
+          62,
+          vrT('Starlight Sparkle Complete!'),
+          vrT('All 5 Cities Reunited Among the Stars'),
+          '#facc15',
+        );
       } else if (creditVisible) {
         const info = this.hosts[creditIdx] ?? this.hosts[0];
-        this.drawBanner(g, W, 62, info.cityName, `${info.hostName} • ${info.hostRole}`, info.bannerAccent);
+        this.drawBanner(g, W, 62, vrT(info.cityName), `${info.hostName} • ${vrT(info.hostRole)}`, info.bannerAccent);
         this.drawHostCameo(g, W, info, Math.min(1, endingPose.creditAlpha), wave, null);
       } else if (showThanks) {
         const sub = showBonus
           ? this.allGold
-            ? 'Every city gleaming in Fluoride Gold — a special wink for you!'
-            : 'A hug from the Starlight Sparkle! Get gold in every city for a surprise.'
-          : 'A Hug for You!';
-        this.drawBanner(g, W, 62, 'Thank You for Caring for Every Smile!', sub, '#facc15');
+            ? vrT('Every city gleaming in Fluoride Gold — a special wink for you!')
+            : vrT('A hug from the Starlight Sparkle! Get gold in every city for a surprise.')
+          : vrT('A Hug for You!');
+        this.drawBanner(g, W, 62, vrT('Thank You for Caring for Every Smile!'), sub, '#facc15');
       }
 
-      this.drawBottomPills(g, W, H, viewMode, reducedMotion, skipReady, skipProgress, 'Hold B to skip');
+      this.drawBottomPills(g, W, H, viewMode, reducedMotion, skipReady, skipProgress, vrT('Hold B to skip'));
       this.hudTex.needsUpdate = true;
     }
 
@@ -455,7 +479,12 @@ export class FinalePlaques {
     }
 
     if (bubbleText) {
-      const bw = 430;
+      const hostLine = `${info.hostName} • ${vrT(info.hostRole)}`;
+      g.font = `800 24px ${PANEL_FONT}`;
+      const bubbleW = g.measureText(bubbleText).width;
+      g.font = `600 18px ${PANEL_FONT}`;
+      const hostW = g.measureText(hostLine).width;
+      const bw = Math.min(540, Math.max(430, Math.ceil(Math.max(bubbleW, hostW)) + 48));
       const bh = 88;
       const bx = onRight ? baseX - (info.people > 1 ? 170 : 105) - bw : baseX + (info.people > 1 ? 170 : 105);
       const by = footY - 210;
@@ -473,7 +502,7 @@ export class FinalePlaques {
       g.fillText(bubbleText, bx + 22, by + 32, bw - 44);
       g.fillStyle = '#475569';
       g.font = `600 18px ${PANEL_FONT}`;
-      g.fillText(`${info.hostName} • ${info.hostRole}`, bx + 22, by + 64, bw - 44);
+      g.fillText(hostLine, bx + 22, by + 64, bw - 44);
     }
   }
 
@@ -489,7 +518,9 @@ export class FinalePlaques {
   ): void {
     const py = H - 72;
     if (!reducedMotion) {
-      const mw = 270;
+      const modeLabel = viewMode === 'lookouts' ? vrT('X: View • Still') : vrT('X: View • Flight');
+      g.font = `700 20px ${PANEL_FONT}`;
+      const mw = Math.min(520, Math.max(270, Math.ceil(g.measureText(modeLabel).width) + 44));
       const mx = 40;
       roundRect(g, mx, py, mw, 48, 24);
       g.fillStyle = 'rgba(8, 20, 40, 0.72)';
@@ -500,12 +531,12 @@ export class FinalePlaques {
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       g.fillStyle = '#e2e8f0';
-      g.font = `700 20px ${PANEL_FONT}`;
-      g.fillText(viewMode === 'lookouts' ? 'X: View • Still' : 'X: View • Flight', mx + mw * 0.5, py + 24);
+      g.fillText(modeLabel, mx + mw * 0.5, py + 24, mw - 28);
     }
 
     if (skipReady) {
-      const sw = 248;
+      g.font = `700 21px ${PANEL_FONT}`;
+      const sw = Math.min(520, Math.max(248, Math.ceil(g.measureText(skipLabel).width) + 78));
       const sx = W - sw - 40;
       roundRect(g, sx, py, sw, 48, 24);
       g.fillStyle = 'rgba(8, 20, 40, 0.76)';
@@ -532,7 +563,7 @@ export class FinalePlaques {
       g.textBaseline = 'middle';
       g.fillStyle = '#f8fafc';
       g.font = `700 21px ${PANEL_FONT}`;
-      g.fillText(skipLabel, sx + 56, py + 24);
+      g.fillText(skipLabel, sx + 56, py + 24, sw - 74);
     }
   }
 

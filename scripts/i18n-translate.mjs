@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /**
- * Translates src/i18n/strings.en.json with the Antigravity CLI (`agy`).
+ * Translates src/i18n/strings.en.json (or src/quest/i18n/strings.en.json with `--set vr`)
+ * with the Antigravity CLI (`agy`).
  *
  *   node scripts/i18n-translate.mjs es            only strings that are missing from es.json
+ *   node scripts/i18n-translate.mjs es --set vr   only VR strings missing from vr-es.json
  *   node scripts/i18n-translate.mjs es --redo     translate everything again
  *   node scripts/i18n-translate.mjs es --model <id>  pick the model (default gemini-4-neon-high)
  *   node scripts/i18n-translate.mjs zh-Hant --reference zh   show the model an existing translation
@@ -11,8 +13,9 @@
  *        variety instead of translating from English: missing strings start as the other file's
  *        text and the model changes only what that region writes differently
  *
- * Output: src/i18n/locales/<lang>.json  ({ "English text": "translation" })
- *         src/i18n/locales/<lang>.glossary.json  (fixed words for game terms, made on the first run)
+ * Output (default): src/i18n/locales/<lang>.json  ({ "English text": "translation" })
+ *                   src/i18n/locales/<lang>.glossary.json  (fixed words for game terms, made on the first run)
+ * Output (--set vr): src/quest/i18n/locales/vr-<lang>.json (reads shared glossaries, never writes them)
  *
  * agy runs in a scratch folder outside the repository, in plan mode inside its sandbox, and is only
  * asked for text, never to edit files. Every translation is checked before it is kept: same {0} slots, not empty.
@@ -55,36 +58,66 @@ const GLOSSARY_TERMS = [
 ];
 
 const BATCH_CHARS = 6500;
-const lang = process.argv[2];
-const modelIdx = process.argv.indexOf('--model');
-const model = modelIdx > 0 ? process.argv[modelIdx + 1] : 'gemini-4-neon-high';
+const argAfter = (flag) => {
+  for (let i = 2; i < process.argv.length; i++) {
+    if (process.argv[i] === flag) return process.argv[i + 1] ?? null;
+    if (process.argv[i].startsWith(`${flag}=`)) return process.argv[i].slice(flag.length + 1);
+  }
+  return null;
+};
+
+const setMode = argAfter('--set');
+if (setMode !== null && setMode !== 'vr') {
+  console.error(`Unknown --set option: ${JSON.stringify(setMode)} (expected "vr")`);
+  process.exit(2);
+}
+const isVrSet = setMode === 'vr';
+
+function findLangArg(argv) {
+  if (LANGS[argv[2]]) return argv[2];
+  const flagsWithValue = new Set(['--model', '--reference', '--from', '--set']);
+  for (let i = 2; i < argv.length; i++) {
+    const a = argv[i];
+    if (flagsWithValue.has(a)) {
+      i++;
+      continue;
+    }
+    if (a.startsWith('--')) continue;
+    return a;
+  }
+  return argv[2];
+}
+
+const lang = findLangArg(process.argv);
+const model = argAfter('--model') ?? 'gemini-4-neon-high';
 const fixOnly = process.argv.includes('--fix-only');
 const redo = process.argv.includes('--redo');
-const argAfter = (flag) => {
-  const i = process.argv.indexOf(flag);
-  return i > 0 ? process.argv[i + 1] : null;
-};
 const referenceLang = argAfter('--reference');
 const fromLang = argAfter('--from');
 if (!LANGS[lang]) {
-  console.error(`Usage: node scripts/i18n-translate.mjs <${Object.keys(LANGS).join('|')}> [--redo]`);
+  console.error(`Usage: node scripts/i18n-translate.mjs <${Object.keys(LANGS).join('|')}> [--set vr] [--redo]`);
   process.exit(2);
 }
 
 const work = join(tmpdir(), 'mouthlife-i18n');
 mkdirSync(work, { recursive: true });
-const localeDir = join(ROOT, 'src', 'i18n', 'locales');
+const sharedLocaleDir = join(ROOT, 'src', 'i18n', 'locales');
+const localeDir = isVrSet ? join(ROOT, 'src', 'quest', 'i18n', 'locales') : sharedLocaleDir;
 mkdirSync(localeDir, { recursive: true });
-const outPath = join(localeDir, `${lang}.json`);
-const glossaryPath = join(localeDir, `${lang}.glossary.json`);
-const source = JSON.parse(readFileSync(join(ROOT, 'src', 'i18n', 'strings.en.json'), 'utf8'));
+const fileNameFor = (code) => (isVrSet ? `vr-${code}.json` : `${code}.json`);
+const outPath = join(localeDir, fileNameFor(lang));
+const glossaryPath = join(sharedLocaleDir, `${lang}.glossary.json`);
+const sourcePath = isVrSet
+  ? join(ROOT, 'src', 'quest', 'i18n', 'strings.en.json')
+  : join(ROOT, 'src', 'i18n', 'strings.en.json');
+const source = JSON.parse(readFileSync(sourcePath, 'utf8'));
 const existing = !redo && existsSync(outPath) ? JSON.parse(readFileSync(outPath, 'utf8')) : {};
-const readLocale = (code) => JSON.parse(readFileSync(join(localeDir, `${code}.json`), 'utf8'));
+const readLocale = (code) => JSON.parse(readFileSync(join(localeDir, fileNameFor(code)), 'utf8'));
 const reference = referenceLang ? readLocale(referenceLang) : null;
 const base = fromLang ? readLocale(fromLang) : null;
 
 function log(msg) {
-  console.log(`[${lang}] ${msg}`);
+  console.log(`[${isVrSet ? `vr-${lang}` : lang}] ${msg}`);
 }
 
 function askAgy(prompt) {
@@ -227,8 +260,9 @@ if (fixOnly) {
 }
 
 // 1. Glossary first, so every batch uses the same words for game terms.
+// In `--set vr` mode, always read the shared glossary and never write it.
 let glossary = existsSync(glossaryPath) ? JSON.parse(readFileSync(glossaryPath, 'utf8')) : null;
-if (!glossary || redo) {
+if (!isVrSet && (!glossary || redo)) {
   log('making glossary...');
   const prompt = `${rules(null)}
 

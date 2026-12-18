@@ -292,7 +292,8 @@ export class OverlayController {
     let lookText: string | undefined;
     if (supportsMuseumArch(city.id)) {
       const look = this.deps.getStageLook();
-      lookText = `${stageLookLabel(look)}${(look === 'museum') === city.museumMode ? '' : ' (next visit)'}`;
+      const baseLook = stageLookLabel(look);
+      lookText = (look === 'museum') === city.museumMode ? baseLook : `${baseLook} (next visit)`;
     }
     return buildSettingsRows(this.deps.getComfortPrefs(), this.deps.isMuted(), currentCityLabel, lookText);
   }
@@ -475,7 +476,9 @@ export class OverlayController {
       const pristine = finishes.filter((f) => f === 'pristine').length;
       const summary =
         earned > 0
-          ? `5 Campaign Cities + Pulp Rescue  •  Starlight Sparkle: ${earned}/5 Cusps${pristine > 0 ? ` (${pristine} Pristine)` : ''}`
+          ? pristine > 0
+            ? `5 Campaign Cities + Pulp Rescue  •  Starlight Sparkle: ${earned}/5 Cusps (${pristine} Pristine)`
+            : `5 Campaign Cities + Pulp Rescue  •  Starlight Sparkle: ${earned}/5 Cusps`
           : 'All 5 Campaign Cities + Emergency Pulp Rescue';
       this.deps.card.showCities(items, summary, this.selected, pointer);
     }

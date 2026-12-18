@@ -3,6 +3,7 @@
 // of the rig), so it keeps its size however the rig is scaled. Redrawn only when what it shows changes.
 
 import * as THREE from 'three';
+import { vrT, vrTextKey } from '../i18n/vrText';
 import { fitGoalText, type PanelModel, type TextFit } from './panelModel';
 
 /** The panel's size in the room, metres, and its canvas in pixels (the same 4:1 shape). */
@@ -146,7 +147,7 @@ export class WorldPanel {
   /** Paints a model onto the texture if it differs from what is there, shown or not (the prewarm paints before the first show). */
   paint(model: PanelModel): void {
     const accent = model.accent ?? 'default';
-    const key = JSON.stringify([model.goal, accent, model.segments.map((s) => [Math.round(s.fill * 100), s.sealed, s.here, s.width.toFixed(3)])]);
+    const key = JSON.stringify([vrTextKey(), model.goal, model.goalEnglish, accent, model.segments.map((s) => [Math.round(s.fill * 100), s.sealed, s.here, s.width.toFixed(3)])]);
     if (key === this.drawnKey) return;
     this.drawnKey = key;
     this.draw(model);
@@ -158,8 +159,9 @@ export class WorldPanel {
     g.clearRect(0, 0, PANEL.px, PANEL.py);
     drawCard(g, PANEL.px, PANEL.py, model.accent);
     drawZoneBar(g, model.segments, BAR);
-    // The goal line, fitted to the card (shrunk, then on two lines; never cut).
-    this.fit = fitGoalText(panelText(model.goal), TEXT.w, (text, px) => {
+    const goalText = model.goal === model.goalEnglish ? vrT(model.goalEnglish) : model.goal;
+    // The goal line, fitted to the card after translation (shrunk, then on two lines; never cut).
+    this.fit = fitGoalText(panelText(goalText), TEXT.w, (text, px) => {
       g.font = `600 ${px}px ${PANEL_FONT}`;
       return g.measureText(text).width;
     });

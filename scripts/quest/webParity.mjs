@@ -34,6 +34,8 @@ const INDEX_BASE = arg('--index-base', '8d78c3d');
  */
 const SHARED_EDITS = [
   { file: 'public/sw.js', built: ['sw.js'] },
+  { file: 'scripts/i18n-extract.mjs', built: [] },
+  { file: 'scripts/i18n-translate.mjs', built: [] },
 ];
 
 const SHOTS = arg('--shots');
