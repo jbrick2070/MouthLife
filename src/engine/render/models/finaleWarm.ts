@@ -37,3 +37,36 @@ export function warmForFinale(renderer: THREE.WebGLRenderer, scene: THREE.Scene,
     for (const geometry of empty) geometry.instanceCount = 0;
   }
 }
+
+/**
+ * Asks for every shader program of the show at once, so the phone can link them side by side instead of one at a
+ * time when each is first drawn. three.js has a program per target colours (the glow draws into a linear buffer, the
+ * screen is sRGB) and per solid or see-through material, so everything is asked for both targets, and the `fading`
+ * materials (solid in between) both ways. Ends on the screen's versions, with every material as it was.
+ */
+export function requestPrograms(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, fading: Iterable<THREE.Material>): void {
+  const before = renderer.getRenderTarget();
+  const small = new THREE.WebGLRenderTarget(4, 4);
+  const each = [...new Set(fading)];
+  const flip = (): void => {
+    for (const m of each) m.transparent = !m.transparent;
+  };
+  const both = (): void => {
+    for (const target of [small, null]) {
+      renderer.setRenderTarget(target);
+      renderer.compile(scene, camera);
+    }
+  };
+  try {
+    flip();
+    try {
+      both();
+    } finally {
+      flip();
+    }
+    both();
+  } finally {
+    renderer.setRenderTarget(before);
+    small.dispose();
+  }
+}

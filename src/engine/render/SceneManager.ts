@@ -12,6 +12,7 @@ import {
 } from '../../config/duoSplit';
 import { readCanvasViewport, rectOverlapsCanvas } from '../canvasViewport';
 import * as THREE from 'three';
+import { shaderLog, skipShaderLogs } from './shaderLogs';
 import {
   CAMERA_BASE_FOV_DEG,
   CAMERA_FAR,
@@ -424,12 +425,13 @@ export class SceneManager {
     }
     this.graphicsState = 'ready';
     // One latch for the whole session: any shader that fails on its first draw ends the 3D.
+    skipShaderLogs(this.renderer);
     this.renderer.debug.onShaderError = (gl, program, vertexShader, fragmentShader) => {
       console.error(
         '[graphics] shader failed',
         gl.getProgramInfoLog(program),
-        gl.getShaderInfoLog(vertexShader),
-        gl.getShaderInfoLog(fragmentShader)
+        shaderLog(gl, vertexShader),
+        shaderLog(gl, fragmentShader)
       );
       this.markGraphicsFailed('compile');
     };

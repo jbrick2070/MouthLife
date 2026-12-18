@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { shaderLog } from '../shaderLogs';
 import { afterNextFrame, runInSteps } from './inSteps';
 
 /**
@@ -108,7 +109,7 @@ function shadersRun(renderer: THREE.WebGLRenderer, materials: Iterable<THREE.Mat
   let failed = false;
   renderer.debug.onShaderError = (gl, program, vertexShader, fragmentShader) => {
     failed = true;
-    console.warn('models: a shader cannot run here', gl.getProgramInfoLog(program), gl.getShaderInfoLog(vertexShader), gl.getShaderInfoLog(fragmentShader));
+    console.warn('models: a shader cannot run here', gl.getProgramInfoLog(program), shaderLog(gl, vertexShader), shaderLog(gl, fragmentShader));
   };
   try {
     for (const material of materials) {

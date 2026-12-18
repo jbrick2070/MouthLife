@@ -9,6 +9,7 @@
  * and the mountain stand as real solid shapes. Lights, sparks and signs glow.
  */
 import * as THREE from 'three';
+import { shaderLog, skipShaderLogs } from './shaderLogs';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   CAMPAIGN_PIECES,
@@ -119,7 +120,7 @@ import { FinaleCityModels, drawnBesideModels, finaleModelSource, type FinaleMode
 import { FinaleDrift } from './models/finaleDrift';
 import { driftSheetNow } from './models/finaleDriftArt';
 import { finaleShip, type FinaleShip } from './models/finaleShip';
-import { warmForFinale } from './models/finaleWarm';
+import { requestPrograms, warmForFinale } from './models/finaleWarm';
 import { QUALITY_TIER_SPECS } from '../../config/gameConfig';
 import type { QualityTier } from '../types';
 import { FinaleStardustGpu, probeStardustGpu, type StardustTouch } from './FinaleStardustGpu';
@@ -1598,15 +1599,16 @@ export class FinaleStage3D {
     // whether the show can be drawn this way.
     const r = this.renderer;
     if (r) {
+      skipShaderLogs(r);
       r.debug.onShaderError = (gl, program, vertexShader, fragmentShader) => {
         if (this.stardustCompiling) {
           // the GPU stardust's own shaders: keep the closed-form swarm, not the flat show
-          console.warn('[finale] GPU stardust shader failed, keeping the closed-form swarm', gl.getProgramInfoLog(program), gl.getShaderInfoLog(vertexShader), gl.getShaderInfoLog(fragmentShader));
+          console.warn('[finale] GPU stardust shader failed, keeping the closed-form swarm', gl.getProgramInfoLog(program), shaderLog(gl, vertexShader), shaderLog(gl, fragmentShader));
           this.stardustShaderFailed = true;
           return;
         }
         if (this.modelsWarming) {
-          console.warn('[finale] a model shader failed, keeping the drawing', gl.getProgramInfoLog(program), gl.getShaderInfoLog(vertexShader), gl.getShaderInfoLog(fragmentShader));
+          console.warn('[finale] a model shader failed, keeping the drawing', gl.getProgramInfoLog(program), shaderLog(gl, vertexShader), shaderLog(gl, fragmentShader));
           this.modelsFailed = true;
           return;
         }
@@ -2213,14 +2215,30 @@ export class FinaleStage3D {
       // partly from the geometry, so a plain quad could warm a different program than the one the
       // show later needs (Codex and Antigravity, 29 November). They are never drawn.
       const standIns = new THREE.Group();
-      standIns.add(new THREE.Mesh(molarGeo, this.molarBodyPristine));
+      if (look.withEnding && finishes.every((f) => f === 'pristine')) standIns.add(new THREE.Mesh(molarGeo, this.molarBodyPristine));
       standIns.add(new THREE.Mesh(ledgeGeo, this.ledgeLit));
+      // the pieces are built when they first show: one in each finish the show has
+      for (const finish of new Set<MolarFinish>(['clean', ...finishes])) {
+        if (finish !== 'empty') standIns.add(this.coinGroup(worldIndex, finish));
+      }
       this.scene.add(standIns);
+      const fading = new Set<THREE.Material>([this.mountainMat, this.sign.material]);
+      for (const group of [this.molar, standIns]) {
+        group.traverse((o) => {
+          const { material } = o as THREE.Mesh;
+          if (material instanceof THREE.Material && material !== this.ledgeLit) fading.add(material);
+        });
+      }
+      // the built-up ship is only drawn when its model is missing, so its shaders are left out of the batch
+      const craft = this.ship?.root.parent;
+      const spare = craft ? craft.children.filter((part) => part !== this.ship?.root) : [];
+      for (const part of spare) part.removeFromParent();
       try {
-        this.renderer.compile(this.scene, this.camera);
+        requestPrograms(this.renderer, this.scene, this.camera, fading);
       } catch {
         // drawing will compile them instead
       }
+      for (const part of spare) craft?.add(part);
       this.scene.remove(standIns);
       this.warmModels(this.renderer);
     }
