@@ -612,7 +612,7 @@ export class SceneManager {
     session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode);
     // The app's stage colours: the palette as written (the VR edition keeps its own look).
     this.enamelMat.paletteAsWritten = true;
-    this.entityBatch.showPaletteAsWritten();
+    this.entityBatch.useAppStageLook();
     this.enamelMat.bindGridBuffer(
       session.grid.rgbaBuffer,
       session.grid.gridW,

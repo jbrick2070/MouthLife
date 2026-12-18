@@ -547,6 +547,9 @@ export class EntityBatchRenderer {
   private mutansAuraInst: THREE.InstancedMesh;
   private siteInst: THREE.InstancedMesh;
   private siteHaloInst: THREE.InstancedMesh;
+  /** The flat game's stages, as in the app: a dark ring under each colony beacon and a light in each spring. */
+  private siteRingInst: THREE.InstancedMesh | null = null;
+  private springLightInst: THREE.InstancedMesh | null = null;
   private siteHaloMat: THREE.ShaderMaterial;
   private sucroseInst: THREE.InstancedMesh;
   private sucroseMat: THREE.ShaderMaterial;
@@ -841,8 +844,23 @@ export class EntityBatchRenderer {
     this.particleInst.count = this.activeParticleCap;
   }
 
-  /** The flat game's stages: beacons, springs, colonies and bridges in their colours as written (`uAsWritten`). */
-  showPaletteAsWritten(): void {
+  /**
+   * The flat game's stages, as the app has them: beacons, springs, colonies and bridges in their colours as written
+   * (`uAsWritten`), a crisp colony beacon over a dark ring, and a light in each spring.
+   */
+  useAppStageLook(): void {
+    if (this.siteRingInst) return;
+    this.siteInst.geometry.dispose();
+    this.siteInst.geometry = new THREE.OctahedronGeometry(0.56, 0);
+    const ring = new THREE.TorusGeometry(0.96, 0.055, 8, 40);
+    ring.rotateX(Math.PI / 2);
+    this.siteRingInst = this.makeInst(ring, createCrystalLitMaterial(0xffffff, 1, { emissive: 0.1 }), 16);
+    this.springLightInst = this.makeInst(
+      new THREE.SphereGeometry(0.34, 16, 12),
+      new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false }),
+      8
+    );
+    (this.siteRingInst.material as THREE.ShaderMaterial).uniforms.uAsWritten.value = 1;
     for (const inst of [this.bridgeInst, this.siteInst, this.siteHaloInst, this.springInst, this.beaconInst]) {
       (inst.material as THREE.ShaderMaterial).uniforms.uAsWritten.value = 1;
     }
@@ -1000,7 +1018,7 @@ export class EntityBatchRenderer {
         p.vz = -Math.sin(ang) * 0.38;
         p.age = 0;
         p.life = 3.8;
-        p.size = inCompanionShow ? 0.66 : 0.49;
+        p.size = inCompanionShow ? 0.66 : this.siteRingInst ? 0.2 : 0.49;
         this.tmpColor.setHex(inCompanionShow ? 0x8ddacc : 0x8dafc3);
         p.r = this.tmpColor.r;
         p.g = this.tmpColor.g;
@@ -1241,6 +1259,7 @@ export class EntityBatchRenderer {
     let sCount = 0;
     let hCount = 0;
     let flowerCount = 0;
+    let ringCount = 0;
     for (const site of session.sites) {
       if (sCount >= 16) break;
       const y = this.sprites ? this.standOn(site.id, cart, site.pos.x, site.pos.z, 1.05) : sampleTerrainHeight(cart, site.pos.x, site.pos.z);
@@ -1257,7 +1276,17 @@ export class EntityBatchRenderer {
       pushShadow(site.pos.x, y, site.pos.z, 1.25);
       sCount++;
 
-      if (!site.restored && hCount < 16) {
+      if (!site.restored && this.siteRingInst) {
+        // the ring under the beacon lights up from dark as the colony's patch is scrubbed
+        const frac = Math.max(0, Math.min(1, site.localCleanRatio / SITE_RESTORE_CLEAN_RATIO));
+        this.dummy.position.set(site.pos.x, y + 0.08, site.pos.z);
+        this.dummy.rotation.set(0, 0, 0);
+        this.dummy.scale.setScalar(1);
+        this.dummy.updateMatrix();
+        this.siteRingInst.setMatrixAt(ringCount, this.dummy.matrix);
+        this.siteRingInst.setColorAt(ringCount, this.tmpColor.setHex(0x0f172a).lerp(this.tmpColorB.setHex(colonyBeaconHex), 0.06 + frac * 0.8));
+        ringCount++;
+      } else if (!site.restored && hCount < 16) {
         // Always-visible target beacon patch that expands & shifts from beacon tint toward restored hue as scrubbed
         const frac = Math.max(0, Math.min(1, site.localCleanRatio / SITE_RESTORE_CLEAN_RATIO));
         const pulse = 1 + Math.sin(motionTime * 3.0 + hCount * 1.1) * 0.06;
@@ -1302,6 +1331,7 @@ export class EntityBatchRenderer {
     }
     this.commit(this.siteInst, sCount);
     this.commit(this.siteHaloInst, hCount);
+    if (this.siteRingInst) this.commit(this.siteRingInst, ringCount);
     if (models) this.commit(models.colonies, flowerCount);
 
     // 5. Faceted refractive Sucrose crystal clusters (cracking jitter as HP drops)
@@ -1358,9 +1388,16 @@ export class EntityBatchRenderer {
       this.dummy.updateMatrix();
       this.springInst.setMatrixAt(spCount, this.dummy.matrix);
       this.springInst.setColorAt(spCount, this.tmpColor.setHex(ready ? springHex : 0x64748b));
+      if (this.springLightInst) {
+        this.dummy.position.y = y + 0.36;
+        this.dummy.scale.setScalar(ready ? 1 : 0.001);
+        this.dummy.updateMatrix();
+        this.springLightInst.setMatrixAt(spCount, this.dummy.matrix);
+      }
       spCount++;
     }
     this.commit(this.springInst, spCount);
+    if (this.springLightInst) this.commit(this.springLightInst, spCount);
 
     // 7. Ion relay beacons
     const beaconHex = pickSupplyBeaconTint(cart.palette);
