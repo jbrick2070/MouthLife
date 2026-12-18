@@ -134,8 +134,6 @@ export function cycleSettingsTab(current: SettingsTabId, dir: -1 | 1): SettingsT
 }
 
 export type SettingsRowId =
-  | 'cities'
-  | 'resume'
   | 'hand'
   | 'oneHanded'
   | 'fullSpeed'
@@ -185,7 +183,7 @@ export interface SettingsBuildContext {
   readonly includeUnwired?: boolean;
 }
 
-export type SettingsRowCommand = 'none' | 'openCities' | 'toggleLook' | 'resume' | 'resetSeat';
+export type SettingsRowCommand = 'none' | 'toggleLook' | 'resetSeat';
 
 export interface SettingsMutationState {
   readonly comfort: QuestComfortPrefs;

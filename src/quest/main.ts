@@ -1470,6 +1470,7 @@ function previewCam(): THREE.PerspectiveCamera {
  */
 function applyComfortPrefs(next: QuestComfortPrefs): void {
   const prevLang = comfortPrefs.language;
+  const prevQuality = comfortPrefs.quality;
   comfortPrefs = { ...next };
   input.drive.base = comfortPrefs.speed;
   input.turnMode = comfortPrefs.turnMode;
@@ -1478,9 +1479,11 @@ function applyComfortPrefs(next: QuestComfortPrefs): void {
   haptics.enabled = comfortPrefs.haptics;
   shell.setGlass(comfortPrefs.glass);
   if (comfortPrefs.vignette === 'off') cab.vignette = 0;
-  const g = graphicsForQuality(comfortPrefs.quality, cab.graphics.foveation);
-  cab.graphics.detail = g.detail;
-  cab.graphics.framebufferScale = g.framebufferScale;
+  if (comfortPrefs.quality !== prevQuality) {
+    const g = graphicsForQuality(comfortPrefs.quality, cab.graphics.foveation);
+    cab.graphics.detail = g.detail;
+    cab.graphics.framebufferScale = g.framebufferScale;
+  }
   saveComfortPrefs(comfortPrefs);
   syncComfortControls();
   if (comfortPrefs.language !== prevLang) {

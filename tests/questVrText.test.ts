@@ -284,9 +284,9 @@ const SAMPLE_VICTORY: VictoryViewModel = {
 };
 
 const SAMPLE_ROWS: SettingsRowSpec[] = [
-  { id: 'cities', label: 'Switch City', value: 'Plaque City ▸' },
+  { id: 'fullSpeed', label: 'Full speed', value: 'Hold' },
   { id: 'turn', label: 'Turning', value: 'Snap 30°' },
-  { id: 'resume', label: 'Resume', value: '', primary: true },
+  { id: 'quality', label: 'Quality', value: 'Standard (scale next VR)' },
 ];
 
 const SAMPLE_CITIES: CityPickerItem[] = [

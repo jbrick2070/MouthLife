@@ -678,14 +678,6 @@ export class OverlayController {
       finaleMode: prevFinale,
       reducedMotion: rm,
     });
-    if (next.command === 'openCities') {
-      this.openCitySelector('settings');
-      return;
-    }
-    if (next.command === 'resume') {
-      this.close(true);
-      return;
-    }
     if (next.command === 'toggleLook') {
       this.deps.toggleAndSaveStageLook(city.id);
       this.cachedSettingsRows = null;

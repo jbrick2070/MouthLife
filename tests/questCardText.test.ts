@@ -33,9 +33,9 @@ function makeMockCanvasEnv() {
 }
 
 const SAMPLE_ROWS: SettingsRowSpec[] = [
-  { id: 'resume', label: 'Resume Run', value: '', primary: true },
-  { id: 'speed', label: 'Drive Speed', value: 'Cruise' },
-  { id: 'look', label: 'Cockpit Glass', value: 'Open Canopy' },
+  { id: 'fullSpeed', label: 'Full speed', value: 'Hold', primary: true },
+  { id: 'speed', label: 'Drive speed', value: 'Cruise' },
+  { id: 'glass', label: 'Glass', value: 'Canopy' },
 ];
 
 const SAMPLE_VICTORY: VictoryViewModel = {
