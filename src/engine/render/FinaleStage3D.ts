@@ -117,6 +117,7 @@ import { GlowPass } from './GlowPass';
 import { FinaleCityModels, drawnBesideModels, finaleModelSource, type FinaleModelSource } from './models/finaleCityModels';
 import { FinaleDrift } from './models/finaleDrift';
 import { driftSheetNow } from './models/finaleDriftArt';
+import { finaleShip, type FinaleShip } from './models/finaleShip';
 import { warmForFinale } from './models/finaleWarm';
 import { QUALITY_TIER_SPECS } from '../../config/gameConfig';
 import type { QualityTier } from '../types';
@@ -1568,6 +1569,7 @@ export class FinaleStage3D {
   private drift: FinaleDrift | null = null;
   /** The models this ending stands, settled as it starts; null draws the drawing for the whole show. */
   private modelSource: FinaleModelSource | null = null;
+  private ship: FinaleShip | null = null;
   /** Set while the models' and the drift's shaders are tried, so a failure there keeps the drawing, not the flat show. */
   private modelsWarming = false;
   private modelsFailed = false;
@@ -1751,6 +1753,9 @@ export class FinaleStage3D {
     thruster.position.set(-0.95, 0.02, 0);
     thruster.scale.setScalar(1.6);
     craft.add(core, dome, thruster);
+    // its 3D model instead, when the stage has it in memory
+    this.ship = this.renderer ? finaleShip(this.quality) : null;
+    this.showShip(craft);
     const probeGlow = sprite(0x5eead4);
     probeGlow.scale.setScalar(3.4);
     (probeGlow.material as THREE.SpriteMaterial).opacity = 0.45;
@@ -2219,17 +2224,28 @@ export class FinaleStage3D {
     }
   }
 
-  /** The models and the drift drawn once, unseen, so nothing of theirs is first sent or compiled in mid show. */
+  /** The probe is its 3D model, or else the built-up ship. */
+  private showShip(craft: THREE.Object3D): void {
+    for (const part of craft.children) part.visible = !this.ship;
+    if (this.ship) craft.add(this.ship.root);
+  }
+
+  /** The models, the ship and the drift drawn once, unseen, so nothing of theirs is first sent or compiled in mid show. */
   private warmModels(r: THREE.WebGLRenderer): void {
     const relief = this.reliefs.get(this.worldIndex);
-    const parts = [relief?.models?.root, relief?.models?.water, this.drift?.root].filter((o) => !!o);
+    const parts = [relief?.models?.root, relief?.models?.water, this.drift?.root, this.ship?.root].filter((o) => !!o);
     if (!relief || !parts.length) return;
     this.modelsWarming = true;
-    relief.group.visible = true;
+    relief.group.visible = this.probe.visible = true;
     warmForFinale(r, this.scene, this.camera, parts);
-    relief.group.visible = false;
+    relief.group.visible = this.probe.visible = false;
     this.modelsWarming = false;
     if (!this.modelsFailed) return;
+    const craft = this.ship?.root.parent;
+    this.ship?.root.removeFromParent();
+    this.ship?.dispose();
+    this.ship = null;
+    if (craft) this.showShip(craft);
     this.modelSource = null;
     if (this.drift) this.scene.remove(this.drift.root);
     this.drift?.dispose();
@@ -3399,6 +3415,7 @@ export class FinaleStage3D {
     }
     for (const r of this.reliefs.values()) r.dispose();
     this.drift?.dispose();
+    this.ship?.dispose();
     for (const d of this.disposables) d.dispose();
     this.sparks.dispose();
     this.streaks.dispose();

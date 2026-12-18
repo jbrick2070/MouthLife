@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { FINALE_HOST_IDS } from '../../../config/cityFinale';
 import type { CityArt, SkylineMotion, SkylinePiece } from '../../../config/citySkylineGeometry';
+import { tallness } from '../../../config/finaleFraming';
 import { MOUNTAIN_3D, skylineAngle, stageWorld } from '../../../config/finale3d';
 import type { QualityTier } from '../../types';
-import { cityKitNow, type CityKit } from './cityKits';
+import { cityKitNow, holdCityKit, type CityKit } from './cityKits';
 import { CITY_LOOK_SAMPLE, CITY_LOOK_SHINE, cityLookGloss } from './cityLook';
 import {
   FINALE_KEEPS_FULL_COPY,
@@ -18,7 +19,7 @@ import {
   type SkylineModelPlacement,
   type SkylineModelPlan,
 } from './citySkylineModels';
-import { finaleBaseAlpha, finaleTallness } from './finaleDrift';
+import { finaleBaseAlpha } from './finaleDrift';
 import type { ModelMesh } from './modelFile';
 import { mergeModels, modelTransform, type ModelInstance } from './modelPlacing';
 
@@ -134,7 +135,7 @@ export function finaleFootSpot(i: number, tall: number, out: THREE.Vector3): THR
 
 /** How much of the landmarks shows: with the mist, and only where the screen is tall enough to have room. */
 export function finaleFootAlpha(t: number, aspect: number, reducedMotion: boolean): number {
-  const room = Math.min(1, finaleTallness(aspect) / 0.35);
+  const room = Math.min(1, tallness(aspect) / 0.35);
   return finaleBaseAlpha(t, reducedMotion) * room * room * (3 - 2 * room);
 }
 
@@ -314,7 +315,7 @@ export class FinaleCityModels {
     // The finale draws with its own renderer. A copy of the texture shares the decoded picture and nothing
     // else, so disposing of it leaves the stage's alone.
     this.picture = kit.picture.clone();
-    this.disposables.push(this.picture);
+    this.disposables.push(this.picture, { dispose: holdCityKit(kit) });
 
     const opening: ModelInstance[] = [];
     const handed: ModelInstance[] = [];
@@ -459,7 +460,7 @@ export class FinaleCityModels {
   placeFoot(t: number, aspect: number, reducedMotion: boolean): void {
     const alpha = finaleFootAlpha(t, aspect, reducedMotion);
     this.footAlpha.value = alpha;
-    const tall = finaleTallness(aspect);
+    const tall = tallness(aspect);
     for (let i = 0; i < this.foot.length; i++) {
       this.foot[i].visible = alpha > 0.01;
       if (alpha > 0.01) finaleFootSpot(i, tall, this.foot[i].position);
