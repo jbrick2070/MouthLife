@@ -186,4 +186,21 @@ describe('Arcade finale input isolation', () => {
     expect(input.onArcadeFinaleGamepadSample).toHaveBeenCalledOnce();
     expect(input.isScrubInputActive()).toBe(false);
   });
+
+  it('cannot be skipped while the opening card covers the set-up, however long that takes', () => {
+    const { overlay } = finaleFixture();
+    const onDone = vi.fn();
+    const show = overlay as unknown as { opts: CityFinaleOptions; cardTimer: unknown; elapsed(): number; skip(): void };
+    show.opts.onDone = onDone;
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    vi.spyOn(performance, 'now').mockReturnValue(60_000);
+    show.cardTimer = 1;
+    expect(show.elapsed()).toBe(0);
+    show.skip();
+    expect(onDone).not.toHaveBeenCalled();
+    show.cardTimer = null;
+    show.skip();
+    expect(onDone).toHaveBeenCalledOnce();
+    vi.restoreAllMocks();
+  });
 });

@@ -53,12 +53,11 @@ new builds in turn, two runs each from the same warmth (battery 34 to 35 °C), i
 
 So W1's bar (the same frame rate) is met on a cool phone, apart from Aurora (97), but not on a warm one. The models add
 about 1.2 ms a frame; the tooth and gum surface, the same in both builds, is the big cost, and the two together just miss
-the 8.3 ms of a 120 Hz frame. The
-pause as an ending starts varies more from run to run than between the two builds, so the models are not its cause.
+the 8.3 ms of a 120 Hz frame. The pause as an ending starts varies more from run to run than between the two builds, so
+the models are not its cause.
 
-Also in: the stage camera shows less gum at the near edge (owner: "too
-much"), in both editions, and the plaque no longer breaks into squares on phones. Left of W5: the Windows package, which has to
-be rebuilt before its next upload.
+Also in: the stage camera shows less gum at the near edge (owner: "too much"), in both editions, and the plaque no
+longer breaks into squares on phones. Left of W5: the Windows package, which has to be rebuilt before its next upload.
 
 **Android 1.2.0 (version code 14, from `ff90449`)** was signed by the owner and sent to Google for production review on
 2026-12-18: full rollout, 177 countries and "Rest of World". It goes public by itself once approved.
@@ -74,8 +73,9 @@ wait before it:
 | 1.2.0 | 786 ms, after 5.4 s | 427 ms, after 2.0 s |
 | Now | 100 ms, after 6.7 s | 84 ms, after 0.9 s |
 
-Still open: that first wait, once per install, has got about a second longer and looks like a frozen picture. It needs
-a cover (the city's name on a dark screen, say).
+That first wait, once per install, has got about a second longer, so every ending now opens on a title card: the
+city's name on the night sky (the grand ending: "Starlight Sparkle"), there in a quarter of a second, with the show
+fading in over it. Before, the last picture of the game stood still for as long as the set-up took.
 
 ## 4. Limits
 

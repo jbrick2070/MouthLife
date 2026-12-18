@@ -3496,6 +3496,33 @@ textarea:focus-visible {
   /* A show: nothing here scrolls, so no gesture on it is the browser's (see the top of this file). */
   touch-action: none;
 }
+/* The opening card, over the game while the show is set up: under the show's canvases, which fade in over it. */
+.finale-card {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0 24px;
+  background: radial-gradient(circle at 50% 46%, #0b1d3a, #01030c 70%);
+  animation: finale-card-in 0.24s ease both;
+}
+.finale-card-name {
+  max-width: 100%;
+  font-size: clamp(1.7rem, 6vmin, 3.4rem);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-transform: uppercase;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  color: #fff;
+  text-shadow: 0 0 26px rgba(125, 211, 252, 0.5);
+}
+@keyframes finale-card-in {
+  from {
+    opacity: 0;
+  }
+}
 .finale-canvas {
   position: absolute;
   inset: 0;
