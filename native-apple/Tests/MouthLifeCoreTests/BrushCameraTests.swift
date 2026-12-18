@@ -466,12 +466,12 @@ final class BrushCameraTests: XCTestCase {
         // sideways it stops 9 from the sides and the same distances north and south, looking 3 ahead
         assertVec(BrushCamera.stageCamera(probeX: 3.65, probeZ: 16, portrait: false).look, SIMD3(9, 0.6, 13))
         assertVec(BrushCamera.stageCamera(probeX: 10, probeZ: 2, portrait: false).look, SIMD3(10, 0.6, 10))
-        // zoomed in twice, the camera is half as far and follows the ship twice as near the edges
+        // zoomed in twice, the camera is half as far, looks half as far ahead, and follows the ship twice as near the edges
         let near = BrushCamera.stageCamera(probeX: 10, probeZ: 16, portrait: true, zoom: 2)
-        assertVec(near.look, SIMD3(10, 0.6, 15))
-        assertVec(near.pos, SIMD3(10, 0.6 + (9.61 - 0.6) / 2, 15 + (9.73 + 1) / 2))
-        assertVec(BrushCamera.stageCamera(probeX: 10, probeZ: 30, portrait: true, zoom: 2).look, SIMD3(10, 0.6, 26.5))
-        assertVec(BrushCamera.stageCamera(probeX: 1, probeZ: 16, portrait: true, zoom: 2).look, SIMD3(2, 0.6, 15))
+        assertVec(near.look, SIMD3(10, 0.6, 15.5))
+        assertVec(near.pos, SIMD3(10, 0.6 + (9.61 - 0.6) / 2, 15.5 + (9.73 + 1) / 2))
+        assertVec(BrushCamera.stageCamera(probeX: 10, probeZ: 30, portrait: true, zoom: 2).look, SIMD3(10, 0.6, 27))
+        assertVec(BrushCamera.stageCamera(probeX: 1, probeZ: 16, portrait: true, zoom: 2).look, SIMD3(2, 0.6, 15.5))
         let sideways = BrushCamera.stageCamera(probeX: 10, probeZ: 16, portrait: false)
         assertVec(sideways.pos, SIMD3(10, 9.02, 25.04))
         assertVec(sideways.look, SIMD3(10, 0.6, 13))

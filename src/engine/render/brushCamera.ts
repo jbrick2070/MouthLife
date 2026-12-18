@@ -424,7 +424,8 @@ export function stageCamera(
   const x = Math.min(Math.max(probeX, side), Math.max(side, stageWidth - side));
   const z = Math.min(Math.max(probeZ, north), Math.max(north, stageDepth - south));
   const ahead = portrait ? STAGE_LOOK_AHEAD : STAGE_LOOK_AHEAD_LANDSCAPE;
-  const look = vec3(x, STAGE_LOOK_Y, z + ahead);
+  // Zoomed in, the look-ahead shrinks with the view, so the ship stays clear of the bottom controls.
+  const look = vec3(x, STAGE_LOOK_Y, z + ahead / z1);
   const awayY = (portrait ? STAGE_HEIGHT_PORTRAIT : STAGE_HEIGHT_LANDSCAPE) - STAGE_LOOK_Y;
   const awayZ = (portrait ? STAGE_BACK_PORTRAIT : STAGE_BACK_LANDSCAPE) - ahead;
   return {

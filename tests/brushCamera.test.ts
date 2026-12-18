@@ -517,12 +517,12 @@ describe('the other screens', () => {
     // sideways it stops 9 from the sides and the same distances north and south, looking 3 ahead
     closeVec(stageCamera(3.65, 16, false).look, v(9, 0.6, 13));
     closeVec(stageCamera(10, 2, false).look, v(10, 0.6, 10));
-    // zoomed in twice, the camera is half as far and follows the ship twice as near the edges
+    // zoomed in twice, the camera is half as far, looks half as far ahead, and follows the ship twice as near the edges
     const near = stageCamera(10, 16, true, 64, 32, 2);
-    closeVec(near.look, v(10, 0.6, 15));
-    closeVec(near.pos, v(10, 0.6 + (9.61 - 0.6) / 2, 15 + (9.73 + 1) / 2));
-    closeVec(stageCamera(10, 30, true, 64, 32, 2).look, v(10, 0.6, 26.5));
-    closeVec(stageCamera(1, 16, true, 64, 32, 2).look, v(2, 0.6, 15));
+    closeVec(near.look, v(10, 0.6, 15.5));
+    closeVec(near.pos, v(10, 0.6 + (9.61 - 0.6) / 2, 15.5 + (9.73 + 1) / 2));
+    closeVec(stageCamera(10, 30, true, 64, 32, 2).look, v(10, 0.6, 27));
+    closeVec(stageCamera(1, 16, true, 64, 32, 2).look, v(2, 0.6, 15.5));
     const sideways = stageCamera(10, 16, false);
     closeVec(sideways.pos, v(10, 9.02, 25.04));
     closeVec(sideways.look, v(10, 0.6, 13));

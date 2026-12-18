@@ -376,7 +376,8 @@ public enum BrushCamera {
         let x = clamp(probeX, side, max(side, stageWidth - side))
         let z = clamp(probeZ, north, max(north, stageDepth - south))
         let ahead = portrait ? stageLookAhead : stageLookAheadLandscape
-        let look = SIMD3<Double>(x, stageLookY, z + ahead)
+        // Zoomed in, the look-ahead shrinks with the view, so the ship stays clear of the bottom controls.
+        let look = SIMD3<Double>(x, stageLookY, z + ahead / z1)
         let away = SIMD3<Double>(
             0,
             (portrait ? stageHeightPortrait : stageHeightLandscape) - stageLookY,
