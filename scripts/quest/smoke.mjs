@@ -1656,7 +1656,7 @@ async function checkUiKitCanvas(page, label) {
   const res = await q2(page, (s) => window.__MOUTHLIFE_QUEST__.measureUiSlotsOnCanvas(s), slots);
   check(
     `${label}: C1 UI kit fits every language's longest string at 1.4x on a real 2D canvas (>= 32 px, never cut)`,
-    res.checked === slots.length && res.failures.length === 0,
+    res.checked >= slots.length && res.failures.length === 0,
     res.failures.length > 0 ? res.failures.slice(0, 5).join(' | ') : `${res.checked} slotxlocale checks passed`,
   );
 }

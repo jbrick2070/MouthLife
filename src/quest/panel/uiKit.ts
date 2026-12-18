@@ -675,7 +675,7 @@ export function layoutButtonRow(
   if (count <= 0) return [];
   const safeH = Math.max(UI_BUTTON.minHeight, area.h);
   const safeGap = Math.max(UI_BUTTON.minGap, gap);
-  const availW = area.w - safeGap * (count - 1);
+  const availW = Math.max(0, area.w - safeGap * (count - 1));
   const wts = weights && weights.length === count ? weights : Array<number>(count).fill(1);
   const sum = wts.reduce((a, b) => a + b, 0) || 1;
   const out: UiRect[] = [];
@@ -1011,42 +1011,35 @@ export function verifyUiSlotsAtMaxScale(
 
   for (const slot of slots) {
     if (slot.strings.length === 0) continue;
-    let longest = slot.strings[0];
-    let longestW = -1;
-    for (const str of slot.strings) {
-      const w = measure(str, slot.sizePx, slot.weight);
-      if (w > longestW) {
-        longestW = w;
-        longest = str;
-      }
-    }
-    const fit = fitText(
-      longest,
-      { w: slot.w, h: slot.h },
-      {
-        sizePx: slot.sizePx,
-        floorPx: UI_TYPE.floor,
-        textSize: 1.4,
-        weight: slot.weight,
-        multiline: slot.multiline,
-      },
-      measure,
-    );
-    if (g) {
-      drawFittedText(g, fit, { x: 0, y: 0, w: slot.w, h: slot.h }, { color: '#ffffff' });
-    }
-    checked++;
-    const preserved = strip(fit.lines.join('')) === strip(longest);
-    if (
-      !fit.fits ||
-      fit.fontPx < UI_TYPE.floor ||
-      fit.widestPx > slot.w + 0.5 ||
-      fit.totalHeightPx > slot.h + 0.5 ||
-      !preserved
-    ) {
-      failures.push(
-        `${slot.id}: fits=${fit.fits} px=${fit.fontPx} w=${fit.widestPx.toFixed(1)}/${slot.w} h=${fit.totalHeightPx}/${slot.h} preserved=${preserved} ("${longest}")`,
+    for (const candidate of slot.strings) {
+      const fit = fitText(
+        candidate,
+        { w: slot.w, h: slot.h },
+        {
+          sizePx: slot.sizePx,
+          floorPx: UI_TYPE.floor,
+          textSize: 1.4,
+          weight: slot.weight,
+          multiline: slot.multiline,
+        },
+        measure,
       );
+      if (g) {
+        drawFittedText(g, fit, { x: 0, y: 0, w: slot.w, h: slot.h }, { color: '#ffffff' });
+      }
+      checked++;
+      const preserved = strip(fit.lines.join('')) === strip(candidate);
+      if (
+        !fit.fits ||
+        fit.fontPx < UI_TYPE.floor ||
+        fit.widestPx > slot.w + 0.5 ||
+        fit.totalHeightPx > slot.h + 0.5 ||
+        !preserved
+      ) {
+        failures.push(
+          `${slot.id}: fits=${fit.fits} px=${fit.fontPx} w=${fit.widestPx.toFixed(1)}/${slot.w} h=${fit.totalHeightPx}/${slot.h} preserved=${preserved} ("${candidate}")`,
+        );
+      }
     }
   }
   return { checked, failures };
