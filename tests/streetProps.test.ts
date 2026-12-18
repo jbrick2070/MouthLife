@@ -5,6 +5,7 @@ import { SKYLINE_PROP_PLACE, skylineDistrictIndex, skylinePropAnchors, skylinePr
 import { CITY_SKYLINE_TEXT } from '../src/config/citySkylines';
 import { playableBounds } from '../src/engine/physics/CollisionSystem';
 import { stageCamera } from '../src/engine/render/brushCamera';
+import { runNow } from '../src/engine/render/models/inSteps';
 import { decodeMesh, type ModelMesh } from '../src/engine/render/models/modelFile';
 import {
   lampScale,
@@ -12,7 +13,7 @@ import {
   STREET_LANDMARKS,
   STREET_PROPS,
   streetLandmarkAt,
-  StreetProps,
+  streetPropsSteps,
   streetPropTransform,
   streetPropTurnDeg,
 } from '../src/engine/render/models/streetProps';
@@ -133,7 +134,7 @@ describe('the street props', () => {
 
   it('each bulb burns as its own district and step say', () => {
     const cartridge = PLAYABLE_CARTRIDGES.world_1;
-    const props = new StreetProps(cartridge, { lamp, bulb, landmark: null });
+    const props = runNow(streetPropsSteps(cartridge, { lamp, bulb, landmark: null }));
     const steps = cartridge.districts.map((_d, d) => new THREE.Vector4(d + 0.1, d + 0.2, d + 0.3, d + 0.4));
     props.update(steps);
     const meshes = props.group.children as Array<THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>>;
@@ -155,7 +156,7 @@ describe('the street props', () => {
     const picture = new THREE.Texture();
     let freed = 0;
     picture.addEventListener('dispose', () => freed++);
-    const props = new StreetProps(cartridge, { lamp, bulb, landmark: { mesh: mesh('tokyo_vending'), picture } });
+    const props = runNow(streetPropsSteps(cartridge, { lamp, bulb, landmark: { mesh: mesh('tokyo_vending'), picture } }));
     expect(props.group.children).toHaveLength(4);
     const box = new THREE.Box3().setFromObject(props.group.children[2]);
     expect(Math.max(box.max.y - box.min.y)).toBeCloseTo(STREET_PROPS.landmarkSize, 2);
