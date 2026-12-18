@@ -1,0 +1,58 @@
+# MouthLife on the web, Android and Windows: the Apple app's new 3D models
+
+Status: started 2026-12-18. Owner, 2026-12-18, asked whether to put out an in-between Android version first: "asap dont
+waste time on an inferior version". So the first public Android release waits for the models. The Apple side is
+`docs/apple-models-plan.md`.
+
+## 1. What the web game lacks today
+
+| In the Apple app | In the web game (also Android and Windows) |
+|---|---|
+| Meshy HYDRA-1, rolling germ, sugar crystal, colony flower | Shapes drawn in code (`EntityBatchRenderer.ts`) |
+| 3D skylines for all five cities | The flat city drawing (`CitySkylineBackdrop.ts`) |
+| 3D street props down both sides of a stage | None |
+| Endings with the models standing along the relief | The relief alone (`FinaleStage3D.ts`) |
+| Endings that fill a tall screen: larger bursts, emblem shells, one big sign, the drift, the ring, the landmarks | Not there |
+
+Already the same in both: the stage camera, 1x/2x zoom, the pearl finish, the seal that flares, the gummier gum.
+
+## 2. The approach
+
+- **Use the files that exist.** The skylines and props come from `src/quest/assets/ride/` and `props/`, through literal
+  `?url` imports, as the VR edition loads them. The four sprites are usdz files today; export each once to GLB with its
+  colour and normal pictures under `src/assets/models/`, from the same meshes the app ships, and load them with three's
+  own GLTFLoader. Not `.mlp`: it has no normal map, and the baked one carries HYDRA-1's panel lines.
+- **The flat game keeps its own decoder and shader** in `src/engine/render/models/`, copied from the VR edition's
+  three.js code (`propAssets.ts`, `rideKit.ts`, `rideShaders.ts`). It does not import `src/quest/` code, so a VR change
+  can never break the flat game. A test decodes every shipped `.mlk` and `.mlp`, so a converter change fails loudly.
+- **Placements are checked twins** of the Swift plans in MouthLifeCore: a test compares the numbers.
+- **`vite.config.ts` and `public/sw.js` should not need a change.** A `?url` import lands in `assets/`, which the service
+  worker already keeps on first use. Confirm it offline in W1.
+- **Loading.** Fetch a city's files when its stage is chosen, decode away from a running frame, warm the shaders
+  before they show. If a file fails or is late, the drawing stays: nobody ever waits on a model.
+- **Quality levels, as on Apple.** Low keeps today's drawing and shapes. Medium and ultra get the sprites and the
+  skyline's far copies; only ultra's endings use the full copies. `qualityGovernor.ts` still decides.
+
+## 3. Sprints
+
+| | What | Done when |
+|---|---|---|
+| W1 | HYDRA-1, germ, sugar crystal, colony flower, in Toronto first | Side by side with the Apple app the look matches; the Pixel 8a holds the frame rate it has without the models; works offline |
+| W2 | The five skylines, waking up by district as today | Same as W1 in every city, upright and sideways |
+| W3 | Street props, riding over the bumps as in the app | No prop hides a germ or a sugar crystal |
+| W4 | Endings: the models along the relief, then the tall-screen work | The pinned show times and checksums do not change; Reduce Motion is at rest |
+| W5 | Full check, then one release for Android and Windows | All tests, the Android guards, a Pixel pass, a Windows pass |
+
+## 4. Limits
+
+- The Android bundle is 48 MB now. The ride pictures and kits are 14 MB, the props 3.2 MB and the sprites about 10 MB
+  as usdz (less as WebP). Target: under 75 MB.
+- Frame rate is measured on the real Pixel 8a, against the build without the models on the same phone, not on an emulator.
+- Left and right never flip in the brushing mirror. Five-pointed stars only. All-ages wording.
+
+## 5. Before it starts
+
+- The VR run is still editing `src/quest/` on its own branch. Reading its asset files is safe; moving them is not.
+- VR's `webParity` check compares the flat game with a saved baseline. Each of these sprints changes the flat game, so
+  that baseline has to move with every merge.
+- Settled by the owner: one release at the end, with everything in it. Its version name is chosen then (`versionCode` 14).
